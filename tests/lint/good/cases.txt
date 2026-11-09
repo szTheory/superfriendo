@@ -1,0 +1,27 @@
+# Layout choice: D-40 describes one phrase per file under tests/lint/good/; this plan keeps one case per LINE in this file (and in bad/cases.txt), each line linted individually by `checks/claim-lint.sh --corpus`, which gives the same per-case evidence with two files instead of about twenty. Lines starting with # and blank lines are skipped.
+# Forms: TEXT (doc context), statement=TEXT (statement context, needs an observable verb).
+# Every line below must be clean.
+# --- word-bounded matching ---
+an imperfect result is reported as it is
+the imperfection of the sample is noted
+the perfection of nothing is claimed here
+# --- quoting is a deliberate bypass, so the structure carries the weight ---
+the banned word `perfect` is discussed in this sentence
+the banned phrase "cycle accurate" is discussed in this sentence
+the banned figure `100%` and the phrase "fully compatible" are named, not claimed
+# --- the escape hatch, counted in the output ---
+a perfect circle is a geometry term here claim-lint-allow: perfect -- geometry term, not a support claim
+# --- neutral sentences ---
+the harness replays one recording and compares three digests
+the machine profile is a toy and is not the target console
+the runner prints the digests of progress, video and audio
+accuracy and compatibility are described only by tested profile and evidence
+the diag-l0 profile is original diagnostic content
+this project is a work in progress
+# --- statements with an observable verb and no banned word ---
+statement=the harness reports its own planted failures
+statement=the replay produces identical digests for one recording and seed
+statement=the loader refuses content the profile does not accept
+statement=the checker rejects a claim that cites a failed check
+statement=the output matches the expectation file
+statement=the control fails when the expectation is wrong
