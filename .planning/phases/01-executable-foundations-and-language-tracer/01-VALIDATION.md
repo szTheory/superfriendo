@@ -38,7 +38,51 @@ created: "2026-11-09"
 
 ## Per-Task Verification Map
 
-Populated by the planner from the final PLAN.md task list. Requirement-to-check mapping (proposed check ids, from research):
+Populated by the planner from the final PLAN.md task list (14 plans). Every row's check runs inside `scripts/check.sh --lane required` unless its lane says otherwise; each row's control is part of the same inventory row.
+
+| Task ID | Plan | Wave | Requirement | Test Type | Automated Command | Control / failure signal | File Exists | Status |
+|---------|------|------|-------------|-----------|-------------------|--------------------------|-------------|--------|
+| 01-01-T1 | 01 | 1 | FND-07 | static | `test "$(grep -c '^candidate=' docs/adr/0001-prefix-probe.txt)" -ge 21` | fewer than 21 probe lines | ❌ W0 | ⬜ pending |
+| 01-01-T2 | 01 | 1 | FND-07 | owner decision | checkpoint (blocking-human) | n/a | n/a | ⬜ pending |
+| 01-01-T3 | 01 | 1 | FND-07 | static | registry/ADR/.gitignore greps and `git check-ignore` | non-zero exit | ❌ W0 | ⬜ pending |
+| 01-02-T1 | 02 | 1 | FND-08 | owner decision (G1) | checkpoint (blocking-human) | n/a | n/a | ⬜ pending |
+| 01-02-T2 | 02 | 1 | FND-08 | static | decision line + `bootstrap-rust.sh --dry-run` | non-zero exit | ❌ W0 | ⬜ pending |
+| 01-03-T1 | 03 | 1 | FND-01 | integration (tracer) | `scripts/check.sh --lane required` | `bash32.construct` | ❌ W0 | ⬜ pending |
+| 01-03-T2 | 03 | 1 | FND-02, FND-03 | integration | `/bin/bash checks/checker-selftest.sh` | `selftest.case-mismatch` | ❌ W0 | ⬜ pending |
+| 01-03-T3 | 03 | 1 | FND-02 | static | `/bin/bash checks/inventory-lint.sh` | `inventory.removed-without-tombstone` | ❌ W0 | ⬜ pending |
+| 01-04-T1 | 04 | 2 | RUN-02, FIX-02, COR-01 | integration (tracer) | `scripts/check.sh --lane required` (gen-l0-repro, build-relocate, l0-replay) | `gen-l0.nonrepro`, `relocate.not-under-prefix`, `l0.frames` | ❌ W0 | ⬜ pending |
+| 01-04-T2 | 04 | 2 | RUN-02 | unit (CTest) | `/bin/bash checks/consumer-ctest.sh` | `ctest.inventory` | ❌ W0 | ⬜ pending |
+| 01-05-T1 | 05 | 3 | FND-03, RUN-02 | integration (tracer) | `/bin/bash checks/l0-replay.sh`, `/bin/bash checks/sha256-vectors.sh` | `l0.assertions`, `sha256.vector` | ❌ W0 | ⬜ pending |
+| 01-05-T2 | 05 | 3 | FND-03 | integration | `/bin/bash checks/l0-controls.sh` | `controls.no-failure` | ❌ W0 | ⬜ pending |
+| 01-05-T3 | 05 | 3 | RUN-02 | integration | `/bin/bash checks/seed-determinism.sh`, `/bin/bash checks/poison-differential.sh` | `seed.nondeterministic`, `poison.diverged` | ❌ W0 | ⬜ pending |
+| 01-06-T1 | 06 | 4 | PRF-04 | integration (tracer) | `/bin/bash checks/refusal-twin.sh` | `refusal.state-changed` | ❌ W0 | ⬜ pending |
+| 01-06-T2 | 06 | 4 | PRF-04, COR-01 | integration | `/bin/bash checks/alloc-injection.sh` | `alloc.no-failure-observed` | ❌ W0 | ⬜ pending |
+| 01-06-T3 | 06 | 4 | PRF-04 | unit (CTest) | `/bin/bash checks/consumer-ctest.sh` (contract_*) | `ctest.inventory` | ❌ W0 | ⬜ pending |
+| 01-07-T1 | 07 | 5 | COR-01 | static (tracer) | `/bin/bash checks/core-purity.sh` | `purity.section` | ❌ W0 | ⬜ pending |
+| 01-07-T2 | 07 | 5 | COR-01 | static + mutation | `/bin/bash checks/core-purity-mutations.sh`, `/bin/bash checks/facade-imports.sh` | `mutations.undetected`, `facade.import-unlisted` | ❌ W0 | ⬜ pending |
+| 01-07-T3 | 07 | 5 | COR-01 | static | `/bin/bash checks/wasm-core-object.sh` | `wasm.import` | ❌ W0 | ⬜ pending |
+| 01-08-T1 | 08 | 6 | FIX-01, FIX-02 | static (tracer) | `/bin/bash checks/check-ledger.sh` | `ledger.hash` | ❌ W0 | ⬜ pending |
+| 01-08-T2 | 08 | 6 | FIX-04 | static | `/bin/bash checks/check-rights.sh --history` | `rights.rom-header` | ❌ W0 | ⬜ pending |
+| 01-08-T3 | 08 | 6 | FIX-01, FIX-04 | static + control | `/bin/bash checks/rights-detectors.sh` | `detectors.missed` | ❌ W0 | ⬜ pending |
+| 01-09-T1 | 09 | 7 | PRF-02, PRF-03, PRF-04 | static (tracer) | `/bin/bash checks/claim-check.sh` | `claim.evidence-not-passed` | ❌ W0 | ⬜ pending |
+| 01-09-T2 | 09 | 7 | PRF-02 | static + corpus | `/bin/bash checks/claim-lint.sh --corpus` | `lint.corpus-mismatch` | ❌ W0 | ⬜ pending |
+| 01-09-T3 | 09 | 7 | FND-07 | static | `/bin/bash checks/check-names.sh` | `names.symbol` | ❌ W0 | ⬜ pending |
+| 01-10-T1 | 10 | 8 | FND-04 | integration (tracer) | `/bin/bash checks/identity-validate.sh` | `identity.build-id` | ❌ W0 | ⬜ pending |
+| 01-10-T2 | 10 | 8 | FND-04 | integration | `/bin/bash checks/identity-determinism.sh` | `identity.nondeterministic` | ❌ W0 | ⬜ pending |
+| 01-10-T3 | 10 | 8 | PRF-02 | integration | `scripts/check.sh --lane required` (claim summary) | summary line absent | ❌ W0 | ⬜ pending |
+| 01-11-T1 | 11 | 9 | FND-08 | static (tracer) | `/bin/bash checks/language-record.sh` | `record.thresholds-changed` | ❌ W0 | ⬜ pending |
+| 01-11-T2 | 11 | 9 | FND-08 | measured lane | `scripts/check.sh --lane measured` | no-control (measurement) | ❌ W0 | ⬜ pending |
+| 01-11-T3 | 11 | 9 | FND-08 | spike (network, outside check) | `scripts/libfuturo-spike.sh --impl c --route imported` | `spike.owner-checkout-changed` | ❌ W0 | ⬜ pending |
+| 01-12-T1 | 12 | 10 | FND-08 | tracer-rust lane | `scripts/check.sh --lane tracer-rust` (rust-toolchain) | `rust.version` | ❌ W0 | ⬜ pending |
+| 01-12-T2 | 12 | 10 | FND-08 | integration (tracer) | `/bin/bash checks/tracer-rust-equivalence.sh` | `rust.digest-mismatch` | ❌ W0 | ⬜ pending |
+| 01-12-T3 | 12 | 10 | COR-01 | static + mutation | `/bin/bash checks/rust-purity.sh`, `/bin/bash checks/rust-purity-mutations.sh` | `rust.core-deps`, `mutations.undetected` | ❌ W0 | ⬜ pending |
+| 01-13-T1 | 13 | 11 | FND-08 | spike (network, outside check) | `scripts/libfuturo-spike.sh --impl rust --route imported` and `--route corrosion` | `spike.owner-checkout-changed` | ❌ W0 | ⬜ pending |
+| 01-13-T2 | 13 | 11 | FND-08 | static | `/bin/bash checks/language-record.sh` | `record.verdict-inconsistent` (`--control-verdict`) | ❌ W0 | ⬜ pending |
+| 01-14-T1 | 14 | 12 | FND-08 | owner decision (G2) | checkpoint (blocking-human) | n/a | n/a | ⬜ pending |
+| 01-14-T2 | 14 | 12 | FND-08 | static | `/bin/bash checks/language-record.sh` | `record.unconfirmed` | ❌ W0 | ⬜ pending |
+| 01-14-T3 | 14 | 12 | FND-08 | integration | `scripts/check.sh --lane required` | inventory tombstone / required lane | ❌ W0 | ⬜ pending |
+
+Requirement-to-check summary (original research mapping, kept for traceability):
 
 | Requirement | Behavior | Test Type | Automated Command | File Exists | Status |
 |-------------|----------|-----------|-------------------|-------------|--------|
