@@ -1,0 +1,99 @@
+# Language decision record (gate G2)
+
+One page for the owner. It presents measured tracer evidence for each candidate against thresholds fixed in git history before any measurement. It does not choose a language: the verdict box is advisory until the owner answers at gate G2 (plan 01-17). No weighted numeric score is used (D-03).
+
+## (a) Verdict
+
+recommended=pending
+confidence=pending
+status=proposed
+owner_line=confirm Rust | confirm C17 | amend
+g1=accepted
+thresholds_commit=pending
+
+Reading guide: `recommended` is computed mechanically from section (e) once the evidence is complete (plan 01-16); until then it stays `pending`. `status=proposed` means nothing here is confirmed. `g1=accepted` is copied from `docs/decisions/G1-toolchain.md` (the owner's delegated reply "follow ur recs", 2026-11-09); it authorises toolchain acquisition only, never a language.
+
+## (b) Gate criteria
+
+The five STACK gate criteria (`.planning/research/STACK.md`, "Gate: five criteria for the language tracer"). Each cell is `pass`, `fail`, `deferred` or `pending`; the value and evidence cells name the measured fact and the check id or file that holds it.
+
+| criterion | C17 | Rust | value | evidence |
+|-----------|-----|------|-------|----------|
+| 1. A tiny original diagnostic runs core to C facade to relocated installed C consumer on macOS arm64 with the required result inventory passing | pending | pending | pending | pending |
+| 2. libfuturo build hook in a scratch copy builds and passes libfuturo's relocated-consumer check with no extra network fetch beyond a pinned hash-checked source; labelled gate 2a build hook only (adapter behaviour is Phase 5, D-06) | pending | pending | pending | pending |
+| 3. Allocation-failure injection through caller-supplied hooks works for create and load without aborting | pending | pending | pending | pending |
+| 4. Owner accepts adding a pinned rustup toolchain to local and CI setup | pending | pending | pending | pending |
+| 5. Native and wasm32-wasip1 runner digests match for the same replay | deferred to Phase 4 per D-08 | deferred to Phase 4 per D-08 | deferred to Phase 4 per D-08 | C: wasm32 core object, llvm-nm -u empty (wasm-core-object row); Rust: wasm32v1-none core build, undefined names recorded in (c) (after G1) |
+
+Criterion 5 is deferred, not met: no runner exists in Phase 1, so no native-versus-wasm digest comparison was made. The only wasm evidence in Phase 1 is the object-level fact in the evidence cell above.
+
+## (c) Measured comparison
+
+Both columns come from the same script (`checks/measure-tracer.sh --impl c|rust`) on the same machine, so one method serves both. A number is a transcribed fact tied to a tree hash, judged only against section (e). Timings are noisy on a loaded machine and carry their conditions.
+
+| metric | C17 | Rust |
+|--------|-----|------|
+| skeleton LOC | pending | pending |
+| clean build s | pending | pending |
+| incremental build s | pending | pending |
+| check.sh required wall s | pending | pending |
+| staticlib bytes | pending | pending |
+| sanitizer coverage | pending | pending |
+| toolchain download MB | pending | pending |
+| toolchain unpacked MB | pending | pending |
+| toolchain install s | pending | pending |
+| steps to a wasm build | pending | pending |
+| wasm32 core object undefined symbols | pending | pending |
+| libfuturo hook CMake lines | pending | pending |
+| libfuturo new network fetches | pending | pending |
+| hash-pin story | pending | pending |
+| non-prefixed global symbols in the staticlib | pending | pending |
+| consumer edits needed | pending | pending |
+
+The last row follows Pitfall 14: any edit to the language-neutral consumer needed to accept the second skeleton is itself a finding.
+
+## (d) Not proven
+
+- Performance: no equal-workload measurement exists; the toy machine is not an SNES, so no speed conclusion follows from this record.
+- Borrow-checker friction on a shared bus: the skeleton has one small state struct and no CPU, PPU or DMA, so the cost of a shared mutable bus in Rust is untested.
+- Native versus wasm digest equality (STACK criterion 5): deferred to Phase 4 per D-08.
+- libfuturo adapter behaviour: Phase 1 runs only the gate 2a build hook in a scratch clone (D-06); an adapter and its semantics belong to Phase 5.
+
+## (e) Flip triggers (pre-registered)
+
+Baseline: the recommendation starts as Rust (the D-04 research lean, advisory only).
+
+Flip triggers (any one flips the recommendation to C17):
+
+- T1: STACK criterion 1 fails for Rust.
+- T2: STACK criterion 2 fails for Rust, defined for Phase 1 exactly as D-06's veto: "no Rust gate 2a route exists without a toolchain the owner declined", i.e. every Rust route's spike file records `toolchain_declined=yes` (the route requires a toolchain, component or target that the G1 record declined or never accepted). A route whose build fails, or that builds but fails libfuturo's relocated-consumer check, under a toolchain the owner accepted is a recorded `findings=` entry that caps confidence at medium, never a trigger (D-06: a failed 2a is not an automatic veto).
+- T3: STACK criterion 3 (allocator hooks with allocation-failure injection) fails for Rust.
+- T4: STACK criterion 4 fails for Rust.
+- T5: the Rust skeleton (core plus facade, non-blank non-comment lines) exceeds 2x the C17 skeleton for identical digests.
+- T6: the cleanest buildable gate 2a Rust route adds more than 60 CMake lines to libfuturo, or needs any network fetch that is not hash-pinned.
+- T7: the Rust required-lane wall time exceeds 3x the C17 time AND exceeds 60 s absolute.
+- T8: G1 was declined (Rust untraced).
+
+No trigger fires: the recommendation stays Rust.
+
+Not a trigger: STACK criterion 5 (deferred to Phase 4 per D-08) and toolchain acquisition cost (download size, unpacked size, time), which is recorded as a fact.
+
+The evaluator (plan 01-16) applies exactly T1..T8 to the measured values; the recommendation is C17 if the triggered list is non-empty, else Rust. The owner may amend these numbers only at G2, and an amendment is recorded as such.
+
+## (f) Reversal cost by phase
+
+- At Phase 1 exit: about 0.3 KLOC is language-specific (D-01: the core and facade bodies; the header, consumer, install and relocate CMake, allocation-injection harness, check command, fixture generator, identity record and digest vectors are language-neutral and stay). Reversal means rewriting that slice and its purity checks; the measured skeleton LOC is in (c).
+- Phase 2 (65C816 CPU and bus contract): the CPU core, per-access cost tables and bus contract are written in the chosen language. Reversal now means rewriting the CPU and its vectors, a cost that grows with every opcode.
+- Phase 3 (S0 vertical slice): the timeline, DMA, minimal PPU and cartridge mapping join the core. Reversal means rewriting a working machine; after this point a language switch is a project decision, not a tracer correction.
+
+## (g) Build-system consequence
+
+Rust: Cargo workspace plus a thin CMake consumer layer (Cargo builds the staticlib, CMake builds and runs the C consumer from a relocated prefix). C17: CMake only. The plain library, header, consumer and check command are the same either way.
+
+dual_core_exception=C17 and Rust skeletons coexist behind XKQ_CORE_IMPL from plan 01-14 until G2; time-boxed to Phase 1; ends when plan 01-17 deletes the losing skeleton; if G2 is blocked it stays open and is listed in STATE.md
+
+This is an explicit, time-boxed exception to the PROJECT constraint of one canonical machine implementation.
+
+## Judgement
+
+Advisory, not a decision. Independent re-check of the research leans toward Rust at roughly 55/45 over C17 (D-04; research first said 60/40): Rust removes undefined behaviour from the deterministic core, pins its toolchain exactly and builds for wasm32 without extra tools. The strongest counter-case is that every sibling repository is C17 with CMake, so C17 fits libfuturo and the existing check machinery with no translation, adds no new toolchain, and rustc with LLVM would be the largest dependency in the tree. The pre-registered rule in (e) turns the measured evidence into a recommendation without a weighted score; whatever it yields, the owner confirms or amends at G2 and the question stays open until then.
