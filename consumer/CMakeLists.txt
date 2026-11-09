@@ -65,6 +65,23 @@ if(XKQ_CONTENT)
               --expect-refusal recording.${id})
     list(APPEND XKQ_TEST_NAMES recording_refuse_${id})
   endforeach()
+
+  # Contract tests (plan 01-08, D-35..D-37): refusal atomicity, allocation-failure injection and the
+  # lifecycle and buffer rules, all through the installed header. One test per name; every name is
+  # inventoried in checks/tests.expected. contract_alloc_never_free_detected passes only when the
+  # leak oracle reports alloc.leak for a hook that never frees (--expect-fail inverts the result).
+  add_test(NAME contract_refusal_twin COMMAND xkq-contract refusal-twin --content ${XKQ_CONTENT})
+  add_test(NAME contract_alloc_sweep COMMAND xkq-contract alloc-sweep --content ${XKQ_CONTENT})
+  add_test(NAME contract_alloc_never_free_detected
+    COMMAND xkq-contract alloc-sweep --content ${XKQ_CONTENT} --hook never-free --expect-fail alloc.leak)
+  list(APPEND XKQ_TEST_NAMES contract_refusal_twin contract_alloc_sweep contract_alloc_never_free_detected)
+  foreach(c destroy_null_ptr_ok destroy_null_invalid create_null_allocator_invalid
+            advance_before_load_bad_state video_before_frame_bad_state read_size_query
+            read_null_with_capacity_invalid read_too_small read_idempotent set_input_past_invalid
+            set_input_port_unsupported set_input_queue_full_bad_state advance_units_invalid status_names)
+    add_test(NAME contract_${c} COMMAND xkq-contract case ${c} --content ${XKQ_CONTENT})
+    list(APPEND XKQ_TEST_NAMES contract_${c})
+  endforeach()
   set_tests_properties(${XKQ_TEST_NAMES} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
 endif()
 
