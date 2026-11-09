@@ -17,11 +17,14 @@ build-relocate	required	L0	/bin/bash checks/build-relocate.sh	180	/bin/bash chec
 sha256-vectors	required	L0	/bin/bash checks/sha256-vectors.sh	30	/bin/bash checks/sha256-vectors.sh --control	sha256.vector	the digest helper disagrees with an independent implementation, so every digest is meaningless
 l0-replay	required	L0	/bin/bash checks/l0-replay.sh	60	/bin/bash checks/l0-replay.sh --control	l0.assertions	the end-to-end slice stops running or miscounts ticks, frames or events
 consumer-ctest	required	L0	/bin/bash checks/consumer-ctest.sh	120	/bin/bash checks/consumer-ctest.sh --control	ctest.inventory	a consumer test silently stops running, is skipped, or is added without being inventoried
+check-names	required	L0	/bin/bash checks/check-names.sh	60	/bin/bash checks/check-names.sh --control	names.symbol	the working name or an unprefixed identifier leaks into the ABI, package, magic or file names
 l0-controls	required	L0	/bin/bash checks/l0-controls.sh	120	/bin/bash checks/l0-controls.sh --control	controls.no-failure	the replay oracle passes on missing, wrong or shifted input, or an impossible expectation goes unnoticed
 seed-determinism	required	L0	/bin/bash checks/seed-determinism.sh	60	/bin/bash checks/seed-determinism.sh --control	seed.nondeterministic	the same seed gives different results or the seed leaks into input-derived results
 poison-differential	required	L0	/bin/bash checks/poison-differential.sh	60	/bin/bash checks/poison-differential.sh --control	poison.diverged	uninitialised state leaks into outputs (MSan is unavailable on macOS)
 refusal-twin	required	L0	/bin/bash checks/refusal-twin.sh	60	/bin/bash checks/refusal-twin.sh --control	refusal.state-changed	a refused load or profile changes or corrupts the active session
 alloc-injection	required	L0	/bin/bash checks/alloc-injection.sh	60	/bin/bash checks/alloc-injection.sh --control	alloc.no-failure-observed	an allocation failure leaks, corrupts the session, or the injection harness silently injects nothing
+claim-lint	required	L0	/bin/bash checks/claim-lint.sh && /bin/bash checks/claim-lint.sh --corpus	60	/bin/bash checks/claim-lint.sh --control	lint.corpus-mismatch	an unqualified works, accurate or percentage label reaches a claim, README or doc
+claim-check	required	L0	/bin/bash checks/claim-check.sh	30	/bin/bash checks/claim-check.sh --control	claim.evidence-not-passed	a claim cites evidence that did not pass this run, inflates its rung, or names an unconfirmed profile
 fuzz-recording-parser	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	malformed recordings crash or hang the parser
 miri-facade	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	undefined behaviour in the facade's unsafe code
 perf-throughput	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	emulated throughput regresses on an identified equal workload
