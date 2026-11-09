@@ -148,6 +148,20 @@ results of the run to the exact source, build, fixture and profile (FND-04, D-23
   artifact whose on-disk sha256 differs from the record (`identity.artifact`), and a lane in which
   it is not the last row (`identity.not-last`). Its control rebuilds the consumer from the moved
   prefix with a foreign build id and must fail with `identity.build-id`.
+- Claims (D-39, D-24): the record has one line per current claim,
+  `claim=ID rung=Lk/NAME profile=P not_tested=N claim_sha256=H source_tree_sha256=T worktree=clean|dirty`.
+  Only a `worktree=clean` claim line is citable evidence. `claim-check` writes
+  `build/check/work/claim-summary.txt` after a clean pass with the same `worktree=` value (a dirty
+  value adds ` (not citable: worktree dirty)`), and identity-validate fails
+  `identity.claim-worktree` when the record, the summary and the recomputed state disagree, or when
+  `CHECK_REQUIRE_CLEAN=1` meets a dirty claim line. The summary is linted by `claim-lint`
+  (`identity.summary-lint`; `identity.summary-missing` when `claim-check` is in the lane but wrote no
+  summary). A lane without a `claim-check` row (the identity-determinism mini lane) skips that lint,
+  prints `VALIDATE summary-lint skipped claim-check-not-in-lane` and records `claim_summary=not-in-lane`
+  instead of claim lines.
+- End of run (D-42): the runner prints the summary just before the `CHECK RESULT:` line: per claim
+  its rung and every `not tested:` item, then `claims: N (L0 xA[, Lk xB]); no hardware profile
+  confirmed`. It never prints a bare line saying the emulator works.
 - Reproducibility: static archives are built with `ZERO_AR_DATE=1` and compiles use
   `-ffile-prefix-map`, so two runs on one tree give byte-identical records. The required row
   `identity-determinism` runs the real runner twice on a four-row mini inventory and compares the

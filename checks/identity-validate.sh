@@ -144,6 +144,33 @@ LAST=$(awk -F'\t' -v lane="$LANE" '/^#/ || NF == 0 || ($1 == "id" && $2 == "lane
 if [ "$LAST" = identity-validate ]; then verdict not-last identity.not-last ok
 else verdict not-last identity.not-last fail "last row of lane $LANE is '$LAST'"; fi
 
+# summary-lint and claim-worktree: only where claim-check is in the lane (the full required lane always is)
+if identity_claims_in_lane "$INV" "$LANE"; then
+  if [ ! -f "$SUMMARY" ]; then
+    verdict summary-lint identity.summary-missing fail "claim-summary.txt was not written by claim-check"
+    verdict claim-worktree identity.claim-worktree fail "no claim summary to compare with"
+  else
+    if /bin/bash "$ROOT/checks/claim-lint.sh" --file "$SUMMARY" > "$T/lint.out" 2>&1; then verdict summary-lint identity.summary-lint ok
+    else verdict summary-lint identity.summary-lint fail "claim-lint rejected the claim summary: $(grep -m 1 '^LINT' "$T/lint.out")"; fi
+    # the record, the summary and the recomputed state must agree; a dirty claim is not citable (D-24)
+    WTBAD=""
+    n=0
+    while IFS= read -r line; do
+      n=$((n + 1))
+      cid=${line#claim=}; cid=${cid%% *}
+      rw=${line##* worktree=}
+      sw=$(grep "^claim $cid " "$SUMMARY" | head -n 1 | sed 's/.* worktree=\([a-z]*\).*/\1/')
+      [ "$rw" = "$sw" ] && [ "$rw" = "$NOW_WT" ] || WTBAD="$WTBAD $cid(record=$rw summary=${sw:-none} now=$NOW_WT)"
+      [ "${CHECK_REQUIRE_CLEAN:-0}" != 1 ] || [ "$rw" = clean ] || WTBAD="$WTBAD $cid(dirty under --require-clean)"
+    done < <(grep '^claim=' "$REC")
+    [ "$n" -gt 0 ] || WTBAD=" no claim line in the record"
+    if [ -z "$WTBAD" ]; then verdict claim-worktree identity.claim-worktree ok
+    else verdict claim-worktree identity.claim-worktree fail "$WTBAD"; fi
+  fi
+else
+  echo "VALIDATE summary-lint skipped claim-check-not-in-lane"
+fi
+
 if [ "$NFAIL" -gt 0 ]; then
   echo "FAIL-REASON: $FIRST"
   exit 1
