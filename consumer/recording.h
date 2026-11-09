@@ -1,0 +1,57 @@
+/*
+ * recording.h - the input-recording parser of the harness (plan 01-05, D-18, RUN-02).
+ *
+ * The parser lives in the consumer, never in the core or the facade (COR-01): the core only
+ * ever receives (port, state, at). Plain C17 with libc.
+ *
+ * Grammar (ASCII, LF only):
+ *   line 1            XKQR 1
+ *   header, in order  profile=ID  time_unit=UNIT  content_sha256=64 lowercase hex
+ *                     content_size=DEC  seed=16 lowercase hex  end=DEC
+ *   separator         ---
+ *   events            at=DEC port=DEC state=HHHH   (4 lowercase hex; at strictly increasing,
+ *                     at most `end`; a state is effective from `at` inclusive)
+ * Limits: at most 4096 events, end 1..1000000, lines at most 128 bytes, file at most 1 MiB.
+ *
+ * Every refusal is a static string of the form "recording.ID"; success is NULL. A refusal
+ * means no run is started.
+ */
+#ifndef XKQ_RECORDING_H
+#define XKQ_RECORDING_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define REC_MAX_EVENTS 4096u
+#define REC_MAX_END 1000000u
+#define REC_MAX_LINE 128u
+#define REC_MAX_FILE (1024u * 1024u)
+
+typedef struct rec_event {
+  uint64_t at;
+  uint32_t port;
+  uint32_t state;
+} rec_event;
+
+typedef struct rec_recording {
+  char profile[33];
+  char time_unit[17];
+  uint8_t content_sha256[32]; /* decoded from the header */
+  uint32_t content_size;
+  uint64_t seed;
+  uint64_t end;
+  uint32_t event_count;
+  rec_event events[REC_MAX_EVENTS];
+} rec_recording;
+
+/* Parse `len` bytes. Returns NULL on success or a static refusal id. `out` is zeroed first. */
+const char *rec_parse(const uint8_t *buf, size_t len, rec_recording *out);
+
+/* Compare the content the recording names with the bytes actually loaded:
+ * "recording.content-size" or "recording.content-hash", else NULL. */
+const char *rec_check_content(const rec_recording *r, const uint8_t *bytes, size_t size);
+
+/* SHA-256 (FIPS 180-4), written for this repository, used only to check content identity. */
+void rec_sha256(const uint8_t *data, size_t len, uint8_t out[32]);
+
+#endif /* XKQ_RECORDING_H */
