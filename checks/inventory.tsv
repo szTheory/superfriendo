@@ -12,6 +12,8 @@ consumer-ctest	required	L0	/bin/bash checks/consumer-ctest.sh	120	/bin/bash chec
 l0-controls	required	L0	/bin/bash checks/l0-controls.sh	120	/bin/bash checks/l0-controls.sh --control	controls.no-failure	the replay oracle passes on missing, wrong or shifted input, or an impossible expectation goes unnoticed
 seed-determinism	required	L0	/bin/bash checks/seed-determinism.sh	60	/bin/bash checks/seed-determinism.sh --control	seed.nondeterministic	the same seed gives different results or the seed leaks into input-derived results
 poison-differential	required	L0	/bin/bash checks/poison-differential.sh	60	/bin/bash checks/poison-differential.sh --control	poison.diverged	uninitialised state leaks into outputs (MSan is unavailable on macOS)
+refusal-twin	required	L0	/bin/bash checks/refusal-twin.sh	60	/bin/bash checks/refusal-twin.sh --control	refusal.state-changed	a refused load or profile changes or corrupts the active session
+alloc-injection	required	L0	/bin/bash checks/alloc-injection.sh	60	/bin/bash checks/alloc-injection.sh --control	alloc.no-failure-observed	an allocation failure leaks, corrupts the session, or the injection harness silently injects nothing
 fuzz-recording-parser	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	malformed recordings crash or hang the parser
 miri-facade	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	undefined behaviour in the facade's unsafe code
 perf-throughput	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	emulated throughput regresses on an identified equal workload
