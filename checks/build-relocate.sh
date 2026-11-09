@@ -26,6 +26,11 @@ case "$PROBE" in
   ON|OFF) ;;
   *) echo "XKQ_POISON_PROBE must be ON or OFF, got '$PROBE'" >&2; exit 2 ;;
 esac
+IMPL=${XKQ_CORE_IMPL:-c}
+case "$IMPL" in
+  c|rust) ;;
+  *) echo "XKQ_CORE_IMPL must be c or rust, got '$IMPL'" >&2; exit 2 ;;
+esac
 SRC=${XKQ_SRC_ROOT:-$ROOT}
 [ -f "$SRC/CMakeLists.txt" ] && [ -f "$SRC/consumer/CMakeLists.txt" ] || { echo "ENV: XKQ_SRC_ROOT '$SRC' holds no xkq source tree" >&2; exit 2; }
 
@@ -41,6 +46,12 @@ command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xc
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
+if [ "$IMPL" = rust ]; then  # pinned toolchain from the one helper (works standalone); cargo output stays under CHECK_OUT, never rs/
+  CARGO_TARGET_DIR="$CHECK_OUT/cargo-target"
+  # shellcheck source=scripts/lib/rust-env.sh
+  . "$ROOT/scripts/lib/rust-env.sh" || exit 2
+  [ -x "$CARGO_HOME/bin/cargo" ] || { echo "ENV: the pinned Rust toolchain is absent; run: /bin/bash scripts/bootstrap-rust.sh" >&2; exit 2; }
+fi
 FIX="$CHECK_OUT/fixtures/diag-l0.bin"
 [ -f "$FIX" ] || { echo "ENV: $FIX is missing; run checks/gen-l0-repro.sh first" >&2; exit 2; }
 
@@ -65,12 +76,12 @@ step() {  # step LOGNAME FAIL-TOKEN CMD... : run quietly, show the log tail on f
 # Library builds: plain (identity artifact) and sanitized (test lane), clean build dirs every run.
 rm -rf "$W/lib-plain" "$W/lib-san" "$W/consumer-build" "$W/p1" "$W/prefix-moved" "$W/prefix-plain"
 if [ "$CONTROL" = 0 ] && [ "$PROBE" = OFF ]; then
-  step plain-configure relocate.build cmake -S "$SRC" -B "$W/lib-plain" -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE=OFF
+  step plain-configure relocate.build cmake -S "$SRC" -B "$W/lib-plain" -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE=OFF -DXKQ_CORE_IMPL="$IMPL"
   step plain-build relocate.build cmake --build "$W/lib-plain"
   step plain-install relocate.build cmake --install "$W/lib-plain" --prefix "$W/prefix-plain"
 fi
-echo "build-relocate: library configure XKQ_SANITIZE=ON -DXKQ_POISON_PROBE=$PROBE"
-step san-configure relocate.build cmake -S "$SRC" -B "$W/lib-san" -DXKQ_SANITIZE=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE="$PROBE"
+echo "build-relocate: library configure XKQ_SANITIZE=ON -DXKQ_POISON_PROBE=$PROBE XKQ_CORE_IMPL=$IMPL"
+step san-configure relocate.build cmake -S "$SRC" -B "$W/lib-san" -DXKQ_SANITIZE=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE="$PROBE" -DXKQ_CORE_IMPL="$IMPL"
 step san-build relocate.build cmake --build "$W/lib-san"
 step san-install relocate.build cmake --install "$W/lib-san" --prefix "$W/p1"
 

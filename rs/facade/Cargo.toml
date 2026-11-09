@@ -1,0 +1,18 @@
+[package]
+name = "xkq-facade"
+description = "C ABI facade over xkq-core (contract: include/xkq/xkq.h); all unsafe code lives here"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+xkq-core = { path = "../core" }
+
+[features]
+# Poison-probe build only (checks/poison-differential.sh): the facade does not zero its state block, so the
+# allocator's fill reaches the core's own init (D-37b). Enabled only by CMake XKQ_POISON_PROBE=ON; never default.
+poison-probe = []
