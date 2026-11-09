@@ -26,7 +26,7 @@ target_compile_options(xkq-contract PRIVATE -Wall -Wextra -fwrapv
 
 # The recording parser lives here in the harness, never in the core or the facade (COR-01, D-18).
 # sha256.c is the one SHA-256 helper (plan 01-06): content identity and the three digests.
-add_executable(xkq-replay replay.c recording.c sha256.c)
+add_executable(xkq-replay replay.c recording.c sha256.c expect.c)
 target_include_directories(xkq-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(xkq-replay PRIVATE xkq::xkq)
 target_compile_definitions(xkq-replay PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}")
