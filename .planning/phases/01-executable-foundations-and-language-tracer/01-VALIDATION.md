@@ -58,13 +58,13 @@ Populated by the planner from the final PLAN.md task list (17 plans, revision 1)
 | 01-06-T1 | 06 | 4 | RUN-02 | integration (tracer) | build chain + `/bin/bash checks/sha256-vectors.sh` + `--control`, `l0-replay.sh` | `sha256.vector` | ❌ W0 | ⬜ pending |
 | 01-06-T2 | 06 | 4 | RUN-02, FIX-02 | integration | `/bin/bash checks/l0-replay.sh`, full lane | `l0.assertions` | ❌ W0 | ⬜ pending |
 | 01-07-T1 | 07 | 5 | FND-03 | integration (tracer) | build chain + `/bin/bash checks/l0-controls.sh` + `--control` | `controls.no-failure` | ❌ W0 | ⬜ pending |
-| 01-07-T2 | 07 | 5 | RUN-02 | integration | `/bin/bash checks/seed-determinism.sh`, `/bin/bash checks/poison-differential.sh`, full lane | `seed.nondeterministic`, `poison.diverged` | ❌ W0 | ⬜ pending |
+| 01-07-T2 | 07 | 5 | RUN-02 | integration | `/bin/bash checks/seed-determinism.sh`, `/bin/bash checks/poison-differential.sh` + `--control` (planted uninitialised field on a probe build), full lane | `seed.nondeterministic`, `poison.diverged` | ❌ W0 | ⬜ pending |
 | 01-08-T1 | 08 | 6 | PRF-04 | integration (tracer) | build chain + `/bin/bash checks/refusal-twin.sh` + `--control` | `refusal.state-changed` | ❌ W0 | ⬜ pending |
 | 01-08-T2 | 08 | 6 | PRF-04, COR-01 | integration | `/bin/bash checks/alloc-injection.sh` + `--control`, `consumer-ctest.sh` | `alloc.no-failure-observed` | ❌ W0 | ⬜ pending |
 | 01-08-T3 | 08 | 6 | PRF-04 | unit (CTest) | `/bin/bash checks/consumer-ctest.sh` (contract_*), full lane | `ctest.inventory` | ❌ W0 | ⬜ pending |
 | 01-09-T1 | 09 | 7 | COR-01 | static (tracer) | `/bin/bash checks/core-purity.sh` + `--control` | `purity.section` | ❌ W0 | ⬜ pending |
 | 01-09-T2 | 09 | 7 | COR-01 | static + mutation | `/bin/bash checks/core-purity-mutations.sh`, `/bin/bash checks/facade-imports.sh` + `--control` | `mutations.undetected`, `facade.import-unlisted` | ❌ W0 | ⬜ pending |
-| 01-09-T3 | 09 | 7 | COR-01 | static | `/bin/bash checks/wasm-core-object.sh`, full lane | `wasm.import` | ❌ W0 | ⬜ pending |
+| 01-09-T3 | 09 | 7 | COR-01 | static + mutation | `/bin/bash checks/wasm-core-object.sh` (`llvm-nm -u` empty) + `--control` (planted memset and host call), full lane | `wasm.import` | ❌ W0 | ⬜ pending |
 | 01-10-T1 | 10 | 8 | FIX-01, FIX-02 | static (tracer) | `/bin/bash checks/check-ledger.sh` + `--control` | `ledger.hash` | ❌ W0 | ⬜ pending |
 | 01-10-T2 | 10 | 8 | FIX-04 | static | `/bin/bash checks/check-rights.sh --history` + `--control` | `rights.rom-header` | ❌ W0 | ⬜ pending |
 | 01-10-T3 | 10 | 8 | FIX-01, FIX-04 | static + control | `/bin/bash checks/rights-detectors.sh`, full lane | `detectors.missed` | ❌ W0 | ⬜ pending |
@@ -72,8 +72,8 @@ Populated by the planner from the final PLAN.md task list (17 plans, revision 1)
 | 01-11-T2 | 11 | 9 | PRF-02 | static + corpus | `/bin/bash checks/claim-lint.sh` + `--corpus` + `--control` | `lint.corpus-mismatch` | ❌ W0 | ⬜ pending |
 | 01-11-T3 | 11 | 9 | FND-07 | static | `/bin/bash checks/check-names.sh`, full lane | `names.symbol` | ❌ W0 | ⬜ pending |
 | 01-12-T1 | 12 | 10 | FND-04 | integration (tracer) | `scripts/check.sh --lane required` (exception: binds the run's results) | `identity.build-id` | ❌ W0 | ⬜ pending |
-| 01-12-T2 | 12 | 10 | FND-04 | integration | `/bin/bash checks/identity-determinism.sh` + `--control` | `identity.nondeterministic` | ❌ W0 | ⬜ pending |
-| 01-12-T3 | 12 | 10 | PRF-02 | integration | full lane (claim summary) | summary line absent | ❌ W0 | ⬜ pending |
+| 01-12-T2 | 12 | 10 | FND-04 | integration | `/bin/bash checks/identity-determinism.sh` (mini runs over a mini checks dir, exit 0, no RECONCILE) + `--control` | `identity.nondeterministic` | ❌ W0 | ⬜ pending |
+| 01-12-T3 | 12 | 10 | PRF-02 | integration | full lane (claim summary; claim lines carry worktree=clean\|dirty) | summary line absent, `identity.claim-worktree` | ❌ W0 | ⬜ pending |
 | 01-13-T1 | 13 | 11 | FND-08 | static (tracer) | `/bin/bash checks/language-record.sh` + `--control` | `record.thresholds-changed` | ❌ W0 | ⬜ pending |
 | 01-13-T2 | 13 | 11 | FND-08 | measured lane | `scripts/check.sh --lane measured` | no-control (measurement); `measure.tree-changed` | ❌ W0 | ⬜ pending |
 | 01-13-T3 | 13 | 11 | FND-08 | spike (network, outside check) | spike output greps (result or `measured=no-network`), full lane | `spike.owner-checkout-changed` | ❌ W0 | ⬜ pending |
@@ -82,7 +82,7 @@ Populated by the planner from the final PLAN.md task list (17 plans, revision 1)
 | 01-15-T1 | 15 | 13 | FND-08 | integration (tracer) | `/bin/bash checks/tracer-rust-equivalence.sh` + `--control` | `rust.digest-mismatch` | ❌ W0 | ⬜ pending |
 | 01-15-T2 | 15 | 13 | COR-01 | static + mutation | `scripts/check.sh --lane tracer-rust` | `rust.core-deps`, `mutations.undetected` | ❌ W0 | ⬜ pending |
 | 01-16-T1 | 16 | 14 | FND-08 | spike (network, outside check) | spike output greps for both Rust routes | `spike.owner-checkout-changed` | ❌ W0 | ⬜ pending |
-| 01-16-T2 | 16 | 14 | FND-08 | static | `/bin/bash checks/language-record.sh` + `--control-verdict`, full lane | `record.verdict-inconsistent` | ❌ W0 | ⬜ pending |
+| 01-16-T2 | 16 | 14 | FND-08 | static | `/bin/bash checks/language-record.sh` + `--control-verdict`, full lane | `record.verdict-inconsistent`, `record.pending-cells` | ❌ W0 | ⬜ pending |
 | 01-17-T1 | 17 | 15 | FND-08 | owner decision (G2) | checkpoint (blocking-human) | n/a | n/a | ⬜ pending |
 | 01-17-T2 | 17 | 15 | FND-08 | static | `/bin/bash checks/language-record.sh` | `record.unconfirmed` | ❌ W0 | ⬜ pending |
 | 01-17-T3 | 17 | 15 | FND-08 | integration | `/bin/bash checks/inventory-lint.sh`, full lane | inventory tombstone / E_ORPHAN / required lane | ❌ W0 | ⬜ pending |
@@ -127,6 +127,7 @@ Requirement-to-check summary (original research mapping, kept for traceability):
 |----------|-------------|------------|-------------------|
 | Owner confirms the implementation language (gate G2) | FND-08 | Material product/authority decision; Phase 1 closes only on owner confirmation | Review `LANGUAGE-DECISION.md`, record the decision |
 | Owner accepts Rust toolchain acquisition (gate G1) | FND-08 | External acquisition needs owner authority | Approve or decline in the plan's decision checkpoint |
+| Owner selects the neutral prefix and acknowledges Phase 1 deviations (plan 01-01 Task 2: DEV-01..03, AMD-01..02) | FND-07 | Amends locked decision text; only the owner may do so; the prefix becomes one-way once recordings are committed | Reply at the 01-01 decision checkpoint; the reply is quoted verbatim in `docs/decisions/phase1-deviations.md` and the ADR |
 
 ---
 

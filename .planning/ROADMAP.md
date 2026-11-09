@@ -212,7 +212,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Executable Foundations and Language Tracer | 0/14 | Planned | - |
+| 1. Executable Foundations and Language Tracer | 0/17 | Planned | - |
 | 2. 65C816 CPU and Bus Contract | 0/TBD | Not started | - |
 | 3. S0 Vertical Slice | 0/TBD | Not started | - |
 | 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
