@@ -43,23 +43,26 @@ Decimal phases appear between their surrounding integers in numeric order.
   - **G1 Toolchain acceptance** (blocking-human; owner). Needed: accept or decline installing a pinned toolchain the machine does not have (research recommends a pinned rustup toolchain; `rustc`/`cargo` are absent locally). When: before the tracer installs anything. The tracer may begin before G1 using locally present tools (Apple clang, CMake). If G1 is declined, the language record says which candidates could not be traced.
   - **G2 Implementation language and build system** (blocking-human; owner). Needed: confirm or amend from the tracer evidence. The research recommendation is Rust, about 60/40 over C17 + CMake, and is not decided. When: Phase 1 exit, before Phase 2 writes CPU code.
   - Handled by avoidance, not by gate: no third-party code is copied while the license is unselected (independent helpers with their own test vectors, per C13). The libfuturo spike runs in a scratch clone only, the owner's checkout is never edited and nothing is committed upstream.
-**Plans**: 14 plans
+**Plans**: 17 plans
 
 Plans:
-- [ ] 01-01-PLAN.md — Prefix collision probe, owner prefix decision (checkpoint), ADR, identifier registry, .gitignore (FND-07)
+- [ ] 01-01-PLAN.md — Prefix collision probe, owner prefix and deviations checkpoint (incl. D-34 amendments AMD-01/02), ADR, identifier registry, .gitignore (FND-07)
 - [ ] 01-02-PLAN.md — Gate G1 toolchain decision (checkpoint), pinned bootstrap script authored, not run (FND-08)
 - [ ] 01-03-PLAN.md — Canonical command scripts/check.sh, inventory, records, checker self-test, inventory lint (FND-01..03)
-- [ ] 01-04-PLAN.md — Walking skeleton: generated diag-l0 content, C17 core, facade, moved prefix, relocated consumer, strict recording parser (RUN-02, FIX-02, COR-01)
-- [ ] 01-05-PLAN.md — SHA-256 oracle, hand-derived expectations, three digests, D-21 controls, seed and poison rows (FND-03, RUN-02)
-- [ ] 01-06-PLAN.md — Refusal twin, unsupported profile, allocation-failure sweep, lifecycle and buffer contract tests (PRF-04, COR-01)
-- [ ] 01-07-PLAN.md — Core purity on plain objects (Mach-O, ELF, wasm32) with mutation controls; facade import ratchet (COR-01)
-- [ ] 01-08-PLAN.md — Fixture ledger, rights tripwire, detector controls, advisory gitleaks (FIX-01, FIX-02, FIX-04)
-- [ ] 01-09-PLAN.md — Rungs, L0 claim, profile skeleton, claim-check, claim-lint, check-names, README (PRF-02..04, FND-07)
-- [ ] 01-10-PLAN.md — Identity record, staleness validator, record determinism, --require-clean, claim summary (FND-04, PRF-02)
-- [ ] 01-11-PLAN.md — LANGUAGE-DECISION.md with pre-registered thresholds, C17 measured column, C17 libfuturo baseline in scratch clone (FND-08)
-- [ ] 01-12-PLAN.md — Rust toolchain acquisition (if G1 accepted), Rust skeleton with C17-identical digests, Rust purity (FND-08, COR-01)
-- [ ] 01-13-PLAN.md — Gate 2a Rust routes in scratch clone, Rust measured column, mechanical threshold verdict (FND-08)
-- [ ] 01-14-PLAN.md — Gate G2 owner decision (checkpoint), record confirmed or blocked, losing skeleton deleted (FND-08)
+- [ ] 01-04-PLAN.md — Walking skeleton: generated diag-l0 content, C17 core, facade, moved prefix, sanitized consumer smoke, reproducible artifacts (FIX-02, COR-01)
+- [ ] 01-05-PLAN.md — Strict recording parser, xkq-replay of the good recording, every refusal as an inventoried CTest case (RUN-02)
+- [ ] 01-06-PLAN.md — SHA-256 oracle and vectors, three separate digests, hand-derived expectations (RUN-02, FIX-02)
+- [ ] 01-07-PLAN.md — D-21 controls in an exact-set wrapper, seed determinism, allocator-poison differential (FND-03, RUN-02)
+- [ ] 01-08-PLAN.md — Refusal twin, unsupported profile, allocation-failure sweep, lifecycle and buffer contract tests (PRF-04, COR-01)
+- [ ] 01-09-PLAN.md — Core purity on plain objects (Mach-O, ELF, wasm32) with mutation controls; facade import ratchet (COR-01)
+- [ ] 01-10-PLAN.md — Fixture ledger, rights tripwire with two-tier ROM-header check, detector controls, advisory gitleaks (FIX-01, FIX-02, FIX-04)
+- [ ] 01-11-PLAN.md — Rungs, L0 claim, profile skeleton, claim-check, claim-lint, check-names, README (PRF-02..04, FND-07)
+- [ ] 01-12-PLAN.md — Identity record, staleness validator, record determinism, --require-clean, claim summary (FND-04, PRF-02)
+- [ ] 01-13-PLAN.md — LANGUAGE-DECISION.md with pre-registered rule (Rust baseline, C17 triggers), C17 measured column, C17 libfuturo baseline in scratch clone (FND-08)
+- [ ] 01-14-PLAN.md — Rust toolchain acquisition (if G1 accepted), Rust core and facade replaying through the unchanged consumer (FND-08, COR-01)
+- [ ] 01-15-PLAN.md — C17-vs-Rust digest equivalence across the consumer test set, Rust purity with mutation controls (FND-08, COR-01)
+- [ ] 01-16-PLAN.md — Gate 2a Rust routes in scratch clone, Rust measured column, mechanical threshold verdict (FND-08)
+- [ ] 01-17-PLAN.md — Gate G2 owner decision (checkpoint), record confirmed or blocked, losing skeleton deleted per branch (FND-08)
 
 ### Phase 2: 65C816 CPU and Bus Contract
 **Goal**: The 65C816 executes its instruction set with per-bus-access cost accounting, checked against pinned independent vectors. The bus contract (value plus driven-bit mask, seeded power-on state, scheduler ADR and a second-bus-master stall seam) is fixed before any PPU or DMA code depends on it.

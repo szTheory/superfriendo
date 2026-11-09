@@ -550,20 +550,28 @@ Suggested pre-registered thresholds (A4, all `[ASSUMED]` proposals for the owner
 | A7 | GitHub required-check behaviours in D-14 (path filters leave checks Pending; `if:`-skipped jobs report success) were taken from CONTEXT's cited page, not re-read | none in Phase 1 | Only affects Phase 4 CI design |
 | A8 | Unpacked disk size of the Rust toolchain is unknown (compressed sizes verified) | Standard Stack | Measure after G1 |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+Each question below is resolved by a named plan; the resolution line follows the question.
 
 1. **Is `zvk` acceptable, or should the first plan switch the prefix?**
    - What we know: free on crates.io, PyPI, Homebrew, unscoped npm; taken as an npm scope; 18 GitHub repos named like it incl. Vulkan wrappers; `ZVK_` macros in RISC-V simulator code; `xkq` probes clean on the same registries.
    - What's unclear: whether the owner minds a collision that only matters in a link space shared with a Vulkan renderer named `zvk`, or an eventual npm scope.
    - Recommendation: first plan re-runs the probe (curl crates/npm/PyPI/Homebrew + `gh search repos/code`) on `zvk`, `xkq`, `vqz`, and records outputs in the ADR; default to the first clean candidate (`xkq` today) unless the owner prefers `zvk`. Autonomous default, reversible until the first consumer.
+   - RESOLVED: plan 01-01 re-runs the probe (Task 1) and the owner selects the prefix at its blocking-human checkpoint (Task 2); the choice is recorded in `docs/adr/0001-neutral-identifier-prefix.md` and `docs/identifiers.tsv` before any symbol exists.
 2. **Should recording magic, toy content magic and digest domain strings use the neutral prefix?**
    - What we know: D-15/D-18/D-19 specify `SFL0`, `SFREC`, `sf-video-v0`; D-28 requires a neutral prefix and a test that written recordings start with the registry magic.
    - What's unclear: whether `SF` is intended as a deliberately neutral mnemonic.
    - Recommendation: treat them as registry entries derived from the final prefix, all listed in `docs/identifiers.tsv`; this is a naming change only, grammar unchanged. Decide before any file is written.
+   - RESOLVED: plan 01-01 checkpoint (deviation DEV-02): all magics and domain strings derive from the chosen prefix and are registry entries; the owner's acknowledgement is recorded in `docs/decisions/phase1-deviations.md`.
 3. **How is STACK gate criterion 5 reported?** Recommendation: "deferred to Phase 4 per D-08"; evidence in Phase 1 is the import-free wasm object (and the Rust `wasm32v1-none` build after G1).
+   - RESOLVED: plan 01-13 writes criterion 5 as `deferred to Phase 4 per D-08` and its `language-record` row fails if criterion 5 is ever reported as passed; plan 01-17 repeats the deferral at the top of the G2 checkpoint.
 4. **When is G1 asked?** CONTEXT says once, up front. Recommendation: a `checkpoint:decision` in plan 01 so the Rust lane is unblocked early; the C17 lane proceeds regardless.
+   - RESOLVED: plan 01-02 asks G1 once in wave 1 as a blocking-human `checkpoint:decision`, never auto-selected; the C17 lane (plans 01-03..01-13) does not depend on it.
 5. **Phase 1 completion semantics.** ROADMAP SC5: Phase 1 closes only when the owner confirms the language; if unconfirmed, record blocked and Phase 2 does not start. The final plan should end at an owner checkpoint with `LANGUAGE-DECISION.md` status `proposed`, not auto-advance (config has `auto_advance: true`; the planner should mark the G2 step as non-skippable human verification).
+   - RESOLVED: plan 01-17 ends Phase 1 at the G2 blocking-human checkpoint (never auto-approved); without an explicit confirmation the record is set to `status=blocked`, STATE.md lists G2 as the blocker and Phase 2 does not start.
 6. **`check.sh` size budget.** D-09 targets about 250-300 lines with records, selftest hooks, traps, lanes and reconciliation. If it overruns, move reconciliation or validators into registered `checks/*.sh` rather than relaxing the target (D-29).
+   - RESOLVED: plan 01-03 sets a hard 300-line ceiling on `scripts/check.sh` (acceptance `wc -l` at most 300), keeps reconciliation in `scripts/lib/reconcile.awk` and validators in registered `checks/*.sh`; plans 01-12 and 01-14 re-assert the ceiling when they touch the runner.
 
 ## Environment Availability
 
