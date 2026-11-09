@@ -1,0 +1,10 @@
+# checks/inventory.tsv - the single source of truth for the canonical command (scripts/check.sh).
+# Columns are TAB separated; see docs/checks.md. A removed id needs a retired tombstone row.
+id	lane	rung	cmd	timeout_s	control_cmd	control_reason	why
+checker-selftest	required	L0	/bin/bash checks/checker-selftest.sh	120	/bin/bash checks/checker-selftest.sh --control	selftest.case-mismatch	the runner itself stops detecting missing, skipped, cancelled, stale or wrong-reason evidence
+bash32-compat	required	L0	/bin/bash checks/bash32-compat.sh	30	/bin/bash checks/bash32-compat.sh --control	bash32.construct	a bash 4 construct breaks the canonical command on stock macOS /bin/bash 3.2
+inventory-lint	required	L0	/bin/bash checks/inventory-lint.sh	30	/bin/bash checks/inventory-lint.sh --control	inventory.removed-without-tombstone	an inventory edit silently drops a required check or a control
+fuzz-recording-parser	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	malformed recordings crash or hang the parser
+miri-facade	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	undefined behaviour in the facade's unsafe code
+perf-throughput	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	emulated throughput regresses on an identified equal workload
+wasm-digest	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	native and wasm builds replay one recording to different digests; Phase 4 RUN-05
