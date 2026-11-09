@@ -1,0 +1,21 @@
+# Rust skeleton of the diag-l0 core and its C facade (plan 01-14, D-02). No dependencies anywhere:
+# every cargo invocation in this repository runs with --locked --offline, so cargo cannot fetch.
+# The toolchain is pinned by rust-toolchain.toml and acquired only by scripts/bootstrap-rust.sh (gate G1).
+[workspace]
+members = ["core", "facade"]
+resolver = "3"
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# panic = "abort": a panic inside the facade ends the process; unwinding across extern "C" is never allowed.
+# overflow-checks = true in every profile, so a missed wrapping_* in the core is a stop, not a silent wrap.
+[profile.dev]
+panic = "abort"
+overflow-checks = true
+
+[profile.release]
+panic = "abort"
+overflow-checks = true
