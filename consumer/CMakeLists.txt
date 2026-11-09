@@ -21,7 +21,8 @@ find_package(xkq CONFIG REQUIRED NO_DEFAULT_PATH PATHS ${XKQ_PREFIX})
 add_executable(xkq-contract tests/contract.c)
 target_link_libraries(xkq-contract PRIVATE xkq::xkq)
 target_compile_definitions(xkq-contract PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}")
-target_compile_options(xkq-contract PRIVATE -Wall -Wextra -fwrapv)
+target_compile_options(xkq-contract PRIVATE -Wall -Wextra -fwrapv
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
 enable_testing()
 
