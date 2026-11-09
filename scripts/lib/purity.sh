@@ -137,7 +137,7 @@ purity_undefined() {
 #   <TAB>Section (__TEXT, __text): 1964
 #   <TAB>Section (__DATA, __bss): 4 (zerofill)
 purity_sections_macho() {
-  local obj=$1 extra=${2:-} out
+  local obj=$1 extra=${2:-} out com name bad=0
   out=$(size -m "$obj" 2>/dev/null | awk -v extra="$extra" -v allow="$PURITY_MACHO_SECTIONS" '
     /^[ \t]*Section \(/ {
       line = $0
@@ -154,9 +154,15 @@ purity_sections_macho() {
   printf '%s\n' "$out" | grep '^SEC ' | sed 's/^SEC /purity: section /'
   if printf '%s\n' "$out" | grep -q '^FINDING '; then
     printf '%s\n' "$out" | grep '^FINDING '
-    return 1
+    bad=1
   fi
-  return 0
+  # A tentative definition (`int g;`) becomes a common symbol, which owns no section in `size -m`.
+  com=$(nm "$obj" 2>/dev/null | awk '$2 == "C" { print $3 }')
+  for name in $com; do
+    echo "FINDING purity.section __common ${name#_} (common symbol: mutable global state in $obj)"
+    bad=1
+  done
+  [ "$bad" = 0 ]
 }
 
 # purity_sections_elf OBJ
