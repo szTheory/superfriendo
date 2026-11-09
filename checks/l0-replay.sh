@@ -89,6 +89,15 @@ expect audio.chunks "$EXPECT_FRAMES" audio
 expect audio.samples_total "$EXPECT_SAMPLES" samples
 expect progress.audio_samples_total "$EXPECT_SAMPLES" samples
 
+# D-19: exactly three separate digests, each labelled a repeatability observation, no combined one.
+DIGEST_LINES=$(printf '%s\n' "$OUT" | grep '^digest\.')
+DIGEST_OK=$(printf '%s\n' "$DIGEST_LINES" | grep -Ec '^digest\.(progress|video|audio)=[0-9a-f]{64} \(repeatability observation\)$')
+DIGEST_KINDS=$(printf '%s\n' "$DIGEST_LINES" | sed 's/=.*//' | sort | tr '\n' ' ')
+if [ "$DIGEST_OK" != 3 ] || [ "$DIGEST_KINDS" != "digest.audio digest.progress digest.video " ]; then
+  echo "FAIL-REASON: l0.digest-lines expected exactly digest.progress, digest.video and digest.audio (repeatability observation), got: $DIGEST_KINDS"
+  exit 1
+fi
+
 if [ "$CONTROL" = 1 ]; then
   echo "FAIL-REASON: l0.control the variant content passed every assertion"
   exit 1
