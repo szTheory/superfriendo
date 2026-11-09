@@ -6,7 +6,8 @@ bash32-compat	required	L0	/bin/bash checks/bash32-compat.sh	30	/bin/bash checks/
 inventory-lint	required	L0	/bin/bash checks/inventory-lint.sh	30	/bin/bash checks/inventory-lint.sh --control	inventory.removed-without-tombstone	an inventory edit silently drops a required check or a control
 gen-l0-repro	required	L0	/bin/bash checks/gen-l0-repro.sh	30	/bin/bash checks/gen-l0-repro.sh --control	gen-l0.nonrepro	generated content stops being byte-reproducible
 build-relocate	required	L0	/bin/bash checks/build-relocate.sh	180	/bin/bash checks/build-relocate.sh --control	relocate.not-under-prefix	the consumer builds or runs against the source tree or the original prefix instead of the relocated install
-l0-replay	required	L0	/bin/bash checks/l0-replay.sh	60	/bin/bash checks/l0-replay.sh --control	l0.frames	the end-to-end slice stops running or miscounts ticks, frames or events
+sha256-vectors	required	L0	/bin/bash checks/sha256-vectors.sh	30	/bin/bash checks/sha256-vectors.sh --control	sha256.vector	the digest helper disagrees with an independent implementation, so every digest is meaningless
+l0-replay	required	L0	/bin/bash checks/l0-replay.sh	60	/bin/bash checks/l0-replay.sh --control	l0.assertions	the end-to-end slice stops running or miscounts ticks, frames or events
 consumer-ctest	required	L0	/bin/bash checks/consumer-ctest.sh	120	/bin/bash checks/consumer-ctest.sh --control	ctest.inventory	a consumer test silently stops running, is skipped, or is added without being inventoried
 fuzz-recording-parser	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	malformed recordings crash or hang the parser
 miri-facade	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	undefined behaviour in the facade's unsafe code

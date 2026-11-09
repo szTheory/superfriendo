@@ -1,14 +1,17 @@
 #!/bin/bash
-# checks/l0-replay.sh - the good input recording replays end to end (RUN-02, ROADMAP SC2).
+# checks/l0-replay.sh - the good input recording replays end to end and is JUDGED (RUN-02, ROADMAP SC2).
 # Runs the relocated, sanitized consumer xkq-replay (built by checks/build-relocate.sh from the
-# MOVED install prefix) on fixtures/l0/good.xkqr and the generated diag-l0 content, and asserts
-# the counts that follow from the recording and from the spec: progress.ticks equals the
-# recording `end`, progress.frames equals end / ticks_per_frame (4, fixtures/l0/diag-l0.spec),
-# progress.events_applied equals the number of event lines, video.frames and audio.chunks equal
-# frames, and the audio samples the consumer received equal the core's own counter and
-# frames * 400 / 3 (the spec's audio_num/audio_den). Failures print `FAIL-REASON: l0.FIELD`.
+# MOVED install prefix) on fixtures/l0/good.xkqr and the generated diag-l0 content with
+# `--expect fixtures/l0/expect-good.txt`. The hand-derived assertions in that file judge the run
+# (progress ticks, frames and events, the latch xor, video size and pixels, audio counts, silence
+# and tone); no count is compared here, so a defect prints exactly one FAIL-REASON line
+# (l0.assertions, printed by the consumer). This script requires: exit 0; one `ASSERT-OK ID` line
+# per assert line of the expectation file, in file order, and no `ASSERT-FAIL`; all of them
+# BEFORE the first `digest.` line (D-19: the semantic judgement comes first); then exactly three
+# digest lines, digest.progress, digest.video and digest.audio, each ending
+# `(repeatability observation)`, and no other `digest.` line (l0.digest-lines).
 # `--control` replays a content variant with ticks_per_frame 8 (a recording whose content
-# hash is rewritten to match) and must fail with l0.frames.
+# hash is rewritten to match) and must fail with l0.assertions.
 # Needs CHECK_OUT/consumer-build/xkq-replay and CHECK_OUT/fixtures/diag-l0.bin (exit 2 otherwise).
 # Never sets detect_leaks=1 (LeakSanitizer is unsupported on macOS; the consumer counts allocator calls).
 set -u
@@ -29,9 +32,10 @@ CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 BIN="$CHECK_OUT/consumer-build/xkq-replay"
 FIX="$CHECK_OUT/fixtures/diag-l0.bin"
 REC="$ROOT/fixtures/l0/good.xkqr"
-TPF=4   # ticks_per_frame of the generated content (fixtures/l0/diag-l0.spec)
+EXP="$ROOT/fixtures/l0/expect-good.txt"
 [ -x "$BIN" ] || { echo "ENV: $BIN is missing; run scripts/check.sh (or checks/build-relocate.sh) first" >&2; exit 2; }
 [ -f "$FIX" ] || { echo "ENV: $FIX is missing; run scripts/check.sh (or checks/gen-l0-repro.sh) first" >&2; exit 2; }
+[ -f "$EXP" ] || { echo "ENV: $EXP is missing" >&2; exit 2; }
 [ -f "$REC" ] || { echo "ENV: $REC is missing" >&2; exit 2; }
 
 sha256_of() {  # sha256_of FILE : lowercase hex digest
@@ -44,12 +48,6 @@ sha256_of() {  # sha256_of FILE : lowercase hex digest
     exit 2
   fi
 }
-
-END=$(awk -F= '$1 == "end" { print $2 }' "$REC")
-EVENTS=$(grep -c '^at=' "$REC")
-case "$END" in ''|*[!0-9]*) echo "ENV: cannot read end from $REC" >&2; exit 2 ;; esac
-EXPECT_FRAMES=$((END / TPF))
-EXPECT_SAMPLES=$((EXPECT_FRAMES * 400 / 3))
 
 CONTENT=$FIX
 RUNREC=$REC
@@ -64,33 +62,40 @@ if [ "$CONTROL" = 1 ]; then
   RUNREC="$D/variant.xkqr"
 fi
 
-OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" --content "$CONTENT" --recording "$RUNREC" 2>&1)
+OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" --content "$CONTENT" --recording "$RUNREC" --expect "$EXP" 2>&1)
 RC=$?
 printf '%s\n' "$OUT"
 if [ "$RC" != 0 ]; then
-  echo "FAIL-REASON: l0.run xkq-replay exited $RC"
+  # the consumer prints its own single FAIL-REASON (l0.assertions, facade.*, ...); add one only if absent
+  printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: ' || echo "FAIL-REASON: l0.run xkq-replay exited $RC"
   exit 1
 fi
 
-field() { printf '%s\n' "$OUT" | awk -F= -v k="$1" '$1 == k { print $2 }'; }
-expect() {  # expect FIELD WANT
-  local got
-  got=$(field "$1")
-  if [ "$got" != "$2" ]; then
-    echo "FAIL-REASON: l0.$3 $1 is '$got', expected '$2'"
-    exit 1
-  fi
-}
-expect progress.ticks "$END" ticks
-expect progress.frames "$EXPECT_FRAMES" frames
-expect progress.events_applied "$EVENTS" events
-expect video.frames "$EXPECT_FRAMES" video
-expect audio.chunks "$EXPECT_FRAMES" audio
-expect audio.samples_total "$EXPECT_SAMPLES" samples
-expect progress.audio_samples_total "$EXPECT_SAMPLES" samples
+# One ASSERT-OK per assert line of the expectation file, in order, no ASSERT-FAIL, all before the digests.
+WANT_IDS=$(grep '^assert ' "$EXP" | cut -d' ' -f2)
+GOT_IDS=$(printf '%s\n' "$OUT" | grep '^ASSERT-OK ' | cut -d' ' -f2)
+if [ -z "$WANT_IDS" ] || [ "$WANT_IDS" != "$GOT_IDS" ] || printf '%s\n' "$OUT" | grep -q '^ASSERT-FAIL '; then
+  echo "FAIL-REASON: l0.assertions the ASSERT-OK lines do not match the assert lines of expect-good.txt"
+  exit 1
+fi
+LAST_ASSERT=$(printf '%s\n' "$OUT" | grep -n '^ASSERT-' | tail -n 1 | cut -d: -f1)
+FIRST_DIGEST=$(printf '%s\n' "$OUT" | grep -n '^digest\.' | head -n 1 | cut -d: -f1)
+if [ -z "$FIRST_DIGEST" ] || [ "$LAST_ASSERT" -ge "$FIRST_DIGEST" ]; then
+  echo "FAIL-REASON: l0.digest-lines a digest line was printed before the last assertion"
+  exit 1
+fi
+
+# D-19: exactly three separate digests, each labelled a repeatability observation, no combined one.
+DIGEST_LINES=$(printf '%s\n' "$OUT" | grep '^digest\.')
+DIGEST_OK=$(printf '%s\n' "$DIGEST_LINES" | grep -Ec '^digest\.(progress|video|audio)=[0-9a-f]{64} \(repeatability observation\)$')
+DIGEST_KINDS=$(printf '%s\n' "$DIGEST_LINES" | sed 's/=.*//' | sort | tr '\n' ' ')
+if [ "$DIGEST_OK" != 3 ] || [ "$DIGEST_KINDS" != "digest.audio digest.progress digest.video " ]; then
+  echo "FAIL-REASON: l0.digest-lines expected exactly digest.progress, digest.video and digest.audio (repeatability observation), got: $DIGEST_KINDS"
+  exit 1
+fi
 
 if [ "$CONTROL" = 1 ]; then
   echo "FAIL-REASON: l0.control the variant content passed every assertion"
   exit 1
 fi
-echo "l0-replay: good.xkqr replayed through the moved-prefix consumer: ticks=$END frames=$EXPECT_FRAMES events=$EVENTS"
+echo "l0-replay: good.xkqr replayed through the moved-prefix consumer, $(printf '%s\n' "$WANT_IDS" | grep -c .) hand-derived assertions held, three digests observed"

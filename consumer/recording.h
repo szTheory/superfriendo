@@ -51,7 +51,7 @@ const char *rec_parse(const uint8_t *buf, size_t len, rec_recording *out);
  * "recording.content-size" or "recording.content-hash", else NULL. */
 const char *rec_check_content(const rec_recording *r, const uint8_t *bytes, size_t size);
 
-/* SHA-256 (FIPS 180-4), written for this repository, used only to check content identity. */
+/* Content identity digest: delegates to the harness SHA-256 helper (consumer/sha256.c). */
 void rec_sha256(const uint8_t *data, size_t len, uint8_t out[32]);
 
 #endif /* XKQ_RECORDING_H */

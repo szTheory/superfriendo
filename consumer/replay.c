@@ -1,7 +1,21 @@
 /*
  * xkq-replay - replays an input recording through the installed xkq facade (plan 01-05, RUN-02).
  *
- *   xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID]
+ *   xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]
+ *              [--expect PATH]
+ *   xkq-replay [--vectors PATH] --sha256-selftest-only
+ *
+ * At startup the SHA-256 helper is proven against the vectors file (default: sha256.vectors next
+ * to this executable, copied there by CMake); a mismatch is `FAIL-REASON: sha256.vector`, exit 1.
+ * With --expect PATH the hand-derived assertions in that file (consumer/expect.h) judge the run
+ * FIRST: `ASSERT-OK ID` / `ASSERT-FAIL ID` lines, then, if any failed, `FAIL-REASON: l0.assertions`
+ * and exit 1 before any digest is printed. A malformed expectation file is `REFUSED: expect.syntax`
+ * (exit 2, no run). Without --expect the run is only observed.
+ * After the counts and assertions the run prints three SEPARATE digests, computed here and never in the core
+ * (D-19): progress, video, audio. Each is SHA-256 over the registry domain string including its
+ * trailing NUL, then every item in order: the descriptor serialized field by field little-endian,
+ * then the payload bytes (progress: the 8 u64 fields after each advance; video: one item per
+ * frame read; audio: one item per advance). They are repeatability observations only.
  *
  * The recording is parsed HERE (consumer/recording.c); the core only receives (port, state, at).
  * Each replay is create -> load(seed from the recording) -> run -> destroy with no carried state.
@@ -19,7 +33,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "expect.h"
 #include "recording.h"
+#include "sha256.h"
 #include "xkq/xkq.h"
 
 #ifndef XKQ_BUILD_ID
@@ -56,7 +72,26 @@ static void count_free(void *ctx, void *ptr, uint32_t bytes) {
   free(ptr);
 }
 
+/* Domain-separation prefixes of docs/identifiers.tsv (digest_domain_*), trailing NUL included. */
+static const uint8_t DOMAIN_PROGRESS[] = "xkq-progress-v0";
+static const uint8_t DOMAIN_VIDEO[] = "xkq-video-v0";
+static const uint8_t DOMAIN_AUDIO[] = "xkq-audio-v0";
+
+static void digest_begin(sha256_ctx *c, const uint8_t *domain, size_t len_with_nul) {
+  sha256_init(c);
+  sha256_update(c, domain, len_with_nul); /* sizeof of a string literal array counts the NUL */
+}
+
+static void digest_print(const char *name, sha256_ctx *c) {
+  uint8_t d[32];
+  char hex[65];
+  sha256_final(c, d);
+  sha256_hex(d, hex);
+  printf("digest.%s=%s (repeatability observation)\n", name, hex);
+}
+
 static rec_recording g_rec; /* about 64 KiB; static to keep it off the stack */
+static expect g_exp;        /* assertions and the observations they are judged against */
 
 /* Read a whole file into a bounded heap buffer. Returns NULL if unreadable or larger than `cap`. */
 static uint8_t *read_file(const char *path, size_t cap, size_t *size) {
@@ -84,22 +119,43 @@ static int facade_fail(const char *what, xkq_status st) {
   return 1;
 }
 
-static int refuse(const char *id, const char *expect) {
+static int refuse(const char *id, const char *want) {
   printf("REFUSED: %s\n", id);
-  if (expect != NULL) {
-    if (strcmp(expect, id) == 0) return 0;
-    printf("FAIL-REASON: refusal.mismatch expected %s\n", expect);
+  if (want != NULL) {
+    if (strcmp(want, id) == 0) return 0;
+    printf("FAIL-REASON: refusal.mismatch expected %s\n", want);
     return 1;
   }
   return 2;
 }
 
 static int usage(void) {
-  fprintf(stderr, "usage: xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID]\n");
+  fprintf(stderr,
+          "usage: xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]\n"
+          "                  [--expect PATH]\n"
+          "       xkq-replay [--vectors PATH] --sha256-selftest-only\n");
   return 2;
 }
 
-static int run(const rec_recording *rec, const uint8_t *content, uint32_t content_size) {
+/* Prove the SHA-256 helper against the independent vectors before any digest is trusted (D-20). */
+static int sha256_startup_selftest(const char *vectors, int announce) {
+  unsigned bad_line = 0u;
+  unsigned checked = 0u;
+  int rc = sha256_selftest(vectors, &bad_line, &checked);
+  if (rc == 0) {
+    if (announce) printf("sha256-selftest: %u vectors ok\n", checked);
+    return 0;
+  }
+  if (rc == 1) {
+    printf("FAIL-REASON: sha256.vector line %u of %s does not match\n", bad_line, vectors);
+    return 1;
+  }
+  fprintf(stderr, "cannot use vectors file %s (unreadable, empty or malformed at line %u)\n", vectors, bad_line);
+  return 2;
+}
+
+static int run(const rec_recording *rec, const uint8_t *content, uint32_t content_size, expect *ex,
+               int judge) {
   counting cnt = {0u, 0u, 0u};
   xkq_allocator alloc;
   xkq_machine *m = NULL;
@@ -112,7 +168,11 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   uint64_t audio_chunks = 0u;
   uint64_t audio_samples = 0u;
   uint64_t prev_frames = 0u;
+  sha256_ctx dig_progress, dig_video, dig_audio;
 
+  digest_begin(&dig_progress, DOMAIN_PROGRESS, sizeof DOMAIN_PROGRESS);
+  digest_begin(&dig_video, DOMAIN_VIDEO, sizeof DOMAIN_VIDEO);
+  digest_begin(&dig_audio, DOMAIN_AUDIO, sizeof DOMAIN_AUDIO);
   memset(&p, 0, sizeof p);
   alloc.ctx = &cnt;
   alloc.alloc = count_alloc;
@@ -151,6 +211,14 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       (void)xkq_destroy(&m);
       return facade_fail("advance", st);
     }
+    sha256_update_u64le(&dig_progress, p.ticks);
+    sha256_update_u64le(&dig_progress, p.frames);
+    sha256_update_u64le(&dig_progress, p.events_applied);
+    sha256_update_u64le(&dig_progress, p.latch_xor);
+    sha256_update_u64le(&dig_progress, p.scratch_lo);
+    sha256_update_u64le(&dig_progress, p.scratch_hi);
+    sha256_update_u64le(&dig_progress, p.audio_samples_total);
+    sha256_update_u64le(&dig_progress, p.time_consumed);
 
     if (p.frames != prev_frames) { /* the last advance completed a frame, so a video read is valid */
       st = xkq_read_video(m, &vd, NULL, 0u, &needed);
@@ -165,11 +233,21 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         return 1;
       }
       st = xkq_read_video(m, &vd, buf, needed, &needed);
-      free(buf);
       if (st != XKQ_OK) {
+        free(buf);
         (void)xkq_destroy(&m);
         return facade_fail("read_video copy", st);
       }
+      sha256_update_u32le(&dig_video, vd.width);
+      sha256_update_u32le(&dig_video, vd.height);
+      sha256_update_u32le(&dig_video, vd.format);
+      sha256_update_u32le(&dig_video, vd.stride);
+      sha256_update_u32le(&dig_video, vd.field);
+      sha256_update_u32le(&dig_video, vd.reserved);
+      sha256_update_u64le(&dig_video, vd.time_consumed);
+      sha256_update(&dig_video, buf, needed);
+      expect_video_frame(ex, video_frames, &vd, buf, needed);
+      free(buf);
       video_frames += 1u;
       prev_frames = p.frames;
     }
@@ -186,11 +264,19 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       return 1;
     }
     st = xkq_read_audio(m, &ad, buf, needed, &needed);
-    free(buf);
     if (st != XKQ_OK) {
+      free(buf);
       (void)xkq_destroy(&m);
       return facade_fail("read_audio copy", st);
     }
+    sha256_update_u32le(&dig_audio, ad.rate);
+    sha256_update_u32le(&dig_audio, ad.channels);
+    sha256_update_u32le(&dig_audio, ad.format);
+    sha256_update_u32le(&dig_audio, ad.samples);
+    sha256_update_u64le(&dig_audio, ad.time_consumed);
+    sha256_update(&dig_audio, buf, needed);
+    expect_audio_chunk(ex, audio_chunks, &ad, buf, needed);
+    free(buf);
     audio_chunks += 1u;
     audio_samples += ad.samples;
   }
@@ -214,6 +300,14 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   printf("video.frames=%" PRIu64 "\n", video_frames);
   printf("audio.chunks=%" PRIu64 "\n", audio_chunks);
   printf("audio.samples_total=%" PRIu64 "\n", audio_samples);
+  expect_final_progress(ex, &p);
+  if (judge && expect_evaluate(ex, stdout) != 0u) { /* semantic judgement first; no digest after a failure */
+    printf("FAIL-REASON: l0.assertions\n");
+    return 1;
+  }
+  digest_print("progress", &dig_progress);
+  digest_print("video", &dig_video);
+  digest_print("audio", &dig_audio);
   return 0;
 }
 
@@ -221,7 +315,11 @@ int main(int argc, char **argv) {
   const char *content_path = NULL;
   const char *rec_path = NULL;
   const char *profile = "diag-l0";
-  const char *expect = NULL;
+  const char *want_refusal = NULL;
+  const char *vectors = NULL;
+  const char *expect_path = NULL;
+  int selftest_only = 0;
+  char vectors_default[4096];
   uint8_t *rec_bytes;
   uint8_t *content;
   size_t rec_len = 0u;
@@ -230,7 +328,11 @@ int main(int argc, char **argv) {
   int i;
   int rc;
 
-  for (i = 1; i < argc; i += 2) {
+  for (i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--sha256-selftest-only") == 0) {
+      selftest_only = 1;
+      continue;
+    }
     if (i + 1 >= argc) return usage();
     if (strcmp(argv[i], "--content") == 0) {
       content_path = argv[i + 1];
@@ -239,11 +341,28 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[i], "--profile") == 0) {
       profile = argv[i + 1];
     } else if (strcmp(argv[i], "--expect-refusal") == 0) {
-      expect = argv[i + 1];
+      want_refusal = argv[i + 1];
+    } else if (strcmp(argv[i], "--expect") == 0) {
+      expect_path = argv[i + 1];
+    } else if (strcmp(argv[i], "--vectors") == 0) {
+      vectors = argv[i + 1];
     } else {
       return usage();
     }
+    i += 1;
   }
+
+  if (vectors == NULL) { /* the copy CMake places next to this executable */
+    const char *slash = strrchr(argv[0], '/');
+    size_t dir = slash == NULL ? 0u : (size_t)(slash - argv[0]) + 1u;
+    if (dir + sizeof "sha256.vectors" > sizeof vectors_default) return usage();
+    memcpy(vectors_default, argv[0], dir);
+    memcpy(vectors_default + dir, "sha256.vectors", sizeof "sha256.vectors");
+    vectors = vectors_default;
+  }
+  rc = sha256_startup_selftest(vectors, selftest_only);
+  if (rc != 0 || selftest_only) return rc;
+
   if (content_path == NULL || rec_path == NULL) return usage();
 
   rec_bytes = read_file(rec_path, REC_MAX_FILE, &rec_len);
@@ -255,13 +374,31 @@ int main(int argc, char **argv) {
       return 2;
     }
     fclose(fp);
-    return refuse("recording.limit", expect);
+    return refuse("recording.limit", want_refusal);
   }
   err = rec_parse(rec_bytes, rec_len, &g_rec);
   free(rec_bytes);
-  if (err != NULL) return refuse(err, expect);
+  if (err != NULL) return refuse(err, want_refusal);
   if (strcmp(g_rec.profile, profile) != 0 || strcmp(g_rec.time_unit, "tick") != 0) {
-    return refuse("recording.profile", expect); /* another profile, or a unit diag-l0 does not use */
+    return refuse("recording.profile", want_refusal); /* another profile, or a unit diag-l0 does not use */
+  }
+
+  expect_init(&g_exp);
+  if (expect_path != NULL) {
+    size_t exp_len = 0u;
+    uint8_t *exp_bytes = read_file(expect_path, EXPECT_MAX_FILE, &exp_len);
+    if (exp_bytes == NULL) {
+      FILE *fp = fopen(expect_path, "rb");
+      if (fp == NULL) {
+        fprintf(stderr, "cannot read expectations: %s\n", expect_path);
+        return 2;
+      }
+      fclose(fp);
+      return refuse("expect.syntax", want_refusal); /* over the size cap */
+    }
+    err = expect_parse(&g_exp, (const char *)exp_bytes, exp_len);
+    free(exp_bytes);
+    if (err != NULL) return refuse(err, want_refusal);
   }
 
   content = read_file(content_path, CONTENT_MAX, &content_len);
@@ -272,13 +409,13 @@ int main(int argc, char **argv) {
   err = rec_check_content(&g_rec, content, content_len);
   if (err != NULL) {
     free(content);
-    return refuse(err, expect);
+    return refuse(err, want_refusal);
   }
 
-  rc = run(&g_rec, content, (uint32_t)content_len);
+  rc = run(&g_rec, content, (uint32_t)content_len, &g_exp, expect_path != NULL);
   free(content);
-  if (expect != NULL && rc == 0) {
-    printf("FAIL-REASON: refusal.none expected %s but the run completed\n", expect);
+  if (want_refusal != NULL && rc == 0) {
+    printf("FAIL-REASON: refusal.none expected %s but the run completed\n", want_refusal);
     return 1;
   }
   return rc;
