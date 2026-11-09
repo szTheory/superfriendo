@@ -16,6 +16,7 @@ tool on a required row is exit 2 with a message naming the install command, neve
 ```
 scripts/check.sh                       # lane=required
 scripts/check.sh --lane scheduled
+scripts/check.sh --require-clean            # fail with exit 2 on a dirty tree, for CI and milestone evidence
 scripts/check.sh --inventory PATH --checks-dir DIR --out DIR   # test seam, see below
 ```
 
@@ -34,13 +35,26 @@ visible; `retired` rows are silent. Relative paths are relative to the repositor
 runner against synthetic inventories. Normal use never sets them. The out directory is
 wiped at the start of every run (the runner refuses one that contains the repository).
 
+`--require-clean` makes the run refuse a dirty working tree: the runner prints
+`REQUIRE-CLEAN: worktree dirty` and exits 2 before any row runs. Without it a dirty tree is
+still recorded precisely (`worktree=dirty` in the identity record and in the first output line),
+and a dirty-tree run is a local record, not citable evidence. Use `--require-clean` for CI and
+for every run whose result is cited at a milestone: commit first, then run it. The flag also sets
+`CHECK_REQUIRE_CLEAN=1` for every row (`0` without it), which identity-validate uses to reject
+a claim line that says `worktree=dirty`.
+
+**Flag reconciliation.** D-09 says the only flag is `--lane`. Read with D-12 and D-24: D-09 forbids
+per-check filters (a way to run a subset of rows and call it the required lane), not these two
+flags. D-12 adds the test seam (`--inventory`, `--checks-dir`, `--out`) and D-24 adds
+`--require-clean`; neither selects rows.
+
 ## Exit codes
 
 | Code | Meaning |
 |------|---------|
 | 0 | Every row of the lane and its control passed, and reconciliation is clean |
 | 1 | A check or a control failed (including skip, timeout, crash, bad control) |
-| 2 | Environment or precondition: a missing tool, bad usage, no sha256 tool |
+| 2 | Environment or precondition: a missing tool, bad usage, no sha256 tool, or `--require-clean` on a dirty tree |
 | 3 | Inventory or reconciliation violation (any `RECONCILE` line) |
 | 129, 130, 143 | Cancelled by HUP, INT or TERM; `INCOMPLETE run=ID` is printed |
 
@@ -84,9 +98,10 @@ tombstones in the file for good.
   after `FAIL-REASON: `; the rest of the line is detail. Exit 0, 2, 3 or a wrong token fails
   the row.
 - Environment exported to every row: `CHECK_RUN_ID`, `CHECK_LANE`, `CHECK_OUT`
-  (`build/check/work`, a fixed path created empty at the start of a run),
+  (`build/check/work`, a fixed path created empty at the start of a run; the whole out dir is wiped first, so nothing is reused),
   `CHECK_RESULTS` (results.tsv so far), `CHECK_INVENTORY`, `CHECK_TREE_SHA256`,
-  `CHECK_BUILD_ID` (first 16 hex of the tree hash) and `LC_ALL=C`.
+  `CHECK_BUILD_ID` (first 16 hex of the tree hash), `CHECK_WORKTREE` (`clean` or `dirty`, from the same
+  tree-hash call), `CHECK_REQUIRE_CLEAN` (`1` under `--require-clean`, else `0`) and `LC_ALL=C`.
 - A script run directly (`/bin/bash checks/ID.sh`) is for feedback only. A script that
   needs `CHECK_OUT` defaults it to `build/check/work`, and one that needs `CHECK_BUILD_ID`
   sets it from `scripts/tree-hash.sh` when unset. Evidence comes from `scripts/check.sh`.
@@ -108,6 +123,55 @@ Under `build/check/RUN_ID/` (ignored by git, rebuilt every run; written by the r
 `mode path content-sha256` lines over `git ls-files -z -c -o --exclude-standard`, read
 from working-tree bytes with no other exclusion list. `build/` must be git-ignored for
 the hash to be stable across a run; until it is, `worktree=` may read `dirty`.
+
+## The run identity record
+
+Every run of the required lane ends with `build/check/run-identity.txt`, written by the last
+row, `identity-validate`, with `scripts/lib/identity.sh` (`identity_write`). It binds the
+results of the run to the exact source, build, fixture and profile (FND-04, D-23, D-24).
+
+- Format: `key=value` lines, `LC_ALL=C` sorted, except that the first line is always
+  `format=xkq-run-identity-v1` (the id comes from `docs/identifiers.tsv`).
+- Keys: `source_commit`, `worktree`, `source_tree_sha256`, `tool.bash`, `tool.cc`, `tool.cmake`,
+  `tool.ninja`, `tool.llvm21`, `tool.git`, `tool.os`, `tool.sha256`, `profile_id`, `seed`,
+  `seed_source`, `power_on_policy`, `check_inventory_sha256`, one `check.ID=OUTCOME` per executed
+  row (identity-validate has no record yet and is not listed), `fixture_ledger_sha256`,
+  `fixture.ID.sha256` per ledger row, `recording.good.sha256`, `artifact.lib_plain.sha256`,
+  `artifact.header.sha256`, `artifact.consumer.sha256`, `digest.progress`, `digest.video` and
+  `digest.audio`. A value that could not be read is written as `missing`, never left out.
+- No timestamp, no run id, no absolute path, no user name and no environment value. The record
+  never hashes itself. identity-validate searches it for the working directory, the home
+  directory and `/Users/` (`identity.path-leak`).
+- What identity-validate rejects: a tree edited after the run started (`identity.stale`), a
+  consumer whose compiled-in `build_id` is not the first 16 hex of the recomputed tree hash, which
+  is how an artifact built from another source revision is caught (`identity.build-id`), an
+  artifact whose on-disk sha256 differs from the record (`identity.artifact`), and a lane in which
+  it is not the last row (`identity.not-last`). Its control rebuilds the consumer from the moved
+  prefix with a foreign build id and must fail with `identity.build-id`.
+- Claims (D-39, D-24): the record has one line per current claim,
+  `claim=ID rung=Lk/NAME profile=P not_tested=N claim_sha256=H source_tree_sha256=T worktree=clean|dirty`.
+  Only a `worktree=clean` claim line is citable evidence. `claim-check` writes
+  `build/check/work/claim-summary.txt` after a clean pass with the same `worktree=` value (a dirty
+  value adds ` (not citable: worktree dirty)`), and identity-validate fails
+  `identity.claim-worktree` when the record, the summary and the recomputed state disagree, or when
+  `CHECK_REQUIRE_CLEAN=1` meets a dirty claim line. The summary is linted by `claim-lint`
+  (`identity.summary-lint`; `identity.summary-missing` when `claim-check` is in the lane but wrote no
+  summary). A lane without a `claim-check` row (the identity-determinism mini lane) skips that lint,
+  prints `VALIDATE summary-lint skipped claim-check-not-in-lane` and records `claim_summary=not-in-lane`
+  instead of claim lines.
+- End of run (D-42): the runner prints the summary just before the `CHECK RESULT:` line: per claim
+  its rung and every `not tested:` item, then `claims: N (L0 xA[, Lk xB]); no hardware profile
+  confirmed`. It never prints a bare line saying the emulator works.
+- Reproducibility: static archives are built with `ZERO_AR_DATE=1` and compiles use
+  `-ffile-prefix-map`, so two runs on one tree give byte-identical records. The required row
+  `identity-determinism` runs the real runner twice on a four-row mini inventory and compares the
+  two records (`IDENTITY identical keys=N`, else `IDENTITY differs KEY` lines and
+  `identity.nondeterministic`).
+- Scope of "exact build identity" (flagged assumption E-06): the sha256 of the plain library,
+  the installed header and the consumer binary, plus the tool version strings. It does not cover a
+  hosted CI runner image (no CI until G5) or the Rust toolchain until plan 01-14 adds its keys.
+  `source_tree_sha256` covers `.planning/` and `claims/` too, so a documentation commit changes
+  the identity (accepted); milestone evidence is a re-run with `--require-clean`.
 
 ## Reason codes
 

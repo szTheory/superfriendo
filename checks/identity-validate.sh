@@ -1,0 +1,179 @@
+#!/bin/bash
+# checks/identity-validate.sh - the final required row: writes the run identity record and rejects a
+# stale or foreign artifact (FND-04, D-23, D-24, ROADMAP SC3: an artifact from a different source
+# revision cannot satisfy the check).
+# Usage: identity-validate.sh [--consumer PATH] [--control]
+#   Writes OUT/run-identity.txt (OUT is the parent of CHECK_OUT, normally build/check) with
+#   scripts/lib/identity.sh, then validates it and prints one `VALIDATE CHECK ok|fail` line per check:
+#     stale          recomputed tree hash == the record's source_tree_sha256 (a tree edited mid-run)   identity.stale
+#     build-id       the consumer's printed build_id == first 16 hex of the recomputed hash           identity.build-id
+#     artifact       the on-disk sha256 of the plain lib, header and consumer == the record           identity.artifact
+#     path-leak      no working directory, home directory or /Users/ in the record or claim summary   identity.path-leak
+#     not-last       identity-validate is the last row of the lane in CHECK_INVENTORY                 identity.not-last
+#     summary-lint   claim-lint over claim-summary.txt; runs only when claim-check is in the lane,
+#                    else `VALIDATE summary-lint skipped claim-check-not-in-lane`                     identity.summary-lint,
+#                                                                                                     identity.summary-missing
+#     claim-worktree record claim lines, summary lines and the recomputed state agree on
+#                    worktree=clean|dirty; with CHECK_REQUIRE_CLEAN=1 no claim line may be dirty      identity.claim-worktree
+#   All checks run before the verdict; `FAIL-REASON:` names the first failing check in the order above.
+#   --consumer PATH  consumer used for the build_id comparison (default CHECK_OUT/consumer-build/xkq-replay)
+#   --control        rebuilds the consumer from the moved prefix with -DXKQ_BUILD_ID=0000000000000000 and
+#                    validates with it; must fail with identity.build-id only (the record goes to a temp
+#                    file so the real record of the passing run stays)
+# Needs the same environment as every row (CHECK_OUT, CHECK_RESULTS, CHECK_INVENTORY, CHECK_LANE,
+# CHECK_TREE_SHA256); a direct run falls back to the newest build/check/*/results.tsv, feedback only.
+# Exit 0 pass, 1 finding, 2 environment.
+set -u
+LC_ALL=C; export LC_ALL
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+cd "$ROOT" || exit 2
+CHECK_OUT=${CHECK_OUT:-build/check/work}   # standalone default shared with the runner
+# shellcheck source=../scripts/lib/identity.sh
+. "$ROOT/scripts/lib/identity.sh"
+
+CONSUMER="" CONTROL=0
+usage() { echo "usage: identity-validate.sh [--consumer PATH] [--control]" >&2; exit 2; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --consumer) [ $# -ge 2 ] || usage; CONSUMER=$2; shift 2 ;;
+    --control) CONTROL=1; shift ;;
+    *) usage ;;
+  esac
+done
+
+mkdir -p "$CHECK_OUT" || exit 2
+CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
+export CHECK_OUT
+OUT=$(dirname "$CHECK_OUT")
+INV=${CHECK_INVENTORY:-checks/inventory.tsv}
+LANE=${CHECK_LANE:-required}
+RES=${CHECK_RESULTS:-}
+if [ -z "$RES" ]; then
+  RES=$(ls -t build/check/*/results.tsv 2>/dev/null | head -n 1)
+  [ -n "$RES" ] || { echo "ENV: CHECK_RESULTS is unset and there is no earlier build/check/*/results.tsv; run scripts/check.sh" >&2; exit 2; }
+  echo "NOTE standalone run, reading $RES; only the runner's own results are evidence"
+fi
+[ -f "$RES" ] || { echo "ENV: results file not found: $RES" >&2; exit 2; }
+[ -f "$INV" ] || { echo "ENV: inventory not found: $INV" >&2; exit 2; }
+[ -n "$CONSUMER" ] || CONSUMER="$CHECK_OUT/consumer-build/xkq-replay"
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-idval.XXXXXX") || exit 2
+trap 'rm -rf "$T"' EXIT
+
+if [ "$CONTROL" = 1 ]; then
+  # A consumer for "another tree": same moved prefix, same flags as build-relocate, a foreign build id.
+  PM="$CHECK_OUT/prefix-moved"
+  [ -d "$PM" ] || { echo "ENV: $PM is missing; run scripts/check.sh (or checks/build-relocate.sh) first" >&2; exit 2; }
+  SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
+  if ! { cmake -S "$ROOT/consumer" -B "$T/foreign" -DXKQ_PREFIX="$PM" -DXKQ_BUILD_ID=0000000000000000 \
+           -DCMAKE_C_FLAGS="$SAN -ffile-prefix-map=$CHECK_OUT=check-out" &&
+         cmake --build "$T/foreign" --target xkq-replay; } > "$T/foreign.log" 2>&1; then
+    tail -n 15 "$T/foreign.log" >&2
+    echo "ENV: could not build the foreign-id consumer" >&2
+    exit 2
+  fi
+  CONSUMER="$T/foreign/xkq-replay"
+  REC="$T/run-identity.txt"
+else
+  REC="$OUT/run-identity.txt"
+fi
+
+identity_write "$REC" "$RES" "$INV" || exit 2
+
+# Recompute from the working tree NOW; the record carries the hash taken at the start of the run.
+TH=$(/bin/bash "$ROOT/scripts/tree-hash.sh") || { echo "ENV: tree hash failed" >&2; exit 2; }
+NOW_TREE=${TH%% *}
+NOW_WT=${TH##*worktree=}
+rec_value() { grep -m 1 "^$1=" "$REC" | cut -d= -f2-; }
+
+FIRST="" NFAIL=0
+verdict() {  # NAME TOKEN ok|fail [DETAIL]
+  if [ "$3" = ok ]; then
+    echo "VALIDATE $1 ok"
+  else
+    echo "VALIDATE $1 fail ${4:-}"
+    NFAIL=$((NFAIL + 1))
+    [ -n "$FIRST" ] || FIRST="$2 ${4:-}"
+  fi
+}
+
+# stale: the tree changed between the start of the run and now
+REC_TREE=$(rec_value source_tree_sha256)
+if [ "$REC_TREE" = "$NOW_TREE" ]; then verdict stale identity.stale ok
+else verdict stale identity.stale fail "record tree ${REC_TREE:0:16} != current tree ${NOW_TREE:0:16}"; fi
+
+# build-id: the consumer carries the id of the tree it was built from
+FIX="$CHECK_OUT/fixtures/diag-l0.bin"
+if [ ! -x "$CONSUMER" ] || [ ! -f "$FIX" ]; then
+  verdict build-id identity.build-id fail "consumer or content is missing"
+else
+  ASAN_OPTIONS=abort_on_error=1 "$CONSUMER" --content "$FIX" --recording "$ROOT/fixtures/l0/good.xkqr" > "$T/consumer.out" 2>&1
+  GOT=$(grep -m 1 '^build_id=' "$T/consumer.out" | cut -d= -f2-)
+  WANT=$(printf '%s' "$NOW_TREE" | cut -c1-16)
+  if [ -n "$GOT" ] && [ "$GOT" = "$WANT" ]; then verdict build-id identity.build-id ok
+  else verdict build-id identity.build-id fail "consumer build_id '${GOT:-none}' != tree $WANT"; fi
+fi
+
+# artifact: what is on disk now is what the record says the checks exercised
+ART_BAD=""
+check_artifact() {  # KEY FILE
+  local want have
+  want=$(rec_value "$1")
+  have=$(identity_hash "$2")
+  { [ "$have" != missing ] && [ "$want" = "$have" ]; } || ART_BAD="$ART_BAD $1"
+}
+check_artifact artifact.lib_plain.sha256 "$CHECK_OUT/prefix-plain/lib/libxkq.a"
+check_artifact artifact.header.sha256 "$CHECK_OUT/prefix-plain/include/xkq/xkq.h"
+check_artifact artifact.consumer.sha256 "$CHECK_OUT/consumer-build/xkq-replay"
+if [ -z "$ART_BAD" ]; then verdict artifact identity.artifact ok
+else verdict artifact identity.artifact fail "differs or missing:$ART_BAD"; fi
+
+# path-leak: no working directory, home directory or /Users/ in the record or the claim summary
+SUMMARY="$CHECK_OUT/claim-summary.txt"
+LEAK=0
+for needle in "$ROOT" "$CHECK_OUT" "${HOME:-}" /Users/; do
+  [ -n "$needle" ] && [ "$needle" != / ] || continue
+  if grep -qF -- "$needle" "$REC" || { [ -f "$SUMMARY" ] && grep -qF -- "$needle" "$SUMMARY"; }; then LEAK=1; fi
+done
+if [ "$LEAK" = 0 ]; then verdict path-leak identity.path-leak ok
+else verdict path-leak identity.path-leak fail "a working directory, home directory or /Users/ value appears in the record or summary"; fi
+
+# not-last: nothing may run after this row, or the record would not cover it
+LAST=$(awk -F'\t' -v lane="$LANE" '/^#/ || NF == 0 || ($1 == "id" && $2 == "lane") { next }
+  $2 == lane { last = $1 } END { print last }' "$INV")
+if [ "$LAST" = identity-validate ]; then verdict not-last identity.not-last ok
+else verdict not-last identity.not-last fail "last row of lane $LANE is '$LAST'"; fi
+
+# summary-lint and claim-worktree: only where claim-check is in the lane (the full required lane always is)
+if identity_claims_in_lane "$INV" "$LANE"; then
+  if [ ! -f "$SUMMARY" ]; then
+    verdict summary-lint identity.summary-missing fail "claim-summary.txt was not written by claim-check"
+    verdict claim-worktree identity.claim-worktree fail "no claim summary to compare with"
+  else
+    if /bin/bash "$ROOT/checks/claim-lint.sh" --file "$SUMMARY" > "$T/lint.out" 2>&1; then verdict summary-lint identity.summary-lint ok
+    else verdict summary-lint identity.summary-lint fail "claim-lint rejected the claim summary: $(grep -m 1 '^LINT' "$T/lint.out")"; fi
+    # the record, the summary and the recomputed state must agree; a dirty claim is not citable (D-24)
+    WTBAD=""
+    n=0
+    while IFS= read -r line; do
+      n=$((n + 1))
+      cid=${line#claim=}; cid=${cid%% *}
+      rw=${line##* worktree=}
+      sw=$(grep "^claim $cid " "$SUMMARY" | head -n 1 | sed 's/.* worktree=\([a-z]*\).*/\1/')
+      [ "$rw" = "$sw" ] && [ "$rw" = "$NOW_WT" ] || WTBAD="$WTBAD $cid(record=$rw summary=${sw:-none} now=$NOW_WT)"
+      [ "${CHECK_REQUIRE_CLEAN:-0}" != 1 ] || [ "$rw" = clean ] || WTBAD="$WTBAD $cid(dirty under --require-clean)"
+    done < <(grep '^claim=' "$REC")
+    [ "$n" -gt 0 ] || WTBAD=" no claim line in the record"
+    if [ -z "$WTBAD" ]; then verdict claim-worktree identity.claim-worktree ok
+    else verdict claim-worktree identity.claim-worktree fail "$WTBAD"; fi
+  fi
+else
+  echo "VALIDATE summary-lint skipped claim-check-not-in-lane"
+fi
+
+if [ "$NFAIL" -gt 0 ]; then
+  echo "FAIL-REASON: $FIRST"
+  exit 1
+fi
+echo "identity-validate: record bound to tree ${NOW_TREE:0:16} ($(wc -l < "$REC" | tr -d ' ') keys, worktree=$NOW_WT)"
+exit 0

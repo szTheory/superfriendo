@@ -11,9 +11,9 @@ cd "$ROOT" || exit 2
 # shellcheck source=lib/run-row.sh
 . "$ROOT/scripts/lib/run-row.sh"
 
-LANE=required INV=checks/inventory.tsv CHECKS_DIR=checks OUT=build/check
+LANE=required INV=checks/inventory.tsv CHECKS_DIR=checks OUT=build/check REQUIRE_CLEAN=0
 usage() {
-  echo "usage: scripts/check.sh [--lane NAME] [--inventory PATH] [--checks-dir DIR] [--out DIR]" >&2
+  echo "usage: scripts/check.sh [--lane NAME] [--inventory PATH] [--checks-dir DIR] [--out DIR] [--require-clean]" >&2
   echo "lanes: required scheduled measured owner-local tracer-rust (default required)." >&2
   echo "relative paths are relative to the repository root; see docs/checks.md" >&2
   exit 2
@@ -24,6 +24,7 @@ while [ $# -gt 0 ]; do
     --inventory) [ $# -ge 2 ] || usage; INV=$2; shift 2 ;;
     --checks-dir) [ $# -ge 2 ] || usage; CHECKS_DIR=$2; shift 2 ;;
     --out) [ $# -ge 2 ] || usage; OUT=$2; shift 2 ;;
+    --require-clean) REQUIRE_CLEAN=1; shift ;;
     *) usage ;;
   esac
 done
@@ -49,9 +50,11 @@ MARK="$RUND/.timeout-mark"
 TH=$(/bin/bash scripts/tree-hash.sh) || { echo "ENV: tree hash failed (needs git and a sha256 tool)" >&2; exit 2; }
 CHECK_TREE_SHA256=${TH%% *}
 WORKTREE=${TH##*worktree=}
+if [ "$REQUIRE_CLEAN" = 1 ] && [ "$WORKTREE" != clean ]; then echo "REQUIRE-CLEAN: worktree dirty"; exit 2; fi
 CHECK_BUILD_ID=$(printf '%s' "$CHECK_TREE_SHA256" | cut -c1-16)
 CHECK_RUN_ID=$RUN_ID CHECK_LANE=$LANE CHECK_OUT="$OUT/work" CHECK_RESULTS=$RESULTS CHECK_INVENTORY=$INV
-export CHECK_RUN_ID CHECK_LANE CHECK_OUT CHECK_RESULTS CHECK_INVENTORY CHECK_TREE_SHA256 CHECK_BUILD_ID
+CHECK_WORKTREE=$WORKTREE CHECK_REQUIRE_CLEAN=$REQUIRE_CLEAN
+export CHECK_RUN_ID CHECK_LANE CHECK_OUT CHECK_RESULTS CHECK_INVENTORY CHECK_TREE_SHA256 CHECK_BUILD_ID CHECK_WORKTREE CHECK_REQUIRE_CLEAN
 echo "check run=$RUN_ID lane=$LANE tree=$CHECK_BUILD_ID worktree=$WORKTREE"
 
 CHILD="" WD="" CUR_ID="" CUR_START=0 DONE=0
@@ -174,6 +177,8 @@ cat "$RUND/reconcile.txt"
 }
 printf 'RUN-COMPLETE required=%s passed=%s\n' "$N" "$P" >> "$RESULTS"
 DONE=1
+# D-42: each claim's rung and not-tested list, never a bare "works" line (written by claim-check only after it passed)
+[ -f "$CHECK_OUT/claim-summary.txt" ] && cat "$CHECK_OUT/claim-summary.txt"
 
 if [ "$RECON" -gt 0 ]; then CODE=3; elif [ "$EF" -gt 0 ]; then CODE=2; elif [ "$FF" -gt 0 ]; then CODE=1; else CODE=0; fi
 if [ "$CODE" -eq 0 ]; then V=PASS; else V=FAIL; fi

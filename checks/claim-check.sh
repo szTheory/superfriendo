@@ -23,6 +23,12 @@
 #                                                                       claim.malformed / claim.no-claims
 # A defect never cascades: a missing rung skips the rung rules, an unknown evidence id skips its
 # not-passed rule, no evidence skips the rung rules, a mismatch skips the diagnostic-only rung rule.
+# Summary (D-42, D-39): on a clean pass the main mode also writes $CHECK_OUT/claim-summary.txt (default
+#   build/check/work): per current claim `claim ID rung=Lk/NAME profile=P worktree=clean|dirty` (the
+#   worktree value is CHECK_WORKTREE, else scripts/tree-hash.sh; a dirty value adds ` (not citable: worktree
+#   dirty)`) and one `  not tested: ITEM` line per not_tested entry, then `claims: N (L0 xA[, Lk xB...]);
+#   no hardware profile confirmed` (that clause only while no profile file has owner_confirmed=G4:).
+#   The runner prints the file before its CHECK RESULT line; identity-validate lints it.
 # Output: `CLAIM id rung=Lk profile=P not_tested=N` per valid claim, findings `PATH TOKEN DETAIL`
 # (all sorted under LC_ALL=C), `SWEEP NAME rejected TOKEN` lines (main mode), then on failure
 # `FAIL-REASON: TOKEN` (first sorted finding). Exit 0 clean, 1 findings, 2 environment.
@@ -33,6 +39,9 @@ set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
+CHECK_OUT=${CHECK_OUT:-build/check/work}   # standalone default shared with the runner
+# shellcheck source=../scripts/lib/identity.sh
+. "$ROOT/scripts/lib/identity.sh"
 
 CLAIMS_DIR=claims
 INV=${CHECK_INVENTORY:-checks/inventory.tsv}
@@ -310,4 +319,32 @@ if [ "$sweep_fail" = 1 ]; then
   echo "FAIL-REASON: claims.fixture-not-rejected a mutated claim was not rejected with exactly its declared token"
   exit 1
 fi
+
+# claim summary (D-42): only after a clean pass, so a missing file means claim-check did not pass.
+SWT=${CHECK_WORKTREE:-}
+if [ -z "$SWT" ]; then
+  TH=$(/bin/bash "$ROOT/scripts/tree-hash.sh") || { echo "ENV: tree hash failed" >&2; exit 2; }
+  SWT=${TH##*worktree=}
+fi
+SUFFIX=""
+[ "$SWT" = clean ] || SUFFIX=" (not citable: worktree $SWT)"
+mkdir -p "$CHECK_OUT" || exit 2
+SUM="$CHECK_OUT/claim-summary.txt"
+: > "$SUM"
+NCL=0
+: > "$T/rungs"
+for f in "$CLAIMS_DIR"/*.claim; do
+  grep -q '^status=current$' "$f" 2>/dev/null || continue
+  # shellcheck disable=SC2046  # id, rung and profile hold no spaces
+  set -- $(awk '/^id=/ { id = substr($0, 4) } /^rung=/ { rung = substr($0, 6) } /^profile=/ { profile = substr($0, 9) }
+    END { print id, rung, profile }' "$f")
+  printf 'claim %s rung=%s/%s profile=%s worktree=%s%s\n' "$1" "$2" "$(identity_rung_name "$2")" "$3" "$SWT" "$SUFFIX" >> "$SUM"
+  awk '/^not_tested=./ { print "  not tested: " substr($0, 12) }' "$f" >> "$SUM"
+  echo "$2" >> "$T/rungs"
+  NCL=$((NCL + 1))
+done
+RUNGS=$(sort "$T/rungs" | uniq -c | awk '{ printf "%s%s x%d", (NR > 1 ? ", " : ""), $2, $1 }')
+CONFIRMED=$(cat "$PROFILES_DIR"/*.profile 2>/dev/null | grep -c '^owner_confirmed=G4:')
+if [ "$CONFIRMED" = 0 ]; then TAIL="no hardware profile confirmed"; else TAIL="$CONFIRMED hardware profile(s) confirmed"; fi
+printf 'claims: %d (%s); %s\n' "$NCL" "$RUNGS" "$TAIL" >> "$SUM"
 exit 0
