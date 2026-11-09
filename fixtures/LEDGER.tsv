@@ -1,0 +1,13 @@
+# fixtures/LEDGER.tsv - the fixture ledger (D-25, FIX-01, FIX-02). TAB separated; the first non-comment line is the header; # lines are comments.
+# Enforced both ways by checks/check-ledger.sh: every binary and every file under fixtures/ needs a row, and every row must hash to its file (or to its regenerated output).
+# approval vocabulary: n-a-original stands for D-25 "n/a-original" (one token, no slash); owner:FILE names a committed decision file; pending blocks.
+# Third-party rows are disabled in Phase 1 by a constant in checks/check-ledger.sh (D-27). A matching hash or a ledger row is not permission to use or redistribute anything.
+# source_sha256 and build_cmd_sha256 are the two trailing columns D-17 needs for generated rows; they are - for committed rows.
+id	path	bytes	sha256	kind	origin	storage	source	source_rev	build_cmd	toolchain	license	redistribution	approval	source_sha256	build_cmd_sha256
+# D-17: diag-l0 is original, licence pending G10, no third-party bytes. D-25 vocabulary: license=unselected, redistribution=repo-internal.
+diag-l0	generated:diag-l0.bin	32	308c0c70e3e770a01825e32e003cf4d39ca8f029c3eb7ac1ae5f373e200d6efb	fixture	original	generated-build-only	fixtures/l0/diag-l0.spec	-	scripts/gen-l0.sh	tool.bash	unselected	repo-internal	n-a-original	63ffe5f50b60b837e025c29765726ea01969a5a8c265f76261a0cb3d3b1b6c39	0c484eed729cf5ca1907ca677fb50a0baecfca060e7c1e6f1ffe622267e185dd
+l0-good	fixtures/l0/good.xkqr	261	eedda6512657ff87891522d9bc58362bf38d9bc2db351f7367ac2f27559c245c	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
+l0-expect-good	fixtures/l0/expect-good.txt	6469	68b891c73ad5635b41a5ff0f586f09af3a712b21da451f949a6e3c3334571a35	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
+l0-controls	fixtures/l0/controls.txt	5974	9be5377a69e0e1b53c61cf1a7e2de9bcee46b84b6204e14ca5112585292ffad1	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
+l0-diag-l0	fixtures/l0/diag-l0.spec	4397	63ffe5f50b60b837e025c29765726ea01969a5a8c265f76261a0cb3d3b1b6c39	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
+sha256	fixtures/sha256.vectors	971	bdd5a1db57b55536bdd88ccf1986d5896204f2a00303c47fb09c5e020251f9fb	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
