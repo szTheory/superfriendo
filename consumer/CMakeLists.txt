@@ -24,6 +24,14 @@ target_compile_definitions(xkq-contract PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}")
 target_compile_options(xkq-contract PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
+# The recording parser lives here in the harness, never in the core or the facade (COR-01, D-18).
+add_executable(xkq-replay replay.c recording.c)
+target_include_directories(xkq-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(xkq-replay PRIVATE xkq::xkq)
+target_compile_definitions(xkq-replay PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}")
+target_compile_options(xkq-replay PRIVATE -Wall -Wextra -fwrapv
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+
 enable_testing()
 
 # The relocation check reads this file: the imported library must lie under the moved prefix.
