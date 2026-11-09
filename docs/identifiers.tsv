@@ -1,0 +1,19 @@
+kind	id	value	used_by	status
+prefix	prefix	xkq	every exported symbol, macro, package and file name (ADR 0001)	active
+macro_prefix	macro_prefix	XKQ_	public header macros	active
+header_path	header_path	include/xkq/xkq.h	C ABI header (plan 01-04)	active
+lib_name	lib_name	libxkq.a	static library of the facade	active
+cmake_package	cmake_package	xkq	installed CMake package consumed by the C test consumer	active
+consumer_binary	consumer_binary	xkq-replay	C test consumer that replays recordings from an installed prefix	active
+runner_binary	runner_binary	xkq-run	headless runner (Phase 4)	reserved
+content_magic	content_magic	584b514c30000000	first 8 bytes of toy-machine content: X K Q L 0 NUL NUL NUL	active
+recording_magic_line	recording_magic_line	XKQR 1	line 1 of every input recording	active
+recording_ext	recording_ext	.xkqr	input recording file extension	active
+save_magic	save_magic	584b5153	X K Q S, followed by a version byte (save format reserved)	reserved
+save_ext	save_ext	.xkqs	save file extension	reserved
+digest_domain_progress	digest_domain_progress	xkq-progress-v0\0	domain-separation prefix of the progress digest	active
+digest_domain_video	digest_domain_video	xkq-video-v0\0	domain-separation prefix of the video digest	active
+digest_domain_audio	digest_domain_audio	xkq-audio-v0\0	domain-separation prefix of the audio digest	active
+identity_format	identity_format	xkq-run-identity-v1	format id of the run identity record	active
+machine_profile_id	machine_profile_id	diag-l0	machine profile of the original diagnostic toy machine	active
+claim_profile_id	claim_profile_id	diagnostic-only	claim profile for diagnostic-level claims	active
