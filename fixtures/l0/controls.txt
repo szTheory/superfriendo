@@ -1,0 +1,93 @@
+# fixtures/l0/controls.txt - the D-21 control variants and the failed-assertion-id set each must produce.
+#
+# checks/l0-controls.sh reads this file. It builds every variant at run time from the LIVE
+# fixtures/l0/good.xkqr and fixtures/l0/expect-good.txt (no mutated copy is ever committed), runs the
+# SAME xkq-replay command as checks/l0-replay.sh, and passes a variant only if the consumer exits 1,
+# prints `FAIL-REASON: l0.assertions` and prints exactly the `ASSERT-FAIL` ids listed here.
+# Anything else (a refusal, a crash, exit 0, a different set) is `controls.wrong-reason`.
+#
+# EVERY failed set below was derived BY HAND from fixtures/l0/diag-l0.spec and the tables in
+# fixtures/l0/expect-good.txt (D-16). None was read from a run. If a run disagrees, re-derive by
+# hand and say which side was wrong; never paste the run's set.
+#
+# Grammar (one directive per line, `#` comments and blank lines ignored, single spaces):
+#   variant NAME                    starts a block
+#   mutate recording-strip-events   drop every `at=` event line (header and end kept)
+#   mutate recording-token FROM TO  on event lines, replace the whole token FROM by TO
+#   mutate expect-value ID VALUE    set the VALUE of assertion ID in the expectation file
+#   failed ID1,ID2,...              the exact failed-assertion-id set (any order here)
+# A block has at least one mutate line and exactly one failed line. Mutations apply in file order.
+#
+# Recap of the good run (expect-good.txt): events at=0 0000, at=6 0001, at=22 0080, at=40 0000;
+# the latch at the tick that completes frame F (t = 4F+3) is 0 for F=0, 1 for F=1..4,
+# 0x0080 for F=5..9, 0 for F=10..15. Pixels and audio sample that latch; latch_xor accumulates
+# every tick's latch.
+
+# ---- no-input (resolves edge E-04, empty input): zero events, same header and end -------------
+# The latch stays 0 for the whole run.
+#   Input-INDEPENDENT ids, which keep holding: ticks (64), frames (16), dim-f0 (latch 0 -> h 16),
+#   width-f0, px-f1-cell1 (pixel (8,0) is 0 for latch 0 and the good run also expects 0 there),
+#   video-frames, audio-chunks, audio-total and audio-total-core (2133, sample counts do not
+#   depend on the latch), audio-f2 (134), audio-silent-f0 and audio-silent-f15 (latch 0 is silent).
+#   Input-DEPENDENT ids, which fail:
+#     events            0 events applied, expected 4
+#     latch-xor         the accumulator stays 0, expected 0x03fe03ff80000000
+#     px-f1-cell0       pixel (0,0) is 0, expected 0x7fff (needs latch bit 0)
+#     dim-f6            height stays 16, expected 32 (needs latch bit 7)
+#     px-f6-cell7       pixel (24,8) is 0, expected 0x7fff
+#     audio-f1-halfperiod  every sample is 0, so no sign change: 0, expected 4
+#     audio-nonzero     0 nonzero sample frames, expected 1200
+#     audio-distinct    only the value 0 occurs: 1 distinct value, expected at least 2
+variant no-input
+mutate recording-strip-events
+failed events,latch-xor,px-f1-cell0,dim-f6,px-f6-cell7,audio-f1-halfperiod,audio-nonzero,audio-distinct
+
+# ---- wrong-input: same event count, times and holds; states 0001 -> 0002 and 0080 -> 0100 -----
+# New latch: 0x0002 for ticks 6..21 (frames 1..4), 0x0100 for ticks 22..39 (frames 5..9).
+#   Hold: ticks, frames, events (still 4 events), dim-f0, width-f0 (frame 0 completes at t=3, latch 0),
+#   video-frames, audio-*total, audio-f2, audio-silent-f0 and audio-silent-f15, audio-nonzero (the audible
+#   frames are still 1..9 and every audible sample is +-4096: 1200), audio-distinct.
+#   Fail:
+#     latch-xor         bit 1 rotated: bits 43..58 for ticks 6..21; bit 8: bits 32..49 for ticks 22..39;
+#                       the XOR has bit 58 set, the expected value has not
+#     px-f1-cell0       latch 0x0002 has bit 0 clear: pixel (0,0) is 0, expected 0x7fff
+#     px-f1-cell1       latch 0x0002 has bit 1 set: pixel (8,0) is 0x7fff, expected 0
+#     dim-f6            latch 0x0100 has bit 7 clear: height 16, expected 32
+#     px-f6-cell7       height 16 gives 8x4 cells; pixel (24,8) is column 3, row 2, cell 11; bit 11 of
+#                       0x0100 is clear: 0, expected 0x7fff
+#     audio-f1-halfperiod  latch 0x0002 has one trailing zero bit: half = 4 * 2 = 8, first sign change 8,
+#                       expected 4
+variant wrong-input
+mutate recording-token state=0001 state=0002
+mutate recording-token state=0080 state=0100
+failed latch-xor,px-f1-cell0,px-f1-cell1,dim-f6,px-f6-cell7,audio-f1-halfperiod
+
+# ---- shift1: the event at 6 moves to 7 ---------------------------------------------------------
+# Frame 1 completes at t=7 and an event with at <= t is applied at the start of tick `at`, so the latch
+# at the completing tick of every frame is unchanged (1 for frame 1, as before). Video and audio sample
+# only that latch, so every video and audio assertion still holds, and so do ticks, frames and events.
+# latch_xor accumulates the latch of EVERY tick: the bit-0 segment is now ticks 7..21 (15 ticks, bits
+# 56..42 instead of 57..42), so bit 57 of the accumulator is clear, but the expected value has it set.
+# Only latch-xor fails.
+# (This catches an implementation that rounds input timing to whole frames.)
+variant shift1
+mutate recording-token at=6 at=7
+failed latch-xor
+
+# ---- bad-progress: good input, the ticks expectation is 65 instead of 64 ------------------------
+# The run still ends at 64 ticks, so exactly the assertion `ticks` fails.
+variant bad-progress
+mutate expect-value ticks 65
+failed ticks
+
+# ---- bad-pixel: good input, px-f1-cell0 expects 0x7ffe (low bit flipped from 0x7fff) -------------
+# Pixel (0,0) of frame 1 really is 0x7fff, so exactly `px-f1-cell0` fails.
+variant bad-pixel
+mutate expect-value px-f1-cell0 0x7ffe
+failed px-f1-cell0
+
+# ---- bad-audio: good input, audio-total expects 2134 instead of 2133 -----------------------------
+# The run produces 2133 samples; audio-total-core is a separate assertion and still holds.
+variant bad-audio
+mutate expect-value audio-total 2134
+failed audio-total
