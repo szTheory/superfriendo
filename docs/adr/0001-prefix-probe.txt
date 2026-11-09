@@ -1,0 +1,36 @@
+probed=2026-11-09 tool=curl,gh
+candidate=zvk registry=crates result=free evidence=GET https://crates.io/api/v1/crates/zvk http=404
+candidate=zvk registry=npm result=free evidence=GET https://registry.npmjs.org/zvk http=404
+candidate=zvk registry=pypi result=free evidence=GET https://pypi.org/pypi/zvk/json http=404
+candidate=zvk registry=brew-formula result=free evidence=GET https://formulae.brew.sh/api/formula/zvk.json http=404
+candidate=zvk registry=brew-cask result=free evidence=GET https://formulae.brew.sh/api/cask/zvk.json http=404
+candidate=zvk registry=npm-scope result=matches:20 evidence=GET https://registry.npmjs.org/-/v1/search?text=zvk&size=250 (names starting @zvk/)
+candidate=zvk registry=github-repos result=matches:48 evidence=gh search repos zvk --limit 50 (returned 50, name contains zvk: 48)
+candidate=zvk registry=github-code result=matches:100 evidence=gh search code "zvk_" --limit 100 (raw=100 )
+candidate=zvk registry=github-code result=matches:100 evidence=gh search code "ZVK_" --limit 100 (raw=100 )
+candidate=xkq registry=crates result=free evidence=GET https://crates.io/api/v1/crates/xkq http=404
+candidate=xkq registry=npm result=free evidence=GET https://registry.npmjs.org/xkq http=404
+candidate=xkq registry=pypi result=free evidence=GET https://pypi.org/pypi/xkq/json http=404
+candidate=xkq registry=brew-formula result=free evidence=GET https://formulae.brew.sh/api/formula/xkq.json http=404
+candidate=xkq registry=brew-cask result=free evidence=GET https://formulae.brew.sh/api/cask/xkq.json http=404
+candidate=xkq registry=npm-scope result=free evidence=GET https://registry.npmjs.org/-/v1/search?text=xkq&size=250 (names starting @xkq/)
+candidate=xkq registry=github-repos result=matches:50 evidence=gh search repos xkq --limit 50 (returned 50, name contains xkq: 50)
+candidate=xkq registry=github-code result=matches:100 evidence=gh search code "xkq_" --limit 100 (raw=100 )
+candidate=xkq registry=github-code result=matches:100 evidence=gh search code "XKQ_" --limit 100 (raw=100 )
+candidate=vqz registry=crates result=free evidence=GET https://crates.io/api/v1/crates/vqz http=404
+candidate=vqz registry=npm result=free evidence=GET https://registry.npmjs.org/vqz http=404
+candidate=vqz registry=pypi result=free evidence=GET https://pypi.org/pypi/vqz/json http=404
+candidate=vqz registry=brew-formula result=free evidence=GET https://formulae.brew.sh/api/formula/vqz.json http=404
+candidate=vqz registry=brew-cask result=free evidence=GET https://formulae.brew.sh/api/cask/vqz.json http=404
+candidate=vqz registry=npm-scope result=free evidence=GET https://registry.npmjs.org/-/v1/search?text=vqz&size=250 (names starting @vqz/)
+candidate=vqz registry=github-repos result=matches:50 evidence=gh search repos vqz --limit 50 (returned 50, name contains vqz: 50)
+candidate=vqz registry=github-code result=matches:100 evidence=gh search code "vqz_" --limit 100 (raw=100 )
+candidate=vqz registry=github-code result=matches:100 evidence=gh search code "VQZ_" --limit 100 (raw=100 )
+lexical=pass candidate=zvk evidence=3 ASCII letters; no dictionary meaning; contains none of super, snes, sfc, famicom, nintendo, friend
+lexical=pass candidate=xkq evidence=3 ASCII letters; no dictionary meaning; contains none of super, snes, sfc, famicom, nintendo, friend
+lexical=pass candidate=vqz evidence=3 ASCII letters; no dictionary meaning; contains none of super, snes, sfc, famicom, nintendo, friend
+note=repo and code counts are capped at the --limit value (50 repos, 100 code hits); a count equal to the cap means "at least that many", not an exact total
+note=code search is fuzzy, not literal-token: xkq_ and XKQ_ returned identical hit lists (first hits: QEF/q-e Fortran sources, awesome lists, text data files); no inspected hit was a C or Rust symbol prefix or macro named xkq
+note=zvk sample at probe time: lwjglgamedev/zvk (Vulkan tutorial in Zig), LiuZhichang/ZVK (Vulkan wrapper), soc-hub-fi/Marian and karucore/karu64 (RISC-V Zvk vector-crypto extension), npm scope @zvk/ (e.g. @zvk/auth-rbac, @zvk/charts, @zvk/composite)
+note=xkq sample at probe time (first 20 of 50 repo-name matches): personal accounts and profile repos (pinyin initials), Door43/d43-xkq (DokuWiki pages), kunhum/XKQRCodeView (iOS QR view); no registry package, no npm scope
+note=vqz sample at probe time (first 8 of 50 repo-name matches): placeholder-named personal repos and a transport company page; no registry package, no npm scope
