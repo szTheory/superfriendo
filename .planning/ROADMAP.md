@@ -43,7 +43,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   - **G1 Toolchain acceptance** (blocking-human; owner). Needed: accept or decline installing a pinned toolchain the machine does not have (research recommends a pinned rustup toolchain; `rustc`/`cargo` are absent locally). When: before the tracer installs anything. The tracer may begin before G1 using locally present tools (Apple clang, CMake). If G1 is declined, the language record says which candidates could not be traced.
   - **G2 Implementation language and build system** (blocking-human; owner). Needed: confirm or amend from the tracer evidence. The research recommendation is Rust, about 60/40 over C17 + CMake, and is not decided. When: Phase 1 exit, before Phase 2 writes CPU code.
   - Handled by avoidance, not by gate: no third-party code is copied while the license is unselected (independent helpers with their own test vectors, per C13). The libfuturo spike runs in a scratch clone only, the owner's checkout is never edited and nothing is committed upstream.
-**Plans**: 10/17 plans executed
+**Plans**: 11/17 plans executed
 
 Plans:
 **Wave 1**
@@ -73,7 +73,7 @@ Plans:
 - [x] 01-10-PLAN.md — Fixture ledger, rights tripwire with two-tier ROM-header check, detector controls, advisory gitleaks (FIX-01, FIX-02, FIX-04)
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 01-11-PLAN.md — Rungs, L0 claim, profile skeleton, claim-check, claim-lint, check-names, README (PRF-02..04, FND-07)
+- [x] 01-11-PLAN.md — Rungs, L0 claim, profile skeleton, claim-check, claim-lint, check-names, README (PRF-02..04, FND-07)
 
 **Wave 10** *(blocked on Wave 9 completion)*
 - [ ] 01-12-PLAN.md — Identity record, staleness validator, record determinism, --require-clean, claim summary (FND-04, PRF-02)
@@ -241,7 +241,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Executable Foundations and Language Tracer | 10/17 | In Progress | - |
+| 1. Executable Foundations and Language Tracer | 11/17 | In Progress | - |
 | 2. 65C816 CPU and Bus Contract | 0/TBD | Not started | - |
 | 3. S0 Vertical Slice | 0/TBD | Not started | - |
 | 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
