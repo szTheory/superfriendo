@@ -5,6 +5,10 @@ checker-selftest	required	L0	/bin/bash checks/checker-selftest.sh	120	/bin/bash 
 bash32-compat	required	L0	/bin/bash checks/bash32-compat.sh	30	/bin/bash checks/bash32-compat.sh --control	bash32.construct	a bash 4 construct breaks the canonical command on stock macOS /bin/bash 3.2
 inventory-lint	required	L0	/bin/bash checks/inventory-lint.sh	30	/bin/bash checks/inventory-lint.sh --control	inventory.removed-without-tombstone	an inventory edit silently drops a required check or a control
 gen-l0-repro	required	L0	/bin/bash checks/gen-l0-repro.sh	30	/bin/bash checks/gen-l0-repro.sh --control	gen-l0.nonrepro	generated content stops being byte-reproducible
+core-purity	required	L0	/bin/bash checks/core-purity.sh	60	/bin/bash checks/core-purity.sh --control	purity.section	the core gains a host import, a mutable global or a privileged instruction
+core-purity-mutations	required	L0	/bin/bash checks/core-purity-mutations.sh	120	/bin/bash checks/core-purity-mutations.sh --control	mutations.undetected	a purity layer silently stops detecting its violation class
+facade-imports	required	L0	/bin/bash checks/facade-imports.sh	30	/bin/bash checks/facade-imports.sh --control	facade.import-unlisted	the facade gains a host import or mutable state without a deliberate allowlist edit
+wasm-core-object	required	L0	/bin/bash checks/wasm-core-object.sh	60	/bin/bash checks/wasm-core-object.sh --control	wasm.import	the core stops building for a second non-host target or acquires imports there, including compiler-emitted mem* calls
 build-relocate	required	L0	/bin/bash checks/build-relocate.sh	180	/bin/bash checks/build-relocate.sh --control	relocate.not-under-prefix	the consumer builds or runs against the source tree or the original prefix instead of the relocated install
 sha256-vectors	required	L0	/bin/bash checks/sha256-vectors.sh	30	/bin/bash checks/sha256-vectors.sh --control	sha256.vector	the digest helper disagrees with an independent implementation, so every digest is meaningless
 l0-replay	required	L0	/bin/bash checks/l0-replay.sh	60	/bin/bash checks/l0-replay.sh --control	l0.assertions	the end-to-end slice stops running or miscounts ticks, frames or events
