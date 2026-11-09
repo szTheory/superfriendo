@@ -116,6 +116,21 @@ identity_write() {
     echo "digest.progress=$(_identity_log_value "$log" digest.progress)"
     echo "digest.video=$(_identity_log_value "$log" digest.video)"
     echo "digest.audio=$(_identity_log_value "$log" digest.audio)"
+    if identity_claims_in_lane "$inv" "$lane"; then
+      # one line per current claim (D-39); only a worktree=clean line is citable evidence (D-24)
+      for file in "$root"/claims/*.claim; do
+        [ -f "$file" ] || continue
+        grep -q '^status=current$' "$file" || continue
+        # id, rung, profile and the not_tested count (ids, rungs and profiles hold no spaces)
+        # shellcheck disable=SC2046
+        set -- $(awk '/^id=/ { id = substr($0, 4) } /^rung=/ { rung = substr($0, 6) }
+          /^profile=/ { profile = substr($0, 9) } /^not_tested=./ { nt++ }
+          END { printf "%s %s %s %d\n", id, rung, profile, nt }' "$file")
+        echo "claim=$1 rung=$2/$(identity_rung_name "$2") profile=$3 not_tested=$4 claim_sha256=$(identity_hash "$file") source_tree_sha256=$tree worktree=$wt"
+      done
+    else
+      echo "claim_summary=not-in-lane"
+    fi
   } > "$tmp" || { rm -f "$tmp"; return 2; }
 
   { echo "format=$fmt"; LC_ALL=C sort "$tmp"; } > "$out" || { rm -f "$tmp"; return 2; }

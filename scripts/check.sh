@@ -177,6 +177,8 @@ cat "$RUND/reconcile.txt"
 }
 printf 'RUN-COMPLETE required=%s passed=%s\n' "$N" "$P" >> "$RESULTS"
 DONE=1
+# D-42: each claim's rung and not-tested list, never a bare "works" line (written by claim-check only after it passed)
+[ -f "$CHECK_OUT/claim-summary.txt" ] && cat "$CHECK_OUT/claim-summary.txt"
 
 if [ "$RECON" -gt 0 ]; then CODE=3; elif [ "$EF" -gt 0 ]; then CODE=2; elif [ "$FF" -gt 0 ]; then CODE=1; else CODE=0; fi
 if [ "$CODE" -eq 0 ]; then V=PASS; else V=FAIL; fi
