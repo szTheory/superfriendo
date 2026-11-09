@@ -73,7 +73,8 @@ void xkq_core_l0_init(xkq_core_l0 *s);
 /* Validate borrowed content bytes. Returns NULL if acceptable, else a static refusal id. */
 const char *xkq_core_l0_validate(const uint8_t *bytes, uint32_t size);
 
-/* Parse validated content and power on from `seed` (policy l0-splitmix64-v0). */
+/* Reset the state as init does, then parse validated content and power on from `seed`
+ * (policy l0-splitmix64-v0). */
 void xkq_core_l0_power_on(xkq_core_l0 *s, const uint8_t *content, uint64_t seed);
 
 /* Queue an input event. Returns XKQ_CORE_OK, XKQ_CORE_BAD_ARG or XKQ_CORE_QUEUE_FULL. */

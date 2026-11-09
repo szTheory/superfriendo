@@ -1,0 +1,127 @@
+#!/bin/bash
+# checks/poison-differential.sh - allocator-poison differential (FND-03; D-37b, stands in for MSan, which macOS
+# lacks). Builds the PROBE variant of the library and consumer (checks/build-relocate.sh with
+# XKQ_POISON_PROBE=ON, into CHECK_OUT/poison): in the probe build the facade skips its block zeroing, so the
+# bytes the consumer's allocator fills into a fresh state block (`xkq-replay --alloc-fill HEX`) reach the core's
+# own init, and any field the core never writes shows up in the outputs. The good recording runs with fills 00,
+# a5 and 5a; all three `digest.*` triples must be identical, else FAIL-REASON: poison.diverged.
+# Production builds still zero the block (D-07); this row is the only user of the probe.
+# The core implementation must carry exactly one `poison-probe-field` marker line (c/core/*.c, and
+# rs/core/src/*.rs once it exists), else FAIL-REASON: poison.marker: that line is the one write of a field that
+# reaches a digested output, so the control can delete it.
+# `--control` copies the source tree (CMakeLists.txt, include, c, consumer, fixtures and rs when present) into a
+# mktemp dir, deletes every marker line from the copied core sources (the field is now uninitialised), builds the
+# probe variant from that copy (XKQ_SRC_ROOT=COPY, its own mktemp CHECK_OUT), runs fills a5 and 5a and must fail
+# with poison.diverged (the differential sees an uninitialised read, not just a seed change). The control skips the
+# marker-presence check (it deletes the markers itself), so it cannot fail with poison.marker.
+# Needs CHECK_OUT/fixtures/diag-l0.bin (exit 2 naming checks/gen-l0-repro.sh otherwise).
+set -u
+LC_ALL=C; export LC_ALL
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+cd "$ROOT" || exit 2
+CHECK_OUT=${CHECK_OUT:-build/check/work}   # standalone default shared with the runner
+
+CONTROL=0
+case "${1:-}" in
+  "") ;;
+  --control) CONTROL=1 ;;
+  *) echo "usage: poison-differential.sh [--control]" >&2; exit 2 ;;
+esac
+
+mkdir -p "$CHECK_OUT" || exit 2
+CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
+GENFIX="$CHECK_OUT/fixtures/diag-l0.bin"
+REC="$ROOT/fixtures/l0/good.xkqr"
+[ -f "$GENFIX" ] || { echo "ENV: $GENFIX is missing; run checks/gen-l0-repro.sh (or scripts/check.sh) first" >&2; exit 2; }
+[ -f "$REC" ] || { echo "ENV: $REC is missing" >&2; exit 2; }
+
+MARK='poison-probe-field'
+D=""
+cleanup() { [ -z "$D" ] || rm -rf "$D"; }
+trap cleanup EXIT
+
+if [ "$CONTROL" = 0 ]; then
+  # Exactly one marker per present core implementation.
+  set -- c/core/*.c
+  if [ -f "$1" ]; then
+    N=$(cat "$@" | grep -c "$MARK")
+    [ "$N" = 1 ] || { echo "FAIL-REASON: poison.marker c/core has $N '$MARK' lines, expected exactly 1"; exit 1; }
+  fi
+  set -- rs/core/src/*.rs
+  if [ -f "$1" ]; then
+    N=$(cat "$@" | grep -c "$MARK")
+    [ "$N" = 1 ] || { echo "FAIL-REASON: poison.marker rs/core/src has $N '$MARK' lines, expected exactly 1"; exit 1; }
+  fi
+  [ -f c/core/l0_core.c ] || [ -f rs/core/src/lib.rs ] || { echo "FAIL-REASON: poison.marker no core implementation found"; exit 1; }
+  PW="$CHECK_OUT/poison"
+  SRC=""
+  FILLS="00 a5 5a"
+else
+  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-poison.XXXXXX") || exit 2
+  SRC="$D/src"
+  PW="$D/out"
+  mkdir -p "$SRC" || exit 2
+  cp CMakeLists.txt "$SRC/" || exit 2
+  for d in include c consumer fixtures rs; do
+    [ -d "$d" ] && { cp -R "$d" "$SRC/$d" || exit 2; }
+  done
+  PLANTED=0
+  for f in "$SRC"/c/core/*.c "$SRC"/rs/core/src/*.rs; do
+    [ -f "$f" ] || continue
+    if grep -q "$MARK" "$f"; then
+      grep -v "$MARK" "$f" > "$f.new" || { [ -s "$f.new" ] || exit 2; }
+      mv "$f.new" "$f" || exit 2
+      PLANTED=$((PLANTED + 1))
+      echo "planted: removed the $MARK line from the copy of ${f#$SRC/}"
+    fi
+  done
+  [ "$PLANTED" != 0 ] || { echo "ENV: no $MARK line found in the copied core sources; nothing to plant" >&2; exit 2; }
+  FILLS="a5 5a"
+fi
+
+mkdir -p "$PW/fixtures" || exit 2
+cp "$GENFIX" "$PW/fixtures/diag-l0.bin" || exit 2
+if [ -n "$SRC" ]; then
+  env XKQ_POISON_PROBE=ON XKQ_SRC_ROOT="$SRC" CHECK_OUT="$PW" /bin/bash checks/build-relocate.sh > "$PW/build.log" 2>&1
+else
+  env XKQ_POISON_PROBE=ON CHECK_OUT="$PW" /bin/bash checks/build-relocate.sh > "$PW/build.log" 2>&1
+fi
+RC=$?
+if [ "$RC" != 0 ]; then
+  tail -n 15 "$PW/build.log" >&2
+  echo "FAIL-REASON: poison.build the probe variant did not build or its smoke failed (exit $RC), log $PW/build.log"
+  exit 1
+fi
+grep '^build-relocate: library configure' "$PW/build.log"
+PBIN="$PW/consumer-build/xkq-replay"
+[ -x "$PBIN" ] || { echo "ENV: $PBIN was not built" >&2; exit 2; }
+
+REF=""
+REFFILL=""
+DIVERGED=0
+for fill in $FILLS; do
+  ASAN_OPTIONS=abort_on_error=1 "$PBIN" --content "$PW/fixtures/diag-l0.bin" --recording "$REC" --alloc-fill "$fill" > "$PW/run-$fill.out" 2>&1
+  RC=$?
+  if [ "$RC" != 0 ]; then
+    tail -n 8 "$PW/run-$fill.out" >&2
+    echo "FAIL-REASON: poison.run the probe consumer exited $RC with --alloc-fill $fill"
+    exit 1
+  fi
+  TRIPLE=$(grep '^digest\.' "$PW/run-$fill.out" | cut -d' ' -f1 | tr '\n' ' ')
+  N=$(grep -c '^digest\.' "$PW/run-$fill.out")
+  [ "$N" = 3 ] || { echo "FAIL-REASON: poison.run fill $fill printed $N digest lines, expected 3"; exit 1; }
+  echo "fill $fill: $TRIPLE"
+  if [ -z "$REF" ]; then
+    REF=$TRIPLE
+    REFFILL=$fill
+  elif [ "$TRIPLE" != "$REF" ]; then
+    echo "fill $fill DIVERGES from fill $REFFILL"
+    DIVERGED=1
+  fi
+done
+
+if [ "$DIVERGED" != 0 ]; then
+  echo "FAIL-REASON: poison.diverged the digests depend on the allocator fill, so some state is read before it is written"
+  exit 1
+fi
+echo "poison-differential: fills $FILLS give identical digest triples on the probe build (the facade does not zero its block)"
