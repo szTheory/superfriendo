@@ -12,6 +12,7 @@ created: "2026-11-09"
 
 > Per-phase validation contract for feedback sampling during execution.
 > Source: `01-RESEARCH.md` § Validation Architecture.
+> Plan revision: 3 (2026-11-09). Revision 2 added `measure.impl-mismatch`, `wasm.plant-undetected`, `poison.marker`, `identity.mini-run`; revision 3 added the rights one-primary-finding precedence (`suppressed=N`), the facade import categories with `-fno-stack-protector` and `facade.plant-undetected`, `scripts/lib/rust-env.sh` with absolute cargo target dirs (no `rs/target`), the D-06 T2 rule via `toolchain_declined` with `gate2a-*` findings, always-written owner-checkout fingerprints, and claim-lint `quoted-skipped=N`.
 
 ---
 
@@ -39,7 +40,7 @@ created: "2026-11-09"
 
 ## Per-Task Verification Map
 
-Populated by the planner from the final PLAN.md task list (17 plans, revision 1). Every check row also runs inside `scripts/check.sh --lane required` unless its lane says otherwise; each row's control is part of the same inventory row. "Full lane" in the command column marks the wave gate.
+Populated by the planner from the final PLAN.md task list (17 plans, revision 3; 2026-11-09). Every check row also runs inside `scripts/check.sh --lane required` unless its lane says otherwise; each row's control is part of the same inventory row. "Full lane" in the command column marks the wave gate.
 
 | Task ID | Plan | Wave | Requirement | Test Type | Automated Command | Control / failure signal | File Exists | Status |
 |---------|------|------|-------------|-----------|-------------------|--------------------------|-------------|--------|
@@ -49,7 +50,7 @@ Populated by the planner from the final PLAN.md task list (17 plans, revision 1)
 | 01-02-T1 | 02 | 1 | FND-08 | owner decision (G1) | checkpoint (blocking-human) | n/a | n/a | ⬜ pending |
 | 01-02-T2 | 02 | 1 | FND-08 | static | decision line + `bootstrap-rust.sh --dry-run` | non-zero exit | ❌ W0 | ⬜ pending |
 | 01-03-T1 | 03 | 1 | FND-01 | integration (tracer) | `scripts/check.sh --lane required` (exception: runner is the tracer) | `bash32.construct` | ❌ W0 | ⬜ pending |
-| 01-03-T2 | 03 | 1 | FND-02, FND-03 | integration | `/bin/bash checks/checker-selftest.sh` + `--control` | `selftest.case-mismatch` | ❌ W0 | ⬜ pending |
+| 01-03-T2 | 03 | 1 | FND-02, FND-03 | integration | `/bin/bash checks/checker-selftest.sh` + `--control` (synthetic rows use absolute `$T/checks/NAME.sh`; E_MISSING resolves against `--checks-dir`) | `selftest.case-mismatch` | ❌ W0 | ⬜ pending |
 | 01-03-T3 | 03 | 1 | FND-02 | static | `/bin/bash checks/inventory-lint.sh`, full lane | `inventory.removed-without-tombstone` | ❌ W0 | ⬜ pending |
 | 01-04-T1 | 04 | 2 | FIX-02, COR-01 | integration (tracer) | `/bin/bash checks/gen-l0-repro.sh && /bin/bash checks/build-relocate.sh` + `--control` | `gen-l0.nonrepro`, `relocate.not-under-prefix` | ❌ W0 | ⬜ pending |
 | 01-04-T2 | 04 | 2 | COR-01 | integration | two-directory build + `cmp` of `libxkq.a`, full lane | archives differ | ❌ W0 | ⬜ pending |
@@ -58,31 +59,31 @@ Populated by the planner from the final PLAN.md task list (17 plans, revision 1)
 | 01-06-T1 | 06 | 4 | RUN-02 | integration (tracer) | build chain + `/bin/bash checks/sha256-vectors.sh` + `--control`, `l0-replay.sh` | `sha256.vector` | ❌ W0 | ⬜ pending |
 | 01-06-T2 | 06 | 4 | RUN-02, FIX-02 | integration | `/bin/bash checks/l0-replay.sh`, full lane | `l0.assertions` | ❌ W0 | ⬜ pending |
 | 01-07-T1 | 07 | 5 | FND-03 | integration (tracer) | build chain + `/bin/bash checks/l0-controls.sh` + `--control` | `controls.no-failure` | ❌ W0 | ⬜ pending |
-| 01-07-T2 | 07 | 5 | RUN-02 | integration | `/bin/bash checks/seed-determinism.sh`, `/bin/bash checks/poison-differential.sh` + `--control` (planted uninitialised field on a probe build), full lane | `seed.nondeterministic`, `poison.diverged` | ❌ W0 | ⬜ pending |
+| 01-07-T2 | 07 | 5 | RUN-02 | integration | `/bin/bash checks/seed-determinism.sh`, `/bin/bash checks/poison-differential.sh` + `--control` (planted uninitialised field on a probe build; the control skips the live-tree marker check), full lane | `seed.nondeterministic`, `poison.diverged`, `poison.marker` (live tree only) | ❌ W0 | ⬜ pending |
 | 01-08-T1 | 08 | 6 | PRF-04 | integration (tracer) | build chain + `/bin/bash checks/refusal-twin.sh` + `--control` | `refusal.state-changed` | ❌ W0 | ⬜ pending |
 | 01-08-T2 | 08 | 6 | PRF-04, COR-01 | integration | `/bin/bash checks/alloc-injection.sh` + `--control`, `consumer-ctest.sh` | `alloc.no-failure-observed` | ❌ W0 | ⬜ pending |
 | 01-08-T3 | 08 | 6 | PRF-04 | unit (CTest) | `/bin/bash checks/consumer-ctest.sh` (contract_*), full lane | `ctest.inventory` | ❌ W0 | ⬜ pending |
 | 01-09-T1 | 09 | 7 | COR-01 | static (tracer) | `/bin/bash checks/core-purity.sh` + `--control` | `purity.section` | ❌ W0 | ⬜ pending |
-| 01-09-T2 | 09 | 7 | COR-01 | static + mutation | `/bin/bash checks/core-purity-mutations.sh`, `/bin/bash checks/facade-imports.sh` + `--control` | `mutations.undetected`, `facade.import-unlisted` | ❌ W0 | ⬜ pending |
-| 01-09-T3 | 09 | 7 | COR-01 | static + mutation | `/bin/bash checks/wasm-core-object.sh` (`llvm-nm -u` empty) + `--control` (planted memset and host call), full lane | `wasm.import` | ❌ W0 | ⬜ pending |
+| 01-09-T2 | 09 | 7 | COR-01 | static + mutation | `/bin/bash checks/core-purity-mutations.sh`, `/bin/bash checks/facade-imports.sh` + `--control` (facade compiled with `-fno-stack-protector`; allowed: core-defined `xkq_core_*` refs + allowlisted memory primitives; controls: allowlist minus memset, planted `printf`, planted `clock_gettime`) | `mutations.undetected`, `facade.import-unlisted` (wrong-reason sentinel `facade.plant-undetected`) | ❌ W0 | ⬜ pending |
+| 01-09-T3 | 09 | 7 | COR-01 | static + mutation | `/bin/bash checks/wasm-core-object.sh` (`llvm-nm -u` empty) + `--control` (planted memset and host call), full lane | `wasm.import` (wrong-reason sentinel `wasm.plant-undetected`) | ❌ W0 | ⬜ pending |
 | 01-10-T1 | 10 | 8 | FIX-01, FIX-02 | static (tracer) | `/bin/bash checks/check-ledger.sh` + `--control` | `ledger.hash` | ❌ W0 | ⬜ pending |
-| 01-10-T2 | 10 | 8 | FIX-04 | static | `/bin/bash checks/check-rights.sh --history` + `--control` | `rights.rom-header` | ❌ W0 | ⬜ pending |
+| 01-10-T2 | 10 | 8 | FIX-04 | static | `/bin/bash checks/check-rights.sh --history` + `--control` (one primary finding per file by token precedence; 32 KiB plant yields only `rights.rom-header`) | `rights.rom-header` (summary `suppressed=N`) | ❌ W0 | ⬜ pending |
 | 01-10-T3 | 10 | 8 | FIX-01, FIX-04 | static + control | `/bin/bash checks/rights-detectors.sh`, full lane | `detectors.missed` | ❌ W0 | ⬜ pending |
 | 01-11-T1 | 11 | 9 | PRF-02, PRF-03, PRF-04 | static (tracer) | `scripts/check.sh --lane required` (exception: reads the run's results) | `claim.evidence-not-passed` | ❌ W0 | ⬜ pending |
-| 01-11-T2 | 11 | 9 | PRF-02 | static + corpus | `/bin/bash checks/claim-lint.sh` + `--corpus` + `--control` | `lint.corpus-mismatch` | ❌ W0 | ⬜ pending |
+| 01-11-T2 | 11 | 9 | PRF-02 | static + corpus | `/bin/bash checks/claim-lint.sh` + `--corpus` + `--control` (quoted owner replies `owner_reply=` / `> owner: ` skipped and counted as `quoted-skipped=N`) | `lint.corpus-mismatch` | ❌ W0 | ⬜ pending |
 | 01-11-T3 | 11 | 9 | FND-07 | static | `/bin/bash checks/check-names.sh`, full lane | `names.symbol` | ❌ W0 | ⬜ pending |
 | 01-12-T1 | 12 | 10 | FND-04 | integration (tracer) | `scripts/check.sh --lane required` (exception: binds the run's results) | `identity.build-id` | ❌ W0 | ⬜ pending |
-| 01-12-T2 | 12 | 10 | FND-04 | integration | `/bin/bash checks/identity-determinism.sh` (mini runs over a mini checks dir, exit 0, no RECONCILE) + `--control` | `identity.nondeterministic` | ❌ W0 | ⬜ pending |
+| 01-12-T2 | 12 | 10 | FND-04 | integration | `/bin/bash checks/identity-determinism.sh` (mini runs over a mini checks dir, exit 0, no RECONCILE) + `--control` | `identity.nondeterministic`, `identity.mini-run` | ❌ W0 | ⬜ pending |
 | 01-12-T3 | 12 | 10 | PRF-02 | integration | full lane (claim summary; claim lines carry worktree=clean\|dirty) | summary line absent, `identity.claim-worktree` | ❌ W0 | ⬜ pending |
 | 01-13-T1 | 13 | 11 | FND-08 | static (tracer) | `/bin/bash checks/language-record.sh` + `--control` | `record.thresholds-changed` | ❌ W0 | ⬜ pending |
-| 01-13-T2 | 13 | 11 | FND-08 | measured lane | `scripts/check.sh --lane measured` | no-control (measurement); `measure.tree-changed` | ❌ W0 | ⬜ pending |
-| 01-13-T3 | 13 | 11 | FND-08 | spike (network, outside check) | spike output greps (result or `measured=no-network`), full lane | `spike.owner-checkout-changed` | ❌ W0 | ⬜ pending |
-| 01-14-T1 | 14 | 12 | FND-08 | tracer-rust lane | `/bin/bash checks/rust-toolchain.sh` + `--control` (or untraced marker) | `rust.version` | ❌ W0 | ⬜ pending |
-| 01-14-T2 | 14 | 12 | FND-08, COR-01 | integration (tracer) | `XKQ_CORE_IMPL=rust` build chain + `l0-replay.sh`, full lane (exception: proves C17 lane unchanged) | ASSERT-FAIL in Rust replay | ❌ W0 | ⬜ pending |
+| 01-13-T2 | 13 | 11 | FND-08 | measured lane | `scripts/check.sh --lane measured` | no-control (measurement); `measure.tree-changed`, `measure.impl-mismatch` | ❌ W0 | ⬜ pending |
+| 01-13-T3 | 13 | 11 | FND-08 | spike (network, outside check) | spike output greps (result or `measured=no-network`; `owner_checkout_unchanged=yes` required on both branches, the EXIT trap always re-fingerprints), full lane | `spike.owner-checkout-changed` | ❌ W0 | ⬜ pending |
+| 01-14-T1 | 14 | 12 | FND-08 | tracer-rust lane | `/bin/bash checks/rust-toolchain.sh` + `--control` (or marker `Rust untraced (G1 declined)`); toolchain resolved via `scripts/lib/rust-env.sh` (absolute homes, PATH, `RUSTUP_TOOLCHAIN`, `RUSTUP_AUTO_INSTALL=0`) | `rust.version` | ❌ W0 | ⬜ pending |
+| 01-14-T2 | 14 | 12 | FND-08, COR-01 | integration (tracer) | `XKQ_CORE_IMPL=rust` build chain + `l0-replay.sh` + `test ! -e rs/target`, full lane (exception: proves C17 lane unchanged) | ASSERT-FAIL in Rust replay; `rs/target` created | ❌ W0 | ⬜ pending |
 | 01-15-T1 | 15 | 13 | FND-08 | integration (tracer) | `/bin/bash checks/tracer-rust-equivalence.sh` + `--control` | `rust.digest-mismatch` | ❌ W0 | ⬜ pending |
-| 01-15-T2 | 15 | 13 | COR-01 | static + mutation | `scripts/check.sh --lane tracer-rust` | `rust.core-deps`, `mutations.undetected` | ❌ W0 | ⬜ pending |
-| 01-16-T1 | 16 | 14 | FND-08 | spike (network, outside check) | spike output greps for both Rust routes | `spike.owner-checkout-changed` | ❌ W0 | ⬜ pending |
-| 01-16-T2 | 16 | 14 | FND-08 | static | `/bin/bash checks/language-record.sh` + `--control-verdict`, full lane | `record.verdict-inconsistent`, `record.pending-cells` | ❌ W0 | ⬜ pending |
+| 01-15-T2 | 15 | 13 | COR-01 | static + mutation | `scripts/check.sh --lane tracer-rust` + `test ! -e rs/target` (every cargo run uses an absolute target dir under CHECK_OUT) | `rust.core-deps`, `mutations.undetected` | ❌ W0 | ⬜ pending |
+| 01-16-T1 | 16 | 14 | FND-08 | spike (network, outside check) | spike output greps for both Rust routes (incl. `toolchain_declined=yes\|no`) + `test ! -e rs/target` | `spike.owner-checkout-changed` | ❌ W0 | ⬜ pending |
+| 01-16-T2 | 16 | 14 | FND-08 | static | `/bin/bash checks/language-record.sh` + `--control-verdict`, full lane (T2 = D-06 veto: every route `toolchain_declined=yes`; build/check failure under an accepted toolchain is a `gate2a-*` finding capping confidence at medium) | `record.verdict-inconsistent`, `record.pending-cells` | ❌ W0 | ⬜ pending |
 | 01-17-T1 | 17 | 15 | FND-08 | owner decision (G2) | checkpoint (blocking-human) | n/a | n/a | ⬜ pending |
 | 01-17-T2 | 17 | 15 | FND-08 | static | `/bin/bash checks/language-record.sh` | `record.unconfirmed` | ❌ W0 | ⬜ pending |
 | 01-17-T3 | 17 | 15 | FND-08 | integration | `/bin/bash checks/inventory-lint.sh`, full lane | inventory tombstone / E_ORPHAN / required lane | ❌ W0 | ⬜ pending |
