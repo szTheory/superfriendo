@@ -218,16 +218,17 @@ while IFS=$'\037' read -r id path bytes sha kind origin storage source source_re
 done < "$ROWS"
 
 # Enforcement, the other direction: every binary and every file under fixtures/ needs a row.
+awk -v lp="$LEDGER_PATHS" 'FILENAME == lp { l[$0] = 1; next } !($0 in l)' "$LEDGER_PATHS" "$T/set" > "$T/unrowed"
 while IFS= read -r p; do
   [ -n "$p" ] || continue
   [ "$p" = "fixtures/LEDGER.tsv" ] && continue
   [ -f "$ROOT/$p" ] && [ ! -L "$ROOT/$p" ] || continue
-  grep -F -x -q -e "$p" "$LEDGER_PATHS" && continue
   case "$p" in
+    fixtures/licenses/*) ;;   # licence-text copies are referenced by the D-27 rule; only a binary there needs a row
     fixtures/*) add "$p" ledger.unlisted "file under fixtures/ has no ledger row"; continue ;;
   esac
   if is_binary "$ROOT/$p" "$p"; then add "$p" ledger.unlisted "binary has no ledger row"; fi
-done < "$T/set"
+done < "$T/unrowed"
 
 NF_=$(wc -l < "$F" | tr -d ' ')
 [ ! -s "$NOTES" ] || sort "$NOTES"

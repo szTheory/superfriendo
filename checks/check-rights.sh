@@ -74,7 +74,7 @@ rx_google='AI''za[0-9A-Za-z_-]{35}'
 rx_assign="(pass""word|sec""ret|tok""en)[[:space:]]*[:=][[:space:]]*[\"'][^\"'[:space:]]{12,}[\"']"
 
 mkdir -p "$T/scan" || exit 2
-: > "$T/manifest"      # ID TAB NAME TAB DISPLAY TAB KIND(w|h) TAB BLOBID
+: > "$T/manifest"      # ID TAB REAL-PATH TAB NAME TAB DISPLAY TAB KIND(w|h) TAB BLOBID
 : > "$T/hits"          # ID TAB TOKEN TAB DETAIL
 : > "$T/scan.z"
 : > "$T/text.list"     # ID TAB scan-path, non-binary files for detector (d)
@@ -126,18 +126,20 @@ rom_header() {  # FILE SIZE -> TIER (pair|confirmed|empty) and TOFF
 }
 
 # ---- (b) and (c) per file; (d) and (e) are batched afterwards
-analyze() {  # ID REAL NAME
-  local id=$1 f=$2 name=$3 size lower magic arch=0
-  size=$(( $(wc -c < "$f") ))
-  lower=$(printf '%s' "${name##*/}" | tr 'A-Z' 'a-z')
-  case "$lower" in
+analyze() {  # ID REAL NAME   (nocasematch makes the name patterns case-insensitive without a tr per file)
+  local id=$1 f=$2 name=$3 size magic="" arch=0 was=0
+  shopt -q nocasematch && was=1
+  shopt -s nocasematch
+  case "${name##*/}" in
     *.sfc|*.smc|*.swc|*.fig|*.sfrom|*.srm|*.sav|*.spc|*.zip|*.7z|*.rar) hit "$id" rights.denylisted-name "rom, save or archive extension" ;;
     .env|id_rsa|id_ed25519|.netrc|*.keystore|*.pem|*.p12) hit "$id" rights.denylisted-name "secret-bearing file name" ;;
   esac
+  [ "$was" = 1 ] || shopt -u nocasematch
+  size=$(( $(wc -c < "$f") ))
   if [ "$size" -ge 4 ]; then
-    magic=$(od -An -tx1 -N6 "$f" | tr -d ' \n')
+    IFS= read -r -n 6 magic < "$f"
     case "$magic" in
-      504b0304*|504b0506*|504b0708*|377abcaf271c*|1f8b*|526172211a07*) hit "$id" rights.archive "archive magic"; arch=1 ;;
+      PK$'\003\004'*|PK$'\005\006'*|PK$'\007\010'*|7z$'\274\257\047\034'*|$'\037\213'*|Rar!$'\032\007'*) hit "$id" rights.archive "archive magic"; arch=1 ;;
     esac
   fi
   if is_binary "$f" "$name"; then
@@ -150,16 +152,15 @@ analyze() {  # ID REAL NAME
       fi
     fi
   else
-    printf '%s\t%s\n' "$id" "$T/scan/$id" >> "$T/text.list"
+    printf '%s\t%s\n' "$id" "$f" >> "$T/text.list"
   fi
 }
 
-add_item() {  # REAL-or-"" NAME DISPLAY KIND BLOBID  (REAL empty: content is already at scan/ID)
+add_item() {  # REAL NAME DISPLAY KIND BLOBID
   NID=$(( NID + 1 ))
-  printf '%s\t%s\t%s\t%s\t%s\n' "$NID" "$2" "$3" "$4" "$5" >> "$T/manifest"
-  if [ -n "$1" ]; then ln -s "$1" "$T/scan/$NID" || return 1; fi
-  printf '%s\0' "$T/scan/$NID" >> "$T/scan.z"
-  analyze "$NID" "$T/scan/$NID" "$2"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$NID" "$1" "$2" "$3" "$4" "$5" >> "$T/manifest"
+  printf '%s\0' "$1" >> "$T/scan.z"
+  analyze "$NID" "$1" "$2"
 }
 
 # ---- the enforcement set (working tree: tracked + untracked, never ignored)
@@ -169,7 +170,7 @@ while IFS= read -r -d '' p; do
   case "$p" in
     *$'\n'*|*$'\t'*)
       NID=$(( NID + 1 )); NFILES=$(( NFILES + 1 ))
-      printf '%s\t%s\t%s\tw\t-\n' "$NID" "x" "(file name with a control character)" >> "$T/manifest"
+      printf '%s\t-\tx\t%s\tw\t-\n' "$NID" "(file name with a control character)" >> "$T/manifest"
       hit "$NID" rights.denylisted-name "file name contains a tab or newline"
       continue ;;
   esac
@@ -195,19 +196,37 @@ if [ "$HISTORY" = 1 ]; then
     git -C "$ROOT" cat-file blob "$bid" > "$T/scan/$NID_NEXT" || { echo "rights: git cat-file blob failed for $bid" >&2; exit 2; }
     NBLOBS=$(( NBLOBS + 1 ))
     nm=$path; [ -n "$nm" ] || nm="blob"
-    add_item "" "$nm" "${path:-$bid}" h "$bid" || exit 2
+    add_item "$T/scan/$NID_NEXT" "$nm" "${path:-$bid}" h "$bid" || exit 2
   done < "$T/objtypes"
 fi
 
 # ---- (e) secrets, batched over every scanned file; only file index and line number are kept
+# grep output is `REAL-PATH:LINE:TEXT`; the text is dropped here and never stored. The path is matched
+# against the manifest by trying each ':' as the split point, so a path that contains a colon still maps.
+secret_map() {  # PATTERN-NAME ("" for the first pass); reads grep -H output on stdin
+  awk -F'\t' -v pn="$1" 'NR == FNR { id[$2] = $1; next }
+    { s = $0; pos = 0
+      while ((p = index(s, ":")) > 0) {
+        pos += p; pre = substr($0, 1, pos - 1)
+        if (pre in id) { rest = substr($0, pos + 1); sub(/:.*/, "", rest); print id[pre] "\t" rest; break }
+        s = substr(s, p + 1)
+      } }' "$T/manifest" -
+}
 if [ -s "$T/scan.z" ]; then
-  for pn in $PAT_NAMES; do
-    eval "rx=\$rx_$pn"
-    opt=""; [ "$pn" = assign ] && opt="-i"
-    # shellcheck disable=SC2086
-    xargs -0 grep -a -n -H -E $opt -e "$rx" -- < "$T/scan.z" 2>/dev/null \
-      | awk -F: -v pn="$pn" '{ n = $1; sub(".*/", "", n); print n "\trights.secret\tline=" $2 " pattern=" pn }' >> "$T/hits"
-  done
+  # pass 1: two greps (one case-sensitive alternation, one case-insensitive) find candidate files
+  { xargs -0 grep -a -n -H -E -e "$rx_pem" -e "$rx_aws" -e "$rx_ghclassic" -e "$rx_ghfine" -e "$rx_slack" -e "$rx_anthropic" -e "$rx_google" -- < "$T/scan.z" 2>/dev/null | secret_map ""
+    xargs -0 grep -a -n -H -E -i -e "$rx_assign" -- < "$T/scan.z" 2>/dev/null | secret_map ""; } > "$T/cand"
+  if [ -s "$T/cand" ]; then
+    # pass 2: per pattern, only over the candidate files, to name the pattern id
+    awk -F'\t' 'NR == FNR { real[$1] = $2; next } !($1 in done) { done[$1] = 1; print real[$1] }' "$T/manifest" "$T/cand" | tr '\n' '\000' > "$T/cand.z"
+    for pn in $PAT_NAMES; do
+      eval "rx=\$rx_$pn"
+      opt=""; [ "$pn" = assign ] && opt="-i"
+      # shellcheck disable=SC2086
+      xargs -0 grep -a -n -H -E $opt -e "$rx" -- < "$T/cand.z" 2>/dev/null | secret_map "$pn" \
+        | awk -F'\t' -v pn="$pn" '{ print $1 "\trights.secret\tline=" $2 " pattern=" pn }' >> "$T/hits"
+    done
+  fi
 fi
 
 # ---- (d) embedded byte runs in text files
@@ -242,7 +261,7 @@ if [ -s "$T/origsha" ]; then
   : > "$T/exempt"
   while read -r id; do
     [ -n "$id" ] || continue
-    s=$(ledger_sha256 "$T/scan/$id")
+    s=$(ledger_sha256 "$(awk -F'\t' -v id="$id" '$1 == id { print $2; exit }' "$T/manifest")")
     if grep -q -x -e "$s" "$T/origsha"; then echo "$id" >> "$T/exempt"; fi
   done < "$T/exid"
   if [ -s "$T/exempt" ]; then
@@ -253,11 +272,11 @@ if [ -s "$T/origsha" ]; then
 fi
 
 # ---- one primary finding per file or blob, by fixed precedence
-printf '0\t-\t.gitignore\tw\t-\n' >> "$T/manifest"
+printf '0\t-\t-\t.gitignore\tw\t-\n' >> "$T/manifest"
 awk -F'\t' '
   BEGIN { rk["rights.gitignore"] = 7; rk["rights.rom-header"] = 6; rk["rights.archive"] = 5; rk["rights.denylisted-name"] = 4
           rk["rights.secret"] = 3; rk["rights.embedded-bytes"] = 2; rk["rights.suspicious-size"] = 1 }
-  FILENAME == mf { disp[$1] = $3; kind[$1] = $4; blob[$1] = $5; next }
+  FILENAME == mf { disp[$1] = $4; kind[$1] = $5; blob[$1] = $6; next }
   { r = rk[$2]; if (!($1 in best)) { best[$1] = r; tok[$1] = $2; det[$1] = $3; order[++n] = $1 }
     else { if (r > best[$1]) { best[$1] = r; tok[$1] = $2; det[$1] = $3 } sup++ } }
   END {

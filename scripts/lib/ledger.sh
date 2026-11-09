@@ -35,19 +35,26 @@ ledger_field() {
     c && $1 == id { print $c; exit }' "$LEDGER"
 }
 
+# is_binary needs LC_ALL=C (byte-length strings). It spawns no process for a small file: the NUL
+# test uses `read -d ''` (a NUL ends the read), which is why the 8001-byte read is used: a NUL lies
+# inside the first 8000 bytes exactly when read succeeded and fewer than 8000 bytes came back.
 is_binary() {
-  local f=$1 name=${2:-$1} size nul np lower ext
+  local was=0 rc
+  shopt -q nocasematch && was=1
+  shopt -s nocasematch
+  _is_binary "$@"; rc=$?
+  [ "$was" = 1 ] || shopt -u nocasematch
+  return $rc
+}
+_is_binary() {
+  local f=$1 name=${2:-$1} size hdr="" rc np
   [ -f "$f" ] || return 1
-  lower=$(printf '%s' "${name##*/}" | tr 'A-Z' 'a-z')
-  ext=${lower##*.}
-  if [ "$ext" != "$lower" ]; then
-    case "$ext" in
-      sfc|smc|swc|fig|sfrom|srm|sav|spc|bin|rom|zip|7z|rar|gz|png|jpg|wav|o|a|wasm) return 0 ;;
-    esac
-  fi
-  size=$(( $(wc -c < "$f") ))
-  nul=$(( $(head -c 8000 "$f" | tr -dc '\000' | wc -c) ))
-  [ "$nul" -gt 0 ] && return 0
+  case "${name##*/}" in
+    *.sfc|*.smc|*.swc|*.fig|*.sfrom|*.srm|*.sav|*.spc|*.bin|*.rom|*.zip|*.7z|*.rar|*.gz|*.png|*.jpg|*.wav|*.o|*.a|*.wasm) return 0 ;;
+  esac
+  IFS= read -r -d '' -n 8001 hdr < "$f"; rc=$?
+  [ "$rc" -eq 0 ] && [ "${#hdr}" -lt 8000 ] && return 0
+  if [ "$rc" -ne 0 ]; then size=${#hdr}; else size=$(( $(wc -c < "$f") )); fi
   if [ "$size" -gt 4096 ]; then
     np=$(( $(tr -d '\11\12\15\40-\176' < "$f" | wc -c) ))
     [ $((np * 100)) -gt $((size * 30)) ] && return 0
