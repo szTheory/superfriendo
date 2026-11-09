@@ -19,10 +19,10 @@ The five STACK gate criteria (`.planning/research/STACK.md`, "Gate: five criteri
 
 | criterion | C17 | Rust | value | evidence |
 |-----------|-----|------|-------|----------|
-| 1. A tiny original diagnostic runs core to C facade to relocated installed C consumer on macOS arm64 with the required result inventory passing | pending | pending | pending | pending |
+| 1. A tiny original diagnostic runs core to C facade to relocated installed C consumer on macOS arm64 with the required result inventory passing | pass | pending | C17: required lane 26/26 with 26 controls on the measured tree, relocated-prefix smoke under ASan and UBSan, 20 hand-derived replay assertions; Rust: pending | C17: check ids build-relocate, l0-replay, consumer-ctest and the full required lane (measure-c.tsv check_required_wall_s method column); Rust: pending |
 | 2. libfuturo build hook in a scratch copy builds and passes libfuturo's relocated-consumer check with no extra network fetch beyond a pinned hash-checked source; labelled gate 2a build hook only (adapter behaviour is Phase 5, D-06) | pending | pending | pending | pending |
-| 3. Allocation-failure injection through caller-supplied hooks works for create and load without aborting | pending | pending | pending | pending |
-| 4. Owner accepts adding a pinned rustup toolchain to local and CI setup | pending | pending | pending | pending |
+| 3. Allocation-failure injection through caller-supplied hooks works for create and load without aborting | pass | pending | C17: 1 create ordinal and 1 load ordinal failed cleanly, live bytes back at baseline each time, never-failing hook reported as no failure observed by the control; Rust: pending | C17: check id alloc-injection and its control; Rust: pending |
+| 4. Owner accepts adding a pinned rustup toolchain to local and CI setup | n/a (no new toolchain) | pending | C17: no new toolchain, Apple clang and CMake only; Rust: pending | C17: measure-c.tsv toolchain rows; Rust: pending (G1 is recorded in docs/decisions/G1-toolchain.md) |
 | 5. Native and wasm32-wasip1 runner digests match for the same replay | deferred to Phase 4 per D-08 | deferred to Phase 4 per D-08 | deferred to Phase 4 per D-08 | C: wasm32 core object, llvm-nm -u empty (wasm-core-object row); Rust: wasm32v1-none core build, undefined names recorded in (c) (after G1) |
 
 Criterion 5 is deferred, not met: no runner exists in Phase 1, so no native-versus-wasm digest comparison was made. The only wasm evidence in Phase 1 is the object-level fact in the evidence cell above.
@@ -33,22 +33,31 @@ Both columns come from the same script (`checks/measure-tracer.sh --impl c|rust`
 
 | metric | C17 | Rust |
 |--------|-----|------|
-| skeleton LOC | pending | pending |
-| clean build s | pending | pending |
-| incremental build s | pending | pending |
-| check.sh required wall s | pending | pending |
-| staticlib bytes | pending | pending |
-| sanitizer coverage | pending | pending |
-| toolchain download MB | pending | pending |
-| toolchain unpacked MB | pending | pending |
-| toolchain install s | pending | pending |
-| steps to a wasm build | pending | pending |
-| wasm32 core object undefined symbols | pending | pending |
+| skeleton LOC | 447 (c/core and c/facade, .c and .h, 3 files, 558 raw lines) | pending |
+| clean build s | 0.49 (median of 3: 0.49 0.48 0.49) | pending |
+| incremental build s | 0.07 (median of 3: 0.12 0.07 0.07) | pending |
+| check.sh required wall s | 66.44 (one sample, 26/26 required, 26 controls) | pending |
+| staticlib bytes | 7864 | pending |
+| sanitizer coverage | ASan and UBSan on library (33 runtime references) and consumer (38); LSan and MSan unsupported on macOS | pending |
+| toolchain download MB | 0 (preinstalled Apple clang, CMake; llvm@21 preinstalled for wasm) | pending |
+| toolchain unpacked MB | 0 (preinstalled Apple clang, CMake; llvm@21 preinstalled for wasm) | pending |
+| toolchain install s | 0 (preinstalled Apple clang, CMake; llvm@21 preinstalled for wasm) | pending |
+| steps to a wasm build | 2 (clang --target=wasm32 -mcpu=mvp -ffreestanding -c, then llvm-nm -u; no linker, no download) | pending |
+| wasm32 core object undefined symbols | none (llvm-nm -u empty) | pending |
 | libfuturo hook CMake lines | pending | pending |
 | libfuturo new network fetches | pending | pending |
 | hash-pin story | pending | pending |
-| non-prefixed global symbols in the staticlib | pending | pending |
-| consumer edits needed | pending | pending |
+| non-prefixed global symbols in the staticlib | 0 | pending |
+| consumer edits needed | 0 (baseline: the consumer and header were written against this skeleton) | pending |
+
+C17 column provenance (transcribed from `build/check/work/measure-c.tsv`, written by `checks/measure-tracer.sh --impl c` through `scripts/check.sh --lane measured` on commit `1b9b3dd934f67c475bb46f845ae8bfe5f2a2de9d`):
+
+measure_c.source_tree_sha256=4772942dcf7cf909c88675e1456b43f16667beac5d90e962cb157a72c1b059a2
+measure_c.worktree=clean
+measure_c.core_impl=c
+measure_c.conditions=macOS arm64, 18 CPUs, 1-minute load average 6.35 at the start and 7.30 at the end; timings are single-machine facts under that load, not performance claims. The wall time is one sample.
+
+The libfuturo rows stay pending until the gate 2a baseline (scripts/libfuturo-spike.sh) runs. Skeleton LOC counts the core header as well as the .c files because the header is part of the C skeleton; the same method applies to the Rust column (.rs files only).
 
 The last row follows Pitfall 14: any edit to the language-neutral consumer needed to accept the second skeleton is itself a finding.
 
