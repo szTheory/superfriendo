@@ -18,7 +18,8 @@
 # identity_hash FILE
 #     Lowercase hex sha256 of FILE, or `missing`.
 #
-# Record keys: format source_commit worktree source_tree_sha256 tool.* profile_id seed seed_source
+# Record keys: format source_commit worktree source_tree_sha256 tool.* (tool.rustc, tool.cargo and
+# toolchain_manifest_sha256 only when .toolchain/ exists, plan 01-14) profile_id seed seed_source
 # power_on_policy check_inventory_sha256 check.ID fixture_ledger_sha256 fixture.ID.sha256
 # recording.good.sha256 artifact.lib_plain.sha256 artifact.header.sha256 artifact.consumer.sha256
 # digest.progress digest.video digest.audio, then either one `claim=...` line per current claim or
@@ -93,6 +94,12 @@ identity_write() {
     echo "tool.git=$(_identity_tool git --version)"
     echo "tool.os=$(uname -sm)"
     if [ -x /sbin/sha256sum ]; then echo "tool.sha256=sha256sum"; else echo "tool.sha256=shasum -a 256"; fi
+    if [ -d "$root/.toolchain" ]; then  # edge E-06: the pinned Rust toolchain, resolved only through rust-env.sh
+      echo "tool.rustc=$( ( CARGO_TARGET_DIR="$root/build/cargo-target"; . "$root/scripts/lib/rust-env.sh" && _identity_tool rustc --version ) 2>/dev/null || echo absent)"
+      echo "tool.cargo=$( ( CARGO_TARGET_DIR="$root/build/cargo-target"; . "$root/scripts/lib/rust-env.sh" && _identity_tool cargo --version ) 2>/dev/null || echo absent)"
+      th=$(awk -F= '$1 == "channel_manifest_sha256" { print $2; exit }' "$root/docs/decisions/G1-toolchain.md" 2>/dev/null)
+      echo "toolchain_manifest_sha256=${th:-missing}"
+    fi
     echo "profile_id=$(awk -F'\t' '$1 == "machine_profile_id" { print $3; exit }' "$root/docs/identifiers.tsv")"
     echo "seed=$(_identity_log_value "$log" seed)"
     echo "seed_source=$(_identity_log_value "$log" seed_source)"
