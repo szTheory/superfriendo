@@ -25,12 +25,17 @@ target_compile_options(xkq-contract PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
 # The recording parser lives here in the harness, never in the core or the facade (COR-01, D-18).
-add_executable(xkq-replay replay.c recording.c)
+# sha256.c is the one SHA-256 helper (plan 01-06): content identity and the three digests.
+add_executable(xkq-replay replay.c recording.c sha256.c)
 target_include_directories(xkq-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(xkq-replay PRIVATE xkq::xkq)
 target_compile_definitions(xkq-replay PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}")
 target_compile_options(xkq-replay PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+
+# The independent SHA-256 vectors sit next to the executable; xkq-replay proves its helper
+# against them at every start (D-20). A missing copy fails the run visibly.
+configure_file(${CMAKE_SOURCE_DIR}/../fixtures/sha256.vectors ${CMAKE_BINARY_DIR}/sha256.vectors COPYONLY)
 
 enable_testing()
 
