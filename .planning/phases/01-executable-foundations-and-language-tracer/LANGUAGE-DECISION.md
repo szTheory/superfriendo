@@ -20,7 +20,7 @@ The five STACK gate criteria (`.planning/research/STACK.md`, "Gate: five criteri
 | criterion | C17 | Rust | value | evidence |
 |-----------|-----|------|-------|----------|
 | 1. A tiny original diagnostic runs core to C facade to relocated installed C consumer on macOS arm64 with the required result inventory passing | pass | pending | C17: required lane 26/26 with 26 controls on the measured tree, relocated-prefix smoke under ASan and UBSan, 20 hand-derived replay assertions; Rust: pending | C17: check ids build-relocate, l0-replay, consumer-ctest and the full required lane (measure-c.tsv check_required_wall_s method column); Rust: pending |
-| 2. libfuturo build hook in a scratch copy builds and passes libfuturo's relocated-consumer check with no extra network fetch beyond a pinned hash-checked source; labelled gate 2a build hook only (adapter behaviour is Phase 5, D-06) | pending | pending | pending | pending |
+| 2. libfuturo build hook in a scratch copy builds and passes libfuturo's relocated-consumer check with no extra network fetch beyond a pinned hash-checked source; labelled gate 2a build hook only (adapter behaviour is Phase 5, D-06) | pass | pending | C17: imported route in a scratch clone, 7 CMake lines added to libfuturo, 0 new network fetches, libfuturo's canonical command exit 0 (its ctest ran 42 of 42 tests including the two hook tests: a probe built and run against the relocated xkq prefix), no toolchain beyond Apple clang and CMake; Rust: pending | C17: build/spike/libfuturo-c-imported.txt written by scripts/libfuturo-spike.sh (owner_checkout_unchanged=yes, measured=yes, wall_s=281.3 under load, details in section (c)); Rust: pending |
 | 3. Allocation-failure injection through caller-supplied hooks works for create and load without aborting | pass | pending | C17: 1 create ordinal and 1 load ordinal failed cleanly, live bytes back at baseline each time, never-failing hook reported as no failure observed by the control; Rust: pending | C17: check id alloc-injection and its control; Rust: pending |
 | 4. Owner accepts adding a pinned rustup toolchain to local and CI setup | n/a (no new toolchain) | pending | C17: no new toolchain, Apple clang and CMake only; Rust: pending | C17: measure-c.tsv toolchain rows; Rust: pending (G1 is recorded in docs/decisions/G1-toolchain.md) |
 | 5. Native and wasm32-wasip1 runner digests match for the same replay | deferred to Phase 4 per D-08 | deferred to Phase 4 per D-08 | deferred to Phase 4 per D-08 | C: wasm32 core object, llvm-nm -u empty (wasm-core-object row); Rust: wasm32v1-none core build, undefined names recorded in (c) (after G1) |
@@ -44,9 +44,9 @@ Both columns come from the same script (`checks/measure-tracer.sh --impl c|rust`
 | toolchain install s | 0 (preinstalled Apple clang, CMake; llvm@21 preinstalled for wasm) | pending |
 | steps to a wasm build | 2 (clang --target=wasm32 -mcpu=mvp -ffreestanding -c, then llvm-nm -u; no linker, no download) | pending |
 | wasm32 core object undefined symbols | none (llvm-nm -u empty) | pending |
-| libfuturo hook CMake lines | pending | pending |
-| libfuturo new network fetches | pending | pending |
-| hash-pin story | pending | pending |
+| libfuturo hook CMake lines | 7 (one comment, find_package, add_executable, target_link_libraries, two add_test, one set_tests_properties; plus a 17-line C probe) | pending |
+| libfuturo new network fetches | 0 (route imported; libfuturo's own pinned fetches are pre-existing) | pending |
+| hash-pin story | no new fetch: the hook consumes the relocated prefix's libxkq.a (sha256 e1a5d24811c8...e365554 in the spike file); libfuturo's own pinned nesturbator commit 2338608ab184f040620a30d17756f5e06a42d4e3 is unchanged | pending |
 | non-prefixed global symbols in the staticlib | 0 | pending |
 | consumer edits needed | 0 (baseline: the consumer and header were written against this skeleton) | pending |
 
@@ -57,7 +57,7 @@ measure_c.worktree=clean
 measure_c.core_impl=c
 measure_c.conditions=macOS arm64, 18 CPUs, 1-minute load average 6.35 at the start and 7.30 at the end; timings are single-machine facts under that load, not performance claims. The wall time is one sample.
 
-The libfuturo rows stay pending until the gate 2a baseline (scripts/libfuturo-spike.sh) runs. Skeleton LOC counts the core header as well as the .c files because the header is part of the C skeleton; the same method applies to the Rust column (.rs files only).
+libfuturo rows (C17) come from `build/spike/libfuturo-c-imported.txt`, written by `scripts/libfuturo-spike.sh --impl c --route imported` in a scratch `git clone --local` of libfuturo that was deleted afterwards: `measured=yes`, `libfuturo_check_exit=0`, `route_built=yes`, `hook_probe_ctest_exit=0`, `wall_s=281.3` (machine load average 9.19 at the start and 11.66 at the end, one sample), `owner_head_before` equal to `owner_head_after` (`baab31d90b54c27572df16ff0fd2354978db5710`), `owner_checkout_unchanged=yes`. The hook registers its probe with a plain `add_test` because libfuturo's `add_required_consumer_test` would add it to the required-test manifest that libfuturo's check compares against its canonical list. An earlier run of the same script on the same inputs tripped the owner-checkout guard because someone else committed in the owner's libfuturo checkout while it ran (HEAD moved from f5635a0 to baab31d, the status fingerprint was equal); that run is not used, and the second run above is the evidence. Skeleton LOC counts the core header as well as the .c files because the header is part of the C skeleton; the same method applies to the Rust column (.rs files only).
 
 The last row follows Pitfall 14: any edit to the language-neutral consumer needed to accept the second skeleton is itself a finding.
 
