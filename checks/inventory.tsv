@@ -6,6 +6,7 @@ bash32-compat	required	L0	/bin/bash checks/bash32-compat.sh	30	/bin/bash checks/
 inventory-lint	required	L0	/bin/bash checks/inventory-lint.sh	30	/bin/bash checks/inventory-lint.sh --control	inventory.removed-without-tombstone	an inventory edit silently drops a required check or a control
 gen-l0-repro	required	L0	/bin/bash checks/gen-l0-repro.sh	30	/bin/bash checks/gen-l0-repro.sh --control	gen-l0.nonrepro	generated content stops being byte-reproducible
 check-ledger	required	L0	/bin/bash checks/check-ledger.sh	60	/bin/bash checks/check-ledger.sh --control	ledger.hash	a fixture's bytes, source or generator drift from the ledger, or a binary or fixture enters without a ledger row
+check-rights	required	L0	/bin/bash checks/check-rights.sh --history	120	/bin/bash checks/check-rights.sh --control	rights.rom-header	a commercial ROM, save, archive, embedded blob or secret enters the tree or its history
 core-purity	required	L0	/bin/bash checks/core-purity.sh	60	/bin/bash checks/core-purity.sh --control	purity.section	the core gains a host import, a mutable global or a privileged instruction
 core-purity-mutations	required	L0	/bin/bash checks/core-purity-mutations.sh	120	/bin/bash checks/core-purity-mutations.sh --control	mutations.undetected	a purity layer silently stops detecting its violation class
 facade-imports	required	L0	/bin/bash checks/facade-imports.sh	30	/bin/bash checks/facade-imports.sh --control	facade.import-unlisted	the facade gains a host import or mutable state without a deliberate allowlist edit
