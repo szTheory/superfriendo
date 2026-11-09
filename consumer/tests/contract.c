@@ -7,6 +7,7 @@
  *   xkq-contract smoke --content PATH
  *   xkq-contract refusal-twin --content PATH [--diverge-control]
  *   xkq-contract alloc-sweep --content PATH [--hook counting|never-fail|never-free] [--expect-fail TOKEN]
+ *   xkq-contract case NAME --content PATH       one lifecycle or buffer-contract case
  *
  * Exit: 0 pass; 1 an assertion failed (prints FAIL-REASON: TOKEN detail); 2 usage, unreadable
  * content or a refusal of the good content (smoke prints REFUSED: ID).
@@ -611,19 +612,453 @@ static int alloc_sweep(const uint8_t *good, uint32_t good_size, int mode) {
   return 0;
 }
 
+/* ====================================================================== lifecycle cases ==== */
+
+static const char *g_case = "?";
+
+static _Noreturn void case_fail(const char *what, int line) {
+  char token[96];
+  snprintf(token, sizeof token, "contract.%s", g_case);
+  fail_exit(token, "line %d: %s", line, what);
+}
+
+#define CHECK(c)                              \
+  do {                                        \
+    if (!(c)) case_fail(#c, __LINE__);        \
+  } while (0)
+
+#define SENTINEL_BYTE 0xC3u
+#define SENT(x) memset(&(x), SENTINEL_BYTE, sizeof(x))
+
+static int is_filled(const void *p, size_t n, uint8_t v) {
+  const uint8_t *b = (const uint8_t *)p;
+  size_t i;
+  for (i = 0u; i < n; i++) {
+    if (b[i] != v) return 0;
+  }
+  return 1;
+}
+
+#define UNTOUCHED(x) is_filled(&(x), sizeof(x), SENTINEL_BYTE)
+
+static _Alignas(16) unsigned char g_sentinel_object[16];
+
+static xkq_machine *new_machine(hook *h) {
+  xkq_allocator al = mk_alloc(h);
+  xkq_machine *m = NULL;
+  CHECK(xkq_create("diag-l0", &al, &m, NULL) == XKQ_OK);
+  CHECK(m != NULL);
+  return m;
+}
+
+static xkq_machine *new_loaded(hook *h, const uint8_t *c, uint32_t n) {
+  xkq_machine *m = new_machine(h);
+  CHECK(xkq_load(m, c, n, SEED, NULL) == XKQ_OK);
+  return m;
+}
+
+static void finish(xkq_machine **m, hook *h) {
+  CHECK(xkq_destroy(m) == XKQ_OK);
+  CHECK(*m == NULL);
+  CHECK(h->live_bytes == 0u && h->allocs == h->frees);
+}
+
+static void case_destroy_null_ptr_ok(const uint8_t *c, uint32_t n) {
+  xkq_machine *p = NULL;
+  (void)c;
+  (void)n;
+  CHECK(xkq_destroy(&p) == XKQ_OK);
+  CHECK(p == NULL);
+}
+
+static void case_destroy_null_invalid(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_machine *m;
+  hook_init(&h, HOOK_COUNTING);
+  CHECK(xkq_destroy(NULL) == XKQ_INVALID_ARGUMENT);
+  m = new_loaded(&h, c, n);
+  CHECK(h.live_bytes != 0u);
+  CHECK(xkq_destroy(&m) == XKQ_OK);
+  CHECK(m == NULL); /* destroy clears the caller's pointer */
+  CHECK(h.live_bytes == 0u && h.allocs == h.frees);
+  CHECK(xkq_destroy(&m) == XKQ_OK); /* now the OK no-op */
+}
+
+static void case_create_null_allocator_invalid(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_allocator al;
+  xkq_allocator no_alloc;
+  xkq_allocator no_free;
+  xkq_machine *sentinel = (xkq_machine *)(void *)g_sentinel_object;
+  xkq_machine *out;
+  const char *ref;
+  const char *ref_sentinel = (const char *)(void *)g_sentinel_object;
+  xkq_machine *m = NULL;
+  (void)c;
+  (void)n;
+  hook_init(&h, HOOK_COUNTING);
+  al = mk_alloc(&h);
+  no_alloc = al;
+  no_alloc.alloc = NULL;
+  no_free = al;
+  no_free.free = NULL;
+
+  out = sentinel;
+  ref = ref_sentinel;
+  CHECK(xkq_create("diag-l0", NULL, &out, &ref) == XKQ_INVALID_ARGUMENT);
+  CHECK(out == sentinel && ref == ref_sentinel);
+  CHECK(xkq_create("diag-l0", &no_alloc, &out, &ref) == XKQ_INVALID_ARGUMENT);
+  CHECK(out == sentinel && ref == ref_sentinel);
+  CHECK(xkq_create("diag-l0", &no_free, &out, &ref) == XKQ_INVALID_ARGUMENT);
+  CHECK(out == sentinel && ref == ref_sentinel);
+  CHECK(xkq_create(NULL, &al, &out, &ref) == XKQ_INVALID_ARGUMENT);
+  CHECK(out == sentinel && ref == ref_sentinel);
+  CHECK(xkq_create("diag-l0", &al, NULL, &ref) == XKQ_INVALID_ARGUMENT);
+  CHECK(ref == ref_sentinel);
+  CHECK(h.calls == 0u && h.allocs == 0u); /* nothing was allocated by any refused call */
+  /* a NULL refusal_id out-parameter is allowed */
+  CHECK(xkq_create("diag-l0", &al, &m, NULL) == XKQ_OK);
+  finish(&m, &h);
+}
+
+static void case_advance_before_load_bad_state(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_machine *m;
+  xkq_progress p;
+  xkq_video_desc vd;
+  xkq_audio_desc ad;
+  uint32_t needed;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_machine(&h);
+  SENT(p);
+  CHECK(xkq_advance(m, 4u, &p) == XKQ_BAD_STATE);
+  CHECK(UNTOUCHED(p));
+  CHECK(xkq_set_input(m, 0u, 1u, 0u) == XKQ_BAD_STATE);
+  SENT(vd);
+  SENT(ad);
+  needed = 0xDEADBEEFu;
+  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(UNTOUCHED(vd) && needed == 0xDEADBEEFu);
+  CHECK(xkq_read_audio(m, &ad, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(UNTOUCHED(ad) && needed == 0xDEADBEEFu);
+  /* the refused calls did not disturb the lifecycle: load, then advance works */
+  CHECK(xkq_load(m, c, n, SEED, NULL) == XKQ_OK);
+  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK && p.ticks == 4u);
+  finish(&m, &h);
+}
+
+static void case_video_before_frame_bad_state(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_machine *m;
+  xkq_progress p;
+  xkq_video_desc vd;
+  xkq_audio_desc ad;
+  uint32_t needed;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_loaded(&h, c, n);
+  SENT(vd);
+  SENT(ad);
+  needed = 0xDEADBEEFu;
+  /* loaded, no advance yet: both reads are BAD_STATE */
+  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(UNTOUCHED(vd) && needed == 0xDEADBEEFu);
+  CHECK(xkq_read_audio(m, &ad, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(UNTOUCHED(ad) && needed == 0xDEADBEEFu);
+  /* one tick completes no frame (ticks_per_frame is 4): video BAD_STATE, audio is an empty chunk */
+  CHECK(xkq_advance(m, 1u, &p) == XKQ_OK);
+  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(UNTOUCHED(vd) && needed == 0xDEADBEEFu);
+  CHECK(xkq_read_audio(m, &ad, NULL, 0u, &needed) == XKQ_OK);
+  CHECK(ad.samples == 0u && needed == 0u);
+  /* three more ticks reach tick 4: a frame completed */
+  CHECK(xkq_advance(m, 3u, &p) == XKQ_OK && p.frames == 1u);
+  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_OK);
+  /* and one more tick completes none again */
+  CHECK(xkq_advance(m, 1u, &p) == XKQ_OK && p.frames == 1u);
+  SENT(vd);
+  needed = 0xDEADBEEFu;
+  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(UNTOUCHED(vd) && needed == 0xDEADBEEFu);
+  finish(&m, &h);
+}
+
+static void case_read_size_query(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_machine *m;
+  xkq_progress p;
+  xkq_video_desc vd;
+  xkq_audio_desc ad;
+  uint32_t needed;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_loaded(&h, c, n);
+  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
+  /* hand-derived from the spec: 32 x 16 frame at 2 bytes per pixel; frame 0 holds floor(400/3) = 133 samples */
+  SENT(vd);
+  needed = 0xDEADBEEFu;
+  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_OK);
+  CHECK(needed == 1024u && vd.width == 32u && vd.height == 16u && vd.stride == 64u);
+  CHECK(vd.format == XKQ_VIDEO_FORMAT_15BIT_LE && vd.field == 0u && vd.reserved == 0u && vd.time_consumed == 4u);
+  SENT(ad);
+  needed = 0xDEADBEEFu;
+  CHECK(xkq_read_audio(m, &ad, NULL, 0u, &needed) == XKQ_OK);
+  CHECK(needed == 532u && ad.samples == 133u && ad.rate == 8000u && ad.channels == 2u);
+  CHECK(ad.format == XKQ_AUDIO_FORMAT_S16LE_STEREO && ad.time_consumed == 4u);
+  finish(&m, &h);
+}
+
+static void case_read_null_with_capacity_invalid(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_machine *m;
+  xkq_progress p;
+  xkq_video_desc vd;
+  xkq_audio_desc ad;
+  uint32_t needed;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_loaded(&h, c, n);
+  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
+  SENT(vd);
+  SENT(ad);
+  needed = 0xDEADBEEFu;
+  CHECK(xkq_read_video(m, &vd, NULL, 1u, &needed) == XKQ_INVALID_ARGUMENT);
+  CHECK(UNTOUCHED(vd) && needed == 0xDEADBEEFu);
+  CHECK(xkq_read_audio(m, &ad, NULL, 1u, &needed) == XKQ_INVALID_ARGUMENT);
+  CHECK(UNTOUCHED(ad) && needed == 0xDEADBEEFu);
+  CHECK(xkq_read_video(m, NULL, NULL, 0u, &needed) == XKQ_INVALID_ARGUMENT);
+  CHECK(xkq_read_video(m, &vd, NULL, 0u, NULL) == XKQ_INVALID_ARGUMENT);
+  CHECK(xkq_read_audio(NULL, &ad, NULL, 0u, &needed) == XKQ_INVALID_ARGUMENT);
+  CHECK(UNTOUCHED(vd) && UNTOUCHED(ad) && needed == 0xDEADBEEFu);
+  finish(&m, &h);
+}
+
+static void case_read_too_small(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_machine *m;
+  xkq_progress p;
+  xkq_video_desc vd;
+  xkq_audio_desc ad;
+  uint8_t vbuf[SNAP_VIDEO_MAX];
+  uint8_t abuf[SNAP_AUDIO_MAX];
+  uint32_t needed;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_loaded(&h, c, n);
+  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
+  /* video needs 1024 bytes, audio 532 (see read_size_query) */
+  memset(vbuf, 0xEE, sizeof vbuf);
+  memset(abuf, 0xEE, sizeof abuf);
+  SENT(vd);
+  SENT(ad);
+  needed = 0u;
+  CHECK(xkq_read_video(m, &vd, vbuf, 1023u, &needed) == XKQ_BUFFER_TOO_SMALL);
+  CHECK(needed == 1024u && UNTOUCHED(vd) && is_filled(vbuf, sizeof vbuf, 0xEEu));
+  needed = 0u;
+  CHECK(xkq_read_video(m, &vd, vbuf, 0u, &needed) == XKQ_BUFFER_TOO_SMALL); /* non-NULL buffer, capacity 0 */
+  CHECK(needed == 1024u && UNTOUCHED(vd) && is_filled(vbuf, sizeof vbuf, 0xEEu));
+  needed = 0u;
+  CHECK(xkq_read_audio(m, &ad, abuf, 531u, &needed) == XKQ_BUFFER_TOO_SMALL);
+  CHECK(needed == 532u && UNTOUCHED(ad) && is_filled(abuf, sizeof abuf, 0xEEu));
+  /* the machine is unchanged: exact-size reads still work and the progress did not move */
+  CHECK(xkq_read_video(m, &vd, vbuf, 1024u, &needed) == XKQ_OK && needed == 1024u);
+  CHECK(xkq_read_audio(m, &ad, abuf, 532u, &needed) == XKQ_OK && needed == 532u);
+  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK && p.ticks == 8u);
+  finish(&m, &h);
+}
+
+static void case_read_idempotent(const uint8_t *c, uint32_t n) {
+  hook h;
+  hook before;
+  xkq_machine *m;
+  xkq_progress p;
+  xkq_video_desc vd1;
+  xkq_video_desc vd2;
+  xkq_audio_desc ad1;
+  xkq_audio_desc ad2;
+  uint8_t v1[SNAP_VIDEO_MAX];
+  uint8_t v2[SNAP_VIDEO_MAX];
+  uint8_t a1[SNAP_AUDIO_MAX];
+  uint8_t a2[SNAP_AUDIO_MAX];
+  uint32_t nv1;
+  uint32_t nv2;
+  uint32_t na1;
+  uint32_t na2;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_loaded(&h, c, n);
+  /* input 0x0085 from tick 1: bit 7 selects the tall 32 x 32 frame, cells 0 and 2 are lit, audio is a tone */
+  CHECK(xkq_set_input(m, 0u, 0x0085u, 1u) == XKQ_OK);
+  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
+  before = h;
+  memset(v1, 0, sizeof v1);
+  memset(v2, 0xFF, sizeof v2); /* different fill: a read that skipped bytes would show it */
+  memset(a1, 0, sizeof a1);
+  memset(a2, 0xFF, sizeof a2);
+  CHECK(xkq_read_video(m, &vd1, v1, sizeof v1, &nv1) == XKQ_OK);
+  CHECK(xkq_read_video(m, &vd2, v2, sizeof v2, &nv2) == XKQ_OK);
+  CHECK(xkq_read_audio(m, &ad1, a1, sizeof a1, &na1) == XKQ_OK);
+  CHECK(xkq_read_audio(m, &ad2, a2, sizeof a2, &na2) == XKQ_OK);
+  CHECK(nv1 == 2048u && nv1 == nv2 && vd1.height == 32u && vd1.width == 32u);
+  CHECK(memcmp(&vd1, &vd2, sizeof vd1) == 0 && memcmp(v1, v2, nv1) == 0);
+  CHECK(na1 == na2 && na1 == 532u && memcmp(&ad1, &ad2, sizeof ad1) == 0 && memcmp(a1, a2, na1) == 0);
+  /* spec: cell 0 (top-left) is lit 0x7FFF, cell 1 is dark, cell 2 is lit; the tone is non-silent */
+  CHECK(v1[0] == 0xFFu && v1[1] == 0x7Fu);
+  CHECK(v1[2 * 8u] == 0x00u && v1[2 * 8u + 1u] == 0x00u);
+  CHECK(v1[2 * 16u] == 0xFFu && v1[2 * 16u + 1u] == 0x7Fu);
+  CHECK(!is_filled(a1, na1, 0u));
+  CHECK(hook_same(&before, &h)); /* reads never call a hook */
+  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK && p.ticks == 8u); /* and never advance the machine */
+  finish(&m, &h);
+}
+
+static void case_set_input_past_invalid(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_machine *m;
+  xkq_progress p;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_loaded(&h, c, n);
+  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
+  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK && p.ticks == 8u);
+  CHECK(xkq_set_input(m, 0u, 1u, 7u) == XKQ_INVALID_ARGUMENT); /* before the current tick */
+  CHECK(xkq_set_input(m, 0u, 1u, 0u) == XKQ_INVALID_ARGUMENT);
+  CHECK(xkq_set_input(m, 0u, 1u, 8u) == XKQ_OK);               /* the current tick is allowed */
+  CHECK(xkq_set_input(m, 0u, 2u, 8u) == XKQ_INVALID_ARGUMENT); /* not strictly after the queued event */
+  CHECK(xkq_set_input(m, 0u, 2u, 7u) == XKQ_INVALID_ARGUMENT);
+  CHECK(xkq_set_input(m, 0u, 3u, 9u) == XKQ_OK);
+  /* the refused calls queued nothing: exactly the two accepted events are applied */
+  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
+  CHECK(p.events_applied == 2u);
+  finish(&m, &h);
+}
+
+static void case_set_input_port_unsupported(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_machine *m;
+  xkq_progress p;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_loaded(&h, c, n);
+  /* the header says port must be 0 and state at most 0xFFFF; a violation is INVALID_ARGUMENT */
+  CHECK(xkq_set_input(m, 1u, 1u, 0u) == XKQ_INVALID_ARGUMENT);
+  CHECK(xkq_set_input(m, 0xFFFFFFFFu, 1u, 0u) == XKQ_INVALID_ARGUMENT);
+  CHECK(xkq_set_input(m, 0u, 0x10000u, 0u) == XKQ_INVALID_ARGUMENT);
+  CHECK(xkq_set_input(m, 0u, 0xFFFFu, 0u) == XKQ_OK);
+  CHECK(xkq_set_input(NULL, 0u, 1u, 1u) == XKQ_INVALID_ARGUMENT);
+  /* only the valid event took effect: one tick with latch 0xFFFF gives latch_xor = 0xFFFF (spec step 2) */
+  CHECK(xkq_advance(m, 1u, &p) == XKQ_OK);
+  CHECK(p.events_applied == 1u && p.latch_xor == 0xFFFFu);
+  finish(&m, &h);
+}
+
+static void case_set_input_queue_full_bad_state(const uint8_t *c, uint32_t n) {
+  /* The case name is the plan's. The header (the contract this test enforces) makes a full queue
+   * RESOURCE_EXHAUSTED, not BAD_STATE: 16 events are pending, the 17th is refused. */
+  hook h;
+  xkq_machine *m;
+  xkq_progress p;
+  uint32_t i;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_loaded(&h, c, n);
+  for (i = 0u; i < 16u; i++) CHECK(xkq_set_input(m, 0u, i + 1u, i) == XKQ_OK);
+  CHECK(xkq_set_input(m, 0u, 0x20u, 16u) == XKQ_RESOURCE_EXHAUSTED);
+  CHECK(xkq_set_input(m, 0u, 0x20u, 17u) == XKQ_RESOURCE_EXHAUSTED);
+  /* the refused 17th was not queued: 16 events apply over 16 ticks, and the drained queue accepts again */
+  CHECK(xkq_advance(m, 16u, &p) == XKQ_OK);
+  CHECK(p.events_applied == 16u);
+  CHECK(xkq_set_input(m, 0u, 0x20u, 16u) == XKQ_OK);
+  finish(&m, &h);
+}
+
+static void case_advance_units_invalid(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_machine *m;
+  xkq_progress p;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_loaded(&h, c, n);
+  SENT(p);
+  CHECK(xkq_advance(m, 0u, &p) == XKQ_INVALID_ARGUMENT);
+  CHECK(UNTOUCHED(p));
+  CHECK(xkq_advance(m, 65u, &p) == XKQ_INVALID_ARGUMENT);
+  CHECK(UNTOUCHED(p));
+  CHECK(xkq_advance(m, UINT64_MAX, &p) == XKQ_INVALID_ARGUMENT);
+  CHECK(UNTOUCHED(p));
+  CHECK(xkq_advance(m, 4u, NULL) == XKQ_INVALID_ARGUMENT);
+  /* progress did not move: 64 units is the maximum and brings the machine to tick 64, frame 16 */
+  CHECK(xkq_advance(m, 64u, &p) == XKQ_OK);
+  CHECK(p.ticks == 64u && p.frames == 16u && p.time_consumed == 64u);
+  CHECK(xkq_advance(m, 1u, &p) == XKQ_OK && p.ticks == 65u);
+  finish(&m, &h);
+}
+
+static void case_status_names(const uint8_t *c, uint32_t n) {
+  const char *names[6];
+  xkq_status s;
+  int i;
+  int j;
+  (void)c;
+  (void)n;
+  for (s = 0; s < 6; s++) {
+    names[s] = xkq_status_name(s);
+    CHECK(names[s] != NULL);
+  }
+  CHECK(strcmp(names[0], "OK") == 0 && strcmp(names[1], "INVALID_ARGUMENT") == 0);
+  CHECK(strcmp(names[2], "UNSUPPORTED") == 0 && strcmp(names[3], "BUFFER_TOO_SMALL") == 0);
+  CHECK(strcmp(names[4], "RESOURCE_EXHAUSTED") == 0 && strcmp(names[5], "BAD_STATE") == 0);
+  for (i = 0; i < 6; i++) {
+    for (j = i + 1; j < 6; j++) CHECK(strcmp(names[i], names[j]) != 0);
+  }
+  /* an unknown status has one fixed name, distinct from every real one */
+  CHECK(xkq_status_name(6) != NULL && xkq_status_name(-1) != NULL && xkq_status_name(999) != NULL);
+  CHECK(strcmp(xkq_status_name(6), xkq_status_name(-1)) == 0 && strcmp(xkq_status_name(6), xkq_status_name(999)) == 0);
+  for (i = 0; i < 6; i++) CHECK(strcmp(names[i], xkq_status_name(6)) != 0);
+}
+
+typedef struct case_entry {
+  const char *name;
+  void (*fn)(const uint8_t *, uint32_t);
+} case_entry;
+
+static const case_entry g_cases[] = {
+    {"destroy_null_ptr_ok", case_destroy_null_ptr_ok},
+    {"destroy_null_invalid", case_destroy_null_invalid},
+    {"create_null_allocator_invalid", case_create_null_allocator_invalid},
+    {"advance_before_load_bad_state", case_advance_before_load_bad_state},
+    {"video_before_frame_bad_state", case_video_before_frame_bad_state},
+    {"read_size_query", case_read_size_query},
+    {"read_null_with_capacity_invalid", case_read_null_with_capacity_invalid},
+    {"read_too_small", case_read_too_small},
+    {"read_idempotent", case_read_idempotent},
+    {"set_input_past_invalid", case_set_input_past_invalid},
+    {"set_input_port_unsupported", case_set_input_port_unsupported},
+    {"set_input_queue_full_bad_state", case_set_input_queue_full_bad_state},
+    {"advance_units_invalid", case_advance_units_invalid},
+    {"status_names", case_status_names},
+};
+
+static int run_case(const char *name, const uint8_t *c, uint32_t n) {
+  size_t i;
+  for (i = 0u; i < sizeof g_cases / sizeof g_cases[0]; i++) {
+    if (strcmp(g_cases[i].name, name) == 0) {
+      g_case = g_cases[i].name;
+      g_cases[i].fn(c, n);
+      printf("CASE %s ok\n", name);
+      return 0;
+    }
+  }
+  fprintf(stderr, "unknown case: %s\n", name);
+  return 2;
+}
+
 /* ============================================================================== main ===== */
 
 static int usage(void) {
   fprintf(stderr,
           "usage: xkq-contract smoke --content PATH\n"
           "       xkq-contract refusal-twin --content PATH [--diverge-control]\n"
-          "       xkq-contract alloc-sweep --content PATH [--hook counting|never-fail|never-free] [--expect-fail TOKEN]\n");
+          "       xkq-contract alloc-sweep --content PATH [--hook counting|never-fail|never-free] [--expect-fail TOKEN]\n"
+          "       xkq-contract case NAME --content PATH\n");
   return 2;
 }
 
 int main(int argc, char **argv) {
   const char *sub;
   const char *content_path = NULL;
+  const char *case_name = NULL;
   int diverge = 0;
   int mode = HOOK_COUNTING;
   int a;
@@ -633,6 +1068,11 @@ int main(int argc, char **argv) {
   if (argc < 2) return usage();
   sub = argv[1];
   a = 2;
+  if (strcmp(sub, "case") == 0) {
+    if (argc < 3) return usage();
+    case_name = argv[2];
+    a = 3;
+  }
   for (; a < argc; a++) {
     if (strcmp(argv[a], "--content") == 0 && a + 1 < argc) {
       content_path = argv[++a];
@@ -658,5 +1098,6 @@ int main(int argc, char **argv) {
   }
   if (strcmp(sub, "refusal-twin") == 0) return refusal_twin(content, content_size, diverge);
   if (strcmp(sub, "alloc-sweep") == 0) return alloc_sweep(content, content_size, mode);
+  if (strcmp(sub, "case") == 0) return run_case(case_name, content, content_size);
   return usage();
 }
