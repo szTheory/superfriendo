@@ -71,7 +71,10 @@ if(XKQ_CONTENT)
   # inventoried in checks/tests.expected. contract_alloc_never_free_detected passes only when the
   # leak oracle reports alloc.leak for a hook that never frees (--expect-fail inverts the result).
   add_test(NAME contract_refusal_twin COMMAND xkq-contract refusal-twin --content ${XKQ_CONTENT})
-  list(APPEND XKQ_TEST_NAMES contract_refusal_twin)
+  add_test(NAME contract_alloc_sweep COMMAND xkq-contract alloc-sweep --content ${XKQ_CONTENT})
+  add_test(NAME contract_alloc_never_free_detected
+    COMMAND xkq-contract alloc-sweep --content ${XKQ_CONTENT} --hook never-free --expect-fail alloc.leak)
+  list(APPEND XKQ_TEST_NAMES contract_refusal_twin contract_alloc_sweep contract_alloc_never_free_detected)
   set_tests_properties(${XKQ_TEST_NAMES} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
 endif()
 

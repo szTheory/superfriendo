@@ -6,9 +6,14 @@
  *
  *   xkq-contract smoke --content PATH
  *   xkq-contract refusal-twin --content PATH [--diverge-control]
+ *   xkq-contract alloc-sweep --content PATH [--hook counting|never-fail|never-free] [--expect-fail TOKEN]
  *
  * Exit: 0 pass; 1 an assertion failed (prints FAIL-REASON: TOKEN detail); 2 usage, unreadable
  * content or a refusal of the good content (smoke prints REFUSED: ID).
+ * `--expect-fail TOKEN` (alloc-sweep) inverts the result: exit 0 only when exactly that token
+ * is produced (it then prints EXPECTED-FAIL: TOKEN instead of FAIL-REASON: TOKEN).
+ * The counting hook is the only leak oracle: LeakSanitizer is unsupported on macOS and is never
+ * enabled (no ASAN detect_leaks setting anywhere).
  */
 #include <inttypes.h>
 #include <stdarg.h>
@@ -59,6 +64,12 @@ typedef struct hook {
 static void hook_init(hook *h, int mode) {
   memset(h, 0, sizeof *h);
   h->mode = mode;
+}
+
+/* Starts a new ordinal window: the next alloc call is ordinal 1. */
+static void hook_arm(hook *h, uint64_t fail_at) {
+  h->calls = 0u;
+  h->fail_at = fail_at;
 }
 
 static void *hook_alloc_fn(void *ctx, uint32_t bytes) {
@@ -464,13 +475,149 @@ static int refusal_twin(const uint8_t *good, uint32_t good_size, int diverge) {
   return 0;
 }
 
+/* ============================================================================ alloc sweep ==== */
+
+static void alloc_balanced(const hook *h, const char *where) {
+  if (h->live_bytes != 0u || h->allocs != h->frees) {
+    fail_exit("alloc.leak", "%s: allocs=%" PRIu64 " frees=%" PRIu64 " live=%" PRIu64, where, h->allocs, h->frees,
+              h->live_bytes);
+  }
+}
+
+static int alloc_sweep(const uint8_t *good, uint32_t good_size, int mode) {
+  hook h;
+  xkq_allocator al;
+  xkq_machine *m = NULL;
+  xkq_progress p;
+  xkq_video_desc vd;
+  xkq_audio_desc ad;
+  uint8_t vbuf[SNAP_VIDEO_MAX];
+  uint8_t abuf[SNAP_AUDIO_MAX];
+  uint32_t needed;
+  uint64_t n_create;
+  uint64_t n_load;
+  uint64_t n;
+  uint32_t i;
+  hook c0;
+  xkq_status st;
+
+  if (good_size != 32u) {
+    fprintf(stderr, "the good content must be 32 bytes, got %" PRIu32 "\n", good_size);
+    return 2;
+  }
+
+  /* Step 1: observe. Count the allocations inside create and inside load; prove advance and every
+   * read leave the counters alone (D-34) and that destroy returns live bytes to zero. */
+  hook_init(&h, mode);
+  al = mk_alloc(&h);
+  hook_arm(&h, 0u);
+  st = xkq_create("diag-l0", &al, &m, NULL);
+  if (st != XKQ_OK) fail_exit("alloc.status", "observation create returned %s", xkq_status_name(st));
+  n_create = h.calls;
+  hook_arm(&h, 0u);
+  st = xkq_load(m, good, good_size, SEED, NULL);
+  if (st != XKQ_OK) fail_exit("alloc.status", "observation load returned %s", xkq_status_name(st));
+  n_load = h.calls;
+  c0 = h;
+  for (i = 0u; i < 4u; i++) {
+    if (xkq_advance(m, 4u, &p) != XKQ_OK) fail_exit("alloc.status", "observation advance failed");
+    if (xkq_set_input(m, 0u, 0x0003u, p.ticks) != XKQ_OK) fail_exit("alloc.status", "observation set_input failed");
+    if (xkq_read_video(m, &vd, NULL, 0u, &needed) != XKQ_OK || needed > sizeof vbuf ||
+        xkq_read_video(m, &vd, vbuf, needed, &needed) != XKQ_OK) {
+      fail_exit("alloc.status", "observation video read failed");
+    }
+    if (xkq_read_audio(m, &ad, NULL, 0u, &needed) != XKQ_OK || needed > sizeof abuf ||
+        xkq_read_audio(m, &ad, abuf, needed, &needed) != XKQ_OK) {
+      fail_exit("alloc.status", "observation audio read failed");
+    }
+    if (!hook_same(&c0, &h)) {
+      fail_exit("alloc.reads-allocate", "the machine called a hook after load: calls %" PRIu64 "->%" PRIu64 ", allocs %" PRIu64
+                "->%" PRIu64 " (D-34: allocate only in create and load)",
+                c0.calls, h.calls, c0.allocs, h.allocs);
+    }
+  }
+  if (xkq_destroy(&m) != XKQ_OK || m != NULL) fail_exit("alloc.status", "observation destroy failed");
+  alloc_balanced(&h, "after destroy in the observation run");
+  printf("OBSERVED create=%" PRIu64 " load=%" PRIu64 " allocations; advance and reads allocate nothing\n", n_create, n_load);
+
+  /* Step 2: create sweep. The n-th allocation inside create fails. */
+  for (n = 1u; n <= n_create; n++) {
+    uint64_t inj0;
+    hook before;
+    const char *refusal = NULL;
+    xkq_machine *out = NULL;
+    hook_arm(&h, n);
+    inj0 = h.injected;
+    before = h;
+    st = xkq_create("diag-l0", &al, &out, &refusal);
+    if (h.injected != inj0 + 1u) {
+      if (st == XKQ_OK) (void)xkq_destroy(&out);
+      fail_exit("alloc.no-failure-observed", "create ordinal %" PRIu64 " was not failed by the hook (status %s)", n,
+                xkq_status_name(st));
+    }
+    if (st != XKQ_RESOURCE_EXHAUSTED || out != NULL || refusal != NULL) {
+      fail_exit("alloc.status", "create ordinal %" PRIu64 ": status %s out=%p", n, xkq_status_name(st), (void *)out);
+    }
+    if (h.live_bytes != before.live_bytes || h.allocs != before.allocs || h.frees != before.frees) {
+      fail_exit("alloc.leak", "create ordinal %" PRIu64 " changed the allocator balance: live %" PRIu64 "->%" PRIu64, n,
+                before.live_bytes, h.live_bytes);
+    }
+    alloc_balanced(&h, "after a failed create");
+    printf("ORDINAL create %" PRIu64 " ok\n", n);
+  }
+
+  /* Step 3: load sweep. The n-th allocation inside a SECOND load fails; the session must stay
+   * byte-identical to a twin that never saw the call. */
+  for (n = 1u; n <= n_load; n++) {
+    hook hb;
+    hook before;
+    uint64_t inj0;
+    xkq_machine *a;
+    xkq_machine *b;
+    const char *refusal = NULL;
+    hook_init(&h, mode);
+    hook_init(&hb, HOOK_COUNTING);
+    a = make_session(&h, good, good_size);
+    b = make_session(&hb, good, good_size);
+    advance_twins(a, b, 8u, 4u, "alloc.session-changed", "before the failed load");
+    hook_arm(&h, n);
+    inj0 = h.injected;
+    before = h;
+    st = xkq_load(a, good, good_size, SEED, &refusal);
+    if (h.injected != inj0 + 1u) {
+      fail_exit("alloc.no-failure-observed", "load ordinal %" PRIu64 " was not failed by the hook (status %s)", n,
+                xkq_status_name(st));
+    }
+    if (st != XKQ_RESOURCE_EXHAUSTED || refusal != NULL) {
+      fail_exit("alloc.status", "load ordinal %" PRIu64 ": status %s refusal %s", n, xkq_status_name(st),
+                refusal != NULL ? refusal : "(null)");
+    }
+    if (h.live_bytes != before.live_bytes || h.allocs != before.allocs || h.frees != before.frees) {
+      fail_exit("alloc.leak", "load ordinal %" PRIu64 " changed the allocator balance: live %" PRIu64 "->%" PRIu64
+                ", allocs %" PRIu64 "->%" PRIu64, n, before.live_bytes, h.live_bytes, before.allocs, h.allocs);
+    }
+    hook_arm(&h, 0u);
+    advance_twins(a, b, 8u, 4u, "alloc.session-changed", "after the failed load");
+    destroy_checked(&a, &h, "alloc.leak");
+    destroy_checked(&b, &hb, "alloc.leak");
+    printf("ORDINAL load %" PRIu64 " ok\n", n);
+  }
+
+  if (n_create + n_load == 0u) fail_exit("alloc.no-failure-observed", "create and load made no allocation, nothing was swept");
+  printf("ALLOC-SWEEP ok create_ordinals=%" PRIu64 " load_ordinals=%" PRIu64 " live_bytes=0\n", n_create, n_load);
+  if (g_expect_fail != NULL) {
+    fail_exit("alloc.expected-failure-absent", "--expect-fail %s was given but the sweep passed", g_expect_fail);
+  }
+  return 0;
+}
+
 /* ============================================================================== main ===== */
 
 static int usage(void) {
   fprintf(stderr,
           "usage: xkq-contract smoke --content PATH\n"
           "       xkq-contract refusal-twin --content PATH [--diverge-control]\n"
-          );
+          "       xkq-contract alloc-sweep --content PATH [--hook counting|never-fail|never-free] [--expect-fail TOKEN]\n");
   return 2;
 }
 
@@ -478,6 +625,7 @@ int main(int argc, char **argv) {
   const char *sub;
   const char *content_path = NULL;
   int diverge = 0;
+  int mode = HOOK_COUNTING;
   int a;
   uint8_t content[256];
   uint32_t content_size = 0u;
@@ -490,6 +638,14 @@ int main(int argc, char **argv) {
       content_path = argv[++a];
     } else if (strcmp(argv[a], "--diverge-control") == 0 && strcmp(sub, "refusal-twin") == 0) {
       diverge = 1;
+    } else if (strcmp(argv[a], "--hook") == 0 && a + 1 < argc && strcmp(sub, "alloc-sweep") == 0) {
+      const char *v = argv[++a];
+      if (strcmp(v, "counting") == 0) mode = HOOK_COUNTING;
+      else if (strcmp(v, "never-fail") == 0) mode = HOOK_NEVER_FAIL;
+      else if (strcmp(v, "never-free") == 0) mode = HOOK_NEVER_FREE;
+      else return usage();
+    } else if (strcmp(argv[a], "--expect-fail") == 0 && a + 1 < argc && strcmp(sub, "alloc-sweep") == 0) {
+      g_expect_fail = argv[++a];
     } else {
       return usage();
     }
@@ -501,5 +657,6 @@ int main(int argc, char **argv) {
     return 2;
   }
   if (strcmp(sub, "refusal-twin") == 0) return refusal_twin(content, content_size, diverge);
+  if (strcmp(sub, "alloc-sweep") == 0) return alloc_sweep(content, content_size, mode);
   return usage();
 }
