@@ -1,0 +1,110 @@
+# fixtures/l0/expect-good.txt - hand-derived expectations for the good recording (D-16, D-19).
+#
+# Inputs: fixtures/l0/diag-l0.spec (the tick semantics) and fixtures/l0/good.xkqr
+# (end=64, events: at=0 state=0000, at=6 state=0001, at=22 state=0080, at=40 state=0000).
+# Content constants of the generated diag-l0 file: ticks_per_frame 4, video 32x16 (32x32 when
+# latch bit 7 is set), amplitude 4096, base_half_period 4, audio_num/audio_den 400/3.
+# EVERY value below was derived by hand from those two files and the arithmetic is written
+# beside it. None was read from a run of the toy. A value that disagrees with a run means one of
+# the two is wrong; re-derive by hand and say which side was wrong, never paste the run's value.
+#
+# Grammar: consumer/expect.h. Pixel (X,Y) of video frame N is read little-endian from the copied
+# out buffer. audio.fN is the Nth audio chunk; the consumer advances 4 ticks at a time and the
+# frame length is 4 ticks, so chunk N holds exactly frame N (ticks 4N..4N+3).
+#
+# Latch at the tick that completes frame F: frame F completes when tick t = 4F + 3 has run.
+# The latch is the state of the last event with at <= t (events apply at the start of tick `at`):
+#   t in 0..5   latch 0x0000   (event at=0)             frames F = 0 (t=3)
+#   t in 6..21  latch 0x0001   (event at=6)             frames F = 1 (t=7), 2 (11), 3 (15), 4 (19)
+#   t in 22..39 latch 0x0080   (event at=22)            frames F = 5 (t=23), 6 (27), 7 (31), 8 (35), 9 (39)
+#   t in 40..63 latch 0x0000   (event at=40)            frames F = 10 (t=43) .. 15 (t=63)
+# (frame 0 completes at t=3, still before the event at tick 6, so its latch is 0.)
+
+# ticks: the recording ends at end=64 and every advance consumes exactly its ticks: 64.
+assert ticks progress.ticks == 64
+
+# frames: a frame completes every ticks_per_frame = 4 ticks: 64 / 4 = 16.
+assert frames progress.frames == 16
+
+# events: all four event lines have at < end = 64 (0, 6, 22, 40), so each is applied once: 4.
+assert events progress.events_applied == 4
+
+# latch-xor: acc_{t+1} = rotl64(acc_t, 1) XOR L_t, acc_0 = 0. rotl is linear over XOR, so
+#   acc_n = XOR over t = 0..n-1 of rotl64(L_t, n-1-t), here n = 64, so the shift for tick t is 63 - t.
+# Segment 1, ticks 0..5, L = 0: rotl64(0, k) = 0, contributes nothing.
+# Segment 2, ticks 6..21, L = 0x0001 (bit 0): rotl64(1, 63-t) is bit (63-t); t = 6..21 gives
+#   bits 57 down to 42, sixteen bits: mask 0xFFFF << 42 = 0x03FFFC0000000000.
+# Segment 3, ticks 22..39, L = 0x0080 (bit 7): rotl64(0x80, 63-t) is bit (7 + 63 - t) mod 64 =
+#   (70 - t) mod 64; t = 22..39 gives 48 down to 31 (no wrap-around), eighteen bits:
+#   mask 0x3FFFF << 31 = 0x0001FFFF80000000.
+# Segment 4, ticks 40..63, L = 0: contributes nothing.
+# XOR of the two masks: bits 42..57 and bits 31..48 overlap on 42..48 (seven bits), which cancel.
+#   Left: bits 31..41 (eleven bits) = 0x7FF << 31 = 0x000003FF80000000
+#         bits 49..57 (nine bits)   = 0x1FF << 49 = 0x03FE000000000000
+#   acc_64 = 0x03FE000000000000 XOR 0x000003FF80000000 = 0x03FE03FF80000000.
+assert latch-xor progress.latch_xor == 0x03fe03ff80000000
+
+# dim-f0: frame 0 completes with latch 0x0000; bit 7 is clear, so h = video_h = 16.
+assert dim-f0 video.f0.h == 16
+
+# width-f0: the width is always video_w = 32.
+assert width-f0 video.f0.w == 32
+
+# px-f1-cell0: frame 1 completes at t=7 with latch 0x0001. The 4x4 cell grid covers the 32x16 frame
+# in cells of 32/4 = 8 columns by 16/4 = 4 rows. Pixel (0,0) is in cell 0 (column 0, row 0).
+# Latch bit 0 is set, so the cell is 0x7FFF (15-bit white).
+assert px-f1-cell0 video.f1.px(0,0) == 0x7fff
+
+# px-f1-cell1: pixel (8,0) is in column 8 div 8 = 1, row 0, so cell 1. Latch bit 1 of 0x0001 is
+# clear, so the cell is 0x0000.
+assert px-f1-cell1 video.f1.px(8,0) == 0
+
+# dim-f6: frame 6 completes at t = 4*6 + 3 = 27 with latch 0x0080 (event at=22 is the latest <= 27).
+# Bit 7 is set, so h = video_h_tall = 32.
+assert dim-f6 video.f6.h == 32
+
+# px-f6-cell7: with h = 32 the cells are 8 columns by 32/4 = 8 rows. Pixel (24,8) is in column
+# 24 div 8 = 3, row 8 div 8 = 1, so cell index 1*4 + 3 = 7. Latch bit 7 of 0x0080 is set: 0x7FFF.
+assert px-f6-cell7 video.f6.px(24,8) == 0x7fff
+
+# video-frames: one video read per completed frame: 16.
+assert video-frames video.frames == 16
+
+# audio-chunks: the consumer advances 4 ticks at a time over 64 ticks: 64 / 4 = 16 advances, one
+# audio read each.
+assert audio-chunks audio.chunks == 16
+
+# audio-total: samples after 16 frames at 400/3 per frame = floor(16 * 400 / 3) = floor(6400 / 3);
+# 3 * 2133 = 6399 <= 6400 < 6402, so 2133.
+assert audio-total audio.samples_total == 2133
+
+# audio-total-core: the core's own running total must report the same sample count: 2133.
+assert audio-total-core progress.audio_samples_total == 2133
+
+# audio-f2: samples in frame F = floor((F+1)*400/3) - floor(F*400/3). For F=2:
+# floor(1200/3) - floor(800/3) = 400 - 266 = 134 (and F=0: 133 - 0, F=1: 266 - 133 = 133).
+assert audio-f2 audio.f2.samples == 134
+
+# audio-silent-f0: frame 0 completes with latch 0, so every sample is 0 (phase resets to 0):
+# the nonzero count is 0.
+assert audio-silent-f0 audio.f0.nonzero == 0
+
+# audio-f1-halfperiod: frame 1 uses latch 0x0001, which has 0 trailing zero bits, so
+# half = base_half_period * (1 + 0) = 4. Frame 0 left the phase at 0 (latch 0 resets it), so the
+# samples of frame 1 are +4096 for phase 0..3 (phase div 4 = 0, even) and -4096 from phase 4
+# (phase div 4 = 1, odd). The first sign change is at sample index 4.
+assert audio-f1-halfperiod audio.f1.first_sign_change == 4
+
+# audio-nonzero: a sample is nonzero exactly when the latch at its frame's completing tick is not 0
+# (then it is +-amplitude = +-4096). Those are frames 1..9 (table above); frames 0 and 10..15 are
+# silent. Samples of frames 1..9 = floor(10*400/3) - floor(1*400/3) = 1333 - 133 = 1200.
+# (Cross-check: three consecutive frames always hold 400 samples, 9 frames = 3 * 400 = 1200.)
+# The count is exact, so the range has equal bounds. It counts sample frames (L,R pairs).
+assert audio-nonzero audio.nonzero_total in [1200,1200]
+
+# audio-distinct: the samples take the values 0 (silent frames), +4096 and -4096 (audible frames),
+# so at least 2 distinct values are required (the arithmetic gives 3).
+assert audio-distinct audio.distinct_values >= 2
+
+# audio-silent-f15: frame 15 completes at t=63 with latch 0x0000 (event at=40), so it is silent: 0.
+assert audio-silent-f15 audio.f15.nonzero == 0
