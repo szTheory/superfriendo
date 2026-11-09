@@ -1,0 +1,73 @@
+# Superfriendo project instructions
+
+## Start here
+
+This repository is at pre-GSD setup. Read `.planning/bootstrap/START-HERE.md`
+before initializing or changing planning state. The bootstrap notes are
+evidence and working preferences; `$gsd-new-project` owns the formal
+`.planning/PROJECT.md`, requirements, roadmap and state artifacts.
+
+The owner selected **Superfriendo** as the working name for a new Super Nintendo
+Entertainment System / Super Famicom emulator. Name selection does not establish
+trademark clearance. No implementation language, API/ABI, hardware profile,
+release visibility or license has been selected for this project.
+
+## Project and engineering direction
+
+- Keep the long-term quality goal ambitious and the delivery sequence explicit.
+  Treat proposed features and first-profile choices as hypotheses until they
+  are accepted or validated.
+- Keep deterministic machine behavior separate from host files, clocks,
+  controller discovery/mapping, audio devices, windowing and presentation.
+  Design the consumer boundary from a real headless runner/installed consumer
+  and a concrete host use case.
+- Prefer one canonical machine implementation with small adapters. Evaluate
+  libfuturo as an early integration candidate when current API semantics fit;
+  prove a specific SNES use case before extending that contract or promising a
+  qualified route.
+- Prefer a small, flat dependency tree. A small understandable helper may be
+  copied with provenance and maintenance ownership; adopt a dependency when it
+  provides concrete value that outweighs its lifetime, platform, license and
+  supply-chain cost.
+- Never add commercial game ROMs, private saves, credentials or protected
+  firmware to source or public CI. Use original diagnostic content or fixtures
+  with explicit source, exact identity and suitable license/redistribution
+  rights. A matching hash proves identity, not permission.
+- Describe accuracy and compatibility by tested hardware/region/cartridge or
+  peripheral profile and evidence. A green unit suite, another emulator's
+  output or a repeatable hash alone does not prove hardware accuracy.
+
+## GSD, verification and releases
+
+- Use the owner-approved emulator bootstrap and milestone learning process in
+  `.planning/bootstrap/START-HERE.md` and `.planning/bootstrap/EMULATOR-DNA.md`.
+  At milestone discussions, refresh only the cross-project evidence that can
+  change the decision; reuse settled findings and keep a rolling roadmap.
+- Automate useful local, integration, smoke and end-to-end checks as early as
+  they give trustworthy feedback. Keep one canonical local command aligned
+  with the fast required CI path. Add a CI job only for a distinct recurring
+  failure class at reasonable runtime/maintenance cost. Give important checks
+  meaningful negative controls and make skipped or missing evidence visible.
+- For deterministic runs, record input timing and machine profile; observe
+  machine progress, raw video and raw audio separately. Use semantic guest
+  assertions alongside hashes. Verify package/consumer/host boundaries when
+  those are in the claimed product scope.
+- After each CI run, inspect the measured critical path for duplicate setup or
+  builds and other low-risk wait/cost improvements. Keep the distinct failure
+  classes and evidence intact. Measure runtime performance on identified equal
+  workloads before optimizing.
+- At milestone close, keep `main` green, triage open pull requests, update the
+  roadmap and lessons, and target a release of the exact tested artifact when
+  rights, qualification and authority are ready. Keep planning milestone and
+  software version separate. If a real gate prevents release, name its owner
+  and next action.
+- Minimize routine questions and manual UAT. Use autonomous defaults for
+  reversible implementation choices. Preserve `blocking-human` decisions for
+  material product/authority/risk choices and external or physical checks that
+  tools cannot perform. Never silently accept a new risk or lift an existing
+  stop.
+
+Do not copy another emulator's timing facts, API layout, benchmark thresholds,
+license or active blocker as if it applied here. Record useful new war stories
+in the project's lessons and instructions so the next emulator/milestone can
+apply them.
