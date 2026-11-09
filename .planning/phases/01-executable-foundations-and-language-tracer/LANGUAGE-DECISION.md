@@ -47,7 +47,7 @@ Both columns come from the same script (`checks/measure-tracer.sh --impl c|rust`
 | libfuturo hook CMake lines | 7 (one comment, find_package, add_executable, target_link_libraries, two add_test, one set_tests_properties; plus a 17-line C probe) | pending |
 | libfuturo new network fetches | 0 (route imported; libfuturo's own pinned fetches are pre-existing) | pending |
 | hash-pin story | no new fetch: the hook consumes the relocated prefix's libxkq.a (sha256 e1a5d24811c8...e365554 in the spike file); libfuturo's own pinned nesturbator commit 2338608ab184f040620a30d17756f5e06a42d4e3 is unchanged | pending |
-| non-prefixed global symbols in the staticlib | 0 | pending |
+| non-prefixed global symbols in the staticlib | 0 | 153 (nm -g --defined-only over the release libxkq_facade.a, 6165336 bytes, by checks/rust-purity.sh: 161 global defined symbols in total, 8 of them the xkq_ entry points, 147 non-Rust-mangled runtime and compiler_builtins symbols such as __udivti3 and rust_eh_personality, 6 Rust-mangled core and facade items; the archive also names 204 undefined references no archive member defines, 197 Rust-mangled compiler_builtins or core items and 7 libc or compiler-rt names: ___assert_rtn ___stack_chk_fail ___stack_chk_guard ___udivti3 _abort _bzero _sysctlbyname; recorded, not judged) |
 | consumer edits needed | 0 (baseline: the consumer and header were written against this skeleton) | 0 (consumer_edits=0 from checks/tracer-rust-equivalence.sh: no file under consumer/ or include/ differs from thresholds_commit 59548e92, which predates all Rust work; the Rust build links through the same header and the same consumer sources; the one Rust-only cost, an exported rust_eh_personality stub in the facade, is on the library side, see (d)) |
 
 C17 column provenance (transcribed from `build/check/work/measure-c.tsv`, written by `checks/measure-tracer.sh --impl c` through `scripts/check.sh --lane measured` on commit `1b9b3dd934f67c475bb46f845ae8bfe5f2a2de9d`):
@@ -67,6 +67,15 @@ The last row follows Pitfall 14: any edit to the language-neutral consumer neede
 - Borrow-checker friction on a shared bus: the skeleton has one small state struct and no CPU, PPU or DMA, so the cost of a shared mutable bus in Rust is untested.
 - Native versus wasm digest equality (STACK criterion 5): deferred to Phase 4 per D-08.
 - libfuturo adapter behaviour: Phase 1 runs only the gate 2a build hook in a scratch clone (D-06); an adapter and its semantics belong to Phase 5.
+
+Rust tracer findings from plan 01-15 (measured facts, no weight; judged only by section (e)):
+
+- The C17 and Rust skeletons gave byte-identical digest.progress, digest.video and digest.audio through one unchanged relocated, sanitized consumer, and the Rust build passed the same six consumer-side checks (replay assertions, controls, consumer CTest inventory, refusal twin, allocation injection, seed determinism). consumer_edits=0. Evidence: check id tracer-rust-equivalence. This shows the two skeletons agree on one recording; it is not a hardware or accuracy claim.
+- The Rust core's dependency list is empty, it has only a lib target (plus an integration-test target), it builds for wasm32v1-none, and it is clippy, rustfmt and test clean with float arithmetic and every core::sync::atomic type denied. Six planted violations (unsafe block, f64 multiply, static AtomicU32, extern crate std, static mut, path dependency) were each caught by their own layer. Evidence: check ids rust-purity and rust-purity-mutations.
+- The two assumptions this plan carried from research (A2 and A3: the panic_handler arrangement does not break `cargo test`, and the clippy float and disallowed-type lints fire on the core) held with no workaround: `cargo test -p xkq-core` passes, and rs/clippy.toml was picked up from rs/ with messages naming the planted type and the float multiply.
+- The std-import and unsafe layers rely on compiler behaviour (no std for wasm32v1-none; the unsafe_code lint named in compiler output), not on a text grep; the dependency layer needs the lock file to match, so a dependency added without updating Cargo.lock also fails `cargo metadata --locked` and is reported as rust.core-deps.
+- The core must be linked into C with one extra runtime symbol on stable Rust: the facade exports a do-nothing rust_eh_personality (plan 01-14 finding). The non-prefixed symbol count in (c) is the measured size of that runtime surface; the C17 column is 0.
+- The Rust library is not sanitizer-instrumented on stable; Miri over the facade remains a planned row.
 
 ## (e) Flip triggers (pre-registered)
 

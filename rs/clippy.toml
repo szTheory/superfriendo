@@ -1,0 +1,17 @@
+# Clippy configuration for the Rust workspace (plan 01-15, D-30, D-31).
+# The deterministic core owns no shared mutable state across threads: no atomics (COR-01, edge E-23).
+# checks/rust-purity.sh runs clippy with -D clippy::disallowed_types, so any of these types fails the build.
+disallowed-types = [
+    { path = "core::sync::atomic::AtomicBool", reason = "the core has no concurrency and no shared mutable state" },
+    { path = "core::sync::atomic::AtomicI8", reason = "the core has no concurrency and no shared mutable state" },
+    { path = "core::sync::atomic::AtomicI16", reason = "the core has no concurrency and no shared mutable state" },
+    { path = "core::sync::atomic::AtomicI32", reason = "the core has no concurrency and no shared mutable state" },
+    { path = "core::sync::atomic::AtomicI64", reason = "the core has no concurrency and no shared mutable state" },
+    { path = "core::sync::atomic::AtomicIsize", reason = "the core has no concurrency and no shared mutable state" },
+    { path = "core::sync::atomic::AtomicU8", reason = "the core has no concurrency and no shared mutable state" },
+    { path = "core::sync::atomic::AtomicU16", reason = "the core has no concurrency and no shared mutable state" },
+    { path = "core::sync::atomic::AtomicU32", reason = "the core has no concurrency and no shared mutable state" },
+    { path = "core::sync::atomic::AtomicU64", reason = "the core has no concurrency and no shared mutable state" },
+    { path = "core::sync::atomic::AtomicUsize", reason = "the core has no concurrency and no shared mutable state" },
+    { path = "core::sync::atomic::AtomicPtr", reason = "the core has no concurrency and no shared mutable state" },
+]
