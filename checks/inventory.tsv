@@ -25,6 +25,7 @@ refusal-twin	required	L0	/bin/bash checks/refusal-twin.sh	60	/bin/bash checks/re
 alloc-injection	required	L0	/bin/bash checks/alloc-injection.sh	60	/bin/bash checks/alloc-injection.sh --control	alloc.no-failure-observed	an allocation failure leaks, corrupts the session, or the injection harness silently injects nothing
 claim-lint	required	L0	/bin/bash checks/claim-lint.sh && /bin/bash checks/claim-lint.sh --corpus	60	/bin/bash checks/claim-lint.sh --control	lint.corpus-mismatch	an unqualified works, accurate or percentage label reaches a claim, README or doc
 claim-check	required	L0	/bin/bash checks/claim-check.sh	30	/bin/bash checks/claim-check.sh --control	claim.evidence-not-passed	a claim cites evidence that did not pass this run, inflates its rung, or names an unconfirmed profile
+identity-validate	required	L0	/bin/bash checks/identity-validate.sh	120	/bin/bash checks/identity-validate.sh --control	identity.build-id	a stale or foreign artifact, or a tree edited mid-run, satisfies the checks
 fuzz-recording-parser	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	malformed recordings crash or hang the parser
 miri-facade	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	undefined behaviour in the facade's unsafe code
 perf-throughput	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	emulated throughput regresses on an identified equal workload
