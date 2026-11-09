@@ -143,16 +143,74 @@ Acknowledged and deferred; each needs its own profile and evidence rung. Not in 
 
 ## Traceability
 
-Populated during roadmap creation.
+Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning/ROADMAP.md`; gate IDs refer to its Gate Register. "Pending" means not started; no requirement is validated.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| FND-01 | Phase 1 | Pending |
+| FND-02 | Phase 1 | Pending |
+| FND-03 | Phase 1 | Pending |
+| FND-04 | Phase 1 | Pending |
+| FND-05 | Phase 4 | Pending (gate G5) |
+| FND-06 | Phase 4 | Pending (gate G5) |
+| FND-07 | Phase 1 | Pending |
+| FND-08 | Phase 1 | Pending (gate G2) |
+| PRF-01 | Phase 3 | Pending |
+| PRF-02 | Phase 1 | Pending |
+| PRF-03 | Phase 1 | Pending |
+| PRF-04 | Phase 1 | Pending |
+| PRF-05 | Phase 3 | Pending (gate G4) |
+| COR-01 | Phase 1 | Pending |
+| COR-02 | Phase 3 | Pending |
+| COR-03 | Phase 3 | Pending |
+| COR-04 | Phase 2 | Pending |
+| COR-05 | Phase 3 | Pending |
+| COR-06 | Phase 2 | Pending |
+| COR-07 | Phase 2 | Pending |
+| COR-08 | Phase 4 | Pending |
+| CPU-01 | Phase 2 | Pending (gate G3) |
+| CPU-02 | Phase 2 | Pending |
+| CPU-03 | Phase 2 | Pending |
+| MAC-01 | Phase 3 | Pending |
+| MAC-02 | Phase 3 | Pending |
+| MAC-03 | Phase 3 | Pending |
+| MAC-04 | Phase 3 | Pending |
+| MAC-05 | Phase 3 | Pending |
+| MAC-06 | Phase 3 | Pending |
+| RUN-01 | Phase 4 | Pending |
+| RUN-02 | Phase 1 | Pending |
+| RUN-03 | Phase 4 | Pending |
+| RUN-04 | Phase 4 | Pending |
+| RUN-05 | Phase 4 | Pending |
+| PKG-01 | Phase 4 | Pending |
+| PKG-02 | Phase 4 | Pending |
+| PKG-03 | Phase 4 | Pending |
+| LFU-01 | Phase 5 | Pending |
+| LFU-02 | Phase 5 | Pending |
+| LFU-03 | Phase 5 | Pending |
+| LFU-04 | Phase 5 | Pending (gates G6, G7) |
+| FIX-01 | Phase 1 | Pending |
+| FIX-02 | Phase 1 | Pending |
+| FIX-03 | Phase 2 | Pending (gate G3) |
+| FIX-04 | Phase 1 | Pending |
+| FIX-05 | Phase 6 | Pending |
+| PPU-01 | Phase 6 | Pending |
+| PPU-02 | Phase 6 | Pending (gate G8) |
+| PPU-03 | Phase 5 | Pending |
+| APU-01 | Phase 7 | Pending |
+| APU-02 | Phase 7 | Pending (gate G9) |
+| APU-03 | Phase 7 | Pending (gate G3) |
+| APU-04 | Phase 7 | Pending |
+| PRF-10 | Phase 4 | Pending |
+| REL-01 | Phase 5 | Pending |
+| REL-02 | Phase 5 | Pending |
+| REL-03 | Phase 5 | Pending |
 
 **Coverage:**
-- v1 requirements: 44 total
-- Mapped to phases: 0
-- Unmapped: 44 ⚠️
+- v1 requirements: 58 total
+- Mapped to phases: 58
+- Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-11-09*
-*Last updated: 2026-11-09 after initial definition (all requirements proposed; none validated)*
+*Last updated: 2026-11-09 after roadmap creation (traceability populated; all requirements proposed; none validated)*
