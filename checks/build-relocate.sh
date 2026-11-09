@@ -36,7 +36,10 @@ FIX="$CHECK_OUT/fixtures/diag-l0.bin"
 if [ "$CONTROL" = 1 ]; then W="$CHECK_OUT/relocate-control"; else W="$CHECK_OUT"; fi
 mkdir -p "$W" || exit 2
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
-PMFLAGS=""
+# Output-directory independence (D-24): map the work dir out of every object and give archive
+# members no mtime, so the plain libxkq.a is byte-identical across two output directories.
+PMFLAGS="-ffile-prefix-map=$CHECK_OUT=check-out"
+ZERO_AR_DATE=1; export ZERO_AR_DATE
 
 step() {  # step LOGNAME FAIL-TOKEN CMD... : run quietly, show the log tail on failure
   local log="$W/$1.log" tok=$2

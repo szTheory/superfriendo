@@ -20,7 +20,9 @@ if(NOT XKQ_RD_RESULT EQUAL 0 OR NOT EXISTS "${XKQ_CLANG_RESOURCE_DIR}/include/st
   message(FATAL_ERROR "xkq: cannot find the compiler resource include directory")
 endif()
 
-set(XKQ_COMMON_FLAGS -fwrapv -Wall -Wextra -Wunsequenced -fno-stack-protector -O2)
+# The prefix maps keep the source and build directories out of the object bytes (D-24).
+set(XKQ_COMMON_FLAGS -fwrapv -Wall -Wextra -Wunsequenced -fno-stack-protector -O2
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 if(XKQ_SANITIZE)
   set(XKQ_SAN_FLAGS -fsanitize=address,undefined -fno-sanitize-recover=all)
 endif()
