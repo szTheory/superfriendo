@@ -1,0 +1,91 @@
+#!/bin/bash
+# checks/build-relocate.sh - relocated-prefix proof (D-01, research Pitfall 7).
+# Builds and installs the plain library (CHECK_OUT/prefix-plain) and the sanitized library
+# (CHECK_OUT/p1), MOVES p1 to CHECK_OUT/prefix-moved, builds the C consumer xkq-contract from the
+# moved prefix only (find_package NO_DEFAULT_PATH), requires the imported library to lie under
+# the moved prefix (relocate.not-under-prefix) and runs its smoke subcommand under ASan+UBSan
+# (relocate.smoke). `--control` COPIES p1 instead of moving it and points the consumer at the
+# original p1, so the under-prefix assertion must fail with relocate.not-under-prefix.
+# Needs CHECK_OUT/fixtures/diag-l0.bin from checks/gen-l0-repro.sh. Never sets detect_leaks=1
+# (LeakSanitizer is unsupported on macOS; the counting allocator is the leak oracle).
+set -u
+LC_ALL=C; export LC_ALL
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+cd "$ROOT" || exit 2
+CHECK_OUT=${CHECK_OUT:-build/check/work}   # standalone default shared with the runner
+if [ -z "${CHECK_BUILD_ID:-}" ]; then      # standalone default: first 16 hex of the tree hash
+  TH=$(/bin/bash scripts/tree-hash.sh) || exit 2
+  CHECK_BUILD_ID=$(printf '%s' "${TH%% *}" | cut -c1-16)
+fi
+
+CONTROL=0
+case "${1:-}" in
+  "") ;;
+  --control) CONTROL=1 ;;
+  *) echo "usage: build-relocate.sh [--control]" >&2; exit 2 ;;
+esac
+
+command -v cmake >/dev/null 2>&1 || { echo "ENV: cmake not found; install CMake 3.25 or newer" >&2; exit 2; }
+command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
+
+mkdir -p "$CHECK_OUT" || exit 2
+CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
+FIX="$CHECK_OUT/fixtures/diag-l0.bin"
+[ -f "$FIX" ] || { echo "ENV: $FIX is missing; run checks/gen-l0-repro.sh first" >&2; exit 2; }
+
+if [ "$CONTROL" = 1 ]; then W="$CHECK_OUT/relocate-control"; else W="$CHECK_OUT"; fi
+mkdir -p "$W" || exit 2
+SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
+# Output-directory independence (D-24): map the work dir out of every object and give archive
+# members no mtime, so the plain libxkq.a is byte-identical across two output directories.
+PMFLAGS="-ffile-prefix-map=$CHECK_OUT=check-out"
+ZERO_AR_DATE=1; export ZERO_AR_DATE
+
+step() {  # step LOGNAME FAIL-TOKEN CMD... : run quietly, show the log tail on failure
+  local log="$W/$1.log" tok=$2
+  shift 2
+  if ! "$@" > "$log" 2>&1; then
+    tail -n 15 "$log" >&2
+    echo "FAIL-REASON: $tok $1 failed, log $log"
+    exit 1
+  fi
+}
+
+# Library builds: plain (identity artifact) and sanitized (test lane), clean build dirs every run.
+rm -rf "$W/lib-plain" "$W/lib-san" "$W/consumer-build" "$W/p1" "$W/prefix-moved" "$W/prefix-plain"
+if [ "$CONTROL" = 0 ]; then
+  step plain-configure relocate.build cmake -S "$ROOT" -B "$W/lib-plain" -DCMAKE_C_FLAGS="$PMFLAGS"
+  step plain-build relocate.build cmake --build "$W/lib-plain"
+  step plain-install relocate.build cmake --install "$W/lib-plain" --prefix "$W/prefix-plain"
+fi
+step san-configure relocate.build cmake -S "$ROOT" -B "$W/lib-san" -DXKQ_SANITIZE=ON -DCMAKE_C_FLAGS="$PMFLAGS"
+step san-build relocate.build cmake --build "$W/lib-san"
+step san-install relocate.build cmake --install "$W/lib-san" --prefix "$W/p1"
+
+if [ "$CONTROL" = 1 ]; then
+  cp -R "$W/p1" "$W/prefix-moved" || exit 2     # a COPY: the original prefix still exists
+  CONSUMER_PREFIX="$W/p1"
+else
+  mv "$W/p1" "$W/prefix-moved" || exit 2        # a MOVE: the original prefix is gone
+  [ ! -e "$W/p1" ] || { echo "FAIL-REASON: relocate.not-under-prefix p1 still exists after the move"; exit 1; }
+  CONSUMER_PREFIX="$W/prefix-moved"
+fi
+
+step consumer-configure relocate.build cmake -S "$ROOT/consumer" -B "$W/consumer-build" \
+  -DXKQ_PREFIX="$CONSUMER_PREFIX" -DXKQ_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_C_FLAGS="$SAN $PMFLAGS"
+LOC=$(cat "$W/consumer-build/imported-location.txt" 2>/dev/null)
+case "$LOC" in
+  "$W/prefix-moved"/*) ;;
+  *) echo "FAIL-REASON: relocate.not-under-prefix imported library is '$LOC', expected under $W/prefix-moved"
+     exit 1 ;;
+esac
+step consumer-build relocate.build cmake --build "$W/consumer-build"
+
+ASAN_OPTIONS=abort_on_error=1 "$W/consumer-build/xkq-contract" smoke --content "$FIX" > "$W/smoke.out" 2>&1
+RC=$?
+cat "$W/smoke.out"
+if [ "$RC" != 0 ] || ! grep -qx 'SMOKE ticks=64 frames=16 events=0 video_frames=16 live_bytes=0' "$W/smoke.out"; then
+  echo "FAIL-REASON: relocate.smoke exit $RC or unexpected SMOKE line"
+  exit 1
+fi
+echo "build-relocate: consumer built from the moved prefix ($LOC) and smoke passed under ASan+UBSan"
