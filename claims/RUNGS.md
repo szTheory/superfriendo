@@ -54,7 +54,9 @@ Repeated keys keep file order. Printed claim summary lines are sorted under `LC_
 - It misses synonyms, images, commit and pull request text, and non-English or
   homoglyph text.
 - Quoting is a deliberate bypass: backtick spans and double-quoted spans are stripped
-  before matching, so a banned phrase can be named when it is being discussed.
+  before matching, so a banned phrase can be named when it is being discussed. Fenced
+  code blocks in markdown are skipped for the same reason, and quoted owner replies
+  (`owner_reply=` lines and `> owner: ` lines) stay verbatim and are counted, not linted.
 - `claim-lint-allow: TERM -- REASON` on a line skips one term there; each use is counted
   in the output.
 
