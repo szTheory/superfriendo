@@ -1,0 +1,149 @@
+# Superfriendo
+
+## What This Is
+
+Superfriendo is a new Super Nintendo Entertainment System / Super Famicom
+emulator. It aims to be a dependable, high-quality emulator core whose behavior
+can be understood, tested and integrated into useful hosts, built from the
+strongest lessons of earlier emulator projects (including libfuturo) and backed
+by automated evidence instead of repeated manual verification. The owner is the
+first user and the next actor; hosts, platforms and any wider audience are still
+open.
+
+"Superfriendo" is the owner's selected working name. Name selection is not
+trademark clearance.
+
+## Core Value
+
+Every SNES/Super Famicom support claim is tied to a named hardware/region/
+cartridge profile and to reproducible evidence, on top of a deterministic
+machine core that stays independent of host concerns. If everything else
+slips, claims must remain honest and the core must remain reproducible and
+observable.
+
+## Requirements
+
+### Validated
+
+(None yet — ship to validate)
+
+### Active
+
+All items below are **hypotheses** drawn from the owner's seed
+(`.planning/bootstrap/PROJECT-SEED.md`). None is accepted scope until
+discussion or evidence promotes it. Detailed, ID'd hypotheses live in
+`REQUIREMENTS.md`.
+
+- [ ] A deterministic machine core, separate from host files, clocks, controller discovery/mapping, audio devices, windowing and presentation
+- [ ] A narrow, independently verifiable first SNES profile reached through an early end-to-end executable path (the profile itself is **not yet selected**)
+- [ ] A headless runner (or equivalent consumer) and an install/package proof, built from a real consumer use case
+- [ ] Machine progress, raw video, raw audio and logical input observed as separate outputs, with deterministic input recordings (explicit timing, fresh isolated state)
+- [ ] Original or rights-cleared diagnostic fixtures with recorded source, build steps, exact identity and license/redistribution terms
+- [ ] An evidence ladder for expanding hardware, cartridge-chip, peripheral, regional and game coverage, with per-profile claims
+- [ ] A libfuturo fit assessment via a small adapter proof and a documented concrete gap (not a speculative API extension or a long-lived duplicate host contract)
+- [ ] One canonical local validation command aligned with the fast required CI path; skipped or missing required checks fail visibly
+- [ ] A measured performance lane on identified equal workloads; optimization only against measured bottlenecks
+- [ ] Milestone close discipline: green `main`, triaged PRs, rolling roadmap and lessons updated, release of the exact tested artifact when rights/qualification/authority are ready
+
+### Out of Scope
+
+Boundaries that follow from `AGENTS.md`; each can be revisited only by an
+explicit owner decision.
+
+- Commercial game ROMs, private saves, credentials or protected firmware in source or public CI — rights; a matching hash proves identity, not permission
+- Unqualified "works"/"fully accurate" compatibility or accuracy claims — claims must name the tested profile and evidence; a green suite, another emulator's output or a stable hash is not hardware proof
+- Copying another emulator's timing facts, API/struct layout, benchmark thresholds, license, chip implementations or active blockers — they do not transfer (see `EMULATOR-DNA.md`)
+- Implementation or phase planning during project initialization — GSD initialization stops at the roadmap; owner reviews first
+
+## Context
+
+- **Greenfield.** At initialization there is no project code and no commits
+  other than planning bootstrap. Initialization created the Git repository
+  (`main`).
+- **Seed material.** `.planning/bootstrap/START-HERE.md`,
+  `PROJECT-SEED.md` and `EMULATOR-DNA.md` are owner-approved evidence and
+  working preferences. `AGENTS.md` carries standing engineering and release
+  policy. `EMULATOR-DNA.md` is a synthesis of cross-project lessons, not SNES
+  hardware fact.
+- **SNES behavior surface** is larger than a CPU interpreter: PPU, audio
+  (SPC700/DSP) subsystem, DMA/HDMA and timing, cartridge mapping, optional
+  cartridge coprocessors and peripherals all affect compatibility. Facts must
+  come from primary documentation and qualified tests, not from NES/Atari/
+  Game Boy/PlayStation projects.
+- **Public reference leads (dated 2026-11-09, unverified for licensing):**
+  SNESdev emulator test index; bsnes accuracy-profile notes; snes-rust as
+  prior art for source-built diagnostics and a browser/WASM smoke test.
+- **libfuturo** is an integration candidate. Its current experimental C API
+  has instance lifecycle, content loading, logical-button input, bounded
+  execution, software video/audio buffers and capability/profile data, but no
+  SNES profile. Input is sampled at advance start; logical buttons are a
+  32-bit mask; content is one byte span; video is gray8/RGB24/index8; audio is
+  interleaved S16. Fit with SNES needs is unconfirmed.
+- **Process.** Milestone discussions refresh only the cross-project evidence
+  that can change the decision; settled findings are reused. Planning
+  milestone numbers and software versions are separate.
+
+## Constraints
+
+- **Rights**: No commercial ROMs, private saves, credentials or protected firmware in source or public CI — owner policy; fixtures need explicit source, exact identity and license
+- **Dependencies**: Small, flat dependency tree; small helpers may be copied with provenance and ownership; add a dependency only when its value outweighs lifetime, platform, license and supply-chain cost
+- **Architecture**: One canonical machine implementation with small adapters — avoids divergent duplicate cores
+- **Verification**: Automated checks as early as they give trustworthy feedback; deterministic runs record input timing and machine profile; semantic guest assertions alongside hashes
+- **CI**: One local command matching the fast required CI path; add a CI job only for a distinct recurring failure class; inspect each run's critical path
+- **Authority**: Reversible implementation choices use autonomous defaults; material product/authority/risk choices and external or physical checks are `blocking-human`; never silently accept a new risk or lift an existing stop
+- **Licensing**: No license is selected; do not import libfuturo's Apache-2.0 or any sibling's license by default
+
+## Open Decisions
+
+Not selected. Each stays a hypothesis or open decision until resolved.
+`blocking-human` means the owner must decide (material direction, authority,
+risk, cost or irreversible action); `autonomous default` means a reversible
+choice GSD may make with a recorded recommendation.
+
+| Decision | Status | Class |
+|----------|--------|-------|
+| License | Not selected | blocking-human |
+| Public vs. private repository / release visibility | Not selected | blocking-human |
+| Fixture and ROM rights (any third-party test ROM or game) | Per-fixture review | blocking-human |
+| Physical-hardware observation, if ever needed | None planned | blocking-human |
+| Initial hardware / region / cartridge-chip / controller profile | Not selected | recommend, confirm at discussion |
+| First consumer / platform (native, browser, other) | Not selected | recommend, confirm at discussion |
+| Implementation language and build system | Not selected | recommend; blocking-human if it commits cost or authority |
+| API/ABI and version policy | Not selected | autonomous default; tied to first real consumer |
+| libfuturo integration details | Assess via adapter proof | autonomous default |
+| State / replay / debugger feature scope | Not selected | autonomous default |
+| Performance budget | Not selected | autonomous default after workload exists |
+| Package format | Not selected | autonomous default after first consumer |
+| Trademark clearance of the name | Not done | blocking-human before public release |
+
+## Key Decisions
+
+| Decision | Rationale | Outcome |
+|----------|-----------|---------|
+| Working name "Superfriendo" | Owner selection; not trademark clearance | — Pending clearance |
+| Domain is SNES/Super Famicom | Owner-accepted | ✓ Accepted |
+| Reuse current cross-project lessons at startup and at milestone discussions | Owner-accepted; refresh only evidence that can change a decision | ✓ Accepted |
+| Automate high-value verification; keep CI useful and efficient | Owner-accepted | ✓ Accepted |
+| Milestones end cleanly and target frequent releases of the exact tested artifact | Owner-accepted; gated on rights/qualification/authority | ✓ Accepted |
+| Quality goal stays ambitious; delivery sequence is explicit | A first profile is a sequence, not a permanent limit | — Pending |
+| Early executable path before deep research milestones | Seed recommendation to evaluate; avoids indefinite research-only phases | — Pending |
+
+## Evolution
+
+This document evolves at phase transitions and milestone boundaries.
+
+**After each phase transition** (via `/gsd-transition`):
+1. Requirements invalidated? → Move to Out of Scope with reason
+2. Requirements validated? → Move to Validated with phase reference
+3. New requirements emerged? → Add to Active
+4. Decisions to log? → Add to Key Decisions
+5. "What This Is" still accurate? → Update if drifted
+
+**After each milestone** (via `/gsd-complete-milestone`):
+1. Full review of all sections
+2. Core Value check — still the right priority?
+3. Audit Out of Scope — reasons still valid?
+4. Update Context with current state
+
+---
+*Last updated: 2026-11-09 after initialization*
