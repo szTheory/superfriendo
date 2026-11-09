@@ -1,0 +1,41 @@
+# Layout choice: D-40 describes one banned phrase per file under tests/lint/bad/; this plan keeps one phrase per LINE in this file (and in good/cases.txt), each line linted individually by `checks/claim-lint.sh --corpus`, which gives the same per-phrase failure evidence with two files instead of about twenty. Lines starting with # and blank lines are skipped.
+# Forms: PHRASE (always-banned context), statement=TEXT (statement context), noverb=TEXT (statement without an observable verb).
+# Every line below must be flagged. Every lint pattern must be hit by at least one line.
+# --- always banned ---
+the core is cycle-accurate
+the core is cycle accurate
+the core is hardware accurate
+the core is hardware-accurate
+a bit-perfect result
+a bit perfect result
+the result is perfect
+it runs perfectly
+a flawless run
+fully accurate output
+fully compatible output
+fully supported output
+99% compatible
+98 % playable
+50% accurate
+75% working
+it plays all games
+it plays every game
+it plays most games
+compatible with all cartridges
+compatible with every cartridge
+compatible with most cartridges
+reaches 100% on the suite
+# --- statement-only banned ---
+statement=the harness reports that the core works
+statement=the harness reports that the core work
+statement=the harness reports a working core
+statement=the harness reports an accurate core
+statement=the harness reports accuracy
+statement=the harness reports a compatible core
+statement=the harness supports the diag-l0 profile
+statement=the harness reports that it support the profile
+statement=the harness reports a correct result
+statement=the harness reports the result correctly
+# --- statement without an observable verb ---
+noverb=the harness is a diagnostic tool
+noverb=a toy machine with identical outputs
