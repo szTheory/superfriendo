@@ -12,7 +12,7 @@
 # `--control` runs the same subcommand with --diverge-control: machine A then gets a SUCCESSFUL load of a valid variant
 # (ticks_per_frame 8) at the refusal point, and the comparison must fail with refusal.state-changed.
 # Needs CHECK_OUT/consumer-build/xkq-contract and CHECK_OUT/fixtures/diag-l0.bin (exit 2 otherwise).
-# Never sets detect_leaks=1 (LeakSanitizer is unsupported on macOS; the counting allocator is the leak oracle).
+# Never enables LeakSanitizer (unsupported on macOS; the counting allocator is the leak oracle).
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2

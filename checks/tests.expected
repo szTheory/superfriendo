@@ -1,3 +1,5 @@
+contract_alloc_never_free_detected
+contract_alloc_sweep
 contract_refusal_twin
 recording_accept_good
 recording_refuse_after-end
