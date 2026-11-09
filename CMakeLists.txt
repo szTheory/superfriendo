@@ -8,6 +8,9 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
 option(XKQ_SANITIZE "Build with AddressSanitizer and UBSan (test lane)" OFF)
+# Probe builds only (checks/poison-differential.sh): the facade skips the block zeroing in xkq_create so
+# allocator poison reaches the core's own init (D-37b). Production builds and every other row stay OFF (D-07).
+option(XKQ_POISON_PROBE "Poison-probe build: the facade does not zero its state block" OFF)
 
 if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
   message(FATAL_ERROR "xkq: the skeleton is verified with Apple clang only (found ${CMAKE_C_COMPILER_ID})")
@@ -37,6 +40,9 @@ target_compile_options(xkq_core PRIVATE
 # Facade plus the core objects in one static library libxkq.a.
 add_library(xkq STATIC c/facade/facade.c $<TARGET_OBJECTS:xkq_core>)
 target_compile_options(xkq PRIVATE ${XKQ_COMMON_FLAGS} ${XKQ_SAN_FLAGS})
+if(XKQ_POISON_PROBE)
+  target_compile_definitions(xkq PRIVATE XKQ_POISON_PROBE=1) # facade.c only; the core object target is separate
+endif()
 target_include_directories(xkq PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)

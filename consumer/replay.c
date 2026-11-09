@@ -2,7 +2,7 @@
  * xkq-replay - replays an input recording through the installed xkq facade (plan 01-05, RUN-02).
  *
  *   xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]
- *              [--expect PATH]
+ *              [--expect PATH] [--alloc-fill HEX]
  *   xkq-replay [--vectors PATH] --sha256-selftest-only
  *
  * At startup the SHA-256 helper is proven against the vectors file (default: sha256.vectors next
@@ -16,6 +16,10 @@
  * trailing NUL, then every item in order: the descriptor serialized field by field little-endian,
  * then the payload bytes (progress: the 8 u64 fields after each advance; video: one item per
  * frame read; audio: one item per advance). They are repeatability observations only.
+ *
+ * --alloc-fill HEX (two hex digits) makes the counting allocator fill every fresh allocation with that
+ * byte before returning it (plan 01-07, D-37b allocator-poison differential). Run lines printed before
+ * the progress lines: seed=HEX16, seed_source=recording, power_on_policy=l0-splitmix64-v0 (D-22).
  *
  * The recording is parsed HERE (consumer/recording.c); the core only receives (port, state, at).
  * Each replay is create -> load(seed from the recording) -> run -> destroy with no carried state.
@@ -51,6 +55,7 @@ typedef struct counting {
   uint64_t allocs;
   uint64_t frees;
   uint64_t live_bytes;
+  int fill; /* -1: leave allocations as malloc returns them, else the byte to fill them with */
 } counting;
 
 static void *count_alloc(void *ctx, uint32_t bytes) {
@@ -59,6 +64,7 @@ static void *count_alloc(void *ctx, uint32_t bytes) {
   if (p != NULL) {
     c->allocs += 1u;
     c->live_bytes += bytes;
+    if (c->fill >= 0) memset(p, c->fill, bytes);
   }
   return p;
 }
@@ -90,7 +96,8 @@ static void digest_print(const char *name, sha256_ctx *c) {
   printf("digest.%s=%s (repeatability observation)\n", name, hex);
 }
 
-static rec_recording g_rec; /* about 64 KiB; static to keep it off the stack */
+static int g_alloc_fill = -1; /* --alloc-fill: -1 means off */
+static rec_recording g_rec;   /* about 64 KiB; static to keep it off the stack */
 static expect g_exp;        /* assertions and the observations they are judged against */
 
 /* Read a whole file into a bounded heap buffer. Returns NULL if unreadable or larger than `cap`. */
@@ -132,7 +139,7 @@ static int refuse(const char *id, const char *want) {
 static int usage(void) {
   fprintf(stderr,
           "usage: xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]\n"
-          "                  [--expect PATH]\n"
+          "                  [--expect PATH] [--alloc-fill HEX]\n"
           "       xkq-replay [--vectors PATH] --sha256-selftest-only\n");
   return 2;
 }
@@ -156,7 +163,7 @@ static int sha256_startup_selftest(const char *vectors, int announce) {
 
 static int run(const rec_recording *rec, const uint8_t *content, uint32_t content_size, expect *ex,
                int judge) {
-  counting cnt = {0u, 0u, 0u};
+  counting cnt = {0u, 0u, 0u, -1};
   xkq_allocator alloc;
   xkq_machine *m = NULL;
   const char *refusal = NULL;
@@ -174,6 +181,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   digest_begin(&dig_video, DOMAIN_VIDEO, sizeof DOMAIN_VIDEO);
   digest_begin(&dig_audio, DOMAIN_AUDIO, sizeof DOMAIN_AUDIO);
   memset(&p, 0, sizeof p);
+  cnt.fill = g_alloc_fill;
   alloc.ctx = &cnt;
   alloc.alloc = count_alloc;
   alloc.free = count_free;
@@ -289,6 +297,9 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   }
 
   printf("build_id=%s\n", XKQ_BUILD_ID);
+  printf("seed=%016" PRIx64 "\n", rec->seed);
+  printf("seed_source=recording\n");
+  printf("power_on_policy=l0-splitmix64-v0\n");
   printf("progress.ticks=%" PRIu64 "\n", p.ticks);
   printf("progress.frames=%" PRIu64 "\n", p.frames);
   printf("progress.events_applied=%" PRIu64 "\n", p.events_applied);
@@ -344,6 +355,21 @@ int main(int argc, char **argv) {
       want_refusal = argv[i + 1];
     } else if (strcmp(argv[i], "--expect") == 0) {
       expect_path = argv[i + 1];
+    } else if (strcmp(argv[i], "--alloc-fill") == 0) {
+      const char *h = argv[i + 1];
+      int v = 0;
+      int k;
+      if (strlen(h) != 2u) return usage();
+      for (k = 0; k < 2; k++) {
+        char ch = h[k];
+        int d;
+        if (ch >= '0' && ch <= '9') d = ch - '0';
+        else if (ch >= 'a' && ch <= 'f') d = ch - 'a' + 10;
+        else if (ch >= 'A' && ch <= 'F') d = ch - 'A' + 10;
+        else return usage();
+        v = v * 16 + d;
+      }
+      g_alloc_fill = v;
     } else if (strcmp(argv[i], "--vectors") == 0) {
       vectors = argv[i + 1];
     } else {
