@@ -1,0 +1,12 @@
+XKQR 1
+profile=diag-l0
+time_unit=tick
+content_sha256=308c0c70e3e770a01825e32e003cf4d39ca8f029c3eb7ac1ae5f373e200d6efb
+content_size=32
+seed=0123456789abcdef
+end=64
+---
+at=0 port=0 state=0000
+at=6 port=0 state=0001
+at=22 port=0 state=0080
+at=40 port=0 state=0000

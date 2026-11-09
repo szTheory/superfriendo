@@ -24,7 +24,44 @@ target_compile_definitions(xkq-contract PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}")
 target_compile_options(xkq-contract PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
+# The recording parser lives here in the harness, never in the core or the facade (COR-01, D-18).
+add_executable(xkq-replay replay.c recording.c)
+target_include_directories(xkq-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(xkq-replay PRIVATE xkq::xkq)
+target_compile_definitions(xkq-replay PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}")
+target_compile_options(xkq-replay PRIVATE -Wall -Wextra -fwrapv
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+
 enable_testing()
+
+# Recording tests (D-18, D-10). checks/consumer-ctest.sh configures with XKQ_CONTENT set to the
+# generated diag-l0 content; without it no recording test is registered, and the wrapper's
+# inventory diff against checks/tests.expected then fails (ctest.inventory). No test here may
+# declare a skip exit code: a skipped test must not look like a pass (research correction 7).
+set(XKQ_CONTENT "" CACHE FILEPATH "Generated diag-l0 content used by the recording tests")
+set(XKQ_GOOD_RECORDING "${CMAKE_SOURCE_DIR}/../fixtures/l0/good.xkqr" CACHE FILEPATH
+  "The good input recording the bad recordings are mutated from")
+if(XKQ_CONTENT)
+  execute_process(
+    COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/bad-recordings.sh ${CMAKE_BINARY_DIR}/bad ${XKQ_GOOD_RECORDING}
+    RESULT_VARIABLE XKQ_BAD_RC OUTPUT_VARIABLE XKQ_BAD_OUT ERROR_VARIABLE XKQ_BAD_ERR)
+  if(NOT XKQ_BAD_RC EQUAL 0)
+    message(FATAL_ERROR "bad-recordings.sh failed (${XKQ_BAD_RC}): ${XKQ_BAD_ERR}")
+  endif()
+
+  add_test(NAME recording_accept_good
+    COMMAND xkq-replay --content ${XKQ_CONTENT} --recording ${XKQ_GOOD_RECORDING})
+  set(XKQ_TEST_NAMES recording_accept_good)
+  # One test per refusal id: the mutated copy must be refused with exactly recording.ID.
+  foreach(id magic version crlf key-unknown key-duplicate key-order key-missing hex-case seed
+             time-order after-end profile content-hash content-size limit trailing syntax port)
+    add_test(NAME recording_refuse_${id}
+      COMMAND xkq-replay --content ${XKQ_CONTENT} --recording ${CMAKE_BINARY_DIR}/bad/${id}.xkqr
+              --expect-refusal recording.${id})
+    list(APPEND XKQ_TEST_NAMES recording_refuse_${id})
+  endforeach()
+  set_tests_properties(${XKQ_TEST_NAMES} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
+endif()
 
 # The relocation check reads this file: the imported library must lie under the moved prefix.
 file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/imported-location.txt CONTENT "$<TARGET_FILE:xkq::xkq>")
