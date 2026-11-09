@@ -39,9 +39,9 @@ Both columns come from the same script (`checks/measure-tracer.sh --impl c|rust`
 | check.sh required wall s | 66.44 (one sample, 26/26 required, 26 controls) | pending |
 | staticlib bytes | 7864 | pending |
 | sanitizer coverage | ASan and UBSan on library (33 runtime references) and consumer (38); LSan and MSan unsupported on macOS | pending |
-| toolchain download MB | 0 (preinstalled Apple clang, CMake; llvm@21 preinstalled for wasm) | pending |
-| toolchain unpacked MB | 0 (preinstalled Apple clang, CMake; llvm@21 preinstalled for wasm) | pending |
-| toolchain install s | 0 (preinstalled Apple clang, CMake; llvm@21 preinstalled for wasm) | pending |
+| toolchain download MB | 0 (preinstalled Apple clang, CMake; llvm@21 preinstalled for wasm) | 120.0 MB decimal (114.4 MiB): 107.66 MB of xz component archives (rustc 50.73, cargo 8.95, rust-std host 30.71, rust-std wasm32v1-none 12.96, clippy 2.81, rustfmt 1.51) plus rustup-init 11.41 plus the channel manifest 0.94; sizes from the pinned manifest URLs; rustup-internal re-fetches, if any, are not counted |
+| toolchain unpacked MB | 0 (preinstalled Apple clang, CMake; llvm@21 preinstalled for wasm) | 545.8 MiB: du -sk .toolchain = 558884 KiB (rustup/ 535664, cargo/ 11152, dl/ 12068 KiB) |
+| toolchain install s | 0 (preinstalled Apple clang, CMake; llvm@21 preinstalled for wasm) | 19.5 s wall for the whole scripts/bootstrap-rust.sh (hash-verified downloads plus install), one sample at load average 14.1 to 11.1 |
 | steps to a wasm build | 2 (clang --target=wasm32 -mcpu=mvp -ffreestanding -c, then llvm-nm -u; no linker, no download) | pending |
 | wasm32 core object undefined symbols | none (llvm-nm -u empty) | pending |
 | libfuturo hook CMake lines | 7 (one comment, find_package, add_executable, target_link_libraries, two add_test, one set_tests_properties; plus a 17-line C probe) | pending |

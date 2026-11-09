@@ -133,7 +133,8 @@ results of the run to the exact source, build, fixture and profile (FND-04, D-23
 - Format: `key=value` lines, `LC_ALL=C` sorted, except that the first line is always
   `format=xkq-run-identity-v1` (the id comes from `docs/identifiers.tsv`).
 - Keys: `source_commit`, `worktree`, `source_tree_sha256`, `tool.bash`, `tool.cc`, `tool.cmake`,
-  `tool.ninja`, `tool.llvm21`, `tool.git`, `tool.os`, `tool.sha256`, `profile_id`, `seed`,
+  `tool.ninja`, `tool.llvm21`, `tool.git`, `tool.os`, `tool.sha256`, `tool.rustc`, `tool.cargo` and
+  `toolchain_manifest_sha256` (the last three only when `.toolchain/` exists), `profile_id`, `seed`,
   `seed_source`, `power_on_policy`, `check_inventory_sha256`, one `check.ID=OUTCOME` per executed
   row (identity-validate has no record yet and is not listed), `fixture_ledger_sha256`,
   `fixture.ID.sha256` per ledger row, `recording.good.sha256`, `artifact.lib_plain.sha256`,
@@ -169,7 +170,9 @@ results of the run to the exact source, build, fixture and profile (FND-04, D-23
   `identity.nondeterministic`).
 - Scope of "exact build identity" (flagged assumption E-06): the sha256 of the plain library,
   the installed header and the consumer binary, plus the tool version strings. It does not cover a
-  hosted CI runner image (no CI until G5) or the Rust toolchain until plan 01-14 adds its keys.
+  hosted CI runner image (no CI until G5). When the repo-local `.toolchain/` exists the record also
+  carries `tool.rustc`, `tool.cargo` and `toolchain_manifest_sha256` (the pinned channel manifest hash from
+  `docs/decisions/G1-toolchain.md`), resolved only through `scripts/lib/rust-env.sh` (plan 01-14).
   `source_tree_sha256` covers `.planning/` and `claims/` too, so a documentation commit changes
   the identity (accepted); milestone evidence is a re-run with `--require-clean`.
 
