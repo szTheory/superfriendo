@@ -9,7 +9,7 @@ confidence=pending
 status=proposed
 owner_line=confirm Rust | confirm C17 | amend
 g1=accepted
-thresholds_commit=pending
+thresholds_commit=59548e923cdefc7447928ef8d3242711475c6786
 
 Reading guide: `recommended` is computed mechanically from section (e) once the evidence is complete (plan 01-16); until then it stays `pending`. `status=proposed` means nothing here is confirmed. `g1=accepted` is copied from `docs/decisions/G1-toolchain.md` (the owner's delegated reply "follow ur recs", 2026-11-09); it authorises toolchain acquisition only, never a language.
 
