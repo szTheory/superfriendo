@@ -10,6 +10,8 @@ sha256-vectors	required	L0	/bin/bash checks/sha256-vectors.sh	30	/bin/bash check
 l0-replay	required	L0	/bin/bash checks/l0-replay.sh	60	/bin/bash checks/l0-replay.sh --control	l0.assertions	the end-to-end slice stops running or miscounts ticks, frames or events
 consumer-ctest	required	L0	/bin/bash checks/consumer-ctest.sh	120	/bin/bash checks/consumer-ctest.sh --control	ctest.inventory	a consumer test silently stops running, is skipped, or is added without being inventoried
 l0-controls	required	L0	/bin/bash checks/l0-controls.sh	120	/bin/bash checks/l0-controls.sh --control	controls.no-failure	the replay oracle passes on missing, wrong or shifted input, or an impossible expectation goes unnoticed
+seed-determinism	required	L0	/bin/bash checks/seed-determinism.sh	60	/bin/bash checks/seed-determinism.sh --control	seed.nondeterministic	the same seed gives different results or the seed leaks into input-derived results
+poison-differential	required	L0	/bin/bash checks/poison-differential.sh	60	/bin/bash checks/poison-differential.sh --control	poison.diverged	uninitialised state leaks into outputs (MSan is unavailable on macOS)
 fuzz-recording-parser	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	malformed recordings crash or hang the parser
 miri-facade	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	undefined behaviour in the facade's unsafe code
 perf-throughput	planned	L0	-	60	no-control: planned row, not run in Phase 1	-	emulated throughput regresses on an identified equal workload

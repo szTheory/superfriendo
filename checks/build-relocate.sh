@@ -6,6 +6,9 @@
 # the moved prefix (relocate.not-under-prefix) and runs its smoke subcommand under ASan+UBSan
 # (relocate.smoke). `--control` COPIES p1 instead of moving it and points the consumer at the
 # original p1, so the under-prefix assertion must fail with relocate.not-under-prefix.
+# Env (plan 01-07, used only by checks/poison-differential.sh): XKQ_POISON_PROBE=ON builds the poison probe
+# variant (the facade skips its block zeroing, D-37b; the plain identity build is skipped), default OFF
+# (production, D-07); XKQ_SRC_ROOT names the source tree to build from (default: the repo root).
 # Needs CHECK_OUT/fixtures/diag-l0.bin from checks/gen-l0-repro.sh. Never sets detect_leaks=1
 # (LeakSanitizer is unsupported on macOS; the counting allocator is the leak oracle).
 set -u
@@ -17,6 +20,14 @@ if [ -z "${CHECK_BUILD_ID:-}" ]; then      # standalone default: first 16 hex of
   TH=$(/bin/bash scripts/tree-hash.sh) || exit 2
   CHECK_BUILD_ID=$(printf '%s' "${TH%% *}" | cut -c1-16)
 fi
+
+PROBE=${XKQ_POISON_PROBE:-OFF}
+case "$PROBE" in
+  ON|OFF) ;;
+  *) echo "XKQ_POISON_PROBE must be ON or OFF, got '$PROBE'" >&2; exit 2 ;;
+esac
+SRC=${XKQ_SRC_ROOT:-$ROOT}
+[ -f "$SRC/CMakeLists.txt" ] && [ -f "$SRC/consumer/CMakeLists.txt" ] || { echo "ENV: XKQ_SRC_ROOT '$SRC' holds no xkq source tree" >&2; exit 2; }
 
 CONTROL=0
 case "${1:-}" in
@@ -53,12 +64,13 @@ step() {  # step LOGNAME FAIL-TOKEN CMD... : run quietly, show the log tail on f
 
 # Library builds: plain (identity artifact) and sanitized (test lane), clean build dirs every run.
 rm -rf "$W/lib-plain" "$W/lib-san" "$W/consumer-build" "$W/p1" "$W/prefix-moved" "$W/prefix-plain"
-if [ "$CONTROL" = 0 ]; then
-  step plain-configure relocate.build cmake -S "$ROOT" -B "$W/lib-plain" -DCMAKE_C_FLAGS="$PMFLAGS"
+if [ "$CONTROL" = 0 ] && [ "$PROBE" = OFF ]; then
+  step plain-configure relocate.build cmake -S "$SRC" -B "$W/lib-plain" -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE=OFF
   step plain-build relocate.build cmake --build "$W/lib-plain"
   step plain-install relocate.build cmake --install "$W/lib-plain" --prefix "$W/prefix-plain"
 fi
-step san-configure relocate.build cmake -S "$ROOT" -B "$W/lib-san" -DXKQ_SANITIZE=ON -DCMAKE_C_FLAGS="$PMFLAGS"
+echo "build-relocate: library configure XKQ_SANITIZE=ON -DXKQ_POISON_PROBE=$PROBE"
+step san-configure relocate.build cmake -S "$SRC" -B "$W/lib-san" -DXKQ_SANITIZE=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE="$PROBE"
 step san-build relocate.build cmake --build "$W/lib-san"
 step san-install relocate.build cmake --install "$W/lib-san" --prefix "$W/p1"
 
@@ -71,7 +83,7 @@ else
   CONSUMER_PREFIX="$W/prefix-moved"
 fi
 
-step consumer-configure relocate.build cmake -S "$ROOT/consumer" -B "$W/consumer-build" \
+step consumer-configure relocate.build cmake -S "$SRC/consumer" -B "$W/consumer-build" \
   -DXKQ_PREFIX="$CONSUMER_PREFIX" -DXKQ_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_C_FLAGS="$SAN $PMFLAGS"
 LOC=$(cat "$W/consumer-build/imported-location.txt" 2>/dev/null)
 case "$LOC" in

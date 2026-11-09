@@ -53,7 +53,9 @@ xkq_status xkq_create(const char *profile_id, const xkq_allocator *alloc, xkq_ma
   }
   m = (struct xkq_machine *)hook_alloc(alloc, MACHINE_BYTES);
   if (m == NULL) return XKQ_RESOURCE_EXHAUSTED;
+#ifndef XKQ_POISON_PROBE /* probe builds only (D-37b): let allocator poison reach the core's own init */
   memset(m, 0, sizeof(*m));
+#endif
   m->alloc = *alloc;
   m->content = NULL;
   xkq_core_l0_init(&m->core);

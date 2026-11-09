@@ -62,7 +62,7 @@ void xkq_core_l0_init(xkq_core_l0 *s) {
   s->ticks = 0u;
   s->frames = 0u;
   s->events_applied = 0u;
-  s->latch_xor = 0u;
+  s->latch_xor = 0u; /* poison-probe-field */
   s->scratch_lo = 0u;
   s->scratch_hi = 0u;
   s->audio_total = 0u;
@@ -94,7 +94,10 @@ void xkq_core_l0_init(xkq_core_l0 *s) {
 }
 
 void xkq_core_l0_power_on(xkq_core_l0 *s, const uint8_t *content, uint64_t seed) {
-  uint32_t i;
+  /* Reset every field to the unloaded state first, so each state field has exactly one reset write
+   * (in init) whether the machine was just created or is being loaded again. Then set what the
+   * content and the seed define. */
+  xkq_core_l0_init(s);
   s->ticks_per_frame = rd16(content, 10u);
   s->video_w = rd16(content, 12u);
   s->video_h = rd16(content, 14u);
@@ -104,28 +107,8 @@ void xkq_core_l0_power_on(xkq_core_l0 *s, const uint8_t *content, uint64_t seed)
   s->audio_den = rd16(content, 22u);
   s->amplitude = rd16(content, 24u);
   s->base_half_period = rd16(content, 26u);
-  s->ticks = 0u;
-  s->frames = 0u;
-  s->events_applied = 0u;
-  s->latch_xor = 0u;
   s->scratch_lo = sm_mix(seed + SM_GAMMA);
   s->scratch_hi = sm_mix(seed + SM_GAMMA + SM_GAMMA);
-  s->audio_total = 0u;
-  s->phase = 0u;
-  s->adv_first_frame = 0u;
-  s->adv_phase0 = 0u;
-  for (i = 0u; i < XKQ_L0_QUEUE_CAP; i++) {
-    s->q_at[i] = 0u;
-    s->q_state[i] = 0u;
-  }
-  s->q_head = 0u;
-  s->q_count = 0u;
-  s->latch = 0u;
-  s->advanced = 0u;
-  s->last_units = 0u;
-  s->adv_frames = 0u;
-  s->adv_samples = 0u;
-  for (i = 0u; i < XKQ_L0_MAX_ADVANCE; i++) s->adv_latch[i] = 0u;
   s->loaded = 1u;
 }
 
