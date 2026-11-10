@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
-current_plan: 15
-status: executing
-stopped_at: Completed 02-10-PLAN.md
-last_updated: "2026-11-10T20:03:25.059Z"
+current_plan: 16
+status: Ready to execute; 15 of 16 plans complete; 02-11 is next
+stopped_at: Completed 02-16-PLAN.md
+last_updated: "2026-11-10T20:43:58.505Z"
 last_activity: 2026-11-10
-last_activity_desc: Phase 02 execution resumed (wave continue)
-state_head: e5ed324c63e865f75fbd72237b912d8e113d783b
+last_activity_desc: Plan 02-16 completed after the required lane passed within the idle ceiling; 02-11 is next and CPU-01 remains under its shared phase-level gate
+state_head: 4d2fa61c12e5bbeaa534837e1ae71c901db70a86
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 33
-  completed_plans: 31
+  completed_plans: 32
   percent: 14
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-11-09)
 ## Current Position
 
 Phase: 02 (65C816 CPU and Bus Contract) — EXECUTING
-Current Plan: 15
+Current Plan: 16
 Total Plans in Phase: 16
-Status: Ready to execute; 14 of 16 plans complete; plan 02-16 has not started
-Last activity: 2026-11-10 — Plan 02-10 completed with the required lane passing in loaded mode; CPU-01 remains under its shared phase-level gate
+Status: Ready to execute; 15 of 16 plans complete; 02-11 is next
+Last activity: 2026-11-10 — Plan 02-16 completed after the required lane passed within the idle ceiling; 02-11 is next and CPU-01 remains under its shared phase-level gate
 
 Progress: [█░░░░░░░░░] 14%
 
@@ -62,6 +62,7 @@ Progress: [█░░░░░░░░░] 14%
 | Phase 02 P08 | 41min | 3 tasks | 10 files |
 | Phase 02 P09 | 38min | 3 tasks | 10 files |
 | Phase 02 P10 | not recorded (checkpoint continuation) | 3 tasks | 29 files |
+| Phase 02 P16 | 29min | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -84,6 +85,7 @@ Recent decisions affecting current work:
 - [Phase 02]: JSL pushes PC+3 per WDC Table 5-7 group 4c and both pinned vector sets; RTL resumes at PC+4.
 - [Phase 02]: Pinned 7c/fc vectors require VDA target-byte reads; docs/cpu/recipes.tsv records the vector-backed override to the VPA transcription.
 - [Phase 02]: Plan 02-10: IRQ/NMI polling and entry follow ADR 0003 and remain hand-derived assumptions; vector agreement across 256 opcodes does not establish hardware accuracy.
+- [Phase 02]: PLB emulation-mode pulls from the full S+1 before the step-boundary restores stack high.
 
 ### Pending Todos
 
@@ -117,6 +119,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-10T20:03:24.991Z
-Stopped at: Completed 02-10-PLAN.md
+Last session: 2026-11-10T20:41:54.520Z
+Stopped at: Completed 02-16-PLAN.md
 Resume file: None
