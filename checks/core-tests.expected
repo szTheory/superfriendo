@@ -19,7 +19,12 @@ bus.trace-overflow-sticky
 bus.trace-record
 bus.unmapped-read
 bus.unmapped-table
+cpu.invariants
 cpu.opinfo-matches-tsv
+cpu.pins-snapshot
+cpu.set-regs-range
+cpu.state-roundtrip
+cpu.unimplemented-fault
 debug.hooks-off
 power.clock-zero
 power.diff-seed-differ

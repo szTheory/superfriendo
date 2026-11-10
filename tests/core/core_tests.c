@@ -482,6 +482,32 @@ static void case_trace_record(void) {
   CHECK(s->trace[3].t_start == 24u && s->trace[3].w0 == 0x00FFFFFFu && s->trace[3].w1 == 0u && s->trace[3].cost == 6u);
   CHECK(s->trace_count == 4u && s->clock == 30u && s->accesses == 4u);
   free(s);
+  /* the full pin-byte layout (plan 02-04): bits 4-6 (e, m, x) come from the CPU's per-instruction snapshot and are
+   * 0 for every access made outside a CPU step; bits 0-3 and 7 come exactly from the pins passed */
+  s = new_flat();
+  CHECK(s->pins_emx == 0u);
+  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  CHECK(s->trace[0].w0 >> 24 == 0x01u); /* d */
+  xkq_core_bus_write(s, 0x7E0000u, 0x5Au, XKQ_PIN_WR | XKQ_PIN_MLB);
+  CHECK(s->trace[1].w0 >> 24 == 0x88u); /* write + l */
+  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
+  CHECK(s->trace[2].w0 >> 24 == 0x00u);
+  /* a NOP step in emulation mode: both records carry e, m and x ($70) */
+  CHECK(xkq_core_debug_set_regs(s, 0x2000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  flat_mem(s)[0x2000] = 0xEAu;
+  xkq_core_debug_trace_mark(s);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->trace_count - s->trace_mark == 2u);
+  CHECK(s->trace[3].w0 >> 24 == 0x73u); /* d p + e m x */
+  CHECK(s->trace[4].w0 >> 24 == 0x70u); /* the internal cycle: no d, no p, read, + e m x */
+  CHECK(s->pins_emx == 0u);             /* cleared when the step returned */
+  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  CHECK(s->trace[5].w0 >> 24 == 0x01u); /* bits 4-6 are 0 again */
+  /* native, M = 0 and X = 1: only x */
+  CHECK(xkq_core_debug_set_regs(s, 0x2000u, 0x1FFFu, 0x10u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->trace[6].w0 >> 24 == 0x43u && s->trace[7].w0 >> 24 == 0x40u);
+  free(s);
 }
 
 static void case_trace_overflow_sticky(void) {
@@ -598,6 +624,9 @@ static void case_hooks_off(void) {
   CHECK(s->hold_owner == XKQ_HOLD_NONE && s->hold_until == 0u);
   CHECK(s->latch_cpu == 0u && s->latch_ppu1 == 0u && s->latch_ppu2 == 0u && s->latch_cpuint == 0u);
   CHECK(s->memsel == 0u && s->clock == 0u && s->accesses == 0u && s->stall_total == 0u);
+  /* the CPU hooks (plan 02-04): not halted, nothing pending, no fault, no snapshot, no interrupt line */
+  CHECK(s->halt == 0u && s->pend == 0u && s->pins_emx == 0u && s->fault == 0u);
+  CHECK(s->poll_clock == ~(uint64_t)0u && s->nmi_edge_at == ~(uint64_t)0u && s->irq_assert_at == ~(uint64_t)0u);
   free(s);
   { /* every hook is also off after power-on, for every seed */
     uint32_t n;
@@ -607,6 +636,8 @@ static void case_hooks_off(void) {
       CHECK(s->trace_mark == 0u && s->trace_count == 0u && s->trace_overflow == 0u);
       CHECK(s->hold_owner == XKQ_HOLD_NONE && s->hold_until == 0u);
       CHECK(s->latch_cpuint == 0u && s->memsel == 0u);
+      CHECK(s->halt == 0u && s->pend == 0u && s->pins_emx == 0u && s->fault == 0u);
+      CHECK(s->nmi_edge_at == ~(uint64_t)0u && s->irq_assert_at == ~(uint64_t)0u);
       free(s);
     }
   }
@@ -782,6 +813,137 @@ static void case_power_clock_zero(void) {
 
 /* ---- docs/cpu/opcodes.tsv against the generated tables (plan 02-03, D-18) ---- */
 
+/* ---- the CPU skeleton (plan 02-04) ---- */
+
+static void case_cpu_unimplemented_fault(void) {
+  xkq_core_sys *s = new_flat();
+  /* opcode $00 (BRK) is not implemented in this build: exactly one record (the opcode fetch), then FAULT */
+  flat_mem(s)[0x1000] = 0x00u;
+  CHECK(xkq_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_FAULT);
+  CHECK(s->fault == XKQ_FAULT_UNIMPLEMENTED);
+  CHECK(s->trace_count == 1u);
+  CHECK(s->trace[0].w0 == (0x73000000u | 0x001000u)); /* d, p, e, m, x at $00:1000 */
+  CHECK(s->pins_emx == 0u);
+  /* a non-zero fault is sticky: FAULT again, no new record */
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_FAULT);
+  CHECK(s->trace_count == 1u && s->fault == XKQ_FAULT_UNIMPLEMENTED);
+  /* setting the registers clears the fault */
+  CHECK(xkq_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(s->fault == 0u);
+  free(s);
+}
+
+static void case_cpu_pins_snapshot(void) {
+  xkq_core_sys *s = new_flat();
+  flat_mem(s)[0x3000] = 0xEAu;
+  /* emulation mode: e, m and x set in both records */
+  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->trace_count == 2u);
+  CHECK((s->trace[0].w0 >> 28) == 0x7u && (s->trace[1].w0 >> 28) == 0x7u);
+  /* native M = X = 0: all three clear */
+  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK((s->trace[2].w0 >> 28) == 0x0u && (s->trace[3].w0 >> 28) == 0x0u);
+  /* native M = 1, X = 0: m only */
+  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x20u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK((s->trace[4].w0 >> 28) == 0x2u && (s->trace[5].w0 >> 28) == 0x2u);
+  free(s);
+}
+
+static void case_cpu_set_regs_range(void) {
+  xkq_core_sys *s = new_flat();
+  CHECK(xkq_core_debug_set_regs(s, 0x1234u, 0x01F0u, 0x35u, 0xABCDu, 0x12u, 0x34u, 0x05u, 0x0200u, 0x03u, 1u) == 0u);
+  CHECK(s->pc == 0x1234u && s->s == 0x01F0u && s->p == 0x35u && s->c == 0xABCDu && s->x == 0x12u && s->y == 0x34u);
+  CHECK(s->dbr == 0x05u && s->d == 0x0200u && s->pbr == 0x03u && s->e == 1u);
+  s->halt = 2u;
+  s->pend = 7u;
+  s->fault = 1u;
+  CHECK(xkq_core_debug_set_regs(s, 0x0100u, 0x0200u, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(s->halt == 0u && s->pend == 0u && s->fault == 0u);
+  /* out-of-range arguments are refused and change nothing */
+  s->halt = 1u;
+  CHECK(xkq_core_debug_set_regs(s, 65536u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 1u);
+  CHECK(xkq_core_debug_set_regs(s, 0u, 0u, 256u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 1u);
+  CHECK(xkq_core_debug_set_regs(s, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 2u) == 1u);
+  CHECK(xkq_core_debug_set_regs(s, 0u, 0u, 0u, 0u, 0u, 0u, 256u, 0u, 0u, 0u) == 1u);
+  CHECK(s->pc == 0x0100u && s->s == 0x0200u && s->p == 0u && s->e == 0u && s->halt == 1u);
+  free(s);
+}
+
+static void case_cpu_invariants(void) {
+  xkq_core_sys *s = new_flat();
+  /* a consistent emulation state and a consistent native state */
+  CHECK(xkq_core_debug_set_regs(s, 0u, 0x01FFu, 0x34u, 0u, 0x12u, 0x34u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(xkq_core_cpu_invariants(s) == 0u && s->fault == 0u);
+  CHECK(xkq_core_debug_set_regs(s, 0u, 0x0555u, 0x00u, 0u, 0x1234u, 0x5678u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(xkq_core_cpu_invariants(s) == 0u && s->fault == 0u);
+  /* E = 1 with M clear: bit 1, and the fault is set */
+  CHECK(xkq_core_debug_set_regs(s, 0u, 0x01FFu, 0x14u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(xkq_core_cpu_invariants(s) == 1u && s->fault == XKQ_FAULT_INVARIANT);
+  /* E = 1 with X clear */
+  CHECK(xkq_core_debug_set_regs(s, 0u, 0x01FFu, 0x24u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(xkq_core_cpu_invariants(s) == 1u);
+  /* E = 1 with the stack page not 1: bit 2 */
+  CHECK(xkq_core_debug_set_regs(s, 0u, 0x0200u, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(xkq_core_cpu_invariants(s) == 2u);
+  /* native with the X flag set and a non-zero index high byte: bit 4 */
+  CHECK(xkq_core_debug_set_regs(s, 0u, 0x0200u, 0x10u, 0u, 0x0100u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(xkq_core_cpu_invariants(s) == 4u);
+  CHECK(xkq_core_debug_set_regs(s, 0u, 0x0200u, 0x10u, 0u, 0u, 0x0100u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(xkq_core_cpu_invariants(s) == 4u);
+  /* a register out of range (written directly, the setter refuses it): bit 8 */
+  CHECK(xkq_core_debug_set_regs(s, 0u, 0x0200u, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  s->pc = 0x10000u;
+  CHECK(xkq_core_cpu_invariants(s) == 8u && s->fault == XKQ_FAULT_INVARIANT);
+  free(s);
+}
+
+static void case_cpu_state_roundtrip(void) {
+  uint8_t buf[XKQ_CPU_STATE_BYTES + 8u];
+  xkq_core_sys *a = new_flat();
+  xkq_core_sys *b = new_flat();
+  uint32_t i;
+  CHECK(xkq_core_debug_set_regs(a, 0x1234u, 0x01F0u, 0x35u, 0xABCDu, 0x12u, 0x34u, 0x05u, 0x0200u, 0x03u, 1u) == 0u);
+  a->halt = 1u;
+  a->pend = 5u;
+  a->pins_emx = 0x50u;
+  a->fault = 2u;
+  a->poll_clock = 0x0102030405060708ull;
+  a->nmi_edge_at = 0x1112131415161718ull;
+  a->irq_assert_at = ~(uint64_t)0u;
+  CHECK(XKQ_CPU_STATE_BYTES == 80u);
+  CHECK(xkq_core_cpu_write_state(a, buf, XKQ_CPU_STATE_BYTES - 1u) == 0u); /* too small a buffer */
+  CHECK(xkq_core_cpu_write_state(a, buf, sizeof buf) == XKQ_CPU_STATE_BYTES);
+  CHECK(buf[0] == 0xCDu && buf[1] == 0xABu && buf[2] == 0u && buf[3] == 0u); /* little endian: A = $ABCD first */
+  CHECK(xkq_core_cpu_read_state(b, buf, XKQ_CPU_STATE_BYTES) == 0u);
+  CHECK(b->c == a->c && b->x == a->x && b->y == a->y && b->s == a->s && b->d == a->d && b->pc == a->pc);
+  CHECK(b->dbr == a->dbr && b->pbr == a->pbr && b->p == a->p && b->e == a->e);
+  CHECK(b->halt == 1u && b->pend == 5u && b->pins_emx == 0x50u && b->fault == 2u);
+  CHECK(b->poll_clock == a->poll_clock && b->nmi_edge_at == a->nmi_edge_at && b->irq_assert_at == a->irq_assert_at);
+  /* a refused buffer changes nothing: e = 2 (offset 36), a wrong length, a high byte of S out of range */
+  {
+    xkq_core_sys *c = new_flat();
+    CHECK(xkq_core_debug_set_regs(c, 0x0001u, 0x0002u, 0x03u, 0x0004u, 0x0005u, 0x0006u, 0x07u, 0x0008u, 0x09u, 0u) == 0u);
+    buf[36] = 2u;
+    CHECK(xkq_core_cpu_read_state(c, buf, XKQ_CPU_STATE_BYTES) == 1u);
+    CHECK(c->pc == 0x0001u && c->s == 0x0002u && c->p == 0x03u && c->e == 0u && c->fault == 0u);
+    buf[36] = 1u;
+    CHECK(xkq_core_cpu_read_state(c, buf, XKQ_CPU_STATE_BYTES - 1u) == 1u);
+    CHECK(xkq_core_cpu_read_state(c, buf, XKQ_CPU_STATE_BYTES + 1u) == 1u);
+    buf[14] = 1u; /* S = $01_01F0 + ... : byte 2 of S (offset 12 + 2) makes S exceed 16 bits */
+    CHECK(xkq_core_cpu_read_state(c, buf, XKQ_CPU_STATE_BYTES) == 1u);
+    CHECK(c->s == 0x0002u);
+    free(c);
+  }
+  for (i = 0u; i < sizeof buf; i++) buf[i] = 0u;
+  CHECK(xkq_core_cpu_read_state(b, buf, XKQ_CPU_STATE_BYTES) == 0u && b->pc == 0u && b->fault == 0u && b->nmi_edge_at == 0u);
+  free(a);
+  free(b);
+}
+
 /* Every row of the document, parsed here by the harness, must equal the packed value the core's
  * generated tables return: document -> generator -> core object, end to end. */
 static void case_cpu_opinfo_matches_tsv(void) {
@@ -894,6 +1056,11 @@ static const case_entry g_cases[] = {
     {"power.known-values", case_power_known_values},
     {"power.clock-zero", case_power_clock_zero},
     {"cpu.opinfo-matches-tsv", case_cpu_opinfo_matches_tsv},
+    {"cpu.unimplemented-fault", case_cpu_unimplemented_fault},
+    {"cpu.pins-snapshot", case_cpu_pins_snapshot},
+    {"cpu.set-regs-range", case_cpu_set_regs_range},
+    {"cpu.invariants", case_cpu_invariants},
+    {"cpu.state-roundtrip", case_cpu_state_roundtrip},
 };
 
 static int run_case(const char *name) {

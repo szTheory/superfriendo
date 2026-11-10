@@ -238,6 +238,7 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 | power-on-golden | required | L0 | 120 | `poweron.stream-changed` | power-on bytes change without a new policy id |
 | cpu-optable | required | L0 | 60 | `optable.inconsistent` | the transcribed opcode or recipe table becomes internally inconsistent |
 | cpu-tables-repro | required | L0 | 60 | `cpu-tables.nonrepro` | the generated CPU tables stop being byte-reproducible or drift from the committed file |
+| cpu-mini-vectors | required | L0 | 120 | `cpu.vector-mismatch` | the CPU disagrees with the original hand-derived vectors or the implemented-opcode ratchet |
 
 - `core-tests` (`checks/core-tests.sh`) builds `xkq-core-tests` sanitized through `scripts/lib/coretests.sh`, runs
   every listed case on its own, and diffs the executed names with `checks/core-tests.expected` (no auto-bless). Its
@@ -339,6 +340,29 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   of the second generation and must fail with `cpu-tables.nonrepro`. The core-tests case `cpu.opinfo-matches-tsv`
   reads `docs/cpu/opcodes.tsv` and compares all 256 rows with `xkq_core_cpu_opinfo` and the two name accessors, so the
   document is checked end to end into the core object.
+- `cpu-mini-vectors` (`checks/cpu-vectors.sh --set mini`, plan 02-04; CPU-01, CPU-02, D-19, D-21): runs the sanitized
+  `xkq-cpu-vectors` (`tests/core/cpu_vectors.c` with the strict parser `tests/core/vecjson.[ch]`, built by
+  `scripts/lib/coretests.sh` next to `xkq-core-tests`) over the 24 original hand-derived vectors of
+  `fixtures/cpu/mini-vectors.jsonl` (derivations in `docs/cpu/mini-vectors.md`, ledger row `cpu-mini-vectors`). Runner
+  CLI: `xkq-cpu-vectors --vectors FILE --implemented FILE --pins FILE --set NAME [--max-fail N] [--report-failing]`;
+  the script adds `--control`. Per test the runner sets the registers and RAM in flat mode, steps the core, and compares
+  in this order: `fault`, `cycles.count`, each cycle's address, value (a null value must be a NOMEM cycle) and pin
+  byte, the final registers, the final RAM, the clock delta (6 per null-value cycle plus 8 per valued cycle, the
+  WAI/STP placeholder excluded) and the CPU invariants; output is `FAIL name="..." field=...` for the first difference
+  and the summary `ran=N pass=P fail=F ratchet=R wildcards=W placeholders=Z skipped=0` plus a `trace_sha256=` line
+  (a repeatability observation only). Tokens, first applicable wins: `cpu.vector-format` (parse error with line and
+  column), `cpu.vector-runaway`, `cpu.vector-mismatch`, `cpu.ratchet`, `cpu.vector-count`. The ratchet file
+  `checks/cpu-implemented.txt` has `#` comments, one `op=XX` line per implemented opcode (uppercase hex) and
+  `pinned.SET.unimplemented=N`: a listed opcode must pass, an unlisted opcode must fault with `fault = 1` after its
+  opcode fetch and the number of such tests must equal the pinned count. `checks/cpu-vectors.pins` pins
+  `SET.tests`, `SET.wildcards` and `SET.placeholders`, each derived with the awk command written above it, never
+  read from a run. The `op=` lines and the `pinned.*.unimplemented` values are changed only by the plan that
+  implements the opcodes, in the same commit. The control adds 1 modulo 65536 to the final `a` of the first vector in
+  a temporary copy and must fail with `cpu.vector-mismatch`.
+  The core-tests cases `cpu.unimplemented-fault`, `cpu.pins-snapshot`, `cpu.set-regs-range`, `cpu.invariants` and
+  `cpu.state-roundtrip` test the CPU skeleton, and `bus.trace-record` now also pins the full pin-byte layout including
+  bits 4-6 (e, m, x), which the boundary takes from the CPU's per-instruction snapshot. Three mutants cover them
+  (`bus-drop-emx`, `cpu-emx-leak`, `cpu-silent-unimplemented`).
 - Purity timeouts: with `c/core/sys.c` in the unity root `core-purity-mutations` compiles it once per plant; its
   measured time stays below half of its `timeout_s` (see the duration log for the lane totals), so no timeout was
   raised in plan 02-01.
@@ -374,3 +398,4 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | 02-02 | 2026-11-10 | 29/29 | 98.00 | 10.01 | loaded | 200 | checker-selftest 24s, identity-determinism 14s, core-purity-mutations 11s, check-rights 8s, consumer-ctest 5s |
 | 02-14 | 2026-11-10 | 29/29 | 109.65 | 20.76 | loaded | 200 | checker-selftest 28s, identity-determinism 18s, core-purity-mutations 9s, check-rights 8s, consumer-ctest 6s |
 | 02-03 | 2026-11-10 | 31/31 | 104.25 | 11.49 | loaded | 205 | checker-selftest 23s, identity-determinism 17s, core-purity-mutations 10s, check-rights 9s, consumer-ctest 5s |
+| 02-04 | 2026-11-10 | 32/32 | 86.43 | 5.71 | idle | 130 | checker-selftest 20s, identity-determinism 13s, core-purity-mutations 8s, check-rights 7s, consumer-ctest 5s |
