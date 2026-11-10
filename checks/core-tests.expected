@@ -20,6 +20,15 @@ bus.trace-record
 bus.unmapped-read
 bus.unmapped-table
 cpu.emulation-sh-forced
+cpu.hand-flag-ops
+cpu.hand-pins-pre-instruction
+cpu.hand-rep-emulation-mx-stay
+cpu.hand-reset-reads-not-writes
+cpu.hand-reset-registers
+cpu.hand-reset-vector
+cpu.hand-sep-x-clears-high
+cpu.hand-xce-to-emulation
+cpu.hand-xce-to-native
 cpu.invariants
 cpu.opinfo-matches-tsv
 cpu.pins-snapshot

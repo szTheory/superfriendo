@@ -80,4 +80,8 @@ void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed) {
   s->latch_cpu = (uint32_t)(w & 0xFFu);
   s->latch_ppu1 = (uint32_t)((w >> 8) & 0xFFu);
   s->latch_ppu2 = (uint32_t)((w >> 16) & 0xFFu);
+
+  /* the reset request: the first CPU step after power-on runs the reset sequence (cpu_special.inc). It is
+   * power-on state, not a debug hook; xkq_core_debug_set_regs clears it. */
+  s->pend = XKQ_PEND_RESET;
 }

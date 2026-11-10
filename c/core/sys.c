@@ -82,6 +82,8 @@ void xkq_core_debug_trace_mark(xkq_core_sys *s) {
 
 #include "cpu_exec.inc"
 
+#include "cpu_special.inc"
+
 static const char k_empty_name[1] = {0};
 
 uint32_t xkq_core_cpu_opinfo(uint32_t op) {

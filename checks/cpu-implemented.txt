@@ -4,8 +4,18 @@
 # of which must fault (fault = 1) after its opcode fetch; `pinned.sample.unimplemented=N` arrives with the sample set.
 # Rule: `op=` lines and the pinned counts are changed only by the plan that implements the opcodes, in the same
 # commit as the implementation; a listed opcode must pass every vector, an unlisted one must fail closed.
+op=18
+op=38
 op=42
+op=58
+op=78
+op=B8
+op=C2
+op=D8
+op=E2
 op=EA
-pinned.mini.unimplemented=20
-# sample: 3060 tests minus 12 each for opcodes EA and 42 (4 tests of the .e file plus 8 of the .n file) = 3036
-pinned.sample.unimplemented=3036
+op=F8
+op=FB
+pinned.mini.unimplemented=14
+# sample: 3060 tests minus 12 each for the 12 listed opcodes (4 tests of the .e file plus 8 of the .n file) = 2916
+pinned.sample.unimplemented=2916
