@@ -23,7 +23,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-09)
 
 **Core value:** Every SNES/Super Famicom support claim is tied to a named hardware/region/cartridge profile and reproducible evidence, on a deterministic machine core independent of host concerns.
-**Current focus:** Phase 01 — Executable Foundations and Language Tracer
+**Current focus:** Phase 2 — 65C816 CPU and Bus Contract (language decided: C17 + CMake, G2)
 
 ## Current Position
 
@@ -64,6 +64,8 @@ Recent decisions affecting current work:
 - [Init]: Candidate first planning milestone is Phases 1-5 (a hypothesis; a planning label, not a software version).
 - [Init]: PPU-03 (does the scenario need the APU handshake) is answered in Phase 5 by reading source, so the Phase 6/7 order and the IPL-stance timing are known before Phase 6.
 - [Init]: FND-05/FND-06 (hosted CI) are placed in Phase 4 because they depend on gate G5 (repository hosting/visibility); the local canonical command starts in Phase 1.
+- [Phase 1]: Owner confirmed C17 + CMake only at G2 (option selection, no stated rationale); prefix `xkq` with magics derived from it; the Rust skeleton is deleted and its rows are `retired` tombstones. Language record: LANGUAGE-DECISION.md.
+- [Phase 1]: Code review fixed CR-01 and WR-01..04,06; security audit SECURED (62/62 register threats, `threats_open: 0`); validation `nyquist_compliant: true`. Phase 1 evidence is rung L0, profile `diagnostic-only`, and is not a hardware-accuracy claim.
 
 ### Pending Todos
 
@@ -72,7 +74,9 @@ None yet.
 ### Blockers/Concerns
 
 Blocking-human gates (owner). G2 is resolved (its line below); G1 acceptance is recorded in docs/decisions/G1-toolchain.md; G3 onward are open; full register in ROADMAP.md:
-- G1 toolchain acceptance — before the Phase 1 tracer installs anything
+- G1 toolchain acceptance — RESOLVED 2026-11-09 (accept, via the owner's "follow ur recs"); now moot after G2. Residual: the pinned toolchain stays in git-ignored `.toolchain/` (~546 MiB) until the owner removes it (`rm -rf .toolchain`)
+- [Phase 1] WR-05 open owner decision: `.gitignore` `id_*` hides `id_*`-named files from git, the tree hash and the rights/ledger scans (locked D-26 denylist, pinned in checks/check-rights.sh)
+- [Phase 1] Carry-over: identifier registry (docs/identifiers.tsv) omits `xkq-contract`, `XKQ_*` variables, refusal ids and check tokens; dead Rust residue (IN-01) remains in a few scripts; LANGUAGE-DECISION.md prose in the Judgement paragraph still reads `status=proposed` (its machine keys are confirmed; section (e) is byte-pinned and not editable)
 - G2 implementation language — RESOLVED 2026-11-09: owner confirmed C17 with CMake only (owner_decision=confirm-c17 in LANGUAGE-DECISION.md, status=confirmed); the Rust skeleton is deleted and the dual-core exception is closed. Only G2 is resolved here; G3 onward remain open.
 - G3 per-fixture approval (SingleStepTests 65816) — by Phase 2 exit
 - G4 first-profile confirmation — before any profile-scoped claim; Phase 3 exit

@@ -25,7 +25,14 @@ observable.
 
 ### Validated
 
-(None yet — ship to validate)
+Validated by Phase 1 (verified 2026-11-09, `01-VERIFICATION.md` status passed, evidence rung L0, profile `diagnostic-only`; nothing here is a hardware-accuracy claim):
+
+- ✓ One canonical local validation command with an exact required-check inventory, negative controls, and a per-run identity record (`scripts/check.sh --lane required`; FND-01..04) — Phase 1
+- ✓ Original, generated L0 diagnostic run through a host-free C17 core, a C facade and a relocated installed-prefix consumer, with timestamped input recordings and separate progress/video/audio outputs (FIX-02, COR-01, RUN-02) — Phase 1
+- ✓ Fixture ledger and rights guard; no commercial ROMs, protected firmware or secrets in tree or history (FIX-01, FIX-04) — Phase 1 (open owner decision: WR-05, the `.gitignore` `id_*` pattern)
+- ✓ Claims name a profile, an evidence rung and a "not tested" list; evidence rungs L0-L6 defined (PRF-02, PRF-03); unsupported content/profile is refused and leaves the session unchanged (PRF-04) — Phase 1
+- ✓ Neutral internal identifier prefix `xkq` chosen before any ABI symbol (FND-07) — Phase 1 (name clearance, G11, still open; the identifier registry does not yet cover every name category)
+- ✓ Implementation language and build system decided from tracer evidence and confirmed by the owner: C17 with CMake only (FND-08, gate G2) — Phase 1
 
 ### Active
 
@@ -108,7 +115,7 @@ choice GSD may make with a recorded recommendation.
 | Physical-hardware observation, if ever needed | None planned | blocking-human |
 | Initial hardware / region / cartridge-chip / controller profile | Not selected | recommend, confirm at discussion |
 | First consumer / platform (native, browser, other) | Not selected | recommend, confirm at discussion |
-| Implementation language and build system | Not selected | recommend; blocking-human if it commits cost or authority |
+| Implementation language and build system | **Resolved 2026-11-09 (G2): C17 with CMake only**, owner reply `confirm-c17` | blocking-human (answered) |
 | API/ABI and version policy | Not selected | autonomous default; tied to first real consumer |
 | libfuturo integration details | Assess via adapter proof | autonomous default |
 | State / replay / debugger feature scope | Not selected | autonomous default |
@@ -126,7 +133,10 @@ choice GSD may make with a recorded recommendation.
 | Automate high-value verification; keep CI useful and efficient | Owner-accepted | ✓ Accepted |
 | Milestones end cleanly and target frequent releases of the exact tested artifact | Owner-accepted; gated on rights/qualification/authority | ✓ Accepted |
 | Quality goal stays ambitious; delivery sequence is explicit | A first profile is a sequence, not a permanent limit | — Pending |
-| Early executable path before deep research milestones | Seed recommendation to evaluate; avoids indefinite research-only phases | — Pending |
+| Early executable path before deep research milestones | Seed recommendation to evaluate; avoids indefinite research-only phases | ✓ Phase 1 delivered an executable L0 path |
+| Implementation language: C17 + CMake (gate G2) | Owner confirmed after a two-candidate tracer. The mechanical verdict was C17 at low confidence: the Rust build passed digest equivalence and gate 2a but its full required lane was 24/26 (1167 unprefixed runtime globals; an undiagnosed identity-determinism difference). The owner's reply was an option selection with no stated rationale. The Rust skeleton was deleted; its toolchain stays on disk in git-ignored `.toolchain/` until the owner removes it | ✓ Confirmed 2026-11-09 |
+| Neutral identifier prefix `xkq`, magics derived from it | Collision-free on probed registries; departs from D-28 `zvk` and the `SF` magics by owner acknowledgement (DEV-01..03, AMD-01..02) | ✓ Confirmed 2026-11-09 (G11 name clearance still open) |
+| Toolchain gate G1: accept pinned Rust toolchain | Owner reply "follow ur recs", resolved to `accept` through the stated recommendation | ✓ Used in Phase 1; superseded by G2 |
 
 ## Evolution
 
@@ -146,4 +156,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-09 after initialization*
+*Last updated: 2026-11-10 after Phase 1*
