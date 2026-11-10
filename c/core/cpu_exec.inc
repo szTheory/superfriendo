@@ -2,10 +2,8 @@
  * cpu_exec.inc - the CPU part of the unity translation unit c/core/sys.c (plan 02-04; CPU-01, D-14, D-19,
  * D-20). Included after cpu_tables.inc, whose static const tables it reads. Not compiled on its own.
  *
- * This is the step skeleton: state snapshot, opcode fetch, NOP and WDM, and the fail-closed rule that every
- * other opcode performs its opcode fetch and then faults (never a silent NOP). Later plans add mnemonics to
- * the switch in xkq_core_cpu_step; the shapes of NOP and WDM come from docs/cpu/recipes.tsv (group 19a), not
- * from any vector:
+ * The opcode step and arithmetic/logical data path. The shapes of NOP and WDM come from docs/cpu/recipes.tsv
+ * (group 19a), not from any vector:
  *   cycle 1  opcode fetch      PBR:PC        pins d p   (read, value used)
  *   cycle 2  internal cycle    PBR:PC+1      no pins    (a read with none of VDA, VPA, VPB: NOMEM, cost 6)
  * PC advances by 1 (NOP) or 2 (WDM), wrapping inside the program bank.
@@ -64,6 +62,205 @@ static void cpu_set_nz(xkq_core_sys *s, uint32_t v, uint32_t wide) {
 /* 1 when the accumulator (is_acc = 1, flag M) or the index registers (flag X) are 16 bit. */
 static uint32_t cpu_wide(const xkq_core_sys *s, uint32_t is_acc) {
   return (s->p & (is_acc != 0u ? 0x20u : 0x10u)) == 0u ? 1u : 0u;
+}
+
+static uint32_t cpu_mask(uint32_t wide) { return wide != 0u ? 0xFFFFu : 0xFFu; }
+
+static uint32_t cpu_operand(xkq_core_sys *s, uint32_t op) {
+  uint32_t mode = (uint32_t)k_op_mode[op];
+  uint32_t wide = cpu_wide(s, 1u);
+  uint32_t value;
+  uint32_t bytes = (uint32_t)k_op_bytes[op];
+  if (mode == XKQ_MODE_IMM) {
+    value = cpu_fetch_byte(s, 1u);
+    if (wide != 0u) value |= cpu_fetch_byte(s, 2u) << 8;
+    bytes = 2u + wide;
+  } else {
+    value = cpu_data_read(s, cpu_resolve(s, mode, CPU_CLS_READ), wide);
+  }
+  s->pc = (s->pc + bytes) & 0xFFFFu;
+  return value & cpu_mask(wide);
+}
+
+static void cpu_set_carry(xkq_core_sys *s, uint32_t carry) {
+  s->p = (s->p & ~0x01u & 0xFFu) | (carry & 1u);
+}
+
+static void cpu_set_zero(xkq_core_sys *s, uint32_t value, uint32_t wide) {
+  uint32_t zero = (value & cpu_mask(wide)) == 0u ? 1u : 0u;
+  s->p = (s->p & ~0x02u & 0xFFu) | (zero << 1);
+}
+
+static void cpu_set_cv(xkq_core_sys *s, uint32_t carry, uint32_t overflow) {
+  s->p = (s->p & ~0x41u & 0xFFu) | (carry & 1u) | ((overflow & 1u) << 6);
+}
+
+static void cpu_store_a(xkq_core_sys *s, uint32_t value, uint32_t wide) {
+  if (wide != 0u) s->c = value & 0xFFFFu;
+  else s->c = (s->c & 0xFF00u) | (value & 0xFFu);
+}
+
+static void cpu_op_logic(xkq_core_sys *s, uint32_t op, uint32_t mn) {
+  uint32_t wide = cpu_wide(s, 1u);
+  uint32_t mask = cpu_mask(wide);
+  uint32_t a = s->c & mask;
+  uint32_t b = cpu_operand(s, op);
+  uint32_t result;
+  if (mn == XKQ_MN_ORA) result = a | b;
+  else if (mn == XKQ_MN_AND) result = a & b;
+  else result = a ^ b;
+  result &= mask;
+  cpu_store_a(s, result, wide);
+  cpu_set_nz(s, result, wide);
+}
+
+/* Binary ADC/SBC. Decimal adjustment is added with its hand-derived cases in plan 02-08 Task 2. */
+static void cpu_op_adc_sbc(xkq_core_sys *s, uint32_t op, uint32_t is_sbc) {
+  uint32_t wide = cpu_wide(s, 1u);
+  uint32_t mask = cpu_mask(wide);
+  uint32_t sign = wide != 0u ? 0x8000u : 0x80u;
+  uint32_t a = s->c & mask;
+  uint32_t b = cpu_operand(s, op);
+  uint32_t result;
+  uint32_t carry;
+  uint32_t overflow;
+  if (is_sbc == 0u) {
+    uint32_t sum = a + b + (s->p & 1u);
+    result = sum & mask;
+    carry = sum > mask ? 1u : 0u;
+    overflow = ((~(a ^ b) & (a ^ result) & sign) != 0u) ? 1u : 0u;
+  } else {
+    uint32_t borrow = (s->p & 1u) == 0u ? 1u : 0u;
+    uint32_t sub = b + borrow;
+    result = (a - sub) & mask;
+    carry = a >= sub ? 1u : 0u;
+    overflow = (((a ^ b) & (a ^ result) & sign) != 0u) ? 1u : 0u;
+  }
+  cpu_store_a(s, result, wide);
+  cpu_set_cv(s, carry, overflow);
+  cpu_set_nz(s, result, wide);
+}
+
+static void cpu_op_compare(xkq_core_sys *s, uint32_t op, uint32_t mn) {
+  uint32_t is_acc = mn == XKQ_MN_CMP ? 1u : 0u;
+  uint32_t wide = cpu_wide(s, is_acc);
+  uint32_t mask = cpu_mask(wide);
+  uint32_t left;
+  uint32_t right;
+  uint32_t result;
+  if (mn == XKQ_MN_CMP) left = s->c & mask;
+  else if (mn == XKQ_MN_CPX) left = s->x & mask;
+  else left = s->y & mask;
+  if (mn == XKQ_MN_CMP) right = cpu_operand(s, op);
+  else {
+    uint32_t mode = (uint32_t)k_op_mode[op];
+    if (mode == XKQ_MODE_IMM) {
+      right = cpu_fetch_byte(s, 1u);
+      if (wide != 0u) right |= cpu_fetch_byte(s, 2u) << 8;
+      s->pc = (s->pc + 2u + wide) & 0xFFFFu;
+    } else {
+      right = cpu_data_read(s, cpu_resolve(s, mode, CPU_CLS_READ), wide);
+      s->pc = (s->pc + (uint32_t)k_op_bytes[op]) & 0xFFFFu;
+    }
+  }
+  right &= mask;
+  result = (left - right) & mask;
+  cpu_set_carry(s, left >= right ? 1u : 0u);
+  cpu_set_nz(s, result, wide);
+}
+
+static void cpu_op_bit(xkq_core_sys *s, uint32_t op) {
+  uint32_t wide = cpu_wide(s, 1u);
+  uint32_t mask = cpu_mask(wide);
+  uint32_t mode = (uint32_t)k_op_mode[op];
+  uint32_t value;
+  if (mode == XKQ_MODE_IMM) {
+    value = cpu_fetch_byte(s, 1u);
+    if (wide != 0u) value |= cpu_fetch_byte(s, 2u) << 8;
+    s->pc = (s->pc + 2u + wide) & 0xFFFFu;
+    cpu_set_zero(s, (s->c & mask) & value, wide);
+    return;
+  }
+  value = cpu_data_read(s, cpu_resolve(s, mode, CPU_CLS_READ), wide);
+  s->pc = (s->pc + (uint32_t)k_op_bytes[op]) & 0xFFFFu;
+  s->p = s->p & ~0xC2u & 0xFFu;
+  if ((value & (wide != 0u ? 0x8000u : 0x80u)) != 0u) s->p |= 0x80u;
+  if ((value & (wide != 0u ? 0x4000u : 0x40u)) != 0u) s->p |= 0x40u;
+  if (((s->c & mask) & value & mask) == 0u) s->p |= 0x02u;
+}
+
+static uint32_t cpu_rmw_read(xkq_core_sys *s, uint32_t addr) {
+  return xkq_core_bus_read(s, addr, XKQ_PIN_VDA | XKQ_PIN_MLB) & 0xFFu;
+}
+
+static void cpu_rmw_write(xkq_core_sys *s, uint32_t addr, uint32_t value) {
+  xkq_core_bus_write(s, addr, value & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_MLB);
+}
+
+static uint32_t cpu_rmw_result(xkq_core_sys *s, uint32_t mn, uint32_t value, uint32_t wide) {
+  uint32_t mask = cpu_mask(wide);
+  uint32_t sign = wide != 0u ? 0x8000u : 0x80u;
+  uint32_t carry_in = s->p & 1u;
+  uint32_t carry_out = 0u;
+  uint32_t result = value & mask;
+  if (mn == XKQ_MN_ASL || mn == XKQ_MN_ROL) {
+    carry_out = (result & sign) != 0u ? 1u : 0u;
+    result = ((result << 1) | (mn == XKQ_MN_ROL ? carry_in : 0u)) & mask;
+    cpu_set_carry(s, carry_out);
+    cpu_set_nz(s, result, wide);
+  } else if (mn == XKQ_MN_LSR || mn == XKQ_MN_ROR) {
+    carry_out = result & 1u;
+    result = (result >> 1) | (mn == XKQ_MN_ROR ? (carry_in << (wide != 0u ? 15u : 7u)) : 0u);
+    cpu_set_carry(s, carry_out);
+    cpu_set_nz(s, result, wide);
+  } else if (mn == XKQ_MN_INC) {
+    result = (result + 1u) & mask;
+    cpu_set_nz(s, result, wide);
+  } else if (mn == XKQ_MN_DEC) {
+    result = (result - 1u) & mask;
+    cpu_set_nz(s, result, wide);
+  } else if (mn == XKQ_MN_TSB) {
+    cpu_set_zero(s, (s->c & mask) & result, wide);
+    result = (result | (s->c & mask)) & mask;
+  } else {
+    cpu_set_zero(s, (s->c & mask) & result, wide);
+    result = (result & ~(s->c & mask)) & mask;
+  }
+  return result;
+}
+
+static void cpu_op_rmw(xkq_core_sys *s, uint32_t op, uint32_t mn) {
+  uint32_t wide = cpu_wide(s, 1u);
+  uint32_t mode = (uint32_t)k_op_mode[op];
+  uint32_t mask = cpu_mask(wide);
+  uint32_t value;
+  uint32_t result;
+  uint32_t r;
+  uint32_t lo_addr;
+  uint32_t hi_addr;
+  uint32_t old_modify;
+  uint32_t modify_addr;
+  if (mode == XKQ_MODE_ACC) {
+    cpu_io_at(s, cpu_prog_addr(s, 1u));
+    s->pc = (s->pc + 1u) & 0xFFFFu;
+    value = s->c & mask;
+    result = cpu_rmw_result(s, mn, value, wide);
+    cpu_store_a(s, result, wide);
+    return;
+  }
+  r = cpu_resolve(s, mode, CPU_CLS_RMW);
+  lo_addr = cpu_data_addr(r, 0u);
+  hi_addr = cpu_data_addr(r, 1u);
+  value = cpu_rmw_read(s, lo_addr);
+  if (wide != 0u) value |= cpu_rmw_read(s, hi_addr) << 8;
+  s->pc = (s->pc + (uint32_t)k_op_bytes[op]) & 0xFFFFu;
+  modify_addr = wide != 0u ? hi_addr : lo_addr;
+  old_modify = wide != 0u ? (value >> 8) & 0xFFu : value & 0xFFu;
+  if (s->e == 1u) xkq_core_bus_write(s, modify_addr, old_modify, XKQ_PIN_WR | XKQ_PIN_MLB);
+  else (void)xkq_core_bus_read(s, modify_addr, XKQ_PIN_MLB);
+  result = cpu_rmw_result(s, mn, value, wide);
+  if (wide != 0u) cpu_rmw_write(s, hi_addr, result >> 8);
+  cpu_rmw_write(s, lo_addr, result);
 }
 
 /* Group 1 loads: reg 0 = A (width M), 1 = X, 2 = Y (width X). Immediate: cycles 2 and 3 fetch the operand
@@ -205,6 +402,25 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
       case XKQ_MN_STX: cpu_op_store(s, op, 1u); break;
       case XKQ_MN_STY: cpu_op_store(s, op, 2u); break;
       case XKQ_MN_STZ: cpu_op_store(s, op, 3u); break;
+      case XKQ_MN_ORA:
+      case XKQ_MN_AND:
+      case XKQ_MN_EOR:
+        cpu_op_logic(s, op, mn);
+        break;
+      case XKQ_MN_CMP:
+      case XKQ_MN_CPX:
+      case XKQ_MN_CPY:
+        cpu_op_compare(s, op, mn);
+        break;
+      case XKQ_MN_BIT: cpu_op_bit(s, op); break;
+      case XKQ_MN_ASL:
+      case XKQ_MN_LSR:
+      case XKQ_MN_ROL:
+      case XKQ_MN_ROR:
+      case XKQ_MN_TSB:
+      case XKQ_MN_TRB:
+        cpu_op_rmw(s, op, mn);
+        break;
       case XKQ_MN_TAX: case XKQ_MN_TAY: case XKQ_MN_TXA: case XKQ_MN_TYA: case XKQ_MN_TXY: case XKQ_MN_TYX:
       case XKQ_MN_TSX: case XKQ_MN_TXS: case XKQ_MN_TCS: case XKQ_MN_TSC: case XKQ_MN_TCD: case XKQ_MN_TDC:
       case XKQ_MN_INX: case XKQ_MN_INY: case XKQ_MN_DEX: case XKQ_MN_DEY:
@@ -212,11 +428,7 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
         break;
       case XKQ_MN_INC:
       case XKQ_MN_DEC:
-        if ((uint32_t)k_op_mode[op] == XKQ_MODE_ACC) {
-          cpu_op_implied(s, mn);
-        } else {
-          status = cpu_fault_unimplemented(s); /* the memory forms arrive with the read-modify-write plan */
-        }
+        cpu_op_rmw(s, op, mn);
         break;
       default:
         s->fault = XKQ_FAULT_UNIMPLEMENTED;
