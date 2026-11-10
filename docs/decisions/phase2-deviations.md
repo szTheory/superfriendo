@@ -6,13 +6,22 @@ Owner reply to the rights-guard mechanism question of the Phase 2 discussion (op
 
 > owner: follow ur recs i approve ur recs
 
+Owner reply to the L1 CPU claim profile question, quoted verbatim, 2026-11-10. The reply delegated the profile-class choice to the orchestrator, which resolved it to the narrowest option that permits the component-level CPU claim without confirming a hardware profile:
+
+> owner: follow ur recs
+
 ## Acknowledgements
 
 DEV2-01 ack=yes, delegated: owner approved the recommendation (ack) locked=phase1:D-27 summary=the global third-party constant in checks/check-ledger.sh is replaced by a per-row binding to a committed decision file; no stop is lifted on its own: with no valid bound decision file a third-party row fails as before
+DEV2-02 ack=delegated, resolved to component-only locked=phase1:D-41,claims/RUNGS.md-rule-5 summary=claim-check accepts a profile with status=component-only at rungs L0 and L1 only; the owner's reply delegated the choice; option 1 was chosen as the narrowest change that satisfies ROADMAP success criterion 2; no hardware profile is confirmed and G4 stays open; reversible by deleting the profile and the rule branch
 
 ## Owner alternatives
 
 Keep the global constant: not chosen. The reply delegated the choice to the recommendation, which is `ack`.
+
+Option 2, widen `diagnostic-only` to allow L1 claims: not chosen; the delegated choice was resolved to option 1, the component-only profile.
+
+Option 3, defer the L1 CPU claim until G4: not chosen; the delegated choice was resolved to option 1, the component-only profile.
 
 DEV2-M1 ack=autonomous-default: orchestrator ruling during plan 02-13 (no owner reply involved) locked=phase2:D-25 summary=the mutant cap of about 12 counts mutants and not the `none` control row, so checks/mutants.tsv holds 12 mutants plus `none` (13 data rows) after plan 02-13; plan 02-04 had added three mutants beyond its plan text, which is why the plan's own three reached the cap; any further mutant needs a new ruling
 
