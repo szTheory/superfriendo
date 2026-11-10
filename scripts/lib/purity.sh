@@ -11,6 +11,7 @@
 #   NOTE ...               information that never decides pass or fail
 #   purity: ...            the exact tool command lines, so the log shows what was compiled
 # Tokens: purity.compile purity.float-compile purity.import purity.section purity.opcode purity.float
+#         purity.seed-stored (source-text layer purity_source_seed, plan 02-14)
 #
 # Environment:
 #   PURITY_LLVM     Homebrew llvm@21 bin dir (default /opt/homebrew/opt/llvm@21/bin); ELF and wasm32 only
@@ -32,12 +33,38 @@ PURITY_ELF_SECTIONS='^[.]text|^[.]rodata|^[.]comment$|^[.]note[.]GNU-stack$|^[.]
 # Runtime-support names a compiler calls for floating-point arithmetic when no FPU is available.
 PURITY_FLOAT_LIBCALL='^__[a-z]*(df|sf|tf)[a-z0-9]*$'
 
-# Mnemonics that read a system register, a cycle counter or enter the kernel. Inline asm hides them
-# from nm and from the section checks, so disassembly is the only layer that sees them (research flag 5).
-PURITY_OPCODES='^(mrs|msr|svc|rdtsc|rdtscp|syscall|sysenter)$'
+# Mnemonics that read a system register, a cycle counter, a hardware entropy source (rdrand, rdseed: D-34) or
+# enter the kernel (objdump prints an AT&T size suffix on x86-64, `rdrandq`, hence `[wlq]?`). Inline asm hides
+# them from nm and from the section checks, so disassembly is the only layer that sees them (research flag 5).
+PURITY_OPCODES='^(mrs|msr|svc|rdtsc|rdtscp|(rdrand|rdseed)[wlq]?|syscall|sysenter)$'
 
 # x86-64 scalar floating-point mnemonics (an ELF build has no -mgeneral-regs-only equivalent).
 PURITY_SSE_FLOAT='^(add|sub|mul|div|sqrt|min|max|mov|cmp|comi|ucomi)s[sd]$|^cvt'
+
+# purity_source_seed CORE_DIR
+# The one source-text purity rule (D-27, plan 02-14): the identifier `seed` (whole word) may appear in the
+# core only in power_on.inc, l0_core.c and l0_core.h (the Phase 1 L0 core owns its own seed) and on a line
+# naming the power-on entry point `xkq_core_sys_power_on(`. Lines whose first non-blank characters open a
+# comment or continue a block comment (a leading `*`) are ignored. A match is a stored seed:
+# FINDING purity.seed-stored FILE:LINE.
+purity_source_seed() {
+  local dir=$1 f base bad=0 hit
+  for f in "$dir"/*.c "$dir"/*.h "$dir"/*.inc; do
+    [ -f "$f" ] || continue
+    base=$(basename "$f")
+    case "$base" in power_on.inc|l0_core.c|l0_core.h) continue ;; esac
+    hit=$(awk '
+      $0 ~ /^[ \t]*(\/\*|\/\/|\*)/ { next }
+      $0 ~ /xkq_core_sys_power_on[(]/ { next }
+      $0 ~ /(^|[^A-Za-z0-9_])seed([^A-Za-z0-9_]|$)/ { print FNR; exit }
+    ' "$f")
+    if [ -n "$hit" ]; then
+      echo "FINDING purity.seed-stored $base:$hit holds the identifier seed outside power_on.inc"
+      bad=1
+    fi
+  done
+  [ "$bad" = 0 ]
+}
 
 # purity_need_llvm: exit-2 hint when Homebrew llvm@21 is missing. Prints to stderr, returns 2.
 purity_need_llvm() {
@@ -62,10 +89,10 @@ purity_compile_macho() {
     [ -f "$f" ] || continue
     n=$((n + 1))
     o="$out/$(basename "$f" .c).o"
-    echo "purity: clang -std=c17 -ffreestanding -fno-builtin -nostdinc -isystem $rd/include -fno-stack-protector -mgeneral-regs-only -fwrapv -Wunsequenced -O2 -Wall -Wextra -Werror=unsequenced -c $f -o $o"
+    echo "purity: clang -std=c17 -ffreestanding -fno-builtin -nostdinc -isystem $rd/include -fno-stack-protector -mgeneral-regs-only -fwrapv -Wunsequenced -O2 -Wall -Wextra -Werror=unsequenced -Werror=date-time -c $f -o $o"
     if ! clang -std=c17 -ffreestanding -fno-builtin -nostdinc -isystem "$rd/include" \
          -fno-stack-protector -mgeneral-regs-only -fwrapv -Wunsequenced -O2 -Wall -Wextra \
-         -Werror=unsequenced -c "$f" -o "$o" 2> "$o.log"; then
+         -Werror=unsequenced -Werror=date-time -c "$f" -o "$o" 2> "$o.log"; then
       sed 's/^/  | /' "$o.log"
       if grep -qE 'double|float' "$o.log"; then
         echo "FINDING purity.float-compile $f does not compile under -mgeneral-regs-only (floating point)"
@@ -92,10 +119,10 @@ purity_compile_elf() {
     [ -f "$f" ] || continue
     n=$((n + 1))
     o="$out/$(basename "$f" .c).o"
-    echo "purity: $PURITY_LLVM/clang --target=x86_64-linux-gnu -std=c17 -ffreestanding -fno-builtin -nostdinc -isystem $rd/include -fno-stack-protector -fwrapv -Wunsequenced -O2 -Wall -Wextra -Werror=unsequenced -c $f -o $o"
+    echo "purity: $PURITY_LLVM/clang --target=x86_64-linux-gnu -std=c17 -ffreestanding -fno-builtin -nostdinc -isystem $rd/include -fno-stack-protector -fwrapv -Wunsequenced -O2 -Wall -Wextra -Werror=unsequenced -Werror=date-time -c $f -o $o"
     if ! "$PURITY_LLVM/clang" --target=x86_64-linux-gnu -std=c17 -ffreestanding -fno-builtin -nostdinc \
          -isystem "$rd/include" -fno-stack-protector -fwrapv -Wunsequenced -O2 -Wall -Wextra \
-         -Werror=unsequenced -c "$f" -o "$o" 2> "$o.log"; then
+         -Werror=unsequenced -Werror=date-time -c "$f" -o "$o" 2> "$o.log"; then
       sed 's/^/  | /' "$o.log"
       echo "FINDING purity.compile $f (x86_64 ELF)"
       bad=1

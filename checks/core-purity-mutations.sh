@@ -16,6 +16,15 @@
 #                                                               `__DATA,__const`, so no Mach-O finding)
 #   cross-file-call extern call of an xkq_core_ name defined in  purity.import  (Mach-O and ELF undefined);
 #                  another translation unit                     the unity root keeps every file self-contained
+#   entropy-call   extern getentropy call                       purity.import  (Mach-O and ELF undefined)
+#   clock-call     extern clock_gettime call                    purity.import  (Mach-O and ELF undefined)
+#   rdrand         x86-64 inline rdrand (empty function on      purity.opcode  (ELF only; the arm64 build
+#                  other targets)                               of the same file is an empty function)
+#   date-time-macro function returning __DATE__                 purity.compile (both: -Werror=date-time)
+#   seed-stored    struct with a field named by the bare        purity.seed-stored (source-seed layer; the
+#                  identifier seed, in a new core file          source-text rule of D-27)
+# Mutations run concurrently (min(4, hw.ncpu) jobs per batch, each in its own temp root) and their reports are
+# printed afterwards in table order, so the output is deterministic (plan 02-14 lane budget).
 # Prints `MUTATION NAME detected TOKENS` or `MUTATION NAME undetected ...`; any undetected or
 # wrong-token mutation exits 1 with `FAIL-REASON: mutations.undetected`.
 # `--control` runs one extra mutation `none` (a harmless const table) that claims the section token;
@@ -79,6 +88,33 @@ plant() {
         echo 'extern unsigned xkq_core_bus_cost(void);'
         echo 'unsigned purity_cross_call(void) { return xkq_core_bus_cost(); }'
       } > "$2" ;;
+    entropy-call)
+      {
+        echo 'extern int getentropy(void *buf, unsigned long n);'
+        echo 'int purity_plant_entropy(void *b) { return getentropy(b, 8ul); }'
+      } > "$2" ;;
+    clock-call)
+      {
+        echo 'extern int clock_gettime(int id, void *ts);'
+        echo 'int purity_plant_clock(void *ts) { return clock_gettime(1, ts); }'
+      } > "$2" ;;
+    rdrand)
+      {
+        echo '#if defined(__x86_64__)'
+        echo 'unsigned long purity_plant_rdrand(void) { unsigned long v; __asm__ volatile("rdrand %0" : "=r"(v)); return v; }'
+        echo '#else'
+        echo 'unsigned long purity_plant_rdrand(void) { return 0ul; }'
+        echo '#endif'
+      } > "$2" ;;
+    date-time-macro)
+      echo 'const char *purity_plant_stamp(void) { return __DATE__; }' > "$2" ;;
+    seed-stored)
+      {
+        echo 'struct purity_plant_state {'
+        echo '  unsigned long long seed;'
+        echo '};'
+        echo 'unsigned long long purity_plant_read(const struct purity_plant_state *p) { return p->seed; }'
+      } > "$2" ;;
     none)
       {
         echo 'static const unsigned char purity_none_table[4] = {1, 2, 3, 4};'
@@ -98,16 +134,25 @@ expect() {
     cycle-counter)  echo 'macho-opcodes:purity.opcode elf-opcodes:purity.opcode' ;;
     fn-table)       echo 'elf-sections:purity.section' ;;
     cross-file-call) echo 'macho-undefined:purity.import elf-undefined:purity.import' ;;
+    entropy-call)   echo 'macho-undefined:purity.import elf-undefined:purity.import' ;;
+    clock-call)     echo 'macho-undefined:purity.import elf-undefined:purity.import' ;;
+    rdrand)         echo 'elf-opcodes:purity.opcode' ;;
+    date-time-macro) echo 'macho-compile:purity.compile elf-compile:purity.compile' ;;
+    seed-stored)    echo 'source-seed:purity.seed-stored' ;;
     none)           echo 'macho-sections:purity.section' ;;
   esac
 }
 
 BAD=0
+# run_mutation NAME: runs one mutation in its own temp root and writes its report lines to
+# "$D/NAME/report.txt" (and an empty file "$D/NAME/bad" when undetected), so mutations can run
+# concurrently and still print in table order.
 run_mutation() {
-  local name=$1 pairs pair label tok root log rc missing="" tokens=""
+  local name=$1 pairs pair label tok root log rc missing="" tokens="" rep
   pairs=$(expect "$name")
   root="$D/$name/root"
   log="$D/$name/run.log"
+  rep="$D/$name/report.txt"
   mkdir -p "$root/c" "$D/$name/out" || exit 2
   cp -R "$ROOT/c/core" "$root/c/core" || exit 2
   plant "$name" "$root/c/core/purity_mutation_$(printf '%s' "$name" | tr -c 'A-Za-z0-9\n' '_').c"
@@ -123,20 +168,40 @@ run_mutation() {
     fi
   done
   if [ "$rc" = 1 ] && [ -z "$missing" ]; then
-    echo "MUTATION $name detected$tokens"
+    echo "MUTATION $name detected$tokens" > "$rep"
   else
-    echo "MUTATION $name undetected (core-purity exit $rc; expected finding(s) missing:${missing:- none}; log $log)"
-    grep -E 'FINDING|FAIL-REASON' "$log" | sed 's/^/  | /'
-    BAD=1
+    {
+      echo "MUTATION $name undetected (core-purity exit $rc; expected finding(s) missing:${missing:- none}; log $log)"
+      grep -E 'FINDING|FAIL-REASON' "$log" | sed 's/^/  | /'
+    } > "$rep"
+    : > "$D/$name/bad"
   fi
 }
 
-if [ "$CONTROL" = 1 ]; then
-  run_mutation none
-else
-  for m in import mutable-global thread-local float inline-asm cycle-counter fn-table cross-file-call; do
-    run_mutation "$m"
+# run_all NAME...: bounded concurrency (min(4, hw.ncpu) jobs, batches), reports in the given order.
+run_all() {
+  local ncpu jobs n=0 name
+  ncpu=$(sysctl -n hw.ncpu 2>/dev/null || echo 1)
+  case "$ncpu" in ''|*[!0-9]*) ncpu=1 ;; esac
+  jobs=4
+  [ "$ncpu" -ge "$jobs" ] || jobs=$ncpu
+  for name in "$@"; do
+    mkdir -p "$D/$name" || exit 2
+    run_mutation "$name" &
+    n=$((n + 1))
+    if [ "$n" -ge "$jobs" ]; then wait; n=0; fi
   done
+  wait
+  for name in "$@"; do
+    cat "$D/$name/report.txt" 2>/dev/null || { echo "MUTATION $name undetected (no report)"; : > "$D/$name/bad"; }
+    [ ! -f "$D/$name/bad" ] || BAD=1
+  done
+}
+
+if [ "$CONTROL" = 1 ]; then
+  run_all none
+else
+  run_all import mutable-global thread-local float inline-asm cycle-counter fn-table cross-file-call entropy-call clock-call rdrand date-time-macro seed-stored
 fi
 
 if [ "$BAD" != 0 ]; then

@@ -290,6 +290,33 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 - Purity plants (rows `core-purity-mutations`): `fn-table` (a const function-pointer table; only the ELF section
   layer sees it) and `cross-file-call` (an extern call of a core name defined elsewhere, which the unity root
   forbids) join the first six; each is detected on every format where it exists.
+- Run record and identity keys (plan 02-14, D-28): `xkq-core-tests record [--seed HEX16] [--fill HH]` powers the core
+  on with the canonical seed `0123456789abcdef` (`seed_source=fixed`) or the given one (`cli`) and prints plain
+  `key=value` lines: `seed`, `seed_source`, `power_on_policy`, `power_on_override` (`none`, or `fill:hh` when the
+  test-only `--fill` is given; the harness applies the fill to WRAM after power-on, the core has no such input),
+  `power_on.phase_v`, `power_on.phase_h`, `power_on.cpu_a|cpu_x|cpu_y|cpu_s|cpu_p`, `wram_fold_xor` and
+  `wram_fold_sum` (the `sync_policy` line joins them in plan 02-05). `core-tests` runs it once after every case passed
+  and prints its lines unprefixed, so `scripts/lib/identity.sh` reads them from the core-tests log into the identity
+  record as `core.seed`, `core.seed_source`, `core.power_on_policy`, `core.power_on_override` and `core.wram_fold_xor`;
+  `core.power_on_table_sha256` (`docs/power-on.tsv`) and `core.power_on_golden_sha256` (`fixtures/seed/golden-v1.tsv`)
+  are file hashes. Every one reads `missing` where no core-tests row ran (the identity-determinism mini lane).
+- `identity-validate` function `record_lint FILE` (plan 02-14): verdict `power-on-override` fails with
+  `identity.override-in-record` when `core.power_on_override` is anything but `none` or `missing`; verdict `seed-source`
+  fails with `identity.seed-source` when `seed_source` or `core.seed_source` is not one of `recording`, `fixed`, `cli`,
+  `missing` (host entropy is never a source). Every record_lint verdict accepts `missing`. `--control` first runs
+  `record_lint` on two planted records (`core.power_on_override=fill:ff`, `core.seed_source=host-entropy`) and requires
+  each token (else `identity.plant-undetected`, exit 1); its first failing token afterwards stays `identity.build-id`.
+- Purity layer `source-seed` (plan 02-14, D-27, `purity.seed-stored`): over `c/core/*.c|*.h|*.inc` except
+  `power_on.inc`, `l0_core.c` and `l0_core.h`, a non-comment line holding the whole word `seed` fails unless it names
+  `xkq_core_sys_power_on(`; the seed is consumed by power-on and stored nowhere. This is the one source-text rule of
+  core-purity (the others judge compiled objects). The opcode scan also flags `rdrand` and `rdseed` (objdump prints
+  `rdrandq`, so the pattern takes a size suffix) and both compile lines carry `-Werror=date-time`.
+- Purity plants added by plan 02-14 (rows `core-purity-mutations`): `entropy-call` (extern `getentropy`) and
+  `clock-call` (extern `clock_gettime`), each `purity.import` on both formats; `rdrand` (x86-64 inline asm, an empty
+  function elsewhere), `purity.opcode` on ELF only; `date-time-macro` (`__DATE__`), `purity.compile` on both formats;
+  `seed-stored` (a struct field named `seed`), `purity.seed-stored` from the `source-seed` layer. With 13 plants the
+  sequential row measured 34 s under load 19, so the plants now run concurrently with a bounded job count
+  (`min(4, hw.ncpu)`, batches, each in its own temp root; reports print in table order): 9 s under the same load.
 - Purity timeouts: with `c/core/sys.c` in the unity root `core-purity-mutations` compiles it once per plant; its
   measured time stays below half of its `timeout_s` (see the duration log for the lane totals), so no timeout was
   raised in plan 02-01.
@@ -323,3 +350,4 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | 02-01 | 2026-11-10 | 27/27 | 162.88 | 14.53 | loaded | 170 | checker-selftest 52s, identity-determinism 22s, core-purity-mutations 20s, check-rights 11s, rights-detectors 10s |
 | 02-15 | 2026-11-10 | 28/28 | 117.04 | 16.83 | loaded | 190 | identity-determinism 24s, checker-selftest 22s, core-purity-mutations 15s, check-rights 9s, consumer-ctest 5s |
 | 02-02 | 2026-11-10 | 29/29 | 98.00 | 10.01 | loaded | 200 | checker-selftest 24s, identity-determinism 14s, core-purity-mutations 11s, check-rights 8s, consumer-ctest 5s |
+| 02-14 | 2026-11-10 | 29/29 | 109.65 | 20.76 | loaded | 200 | checker-selftest 28s, identity-determinism 18s, core-purity-mutations 9s, check-rights 8s, consumer-ctest 6s |
