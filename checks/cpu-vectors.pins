@@ -9,3 +9,12 @@ mini.wildcards=17
 # mini.placeholders: WAI/STP placeholder cycles [null, null, "--------"]
 #   awk '{ n += gsub(/\[null, null, "--------"\]/, "&") } END { print n + 0 }' fixtures/cpu/mini-vectors.jsonl
 mini.placeholders=0
+# sample.tests: non-empty lines of fixtures/third-party/ssts-65816/sample.jsonl (the vendored SingleStepTests 65816 sample, G3)
+#   awk 'NF { n++ } END { print n }' fixtures/third-party/ssts-65816/sample.jsonl
+sample.tests=3060
+# sample.wildcards: cycles whose expected value is null (each asserted as NOMEM, never skipped), placeholders excluded
+#   awk '{ n += gsub(/[0-9], null, "/, "&") } END { print n }' fixtures/third-party/ssts-65816/sample.jsonl
+sample.wildcards=3598
+# sample.placeholders: WAI/STP placeholder cycles [null, null, "--------"]
+#   awk '{ n += gsub(/\[null, null, "--------"\]/, "&") } END { print n + 0 }' fixtures/third-party/ssts-65816/sample.jsonl
+sample.placeholders=24

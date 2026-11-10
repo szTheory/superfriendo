@@ -7,3 +7,5 @@
 op=42
 op=EA
 pinned.mini.unimplemented=20
+# sample: 3060 tests minus 12 each for opcodes EA and 42 (4 tests of the .e file plus 8 of the .n file) = 3036
+pinned.sample.unimplemented=3036

@@ -201,32 +201,54 @@ if [ "$L_RC" = 1 ] && [ "$(nlines "$(findings "$L_OUT")")" = 1 ] && printf '%s\n
   report_ok tiny ledger.unlisted
 else report_miss tiny "$L_OUT $OUT" "$L_RC/$RC"; fi
 
-tp_setup() {  # NAME: a committed text file fixtures/tp.txt, the license copy and a decision file
+tp_setup() {  # NAME [KIND]: a committed text file fixtures/tp.txt, the license copy and a decision file (KIND: approved|declined|shabad)
+  local kind=${2:-approved} dsha
   new_base "$1"
   printf 'third-party stand-in text\n' > "$R/fixtures/tp.txt"
   mkdir -p "$R/fixtures/licenses" "$R/docs/decisions"
   printf 'license text copy\n' > "$R/fixtures/licenses/MIT.txt"
-  printf 'decision record\n' > "$R/docs/decisions/ok.md"
+  dsha=$(ledger_sha256 "$R/fixtures/tp.txt")
+  [ "$kind" != shabad ] || dsha=$(rep b 64)
+  {
+    printf 'gate=G3\n'
+    if [ "$kind" = declined ]; then printf 'decision=declined\n'; else printf 'decision=approved\n'; fi
+    printf 'date=2026-11-10\nowner_reply=approve\n\n'
+    printf 'fixture=tp1 source_rev=%s sha256=%s\n' "$(rep a 40)" "$dsha"
+  } > "$R/docs/decisions/ok.md"
   g add -A >/dev/null 2>&1
   g commit -q -m files >/dev/null 2>&1
 }
 SHA40=$(rep a 40)
 
+# D-23: a third-party row passes only with every D-27 condition AND an approved decision file whose fixture line
+# binds the same id, source_rev and sha256 (docs/decisions/phase2-deviations.md DEV2-01).
 tp_setup tp-pending
 ledger_row tp1 fixtures/tp.txt "$R/fixtures/tp.txt" third-party committed https://example.invalid/x "$SHA40" MIT permitted pending
-expect_neg tp-pending ledger ledger.third-party-disabled 'd27-failed=approval '
+expect_neg tp-pending ledger ledger.third-party-unapproved 'd27-failed=approval '
 
 tp_setup tp-hash-only
 ledger_row tp1 fixtures/tp.txt "$R/fixtures/tp.txt" third-party committed https://example.invalid/x - unselected unknown pending
-expect_neg tp-hash-only ledger ledger.third-party-disabled 'd27-failed=approval,redistribution,license,source_rev ' 'hash is not permission'
+expect_neg tp-hash-only ledger ledger.third-party-unapproved 'd27-failed=approval,redistribution,license,source_rev ' 'hash is not permission'
 
-tp_setup tp-disabled
+tp_setup tp-approved
 ledger_row tp1 fixtures/tp.txt "$R/fixtures/tp.txt" third-party committed https://example.invalid/x "$SHA40" MIT permitted owner:docs/decisions/ok.md
-expect_neg tp-disabled ledger ledger.third-party-disabled 'd27-failed=none '
+expect_clean tp-approved ledger
 
 tp_setup tp-no-license-copy
 ledger_row tp1 fixtures/tp.txt "$R/fixtures/tp.txt" third-party committed https://example.invalid/x "$SHA40" Apache-2.0 permitted owner:docs/decisions/ok.md
-expect_neg tp-no-license-copy ledger ledger.third-party-disabled 'd27-failed=license '
+expect_neg tp-no-license-copy ledger ledger.third-party-unapproved 'd27-failed=license '
+
+tp_setup tp-decision-missing
+ledger_row tp1 fixtures/tp.txt "$R/fixtures/tp.txt" third-party committed https://example.invalid/x "$SHA40" MIT permitted owner:docs/decisions/absent.md
+expect_neg tp-decision-missing ledger ledger.third-party-unapproved 'd27-failed=approval ' 'binding=decision-missing '
+
+tp_setup tp-decision-declined declined
+ledger_row tp1 fixtures/tp.txt "$R/fixtures/tp.txt" third-party committed https://example.invalid/x "$SHA40" MIT permitted owner:docs/decisions/ok.md
+expect_neg tp-decision-declined ledger ledger.third-party-unapproved 'd27-failed=approval ' 'binding=decision-not-approved '
+
+tp_setup tp-decision-sha-mismatch shabad
+ledger_row tp1 fixtures/tp.txt "$R/fixtures/tp.txt" third-party committed https://example.invalid/x "$SHA40" MIT permitted owner:docs/decisions/ok.md
+expect_neg tp-decision-sha-mismatch ledger ledger.third-party-unapproved 'd27-failed=approval ' 'binding=sha-mismatch '
 
 # ================= ledger shape cases: duplicates rejected, identical hashes allowed and reported, order irrelevant
 dup_setup() {

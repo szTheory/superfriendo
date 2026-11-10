@@ -1,7 +1,7 @@
 # fixtures/LEDGER.tsv - the fixture ledger (D-25, FIX-01, FIX-02). TAB separated; the first non-comment line is the header; # lines are comments.
 # Enforced both ways by checks/check-ledger.sh: every binary and every file under fixtures/ needs a row, and every row must hash to its file (or to its regenerated output).
 # approval vocabulary: n-a-original stands for D-25 "n/a-original" (one token, no slash); owner:FILE names a committed decision file; pending blocks.
-# Third-party rows are disabled in Phase 1 by a constant in checks/check-ledger.sh (D-27). A matching hash or a ledger row is not permission to use or redistribute anything.
+# A third-party row passes only with an approved decision file bound to its id, source_rev and sha256 (D-23, docs/decisions/phase2-deviations.md DEV2-01). A matching hash or a ledger row is not permission to use or redistribute anything.
 # source_sha256 and build_cmd_sha256 are the two trailing columns D-17 needs for generated rows; they are - for committed rows.
 id	path	bytes	sha256	kind	origin	storage	source	source_rev	build_cmd	toolchain	license	redistribution	approval	source_sha256	build_cmd_sha256
 # D-17: diag-l0 is original, licence pending G10, no third-party bytes. D-25 vocabulary: license=unselected, redistribution=repo-internal.
@@ -13,3 +13,6 @@ l0-diag-l0	fixtures/l0/diag-l0.spec	4397	63ffe5f50b60b837e025c29765726ea01969a5a
 sha256	fixtures/sha256.vectors	971	bdd5a1db57b55536bdd88ccf1986d5896204f2a00303c47fb09c5e020251f9fb	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
 poweron-golden-v1	fixtures/seed/golden-v1.tsv	2079	50973fa5fb18b99db6c936f049d19a1c007647761fd58061aa975e70211704d6	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
 cpu-mini-vectors	fixtures/cpu/mini-vectors.jsonl	11373	0cf48d330da3ab8c14a5f97c6b21e778745b17b83d749526daa21ca14bb3e6e2	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
+# G3 (approved 2026-11-10): pinned SingleStepTests 65816 sample and manifest, MIT, bound to docs/decisions/G3-ssts65816.md by fixture id, source_rev and sha256.
+ssts65816-sample	fixtures/third-party/ssts-65816/sample.jsonl	1697124	395f4fd1d06d30573bacd31546040de87cf21463ca873a695b9aea278282cc18	fixture	third-party	committed	https://github.com/SingleStepTests/65816	307c63f5673c8c6b861c52f71ddb89212a227480	scripts/ssts65816-select.sh	-	MIT	permitted	owner:docs/decisions/G3-ssts65816.md	-	-
+ssts65816-manifest	fixtures/third-party/ssts-65816/MANIFEST.tsv	47467	327614da605317e54f3dc1273532e51dddbedb6662302ef85cad2b1915681759	fixture	third-party	committed	https://github.com/SingleStepTests/65816	307c63f5673c8c6b861c52f71ddb89212a227480	scripts/ssts65816-fetch.sh	-	MIT	permitted	owner:docs/decisions/G3-ssts65816.md	-	-

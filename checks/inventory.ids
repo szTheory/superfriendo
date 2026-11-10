@@ -45,3 +45,4 @@ power-on-golden
 cpu-tables-repro
 cpu-optable
 cpu-mini-vectors
+cpu-vectors-sample
