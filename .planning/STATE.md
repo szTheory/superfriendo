@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
 status: executing
-stopped_at: Completed 02-08-PLAN.md
-last_updated: "2026-11-10T16:29:03.063Z"
+stopped_at: Completed 02-09-PLAN.md
+last_updated: "2026-11-10T17:16:35.487Z"
 last_activity: 2026-11-10
 last_activity_desc: Phase 02 execution resumed (wave continue)
-state_head: 0e0f69bf4490037ec7afedf523ea71f4a89f56ba
+state_head: d8f3131898027a7a90452c71f6ad3fec9ccc0c27
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 33
-  completed_plans: 29
+  completed_plans: 30
   percent: 14
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-09)
 ## Current Position
 
 Phase: 02 (65C816 CPU and Bus Contract) — EXECUTING
-Plan: 3 of 16
+Plan: 4 of 16
 Status: Ready to execute
 Last activity: 2026-11-10 — Phase 02 execution resumed (wave continue)
 
@@ -58,6 +58,7 @@ Progress: [█░░░░░░░░░] 14%
 |------|----------|-------|-------|
 | Phase 02 P05 | 60min | 3 tasks | 18 files |
 | Phase 02 P08 | 41min | 3 tasks | 10 files |
+| Phase 02 P09 | 38min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -77,6 +78,8 @@ Recent decisions affecting current work:
 - [Phase 02]: The 32-record trace ring is observation storage; trace count and fold carry the whole-run trace identity.
 - [Phase 02]: Decimal ADC uses per-nibble adjustment; V uses the unadjusted top digit, while SBC C/V remain binary and N/Z use the adjusted result.
 - [Phase 02]: Emulation-mode RMW writes the original byte with WR and MLB but no VDA; native 16-bit RMW writes the high byte first.
+- [Phase 02]: JSL pushes PC+3 per WDC Table 5-7 group 4c and both pinned vector sets; RTL resumes at PC+4.
+- [Phase 02]: Pinned 7c/fc vectors require VDA target-byte reads; docs/cpu/recipes.tsv records the vector-backed override to the VPA transcription.
 
 ### Pending Todos
 
@@ -109,6 +112,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-10T16:29:02.988Z
-Stopped at: Completed 02-08-PLAN.md
+Last session: 2026-11-10T17:16:35.312Z
+Stopped at: Completed 02-09-PLAN.md
 Resume file: None
