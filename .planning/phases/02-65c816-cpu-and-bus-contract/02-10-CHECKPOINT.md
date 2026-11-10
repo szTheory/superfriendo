@@ -37,7 +37,7 @@ These are separate required evidence classes. Inspection found no duplicate setu
 
 ## Blocker and handoff
 
-The plan requires the lane to finish within its ceiling after the one idle remeasure, or for execution to stop and report its three slowest rows. Execution is stopped accordingly. The next actor is the parent orchestrator, which will decide whether a concrete, in-scope critical-path reduction can be made while preserving all controls and the concurrency bound. If no such change is supported, the plan remains incomplete and the owner receives the blocker. No third lane run, ceiling increase, control removal, concurrency expansion, or plan 02-16 work is authorized by this checkpoint.
+The plan requires the lane to finish within its ceiling after the one idle remeasure, or for execution to stop and report its three slowest rows. Execution is stopped accordingly. The parent orchestrator reviewed this checkpoint against Task 3 and the saved lane output; no concrete in-scope reduction was identified. The next actor is the owner. Recommendation: authorize a focused check-runner optimization pass beyond the current task file list, preserving all checks, current ceilings, and the four-job bound, with at most one new lane attempt after a concrete measured fix. This scope and renewed attempt have not been approved. The plan remains incomplete and autonomous execution is stopped. No third lane run, ceiling increase, control removal, concurrency expansion, or plan 02-16 work is authorized by this checkpoint.
 
 Task 3 edits remain in the working tree for review and continuation:
 
