@@ -11,6 +11,11 @@
 #                                                               error) and purity.float (ELF SSE)
 #   inline-asm     system-register / timestamp read in asm      purity.opcode  (mrs on arm64, rdtsc on x86_64)
 #   cycle-counter  __builtin_readcyclecounter call              purity.opcode  (both)
+#   fn-table       const array of function pointers called      purity.section (ELF only: the table needs
+#                  through it                                   relocations, `.data.rel.ro`; Mach-O allows
+#                                                               `__DATA,__const`, so no Mach-O finding)
+#   cross-file-call extern call of an xkq_core_ name defined in  purity.import  (Mach-O and ELF undefined);
+#                  another translation unit                     the unity root keeps every file self-contained
 # Prints `MUTATION NAME detected TOKENS` or `MUTATION NAME undetected ...`; any undetected or
 # wrong-token mutation exits 1 with `FAIL-REASON: mutations.undetected`.
 # `--control` runs one extra mutation `none` (a harmless const table) that claims the section token;
@@ -62,6 +67,18 @@ plant() {
       } > "$2" ;;
     cycle-counter)
       echo 'unsigned long purity_plant_cycles(void) { return (unsigned long)__builtin_readcyclecounter(); }' > "$2" ;;
+    fn-table)
+      {
+        echo 'static unsigned purity_fn_a(unsigned x) { return x + 1u; }'
+        echo 'static unsigned purity_fn_b(unsigned x) { return x + 2u; }'
+        echo 'unsigned (*const purity_fn_table[2])(unsigned) = {purity_fn_a, purity_fn_b};'
+        echo 'unsigned purity_fn_call(unsigned i, unsigned x) { return purity_fn_table[i & 1u](x); }'
+      } > "$2" ;;
+    cross-file-call)
+      {
+        echo 'extern unsigned xkq_core_bus_cost(void);'
+        echo 'unsigned purity_cross_call(void) { return xkq_core_bus_cost(); }'
+      } > "$2" ;;
     none)
       {
         echo 'static const unsigned char purity_none_table[4] = {1, 2, 3, 4};'
@@ -79,6 +96,8 @@ expect() {
     float)          echo 'macho-compile:purity.float-compile elf-float:purity.float' ;;
     inline-asm)     echo 'macho-opcodes:purity.opcode elf-opcodes:purity.opcode' ;;
     cycle-counter)  echo 'macho-opcodes:purity.opcode elf-opcodes:purity.opcode' ;;
+    fn-table)       echo 'elf-sections:purity.section' ;;
+    cross-file-call) echo 'macho-undefined:purity.import elf-undefined:purity.import' ;;
     none)           echo 'macho-sections:purity.section' ;;
   esac
 }
@@ -115,7 +134,7 @@ run_mutation() {
 if [ "$CONTROL" = 1 ]; then
   run_mutation none
 else
-  for m in import mutable-global thread-local float inline-asm cycle-counter; do
+  for m in import mutable-global thread-local float inline-asm cycle-counter fn-table cross-file-call; do
     run_mutation "$m"
   done
 fi

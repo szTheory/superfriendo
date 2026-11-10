@@ -226,3 +226,64 @@ No CI is configured and the CI host decision (G5) is open. When CI arrives:
   reports success, so either would let a check disappear without a failure.
 - CODEOWNERS and required-check configuration wait for G5.
 - Add a job only for a distinct recurring failure class, and read each run's critical path.
+
+## Phase 2 rows
+
+Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; later plans append their rows here).
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| core-tests | required | L0 | 180 | `coretest.inventory` | a bus, power-on, CPU or scheduler contract case fails, silently stops running, is skipped, or is added without being inventoried |
+
+- `core-tests` (`checks/core-tests.sh`) builds `xkq-core-tests` sanitized through `scripts/lib/coretests.sh`, runs
+  every listed case on its own, and diffs the executed names with `checks/core-tests.expected` (no auto-bless). Its
+  control plants one violation of each structural rule below in temp copies of `tests/core`, then appends one extra
+  name to the expected list and requires `coretest.inventory`. Other tokens: `coretest.core-recompiled`,
+  `coretest.unchecked-read`, `coretest.plant-undetected`, `coretest.build`, `coretest.crash`, and `coretest.CASE`
+  for a failing case (a pack invariant break reads `coretest.CASE pack-invariant addr=... pack=... reason=N`).
+- Option `XKQ_BUILD_TESTS` (CMake, default OFF): adds `tests/core` (`xkq-core-tests`, later `xkq-cpu-vectors`). The
+  test executables are never installed and never registered with CTest, and `checks/build-relocate.sh` does not set
+  the option, so the installed package is unchanged. Only `scripts/lib/coretests.sh` turns it on.
+- Helper `scripts/lib/coretests.sh` (`coretests_build`): configures and builds the test executables with ASan and
+  UBSan into `CHECK_OUT/core-tests-build`, skipping the build when its `.stamp` equals the run's tree hash, so every
+  row that needs the binaries can call it. A helper is not a check and carries no inventory row.
+- Checking read rule (`coretest.unchecked-read`): every bus read in `tests/core` goes through the one helper `rd()`,
+  which captures the four latches, makes the read and asserts that the undriven bits of the returned byte equal the
+  selected latch and that the reserved pack bits are clear. A direct call of the bus read anywhere else in
+  `tests/core` fails the row; case `bus.checked-read-fires` proves the checker reports a bad pack.
+- Structural rule `coretest.core-recompiled`: the tests link the shipped library and must not name a core source or
+  include a core part.
+- Purity plants (rows `core-purity-mutations`): `fn-table` (a const function-pointer table; only the ELF section
+  layer sees it) and `cross-file-call` (an extern call of a core name defined elsewhere, which the unity root
+  forbids) join the first six; each is detected on every format where it exists.
+- Purity timeouts: with `c/core/sys.c` in the unity root `core-purity-mutations` compiles it once per plant; its
+  measured time stays below half of its `timeout_s` (see the duration log for the lane totals), so no timeout was
+  raised in plan 02-01.
+
+### Lane budget
+
+`checks/lane-budget.tsv` lists, per Phase 2 plan in execution order, the idle and loaded wall-time ceilings of the
+required lane (ending at the phase budget of 150 s idle and 240 s loaded). `scripts/lane-budget.sh --plan ID` runs
+`scripts/check.sh --lane required` under `/usr/bin/time -p`, copies the output to `build/lane-budget/ID.log`, and
+prints `BUDGET plan=ID real=S load1=L ncpu=N mode=idle|loaded ceiling=S verdict=ok|over`. The idle ceiling applies
+when the 1-minute load average is below half of `hw.ncpu`, the loaded ceiling otherwise. It exits 0 only when the lane
+printed a `CHECK RESULT: PASS` line and the verdict is `ok`, 1 when the lane failed or the verdict is `over`, and 2
+for a plan without a budget row or a value that did not parse. A `real`, 1-minute load or `hw.ncpu` that does not
+parse prints `BUDGET-ERROR: real unparsed` (or `load1 unparsed`, `ncpu unparsed`), prints no `BUDGET` line and exits 2,
+so an unparsed value is never `verdict=ok`.
+
+The self-test options `--ceiling-s N`, `--from-log FILE` and `--uptime-from FILE` exist for the acceptance criteria of
+plan 02-01 (the gate is shown to bite with `--ceiling-s 1`, and unparsed values are shown to exit 2); a plan's lane gate
+never uses them.
+
+Over-budget rule: a single `over` verdict is re-measured once at idle (1-minute load below half of `hw.ncpu`) before
+anything else, because a noisy run under background load is not a lane regression. An `over` verdict that survives the
+re-measure is never only a note: the last task either brings the lane back under the ceiling without removing a
+control (for example running `core-mutants` mutants concurrently with a bounded job count, or removing a redundant
+rebuild of the test binaries) or stops the plan and reports the three slowest rows.
+
+### Lane duration log
+
+| plan | date | required rows | real s | load (1-min) | mode | ceiling s | slowest 5 |
+|------|------|---------------|--------|--------------|------|-----------|-----------|
+| 02-01 | 2026-11-10 | 27/27 | 162.88 | 14.53 | loaded | 170 | checker-selftest 52s, identity-determinism 22s, core-purity-mutations 20s, check-rights 11s, rights-detectors 10s |

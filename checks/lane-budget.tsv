@@ -1,0 +1,26 @@
+# checks/lane-budget.tsv - per-plan wall-time ceilings of the required lane (H8 made enforceable; checker W7).
+# Not an inventory row and never read by scripts/check.sh: scripts/lane-budget.sh reads it, and the last task of each
+# Phase 2 plan runs `scripts/lane-budget.sh --plan ID`, which times `scripts/check.sh --lane required` and compares the
+# measured real time with the plan's row. Rule: the idle ceiling applies when the 1-minute load average is below half of
+# `sysctl -n hw.ncpu`, the loaded ceiling otherwise. An over-budget run is re-measured once at idle (1-minute load below half
+# of hw.ncpu), because a single noisy `over` can come from background load; if the second verdict is still `over` the lane is
+# fixed (without removing a control) or the plan stops and reports. Ceilings only grow and end at the phase budget:
+# 150 s idle, 240 s loaded. Columns are TAB separated; 02-16 (the first local full-vector run and CPU fixes) sits between
+# 02-10 and 02-11 in execution order.
+plan	idle_s	loaded_s
+02-01	100	170
+02-15	115	190
+02-02	120	200
+02-14	120	200
+02-03	125	205
+02-04	130	210
+02-06	135	220
+02-12	135	220
+02-13	145	235
+02-07	145	235
+02-05	150	240
+02-08	150	240
+02-09	150	240
+02-10	150	240
+02-16	150	240
+02-11	150	240
