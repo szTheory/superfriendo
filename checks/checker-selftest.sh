@@ -31,7 +31,9 @@ add_row() {  # ID TMO CMD CONTROL_CMD CONTROL_REASON [LANE]
 }
 script() { printf '#!/bin/bash\n%s\n' "$2" > "$D/checks/$1.sh"; }  # NAME BODY
 cc() { echo "/bin/bash $D/checks/$1.sh"; }                          # command for a synthetic script
-NOCTL="no-control: synthetic row"
+NOCTL="no-control: synthetic row"   # only for rows in a lane that gates nothing (WR-04)
+SYNCTL="/bin/bash $T/syn-ctl.sh"      # the real control every synthetic required row uses
+printf '#!/bin/bash\necho "FAIL-REASON: syn.broken some detail"\nexit 1\n' > "$T/syn-ctl.sh"
 
 run_runner() { OUT_LAST=$("$RUNNER" --inventory "$D/inv.tsv" --checks-dir "$D/checks" --out "$D/out" --lane required 2>&1); RC_LAST=$?; }
 verdict() {  # NAME WANT_RC PATTERN [RC OUT]
@@ -54,8 +56,8 @@ case_all_pass() {  # WANT: the exit code the case expects (0; 1 in --control mod
   script ctl 'echo "FAIL-REASON: syn.broken some detail"; exit 1'
   add_row a 30 "$(cc ok)" "$(cc ctl)" syn.broken
   script ok2 'exit 0'
-  add_row b 30 "$(cc ok2)" "$NOCTL" -
-  run_case all-pass "$1" '^CHECK RESULT: PASS \(2/2 required, 1 controls, lane=required\) run='
+  add_row b 30 "$(cc ok2)" "$SYNCTL" syn.broken
+  run_case all-pass "$1" '^CHECK RESULT: PASS \(2/2 required, 2 controls, lane=required\) run='
 }
 
 if [ "${1:-}" = "--control" ]; then
@@ -73,28 +75,28 @@ TAB=$(printf '\t')
 verdict records-control-cols 0 "${TAB}a${TAB}PASS${TAB}0${TAB}-${TAB}[0-9]+${TAB}[0-9]+${TAB}PASS" 0 "$RES"
 
 begin_case missing-script
-add_row gone 30 "$(cc gone)" "$NOCTL" -
+add_row gone 30 "$(cc gone)" "$SYNCTL" syn.broken
 run_case missing-script 3 "$(rec_tok E_MISSING gone)"
 
 begin_case orphan
 script ok 'exit 0'
 script stray 'exit 0'
-add_row a 30 "$(cc ok)" "$NOCTL" -
+add_row a 30 "$(cc ok)" "$SYNCTL" syn.broken
 run_case orphan 3 "$(rec_tok E_ORPHAN stray.sh)"
 
 begin_case skip-77
 script s 'exit 77'
-add_row s 30 "$(cc s)" "$NOCTL" -
+add_row s 30 "$(cc s)" "$SYNCTL" syn.broken
 run_case skip-77 1 "$(row_tok E_SKIPPED)"
 
 begin_case skip-line
 script s 'echo SKIPPED; exit 0'
-add_row s 30 "$(cc s)" "$NOCTL" -
+add_row s 30 "$(cc s)" "$SYNCTL" syn.broken
 run_case skip-line 1 "$(row_tok E_SKIPPED)"
 
 begin_case sigterm
 script slow ": > \"$D/started\"; sleep 10"
-add_row slow 60 "$(cc slow)" "$NOCTL" -
+add_row slow 60 "$(cc slow)" "$SYNCTL" syn.broken
 "$RUNNER" --inventory "$D/inv.tsv" --checks-dir "$D/checks" --out "$D/out" --lane required > "$D/stdout" 2>&1 &
 PID=$!
 i=0; while [ ! -f "$D/started" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
@@ -109,23 +111,23 @@ verdict sigterm 143 '^INCOMPLETE run=' "$SRC" "$(cat "$D/stdout")"
 
 begin_case timeout
 script slow 'sleep 5'
-add_row slow 1 "$(cc slow)" "$NOCTL" -
+add_row slow 1 "$(cc slow)" "$SYNCTL" syn.broken
 run_case timeout 1 "$(row_tok E_TIMEOUT)"
 
 begin_case duplicate-id
 script ok 'exit 0'
-add_row same 30 "$(cc ok)" "$NOCTL" -
-add_row same 30 "$(cc ok)" "$NOCTL" -
+add_row same 30 "$(cc ok)" "$SYNCTL" syn.broken
+add_row same 30 "$(cc ok)" "$SYNCTL" syn.broken
 run_case duplicate-id 3 "$(rec_tok E_DUPLICATE same)"
 
 begin_case stale-record
 script st "printf 'OLD-RUN\\tstale\\tPASS\\t0\\t-\\t0\\t0\\tNONE\\n' >> \"\$CHECK_RESULTS\""
-add_row stale 30 "$(cc st)" "$NOCTL" -
+add_row stale 30 "$(cc st)" "$SYNCTL" syn.broken
 run_case stale-record 3 "$(rec_tok E_STALE stale)"
 
 begin_case extra-record
 script ex "printf '%s\\tghost\\tPASS\\t0\\t-\\t0\\t0\\tNONE\\n' \"\$CHECK_RUN_ID\" >> \"\$CHECK_RESULTS\""
-add_row real 30 "$(cc ex)" "$NOCTL" -
+add_row real 30 "$(cc ex)" "$SYNCTL" syn.broken
 run_case extra-record 3 "$(rec_tok E_UNLISTED ghost)"
 
 begin_case control-exit0
@@ -148,7 +150,7 @@ run_case control-wrong-reason 1 "$(row_tok E_CONTROL_WRONG_REASON)"
 
 begin_case env-failure
 script e 'echo "ENV: install the thing first" >&2; exit 2'
-add_row e 30 "$(cc e)" "$NOCTL" -
+add_row e 30 "$(cc e)" "$SYNCTL" syn.broken
 run_case env-failure 2 "$(row_tok E_ENV)"
 
 # `no-control:` with a blank reason is an inventory-lint error (Task 3); the runner still
@@ -158,19 +160,32 @@ script ok 'exit 0'
 add_row n 30 "$(cc ok)" "no-control:" -
 run_case no-control-blank 1 "$(row_tok E_CONTROL_MISSING)"
 
+# WR-04: a required row may not trade its negative control for a stated reason; a lane that
+# gates nothing may, and then the row passes with the control column NONE.
+begin_case no-control-required
+script ok 'exit 0'
+add_row n 30 "$(cc ok)" "$NOCTL" -
+run_case no-control-required 1 "$(row_tok E_CONTROL_MISSING)"
+
+begin_case no-control-scheduled
+script ok 'exit 0'
+add_row n 30 "$(cc ok)" "$NOCTL" - scheduled
+OUT_LAST=$("$RUNNER" --inventory "$D/inv.tsv" --checks-dir "$D/checks" --out "$D/out" --lane scheduled 2>&1); RC_LAST=$?
+verdict no-control-scheduled 0 '^CHECK RESULT: PASS \(1/1 required, 0 controls, lane=scheduled\)'
+
 begin_case crash
 script c 'exit 5'
-add_row c 30 "$(cc c)" "$NOCTL" -
+add_row c 30 "$(cc c)" "$SYNCTL" syn.broken
 run_case crash 1 "$(row_tok E_CRASH)"
 
 begin_case fail-token
 script f 'echo "FAIL-REASON: syn.bad detail"; exit 1'
-add_row f 30 "$(cc f)" "$NOCTL" -
+add_row f 30 "$(cc f)" "$SYNCTL" syn.broken
 run_case fail-token 1 "$(row_tok syn.bad)"
 
 begin_case lane-not-run
 script ok 'exit 0'
-add_row a 30 "$(cc ok)" "$NOCTL" -
+add_row a 30 "$(cc ok)" "$SYNCTL" syn.broken
 add_row later 30 - "$NOCTL" - planned
 run_case lane-not-run 0 '^NOT RUN BY THIS COMMAND \(lane=planned\): later \[selftest\]$'
 
@@ -181,7 +196,7 @@ run_case empty-lane 3 "$(rec_tok E_MISSING lane=required)"
 # CR-01: --out wipes only a directory this command created (sentinel), an empty one, or standalone residue (only work/).
 begin_case out-foreign-dir
 script ok 'exit 0'
-add_row a 30 "$(cc ok)" "$NOCTL" -
+add_row a 30 "$(cc ok)" "$SYNCTL" syn.broken
 mkdir -p "$D/out/sub"; echo precious > "$D/out/precious.txt"; echo nested > "$D/out/sub/n.txt"
 run_case out-foreign-dir 2 '^ENV: refusing to wipe .*not empty and not created by scripts/check\.sh'
 KEPT=missing
@@ -192,19 +207,19 @@ verdict out-foreign-dir-no-run 0 '^intact$' 0 "$KEPT"
 
 begin_case out-empty-dir
 script ok 'exit 0'
-add_row a 30 "$(cc ok)" "$NOCTL" -
+add_row a 30 "$(cc ok)" "$SYNCTL" syn.broken
 mkdir -p "$D/out"
 run_case out-empty-dir 0 '^CHECK RESULT: PASS \(1/1 required'
 
 begin_case out-standalone-residue
 script ok 'exit 0'
-add_row a 30 "$(cc ok)" "$NOCTL" -
+add_row a 30 "$(cc ok)" "$SYNCTL" syn.broken
 mkdir -p "$D/out/work"   # what a standalone check script leaves behind (no sentinel)
 run_case out-standalone-residue 0 '^CHECK RESULT: PASS \(1/1 required'
 
 begin_case out-rerun
 script ok 'exit 0'
-add_row a 30 "$(cc ok)" "$NOCTL" -
+add_row a 30 "$(cc ok)" "$SYNCTL" syn.broken
 run_case out-rerun-first 0 '^CHECK RESULT: PASS \(1/1 required'
 echo stale > "$D/out/stale.txt"
 run_case out-rerun-second 0 '^CHECK RESULT: PASS \(1/1 required'

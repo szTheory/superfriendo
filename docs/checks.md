@@ -88,7 +88,7 @@ header row and `#` comment lines:
 | rung | `L0` to `L6`, the evidence kind this check produces |
 | cmd | run as `/bin/bash -c "$cmd"` from the repo root; convention `/bin/bash checks/ID.sh [args]`; `-` only for planned and retired rows |
 | timeout_s | positive integer; the row is killed at this limit |
-| control_cmd | negative control, or `no-control: REASON` with a non-empty reason |
+| control_cmd | negative control; `no-control: REASON` (non-empty reason) only in lanes `scheduled`, `measured`, `owner-local`, `planned` and `retired`. A `required` row must have a real control |
 | control_reason | the token the control must report (a placeholder such as `-` for `no-control:` rows) |
 | why | one sentence naming the failure class the row catches |
 
@@ -206,7 +206,7 @@ results of the run to the exact source, build, fixture and profile (FND-04, D-23
 | E_CONTROL_PASSED | the control exited 0, like the passing check |
 | E_CONTROL_WRONG_EXIT | the control exited something other than 1 |
 | E_CONTROL_WRONG_REASON | the control exited 1 with a missing or different token |
-| E_CONTROL_MISSING | the row has no control and no `no-control: REASON` |
+| E_CONTROL_MISSING | the row has no control, or is a `required` row that declares `no-control:` |
 
 ## Self-test
 
