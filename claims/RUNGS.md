@@ -3,8 +3,9 @@
 A claim is one file `claims/ID.claim` in `key=value` form. It names a profile, a rung and
 a not-tested list, and it cites inventory checks (`checks/inventory.tsv`) as evidence.
 This file defines the rungs and the rules `checks/claim-check.sh` enforces. Nothing here
-is a statement about hardware: Phase 1 has no hardware profile, and the only claim is
-diagnostic-only at rung L0.
+is a statement about hardware. The Phase 1 harness claim is diagnostic-only at rung L0.
+Phase 2 adds L0 model-contract claims for the bus, power-on and scheduler, plus an L1
+component-only CPU vector claim. No hardware profile is confirmed.
 
 ## The rungs are evidence kinds
 
