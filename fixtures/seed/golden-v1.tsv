@@ -1,0 +1,45 @@
+# fixtures/seed/golden-v1.tsv - pinned power-on streams of policy poweron-v1 for three seeds (D-29).
+# policy=poweron-v1
+# derived-with=python3 3.14.4 scratch implementation of docs/power-on.md section Formulas; values were not read from a core or test run
+# cross-checked in the lane by tests/core/poweron_ref.c (core-tests case power.ref-crosscheck)
+# columns are TAB separated: seed (16 lowercase hex digits), field (a power-dump field name), value; folds: fold_xor = XOR of the little-endian u64 at WRAM bytes 8k..8k+7, fold_sum = sum of (i+1)*wram[i] mod 2^64
+seed	field	value
+0000000000000000	wram.first32	0e852200aa8df0dcf1e9a36ee51b349cf46edbaf3aa93f58644343d2eb974674
+0000000000000000	wram.last8	e17ef00b8dd77b96
+0000000000000000	wram.fold_xor	36f0286c5107de20
+0000000000000000	wram.fold_sum	000001002ff7fef7
+0000000000000000	cpu.a	06b9
+0000000000000000	cpu.x	05
+0000000000000000	cpu.y	3b
+0000000000000000	cpu.s	0156
+0000000000000000	cpu.p	f5
+0000000000000000	phase.phase0	102419
+0000000000000000	latch.cpu	a6
+0000000000000000	latch.ppu1	54
+0000000000000000	latch.ppu2	de
+0123456789abcdef	wram.first32	02b21d50e978d3a2c8a2f6358151f6d0deb775307586b51a1d1c58bc5d962f1f
+0123456789abcdef	wram.last8	4729a759c3358ef1
+0123456789abcdef	wram.fold_xor	e5262c35c99d63ea
+0123456789abcdef	wram.fold_sum	000000ff23ba76a4
+0123456789abcdef	cpu.a	01eb
+0123456789abcdef	cpu.x	b3
+0123456789abcdef	cpu.y	1d
+0123456789abcdef	cpu.s	013e
+0123456789abcdef	cpu.p	75
+0123456789abcdef	phase.phase0	258567
+0123456789abcdef	latch.cpu	6c
+0123456789abcdef	latch.ppu1	9c
+0123456789abcdef	latch.ppu2	9f
+ffffffffffffffff	wram.first32	8c661c85ce098d104291640b24878bb504b36aba1ecebfd04c8a7876a7a760a3
+ffffffffffffffff	wram.last8	19f8ec73cf0ec378
+ffffffffffffffff	wram.fold_xor	debe381b9328c473
+ffffffffffffffff	wram.fold_sum	000000ff45d89b4a
+ffffffffffffffff	cpu.a	8dce
+ffffffffffffffff	cpu.x	ff
+ffffffffffffffff	cpu.y	ec
+ffffffffffffffff	cpu.s	0175
+ffffffffffffffff	cpu.p	74
+ffffffffffffffff	phase.phase0	127343
+ffffffffffffffff	latch.cpu	0a
+ffffffffffffffff	latch.ppu1	3a
+ffffffffffffffff	latch.ppu2	bb

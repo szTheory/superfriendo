@@ -15,6 +15,7 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->stall_total = 0u;
   s->trace_count = 0u;
   s->trace_mark = 0u;
+  s->phase0 = 0u;
   s->flat_mode = 0u;
   s->flat_bytes = 0u;
   s->memsel = 0u;
@@ -24,6 +25,16 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->latch_ppu2 = 0u;
   s->latch_cpuint = 0u;
   s->trace_overflow = 0u;
+  s->c = 0u;
+  s->x = 0u;
+  s->y = 0u;
+  s->s = 0u;
+  s->d = 0u;
+  s->pc = 0u;
+  s->dbr = 0u;
+  s->pbr = 0u;
+  s->p = 0u;
+  s->e = 0u;
   s->pad0 = 0u;
   s->pad1 = 0u;
   s->pad2 = 0u;
@@ -55,3 +66,5 @@ void xkq_core_debug_set_latch(xkq_core_sys *s, uint32_t owner, uint32_t value) {
 void xkq_core_debug_trace_mark(xkq_core_sys *s) {
   s->trace_mark = s->trace_count;
 }
+
+#include "power_on.inc"

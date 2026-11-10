@@ -110,6 +110,7 @@ typedef struct xkq_core_sys {
   uint64_t stall_total; /* sum of every stall */
   uint64_t trace_count; /* records appended since init */
   uint64_t trace_mark;  /* trace_count when the harness last drained */
+  uint64_t phase0;      /* power-on phase in master clocks, 0..357367; stored, never added to clock (poweron-v1) */
   /* modes and bus registers */
   uint32_t flat_mode;   /* 1 only after a successful xkq_core_debug_set_flat */
   uint32_t flat_bytes;  /* 16777216 in flat mode, else 0 */
@@ -120,6 +121,17 @@ typedef struct xkq_core_sys {
   uint32_t latch_ppu2;
   uint32_t latch_cpuint; /* reserved: never written by the core in Phase 2 */
   uint32_t trace_overflow; /* sticky: 1 once more than 32 records were appended since a mark */
+  /* CPU architectural registers (written by power-on; the CPU step of a later plan owns them) */
+  uint32_t c;   /* accumulator, 16 bits */
+  uint32_t x;   /* index X, 16 bits */
+  uint32_t y;   /* index Y, 16 bits */
+  uint32_t s;   /* stack pointer, 16 bits */
+  uint32_t d;   /* direct page, 16 bits */
+  uint32_t pc;  /* program counter, 16 bits */
+  uint32_t dbr; /* data bank */
+  uint32_t pbr; /* program bank */
+  uint32_t p;   /* status byte (N V M X D I Z C) */
+  uint32_t e;   /* emulation flag, 0 or 1 */
   uint32_t pad0;
   uint32_t pad1;
   uint32_t pad2;
@@ -133,6 +145,12 @@ _Static_assert(sizeof(xkq_core_trace) == 24, "trace records are 24 bytes (D-12)"
 
 /* Write every field of the state (a powered-down machine, flat mode off, no hold, empty trace). */
 void xkq_core_sys_init(xkq_core_sys *s);
+
+/* Power-on from a 64-bit value the host supplies (policy poweron-v1, docs/power-on.md): runs init, then
+ * derives WRAM, the undefined CPU register bits, the power-on phase and the CPU/PPU1/PPU2 latches from it
+ * and writes every documented-known value. Nothing derived from it is kept except those outputs; clock and
+ * accesses stay 0 for every value. */
+void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed);
 
 /* The boundary. addr24 is masked to 24 bits. Time advances here and nowhere else (D-10). */
 uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins);
