@@ -196,5 +196,9 @@ applies to (group 22j prints it correctly at cycle 3); the recipe attaches it to
 - The pinned sample of third-party single-step vectors (gate G3, plans 02-08 onward) is the only independent check of
   the tables and carries the rights and identity limits recorded with it; the scheduled full set is a later lane. The
   vectors, not the datasheet, win a disagreement, with a recorded note in the TSV.
+- Decimal ADC/SBC follows research assumption A2: the literature source is cited from memory, and the per-nibble rule is
+  vector-verified for immediate modes, including the selected invalid-digit cases. This is not a hardware capture. The
+  sample has no 16-bit ADC/SBC zero-result case, so `cpu.hand-adc-16bit-zero` supplies the missing binary `$FFFF + 1`
+  check for A, Z and C.
 - What none of this establishes: no 5A22 interrupt delays, no speed classes beyond the bus contract, no memory
   mapping, no DMA or refresh behaviour, and nothing about hardware beyond what the datasheet and the vectors state.

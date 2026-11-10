@@ -401,3 +401,10 @@ Reconciliation (plan 02-07, vectors 9011 to 9015): the five loads of this group 
 
 - Final: PC $9002, S $1FF0, P $B8, A $429F, X $0011, Y $0022, DBR $00, D $0000, PBR $00, E 0.
 - D = 1, C = 1 (no borrow). Low digit: 0 - 11 - 0 = -11 < 0, so (-11 - 6) AND 15 = 15 ($F) with a borrow; high digit: 0 - 0 - 1 = -1 < 0, so (-1 - 6) AND 15 = 9 with a borrow. Result $9F. C and V come from the binary subtraction $00 - $0B (a borrow: C = 0; no signed overflow: V = 0); N and Z from the final result: N = 1, Z = 0. P $39 becomes $B8. Uncertainty: the rule is the one verified on valid and invalid digits of the sample; the per-digit result for an invalid digit is the check of this vector.
+
+### Plan 02-08 reconciliation
+
+Vectors 9017 and 9018 confirm the emulation-mode RMW sequence: the modify cycle writes the original byte with write and
+MLB asserted and VDA clear, then the final cycle writes the changed byte with VDA. 9023 confirms decimal ADC `$19 + $01`
+produces `$20` with no carry; 9024 confirms decimal SBC `$00 - $0B` produces `$9F`, with C and V taken from the binary
+subtraction and N/Z from the adjusted result. These four JSONL records and their ledger hash are unchanged.

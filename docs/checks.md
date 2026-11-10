@@ -387,6 +387,9 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   = 2,112, and 948 sample tests pass; the mini set pins 9 = 24 minus the 15 mini vectors of the 79 listed opcodes, 9011 to 9015
   among them). Plan 02-07 added 67 opcodes (loads, stores, register transfers, register increments); the full 5,080,400-test set
   gives `pass=1580000` (the scheduled `cpu-vectors-full` row, run once by hand while implementing).
+  Plan 02-08 adds 30 ADC/SBC opcodes: the live ratchet now has 214 opcodes, `pinned.sample.unimplemented=492`
+  (`pass=2568`) and `pinned.mini.unimplemented=5` (`pass=19`). Its immediate-mode decimal arithmetic is checked against
+  the sample and mini vectors; the 16-bit zero-result case is an independent hand test because it is absent from the sample.
   The control adds 1 modulo 65536 to the final `a` of the first test whose opcode is listed in the ratchet and must
   fail with `cpu.vector-mismatch`. The vectors prove instruction semantics on a flat 16 MB bus only: not SNES bus
   timing, open bus, interrupts or WAI/STP, and they are one author's emulator model rather than hardware captures.
