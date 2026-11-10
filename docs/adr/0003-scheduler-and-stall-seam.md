@@ -1,0 +1,136 @@
+# ADR 0003: Scheduler and stall seam
+
+## Status
+
+Accepted 2026-11-10. Autonomous default (not an owner decision); its reversal cost rises after Phase 3.
+
+## Criterion
+
+From D-11 and D-13 through D-17, COR-07, CPU-03 and ROADMAP SC5: give the CPU, future timing components and a second bus master one deterministic time contract. The decision must be testable in the same C core before a PPU, DMA engine or coprocessor exists, preserve the pure bus boundary in ADR 0002, and state what the tests do and do not prove.
+
+## Evidence summary
+
+- The master-clock costs and bus effect boundary follow [ANOMIE's SNES timing notes], fullsnes' “SNES Timings” and “CPU Clock Cycles”, and snes.nesdev.org “Timing” and “DMA registers”. ADR 0002 records their disagreement about `$4000-$41FF` and the selected 12-clock model.
+- The scheduler model follows the component-local clocks and just-in-time synchronization described by near's “Cooperative Threading” and nesdev's “Catch-up”. ares is used as structural context only. No other emulator's timing values or API are adopted as evidence for this core.
+- The machine tests use original 65C816 byte programs, an original deterministic probe device, an injected hold, field-wise serialized state, trace count/fold and SHA-256. The fixtures prove internal consistency and mutation sensitivity; they are not hardware captures or a hardware-accuracy claim.
+
+## Decision
+
+Use a hybrid scheduler: the CPU is the only free-running driver, and its quantum is instruction-atomic (one MVN/MVP byte iteration when those opcodes are implemented). Every access still passes through the bus boundary. Components with state catch up only at named synchronization points; counters and event conditions that are pure functions of the master clock are evaluated analytically.
+
+The shipped default is `LAZY`. `EAGER_ACCESS` is a reference policy on the same core. The debug API may set the policy only before the first access. A single monotone hold delays the next bus-cycle start, so another master can use the seam without adding function pointers or a second machine implementation. The existing core run loop, WAI/STP behavior, probe and interrupt sampling hook are the Phase 2 slice of this contract.
+
+## Rules
+
+### Quantum and invariants
+
+One CPU instruction is the scheduling quantum. MVN/MVP runs one byte iteration per quantum so an event or interrupt can be serviced between bytes; interrupt entry is a bounded CPU sequence. WAI advances in 6-clock idle cycles while no line wakes it. STP consumes no further bus cycles and moves the clock directly to the requested target. The CPU remains instruction-atomic: callers cannot return in the middle of an instruction.
+
+The scheduler preserves four invariants: **I1**, master time never decreases; **I2**, at a quantum boundary each lazy component's clock is no later than the CPU clock; **I3**, an event due at or before an observation time has been serviced before that observation; **I4**, catch-up is associative, so `catch_up(a); catch_up(b)` has the same state as `catch_up(b)` for `a <= b`, and catching up to the current clock is a no-op. In Phase 2, I2-I4 are extension rules for components; the probe and equivalence tests exercise the catch-up boundary that exists now.
+
+### Component rule
+
+A component's `catch_up(t)` reads only its own state, analytic timeline functions, and timestamped history owned by other components with entries at or before `t`. It never reads another component's current mutable state. This keeps update order explicit and gives the equivalence harness a concrete hidden-coupling failure to detect.
+
+### Sync points
+
+`t_eff` means the access effect time in “Time and guard”. Phase tags say when the contract is hooked or implemented; `-` means no Phase 2 case is required for that row.
+
+| Id | Trigger | Needs | Phase | Phase 2 cases |
+|---|---|---|---|---|
+| S01 | CPU access to `$2100-$213F` | Catch PPU up to `t_eff` before applying the access; timestamp writes and return driven bits with the proper PPU latch | P3 | - |
+| S02 | `$2137`, `$213C/$213D`, `$213F` read; `$4201` bit 7 falls | Evaluate the exact beam dot analytically, including short/long lines and latch time `t_eff` | P3 | - |
+| S03 | `$2140-$217F` APU access | Catch SMP/DSP up to `t_eff`; preserve the two one-way latch pairs and same-cycle read/write behavior | stub-P3 | - |
+| S04 | `$4200` or `$4207-$420A` write | Re-arm IRQ/NMI events and apply the `$4200.7` NMI-line rule | P3 | - |
+| S05 | `$4210/$4211` acknowledge or `$4212` read | Evaluate blanking and joypad-busy from beam position; re-arm acknowledged events | P3 | - |
+| S06 | `$4016/$4017` manual joypad or `$4218-$421F` read | Evaluate queued input at the access time; use the 12-clock port cost | P3 | - |
+| S07 | `$4214-$4217` multiply/divide access | Track result-ready time and per-CPU-cycle progress | P3-P4 | - |
+| S08 | `$420B` write | Arm DMA for the next access boundary and align it to the absolute 8-clock grid | P3 | - |
+| S09 | DMA byte unit | Account for per-byte/channel overhead and service events between byte units; realign at completion | P3 | - |
+| S10 | `$420C` write; HDMA init and per-line start | Re-arm the horizon; HDMA waits for the current CPU cycle, outranks DMA and may pause it | P6 | - |
+| S11 | DRAM refresh window | Apply the 40-clock hold using absolute-clock modulo 8 and per-line phase | P3 | - |
+| S12 | Auto-joypad window | Track the V/H start, 4224-clock busy window and 256-multiple rule | P3 | - |
+| S13 | Instruction interrupt sample | Sample timestamped IRQ/NMI lines at the prior instruction's final-cycle poll clock | hook-P2 | `sched.poll-sample` |
+| S14 | WAI or STP | WAI idles or wakes at the defined boundary; STP runs to target without bus cycles | P2 | `sched.wai-idle, sched.wai-wake-i1, sched.stp-halt, sched.hold-during-wai` |
+| S15 | Line or frame boundary | Advance line/field/frame counters and settle renderers at the boundary | P3 | - |
+| S16 | End of advance or read API | Settle every state-carrying component to the final CPU clock | P2 | `sched.settle-end-of-run` |
+| S17 | Every bus access | Update the data-bus latch inside the shared bus boundary; DMA/HDMA must use the same boundary | P2 | `bus.latch-owners, bus.pack-invariant` |
+| S18 | Cartridge resource shared with another master | Catch the master up to `t_eff`, then apply the hold fixpoint | seam-P2 | `sched.stall-a, sched.stall-b, sched.stall-c, sched.inject-mid-instruction` |
+
+The S01-S18 list is the implementation checklist. A Phase 3 device adds its own case at each implemented row; an unlisted point may run ahead only when it cannot affect an observation.
+
+### Per-access cost
+
+The bus boundary supplies the CPU-cycle cost; devices do not select it. The Phase 2 CPU and internal-cycle contract is:
+
+| Access | Cost (master clocks) |
+|---|---:|
+| CPU internal or NOMEM cycle | 6 |
+| `$00-$3F/$80-$BF:$0000-$1FFF` WRAM mirror | 8 |
+| `$2000-$3FFF` | 6 |
+| `$4000-$41FF` | 12 |
+| `$4200-$5FFF` | 6 |
+| `$6000-$7FFF` | 8 |
+| `$00-$3F:$8000-$FFFF`, `$40-$7D`, `$7E-$7F` | 8 |
+| `$80-$BF:$8000-$FFFF` or `$C0-$FF` | 6 with MEMSEL bit 0 set, otherwise 8 |
+| DMA byte unit | 8 |
+
+These values follow ANOMIE's “SNES timing” map and fullsnes' “CPU Clock Cycles”; snes.nesdev.org “Timing” and “DMA registers” are the cross-check. The sources disagree about `$4000-$41FF`: snes.nesdev.org lists 12 only for the two joypad ports, while ANOMIE and fullsnes support the whole window. The core keeps the 12-clock window from ADR 0002; unused addresses in that range remain untested. MEMSEL is bit 0 of `$420D`, effective on the next access. The independent speed oracle checks the implemented address/cost map.
+
+### Time and guard
+
+The core clock is an unsigned 64-bit count of master clocks since power-on. It is monotone; access counts and `phase0` are separate. `phase0` is an offset into a future beam function and is never added to `clock`. All clock differences are taken only after an unsigned ordering check. A target greater than `2^62` is refused before changing state; the guard leaves room for bounded access costs and future byte-unit work.
+
+For an access beginning at `start` with cost `cost`, its effect time is `t_eff = start + cost` (D-10). `EFFECT_OFFSET` names the future profile parameter that can move a device effect inside this window. Phase 2 leaves it at the end of the access. Phase 3 calibrates it only when a device with effect timing that matters is present. Tests use absolute clocks when seed-independent and phase-relative assertions where phase affects the expectation.
+
+### Sync policies and test-only stepping
+
+`LAZY` (0) catches a component up at its named synchronization points and is the default. `EAGER_ACCESS` (1) additionally catches every component up after every bus access to the resulting clock. `EAGER_TICK` is deferred until Phase 3 needs a cycle-stepped component reference. `xkq_core_debug_set_sync_policy` is a test/debug API, not a facade option, and refuses changes after the first access.
+
+The original probe device is mapped at `$00:5F00`, owns its clock, a 16-bit Galois LFSR and a divider, and catches up in periods of `divider * 8`. Reads at offsets 0 and 1 return the LFSR bytes; a write at offset 0 changes the divider. `sched.equiv-p1`, `sched.equiv-p2` and `sched.equiv-p3` run CPU-only, probe, and injected-stall programs under both policies and target chunks `{whole, 1, 7, 1364}` through clock 20,000. Each run must match serialized state, trace count/fold and SHA-256. The `sched-skip-pre-write-sync` mutant must be caught by P2. This proves consistency across the two implemented policies, not equivalence to physical hardware; PPU and SMP rows extend the same harness when those components exist.
+
+### Hold and fixpoint
+
+`hold_until` is monotone: `xkq_core_bus_hold` grows it only when the requested time is later than both the current clock and current hold. The owner changes only with a growing hold. A hold changes time only; it does not change an address, value or latch. Each access starts at `max(clock, hold_until)`, adds the difference to `stall_total`, performs its cycle and advances to `start + cost`. The master computes its own resume alignment before asking for a hold.
+
+Phase 2 has one hold slot and a one-shot access-ordinal injector reachable through the debug API. A future master may catch up or add a due event while the boundary is settling; the scheduler repeats the hold/event checks to a fixed point before allowing the access. This loop must have an explicit bound and fail closed if it cannot converge. Overlapping requests merge by maximum time, not by summing durations.
+
+### Interrupt sampling
+
+IRQ and NMI hooks store absolute assertion times. At an instruction boundary, the Phase 2 poll samples the previous instruction's final-cycle start: NMI wins, IRQ is pending only when I is clear, and I is the value committed by the previous instruction. A due interrupt sets its pending bit and returns the existing unimplemented-entry fault until the entry sequence lands in plan 02-10. WAI wakes when either line is asserted at or before its idle-step start; with I set it resumes at the following instruction without vectoring.
+
+The sample point is an explicit Phase 2 assumption derived from the cited timing descriptions; it has no independent hardware oracle yet. The one-clock IRQ boundary case checks only that the implementation follows this recorded hook rule. Interrupt-entry timing, DMA deferral and the precise I visibility for every instruction remain Phase 3/plan 02-10 work.
+
+### Serialization
+
+`xkq_core_sys_write_state` writes exactly `XKQ_SYS_STATE_BYTES` (131,296 bytes) field by field in little-endian order: 128 KiB WRAM, eight 64-bit time/phase fields, the 80-byte CPU state, and twenty 32-bit machine fields, including explicit padding. It does not copy struct padding. Compile-time assertions keep `sizeof(xkq_core_sys)` aligned for the flat-memory tail.
+
+The trace ring, `trace_count`, `trace_mark`, sticky overflow flag and `trace_fold` are observations, not serialized machine state. `sync_policy` is also excluded because it selects a reference execution strategy, not a machine input. Equivalence compares trace count and fold separately from the serialized bytes and digest. State loading is deferred; no pointers, stacks or host resources enter machine state.
+
+### Provisional facade advance contract
+
+The Phase 3 facade candidate is `xkq_advance(m, units, out)`: add `units` to the absolute target, run instruction-atomic quanta until the CPU clock reaches or passes it, then settle components to the resulting clock. Report actual progress from the clock; overshoot by one quantum is expected and is not an error. Splitting the same target interval into chunks must yield the same settled machine state.
+
+For SNES profiles, the provisional per-call range is `1..2^22` master clocks; Phase 3 may lower it with a reason. Events and input use absolute master-clock timestamps. Before an advance, the driver queues every event with `at <= next target`. Phase 2 does not wire this candidate into the installed facade, choose frame-advance syntax, or confirm a hardware profile.
+
+### Rejected alternatives and revisit triggers
+
+- **Lockstep as the product:** rejected as the default because per-access or per-master-clock work is unnecessary for the initial product path. `EAGER_ACCESS` retains a same-core reference mode.
+- **libco-style cooperative threads:** rejected because stack-resident state makes deterministic snapshots and replay harder, adds platform assembly, and has no verified WebAssembly port.
+- **Resumable micro-step CPU:** deferred, not ruled out. It can return between accesses and may be needed for a second driver that changes shared memory during an instruction; it would require a CPU execution rewrite.
+- **Per-opcode cycle table with lazy PPU catch-up:** rejected because a fixed opcode total cannot describe MEMSEL, access-level holds, DMA or refresh timing inside an instruction.
+
+Revisit the quantum if a coprocessor requires two drivers interleaved within one instruction, a Phase 3 diagnostic needs sub-access resolution the analytic model cannot provide, a component cannot satisfy I4, measured sync counts show a throughput cliff, or a native/WebAssembly digest divergence is traced to scheduling. Do not infer that any rejected approach is impossible; these are current defaults with explicit triggers.
+
+## Deviations
+
+This ADR records autonomous defaults, not owner approval. Relative to the earlier scheduler research proposal, Phase 2 ships `EAGER_ACCESS` but defers `EAGER_TICK` until a real component needs it; keeps a 32-record observation ring with a full trace count/fold rather than treating the ring as the trace identity; and provides interrupt-line timestamps and a poll hook while deferring entry timing. The facade advance contract stays provisional until Phase 3 wires and tests a consumer. Each is bounded to missing components or a boundary not yet implemented; no hardware timing claim is added.
+
+## Consequences
+
+- Future PPU, SMP, DMA, refresh and HDMA code must document which sync rows it implements and add cases for those rows.
+- The access boundary, monotone hold and component rule give later master code one place to account for time and expose ordering mistakes.
+- The L0 checks demonstrate self-consistency and regression detection. They do not prove a named SNES region, cartridge or peripheral profile is accurate.
+- The remaining risk is that the probe exercises only one original device and cannot prove every future component satisfies I4. Extend the equivalence tests and compare supported profiles against suitable diagnostics before making accuracy claims.
+
+See [ADR 0002](0002-bus-contract.md) for the bus pack, latch ownership and per-access contract.
