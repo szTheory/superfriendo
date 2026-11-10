@@ -59,10 +59,11 @@
 #   bus-ignore-hold and bus-hold-changes-latch (no hold in flat mode), bus-alias-ppu1-cpu, bus-driven-ff-unmapped (flat reads return
 #   the flat byte), poweron-skip-wram-byte, cpu-silent-unimplemented (no unlisted opcode runs) and cpu-emx-leak (pins_emx is not
 #   read) do not fail it; bus-drop-emx does not either, because the case masks the pin byte with $8F and bits 4-6 carry e/m/x.
-#   Every existing set is therefore unchanged. The new rows are waiting for a decision, see the PENDING block below.
-# DECIDED (orchestrator, autonomous default DEV2-M1 in docs/decisions/phase2-deviations.md): the D-25 cap of about 12 counts MUTANTS; the
-#   `none` row is a control that proves the runner can report a survivor and is not counted. The three CPU rows below are therefore enabled:
-#   13 mutants plus the `none` control after plan 02-07 (cpu-abs-operand-order), 14 after plan 02-05 (skip-pre-write-sync): that is the ceiling, because `core-mutants` runs all of them in about 2 s. Any further mutant needs a new ruling.
+#   Every existing set is therefore unchanged. The new rows are resolved by the DEV2 rulings below.
+# DECIDED (orchestrator, DEV2-M1 then DEV2-M2 in docs/decisions/phase2-deviations.md): the `none` row is a control and is not counted.
+#   DEV2-M1 set an initial ceiling of 12 mutants; DEV2-M2 widened the Phase 2 ceiling to 14 mutants plus `none`, including
+#   cpu-abs-operand-order (plan 02-07) and sched-skip-pre-write-sync (plan 02-05). This table has 14 mutants; any further row
+#   needs a new ruling.
 #   cpu-sec-flag-invert: SEC stores C = 0 instead of 1. Derived by hand: only cpu.hand-flag-ops runs SEC (its first iteration); every
 #     SEC test of the mini file (1) and of the sample (12) expects C = 1 and sees 0.
 #   cpu-nop-extra-io: NOP (not WDM) emits a second internal cycle. Derived by hand: the cases that run a NOP and count its records
@@ -98,11 +99,17 @@
 #     third has M = X = 0 and shows no e/m/x bit, but the set is a union). cpu.hand-txs-emulation, cpu.hand-tcd-16bit,
 #     cpu.hand-x1-transfer-zero-high and bus.cpu-open-bus-lda compare no pin byte (the last masks the address with $FFFFFF).
 #   cpu-emx-leak, cpu-silent-unimplemented: unchanged. No new case reads pins_emx after the step, and no new case executes an
-#     unimplemented opcode (INC/DEC memory forms fault through cpu_fault_unimplemented, not through the mutated line).
+#     unimplemented opcode. At plan 02-12, INC/DEC memory forms were unimplemented; plan 02-08 now covers implemented INC absolute.
 #   cpu-sec-flag-invert, cpu-nop-extra-io, cpu-rep-operand-addr, none: unchanged; mini and sample sets unchanged (the 67 new
 #     opcodes are not SEC, NOP, WDM, REP or SEP).
-#   The mutant `cpu-abs-operand-order` that 02-07-PLAN.md Task 3 asks for is NOT in this table: it would be the 13th mutant, and the cap
-#     ruling DEV2-M1 (12 mutants plus the none control) stands until the orchestrator rules; see the 02-07 summary.
+#   The planned cpu-abs-operand-order mutant is present below under DEV2-M2; no additional mutant is introduced by plan 02-08.
+# Plan 02-08 re-derivation (D-25): the eight new decimal/ALU/RMW cases were checked against every row by hand. They execute flat
+#   CPU steps and assert result registers, flags, RAM, or bus records; none sets a hold, uses an unmapped bus row, compares absolute
+#   clocks, executes NOP/SEC/REP, or decodes an absolute-indexed operand. Only bus-drop-emx gains a case: the emulation-mode RMW
+#   case uses G1C to compare the complete pin byte, including E/M/X and MLB; native 16-bit RMW has E/M/X clear and cannot distinguish
+#   the mutant. Other new cases do not inspect pin bytes or pins_emx.
+#   The added ADC/SBC opcodes also add vector runs, but no existing mutant targets their arithmetic. The SEC/NOP/REP mutants still
+#   target only their own opcodes, and cpu-abs-operand-order still targets indexed-address forms.
 id	file	old	new	expect
 bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect,sched.stall-a,sched.stall-b,sched.inject-mid-instruction,sched.hold-during-wai
@@ -111,11 +118,11 @@ bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only
 bus-hold-changes-latch	c/core/bus.inc	    s->hold_owner = owner;	    s->hold_owner = owner; s->latch_cpu = owner;	core=bus.hold-no-latch-effect
 sched-skip-pre-write-sync	c/core/bus.inc	    sched_access_start(s, a, start);	    if (s->sync_policy != 0u) sched_access_start(s, a, start);	core=sched.equiv-p2
 poweron-skip-wram-byte	c/core/power_on.inc	  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {	  for (i = 0u; i < XKQ_WRAM_BYTES - 1u; i++) {	core=power.ref-crosscheck
-bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,cpu.hand-pins-pre-instruction,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot,cpu.unimplemented-fault
+bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,cpu.hand-pins-pre-instruction,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot,cpu.unimplemented-fault,cpu.hand-rmw-e1-dummy-write
 cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snapshot(s);  return status;	core=bus.trace-record,cpu.hand-reset-registers,cpu.unimplemented-fault
 cpu-silent-unimplemented	c/core/cpu_exec.inc	      s->fault = XKQ_FAULT_UNIMPLEMENTED;	      s->fault = 0u;	core=cpu.unimplemented-fault
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-
 cpu-sec-flag-invert	c/core/cpu_exec.inc	      case XKQ_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;	      case XKQ_MN_SEC: cpu_op_flags(s, 0x01u, 0u); break;	core=cpu.hand-flag-ops;mini=ops:38;sample=ops:38
 cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == XKQ_MN_NOP) (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.pins-snapshot,cpu.recipe-shape,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction;mini=ops:ea;sample=ops:ea
 cpu-rep-operand-addr	c/core/cpu_exec.inc	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, 1u), XKQ_PIN_VPA) & 0xFFu;	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, is_sep != 0u ? 1u : 0u), XKQ_PIN_VPA) & 0xFFu;	core=cpu.hand-pins-pre-instruction,cpu.hand-rep-emulation-mx-stay,cpu.hand-sep-x-clears-high;mini=ops:c2;sample=ops:c2
-cpu-abs-operand-order	c/core/cpu_modes.inc	  lo = cpu_fetch_byte(s, 1u);	  hi = cpu_fetch_byte(s, 2u); lo = cpu_fetch_byte(s, 1u); if (0u)	core=bus.cpu-open-bus-lda,cpu.hand-abs-x-bank-carry,cpu.hand-index-io-cycle;sample=ops:8C,8D,8E,8F,99,9C,9D,9E,9F,AC,AD,AE,AF,B9,BC,BD,BE,BF
+cpu-abs-operand-order	c/core/cpu_modes.inc	  lo = cpu_fetch_byte(s, 1u);	  hi = cpu_fetch_byte(s, 2u); lo = cpu_fetch_byte(s, 1u); if (0u)	core=bus.cpu-open-bus-lda,cpu.hand-abs-x-bank-carry,cpu.hand-index-io-cycle;sample=ops:0c,0d,0e,0f,19,1c,1d,1e,1f,2c,2d,2e,2f,39,3c,3d,3e,3f,4d,4e,4f,59,5d,5e,5f,6d,6e,6f,79,7d,7e,7f,8c,8d,8e,8f,99,9c,9d,9e,9f,ac,ad,ae,af,b9,bc,bd,be,bf,cc,cd,ce,cf,d9,dd,de,df,ec,ed,ee,ef,f9,fd,fe,ff
