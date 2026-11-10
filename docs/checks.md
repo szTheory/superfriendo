@@ -34,9 +34,9 @@ visible; `retired` rows are silent. Relative paths are relative to the repositor
 `--inventory`, `--checks-dir` and `--out` exist so the self-test can drive the real
 runner against synthetic inventories. Normal use never sets them. The out directory is
 wiped at the start of every run, but only if it is empty or carries the `.xkq-check-out`
-sentinel this command writes when it creates it; any other non-empty directory is refused with
-exit 2 and left untouched, as is one that contains the repository. A pre-sentinel `build/check`
-must be removed by hand once.
+sentinel this command writes when it creates it, or holds only what this command or a standalone
+check script leaves (`work/`, run-id directories). Any other non-empty directory is refused with
+exit 2 and left untouched, as is one that contains the repository.
 
 `--require-clean` makes the run refuse a dirty working tree: the runner prints
 `REQUIRE-CLEAN: worktree dirty` and exits 2 before any row runs. Without it a dirty tree is
