@@ -19,6 +19,8 @@
 #   rust.facade-build the release facade staticlib does not build
 # The release facade staticlib is then listed with `nm`; the counts are RECORDED, never failed on:
 #   SYMBOLS non_prefixed_global_defined=N total_global_defined=M distinct_non_prefixed=K external_undefined=U
+# (nm is run with --no-llvm-bc: without it Apple's nm (LLVM 21) fails on the archive members that rustc 1.99.1 (LLVM 23)
+# built and silently lists only the readable members, a large undercount; plan 01-16.)
 # (global = nm -g --defined-only over the archive; external_undefined = nm -u names that no member of the archive
 # defines, local or hidden included, i.e. what the consumer's link must still resolve)
 # Options: --root DIR (source root holding rs/, default the repo), --target-tag NAME (cargo target subdirectory
@@ -149,13 +151,13 @@ if [ "$CORE_ONLY" = 0 ]; then
     if [ ! -f "$A" ]; then
       finding rust.facade-build "$A was not produced"
     else
-      nm -g --defined-only "$A" 2>/dev/null | awk 'NF == 3 && $1 ~ /^[0-9a-f]+$/ { print $3 }' > "$D/def.raw"
+      nm --no-llvm-bc -g --defined-only "$A" 2>/dev/null | awk 'NF == 3 && $1 ~ /^[0-9a-f]+$/ { print $3 }' > "$D/def.raw"
       TOTAL=$(grep -c . "$D/def.raw")
       NONPREF=$(sed 's/^_//' "$D/def.raw" | grep -vc '^xkq_')
       sed 's/^_//' "$D/def.raw" | grep -v '^xkq_' | sort -u > "$D/nonpref.txt"
       DISTINCT=$(grep -c . "$D/nonpref.txt")
-      nm --defined-only "$A" 2>/dev/null | awk 'NF == 3 && $1 ~ /^[0-9a-f]+$/ { print $3 }' | sort -u > "$D/def.sorted"   # local and hidden symbols too
-      nm -u "$A" 2>/dev/null | awk 'NF == 2 && $1 == "U" { print $2 } NF == 1 && $0 !~ /:$/ { print $1 }' | sort -u > "$D/undef.sorted"
+      nm --no-llvm-bc --defined-only "$A" 2>/dev/null | awk 'NF == 3 && $1 ~ /^[0-9a-f]+$/ { print $3 }' | sort -u > "$D/def.sorted"   # local and hidden symbols too
+      nm --no-llvm-bc -u "$A" 2>/dev/null | awk 'NF == 2 && $1 == "U" { print $2 } NF == 1 && $0 !~ /:$/ { print $1 }' | sort -u > "$D/undef.sorted"
       comm -23 "$D/undef.sorted" "$D/def.sorted" > "$D/external.txt"
       EXT=$(grep -c . "$D/external.txt")
       echo "SYMBOLS non_prefixed_global_defined=$NONPREF total_global_defined=$TOTAL distinct_non_prefixed=$DISTINCT external_undefined=$EXT"
