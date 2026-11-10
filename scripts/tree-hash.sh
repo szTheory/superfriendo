@@ -24,6 +24,7 @@ git ls-files -z -c -o --exclude-standard > "$T/list" || { echo "ENV: git ls-file
 
 DIRTY=0
 : > "$T/lines"
+: > "$T/files"
 while IFS= read -r -d '' f; do
   case "$f" in
     *$'\n'*) echo "ENV: path contains a newline, unsupported: $f" >&2; exit 2 ;;
@@ -35,7 +36,13 @@ while IFS= read -r -d '' f; do
     echo "ENV: submodule or directory entry unsupported: $f" >&2; exit 2
   elif [ -f "$f" ]; then
     if [ -x "$f" ]; then mode=100755; else mode=100644; fi
-    sum=$($HASH < "$f" | cut -d' ' -f1)
+    if [ -x /sbin/sha256sum ]; then
+      # Batch regular files through the same SHA tool, without one pipeline per file.
+      # Prefix ./ so a path beginning with '-' can never become an option.
+      printf './%s\0' "$f" >> "$T/files"
+      continue
+    fi
+    sum=$($HASH < "$f" | cut -d' ' -f1) || exit 2
   else
     echo "E_DELETED $f" >&2   # tracked but absent from the working tree
     DIRTY=1
@@ -43,6 +50,18 @@ while IFS= read -r -d '' f; do
   fi
   printf '%s %s %s\n' "$mode" "$f" "$sum" >> "$T/lines"
 done < "$T/list"
+
+# -z leaves names (including backslashes, tabs and spaces) literal and NUL delimited.
+# xargs bounds argv size and runs serially; no file hash or source identity is cached.
+if [ -s "$T/files" ]; then
+  xargs -0 /sbin/sha256sum -z -- < "$T/files" > "$T/sums" || exit 2
+  while IFS= read -r -d '' entry; do
+    sum=${entry:0:64}
+    f=${entry:68}   # 64 digest bytes, two spaces, and our ./ prefix
+    if [ -x "$f" ]; then mode=100755; else mode=100644; fi
+    printf '%s %s %s\n' "$mode" "$f" "$sum" >> "$T/lines"
+  done < "$T/sums"
+fi
 
 if [ "$DIRTY" = 0 ] && [ -n "$(git status --porcelain 2>/dev/null)" ]; then DIRTY=1; fi
 TREE=$(sort "$T/lines" | $HASH | cut -d' ' -f1)

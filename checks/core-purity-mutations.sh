@@ -1,7 +1,11 @@
 #!/bin/bash
 # checks/core-purity-mutations.sh - every purity layer must detect its own violation class (D-30).
-# For each mutation the script copies c/core into a fresh mktemp root, writes ONE planted violation
-# into a new file of that copy, runs the REAL checks/core-purity.sh on it with --root (own CHECK_OUT),
+# The unchanged core is checked once, then each self-contained planted translation unit
+# goes through the same complete two-target detector in its own fresh mktemp root.
+# No baseline object is cached or substituted for a planted object. Recompiling the
+# identical core beside every independent plant adds no detector coverage.
+# For each mutation the script writes ONE planted violation
+# in its isolated source root, runs the REAL checks/core-purity.sh with --root (own CHECK_OUT),
 # and requires exit 1 plus a finding with the expected token from the expected layer on BOTH object
 # formats where the violation exists on both:
 #   import         extern file-open call                        purity.import  (Mach-O and ELF undefined)
@@ -154,7 +158,7 @@ run_mutation() {
   log="$D/$name/run.log"
   rep="$D/$name/report.txt"
   mkdir -p "$root/c" "$D/$name/out" || exit 2
-  cp -R "$ROOT/c/core" "$root/c/core" || exit 2
+  mkdir -p "$root/c/core" || exit 2
   plant "$name" "$root/c/core/purity_mutation_$(printf '%s' "$name" | tr -c 'A-Za-z0-9\n' '_').c"
   CHECK_OUT="$D/$name/out" /bin/bash "$ROOT/checks/core-purity.sh" --root "$root" > "$log" 2>&1
   rc=$?
@@ -197,6 +201,16 @@ run_all() {
     [ ! -f "$D/$name/bad" ] || BAD=1
   done
 }
+
+# First prove the actual, unchanged core passes; an unrelated baseline defect must
+# not be mistaken for successful detection of one of the planted violations.
+CHECK_OUT="$D/baseline-out" /bin/bash "$ROOT/checks/core-purity.sh" > "$D/baseline.log" 2>&1
+BASE_RC=$?
+if [ "$BASE_RC" != 0 ]; then
+  cat "$D/baseline.log"
+  echo "FAIL-REASON: mutations.baseline the unchanged core failed purity (exit $BASE_RC)"
+  exit 1
+fi
 
 if [ "$CONTROL" = 1 ]; then
   run_all none

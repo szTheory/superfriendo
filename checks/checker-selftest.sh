@@ -237,6 +237,10 @@ run_case out-rerun-second 0 '^CHECK RESULT: PASS \(1/1 required'
 verdict out-rerun-wiped 0 '^0$' 0 "$(ls "$D/out/stale.txt" 2>/dev/null | wc -l | tr -d ' ')"
 verdict out-rerun-sentinel 0 '^\.xkq-check-out$' 0 "$(ls -A "$D/out" | grep '^\.')"
 
+if ! /bin/bash "$ROOT/tests/checks/tree-hash.sh"; then
+  echo "CASE tree-hash-contract FAIL"
+  BAD=$((BAD + 1))
+fi
 [ "$BAD" = 0 ] && { echo "checker-selftest: all cases ok"; exit 0; }
 echo "FAIL-REASON: selftest.case-mismatch"
 exit 1
