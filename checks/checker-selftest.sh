@@ -241,6 +241,14 @@ if ! /bin/bash "$ROOT/tests/checks/tree-hash.sh"; then
   echo "CASE tree-hash-contract FAIL"
   BAD=$((BAD + 1))
 fi
+if ! /bin/bash "$ROOT/tests/checks/identity-runs.sh"; then
+  echo "CASE identity-pair-contract FAIL"
+  BAD=$((BAD + 1))
+fi
+if ! /bin/bash "$ROOT/tests/checks/relocate-build-reuse.sh"; then
+  echo "CASE relocate-reuse-contract FAIL"
+  BAD=$((BAD + 1))
+fi
 [ "$BAD" = 0 ] && { echo "checker-selftest: all cases ok"; exit 0; }
 echo "FAIL-REASON: selftest.case-mismatch"
 exit 1

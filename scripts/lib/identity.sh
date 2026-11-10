@@ -68,6 +68,7 @@ _identity_tool() {
 # _identity_log_value LOG KEY : the first token of the value of the first `KEY=` line, or `missing`
 _identity_log_value() {
   local v
+  [ -f "$1" ] || { echo missing; return; }
   v=$(grep -m 1 "^$2=" "$1" 2>/dev/null | cut -d= -f2- | cut -d' ' -f1)
   if [ -z "$v" ]; then echo missing; else echo "$v"; fi
 }

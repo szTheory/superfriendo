@@ -6,8 +6,8 @@
 # checks/*.sh files those four rows reference (derived with awk from the MINI rows: the runner's E_ORPHAN
 # scan lists every top-level CHECKS_DIR/*.sh, so the real checks/ would make both runs exit 3). Each row
 # still executes `/bin/bash checks/ID.sh` from the repository root; the symlinks resolve to the same files.
-# Then runs the real `scripts/check.sh --inventory MINI --checks-dir T/checks --out T/a`, again with
-# `--out T/b`, and requires both runs to exit 0 with no RECONCILE line (else `FAIL-REASON:
+# Then runs two independent real `scripts/check.sh` mini lanes, one with `--out T/a` and one with
+# `--out T/b`, overlapping their independent work with serial CMake builds, and requires both runs to exit 0 with no RECONCILE line (else `FAIL-REASON:
 # identity.mini-run EXIT`; a failing run is never compared) and run-identity.txt of T/a and T/b to be
 # byte-identical.
 # Output: `IDENTITY identical keys=N`, or one `IDENTITY differs KEY` line per differing key (sorted)
@@ -21,6 +21,7 @@ set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
+CHECK_OUT=${CHECK_OUT:-build/check/work}
 # shellcheck source=../scripts/lib/identity.sh
 . "$ROOT/scripts/lib/identity.sh"
 
@@ -110,16 +111,24 @@ while IFS= read -r s; do
   ln -s "$ROOT/checks/$s" "$T/checks/$s" || exit 2
 done < "$T/referenced.txt"
 
+# Both runs remain fresh and complete: no shared build dirs, installed libraries,
+# consumers, records, or cached compiler outputs. The helper waits for both and
+# rejects either failure/reconciliation/missing record before comparison.
+/bin/bash "$ROOT/scripts/lib/identity-runs.sh" "$ROOT/scripts/check.sh" "$T/mini.tsv" "$T/checks" "$T"
+PAIR_RC=$?
+# Retain each run's records and row timings without retaining its build products.
+EVIDENCE="$CHECK_OUT/identity-determinism"
+mkdir -p "$EVIDENCE" || exit 2
+rm -f "$EVIDENCE/a.log" "$EVIDENCE/b.log" "$EVIDENCE/a.identity.txt" "$EVIDENCE/b.identity.txt" \
+  "$EVIDENCE/a.timing.tsv" "$EVIDENCE/b.timing.tsv"
 for run in a b; do
-  /bin/bash scripts/check.sh --inventory "$T/mini.tsv" --checks-dir "$T/checks" --out "$T/$run" > "$T/$run.log" 2>&1
-  rc=$?
-  if [ "$rc" != 0 ] || grep -q '^RECONCILE ' "$T/$run.log"; then
-    tail -n 20 "$T/$run.log"
-    echo "FAIL-REASON: identity.mini-run exit $rc in run $run, a failing run is not compared"
-    exit 1
-  fi
-  [ -f "$T/$run/run-identity.txt" ] || { tail -n 20 "$T/$run.log"; echo "FAIL-REASON: identity.mini-run run $run wrote no run-identity.txt"; exit 1; }
+  [ ! -f "$T/$run.log" ] || cp "$T/$run.log" "$EVIDENCE/$run.log" || exit 2
+  [ ! -f "$T/$run/run-identity.txt" ] || cp "$T/$run/run-identity.txt" "$EVIDENCE/$run.identity.txt" || exit 2
+  for file in "$T/$run"/*/timing.txt; do
+    [ ! -f "$file" ] || cp "$file" "$EVIDENCE/$run.timing.tsv" || exit 2
+  done
 done
+[ "$PAIR_RC" = 0 ] || exit "$PAIR_RC"
 
 if compare_records "$T/a/run-identity.txt" "$T/b/run-identity.txt"; then
   exit 0
