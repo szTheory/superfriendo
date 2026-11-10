@@ -74,6 +74,22 @@ step() {  # step LOGNAME FAIL-TOKEN CMD... : run quietly, show the log tail on f
 }
 
 # Library builds: plain (identity artifact) and sanitized (test lane), clean build dirs every run.
+# A successful positive check may lend its sanitized CMake build to its control
+# within this exact runner invocation. Reconfigure and rebuild it normally before
+# a SEPARATE install: CMake still checks dependencies and flags, and the control
+# still exercises the copy/wrong-prefix refusal. Never reuse across runs/trees or
+# for alternate sources, poison probes, or standalone feedback checks.
+SAN_BUILD="$W/lib-san"
+RECEIPT="$CHECK_OUT/.xkq-relocate-receipt"
+WANT_RECEIPT="${CHECK_RUN_ID:-} ${CHECK_TREE_SHA256:-}"
+if [ "$CONTROL" = 1 ] && [ "$PROBE" = OFF ] && [ "$SRC" = "$ROOT" ] && [ "$IMPL" = c ] &&
+   [ -n "${CHECK_RUN_ID:-}" ] && [ -n "${CHECK_TREE_SHA256:-}" ] &&
+   [ -f "$CHECK_OUT/lib-san/CMakeCache.txt" ] && [ -f "$RECEIPT" ] &&
+   [ "$(cat "$RECEIPT")" = "$WANT_RECEIPT" ]; then
+  SAN_BUILD="$CHECK_OUT/lib-san"
+  echo "build-relocate: same-run sanitized build; reconfigure/rebuild before separate control install"
+fi
+[ "$CONTROL" != 0 ] || rm -f "$RECEIPT"
 rm -rf "$W/lib-plain" "$W/lib-san" "$W/consumer-build" "$W/p1" "$W/prefix-moved" "$W/prefix-plain"
 if [ "$CONTROL" = 0 ] && [ "$PROBE" = OFF ]; then
   step plain-configure relocate.build cmake -S "$SRC" -B "$W/lib-plain" -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE=OFF -DXKQ_CORE_IMPL="$IMPL"
@@ -81,9 +97,9 @@ if [ "$CONTROL" = 0 ] && [ "$PROBE" = OFF ]; then
   step plain-install relocate.build cmake --install "$W/lib-plain" --prefix "$W/prefix-plain"
 fi
 echo "build-relocate: library configure XKQ_SANITIZE=ON -DXKQ_POISON_PROBE=$PROBE XKQ_CORE_IMPL=$IMPL"
-step san-configure relocate.build cmake -S "$SRC" -B "$W/lib-san" -DXKQ_SANITIZE=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE="$PROBE" -DXKQ_CORE_IMPL="$IMPL"
-step san-build relocate.build cmake --build "$W/lib-san"
-step san-install relocate.build cmake --install "$W/lib-san" --prefix "$W/p1"
+step san-configure relocate.build cmake -S "$SRC" -B "$SAN_BUILD" -DXKQ_SANITIZE=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE="$PROBE" -DXKQ_CORE_IMPL="$IMPL"
+step san-build relocate.build cmake --build "$SAN_BUILD"
+step san-install relocate.build cmake --install "$SAN_BUILD" --prefix "$W/p1"
 
 if [ "$CONTROL" = 1 ]; then
   cp -R "$W/p1" "$W/prefix-moved" || exit 2     # a COPY: the original prefix still exists
@@ -112,3 +128,7 @@ if [ "$RC" != 0 ] || ! grep -qx 'SMOKE ticks=64 frames=16 events=0 video_frames=
   exit 1
 fi
 echo "build-relocate: consumer built from the moved prefix ($LOC) and smoke passed under ASan+UBSan"
+if [ "$CONTROL" = 0 ] && [ "$PROBE" = OFF ] && [ "$SRC" = "$ROOT" ] && [ "$IMPL" = c ] &&
+   [ -n "${CHECK_RUN_ID:-}" ] && [ -n "${CHECK_TREE_SHA256:-}" ]; then
+  printf '%s\n' "$WANT_RECEIPT" > "$RECEIPT" || exit 2
+fi

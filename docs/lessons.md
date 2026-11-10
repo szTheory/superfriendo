@@ -14,3 +14,26 @@ The single approved full-lane attempt after those fixes passed all 35 checks and
 35 controls in 165.24 s (idle load 7.38, 18 cores), exceeding the unchanged 150 s
 limit. The leading remaining row was identity-determinism at 30 s. Keep the stop;
 partial speedups do not qualify an over-budget lane or renew its retry allowance.
+
+## Identity checks can overlap without sharing their build products
+
+A subsequent owner-approved pass measured identity-determinism at 28.39 s serial,
+18.75 s with two independently built mini lanes overlapping, and 15.26 s after
+removing a duplicate sanitized-library rebuild in each relocation control. Every
+mini lane still performs its four real checks and four controls, and both records
+match across 54 keys. Each worker uses serial CMake builds; there are at most two
+compiler jobs and the project cap remains four. Supervision must collect both
+statuses, reject missing/empty/reconciled records, and cancel/reap both workers.
+
+A relocation control may use only its own successful positive check's sanitized
+build, bound to that runner ID and source-tree digest. It still reconfigures and
+rebuilds through CMake and installs to a separate prefix before testing the wrong
+prefix refusal. Cross-run/tree reuse, standalone feedback, alternate sources, and
+poison probes build freshly. This preserves independent mini-lane artifacts and
+avoids introducing a cross-run cache. Keep per-leg records/timings for inspection.
+
+The identity-pass full lane subsequently passed 35/35 checks and 35 controls in
+166.86 s under the ordinary loaded ceiling of 240 s (load 14.76, 18 cores).
+The identity row took 7 s. This establishes the actual loaded-budget result;
+no additional idle full-lane qualification is implied. Keep focused timings,
+full-lane row timings, host load, and applicable budget distinct in reports.
