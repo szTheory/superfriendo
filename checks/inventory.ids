@@ -1,0 +1,41 @@
+# checks/inventory.ids - every id checks/inventory.tsv has ever had, one per line, APPEND ONLY (WR-03).
+# checks/inventory-lint.sh requires each id here to stay in the inventory (a removed check must remain as
+# a `retired` row) and each inventory id to be listed here. This list does not move with the commit under
+# test, so a removal that is committed is still caught; deleting a line here is a visible, reviewable act.
+checker-selftest
+bash32-compat
+inventory-lint
+gen-l0-repro
+check-ledger
+check-rights
+rights-detectors
+gitleaks-advisory
+core-purity
+core-purity-mutations
+facade-imports
+wasm-core-object
+build-relocate
+sha256-vectors
+l0-replay
+consumer-ctest
+check-names
+l0-controls
+seed-determinism
+poison-differential
+refusal-twin
+alloc-injection
+identity-determinism
+language-record
+claim-lint
+claim-check
+identity-validate
+measure-tracer
+measure-tracer-rust
+rust-toolchain
+tracer-rust-equivalence
+rust-purity
+rust-purity-mutations
+fuzz-recording-parser
+miri-facade
+perf-throughput
+wasm-digest

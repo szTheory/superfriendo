@@ -1,40 +1,52 @@
 #!/bin/bash
 # checks/inventory-lint.sh - schema and tombstone lint for checks/inventory.tsv (D-10, D-11).
-# Flags: --inventory PATH (default checks/inventory.tsv), --baseline FILE (the earlier
-# inventory to compare ids against; default `git show HEAD:checks/inventory.tsv`, an empty
-# baseline when HEAD has none or when --inventory points elsewhere), --control.
-# Every violation prints `FAIL-REASON: inventory.TOKEN DETAIL`; any violation exits 1.
-# Tokens: columns id duplicate lane rung timeout cmd control why removed-without-tombstone.
 # A removed id must stay in the file as a `retired` row (a tombstone); tombstones stay too.
+# The baseline that proves a removal does not move with the commit under test (WR-03). It is the
+# union of: the checked-in append-only id list checks/inventory.ids (every id the inventory has ever
+# had, one per line; a new inventory id must be appended there or the lint reports ids-unlisted),
+# and, when git has them, checks/inventory.tsv and checks/inventory.ids at HEAD (catches an
+# uncommitted edit to both files), at --base-ref REF (for CI: the target branch) and --baseline FILE.
+# Flags: --inventory PATH (default checks/inventory.tsv), --ids FILE (default checks/inventory.ids
+# when --inventory is the default, else none), --baseline FILE (an earlier inventory), --base-ref REF,
+# --control. A baseline source that was asked for and cannot be read (--baseline, --base-ref, the id
+# list) is exit 2, never an empty baseline.
+# Every violation prints `FAIL-REASON: inventory.TOKEN DETAIL`; any violation exits 1.
+# Tokens: columns id duplicate lane rung timeout cmd control why removed-without-tombstone ids-unlisted.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 CHECK_OUT=${CHECK_OUT:-build/check/work}   # standalone default shared with the runner
 
-INV=checks/inventory.tsv BASE="" CONTROL=0
+INV=checks/inventory.tsv IDS="" BASE="" REF="" CONTROL=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --inventory) [ $# -ge 2 ] || exit 2; INV=$2; shift 2 ;;
+    --ids) [ $# -ge 2 ] || exit 2; IDS=$2; shift 2 ;;
     --baseline) [ $# -ge 2 ] || exit 2; BASE=$2; shift 2 ;;
+    --base-ref) [ $# -ge 2 ] || exit 2; REF=$2; shift 2 ;;
     --control) CONTROL=1; shift ;;
-    *) echo "usage: inventory-lint.sh [--inventory PATH] [--baseline FILE] [--control]" >&2; exit 2 ;;
+    *) echo "usage: inventory-lint.sh [--inventory PATH] [--ids FILE] [--baseline FILE] [--base-ref REF] [--control]" >&2; exit 2 ;;
   esac
 done
+[ -n "$IDS" ] || { [ "$INV" != checks/inventory.tsv ] || IDS=checks/inventory.ids; }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/sf-invlint.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
-lint() {  # INVENTORY BASELINE -> violations on stdout, exit 1 if any
-  awk -F'\t' -v base="$2" '
+ids_of() {  # FILE : the ids in an inventory (first column) or an id list (one per line)
+  awk -F'\t' '/^#/ || NF == 0 { next } $1 == "id" && $2 == "lane" { next } { print $1 }' "$1"
+}
+
+lint() {  # INVENTORY BASELINE_IDS LISTED_IDS(or empty = do not require) -> violations on stdout, exit 1 if any
+  awk -F'\t' -v base="$2" -v listed="$3" '
     function bad(tok, detail) { print "FAIL-REASON: inventory." tok " " detail; nbad++ }
     function blank(s) { return s ~ /^[ \t]*$/ }
     BEGIN {
-      while ((getline line < base) > 0) {
-        if (line ~ /^#/ || line ~ /^[ \t]*$/) continue
-        split(line, b, "\t")
-        if (b[1] == "id" && b[2] == "lane") continue
-        baseid[b[1]] = 1
+      while ((getline line < base) > 0) if (line != "") baseid[line] = 1
+      if (listed != "") {
+        haveids = 1
+        while ((getline line < listed) > 0) if (line != "") listedid[line] = 1
       }
       lanes = " required scheduled measured owner-local planned tracer-rust retired "
     }
@@ -50,6 +62,7 @@ lint() {  # INVENTORY BASELINE -> violations on stdout, exit 1 if any
       if (id !~ /^[a-z0-9][a-z0-9-]*$/) bad("id", "line " FNR)
       if (id in seen) bad("duplicate", id)
       seen[id] = 1
+      if (haveids && !(id in listedid)) bad("ids-unlisted", id " is not in checks/inventory.ids (append it)")
       if (index(lanes, " " lane " ") == 0 || lane == "") bad("lane", id)
       if ($3 !~ /^L[0-6]$/) bad("rung", id)
       if ($5 !~ /^[1-9][0-9]*$/) bad("timeout", id)
@@ -69,25 +82,56 @@ lint() {  # INVENTORY BASELINE -> violations on stdout, exit 1 if any
     }' "$1"
 }
 
+REALIDS="$T/real.ids"
+if [ -n "$IDS" ] && [ -f "$IDS" ]; then ids_of "$IDS" | sort -u > "$REALIDS"; else : > "$REALIDS"; fi
+
 if [ "$CONTROL" = 1 ]; then
-  # Delete the first non-selftest id from a copy of the real inventory; the real file is
-  # the stand-in for the earlier (HEAD) baseline that still lists it, with no tombstone.
+  [ -f "$INV" ] && [ -n "$IDS" ] && [ -f "$IDS" ] || { echo "ENV: the control needs $INV and its id list" >&2; exit 2; }
+  # (a) a NEW inventory id that was never appended to the id list must be reported.
+  { cat "$INV"; printf 'control-new-id\trequired\tL0\t/bin/bash x.sh\t30\tno-control: x\t-\tcontrol\n'; } > "$T/added.tsv"
+  if lint "$T/added.tsv" "$REALIDS" "$REALIDS" > "$T/added.out"; then
+    echo "control: an inventory id missing from the id list was not detected"
+    exit 0
+  fi
+  grep -q 'inventory.ids-unlisted control-new-id' "$T/added.out" || { echo "control: wrong report for an unlisted id"; exit 0; }
+  # (b) delete the first non-selftest id from a copy of the real inventory. The ONLY baseline is the
+  # checked-in id list (git is not consulted), as in a clean CI checkout where HEAD equals the tree.
   awk -F'\t' '/^#/ || NF == 0 || ($1 == "id" && $2 == "lane") { print; next }
     !gone && $1 != "checker-selftest" { gone = 1; next } { print }' "$INV" > "$T/mutated.tsv"
-  if lint "$T/mutated.tsv" "$INV"; then
+  if lint "$T/mutated.tsv" "$REALIDS" ""; then
     echo "control: removal without tombstone was not detected"
     exit 0
   fi
   exit 1
 fi
 
-if [ -z "$BASE" ]; then
-  : > "$T/base.tsv"
-  if [ "$INV" = checks/inventory.tsv ]; then
-    git show HEAD:checks/inventory.tsv > "$T/base.tsv" 2>/dev/null || : > "$T/base.tsv"
-  fi
-  BASE="$T/base.tsv"
-fi
 [ -f "$INV" ] || { echo "ENV: inventory not found: $INV" >&2; exit 2; }
-lint "$INV" "$BASE" || exit 1
+if [ -n "$IDS" ] && [ ! -f "$IDS" ]; then echo "ENV: id list not found: $IDS (expected the append-only list of every inventory id)" >&2; exit 2; fi
+ALL="$T/baseline.ids"
+cp "$REALIDS" "$ALL"
+add_inventory() {  # LABEL FILE : fold an earlier inventory or id list into the baseline
+  ids_of "$2" >> "$ALL" || { echo "ENV: cannot read $1" >&2; exit 2; }
+}
+if [ -n "$BASE" ]; then
+  [ -f "$BASE" ] || { echo "ENV: --baseline not found: $BASE" >&2; exit 2; }
+  add_inventory "--baseline $BASE" "$BASE"
+fi
+if [ "$INV" = checks/inventory.tsv ] && git rev-parse --git-dir >/dev/null 2>&1; then
+  for src in checks/inventory.tsv checks/inventory.ids; do
+    # HEAD: a file HEAD does not have yet (bootstrap) adds nothing, which is not a baseline failure.
+    if git cat-file -e "HEAD:$src" 2>/dev/null; then
+      git show "HEAD:$src" > "$T/head.src" 2>/dev/null || { echo "ENV: cannot read HEAD:$src" >&2; exit 2; }
+      add_inventory "HEAD:$src" "$T/head.src"
+    fi
+    if [ -n "$REF" ]; then
+      git cat-file -e "$REF:$src" 2>/dev/null || { [ "$src" = checks/inventory.ids ] && continue; echo "ENV: --base-ref $REF has no $src" >&2; exit 2; }
+      git show "$REF:$src" > "$T/ref.src" 2>/dev/null || { echo "ENV: cannot read $REF:$src" >&2; exit 2; }
+      add_inventory "$REF:$src" "$T/ref.src"
+    fi
+  done
+elif [ -n "$REF" ]; then
+  echo "ENV: --base-ref needs the default inventory inside a git work tree" >&2; exit 2
+fi
+sort -u "$ALL" -o "$ALL"
+lint "$INV" "$ALL" "$([ -n "$IDS" ] && echo "$REALIDS")" || exit 1
 echo "inventory-lint: $INV ok"
