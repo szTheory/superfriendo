@@ -55,10 +55,6 @@ CHECK_BUILD_ID=$(printf '%s' "$CHECK_TREE_SHA256" | cut -c1-16)
 CHECK_RUN_ID=$RUN_ID CHECK_LANE=$LANE CHECK_OUT="$OUT/work" CHECK_RESULTS=$RESULTS CHECK_INVENTORY=$INV
 CHECK_WORKTREE=$WORKTREE CHECK_REQUIRE_CLEAN=$REQUIRE_CLEAN
 export CHECK_RUN_ID CHECK_LANE CHECK_OUT CHECK_RESULTS CHECK_INVENTORY CHECK_TREE_SHA256 CHECK_BUILD_ID CHECK_WORKTREE CHECK_REQUIRE_CLEAN
-export RUSTUP_AUTO_INSTALL=0   # D-05: nothing here ever downloads a toolchain; rows that need Rust exit 2 naming scripts/bootstrap-rust.sh
-if [ -d "$ROOT/.toolchain" ]; then   # the pinned repo-local toolchain, via the one helper; its cargo output stays under OUT/work, never rs/
-  CARGO_TARGET_DIR="$CHECK_OUT/cargo-target"; . "$ROOT/scripts/lib/rust-env.sh" || exit 2
-fi
 echo "check run=$RUN_ID lane=$LANE tree=$CHECK_BUILD_ID worktree=$WORKTREE"
 
 CHILD="" WD="" CUR_ID="" CUR_START=0 DONE=0

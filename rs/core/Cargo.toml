@@ -1,9 +1,0 @@
-[package]
-name = "xkq-core"
-description = "Host-free core of the original diagnostic toy machine diag-l0 (not an SNES)"
-version.workspace = true
-edition.workspace = true
-publish.workspace = true
-
-[lib]
-path = "src/lib.rs"

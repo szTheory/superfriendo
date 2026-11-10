@@ -63,7 +63,12 @@ When several apply the order is: cancelled, then 3, then 2, then 1.
 ## Lanes
 
 `required` is the fast path and the future CI job. `scheduled`, `measured` and
-`owner-local` are run on request. `tracer-rust` holds the Rust language-tracer rows.
+`owner-local` are run on request. The `tracer-rust` lane held the Rust language-tracer rows; gate G2
+was answered `confirm-c17` on 2026-11-09, the Rust skeleton was deleted, and those rows (`rust-toolchain`,
+`tracer-rust-equivalence`, `rust-purity`, `rust-purity-mutations`) and the `measure-tracer-rust` measured row are
+`retired` tombstones. C17 with CMake only is the one canonical implementation. The repo-local `.toolchain/` that
+G1 accepted is git-ignored, is used by no inventory row, and may be removed with `rm -rf .toolchain`; that is
+the owner's call and no agent does it.
 `planned` rows have `cmd` `-`, are never run, and exist so a failure class stays on
 record (`fuzz-recording-parser`, `miri-facade`, `perf-throughput`, `wasm-digest`).
 `retired` rows are tombstones for removed ids and are never run.
@@ -133,8 +138,7 @@ results of the run to the exact source, build, fixture and profile (FND-04, D-23
 - Format: `key=value` lines, `LC_ALL=C` sorted, except that the first line is always
   `format=xkq-run-identity-v1` (the id comes from `docs/identifiers.tsv`).
 - Keys: `source_commit`, `worktree`, `source_tree_sha256`, `tool.bash`, `tool.cc`, `tool.cmake`,
-  `tool.ninja`, `tool.llvm21`, `tool.git`, `tool.os`, `tool.sha256`, `tool.rustc`, `tool.cargo` and
-  `toolchain_manifest_sha256` (the last three only when `.toolchain/` exists), `profile_id`, `seed`,
+  `tool.ninja`, `tool.llvm21`, `tool.git`, `tool.os`, `tool.sha256`, `profile_id`, `seed`,
   `seed_source`, `power_on_policy`, `check_inventory_sha256`, one `check.ID=OUTCOME` per executed
   row (identity-validate has no record yet and is not listed), `fixture_ledger_sha256`,
   `fixture.ID.sha256` per ledger row, `recording.good.sha256`, `artifact.lib_plain.sha256`,
@@ -170,9 +174,9 @@ results of the run to the exact source, build, fixture and profile (FND-04, D-23
   `identity.nondeterministic`).
 - Scope of "exact build identity" (flagged assumption E-06): the sha256 of the plain library,
   the installed header and the consumer binary, plus the tool version strings. It does not cover a
-  hosted CI runner image (no CI until G5). When the repo-local `.toolchain/` exists the record also
-  carries `tool.rustc`, `tool.cargo` and `toolchain_manifest_sha256` (the pinned channel manifest hash from
-  `docs/decisions/G1-toolchain.md`), resolved only through `scripts/lib/rust-env.sh` (plan 01-14).
+  hosted CI runner image (no CI until G5). Before gate G2 the record also carried `tool.rustc`, `tool.cargo` and
+  `toolchain_manifest_sha256` when a repo-local `.toolchain/` existed; they were dropped with the Rust skeleton
+  (plan 01-17), so the record no longer varies with that directory.
   `source_tree_sha256` covers `.planning/` and `claims/` too, so a documentation commit changes
   the identity (accepted); milestone evidence is a re-run with `--require-clean`.
 

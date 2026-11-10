@@ -1,7 +1,0 @@
-# Pinned by gate G1 (docs/decisions/G1-toolchain.md). Exact stable, no floating.
-# components/targets add to the minimal profile (which lacks clippy and rustfmt).
-[toolchain]
-channel = "1.99.1"
-profile = "minimal"
-components = ["clippy", "rustfmt"]
-targets = ["wasm32v1-none"]
