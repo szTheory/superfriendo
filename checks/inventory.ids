@@ -40,3 +40,4 @@ miri-facade
 perf-throughput
 wasm-digest
 core-tests
+core-mutants
