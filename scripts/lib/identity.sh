@@ -21,7 +21,7 @@
 # Record keys: format source_commit worktree source_tree_sha256 tool.* (no Rust tool keys since gate G2
 # confirmed C17, plan 01-17) profile_id seed seed_source
 # power_on_policy check_inventory_sha256 check.ID fixture_ledger_sha256 fixture.ID.sha256
-# core.seed core.seed_source core.power_on_policy core.power_on_override core.wram_fold_xor (from the
+# core.seed core.seed_source core.power_on_policy core.sync_policy core.power_on_override core.wram_fold_xor (from the
 # core-tests log's run record, plan 02-14, D-28; `missing` where no core-tests row ran) and
 # core.power_on_table_sha256 core.power_on_golden_sha256 (docs/power-on.tsv, fixtures/seed/golden-v1.tsv)
 # cpu_vectors.pin cpu_vectors.sample_sha256 cpu_vectors.tests cpu_vectors.trace_sha256 (the vector set the
@@ -127,6 +127,7 @@ identity_write() {
     echo "core.seed=$(_identity_log_value "$clog" seed)"
     echo "core.seed_source=$(_identity_log_value "$clog" seed_source)"
     echo "core.power_on_policy=$(_identity_log_value "$clog" power_on_policy)"
+    echo "core.sync_policy=$(_identity_log_value "$clog" sync_policy)"
     echo "core.power_on_override=$(_identity_log_value "$clog" power_on_override)"
     echo "core.wram_fold_xor=$(_identity_log_value "$clog" wram_fold_xor)"
     # the vectors used: the sample row's log decides, the pin and the sample hash come from committed files

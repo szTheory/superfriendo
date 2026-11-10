@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "poweron_ref.h"
+#include "sha256.h"
 #include "sys.h"
 
 /* ---- failure reporting ---- */
@@ -626,6 +627,9 @@ static void case_hooks_off(void) {
   CHECK(s->hold_owner == XKQ_HOLD_NONE && s->hold_until == 0u);
   CHECK(s->latch_cpu == 0u && s->latch_ppu1 == 0u && s->latch_ppu2 == 0u && s->latch_cpuint == 0u);
   CHECK(s->memsel == 0u && s->clock == 0u && s->accesses == 0u && s->stall_total == 0u);
+  CHECK(s->inj_ordinal == 0u && s->inj_len == 0u && s->sync_policy == 0u);
+  CHECK(s->probe_enabled == 0u && s->probe_base == 0u && s->probe_clock == 0u);
+  CHECK(s->probe_lfsr == 0xACE1u && s->probe_div == 1u);
   /* the CPU hooks (plan 02-04): not halted, nothing pending, no fault, no snapshot, no interrupt line */
   CHECK(s->halt == 0u && s->pend == 0u && s->pins_emx == 0u && s->fault == 0u);
   CHECK(s->poll_clock == ~(uint64_t)0u && s->nmi_edge_at == ~(uint64_t)0u && s->irq_assert_at == ~(uint64_t)0u);
@@ -637,6 +641,9 @@ static void case_hooks_off(void) {
       CHECK(s->flat_mode == 0u && s->flat_bytes == 0u);
       CHECK(s->trace_mark == 0u && s->trace_count == 0u && s->trace_overflow == 0u);
       CHECK(s->hold_owner == XKQ_HOLD_NONE && s->hold_until == 0u);
+      CHECK(s->inj_ordinal == 0u && s->inj_len == 0u && s->sync_policy == 0u);
+      CHECK(s->probe_enabled == 0u && s->probe_base == 0u && s->probe_clock == 0u);
+      CHECK(s->probe_lfsr == 0xACE1u && s->probe_div == 1u);
       CHECK(s->latch_cpuint == 0u && s->memsel == 0u);
       /* pend bit 0 is the reset request: power-on state, not a debug hook (plan 02-12, D-20); bit 0 only */
       CHECK(s->halt == 0u && s->pend == 1u && s->pins_emx == 0u && s->fault == 0u);
@@ -2031,8 +2038,136 @@ static void case_sched_stp_halt(void) {
 static void case_sched_time_guard(void) {
   static const uint8_t code[1] = {0xDBu};
   xkq_core_sys *s = sched_new(code, 1u);
+  uint8_t *before = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  uint8_t *after = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  if (before == NULL || after == NULL) case_failf("allocation failed");
   CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(xkq_core_sys_write_state(s, before, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
   CHECK(xkq_core_sys_run(s, ((uint64_t)1u << 62) + 1u) == XKQ_RUN_REFUSED);
+  CHECK(xkq_core_sys_write_state(s, after, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
+  CHECK(memcmp(before, after, XKQ_SYS_STATE_BYTES) == 0);
+  free(before);
+  free(after);
+  free(s);
+}
+
+static xkq_core_sys *sched_equiv_new(const uint8_t *code, uint32_t n, uint32_t with_probe) {
+  xkq_core_sys *s = new_sys();
+  uint32_t i;
+  xkq_core_sys_power_on(s, 0x0123456789abcdefull);
+  for (i = 0u; i < n; i++) s->wram[0x0200u + i] = code[i];
+  CHECK(xkq_core_debug_set_regs(s, 0x0200u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  if (with_probe != 0u) xkq_core_debug_enable_probe(s, 0x005F00u);
+  return s;
+}
+
+static void sched_run_chunks(xkq_core_sys *s, uint32_t chunk) {
+  uint64_t target = 0u;
+  if (chunk == 0u) {
+    CHECK(xkq_core_sys_run(s, 20000u) == XKQ_RUN_TARGET);
+    return;
+  }
+  while (target < 20000u) {
+    if (20000u - target < (uint64_t)chunk) target = 20000u;
+    else target += (uint64_t)chunk;
+    CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+  }
+}
+
+static void case_sched_equivalence(uint32_t which) {
+  static const uint8_t p1[] = {0xC2u, 0x10u, 0xE2u, 0x30u, 0xA9u, 0x42u, 0x8Du, 0x00u, 0x03u,
+                               0xA2u, 0x01u, 0xAAu, 0xE8u, 0x8Au, 0x8Du, 0x01u, 0x03u, 0xDBu};
+  static const uint8_t p2[] = {0xADu, 0x00u, 0x5Fu, 0x8Du, 0x00u, 0x03u, 0xADu, 0x01u, 0x5Fu, 0x8Du, 0x01u,
+                               0x03u, 0xA9u, 0x05u, 0x8Du, 0x00u, 0x5Fu, 0xEAu, 0xEAu, 0xEAu, 0xADu, 0x00u,
+                               0x5Fu, 0x8Du, 0x02u, 0x03u, 0xDBu};
+  static const uint32_t chunks[4] = {0u, 1u, 7u, 1364u};
+  static const char *chunk_names[4] = {"whole", "1", "7", "1364"};
+  const uint8_t *code = which == 2u ? p2 : p1;
+  uint32_t n = which == 2u ? (uint32_t)sizeof p2 : (uint32_t)sizeof p1;
+  uint8_t *reference = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  uint8_t *state = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  uint8_t reference_digest[32];
+  uint8_t digest[32];
+  uint64_t reference_trace_count = 0u;
+  uint64_t reference_trace_fold = 0u;
+  uint32_t have_reference = 0u;
+  uint32_t policy;
+  uint32_t c;
+  if (reference == NULL || state == NULL) case_failf("allocation failed");
+  for (policy = 0u; policy <= 1u; policy++) {
+    for (c = 0u; c < 4u; c++) {
+      xkq_core_sys *s = sched_equiv_new(code, n, which == 2u ? 1u : 0u);
+      char hex[65];
+      CHECK(xkq_core_debug_set_sync_policy(s, policy) == 0u);
+      if (which == 3u) {
+        CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+        CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+        xkq_core_debug_arm_stall(s, s->accesses + 1u, 25u);
+      }
+      sched_run_chunks(s, chunks[c]);
+      CHECK(s->clock == 20000u);
+      CHECK(xkq_core_sys_write_state(s, state, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
+      sha256_oneshot(state, XKQ_SYS_STATE_BYTES, digest);
+      sha256_hex(digest, hex);
+      if (have_reference == 0u) {
+        memcpy(reference, state, XKQ_SYS_STATE_BYTES);
+        memcpy(reference_digest, digest, 32u);
+        reference_trace_count = s->trace_count;
+        reference_trace_fold = s->trace_fold;
+        have_reference = 1u;
+      } else {
+        CHECK(memcmp(reference, state, XKQ_SYS_STATE_BYTES) == 0);
+        CHECK(memcmp(reference_digest, digest, 32u) == 0);
+        CHECK(reference_trace_count == s->trace_count && reference_trace_fold == s->trace_fold);
+      }
+      printf("RUN case=sched.equiv-p%u sync_policy=%s chunk=%s clock=%llu trace_count=%llu sha256=%s\n", (unsigned)which,
+             policy == 0u ? "lazy" : "eager_access", chunk_names[c], (unsigned long long)s->clock,
+             (unsigned long long)s->trace_count, hex);
+      free(s);
+    }
+  }
+  free(reference);
+  free(state);
+}
+
+static void case_sched_equiv_p1(void) { case_sched_equivalence(1u); }
+static void case_sched_equiv_p2(void) { case_sched_equivalence(2u); }
+static void case_sched_equiv_p3(void) { case_sched_equivalence(3u); }
+
+static void case_sched_settle_end_of_run(void) {
+  static const uint8_t code[1] = {0xDBu};
+  xkq_core_sys *s = sched_equiv_new(code, 1u, 1u);
+  CHECK(xkq_core_debug_set_sync_policy(s, 0u) == 0u);
+  CHECK(xkq_core_sys_run(s, 100u) == XKQ_RUN_TARGET);
+  CHECK(s->probe_clock + (uint64_t)s->probe_div * 8u > s->clock);
+  free(s);
+}
+
+static void case_sched_policy_refused_after_run(void) {
+  static const uint8_t code[1] = {0xEAu};
+  xkq_core_sys *s = sched_new(code, 1u);
+  CHECK(xkq_core_debug_set_sync_policy(s, 2u) == 1u && s->sync_policy == 0u);
+  CHECK(xkq_core_debug_set_sync_policy(s, 1u) == 0u && s->sync_policy == 1u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(xkq_core_debug_set_sync_policy(s, 0u) == 1u && s->sync_policy == 1u);
+  free(s);
+}
+
+static void case_sched_poll_sample(void) {
+  static const uint8_t code[2] = {0xEAu, 0xEAu};
+  xkq_core_sys *s = sched_new(code, 2u);
+  CHECK(xkq_core_debug_set_regs(s, 0x0100u, 0x01FDu, 0x30u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  xkq_core_sched_irq(s, s->poll_clock);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_FAULT);
+  CHECK((s->pend & XKQ_PEND_IRQ) != 0u && s->fault == 1u);
+  free(s);
+  s = sched_new(code, 2u);
+  CHECK(xkq_core_debug_set_regs(s, 0x0100u, 0x01FDu, 0x30u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  xkq_core_sched_irq(s, s->poll_clock + 1u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK((s->pend & XKQ_PEND_IRQ) == 0u && s->fault == 0u && s->pc == 0x0102u);
   free(s);
 }
 
@@ -2113,6 +2248,12 @@ static const case_entry g_cases[] = {
     {"sched.wai-wake-i1", case_sched_wai_wake_i1},
     {"sched.stp-halt", case_sched_stp_halt},
     {"sched.time-guard", case_sched_time_guard},
+    {"sched.equiv-p1", case_sched_equiv_p1},
+    {"sched.equiv-p2", case_sched_equiv_p2},
+    {"sched.equiv-p3", case_sched_equiv_p3},
+    {"sched.settle-end-of-run", case_sched_settle_end_of_run},
+    {"sched.policy-refused-after-run", case_sched_policy_refused_after_run},
+    {"sched.poll-sample", case_sched_poll_sample},
 };
 
 static int run_case(const char *name) {
@@ -2224,6 +2365,7 @@ static int record_run(uint64_t seed, const char *seed_source, int has_fill, uint
   printf("seed=%016llx\n", (unsigned long long)seed);
   printf("seed_source=%s\n", seed_source);
   printf("power_on_policy=poweron-v1\n");
+  printf("sync_policy=%s\n", s->sync_policy == 0u ? "lazy" : "eager_access");
   if (has_fill) printf("power_on_override=fill:%02x\n", (unsigned)fill);
   else printf("power_on_override=none\n");
   /* the sync_policy= record line (D-15) joins this list in plan 02-05 Task 2, when the policy field exists */

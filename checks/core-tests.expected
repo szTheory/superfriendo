@@ -66,6 +66,12 @@ sched.stall-b
 sched.stall-baseline
 sched.stall-c
 sched.stp-halt
+sched.equiv-p1
+sched.equiv-p2
+sched.equiv-p3
+sched.poll-sample
+sched.policy-refused-after-run
+sched.settle-end-of-run
 sched.time-guard
 sched.wai-idle
 sched.wai-wake-i1

@@ -95,6 +95,7 @@
 
 /* Bytes of the serialized CPU state (xkq_core_cpu_write_state): 14 little-endian u32 fields and 3 u64 fields. */
 #define XKQ_CPU_STATE_BYTES 80u
+#define XKQ_SYS_STATE_BYTES (XKQ_WRAM_BYTES + (8u * 8u) + XKQ_CPU_STATE_BYTES + (20u * 4u))
 
 /* Values of the CPU `halt` field and bits of the `pend` field (D-20). pend bit 3 is reserved for ABORT. */
 #define XKQ_HALT_RUN 0u
@@ -131,8 +132,10 @@ typedef struct xkq_core_sys {
   uint64_t stall_total; /* sum of every stall */
   uint64_t inj_ordinal; /* access ordinal at which the test-only stall injector fires */
   uint64_t inj_len;     /* one-shot injected hold length, zero when disabled */
+  uint64_t probe_clock; /* the probe device's last caught-up master clock */
   uint64_t trace_count; /* records appended since init */
   uint64_t trace_mark;  /* trace_count when the harness last drained */
+  uint64_t trace_fold;  /* FNV-1a fold over all trace records; observation only */
   uint64_t phase0;      /* power-on phase in master clocks, 0..357367; stored, never added to clock (poweron-v1) */
   /* CPU interrupt bookkeeping (plan 02-04; D-20): all ones means none, xkq_core_sys_init writes all ones */
   uint64_t poll_clock;    /* t_start of the last cycle of the latest CPU step */
@@ -164,11 +167,19 @@ typedef struct xkq_core_sys {
   uint32_t pend;     /* XKQ_PEND_* bits */
   uint32_t pins_emx; /* bits 4-6 of the trace pin byte (e, m, x) of the running step; 0 outside a step */
   uint32_t fault;    /* XKQ_FAULT_*: 0 none, 1 unimplemented opcode, 2 invariant violated */
+  uint32_t sync_policy;  /* 0 LAZY, 1 EAGER_ACCESS; debug reference policy */
+  uint32_t probe_enabled; /* 1 when the diagnostic 16-byte probe window is mapped */
+  uint32_t probe_base;    /* 24-bit bus address of the diagnostic probe window */
+  uint32_t probe_lfsr;    /* low 16 bits of the probe device's deterministic state */
+  uint32_t probe_div;     /* non-zero divider; each LFSR step costs div * 8 clocks */
   uint32_t pad0;
   uint32_t pad1;
   uint32_t pad2;
   uint32_t pad3;
   uint32_t pad4;
+  uint32_t pad5;
+  uint32_t pad6;
+  uint32_t pad7;
   xkq_core_trace trace[XKQ_TRACE_RECORDS];
   uint8_t wram[XKQ_WRAM_BYTES];
 } xkq_core_sys;
@@ -188,6 +199,8 @@ void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed);
 
 /* Run instruction-atomic steps until the absolute target, reporting a sticky CPU fault. */
 uint32_t xkq_core_sys_run(xkq_core_sys *s, uint64_t target);
+/* Serialize machine state explicitly, excluding trace storage/identity and the test-only sync policy. */
+uint32_t xkq_core_sys_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap);
 
 /* The boundary. addr24 is masked to 24 bits. Time advances here and nowhere else (D-10). */
 uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins);
@@ -249,5 +262,7 @@ uint32_t xkq_core_debug_set_regs(xkq_core_sys *s, uint32_t pc, uint32_t sp, uint
 void xkq_core_debug_arm_stall(xkq_core_sys *s, uint64_t ordinal, uint64_t len);
 void xkq_core_sched_irq(xkq_core_sys *s, uint64_t at);
 void xkq_core_sched_nmi(xkq_core_sys *s, uint64_t at);
+uint32_t xkq_core_debug_set_sync_policy(xkq_core_sys *s, uint32_t policy);
+void xkq_core_debug_enable_probe(xkq_core_sys *s, uint32_t base24);
 
 #endif /* XKQ_SYS_H */

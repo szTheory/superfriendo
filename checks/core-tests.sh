@@ -125,6 +125,7 @@ while IFS= read -r name; do
   [ -n "$name" ] || continue
   ASAN_OPTIONS=abort_on_error=1 "$BIN" case "$name" --root "$ROOT" > "$W/case.out" 2>&1
   CRC=$?
+  # Forward the case output unchanged, including every RUN record from equivalence cases.
   cat "$W/case.out"
   if [ "$CRC" != 0 ]; then
     grep -q '^FAIL-REASON: ' "$W/case.out" || echo "FAIL-REASON: coretest.crash $name exited $CRC"
