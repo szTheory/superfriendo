@@ -36,9 +36,11 @@
 
 static const char *g_case = "?";
 static const char *g_root = ".";
+static int g_tap_mode;
 
 static _Noreturn void case_failf(const char *fmt, ...) {
   va_list ap;
+  if (g_tap_mode != 0) printf("TAP version 13\n1..1\nnot ok 1 - %s\n# ", g_case);
   printf("FAIL-REASON: coretest.%s ", g_case);
   va_start(ap, fmt);
   vprintf(fmt, ap);
@@ -2026,6 +2028,14 @@ static void case_sched_stp_halt(void) {
   free(s);
 }
 
+static void case_sched_time_guard(void) {
+  static const uint8_t code[1] = {0xDBu};
+  xkq_core_sys *s = sched_new(code, 1u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(xkq_core_sys_run(s, ((uint64_t)1u << 62) + 1u) == XKQ_RUN_REFUSED);
+  free(s);
+}
+
 typedef struct case_entry {
   const char *name;
   void (*fn)(void);
@@ -2102,6 +2112,7 @@ static const case_entry g_cases[] = {
     {"sched.hold-during-wai", case_sched_hold_during_wai},
     {"sched.wai-wake-i1", case_sched_wai_wake_i1},
     {"sched.stp-halt", case_sched_stp_halt},
+    {"sched.time-guard", case_sched_time_guard},
 };
 
 static int run_case(const char *name) {
@@ -2110,7 +2121,8 @@ static int run_case(const char *name) {
     if (strcmp(g_cases[i].name, name) == 0) {
       g_case = g_cases[i].name;
       g_cases[i].fn();
-      printf("CASE %s ok\n", name);
+      if (g_tap_mode != 0) printf("TAP version 13\n1..1\nok 1 - %s\n", name);
+      else printf("CASE %s ok\n", name);
       return 0;
     }
   }
@@ -2121,7 +2133,7 @@ static int run_case(const char *name) {
 static int usage(void) {
   fprintf(stderr,
           "usage: xkq-core-tests list\n"
-          "       xkq-core-tests case NAME [--root DIR]\n"
+          "       xkq-core-tests case NAME [--root DIR | --tap]\n"
           "       xkq-core-tests power-dump --seed HEX16\n"
           "       xkq-core-tests record [--seed HEX16] [--fill HH]\n");
   return 2;
@@ -2256,7 +2268,9 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (strcmp(argv[1], "case") == 0) {
-    if (argc == 5 && strcmp(argv[3], "--root") == 0) {
+    if (argc == 4 && strcmp(argv[3], "--tap") == 0) {
+      g_tap_mode = 1;
+    } else if (argc == 5 && strcmp(argv[3], "--root") == 0) {
       g_root = argv[4];
     } else if (argc != 3) {
       return usage();
