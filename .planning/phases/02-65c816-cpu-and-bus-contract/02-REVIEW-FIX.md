@@ -2,23 +2,45 @@
 phase: 02-65c816-cpu-and-bus-contract
 fixed_at: 2026-11-10
 review_path: .planning/phases/02-65c816-cpu-and-bus-contract/02-REVIEW.md
-iteration: 1
+iteration: 2
 findings_in_scope: 4
-fixed: 0
-skipped: 4
-status: none_fixed
+fixed: 3
+skipped: 1
+status: partially_fixed
 ---
 
 # Phase 02: Code Review Fix Report
 
 **Fixed at:** 2026-11-10
 **Source review:** `.planning/phases/02-65c816-cpu-and-bus-contract/02-REVIEW.md`
-**Iteration:** 1
+**Iteration:** 2
 
 **Summary:**
 - Findings in scope: 4
-- Fixed and committed: 0
-- Skipped after the authorized stop: 4
+- Fixed and committed with focused evidence: 3
+- Unresolved after the authorized stop: 1
+
+## Current outcome after the authorized retry
+
+The final timing implementation passed the sanitized configure/build and all 110 core cases, including the three new regressions. The verbatim output is saved in [02-REVIEW-FIX-CORE.log](02-REVIEW-FIX-CORE.log). The core and associated exact mutation expectation update were committed in `31447eb`; claim-scope wording was committed in `c4ab399`. The mutation row and full phase gates have not run on these changes. CR-01, WR-01 and IN-01 are resolved at the focused review-fix level; phase validation remains incomplete.
+
+The one authorized hash regression retry failed at `compare symlink-target-one-newline`. Earlier comparisons, including the no-newline target, passed. The executor stopped without a retry or a scheduled/required lane. This failure exposed an incorrect platform assumption in the proposed fix, not merely a missing suffix in the test oracle.
+
+### Read-only diagnosis after the stop
+
+The installed macOS `readlink` manual describes default output as forcing a newline. An isolated diagnostic captured exact target bytes with `os.readlink` and compared `/usr/bin/readlink` output, without rerunning the regression or any lane:
+
+```text
+target_trailing_lf=0 target_hex=6d697373696e67 default_hex=6d697373696e670a minus_n_hex=6d697373696e67
+target_trailing_lf=1 target_hex=6d697373696e670a default_hex=6d697373696e670a minus_n_hex=6d697373696e670a
+target_trailing_lf=2 target_hex=6d697373696e670a0a default_hex=6d697373696e670a0a minus_n_hex=6d697373696e670a0a
+```
+
+Default output therefore collapses the zero/one-LF distinction. `readlink -n` preserves exact target bytes in this diagnostic. The corrected proposal uses that raw stream and an independent raw Git-blob oracle. It is saved separately in [02-TREE-HASH-FIX-PENDING.patch](02-TREE-HASH-FIX-PENDING.patch), SHA-256 `06712bcce880e7e4eeac9df2ebeee01ad3048888eb791969438ae1c6d18e0f35`. It passes `git apply --check` but has not been regression-tested. Active hash source/test files were restored to their committed versions; do not reapply the older all-findings patch, whose core/prose portions are now committed.
+
+The scheduled refresh, quiet-host idle measurement and final clean-tree gate remain unused and stopped. The remaining owner decision is a focused hash-only retry on this evidence-supported correction, followed by those remaining gates only on success. The historical first-attempt record follows; statements there about uncommitted files describe that earlier handoff.
+
+## Historical first attempt
 
 No source changes were committed. The edits listed below remain uncommitted in the main checkout. The focused core cases passed against an intermediate clock ceiling, but the ceiling was refined afterward and the final core source was not revalidated. The tree-hash post-fix regression failed, so work stopped as authorized. No full or scheduled gates ran.
 

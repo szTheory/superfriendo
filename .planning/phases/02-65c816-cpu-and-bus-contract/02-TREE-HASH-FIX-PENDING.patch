@@ -1,0 +1,72 @@
+diff --git a/scripts/tree-hash.sh b/scripts/tree-hash.sh
+index 61a96c4..db33010 100755
+--- a/scripts/tree-hash.sh
++++ b/scripts/tree-hash.sh
+@@ -5,6 +5,7 @@
+ # `git ls-files -z -c -o --exclude-standard` (tracked + untracked, minus ignored),
+ # read from working-tree bytes, with no other exclusion list. Same bytes, same hash.
+ set -u
++set -o pipefail
+ LC_ALL=C; export LC_ALL
+ ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+ cd "$ROOT" || exit 2
+@@ -31,7 +32,10 @@ while IFS= read -r -d '' f; do
+   esac
+   if [ -L "$f" ]; then
+     mode=120000
+-    sum=$(printf '%s' "$(readlink "$f")" | $HASH | cut -d' ' -f1)
++    # Keep the target in the byte stream: command substitution removes trailing newlines.
++    # Suppress output formatting: macOS readlink otherwise forces a final LF only when needed,
++    # making targets with zero and one trailing LF indistinguishable.
++    sum=$(readlink -n "$f" | $HASH | cut -d' ' -f1) || exit 2
+   elif [ -d "$f" ]; then
+     echo "ENV: submodule or directory entry unsupported: $f" >&2; exit 2
+   elif [ -f "$f" ]; then
+diff --git a/tests/checks/tree-hash.sh b/tests/checks/tree-hash.sh
+index b474a72..e726d8e 100644
+--- a/tests/checks/tree-hash.sh
++++ b/tests/checks/tree-hash.sh
+@@ -1,6 +1,6 @@
+ #!/bin/bash
+ # Hash contract regression: compare the production batch path and portable fallback
+-# against the original per-file definition on an isolated Git working tree.
++# against an independent per-file definition on an isolated Git working tree.
+ set -eu
+ LC_ALL=C; export LC_ALL
+ ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
+@@ -33,7 +33,9 @@ reference() {
+   while IFS= read -r -d '' f; do
+     if [ -L "$f" ]; then
+       mode=120000
+-      sum=$(printf '%s' "$(readlink "$f")" | shasum -a 256 | cut -d' ' -f1)
++      # Independent oracle: hash exact Git symlink blob bytes without calling readlink.
++      oid=$(git ls-files -s -- "$f" | awk 'NR == 1 { print $2 }')
++      sum=$(git cat-file blob "$oid" | shasum -a 256 | cut -d' ' -f1)
+     elif [ -f "$f" ]; then
+       if [ -x "$f" ]; then mode=100755; else mode=100644; fi
+       sum=$(shasum -a 256 < "$f" | cut -d' ' -f1)
+@@ -60,6 +62,24 @@ rm empty
+ compare dirty-deleted-mode
+ printf 'ignored\n' > build/ignored
+ compare ignored
++ln -s missing newline-target
++git add newline-target
++git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm symlink-target-no-newline
++compare symlink-target-no-newline
++hash_without_newline=$(/bin/bash scripts/tree-hash.sh | awk '{print $1}')
++ln -sfn $'missing\n' newline-target
++git add newline-target
++git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm symlink-target-one-newline
++compare symlink-target-one-newline
++hash_with_newline=$(/bin/bash scripts/tree-hash.sh | awk '{print $1}')
++[ "$hash_without_newline" != "$hash_with_newline" ] || { echo 'tree-hash collapsed a trailing symlink newline' >&2; exit 1; }
++ln -sfn $'missing\n\n' newline-target
++git add newline-target
++git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm symlink-target-two-newlines
++compare symlink-target-two-newlines
++hash_with_two_newlines=$(/bin/bash scripts/tree-hash.sh | awk '{print $1}')
++[ "$hash_with_newline" != "$hash_with_two_newlines" ] || { echo 'tree-hash collapsed multiple trailing symlink newlines' >&2; exit 1; }
++echo 'CASE tree-hash.symlink-trailing-newline ok'
+ printf 'bad\n' > $'newline\nname'
+ if /bin/bash scripts/tree-hash.sh > "$T/newline.out" 2> "$T/newline.err"; then
+   echo 'tree-hash accepted an unsupported newline path' >&2; exit 1

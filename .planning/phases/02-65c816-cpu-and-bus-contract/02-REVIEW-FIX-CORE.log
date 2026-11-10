@@ -1,0 +1,134 @@
+CASE bus.unmapped-read ok
+CASE bus.pack-invariant ok
+CASE bus.checked-read-fires ok
+CASE bus.unmapped-table ok
+CASE bus.latch-owners ok
+CASE bus.merge ok
+CASE bus.speed-oracle ok
+CASE bus.memsel ok
+CASE bus.idle-nomem ok
+CASE bus.peek-no-effect ok
+CASE bus.hold-basic ok
+CASE bus.hold-monotone ok
+CASE bus.hold-no-latch-effect ok
+CASE bus.trace-record ok
+CASE bus.trace-overflow-sticky ok
+CASE bus.flat-refuse-small-tail ok
+CASE bus.flat-costs ok
+CASE bus.flat-rmw-dummy-write ok
+CASE bus.flat-nomem-read ok
+CASE sys.init-writes-every-byte ok
+CASE sys.size-align ok
+CASE debug.hooks-off ok
+CASE power.splitmix-published ok
+CASE power.ref-crosscheck ok
+CASE power.region-coupling ok
+CASE power.wram-not-zero-seed0 ok
+CASE power.same-seed-equal ok
+CASE power.diff-seed-differ ok
+CASE power.poison-fill ok
+CASE power.known-values ok
+CASE power.clock-zero ok
+CASE cpu.opinfo-matches-tsv ok
+CASE cpu.fault-sticky ok
+CASE cpu.pins-snapshot ok
+CASE cpu.recipe-shape ok
+CASE cpu.emulation-sh-forced ok
+CASE cpu.set-regs-range ok
+CASE cpu.invariants ok
+CASE cpu.state-roundtrip ok
+CASE cpu.hand-reset-reads-not-writes ok
+CASE cpu.hand-reset-vector ok
+CASE cpu.hand-reset-registers ok
+CASE cpu.hand-flag-ops ok
+CASE cpu.hand-xce-to-emulation ok
+CASE cpu.hand-xce-to-native ok
+CASE cpu.hand-sep-x-clears-high ok
+CASE cpu.hand-dp-wrap-ind ok
+CASE cpu.hand-dp-wrap-ind-y ok
+CASE cpu.hand-dp-wrap-x-ind ok
+CASE cpu.hand-dp-nowrap-long ok
+CASE cpu.hand-dp-nowrap-long-y ok
+CASE cpu.hand-dp-x-page-wrap ok
+CASE cpu.hand-abs-x-bank-carry ok
+CASE cpu.hand-index-io-cycle ok
+CASE cpu.hand-dl-extra-cycle ok
+CASE cpu.hand-txs-emulation ok
+CASE cpu.hand-tcd-16bit ok
+CASE cpu.hand-x1-transfer-zero-high ok
+CASE cpu.hand-adc-decimal-valid ok
+CASE cpu.hand-adc-decimal-invalid ok
+CASE cpu.hand-sbc-decimal ok
+CASE cpu.hand-adc-16bit-zero ok
+CASE cpu.hand-bit-imm-z-only ok
+CASE cpu.hand-tsb-trb-z ok
+CASE cpu.hand-rmw-e1-dummy-write ok
+CASE cpu.hand-rmw-16bit-high-first ok
+CASE bus.cpu-open-bus-lda ok
+CASE cpu.hand-rep-emulation-mx-stay ok
+CASE cpu.hand-pins-pre-instruction ok
+CASE cpu.hand-branch-taken-px-e1 ok
+CASE cpu.hand-jmp-ind-bank0 ok
+CASE cpu.hand-jmp-ind-x-pbr ok
+CASE cpu.hand-jsl-e1 ok
+CASE cpu.hand-pc-wraps-in-bank ok
+CASE cpu.hand-plp-x1-clears-high ok
+CASE cpu.hand-regress-ab-plb-page ok
+CASE cpu.hand-stack-new-style-below-page ok
+CASE cpu.hand-stack-old-style-wrap ok
+CASE cpu.hand-xba-nz-low ok
+CASE cpu.hand-cop-vectors ok
+CASE cpu.hand-irq-entry-emulation ok
+CASE cpu.hand-irq-entry-native ok
+CASE cpu.hand-irq-masked ok
+CASE cpu.hand-mvn-interrupt-between ok
+CASE cpu.hand-mvn-x1-wrap ok
+CASE cpu.hand-nmi-beats-irq ok
+CASE cpu.hand-nmi-entry-emulation ok
+CASE cpu.hand-nmi-entry-native ok
+CASE cpu.hand-rti-new-i ok
+CASE cpu.hand-stp-until-reset ok
+CASE cpu.hand-wai-wake-i0 ok
+CASE sched.stall-baseline ok
+CASE sched.stall-a ok
+CASE sched.stall-b ok
+CASE sched.stall-c ok
+CASE bus.stall-width ok
+CASE bus.clock-refusal ok
+CASE sched.inject-mid-instruction ok
+CASE sched.inject-time-refusal ok
+CASE sched.wai-idle ok
+CASE sched.hold-during-wai ok
+CASE sched.wai-wake-i1 ok
+CASE sched.stp-halt ok
+CASE sched.time-guard ok
+RUN case=sched.equiv-p1 sync_policy=lazy chunk=whole clock=20000 trace_count=27 sha256=d4383d28179936b1e1eafc16d9da693715898b65d15096119a827238461d7079
+RUN case=sched.equiv-p1 sync_policy=lazy chunk=1 clock=20000 trace_count=27 sha256=d4383d28179936b1e1eafc16d9da693715898b65d15096119a827238461d7079
+RUN case=sched.equiv-p1 sync_policy=lazy chunk=7 clock=20000 trace_count=27 sha256=d4383d28179936b1e1eafc16d9da693715898b65d15096119a827238461d7079
+RUN case=sched.equiv-p1 sync_policy=lazy chunk=1364 clock=20000 trace_count=27 sha256=d4383d28179936b1e1eafc16d9da693715898b65d15096119a827238461d7079
+RUN case=sched.equiv-p1 sync_policy=eager_access chunk=whole clock=20000 trace_count=27 sha256=d4383d28179936b1e1eafc16d9da693715898b65d15096119a827238461d7079
+RUN case=sched.equiv-p1 sync_policy=eager_access chunk=1 clock=20000 trace_count=27 sha256=d4383d28179936b1e1eafc16d9da693715898b65d15096119a827238461d7079
+RUN case=sched.equiv-p1 sync_policy=eager_access chunk=7 clock=20000 trace_count=27 sha256=d4383d28179936b1e1eafc16d9da693715898b65d15096119a827238461d7079
+RUN case=sched.equiv-p1 sync_policy=eager_access chunk=1364 clock=20000 trace_count=27 sha256=d4383d28179936b1e1eafc16d9da693715898b65d15096119a827238461d7079
+CASE sched.equiv-p1 ok
+RUN case=sched.equiv-p2 sync_policy=lazy chunk=whole clock=20000 trace_count=39 sha256=322016cc4f992d025b4d376986a4c500c01b2ca2c8f3fa38ff08ed7e02784008
+RUN case=sched.equiv-p2 sync_policy=lazy chunk=1 clock=20000 trace_count=39 sha256=322016cc4f992d025b4d376986a4c500c01b2ca2c8f3fa38ff08ed7e02784008
+RUN case=sched.equiv-p2 sync_policy=lazy chunk=7 clock=20000 trace_count=39 sha256=322016cc4f992d025b4d376986a4c500c01b2ca2c8f3fa38ff08ed7e02784008
+RUN case=sched.equiv-p2 sync_policy=lazy chunk=1364 clock=20000 trace_count=39 sha256=322016cc4f992d025b4d376986a4c500c01b2ca2c8f3fa38ff08ed7e02784008
+RUN case=sched.equiv-p2 sync_policy=eager_access chunk=whole clock=20000 trace_count=39 sha256=322016cc4f992d025b4d376986a4c500c01b2ca2c8f3fa38ff08ed7e02784008
+RUN case=sched.equiv-p2 sync_policy=eager_access chunk=1 clock=20000 trace_count=39 sha256=322016cc4f992d025b4d376986a4c500c01b2ca2c8f3fa38ff08ed7e02784008
+RUN case=sched.equiv-p2 sync_policy=eager_access chunk=7 clock=20000 trace_count=39 sha256=322016cc4f992d025b4d376986a4c500c01b2ca2c8f3fa38ff08ed7e02784008
+RUN case=sched.equiv-p2 sync_policy=eager_access chunk=1364 clock=20000 trace_count=39 sha256=322016cc4f992d025b4d376986a4c500c01b2ca2c8f3fa38ff08ed7e02784008
+CASE sched.equiv-p2 ok
+RUN case=sched.equiv-p3 sync_policy=lazy chunk=whole clock=20000 trace_count=27 sha256=71f270a68738f29341d4eb845f47b620d66e5b27f86a3124a100a8acc53a17e0
+RUN case=sched.equiv-p3 sync_policy=lazy chunk=1 clock=20000 trace_count=27 sha256=71f270a68738f29341d4eb845f47b620d66e5b27f86a3124a100a8acc53a17e0
+RUN case=sched.equiv-p3 sync_policy=lazy chunk=7 clock=20000 trace_count=27 sha256=71f270a68738f29341d4eb845f47b620d66e5b27f86a3124a100a8acc53a17e0
+RUN case=sched.equiv-p3 sync_policy=lazy chunk=1364 clock=20000 trace_count=27 sha256=71f270a68738f29341d4eb845f47b620d66e5b27f86a3124a100a8acc53a17e0
+RUN case=sched.equiv-p3 sync_policy=eager_access chunk=whole clock=20000 trace_count=27 sha256=71f270a68738f29341d4eb845f47b620d66e5b27f86a3124a100a8acc53a17e0
+RUN case=sched.equiv-p3 sync_policy=eager_access chunk=1 clock=20000 trace_count=27 sha256=71f270a68738f29341d4eb845f47b620d66e5b27f86a3124a100a8acc53a17e0
+RUN case=sched.equiv-p3 sync_policy=eager_access chunk=7 clock=20000 trace_count=27 sha256=71f270a68738f29341d4eb845f47b620d66e5b27f86a3124a100a8acc53a17e0
+RUN case=sched.equiv-p3 sync_policy=eager_access chunk=1364 clock=20000 trace_count=27 sha256=71f270a68738f29341d4eb845f47b620d66e5b27f86a3124a100a8acc53a17e0
+CASE sched.equiv-p3 ok
+CASE sched.settle-end-of-run ok
+CASE sched.policy-refused-after-run ok
+CASE sched.poll-sample ok

@@ -2,6 +2,8 @@
 
 **Status:** Blocked after the authorized focused post-fix regression failed, with H8 idle-budget evidence still outstanding. The prior scheduled lane, claim work, seed sweep and loaded budget proof passed. Two prior idle-classified budget runs exceeded the 150-second ceiling. Do not count Plan 02-11 as complete or advance Phase 2.
 
+**Current continuation outcome:** The authorized focused retry passed all 110 sanitized core cases, and the timing fixes and claim wording are committed. Its hash regression failed at the one-trailing-newline target, so the scheduled/idle/final attempts remain unused and stopped. The latest hash-only proposal is `02-TREE-HASH-FIX-PENDING.patch`; do not reapply the older all-findings patch. Detailed evidence is in `02-REVIEW-FIX.md`.
+
 ## Completed work
 
 - Task 1: the component-only CPU claim profile and sweep-base fix are committed in `141aee0` and `02ec84a`. The item-B precondition passed, including its negative control.
@@ -49,3 +51,11 @@ The owner acts next. Recommended authorization: apply the saved patch and run on
 ## Focused retry authorized
 
 Owner reply: `yes`, in response to the recommendation immediately above. Apply the saved patch, complete necessary static integration bookkeeping, and perform one focused validation retry of the final contents. If it passes, proceed with the unused scheduled refresh, one quiet-host idle-budget measurement and final clean-tree gate in that order. A new failure stops this continuation without another runtime retry. Caps and later-phase authority are unchanged. The agent acts next; prior failures remain recorded.
+
+## Focused retry outcome and next action
+
+All 110 sanitized core cases passed, including the three new regressions; core fixes are committed in `31447eb`, and claim wording in `c4ab399`. The exact `bus-ignore-hold` expectation now includes the new `bus.stall-width` case without removing earlier kills or changing the mutant cap. Full mutation/lane evidence remains pending.
+
+The hash retry failed at the one-newline target comparison. A subsequent isolated byte diagnostic established that macOS default `readlink` adds LF only when the target lacks it, so raw default output still collapses zero versus one trailing LF. `readlink -n` preserves exact bytes for zero, one and two trailing LFs in that diagnostic. The corrected hash-only proposal uses `-n` and a raw Git-blob oracle. It is saved in [02-TREE-HASH-FIX-PENDING.patch](02-TREE-HASH-FIX-PENDING.patch), with application check only; no regression retry or full lane followed the failure. Hash source/test files were restored. Earlier patch/report sections remain historical evidence.
+
+The owner acts next. Recommendation: authorize applying the new hash-only patch and one focused hash regression retry, then the still-unused scheduled refresh, quiet-host idle measurement and final clean-tree gate only on success. The timing suite need not be rerun for a hash-only edit. Existing failure stops, controls, four-job cap and 150s/240s ceilings remain unchanged. Phase 2 stays at 15/16 pending these gates and later verification/audits.
