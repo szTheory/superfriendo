@@ -139,4 +139,8 @@ while IFS= read -r name; do
 done < "$W/list.out"
 
 inventory_diff "$W/executed.names" "$EXPECTED" || exit 1
+# The white-box run record (D-28): plain key=value lines, no prefix, read into the identity record by
+# scripts/lib/identity.sh (core.* keys). Printed once, after every case passed.
+"$BIN" record > "$W/record.out" 2> "$W/record.err" || { cat "$W/record.err"; echo "FAIL-REASON: coretest.record the record subcommand failed"; exit 1; }
+cat "$W/record.out"
 echo "core-tests: $N cases match $EXPECTED; none skipped"

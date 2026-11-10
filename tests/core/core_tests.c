@@ -10,6 +10,11 @@
  *                                           state as `field=value` lines (checks/power-on-golden.sh compares
  *                                           them with fixtures/seed/golden-v1.tsv); the folds are computed
  *                                           here from the state, not by the core
+ *   xkq-core-tests record [--seed HEX16] [--fill HH]
+ *                                           the run record (D-28): power on with the canonical seed
+ *                                           0123456789abcdef (seed_source=fixed) or the given one
+ *                                           (cli); --fill is a test-only override applied here to WRAM
+ *                                           after power-on, never by the core (power_on_override=fill:hh)
  *
  * Exit: 0 pass; 1 an assertion failed (prints FAIL-REASON: coretest.CASE detail on stdout);
  * 2 usage or an unknown case.
@@ -832,7 +837,8 @@ static int usage(void) {
   fprintf(stderr,
           "usage: xkq-core-tests list\n"
           "       xkq-core-tests case NAME [--root DIR]\n"
-          "       xkq-core-tests power-dump --seed HEX16\n");
+          "       xkq-core-tests power-dump --seed HEX16\n"
+          "       xkq-core-tests record [--seed HEX16] [--fill HH]\n");
   return 2;
 }
 
@@ -893,9 +899,72 @@ static int power_dump(uint64_t seed) {
   return 0;
 }
 
+/* ---- record (plan 02-14, D-28): the white-box run record ---- */
+
+/* Exactly 2 hex digits (either case) -> value; 0 on a bad string. */
+static int parse_hex2(const char *str, uint32_t *out) {
+  uint64_t v = 0u;
+  char pad[17];
+  if (strlen(str) != 2u) return 0;
+  /* reuse the 16-digit parser through a zero-padded copy */
+  memset(pad, '0', 14u);
+  pad[14] = str[0];
+  pad[15] = str[1];
+  pad[16] = '\0';
+  if (!parse_hex16(pad, &v)) return 0;
+  *out = (uint32_t)v;
+  return 1;
+}
+
+/* The fill override is applied here, by the harness, after power-on: the core has no such input (D-27). */
+static int record_run(uint64_t seed, const char *seed_source, int has_fill, uint32_t fill) {
+  xkq_core_sys *s = new_sys();
+  uint64_t fold_xor = 0u;
+  uint64_t fold_sum = 0u;
+  xkq_core_sys_power_on(s, seed);
+  if (has_fill) memset(s->wram, (int)fill, XKQ_WRAM_BYTES);
+  wram_folds(s, &fold_xor, &fold_sum);
+  printf("seed=%016llx\n", (unsigned long long)seed);
+  printf("seed_source=%s\n", seed_source);
+  printf("power_on_policy=poweron-v1\n");
+  if (has_fill) printf("power_on_override=fill:%02x\n", (unsigned)fill);
+  else printf("power_on_override=none\n");
+  /* the sync_policy= record line (D-15) joins this list in plan 02-05 Task 2, when the policy field exists */
+  printf("power_on.phase_v=%llu\n", (unsigned long long)(s->phase0 / 1364u));
+  printf("power_on.phase_h=%llu\n", (unsigned long long)(s->phase0 % 1364u));
+  printf("power_on.cpu_a=%04x\n", (unsigned)s->c);
+  printf("power_on.cpu_x=%04x\n", (unsigned)s->x);
+  printf("power_on.cpu_y=%04x\n", (unsigned)s->y);
+  printf("power_on.cpu_s=%04x\n", (unsigned)s->s);
+  printf("power_on.cpu_p=%02x\n", (unsigned)s->p);
+  printf("wram_fold_xor=%016llx\n", (unsigned long long)fold_xor);
+  printf("wram_fold_sum=%016llx\n", (unsigned long long)fold_sum);
+  free(s);
+  return 0;
+}
+
 int main(int argc, char **argv) {
   size_t i;
   if (argc < 2) return usage();
+  if (strcmp(argv[1], "record") == 0) {
+    uint64_t seed = 0x0123456789abcdefull;
+    const char *source = "fixed";
+    uint32_t fill = 0u;
+    int has_fill = 0;
+    int a = 2;
+    while (a < argc) {
+      if (strcmp(argv[a], "--seed") == 0 && a + 1 < argc && parse_hex16(argv[a + 1], &seed)) {
+        source = "cli";
+        a += 2;
+      } else if (strcmp(argv[a], "--fill") == 0 && a + 1 < argc && parse_hex2(argv[a + 1], &fill)) {
+        has_fill = 1;
+        a += 2;
+      } else {
+        return usage();
+      }
+    }
+    return record_run(seed, source, has_fill, fill);
+  }
   if (strcmp(argv[1], "list") == 0) {
     if (argc != 2) return usage();
     for (i = 0u; i < sizeof g_cases / sizeof g_cases[0]; i++) printf("%s\n", g_cases[i].name);
