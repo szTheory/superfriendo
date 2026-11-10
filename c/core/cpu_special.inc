@@ -204,8 +204,8 @@ static void cpu_op_jump(xkq_core_sys *s, uint32_t op, uint32_t mn) {
     cpu_io_at(s, cpu_prog_addr(s, 2u));
     addr = ((lo | (hi << 8)) + cpu_idx_reg(s, 0u)) & 0xFFFFu;
     bank = (s->pbr & 0xFFu) << 16;
-    lo = cpu_data_byte(s, bank | addr);
-    hi = cpu_data_byte(s, bank | ((addr + 1u) & 0xFFFFu));
+    lo = xkq_core_bus_read(s, bank | addr, XKQ_PIN_VPA) & 0xFFu;
+    hi = xkq_core_bus_read(s, bank | ((addr + 1u) & 0xFFFFu), XKQ_PIN_VPA) & 0xFFu;
     s->pc = lo | (hi << 8);
   } else if ((mn == XKQ_MN_JML || mn == XKQ_MN_JMP) && mode == XKQ_MODE_LONG) {
     lo = cpu_fetch_byte(s, 1u);
@@ -237,8 +237,8 @@ static void cpu_op_jump(xkq_core_sys *s, uint32_t op, uint32_t mn) {
     cpu_io_at(s, cpu_prog_addr(s, 2u));
     addr = ((lo | (hi << 8)) + cpu_idx_reg(s, 0u)) & 0xFFFFu;
     bank = (s->pbr & 0xFFu) << 16;
-    lo = cpu_data_byte(s, bank | addr);
-    hi = cpu_data_byte(s, bank | ((addr + 1u) & 0xFFFFu));
+    lo = xkq_core_bus_read(s, bank | addr, XKQ_PIN_VPA) & 0xFFu;
+    hi = xkq_core_bus_read(s, bank | ((addr + 1u) & 0xFFFFu), XKQ_PIN_VPA) & 0xFFu;
     s->pc = lo | (hi << 8);
   } else if (mn == XKQ_MN_JSL) {
     lo = cpu_fetch_byte(s, 1u);

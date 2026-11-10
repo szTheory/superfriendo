@@ -1318,7 +1318,21 @@ static uint32_t rs_pins(const char *pins) {
 }
 
 /* Does the recipe row's condition hold in the state? width is the opcode's width column ('m', 'x' or '-'). */
-static int rs_cond(const char *cond, uint32_t e, uint32_t m, uint32_t x, uint32_t dl, uint32_t px, char width) {
+static uint32_t rs_branch_taken(uint32_t op, uint32_t p) {
+  if (op == 0x10u) return (p & 0x80u) == 0u ? 1u : 0u; /* BPL */
+  if (op == 0x30u) return (p & 0x80u) != 0u ? 1u : 0u; /* BMI */
+  if (op == 0x50u) return (p & 0x40u) == 0u ? 1u : 0u; /* BVC */
+  if (op == 0x70u) return (p & 0x40u) != 0u ? 1u : 0u; /* BVS */
+  if (op == 0x90u) return (p & 0x01u) == 0u ? 1u : 0u; /* BCC */
+  if (op == 0xB0u) return (p & 0x01u) != 0u ? 1u : 0u; /* BCS */
+  if (op == 0xD0u) return (p & 0x02u) == 0u ? 1u : 0u; /* BNE */
+  if (op == 0xF0u) return (p & 0x02u) != 0u ? 1u : 0u; /* BEQ */
+  if (op == 0x80u) return 1u;                           /* BRA */
+  return 0u;
+}
+
+static int rs_cond(const char *cond, uint32_t e, uint32_t m, uint32_t x, uint32_t dl, uint32_t px, uint32_t taken,
+                   uint32_t taken_px_e1, char width) {
   if (strcmp(cond, "-") == 0) return 1;
   if (strcmp(cond, "m16") == 0) {
     if (width == 'm') return m == 0u;
@@ -1330,6 +1344,8 @@ static int rs_cond(const char *cond, uint32_t e, uint32_t m, uint32_t x, uint32_
   if (strcmp(cond, "px") == 0) return px != 0u;
   if (strcmp(cond, "e0") == 0) return e == 0u;
   if (strcmp(cond, "e1") == 0) return e == 1u;
+  if (strcmp(cond, "taken") == 0) return taken != 0u;
+  if (strcmp(cond, "taken-px-e1") == 0) return taken_px_e1 != 0u;
   case_failf("the recipe-shape oracle does not evaluate condition '%s' yet", cond);
 }
 
@@ -1427,6 +1443,8 @@ static void case_cpu_recipe_shape(void) {
       uint32_t yr;
       uint32_t want_n = 0u;
       uint32_t px = 0u;
+      uint32_t taken = 0u;
+      uint32_t taken_px_e1 = 0u;
       uint32_t base16 = 0u;
       uint32_t idx = 0u;
       uint32_t want[32];
@@ -1456,6 +1474,15 @@ static void case_cpu_recipe_shape(void) {
         base16 = strcmp(omode[op], "(d),y") == 0 ? 0u : (uint32_t)(lcg >> 56) & 0xFFu;
         px = (((base16 + idx) ^ base16) & 0x1FF00u) != 0u ? 1u : 0u;
       }
+      if (strcmp(omode[op], "r") == 0) {
+        uint32_t offset = (uint32_t)(lcg >> 56) & 0xFFu;
+        uint32_t base = 0x3002u;
+        uint32_t disp = offset < 0x80u ? offset : (offset | 0xFFFFFF00u);
+        uint32_t target = (base + disp) & 0xFFFFu;
+        taken = rs_branch_taken(op, p);
+        px = ((base ^ target) & 0xFF00u) != 0u ? 1u : 0u;
+        taken_px_e1 = (e == 1u && taken != 0u && px != 0u) ? 1u : 0u;
+      }
       /* the expected cycles: for each seq, present when at least one of its rows applies; two applicable rows
        * of one seq must give the same pin byte */
       for (seq = 1u; seq <= 31u; seq++) {
@@ -1463,7 +1490,7 @@ static void case_cpu_recipe_shape(void) {
         uint32_t bits = 0u;
         for (k = 0u; k < row_n; k++) {
           if (g_rs_rows[k].seq != seq || strcmp(g_rs_rows[k].group, g) != 0) continue;
-          if (!rs_cond(g_rs_rows[k].cond, e, m, x, dl, px, owidth[op])) continue;
+          if (!rs_cond(g_rs_rows[k].cond, e, m, x, dl, px, taken, taken_px_e1, owidth[op])) continue;
           if (have && bits != g_rs_rows[k].bits) case_failf("group %s seq %u: two applicable rows disagree", g, (unsigned)seq);
           have = 1;
           bits = g_rs_rows[k].bits;
@@ -1589,8 +1616,8 @@ static void case_cpu_hand_branch_taken_px_e1(void) {
   g1_step(s);
   /* From $30FE, PC+2=$3100 and displacement -2 returns to $30FE: E=1 page cross is 4 cycles. */
   CHECK(s->pc == 0x30FEu && s->trace_count == 4u);
-  G1C(s, 2u, 0x003100u, 0x70u);
-  G1C(s, 3u, 0x003100u, 0x70u);
+  G1C(s, 2u, 0x0030FFu, 0x70u);
+  G1C(s, 3u, 0x0030FFu, 0x70u);
   free(s);
 
   s = g1_new(code, 2u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
@@ -1644,8 +1671,8 @@ static void case_cpu_hand_jmp_ind_x_pbr(void) {
   g1_step(s);
   CHECK(s->pc == 0x9ABCu && s->pbr == 0x12u && s->trace_count == 6u);
   G1C(s, 3u, 0x123002u, 0x00u);
-  G1C(s, 4u, 0x121236u, 0x01u);
-  G1C(s, 5u, 0x121237u, 0x01u);
+  G1C(s, 4u, 0x121236u, 0x02u);
+  G1C(s, 5u, 0x121237u, 0x02u);
   free(s);
 }
 
