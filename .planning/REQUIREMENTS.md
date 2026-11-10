@@ -15,26 +15,26 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 
 ### Foundations and Verification
 
-- [ ] **FND-01**: Developer can run one canonical local validation command that executes exactly the fast required CI checks and exits non-zero on any failure
-- [ ] **FND-02**: Developer can see an exact inventory of required automated checks; a required check that is missing, skipped or cancelled fails the run visibly
-- [ ] **FND-03**: Each important check has a negative control that is expected to fail (no-input, wrong-input and impossible-expectation controls for replay checks)
-- [ ] **FND-04**: Developer can see, per run, an identity record binding results to the exact source, build and fixture identity so stale artifacts cannot satisfy a new change
+- [x] **FND-01**: Developer can run one canonical local validation command that executes exactly the fast required CI checks and exits non-zero on any failure
+- [x] **FND-02**: Developer can see an exact inventory of required automated checks; a required check that is missing, skipped or cancelled fails the run visibly
+- [x] **FND-03**: Each important check has a negative control that is expected to fail (no-input, wrong-input and impossible-expectation controls for replay checks)
+- [x] **FND-04**: Developer can see, per run, an identity record binding results to the exact source, build and fixture identity so stale artifacts cannot satisfy a new change
 - [ ] **FND-05**: CI runs the same canonical command for the required path, and each added CI job is justified by a distinct recurring failure class
 - [ ] **FND-06**: Maintainer can read a CI run's measured critical path and record any low-risk wait/cost improvement without removing a distinct check
-- [ ] **FND-07**: Project uses a neutral internal identifier prefix for the first ABI symbol, package identifier, file extension and save magic, chosen before any is produced
+- [x] **FND-07**: Project uses a neutral internal identifier prefix for the first ABI symbol, package identifier, file extension and save magic, chosen before any is produced
 - [ ] **FND-08**: Implementation language and build system are recorded as a decision with evidence from a tracer, and confirmed by the owner before CPU implementation begins `[GATE: language]`
 
 ### Profiles and Claims
 
 - [ ] **PRF-01**: Maintainer can read a profile record naming hardware revision stance, region/timing, cartridge mapping, peripherals, IPL source, power-on RAM pattern and phase, and SMP/DSP clock ratio
-- [ ] **PRF-02**: Every support claim names its profile, its evidence rung and what it does not cover ("not tested" list); no unqualified "works" or "accurate" label is produced
-- [ ] **PRF-03**: Evidence rungs (diagnostic, instruction vectors, self-checking suite, hardware-register ROM with authored notes, source-built homebrew replay, owner-local, physical) are defined, and each claim cites its rung
-- [ ] **PRF-04**: The machine refuses unsupported content or profiles with a clear error and leaves any active session unchanged
+- [x] **PRF-02**: Every support claim names its profile, its evidence rung and what it does not cover ("not tested" list); no unqualified "works" or "accurate" label is produced
+- [x] **PRF-03**: Evidence rungs (diagnostic, instruction vectors, self-checking suite, hardware-register ROM with authored notes, source-built homebrew replay, owner-local, physical) are defined, and each claim cites its rung
+- [x] **PRF-04**: The machine refuses unsupported content or profiles with a clear error and leaves any active session unchanged
 - [ ] **PRF-05**: Maintainer confirms or amends the first hardware/region/cartridge/controller profile before any profile-scoped claim is made `[GATE: first-profile]`
 
 ### Core Boundary and Determinism
 
-- [ ] **COR-01**: The machine core performs no file, clock, device, thread or global-state access; the host supplies content, input and storage, and consumes video, audio and results
+- [x] **COR-01**: The machine core performs no file, clock, device, thread or global-state access; the host supplies content, input and storage, and consumes video, audio and results
 - [ ] **COR-02**: Two independent machine instances can run in the same process without sharing mutable state, demonstrated by a test
 - [ ] **COR-03**: Given the same profile, content and input recording, two fresh runs produce identical machine progress, raw video and raw audio
 - [ ] **COR-04**: Power-on RAM and phase state come from a seeded pattern recorded in every run, with no host entropy or wall-clock input
@@ -61,7 +61,7 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 ### Runner, Replay and Observation
 
 - [ ] **RUN-01**: Developer can run a headless runner on a content file and an input recording, and receive an exit code plus separately observable machine progress, raw video bytes and raw audio samples
-- [ ] **RUN-02**: A deterministic input recording stores explicit timing as timestamped events from a fresh isolated state, and the profile expands it to per-frame input where the profile requires
+- [x] **RUN-02**: A deterministic input recording stores explicit timing as timestamped events from a fresh isolated state, and the profile expands it to per-frame input where the profile requires
 - [ ] **RUN-03**: Replay checks assert semantic guest behavior (register/memory result, diagnostic report or game state) alongside frame and audio digests; digests alone are labelled repeatability observations
 - [ ] **RUN-04**: Audio checks assert sample counts and signal properties sufficient to catch silent, missing, truncated or stuck audio
 - [ ] **RUN-05**: Native and a second build target (for example wasm32-wasip1) replay the same recording to identical digests as a determinism control, without any browser claim `[GATE: browser-claim for any browser claim]`
@@ -81,10 +81,10 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 
 ### Fixtures and Rights
 
-- [ ] **FIX-01**: Every fixture has a ledger entry with source, build steps, exact identity (hash), license, and redistribution finding; a hash is never treated as permission
-- [ ] **FIX-02**: Early diagnostics are original, generated from in-repo source with recorded toolchain, and require no third-party fixture
+- [x] **FIX-01**: Every fixture has a ledger entry with source, build steps, exact identity (hash), license, and redistribution finding; a hash is never treated as permission
+- [x] **FIX-02**: Early diagnostics are original, generated from in-repo source with recorded toolchain, and require no third-party fixture
 - [ ] **FIX-03**: Each third-party test ROM, vector set or homebrew is vendored only after a ledger entry and owner approval for that fixture, pinned to an exact commit `[GATE: fixture-rights]`
-- [ ] **FIX-04**: No commercial ROMs, Nintendo test programs, private saves, credentials or protected firmware appear in source or public CI
+- [x] **FIX-04**: No commercial ROMs, Nintendo test programs, private saves, credentials or protected firmware appear in source or public CI
 - [ ] **FIX-05**: Observational hardware tests are counted as evidence only with an authored expected-result note
 
 ### Playable Scenario (PPU, interrupts, HDMA)
@@ -147,20 +147,20 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| FND-01 | Phase 1 | Pending |
-| FND-02 | Phase 1 | Pending |
-| FND-03 | Phase 1 | Pending |
-| FND-04 | Phase 1 | Pending |
+| FND-01 | Phase 1 | Complete |
+| FND-02 | Phase 1 | Complete |
+| FND-03 | Phase 1 | Complete |
+| FND-04 | Phase 1 | Complete |
 | FND-05 | Phase 4 | Pending (gate G5) |
 | FND-06 | Phase 4 | Pending (gate G5) |
-| FND-07 | Phase 1 | Pending |
+| FND-07 | Phase 1 | Complete |
 | FND-08 | Phase 1 | Pending (gate G2) |
 | PRF-01 | Phase 3 | Pending |
-| PRF-02 | Phase 1 | Pending |
-| PRF-03 | Phase 1 | Pending |
-| PRF-04 | Phase 1 | Pending |
+| PRF-02 | Phase 1 | Complete |
+| PRF-03 | Phase 1 | Complete |
+| PRF-04 | Phase 1 | Complete |
 | PRF-05 | Phase 3 | Pending (gate G4) |
-| COR-01 | Phase 1 | Pending |
+| COR-01 | Phase 1 | Complete |
 | COR-02 | Phase 3 | Pending |
 | COR-03 | Phase 3 | Pending |
 | COR-04 | Phase 2 | Pending |
@@ -178,7 +178,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | MAC-05 | Phase 3 | Pending |
 | MAC-06 | Phase 3 | Pending |
 | RUN-01 | Phase 4 | Pending |
-| RUN-02 | Phase 1 | Pending |
+| RUN-02 | Phase 1 | Complete |
 | RUN-03 | Phase 4 | Pending |
 | RUN-04 | Phase 4 | Pending |
 | RUN-05 | Phase 4 | Pending |
@@ -189,10 +189,10 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | LFU-02 | Phase 5 | Pending |
 | LFU-03 | Phase 5 | Pending |
 | LFU-04 | Phase 5 | Pending (gates G6, G7) |
-| FIX-01 | Phase 1 | Pending |
-| FIX-02 | Phase 1 | Pending |
+| FIX-01 | Phase 1 | Complete |
+| FIX-02 | Phase 1 | Complete |
 | FIX-03 | Phase 2 | Pending (gate G3) |
-| FIX-04 | Phase 1 | Pending |
+| FIX-04 | Phase 1 | Complete |
 | FIX-05 | Phase 6 | Pending |
 | PPU-01 | Phase 6 | Pending |
 | PPU-02 | Phase 6 | Pending (gate G8) |

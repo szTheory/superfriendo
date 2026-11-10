@@ -18,7 +18,7 @@ Every claim names its profile, its evidence rung and what it does not cover. All
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Executable Foundations and Language Tracer** - Canonical check command, original L0 diagnostic with negative controls, run identity, fixture ledger, claim records, and the tracer evidence for the language decision
+- [x] **Phase 1: Executable Foundations and Language Tracer** - Canonical check command, original L0 diagnostic with negative controls, run identity, fixture ledger, claim records, and the tracer evidence for the language decision (completed 2026-11-09)
 - [ ] **Phase 2: 65C816 CPU and Bus Contract** - 65C816 with per-access cost against pinned vectors; open-bus mask, seeded power-on state, scheduler ADR and second-bus-master seam fixed before PPU/DMA
 - [ ] **Phase 3: S0 Vertical Slice** - First end-to-end machine: LoROM, timeline, NMI/IRQ, basic DMA, minimal PPU, port-1 joypad, silent audio at correct counts, original diagnostic verdict
 - [ ] **Phase 4: Headless Runner and Installed-Artifact Proof** - Headless runner with separate outputs and semantic replay checks, relocatable package proven through a moved consumer, cross-target determinism control, CI and performance lane
@@ -43,7 +43,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   - **G1 Toolchain acceptance** (blocking-human; owner). Needed: accept or decline installing a pinned toolchain the machine does not have (research recommends a pinned rustup toolchain; `rustc`/`cargo` are absent locally). When: before the tracer installs anything. The tracer may begin before G1 using locally present tools (Apple clang, CMake). If G1 is declined, the language record says which candidates could not be traced.
   - **G2 Implementation language and build system** (blocking-human; owner). Needed: confirm or amend from the tracer evidence. The research recommendation is Rust, about 60/40 over C17 + CMake, and is not decided. When: Phase 1 exit, before Phase 2 writes CPU code.
   - Handled by avoidance, not by gate: no third-party code is copied while the license is unselected (independent helpers with their own test vectors, per C13). The libfuturo spike runs in a scratch clone only, the owner's checkout is never edited and nothing is committed upstream.
-**Plans**: 17/17 plans executed
+**Plans**: 17/17 plans complete
 
 Plans:
 **Wave 1**
@@ -241,7 +241,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Executable Foundations and Language Tracer | 17/17 | In Progress | - |
+| 1. Executable Foundations and Language Tracer | 17/17 | Complete    | 2026-11-09 |
 | 2. 65C816 CPU and Bus Contract | 0/TBD | Not started | - |
 | 3. S0 Vertical Slice | 0/TBD | Not started | - |
 | 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
