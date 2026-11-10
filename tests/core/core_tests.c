@@ -1705,7 +1705,8 @@ static void case_cpu_hand_mvn_interrupt_between(void) {
   CHECK(s->pc == 0x3000u && s->c == 0u && flat_mem(s)[0x7F0000u] == 0xA5u);
   xkq_core_sched_irq(s, s->poll_clock);
   CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(s->pc == 0x4000u && flat_mem(s)[0x0FFEu] == 0x00u && flat_mem(s)[0x0FFDu] == 0x30u);
+  CHECK(s->pc == 0x4000u && flat_mem(s)[0x1000u] == 0x00u && flat_mem(s)[0x0FFFu] == 0x30u);
+  CHECK(flat_mem(s)[0x0FFEu] == 0x00u && flat_mem(s)[0x0FFDu] == 0x20u);
   xkq_core_sched_irq(s, ~(uint64_t)0u);
   CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
   CHECK(s->pc == 0x3000u);
@@ -1718,10 +1719,10 @@ static void case_cpu_hand_mvn_interrupt_between(void) {
 static void case_cpu_hand_mvn_x1_wrap(void) {
   static const uint8_t code[3] = {0x54u, 0x7Fu, 0x7Eu};
   xkq_core_sys *s = g1_new(code, 3u, 0x30u, 0u, 0x1000u, 0x00FFu, 0x00FFu, 0u, 0u);
-  flat_mem(s)[0x7EFFFFu] = 0xA5u; flat_mem(s)[0x7E0000u] = 0x5Au;
+  flat_mem(s)[0x7E00FFu] = 0xA5u; flat_mem(s)[0x7E0000u] = 0x5Au;
   s->c = 1u;
   CHECK(xkq_core_cpu_step(s) == XKQ_STEP_CONTINUE);
-  CHECK(s->x == 0u && s->y == 0u && s->c == 0u && flat_mem(s)[0x7FFFFFu] == 0xA5u);
+  CHECK(s->x == 0u && s->y == 0u && s->c == 0u && flat_mem(s)[0x7F00FFu] == 0xA5u);
   CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
   CHECK(s->x == 1u && s->y == 1u && s->c == 0xFFFFu && s->pc == 0x3003u);
   CHECK(flat_mem(s)[0x7F0000u] == 0x5Au);

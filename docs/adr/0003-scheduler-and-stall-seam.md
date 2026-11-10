@@ -51,7 +51,7 @@ A component's `catch_up(t)` reads only its own state, analytic timeline function
 | S11 | DRAM refresh window | Apply the 40-clock hold using absolute-clock modulo 8 and per-line phase | P3 | - |
 | S12 | Auto-joypad window | Track the V/H start, 4224-clock busy window and 256-multiple rule | P3 | - |
 | S13 | Instruction interrupt sample | Sample timestamped IRQ/NMI lines at the prior instruction's final-cycle poll clock | hook-P2 | `sched.poll-sample` |
-| S14 | WAI or STP | WAI idles or wakes at the defined boundary; STP runs to target without bus cycles | P2 | `sched.wai-idle, sched.wai-wake-i1, sched.stp-halt, sched.hold-during-wai` |
+| S14 | WAI or STP | WAI idles or wakes at the defined boundary; STP runs to target without bus cycles | P2 | `sched.wai-idle, sched.wai-wake-i1, cpu.hand-wai-wake-i0, cpu.hand-stp-until-reset, sched.stp-halt, sched.hold-during-wai` |
 | S15 | Line or frame boundary | Advance line/field/frame counters and settle renderers at the boundary | P3 | - |
 | S16 | End of advance or read API | Settle every state-carrying component to the final CPU clock | P2 | `sched.settle-end-of-run` |
 | S17 | Every bus access | Update the data-bus latch inside the shared bus boundary; DMA/HDMA must use the same boundary | P2 | `bus.latch-owners, bus.pack-invariant` |
@@ -97,9 +97,9 @@ Phase 2 has one hold slot and a one-shot access-ordinal injector reachable throu
 
 ### Interrupt sampling
 
-IRQ and NMI hooks store absolute assertion times. At an instruction boundary, the Phase 2 poll samples the previous instruction's final-cycle start: NMI wins, IRQ is pending only when I is clear, and I is the value committed by the previous instruction. A due interrupt sets its pending bit and returns the existing unimplemented-entry fault until the entry sequence lands in plan 02-10. WAI wakes when either line is asserted at or before its idle-step start; with I set it resumes at the following instruction without vectoring.
+IRQ and NMI hooks store absolute assertion times. At an instruction boundary, the Phase 2 poll samples the previous instruction's final-cycle start. NMI wins over a simultaneously due IRQ; IRQ is pending only when the I value visible at that poll is clear. CLI, SEI, PLP, REP and SEP expose the I value from before their own execution, while RTI exposes its pulled I value. A due interrupt sets its pending bit and the next step performs entry before fetching the next opcode. The hand-derived Table 5-7 group 22a shape is 8 cycles native and 7 cycles emulation: a discarded opcode-fetch-shaped read, an internal cycle, native-only PBR push, PCH/PCL/P pushes, then VPB vector reads. Emulation pushes P with bit 4 clear; entry sets I, clears D and PBR, and selects native/emulation NMI or IRQ vectors. WAI wakes when either line is asserted at or before its idle-step start; an unmasked IRQ vectors, while a masked IRQ resumes at the following instruction without vectoring. STP remains halted until power_on begins reset.
 
-The sample point is an explicit Phase 2 assumption derived from the cited timing descriptions; it has no independent hardware oracle yet. The one-clock IRQ boundary case checks only that the implementation follows this recorded hook rule. Interrupt-entry timing, DMA deferral and the precise I visibility for every instruction remain Phase 3/plan 02-10 work.
+These sampling, I-visibility and entry-shape details are explicit Phase 2 assumptions derived from the cited datasheet tables and scheduler rule; they have no independent Phase 2 hardware oracle. `sched.poll-sample`, `cpu.hand-nmi-entry-native`, `cpu.hand-nmi-entry-emulation`, `cpu.hand-irq-entry-native`, `cpu.hand-irq-entry-emulation`, `cpu.hand-cop-vectors`, `cpu.hand-nmi-beats-irq`, `cpu.hand-irq-masked`, `cpu.hand-rti-new-i`, `cpu.hand-wai-wake-i0`, `cpu.hand-stp-until-reset`, and `cpu.hand-mvn-interrupt-between` record those assumptions and their selected cases. `cpu.hand-mvn-x1-wrap` records the X-width index rule. S13 timing of real interrupt sources and DMA deferral remain Phase 3 work.
 
 ### Serialization
 

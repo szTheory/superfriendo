@@ -37,6 +37,7 @@ static void cpu_op_stack(xkq_core_sys *s, uint32_t op, uint32_t mn);
 static void cpu_op_software_interrupt(xkq_core_sys *s, uint32_t mn);
 static void cpu_op_rti(xkq_core_sys *s);
 static uint32_t cpu_op_block_move(xkq_core_sys *s, uint32_t mn);
+static void cpu_op_interrupt_entry(xkq_core_sys *s);
 static void cpu_op_xba(xkq_core_sys *s);
 
 /* Group 19a with a flag effect: the opcode fetch is cycle 1 (done by the caller); cycle 2 is an internal read of
@@ -393,6 +394,8 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
   uint32_t op;
   uint32_t mn;
   uint32_t status;
+  uint32_t sample_new_i = 0u;
+  uint32_t old_i = s->p & 0x04u;
   if (s->fault != 0u) return XKQ_STEP_FAULT;
   cpu_force_sh(s);
   if (s->halt == XKQ_HALT_STP && (s->pend & XKQ_PEND_RESET) == 0u) return XKQ_STEP_HALTED;
@@ -403,12 +406,21 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
       return XKQ_STEP_DONE;
     }
     s->halt = XKQ_HALT_RUN;
+    sched_latch_wai_interrupt(s);
   }
   if ((s->pend & XKQ_PEND_RESET) != 0u) {
     cpu_reset_sequence(s);
     status = XKQ_STEP_DONE;
+    sample_new_i = 1u;
   } else {
     if (sched_poll_interrupts(s) != 0u) return XKQ_STEP_FAULT;
+    if ((s->pend & (XKQ_PEND_NMI | XKQ_PEND_IRQ)) != 0u) {
+      s->pins_emx = cpu_pins_snapshot(s);
+      cpu_op_interrupt_entry(s);
+      status = XKQ_STEP_DONE;
+      sample_new_i = 1u;
+      goto step_finish;
+    }
     s->pins_emx = cpu_pins_snapshot(s);
     op = xkq_core_bus_read(s, cpu_prog_addr(s, 0u), XKQ_PIN_VDA | XKQ_PIN_VPA) & 0xFFu;
     mn = (uint32_t)k_op_mnemonic[op];
@@ -534,9 +546,13 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
         status = XKQ_STEP_FAULT;
         break;
     }
+    if (mn == XKQ_MN_RTI) sample_new_i = 1u;
   }
+step_finish:
   cpu_force_sh(s);
   s->poll_clock = s->trace[(s->trace_count - 1u) & (uint64_t)(XKQ_TRACE_RECORDS - 1u)].t_start;
+  /* pad0 retains the I value sampled at the previous instruction boundary. RTI and RESET expose their new I. */
+  s->pad0 = sample_new_i != 0u ? s->p & 0x04u : old_i;
   s->pins_emx = 0u;
   return status;
 }
@@ -572,6 +588,7 @@ uint32_t xkq_core_debug_set_regs(xkq_core_sys *s, uint32_t pc, uint32_t sp, uint
   s->d = d;
   s->pbr = pbr;
   s->e = e;
+  s->pad0 = p & 0x04u;
   s->halt = 0u;
   s->pend = 0u;
   s->fault = 0u;

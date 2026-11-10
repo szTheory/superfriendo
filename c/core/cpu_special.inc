@@ -316,6 +316,34 @@ static void cpu_reset_sequence(xkq_core_sys *s) {
   s->pend &= ~XKQ_PEND_RESET;
 }
 
+/* Hardware IRQ/NMI entry follows Table 5-7 group 22a and ADR 0003 S13; Phase 2 has no pin oracle. */
+static void cpu_op_interrupt_entry(xkq_core_sys *s) {
+  uint32_t nmi = (s->pend & XKQ_PEND_NMI) != 0u;
+  uint32_t vector;
+  uint32_t pushed_p = s->p & 0xFFu;
+  uint32_t lo;
+  uint32_t hi;
+  (void)xkq_core_bus_read(s, cpu_prog_addr(s, 0u), XKQ_PIN_VDA | XKQ_PIN_VPA);
+  (void)xkq_core_bus_read(s, cpu_prog_addr(s, 0u), 0u);
+  if (s->e == 0u) cpu_stack_push(s, s->pbr, 1u);
+  cpu_stack_push_value(s, s->pc, 1u, 1u);
+  if (s->e != 0u) pushed_p &= ~0x10u;
+  cpu_stack_push(s, pushed_p, 1u);
+  if (s->e != 0u) vector = nmi != 0u ? 0xFFFAu : 0xFFFEu;
+  else vector = nmi != 0u ? 0xFFEAu : 0xFFEEu;
+  lo = xkq_core_bus_read(s, vector, XKQ_PIN_VDA | XKQ_PIN_VPB) & 0xFFu;
+  hi = xkq_core_bus_read(s, vector + 1u, XKQ_PIN_VDA | XKQ_PIN_VPB) & 0xFFu;
+  s->pc = lo | (hi << 8);
+  s->pbr = 0u;
+  s->p = (s->p | 0x04u) & ~0x08u & 0xFFu;
+  if (nmi != 0u) {
+    s->pend &= ~XKQ_PEND_NMI;
+    s->nmi_edge_at = ~(uint64_t)0u;
+  } else {
+    s->pend &= ~XKQ_PEND_IRQ;
+  }
+}
+
 /* BRK and COP use the software-interrupt recipe (datasheet Table 5-7 group 22j). */
 static void cpu_op_software_interrupt(xkq_core_sys *s, uint32_t mn) {
   uint32_t ret = (s->pc + 2u) & 0xFFFFu;
