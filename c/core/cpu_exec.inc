@@ -198,8 +198,7 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
         if ((uint32_t)k_op_mode[op] == XKQ_MODE_ACC) {
           cpu_op_implied(s, mn);
         } else {
-          s->fault = XKQ_FAULT_UNIMPLEMENTED;
-          status = XKQ_STEP_FAULT;
+          status = cpu_fault_unimplemented(s); /* the memory forms arrive with the read-modify-write plan */
         }
         break;
       default:

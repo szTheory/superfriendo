@@ -73,14 +73,36 @@
 #     and assert the resulting P fail (cpu.hand-pins-pre-instruction, cpu.hand-rep-emulation-mx-stay, cpu.hand-sep-x-clears-high with
 #     its second step); cpu.recipe-shape cannot see it (same pins). Every REP test of both vector files has the immediate at PC+1 in
 #     its cycle list (cycle[1].addr).
+# Plan 02-07 re-derivation (D-25, checker W3): the thirteen new cases (twelve cpu.hand-* group 1 cases and bus.cpu-open-bus-lda) were
+#   checked against every row by hand, from what each case asserts, before core-mutants ran. All but bus.cpu-open-bus-lda run in flat
+#   mode with the code at $00:3000; none of them runs REP, NOP or SEC (their widths and modes are set through xkq_core_debug_set_regs).
+#   bus-double-charge: gains bus.cpu-open-bus-lda (it asserts 30 and 36 clocks, which double) and every case that asserts s->clock
+#     after the step: cpu.hand-dp-wrap-ind (40), -ind-y (46), -x-ind (46), dp-nowrap-long (48), -long-y (48), dp-x-page-wrap (30, 36),
+#     abs-x-bank-carry (38), index-io-cycle (32, 38), dl-extra-cycle (24, 30, 32). cpu.hand-txs-emulation, cpu.hand-tcd-16bit and
+#     cpu.hand-x1-transfer-zero-high assert registers and flags only, so they do not gain it.
+#   bus-ignore-hold, bus-hold-changes-latch, bus-alias-ppu1-cpu, poweron-skip-wram-byte: unchanged. No new case sets a hold or merges
+#     with source PPU1; bus.cpu-open-bus-lda powers on but compares no WRAM byte against the reference and writes only $7E:1000-1002.
+#   bus-driven-ff-unmapped: gains bus.cpu-open-bus-lda (the data cycle at $3000 or $4100 reads an undriven row: A low must be the latch
+#     ($30 or $41) and the driven mask of the record 0; the mutant drives $FF, so A low becomes $FF and the mask $FF). The flat-mode
+#     cases never reach bus_device_word's row lookup.
+#   bus-drop-emx: gains the nine cases whose G1C checks compare the full pin byte including bits 4-6: cpu.hand-dp-wrap-ind, -ind-y,
+#     -x-ind, dp-nowrap-long, -long-y, dp-x-page-wrap, abs-x-bank-carry, index-io-cycle, dl-extra-cycle (its first two machines; the
+#     third has M = X = 0 and shows no e/m/x bit, but the set is a union). cpu.hand-txs-emulation, cpu.hand-tcd-16bit,
+#     cpu.hand-x1-transfer-zero-high and bus.cpu-open-bus-lda compare no pin byte (the last masks the address with $FFFFFF).
+#   cpu-emx-leak, cpu-silent-unimplemented: unchanged. No new case reads pins_emx after the step, and no new case executes an
+#     unimplemented opcode (INC/DEC memory forms fault through cpu_fault_unimplemented, not through the mutated line).
+#   cpu-sec-flag-invert, cpu-nop-extra-io, cpu-rep-operand-addr, none: unchanged; mini and sample sets unchanged (the 67 new
+#     opcodes are not SEC, NOP, WDM, REP or SEP).
+#   The mutant `cpu-abs-operand-order` that 02-07-PLAN.md Task 3 asks for is NOT in this table: it would be the 13th mutant, and the cap
+#     ruling DEV2-M1 (12 mutants plus the none control) stands until the orchestrator rules; see the 02-07 summary.
 id	file	old	new	expect
-bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table
+bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect
 bus-alias-ppu1-cpu	c/core/bus.inc	  if (src == XKQ_SRC_PPU1) return s->latch_ppu1 & 0xFFu;	  if (src == XKQ_SRC_PPU1) return s->latch_cpu & 0xFFu;	core=bus.merge
-bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table,cpu.hand-reset-reads-not-writes,cpu.hand-reset-registers
+bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.cpu-open-bus-lda,bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table,cpu.hand-reset-reads-not-writes,cpu.hand-reset-registers
 bus-hold-changes-latch	c/core/bus.inc	    s->hold_owner = owner;	    s->hold_owner = owner; s->latch_cpu = owner;	core=bus.hold-no-latch-effect
 poweron-skip-wram-byte	c/core/power_on.inc	  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {	  for (i = 0u; i < XKQ_WRAM_BYTES - 1u; i++) {	core=power.ref-crosscheck
-bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-pins-pre-instruction,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot,cpu.unimplemented-fault
+bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,cpu.hand-pins-pre-instruction,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot,cpu.unimplemented-fault
 cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snapshot(s);  return status;	core=bus.trace-record,cpu.hand-reset-registers,cpu.unimplemented-fault
 cpu-silent-unimplemented	c/core/cpu_exec.inc	      s->fault = XKQ_FAULT_UNIMPLEMENTED;	      s->fault = 0u;	core=cpu.unimplemented-fault
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-

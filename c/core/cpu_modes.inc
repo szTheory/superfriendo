@@ -22,6 +22,12 @@
 
 static uint32_t cpu_prog_addr(const xkq_core_sys *s, uint32_t off);
 
+/* An opcode form that is not implemented yet: the step faults closed (never a silent NOP) and reports it. */
+static uint32_t cpu_fault_unimplemented(xkq_core_sys *s) {
+  s->fault = XKQ_FAULT_UNIMPLEMENTED;
+  return XKQ_STEP_FAULT;
+}
+
 /* An operand byte at PBR:(PC + off) (pin VPA). */
 static uint32_t cpu_fetch_byte(xkq_core_sys *s, uint32_t off) {
   return xkq_core_bus_read(s, cpu_prog_addr(s, off), XKQ_PIN_VPA) & 0xFFu;
@@ -166,7 +172,7 @@ static uint32_t cpu_resolve(xkq_core_sys *s, uint32_t mode, uint32_t cls) {
     case XKQ_MODE_SRIY:
       return cpu_res_stack(s, mode);
     default:
-      s->fault = XKQ_FAULT_UNIMPLEMENTED;
+      (void)cpu_fault_unimplemented(s);
       return 0u;
   }
 }
