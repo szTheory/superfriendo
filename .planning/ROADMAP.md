@@ -108,7 +108,7 @@ Plans:
   - **G2** must be resolved before CPU code starts (carried from Phase 1).
   - **G3 Fixture approval: SingleStepTests 65816** (blocking-human; owner). Needed: per-fixture approval after a ledger entry pinned to an exact commit. Research read the licence as MIT; confirm it at intake. When: before the vectors enter the repo or the fast gate, and no later than Phase 2 exit. If approval is withheld, CPU-01 stays open, the CPU makes no vector-backed claim, and that gap is named.
 **Research flags**: scheduler sync-point list; SNES bus speed classes (leads only, re-derive from primary sources); second-bus-master stall model.
-**Plans**: 7/16 plans executed
+**Plans**: 8/16 plans executed
 
 Plans:
 **Wave 1**
@@ -133,7 +133,7 @@ Plans:
 - [x] 02-06-PLAN.md — G3 intake (hard stop on the recorded owner reply), pinned vector sample, manifest, ledger binding, scheduled rows (FIX-03, CPU-01, CPU-02)
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 02-12-PLAN.md — Reset sequence and mode/flag instructions (CPU-01, CPU-02)
+- [x] 02-12-PLAN.md — Reset sequence and mode/flag instructions (CPU-01, CPU-02)
 
 **Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 02-13-PLAN.md — `cpu-vectors-controls`, CPU mutants, recipe-shape oracle (CPU-01, CPU-02)
@@ -291,7 +291,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Executable Foundations and Language Tracer | 17/17 | Complete    | 2026-11-09 |
-| 2. 65C816 CPU and Bus Contract | 7/16 | In Progress | - |
+| 2. 65C816 CPU and Bus Contract | 8/16 | In Progress | - |
 | 3. S0 Vertical Slice | 0/TBD | Not started | - |
 | 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
 | 5. libfuturo Adapter Proof and Milestone Close | 0/TBD | Not started | - |
