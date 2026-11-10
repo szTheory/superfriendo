@@ -29,26 +29,70 @@ static void cpu_force_sh(xkq_core_sys *s) {
   if (s->e == 1u) s->s = 0x0100u | (s->s & 0xFFu);
 }
 
+/* Defined in cpu_special.inc (included after this file): the mode rules, XCE and the reset sequence. */
+static void cpu_apply_mode(xkq_core_sys *s);
+static void cpu_xce(xkq_core_sys *s);
+static void cpu_reset_sequence(xkq_core_sys *s);
+
+/* Group 19a with a flag effect: the opcode fetch is cycle 1 (done by the caller); cycle 2 is an internal read of
+ * PBR:PC+1; P is committed after the last cycle, with the mode rules applied. PC advances by 1. */
+static void cpu_op_flags(xkq_core_sys *s, uint32_t clear_mask, uint32_t set_mask) {
+  (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u);
+  s->pc = (s->pc + 1u) & 0xFFFFu;
+  s->p = (s->p & ~clear_mask & 0xFFu) | set_mask;
+  cpu_apply_mode(s);
+}
+
+/* Group 18s (REP, SEP): cycle 2 reads the immediate at PBR:PC+1 (VPA), cycle 3 is an internal read of the same
+ * address; P is committed after the last cycle. PC advances by 2. */
+static void cpu_op_repsep(xkq_core_sys *s, uint32_t is_sep) {
+  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, 1u), XKQ_PIN_VPA) & 0xFFu;
+  (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u);
+  s->pc = (s->pc + 2u) & 0xFFFFu;
+  if (is_sep != 0u) s->p = (s->p | imm) & 0xFFu;
+  else s->p = s->p & ~imm & 0xFFu;
+  cpu_apply_mode(s);
+}
+
 uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
   uint32_t op;
   uint32_t mn;
   uint32_t status;
   if (s->fault != 0u) return XKQ_STEP_FAULT;
   cpu_force_sh(s);
-  s->pins_emx = cpu_pins_snapshot(s);
-  op = xkq_core_bus_read(s, cpu_prog_addr(s, 0u), XKQ_PIN_VDA | XKQ_PIN_VPA) & 0xFFu;
-  mn = (uint32_t)k_op_mnemonic[op];
-  switch (mn) {
-    case XKQ_MN_NOP:
-    case XKQ_MN_WDM:
-      (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u);
-      s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;
-      status = XKQ_STEP_DONE;
-      break;
-    default:
-      s->fault = XKQ_FAULT_UNIMPLEMENTED;
-      status = XKQ_STEP_FAULT;
-      break;
+  if ((s->pend & XKQ_PEND_RESET) != 0u) {
+    cpu_reset_sequence(s);
+    status = XKQ_STEP_DONE;
+  } else {
+    s->pins_emx = cpu_pins_snapshot(s);
+    op = xkq_core_bus_read(s, cpu_prog_addr(s, 0u), XKQ_PIN_VDA | XKQ_PIN_VPA) & 0xFFu;
+    mn = (uint32_t)k_op_mnemonic[op];
+    status = XKQ_STEP_DONE;
+    switch (mn) {
+      case XKQ_MN_NOP:
+      case XKQ_MN_WDM:
+        (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u);
+        s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;
+        break;
+      case XKQ_MN_CLC: cpu_op_flags(s, 0x01u, 0u); break;
+      case XKQ_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;
+      case XKQ_MN_CLI: cpu_op_flags(s, 0x04u, 0u); break;
+      case XKQ_MN_SEI: cpu_op_flags(s, 0u, 0x04u); break;
+      case XKQ_MN_CLV: cpu_op_flags(s, 0x40u, 0u); break;
+      case XKQ_MN_CLD: cpu_op_flags(s, 0x08u, 0u); break;
+      case XKQ_MN_SED: cpu_op_flags(s, 0u, 0x08u); break;
+      case XKQ_MN_REP: cpu_op_repsep(s, 0u); break;
+      case XKQ_MN_SEP: cpu_op_repsep(s, 1u); break;
+      case XKQ_MN_XCE:
+        (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u);
+        s->pc = (s->pc + 1u) & 0xFFFFu;
+        cpu_xce(s);
+        break;
+      default:
+        s->fault = XKQ_FAULT_UNIMPLEMENTED;
+        status = XKQ_STEP_FAULT;
+        break;
+    }
   }
   cpu_force_sh(s);
   s->poll_clock = s->trace[(s->trace_count - 1u) & (uint64_t)(XKQ_TRACE_RECORDS - 1u)].t_start;

@@ -636,8 +636,12 @@ static void case_hooks_off(void) {
       CHECK(s->trace_mark == 0u && s->trace_count == 0u && s->trace_overflow == 0u);
       CHECK(s->hold_owner == XKQ_HOLD_NONE && s->hold_until == 0u);
       CHECK(s->latch_cpuint == 0u && s->memsel == 0u);
-      CHECK(s->halt == 0u && s->pend == 0u && s->pins_emx == 0u && s->fault == 0u);
+      /* pend bit 0 is the reset request: power-on state, not a debug hook (plan 02-12, D-20); bit 0 only */
+      CHECK(s->halt == 0u && s->pend == 1u && s->pins_emx == 0u && s->fault == 0u);
       CHECK(s->nmi_edge_at == ~(uint64_t)0u && s->irq_assert_at == ~(uint64_t)0u);
+      /* the register setter drops the request, so a vector never runs a reset */
+      CHECK(xkq_core_debug_set_regs(s, 0u, 0x01FFu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+      CHECK(s->pend == 0u);
       free(s);
     }
   }
@@ -1032,6 +1036,205 @@ static void case_cpu_opinfo_matches_tsv(void) {
   CHECK(xkq_core_cpu_opinfo(0x1A4u) == xkq_core_cpu_opinfo(0xA4u)); /* the opcode is masked to 8 bits */
 }
 
+/* ---- reset sequence and mode/flag instructions (plan 02-12; CPU-01 group (i), D-20) ---- */
+
+#define CPU_W0_WRITE_BIT (1u << 27) /* pins8 bit 3 of the trace word w0 */
+
+/* A powered flat machine: power_on first (it runs init and so clears the flat flag), then flat mode. */
+static xkq_core_sys *new_powered_flat(uint64_t seed) {
+  xkq_core_sys *s = new_flat_block();
+  xkq_core_sys_power_on(s, seed);
+  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) == 0u);
+  return s;
+}
+
+static void case_cpu_hand_reset_reads_not_writes(void) {
+  xkq_core_sys *s = new_powered(0x0123456789abcdefull);
+  uint64_t fx0;
+  uint64_t fs0;
+  uint64_t fx1;
+  uint64_t fs1;
+  uint32_t i;
+  wram_folds(s, &fx0, &fs0);
+  CHECK(s->pend == XKQ_PEND_RESET);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->trace_count == 7u);
+  for (i = 0u; i < 7u; i++) CHECK((s->trace[i].w0 & CPU_W0_WRITE_BIT) == 0u);
+  wram_folds(s, &fx1, &fs1);
+  CHECK(fx0 == fx1 && fs0 == fs1);
+  CHECK(s->pend == 0u);
+  free(s);
+}
+
+static void case_cpu_hand_reset_vector(void) {
+  xkq_core_sys *s = new_powered_flat(0x0123456789abcdefull);
+  uint32_t sl = s->s & 0xFFu;
+  flat_mem(s)[0xFFFC] = 0x34u;
+  flat_mem(s)[0xFFFD] = 0x12u;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->pc == 0x1234u && s->pbr == 0u);
+  CHECK(s->trace_count == 7u);
+  /* cycle 1: d p at PBR:PC (PC is 0 after power-on); cycle 2: no pins, same address; E, M and X are 1 throughout */
+  CHECK(s->trace[0].w0 == (0x73000000u | 0x000000u));
+  CHECK(s->trace[1].w0 == (0x70000000u | 0x000000u));
+  /* cycles 3-5: stack reads (pin d) at 0:S, S-1, S-2 of page 1 */
+  CHECK(s->trace[2].w0 == (0x71000000u | (0x0100u | sl)));
+  CHECK(s->trace[3].w0 == (0x71000000u | (0x0100u | ((sl - 1u) & 0xFFu))));
+  CHECK(s->trace[4].w0 == (0x71000000u | (0x0100u | ((sl - 2u) & 0xFFu))));
+  /* cycles 6-7: the vector bytes carry VPB (bit 2) with d */
+  CHECK(s->trace[5].w0 == (0x75000000u | 0x00FFFCu));
+  CHECK(s->trace[6].w0 == (0x75000000u | 0x00FFFDu));
+  CHECK((s->trace[5].w1 & 0xFFu) == 0x34u && (s->trace[6].w1 & 0xFFu) == 0x12u);
+  free(s);
+}
+
+static void case_cpu_hand_reset_registers(void) {
+  uint32_t n;
+  xkq_core_sys *s;
+  for (n = 0u; n < POWER_SEEDS; n++) {
+    uint32_t sl;
+    uint32_t c0;
+    uint32_t p0;
+    s = new_powered(g_power_seeds[n]);
+    sl = s->s & 0xFFu;
+    c0 = s->c;
+    p0 = s->p;
+    CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+    CHECK(s->s == (0x0100u | ((sl - 3u) & 0xFFu)));
+    CHECK(s->d == 0u && s->dbr == 0u && s->pbr == 0u && s->e == 1u);
+    CHECK((s->p & 0x34u) == 0x34u && (s->p & 0x08u) == 0u); /* M = X = 1, I = 1, D flag 0 */
+    CHECK((s->p & 0xC3u) == (p0 & 0xC3u));                  /* N V Z C are not touched by RES */
+    CHECK(s->x <= 0xFFu && s->y <= 0xFFu && s->c == c0);
+    CHECK(s->halt == 0u && s->pend == 0u && s->fault == 0u && s->pins_emx == 0u);
+    free(s);
+  }
+  /* S wraps inside page 1: SL = 1 ends at $01FE; reset also clears WAI/STP and only its own request bit */
+  s = new_powered(0u);
+  s->s = 0x0101u;
+  s->halt = XKQ_HALT_STP;
+  s->pend = XKQ_PEND_RESET | XKQ_PEND_NMI;
+  s->d = 0x1234u;
+  s->dbr = 7u;
+  s->pbr = 5u;
+  s->e = 0u;
+  s->p = 0xCBu;
+  s->x = 0x1234u;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->s == 0x01FEu && s->halt == 0u && s->pend == XKQ_PEND_NMI);
+  CHECK(s->d == 0u && s->dbr == 0u && s->pbr == 0u && s->e == 1u && s->x == 0x34u);
+  CHECK(s->p == 0xC3u + 0x34u);
+  free(s);
+}
+
+/* Run one instruction from the given state with the code bytes at $00:3000; returns the machine (flat, E/M/X as given). */
+static xkq_core_sys *run_one(uint32_t b0, uint32_t b1, uint32_t p, uint32_t e, uint32_t sp, uint32_t x, uint32_t y) {
+  xkq_core_sys *s = new_flat();
+  flat_mem(s)[0x3000] = (uint8_t)b0;
+  flat_mem(s)[0x3001] = (uint8_t)b1;
+  CHECK(xkq_core_debug_set_regs(s, 0x3000u, sp, p, 0xABCDu, x, y, 0x12u, 0x0200u, 0x00u, e) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  return s;
+}
+
+static void case_cpu_hand_flag_ops(void) {
+  static const uint8_t ops[7] = {0x18u, 0x38u, 0x58u, 0x78u, 0xB8u, 0xD8u, 0xF8u};
+  static const uint8_t bits[7] = {0x01u, 0x01u, 0x04u, 0x04u, 0x40u, 0x08u, 0x08u};
+  static const uint8_t is_set[7] = {0u, 1u, 0u, 1u, 0u, 0u, 1u};
+  uint32_t i;
+  for (i = 0u; i < 7u; i++) {
+    uint32_t from = is_set[i] != 0u ? 0x00u : 0xFFu;
+    uint32_t want = is_set[i] != 0u ? (uint32_t)bits[i] : (0xFFu & ~(uint32_t)bits[i]);
+    xkq_core_sys *s = run_one(ops[i], 0u, from, 0u, 0x1FFFu, 0u, 0u);
+    CHECK(s->p == want); /* exactly its own bit changed */
+    CHECK(s->pc == 0x3001u && s->trace_count == 2u && s->e == 0u);
+    CHECK(s->c == 0xABCDu && s->s == 0x1FFFu && s->d == 0x0200u && s->dbr == 0x12u);
+    free(s);
+    /* the same instruction in emulation mode changes the same bit and keeps M = X = 1 */
+    from = is_set[i] != 0u ? 0x30u : 0xFFu;
+    want = is_set[i] != 0u ? (0x30u | (uint32_t)bits[i]) : (0xFFu & ~(uint32_t)bits[i]);
+    s = run_one(ops[i], 0u, from, 1u, 0x01FFu, 0x12u, 0x34u);
+    CHECK(s->p == want && s->e == 1u && s->pc == 0x3001u);
+    free(s);
+  }
+}
+
+static void case_cpu_hand_xce_to_emulation(void) {
+  /* native, carry 1, M = X = 0: XCE enters emulation; carry takes the old E (0) */
+  xkq_core_sys *s = run_one(0xFBu, 0u, 0x01u, 0u, 0x1FFFu, 0x1234u, 0x5678u);
+  CHECK(s->e == 1u);
+  CHECK((s->p & 0x01u) == 0u);
+  CHECK((s->p & 0x30u) == 0x30u);
+  CHECK(s->x == 0x34u && s->y == 0x78u && s->s == 0x01FFu);
+  CHECK(s->c == 0xABCDu && s->pc == 0x3001u && s->trace_count == 2u);
+  /* the pins of both cycles show the pre-instruction E = M = X = 0 */
+  CHECK((s->trace[0].w0 >> 28) == 0x0u && (s->trace[1].w0 >> 28) == 0x0u);
+  free(s);
+  /* native with M = X = 1, carry 1: the flags stay 1 */
+  s = run_one(0xFBu, 0u, 0x31u, 0u, 0x0555u, 0x0012u, 0x0034u);
+  CHECK(s->e == 1u && s->p == 0x30u && s->s == 0x0155u && s->x == 0x12u && s->y == 0x34u);
+  free(s);
+}
+
+static void case_cpu_hand_xce_to_native(void) {
+  /* emulation, carry 0: XCE enters native; carry takes the old E (1); M = X = 1 stay */
+  xkq_core_sys *s = run_one(0xFBu, 0u, 0x34u, 1u, 0x01FFu, 0x12u, 0x34u);
+  CHECK(s->e == 0u);
+  CHECK(s->p == 0x35u);
+  CHECK(s->s == 0x01FFu && s->x == 0x12u && s->y == 0x34u && s->pc == 0x3001u);
+  /* the pins show the pre-instruction E = M = X = 1 */
+  CHECK((s->trace[0].w0 >> 28) == 0x7u && (s->trace[1].w0 >> 28) == 0x7u);
+  free(s);
+  /* emulation, carry 1: XCE stays in emulation and the carry becomes 1 again (swap of two ones) */
+  s = run_one(0xFBu, 0u, 0x35u, 1u, 0x01FFu, 0u, 0u);
+  CHECK(s->e == 1u && s->p == 0x35u);
+  free(s);
+  /* native, carry 0: XCE stays native and the carry stays 0 */
+  s = run_one(0xFBu, 0u, 0x00u, 0u, 0x0555u, 0x1234u, 0u);
+  CHECK(s->e == 0u && s->p == 0x00u && s->x == 0x1234u && s->s == 0x0555u);
+  free(s);
+}
+
+static void case_cpu_hand_sep_x_clears_high(void) {
+  /* native M = X = 0: SEP #$10 sets X and zeroes both index high bytes; SEP #$20 leaves them */
+  xkq_core_sys *s = run_one(0xE2u, 0x10u, 0x00u, 0u, 0x1FFFu, 0x1234u, 0x5678u);
+  CHECK(s->p == 0x10u && s->x == 0x34u && s->y == 0x78u && s->pc == 0x3002u && s->trace_count == 3u);
+  /* a later REP #$10 clears the flag and does not restore the high bytes */
+  flat_mem(s)[0x3002] = 0xC2u;
+  flat_mem(s)[0x3003] = 0x10u;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->p == 0x00u && s->x == 0x34u && s->y == 0x78u && s->pc == 0x3004u);
+  free(s);
+  s = run_one(0xE2u, 0x20u, 0x00u, 0u, 0x1FFFu, 0x1234u, 0x5678u);
+  CHECK(s->p == 0x20u && s->x == 0x1234u && s->y == 0x5678u);
+  free(s);
+}
+
+static void case_cpu_hand_rep_emulation_mx_stay(void) {
+  xkq_core_sys *s = run_one(0xC2u, 0x30u, 0x37u, 1u, 0x01FFu, 0x12u, 0x34u);
+  CHECK(s->e == 1u && s->p == 0x37u); /* M and X stay 1 in emulation mode */
+  free(s);
+  s = run_one(0xC2u, 0xFFu, 0xFFu, 1u, 0x01FFu, 0x12u, 0x34u);
+  CHECK(s->e == 1u && s->p == 0x30u && s->pc == 0x3002u && s->s == 0x01FFu && s->x == 0x12u);
+  free(s);
+  /* SEP #$00 and REP #$00 change nothing */
+  s = run_one(0xE2u, 0x00u, 0x34u, 1u, 0x01FFu, 0x12u, 0x34u);
+  CHECK(s->p == 0x34u);
+  free(s);
+}
+
+static void case_cpu_hand_pins_pre_instruction(void) {
+  /* native, P = $FF (M = X = 1, X and Y below 256): REP #$DA clears X among others; every cycle still shows the
+   * pre-instruction m and x (bits 5 and 6 of the pin byte), while P changes only after the last cycle */
+  xkq_core_sys *s = run_one(0xC2u, 0xDAu, 0xFFu, 0u, 0x1FFFu, 0x12u, 0x34u);
+  CHECK(s->p == 0x25u);
+  CHECK(s->trace_count == 3u);
+  CHECK(s->trace[0].w0 == (0x63000000u | 0x003000u)); /* d p m x */
+  CHECK(s->trace[1].w0 == (0x62000000u | 0x003001u)); /* p m x */
+  CHECK(s->trace[2].w0 == (0x60000000u | 0x003001u)); /* m x */
+  free(s);
+}
+
+
 typedef struct case_entry {
   const char *name;
   void (*fn)(void);
@@ -1076,6 +1279,15 @@ static const case_entry g_cases[] = {
     {"cpu.set-regs-range", case_cpu_set_regs_range},
     {"cpu.invariants", case_cpu_invariants},
     {"cpu.state-roundtrip", case_cpu_state_roundtrip},
+    {"cpu.hand-reset-reads-not-writes", case_cpu_hand_reset_reads_not_writes},
+    {"cpu.hand-reset-vector", case_cpu_hand_reset_vector},
+    {"cpu.hand-reset-registers", case_cpu_hand_reset_registers},
+    {"cpu.hand-flag-ops", case_cpu_hand_flag_ops},
+    {"cpu.hand-xce-to-emulation", case_cpu_hand_xce_to_emulation},
+    {"cpu.hand-xce-to-native", case_cpu_hand_xce_to_native},
+    {"cpu.hand-sep-x-clears-high", case_cpu_hand_sep_x_clears_high},
+    {"cpu.hand-rep-emulation-mx-stay", case_cpu_hand_rep_emulation_mx_stay},
+    {"cpu.hand-pins-pre-instruction", case_cpu_hand_pins_pre_instruction},
 };
 
 static int run_case(const char *name) {
