@@ -198,8 +198,9 @@ applies to (group 22j prints it correctly at cycle 3); the recipe attaches it to
 - The pinned sample of third-party single-step vectors (gate G3, plans 02-08 onward) is the only independent check of
   the tables and carries the rights and identity limits recorded with it. It covers all 256 ratcheted opcodes, with at
   most 12 tests per opcode; all 3,060 sample rows and all 24 original mini rows pass. The scheduled full set is a later
-  lane. Plan 02-16 runs the full set locally once; after that it runs only in the scheduled lane and is never cited by
-  a claim. The vectors, not the datasheet, win a disagreement, with a recorded note in the TSV.
+  lane. Plan 02-16 ran the full set locally twice, with one CPU fix between runs; after this plan it runs only in the
+  scheduled lane and is never cited by a claim. The vectors, not the datasheet, win a disagreement, with a recorded
+  note in the TSV.
 - Decimal ADC/SBC follows research assumption A2: the literature source is cited from memory, and the per-nibble rule is
   vector-verified for immediate modes, including the selected invalid-digit cases. This is not a hardware capture. The
   sample has no 16-bit ADC/SBC zero-result case, so `cpu.hand-adc-16bit-zero` supplies the missing binary `$FFFF + 1`
