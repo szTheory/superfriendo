@@ -39,6 +39,10 @@ release visibility or license has been selected for this project.
 
 ## GSD, verification and releases
 
+- Use Codex for OpenGSD work until the owner requests another runtime switch.
+  Read the active model and effort mappings from `.planning/config.json`;
+  preserve each runtime's overrides so switching between Codex and Claude is
+  reversible. Resolve both model and effort before dispatching GSD agents.
 - Use the owner-approved emulator bootstrap and milestone learning process in
   `.planning/bootstrap/START-HERE.md` and `.planning/bootstrap/EMULATOR-DNA.md`.
   At milestone discussions, refresh only the cross-project evidence that can
