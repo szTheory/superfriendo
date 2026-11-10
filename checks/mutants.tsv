@@ -60,11 +60,9 @@
 #   the flat byte), poweron-skip-wram-byte, cpu-silent-unimplemented (no unlisted opcode runs) and cpu-emx-leak (pins_emx is not
 #   read) do not fail it; bus-drop-emx does not either, because the case masks the pin byte with $8F and bits 4-6 carry e/m/x.
 #   Every existing set is therefore unchanged. The new rows are waiting for a decision, see the PENDING block below.
-# PENDING (plan 02-13): three CPU rows below were written, derived by hand and verified (core-mutants detected each with exactly its
-#   declared sets on the core, mini and sample suites), but with the existing nine mutants plus `none` the table holds 10 data rows,
-#   so adding three makes 13 and the cap is 12 (D-25, plan acceptance). They are kept here as comments, which the runner and the
-#   row count ignore, until the owner or planner decides which existing row to retire or whether `none` counts toward the cap.
-#   To enable: remove the leading `# ` of the three rows (the columns are TAB separated).
+# DECIDED (orchestrator, autonomous default DEV2-M1 in docs/decisions/phase2-deviations.md): the D-25 cap of about 12 counts MUTANTS; the
+#   `none` row is a control that proves the runner can report a survivor and is not counted. The three CPU rows below are therefore enabled:
+#   12 mutants plus the `none` control, 13 data rows. Any further mutant needs a new ruling.
 #   cpu-sec-flag-invert: SEC stores C = 0 instead of 1. Derived by hand: only cpu.hand-flag-ops runs SEC (its first iteration); every
 #     SEC test of the mini file (1) and of the sample (12) expects C = 1 and sees 0.
 #   cpu-nop-extra-io: NOP (not WDM) emits a second internal cycle. Derived by hand: the cases that run a NOP and count its records
@@ -86,6 +84,6 @@ bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pi
 cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snapshot(s);  return status;	core=bus.trace-record,cpu.hand-reset-registers,cpu.unimplemented-fault
 cpu-silent-unimplemented	c/core/cpu_exec.inc	      s->fault = XKQ_FAULT_UNIMPLEMENTED;	      s->fault = 0u;	core=cpu.unimplemented-fault
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-
-# cpu-sec-flag-invert	c/core/cpu_exec.inc	      case XKQ_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;	      case XKQ_MN_SEC: cpu_op_flags(s, 0x01u, 0u); break;	core=cpu.hand-flag-ops;mini=ops:38;sample=ops:38
-# cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == XKQ_MN_NOP) (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.pins-snapshot,cpu.recipe-shape;mini=ops:ea;sample=ops:ea
-# cpu-rep-operand-addr	c/core/cpu_exec.inc	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, 1u), XKQ_PIN_VPA) & 0xFFu;	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, is_sep != 0u ? 1u : 0u), XKQ_PIN_VPA) & 0xFFu;	core=cpu.hand-pins-pre-instruction,cpu.hand-rep-emulation-mx-stay,cpu.hand-sep-x-clears-high;mini=ops:c2;sample=ops:c2
+cpu-sec-flag-invert	c/core/cpu_exec.inc	      case XKQ_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;	      case XKQ_MN_SEC: cpu_op_flags(s, 0x01u, 0u); break;	core=cpu.hand-flag-ops;mini=ops:38;sample=ops:38
+cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == XKQ_MN_NOP) (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.pins-snapshot,cpu.recipe-shape;mini=ops:ea;sample=ops:ea
+cpu-rep-operand-addr	c/core/cpu_exec.inc	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, 1u), XKQ_PIN_VPA) & 0xFFu;	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, is_sep != 0u ? 1u : 0u), XKQ_PIN_VPA) & 0xFFu;	core=cpu.hand-pins-pre-instruction,cpu.hand-rep-emulation-mx-stay,cpu.hand-sep-x-clears-high;mini=ops:c2;sample=ops:c2

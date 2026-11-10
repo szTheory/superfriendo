@@ -53,7 +53,7 @@ requirements-completed: []
 
 duration: about 75 min
 completed: 2026-11-10
-status: partial
+status: complete
 ---
 
 # Phase 2 Plan 13: Vector controls, recipe-shape oracle and CPU mutant suites Summary
@@ -91,7 +91,7 @@ The vector comparator now has inventoried, live-data controls and an independent
 - **Action:** did not enable the three rows. Everything independent of the cap was completed (runner suites, recipe-shape, docs, lane), and the rows are held as comments, verified.
 - **Consequence:** acceptance criteria `grep -c '^cpu-' checks/mutants.tsv` is 3 and the three `MUTANT cpu-... detected` lines are NOT met until a decision is made.
 
-**Total deviations:** 2 auto-fixed (both Rule 1), 1 blocker reported. **Impact:** Task 2's mutant rows are pending an owner or planner decision; nothing else in the plan is affected.
+**Total deviations:** 2 auto-fixed (both Rule 1), 1 blocker reported and resolved by the orchestrator: the mutant cap counts mutants, not the `none` control (DEV2-M1), so the three CPU mutant rows were enabled after the executor returned (12 mutants plus `none`, each detected with exactly its declared set). Task 2 is complete.
 
 ## Blockers
 
@@ -116,4 +116,4 @@ None. T-02-21 mitigated by `cpu-vectors-controls` (per-field variants from the l
 
 - Created files exist: checks/cpu-vectors-controls.sh, fixtures/cpu/controls.txt, fixtures/cpu/parser-cases.txt.
 - Commits 52d9efa and cd3d841 are ancestors of HEAD; measured commit count since the plan head is 2.
-- Self-check scope: the plan is NOT complete (status partial); the failure to meet the `^cpu-` row-count criterion is the reported blocker, not a missing file or commit.
+- Self-check scope: originally reported partial on the cap blocker; resolved by orchestrator ruling DEV2-M1, rows enabled and `core-mutants` verified (12 mutants detected, `none` survives as designed).
