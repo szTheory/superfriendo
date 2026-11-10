@@ -501,3 +501,4 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | 02-06 | 2026-11-10 | 33/33 | 99.13 | 7.78 | idle | 135 | checker-selftest 23s, identity-determinism 14s, core-purity-mutations 9s, check-rights 8s, check-ledger 5s |
 | 02-12 | 2026-11-10 | 33/33 | 123.19 | 9.51 | loaded | 220 | checker-selftest 28s, identity-determinism 17s, check-rights 12s, core-purity-mutations 11s, check-ledger 7s |
 | 02-13 | 2026-11-10 | 34/34 | 110.66 | 9.52 | loaded | 235 | checker-selftest 25s, identity-determinism 18s, check-rights 9s, core-purity-mutations 8s, rights-detectors 6s |
+| 02-07 | 2026-11-10 | 34/34 | 196.70 | 17.45 | loaded | 235 | checker-selftest 39s, identity-determinism 34s, core-purity-mutations 17s, check-rights 15s, core-tests 10s |
