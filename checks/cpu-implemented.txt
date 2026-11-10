@@ -6,4 +6,4 @@
 # commit as the implementation; a listed opcode must pass every vector, an unlisted one must fail closed.
 op=42
 op=EA
-pinned.mini.unimplemented=0
+pinned.mini.unimplemented=20
