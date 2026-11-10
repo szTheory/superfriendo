@@ -88,3 +88,7 @@ A model chosen by the project, not a measurement of any console. These are not m
 - games that depend on a specific power-on pattern;
 - the A1Bn power-on value (one source says `$FF`, another leaves it unknown; `docs/power-on.tsv` records the conflict);
 - any compatibility or hardware-profile claim (G4 is open).
+
+## Pattern sweep
+
+`checks/seed-sweep.sh` runs an original program from WRAM against 16 committed seeds and, for the canonical seed, four test-only WRAM fills (`00`, `FF`, `55`, `AA`). The program's result bytes, registers and run deltas must remain invariant while the pre-run WRAM folds remain distinct. The scheduled `seed-sweep-wide` row repeats the invariant comparison over 4096 generated seeds by default; `XKQ_SWEEP_N` sets a smaller bounded count for local checks. Under an ideal independent-byte model, 16 random-looking patterns detect a one-byte dependency about 6% of the time, while 4096 make detection very likely. That estimate does not model correlations in the seeded patterns. A sweep cannot prove independence from power-on state or establish hardware behavior.

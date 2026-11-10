@@ -50,3 +50,5 @@ ssts65816-upstream-pin
 cpu-vectors-full
 cpu-vectors-controls
 scheduler-adr
+seed-sweep
+seed-sweep-wide

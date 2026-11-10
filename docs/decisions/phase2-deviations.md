@@ -14,6 +14,7 @@ Owner reply to the L1 CPU claim profile question, quoted verbatim, 2026-11-10. T
 
 DEV2-01 ack=yes, delegated: owner approved the recommendation (ack) locked=phase1:D-27 summary=the global third-party constant in checks/check-ledger.sh is replaced by a per-row binding to a committed decision file; no stop is lifted on its own: with no valid bound decision file a third-party row fails as before
 DEV2-02 ack=delegated, resolved to component-only locked=phase1:D-41,claims/RUNGS.md-rule-5 summary=claim-check accepts a profile with status=component-only at rungs L0 and L1 only; the owner's reply delegated the choice; option 1 was chosen as the narrowest change that satisfies ROADMAP success criterion 2; no hardware profile is confirmed and G4 stays open; reversible by deleting the profile and the rule branch
+DEV2-03 ack=autonomous-default locked=claims/RUNGS.md-L0-row summary=the L0 row's forbidden over-claim names the behaviour of a real CPU, bus, picture unit or sound unit and admits claims about the core's own model contracts named as a model; a reversible wording change that makes the L0 contract claims and the rung table agree; no owner decision and no gate is touched
 
 ## Owner alternatives
 

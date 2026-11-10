@@ -15,6 +15,9 @@
  *                                           0123456789abcdef (seed_source=fixed) or the given one
  *                                           (cli); --fill is a test-only override applied here to WRAM
  *                                           after power-on, never by the core (power_on_override=fill:hh)
+ *   xkq-core-tests sweep --seed HEX16 [--fill HH] [--plant uninit-read]
+ *                                           execute the deterministic seed-sweep diagnostic program
+ *   xkq-core-tests sweep --generate N        print the first N splitmix64 outputs of seed 0
  *
  * Exit: 0 pass; 1 an assertion failed (prints FAIL-REASON: coretest.CASE detail on stdout);
  * 2 usage or an unknown case.
@@ -2819,7 +2822,9 @@ static int usage(void) {
           "usage: xkq-core-tests list\n"
           "       xkq-core-tests case NAME [--root DIR | --tap]\n"
           "       xkq-core-tests power-dump --seed HEX16\n"
-          "       xkq-core-tests record [--seed HEX16] [--fill HH]\n");
+          "       xkq-core-tests record [--seed HEX16] [--fill HH]\n"
+          "       xkq-core-tests sweep --seed HEX16 [--fill HH] [--plant uninit-read]\n"
+          "       xkq-core-tests sweep --generate N\n");
   return 2;
 }
 
@@ -2925,9 +2930,182 @@ static int record_run(uint64_t seed, const char *seed_source, int has_fill, uint
   return 0;
 }
 
+static int parse_count(const char *str, uint32_t *out) {
+  uint32_t value = 0u;
+  size_t i;
+  if (str == NULL || str[0] == '\0') return 0;
+  for (i = 0u; str[i] != '\0'; i++) {
+    uint32_t digit;
+    if (str[i] < '0' || str[i] > '9') return 0;
+    digit = (uint32_t)(str[i] - '0');
+    if (value > 100000u || value * 10u + digit > 1000000u) return 0;
+    value = value * 10u + digit;
+  }
+  if (value == 0u) return 0;
+  *out = value;
+  return 1;
+}
+
+static void sweep_put64le(uint8_t *dst, size_t *at, uint64_t value) {
+  uint32_t i;
+  for (i = 0u; i < 8u; i++) dst[(*at)++] = (uint8_t)(value >> (8u * i));
+}
+
+static int sweep_run(uint64_t seed, int has_fill, uint32_t fill, int plant) {
+  /* 65816 assembly at $00:0200. It enters native mode, fixes the widths and flags it uses,
+   * writes a deterministic byte pattern at $00:0300-$00:030F, and halts. */
+  static const uint8_t program[] = {
+      0x18u,                         /* CLC */
+      0xFBu,                         /* XCE: enter native mode from power-on emulation mode */
+      0xC2u, 0x30u,                   /* REP #$30: 16-bit accumulator and index registers */
+      0x18u,                         /* CLC */
+      0xD8u,                         /* CLD */
+      0xB8u,                         /* CLV */
+      0xA9u, 0x34u, 0x12u,           /* LDA #$1234 */
+      0x8Du, 0x00u, 0x03u,           /* STA $0300 */
+      0x69u, 0x01u, 0x01u,           /* ADC #$0101 */
+      0x8Du, 0x02u, 0x03u,           /* STA $0302 */
+      0x49u, 0xFFu, 0x00u,           /* EOR #$00FF */
+      0x8Du, 0x04u, 0x03u,           /* STA $0304 */
+      0x0Au,                         /* ASL A */
+      0x8Du, 0x06u, 0x03u,           /* STA $0306 */
+      0xA0u, 0x5Au, 0x5Au,           /* LDY #$5A5A */
+      0xE2u, 0x20u,                  /* SEP #$20: 8-bit accumulator, 16-bit index registers */
+      0xA2u, 0x08u, 0x00u,           /* LDX #$0008 */
+      0xA9u, 0x01u,                  /* LDA #$01 */
+      0x69u, 0x03u,                  /* loop: ADC #$03 */
+      0x9Du, 0x07u, 0x03u,           /* STA $0307,X */
+      0xCAu,                         /* DEX */
+      0xD0u, 0xF8u,                  /* BNE loop */
+      0xDBu};                        /* STP */
+  static const uint8_t plant_tail[] = {0xADu, 0x00u, 0x04u,  /* LDA $0400 (uninitialised WRAM) */
+                                        0x8Du, 0x00u, 0x03u}; /* STA $0300 */
+  xkq_core_sys *s = new_flat_block();
+  uint8_t *mem;
+  uint8_t invariant_data[39];
+  uint8_t digest[32];
+  char invariant_hex[65];
+  char fill_text[8];
+  uint64_t fold_xor = 0u;
+  uint64_t fold_sum = 0u;
+  uint64_t cpu_word;
+  uint64_t access_before;
+  uint64_t clock_before;
+  uint64_t access_delta;
+  uint64_t clock_delta;
+  size_t at = 0u;
+  uint32_t i;
+  uint32_t run_status;
+
+  xkq_core_sys_power_on(s, seed);
+  if (xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) != 0u) {
+    fprintf(stderr, "FAIL-REASON: sweep.flat-mode\n");
+    free(s);
+    return 1;
+  }
+  if (has_fill) memset(s->wram, (int)fill, XKQ_WRAM_BYTES);
+  wram_folds(s, &fold_xor, &fold_sum);
+  cpu_word = (uint64_t)(s->c & 0xFFFFu) | ((uint64_t)(s->x & 0xFFFFu) << 16) |
+             ((uint64_t)(s->y & 0xFFFFu) << 32) | ((uint64_t)(s->s & 0xFFFFu) << 48);
+
+  /* The flat bank-zero test window models WRAM here: copy its seeded bytes, then overlay the program. */
+  mem = flat_mem(s);
+  memcpy(mem, s->wram, XKQ_WRAM_BYTES);
+  if (plant) {
+    size_t tail_at = sizeof program - 1u;
+    memcpy(mem + 0x0200u, program, tail_at);
+    memcpy(mem + 0x0200u + tail_at, plant_tail, sizeof plant_tail);
+    mem[0x0200u + tail_at + sizeof plant_tail] = 0xDBu;
+  } else {
+    memcpy(mem + 0x0200u, program, sizeof program);
+  }
+  /* Only PC and PBR change; every seeded register value is passed back unchanged. */
+  if (xkq_core_debug_set_regs(s, 0x0200u, s->s, s->p, s->c, s->x, s->y, s->dbr, s->d, 0u, s->e) != 0u) {
+    fprintf(stderr, "FAIL-REASON: sweep.register-setup\n");
+    free(s);
+    return 1;
+  }
+  access_before = s->accesses;
+  clock_before = s->clock;
+  run_status = xkq_core_sys_run(s, 200000u);
+  if (run_status != XKQ_RUN_TARGET || s->halt != XKQ_HALT_STP || s->fault != 0u || s->clock != 200000u) {
+    fprintf(stderr, "FAIL-REASON: sweep.program status=%u halt=%u fault=%u clock=%llu\n", (unsigned)run_status,
+            (unsigned)s->halt, (unsigned)s->fault, (unsigned long long)s->clock);
+    free(s);
+    return 1;
+  }
+
+  memcpy(invariant_data + at, mem + 0x0300u, 16u);
+  at += 16u;
+  invariant_data[at++] = (uint8_t)s->c;
+  invariant_data[at++] = (uint8_t)(s->c >> 8);
+  invariant_data[at++] = (uint8_t)s->x;
+  invariant_data[at++] = (uint8_t)(s->x >> 8);
+  invariant_data[at++] = (uint8_t)s->y;
+  invariant_data[at++] = (uint8_t)(s->y >> 8);
+  invariant_data[at++] = (uint8_t)s->p;
+  access_delta = s->accesses - access_before;
+  clock_delta = s->clock - clock_before;
+  sweep_put64le(invariant_data, &at, access_delta);
+  sweep_put64le(invariant_data, &at, clock_delta);
+  if (at != sizeof invariant_data) {
+    fprintf(stderr, "FAIL-REASON: sweep.invariant-size\n");
+    free(s);
+    return 1;
+  }
+  sha256_oneshot(invariant_data, sizeof invariant_data, digest);
+  sha256_hex(digest, invariant_hex);
+  if (has_fill) snprintf(fill_text, sizeof fill_text, "%02x", (unsigned)fill);
+  else snprintf(fill_text, sizeof fill_text, "none");
+  printf("SWEEP seed=%016llx fill=%s sync_policy=%s invariant=%s fold_xor=%016llx fold_sum=%016llx phase0=%llu cpu_word=%016llx\n",
+         (unsigned long long)seed, fill_text, s->sync_policy == 0u ? "lazy" : "eager_access", invariant_hex,
+         (unsigned long long)fold_xor, (unsigned long long)fold_sum, (unsigned long long)s->phase0,
+         (unsigned long long)cpu_word);
+  for (i = 0u; i < sizeof invariant_data; i++) invariant_data[i] = 0u;
+  free(s);
+  return 0;
+}
+
+static int sweep_generate(uint32_t count) {
+  uint32_t i;
+  for (i = 0u; i < count; i++) printf("%016llx\n", (unsigned long long)ref_splitmix(0u, i));
+  return 0;
+}
+
+static int sweep_cli(int argc, char **argv) {
+  uint64_t seed = 0u;
+  uint32_t fill = 0u;
+  uint32_t count = 0u;
+  int has_seed = 0;
+  int has_fill = 0;
+  int plant = 0;
+  int i;
+  if (argc == 4 && strcmp(argv[2], "--generate") == 0) {
+    if (!parse_count(argv[3], &count)) return usage();
+    return sweep_generate(count);
+  }
+  for (i = 2; i < argc;) {
+    if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc && !has_seed && parse_hex16(argv[i + 1], &seed)) {
+      has_seed = 1;
+      i += 2;
+    } else if (strcmp(argv[i], "--fill") == 0 && i + 1 < argc && !has_fill && parse_hex2(argv[i + 1], &fill)) {
+      has_fill = 1;
+      i += 2;
+    } else if (strcmp(argv[i], "--plant") == 0 && i + 1 < argc && plant == 0 && strcmp(argv[i + 1], "uninit-read") == 0) {
+      plant = 1;
+      i += 2;
+    } else {
+      return usage();
+    }
+  }
+  if (!has_seed) return usage();
+  return sweep_run(seed, has_fill, fill, plant);
+}
+
 int main(int argc, char **argv) {
   size_t i;
   if (argc < 2) return usage();
+  if (strcmp(argv[1], "sweep") == 0) return sweep_cli(argc, argv);
   if (strcmp(argv[1], "record") == 0) {
     uint64_t seed = 0x0123456789abcdefull;
     const char *source = "fixed";
