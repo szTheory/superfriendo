@@ -1,6 +1,6 @@
 /*
- * cpu_special.inc - the mode rules, XCE and the reset sequence of the CPU part of c/core/sys.c (plan 02-12;
- * CPU-01 group (i), D-20, docs/cpu/design.md, datasheet 7.7-7.10 and section 2.25). Included after cpu_exec.inc,
+ * cpu_special.inc - control-flow, stack, mode and reset instructions for c/core/sys.c (CPU-01 groups (i), (vii),
+ * (viii), D-20, docs/cpu/recipes.tsv and docs/cpu/design.md). Included after cpu_exec.inc,
  * which declares these static functions. Not compiled on its own.
  */
 
@@ -24,6 +24,258 @@ static void cpu_xce(xkq_core_sys *s) {
   s->p = (s->p & ~1u & 0xFFu) | old_e;
   s->e = carry;
   cpu_apply_mode(s);
+}
+
+/* Branch conditions use the incoming P value; branch address arithmetic wraps within PBR. */
+static uint32_t cpu_branch_taken(const xkq_core_sys *s, uint32_t mn) {
+  if (mn == XKQ_MN_BPL) return (s->p & 0x80u) == 0u ? 1u : 0u;
+  if (mn == XKQ_MN_BMI) return (s->p & 0x80u) != 0u ? 1u : 0u;
+  if (mn == XKQ_MN_BVC) return (s->p & 0x40u) == 0u ? 1u : 0u;
+  if (mn == XKQ_MN_BVS) return (s->p & 0x40u) != 0u ? 1u : 0u;
+  if (mn == XKQ_MN_BCC) return (s->p & 0x01u) == 0u ? 1u : 0u;
+  if (mn == XKQ_MN_BCS) return (s->p & 0x01u) != 0u ? 1u : 0u;
+  if (mn == XKQ_MN_BNE) return (s->p & 0x02u) == 0u ? 1u : 0u;
+  if (mn == XKQ_MN_BEQ) return (s->p & 0x02u) != 0u ? 1u : 0u;
+  return 1u;
+}
+
+static void cpu_op_branch(xkq_core_sys *s, uint32_t mn) {
+  uint32_t offset;
+  uint32_t base;
+  uint32_t target;
+  uint32_t disp;
+  uint32_t taken;
+  if (mn == XKQ_MN_BRL) {
+    offset = cpu_fetch_byte(s, 1u) | (cpu_fetch_byte(s, 2u) << 8);
+    cpu_io_at(s, cpu_prog_addr(s, 2u));
+    disp = offset < 0x8000u ? offset : (offset | 0xFFFF0000u);
+    s->pc = (s->pc + 3u + disp) & 0xFFFFu;
+    return;
+  }
+  offset = cpu_fetch_byte(s, 1u);
+  base = (s->pc + 2u) & 0xFFFFu;
+  taken = cpu_branch_taken(s, mn);
+  target = base;
+  if (taken != 0u) {
+    disp = offset < 0x80u ? offset : (offset | 0xFFFFFF00u);
+    target = (base + disp) & 0xFFFFu;
+    cpu_io_at(s, cpu_prog_addr(s, 1u));
+    if (s->e == 1u && ((base ^ target) & 0xFF00u) != 0u) cpu_io_at(s, cpu_prog_addr(s, 1u));
+  }
+  s->pc = target;
+}
+
+/* Old-style emulation stack operations wrap on page 1. The new-style calls and stack-relative values use all
+ * sixteen S bits, may access below page 1, and rely on cpu_force_sh() at the step boundary to restore SH. */
+static uint32_t cpu_stack_addr(const xkq_core_sys *s, uint32_t old_style) {
+  if (old_style != 0u && s->e == 1u) return 0x0100u | (s->s & 0xFFu);
+  return s->s & 0xFFFFu;
+}
+
+static void cpu_stack_push(xkq_core_sys *s, uint32_t value, uint32_t old_style) {
+  uint32_t addr = cpu_stack_addr(s, old_style);
+  xkq_core_bus_write(s, addr, value & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  if (old_style != 0u && s->e == 1u) s->s = 0x0100u | ((s->s - 1u) & 0xFFu);
+  else s->s = (s->s - 1u) & 0xFFFFu;
+}
+
+static uint32_t cpu_stack_pull(xkq_core_sys *s, uint32_t old_style) {
+  uint32_t value;
+  if (old_style != 0u && s->e == 1u) s->s = 0x0100u | ((s->s + 1u) & 0xFFu);
+  else s->s = (s->s + 1u) & 0xFFFFu;
+  value = cpu_data_byte(s, cpu_stack_addr(s, old_style));
+  return value;
+}
+
+static void cpu_stack_push_value(xkq_core_sys *s, uint32_t value, uint32_t wide, uint32_t old_style) {
+  if (wide != 0u) cpu_stack_push(s, value >> 8, old_style);
+  cpu_stack_push(s, value, old_style);
+}
+
+static uint32_t cpu_stack_pull_value(xkq_core_sys *s, uint32_t wide, uint32_t old_style) {
+  uint32_t value = cpu_stack_pull(s, old_style);
+  if (wide != 0u) value |= cpu_stack_pull(s, old_style) << 8;
+  return value;
+}
+
+static void cpu_op_stack(xkq_core_sys *s, uint32_t op, uint32_t mn) {
+  uint32_t wide;
+  uint32_t value;
+  uint32_t lo;
+  uint32_t hi;
+  uint32_t off;
+  uint32_t addr;
+  if (mn == XKQ_MN_PHA || mn == XKQ_MN_PHX || mn == XKQ_MN_PHY || mn == XKQ_MN_PHP ||
+      mn == XKQ_MN_PHB || mn == XKQ_MN_PHD || mn == XKQ_MN_PHK) {
+    cpu_io_at(s, cpu_prog_addr(s, 1u));
+    s->pc = (s->pc + 1u) & 0xFFFFu;
+    if (mn == XKQ_MN_PHA) {
+      wide = cpu_wide(s, 1u);
+      cpu_stack_push_value(s, s->c, wide, 1u);
+    } else if (mn == XKQ_MN_PHX || mn == XKQ_MN_PHY) {
+      wide = cpu_wide(s, 0u);
+      cpu_stack_push_value(s, mn == XKQ_MN_PHX ? s->x : s->y, wide, 1u);
+    } else if (mn == XKQ_MN_PHP) cpu_stack_push(s, s->p, 1u);
+    else if (mn == XKQ_MN_PHB) cpu_stack_push(s, s->dbr, 1u);
+    else if (mn == XKQ_MN_PHK) cpu_stack_push(s, s->pbr, 1u);
+    else cpu_stack_push_value(s, s->d, 1u, 0u);
+    return;
+  }
+  if (mn == XKQ_MN_PLA || mn == XKQ_MN_PLX || mn == XKQ_MN_PLY || mn == XKQ_MN_PLP ||
+      mn == XKQ_MN_PLB || mn == XKQ_MN_PLD) {
+    cpu_io_at(s, cpu_prog_addr(s, 1u));
+    cpu_io_at(s, cpu_prog_addr(s, 1u));
+    s->pc = (s->pc + 1u) & 0xFFFFu;
+    if (mn == XKQ_MN_PLA) {
+      wide = cpu_wide(s, 1u);
+      value = cpu_stack_pull_value(s, wide, 1u);
+      cpu_store_a(s, value, wide);
+      cpu_set_nz(s, value, wide);
+    } else if (mn == XKQ_MN_PLX || mn == XKQ_MN_PLY) {
+      wide = cpu_wide(s, 0u);
+      value = cpu_stack_pull_value(s, wide, 1u);
+      if (mn == XKQ_MN_PLX) s->x = value;
+      else s->y = value;
+      cpu_set_nz(s, value, wide);
+    } else if (mn == XKQ_MN_PLP) {
+      s->p = cpu_stack_pull(s, 1u);
+      cpu_apply_mode(s);
+    } else if (mn == XKQ_MN_PLB) {
+      s->dbr = cpu_stack_pull(s, 1u);
+      cpu_set_nz(s, s->dbr, 0u);
+    } else {
+      value = cpu_stack_pull_value(s, 1u, 0u);
+      s->d = value;
+      cpu_set_nz(s, value, 1u);
+    }
+    return;
+  }
+  if (mn == XKQ_MN_PEA) {
+    lo = cpu_fetch_byte(s, 1u);
+    hi = cpu_fetch_byte(s, 2u);
+    s->pc = (s->pc + (uint32_t)k_op_bytes[op]) & 0xFFFFu;
+    cpu_stack_push_value(s, lo | (hi << 8), 1u, 0u);
+    return;
+  }
+  if (mn == XKQ_MN_PEI) {
+    off = cpu_fetch_byte(s, 1u);
+    if ((s->d & 0xFFu) != 0u) cpu_io_at(s, cpu_prog_addr(s, 1u));
+    addr = cpu_dp_flat(s, off);
+    lo = cpu_data_byte(s, addr);
+    hi = cpu_data_byte(s, (addr + 1u) & 0xFFFFu);
+    s->pc = (s->pc + (uint32_t)k_op_bytes[op]) & 0xFFFFu;
+    cpu_stack_push_value(s, lo | (hi << 8), 1u, 0u);
+    return;
+  }
+  if (mn == XKQ_MN_PER) {
+    lo = cpu_fetch_byte(s, 1u);
+    hi = cpu_fetch_byte(s, 2u);
+    (void)xkq_core_bus_read(s, cpu_prog_addr(s, 2u), 0u);
+    value = lo | (hi << 8);
+    off = value < 0x8000u ? value : (value | 0xFFFF0000u);
+    value = (s->pc + (uint32_t)k_op_bytes[op] + off) & 0xFFFFu;
+    s->pc = (s->pc + (uint32_t)k_op_bytes[op]) & 0xFFFFu;
+    cpu_stack_push_value(s, value, 1u, 0u);
+  }
+}
+
+static void cpu_op_jump(xkq_core_sys *s, uint32_t op, uint32_t mn) {
+  uint32_t mode = (uint32_t)k_op_mode[op];
+  uint32_t lo;
+  uint32_t hi;
+  uint32_t bank;
+  uint32_t addr;
+  uint32_t ret;
+  uint32_t target;
+  if (mn == XKQ_MN_JMP && mode == XKQ_MODE_ABS) {
+    lo = cpu_fetch_byte(s, 1u);
+    hi = cpu_fetch_byte(s, 2u);
+    s->pc = lo | (hi << 8);
+  } else if (mn == XKQ_MN_JMP && mode == XKQ_MODE_ABSI) {
+    lo = cpu_fetch_byte(s, 1u);
+    hi = cpu_fetch_byte(s, 2u);
+    addr = lo | (hi << 8);
+    lo = cpu_data_byte(s, addr);
+    hi = cpu_data_byte(s, (addr + 1u) & 0xFFFFu);
+    s->pc = lo | (hi << 8);
+  } else if (mn == XKQ_MN_JMP && mode == XKQ_MODE_ABSXI) {
+    lo = cpu_fetch_byte(s, 1u);
+    hi = cpu_fetch_byte(s, 2u);
+    cpu_io_at(s, cpu_prog_addr(s, 2u));
+    addr = ((lo | (hi << 8)) + cpu_idx_reg(s, 0u)) & 0xFFFFu;
+    bank = (s->pbr & 0xFFu) << 16;
+    lo = cpu_data_byte(s, bank | addr);
+    hi = cpu_data_byte(s, bank | ((addr + 1u) & 0xFFFFu));
+    s->pc = lo | (hi << 8);
+  } else if ((mn == XKQ_MN_JML || mn == XKQ_MN_JMP) && mode == XKQ_MODE_LONG) {
+    lo = cpu_fetch_byte(s, 1u);
+    hi = cpu_fetch_byte(s, 2u);
+    bank = cpu_fetch_byte(s, 3u);
+    s->pc = lo | (hi << 8);
+    s->pbr = bank;
+  } else if (mn == XKQ_MN_JML && mode == XKQ_MODE_ABSI) {
+    lo = cpu_fetch_byte(s, 1u);
+    hi = cpu_fetch_byte(s, 2u);
+    addr = lo | (hi << 8);
+    lo = cpu_data_byte(s, addr);
+    hi = cpu_data_byte(s, (addr + 1u) & 0xFFFFu);
+    bank = cpu_data_byte(s, (addr + 2u) & 0xFFFFu);
+    s->pc = lo | (hi << 8);
+    s->pbr = bank;
+  } else if (mn == XKQ_MN_JSR && mode == XKQ_MODE_ABS) {
+    lo = cpu_fetch_byte(s, 1u);
+    hi = cpu_fetch_byte(s, 2u);
+    ret = (s->pc + 2u) & 0xFFFFu;
+    cpu_io_at(s, cpu_prog_addr(s, 2u));
+    cpu_stack_push_value(s, ret, 1u, 1u);
+    s->pc = lo | (hi << 8);
+  } else if (mn == XKQ_MN_JSR && mode == XKQ_MODE_ABSXI) {
+    lo = cpu_fetch_byte(s, 1u);
+    ret = (s->pc + 2u) & 0xFFFFu;
+    cpu_stack_push_value(s, ret, 1u, 0u);
+    hi = cpu_fetch_byte(s, 2u);
+    cpu_io_at(s, cpu_prog_addr(s, 2u));
+    addr = ((lo | (hi << 8)) + cpu_idx_reg(s, 0u)) & 0xFFFFu;
+    bank = (s->pbr & 0xFFu) << 16;
+    lo = cpu_data_byte(s, bank | addr);
+    hi = cpu_data_byte(s, bank | ((addr + 1u) & 0xFFFFu));
+    s->pc = lo | (hi << 8);
+  } else if (mn == XKQ_MN_JSL) {
+    lo = cpu_fetch_byte(s, 1u);
+    hi = cpu_fetch_byte(s, 2u);
+    ret = (s->pc + 3u) & 0xFFFFu;
+    addr = cpu_stack_addr(s, 0u);
+    cpu_stack_push(s, s->pbr, 0u);
+    cpu_io_at(s, addr);
+    target = cpu_fetch_byte(s, 3u);
+    cpu_stack_push_value(s, ret, 1u, 0u);
+    s->pc = lo | (hi << 8);
+    s->pbr = target;
+  } else if (mn == XKQ_MN_RTS) {
+    cpu_io_at(s, cpu_prog_addr(s, 1u));
+    cpu_io_at(s, cpu_prog_addr(s, 1u));
+    lo = cpu_stack_pull(s, 1u);
+    hi = cpu_stack_pull(s, 1u);
+    cpu_io_at(s, cpu_stack_addr(s, 1u));
+    s->pc = ((lo | (hi << 8)) + 1u) & 0xFFFFu;
+  } else if (mn == XKQ_MN_RTL) {
+    cpu_io_at(s, cpu_prog_addr(s, 1u));
+    cpu_io_at(s, cpu_prog_addr(s, 1u));
+    lo = cpu_stack_pull(s, 0u);
+    hi = cpu_stack_pull(s, 0u);
+    bank = cpu_stack_pull(s, 0u);
+    s->pc = ((lo | (hi << 8)) + 1u) & 0xFFFFu;
+    s->pbr = bank;
+  }
+}
+
+static void cpu_op_xba(xkq_core_sys *s) {
+  uint32_t value = s->c & 0xFFFFu;
+  cpu_io_at(s, cpu_prog_addr(s, 1u));
+  cpu_io_at(s, cpu_prog_addr(s, 1u));
+  s->pc = (s->pc + 1u) & 0xFFFFu;
+  s->c = ((value & 0xFFu) << 8) | (value >> 8);
+  cpu_set_nz(s, s->c & 0xFFu, 0u);
 }
 
 /* The reset sequence (docs/cpu/recipes.tsv group 22a in emulation mode, 7 cycles; datasheet note 10: RWB stays

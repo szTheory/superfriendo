@@ -31,6 +31,10 @@ static void cpu_force_sh(xkq_core_sys *s) {
 static void cpu_apply_mode(xkq_core_sys *s);
 static void cpu_xce(xkq_core_sys *s);
 static void cpu_reset_sequence(xkq_core_sys *s);
+static void cpu_op_branch(xkq_core_sys *s, uint32_t mn);
+static void cpu_op_jump(xkq_core_sys *s, uint32_t op, uint32_t mn);
+static void cpu_op_stack(xkq_core_sys *s, uint32_t op, uint32_t mn);
+static void cpu_op_xba(xkq_core_sys *s);
 
 /* Group 19a with a flag effect: the opcode fetch is cycle 1 (done by the caller); cycle 2 is an internal read of
  * PBR:PC+1; P is committed after the last cycle, with the mode rules applied. PC advances by 1. */
@@ -432,6 +436,47 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
         (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u);
         s->pc = (s->pc + 1u) & 0xFFFFu;
         cpu_xce(s);
+        break;
+      case XKQ_MN_BPL:
+      case XKQ_MN_BMI:
+      case XKQ_MN_BVC:
+      case XKQ_MN_BVS:
+      case XKQ_MN_BCC:
+      case XKQ_MN_BCS:
+      case XKQ_MN_BNE:
+      case XKQ_MN_BEQ:
+      case XKQ_MN_BRA:
+      case XKQ_MN_BRL:
+        cpu_op_branch(s, mn);
+        break;
+      case XKQ_MN_JMP:
+      case XKQ_MN_JML:
+      case XKQ_MN_JSR:
+      case XKQ_MN_JSL:
+      case XKQ_MN_RTS:
+      case XKQ_MN_RTL:
+        cpu_op_jump(s, op, mn);
+        break;
+      case XKQ_MN_PHA:
+      case XKQ_MN_PHX:
+      case XKQ_MN_PHY:
+      case XKQ_MN_PHP:
+      case XKQ_MN_PHB:
+      case XKQ_MN_PHD:
+      case XKQ_MN_PHK:
+      case XKQ_MN_PLA:
+      case XKQ_MN_PLX:
+      case XKQ_MN_PLY:
+      case XKQ_MN_PLP:
+      case XKQ_MN_PLB:
+      case XKQ_MN_PLD:
+      case XKQ_MN_PEA:
+      case XKQ_MN_PEI:
+      case XKQ_MN_PER:
+        cpu_op_stack(s, op, mn);
+        break;
+      case XKQ_MN_XBA:
+        cpu_op_xba(s);
         break;
       case XKQ_MN_LDA: cpu_op_load(s, op, 0u); break;
       case XKQ_MN_LDX: cpu_op_load(s, op, 1u); break;
