@@ -5,7 +5,10 @@
 # flags of scripts/lib/purity.sh, the hosted xkq-core-tests binary from every tests/core/*.c except the vector-runner
 # files cpu_vectors.c and vecjson.c, so cases added by later plans are picked up without editing this script), and
 # every listed case is run on its own. The failing case names must be non-empty and equal to the hand-derived
-# `core=` set of the row.
+# `core=` set of the row. Rows may also declare the vector suites `mini=` and `sample=` (plan 02-13, SPEC `ops:XX[,YY]` or
+# `-`): the vector runner is then built from the same temp copy (unsanitized -O0, cpu_vectors.c vecjson.c sha256.c) and run
+# with --report-failing on the LIVE vector file, ratchet and pins (and the waivers for the sample); the failing tests must be
+# exactly the tests of that file whose opcode is listed. A suite not named in the row is not run (and not built).
 #   MUTANT ID detected failing=A,B        the observed failing set equals the declared set
 #   MUTANT ID survived                    no case failed:                 FAIL-REASON: mutants.survived
 #   MUTANT ID mismatch declared=.. observed=..   a different set failed: FAIL-REASON: mutants.mismatch
@@ -53,15 +56,26 @@ substitute() {
     { i = index($0, old); if (i > 0) print substr($0, 1, i - 1) new substr($0, i + length(old)); else print $0 }' "$1" > "$4"
 }
 
+# vector_expected FILE OPS: the names of the tests of FILE whose opcode (the first two characters of the name, lowercase
+# hex) is one of the comma separated OPS; sorted, one per line. Derived from the file and the declaration only.
+vector_expected() {
+  awk -v ops="$2" 'BEGIN { n = split(ops, a, ","); for (i = 1; i <= n; i++) want[tolower(a[i])] = 1 }
+    { k = index($0, "\"name\": \""); if (k == 0) next
+      nm = substr($0, k + 9); nm = substr(nm, 1, index(nm, "\"") - 1)
+      if (tolower(substr(nm, 1, 2)) in want) print nm }' "$1" | sort
+}
+
 # run_mutant IDX ID FILE OLD NEW EXPECT: one mutant in its own temp root; writes res/IDX.out and res/IDX.rc
 # (rc 0 detected, 1 survived, 2 mismatch, 3 not applied).
 run_mutant() {
   local idx=$1 id=$2 file=$3 old=$4 new=$5 expect=$6
-  local w="$T/m$idx" out="$T/res/$idx.out" n declared="" spec suite cases observed="" name bin
-  mkdir -p "$w/c" "$w/tests" "$w/consumer" "$w/fixtures" "$w/docs/cpu" || { echo "ENV: cannot create $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
+  local w="$T/m$idx" out="$T/res/$idx.out" n spec suite cases observed="" name bin
+  local d_core="" d_mini="" d_sample="" have_core=0 have_mini=0 have_sample=0
+  local o_core="" o_mini="" o_sample="" any_empty=0 bad=0 report="" vbin="" set vfile ops want got
+  mkdir -p "$w/c" "$w/tests" "$w/consumer" "$w/fixtures" "$w/docs/cpu" "$w/checks" || { echo "ENV: cannot create $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
   cp -R "$ROOT/c/core" "$w/c/core" && cp -R "$ROOT/tests/core" "$w/tests/core" && cp -R "$ROOT/tests/bus" "$w/tests/bus" &&
     cp "$ROOT/consumer/sha256.c" "$ROOT/consumer/sha256.h" "$w/consumer/" && cp "$ROOT/fixtures/sha256.vectors" "$w/fixtures/" &&
-    cp "$ROOT/docs/cpu/opcodes.tsv" "$w/docs/cpu/" ||
+    cp "$ROOT/docs/cpu/opcodes.tsv" "$ROOT/docs/cpu/recipes.tsv" "$w/docs/cpu/" && cp "$ROOT/checks/cpu-implemented.txt" "$w/checks/" ||
     { echo "ENV: cannot copy the sources into $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
   if [ ! -f "$w/$file" ]; then
     echo "FAIL-REASON: mutants.not-applied $id file $file is not in the copy" > "$out"; echo 3 > "$T/res/$idx.rc"; return
@@ -75,44 +89,107 @@ run_mutant() {
     echo "FAIL-REASON: mutants.not-applied $id changed nothing" > "$out"; echo 3 > "$T/res/$idx.rc"; return
   fi
   mv "$w/$file.new" "$w/$file" || { echo "ENV: mv failed" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
-  # the declared set: only the suite `core` exists so far (later plans add mini and sample)
+  # the declared sets: suite core (case names or -), suites mini and sample (ops:XX[,YY] or -)
   for spec in $(printf '%s' "$expect" | tr ';' ' '); do
     suite=${spec%%=*}
     case "$suite" in
-      core) declared=${spec#*=} ;;
+      core) d_core=${spec#*=}; have_core=1 ;;
+      mini) d_mini=${spec#*=}; have_mini=1 ;;
+      sample) d_sample=${spec#*=}; have_sample=1 ;;
       *) echo "FAIL-REASON: mutants.not-applied $id unknown suite $suite" > "$out"; echo 3 > "$T/res/$idx.rc"; return ;;
     esac
   done
-  [ "$declared" = "-" ] && declared=""
+  [ "$d_core" = "-" ] && d_core=""
   # the core object: the purity flags at -O0; the tests: hosted, every tests/core/*.c except the vector runner
   if ! clang -std=c17 -ffreestanding -fno-builtin -nostdinc -isystem "$RD/include" -fno-stack-protector \
        -mgeneral-regs-only -fwrapv -O0 -Wall -Wextra -c "$w/c/core/sys.c" -o "$w/core.o" > "$w/core.log" 2>&1; then
     { echo "FAIL-REASON: mutants.not-applied $id the mutated core did not compile, log $w/core.log"; sed 's/^/  | /' "$w/core.log" | head -n 8; } > "$out"
     echo 3 > "$T/res/$idx.rc"; return
   fi
-  local srcs=""
-  for name in "$w"/tests/core/*.c; do
-    case "$(basename "$name")" in cpu_vectors.c|vecjson.c) continue ;; esac
-    srcs="$srcs $name"
-  done
-  bin="$w/xkq-core-tests"
-  # shellcheck disable=SC2086
-  if ! clang -std=c17 -O0 -fwrapv -I"$w/c/core" -I"$w/consumer" $srcs "$w/consumer/sha256.c" "$w/core.o" -o "$bin" > "$w/tests.log" 2>&1; then
-    { echo "FAIL-REASON: mutants.not-applied $id the mutated test binary did not build, log $w/tests.log"; sed 's/^/  | /' "$w/tests.log" | head -n 8; } > "$out"
-    echo 3 > "$T/res/$idx.rc"; return
+  if [ "$have_core" = 1 ]; then
+    local srcs=""
+    for name in "$w"/tests/core/*.c; do
+      case "$(basename "$name")" in cpu_vectors.c|vecjson.c) continue ;; esac
+      srcs="$srcs $name"
+    done
+    bin="$w/xkq-core-tests"
+    # shellcheck disable=SC2086
+    if ! clang -std=c17 -O0 -fwrapv -I"$w/c/core" -I"$w/consumer" $srcs "$w/consumer/sha256.c" "$w/core.o" -o "$bin" > "$w/tests.log" 2>&1; then
+      { echo "FAIL-REASON: mutants.not-applied $id the mutated test binary did not build, log $w/tests.log"; sed 's/^/  | /' "$w/tests.log" | head -n 8; } > "$out"
+      echo 3 > "$T/res/$idx.rc"; return
+    fi
+    cases=$("$bin" list) || { echo "FAIL-REASON: mutants.not-applied $id the list subcommand failed" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
+    for name in $cases; do
+      "$bin" case "$name" --root "$w" > "$w/case.out" 2>&1 || observed="$observed $name"
+    done
+    o_core=$(printf '%s\n' $observed | sort | tr '\n' ',' | sed 's/,$//')
+    d_core=$(printf '%s\n' $(printf '%s' "$d_core" | tr ',' ' ') | sort | tr '\n' ',' | sed 's/,$//')
   fi
-  cases=$("$bin" list) || { echo "FAIL-REASON: mutants.not-applied $id the list subcommand failed" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
-  for name in $cases; do
-    "$bin" case "$name" --root "$w" > "$w/case.out" 2>&1 || observed="$observed $name"
-  done
-  observed=$(printf '%s\n' $observed | sort | tr '\n' ',' | sed 's/,$//')
-  declared=$(printf '%s\n' $(printf '%s' "$declared" | tr ',' ' ') | sort | tr '\n' ',' | sed 's/,$//')
-  if [ -z "$observed" ]; then
+  # the vector suites: the vector runner is built from the temp copy (unsanitized -O0) only when a suite is declared
+  if [ "$have_mini" = 1 ] || [ "$have_sample" = 1 ]; then
+    vbin="$w/xkq-cpu-vectors"
+    if ! clang -std=c17 -O0 -fwrapv -I"$w/c/core" -I"$w/consumer" "$w/tests/core/cpu_vectors.c" "$w/tests/core/vecjson.c" \
+         "$w/consumer/sha256.c" "$w/core.o" -o "$vbin" > "$w/vec.log" 2>&1; then
+      { echo "FAIL-REASON: mutants.not-applied $id the mutated vector runner did not build, log $w/vec.log"; sed 's/^/  | /' "$w/vec.log" | head -n 8; } > "$out"
+      echo 3 > "$T/res/$idx.rc"; return
+    fi
+    for set in mini sample; do
+      if [ "$set" = mini ]; then
+        [ "$have_mini" = 1 ] || continue
+        vfile=$ROOT/fixtures/cpu/mini-vectors.jsonl; ops=$d_mini
+      else
+        [ "$have_sample" = 1 ] || continue
+        vfile=$ROOT/fixtures/third-party/ssts-65816/sample.jsonl; ops=$d_sample
+      fi
+      want=""
+      case "$ops" in
+        -) ;;
+        ops:*)
+          ops=${ops#ops:}
+          for name in $(printf '%s' "$ops" | tr ',' ' '); do
+            if ! grep -q "^op=$(printf '%s' "$name" | tr 'a-f' 'A-F')\$" "$ROOT/checks/cpu-implemented.txt"; then
+              echo "FAIL-REASON: mutants.not-applied $id suite $set names opcode $name, which is not in checks/cpu-implemented.txt" > "$out"
+              echo 3 > "$T/res/$idx.rc"; return
+            fi
+          done
+          want=$(vector_expected "$vfile" "$ops")
+          if [ -z "$want" ]; then
+            echo "FAIL-REASON: mutants.not-applied $id suite $set: no test of the file has opcode $ops" > "$out"; echo 3 > "$T/res/$idx.rc"; return
+          fi
+          ;;
+        *) echo "FAIL-REASON: mutants.not-applied $id suite $set: spec '$ops' is neither - nor ops:XX[,YY]" > "$out"; echo 3 > "$T/res/$idx.rc"; return ;;
+      esac
+      if [ "$set" = sample ]; then
+        ASAN_OPTIONS=abort_on_error=1 "$vbin" --vectors "$vfile" --implemented "$ROOT/checks/cpu-implemented.txt" --pins "$ROOT/checks/cpu-vectors.pins" \
+          --set "$set" --waivers "$ROOT/checks/ssts65816-waivers.tsv" --report-failing > "$w/vec.out" 2> "$w/vec.err"
+      else
+        ASAN_OPTIONS=abort_on_error=1 "$vbin" --vectors "$vfile" --implemented "$ROOT/checks/cpu-implemented.txt" --pins "$ROOT/checks/cpu-vectors.pins" \
+          --set "$set" --report-failing > "$w/vec.out" 2> "$w/vec.err"
+      fi
+      got=$(sed -n 's/^FAILING //p' "$w/vec.out" | sort)
+      if [ "$set" = mini ]; then o_mini=$got; d_mini=$want; else o_sample=$got; d_sample=$want; fi
+    done
+  fi
+  # verdict: a suite that declares failures but saw none is a survivor; any other difference is a mismatch
+  if [ "$have_core" = 1 ] && [ -z "$o_core" ]; then any_empty=1; fi
+  if [ "$have_mini" = 1 ] && [ -z "$o_mini" ]; then any_empty=1; fi
+  if [ "$have_sample" = 1 ] && [ -z "$o_sample" ]; then any_empty=1; fi
+  if [ "$have_core" = 1 ] && [ "$o_core" != "$d_core" ]; then bad=1; fi
+  if [ "$have_mini" = 1 ] && [ "$o_mini" != "$d_mini" ]; then bad=1; fi
+  if [ "$have_sample" = 1 ] && [ "$o_sample" != "$d_sample" ]; then bad=1; fi
+  if [ "$any_empty" = 1 ]; then
     echo "MUTANT $id survived" > "$out"; echo 1 > "$T/res/$idx.rc"
-  elif [ "$observed" = "$declared" ]; then
-    echo "MUTANT $id detected failing=$observed" > "$out"; echo 0 > "$T/res/$idx.rc"
+  elif [ "$bad" = 0 ]; then
+    [ "$have_core" = 1 ] && report="failing=$o_core"
+    [ "$have_mini" = 1 ] && report="$report mini=$(printf '%s\n' "$o_mini" | grep -c .)"
+    [ "$have_sample" = 1 ] && report="$report sample=$(printf '%s\n' "$o_sample" | grep -c .)"
+    echo "MUTANT $id detected ${report# }" > "$out"; echo 0 > "$T/res/$idx.rc"
   else
-    echo "MUTANT $id mismatch declared=${declared:--} observed=$observed" > "$out"; echo 2 > "$T/res/$idx.rc"
+    report=""
+    [ "$have_core" = 1 ] && report="core declared=${d_core:--} observed=$o_core"
+    [ "$have_mini" = 1 ] && report="$report; mini declared=$(printf '%s\n' "$d_mini" | grep -c .) observed=$(printf '%s\n' "$o_mini" | grep -c .) missing=$(comm -23 <(printf '%s\n' "$d_mini") <(printf '%s\n' "$o_mini") | tr '\n' ',') extra=$(comm -13 <(printf '%s\n' "$d_mini") <(printf '%s\n' "$o_mini") | tr '\n' ',')"
+    [ "$have_sample" = 1 ] && report="$report; sample declared=$(printf '%s\n' "$d_sample" | grep -c .) observed=$(printf '%s\n' "$o_sample" | grep -c .) missing=$(comm -23 <(printf '%s\n' "$d_sample") <(printf '%s\n' "$o_sample") | head -n 5 | tr '\n' ',') extra=$(comm -13 <(printf '%s\n' "$d_sample") <(printf '%s\n' "$o_sample") | head -n 5 | tr '\n' ',')"
+    echo "MUTANT $id mismatch ${report#; }" > "$out"; echo 2 > "$T/res/$idx.rc"
   fi
 }
 
