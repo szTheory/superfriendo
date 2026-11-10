@@ -1,0 +1,27 @@
+# tests/bus/unmapped.expect - hand-derived expectations for the unmapped-read, speed and latch contract.
+# Written before any run, from the public speed-class tables and the open-bus description, never pasted from a
+# run. Executed in order from a freshly initialised machine (MEMSEL 0, every latch 0, no cartridge).
+# Columns (TAB separated): op addr data byte driven src cost latch note
+#   op     r (read with VDA), w (write, no extra pins) or i (idle cycle)
+#   addr   24-bit hex; data hex (w only); byte, driven hex and src decimal (r only); "-" when not applicable
+#   cost   master clocks the cycle took (clock after minus clock before), decimal
+#   latch  the CPU latch after the cycle, hex
+# Rules used: a read of a row with no device returns the CPU latch with driven 00 and source 0; a write sets the CPU
+# latch to the written byte; WRAM drives all 8 bits; costs: $0000-$1FFF 8, $2000-$3FFF 6, $4000-$41FF 12, $4200-$5FFF 6,
+# $6000-$7FFF 8, $8000-$FFFF in banks 00-3F 8, in banks 80-BF 8 or 6 with MEMSEL bit 0, banks 40-7F 8, banks C0-FF 8 or 6.
+# Correction to the research table: area C lists the read of $80:8000 after the $420D write as 5A, but a write sets the
+# CPU latch to the written byte (D-08), so that read returns 01 with driven 00 and cost 6 (row 7 below).
+w	7E0010	5A	-	-	-	8	5A	WRAM write: cost 8, latch becomes 5A
+r	003000	-	5A	00	0	6	5A	unmapped $2200-$3FFF: cost 6, undriven, latch value 5A shows
+r	004100	-	5A	00	0	12	5A	$4000-$41FF: cost 12, undriven
+r	006000	-	5A	00	0	8	5A	$6000-$7FFF: cost 8, undriven
+r	808000	-	5A	00	0	8	5A	bank 80 $8000 with MEMSEL 0: cost 8
+w	00420D	01	-	-	-	6	01	MEMSEL write: $4200-$43FF cost 6, latch becomes 01, MEMSEL := 1
+r	808000	-	01	00	0	6	01	MEMSEL 1: bank 80 $8000 costs 6; byte is the latch 01 (see the correction above)
+r	008000	-	01	00	0	8	01	bank 00 $8000 stays 8 with MEMSEL 1
+r	C00000	-	01	00	0	6	01	banks C0-FF follow MEMSEL: 6
+r	400000	-	01	00	0	8	01	banks 40-7D are 8
+r	7E0010	-	5A	FF	0	8	5A	WRAM read: drives all 8 bits, value 5A, latch follows the read
+w	7E0011	C3	-	-	-	8	C3	WRAM write: latch becomes C3
+r	003000	-	C3	00	0	6	C3	the latch follows the last bus value, a write counts
+r	00420D	-	C3	00	0	6	C3	$420D is write-only: undriven, latch value shows
