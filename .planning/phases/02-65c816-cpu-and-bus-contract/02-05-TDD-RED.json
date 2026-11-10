@@ -1,0 +1,10 @@
+{
+  "command": "xkq-core-tests case sched.time-guard --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - sched.time-guard\n# FAIL-REASON: coretest.sched.time-guard line 2035: xkq_core_sys_run(s, ((uint64_t)1u << 62) + 1u) == XKQ_RUN_REFUSED\n",
+  "targetTest": "sched.time-guard",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "run above 2^62 is refused and leaves machine state unchanged",
+  "actual": "STP run returns XKQ_RUN_TARGET instead of XKQ_RUN_REFUSED",
+  "semanticAssessment": "The named test was discovered and failed on the planned run-status assertion; the test process built and executed normally."
+}

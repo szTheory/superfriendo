@@ -66,6 +66,7 @@ sched.stall-b
 sched.stall-baseline
 sched.stall-c
 sched.stp-halt
+sched.time-guard
 sched.wai-idle
 sched.wai-wake-i1
 sys.init-writes-every-byte
