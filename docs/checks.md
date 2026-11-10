@@ -235,6 +235,7 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 |----|------|------|-----------|---------------|-----------------|
 | core-tests | required | L0 | 180 | `coretest.inventory` | a bus, power-on, CPU or scheduler contract case fails, silently stops running, is skipped, or is added without being inventoried |
 | core-mutants | required | L0 | 300 | `mutants.survived` | a declared core mutant goes undetected or is caught by the wrong cases, so a contract test has become vacuous |
+| power-on-golden | required | L0 | 120 | `poweron.stream-changed` | power-on bytes change without a new policy id |
 
 - `core-tests` (`checks/core-tests.sh`) builds `xkq-core-tests` sanitized through `scripts/lib/coretests.sh`, runs
   every listed case on its own, and diffs the executed names with `checks/core-tests.expected` (no auto-bless). Its
@@ -269,7 +270,21 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   own temp root; results are printed afterwards in table order, so the output is deterministic. The control
   (`--control`) runs only the `none` row, which changes a comment and must survive: it prints `MUTANT none survived`
   and exits 1 with `mutants.survived`. Nothing is written under the repository. Current mutants: `bus-double-charge`,
-  `bus-ignore-hold`, `bus-alias-ppu1-cpu`, `bus-driven-ff-unmapped`, `bus-hold-changes-latch`, `none`.
+  `bus-ignore-hold`, `bus-alias-ppu1-cpu`, `bus-driven-ff-unmapped`, `bus-hold-changes-latch`, `poweron-skip-wram-byte`
+  (plan 02-02: the WRAM fill of power-on stops one byte early; only `power.ref-crosscheck` fails), `none`.
+- `power-on-golden` (`checks/power-on-golden.sh`, plan 02-02): runs the sanitized `xkq-core-tests power-dump --seed S`
+  for every distinct seed of `fixtures/seed/golden-v1.tsv` (3 seeds, 13 fields each), requires
+  `power_on_policy=poweron-v1` and compares every golden row field by field; the first difference prints
+  `FAIL-REASON: poweron.stream-changed seed=S field=F expected=E got=G`. The golden values were derived outside the core
+  and the test code (a scratch python3 implementation of `docs/power-on.md` section Formulas, never committed, never run
+  by a check; the file header says so) and carry the ledger row `poweron-golden-v1`. The control copies the file into a
+  `mktemp -d`, flips the first hex digit of the first data value (0 becomes 1, anything else 0), refuses an unchanged
+  copy and must fail with `poweron.stream-changed`. The core-tests case `power.ref-crosscheck` additionally compares
+  every WRAM byte, the CPU registers, `phase0` and the latches with the independent reference `tests/core/poweron_ref.c`,
+  which is anchored to the published splitmix64 vectors by `power.splitmix-published`. Other tokens:
+  `poweron.dump`, `poweron.policy`, `poweron.golden-empty`, `poweron.control-unchanged`.
+- Power-on policy text: `docs/power-on.md` (Policy, Formulas, Regions and tags, Run record, What this is not) and the
+  per-element class table `docs/power-on.tsv` (K documented, U seeded, O reserved).
 - ADR 0002 (`docs/adr/0002-bus-contract.md`) records the bus contract with the seven ADR 0001 headings; it is parsed
   by the `scheduler-adr` row from plan 02-05 onward.
 - Purity plants (rows `core-purity-mutations`): `fn-table` (a const function-pointer table; only the ELF section
@@ -307,3 +322,4 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 |------|------|---------------|--------|--------------|------|-----------|-----------|
 | 02-01 | 2026-11-10 | 27/27 | 162.88 | 14.53 | loaded | 170 | checker-selftest 52s, identity-determinism 22s, core-purity-mutations 20s, check-rights 11s, rights-detectors 10s |
 | 02-15 | 2026-11-10 | 28/28 | 117.04 | 16.83 | loaded | 190 | identity-determinism 24s, checker-selftest 22s, core-purity-mutations 15s, check-rights 9s, consumer-ctest 5s |
+| 02-02 | 2026-11-10 | 29/29 | 98.00 | 10.01 | loaded | 200 | checker-selftest 24s, identity-determinism 14s, core-purity-mutations 11s, check-rights 8s, consumer-ctest 5s |

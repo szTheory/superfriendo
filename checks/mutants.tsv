@@ -19,10 +19,15 @@
 # bus-driven-ff-unmapped: a row with no device drives $FF (value 0, driven FF) instead of driving nothing. The
 #   pack invariant still holds (nothing undriven), so only the cases that read an unmapped address see it.
 # bus-hold-changes-latch: a hold that grows writes the CPU latch (a hold must be time-only, D-11).
+# poweron-skip-wram-byte: the WRAM fill loop of power-on stops one byte early, so the last WRAM byte keeps the zero that init wrote.
+#   Derived by hand from the cases: only power.ref-crosscheck compares every WRAM byte with the reference (power.region-coupling
+#   compares the first 65536 bytes, power.poison-fill and power.same-seed-equal compare the core with itself, which stays consistent,
+#   and no power case reads the bus, so no bus case changes).
 id	file	old	new	expect
 bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect
 bus-alias-ppu1-cpu	c/core/bus.inc	  if (src == XKQ_SRC_PPU1) return s->latch_ppu1 & 0xFFu;	  if (src == XKQ_SRC_PPU1) return s->latch_cpu & 0xFFu;	core=bus.merge
 bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table
 bus-hold-changes-latch	c/core/bus.inc	    s->hold_owner = owner;	    s->hold_owner = owner; s->latch_cpu = owner;	core=bus.hold-no-latch-effect
+poweron-skip-wram-byte	c/core/power_on.inc	  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {	  for (i = 0u; i < XKQ_WRAM_BYTES - 1u; i++) {	core=power.ref-crosscheck
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-

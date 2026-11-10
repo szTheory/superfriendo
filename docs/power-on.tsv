@@ -1,0 +1,55 @@
+# docs/power-on.tsv - the power-on class of every state element of policy poweron-v1 (plan 02-02; D-26, D-13).
+# Append-only: a new row never changes the bytes of an earlier one; a changed byte needs a new policy id.
+# Columns are TAB separated: id, tag, size, class, source, introduced_in_policy.
+#   class K  a documented value, written as documented, never derived from the seed (the value is part of the id: NAME=VALUE in hex);
+#   class U  documented as undefined, derived from the seed; tag is the region tag and size its length in bytes;
+#   class O  not modelled yet: the tag is reserved and no value is produced.
+# For K rows tag is `-` and size is the width of the element in bits. Sources: WDC-W65C816S-2.25 (WDC W65C816S datasheet, section 2.25,
+# the reset table), nesdev-MMIO and nesdev-DMA-registers (the SNESdev wiki register pages; fullsnes agrees except where a source cell says so).
+# Stored in Phase 2 state: the cpu rows are written into the CPU register fields; of the 5A22 I/O and DMA-channel rows only memsel has a field in
+# the Phase 2 state block (the others are documented values for the devices of later plans and are not stored yet).
+id	tag	size	class	source	introduced_in_policy
+wram	1	131072	U	fixed by policy: counter-mode stream, docs/power-on.md Formulas	poweron-v1
+cpu	2	8	U	WDC-W65C816S-2.25: A, XL, YL, SL, N, V, Z, C not initialised	poweron-v1
+phase	3	8	U	TAStable and nesdev forum: alignment at power-on is variable and undocumented; model constant 357368	poweron-v1
+latches	4	8	U	open-bus latches: contents at power-on not documented	poweron-v1
+vram	5	0	O	not modelled yet: tag reserved, no value produced	poweron-v1
+oam	6	0	O	not modelled yet: tag reserved, no value produced	poweron-v1
+cgram	7	0	O	not modelled yet: tag reserved, no value produced	poweron-v1
+aram	8	0	O	not modelled yet: tag reserved, no value produced	poweron-v1
+dsp	9	0	O	not modelled yet: tag reserved, no value produced	poweron-v1
+smp_dsp_phase	10	0	O	not modelled yet: tag reserved, no value produced	poweron-v1
+sram	11	0	O	not modelled yet: tag reserved, no value produced	poweron-v1
+cpu_div	12	0	O	not modelled yet: tag reserved, no value produced	poweron-v1
+reserved-13	13	0	O	not modelled yet: tag reserved, no value produced	poweron-v1
+reserved-14	14	0	O	not modelled yet: tag reserved, no value produced	poweron-v1
+reserved-15	15	0	O	not modelled yet: tag reserved, no value produced	poweron-v1
+cpu.d=0000	-	16	K	WDC-W65C816S-2.25	poweron-v1
+cpu.dbr=00	-	8	K	WDC-W65C816S-2.25	poweron-v1
+cpu.pbr=00	-	8	K	WDC-W65C816S-2.25	poweron-v1
+cpu.sh=01	-	8	K	WDC-W65C816S-2.25	poweron-v1
+cpu.xh=00	-	8	K	WDC-W65C816S-2.25	poweron-v1
+cpu.yh=00	-	8	K	WDC-W65C816S-2.25	poweron-v1
+cpu.e=1	-	1	K	WDC-W65C816S-2.25	poweron-v1
+cpu.m=1	-	1	K	WDC-W65C816S-2.25	poweron-v1
+cpu.x=1	-	1	K	WDC-W65C816S-2.25	poweron-v1
+cpu.dflag=0	-	1	K	WDC-W65C816S-2.25	poweron-v1
+cpu.i=1	-	1	K	WDC-W65C816S-2.25	poweron-v1
+memsel=00	-	8	K	nesdev-MMIO	poweron-v1
+nmitimen=00	-	8	K	nesdev-MMIO	poweron-v1
+htime=1FF	-	16	K	nesdev-MMIO	poweron-v1
+vtime=1FF	-	16	K	nesdev-MMIO	poweron-v1
+wrio=FF	-	8	K	nesdev-MMIO	poweron-v1
+wrmpya=FF	-	8	K	nesdev-MMIO	poweron-v1
+wrdiv=FFFF	-	16	K	nesdev-MMIO	poweron-v1
+mdmaen=00	-	8	K	nesdev-MMIO	poweron-v1
+hdmaen=00	-	8	K	nesdev-MMIO	poweron-v1
+dmap=FF	-	8	K	nesdev-DMA-registers	poweron-v1
+bbad=FF	-	8	K	nesdev-DMA-registers	poweron-v1
+a1t=FFFF	-	16	K	nesdev-DMA-registers	poweron-v1
+a1b=FF	-	8	K	nesdev-DMA-registers; fullsnes prints xx; conflict recorded, FF used	poweron-v1
+das=FFFF	-	16	K	nesdev-DMA-registers	poweron-v1
+dasb=FF	-	8	K	nesdev-DMA-registers	poweron-v1
+a2a=FFFF	-	16	K	nesdev-DMA-registers	poweron-v1
+nltr=FF	-	8	K	nesdev-DMA-registers	poweron-v1
+unused=FF	-	8	K	nesdev-DMA-registers	poweron-v1

@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "poweron_ref.h"
 #include "sys.h"
 
 /* ---- failure reporting ---- */
@@ -75,6 +76,20 @@ static xkq_core_sys *new_flat(void) {
 
 static uint8_t *flat_mem(xkq_core_sys *s) {
   return (uint8_t *)(s + 1);
+}
+
+/* ---- power-on helpers (plan 02-02) ---- */
+
+#define POWER_SEEDS 5u
+static const uint64_t g_power_seeds[POWER_SEEDS] = {
+    0x0000000000000000ull, 0x0123456789abcdefull, 0xffffffffffffffffull, 0x0000000000000001ull,
+    0x8000000000000000ull};
+
+static xkq_core_sys *new_powered(uint64_t seed) {
+  xkq_core_sys *s = (xkq_core_sys *)calloc(1u, sizeof(xkq_core_sys));
+  if (s == NULL) case_failf("allocation failed");
+  xkq_core_sys_power_on(s, seed);
+  return s;
 }
 
 /* ---- the checking read ---- */
@@ -579,6 +594,185 @@ static void case_hooks_off(void) {
   CHECK(s->latch_cpu == 0u && s->latch_ppu1 == 0u && s->latch_ppu2 == 0u && s->latch_cpuint == 0u);
   CHECK(s->memsel == 0u && s->clock == 0u && s->accesses == 0u && s->stall_total == 0u);
   free(s);
+  { /* every hook is also off after power-on, for every seed */
+    uint32_t n;
+    for (n = 0u; n < POWER_SEEDS; n++) {
+      s = new_powered(g_power_seeds[n]);
+      CHECK(s->flat_mode == 0u && s->flat_bytes == 0u);
+      CHECK(s->trace_mark == 0u && s->trace_count == 0u && s->trace_overflow == 0u);
+      CHECK(s->hold_owner == XKQ_HOLD_NONE && s->hold_until == 0u);
+      CHECK(s->latch_cpuint == 0u && s->memsel == 0u);
+      free(s);
+    }
+  }
+}
+
+/* ---- power-on (plan 02-02): no case here reads the bus ---- */
+
+/* The two folds of the golden file, computed here from the state. */
+static void wram_folds(const xkq_core_sys *s, uint64_t *fold_xor, uint64_t *fold_sum) {
+  uint64_t fx = 0u;
+  uint64_t fs = 0u;
+  uint32_t i;
+  uint32_t k;
+  for (k = 0u; k < XKQ_WRAM_BYTES / 8u; k++) {
+    uint64_t w = 0u;
+    uint32_t b;
+    for (b = 0u; b < 8u; b++) w |= (uint64_t)s->wram[8u * k + b] << (8u * b);
+    fx ^= w;
+  }
+  for (i = 0u; i < XKQ_WRAM_BYTES; i++) fs += (uint64_t)(i + 1u) * (uint64_t)s->wram[i];
+  *fold_xor = fx;
+  *fold_sum = fs;
+}
+
+static void case_power_splitmix_published(void) {
+  /* output j of state 0 and of state 1234567, from the published splitmix64 vectors */
+  static const uint64_t v0[4] = {0xE220A8397B1DCDAFull, 0x6E789E6AA1B965F4ull, 0x06C45D188009454Full,
+                                 0xF88BB8A8724C81ECull};
+  static const uint64_t v1[5] = {6457827717110365317ull, 3203168211198807973ull, 9817491932198370423ull,
+                                 4593380528125082431ull, 16408922859458223821ull};
+  uint64_t j;
+  for (j = 0u; j < 4u; j++) CHECK(ref_splitmix(0u, j) == v0[j]);
+  for (j = 0u; j < 5u; j++) CHECK(ref_splitmix(1234567u, j) == v1[j]);
+}
+
+static void case_power_ref_crosscheck(void) {
+  uint32_t n;
+  for (n = 0u; n < POWER_SEEDS; n++) {
+    uint64_t seed = g_power_seeds[n];
+    xkq_core_sys *s = new_powered(seed);
+    ref_cpu_regs r;
+    uint32_t i;
+    for (i = 0u; i < XKQ_WRAM_BYTES; i++) {
+      if ((uint32_t)s->wram[i] != ref_region_byte(seed, 1u, XKQ_WRAM_BYTES, i)) {
+        case_failf("wram byte %u differs for seed %016llx", (unsigned)i, (unsigned long long)seed);
+      }
+    }
+    ref_cpu(seed, &r);
+    CHECK(s->c == r.a && s->x == r.x && s->y == r.y && s->s == r.s && s->p == r.p);
+    CHECK(s->d == r.d && s->pc == r.pc && s->dbr == r.dbr && s->pbr == r.pbr && s->e == r.e);
+    CHECK(s->phase0 == ref_phase0(seed));
+    CHECK(s->latch_cpu == ref_latch(seed, 0u));
+    CHECK(s->latch_ppu1 == ref_latch(seed, 1u));
+    CHECK(s->latch_ppu2 == ref_latch(seed, 2u));
+    CHECK(s->latch_cpuint == 0u);
+    free(s);
+  }
+}
+
+static void case_power_region_coupling(void) {
+  uint32_t n;
+  for (n = 0u; n < 3u; n++) {
+    uint64_t seed = g_power_seeds[n];
+    xkq_core_sys *s = new_powered(seed);
+    uint64_t before[4][16];
+    uint32_t tag;
+    uint32_t j;
+    uint32_t i;
+    /* a region is computed from (seed, tag) alone: its size changes no byte */
+    for (i = 0u; i < 65536u; i++) {
+      if ((uint32_t)s->wram[i] != ref_region_byte(seed, 1u, 65536u, i)) {
+        case_failf("size-65536 region byte %u differs for seed %016llx", (unsigned)i, (unsigned long long)seed);
+      }
+    }
+    for (tag = 1u; tag <= 4u; tag++) {
+      for (j = 0u; j < 16u; j++) before[tag - 1u][j] = ref_word(seed, tag, j);
+    }
+    /* deriving a fake tag 99 and the reserved tags changes no byte of tags 1..4, and a fake tag is not a copy */
+    for (tag = 5u; tag <= 15u; tag++) (void)ref_word(seed, tag, 0u);
+    CHECK(ref_word(seed, 99u, 0u) != ref_word(seed, 1u, 0u));
+    CHECK(ref_word(seed, 99u, 0u) != ref_word(seed, 2u, 0u));
+    for (tag = 1u; tag <= 4u; tag++) {
+      for (j = 0u; j < 16u; j++) CHECK(ref_word(seed, tag, j) == before[tag - 1u][j]);
+    }
+    /* the four populated tags are four different streams */
+    for (tag = 1u; tag <= 4u; tag++) {
+      uint32_t other;
+      for (other = tag + 1u; other <= 4u; other++) CHECK(before[tag - 1u][0] != before[other - 1u][0]);
+    }
+    free(s);
+  }
+}
+
+static void case_power_wram_not_zero_seed0(void) {
+  xkq_core_sys *s = new_powered(0u);
+  uint32_t i;
+  uint32_t nonzero = 0u;
+  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {
+    if (s->wram[i] != 0u) nonzero++;
+  }
+  CHECK(nonzero != 0u);
+  CHECK(nonzero > XKQ_WRAM_BYTES / 2u); /* a uniform stream: about 255/256 of the bytes are non-zero */
+  free(s);
+}
+
+static void case_power_same_seed_equal(void) {
+  xkq_core_sys *a = new_powered(0x0123456789abcdefull);
+  xkq_core_sys *b = new_powered(0x0123456789abcdefull);
+  CHECK(memcmp(a, b, sizeof(xkq_core_sys)) == 0);
+  free(a);
+  free(b);
+}
+
+static void case_power_diff_seed_differ(void) {
+  xkq_core_sys *a = new_powered(0x0123456789abcdefull);
+  xkq_core_sys *b = new_powered(0x0123456789abcdeeull);
+  uint64_t ax;
+  uint64_t as;
+  uint64_t bx;
+  uint64_t bs;
+  wram_folds(a, &ax, &as);
+  wram_folds(b, &bx, &bs);
+  CHECK(ax != bx);
+  CHECK(as != bs);
+  CHECK(memcmp(a->wram, b->wram, XKQ_WRAM_BYTES) != 0);
+  CHECK(a->phase0 != b->phase0);
+  CHECK(a->c != b->c || a->x != b->x || a->y != b->y || a->s != b->s || a->p != b->p);
+  free(a);
+  free(b);
+}
+
+static void case_power_poison_fill(void) {
+  static const uint8_t fills[6] = {0x00u, 0xFFu, 0x55u, 0xAAu, 0xA5u, 0x5Au};
+  xkq_core_sys *want = new_powered(0x0123456789abcdefull);
+  xkq_core_sys *s = (xkq_core_sys *)malloc(sizeof(xkq_core_sys));
+  uint32_t n;
+  if (s == NULL) case_failf("allocation failed");
+  for (n = 0u; n < 6u; n++) {
+    memset(s, fills[n], sizeof(xkq_core_sys));
+    xkq_core_sys_power_on(s, 0x0123456789abcdefull);
+    if (memcmp(s, want, sizeof(xkq_core_sys)) != 0) case_failf("fill %02x leaks into the powered-on state", (unsigned)fills[n]);
+  }
+  free(s);
+  free(want);
+}
+
+static void case_power_known_values(void) {
+  uint32_t n;
+  for (n = 0u; n < POWER_SEEDS; n++) {
+    xkq_core_sys *s = new_powered(g_power_seeds[n]);
+    CHECK(s->d == 0u && s->dbr == 0u && s->pbr == 0u && s->pc == 0u);
+    CHECK((s->s >> 8) == 0x01u && s->s <= 0x01FFu);
+    CHECK(s->x <= 0xFFu && s->y <= 0xFFu); /* XH = YH = 0 */
+    CHECK(s->c <= 0xFFFFu);
+    CHECK(s->e == 1u);
+    CHECK((s->p & 0x20u) != 0u && (s->p & 0x10u) != 0u && (s->p & 0x04u) != 0u && (s->p & 0x08u) == 0u);
+    CHECK(s->p <= 0xFFu);
+    CHECK(s->memsel == 0u && s->latch_cpuint == 0u);
+    CHECK(s->phase0 < 357368u);
+    CHECK(s->latch_cpu <= 0xFFu && s->latch_ppu1 <= 0xFFu && s->latch_ppu2 <= 0xFFu);
+    free(s);
+  }
+}
+
+static void case_power_clock_zero(void) {
+  uint32_t n;
+  for (n = 0u; n < POWER_SEEDS; n++) {
+    xkq_core_sys *s = new_powered(g_power_seeds[n]);
+    CHECK(s->clock == 0u && s->accesses == 0u && s->hold_until == 0u && s->stall_total == 0u);
+    free(s);
+  }
 }
 
 typedef struct case_entry {
@@ -609,6 +803,15 @@ static const case_entry g_cases[] = {
     {"sys.init-writes-every-byte", case_init_writes_every_byte},
     {"sys.size-align", case_size_align},
     {"debug.hooks-off", case_hooks_off},
+    {"power.splitmix-published", case_power_splitmix_published},
+    {"power.ref-crosscheck", case_power_ref_crosscheck},
+    {"power.region-coupling", case_power_region_coupling},
+    {"power.wram-not-zero-seed0", case_power_wram_not_zero_seed0},
+    {"power.same-seed-equal", case_power_same_seed_equal},
+    {"power.diff-seed-differ", case_power_diff_seed_differ},
+    {"power.poison-fill", case_power_poison_fill},
+    {"power.known-values", case_power_known_values},
+    {"power.clock-zero", case_power_clock_zero},
 };
 
 static int run_case(const char *name) {
