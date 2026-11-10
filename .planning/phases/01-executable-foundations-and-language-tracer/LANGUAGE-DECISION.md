@@ -6,13 +6,17 @@ One page for the owner. It presents measured tracer evidence for each candidate 
 
 recommended=C17
 confidence=low (basis: T1 fires because the full required lane under Rust is 24/26 and two required rows fail; T7 could not be evaluated; the nearest other threshold, T5 skeleton size, is at 1.60x of its 2x line)
-status=proposed
+status=confirmed
+owner_reply=confirm-c17
+owner_decision=confirm-c17 2026-11-09
 owner_line=confirm Rust | confirm C17 | amend
 g1=accepted
 thresholds_commit=59548e923cdefc7447928ef8d3242711475c6786
 evidence_complete=yes
 
-Reading guide: `recommended` is computed mechanically from section (e) by `checks/language-record.sh` (plan 01-16, evidence complete): triggered T1, unevaluated T7, no gate 2a finding, recommendation C17. `status=proposed` means nothing here is confirmed. `g1=accepted` is copied from `docs/decisions/G1-toolchain.md` (the owner's delegated reply "follow ur recs", 2026-11-09); it authorises toolchain acquisition only, never a language.
+Reading guide: `recommended` is computed mechanically from section (e) by `checks/language-record.sh` (plan 01-16, evidence complete): triggered T1, unevaluated T7, no gate 2a finding, recommendation C17. Until gate G2 was answered `status=proposed` meant nothing here was confirmed; the owner's G2 answer is recorded below and `status=confirmed` now rests on it alone. `g1=accepted` is copied from `docs/decisions/G1-toolchain.md` (the owner's delegated reply "follow ur recs", 2026-11-09); it authorises toolchain acquisition only, never a language.
+
+Owner decision (gate G2, plan 01-17, 2026-11-09): the owner was asked G2 with the options confirm-rust, confirm-c17, amend and not-yet. The owner's reply, verbatim, was the selected option id `confirm-c17`, recorded above as `owner_reply=`. That selection was made from the orchestrator's dialog summary of this record (the mechanical verdict recommended=C17 with confidence=low and status=proposed; Rust passing digest equivalence, 20 assertions, 36 consumer tests, allocation injection, the purity layers and both gate 2a routes, but the full required lane under Rust at 24/26 with check-names failing on 1167 unprefixed runtime globals against 0 for C17 and identity-determinism failing on a 33-byte consumer difference of undiagnosed cause; the Rust skeleton at 714 against 447 lines (1.60x); a staticlib 784 times larger; a 120 MB toolchain download and 546 MiB unpacked; the research lean toward Rust at about 55/45). It was an option selection with no free-text rationale, and none is supplied on the owner's behalf. There is no amendment: `amendment=` is absent and section (e) is unchanged. The decision confirms C17 with CMake only; the Rust skeleton is the losing skeleton and is deleted by Task 3 of plan 01-17 (D-02). Gate G2 is the only gate this answers.
 
 ## (b) Gate criteria
 
@@ -122,7 +126,7 @@ The evaluator (plan 01-16) applies exactly T1..T8 to the measured values; the re
 
 Recommendation C17 (advisory): CMake only, one build system, no new toolchain, and the libfuturo build hook is 7 CMake lines against the relocated prefix. Rust, if the owner chooses it at G2: Cargo workspace plus a thin CMake consumer layer (Cargo builds the staticlib, CMake builds and runs the C consumer from a relocated prefix). Measured gate 2a cost of that layer in libfuturo: 15 CMake lines and no new fetch on the imported route, or 11 lines plus one commit-pinned Corrosion fetch on the corrosion route; both passed libfuturo's canonical command in a scratch clone. The plain library, header, consumer and check command are the same either way.
 
-dual_core_exception=C17 and Rust skeletons coexist behind XKQ_CORE_IMPL from plan 01-14 until G2; time-boxed to Phase 1; ends when plan 01-17 deletes the losing skeleton; if G2 is blocked it stays open and is listed in STATE.md
+dual_core_exception=C17 and Rust skeletons coexist behind XKQ_CORE_IMPL from plan 01-14 until G2; time-boxed to Phase 1; ends when plan 01-17 deletes the losing skeleton (G2 answered confirm-c17 on 2026-11-09; the deletion is in progress); if G2 is blocked it stays open and is listed in STATE.md
 
 This is an explicit, time-boxed exception to the PROJECT constraint of one canonical machine implementation.
 

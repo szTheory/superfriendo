@@ -71,9 +71,9 @@ None yet.
 
 ### Blockers/Concerns
 
-Open blocking-human gates (owner). None is resolved; full register in ROADMAP.md:
+Blocking-human gates (owner). G2 is resolved (its line below); G1 acceptance is recorded in docs/decisions/G1-toolchain.md; G3 onward are open; full register in ROADMAP.md:
 - G1 toolchain acceptance — before the Phase 1 tracer installs anything
-- G2 implementation language — Phase 1 exit, before CPU code (Phase 2 does not start without it)
+- G2 implementation language — RESOLVED 2026-11-09: owner confirmed C17 with CMake only (owner_decision=confirm-c17 in LANGUAGE-DECISION.md, status=confirmed); the Rust skeleton is deleted and the dual-core exception is closed. Only G2 is resolved here; G3 onward remain open.
 - G3 per-fixture approval (SingleStepTests 65816) — by Phase 2 exit
 - G4 first-profile confirmation — before any profile-scoped claim; Phase 3 exit
 - G5 repository hosting/visibility for CI — Phase 4 exit
