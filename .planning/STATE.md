@@ -109,7 +109,7 @@ Blocking-human gates (owner). G2 and the Phase 2 SingleStepTests 65816 approval 
 Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic in Phase 3); C4 input expansion rule; SMP/DSP ratio value.
 - 02-10 lane gate RESOLVED after two owner-authorized, bounded optimization passes: the final ordinary lane passed all 35 required checks and 35 controls in loaded mode at 166.86 s against the 240 s ceiling. This does not establish an idle-lane result under 150 s. Both allowances are consumed; no further 02-10 lane run is authorized. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
 - Phase 02 Plan 02-11: scheduled lane passed, but the single elevated idle-budget remeasurement still took 234.72s against the 150s ceiling; preserve H8 stop, do not advance plan or requirements.
-- Phase 02 read-only code review is recorded in `02-REVIEW.md`: clock overflow for extreme holds, truncated long-stall traces, symlink target hashing that loses trailing newlines (predates batching), and stale claim-scope wording. Fixes and renewed runtime validation are pending the bounded continuation described in `02-11-CHECKPOINT.md`; no validation was repeated after the server restart.
+- Phase 02 read-only code review is recorded in `02-REVIEW.md`: clock overflow for extreme holds, truncated long-stall traces, symlink target hashing that loses trailing newlines (predates batching), and stale claim-scope wording. Owner authorized fixing all four findings, focused regressions, one scheduled refresh, one quiet-host idle-budget measurement and the final clean-tree gate on success; exact limits are in `02-11-CHECKPOINT.md`. Phase 2 remains incomplete until those gates pass.
 
 ## Deferred Items
 
