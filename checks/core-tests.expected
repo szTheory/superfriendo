@@ -1,3 +1,24 @@
 # checks/core-tests.expected - the exact case inventory of xkq-core-tests (sorted, one per line).
 # Compared with the executed names by checks/core-tests.sh; a case is added here in the commit that adds it.
+bus.checked-read-fires
+bus.flat-costs
+bus.flat-nomem-read
+bus.flat-refuse-small-tail
+bus.flat-rmw-dummy-write
+bus.hold-basic
+bus.hold-monotone
+bus.hold-no-latch-effect
+bus.idle-nomem
+bus.latch-owners
+bus.memsel
+bus.merge
+bus.pack-invariant
+bus.peek-no-effect
+bus.speed-oracle
+bus.trace-overflow-sticky
+bus.trace-record
 bus.unmapped-read
+bus.unmapped-table
+debug.hooks-off
+sys.init-writes-every-byte
+sys.size-align

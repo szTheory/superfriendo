@@ -55,6 +55,24 @@ static xkq_core_sys *new_sys(void) {
   return s;
 }
 
+/* A block with the 16 MiB flat tail the caller must provide (flat-mode caller promise). */
+static xkq_core_sys *new_flat_block(void) {
+  xkq_core_sys *s = (xkq_core_sys *)calloc(1u, sizeof(xkq_core_sys) + (size_t)XKQ_FLAT_BYTES);
+  if (s == NULL) case_failf("allocation failed");
+  xkq_core_sys_init(s);
+  return s;
+}
+
+static xkq_core_sys *new_flat(void) {
+  xkq_core_sys *s = new_flat_block();
+  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) == 0u);
+  return s;
+}
+
+static uint8_t *flat_mem(xkq_core_sys *s) {
+  return (uint8_t *)(s + 1);
+}
+
 /* ---- the checking read ---- */
 
 /* 0 when the pack satisfies the D-07 invariant, else a reason code:
@@ -89,6 +107,13 @@ static uint32_t rd(xkq_core_sys *s, uint32_t addr24, uint32_t pins) { /* checked
   return pack;
 }
 
+/* ---- small helpers ---- */
+
+static uint32_t lcg_next(uint32_t *x) {
+  *x = *x * 1664525u + 1013904223u;
+  return *x;
+}
+
 /* ====================================================================== cases ==== */
 
 static void case_unmapped_read(void) {
@@ -111,6 +136,443 @@ static void case_unmapped_read(void) {
   free(s);
 }
 
+static void case_pack_invariant(void) {
+  xkq_core_sys *s = new_sys();
+  uint32_t x = 12345u;
+  uint32_t i;
+  uint32_t pins;
+  uint32_t addr;
+  uint32_t r;
+  for (i = 0u; i < 4096u; i++) {
+    xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, lcg_next(&x) >> 24);
+    xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, lcg_next(&x) >> 24);
+    xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, lcg_next(&x) >> 24);
+    xkq_core_debug_set_latch(s, XKQ_LATCH_CPUINT, lcg_next(&x) >> 24);
+    addr = lcg_next(&x) >> 8;
+    pins = (lcg_next(&x) >> 20) & 7u; /* 0..7: includes the NOMEM case */
+    r = rd(s, addr, pins);
+    CHECK((r & XKQ_BUS_NOMEM) == 0u || pins == 0u);
+    CHECK((r >> 20) == 0u);
+  }
+  free(s);
+}
+
+static void case_checked_read_fires(void) {
+  /* latch_cpu = 5A, the others 0 */
+  CHECK(pack_check(0x00u, 0x5Au, 0u, 0u, 0u) != 0u);                     /* byte 00, driven 00, src CPU: the latch was ignored */
+  CHECK(pack_check(0x5Au | (1u << 20), 0x5Au, 0u, 0u, 0u) != 0u);        /* a reserved high bit set */
+  CHECK(pack_check(0x5Au | (6u << 16), 0x5Au, 0u, 0u, 0u) != 0u);        /* reserved source 6 */
+  CHECK(pack_check(0x5Au | (0u << 8) | (0u << 16), 0x5Au, 0u, 0u, 0u) == 0u); /* the correct pack */
+  CHECK(pack_check(0x35u | (0x0Fu << 8), 0x3Cu, 0u, 0u, 0u) == 0u);       /* partial drive: undriven F0 from the latch */
+  CHECK(pack_check(0x45u | (0x0Fu << 8), 0x3Cu, 0u, 0u, 0u) != 0u);       /* same pack with a wrong undriven nibble */
+  CHECK(pack_check(0x10u | (0xEFu << 8) | (1u << 16), 0x5Au, 0x11u, 0u, 0u) == 0u);
+  CHECK(pack_check(0x10u | (0xEFu << 8) | (2u << 16), 0x5Au, 0x11u, 0u, 0u) != 0u); /* wrong owner: ppu2 is 0 */
+}
+
+/* ---- tests/bus/unmapped.expect ---- */
+
+static unsigned long parse_num(const char *f, int base, int line) {
+  char *end = NULL;
+  unsigned long v;
+  if (f == NULL || f[0] == '\0') case_failf("unmapped.expect line %d: empty field", line);
+  v = strtoul(f, &end, base);
+  if (end == f || *end != '\0') case_failf("unmapped.expect line %d: bad number '%s'", line, f);
+  return v;
+}
+
+static void case_unmapped_table(void) {
+  static char buf[16384];
+  char path[1024];
+  char *fields[9];
+  char *p;
+  char *line;
+  char *next;
+  FILE *fp;
+  size_t n;
+  uint32_t rows = 0u;
+  int lineno = 0;
+  xkq_core_sys *s = new_sys();
+  snprintf(path, sizeof path, "%s/tests/bus/unmapped.expect", g_root);
+  fp = fopen(path, "rb");
+  if (fp == NULL) case_failf("cannot open %s", path);
+  n = fread(buf, 1u, sizeof buf - 1u, fp);
+  fclose(fp);
+  buf[n] = '\0';
+  for (line = buf; line != NULL && *line != '\0'; line = next) {
+    int k = 0;
+    uint64_t clock0;
+    uint32_t addr;
+    uint32_t cost;
+    uint32_t latch;
+    next = strchr(line, '\n');
+    if (next != NULL) *next++ = '\0';
+    lineno++;
+    if (line[0] == '#' || line[0] == '\0') continue;
+    p = line;
+    while (k < 9) {
+      fields[k++] = p;
+      p = strchr(p, '\t');
+      if (p == NULL) break;
+      *p++ = '\0';
+    }
+    if (k < 9) case_failf("unmapped.expect line %d: %d columns, need 9", lineno, k);
+    addr = (uint32_t)parse_num(fields[1], 16, lineno);
+    cost = (uint32_t)parse_num(fields[6], 10, lineno);
+    latch = (uint32_t)parse_num(fields[7], 16, lineno);
+    clock0 = s->clock;
+    if (fields[0][0] == 'r') {
+      uint32_t r = rd(s, addr, XKQ_PIN_VDA);
+      if (XKQ_BUS_BYTE(r) != (uint32_t)parse_num(fields[3], 16, lineno)) case_failf("line %d: byte %02x", lineno, (unsigned)XKQ_BUS_BYTE(r));
+      if (XKQ_BUS_DRIVEN(r) != (uint32_t)parse_num(fields[4], 16, lineno)) case_failf("line %d: driven %02x", lineno, (unsigned)XKQ_BUS_DRIVEN(r));
+      if (XKQ_BUS_SRC(r) != (uint32_t)parse_num(fields[5], 10, lineno)) case_failf("line %d: src %u", lineno, (unsigned)XKQ_BUS_SRC(r));
+    } else if (fields[0][0] == 'w') {
+      xkq_core_bus_write(s, addr, (uint32_t)parse_num(fields[2], 16, lineno), 0u);
+    } else if (fields[0][0] == 'i') {
+      xkq_core_bus_idle(s, addr);
+    } else {
+      case_failf("unmapped.expect line %d: unknown op '%s'", lineno, fields[0]);
+    }
+    if (s->clock - clock0 != (uint64_t)cost) case_failf("line %d: cost %u", lineno, (unsigned)(s->clock - clock0));
+    if (s->latch_cpu != latch) case_failf("line %d: latch %02x", lineno, (unsigned)s->latch_cpu);
+    rows++;
+  }
+  CHECK(rows >= 14u);
+  CHECK(s->accesses == (uint64_t)rows);
+  free(s);
+}
+
+static void case_latch_owners(void) {
+  xkq_core_sys *s = new_sys();
+  uint32_t r;
+  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0x5Au);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0x11u);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, 0x22u);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_CPUINT, 0x33u);
+  xkq_core_bus_write(s, 0x7E0000u, 0x77u, 0u);
+  CHECK(s->latch_cpu == 0x77u);
+  CHECK(s->latch_ppu1 == 0x11u);
+  CHECK(s->latch_ppu2 == 0x22u);
+  CHECK(s->latch_cpuint == 0x33u);
+  r = rd(s, 0x003000u, XKQ_PIN_VDA); /* an unmapped read returns the CPU latch, driven 0, source CPU */
+  CHECK(XKQ_BUS_BYTE(r) == 0x77u && XKQ_BUS_DRIVEN(r) == 0u && XKQ_BUS_SRC(r) == XKQ_SRC_CPU);
+  xkq_core_bus_idle(s, 0x000000u);
+  CHECK(s->latch_cpu == 0x77u && s->latch_ppu1 == 0x11u && s->latch_ppu2 == 0x22u && s->latch_cpuint == 0x33u);
+  free(s);
+}
+
+static void case_merge(void) {
+  xkq_core_sys *s = new_sys();
+  uint32_t r;
+  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0x11u);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, 0x66u);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0x3Cu);
+  /* value 00, driven EF, undriven bit 4 from ppu1 11: 11 & 10 = 10 */
+  r = xkq_core_bus_merge(s, 0x00u | (0xEFu << 8), XKQ_SRC_PPU1);
+  CHECK(XKQ_BUS_BYTE(r) == 0x10u && XKQ_BUS_DRIVEN(r) == 0xEFu && XKQ_BUS_SRC(r) == XKQ_SRC_PPU1);
+  /* value A5, driven 0F, undriven F0 from cpu 3C: (A5 & 0F) | (3C & F0) = 05 | 30 = 35 */
+  r = xkq_core_bus_merge(s, 0xA5u | (0x0Fu << 8), XKQ_SRC_CPU);
+  CHECK(XKQ_BUS_BYTE(r) == 0x35u && XKQ_BUS_DRIVEN(r) == 0x0Fu && XKQ_BUS_SRC(r) == XKQ_SRC_CPU);
+  r = xkq_core_bus_merge(s, 0x00u, XKQ_SRC_PPU2); /* fully undriven: ppu2 supplies all 8 bits */
+  CHECK(XKQ_BUS_BYTE(r) == 0x66u && XKQ_BUS_SRC(r) == XKQ_SRC_PPU2);
+  r = xkq_core_bus_merge(s, 0x00u, XKQ_SRC_ONES);
+  CHECK(XKQ_BUS_BYTE(r) == 0xFFu);
+  r = xkq_core_bus_merge(s, 0xFFu, XKQ_SRC_ZERO); /* value FF, driven 00: zero supplies everything */
+  CHECK(XKQ_BUS_BYTE(r) == 0x00u);
+  r = xkq_core_bus_merge(s, 0x80u | (0xFFu << 8), XKQ_SRC_CPU); /* fully driven: the latch is ignored */
+  CHECK(XKQ_BUS_BYTE(r) == 0x80u);
+  free(s);
+}
+
+/* An independent predicate for the access cost (written from the public speed-class tables as an
+ * if/else chain per bank class, structurally unlike the const region table in the core). */
+static uint32_t oracle_cost(uint32_t bank, uint32_t off, uint32_t memsel) {
+  uint32_t fast_mem2 = (memsel & 1u) != 0u ? 6u : 8u;
+  if (bank >= 0x40u && bank <= 0x7Du) return 8u;
+  if (bank == 0x7Eu || bank == 0x7Fu) return 8u;
+  if (bank >= 0xC0u) return fast_mem2;
+  /* system banks $00-$3F and $80-$BF */
+  if (off < 0x2000u) return 8u;
+  if (off < 0x4000u) return 6u;
+  if (off < 0x4200u) return 12u;
+  if (off < 0x6000u) return 6u;
+  if (off < 0x8000u) return 8u;
+  if (bank >= 0x80u) return fast_mem2;
+  return 8u;
+}
+
+static void case_speed_oracle(void) {
+  xkq_core_sys *s = new_sys();
+  uint32_t bank;
+  uint32_t page;
+  uint32_t m;
+  uint32_t k;
+  for (m = 0u; m < 2u; m++) {
+    s->memsel = m;
+    for (bank = 0u; bank < 256u; bank++) {
+      for (page = 0u; page < 256u; page++) {
+        for (k = 0u; k < 2u; k++) {
+          uint32_t off = (page << 8) | (k == 0u ? 0x00u : 0xFFu);
+          uint32_t addr = (bank << 16) | off;
+          uint32_t want = oracle_cost(bank, off, m);
+          if (xkq_core_bus_cost(s, addr, XKQ_PIN_VDA) != want) case_failf("read cost at %06x memsel %u", (unsigned)addr, (unsigned)m);
+          if (xkq_core_bus_cost(s, addr, XKQ_PIN_WR) != want) case_failf("write cost at %06x memsel %u", (unsigned)addr, (unsigned)m);
+          if (xkq_core_bus_cost(s, addr, 0u) != 6u) case_failf("idle cost at %06x", (unsigned)addr);
+        }
+      }
+    }
+  }
+  free(s);
+}
+
+static void case_memsel(void) {
+  xkq_core_sys *s = new_sys();
+  uint32_t r;
+  CHECK(xkq_core_bus_cost(s, 0x808000u, XKQ_PIN_VDA) == 8u);
+  xkq_core_bus_write(s, 0x00420Du, 0x01u, 0u);
+  CHECK(s->memsel == 1u);
+  CHECK(xkq_core_bus_cost(s, 0x808000u, XKQ_PIN_VDA) == 6u);
+  CHECK(xkq_core_bus_cost(s, 0xC00000u, XKQ_PIN_VDA) == 6u);
+  CHECK(xkq_core_bus_cost(s, 0x008000u, XKQ_PIN_VDA) == 8u);
+  CHECK(xkq_core_bus_cost(s, 0x400000u, XKQ_PIN_VDA) == 8u);
+  r = rd(s, 0x00420Du, XKQ_PIN_VDA); /* write-only: undriven, the CPU latch shows */
+  CHECK(XKQ_BUS_DRIVEN(r) == 0u && XKQ_BUS_BYTE(r) == 0x01u);
+  xkq_core_bus_write(s, 0x80420Du, 0x02u, 0u); /* bit 0 only: 02 clears MEMSEL (mirror in bank 80) */
+  CHECK(s->memsel == 0u);
+  CHECK(xkq_core_bus_cost(s, 0xC00000u, XKQ_PIN_VDA) == 8u);
+  free(s);
+}
+
+static void case_idle_nomem(void) {
+  xkq_core_sys *s = new_sys();
+  uint32_t r;
+  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0x5Au);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0x11u);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, 0x22u);
+  xkq_core_bus_idle(s, 0x7E0000u);
+  CHECK(s->clock == 6u && s->accesses == 1u);
+  CHECK(s->trace[0].cost == 6u && (s->trace[0].w1 & 0x100u) == 0u && s->trace[0].w0 == 0x7E0000u);
+  CHECK(s->latch_cpu == 0x5Au && s->latch_ppu1 == 0x11u && s->latch_ppu2 == 0x22u);
+  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
+  CHECK(s->trace[1].w0 == 0x00FFFFFFu && s->trace[1].cost == 6u);
+  r = rd(s, 0x7E0000u, 0u); /* a read with none of VDA, VPA, VPB touches no memory */
+  CHECK((r & XKQ_BUS_NOMEM) != 0u && XKQ_BUS_BYTE(r) == 0x5Au && XKQ_BUS_DRIVEN(r) == 0u);
+  CHECK(s->clock == 18u && (s->trace[2].w1 & 0x100u) == 0u);
+  CHECK(s->latch_cpu == 0x5Au);
+  free(s);
+}
+
+static void case_peek_no_effect(void) {
+  xkq_core_sys *s = new_sys();
+  xkq_core_sys *snap = (xkq_core_sys *)malloc(sizeof(xkq_core_sys));
+  uint32_t r;
+  if (snap == NULL) case_failf("allocation failed");
+  xkq_core_bus_write(s, 0x7E0020u, 0x99u, 0u);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0x11u);
+  memcpy(snap, s, sizeof(xkq_core_sys));
+  r = xkq_core_bus_peek(s, 0x7E0020u);
+  CHECK(XKQ_BUS_BYTE(r) == 0x99u && XKQ_BUS_DRIVEN(r) == 0xFFu);
+  r = xkq_core_bus_peek(s, 0x003000u);
+  CHECK(XKQ_BUS_BYTE(r) == 0x99u && XKQ_BUS_DRIVEN(r) == 0u); /* the CPU latch, from the earlier write */
+  CHECK(memcmp(snap, s, sizeof(xkq_core_sys)) == 0);
+  free(snap);
+  free(s);
+}
+
+static void case_hold_basic(void) {
+  xkq_core_sys *s = new_sys();
+  xkq_core_bus_hold(s, XKQ_HOLD_EXT0, 100u);
+  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  CHECK(s->trace[0].t_start == 100u && s->trace[0].stall == 100u);
+  CHECK(s->clock == 108u && s->stall_total == 100u && s->hold_owner == XKQ_HOLD_EXT0);
+  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA); /* the hold is spent: no further stall */
+  CHECK(s->trace[1].t_start == 108u && s->trace[1].stall == 0u && s->stall_total == 100u);
+  free(s);
+}
+
+static void case_hold_monotone(void) {
+  xkq_core_sys *s = new_sys();
+  uint32_t i;
+  xkq_core_bus_hold(s, XKQ_HOLD_EXT0, 200u);
+  xkq_core_bus_hold(s, XKQ_HOLD_EXT1, 150u);
+  CHECK(s->hold_until == 200u && s->hold_owner == XKQ_HOLD_EXT0);
+  xkq_core_bus_hold(s, XKQ_HOLD_DMA, 300u);
+  CHECK(s->hold_until == 300u && s->hold_owner == XKQ_HOLD_DMA);
+  free(s);
+  s = new_sys();
+  for (i = 0u; i < 3u; i++) (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  CHECK(s->clock == 24u);
+  xkq_core_bus_hold(s, XKQ_HOLD_REFRESH, 10u); /* earlier than the clock: a no-op */
+  xkq_core_bus_hold(s, XKQ_HOLD_REFRESH, 24u); /* equal to the clock: a no-op */
+  CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE);
+  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  CHECK(s->trace[3].t_start == 24u && s->trace[3].stall == 0u && s->stall_total == 0u);
+  free(s);
+}
+
+static void run_sequence(xkq_core_sys *s, uint32_t with_hold) {
+  if (with_hold != 0u) xkq_core_bus_hold(s, XKQ_HOLD_EXT0, 500u);
+  xkq_core_bus_write(s, 0x7E0001u, 0x11u, 0u);
+  (void)rd(s, 0x003000u, XKQ_PIN_VDA);
+  if (with_hold != 0u) xkq_core_bus_hold(s, XKQ_HOLD_DMA, s->clock + 77u);
+  xkq_core_bus_idle(s, 0x000100u);
+  (void)rd(s, 0x7E0001u, XKQ_PIN_VDA);
+}
+
+static void case_hold_no_latch_effect(void) {
+  xkq_core_sys *a = new_sys();
+  xkq_core_sys *b = new_sys();
+  uint32_t i;
+  run_sequence(a, 0u);
+  run_sequence(b, 1u);
+  CHECK(a->trace_count == 4u && b->trace_count == 4u);
+  for (i = 0u; i < 4u; i++) {
+    CHECK(a->trace[i].w0 == b->trace[i].w0);
+    CHECK(a->trace[i].w1 == b->trace[i].w1);
+    CHECK(a->trace[i].cost == b->trace[i].cost);
+  }
+  CHECK(a->latch_cpu == b->latch_cpu && a->latch_ppu1 == b->latch_ppu1 && a->latch_ppu2 == b->latch_ppu2 &&
+        a->latch_cpuint == b->latch_cpuint);
+  CHECK(a->stall_total == 0u && b->stall_total > 0u);
+  CHECK(a->trace[0].t_start != b->trace[0].t_start);
+  CHECK(b->trace[0].stall == 500u);
+  free(a);
+  free(b);
+}
+
+static void case_trace_record(void) {
+  xkq_core_sys *s = new_sys();
+  /* pins8 in the vector letter order: d bit 0, p bit 1, v bit 2, write bit 3, l bit 7 */
+  xkq_core_bus_write(s, 0x7E0100u, 0xABu, XKQ_PIN_WR | XKQ_PIN_MLB);
+  CHECK(s->trace[0].t_start == 0u && s->trace[0].cost == 8u && s->trace[0].stall == 0u);
+  CHECK(s->trace[0].w0 == 0x887E0100u); /* write bit 3 + l bit 7 = 88 */
+  CHECK(s->trace[0].w1 == 0x00FF01ABu); /* value AB, has_value 1, driven FF, src 0 */
+  (void)rd(s, 0x7E0100u, XKQ_PIN_VPA | XKQ_PIN_VPB);
+  CHECK(s->trace[1].t_start == 8u && s->trace[1].w0 == 0x067E0100u && s->trace[1].w1 == 0x00FF01ABu);
+  (void)rd(s, 0x7E0100u, XKQ_PIN_VDA | XKQ_PIN_MLB);
+  CHECK(s->trace[2].w0 == 0x817E0100u);
+  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
+  CHECK(s->trace[3].t_start == 24u && s->trace[3].w0 == 0x00FFFFFFu && s->trace[3].w1 == 0u && s->trace[3].cost == 6u);
+  CHECK(s->trace_count == 4u && s->clock == 30u && s->accesses == 4u);
+  free(s);
+}
+
+static void case_trace_overflow_sticky(void) {
+  xkq_core_sys *s = new_sys();
+  uint32_t i;
+  for (i = 0u; i < 32u; i++) (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  CHECK(s->trace_overflow == 0u && s->trace_count == 32u);
+  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA); /* the 33rd record since the mark */
+  CHECK(s->trace_overflow == 1u && s->trace_count == 33u);
+  CHECK(s->trace[0].t_start == 32u * 8u); /* record 32 wrapped onto slot 0 */
+  xkq_core_debug_trace_mark(s);
+  CHECK(s->trace_mark == 33u && s->trace_overflow == 1u);
+  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  CHECK(s->trace_overflow == 1u);
+  free(s);
+  s = new_sys();
+  for (i = 0u; i < 20u; i++) (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  xkq_core_debug_trace_mark(s);
+  for (i = 0u; i < 32u; i++) (void)rd(s, 0x7E0000u, XKQ_PIN_VDA); /* exactly 32 past the mark */
+  CHECK(s->trace_overflow == 0u);
+  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  CHECK(s->trace_overflow == 1u);
+  free(s);
+}
+
+static void case_flat_refuse_small_tail(void) {
+  xkq_core_sys *s = new_sys();
+  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES - 1u) == 1u);
+  CHECK(s->flat_mode == 0u && s->flat_bytes == 0u);
+  CHECK(xkq_core_debug_set_flat(s, 0u) == 1u && s->flat_mode == 0u);
+  free(s);
+  s = new_flat_block();
+  (void)rd(s, 0x000000u, XKQ_PIN_VDA);
+  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) == 1u); /* after the first access */
+  CHECK(s->flat_mode == 0u && s->flat_bytes == 0u);
+  free(s);
+  s = new_flat_block();
+  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) == 0u);
+  CHECK(s->flat_mode == 1u && s->flat_bytes == XKQ_FLAT_BYTES);
+  free(s);
+}
+
+static void case_flat_costs(void) {
+  xkq_core_sys *s = new_flat();
+  uint32_t r;
+  r = rd(s, 0x003000u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(r) == 0u && XKQ_BUS_DRIVEN(r) == 0xFFu && XKQ_BUS_SRC(r) == XKQ_SRC_CPU && s->clock == 8u);
+  (void)rd(s, 0x003001u, XKQ_PIN_VPA);
+  CHECK(s->clock == 16u);
+  (void)rd(s, 0x003002u, XKQ_PIN_VPB);
+  CHECK(s->clock == 24u);
+  xkq_core_bus_write(s, 0xFFFFFFu, 0x5Cu, 0u);
+  CHECK(s->clock == 32u && flat_mem(s)[0xFFFFFFu] == 0x5Cu);
+  xkq_core_bus_write(s, 0x1000005u, 0x6Du, 0u); /* the address is masked to 24 bits */
+  CHECK(flat_mem(s)[5] == 0x6Du && s->clock == 40u);
+  r = rd(s, 0xFFFFFFu, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(r) == 0x5Cu && s->latch_cpu == 0x5Cu);
+  xkq_core_bus_idle(s, 0x003000u);
+  CHECK(s->clock == 54u);
+  free(s);
+}
+
+static void case_flat_rmw_dummy_write(void) {
+  xkq_core_sys *s = new_flat();
+  flat_mem(s)[0x1234] = 0x10u;
+  xkq_core_bus_write(s, 0x001234u, 0x20u, XKQ_PIN_WR | XKQ_PIN_MLB); /* WR and MLB only: no VDA, VPA or VPB */
+  CHECK(flat_mem(s)[0x1234] == 0x20u);
+  CHECK(s->clock == 8u && s->trace[0].cost == 8u);
+  CHECK((s->trace[0].w1 & 0x100u) != 0u && (s->trace[0].w1 & 0xFFu) == 0x20u);
+  CHECK(s->trace[0].w0 == 0x88001234u);
+  CHECK(s->latch_cpu == 0x20u);
+  free(s);
+}
+
+static void case_flat_nomem_read(void) {
+  xkq_core_sys *s = new_flat();
+  uint32_t r;
+  flat_mem(s)[0x40] = 0x77u;
+  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0x5Au);
+  r = rd(s, 0x000040u, 0u);
+  CHECK((r & XKQ_BUS_NOMEM) != 0u && XKQ_BUS_BYTE(r) == 0x5Au && XKQ_BUS_DRIVEN(r) == 0u);
+  CHECK(s->clock == 6u && s->trace[0].cost == 6u && (s->trace[0].w1 & 0x100u) == 0u);
+  CHECK(flat_mem(s)[0x40] == 0x77u && s->latch_cpu == 0x5Au);
+  r = rd(s, 0x000040u, XKQ_PIN_VDA);
+  CHECK((r & XKQ_BUS_NOMEM) == 0u && XKQ_BUS_BYTE(r) == 0x77u && s->latch_cpu == 0x77u && s->clock == 14u);
+  free(s);
+}
+
+static void case_init_writes_every_byte(void) {
+  xkq_core_sys *a = (xkq_core_sys *)malloc(sizeof(xkq_core_sys));
+  xkq_core_sys *b = (xkq_core_sys *)malloc(sizeof(xkq_core_sys));
+  if (a == NULL || b == NULL) case_failf("allocation failed");
+  memset(a, 0x00, sizeof(xkq_core_sys));
+  memset(b, 0xA5, sizeof(xkq_core_sys));
+  xkq_core_sys_init(a);
+  xkq_core_sys_init(b);
+  CHECK(memcmp(a, b, sizeof(xkq_core_sys)) == 0);
+  free(a);
+  free(b);
+}
+
+static void case_size_align(void) {
+  xkq_core_sys *s = new_sys();
+  CHECK(sizeof(xkq_core_sys) % 16u == 0u);
+  CHECK(_Alignof(xkq_core_sys) <= 16u);
+  CHECK(((uintptr_t)(s + 1)) % 16u == 0u); /* the flat tail starts 16-byte aligned */
+  free(s);
+}
+
+static void case_hooks_off(void) {
+  xkq_core_sys *s = new_sys();
+  CHECK(s->flat_mode == 0u && s->flat_bytes == 0u);
+  CHECK(s->trace_mark == 0u && s->trace_count == 0u && s->trace_overflow == 0u);
+  CHECK(s->hold_owner == XKQ_HOLD_NONE && s->hold_until == 0u);
+  CHECK(s->latch_cpu == 0u && s->latch_ppu1 == 0u && s->latch_ppu2 == 0u && s->latch_cpuint == 0u);
+  CHECK(s->memsel == 0u && s->clock == 0u && s->accesses == 0u && s->stall_total == 0u);
+  free(s);
+}
+
 typedef struct case_entry {
   const char *name;
   void (*fn)(void);
@@ -118,6 +580,27 @@ typedef struct case_entry {
 
 static const case_entry g_cases[] = {
     {"bus.unmapped-read", case_unmapped_read},
+    {"bus.pack-invariant", case_pack_invariant},
+    {"bus.checked-read-fires", case_checked_read_fires},
+    {"bus.unmapped-table", case_unmapped_table},
+    {"bus.latch-owners", case_latch_owners},
+    {"bus.merge", case_merge},
+    {"bus.speed-oracle", case_speed_oracle},
+    {"bus.memsel", case_memsel},
+    {"bus.idle-nomem", case_idle_nomem},
+    {"bus.peek-no-effect", case_peek_no_effect},
+    {"bus.hold-basic", case_hold_basic},
+    {"bus.hold-monotone", case_hold_monotone},
+    {"bus.hold-no-latch-effect", case_hold_no_latch_effect},
+    {"bus.trace-record", case_trace_record},
+    {"bus.trace-overflow-sticky", case_trace_overflow_sticky},
+    {"bus.flat-refuse-small-tail", case_flat_refuse_small_tail},
+    {"bus.flat-costs", case_flat_costs},
+    {"bus.flat-rmw-dummy-write", case_flat_rmw_dummy_write},
+    {"bus.flat-nomem-read", case_flat_nomem_read},
+    {"sys.init-writes-every-byte", case_init_writes_every_byte},
+    {"sys.size-align", case_size_align},
+    {"debug.hooks-off", case_hooks_off},
 };
 
 static int run_case(const char *name) {
