@@ -1680,6 +1680,8 @@ static void case_cpu_hand_index_io_cycle(void) {
   flat_mem(s)[0x2010] = 0x66u;
   g1_step(s);
   CHECK(s->trace_count == 4u && s->clock == 32u);
+  G1C(s, 1, 0x003001, 0x72); /* the operand low byte is fetched at PC+1 before the high byte at PC+2 */
+  G1C(s, 2, 0x003002, 0x72);
   G1C(s, 3, 0x002010, 0x71);
   CHECK(s->c == 0xAB66u);
   free(s);
@@ -1690,6 +1692,8 @@ static void case_cpu_hand_index_io_cycle(void) {
   flat_mem(s)[0x2010] = 0x99u;
   g1_step(s);
   CHECK(s->trace_count == 5u && s->clock == 38u);
+  G1C(s, 1, 0x003001, 0x72);
+  G1C(s, 2, 0x003002, 0x72);
   G1C(s, 3, 0x002010, 0x70);
   G1C(s, 4, 0x002110, 0x71);
   CHECK(s->c == 0xAB77u);
@@ -1700,6 +1704,8 @@ static void case_cpu_hand_index_io_cycle(void) {
   flat_mem(s)[0x2001] = 0x55u;
   g1_step(s);
   CHECK(s->trace_count == 5u && s->clock == 38u);
+  G1C(s, 1, 0x003001, 0x22);
+  G1C(s, 2, 0x003002, 0x22);
   G1C(s, 3, 0x002001, 0x20);
   G1C(s, 4, 0x002001, 0x21);
   CHECK(s->c == 0xAB55u);
@@ -1709,6 +1715,8 @@ static void case_cpu_hand_index_io_cycle(void) {
   s = g1_new(sta_a, 3u, 0x34u, 1u, 0x01FDu, 0x01u, 0u, 0x00u, 0u);
   g1_step(s);
   CHECK(s->trace_count == 5u && s->clock == 38u);
+  G1C(s, 1, 0x003001, 0x72);
+  G1C(s, 2, 0x003002, 0x72);
   G1C(s, 3, 0x002001, 0x70);
   G1C(s, 4, 0x002001, 0x79);
   CHECK(flat_mem(s)[0x2001] == 0xCDu && s->c == 0xABCDu);

@@ -282,7 +282,7 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   (`--control`) runs only the `none` row, which changes a comment and must survive: it prints `MUTANT none survived`
   and exits 1 with `mutants.survived`. Nothing is written under the repository. Current mutants: `bus-double-charge`,
   `bus-ignore-hold`, `bus-alias-ppu1-cpu`, `bus-driven-ff-unmapped`, `bus-hold-changes-latch`, `poweron-skip-wram-byte`
-  (plan 02-02: the WRAM fill of power-on stops one byte early; only `power.ref-crosscheck` fails), `none`.
+  (plan 02-02: the WRAM fill of power-on stops one byte early; only `power.ref-crosscheck` fails), `none`. Plan 02-07 re-derived the declared `core=` sets of `bus-double-charge`, `bus-driven-ff-unmapped` and `bus-drop-emx` against its thirteen new cases (comment block in `checks/mutants.tsv`).
 - `power-on-golden` (`checks/power-on-golden.sh`, plan 02-02): runs the sanitized `xkq-core-tests power-dump --seed S`
   for every distinct seed of `fixtures/seed/golden-v1.tsv` (3 seeds, 13 fields each), requires
   `power_on_policy=poweron-v1` and compares every golden row field by field; the first difference prints
@@ -380,8 +380,10 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   (`docs/decisions/G3-ssts65816.md`, a record of that reply; every G3-dependent task starts with
   `scripts/g3-precondition.sh`) and is bound in the ledger by `ssts65816-sample` and `ssts65816-manifest` (D-23).
   Pins: `sample.tests`, `sample.wildcards`, `sample.placeholders` in `checks/cpu-vectors.pins` and
-  `pinned.sample.unimplemented` in `checks/cpu-implemented.txt` (3,060 minus 12 tests each for the 12 listed opcodes = 2,916; the
-  mini set pins 14 = 24 minus the 10 mini vectors of the 12 listed opcodes).
+  `pinned.sample.unimplemented` in `checks/cpu-implemented.txt` (3,060 minus 12 tests each for the 79 opcodes listed since plan 02-07
+  = 2,112, and 948 sample tests pass; the mini set pins 9 = 24 minus the 15 mini vectors of the 79 listed opcodes, 9011 to 9015
+  among them). Plan 02-07 added 67 opcodes (loads, stores, register transfers, register increments); the full 5,080,400-test set
+  gives `pass=1580000` (the scheduled `cpu-vectors-full` row, run once by hand while implementing).
   The control adds 1 modulo 65536 to the final `a` of the first test whose opcode is listed in the ratchet and must
   fail with `cpu.vector-mismatch`. The vectors prove instruction semantics on a flat 16 MB bus only: not SNES bus
   timing, open bus, interrupts or WAI/STP, and they are one author's emulator model rather than hardware captures.
