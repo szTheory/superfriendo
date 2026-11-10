@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
 status: executing
-stopped_at: Completed 02-05-PLAN.md
-last_updated: "2026-11-10T15:37:25.595Z"
+stopped_at: Completed 02-08-PLAN.md
+last_updated: "2026-11-10T16:29:03.063Z"
 last_activity: 2026-11-10
 last_activity_desc: Phase 02 execution resumed (wave continue)
-state_head: 637c48a9ec552d93e4f26f09f626aca24ea6931a
+state_head: 0e0f69bf4490037ec7afedf523ea71f4a89f56ba
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 33
-  completed_plans: 28
+  completed_plans: 29
   percent: 14
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-09)
 ## Current Position
 
 Phase: 02 (65C816 CPU and Bus Contract) — EXECUTING
-Plan: 2 of 16
+Plan: 3 of 16
 Status: Ready to execute
 Last activity: 2026-11-10 — Phase 02 execution resumed (wave continue)
 
@@ -57,6 +57,7 @@ Progress: [█░░░░░░░░░] 14%
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 02 P05 | 60min | 3 tasks | 18 files |
+| Phase 02 P08 | 41min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -74,6 +75,8 @@ Recent decisions affecting current work:
 - [Phase 02]: LAZY is the default scheduler policy; EAGER_ACCESS is the same-core reference and EAGER_TICK is deferred to Phase 3.
 - [Phase 02]: Machine time is an unsigned master-clock count; targets above 2^62 are refused before state changes.
 - [Phase 02]: The 32-record trace ring is observation storage; trace count and fold carry the whole-run trace identity.
+- [Phase 02]: Decimal ADC uses per-nibble adjustment; V uses the unadjusted top digit, while SBC C/V remain binary and N/Z use the adjusted result.
+- [Phase 02]: Emulation-mode RMW writes the original byte with WR and MLB but no VDA; native 16-bit RMW writes the high byte first.
 
 ### Pending Todos
 
@@ -106,6 +109,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-10T15:37:25.500Z
-Stopped at: Completed 02-05-PLAN.md
+Last session: 2026-11-10T16:29:02.988Z
+Stopped at: Completed 02-08-PLAN.md
 Resume file: None
