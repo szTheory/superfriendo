@@ -234,6 +234,7 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 | id | lane | rung | timeout_s | control token | what it catches |
 |----|------|------|-----------|---------------|-----------------|
 | core-tests | required | L0 | 180 | `coretest.inventory` | a bus, power-on, CPU or scheduler contract case fails, silently stops running, is skipped, or is added without being inventoried |
+| core-mutants | required | L0 | 300 | `mutants.survived` | a declared core mutant goes undetected or is caught by the wrong cases, so a contract test has become vacuous |
 
 - `core-tests` (`checks/core-tests.sh`) builds `xkq-core-tests` sanitized through `scripts/lib/coretests.sh`, runs
   every listed case on its own, and diffs the executed names with `checks/core-tests.expected` (no auto-bless). Its
@@ -253,6 +254,24 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   `tests/core` fails the row; case `bus.checked-read-fires` proves the checker reports a bad pack.
 - Structural rule `coretest.core-recompiled`: the tests link the shipped library and must not name a core source or
   include a core part.
+- `core-mutants` (`checks/core-mutants.sh`, table `checks/mutants.tsv`, plan 02-15): every row except `none` is a
+  source substitution (`id`, `file`, `old`, `new`, `expect`, TAB separated). The runner copies `c/core`, `tests/core`,
+  `tests/bus`, `consumer/sha256.[ch]` and `fixtures/sha256.vectors` into a `mktemp -d` root per mutant, requires the
+  single-line `old` text to occur exactly once (`mutants.not-applied <id> found N`; an unchanged file and a copy that
+  does not build are `mutants.not-applied` too), substitutes it, rebuilds unsanitized at `-O0` (the core object with the
+  purity flags, the hosted `xkq-core-tests` from every `tests/core/*.c` except `cpu_vectors.c` and `vecjson.c`, so
+  cases added later are picked up without editing the script) and runs every listed case on its own. The `expect`
+  grammar is `suite=SPEC[;suite=SPEC]`; suite `core` takes a comma list of case names or `-`, later plans add `mini`
+  and `sample` with `ops:XX[,YY]`. The declared sets are derived by hand from the case definitions, never from a run.
+  Output `MUTANT ID detected failing=...` when the observed failing set is non-empty and equal to the declared set,
+  `MUTANT ID survived` (`mutants.survived`) when no case failed, `MUTANT ID mismatch declared=.. observed=..`
+  (`mutants.mismatch`) otherwise. Mutants run concurrently with a bounded job count `min(4, hw.ncpu)`, each in its
+  own temp root; results are printed afterwards in table order, so the output is deterministic. The control
+  (`--control`) runs only the `none` row, which changes a comment and must survive: it prints `MUTANT none survived`
+  and exits 1 with `mutants.survived`. Nothing is written under the repository. Current mutants: `bus-double-charge`,
+  `bus-ignore-hold`, `bus-alias-ppu1-cpu`, `bus-driven-ff-unmapped`, `bus-hold-changes-latch`, `none`.
+- ADR 0002 (`docs/adr/0002-bus-contract.md`) records the bus contract with the seven ADR 0001 headings; it is parsed
+  by the `scheduler-adr` row from plan 02-05 onward.
 - Purity plants (rows `core-purity-mutations`): `fn-table` (a const function-pointer table; only the ELF section
   layer sees it) and `cross-file-call` (an extern call of a core name defined elsewhere, which the unity root
   forbids) join the first six; each is detected on every format where it exists.
@@ -287,3 +306,4 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | plan | date | required rows | real s | load (1-min) | mode | ceiling s | slowest 5 |
 |------|------|---------------|--------|--------------|------|-----------|-----------|
 | 02-01 | 2026-11-10 | 27/27 | 162.88 | 14.53 | loaded | 170 | checker-selftest 52s, identity-determinism 22s, core-purity-mutations 20s, check-rights 11s, rights-detectors 10s |
+| 02-15 | 2026-11-10 | 28/28 | 117.04 | 16.83 | loaded | 190 | identity-determinism 24s, checker-selftest 22s, core-purity-mutations 15s, check-rights 9s, consumer-ctest 5s |
