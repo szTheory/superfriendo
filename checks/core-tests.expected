@@ -19,6 +19,7 @@ bus.trace-overflow-sticky
 bus.trace-record
 bus.unmapped-read
 bus.unmapped-table
+cpu.opinfo-matches-tsv
 debug.hooks-off
 power.clock-zero
 power.diff-seed-differ

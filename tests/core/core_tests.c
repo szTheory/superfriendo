@@ -780,6 +780,82 @@ static void case_power_clock_zero(void) {
   }
 }
 
+/* ---- docs/cpu/opcodes.tsv against the generated tables (plan 02-03, D-18) ---- */
+
+/* Every row of the document, parsed here by the harness, must equal the packed value the core's
+ * generated tables return: document -> generator -> core object, end to end. */
+static void case_cpu_opinfo_matches_tsv(void) {
+  static char buf[32768];
+  static uint8_t seen[256];
+  char path[1024];
+  char *fields[11];
+  char *line;
+  char *next;
+  char *p;
+  FILE *fp;
+  size_t n;
+  uint32_t rows = 0u;
+  int lineno = 0;
+  snprintf(path, sizeof path, "%s/docs/cpu/opcodes.tsv", g_root);
+  fp = fopen(path, "rb");
+  if (fp == NULL) case_failf("cannot open %s", path);
+  n = fread(buf, 1u, sizeof buf - 1u, fp);
+  fclose(fp);
+  buf[n] = '\0';
+  CHECK(n < sizeof buf - 1u); /* the whole file fit */
+  for (line = buf; line != NULL && *line != '\0'; line = next) {
+    int k = 0;
+    uint32_t op;
+    uint32_t info;
+    uint32_t cls;
+    uint32_t wid;
+    next = strchr(line, '\n');
+    if (next != NULL) *next++ = '\0';
+    lineno++;
+    if (lineno == 1) {
+      CHECK(strcmp(line, "opcode\tmnemonic\tmode\tgroup\tbytes\tcycles\twidth\tclass\tflags\tpage\tnote") == 0);
+      continue;
+    }
+    if (line[0] == '\0') continue;
+    p = line;
+    while (k < 11) {
+      fields[k++] = p;
+      p = strchr(p, '\t');
+      if (p == NULL) break;
+      *p++ = '\0';
+    }
+    if (k < 11) case_failf("opcodes.tsv line %d: %d columns, need 11", lineno, k);
+    CHECK(strlen(fields[0]) == 2u);
+    op = (uint32_t)strtoul(fields[0], NULL, 16);
+    CHECK(op < 256u && seen[op] == 0u);
+    seen[op] = 1u;
+    info = xkq_core_cpu_opinfo(op);
+    if (strcmp(xkq_core_cpu_mnemonic_name(info & 0xFFu), fields[1]) != 0)
+      case_failf("opcode %s: mnemonic table '%s', document '%s'", fields[0], xkq_core_cpu_mnemonic_name(info & 0xFFu), fields[1]);
+    if (strcmp(xkq_core_cpu_mode_name((info >> 8) & 0xFFu), fields[2]) != 0)
+      case_failf("opcode %s: mode table '%s', document '%s'", fields[0], xkq_core_cpu_mode_name((info >> 8) & 0xFFu), fields[2]);
+    if (((info >> 16) & 0xFu) != (uint32_t)strtoul(fields[4], NULL, 10))
+      case_failf("opcode %s: bytes table %u, document %s", fields[0], (unsigned)((info >> 16) & 0xFu), fields[4]);
+    if (((info >> 20) & 0x1Fu) != (uint32_t)strtoul(fields[5], NULL, 10))
+      case_failf("opcode %s: cycles table %u, document %s", fields[0], (unsigned)((info >> 20) & 0x1Fu), fields[5]);
+    wid = strcmp(fields[6], "m") == 0 ? 1u : (strcmp(fields[6], "x") == 0 ? 2u : 0u);
+    CHECK(wid != 0u || strcmp(fields[6], "-") == 0);
+    if (((info >> 28) & 3u) != wid) case_failf("opcode %s: width table %u, document %s", fields[0], (unsigned)((info >> 28) & 3u), fields[6]);
+    if (strcmp(fields[7], "R") == 0) cls = 0u;
+    else if (strcmp(fields[7], "W") == 0) cls = 1u;
+    else if (strcmp(fields[7], "RMW") == 0) cls = 2u;
+    else if (strcmp(fields[7], "A") == 0) cls = 3u;
+    else if (strcmp(fields[7], "S") == 0) cls = 4u;
+    else cls = 99u;
+    CHECK(cls != 99u);
+    if (((info >> 25) & 7u) != cls) case_failf("opcode %s: class table %u, document %s", fields[0], (unsigned)((info >> 25) & 7u), fields[7]);
+    rows++;
+  }
+  CHECK(rows == 256u);
+  CHECK(xkq_core_cpu_mnemonic_name(92u)[0] == '\0' && xkq_core_cpu_mode_name(24u)[0] == '\0');
+  CHECK(xkq_core_cpu_opinfo(0x1A4u) == xkq_core_cpu_opinfo(0xA4u)); /* the opcode is masked to 8 bits */
+}
+
 typedef struct case_entry {
   const char *name;
   void (*fn)(void);
@@ -817,6 +893,7 @@ static const case_entry g_cases[] = {
     {"power.poison-fill", case_power_poison_fill},
     {"power.known-values", case_power_known_values},
     {"power.clock-zero", case_power_clock_zero},
+    {"cpu.opinfo-matches-tsv", case_cpu_opinfo_matches_tsv},
 };
 
 static int run_case(const char *name) {
