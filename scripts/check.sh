@@ -40,7 +40,15 @@ if [ -e "$OUT" ]; then
   case "$ROOT/" in "$OA"/*) echo "ENV: refusing to wipe $OA (contains the repository)" >&2; exit 2 ;; esac
   [ "$OA" != / ] || { echo "ENV: refusing to wipe /" >&2; exit 2; }
   if [ -n "$(ls -A "$OA")" ] && [ ! -f "$OA/$SENTINEL" ]; then
-    echo "ENV: refusing to wipe $OA: not empty and not created by scripts/check.sh (no $SENTINEL)" >&2; exit 2
+    # Residue of a standalone check script (it creates only work/) or of a pre-sentinel run (work/ plus
+    # run-id dirs) is still ours; any other entry makes this not a directory the runner created.
+    for e in "$OA"/* "$OA"/.[!.]* "$OA"/..?*; do
+      [ -e "$e" ] || [ -L "$e" ] || continue
+      case "${e##*/}" in
+        work|[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z-*) ;;
+        *) echo "ENV: refusing to wipe $OA: not empty and not created by scripts/check.sh (no $SENTINEL, has ${e##*/})" >&2; exit 2 ;;
+      esac
+    done
   fi
   rm -rf "$OA"
 fi

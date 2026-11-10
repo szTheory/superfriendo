@@ -178,7 +178,7 @@ begin_case empty-lane
 add_row later 30 - "$NOCTL" - planned
 run_case empty-lane 3 "$(rec_tok E_MISSING lane=required)"
 
-# CR-01: --out wipes only a directory this command created (sentinel) or an empty one.
+# CR-01: --out wipes only a directory this command created (sentinel), an empty one, or standalone residue (only work/).
 begin_case out-foreign-dir
 script ok 'exit 0'
 add_row a 30 "$(cc ok)" "$NOCTL" -
@@ -195,6 +195,12 @@ script ok 'exit 0'
 add_row a 30 "$(cc ok)" "$NOCTL" -
 mkdir -p "$D/out"
 run_case out-empty-dir 0 '^CHECK RESULT: PASS \(1/1 required'
+
+begin_case out-standalone-residue
+script ok 'exit 0'
+add_row a 30 "$(cc ok)" "$NOCTL" -
+mkdir -p "$D/out/work"   # what a standalone check script leaves behind (no sentinel)
+run_case out-standalone-residue 0 '^CHECK RESULT: PASS \(1/1 required'
 
 begin_case out-rerun
 script ok 'exit 0'
