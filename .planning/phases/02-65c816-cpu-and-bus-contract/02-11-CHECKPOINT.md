@@ -1,0 +1,28 @@
+# Phase 2 Plan 02-11 checkpoint
+
+**Status:** Blocked at H8 idle-budget evidence. The scheduled lane, claim work, seed sweep and loaded budget proof passed. Two idle-classified budget runs exceeded the 150-second ceiling. Do not count Plan 02-11 as complete or advance Phase 2.
+
+## Completed work
+
+- Task 1: the component-only CPU claim profile and sweep-base fix are committed in `141aee0` and `02ec84a`. The item-B precondition passed, including its negative control.
+- Task 2: the TDD RED check is committed in `a05b98d`; the implementation and claims are committed in `373a168`. The 20-run seed/fill sweep passed, the planted uninitialised-read control returned `sweep.seed-dependent`, the 64-seed wide check passed, and the required lane passed 36/36 checks plus 36/36 controls. The identity record contained `core.sweep_runs=20` and the committed-seed hash.
+- Task 3 scheduled evidence: run `20261110T212337Z-30677` started with `worktree=clean` and passed all scheduled rows (4/4 required, 3 controls). The pinned full set ran exactly 5,080,400 vectors in 127 seconds; `seed-sweep-wide` checked 4,096 generated seeds plus the canonical baseline in 562 seconds. Scheduled wall time was 710.80 seconds. Verbatim evidence and coverage are committed in [02-SCHEDULED-EVIDENCE.md](02-SCHEDULED-EVIDENCE.md).
+- The generated GSD state file was committed in `f52555b` so the scheduled run could use a clean tree.
+
+## Budget evidence and stop
+
+| Measurement | Run | Start load1 / CPUs | Real | Ceiling | Result |
+|-------------|-----|--------------------|------|---------|--------|
+| Loaded, auto-classified | `20261110T213634Z-12514` | 11.79 / 18 | 188.93s | 240s | `verdict=ok` |
+| Initial idle-classified, sandboxed | `20261110T214102Z-4306` | 8.73 / 18 | 175.81s | 150s | `verdict=over` |
+| Single authorized idle remeasurement, elevated | `20261110T215612Z-40255` | 8.37 / 18 | 234.72s | 150s | `verdict=over` |
+
+The first idle run also had a contemporaneous load1 reading of 9.08; no end-of-run load sample was recorded. A direct sandboxed `sysctl -n hw.ncpu` returned `Operation not permitted`, while `getconf` reported 18 CPUs. `core-mutants` and `core-purity-mutations` therefore used their one-job fallback in that attempt (36s and 13s). The elevated remeasurement could read 18 CPUs, and the scripts still capped concurrency at four; `core-mutants` fell to 16s, but total runtime was 234.72s under continuing shared-host contention. Its slowest rows were identity-determinism 28s, check-rights 26s, core-tests 21s, core-purity-mutations 20s, and core-mutants 16s.
+
+The loaded proof is valid and under its ceiling. The idle proof is not established. H8 remains a stop: no third budget run, final `--require-clean` run, stressors, ceiling changes, or Phase 2 advancement were performed. The committed scheduled run and both budget runs began on a clean tree; the documentation/checkpoint commit will leave the repository clean, but this plan did not pass the final clean-tree check.
+
+## Scope preserved
+
+- Phase 2 remains at 15/16 plans complete. Requirements CPU-01, CPU-02, COR-04 and COR-07 remain pending; no requirements were marked complete.
+- No hardware profile was confirmed, and G4, G7, G10 and G11 remain unchanged.
+- Next: the parent agent performs the already-authorized read-only review and returns the concrete controlled-validation choice to the owner. No action is needed merely to keep this stop in place.

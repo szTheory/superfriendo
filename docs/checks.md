@@ -233,14 +233,48 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 
 | id | lane | rung | timeout_s | control token | what it catches |
 |----|------|------|-----------|---------------|-----------------|
+| cpu-optable | required | L0 | 60 | `optable.inconsistent` | the transcribed opcode or recipe table becomes internally inconsistent |
+| cpu-tables-repro | required | L0 | 60 | `cpu-tables.nonrepro` | the generated CPU tables stop being byte-reproducible or drift from the committed file |
 | core-tests | required | L0 | 180 | `coretest.inventory` | a bus, power-on, CPU or scheduler contract case fails, silently stops running, is skipped, or is added without being inventoried |
 | core-mutants | required | L0 | 300 | `mutants.survived` | a declared core mutant goes undetected or is caught by the wrong cases, so a contract test has become vacuous |
 | power-on-golden | required | L0 | 120 | `poweron.stream-changed` | power-on bytes change without a new policy id |
-| cpu-optable | required | L0 | 60 | `optable.inconsistent` | the transcribed opcode or recipe table becomes internally inconsistent |
-| cpu-tables-repro | required | L0 | 60 | `cpu-tables.nonrepro` | the generated CPU tables stop being byte-reproducible or drift from the committed file |
 | cpu-mini-vectors | required | L0 | 120 | `cpu.vector-mismatch` | the CPU disagrees with the original hand-derived vectors or the implemented-opcode ratchet |
 | cpu-vectors-controls | required | L0 | 240 | `cpuctl.no-failure` | the vector comparator stops catching a corrupted expectation, a broken opcode byte or a malformed file |
+| seed-sweep | required | L0 | 180 | `sweep.seed-dependent` | a guest-visible result depends on the power-on pattern, or the seeded pattern collapses to a constant |
 | scheduler-adr | required | L0 | 30 | `adr.section-missing` | a bus or scheduler ADR loses a required section, sync point, or linked core-test case |
+| cpu-vectors-sample | required | L1 | 240 | `cpu.vector-mismatch` | the CPU disagrees with the pinned SingleStepTests 65816 sample or the implemented-opcode ratchet |
+
+Scheduled Phase 2 rows:
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| ssts65816-upstream-pin | scheduled | L1 | 900 | `ssts.pin-drift` | the fetched full vector set or committed sample drifts from the pinned manifest |
+| cpu-vectors-full | scheduled | L1 | 3600 | `cpu.vector-mismatch` | the CPU disagrees with any of the 5,080,400 pinned vectors, or the run covers a different count |
+| seed-sweep-wide | scheduled | L0 | 900 | `sweep.seed-dependent` | a rare byte-specific dependency on the power-on pattern |
+
+Plan 02-11 adds `seed-sweep` after `cpu-vectors-controls` and before `scheduler-adr`, then keeps
+`cpu-vectors-sample` after the scheduler row. The required sweep runs an original 65816 program from WRAM for all 16
+committed seeds and the canonical seed with four test-only fills (`00`, `FF`, `55`, `AA`); it compares the program's
+result bytes, A/X/Y/P, access count and clock delta, and requires the seed-derived WRAM fold pairs to be distinct.
+The control plants a read of an uninitialised WRAM byte and expects `sweep.seed-dependent`. The scheduled row compares
+the same invariant against 4096 generated SplitMix seeds by default and prints a seed plus replay command on a mismatch.
+Every `SWEEP` line includes the model's `sync_policy`.
+
+Configuration and precondition variables used by these rows:
+
+- `XKQ_BUILD_TESTS` enables the uninstalled white-box test targets; it defaults to OFF.
+- `XKQ_SSTS65816_DIR` changes the ignored destination for the locally fetched full vector set.
+- `XKQ_SWEEP_N` changes the scheduled sweep's generated seed count; the default is 4096.
+- `XKQ_G3_ROOT` points the fixture precondition scripts at a temporary repository copy for their negative controls.
+
+The new identity keys are `core.sweep_seeds_sha256` and `core.sweep_runs`; both are read from the required row's
+`seed-sweep.log`, and the seed-list hash binds the 16 committed inputs. Claims `core-bus-001`, `core-power-on-001` and
+`core-scheduler-001` remain L0 claims about the core's model contracts. The L1 CPU claim remains component-scoped and
+does not establish a hardware profile. The scheduled evidence and Phase 2 success-criterion coverage are in
+`.planning/phases/02-65c816-cpu-and-bus-contract/02-SCHEDULED-EVIDENCE.md`.
+
+Phase 4 backlog (D-35): the registry check does not yet report `names.unregistered` when a consumed identifier lacks
+a registry entry; keep that enforcement gap visible and add the cross-reference check in Phase 4.
 
 - `core-tests` (`checks/core-tests.sh`) builds `xkq-core-tests` sanitized through `scripts/lib/coretests.sh`, runs
   every listed case on its own, and diffs the executed names with `checks/core-tests.expected` (no auto-bless). Its
@@ -550,6 +584,15 @@ parser pipelines. Worker-failure, cancellation, record, hash-contract, and build
 | 02-09 | 2026-11-10 | 35/35 | 179.39 | 11.42 | loaded | 240 | checker-selftest 29s, core-mutants 28s, core-purity-mutations 28s, identity-determinism 18s, core-tests 14s |
 | 02-10 | 2026-11-10 | 35/35 | 166.86 | 14.76 | loaded | 240 | check-rights 27s, checker-selftest 25s, core-tests 15s, check-ledger 13s, core-mutants 11s |
 | 02-16 | 2026-11-10 | 35/35 | 109.75 | 8.25 | idle | 150 | core-mutants 24s, check-rights 11s, core-tests 11s, checker-selftest 8s, core-purity-mutations 7s |
+| 02-11 | 2026-11-10 | 36/36 | 188.93 | 11.79 | loaded | 240 | core-mutants 40s, check-rights 22s, core-tests 17s, core-purity-mutations 13s, checker-selftest 10s |
+| 02-11 | 2026-11-10 | 36/36 | 175.81 | 8.73 | idle (over; sandboxed) | 150 | core-mutants 36s, check-rights 19s, core-tests 16s, core-purity-mutations 13s, checker-selftest 10s |
+| 02-11 | 2026-11-10 | 36/36 | 234.72 | 8.37 | idle (over; elevated) | 150 | identity-determinism 28s, check-rights 26s, core-tests 21s, core-purity-mutations 20s, core-mutants 16s |
+
+The first idle-classified attempt's load1 was 8.73 at start and 9.08 in a reading during the run; no end-of-run load
+snapshot was captured. The elevated remeasurement began at load1 8.37. Sandbox `sysctl -n hw.ncpu` was denied and
+made the two bounded mutation checks use their one-job fallback; elevated execution exposed 18 CPUs and each check
+still capped itself at four jobs. The loaded run met its 240-second ceiling. Both idle-classified runs exceeded the
+150-second ceiling, so the H8 stop remains open; no stressors, ceiling change or third budget run was used.
 
 Plan 02-08's standalone `core-mutants` check repeated the 14-mutant sweep later run by the required lane (21.74s standalone,
 24s in-lane). Plan 02-09 repeated the same 14-mutant sweep: 26.82s standalone and 28s in-lane. Both runs are required by the
