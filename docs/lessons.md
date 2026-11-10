@@ -53,7 +53,8 @@ Its default formatter adds an LF only when one is absent, so targets ending in
 zero and one LF produce identical output. A raw Git-blob oracle exposed this in
 the focused regression. An isolated byte diagnostic confirmed that `readlink -n`
 preserves targets with zero, one and two trailing LFs; that is the corrected
-proposal awaiting regression validation.
+fix. The subsequent owner-authorized regression passed native and portable paths,
+including zero, one and two target-ending LF bytes.
 
 Before a retry with an explicit cap, inspect the installed tool's semantics and
 capture the smallest byte-level diagnostic that distinguishes competing causes.

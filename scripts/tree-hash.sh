@@ -5,6 +5,7 @@
 # `git ls-files -z -c -o --exclude-standard` (tracked + untracked, minus ignored),
 # read from working-tree bytes, with no other exclusion list. Same bytes, same hash.
 set -u
+set -o pipefail
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
@@ -31,7 +32,10 @@ while IFS= read -r -d '' f; do
   esac
   if [ -L "$f" ]; then
     mode=120000
-    sum=$(printf '%s' "$(readlink "$f")" | $HASH | cut -d' ' -f1)
+    # Keep the target in the byte stream: command substitution removes trailing newlines.
+    # Suppress output formatting: macOS readlink otherwise forces a final LF only when needed,
+    # making targets with zero and one trailing LF indistinguishable.
+    sum=$(readlink -n "$f" | $HASH | cut -d' ' -f1) || exit 2
   elif [ -d "$f" ]; then
     echo "ENV: submodule or directory entry unsupported: $f" >&2; exit 2
   elif [ -f "$f" ]; then
