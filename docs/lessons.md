@@ -34,6 +34,6 @@ avoids introducing a cross-run cache. Keep per-leg records/timings for inspectio
 
 The identity-pass full lane subsequently passed 35/35 checks and 35 controls in
 166.86 s under the ordinary loaded ceiling of 240 s (load 14.76, 18 cores).
-The identity row took 7 s. This establishes the actual loaded-budget result;
+The identity row took 9 s. This establishes the actual loaded-budget result;
 no additional idle full-lane qualification is implied. Keep focused timings,
 full-lane row timings, host load, and applicable budget distinct in reports.

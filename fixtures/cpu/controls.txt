@@ -30,12 +30,10 @@
 # the ratchet count first (the runner reports cpu.ratchet before cpu.vector-count); the first line is a listed
 # opcode (ea), so the ratchet count stays 14, ran and the file agree at 23, and only the pinned test count differs.
 #
-# opcode-swap derivation: opcode byte 0 is BRK. While checks/cpu-implemented.txt does not list op=00 the test is
-# ratchet-expected: the swapped byte makes it fault closed, which the runner counts as a ratchet pass, so no FAIL
-# line is printed and the run reports cpu.ratchet (ratchet 15 against the pinned 14). Once op=00 is listed the
-# test must pass or fail like any other: the run reports cpu.vector-mismatch with exactly one FAIL line for the
-# test (first difference unknown, hence field `*`). checks/cpu-vectors-controls.sh picks the one that applies
-# from checks/cpu-implemented.txt, so the variant stays valid as opcodes are implemented.
+# opcode-swap derivation: byte 0 is BRK and `op=00` is part of the complete 256-opcode ratchet. The `opswap`
+# variant changes `ea e 9001` into BRK; it must run as an implemented opcode and report `cpu.vector-mismatch`
+# with exactly one FAIL line naming `ea e 9001`. Its field is `*` because the control pins the target record and
+# the runner's first differing field, not a particular BRK-versus-NOP detail.
 #
 # --- mini variants (fixtures/cpu/mini-vectors.jsonl; each listed opcode test passes today) ---
 # reg: `ea e 9001` final a $ABCD = 43981 becomes 43982. Cycles, pc, s and p are untouched, so a is the first difference.
@@ -54,7 +52,7 @@ variant cyc-dir set=mini mutate=cycle-dir:1 target="ea e 9001" expect="ea e 9001
 # drop: `42 e 9003` has two cycles; removing the last leaves one expected record against two traced ones, and the
 # count is compared before any cycle.
 variant drop set=mini mutate=drop-cycle target="42 e 9003" expect="42 e 9003" field=cycles.count
-# opswap: `ea e 9001`, the byte at $03:1234 (201268) becomes 0 (BRK); see the opcode-swap derivation above.
+# opswap: `ea e 9001`, the byte at $03:1234 (201268) becomes 0 (implemented BRK); see the opcode-swap derivation above.
 variant opswap set=mini mutate=opcode-swap target="ea e 9001" expect="ea e 9001" field=*
 # trunc: the last line is cut in half, so no object closes: a parse error, not a mismatch.
 variant trunc set=mini mutate=truncate token=cpu.vector-format
