@@ -91,10 +91,15 @@ uint32_t xkq_core_bus_merge(const xkq_core_sys *s, uint32_t dev, uint32_t src) {
 /* The device word (value | driven << 8) a read of the address returns. Flat mode: always driven. */
 static uint32_t bus_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_t row) {
   uint32_t dev = k_row_dev[row];
+  uint32_t probe_off;
   if (s->flat_mode != 0u) {
     const uint8_t *mem = (const uint8_t *)(s + 1);
     return (uint32_t)mem[addr24 & 0xFFFFFFu] | 0xFF00u;
   }
+  probe_off = sched_probe_offset(s, addr24);
+  if (probe_off == 0u) return (s->probe_lfsr & 0xFFu) | 0xFF00u;
+  if (probe_off == 1u) return ((s->probe_lfsr >> 8) & 0xFFu) | 0xFF00u;
+  if (probe_off < 16u) return 0u;
   if (dev == BUS_DEV_WRAM_MIRROR) return (uint32_t)s->wram[addr24 & 0x1FFFu] | 0xFF00u;
   if (dev == BUS_DEV_WRAM) return (uint32_t)s->wram[(((addr24 >> 16) & 1u) << 16) | (addr24 & 0xFFFFu)] | 0xFF00u;
   return 0u; /* no device, or a write-only register: undriven */
@@ -122,14 +127,29 @@ static uint32_t bus_pins8(const xkq_core_sys *s, uint32_t pins) {
   return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);
 }
 
+static uint64_t bus_fold_le(uint64_t hash, uint64_t value, uint32_t bytes) {
+  uint32_t i;
+  for (i = 0u; i < bytes; i++) {
+    hash ^= (value >> (8u * i)) & 0xFFu;
+    hash *= 0x100000001B3ull;
+  }
+  return hash;
+}
+
 static void bus_trace(xkq_core_sys *s, uint64_t t_start, uint32_t addr24, uint32_t pins, uint32_t w1, uint32_t cost,
                       uint32_t stall) {
   uint32_t idx = (uint32_t)(s->trace_count & (XKQ_TRACE_RECORDS - 1u));
+  uint32_t w0 = (addr24 & 0xFFFFFFu) | (bus_pins8(s, pins) << 24);
   s->trace[idx].t_start = t_start;
-  s->trace[idx].w0 = (addr24 & 0xFFFFFFu) | (bus_pins8(s, pins) << 24);
+  s->trace[idx].w0 = w0;
   s->trace[idx].w1 = w1;
   s->trace[idx].cost = cost;
   s->trace[idx].stall = stall;
+  s->trace_fold = bus_fold_le(s->trace_fold, t_start, 8u);
+  s->trace_fold = bus_fold_le(s->trace_fold, w0, 4u);
+  s->trace_fold = bus_fold_le(s->trace_fold, w1, 4u);
+  s->trace_fold = bus_fold_le(s->trace_fold, cost, 4u);
+  s->trace_fold = bus_fold_le(s->trace_fold, stall, 4u);
   s->trace_count += 1u;
   if (s->trace_count - s->trace_mark > (uint64_t)XKQ_TRACE_RECORDS) s->trace_overflow = 1u;
 }
@@ -155,6 +175,7 @@ uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins) {
   uint32_t pack;
   uint32_t cost;
   uint32_t w1;
+  if (s->flat_mode == 0u && bus_is_nomem(pins) == 0u) sched_access_start(s, a, start);
   if (bus_is_nomem(pins) != 0u) {
     /* no device is touched, the latch is unchanged: the CPU sees its own latch, undriven */
     cost = BUS_IDLE_COST;
@@ -176,6 +197,7 @@ uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins) {
   s->clock = start + (uint64_t)cost;
   s->accesses += 1u;
   bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);
+  sched_after_access(s);
   return pack;
 }
 
@@ -193,8 +215,12 @@ void xkq_core_bus_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint32_
   } else {
     uint32_t row = bus_row(a);
     uint32_t dev = k_row_dev[row];
+    uint32_t probe_off = sched_probe_offset(s, a);
+    sched_access_start(s, a, start);
     cost = bus_row_cost(s, row, (a >> 16) & 0xFFu); /* from the MEMSEL value before this write */
-    if (dev == BUS_DEV_WRAM_MIRROR) {
+    if (probe_off < 16u) {
+      if (probe_off == 0u) s->probe_div = d == 0u ? 1u : d;
+    } else if (dev == BUS_DEV_WRAM_MIRROR) {
       s->wram[a & 0x1FFFu] = (uint8_t)d;
     } else if (dev == BUS_DEV_WRAM) {
       s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] = (uint8_t)d;
@@ -206,6 +232,7 @@ void xkq_core_bus_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint32_
   s->clock = start + (uint64_t)cost;
   s->accesses += 1u;
   bus_trace(s, start, a, pins | XKQ_PIN_WR, d | 0x100u | (0xFFu << 16), cost, stall);
+  sched_after_access(s);
 }
 
 void xkq_core_bus_idle(xkq_core_sys *s, uint32_t addr24) {
@@ -216,6 +243,7 @@ void xkq_core_bus_idle(xkq_core_sys *s, uint32_t addr24) {
   s->clock = start + (uint64_t)BUS_IDLE_COST;
   s->accesses += 1u;
   bus_trace(s, start, a, 0u, 0u, BUS_IDLE_COST, stall);
+  sched_after_access(s);
 }
 
 void xkq_core_bus_hold(xkq_core_sys *s, uint32_t owner, uint64_t until) {
