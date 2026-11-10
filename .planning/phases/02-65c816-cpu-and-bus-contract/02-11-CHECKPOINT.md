@@ -1,8 +1,12 @@
 # Phase 2 Plan 02-11 checkpoint
 
-**Status:** Blocked after the authorized focused post-fix regression failed, with H8 idle-budget evidence still outstanding. The prior scheduled lane, claim work, seed sweep and loaded budget proof passed. Two prior idle-classified budget runs exceeded the 150-second ceiling. Do not count Plan 02-11 as complete or advance Phase 2.
+**Status:** The authorized scheduled refresh passed. One quiet-host idle-budget measurement and the final clean-tree gate remain. Do not count Plan 02-11 as complete or advance Phase 2 until both pass.
 
-**Current continuation outcome:** The authorized hash-only retry passed, including both hash implementations and all trailing-newline fixtures. All four review fixes have focused evidence; the earlier 110-case sanitized core result remains valid because the retry changed only hash source/tests. The agent proceeds with the unused scheduled refresh, quiet-host idle measurement and final clean-tree gate under the existing authorization. Phase 2 remains at 15/16 until those gates pass. Earlier failure/stop sections below are historical. Detailed evidence is in `02-REVIEW-FIX.md`.
+**Current continuation outcome:** The authorized hash-only retry passed, including both hash implementations and all trailing-newline fixtures. All four review fixes have focused evidence; the earlier 110-case sanitized core result remains valid because the retry changed only hash source/tests. The scheduled refresh now also passed on a clean tree; only the one quiet-host idle measurement and final clean-tree gate remain under the existing authorization. Phase 2 remains at 15/16 until those gates pass. Earlier failure/stop sections below are historical. Detailed evidence is in `02-REVIEW-FIX.md`.
+
+## Scheduled refresh outcome
+
+The single authorized refresh ran on the clean tree at pin `307c63f5673c8c6b861c52f71ddb89212a227480`. Run `20261110T233603Z-44472` passed all four rows and three controls. The full vector set reported `ran=5080400`; the wide sweep reported `sweep_runs=4097` (4,096 generated seeds plus the canonical baseline). Wall time was 664.90 seconds. The exact run, row output, counts and prior-run history are recorded in [02-SCHEDULED-EVIDENCE.md](02-SCHEDULED-EVIDENCE.md).
 
 ## Completed work
 
@@ -11,7 +15,7 @@
 - Task 3 scheduled evidence: run `20261110T212337Z-30677` started with `worktree=clean` and passed all scheduled rows (4/4 required, 3 controls). The pinned full set ran exactly 5,080,400 vectors in 127 seconds; `seed-sweep-wide` checked 4,096 generated seeds plus the canonical baseline in 562 seconds. Scheduled wall time was 710.80 seconds. Verbatim evidence and coverage are committed in [02-SCHEDULED-EVIDENCE.md](02-SCHEDULED-EVIDENCE.md).
 - The generated GSD state file was committed in `f52555b` so the scheduled run could use a clean tree.
 
-## Budget evidence and stop
+## Prior budget evidence and stop (historical)
 
 | Measurement | Run | Start load1 / CPUs | Real | Ceiling | Result |
 |-------------|-----|--------------------|------|---------|--------|
@@ -21,7 +25,7 @@
 
 The first idle run also had a contemporaneous load1 reading of 9.08; no end-of-run load sample was recorded. A direct sandboxed `sysctl -n hw.ncpu` returned `Operation not permitted`, while `getconf` reported 18 CPUs. `core-mutants` and `core-purity-mutations` therefore used their one-job fallback in that attempt (36s and 13s). The elevated remeasurement could read 18 CPUs, and the scripts still capped concurrency at four; `core-mutants` fell to 16s, but total runtime was 234.72s under continuing shared-host contention. Its slowest rows were identity-determinism 28s, check-rights 26s, core-tests 21s, core-purity-mutations 20s, and core-mutants 16s.
 
-The loaded proof is valid and under its ceiling. The idle proof is not established. H8 remains a stop: no third budget run, final `--require-clean` run, stressors, ceiling changes, or Phase 2 advancement were performed. The committed scheduled run and both budget runs began on a clean tree; the documentation/checkpoint commit will leave the repository clean, but this plan did not pass the final clean-tree check.
+The loaded proof is valid and under its ceiling. Those two prior idle runs exceeded the limit. The new authorized idle measurement remains unused and is governed by the quiet-window rule below. No stressors, ceiling changes, or Phase 2 advancement are authorized.
 
 ## Scope preserved
 
