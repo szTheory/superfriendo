@@ -828,20 +828,18 @@ static void case_power_clock_zero(void) {
 
 /* ---- the CPU skeleton (plan 02-04) ---- */
 
-static void case_cpu_unimplemented_fault(void) {
+static void case_cpu_fault_sticky(void) {
   xkq_core_sys *s = new_flat();
-  /* opcode $00 (BRK) is not implemented in this build: exactly one record (the opcode fetch), then FAULT */
-  flat_mem(s)[0x1000] = 0x00u;
-  CHECK(xkq_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  /* Invalid E/M/X state raises invariant fault 2 before any bus access. */
+  CHECK(xkq_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(s->e == 1u && s->p == 0u);
+  CHECK((xkq_core_cpu_invariants(s) & 1u) != 0u);
+  CHECK(s->fault == 2u);
   CHECK(xkq_core_cpu_step(s) == XKQ_STEP_FAULT);
-  CHECK(s->fault == XKQ_FAULT_UNIMPLEMENTED);
-  CHECK(s->trace_count == 1u);
-  CHECK(s->trace[0].w0 == (0x73000000u | 0x001000u)); /* d, p, e, m, x at $00:1000 */
-  CHECK(s->pins_emx == 0u);
-  /* a non-zero fault is sticky: FAULT again, no new record */
+  CHECK(s->fault == 2u && s->trace_count == 0u);
   CHECK(xkq_core_cpu_step(s) == XKQ_STEP_FAULT);
-  CHECK(s->trace_count == 1u && s->fault == XKQ_FAULT_UNIMPLEMENTED);
-  /* setting the registers clears the fault */
+  CHECK(s->trace_count == 0u && s->fault == 2u);
+  /* An accepted register load recovers the faulted CPU. */
   CHECK(xkq_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
   CHECK(s->fault == 0u);
   free(s);
@@ -1505,7 +1503,7 @@ static void case_cpu_recipe_shape(void) {
       CHECK(xkq_core_debug_set_regs(s, 0x3000u, sp, p, 0xABCDu, xr, yr, 0x12u, d, 0x00u, e) == 0u);
       xkq_core_debug_trace_mark(s);
       mark = (uint32_t)s->trace_mark;
-      CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+      CHECK(xkq_core_cpu_step(s) == ((op == 0x44u || op == 0x54u) ? XKQ_STEP_CONTINUE : XKQ_STEP_DONE));
       got_n = (uint32_t)(s->trace_count - s->trace_mark);
       if (got_n != want_n)
         case_failf("opcode %02X state %u: %u cycles traced, the recipe group %s has %u", (unsigned)op, (unsigned)t, (unsigned)got_n, g,
@@ -2521,7 +2519,7 @@ static const case_entry g_cases[] = {
     {"power.known-values", case_power_known_values},
     {"power.clock-zero", case_power_clock_zero},
     {"cpu.opinfo-matches-tsv", case_cpu_opinfo_matches_tsv},
-    {"cpu.unimplemented-fault", case_cpu_unimplemented_fault},
+    {"cpu.fault-sticky", case_cpu_fault_sticky},
     {"cpu.pins-snapshot", case_cpu_pins_snapshot},
     {"cpu.recipe-shape", case_cpu_recipe_shape},
     {"cpu.emulation-sh-forced", case_cpu_emulation_sh_forced},

@@ -65,7 +65,7 @@ cpu.pins-snapshot
 cpu.recipe-shape
 cpu.set-regs-range
 cpu.state-roundtrip
-cpu.unimplemented-fault
+cpu.fault-sticky
 debug.hooks-off
 power.clock-zero
 power.diff-seed-differ

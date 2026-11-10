@@ -28,13 +28,14 @@
 #   compares the first 65536 bytes, power.poison-fill and power.same-seed-equal compare the core with itself, which stays consistent,
 #   and no power case reads the bus, so no bus case changes).
 # bus-drop-emx: the trace pin byte no longer carries the CPU's E/M/X snapshot (bits 4-6). Derived by hand from the cases
-#   (plan 02-04): the three cases that run a CPU step and read the bits fail (bus.trace-record in its extended pin-byte part,
-#   cpu.pins-snapshot, cpu.unimplemented-fault which expects $73 for the fetch); no other case steps the CPU.
+#   (plan 02-04, 02-10): bus.trace-record in its extended pin-byte part and cpu.pins-snapshot read those bits. The replacement
+#   cpu.fault-sticky case raises its fault before a bus fetch and does not observe the pins.
 # cpu-emx-leak: the step leaves the snapshot set when it returns. Derived by hand: bus.trace-record (a direct read after the step must
-#   record bits 4-6 as 0, and pins_emx must be 0) and cpu.unimplemented-fault (pins_emx must be 0 after the step) fail;
+#   record bits 4-6 as 0, and pins_emx must be 0) fails; cpu.fault-sticky returns before taking a snapshot and starts with pins_emx = 0.
 #   cpu.pins-snapshot does not (its records are taken inside the steps, and the setter clears the snapshot between steps).
-# cpu-silent-unimplemented: an unimplemented opcode still returns FAULT but leaves fault at 0 (a later step could then run on).
-#   Derived by hand: only cpu.unimplemented-fault uses an unimplemented opcode.
+# cpu-invariant-silent: an invalid E/M/X combination sets the invariant bit but fails to persist fault = 2.
+#   Derived by hand: cpu.fault-sticky asserts the invariant fault and its sticky no-cycle behavior; cpu.invariants
+#   also checks that an invalid register state records XKQ_FAULT_INVARIANT.
 # Plan 02-12 re-derivation (D-25, T-02-42): the nine cpu.hand-* cases added there and the amended debug.hooks-off were checked
 #   against every row by hand, from what each case asserts, before core-mutants ran:
 #   bus-double-charge: unchanged. No new case asserts a clock, a t_start, a cost or a stall (they assert trace_count, w0, w1 values,
@@ -120,9 +121,9 @@ bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only
 bus-hold-changes-latch	c/core/bus.inc	    s->hold_owner = owner;	    s->hold_owner = owner; s->latch_cpu = owner;	core=bus.hold-no-latch-effect
 sched-skip-pre-write-sync	c/core/bus.inc	    sched_access_start(s, a, start);	    if (s->sync_policy != 0u) sched_access_start(s, a, start);	core=sched.equiv-p2
 poweron-skip-wram-byte	c/core/power_on.inc	  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {	  for (i = 0u; i < XKQ_WRAM_BYTES - 1u; i++) {	core=power.ref-crosscheck
-bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-abs-x-bank-carry,cpu.hand-branch-taken-px-e1,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,cpu.hand-jsl-e1,cpu.hand-pins-pre-instruction,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-rmw-e1-dummy-write,cpu.hand-stack-new-style-below-page,cpu.hand-stack-old-style-wrap,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot,cpu.unimplemented-fault
-cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snapshot(s);  return status;	core=bus.trace-record,cpu.hand-reset-registers,cpu.unimplemented-fault
-cpu-silent-unimplemented	c/core/cpu_exec.inc	      s->fault = XKQ_FAULT_UNIMPLEMENTED;	      s->fault = 0u;	core=cpu.unimplemented-fault
+bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-abs-x-bank-carry,cpu.hand-branch-taken-px-e1,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,cpu.hand-jsl-e1,cpu.hand-pins-pre-instruction,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-rmw-e1-dummy-write,cpu.hand-stack-new-style-below-page,cpu.hand-stack-old-style-wrap,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot
+cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snapshot(s);  return status;	core=bus.trace-record,cpu.hand-reset-registers
+cpu-invariant-silent	c/core/cpu_exec.inc	  if (r != 0u) s->fault = XKQ_FAULT_INVARIANT;	  if (r != 0u) s->fault = XKQ_FAULT_NONE;	core=cpu.fault-sticky,cpu.invariants
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-
 cpu-sec-flag-invert	c/core/cpu_exec.inc	      case XKQ_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;	      case XKQ_MN_SEC: cpu_op_flags(s, 0x01u, 0u); break;	core=cpu.hand-flag-ops;mini=ops:38;sample=ops:38
 cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == XKQ_MN_NOP) (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.hand-pc-wraps-in-bank,cpu.pins-snapshot,cpu.recipe-shape,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction;mini=ops:ea;sample=ops:ea

@@ -34,6 +34,9 @@ static void cpu_reset_sequence(xkq_core_sys *s);
 static void cpu_op_branch(xkq_core_sys *s, uint32_t mn);
 static void cpu_op_jump(xkq_core_sys *s, uint32_t op, uint32_t mn);
 static void cpu_op_stack(xkq_core_sys *s, uint32_t op, uint32_t mn);
+static void cpu_op_software_interrupt(xkq_core_sys *s, uint32_t mn);
+static void cpu_op_rti(xkq_core_sys *s);
+static uint32_t cpu_op_block_move(xkq_core_sys *s, uint32_t mn);
 static void cpu_op_xba(xkq_core_sys *s);
 
 /* Group 19a with a flag effect: the opcode fetch is cycle 1 (done by the caller); cycle 2 is an internal read of
@@ -477,6 +480,17 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
         break;
       case XKQ_MN_XBA:
         cpu_op_xba(s);
+        break;
+      case XKQ_MN_BRK:
+      case XKQ_MN_COP:
+        cpu_op_software_interrupt(s, mn);
+        break;
+      case XKQ_MN_RTI:
+        cpu_op_rti(s);
+        break;
+      case XKQ_MN_MVN:
+      case XKQ_MN_MVP:
+        status = cpu_op_block_move(s, mn);
         break;
       case XKQ_MN_LDA: cpu_op_load(s, op, 0u); break;
       case XKQ_MN_LDX: cpu_op_load(s, op, 1u); break;
