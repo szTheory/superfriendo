@@ -309,13 +309,13 @@ Machine load during research was 20 (1-minute); lane timing claims must be measu
 | A4 | Hardware-interrupt entry cycle 1 is an opcode-fetch-shaped discarded read (from datasheet Table 5-7 22a as extracted from PDF text) | Pitfall 16 | hand-derived entry tests wrong in pin letters; PDF text extraction could mis-order columns, re-check against the PDF page 41 image during 02-03 |
 | A5 | New wrap edges listed in Pitfall 5 for `(d)`/`(d),y` follow datasheet 7.2 by omission (only [d], [d],y, PEI are listed as exceptions); vectors have 0 hits to confirm `(d)` | Pitfall 5 | CPU wraps wrongly in a rare case the sample cannot see; the scheduled full lane has about 1 expected hit per opcode family |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Interrupt poll timing and delays (D-16 constants).** Resolved-by-decision for Phase 2 (ADR parameter, 0 delay, hand-derived tests); genuinely open for hardware (S13, Phase 3).
+1. **Interrupt poll timing and delays (D-16 constants).** Resolved-by-decision for Phase 2 (ADR parameter, 0 delay, hand-derived tests); the hardware question is deferred to Phase 3 (S13) and recorded as not tested. RESOLVED for Phase 2.
 2. **Idle-cycle latch behaviour (D-08).** Resolved-by-decision (unchanged, recorded assumption, in `not_tested`).
 3. **`ABORT`.** Resolved-by-decision (reserved, not implemented).
-4. **Real `(d)`/`(d),y` wrap at dp=$FF, DL=0, E=1.** Genuinely open until a vector hits it (A5); mitigate with the scheduled full run before Phase 2 exit and hand-derived cases from the datasheet.
-5. **Whether `core-mutants` mutant builds fit the 300 s row budget** with the unity TU (-O0 rebuild per mutant, about 12). Genuinely open: measure after plan 02-01 and re-measure when the CPU lands (H8).
+4. **Real `(d)`/`(d),y` wrap at dp=$FF, DL=0, E=1.** RESOLVED by plan: hand-derived datasheet cases in plan 02-07 Task 2, a first full-set run while the CPU plans still own the code (revision 1 adds it at plan 02-10), and recording in 02-11 Task 3; the claim's `not_tested` names the gap.
+5. **Whether `core-mutants` mutant builds fit the 300 s row budget** with the unity TU (-O0 rebuild per mutant, about 12). RESOLVED by plan: measured in plan 02-15 (Task 1 creates the `core-mutants` row, split out of 02-01; Task 2 times the lane with `scripts/lane-budget.sh --plan 02-15`) with the re-measure rule (plan-wide rule 7 of 02-01), and re-measured whenever sys.c grows (H8).
 6. **Datasheet Table 5-7 transcription vs PDF layout** (typos such as "6.2", "7.3", "PBR-PC+1" noted by the discussion). Resolved-by-decision (vectors override with a recorded TSV note); an independent re-read of the PDF image for polarity-sensitive rows is advisable.
 
 ## Sources

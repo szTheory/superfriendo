@@ -108,7 +108,56 @@ Plans:
   - **G2** must be resolved before CPU code starts (carried from Phase 1).
   - **G3 Fixture approval: SingleStepTests 65816** (blocking-human; owner). Needed: per-fixture approval after a ledger entry pinned to an exact commit. Research read the licence as MIT; confirm it at intake. When: before the vectors enter the repo or the fast gate, and no later than Phase 2 exit. If approval is withheld, CPU-01 stays open, the CPU makes no vector-backed claim, and that gap is named.
 **Research flags**: scheduler sync-point list; SNES bus speed classes (leads only, re-derive from primary sources); second-bus-master stall model.
-**Plans**: TBD
+**Plans**: 16 plans
+
+Plans:
+**Wave 1**
+- [ ] 02-01-PLAN.md — Unity core `sys.c` with the bus contract (value + driven mask, four latch owners, region table, hold seam, trace, flat mode), `xkq-core-tests`, `core-tests` row, lane budget (COR-06, CPU-03)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 02-15-PLAN.md — `core-mutants` row with the bus mutants, ADR 0002 (COR-06, CPU-03)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 02-02-PLAN.md — Seeded power-on `poweron-v1`, golden file, independent reference, `power-on-golden` (COR-04)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 02-14-PLAN.md — Run record, identity keys and validation, purity plants for entropy/clock/seed (COR-04)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 02-03-PLAN.md — Opcode and cycle-recipe tables from the datasheet, generator, `cpu-optable`, `cpu-tables-repro` (CPU-01)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 02-04-PLAN.md — CPU step skeleton, strict vector parser and runner, 24 original mini vectors, implemented-opcode ratchet (CPU-01, CPU-02)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 02-06-PLAN.md — G3 intake (hard stop on the recorded owner reply), pinned vector sample, manifest, ledger binding, scheduled rows (FIX-03, CPU-01, CPU-02)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 02-12-PLAN.md — Reset sequence and mode/flag instructions (CPU-01, CPU-02)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 02-13-PLAN.md — `cpu-vectors-controls`, CPU mutants, recipe-shape oracle (CPU-01, CPU-02)
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 02-07-PLAN.md — Address resolvers, loads, stores, transfers (CPU-01)
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 02-05-PLAN.md — Scheduler ADR 0003, stall seam, sync policies, probe device, time guard (COR-07, CPU-03)
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 02-08-PLAN.md — ALU, shifts, read-modify-write, decimal ADC/SBC (CPU-01)
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [ ] 02-09-PLAN.md — Branches, jumps, calls, returns, push/pull, PEA/PEI/PER, XBA (CPU-01)
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [ ] 02-10-PLAN.md — BRK/COP/RTI, MVN/MVP, hardware interrupt entry, ratchet complete at 256 (CPU-01)
+
+**Wave 15** *(blocked on Wave 14 completion)*
+- [ ] 02-16-PLAN.md — First local full-set run on the complete CPU, bounded CPU-only fix loop (CPU-01, CPU-02)
+
+**Wave 16** *(blocked on Wave 15 completion)*
+- [ ] 02-11-PLAN.md — claim-check sweep fix, component-only profile and L1 CPU claim, L0 claims, seed sweep, scheduled evidence, clean gate (CPU-01, CPU-02, COR-04, COR-07)
 
 ### Phase 3: S0 Vertical Slice
 **Goal**: An original LoROM diagnostic ROM, built from in-repo source, runs on the whole machine and reports its verdict through guest-visible state that a headless assertion can check. The machine here means bus, WRAM, master-clock timeline, NMI/vblank/IRQ, basic DMA, minimal PPU, port-1 joypad, and silent audio at correct sample counts.
