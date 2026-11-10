@@ -1,0 +1,121 @@
+# Area F: claims, check rows, lanes and tooling integration (Phase 2)
+
+Labels: [VERIFIED] read in repo or primary source this session, [MEASURED] run here, [LEAD] unverified, [REASONED] my inference.
+
+## 0. Facts that shape everything
+
+- Vector set [VERIFIED, GitHub API + raw]: SingleStepTests/65816, MIT ("Copyright (c) Thomas Harte, et al"; LICENCE 1082 bytes, sha256 3f7d091c...cfe). Main HEAD when read: `307c63f5673c8c6b861c52f71ddb89212a227480` (pushed 2026-10-16; root tree 01f5dea9..., `v1` tree 56b4234b...). Re-verify at G3 intake. 512 files `v1/XX.{e,n}.json`, 2,762,327,766 bytes total (4-11.7 MB each), repo size about 489 MB packed. README: 10,000 tests per opcode per mode, MVN/MVP 100 per mode, about 5.04 M tests. README does NOT say how the vectors were generated [VERIFIED]; a CLK (Thomas Harte emulator) generator exists [LEAD: search hit only, not confirmed as the source].
+- Format [VERIFIED by parsing 4 real files]: one test per physical line, `[` before the first object, `,` or `]` after the last. Keys always in order `name, initial, final, cycles`; state keys `pc s p a x y dbr d pbr e ram`; cycle = `[addr|null, value|null, "dpvrwemxl-" 8 chars]`. Reads with no VDA/VPA/VPB have value null; WAI/STP (`cb`,`db`) vectors end with an all-null cycle. Normal lines about 450-690 bytes; MVN/MVP lines up to 233 KB, 6,846 cycles, 1,959 ram pairs.
+- Phase 1 mechanics that bite Phase 2 [VERIFIED in repo]:
+  1. `claim-check.sh` rule 5: `diagnostic-only` allows L0 only; any other profile needs `owner_confirmed=G4:DATE`. An L1 CPU claim cannot exist today.
+  2. `claim-check.sh` sweep takes the FIRST `status=current` claim in glob order as base. `cpu-65816-vectors-001.claim` sorts before `l0-harness-001.claim`, so the sweep would mutate the wrong claim and fail with `claims.fixture-not-rejected`.
+  3. A claim citing a scheduled row always fails (`claim.evidence-not-passed`): claim-check only sees the required lane's results.
+  4. `check-ledger.sh` treats `storage=fetched-pinned` exactly like `committed` (file must be in the enforcement set), so a fetched git-ignored set cannot be a ledger row as is.
+  5. Rights guard exempts only `origin=original` rows from detectors (c)/(d) ((f)). A third-party BINARY of 32 KiB or more gets `rights.suspicious-size`.
+  6. `check-names` fails if `docs/identifiers.tsv` contains `super|snes|sfc|famicom|nintendo|friend` anywhere, including the `used_by` column.
+  7. `claim-lint` runs on `docs/**` and claim `statement=`/`not_tested=` lines: "cycle accurate" (any hyphenation) is banned outside backticks/quotes, so the scheduler ADR must quote it. Statement needs one of reports/produces/refuses/rejects/matches/fails and none of works/accurate/accuracy/compatible/supports/correct.
+
+## 1. Runner location and vector parsing
+
+**Decision.** A host-side white-box harness in a new `tests/core/` (not `consumer/`):
+`tests/core/cpu_vectors.c` (runner), `vecjson.[ch]` (parser), `flatbus.[ch]` (flat 16 MB servicer), `core_tests.c` (bus/seed/stall cases). Root `CMakeLists.txt` gains `option(XKQ_BUILD_TESTS OFF)`; when ON, `tests/core/CMakeLists.txt` builds `xkq-cpu-vectors` and `xkq-core-tests` from `$<TARGET_OBJECTS:xkq_core>` (the SAME objects as `libxkq.a`, so one flag set, no drift), hosted flags plus `XKQ_SAN_FLAGS`, no install rule. `checks/build-relocate.sh` passes `-DXKQ_BUILD_TESTS=ON` only to the sanitized `lib-san` configure of the non-control, non-probe run; the plain/identity build and the installed package are untouched, so `names.package`, `lib_plain` and `consumer` identity hashes do not change.
+Why not `consumer/`: it is the relocated-prefix, facade-only proof and the CPU is not in the public ABI until Phase 4. Why not a test-only facade API: it pollutes the header contract and `check-names`.
+
+**Sanitizers: yes, mandatory.** ASan+UBSan on runner AND core objects (same `-fsanitize=address,undefined -fno-sanitize-recover=all` as the consumer). The runner feeds the core 5,000 (sample) to 5 M (full) random states: free UB hunting (shifts, OOB table reads, stack misuse), which the L0 object-purity checks cannot give. `-fwrapv` stays, so signed overflow is not the target; shifts and bounds are.
+
+**Parsing: copy-paste a strict JSON-subset parser (about 200 lines, original, no dependency); do NOT convert.**
+- Grammar accepted: objects with the exact key order above, arrays, unsigned decimal integers (range-checked per field: pc/a/x/y/s/d at most 0xFFFF, p/dbr/pbr at most 0xFF, e in {0,1}, address below 2^24, value at most 255), `null`, strings without escapes. Anything else is `cpu.vector-format` with file:line:column. Static buffers only (1 MiB line cap, ram at most 4096, cycles at most 16384; a longer line is an error, never truncated). Tolerates only the leading `[` and trailing `,`/`]` of the upstream line layout.
+- Reasons against conversion [REASONED + MEASURED]: (a) the converter sits between author data and runner, a second unaudited translation of the thing meant to be independent; (b) awk/bash 3.2 cannot convert 2.76 GB in reasonable time, so a C converter would contain the same parser anyway; (c) a compact numeric text form false-positives `rights.embedded-bytes` [MEASURED: 300 lines of space-separated decimals tripped it] and a binary form trips `rights.suspicious-size` with no third-party exemption; (d) sample and full lane would need two formats. Measured: an 8.9 MB real vector JSON file scans `RIGHTS clean` in 0.8 s, so vendoring raw JSON has no false positive.
+- Parser tests: `fixtures/cpu/parser-cases.txt` (original, ledgered): truncated line, key swapped, negative number, float, escape in string, oversize value, null in a non-null slot; each must fail `cpu.vector-format`. Run inside `cpu-vectors-controls`.
+- Runner semantics that keep the oracle honest [REASONED]: flat 16 MB array with touched-address list (no 16 MB memset per test); a read of an address not in `initial.ram` returns poison and fails `cpu.vector-unlisted-read`; a write to an address in neither initial nor final ram fails; `null` expectations are wildcards but are COUNTED and the counts are pinned; per-test cycle cap (`cpu.vector-runaway`); unimplemented opcode is a FAIL, `skipped=0` is printed and asserted; the runner never reads core cost tables (no self-referential expectations). Cost accounting is exercised with a uniform flat-bus cost per access; the vectors validate access count, address, direction and kind per instruction, NOT speed classes (state this in the claim).
+
+## 2. Check rows
+
+Insert all new required rows after `build-relocate` and before `claim-check` (identity-validate stays last). Append every id to `checks/inventory.ids` in the same commit. Timeouts are about 10x the idle estimate because load average is 6-28; added wall time target is about 45-60 s, bringing the lane to roughly 2 min under load (state it in docs/checks.md; the sample size is not the cost driver, process and build overhead is).
+
+| id | lane | rung | cmd | timeout | control (reason token) | catches |
+|---|---|---|---|---|---|---|
+| `core-tests` | required | L0 | `checks/core-tests.sh` | 180 | `--control` adds an unlisted name (`coretest.inventory`) | bus read returns value + driven mask, unmapped read has mask 0, CPU/PPU1/PPU2 latch owners distinct, seeded power-on same-seed/different-seed, second-master stall (hold, release, resume, no coprocessor), each as a named case in `checks/core-tests.expected` (list diffed, skip/ignore detection as `consumer-ctest`) |
+| `scheduler-adr` | required | L0 | `checks/scheduler-adr.sh` | 30 | temp copy with a section removed (`adr.section-missing`) | `docs/adr/0002-scheduler.md` exists, `Status: Accepted` + date, headings Per-access cost / Catch-up points (enumerated `CP-nn` ids) / Test-only stepping mode (same core) / Second bus master seam; `core-tests.expected` cites each `CP-nn` at least once. It proves the ADR is present and referenced, not that it is right |
+| `cpu-mini-vectors` | required | L0 | `checks/cpu-vectors.sh --set mini` | 120 | corrupt first test in a temp copy (`cpu.vector-mismatch`) | CPU vs about 20 hand-derived original vectors (`fixtures/cpu/mini-vectors.jsonl`, origin original, same JSON layout). L0 because the authors are us. Ships BEFORE and independent of G3 |
+| `cpu-vectors-controls` | required | L0 | `checks/cpu-vectors-controls.sh` | 300 | correct data declared as expected failure (`cpuctl.no-failure`) | comparator not vacuous (see 2.1) |
+| `cpu-vectors-sample` | required | L1 | `checks/cpu-vectors.sh --set sample` | 180 | corrupt first sample test (`cpu.vector-mismatch`) | agreement with the pinned independent vectors, per-access accounting exercised |
+| `cpu-vectors-full` | scheduled | L1 | `checks/cpu-vectors.sh --set full` | 3600 | truncate one cached file in a temp cache (`vectors.manifest-mismatch`) | breadth (5.04 M tests) and cache integrity |
+| `seed-sweep` | scheduled | L0 | `checks/seed-sweep.sh` | 900 | planted seed dependence declared expected (`sweep.no-failure`) | results independent of power-on pattern across 64 seeds plus state-fill patterns 00/FF/A5/seed |
+| `bus-flat-equivalence` | planned | L0 | `-` | 60 | `no-control:` planned | same hand-written program, flat servicer vs SNES-style servicer (WRAM/ROM only), identical access trace; planned because it needs the second servicer from the stall-seam plan. Promote to required in that plan if the servicer exists |
+
+Reused existing row `wasm-digest` (planned) is the home of native-vs-wasm digest of the vector trace (RUN-05, Phase 4).
+
+### 2.1 Control matrix (cpu-vectors-controls)
+Variants are built at run time from the LIVE mini file (as `l0-controls.sh`), no committed mutated copy, described in `fixtures/cpu/controls.txt` with hand-derived exact failing set; each must be exit 1, `FAIL-REASON: cpu.vector-mismatch`, failing-set equal to expected, and "mutation changed nothing" is refused:
+expect-reg (final a +1), expect-ram (final byte flip), expect-cycle-addr, expect-cycle-value, expect-cycle-kind (`r`->`w`), expect-cycle-count (drop last cycle), **opcode-swap** (initial ram opcode byte 169->41 in test `a9 n 1`, the "deliberately broken opcode" at data level), truncated-file and parser cases (`cpu.vector-format`), shrunk-file (`cpu.vector-count`). Plus ONE real source mutant: copy `c/core/cpu65816.c` to temp, apply one `old=>new` substitution from `fixtures/cpu/mutants.txt` (guard: file must differ), compile with the same flags into a throwaway unsanitized runner (about 3-6 s under load), run the sample, require mismatches that include its named target opcode. More mutants go to a later scheduled `cpu-vectors-mutants` row (not needed now).
+
+### 2.2 Sample size trade-off (decision: first 10 lines per file, MVN/MVP first 2)
+Total 5,088 tests about 2.7 MB + 0.9 MB (MVN/MVP lines are about 107 KB) = about 3.6 MB raw, about 0.8 MB packed [REASONED from file sizes]. Cost drivers are permanent git history, rights-scan time (negligible), and the owner's approval footprint, not runtime (parse is well under a second). N=5 gives 1.4+0.4 MB but 5 random states per cell is thin; N=20 doubles history for little gain because the full set is the real breadth. Detection per cell for a defect hit by fraction p of random states is 1-(1-p)^10: 65% at p=10%, 10% at p=1%. The sample catches gross per-opcode defects only; say so in the claim. Selection is by position (`head -n`), never by whether our core passes; this is written into the sampler script header and G3 file.
+
+## 3. CPU claim record
+
+`claims/cpu-65816-vectors-001.claim` (lint-clean: I ran `claim-lint.sh --file` on this draft; statement is 163 bytes):
+```
+id=cpu-65816-vectors-001
+status=current
+profile=cpu-65816-flat
+rung=L1
+statement=the 65C816 core matches a pinned sample of the SingleStepTests 65816 vectors on a flat 24-bit bus: final registers, memory and every bus access of each instruction
+evidence=cpu-vectors-sample
+evidence=cpu-vectors-controls
+not_tested=SNES bus timing: the vectors assume one flat 16 MB address space with no speed classes, refresh or DMA, so only access counts and addresses per instruction are compared
+not_tested=open bus and unmapped reads: the vectors return a value for every listed address
+not_tested=independence of the vectors: the repository does not state how they were generated, so a match is agreement with their model, not with hardware
+not_tested=cases outside the sample: the full set runs in the scheduled lane only and is not cited here
+not_tested=interrupt and reset sequences, WAI and STP halting, and any timing beyond bus-access counts
+not_tested=any hardware behaviour
+reviewed=DATE
+```
+Keys are fixed (an unknown key is `claim.malformed`), so the criterion-2 statements live in `statement=` and `not_tested=` (the latter are printed in the end-of-run summary). Avoid the phrase "cycle accurate" everywhere.
+
+**Required tooling change (needs owner acknowledgement, record in `docs/decisions/phase2-deviations.md` with `ack=` lines like phase1-deviations):** add a profile class. `profiles/cpu-65816-flat.profile` with `status=component-only`, `owner_confirmed=no`, `hardware_revision=none`. Edit `claim-check.sh`: a profile whose file says `status=component-only` is accepted at L0 or L1 only (else `claim.profile-unconfirmed`); the end-of-run tail still says "no hardware profile confirmed" because only `owner_confirmed=G4:` counts. Add sweep cases (component profile at L2 rejected; missing profile file rejected) and pin the sweep base to `l0-harness-001.claim` by name (fix for issue 0.2). Amend `claims/RUNGS.md` rule 5. Register the profile id (section 6). This relaxes a Phase 1 stop (D-41), so treat as blocking-human; fallback if refused: no L1 claim is possible, evidence rows still exist, CPU-02's claim half stays open.
+Because the scheduled `cpu-vectors-full` result cannot be cited by claim-check, it is not evidence of the claim; it is reported by the scheduled lane. Optional later improvement: let the scheduled lane run claim-check against its own results.
+
+## 4. Third-party fixture: ledger, approval file, rights guard
+
+Rows (all `origin=third-party`, `license=MIT`, `redistribution=permitted`, `source=https://github.com/SingleStepTests/65816`, `source_rev=<pinned 40-hex>`, `approval=owner:docs/decisions/G3-singlesteptests-65816.md`):
+1. `ss65816-sample` `fixtures/third-party/ss65816/sample.jsonl` committed; `build_cmd=scripts/ss65816-sample.sh` (documentary for committed rows).
+2. `ss65816-full-pin` `fixtures/third-party/ss65816/MANIFEST.tsv` with `storage=fetched-pinned`: committed list of 512 lines `path size sha256 git-blob-id` plus sample parameters (N, expected test/cycle/wildcard counts). The fetched bytes live outside the repo; this row pins them. Works with today's `check-ledger.sh` unchanged because it treats fetched-pinned like committed.
+3. `fixtures/licenses/MIT.txt` = verbatim upstream LICENCE (MIT requires the notice; a second MIT source with a different holder would need `MIT.ID.txt`, defer).
+4. Original rows for `mini-vectors.jsonl`, `controls.txt`, `mutants.txt`, `parser-cases.txt` (origin original, `n-a-original`).
+
+**Enabling the gate (the mechanics, not the approval).** Replace the global switch with a per-row binding so lifting the Phase 1 stop is tied to bytes: `check-ledger.sh` validates `docs/decisions/G3-*.md` machine lines `gate=G3`, `decision=approved`, `date=`, `owner_reply=` (verbatim), and per fixture `fixture=ID source_rev=40hex sha256=64hex`; the row passes only if all D-27 conditions hold AND the file binds the same id, rev and sha256 (a re-pin or byte change fails as `ledger.third-party-unapproved d27-failed=approval`). `THIRD_PARTY_ENABLED` is set to 1 in the same commit as the decision file, only by a plan whose precondition script verifies `decision=approved` (precedent: plan 01-04 halting on `ack=pending`). Update `rights-detectors.sh`: `tp-disabled` becomes a positive case `tp-approved` (temp repo with a valid bound decision file), add negatives `tp-decision-missing`, `tp-decision-declined`, `tp-decision-sha-mismatch`, `tp-hash-only` (kept). Update `docs/rights-guard.md`. Known limit unchanged: an agent can forge the file; review/G5 is the control.
+Rights guard on the data: raw JSON text passes (measured above); ensure no path ends `.bin/.sav/.spc/.zip` etc. History scan: the sample blob is added once; never rewrite the sample (a re-pin adds another multi-MB blob forever and needs new approval). The fetched cache is git-ignored (`build/fetched/` falls under the existing `build/` rule, override `XKQ_FIXTURE_CACHE`), never in the enforcement set, never scanned; integrity comes from the manifest, not the ledger.
+
+Fetch (separate bootstrap, NOT inside a check): `scripts/fetch-ss65816.sh` downloads `codeload.github.com/SingleStepTests/65816/tar.gz/<pinned commit>` (HTTP 200 [MEASURED]), extracts to a temp dir, verifies every file sha256 against the manifest, then atomically moves into the cache. `cpu-vectors-full` is offline: missing/partial cache is exit 2 (E_ENV) naming the fetch command, never a skip; it first re-hashes the cache (2.76 GB, tens of seconds), and re-derives the sample from the cache and cmp's it to the committed sample (`vectors.sample-drift`), then runs the full set sanitized (estimate 5-15 min idle, REASONED, measure once). Output is per-file summary lines only.
+
+## 5. Budget and CI pickup
+Idle estimates: core-tests 6 s (+3 control), cpu-mini 3+3, cpu-vectors-sample 6+3, cpu-vectors-controls 20-30 (one mutant build), scheduler-adr under 1, extra build-relocate compile about 2: about 50 s added, timeouts above. Keep the required lane under about 130 s under load; if the first measurement exceeds that, move controls variants (not the positive rows) to fewer, never remove a control. Phase 4/G5: the single required job already picks up every new row (no path filter, `--require-clean`). Add ONE scheduled job later: restore cache keyed by pinned commit (`actions/cache`-style, about 0.5 GB download, 2.8 GB disk), run `scripts/fetch-ss65816.sh` on miss, then `scripts/check.sh --lane scheduled`. This is a distinct failure class (breadth + cache integrity), so a job is justified; read its critical path after the first run.
+
+## 6. Registry and names
+- Register (rows in `docs/identifiers.tsv`, avoid banned tokens in `used_by`): `component_profile_id cpu-65816-flat`; `test_binary` rows `xkq-contract`, `xkq-cpu-vectors`, `xkq-core-tests`; `env_var XKQ_FIXTURE_CACHE`; `cmake_var` rows for every `XKQ_*` used in CMake/scripts (XKQ_PREFIX, XKQ_BUILD_ID, XKQ_SANITIZE, XKQ_POISON_PROBE, XKQ_CORE_IMPL, XKQ_CONTENT, XKQ_BUILD_TESTS, XKQ_SRC_ROOT, ...). New `xkq_core_cpu_*`/bus symbols need no row: `names.symbol` already enforces the prefix on the plain library.
+- Close the Phase 1 gap by splitting it: (a) enforce the externally visible half. Extend `check-names.sh`: new `names.unregistered` greps `XKQ_[A-Z][A-Z0-9_]*` in `CMakeLists.txt`, `consumer/`, `tests/` CMake, `scripts/`, `checks/` (not `*.c/*.h`; macros are covered by `names.header` and the facade) and `add_executable(xkq-...)` names against the registry; control = plant an unregistered variable in a temp copy. Multi-row kinds need a second validation loop (the current KINDS loop demands exactly one row per kind). (b) Soften the ADR sentence from "authoritative for every later identifier" to "for durable external identifiers: symbols, header, package, magics, extensions, binaries, profile ids and `XKQ_*` variables"; check tokens (`ROW.kind`, shape already enforced by `inventory-lint`) and recording/refusal ids are documented conventions. Defer a refusal-id table to Phase 4 ABI work. Cost is small and the adversarial value is real (a mis-prefixed variable otherwise ships silently).
+- Identity record: add `cpu_vectors.tests`, `cpu_vectors.cells`, `cpu_vectors.wildcards`, `cpu_vectors.trace_sha256` read from the sample log (repeatability observation only; `missing` in the mini lane); fixture hashes appear automatically via ledger rows.
+
+## 7. Decomposition (strictly one plan per wave) and G3 timing
+Request G3 at phase kickoff (discuss/plan time), asking three separable things in one batch: (i) dev-time local fetch into the ignored cache, (ii) vendoring the 3.6 MB sample, (iii) CI fetch of the full set; plus the claim-profile-class acknowledgement (section 3). Nothing before W4 needs the answer.
+- **W1 `02-01` Bus and seed groundwork** (COR-04, COR-06; no CPU): value+driven-mask read contract, latch owners, seeded power-on, `core-tests` + `tests/core` scaffolding + `XKQ_BUILD_TESTS` + build-relocate hook, `seed-sweep`, registry/names extension and ADR softening, `core-tests.expected`.
+- **W2 `02-02` CPU engine** (CPU-01 part): per-access stepping on the bus contract, hand-derived unit cases.
+- **W3 `02-03` Vector harness on original data + scheduler ADR + stall seam** (CPU-02 part, COR-07, CPU-03): parser, flat bus, runner, `cpu-mini-vectors`, `cpu-vectors-controls`, `scheduler-adr`, stall-seam cases. Tight; the planner may split ADR/seam into `02-03` and harness into `02-04` (order is free, both depend only on W2).
+- **W4 `02-0N` G3 intake and vectors** (FIX-03, CPU-01, CPU-02): precondition script halts unless `decision=approved`; `check-ledger` binding, rights-detectors updates, sample/manifest/licence, fetch script, `cpu-vectors-sample`, `cpu-vectors-full`, claim record, claim-check change, docs/checks.md and RUNGS.md, `rights-guard.md`.
+If G3 is withheld: W1-W3 stand, `cpu-vectors-sample/-full` stay `planned`, no L1 claim, CPU-01 stays open and named (ROADMAP wording). Developing the CPU without the real vectors until W4 is a real cost: if G3 is approved early, swap so the sample plan runs right after W2 and the CPU debugs against it.
+
+## 8. Adversarial pass
+- **Vacuous controls.** A variant that edits a field the comparator never reads passes the corrupted file and is caught only because the wrapper demands failure, exact failing set, and "mutation changed something". Per-field variants (register, ram, cycle address/value/kind/count) exist for that reason. A wildcard-everything comparator would pass the sample but fail the variants. Pin wildcard counts so `null` handling cannot widen silently.
+- **Self-referential oracle.** If the runner or flat bus reuses core tables or the core's own address arithmetic, agreement is circular. Keep runner code independent; the only shared code is the public stepping API.
+- **Production path vs tested path.** A `#ifdef` trace hook in the core would test a different object. The per-cycle record must be part of the always-compiled API.
+- **Sample bias/coverage.** 0.1% of cases, first-10 random per cell; rare corners (page/bank wrap, DP wrap, MVN length) are likely unhit. Mitigation is the scheduled full lane plus honest claim text; a green sample must never be quoted as CPU correctness.
+- **Format drift / upstream moves.** Strict parser fails closed on any change; the pin and manifest make drift a deliberate act. Upstream deletion or force-push breaks only the scheduled fetch (E_ENV), not the required lane. Re-pinning (e.g. a `v2` dir) is a new G3 approval.
+- **Independence.** Vectors may share datasheet misreadings with the generator, and probably come from an emulator model [LEAD]; the claim says agreement is with their model.
+- **Claim plumbing.** Sweep base bug (0.2) and rung/profile rule (0.1) would otherwise surface as confusing `claims.fixture-not-rejected` in the last plan.
+- **Forgery.** A decision file is text; binding it to sha256 and source_rev limits stale approvals, not forged ones.
+- **Phase 3-7.** A flat servicer must not leak into the SNES bus design: keep it a bus implementation behind the same contract, and keep the parser/comparator reusable for later SPC700 vectors (same JSON style, new fields) without generalising now. A required lane near 2 minutes under load is the real cost; keep an eye on it before Phase 3 adds PPU rows.
+
+## Blocking-human
+G3 approval (sample vendoring, local cache, CI fetch, pinned commit/licence confirm); acknowledgement of the component-only claim profile (relaxes D-41); `THIRD_PARTY_ENABLED` flip (only with the approved decision file). Everything else above is an autonomous default.
