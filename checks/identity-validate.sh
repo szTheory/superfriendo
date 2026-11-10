@@ -15,9 +15,18 @@
 #                                                                                                     identity.summary-missing
 #     claim-worktree record claim lines, summary lines and the recomputed state agree on
 #                    worktree=clean|dirty; with CHECK_REQUIRE_CLEAN=1 no claim line may be dirty      identity.claim-worktree
+#     power-on-override  (record_lint) core.power_on_override is `none` or `missing`                  identity.override-in-record
+#     seed-source    (record_lint) seed_source and core.seed_source are each recording, fixed, cli
+#                    or missing (never host-entropy)                                                  identity.seed-source
+#   Every record_lint verdict accepts `missing`, so the identity-determinism mini lane (which runs no
+#   core-tests row and therefore writes `missing` for every core.* key) keeps passing; later plans add
+#   their verdicts to the same function under the same rule.
 #   All checks run before the verdict; `FAIL-REASON:` names the first failing check in the order above.
 #   --consumer PATH  consumer used for the build_id comparison (default CHECK_OUT/consumer-build/xkq-replay)
-#   --control        rebuilds the consumer from the moved prefix with -DXKQ_BUILD_ID=0000000000000000 and
+#   --control        first plants two bad records (core.power_on_override=fill:ff, core.seed_source=host-entropy)
+#                    and requires record_lint to report identity.override-in-record and identity.seed-source
+#                    (else FAIL-REASON: identity.plant-undetected); then
+#                    rebuilds the consumer from the moved prefix with -DXKQ_BUILD_ID=0000000000000000 and
 #                    validates with it; must fail with identity.build-id only (the record goes to a temp
 #                    file so the real record of the passing run stays)
 # Needs the same environment as every row (CHECK_OUT, CHECK_RESULTS, CHECK_INVENTORY, CHECK_LANE,
@@ -60,6 +69,47 @@ fi
 T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-idval.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
+FIRST="" NFAIL=0
+verdict() {  # NAME TOKEN ok|fail [DETAIL]
+  if [ "$3" = ok ]; then
+    echo "VALIDATE $1 ok"
+  else
+    echo "VALIDATE $1 fail ${4:-}"
+    NFAIL=$((NFAIL + 1))
+    [ -n "$FIRST" ] || FIRST="$2 ${4:-}"
+  fi
+}
+
+# record_lint FILE: the verdicts that read only the identity record FILE (plan 02-14). Every verdict
+# accepts `missing` (the mini lane without core-tests writes it for each core.* key).
+_rl_value() { grep -m 1 "^$2=" "$1" 2>/dev/null | cut -d= -f2-; }
+record_lint() {
+  local f=$1 ov k bad=""
+  ov=$(_rl_value "$f" core.power_on_override)
+  case "$ov" in
+    none|missing) verdict power-on-override identity.override-in-record ok ;;
+    *) verdict power-on-override identity.override-in-record fail "core.power_on_override='${ov:-absent}' (only none is allowed in a record)" ;;
+  esac
+  for k in seed_source core.seed_source; do
+    case "$(_rl_value "$f" "$k")" in
+      recording|fixed|cli|missing) ;;
+      *) bad="$bad $k" ;;
+    esac
+  done
+  if [ -z "$bad" ]; then verdict seed-source identity.seed-source ok
+  else verdict seed-source identity.seed-source fail "not recording, fixed, cli or missing:$bad"; fi
+}
+
+if [ "$CONTROL" = 1 ]; then
+  # planted records: each must be reported with its token before anything else is attempted
+  printf '%s\n' 'format=x' 'seed_source=recording' 'core.seed_source=fixed' 'core.power_on_override=fill:ff' > "$T/plant-override.txt"
+  printf '%s\n' 'format=x' 'seed_source=recording' 'core.seed_source=host-entropy' 'core.power_on_override=none' > "$T/plant-seed.txt"
+  GOT=$( NFAIL=0; FIRST=""; record_lint "$T/plant-override.txt" > /dev/null; echo "${FIRST%% *}" )
+  [ "$GOT" = identity.override-in-record ] || { echo "FAIL-REASON: identity.plant-undetected power-on-override"; exit 1; }
+  GOT=$( NFAIL=0; FIRST=""; record_lint "$T/plant-seed.txt" > /dev/null; echo "${FIRST%% *}" )
+  [ "$GOT" = identity.seed-source ] || { echo "FAIL-REASON: identity.plant-undetected seed-source"; exit 1; }
+fi
+
 if [ "$CONTROL" = 1 ]; then
   # A consumer for "another tree": same moved prefix, same flags as build-relocate, a foreign build id.
   PM="$CHECK_OUT/prefix-moved"
@@ -86,16 +136,6 @@ NOW_TREE=${TH%% *}
 NOW_WT=${TH##*worktree=}
 rec_value() { grep -m 1 "^$1=" "$REC" | cut -d= -f2-; }
 
-FIRST="" NFAIL=0
-verdict() {  # NAME TOKEN ok|fail [DETAIL]
-  if [ "$3" = ok ]; then
-    echo "VALIDATE $1 ok"
-  else
-    echo "VALIDATE $1 fail ${4:-}"
-    NFAIL=$((NFAIL + 1))
-    [ -n "$FIRST" ] || FIRST="$2 ${4:-}"
-  fi
-}
 
 # stale: the tree changed between the start of the run and now
 REC_TREE=$(rec_value source_tree_sha256)
@@ -170,6 +210,9 @@ if identity_claims_in_lane "$INV" "$LANE"; then
 else
   echo "VALIDATE summary-lint skipped claim-check-not-in-lane"
 fi
+
+# power-on-override and seed-source (and the later record_lint verdicts): the record alone decides
+record_lint "$REC"
 
 if [ "$NFAIL" -gt 0 ]; then
   echo "FAIL-REASON: $FIRST"

@@ -21,6 +21,9 @@
 # Record keys: format source_commit worktree source_tree_sha256 tool.* (no Rust tool keys since gate G2
 # confirmed C17, plan 01-17) profile_id seed seed_source
 # power_on_policy check_inventory_sha256 check.ID fixture_ledger_sha256 fixture.ID.sha256
+# core.seed core.seed_source core.power_on_policy core.power_on_override core.wram_fold_xor (from the
+# core-tests log's run record, plan 02-14, D-28; `missing` where no core-tests row ran) and
+# core.power_on_table_sha256 core.power_on_golden_sha256 (docs/power-on.tsv, fixtures/seed/golden-v1.tsv)
 # recording.good.sha256 artifact.lib_plain.sha256 artifact.header.sha256 artifact.consumer.sha256
 # digest.progress digest.video digest.audio, then either one `claim=...` line per current claim or
 # `claim_summary=not-in-lane` (a lane without claim-check, the identity-determinism mini lane).
@@ -71,6 +74,7 @@ identity_write() {
   local lane=${CHECK_LANE:-required} tmp fmt th tree wt log id path file
   [ -n "$logdir" ] || logdir="$(dirname "$results")/logs"
   log="$logdir/l0-replay.log"
+  clog="$logdir/core-tests.log"
   fmt=$(awk -F'\t' '$1 == "identity_format" { print $3; exit }' "$root/docs/identifiers.tsv")
   [ -n "$fmt" ] || { echo "ENV: docs/identifiers.tsv has no identity_format row" >&2; return 2; }
   tree=${CHECK_TREE_SHA256:-}
@@ -114,6 +118,13 @@ identity_write() {
     echo "artifact.lib_plain.sha256=$(identity_hash "$work/prefix-plain/lib/libxkq.a")"
     echo "artifact.header.sha256=$(identity_hash "$work/prefix-plain/include/xkq/xkq.h")"
     echo "artifact.consumer.sha256=$(identity_hash "$work/consumer-build/xkq-replay")"
+    echo "core.seed=$(_identity_log_value "$clog" seed)"
+    echo "core.seed_source=$(_identity_log_value "$clog" seed_source)"
+    echo "core.power_on_policy=$(_identity_log_value "$clog" power_on_policy)"
+    echo "core.power_on_override=$(_identity_log_value "$clog" power_on_override)"
+    echo "core.wram_fold_xor=$(_identity_log_value "$clog" wram_fold_xor)"
+    echo "core.power_on_table_sha256=$(identity_hash "$root/docs/power-on.tsv")"
+    echo "core.power_on_golden_sha256=$(identity_hash "$root/fixtures/seed/golden-v1.tsv")"
     echo "digest.progress=$(_identity_log_value "$log" digest.progress)"
     echo "digest.video=$(_identity_log_value "$log" digest.video)"
     echo "digest.audio=$(_identity_log_value "$log" digest.audio)"
