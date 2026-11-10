@@ -495,6 +495,7 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 | full-2 | 2026-11-10 | `ran=5080400 pass=5080400 fail=0 ratchet=0 waived=0 skipped=0` | 81.97 | 0 | 0 | 1 |
 
 Each run emitted 512 per-file summaries (`file=... ran=...`) and 512 per-file trace observations (`file=... trace_sha256=...`). The `file=` prefix is shared by both record types; the summary count per run is 512.
+first local full-set run: ran=5080400 pass=5080400 fail=0 ratchet=0 waived=0 skipped=0 real=81.97 runs=2 fixes=1
 
 ### Lane budget
 
@@ -548,6 +549,7 @@ parser pipelines. Worker-failure, cancellation, record, hash-contract, and build
 | 02-08 | 2026-11-10 | 35/35 | 199.74 | 11.21 | loaded | 240 | checker-selftest 35s, core-purity-mutations 32s, core-mutants 24s, identity-determinism 21s, check-rights 16s |
 | 02-09 | 2026-11-10 | 35/35 | 179.39 | 11.42 | loaded | 240 | checker-selftest 29s, core-mutants 28s, core-purity-mutations 28s, identity-determinism 18s, core-tests 14s |
 | 02-10 | 2026-11-10 | 35/35 | 166.86 | 14.76 | loaded | 240 | check-rights 27s, checker-selftest 25s, core-tests 15s, check-ledger 13s, core-mutants 11s |
+| 02-16 | 2026-11-10 | 35/35 | 109.75 | 8.25 | idle | 150 | core-mutants 24s, check-rights 11s, core-tests 11s, checker-selftest 8s, core-purity-mutations 7s |
 
 Plan 02-08's standalone `core-mutants` check repeated the 14-mutant sweep later run by the required lane (21.74s standalone,
 24s in-lane). Plan 02-09 repeated the same 14-mutant sweep: 26.82s standalone and 28s in-lane. Both runs are required by the
