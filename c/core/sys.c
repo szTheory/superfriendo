@@ -68,3 +68,23 @@ void xkq_core_debug_trace_mark(xkq_core_sys *s) {
 }
 
 #include "power_on.inc"
+
+#include "cpu_tables.inc"
+
+static const char k_empty_name[1] = {0};
+
+uint32_t xkq_core_cpu_opinfo(uint32_t op) {
+  uint32_t i = op & 0xFFu;
+  return (uint32_t)k_op_mnemonic[i] | ((uint32_t)k_op_mode[i] << 8) | ((uint32_t)k_op_bytes[i] << 16) |
+         ((uint32_t)k_op_cycles[i] << 20) | ((uint32_t)k_op_class[i] << 25) | ((uint32_t)k_op_width[i] << 28);
+}
+
+const char *xkq_core_cpu_mnemonic_name(uint32_t id) {
+  if (id >= 92u) return k_empty_name;
+  return k_mn_names[id];
+}
+
+const char *xkq_core_cpu_mode_name(uint32_t id) {
+  if (id >= 24u) return k_empty_name;
+  return k_mode_names[id];
+}
