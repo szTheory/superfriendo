@@ -106,9 +106,9 @@ Plans:
   5. A scheduler ADR is recorded before Phase 3 timeline work. It covers per-access cost, the enumerated catch-up points and a test-only stepping mode of the same core (not a second core). A test shows a second bus master stalling the CPU through the bus seam, with no coprocessor implemented.
 **Gates**:
   - **G2** must be resolved before CPU code starts (carried from Phase 1).
-  - **G3 Fixture approval: SingleStepTests 65816** (blocking-human; owner). Needed: per-fixture approval after a ledger entry pinned to an exact commit. Research read the licence as MIT; confirm it at intake. When: before the vectors enter the repo or the fast gate, and no later than Phase 2 exit. If approval is withheld, CPU-01 stays open, the CPU makes no vector-backed claim, and that gap is named.
+  - **G3 Fixture approval: SingleStepTests 65816** — RESOLVED 2026-11-10; owner approved the pinned fixture in `docs/decisions/G3-ssts65816.md` before it entered the repo and fast gate.
 **Research flags**: scheduler sync-point list; SNES bus speed classes (leads only, re-derive from primary sources); second-bus-master stall model.
-**Plans**: 13/16 plans executed
+**Plans**: 14/16 plans executed
 
 Plans:
 **Wave 1**
@@ -151,7 +151,7 @@ Plans:
 - [x] 02-09-PLAN.md — Branches, jumps, calls, returns, push/pull, PEA/PEI/PER, XBA (CPU-01)
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 02-10-PLAN.md — BRK/COP/RTI, MVN/MVP, hardware interrupt entry, ratchet complete at 256 (CPU-01)
+- [x] 02-10-PLAN.md — BRK/COP/RTI, MVN/MVP, hardware interrupt entry, ratchet complete at 256 (CPU-01)
 
 **Wave 15** *(blocked on Wave 14 completion)*
 - [ ] 02-16-PLAN.md — First local full-set run on the complete CPU, bounded CPU-only fix loop (CPU-01, CPU-02)
@@ -291,7 +291,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Executable Foundations and Language Tracer | 17/17 | Complete    | 2026-11-09 |
-| 2. 65C816 CPU and Bus Contract | 13/16 | In Progress | - |
+| 2. 65C816 CPU and Bus Contract | 14/16 | In Progress | - |
 | 3. S0 Vertical Slice | 0/TBD | Not started | - |
 | 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
 | 5. libfuturo Adapter Proof and Milestone Close | 0/TBD | Not started | - |

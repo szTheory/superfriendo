@@ -2,17 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
-status: blocked
-stopped_at: Post-fix lane passed checks but exceeded idle runtime budget (allowance exhausted)
-last_updated: "2026-11-10T18:18:44.100Z"
+current_plan: 15
+status: executing
+stopped_at: Completed 02-10-PLAN.md
+last_updated: "2026-11-10T20:03:25.059Z"
 last_activity: 2026-11-10
 last_activity_desc: Phase 02 execution resumed (wave continue)
-state_head: 1398cdf887c30e70599348a23d41e746cdf05e74
+state_head: e5ed324c63e865f75fbd72237b912d8e113d783b
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 33
-  completed_plans: 30
+  completed_plans: 31
   percent: 14
 ---
 
@@ -27,10 +28,11 @@ See: .planning/PROJECT.md (updated 2026-11-09)
 
 ## Current Position
 
-Phase: 02 (65C816 CPU and Bus Contract) — BLOCKED
-Plan: 02-10, Task 3; 13 of 16 plans complete
-Status: Stopped after the single approved post-fix lane; runtime budget still exceeded
-Last activity: 2026-11-10 — Scheduler, ALU, and control-flow plans complete; remaining opcode and interrupt implementation committed, runtime gate unresolved
+Phase: 02 (65C816 CPU and Bus Contract) — EXECUTING
+Current Plan: 15
+Total Plans in Phase: 16
+Status: Ready to execute; 14 of 16 plans complete; plan 02-16 has not started
+Last activity: 2026-11-10 — Plan 02-10 completed with the required lane passing in loaded mode; CPU-01 remains under its shared phase-level gate
 
 Progress: [█░░░░░░░░░] 14%
 
@@ -59,6 +61,7 @@ Progress: [█░░░░░░░░░] 14%
 | Phase 02 P05 | 60min | 3 tasks | 18 files |
 | Phase 02 P08 | 41min | 3 tasks | 10 files |
 | Phase 02 P09 | 38min | 3 tasks | 10 files |
+| Phase 02 P10 | not recorded (checkpoint continuation) | 3 tasks | 29 files |
 
 ## Accumulated Context
 
@@ -80,6 +83,7 @@ Recent decisions affecting current work:
 - [Phase 02]: Emulation-mode RMW writes the original byte with WR and MLB but no VDA; native 16-bit RMW writes the high byte first.
 - [Phase 02]: JSL pushes PC+3 per WDC Table 5-7 group 4c and both pinned vector sets; RTL resumes at PC+4.
 - [Phase 02]: Pinned 7c/fc vectors require VDA target-byte reads; docs/cpu/recipes.tsv records the vector-backed override to the VPA transcription.
+- [Phase 02]: Plan 02-10: IRQ/NMI polling and entry follow ADR 0003 and remain hand-derived assumptions; vector agreement across 256 opcodes does not establish hardware accuracy.
 
 ### Pending Todos
 
@@ -87,12 +91,12 @@ None yet.
 
 ### Blockers/Concerns
 
-Blocking-human gates (owner). G2 is resolved (its line below); G1 acceptance is recorded in docs/decisions/G1-toolchain.md; G3 onward are open; full register in ROADMAP.md:
+Blocking-human gates (owner). G2 and the Phase 2 SingleStepTests 65816 approval under G3 are resolved; G1 acceptance is recorded in docs/decisions/G1-toolchain.md. G4 onward remain open, and future fixtures still need per-fixture G3 approval; full register in ROADMAP.md:
 - G1 toolchain acceptance — RESOLVED 2026-11-09 (accept, via the owner's "follow ur recs"); now moot after G2. Residual: the pinned toolchain stays in git-ignored `.toolchain/` (~546 MiB) until the owner removes it (`rm -rf .toolchain`)
 - [Phase 1] WR-05 open owner decision: `.gitignore` `id_*` hides `id_*`-named files from git, the tree hash and the rights/ledger scans (locked D-26 denylist, pinned in checks/check-rights.sh)
 - [Phase 1] Carry-over: identifier registry (docs/identifiers.tsv) omits `xkq-contract`, `XKQ_*` variables, refusal ids and check tokens; dead Rust residue (IN-01) remains in a few scripts; LANGUAGE-DECISION.md prose in the Judgement paragraph still reads `status=proposed` (its machine keys are confirmed; section (e) is byte-pinned and not editable)
-- G2 implementation language — RESOLVED 2026-11-09: owner confirmed C17 with CMake only (owner_decision=confirm-c17 in LANGUAGE-DECISION.md, status=confirmed); the Rust skeleton is deleted and the dual-core exception is closed. Only G2 is resolved here; G3 onward remain open.
-- G3 per-fixture approval (SingleStepTests 65816) — by Phase 2 exit
+- G2 implementation language — RESOLVED 2026-11-09: owner confirmed C17 with CMake only (owner_decision=confirm-c17 in LANGUAGE-DECISION.md, status=confirmed); the Rust skeleton is deleted and the dual-core exception is closed.
+- G3 per-fixture approval (SingleStepTests 65816) — RESOLVED 2026-11-10; owner approval is recorded in docs/decisions/G3-ssts65816.md before the fixture entered the repo and fast gate. Future fixtures still require separate approval.
 - G4 first-profile confirmation — before any profile-scoped claim; Phase 3 exit
 - G5 repository hosting/visibility for CI — Phase 4 exit
 - G6 sibling-repo authority, G7 public/private — Phase 5 (scratch proof needs neither)
@@ -101,7 +105,7 @@ Blocking-human gates (owner). G2 is resolved (its line below); G1 acceptance is 
 - G10 license, G11 name/trademark clearance — before any copying, public repo, public name or release
 
 Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic in Phase 3); C4 input expansion rule; SMP/DSP ratio value.
-- 02-10 remains incomplete: required lane exceeded the 150 s idle ceiling on both permitted runs (262.66 s and 207.87 s), despite 35/35 required checks passing. The second run's three slowest rows were core-mutants (36 s), core-purity-mutations (34 s), and checker-selftest (31 s). The owner-authorized optimization and single post-fix lane attempt are finished. Batched source hashing and removal of repeated unchanged-core purity compilation passed focused comparisons and every lane control. The post-fix lane passed 35/35 checks and 35 controls but took 165.24 s against the unchanged 150 s idle ceiling (load1=7.38, ncpu=18). The one renewed attempt is exhausted. Next actor: owner decides whether to authorize further targeted identity/setup investigation and a new bounded post-fix run. No retry, ceiling change, concurrency change, plan completion, or 02-16 work is authorized. No confirmation is needed to keep execution stopped. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
+- 02-10 lane gate RESOLVED after two owner-authorized, bounded optimization passes: the final ordinary lane passed all 35 required checks and 35 controls in loaded mode at 166.86 s against the 240 s ceiling. This does not establish an idle-lane result under 150 s. Both allowances are consumed; no further 02-10 lane run is authorized. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
 
 ## Deferred Items
 
@@ -113,6 +117,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-10T18:18:44.003Z
-Stopped at: Blocked at 02-10 required-lane budget gate
-Resume file: .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md
+Last session: 2026-11-10T20:03:24.991Z
+Stopped at: Completed 02-10-PLAN.md
+Resume file: None

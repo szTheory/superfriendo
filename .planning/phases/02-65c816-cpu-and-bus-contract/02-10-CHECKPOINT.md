@@ -2,19 +2,19 @@
 phase: 02-65c816-cpu-and-bus-contract
 plan: 10
 type: execution-checkpoint
-status: blocked
+status: resolved
 task: 3
 ---
 
 # Phase 02 Plan 10 Checkpoint
 
-**Plan status: incomplete.** Task 3 is stopped at the required lane-budget gate. Do not treat this checkpoint as a plan summary or completion record.
+**Checkpoint status: resolved.** The required lane gate passed after owner-authorized, bounded check-runner optimizations. The canonical plan completion record is `02-10-SUMMARY.md`; this file preserves the stop, authorization, and measured recovery history.
 
 ## Completed work
 
 - Task 1 committed as `76f7830` (`feat(02-10): implement remaining CPU opcode groups`). Its tracer verification passed.
 - Task 2 committed as `5483a00` (`test(02-10): add failing hardware interrupt cases`) and `1376279` (`feat(02-10): implement hardware interrupt entry`). Its RED evidence and focused verification passed.
-- Task 3's controls, mutant declarations, ledger, and documentation checks passed. The required lane's time gate did not.
+- Task 3's controls, mutant declarations, ledger, and documentation checks passed before the lane timing gate was resolved.
 
 ## Lane evidence
 
@@ -37,17 +37,14 @@ These are separate required evidence classes. Inspection found no duplicate setu
 
 ## Blocker and handoff
 
-The plan requires the lane to finish within its ceiling after the one idle remeasure, or for execution to stop and report its three slowest rows. Execution is stopped accordingly. The parent orchestrator reviewed this checkpoint against Task 3 and the saved lane output; no concrete in-scope reduction was identified. The next actor is the owner. Recommendation: authorize a focused check-runner optimization pass beyond the current task file list, preserving all checks, current ceilings, and the four-job bound, with at most one new lane attempt after a concrete measured fix. This scope and renewed attempt have not been approved. The plan remains incomplete and autonomous execution is stopped. No third lane run, ceiling increase, control removal, concurrency expansion, or plan 02-16 work is authorized by this checkpoint.
+At the initial stop, the plan's one idle remeasure still exceeded the ceiling, so execution stopped and reported the slow rows. The owner later authorized focused check-runner optimization beyond Task 3's original file list and one new post-fix lane attempt. That later authorization and its result are recorded below; it did not change the ceilings, controls, or job bound.
 
-Task 3 edits remain in the working tree for review and continuation:
+Task 3 controls, ledger, and documentation updates were committed as
+`e5ed324`. The closeout also records the parent-authorized runner optimizations
+in `1398cdf` and `0ed2658`; no `c/core` changes were made after the Task 3
+start point.
 
-- `checks/mutants.tsv`
-- `docs/checks.md`
-- `docs/cpu/design.md`
-- `fixtures/LEDGER.tsv`
-- `fixtures/cpu/controls.txt`
-
-No `02-10-SUMMARY.md` was created, and the roadmap progress was not advanced.
+At the initial stop, no `02-10-SUMMARY.md` was created and roadmap progress was not advanced. The final closeout is now recorded in that summary.
 
 ## Owner authorization — 2026-11-10
 
@@ -102,3 +99,52 @@ The recommendation is to inspect the remaining identity/setup cost before any
 new run is authorized; the two independent relocated builds must retain their
 separate outputs and stale-artifact checks. The owner is the next decision actor.
 No action is needed merely to keep this stop in force.
+
+## Identity-setup recovery authorization — 2026-11-10
+
+The owner replied “yes go for it” to the recommendation for further identity/setup
+work and another full run. This authorizes the focused identity pass and **one**
+new post-fix full-lane attempt. All checks/controls, the 150/240 s ceilings, and
+the four-job cap remain in force. Identity-pass full-lane attempts consumed: **1/1** (finished; mode-specific gate passed).
+The earlier failed attempt remains recorded above; this is a new explicit allowance.
+
+The serial focused baseline was 28.39 s. Overlapping the two independent mini
+lanes measured 18.75 s; allowing a relocation control to reconfigure/rebuild its
+own successful positive run's sanitized build, with a separate install, measured
+15.26 s. Both real mini lanes passed 4 checks and 4 controls and produced matching
+54-key identity records. They retain separate source builds, installed artifacts,
+consumer builds, records, and all stale/foreign-artifact checks. No build product
+crosses from one mini lane to the other. Each mini lane allows one compiler job,
+so the two-lane compiler cap is two, below the unchanged cap of four.
+
+The control build reuse is bound to both runner ID and source-tree digest and is
+only enabled after the positive check passes. Different run/tree, missing build,
+standalone invocation, alternate sources, and poison probes retain fresh control
+builds. Reused builds are still reconfigured and rebuilt through CMake dependency
+checks before their separate control installation. Missing CPU/vector log values
+also avoid spawning parser pipelines; their record values stay `missing`.
+
+Regression tests exercise worker overlap, either worker failing, missing/empty or
+reconciled records, cancellation of both workers, serial compiler limits, and
+control-build freshness selection. The existing identity mismatch control remains
+unchanged. Focused evidence is in `build/identity-optimization/`; the full-lane
+attempt for this allowance is recorded below.
+
+The identity-pass full lane uses `scripts/lane-budget.sh --plan 02-10` without mode or ceiling overrides. Output is saved to `build/identity-optimization/approved-lane.log`. No tracked files change during the run.
+
+## Identity-pass full-lane result
+
+Run `20261110T194322Z-87485` passed **35/35 required checks and 35 controls**;
+`real=166.86`, `load1=14.76`, `ncpu=18`, `mode=loaded`, `ceiling=240`, `verdict=ok`.
+The identity-determinism row completed in 9 s; the recorded per-leg identities are
+byte-identical. The real relocation control log confirms same-run rebuild reuse
+and still reports the required `relocate.not-under-prefix` refusal. Slowest rows:
+check-rights 27 s, checker-selftest 25 s, core-tests 15 s, check-ledger 13 s,
+core-mutants 11 s. The actual loaded gate passed; this run is not new evidence
+that an idle full lane meets 150 s. No mode or ceiling override was used.
+
+The mode-specific execution gate for Task 3 is resolved under the plan's ordinary
+lane command. The authorized post-fix allowances are consumed, and final plan
+metadata is recorded in `02-10-SUMMARY.md`. No further 02-10 lane run is authorized;
+plan 02-16 has not started. Subsequent plans retain their own verification scope
+and limits.
