@@ -1,0 +1,48 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": null,
+  "phases": [
+    {
+      "number": "1",
+      "name": "Executable Foundations and Language Tracer",
+      "status": "complete"
+    },
+    {
+      "number": "2",
+      "name": "65C816 CPU and Bus Contract",
+      "status": "in_progress"
+    },
+    {
+      "number": "3",
+      "name": "S0 Vertical Slice",
+      "status": "pending"
+    },
+    {
+      "number": "4",
+      "name": "Headless Runner and Installed-Artifact Proof",
+      "status": "pending"
+    },
+    {
+      "number": "5",
+      "name": "libfuturo Adapter Proof and Milestone Close",
+      "status": "pending"
+    },
+    {
+      "number": "6",
+      "name": "First Playable Scenario",
+      "status": "pending"
+    },
+    {
+      "number": "7",
+      "name": "Audio Subsystem",
+      "status": "pending"
+    }
+  ],
+  "next": {
+    "command": "$gsd-progress --next",
+    "label": "Advance to the next step",
+    "reason": "Phase 2 of 7 · 14% · executing"
+  },
+  "updated_at": "2026-11-10T20:02:43.270Z"
+}
