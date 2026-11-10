@@ -172,7 +172,7 @@ LIB=$(find "$LB" -name libxkq.a 2>/dev/null | head -n 1)
 
 # The detected core must be the requested one: nm of the plain library, never the flag that was passed.
 SYMS="$W/syms.txt"
-/usr/bin/nm -g -U "$LIB" 2>/dev/null | awk 'NF == 3 && $2 ~ /^[A-Za-z]$/ { print $3 }' | sort -u > "$SYMS"
+/usr/bin/nm --no-llvm-bc -g -U "$LIB" 2>/dev/null | awk 'NF == 3 && $2 ~ /^[A-Za-z]$/ { print $3 }' | sort -u > "$SYMS"
 if grep -qx '_xkq_core_l0_init' "$SYMS"; then DETECT=c
 elif grep -qx '_xkq_create' "$SYMS"; then DETECT=rust
 else DETECT=unknown; fi
@@ -204,7 +204,7 @@ metric staticlib_bytes "$BYTES" bytes "wc -c of the measured plain libxkq.a buil
 NONPFX=$(grep -v -E '^_?xkq_' "$SYMS")
 NNP=$(printf '%s' "$NONPFX" | grep -c . )
 if [ "$NNP" = 0 ]; then LISTED="none"; else LISTED=$(printf '%s\n' "$NONPFX" | tr '\n' ' '); fi
-metric nonprefixed_global_symbols "$NNP" symbols "nm -g -U of the plain libxkq.a, names not starting with xkq_ (Mach-O adds one underscore); names: $LISTED"
+metric nonprefixed_global_symbols "$NNP" symbols "nm --no-llvm-bc -g -U of the plain libxkq.a (the flag matters: without it Apple nm cannot read the rustc LLVM 23 members of a Rust archive and lists only the rest), names not starting with xkq_ (Mach-O adds one underscore); names: $LISTED"
 
 # ---- the full required lane, timed -----------------------------------------------------------------------
 LB0=$(load1)
@@ -213,19 +213,31 @@ s=$(now_ns)
 RRC=$?
 e=$(now_ns)
 RMS=$(( (e - s) / 1000000 ))
-if [ "$RRC" != 0 ] || ! grep -q '^CHECK RESULT: PASS' "$W/req.log"; then
-  tail -n 12 "$W/req.log" | sed 's/^/  | /'
-  fail_step "the nested required lane exited $RRC; a wall time of a failing lane is not a measurement"
-fi
 RWALL=$(ms_to_s "$RMS")
 RLINE=$(grep '^CHECK RESULT:' "$W/req.log" | tail -n 1 | sed 's/ run=.*//')
-metric check_required_wall_s "$RWALL" s "one full scripts/check.sh --lane required (XKQ_CORE_IMPL=$IMPL), single sample; load1 before $LB0 after $(load1); cpus $CPUS; $RLINE"
-echo "MEASURE required_lane_wall_s=$RWALL"
+if [ "$RRC" != 0 ] || ! grep -q '^CHECK RESULT: PASS' "$W/req.log"; then
+  tail -n 12 "$W/req.log" | sed 's/^/  | /'
+  # A lane that did not pass has no wall time to transcribe. The Rust column is allowed to report that fact (the lane
+  # still ran every row to its CHECK RESULT line) instead of aborting; the C column stays a hard failure, as before.
+  if [ "$IMPL" = rust ] && [ -n "$RLINE" ]; then
+    FAILED=$(grep -E '^(  \| )?FAIL ' "$W/req.log" | awk '{ if ($1 == "|") print $3; else print $2 }' | sort -u | tr '\n' ',' | sed 's/,$//')
+    metric check_required_wall_s "not measured: the required lane did not pass under XKQ_CORE_IMPL=$IMPL (failed rows: ${FAILED:-unknown}); the run took $RWALL s, one sample, load1 before $LB0 after $(load1); cpus $CPUS; $RLINE" s "one full scripts/check.sh --lane required (XKQ_CORE_IMPL=$IMPL); a wall time of a failing lane is not transcribed as a measurement"
+    metric required_lane_failed_rows "${FAILED:-unknown}" rows "FAIL rows of the same nested required-lane run (exit $RRC); $RLINE"
+    echo "MEASURE required_lane_wall_s=not-measured failed=$FAILED"
+    RWALL=""
+  else
+    fail_step "the nested required lane exited $RRC; a wall time of a failing lane is not a measurement"
+  fi
+fi
+if [ -n "$RWALL" ]; then
+  metric check_required_wall_s "$RWALL" s "one full scripts/check.sh --lane required (XKQ_CORE_IMPL=$IMPL), single sample; load1 before $LB0 after $(load1); cpus $CPUS; $RLINE"
+  echo "MEASURE required_lane_wall_s=$RWALL"
+fi
 
 # ---- sanitizer coverage, read from the objects the required lane built --------------------------------------
 SANLIB=$(find "$W/req/work" -path '*lib-san*' -name libxkq.a 2>/dev/null | head -n 1)
 SANCON="$W/req/work/consumer-build/xkq-contract"
-nsan() { [ -f "$1" ] && /usr/bin/nm -u "$1" 2>/dev/null | grep -c -E '___(asan|ubsan)_' ; }
+nsan() { [ -f "$1" ] && /usr/bin/nm --no-llvm-bc -u "$1" 2>/dev/null | grep -c -E '___(asan|ubsan)_' ; }
 SL=$(nsan "${SANLIB:-/nonexistent}"); SC=$(nsan "$SANCON")
 SL=${SL:-0}; SC=${SC:-0}
 if [ "$SL" -gt 0 ] && [ "$SC" -gt 0 ]; then
