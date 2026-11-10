@@ -240,6 +240,7 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 | cpu-tables-repro | required | L0 | 60 | `cpu-tables.nonrepro` | the generated CPU tables stop being byte-reproducible or drift from the committed file |
 | cpu-mini-vectors | required | L0 | 120 | `cpu.vector-mismatch` | the CPU disagrees with the original hand-derived vectors or the implemented-opcode ratchet |
 | cpu-vectors-controls | required | L0 | 240 | `cpuctl.no-failure` | the vector comparator stops catching a corrupted expectation, a broken opcode byte or a malformed file |
+| scheduler-adr | required | L0 | 30 | `adr.section-missing` | a bus or scheduler ADR loses a required section, sync point, or linked core-test case |
 
 - `core-tests` (`checks/core-tests.sh`) builds `xkq-core-tests` sanitized through `scripts/lib/coretests.sh`, runs
   every listed case on its own, and diffs the executed names with `checks/core-tests.expected` (no auto-bless). Its
@@ -296,8 +297,10 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   `poweron.dump`, `poweron.policy`, `poweron.golden-empty`, `poweron.control-unchanged`.
 - Power-on policy text: `docs/power-on.md` (Policy, Formulas, Regions and tags, Run record, What this is not) and the
   per-element class table `docs/power-on.tsv` (K documented, U seeded, O reserved).
-- ADR 0002 (`docs/adr/0002-bus-contract.md`) records the bus contract with the seven ADR 0001 headings; it is parsed
-  by the `scheduler-adr` row from plan 02-05 onward.
+- ADR 0002 (`docs/adr/0002-bus-contract.md`) records the bus contract with the seven ADR 0001 headings. It is parsed
+  by `scheduler-adr` together with ADR 0003; the check enforces both heading orders, ADR status, S01-S18 table coverage,
+  the `EFFECT_OFFSET` contract and the existence of every Phase 2 sync-point case. These decisions are executable
+  planning inputs, not review-only prose.
 - Purity plants (rows `core-purity-mutations`): `fn-table` (a const function-pointer table; only the ELF section
   layer sees it) and `cross-file-call` (an extern call of a core name defined elsewhere, which the unity root
   forbids) join the first six; each is detected on every format where it exists.
@@ -502,3 +505,4 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | 02-12 | 2026-11-10 | 33/33 | 123.19 | 9.51 | loaded | 220 | checker-selftest 28s, identity-determinism 17s, check-rights 12s, core-purity-mutations 11s, check-ledger 7s |
 | 02-13 | 2026-11-10 | 34/34 | 110.66 | 9.52 | loaded | 235 | checker-selftest 25s, identity-determinism 18s, check-rights 9s, core-purity-mutations 8s, rights-detectors 6s |
 | 02-07 | 2026-11-10 | 34/34 | 196.70 | 17.45 | loaded | 235 | checker-selftest 39s, identity-determinism 34s, core-purity-mutations 17s, check-rights 15s, core-tests 10s |
+| 02-05 | 2026-11-10 | 35/35 | 192.77 | 13.00 | loaded | 240 | core-purity-mutations 34s, checker-selftest 33s, core-mutants 24s, identity-determinism 23s, check-rights 12s |
