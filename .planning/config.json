@@ -12,6 +12,7 @@
   "jina": false,
   "git": {
     "branching_strategy": "none",
+    "allow_default_branch_commits": true,
     "create_tag": true,
     "repo_tagging": "single",
     "phase_branch_template": "gsd/phase-{phase}-{slug}",
@@ -51,7 +52,8 @@
     "security_block_on": "high",
     "tdd_mode": false,
     "ui_review": true,
-    "_auto_chain_active": false
+    "_auto_chain_active": false,
+    "use_worktrees": false
   },
   "ship": {
     "pr_body_sections": [
@@ -110,7 +112,7 @@
     "default": "medium",
     "routing_tier_defaults": {
       "light": "xhigh",
-      "standard": "high",
+      "standard": "xhigh",
       "heavy": "high"
     }
   },
@@ -127,6 +129,6 @@
       "haiku": "claude-haiku-5-5"
     }
   },
-  "runtime": "claude",
+  "runtime": "codex",
   "granularity": "standard"
 }
