@@ -16,6 +16,8 @@ contract_set_input_queue_full_bad_state
 contract_status_names
 contract_video_before_frame_bad_state
 recording_accept_good
+recording_long_run_totals
+recording_long_run_wrong_total_detected
 recording_refuse_after-end
 recording_refuse_content-hash
 recording_refuse_content-size

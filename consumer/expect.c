@@ -213,6 +213,7 @@ const char *expect_parse(expect *e, const char *text, size_t len) {
 
 void expect_video_frame(expect *e, uint64_t index, const xkq_video_desc *d, const uint8_t *px, uint32_t len) {
   uint32_t j;
+  e->video_frames += 1u; /* the total counts every frame; only the per-frame capture is bounded */
   if (index >= EXPECT_MAX_FRAMES) return;
   e->frame[index].have = 1;
   e->frame[index].w = d->width;
@@ -227,7 +228,6 @@ void expect_video_frame(expect *e, uint64_t index, const xkq_video_desc *d, cons
     a->px_val = (uint64_t)px[off] | ((uint64_t)px[off + 1u] << 8); /* little-endian u16 */
     a->px_have = 1;
   }
-  e->video_frames += 1u;
 }
 
 static int sign_of(int16_t v) { return v > 0 ? 1 : (v < 0 ? -1 : 0); }
