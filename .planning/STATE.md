@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
 status: executing
-stopped_at: context exhaustion at 75% (2026-11-10)
-last_updated: "2026-11-10T08:47:07.411Z"
+stopped_at: Completed 02-05-PLAN.md
+last_updated: "2026-11-10T15:37:25.595Z"
 last_activity: 2026-11-10
-last_activity_desc: Phase 02 execution started
-state_head: 4f25e88c3936b582804171c692fc843a35066d3c
+last_activity_desc: Phase 02 execution resumed (wave continue)
+state_head: 637c48a9ec552d93e4f26f09f626aca24ea6931a
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 33
-  completed_plans: 27
+  completed_plans: 28
   percent: 14
 ---
 
@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-09)
 ## Current Position
 
 Phase: 02 (65C816 CPU and Bus Contract) — EXECUTING
-Plan: 1 of 16
-Status: Executing Phase 02
-Last activity: 2026-11-10 — Phase 02 execution started
+Plan: 2 of 16
+Status: Ready to execute
+Last activity: 2026-11-10 — Phase 02 execution resumed (wave continue)
 
 Progress: [█░░░░░░░░░] 14%
 
@@ -52,6 +52,11 @@ Progress: [█░░░░░░░░░] 14%
 - Trend: -
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 02 P05 | 60min | 3 tasks | 18 files |
 
 ## Accumulated Context
 
@@ -66,6 +71,9 @@ Recent decisions affecting current work:
 - [Init]: FND-05/FND-06 (hosted CI) are placed in Phase 4 because they depend on gate G5 (repository hosting/visibility); the local canonical command starts in Phase 1.
 - [Phase 1]: Owner confirmed C17 + CMake only at G2 (option selection, no stated rationale); prefix `xkq` with magics derived from it; the Rust skeleton is deleted and its rows are `retired` tombstones. Language record: LANGUAGE-DECISION.md.
 - [Phase 1]: Code review fixed CR-01 and WR-01..04,06; security audit SECURED (62/62 register threats, `threats_open: 0`); validation `nyquist_compliant: true`. Phase 1 evidence is rung L0, profile `diagnostic-only`, and is not a hardware-accuracy claim.
+- [Phase 02]: LAZY is the default scheduler policy; EAGER_ACCESS is the same-core reference and EAGER_TICK is deferred to Phase 3.
+- [Phase 02]: Machine time is an unsigned master-clock count; targets above 2^62 are refused before state changes.
+- [Phase 02]: The 32-record trace ring is observation storage; trace count and fold carry the whole-run trace identity.
 
 ### Pending Todos
 
@@ -98,6 +106,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-10T08:47:07.302Z
-Stopped at: context exhaustion at 75% (2026-11-10)
-Resume file: .planning/phases/01-executable-foundations-and-language-tracer/01-CONTEXT.md
+Last session: 2026-11-10T15:37:25.500Z
+Stopped at: Completed 02-05-PLAN.md
+Resume file: None

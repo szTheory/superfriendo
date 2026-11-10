@@ -40,14 +40,14 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 - [ ] **COR-04**: Power-on RAM and phase state come from a seeded pattern recorded in every run, with no host entropy or wall-clock input
 - [ ] **COR-05**: Each emitted frame is self-describing (dimensions, field/region, master clocks consumed) and no fixed frame-length constant is assumed
 - [ ] **COR-06**: Memory reads expose a value and driven-bit mask so open-bus behavior has an explicit owner; PPU1/PPU2/CPU latches are separate
-- [ ] **COR-07**: A scheduler decision record (ADR) exists before PPU/DMA work, defining per-access cost, catch-up points, and a test-only stepping mode of the same core as a reference (not a second core)
+- [x] **COR-07**: A scheduler decision record (ADR) exists before PPU/DMA work, defining per-access cost, catch-up points, and a test-only stepping mode of the same core as a reference (not a second core)
 - [ ] **COR-08**: Core API ownership, failure behavior and lifecycle order are documented and tested, including small/null output buffers and failed load preserving the active session
 
 ### CPU
 
 - [ ] **CPU-01**: The 65C816 executes the instruction set with per-bus-access cost accounting, verified against pinned independent instruction vectors `[GATE: fixture-rights]`
 - [ ] **CPU-02**: The vector check has a negative control, and its claim states that vectors assume a flat address space and prove instruction semantics only, not SNES bus timing
-- [ ] **CPU-03**: A second-bus-master stall seam (for a future coprocessor) is demonstrated in the bus design without implementing a coprocessor
+- [x] **CPU-03**: A second-bus-master stall seam (for a future coprocessor) is demonstrated in the bus design without implementing a coprocessor
 
 ### Machine Slice (first end-to-end)
 
@@ -166,11 +166,11 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | COR-04 | Phase 2 | Pending |
 | COR-05 | Phase 3 | Pending |
 | COR-06 | Phase 2 | Pending |
-| COR-07 | Phase 2 | Pending |
+| COR-07 | Phase 2 | Complete |
 | COR-08 | Phase 4 | Pending |
 | CPU-01 | Phase 2 | Pending (gate G3) |
 | CPU-02 | Phase 2 | Pending |
-| CPU-03 | Phase 2 | Pending |
+| CPU-03 | Phase 2 | Complete |
 | MAC-01 | Phase 3 | Pending |
 | MAC-02 | Phase 3 | Pending |
 | MAC-03 | Phase 3 | Pending |
