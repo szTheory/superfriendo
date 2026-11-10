@@ -46,3 +46,5 @@ cpu-tables-repro
 cpu-optable
 cpu-mini-vectors
 cpu-vectors-sample
+ssts65816-upstream-pin
+cpu-vectors-full

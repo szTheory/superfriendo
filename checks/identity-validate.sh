@@ -18,13 +18,16 @@
 #     power-on-override  (record_lint) core.power_on_override is `none` or `missing`                  identity.override-in-record
 #     seed-source    (record_lint) seed_source and core.seed_source are each recording, fixed, cli
 #                    or missing (never host-entropy)                                                  identity.seed-source
+#     vectors-full   (record_lint) cpu_vectors.full is ran: followed by digits, not-run or missing
+#                    (the mini lanes write missing)                                                  identity.vectors-full
 #   Every record_lint verdict accepts `missing`, so the identity-determinism mini lane (which runs no
 #   core-tests row and therefore writes `missing` for every core.* key) keeps passing; later plans add
 #   their verdicts to the same function under the same rule.
 #   All checks run before the verdict; `FAIL-REASON:` names the first failing check in the order above.
 #   --consumer PATH  consumer used for the build_id comparison (default CHECK_OUT/consumer-build/xkq-replay)
-#   --control        first plants two bad records (core.power_on_override=fill:ff, core.seed_source=host-entropy)
-#                    and requires record_lint to report identity.override-in-record and identity.seed-source
+#   --control        first plants three bad records (core.power_on_override=fill:ff, core.seed_source=host-entropy,
+#                    cpu_vectors.full=ran:many) and requires record_lint to report identity.override-in-record,
+#                    identity.seed-source and identity.vectors-full
 #                    (else FAIL-REASON: identity.plant-undetected); then
 #                    rebuilds the consumer from the moved prefix with -DXKQ_BUILD_ID=0000000000000000 and
 #                    validates with it; must fail with identity.build-id only (the record goes to a temp
@@ -98,6 +101,15 @@ record_lint() {
   done
   if [ -z "$bad" ]; then verdict seed-source identity.seed-source ok
   else verdict seed-source identity.seed-source fail "not recording, fixed, cli or missing:$bad"; fi
+  k=$(_rl_value "$f" cpu_vectors.full)
+  case "$k" in
+    not-run|missing) verdict vectors-full identity.vectors-full ok ;;
+    ran:?*) case "${k#ran:}" in
+              *[!0-9]*) verdict vectors-full identity.vectors-full fail "cpu_vectors.full='$k' (ran: must be followed by digits)" ;;
+              *) verdict vectors-full identity.vectors-full ok ;;
+            esac ;;
+    *) verdict vectors-full identity.vectors-full fail "cpu_vectors.full='${k:-absent}' (ran:N, not-run or missing)" ;;
+  esac
 }
 
 if [ "$CONTROL" = 1 ]; then
@@ -108,6 +120,9 @@ if [ "$CONTROL" = 1 ]; then
   [ "$GOT" = identity.override-in-record ] || { echo "FAIL-REASON: identity.plant-undetected power-on-override"; exit 1; }
   GOT=$( NFAIL=0; FIRST=""; record_lint "$T/plant-seed.txt" > /dev/null; echo "${FIRST%% *}" )
   [ "$GOT" = identity.seed-source ] || { echo "FAIL-REASON: identity.plant-undetected seed-source"; exit 1; }
+  printf '%s\n' 'format=x' 'seed_source=recording' 'core.seed_source=fixed' 'core.power_on_override=none' 'cpu_vectors.full=ran:many' > "$T/plant-full.txt"
+  GOT=$( NFAIL=0; FIRST=""; record_lint "$T/plant-full.txt" > /dev/null; echo "${FIRST%% *}" )
+  [ "$GOT" = identity.vectors-full ] || { echo "FAIL-REASON: identity.plant-undetected vectors-full"; exit 1; }
 fi
 
 if [ "$CONTROL" = 1 ]; then

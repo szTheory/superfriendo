@@ -2,6 +2,7 @@
  * xkq-cpu-vectors - the CPU vector runner (plan 02-04; CPU-02, D-19, D-21).
  *
  *   xkq-cpu-vectors --vectors FILE --implemented FILE --pins FILE --set NAME [--max-fail N] [--report-failing]
+ *                   [--waivers FILE] [--no-pins]
  *
  * Runs every test of a vector file (one JSON test per line, grammar in vecjson.h) through the shipped core step
  * in flat mode and compares the registers, the RAM, every bus cycle and the elapsed clock. The oracle is the
@@ -24,8 +25,15 @@
  * unlisted tests that faulted correctly must equal pinned.SET.unimplemented. --pins pins the number of tests,
  * wildcards and placeholders of the set (SET.tests, SET.wildcards, SET.placeholders).
  *
+ * --waivers FILE (plan 02-06, third-party sets only): a TSV `test field source date` (header and `#` lines are
+ * skipped). A mismatch whose (test name, field) is listed is printed `WAIVED name="..." field=...`, counted in
+ * waived=N and not in fail; a listed test that was run and did NOT mismatch on the listed field is a stale waiver
+ * (`FAIL-REASON: ssts.waiver-stale`). A waiver needs a primary-source proof that the vector is wrong.
+ * --no-pins (the full set, run file by file by checks/cpu-vectors.sh): neither --pins nor the pinned ratchet
+ * count is read or compared; the caller sums the counters of every file and checks the totals itself.
+ *
  * Output: at most --max-fail (default 20) FAIL lines, then
- *   ran=N pass=P fail=F ratchet=R wildcards=W placeholders=Z skipped=0
+ *   ran=N pass=P fail=F ratchet=R waived=V wildcards=W placeholders=Z skipped=0
  *   trace_sha256=<64 hex>      a repeatability observation over the drained records of passing tests; it
  *                              is not evidence that the CPU is correct
  * and, on a finding, one `FAIL-REASON: TOKEN detail` line. First applicable token wins: cpu.vector-format
@@ -58,7 +66,7 @@ static uint32_t g_touch_n;
 static int usage(void) {
   fprintf(stderr,
           "usage: xkq-cpu-vectors --vectors FILE --implemented FILE --pins FILE --set NAME [--max-fail N] "
-          "[--report-failing]\n");
+          "[--report-failing] [--waivers FILE] [--no-pins]\n");
   return 2;
 }
 
@@ -171,6 +179,49 @@ static int pins_line(const char *line, void *p) {
   return 0; /* keys of other sets */
 }
 
+/* ---- waivers (--waivers FILE) ---- */
+
+#define MAX_WAIVERS 32u
+#define WAIVER_NAME 64u
+typedef struct waiver {
+  char test[WAIVER_NAME];
+  char field[WAIVER_NAME];
+  int seen; /* the test was run */
+  int hit;  /* a mismatch on the listed field was waived */
+} waiver;
+static waiver g_waivers[MAX_WAIVERS];
+static uint32_t g_waiver_n;
+
+static int waiver_line(const char *line, void *p) {
+  int *bad = (int *)p;
+  const char *t1 = strchr(line, '\t');
+  const char *t2;
+  size_t a;
+  size_t b;
+  if (t1 == NULL) {
+    *bad = 1;
+    return 0;
+  }
+  t2 = strchr(t1 + 1, '\t');
+  if (t2 == NULL) {
+    *bad = 1;
+    return 0;
+  }
+  a = (size_t)(t1 - line);
+  b = (size_t)(t2 - (t1 + 1));
+  if (a == 4u && strncmp(line, "test", 4u) == 0 && b == 5u && strncmp(t1 + 1, "field", 5u) == 0) return 0; /* header */
+  if (a == 0u || b == 0u || a >= WAIVER_NAME || b >= WAIVER_NAME || g_waiver_n >= MAX_WAIVERS) {
+    *bad = 1;
+    return 0;
+  }
+  memcpy(g_waivers[g_waiver_n].test, line, a);
+  g_waivers[g_waiver_n].test[a] = '\0';
+  memcpy(g_waivers[g_waiver_n].field, t1 + 1, b);
+  g_waivers[g_waiver_n].field[b] = '\0';
+  g_waiver_n++;
+  return 0;
+}
+
 /* ---- flat memory ---- */
 
 static void touch(uint32_t addr) {
@@ -180,13 +231,23 @@ static void touch(uint32_t addr) {
 /* ---- one test ---- */
 
 typedef struct counters {
-  uint64_t ran, pass, fail, ratchet, ratchet_bad, wildcards, placeholders, lines;
+  uint64_t ran, pass, fail, ratchet, ratchet_bad, wildcards, placeholders, lines, waived;
   uint32_t shown, max_fail;
   int report_failing;
+  int last_waived; /* the first difference of the test just run matched a waiver */
 } counters;
 
 static void fail_line(counters *c, const char *name, const char *field, const char *fmt, unsigned long long exp,
                       unsigned long long got) {
+  uint32_t w;
+  for (w = 0u; w < g_waiver_n; w++) {
+    if (strcmp(g_waivers[w].test, name) == 0 && strcmp(g_waivers[w].field, field) == 0) {
+      g_waivers[w].hit = 1;
+      c->last_waived = 1;
+      printf("WAIVED name=\"%s\" field=%s\n", name, field);
+      return;
+    }
+  }
   if (c->shown < c->max_fail) {
     printf("FAIL name=\"%s\" field=%s", name, field);
     if (fmt != NULL) printf(" expected=%llu got=%llu", exp, got);
@@ -218,6 +279,9 @@ static int run_test(xkq_core_sys *s, const vec_test *t, counters *c, uint32_t *h
   uint32_t steps = 0u;
   int listed;
   g_touch_n = 0u;
+  c->last_waived = 0;
+  for (i = 0u; i < g_waiver_n; i++)
+    if (strcmp(g_waivers[i].test, t->name) == 0) g_waivers[i].seen = 1;
   for (i = 0u; i < t->initial.ram_count; i++) {
     mem[t->initial.ram_addr[i]] = t->initial.ram_val[i];
     touch(t->initial.ram_addr[i]);
@@ -370,6 +434,8 @@ int main(int argc, char **argv) {
   const char *implemented = NULL;
   const char *pinsfile = NULL;
   const char *set = NULL;
+  const char *waivers = NULL;
+  int no_pins = 0;
   counters c;
   ratchet_ctx rc;
   pins_ctx pc;
@@ -400,9 +466,26 @@ int main(int argc, char **argv) {
       if (!parse_u(argv[++a], &v) || v > 1000000u) return usage();
       c.max_fail = (uint32_t)v;
     } else if (strcmp(argv[a], "--report-failing") == 0) c.report_failing = 1;
+    else if (strcmp(argv[a], "--waivers") == 0 && a + 1 < argc) waivers = argv[++a];
+    else if (strcmp(argv[a], "--no-pins") == 0) no_pins = 1;
     else return usage();
   }
-  if (vectors == NULL || implemented == NULL || pinsfile == NULL || set == NULL || strlen(set) > 32u) return usage();
+  if (vectors == NULL || implemented == NULL || (pinsfile == NULL && !no_pins) || set == NULL || strlen(set) > 32u) {
+    return usage();
+  }
+  if (waivers != NULL) {
+    int wbad = 0;
+    a = each_line(waivers, waiver_line, &wbad);
+    if (a == 2) {
+      fprintf(stderr, "ENV: cannot read %s\n", waivers);
+      return 2;
+    }
+    if (a != 0 || wbad) {
+      printf("FAIL-REASON: ssts.waiver-format %s is malformed (need test, field, source, date per line, at most %u rows)\n",
+             waivers, (unsigned)MAX_WAIVERS);
+      return 1;
+    }
+  }
 
   memset(&rc, 0, sizeof rc);
   snprintf(rc.key, sizeof rc.key, "pinned.%s.unimplemented", set);
@@ -411,7 +494,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "ENV: cannot read %s\n", implemented);
     return 2;
   }
-  if (a != 0 || rc.bad || rc.dup || !rc.have_pinned) {
+  if (a != 0 || rc.bad || rc.dup || (!rc.have_pinned && !no_pins)) {
     printf("FAIL-REASON: cpu.ratchet %s is malformed, repeats an opcode or lacks %s\n", implemented, rc.key);
     return 1;
   }
@@ -419,12 +502,12 @@ int main(int argc, char **argv) {
   snprintf(pc.key[0], sizeof pc.key[0], "%s.tests", set);
   snprintf(pc.key[1], sizeof pc.key[1], "%s.wildcards", set);
   snprintf(pc.key[2], sizeof pc.key[2], "%s.placeholders", set);
-  a = each_line(pinsfile, pins_line, &pc);
+  a = no_pins ? 0 : each_line(pinsfile, pins_line, &pc);
   if (a == 2) {
     fprintf(stderr, "ENV: cannot read %s\n", pinsfile);
     return 2;
   }
-  if (a != 0 || pc.bad || !pc.have[0] || !pc.have[1] || !pc.have[2]) {
+  if (a != 0 || pc.bad || (!no_pins && (!pc.have[0] || !pc.have[1] || !pc.have[2]))) {
     printf("FAIL-REASON: cpu.vector-count %s is malformed or lacks a key of set %s\n", pinsfile, set);
     return 1;
   }
@@ -501,6 +584,8 @@ int main(int argc, char **argv) {
     } else if (rc2 == 3) {
       c.ratchet_bad++;
       if (c.report_failing) printf("FAILING %s\n", g_test.name);
+    } else if (c.last_waived) {
+      c.waived++;
     } else {
       c.fail++;
       if (c.report_failing) printf("FAILING %s\n", g_test.name);
@@ -522,21 +607,34 @@ int main(int argc, char **argv) {
            (unsigned long long)lineno, (unsigned)VEC_MAX_CYCLES);
     return 1;
   }
-  printf("ran=%llu pass=%llu fail=%llu ratchet=%llu wildcards=%llu placeholders=%llu skipped=0\n",
+  printf("ran=%llu pass=%llu fail=%llu ratchet=%llu waived=%llu wildcards=%llu placeholders=%llu skipped=0\n",
          (unsigned long long)c.ran, (unsigned long long)c.pass, (unsigned long long)c.fail,
-         (unsigned long long)c.ratchet, (unsigned long long)c.wildcards, (unsigned long long)c.placeholders);
+         (unsigned long long)c.ratchet, (unsigned long long)c.waived, (unsigned long long)c.wildcards,
+         (unsigned long long)c.placeholders);
   printf("trace_sha256=%s (a repeatability observation only, not evidence of correctness)\n", hex);
   exit_rc = 0;
-  if (c.fail > 0u) {
+  {
+    uint32_t w;
+    for (w = 0u; w < g_waiver_n && exit_rc == 0 && c.fail == 0u; w++) {
+      if (g_waivers[w].seen && !g_waivers[w].hit) {
+        printf("FAIL-REASON: ssts.waiver-stale the test \"%s\" no longer differs on field %s; remove its waiver\n",
+               g_waivers[w].test, g_waivers[w].field);
+        exit_rc = 1;
+      }
+    }
+  }
+  if (exit_rc != 0) {
+    /* the stale waiver is the finding */
+  } else if (c.fail > 0u) {
     printf("FAIL-REASON: cpu.vector-mismatch %llu of %llu tests differ from the vectors\n", (unsigned long long)c.fail,
            (unsigned long long)c.ran);
     exit_rc = 1;
-  } else if (c.ratchet_bad > 0u || c.ratchet != rc.pinned) {
+  } else if (c.ratchet_bad > 0u || (!no_pins && c.ratchet != rc.pinned)) {
     printf("FAIL-REASON: cpu.ratchet %llu unlisted tests did not fault, %llu faulted and the pinned count is %llu\n",
            (unsigned long long)c.ratchet_bad, (unsigned long long)c.ratchet, (unsigned long long)rc.pinned);
     exit_rc = 1;
-  } else if (c.ran == 0u || c.ran != file_lines || c.ran != pc.val[0] || c.wildcards != pc.val[1] ||
-             c.placeholders != pc.val[2]) {
+  } else if (c.ran == 0u || c.ran != file_lines ||
+             (!no_pins && (c.ran != pc.val[0] || c.wildcards != pc.val[1] || c.placeholders != pc.val[2]))) {
     printf("FAIL-REASON: cpu.vector-count ran=%llu lines=%llu pinned tests=%llu wildcards=%llu/%llu placeholders=%llu/%llu\n",
            (unsigned long long)c.ran, (unsigned long long)file_lines, (unsigned long long)pc.val[0],
            (unsigned long long)c.wildcards, (unsigned long long)pc.val[1], (unsigned long long)c.placeholders,
