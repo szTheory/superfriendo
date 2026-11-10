@@ -1671,8 +1671,8 @@ static void case_cpu_hand_jmp_ind_x_pbr(void) {
   g1_step(s);
   CHECK(s->pc == 0x9ABCu && s->pbr == 0x12u && s->trace_count == 6u);
   G1C(s, 3u, 0x123002u, 0x00u);
-  G1C(s, 4u, 0x121236u, 0x02u);
-  G1C(s, 5u, 0x121237u, 0x02u);
+  G1C(s, 4u, 0x121236u, 0x01u);
+  G1C(s, 5u, 0x121237u, 0x01u);
   free(s);
 }
 

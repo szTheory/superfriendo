@@ -26,16 +26,16 @@ group	seq	pins	addr	data	cond	note
 2a	2	-p-r-	PBR,PC+1	AAL	-	typo: printed PBR-PC+1
 2a	3	-p-r-	PBR,PC+2	AAH	-	typo: printed PBR-PC+2
 2a	4	---r-	PBR,PC+2	IO	-	-
-2a	5	-p-r-	PBR,AA+X	New PCL	-	-
-2a	6	-p-r-	PBR,AA+X+1	New PCH	-	-
+2a	5	d--r-	PBR,AA+X	New PCL	-	vector override: pinned sample opcode 7c uses VDA on target-byte reads
+2a	6	d--r-	PBR,AA+X+1	New PCH	-	vector override: pinned sample opcode 7c uses VDA on target-byte reads
 2b	1	dp-r-	PBR,PC	OpCode	-	-
 2b	2	-p-r-	PBR,PC+1	AAL	-	-
 2b	3	d--w-	0,S	PCH	-	-
 2b	4	d--w-	0,S-1	PCL	-	-
 2b	5	-p-r-	PBR,PC+2	AAH	-	-
 2b	6	---r-	PBR,PC+2	IO	-	-
-2b	7	-p-r-	PBR,AA+X	New PCL	-	-
-2b	8	-p-r-	PBR,AA+X+1	New PCH	-	-
+2b	7	d--r-	PBR,AA+X	New PCL	-	vector override: pinned sample opcode fc uses VDA on target-byte reads
+2b	8	d--r-	PBR,AA+X+1	New PCH	-	vector override: pinned sample opcode fc uses VDA on target-byte reads
 3a	1	dp-r-	PBR,PC	OpCode	-	-
 3a	2	-p-r-	PBR,PC+1	AAL	-	-
 3a	3	-p-r-	PBR,PC+2	AAH	-	-
