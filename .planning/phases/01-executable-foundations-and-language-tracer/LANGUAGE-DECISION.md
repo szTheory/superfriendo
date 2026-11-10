@@ -126,7 +126,7 @@ The evaluator (plan 01-16) applies exactly T1..T8 to the measured values; the re
 
 Recommendation C17 (advisory): CMake only, one build system, no new toolchain, and the libfuturo build hook is 7 CMake lines against the relocated prefix. Rust, if the owner chooses it at G2: Cargo workspace plus a thin CMake consumer layer (Cargo builds the staticlib, CMake builds and runs the C consumer from a relocated prefix). Measured gate 2a cost of that layer in libfuturo: 15 CMake lines and no new fetch on the imported route, or 11 lines plus one commit-pinned Corrosion fetch on the corrosion route; both passed libfuturo's canonical command in a scratch clone. The plain library, header, consumer and check command are the same either way.
 
-dual_core_exception=C17 and Rust skeletons coexist behind XKQ_CORE_IMPL from plan 01-14 until G2; time-boxed to Phase 1; ends when plan 01-17 deletes the losing skeleton (G2 answered confirm-c17 on 2026-11-09; the deletion is in progress); if G2 is blocked it stays open and is listed in STATE.md
+dual_core_exception=ended 2026-11-09 at G2 (owner_decision=confirm-c17; plan 01-17 deleted the Rust skeleton; the exception had coexisted C17 and Rust behind XKQ_CORE_IMPL from plan 01-14)
 
 This is an explicit, time-boxed exception to the PROJECT constraint of one canonical machine implementation.
 
