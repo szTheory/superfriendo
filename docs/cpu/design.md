@@ -158,9 +158,11 @@ In emulation mode with DL = 0, direct-page addressing wraps inside the page for 
 `(d),y`, but `[d]`, `[d],y` and PEI continue into the next page (datasheet section 7.2). The pointer high byte of
 `(d,x)` wraps inside the page. With E = 0 or DL not zero, direct addresses wrap at 16 bits in bank 0. Absolute data
 modes wrap at 24 bits, so an indexed sum with a carry out of the bank lands in bank 00. Old-style stack operations
-(PHA, PLA, JSR, RTS, BRK, RTI, PHP, PLP, PHX and the rest) wrap inside page 1 in emulation mode; JSL, JSR (a,x), PEA,
-PEI, PER, PHD, PLD and RTL step outside it and then force the high byte of S to 1. JMP (a) and JML [a] read their
-pointer from bank 0, while JMP and JSR (a,x) read from the program bank (section 7.9); the program counter wraps inside
+(PHA, PLA, JSR, RTS, BRK, RTI, PHP, PLP, PHX and the rest) wrap inside page 1 in emulation mode. PLB is a 65816
+single-byte pull whose Table 5-7 group 22b bus cycle uses `0,S+1`; with S=$01FF, that cycle reads $0200, and the
+emulation-mode stack-high invariant is restored at the step boundary. JSL, JSR (a,x), PEA, PEI, PER, PHD, PLD and RTL
+step outside page 1 for their multi-byte operations and then force the high byte of S to 1. JMP (a) and JML [a] read
+their pointer from bank 0, while JMP and JSR (a,x) read from the program bank (section 7.9); the program counter wraps inside
 its bank. Coverage hole: the page-wrap edge of the pointer fetch (DL = 0, pointer low byte FF) is absent from the pinned
 vector sample and nearly absent from the full set (counted at one hit for `[d],y` and one for `(d,x)`, none for `(d)`
 and `(d),y`), so hand-derived cases must cover it and the claim's `not_tested` list must name it.
