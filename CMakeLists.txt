@@ -10,6 +10,9 @@ set(CMAKE_C_EXTENSIONS OFF)
 option(XKQ_SANITIZE "Build with AddressSanitizer and UBSan (test lane)" OFF)
 # Probe builds only (checks/poison-differential.sh): the facade skips the block zeroing in xkq_create so
 # allocator poison reaches the core's own init (D-37b). Production builds and every other row stay OFF (D-07).
+# White-box core tests (plan 02-01): xkq-core-tests, later xkq-cpu-vectors. Never installed, never part of the
+# package, and built only by scripts/lib/coretests.sh; OFF everywhere else so the install tree is unchanged.
+option(XKQ_BUILD_TESTS "White-box core tests (xkq-core-tests, later xkq-cpu-vectors); never installed; built only by scripts/lib/coretests.sh" OFF)
 option(XKQ_POISON_PROBE "Poison-probe build: the facade does not zero its state block" OFF)
 # C17 is the only implementation behind the one header (gate G2: owner_decision=confirm-c17, 2026-11-09). The
 # cache variable stays so a stale XKQ_CORE_IMPL=rust request fails loudly instead of building silently.
@@ -38,7 +41,7 @@ endif()
 
 # Core: host-free freestanding object (D-32 flags). No sanitizer-free guarantee is claimed
 # for the sanitized variant; purity checks run on the plain build.
-add_library(xkq_core OBJECT c/core/l0_core.c)
+add_library(xkq_core OBJECT c/core/l0_core.c c/core/sys.c)
 target_compile_options(xkq_core PRIVATE
   ${XKQ_COMMON_FLAGS} -ffreestanding -fno-builtin -nostdinc -isystem ${XKQ_CLANG_RESOURCE_DIR}/include
   -mgeneral-regs-only ${XKQ_SAN_FLAGS})
@@ -60,3 +63,7 @@ install(TARGETS xkq EXPORT xkqTargets ARCHIVE DESTINATION lib)
 # The export file is the package config, so no hand-written config file is needed.
 install(EXPORT xkqTargets NAMESPACE xkq:: FILE xkqConfig.cmake DESTINATION lib/cmake/xkq)
 install(FILES include/xkq/xkq.h DESTINATION include/xkq)
+
+if(XKQ_BUILD_TESTS)
+  add_subdirectory(tests/core)
+endif()

@@ -1,0 +1,57 @@
+/*
+ * sys.c - unity root of the 65C816 machine core (plan 02-01; D-01). Parts are .inc files included
+ * below; this file is the only translation unit, so the purity rows judge it as one object. Header
+ * rules (no libc, no heap, no mutable globals, explicit loops, scalar returns) are in sys.h.
+ */
+#include "sys.h"
+
+#include "bus.inc"
+
+void xkq_core_sys_init(xkq_core_sys *s) {
+  uint32_t i;
+  s->clock = 0u;
+  s->accesses = 0u;
+  s->hold_until = 0u;
+  s->stall_total = 0u;
+  s->trace_count = 0u;
+  s->trace_mark = 0u;
+  s->flat_mode = 0u;
+  s->flat_bytes = 0u;
+  s->memsel = 0u;
+  s->hold_owner = XKQ_HOLD_NONE;
+  s->latch_cpu = 0u;
+  s->latch_ppu1 = 0u;
+  s->latch_ppu2 = 0u;
+  s->latch_cpuint = 0u;
+  s->trace_overflow = 0u;
+  s->pad0 = 0u;
+  s->pad1 = 0u;
+  s->pad2 = 0u;
+  for (i = 0u; i < XKQ_TRACE_RECORDS; i++) {
+    s->trace[i].t_start = 0u;
+    s->trace[i].w0 = 0u;
+    s->trace[i].w1 = 0u;
+    s->trace[i].cost = 0u;
+    s->trace[i].stall = 0u;
+  }
+  for (i = 0u; i < XKQ_WRAM_BYTES; i++) s->wram[i] = 0u;
+}
+
+uint32_t xkq_core_debug_set_flat(xkq_core_sys *s, uint32_t tail_bytes) {
+  if (tail_bytes < XKQ_FLAT_BYTES || s->accesses != 0u) return 1u;
+  s->flat_mode = 1u;
+  s->flat_bytes = XKQ_FLAT_BYTES;
+  return 0u;
+}
+
+void xkq_core_debug_set_latch(xkq_core_sys *s, uint32_t owner, uint32_t value) {
+  uint32_t v = value & 0xFFu;
+  if (owner == XKQ_LATCH_CPU) s->latch_cpu = v;
+  else if (owner == XKQ_LATCH_PPU1) s->latch_ppu1 = v;
+  else if (owner == XKQ_LATCH_PPU2) s->latch_ppu2 = v;
+  else if (owner == XKQ_LATCH_CPUINT) s->latch_cpuint = v;
+}
+
+void xkq_core_debug_trace_mark(xkq_core_sys *s) {
+  s->trace_mark = s->trace_count;
+}

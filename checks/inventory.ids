@@ -39,3 +39,4 @@ fuzz-recording-parser
 miri-facade
 perf-throughput
 wasm-digest
+core-tests

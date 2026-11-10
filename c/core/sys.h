@@ -1,0 +1,163 @@
+/*
+ * sys.h - host-free core of the 65C816 machine: the bus half (plan 02-01). The state block, the pin
+ * and pack macros, the status codes, the exported prototypes and the debug API of the core live here.
+ * Nothing in include/xkq/xkq.h or the facade refers to this file (reconciliation H1: Phase 2 changes
+ * nothing user-visible).
+ *
+ * Rules this directory follows (D-01, D-02, D-07, D-08, D-30..D-34; checked by the purity rows):
+ *  - only stdint.h and stddef.h from the compiler resource directory; no libc, no heap, no clock,
+ *    no host callbacks, no floats, no mutable globals;
+ *  - the whole machine is one fixed-size state block the caller provides; all-zero is a valid state
+ *    and xkq_core_sys_init still writes every field (and every pad word) itself;
+ *  - codegen: no struct returns, no address-taken locals, no function pointers, no aggregate copies
+ *    or initialisers, every fill and copy is an explicit loop, all tables static const, every helper
+ *    static, every exported name starts xkq_core_, so the wasm32 object has no imports;
+ *  - fixed-width integers only (no size_t in the state), wrapping arithmetic on unsigned types;
+ *  - unity root: c/core/sys.c is the only translation unit of this machine; its parts (bus.inc now,
+ *    later power-on, scheduler and CPU parts) are .inc files reached by quoted includes, so every
+ *    .c file in this directory stays self-contained (no cross-file call);
+ *  - flat test mode (D-04): when the harness enables it through xkq_core_debug_set_flat, memory is a
+ *    16 MiB tail directly after the state struct. Caller promise: the caller allocates
+ *    sizeof(xkq_core_sys) + 16 MiB when it enables flat mode (the core cannot check it; set_flat
+ *    refuses a tail argument below 16 MiB and any call after the first bus access).
+ *
+ * Bus contract (ADR 0002, COR-06). A read returns one packed uint32_t:
+ *   bits 7:0   the byte the CPU sees: (device & driven) | (latch[src] & ~driven)
+ *   bits 15:8  the driven mask: 1 = the addressed device drove that bit
+ *   bits 18:16 the latch source that supplied the undriven bits (XKQ_SRC_*)
+ *   bit 19     NOMEM: no device was accessed (an idle cycle, or a read with none of VDA, VPA, VPB)
+ *   bits 31:20 zero
+ * A row with no device drives 0 (fail-closed). Time advances only inside the boundary: start =
+ * max(clock, hold_until), stall = start - clock, clock = start + cost, accesses += 1. A hold is
+ * monotone and time-only: it changes no latch, address or value. Latch rules: a read sets latch_cpu
+ * to the merged byte, a write sets latch_cpu to the written byte, an idle or NOMEM cycle changes no
+ * latch, no latch decays (best-known hardware behaviour: about two frames, per-bit refresh, not
+ * modelled); a CPU access never writes a PPU latch.
+ */
+#ifndef XKQ_SYS_H
+#define XKQ_SYS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* Pins passed to the boundary (D-06). E, M and X are appended by the CPU snapshot in later plans. */
+#define XKQ_PIN_VDA 1u
+#define XKQ_PIN_VPA 2u
+#define XKQ_PIN_VPB 4u
+#define XKQ_PIN_WR 8u
+#define XKQ_PIN_MLB 16u
+
+/* Pack of a read (D-07). */
+#define XKQ_BUS_BYTE(r) ((r) & 0xFFu)
+#define XKQ_BUS_DRIVEN(r) (((r) >> 8) & 0xFFu)
+#define XKQ_BUS_SRC(r) (((r) >> 16) & 7u)
+#define XKQ_BUS_NOMEM (1u << 19)
+
+/* Latch sources (the src field of the pack). 5 is reserved for the 5A22 internal read bus. */
+#define XKQ_SRC_CPU 0u
+#define XKQ_SRC_PPU1 1u
+#define XKQ_SRC_PPU2 2u
+#define XKQ_SRC_ZERO 3u
+#define XKQ_SRC_ONES 4u
+#define XKQ_SRC_CPUINT 5u
+
+/* Latch owners of xkq_core_debug_set_latch. */
+#define XKQ_LATCH_CPU 0u
+#define XKQ_LATCH_PPU1 1u
+#define XKQ_LATCH_PPU2 2u
+#define XKQ_LATCH_CPUINT 3u
+
+/* An idle cycle without a meaningful address. */
+#define XKQ_BUS_NO_ADDR 0xFFFFFFFFu
+
+/* Hold owners (D-11). EXT0 and EXT1 are for future coprocessors; only tests use them in Phase 2. */
+#define XKQ_HOLD_NONE 0u
+#define XKQ_HOLD_REFRESH 1u
+#define XKQ_HOLD_DMA 2u
+#define XKQ_HOLD_HDMA 3u
+#define XKQ_HOLD_EXT0 4u
+#define XKQ_HOLD_EXT1 5u
+
+/* Status codes of the CPU step (D-14; the step arrives in a later plan). */
+#define XKQ_STEP_DONE 0u
+#define XKQ_STEP_CONTINUE 1u
+#define XKQ_STEP_HALTED 2u
+#define XKQ_STEP_FAULT 3u
+
+#define XKQ_WRAM_BYTES 131072u
+#define XKQ_TRACE_RECORDS 32u
+#define XKQ_FLAT_BYTES 16777216u
+
+/* One trace record (D-12, 24 bytes):
+ *   w0 = addr24 | pins8 << 24, pins8 in the vector letter order: bit0 d (VDA), bit1 p (VPA), bit2 v (VPB),
+ *        bit3 write (1) or read (0), bit4 e, bit5 m, bit6 x, bit7 l (MLB); an idle cycle without an
+ *        address stores addr 0xFFFFFF;
+ *   w1 = value | has_value << 8 | driven << 16 | src << 24; a write stores the data with driven 0xFF
+ *        and src CPU (the CPU drives all 8 bits), a NOMEM cycle stores 0 with has_value 0. */
+typedef struct xkq_core_trace {
+  uint64_t t_start;
+  uint32_t w0;
+  uint32_t w1;
+  uint32_t cost;
+  uint32_t stall;
+} xkq_core_trace;
+
+typedef struct xkq_core_sys {
+  /* time and accounting */
+  uint64_t clock;       /* master clocks since power-on */
+  uint64_t accesses;    /* bus cycles since init */
+  uint64_t hold_until;  /* the CPU may not start a bus cycle before this clock */
+  uint64_t stall_total; /* sum of every stall */
+  uint64_t trace_count; /* records appended since init */
+  uint64_t trace_mark;  /* trace_count when the harness last drained */
+  /* modes and bus registers */
+  uint32_t flat_mode;   /* 1 only after a successful xkq_core_debug_set_flat */
+  uint32_t flat_bytes;  /* 16777216 in flat mode, else 0 */
+  uint32_t memsel;      /* bit 0 of the last $420D write */
+  uint32_t hold_owner;  /* XKQ_HOLD_*, the owner of the longest hold so far */
+  uint32_t latch_cpu;
+  uint32_t latch_ppu1;
+  uint32_t latch_ppu2;
+  uint32_t latch_cpuint; /* reserved: never written by the core in Phase 2 */
+  uint32_t trace_overflow; /* sticky: 1 once more than 32 records were appended since a mark */
+  uint32_t pad0;
+  uint32_t pad1;
+  uint32_t pad2;
+  xkq_core_trace trace[XKQ_TRACE_RECORDS];
+  uint8_t wram[XKQ_WRAM_BYTES];
+} xkq_core_sys;
+
+_Static_assert(_Alignof(xkq_core_sys) <= 16, "state alignment must be at most 16 (D-04)");
+_Static_assert(sizeof(xkq_core_sys) % 16 == 0, "state size must be a multiple of 16 so the flat tail is aligned (D-04)");
+_Static_assert(sizeof(xkq_core_trace) == 24, "trace records are 24 bytes (D-12)");
+
+/* Write every field of the state (a powered-down machine, flat mode off, no hold, empty trace). */
+void xkq_core_sys_init(xkq_core_sys *s);
+
+/* The boundary. addr24 is masked to 24 bits. Time advances here and nowhere else (D-10). */
+uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins);
+void xkq_core_bus_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint32_t pins);
+/* An internal cycle: cost 6, no device, no latch change. addr24 may be XKQ_BUS_NO_ADDR. */
+void xkq_core_bus_idle(xkq_core_sys *s, uint32_t addr24);
+/* The pack a VDA read of addr24 would return, with no clock, latch, counter or trace change. */
+uint32_t xkq_core_bus_peek(const xkq_core_sys *s, uint32_t addr24);
+/* From now on no bus cycle starts before `until` (monotone; a hold not later than the clock or than
+ * the current hold is a no-op; the owner is recorded only when the hold grows). */
+void xkq_core_bus_hold(xkq_core_sys *s, uint32_t owner, uint64_t until);
+/* Master clocks the access (addr24, pins) costs right now. Pure function of the address, the pins,
+ * memsel and the mode. */
+uint32_t xkq_core_bus_cost(const xkq_core_sys *s, uint32_t addr24, uint32_t pins);
+/* Pure merge: dev = value | driven << 8; the undriven bits come from the latch `src` selects. */
+uint32_t xkq_core_bus_merge(const xkq_core_sys *s, uint32_t dev, uint32_t src);
+
+/* Debug API (D-03): declared here only, never in xkq.h, never used by the facade, all off in the
+ * all-zero state. */
+/* Enable flat mode. Returns 1 and changes nothing when tail_bytes < 16 MiB or a bus cycle already
+ * happened; else enables it and returns 0. */
+uint32_t xkq_core_debug_set_flat(xkq_core_sys *s, uint32_t tail_bytes);
+/* Preload a latch (XKQ_LATCH_*, value masked to 8 bits); an unknown owner is ignored. */
+void xkq_core_debug_set_latch(xkq_core_sys *s, uint32_t owner, uint32_t value);
+/* The harness drained the trace: sets trace_mark = trace_count (the overflow flag stays sticky). */
+void xkq_core_debug_trace_mark(xkq_core_sys *s);
+
+#endif /* XKQ_SYS_H */
