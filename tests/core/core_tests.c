@@ -1063,6 +1063,9 @@ static void case_cpu_hand_reset_reads_not_writes(void) {
   wram_folds(s, &fx1, &fs1);
   CHECK(fx0 == fx1 && fs0 == fs1);
   CHECK(s->pend == 0u);
+  /* the two vector cycles read $00FFFC and $00FFFD, which no device of the Phase 2 map drives: driven 0, source CPU */
+  CHECK(s->trace[5].w0 == (0x75000000u | 0x00FFFCu) && s->trace[6].w0 == (0x75000000u | 0x00FFFDu));
+  CHECK((s->trace[5].w1 >> 16) == 0u && (s->trace[6].w1 >> 16) == 0u);
   free(s);
 }
 
@@ -1095,11 +1098,15 @@ static void case_cpu_hand_reset_registers(void) {
     uint32_t sl;
     uint32_t c0;
     uint32_t p0;
+    uint32_t b;
     s = new_powered(g_power_seeds[n]);
     sl = s->s & 0xFFu;
     c0 = s->c;
     p0 = s->p;
+    b = s->wram[0x0100u | ((sl - 2u) & 0xFFu)]; /* the last stack byte read, which stays on the bus (open bus) */
     CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+    /* both vector bytes come from the undriven $00FFFC/$00FFFD rows, so each is the CPU latch: the byte just read */
+    CHECK(s->pc == (b | (b << 8)));
     CHECK(s->s == (0x0100u | ((sl - 3u) & 0xFFu)));
     CHECK(s->d == 0u && s->dbr == 0u && s->pbr == 0u && s->e == 1u);
     CHECK((s->p & 0x34u) == 0x34u && (s->p & 0x08u) == 0u); /* M = X = 1, I = 1, D flag 0 */
@@ -1172,6 +1179,8 @@ static void case_cpu_hand_xce_to_emulation(void) {
   /* native with M = X = 1, carry 1: the flags stay 1 */
   s = run_one(0xFBu, 0u, 0x31u, 0u, 0x0555u, 0x0012u, 0x0034u);
   CHECK(s->e == 1u && s->p == 0x30u && s->s == 0x0155u && s->x == 0x12u && s->y == 0x34u);
+  /* the pre-instruction pins here are E = 0, M = X = 1: $6 in the top nibble of the pin byte */
+  CHECK((s->trace[0].w0 >> 28) == 0x6u && (s->trace[1].w0 >> 28) == 0x6u);
   free(s);
 }
 
