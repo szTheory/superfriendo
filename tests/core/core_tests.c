@@ -272,6 +272,9 @@ static void case_merge(void) {
   /* value A5, driven 0F, undriven F0 from cpu 3C: (A5 & 0F) | (3C & F0) = 05 | 30 = 35 */
   r = xkq_core_bus_merge(s, 0xA5u | (0x0Fu << 8), XKQ_SRC_CPU);
   CHECK(XKQ_BUS_BYTE(r) == 0x35u && XKQ_BUS_DRIVEN(r) == 0x0Fu && XKQ_BUS_SRC(r) == XKQ_SRC_CPU);
+  /* value 00, driven 00: ppu1 supplies all 8 bits, 11 (the CPU latch 3C must not show) */
+  r = xkq_core_bus_merge(s, 0x00u, XKQ_SRC_PPU1);
+  CHECK(XKQ_BUS_BYTE(r) == 0x11u && XKQ_BUS_SRC(r) == XKQ_SRC_PPU1);
   r = xkq_core_bus_merge(s, 0x00u, XKQ_SRC_PPU2); /* fully undriven: ppu2 supplies all 8 bits */
   CHECK(XKQ_BUS_BYTE(r) == 0x66u && XKQ_BUS_SRC(r) == XKQ_SRC_PPU2);
   r = xkq_core_bus_merge(s, 0x00u, XKQ_SRC_ONES);
@@ -414,6 +417,7 @@ static void run_sequence(xkq_core_sys *s, uint32_t with_hold) {
   xkq_core_bus_write(s, 0x7E0001u, 0x11u, 0u);
   (void)rd(s, 0x003000u, XKQ_PIN_VDA);
   if (with_hold != 0u) xkq_core_bus_hold(s, XKQ_HOLD_DMA, s->clock + 77u);
+  (void)rd(s, 0x003000u, XKQ_PIN_VDA); /* shows the CPU latch the hold left behind (a hold must not touch it) */
   xkq_core_bus_idle(s, 0x000100u);
   (void)rd(s, 0x7E0001u, XKQ_PIN_VDA);
 }
@@ -424,8 +428,8 @@ static void case_hold_no_latch_effect(void) {
   uint32_t i;
   run_sequence(a, 0u);
   run_sequence(b, 1u);
-  CHECK(a->trace_count == 4u && b->trace_count == 4u);
-  for (i = 0u; i < 4u; i++) {
+  CHECK(a->trace_count == 5u && b->trace_count == 5u);
+  for (i = 0u; i < 5u; i++) {
     CHECK(a->trace[i].w0 == b->trace[i].w0);
     CHECK(a->trace[i].w1 == b->trace[i].w1);
     CHECK(a->trace[i].cost == b->trace[i].cost);

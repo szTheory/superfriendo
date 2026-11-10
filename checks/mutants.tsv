@@ -1,0 +1,28 @@
+# checks/mutants.tsv - source-substitution mutants of the machine core (plan 02-15; D-25, COR-06, CPU-03 primitive).
+# Read by checks/core-mutants.sh. Declared failing sets are derived by hand from the case definitions in
+# tests/core/core_tests.c (including the pack-invariant assertion every rd() call makes), never pasted from a run.
+# Columns are TAB separated: id  file  old  new  expect
+#   file    path of the mutated file, relative to the repository root (applied to a temp copy, never to the tree)
+#   old     the exact single-line text that must occur exactly once in that file (else mutants.not-applied)
+#   new     the replacement text (single line, no TAB, must differ from old)
+#   expect  suite=SPEC[;suite=SPEC]. Suite `core`: SPEC is a comma list of xkq-core-tests case names that must
+#           fail, or `-` for none. Later plans add the suites `mini` and `sample` with SPEC `ops:XX[,YY]`.
+# The row `none` changes only a comment: it must survive (core=-). Its role is the control: checks/core-mutants.sh
+# --control runs only that row as if a detection was required and must report it survived.
+#
+# bus-double-charge: the read boundary advances the clock by the cost a second time, so every read takes twice
+#   its cost. Fails the cases that check the clock, the trace start times or the per-row cost after a read.
+# bus-ignore-hold: the start of a cycle ignores hold_until, so a hold never delays the CPU. Fails the two cases
+#   that observe a stall.
+# bus-alias-ppu1-cpu: the merge takes the PPU1 latch from the CPU latch. Only a direct merge with source PPU1 can
+#   see it (no region of the Phase 2 table has source PPU1).
+# bus-driven-ff-unmapped: a row with no device drives $FF (value 0, driven FF) instead of driving nothing. The
+#   pack invariant still holds (nothing undriven), so only the cases that read an unmapped address see it.
+# bus-hold-changes-latch: a hold that grows writes the CPU latch (a hold must be time-only, D-11).
+id	file	old	new	expect
+bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table
+bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect
+bus-alias-ppu1-cpu	c/core/bus.inc	  if (src == XKQ_SRC_PPU1) return s->latch_ppu1 & 0xFFu;	  if (src == XKQ_SRC_PPU1) return s->latch_cpu & 0xFFu;	core=bus.merge
+bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table
+bus-hold-changes-latch	c/core/bus.inc	    s->hold_owner = owner;	    s->hold_owner = owner; s->latch_cpu = owner;	core=bus.hold-no-latch-effect
+none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-
