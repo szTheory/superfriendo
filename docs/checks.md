@@ -470,7 +470,9 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   it evaluates `-`, `m16`, `x16`, `dl`, `e0` and `e1` and fails with a message for any other condition, so later plans extend its
   `rs_cond` when `px` and `taken` arrive with their modes. It counts records and pins only (no address, value, clock or e/m/x bit).
   It shares a source with the executor (see `docs/cpu/design.md` `Oracles and their limits`).
-- `core-mutants` now accepts the suites `mini` and `sample` (see its grammar above). The three CPU mutants of the plan are enabled (12 mutants plus the `none` control, 13 rows; the D-25 cap counts mutants, see DEV2-M1 in `docs/decisions/phase2-deviations.md`).
+- `core-mutants` accepts the `mini` and `sample` suites (see its grammar above). The table has 14 mutants plus the `none` control
+  (15 rows); the final D-25 ceiling in DEV2-M2 counts mutants and excludes `none` (`docs/decisions/phase2-deviations.md`). Plan 02-08
+  re-derived `bus-drop-emx` and `cpu-abs-operand-order` expectations from the new case assertions and every implemented absolute/long mode.
 
 ### Lane budget
 
@@ -509,3 +511,8 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | 02-13 | 2026-11-10 | 34/34 | 110.66 | 9.52 | loaded | 235 | checker-selftest 25s, identity-determinism 18s, check-rights 9s, core-purity-mutations 8s, rights-detectors 6s |
 | 02-07 | 2026-11-10 | 34/34 | 196.70 | 17.45 | loaded | 235 | checker-selftest 39s, identity-determinism 34s, core-purity-mutations 17s, check-rights 15s, core-tests 10s |
 | 02-05 | 2026-11-10 | 35/35 | 192.77 | 13.00 | loaded | 240 | core-purity-mutations 34s, checker-selftest 33s, core-mutants 24s, identity-determinism 23s, check-rights 12s |
+| 02-08 | 2026-11-10 | 35/35 | 199.74 | 11.21 | loaded | 240 | checker-selftest 35s, core-purity-mutations 32s, core-mutants 24s, identity-determinism 21s, check-rights 16s |
+
+Plan 02-08's standalone `core-mutants` check repeated the 14-mutant sweep later run by the required lane (21.74s standalone,
+24s in-lane). The plan requires both results, so this is recorded as a future planning opportunity. The slowest purity and mutant
+checks each compile distinct mutations; no shared build could remove that work without changing the evidence.
