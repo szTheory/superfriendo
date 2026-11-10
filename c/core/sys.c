@@ -80,6 +80,8 @@ void xkq_core_debug_trace_mark(xkq_core_sys *s) {
 
 #include "cpu_tables.inc"
 
+#include "cpu_modes.inc"
+
 #include "cpu_exec.inc"
 
 #include "cpu_special.inc"

@@ -54,6 +54,99 @@ static void cpu_op_repsep(xkq_core_sys *s, uint32_t is_sep) {
   cpu_apply_mode(s);
 }
 
+/* N and Z of a result at the destination width (wide = 1: 16 bit), the other flags unchanged. */
+static void cpu_set_nz(xkq_core_sys *s, uint32_t v, uint32_t wide) {
+  uint32_t n = wide != 0u ? (v >> 15) & 1u : (v >> 7) & 1u;
+  uint32_t z = (wide != 0u ? v & 0xFFFFu : v & 0xFFu) == 0u ? 1u : 0u;
+  s->p = (s->p & ~0x82u & 0xFFu) | (n << 7) | (z << 1);
+}
+
+/* 1 when the accumulator (is_acc = 1, flag M) or the index registers (flag X) are 16 bit. */
+static uint32_t cpu_wide(const xkq_core_sys *s, uint32_t is_acc) {
+  return (s->p & (is_acc != 0u ? 0x20u : 0x10u)) == 0u ? 1u : 0u;
+}
+
+/* Group 1 loads: reg 0 = A (width M), 1 = X, 2 = Y (width X). Immediate: cycles 2 and 3 fetch the operand
+ * bytes (group 18); every other mode resolves an address and reads one or two bytes (low byte first). */
+static void cpu_op_load(xkq_core_sys *s, uint32_t op, uint32_t reg) {
+  uint32_t mode = (uint32_t)k_op_mode[op];
+  uint32_t wide = cpu_wide(s, reg == 0u ? 1u : 0u);
+  uint32_t v;
+  uint32_t bytes = (uint32_t)k_op_bytes[op];
+  if (mode == XKQ_MODE_IMM) {
+    v = cpu_fetch_byte(s, 1u);
+    if (wide != 0u) v |= cpu_fetch_byte(s, 2u) << 8;
+    bytes = 2u + wide;
+  } else {
+    v = cpu_data_read(s, cpu_resolve(s, mode, CPU_CLS_READ), wide);
+  }
+  s->pc = (s->pc + bytes) & 0xFFFFu;
+  if (reg == 0u) s->c = wide != 0u ? v : (s->c & 0xFF00u) | v;
+  else if (reg == 1u) s->x = v;
+  else s->y = v;
+  cpu_set_nz(s, v, wide);
+}
+
+/* Group 1 stores: reg 0 = STA (width M), 1 = STX, 2 = STY (width X), 3 = STZ (width M, stores zero). */
+static void cpu_op_store(xkq_core_sys *s, uint32_t op, uint32_t reg) {
+  uint32_t wide = cpu_wide(s, reg == 0u || reg == 3u ? 1u : 0u);
+  uint32_t r = cpu_resolve(s, (uint32_t)k_op_mode[op], CPU_CLS_WRITE);
+  uint32_t v = 0u;
+  if (reg == 0u) v = s->c;
+  else if (reg == 1u) v = s->x;
+  else if (reg == 2u) v = s->y;
+  cpu_data_write(s, r, wide, v);
+  s->pc = (s->pc + (uint32_t)k_op_bytes[op]) & 0xFFFFu;
+}
+
+/* Register transfers, register increments and decrements (recipe groups 19a and 8: the opcode fetch and one internal
+ * read of PBR:PC+1; PC advances by 1). The 16-bit pair TCD TDC TCS TSC ignores M; the index transfers follow X
+ * (an X = 1 register holds a zero high byte); TXS and TCS in emulation mode write only the low byte of S; no flags
+ * for TCS and TXS; N and Z from the result at the destination width. */
+static void cpu_op_implied(xkq_core_sys *s, uint32_t mn) {
+  uint32_t xw = cpu_wide(s, 0u);
+  uint32_t mw = cpu_wide(s, 1u);
+  uint32_t v;
+  cpu_io_at(s, cpu_prog_addr(s, 1u));
+  s->pc = (s->pc + 1u) & 0xFFFFu;
+  switch (mn) {
+    case XKQ_MN_TAX: v = s->c & (xw != 0u ? 0xFFFFu : 0xFFu); s->x = v; cpu_set_nz(s, v, xw); break;
+    case XKQ_MN_TAY: v = s->c & (xw != 0u ? 0xFFFFu : 0xFFu); s->y = v; cpu_set_nz(s, v, xw); break;
+    case XKQ_MN_TXA:
+      v = s->x & (mw != 0u ? 0xFFFFu : 0xFFu);
+      s->c = mw != 0u ? v : (s->c & 0xFF00u) | v;
+      cpu_set_nz(s, v, mw);
+      break;
+    case XKQ_MN_TYA:
+      v = s->y & (mw != 0u ? 0xFFFFu : 0xFFu);
+      s->c = mw != 0u ? v : (s->c & 0xFF00u) | v;
+      cpu_set_nz(s, v, mw);
+      break;
+    case XKQ_MN_TXY: v = s->x; s->y = v; cpu_set_nz(s, v, xw); break;
+    case XKQ_MN_TYX: v = s->y; s->x = v; cpu_set_nz(s, v, xw); break;
+    case XKQ_MN_TSX: v = s->s & (xw != 0u ? 0xFFFFu : 0xFFu); s->x = v; cpu_set_nz(s, v, xw); break;
+    case XKQ_MN_TXS: s->s = s->e == 1u ? 0x0100u | (s->x & 0xFFu) : s->x & 0xFFFFu; break;
+    case XKQ_MN_TCS: s->s = s->e == 1u ? 0x0100u | (s->c & 0xFFu) : s->c & 0xFFFFu; break;
+    case XKQ_MN_TSC: s->c = s->s & 0xFFFFu; cpu_set_nz(s, s->c, 1u); break;
+    case XKQ_MN_TCD: s->d = s->c & 0xFFFFu; cpu_set_nz(s, s->d, 1u); break;
+    case XKQ_MN_TDC: s->c = s->d & 0xFFFFu; cpu_set_nz(s, s->c, 1u); break;
+    case XKQ_MN_INX: v = (s->x + 1u) & (xw != 0u ? 0xFFFFu : 0xFFu); s->x = v; cpu_set_nz(s, v, xw); break;
+    case XKQ_MN_DEX: v = (s->x - 1u) & (xw != 0u ? 0xFFFFu : 0xFFu); s->x = v; cpu_set_nz(s, v, xw); break;
+    case XKQ_MN_INY: v = (s->y + 1u) & (xw != 0u ? 0xFFFFu : 0xFFu); s->y = v; cpu_set_nz(s, v, xw); break;
+    case XKQ_MN_DEY: v = (s->y - 1u) & (xw != 0u ? 0xFFFFu : 0xFFu); s->y = v; cpu_set_nz(s, v, xw); break;
+    case XKQ_MN_INC:
+      v = (s->c + 1u) & (mw != 0u ? 0xFFFFu : 0xFFu);
+      s->c = mw != 0u ? v : (s->c & 0xFF00u) | v;
+      cpu_set_nz(s, v, mw);
+      break;
+    default:
+      v = (s->c - 1u) & (mw != 0u ? 0xFFFFu : 0xFFu);
+      s->c = mw != 0u ? v : (s->c & 0xFF00u) | v;
+      cpu_set_nz(s, v, mw);
+      break;
+  }
+}
+
 uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
   uint32_t op;
   uint32_t mn;
@@ -87,6 +180,27 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
         (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u);
         s->pc = (s->pc + 1u) & 0xFFFFu;
         cpu_xce(s);
+        break;
+      case XKQ_MN_LDA: cpu_op_load(s, op, 0u); break;
+      case XKQ_MN_LDX: cpu_op_load(s, op, 1u); break;
+      case XKQ_MN_LDY: cpu_op_load(s, op, 2u); break;
+      case XKQ_MN_STA: cpu_op_store(s, op, 0u); break;
+      case XKQ_MN_STX: cpu_op_store(s, op, 1u); break;
+      case XKQ_MN_STY: cpu_op_store(s, op, 2u); break;
+      case XKQ_MN_STZ: cpu_op_store(s, op, 3u); break;
+      case XKQ_MN_TAX: case XKQ_MN_TAY: case XKQ_MN_TXA: case XKQ_MN_TYA: case XKQ_MN_TXY: case XKQ_MN_TYX:
+      case XKQ_MN_TSX: case XKQ_MN_TXS: case XKQ_MN_TCS: case XKQ_MN_TSC: case XKQ_MN_TCD: case XKQ_MN_TDC:
+      case XKQ_MN_INX: case XKQ_MN_INY: case XKQ_MN_DEX: case XKQ_MN_DEY:
+        cpu_op_implied(s, mn);
+        break;
+      case XKQ_MN_INC:
+      case XKQ_MN_DEC:
+        if ((uint32_t)k_op_mode[op] == XKQ_MODE_ACC) {
+          cpu_op_implied(s, mn);
+        } else {
+          s->fault = XKQ_FAULT_UNIMPLEMENTED;
+          status = XKQ_STEP_FAULT;
+        }
         break;
       default:
         s->fault = XKQ_FAULT_UNIMPLEMENTED;
