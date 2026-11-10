@@ -1,6 +1,6 @@
 /*
  * sched.inc - instruction-atomic runner and timing seams (plan 02-05; D-11, D-13..D-17).
- * Included before bus.inc so the access boundary can call sched_before_access().
+ * Included before bus.inc so the access boundary can call sched_before_access(s, cost).
  */
 
 static uint32_t sched_probe_offset(const xkq_core_sys *s, uint32_t addr24) {
@@ -26,12 +26,45 @@ static void sched_settle_to(xkq_core_sys *s, uint64_t t) {
   sched_probe_catch_up(s, t);
 }
 
-static void sched_before_access(xkq_core_sys *s) {
-  if (s->inj_len != 0u && s->accesses == s->inj_ordinal) {
-    uint64_t until = s->clock + s->inj_len;
-    xkq_core_bus_hold(s, XKQ_HOLD_EXT0, until);
-    s->inj_len = 0u;
+/* Preflight the entire next boundary before it changes time, a latch, memory, counters or trace.
+ * The injected hold is considered here and committed only after every bound has passed. */
+static uint32_t sched_before_access(xkq_core_sys *s, uint32_t cost) {
+  uint64_t start = s->clock;
+  uint64_t injected_until = 0u;
+  uint64_t stall;
+  uint32_t injection_fires = 0u;
+  uint32_t injection_grows = 0u;
+  if (s->fault != XKQ_FAULT_NONE) return 0u;
+  if (cost > XKQ_ACCESS_MAX || s->clock > XKQ_CLOCK_MAX - cost) {
+    s->fault = XKQ_FAULT_TIME_RANGE;
+    return 0u;
   }
+  if (s->hold_until > start) start = s->hold_until;
+  if (s->inj_len != 0u && s->accesses == s->inj_ordinal) {
+    injection_fires = 1u;
+    if (s->inj_len > XKQ_STALL_MAX || s->clock > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX ||
+        s->inj_len > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX - s->clock) {
+      s->fault = XKQ_FAULT_TIME_RANGE;
+      return 0u;
+    }
+    injected_until = s->clock + s->inj_len;
+    if (injected_until > start) {
+      start = injected_until;
+      injection_grows = 1u;
+    }
+  }
+  stall = start - s->clock;
+  if (start > XKQ_CLOCK_MAX - cost || stall > XKQ_STALL_MAX || s->stall_total > UINT64_MAX - stall ||
+      s->accesses == UINT64_MAX || s->trace_count == UINT64_MAX) {
+    s->fault = XKQ_FAULT_TIME_RANGE;
+    return 0u;
+  }
+  if (injection_grows != 0u && xkq_core_bus_hold(s, XKQ_HOLD_EXT0, injected_until) != XKQ_REQUEST_OK) {
+    s->fault = XKQ_FAULT_TIME_RANGE;
+    return 0u;
+  }
+  if (injection_fires != 0u) s->inj_len = 0u;
+  return 1u;
 }
 
 static void sched_access_start(xkq_core_sys *s, uint32_t addr24, uint64_t start) {
@@ -62,9 +95,13 @@ static void sched_latch_wai_interrupt(xkq_core_sys *s) {
   else if (s->irq_assert_at <= s->clock && (s->p & 0x04u) == 0u) s->pend |= XKQ_PEND_IRQ;
 }
 
-void xkq_core_debug_arm_stall(xkq_core_sys *s, uint64_t ordinal, uint64_t len) {
+uint32_t xkq_core_debug_arm_stall(xkq_core_sys *s, uint64_t ordinal, uint64_t len) {
+  if (len > XKQ_STALL_MAX || (len != 0u &&
+      (s->fault != XKQ_FAULT_NONE || s->clock > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX ||
+       len > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX - s->clock))) return XKQ_REQUEST_REFUSED;
   s->inj_ordinal = ordinal;
   s->inj_len = len;
+  return XKQ_REQUEST_OK;
 }
 
 void xkq_core_sched_irq(xkq_core_sys *s, uint64_t at) {
@@ -76,7 +113,8 @@ void xkq_core_sched_nmi(xkq_core_sys *s, uint64_t at) {
 }
 
 uint32_t xkq_core_sys_run(xkq_core_sys *s, uint64_t target) {
-  if (target > ((uint64_t)1u << 62)) return XKQ_RUN_REFUSED;
+  if (target > XKQ_RUN_TARGET_MAX) return XKQ_RUN_REFUSED;
+  if (s->fault != XKQ_FAULT_NONE) return XKQ_RUN_FAULT;
   while (s->clock < target) {
     uint32_t status;
     if (s->halt == XKQ_HALT_STP) {

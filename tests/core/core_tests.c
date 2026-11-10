@@ -2486,6 +2486,47 @@ static void case_sched_stall_c(void) {
   free(s);
 }
 
+static void case_bus_stall_width(void) {
+  xkq_core_sys *s = new_sys();
+  CHECK(xkq_core_bus_hold(s, XKQ_HOLD_EXT0, (uint64_t)UINT32_MAX + 1u) == XKQ_REQUEST_REFUSED);
+  CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE);
+  CHECK(s->fault == 0u);
+  CHECK(xkq_core_debug_arm_stall(s, 0u, (uint64_t)UINT32_MAX + 1u) == XKQ_REQUEST_REFUSED);
+  CHECK(s->inj_ordinal == 0u && s->inj_len == 0u);
+  CHECK(xkq_core_bus_hold(s, XKQ_HOLD_EXT0, (uint64_t)UINT32_MAX) == XKQ_REQUEST_OK);
+  CHECK(s->hold_until == (uint64_t)UINT32_MAX && s->hold_owner == XKQ_HOLD_EXT0);
+  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
+  CHECK(s->clock == (uint64_t)UINT32_MAX + 6u);
+  CHECK(s->stall_total == (uint64_t)UINT32_MAX);
+  CHECK(s->trace_count == 1u && s->trace[0].stall == UINT32_MAX);
+  CHECK(s->fault == 0u);
+  free(s);
+}
+
+static void case_bus_clock_refusal(void) {
+  xkq_core_sys *s = new_sys();
+  uint64_t clock;
+  uint64_t accesses;
+  uint64_t stall_total;
+  uint64_t trace_count;
+  uint64_t trace_fold;
+  s->clock = UINT64_MAX - 3u;
+  s->wram[0] = 0xA5u;
+  clock = s->clock;
+  accesses = s->accesses;
+  stall_total = s->stall_total;
+  trace_count = s->trace_count;
+  trace_fold = s->trace_fold;
+  xkq_core_bus_write(s, 0u, 0x5Au, XKQ_PIN_VDA);
+  CHECK(s->fault != 0u);
+  CHECK(s->clock == clock && s->accesses == accesses && s->stall_total == stall_total);
+  CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE);
+  CHECK(s->wram[0] == 0xA5u && s->latch_cpu == 0u);
+  CHECK(s->trace_count == trace_count && s->trace_fold == trace_fold);
+  CHECK(xkq_core_sys_run(s, XKQ_RUN_TARGET_MAX) == XKQ_RUN_FAULT);
+  free(s);
+}
+
 static void case_sched_inject_mid_instruction(void) {
   static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
   xkq_core_sys *s = sched_new(code, 3u);
@@ -2493,6 +2534,28 @@ static void case_sched_inject_mid_instruction(void) {
   sched_three_nops(s);
   CHECK(s->trace[1].t_start == 18u && s->trace[1].stall == 10u);
   CHECK(s->clock == 52u && s->stall_total == 10u && s->inj_len == 0u);
+  free(s);
+}
+
+static void case_sched_inject_time_refusal(void) {
+  xkq_core_sys *s = new_sys();
+  uint64_t clock;
+  uint64_t accesses;
+  uint64_t stall_total;
+  uint64_t trace_count;
+  uint64_t trace_fold;
+  CHECK(xkq_core_debug_arm_stall(s, 0u, 8u) == XKQ_REQUEST_OK);
+  s->clock = UINT64_MAX - 3u;
+  clock = s->clock;
+  accesses = s->accesses;
+  stall_total = s->stall_total;
+  trace_count = s->trace_count;
+  trace_fold = s->trace_fold;
+  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
+  CHECK(s->fault != 0u);
+  CHECK(s->clock == clock && s->accesses == accesses && s->stall_total == stall_total);
+  CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE && s->inj_len == 8u);
+  CHECK(s->trace_count == trace_count && s->trace_fold == trace_fold);
   free(s);
 }
 
@@ -2788,7 +2851,10 @@ static const case_entry g_cases[] = {
     {"sched.stall-a", case_sched_stall_a},
     {"sched.stall-b", case_sched_stall_b},
     {"sched.stall-c", case_sched_stall_c},
+    {"bus.stall-width", case_bus_stall_width},
+    {"bus.clock-refusal", case_bus_clock_refusal},
     {"sched.inject-mid-instruction", case_sched_inject_mid_instruction},
+    {"sched.inject-time-refusal", case_sched_inject_time_refusal},
     {"sched.wai-idle", case_sched_wai_idle},
     {"sched.hold-during-wai", case_sched_hold_during_wai},
     {"sched.wai-wake-i1", case_sched_wai_wake_i1},

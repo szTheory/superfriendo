@@ -1,6 +1,7 @@
 # checks/core-tests.expected - the exact case inventory of xkq-core-tests (sorted, one per line).
 # Compared with the executed names by checks/core-tests.sh; a case is added here in the commit that adds it.
 bus.checked-read-fires
+bus.clock-refusal
 bus.cpu-open-bus-lda
 bus.flat-costs
 bus.flat-nomem-read
@@ -16,6 +17,7 @@ bus.merge
 bus.pack-invariant
 bus.peek-no-effect
 bus.speed-oracle
+bus.stall-width
 bus.trace-overflow-sticky
 bus.trace-record
 bus.unmapped-read
@@ -91,6 +93,7 @@ power.splitmix-published
 power.wram-not-zero-seed0
 sched.hold-during-wai
 sched.inject-mid-instruction
+sched.inject-time-refusal
 sched.stall-a
 sched.stall-b
 sched.stall-baseline

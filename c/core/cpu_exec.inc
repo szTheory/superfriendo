@@ -402,6 +402,7 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
   if (s->halt == XKQ_HALT_WAI && (s->pend & XKQ_PEND_RESET) == 0u) {
     if (sched_wai_wake(s) == 0u) {
       xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
+      if (s->fault != XKQ_FAULT_NONE) return XKQ_STEP_FAULT;
       s->poll_clock = s->trace[(s->trace_count - 1u) & (uint64_t)(XKQ_TRACE_RECORDS - 1u)].t_start;
       return XKQ_STEP_DONE;
     }
@@ -549,6 +550,10 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
     if (mn == XKQ_MN_RTI) sample_new_i = 1u;
   }
 step_finish:
+  if (s->fault != XKQ_FAULT_NONE) {
+    s->pins_emx = 0u;
+    return XKQ_STEP_FAULT;
+  }
   cpu_force_sh(s);
   s->poll_clock = s->trace[(s->trace_count - 1u) & (uint64_t)(XKQ_TRACE_RECORDS - 1u)].t_start;
   /* pad0 retains the I value sampled at the previous instruction boundary. RTI and RESET expose their new I. */
