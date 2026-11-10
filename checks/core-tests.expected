@@ -20,5 +20,14 @@ bus.trace-record
 bus.unmapped-read
 bus.unmapped-table
 debug.hooks-off
+power.clock-zero
+power.diff-seed-differ
+power.known-values
+power.poison-fill
+power.ref-crosscheck
+power.region-coupling
+power.same-seed-equal
+power.splitmix-published
+power.wram-not-zero-seed0
 sys.init-writes-every-byte
 sys.size-align
