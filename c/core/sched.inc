@@ -45,19 +45,21 @@ static void sched_after_access(xkq_core_sys *s) {
 static uint32_t sched_poll_interrupts(xkq_core_sys *s) {
   if (s->nmi_edge_at != ~(uint64_t)0u && s->nmi_edge_at <= s->poll_clock) {
     s->pend |= XKQ_PEND_NMI;
-    s->fault = XKQ_FAULT_UNIMPLEMENTED;
-    return 1u;
+    return 0u;
   }
-  if (s->irq_assert_at != ~(uint64_t)0u && s->irq_assert_at <= s->poll_clock && (s->p & 0x04u) == 0u) {
+  if (s->irq_assert_at != ~(uint64_t)0u && s->irq_assert_at <= s->poll_clock && (s->pad0 & 0x04u) == 0u) {
     s->pend |= XKQ_PEND_IRQ;
-    s->fault = XKQ_FAULT_UNIMPLEMENTED;
-    return 1u;
   }
   return 0u;
 }
 
 static uint32_t sched_wai_wake(const xkq_core_sys *s) {
   return s->nmi_edge_at <= s->clock || s->irq_assert_at <= s->clock;
+}
+
+static void sched_latch_wai_interrupt(xkq_core_sys *s) {
+  if (s->nmi_edge_at <= s->clock) s->pend |= XKQ_PEND_NMI;
+  else if (s->irq_assert_at <= s->clock && (s->p & 0x04u) == 0u) s->pend |= XKQ_PEND_IRQ;
 }
 
 void xkq_core_debug_arm_stall(xkq_core_sys *s, uint64_t ordinal, uint64_t len) {
