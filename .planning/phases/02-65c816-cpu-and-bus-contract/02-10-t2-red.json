@@ -1,0 +1,10 @@
+{
+  "command": "build/check/work/core-tests-build/tests/core/xkq-core-tests case cpu.hand-irq-entry-emulation --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - cpu.hand-irq-entry-emulation\n# FAIL-REASON: coretest.cpu.hand-irq-entry-emulation line 1567: xkq_core_cpu_step(s) == XKQ_STEP_DONE\n",
+  "targetTest": "cpu.hand-irq-entry-emulation",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "The asserted IRQ is entered in emulation mode in seven cycles, vectors through $FFFE, and does not set a fault.",
+  "actual": "The target test reached the scheduled interrupt call and received a non-DONE step status at the assertion expecting hardware entry.",
+  "semanticAssessment": "The named case executed after one NOP and failed on its planned interrupt-entry assertion. The implementation currently marks a due IRQ as XKQ_FAULT_UNIMPLEMENTED and returns XKQ_STEP_FAULT in sched_poll_interrupts; this is the missing behavior under test. The TAP plan has exactly one test, and the report contains one not ok result for that target with no build, setup, fixture, import, or discovery failure."
+}

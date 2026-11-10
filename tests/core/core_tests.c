@@ -1381,7 +1381,7 @@ static void case_cpu_recipe_shape(void) {
       impl[impl_n++] = (uint8_t)op;
     }
   }
-  CHECK(impl_n >= 1u);
+  CHECK(impl_n == 256u);
 
   /* opcodes.tsv: group and width per opcode */
   rs_read("docs/cpu/opcodes.tsv", obuf, sizeof obuf);
@@ -1547,6 +1547,186 @@ static void g1_step(xkq_core_sys *s) {
     CHECK(((s)->trace[(k)].w0 & 0xFFFFFFu) == (uint32_t)(addr));       \
     CHECK(((s)->trace[(k)].w0 >> 24) == (uint32_t)(pins));             \
   } while (0)
+
+/* Table 5-7 group 22a / ADR 0003 S13: interrupt entry is hand-derived because Phase 2 has no pin oracle. */
+static void hand_interrupt_entry(uint32_t nmi, uint32_t e) {
+  static const uint8_t code[2] = {0xEAu, 0xEAu};
+  uint32_t p = e != 0u ? 0x38u : 0x28u;
+  uint32_t sp = e != 0u ? 0x01FDu : 0x1000u;
+  uint32_t vector = nmi != 0u ? (e != 0u ? 0xFFFAu : 0xFFEAu) : (e != 0u ? 0xFFFEu : 0xFFEEu);
+  uint32_t mode = e != 0u ? 0x70u : 0x20u;
+  uint32_t cycles = e != 0u ? 7u : 8u;
+  uint32_t mark;
+  xkq_core_sys *s = g1_new(code, 2u, p, e, sp, 0u, 0u, 0u, 0u);
+  flat_mem(s)[vector] = 0x78u;
+  flat_mem(s)[vector + 1u] = 0x56u;
+  g1_step(s);
+  if (nmi != 0u) xkq_core_sched_nmi(s, s->poll_clock);
+  else xkq_core_sched_irq(s, s->poll_clock);
+  mark = (uint32_t)s->trace_count;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->trace_count == (uint64_t)mark + cycles);
+  CHECK(s->pc == 0x5678u && s->pbr == 0u);
+  CHECK((s->p & 0x0Cu) == 0x04u);
+  G1C(s, mark, 0x003001u, mode | 0x03u); /* discarded opcode-fetch-shaped read */
+  G1C(s, mark + 1u, 0x003001u, mode);     /* internal cycle */
+  if (e == 0u) {
+    G1C(s, mark + 2u, 0x001000u, mode | 0x09u);
+    G1C(s, mark + 3u, 0x000FFFu, mode | 0x09u);
+    G1C(s, mark + 4u, 0x000FFEu, mode | 0x09u);
+    G1C(s, mark + 5u, 0x000FFDu, mode | 0x09u);
+    CHECK(flat_mem(s)[0x001000u] == 0u && flat_mem(s)[0x000FFFu] == 0x30u);
+    CHECK(flat_mem(s)[0x000FFEu] == 0x01u && flat_mem(s)[0x000FFDu] == p);
+    CHECK(s->s == 0x0FFCu);
+  } else {
+    G1C(s, mark + 2u, 0x0001FDu, mode | 0x09u);
+    G1C(s, mark + 3u, 0x0001FCu, mode | 0x09u);
+    G1C(s, mark + 4u, 0x0001FBu, mode | 0x09u);
+    CHECK(flat_mem(s)[0x0001FDu] == 0x30u && flat_mem(s)[0x0001FCu] == 0x01u);
+    CHECK(flat_mem(s)[0x0001FBu] == (p & ~0x10u));
+    CHECK(s->s == 0x01FAu);
+  }
+  G1C(s, mark + cycles - 2u, vector, mode | 0x05u);
+  G1C(s, mark + cycles - 1u, vector + 1u, mode | 0x05u);
+  free(s);
+}
+
+/* Table 5-7 group 22a / ADR 0003 S13: NMI native entry, 8 hand-derived cycles. */
+static void case_cpu_hand_nmi_entry_native(void) { hand_interrupt_entry(1u, 0u); }
+
+/* Table 5-7 group 22a / ADR 0003 S13: NMI emulation entry, 7 hand-derived cycles. */
+static void case_cpu_hand_nmi_entry_emulation(void) { hand_interrupt_entry(1u, 1u); }
+
+/* Table 5-7 group 22a / ADR 0003 S13: IRQ native entry, 8 hand-derived cycles. */
+static void case_cpu_hand_irq_entry_native(void) { hand_interrupt_entry(0u, 0u); }
+
+/* Table 5-7 group 22a / ADR 0003 S13: IRQ emulation entry clears pushed bit 4. */
+static void case_cpu_hand_irq_entry_emulation(void) { hand_interrupt_entry(0u, 1u); }
+
+/* Datasheet Tables 5-2/5-3 and Table 5-7 group 22j: COP vector addresses are hand-derived. */
+static void case_cpu_hand_cop_vectors(void) {
+  static const uint8_t code[2] = {0x02u, 0x5Au};
+  uint32_t e;
+  for (e = 0u; e <= 1u; e++) {
+    uint32_t vector = e != 0u ? 0xFFF4u : 0xFFE4u;
+    uint32_t mode = e != 0u ? 0x70u : 0x20u;
+    xkq_core_sys *s = g1_new(code, 2u, e != 0u ? 0x34u : 0x20u, e, e != 0u ? 0x01FDu : 0x1000u, 0u, 0u, 0u, 0u);
+    flat_mem(s)[vector] = (uint8_t)(0x40u + e);
+    flat_mem(s)[vector + 1u] = 0x56u;
+    g1_step(s);
+    CHECK(s->pc == (0x5640u + e) && s->pbr == 0u);
+    G1C(s, s->trace_count - 2u, vector, mode | 0x05u);
+    G1C(s, s->trace_count - 1u, vector + 1u, mode | 0x05u);
+    free(s);
+  }
+}
+
+/* ADR 0003 S13: NMI has priority over an IRQ sampled at the same poll. */
+static void case_cpu_hand_nmi_beats_irq(void) {
+  static const uint8_t code[2] = {0xEAu, 0xEAu};
+  xkq_core_sys *s = g1_new(code, 2u, 0x20u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
+  flat_mem(s)[0xFFEAu] = 0x34u; flat_mem(s)[0xFFEBu] = 0x12u;
+  flat_mem(s)[0xFFEEu] = 0x78u; flat_mem(s)[0xFFEFu] = 0x56u;
+  g1_step(s);
+  xkq_core_sched_irq(s, s->poll_clock);
+  xkq_core_sched_nmi(s, s->poll_clock);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->pc == 0x1234u && s->fault == 0u);
+  free(s);
+}
+
+/* ADR 0003 S13: I at the CLI poll is its old value; the IRQ follows the next instruction. */
+static void case_cpu_hand_irq_masked(void) {
+  static const uint8_t code[3] = {0x58u, 0xEAu, 0xEAu};
+  xkq_core_sys *s = g1_new(code, 3u, 0x24u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
+  flat_mem(s)[0xFFEEu] = 0x78u; flat_mem(s)[0xFFEFu] = 0x56u;
+  g1_step(s);
+  CHECK((s->p & 0x04u) == 0u && s->pc == 0x3001u);
+  xkq_core_sched_irq(s, s->poll_clock);
+  g1_step(s);
+  CHECK(s->pc == 0x3002u && (s->pend & XKQ_PEND_IRQ) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->pc == 0x5678u && s->fault == 0u);
+  free(s);
+}
+
+/* ADR 0003 S13: RTI's restored I value is visible to the next poll. */
+static void case_cpu_hand_rti_new_i(void) {
+  static const uint8_t code[1] = {0x40u};
+  xkq_core_sys *s = g1_new(code, 1u, 0x24u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
+  flat_mem(s)[0x1001u] = 0x20u; flat_mem(s)[0x1002u] = 0x01u;
+  flat_mem(s)[0x1003u] = 0x30u; flat_mem(s)[0x1004u] = 0x00u;
+  flat_mem(s)[0xFFEEu] = 0x78u; flat_mem(s)[0xFFEFu] = 0x56u;
+  xkq_core_sched_irq(s, 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->pc == 0x3001u && (s->p & 0x04u) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->pc == 0x5678u && s->fault == 0u);
+  free(s);
+}
+
+/* ADR 0003 S14 and S13: WAI wakes and vectors an unmasked IRQ asserted at idle-step start. */
+static void case_cpu_hand_wai_wake_i0(void) {
+  static const uint8_t code[2] = {0xCBu, 0xEAu};
+  xkq_core_sys *s = g1_new(code, 2u, 0x20u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
+  flat_mem(s)[0xFFEEu] = 0x78u; flat_mem(s)[0xFFEFu] = 0x56u;
+  g1_step(s);
+  CHECK(s->halt == XKQ_HALT_WAI);
+  xkq_core_sched_irq(s, s->clock);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->halt == XKQ_HALT_RUN && s->pc == 0x5678u && s->fault == 0u);
+  free(s);
+}
+
+/* ADR 0003 S14: STP remains halted until power_on starts the reset sequence. */
+static void case_cpu_hand_stp_until_reset(void) {
+  static const uint8_t code[1] = {0xDBu};
+  xkq_core_sys *s = g1_new(code, 1u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0u, 0u);
+  g1_step(s);
+  CHECK(s->halt == XKQ_HALT_STP);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_HALTED);
+  xkq_core_sys_power_on(s, 0x0123456789abcdefull);
+  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) == 0u);
+  flat_mem(s)[0xFFFCu] = 0x78u; flat_mem(s)[0xFFFDu] = 0x56u;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->halt == XKQ_HALT_RUN && s->pc == 0x5678u);
+  free(s);
+}
+
+/* Table 5-7 group 22h / ADR 0003 S13: IRQ between MVN iterations pushes the opcode PC; RTI resumes it. */
+static void case_cpu_hand_mvn_interrupt_between(void) {
+  static const uint8_t code[3] = {0x54u, 0x7Fu, 0x7Eu};
+  xkq_core_sys *s = g1_new(code, 3u, 0x20u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
+  flat_mem(s)[0x7E0000u] = 0xA5u; flat_mem(s)[0x7E0001u] = 0x5Au;
+  flat_mem(s)[0xFFEEu] = 0x00u; flat_mem(s)[0xFFEFu] = 0x40u;
+  flat_mem(s)[0x4000u] = 0x40u;
+  s->c = 1u;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_CONTINUE);
+  CHECK(s->pc == 0x3000u && s->c == 0u && flat_mem(s)[0x7F0000u] == 0xA5u);
+  xkq_core_sched_irq(s, s->poll_clock);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->pc == 0x4000u && flat_mem(s)[0x0FFEu] == 0x00u && flat_mem(s)[0x0FFDu] == 0x30u);
+  xkq_core_sched_irq(s, ~(uint64_t)0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->pc == 0x3000u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->pc == 0x3003u && s->c == 0xFFFFu && flat_mem(s)[0x7F0001u] == 0x5Au);
+  free(s);
+}
+
+/* Table 5-7 group 22h: MVN uses X width for both indexes but full 16-bit C for termination. */
+static void case_cpu_hand_mvn_x1_wrap(void) {
+  static const uint8_t code[3] = {0x54u, 0x7Fu, 0x7Eu};
+  xkq_core_sys *s = g1_new(code, 3u, 0x30u, 0u, 0x1000u, 0x00FFu, 0x00FFu, 0u, 0u);
+  flat_mem(s)[0x7EFFFFu] = 0xA5u; flat_mem(s)[0x7E0000u] = 0x5Au;
+  s->c = 1u;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_CONTINUE);
+  CHECK(s->x == 0u && s->y == 0u && s->c == 0u && flat_mem(s)[0x7FFFFFu] == 0xA5u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->x == 1u && s->y == 1u && s->c == 0xFFFFu && s->pc == 0x3003u);
+  CHECK(flat_mem(s)[0x7F0000u] == 0x5Au);
+  free(s);
+}
 
 /* ---- group 3 hand cases (plan 02-09; CPU-01, D-19 (3)) ----
  * Addresses and values below follow the bus recipes and 65C816 wrap rules, not a core-produced trace. */
@@ -2466,11 +2646,13 @@ static void case_sched_policy_refused_after_run(void) {
 static void case_sched_poll_sample(void) {
   static const uint8_t code[2] = {0xEAu, 0xEAu};
   xkq_core_sys *s = sched_new(code, 2u);
+  uint64_t mark;
   CHECK(xkq_core_debug_set_regs(s, 0x0100u, 0x01FDu, 0x30u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
   CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
   xkq_core_sched_irq(s, s->poll_clock);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_FAULT);
-  CHECK((s->pend & XKQ_PEND_IRQ) != 0u && s->fault == 1u);
+  mark = s->trace_count;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK((s->pend & XKQ_PEND_IRQ) == 0u && s->fault == 0u && s->trace_count == mark + 7u);
   free(s);
   s = sched_new(code, 2u);
   CHECK(xkq_core_debug_set_regs(s, 0x0100u, 0x01FDu, 0x30u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
@@ -2478,6 +2660,9 @@ static void case_sched_poll_sample(void) {
   xkq_core_sched_irq(s, s->poll_clock + 1u);
   CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
   CHECK((s->pend & XKQ_PEND_IRQ) == 0u && s->fault == 0u && s->pc == 0x0102u);
+  mark = s->trace_count;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK((s->pend & XKQ_PEND_IRQ) == 0u && s->fault == 0u && s->trace_count == mark + 7u);
   free(s);
 }
 
@@ -2565,6 +2750,18 @@ static const case_entry g_cases[] = {
     {"cpu.hand-stack-new-style-below-page", case_cpu_hand_stack_new_style_below_page},
     {"cpu.hand-stack-old-style-wrap", case_cpu_hand_stack_old_style_wrap},
     {"cpu.hand-xba-nz-low", case_cpu_hand_xba_nz_low},
+    {"cpu.hand-cop-vectors", case_cpu_hand_cop_vectors},
+    {"cpu.hand-irq-entry-emulation", case_cpu_hand_irq_entry_emulation},
+    {"cpu.hand-irq-entry-native", case_cpu_hand_irq_entry_native},
+    {"cpu.hand-irq-masked", case_cpu_hand_irq_masked},
+    {"cpu.hand-mvn-interrupt-between", case_cpu_hand_mvn_interrupt_between},
+    {"cpu.hand-mvn-x1-wrap", case_cpu_hand_mvn_x1_wrap},
+    {"cpu.hand-nmi-beats-irq", case_cpu_hand_nmi_beats_irq},
+    {"cpu.hand-nmi-entry-emulation", case_cpu_hand_nmi_entry_emulation},
+    {"cpu.hand-nmi-entry-native", case_cpu_hand_nmi_entry_native},
+    {"cpu.hand-rti-new-i", case_cpu_hand_rti_new_i},
+    {"cpu.hand-stp-until-reset", case_cpu_hand_stp_until_reset},
+    {"cpu.hand-wai-wake-i0", case_cpu_hand_wai_wake_i0},
     {"sched.stall-baseline", case_sched_stall_baseline},
     {"sched.stall-a", case_sched_stall_a},
     {"sched.stall-b", case_sched_stall_b},
