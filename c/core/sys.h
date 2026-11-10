@@ -40,7 +40,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Pins passed to the boundary (D-06). E, M and X are appended by the CPU snapshot in later plans. */
+/* Pins passed to the boundary (D-06). E, M and X are appended by the CPU snapshot (pins_emx), never passed in. */
 #define XKQ_PIN_VDA 1u
 #define XKQ_PIN_VPA 2u
 #define XKQ_PIN_VPB 4u
@@ -78,7 +78,7 @@
 #define XKQ_HOLD_EXT0 4u
 #define XKQ_HOLD_EXT1 5u
 
-/* Status codes of the CPU step (D-14; the step arrives in a later plan). */
+/* Status codes of the CPU step (D-14). */
 #define XKQ_STEP_DONE 0u
 #define XKQ_STEP_CONTINUE 1u
 #define XKQ_STEP_HALTED 2u
@@ -87,6 +87,22 @@
 #define XKQ_WRAM_BYTES 131072u
 #define XKQ_TRACE_RECORDS 32u
 #define XKQ_FLAT_BYTES 16777216u
+
+/* Bytes of the serialized CPU state (xkq_core_cpu_write_state): 14 little-endian u32 fields and 3 u64 fields. */
+#define XKQ_CPU_STATE_BYTES 80u
+
+/* Values of the CPU `halt` field and bits of the `pend` field (D-20). pend bit 3 is reserved for ABORT. */
+#define XKQ_HALT_RUN 0u
+#define XKQ_HALT_WAI 1u
+#define XKQ_HALT_STP 2u
+#define XKQ_PEND_RESET 1u
+#define XKQ_PEND_NMI 2u
+#define XKQ_PEND_IRQ 4u
+
+/* Values of the CPU `fault` field. */
+#define XKQ_FAULT_NONE 0u
+#define XKQ_FAULT_UNIMPLEMENTED 1u
+#define XKQ_FAULT_INVARIANT 2u
 
 /* One trace record (D-12, 24 bytes):
  *   w0 = addr24 | pins8 << 24, pins8 in the vector letter order: bit0 d (VDA), bit1 p (VPA), bit2 v (VPB),
@@ -111,6 +127,10 @@ typedef struct xkq_core_sys {
   uint64_t trace_count; /* records appended since init */
   uint64_t trace_mark;  /* trace_count when the harness last drained */
   uint64_t phase0;      /* power-on phase in master clocks, 0..357367; stored, never added to clock (poweron-v1) */
+  /* CPU interrupt bookkeeping (plan 02-04; D-20): all ones means none, xkq_core_sys_init writes all ones */
+  uint64_t poll_clock;    /* t_start of the last cycle of the latest CPU step */
+  uint64_t nmi_edge_at;   /* clock of the latest NMI edge, or all ones */
+  uint64_t irq_assert_at; /* clock the IRQ line was asserted, or all ones */
   /* modes and bus registers */
   uint32_t flat_mode;   /* 1 only after a successful xkq_core_debug_set_flat */
   uint32_t flat_bytes;  /* 16777216 in flat mode, else 0 */
@@ -132,9 +152,16 @@ typedef struct xkq_core_sys {
   uint32_t pbr; /* program bank */
   uint32_t p;   /* status byte (N V M X D I Z C) */
   uint32_t e;   /* emulation flag, 0 or 1 */
+  /* CPU control state (plan 02-04; D-20) */
+  uint32_t halt;     /* XKQ_HALT_*: 0 run, 1 WAI, 2 STP */
+  uint32_t pend;     /* XKQ_PEND_* bits */
+  uint32_t pins_emx; /* bits 4-6 of the trace pin byte (e, m, x) of the running step; 0 outside a step */
+  uint32_t fault;    /* XKQ_FAULT_*: 0 none, 1 unimplemented opcode, 2 invariant violated */
   uint32_t pad0;
   uint32_t pad1;
   uint32_t pad2;
+  uint32_t pad3;
+  uint32_t pad4;
   xkq_core_trace trace[XKQ_TRACE_RECORDS];
   uint8_t wram[XKQ_WRAM_BYTES];
 } xkq_core_sys;
@@ -179,6 +206,21 @@ uint32_t xkq_core_cpu_opinfo(uint32_t op);
 const char *xkq_core_cpu_mnemonic_name(uint32_t id);
 const char *xkq_core_cpu_mode_name(uint32_t id);
 
+/* The CPU (plan 02-04, CPU-01). One call executes one instruction through the bus boundary. It snapshots
+ * E/M/X before the first cycle (the boundary appends them to every trace pin byte of the step and clears
+ * them when the step returns), returns XKQ_STEP_DONE, XKQ_STEP_CONTINUE (a block move between bytes),
+ * XKQ_STEP_HALTED or XKQ_STEP_FAULT. An opcode this build does not implement performs its opcode fetch,
+ * sets fault = 1 and returns FAULT; a non-zero fault is sticky and returns FAULT with no bus cycle. */
+uint32_t xkq_core_cpu_step(xkq_core_sys *s);
+/* Bitmask of broken CPU invariants (0 = none): 1 E = 1 with M or X clear, 2 E = 1 with the S high byte not $01,
+ * 4 X flag set with an index high byte non-zero, 8 a register out of range. Non-zero also sets fault = 2. */
+uint32_t xkq_core_cpu_invariants(xkq_core_sys *s);
+/* Serialize the CPU fields, little endian, field by field. Returns XKQ_CPU_STATE_BYTES, or 0 when cap is smaller. */
+uint32_t xkq_core_cpu_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap);
+/* Restore them. Returns 0 on success; returns 1 and changes nothing when len is not XKQ_CPU_STATE_BYTES or a
+ * value is out of range. */
+uint32_t xkq_core_cpu_read_state(xkq_core_sys *s, const uint8_t *src, uint32_t len);
+
 /* Debug API (D-03): declared here only, never in xkq.h, never used by the facade, all off in the
  * all-zero state. */
 /* Enable flat mode. Returns 1 and changes nothing when tail_bytes < 16 MiB or a bus cycle already
@@ -188,5 +230,10 @@ uint32_t xkq_core_debug_set_flat(xkq_core_sys *s, uint32_t tail_bytes);
 void xkq_core_debug_set_latch(xkq_core_sys *s, uint32_t owner, uint32_t value);
 /* The harness drained the trace: sets trace_mark = trace_count (the overflow flag stays sticky). */
 void xkq_core_debug_trace_mark(xkq_core_sys *s);
+/* Set the architectural registers exactly as given (no mode normalisation, so a vector's initial state is
+ * reproduced). Returns 1 and changes nothing when a value is out of range (pc, sp, a, x, y, d at most 65535;
+ * p, dbr, pbr at most 255; e 0 or 1); else stores them, clears halt, pend, fault and pins_emx and returns 0. */
+uint32_t xkq_core_debug_set_regs(xkq_core_sys *s, uint32_t pc, uint32_t sp, uint32_t p, uint32_t a, uint32_t x,
+                                 uint32_t y, uint32_t dbr, uint32_t d, uint32_t pbr, uint32_t e);
 
 #endif /* XKQ_SYS_H */

@@ -44,3 +44,4 @@ core-mutants
 power-on-golden
 cpu-tables-repro
 cpu-optable
+cpu-mini-vectors

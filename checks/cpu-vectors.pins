@@ -1,0 +1,11 @@
+# checks/cpu-vectors.pins - pinned counts of the vector sets (plan 02-04; D-21, T-02-15). Never read from a run:
+# each value was derived with the awk command written above it.
+# mini.tests: non-empty lines of fixtures/cpu/mini-vectors.jsonl
+#   awk 'NF { n++ } END { print n }' fixtures/cpu/mini-vectors.jsonl
+mini.tests=4
+# mini.wildcards: cycles whose expected value is null (each asserted as NOMEM, never skipped), placeholders excluded
+#   awk '{ n += gsub(/[0-9], null, "/, "&") } END { print n }' fixtures/cpu/mini-vectors.jsonl
+mini.wildcards=4
+# mini.placeholders: WAI/STP placeholder cycles [null, null, "--------"]
+#   awk '{ n += gsub(/\[null, null, "--------"\]/, "&") } END { print n + 0 }' fixtures/cpu/mini-vectors.jsonl
+mini.placeholders=0
