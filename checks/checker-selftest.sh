@@ -178,6 +178,33 @@ begin_case empty-lane
 add_row later 30 - "$NOCTL" - planned
 run_case empty-lane 3 "$(rec_tok E_MISSING lane=required)"
 
+# CR-01: --out wipes only a directory this command created (sentinel) or an empty one.
+begin_case out-foreign-dir
+script ok 'exit 0'
+add_row a 30 "$(cc ok)" "$NOCTL" -
+mkdir -p "$D/out/sub"; echo precious > "$D/out/precious.txt"; echo nested > "$D/out/sub/n.txt"
+run_case out-foreign-dir 2 '^ENV: refusing to wipe .*not empty and not created by scripts/check\.sh'
+KEPT=missing
+[ "$(cat "$D/out/precious.txt" 2>/dev/null)" = precious ] && [ -f "$D/out/sub/n.txt" ] && KEPT=intact
+verdict out-foreign-dir-kept 0 '^intact$' 0 "$KEPT"
+printf '%s\n' "$OUT_LAST" | grep -q '^check run=' && KEPT=ran   # the refusal must come before any row runs
+verdict out-foreign-dir-no-run 0 '^intact$' 0 "$KEPT"
+
+begin_case out-empty-dir
+script ok 'exit 0'
+add_row a 30 "$(cc ok)" "$NOCTL" -
+mkdir -p "$D/out"
+run_case out-empty-dir 0 '^CHECK RESULT: PASS \(1/1 required'
+
+begin_case out-rerun
+script ok 'exit 0'
+add_row a 30 "$(cc ok)" "$NOCTL" -
+run_case out-rerun-first 0 '^CHECK RESULT: PASS \(1/1 required'
+echo stale > "$D/out/stale.txt"
+run_case out-rerun-second 0 '^CHECK RESULT: PASS \(1/1 required'
+verdict out-rerun-wiped 0 '^0$' 0 "$(ls "$D/out/stale.txt" 2>/dev/null | wc -l | tr -d ' ')"
+verdict out-rerun-sentinel 0 '^\.xkq-check-out$' 0 "$(ls -A "$D/out" | grep '^\.')"
+
 [ "$BAD" = 0 ] && { echo "checker-selftest: all cases ok"; exit 0; }
 echo "FAIL-REASON: selftest.case-mismatch"
 exit 1
