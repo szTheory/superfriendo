@@ -1,0 +1,17 @@
+id=cpu-65816-001
+status=current
+profile=cpu-65816-flat
+rung=L1
+statement=the 65C816 core matches a pinned 3060-test sample of the SingleStepTests 65816 vectors on a flat 16 MB bus: final registers, final memory and every bus cycle of each instruction
+evidence=cpu-vectors-sample
+evidence=cpu-vectors-controls
+evidence=core-mutants
+not_tested=SNES bus timing: vectors assume one flat 16 MB address space with no speed classes, refresh, DMA or wait states; only cycle counts, kinds and addresses are compared, with per-access cost only as the flat 6/8 model
+not_tested=open bus and unmapped reads: a null vector value means no memory activity, not open-bus data
+not_tested=independence: the repository does not state how vectors were generated; they come from one author's emulator model, not hardware captures, corrected as recently as 2026-10-15, so a match is agreement with that model only
+not_tested=cases outside the sample: the full set runs only in the scheduled lane and is not cited
+not_tested=interrupt, reset and ABORT sequencing and WAI/STP halt and wake: absent from the vectors; hand-derived L0 cases only
+not_tested=direct-page pointer wrap at offset $FF in emulation mode, bank-edge addresses and zero 16-bit results: statistically absent from the vectors
+not_tested=decimal mode on invalid BCD digits beyond the vector authors' model
+not_tested=any hardware behaviour; no hardware profile is confirmed
+reviewed=2026-11-10

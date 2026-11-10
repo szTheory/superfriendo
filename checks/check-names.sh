@@ -78,7 +78,7 @@ case "$P" in
   [a-z][a-z][a-z]|[a-z][a-z][a-z][a-z]) ;;
   *) add docs/identifiers.tsv names.registry "prefix '$P' is not 3 or 4 lower-case ASCII letters"; P="" ;;
 esac
-KINDS="prefix macro_prefix header_path lib_name cmake_package consumer_binary runner_binary content_magic recording_magic_line recording_ext save_magic save_ext digest_domain_progress digest_domain_video digest_domain_audio identity_format machine_profile_id claim_profile_id"
+KINDS="prefix macro_prefix header_path lib_name cmake_package consumer_binary runner_binary content_magic recording_magic_line recording_ext save_magic save_ext digest_domain_progress digest_domain_video digest_domain_audio identity_format machine_profile_id claim_profile_id component_profile_id"
 for k in $KINDS; do
   n=$(awk -F'\t' -v k="$k" '$1 == k' "$REG" | wc -l | tr -d ' ')
   [ "$n" = 1 ] || add docs/identifiers.tsv names.registry "kind $k appears $n times, expected once"
