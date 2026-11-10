@@ -1252,7 +1252,10 @@ static void case_cpu_hand_pins_pre_instruction(void) {
  * generated tables or address helpers. It shares a source with the executor (the transcriber of the table and
  * the author of the executor are the same), so agreement shows the executor follows the table, not that the table
  * is right. It counts records and pins only: it does not look at addresses, values or the clock. Conditions it
- * evaluates: - m16 x16 dl e0 e1; later CPU plans extend rs_cond when px and taken arrive with their modes. */
+ * evaluates: - m16 x16 dl px e0 e1; later CPU plans extend rs_cond when taken arrives with its mode. In a mixed
+ * read/write group (rows noted rwb=1/0) the recorded direction is r and a class W opcode writes at those cycles, so
+ * the oracle flips bit 3 there. px is derived from the opcode's mode and the operand bytes the harness placed (the
+ * program bytes at $3001 and $3002, with the whole of bank 0 zeroed so that every direct pointer reads as 0). */
 
 #define RS_MAX_ROWS 400u
 #define RS_STATES 16u
@@ -1262,6 +1265,7 @@ typedef struct rs_row {
   uint32_t seq;
   uint32_t bits; /* pin byte bits: d 1, p 2, v 4, write 8, l 128 */
   char cond[16];
+  uint32_t rwb10; /* the row's note is rwb=1/0 */
 } rs_row;
 
 static rs_row g_rs_rows[RS_MAX_ROWS];
@@ -1305,7 +1309,7 @@ static uint32_t rs_pins(const char *pins) {
 }
 
 /* Does the recipe row's condition hold in the state? width is the opcode's width column ('m', 'x' or '-'). */
-static int rs_cond(const char *cond, uint32_t e, uint32_t m, uint32_t x, uint32_t dl, char width) {
+static int rs_cond(const char *cond, uint32_t e, uint32_t m, uint32_t x, uint32_t dl, uint32_t px, char width) {
   if (strcmp(cond, "-") == 0) return 1;
   if (strcmp(cond, "m16") == 0) {
     if (width == 'm') return m == 0u;
@@ -1314,6 +1318,7 @@ static int rs_cond(const char *cond, uint32_t e, uint32_t m, uint32_t x, uint32_
   }
   if (strcmp(cond, "x16") == 0) return x == 0u;
   if (strcmp(cond, "dl") == 0) return dl != 0u;
+  if (strcmp(cond, "px") == 0) return px != 0u;
   if (strcmp(cond, "e0") == 0) return e == 0u;
   if (strcmp(cond, "e1") == 0) return e == 1u;
   case_failf("the recipe-shape oracle does not evaluate condition '%s' yet", cond);
@@ -1325,6 +1330,8 @@ static void case_cpu_recipe_shape(void) {
   static char ibuf[4096];
   static char ogroup[256][8];
   static char owidth[256];
+  static char oclass[256];
+  static char omode[256][8];
   static uint8_t oseen[256];
   uint8_t impl[256];
   uint32_t impl_n = 0u;
@@ -1367,6 +1374,9 @@ static void case_cpu_recipe_shape(void) {
     CHECK(op < 256u && strlen(f[3]) < 8u);
     snprintf(ogroup[op], sizeof ogroup[op], "%s", f[3]);
     owidth[op] = f[6][0];
+    oclass[op] = f[7][0];
+    CHECK(strlen(f[2]) < 8u);
+    snprintf(omode[op], sizeof omode[op], "%s", f[2]);
     oseen[op] = 1u;
   }
 
@@ -1383,6 +1393,7 @@ static void case_cpu_recipe_shape(void) {
     snprintf(g_rs_rows[row_n].group, sizeof g_rs_rows[row_n].group, "%s", f[0]);
     g_rs_rows[row_n].seq = (uint32_t)strtoul(f[1], NULL, 10);
     g_rs_rows[row_n].bits = rs_pins(f[2]);
+    g_rs_rows[row_n].rwb10 = strcmp(f[6], "rwb=1/0") == 0 ? 1u : 0u;
     snprintf(g_rs_rows[row_n].cond, sizeof g_rs_rows[row_n].cond, "%s", f[5]);
     CHECK(g_rs_rows[row_n].seq >= 1u && g_rs_rows[row_n].seq <= 31u);
     row_n++;
@@ -1406,6 +1417,9 @@ static void case_cpu_recipe_shape(void) {
       uint32_t xr;
       uint32_t yr;
       uint32_t want_n = 0u;
+      uint32_t px = 0u;
+      uint32_t base16 = 0u;
+      uint32_t idx = 0u;
       uint32_t want[32];
       uint32_t seq;
       uint32_t got_n;
@@ -1426,6 +1440,13 @@ static void case_cpu_recipe_shape(void) {
         xr &= 0xFFu;
         yr &= 0xFFu;
       }
+      /* the page-crossing condition of the indexed read modes, from the operand the harness places below: a,x and
+       * a,y add the register to the absolute operand (byte at $3001, high byte 0), (d),y adds Y to a zero pointer */
+      if (strcmp(omode[op], "a,x") == 0 || strcmp(omode[op], "a,y") == 0 || strcmp(omode[op], "(d),y") == 0) {
+        idx = strcmp(omode[op], "a,x") == 0 ? xr : yr;
+        base16 = strcmp(omode[op], "(d),y") == 0 ? 0u : (uint32_t)(lcg >> 56) & 0xFFu;
+        px = (((base16 + idx) ^ base16) & 0x1FF00u) != 0u ? 1u : 0u;
+      }
       /* the expected cycles: for each seq, present when at least one of its rows applies; two applicable rows
        * of one seq must give the same pin byte */
       for (seq = 1u; seq <= 31u; seq++) {
@@ -1433,14 +1454,16 @@ static void case_cpu_recipe_shape(void) {
         uint32_t bits = 0u;
         for (k = 0u; k < row_n; k++) {
           if (g_rs_rows[k].seq != seq || strcmp(g_rs_rows[k].group, g) != 0) continue;
-          if (!rs_cond(g_rs_rows[k].cond, e, m, x, dl, owidth[op])) continue;
+          if (!rs_cond(g_rs_rows[k].cond, e, m, x, dl, px, owidth[op])) continue;
           if (have && bits != g_rs_rows[k].bits) case_failf("group %s seq %u: two applicable rows disagree", g, (unsigned)seq);
           have = 1;
           bits = g_rs_rows[k].bits;
+          if (g_rs_rows[k].rwb10 != 0u && oclass[op] == 'W') bits |= 8u;
         }
         if (have) want[want_n++] = bits;
       }
       CHECK(want_n >= 1u);
+      for (k = 0u; k < 0x10000u; k++) flat_mem(s)[k] = 0u; /* bank 0 zero: every direct pointer reads as 0 */
       flat_mem(s)[0x3000] = (uint8_t)op;
       flat_mem(s)[0x3001] = (uint8_t)(lcg >> 56);
       CHECK(xkq_core_debug_set_regs(s, 0x3000u, sp, p, 0xABCDu, xr, yr, 0x12u, d, 0x00u, e) == 0u);
