@@ -18,7 +18,7 @@ over-claim that stays forbidden at it.
 
 | Rung | Name | Admissible evidence | Forbidden over-claim |
 |------|------|---------------------|----------------------|
-| L0 | diagnostic | The harness detects its own planted failures, and one recording and seed on a named profile give the same outputs on repeat runs. | Anything about hardware, a CPU, a bus, a picture unit or a sound unit. |
+| L0 | diagnostic | The harness detects its own planted failures, and one recording and seed on a named profile give the same outputs on repeat runs; the core's model contracts match their own hand-derived expectations and mutants. | Anything about hardware, or about the behaviour of a real CPU, bus, picture unit or sound unit; an L0 claim about the core's own model contracts names them as a model (for example "the model bus contract"). |
 | L1 | vectors | Agreement with the vector authors' model on the stated cases. | Timing, bus behaviour or hardware behaviour beyond the stated cases. |
 | L2 | suite | Program-visible results of a named test suite. | Anything that is not a program-visible result of that suite. |
 | L3 | register-rom | Only the quirk named in an authored note, shown by a ROM with a mechanical pass criterion. | A ROM with no mechanical criterion is an observation, not evidence; no wider quirk coverage. |
@@ -37,9 +37,10 @@ checker requires all of the following, and prints a `claim.*` reason token when 
 3. The claim `rung` equals the highest rung among its cited checks, and at least one cited
    check sits at that rung (`claim.rung-mismatch`). A rung above the evidence is inflation.
 4. A claim citing both an L2 and an L3 check is refused (`claim.rung-unordered`).
-5. The `profile` is `diagnostic-only` and the rung is L0, or `profiles/ID.profile` exists
-   with `owner_confirmed=G4:YYYY-MM-DD` (`claim.profile-unconfirmed`). No such profile file
-   can exist in Phase 1.
+5. The `profile` is `diagnostic-only` and the rung is L0; or `profiles/ID.profile` has
+   `status=component-only` (a component claim naming no console, region or cartridge) and
+   the rung is L0 or L1; or `profiles/ID.profile` has `owner_confirmed=G4:YYYY-MM-DD`
+   (`claim.profile-unconfirmed`).
 6. At least one `evidence=` line (`claim.no-evidence`) and at least one specific
    `not_tested=` line (`claim.not-tested-empty`); every required key is present
    (`claim.missing-key`).

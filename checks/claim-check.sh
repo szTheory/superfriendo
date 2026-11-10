@@ -16,7 +16,7 @@
 #   every cited check has a PASS record in this run's results           claim.evidence-not-passed
 #   rung equals the highest cited rung, one cited check sits there      claim.rung-mismatch
 #   a claim citing both an L2 and an L3 check (unordered)               claim.rung-unordered
-#   profile diagnostic-only only at L0; else profiles/ID.profile with owner_confirmed=G4:YYYY-MM-DD
+#   profile diagnostic-only only at L0; component-only profile at L0/L1; else owner_confirmed=G4:YYYY-MM-DD
 #                                                                       claim.profile-unconfirmed
 #   structure problems (unknown key, repeated scalar key, bad rung/status/date, statement over 200 bytes
 #   or not ASCII, id not equal to the file name, empty file, no current claim)
@@ -32,7 +32,7 @@
 # Output: `CLAIM id rung=Lk profile=P not_tested=N` per valid claim, findings `PATH TOKEN DETAIL`
 # (all sorted under LC_ALL=C), `SWEEP NAME rejected TOKEN` lines (main mode), then on failure
 # `FAIL-REASON: TOKEN` (first sorted finding). Exit 0 clean, 1 findings, 2 environment.
-# The sweep builds seven bad claims at run time from the LIVE claim (no committed bad claim file) in a
+# The sweep builds bad claims at run time from the named L0 claim (no committed bad claim file) in a
 # synthetic world: an inventory with one check at each of L0..L3 plus the live claim's evidence ids at L0,
 # and results where all of them passed. Each must fail with exactly its declared token.
 set -u
@@ -77,6 +77,15 @@ function profile_confirmed(p,    path, line, ok, rc) {
   ok = 0
   while ((rc = (getline line < path)) > 0) {
     if (line ~ /^owner_confirmed=G4:[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) ok = 1
+  }
+  if (rc >= 0) close(path)
+  return ok
+}
+function profile_component_only(p,    path, line, ok, rc) {
+  path = PROFDIR "/" p ".profile"
+  ok = 0
+  while ((rc = (getline line < path)) > 0) {
+    if (line == "status=component-only") ok = 1
   }
   if (rc >= 0) close(path)
   return ok
@@ -132,6 +141,8 @@ function finish(    k, i, e, known, maxr, has2, has3, rungok, mism, nvalid, r) {
   if ("profile" in seen && val_profile ~ /^[a-z0-9][a-z0-9-]*$/) {
     if (val_profile == "diagnostic-only") {
       if (rungok && !mism && val_rung != "L0") emit("claim.profile-unconfirmed", "diagnostic-only allows rung L0 only")
+    } else if (profile_component_only(val_profile)) {
+      if (rungok && !mism && val_rung !~ /^L[01]$/) emit("claim.profile-unconfirmed", "component-only profiles allow rung L0 or L1 only")
     } else if (!profile_confirmed(val_profile)) {
       emit("claim.profile-unconfirmed", "profile " val_profile " has no profile file with owner_confirmed=G4:YYYY-MM-DD")
     }
@@ -269,10 +280,8 @@ real_fail=0
 # sweep (only when the real claims are sound, so the base claim is valid)
 sweep_fail=0
 if [ "$real_fail" = 0 ]; then
-  base=""
-  for f in "$CLAIMS_DIR"/*.claim; do
-    if grep -q '^status=current$' "$f" 2>/dev/null; then base=$f; break; fi
-  done
+  base=$CLAIMS_DIR/l0-harness-001.claim
+  [ -f "$base" ] || { echo "ENV: $CLAIMS_DIR/l0-harness-001.claim is missing" >&2; exit 2; }
   S="$T/sweep"
   mkdir -p "$S" || exit 2
   # synthetic inventory: one check at each of L0..L3, plus the live claim's evidence ids at L0
@@ -284,6 +293,7 @@ if [ "$real_fail" = 0 ]; then
     printf 'syn-l1\trequired\tL1\t-\t1\t-\t-\tsynthetic\n'
     printf 'syn-l2\trequired\tL2\t-\t1\t-\t-\tsynthetic\n'
     printf 'syn-l3\trequired\tL3\t-\t1\t-\t-\tsynthetic\n'
+    printf 'syn-earlier\trequired\tL0\t-\t1\t-\t-\tsynthetic\n'
   } > "$S/inventory.tsv"
   awk -F'\t' 'NR > 1 { printf "sweep\t%s\tPASS\t0\t-\t0\t0\tPASS\n", $1 }' "$S/inventory.tsv" > "$S/results.tsv"
   mkdir -p "$S/profiles"
@@ -292,6 +302,18 @@ if [ "$real_fail" = 0 ]; then
     local name=$1 want=$2 prog=$3 d="$S/case-$1" got
     mkdir -p "$d/claims" || exit 2
     awk "$prog" "$base" > "$d/claims/l0-harness-001.claim"
+    if [ "$name" = earlier-sorting-claim ]; then
+      cat > "$d/claims/aa-extra-001.claim" <<'CLAIM'
+id=aa-extra-001
+status=current
+profile=diagnostic-only
+rung=L0
+statement=the synthetic claim reports one passing evidence row
+evidence=syn-earlier
+not_tested=synthetic only
+reviewed=2026-11-10
+CLAIM
+    fi
     run_check "$d/claims" "$S/inventory.tsv" "$S/results.tsv" "$S/profiles" "$d/out"
     got=$(token_set "$d/out.f")
     if [ -z "$got" ]; then
@@ -309,6 +331,10 @@ if [ "$real_fail" = 0 ]; then
   sweep_case rung-unordered claim.rung-unordered '/^evidence=/ { if (!d) { print "evidence=syn-l2"; print "evidence=syn-l3"; d = 1 } next } /^rung=/ { print "rung=L3"; next } { print }'
   sweep_case no-evidence claim.no-evidence '/^evidence=/ { next } { print }'
   sweep_case unconfirmed-profile claim.profile-unconfirmed '/^profile=/ { print "profile=ntsc-lorom"; next } { print }'
+  sweep_case earlier-sorting-claim claim.missing-key '/^rung=/ { next } { print }'
+  printf 'id=component-sweep\nstatus=component-only\nowner_confirmed=no\n' > "$S/profiles/component-sweep.profile"
+  sweep_case component-l2-rejected claim.profile-unconfirmed '/^profile=/ { print "profile=component-sweep"; next } /^rung=/ { print "rung=L2"; next } /^evidence=/ { if (!d) { print "evidence=syn-l2"; d = 1 } next } { print }'
+  sweep_case component-profile-missing claim.profile-unconfirmed '/^profile=/ { print "profile=missing-component"; next } { print }'
 fi
 
 if [ "$real_fail" = 1 ]; then
