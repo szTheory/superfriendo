@@ -31,14 +31,32 @@
 #   cpu.pins-snapshot does not (its records are taken inside the steps, and the setter clears the snapshot between steps).
 # cpu-silent-unimplemented: an unimplemented opcode still returns FAULT but leaves fault at 0 (a later step could then run on).
 #   Derived by hand: only cpu.unimplemented-fault uses an unimplemented opcode.
+# Plan 02-12 re-derivation (D-25, T-02-42): the nine cpu.hand-* cases added there and the amended debug.hooks-off were checked
+#   against every row by hand, from what each case asserts, before core-mutants ran:
+#   bus-double-charge: unchanged. No new case asserts a clock, a t_start, a cost or a stall (they assert trace_count, w0, w1 values,
+#     registers and P), and no value depends on the clock.
+#   bus-ignore-hold, bus-hold-changes-latch: unchanged. No new case sets a hold.
+#   bus-alias-ppu1-cpu: unchanged. No new case merges with source PPU1 (the reset vector rows are undriven with source CPU).
+#   bus-driven-ff-unmapped: gains cpu.hand-reset-reads-not-writes (the two vector cycles at $00FFFC/$00FFFD must show driven 0 in the
+#     trace word) and cpu.hand-reset-registers (PC must equal the open-bus byte, the last stack byte read, in both halves; a driven $FF
+#     row returns 0 for both). cpu.hand-reset-vector, the flag, XCE, REP and SEP cases run in flat mode, which never reaches the row.
+#   poweron-skip-wram-byte: unchanged. The reset cases compare WRAM before and after one step (both folds see the same skipped byte)
+#     and only read bytes below $0200; only power.ref-crosscheck compares every byte with the reference.
+#   bus-drop-emx: gains cpu.hand-reset-reads-not-writes (it asserts the full w0 of the two vector cycles, $75 in the top byte, which
+#     carries E/M/X; found on re-reading the case text after the strengthened vector assertion was added), cpu.hand-reset-vector ($73/$70/$71/$75 top bytes), cpu.hand-xce-to-native ($7 nibble), cpu.hand-xce-to-emulation
+#     ($6 nibble of its second run; its first run expects $0 and would not see the mutant) and cpu.hand-pins-pre-instruction.
+#     The flag, SEP, REP and reset-register cases do not assert the pin byte beyond the write bit.
+#   cpu-emx-leak: gains cpu.hand-reset-registers (pins_emx must be 0 after the reset step). The other new cases do not read pins_emx.
+#   cpu-silent-unimplemented: unchanged. No new case executes an unimplemented opcode.
+#   none: unchanged.
 id	file	old	new	expect
 bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect
 bus-alias-ppu1-cpu	c/core/bus.inc	  if (src == XKQ_SRC_PPU1) return s->latch_ppu1 & 0xFFu;	  if (src == XKQ_SRC_PPU1) return s->latch_cpu & 0xFFu;	core=bus.merge
-bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table
+bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table,cpu.hand-reset-reads-not-writes,cpu.hand-reset-registers
 bus-hold-changes-latch	c/core/bus.inc	    s->hold_owner = owner;	    s->hold_owner = owner; s->latch_cpu = owner;	core=bus.hold-no-latch-effect
 poweron-skip-wram-byte	c/core/power_on.inc	  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {	  for (i = 0u; i < XKQ_WRAM_BYTES - 1u; i++) {	core=power.ref-crosscheck
-bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.pins-snapshot,cpu.unimplemented-fault
-cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snapshot(s);  return status;	core=bus.trace-record,cpu.unimplemented-fault
+bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-pins-pre-instruction,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot,cpu.unimplemented-fault
+cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snapshot(s);  return status;	core=bus.trace-record,cpu.hand-reset-registers,cpu.unimplemented-fault
 cpu-silent-unimplemented	c/core/cpu_exec.inc	      s->fault = XKQ_FAULT_UNIMPLEMENTED;	      s->fault = 0u;	core=cpu.unimplemented-fault
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-

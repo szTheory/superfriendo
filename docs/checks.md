@@ -373,7 +373,8 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   (`docs/decisions/G3-ssts65816.md`, a record of that reply; every G3-dependent task starts with
   `scripts/g3-precondition.sh`) and is bound in the ledger by `ssts65816-sample` and `ssts65816-manifest` (D-23).
   Pins: `sample.tests`, `sample.wildcards`, `sample.placeholders` in `checks/cpu-vectors.pins` and
-  `pinned.sample.unimplemented` in `checks/cpu-implemented.txt` (3,060 minus 12 tests each for opcodes `EA` and `42`).
+  `pinned.sample.unimplemented` in `checks/cpu-implemented.txt` (3,060 minus 12 tests each for the 12 listed opcodes = 2,916; the
+  mini set pins 14 = 24 minus the 10 mini vectors of the 12 listed opcodes).
   The control adds 1 modulo 65536 to the final `a` of the first test whose opcode is listed in the ratchet and must
   fail with `cpu.vector-mismatch`. The vectors prove instruction semantics on a flat 16 MB bus only: not SNES bus
   timing, open bus, interrupts or WAI/STP, and they are one author's emulator model rather than hardware captures.
@@ -406,6 +407,23 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 - Purity timeouts: with `c/core/sys.c` in the unity root `core-purity-mutations` compiles it once per plant; its
   measured time stays below half of its `timeout_s` (see the duration log for the lane totals), so no timeout was
   raised in plan 02-01.
+
+### Reset sequence and the first mode and flag instructions (plan 02-12)
+
+- `xkq_core_sys_power_on` sets `pend` bit 0 (the reset request: power-on state, not a debug hook; `xkq_core_debug_set_regs`
+  clears it, so no vector runs a reset). The first `xkq_core_cpu_step` then runs the reset group of `docs/cpu/recipes.tsv`
+  (group 22a in emulation mode, 7 cycles): two internal reads at PBR:PC, three stack cycles that are reads (datasheet note 10,
+  no write record, WRAM unchanged), and the vector bytes at `$00FFFC` and `$00FFFD` with VPB. Registers: D = DBR = PBR = 0,
+  E = 1, M = X = 1, I = 1, D flag 0, index high bytes 0, S = `$0100 | ((SL - 3) & $FF)`; it also clears WAI/STP and its own
+  request bit. Core-tests cases: `cpu.hand-reset-reads-not-writes`, `cpu.hand-reset-vector`, `cpu.hand-reset-registers`.
+- Implemented in the same plan: `CLC SEC CLI SEI CLV CLD SED REP SEP XCE` (opcodes `18 38 58 78 B8 D8 F8 C2 E2 FB`), with the mode
+  rules (E = 1 forces M = X = 1; X = 1 zeroes the index high bytes and a later REP does not restore them; XCE to E = 1 forces
+  SH = `$01`). The ratchet lists 12 opcodes; pins `pinned.mini.unimplemented=14`, `pinned.sample.unimplemented=2916`. Cases:
+  `cpu.hand-flag-ops`, `cpu.hand-xce-to-emulation`, `cpu.hand-xce-to-native`, `cpu.hand-sep-x-clears-high`,
+  `cpu.hand-rep-emulation-mx-stay`, `cpu.hand-pins-pre-instruction`; `debug.hooks-off` now expects `pend == 1` after power-on.
+- `checks/mutants.tsv` carries a hand re-derivation of every existing row against these cases (the comment block above its header).
+- Codegen note: two adjacent masks of `s->x` and `s->y` were vectorised by the x86_64 compile into an SSE move that
+  `core-purity` rejects as scalar floating point; the mode rule writes them as separate conditional stores.
 
 ### Lane budget
 
@@ -440,3 +458,4 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | 02-03 | 2026-11-10 | 31/31 | 104.25 | 11.49 | loaded | 205 | checker-selftest 23s, identity-determinism 17s, core-purity-mutations 10s, check-rights 9s, consumer-ctest 5s |
 | 02-04 | 2026-11-10 | 32/32 | 86.43 | 5.71 | idle | 130 | checker-selftest 20s, identity-determinism 13s, core-purity-mutations 8s, check-rights 7s, consumer-ctest 5s |
 | 02-06 | 2026-11-10 | 33/33 | 99.13 | 7.78 | idle | 135 | checker-selftest 23s, identity-determinism 14s, core-purity-mutations 9s, check-rights 8s, check-ledger 5s |
+| 02-12 | 2026-11-10 | 33/33 | 123.19 | 9.51 | loaded | 220 | checker-selftest 28s, identity-determinism 17s, check-rights 12s, core-purity-mutations 11s, check-ledger 7s |
