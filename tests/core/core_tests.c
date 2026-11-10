@@ -1523,6 +1523,176 @@ static void g1_step(xkq_core_sys *s) {
     CHECK(((s)->trace[(k)].w0 >> 24) == (uint32_t)(pins));             \
   } while (0)
 
+/* ---- group 3 hand cases (plan 02-09; CPU-01, D-19 (3)) ----
+ * Addresses and values below follow the bus recipes and 65C816 wrap rules, not a core-produced trace. */
+
+static void case_cpu_hand_stack_old_style_wrap(void) {
+  static const uint8_t code[1] = {0x48u}; /* PHA */
+  xkq_core_sys *s = g1_new(code, 1u, 0x34u, 1u, 0x0100u, 0u, 0u, 0u, 0u);
+  g1_step(s);
+  /* Old-style E=1 push addresses page 1 at $0100, then wraps S to $01FF. */
+  CHECK(s->s == 0x01FFu && flat_mem(s)[0x0100u] == 0xCDu);
+  CHECK(s->trace_count == 3u);
+  G1C(s, 2u, 0x000100u, 0x79u);
+  free(s);
+}
+
+static void case_cpu_hand_stack_new_style_below_page(void) {
+  static const uint8_t pea[3] = {0xF4u, 0x34u, 0x12u};
+  static const uint8_t phd[1] = {0x0Bu};
+  xkq_core_sys *s = g1_new(pea, 3u, 0x34u, 1u, 0x0100u, 0u, 0u, 0u, 0u);
+  g1_step(s);
+  /* New-style PEA uses S=$0100 then $00FF; S=$00FE is restored to $01FE at the E=1 boundary. */
+  CHECK(s->s == 0x01FEu && flat_mem(s)[0x0100u] == 0x12u && flat_mem(s)[0x00FFu] == 0x34u);
+  CHECK(s->trace_count == 5u);
+  G1C(s, 3u, 0x000100u, 0x79u);
+  G1C(s, 4u, 0x0000FFu, 0x79u);
+  free(s);
+
+  s = g1_new(phd, 1u, 0x34u, 1u, 0x0100u, 0u, 0u, 0u, 0x5678u);
+  g1_step(s);
+  /* PHD is also new-style and pushes the high byte first. */
+  CHECK(s->s == 0x01FEu && flat_mem(s)[0x0100u] == 0x56u && flat_mem(s)[0x00FFu] == 0x78u);
+  CHECK(s->trace_count == 4u);
+  G1C(s, 2u, 0x000100u, 0x79u);
+  G1C(s, 3u, 0x0000FFu, 0x79u);
+  free(s);
+}
+
+static void case_cpu_hand_jsl_e1(void) {
+  static const uint8_t code[4] = {0x22u, 0xCDu, 0xABu, 0x55u};
+  xkq_core_sys *s = new_flat();
+  flat_mem(s)[0x021234u] = code[0];
+  flat_mem(s)[0x021235u] = code[1];
+  flat_mem(s)[0x021236u] = code[2];
+  flat_mem(s)[0x021237u] = code[3];
+  CHECK(xkq_core_debug_set_regs(s, 0x1234u, 0x0101u, 0x34u, 0xABCDu, 0u, 0u, 0u, 0u, 0x02u, 1u) == 0u);
+  g1_step(s);
+  /* JSL pushes PBR=$02, then PC+3=$1237 high-first across $0100->$00FF. */
+  CHECK(s->pbr == 0x55u && s->pc == 0xABCDu && s->s == 0x01FEu);
+  CHECK(flat_mem(s)[0x0101u] == 0x02u && flat_mem(s)[0x0100u] == 0x12u && flat_mem(s)[0x00FFu] == 0x37u);
+  CHECK(s->trace_count == 8u);
+  G1C(s, 3u, 0x000101u, 0x79u);
+  G1C(s, 4u, 0x000101u, 0x70u);
+  G1C(s, 5u, 0x021237u, 0x72u);
+  G1C(s, 6u, 0x000100u, 0x79u);
+  G1C(s, 7u, 0x0000FFu, 0x79u);
+  free(s);
+}
+
+static void case_cpu_hand_branch_taken_px_e1(void) {
+  static const uint8_t code[2] = {0xD0u, 0xFEu}; /* BNE -2 */
+  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0u, 0u);
+  flat_mem(s)[0x30FEu] = code[0];
+  flat_mem(s)[0x30FFu] = code[1];
+  CHECK(xkq_core_debug_set_regs(s, 0x30FEu, 0x01FDu, 0x34u, 0xABCDu, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  g1_step(s);
+  /* From $30FE, PC+2=$3100 and displacement -2 returns to $30FE: E=1 page cross is 4 cycles. */
+  CHECK(s->pc == 0x30FEu && s->trace_count == 4u);
+  G1C(s, 2u, 0x003100u, 0x70u);
+  G1C(s, 3u, 0x003100u, 0x70u);
+  free(s);
+
+  s = g1_new(code, 2u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  flat_mem(s)[0x30FEu] = code[0];
+  flat_mem(s)[0x30FFu] = code[1];
+  CHECK(xkq_core_debug_set_regs(s, 0x30FEu, 0x1FFFu, 0x00u, 0xABCDu, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  g1_step(s);
+  /* Native mode has no emulation page-cross cycle: taken branch is 3 cycles. */
+  CHECK(s->pc == 0x30FEu && s->trace_count == 3u);
+  free(s);
+
+  s = g1_new(code, 2u, 0x02u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  flat_mem(s)[0x30FEu] = code[0];
+  flat_mem(s)[0x30FFu] = code[1];
+  CHECK(xkq_core_debug_set_regs(s, 0x30FEu, 0x1FFFu, 0x02u, 0xABCDu, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  g1_step(s);
+  /* Z=1 makes BNE not taken: it stops at PC+2 with only opcode and offset cycles. */
+  CHECK(s->pc == 0x3100u && s->trace_count == 2u);
+  free(s);
+}
+
+static void case_cpu_hand_jmp_ind_bank0(void) {
+  static const uint8_t code[3] = {0x6Cu, 0x34u, 0x12u}; /* JMP ($1234) */
+  xkq_core_sys *s = new_flat();
+  flat_mem(s)[0x123000u] = code[0];
+  flat_mem(s)[0x123001u] = code[1];
+  flat_mem(s)[0x123002u] = code[2];
+  flat_mem(s)[0x001234u] = 0x78u;
+  flat_mem(s)[0x001235u] = 0x56u;
+  flat_mem(s)[0x121234u] = 0xAAu; /* decoys prove the pointer is read from bank 0 */
+  flat_mem(s)[0x121235u] = 0xBBu;
+  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x00u, 0xABCDu, 0u, 0u, 0u, 0u, 0x12u, 0u) == 0u);
+  g1_step(s);
+  CHECK(s->pc == 0x5678u && s->pbr == 0x12u && s->trace_count == 5u);
+  G1C(s, 3u, 0x001234u, 0x01u);
+  G1C(s, 4u, 0x001235u, 0x01u);
+  free(s);
+}
+
+static void case_cpu_hand_jmp_ind_x_pbr(void) {
+  static const uint8_t code[3] = {0x7Cu, 0x34u, 0x12u}; /* JMP ($1234,X) */
+  xkq_core_sys *s = new_flat();
+  flat_mem(s)[0x123000u] = code[0];
+  flat_mem(s)[0x123001u] = code[1];
+  flat_mem(s)[0x123002u] = code[2];
+  flat_mem(s)[0x121236u] = 0xBCu;
+  flat_mem(s)[0x121237u] = 0x9Au;
+  flat_mem(s)[0x001236u] = 0xAAu; /* decoys prove the indexed pointer stays in PBR */
+  flat_mem(s)[0x001237u] = 0xBBu;
+  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x00u, 0xABCDu, 0x0002u, 0u, 0u, 0u, 0x12u, 0u) == 0u);
+  g1_step(s);
+  CHECK(s->pc == 0x9ABCu && s->pbr == 0x12u && s->trace_count == 6u);
+  G1C(s, 3u, 0x123002u, 0x00u);
+  G1C(s, 4u, 0x121236u, 0x01u);
+  G1C(s, 5u, 0x121237u, 0x01u);
+  free(s);
+}
+
+static void case_cpu_hand_pc_wraps_in_bank(void) {
+  xkq_core_sys *s = new_flat();
+  flat_mem(s)[0x12FFFFu] = 0xEAu;
+  CHECK(xkq_core_debug_set_regs(s, 0xFFFFu, 0x1FFFu, 0x00u, 0xABCDu, 0u, 0u, 0u, 0u, 0x12u, 0u) == 0u);
+  g1_step(s);
+  /* The opcode fetch wraps PC within bank $12; the following internal cycle is at $12:0000. */
+  CHECK(s->pc == 0x0000u && s->pbr == 0x12u && s->trace_count == 2u);
+  G1C(s, 0u, 0x12FFFFu, 0x03u);
+  G1C(s, 1u, 0x120000u, 0x00u);
+  free(s);
+}
+
+static void case_cpu_hand_plp_x1_clears_high(void) {
+  static const uint8_t code[1] = {0x28u}; /* PLP */
+  xkq_core_sys *s = g1_new(code, 1u, 0x00u, 0u, 0x1FFEu, 0x1234u, 0x5678u, 0u, 0u);
+  flat_mem(s)[0x1FFFu] = 0x10u; /* pulled P sets X */
+  g1_step(s);
+  /* PLP's X=1 clears the index high bytes; it does not restore their former high bytes later. */
+  CHECK(s->p == 0x10u && s->x == 0x0034u && s->y == 0x0078u && s->s == 0x1FFFu);
+  free(s);
+}
+
+static void case_cpu_hand_xba_nz_low(void) {
+  static const uint8_t code[1] = {0xEBu}; /* XBA is 16-bit regardless of M */
+  uint32_t m;
+  uint32_t input;
+  uint32_t want_p;
+  xkq_core_sys *s;
+  for (m = 0u; m <= 1u; m++) {
+    for (input = 0u; input <= 1u; input++) {
+      uint32_t p = m != 0u ? 0x20u : 0x00u;
+      uint32_t a = input != 0u ? 0x0080u : 0x8000u;
+      want_p = input != 0u ? (p | 0x02u) : (p | 0x80u);
+      s = g1_new(code, 1u, p, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+      s->c = a;
+      g1_step(s);
+      /* New low byte is $80 for input $8000 (N), or $00 for input $0080 (Z). */
+      CHECK(s->c == (input != 0u ? 0x8000u : 0x0080u));
+      CHECK(s->p == want_p && s->trace_count == 3u);
+      free(s);
+    }
+  }
+}
+
 static void case_cpu_hand_adc_decimal_valid(void) {
   static const uint8_t code_red[2] = {0x69u, 0x27u};
   static const uint8_t code_8[2] = {0x69u, 0x01u};
@@ -2361,6 +2531,15 @@ static const case_entry g_cases[] = {
     {"bus.cpu-open-bus-lda", case_bus_cpu_open_bus_lda},
     {"cpu.hand-rep-emulation-mx-stay", case_cpu_hand_rep_emulation_mx_stay},
     {"cpu.hand-pins-pre-instruction", case_cpu_hand_pins_pre_instruction},
+    {"cpu.hand-branch-taken-px-e1", case_cpu_hand_branch_taken_px_e1},
+    {"cpu.hand-jmp-ind-bank0", case_cpu_hand_jmp_ind_bank0},
+    {"cpu.hand-jmp-ind-x-pbr", case_cpu_hand_jmp_ind_x_pbr},
+    {"cpu.hand-jsl-e1", case_cpu_hand_jsl_e1},
+    {"cpu.hand-pc-wraps-in-bank", case_cpu_hand_pc_wraps_in_bank},
+    {"cpu.hand-plp-x1-clears-high", case_cpu_hand_plp_x1_clears_high},
+    {"cpu.hand-stack-new-style-below-page", case_cpu_hand_stack_new_style_below_page},
+    {"cpu.hand-stack-old-style-wrap", case_cpu_hand_stack_old_style_wrap},
+    {"cpu.hand-xba-nz-low", case_cpu_hand_xba_nz_low},
     {"sched.stall-baseline", case_sched_stall_baseline},
     {"sched.stall-a", case_sched_stall_a},
     {"sched.stall-b", case_sched_stall_b},

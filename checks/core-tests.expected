@@ -26,6 +26,7 @@ cpu.hand-adc-16bit-zero
 cpu.hand-adc-decimal-invalid
 cpu.hand-adc-decimal-valid
 cpu.hand-bit-imm-z-only
+cpu.hand-branch-taken-px-e1
 cpu.hand-dl-extra-cycle
 cpu.hand-dp-nowrap-long
 cpu.hand-dp-nowrap-long-y
@@ -35,7 +36,12 @@ cpu.hand-dp-wrap-x-ind
 cpu.hand-dp-x-page-wrap
 cpu.hand-flag-ops
 cpu.hand-index-io-cycle
+cpu.hand-jmp-ind-bank0
+cpu.hand-jmp-ind-x-pbr
+cpu.hand-jsl-e1
+cpu.hand-pc-wraps-in-bank
 cpu.hand-pins-pre-instruction
+cpu.hand-plp-x1-clears-high
 cpu.hand-rep-emulation-mx-stay
 cpu.hand-reset-reads-not-writes
 cpu.hand-reset-registers
@@ -43,11 +49,14 @@ cpu.hand-reset-vector
 cpu.hand-rmw-16bit-high-first
 cpu.hand-rmw-e1-dummy-write
 cpu.hand-sep-x-clears-high
+cpu.hand-stack-new-style-below-page
+cpu.hand-stack-old-style-wrap
 cpu.hand-sbc-decimal
 cpu.hand-tcd-16bit
 cpu.hand-tsb-trb-z
 cpu.hand-txs-emulation
 cpu.hand-x1-transfer-zero-high
+cpu.hand-xba-nz-low
 cpu.hand-xce-to-emulation
 cpu.hand-xce-to-native
 cpu.invariants

@@ -1,0 +1,10 @@
+{
+  "command": "/Users/jon/projects/superfriendo/build/check/work/core-tests-build/tests/core/xkq-core-tests case cpu.recipe-shape --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - cpu.recipe-shape\n# FAIL-REASON: coretest.cpu.recipe-shape the recipe-shape oracle does not evaluate condition 'taken' yet\n",
+  "targetTest": "cpu.recipe-shape",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "The recipe-shape test accepts branch recipe conditions taken and taken-px-e1.",
+  "actual": "The recipe-shape test rejects the first branch condition as not yet evaluated: taken.",
+  "semanticAssessment": "The exact target case executed and failed on the planned missing-condition behavior. It reported a not ok assertion from the recipe-shape evaluator; there was no build, setup, fixture, import, or discovery failure."
+}
