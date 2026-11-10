@@ -25,4 +25,13 @@ The loaded proof is valid and under its ceiling. The idle proof is not establish
 
 - Phase 2 remains at 15/16 plans complete. Requirements CPU-01, CPU-02, COR-04 and COR-07 remain pending; no requirements were marked complete.
 - No hardware profile was confirmed, and G4, G7, G10 and G11 remain unchanged.
-- Next: the parent agent performs the already-authorized read-only review and returns the concrete controlled-validation choice to the owner. No action is needed merely to keep this stop in place.
+- The authorized read-only review is saved in [02-REVIEW.md](02-REVIEW.md). It found clock overflow after extreme holds, truncation of long stalls in trace records, loss of trailing newline bytes from symlink targets in the tree hash, and stale claim-scope wording. These findings remain unresolved; no source changes or runtime checks were made during review. The symlink expression predates the batching optimization.
+- The server restarted during the first reviewer dispatch. Recovery confirmed a clean tree and no review artifact before restarting only the read-only review. No validation attempt was repeated.
+
+## Recommended next authorization (not yet granted)
+
+Fix the four review findings with focused regression evidence. Keep the fixed-width trace record: refuse holds or injected stalls that cannot be represented, and guard time additions before changing bus state. Preserve ordinary CPU/bus behavior and document explicit refusal semantics. Preserve exact symlink target bytes in identity hashing and correct the claim guide.
+
+After focused regressions pass, commit the fixes, refresh the scheduled evidence once because core/bus and source-identity code changed, and permit one new idle-budget measurement in a controlled quiet-host window. Observe natural load and attributable processes before starting; use a conservative quiet window rather than starting near the existing idle/loaded classification boundary. Do not stop unrelated work or generate artificial load. Retain the four-job cap and the 150s/240s ceilings. If the host is not quiet, do not spend the measurement attempt. If a check or the budget fails, preserve the stop and report it without another full attempt. Only after the evidence passes and is committed should the existing final clean-tree gate run.
+
+This is a proposed bounded continuation, not permission to execute it. The owner acts next to authorize it or choose another scope; no action is needed merely to keep work stopped. Phase 2 verification/audits remain required after Plan 02-11 actually completes, and Phase 3 has not started.

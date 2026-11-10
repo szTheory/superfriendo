@@ -2,7 +2,7 @@
 gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
-current_plan: 16
+current_plan: 11
 status: Blocked at 02-11 H8 idle-budget gate; 15 of 16 plans complete
 stopped_at: Blocked at Phase 02 Plan 02-11 H8 idle-budget gate
 last_updated: "2026-11-10T22:06:16.284Z"
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-09)
 ## Current Position
 
 Phase: 02 (65C816 CPU and Bus Contract) — EXECUTING
-Current Plan: 16
+Current Plan: 11
 Total Plans in Phase: 16
 Status: Blocked at 02-11 H8 idle-budget gate; 15 of 16 plans complete
 Last activity: 2026-11-10 — Plan 02-11 has committed implementation and scheduled evidence, but its single elevated idle-budget remeasurement exceeded the 150-second ceiling; preserve H8 stop
@@ -109,6 +109,7 @@ Blocking-human gates (owner). G2 and the Phase 2 SingleStepTests 65816 approval 
 Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic in Phase 3); C4 input expansion rule; SMP/DSP ratio value.
 - 02-10 lane gate RESOLVED after two owner-authorized, bounded optimization passes: the final ordinary lane passed all 35 required checks and 35 controls in loaded mode at 166.86 s against the 240 s ceiling. This does not establish an idle-lane result under 150 s. Both allowances are consumed; no further 02-10 lane run is authorized. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
 - Phase 02 Plan 02-11: scheduled lane passed, but the single elevated idle-budget remeasurement still took 234.72s against the 150s ceiling; preserve H8 stop, do not advance plan or requirements.
+- Phase 02 read-only code review is recorded in `02-REVIEW.md`: clock overflow for extreme holds, truncated long-stall traces, symlink target hashing that loses trailing newlines (predates batching), and stale claim-scope wording. Fixes and renewed runtime validation are pending the bounded continuation described in `02-11-CHECKPOINT.md`; no validation was repeated after the server restart.
 
 ## Deferred Items
 
