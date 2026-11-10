@@ -114,17 +114,55 @@ static void cpu_op_logic(xkq_core_sys *s, uint32_t op, uint32_t mn) {
   cpu_set_nz(s, result, wide);
 }
 
-/* Binary ADC/SBC. Decimal adjustment is added with its hand-derived cases in plan 02-08 Task 2. */
+/* ADC/SBC use binary overflow; decimal mode adjusts each nibble independently. ADC's V sees adjusted lower
+ * nibbles and the unadjusted top result. SBC's C and V are from the binary subtraction, while N and Z use the
+ * final adjusted result. */
 static void cpu_op_adc_sbc(xkq_core_sys *s, uint32_t op, uint32_t is_sbc) {
   uint32_t wide = cpu_wide(s, 1u);
   uint32_t mask = cpu_mask(wide);
   uint32_t sign = wide != 0u ? 0x8000u : 0x80u;
+  uint32_t bits = wide != 0u ? 16u : 8u;
   uint32_t a = s->c & mask;
   uint32_t b = cpu_operand(s, op);
   uint32_t result;
   uint32_t carry;
   uint32_t overflow;
-  if (is_sbc == 0u) {
+  if ((s->p & 0x08u) != 0u && is_sbc == 0u) {
+    uint32_t decimal_carry = s->p & 1u;
+    uint32_t pre = 0u;
+    uint32_t shift;
+    result = 0u;
+    for (shift = 0u; shift < bits; shift += 4u) {
+      uint32_t ad = (a >> shift) & 0x0Fu;
+      uint32_t bd = (b >> shift) & 0x0Fu;
+      uint32_t sum = ad + bd + decimal_carry;
+      uint32_t adjusted = sum >= 10u ? (sum + 6u) & 0x0Fu : sum;
+      result |= adjusted << shift;
+      pre |= ((shift == bits - 4u ? sum : adjusted) & 0x0Fu) << shift;
+      decimal_carry = sum >= 10u ? 1u : 0u;
+    }
+    carry = decimal_carry;
+    overflow = ((~(a ^ b) & (a ^ pre) & sign) != 0u) ? 1u : 0u;
+  } else if ((s->p & 0x08u) != 0u) {
+    uint32_t borrow = (s->p & 1u) == 0u ? 1u : 0u;
+    uint32_t binary_borrow = borrow;
+    uint32_t binary_sub = b + binary_borrow;
+    uint32_t binary_result = (a - binary_sub) & mask;
+    uint32_t shift;
+    carry = a >= binary_sub ? 1u : 0u;
+    overflow = (((a ^ b) & (a ^ binary_result) & sign) != 0u) ? 1u : 0u;
+    result = 0u;
+    for (shift = 0u; shift < bits; shift += 4u) {
+      int32_t digit = (int32_t)((a >> shift) & 0x0Fu) - (int32_t)((b >> shift) & 0x0Fu) - (int32_t)borrow;
+      if (digit < 0) {
+        digit -= 6;
+        borrow = 1u;
+      } else {
+        borrow = 0u;
+      }
+      result |= ((uint32_t)digit & 0x0Fu) << shift;
+    }
+  } else if (is_sbc == 0u) {
     uint32_t sum = a + b + (s->p & 1u);
     result = sum & mask;
     carry = sum > mask ? 1u : 0u;
@@ -402,6 +440,8 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
       case XKQ_MN_STX: cpu_op_store(s, op, 1u); break;
       case XKQ_MN_STY: cpu_op_store(s, op, 2u); break;
       case XKQ_MN_STZ: cpu_op_store(s, op, 3u); break;
+      case XKQ_MN_ADC: cpu_op_adc_sbc(s, op, 0u); break;
+      case XKQ_MN_SBC: cpu_op_adc_sbc(s, op, 1u); break;
       case XKQ_MN_ORA:
       case XKQ_MN_AND:
       case XKQ_MN_EOR:
