@@ -4,10 +4,10 @@ current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
 current_plan: 11
 status: Blocked after focused review-fix validation failure; H8 pending; 15 of 16 plans complete
-stopped_at: Hash retry failed on macOS readlink formatting; timing fixes validated; H8 pending
+stopped_at: Review fixes focused-validated; scheduled refresh and H8 idle/final gates pending
 last_updated: "2026-11-10T22:06:16.284Z"
 last_activity: 2026-11-10
-last_activity_desc: Timing fixes passed 110 sanitized core cases and are committed; hash-only proposal saved after retry failure; scheduled/idle/final attempts unused
+last_activity_desc: Authorized hash-only retry passed; all four review findings resolved at focused level; proceeding to unused scheduled/idle/final gates
 state_head: f52555be912db3617aa38bbfb2a1c7a6bb69c930
 progress:
   total_phases: 7
@@ -32,7 +32,7 @@ Phase: 02 (65C816 CPU and Bus Contract) — EXECUTING
 Current Plan: 11
 Total Plans in Phase: 16
 Status: Blocked after focused review-fix validation failure; H8 pending; 15 of 16 plans complete
-Last activity: 2026-11-10 — Timing fixes passed 110 sanitized core cases and are committed. The hash retry failed on macOS readlink formatting; an exact-byte hash proposal is saved separately without a regression retry. Scheduled, idle-budget and final-gate attempts remain unused.
+Last activity: 2026-11-10 — The authorized hash-only retry passed both implementations and all trailing-newline fixtures. All four review fixes have focused evidence; the scheduled refresh, quiet-host idle measurement and final clean-tree gate remain required.
 
 Progress: [█░░░░░░░░░] 14%
 
@@ -113,6 +113,7 @@ Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic
 - The focused post-fix hash regression failed because its new oracle omitted readlink's fixed LF suffix. Work stopped without retry. Final proposed edits, including the oracle correction and claim wording, are saved in `02-REVIEW-FIX-PENDING.patch`; source files were restored, and `git apply --check` passed. Final core edits remain unvalidated after a clock-ceiling refinement. The owner acts next on the bounded continuation in `02-11-CHECKPOINT.md`; all full-run allowances from this continuation remain unused.
 - Owner replied `yes` to the proposed focused retry: apply the saved patch, run one focused validation of final contents, and on success proceed with the unused scheduled, quiet-host idle-budget and final clean-tree gates. The agent acts next within the existing caps; any new failure preserves the stop without retry.
 - That focused retry passed all 110 sanitized core cases; timing fixes and claim wording are committed. The hash regression failed at the one-newline symlink target. A read-only byte diagnostic identified macOS default readlink's conditional LF formatting; `readlink -n` preserves exact target bytes. The corrected hash-only proposal is `02-TREE-HASH-FIX-PENDING.patch`, not yet regression-tested. Scheduled/idle/final attempts remain unused and stopped. Owner acts next on the hash-only retry recommendation in `02-11-CHECKPOINT.md`.
+- The owner authorized the hash-only retry with `yes`; `/bin/bash tests/checks/tree-hash.sh` exited 0 for native/portable paths and all eight fixture CASE results. All four review findings now have focused fixes/evidence. The agent proceeds with the still-unused scheduled refresh, quiet-host idle-budget measurement and final clean-tree gate; no unchanged core-suite repeat is needed. Old patch/stop descriptions are historical.
 
 ## Deferred Items
 
@@ -125,5 +126,5 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-11-10T22:06:16.087Z
-Stopped at: Hash retry failed on macOS readlink formatting; timing fixes committed; hash-only proposal saved; H8 pending
+Stopped at: Review fixes focused-validated; agent continuing to scheduled refresh and H8 idle/final gates
 Resume file: .planning/phases/02-65c816-cpu-and-bus-contract/02-11-CHECKPOINT.md

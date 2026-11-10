@@ -2,23 +2,40 @@
 phase: 02-65c816-cpu-and-bus-contract
 fixed_at: 2026-11-10
 review_path: .planning/phases/02-65c816-cpu-and-bus-contract/02-REVIEW.md
-iteration: 2
+iteration: 3
 findings_in_scope: 4
-fixed: 3
-skipped: 1
-status: partially_fixed
+fixed: 4
+skipped: 0
+status: fixed
 ---
 
 # Phase 02: Code Review Fix Report
 
 **Fixed at:** 2026-11-10
 **Source review:** `.planning/phases/02-65c816-cpu-and-bus-contract/02-REVIEW.md`
-**Iteration:** 2
+**Iteration:** 3
 
 **Summary:**
 - Findings in scope: 4
-- Fixed and committed with focused evidence: 3
-- Unresolved after the authorized stop: 1
+- Fixed with focused evidence: 4
+- Unresolved review findings: 0
+
+## Hash-only retry passed
+
+The owner authorized the hash-only retry with `yes`. The parent applied `02-TREE-HASH-FIX-PENDING.patch` and ran `/bin/bash tests/checks/tree-hash.sh` once. It exited 0. Both the native batch path and portable fallback matched the independent raw Git-blob oracle for every comparison:
+
+```text
+CASE tree-hash.clean ok
+CASE tree-hash.dirty-deleted-mode ok
+CASE tree-hash.ignored ok
+CASE tree-hash.symlink-target-no-newline ok
+CASE tree-hash.symlink-target-one-newline ok
+CASE tree-hash.symlink-target-two-newlines ok
+CASE tree-hash.symlink-trailing-newline ok
+CASE tree-hash.newline-refused ok
+```
+
+The `E_DELETED empty` diagnostics are expected by the deleted-file fixture. WR-02 is now resolved by streaming `readlink -n` bytes; the three previously resolved findings retain their recorded core/prose evidence. No unchanged core test was repeated. All four findings are fixed at the focused review-fix level. The scheduled refresh, idle-budget measurement and final clean-tree gate still remain required and unused at this point. Earlier stop records below are historical.
 
 ## Current outcome after the authorized retry
 
