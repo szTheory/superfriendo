@@ -2,6 +2,8 @@
 # checks/core-purity.sh - COR-01 on the C17 core, judged on compiled objects (D-30, D-32, D-37b).
 # Compiles DIR/c/core/*.c into PLAIN objects (never a sanitizer, research Pitfall 6) for two object
 # formats and inspects each:
+#   source-seed (plan 02-14, D-27): the one source-text layer; the identifier `seed` may appear in
+#     c/core only in power_on.inc, l0_core.[ch] and on the `xkq_core_sys_power_on(` line (purity.seed-stored).
 #   Mach-O arm64 (Apple clang, -mgeneral-regs-only): undefined symbols subset of {memcpy, memset,
 #     memmove, memcmp}; section allowlist; mrs/msr/svc opcode scan.
 #   x86_64 ELF (Homebrew llvm@21 cross-compile): the same three, plus a floating-point rule (SSE
@@ -86,6 +88,7 @@ run() {
 echo "core-purity: inspecting $CORE (plain objects, no -fsanitize)"
 purity_residual | tee -a "$LOG"
 run tokens purity_tokens "$CORE"
+run source-seed purity_source_seed "$CORE"
 
 # ---- Mach-O arm64 ----
 M="$P/macho"
