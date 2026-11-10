@@ -1894,6 +1894,138 @@ static void case_bus_cpu_open_bus_lda(void) {
   bus_open_bus_run(0x4100u, 0x41u, 36u);
 }
 
+/* ---- scheduler tracer cases (plan 02-05; D-11, D-13..D-17) ---- */
+
+static xkq_core_sys *sched_new(const uint8_t *code, uint32_t n) {
+  xkq_core_sys *s = new_sys();
+  uint32_t i;
+  xkq_core_sys_power_on(s, 0x0123456789abcdefull);
+  for (i = 0u; i < n; i++) s->wram[0x0100u + i] = code[i];
+  CHECK(xkq_core_debug_set_regs(s, 0x0100u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  return s;
+}
+
+static void sched_three_nops(xkq_core_sys *s) {
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+}
+
+static void case_sched_stall_baseline(void) {
+  static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
+  static const uint32_t addr[6] = {0x000100u, 0x000101u, 0x000101u, 0x000102u, 0x000102u, 0x000103u};
+  xkq_core_sys *s = sched_new(code, 3u);
+  uint32_t i;
+  sched_three_nops(s);
+  CHECK(s->clock == 42u && s->stall_total == 0u && s->trace_count == 6u);
+  for (i = 0u; i < 6u; i++) CHECK((s->trace[i].w0 & 0xFFFFFFu) == addr[i]);
+  CHECK(s->trace[1].cost == 6u && s->trace[3].cost == 6u && s->trace[5].cost == 6u);
+  free(s);
+}
+
+static void case_sched_stall_a(void) {
+  static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
+  xkq_core_sys *base = sched_new(code, 3u);
+  xkq_core_sys *held = sched_new(code, 3u);
+  uint32_t i;
+  sched_three_nops(base);
+  xkq_core_bus_hold(held, XKQ_HOLD_EXT0, 100u);
+  sched_three_nops(held);
+  CHECK(base->clock == 42u && held->clock == 142u && held->stall_total == 100u);
+  CHECK(held->trace[0].t_start == 100u);
+  for (i = 0u; i < 6u; i++) {
+    CHECK(base->trace[i].w0 == held->trace[i].w0);
+    CHECK(base->trace[i].w1 == held->trace[i].w1);
+  }
+  free(base);
+  free(held);
+}
+
+static void case_sched_stall_b(void) {
+  static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
+  xkq_core_sys *s = sched_new(code, 3u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->clock == 14u);
+  xkq_core_bus_hold(s, XKQ_HOLD_EXT0, 64u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->trace[2].t_start == 64u && s->trace[2].stall == 50u);
+  CHECK(s->clock == 78u && s->stall_total == 50u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->clock == 92u);
+  free(s);
+}
+
+static void case_sched_stall_c(void) {
+  static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
+  xkq_core_sys *s = sched_new(code, 3u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  xkq_core_bus_hold(s, XKQ_HOLD_EXT0, 10u); /* elapsed clock 14 is already beyond the requested hold */
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->clock == 42u && s->stall_total == 0u);
+  free(s);
+}
+
+static void case_sched_inject_mid_instruction(void) {
+  static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
+  xkq_core_sys *s = sched_new(code, 3u);
+  xkq_core_debug_arm_stall(s, 1u, 10u); /* access ordinal 1 is NOP's second, internal cycle */
+  sched_three_nops(s);
+  CHECK(s->trace[1].t_start == 18u && s->trace[1].stall == 10u);
+  CHECK(s->clock == 52u && s->stall_total == 10u && s->inj_len == 0u);
+  free(s);
+}
+
+static void case_sched_wai_idle(void) {
+  static const uint8_t code[2] = {0xCBu, 0xEAu};
+  xkq_core_sys *s = sched_new(code, 2u);
+  uint64_t mark;
+  uint32_t i;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->halt == XKQ_HALT_WAI && s->clock == 20u && s->pc == 0x0101u);
+  mark = s->trace_count;
+  CHECK(xkq_core_sys_run(s, s->clock + 60u) == XKQ_RUN_TARGET);
+  CHECK(s->halt == XKQ_HALT_WAI && s->trace_count - mark == 10u && s->clock == 80u);
+  for (i = (uint32_t)mark; i < s->trace_count; i++) {
+    CHECK(s->trace[i].cost == 6u && s->trace[i].w1 == 0u);
+    CHECK((s->trace[i].w0 & 0xFFFFFFu) == 0xFFFFFFu);
+  }
+  free(s);
+}
+
+static void case_sched_hold_during_wai(void) {
+  static const uint8_t code[2] = {0xCBu, 0xEAu};
+  xkq_core_sys *s = sched_new(code, 2u);
+  uint64_t target;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  target = s->clock + 60u;
+  xkq_core_bus_hold(s, XKQ_HOLD_EXT0, s->clock + 50u);
+  CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+  CHECK(s->trace_count == 5u && s->trace[3].stall == 50u);
+  free(s);
+}
+
+static void case_sched_wai_wake_i1(void) {
+  static const uint8_t code[2] = {0xCBu, 0xEAu};
+  xkq_core_sys *s = sched_new(code, 2u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  xkq_core_sched_irq(s, s->clock);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->halt == XKQ_HALT_RUN && s->pc == 0x0102u && s->fault == 0u);
+  free(s);
+}
+
+static void case_sched_stp_halt(void) {
+  static const uint8_t code[1] = {0xDBu};
+  xkq_core_sys *s = sched_new(code, 1u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->halt == XKQ_HALT_STP && s->clock == 20u && s->trace_count == 3u);
+  CHECK(xkq_core_sys_run(s, 1000u) == XKQ_RUN_TARGET);
+  CHECK(s->clock == 1000u && s->trace_count == 3u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_HALTED);
+  free(s);
+}
+
 typedef struct case_entry {
   const char *name;
   void (*fn)(void);
@@ -1961,6 +2093,15 @@ static const case_entry g_cases[] = {
     {"bus.cpu-open-bus-lda", case_bus_cpu_open_bus_lda},
     {"cpu.hand-rep-emulation-mx-stay", case_cpu_hand_rep_emulation_mx_stay},
     {"cpu.hand-pins-pre-instruction", case_cpu_hand_pins_pre_instruction},
+    {"sched.stall-baseline", case_sched_stall_baseline},
+    {"sched.stall-a", case_sched_stall_a},
+    {"sched.stall-b", case_sched_stall_b},
+    {"sched.stall-c", case_sched_stall_c},
+    {"sched.inject-mid-instruction", case_sched_inject_mid_instruction},
+    {"sched.wai-idle", case_sched_wai_idle},
+    {"sched.hold-during-wai", case_sched_hold_during_wai},
+    {"sched.wai-wake-i1", case_sched_wai_wake_i1},
+    {"sched.stp-halt", case_sched_stp_halt},
 };
 
 static int run_case(const char *name) {

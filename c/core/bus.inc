@@ -149,6 +149,7 @@ static uint32_t bus_stall(xkq_core_sys *s, uint64_t start) {
 
 uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins) {
   uint32_t a = addr24 & 0xFFFFFFu;
+  sched_before_access(s);
   uint64_t start = bus_start(s);
   uint32_t stall = bus_stall(s, start);
   uint32_t pack;
@@ -181,6 +182,7 @@ uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins) {
 void xkq_core_bus_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint32_t pins) {
   uint32_t a = addr24 & 0xFFFFFFu;
   uint32_t d = data & 0xFFu;
+  sched_before_access(s);
   uint64_t start = bus_start(s);
   uint32_t stall = bus_stall(s, start);
   uint32_t cost;
@@ -207,6 +209,7 @@ void xkq_core_bus_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint32_
 }
 
 void xkq_core_bus_idle(xkq_core_sys *s, uint32_t addr24) {
+  sched_before_access(s);
   uint64_t start = bus_start(s);
   uint32_t stall = bus_stall(s, start);
   uint32_t a = addr24 == XKQ_BUS_NO_ADDR ? 0xFFFFFFu : (addr24 & 0xFFFFFFu);
