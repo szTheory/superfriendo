@@ -369,12 +369,16 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   opcode fetch and the number of such tests must equal the pinned count. `checks/cpu-vectors.pins` pins
   `SET.tests`, `SET.wildcards` and `SET.placeholders`, each derived with the awk command written above it, never
   read from a run. The `op=` lines and the `pinned.*.unimplemented` values are changed only by the plan that
-  implements the opcodes, in the same commit. The control adds 1 modulo 65536 to the final `a` of the first vector in
+  implements the opcodes, in the same commit. Plan 02-10 completes the ratchet at 256 opcodes and pins both unimplemented
+  counts to 0. From that plan on, the runner refuses a shorter opcode list or a nonzero pinned unimplemented count with
+  `FAIL-REASON: cpu.ratchet incomplete N`; `--implemented PATH` lets the negative control remove a row from a temporary
+  copy and prove the completeness rule fires. The control adds 1 modulo 65536 to the final `a` of the first vector in
   a temporary copy and must fail with `cpu.vector-mismatch`.
-  The core-tests cases `cpu.unimplemented-fault`, `cpu.pins-snapshot`, `cpu.set-regs-range`, `cpu.invariants`,
+  The core-tests cases `cpu.fault-sticky`, `cpu.pins-snapshot`, `cpu.set-regs-range`, `cpu.invariants`,
   `cpu.state-roundtrip` and (plan 02-06) `cpu.emulation-sh-forced` test the CPU skeleton, and `bus.trace-record` now also pins the full pin-byte layout including
-  bits 4-6 (e, m, x), which the boundary takes from the CPU's per-instruction snapshot. Three mutants cover them
-  (`bus-drop-emx`, `cpu-emx-leak`, `cpu-silent-unimplemented`).
+  bits 4-6 (e, m, x), which the boundary takes from the CPU's per-instruction snapshot. The sticky fault case checks the
+  invariant fault after every opcode is implemented. Mutants include `bus-drop-emx`, `cpu-emx-leak` and
+  `cpu-invariant-silent`.
 - `cpu-vectors-sample` (required, L1; `checks/cpu-vectors.sh --set sample`, plan 02-06; FIX-03, CPU-01, CPU-02, D-22,
   D-24): the same runner and ratchet as the mini set over the vendored SingleStepTests 65816 sample
   (`fixtures/third-party/ssts-65816/sample.jsonl`: 3,060 verbatim upstream tests, 1,697,124 bytes, sha256
@@ -384,10 +388,11 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   (`docs/decisions/G3-ssts65816.md`, a record of that reply; every G3-dependent task starts with
   `scripts/g3-precondition.sh`) and is bound in the ledger by `ssts65816-sample` and `ssts65816-manifest` (D-23).
   Pins: `sample.tests`, `sample.wildcards`, `sample.placeholders` in `checks/cpu-vectors.pins` and
-  `pinned.sample.unimplemented` in `checks/cpu-implemented.txt` (3,060 minus 12 tests each for the 79 opcodes listed since plan 02-07
-  = 2,112, and 948 sample tests pass; the mini set pins 9 = 24 minus the 15 mini vectors of the 79 listed opcodes, 9011 to 9015
-  among them). Plan 02-07 added 67 opcodes (loads, stores, register transfers, register increments); the full 5,080,400-test set
-  gives `pass=1580000` (the scheduled `cpu-vectors-full` row, run once by hand while implementing).
+  `pinned.sample.unimplemented` in `checks/cpu-implemented.txt`. Plan 02-10 adds the remaining five opcodes, producing the
+  complete 256-opcode ratchet with zero pinned unimplemented counts; its verified sample and mini summaries are
+  `3060/3060` and `24/24`. The hand-derived interrupt, wake, halt and block-move limits are listed in ADR 0003. The full
+  5,080,400-test set is the scheduled `cpu-vectors-full` row; plan 02-16 runs it locally once, then only in that scheduled
+  lane, and its result is never cited by a claim.
   Plan 02-08 adds 30 ADC/SBC opcodes: the live ratchet now has 214 opcodes, `pinned.sample.unimplemented=492`
   (`pass=2568`) and `pinned.mini.unimplemented=5` (`pass=19`). Its immediate-mode decimal arithmetic is checked against
   the sample and mini vectors; the 16-bit zero-result case is an independent hand test because it is absent from the sample.
@@ -466,14 +471,13 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   `FAIL-REASON: cpuctl.no-failure` with exit 1. Two refinements of the plan text, both derived by hand: `shrink` deletes the first
   line, because the last mini line (`e9 n 9024`) is an unlisted opcode and deleting it would change the ratchet count, which
   the runner reports (`cpu.ratchet`) before the test count; `opcode-swap` writes opcode `00` (BRK) at the PC, which is ratchet-
-  expected while `op=00` is not in `checks/cpu-implemented.txt` (the swapped test faults closed, so there is no `FAIL` line and the
-  token is `cpu.ratchet`, ratchet 15 against 14) and a normal mismatch once it is listed; the script picks the one that applies
-  from the ratchet file, so the variant stays valid as opcodes arrive.
+  expected while `op=00` is not in `checks/cpu-implemented.txt`. With the completed ratchet, the swapped BRK runs normally and
+  must produce one `cpu.vector-mismatch` `FAIL` line for `ea e 9001`; `field=*` leaves the precise first differing field open.
 - `cpu.recipe-shape` (core-tests case, D-19 (2)): for every opcode listed in `checks/cpu-implemented.txt` and 16 deterministic LCG
   states (E, M, X and the low byte of D varied, some with a zero low byte), the number of trace records and the d, p, v, write
   and l bits of each record equal the recipe rows of the opcode's group (`docs/cpu/opcodes.tsv` `group` column, `docs/cpu/recipes.tsv`)
   that apply under the state's conditions. The case reads both tables itself and never calls the core's tables or address helpers;
-  it evaluates `-`, `m16`, `x16`, `dl`, `e0`, `e1`, `taken` and `taken-px-e1`. Its current 251-opcode coverage includes a
+  it evaluates `-`, `m16`, `x16`, `dl`, `e0`, `e1`, `taken` and `taken-px-e1`. Its current 256-opcode coverage includes a
   deterministic taken/not-taken and emulation page-cross sample for each branch opcode. It counts records and pins only (no
   address, value, clock or e/m/x bit).
   It shares a source with the executor (see `docs/cpu/design.md` `Oracles and their limits`).
@@ -505,6 +509,18 @@ re-measure is never only a note: the last task either brings the lane back under
 control (for example running `core-mutants` mutants concurrently with a bounded job count, or removing a redundant
 rebuild of the test binaries) or stops the plan and reports the three slowest rows.
 
+Plan 02-10 reduced required-lane setup cost without changing the ceilings, dropping controls, or raising the four-job
+bound. `tree-hash.sh` batches regular-file hashing through the native NUL-safe hash tool while preserving the portable
+fallback; `checker-selftest` compares both implementations on clean and dirty fixtures, including unusual names and
+newline refusal. `core-purity-mutations` checks the unchanged core once, then runs every independent planted source
+through the full two-target detector in its own temp root; no baseline object is substituted for a plant. The
+identity-determinism check overlaps its two independent mini lanes, each with a serial build and separate output,
+install, consumer, and identity record. `build-relocate` may reconfigure and rebuild the successful same-run sanitized
+build for its separate control install only when both run id and tree digest match; standalone runs, alternate trees,
+sources, and poison probes still build fresh. Missing CPU/vector log inputs are recorded as `missing` without launching
+parser pipelines. Worker-failure, cancellation, record, hash-contract, and build-freshness regressions run in
+`checker-selftest`.
+
 ### Lane duration log
 
 | plan | date | required rows | real s | load (1-min) | mode | ceiling s | slowest 5 |
@@ -522,6 +538,7 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | 02-05 | 2026-11-10 | 35/35 | 192.77 | 13.00 | loaded | 240 | core-purity-mutations 34s, checker-selftest 33s, core-mutants 24s, identity-determinism 23s, check-rights 12s |
 | 02-08 | 2026-11-10 | 35/35 | 199.74 | 11.21 | loaded | 240 | checker-selftest 35s, core-purity-mutations 32s, core-mutants 24s, identity-determinism 21s, check-rights 16s |
 | 02-09 | 2026-11-10 | 35/35 | 179.39 | 11.42 | loaded | 240 | checker-selftest 29s, core-mutants 28s, core-purity-mutations 28s, identity-determinism 18s, core-tests 14s |
+| 02-10 | 2026-11-10 | 35/35 | 166.86 | 14.76 | loaded | 240 | check-rights 27s, checker-selftest 25s, core-tests 15s, check-ledger 13s, core-mutants 11s |
 
 Plan 02-08's standalone `core-mutants` check repeated the 14-mutant sweep later run by the required lane (21.74s standalone,
 24s in-lane). Plan 02-09 repeated the same 14-mutant sweep: 26.82s standalone and 28s in-lane. Both runs are required by the

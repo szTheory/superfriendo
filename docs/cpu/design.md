@@ -194,11 +194,16 @@ applies to (group 22j prints it correctly at cycle 3); the recipe attaches it to
   executor: the transcriber of `recipes.tsv` and the author of the executor are the same, so agreement proves the
   executor follows the table, not that the table is right.
 - The pinned sample of third-party single-step vectors (gate G3, plans 02-08 onward) is the only independent check of
-  the tables and carries the rights and identity limits recorded with it; the scheduled full set is a later lane. The
-  vectors, not the datasheet, win a disagreement, with a recorded note in the TSV.
+  the tables and carries the rights and identity limits recorded with it. It covers all 256 ratcheted opcodes, with at
+  most 12 tests per opcode; all 3,060 sample rows and all 24 original mini rows pass. The scheduled full set is a later
+  lane. Plan 02-16 runs the full set locally once; after that it runs only in the scheduled lane and is never cited by
+  a claim. The vectors, not the datasheet, win a disagreement, with a recorded note in the TSV.
 - Decimal ADC/SBC follows research assumption A2: the literature source is cited from memory, and the per-nibble rule is
   vector-verified for immediate modes, including the selected invalid-digit cases. This is not a hardware capture. The
   sample has no 16-bit ADC/SBC zero-result case, so `cpu.hand-adc-16bit-zero` supplies the missing binary `$FFFF + 1`
   check for A, Z and C.
-- What none of this establishes: no 5A22 interrupt delays, no speed classes beyond the bus contract, no memory
-  mapping, no DMA or refresh behaviour, and nothing about hardware beyond what the datasheet and the vectors state.
+- Hardware interrupt entry, I-flag visibility and WAI wake use the hand-derived cases recorded in ADR 0003 and
+  assumptions A3/A4; no Phase 2 hardware oracle independently confirms them. ABORT is reserved and not implemented.
+- Remaining coverage holes include pointer page wrap when the pointer offset is `$FF`, absolute bank edges at `$xxFFFF`,
+  and 16-bit zero-result paths beyond the cases named above. No 5A22 interrupt delays, speed classes beyond the bus
+  contract, real memory mapping, DMA or refresh behaviour are established; none of this claims hardware accuracy.
