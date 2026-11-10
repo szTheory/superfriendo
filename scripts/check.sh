@@ -32,15 +32,21 @@ case "$LANE" in required|scheduled|measured|owner-local|tracer-rust) ;; *) usage
 [ -f "$INV" ] || { echo "ENV: inventory not found: $INV" >&2; exit 2; }
 [ -d "$CHECKS_DIR" ] || { echo "ENV: checks dir not found: $CHECKS_DIR" >&2; exit 2; }
 
-# Wipe the out dir (never one that contains the repository), then record identity.
+# Wipe the out dir only if it is empty or was created by this command (it carries the sentinel
+# file written below); never one that contains the repository. Then record identity.
+SENTINEL=.xkq-check-out
 if [ -e "$OUT" ]; then
   OA=$(cd "$OUT" 2>/dev/null && pwd -P) || { echo "ENV: --out is not a directory: $OUT" >&2; exit 2; }
   case "$ROOT/" in "$OA"/*) echo "ENV: refusing to wipe $OA (contains the repository)" >&2; exit 2 ;; esac
   [ "$OA" != / ] || { echo "ENV: refusing to wipe /" >&2; exit 2; }
+  if [ -n "$(ls -A "$OA")" ] && [ ! -f "$OA/$SENTINEL" ]; then
+    echo "ENV: refusing to wipe $OA: not empty and not created by scripts/check.sh (no $SENTINEL)" >&2; exit 2
+  fi
   rm -rf "$OA"
 fi
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 mkdir -p "$OUT/work" "$OUT/$RUN_ID/logs" || exit 2
+: > "$OUT/$SENTINEL" || exit 2
 OUT=$(cd "$OUT" && pwd -P)
 RUND="$OUT/$RUN_ID"
 LOGS="$RUND/logs"
