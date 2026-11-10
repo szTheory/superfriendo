@@ -24,6 +24,7 @@
 # core.seed core.seed_source core.power_on_policy core.sync_policy core.power_on_override core.wram_fold_xor (from the
 # core-tests log's run record, plan 02-14, D-28; `missing` where no core-tests row ran) and
 # core.power_on_table_sha256 core.power_on_golden_sha256 (docs/power-on.tsv, fixtures/seed/golden-v1.tsv)
+# core.sweep_seeds_sha256 core.sweep_runs (the required seed-sweep.log record and committed seed list)
 # cpu_vectors.pin cpu_vectors.sample_sha256 cpu_vectors.tests cpu_vectors.trace_sha256 (the vector set the
 # run used, from the cpu-vectors-sample log, plan 02-06; `missing` where that row did not run, as in the
 # identity-determinism mini lane) and cpu_vectors.full=ran:N|not-run (D-28, H4: N from the `ran=` line of a
@@ -80,6 +81,7 @@ identity_write() {
   [ -n "$logdir" ] || logdir="$(dirname "$results")/logs"
   log="$logdir/l0-replay.log"
   clog="$logdir/core-tests.log"
+  slog="$logdir/seed-sweep.log"
   vlog="$logdir/cpu-vectors-sample.log"
   flog="$logdir/cpu-vectors-full.log"
   fmt=$(awk -F'\t' '$1 == "identity_format" { print $3; exit }' "$root/docs/identifiers.tsv")
@@ -131,6 +133,8 @@ identity_write() {
     echo "core.sync_policy=$(_identity_log_value "$clog" sync_policy)"
     echo "core.power_on_override=$(_identity_log_value "$clog" power_on_override)"
     echo "core.wram_fold_xor=$(_identity_log_value "$clog" wram_fold_xor)"
+    echo "core.sweep_seeds_sha256=$(_identity_log_value "$slog" sweep_seeds_sha256)"
+    echo "core.sweep_runs=$(_identity_log_value "$slog" sweep_runs)"
     # the vectors used: the sample row's log decides, the pin and the sample hash come from committed files
     if [ -f "$vlog" ]; then
       echo "cpu_vectors.pin=$(sed -n 's/^# pin_commit=//p' "$root/fixtures/third-party/ssts-65816/MANIFEST.tsv" 2>/dev/null | head -n 1)"
