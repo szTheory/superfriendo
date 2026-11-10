@@ -93,8 +93,13 @@ header row and `#` comment lines:
 | why | one sentence naming the failure class the row catches |
 
 Only `cmd` and `control_cmd` are ever executed. `checks/inventory-lint.sh` checks the
-schema and fails on an id that was removed since `HEAD` without a `retired` row; keep
-tombstones in the file for good.
+schema and fails on an id that was removed without a `retired` row; keep tombstones in the file
+for good. The baseline for "removed" does not move with the commit under test: the checked-in
+append-only list `checks/inventory.ids` holds every id the inventory has ever had (the lint fails
+with `inventory.removed-without-tombstone` for one that is gone from the inventory, and with
+`inventory.ids-unlisted` for an inventory id not yet appended to the list). It also folds in the
+inventory and id list at `HEAD` and, with `--base-ref REF` (CI: the target branch), at `REF`, and a
+`--baseline FILE`. A requested baseline that cannot be read is exit 2, never an empty baseline.
 
 ## The row contract
 
