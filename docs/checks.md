@@ -87,7 +87,7 @@ header row and `#` comment lines:
 | lane | one of the lanes above |
 | rung | `L0` to `L6`, the evidence kind this check produces |
 | cmd | run as `/bin/bash -c "$cmd"` from the repo root; convention `/bin/bash checks/ID.sh [args]`; `-` only for planned and retired rows |
-| timeout_s | positive integer; the row is killed at this limit |
+| timeout_s | positive integer; at this limit the row's whole process group is signalled (TERM, then KILL), so a descendant cannot outlive it |
 | control_cmd | negative control; `no-control: REASON` (non-empty reason) only in lanes `scheduled`, `measured`, `owner-local`, `planned` and `retired`. A `required` row must have a real control |
 | control_reason | the token the control must report (a placeholder such as `-` for `no-control:` rows) |
 | why | one sentence naming the failure class the row catches |
