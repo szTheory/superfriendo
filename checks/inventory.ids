@@ -48,3 +48,4 @@ cpu-mini-vectors
 cpu-vectors-sample
 ssts65816-upstream-pin
 cpu-vectors-full
+cpu-vectors-controls

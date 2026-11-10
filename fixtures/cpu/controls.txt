@@ -1,0 +1,68 @@
+# fixtures/cpu/controls.txt - the CPU vector comparator control variants (plan 02-13; D-25, SC1 corrupted-expectation control).
+#
+# checks/cpu-vectors-controls.sh reads this file. It builds every variant at run time from the LIVE
+# fixtures/cpu/mini-vectors.jsonl or fixtures/third-party/ssts-65816/sample.jsonl (no mutated copy is ever
+# committed), runs the SAME xkq-cpu-vectors command as checks/cpu-vectors.sh and passes a variant only when the
+# runner exits 1, prints the declared token (default cpu.vector-mismatch) and, for the record-level kinds,
+# prints exactly one `FAIL name="..." field=...` line naming the expected test and the expected field.
+# Anything else is `cpuctl.variant`; a mutation that changes nothing is `cpuctl.unchanged`.
+#
+# EVERY expected test and field below was derived by hand from the vector text and from the compare order
+# fixed in tests/core/cpu_vectors.c (fault, cycles.count, cycle[i].addr|value|pins, final.pc s p a x y dbr d
+# pbr e, final.ram@ADDR, clock.delta, invariants; the first difference is the one reported). None was read
+# from a run. If a run disagrees, re-derive by hand and say which side was wrong; never paste the run's set.
+#
+# Grammar, one variant per line, single spaces, `#` comments and blank lines ignored:
+#   variant NAME set=mini|sample mutate=KIND target="TEST NAME" expect="TEST NAME" field=FIELD
+#   variant NAME set=mini|sample mutate=KIND token=TOKEN                 (file-level kinds)
+# KIND, applied to the line of the target test:
+#   final-reg:REG    add 1 to the `final` value of REG, modulo its range (a x y pc s d: 65536; p dbr pbr: 256; e: 2)
+#   final-ram        XOR 1 into the first `final` ram value
+#   cycle-addr:I     add 1 to the address of cycle I
+#   cycle-value:I    XOR 1 into the value of cycle I (cycle I must carry a value, not null)
+#   cycle-dir:I      turn the r of the r/w position of cycle I into w
+#   drop-cycle       remove the last cycle
+#   opcode-swap      the initial ram value at the PBR:PC address becomes 0 (field `*`: see below)
+# File-level kinds, applied to the whole file:
+#   truncate         cut the last line in half (token cpu.vector-format)
+#   shrink           delete the first line (token cpu.vector-count)
+# The first line, not the last: the last mini line (e9 n 9024) is an unlisted opcode, so deleting it would change
+# the ratchet count first (the runner reports cpu.ratchet before cpu.vector-count); the first line is a listed
+# opcode (ea), so the ratchet count stays 14, ran and the file agree at 23, and only the pinned test count differs.
+#
+# opcode-swap derivation: opcode byte 0 is BRK. While checks/cpu-implemented.txt does not list op=00 the test is
+# ratchet-expected: the swapped byte makes it fault closed, which the runner counts as a ratchet pass, so no FAIL
+# line is printed and the run reports cpu.ratchet (ratchet 15 against the pinned 14). Once op=00 is listed the
+# test must pass or fail like any other: the run reports cpu.vector-mismatch with exactly one FAIL line for the
+# test (first difference unknown, hence field `*`). checks/cpu-vectors-controls.sh picks the one that applies
+# from checks/cpu-implemented.txt, so the variant stays valid as opcodes are implemented.
+#
+# --- mini variants (fixtures/cpu/mini-vectors.jsonl; each listed opcode test passes today) ---
+# reg: `ea e 9001` final a $ABCD = 43981 becomes 43982. Cycles, pc, s and p are untouched, so a is the first difference.
+variant reg set=mini mutate=final-reg:a target="ea e 9001" expect="ea e 9001" field=final.a
+# ram: `ea e 9001` final ram is [[201268, 234]] (the opcode byte at $03:1234); 234 becomes 235. All registers and
+# cycles match, the byte in memory stays 234, so the first difference is the ram entry at address 201268.
+variant ram set=mini mutate=final-ram target="ea e 9001" expect="ea e 9001" field=final.ram@201268
+# cyc-addr: `42 n 9004` cycle 0 address $7E:00FE becomes $7E:00FF. The cycle count is unchanged, so cycle 0 is the
+# first difference and its address is compared before its value and pins.
+variant cyc-addr set=mini mutate=cycle-addr:0 target="42 n 9004" expect="42 n 9004" field=cycle[0].addr
+# cyc-value: `ea n 9002` cycle 0 value $EA = 234 becomes 235; the address is unchanged, so the value differs first.
+variant cyc-value set=mini mutate=cycle-value:0 target="ea n 9002" expect="ea n 9002" field=cycle[0].value
+# cyc-dir: `ea e 9001` cycle 1 pins `---remx-` become `---wemx-`; its address and its null value (NOMEM) are unchanged,
+# so the pin string of cycle 1 is the first difference.
+variant cyc-dir set=mini mutate=cycle-dir:1 target="ea e 9001" expect="ea e 9001" field=cycle[1].pins
+# drop: `42 e 9003` has two cycles; removing the last leaves one expected record against two traced ones, and the
+# count is compared before any cycle.
+variant drop set=mini mutate=drop-cycle target="42 e 9003" expect="42 e 9003" field=cycles.count
+# opswap: `ea e 9001`, the byte at $03:1234 (201268) becomes 0 (BRK); see the opcode-swap derivation above.
+variant opswap set=mini mutate=opcode-swap target="ea e 9001" expect="ea e 9001" field=*
+# trunc: the last line is cut in half, so no object closes: a parse error, not a mismatch.
+variant trunc set=mini mutate=truncate token=cpu.vector-format
+# shrink: the first line is deleted: 23 tests ran and the file has 23 lines, but the pinned count is 24.
+variant shrink set=mini mutate=shrink token=cpu.vector-count
+#
+# --- sample variants (fixtures/third-party/ssts-65816/sample.jsonl, G3; same comparator, vendored data) ---
+# s-reg: `ea e 1` final p is 122; 123 differs. pc and s still match, so p is the first difference.
+variant s-reg set=sample mutate=final-reg:p target="ea e 1" expect="ea e 1" field=final.p
+# s-cyc-value: `42 e 1` cycle 0 value is 66; 67 differs; the address is unchanged, so the value differs first.
+variant s-cyc-value set=sample mutate=cycle-value:0 target="42 e 1" expect="42 e 1" field=cycle[0].value
