@@ -58,9 +58,10 @@ substitute() {
 run_mutant() {
   local idx=$1 id=$2 file=$3 old=$4 new=$5 expect=$6
   local w="$T/m$idx" out="$T/res/$idx.out" n declared="" spec suite cases observed="" name bin
-  mkdir -p "$w/c" "$w/tests" "$w/consumer" "$w/fixtures" || { echo "ENV: cannot create $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
+  mkdir -p "$w/c" "$w/tests" "$w/consumer" "$w/fixtures" "$w/docs/cpu" || { echo "ENV: cannot create $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
   cp -R "$ROOT/c/core" "$w/c/core" && cp -R "$ROOT/tests/core" "$w/tests/core" && cp -R "$ROOT/tests/bus" "$w/tests/bus" &&
-    cp "$ROOT/consumer/sha256.c" "$ROOT/consumer/sha256.h" "$w/consumer/" && cp "$ROOT/fixtures/sha256.vectors" "$w/fixtures/" ||
+    cp "$ROOT/consumer/sha256.c" "$ROOT/consumer/sha256.h" "$w/consumer/" && cp "$ROOT/fixtures/sha256.vectors" "$w/fixtures/" &&
+    cp "$ROOT/docs/cpu/opcodes.tsv" "$w/docs/cpu/" ||
     { echo "ENV: cannot copy the sources into $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
   if [ ! -f "$w/$file" ]; then
     echo "FAIL-REASON: mutants.not-applied $id file $file is not in the copy" > "$out"; echo 3 > "$T/res/$idx.rc"; return
