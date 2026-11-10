@@ -19,6 +19,7 @@ recording_accept_good
 recording_long_run_totals
 recording_long_run_wrong_total_detected
 recording_refuse_after-end
+recording_refuse_after-end-at-end
 recording_refuse_content-hash
 recording_refuse_content-size
 recording_refuse_crlf

@@ -257,7 +257,7 @@ const char *rec_parse(const uint8_t *buf, size_t len, rec_recording *out) {
     err = parse_event(ls, ll, &ev);
     if (err != NULL) return err;
     if (out->event_count > 0u && ev.at <= out->events[out->event_count - 1u].at) return R_TIME_ORDER;
-    if (ev.at > out->end) return R_AFTER_END;
+    if (ev.at >= out->end) return R_AFTER_END; /* an event at `end` would sit on a tick that never runs */
     out->events[out->event_count++] = ev;
   }
   return NULL;

@@ -85,6 +85,12 @@ if(XKQ_CONTENT)
     list(APPEND XKQ_TEST_NAMES recording_refuse_${id})
   endforeach()
 
+  # The boundary twin: an event at exactly `end` (WR-02) is the same refusal as one after it.
+  add_test(NAME recording_refuse_after-end-at-end
+    COMMAND xkq-replay --content ${XKQ_CONTENT} --recording ${CMAKE_BINARY_DIR}/bad/after-end.at-end.xkqr
+            --expect-refusal recording.after-end)
+  list(APPEND XKQ_TEST_NAMES recording_refuse_after-end-at-end)
+
   # Contract tests (plan 01-08, D-35..D-37): refusal atomicity, allocation-failure injection and the
   # lifecycle and buffer rules, all through the installed header. One test per name; every name is
   # inventoried in checks/tests.expected. contract_alloc_never_free_detected passes only when the

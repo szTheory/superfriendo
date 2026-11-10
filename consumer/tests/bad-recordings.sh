@@ -35,6 +35,9 @@ mut hex-case     'NR == 11 { print "at=22 port=0 state=00A0"; next } { print }'
 mut seed         'NR == 6 { print "seed=0123456789abcde"; next } { print }'
 mut time-order   'NR == 11 { print "at=3 port=0 state=0080"; next } { print }'
 mut after-end    'NR == 12 { print "at=65 port=0 state=0000"; next } { print }'
+# Boundary: at == end (64). The tick `end` never runs, so the event could never be applied; it is
+# refused with the same id as at > end. The name carries a .SUFFIX the CTest wrapper strips to the id.
+mut after-end.at-end 'NR == 12 { print "at=64 port=0 state=0000"; next } { print }'
 mut profile      'NR == 2 { print "profile=other-l0"; next } { print }'
 mut content-hash 'NR == 4 { c = substr($0, 16, 1); r = (c == "0") ? "1" : "0"; print substr($0, 1, 15) r substr($0, 17); next } { print }'
 mut content-size 'NR == 5 { print "content_size=33"; next } { print }'

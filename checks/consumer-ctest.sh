@@ -84,7 +84,7 @@ fi
 # Real exit status of each refusal: 2, one line, exactly the id.
 BAD="$DIR/bad"
 for f in "$BAD"/*.xkqr; do
-  id=$(basename "$f" .xkqr)
+  id=$(basename "$f" .xkqr); id=${id%%.*}   # ID.SUFFIX.xkqr is a second case for refusal ID
   ASAN_OPTIONS=abort_on_error=1 "$DIR/xkq-replay" --content "$FIX" --recording "$f" > "$W/refusal.out" 2>&1
   RC=$?
   if [ "$RC" != 2 ] || [ "$(cat "$W/refusal.out")" != "REFUSED: recording.$id" ]; then
