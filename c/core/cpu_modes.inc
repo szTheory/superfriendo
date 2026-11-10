@@ -8,10 +8,11 @@
  *   wrap 0  the successor of a multi-byte access is ea + 1 modulo 2^24 (absolute and long data)
  *   wrap 1  the successor stays inside bank 0, modulo 2^16 (direct page, stack)
  *   wrap 2  the successor stays inside the bank of ea (reserved for the program-bank modes of later plans)
- * cls is the access class of the opcode: 0 = reads its operand (R), 1 = writes it (W). The indexing internal
- * cycle of the absolute and (d),y modes is present for a write always and for a read when the index crosses a page
- * or the index registers are 16 bit (Table 5-7 note 4); it sits at the uncorrected address (the base with only the
- * low byte of the sum applied). A direct mode takes one extra internal cycle when DL is not zero (note 2).
+ * cls is the access class of the opcode: 0 = reads its operand (R), 1 = writes it (W), 2 = read-modify-write
+ * (RMW). RMW indexing follows the write rule. The indexing internal cycle of the absolute and (d),y modes is
+ * present for a write or RMW always and for a read when the index crosses a page or the index registers are 16 bit
+ * (Table 5-7 note 4); it sits at the uncorrected address (the base with only the low byte of the sum applied). A
+ * direct mode takes one extra internal cycle when DL is not zero (note 2).
  * The PC is not advanced here: operand offsets are relative to the opcode address, the executor advances it.
  */
 
@@ -19,6 +20,7 @@
 #define CPU_WRAP16 1u
 #define CPU_CLS_READ 0u
 #define CPU_CLS_WRITE 1u
+#define CPU_CLS_RMW 2u
 
 static uint32_t cpu_prog_addr(const xkq_core_sys *s, uint32_t off);
 
@@ -66,7 +68,7 @@ static uint32_t cpu_dp_flat(const xkq_core_sys *s, uint32_t off) {
 static void cpu_index_io(xkq_core_sys *s, uint32_t base, uint32_t idx, uint32_t cls) {
   uint32_t sum = (base & 0xFFFFu) + idx;
   uint32_t crossed = (sum ^ (base & 0xFFFFu)) & 0x1FF00u;
-  if (cls == CPU_CLS_WRITE || crossed != 0u || (s->p & 0x10u) == 0u) {
+  if (cls != CPU_CLS_READ || crossed != 0u || (s->p & 0x10u) == 0u) {
     cpu_io_at(s, (base & 0xFFFF00u) | ((base + idx) & 0xFFu));
   }
 }
