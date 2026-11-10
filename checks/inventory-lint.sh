@@ -12,6 +12,8 @@
 # list) is exit 2, never an empty baseline.
 # Every violation prints `FAIL-REASON: inventory.TOKEN DETAIL`; any violation exits 1.
 # Tokens: columns id duplicate lane rung timeout cmd control why removed-without-tombstone ids-unlisted.
+# `no-control: REASON` is accepted only in lanes scheduled, measured, owner-local, planned and retired (WR-04);
+# a required (or tracer-rust) row must carry a real control that exits 1 with its token.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -49,6 +51,7 @@ lint() {  # INVENTORY BASELINE_IDS LISTED_IDS(or empty = do not require) -> viol
         while ((getline line < listed) > 0) if (line != "") listedid[line] = 1
       }
       lanes = " required scheduled measured owner-local planned tracer-rust retired "
+      nocontrol_lanes = " scheduled measured owner-local planned retired "   # never a lane whose pass is a gate
     }
     /^#/ || /^[ \t]*$/ { next }
     !hdr {
@@ -72,6 +75,7 @@ lint() {  # INVENTORY BASELINE_IDS LISTED_IDS(or empty = do not require) -> viol
       else if ($6 ~ /^no-control:/) {
         r = substr($6, 12)
         if (blank(r)) bad("control", id " no-control needs a reason")
+        if (index(nocontrol_lanes, " " lane " ") == 0) bad("control", id " lane " lane " needs a real negative control, no-control: is only for scheduled, measured, owner-local, planned and retired rows")
       } else if ($7 !~ /^[a-z0-9][a-z0-9.-]*$/) bad("control", id " control_reason must be a token")
       if (blank($8)) bad("why", id)
     }
@@ -94,6 +98,14 @@ if [ "$CONTROL" = 1 ]; then
     exit 0
   fi
   grep -q 'inventory.ids-unlisted control-new-id' "$T/added.out" || { echo "control: wrong report for an unlisted id"; exit 0; }
+  # (c) a required row that trades its control for a stated reason must be reported (WR-04).
+  { cat "$INV"; printf 'control-no-ctl\trequired\tL0\t/bin/bash x.sh\t30\tno-control: by hand\t-\tcontrol\n'; } > "$T/noctl.tsv"
+  printf 'control-no-ctl\n' | cat "$REALIDS" - > "$T/noctl.ids"
+  if lint "$T/noctl.tsv" "$REALIDS" "$T/noctl.ids" > "$T/noctl.out"; then
+    echo "control: a required row with no-control was not detected"
+    exit 0
+  fi
+  grep -q 'inventory.control control-no-ctl' "$T/noctl.out" || { echo "control: wrong report for a required no-control row"; exit 0; }
   # (b) delete the first non-selftest id from a copy of the real inventory. The ONLY baseline is the
   # checked-in id list (git is not consulted), as in a clean CI checkout where HEAD equals the tree.
   awk -F'\t' '/^#/ || NF == 0 || ($1 == "id" && $2 == "lane") { print; next }

@@ -125,7 +125,8 @@ run_control() {  # after a passing row: exit exactly 1 AND "FAIL-REASON: TOKEN" 
   case "$ctl" in
     "no-control:"*)
       r=$(printf '%s' "${ctl#no-control:}" | tr -d ' \t')
-      if [ -n "$r" ]; then CTL=NONE; else CTL=FAIL; REASON=E_CONTROL_MISSING; fi ;;
+      # a required row must carry a real control (WR-04); no-control is for lanes that gate nothing
+      if [ -n "$r" ] && [ "$lane" != required ]; then CTL=NONE; else CTL=FAIL; REASON=E_CONTROL_MISSING; fi ;;
     ""|-) CTL=FAIL; REASON=E_CONTROL_MISSING ;;
     *)
       FAILLOG="$LOGS/$lid.control.log"
