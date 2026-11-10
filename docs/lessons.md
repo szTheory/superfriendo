@@ -44,3 +44,21 @@ Before a planned clean-tree gate, review and separately commit already-approved
 runtime preferences; do not hide them, relocate tracked instructions, or repeatedly
 ask for approval of the same settings. These are bookkeeping choices, not new
 hardware-profile or release decisions.
+
+## Inspect platform byte formatting before spending a bounded retry
+
+2026-11-10, Phase 2 symlink identity review: shell command substitution strips
+trailing LF bytes, but piping default `readlink` output is not sufficient on macOS.
+Its default formatter adds an LF only when one is absent, so targets ending in
+zero and one LF produce identical output. A raw Git-blob oracle exposed this in
+the focused regression. An isolated byte diagnostic confirmed that `readlink -n`
+preserves targets with zero, one and two trailing LFs; that is the corrected
+proposal awaiting regression validation.
+
+Before a retry with an explicit cap, inspect the installed tool's semantics and
+capture the smallest byte-level diagnostic that distinguishes competing causes.
+Do not assume GNU and BSD output terminators behave the same or repeatedly adjust
+an oracle to an unverified formatting assumption. Keep the independent byte oracle.
+Read-only diagnosis does not renew a test attempt. Commit independently validated
+fixes separately and save the unresolved proposal without leaving unvalidated
+source edits active; preserve the owner's stop and unused full-run allowances.
