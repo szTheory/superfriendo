@@ -236,6 +236,8 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 | core-tests | required | L0 | 180 | `coretest.inventory` | a bus, power-on, CPU or scheduler contract case fails, silently stops running, is skipped, or is added without being inventoried |
 | core-mutants | required | L0 | 300 | `mutants.survived` | a declared core mutant goes undetected or is caught by the wrong cases, so a contract test has become vacuous |
 | power-on-golden | required | L0 | 120 | `poweron.stream-changed` | power-on bytes change without a new policy id |
+| cpu-optable | required | L0 | 60 | `optable.inconsistent` | the transcribed opcode or recipe table becomes internally inconsistent |
+| cpu-tables-repro | required | L0 | 60 | `cpu-tables.nonrepro` | the generated CPU tables stop being byte-reproducible or drift from the committed file |
 
 - `core-tests` (`checks/core-tests.sh`) builds `xkq-core-tests` sanitized through `scripts/lib/coretests.sh`, runs
   every listed case on its own, and diffs the executed names with `checks/core-tests.expected` (no auto-bless). Its
@@ -257,7 +259,8 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   include a core part.
 - `core-mutants` (`checks/core-mutants.sh`, table `checks/mutants.tsv`, plan 02-15): every row except `none` is a
   source substitution (`id`, `file`, `old`, `new`, `expect`, TAB separated). The runner copies `c/core`, `tests/core`,
-  `tests/bus`, `consumer/sha256.[ch]` and `fixtures/sha256.vectors` into a `mktemp -d` root per mutant, requires the
+  `tests/bus`, `consumer/sha256.[ch]`, `fixtures/sha256.vectors` and `docs/cpu/opcodes.tsv` (read by the case
+  `cpu.opinfo-matches-tsv`) into a `mktemp -d` root per mutant, requires the
   single-line `old` text to occur exactly once (`mutants.not-applied <id> found N`; an unchanged file and a copy that
   does not build are `mutants.not-applied` too), substitutes it, rebuilds unsanitized at `-O0` (the core object with the
   purity flags, the hosted `xkq-core-tests` from every `tests/core/*.c` except `cpu_vectors.c` and `vecjson.c`, so
@@ -317,6 +320,25 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   `seed-stored` (a struct field named `seed`), `purity.seed-stored` from the `source-seed` layer. With 13 plants the
   sequential row measured 34 s under load 19, so the plants now run concurrently with a bounded job count
   (`min(4, hw.ncpu)`, batches, each in its own temp root; reports print in table order): 9 s under the same load.
+- `cpu-optable` (`checks/cpu-optable.sh`, plan 02-03, D-18): reads `docs/cpu/opcodes.tsv` and `docs/cpu/recipes.tsv`
+  (transcribed from the WDC W65C816S datasheet, March 13 2024; `docs/cpu/design.md`) and prints at most one
+  `FAIL-REASON: optable.inconsistent RULE DETAIL`, the first finding. Rules in order: `header`, `rows` (256 opcodes
+  00 to FF once each), `mnemonics` (92), `mode` (closed set of 24 symbols), `columns`, `bytes` (1 plus the mode's operand
+  bytes, with a commented exception list), `group` (every opcode group has recipe rows), `cycles` (cycles equals the
+  number of distinct seq values whose cond is `-` or `e0`, or `-` or `e1` with the note `base=e1`), `pins` (five
+  positions `[d-][p-][v-][rw][l-]`, cond in the closed set), `first-cycle` (seq 1 of every group is `dp-r-`). The
+  control plants four inconsistencies in a `mktemp -d` (a duplicated opcode row, opcode A9 with one byte too many, group
+  1a with a first cycle `-p-r-`, opcode EA with one cycle too many), requires each to be caught by its own rule, prints
+  `CONTROL NAME detected` four times and exits 1 with `optable.inconsistent`; a missed plant is
+  `optable.plant-undetected`. A finding is fixed in the data by re-reading the datasheet page, never by loosening a rule.
+- `cpu-tables-repro` (`checks/cpu-tables-repro.sh`, plan 02-03): generates `c/core/cpu_tables.inc` twice with
+  `scripts/gen-cpu-tables.sh` into `CHECK_OUT/cpu-tables/`, requires the two byte-identical (`cpu-tables.nonrepro`) and
+  equal to the committed file (`cpu-tables.stale`; regenerate with `scripts/gen-cpu-tables.sh c/core/cpu_tables.inc`),
+  and refuses 256 or more two-digit hex literals in the committed file (`cpu-tables.hex-heavy`: the rights detector
+  flags 2048 per file and this file has no ledger exemption, so the generator writes decimal). The control flips byte 31
+  of the second generation and must fail with `cpu-tables.nonrepro`. The core-tests case `cpu.opinfo-matches-tsv`
+  reads `docs/cpu/opcodes.tsv` and compares all 256 rows with `xkq_core_cpu_opinfo` and the two name accessors, so the
+  document is checked end to end into the core object.
 - Purity timeouts: with `c/core/sys.c` in the unity root `core-purity-mutations` compiles it once per plant; its
   measured time stays below half of its `timeout_s` (see the duration log for the lane totals), so no timeout was
   raised in plan 02-01.
@@ -351,3 +373,4 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | 02-15 | 2026-11-10 | 28/28 | 117.04 | 16.83 | loaded | 190 | identity-determinism 24s, checker-selftest 22s, core-purity-mutations 15s, check-rights 9s, consumer-ctest 5s |
 | 02-02 | 2026-11-10 | 29/29 | 98.00 | 10.01 | loaded | 200 | checker-selftest 24s, identity-determinism 14s, core-purity-mutations 11s, check-rights 8s, consumer-ctest 5s |
 | 02-14 | 2026-11-10 | 29/29 | 109.65 | 20.76 | loaded | 200 | checker-selftest 28s, identity-determinism 18s, core-purity-mutations 9s, check-rights 8s, consumer-ctest 6s |
+| 02-03 | 2026-11-10 | 31/31 | 104.25 | 11.49 | loaded | 205 | checker-selftest 23s, identity-determinism 17s, core-purity-mutations 10s, check-rights 9s, consumer-ctest 5s |
