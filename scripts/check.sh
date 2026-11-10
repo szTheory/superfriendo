@@ -80,7 +80,7 @@ record() {  # id outcome exit reason start dur control -> results.tsv (the runne
 }
 cancel() {  # signal handler: record the row that was running, then leave through on_exit
   if [ -n "$CUR_ID" ]; then
-    [ -n "$CHILD" ] && kill_tree "$CHILD"
+    [ -n "$CHILD" ] && { stop_row "$CHILD"; CHILD=""; }
     record "$CUR_ID" FAIL "$1" E_CANCELLED "$CUR_START" "$((SECONDS - CUR_START))" -
     echo "FAIL $CUR_ID $((SECONDS - CUR_START))s E_CANCELLED"
     CUR_ID=""
@@ -89,7 +89,7 @@ cancel() {  # signal handler: record the row that was running, then leave throug
 }
 on_exit() {
   rc=$?
-  [ -n "$CHILD" ] && kill_tree "$CHILD"
+  [ -n "$CHILD" ] && stop_row "$CHILD"
   [ -n "$WD" ] && kill_tree "$WD"
   if [ "$DONE" != 1 ]; then
     echo "INCOMPLETE run=$RUN_ID"

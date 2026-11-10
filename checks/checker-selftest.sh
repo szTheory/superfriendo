@@ -114,6 +114,17 @@ script slow 'sleep 5'
 add_row slow 1 "$(cc slow)" "$SYNCTL" syn.broken
 run_case timeout 1 "$(row_tok E_TIMEOUT)"
 
+# WR-06: a timed-out row takes its descendants with it, even one that ignores TERM (the row leads
+# its own process group and the group gets KILL). The descendant writes its pid before the row hangs.
+begin_case timeout-descendant
+script spawn "( trap '' TERM; exec sleep 30 ) & echo \$! > \"$D/pid\"; sleep 60"
+add_row slow 1 "$(cc spawn)" "$SYNCTL" syn.broken
+run_case timeout-descendant 1 "$(row_tok E_TIMEOUT)"
+DPID=$(cat "$D/pid" 2>/dev/null); ALIVE=gone
+i=0; while [ -n "$DPID" ] && kill -0 "$DPID" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+if [ -z "$DPID" ]; then ALIVE=no-pid; elif kill -0 "$DPID" 2>/dev/null; then ALIVE=alive; kill -KILL "$DPID" 2>/dev/null; fi
+verdict timeout-descendant-gone 0 '^gone$' 0 "$ALIVE"
+
 begin_case duplicate-id
 script ok 'exit 0'
 add_row same 30 "$(cc ok)" "$SYNCTL" syn.broken

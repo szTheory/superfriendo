@@ -7,6 +7,9 @@
 #
 # kill_tree PID          TERM a process and its descendants (children listed first,
 #                        parent signalled first so it cannot spawn replacements).
+# stop_row PID           TERM the group, wait up to 1 s, KILL it (cancel and exit handlers).
+# kill_group PID SIG     signal the row's process group (each row leads its own group, so
+#                        PID is the group id), then TERM the tree as a fallback (WR-06).
 # run_row SECS LOG CMD   run `/bin/bash -c CMD` with stdout+stderr to LOG, no stdin.
 #                        Sets RC (exit status; 124 on timeout) and TIMEDOUT (0|1).
 #                        Globals: MARK (marker path, set by the caller), CHILD, WD.
@@ -18,16 +21,36 @@ kill_tree() {
   for k in $kids; do kill_tree "$k"; done
 }
 
+kill_group() {
+  kill -"$2" -- "-$1" 2>/dev/null
+  [ "$2" != TERM ] || kill_tree "$1"
+}
+
+stop_row() {  # PID : TERM the row's group, give it up to 1 s to leave, then KILL what is left
+  local i=0
+  kill_group "$1" TERM
+  while kill -0 -- "-$1" 2>/dev/null && [ "$i" -lt 10 ]; do sleep 0.1; i=$((i + 1)); done
+  kill_group "$1" KILL
+}
+
 run_row() {
   local secs=$1 log=$2 cmd=$3
   rm -f "$MARK"
   TIMEDOUT=0
+  # Job control gives each background job its own process group (pgid = its pid); the row is
+  # signalled as a group so a descendant that ignores TERM, or one forked after a pgrep snapshot,
+  # cannot outlive it. The watchdog gets a group of its own too, so the row's kill never hits it.
+  set -m
   /bin/bash -c "$cmd" </dev/null >"$log" 2>&1 &
   CHILD=$!
-  ( sleep "$secs"; : >"$MARK"; kill_tree "$CHILD"; sleep 1; kill -KILL "$CHILD" ) >/dev/null 2>&1 &
+  ( sleep "$secs"; : >"$MARK"; kill_group "$CHILD" TERM; sleep 1; kill_group "$CHILD" KILL; kill -KILL "$CHILD" ) >/dev/null 2>&1 &
   WD=$!
+  set +m
   { wait "$CHILD"; } 2>/dev/null
   RC=$?
+  # The direct child may have died on TERM while a descendant ignored it: the group gets KILL
+  # at once on a timeout, before the watchdog is stopped, so no survivor races the next row.
+  [ ! -e "$MARK" ] || kill_group "$CHILD" KILL
   kill_tree "$WD"
   { wait "$WD"; } 2>/dev/null
   CHILD=""
