@@ -16,6 +16,9 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->trace_count = 0u;
   s->trace_mark = 0u;
   s->phase0 = 0u;
+  s->poll_clock = ~(uint64_t)0u;
+  s->nmi_edge_at = ~(uint64_t)0u;
+  s->irq_assert_at = ~(uint64_t)0u;
   s->flat_mode = 0u;
   s->flat_bytes = 0u;
   s->memsel = 0u;
@@ -35,9 +38,15 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->pbr = 0u;
   s->p = 0u;
   s->e = 0u;
+  s->halt = 0u;
+  s->pend = 0u;
+  s->pins_emx = 0u;
+  s->fault = 0u;
   s->pad0 = 0u;
   s->pad1 = 0u;
   s->pad2 = 0u;
+  s->pad3 = 0u;
+  s->pad4 = 0u;
   for (i = 0u; i < XKQ_TRACE_RECORDS; i++) {
     s->trace[i].t_start = 0u;
     s->trace[i].w0 = 0u;
@@ -70,6 +79,8 @@ void xkq_core_debug_trace_mark(xkq_core_sys *s) {
 #include "power_on.inc"
 
 #include "cpu_tables.inc"
+
+#include "cpu_exec.inc"
 
 static const char k_empty_name[1] = {0};
 

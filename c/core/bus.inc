@@ -115,16 +115,18 @@ uint32_t xkq_core_bus_peek(const xkq_core_sys *s, uint32_t addr24) {
   return xkq_core_bus_merge(s, bus_device_word(s, a, row), src);
 }
 
-/* Trace pins8 in the vector letter order (E, M, X are zero until the CPU part appends them). */
-static uint32_t bus_pins8(uint32_t pins) {
-  return (pins & 15u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);
+/* Trace pins8 in the vector letter order. Bits 4-6 (e, m, x) come from the CPU's per-instruction snapshot
+ * pins_emx, which is non-zero only while xkq_core_cpu_step runs: a bus access made outside a CPU step
+ * records them as 0 (D-12, D-20). */
+static uint32_t bus_pins8(const xkq_core_sys *s, uint32_t pins) {
+  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);
 }
 
 static void bus_trace(xkq_core_sys *s, uint64_t t_start, uint32_t addr24, uint32_t pins, uint32_t w1, uint32_t cost,
                       uint32_t stall) {
   uint32_t idx = (uint32_t)(s->trace_count & (XKQ_TRACE_RECORDS - 1u));
   s->trace[idx].t_start = t_start;
-  s->trace[idx].w0 = (addr24 & 0xFFFFFFu) | (bus_pins8(pins) << 24);
+  s->trace[idx].w0 = (addr24 & 0xFFFFFFu) | (bus_pins8(s, pins) << 24);
   s->trace[idx].w1 = w1;
   s->trace[idx].cost = cost;
   s->trace[idx].stall = stall;

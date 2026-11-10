@@ -7,3 +7,11 @@ target_include_directories(xkq-core-tests PRIVATE ${CMAKE_SOURCE_DIR}/c/core)
 target_link_libraries(xkq-core-tests PRIVATE xkq)
 target_compile_options(xkq-core-tests PRIVATE -std=c17 -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+
+# The CPU vector runner (plan 02-04): same flags and link as xkq-core-tests, plus the strict vector parser and
+# the repository's SHA-256 helper (consumer/sha256.c, proven by the sha256-vectors row).
+add_executable(xkq-cpu-vectors cpu_vectors.c vecjson.c ${CMAKE_SOURCE_DIR}/consumer/sha256.c)
+target_include_directories(xkq-cpu-vectors PRIVATE ${CMAKE_SOURCE_DIR}/c/core)
+target_link_libraries(xkq-cpu-vectors PRIVATE xkq)
+target_compile_options(xkq-cpu-vectors PRIVATE -std=c17 -Wall -Wextra -fwrapv
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)

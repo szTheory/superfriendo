@@ -1,0 +1,9 @@
+# checks/cpu-implemented.txt - the implemented-opcode ratchet (plan 02-04; D-19, D-21).
+# Grammar: `#` comments; one `op=XX` line per implemented opcode (two UPPERCASE hex digits, no repeats);
+# `pinned.SET.unimplemented=N` is the number of tests of vector set SET whose opcode is not listed here, each
+# of which must fault (fault = 1) after its opcode fetch; `pinned.sample.unimplemented=N` arrives with the sample set.
+# Rule: `op=` lines and the pinned counts are changed only by the plan that implements the opcodes, in the same
+# commit as the implementation; a listed opcode must pass every vector, an unlisted one must fail closed.
+op=42
+op=EA
+pinned.mini.unimplemented=0
