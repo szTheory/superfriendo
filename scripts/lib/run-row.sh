@@ -40,10 +40,12 @@ run_row() {
   # Job control gives each background job its own process group (pgid = its pid); the row is
   # signalled as a group so a descendant that ignores TERM, or one forked after a pgrep snapshot,
   # cannot outlive it. The watchdog gets a group of its own too, so the row's kill never hits it.
+  # bash can print a harmless "child setpgid" race notice on its own stderr; the braces drop it
+  # (the group is then set by the other side of the fork, and kill_group falls back to the tree).
   set -m
-  /bin/bash -c "$cmd" </dev/null >"$log" 2>&1 &
+  { /bin/bash -c "$cmd" </dev/null >"$log" 2>&1 & } 2>/dev/null
   CHILD=$!
-  ( sleep "$secs"; : >"$MARK"; kill_group "$CHILD" TERM; sleep 1; kill_group "$CHILD" KILL; kill -KILL "$CHILD" ) >/dev/null 2>&1 &
+  { ( sleep "$secs"; : >"$MARK"; kill_group "$CHILD" TERM; sleep 1; kill_group "$CHILD" KILL; kill -KILL "$CHILD" ) >/dev/null 2>&1 & } 2>/dev/null
   WD=$!
   set +m
   { wait "$CHILD"; } 2>/dev/null
