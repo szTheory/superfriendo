@@ -462,9 +462,7 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   it evaluates `-`, `m16`, `x16`, `dl`, `e0` and `e1` and fails with a message for any other condition, so later plans extend its
   `rs_cond` when `px` and `taken` arrive with their modes. It counts records and pins only (no address, value, clock or e/m/x bit).
   It shares a source with the executor (see `docs/cpu/design.md` `Oracles and their limits`).
-- `core-mutants` now accepts the suites `mini` and `sample` (see its grammar above). The three CPU mutants of the plan are written
-  and verified but held as comments in `checks/mutants.tsv` because the table already holds 10 data rows and the cap is 12; see the
-  PENDING block there.
+- `core-mutants` now accepts the suites `mini` and `sample` (see its grammar above). The three CPU mutants of the plan are enabled (12 mutants plus the `none` control, 13 rows; the D-25 cap counts mutants, see DEV2-M1 in `docs/decisions/phase2-deviations.md`).
 
 ### Lane budget
 
