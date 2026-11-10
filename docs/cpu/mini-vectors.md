@@ -329,6 +329,8 @@ Reconciliation (plan 02-07, vectors 9011 to 9015): the five loads of this group 
 - Final: PC $D003, S $01FE, P $34, A $1111, X $0000, Y $0000, DBR $00, D $0000, PBR $00, E 1.
 - S = $0100 - 2 = $00FE, forced to $01FE.
 
+Reconciliation (plan 02-09, vectors 9016, 9019 and 9020): re-derived PEI's pointer continuation and high-first stack writes, JSL's pushed return address, and PEA's E=1 below-page write. All three existing vectors agree with the rules and the pinned sample checks, so `fixtures/cpu/mini-vectors.jsonl` and its ledger row remain unchanged. For JSL, use PC+3 as the pushed return address (the final instruction byte), then RTL adds one to resume at PC+4; this is the value shown by WDC Table 5-7 group 4c and both the mini and sample JSL vectors. This resolves the plan's `PC+3-1` shorthand, which would return to an operand byte.
+
 ## 54 n 9021
 
 - Initial: PC $E000, S $1FF0, P $00, A $0001, X $0100, Y $0200, DBR $77, D $0000, PBR $00, E 0.
