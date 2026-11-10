@@ -1,0 +1,530 @@
+diff --git a/c/core/bus.inc b/c/core/bus.inc
+index c856c2f..18db0d4 100644
+--- a/c/core/bus.inc
++++ b/c/core/bus.inc
+@@ -167,29 +167,28 @@ static uint32_t bus_stall(xkq_core_sys *s, uint64_t start) {
+   return (uint32_t)st;
+ }
+ 
++/* A refused access has no value; return the unchanged CPU latch in the NOMEM shape while fault stays sticky. */
++static uint32_t bus_refused_read(const xkq_core_sys *s) {
++  return (s->latch_cpu & 0xFFu) | (XKQ_SRC_CPU << 16) | XKQ_BUS_NOMEM;
++}
++
+ uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins) {
+   uint32_t a = addr24 & 0xFFFFFFu;
+-  sched_before_access(s);
++  uint32_t cost = xkq_core_bus_cost(s, a, pins);
++  if (sched_before_access(s, cost) == 0u) return bus_refused_read(s);
+   uint64_t start = bus_start(s);
+   uint32_t stall = bus_stall(s, start);
+   uint32_t pack;
+-  uint32_t cost;
+   uint32_t w1;
+   if (s->flat_mode == 0u && bus_is_nomem(pins) == 0u) sched_access_start(s, a, start);
+   if (bus_is_nomem(pins) != 0u) {
+     /* no device is touched, the latch is unchanged: the CPU sees its own latch, undriven */
+-    cost = BUS_IDLE_COST;
+     pack = (s->latch_cpu & 0xFFu) | (((uint32_t)XKQ_SRC_CPU) << 16) | XKQ_BUS_NOMEM;
+     w1 = 0u;
+   } else {
+     uint32_t row = bus_row(a);
+     uint32_t src = XKQ_SRC_CPU;
+-    if (s->flat_mode != 0u) {
+-      cost = 8u;
+-    } else {
+-      cost = bus_row_cost(s, row, (a >> 16) & 0xFFu);
+-      src = k_row_src[row];
+-    }
++    if (s->flat_mode == 0u) src = k_row_src[row];
+     pack = xkq_core_bus_merge(s, bus_device_word(s, a, row), src);
+     s->latch_cpu = pack & 0xFFu;
+     w1 = (pack & 0xFFu) | 0x100u | (XKQ_BUS_DRIVEN(pack) << 16) | (XKQ_BUS_SRC(pack) << 24);
+@@ -204,20 +203,18 @@ uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins) {
+ void xkq_core_bus_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint32_t pins) {
+   uint32_t a = addr24 & 0xFFFFFFu;
+   uint32_t d = data & 0xFFu;
+-  sched_before_access(s);
++  uint32_t cost = xkq_core_bus_cost(s, a, pins | XKQ_PIN_WR);
++  if (sched_before_access(s, cost) == 0u) return;
+   uint64_t start = bus_start(s);
+   uint32_t stall = bus_stall(s, start);
+-  uint32_t cost;
+   if (s->flat_mode != 0u) {
+     uint8_t *mem = (uint8_t *)(s + 1);
+-    cost = 8u;
+     mem[a] = (uint8_t)d;
+   } else {
+     uint32_t row = bus_row(a);
+     uint32_t dev = k_row_dev[row];
+     uint32_t probe_off = sched_probe_offset(s, a);
+     sched_access_start(s, a, start);
+-    cost = bus_row_cost(s, row, (a >> 16) & 0xFFu); /* from the MEMSEL value before this write */
+     if (probe_off < 16u) {
+       if (probe_off == 0u) s->probe_div = d == 0u ? 1u : d;
+     } else if (dev == BUS_DEV_WRAM_MIRROR) {
+@@ -236,7 +233,7 @@ void xkq_core_bus_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint32_
+ }
+ 
+ void xkq_core_bus_idle(xkq_core_sys *s, uint32_t addr24) {
+-  sched_before_access(s);
++  if (sched_before_access(s, BUS_IDLE_COST) == 0u) return;
+   uint64_t start = bus_start(s);
+   uint32_t stall = bus_stall(s, start);
+   uint32_t a = addr24 == XKQ_BUS_NO_ADDR ? 0xFFFFFFu : (addr24 & 0xFFFFFFu);
+@@ -246,9 +243,16 @@ void xkq_core_bus_idle(xkq_core_sys *s, uint32_t addr24) {
+   sched_after_access(s);
+ }
+ 
+-void xkq_core_bus_hold(xkq_core_sys *s, uint32_t owner, uint64_t until) {
++uint32_t xkq_core_bus_hold(xkq_core_sys *s, uint32_t owner, uint64_t until) {
++  uint64_t stall;
++  if (s->fault != XKQ_FAULT_NONE) return XKQ_REQUEST_REFUSED;
++  if (until <= s->clock || until <= s->hold_until) return XKQ_REQUEST_OK;
++  if (s->clock > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX || until > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX) return XKQ_REQUEST_REFUSED;
++  stall = until - s->clock;
++  if (stall > XKQ_STALL_MAX) return XKQ_REQUEST_REFUSED;
+   if (until > s->clock && until > s->hold_until) {
+     s->hold_until = until;
+     s->hold_owner = owner;
+   }
++  return XKQ_REQUEST_OK;
+ }
+diff --git a/c/core/cpu_exec.inc b/c/core/cpu_exec.inc
+index ae22ce8..3853744 100644
+--- a/c/core/cpu_exec.inc
++++ b/c/core/cpu_exec.inc
+@@ -402,6 +402,7 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
+   if (s->halt == XKQ_HALT_WAI && (s->pend & XKQ_PEND_RESET) == 0u) {
+     if (sched_wai_wake(s) == 0u) {
+       xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
++      if (s->fault != XKQ_FAULT_NONE) return XKQ_STEP_FAULT;
+       s->poll_clock = s->trace[(s->trace_count - 1u) & (uint64_t)(XKQ_TRACE_RECORDS - 1u)].t_start;
+       return XKQ_STEP_DONE;
+     }
+@@ -549,6 +550,10 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
+     if (mn == XKQ_MN_RTI) sample_new_i = 1u;
+   }
+ step_finish:
++  if (s->fault != XKQ_FAULT_NONE) {
++    s->pins_emx = 0u;
++    return XKQ_STEP_FAULT;
++  }
+   cpu_force_sh(s);
+   s->poll_clock = s->trace[(s->trace_count - 1u) & (uint64_t)(XKQ_TRACE_RECORDS - 1u)].t_start;
+   /* pad0 retains the I value sampled at the previous instruction boundary. RTI and RESET expose their new I. */
+diff --git a/c/core/sched.inc b/c/core/sched.inc
+index 28c2eea..f138453 100644
+--- a/c/core/sched.inc
++++ b/c/core/sched.inc
+@@ -1,6 +1,6 @@
+ /*
+  * sched.inc - instruction-atomic runner and timing seams (plan 02-05; D-11, D-13..D-17).
+- * Included before bus.inc so the access boundary can call sched_before_access().
++ * Included before bus.inc so the access boundary can call sched_before_access(s, cost).
+  */
+ 
+ static uint32_t sched_probe_offset(const xkq_core_sys *s, uint32_t addr24) {
+@@ -26,12 +26,45 @@ static void sched_settle_to(xkq_core_sys *s, uint64_t t) {
+   sched_probe_catch_up(s, t);
+ }
+ 
+-static void sched_before_access(xkq_core_sys *s) {
++/* Preflight the entire next boundary before it changes time, a latch, memory, counters or trace.
++ * The injected hold is considered here and committed only after every bound has passed. */
++static uint32_t sched_before_access(xkq_core_sys *s, uint32_t cost) {
++  uint64_t start = s->clock;
++  uint64_t injected_until = 0u;
++  uint64_t stall;
++  uint32_t injection_fires = 0u;
++  uint32_t injection_grows = 0u;
++  if (s->fault != XKQ_FAULT_NONE) return 0u;
++  if (cost > XKQ_ACCESS_MAX || s->clock > XKQ_CLOCK_MAX - cost) {
++    s->fault = XKQ_FAULT_TIME_RANGE;
++    return 0u;
++  }
++  if (s->hold_until > start) start = s->hold_until;
+   if (s->inj_len != 0u && s->accesses == s->inj_ordinal) {
+-    uint64_t until = s->clock + s->inj_len;
+-    xkq_core_bus_hold(s, XKQ_HOLD_EXT0, until);
+-    s->inj_len = 0u;
++    injection_fires = 1u;
++    if (s->inj_len > XKQ_STALL_MAX || s->clock > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX ||
++        s->inj_len > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX - s->clock) {
++      s->fault = XKQ_FAULT_TIME_RANGE;
++      return 0u;
++    }
++    injected_until = s->clock + s->inj_len;
++    if (injected_until > start) {
++      start = injected_until;
++      injection_grows = 1u;
++    }
++  }
++  stall = start - s->clock;
++  if (start > XKQ_CLOCK_MAX - cost || stall > XKQ_STALL_MAX || s->stall_total > UINT64_MAX - stall ||
++      s->accesses == UINT64_MAX || s->trace_count == UINT64_MAX) {
++    s->fault = XKQ_FAULT_TIME_RANGE;
++    return 0u;
++  }
++  if (injection_grows != 0u && xkq_core_bus_hold(s, XKQ_HOLD_EXT0, injected_until) != XKQ_REQUEST_OK) {
++    s->fault = XKQ_FAULT_TIME_RANGE;
++    return 0u;
+   }
++  if (injection_fires != 0u) s->inj_len = 0u;
++  return 1u;
+ }
+ 
+ static void sched_access_start(xkq_core_sys *s, uint32_t addr24, uint64_t start) {
+@@ -62,9 +95,13 @@ static void sched_latch_wai_interrupt(xkq_core_sys *s) {
+   else if (s->irq_assert_at <= s->clock && (s->p & 0x04u) == 0u) s->pend |= XKQ_PEND_IRQ;
+ }
+ 
+-void xkq_core_debug_arm_stall(xkq_core_sys *s, uint64_t ordinal, uint64_t len) {
++uint32_t xkq_core_debug_arm_stall(xkq_core_sys *s, uint64_t ordinal, uint64_t len) {
++  if (len > XKQ_STALL_MAX || (len != 0u &&
++      (s->fault != XKQ_FAULT_NONE || s->clock > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX ||
++       len > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX - s->clock))) return XKQ_REQUEST_REFUSED;
+   s->inj_ordinal = ordinal;
+   s->inj_len = len;
++  return XKQ_REQUEST_OK;
+ }
+ 
+ void xkq_core_sched_irq(xkq_core_sys *s, uint64_t at) {
+@@ -76,7 +113,8 @@ void xkq_core_sched_nmi(xkq_core_sys *s, uint64_t at) {
+ }
+ 
+ uint32_t xkq_core_sys_run(xkq_core_sys *s, uint64_t target) {
+-  if (target > ((uint64_t)1u << 62)) return XKQ_RUN_REFUSED;
++  if (target > XKQ_RUN_TARGET_MAX) return XKQ_RUN_REFUSED;
++  if (s->fault != XKQ_FAULT_NONE) return XKQ_RUN_FAULT;
+   while (s->clock < target) {
+     uint32_t status;
+     if (s->halt == XKQ_HALT_STP) {
+diff --git a/c/core/sys.h b/c/core/sys.h
+index 08d1884..2b784d6 100644
+--- a/c/core/sys.h
++++ b/c/core/sys.h
+@@ -89,6 +89,16 @@
+ #define XKQ_RUN_FAULT 1u
+ #define XKQ_RUN_REFUSED 2u
+ 
++/* Requested targets stop at 2^62; the clock itself uses the full u64 range with guarded access additions. */
++#define XKQ_RUN_TARGET_MAX ((uint64_t)1u << 62)
++#define XKQ_CLOCK_MAX UINT64_MAX
++#define XKQ_ACCESS_MAX 12u
++#define XKQ_STALL_MAX ((uint64_t)UINT32_MAX)
++
++/* Status for internal hold/injection requests; refused requests leave their request state unchanged. */
++#define XKQ_REQUEST_OK 0u
++#define XKQ_REQUEST_REFUSED 1u
++
+ #define XKQ_WRAM_BYTES 131072u
+ #define XKQ_TRACE_RECORDS 32u
+ #define XKQ_FLAT_BYTES 16777216u
+@@ -105,10 +115,11 @@
+ #define XKQ_PEND_NMI 2u
+ #define XKQ_PEND_IRQ 4u
+ 
+-/* Values of the CPU `fault` field. */
++/* Values of the sticky core fault field. */
+ #define XKQ_FAULT_NONE 0u
+ #define XKQ_FAULT_UNIMPLEMENTED 1u
+ #define XKQ_FAULT_INVARIANT 2u
++#define XKQ_FAULT_TIME_RANGE 3u /* clock, stall, accounting or trace counter cannot advance safely */
+ 
+ /* One trace record (D-12, 24 bytes):
+  *   w0 = addr24 | pins8 << 24, pins8 in the vector letter order: bit0 d (VDA), bit1 p (VPA), bit2 v (VPB),
+@@ -197,7 +208,8 @@ void xkq_core_sys_init(xkq_core_sys *s);
+  * accesses stay 0 for every value. */
+ void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed);
+ 
+-/* Run instruction-atomic steps until the absolute target, reporting a sticky CPU fault. */
++/* Run instruction-atomic steps until the absolute target, reporting a sticky core fault. Targets above 2^62
++ * are refused unchanged; a boundary time-range fault returns XKQ_RUN_FAULT. */
+ uint32_t xkq_core_sys_run(xkq_core_sys *s, uint64_t target);
+ /* Serialize machine state explicitly, excluding trace storage/identity and the test-only sync policy. */
+ uint32_t xkq_core_sys_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap);
+@@ -210,8 +222,10 @@ void xkq_core_bus_idle(xkq_core_sys *s, uint32_t addr24);
+ /* The pack a VDA read of addr24 would return, with no clock, latch, counter or trace change. */
+ uint32_t xkq_core_bus_peek(const xkq_core_sys *s, uint32_t addr24);
+ /* From now on no bus cycle starts before `until` (monotone; a hold not later than the clock or than
+- * the current hold is a no-op; the owner is recorded only when the hold grows). */
+-void xkq_core_bus_hold(xkq_core_sys *s, uint32_t owner, uint64_t until);
++ * the current hold is a no-op; the owner is recorded only when the hold grows). A growing request is
++ * refused unchanged if its stall exceeds UINT32_MAX or its deadline leaves no room for a 12-clock
++ * access before XKQ_CLOCK_MAX. */
++uint32_t xkq_core_bus_hold(xkq_core_sys *s, uint32_t owner, uint64_t until);
+ /* Master clocks the access (addr24, pins) costs right now. Pure function of the address, the pins,
+  * memsel and the mode. */
+ uint32_t xkq_core_bus_cost(const xkq_core_sys *s, uint32_t addr24, uint32_t pins);
+@@ -259,7 +273,9 @@ void xkq_core_debug_trace_mark(xkq_core_sys *s);
+ uint32_t xkq_core_debug_set_regs(xkq_core_sys *s, uint32_t pc, uint32_t sp, uint32_t p, uint32_t a, uint32_t x,
+                                  uint32_t y, uint32_t dbr, uint32_t d, uint32_t pbr, uint32_t e);
+ /* One-shot injector and interrupt-line hooks; reachable only through the test/debug core header. */
+-void xkq_core_debug_arm_stall(xkq_core_sys *s, uint64_t ordinal, uint64_t len);
++/* Arm the test-only one-shot stall. Returns XKQ_REQUEST_REFUSED unchanged if len exceeds the trace's
++ * 32-bit stall field or cannot fit with a maximum access in the supported clock range. */
++uint32_t xkq_core_debug_arm_stall(xkq_core_sys *s, uint64_t ordinal, uint64_t len);
+ void xkq_core_sched_irq(xkq_core_sys *s, uint64_t at);
+ void xkq_core_sched_nmi(xkq_core_sys *s, uint64_t at);
+ uint32_t xkq_core_debug_set_sync_policy(xkq_core_sys *s, uint32_t policy);
+diff --git a/checks/core-tests.expected b/checks/core-tests.expected
+index 60efbdf..c30261a 100644
+--- a/checks/core-tests.expected
++++ b/checks/core-tests.expected
+@@ -1,6 +1,7 @@
+ # checks/core-tests.expected - the exact case inventory of xkq-core-tests (sorted, one per line).
+ # Compared with the executed names by checks/core-tests.sh; a case is added here in the commit that adds it.
+ bus.checked-read-fires
++bus.clock-refusal
+ bus.cpu-open-bus-lda
+ bus.flat-costs
+ bus.flat-nomem-read
+@@ -16,6 +17,7 @@ bus.merge
+ bus.pack-invariant
+ bus.peek-no-effect
+ bus.speed-oracle
++bus.stall-width
+ bus.trace-overflow-sticky
+ bus.trace-record
+ bus.unmapped-read
+@@ -91,6 +93,7 @@ power.splitmix-published
+ power.wram-not-zero-seed0
+ sched.hold-during-wai
+ sched.inject-mid-instruction
++sched.inject-time-refusal
+ sched.stall-a
+ sched.stall-b
+ sched.stall-baseline
+diff --git a/claims/RUNGS.md b/claims/RUNGS.md
+index b1f5b3a..779784f 100644
+--- a/claims/RUNGS.md
++++ b/claims/RUNGS.md
+@@ -3,8 +3,9 @@
+ A claim is one file `claims/ID.claim` in `key=value` form. It names a profile, a rung and
+ a not-tested list, and it cites inventory checks (`checks/inventory.tsv`) as evidence.
+ This file defines the rungs and the rules `checks/claim-check.sh` enforces. Nothing here
+-is a statement about hardware: Phase 1 has no hardware profile, and the only claim is
+-diagnostic-only at rung L0.
++is a statement about hardware. The Phase 1 harness claim is diagnostic-only at rung L0.
++Phase 2 adds L0 model-contract claims for the bus, power-on and scheduler, plus an L1
++component-only CPU vector claim. No hardware profile is confirmed.
+ 
+ ## The rungs are evidence kinds
+ 
+diff --git a/docs/adr/0002-bus-contract.md b/docs/adr/0002-bus-contract.md
+index 29590da..ca6b8b2 100644
+--- a/docs/adr/0002-bus-contract.md
++++ b/docs/adr/0002-bus-contract.md
+@@ -85,15 +85,17 @@ A test-only mode for the CPU vector runner. The caller allocates `sizeof(xkq_cor
+ 
+ ### The boundary algorithm (D-10)
+ 
+-For every read, write and idle cycle, in this order: `start = max(clock, hold_until)`; `stall = start - clock`; `stall_total += stall`; the access or idle is performed; `clock = start + cost`; `accesses += 1`; the latch is updated; a trace record is appended. `t_eff = start + cost`; an `EFFECT_OFFSET` parameter that moves the effective time inside a cycle is a Phase 3 calibration and does not exist yet.
++For every read, write and idle cycle, the boundary first preflights the complete operation, including any due debug injection. It checks that `start + cost` is within the supported clock range, that `stall` fits the trace's 32-bit field, and that the accounting and trace counters can advance. Only then does it apply `stall_total += stall`, perform the access or idle, set `clock = start + cost`, increment `accesses`, update the latch and append the trace record. `t_eff = start + cost`; an `EFFECT_OFFSET` parameter that moves the effective time inside a cycle is a Phase 3 calibration and does not exist yet.
++
++`xkq_core_sys_run` accepts targets through `2^62`; the clock is a u64 timestamp and each access is checked so `start + cost` fits the full u64 range. This leaves room for an instruction quantum to finish after its target is reached. If a boundary cannot pass its preflight, it sets the sticky `XKQ_FAULT_TIME_RANGE` and performs no time, accounting, memory, latch or trace mutation for that access. `xkq_core_sys_run` reports `XKQ_RUN_FAULT`. A refused read returns an unchanged-latch NOMEM-shaped placeholder; its value is not a completed bus result once the fault is set.
+ 
+ ### The hold seam (D-11)
+ 
+-`xkq_core_bus_hold(s, owner, until)` forbids any bus cycle from starting before `until`. It is monotone: a hold not later than the current clock or than the current hold is a no-op, and the owner (NONE, REFRESH, DMA, HDMA, EXT0, EXT1) is recorded only when the hold grows. It is time-only: it changes no latch, address or value. The holder computes `until`, including any resume alignment; the bus does not know about 2 to 8 clock alignment. The injector that places a stall between two accesses of one instruction, the sync policy and the interrupt-line hook belong to the scheduler ADR (0003).
++`xkq_core_bus_hold(s, owner, until)` forbids any bus cycle from starting before `until`. It is monotone: a hold not later than the current clock or than the current hold is a no-op, and the owner (NONE, REFRESH, DMA, HDMA, EXT0, EXT1) is recorded only when the hold grows. It is time-only: it changes no latch, address or value. A growing hold is refused unchanged if its stall would exceed `UINT32_MAX` or if the deadline leaves no room for a 12-clock access before `UINT64_MAX`. The holder computes `until`, including any resume alignment; the bus does not know about 2 to 8 clock alignment. The injector that places a stall between two accesses of one instruction, the sync policy and the interrupt-line hook belong to the scheduler ADR (0003).
+ 
+ ### The trace ring (D-12)
+ 
+-32 records of 24 bytes (`t_start`, `w0 = addr24 | pins8 << 24`, `w1 = value | has_value << 8 | driven << 16 | src << 24`, `cost`, `stall`), `trace_count` (64-bit), a sticky overflow flag that is set when more than 32 records were appended since the last mark (`xkq_core_debug_trace_mark`, called by the harness after every step), and no place in a digest or in serialization. A write stores the data with driven `0xFF` and source CPU; a NOMEM or idle record stores value 0 with `has_value` 0; an idle cycle without an address stores `0xFFFFFF`.
++32 records of exactly 24 bytes (`t_start`, `w0 = addr24 | pins8 << 24`, `w1 = value | has_value << 8 | driven << 16 | src << 24`, `cost`, `stall`), `trace_count` (64-bit), a sticky overflow flag that is set when more than 32 records were appended since the last mark (`xkq_core_debug_trace_mark`, called by the harness after every step), and no place in a digest or in serialization. `stall` remains 32-bit; a hold or injected stall that cannot fit it is refused instead of truncated. A write stores the data with driven `0xFF` and source CPU; a NOMEM or idle record stores value 0 with `has_value` 0; an idle cycle without an address stores `0xFFFFFF`.
+ 
+ ### Translation units and purity
+ 
+diff --git a/docs/adr/0003-scheduler-and-stall-seam.md b/docs/adr/0003-scheduler-and-stall-seam.md
+index cdd946a..883462d 100644
+--- a/docs/adr/0003-scheduler-and-stall-seam.md
++++ b/docs/adr/0003-scheduler-and-stall-seam.md
+@@ -79,7 +79,7 @@ These values follow ANOMIE's “SNES timing” map and fullsnes' “CPU Clock Cy
+ 
+ ### Time and guard
+ 
+-The core clock is an unsigned 64-bit count of master clocks since power-on. It is monotone; access counts and `phase0` are separate. `phase0` is an offset into a future beam function and is never added to `clock`. All clock differences are taken only after an unsigned ordering check. A target greater than `2^62` is refused before changing state; the guard leaves room for bounded access costs and future byte-unit work.
++The core clock is an unsigned 64-bit count of master clocks since power-on. It is monotone; access counts and `phase0` are separate. `phase0` is an offset into a future beam function and is never added to `clock`. All clock differences are taken only after an unsigned ordering check. A target greater than `2^62` is refused before changing state. The clock uses the u64 range; every boundary checks that `start + cost` fits before changing state, leaving room for an instruction-atomic quantum to overshoot its target. Accounting additions are checked as part of the same preflight.
+ 
+ For an access beginning at `start` with cost `cost`, its effect time is `t_eff = start + cost` (D-10). `EFFECT_OFFSET` names the future profile parameter that can move a device effect inside this window. Phase 2 leaves it at the end of the access. Phase 3 calibrates it only when a device with effect timing that matters is present. Tests use absolute clocks when seed-independent and phase-relative assertions where phase affects the expectation.
+ 
+@@ -91,9 +91,9 @@ The original probe device is mapped at `$00:5F00`, owns its clock, a 16-bit Galo
+ 
+ ### Hold and fixpoint
+ 
+-`hold_until` is monotone: `xkq_core_bus_hold` grows it only when the requested time is later than both the current clock and current hold. The owner changes only with a growing hold. A hold changes time only; it does not change an address, value or latch. Each access starts at `max(clock, hold_until)`, adds the difference to `stall_total`, performs its cycle and advances to `start + cost`. The master computes its own resume alignment before asking for a hold.
++`hold_until` is monotone: `xkq_core_bus_hold` grows it only when the requested time is later than both the current clock and current hold. The owner changes only with a growing hold. A growing hold is refused unchanged if the resulting stall exceeds `UINT32_MAX` or if its deadline plus the maximum 12-clock access would exceed `UINT64_MAX`. A hold changes time only; it does not change an address, value or latch. Each access starts at `max(clock, hold_until)`, adds the representable difference to `stall_total`, performs its cycle and advances to `start + cost`. The master computes its own resume alignment before asking for a hold.
+ 
+-Phase 2 has one hold slot and a one-shot access-ordinal injector reachable through the debug API. A future master may catch up or add a due event while the boundary is settling; the scheduler repeats the hold/event checks to a fixed point before allowing the access. This loop must have an explicit bound and fail closed if it cannot converge. Overlapping requests merge by maximum time, not by summing durations.
++Phase 2 has one hold slot and a one-shot access-ordinal injector reachable through the debug API. The injector refuses lengths above `UINT32_MAX` or lengths that cannot leave room for a maximum access before `UINT64_MAX`. If a previously armed injection becomes out of range before it fires, the boundary sets the sticky `XKQ_FAULT_TIME_RANGE` and does not consume the injection or mutate access state; `xkq_core_sys_run` reports `XKQ_RUN_FAULT`. A future master may catch up or add a due event while the boundary is settling; the scheduler repeats the hold/event checks to a fixed point before allowing the access. This loop must have an explicit bound and fail closed if it cannot converge. Overlapping requests merge by maximum time, not by summing durations.
+ 
+ ### Interrupt sampling
+ 
+diff --git a/scripts/tree-hash.sh b/scripts/tree-hash.sh
+index 61a96c4..ea470ab 100755
+--- a/scripts/tree-hash.sh
++++ b/scripts/tree-hash.sh
+@@ -5,6 +5,7 @@
+ # `git ls-files -z -c -o --exclude-standard` (tracked + untracked, minus ignored),
+ # read from working-tree bytes, with no other exclusion list. Same bytes, same hash.
+ set -u
++set -o pipefail
+ LC_ALL=C; export LC_ALL
+ ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+ cd "$ROOT" || exit 2
+@@ -31,7 +32,10 @@ while IFS= read -r -d '' f; do
+   esac
+   if [ -L "$f" ]; then
+     mode=120000
+-    sum=$(printf '%s' "$(readlink "$f")" | $HASH | cut -d' ' -f1)
++    # Keep the target in the byte stream: command substitution removes trailing newlines.
++    # readlink's own final LF is a fixed suffix, so target strings with different trailing LFs
++    # still produce distinct hash input.
++    sum=$(readlink "$f" | $HASH | cut -d' ' -f1) || exit 2
+   elif [ -d "$f" ]; then
+     echo "ENV: submodule or directory entry unsupported: $f" >&2; exit 2
+   elif [ -f "$f" ]; then
+diff --git a/tests/checks/tree-hash.sh b/tests/checks/tree-hash.sh
+index b474a72..58764f5 100644
+--- a/tests/checks/tree-hash.sh
++++ b/tests/checks/tree-hash.sh
+@@ -1,6 +1,6 @@
+ #!/bin/bash
+ # Hash contract regression: compare the production batch path and portable fallback
+-# against the original per-file definition on an isolated Git working tree.
++# against an independent per-file definition on an isolated Git working tree.
+ set -eu
+ LC_ALL=C; export LC_ALL
+ ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
+@@ -33,7 +33,11 @@ reference() {
+   while IFS= read -r -d '' f; do
+     if [ -L "$f" ]; then
+       mode=120000
+-      sum=$(printf '%s' "$(readlink "$f")" | shasum -a 256 | cut -d' ' -f1)
++      # Independent oracle: obtain the target bytes from the Git symlink blob.
++      # The stream format appends one LF, matching readlink's output terminator;
++      # this fixed suffix preserves distinctions between all target byte strings.
++      oid=$(git ls-files -s -- "$f" | awk 'NR == 1 { print $2 }')
++      sum=$({ git cat-file blob "$oid"; printf '\n'; } | shasum -a 256 | cut -d' ' -f1)
+     elif [ -f "$f" ]; then
+       if [ -x "$f" ]; then mode=100755; else mode=100644; fi
+       sum=$(shasum -a 256 < "$f" | cut -d' ' -f1)
+@@ -60,6 +64,24 @@ rm empty
+ compare dirty-deleted-mode
+ printf 'ignored\n' > build/ignored
+ compare ignored
++ln -s missing newline-target
++git add newline-target
++git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm symlink-target-no-newline
++compare symlink-target-no-newline
++hash_without_newline=$(/bin/bash scripts/tree-hash.sh | awk '{print $1}')
++ln -sfn $'missing\n' newline-target
++git add newline-target
++git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm symlink-target-one-newline
++compare symlink-target-one-newline
++hash_with_newline=$(/bin/bash scripts/tree-hash.sh | awk '{print $1}')
++[ "$hash_without_newline" != "$hash_with_newline" ] || { echo 'tree-hash collapsed a trailing symlink newline' >&2; exit 1; }
++ln -sfn $'missing\n\n' newline-target
++git add newline-target
++git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm symlink-target-two-newlines
++compare symlink-target-two-newlines
++hash_with_two_newlines=$(/bin/bash scripts/tree-hash.sh | awk '{print $1}')
++[ "$hash_with_newline" != "$hash_with_two_newlines" ] || { echo 'tree-hash collapsed multiple trailing symlink newlines' >&2; exit 1; }
++echo 'CASE tree-hash.symlink-trailing-newline ok'
+ printf 'bad\n' > $'newline\nname'
+ if /bin/bash scripts/tree-hash.sh > "$T/newline.out" 2> "$T/newline.err"; then
+   echo 'tree-hash accepted an unsupported newline path' >&2; exit 1
+diff --git a/tests/core/core_tests.c b/tests/core/core_tests.c
+index db50397..b3bf997 100644
+--- a/tests/core/core_tests.c
++++ b/tests/core/core_tests.c
+@@ -2486,6 +2486,47 @@ static void case_sched_stall_c(void) {
+   free(s);
+ }
+ 
++static void case_bus_stall_width(void) {
++  xkq_core_sys *s = new_sys();
++  CHECK(xkq_core_bus_hold(s, XKQ_HOLD_EXT0, (uint64_t)UINT32_MAX + 1u) == XKQ_REQUEST_REFUSED);
++  CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE);
++  CHECK(s->fault == 0u);
++  CHECK(xkq_core_debug_arm_stall(s, 0u, (uint64_t)UINT32_MAX + 1u) == XKQ_REQUEST_REFUSED);
++  CHECK(s->inj_ordinal == 0u && s->inj_len == 0u);
++  CHECK(xkq_core_bus_hold(s, XKQ_HOLD_EXT0, (uint64_t)UINT32_MAX) == XKQ_REQUEST_OK);
++  CHECK(s->hold_until == (uint64_t)UINT32_MAX && s->hold_owner == XKQ_HOLD_EXT0);
++  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
++  CHECK(s->clock == (uint64_t)UINT32_MAX + 6u);
++  CHECK(s->stall_total == (uint64_t)UINT32_MAX);
++  CHECK(s->trace_count == 1u && s->trace[0].stall == UINT32_MAX);
++  CHECK(s->fault == 0u);
++  free(s);
++}
++
++static void case_bus_clock_refusal(void) {
++  xkq_core_sys *s = new_sys();
++  uint64_t clock;
++  uint64_t accesses;
++  uint64_t stall_total;
++  uint64_t trace_count;
++  uint64_t trace_fold;
++  s->clock = UINT64_MAX - 3u;
++  s->wram[0] = 0xA5u;
++  clock = s->clock;
++  accesses = s->accesses;
++  stall_total = s->stall_total;
++  trace_count = s->trace_count;
++  trace_fold = s->trace_fold;
++  xkq_core_bus_write(s, 0u, 0x5Au, XKQ_PIN_VDA);
++  CHECK(s->fault != 0u);
++  CHECK(s->clock == clock && s->accesses == accesses && s->stall_total == stall_total);
++  CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE);
++  CHECK(s->wram[0] == 0xA5u && s->latch_cpu == 0u);
++  CHECK(s->trace_count == trace_count && s->trace_fold == trace_fold);
++  CHECK(xkq_core_sys_run(s, XKQ_RUN_TARGET_MAX) == XKQ_RUN_FAULT);
++  free(s);
++}
++
+ static void case_sched_inject_mid_instruction(void) {
+   static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
+   xkq_core_sys *s = sched_new(code, 3u);
+@@ -2496,6 +2537,28 @@ static void case_sched_inject_mid_instruction(void) {
+   free(s);
+ }
+ 
++static void case_sched_inject_time_refusal(void) {
++  xkq_core_sys *s = new_sys();
++  uint64_t clock;
++  uint64_t accesses;
++  uint64_t stall_total;
++  uint64_t trace_count;
++  uint64_t trace_fold;
++  CHECK(xkq_core_debug_arm_stall(s, 0u, 8u) == XKQ_REQUEST_OK);
++  s->clock = UINT64_MAX - 3u;
++  clock = s->clock;
++  accesses = s->accesses;
++  stall_total = s->stall_total;
++  trace_count = s->trace_count;
++  trace_fold = s->trace_fold;
++  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
++  CHECK(s->fault != 0u);
++  CHECK(s->clock == clock && s->accesses == accesses && s->stall_total == stall_total);
++  CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE && s->inj_len == 8u);
++  CHECK(s->trace_count == trace_count && s->trace_fold == trace_fold);
++  free(s);
++}
++
+ static void case_sched_wai_idle(void) {
+   static const uint8_t code[2] = {0xCBu, 0xEAu};
+   xkq_core_sys *s = sched_new(code, 2u);
+@@ -2788,7 +2851,10 @@ static const case_entry g_cases[] = {
+     {"sched.stall-a", case_sched_stall_a},
+     {"sched.stall-b", case_sched_stall_b},
+     {"sched.stall-c", case_sched_stall_c},
++    {"bus.stall-width", case_bus_stall_width},
++    {"bus.clock-refusal", case_bus_clock_refusal},
+     {"sched.inject-mid-instruction", case_sched_inject_mid_instruction},
++    {"sched.inject-time-refusal", case_sched_inject_time_refusal},
+     {"sched.wai-idle", case_sched_wai_idle},
+     {"sched.hold-during-wai", case_sched_hold_during_wai},
+     {"sched.wai-wake-i1", case_sched_wai_wake_i1},

@@ -3,11 +3,11 @@ gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
 current_plan: 11
-status: Blocked at 02-11 H8 idle-budget gate; 15 of 16 plans complete
-stopped_at: Blocked at Phase 02 Plan 02-11 H8 idle-budget gate
+status: Blocked after focused review-fix validation failure; H8 pending; 15 of 16 plans complete
+stopped_at: Focused tree-hash oracle mismatch; final review fixes unvalidated; H8 pending
 last_updated: "2026-11-10T22:06:16.284Z"
 last_activity: 2026-11-10
-last_activity_desc: Plan 02-11 has committed implementation and scheduled evidence, but its single elevated idle-budget remeasurement exceeded the 150-second ceiling; preserve H8 stop
+last_activity_desc: Review fixes prepared as a saved patch after focused hash regression failure; no scheduled refresh or new budget attempt used; preserve stop
 state_head: f52555be912db3617aa38bbfb2a1c7a6bb69c930
 progress:
   total_phases: 7
@@ -31,8 +31,8 @@ See: .planning/PROJECT.md (updated 2026-11-09)
 Phase: 02 (65C816 CPU and Bus Contract) — EXECUTING
 Current Plan: 11
 Total Plans in Phase: 16
-Status: Blocked at 02-11 H8 idle-budget gate; 15 of 16 plans complete
-Last activity: 2026-11-10 — Plan 02-11 has committed implementation and scheduled evidence, but its single elevated idle-budget remeasurement exceeded the 150-second ceiling; preserve H8 stop
+Status: Blocked after focused review-fix validation failure; H8 pending; 15 of 16 plans complete
+Last activity: 2026-11-10 — Review fixes are preserved in a pending patch after a focused hash regression failed. Its oracle mismatch is corrected in the patch, without a retry. No scheduled refresh or new idle-budget attempt was used.
 
 Progress: [█░░░░░░░░░] 14%
 
@@ -110,6 +110,7 @@ Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic
 - 02-10 lane gate RESOLVED after two owner-authorized, bounded optimization passes: the final ordinary lane passed all 35 required checks and 35 controls in loaded mode at 166.86 s against the 240 s ceiling. This does not establish an idle-lane result under 150 s. Both allowances are consumed; no further 02-10 lane run is authorized. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
 - Phase 02 Plan 02-11: scheduled lane passed, but the single elevated idle-budget remeasurement still took 234.72s against the 150s ceiling; preserve H8 stop, do not advance plan or requirements.
 - Phase 02 read-only code review is recorded in `02-REVIEW.md`: clock overflow for extreme holds, truncated long-stall traces, symlink target hashing that loses trailing newlines (predates batching), and stale claim-scope wording. Owner authorized fixing all four findings, focused regressions, one scheduled refresh, one quiet-host idle-budget measurement and the final clean-tree gate on success; exact limits are in `02-11-CHECKPOINT.md`. Phase 2 remains incomplete until those gates pass.
+- The focused post-fix hash regression failed because its new oracle omitted readlink's fixed LF suffix. Work stopped without retry. Final proposed edits, including the oracle correction and claim wording, are saved in `02-REVIEW-FIX-PENDING.patch`; source files were restored, and `git apply --check` passed. Final core edits remain unvalidated after a clock-ceiling refinement. The owner acts next on the bounded continuation in `02-11-CHECKPOINT.md`; all full-run allowances from this continuation remain unused.
 
 ## Deferred Items
 
@@ -122,5 +123,5 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-11-10T22:06:16.087Z
-Stopped at: Blocked at Phase 02 Plan 02-11 H8 idle-budget gate
+Stopped at: Focused review-fix validation failure; pending patch saved; H8 idle-budget gate still pending
 Resume file: .planning/phases/02-65c816-cpu-and-bus-contract/02-11-CHECKPOINT.md

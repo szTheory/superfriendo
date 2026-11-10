@@ -1,6 +1,6 @@
 # Phase 2 Plan 02-11 checkpoint
 
-**Status:** Blocked at H8 idle-budget evidence. The scheduled lane, claim work, seed sweep and loaded budget proof passed. Two idle-classified budget runs exceeded the 150-second ceiling. Do not count Plan 02-11 as complete or advance Phase 2.
+**Status:** Blocked after the authorized focused post-fix regression failed, with H8 idle-budget evidence still outstanding. The prior scheduled lane, claim work, seed sweep and loaded budget proof passed. Two prior idle-classified budget runs exceeded the 150-second ceiling. Do not count Plan 02-11 as complete or advance Phase 2.
 
 ## Completed work
 
@@ -37,3 +37,11 @@ Fix the four review findings with focused regression evidence. Keep the fixed-wi
 After focused regressions pass, commit the fixes, refresh the scheduled evidence once because core/bus and source-identity code changed, and permit one new idle-budget measurement in a controlled quiet-host window. Observe natural load and attributable processes before starting; use a conservative quiet window rather than starting near the existing idle/loaded classification boundary. Do not stop unrelated work or generate artificial load. Retain the four-job cap and the 150s/240s ceilings. If the host is not quiet, do not spend the measurement attempt. If a check or the budget fails, preserve the stop and report it without another full attempt. Only after the evidence passes and is committed should the existing final clean-tree gate run.
 
 The agent acts next within this authorization. The earlier failed measurements remain historical evidence and do not satisfy the idle gate. Phase 2 verification/audits remain required after Plan 02-11 actually completes, and Phase 3 has not started.
+
+## Continuation outcome: focused validation stop
+
+The focused timing regressions demonstrated the old defects and passed an intermediate implementation, but a later clock-ceiling refinement was not revalidated. The first post-fix tree-hash regression then exited 1: its independent oracle hashed raw Git target bytes while the production stream included `readlink`'s terminating LF. The stop condition applied before any scheduled refresh, new idle measurement or final clean-tree gate. No runtime retry followed.
+
+The parent corrected that oracle mismatch and the claim prose as reviewable edits, without running tests. All proposed edits are preserved in [02-REVIEW-FIX-PENDING.patch](02-REVIEW-FIX-PENDING.patch), and the active source checkout was restored to its committed state. The patch passes `git apply --check`; this is not runtime evidence. [02-REVIEW-FIX.md](02-REVIEW-FIX.md) records the exact RED/intermediate GREEN/failure commands and patch identity. All four findings remain unresolved until their final edits are validated.
+
+The owner acts next. Recommended authorization: apply the saved patch and run one focused validation of its final contents; on success, use the still-unused scheduled refresh, one genuinely quiet-host idle-budget measurement and final clean-tree gate. No thresholds, controls, four-job cap or later-phase authority change. No action is needed merely to preserve the stop.
