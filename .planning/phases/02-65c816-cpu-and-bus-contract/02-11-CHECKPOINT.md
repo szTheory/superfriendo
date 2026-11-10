@@ -45,3 +45,7 @@ The focused timing regressions demonstrated the old defects and passed an interm
 The parent corrected that oracle mismatch and the claim prose as reviewable edits, without running tests. All proposed edits are preserved in [02-REVIEW-FIX-PENDING.patch](02-REVIEW-FIX-PENDING.patch), and the active source checkout was restored to its committed state. The patch passes `git apply --check`; this is not runtime evidence. [02-REVIEW-FIX.md](02-REVIEW-FIX.md) records the exact RED/intermediate GREEN/failure commands and patch identity. All four findings remain unresolved until their final edits are validated.
 
 The owner acts next. Recommended authorization: apply the saved patch and run one focused validation of its final contents; on success, use the still-unused scheduled refresh, one genuinely quiet-host idle-budget measurement and final clean-tree gate. No thresholds, controls, four-job cap or later-phase authority change. No action is needed merely to preserve the stop.
+
+## Focused retry authorized
+
+Owner reply: `yes`, in response to the recommendation immediately above. Apply the saved patch, complete necessary static integration bookkeeping, and perform one focused validation retry of the final contents. If it passes, proceed with the unused scheduled refresh, one quiet-host idle-budget measurement and final clean-tree gate in that order. A new failure stops this continuation without another runtime retry. Caps and later-phase authority are unchanged. The agent acts next; prior failures remain recorded.
