@@ -3,11 +3,11 @@ gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
 status: executing
-stopped_at: Completed 02-09-PLAN.md
-last_updated: "2026-11-10T17:16:35.487Z"
+stopped_at: Blocked at 02-10 required-lane budget gate
+last_updated: "2026-11-10T18:18:44.100Z"
 last_activity: 2026-11-10
 last_activity_desc: Phase 02 execution resumed (wave continue)
-state_head: d8f3131898027a7a90452c71f6ad3fec9ccc0c27
+state_head: 137627932470badd4f174c7d312d88e7dcfa599e
 progress:
   total_phases: 7
   completed_phases: 1
@@ -101,6 +101,7 @@ Blocking-human gates (owner). G2 is resolved (its line below); G1 acceptance is 
 - G10 license, G11 name/trademark clearance — before any copying, public repo, public name or release
 
 Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic in Phase 3); C4 input expansion rule; SMP/DSP ratio value.
+- 02-10 remains incomplete: required lane exceeded the 150 s idle ceiling on both permitted runs (262.66 s and 207.87 s), despite 35/35 required checks passing. The second run's three slowest rows were core-mutants (36 s), core-purity-mutations (34 s), and checker-selftest (31 s). Next actor: parent orchestrator reviews whether a concrete in-scope critical-path fix preserves all controls and the bounded job count; otherwise report the unresolved gate to the owner. Do not run another lane, raise the ceiling, drop controls, broaden concurrency, or start 02-16. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
 
 ## Deferred Items
 
@@ -112,6 +113,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-10T17:16:35.312Z
-Stopped at: Completed 02-09-PLAN.md
-Resume file: None
+Last session: 2026-11-10T18:18:44.003Z
+Stopped at: Blocked at 02-10 required-lane budget gate
+Resume file: .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md
