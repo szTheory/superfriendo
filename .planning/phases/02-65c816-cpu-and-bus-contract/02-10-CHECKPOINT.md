@@ -48,3 +48,57 @@ Task 3 edits remain in the working tree for review and continuation:
 - `fixtures/cpu/controls.txt`
 
 No `02-10-SUMMARY.md` was created, and the roadmap progress was not advanced.
+
+## Owner authorization — 2026-11-10
+
+The owner replied: “Authorize optimization and one post-fix run”. This approves a
+focused check-runner optimization beyond Task 3's original file list, preserving
+all checks and controls, the 150-second idle / 240-second loaded ceilings, and the
+four-job cap. Focused diagnosis and verification may proceed. At most one renewed
+full required-lane run is allowed after a concrete measured fix; it is not an
+allowance for another unmodified retry. Renewed full-lane runs consumed: **1/1** (finished; runtime gate failed).
+The earlier stop remains the fallback if that run fails. No CPU claim or roadmap
+completion has been advanced by this authorization.
+
+## Concrete optimization and focused evidence
+
+Regular-file SHA calls are batched through the existing native tool, retaining
+identical hash bytes and the original portable fallback. The checker self-test
+now compares both paths against the original per-file definition on clean and
+dirty fixture trees with unusual names, modes, symlinks, deletion, and ignored
+files, and verifies newline-path refusal.
+
+The purity mutation runner checks the unchanged core once, then runs every
+self-contained plant through the same full two-target detector in its own root.
+All 13 plant reports are byte-identical to the pre-change reports; the benign
+plant still produces the expected failing control. A deliberately impure baseline
+also fails with `mutations.baseline`. No persistent object cache, new dependency,
+removed detector layer, or concurrency change was introduced.
+
+Focused same-environment timings: tree hash 0.86 → 0.07 s, checker self-test
+22.85 → 8.74 s, purity mutation suite 22.70 → 5.81 s. Timing/output files are in
+`build/runner-optimization/`. Full-lane performance is still unproven at this point.
+
+The single approved post-fix run used the ordinary `scripts/lane-budget.sh --plan 02-10` command, without mode or ceiling overrides. Its full output is saved to `build/runner-optimization/approved-lane.log`. No tracked files changed while it ran.
+
+## Approved post-fix run — stopped again
+
+Run `20261110T191830Z-74849` completed **35/35 required checks and 35 controls**
+with functional PASS, but the unchanged runtime gate failed:
+
+- `real=165.24`, `load1=7.38`, `ncpu=18`, `mode=idle`, `ceiling=150`, `verdict=over`.
+- Slowest rows: `identity-determinism` 30 s, `core-mutants` 17 s, `core-tests` 16 s,
+  `check-rights` 12 s, `checker-selftest` 11 s.
+- Relative to the preceding 207.87 s run, observed wall time was 42.63 s lower;
+  both were idle-mode runs, but background load differed, so this is not a
+  controlled attribution of the entire improvement to the code changes.
+- The focused equal-workload comparisons establish the hashing and repeated-build
+  reductions separately. Hash-contract regressions and all existing lane controls
+  passed in the approved run.
+
+The one renewed full-lane allowance is exhausted. No retry, ceiling change,
+concurrency expansion, later CPU plan, or plan completion follows from this result.
+The recommendation is to inspect the remaining identity/setup cost before any
+new run is authorized; the two independent relocated builds must retain their
+separate outputs and stale-artifact checks. The owner is the next decision actor.
+No action is needed merely to keep this stop in force.

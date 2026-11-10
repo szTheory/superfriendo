@@ -3,11 +3,11 @@ gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
 status: blocked
-stopped_at: Blocked at 02-10 required-lane budget gate
+stopped_at: Post-fix lane passed checks but exceeded idle runtime budget (allowance exhausted)
 last_updated: "2026-11-10T18:18:44.100Z"
 last_activity: 2026-11-10
 last_activity_desc: Phase 02 execution resumed (wave continue)
-state_head: 137627932470badd4f174c7d312d88e7dcfa599e
+state_head: 1398cdf887c30e70599348a23d41e746cdf05e74
 progress:
   total_phases: 7
   completed_phases: 1
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-09)
 
 Phase: 02 (65C816 CPU and Bus Contract) — BLOCKED
 Plan: 02-10, Task 3; 13 of 16 plans complete
-Status: Stopped at the required-lane runtime gate; awaiting owner scope/retest decision
+Status: Stopped after the single approved post-fix lane; runtime budget still exceeded
 Last activity: 2026-11-10 — Scheduler, ALU, and control-flow plans complete; remaining opcode and interrupt implementation committed, runtime gate unresolved
 
 Progress: [█░░░░░░░░░] 14%
@@ -101,7 +101,7 @@ Blocking-human gates (owner). G2 is resolved (its line below); G1 acceptance is 
 - G10 license, G11 name/trademark clearance — before any copying, public repo, public name or release
 
 Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic in Phase 3); C4 input expansion rule; SMP/DSP ratio value.
-- 02-10 remains incomplete: required lane exceeded the 150 s idle ceiling on both permitted runs (262.66 s and 207.87 s), despite 35/35 required checks passing. The second run's three slowest rows were core-mutants (36 s), core-purity-mutations (34 s), and checker-selftest (31 s). Parent review confirmed the exact stop condition and saved lane output. No concrete in-scope speedup was identified. Next actor: owner decides whether to authorize a focused check-runner optimization pass and one post-fix lane attempt, preserving current ceilings, all controls, and the four-job bound. No renewed attempt is authorized yet. Do not run another lane, raise the ceiling, drop controls, broaden concurrency, or start 02-16. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
+- 02-10 remains incomplete: required lane exceeded the 150 s idle ceiling on both permitted runs (262.66 s and 207.87 s), despite 35/35 required checks passing. The second run's three slowest rows were core-mutants (36 s), core-purity-mutations (34 s), and checker-selftest (31 s). The owner-authorized optimization and single post-fix lane attempt are finished. Batched source hashing and removal of repeated unchanged-core purity compilation passed focused comparisons and every lane control. The post-fix lane passed 35/35 checks and 35 controls but took 165.24 s against the unchanged 150 s idle ceiling (load1=7.38, ncpu=18). The one renewed attempt is exhausted. Next actor: owner decides whether to authorize further targeted identity/setup investigation and a new bounded post-fix run. No retry, ceiling change, concurrency change, plan completion, or 02-16 work is authorized. No confirmation is needed to keep execution stopped. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
 
 ## Deferred Items
 
