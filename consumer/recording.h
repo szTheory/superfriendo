@@ -9,8 +9,9 @@
  *   header, in order  profile=ID  time_unit=UNIT  content_sha256=64 lowercase hex
  *                     content_size=DEC  seed=16 lowercase hex  end=DEC
  *   separator         ---
- *   events            at=DEC port=DEC state=HHHH   (4 lowercase hex; at strictly increasing,
- *                     at most `end`; a state is effective from `at` inclusive)
+ *   events            at=DEC port=DEC state=HHHH   (4 lowercase hex; at strictly increasing
+ *                     and below `end`, since tick `end` is never run; a state is effective
+ *                     from `at` inclusive)
  * Limits: at most 4096 events, end 1..1000000, lines at most 128 bytes, file at most 1 MiB.
  *
  * Every refusal is a static string of the form "recording.ID"; success is NULL. A refusal
