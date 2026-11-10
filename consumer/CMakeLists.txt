@@ -57,6 +57,25 @@ if(XKQ_CONTENT)
   add_test(NAME recording_accept_good
     COMMAND xkq-replay --content ${XKQ_CONTENT} --recording ${XKQ_GOOD_RECORDING})
   set(XKQ_TEST_NAMES recording_accept_good)
+
+  # A run of 75 frames, past the 64 per-frame capture slots of the expectation engine (WR-01): the
+  # video and audio totals must keep counting. The wrong-count twin must fail while reporting the
+  # TRUE count (got 75), so a total that stops at 64 cannot pass either test.
+  execute_process(
+    COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/long-run.sh ${CMAKE_BINARY_DIR}/long ${XKQ_GOOD_RECORDING}
+    RESULT_VARIABLE XKQ_LONG_RC OUTPUT_VARIABLE XKQ_LONG_OUT ERROR_VARIABLE XKQ_LONG_ERR)
+  if(NOT XKQ_LONG_RC EQUAL 0)
+    message(FATAL_ERROR "long-run.sh failed (${XKQ_LONG_RC}): ${XKQ_LONG_ERR}")
+  endif()
+  add_test(NAME recording_long_run_totals
+    COMMAND xkq-replay --content ${XKQ_CONTENT} --recording ${CMAKE_BINARY_DIR}/long/long.xkqr
+            --expect ${CMAKE_BINARY_DIR}/long/long.expect)
+  add_test(NAME recording_long_run_wrong_total_detected
+    COMMAND xkq-replay --content ${XKQ_CONTENT} --recording ${CMAKE_BINARY_DIR}/long/long.xkqr
+            --expect ${CMAKE_BINARY_DIR}/long/long-wrong.expect)
+  set_tests_properties(recording_long_run_wrong_total_detected PROPERTIES
+    PASS_REGULAR_EXPRESSION "assert-detail vf video\\.frames got 75 expected == 74")
+  list(APPEND XKQ_TEST_NAMES recording_long_run_totals recording_long_run_wrong_total_detected)
   # One test per refusal id: the mutated copy must be refused with exactly recording.ID.
   foreach(id magic version crlf key-unknown key-duplicate key-order key-missing hex-case seed
              time-order after-end profile content-hash content-size limit trailing syntax port)
