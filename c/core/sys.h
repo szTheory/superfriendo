@@ -84,6 +84,11 @@
 #define XKQ_STEP_HALTED 2u
 #define XKQ_STEP_FAULT 3u
 
+/* Scheduler run result (plan 02-05). */
+#define XKQ_RUN_TARGET 0u
+#define XKQ_RUN_FAULT 1u
+#define XKQ_RUN_REFUSED 2u
+
 #define XKQ_WRAM_BYTES 131072u
 #define XKQ_TRACE_RECORDS 32u
 #define XKQ_FLAT_BYTES 16777216u
@@ -124,6 +129,8 @@ typedef struct xkq_core_sys {
   uint64_t accesses;    /* bus cycles since init */
   uint64_t hold_until;  /* the CPU may not start a bus cycle before this clock */
   uint64_t stall_total; /* sum of every stall */
+  uint64_t inj_ordinal; /* access ordinal at which the test-only stall injector fires */
+  uint64_t inj_len;     /* one-shot injected hold length, zero when disabled */
   uint64_t trace_count; /* records appended since init */
   uint64_t trace_mark;  /* trace_count when the harness last drained */
   uint64_t phase0;      /* power-on phase in master clocks, 0..357367; stored, never added to clock (poweron-v1) */
@@ -178,6 +185,9 @@ void xkq_core_sys_init(xkq_core_sys *s);
  * and writes every documented-known value. Nothing derived from it is kept except those outputs; clock and
  * accesses stay 0 for every value. */
 void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed);
+
+/* Run instruction-atomic steps until the absolute target, reporting a sticky CPU fault. */
+uint32_t xkq_core_sys_run(xkq_core_sys *s, uint64_t target);
 
 /* The boundary. addr24 is masked to 24 bits. Time advances here and nowhere else (D-10). */
 uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins);
@@ -235,5 +245,9 @@ void xkq_core_debug_trace_mark(xkq_core_sys *s);
  * p, dbr, pbr at most 255; e 0 or 1); else stores them, clears halt, pend, fault and pins_emx and returns 0. */
 uint32_t xkq_core_debug_set_regs(xkq_core_sys *s, uint32_t pc, uint32_t sp, uint32_t p, uint32_t a, uint32_t x,
                                  uint32_t y, uint32_t dbr, uint32_t d, uint32_t pbr, uint32_t e);
+/* One-shot injector and interrupt-line hooks; reachable only through the test/debug core header. */
+void xkq_core_debug_arm_stall(xkq_core_sys *s, uint64_t ordinal, uint64_t len);
+void xkq_core_sched_irq(xkq_core_sys *s, uint64_t at);
+void xkq_core_sched_nmi(xkq_core_sys *s, uint64_t at);
 
 #endif /* XKQ_SYS_H */

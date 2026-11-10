@@ -5,6 +5,8 @@
  */
 #include "sys.h"
 
+#include "sched.inc"
+
 #include "bus.inc"
 
 void xkq_core_sys_init(xkq_core_sys *s) {
@@ -13,6 +15,8 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->accesses = 0u;
   s->hold_until = 0u;
   s->stall_total = 0u;
+  s->inj_ordinal = 0u;
+  s->inj_len = 0u;
   s->trace_count = 0u;
   s->trace_mark = 0u;
   s->phase0 = 0u;
