@@ -43,7 +43,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   - **G1 Toolchain acceptance** (blocking-human; owner). Needed: accept or decline installing a pinned toolchain the machine does not have (research recommends a pinned rustup toolchain; `rustc`/`cargo` are absent locally). When: before the tracer installs anything. The tracer may begin before G1 using locally present tools (Apple clang, CMake). If G1 is declined, the language record says which candidates could not be traced.
   - **G2 Implementation language and build system** (blocking-human; owner). Needed: confirm or amend from the tracer evidence. The research recommendation is Rust, about 60/40 over C17 + CMake, and is not decided. When: Phase 1 exit, before Phase 2 writes CPU code.
   - Handled by avoidance, not by gate: no third-party code is copied while the license is unselected (independent helpers with their own test vectors, per C13). The libfuturo spike runs in a scratch clone only, the owner's checkout is never edited and nothing is committed upstream.
-**Plans**: 16/17 plans executed
+**Plans**: 17/17 plans executed
 
 Plans:
 **Wave 1**
@@ -91,7 +91,7 @@ Plans:
 - [x] 01-16-PLAN.md — Gate 2a Rust routes in scratch clone, Rust measured column, mechanical threshold verdict (FND-08)
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 01-17-PLAN.md — Gate G2 owner decision (checkpoint), record confirmed or blocked, losing skeleton deleted per branch (FND-08)
+- [x] 01-17-PLAN.md — Gate G2 owner decision (checkpoint), record confirmed or blocked, losing skeleton deleted per branch (FND-08)
 
 ### Phase 2: 65C816 CPU and Bus Contract
 **Goal**: The 65C816 executes its instruction set with per-bus-access cost accounting, checked against pinned independent vectors. The bus contract (value plus driven-bit mask, seeded power-on state, scheduler ADR and a second-bus-master stall seam) is fixed before any PPU or DMA code depends on it.
@@ -241,7 +241,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Executable Foundations and Language Tracer | 16/17 | In Progress | - |
+| 1. Executable Foundations and Language Tracer | 17/17 | In Progress | - |
 | 2. 65C816 CPU and Bus Contract | 0/TBD | Not started | - |
 | 3. S0 Vertical Slice | 0/TBD | Not started | - |
 | 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
