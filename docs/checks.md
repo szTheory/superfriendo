@@ -275,7 +275,8 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   test of that file whose opcode (the first two characters of the test name) is listed, so a mutant must trigger on every test
   of its opcode; each listed opcode must be in `checks/cpu-implemented.txt`. The copy also holds `docs/cpu/recipes.tsv` and
   `checks/cpu-implemented.txt` (read by `cpu.recipe-shape`). The `none` row declares `core=-;mini=-;sample=-`. The declared sets
-  are derived by hand from the case definitions, never from a run. The table holds at most 12 data rows (D-25), `none` included.
+  are derived by hand from the case definitions, never from a run. The table has 14 mutants plus `none`, per the DEV2-M2 ceiling
+  (D-25); no mutant row was added in plan 02-09.
   Output `MUTANT ID detected failing=...` when the observed failing set is non-empty and equal to the declared set,
   `MUTANT ID survived` (`mutants.survived`) when no case failed, `MUTANT ID mismatch declared=.. observed=..`
   (`mutants.mismatch`) otherwise. Mutants run concurrently with a bounded job count `min(4, hw.ncpu)`, each in its
@@ -390,6 +391,11 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   Plan 02-08 adds 30 ADC/SBC opcodes: the live ratchet now has 214 opcodes, `pinned.sample.unimplemented=492`
   (`pass=2568`) and `pinned.mini.unimplemented=5` (`pass=19`). Its immediate-mode decimal arithmetic is checked against
   the sample and mini vectors; the 16-bit zero-result case is an independent hand test because it is absent from the sample.
+  Plan 02-09 adds 37 branch, jump, call, return, stack and XBA opcodes: the ratchet has 251 opcodes,
+  `pinned.sample.unimplemented=48` (`pass=3012`) and `pinned.mini.unimplemented=2` (`pass=22`). The branch recipe oracle now
+  evaluates `taken` and `taken-px-e1`; nine hand cases cover stack page-1 behavior, JSL, branch timing, pointer banks, PC wrap,
+  PLP and XBA. Pinned sample traces for opcodes 7c and fc use VDA on the target-byte reads where Table 5-7 lists VPA; the
+  vector-backed overrides and evidence are recorded in `docs/cpu/recipes.tsv` and `docs/cpu/mini-vectors.md`.
   The control adds 1 modulo 65536 to the final `a` of the first test whose opcode is listed in the ratchet and must
   fail with `cpu.vector-mismatch`. The vectors prove instruction semantics on a flat 16 MB bus only: not SNES bus
   timing, open bus, interrupts or WAI/STP, and they are one author's emulator model rather than hardware captures.
@@ -467,12 +473,15 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   states (E, M, X and the low byte of D varied, some with a zero low byte), the number of trace records and the d, p, v, write
   and l bits of each record equal the recipe rows of the opcode's group (`docs/cpu/opcodes.tsv` `group` column, `docs/cpu/recipes.tsv`)
   that apply under the state's conditions. The case reads both tables itself and never calls the core's tables or address helpers;
-  it evaluates `-`, `m16`, `x16`, `dl`, `e0` and `e1` and fails with a message for any other condition, so later plans extend its
-  `rs_cond` when `px` and `taken` arrive with their modes. It counts records and pins only (no address, value, clock or e/m/x bit).
+  it evaluates `-`, `m16`, `x16`, `dl`, `e0`, `e1`, `taken` and `taken-px-e1`. Its current 251-opcode coverage includes a
+  deterministic taken/not-taken and emulation page-cross sample for each branch opcode. It counts records and pins only (no
+  address, value, clock or e/m/x bit).
   It shares a source with the executor (see `docs/cpu/design.md` `Oracles and their limits`).
 - `core-mutants` accepts the `mini` and `sample` suites (see its grammar above). The table has 14 mutants plus the `none` control
   (15 rows); the final D-25 ceiling in DEV2-M2 counts mutants and excludes `none` (`docs/decisions/phase2-deviations.md`). Plan 02-08
   re-derived `bus-drop-emx` and `cpu-abs-operand-order` expectations from the new case assertions and every implemented absolute/long mode.
+  Plan 02-09 re-derived `bus-drop-emx` and `cpu-nop-extra-io` against the new pin and bank-wrap assertions; their expected case
+  sets were updated without adding a mutant row.
 
 ### Lane budget
 
@@ -512,7 +521,9 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | 02-07 | 2026-11-10 | 34/34 | 196.70 | 17.45 | loaded | 235 | checker-selftest 39s, identity-determinism 34s, core-purity-mutations 17s, check-rights 15s, core-tests 10s |
 | 02-05 | 2026-11-10 | 35/35 | 192.77 | 13.00 | loaded | 240 | core-purity-mutations 34s, checker-selftest 33s, core-mutants 24s, identity-determinism 23s, check-rights 12s |
 | 02-08 | 2026-11-10 | 35/35 | 199.74 | 11.21 | loaded | 240 | checker-selftest 35s, core-purity-mutations 32s, core-mutants 24s, identity-determinism 21s, check-rights 16s |
+| 02-09 | 2026-11-10 | 35/35 | 179.39 | 11.42 | loaded | 240 | checker-selftest 29s, core-mutants 28s, core-purity-mutations 28s, identity-determinism 18s, core-tests 14s |
 
 Plan 02-08's standalone `core-mutants` check repeated the 14-mutant sweep later run by the required lane (21.74s standalone,
-24s in-lane). The plan requires both results, so this is recorded as a future planning opportunity. The slowest purity and mutant
-checks each compile distinct mutations; no shared build could remove that work without changing the evidence.
+24s in-lane). Plan 02-09 repeated the same 14-mutant sweep: 26.82s standalone and 28s in-lane. Both runs are required by the
+plan and lane contracts; this is measured duplicate work to revisit during planning. The slowest purity and mutant checks each
+compile distinct mutations, so no shared build was added and no control or evidence class was removed.
