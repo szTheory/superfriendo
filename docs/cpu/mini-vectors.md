@@ -237,6 +237,8 @@ Rule for later plans: when an opcode's implementation disagrees with a mini vect
 - Final: PC $A102, S $01F0, P $34, A $FF7F, X $0000, Y $0020, DBR $00, D $0700, PBR $00, E 1.
 - $FF00 becomes $FF7F; N = 0 and Z = 0, P stays $34.
 
+Reconciliation (plan 02-07, vectors 9011 to 9015): the five loads of this group (B2, B1, A1, A7, B7) were re-derived from Table 5-7 groups 12, 13, 11, 15 and 14 and the Wrap rules of design.md, then compared with the pinned sample tests of the same opcodes and with the full set (all tests of these five opcodes pass, 1,580,000 tests pass over the 79 opcodes listed by plan 02-07). Nothing was wrong on either side: the page wrap of the `(d)`, `(d),y` and `(d,x)` pointer high byte (9011 to 9013), the continuation of the `[d]` and `[d],y` pointer into the next page (9014, 9015) and the uncorrected address of the `(d),y` indexing internal cycle (9012) are confirmed. Independent hand cases for the same edges with other values are in `tests/core/core_tests.c` (`cpu.hand-dp-wrap-ind`, `cpu.hand-dp-wrap-ind-y`, `cpu.hand-dp-wrap-x-ind`, `cpu.hand-dp-nowrap-long`, `cpu.hand-dp-nowrap-long-y`). The vector file is unchanged, so its ledger row is unchanged.
+
 ## d4 e 9016
 
 - Initial: PC $A200, S $01F0, P $34, A $1111, X $0000, Y $0000, DBR $00, D $0A00, PBR $00, E 1.

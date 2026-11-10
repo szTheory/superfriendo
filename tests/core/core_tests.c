@@ -1485,6 +1485,407 @@ static void case_cpu_recipe_shape(void) {
   free(s);
 }
 
+/* ---- group 1 hand cases (plan 02-07; CPU-01, D-19 (3)) ----
+ * Every expected address, value, pin byte and clock below is derived in the comments from the datasheet rules in
+ * docs/cpu/design.md (Wrap rules, Access classes and IO-cycle rules) and from the flat-mode costs (a bus access 8
+ * master clocks, an internal cycle with no VDA, VPA or VPB 6), never from a run of the core. The pin byte of a
+ * trace record is its top byte: d 01, p 02, v 04, write 08, e 10, m 20, x 40, l 80, with e, m, x taken from the
+ * machine state before the instruction: E = 1 gives 70, native M = 1 X = 0 gives 20, native M = 0 X = 0 gives 00,
+ * native M = 0 X = 1 gives 40. The program starts at $00:3000; A starts as $ABCD, so an 8-bit load shows $AB in the
+ * high byte afterwards. Decoy bytes sit where a wrong wrap would read. */
+
+static xkq_core_sys *g1_new(const uint8_t *code, uint32_t n, uint32_t p, uint32_t e, uint32_t sp, uint32_t x, uint32_t y,
+                            uint32_t dbr, uint32_t d) {
+  xkq_core_sys *s = new_flat();
+  uint32_t i;
+  for (i = 0u; i < n; i++) flat_mem(s)[0x3000u + i] = code[i];
+  CHECK(xkq_core_debug_set_regs(s, 0x3000u, sp, p, 0xABCDu, x, y, dbr, d, 0x00u, e) == 0u);
+  return s;
+}
+
+static void g1_step(xkq_core_sys *s) {
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+}
+
+/* The k-th cycle of the instruction touched `addr` with the pin byte `pins` (the top byte of w0). */
+#define G1C(s, k, addr, pins)                                          \
+  do {                                                                 \
+    CHECK(((s)->trace[(k)].w0 & 0xFFFFFFu) == (uint32_t)(addr));       \
+    CHECK(((s)->trace[(k)].w0 >> 24) == (uint32_t)(pins));             \
+  } while (0)
+
+static void case_cpu_hand_dp_wrap_ind(void) {
+  /* LDA ($FF), E = 1, D = $0200 (DL = 0), DBR = $05: the pointer low byte is at $0200 + $FF = $02FF; the high byte
+   * wraps inside the direct page to $0200 (not $0300, the decoy $99). Pointer $1234 -> data at $05:1234 = $A5
+   * (decoy at $05:9934 = $77). 5 cycles x 8 = 40 clocks. A = $ABCD -> $ABA5; N = 1: P $34 -> $B4. PC + 2. */
+  static const uint8_t code[2] = {0xB2u, 0xFFu};
+  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0x05u, 0x0200u);
+  flat_mem(s)[0x02FF] = 0x34u;
+  flat_mem(s)[0x0200] = 0x12u;
+  flat_mem(s)[0x0300] = 0x99u;
+  flat_mem(s)[0x051234] = 0xA5u;
+  flat_mem(s)[0x059934] = 0x77u;
+  g1_step(s);
+  CHECK(s->trace_count == 5u && s->clock == 40u);
+  G1C(s, 0, 0x003000, 0x73);
+  G1C(s, 1, 0x003001, 0x72);
+  G1C(s, 2, 0x0002FF, 0x71);
+  G1C(s, 3, 0x000200, 0x71);
+  G1C(s, 4, 0x051234, 0x71);
+  CHECK(s->c == 0xABA5u && s->p == 0xB4u && s->pc == 0x3002u);
+  free(s);
+}
+
+static void case_cpu_hand_dp_wrap_ind_y(void) {
+  /* LDA ($FF),Y, E = 1, D = $0400, DBR = $07, Y = $20: low pointer byte at $04FF = $E8, high byte wraps to $0400 =
+   * $30 (decoy $0500 = $99). Pointer $30E8 + Y $20 = $3108 crosses a page, so the indexing internal cycle is present
+   * at the uncorrected address $07:3008 (high byte $30, low byte ($E8 + $20) AND $FF = $08), then the data at
+   * $07:3108 = $5C. 6 cycles: 5 x 8 + 6 = 46 clocks. A -> $AB5C; N = 0, Z = 0: P stays $34. */
+  static const uint8_t code[2] = {0xB1u, 0xFFu};
+  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0x20u, 0x07u, 0x0400u);
+  flat_mem(s)[0x04FF] = 0xE8u;
+  flat_mem(s)[0x0400] = 0x30u;
+  flat_mem(s)[0x0500] = 0x99u;
+  flat_mem(s)[0x073108] = 0x5Cu;
+  g1_step(s);
+  CHECK(s->trace_count == 6u && s->clock == 46u);
+  G1C(s, 0, 0x003000, 0x73);
+  G1C(s, 1, 0x003001, 0x72);
+  G1C(s, 2, 0x0004FF, 0x71);
+  G1C(s, 3, 0x000400, 0x71);
+  G1C(s, 4, 0x073008, 0x70);
+  G1C(s, 5, 0x073108, 0x71);
+  CHECK(s->c == 0xAB5Cu && s->p == 0x34u && s->pc == 0x3002u);
+  free(s);
+}
+
+static void case_cpu_hand_dp_wrap_x_ind(void) {
+  /* LDA ($E0,X), E = 1, D = $0500, X = $1F, DBR = $08: offset $E0 + $1F = $FF, so the pointer low byte is at $05FF =
+   * $11 and the high byte at ($FF + 1) AND $FF = $00 -> $0500 = $22 (decoy $0600 = $99). Pointer $2211 -> data at
+   * $08:2211 = $3C. Cycles: opcode, offset, internal at PC+1, low, high, data = 6: 5 x 8 + 6 = 46 clocks. A -> $AB3C. */
+  static const uint8_t code[2] = {0xA1u, 0xE0u};
+  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0x1Fu, 0u, 0x08u, 0x0500u);
+  flat_mem(s)[0x05FF] = 0x11u;
+  flat_mem(s)[0x0500] = 0x22u;
+  flat_mem(s)[0x0600] = 0x99u;
+  flat_mem(s)[0x082211] = 0x3Cu;
+  g1_step(s);
+  CHECK(s->trace_count == 6u && s->clock == 46u);
+  G1C(s, 0, 0x003000, 0x73);
+  G1C(s, 1, 0x003001, 0x72);
+  G1C(s, 2, 0x003001, 0x70);
+  G1C(s, 3, 0x0005FF, 0x71);
+  G1C(s, 4, 0x000500, 0x71);
+  G1C(s, 5, 0x082211, 0x71);
+  CHECK(s->c == 0xAB3Cu && s->p == 0x34u && s->pc == 0x3002u);
+  free(s);
+}
+
+static void case_cpu_hand_dp_nowrap_long(void) {
+  /* LDA [$FF], E = 1, D = $0500: the 24-bit pointer bytes are at $05FF, $0600 and $0601, continuing into the next page
+   * (datasheet 7.2; decoys $0500 and $0501 stay 0): $00, $C0, $03 -> pointer $03:C000, data $6D. 6 cycles x 8 = 48
+   * clocks. A -> $AB6D; N = 0: P stays $34. */
+  static const uint8_t code[2] = {0xA7u, 0xFFu};
+  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0x00u, 0x0500u);
+  flat_mem(s)[0x05FF] = 0x00u;
+  flat_mem(s)[0x0600] = 0xC0u;
+  flat_mem(s)[0x0601] = 0x03u;
+  flat_mem(s)[0x03C000] = 0x6Du;
+  g1_step(s);
+  CHECK(s->trace_count == 6u && s->clock == 48u);
+  G1C(s, 2, 0x0005FF, 0x71);
+  G1C(s, 3, 0x000600, 0x71);
+  G1C(s, 4, 0x000601, 0x71);
+  G1C(s, 5, 0x03C000, 0x71);
+  CHECK(s->c == 0xAB6Du && s->p == 0x34u && s->pc == 0x3002u);
+  free(s);
+}
+
+static void case_cpu_hand_dp_nowrap_long_y(void) {
+  /* LDA [$FF],Y, E = 1, D = $0700, Y = $30: pointer bytes at $07FF = $F0, $0800 = $20, $0801 = $04 -> $04:20F0; plus
+   * Y = $04:2120 (a long pointer plus index has no internal cycle in group 14), data $81. 6 cycles x 8 = 48 clocks.
+   * A -> $AB81; N = 1: P $34 -> $B4. */
+  static const uint8_t code[2] = {0xB7u, 0xFFu};
+  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0x30u, 0x00u, 0x0700u);
+  flat_mem(s)[0x07FF] = 0xF0u;
+  flat_mem(s)[0x0800] = 0x20u;
+  flat_mem(s)[0x0801] = 0x04u;
+  flat_mem(s)[0x042120] = 0x81u;
+  g1_step(s);
+  CHECK(s->trace_count == 6u && s->clock == 48u);
+  G1C(s, 2, 0x0007FF, 0x71);
+  G1C(s, 3, 0x000800, 0x71);
+  G1C(s, 4, 0x000801, 0x71);
+  G1C(s, 5, 0x042120, 0x71);
+  CHECK(s->c == 0xAB81u && s->p == 0xB4u && s->pc == 0x3002u);
+  free(s);
+}
+
+static void case_cpu_hand_dp_x_page_wrap(void) {
+  /* LDA $F0,X with E = 1, X = $20. D = $0600 (DL = 0): the offset sum $F0 + $20 = $110 wraps inside the page to $10,
+   * address $0610 = $31 (decoy $0710 = $99); cycles opcode, offset, internal at PC+1, data = 4: three accesses x 8 +
+   * one internal cycle x 6 = 30 clocks. A -> $AB31. */
+  static const uint8_t code[2] = {0xB5u, 0xF0u};
+  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0x20u, 0u, 0x00u, 0x0600u);
+  flat_mem(s)[0x0610] = 0x31u;
+  flat_mem(s)[0x0710] = 0x99u;
+  g1_step(s);
+  CHECK(s->trace_count == 4u && s->clock == 30u);
+  G1C(s, 2, 0x003001, 0x70);
+  G1C(s, 3, 0x000610, 0x71);
+  CHECK(s->c == 0xAB31u && s->pc == 0x3002u);
+  free(s);
+  /* D = $0601 (DL = 1): the full 16-bit sum $0601 + $F0 + $20 = $0711 is used (data $42) and the DL internal cycle
+   * is added: 5 cycles, three accesses (opcode, offset, data) x 8 + two internal x 6 = 36 clocks. */
+  s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0x20u, 0u, 0x00u, 0x0601u);
+  flat_mem(s)[0x0711] = 0x42u;
+  flat_mem(s)[0x0611] = 0x99u;
+  g1_step(s);
+  CHECK(s->trace_count == 5u && s->clock == 36u);
+  G1C(s, 2, 0x003001, 0x70);
+  G1C(s, 3, 0x003001, 0x70);
+  G1C(s, 4, 0x000711, 0x71);
+  CHECK(s->c == 0xAB42u && s->pc == 0x3002u);
+  free(s);
+}
+
+static void case_cpu_hand_abs_x_bank_carry(void) {
+  /* LDA $FFF0,X, native, M = 1, X = 0 (X is 16 bit), X = $0020, DBR = $FF: $FF:FFF0 + $20 = $1000010 modulo 2^24 =
+   * $00:0010 (absolute data wraps at 24 bits; decoy $FF:0010 = $99), data $5E. Cycles: opcode, low, high, indexing
+   * internal (X = 0, always) at the uncorrected address $FF:FF10 (high byte $FF, low ($F0 + $20) AND $FF = $10), data =
+   * 5: 4 x 8 + 6 = 38 clocks. Pin byte: m only = $20. A -> $AB5E. */
+  static const uint8_t code[3] = {0xBDu, 0xF0u, 0xFFu};
+  xkq_core_sys *s = g1_new(code, 3u, 0x20u, 0u, 0x1FFFu, 0x0020u, 0u, 0xFFu, 0u);
+  flat_mem(s)[0x000010] = 0x5Eu;
+  flat_mem(s)[0xFF0010] = 0x99u;
+  g1_step(s);
+  CHECK(s->trace_count == 5u && s->clock == 38u);
+  G1C(s, 0, 0x003000, 0x23);
+  G1C(s, 1, 0x003001, 0x22);
+  G1C(s, 2, 0x003002, 0x22);
+  G1C(s, 3, 0xFFFF10, 0x20);
+  G1C(s, 4, 0x000010, 0x21);
+  CHECK(s->c == 0xAB5Eu && s->pc == 0x3003u);
+  free(s);
+}
+
+static void case_cpu_hand_index_io_cycle(void) {
+  static const uint8_t lda_a[3] = {0xBDu, 0x00u, 0x20u};
+  static const uint8_t lda_b[3] = {0xBDu, 0x90u, 0x20u};
+  static const uint8_t sta_a[3] = {0x9Du, 0x00u, 0x20u};
+  xkq_core_sys *s;
+  /* (a) LDA $2000,X with E = 1, X = $10: no page crossing, X is 8 bit, so no indexing cycle: 4 accesses = 32 clocks;
+   * data at $2010 = $66. */
+  s = g1_new(lda_a, 3u, 0x34u, 1u, 0x01FDu, 0x10u, 0u, 0x00u, 0u);
+  flat_mem(s)[0x2010] = 0x66u;
+  g1_step(s);
+  CHECK(s->trace_count == 4u && s->clock == 32u);
+  G1C(s, 3, 0x002010, 0x71);
+  CHECK(s->c == 0xAB66u);
+  free(s);
+  /* (b) LDA $2090,X with X = $80: $2090 + $80 = $2110 crosses a page: one internal cycle at the uncorrected
+   * address $20:(($90 + $80) AND $FF) = $2010, then data at $2110 = $77: 5 cycles, 4 x 8 + 6 = 38 clocks. */
+  s = g1_new(lda_b, 3u, 0x34u, 1u, 0x01FDu, 0x80u, 0u, 0x00u, 0u);
+  flat_mem(s)[0x2110] = 0x77u;
+  flat_mem(s)[0x2010] = 0x99u;
+  g1_step(s);
+  CHECK(s->trace_count == 5u && s->clock == 38u);
+  G1C(s, 3, 0x002010, 0x70);
+  G1C(s, 4, 0x002110, 0x71);
+  CHECK(s->c == 0xAB77u);
+  free(s);
+  /* (c) native, M = 1, X = 0 (16-bit index), X = $0001: no crossing but the cycle is present (X = 0): internal at
+   * $2001 then data at $2001 = $55: 5 cycles, 38 clocks. */
+  s = g1_new(lda_a, 3u, 0x20u, 0u, 0x1FFFu, 0x0001u, 0u, 0x00u, 0u);
+  flat_mem(s)[0x2001] = 0x55u;
+  g1_step(s);
+  CHECK(s->trace_count == 5u && s->clock == 38u);
+  G1C(s, 3, 0x002001, 0x20);
+  G1C(s, 4, 0x002001, 0x21);
+  CHECK(s->c == 0xAB55u);
+  free(s);
+  /* (d) STA $2000,X with E = 1, X = $01 (no crossing): a write always has the indexing cycle: internal at $2001, then
+   * the write of A low = $CD to $2001 (pin byte $79 = e m x d write): 5 cycles, 38 clocks. */
+  s = g1_new(sta_a, 3u, 0x34u, 1u, 0x01FDu, 0x01u, 0u, 0x00u, 0u);
+  g1_step(s);
+  CHECK(s->trace_count == 5u && s->clock == 38u);
+  G1C(s, 3, 0x002001, 0x70);
+  G1C(s, 4, 0x002001, 0x79);
+  CHECK(flat_mem(s)[0x2001] == 0xCDu && s->c == 0xABCDu);
+  free(s);
+}
+
+static void case_cpu_hand_dl_extra_cycle(void) {
+  static const uint8_t lda_d[2] = {0xA5u, 0x10u};
+  static const uint8_t lda_d16[2] = {0xA5u, 0xFFu};
+  xkq_core_sys *s;
+  /* LDA $10, native M = 1, D = $0200: 3 accesses = 24 clocks, data at $0210 = $42. */
+  s = g1_new(lda_d, 2u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0x00u, 0x0200u);
+  flat_mem(s)[0x0210] = 0x42u;
+  g1_step(s);
+  CHECK(s->trace_count == 3u && s->clock == 24u);
+  CHECK(s->c == 0xAB42u);
+  free(s);
+  /* D = $0201 (DL = 1): one more internal cycle at PC+1 ($3001), 2 accesses before + 1 internal + data: 8 + 8 + 6 + 8
+   * = 30 clocks; data at $0201 + $10 = $0211 = $43. */
+  s = g1_new(lda_d, 2u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0x00u, 0x0201u);
+  flat_mem(s)[0x0211] = 0x43u;
+  g1_step(s);
+  CHECK(s->trace_count == 4u && s->clock == 30u);
+  G1C(s, 2, 0x003001, 0x20);
+  G1C(s, 3, 0x000211, 0x21);
+  CHECK(s->c == 0xAB43u);
+  free(s);
+  /* LDA $FF with M = 0 (16-bit), D = $0200: low byte at $02FF = $34, high byte at $0300 = $12 (native: no page wrap):
+   * A = $1234, 4 accesses = 32 clocks, N = 0, Z = 0. */
+  s = g1_new(lda_d16, 2u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0x00u, 0x0200u);
+  flat_mem(s)[0x02FF] = 0x34u;
+  flat_mem(s)[0x0300] = 0x12u;
+  g1_step(s);
+  CHECK(s->trace_count == 4u && s->clock == 32u);
+  G1C(s, 2, 0x0002FF, 0x01);
+  G1C(s, 3, 0x000300, 0x01);
+  CHECK(s->c == 0x1234u && s->p == 0x00u);
+  free(s);
+}
+
+static void case_cpu_hand_txs_emulation(void) {
+  static const uint8_t txs[1] = {0x9Au};
+  static const uint8_t tcs[1] = {0x1Bu};
+  xkq_core_sys *s;
+  /* TXS, E = 1, X = $00: only the low byte of S is written and the high byte stays $01: S = $0100 (not $0000); no flag
+   * is touched (P $34 would become $36 if Z were set from X = 0). 2 cycles, PC + 1. */
+  s = g1_new(txs, 1u, 0x34u, 1u, 0x01FDu, 0x00u, 0u, 0x00u, 0u);
+  g1_step(s);
+  CHECK(s->s == 0x0100u && s->p == 0x34u && s->trace_count == 2u && s->pc == 0x3001u);
+  free(s);
+  /* TXS, native M = X = 0, X = $1234: S = $1234 whole, P unchanged. */
+  s = g1_new(txs, 1u, 0x00u, 0u, 0x1FFFu, 0x1234u, 0u, 0x00u, 0u);
+  g1_step(s);
+  CHECK(s->s == 0x1234u && s->p == 0x00u);
+  free(s);
+  /* TXS, native X = 1, X = $80: the index high byte is 0, so S = $0080; N unchanged (P $10 stays). */
+  s = g1_new(txs, 1u, 0x10u, 0u, 0x1FFFu, 0x80u, 0u, 0x00u, 0u);
+  g1_step(s);
+  CHECK(s->s == 0x0080u && s->p == 0x10u);
+  free(s);
+  /* TCS, E = 1, C = $ABCD: SL = $CD, S = $01CD; native M = 1, C = $ABCD: all 16 bits, S = $ABCD (TCS ignores M). */
+  s = g1_new(tcs, 1u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0x00u, 0u);
+  g1_step(s);
+  CHECK(s->s == 0x01CDu && s->p == 0x34u);
+  free(s);
+  s = g1_new(tcs, 1u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0x00u, 0u);
+  g1_step(s);
+  CHECK(s->s == 0xABCDu && s->p == 0x20u);
+  free(s);
+}
+
+static void case_cpu_hand_tcd_16bit(void) {
+  static const uint8_t tcd[1] = {0x5Bu};
+  static const uint8_t tdc[1] = {0x7Bu};
+  static const uint8_t tsc[1] = {0x3Bu};
+  xkq_core_sys *s;
+  /* TCD with M = 1 still moves all 16 bits: C = $ABCD -> D = $ABCD; N is bit 15 of the 16-bit result = 1, Z = 0:
+   * P $20 -> $A0 (an 8-bit reading of $CD would also give N = 1, so the Z test below separates the widths). */
+  s = g1_new(tcd, 1u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0x00u, 0x0200u);
+  s->c = 0xAB00u;
+  g1_step(s);
+  CHECK(s->d == 0xAB00u && s->p == 0xA0u); /* low byte 0, 16-bit result nonzero: Z stays 0 */
+  free(s);
+  /* TDC with M = 1, D = $0000: C = $0000 whole (the high byte is overwritten), Z = 1, N = 0: P $20 -> $22. */
+  s = g1_new(tdc, 1u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0x00u, 0x0000u);
+  g1_step(s);
+  CHECK(s->c == 0x0000u && s->p == 0x22u);
+  free(s);
+  /* TSC, native M = 1, S = $1FFE: C = $1FFE (16 bit); N = 0, Z = 0. In emulation mode S = $01FE gives C = $01FE. */
+  s = g1_new(tsc, 1u, 0x20u, 0u, 0x1FFEu, 0u, 0u, 0x00u, 0u);
+  g1_step(s);
+  CHECK(s->c == 0x1FFEu && s->p == 0x20u);
+  free(s);
+  s = g1_new(tsc, 1u, 0x34u, 1u, 0x01FEu, 0u, 0u, 0x00u, 0u);
+  g1_step(s);
+  CHECK(s->c == 0x01FEu && s->p == 0x34u);
+  free(s);
+}
+
+static void case_cpu_hand_x1_transfer_zero_high(void) {
+  static const uint8_t tax[1] = {0xAAu};
+  static const uint8_t tay[1] = {0xA8u};
+  static const uint8_t txa[1] = {0x8Au};
+  static const uint8_t tsx[1] = {0xBAu};
+  static const uint8_t txy[1] = {0x9Bu};
+  xkq_core_sys *s;
+  /* native X = 1 (P $10, M = 0): TAX takes only the low byte of C ($AB80 -> $80), N from bit 7 = 1, Z = 0 */
+  s = g1_new(tax, 1u, 0x10u, 0u, 0x1FFFu, 0x34u, 0u, 0x00u, 0u);
+  s->c = 0xAB80u;
+  g1_step(s);
+  CHECK(s->x == 0x0080u && s->p == 0x90u);
+  free(s);
+  /* TAY with C = $1200 -> Y = $00 (not $1200), Z = 1: P $10 -> $12 */
+  s = g1_new(tay, 1u, 0x10u, 0u, 0x1FFFu, 0u, 0x56u, 0x00u, 0u);
+  s->c = 0x1200u;
+  g1_step(s);
+  CHECK(s->y == 0x0000u && s->p == 0x12u);
+  free(s);
+  /* TXA with M = 0 and X = 1: C = $009A (the index register has a zero high byte; C is 16 bit), N = bit 15 = 0, Z = 0 */
+  s = g1_new(txa, 1u, 0x10u, 0u, 0x1FFFu, 0x9Au, 0u, 0x00u, 0u);
+  s->c = 0xFFFFu;
+  g1_step(s);
+  CHECK(s->c == 0x009Au && s->p == 0x10u);
+  free(s);
+  /* TSX with X = 1, S = $1F85: X = $85 (low byte), N = 1: P $10 -> $90 */
+  s = g1_new(tsx, 1u, 0x10u, 0u, 0x1F85u, 0u, 0u, 0x00u, 0u);
+  g1_step(s);
+  CHECK(s->x == 0x0085u && s->p == 0x90u);
+  free(s);
+  /* TXY with X = 1, X = $7F: Y = $7F */
+  s = g1_new(txy, 1u, 0x10u, 0u, 0x1FFFu, 0x7Fu, 0u, 0x00u, 0u);
+  g1_step(s);
+  CHECK(s->y == 0x007Fu && s->p == 0x10u);
+  free(s);
+  /* contrast, X = 0 (P $00): TAX moves all 16 bits and N is bit 15: $AB80 -> N = 1; $0080 -> X = $0080, N = 0 */
+  s = g1_new(tax, 1u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0x00u, 0u);
+  s->c = 0xAB80u;
+  g1_step(s);
+  CHECK(s->x == 0xAB80u && s->p == 0x80u);
+  free(s);
+  s = g1_new(tax, 1u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0x00u, 0u);
+  s->c = 0x0080u;
+  g1_step(s);
+  CHECK(s->x == 0x0080u && s->p == 0x00u);
+  free(s);
+}
+
+/* The latch after the operand fetch is the last bus value, so a read of an unmapped CPU-bus area returns the high byte
+ * of the operand address just fetched (the CPU-level form of the area C rule, docs/cpu/design.md; unmapped $2200-$3FFF
+ * and $4000-$41FF read undriven, tests/bus/unmapped.expect). The program runs from WRAM ($7E:1000, a fast-slow
+ * 8-clock row) and loads from bank 0. Costs: three accesses of 8 = 24, plus the data access: $3000 is in the 6-clock
+ * row (total 30), $4100 in the 12-clock row (total 36). */
+static void bus_open_bus_run(uint32_t addr, uint32_t want_a_low, uint32_t want_clocks) {
+  xkq_core_sys *s = new_powered(0x0123456789abcdefull);
+  uint64_t t0;
+  uint32_t mark;
+  s->wram[0x1000] = 0xADu; /* LDA absolute */
+  s->wram[0x1001] = (uint8_t)(addr & 0xFFu);
+  s->wram[0x1002] = (uint8_t)((addr >> 8) & 0xFFu);
+  CHECK(xkq_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x34u, 0x1100u, 0u, 0u, 0x00u, 0u, 0x7Eu, 1u) == 0u);
+  t0 = s->clock;
+  mark = (uint32_t)s->trace_count;
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK((uint32_t)(s->trace_count - mark) == 4u);
+  CHECK(s->clock - t0 == (uint64_t)want_clocks);
+  CHECK((s->c & 0xFFu) == want_a_low && (s->c >> 8) == 0x11u);
+  /* the data cycle (the fourth record) drives no bits (bits 16-23 of w1 are the driven mask) */
+  CHECK(((s->trace[(mark + 3u) & (XKQ_TRACE_RECORDS - 1u)].w1 >> 16) & 0xFFu) == 0u);
+  CHECK((s->trace[(mark + 3u) & (XKQ_TRACE_RECORDS - 1u)].w0 & 0xFFFFFFu) == addr);
+  free(s);
+}
+
+static void case_bus_cpu_open_bus_lda(void) {
+  bus_open_bus_run(0x3000u, 0x30u, 30u); /* A low = $30: the high operand byte, still on the bus */
+  bus_open_bus_run(0x4100u, 0x41u, 36u);
+}
+
 typedef struct case_entry {
   const char *name;
   void (*fn)(void);
@@ -1537,6 +1938,19 @@ static const case_entry g_cases[] = {
     {"cpu.hand-xce-to-emulation", case_cpu_hand_xce_to_emulation},
     {"cpu.hand-xce-to-native", case_cpu_hand_xce_to_native},
     {"cpu.hand-sep-x-clears-high", case_cpu_hand_sep_x_clears_high},
+    {"cpu.hand-dp-wrap-ind", case_cpu_hand_dp_wrap_ind},
+    {"cpu.hand-dp-wrap-ind-y", case_cpu_hand_dp_wrap_ind_y},
+    {"cpu.hand-dp-wrap-x-ind", case_cpu_hand_dp_wrap_x_ind},
+    {"cpu.hand-dp-nowrap-long", case_cpu_hand_dp_nowrap_long},
+    {"cpu.hand-dp-nowrap-long-y", case_cpu_hand_dp_nowrap_long_y},
+    {"cpu.hand-dp-x-page-wrap", case_cpu_hand_dp_x_page_wrap},
+    {"cpu.hand-abs-x-bank-carry", case_cpu_hand_abs_x_bank_carry},
+    {"cpu.hand-index-io-cycle", case_cpu_hand_index_io_cycle},
+    {"cpu.hand-dl-extra-cycle", case_cpu_hand_dl_extra_cycle},
+    {"cpu.hand-txs-emulation", case_cpu_hand_txs_emulation},
+    {"cpu.hand-tcd-16bit", case_cpu_hand_tcd_16bit},
+    {"cpu.hand-x1-transfer-zero-high", case_cpu_hand_x1_transfer_zero_high},
+    {"bus.cpu-open-bus-lda", case_bus_cpu_open_bus_lda},
     {"cpu.hand-rep-emulation-mx-stay", case_cpu_hand_rep_emulation_mx_stay},
     {"cpu.hand-pins-pre-instruction", case_cpu_hand_pins_pre_instruction},
 };

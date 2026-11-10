@@ -1,6 +1,7 @@
 # checks/core-tests.expected - the exact case inventory of xkq-core-tests (sorted, one per line).
 # Compared with the executed names by checks/core-tests.sh; a case is added here in the commit that adds it.
 bus.checked-read-fires
+bus.cpu-open-bus-lda
 bus.flat-costs
 bus.flat-nomem-read
 bus.flat-refuse-small-tail
@@ -20,13 +21,25 @@ bus.trace-record
 bus.unmapped-read
 bus.unmapped-table
 cpu.emulation-sh-forced
+cpu.hand-abs-x-bank-carry
+cpu.hand-dl-extra-cycle
+cpu.hand-dp-nowrap-long
+cpu.hand-dp-nowrap-long-y
+cpu.hand-dp-wrap-ind
+cpu.hand-dp-wrap-ind-y
+cpu.hand-dp-wrap-x-ind
+cpu.hand-dp-x-page-wrap
 cpu.hand-flag-ops
+cpu.hand-index-io-cycle
 cpu.hand-pins-pre-instruction
 cpu.hand-rep-emulation-mx-stay
 cpu.hand-reset-reads-not-writes
 cpu.hand-reset-registers
 cpu.hand-reset-vector
 cpu.hand-sep-x-clears-high
+cpu.hand-tcd-16bit
+cpu.hand-txs-emulation
+cpu.hand-x1-transfer-zero-high
 cpu.hand-xce-to-emulation
 cpu.hand-xce-to-native
 cpu.invariants
