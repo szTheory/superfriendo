@@ -89,6 +89,16 @@
 #define XKQ_RUN_FAULT 1u
 #define XKQ_RUN_REFUSED 2u
 
+/* Requested targets stop at 2^62; the clock itself uses the full u64 range with guarded access additions. */
+#define XKQ_RUN_TARGET_MAX ((uint64_t)1u << 62)
+#define XKQ_CLOCK_MAX UINT64_MAX
+#define XKQ_ACCESS_MAX 12u
+#define XKQ_STALL_MAX ((uint64_t)UINT32_MAX)
+
+/* Status for internal hold/injection requests; refused requests leave their request state unchanged. */
+#define XKQ_REQUEST_OK 0u
+#define XKQ_REQUEST_REFUSED 1u
+
 #define XKQ_WRAM_BYTES 131072u
 #define XKQ_TRACE_RECORDS 32u
 #define XKQ_FLAT_BYTES 16777216u
@@ -105,10 +115,11 @@
 #define XKQ_PEND_NMI 2u
 #define XKQ_PEND_IRQ 4u
 
-/* Values of the CPU `fault` field. */
+/* Values of the sticky core fault field. */
 #define XKQ_FAULT_NONE 0u
 #define XKQ_FAULT_UNIMPLEMENTED 1u
 #define XKQ_FAULT_INVARIANT 2u
+#define XKQ_FAULT_TIME_RANGE 3u /* clock, stall, accounting or trace counter cannot advance safely */
 
 /* One trace record (D-12, 24 bytes):
  *   w0 = addr24 | pins8 << 24, pins8 in the vector letter order: bit0 d (VDA), bit1 p (VPA), bit2 v (VPB),
@@ -197,7 +208,8 @@ void xkq_core_sys_init(xkq_core_sys *s);
  * accesses stay 0 for every value. */
 void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed);
 
-/* Run instruction-atomic steps until the absolute target, reporting a sticky CPU fault. */
+/* Run instruction-atomic steps until the absolute target, reporting a sticky core fault. Targets above 2^62
+ * are refused unchanged; a boundary time-range fault returns XKQ_RUN_FAULT. */
 uint32_t xkq_core_sys_run(xkq_core_sys *s, uint64_t target);
 /* Serialize machine state explicitly, excluding trace storage/identity and the test-only sync policy. */
 uint32_t xkq_core_sys_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap);
@@ -210,8 +222,10 @@ void xkq_core_bus_idle(xkq_core_sys *s, uint32_t addr24);
 /* The pack a VDA read of addr24 would return, with no clock, latch, counter or trace change. */
 uint32_t xkq_core_bus_peek(const xkq_core_sys *s, uint32_t addr24);
 /* From now on no bus cycle starts before `until` (monotone; a hold not later than the clock or than
- * the current hold is a no-op; the owner is recorded only when the hold grows). */
-void xkq_core_bus_hold(xkq_core_sys *s, uint32_t owner, uint64_t until);
+ * the current hold is a no-op; the owner is recorded only when the hold grows). A growing request is
+ * refused unchanged if its stall exceeds UINT32_MAX or its deadline leaves no room for a 12-clock
+ * access before XKQ_CLOCK_MAX. */
+uint32_t xkq_core_bus_hold(xkq_core_sys *s, uint32_t owner, uint64_t until);
 /* Master clocks the access (addr24, pins) costs right now. Pure function of the address, the pins,
  * memsel and the mode. */
 uint32_t xkq_core_bus_cost(const xkq_core_sys *s, uint32_t addr24, uint32_t pins);
@@ -259,7 +273,9 @@ void xkq_core_debug_trace_mark(xkq_core_sys *s);
 uint32_t xkq_core_debug_set_regs(xkq_core_sys *s, uint32_t pc, uint32_t sp, uint32_t p, uint32_t a, uint32_t x,
                                  uint32_t y, uint32_t dbr, uint32_t d, uint32_t pbr, uint32_t e);
 /* One-shot injector and interrupt-line hooks; reachable only through the test/debug core header. */
-void xkq_core_debug_arm_stall(xkq_core_sys *s, uint64_t ordinal, uint64_t len);
+/* Arm the test-only one-shot stall. Returns XKQ_REQUEST_REFUSED unchanged if len exceeds the trace's
+ * 32-bit stall field or cannot fit with a maximum access in the supported clock range. */
+uint32_t xkq_core_debug_arm_stall(xkq_core_sys *s, uint64_t ordinal, uint64_t len);
 void xkq_core_sched_irq(xkq_core_sys *s, uint64_t at);
 void xkq_core_sched_nmi(xkq_core_sys *s, uint64_t at);
 uint32_t xkq_core_debug_set_sync_policy(xkq_core_sys *s, uint32_t policy);

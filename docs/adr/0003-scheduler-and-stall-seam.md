@@ -79,7 +79,7 @@ These values follow ANOMIE's “SNES timing” map and fullsnes' “CPU Clock Cy
 
 ### Time and guard
 
-The core clock is an unsigned 64-bit count of master clocks since power-on. It is monotone; access counts and `phase0` are separate. `phase0` is an offset into a future beam function and is never added to `clock`. All clock differences are taken only after an unsigned ordering check. A target greater than `2^62` is refused before changing state; the guard leaves room for bounded access costs and future byte-unit work.
+The core clock is an unsigned 64-bit count of master clocks since power-on. It is monotone; access counts and `phase0` are separate. `phase0` is an offset into a future beam function and is never added to `clock`. All clock differences are taken only after an unsigned ordering check. A target greater than `2^62` is refused before changing state. The clock uses the u64 range; every boundary checks that `start + cost` fits before changing state, leaving room for an instruction-atomic quantum to overshoot its target. Accounting additions are checked as part of the same preflight.
 
 For an access beginning at `start` with cost `cost`, its effect time is `t_eff = start + cost` (D-10). `EFFECT_OFFSET` names the future profile parameter that can move a device effect inside this window. Phase 2 leaves it at the end of the access. Phase 3 calibrates it only when a device with effect timing that matters is present. Tests use absolute clocks when seed-independent and phase-relative assertions where phase affects the expectation.
 
@@ -91,9 +91,9 @@ The original probe device is mapped at `$00:5F00`, owns its clock, a 16-bit Galo
 
 ### Hold and fixpoint
 
-`hold_until` is monotone: `xkq_core_bus_hold` grows it only when the requested time is later than both the current clock and current hold. The owner changes only with a growing hold. A hold changes time only; it does not change an address, value or latch. Each access starts at `max(clock, hold_until)`, adds the difference to `stall_total`, performs its cycle and advances to `start + cost`. The master computes its own resume alignment before asking for a hold.
+`hold_until` is monotone: `xkq_core_bus_hold` grows it only when the requested time is later than both the current clock and current hold. The owner changes only with a growing hold. A growing hold is refused unchanged if the resulting stall exceeds `UINT32_MAX` or if its deadline plus the maximum 12-clock access would exceed `UINT64_MAX`. A hold changes time only; it does not change an address, value or latch. Each access starts at `max(clock, hold_until)`, adds the representable difference to `stall_total`, performs its cycle and advances to `start + cost`. The master computes its own resume alignment before asking for a hold.
 
-Phase 2 has one hold slot and a one-shot access-ordinal injector reachable through the debug API. A future master may catch up or add a due event while the boundary is settling; the scheduler repeats the hold/event checks to a fixed point before allowing the access. This loop must have an explicit bound and fail closed if it cannot converge. Overlapping requests merge by maximum time, not by summing durations.
+Phase 2 has one hold slot and a one-shot access-ordinal injector reachable through the debug API. The injector refuses lengths above `UINT32_MAX` or lengths that cannot leave room for a maximum access before `UINT64_MAX`. If a previously armed injection becomes out of range before it fires, the boundary sets the sticky `XKQ_FAULT_TIME_RANGE` and does not consume the injection or mutate access state; `xkq_core_sys_run` reports `XKQ_RUN_FAULT`. A future master may catch up or add a due event while the boundary is settling; the scheduler repeats the hold/event checks to a fixed point before allowing the access. This loop must have an explicit bound and fail closed if it cannot converge. Overlapping requests merge by maximum time, not by summing durations.
 
 ### Interrupt sampling
 

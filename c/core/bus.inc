@@ -167,29 +167,28 @@ static uint32_t bus_stall(xkq_core_sys *s, uint64_t start) {
   return (uint32_t)st;
 }
 
+/* A refused access has no value; return the unchanged CPU latch in the NOMEM shape while fault stays sticky. */
+static uint32_t bus_refused_read(const xkq_core_sys *s) {
+  return (s->latch_cpu & 0xFFu) | (XKQ_SRC_CPU << 16) | XKQ_BUS_NOMEM;
+}
+
 uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins) {
   uint32_t a = addr24 & 0xFFFFFFu;
-  sched_before_access(s);
+  uint32_t cost = xkq_core_bus_cost(s, a, pins);
+  if (sched_before_access(s, cost) == 0u) return bus_refused_read(s);
   uint64_t start = bus_start(s);
   uint32_t stall = bus_stall(s, start);
   uint32_t pack;
-  uint32_t cost;
   uint32_t w1;
   if (s->flat_mode == 0u && bus_is_nomem(pins) == 0u) sched_access_start(s, a, start);
   if (bus_is_nomem(pins) != 0u) {
     /* no device is touched, the latch is unchanged: the CPU sees its own latch, undriven */
-    cost = BUS_IDLE_COST;
     pack = (s->latch_cpu & 0xFFu) | (((uint32_t)XKQ_SRC_CPU) << 16) | XKQ_BUS_NOMEM;
     w1 = 0u;
   } else {
     uint32_t row = bus_row(a);
     uint32_t src = XKQ_SRC_CPU;
-    if (s->flat_mode != 0u) {
-      cost = 8u;
-    } else {
-      cost = bus_row_cost(s, row, (a >> 16) & 0xFFu);
-      src = k_row_src[row];
-    }
+    if (s->flat_mode == 0u) src = k_row_src[row];
     pack = xkq_core_bus_merge(s, bus_device_word(s, a, row), src);
     s->latch_cpu = pack & 0xFFu;
     w1 = (pack & 0xFFu) | 0x100u | (XKQ_BUS_DRIVEN(pack) << 16) | (XKQ_BUS_SRC(pack) << 24);
@@ -204,20 +203,18 @@ uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins) {
 void xkq_core_bus_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint32_t pins) {
   uint32_t a = addr24 & 0xFFFFFFu;
   uint32_t d = data & 0xFFu;
-  sched_before_access(s);
+  uint32_t cost = xkq_core_bus_cost(s, a, pins | XKQ_PIN_WR);
+  if (sched_before_access(s, cost) == 0u) return;
   uint64_t start = bus_start(s);
   uint32_t stall = bus_stall(s, start);
-  uint32_t cost;
   if (s->flat_mode != 0u) {
     uint8_t *mem = (uint8_t *)(s + 1);
-    cost = 8u;
     mem[a] = (uint8_t)d;
   } else {
     uint32_t row = bus_row(a);
     uint32_t dev = k_row_dev[row];
     uint32_t probe_off = sched_probe_offset(s, a);
     sched_access_start(s, a, start);
-    cost = bus_row_cost(s, row, (a >> 16) & 0xFFu); /* from the MEMSEL value before this write */
     if (probe_off < 16u) {
       if (probe_off == 0u) s->probe_div = d == 0u ? 1u : d;
     } else if (dev == BUS_DEV_WRAM_MIRROR) {
@@ -236,7 +233,7 @@ void xkq_core_bus_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint32_
 }
 
 void xkq_core_bus_idle(xkq_core_sys *s, uint32_t addr24) {
-  sched_before_access(s);
+  if (sched_before_access(s, BUS_IDLE_COST) == 0u) return;
   uint64_t start = bus_start(s);
   uint32_t stall = bus_stall(s, start);
   uint32_t a = addr24 == XKQ_BUS_NO_ADDR ? 0xFFFFFFu : (addr24 & 0xFFFFFFu);
@@ -246,9 +243,16 @@ void xkq_core_bus_idle(xkq_core_sys *s, uint32_t addr24) {
   sched_after_access(s);
 }
 
-void xkq_core_bus_hold(xkq_core_sys *s, uint32_t owner, uint64_t until) {
+uint32_t xkq_core_bus_hold(xkq_core_sys *s, uint32_t owner, uint64_t until) {
+  uint64_t stall;
+  if (s->fault != XKQ_FAULT_NONE) return XKQ_REQUEST_REFUSED;
+  if (until <= s->clock || until <= s->hold_until) return XKQ_REQUEST_OK;
+  if (s->clock > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX || until > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX) return XKQ_REQUEST_REFUSED;
+  stall = until - s->clock;
+  if (stall > XKQ_STALL_MAX) return XKQ_REQUEST_REFUSED;
   if (until > s->clock && until > s->hold_until) {
     s->hold_until = until;
     s->hold_owner = owner;
   }
+  return XKQ_REQUEST_OK;
 }
