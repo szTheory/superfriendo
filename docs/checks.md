@@ -492,8 +492,9 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 | run | date | aggregate line | real s | exit | failing files | fixes this round |
 |-----|------|----------------|--------|------|---------------|------------------|
 | full-1 | 2026-11-10 | `ran=5080400 pass=5080363 fail=37 ratchet=0 waived=0 skipped=0` | 74.82 | 1 | 1 | 0 |
+| full-2 | 2026-11-10 | `ran=5080400 pass=5080400 fail=0 ratchet=0 waived=0 skipped=0` | 81.97 | 0 | 0 | 1 |
 
-The runner emitted 512 per-file summaries (`file=... ran=...`) and 512 per-file trace observations (`file=... trace_sha256=...`). The `file=` prefix is shared by both record types; the summary count is 512.
+Each run emitted 512 per-file summaries (`file=... ran=...`) and 512 per-file trace observations (`file=... trace_sha256=...`). The `file=` prefix is shared by both record types; the summary count per run is 512.
 
 ### Lane budget
 

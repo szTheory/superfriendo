@@ -141,7 +141,8 @@ static void cpu_op_stack(xkq_core_sys *s, uint32_t op, uint32_t mn) {
       s->p = cpu_stack_pull(s, 1u);
       cpu_apply_mode(s);
     } else if (mn == XKQ_MN_PLB) {
-      s->dbr = cpu_stack_pull(s, 1u);
+      /* Table 5-7 group 22b addresses PLB with the full S+1 value; the emulation boundary restores SH after the step. */
+      s->dbr = cpu_stack_pull(s, 0u);
       cpu_set_nz(s, s->dbr, 0u);
     } else {
       value = cpu_stack_pull_value(s, 1u, 0u);
