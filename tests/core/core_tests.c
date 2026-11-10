@@ -1244,6 +1244,224 @@ static void case_cpu_hand_pins_pre_instruction(void) {
 }
 
 
+/* ---- recipe-shape oracle (plan 02-13; D-19 (2)) ----
+ * For every opcode listed in checks/cpu-implemented.txt and 16 deterministic states (E, M, X and the low byte of
+ * D varied), the trace the step produces has exactly as many records as the opcode's recipe group has present
+ * cycles under the state's conditions, and each record's d, p, v, write and l bits equal the recipe row's pins.
+ * The oracle is docs/cpu/recipes.tsv and docs/cpu/opcodes.tsv read by this harness; it never calls the core's
+ * generated tables or address helpers. It shares a source with the executor (the transcriber of the table and
+ * the author of the executor are the same), so agreement shows the executor follows the table, not that the table
+ * is right. It counts records and pins only: it does not look at addresses, values or the clock. Conditions it
+ * evaluates: - m16 x16 dl e0 e1; later CPU plans extend rs_cond when px and taken arrive with their modes. */
+
+#define RS_MAX_ROWS 400u
+#define RS_STATES 16u
+
+typedef struct rs_row {
+  char group[8];
+  uint32_t seq;
+  uint32_t bits; /* pin byte bits: d 1, p 2, v 4, write 8, l 128 */
+  char cond[16];
+} rs_row;
+
+static rs_row g_rs_rows[RS_MAX_ROWS];
+
+static void rs_read(const char *rel, char *buf, size_t cap) {
+  char path[1024];
+  FILE *fp;
+  size_t n;
+  snprintf(path, sizeof path, "%s/%s", g_root, rel);
+  fp = fopen(path, "rb");
+  if (fp == NULL) case_failf("cannot open %s", path);
+  n = fread(buf, 1u, cap - 1u, fp);
+  fclose(fp);
+  if (n >= cap - 1u) case_failf("%s does not fit its buffer", path);
+  buf[n] = '\0';
+}
+
+/* Split one line at tabs into at most max fields (in place); returns the field count. */
+static int rs_split(char *line, char **f, int max) {
+  int k = 0;
+  char *p = line;
+  while (k < max) {
+    f[k++] = p;
+    p = strchr(p, '\t');
+    if (p == NULL) break;
+    *p++ = '\0';
+  }
+  return k;
+}
+
+/* The five-character pin string d p v r/w l of recipes.tsv as the pin byte of a trace record (bits 0-3 and 7). */
+static uint32_t rs_pins(const char *pins) {
+  uint32_t bits = 0u;
+  if (strlen(pins) != 5u) case_failf("recipes.tsv pin string '%s' is not five characters", pins);
+  if (pins[0] == 'd') bits |= 1u; else if (pins[0] != '-') case_failf("recipes.tsv pin string '%s'", pins);
+  if (pins[1] == 'p') bits |= 2u; else if (pins[1] != '-') case_failf("recipes.tsv pin string '%s'", pins);
+  if (pins[2] == 'v') bits |= 4u; else if (pins[2] != '-') case_failf("recipes.tsv pin string '%s'", pins);
+  if (pins[3] == 'w') bits |= 8u; else if (pins[3] != 'r') case_failf("recipes.tsv pin string '%s'", pins);
+  if (pins[4] == 'l') bits |= 128u; else if (pins[4] != '-') case_failf("recipes.tsv pin string '%s'", pins);
+  return bits;
+}
+
+/* Does the recipe row's condition hold in the state? width is the opcode's width column ('m', 'x' or '-'). */
+static int rs_cond(const char *cond, uint32_t e, uint32_t m, uint32_t x, uint32_t dl, char width) {
+  if (strcmp(cond, "-") == 0) return 1;
+  if (strcmp(cond, "m16") == 0) {
+    if (width == 'm') return m == 0u;
+    if (width == 'x') return x == 0u;
+    case_failf("condition m16 on an opcode whose width column is '%c'", width);
+  }
+  if (strcmp(cond, "x16") == 0) return x == 0u;
+  if (strcmp(cond, "dl") == 0) return dl != 0u;
+  if (strcmp(cond, "e0") == 0) return e == 0u;
+  if (strcmp(cond, "e1") == 0) return e == 1u;
+  case_failf("the recipe-shape oracle does not evaluate condition '%s' yet", cond);
+}
+
+static void case_cpu_recipe_shape(void) {
+  static char rbuf[65536];
+  static char obuf[32768];
+  static char ibuf[4096];
+  static char ogroup[256][8];
+  static char owidth[256];
+  static uint8_t oseen[256];
+  uint8_t impl[256];
+  uint32_t impl_n = 0u;
+  uint32_t row_n = 0u;
+  uint32_t i;
+  uint32_t t;
+  uint64_t lcg = 0x5EED13C0FFEE0001ull;
+  char *line;
+  char *next;
+  char *f[11];
+  int lineno;
+  xkq_core_sys *s;
+
+  /* the implemented list: `op=XX` lines (two uppercase hex digits), everything else is a comment or a pin count */
+  rs_read("checks/cpu-implemented.txt", ibuf, sizeof ibuf);
+  for (line = ibuf; line != NULL && *line != '\0'; line = next) {
+    next = strchr(line, '\n');
+    if (next != NULL) *next++ = '\0';
+    if (strncmp(line, "op=", 3u) == 0) {
+      uint32_t op;
+      CHECK(strlen(line) == 5u);
+      op = (uint32_t)strtoul(line + 3, NULL, 16);
+      CHECK(op < 256u);
+      impl[impl_n++] = (uint8_t)op;
+    }
+  }
+  CHECK(impl_n >= 1u);
+
+  /* opcodes.tsv: group and width per opcode */
+  rs_read("docs/cpu/opcodes.tsv", obuf, sizeof obuf);
+  lineno = 0;
+  for (line = obuf; line != NULL && *line != '\0'; line = next) {
+    uint32_t op;
+    next = strchr(line, '\n');
+    if (next != NULL) *next++ = '\0';
+    lineno++;
+    if (lineno == 1 || line[0] == '\0') continue;
+    if (rs_split(line, f, 11) < 11) case_failf("opcodes.tsv line %d: fewer than 11 columns", lineno);
+    op = (uint32_t)strtoul(f[0], NULL, 16);
+    CHECK(op < 256u && strlen(f[3]) < 8u);
+    snprintf(ogroup[op], sizeof ogroup[op], "%s", f[3]);
+    owidth[op] = f[6][0];
+    oseen[op] = 1u;
+  }
+
+  /* recipes.tsv: group seq pins addr data cond note */
+  rs_read("docs/cpu/recipes.tsv", rbuf, sizeof rbuf);
+  lineno = 0;
+  for (line = rbuf; line != NULL && *line != '\0'; line = next) {
+    next = strchr(line, '\n');
+    if (next != NULL) *next++ = '\0';
+    lineno++;
+    if (lineno == 1 || line[0] == '\0') continue;
+    if (rs_split(line, f, 7) < 7) case_failf("recipes.tsv line %d: fewer than 7 columns", lineno);
+    CHECK(row_n < RS_MAX_ROWS && strlen(f[0]) < 8u && strlen(f[5]) < 16u);
+    snprintf(g_rs_rows[row_n].group, sizeof g_rs_rows[row_n].group, "%s", f[0]);
+    g_rs_rows[row_n].seq = (uint32_t)strtoul(f[1], NULL, 10);
+    g_rs_rows[row_n].bits = rs_pins(f[2]);
+    snprintf(g_rs_rows[row_n].cond, sizeof g_rs_rows[row_n].cond, "%s", f[5]);
+    CHECK(g_rs_rows[row_n].seq >= 1u && g_rs_rows[row_n].seq <= 31u);
+    row_n++;
+  }
+  CHECK(row_n > 0u);
+
+  s = new_flat();
+  for (i = 0u; i < impl_n; i++) {
+    uint32_t op = impl[i];
+    const char *g;
+    CHECK(oseen[op] != 0u);
+    g = ogroup[op];
+    for (t = 0u; t < RS_STATES; t++) {
+      uint32_t e;
+      uint32_t m;
+      uint32_t x;
+      uint32_t dl;
+      uint32_t p;
+      uint32_t d;
+      uint32_t sp;
+      uint32_t xr;
+      uint32_t yr;
+      uint32_t want_n = 0u;
+      uint32_t want[32];
+      uint32_t seq;
+      uint32_t got_n;
+      uint32_t mark;
+      uint32_t k;
+      lcg = lcg * 6364136223846793005ull + 1442695040888963407ull;
+      e = (uint32_t)(lcg >> 60) & 1u;
+      p = (uint32_t)(lcg >> 40) & 0xFFu;
+      if (e == 1u) p |= 0x30u;
+      m = (p >> 5) & 1u;
+      x = (p >> 4) & 1u;
+      dl = (t % 4u == 0u) ? 0u : (uint32_t)(lcg >> 32) & 0xFFu; /* some states have a zero low byte of D */
+      d = (((uint32_t)(lcg >> 16) & 0xFFu) << 8) | dl;
+      sp = e == 1u ? (0x0100u | ((uint32_t)(lcg >> 24) & 0xFFu)) : (0x1000u | ((uint32_t)(lcg >> 24) & 0x0FFFu));
+      xr = (uint32_t)(lcg >> 8) & 0xFFFFu;
+      yr = (uint32_t)(lcg >> 48) & 0xFFFFu;
+      if (e == 1u || x == 1u) {
+        xr &= 0xFFu;
+        yr &= 0xFFu;
+      }
+      /* the expected cycles: for each seq, present when at least one of its rows applies; two applicable rows
+       * of one seq must give the same pin byte */
+      for (seq = 1u; seq <= 31u; seq++) {
+        int have = 0;
+        uint32_t bits = 0u;
+        for (k = 0u; k < row_n; k++) {
+          if (g_rs_rows[k].seq != seq || strcmp(g_rs_rows[k].group, g) != 0) continue;
+          if (!rs_cond(g_rs_rows[k].cond, e, m, x, dl, owidth[op])) continue;
+          if (have && bits != g_rs_rows[k].bits) case_failf("group %s seq %u: two applicable rows disagree", g, (unsigned)seq);
+          have = 1;
+          bits = g_rs_rows[k].bits;
+        }
+        if (have) want[want_n++] = bits;
+      }
+      CHECK(want_n >= 1u);
+      flat_mem(s)[0x3000] = (uint8_t)op;
+      flat_mem(s)[0x3001] = (uint8_t)(lcg >> 56);
+      CHECK(xkq_core_debug_set_regs(s, 0x3000u, sp, p, 0xABCDu, xr, yr, 0x12u, d, 0x00u, e) == 0u);
+      xkq_core_debug_trace_mark(s);
+      mark = (uint32_t)s->trace_mark;
+      CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+      got_n = (uint32_t)(s->trace_count - s->trace_mark);
+      if (got_n != want_n)
+        case_failf("opcode %02X state %u: %u cycles traced, the recipe group %s has %u", (unsigned)op, (unsigned)t, (unsigned)got_n, g,
+                   (unsigned)want_n);
+      for (k = 0u; k < want_n; k++) {
+        uint32_t got = (s->trace[(mark + k) & (XKQ_TRACE_RECORDS - 1u)].w0 >> 24) & 0x8Fu;
+        if (got != want[k])
+          case_failf("opcode %02X state %u cycle %u: pin bits %02X, the recipe says %02X", (unsigned)op, (unsigned)t, (unsigned)(k + 1u),
+                     (unsigned)got, (unsigned)want[k]);
+      }
+    }
+  }
+  free(s);
+}
+
 typedef struct case_entry {
   const char *name;
   void (*fn)(void);
@@ -1284,6 +1502,7 @@ static const case_entry g_cases[] = {
     {"cpu.opinfo-matches-tsv", case_cpu_opinfo_matches_tsv},
     {"cpu.unimplemented-fault", case_cpu_unimplemented_fault},
     {"cpu.pins-snapshot", case_cpu_pins_snapshot},
+    {"cpu.recipe-shape", case_cpu_recipe_shape},
     {"cpu.emulation-sh-forced", case_cpu_emulation_sh_forced},
     {"cpu.set-regs-range", case_cpu_set_regs_range},
     {"cpu.invariants", case_cpu_invariants},

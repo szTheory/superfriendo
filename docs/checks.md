@@ -239,6 +239,7 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 | cpu-optable | required | L0 | 60 | `optable.inconsistent` | the transcribed opcode or recipe table becomes internally inconsistent |
 | cpu-tables-repro | required | L0 | 60 | `cpu-tables.nonrepro` | the generated CPU tables stop being byte-reproducible or drift from the committed file |
 | cpu-mini-vectors | required | L0 | 120 | `cpu.vector-mismatch` | the CPU disagrees with the original hand-derived vectors or the implemented-opcode ratchet |
+| cpu-vectors-controls | required | L0 | 240 | `cpuctl.no-failure` | the vector comparator stops catching a corrupted expectation, a broken opcode byte or a malformed file |
 
 - `core-tests` (`checks/core-tests.sh`) builds `xkq-core-tests` sanitized through `scripts/lib/coretests.sh`, runs
   every listed case on its own, and diffs the executed names with `checks/core-tests.expected` (no auto-bless). Its
@@ -266,8 +267,14 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   does not build are `mutants.not-applied` too), substitutes it, rebuilds unsanitized at `-O0` (the core object with the
   purity flags, the hosted `xkq-core-tests` from every `tests/core/*.c` except `cpu_vectors.c` and `vecjson.c`, so
   cases added later are picked up without editing the script) and runs every listed case on its own. The `expect`
-  grammar is `suite=SPEC[;suite=SPEC]`; suite `core` takes a comma list of case names or `-`, later plans add `mini`
-  and `sample` with `ops:XX[,YY]`. The declared sets are derived by hand from the case definitions, never from a run.
+  grammar is `suite=SPEC[;suite=SPEC]`; suite `core` takes a comma list of case names or `-`; suites `mini` and `sample`
+  (plan 02-13) take `ops:XX[,YY]` or `-`: the runner builds `xkq-cpu-vectors` from the same temp copy (unsanitized `-O0`,
+  `cpu_vectors.c vecjson.c sha256.c`, only when a row names such a suite), runs it with `--report-failing` on the live vector
+  file with the live ratchet and pins (and the waivers for the sample), and requires the failing tests to be exactly every
+  test of that file whose opcode (the first two characters of the test name) is listed, so a mutant must trigger on every test
+  of its opcode; each listed opcode must be in `checks/cpu-implemented.txt`. The copy also holds `docs/cpu/recipes.tsv` and
+  `checks/cpu-implemented.txt` (read by `cpu.recipe-shape`). The `none` row declares `core=-;mini=-;sample=-`. The declared sets
+  are derived by hand from the case definitions, never from a run. The table holds at most 12 data rows (D-25), `none` included.
   Output `MUTANT ID detected failing=...` when the observed failing set is non-empty and equal to the declared set,
   `MUTANT ID survived` (`mutants.survived`) when no case failed, `MUTANT ID mismatch declared=.. observed=..`
   (`mutants.mismatch`) otherwise. Mutants run concurrently with a bounded job count `min(4, hw.ncpu)`, each in its
@@ -425,6 +432,40 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 - Codegen note: two adjacent masks of `s->x` and `s->y` were vectorised by the x86_64 compile into an SSE move that
   `core-purity` rejects as scalar floating point; the mode rule writes them as separate conditional stores.
 
+### Vector comparator controls and the recipe-shape oracle (plan 02-13)
+
+- `cpu-vectors-controls` (`checks/cpu-vectors-controls.sh`, fixtures `fixtures/cpu/controls.txt` and
+  `fixtures/cpu/parser-cases.txt`, ledger rows `cpu-controls` and `cpu-parser-cases`; D-25, CPU-02): a green vector row means the
+  CPU agrees with the vectors only if the comparator can disagree. The check first runs each set's unmodified live file (the
+  twin: `ran = <set>.tests`, `fail=0`, `ratchet = pinned.<set>.unimplemented`, `pass = ran - ratchet`, derived from
+  `checks/cpu-vectors.pins` and `checks/cpu-implemented.txt`, so the expectation moves with the ratchet and is never read from
+  a run). Then every variant of `controls.txt` is built at run time from the live `mini` or `sample` file with awk, refused when
+  the copy equals the file (`cpuctl.unchanged`), and run through the same `xkq-cpu-vectors` command as `cpu-vectors.sh`: it must
+  exit 1 with the declared token (default `cpu.vector-mismatch`) and exactly one `FAIL name=` line naming the expected test and
+  field (`*` matches any field). Grammar: `variant NAME set=mini|sample mutate=KIND target="TEST" expect="TEST" field=FIELD`
+  (or `token=TOKEN` for file-level kinds); kinds `final-reg:REG`, `final-ram`, `cycle-addr:I`, `cycle-value:I`, `cycle-dir:I`,
+  `drop-cycle`, `opcode-swap`, `truncate` (token `cpu.vector-format`) and `shrink` (token `cpu.vector-count`). Every expected
+  test and field in `controls.txt` was derived by hand from the vector text and the runner's compare order. Each case of
+  `parser-cases.txt` (truncated object, swapped key order, negative number, float, string escape, `p` out of range, null in a
+  register slot, ram beyond 4096 entries, trailing garbage) replaces line 1 of a copy of the mini file and must give
+  `cpu.vector-format`. The control declares the unmodified mini file an expected failure and must print
+  `FAIL-REASON: cpuctl.no-failure` with exit 1. Two refinements of the plan text, both derived by hand: `shrink` deletes the first
+  line, because the last mini line (`e9 n 9024`) is an unlisted opcode and deleting it would change the ratchet count, which
+  the runner reports (`cpu.ratchet`) before the test count; `opcode-swap` writes opcode `00` (BRK) at the PC, which is ratchet-
+  expected while `op=00` is not in `checks/cpu-implemented.txt` (the swapped test faults closed, so there is no `FAIL` line and the
+  token is `cpu.ratchet`, ratchet 15 against 14) and a normal mismatch once it is listed; the script picks the one that applies
+  from the ratchet file, so the variant stays valid as opcodes arrive.
+- `cpu.recipe-shape` (core-tests case, D-19 (2)): for every opcode listed in `checks/cpu-implemented.txt` and 16 deterministic LCG
+  states (E, M, X and the low byte of D varied, some with a zero low byte), the number of trace records and the d, p, v, write
+  and l bits of each record equal the recipe rows of the opcode's group (`docs/cpu/opcodes.tsv` `group` column, `docs/cpu/recipes.tsv`)
+  that apply under the state's conditions. The case reads both tables itself and never calls the core's tables or address helpers;
+  it evaluates `-`, `m16`, `x16`, `dl`, `e0` and `e1` and fails with a message for any other condition, so later plans extend its
+  `rs_cond` when `px` and `taken` arrive with their modes. It counts records and pins only (no address, value, clock or e/m/x bit).
+  It shares a source with the executor (see `docs/cpu/design.md` `Oracles and their limits`).
+- `core-mutants` now accepts the suites `mini` and `sample` (see its grammar above). The three CPU mutants of the plan are written
+  and verified but held as comments in `checks/mutants.tsv` because the table already holds 10 data rows and the cap is 12; see the
+  PENDING block there.
+
 ### Lane budget
 
 `checks/lane-budget.tsv` lists, per Phase 2 plan in execution order, the idle and loaded wall-time ceilings of the
@@ -459,3 +500,4 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | 02-04 | 2026-11-10 | 32/32 | 86.43 | 5.71 | idle | 130 | checker-selftest 20s, identity-determinism 13s, core-purity-mutations 8s, check-rights 7s, consumer-ctest 5s |
 | 02-06 | 2026-11-10 | 33/33 | 99.13 | 7.78 | idle | 135 | checker-selftest 23s, identity-determinism 14s, core-purity-mutations 9s, check-rights 8s, check-ledger 5s |
 | 02-12 | 2026-11-10 | 33/33 | 123.19 | 9.51 | loaded | 220 | checker-selftest 28s, identity-determinism 17s, check-rights 12s, core-purity-mutations 11s, check-ledger 7s |
+| 02-13 | 2026-11-10 | 34/34 | 110.66 | 9.52 | loaded | 235 | checker-selftest 25s, identity-determinism 18s, check-rights 9s, core-purity-mutations 8s, rights-detectors 6s |

@@ -32,6 +32,7 @@ cpu.hand-xce-to-native
 cpu.invariants
 cpu.opinfo-matches-tsv
 cpu.pins-snapshot
+cpu.recipe-shape
 cpu.set-regs-range
 cpu.state-roundtrip
 cpu.unimplemented-fault
