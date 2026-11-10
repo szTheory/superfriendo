@@ -6,6 +6,10 @@
  *   xkq-core-tests list                     print every case name, one per line
  *   xkq-core-tests case NAME [--root DIR]   run one case, print "CASE NAME ok"; DIR is the repository
  *                                           root that holds tests/bus/unmapped.expect (default ".")
+ *   xkq-core-tests power-dump --seed HEX16  power the core on with the 64-bit value and print the derived
+ *                                           state as `field=value` lines (checks/power-on-golden.sh compares
+ *                                           them with fixtures/seed/golden-v1.tsv); the folds are computed
+ *                                           here from the state, not by the core
  *
  * Exit: 0 pass; 1 an assertion failed (prints FAIL-REASON: coretest.CASE detail on stdout);
  * 2 usage or an unknown case.
@@ -624,8 +628,66 @@ static int run_case(const char *name) {
 static int usage(void) {
   fprintf(stderr,
           "usage: xkq-core-tests list\n"
-          "       xkq-core-tests case NAME [--root DIR]\n");
+          "       xkq-core-tests case NAME [--root DIR]\n"
+          "       xkq-core-tests power-dump --seed HEX16\n");
   return 2;
+}
+
+/* ---- power-dump ---- */
+
+/* Exactly 16 hex digits (either case) -> value; 0 on a bad string. */
+static int parse_hex16(const char *str, uint64_t *out) {
+  uint64_t v = 0u;
+  size_t i;
+  if (strlen(str) != 16u) return 0;
+  for (i = 0u; i < 16u; i++) {
+    char c = str[i];
+    uint32_t d;
+    if (c >= '0' && c <= '9') d = (uint32_t)(c - '0');
+    else if (c >= 'a' && c <= 'f') d = (uint32_t)(c - 'a') + 10u;
+    else if (c >= 'A' && c <= 'F') d = (uint32_t)(c - 'A') + 10u;
+    else return 0;
+    v = (v << 4) | d;
+  }
+  *out = v;
+  return 1;
+}
+
+static int power_dump(uint64_t seed) {
+  xkq_core_sys *s = new_sys();
+  uint64_t fold_xor = 0u;
+  uint64_t fold_sum = 0u;
+  uint32_t i;
+  uint32_t k;
+  xkq_core_sys_power_on(s, seed);
+  for (k = 0u; k < XKQ_WRAM_BYTES / 8u; k++) {
+    uint64_t w = 0u;
+    uint32_t b;
+    for (b = 0u; b < 8u; b++) w |= (uint64_t)s->wram[8u * k + b] << (8u * b);
+    fold_xor ^= w;
+  }
+  for (i = 0u; i < XKQ_WRAM_BYTES; i++) fold_sum += (uint64_t)(i + 1u) * (uint64_t)s->wram[i];
+  printf("power_on_policy=poweron-v1\n");
+  printf("seed=%016llx\n", (unsigned long long)seed);
+  printf("wram.first32=");
+  for (i = 0u; i < 32u; i++) printf("%02x", (unsigned)s->wram[i]);
+  printf("\n");
+  printf("wram.last8=");
+  for (i = XKQ_WRAM_BYTES - 8u; i < XKQ_WRAM_BYTES; i++) printf("%02x", (unsigned)s->wram[i]);
+  printf("\n");
+  printf("wram.fold_xor=%016llx\n", (unsigned long long)fold_xor);
+  printf("wram.fold_sum=%016llx\n", (unsigned long long)fold_sum);
+  printf("cpu.a=%04x\n", (unsigned)s->c);
+  printf("cpu.x=%02x\n", (unsigned)s->x);
+  printf("cpu.y=%02x\n", (unsigned)s->y);
+  printf("cpu.s=%04x\n", (unsigned)s->s);
+  printf("cpu.p=%02x\n", (unsigned)s->p);
+  printf("phase.phase0=%llu\n", (unsigned long long)s->phase0);
+  printf("latch.cpu=%02x\n", (unsigned)s->latch_cpu);
+  printf("latch.ppu1=%02x\n", (unsigned)s->latch_ppu1);
+  printf("latch.ppu2=%02x\n", (unsigned)s->latch_ppu2);
+  free(s);
+  return 0;
 }
 
 int main(int argc, char **argv) {
@@ -643,6 +705,11 @@ int main(int argc, char **argv) {
       return usage();
     }
     return run_case(argv[2]);
+  }
+  if (strcmp(argv[1], "power-dump") == 0) {
+    uint64_t seed = 0u;
+    if (argc != 4 || strcmp(argv[2], "--seed") != 0 || !parse_hex16(argv[3], &seed)) return usage();
+    return power_dump(seed);
   }
   return usage();
 }

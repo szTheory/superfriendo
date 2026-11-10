@@ -41,3 +41,4 @@ perf-throughput
 wasm-digest
 core-tests
 core-mutants
+power-on-golden

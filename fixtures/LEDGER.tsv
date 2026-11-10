@@ -11,3 +11,4 @@ l0-expect-good	fixtures/l0/expect-good.txt	6469	68b891c73ad5635b41a5ff0f586f09af
 l0-controls	fixtures/l0/controls.txt	5974	9be5377a69e0e1b53c61cf1a7e2de9bcee46b84b6204e14ca5112585292ffad1	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
 l0-diag-l0	fixtures/l0/diag-l0.spec	4397	63ffe5f50b60b837e025c29765726ea01969a5a8c265f76261a0cb3d3b1b6c39	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
 sha256	fixtures/sha256.vectors	971	bdd5a1db57b55536bdd88ccf1986d5896204f2a00303c47fb09c5e020251f9fb	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
+poweron-golden-v1	fixtures/seed/golden-v1.tsv	2079	50973fa5fb18b99db6c936f049d19a1c007647761fd58061aa975e70211704d6	fixture	original	committed	in-repo-original	-	-	-	unselected	repo-internal	n-a-original	-	-
