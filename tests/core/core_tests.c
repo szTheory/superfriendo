@@ -1524,33 +1524,49 @@ static void g1_step(xkq_core_sys *s) {
   } while (0)
 
 static void case_cpu_hand_adc_decimal_valid(void) {
-  static const uint8_t code[2] = {0x69u, 0x27u};
-  xkq_core_sys *s = g1_new(code, 2u, 0x28u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  static const uint8_t code_red[2] = {0x69u, 0x27u};
+  static const uint8_t code_8[2] = {0x69u, 0x01u};
+  static const uint8_t code_16[3] = {0x69u, 0x01u, 0x00u};
+  xkq_core_sys *s = g1_new(code_red, 2u, 0x28u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
   s->c = 0x1238u;
   (void)xkq_core_cpu_step(s);
   /* D = 1, C = 0: low 8 + 7 = 15, corrected to 5 with carry; high 3 + 2 + 1 = 6. */
   if (s->c != 0x1265u || s->pc != 0x3002u || s->p != 0x28u)
     case_failf("expected A=$1265 PC=$3002 P=$28, got A=$%04X PC=$%04X P=$%02X", (unsigned)s->c, (unsigned)s->pc, (unsigned)s->p);
   free(s);
+
+  s = g1_new(code_8, 2u, 0x28u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  s->c = 0xAB19u;
+  g1_step(s);
+  /* The plan's valid 8-bit case: $19 + $01 = $20, no decimal carry. */
+  CHECK(s->c == 0xAB20u && s->p == 0x28u);
+  free(s);
+
+  s = g1_new(code_16, 3u, 0x08u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  s->c = 0x0999u;
+  g1_step(s);
+  /* The valid 16-bit case: $0999 + $0001 = $1000, with no final carry. */
+  CHECK(s->c == 0x1000u && s->p == 0x08u);
+  free(s);
 }
 
 static void case_cpu_hand_adc_decimal_invalid(void) {
-  static const uint8_t code[2] = {0x69u, 0x2Au};
+  static const uint8_t code[2] = {0x69u, 0x01u};
   xkq_core_sys *s = g1_new(code, 2u, 0x28u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
-  s->c = 0x0019u;
+  s->c = 0x000Fu;
   g1_step(s);
-  /* The invalid low digit A participates directly: 9 + A = 19, (19 + 6) & 15 = 9 with carry; high = 4. */
-  CHECK(s->c == 0x0049u && s->p == 0x28u);
+  /* Invalid low digit F + 1 = 16, corrected by the per-digit rule to 6 with carry; high digit becomes 1. */
+  CHECK(s->c == 0x0016u && s->p == 0x28u);
   free(s);
 }
 
 static void case_cpu_hand_sbc_decimal(void) {
-  static const uint8_t code[2] = {0xE9u, 0x17u};
+  static const uint8_t code[2] = {0xE9u, 0x01u};
   xkq_core_sys *s = g1_new(code, 2u, 0x29u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
-  s->c = 0x0042u;
+  s->c = 0x0020u;
   g1_step(s);
-  /* D = 1, C = 1: 2 - 7 borrows and corrects to 5; 4 - 1 - 1 = 2. */
-  CHECK(s->c == 0x0025u && s->p == 0x29u);
+  /* D = 1, C = 1: $20 - $01 = $19; binary subtraction keeps C set and V clear. */
+  CHECK(s->c == 0x0019u && s->p == 0x29u);
   free(s);
 }
 
