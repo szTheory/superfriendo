@@ -46,15 +46,16 @@
 #     row returns 0 for both). cpu.hand-reset-vector, the flag, XCE, REP and SEP cases run in flat mode, which never reaches the row.
 #   poweron-skip-wram-byte: unchanged. The reset cases compare WRAM before and after one step (both folds see the same skipped byte)
 #     and only read bytes below $0200; only power.ref-crosscheck compares every byte with the reference.
-#   bus-drop-emx: gains cpu.hand-reset-reads-not-writes (it asserts the full w0 of the two vector cycles, $75 in the top byte, which
-#     carries E/M/X; found on re-reading the case text after the strengthened vector assertion was added), cpu.hand-reset-vector ($73/$70/$71/$75 top bytes), cpu.hand-xce-to-native ($7 nibble), cpu.hand-xce-to-emulation
-#     ($6 nibble of its second run; its first run expects $0 and would not see the mutant) and cpu.hand-pins-pre-instruction.
+#   bus-drop-emx: also fails cpu.hand-branch-taken-px-e1 (both internal cycles assert the $70 E/M/X pin byte), cpu.hand-jsl-e1
+#     (the stack, internal, and target cycles assert their full pin bytes), and cpu.hand-stack-old-style-wrap and
+#     cpu.hand-stack-new-style-below-page (both assert $79 writes carrying E/M/X). The prior reset, XCE, and pre-instruction
+#     pin assertions remain as listed below.
 #     The flag, SEP, REP and reset-register cases do not assert the pin byte beyond the write bit.
 #   cpu-emx-leak: gains cpu.hand-reset-registers (pins_emx must be 0 after the reset step). The other new cases do not read pins_emx.
 #   cpu-silent-unimplemented: unchanged. No new case executes an unimplemented opcode.
 #   none: unchanged.
-# Plan 02-13 re-derivation (D-25): the new case cpu.recipe-shape (it compares the number of trace records and the d, p, v, write and
-#   l bits of every record with docs/cpu/recipes.tsv for the 12 implemented opcodes in 16 states; it reads no address, value,
+# Plan 02-13 re-derivation (D-25): the case cpu.recipe-shape (it compares the number of trace records and the d, p, v, write and
+#   l bits of every record with docs/cpu/recipes.tsv for the currently listed opcodes in 16 states; it reads no address, value,
 #   clock or e/m/x bit, and executes only listed opcodes) was checked against every row by hand: bus-double-charge (clock only),
 #   bus-ignore-hold and bus-hold-changes-latch (no hold in flat mode), bus-alias-ppu1-cpu, bus-driven-ff-unmapped (flat reads return
 #   the flat byte), poweron-skip-wram-byte, cpu-silent-unimplemented (no unlisted opcode runs) and cpu-emx-leak (pins_emx is not
@@ -67,8 +68,9 @@
 #   cpu-sec-flag-invert: SEC stores C = 0 instead of 1. Derived by hand: only cpu.hand-flag-ops runs SEC (its first iteration); every
 #     SEC test of the mini file (1) and of the sample (12) expects C = 1 and sees 0.
 #   cpu-nop-extra-io: NOP (not WDM) emits a second internal cycle. Derived by hand: the cases that run a NOP and count its records
-#     are bus.trace-record (two records after the NOP step), cpu.pins-snapshot (trace_count 2) and cpu.recipe-shape (three records
-#     against a two-cycle recipe); cpu.emulation-sh-forced runs a NOP but asserts only S. Every NOP test of both vector files has two
+#     are bus.trace-record (two records after the NOP step), cpu.pins-snapshot (trace_count 2), cpu.hand-pc-wraps-in-bank (two
+#     records across the $12:FFFF bank wrap) and cpu.recipe-shape (three records against a two-cycle recipe);
+#     cpu.emulation-sh-forced runs a NOP but asserts only S. Every NOP test of both vector files has two
 #     cycles in the file and three in the run (cycles.count).
 #   cpu-rep-operand-addr: REP (not SEP) reads its immediate at PBR:PC instead of PBR:PC+1. Derived by hand: the three cases that run REP
 #     and assert the resulting P fail (cpu.hand-pins-pre-instruction, cpu.hand-rep-emulation-mx-stay, cpu.hand-sep-x-clears-high with
@@ -118,11 +120,11 @@ bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only
 bus-hold-changes-latch	c/core/bus.inc	    s->hold_owner = owner;	    s->hold_owner = owner; s->latch_cpu = owner;	core=bus.hold-no-latch-effect
 sched-skip-pre-write-sync	c/core/bus.inc	    sched_access_start(s, a, start);	    if (s->sync_policy != 0u) sched_access_start(s, a, start);	core=sched.equiv-p2
 poweron-skip-wram-byte	c/core/power_on.inc	  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {	  for (i = 0u; i < XKQ_WRAM_BYTES - 1u; i++) {	core=power.ref-crosscheck
-bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,cpu.hand-pins-pre-instruction,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot,cpu.unimplemented-fault,cpu.hand-rmw-e1-dummy-write
+bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-abs-x-bank-carry,cpu.hand-branch-taken-px-e1,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,cpu.hand-jsl-e1,cpu.hand-pins-pre-instruction,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-rmw-e1-dummy-write,cpu.hand-stack-new-style-below-page,cpu.hand-stack-old-style-wrap,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot,cpu.unimplemented-fault
 cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snapshot(s);  return status;	core=bus.trace-record,cpu.hand-reset-registers,cpu.unimplemented-fault
 cpu-silent-unimplemented	c/core/cpu_exec.inc	      s->fault = XKQ_FAULT_UNIMPLEMENTED;	      s->fault = 0u;	core=cpu.unimplemented-fault
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-
 cpu-sec-flag-invert	c/core/cpu_exec.inc	      case XKQ_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;	      case XKQ_MN_SEC: cpu_op_flags(s, 0x01u, 0u); break;	core=cpu.hand-flag-ops;mini=ops:38;sample=ops:38
-cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == XKQ_MN_NOP) (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.pins-snapshot,cpu.recipe-shape,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction;mini=ops:ea;sample=ops:ea
+cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == XKQ_MN_NOP) (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.hand-pc-wraps-in-bank,cpu.pins-snapshot,cpu.recipe-shape,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction;mini=ops:ea;sample=ops:ea
 cpu-rep-operand-addr	c/core/cpu_exec.inc	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, 1u), XKQ_PIN_VPA) & 0xFFu;	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, is_sep != 0u ? 1u : 0u), XKQ_PIN_VPA) & 0xFFu;	core=cpu.hand-pins-pre-instruction,cpu.hand-rep-emulation-mx-stay,cpu.hand-sep-x-clears-high;mini=ops:c2;sample=ops:c2
 cpu-abs-operand-order	c/core/cpu_modes.inc	  lo = cpu_fetch_byte(s, 1u);	  hi = cpu_fetch_byte(s, 2u); lo = cpu_fetch_byte(s, 1u); if (0u)	core=bus.cpu-open-bus-lda,cpu.hand-abs-x-bank-carry,cpu.hand-index-io-cycle;sample=ops:0c,0d,0e,0f,19,1c,1d,1e,1f,2c,2d,2e,2f,39,3c,3d,3e,3f,4d,4e,4f,59,5d,5e,5f,6d,6e,6f,79,7d,7e,7f,8c,8d,8e,8f,99,9c,9d,9e,9f,ac,ad,ae,af,b9,bc,bd,be,bf,cc,cd,ce,cf,d9,dd,de,df,ec,ed,ee,ef,f9,fd,fe,ff
