@@ -125,14 +125,25 @@ The last two are the generator and source hashes D-17 asks for.
 
 ### Third-party rows
 
-Third-party rows exist in the schema for G3 but the constant `THIRD_PARTY_ENABLED=0` in
-`checks/check-ledger.sh` disables them in Phase 1. Each row is still evaluated first against the
-D-27 rule, and the finding names every condition that failed: approval (`owner:FILE` naming a
+A third-party row passes only if every D-27 condition holds AND the decision file it names carries the
+owner's approval bound to that exact row (D-23; owner acknowledgement DEV2-01 in
+`docs/decisions/phase2-deviations.md`). The D-27 conditions are: approval (`owner:FILE` naming a
 committed decision file), redistribution (`permitted`), a real SPDX licence id with a licence-text
-copy at `fixtures/licenses/ID.txt`, a 40-hex `source_rev`, and a matching sha256. With every
-condition met the row still fails as `ledger.third-party-disabled`; a hash match alone is not
-permission. Known limit: an agent can forge an approval cell. Real protection needs review or
-signing, which depends on the CI and repository host decision (G5).
+copy at `fixtures/licenses/ID.txt`, a 40-hex `source_rev`, and a matching sha256. The binding is in the
+decision file: the machine lines `gate=`, `decision=approved`, `date=YYYY-MM-DD` and a non-empty
+`owner_reply=`, plus a line `fixture=<row id> source_rev=<row source_rev> sha256=<row sha256>`. Any
+failure is `ledger.third-party-unapproved`, whose detail lists `d27-failed=` and a `binding=` value
+(`decision-missing`, `decision-not-approved`, `fixture-unbound`, `sha-mismatch`, `rev-mismatch`). A hash
+match alone is not permission, and with no approved decision file bound to the row the guard fails
+exactly as it did before the binding existed (there is no global switch any more).
+
+`checks/rights-detectors.sh` proves the binding both ways: `tp-approved` passes; `tp-hash-only`,
+`tp-pending`, `tp-no-license-copy`, `tp-decision-missing`, `tp-decision-declined` and
+`tp-decision-sha-mismatch` each fail with `ledger.third-party-unapproved`. Known limit, unchanged: an
+agent can forge a text file with these lines. Real protection needs review or signing, which depends on
+the CI and repository host decision (G5); until then review of the decision file is the control, and
+`scripts/g3-precondition.sh` additionally checks that the committed G3 file is unmodified and that the
+owner's replies are recorded in the planning files.
 
 ## Limits
 

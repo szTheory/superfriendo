@@ -853,6 +853,20 @@ static void case_cpu_pins_snapshot(void) {
   free(s);
 }
 
+static void case_cpu_emulation_sh_forced(void) {
+  xkq_core_sys *s = new_flat();
+  flat_mem(s)[0x3000] = 0xEAu;
+  /* e = 1: a stale high byte of S becomes $01 and the low byte is kept (SingleStepTests 65816 "ea e" shape) */
+  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0xE6B2u, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->s == 0x01B2u);
+  /* e = 0: S is never touched by a NOP */
+  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0xE6B2u, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->s == 0xE6B2u);
+  free(s);
+}
+
 static void case_cpu_set_regs_range(void) {
   xkq_core_sys *s = new_flat();
   CHECK(xkq_core_debug_set_regs(s, 0x1234u, 0x01F0u, 0x35u, 0xABCDu, 0x12u, 0x34u, 0x05u, 0x0200u, 0x03u, 1u) == 0u);
@@ -1058,6 +1072,7 @@ static const case_entry g_cases[] = {
     {"cpu.opinfo-matches-tsv", case_cpu_opinfo_matches_tsv},
     {"cpu.unimplemented-fault", case_cpu_unimplemented_fault},
     {"cpu.pins-snapshot", case_cpu_pins_snapshot},
+    {"cpu.emulation-sh-forced", case_cpu_emulation_sh_forced},
     {"cpu.set-regs-range", case_cpu_set_regs_range},
     {"cpu.invariants", case_cpu_invariants},
     {"cpu.state-roundtrip", case_cpu_state_roundtrip},

@@ -22,11 +22,19 @@ static uint32_t cpu_prog_addr(const xkq_core_sys *s, uint32_t off) {
   return ((s->pbr & 0xFFu) << 16) | ((s->pc + off) & 0xFFFFu);
 }
 
+/* Emulation mode keeps the high byte of S at $01 (datasheet: SH is forced to 1 while E=1). The pinned
+ * SingleStepTests 65816 vectors start e=1 tests with an S whose high byte is not 1 and expect $01xx afterwards,
+ * so the step forces it at the start and again at the end of an instruction; no stack cycle sees the stale byte. */
+static void cpu_force_sh(xkq_core_sys *s) {
+  if (s->e == 1u) s->s = 0x0100u | (s->s & 0xFFu);
+}
+
 uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
   uint32_t op;
   uint32_t mn;
   uint32_t status;
   if (s->fault != 0u) return XKQ_STEP_FAULT;
+  cpu_force_sh(s);
   s->pins_emx = cpu_pins_snapshot(s);
   op = xkq_core_bus_read(s, cpu_prog_addr(s, 0u), XKQ_PIN_VDA | XKQ_PIN_VPA) & 0xFFu;
   mn = (uint32_t)k_op_mnemonic[op];
@@ -42,6 +50,7 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
       status = XKQ_STEP_FAULT;
       break;
   }
+  cpu_force_sh(s);
   s->poll_clock = s->trace[(s->trace_count - 1u) & (uint64_t)(XKQ_TRACE_RECORDS - 1u)].t_start;
   s->pins_emx = 0u;
   return status;

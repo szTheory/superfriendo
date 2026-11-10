@@ -10,20 +10,22 @@
 # and sha256; generated-build-only rows are built twice into a temp dir, must be identical, equal the
 # row's sha256 and bytes, and the recorded source and generator hashes must match the current files;
 # every binary in `git ls-files -z -c -o --exclude-standard` and every file under fixtures/ (except the
-# ledger) needs a row; third-party rows are evaluated against the D-27 rule and then disabled by the
-# constant below. Ignored files are never read: a row may only point at a file in the enforcement set.
+# ledger) needs a row; a third-party row passes only if every D-27 condition holds AND the approval file it names
+# carries the owner's machine lines (gate=, decision=approved, date=YYYY-MM-DD, owner_reply=) and a binding line
+# `fixture=<row id> source_rev=<row source_rev> sha256=<row sha256>` (D-23; phase2-deviations.md DEV2-01): a
+# matching hash is never permission by itself. Ignored files are never read: a row may only point at a file in
+# the enforcement set.
 # Output: one finding line per problem `PATH TOKEN DETAIL` sorted under LC_ALL=C, NOTE lines, a LEDGER
 # summary line, then `FAIL-REASON: TOKEN` (the first finding's token) and exit 1.
 # Exit 0 clean, 1 findings, 2 environment (a git failure never reads as clean or failed).
 # Tokens: ledger.schema ledger.duplicate ledger.hash ledger.nonrepro ledger.source-changed
-# ledger.unlisted ledger.third-party-disabled ledger.third-party-unapproved
+# ledger.unlisted ledger.third-party-unapproved (detail `d27-failed=LIST binding=decision-missing|
+# decision-not-approved|fixture-unbound|sha-mismatch|rev-mismatch|ok`)
 set -u
 LC_ALL=C; export LC_ALL
 SELF=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 # shellcheck source=../scripts/lib/ledger.sh
 . "$SELF/scripts/lib/ledger.sh"
-
-THIRD_PARTY_ENABLED=0   # Phase 1: third-party rows exist in the schema but are disabled (D-27)
 
 ROOT=$SELF LEDGER_ARG="" CONTROL=0
 while [ $# -gt 0 ]; do
@@ -194,7 +196,7 @@ while IFS=$'\037' read -r id path bytes sha kind origin storage source source_re
   esac
 
   if [ "$origin" = third-party ]; then
-    # D-27: evaluate every condition first, print which ones fail, then apply the Phase 1 switch.
+    # D-27: evaluate every condition first and print which ones fail; D-23 then adds the per-row binding below.
     failed=""
     af=${approval#owner:}
     if [ "${approval#owner:}" != "$approval" ] && [ -n "$af" ] && safe_rel "$af" && in_set "$af"; then :; else failed="$failed,approval"; fi
@@ -209,11 +211,26 @@ while IFS=$'\037' read -r id path bytes sha kind origin storage source source_re
     fi
     [ "$hash_ok" = 1 ] || failed="$failed,sha256"
     failed=${failed#,}
-    if [ "$THIRD_PARTY_ENABLED" = 1 ]; then
-      [ -z "$failed" ] || add "$P" ledger.third-party-unapproved "d27-failed=$failed"
-    else
-      add "$P" ledger.third-party-disabled "d27-failed=${failed:-none} (third-party rows are disabled in Phase 1; hash is not permission)"
+    # D-23: the approval file must carry the owner's machine lines and a binding to this row's id, source_rev and sha256.
+    binding=decision-missing
+    if [ "${approval#owner:}" != "$approval" ] && [ -n "$af" ] && safe_rel "$af" && in_set "$af" && [ -f "$ROOT/$af" ] && [ ! -L "$ROOT/$af" ]; then
+      AF=$ROOT/$af
+      if grep -q '^gate=[^ ]' "$AF" && grep -qx 'decision=approved' "$AF" \
+         && grep -q '^date=[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$' "$AF" && grep -q '^owner_reply=[^ ]' "$AF"; then
+        binding=$(awk -v id="$id" -v rev="$source_rev" -v sha="$sha" '
+          $1 == "fixture=" id { seen = 1
+            r = ($2 == "source_rev=" rev); s = ($3 == "sha256=" sha)
+            if (r && s) ok = 1; else if (first == "") first = (r ? "sha-mismatch" : "rev-mismatch") }
+          END { if (ok) print "ok"; else if (!seen) print "fixture-unbound"; else print first }' "$AF")
+      else
+        binding=decision-not-approved
+      fi
     fi
+    if [ "$binding" != ok ]; then
+      case ",$failed," in *,approval,*) ;; *) failed="$failed,approval" ;; esac
+      failed=${failed#,}
+    fi
+    [ -z "$failed" ] || add "$P" ledger.third-party-unapproved "d27-failed=$failed binding=$binding (a matching hash is not permission)"
   fi
 done < "$ROWS"
 
