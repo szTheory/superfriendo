@@ -7,7 +7,7 @@
 - Distinct checks can still repeat identical setup. Each purity plant is an independent translation unit; checking the unchanged core once and running every plant through the same complete detector avoids recompiling that unchanged core beside every plant. Require the baseline to pass, keep all expected findings, and keep the benign-plant control.
 - Batch regular-file hashes through the existing SHA tool rather than launching a digest pipeline per file. Preserve the exact sorted mode/path/content-digest definition, symlink handling, dirty/deleted behavior, and portable fallback. Compare against an independent per-file oracle with unusual filenames and executable-mode changes.
 - These changes add no persistent cache, dependency, or concurrency. Focused same-environment measurements were: tree hash 0.86 to 0.07 s (identical digest); checker self-test 22.85 to 8.74 s (including added hash-contract tests); purity mutation suite 22.70 to 5.81 s (identical findings). Those are check-runner measurements, not CPU-emulation performance or hardware-accuracy evidence.
-- The sandbox can deny CPU-count sysctl access, making mutation scripts choose their existing one-job fallback. Compare focused timings in the same environment and retain the actual machine/load/mode in the full-lane result. Never change the ceiling or generate load to obtain a different mode.
+- The sandbox can deny CPU-count sysctl access, making mutation scripts choose their existing one-job fallback. Compare focused timings in the same environment and retain the actual machine/load/mode in the full-lane result. Never raise the ceiling or generate load merely to reclassify an over-budget run. A separately labelled load test must document its stressor and stay within the approved worker cap.
 - An explicit one-post-fix-run authorization is consumed once. Focused validation does not renew another full-lane attempt; preserve the stop if that attempt fails.
 
 The single approved full-lane attempt after those fixes passed all 35 checks and
@@ -37,3 +37,10 @@ The identity-pass full lane subsequently passed 35/35 checks and 35 controls in
 The identity row took 9 s. This establishes the actual loaded-budget result;
 no additional idle full-lane qualification is implied. Keep focused timings,
 full-lane row timings, host load, and applicable budget distinct in reports.
+
+GSD-generated `.planning/state.json` is workflow output: update it with normal
+handlers and reconcile it with the roadmap rather than restoring a stale snapshot.
+Before a planned clean-tree gate, review and separately commit already-approved
+runtime preferences; do not hide them, relocate tracked instructions, or repeatedly
+ask for approval of the same settings. These are bookkeeping choices, not new
+hardware-profile or release decisions.
