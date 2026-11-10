@@ -1,0 +1,5 @@
+# checks/ssts65816-waivers.tsv - waived (test, field) pairs of the SingleStepTests 65816 vectors (plan 02-06; G3).
+# A row needs a primary-source proof that the vector itself is wrong (datasheet section or hardware measurement in the
+# `source` column), a date, and is removed as soon as the vector passes (a stale row fails as ssts.waiver-stale).
+# Columns are TAB separated: test (the vector name, for example "42 e 1"), field (as printed by the runner, for example final.s), source, date.
+test	field	source	date

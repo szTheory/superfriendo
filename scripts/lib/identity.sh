@@ -24,6 +24,10 @@
 # core.seed core.seed_source core.power_on_policy core.power_on_override core.wram_fold_xor (from the
 # core-tests log's run record, plan 02-14, D-28; `missing` where no core-tests row ran) and
 # core.power_on_table_sha256 core.power_on_golden_sha256 (docs/power-on.tsv, fixtures/seed/golden-v1.tsv)
+# cpu_vectors.pin cpu_vectors.sample_sha256 cpu_vectors.tests cpu_vectors.trace_sha256 (the vector set the
+# run used, from the cpu-vectors-sample log, plan 02-06; `missing` where that row did not run, as in the
+# identity-determinism mini lane) and cpu_vectors.full=ran:N|not-run (D-28, H4: N from the `ran=` line of a
+# cpu-vectors-full log in the run being recorded, else not-run; the required lane never runs that scheduled row)
 # recording.good.sha256 artifact.lib_plain.sha256 artifact.header.sha256 artifact.consumer.sha256
 # digest.progress digest.video digest.audio, then either one `claim=...` line per current claim or
 # `claim_summary=not-in-lane` (a lane without claim-check, the identity-determinism mini lane).
@@ -71,10 +75,12 @@ _identity_log_value() {
 identity_write() {
   local out=$1 results=$2 inv=$3 logdir=${4:-}
   local root=$IDENTITY_ROOT work=${CHECK_OUT:-$IDENTITY_ROOT/build/check/work}
-  local lane=${CHECK_LANE:-required} tmp fmt th tree wt log id path file
+  local lane=${CHECK_LANE:-required} tmp fmt th tree wt log id path file clog vlog flog fullran
   [ -n "$logdir" ] || logdir="$(dirname "$results")/logs"
   log="$logdir/l0-replay.log"
   clog="$logdir/core-tests.log"
+  vlog="$logdir/cpu-vectors-sample.log"
+  flog="$logdir/cpu-vectors-full.log"
   fmt=$(awk -F'\t' '$1 == "identity_format" { print $3; exit }' "$root/docs/identifiers.tsv")
   [ -n "$fmt" ] || { echo "ENV: docs/identifiers.tsv has no identity_format row" >&2; return 2; }
   tree=${CHECK_TREE_SHA256:-}
@@ -123,6 +129,20 @@ identity_write() {
     echo "core.power_on_policy=$(_identity_log_value "$clog" power_on_policy)"
     echo "core.power_on_override=$(_identity_log_value "$clog" power_on_override)"
     echo "core.wram_fold_xor=$(_identity_log_value "$clog" wram_fold_xor)"
+    # the vectors used: the sample row's log decides, the pin and the sample hash come from committed files
+    if [ -f "$vlog" ]; then
+      echo "cpu_vectors.pin=$(sed -n 's/^# pin_commit=//p' "$root/fixtures/third-party/ssts-65816/MANIFEST.tsv" 2>/dev/null | head -n 1)"
+      echo "cpu_vectors.sample_sha256=$(identity_hash "$root/fixtures/third-party/ssts-65816/sample.jsonl")"
+    else
+      echo "cpu_vectors.pin=missing"
+      echo "cpu_vectors.sample_sha256=missing"
+    fi
+    echo "cpu_vectors.tests=$(_identity_log_value "$vlog" ran)"
+    # trace_sha256 is a repeatability observation over the drained bus records, not evidence of correctness
+    echo "cpu_vectors.trace_sha256=$(_identity_log_value "$vlog" trace_sha256)"
+    # identity values are single tokens: the H4 wording `ran N` is written ran:N
+    fullran=$(grep -m 1 '^ran=' "$flog" 2>/dev/null | sed -n 's/^ran=\([0-9][0-9]*\) .*/\1/p')
+    if [ -n "$fullran" ]; then echo "cpu_vectors.full=ran:$fullran"; else echo "cpu_vectors.full=not-run"; fi
     echo "core.power_on_table_sha256=$(identity_hash "$root/docs/power-on.tsv")"
     echo "core.power_on_golden_sha256=$(identity_hash "$root/fixtures/seed/golden-v1.tsv")"
     echo "digest.progress=$(_identity_log_value "$log" digest.progress)"

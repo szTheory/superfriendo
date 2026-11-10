@@ -344,12 +344,13 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   `xkq-cpu-vectors` (`tests/core/cpu_vectors.c` with the strict parser `tests/core/vecjson.[ch]`, built by
   `scripts/lib/coretests.sh` next to `xkq-core-tests`) over the 24 original hand-derived vectors of
   `fixtures/cpu/mini-vectors.jsonl` (derivations in `docs/cpu/mini-vectors.md`, ledger row `cpu-mini-vectors`). Runner
-  CLI: `xkq-cpu-vectors --vectors FILE --implemented FILE --pins FILE --set NAME [--max-fail N] [--report-failing]`;
+  CLI: `xkq-cpu-vectors --vectors FILE --implemented FILE --pins FILE --set NAME [--max-fail N] [--report-failing]
+  [--waivers FILE] [--no-pins]` (the last two arrived with plan 02-06);
   the script adds `--control`. Per test the runner sets the registers and RAM in flat mode, steps the core, and compares
   in this order: `fault`, `cycles.count`, each cycle's address, value (a null value must be a NOMEM cycle) and pin
   byte, the final registers, the final RAM, the clock delta (6 per null-value cycle plus 8 per valued cycle, the
   WAI/STP placeholder excluded) and the CPU invariants; output is `FAIL name="..." field=...` for the first difference
-  and the summary `ran=N pass=P fail=F ratchet=R wildcards=W placeholders=Z skipped=0` plus a `trace_sha256=` line
+  and the summary `ran=N pass=P fail=F ratchet=R waived=V wildcards=W placeholders=Z skipped=0` plus a `trace_sha256=` line
   (a repeatability observation only). Tokens, first applicable wins: `cpu.vector-format` (parse error with line and
   column), `cpu.vector-runaway`, `cpu.vector-mismatch`, `cpu.ratchet`, `cpu.vector-count`. The ratchet file
   `checks/cpu-implemented.txt` has `#` comments, one `op=XX` line per implemented opcode (uppercase hex) and
@@ -359,10 +360,49 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   read from a run. The `op=` lines and the `pinned.*.unimplemented` values are changed only by the plan that
   implements the opcodes, in the same commit. The control adds 1 modulo 65536 to the final `a` of the first vector in
   a temporary copy and must fail with `cpu.vector-mismatch`.
-  The core-tests cases `cpu.unimplemented-fault`, `cpu.pins-snapshot`, `cpu.set-regs-range`, `cpu.invariants` and
-  `cpu.state-roundtrip` test the CPU skeleton, and `bus.trace-record` now also pins the full pin-byte layout including
+  The core-tests cases `cpu.unimplemented-fault`, `cpu.pins-snapshot`, `cpu.set-regs-range`, `cpu.invariants`,
+  `cpu.state-roundtrip` and (plan 02-06) `cpu.emulation-sh-forced` test the CPU skeleton, and `bus.trace-record` now also pins the full pin-byte layout including
   bits 4-6 (e, m, x), which the boundary takes from the CPU's per-instruction snapshot. Three mutants cover them
   (`bus-drop-emx`, `cpu-emx-leak`, `cpu-silent-unimplemented`).
+- `cpu-vectors-sample` (required, L1; `checks/cpu-vectors.sh --set sample`, plan 02-06; FIX-03, CPU-01, CPU-02, D-22,
+  D-24): the same runner and ratchet as the mini set over the vendored SingleStepTests 65816 sample
+  (`fixtures/third-party/ssts-65816/sample.jsonl`: 3,060 verbatim upstream tests, 1,697,124 bytes, sha256
+  `395f4fd1...cc18`, selected by position and not by outcome by `scripts/ssts65816-select.sh`; pinned to commit
+  `307c63f5673c8c6b861c52f71ddb89212a227480`; per-file sha256 manifest `MANIFEST.tsv` and the MIT licence text
+  `fixtures/licenses/MIT.txt` beside it). It entered the repository only after the owner's G3 reply `approve`
+  (`docs/decisions/G3-ssts65816.md`, a record of that reply; every G3-dependent task starts with
+  `scripts/g3-precondition.sh`) and is bound in the ledger by `ssts65816-sample` and `ssts65816-manifest` (D-23).
+  Pins: `sample.tests`, `sample.wildcards`, `sample.placeholders` in `checks/cpu-vectors.pins` and
+  `pinned.sample.unimplemented` in `checks/cpu-implemented.txt` (3,060 minus 12 tests each for opcodes `EA` and `42`).
+  The control adds 1 modulo 65536 to the final `a` of the first test whose opcode is listed in the ratchet and must
+  fail with `cpu.vector-mismatch`. The vectors prove instruction semantics on a flat 16 MB bus only: not SNES bus
+  timing, open bus, interrupts or WAI/STP, and they are one author's emulator model rather than hardware captures.
+- `ssts65816-upstream-pin` and `cpu-vectors-full` (scheduled, L1; plan 02-06): they need the full set, which only
+  `scripts/ssts65816-fetch.sh [--dest DIR] [--write-manifest PATH]` writes (about 0.5 GB download, about 3.5 GB
+  unpacked, into `${XKQ_SSTS65816_DIR:-build/third-party/ssts-65816}`, git-ignored; never called by
+  `scripts/check.sh`; it lists the archive before extraction and refuses any entry outside the single pinned top
+  directory, with `..`, absolute, or that is not a regular file or directory, and verifies the licence hash, the
+  aggregate anchor and the 512 per-file hashes before moving the tree into place; `--check-archive TARBALL` runs the
+  listing refusals on a local tarball). A missing cache is exit 2 naming the fetch command, never a skip.
+  `ssts65816-upstream-pin` (`checks/ssts65816-upstream-pin.sh`) verifies every manifest row, the licence hash and
+  that the selector re-derives the committed sample (`ssts.pin-drift`; its control flips one hex digit of the first
+  manifest row). `cpu-vectors-full` (`checks/cpu-vectors.sh --set full`) runs the 512 files one by one with
+  `--no-pins`, re-emits each runner line with the prefix `file=<name> `, prints exactly one aggregate line starting
+  `ran=` (`ran=<total> pass=<total> fail=<total> ratchet=<total> waived=<total> skipped=0`), requires the total to be
+  5,080,400 (`ssts.count`) and the ratchet total to equal the manifest's test count for unlisted opcodes
+  (`cpu.ratchet`); its control corrupts `v1/42.e.json` in a temp copy and must fail with `cpu.vector-mismatch`.
+  `checks/ssts65816-waivers.tsv` (`test field source date`, no rows) lists waived (test, field) pairs: a row needs a
+  primary-source proof that the vector is wrong, is printed `WAIVED` and counted in `waived=`, and a waiver whose test
+  no longer differs is `ssts.waiver-stale`. A scheduled row is not citable by `claim-check`.
+- Identity keys of the vectors used (D-28, H4): `cpu_vectors.pin`, `cpu_vectors.sample_sha256`, `cpu_vectors.tests`
+  and `cpu_vectors.trace_sha256` (a repeatability observation, not evidence) come from the `cpu-vectors-sample` log and
+  read `missing` in the identity-determinism mini lane; `cpu_vectors.full` is `ran:N` when the run being recorded holds
+  a `cpu-vectors-full` log with a `ran=` line and `not-run` otherwise (the required lane always records `not-run`).
+  `identity-validate` accepts `ran:<digits>`, `not-run` and `missing` and rejects anything else as
+  `identity.vectors-full`.
+- Emulation-mode stack high byte (plan 02-06): the step forces SH to `$01` while E=1 at the start and end of an
+  instruction, because the pinned vectors start `e=1` tests with an S whose high byte is not 1 and expect `$01xx`
+  afterwards (core-tests case `cpu.emulation-sh-forced`).
 - Purity timeouts: with `c/core/sys.c` in the unity root `core-purity-mutations` compiles it once per plant; its
   measured time stays below half of its `timeout_s` (see the duration log for the lane totals), so no timeout was
   raised in plan 02-01.
@@ -399,3 +439,4 @@ rebuild of the test binaries) or stops the plan and reports the three slowest ro
 | 02-14 | 2026-11-10 | 29/29 | 109.65 | 20.76 | loaded | 200 | checker-selftest 28s, identity-determinism 18s, core-purity-mutations 9s, check-rights 8s, consumer-ctest 6s |
 | 02-03 | 2026-11-10 | 31/31 | 104.25 | 11.49 | loaded | 205 | checker-selftest 23s, identity-determinism 17s, core-purity-mutations 10s, check-rights 9s, consumer-ctest 5s |
 | 02-04 | 2026-11-10 | 32/32 | 86.43 | 5.71 | idle | 130 | checker-selftest 20s, identity-determinism 13s, core-purity-mutations 8s, check-rights 7s, consumer-ctest 5s |
+| 02-06 | 2026-11-10 | 33/33 | 99.13 | 7.78 | idle | 135 | checker-selftest 23s, identity-determinism 14s, core-purity-mutations 9s, check-rights 8s, check-ledger 5s |
