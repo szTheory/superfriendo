@@ -1,0 +1,325 @@
+group	seq	pins	addr	data	cond	note
+1a	1	dp-r-	PBR,PC	OpCode	-	-
+1a	2	-p-r-	PBR,PC+1	AAL	-	-
+1a	3	-p-r-	PBR,PC+2	AAH	-	-
+1a	4	d--r-	DBR,AA	Data Low	-	rwb=1/0
+1a	5	d--r-	DBR,AA+1	Data High	m16	rwb=1/0
+1b	1	dp-r-	PBR,PC	OpCode	-	-
+1b	2	-p-r-	PBR,PC+1	New PCL	-	-
+1b	3	-p-r-	PBR,PC+2	New PCH	-	-
+1c	1	dp-r-	PBR,PC	OpCode	-	-
+1c	2	-p-r-	PBR,PC+1	New PCL	-	-
+1c	3	-p-r-	PBR,PC+2	New PCH	-	-
+1c	4	---r-	PBR,PC+2	IO	-	-
+1c	5	d--w-	0,S	PCH	-	-
+1c	6	d--w-	0,S-1	PCL	-	-
+1d	1	dp-r-	PBR,PC	OpCode	-	-
+1d	2	-p-r-	PBR,PC+1	AAL	-	-
+1d	3	-p-r-	PBR,PC+2	AAH	-	-
+1d	4	d--rl	DBR,AA	Data Low	-	-
+1d	5	d--rl	DBR,AA+1	Data High	m16	-
+1d	6	---rl	DBR,AA+1	IO	e0	-
+1d	6	---wl	DBR,AA+1	IO	e1	note17: RWB low in the modify cycle
+1d	7	d--wl	DBR,AA+1	Data High	m16	-
+1d	8	d--wl	DBR,AA	Data Low	-	-
+2a	1	dp-r-	PBR,PC	OpCode	-	-
+2a	2	-p-r-	PBR,PC+1	AAL	-	typo: printed PBR-PC+1
+2a	3	-p-r-	PBR,PC+2	AAH	-	typo: printed PBR-PC+2
+2a	4	---r-	PBR,PC+2	IO	-	-
+2a	5	-p-r-	PBR,AA+X	New PCL	-	-
+2a	6	-p-r-	PBR,AA+X+1	New PCH	-	-
+2b	1	dp-r-	PBR,PC	OpCode	-	-
+2b	2	-p-r-	PBR,PC+1	AAL	-	-
+2b	3	d--w-	0,S	PCH	-	-
+2b	4	d--w-	0,S-1	PCL	-	-
+2b	5	-p-r-	PBR,PC+2	AAH	-	-
+2b	6	---r-	PBR,PC+2	IO	-	-
+2b	7	-p-r-	PBR,AA+X	New PCL	-	-
+2b	8	-p-r-	PBR,AA+X+1	New PCH	-	-
+3a	1	dp-r-	PBR,PC	OpCode	-	-
+3a	2	-p-r-	PBR,PC+1	AAL	-	-
+3a	3	-p-r-	PBR,PC+2	AAH	-	-
+3a	4	d--r-	0,AA	New PCL	-	-
+3a	5	d--r-	0,AA+1	New PCH	-	-
+3a	6	d--r-	0,AA+2	New PBR	-	-
+3b	1	dp-r-	PBR,PC	OpCode	-	-
+3b	2	-p-r-	PBR,PC+1	AAL	-	-
+3b	3	-p-r-	PBR,PC+2	AAH	-	-
+3b	4	d--r-	0,AA	New PCL	-	-
+3b	5	d--r-	0,AA+1	New PCH	-	-
+4a	1	dp-r-	PBR,PC	OpCode	-	-
+4a	2	-p-r-	PBR,PC+1	AAL	-	-
+4a	3	-p-r-	PBR,PC+2	AAH	-	-
+4a	4	-p-r-	PBR,PC+3	AAB	-	-
+4a	5	d--r-	AAB,AA	Data Low	-	rwb=1/0
+4a	6	d--r-	AAB,AA+1	Data High	m16	rwb=1/0
+4b	1	dp-r-	PBR,PC	OpCode	-	-
+4b	2	-p-r-	PBR,PC+1	New PCL	-	-
+4b	3	-p-r-	PBR,PC+2	New PCH	-	-
+4b	4	-p-r-	PBR,PC+3	New PBR	-	typo: printed New BR
+4c	1	dp-r-	PBR,PC	OpCode	-	-
+4c	2	-p-r-	PBR,PC+1	New PCL	-	-
+4c	3	-p-r-	PBR,PC+2	New PCH	-	-
+4c	4	d--w-	0,S	PBR	-	-
+4c	5	---r-	0,S	IO	-	-
+4c	6	-p-r-	PBR,PC+3	New PBR	-	-
+4c	7	d--w-	0,S-1	PCH	-	-
+4c	8	d--w-	0,S-2	PCL	-	-
+5	1	dp-r-	PBR,PC	OpCode	-	-
+5	2	-p-r-	PBR,PC+1	AAL	-	-
+5	3	-p-r-	PBR,PC+2	AAH	-	-
+5	4	-p-r-	PBR,PC+3	AAB	-	-
+5	5	d--r-	AAB,AA+X	Data Low	-	rwb=1/0
+5	6	d--r-	AAB,AA+X+1	Data High	m16	rwb=1/0
+6a	1	dp-r-	PBR,PC	OpCode	-	-
+6a	2	-p-r-	PBR,PC+1	AAL	-	-
+6a	3	-p-r-	PBR,PC+2	AAH	-	-
+6a	4	---r-	DBR,AAH,AAL+XL	IO	px	-
+6a	4	---r-	DBR,AAH,AAL+XL	IO	x16	-
+6a	5	d--r-	DBR,AA+X	Data Low	-	rwb=1/0
+6a	6	d--r-	DBR,AA+X+1	Data High	m16	rwb=1/0
+6aw	1	dp-r-	PBR,PC	OpCode	-	-
+6aw	2	-p-r-	PBR,PC+1	AAL	-	-
+6aw	3	-p-r-	PBR,PC+2	AAH	-	-
+6aw	4	---r-	DBR,AAH,AAL+XL	IO	-	-
+6aw	5	d--w-	DBR,AA+X	Data Low	-	rwb=1/0
+6aw	6	d--w-	DBR,AA+X+1	Data High	m16	rwb=1/0
+7	1	dp-r-	PBR,PC	OpCode	-	-
+7	2	-p-r-	PBR,PC+1	AAL	-	-
+7	3	-p-r-	PBR,PC+2	AAH	-	-
+7	4	---r-	DBR,AAH,AAL+YL	IO	px	-
+7	4	---r-	DBR,AAH,AAL+YL	IO	x16	-
+7	5	d--r-	DBR,AA+Y	Data Low	-	rwb=1/0
+7	6	d--r-	DBR,AA+Y+1	Data High	m16	rwb=1/0
+7w	1	dp-r-	PBR,PC	OpCode	-	-
+7w	2	-p-r-	PBR,PC+1	AAL	-	-
+7w	3	-p-r-	PBR,PC+2	AAH	-	-
+7w	4	---r-	DBR,AAH,AAL+YL	IO	-	-
+7w	5	d--w-	DBR,AA+Y	Data Low	-	rwb=1/0
+7w	6	d--w-	DBR,AA+Y+1	Data High	m16	rwb=1/0
+6b	1	dp-r-	PBR,PC	OpCode	-	-
+6b	2	-p-r-	PBR,PC+1	AAL	-	-
+6b	3	-p-r-	PBR,PC+2	AAH	-	-
+6b	4	---r-	DBR,AAH,AAL+XL	IO	-	-
+6b	5	d--rl	DBR,AA+X	Data Low	-	-
+6b	6	d--rl	DBR,AA+X+1	Data High	m16	typo: printed Date High
+6b	7	---rl	DBR,AA+X+1	IO	e0	-
+6b	7	---wl	DBR,AA+X+1	IO	e1	note17: RWB low in the modify cycle
+6b	8	d--wl	DBR,AA+X+1	Data High	m16	-
+6b	9	d--wl	DBR,AA+X	Data Low	-	-
+8	1	dp-r-	PBR,PC	OpCode	-	-
+8	2	---r-	PBR,PC+1	IO	-	-
+9a	1	dp-r-	PBR,PC	OpCode	-	-
+9a	2	-p-r-	PBR,PC+1	DBA	-	-
+9a	3	-p-r-	PBR,PC+2	SBA	-	-
+9a	4	d--r-	SBA,X	SRC Data	-	-
+9a	5	d--w-	DBA,Y	Dest Data	-	-
+9a	6	---r-	DBA,Y	IO	-	-
+9a	7	---r-	DBA,Y	IO	-	-
+9b	1	dp-r-	PBR,PC	OpCode	-	-
+9b	2	-p-r-	PBR,PC+1	DBA	-	-
+9b	3	-p-r-	PBR,PC+2	SBA	-	-
+9b	4	d--r-	SBA,X	SRC Data	-	-
+9b	5	d--w-	DBA,Y	Dest Data	-	-
+9b	6	---r-	DBA,Y	IO	-	-
+9b	7	---r-	DBA,Y	IO	-	-
+10a	1	dp-r-	PBR,PC	OpCode	-	-
+10a	2	-p-r-	PBR,PC+1	DO	-	-
+10a	3	---r-	PBR,PC+1	IO	dl	-
+10a	4	d--r-	0,D+DO	Data Low	-	rwb=1/0
+10a	5	d--r-	0,D+DO+1	Data High	m16	rwb=1/0
+10b	1	dp-r-	PBR,PC	OpCode	-	-
+10b	2	-p-r-	PBR,PC+1	DO	-	-
+10b	3	---r-	PBR,PC+1	IO	dl	-
+10b	4	d--rl	0,D+DO	Data Low	-	-
+10b	5	d--rl	0,D+DO+1	Data High	m16	-
+10b	6	---rl	0,D+DO+1	IO	e0	-
+10b	6	---wl	0,D+DO+1	IO	e1	note17: RWB low in the modify cycle
+10b	7	d--wl	0,D+DO+1	Data High	m16	-
+10b	8	d--wl	0,D+DO	Data Low	-	-
+11	1	dp-r-	PBR,PC	OpCode	-	-
+11	2	-p-r-	PBR,PC+1	DO	-	-
+11	3	---r-	PBR,PC+1	IO	dl	-
+11	4	---r-	PBR,PC+1	IO	-	-
+11	5	d--r-	0,D+DO+X	AAL	-	-
+11	6	d--r-	0,D+DO+X+1	AAH	-	-
+11	7	d--r-	DBR,AA	Data Low	-	rwb=1/0
+11	8	d--r-	DBR,AA+1	Data High	m16	rwb=1/0
+12	1	dp-r-	PBR,PC	OpCode	-	-
+12	2	-p-r-	PBR,PC+1	DO	-	-
+12	3	---r-	PBR,PC+1	IO	dl	-
+12	4	d--r-	0,D+DO	AAL	-	-
+12	5	d--r-	0,D+DO+1	AAH	-	-
+12	6	d--r-	DBR,AA	Data Low	-	rwb=1/0
+12	7	d--r-	DBR,AA+1	Data High	m16	rwb=1/0
+13	1	dp-r-	PBR,PC	OpCode	-	-
+13	2	-p-r-	PBR,PC+1	DO	-	-
+13	3	---r-	PBR,PC+1	IO	dl	-
+13	4	d--r-	0,D+DO	AAL	-	-
+13	5	d--r-	0,D+DO+1	AAH	-	-
+13	6	---r-	DBR,AAH,AAL+YL	IO	px	typo: printed DBR,AAH.AAL+YL
+13	6	---r-	DBR,AAH,AAL+YL	IO	x16	typo: printed DBR,AAH.AAL+YL
+13	7	d--r-	DBR,AA+Y	Data Low	-	rwb=1/0
+13	8	d--r-	DBR,AA+Y+1	Data High	m16	rwb=1/0
+13w	1	dp-r-	PBR,PC	OpCode	-	-
+13w	2	-p-r-	PBR,PC+1	DO	-	-
+13w	3	---r-	PBR,PC+1	IO	dl	-
+13w	4	d--r-	0,D+DO	AAL	-	-
+13w	5	d--r-	0,D+DO+1	AAH	-	-
+13w	6	---r-	DBR,AAH,AAL+YL	IO	-	typo: printed DBR,AAH.AAL+YL
+13w	7	d--w-	DBR,AA+Y	Data Low	-	rwb=1/0
+13w	8	d--w-	DBR,AA+Y+1	Data High	m16	rwb=1/0
+14	1	dp-r-	PBR,PC	OpCode	-	-
+14	2	-p-r-	PBR,PC+1	DO	-	-
+14	3	---r-	PBR,PC+1	IO	dl	-
+14	4	d--r-	0,D+DO	AAL	-	-
+14	5	d--r-	0,D+DO+1	AAH	-	-
+14	6	d--r-	0,D+DO+2	AAB	-	-
+14	7	d--r-	AAB,AA+Y	Data Low	-	rwb=1/0
+14	8	d--r-	AAB,AA+Y+1	Data High	m16	rwb=1/0
+15	1	dp-r-	PBR,PC	OpCode	-	-
+15	2	-p-r-	PBR,PC+1	DO	-	-
+15	3	---r-	PBR,PC+1	IO	dl	-
+15	4	d--r-	0,D+DO	AAL	-	-
+15	5	d--r-	0,D+DO+1	AAH	-	-
+15	6	d--r-	0,D+DO+2	AAB	-	-
+15	7	d--r-	AAB,AA	Data Low	-	rwb=1/0
+15	8	d--r-	AAB,AA+1	Data High	m16	rwb=1/0
+16a	1	dp-r-	PBR,PC	OpCode	-	-
+16a	2	-p-r-	PBR,PC+1	DO	-	-
+16a	3	---r-	PBR,PC+1	IO	dl	-
+16a	4	---r-	PBR,PC+1	IO	-	-
+16a	5	d--r-	0,D+DO+X	Data Low	-	rwb=1/0
+16a	6	d--r-	0,D+DO+X+1	Data High	m16	rwb=1/0
+16b	1	dp-r-	PBR,PC	OpCode	-	-
+16b	2	-p-r-	PBR,PC+1	DO	-	-
+16b	3	---r-	PBR,PC+1	IO	dl	-
+16b	4	---r-	PBR,PC+1	IO	-	-
+16b	5	d--rl	0,D+DO+X	Data Low	-	-
+16b	6	d--rl	0,D+DO+X+1	Data High	m16	-
+16b	7	---rl	0,D+DO+X+1	IO	e0	-
+16b	7	---wl	0,D+DO+X+1	IO	e1	note17: RWB low in the modify cycle
+16b	8	d--wl	0,D+DO+X+1	Data High	m16	-
+16b	9	d--wl	0,D+DO+X	Data Low	-	-
+17	1	dp-r-	PBR,PC	OpCode	-	-
+17	2	-p-r-	PBR,PC+1	DO	-	-
+17	3	---r-	PBR,PC+1	IO	dl	-
+17	4	---r-	PBR,PC+1	IO	-	-
+17	5	d--r-	0,D+DO+Y	Data Low	-	rwb=1/0
+17	6	d--r-	0,D+DO+Y+1	Data High	m16	rwb=1/0
+18	1	dp-r-	PBR,PC	OpCode	-	-
+18	2	-p-r-	PBR,PC+1	IDL	-	-
+18	3	-p-r-	PBR,PC+2	IDH	m16	-
+18s	1	dp-r-	PBR,PC	OpCode	-	-
+18s	2	-p-r-	PBR,PC+1	IDL	-	-
+18s	3	---r-	PBR,PC+1	IO	-	derived: note 1 (third cycle VPA low, address PC+1) and note 8
+19a	1	dp-r-	PBR,PC	OpCode	-	-
+19a	2	---r-	PBR,PC+1	IO	-	-
+19b	1	dp-r-	PBR,PC	OpCode	-	-
+19b	2	---r-	PBR,PC+1	IO	-	-
+19b	3	---r-	PBR,PC+1	IO	-	-
+19c	1	dp-r-	PBR,PC	OpCode	-	-
+19c	2	---r-	PBR,PC+1	IO	-	-
+19c	3	---r-	PBR,PC+1	IO	-	-
+19d	1	dp-r-	PBR,PC	OpCode	-	-
+19d	2	---r-	PBR,PC+1	IO	-	-
+19d	3	---r-	PBR,PC+1	IO	-	-
+20	1	dp-r-	PBR,PC	OpCode	-	-
+20	2	-p-r-	PBR,PC+1	Offset	-	-
+20	3	---r-	PBR,PC+1	IO	taken	-
+20	4	---r-	PBR,PC+1	IO	taken-px-e1	-
+21	1	dp-r-	PBR,PC	OpCode	-	-
+21	2	-p-r-	PBR,PC+1	Offset Low	-	-
+21	3	-p-r-	PBR,PC+2	Offset High	-	-
+21	4	---r-	PBR,PC+2	IO	-	-
+22a	1	dp-r-	PBR,PC	IO	-	opcode-fetch shaped read, data discarded
+22a	2	---r-	PBR,PC	IO	-	-
+22a	3	d--w-	0,S	PBR	e0	note 7 (printed beside cycle 2); note 10: RWB stays high during RES
+22a	4	d--w-	0,S-1	PCH	-	note 10: RWB stays high during RES
+22a	5	d--w-	0,S-2	PCL	-	note 10: RWB stays high during RES
+22a	6	d--w-	0,S-3	P	-	typo: printed 0.S-3; note 11: bit 4 is 0 in emulation mode
+22a	7	d-vr-	0,VA	AAVL	-	-
+22a	8	d-vr-	0,VA+1	AAVH	-	-
+22b	1	dp-r-	PBR,PC	OpCode	-	-
+22b	2	---r-	PBR,PC+1	IO	-	-
+22b	3	---r-	PBR,PC+1	IO	-	-
+22b	4	d--r-	0,S+1	REG Low	-	-
+22b	5	d--r-	0,S+2	REG High	m16	-
+22b8	1	dp-r-	PBR,PC	OpCode	-	-
+22b8	2	---r-	PBR,PC+1	IO	-	-
+22b8	3	---r-	PBR,PC+1	IO	-	-
+22b8	4	d--r-	0,S+1	REG Low	-	-
+22b16	1	dp-r-	PBR,PC	OpCode	-	-
+22b16	2	---r-	PBR,PC+1	IO	-	-
+22b16	3	---r-	PBR,PC+1	IO	-	-
+22b16	4	d--r-	0,S+1	REG Low	-	-
+22b16	5	d--r-	0,S+2	REG High	-	-
+22c	1	dp-r-	PBR,PC	OpCode	-	-
+22c	2	---r-	PBR,PC+1	IO	-	-
+22c	3	d--w-	0,S	REG High	m16	-
+22c	4	d--w-	0,S-1	REG Low	-	8-bit form: the single write is at 0,S (printed address is the 16-bit case)
+22c8	1	dp-r-	PBR,PC	OpCode	-	-
+22c8	2	---r-	PBR,PC+1	IO	-	-
+22c8	3	d--w-	0,S	REG Low	-	printed address 0,S-1 is the 16-bit case; note 12 for PHP
+22c16	1	dp-r-	PBR,PC	OpCode	-	-
+22c16	2	---r-	PBR,PC+1	IO	-	-
+22c16	3	d--w-	0,S	REG High	-	-
+22c16	4	d--w-	0,S-1	REG Low	-	-
+22d	1	dp-r-	PBR,PC	OpCode	-	-
+22d	2	-p-r-	PBR,PC+1	AAL	-	-
+22d	3	-p-r-	PBR,PC+2	AAH	-	-
+22d	4	d--w-	0,S	AAH	-	-
+22d	5	d--w-	0,S-1	AAL	-	-
+22e	1	dp-r-	PBR,PC	OpCode	-	-
+22e	2	-p-r-	PBR,PC+1	DO	-	-
+22e	3	---r-	PBR,PC+1	IO	dl	-
+22e	4	d--r-	0,D+DO	AAL	-	-
+22e	5	d--r-	0,D+DO+1	AAH	-	-
+22e	6	d--w-	0,S	AAH	-	-
+22e	7	d--w-	0,S-1	AAL	-	-
+22f	1	dp-r-	PBR,PC	OpCode	-	-
+22f	2	-p-r-	PBR,PC+1	Offset Low	-	-
+22f	3	-p-r-	PBR,PC+2	Offset High	-	-
+22f	4	---r-	PBR,PC+2	IO	-	-
+22f	5	d--w-	0,S	PCH+Offset+Carry	-	-
+22f	6	d--w-	0,S-1	PCL+Offset	-	-
+22g	1	dp-r-	PBR,PC	OpCode	-	-
+22g	2	---r-	PBR,PC+1	IO	-	-
+22g	3	---r-	PBR,PC+1	IO	-	-
+22g	4	d--r-	0,S+1	P	-	-
+22g	5	d--r-	0,S+2	New PCL	-	-
+22g	6	d--r-	0,S+3	New PCH	-	-
+22g	7	d--r-	0,S+4	PBR	e0	note 7
+22h	1	dp-r-	PBR,PC	OpCode	-	-
+22h	2	---r-	PBR,PC+1	IO	-	-
+22h	3	---r-	PBR,PC+1	IO	-	-
+22h	4	d--r-	0,S+1	PCL	-	-
+22h	5	d--r-	0,S+2	PCH	-	-
+22h	6	---r-	0,S+2	IO	-	-
+22i	1	dp-r-	PBR,PC	OpCode	-	-
+22i	2	---r-	PBR,PC+1	IO	-	-
+22i	3	---r-	PBR,PC+1	IO	-	-
+22i	4	d--r-	0,S+1	New PCL	-	-
+22i	5	d--r-	0,S+2	New PCH	-	-
+22i	6	d--r-	0,S+3	New PBR	-	-
+22j	1	dp-r-	PBR,PC	OpCode	-	-
+22j	2	-p-r-	PBR,PC+1	Signature	-	-
+22j	3	d--w-	0,S	PBR	e0	note 7
+22j	4	d--w-	0,S-1	PCH	-	-
+22j	5	d--w-	0,S-2	PCL	-	-
+22j	6	d--w-	0,S-3	P	-	note 16: COP latches
+22j	7	d-vr-	0,VA	AAVL	-	-
+22j	8	d-vr-	0,VA+1	AAVH	-	-
+23	1	dp-r-	PBR,PC	OpCode	-	-
+23	2	-p-r-	PBR,PC+1	SO	-	-
+23	3	---r-	PBR,PC+1	IO	-	-
+23	4	d--r-	0,S+SO	Data Low	-	rwb=1/0
+23	5	d--r-	0,S+SO+1	Data High	m16	rwb=1/0
+24	1	dp-r-	PBR,PC	OpCode	-	-
+24	2	-p-r-	PBR,PC+1	SO	-	-
+24	3	---r-	PBR,PC+1	IO	-	-
+24	4	d--r-	0,S+SO	AAL	-	-
+24	5	d--r-	0,S+SO+1	AAH	-	-
+24	6	---r-	0,S+SO+1	IO	-	-
+24	7	d--r-	DBR,AA+Y	Data Low	-	rwb=1/0
+24	8	d--r-	DBR,AA+Y+1	Data High	m16	rwb=1/0
