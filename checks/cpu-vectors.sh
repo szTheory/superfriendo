@@ -21,7 +21,7 @@
 # cpu.vector-mismatch` with exit 1; this script then prints that line and exits 1.
 # `--set full --control` copies v1/42.e.json into a temp dir, corrupts the `final` `a` of its first line and runs the
 # runner on that one file; it must print `FAIL-REASON: cpu.vector-mismatch` with exit 1.
-# Usage: cpu-vectors.sh --set NAME [--control]. Exit 0 pass, 1 failure, 2 environment or usage.
+# Usage: cpu-vectors.sh --set NAME [--control] [--implemented PATH]. Exit 0 pass, 1 failure, 2 environment or usage.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -30,26 +30,43 @@ CHECK_OUT=${CHECK_OUT:-build/check/work}   # standalone default shared with the 
 
 SET=""
 CONTROL=0
+IMPL=checks/cpu-implemented.txt
 while [ $# -gt 0 ]; do
   case "$1" in
-    --set) [ $# -ge 2 ] || { echo "usage: cpu-vectors.sh --set NAME [--control]" >&2; exit 2; }
+    --set) [ $# -ge 2 ] || { echo "usage: cpu-vectors.sh --set NAME [--control] [--implemented PATH]" >&2; exit 2; }
            SET=$2; shift 2 ;;
     --control) CONTROL=1; shift ;;
-    *) echo "usage: cpu-vectors.sh --set NAME [--control]" >&2; exit 2 ;;
+    --implemented) [ $# -ge 2 ] || { echo "usage: cpu-vectors.sh --set NAME [--control] [--implemented PATH]" >&2; exit 2; }
+                   IMPL=$2; shift 2 ;;
+    *) echo "usage: cpu-vectors.sh --set NAME [--control] [--implemented PATH]" >&2; exit 2 ;;
   esac
 done
 case "$SET" in
   mini) VECTORS=fixtures/cpu/mini-vectors.jsonl ;;
   sample) VECTORS=fixtures/third-party/ssts-65816/sample.jsonl ;;
   full) VECTORS="" ;;
-  *) echo "usage: cpu-vectors.sh --set mini|sample|full [--control]" >&2; exit 2 ;;
+  *) echo "usage: cpu-vectors.sh --set mini|sample|full [--control] [--implemented PATH]" >&2; exit 2 ;;
 esac
-IMPL=checks/cpu-implemented.txt
 PINS=checks/cpu-vectors.pins
 WAIVERS=checks/ssts65816-waivers.tsv
 for f in ${VECTORS:+"$VECTORS"} "$IMPL" "$PINS"; do
   [ -f "$f" ] || { echo "ENV: $f is missing" >&2; exit 2; }
 done
+INCOMPLETE=$(awk '
+  /^op=[0-9A-F][0-9A-F]$/ { count++ }
+  /^pinned\.mini\.unimplemented=/ { mini = substr($0, index($0, "=") + 1); have_mini = 1 }
+  /^pinned\.sample\.unimplemented=/ { sample = substr($0, index($0, "=") + 1); have_sample = 1 }
+  END {
+    missing = 256 - count
+    if (missing < 0) missing = -missing
+    bad_pins = (!have_mini || !have_sample || mini != "0" || sample != "0")
+    printf "%d\n", missing + bad_pins
+  }
+' "$IMPL")
+if [ "$INCOMPLETE" != 0 ]; then
+  echo "FAIL-REASON: cpu.ratchet incomplete $INCOMPLETE"
+  exit 1
+fi
 WAIVER_ARGS=""
 case "$SET" in sample|full) [ -f "$WAIVERS" ] || { echo "ENV: $WAIVERS is missing" >&2; exit 2; }; WAIVER_ARGS="--waivers $WAIVERS" ;; esac
 FULL_TESTS=5080400

@@ -315,3 +315,70 @@ static void cpu_reset_sequence(xkq_core_sys *s) {
   s->pc = lo | (hi << 8);
   s->pend &= ~XKQ_PEND_RESET;
 }
+
+/* BRK and COP use the software-interrupt recipe (datasheet Table 5-7 group 22j). */
+static void cpu_op_software_interrupt(xkq_core_sys *s, uint32_t mn) {
+  uint32_t ret = (s->pc + 2u) & 0xFFFFu;
+  uint32_t vector;
+  uint32_t pushed_p = s->p & 0xFFu;
+  uint32_t lo;
+  uint32_t hi;
+  (void)cpu_fetch_byte(s, 1u);
+  if (s->e == 0u) cpu_stack_push(s, s->pbr, 1u);
+  cpu_stack_push_value(s, ret, 1u, 1u);
+  if (s->e == 1u && mn == XKQ_MN_BRK) pushed_p |= 0x10u;
+  cpu_stack_push(s, pushed_p, 1u);
+  if (s->e != 0u) vector = mn == XKQ_MN_COP ? 0xFFF4u : 0xFFFEu;
+  else vector = mn == XKQ_MN_COP ? 0xFFE4u : 0xFFE6u;
+  lo = xkq_core_bus_read(s, vector, XKQ_PIN_VDA | XKQ_PIN_VPB) & 0xFFu;
+  hi = xkq_core_bus_read(s, vector + 1u, XKQ_PIN_VDA | XKQ_PIN_VPB) & 0xFFu;
+  s->pc = lo | (hi << 8);
+  s->pbr = 0u;
+  s->p = (s->p | 0x04u) & ~0x08u & 0xFFu;
+}
+
+/* RTI restores P before the next instruction poll, then PC and native PBR. */
+static void cpu_op_rti(xkq_core_sys *s) {
+  uint32_t p;
+  uint32_t lo;
+  uint32_t hi;
+  uint32_t bank = 0u;
+  cpu_io_at(s, cpu_prog_addr(s, 1u));
+  cpu_io_at(s, cpu_prog_addr(s, 1u));
+  p = cpu_stack_pull(s, 1u);
+  lo = cpu_stack_pull(s, 1u);
+  hi = cpu_stack_pull(s, 1u);
+  if (s->e == 0u) bank = cpu_stack_pull(s, 1u);
+  s->p = p & 0xFFu;
+  s->pc = lo | (hi << 8);
+  if (s->e == 0u) s->pbr = bank;
+  cpu_apply_mode(s);
+}
+
+/* Each block-move step copies one byte; a 16-bit C value counts independently of M. */
+static uint32_t cpu_op_block_move(xkq_core_sys *s, uint32_t mn) {
+  uint32_t dest = cpu_fetch_byte(s, 1u);
+  uint32_t src = cpu_fetch_byte(s, 2u);
+  uint32_t wide = cpu_wide(s, 0u);
+  uint32_t mask = wide != 0u ? 0xFFFFu : 0x00FFu;
+  uint32_t addr = (src << 16) | (s->x & mask);
+  uint32_t out = (dest << 16) | (s->y & mask);
+  uint32_t value = cpu_data_byte(s, addr);
+  xkq_core_bus_write(s, out, value, XKQ_PIN_VDA | XKQ_PIN_WR);
+  cpu_io_at(s, out);
+  cpu_io_at(s, out);
+  if (mn == XKQ_MN_MVN) {
+    s->x = (s->x + 1u) & mask;
+    s->y = (s->y + 1u) & mask;
+  } else {
+    s->x = (s->x - 1u) & mask;
+    s->y = (s->y - 1u) & mask;
+  }
+  s->c = (s->c - 1u) & 0xFFFFu;
+  s->dbr = dest;
+  if (s->c == 0xFFFFu) {
+    s->pc = (s->pc + 3u) & 0xFFFFu;
+    return XKQ_STEP_DONE;
+  }
+  return XKQ_STEP_CONTINUE;
+}
