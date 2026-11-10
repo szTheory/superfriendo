@@ -15,3 +15,5 @@ DEV2-01 ack=yes, delegated: owner approved the recommendation (ack) locked=phase
 Keep the global constant: not chosen. The reply delegated the choice to the recommendation, which is `ack`.
 
 DEV2-M1 ack=autonomous-default: orchestrator ruling during plan 02-13 (no owner reply involved) locked=phase2:D-25 summary=the mutant cap of about 12 counts mutants and not the `none` control row, so checks/mutants.tsv holds 12 mutants plus `none` (13 data rows) after plan 02-13; plan 02-04 had added three mutants beyond its plan text, which is why the plan's own three reached the cap; any further mutant needs a new ruling
+
+DEV2-M2 ack=autonomous-default: orchestrator ruling during plan 02-07 (no owner reply involved) locked=phase2:D-25 summary=DEV2-M1 is widened: the ceiling is the mutants the Phase 2 plans themselves list, 14 mutants plus the `none` control (cpu-abs-operand-order in plan 02-07 and skip-pre-write-sync in plan 02-05 are the last two), justified by the measured core-mutants runtime of about 2 s for all rows; any further mutant needs a new ruling

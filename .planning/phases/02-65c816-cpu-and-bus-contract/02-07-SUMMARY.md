@@ -58,6 +58,8 @@ status: complete
 
 Address resolvers for 16 data addressing modes and 67 load, store, transfer and register-increment opcodes that pass every mini, sample and full-set vector of their opcodes, plus 13 hand-derived edge and open-bus cases. One plan item is held: the `cpu-abs-operand-order` mutant (cap).
 
+**Resolution (orchestrator):** the held mutant `cpu-abs-operand-order` was enabled after ruling DEV2-M2 (the mutant ceiling is the 14 mutants the Phase 2 plans list); `core-mutants` reports 13 mutants each detected by exactly its declared cases. Plan 02-07 is complete.
+
 ## Accomplishments
 
 - **Resolvers** (`c/core/cpu_modes.inc`, 198 lines; CPU logic changed by the plan is about 330 lines, under the 600 line bound): absolute family (a, a,x, a,y, al, al,x), direct family (d, d,x, d,y), direct indirect family ((d), (d,x), (d),y, [d], [d],y) and stack family (d,s, (d,s),y). Each emits its own VPA fetches, VDA pointer reads and the internal cycles of recipe conditions `dl` and `px`/`x16` (the indexing cycle sits at the uncorrected address), and returns `ea | wrap << 24`. Emulation-mode direct-page wrap (E = 1, DL = 0) applies to d,x d,y (d) (d,x) (d),y and not to [d] [d],y.

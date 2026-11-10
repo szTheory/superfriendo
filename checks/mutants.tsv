@@ -62,7 +62,7 @@
 #   Every existing set is therefore unchanged. The new rows are waiting for a decision, see the PENDING block below.
 # DECIDED (orchestrator, autonomous default DEV2-M1 in docs/decisions/phase2-deviations.md): the D-25 cap of about 12 counts MUTANTS; the
 #   `none` row is a control that proves the runner can report a survivor and is not counted. The three CPU rows below are therefore enabled:
-#   12 mutants plus the `none` control, 13 data rows. Any further mutant needs a new ruling.
+#   13 mutants plus the `none` control after plan 02-07 (cpu-abs-operand-order), 14 after plan 02-05 (skip-pre-write-sync): that is the ceiling, because `core-mutants` runs all of them in about 2 s. Any further mutant needs a new ruling.
 #   cpu-sec-flag-invert: SEC stores C = 0 instead of 1. Derived by hand: only cpu.hand-flag-ops runs SEC (its first iteration); every
 #     SEC test of the mini file (1) and of the sample (12) expects C = 1 and sees 0.
 #   cpu-nop-extra-io: NOP (not WDM) emits a second internal cycle. Derived by hand: the cases that run a NOP and count its records
@@ -109,3 +109,4 @@ none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* St
 cpu-sec-flag-invert	c/core/cpu_exec.inc	      case XKQ_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;	      case XKQ_MN_SEC: cpu_op_flags(s, 0x01u, 0u); break;	core=cpu.hand-flag-ops;mini=ops:38;sample=ops:38
 cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == XKQ_MN_NOP) (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.pins-snapshot,cpu.recipe-shape;mini=ops:ea;sample=ops:ea
 cpu-rep-operand-addr	c/core/cpu_exec.inc	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, 1u), XKQ_PIN_VPA) & 0xFFu;	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, is_sep != 0u ? 1u : 0u), XKQ_PIN_VPA) & 0xFFu;	core=cpu.hand-pins-pre-instruction,cpu.hand-rep-emulation-mx-stay,cpu.hand-sep-x-clears-high;mini=ops:c2;sample=ops:c2
+cpu-abs-operand-order	c/core/cpu_modes.inc	  lo = cpu_fetch_byte(s, 1u);	  hi = cpu_fetch_byte(s, 2u); lo = cpu_fetch_byte(s, 1u); if (0u)	core=bus.cpu-open-bus-lda,cpu.hand-abs-x-bank-carry,cpu.hand-index-io-cycle;sample=ops:8C,8D,8E,8F,99,9C,9D,9E,9F,AC,AD,AE,AF,B9,BC,BD,BE,BF
