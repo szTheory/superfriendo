@@ -487,6 +487,14 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
   Plan 02-09 re-derived `bus-drop-emx` and `cpu-nop-extra-io` against the new pin and bank-wrap assertions; their expected case
   sets were updated without adding a mutant row.
 
+### First local full-set run
+
+| run | date | aggregate line | real s | exit | failing files | fixes this round |
+|-----|------|----------------|--------|------|---------------|------------------|
+| full-1 | 2026-11-10 | `ran=5080400 pass=5080363 fail=37 ratchet=0 waived=0 skipped=0` | 74.82 | 1 | 1 | 0 |
+
+The runner emitted 512 per-file summaries (`file=... ran=...`) and 512 per-file trace observations (`file=... trace_sha256=...`). The `file=` prefix is shared by both record types; the summary count is 512.
+
 ### Lane budget
 
 `checks/lane-budget.tsv` lists, per Phase 2 plan in execution order, the idle and loaded wall-time ceilings of the
