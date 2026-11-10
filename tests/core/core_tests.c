@@ -1743,6 +1743,23 @@ static void case_cpu_hand_stack_old_style_wrap(void) {
   free(s);
 }
 
+static void case_cpu_hand_regress_ab_plb_page(void) {
+  static const uint8_t code[1] = {0xABu}; /* PLB */
+  xkq_core_sys *s = g1_new(code, 1u, 0x34u, 1u, 0x01FFu, 0u, 0u, 0u, 0u);
+  flat_mem(s)[0x0100u] = 0x13u;
+  flat_mem(s)[0x0200u] = 0x5Au;
+  g1_step(s);
+  if (s->dbr != 0x5Au || s->trace_count != 4u || (s->trace[3].w0 & 0xFFFFFFu) != 0x000200u) {
+    case_failf("expected DBR=$5A cycle[3].addr=$000200, got DBR=$%02X cycle[3].addr=$%06X", (unsigned)s->dbr,
+               (unsigned)(s->trace[3].w0 & 0xFFFFFFu));
+  }
+  /* WDC W65C816S Table 5-7 group 22b says PLB reads 0,S+1; §7.1's E-mode page and exception list distinguishes
+   * PLB from the multi-byte operations allowed to cross it. With S=$01FF, the one-byte address is $0200. */
+  CHECK(s->s == 0x0100u && s->pc == 0x3001u);
+  G1C(s, 3u, 0x000200u, 0x71u);
+  free(s);
+}
+
 static void case_cpu_hand_stack_new_style_below_page(void) {
   static const uint8_t pea[3] = {0xF4u, 0x34u, 0x12u};
   static const uint8_t phd[1] = {0x0Bu};
@@ -2748,6 +2765,7 @@ static const case_entry g_cases[] = {
     {"cpu.hand-jsl-e1", case_cpu_hand_jsl_e1},
     {"cpu.hand-pc-wraps-in-bank", case_cpu_hand_pc_wraps_in_bank},
     {"cpu.hand-plp-x1-clears-high", case_cpu_hand_plp_x1_clears_high},
+    {"cpu.hand-regress-ab-plb-page", case_cpu_hand_regress_ab_plb_page},
     {"cpu.hand-stack-new-style-below-page", case_cpu_hand_stack_new_style_below_page},
     {"cpu.hand-stack-old-style-wrap", case_cpu_hand_stack_old_style_wrap},
     {"cpu.hand-xba-nz-low", case_cpu_hand_xba_nz_low},

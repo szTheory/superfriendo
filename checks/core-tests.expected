@@ -51,6 +51,7 @@ cpu.hand-nmi-entry-native
 cpu.hand-pc-wraps-in-bank
 cpu.hand-pins-pre-instruction
 cpu.hand-plp-x1-clears-high
+cpu.hand-regress-ab-plb-page
 cpu.hand-rep-emulation-mx-stay
 cpu.hand-reset-reads-not-writes
 cpu.hand-reset-registers
