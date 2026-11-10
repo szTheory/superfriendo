@@ -22,6 +22,10 @@ bus.unmapped-read
 bus.unmapped-table
 cpu.emulation-sh-forced
 cpu.hand-abs-x-bank-carry
+cpu.hand-adc-16bit-zero
+cpu.hand-adc-decimal-invalid
+cpu.hand-adc-decimal-valid
+cpu.hand-bit-imm-z-only
 cpu.hand-dl-extra-cycle
 cpu.hand-dp-nowrap-long
 cpu.hand-dp-nowrap-long-y
@@ -36,8 +40,12 @@ cpu.hand-rep-emulation-mx-stay
 cpu.hand-reset-reads-not-writes
 cpu.hand-reset-registers
 cpu.hand-reset-vector
+cpu.hand-rmw-16bit-high-first
+cpu.hand-rmw-e1-dummy-write
 cpu.hand-sep-x-clears-high
+cpu.hand-sbc-decimal
 cpu.hand-tcd-16bit
+cpu.hand-tsb-trb-z
 cpu.hand-txs-emulation
 cpu.hand-x1-transfer-zero-high
 cpu.hand-xce-to-emulation

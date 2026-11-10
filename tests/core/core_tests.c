@@ -1523,6 +1523,105 @@ static void g1_step(xkq_core_sys *s) {
     CHECK(((s)->trace[(k)].w0 >> 24) == (uint32_t)(pins));             \
   } while (0)
 
+static void case_cpu_hand_adc_decimal_valid(void) {
+  static const uint8_t code[2] = {0x69u, 0x27u};
+  xkq_core_sys *s = g1_new(code, 2u, 0x28u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  s->c = 0x1238u;
+  (void)xkq_core_cpu_step(s);
+  /* D = 1, C = 0: low 8 + 7 = 15, corrected to 5 with carry; high 3 + 2 + 1 = 6. */
+  if (s->c != 0x1265u || s->pc != 0x3002u || s->p != 0x28u)
+    case_failf("expected A=$1265 PC=$3002 P=$28, got A=$%04X PC=$%04X P=$%02X", (unsigned)s->c, (unsigned)s->pc, (unsigned)s->p);
+  free(s);
+}
+
+static void case_cpu_hand_adc_decimal_invalid(void) {
+  static const uint8_t code[2] = {0x69u, 0x2Au};
+  xkq_core_sys *s = g1_new(code, 2u, 0x28u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  s->c = 0x0019u;
+  g1_step(s);
+  /* The invalid low digit A participates directly: 9 + A = 19, (19 + 6) & 15 = 9 with carry; high = 4. */
+  CHECK(s->c == 0x0049u && s->p == 0x28u);
+  free(s);
+}
+
+static void case_cpu_hand_sbc_decimal(void) {
+  static const uint8_t code[2] = {0xE9u, 0x17u};
+  xkq_core_sys *s = g1_new(code, 2u, 0x29u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  s->c = 0x0042u;
+  g1_step(s);
+  /* D = 1, C = 1: 2 - 7 borrows and corrects to 5; 4 - 1 - 1 = 2. */
+  CHECK(s->c == 0x0025u && s->p == 0x29u);
+  free(s);
+}
+
+static void case_cpu_hand_adc_16bit_zero(void) {
+  static const uint8_t code[3] = {0x69u, 0x01u, 0x00u};
+  xkq_core_sys *s = g1_new(code, 3u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  s->c = 0xFFFFu;
+  g1_step(s);
+  /* Binary 16-bit $FFFF + 1 = $0000 sets C and Z, clears N and V. */
+  CHECK(s->c == 0x0000u && s->p == 0x03u && s->pc == 0x3003u);
+  free(s);
+}
+
+static void case_cpu_hand_bit_imm_z_only(void) {
+  static const uint8_t code[2] = {0x89u, 0xC0u};
+  xkq_core_sys *s = g1_new(code, 2u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  s->c = 0xAB00u;
+  g1_step(s);
+  /* Immediate BIT uses A & operand only for Z; the operand's N/V bits do not copy into P. */
+  CHECK(s->c == 0xAB00u && s->p == 0x22u);
+  free(s);
+}
+
+static void case_cpu_hand_tsb_trb_z(void) {
+  static const uint8_t tsb[2] = {0x04u, 0x40u};
+  static const uint8_t trb[2] = {0x14u, 0x40u};
+  xkq_core_sys *s = g1_new(tsb, 2u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0u, 0x0200u);
+  s->c = 0xAB0Fu;
+  flat_mem(s)[0x0240u] = 0xF0u;
+  g1_step(s);
+  /* TSB sets Z from old memory & A ($F0 & $0F = 0), then stores their OR. */
+  CHECK(flat_mem(s)[0x0240u] == 0xFFu && s->p == 0x22u);
+  free(s);
+
+  s = g1_new(trb, 2u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0u, 0x0200u);
+  s->c = 0xAB0Fu;
+  flat_mem(s)[0x0240u] = 0xFFu;
+  g1_step(s);
+  /* TRB tests old $FF & $0F (nonzero), clears only A's bits, and leaves Z clear. */
+  CHECK(flat_mem(s)[0x0240u] == 0xF0u && s->p == 0x20u);
+  free(s);
+}
+
+static void case_cpu_hand_rmw_e1_dummy_write(void) {
+  static const uint8_t code[3] = {0x0Eu, 0x00u, 0x20u};
+  xkq_core_sys *s = g1_new(code, 3u, 0x35u, 1u, 0x01FDu, 0u, 0u, 0u, 0u);
+  flat_mem(s)[0x2000u] = 0x40u;
+  g1_step(s);
+  CHECK(s->trace_count == 6u);
+  G1C(s, 4u, 0x002000u, 0xF8u); /* E=1 modify cycle writes old data with MLB and no VDA. */
+  CHECK((s->trace[4].w1 & 0x1FFu) == 0x140u && ((s->trace[4].w1 >> 16) & 0xFFu) == 0xFFu);
+  G1C(s, 5u, 0x002000u, 0xF9u);
+  CHECK((s->trace[5].w1 & 0x1FFu) == 0x180u && flat_mem(s)[0x2000u] == 0x80u && s->p == 0xB4u);
+  free(s);
+}
+
+static void case_cpu_hand_rmw_16bit_high_first(void) {
+  static const uint8_t code[3] = {0xEEu, 0x00u, 0x20u};
+  xkq_core_sys *s = g1_new(code, 3u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  flat_mem(s)[0x2000u] = 0xFFu;
+  flat_mem(s)[0x2001u] = 0x00u;
+  g1_step(s);
+  CHECK(s->trace_count == 8u && flat_mem(s)[0x2000u] == 0x00u && flat_mem(s)[0x2001u] == 0x01u);
+  G1C(s, 6u, 0x002001u, 0x89u); /* native 16-bit RMW writes high byte first */
+  G1C(s, 7u, 0x002000u, 0x89u);
+  CHECK((s->trace[6].w1 & 0x1FFu) == 0x101u && (s->trace[7].w1 & 0x1FFu) == 0x100u);
+  CHECK(((s->trace[6].w1 >> 16) & 0xFFu) == 0xFFu && ((s->trace[7].w1 >> 16) & 0xFFu) == 0xFFu);
+  CHECK(s->pc == 0x3003u && s->p == 0x00u);
+  free(s);
+}
+
 static void case_cpu_hand_dp_wrap_ind(void) {
   /* LDA ($FF), E = 1, D = $0200 (DL = 0), DBR = $05: the pointer low byte is at $0200 + $FF = $02FF; the high byte
    * wraps inside the direct page to $0200 (not $0300, the decoy $99). Pointer $1234 -> data at $05:1234 = $A5
@@ -2235,6 +2334,14 @@ static const case_entry g_cases[] = {
     {"cpu.hand-txs-emulation", case_cpu_hand_txs_emulation},
     {"cpu.hand-tcd-16bit", case_cpu_hand_tcd_16bit},
     {"cpu.hand-x1-transfer-zero-high", case_cpu_hand_x1_transfer_zero_high},
+    {"cpu.hand-adc-decimal-valid", case_cpu_hand_adc_decimal_valid},
+    {"cpu.hand-adc-decimal-invalid", case_cpu_hand_adc_decimal_invalid},
+    {"cpu.hand-sbc-decimal", case_cpu_hand_sbc_decimal},
+    {"cpu.hand-adc-16bit-zero", case_cpu_hand_adc_16bit_zero},
+    {"cpu.hand-bit-imm-z-only", case_cpu_hand_bit_imm_z_only},
+    {"cpu.hand-tsb-trb-z", case_cpu_hand_tsb_trb_z},
+    {"cpu.hand-rmw-e1-dummy-write", case_cpu_hand_rmw_e1_dummy_write},
+    {"cpu.hand-rmw-16bit-high-first", case_cpu_hand_rmw_16bit_high_first},
     {"bus.cpu-open-bus-lda", case_bus_cpu_open_bus_lda},
     {"cpu.hand-rep-emulation-mx-stay", case_cpu_hand_rep_emulation_mx_stay},
     {"cpu.hand-pins-pre-instruction", case_cpu_hand_pins_pre_instruction},

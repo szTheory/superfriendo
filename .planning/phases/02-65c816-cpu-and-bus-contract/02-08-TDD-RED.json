@@ -1,0 +1,10 @@
+{
+  "command": "build/check/work/core-tests-build/tests/core/xkq-core-tests case cpu.hand-adc-decimal-valid --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - cpu.hand-adc-decimal-valid\n# FAIL-REASON: coretest.cpu.hand-adc-decimal-valid expected A=$1265 PC=$3002 P=$28, got A=$1238 PC=$3000 P=$28\n",
+  "targetTest": "cpu.hand-adc-decimal-valid",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "A=$1265, PC=$3002, P=$28 after decimal ADC #$27 from A=$1238 with D=1 and C=0",
+  "actual": "The target TAP assertion failed: A stayed $1238 and PC stayed $3000; the ADC opcode had no execution path yet.",
+  "semanticAssessment": "The named test executed and failed on its planned accumulator/PC result assertion, not during setup or compilation. This records the pre-implementation result; ADC execution is currently absent, so the failure proves the behavior is not yet available rather than isolating decimal adjustment from binary ADC dispatch."
+}
