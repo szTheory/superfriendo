@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: S0 Vertical Slice
-current_plan: 10
+current_plan: 11
 status: executing
-stopped_at: Completed 03-09-PLAN.md
-last_updated: "2026-11-11T12:49:15.277Z"
+stopped_at: Completed 03-10-PLAN.md
+last_updated: "2026-11-11T14:48:25.768Z"
 last_activity: 2026-11-10
 last_activity_desc: Phase 03 execution started
-state_head: 52149921751a8e14679ebe1a9aa50f5dffe78bd3
+state_head: 9926079a1acbce0645fb6e56bb2844e71fd152db
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 48
-  completed_plans: 42
+  completed_plans: 43
   percent: 29
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 03 (S0 Vertical Slice) — EXECUTING
-Current Plan: 10
+Current Plan: 11
 Total Plans in Phase: 15
 Status: Ready to execute
 Last activity: 2026-11-10 — Phase 03 execution started
@@ -74,6 +74,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P07 | 40m | 2 tasks | 14 files |
 | Phase 03 P08 | 65min | 2 tasks | 18 files |
 | Phase 03 P09 | 74min | 2 tasks | 14 files |
+| Phase 03 P10 | 95min | 2 tasks | 18 files |
 
 ## Accumulated Context
 
@@ -124,6 +125,9 @@ Recent decisions affecting current work:
 - [Phase 03]: Restrict the PPU to zero-scroll mode-0 BG1 with explicit unsupported modes and remapping.
 - [Phase 03]: Use VMAIN=$80 for contiguous uploads: selector 0 increments by one word; bit 7 selects the high data port for increments.
 - [Phase 03]: Keep PPU zero model defaults additive and separate from unchanged poweron-v1 seed streams.
+- [Phase 03]: Basic DMA uses shared four-clock A and B accesses with one eight-clock CPU wait charge per byte.
+- [Phase 03]: The guest-owned WRAM transcript and reserved ppu_tile_result bit prove DMA completion while public input fields and report capacity stay unchanged.
+- [Phase 03]: HDMA and hardware-accuracy claims remain excluded; G4 stays open.
 
 ### Pending Todos
 
@@ -164,6 +168,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-11T12:49:15.143Z
-Stopped at: Completed 03-09-PLAN.md
+Last session: 2026-11-11T14:48:25.423Z
+Stopped at: Completed 03-10-PLAN.md
 Resume file: None

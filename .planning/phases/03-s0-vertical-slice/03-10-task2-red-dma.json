@@ -1,0 +1,16 @@
+{
+  "command": "Replay the pre-change source-built PASS guest with the added guest.report.ppu_tile_result == 1 DMA-completion expectation",
+  "exitCode": 1,
+  "targetTest": "s0.assertions dma-completion",
+  "expected": "The original guest uploads and verifies its result glyph with DMA, then marks the reserved completion flag.",
+  "actual": "The old guest still reports its arithmetic PASS verdict, but guest.report.ppu_tile_result remains 0 because the DMA upload/transcript is absent.",
+  "output": [
+    "guest.report.verdict=600d",
+    "guest.report.failure_bits=0000",
+    "ASSERT-OK guest-verdict",
+    "ASSERT-FAIL dma-completion",
+    "assert-detail dma-completion guest.report.ppu_tile_result got 0 expected == 1",
+    "FAIL-REASON: s0.assertions"
+  ],
+  "semanticAssessment": "Valid behavioral RED: the original source-built guest executes and passes its own arithmetic assertion, but fails the independent DMA-completion assertion. The failure is missing guest-visible DMA behavior, not fixture generation, compilation, or expectation parsing."
+}

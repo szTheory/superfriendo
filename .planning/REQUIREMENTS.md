@@ -52,7 +52,7 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 ### Machine Slice (first end-to-end)
 
 - [x] **MAC-01**: A LoROM cartridge with header detection loads; copier-header, non-power-of-two and ambiguous-region inputs are refused visibly, with generated fixtures and refusal tests
-- [ ] **MAC-02**: The machine runs a master-clock timeline with scanline, NMI, vblank and IRQ events and basic DMA, with a guest-independent frame boundary decided by a diagnostic
+- [x] **MAC-02**: The machine runs a master-clock timeline with scanline, NMI, vblank and IRQ events and basic DMA, with a guest-independent frame boundary decided by a diagnostic
 - [ ] **MAC-03**: A standard joypad on port 1 is readable by auto-poll and manual read, and a diagnostic records which input the latch captured
 - [x] **MAC-04**: A minimal PPU produces a deterministic raw framebuffer sufficient to display an original diagnostic result
 - [ ] **MAC-05**: Audio output has the correct per-frame sample counts at the profile's SMP/DSP ratio; any APU port shortcut is labelled and backs no audio claim
@@ -173,7 +173,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | CPU-02 | Phase 2 | Complete |
 | CPU-03 | Phase 2 | Complete |
 | MAC-01 | Phase 3 | Complete |
-| MAC-02 | Phase 3 | Pending |
+| MAC-02 | Phase 3 | Complete |
 | MAC-03 | Phase 3 | Pending |
 | MAC-04 | Phase 3 | Complete |
 | MAC-05 | Phase 3 | Pending |
