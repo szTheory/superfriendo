@@ -108,11 +108,15 @@ sched.settle-end-of-run
 sched.time-guard
 sched.wai-idle
 sched.wai-wake-i1
+s0.event-threshold
 s0.frame-boundary
+s0.frame-duration
+s0.frame-guest-modes
 s0.guest-fail
 s0.guest-pass
 s0.loader-refusals
 s0.rom-boundaries
+s0.timeline-overflow
 s0.view-state
 sys.init-writes-every-byte
 sys.size-align

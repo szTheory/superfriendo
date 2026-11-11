@@ -60,6 +60,10 @@ static uint32_t sched_before_access(xkq_core_sys *s, uint32_t cost) {
     s->fault = XKQ_FAULT_TIME_RANGE;
     return 0u;
   }
+  if (s->snes_enabled != 0u && snes_events_preflight(s, start + (uint64_t)cost) == 0u) {
+    s->fault = XKQ_FAULT_TIME_RANGE;
+    return 0u;
+  }
   if (injection_grows != 0u && xkq_core_bus_hold(s, XKQ_HOLD_EXT0, injected_until) != XKQ_REQUEST_OK) {
     s->fault = XKQ_FAULT_TIME_RANGE;
     return 0u;
@@ -69,11 +73,13 @@ static uint32_t sched_before_access(xkq_core_sys *s, uint32_t cost) {
 }
 
 static void sched_access_start(xkq_core_sys *s, uint32_t addr24, uint64_t start) {
-  if (sched_probe_offset(s, addr24) < 16u) sched_probe_catch_up(s, start);
+  if (s->snes_enabled != 0u) snes_settle_events(s, start);
+  else if (sched_probe_offset(s, addr24) < 16u) sched_probe_catch_up(s, start);
 }
 
 static void sched_after_access(xkq_core_sys *s) {
-  if (s->sync_policy == 1u) sched_probe_catch_up(s, s->clock);
+  if (s->snes_enabled != 0u) snes_settle_events(s, s->clock);
+  else if (s->sync_policy == 1u) sched_probe_catch_up(s, s->clock);
 }
 
 static uint32_t sched_poll_interrupts(xkq_core_sys *s) {
@@ -114,18 +120,38 @@ void xkq_core_sched_nmi(xkq_core_sys *s, uint64_t at) {
 }
 
 uint32_t xkq_core_sys_run(xkq_core_sys *s, uint64_t target) {
+  uint64_t frame_before = s->snes_frame_id;
   if (target > XKQ_RUN_TARGET_MAX) return XKQ_RUN_REFUSED;
   if (s->fault != XKQ_FAULT_NONE) return XKQ_RUN_FAULT;
+  if (s->snes_enabled != 0u) {
+    s->snes_pending_frame = 0u;
+    sched_settle_to(s, s->clock);
+    if (s->fault != XKQ_FAULT_NONE) return XKQ_RUN_FAULT;
+    if (s->snes_frame_id != frame_before) return XKQ_RUN_TARGET;
+  }
   while (s->clock < target) {
     uint32_t status;
     if (s->halt == XKQ_HALT_STP) {
-      s->clock = target;
+      if (s->snes_enabled != 0u) {
+        uint64_t frame_clock;
+        if (snes_next_frame_clock(s, &frame_clock) == 0u || frame_clock < s->clock) {
+          s->fault = XKQ_FAULT_TIME_RANGE;
+          return XKQ_RUN_FAULT;
+        }
+        s->clock = frame_clock <= target ? frame_clock : target;
+      } else {
+        s->clock = target;
+      }
+      sched_settle_to(s, s->clock);
+      if (s->fault != XKQ_FAULT_NONE) return XKQ_RUN_FAULT;
       break;
     }
     status = xkq_core_cpu_step(s);
     if (status == XKQ_STEP_FAULT) return XKQ_RUN_FAULT;
+    if (s->snes_enabled != 0u && s->snes_frame_id != frame_before) break;
   }
   sched_settle_to(s, s->clock);
+  if (s->fault != XKQ_FAULT_NONE) return XKQ_RUN_FAULT;
   return XKQ_RUN_TARGET;
 }
 
