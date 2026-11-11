@@ -22,6 +22,7 @@ esac
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 BIN="$CHECK_OUT/consumer-build/xkq-contract"
+REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
 L0="$CHECK_OUT/fixtures/diag-l0.bin"
 S0_DIR="$CHECK_OUT/fixtures/s0"
 PASS="$S0_DIR/diag-s0-pass.sfc"
@@ -51,6 +52,71 @@ if [ "$CONTROL" = 1 ]; then
   echo "FAIL-REASON: s0.assertions impossible PASS expectation was accepted or failed for the wrong reason"
   exit 1
 fi
+
+# Build hash-bound recordings from the generated source-owned guests and exercise the installed
+# headless runner. These records are output artifacts, never committed fixtures.
+sha256_of() {  # sha256_of FILE : lowercase hex digest
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | cut -d' ' -f1
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    echo "ENV: no sha256 tool (shasum or sha256sum)" >&2
+    exit 2
+  fi
+}
+
+write_s0_recording() {  # write_s0_recording CONTENT STEM
+  local content=$1 stem=$2 digest size
+  digest=$(sha256_of "$content") || exit 2
+  size=$(wc -c < "$content" | tr -d '[:space:]')
+  printf 'XKQR 1\nprofile=s0-ntsc-lorom\ntime_unit=master-clock\ncontent_sha256=%s\ncontent_size=%s\nseed=0123456789abcdef\nend=12000\n---\n' \
+    "$digest" "$size" > "$S0_DIR/$stem.xkqr" || exit 2
+}
+
+run_headless_guest() {  # run_headless_guest NAME CONTENT EXPECTATION EXPECTED(pass|fail)
+  local name=$1 content=$2 expectation=$3 want=$4 out rc digest_lines digest_kinds
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$content" --recording "$S0_DIR/$name.xkqr" \
+    --profile s0-ntsc-lorom --expect "$expectation" 2>&1)
+  rc=$?
+  printf '%s\n' "$out"
+  if [ "$want" = pass ]; then
+    if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep '^ASSERT-OK ' | cut -d' ' -f2)" != \
+         "$(grep '^assert ' "$expectation" | cut -d' ' -f2)" ] || printf '%s\n' "$out" | grep -q '^ASSERT-FAIL '; then
+      echo "FAIL-REASON: s0.assertions headless $name guest PASS was not asserted"
+      return 1
+    fi
+    digest_lines=$(printf '%s\n' "$out" | grep '^digest\.' || true)
+    digest_kinds=$(printf '%s\n' "$digest_lines" | sed 's/=.*//' | sort | tr '\n' ' ')
+    if [ "$(printf '%s\n' "$digest_lines" | grep -Ec '^digest\.(progress|video|audio)=[0-9a-f]{64} \(repeatability observation\)$')" != 3 ] || \
+       [ "$digest_kinds" != 'digest.audio digest.progress digest.video ' ]; then
+      echo "FAIL-REASON: s0.digest-lines headless $name did not emit three separate observation digests"
+      return 1
+    fi
+    if ! printf '%s\n' "$out" | grep -qx 'ipl=not-executed' || \
+       ! printf '%s\n' "$out" | grep -qx 'audio=silent-count-model' || \
+       ! printf '%s\n' "$out" | grep -qx 'apu-port-shortcut=enabled'; then
+      echo "FAIL-REASON: s0.labels headless $name omitted diagnostic-only model labels"
+      return 1
+    fi
+    echo "HEADLESS $name ok guest=PASS digests=progress,video,audio"
+    return 0
+  fi
+  if [ "$rc" != 1 ] || ! printf '%s\n' "$out" | grep -qx 'FAIL-REASON: s0.assertions' || \
+     printf '%s\n' "$out" | grep -q '^digest\.'; then
+    echo "FAIL-REASON: s0.assertions headless $name guest FAIL did not stop before success digests"
+    return 1
+  fi
+  echo "HEADLESS $name ok guest=FAIL no-success-digests"
+}
+
+write_s0_recording "$PASS" headless-pass
+write_s0_recording "$FAIL" headless-fail
+printf 'assert report-version guest.report.version == 1\nassert guest-verdict guest.report.verdict == 0x600d\nassert guest-failures guest.report.failure_bits == 0\nassert requested-progress progress.ticks >= 12000\n' \
+  > "$S0_DIR/headless-pass.expect" || exit 2
+cp "$S0_DIR/headless-pass.expect" "$S0_DIR/headless-fail.expect" || exit 2
+run_headless_guest headless-pass "$PASS" "$S0_DIR/headless-pass.expect" pass || exit 1
+run_headless_guest headless-fail "$FAIL" "$S0_DIR/headless-fail.expect" fail || exit 1
 
 OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" smoke --content "$L0" 2>&1)
 RC=$?
