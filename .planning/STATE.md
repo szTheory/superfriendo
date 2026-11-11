@@ -3,12 +3,12 @@ gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
 current_plan: 11
-status: Blocked after focused review-fix validation failure; H8 pending; 15 of 16 plans complete
-stopped_at: Review fixes focused-validated; scheduled refresh and H8 idle/final gates pending
-last_updated: "2026-11-10T22:06:16.284Z"
+status: Blocked because no quiet host window emerged; H8 idle-budget attempt remains unused; 15 of 16 plans complete
+stopped_at: Scheduled refresh passed; no quiet window after 15-minute observation; idle attempt unused
+last_updated: "2026-11-11T00:10:43.160Z"
 last_activity: 2026-11-10
-last_activity_desc: Authorized hash-only retry passed; all four review findings resolved at focused level; proceeding to unused scheduled/idle/final gates
-state_head: f52555be912db3617aa38bbfb2a1c7a6bb69c930
+last_activity_desc: Scheduled refresh passed; 15-minute quiet-window observation found no qualifying host interval; idle attempt remains unused
+state_head: a362ccf59dd7c87b53770ab26f8c260fda91d9fa
 progress:
   total_phases: 7
   completed_phases: 1
@@ -108,12 +108,12 @@ Blocking-human gates (owner). G2 and the Phase 2 SingleStepTests 65816 approval 
 
 Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic in Phase 3); C4 input expansion rule; SMP/DSP ratio value.
 - 02-10 lane gate RESOLVED after two owner-authorized, bounded optimization passes: the final ordinary lane passed all 35 required checks and 35 controls in loaded mode at 166.86 s against the 240 s ceiling. This does not establish an idle-lane result under 150 s. Both allowances are consumed; no further 02-10 lane run is authorized. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
-- Phase 02 Plan 02-11: scheduled lane passed, but the single elevated idle-budget remeasurement still took 234.72s against the 150s ceiling; preserve H8 stop, do not advance plan or requirements.
+- Phase 02 Plan 02-11: historical idle measurements exceeded 150s. The authorized scheduled refresh passed as run `20261110T233603Z-44472`; a 15-minute quiet-host observation found all 23 load1 samples above 4.5 on 18 CPUs, with unrelated project validation jobs observed. The new idle measurement remains unused, the final clean-tree gate has not run, and H8 remains pending. Do not advance plan or requirements.
 - Phase 02 read-only code review is recorded in `02-REVIEW.md`: clock overflow for extreme holds, truncated long-stall traces, symlink target hashing that loses trailing newlines (predates batching), and stale claim-scope wording. Owner authorized fixing all four findings, focused regressions, one scheduled refresh, one quiet-host idle-budget measurement and the final clean-tree gate on success; exact limits are in `02-11-CHECKPOINT.md`. Phase 2 remains incomplete until those gates pass.
 - The focused post-fix hash regression failed because its new oracle omitted readlink's fixed LF suffix. Work stopped without retry. Final proposed edits, including the oracle correction and claim wording, are saved in `02-REVIEW-FIX-PENDING.patch`; source files were restored, and `git apply --check` passed. Final core edits remain unvalidated after a clock-ceiling refinement. The owner acts next on the bounded continuation in `02-11-CHECKPOINT.md`; all full-run allowances from this continuation remain unused.
 - Owner replied `yes` to the proposed focused retry: apply the saved patch, run one focused validation of final contents, and on success proceed with the unused scheduled, quiet-host idle-budget and final clean-tree gates. The agent acts next within the existing caps; any new failure preserves the stop without retry.
 - That focused retry passed all 110 sanitized core cases; timing fixes and claim wording are committed. The hash regression failed at the one-newline symlink target. A read-only byte diagnostic identified macOS default readlink's conditional LF formatting; `readlink -n` preserves exact target bytes. The corrected hash-only proposal is `02-TREE-HASH-FIX-PENDING.patch`, not yet regression-tested. Scheduled/idle/final attempts remain unused and stopped. Owner acts next on the hash-only retry recommendation in `02-11-CHECKPOINT.md`.
-- The owner authorized the hash-only retry with `yes`; `/bin/bash tests/checks/tree-hash.sh` exited 0 for native/portable paths and all eight fixture CASE results. All four review findings now have focused fixes/evidence. The agent proceeds with the still-unused scheduled refresh, quiet-host idle-budget measurement and final clean-tree gate; no unchanged core-suite repeat is needed. Old patch/stop descriptions are historical.
+- The owner authorized the hash-only retry with `yes`; `/bin/bash tests/checks/tree-hash.sh` exited 0 for native/portable paths and all eight fixture CASE results. All four review findings now have focused fixes/evidence. The scheduled refresh passed as run `20261110T233603Z-44472`. A bounded 15-minute observation found no quiet host window, so the still-authorized idle-budget attempt remains unused; the final required gate remains unused pending an idle pass. No unchanged core-suite repeat is needed. Old patch/stop descriptions are historical.
 
 ## Deferred Items
 
@@ -125,6 +125,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-10T22:06:16.087Z
-Stopped at: Review fixes focused-validated; agent continuing to scheduled refresh and H8 idle/final gates
+Last session: 2026-11-11T00:10:43.019Z
+Stopped at: Scheduled refresh passed; no quiet window after 15-minute observation; idle attempt unused
 Resume file: .planning/phases/02-65c816-cpu-and-bus-contract/02-11-CHECKPOINT.md

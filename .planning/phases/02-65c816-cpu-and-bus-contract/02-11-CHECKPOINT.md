@@ -1,8 +1,8 @@
 # Phase 2 Plan 02-11 checkpoint
 
-**Status:** The authorized scheduled refresh passed. One quiet-host idle-budget measurement and the final clean-tree gate remain. Do not count Plan 02-11 as complete or advance Phase 2 until both pass.
+**Status:** The authorized scheduled refresh passed. No quiet window appeared during the bounded 15-minute observation, so the idle-budget attempt remains unused. The final clean-tree gate is pending; do not count Plan 02-11 as complete or advance Phase 2.
 
-**Current continuation outcome:** The authorized hash-only retry passed, including both hash implementations and all trailing-newline fixtures. All four review fixes have focused evidence; the earlier 110-case sanitized core result remains valid because the retry changed only hash source/tests. The scheduled refresh now also passed on a clean tree; only the one quiet-host idle measurement and final clean-tree gate remain under the existing authorization. Phase 2 remains at 15/16 until those gates pass. Earlier failure/stop sections below are historical. Detailed evidence is in `02-REVIEW-FIX.md`.
+**Current continuation outcome:** The authorized hash-only retry passed, including both hash implementations and all trailing-newline fixtures. All four review fixes have focused evidence; the earlier 110-case sanitized core result remains valid because the retry changed only hash source/tests. The scheduled refresh also passed on a clean tree. The host did not become quiet enough within the 15-minute observation window, so the idle-budget attempt was not started and remains unused (not failed). The final clean-tree gate was not run. Phase 2 remains at 15/16. Earlier failure/stop sections below are historical. Detailed evidence is in `02-REVIEW-FIX.md`.
 
 ## Scheduled refresh outcome
 
@@ -14,6 +14,12 @@ The single authorized refresh ran on the clean tree at pin `307c63f5673c8c6b861c
 - Task 2: the TDD RED check is committed in `a05b98d`; the implementation and claims are committed in `373a168`. The 20-run seed/fill sweep passed, the planted uninitialised-read control returned `sweep.seed-dependent`, the 64-seed wide check passed, and the required lane passed 36/36 checks plus 36/36 controls. The identity record contained `core.sweep_runs=20` and the committed-seed hash.
 - Task 3 scheduled evidence: run `20261110T212337Z-30677` started with `worktree=clean` and passed all scheduled rows (4/4 required, 3 controls). The pinned full set ran exactly 5,080,400 vectors in 127 seconds; `seed-sweep-wide` checked 4,096 generated seeds plus the canonical baseline in 562 seconds. Scheduled wall time was 710.80 seconds. Verbatim evidence and coverage are committed in [02-SCHEDULED-EVIDENCE.md](02-SCHEDULED-EVIDENCE.md).
 - The generated GSD state file was committed in `f52555b` so the scheduled run could use a clean tree.
+
+## Quiet-host observation outcome
+
+Readiness observation ran from `2026-11-10T23:51:06Z` through `2026-11-11T00:06:16Z` with 18 CPUs. The conservative readiness suggestion was three samples 30 seconds apart with load1 below 4.5 and no active Superfriendo or other observed heavy check jobs. Across 23 samples, load1 ranged from 5.42 to 9.62; no sample met the load threshold. No Superfriendo check was active. Other projects' CTest/CMake work and a Swift compile were observed during the window; none were stopped.
+
+The new idle-budget attempt is **UNUSED**, not failed. No lane-budget command ran and there is no idle measurement result. The final required `--require-clean` gate was not run. Resume only after a naturally quiet host window; then use the one still-authorized idle measurement and run the final gate only if it passes. Do not rerun the scheduled refresh.
 
 ## Prior budget evidence and stop (historical)
 
