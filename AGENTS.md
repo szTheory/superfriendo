@@ -82,6 +82,16 @@ release visibility or license has been selected for this project.
   tools cannot perform. Never silently accept a new risk or lift an existing
   stop.
 
+## Checker rights scans
+
+- Name static refusal and control-result variables `reason`, not `token`; the
+  rights detector treats secret-like variable names as sensitive even when the
+  stored value is a harmless failure label.
+- Before committing checker shell-assignment changes, run the attributable
+  history scan (`checks/check-rights.sh --history`) and retain its detector
+  controls. A historical false-positive disposition must match the exact blob
+  hash, path, line and literal; never suppress a whole file or rewrite history.
+
 Do not copy another emulator's timing facts, API layout, benchmark thresholds,
 license or active blocker as if it applied here. Record useful new war stories
 in the project's lessons and instructions so the next emulator/milestone can

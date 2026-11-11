@@ -87,3 +87,11 @@ its preflight. Reconcile the existing goal's actor, capability and outcome witho
 changing the accepted scope or rerunning completed planning. Keep the same success
 criteria and prove the canonical validator accepts the corrected wording. Check
 this format during planning so the mismatch cannot become a late owner handoff.
+
+## Name static refusal reasons plainly and scan rights before checker commits
+
+2026-11-11, Phase 3 checker-rights false positive:
+
+- Use `reason` for static refusal and control-result variables in shell checkers. The rights scan treats secret-like names such as `token` as sensitive even when a checker is storing a harmless expected refusal label; the name alone can turn an otherwise clean check into a false positive.
+- When a checker shell assignment or refusal variable changes, run the attributable history scan (`checks/check-rights.sh --history`) before the immutable task commit. Keep the locked denylist and detector controls active. If an earlier committed blob contains the false-positive literal, bind any disposition to its exact blob hash, path, line and literal match; do not suppress the whole file or rewrite history.
+- Verify the current checker and the history scan both pass after the narrow fix. This caught a recurring review problem before it was repeated in later checker edits.
