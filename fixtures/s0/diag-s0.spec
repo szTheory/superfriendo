@@ -2,16 +2,19 @@
 # The C17 emitter consumes every key below; no ROM bytes, SRAM data, third-party
 # code, commercial game content, or protected IPL are part of this source.
 #
-# The guest starts at $00:8000, clears its versioned report in WRAM ($7E:1F00),
-# computes 2 + 3, and compares the result against the authored expectation.
-# diag-s0-pass compares with 5 and writes PASS=0x600d. diag-s0-fail deliberately
-# compares with 6; that guest branch writes FAIL=0xdead and failure bit 0. The
-# expected operand changes in guest code; the host does not alter its verdict.
+# The guest starts at $00:8000 and clears its versioned WRAM report ($7E:1F00).
+# It configures a V-time compare at line 224, enables NMI and V-timer IRQ, and
+# polls $4212 within a finite watchdog. The original NMI/IRQ vectors read their
+# status registers and update the report. The main program requires one of each
+# and event_flags=2 (NMI then IRQ) before its arithmetic check. diag-s0-pass
+# compares 2+3 with 5 and writes PASS=0x600d. diag-s0-fail compares with 6 and
+# writes FAIL=0xdead with failure bit 0. The host never writes the verdict.
 #
 # Report bytes at $7E:1F00: version:u8, verdict:u16le, failure_bits:u16le,
-# manual_input:u16le, auto_input:u16le, event_flags:u16le, nmi_count:u16le,
-# irq_count:u16le, ppu_tile_result:u8. The final fields are reserved for later
-# guest-authored input/event/PPU observations and are zeroed now. The diagnostic
+# manual_input:u16le and auto_input:u16le remain unused and zero. event_flags
+# stores the handler order (NMI writes 1; IRQ increments to 2), nmi_count and
+# irq_count record entries, and ppu_tile_result remains zero. failure_bits bit
+# 0 reports watchdog, event-sequence, or arithmetic failure. The diagnostic
 # does not use SRAM and its report is not a host overlay.
 
 [image]

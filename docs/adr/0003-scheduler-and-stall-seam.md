@@ -41,8 +41,8 @@ A component's `catch_up(t)` reads only its own state, analytic timeline function
 | S01 | CPU access to `$2100-$213F` | Catch PPU up to `t_eff` before applying the access; timestamp writes and return driven bits with the proper PPU latch | P3 | - |
 | S02 | `$2137`, `$213C/$213D`, `$213F` read; `$4201` bit 7 falls | Evaluate the exact beam dot analytically, including short/long lines and latch time `t_eff` | P3 | - |
 | S03 | `$2140-$217F` APU access | Catch SMP/DSP up to `t_eff`; preserve the two one-way latch pairs and same-cycle read/write behavior | stub-P3 | - |
-| S04 | `$4200` or `$4207-$420A` write | Re-arm IRQ/NMI events and apply the `$4200.7` NMI-line rule | P3 | - |
-| S05 | `$4210/$4211` acknowledge or `$4212` read | Evaluate blanking and joypad-busy from beam position; re-arm acknowledged events | P3 | - |
+| S04 | `$4200` or `$4207-$420A` write | Re-arm IRQ/NMI events and apply the `$4200.7` NMI-line rule | P3 | `s0.status-peek, s0.interrupt-events, s0.interrupt-ties, guest-event-order` |
+| S05 | `$4210/$4211` acknowledge or `$4212` read | Evaluate blanking and joypad-busy from beam position; re-arm acknowledged events | P3 | `s0.status-peek, s0.interrupt-events, s0.interrupt-ties` |
 | S06 | `$4016/$4017` manual joypad or `$4218-$421F` read | Evaluate queued input at the access time; use the 12-clock port cost | P3 | - |
 | S07 | `$4214-$4217` multiply/divide access | Track result-ready time and per-CPU-cycle progress | P3-P4 | - |
 | S08 | `$420B` write | Arm DMA for the next access boundary and align it to the absolute 8-clock grid | P3 | - |
@@ -50,9 +50,9 @@ A component's `catch_up(t)` reads only its own state, analytic timeline function
 | S10 | `$420C` write; HDMA init and per-line start | Re-arm the horizon; HDMA waits for the current CPU cycle, outranks DMA and may pause it | P6 | - |
 | S11 | DRAM refresh window | Apply the 40-clock hold using absolute-clock modulo 8 and per-line phase | P3 | - |
 | S12 | Auto-joypad window | Track the V/H start, 4224-clock busy window and 256-multiple rule | P3 | - |
-| S13 | Instruction interrupt sample | Sample timestamped IRQ/NMI lines at the prior instruction's final-cycle poll clock | hook-P2 | `sched.poll-sample` |
-| S14 | WAI or STP | WAI idles or wakes at the defined boundary; STP runs to target without bus cycles | P2 | `sched.wai-idle, sched.wai-wake-i1, cpu.hand-wai-wake-i0, cpu.hand-stp-until-reset, sched.stp-halt, sched.hold-during-wai` |
-| S15 | Line or frame boundary | Advance line/field/frame counters and settle renderers at the boundary | P3 | - |
+| S13 | Instruction interrupt sample | Sample timestamped IRQ/NMI lines at the prior instruction's final-cycle poll clock | hook-P2/P3 | `sched.poll-sample, s0.interrupt-events, s0.interrupt-ties, guest-event-order` |
+| S14 | WAI or STP | WAI idles or wakes at the defined boundary; STP runs to target without bus cycles | P2/P3 | `sched.wai-idle, sched.wai-wake-i1, cpu.hand-wai-wake-i0, cpu.hand-stp-until-reset, sched.stp-halt, sched.hold-during-wai, s0.interrupt-events` |
+| S15 | Line or frame boundary | Advance line/field/frame counters and settle renderers at the boundary | P3 | `s0.event-threshold, s0.frame-boundary, s0.frame-duration, s0.interrupt-events, s0.interrupt-ties` |
 | S16 | End of advance or read API | Settle every state-carrying component to the final CPU clock | P2 | `sched.settle-end-of-run` |
 | S17 | Every bus access | Update the data-bus latch inside the shared bus boundary; DMA/HDMA must use the same boundary | P2 | `bus.latch-owners, bus.pack-invariant` |
 | S18 | Cartridge resource shared with another master | Catch the master up to `t_eff`, then apply the hold fixpoint | seam-P2 | `sched.stall-a, sched.stall-b, sched.stall-c, sched.inject-mid-instruction` |
@@ -138,8 +138,32 @@ V-Blank and publishes after the existing S12 4224-clock busy interval. S12's
 the later boundary diagnostic; it is not attributed to the Nintendo manual.
 Reads of `$4210` and `$4211` return their set flag before clearing it. DMA keeps
 the existing 8-clock byte accounting and event settlement between bytes. NMI,
-IRQ, capture, acknowledgement and phase details remain model assumptions until
-the named original diagnostics pass.
+IRQ, capture, acknowledgement and phase details remain model assumptions even
+after the named original diagnostics pass; those tests show model consistency,
+not an independent hardware match.
+
+### Phase 3 interrupt integration (plan 03-08)
+
+The mapped candidate supports `$4200`, `$4207-$420A`, and `$4210-$4212`. V-time
+compares use candidate line 224; H-time compares use `HTIME * 4` master clocks.
+At a tied V-time compare with NMI enabled, both status flags become pending at
+the same modeled boundary and the existing CPU sampler gives NMI priority. A
+`$4210/$4211` read returns the sampled flag before acknowledging it; a pure peek
+does not settle the device or change its status. Enabling NMI after V-Blank has
+started does not synthesize a new edge in this candidate, whether the flag is
+still unread or has already been acknowledged. Repeating an enabled `$4200`
+write before V-Blank leaves the guest with one NMI entry. Repeated late-enable
+writes in each status state leave the pending or acknowledged state unchanged.
+
+The cases `s0.interrupt-events`, `s0.interrupt-ties`, and `s0.status-peek` pin
+those rules, including access effects immediately before, at, and after event
+times. The generated original LoROM diagnostic reads `$4212`, enters its real
+NMI and IRQ vectors, reads each acknowledge register, and records handler
+counts plus NMI-before-IRQ order in WRAM. The installed runner asserts those
+report fields and rejects an altered event-order expectation. These checks
+establish consistency within this deterministic model; the line-224 choice,
+four-clock H compare step, tie priority, and late-enable behavior have no
+independent hardware trace here. They do not qualify SNES hardware accuracy.
 
 The candidate's assumed SMP/master and DSP/SMP ratios and the rational silent
 sample accumulator are recorded with units, epoch and hand calculations in the
