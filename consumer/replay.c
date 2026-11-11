@@ -9,8 +9,8 @@
  * to this executable, copied there by CMake); a mismatch is `FAIL-REASON: sha256.vector`, exit 1.
  * With --expect PATH the hand-derived assertions in that file (consumer/expect.h) judge the run
  * FIRST: `ASSERT-OK ID` / `ASSERT-FAIL ID` lines, then, if any failed, `FAIL-REASON: l0.assertions`
- * and exit 1 before any digest is printed. A malformed expectation file is `REFUSED: expect.syntax`
- * (exit 2, no run). Without --expect the run is only observed.
+ * or `s0.assertions` and exit 1 before any digest is printed. A malformed expectation file is
+ * `REFUSED: expect.syntax` (exit 2, no run). S0 requires a guest.report.verdict expectation.
  * After the counts and assertions the run prints three SEPARATE digests, computed here and never in the core
  * (D-19): progress, video, audio. Each is SHA-256 over the registry domain string including its
  * trailing NUL, then every item in order: the descriptor serialized field by field little-endian,
@@ -19,13 +19,14 @@
  *
  * --alloc-fill HEX (two hex digits) makes the counting allocator fill every fresh allocation with that
  * byte before returning it (plan 01-07, D-37b allocator-poison differential). Run lines printed before
- * the progress lines: seed=HEX16, seed_source=recording, power_on_policy=l0-splitmix64-v0 (D-22).
+ * the progress lines: seed=HEX16 and seed_source=recording; L0 keeps its original power-on label,
+ * while S0 prints the candidate power-on/model, IPL, silent-audio and APU-port assumptions.
  *
  * The recording is parsed HERE (consumer/recording.c); the core only receives (port, state, at).
  * Each replay is create -> load(seed from the recording) -> run -> destroy with no carried state.
- * Drive loop: for T = 0, 4, 8, ... below end, queue every event with at below T+units that is not
- * queued yet, advance(units = min(4, end - T)), then read progress, video (size query, then copy;
- * only when the advance completed a frame) and audio (size query, then copy).
+ * L0 keeps its four-tick loop. S0 advances at most one candidate scanline at a time based on the
+ * returned absolute master-clock progress, queues events through the next target plus one bounded
+ * instruction quantum before advancing, then reads progress, video and audio independently.
  *
  * Exit: 0 pass; 1 a facade call failed or an assertion failed (FAIL-REASON: TOKEN);
  *       2 a refusal (REFUSED: ID, no run started) or usage; 3 internal.
@@ -47,7 +48,9 @@
 #endif
 
 #define STEP_UNITS 4u
-#define CONTENT_MAX 4096u
+#define S0_ADVANCE_CHUNK 1364u /* one candidate scanline, so one call cannot complete multiple fields */
+#define S0_INPUT_LOOKAHEAD 256u /* bounded one-instruction horizon; see docs/decisions/phase3-timing.md */
+#define CONTENT_MAX_L0 4096u
 
 /* ---- counting allocator: the leak oracle (LeakSanitizer is unavailable on macOS) ---- */
 
@@ -136,6 +139,14 @@ static int refuse(const char *id, const char *want) {
   return 2;
 }
 
+static int is_l0_recording(const rec_recording *rec) {
+  return strcmp(rec->profile, "diag-l0") == 0 && strcmp(rec->time_unit, "tick") == 0;
+}
+
+static int is_s0_recording(const rec_recording *rec) {
+  return strcmp(rec->profile, "s0-ntsc-lorom") == 0 && strcmp(rec->time_unit, "master-clock") == 0;
+}
+
 static int usage(void) {
   fprintf(stderr,
           "usage: xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]\n"
@@ -169,7 +180,10 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   const char *refusal = NULL;
   xkq_status st;
   xkq_progress p;
+  uint8_t guest_report[XKQ_S0_REPORT_BYTES];
+  uint32_t guest_report_needed = 0u;
   uint64_t t;
+  int s0 = is_s0_recording(rec);
   uint32_t next_event = 0u;
   uint64_t video_frames = 0u;
   uint64_t audio_chunks = 0u;
@@ -198,14 +212,27 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     return facade_fail("load", st);
   }
 
-  for (t = 0u; t < rec->end; t += STEP_UNITS) {
-    uint64_t units = rec->end - t < STEP_UNITS ? rec->end - t : STEP_UNITS;
+  t = 0u;
+  while (s0 ? p.ticks < rec->end : t < rec->end) {
+    uint64_t current = s0 ? p.ticks : t;
+    uint64_t remaining = rec->end - current;
+    uint64_t chunk = s0 ? (uint64_t)S0_ADVANCE_CHUNK : (uint64_t)STEP_UNITS;
+    uint64_t units = remaining < chunk ? remaining : chunk;
+    uint64_t requested_target = current + units;
+    uint64_t queue_until = requested_target + (s0 ? (uint64_t)S0_INPUT_LOOKAHEAD : 0u);
     xkq_video_desc vd;
     xkq_audio_desc ad;
     uint32_t needed = 0u;
     uint8_t *buf;
 
-    while (next_event < rec->event_count && rec->events[next_event].at < t + units) {
+    while (next_event < rec->event_count &&
+           (s0 ? rec->events[next_event].at <= queue_until : rec->events[next_event].at < t + units)) {
+      if (s0 != 0 && rec->events[next_event].at < current) {
+        printf("FAIL-REASON: s0.recording-late-input at=%" PRIu64 " current=%" PRIu64 "\n",
+               rec->events[next_event].at, current);
+        (void)xkq_destroy(&m);
+        return 1;
+      }
       st = xkq_set_input(m, rec->events[next_event].port, rec->events[next_event].state,
                          rec->events[next_event].at);
       if (st != XKQ_OK) {
@@ -287,6 +314,36 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     free(buf);
     audio_chunks += 1u;
     audio_samples += ad.samples;
+    if (s0 != 0) {
+      if (p.ticks <= current) {
+        printf("FAIL-REASON: s0.progress-no-advance requested_target=%" PRIu64 " actual=%" PRIu64 "\n",
+               requested_target, p.ticks);
+        (void)xkq_destroy(&m);
+        return 1;
+      }
+    } else {
+      t += STEP_UNITS;
+    }
+  }
+
+  if (s0 != 0) {
+    st = xkq_read_report(m, NULL, 0u, &guest_report_needed);
+    if (st != XKQ_OK || guest_report_needed != XKQ_S0_REPORT_BYTES) {
+      (void)xkq_destroy(&m);
+      if (st != XKQ_OK) return facade_fail("read_report size", st);
+      printf("FAIL-REASON: s0.report-size expected=%u got=%u\n", (unsigned)XKQ_S0_REPORT_BYTES,
+             (unsigned)guest_report_needed);
+      return 1;
+    }
+    st = xkq_read_report(m, guest_report, sizeof guest_report, &guest_report_needed);
+    if (st != XKQ_OK || guest_report_needed != XKQ_S0_REPORT_BYTES) {
+      (void)xkq_destroy(&m);
+      if (st != XKQ_OK) return facade_fail("read_report copy", st);
+      printf("FAIL-REASON: s0.report-size copied=%u expected=%u\n", (unsigned)guest_report_needed,
+             (unsigned)XKQ_S0_REPORT_BYTES);
+      return 1;
+    }
+    expect_guest_report(ex, guest_report, guest_report_needed);
   }
 
   st = xkq_destroy(&m);
@@ -299,7 +356,22 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   printf("build_id=%s\n", XKQ_BUILD_ID);
   printf("seed=%016" PRIx64 "\n", rec->seed);
   printf("seed_source=recording\n");
-  printf("power_on_policy=l0-splitmix64-v0\n");
+  if (s0 != 0) {
+    printf("profile=%s\n", rec->profile);
+    printf("profile_status=candidate-not-qualified\n");
+    printf("power_on_policy=poweron-v1\n");
+    printf("power_on_model=s0-phase0-tag3-beam-map\n");
+    printf("ipl=not-executed\n");
+    printf("audio=silent-count-model\n");
+    printf("apu-port-shortcut=open-bus\n");
+    printf("recording.requested_end=%" PRIu64 "\n", rec->end);
+    printf("guest.report.version=%u\n", (unsigned)guest_report[0]);
+    printf("guest.report.verdict=%04x\n", (unsigned)((uint16_t)guest_report[1] | ((uint16_t)guest_report[2] << 8)));
+    printf("guest.report.failure_bits=%04x\n",
+           (unsigned)((uint16_t)guest_report[3] | ((uint16_t)guest_report[4] << 8)));
+  } else {
+    printf("power_on_policy=l0-splitmix64-v0\n");
+  }
   printf("progress.ticks=%" PRIu64 "\n", p.ticks);
   printf("progress.frames=%" PRIu64 "\n", p.frames);
   printf("progress.events_applied=%" PRIu64 "\n", p.events_applied);
@@ -313,7 +385,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   printf("audio.samples_total=%" PRIu64 "\n", audio_samples);
   expect_final_progress(ex, &p);
   if (judge && expect_evaluate(ex, stdout) != 0u) { /* semantic judgement first; no digest after a failure */
-    printf("FAIL-REASON: l0.assertions\n");
+    printf("FAIL-REASON: %s.assertions\n", s0 != 0 ? "s0" : "l0");
     return 1;
   }
   digest_print("progress", &dig_progress);
@@ -335,9 +407,11 @@ int main(int argc, char **argv) {
   uint8_t *content;
   size_t rec_len = 0u;
   size_t content_len = 0u;
+  size_t content_cap = CONTENT_MAX_L0;
   const char *err;
   int i;
   int rc;
+  int s0 = 0;
 
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--sha256-selftest-only") == 0) {
@@ -405,8 +479,15 @@ int main(int argc, char **argv) {
   err = rec_parse(rec_bytes, rec_len, &g_rec);
   free(rec_bytes);
   if (err != NULL) return refuse(err, want_refusal);
-  if (strcmp(g_rec.profile, profile) != 0 || strcmp(g_rec.time_unit, "tick") != 0) {
-    return refuse("recording.profile", want_refusal); /* another profile, or a unit diag-l0 does not use */
+  if (strcmp(g_rec.profile, profile) != 0) return refuse("recording.profile", want_refusal);
+  if (is_l0_recording(&g_rec)) {
+    s0 = 0;
+  } else if (is_s0_recording(&g_rec)) {
+    s0 = 1;
+    content_cap = (size_t)XKQ_S0_MAX_CONTENT_BYTES;
+    if (expect_path == NULL) return refuse("expect.missing", want_refusal);
+  } else {
+    return refuse("recording.profile", want_refusal); /* unsupported profile/unit pairing */
   }
 
   expect_init(&g_exp);
@@ -416,6 +497,7 @@ int main(int argc, char **argv) {
     if (exp_bytes == NULL) {
       FILE *fp = fopen(expect_path, "rb");
       if (fp == NULL) {
+        if (s0 != 0) return refuse("expect.missing", want_refusal);
         fprintf(stderr, "cannot read expectations: %s\n", expect_path);
         return 2;
       }
@@ -425,11 +507,12 @@ int main(int argc, char **argv) {
     err = expect_parse(&g_exp, (const char *)exp_bytes, exp_len);
     free(exp_bytes);
     if (err != NULL) return refuse(err, want_refusal);
+    if (s0 != 0 && !expect_has_guest_verdict(&g_exp)) return refuse("expect.guest-verdict", want_refusal);
   }
 
-  content = read_file(content_path, CONTENT_MAX, &content_len);
+  content = read_file(content_path, content_cap, &content_len);
   if (content == NULL) {
-    fprintf(stderr, "cannot read content (or larger than %u bytes): %s\n", (unsigned)CONTENT_MAX, content_path);
+    fprintf(stderr, "cannot read content (or larger than %u bytes): %s\n", (unsigned)content_cap, content_path);
     return 2;
   }
   err = rec_check_content(&g_rec, content, content_len);

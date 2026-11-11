@@ -70,6 +70,8 @@ typedef struct expect {
   int have_progress;
   uint64_t video_frames, audio_chunks;
   uint64_t audio_samples_total, audio_nonzero_total;
+  uint8_t guest_report[XKQ_S0_REPORT_BYTES];
+  int have_guest_report;
   int16_t distinct[EXPECT_DISTINCT_CAP];
   uint32_t distinct_count;
   struct {
@@ -91,6 +93,8 @@ const char *expect_parse(expect *e, const char *text, size_t len);
 /* Observations. `index` is the 0-based number of the frame / chunk in read order. */
 void expect_video_frame(expect *e, uint64_t index, const xkq_video_desc *d, const uint8_t *px, uint32_t len);
 void expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *d, const uint8_t *data, uint32_t len);
+void expect_guest_report(expect *e, const uint8_t *report, uint32_t len);
+int expect_has_guest_verdict(const expect *e);
 void expect_final_progress(expect *e, const xkq_progress *p);
 
 /* Print `ASSERT-OK ID` or `ASSERT-FAIL ID` (then one `assert-detail` line) per assertion, in file

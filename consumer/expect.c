@@ -22,11 +22,14 @@ enum {
   K_VPX,
   K_ASAMPLES,
   K_ANONZERO,
-  K_AFSC
+  K_AFSC,
+  K_GUEST_REPORT
 };
 
 static const char *const PROGRESS_NAMES[8] = {"ticks",     "frames",    "events_applied",      "latch_xor",
                                               "scratch_lo", "scratch_hi", "audio_samples_total", "time_consumed"};
+static const char *const GUEST_REPORT_NAMES[9] = {"version", "verdict", "failure_bits", "manual_input", "auto_input",
+                                                   "event_flags", "nmi_count", "irq_count", "ppu_tile_result"};
 
 void expect_init(expect *e) { memset(e, 0, sizeof *e); }
 
@@ -93,6 +96,16 @@ static int parse_field(const char *s, size_t n, expect_assert *a) {
     for (k = 0u; k < 8u; k++) {
       if (strlen(PROGRESS_NAMES[k]) == n - 9u && memcmp(s + 9, PROGRESS_NAMES[k], n - 9u) == 0) {
         a->kind = K_PROGRESS;
+        a->index = k;
+        return 0;
+      }
+    }
+    return -1;
+  }
+  if (n > 13u && memcmp(s, "guest.report.", 13u) == 0) {
+    for (k = 0u; k < 9u; k++) {
+      if (strlen(GUEST_REPORT_NAMES[k]) == n - 13u && memcmp(s + 13, GUEST_REPORT_NAMES[k], n - 13u) == 0) {
+        a->kind = K_GUEST_REPORT;
         a->index = k;
         return 0;
       }
@@ -279,12 +292,43 @@ void expect_final_progress(expect *e, const xkq_progress *p) {
   e->have_progress = 1;
 }
 
+void expect_guest_report(expect *e, const uint8_t *report, uint32_t len) {
+  if (report == NULL || len != XKQ_S0_REPORT_BYTES) {
+    e->have_guest_report = 0;
+    return;
+  }
+  memcpy(e->guest_report, report, XKQ_S0_REPORT_BYTES);
+  e->have_guest_report = 1;
+}
+
+int expect_has_guest_verdict(const expect *e) {
+  uint32_t i;
+  for (i = 0u; i < e->count; i++) {
+    if (e->asserts[i].kind == K_GUEST_REPORT && e->asserts[i].index == 1u) return 1;
+  }
+  return 0;
+}
+
 /* ---- evaluation ---- */
 
 /* Fetch the observed value of an assertion's field; 0 if the run never produced it. */
 static int observed(const expect *e, const expect_assert *a, uint64_t *v) {
   switch (a->kind) {
     case K_PROGRESS: if (!e->have_progress) return 0; *v = e->progress[a->index]; return 1;
+    case K_GUEST_REPORT:
+      if (!e->have_guest_report) return 0;
+      switch (a->index) {
+        case 0u: *v = e->guest_report[0]; return 1;
+        case 1u: *v = (uint64_t)e->guest_report[1] | ((uint64_t)e->guest_report[2] << 8); return 1;
+        case 2u: *v = (uint64_t)e->guest_report[3] | ((uint64_t)e->guest_report[4] << 8); return 1;
+        case 3u: *v = (uint64_t)e->guest_report[5] | ((uint64_t)e->guest_report[6] << 8); return 1;
+        case 4u: *v = (uint64_t)e->guest_report[7] | ((uint64_t)e->guest_report[8] << 8); return 1;
+        case 5u: *v = (uint64_t)e->guest_report[9] | ((uint64_t)e->guest_report[10] << 8); return 1;
+        case 6u: *v = (uint64_t)e->guest_report[11] | ((uint64_t)e->guest_report[12] << 8); return 1;
+        case 7u: *v = (uint64_t)e->guest_report[13] | ((uint64_t)e->guest_report[14] << 8); return 1;
+        case 8u: *v = e->guest_report[15]; return 1;
+        default: return 0;
+      }
     case K_VIDEO_FRAMES: *v = e->video_frames; return 1;
     case K_AUDIO_CHUNKS: *v = e->audio_chunks; return 1;
     case K_AUDIO_SAMPLES_TOTAL: *v = e->audio_samples_total; return 1;

@@ -3,6 +3,8 @@
  * Harness side only: nothing in c/core or c/facade includes or links this file.
  * See recording.h for the grammar. One mutation of a good recording yields exactly one id.
  *
+ * Profile units are checked by xkq-replay after parsing: diag-l0 uses `tick`, S0 uses `master-clock`.
+ * `end` is an exclusive requested horizon, not a promise that an atomic S0 instruction stops there.
  * Check order: file size, CR (crlf), line 1 (magic, version), stray bytes, header lines one
  * at a time (unknown key, duplicate, value shape), the `---` separator (missing keys, key
  * order), then events one at a time (shape, port, hex case, time order, after end, limit).
@@ -124,7 +126,7 @@ static const char *header_value(rec_recording *out, int key, const uint8_t *v, s
     case KEY_TIME_UNIT:
       if (n < 1u || n > 16u) return R_SYNTAX;
       for (i = 0u; i < n; i++) {
-        if (!((v[i] >= 'a' && v[i] <= 'z') || v[i] == '_')) return R_SYNTAX;
+        if (!((v[i] >= 'a' && v[i] <= 'z') || v[i] == '_' || v[i] == '-')) return R_SYNTAX;
       }
       memcpy(out->time_unit, v, n);
       return NULL;
@@ -257,7 +259,7 @@ const char *rec_parse(const uint8_t *buf, size_t len, rec_recording *out) {
     err = parse_event(ls, ll, &ev);
     if (err != NULL) return err;
     if (out->event_count > 0u && ev.at <= out->events[out->event_count - 1u].at) return R_TIME_ORDER;
-    if (ev.at >= out->end) return R_AFTER_END; /* an event at `end` would sit on a tick that never runs */
+    if (ev.at >= out->end) return R_AFTER_END; /* `end` is exclusive even if instruction progress can overshoot it */
     out->events[out->event_count++] = ev;
   }
   return NULL;

@@ -95,8 +95,14 @@ run_headless_guest() {  # run_headless_guest NAME CONTENT EXPECTATION EXPECTED(p
     fi
     if ! printf '%s\n' "$out" | grep -qx 'ipl=not-executed' || \
        ! printf '%s\n' "$out" | grep -qx 'audio=silent-count-model' || \
-       ! printf '%s\n' "$out" | grep -qx 'apu-port-shortcut=enabled'; then
+       ! printf '%s\n' "$out" | grep -qx 'apu-port-shortcut=open-bus'; then
       echo "FAIL-REASON: s0.labels headless $name omitted diagnostic-only model labels"
+      return 1
+    fi
+    LAST_ASSERT=$(printf '%s\n' "$out" | grep -n '^ASSERT-' | tail -n 1 | cut -d: -f1)
+    FIRST_DIGEST=$(printf '%s\n' "$out" | grep -n '^digest\.' | head -n 1 | cut -d: -f1)
+    if [ -z "$FIRST_DIGEST" ] || [ -z "$LAST_ASSERT" ] || [ "$LAST_ASSERT" -ge "$FIRST_DIGEST" ]; then
+      echo "FAIL-REASON: s0.digest-lines headless $name printed a digest before its guest assertions"
       return 1
     fi
     echo "HEADLESS $name ok guest=PASS digests=progress,video,audio"
