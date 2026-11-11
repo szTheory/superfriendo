@@ -2951,7 +2951,7 @@ static void case_s0_view_state(void) {
   CHECK(memcmp(a_state, b_state, XKQ_SNES_STATE_BYTES) == 0);
   CHECK(memcmp(a_state, bare_state, XKQ_SYS_STATE_BYTES) == 0);
   CHECK(a_state[XKQ_SYS_STATE_BYTES] == 1u);
-  for (i = 1u; i < XKQ_SNES_STATE_EXTENSION_BYTES; i++) CHECK(a_state[XKQ_SYS_STATE_BYTES + i] == 0u);
+  for (i = 1u; i < 4u; i++) CHECK(a_state[XKQ_SYS_STATE_BYTES + i] == 0u);
   for (i = 1000u; i <= 10000u; i += 1000u) {
     CHECK(xkq_core_sys_run(&a->state, i) == XKQ_RUN_TARGET);
     CHECK(xkq_core_sys_run(&b->state, i) == XKQ_RUN_TARGET);
@@ -2978,6 +2978,22 @@ static void case_s0_view_state(void) {
   free(image);
 }
 
+static xkq_core_snes *s0_new_program(uint64_t seed, uint8_t opcode, uint8_t operand, uint8_t third,
+                                    uint8_t **image_out) {
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
+  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  const char *refusal;
+  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
+  image[0] = opcode;
+  image[1] = operand;
+  image[2] = third;
+  refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+  if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
+  *image_out = image;
+  return snes;
+}
+
 /* The output frame closes at the first beam wrap, independently of a guest-written verdict. */
 static void case_s0_frame_boundary(void) {
   uint32_t image_bytes = 0u;
@@ -2999,6 +3015,224 @@ static void case_s0_frame_boundary(void) {
   if (s->clock != boundary)
     case_failf("first frame wrap expected clock=%llu, got clock=%llu", (unsigned long long)boundary,
                (unsigned long long)s->clock);
+  CHECK(s->snes_frame_id == 1u && s->snes_frame_clock == boundary && s->snes_frame_time == boundary);
+  CHECK(s->snes_pending_frame == 1u && s->snes_vblank == 0u && s->snes_line == 0u);
+  free(snes);
+  free(image);
+}
+
+static void case_s0_event_threshold(void) {
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint32_t line_before = s->snes_line;
+  uint32_t line_after = line_before + 1u;
+  uint64_t line_event = (uint64_t)XKQ_SNES_LINE_CLOCKS - (s->phase0 % XKQ_SNES_LINE_CLOCKS);
+  uint64_t first_frame = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD - s->phase0;
+  uint64_t want_next_line;
+  if (line_after == XKQ_SNES_LINES_PER_FIELD) line_after = 0u;
+  CHECK(line_event > 0u && first_frame > line_event);
+  CHECK(first_frame == (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD - s->phase0);
+  s->halt = XKQ_HALT_STP;
+  CHECK(xkq_core_sys_run(s, line_event - 1u) == XKQ_RUN_TARGET);
+  CHECK(s->clock == line_event - 1u && s->snes_line == line_before && s->snes_frame_id == 0u);
+  CHECK(xkq_core_sys_run(s, line_event) == XKQ_RUN_TARGET);
+  want_next_line = line_event + XKQ_SNES_LINE_CLOCKS;
+  CHECK(s->clock == line_event && s->snes_line == line_after && s->snes_next_line_clock == want_next_line);
+  if (line_after == 0u) CHECK(s->snes_frame_id == 1u && s->snes_pending_frame == 1u);
+  else CHECK(s->snes_frame_id == 0u && s->snes_pending_frame == 0u);
+  CHECK(xkq_core_sys_run(s, line_event + 1u) == XKQ_RUN_TARGET);
+  CHECK(s->clock == line_event + 1u && s->snes_line == line_after && s->snes_next_line_clock == want_next_line);
+  free(snes);
+  free(image);
+
+  snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  s = &snes->state;
+  first_frame = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD - s->phase0;
+  s->halt = XKQ_HALT_STP;
+  CHECK(xkq_core_sys_run(s, first_frame - 1u) == XKQ_RUN_TARGET);
+  CHECK(s->snes_frame_id == 0u && s->snes_pending_frame == 0u);
+  CHECK(xkq_core_sys_run(s, first_frame) == XKQ_RUN_TARGET);
+  CHECK(s->clock == first_frame && s->snes_line == 0u && s->snes_vblank == 0u);
+  CHECK(s->snes_frame_id == 1u && s->snes_frame_clock == first_frame && s->snes_frame_time == first_frame);
+  CHECK(s->snes_field == 0u && s->snes_pending_frame == 1u);
+  CHECK(xkq_core_sys_run(s, first_frame + 1u) == XKQ_RUN_TARGET);
+  CHECK(s->snes_frame_id == 1u && s->snes_pending_frame == 0u);
+  printf("S0-BEAM event=wrap line=0 clock=%llu frame_id=%llu frame_time=%llu tie_order=line-vblank-frame\n",
+         (unsigned long long)s->snes_frame_clock, (unsigned long long)s->snes_frame_id,
+         (unsigned long long)s->snes_frame_time);
+  free(snes);
+  free(image);
+
+  snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  s = &snes->state;
+  {
+    uint32_t start_line = s->snes_line;
+    uint32_t lines = (224u + XKQ_SNES_LINES_PER_FIELD - start_line) % XKQ_SNES_LINES_PER_FIELD;
+    uint64_t vblank_event;
+    if (lines == 0u) lines = XKQ_SNES_LINES_PER_FIELD;
+    vblank_event = (uint64_t)XKQ_SNES_LINE_CLOCKS - (s->phase0 % XKQ_SNES_LINE_CLOCKS) +
+                   (uint64_t)(lines - 1u) * XKQ_SNES_LINE_CLOCKS;
+    s->halt = XKQ_HALT_STP;
+    if (vblank_event > first_frame) CHECK(xkq_core_sys_run(s, first_frame) == XKQ_RUN_TARGET);
+    CHECK(xkq_core_sys_run(s, vblank_event - 1u) == XKQ_RUN_TARGET);
+    CHECK(s->snes_vblank == 0u && s->snes_frame_id == (vblank_event > first_frame ? 1u : 0u));
+    CHECK(xkq_core_sys_run(s, vblank_event) == XKQ_RUN_TARGET);
+    CHECK(s->snes_line == 224u && s->snes_vblank == 1u);
+    CHECK(s->snes_frame_id == (vblank_event > first_frame ? 1u : 0u));
+    CHECK(xkq_core_sys_run(s, vblank_event + 1u) == XKQ_RUN_TARGET);
+    CHECK(s->snes_line == 224u && s->snes_vblank == 1u);
+    CHECK(s->snes_frame_id == (vblank_event > first_frame ? 1u : 0u));
+    printf("S0-BEAM event=vblank-start line=224 clock=%llu frame_id=%llu\n",
+           (unsigned long long)vblank_event, (unsigned long long)s->snes_frame_id);
+  }
+  free(snes);
+  free(image);
+}
+
+static uint32_t s0_state_u32(const uint8_t *state, uint32_t offset) {
+  return (uint32_t)state[offset] | ((uint32_t)state[offset + 1u] << 8) |
+         ((uint32_t)state[offset + 2u] << 16) | ((uint32_t)state[offset + 3u] << 24);
+}
+
+static uint64_t s0_state_u64(const uint8_t *state, uint32_t offset) {
+  uint32_t i;
+  uint64_t value = 0u;
+  for (i = 0u; i < 8u; i++) value |= (uint64_t)state[offset + i] << (8u * i);
+  return value;
+}
+
+static void case_s0_frame_duration(void) {
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  const uint64_t field_clocks = (uint64_t)1364u * 262u; /* hand-derived candidate, independent of core fields */
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint64_t first = field_clocks - s->phase0;
+  uint64_t second = first + field_clocks;
+  uint8_t *state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint32_t i;
+  CHECK(state != NULL && first > 1000u);
+  s->halt = XKQ_HALT_STP;
+  CHECK(xkq_core_sys_run(s, first + 100u) == XKQ_RUN_TARGET);
+  CHECK(s->clock == first && s->snes_frame_id == 1u && s->snes_frame_time == first);
+  CHECK(s->snes_frame_clock == first && s->snes_pending_frame == 1u);
+  CHECK(xkq_core_sys_write_state(s, state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(state[XKQ_SYS_STATE_BYTES] == 1u);
+  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 4u) == 0u);
+  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 12u) == 0u);
+  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 16u) == 0u);
+  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 20u) == XKQ_SNES_REGION_NTSC);
+  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 24u) == 1u);
+  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 28u) == first + XKQ_SNES_LINE_CLOCKS);
+  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 36u) == first);
+  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 44u) == first);
+  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 52u) == first);
+  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 60u) == 1u);
+  for (i = XKQ_SYS_STATE_BYTES + 68u; i < XKQ_SNES_STATE_BYTES; i++) CHECK(state[i] == 0u);
+  CHECK(xkq_core_sys_run(s, second + 100u) == XKQ_RUN_TARGET);
+  CHECK(s->clock == second && s->snes_frame_id == 2u && s->snes_frame_time == field_clocks);
+  CHECK(s->snes_frame_clock == second && s->snes_pending_frame == 1u);
+  CHECK(xkq_core_sys_run(s, second + 100u) == XKQ_RUN_TARGET);
+  CHECK(s->snes_frame_id == 2u && s->snes_pending_frame == 0u);
+  free(state);
+  free(snes);
+  free(image);
+}
+
+static void case_s0_frame_guest_modes(void) {
+  static const uint8_t opcodes[3] = {0x80u, 0xCBu, 0xDBu}; /* BRA -2, WAI, STP */
+  static const uint8_t operands[3] = {0xFEu, 0u, 0u};
+  static const uint32_t halts[3] = {XKQ_HALT_RUN, XKQ_HALT_WAI, XKQ_HALT_STP};
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  uint32_t i;
+  for (i = 0u; i < 3u; i++) {
+    uint8_t *image;
+    xkq_core_snes *snes = s0_new_program(seed, opcodes[i], operands[i], 0u, &image);
+    xkq_core_sys *s = &snes->state;
+    uint64_t boundary = (uint64_t)1364u * 262u - s->phase0;
+    CHECK(boundary > 1000u);
+    CHECK(xkq_core_sys_run(s, boundary + 100u) == XKQ_RUN_TARGET);
+    CHECK(s->snes_frame_id == 1u && s->snes_pending_frame == 1u && s->clock >= boundary);
+    CHECK(s->halt == halts[i]);
+    if (i == 2u) CHECK(s->clock == boundary);
+    else CHECK(s->clock - boundary <= (i == 1u ? 5u : 24u));
+    if (i == 0u) {
+      xkq_core_snes *reference = (xkq_core_snes *)malloc(sizeof(*reference));
+      uint8_t *actual_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+      uint8_t *reference_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+      uint64_t continuation_target = boundary + 1000u;
+      uint32_t steps = 0u;
+      CHECK(reference != NULL && actual_state != NULL && reference_state != NULL);
+      memcpy(reference, snes, sizeof(*reference));
+      /* The published frame clock is exact even when this atomic BRA ends a few clocks later. */
+      CHECK(s->snes_frame_clock == boundary && s->snes_frame_time == boundary);
+      CHECK(s->fault == XKQ_FAULT_NONE);
+      CHECK(xkq_core_sys_run(s, continuation_target) == XKQ_RUN_TARGET);
+      while (reference->state.clock < continuation_target && steps < 10000u) {
+        CHECK(xkq_core_cpu_step(&reference->state) != XKQ_STEP_FAULT);
+        steps += 1u;
+      }
+      CHECK(reference->state.clock >= continuation_target && steps < 10000u);
+      CHECK(reference->state.fault == XKQ_FAULT_NONE && s->fault == XKQ_FAULT_NONE);
+      CHECK(reference->state.clock == s->clock);
+      /* pending_frame is consumed per public run call, so compare at the same observation point. */
+      reference->state.snes_pending_frame = s->snes_pending_frame;
+      CHECK(xkq_core_sys_write_state(s, actual_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+      CHECK(xkq_core_sys_write_state(&reference->state, reference_state, XKQ_SNES_STATE_BYTES) ==
+            XKQ_SNES_STATE_BYTES);
+      CHECK(memcmp(actual_state, reference_state, XKQ_SNES_STATE_BYTES) == 0);
+      free(reference_state);
+      free(actual_state);
+      free(reference);
+    }
+    free(snes);
+    free(image);
+  }
+}
+
+static void case_s0_timeline_overflow(void) {
+  uint8_t *image;
+  uint32_t r;
+  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint8_t *before = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *after = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  CHECK(before != NULL && after != NULL);
+  CHECK(xkq_core_sys_write_state(s, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(xkq_core_sys_run(s, XKQ_RUN_TARGET_MAX + 1u) == XKQ_RUN_REFUSED);
+  CHECK(xkq_core_sys_write_state(s, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0 && s->fault == XKQ_FAULT_NONE);
+  s->halt = XKQ_HALT_STP;
+  s->snes_next_line_clock = UINT64_MAX - 8u;
+  CHECK(xkq_core_sys_run(s, 100u) == XKQ_RUN_FAULT);
+  CHECK(s->fault == XKQ_FAULT_TIME_RANGE && s->clock == 0u && s->snes_frame_id == 0u);
+  free(after);
+  free(before);
+  free(snes);
+  free(image);
+
+  snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  s = &snes->state;
+  s->clock = UINT64_MAX - 8u;
+  s->snes_line = 223u;
+  s->snes_next_line_clock = UINT64_MAX - 1u;
+  r = rd(s, 0x008000u, XKQ_PIN_VDA);
+  CHECK((r & XKQ_BUS_NOMEM) != 0u && s->fault == XKQ_FAULT_TIME_RANGE);
+  CHECK(s->clock == UINT64_MAX - 8u && s->accesses == 0u && s->snes_line == 223u);
+  CHECK(s->snes_next_line_clock == UINT64_MAX - 1u);
+  free(snes);
+  free(image);
+
+  snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  s = &snes->state;
+  s->clock = (uint64_t)1364u * 262u * 2u;
+  s->snes_line = 0u;
+  s->snes_next_line_clock = 1u;
+  r = rd(s, 0x008000u, XKQ_PIN_VDA);
+  CHECK((r & XKQ_BUS_NOMEM) != 0u && s->fault == XKQ_FAULT_TIME_RANGE);
+  CHECK(s->clock == (uint64_t)1364u * 262u * 2u && s->accesses == 0u && s->snes_frame_id == 0u);
   free(snes);
   free(image);
 }
@@ -3125,6 +3359,10 @@ static const case_entry g_cases[] = {
     {"s0.rom-boundaries", case_s0_rom_boundaries},
     {"s0.view-state", case_s0_view_state},
     {"s0.frame-boundary", case_s0_frame_boundary},
+    {"s0.event-threshold", case_s0_event_threshold},
+    {"s0.frame-duration", case_s0_frame_duration},
+    {"s0.frame-guest-modes", case_s0_frame_guest_modes},
+    {"s0.timeline-overflow", case_s0_timeline_overflow},
 };
 
 static int run_case(const char *name) {

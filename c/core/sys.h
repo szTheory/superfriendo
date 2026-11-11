@@ -104,7 +104,14 @@
 #define XKQ_FLAT_BYTES 16777216u
 #define XKQ_SNES_ROM_MIN_BYTES 32768u
 #define XKQ_SNES_ROM_MAX_BYTES 4194304u
-#define XKQ_SNES_STATE_EXTENSION_BYTES 4u
+#define XKQ_SNES_LINE_CLOCKS 1364u
+#define XKQ_SNES_LINES_PER_FIELD 262u
+#define XKQ_SNES_VISIBLE_WIDTH 256u
+#define XKQ_SNES_VISIBLE_HEIGHT 224u
+#define XKQ_SNES_FRAME_BYTES (XKQ_SNES_VISIBLE_WIDTH * XKQ_SNES_VISIBLE_HEIGHT * 2u)
+#define XKQ_SNES_EVENT_CATCHUP_MAX 262u
+#define XKQ_SNES_REGION_NTSC 1u
+#define XKQ_SNES_STATE_EXTENSION_BYTES (4u + (6u * 4u) + (5u * 8u) + XKQ_SNES_FRAME_BYTES)
 
 /* Bytes of the serialized CPU state (xkq_core_cpu_write_state): 14 little-endian u32 fields and 3 u64 fields. */
 #define XKQ_CPU_STATE_BYTES 80u
@@ -198,6 +205,19 @@ typedef struct xkq_core_sys {
   uint32_t snes_enabled; /* 1 only after a validated xkq_core_snes_power_on */
   uint32_t snes_reserved0; /* zero; avoids implicit padding before the aligned reserve */
   uint64_t snes_reserved; /* zero; retains the state and flat-tail alignment contract */
+  /* Candidate S0 beam and last completed output. Kept outside the legacy serialized prefix. */
+  uint64_t snes_next_line_clock; /* absolute next line boundary from power-on */
+  uint64_t snes_last_frame_clock; /* previous frame boundary; zero before the first one */
+  uint64_t snes_frame_clock; /* absolute master clock of the most recently completed frame */
+  uint64_t snes_frame_time; /* actual clocks between the previous and current frame boundaries */
+  uint64_t snes_frame_id; /* monotonically increasing completed-frame count */
+  uint32_t snes_line; /* candidate beam line, 0..261 */
+  uint32_t snes_horizontal; /* candidate master-clock offset within line, 0..1363 */
+  uint32_t snes_vblank; /* 1 from line 224 through line 261 */
+  uint32_t snes_field; /* 0: candidate non-interlaced field */
+  uint32_t snes_region; /* XKQ_SNES_REGION_NTSC: candidate region */
+  uint32_t snes_pending_frame; /* a new completed frame is available since the last run call */
+  uint8_t snes_framebuffer[XKQ_SNES_FRAME_BYTES]; /* frozen little-endian 15-bit forced-blank pixels */
   xkq_core_trace trace[XKQ_TRACE_RECORDS];
   uint8_t wram[XKQ_WRAM_BYTES];
 } xkq_core_sys;
