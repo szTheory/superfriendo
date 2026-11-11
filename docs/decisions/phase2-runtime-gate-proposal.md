@@ -1,15 +1,14 @@
 # Phase 2 runtime gate proposal
 
-status=not-adopted
-owner_decision=none-received; original-idle-gate-passed
+status=approved-fallback-not-used
+owner_decision=Use loaded validation; defer idle target (Recommended)
 
 ## Concrete choice
 
 The CPU, hash regressions, complete pinned vector set and wide seed sweep passed.
 The original formal idle gate has also since passed: the required lane completed
 in 127.01 seconds, with all 36 checks and controls passing, automatically
-classified idle at load1 8.37 on 18 CPUs. The remaining authorized final clean-tree
-gate is pending.
+classified idle at load1 8.37 on 18 CPUs. The final clean-tree gate also passed; the original Phase 2 gates are fulfilled.
 
 Proposed change (not adopted): close Phase 2 only after fresh required validation passes all
 checks and controls under the existing automatically selected ceiling (150 seconds
@@ -43,6 +42,4 @@ Alternative: keep the original idle prerequisite and continue waiting for a
 naturally qualifying formal-load window. This needs no new permission, but it can
 keep Phase 2 blocked on a shared host indefinitely.
 
-The owner was asked to choose but did not respond. The original idle criterion
-passed, so this proposed relaxation was not adopted and is not needed for Plan
-02-11. It does not change the project's runtime policy or later-phase gates.
+The owner selected `Use loaded validation; defer idle target (Recommended)` after the original idle measurement and final clean-tree gate had already passed. The fallback is authorized but unused: no idle result remains unproven or deferred, no extra run is needed, and the original Phase 2 exit criteria remain satisfied. No later-phase gate changed.

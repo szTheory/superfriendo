@@ -1,126 +1,130 @@
 ---
 phase: "02"
 slug: 65c816-cpu-and-bus-contract
-# status lifecycle: draft (seeded by plan-phase) → validated (set by validate-phase §6)
-status: draft
-nyquist_compliant: false
-wave_0_complete: false
+status: validated
+nyquist_compliant: true
+wave_0_complete: true
 created: "2026-11-10"
+updated: "2026-11-11"
 ---
 
-# Phase 02 — Validation Strategy
+# Phase 02 — Validation Strategy and Results
 
-> Per-phase validation contract for feedback sampling during execution.
-> Source: `02-RESEARCH.md` § Validation Architecture (copied below), reconciled with `02-CONTEXT.md` D-33.
+This map reconciles the Phase 02 plan requirements with the implemented tests and the archived final runs. It is a coverage audit, not a claim of hardware accuracy or a phase-completion record.
 
----
+## Validation architecture
 
-## Validation Architecture
+| Property | Current contract |
+|----------|------------------|
+| Test runner | `scripts/check.sh` reads `checks/inventory.tsv`; each required row has a negative control. Host tests are `xkq-core-tests` and `xkq-cpu-vectors`, built through `scripts/lib/coretests.sh`. |
+| Case inventory | `checks/core-tests.expected` exactly lists the 110 core cases. `checks/core-tests.sh` compares it with executed case IDs and rejects skipped/not-run/disabled output. |
+| Required gate | `CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash scripts/check.sh --lane required --require-clean` |
+| Scheduled gate | `/bin/bash scripts/check.sh --lane scheduled` |
+| Focused row commands | `/bin/bash checks/<row-id>.sh`; the exact command for each row is in `checks/inventory.tsv`. |
+| Retained evidence | `build/check/20261111T005608Z-80249/` and `build/check-scheduled-final-refresh/20261110T233603Z-44472/`, plus `build/full-set/` and the Phase 02 summaries. |
 
-### Test Framework
-| Property | Value |
-|----------|-------|
-| Framework | Project check runner `scripts/check.sh` (inventory rows, each with a negative control) + host C test executables `xkq-core-tests`, `xkq-cpu-vectors` built by `scripts/lib/coretests.sh` (CMake `XKQ_BUILD_TESTS=ON`, sanitized, never installed) |
-| Config | `checks/inventory.tsv` (columns: id, lane, rung, command, timeout, control command, control token, failure caught) and append-only `checks/inventory.ids` |
-| Quick run | `/bin/bash checks/<row-id>.sh` (the row owned by the task) plus `/bin/bash checks/core-purity.sh && /bin/bash checks/wasm-core-object.sh` after any C change |
-| Full suite | `scripts/check.sh` (required lane); `scripts/check.sh --lane scheduled` for the three scheduled rows; milestone evidence `scripts/check.sh --require-clean` on a clean tree |
+No checks or builds were launched for this audit. Conclusions below come from the recorded run artifacts and inspection of the actual test registrations, implementation seams, inventory, and check scripts.
 
-### Phase Requirements -> Test Map
-| Req | Behavior | Check id(s) (D-33) | Type | Command | Exists |
-|-----|----------|--------------------|------|---------|--------|
-| CPU-01 | opcode/mode tables self-consistent and reproducible | `cpu-optable`, `cpu-tables-repro` | static + control | `bash checks/cpu-optable.sh`, `bash checks/cpu-tables-repro.sh` | Wave 0 |
-| CPU-01 | per-access cost accounting (6/8 clock-delta per vector; access shape equals recipes) | `core-tests` (`cpu.recipe-shape`, `bus.cost-*`), `cpu-vectors-sample` | unit + vectors | `bash checks/core-tests.sh` | Wave 0 |
-| CPU-01 | semantics vs original oracles, hand-derived (RESET, NMI/IRQ/BRK/COP entry, WAI wake, STP, XCE/REP/SEP, MVN edge, decimal, DP/stack wrap) | `cpu-mini-vectors`, `core-tests` (`cpu.hand-*`) | unit | `bash checks/cpu-vectors.sh --set mini` | Wave 0 |
-| CPU-01/02 | pinned sample passes; ratchet: listed opcodes pass, unlisted fail `fault=1`, final = all 256 | `cpu-vectors-sample` (L1) | vectors | `bash checks/cpu-vectors.sh --set sample` | Wave 0 (after G3) |
-| CPU-02 | negative controls fire exactly once on the right field; no-op mutant surviving is reported | `cpu-vectors-controls`, `core-mutants` | control | `bash checks/cpu-vectors-controls.sh`, `bash checks/core-mutants.sh` | Wave 0 |
-| CPU-01/02 | full set `ran=5080400`, pin intact | `cpu-vectors-full`, `ssts65816-upstream-pin` (scheduled, L1) | scheduled | `bash checks/cpu-vectors.sh --set full` (first local run and capped CPU fix loop in 02-16; exactly one aggregate `^ran=` line per log, per-file lines prefixed `file=`); `scripts/check.sh --lane scheduled` (recorded run in 02-11) | Wave 0 |
-| CPU-03 | hold cases A/B/C, injector between two accesses of one instruction, hold changes no latch/value | `core-tests` (`bus.hold-A/B/C`, `sched.inject`), `core-mutants` (`ignore-hold`, `hold-changes-latch`) | unit + mutant | `bash checks/core-tests.sh` | Wave 0 |
-| COR-04 | golden streams, region coupling, sweep, no stored seed, no entropy/clock/rdrand | `power-on-golden`, `seed-sweep`, `core-purity-mutations` (`seed-stored`, `entropy-call`, `clock-call`, `rdrand`, `date-time-macro`), `core-tests` (`power.poison-fill`), scheduled `seed-sweep-wide` | golden + control | `bash checks/power-on-golden.sh`, `bash checks/seed-sweep.sh` | Wave 0 |
-| COR-04 | run record carries seed/policy (and `sync_policy`, `cpu_vectors.full`); override rejected in required record | `identity-validate` (extended) | record | `bash checks/identity-validate.sh` | exists, extend |
-| COR-06 | pack invariant on every read (checking helper `rd()`, `coretest.unchecked-read`, `bus.checked-read-fires`), unmapped read, latch owners, driven mask fail-closed, speed oracle | `core-tests` (`bus.pack-invariant`, `bus.unmapped-read`, `bus.unmapped-table`, `bus.latch-owners`, `bus.speed-oracle`, `debug.hooks-off`), `core-mutants` | unit + mutant | `bash checks/core-tests.sh` | Wave 0 |
-| COR-07 | ADR 0003 sections present (incl. `EFFECT_OFFSET`); P1-P3 x LAZY/EAGER_ACCESS x chunks {whole,1,7,1364} equal; sync policy printed in run lines; time guard 2^62; skip-pre-write-sync mutant diverges | `scheduler-adr`, `core-tests` (`sched.equiv-*`, `sched.time-guard`), `core-mutants` | doc + unit | `bash checks/scheduler-adr.sh` | Wave 0 |
-| FIX-03 | ledger rows + bound decision file; tp-approved/missing/declined/sha-mismatch | `check-ledger`, `check-rights`, `rights-detectors` (extended), `ssts65816-upstream-pin` | static | `bash checks/rights-detectors.sh` | exists, extend |
+## Final evidence
 
-### Sampling Rate
-- **Per task commit:** the owning row's quick command, `core-purity`, `wasm-core-object`, and (when `checks/`, `scripts/` change) `bash32-compat`, `inventory-lint`.
-- **Per wave merge:** `scripts/lane-budget.sh --plan <id>` (runs `scripts/check.sh --lane required` timed and enforces the plan's ceiling in `checks/lane-budget.tsv`, ending at 150 s idle, 240 s loaded); duration recorded in `docs/checks.md`.
-- **Phase gate:** one scheduled full-set run (`ran=5080400`, pin, duration, `CHECK RESULT:` line) copied by command from its logs into `02-SCHEDULED-EVIDENCE.md` and committed; then `scripts/check.sh --require-clean` green as the last step; `/gsd-verify-work` (which writes `02-VERIFICATION.md`).
+- Runtime source containing all four review fixes is committed at `c60caf9`; runtime code did not change after that commit. The final required clean-tree run began at `e30ed59`. Current closeout commit `287e1c3` changes planning files only.
+- Final required gate `20261111T005608Z-80249` passed **36/36 required rows and 36/36 controls** at a clean tree. `results.tsv` records every required row as `PASS`; individual logs include the expected failing control signals. The lane ran at CMake parallel level 4.
+- The original idle limit was met: run `20261111T004905Z-49187` passed 36/36 rows and controls in **127.01 s**, automatically classified `mode=idle`, `load1=8.37`, `ncpu=18`, against the unchanged **150 s** ceiling. The loaded measurement also passed at **188.93/240 s**. No idle deferral was needed or applied.
+- Scheduled milestone run `20261110T233603Z-44472` passed four rows and three controls in **664.90 s**. The pinned full set reported `ran=5080400 pass=5080400 fail=0 ratchet=0 waived=0 skipped=0`; the wide seed sweep reported **4,097 runs** (4,096 generated seeds plus the canonical baseline). This scheduled run is milestone evidence and is not cited as claim evidence.
+- Local full-set plan evidence is recorded in `build/full-set/` and `docs/checks.md`: run 1 found 37 mismatches in `ab.e.json`; the hand-derived `cpu.hand-regress-ab-plb-page` regression and CPU-only fix followed; run 2/final passed all 5,080,400 vectors with zero failures and no waivers. This was the bounded 02-16 fix sequence, not a continuing failure.
 
-### Wave 0 Gaps
-- [ ] `tests/core/` scaffold, `scripts/lib/coretests.sh` (idempotent, stamp = tree hash), `XKQ_BUILD_TESTS` option. (planned: 02-01 Task 1)
-- [ ] **A required-case inventory for `core-tests`**, for example `checks/core-tests.expected` compared exactly with the binary's printed case ids (fail on missing/renamed/skipped), mirroring `checks/tests.expected` for the consumer. D-17/D-33 name case ids but no expected-list file; add it so "tests silently stop running" is covered (project rule). (planned: 02-01 Task 1, `checks/core-tests.expected`, control `coretest.inventory`)
-- [ ] ADR 0002 has no parsing row (only 0003 has `scheduler-adr`); either extend that row to both ADRs or accept that 0002 is review-only and say so in `docs/checks.md`. (chosen: extend; 02-05 Task 3 parses both ADRs, with a plant per ADR in the control; ADR 0002 itself is written by 02-15 Task 2)
-- [ ] `checks/mutants.tsv` with the `none` mutant; `checks/cpu-implemented.txt`; `fixtures/cpu/mini-vectors.jsonl`; golden/sweep fixtures with ledger rows; inventory.ids appends; control scripts per row. (planned: 02-15 T1, 02-04 T1-T2, 02-02 T1, 02-13 T1, 02-11 T2)
-- [ ] Hand-derived DP-wrap edge cases (fact 6) and E-mode RMW cases in the mini set so they exist before the sample arrives. (planned: 02-04 Task 2, vectors 9011-9018)
+## Requirements coverage
 
+| Requirement | Observable behavior and actual evidence | Result |
+|-------------|------------------------------------------|--------|
+| CPU-01 | `cpu-optable`, `cpu-tables-repro`, `cpu-mini-vectors`, `cpu-vectors-sample`, and `core-tests`. The CPU vector comparator checks each bus cycle and requires flat-mode clock delta `6 × null-value cycles + 8 × valued cycles`; the 24 hand-derived mini vectors pass, the pinned 3,060-test sample passes with all 256 opcodes implemented, and the scheduled full set passes 5,080,400 vectors. `core-tests` includes `cpu.recipe-shape` and the hand-derived edge cases. | Covered |
+| CPU-02 | `cpu-vectors-controls` detects **11 live-file variants and 9 malformed-input cases**; `core-mutants` detects the 14 declared behavioral mutants while its `none` control correctly survives. `claims/cpu-65816-001.claim` and `claim-check` retain the flat 16 MB instruction-semantics scope and state that SNES timing/open-bus behavior is not established. | Covered |
+| CPU-03 | `core-tests` covers `bus.hold-basic`, `bus.hold-monotone`, `bus.hold-no-latch-effect`, `bus.stall-width`, `sched.stall-baseline`, `sched.stall-a/b/c`, `sched.inject-mid-instruction`, `sched.hold-during-wai`, and refusal boundaries. `core-mutants` detects `bus-ignore-hold` and `bus-hold-changes-latch`. No coprocessor is implemented. | Covered |
+| COR-04 | `power-on-golden` compares all golden rows; `core-tests` covers `power.ref-crosscheck`, seed repeatability/difference, region coupling and poison fill. `seed-sweep` checks 16 seeds plus four canonical fill overrides (20 runs) and its planted uninitialized-read control fails. `core-purity-mutations` detects entropy, clock, `rdrand`, date/time macro, and stored-seed plants. Scheduled `seed-sweep-wide` covers 4,096 generated seeds plus canonical. | Covered |
+| COR-06 | Every test-side bus read goes through `rd()`, which checks the packed read invariant. `bus.pack-invariant` exercises 4,096 deterministic reads; actual registered cases also cover `bus.checked-read-fires`, `bus.unmapped-read`, `bus.unmapped-table`, `bus.latch-owners`, `bus.merge`, `bus.speed-oracle`, `bus.memsel`, `bus.peek-no-effect`, trace, flat-mode and hold behavior. `core-mutants` checks bus mutations against the declared cases. | Covered |
+| COR-07 | `scheduler-adr` validates ADR 0002 and 0003, required ordered sections, all 18 sync points, known case IDs, and `EFFECT_OFFSET`; its four planted document defects are detected. `sched.equiv-p1/p2/p3` compare state and trace across two sync policies and four chunk sizes (24 matching run records); `sched.time-guard` and the `sched-skip-pre-write-sync` mutant cover the time and ordering contracts. | Covered |
+| FIX-03 | `docs/decisions/G3-ssts65816.md` records the owner’s approval and exact pin `307c63f5673c8c6b861c52f71ddb89212a227480`; the sample and manifest are bound to their exact hashes. `check-ledger`, `check-rights`, `rights-detectors`, and scheduled `ssts65816-upstream-pin` passed. The G3 precondition passed during plan execution. | Covered for this approved fixture |
 
----
+## Wave 0 gaps reconciled
 
-## Per-Task Verification Map
+All five gaps seeded in the original Wave 0 draft are closed by committed infrastructure and checked artifacts:
 
-Populated by the planner from the final PLAN.md task list. Every check row also runs inside `scripts/check.sh` (required lane) unless its lane says otherwise; each row's control is part of the same inventory row.
+1. The test scaffold and idempotent host-test build exist; purity, facade-import and non-host-object rows protect the core/test boundary.
+2. The exact `checks/core-tests.expected` inventory is checked, and `coretest.inventory` is the meaningful extra-case negative control.
+3. `scheduler-adr` checks both ADR 0002 and ADR 0003; controls plant missing sections, sync points, an unknown case and a missing `EFFECT_OFFSET`.
+4. Mutant, opcode-ratchet, fixture ledger, golden data, vector controls and inventory rows are committed and exercised by their required/scheduled checks.
+5. The mini-vector set and hand-derived cases include DP pointer page-wrap and emulation-mode RMW behavior (`cpu.hand-dp-wrap-ind`, related wrap cases, and `cpu.hand-rmw-e1-dummy-write`).
 
-Execution order is by wave (one plan per wave): 02-01 (1), 02-15 (2), 02-02 (3), 02-14 (4), 02-03 (5), 02-04 (6), 02-06 (7), 02-12 (8), 02-13 (9), 02-07 (10), 02-05 (11), 02-08 (12), 02-09 (13), 02-10 (14), 02-16 (15), 02-11 (16). Plan numbers keep the 02-CONTEXT.md references (02-06 = G3 intake, 02-11 = close). Splits made to keep plans under the review-size cap: 02-15 (`core-mutants` row and ADR 0002) out of 02-01; 02-14 (run record, identity keys and validation, purity plants) out of 02-02; 02-12 (reset sequence and flag/REP/SEP/XCE opcodes) out of 02-04, with 02-13 (controls row, CPU mutants, recipe-shape oracle) split in turn out of 02-12; 02-05 runs after 02-07 because its probe program needs CPU loads and stores; 02-16 (first local full-set run and CPU fixes, fix authority limited to `cpu_special.inc`, `cpu_exec.inc`, `cpu_modes.inc` and proven table corrections, stop-and-report for `bus.inc`, `sys.h`, `sys.c`, `power_on.inc`, `sched.inc`) out of 02-10 in plan-check iteration 2, so 02-11 depends on 02-16 and stays the recording step. 02-06 was reviewed for a split and accepted unsplit. 02-13 depends explicitly on 02-06 because its sample variants and sample mutant suite read the vendored sample. Every plan's last task runs `scripts/lane-budget.sh --plan <id>`, which runs the required lane timed and compares it with the plan's ceiling in `checks/lane-budget.tsv` (ending at 150 s idle / 240 s loaded); a single `over` verdict is re-measured once at idle; one that survives is fixed without removing a control or the plan stops and reports. The gate itself is proven by 02-01 Task 3 self-tests: `--ceiling-s 1` exits 1 with `verdict=over`, an unparsed `real` or load average exits 2 with `BUDGET-ERROR:`. The duration is logged in `docs/checks.md`.
+## Per-task verification map
 
-| Task ID | Plan | Wave | Requirement | Test Type | Automated Command | Control / failure signal | File Exists | Status |
-|---------|------|------|-------------|-----------|-------------------|--------------------------|-------------|--------|
-| 02-01-T1 | 02-01 | 1 | COR-06 | tracer (unit) | `bash checks/core-tests.sh` (+ core-purity, wasm-core-object, facade-imports) | `--control` -> `coretest.inventory`; plants -> `coretest.core-recompiled`, `coretest.unchecked-read` | Wave 0 (new) | ⬜ pending |
-| 02-01-T2 | 02-01 | 1 | COR-06, CPU-03 | unit (hand-derived) | `bash checks/core-tests.sh` (21 bus/sys cases incl. `bus.checked-read-fires`, tests/bus/unmapped.expect; every read through `rd()`) | `FAIL-REASON: coretest.bus.*`, `pack-invariant` | Wave 0 (new) | ⬜ pending |
-| 02-01-T3 | 02-01 | 1 | COR-06 | purity + budget | `bash checks/core-purity-mutations.sh`; `bash scripts/lane-budget.sh --plan 02-01` (27/27); self-tests `--from-log ... --ceiling-s 1` (exit 1) and `--from-log` / `--uptime-from` with unparsed values (exit 2) | plants fn-table, cross-file-call detected; `verdict=over`; `BUDGET-ERROR: real unparsed`, `BUDGET-ERROR: load1 unparsed` | Wave 0 (new) | ⬜ pending |
-| 02-15-T1 | 02-15 | 2 | COR-06, CPU-03 | tracer (mutant) | `bash checks/core-mutants.sh` | `--control` -> `mutants.survived`; `mutants.mismatch`, `mutants.not-applied` | Wave 0 (new) | ⬜ pending |
-| 02-15-T2 | 02-15 | 2 | COR-06 | doc + budget | `bash checks/claim-lint.sh`; `bash scripts/lane-budget.sh --plan 02-15` (28/28) | claim-lint finding; `verdict=over` | Wave 0 (new) | ⬜ pending |
-| 02-02-T1 | 02-02 | 3 | COR-04 | tracer (golden) | `bash checks/power-on-golden.sh` | `--control` -> `poweron.stream-changed` | Wave 0 (new) | ⬜ pending |
-| 02-02-T2 | 02-02 | 3 | COR-04 | unit + mutant + budget | `bash checks/core-tests.sh` (power.*); `bash checks/core-mutants.sh`; `bash scripts/lane-budget.sh --plan 02-02` (29/29) | `poweron-skip-wram-byte` detected; `verdict=over` | Wave 0 (new) | ⬜ pending |
-| 02-14-T1 | 02-14 | 4 | COR-04 | tracer (record) | `bash checks/identity-validate.sh --control`; `bash checks/identity-determinism.sh`; required lane (run-identity.txt `core.seed=`) | `identity.override-in-record`, `identity.seed-source` plants; `identity.plant-undetected` | exists, extend | ⬜ pending |
-| 02-14-T2 | 02-14 | 4 | COR-04 | purity + budget | `bash checks/core-purity-mutations.sh`; `bash scripts/lane-budget.sh --plan 02-14` (29/29) | 5 purity plants detected; `verdict=over` | exists, extend | ⬜ pending |
-| 02-03-T1 | 02-03 | 5 | CPU-01 | tracer (repro) | `bash checks/cpu-tables-repro.sh`; `bash checks/core-tests.sh` (cpu.opinfo-matches-tsv) | `--control` -> `cpu-tables.nonrepro` | Wave 0 (new) | ⬜ pending |
-| 02-03-T2 | 02-03 | 5 | CPU-01 | static | `bash checks/cpu-optable.sh` | `--control` -> `optable.inconsistent` (4 plants) | Wave 0 (new) | ⬜ pending |
-| 02-03-T3 | 02-03 | 5 | CPU-01 | doc + budget | `bash checks/claim-lint.sh`; `bash scripts/lane-budget.sh --plan 02-03` (31/31) | claim-lint finding; `verdict=over` | Wave 0 (new) | ⬜ pending |
-| 02-04-T1 | 02-04 | 6 | CPU-01, CPU-02 | tracer (vectors) | `bash checks/cpu-vectors.sh --set mini` (boundary appends `pins_emx` to the trace pin byte in `bus.inc`) | `--control` -> `cpu.vector-mismatch` | Wave 0 (new) | ⬜ pending |
-| 02-04-T2 | 02-04 | 6 | CPU-01 | vectors (original) | `bash checks/cpu-vectors.sh --set mini` (`ran=24 pass=4 ratchet=20`) | `cpu.ratchet`, `cpu.vector-count` | Wave 0 (new) | ⬜ pending |
-| 02-04-T3 | 02-04 | 6 | CPU-01 | unit + budget | `bash checks/core-tests.sh` (cpu.*, extended `bus.trace-record` pin byte incl. E/M/X bits); `bash checks/core-mutants.sh` (sets re-derived by hand); `bash scripts/lane-budget.sh --plan 02-04` (32/32) | `FAIL-REASON: coretest.cpu.*`, `coretest.bus.trace-record`; `mutants.mismatch`; `verdict=over` | Wave 0 (new) | ⬜ pending |
-| 02-06-T1 | 02-06 | 7 | FIX-03 | precondition (hard stop) | `bash scripts/g3-precondition.sh` (G3 lines + D-23 reply) | `PRECONDITION FAILED:` -> plan halts | Wave 0 (new) | ⬜ pending |
-| 02-06-T2 | 02-06 | 7 | FIX-03, CPU-01, CPU-02 | tracer (L1 vectors) | `bash checks/cpu-vectors.sh --set sample`; `bash checks/check-ledger.sh`; `scripts/ssts65816-fetch.sh --check-archive` on planted tarballs | `--control` -> `cpu.vector-mismatch`; unbound row -> `ledger.third-party-unapproved`; `FETCH REFUSED: non-regular` | Wave 0 (new) | ⬜ pending |
-| 02-06-T3 | 02-06 | 7 | FIX-03, CPU-01 | detectors + scheduled + budget | `bash checks/rights-detectors.sh`; `bash checks/ssts65816-upstream-pin.sh`; `bash checks/identity-validate.sh --control`; `bash scripts/lane-budget.sh --plan 02-06` (33/33) | tp-decision-* negatives; `--control` -> `ssts.pin-drift`; full `--control` -> `cpu.vector-mismatch`; `identity.vectors-full` plant | exists, extend | ⬜ pending |
-| 02-12-T1 | 02-12 | 8 | CPU-01 | tracer (vectors) | `bash checks/cpu-vectors.sh --set sample` (`pass=144 ratchet=2916`); core-tests reset cases, amended `debug.hooks-off` | `cpu.vector-mismatch`, `coretest.cpu.hand-*` | Wave 0 (new) | ⬜ pending |
-| 02-12-T2 | 02-12 | 8 | CPU-01 | mutant upkeep + budget | `bash checks/core-mutants.sh`; `bash scripts/lane-budget.sh --plan 02-12` (33/33) | `mutants.mismatch`; `verdict=over` | Wave 0 (new) | ⬜ pending |
-| 02-13-T1 | 02-13 | 9 | CPU-02 | tracer (control) | `bash checks/cpu-vectors-controls.sh` | `--control` -> `cpuctl.no-failure`; `cpuctl.variant` | Wave 0 (new) | ⬜ pending |
-| 02-13-T2 | 02-13 | 9 | CPU-02, CPU-01 | mutant + oracle + budget | `bash checks/core-mutants.sh` (mini, sample suites); core-tests cpu.recipe-shape; `bash scripts/lane-budget.sh --plan 02-13` (34/34) | `mutants.survived`, `mutants.mismatch`; `verdict=over` | Wave 0 (new) | ⬜ pending |
-| 02-07-T1 | 02-07 | 10 | CPU-01 | tracer (vectors) | `bash checks/cpu-vectors.sh --set sample` (`pass=948 ratchet=2112`) | `cpu.vector-mismatch`, `cpu.ratchet` | Wave 0 (new) | ⬜ pending |
-| 02-07-T2 | 02-07 | 10 | CPU-01 | unit (hand-derived) | `bash checks/core-tests.sh` (cpu.hand-dp-*, bus.cpu-open-bus-lda) | `FAIL-REASON: coretest.*` | Wave 0 (new) | ⬜ pending |
-| 02-07-T3 | 02-07 | 10 | CPU-01 | mutant + upkeep + budget | `bash checks/core-mutants.sh` (cpu-abs-operand-order; all core= sets re-derived); `bash scripts/lane-budget.sh --plan 02-07` (34/34) | `mutants.survived`, `mutants.mismatch`; `verdict=over` | Wave 0 (new) | ⬜ pending |
-| 02-05-T1 | 02-05 | 11 | CPU-03, COR-07 | tracer (stall) | `bash checks/core-tests.sh` (sched.stall-a/b/c, inject, wai, stp) | `FAIL-REASON: coretest.sched.*` (42/142/92/42/52 clocks) | Wave 0 (new) | ⬜ pending |
-| 02-05-T2 | 02-05 | 11 | COR-07 | unit + mutant | `bash checks/core-tests.sh` (sched.equiv-p1..p3 with `RUN ... sync_policy=` lines, time-guard; `record` prints `sync_policy=`); `bash checks/core-mutants.sh` | `sched-skip-pre-write-sync` detected | Wave 0 (new) | ⬜ pending |
-| 02-05-T3 | 02-05 | 11 | COR-07 | doc structure + budget | `bash checks/scheduler-adr.sh` (ADR 0002 + 0003, `EFFECT_OFFSET`); `bash scripts/lane-budget.sh --plan 02-05` (35/35) | `--control` -> `adr.section-missing` (4 plants); `adr.case-unknown`, `adr.effect-offset` | Wave 0 (new) | ⬜ pending |
-| 02-08-T1 | 02-08 | 12 | CPU-01 | tracer (vectors) | `bash checks/cpu-vectors.sh --set sample` | `cpu.vector-mismatch`, `cpu.ratchet` | Wave 0 (new) | ⬜ pending |
-| 02-08-T2 | 02-08 | 12 | CPU-01 | vectors + unit | `bash checks/cpu-vectors.sh --set sample` (`pass=2568 ratchet=492`); core-tests decimal/RMW cases | `coretest.cpu.hand-*` | Wave 0 (new) | ⬜ pending |
-| 02-08-T3 | 02-08 | 12 | CPU-01 | mutant upkeep + budget | `bash checks/core-mutants.sh`; `bash scripts/lane-budget.sh --plan 02-08` (35/35) | `mutants.mismatch`; `verdict=over` | Wave 0 (new) | ⬜ pending |
-| 02-09-T1 | 02-09 | 13 | CPU-01 | tracer (vectors) | `bash checks/cpu-vectors.sh --set sample` (`pass=3012 ratchet=48`) | `cpu.vector-mismatch` | Wave 0 (new) | ⬜ pending |
-| 02-09-T2 | 02-09 | 13 | CPU-01 | unit (hand-derived) | `bash checks/core-tests.sh` (stack, branch, pointer-bank cases) | `coretest.cpu.hand-*` | Wave 0 (new) | ⬜ pending |
-| 02-09-T3 | 02-09 | 13 | CPU-01 | mutant upkeep + budget | `bash checks/core-mutants.sh`; `bash scripts/lane-budget.sh --plan 02-09` (35/35) | `mutants.mismatch`; `verdict=over` | Wave 0 (new) | ⬜ pending |
-| 02-10-T1 | 02-10 | 14 | CPU-01 | tracer (vectors) | `bash checks/cpu-vectors.sh --set sample` (`pass=3060 ratchet=0`); `bash checks/core-tests.sh` (`cpu.fault-sticky` replaces `cpu.unimplemented-fault`) | `cpu.ratchet incomplete` on a shrunk ratchet copy; `coretest.inventory` | Wave 0 (new) | ⬜ pending |
-| 02-10-T2 | 02-10 | 14 | CPU-01, COR-07 | unit (hand-derived) | `bash checks/core-tests.sh` (interrupt entry, wake, MVN, recipe-shape all 256); `bash checks/scheduler-adr.sh` | `coretest.cpu.hand-*`, `adr.case-unknown` | Wave 0 (new) | ⬜ pending |
-| 02-10-T3 | 02-10 | 14 | CPU-01, CPU-02 | control + mutant upkeep + budget | `bash checks/cpu-vectors-controls.sh`; `bash checks/core-mutants.sh`; `bash scripts/lane-budget.sh --plan 02-10` (35/35) | `cpuctl.variant`, `mutants.mismatch`; `verdict=over` | Wave 0 (new) | ⬜ pending |
-| 02-16-T1 | 02-16 | 15 | CPU-01 | tracer (full set, local) | `bash checks/cpu-vectors.sh --set full` into `build/full-set/run-1.log` (exactly one `^ran=` line, `ran=5080400`); `full-1` row in docs/checks.md | exit 2 naming the fetch command if the cache is absent; `ssts.count`; zero or several `^ran=` lines | Wave 0 (new) | ⬜ pending |
-| 02-16-T2 | 02-16 | 15 | CPU-01, CPU-02 | capped CPU fix loop | per round: sample, mini, `core-tests`, `core-mutants`, `power-on-golden`, `core-purity`, `wasm-core-object`, full set; final `build/full-set/final.log` `ran=5080400 ... fail=0`, `exit=0`; `git diff --quiet <base> HEAD` over `bus.inc sys.h sys.c power_on.inc sched.inc` | `cpu.vector-mismatch`, `coretest.cpu.hand-regress-*`, `mutants.mismatch`; contract file changed; cap (4 runs, 12 fixes) reached -> stop report | Wave 0 (new) | ⬜ pending |
-| 02-16-T3 | 02-16 | 15 | CPU-01, CPU-02 | control + mutant upkeep + budget | `bash checks/cpu-vectors-controls.sh`; `bash checks/core-mutants.sh`; `bash scripts/lane-budget.sh --plan 02-16` (35/35) | `cpuctl.variant`, `mutants.mismatch`; `verdict=over` | Wave 0 (new) | ⬜ pending |
-| 02-11-T1 | 02-11 | 16 | CPU-02 | tracer (claim) | `bash scripts/item-b-precondition.sh`; required lane (claim-check with sweep cases); `bash checks/check-names.sh` | `PRECONDITION FAILED:`; `claim.profile-unconfirmed` sweep cases; claim-check `--control` -> `claim.evidence-not-passed` | exists, extend | ⬜ pending |
-| 02-11-T2 | 02-11 | 16 | COR-04, COR-07 | sweep + claims | `bash checks/seed-sweep.sh` (`SWEEP ... sync_policy=lazy`); `XKQ_SWEEP_N=64 bash checks/seed-sweep.sh --wide`; required lane (36/36); `DEV2-03 ack=autonomous-default` line for the RUNGS.md L0 row | `--control` -> `sweep.seed-dependent`; `sweep.collision` | Wave 0 (new) | ⬜ pending |
-| 02-11-T3 | 02-11 | 16 | CPU-01, CPU-02 | scheduled evidence + budget + clean gate | `scripts/check.sh --lane scheduled --out build/check-scheduled` (log-copied into `02-SCHEDULED-EVIDENCE.md`, committed; exactly one `^ran=` line); untracked GSD state such as `.planning/state.json` committed and other unrelated paths moved out before the clean gate (tree-hash counts every untracked path); `bash scripts/lane-budget.sh --plan 02-11 --mode idle`, then `--mode loaded`; then `scripts/check.sh --require-clean` last | `ran=5080400` absent; result line not byte-identical to the log; `verdict=over`; `REQUIRE-CLEAN: worktree dirty` | exists | ⬜ pending |
+The 16 plans declare **43 tasks**. Each task is mapped below to the final behavioral check, artifact or bounded-fix outcome that verifies its acceptance. Final required and scheduled row results are archived under the run IDs above; plan-local lane measurements and task commit evidence remain in the corresponding `02-NN-SUMMARY.md` files.
 
----
+| Task ID | Requirement | Actual evidence and outcome |
+|---------|-------------|----------------------------|
+| 02-01-T1 | COR-06 | `core-tests` exact case-list and build-boundary checks pass; `coretest.inventory` control detects an extra case. `core-purity`, `facade-imports`, `wasm-core-object`, and `check-names` pass in the final required lane. |
+| 02-01-T2 | COR-06, CPU-03 | `core-tests` passes the actual `bus.*`, `sys.*`, `bus.hold-*`, and `tests/bus/unmapped.expect` behaviors; the checked-read helper applies the pack assertion to each read. |
+| 02-01-T3 | COR-06 | Purity mutation plants and lane-budget self-tests are recorded in the 02-01 summary; final required gate is green. |
+| 02-15-T1 | COR-06, CPU-03 | `core-mutants` detects all 14 declared mutants against their hand-derived core/mini/sample sets; the `none` control survives as expected. |
+| 02-15-T2 | COR-06 | `scheduler-adr` checks ADR 0002 structure; `claim-lint` and required gate pass. Plan-local budget result is in 02-15 summary. |
+| 02-02-T1 | COR-04 | `power-on-golden` compares the committed `poweron-v1` golden rows; its changed-byte control emits `poweron.stream-changed`. |
+| 02-02-T2 | COR-04 | `core-tests` passes reference, region and seed cases; `core-mutants` detects `poweron-skip-wram-byte`. |
+| 02-14-T1 | COR-04 | `core-tests` record output contains canonical seed, seed source, `poweron-v1`, override and `sync_policy`; `identity-validate` and `identity-determinism` pass with their controls. |
+| 02-14-T2 | COR-04 | `core-purity-mutations` detects all 13 purity/source-seed plants, including entropy, clock, `rdrand`, date/time and stored-seed cases. |
+| 02-03-T1 | CPU-01 | `cpu-tables-repro` passes; `core-tests` passes `cpu.opinfo-matches-tsv`. |
+| 02-03-T2 | CPU-01 | `cpu-optable` passes its four planted inconsistencies; `cpu.recipe-shape` checks actual access shape against the recipes for the implemented opcodes. |
+| 02-03-T3 | CPU-01 | Opcode/recipe documentation and the required lane are recorded in the plan summary; `claim-lint`, `cpu-optable`, and `cpu-tables-repro` pass in the final lane. |
+| 02-04-T1 | CPU-01, CPU-02 | `cpu-mini-vectors` passes the hand-derived runner case; vector controls prove a corrupted expectation is rejected. |
+| 02-04-T2 | CPU-01 | `cpu-mini-vectors` reports `ran=24 pass=24 fail=0 ratchet=0`; derivations are in `docs/cpu/mini-vectors.md`. |
+| 02-04-T3 | CPU-01, CPU-02 | `core-tests` passes the actual CPU skeleton, `cpu.recipe-shape`, `bus.trace-record`, and `debug.hooks-off` cases. |
+| 02-06-T1 | FIX-03 | The exact G3 owner decision and pin are committed in `docs/decisions/G3-ssts65816.md`; the scripted G3 precondition passed during plan execution. This row records an owner-authority decision, not a behavioral test. |
+| 02-06-T2 | FIX-03, CPU-01, CPU-02 | The vendored pinned sample is ledger-bound; `cpu-vectors-sample` passes all 3,060 cases and `check-ledger` verifies the bound fixture. |
+| 02-06-T3 | FIX-03, CPU-01 | `rights-detectors`, `identity-validate`, and scheduled `ssts65816-upstream-pin` pass; the same scheduled lane includes the full vector row. |
+| 02-12-T1 | CPU-01 | Reset, mode and flag coverage passes in `cpu-mini-vectors`, `cpu-vectors-sample`, and the named core cases (`cpu.hand-reset-*`, XCE/REP/SEP, `debug.hooks-off`). |
+| 02-12-T2 | CPU-01 | `core-mutants` passes after hand-derived expected-set upkeep for the new reset/mode cases. |
+| 02-13-T1 | CPU-02 | `cpu-vectors-controls` reports 11 live-data variants and 9 parser cases detected; its control proves a required mismatch cannot pass vacuously. |
+| 02-13-T2 | CPU-01, CPU-02 | `core-tests` passes `cpu.recipe-shape`; `core-mutants` validates declared core, mini and sample detections. |
+| 02-07-T1 | CPU-01 | `cpu-vectors-sample` passes the pinned sample across all 256 implemented opcodes; full-set evidence completes the wider vector check. |
+| 02-07-T2 | CPU-01 | `core-tests` passes the direct-page, pointer-wrap, bank-carry, I/O-cycle and open-bus cases, including `bus.cpu-open-bus-lda`. |
+| 02-07-T3 | CPU-01 | `core-mutants` detects `cpu-abs-operand-order` with its declared core and sample cases; all mutant expectation sets pass. |
+| 02-05-T1 | CPU-03, COR-07 | `core-tests` passes `sched.stall-baseline/a/b/c`, `sched.inject-mid-instruction`, WAI, STP, hold-during-WAI, width and refusal cases. |
+| 02-05-T2 | COR-07 | `sched.equiv-p1/p2/p3` each emit equal state/trace digests for lazy/eager-access and chunks whole/1/7/1364; `sched.time-guard` passes and `core-mutants` detects skipped pre-write sync at `sched.equiv-p2`. |
+| 02-05-T3 | COR-07 | `scheduler-adr` validates both ADRs and detects all four planted documentation defects. Plan-local required-lane evidence is in the 02-05 summary. |
+| 02-08-T1 | CPU-01 | The pinned sample and full set pass; `core-tests` covers ALU, logic, compare, shifts and RMW behaviors. |
+| 02-08-T2 | CPU-01 | `core-tests` passes `cpu.hand-adc-decimal-valid`, `cpu.hand-adc-decimal-invalid`, `cpu.hand-sbc-decimal`, and 16-bit arithmetic cases; vectors check bus cycles and costs. |
+| 02-08-T3 | CPU-01 | `core-mutants` passes with the new RMW/decimal cases included in the final expectations. |
+| 02-09-T1 | CPU-01 | Pinned sample and full-set vector checks pass; `core-tests` includes stack, control-flow, branch, call/return and bank-wrap cases. |
+| 02-09-T2 | CPU-01 | `core-tests` passes `cpu.hand-branch-taken-px-e1`, indirect-JMP, JSL, stack-wrap, PC-wrap, PLP and XBA hand-derived cases. |
+| 02-09-T3 | CPU-01 | `core-mutants` passes with the hand-derived branch, stack and pin-case expectations. |
+| 02-10-T1 | CPU-01 | Sample and full vectors pass with the completed 256-opcode ratchet; `core-tests` passes COP/IRQ/NMI/MVN/RTI/WAI/STP hand cases. |
+| 02-10-T2 | CPU-01, COR-07 | `core-tests` passes emulation/native IRQ and NMI entry, interrupt priority/masking, WAI wake, MVN interrupt boundary and `sched.poll-sample`. |
+| 02-10-T3 | CPU-01, CPU-02 | `cpu-vectors-controls` and `core-mutants` pass after expectation upkeep; final required lane also passes inventory and claim checks. |
+| 02-16-T1 | CPU-01 | The first local full-set run found a PLB page-wrap defect (37 failures in `ab.e.json`); this was the intended diagnostic result for the bounded fix sequence, not accepted as final coverage. |
+| 02-16-T2 | CPU-01, CPU-02 | The hand-derived `cpu.hand-regress-ab-plb-page` regression was added before the fix; local full-set run 2/final then passed 5,080,400 with zero failures and waivers. |
+| 02-16-T3 | CPU-01, CPU-02 | `cpu-vectors-controls` and `core-mutants` pass after the fix; the local full-set outcome and lane budget are recorded in `docs/checks.md` and 02-16 summary. |
+| 02-11-T1 | CPU-01, CPU-02 | `claim-check`, `claim-lint`, `check-names`, and final required lane pass; the CPU claim states vector assumptions and excluded SNES behaviors. |
+| 02-11-T2 | COR-04, COR-07 | Required `seed-sweep` covers 20 seed/fill runs and detects its planted uninitialized read; core claims pass claim-check and stay scoped to the model. |
+| 02-11-T3 | CPU-01, CPU-02 | Scheduled full-set milestone evidence, 127.01 s idle and 188.93 s loaded budget results, and final clean-tree required gate all pass; scheduled rows are not claim citations. |
 
-## Manual-Only Verifications
+## Authority-only evidence and scope limits
 
-| Item | Why manual | Evidence |
-|------|------------|----------|
-| G3 approval | owner decision (recorded, verbatim reply in `docs/decisions/G3-ssts65816.md`) | decision file |
-| Scheduled full-set vector run | needs network and about 3.5 GB disk; run by 02-11 Task 3 (first local run and CPU fixes in 02-16), evidence copied from logs into `02-SCHEDULED-EVIDENCE.md` | `ran=5080400`, `CHECK RESULT: PASS` |
+| Item | Evidence / treatment |
+|------|----------------------|
+| G3 fixture approval | The owner-approved fixture decision is recorded verbatim and bound to the exact sample/manifest hashes in `docs/decisions/G3-ssts65816.md`. This is a recorded authority decision, not manual UAT. Future fixtures require their own approval. |
+| Hardware accuracy and profile G4 | Not a Phase 02 requirement or claim. No hardware accuracy, SNES bus timing, or confirmed hardware profile is inferred from these tests. G4 and later profile gates remain unchanged. |
 
----
+No manual UAT remains for behavior that is automatable within Phase 02. All seven requirements and all 43 declared plan tasks have mapped evidence; no new test was needed and no behavioral coverage gap remains.
 
-## Sign-Off
+## Sign-off
 
-- [ ] All tasks have an automated command or a documented manual-only reason
-- [ ] Wave 0 gaps closed
-- [ ] `nyquist_compliant: true` set by validate-phase
+- [x] Every declared task maps to an actual check, decision artifact, or explicitly resolved diagnostic sequence.
+- [x] All seven Phase 02 requirements have passing evidence within the stated scope.
+- [x] Initial Wave 0 validation gaps are closed.
+- [x] `nyquist_compliant: true`.
+
+## Validation Audit 2026-11-11
+
+| Metric | Count |
+|---|---|
+| Gaps found | 0 |
+| Resolved | 0 |
+| Escalated | 0 |

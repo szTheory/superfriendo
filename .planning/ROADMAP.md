@@ -163,6 +163,7 @@ Plans:
 **Goal**: An original LoROM diagnostic ROM, built from in-repo source, runs on the whole machine and reports its verdict through guest-visible state that a headless assertion can check. The machine here means bus, WRAM, master-clock timeline, NMI/vblank/IRQ, basic DMA, minimal PPU, port-1 joypad, and silent audio at correct sample counts.
 **Mode:** mvp
 **Depends on**: Phase 2
+**Security prerequisite before facade expansion:** Complete the transferred `T-02-02` core/debug import ratchet and planted debug-reference control, tracked in `.planning/todos/pending/2026-11-11-reject-facade-debug-hook-imports.md`. Current Phase 2 facade exposes no debug hook; this guard remains unimplemented and must precede Phase 3 facade integration.
 **Requirements**: MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01, PRF-05
 **Success Criteria** (what must be TRUE):
   1. An original LoROM diagnostic built from in-repo source reports PASS through WRAM-visible state and a deterministic raw framebuffer, with no SRAM. A deliberately failing variant reports FAIL.
