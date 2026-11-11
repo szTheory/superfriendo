@@ -177,7 +177,7 @@ typedef struct xkq_core_sys {
   uint32_t halt;     /* XKQ_HALT_*: 0 run, 1 WAI, 2 STP */
   uint32_t pend;     /* XKQ_PEND_* bits */
   uint32_t pins_emx; /* bits 4-6 of the trace pin byte (e, m, x) of the running step; 0 outside a step */
-  uint32_t fault;    /* XKQ_FAULT_*: 0 none, 1 unimplemented opcode, 2 invariant violated */
+  uint32_t fault;    /* XKQ_FAULT_*: 0 none, 1 unimplemented opcode, 2 invariant violated, 3 time range */
   uint32_t sync_policy;  /* 0 LAZY, 1 EAGER_ACCESS; debug reference policy */
   uint32_t probe_enabled; /* 1 when the diagnostic 16-byte probe window is mapped */
   uint32_t probe_base;    /* 24-bit bus address of the diagnostic probe window */
