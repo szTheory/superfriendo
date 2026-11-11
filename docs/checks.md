@@ -95,15 +95,28 @@ and generated rows in `fixtures/LEDGER.tsv` together and regenerate the recorded
 hashes. This check neither installs nor removes a toolchain; the existing
 repo-local `.toolchain/` is left untouched.
 
+The required `s0-source` row runs before `core-tests` and `core-mutants` because
+those suites execute the generated guest. Both standalone core-check scripts also
+call `scripts/lib/ensure-s0-fixtures.sh`: it validates the five images against
+`fixtures/LEDGER.tsv` and regenerates them from the original spec when a fresh or
+stale `CHECK_OUT` lacks a matching set. Their standalone commands therefore do
+not depend on another check's prior output.
+
 The required `s0-replay` row runs `/bin/bash checks/s0-replay.sh` with an initial
 180-second timeout and `/bin/bash checks/s0-replay.sh --control`, which must fail
 with `s0.assertions`. It reuses the generated L0 prerequisite, builds the original
 S0 images once, and builds/relocates the installed consumer once before running the
-L0 smoke, guest PASS/FAIL report checks, report-buffer contract cases, refusal
-twins and allocation-failure twins. Its consumer only sees the moved install prefix
-and reads verdict bytes from guest WRAM. Generated images stay under `$CHECK_OUT`.
-The timeout starts at the existing relocation-build ceiling; the Phase 3 plan
-summary records the observed runtime and notes where the check spends its time.
+L0 smoke, guest PASS/FAIL report checks, strict S0 profile/hash/time/end and
+expectation refusals, an impossible guest verdict assertion, report-buffer contract
+cases, refusal twins and allocation-failure twins. Its consumer only sees the moved
+install prefix and reads verdict bytes from guest WRAM. A timestamped S0 input event
+must currently produce the exact visible `facade.UNSUPPORTED set_input` failure;
+this proves it is not silently discarded, but does not prove event delivery or C4
+timing. Plan 03-11 must test real timestamped input through this installed runner,
+including target/lookahead and instruction-overshoot cases with shifted/absent
+controls. Generated images stay under `$CHECK_OUT`. The timeout starts at the
+existing relocation-build ceiling; the Phase 3 plan summary records the observed
+runtime and notes where the check spends its time.
 
 ## Exit codes
 

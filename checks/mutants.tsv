@@ -120,11 +120,17 @@
 # Plan 02-16 re-derivation: cpu.hand-regress-ab-plb-page adds bus-drop-emx because its G1C assertion compares the complete E/M/X pin
 #   byte for PLB's stack read. It does not inspect absolute time, hold behavior, unmapped rows, power-on fill, scheduler probes,
 #   flag arithmetic, NOP/REP, or indexed operands, so the other `core=` sets are unchanged.
+# Phase 3 S0 re-derivation (D-25): the five source-generated guest cases are run against every existing mutant. Guest PASS/FAIL
+#   checks the WRAM report at a bounded target; loader-refusals validates inputs without bus execution; ROM-boundaries reads mapped
+#   cartridge/WRAM rows; view-state runs the guests, then disables SNES mode and checks the flat unmapped open-bus result. None
+#   observes the targeted hold, timing, scheduler, E/M/X, power-fill, SEC, NOP, REP or absolute-indexed mutation. The exception is
+#   bus-driven-ff-unmapped: s0.view-state's final `xkq_core_bus_peek(0x008000)` requires undriven CPU open bus, and the mutation
+#   drives `$FF`; therefore it is added to that exact core set. The none row still requires every original and S0 case to pass.
 id	file	old	new	expect
 bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect,bus.stall-width,sched.stall-a,sched.stall-b,sched.inject-mid-instruction,sched.hold-during-wai
 bus-alias-ppu1-cpu	c/core/bus.inc	  if (src == XKQ_SRC_PPU1) return s->latch_ppu1 & 0xFFu;	  if (src == XKQ_SRC_PPU1) return s->latch_cpu & 0xFFu;	core=bus.merge
-bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.cpu-open-bus-lda,bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table,cpu.hand-reset-reads-not-writes,cpu.hand-reset-registers
+bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.cpu-open-bus-lda,bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table,cpu.hand-reset-reads-not-writes,cpu.hand-reset-registers,s0.view-state
 bus-hold-changes-latch	c/core/bus.inc	    s->hold_owner = owner;	    s->hold_owner = owner; s->latch_cpu = owner;	core=bus.hold-no-latch-effect
 sched-skip-pre-write-sync	c/core/bus.inc	    sched_access_start(s, a, start);	    if (s->sync_policy != 0u) sched_access_start(s, a, start);	core=sched.equiv-p2
 poweron-skip-wram-byte	c/core/power_on.inc	  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {	  for (i = 0u; i < XKQ_WRAM_BYTES - 1u; i++) {	core=power.ref-crosscheck

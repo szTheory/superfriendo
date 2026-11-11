@@ -124,6 +124,90 @@ cp "$S0_DIR/headless-pass.expect" "$S0_DIR/headless-fail.expect" || exit 2
 run_headless_guest headless-pass "$PASS" "$S0_DIR/headless-pass.expect" pass || exit 1
 run_headless_guest headless-fail "$FAIL" "$S0_DIR/headless-fail.expect" fail || exit 1
 
+run_refusal_control() {  # run_refusal_control NAME TOKEN RECORDING EXPECTATION_PATH_OR_DASH
+  local name=$1 token=$2 recording=$3 expectation=$4 out rc
+  if [ "$expectation" = "-" ]; then
+    out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$recording" \
+      --profile s0-ntsc-lorom --expect-refusal "$token" 2>&1)
+  else
+    out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$recording" \
+      --profile s0-ntsc-lorom --expect "$expectation" --expect-refusal "$token" 2>&1)
+  fi
+  rc=$?
+  printf '%s\n' "$out"
+  if [ "$rc" != 0 ] || ! printf '%s\n' "$out" | grep -Fqx "REFUSED: $token" || \
+     printf '%s\n' "$out" | grep -q '^digest\.'; then
+    echo "FAIL-REASON: s0.controls $name expected refusal=$token exit=0"
+    return 1
+  fi
+  printf 'S0-CONTROL %s ok refusal=%s\n' "$name" "$token"
+}
+
+run_assertion_control() {  # run_assertion_control NAME EXPECTATION FAILED_ASSERTION
+  local name=$1 expectation=$2 failed=$3 out rc
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" \
+    --recording "$S0_DIR/headless-pass.xkqr" --profile s0-ntsc-lorom --expect "$expectation" 2>&1)
+  rc=$?
+  printf '%s\n' "$out"
+  if [ "$rc" != 1 ] || ! printf '%s\n' "$out" | grep -Fqx "ASSERT-FAIL $failed" || \
+     ! printf '%s\n' "$out" | grep -Fqx 'FAIL-REASON: s0.assertions' || \
+     printf '%s\n' "$out" | grep -q '^digest\.'; then
+    echo "FAIL-REASON: s0.controls $name expected failed assertion=$failed with no digests"
+    return 1
+  fi
+  printf 'S0-CONTROL %s ok assertion=%s\n' "$name" "$failed"
+}
+
+BASE_REC="$S0_DIR/headless-pass.xkqr"
+PASS_EXP="$S0_DIR/headless-pass.expect"
+sed 's/^time_unit=master-clock$/time_unit=tick/' "$BASE_REC" > "$S0_DIR/control-unit.xkqr" || exit 2
+run_refusal_control unit-mismatch recording.profile "$S0_DIR/control-unit.xkqr" "$PASS_EXP" || exit 1
+sed 's/^profile=s0-ntsc-lorom$/profile=diag-l0/' "$BASE_REC" > "$S0_DIR/control-profile.xkqr" || exit 2
+run_refusal_control profile-mismatch recording.profile "$S0_DIR/control-profile.xkqr" "$PASS_EXP" || exit 1
+sed 's/^content_sha256=.*/content_sha256=0000000000000000000000000000000000000000000000000000000000000000/' \
+  "$BASE_REC" > "$S0_DIR/control-hash.xkqr" || exit 2
+run_refusal_control content-hash recording.content-hash "$S0_DIR/control-hash.xkqr" "$PASS_EXP" || exit 1
+{
+  cat "$BASE_REC"
+  printf 'at=100 port=0 state=0001\nat=99 port=0 state=0002\n'
+} > "$S0_DIR/control-order.xkqr" || exit 2
+run_refusal_control out-of-order recording.time-order "$S0_DIR/control-order.xkqr" "$PASS_EXP" || exit 1
+{
+  cat "$BASE_REC"
+  printf 'at=100 port=0 state=0001\nat=100 port=0 state=0002\n'
+} > "$S0_DIR/control-equal.xkqr" || exit 2
+run_refusal_control equal-timestamp recording.time-order "$S0_DIR/control-equal.xkqr" "$PASS_EXP" || exit 1
+{
+  cat "$BASE_REC"
+  printf 'at=12000 port=0 state=0001\n'
+} > "$S0_DIR/control-end.xkqr" || exit 2
+run_refusal_control exclusive-end recording.after-end "$S0_DIR/control-end.xkqr" "$PASS_EXP" || exit 1
+run_refusal_control missing-expectation expect.missing "$BASE_REC" - || exit 1
+: > "$S0_DIR/control-empty.expect" || exit 2
+run_refusal_control empty-expectation expect.syntax "$BASE_REC" "$S0_DIR/control-empty.expect" || exit 1
+printf 'not-an-assertion\n' > "$S0_DIR/control-malformed.expect" || exit 2
+run_refusal_control malformed-expectation expect.syntax "$BASE_REC" "$S0_DIR/control-malformed.expect" || exit 1
+printf 'assert progress-only progress.ticks >= 12000\n' > "$S0_DIR/control-no-verdict.expect" || exit 2
+run_refusal_control missing-guest-verdict expect.guest-verdict "$BASE_REC" "$S0_DIR/control-no-verdict.expect" || exit 1
+sed 's/guest.report.verdict == 0x600d/guest.report.verdict == 0x600c/' "$PASS_EXP" \
+  > "$S0_DIR/control-impossible.expect" || exit 2
+run_assertion_control impossible-guest-verdict "$S0_DIR/control-impossible.expect" guest-verdict || exit 1
+{
+  cat "$BASE_REC"
+  printf 'at=1365 port=0 state=0001\n'
+} > "$S0_DIR/control-input.xkqr" || exit 2
+OUT=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/control-input.xkqr" \
+  --profile s0-ntsc-lorom --expect "$PASS_EXP" 2>&1)
+RC=$?
+printf '%s\n' "$OUT"
+if [ "$RC" != 1 ] || ! printf '%s\n' "$OUT" | grep -Fqx 'FAIL-REASON: facade.UNSUPPORTED set_input' || \
+   printf '%s\n' "$OUT" | grep -q '^digest\.'; then
+  echo 'FAIL-REASON: s0.controls unsupported-input-event was ignored or refused for the wrong reason'
+  exit 1
+fi
+echo 'S0-CONTROL unsupported-input-event ok token=facade.UNSUPPORTED-set_input'
+echo 'S0-CONTROLS ok cases=12'
+
 OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" smoke --content "$L0" 2>&1)
 RC=$?
 printf '%s\n' "$OUT"

@@ -108,6 +108,20 @@ producing the read value. Writes take effect after due events at the same
 `t_eff`. These choices extend ADR 0003's end-of-access effect rule and are
 falsifiable with before/tie/after original diagnostic cases.
 
+The current installed headless replay uses absolute returned `progress.ticks`
+as its next S0 time origin. `progress.time_consumed` is the per-advance delta;
+it is not an absolute timestamp. Each request is capped at 1364 master clocks,
+and the runner offers parsed events through the requested target plus a bounded
+256-clock lookahead before advancing. The recording's `end` remains the exclusive
+requested horizon, while instruction-atomic progress may finish beyond that end.
+These limits describe the runner's scheduling contract; they do not establish
+that the S0 facade currently accepts input. Until plan 03-11 wires the public
+queue, a recorded S0 event must fail visibly as `facade.UNSUPPORTED set_input`.
+The 03-11 installed-runner tests must exercise real event delivery at the chosen
+capture/latch/busy boundaries, including timestamps inside the instruction
+overshoot/lookahead path, and use shifted/absent controls to catch dropped or
+mis-timed events. Core-only joypad cases cannot establish this consumer path.
+
 ### Interrupts and DMA
 
 - V-Blank start at line 224/horizontal 0 sets the candidate blank flag. If the
@@ -144,7 +158,7 @@ remain `vram=5`, `oam=6`, `cgram=7`, `aram=8`, `dsp=9`,
 | Candidate | Diagnostic that can falsify the implementation rule | Expected result under this model |
 |---|---|---|
 | C3 frame close | Advance across line 224, then across line 261→0; inspect frame count and elapsed clocks | V-Blank alone does not close a frame; wrap closes exactly one |
-| C4 exact tie | Queue different pad values at poll-start−1, poll-start and poll-start+1; preserve two events at the same timestamp | The tie's final insertion-ordered value is captured; +1 is not; publication occurs at busy-end |
+| C4 exact tie | Core cases preserve insertion order for two events at the same timestamp. Separately run one-event XKQR recordings just before, at, and after poll-start through moved-prefix `xkq-replay`, including a timestamp reached during instruction overshoot | The core tie's final insertion-ordered value is captured; an event at poll-start is visible, +1 is not; publication occurs at busy-end; shifted/absent runner controls fail semantically |
 | Effect/event order | Place a PPU/status event at `t_eff−1`, `t_eff`, and `t_eff+1`; read at the same effect time | Due event at `t_eff` is visible before read; the next tick is not |
 | NMI/IRQ acknowledgement | Read status before, at, and after event; enable NMI before/after edge; overlap IRQ and NMI | Read returns the set value then clears; only pre-enabled NMI produces the edge; NMI wins simultaneous sample |
 | DMA accounting | Transfer 1, 2, and 257 bytes while checking master time and guest progress | Exactly 8 clocks/byte, ordered channels, due events serviced between bytes, CPU held until completion |
