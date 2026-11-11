@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: S0 Vertical Slice
-current_plan: 12
+current_plan: 13
 status: executing
-stopped_at: Completed 03-11-PLAN.md
-last_updated: "2026-11-11T16:41:51.013Z"
+stopped_at: Completed 03-12-PLAN.md
+last_updated: "2026-11-11T17:53:00.694Z"
 last_activity: 2026-11-11
-last_activity_desc: Completed Phase 03 Plan 03-11; Plan 03-12 is next
-state_head: bd7d3f333e98aac0424f058108bd92159a743d75
+last_activity_desc: Completed Phase 03 Plan 03-12; Plan 03-13 is next
+state_head: 8a4333f2784931897f5a40042cbc8f14171b7c8d
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 48
-  completed_plans: 44
+  completed_plans: 45
   percent: 29
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 03 (S0 Vertical Slice) — EXECUTING
-Current Plan: 12
+Current Plan: 13
 Total Plans in Phase: 15
 Status: Ready to execute
-Last activity: 2026-11-11 — Plan 03-11 complete; Plan 03-12 is next
+Last activity: 2026-11-11 — Plan 03-12 complete; Plan 03-13 is next
 
 Progress: [███░░░░░░░] 29%
 
@@ -76,6 +76,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P09 | 74min | 2 tasks | 14 files |
 | Phase 03 P10 | 95min | 2 tasks | 18 files |
 | Phase 03 P11 | 90min | 2 tasks | 19 files |
+| Phase 03 P12 | 68min | 2 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -134,6 +135,8 @@ Recent decisions affecting current work:
 - [Phase 03]: Plan 03-11: the 16-bit pad report contains twelve buttons and four reserved zeros; SD16 is separate, while later unused manual reads idling high remain a candidate-model choice.
 - [Phase 03]: Plan 03-11: withdraw ADR 0003's provisional 256-master-clock multiple constraint because 357368 is not divisible by 256 and no cited source established that constraint; retain one-per-field recurrence only as a candidate.
 - [Phase 03]: Plan 03-11: exact input capture edges, event tie ordering and recurrence are deterministic candidate behavior; they do not confirm hardware accuracy or lift G4.
+- [Phase 03]: S0 silent audio sample accounting uses the candidate epoch 0 and exact 4000/2684659 rational ratio; this is model consistency, not hardware rate evidence.
+- [Phase 03]: S0 public audio reads expose repeatable zero-filled stereo chunks with counts and actual elapsed clocks; frame counts use exact wrap boundaries and report instruction overshoot separately.
 
 ### Pending Todos
 
@@ -170,10 +173,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phase 03 Plan 03-11 completed with manual and automatic port-1 capture, installed timestamped input delivery, exact replay boundary controls, and a fresh 133-case baseline plus exact fourteen-mutant and `none` checks. MAC-03 is complete. No hardware-accuracy claim or G4 confirmation was added; Plan 03-12's independent rational audio-count work is next.
+- Phase 03 Plan 03-12 completed with serialized rational sample accounting, public silent chunks, independent frame/progress oracles, and missing/truncated/count controls. MAC-05 is complete. The S0 profile remains candidate-only and G4 remains open; Plan 03-13 is next.
 
 ## Session Continuity
 
-Last session: 2026-11-11T16:41:50.865Z
-Stopped at: Completed 03-11-PLAN.md
+Last session: 2026-11-11T17:53:00.334Z
+Stopped at: Completed 03-12-PLAN.md
 Resume file: None

@@ -55,7 +55,7 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 - [x] **MAC-02**: The machine runs a master-clock timeline with scanline, NMI, vblank and IRQ events and basic DMA, with a guest-independent frame boundary decided by a diagnostic
 - [x] **MAC-03**: A standard joypad on port 1 is readable by auto-poll and manual read, and a diagnostic records which input the latch captured
 - [x] **MAC-04**: A minimal PPU produces a deterministic raw framebuffer sufficient to display an original diagnostic result
-- [ ] **MAC-05**: Audio output has the correct per-frame sample counts at the profile's SMP/DSP ratio; any APU port shortcut is labelled and backs no audio claim
+- [x] **MAC-05**: Audio output has the correct per-frame sample counts at the profile's SMP/DSP ratio; any APU port shortcut is labelled and backs no audio claim
 - [x] **MAC-06**: An original diagnostic ROM, built from in-repo source, reports its verdict through guest-visible state a headless runner can assert, without needing SRAM
 
 ### Runner, Replay and Observation
@@ -176,7 +176,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | MAC-02 | Phase 3 | Complete |
 | MAC-03 | Phase 3 | Complete |
 | MAC-04 | Phase 3 | Complete |
-| MAC-05 | Phase 3 | Pending |
+| MAC-05 | Phase 3 | Complete |
 | MAC-06 | Phase 3 | Complete |
 | RUN-01 | Phase 4 | Pending |
 | RUN-02 | Phase 1 | Complete |
