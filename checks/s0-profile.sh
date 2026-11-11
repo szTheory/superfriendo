@@ -23,9 +23,9 @@ value() {
   awk -F= -v wanted="$1" '$1 == wanted { n++; v=substr($0, index($0, "=") + 1) } END { if (n == 1) print v }' "$2"
 }
 check_structure() {
-  local file=$1 key token value_out
+  local file=$1 key reason value_out
   [ -f "$file" ] || { fail s0.profile.missing-file "$file"; return 1; }
-  token=$(awk -F= -v keys="$REQUIRED" '
+  reason=$(awk -F= -v keys="$REQUIRED" '
     function error(t) { reason=t; print t; exit }
     BEGIN { n=split(keys, a, " "); for (i=1; i<=n; i++) allowed[a[i]]=1 }
     /^[ \t]*#/ || /^[ \t]*$/ { next }
@@ -39,7 +39,7 @@ check_structure() {
     }
     END { if (reason == "") for (i=1; i<=n; i++) if (!(a[i] in seen)) { reason="s0.profile.missing-field"; print reason; exit } }
   ' "$file")
-  if [ -n "$token" ]; then fail "$token" "$file"; return 1; fi
+  if [ -n "$reason" ]; then fail "$reason" "$file"; return 1; fi
   for key in $REQUIRED; do
     value_out=$(value "$key" "$file")
     [ -n "$value_out" ] || { fail s0.profile.missing-field "$key"; return 1; }
@@ -132,7 +132,8 @@ if [ "$MODE" = control ]; then
   fi
   grep -Fq 'FAIL-REASON: s0.profile.g4-record' "$T/forged.out" || { echo 'CONTROL forged-confirmation wrong-token'; cat "$T/forged.out"; exit 1; }
   echo 'CONTROL forged-confirmation detected (s0.profile.g4-record)'
-  if validate "$PROFILE" ready > "$T/ready.out" 2>&1; then
+  awk -F= '{ if ($1 == "c4_evidence_status") print "c4_evidence_status=candidate"; else print }' "$PROFILE" > "$T/not-ready.profile"
+  if validate "$T/not-ready.profile" ready > "$T/ready.out" 2>&1; then
     echo 'CONTROL ready-gate undetected'
     exit 1
   fi

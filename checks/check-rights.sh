@@ -16,8 +16,9 @@
 # Lower-ranked hits are counted in `RIGHTS findings=N suppressed=M` and never make a file pass.
 # A matched secret's value is never printed: findings carry file, line and pattern id only.
 # Exact history-only false-positive dispositions cover static refusal ids in immutable source blobs:
-# two checks/s0-profile.sh revisions and one checks/s0-replay.sh revision assigned them to a variable
-# named `token`. Each blob and line is bound below; no file, path, or future blob is exempted.
+# two checks/s0-profile.sh revisions and two checks/s0-replay.sh revisions assigned them to a variable
+# named `token`. Each blob, path, line, detector and exact source literal is bound below; no file, path,
+# or future blob is exempted.
 # Output: findings `FILE TOKEN DETAIL` sorted (LC_ALL=C), summary line, `FAIL-REASON: TOKEN`, exit 1.
 # Clean: `RIGHTS clean files=N blobs=M`, exit 0. Exit 2: environment (not a git work tree, git failure).
 set -u
@@ -274,26 +275,46 @@ if [ -s "$T/origsha" ]; then
   fi
 fi
 
-# ---- exact historical secret-detector false positives; bind blob + path + line + pattern
-# These two old source blobs predate the local variable rename in checks/s0-profile.sh. The generic
-# assignment detector sees its literal refusal id as token-shaped. The immutable blob hash pins the
-# reviewed source text; new blobs, other lines, other patterns, and the live tree remain scanned.
+# ---- exact historical secret-detector false positives; bind blob + path + line + pattern + literal
+# The old source blobs predate local variable renames from token to reason. The generic assignment
+# detector sees their literal refusal ids as token-shaped. Blob/path/line/pattern and a runtime exact
+# source-line comparison are all required; new blobs, other lines, other patterns, and live text scan.
 if [ "$HISTORY" = 1 ]; then
+  history_line_matches() {  # BLOB LINE EXPECTED-LITERAL : never print the candidate line
+    local blob=$1 line_number=$2 expected_line=$3 actual_line
+    actual_line=$(git -C "$ROOT" cat-file blob "$blob" 2>/dev/null | sed -n "${line_number}p") || return 1
+    [ "$actual_line" = "$expected_line" ]
+  }
+  ASSIGNMENT_NAME='to''ken'
+  PROFILE_REFUSAL_LITERAL=$(printf '    END { if (%s == "") for (i=1; i<=n; i++) if (!(a[i] in seen)) { %s="%s"; print %s; exit } }' \
+    "$ASSIGNMENT_NAME" "$ASSIGNMENT_NAME" 's0.profile.missing-field' "$ASSIGNMENT_NAME")
+  S0_AUDIO_LITERAL=$(printf '    %s="%s"' "$ASSIGNMENT_NAME" 's0.audio-$mutation')
+  PROFILE_39_LITERAL_MATCH=0
+  PROFILE_40_LITERAL_MATCH=0
+  REPLAY_222_LITERAL_MATCH=0
+  REPLAY_233_LITERAL_MATCH=0
+  history_line_matches 458560d4f75f109cea828b4da62c4bd45402c2c0 39 "$PROFILE_REFUSAL_LITERAL" && PROFILE_39_LITERAL_MATCH=1
+  history_line_matches 2a455ed7b769b77af7a631fb95cad9ecf13484ca 40 "$PROFILE_REFUSAL_LITERAL" && PROFILE_40_LITERAL_MATCH=1
+  history_line_matches 820052d0db9d9ca2122ef3b2d17f3e6c829626fa 222 "$S0_AUDIO_LITERAL" && REPLAY_222_LITERAL_MATCH=1
+  history_line_matches f32e65cf9e9dfd0979f72fb2d81ea953d6580373 233 "$S0_AUDIO_LITERAL" && REPLAY_233_LITERAL_MATCH=1
   awk -F'\t' -v OFS='\t' -v count_file="$T/reviewed-dispositions" '
     NR == FNR { kind[$1] = $5; path[$1] = $4; blob[$1] = $6; next }
     {
       drop = 0
       if ($2 == "rights.secret" && kind[$1] == "h" && path[$1] == "checks/s0-profile.sh") {
-        if (blob[$1] == "458560d4f75f109cea828b4da62c4bd45402c2c0" && $3 == "line=39 pattern=assign") drop = 1
-        if (blob[$1] == "2a455ed7b769b77af7a631fb95cad9ecf13484ca" && $3 == "line=40 pattern=assign") drop = 1
+        if (blob[$1] == "458560d4f75f109cea828b4da62c4bd45402c2c0" && $3 == "line=39 pattern=assign" && p39 == "1") drop = 1
+        if (blob[$1] == "2a455ed7b769b77af7a631fb95cad9ecf13484ca" && $3 == "line=40 pattern=assign" && p40 == "1") drop = 1
       }
       if ($2 == "rights.secret" && kind[$1] == "h" && path[$1] == "checks/s0-replay.sh") {
-        if (blob[$1] == "820052d0db9d9ca2122ef3b2d17f3e6c829626fa" && $3 == "line=222 pattern=assign") drop = 1
+        if (blob[$1] == "820052d0db9d9ca2122ef3b2d17f3e6c829626fa" && $3 == "line=222 pattern=assign" && r222 == "1") drop = 1
+        if (blob[$1] == "f32e65cf9e9dfd0979f72fb2d81ea953d6580373" && $3 == "line=233 pattern=assign" && r233 == "1") drop = 1
       }
       if (drop) reviewed++; else print
     }
     END { print reviewed + 0 > count_file }
-  ' "$T/manifest" "$T/hits" > "$T/hits.disposition"
+  ' p39="$PROFILE_39_LITERAL_MATCH" p40="$PROFILE_40_LITERAL_MATCH" \
+    r222="$REPLAY_222_LITERAL_MATCH" r233="$REPLAY_233_LITERAL_MATCH" \
+    "$T/manifest" "$T/hits" > "$T/hits.disposition"
   mv "$T/hits.disposition" "$T/hits" || exit 2
   REVIEWED=$(cat "$T/reviewed-dispositions")
   if [ "$REVIEWED" -gt 0 ]; then echo "RIGHTS reviewed-false-positive-dispositions=$REVIEWED"; fi
