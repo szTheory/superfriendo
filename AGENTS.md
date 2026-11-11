@@ -1,3 +1,14 @@
+# Working preferences
+
+## Shared-computer automation
+
+- Launch automated apps and tests in the background by default so the owner can
+  keep working on the shared computer. Use foreground only when the specific
+  check genuinely requires it, explain that need before activation, and bound
+  the foreground interval. Diagnose background failures within existing limits;
+  a timeout alone is not a reason to take focus. Apply this preference across
+  projects and future sessions.
+
 # Superfriendo project instructions
 
 ## Start here
@@ -70,11 +81,6 @@ release visibility or license has been selected for this project.
   material product/authority/risk choices and external or physical checks that
   tools cannot perform. Never silently accept a new risk or lift an existing
   stop.
-- Treat additional agent-chosen readiness heuristics as advisory, not new owner
-  gates. If they stall authorized work, reassess them against the approved gate
-  and actual resource measurements before handing the blocker back. Preserve
-  explicit owner resource limits, quiet-window conditions and retry stops; an
-  unused authorized check does not need another approval merely to resume.
 
 Do not copy another emulator's timing facts, API layout, benchmark thresholds,
 license or active blocker as if it applied here. Record useful new war stories
