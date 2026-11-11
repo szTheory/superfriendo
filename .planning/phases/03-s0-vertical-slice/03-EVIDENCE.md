@@ -1,0 +1,150 @@
+# Phase 3 S0 diagnostic evidence packet
+
+## Decision boundary
+
+This packet supports only the original source-built S0 diagnostic on the
+`s0-ntsc-lorom` software-model candidate. The claim is rung L0 and uses the
+shared `diagnostic-only` claim profile. Passing checks establish the named
+program/model behavior and bind it to current-run inputs. They do not establish
+console timing or hardware compatibility. `owner_confirmed=no`,
+`profile_scoped_claims=none`, and G4 remains open.
+
+The tested candidate assumes NTSC timing, 1364 master clocks per line and 262
+lines per nominal field (357,368 clocks), non-interlace and 224 visible lines;
+LoROM, no enhancement chip, no SRAM, and one standard controller on port 1.
+The hardware revision remains `model-not-qualified`. The manual supplies only
+approximate controller-read timing and does not establish exact event priority,
+snapshot point or recurrence. The oscillator rates, beam geometry, silent sample
+ratio, initial sample epoch and reset phase mapping below remain model
+assumptions where the source does not define them.
+
+## Current-run identity and execution
+
+The required lane writes `build/check/run-identity.txt` and
+`build/check/work/s0-run-evidence.tsv`. The identity record binds the clean
+source-tree digest, profile, inventory, fixture ledger, generated source-built
+images, recording, installed artifacts, separate progress/video/audio streams,
+claim hash and exact check results. The S0 sidecar adds the generator/spec/
+wrapper/report-schema hashes; PASS, FAIL and refusal image hashes; recording and
+content hashes, seed, profile, time unit and end; guest verdicts; selected
+timing/profile fields; and the exact executed cases, assertions and controls.
+The final validator compares the sidecar to the same run id, source tree,
+manifest, row logs, profile and artifacts. The wrapper control row contributes
+its own log hash and exact sets. Any inventory containing an S0 row must contain
+the full S0 row group and manifest; a partial inventory is rejected. Only a
+mini inventory with no S0 rows takes the no-S0 path.
+
+The clean required run's exact id, source-tree prefix, row/control totals,
+`CHECK RESULT`, runtime and budget verdict are recorded in
+`03-14-SUMMARY.md`. The same measured log is
+`build/lane-budget/03-14.log`; budget parsing reads that log and does not rerun
+the lane. A dirty integration run is useful debugging feedback but is not
+citable milestone evidence.
+
+## Guest result, loader and raw video
+
+`s0-source` builds the original readable diagnostic and PASS/FAIL/refusal
+images, checks their fixture ledger and parses the LoROM envelope. The installed
+`s0-replay` path reads the guest's report from WRAM and asserts the guest verdict
+independently from output hashes. Its positive run checks a real PASS report;
+the guest-failure case checks the distinct failure report. The run binds both
+generated images and their semantic results to the current source and fixture
+identity.
+
+The diagnostic copies raw 256×224 frame bytes through the public installed
+consumer. Independent pixel assertions identify the PASS glyph/background and
+the distinct FAIL glyph/background. Frame dimensions, counts, metadata and
+timing are checked separately from guest verdict. The wrong-video-glyph control
+keeps the guest PASS report but changes the expected pixel and must fail the
+video assertion; matching hashes alone cannot satisfy it. See the current run's
+`build/check/<run-id>/logs/s0-replay.log`,
+`build/check/<run-id>/logs/s0-replay.control.log`, and
+`build/check/work/s0-run-evidence.tsv`.
+
+The same S0 suite exercises malformed/truncated/ambiguous/unsupported LoROM
+refusals, failed reload preservation, copy immutability, creation and load
+allocation twins, and report-buffer query/null/undersized cases. The exact case
+and control sets are declared in the `s0-replay-*` comments in
+`checks/inventory.tsv`; `inventory-lint` checks the manifest against those
+comments and the current identity validates execution. The required default
+control IDs are `content-hash`, `corrupted-event-order`, `dma-count`,
+`dma-time`, `empty-expectation`, `equal-timestamp`, `exclusive-end`,
+`impossible-guest-verdict`, `malformed-expectation`, `missing-expectation`,
+`missing-guest-verdict`, `out-of-order`, `profile-mismatch`, `unit-mismatch`,
+and `wrong-video-glyph`. The separate wrapper-control IDs are
+`allocation-create-skipped-control`, `allocation-load-skipped-control`,
+`count`, `guest-fail-wrong-expectation`, `missing`, `state-change-control`,
+`stream-alias-control`, and `truncated`. Exact case and assertion IDs remain
+the sorted manifest sets; the current record must show each one executed.
+
+## C3, C4, event order and DMA
+
+The selected C3 model closes a frame only at beam wrap from line 261 to line 0;
+line 224 V-Blank sets its own state but does not close the frame. The seeded
+phase calculation gives phase 258,567, a first partial interval of 98,801
+clocks, then nominal intervals of 357,368 clocks. The source-built diagnostic
+observes the first V-Blank and frame boundary, and the installed consumer checks
+frame metadata and both partial and full intervals. These are model-consistency
+observations, not a hardware timing capture.
+
+For C4, the tested candidate snapshots the pad at V-Blank + 384 and publishes
+at +4608; its busy interval is `[VBlank+384,VBlank+4608)`. It repeats once per
+modeled field (357,368 clocks). Manual and auto reads check active-high pad
+ordering and the same guest-visible `0x0a52` state. Before/start/after and
+busy-end boundary cases, equal-timestamp insertion, queued input, lookahead and
+instruction overshoot have separate assertions and negative controls. This
+one-per-field recurrence replaces the older provisional 256-clock-multiple
+constraint; 357,368 is not a multiple of 256, and no cited source establishes an
+exact recurrence.
+
+The original guest checks NMI/IRQ counts and same-time event order. DMA tests
+check guest completion, held CPU time and input delivered during the transfer;
+incorrect time/count controls fail. The timing candidates and implementation
+rules are detailed in `docs/decisions/phase3-timing.md#beam-geometry-and-c3`,
+`#c4-input-timestamps-and-ordering` and `#interrupts-and-dma`.
+
+## Silent output and phase
+
+The independent wide-integer oracle is
+`samples_at(t)=floor((t-epoch)*4000/2684659)`, with epoch 0 and initial
+remainder 0. It predicts 147 samples for the 98,801-clock first interval and
+532 for a 357,368-clock interval. Split advances are checked against cumulative
+counts at actual progress clocks; the runner separately records boundary count,
+instruction-atomic overshoot and final cumulative count. The API returns four
+zero bytes per sample frame and labels the output `audio=silent-count-model`.
+Missing data, truncated buffer and wrong descriptor-count controls fail
+independently.
+
+This does not execute the SPC700 or IPL and does not execute a DSP, generate a
+waveform, or establish an audio rate on hardware. APU ports use a labelled
+open-bus shortcut. The seeded tag-3 beam phase is mapped modulo 357,368 into
+line/horizontal coordinates; the sample epoch is independent and does not
+modify the legacy power-on stream.
+
+## Isolation, inherited regressions and rights
+
+`s0-replay` includes fresh repeat and poisoned-state repeat, interleaved
+instance isolation, refusal twins and allocation-failure twins. Earlier Phase 3
+recorded 139 core test cases, 39 power-on golden rows, and 14 core mutants plus
+the `none` control; the current required lane retains the core, seed, sample and
+mini-vector, purity, wasm-object, rights and claim checks. The current clean run
+and per-row logs are the evidence for this tested source tree; older focused
+results remain historical context rather than a substitute for current-run
+identity.
+
+The current rights gate retains the locked denylist, detector controls and
+history checks. Any historic false-positive disposition is tied to the exact
+committed blob, path, line and literal match. No whole-file suppression or
+history rewrite is used. The diagnostic-only claim cites `s0-source`,
+`s0-profile` and `s0-replay` from the same clean run. It explicitly excludes
+hardware/revision accuracy, commercial content, unimplemented audio, other
+regions/mappings/peripherals/hosts, release qualification and G4 authority.
+
+## Recommendation
+
+The evidence supports an owner review of the bounded, tested diagnostic-only
+model candidate and its listed assumptions. Confirming that candidate would
+accept this software-model scope only; it would not state SNES hardware or game
+compatibility, timing or audio accuracy. Keep G4 open until the accountable
+owner reviews the exact clean-run evidence, chooses whether these assumptions
+are acceptable for the named candidate, and records an explicit decision.
