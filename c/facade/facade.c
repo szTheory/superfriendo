@@ -1,9 +1,8 @@
 /*
- * facade.c - C ABI facade over the host-free diag-l0 core (contract: include/xkq/xkq.h).
+ * facade.c - experimental facade over the canonical host-free machine cores.
  *
  * This file owns the allocator hooks, argument validation, status mapping and the
- * buffer rules. It never calls libc beyond the memory primitives (memcpy, memset) and
- * references only xkq_core_l0_* from the core (plan 01-09 checks both). Helpers are static
+ * buffer rules. It references only production xkq_core_l0_* and xkq_core_snes_* entries. Helpers are static
  * so the library exports exactly the xkq_ entry points and the core internals.
  */
 #include <stddef.h>
@@ -11,12 +10,22 @@
 #include <string.h>
 
 #include "../core/l0_core.h"
+#include "../core/sys.h"
 #include "xkq/xkq.h"
+
+enum { MACHINE_KIND_L0 = 1u, MACHINE_KIND_S0 = 2u };
 
 struct xkq_machine {
   xkq_allocator alloc;
-  uint8_t *content; /* facade-owned copy of the 32 content bytes, or NULL before the first load */
-  xkq_core_l0 core;
+  uint8_t *content; /* facade-owned content, or NULL before the first successful load */
+  uint32_t content_size;
+  uint32_t kind;
+  uint32_t advanced;
+  uint64_t last_master_delta;
+  union {
+    xkq_core_l0 l0;
+    xkq_core_snes s0;
+  } core;
 };
 
 _Static_assert(_Alignof(struct xkq_machine) <= 16, "machine alignment must be at most 16 (D-07)");
@@ -45,9 +54,14 @@ static int str_eq(const char *a, const char *b) {
 xkq_status xkq_create(const char *profile_id, const xkq_allocator *alloc, xkq_machine **out,
                       const char **refusal_id) {
   struct xkq_machine *m;
+  uint32_t kind;
   if (profile_id == NULL || alloc == NULL || out == NULL) return XKQ_INVALID_ARGUMENT;
   if (alloc->alloc == NULL || alloc->free == NULL) return XKQ_INVALID_ARGUMENT;
-  if (!str_eq(profile_id, "diag-l0")) {
+  if (str_eq(profile_id, "diag-l0")) {
+    kind = MACHINE_KIND_L0;
+  } else if (str_eq(profile_id, "s0-ntsc-lorom")) {
+    kind = MACHINE_KIND_S0;
+  } else {
     if (refusal_id != NULL) *refusal_id = "profile.unsupported";
     return XKQ_UNSUPPORTED;
   }
@@ -58,7 +72,17 @@ xkq_status xkq_create(const char *profile_id, const xkq_allocator *alloc, xkq_ma
 #endif
   m->alloc = *alloc;
   m->content = NULL;
-  xkq_core_l0_init(&m->core);
+  m->content_size = 0u;
+  m->kind = kind;
+  m->advanced = 0u;
+  m->last_master_delta = 0u;
+  if (kind == MACHINE_KIND_L0) {
+    xkq_core_l0_init(&m->core.l0);
+  } else {
+    xkq_core_sys_init(&m->core.s0.state);
+    m->core.s0.rom.bytes = (const uint8_t *)0;
+    m->core.s0.rom.byte_count = 0u;
+  }
   *out = m;
   if (refusal_id != NULL) *refusal_id = NULL;
   return XKQ_OK;
@@ -71,7 +95,7 @@ xkq_status xkq_destroy(xkq_machine **owned) {
   m = *owned;
   if (m == NULL) return XKQ_OK;
   a = m->alloc;
-  if (m->content != NULL) a.free(a.ctx, m->content, XKQ_L0_CONTENT_SIZE);
+  if (m->content != NULL) a.free(a.ctx, m->content, m->content_size);
   a.free(a.ctx, m, MACHINE_BYTES);
   *owned = NULL;
   return XKQ_OK;
@@ -80,21 +104,42 @@ xkq_status xkq_destroy(xkq_machine **owned) {
 xkq_status xkq_load(xkq_machine *m, const uint8_t *bytes, uint32_t size, uint64_t seed,
                     const char **refusal_id) {
   const char *why;
+  uint32_t copy_size;
   uint8_t *copy;
   uint8_t *old;
+  uint32_t old_size;
   if (m == NULL || bytes == NULL) return XKQ_INVALID_ARGUMENT;
-  why = xkq_core_l0_validate(bytes, size); /* borrowed bytes, before any allocation */
+  if (m->kind == MACHINE_KIND_L0) {
+    why = xkq_core_l0_validate(bytes, size);
+    copy_size = XKQ_L0_CONTENT_SIZE;
+  } else {
+    why = xkq_core_snes_validate(bytes, size);
+    copy_size = size;
+  }
+  /* Validate borrowed content before any allocation or state change. */
   if (why != NULL) {
     if (refusal_id != NULL) *refusal_id = why;
     return XKQ_UNSUPPORTED;
   }
-  copy = (uint8_t *)hook_alloc(&m->alloc, XKQ_L0_CONTENT_SIZE);
+  copy = (uint8_t *)hook_alloc(&m->alloc, copy_size);
   if (copy == NULL) return XKQ_RESOURCE_EXHAUSTED;
-  memcpy(copy, bytes, XKQ_L0_CONTENT_SIZE);
+  memcpy(copy, bytes, copy_size);
+  if (m->kind == MACHINE_KIND_S0) {
+    why = xkq_core_snes_power_on(&m->core.s0, seed, copy, copy_size);
+    if (why != (const char *)0) {
+      m->alloc.free(m->alloc.ctx, copy, copy_size);
+      if (refusal_id != NULL) *refusal_id = why;
+      return XKQ_UNSUPPORTED;
+    }
+  }
   old = m->content;
+  old_size = m->content_size;
   m->content = copy; /* swap: nothing before this line is observable */
-  if (old != NULL) m->alloc.free(m->alloc.ctx, old, XKQ_L0_CONTENT_SIZE);
-  xkq_core_l0_power_on(&m->core, copy, seed);
+  m->content_size = copy_size;
+  if (old != NULL) m->alloc.free(m->alloc.ctx, old, old_size);
+  if (m->kind == MACHINE_KIND_L0) xkq_core_l0_power_on(&m->core.l0, copy, seed);
+  m->advanced = 0u;
+  m->last_master_delta = 0u;
   if (refusal_id != NULL) *refusal_id = NULL;
   return XKQ_OK;
 }
@@ -102,26 +147,54 @@ xkq_status xkq_load(xkq_machine *m, const uint8_t *bytes, uint32_t size, uint64_
 xkq_status xkq_set_input(xkq_machine *m, uint32_t port, uint32_t state, uint64_t at) {
   int32_t r;
   if (m == NULL) return XKQ_INVALID_ARGUMENT;
-  if (m->core.loaded == 0u) return XKQ_BAD_STATE;
-  r = xkq_core_l0_queue_input(&m->core, port, state, at);
+  if (m->kind == MACHINE_KIND_L0) {
+    if (m->core.l0.loaded == 0u) return XKQ_BAD_STATE;
+    r = xkq_core_l0_queue_input(&m->core.l0, port, state, at);
+  } else {
+    if (m->content == NULL) return XKQ_BAD_STATE;
+    return XKQ_UNSUPPORTED;
+  }
   if (r == XKQ_CORE_OK) return XKQ_OK;
   if (r == XKQ_CORE_QUEUE_FULL) return XKQ_RESOURCE_EXHAUSTED;
   return XKQ_INVALID_ARGUMENT;
 }
 
 xkq_status xkq_advance(xkq_machine *m, uint64_t units, xkq_progress *out) {
+  uint64_t before;
+  uint64_t target;
+  uint32_t run;
   if (m == NULL || out == NULL) return XKQ_INVALID_ARGUMENT;
-  if (m->core.loaded == 0u) return XKQ_BAD_STATE;
-  if (units < 1u || units > XKQ_L0_MAX_ADVANCE) return XKQ_INVALID_ARGUMENT;
-  xkq_core_l0_advance(&m->core, (uint32_t)units);
-  out->ticks = m->core.ticks;
-  out->frames = m->core.frames;
-  out->events_applied = m->core.events_applied;
-  out->latch_xor = m->core.latch_xor;
-  out->scratch_lo = m->core.scratch_lo;
-  out->scratch_hi = m->core.scratch_hi;
-  out->audio_samples_total = m->core.audio_total;
-  out->time_consumed = (uint64_t)m->core.last_units;
+  if (m->kind == MACHINE_KIND_L0) {
+    if (m->core.l0.loaded == 0u) return XKQ_BAD_STATE;
+    if (units < 1u || units > XKQ_L0_MAX_ADVANCE) return XKQ_INVALID_ARGUMENT;
+    xkq_core_l0_advance(&m->core.l0, (uint32_t)units);
+    out->ticks = m->core.l0.ticks;
+    out->frames = m->core.l0.frames;
+    out->events_applied = m->core.l0.events_applied;
+    out->latch_xor = m->core.l0.latch_xor;
+    out->scratch_lo = m->core.l0.scratch_lo;
+    out->scratch_hi = m->core.l0.scratch_hi;
+    out->audio_samples_total = m->core.l0.audio_total;
+    out->time_consumed = (uint64_t)m->core.l0.last_units;
+    return XKQ_OK;
+  }
+  if (m->content == NULL) return XKQ_BAD_STATE;
+  if (units < 1u || units > (uint64_t)XKQ_S0_MAX_ADVANCE) return XKQ_INVALID_ARGUMENT;
+  before = m->core.s0.state.clock;
+  if (before > XKQ_RUN_TARGET_MAX || units > XKQ_RUN_TARGET_MAX - before) return XKQ_INVALID_ARGUMENT;
+  target = before + units;
+  run = xkq_core_sys_run(&m->core.s0.state, target);
+  if (run != XKQ_RUN_TARGET || m->core.s0.state.clock < before) return XKQ_BAD_STATE;
+  m->last_master_delta = m->core.s0.state.clock - before;
+  m->advanced = 1u;
+  out->ticks = m->core.s0.state.clock;
+  out->frames = 0u;
+  out->events_applied = 0u;
+  out->latch_xor = 0u;
+  out->scratch_lo = 0u;
+  out->scratch_hi = 0u;
+  out->audio_samples_total = 0u;
+  out->time_consumed = m->last_master_delta;
   return XKQ_OK;
 }
 
@@ -132,15 +205,16 @@ xkq_status xkq_read_video(const xkq_machine *m, xkq_video_desc *desc, uint8_t *b
   uint32_t need;
   if (m == NULL || desc == NULL || needed == NULL) return XKQ_INVALID_ARGUMENT;
   if (buf == NULL && capacity > 0u) return XKQ_INVALID_ARGUMENT;
-  if (xkq_core_l0_video_ready(&m->core) == 0u) return XKQ_BAD_STATE;
-  w = xkq_core_l0_video_width(&m->core);
-  h = xkq_core_l0_video_height(&m->core);
+  if (m->kind != MACHINE_KIND_L0) return XKQ_BAD_STATE; /* S0 publishes no frame in this slice. */
+  if (xkq_core_l0_video_ready(&m->core.l0) == 0u) return XKQ_BAD_STATE;
+  w = xkq_core_l0_video_width(&m->core.l0);
+  h = xkq_core_l0_video_height(&m->core.l0);
   need = w * h * 2u;
   if (buf != NULL && capacity < need) {
     *needed = need;
     return XKQ_BUFFER_TOO_SMALL;
   }
-  if (buf != NULL) xkq_core_l0_video_write(&m->core, buf);
+  if (buf != NULL) xkq_core_l0_video_write(&m->core.l0, buf);
   memset(desc, 0, sizeof(*desc));
   desc->width = w;
   desc->height = h;
@@ -148,7 +222,7 @@ xkq_status xkq_read_video(const xkq_machine *m, xkq_video_desc *desc, uint8_t *b
   desc->stride = w * 2u;
   desc->field = 0u;
   desc->reserved = 0u;
-  desc->time_consumed = (uint64_t)m->core.ticks_per_frame;
+  desc->time_consumed = (uint64_t)m->core.l0.ticks_per_frame;
   *needed = need;
   return XKQ_OK;
 }
@@ -159,21 +233,52 @@ xkq_status xkq_read_audio(const xkq_machine *m, xkq_audio_desc *desc, uint8_t *b
   uint32_t need;
   if (m == NULL || desc == NULL || needed == NULL) return XKQ_INVALID_ARGUMENT;
   if (buf == NULL && capacity > 0u) return XKQ_INVALID_ARGUMENT;
-  if (m->core.loaded == 0u || m->core.advanced == 0u) return XKQ_BAD_STATE;
-  samples = xkq_core_l0_audio_samples(&m->core);
+  if (m->kind == MACHINE_KIND_S0) {
+    if (m->content == NULL || m->advanced == 0u) return XKQ_BAD_STATE;
+    memset(desc, 0, sizeof(*desc));
+    desc->rate = XKQ_S0_AUDIO_RATE_HZ;
+    desc->channels = 2u;
+    desc->format = XKQ_AUDIO_FORMAT_S16LE_STEREO;
+    desc->samples = 0u;
+    desc->time_consumed = m->last_master_delta;
+    *needed = 0u;
+    return XKQ_OK;
+  }
+  if (m->core.l0.loaded == 0u || m->core.l0.advanced == 0u) return XKQ_BAD_STATE;
+  samples = xkq_core_l0_audio_samples(&m->core.l0);
   need = samples * 4u;
   if (buf != NULL && capacity < need) {
     *needed = need;
     return XKQ_BUFFER_TOO_SMALL;
   }
-  if (buf != NULL) xkq_core_l0_audio_write(&m->core, buf);
+  if (buf != NULL) xkq_core_l0_audio_write(&m->core.l0, buf);
   memset(desc, 0, sizeof(*desc));
-  desc->rate = m->core.audio_rate;
+  desc->rate = m->core.l0.audio_rate;
   desc->channels = 2u;
   desc->format = XKQ_AUDIO_FORMAT_S16LE_STEREO;
   desc->samples = samples;
-  desc->time_consumed = (uint64_t)m->core.last_units;
+  desc->time_consumed = (uint64_t)m->core.l0.last_units;
   *needed = need;
+  return XKQ_OK;
+}
+
+xkq_status xkq_read_report(const xkq_machine *m, uint8_t *buf, uint32_t capacity,
+                           uint32_t *needed) {
+  uint32_t i;
+  if (m == NULL || needed == NULL) return XKQ_INVALID_ARGUMENT;
+  if (buf == NULL && capacity > 0u) return XKQ_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) return XKQ_UNSUPPORTED;
+  if (m->content == NULL) return XKQ_BAD_STATE;
+  if (buf != NULL && capacity < XKQ_S0_REPORT_BYTES) {
+    *needed = XKQ_S0_REPORT_BYTES;
+    return XKQ_BUFFER_TOO_SMALL;
+  }
+  if (buf != NULL) {
+    for (i = 0u; i < XKQ_S0_REPORT_BYTES; i++) {
+      buf[i] = m->core.s0.state.wram[0x1F00u + i];
+    }
+  }
+  *needed = XKQ_S0_REPORT_BYTES;
   return XKQ_OK;
 }
 

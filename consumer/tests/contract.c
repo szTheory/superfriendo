@@ -240,6 +240,142 @@ static int smoke(const char *content_path) {
   return 0;
 }
 
+/* S0 guest content is build-only output. This consumer reads a bounded file and never
+ * embeds the generated cartridge bytes in the installed executable. */
+static uint8_t *read_s0_file(const char *path, uint32_t *size) {
+  FILE *fp;
+  long length;
+  uint8_t *bytes;
+  size_t got;
+  if (path == NULL || size == NULL) return NULL;
+  fp = fopen(path, "rb");
+  if (fp == NULL) return NULL;
+  if (fseek(fp, 0L, SEEK_END) != 0) { fclose(fp); return NULL; }
+  length = ftell(fp);
+  if (length <= 0L || length > (long)XKQ_S0_MAX_CONTENT_BYTES ||
+      fseek(fp, 0L, SEEK_SET) != 0) {
+    fclose(fp);
+    return NULL;
+  }
+  bytes = (uint8_t *)malloc((size_t)length);
+  if (bytes == NULL) { fclose(fp); return NULL; }
+  got = fread(bytes, 1u, (size_t)length, fp);
+  if (got != (size_t)length || ferror(fp)) {
+    fclose(fp);
+    free(bytes);
+    return NULL;
+  }
+  if (fclose(fp) != 0) {
+    free(bytes);
+    return NULL;
+  }
+  *size = (uint32_t)length;
+  return bytes;
+}
+
+static uint32_t report_u16le(const uint8_t *report, uint32_t offset) {
+  return (uint32_t)report[offset] | ((uint32_t)report[offset + 1u] << 8);
+}
+
+static int s0_bytes_filled(const void *data, size_t size, uint8_t value) {
+  const uint8_t *bytes = (const uint8_t *)data;
+  size_t i;
+  for (i = 0u; i < size; i++) if (bytes[i] != value) return 0;
+  return 1;
+}
+
+static int s0_guest(const char *content_path, const char *expected) {
+  uint8_t *content;
+  uint8_t report[XKQ_S0_REPORT_BYTES];
+  uint8_t repeat[XKQ_S0_REPORT_BYTES];
+  uint32_t content_size = 0u;
+  uint32_t needed;
+  uint32_t repeat_needed;
+  uint32_t i;
+  hook h;
+  xkq_allocator al;
+  xkq_machine *m = NULL;
+  xkq_status st;
+  xkq_progress p;
+  xkq_audio_desc ad;
+  xkq_video_desc vd;
+  const char *refusal = NULL;
+  uint32_t verdict;
+  uint32_t failure_bits;
+  const char *semantic;
+
+  if (expected == NULL || (strcmp(expected, "pass") != 0 && strcmp(expected, "fail") != 0)) return 2;
+  content = read_s0_file(content_path, &content_size);
+  if (content == NULL) { fprintf(stderr, "cannot read S0 content: %s\n", content_path); return 2; }
+  hook_init(&h, HOOK_COUNTING);
+  al = mk_alloc(&h);
+  st = xkq_create("s0-ntsc-lorom", &al, &m, &refusal);
+  if (st != XKQ_OK || m == NULL) fail_exit("s0.assertions", "S0 create returned %s (%s)",
+                                            xkq_status_name(st), refusal != NULL ? refusal : "no refusal");
+  st = xkq_load(m, content, content_size, SEED, &refusal);
+  if (st != XKQ_OK) fail_exit("s0.assertions", "S0 load returned %s (%s)",
+                              xkq_status_name(st), refusal != NULL ? refusal : "no refusal");
+  memset(&vd, 0xC3, sizeof vd);
+  needed = 0xDEADBEEFu;
+  if (xkq_read_video(m, &vd, NULL, 0u, &needed) != XKQ_BAD_STATE ||
+      !s0_bytes_filled(&vd, sizeof vd, 0xC3u) || needed != 0xDEADBEEFu) {
+    fail_exit("s0.assertions", "video was observable before an S0 frame");
+  }
+  if (xkq_advance(m, 10000u, &p) != XKQ_OK || p.ticks < 10000u || p.time_consumed != p.ticks ||
+      p.frames != 0u || p.events_applied != 0u || p.latch_xor != 0u || p.scratch_lo != 0u ||
+      p.scratch_hi != 0u || p.audio_samples_total != 0u) {
+    fail_exit("s0.assertions", "S0 progress fields do not report actual master-clock execution");
+  }
+  memset(&vd, 0xC3, sizeof vd);
+  needed = 0xDEADBEEFu;
+  if (xkq_read_video(m, &vd, NULL, 0u, &needed) != XKQ_BAD_STATE ||
+      !s0_bytes_filled(&vd, sizeof vd, 0xC3u) || needed != 0xDEADBEEFu) {
+    fail_exit("s0.assertions", "video was observable before a completed S0 frame");
+  }
+  needed = 0xDEADBEEFu;
+  st = xkq_read_audio(m, &ad, NULL, 0u, &needed);
+  if (st != XKQ_OK || needed != 0u || ad.rate != XKQ_S0_AUDIO_RATE_HZ || ad.channels != 2u ||
+      ad.format != XKQ_AUDIO_FORMAT_S16LE_STEREO || ad.samples != 0u || ad.time_consumed != p.time_consumed) {
+    fail_exit("s0.assertions", "S0 did not publish an empty silent-audio count observation");
+  }
+  needed = 0xDEADBEEFu;
+  st = xkq_read_report(m, NULL, 0u, &needed);
+  if (st != XKQ_OK || needed != XKQ_S0_REPORT_BYTES) fail_exit("s0.assertions", "report size query returned %s / %" PRIu32,
+                                                                xkq_status_name(st), needed);
+  memset(report, 0xEE, sizeof report);
+  st = xkq_read_report(m, report, sizeof report, &needed);
+  if (st != XKQ_OK || needed != XKQ_S0_REPORT_BYTES) fail_exit("s0.assertions", "report copy returned %s",
+                                                                xkq_status_name(st));
+  repeat_needed = 0xDEADBEEFu;
+  st = xkq_read_report(m, repeat, sizeof repeat, &repeat_needed);
+  if (st != XKQ_OK || repeat_needed != needed || memcmp(report, repeat, sizeof report) != 0) {
+    fail_exit("s0.assertions", "guest report copy-out is not idempotent");
+  }
+  if (report[0] != XKQ_S0_REPORT_VERSION) fail_exit("s0.assertions", "guest report version is %u", report[0]);
+  verdict = report_u16le(report, 1u);
+  failure_bits = report_u16le(report, 3u);
+  for (i = 5u; i < XKQ_S0_REPORT_BYTES; i++) {
+    if (report[i] != 0u) fail_exit("s0.assertions", "reserved guest report byte %" PRIu32 " is nonzero", i);
+  }
+  if (strcmp(expected, "pass") == 0) {
+    if (verdict != 0x600Du || failure_bits != 0u) fail_exit("s0.assertions", "expected guest PASS, got %04" PRIx32 "/%04" PRIx32,
+                                                             verdict, failure_bits);
+    semantic = "PASS";
+  } else {
+    if (verdict != 0xDEADu || failure_bits != 1u) fail_exit("s0.assertions", "expected guest FAIL, got %04" PRIx32 "/%04" PRIx32,
+                                                            verdict, failure_bits);
+    semantic = "FAIL";
+  }
+  printf("GUEST-RESULT=%s version=%u verdict=%04" PRIx32 " failure_bits=%04" PRIx32 " master_clocks=%" PRIu64 "\n",
+         semantic, report[0], verdict, failure_bits, p.ticks);
+  st = xkq_destroy(&m);
+  if (st != XKQ_OK || m != NULL || h.live_bytes != 0u || h.allocs != h.frees) {
+    fail_exit("s0.assertions", "destroy did not release the S0 session allocations");
+  }
+  free(content);
+  return 0;
+}
+
 /* ============================================================== snapshots and twins ======== */
 
 #define SNAP_VIDEO_MAX 2048u /* 32 x 32 x 2 bytes, the largest diag-l0 frame */
@@ -735,6 +871,21 @@ static void case_s0_profile(const uint8_t *c, uint32_t n) {
   finish(&m, &h);
 }
 
+static void case_read_report_unsupported_l0(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_machine *m;
+  uint8_t report[XKQ_S0_REPORT_BYTES];
+  uint32_t needed = 0xDEADBEEFu;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_loaded(&h, c, n);
+  memset(report, 0xEE, sizeof report);
+  CHECK(xkq_read_report(m, NULL, 0u, &needed) == XKQ_UNSUPPORTED);
+  CHECK(needed == 0xDEADBEEFu);
+  CHECK(xkq_read_report(m, report, sizeof report, &needed) == XKQ_UNSUPPORTED);
+  CHECK(needed == 0xDEADBEEFu && is_filled(report, sizeof report, 0xEEu));
+  finish(&m, &h);
+}
+
 static void case_advance_before_load_bad_state(const uint8_t *c, uint32_t n) {
   hook h;
   xkq_machine *m;
@@ -1032,6 +1183,7 @@ static const case_entry g_cases[] = {
     {"destroy_null_invalid", case_destroy_null_invalid},
     {"create_null_allocator_invalid", case_create_null_allocator_invalid},
     {"s0_profile", case_s0_profile},
+    {"read_report_unsupported_l0", case_read_report_unsupported_l0},
     {"advance_before_load_bad_state", case_advance_before_load_bad_state},
     {"video_before_frame_bad_state", case_video_before_frame_bad_state},
     {"read_size_query", case_read_size_query},
@@ -1066,6 +1218,7 @@ static int usage(void) {
           "usage: xkq-contract smoke --content PATH\n"
           "       xkq-contract refusal-twin --content PATH [--diverge-control]\n"
           "       xkq-contract alloc-sweep --content PATH [--hook counting|never-fail|never-free] [--expect-fail TOKEN]\n"
+          "       xkq-contract s0-guest --content PATH --expect pass|fail\n"
           "       xkq-contract case NAME --content PATH\n");
   return 2;
 }
@@ -1074,6 +1227,7 @@ int main(int argc, char **argv) {
   const char *sub;
   const char *content_path = NULL;
   const char *case_name = NULL;
+  const char *expected = NULL;
   int diverge = 0;
   int mode = HOOK_COUNTING;
   int a;
@@ -1091,6 +1245,8 @@ int main(int argc, char **argv) {
   for (; a < argc; a++) {
     if (strcmp(argv[a], "--content") == 0 && a + 1 < argc) {
       content_path = argv[++a];
+    } else if (strcmp(argv[a], "--expect") == 0 && a + 1 < argc && strcmp(sub, "s0-guest") == 0) {
+      expected = argv[++a];
     } else if (strcmp(argv[a], "--diverge-control") == 0 && strcmp(sub, "refusal-twin") == 0) {
       diverge = 1;
     } else if (strcmp(argv[a], "--hook") == 0 && a + 1 < argc && strcmp(sub, "alloc-sweep") == 0) {
@@ -1107,6 +1263,10 @@ int main(int argc, char **argv) {
   }
   if (content_path == NULL) return usage();
   if (strcmp(sub, "smoke") == 0) return smoke(content_path);
+  if (strcmp(sub, "s0-guest") == 0) {
+    if (expected == NULL) return usage();
+    return s0_guest(content_path, expected);
+  }
   if (!read_file(content_path, content, (uint32_t)sizeof content, &content_size)) {
     fprintf(stderr, "cannot read content: %s\n", content_path);
     return 2;

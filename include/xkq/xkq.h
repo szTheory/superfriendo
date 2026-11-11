@@ -1,10 +1,11 @@
 /*
- * xkq.h - C facade of the emulator core (walking-skeleton slice, plan 01-04).
+ * xkq.h - experimental C facade of the emulator core.
  *
  * This header is experimental (EXPERIMENTAL). There is no ABI promise and no API version: names, signatures and
  * behaviour may change in any commit. Every identifier here derives from the
- * registered prefix in docs/identifiers.tsv. The only machine profile that exists
- * is the original diagnostic toy machine `diag-l0`; it is not an SNES.
+ * registered prefix in docs/identifiers.tsv. The available profiles are the
+ * original toy `diag-l0` and experimental `s0-ntsc-lorom`; neither establishes a
+ * hardware-accuracy or compatibility claim.
  *
  * BEHAVIOURAL CONTRACT (this comment block is the contract; tests assert it)
  *
@@ -49,7 +50,7 @@
  * The host serializes all calls on one instance; different instances are independent.
  *   xkq_create    validates the profile id, allocates, initialises. An unknown profile
  *                 is UNSUPPORTED with refusal "profile.unsupported" and `*out` is left
- *                 untouched. Only "diag-l0" (XKQ_SUPPORTED_PROFILES) is accepted.
+ *                 untouched. "diag-l0" and "s0-ntsc-lorom" are accepted.
  *   xkq_destroy   `xkq_destroy(NULL)` is INVALID_ARGUMENT; `xkq_destroy(&p)` with
  *                 `p == NULL` is an OK no-op; otherwise it frees and sets `*owned` to
  *                 NULL.
@@ -57,16 +58,19 @@
  *                 the pointer, free the previous copy, power on from `seed`. Nothing
  *                 observable changes before the swap, so a refused load (and a load
  *                 that fails to allocate) leaves the session exactly as it was; a
- *                 refused load on an unloaded machine leaves it unloaded. The power-on
- *                 state is a pure function of the content and `seed`; there is no
- *                 default seed and no host entropy.
- *   xkq_set_input before load is BAD_STATE. Events are timestamped in the profile
- *                 time unit (diag-l0: tick). `port` must be 0, `state` at most 0xFFFF,
+ *                 refused load on an unloaded machine leaves it unloaded. L0 accepts
+ *                 its existing 32-byte toy image; S0 accepts a validated LoROM and
+ *                 keeps an owned copy outside serializable core state. Power-on is a
+ *                 pure function of content and `seed`; there is no default seed or host entropy.
+ *   xkq_set_input before load is BAD_STATE. L0 events use tick timestamps; S0 input is
+ *                 currently UNSUPPORTED. For L0, `port` must be 0, `state` at most 0xFFFF,
  *                 `at` not before the current time (the progress `ticks`), and `at`
  *                 strictly after the previously queued event. At most 16 events are
  *                 queued; the 17th pending event is RESOURCE_EXHAUSTED.
- *   xkq_advance   before load is BAD_STATE. `units` is 1..64 in the profile time unit.
- *                 `out` receives the progress record after the advance.
+ *   xkq_advance   before load is BAD_STATE. L0 `units` is 1..64 ticks. S0 `units` is
+ *                 1..XKQ_S0_MAX_ADVANCE master clocks, added to the current clock;
+ *                 targets above 2^62 are rejected before the call changes state. An S0
+ *                 instruction may finish past its requested target.
  *
  * Outputs are pull and copy-out. xkq_read_video and xkq_read_audio describe the last
  * successful xkq_advance, are idempotent (reading twice yields identical bytes), and
@@ -81,10 +85,19 @@
  * filled, so no padding or stale value reaches a hash. All multi-byte values in
  * buffers are little-endian.
  *
- * Progress. xkq_progress is eight uint64_t fields: ticks, frames, events_applied,
- * latch_xor, audio_samples_total and time_consumed are derived from the input;
- * scratch_lo and scratch_hi are derived from the power-on seed (policy
- * "l0-splitmix64-v0"). time_consumed is the number of units the last advance took.
+ * Progress. xkq_progress is eight uint64_t fields. For L0, scratch_lo and scratch_hi
+ * derive from the power-on seed (policy "l0-splitmix64-v0"), and time_consumed is
+ * ticks consumed by the last advance. For S0, ticks is the actual master-clock count,
+ * time_consumed is actual master clocks consumed (including instruction overshoot),
+ * and L0-only counters are zero until their S0 device counterparts exist.
+ *
+ * Guest report. xkq_read_report is available only for S0; L0 returns UNSUPPORTED.
+ * It copies the guest-owned 16-byte WRAM block at $7E:1F00: version:u8, verdict:u16le,
+ * failure_bits:u16le, manual_input:u16le, auto_input:u16le, event_flags:u16le,
+ * nmi_count:u16le, irq_count:u16le, and ppu_tile_result:u8. The host never writes a
+ * verdict into WRAM. Its size-query, capacity, null and untouched-output rules match
+ * the audio/video reads. Video stays BAD_STATE until an S0 frame is published; S0 audio
+ * reads after an advance return a real empty silence chunk with zero samples.
  */
 #ifndef XKQ_XKQ_H
 #define XKQ_XKQ_H
@@ -95,7 +108,14 @@
 extern "C" {
 #endif
 
-#define XKQ_SUPPORTED_PROFILES "diag-l0"
+#define XKQ_SUPPORTED_PROFILES "diag-l0,s0-ntsc-lorom"
+
+/* Provisional S0 facade limits and guest-authored report size. */
+#define XKQ_S0_MAX_ADVANCE 4194304u
+#define XKQ_S0_MAX_CONTENT_BYTES 4194304u
+#define XKQ_S0_REPORT_BYTES 16u
+#define XKQ_S0_REPORT_VERSION 1u
+#define XKQ_S0_AUDIO_RATE_HZ 32000u
 
 typedef int32_t xkq_status;
 #define XKQ_OK 0
@@ -158,6 +178,8 @@ xkq_status xkq_read_video(const xkq_machine *m, xkq_video_desc *desc, uint8_t *b
                           uint32_t capacity, uint32_t *needed);
 xkq_status xkq_read_audio(const xkq_machine *m, xkq_audio_desc *desc, uint8_t *buf,
                           uint32_t capacity, uint32_t *needed);
+xkq_status xkq_read_report(const xkq_machine *m, uint8_t *buf, uint32_t capacity,
+                           uint32_t *needed);
 const char *xkq_status_name(xkq_status s);
 
 #ifdef __cplusplus
