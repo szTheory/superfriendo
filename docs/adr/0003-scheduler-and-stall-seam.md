@@ -113,6 +113,36 @@ The Phase 3 facade candidate is `xkq_advance(m, units, out)`: add `units` to the
 
 For SNES profiles, the provisional per-call range is `1..2^22` master clocks; Phase 3 may lower it with a reason. Events and input use absolute master-clock timestamps. Before an advance, the driver queues every event with `at <= next target`. Phase 2 does not wire this candidate into the installed facade, choose frame-advance syntax, or confirm a hardware profile.
 
+### Phase 3 S0 timing candidate
+
+`docs/decisions/phase3-timing.md` and `profiles/s0-ntsc-lorom.profile` record a
+complete pending NTSC/LoROM candidate. For this implementation only, the model
+uses 1364 master clocks per line, 262 lines, 224 visible lines, and V-Blank at
+line 224. The candidate output frame closes at the beam wrap from line 261 to
+line 0; V-Blank is a separate event. No short line or field-length variation is
+modeled until C3 evidence says otherwise. These values are deterministic model
+choices, not additions to the evidence summary or hardware claims.
+
+All device effects use the existing `t_eff = start + cost` point: settle events
+at or before `t_eff`, then apply the bus effect. Absolute input events sort by
+timestamp and insertion sequence; inputs at a capture timestamp are applied
+before the capture. The candidate pad auto-read begins 384 master clocks after
+V-Blank and publishes after the existing S12 4224-clock busy interval. S12's
+256-clock repeated-start constraint remains an explicit C4 candidate item for
+the later boundary diagnostic; it is not attributed to the Nintendo manual.
+Reads of `$4210` and `$4211` return their set flag before clearing it. DMA keeps
+the existing 8-clock byte accounting and event settlement between bytes. NMI,
+IRQ, capture, acknowledgement and phase details remain model assumptions until
+the named original diagnostics pass.
+
+The candidate's assumed SMP/master and DSP/SMP ratios and the rational silent
+sample accumulator are recorded with units, epoch and hand calculations in the
+timing decision. The BRR source-data sample rate cited there is not treated as
+proof of the DSP output rate. `poweron-v1` stays unchanged; the profile maps its
+existing phase stream to the beam and gives audio an independent epoch. These
+candidate rules do not alter the Phase 2 CPU/vector cases, sync IDs, cost table
+or acceptance boundary. G4 stays open and no profile-scoped claim is permitted.
+
 ### Rejected alternatives and revisit triggers
 
 - **Lockstep as the product:** rejected as the default because per-access or per-master-clock work is unnecessary for the initial product path. `EAGER_ACCESS` retains a same-core reference mode.

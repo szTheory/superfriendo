@@ -15,7 +15,8 @@ case "${1:-}" in
   *) echo 'usage: s0-profile.sh [--ready | --confirmed | --control]' >&2; exit 2 ;;
 esac
 PROFILE=profiles/s0-ntsc-lorom.profile
-REQUIRED='id status profile_scoped_claims owner_confirmed hardware_revision region region_timing scanline_master_clocks scanline_dots master_clocks_per_dot lines_per_frame visible_lines visible_start_line vblank_start_line short_line_policy field_line_variation frame_boundary c3_choice c3_evidence_status c3_evidence_ref cartridge_mapping enhancement_chips sram peripherals video_width video_height video_interlace ipl_source apu_shortcut power_on_ram power_on_phase beam_phase_mapping power_on_region_tags c4_timestamp_domain c4_input_order c4_capture_point c4_auto_poll_start_offset_master c4_auto_poll_busy_end_offset_master c4_busy_interval c4_evidence_status c4_evidence_ref effect_time_offset same_timestamp_order nmi_acknowledgement irq_acknowledgement interrupt_priority nmi_irq_evidence_status nmi_irq_evidence_ref dma_accounting master_clock_hz_numerator master_clock_hz_denominator smp_clock_hz_numerator smp_clock_hz_denominator smp_master_ratio_numerator smp_master_ratio_denominator dsp_output_rate_hz_numerator dsp_output_rate_hz_denominator dsp_smp_ratio_numerator dsp_smp_ratio_denominator sample_numerator sample_denominator sample_epoch_master_clock sample_initial_remainder audio_phase_mapping smp_dsp_ratio ratio_evidence_status ratio_evidence_ref phase_evidence_status phase_evidence_ref profile_evidence_status source_basis owner_record'
+CLAIMS_DIR=${CHECK_CLAIMS_DIR:-claims}
+REQUIRED='id status profile_scoped_claims owner_confirmed hardware_revision region region_timing scanline_master_clocks scanline_dots master_clocks_per_dot lines_per_frame visible_lines visible_start_line vblank_start_line short_line_policy field_line_variation frame_boundary c3_choice c3_evidence_status c3_evidence_ref cartridge_mapping enhancement_chips sram peripherals video_width video_height video_interlace ipl_source apu_shortcut power_on_ram power_on_phase beam_phase_mapping power_on_region_tags c4_timestamp_domain c4_input_order c4_capture_point c4_auto_poll_start_offset_master c4_auto_poll_busy_end_offset_master c4_busy_interval c4_auto_poll_repeat_rule c4_evidence_status c4_evidence_ref effect_time_offset same_timestamp_order nmi_acknowledgement irq_acknowledgement interrupt_priority nmi_irq_evidence_status nmi_irq_evidence_ref dma_accounting master_clock_hz_numerator master_clock_hz_denominator smp_clock_hz_numerator smp_clock_hz_denominator smp_master_ratio_numerator smp_master_ratio_denominator dsp_output_rate_hz_numerator dsp_output_rate_hz_denominator dsp_smp_ratio_numerator dsp_smp_ratio_denominator sample_numerator sample_denominator sample_epoch_master_clock sample_initial_remainder audio_phase_mapping smp_dsp_ratio ratio_evidence_status ratio_evidence_ref phase_evidence_status phase_evidence_ref profile_evidence_status source_basis owner_record'
 
 fail() { echo "FAIL-REASON: $1 ${2:-}"; return 1; }
 value() {
@@ -54,7 +55,7 @@ check_structure() {
 }
 check_no_claim() {
   local f
-  for f in claims/*.claim; do
+  for f in "$CLAIMS_DIR"/*.claim; do
     [ -f "$f" ] || continue
     if awk -F= '$1 == "status" && $2 == "current" { current=1 } $1 == "profile" && $2 == "s0-ntsc-lorom" { scoped=1 } END { exit !(current && scoped) }' "$f"; then
       fail s0.profile.claim-before-g4 "$f"
@@ -137,7 +138,16 @@ if [ "$MODE" = control ]; then
   fi
   grep -Fq 'FAIL-REASON: s0.profile.evidence-pending' "$T/ready.out" || { echo 'CONTROL ready-gate wrong-token'; cat "$T/ready.out"; exit 1; }
   echo 'CONTROL ready-gate detected (s0.profile.evidence-pending)'
-  echo 'FAIL-REASON: s0.profile.control-detected missing-field forged-confirmation ready-gate'
+  mkdir -p "$T/claims" || exit 2
+  printf '%s\n' 'id=control-claim' 'status=current' 'profile=s0-ntsc-lorom' > "$T/claims/control-claim.claim"
+  CLAIMS_DIR="$T/claims"
+  if validate "$PROFILE" pending > "$T/claim.out" 2>&1; then
+    echo 'CONTROL pending-claim undetected'
+    exit 1
+  fi
+  grep -Fq 'FAIL-REASON: s0.profile.claim-before-g4' "$T/claim.out" || { echo 'CONTROL pending-claim wrong-token'; cat "$T/claim.out"; exit 1; }
+  echo 'CONTROL pending-claim detected (s0.profile.claim-before-g4)'
+  echo 'FAIL-REASON: s0.profile.control-detected missing-field forged-confirmation ready-gate pending-claim'
   exit 1
 fi
 

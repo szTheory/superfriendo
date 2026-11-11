@@ -38,6 +38,7 @@ c4_capture_point=atomic-pad-snapshot-at-autoread-start;publish-at-busy-end
 c4_auto_poll_start_offset_master=384
 c4_auto_poll_busy_end_offset_master=4608
 c4_busy_interval=[vblank+384,vblank+4608)
+c4_auto_poll_repeat_rule=ADR-0003-S12-256-master-clock-multiple;pending-03-11-diagnostic
 c4_evidence_status=candidate
 c4_evidence_ref=docs/decisions/phase3-timing.md#c4-input-timestamps-and-ordering
 effect_time_offset=access-end;t_eff=start+cost;due-events-before-access-effect

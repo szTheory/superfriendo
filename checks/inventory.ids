@@ -28,6 +28,7 @@ identity-determinism
 language-record
 claim-lint
 claim-check
+s0-profile
 identity-validate
 measure-tracer
 measure-tracer-rust
