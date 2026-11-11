@@ -316,7 +316,7 @@ The generated diagnostic observes V-Blank at line 224 without closing a frame,
 then closes at line 261-to-0 wrap. The candidate auto-read starts at V-Blank +
 384, publishes at +4608, and repeats once per modeled field. Its before/tie/after
 input cases, guest captures, event ordering, and refusal controls are listed in
-`03-EVIDENCE.md#c3-and-c4`.
+`03-EVIDENCE.md#c3-c4-event-order-and-dma`.
 
 The independent integer oracle uses 4,000/2,684,659 silent samples per master
 clock, epoch 0 and remainder 0. It yields 147 samples over the first 98,801
