@@ -104,19 +104,29 @@ not depend on another check's prior output.
 
 The required `s0-replay` row runs `/bin/bash checks/s0-replay.sh` with an initial
 180-second timeout and `/bin/bash checks/s0-replay.sh --control`, which must fail
-with `s0.assertions`. It reuses the generated L0 prerequisite, builds the original
-S0 images once, and builds/relocates the installed consumer once before running the
-L0 smoke, guest PASS/FAIL report checks, strict S0 profile/hash/time/end and
-expectation refusals, an impossible guest verdict assertion, report-buffer contract
-cases, refusal twins and allocation-failure twins. Its consumer only sees the moved
-install prefix and reads verdict bytes from guest WRAM. Plan 03-11 extends that
-path with real public timestamped input at the auto-poll and busy boundaries,
-manual/auto guest report checks, shifted and absent controls, and lookahead plus
-instruction-overshoot cases. The consumer contract probe also verifies an accepted
-future event is not counted in `events_applied` until its timestamp is reached.
-Generated images stay under `$CHECK_OUT`. The timeout starts at the existing
-relocation-build ceiling; the Phase 3 plan summary records the observed runtime
-and notes where the check spends its time.
+with `s0.assertions` after proving the positive audio oracle and three distinct
+audio rejection controls. It reuses the generated L0 prerequisite, builds the
+original S0 images once, and builds/relocates the installed consumer once before
+running the L0 smoke, guest PASS/FAIL report checks, strict S0 profile/hash/time/end
+and expectation refusals, an impossible guest verdict assertion, report-buffer
+contract cases, refusal twins and allocation-failure twins. Its consumer only sees
+the moved install prefix and reads verdict bytes from guest WRAM. The audio check
+independently evaluates `floor(t*4000/2684659)` at progress and exact frame clocks,
+checks 147 and 532 samples for the 98,801-clock partial frame and following
+357,368-clock field, and verifies 744 cumulative samples / 2,976 zero bytes at
+actual progress clock 500,008. A zero-sample advance must still return one valid
+empty chunk. The control mode confirms positive observations first, then injects
+missing data, a truncated copy buffer and a wrong descriptor count; each must
+produce its own `s0.audio-*` failure token. These tests verify model consistency,
+not hardware sample timing or a DSP waveform. The runner reports
+`audio=silent-count-model`, `apu-port-shortcut=open-bus`, and `ipl=not-executed`.
+Plan 03-11 extends that path with real public timestamped input at the auto-poll
+and busy boundaries, manual/auto guest report checks, shifted and absent controls,
+and lookahead plus instruction-overshoot cases. The consumer contract probe also
+verifies an accepted future event is not counted in `events_applied` until its
+timestamp is reached. Generated images stay under `$CHECK_OUT`. The timeout starts
+at the existing relocation-build ceiling; the Phase 3 plan summary records the
+observed runtime and notes where the check spends its time.
 
 ## Exit codes
 

@@ -21,6 +21,7 @@ struct xkq_machine {
   uint32_t content_size;
   uint32_t kind;
   uint32_t advanced;
+  uint32_t last_audio_samples;
   uint64_t last_master_delta;
   union {
     xkq_core_l0 l0;
@@ -75,6 +76,7 @@ xkq_status xkq_create(const char *profile_id, const xkq_allocator *alloc, xkq_ma
   m->content_size = 0u;
   m->kind = kind;
   m->advanced = 0u;
+  m->last_audio_samples = 0u;
   m->last_master_delta = 0u;
   if (kind == MACHINE_KIND_L0) {
     xkq_core_l0_init(&m->core.l0);
@@ -139,6 +141,7 @@ xkq_status xkq_load(xkq_machine *m, const uint8_t *bytes, uint32_t size, uint64_
   if (old != NULL) m->alloc.free(m->alloc.ctx, old, old_size);
   if (m->kind == MACHINE_KIND_L0) xkq_core_l0_power_on(&m->core.l0, copy, seed);
   m->advanced = 0u;
+  m->last_audio_samples = 0u;
   m->last_master_delta = 0u;
   if (refusal_id != NULL) *refusal_id = NULL;
   return XKQ_OK;
@@ -162,6 +165,7 @@ xkq_status xkq_set_input(xkq_machine *m, uint32_t port, uint32_t state, uint64_t
 xkq_status xkq_advance(xkq_machine *m, uint64_t units, xkq_progress *out) {
   uint64_t before;
   uint64_t frames_before;
+  uint64_t audio_before;
   uint64_t target;
   uint32_t run;
   if (m == NULL || out == NULL) return XKQ_INVALID_ARGUMENT;
@@ -183,13 +187,17 @@ xkq_status xkq_advance(xkq_machine *m, uint64_t units, xkq_progress *out) {
   if (units < 1u || units > (uint64_t)XKQ_S0_MAX_ADVANCE) return XKQ_INVALID_ARGUMENT;
   before = m->core.s0.state.clock;
   frames_before = m->core.s0.state.snes_frame_id;
+  audio_before = m->core.s0.state.snes_audio_samples_total;
   if (before > XKQ_RUN_TARGET_MAX || units > XKQ_RUN_TARGET_MAX - before) return XKQ_INVALID_ARGUMENT;
   target = before + units;
   run = xkq_core_sys_run(&m->core.s0.state, target);
   if (run != XKQ_RUN_TARGET || m->core.s0.state.clock < before ||
       m->core.s0.state.snes_frame_id < frames_before ||
       m->core.s0.state.snes_frame_id - frames_before > 1u) return XKQ_BAD_STATE;
+  if (m->core.s0.state.snes_audio_samples_total < audio_before ||
+      m->core.s0.state.snes_audio_samples_total - audio_before > UINT32_MAX) return XKQ_BAD_STATE;
   m->last_master_delta = m->core.s0.state.clock - before;
+  m->last_audio_samples = (uint32_t)(m->core.s0.state.snes_audio_samples_total - audio_before);
   m->advanced = 1u;
   out->ticks = m->core.s0.state.clock;
   out->frames = m->core.s0.state.snes_frame_id;
@@ -197,7 +205,7 @@ xkq_status xkq_advance(xkq_machine *m, uint64_t units, xkq_progress *out) {
   out->latch_xor = 0u;
   out->scratch_lo = 0u;
   out->scratch_hi = 0u;
-  out->audio_samples_total = 0u;
+  out->audio_samples_total = m->core.s0.state.snes_audio_samples_total;
   out->time_consumed = m->last_master_delta;
   return XKQ_OK;
 }
@@ -266,14 +274,23 @@ xkq_status xkq_read_audio(const xkq_machine *m, xkq_audio_desc *desc, uint8_t *b
   if (m == NULL || desc == NULL || needed == NULL) return XKQ_INVALID_ARGUMENT;
   if (buf == NULL && capacity > 0u) return XKQ_INVALID_ARGUMENT;
   if (m->kind == MACHINE_KIND_S0) {
+    uint32_t i;
+    samples = m->last_audio_samples;
+    if (samples > UINT32_MAX / 4u) return XKQ_BAD_STATE;
+    need = samples * 4u;
     if (m->content == NULL || m->advanced == 0u) return XKQ_BAD_STATE;
+    if (buf != NULL && capacity < need) {
+      *needed = need;
+      return XKQ_BUFFER_TOO_SMALL;
+    }
+    if (buf != NULL) for (i = 0u; i < need; i++) buf[i] = 0u;
     memset(desc, 0, sizeof(*desc));
     desc->rate = XKQ_S0_AUDIO_RATE_HZ;
     desc->channels = 2u;
     desc->format = XKQ_AUDIO_FORMAT_S16LE_STEREO;
-    desc->samples = 0u;
+    desc->samples = samples;
     desc->time_consumed = m->last_master_delta;
-    *needed = 0u;
+    *needed = need;
     return XKQ_OK;
   }
   if (m->core.l0.loaded == 0u || m->core.l0.advanced == 0u) return XKQ_BAD_STATE;

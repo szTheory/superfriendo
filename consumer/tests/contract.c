@@ -321,13 +321,24 @@ static int s0_bytes_filled(const void *data, size_t size, uint8_t value) {
   return 1;
 }
 
+/* Independent candidate oracle: epoch 0 and 4000/2684659 samples per master clock. */
+static uint64_t s0_audio_reference_total(uint64_t master_clock) {
+  uint64_t whole = master_clock / 2684659ull;
+  uint64_t fraction = master_clock % 2684659ull;
+  return whole * 4000ull + (fraction * 4000ull) / 2684659ull;
+}
+
 static int s0_guest(const char *content_path, const char *expected) {
   uint8_t *content;
   uint8_t report[XKQ_S0_REPORT_BYTES];
   uint8_t repeat[XKQ_S0_REPORT_BYTES];
+  uint8_t audio[1024];
+  uint8_t audio_repeat[1024];
   uint32_t content_size = 0u;
   uint32_t needed;
   uint32_t repeat_needed;
+  uint32_t audio_needed;
+  uint32_t audio_copy_needed;
   hook h;
   xkq_allocator al;
   xkq_machine *m = NULL;
@@ -339,6 +350,10 @@ static int s0_guest(const char *content_path, const char *expected) {
   uint32_t verdict;
   uint32_t failure_bits;
   const char *semantic;
+  uint64_t expected_samples;
+  uint64_t expected_start;
+  uint64_t expected_chunk;
+  uint32_t i;
 
   if (expected == NULL || (strcmp(expected, "pass") != 0 && strcmp(expected, "fail") != 0)) return 2;
   content = read_s0_file(content_path, &content_size);
@@ -367,8 +382,14 @@ static int s0_guest(const char *content_path, const char *expected) {
   if (xkq_advance(m, 89900u, &p) != XKQ_OK || p.ticks < 90000u || p.time_consumed < 89900u ||
       p.time_consumed >= p.ticks || p.frames != 0u || p.events_applied != 1u ||
       p.latch_xor != 0u || p.scratch_lo != 0u ||
-      p.scratch_hi != 0u || p.audio_samples_total != 0u) {
+      p.scratch_hi != 0u) {
     fail_exit("s0.assertions", "S0 progress fields do not report actual master-clock execution");
+  }
+  expected_samples = s0_audio_reference_total(p.ticks);
+  expected_start = s0_audio_reference_total(p.ticks - p.time_consumed);
+  if (p.audio_samples_total != expected_samples || expected_samples < expected_start) {
+    fail_exit("s0.audio-count", "S0 cumulative samples got=%" PRIu64 " expected=%" PRIu64,
+              p.audio_samples_total, expected_samples);
   }
   memset(&vd, 0xC3, sizeof vd);
   needed = 0xDEADBEEFu;
@@ -376,11 +397,34 @@ static int s0_guest(const char *content_path, const char *expected) {
       !s0_bytes_filled(&vd, sizeof vd, 0xC3u) || needed != 0xDEADBEEFu) {
     fail_exit("s0.assertions", "video was observable before a completed S0 frame");
   }
-  needed = 0xDEADBEEFu;
-  st = xkq_read_audio(m, &ad, NULL, 0u, &needed);
-  if (st != XKQ_OK || needed != 0u || ad.rate != XKQ_S0_AUDIO_RATE_HZ || ad.channels != 2u ||
-      ad.format != XKQ_AUDIO_FORMAT_S16LE_STEREO || ad.samples != 0u || ad.time_consumed != p.time_consumed) {
-    fail_exit("s0.assertions", "S0 did not publish an empty silent-audio count observation");
+  expected_chunk = expected_samples - expected_start;
+  if (expected_chunk > UINT32_MAX / 4u || expected_chunk * 4u > sizeof audio) {
+    fail_exit("s0.audio-range", "S0 audio test chunk exceeds its bounded buffer");
+  }
+  audio_needed = 0xDEADBEEFu;
+  st = xkq_read_audio(m, &ad, NULL, 0u, &audio_needed);
+  if (st != XKQ_OK || audio_needed != expected_chunk * 4u || ad.rate != XKQ_S0_AUDIO_RATE_HZ ||
+      ad.channels != 2u || ad.format != XKQ_AUDIO_FORMAT_S16LE_STEREO || ad.samples != expected_chunk ||
+      ad.time_consumed != p.time_consumed) {
+    fail_exit("s0.audio-count", "S0 chunk query samples=%u bytes=%" PRIu32 " expected=%" PRIu64,
+              ad.samples, audio_needed, expected_chunk);
+  }
+  memset(audio, 0xC3, sizeof audio);
+  audio_copy_needed = 0xDEADBEEFu;
+  st = xkq_read_audio(m, &ad, audio, audio_needed, &audio_copy_needed);
+  if (st != XKQ_OK || audio_copy_needed != audio_needed) {
+    fail_exit("s0.audio-truncated", "S0 audio copy returned %s / %" PRIu32,
+              xkq_status_name(st), audio_copy_needed);
+  }
+  for (i = 0u; i < audio_copy_needed; i++) {
+    if (audio[i] != 0u) fail_exit("s0.audio-nonsilent", "S0 silent sample byte %" PRIu32 " was nonzero", i);
+  }
+  memset(audio_repeat, 0xC3, sizeof audio_repeat);
+  repeat_needed = 0xDEADBEEFu;
+  st = xkq_read_audio(m, &ad, audio_repeat, audio_needed, &repeat_needed);
+  if (st != XKQ_OK || repeat_needed != audio_copy_needed ||
+      memcmp(audio, audio_repeat, audio_copy_needed) != 0) {
+    fail_exit("s0.audio-count", "repeated S0 audio reads changed the silent bytes");
   }
   needed = 0xDEADBEEFu;
   st = xkq_read_report(m, NULL, 0u, &needed);
@@ -902,7 +946,7 @@ static void s0_read_report(const xkq_machine *m, uint8_t report[XKQ_S0_REPORT_BY
 }
 
 /* Compare caller-visible machine observations after equal work, including the actual guest-owned
- * WRAM report and the empty S0 audio observation. */
+ * WRAM report and independently counted silent S0 sample chunks. */
 static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, const char *where) {
   xkq_progress pa;
   xkq_progress pb;
@@ -910,8 +954,19 @@ static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, con
   xkq_audio_desc ab;
   uint8_t ra[XKQ_S0_REPORT_BYTES];
   uint8_t rb[XKQ_S0_REPORT_BYTES];
+  uint8_t audio_a[1024];
+  uint8_t audio_b[1024];
   uint32_t na = 0xDEADBEEFu;
   uint32_t nb = 0xDEADBEEFu;
+  uint32_t copy_a = 0xDEADBEEFu;
+  uint32_t copy_b = 0xDEADBEEFu;
+  uint64_t samples_a;
+  uint64_t samples_b;
+  uint64_t start_a;
+  uint64_t start_b;
+  uint64_t bytes_a;
+  uint64_t bytes_b;
+  uint32_t i;
   xkq_status sa = xkq_advance(a, units, &pa);
   xkq_status sb = xkq_advance(b, units, &pb);
   if (sa != XKQ_OK || sb != XKQ_OK || !s0_progress_equal(&pa, &pb)) {
@@ -923,10 +978,31 @@ static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, con
   if (memcmp(ra, rb, sizeof ra) != 0) fail_exit("s0.assertions", "%s: actual WRAM reports differ", where);
   sa = xkq_read_audio(a, &aa, NULL, 0u, &na);
   sb = xkq_read_audio(b, &ab, NULL, 0u, &nb);
-  if (sa != XKQ_OK || sb != XKQ_OK || na != 0u || nb != 0u || aa.rate != ab.rate || aa.channels != ab.channels ||
-      aa.format != ab.format || aa.samples != ab.samples || aa.time_consumed != ab.time_consumed ||
+  samples_a = s0_audio_reference_total(pa.ticks);
+  samples_b = s0_audio_reference_total(pb.ticks);
+  start_a = s0_audio_reference_total(pa.ticks - pa.time_consumed);
+  start_b = s0_audio_reference_total(pb.ticks - pb.time_consumed);
+  if (samples_a < start_a || samples_b < start_b) {
+    fail_exit("s0.audio-count", "%s: independent audio total regressed", where);
+  }
+  bytes_a = (samples_a - start_a) * 4u;
+  bytes_b = (samples_b - start_b) * 4u;
+  if (sa != XKQ_OK || sb != XKQ_OK || bytes_a > sizeof audio_a || bytes_b > sizeof audio_b ||
+      na != bytes_a || nb != bytes_b || pa.audio_samples_total != samples_a || pb.audio_samples_total != samples_b ||
+      aa.rate != XKQ_S0_AUDIO_RATE_HZ || ab.rate != XKQ_S0_AUDIO_RATE_HZ || aa.channels != 2u || ab.channels != 2u ||
+      aa.format != XKQ_AUDIO_FORMAT_S16LE_STEREO || ab.format != XKQ_AUDIO_FORMAT_S16LE_STEREO ||
+      aa.samples != samples_a - start_a || ab.samples != samples_b - start_b ||
       aa.time_consumed != pa.time_consumed || ab.time_consumed != pb.time_consumed) {
-    fail_exit("s0.assertions", "%s: empty audio observations differ or do not describe the advance", where);
+    fail_exit("s0.audio-count", "%s: audio descriptors differ from the independent actual-interval count", where);
+  }
+  sa = xkq_read_audio(a, &aa, audio_a, na, &copy_a);
+  sb = xkq_read_audio(b, &ab, audio_b, nb, &copy_b);
+  if (sa != XKQ_OK || sb != XKQ_OK || copy_a != na || copy_b != nb ||
+      memcmp(audio_a, audio_b, copy_a) != 0) {
+    fail_exit("s0.audio-count", "%s: equal S0 advances returned different audio bytes", where);
+  }
+  for (i = 0u; i < copy_a; i++) {
+    if (audio_a[i] != 0u) fail_exit("s0.audio-nonsilent", "%s: silent S0 byte %" PRIu32 " was nonzero", where, i);
   }
 }
 

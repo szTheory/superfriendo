@@ -120,7 +120,9 @@
  * completed and checked its DMA-backed PPU upload). The host never writes a
  * verdict into WRAM. Its size-query, capacity, null and untouched-output rules match
  * the audio/video reads. Video stays BAD_STATE until an S0 frame is published; S0 audio
- * reads after an advance return a real empty silence chunk with zero samples.
+ * reads after an advance return a repeatable zero-filled S16LE stereo chunk whose sample
+ * count follows the candidate rational sample clock, including valid zero-sample chunks.
+ * This silent count model is not a DSP waveform or hardware audio-accuracy claim.
  */
 #ifndef XKQ_XKQ_H
 #define XKQ_XKQ_H

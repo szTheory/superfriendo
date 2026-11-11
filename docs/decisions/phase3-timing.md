@@ -64,6 +64,30 @@ samples with remainder 1,233,412. At two nominal fields, cumulative samples are
 1,064 with remainder 2,466,824. This hand calculation is an arithmetic oracle
 for the model, not evidence that a console emits those samples at those times.
 
+The implementation keeps this rational phase on the canonical master-clock
+timeline with `sample_epoch_master_clock=0` and remainder 0. This epoch is an
+explicit candidate assumption, independent from the seeded `poweron-v1` beam
+phase. The public facade reports the cumulative count and returns exactly four
+zero bytes per sample frame (stereo signed 16-bit little-endian); repeated reads
+of an advance return the same silence and do not advance machine time. A zero
+sample interval still returns a valid descriptor and an empty byte range.
+
+The installed-consumer check observes the source-built diagnostic at exact
+candidate frame boundaries 98,801 and 456,169 clocks. The independent host
+oracle gives cumulative counts 147 and 679, hence frame deltas 147 and 532.
+Instruction-atomic progress returns at clocks 98,816 and 456,184 respectively;
+these 15-clock tails add no sample frames under the model. The runner reconciles
+every observed chunk with its actual progress interval, then reports the
+boundary cumulative count, post-boundary count and progress overshoot separately.
+At final progress 500,008 the cumulative count is 744 and the silent byte total
+is 2,976. A second passing run requests end 500,001, completes at 500,008 and
+observes a valid final zero-sample chunk; the next cumulative sample boundary is
+500,018. Missing data, a short buffer, and a wrong descriptor count each have
+separate negative controls. These establish internal model consistency only:
+the output is labelled `audio=silent-count-model`, does not execute an SPC700 or
+DSP, does not estimate a waveform or audio quality, and does not close G4 or
+claim hardware timing accuracy.
+
 ## Event and boundary candidate
 
 ### Beam geometry and C3
