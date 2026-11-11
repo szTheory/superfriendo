@@ -1,9 +1,9 @@
 ---
 phase: "03"
 slug: "s0-vertical-slice"
-status: draft
+status: validated
 nyquist_compliant: false
-wave_0_complete: false
+wave_0_complete: true
 created: "2026-11-11"
 ---
 
@@ -18,9 +18,9 @@ No framework installation is required. Focused existing command:
 Canonical integration command:
 `CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash scripts/check.sh --lane required --require-clean`.
 New loader/machine checks and controls must be authored and registered before use.
-Runtime for the new workload is unmeasured; retain existing lane ceilings until
-measured evidence justifies an explicit change. Keep the four-job cap and all
-existing checks/controls. Historical Phase 2 run allowances are not renewed.
+Retain the unchanged 150-second idle / 240-second loaded ceilings and four-job cap.
+The pre-review candidate passed its loaded gate; the review-fixed candidate still
+requires its own final clean run. Historical Phase 2 allowances are not renewed.
 
 ## Sampling Rate
 
@@ -34,7 +34,7 @@ approval gates. The planner fills the exact per-task map and feedback expectatio
 
 ## Per-Task Verification Map
 
-Planning is complete; implementation evidence is pending. Each command has an immediate
+Plans 01–14 implementation evidence is recorded below; plan 15 is the owner gate. Each command has an immediate
 fails_when sibling in its PLAN.md. Creator tasks author the named missing file before running it.
 Every listed check must emit its nonempty exact case/control records; non-zero exit or missing/skipped
 records fails. G4 is manual-only: its automated --ready check establishes readiness, never approval.
@@ -78,7 +78,7 @@ records fails. G4 is manual-only: its automated --ready check establishes readin
 Focused core/import/source/profile checks use the existing harness, not watch mode. Existing required-row
 timeouts remain binding (core-tests 180s, facade-imports 30s, core-purity/wasm 60s); these are ceilings,
 not measured expected runtimes. s0-profile starts with a 30s structural timeout, s0-source 60s and
-s0-replay 180s matching its reused relocation path; actual new-workload timings are unknown until execution.
+s0-replay 180s matching its reused relocation path; measured workload timings are recorded below; they do not change the timeouts.
 Capture measured configure/build/run/control time and nonempty case counts after the first run of each new
 workload. Aim for focused feedback under a minute where the measured build permits it; never describe an
 unmeasured or heavier integration command as a sub-minute check.
@@ -114,12 +114,12 @@ No task claims a missing check passed. Existing L0 controls and fourteen core mu
 
 ## Wave 0 Requirements
 
-- [ ] Facade debug-import ratchet and real defined debug-symbol plant, before facade expansion.
-- [ ] Original readable diagnostic source and reproducible build-only generator/ledger.
-- [ ] LoROM success/refusal, bounds, allocation and failed-reload preservation cases.
-- [ ] Canonical mapping/timeline/interrupt/DMA/PPU/input/audio-count/frame metadata cases.
-- [ ] Integrated guest PASS/FAIL, independent output checks, repeatability and instance isolation.
-- [ ] Profile-record/claim checks and recorded C3/C4/ratio/phase diagnostic decisions.
+- [x] Facade debug-import ratchet and real defined debug-symbol plant, before facade expansion.
+- [x] Original readable diagnostic source and reproducible build-only generator/ledger.
+- [x] LoROM success/refusal, bounds, allocation and failed-reload preservation cases.
+- [x] Canonical mapping/timeline/interrupt/DMA/PPU/input/audio-count/frame metadata cases.
+- [x] Integrated guest PASS/FAIL, independent output checks, repeatability and instance isolation.
+- [x] Profile-record/claim checks and recorded C3/C4/ratio/phase diagnostic decisions.
 
 Use the current exact-inventory protocol. Keep fourteen core mutants plus the none
 control; use additional targeted semantic controls within that cap.
@@ -134,11 +134,28 @@ Other selected phase behaviors must have automated verification.
 
 ## Validation Sign-Off
 
-- [ ] Every actual task has automated verification or an explicit prerequisite.
-- [ ] No three consecutive tasks lack automated checks.
-- [ ] Missing references are supplied before their consumers.
-- [ ] No watch mode; four-job limit preserved.
-- [ ] Measured feedback expectations recorded for the completed workload.
+- [x] Every actual task has automated verification or an explicit prerequisite.
+- [x] No three consecutive tasks lack automated checks.
+- [x] Missing references are supplied before their consumers.
+- [x] No watch mode; four-job limit preserved.
+- [x] Measured feedback expectations recorded for the completed workload.
 - [ ] Post-execution audit sets nyquist_compliant only from current evidence.
 
-Approval: draft engineering validation strategy; G4 remains pending.
+Approval: independently audited coverage; exact review-fixed clean gate and G4 remain pending.
+
+## Preapproval validation audit
+
+See `03-VALIDATION-AUDIT.md`: 31 entries reviewed, 29 implemented tasks, ten automated
+requirements covered, no behavioral coverage gap or implementation blocker.
+The `bcc1ad9` clean result in rows 03-14.1/3 remains historical after the review fixes;
+current-candidate clean validation must be recorded before readiness is claimed.
+`nyquist_compliant` remains false pending that gate, not pending routine owner acknowledgement.
+
+## Validation Audit 2026-11-11
+
+| Metric | Count |
+|---|---|
+| Gaps found | 0 |
+| Resolved | 0 |
+| Escalated | 0 |
+| Pending gates | 2 |
