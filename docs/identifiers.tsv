@@ -18,3 +18,5 @@ identity_format	identity_format	xkq-run-identity-v1	format id of the run identit
 machine_profile_id	machine_profile_id	diag-l0	machine profile of the original diagnostic toy machine	active
 claim_profile_id	claim_profile_id	diagnostic-only	claim profile for diagnostic-level claims	active
 component_profile_id	component_profile_id	cpu-65816-flat	claim profile of the component-only 65C816 claim on a flat bus (no console, region or cartridge)	active
+s0_machine_profile_id	s0_machine_profile_id	s0-ntsc-lorom	candidate machine profile consumed by the Phase 3 cartridge loader and guest runner	active
+guest_report_format_id	guest_report_format_id	xkq-guest-report-v1	versioned guest-written report consumed by the installed diagnostic consumer	active

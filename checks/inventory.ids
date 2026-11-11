@@ -53,3 +53,4 @@ cpu-vectors-controls
 scheduler-adr
 seed-sweep
 seed-sweep-wide
+s0-source
