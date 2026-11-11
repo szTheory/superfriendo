@@ -16,6 +16,7 @@ introduced.
 | Primary source / locator | High-level fact used | Limit of the fact |
 |---|---|---|
 | Nintendo, *SNES Development Manual*, Book I, §13.2-13.3, printed pp. 2-13-1–2 ([PDF](https://floating.muncher.se/bot/manual/book1_text.pdf)) | A standard controller has up to 16 automatically read bits; reads are unreliable during the hardware read interval. The text describes about 215 μs from V-Blank/NMI, about 3.4 scanlines, and a start about 18 μs / 48 slow machine cycles after V-Blank begins. | The manual gives approximate and partly differing 580/576-cycle equivalents. It does not define this project's master-clock event priority, snapshot point, input timestamp tie rule, or a cycle-exact interval. |
+| Nintendo, *SNES Development Manual*, Book I, CPU register list printed pp. 2-28-8–9 and controller-data figure printed pp. 4-9-12–13 ([PDF](https://floating.muncher.se/bot/manual/book1_text.pdf)) | Serial SD0–SD11 are active-high B,Y,Select,Start,Up,Down,Left,Right,A,X,L,R; SD12–SD15 are signature `0000`; SD16 is connected status (`1` attached, `0` absent). `$4219` lists B through Right; `$4218` lists A/X/L/R. | The manual does not define this project's queue encoding, event timing, tied-event order, post-SD16 idle value, or undriven-bit merge behavior. |
 | Nintendo, *SNES Development Manual*, Book I, §16.1-16.2, printed p. 2-16-1 ([PDF](https://floating.muncher.se/bot/manual/book1_text.pdf)) | The H/V count timer can generate an interrupt at a vertical or horizontal position, including a position within a scanline. | It does not determine the candidate's comparison edge, tie order, acknowledgement behavior, or a qualified beam phase. |
 | Nintendo, *SNES Development Manual*, Book I, §17.1, printed pp. 2-17-1–2 ([PDF](https://floating.muncher.se/bot/manual/book1_text.pdf)) | General DMA transfers between the A and B buses; channels are considered in ascending channel order; the CPU is suspended during DMA. | This is not a full cycle-level DMA schedule. Phase 3's byte accounting remains the inherited model rule in ADR 0003. |
 | Reused from `03-RESEARCH.md`, Pattern 3: Nintendo manual §7.3.2.1, printed p. 3-7-11 ([PDF](https://floating.muncher.se/bot/manual/book1_text.pdf)) | The manual describes BRR source data sampled at 32 kHz. | This is source-data sampling, not proof of the SNES DSP's physical output clock or its relationship to the SMP/master clocks. |
@@ -152,15 +153,44 @@ beam/device events or taking an input capture. Thus an event exactly at the
 candidate auto-read start is visible to that capture; an event one tick later is
 not. The standard-pad auto-read snapshots all 16 bits atomically at its start,
 keeps the previous published result during the busy interval, and publishes the
-snapshot at `V-Blank + 4608`. This atomic snapshot is a MODEL ASSUMPTION; the
-manual's approximate busy period does not specify per-bit capture timing.
+snapshot at `V-Blank + 4608`; busy is `[V-Blank + 384, V-Blank + 4608)`. When
+`$4200.0` is enabled at line 224, the candidate repeats at the line-224 edge of
+each following nominal 357,368-clock field. The manual supports up to 16
+automatically read controller bits and describes approximate start/busy timing,
+but does not specify an atomic snapshot edge, exact interval, or recurrence.
+Those values and tie rules remain MODEL ASSUMPTIONS.
 
-ADR 0003 S12 also carries the inherited 256-master-clock multiple constraint
-for repeated auto-read starts. This bounded primary-source pass did not find a
-source that resolves its exact phase or recurrence. The candidate records that
-constraint separately as pending C4 evidence; the 03-11 boundary diagnostic
-must either pin a deterministic recurrence and examples or amend S12 before
-`--ready` can pass. It is not presented as a Nintendo manual fact.
+The provisional 256-master-clock multiple constraint formerly recorded in ADR
+0003 S12 is withdrawn. The selected one-per-field recurrence is
+`1364 × 262 = 357368` clocks, and independent division gives
+`357368 = 1395 × 256 + 248`; it cannot also be a multiple of 256. No cited
+Nintendo source established that constraint or an exact recurrence. The new
+candidate records repeat-at-line-224 explicitly, with no hardware timing claim.
+
+The host state accepts the twelve active-high buttons in serial wire order
+`B,Y,Select,Start,Up,Down,Left,Right,A,X,L,R`. The Nintendo manual's standard
+controller string places signature `0000` at SD12–SD15 and attached status `1`
+at SD16. Manual `$4016` shifts the twelve host bits after a high-to-low strobe,
+then the four signature zeros and connected bit; later unused reads idle high
+by model choice. High-strobe reads return the current B bit. Auto capture
+converts the wire order to the documented CPU register order: B through Right
+occupy `$4219[7:0]`, A/X/L/R occupy `$4218[7:4]`, and the signature is
+`$4218[3:0]=0`. `$4212` drives only bits 0 and 7 for busy and V-Blank;
+unattached `$4017` is undriven. The serial fields and register placement are
+source facts; queue encoding, strobe, exact edge timing, post-SD16 idle behavior
+and driven masks are candidate-model assumptions.
+
+Independent boundary expectations for `S = VBlank + 384` and
+`E = VBlank + 4608` are: `S-1` input is visible; equal-time inputs at `S` apply
+in insertion order before capture; `S+1` is too late for that capture; busy is
+set at `E-1`; an input tied at `E` updates current state before the prior
+snapshot publishes and busy clears; `E+1` changes only current state. For
+example, wire mask `0x0222` (Y, Down, X) independently maps to auto report
+`0x4440`; signature bits stay zero and serial SD16 remains a separate
+connected-status read. The core boundary case encodes these outcomes, including
+pending-queue serialization and same-time insertion. The installed runner
+remains the separate evidence for public delivery and instruction-atomic
+lookahead/overshoot.
 
 For a CPU bus access, settle due events at `t_eff = start + cost`, then perform
 the access effect. If a queued host-input event and an observation/capture share

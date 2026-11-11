@@ -117,8 +117,15 @@
 #define XKQ_SNES_DMA_CHANNELS 8u
 #define XKQ_SNES_DMA_REGS 11u
 #define XKQ_SNES_DMA_SERVICE_MAX_BYTES 65536u
+#define XKQ_SNES_INPUT_QUEUE_CAP 16u
+#define XKQ_SNES_PAD_BUTTON_MASK 0x0FFFu
+#define XKQ_SNES_INPUT_OK 0
+#define XKQ_SNES_INPUT_BAD_ARG 1
+#define XKQ_SNES_INPUT_QUEUE_FULL 2
+#define XKQ_SNES_INPUT_STATE_BYTES ((12u * 4u) + (22u * 8u) + (XKQ_SNES_INPUT_QUEUE_CAP * 4u))
 #define XKQ_SNES_STATE_EXTENSION_BYTES \
-  (4u + (12u * 4u) + (6u * 8u) + XKQ_SNES_FRAME_BYTES + XKQ_SNES_PPU_REG_BYTES + XKQ_SNES_PPU_VRAM_BYTES + \
+  (4u + (12u * 4u) + (6u * 8u) + XKQ_SNES_INPUT_STATE_BYTES + XKQ_SNES_FRAME_BYTES + \
+   XKQ_SNES_PPU_REG_BYTES + XKQ_SNES_PPU_VRAM_BYTES + \
    XKQ_SNES_PPU_CGRAM_BYTES + (XKQ_SNES_DMA_CHANNELS * XKQ_SNES_DMA_REGS * 4u) + \
    (XKQ_SNES_DMA_CHANNELS * 4u) + (6u * 4u) + (3u * 8u))
 
@@ -233,6 +240,27 @@ typedef struct xkq_core_sys {
   uint32_t snes_irq_status; /* candidate timer status latch read at $4211 */
   uint32_t snes_ack_pending; /* 1: acknowledge NMI after current read, 2: acknowledge IRQ */
   uint64_t snes_event_cursor; /* latest clock through which the candidate event model was settled */
+  uint64_t snes_input_last_at; /* last accepted timestamp, including events already applied */
+  uint64_t snes_input_applied;
+  uint64_t snes_auto_start_at; /* zero means no scheduled candidate start */
+  uint64_t snes_auto_end_at; /* zero means no scheduled candidate completion */
+  uint64_t snes_input_at[XKQ_SNES_INPUT_QUEUE_CAP];
+  /* Candidate C4 input queue and independent manual/automatic standard-pad paths. */
+  uint32_t snes_pad_buttons; /* current port-1 button mask, B,Y,Select,Start,Up,Down,Left,Right,A,X,L,R */
+  uint32_t snes_input_head;
+  uint32_t snes_input_count;
+  uint32_t snes_input_has_last;
+  uint32_t snes_manual_latched;
+  uint32_t snes_manual_index; /* 0..17, includes SD16 connection status, then saturates */
+  uint32_t snes_manual_strobe;
+  uint32_t snes_pad_read_pending;
+  uint32_t snes_auto_captured;
+  uint32_t snes_auto_published;
+  uint32_t snes_auto_busy;
+  uint32_t snes_input_state[XKQ_SNES_INPUT_QUEUE_CAP];
+  uint32_t snes_input_reserved0; /* zero; aligns the following reserved word explicitly */
+  uint64_t snes_input_reserved; /* zero; preserves 16-byte state alignment */
+  uint64_t snes_input_reserved1; /* zero; retains the explicit layout at the next 16-byte boundary */
   uint8_t snes_framebuffer[XKQ_SNES_FRAME_BYTES]; /* latest completed raw little-endian 15-bit frame */
   xkq_core_trace trace[XKQ_TRACE_RECORDS];
   uint8_t wram[XKQ_WRAM_BYTES];
@@ -297,6 +325,9 @@ void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed);
 const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count);
 /* Initialize the full caller-owned envelope from a valid immutable LoROM view; refusal leaves it unchanged. */
 const char *xkq_core_snes_power_on(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count);
+/* Queue a port-1 standard-pad state change at an absolute master-clock timestamp. Equal timestamps
+ * are accepted in insertion order; invalid requests and full capacity leave the complete state unchanged. */
+int32_t xkq_core_snes_queue_input(xkq_core_sys *s, uint32_t port, uint32_t state, uint64_t at);
 
 /* Run instruction-atomic steps until the absolute target, reporting a sticky core fault. Targets above 2^62
  * are refused unchanged; a boundary time-range fault returns XKQ_RUN_FAULT. */

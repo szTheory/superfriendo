@@ -66,6 +66,28 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_irq_status = 0u;
   s->snes_ack_pending = 0u;
   s->snes_event_cursor = 0u;
+  s->snes_pad_buttons = 0u;
+  s->snes_input_head = 0u;
+  s->snes_input_count = 0u;
+  s->snes_input_last_at = 0u;
+  s->snes_input_has_last = 0u;
+  s->snes_input_applied = 0u;
+  s->snes_manual_latched = 0u;
+  s->snes_manual_index = 0u;
+  s->snes_manual_strobe = 0u;
+  s->snes_pad_read_pending = 0u;
+  s->snes_auto_captured = 0u;
+  s->snes_auto_published = 0u;
+  s->snes_auto_busy = 0u;
+  s->snes_auto_start_at = 0u;
+  s->snes_auto_end_at = 0u;
+  for (i = 0u; i < XKQ_SNES_INPUT_QUEUE_CAP; i++) {
+    s->snes_input_at[i] = 0u;
+    s->snes_input_state[i] = 0u;
+  }
+  s->snes_input_reserved0 = 0u;
+  s->snes_input_reserved = 0u;
+  s->snes_input_reserved1 = 0u;
   s->memsel = 0u;
   s->hold_owner = XKQ_HOLD_NONE;
   s->latch_cpu = 0u;
@@ -264,6 +286,23 @@ const char *xkq_core_snes_power_on(xkq_core_snes *snes, uint64_t power_value, co
   return (const char *)0;
 }
 
+int32_t xkq_core_snes_queue_input(xkq_core_sys *s, uint32_t port, uint32_t state, uint64_t at) {
+  uint32_t tail;
+  if (s == (xkq_core_sys *)0 || s->snes_enabled == 0u || s->fault != XKQ_FAULT_NONE || port != 0u ||
+      (state & ~XKQ_SNES_PAD_BUTTON_MASK) != 0u || at > XKQ_RUN_TARGET_MAX || at < s->clock ||
+      s->snes_input_head >= XKQ_SNES_INPUT_QUEUE_CAP || s->snes_input_count > XKQ_SNES_INPUT_QUEUE_CAP ||
+      s->snes_input_has_last > 1u || (s->snes_input_has_last == 0u && s->snes_input_last_at != 0u) ||
+      (s->snes_input_has_last != 0u && at < s->snes_input_last_at)) return XKQ_SNES_INPUT_BAD_ARG;
+  if (s->snes_input_count >= XKQ_SNES_INPUT_QUEUE_CAP) return XKQ_SNES_INPUT_QUEUE_FULL;
+  tail = (s->snes_input_head + s->snes_input_count) % XKQ_SNES_INPUT_QUEUE_CAP;
+  s->snes_input_at[tail] = at;
+  s->snes_input_state[tail] = state;
+  s->snes_input_count += 1u;
+  s->snes_input_last_at = at;
+  s->snes_input_has_last = 1u;
+  return XKQ_SNES_INPUT_OK;
+}
+
 static void snes_init_beam(xkq_core_sys *s) {
   s->snes_line = (uint32_t)(s->phase0 / XKQ_SNES_LINE_CLOCKS);
   s->snes_horizontal = (uint32_t)(s->phase0 % XKQ_SNES_LINE_CLOCKS);
@@ -298,22 +337,54 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
   if (line >= XKQ_SNES_LINES_PER_FIELD || s->snes_horizontal >= XKQ_SNES_LINE_CLOCKS ||
       s->snes_vblank > 1u || s->snes_pending_frame > 1u || s->snes_event_cursor > t ||
       s->snes_nmi_status > 1u || s->snes_irq_status > 1u || s->snes_ack_pending > 2u ||
-      s->snes_h_timer > 0x1FFu || s->snes_v_timer > 0x1FFu) return 0u;
-  if (next > t) return 1u;
-  count = (t - next) / (uint64_t)XKQ_SNES_LINE_CLOCKS + 1u;
-  if (count > (uint64_t)XKQ_SNES_EVENT_CATCHUP_MAX) return 0u;
-  advance = count * (uint64_t)XKQ_SNES_LINE_CLOCKS;
-  if (next > UINT64_MAX - advance) return 0u;
-  for (i = 0u; i < (uint32_t)count; i++) {
-    uint64_t event_clock = next + (uint64_t)i * (uint64_t)XKQ_SNES_LINE_CLOCKS;
-    line += 1u;
-    if (line == XKQ_SNES_LINES_PER_FIELD) line = 0u;
-    if (line == 0u) {
-      if (event_clock < s->snes_last_frame_clock) return 0u;
-      wraps += 1u;
+      s->snes_h_timer > 0x1FFu || s->snes_v_timer > 0x1FFu ||
+      s->snes_input_head >= XKQ_SNES_INPUT_QUEUE_CAP || s->snes_input_count > XKQ_SNES_INPUT_QUEUE_CAP ||
+      s->snes_input_has_last > 1u || s->snes_pad_buttons > XKQ_SNES_PAD_BUTTON_MASK ||
+      s->snes_manual_latched > XKQ_SNES_PAD_BUTTON_MASK || s->snes_manual_index > 17u ||
+      s->snes_manual_strobe > 1u || s->snes_pad_read_pending > 1u ||
+      s->snes_auto_captured > 0xFFFFu || s->snes_auto_published > 0xFFFFu || s->snes_auto_busy > 1u ||
+      s->snes_input_last_at > XKQ_RUN_TARGET_MAX ||
+      (s->snes_input_has_last == 0u && (s->snes_input_last_at != 0u || s->snes_input_count != 0u)) ||
+      (s->snes_input_count != 0u && s->snes_input_last_at < s->snes_event_cursor) ||
+      (s->snes_auto_start_at != 0u && (s->snes_auto_busy != 0u || s->snes_auto_end_at < s->snes_auto_start_at)) ||
+      (s->snes_auto_busy != 0u && (s->snes_auto_start_at != 0u || s->snes_auto_end_at == 0u)) ||
+      (s->snes_auto_busy == 0u && s->snes_auto_start_at == 0u && s->snes_auto_end_at != 0u) ||
+      (s->snes_auto_start_at != 0u && s->snes_auto_start_at < s->snes_event_cursor) ||
+      (s->snes_auto_end_at != 0u && s->snes_auto_end_at < s->snes_event_cursor)) return 0u;
+  {
+    uint64_t previous = 0u;
+    uint32_t due = 0u;
+    for (i = 0u; i < s->snes_input_count; i++) {
+      uint32_t index = (s->snes_input_head + i) % XKQ_SNES_INPUT_QUEUE_CAP;
+      uint64_t event_at = s->snes_input_at[index];
+      if (event_at > XKQ_RUN_TARGET_MAX || event_at < s->snes_event_cursor ||
+          (s->snes_input_state[index] & ~XKQ_SNES_PAD_BUTTON_MASK) != 0u ||
+          (i != 0u && event_at < previous)) return 0u;
+      previous = event_at;
+      if (event_at <= t) due += 1u;
     }
+    if ((s->snes_input_count != 0u &&
+         (s->snes_input_has_last == 0u || previous != s->snes_input_last_at)) ||
+        (uint64_t)due > UINT64_MAX - s->snes_input_applied) return 0u;
   }
-  return wraps <= UINT64_MAX - s->snes_frame_id ? 1u : 0u;
+  if (next <= t) {
+    count = (t - next) / (uint64_t)XKQ_SNES_LINE_CLOCKS + 1u;
+    if (count > (uint64_t)XKQ_SNES_EVENT_CATCHUP_MAX) return 0u;
+    advance = count * (uint64_t)XKQ_SNES_LINE_CLOCKS;
+    if (next > UINT64_MAX - advance) return 0u;
+    for (i = 0u; i < (uint32_t)count; i++) {
+      uint64_t event_clock = next + (uint64_t)i * (uint64_t)XKQ_SNES_LINE_CLOCKS;
+      line += 1u;
+      if (line == XKQ_SNES_LINES_PER_FIELD) line = 0u;
+      if (line == 224u && (s->snes_nmitimen & 1u) != 0u && event_clock > UINT64_MAX - 4608u) return 0u;
+      if (line == 0u) {
+        if (event_clock < s->snes_last_frame_clock) return 0u;
+        wraps += 1u;
+      }
+    }
+    if (wraps > UINT64_MAX - s->snes_frame_id) return 0u;
+  }
+  return 1u;
 }
 
 static uint32_t snes_ppu_vram_supported(const xkq_core_sys *s) {
@@ -434,6 +505,8 @@ static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start, u
   if (s->fault == XKQ_FAULT_NONE && bus_row(addr24) == 5u) {
     if (reg == 0x4210u) s->snes_ack_pending = 1u;
     else if (reg == 0x4211u) s->snes_ack_pending = 2u;
+  } else if (s->fault == XKQ_FAULT_NONE && bus_row(addr24) == 4u && reg == 0x4016u) {
+    s->snes_pad_read_pending = 1u;
   } else if (s->fault == XKQ_FAULT_NONE && bus_row(addr24) == 2u) {
     if (snes_ppu_vram_supported(s) != 0u) {
       if (reg == 0x2139u && (s->snes_ppu_vmain & 0x80u) == 0u) s->snes_ppu_read_pending = 1u;
@@ -452,6 +525,10 @@ static void snes_after_access(xkq_core_sys *s) {
     s->irq_assert_at = ~(uint64_t)0u;
   }
   s->snes_ack_pending = 0u;
+  if (s->snes_pad_read_pending != 0u) {
+    if (s->snes_manual_strobe == 0u && s->snes_manual_index < 17u) s->snes_manual_index += 1u;
+    s->snes_pad_read_pending = 0u;
+  }
   if (s->snes_ppu_read_pending == 1u || s->snes_ppu_read_pending == 2u) snes_ppu_increment_vram(s);
   else if (s->snes_ppu_read_pending == 3u) s->snes_ppu_cgram_read_high = 1u;
   else if (s->snes_ppu_read_pending == 4u) {
@@ -477,6 +554,14 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
   if (rom_offset != 0xFFFFFFFFu) return; /* cartridge ROM is immutable */
   probe_off = sched_probe_offset(s, a);
   if (probe_off < 16u) return; /* the diagnostic probe is not part of this cartridge profile */
+  if (row == 4u && (a & 0xFFFFu) == 0x4016u) {
+    uint32_t strobe = data & 1u;
+    if (s->snes_manual_strobe != 0u && strobe == 0u) {
+      s->snes_manual_latched = s->snes_pad_buttons;
+      s->snes_manual_index = 0u;
+    }
+    s->snes_manual_strobe = strobe;
+  }
   if (dev == BUS_DEV_WRAM_MIRROR) s->wram[a & 0x1FFFu] = (uint8_t)data;
   else if (dev == BUS_DEV_WRAM) s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] = (uint8_t)data;
   else if (dev == BUS_DEV_PPU) snes_ppu_write(s, a & 0xFFFFu, data);
@@ -488,7 +573,7 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
       uint32_t offset = reg & 15u;
       if (offset < XKQ_SNES_DMA_REGS) s->snes_dma_regs[channel][offset] = data & 0xFFu;
     }
-    else if (reg == 0x4200u) s->snes_nmitimen = data & 0xB0u;
+    else if (reg == 0x4200u) s->snes_nmitimen = data & 0xB1u;
     else if (reg == 0x4207u) s->snes_h_timer = (s->snes_h_timer & 0x100u) | data;
     else if (reg == 0x4208u) s->snes_h_timer = (s->snes_h_timer & 0xFFu) | ((data & 1u) << 8);
     else if (reg == 0x4209u) s->snes_v_timer = (s->snes_v_timer & 0x100u) | data;
@@ -531,13 +616,19 @@ static uint32_t snes_timer_next(const xkq_core_sys *s, uint64_t cursor, uint64_t
   return 1u;
 }
 
+/* Convert wire-order state (B first) to the CPU auto-read register layout. The manual lists
+ * B..Right in $4219, A/X/L/R in $4218[7:4], and a zero signature in $4218[3:0]. */
+static uint32_t snes_pad_report(uint32_t buttons) {
+  uint32_t report = 0u;
+  uint32_t bit;
+  for (bit = 0u; bit < 12u; bit++) {
+    if (((buttons >> bit) & 1u) != 0u) report |= 1u << (15u - bit);
+  }
+  return report;
+}
+
 static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
-  uint64_t next = s->snes_next_line_clock;
-  uint64_t count;
-  uint64_t advance;
-  uint64_t wraps = 0u;
-  uint32_t i;
-  uint32_t line;
+  uint64_t timer_cursor = s->snes_event_cursor;
   uint32_t h0;
   uint32_t h1;
   if (s->fault != XKQ_FAULT_NONE) return;
@@ -545,40 +636,66 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
     s->fault = XKQ_FAULT_TIME_RANGE;
     return;
   }
-  if (next <= t) {
-    count = (t - next) / (uint64_t)XKQ_SNES_LINE_CLOCKS + 1u;
-    if (count > (uint64_t)XKQ_SNES_EVENT_CATCHUP_MAX) {
-      s->fault = XKQ_FAULT_TIME_RANGE;
-      return;
+  for (;;) {
+    uint64_t event_clock = UINT64_MAX;
+    uint32_t input_due = 0u;
+    uint32_t start_due = 0u;
+    uint32_t end_due = 0u;
+    uint32_t line_due = 0u;
+    if (s->snes_input_count != 0u && s->snes_input_at[s->snes_input_head] < event_clock)
+      event_clock = s->snes_input_at[s->snes_input_head];
+    if (s->snes_auto_start_at != 0u && s->snes_auto_start_at < event_clock)
+      event_clock = s->snes_auto_start_at;
+    if (s->snes_auto_end_at != 0u && s->snes_auto_end_at < event_clock)
+      event_clock = s->snes_auto_end_at;
+    if (s->snes_next_line_clock < event_clock) event_clock = s->snes_next_line_clock;
+    if (event_clock > t) break;
+    input_due = s->snes_input_count != 0u && s->snes_input_at[s->snes_input_head] == event_clock;
+    start_due = s->snes_auto_start_at != 0u && s->snes_auto_start_at == event_clock;
+    end_due = s->snes_auto_end_at != 0u && s->snes_auto_end_at == event_clock;
+    line_due = s->snes_next_line_clock == event_clock;
+
+    /* C4 tie order: consume all timestamped inputs in insertion order before any capture or beam event. */
+    while (input_due != 0u) {
+      uint32_t head = s->snes_input_head;
+      s->snes_pad_buttons = s->snes_input_state[head];
+      s->snes_input_at[head] = 0u;
+      s->snes_input_state[head] = 0u;
+      s->snes_input_head = (head + 1u) % XKQ_SNES_INPUT_QUEUE_CAP;
+      s->snes_input_count -= 1u;
+      s->snes_input_applied += 1u;
+      input_due = s->snes_input_count != 0u && s->snes_input_at[s->snes_input_head] == event_clock;
     }
-    advance = count * (uint64_t)XKQ_SNES_LINE_CLOCKS;
-    if (next > UINT64_MAX - advance) {
-      s->fault = XKQ_FAULT_TIME_RANGE;
-      return;
+    if (start_due != 0u) {
+      s->snes_auto_captured = snes_pad_report(s->snes_pad_buttons);
+      s->snes_auto_busy = 1u;
+      s->snes_auto_start_at = 0u;
     }
-    line = s->snes_line;
-    for (i = 0u; i < (uint32_t)count; i++) {
-      line += 1u;
-      if (line == XKQ_SNES_LINES_PER_FIELD) line = 0u;
-      if (line == 0u) wraps += 1u;
+    if (end_due != 0u) {
+      s->snes_auto_published = s->snes_auto_captured;
+      s->snes_auto_busy = 0u;
+      s->snes_auto_end_at = 0u;
     }
-    if (wraps > UINT64_MAX - s->snes_frame_id) {
-      s->fault = XKQ_FAULT_TIME_RANGE;
-      return;
-    }
-    for (i = 0u; i < (uint32_t)count; i++) {
-      uint64_t event_clock = next + (uint64_t)i * (uint64_t)XKQ_SNES_LINE_CLOCKS;
-      s->snes_line += 1u;
-      if (s->snes_line == XKQ_SNES_LINES_PER_FIELD) s->snes_line = 0u;
+    if (line_due != 0u) {
+      uint32_t next_line;
+      s->snes_next_line_clock += (uint64_t)XKQ_SNES_LINE_CLOCKS;
+      next_line = s->snes_line + 1u;
+      if (next_line == XKQ_SNES_LINES_PER_FIELD) next_line = 0u;
+      s->snes_line = next_line;
       s->snes_horizontal = 0u;
-      if (s->snes_line == 224u) {
+      if (next_line == 224u) {
         /* Status latches at the candidate V-Blank transition before a tied timer match is applied. */
         s->snes_vblank = 1u;
         s->snes_nmi_status = 1u;
         if ((s->snes_nmitimen & 0x80u) != 0u && s->nmi_edge_at == ~(uint64_t)0u)
           xkq_core_sched_nmi(s, event_clock);
+        if ((s->snes_nmitimen & 1u) != 0u && s->snes_auto_busy == 0u &&
+            s->snes_auto_start_at == 0u && s->snes_auto_end_at == 0u) {
+          s->snes_auto_start_at = event_clock + 384u;
+          s->snes_auto_end_at = event_clock + 4608u;
+        }
       }
-      if (s->snes_line == 0u) {
+      if (next_line == 0u) {
         /* Stable tie order at wrap: advance the line, clear V-Blank, then publish frame metadata. */
         s->snes_vblank = 0u;
         s->snes_frame_id += 1u;
@@ -590,11 +707,10 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
         snes_render_frame(s);
       }
     }
-    s->snes_next_line_clock = next + advance;
   }
   {
     uint64_t timer_event = 0u;
-    if (snes_timer_next(s, s->snes_event_cursor, &timer_event) != 0u && timer_event <= t) {
+    if (snes_timer_next(s, timer_cursor, &timer_event) != 0u && timer_event <= t) {
       s->snes_irq_status = 1u;
       if (s->irq_assert_at == ~(uint64_t)0u) xkq_core_sched_irq(s, timer_event);
     }
@@ -624,10 +740,20 @@ static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_
       return (uint32_t)s->snes_cgram[byte_addr] | 0xFF00u;
     }
   }
+  if (row == 4u && reg == 0x4016u) {
+    uint32_t bit;
+    if (s->snes_manual_strobe != 0u) bit = s->snes_pad_buttons & 1u;
+    else if (s->snes_manual_index < 12u) bit = (s->snes_manual_latched >> s->snes_manual_index) & 1u;
+    else if (s->snes_manual_index < 16u) bit = 0u; /* primary manual signature is 0000 */
+    else bit = 1u; /* SD16 reports the attached pad; later unused reads idle high in this model */
+    return bit | 0x0100u;
+  }
   if (row == 5u) {
     if (reg == 0x4210u) return ((s->snes_nmi_status & 1u) << 7) | 0x8000u;
     if (reg == 0x4211u) return ((s->snes_irq_status & 1u) << 7) | 0x8000u;
-    if (reg == 0x4212u) return ((s->snes_vblank & 1u) << 7) | 0x8000u;
+    if (reg == 0x4212u) return ((s->snes_vblank & 1u) << 7) | ((s->snes_auto_busy & 1u) << 0) | 0x8100u;
+    if (reg == 0x4218u) return (s->snes_auto_published & 0xFFu) | 0xFF00u;
+    if (reg == 0x4219u) return ((s->snes_auto_published >> 8) & 0xFFu) | 0xFF00u;
   }
   return 0u;
 }
@@ -653,6 +779,26 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put32(dst, at, s->snes_irq_status);
   at = sched_put32(dst, at, s->snes_ack_pending);
   at = sched_put64(dst, at, s->snes_event_cursor);
+  at = sched_put32(dst, at, s->snes_pad_buttons);
+  at = sched_put32(dst, at, s->snes_input_head);
+  at = sched_put32(dst, at, s->snes_input_count);
+  at = sched_put32(dst, at, s->snes_input_has_last);
+  at = sched_put32(dst, at, s->snes_manual_latched);
+  at = sched_put32(dst, at, s->snes_manual_index);
+  at = sched_put32(dst, at, s->snes_manual_strobe);
+  at = sched_put32(dst, at, s->snes_pad_read_pending);
+  at = sched_put32(dst, at, s->snes_auto_captured);
+  at = sched_put32(dst, at, s->snes_auto_published);
+  at = sched_put32(dst, at, s->snes_auto_busy);
+  at = sched_put64(dst, at, s->snes_input_last_at);
+  at = sched_put64(dst, at, s->snes_input_applied);
+  at = sched_put64(dst, at, s->snes_auto_start_at);
+  at = sched_put64(dst, at, s->snes_auto_end_at);
+  for (i = 0u; i < XKQ_SNES_INPUT_QUEUE_CAP; i++) at = sched_put64(dst, at, s->snes_input_at[i]);
+  for (i = 0u; i < XKQ_SNES_INPUT_QUEUE_CAP; i++) at = sched_put32(dst, at, s->snes_input_state[i]);
+  at = sched_put32(dst, at, s->snes_input_reserved0);
+  at = sched_put64(dst, at, s->snes_input_reserved);
+  at = sched_put64(dst, at, s->snes_input_reserved1);
   at = sched_put64(dst, at, s->snes_next_line_clock);
   at = sched_put64(dst, at, s->snes_last_frame_clock);
   at = sched_put64(dst, at, s->snes_frame_clock);
