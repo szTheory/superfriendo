@@ -127,7 +127,7 @@
   (4u + (12u * 4u) + (6u * 8u) + XKQ_SNES_INPUT_STATE_BYTES + XKQ_SNES_FRAME_BYTES + \
    XKQ_SNES_PPU_REG_BYTES + XKQ_SNES_PPU_VRAM_BYTES + \
    XKQ_SNES_PPU_CGRAM_BYTES + (XKQ_SNES_DMA_CHANNELS * XKQ_SNES_DMA_REGS * 4u) + \
-   (XKQ_SNES_DMA_CHANNELS * 4u) + (6u * 4u) + (3u * 8u))
+   (XKQ_SNES_DMA_CHANNELS * 4u) + (6u * 4u) + (3u * 8u) + (5u * 8u) + (2u * 4u))
 
 /* Bytes of the serialized CPU state (xkq_core_cpu_write_state): 14 little-endian u32 fields and 3 u64 fields. */
 #define XKQ_CPU_STATE_BYTES 80u
@@ -291,6 +291,14 @@ typedef struct xkq_core_sys {
   uint64_t snes_dma_last_start;
   uint64_t snes_dma_last_end;
   uint64_t snes_dma_bytes_total;
+  /* Native silent-sample model phase; independent from the legacy power-on phase stream. */
+  uint64_t snes_audio_epoch;
+  uint64_t snes_audio_clock;
+  uint64_t snes_audio_samples_total;
+  uint64_t snes_audio_frame_origin_total;
+  uint64_t snes_audio_frame_samples;
+  uint32_t snes_audio_remainder;
+  uint32_t snes_audio_reserved;
 } xkq_core_sys;
 
 _Static_assert(_Alignof(xkq_core_sys) <= 16, "state alignment must be at most 16 (D-04)");

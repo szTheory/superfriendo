@@ -1,0 +1,10 @@
+{
+  "command": "env -u CHECK_TREE_SHA256 CHECK_OUT=/Users/jon/projects/superfriendo/build/check/superfriendo-03-12 ASAN_OPTIONS=abort_on_error=1 /Users/jon/projects/superfriendo/build/check/superfriendo-03-12/core-tests-build/tests/core/xkq-core-tests case s0.audio-count --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - s0.audio-count\n# FAIL-REASON: coretest.s0.audio-count line 4281: s->snes_audio_samples_total == s0_audio_reference_total(endpoint)\n",
+  "targetTest": "s0.audio-count",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "74 samples at 50000 master clocks, independently computed as floor(50000*4000/2684659)",
+  "actual": "0 samples",
+  "semanticAssessment": "The named test executed its planned sample-total assertion after a successful S0 core run to 50000 clocks. The original diagnostic fixture loaded and the clock endpoint matched; the missing rational sample count was the sole failed assertion."
+}
