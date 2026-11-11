@@ -230,7 +230,7 @@ run_headless_frame_intervals() {
 }
 
 run_zero_audio_chunk() {
-  local exp="$S0_DIR/zero-audio.expect" out rc
+  local exp="$S0_DIR/zero-audio.expect" out rc marker marker_count
   # Request one clock beyond the passing 500,000-clock replay. Instruction-atomic
   # progress ends at 500,008, before the independent 745th-sample boundary at 500,018.
   write_s0_pad_recording "$PASS" zero-audio 500001 "$((S0_AUTO_START - 1))" 0x0a52
@@ -252,14 +252,18 @@ run_zero_audio_chunk() {
   out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/zero-audio.xkqr" \
     --profile s0-ntsc-lorom --expect "$exp" --test-audio-mutation zero-null 2>&1)
   rc=$?
+  marker='AUDIO-OBSERVED zero-null data=NULL bytes=0 samples=0 accepted=1'
+  marker_count=$(printf '%s\n' "$out" | grep -Fxc "$marker" || true)
   if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep '^ASSERT-OK ' | cut -d' ' -f2)" != \
        "$(grep '^assert ' "$exp" | cut -d' ' -f2)" ] || \
      ! printf '%s\n' "$out" | grep -Fqx 'audio.bytes_total=2976' || \
-     ! printf '%s\n' "$out" | grep -Eq '^audio.zero-chunk chunk=[0-9]+ samples=0 bytes=0 time_consumed=[0-9]+ ticks=[0-9]+$'; then
+     ! printf '%s\n' "$out" | grep -Eq '^audio.zero-chunk chunk=[0-9]+ samples=0 bytes=0 time_consumed=[0-9]+ ticks=[0-9]+$' || \
+     [ "$marker_count" != 1 ]; then
     printf '%s\n' "$out"
     echo 'FAIL-REASON: s0.audio-count valid zero-sample chunk with NULL payload was rejected or not observed'
     return 1
   fi
+  printf '%s\n' "$marker"
   echo 'S0-AUDIO-CONTROL zero-null ok reason=zero-sample-null-payload'
 }
 

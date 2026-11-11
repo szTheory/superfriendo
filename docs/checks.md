@@ -116,7 +116,8 @@ checks 147 and 532 samples for the 98,801-clock partial frame and following
 357,368-clock field, and verifies 744 cumulative samples / 2,976 zero bytes at
 actual progress clock 500,008. A zero-sample advance must still return one valid
 empty chunk; the `zero-null` control also passes that chunk through the expectation
-observer with a NULL zero-length payload. The L0 replay row separately injects
+observer with a NULL zero-length payload and requires the observer-accepted marker.
+The L0 replay row separately injects
 wrong channels, wrong format, truncation, extra payload relative to the descriptor,
 and the largest descriptor sample count; each must fail before assertions or
 digests. The S0 control mode confirms positive observations first, then injects
