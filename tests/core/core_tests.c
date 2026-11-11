@@ -3192,11 +3192,29 @@ static void case_s0_pad_manual(void) {
   xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
   xkq_core_sys *s = &snes->state;
   uint32_t read;
+  static const uint8_t expected[18] = {1u, 0u, 1u, 0u, 1u, 0u, 1u, 0u,
+                                        0u, 1u, 0u, 1u, 0u, 0u, 0u, 0u, 1u, 1u};
+  uint32_t i;
+  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0A55u, 0u) == XKQ_SNES_INPUT_OK);
   xkq_core_bus_write(s, 0x004016u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
   read = rd(s, 0x004016u, XKQ_PIN_VDA);
-  if ((XKQ_BUS_DRIVEN(read) & 1u) == 0u || (XKQ_BUS_BYTE(read) & 1u) != 0u)
-    case_failf("$4016 strobe-high B read expected driven bit0=0, got byte=%02x driven=%02x",
+  if ((XKQ_BUS_DRIVEN(read) & 1u) == 0u || (XKQ_BUS_BYTE(read) & 1u) != 1u)
+    case_failf("$4016 strobe-high B read expected driven bit0=1, got byte=%02x driven=%02x",
                (unsigned)XKQ_BUS_BYTE(read), (unsigned)XKQ_BUS_DRIVEN(read));
+  CHECK(s->snes_manual_index == 0u && s->snes_input_applied == 1u);
+  xkq_core_bus_write(s, 0x004016u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  CHECK(s->snes_manual_latched == 0x0A55u && s->snes_manual_index == 0u && s->snes_manual_strobe == 0u);
+  for (i = 0u; i < 18u; i++) {
+    read = rd(s, 0x004016u, XKQ_PIN_VDA);
+    if ((XKQ_BUS_DRIVEN(read) & 1u) == 0u || (XKQ_BUS_BYTE(read) & 1u) != expected[i])
+      case_failf("$4016 serial bit %u expected %u, got byte=%02x driven=%02x", (unsigned)i,
+                 (unsigned)expected[i], (unsigned)XKQ_BUS_BYTE(read), (unsigned)XKQ_BUS_DRIVEN(read));
+  }
+  CHECK(s->snes_manual_index == 17u);
+  read = rd(s, 0x004016u, XKQ_PIN_VDA);
+  CHECK((XKQ_BUS_DRIVEN(read) & 1u) != 0u && (XKQ_BUS_BYTE(read) & 1u) == 1u && s->snes_manual_index == 17u);
+  read = rd(s, 0x004017u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_DRIVEN(read) == 0u); /* second physical port has no attached device */
   free(snes);
   free(image);
 }
@@ -3205,16 +3223,49 @@ static void case_s0_pad_auto(void) {
   uint8_t *image;
   xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
   xkq_core_sys *s = &snes->state;
+  uint64_t end;
   uint64_t start;
   uint32_t read;
   s->halt = XKQ_HALT_STP;
+  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0555u, 0u) == XKQ_SNES_INPUT_OK);
+  xkq_core_bus_write(s, 0x004016u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x004016u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  CHECK(s->snes_manual_latched == 0x0555u);
   xkq_core_bus_write(s, 0x004200u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
   start = s0_line_event_clock(s, 224u) + 384u;
+  end = s0_line_event_clock(s, 224u) + 4608u;
+  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0111u, start - 1u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(s, 0u, 0x002Au, start) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0222u, start) == XKQ_SNES_INPUT_OK); /* equal time: insertion order */
+  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0333u, start + 1u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0444u, end - 1u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0555u, end) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0666u, end + 1u) == XKQ_SNES_INPUT_OK);
   CHECK(xkq_core_sys_run(s, start) == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
+  CHECK(s->snes_auto_captured == 0x4440u && s->snes_auto_published == 0u && s->snes_auto_busy == 1u);
+  if (s->snes_input_applied != 4u || s->snes_pad_buttons != 0x0222u)
+    case_failf("C4 start tie expected applied=4 buttons=0222, got applied=%llu buttons=%04x queued=%u head=%u auto=%04x",
+               (unsigned long long)s->snes_input_applied, (unsigned)s->snes_pad_buttons,
+               (unsigned)s->snes_input_count, (unsigned)s->snes_input_head, (unsigned)s->snes_auto_captured);
+  CHECK(s->snes_manual_latched == 0x0555u && s->snes_manual_index == 0u);
   read = rd(s, 0x004212u, XKQ_PIN_VDA);
-  if ((XKQ_BUS_DRIVEN(read) & 1u) == 0u || (XKQ_BUS_BYTE(read) & 1u) == 0u)
-    case_failf("$4212 at candidate auto-read start expected driven busy bit0=1, got byte=%02x driven=%02x",
+  if ((XKQ_BUS_DRIVEN(read) & 0x81u) != 0x81u || (XKQ_BUS_BYTE(read) & 0x81u) != 0x81u)
+    case_failf("$4212 at candidate auto-read start expected driven busy/vblank bits=81, got byte=%02x driven=%02x",
                (unsigned)XKQ_BUS_BYTE(read), (unsigned)XKQ_BUS_DRIVEN(read));
+  read = rd(s, 0x004218u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(read) == 0u && XKQ_BUS_DRIVEN(read) == 0xFFu);
+  CHECK(xkq_core_sys_run(s, end - 1u) == XKQ_RUN_TARGET && s->snes_auto_busy == 1u);
+  CHECK(s->snes_auto_published == 0u && s->snes_input_applied == 6u && s->snes_pad_buttons == 0x0444u);
+  CHECK(xkq_core_sys_run(s, end) == XKQ_RUN_TARGET && s->snes_auto_busy == 0u);
+  CHECK(s->snes_auto_published == 0x4440u && s->snes_input_applied == 7u && s->snes_pad_buttons == 0x0555u);
+  CHECK(xkq_core_sys_run(s, end + 1u) == XKQ_RUN_TARGET);
+  CHECK(s->snes_auto_published == 0x4440u && s->snes_input_applied == 8u && s->snes_pad_buttons == 0x0666u);
+  read = rd(s, 0x004212u, XKQ_PIN_VDA);
+  CHECK((XKQ_BUS_DRIVEN(read) & 0x81u) == 0x81u && (XKQ_BUS_BYTE(read) & 0x81u) == 0x80u);
+  read = rd(s, 0x004218u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(read) == 0x40u && XKQ_BUS_DRIVEN(read) == 0xFFu);
+  read = rd(s, 0x004219u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(read) == 0x44u && XKQ_BUS_DRIVEN(read) == 0xFFu);
   free(snes);
   free(image);
 }
@@ -3276,7 +3327,7 @@ static void case_s0_ppu_bounds(void) {
   uint8_t *serialized;
   uint64_t boundary;
   uint64_t field = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD;
-  uint32_t ppu_at = XKQ_SYS_STATE_BYTES + 4u + 12u * 4u + 6u * 8u + XKQ_SNES_FRAME_BYTES;
+  uint32_t ppu_at = XKQ_SYS_STATE_BYTES + 4u + 12u * 4u + 6u * 8u + XKQ_SNES_INPUT_STATE_BYTES + XKQ_SNES_FRAME_BYTES;
   uint32_t vram_at = ppu_at + XKQ_SNES_PPU_REG_BYTES;
   uint32_t cgram_at = vram_at + XKQ_SNES_PPU_VRAM_BYTES;
   uint32_t peek;
@@ -3551,14 +3602,14 @@ static void case_s0_status_peek(void) {
   CHECK(memcmp(before, s, sizeof(*s)) == 0);
   if (XKQ_BUS_DRIVEN(peek) != 0x80u || (XKQ_BUS_BYTE(peek) & 0x80u) != 0u)
     case_failf("pre-event NMI peek expected driven=80 flag=0, got pack=%08x", (unsigned)peek);
-  CHECK(XKQ_BUS_DRIVEN(vblank_peek) == 0x80u && (XKQ_BUS_BYTE(vblank_peek) & 0x80u) == 0u);
+  CHECK(XKQ_BUS_DRIVEN(vblank_peek) == 0x81u && (XKQ_BUS_BYTE(vblank_peek) & 0x81u) == 0u);
   read = rd(s, 0x004210u, XKQ_PIN_VDA);
   CHECK(s->clock == event && s->snes_vblank == 1u);
   CHECK(XKQ_BUS_DRIVEN(read) == 0x80u && XKQ_BUS_BYTE(read) == 0xB5u);
   after = xkq_core_bus_peek(s, 0x004210u);
   CHECK(XKQ_BUS_DRIVEN(after) == 0x80u && (XKQ_BUS_BYTE(after) & 0x80u) == 0u);
   vblank_peek = xkq_core_bus_peek(s, 0x004212u);
-  CHECK(XKQ_BUS_DRIVEN(vblank_peek) == 0x80u && (XKQ_BUS_BYTE(vblank_peek) & 0x80u) != 0u);
+  CHECK(XKQ_BUS_DRIVEN(vblank_peek) == 0x81u && (XKQ_BUS_BYTE(vblank_peek) & 0x81u) == 0x80u);
   CHECK(s->latch_cpu == 0xB5u && s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
   CHECK(s->nmi_edge_at == event); /* reading status clears the flag, not an already latched NMI edge */
   xkq_core_bus_write(s, 0x004200u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
@@ -3809,6 +3860,7 @@ static void case_s0_dma_stall(void) {
     xkq_core_sys *interrupts = &interrupt_snes->state;
     uint64_t vblank = s0_line_event_clock(interrupts, 224u);
     uint64_t held_pc;
+    uint64_t input_at;
     uint32_t attempts = 0u;
     CHECK(xkq_core_sys_run(interrupts, vblank - 10000u) == XKQ_RUN_TARGET);
     CHECK(interrupts->halt == XKQ_HALT_WAI && interrupts->snes_nmitimen == 0x90u);
@@ -3816,11 +3868,15 @@ static void case_s0_dma_stall(void) {
     interrupts->wram[0x0400u] = 0x5Cu;
     s0_dma_write_channel(interrupts, 0u, 0x40u, 0x18u, 0x0400u, 0x7Eu, 0u);
     xkq_core_bus_write(interrupts, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+    input_at = interrupts->clock + 100u; /* This timestamp lands inside the 65,536-byte DMA hold. */
+    CHECK(xkq_core_snes_queue_input(interrupts, 0u, 0x0321u, input_at) == XKQ_SNES_INPUT_OK);
     while (interrupts->snes_dma_active != 0u || interrupts->snes_dma_pending_mask != 0u) {
       if (attempts++ >= 10u) case_failf("interrupt DMA did not resume within bounded calls");
       CHECK(xkq_core_sys_run(interrupts, interrupts->clock + 100000u) == XKQ_RUN_TARGET);
       CHECK(interrupts->fault == XKQ_FAULT_NONE);
       if (interrupts->snes_frame_id != 0u && interrupts->snes_dma_active != 0u) {
+        CHECK(interrupts->clock >= input_at && interrupts->snes_input_applied == 1u &&
+              interrupts->snes_pad_buttons == 0x0321u);
         CHECK(interrupts->halt == XKQ_HALT_WAI && interrupts->pc == held_pc);
         CHECK(interrupts->snes_nmi_status == 1u && interrupts->snes_irq_status == 1u);
         CHECK(interrupts->nmi_edge_at == vblank && interrupts->irq_assert_at == vblank);
@@ -3828,6 +3884,7 @@ static void case_s0_dma_stall(void) {
       }
     }
     CHECK(interrupts->snes_dma_bytes_total == 65536u && interrupts->snes_dma_last_end > vblank);
+    CHECK(interrupts->snes_input_applied == 1u && interrupts->snes_pad_buttons == 0x0321u);
     CHECK(xkq_core_sys_run(interrupts, interrupts->clock + 2000u) == XKQ_RUN_TARGET);
     CHECK(interrupts->wram[0x1F10u] == 1u && interrupts->wram[0x1F11u] == 1u);
     CHECK(interrupts->wram[0x1F30u] == 2u && interrupts->wram[0x1F31u] == 1u &&
@@ -4077,6 +4134,83 @@ static uint64_t s0_state_u64(const uint8_t *state, uint32_t offset) {
   return value;
 }
 
+static void case_s0_pad_boundary(void) {
+  uint8_t *image_a;
+  uint8_t *image_b;
+  xkq_core_snes *a = s0_new_stopped_dma(&image_a);
+  xkq_core_snes *b = s0_new_stopped_dma(&image_b);
+  xkq_core_sys *sa = &a->state;
+  xkq_core_sys *sb = &b->state;
+  uint8_t *before = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *after = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *other = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint64_t event_at;
+  uint32_t input_start = XKQ_SYS_STATE_BYTES + 4u + (12u * 4u) + (8u * 1u);
+  xkq_core_sys *unloaded = new_sys();
+  CHECK(before != NULL && after != NULL && other != NULL && unloaded != NULL);
+  CHECK(xkq_core_sys_run(sa, 20u) == XKQ_RUN_TARGET && xkq_core_sys_run(sb, 20u) == XKQ_RUN_TARGET);
+
+  CHECK(xkq_core_sys_write_state(sa, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(xkq_core_snes_queue_input(sa, 1u, 1u, sa->clock) == XKQ_SNES_INPUT_BAD_ARG);
+  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
+  CHECK(xkq_core_snes_queue_input(sa, 0u, 0x1000u, sa->clock) == XKQ_SNES_INPUT_BAD_ARG);
+  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
+  CHECK(xkq_core_snes_queue_input(sa, 0u, 1u, sa->clock - 1u) == XKQ_SNES_INPUT_BAD_ARG);
+  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
+  CHECK(xkq_core_snes_queue_input(unloaded, 0u, 1u, 0u) == XKQ_SNES_INPUT_BAD_ARG);
+  CHECK(unloaded->clock == 0u && unloaded->snes_input_count == 0u && unloaded->snes_input_has_last == 0u);
+
+  event_at = sa->clock + 8u;
+  CHECK(xkq_core_snes_queue_input(sa, 0u, 1u, event_at) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_sys_write_state(sa, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(xkq_core_sys_write_state(sb, other, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(before, other, XKQ_SNES_STATE_BYTES) != 0 && sb->snes_input_count == 0u);
+  CHECK(s0_state_u32(before, input_start + 8u) == 1u);
+  CHECK(s0_state_u64(before, input_start + 44u) == event_at);
+  CHECK(s0_state_u64(before, input_start + 76u) == event_at);
+  CHECK(s0_state_u32(before, input_start + 204u) == 1u);
+
+  CHECK(XKQ_BUS_DRIVEN(xkq_core_bus_peek(sa, 0x004016u)) == 1u);
+  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(sa, 0x004218u)) == 0u);
+  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0 && sa->accesses == sb->accesses);
+  CHECK(xkq_core_snes_queue_input(sa, 0u, 2u, event_at - 1u) == XKQ_SNES_INPUT_BAD_ARG);
+  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
+
+  for (uint32_t i = 1u; i < XKQ_SNES_INPUT_QUEUE_CAP; i++)
+    CHECK(xkq_core_snes_queue_input(sa, 0u, i, event_at) == XKQ_SNES_INPUT_OK);
+  CHECK(sa->snes_input_count == XKQ_SNES_INPUT_QUEUE_CAP);
+  CHECK(xkq_core_sys_write_state(sa, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(xkq_core_snes_queue_input(sa, 0u, 0x0FFFu, event_at) == XKQ_SNES_INPUT_QUEUE_FULL);
+  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
+  CHECK(xkq_core_sys_run(sa, event_at) == XKQ_RUN_TARGET && sa->fault == XKQ_FAULT_NONE);
+  CHECK(sa->snes_input_applied == XKQ_SNES_INPUT_QUEUE_CAP && sa->snes_input_count == 0u);
+  CHECK(sa->snes_pad_buttons == XKQ_SNES_INPUT_QUEUE_CAP - 1u);
+
+  CHECK(xkq_core_sys_write_state(sb, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(xkq_core_snes_queue_input(sb, 0u, 0x0ABCu, XKQ_RUN_TARGET_MAX) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_sys_write_state(sb, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(xkq_core_snes_queue_input(sb, 0u, 1u, XKQ_RUN_TARGET_MAX + 1u) == XKQ_SNES_INPUT_BAD_ARG);
+  CHECK(xkq_core_sys_write_state(sb, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
+  CHECK(s0_state_u64(after, input_start + 76u) == XKQ_RUN_TARGET_MAX);
+  CHECK(sb->snes_input_count == 1u && sb->snes_input_state[sb->snes_input_head] == 0x0ABCu);
+
+  free(unloaded);
+  free(before);
+  free(after);
+  free(other);
+  free(a);
+  free(b);
+  free(image_a);
+  free(image_b);
+}
+
 static void case_s0_frame_duration(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   const uint64_t field_clocks = (uint64_t)1364u * 262u; /* hand-derived candidate, independent of core fields */
@@ -4106,12 +4240,13 @@ static void case_s0_frame_duration(void) {
   CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 44u) == 0u); /* IRQ status */
   CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 48u) == 0u); /* no pending ack */
   CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 52u) == first); /* event cursor */
-  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 60u) == first + XKQ_SNES_LINE_CLOCKS);
-  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 68u) == first);
-  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 76u) == first);
-  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 84u) == first);
-  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 92u) == 1u);
-  for (i = XKQ_SYS_STATE_BYTES + 100u; i < XKQ_SNES_STATE_BYTES; i++) CHECK(state[i] == 0u);
+  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 60u + XKQ_SNES_INPUT_STATE_BYTES) == first + XKQ_SNES_LINE_CLOCKS);
+  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 68u + XKQ_SNES_INPUT_STATE_BYTES) == first);
+  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 76u + XKQ_SNES_INPUT_STATE_BYTES) == first);
+  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 84u + XKQ_SNES_INPUT_STATE_BYTES) == first);
+  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 92u + XKQ_SNES_INPUT_STATE_BYTES) == 1u);
+  for (i = XKQ_SYS_STATE_BYTES + 60u; i < XKQ_SYS_STATE_BYTES + 60u + XKQ_SNES_INPUT_STATE_BYTES; i++) CHECK(state[i] == 0u);
+  for (i = XKQ_SYS_STATE_BYTES + 100u + XKQ_SNES_INPUT_STATE_BYTES; i < XKQ_SNES_STATE_BYTES; i++) CHECK(state[i] == 0u);
   CHECK(xkq_core_sys_run(s, second + 100u) == XKQ_RUN_TARGET);
   CHECK(s->clock == second && s->snes_frame_id == 2u && s->snes_frame_time == field_clocks);
   CHECK(s->snes_frame_clock == second && s->snes_pending_frame == 1u);
@@ -4339,6 +4474,7 @@ static const case_entry g_cases[] = {
     {"s0.interrupt-events", case_s0_interrupt_events},
     {"s0.interrupt-ties", case_s0_interrupt_ties},
     {"s0.pad-auto", case_s0_pad_auto},
+    {"s0.pad-boundary", case_s0_pad_boundary},
     {"s0.pad-manual", case_s0_pad_manual},
     {"s0.loader-refusals", case_s0_loader_refusals},
     {"s0.rom-boundaries", case_s0_rom_boundaries},

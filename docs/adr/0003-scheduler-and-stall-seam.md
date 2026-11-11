@@ -49,7 +49,7 @@ A component's `catch_up(t)` reads only its own state, analytic timeline function
 | S09 | DMA byte unit | Account for per-byte/channel overhead and service events between byte units; realign at completion | P3 | - |
 | S10 | `$420C` write; HDMA init and per-line start | Re-arm the horizon; HDMA waits for the current CPU cycle, outranks DMA and may pause it | P6 | - |
 | S11 | DRAM refresh window | Apply the 40-clock hold using absolute-clock modulo 8 and per-line phase | P3 | - |
-| S12 | Auto-joypad window | Track the V/H start, 4224-clock busy window and 256-multiple rule | P3 | - |
+| S12 | Auto-joypad window | Candidate start at V-Blank +384, publish at +4608, repeat once per candidate field | P3 | `s0.pad-auto, s0.pad-boundary` |
 | S13 | Instruction interrupt sample | Sample timestamped IRQ/NMI lines at the prior instruction's final-cycle poll clock | hook-P2/P3 | `sched.poll-sample, s0.interrupt-events, s0.interrupt-ties, guest-event-order` |
 | S14 | WAI or STP | WAI idles or wakes at the defined boundary; STP runs to target without bus cycles | P2/P3 | `sched.wai-idle, sched.wai-wake-i1, cpu.hand-wai-wake-i0, cpu.hand-stp-until-reset, sched.stp-halt, sched.hold-during-wai, s0.interrupt-events` |
 | S15 | Line or frame boundary | Advance line/field/frame counters and settle renderers at the boundary | P3 | `s0.event-threshold, s0.frame-boundary, s0.frame-duration, s0.interrupt-events, s0.interrupt-ties` |
@@ -133,9 +133,42 @@ All device effects use the existing `t_eff = start + cost` point: settle events
 at or before `t_eff`, then apply the bus effect. Absolute input events sort by
 timestamp and insertion sequence; inputs at a capture timestamp are applied
 before the capture. The candidate pad auto-read begins 384 master clocks after
-V-Blank and publishes after the existing S12 4224-clock busy interval. S12's
-256-clock repeated-start constraint remains an explicit C4 candidate item for
-the later boundary diagnostic; it is not attributed to the Nintendo manual.
+line-224 V-Blank, snapshots one 16-bit standard-pad report atomically, remains
+busy through `VBlank + 4608`, and publishes the report at that end edge. When
+`$4200.0` is enabled at the V-Blank edge, the candidate repeats once at each
+following line-224 edge in the 357,368-clock nominal field model.
+
+This amends the earlier provisional S12 phrase “256-multiple rule.” The selected
+per-field recurrence advances by `1364 × 262 = 357368` master clocks; hand
+division gives `357368 = 1395 × 256 + 248`, so the two rules cannot both hold.
+The bounded Nintendo manual material supports up to 16 automatically read
+controller bits and describes approximate start/busy timing, but supplies no
+exact recurrence or 256-clock phase rule. The old constraint is therefore
+withdrawn as unsupported; the per-field recurrence is an engineering candidate,
+not a sourced hardware fact or a G4 qualification.
+
+For this candidate, host state is a 12-bit active-high mask in standard serial
+wire order `B,Y,Select,Start,Up,Down,Left,Right,A,X,L,R`. This matches the
+Nintendo manual's bit string; its standard-controller signature occupies serial
+bits 12–15 as `0000`, and serial bit 16 reports a connected controller as `1`.
+Manual `$4016` reads shift the twelve buttons after a high-to-low strobe, return
+four signature zeros, then the connected bit; later unused reads idle high by
+model choice. High-strobe reads expose the current B bit. For auto registers,
+the candidate maps the wire sequence to the manual's register layout:
+`$4219[7:0]` is B through Right, `$4218[7:4]` is A/X/L/R, and `$4218[3:0]`
+is the zero signature. `$4212` drives only busy bit 0 and V-Blank bit 7, and
+unattached `$4017` remains undriven. The manual establishes the named serial
+and register fields; exact strobe, scheduling, post-bit-16 idle and driven-mask
+behavior remain diagnostic-model assumptions.
+
+The independent boundary oracle uses `S = VBlank + 384` and `E = VBlank + 4608`:
+an event at `S-1` is visible, tied events at `S` are applied in insertion order
+before capture, and `S+1` is too late; busy remains set at `E-1`, while an event
+tied at `E` is applied before the captured result publishes and busy clears;
+`E+1` affects only subsequent input state. The core cases assert these outcomes,
+including two equal-time events and serialized pending events. The installed
+runner's recording tests remain the separate evidence for facade delivery and
+instruction-atomic lookahead/overshoot.
 Reads of `$4210` and `$4211` return their set flag before clearing it. DMA keeps
 the existing 8-clock byte accounting and event settlement between bytes. NMI,
 IRQ, capture, acknowledgement and phase details remain model assumptions even
