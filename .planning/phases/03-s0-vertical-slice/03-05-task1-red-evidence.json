@@ -1,0 +1,10 @@
+{
+  "command": "CHECK_OUT=build/check/plan03-05-red; BIN=\"$PWD/$CHECK_OUT/consumer-build/xkq-contract\"; OUT=$(\"$BIN\" case s0_profile --content \"$PWD/$CHECK_OUT/fixtures/diag-l0.bin\" 2>&1); RC=$?; printf '1..1\\n'; if [ \"$RC\" -eq 0 ]; then printf 'ok 1 - S0 profile creation is supported\\n'; else printf '%s\\n' \"$OUT\" | sed 's/^/# /'; printf 'not ok 1 - S0 profile creation is supported\\n'; fi; exit \"$RC\"",
+  "exitCode": 1,
+  "output": "1..1\n# FAIL-REASON: contract.s0_profile line 733: xkq_create(\"s0-ntsc-lorom\", &al, &m, NULL) == XKQ_OK\nnot ok 1 - S0 profile creation is supported\n",
+  "targetTest": "S0 profile creation is supported",
+  "targetFile": "consumer/tests/contract.c",
+  "expected": "xkq_create(\"s0-ntsc-lorom\") returns XKQ_OK",
+  "actual": "The existing installed facade returns XKQ_UNSUPPORTED with refusal profile.unsupported.",
+  "semanticAssessment": "The installed consumer reached the planned profile-create assertion and failed because the S0 profile is not implemented yet; build, fixture generation, and test setup succeeded."
+}

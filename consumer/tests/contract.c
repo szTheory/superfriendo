@@ -721,6 +721,20 @@ static void case_create_null_allocator_invalid(const uint8_t *c, uint32_t n) {
   finish(&m, &h);
 }
 
+/* The installed profile registry accepts the S0 cartridge target as a distinct machine kind. */
+static void case_s0_profile(const uint8_t *c, uint32_t n) {
+  hook h;
+  xkq_allocator al;
+  xkq_machine *m = NULL;
+  (void)c;
+  (void)n;
+  hook_init(&h, HOOK_COUNTING);
+  al = mk_alloc(&h);
+  CHECK(xkq_create("s0-ntsc-lorom", &al, &m, NULL) == XKQ_OK);
+  CHECK(m != NULL);
+  finish(&m, &h);
+}
+
 static void case_advance_before_load_bad_state(const uint8_t *c, uint32_t n) {
   hook h;
   xkq_machine *m;
@@ -1017,6 +1031,7 @@ static const case_entry g_cases[] = {
     {"destroy_null_ptr_ok", case_destroy_null_ptr_ok},
     {"destroy_null_invalid", case_destroy_null_invalid},
     {"create_null_allocator_invalid", case_create_null_allocator_invalid},
+    {"s0_profile", case_s0_profile},
     {"advance_before_load_bad_state", case_advance_before_load_bad_state},
     {"video_before_frame_bad_state", case_video_before_frame_bad_state},
     {"read_size_query", case_read_size_query},
