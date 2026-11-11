@@ -1,0 +1,10 @@
+{
+  "command": "build/check/plan03-07-task1-red/core-tests-build/tests/core/xkq-core-tests case s0.frame-boundary --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - s0.frame-boundary\n# FAIL-REASON: coretest.s0.frame-boundary first frame wrap expected clock=98801, got clock=98802\n",
+  "targetTest": "s0.frame-boundary",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "A successful S0 run crossing its first beam wrap stops at the wrap and exposes one completed frame.",
+  "actual": "The current S0 run advanced to the requested target, one master clock beyond the independently calculated beam wrap.",
+  "semanticAssessment": "The target case compiled, executed its S0 timeline assertion, and failed on the planned behavior: the current STP run advanced to clock 98802 instead of yielding at the first wrap at clock 98801. The output is a semantic assertion failure, not a build, setup, missing-registration, fixture, or impossible-expectation failure."
+}

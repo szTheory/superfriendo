@@ -108,6 +108,7 @@ sched.settle-end-of-run
 sched.time-guard
 sched.wai-idle
 sched.wai-wake-i1
+s0.frame-boundary
 s0.guest-fail
 s0.guest-pass
 s0.loader-refusals
