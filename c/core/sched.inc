@@ -36,6 +36,8 @@ static uint32_t sched_before_access(xkq_core_sys *s, uint32_t cost) {
   uint32_t injection_fires = 0u;
   uint32_t injection_grows = 0u;
   if (s->fault != XKQ_FAULT_NONE) return 0u;
+  /* A CPU quantum cannot issue a bus cycle while the DMA initiator owns the bus. */
+  if (s->snes_enabled != 0u && s->snes_dma_active != 0u) return 0u;
   if (cost > XKQ_ACCESS_MAX || s->clock > XKQ_CLOCK_MAX - cost) {
     s->fault = XKQ_FAULT_TIME_RANGE;
     return 0u;
@@ -69,6 +71,32 @@ static uint32_t sched_before_access(xkq_core_sys *s, uint32_t cost) {
     return 0u;
   }
   if (injection_fires != 0u) s->inj_len = 0u;
+  return 1u;
+}
+
+/* DMA shares the device, latch, trace and counter path but owns its own bus slots. It must not
+ * re-enter CPU hold/injector handling; only the first aligned subaccess may have a start floor. */
+static uint32_t sched_before_dma_access(xkq_core_sys *s, uint32_t cost, uint64_t start_floor,
+                                       uint64_t *start_out) {
+  uint64_t start = s->clock;
+  uint64_t stall;
+  if (s->fault != XKQ_FAULT_NONE) return 0u;
+  if (cost == 0u || cost > XKQ_ACCESS_MAX || s->clock > XKQ_CLOCK_MAX - cost) {
+    s->fault = XKQ_FAULT_TIME_RANGE;
+    return 0u;
+  }
+  if (start_floor > start) start = start_floor;
+  stall = start - s->clock;
+  if (start > XKQ_CLOCK_MAX - cost || stall > XKQ_STALL_MAX ||
+      s->stall_total > UINT64_MAX - stall || s->accesses == UINT64_MAX || s->trace_count == UINT64_MAX) {
+    s->fault = XKQ_FAULT_TIME_RANGE;
+    return 0u;
+  }
+  if (s->snes_enabled == 0u || snes_events_preflight(s, start + (uint64_t)cost) == 0u) {
+    s->fault = XKQ_FAULT_TIME_RANGE;
+    return 0u;
+  }
+  *start_out = start;
   return 1u;
 }
 
@@ -138,8 +166,16 @@ uint32_t xkq_core_sys_run(xkq_core_sys *s, uint64_t target) {
     if (s->fault != XKQ_FAULT_NONE) return XKQ_RUN_FAULT;
     if (s->snes_frame_id != frame_before) return XKQ_RUN_TARGET;
   }
-  while (s->clock < target) {
+  for (;;) {
     uint32_t status;
+    if (s->snes_enabled != 0u && (s->snes_dma_active != 0u || s->snes_dma_pending_mask != 0u)) {
+      uint32_t yielded = 0u;
+      if (snes_dma_service(s, target, frame_before, &yielded) == 0u || s->fault != XKQ_FAULT_NONE)
+        return XKQ_RUN_FAULT;
+      if (s->snes_frame_id != frame_before || yielded != 0u) break;
+      continue;
+    }
+    if (s->clock >= target) break;
     if (s->halt == XKQ_HALT_STP) {
       if (s->snes_enabled != 0u) {
         uint64_t frame_clock;

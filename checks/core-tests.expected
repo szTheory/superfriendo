@@ -108,6 +108,8 @@ sched.settle-end-of-run
 sched.time-guard
 sched.wai-idle
 sched.wai-wake-i1
+s0.dma-boundary
+s0.dma-stall
 s0.dma-transfer
 s0.event-threshold
 s0.frame-boundary
