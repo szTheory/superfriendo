@@ -3142,6 +3142,52 @@ static void case_s0_interrupt_ties(void) {
   free(image);
 }
 
+/* A source-authored core-test guest uploads one mode-0 BG1 tile through CPU instructions. */
+static void case_s0_ppu_glyph(void) {
+  static const uint8_t program[] = {
+      0xA9u, 0x80u, 0x8Du, 0x00u, 0x21u, /* forced blank */
+      0xA9u, 0x00u, 0x8Du, 0x05u, 0x21u, /* mode 0 */
+      0xA9u, 0x04u, 0x8Du, 0x07u, 0x21u, /* BG1 map at byte $0400 */
+      0xA9u, 0x00u, 0x8Du, 0x0Bu, 0x21u, /* BG1 tile base at byte $0000 */
+      0xA9u, 0x01u, 0x8Du, 0x15u, 0x21u, /* increment VRAM after the high byte */
+      0xA9u, 0x00u, 0x8Du, 0x16u, 0x21u, /* VRAM word address low */
+      0xA9u, 0x00u, 0x8Du, 0x17u, 0x21u, /* VRAM word address high */
+      0xA9u, 0x80u, 0x8Du, 0x18u, 0x21u, /* tile row 0, plane 0 */
+      0xA9u, 0x00u, 0x8Du, 0x19u, 0x21u, /* tile row 0, plane 1 */
+      0xA9u, 0x00u, 0x8Du, 0x16u, 0x21u,
+      0xA9u, 0x02u, 0x8Du, 0x17u, 0x21u, /* map starts at word $0200 */
+      0xA9u, 0x00u, 0x8Du, 0x18u, 0x21u,
+      0xA9u, 0x00u, 0x8Du, 0x19u, 0x21u, /* tile 0, palette 0 */
+      0xA9u, 0x01u, 0x8Du, 0x21u, 0x21u, /* CGRAM color 1 */
+      0xA9u, 0x1Fu, 0x8Du, 0x22u, 0x21u, /* full red in 15-bit color */
+      0xA9u, 0x00u, 0x8Du, 0x22u, 0x21u,
+      0xA9u, 0x01u, 0x8Du, 0x2Cu, 0x21u, /* enable BG1 on the main screen */
+      0xA9u, 0x0Fu, 0x8Du, 0x00u, 0x21u, /* display, full brightness */
+      0xDBu};                              /* STP */
+  uint32_t image_bytes = 0u;
+  uint32_t i;
+  uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
+  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  xkq_core_sys *s;
+  const char *refusal;
+  uint64_t boundary;
+  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
+  for (i = 0u; i < (uint32_t)sizeof program; i++) image[i] = program[i];
+  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
+  if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
+  s = &snes->state;
+  boundary = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD - s->phase0;
+  CHECK(boundary > 1000u && boundary < XKQ_RUN_TARGET_MAX - 100u);
+  CHECK(xkq_core_sys_run(s, boundary + 100u) == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
+  CHECK(s->snes_frame_id == 1u && s->snes_frame_clock == boundary);
+  if (s->snes_framebuffer[0] != 0x1Fu || s->snes_framebuffer[1] != 0u)
+    case_failf("guest pixel (0,0) expected 15-bit red 001f, got %02x%02x", (unsigned)s->snes_framebuffer[1],
+               (unsigned)s->snes_framebuffer[0]);
+  CHECK(s->snes_framebuffer[2] == 0u && s->snes_framebuffer[3] == 0u);
+  free(snes);
+  free(image);
+}
+
 static void case_s0_status_peek(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   uint8_t *image;
@@ -3625,6 +3671,7 @@ static const case_entry g_cases[] = {
     {"s0.frame-guest-modes", case_s0_frame_guest_modes},
     {"s0.timeline-overflow", case_s0_timeline_overflow},
     {"s0.status-peek", case_s0_status_peek},
+    {"s0.ppu-glyph", case_s0_ppu_glyph},
 };
 
 static int run_case(const char *name) {
