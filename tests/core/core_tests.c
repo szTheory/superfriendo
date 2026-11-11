@@ -2838,13 +2838,17 @@ static void case_s0_loader_refusals(void) {
   uint8_t *copier = load_s0_image("diag-s0-copier.sfc", &copier_bytes);
   uint8_t *nonpow2 = load_s0_image("diag-s0-nonpow2.sfc", &nonpow2_bytes);
   uint8_t *region = load_s0_image("diag-s0-region-ambiguous.sfc", &region_bytes);
+  uint8_t *bad_reset = (uint8_t *)malloc(XKQ_SNES_ROM_MIN_BYTES);
   uint8_t *dual_header = (uint8_t *)calloc(1u, 65536u);
   uint8_t *over_cap = (uint8_t *)calloc(1u, XKQ_SNES_ROM_MAX_BYTES + 1u);
   xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
   uint8_t *before = (uint8_t *)malloc(sizeof(xkq_core_snes));
   CHECK(pass_bytes == XKQ_SNES_ROM_MIN_BYTES && copier_bytes == pass_bytes + 512u);
   CHECK(nonpow2_bytes == pass_bytes + 1u && region_bytes == pass_bytes);
-  CHECK(dual_header != NULL && over_cap != NULL && snes != NULL && before != NULL);
+  CHECK(bad_reset != NULL && dual_header != NULL && over_cap != NULL && snes != NULL && before != NULL);
+  memcpy(bad_reset, pass, pass_bytes);
+  bad_reset[0x7FFCu] = 0xFFu;
+  bad_reset[0x7FFDu] = 0x7Fu;
   CHECK(memcpy(dual_header, pass, pass_bytes) == dual_header);
   dual_header[0x7FD7u] = 6u;
   CHECK(memcpy(dual_header + 0xFFC0u, dual_header + 0x7FC0u, 0x40u) == dual_header + 0xFFC0u);
@@ -2855,6 +2859,7 @@ static void case_s0_loader_refusals(void) {
   s0_expect_loader_refusal(snes, before, nonpow2, nonpow2_bytes, "snes.size-not-power-of-two");
   s0_expect_loader_refusal(snes, before, region, region_bytes, "snes.region-ambiguous");
   s0_expect_loader_refusal(snes, before, pass, pass_bytes - 1u, "snes.size-too-small");
+  s0_expect_loader_refusal(snes, before, bad_reset, pass_bytes, "snes.reset-vector-invalid");
   s0_expect_loader_refusal(snes, before, dual_header, 65536u, "snes.header-ambiguous");
   s0_expect_loader_refusal(snes, before, over_cap, XKQ_SNES_ROM_MAX_BYTES + 1u, "snes.size-over-cap");
   for (i = 0u; i < sizeof(*snes); i++) CHECK(((const uint8_t *)snes)[i] == 0xA5u);
@@ -2862,6 +2867,7 @@ static void case_s0_loader_refusals(void) {
   free(snes);
   free(over_cap);
   free(dual_header);
+  free(bad_reset);
   free(region);
   free(nonpow2);
   free(copier);
@@ -2897,6 +2903,9 @@ static void case_s0_rom_boundaries(void) {
   CHECK(XKQ_BUS_BYTE(r) == 0xE7u && XKQ_BUS_DRIVEN(r) == 0xFFu);
   r = rd(s, 0xFFFFFFu, XKQ_PIN_VDA);
   CHECK(XKQ_BUS_BYTE(r) == 0x5Au && XKQ_BUS_DRIVEN(r) == 0xFFu);
+  s->wram[0] = 0x77u;
+  r = rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(r) == 0x77u && XKQ_BUS_DRIVEN(r) == 0xFFu);
   r = rd(s, 0x400000u, XKQ_PIN_VDA);
   if (XKQ_BUS_BYTE(r) != 0xD3u || XKQ_BUS_DRIVEN(r) != 0xFFu)
     case_failf("LoROM 40:0000 expected d3/ff, got %02x/%02x", (unsigned)XKQ_BUS_BYTE(r), (unsigned)XKQ_BUS_DRIVEN(r));
@@ -2932,8 +2941,10 @@ static void case_s0_view_state(void) {
   refusal = xkq_core_snes_power_on(b, 0x0123456789ABCDEFULL, copy, image_bytes);
   if (refusal != (const char *)0) case_failf("second view refused: %s", refusal);
   CHECK(a->rom.bytes == image && b->rom.bytes == copy && a->rom.bytes != b->rom.bytes);
+  memset(a_state, 0x5Cu, XKQ_SNES_STATE_BYTES);
   CHECK(xkq_core_sys_write_state(&a->state, a_state, XKQ_SNES_STATE_BYTES - 1u) == 0u);
   CHECK(xkq_core_sys_write_state(&a->state, a_state, XKQ_SYS_STATE_BYTES) == 0u);
+  for (i = 0u; i < XKQ_SNES_STATE_BYTES; i++) CHECK(a_state[i] == 0x5Cu);
   CHECK(xkq_core_sys_write_state(&a->state, a_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
   CHECK(xkq_core_sys_write_state(&b->state, b_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
   CHECK(xkq_core_sys_write_state(bare, bare_state, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
