@@ -212,3 +212,36 @@ All required checks/controls,4jobs,row timeouts,14mutants+none and no-full-retry
 stop remain. No security implementation risk is accepted or new resource window
 granted. See the approved runtime decision for exact scope. G4 remains separate
 and unconfirmed; only the owner can confirm the tested profile.
+
+## Profile-validator delta audit — 2026-11-11
+
+Independent gsd-security-auditor (gpt-6.1-sol/high) reviewed head
+`11be948983c29393258ef49125b115b89085a8b2`, including checker fix `47b710f`
+and its documentation. Verdict: SECURED; all 24 unique threats / 38 authored
+rows remain closed, with no blocking/nonblocking open threat, accepted risk or
+transfer. ASVS level 1; block threshold high.
+
+T-03-02 and T-03-23 retain required fields, pending-claim refusal, readiness,
+record existence, dated marker, matching profile/date, explicit decision,
+reply, implementation/evidence references and exact profile-hash binding.
+Default, ready and confirmed paths now validate the same bound confirmed data.
+Scratch positive fixtures are isolated and labelled; they create no actual
+owner authority. T-03-21 identity/control bindings and all other implementation
+closures are unchanged. No dependency or unregistered flag was introduced.
+
+The auditor independently matched 50 of the 52 preserved source-manifest paths;
+only `checks/s0-profile.sh` and `docs/checks.md` differ from tested `eadd786`.
+Retained focused logs under `/tmp/superfriendo-phase03-plan15-validator-fix/`
+show the same synthetic fixture changing from confirmed/default/ready exits
+0/1/1 to 0/0/0, with missing-field, pending-readiness/confirmation, missing-record,
+malformed/mismatched-date, hash and pending-claim controls still detecting the
+intended failures. Live readiness passes and confirmation refuses as pending.
+The checker hash matches the focused report; the actual candidate hash remains
+`5ce80d0b3e7835c00e04c2d25f119693997d77d63522029395cbeb2590ccfcdd`.
+
+The actual G4 record is absent, owner confirmation remains no and scoped claims
+remain none. The full correctness run covers `eadd786`, not this later checker;
+its 319.13/240-second failure remains over under the explicit Phase3-only owner
+deferral. Targets, checks/controls, fourteen mutants plus none, four jobs, row
+timeouts and no-full-retry stop remain. The independent delta audit was read-only
+and launched no tests, builds, lanes or probes. No phase completion is granted.
