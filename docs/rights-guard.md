@@ -28,7 +28,16 @@ Symbolic links are skipped, never followed out of the tree.
 `--history` adds every blob from `git rev-list --objects --all` that is not already
 in the index. The same detectors run on it and the finding is reported as
 `rights.history` with the blob id, the path it had and the token the blob would have
-carried. Controls build their repositories in temporary directories at run time, so no
+carried. Two exact historical false positives are dispositioned: blobs
+`458560d4f75f109cea828b4da62c4bd45402c2c0` at `checks/s0-profile.sh:39` and
+`2a455ed7b769b77af7a631fb95cad9ecf13484ca` at `checks/s0-profile.sh:40` assign the
+static `s0.profile.missing-field` refusal id to an awk-local variable named `token`.
+They contain no credential. The live checker now calls that local `reason`; the history
+filter matches only each exact blob, path, line and `assign` pattern. It does not exempt
+the file, other findings in those blobs, or any newer blob. `rights-detectors` commits a
+new secret-shaped assignment at the same path, removes it from the worktree, and proves
+that the new history blob still fails. Controls build their repositories in temporary
+directories at run time, so no
 violating byte string is ever committed: blobs are synthetic pseudo-random bytes and
 secret-shaped strings are assembled by concatenation inside the test script.
 
@@ -114,6 +123,10 @@ The last two are the generator and source hashes D-17 asks for.
   `checks/gen-l0-repro.sh` builds the `diag-l0` content twice, requires identical bytes, requires the
   hash to equal the ledger row and only then materializes it as `CHECK_OUT/fixtures/diag-l0.bin`.
   Checks read content only from that path.
+- Row-aware multi-output generators receive `GSD_LEDGER_FIXTURE_ID` and
+  `GSD_LEDGER_FIXTURE_PATH` when the ledger runner invokes them. They must accept only declared
+  id/path pairs and write that row's exact bytes to the requested output path. Existing one-file
+  generators may ignore these optional variables.
 - `approval` uses `n-a-original` for the D-25 value written `n/a-original`, so each value is one token.
 - Row order is irrelevant. Two rows with the same id or the same path are rejected
   (`ledger.duplicate`); two rows with an identical sha256 on different paths are allowed and reported
