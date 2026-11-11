@@ -26,7 +26,7 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 
 ### Profiles and Claims
 
-- [ ] **PRF-01**: Maintainer can read a profile record naming hardware revision stance, region/timing, cartridge mapping, peripherals, IPL source, power-on RAM pattern and phase, and SMP/DSP clock ratio
+- [x] **PRF-01**: Maintainer can read a profile record naming hardware revision stance, region/timing, cartridge mapping, peripherals, IPL source, power-on RAM pattern and phase, and SMP/DSP clock ratio
 - [x] **PRF-02**: Every support claim names its profile, its evidence rung and what it does not cover ("not tested" list); no unqualified "works" or "accurate" label is produced
 - [x] **PRF-03**: Evidence rungs (diagnostic, instruction vectors, self-checking suite, hardware-register ROM with authored notes, source-built homebrew replay, owner-local, physical) are defined, and each claim cites its rung
 - [x] **PRF-04**: The machine refuses unsupported content or profiles with a clear error and leaves any active session unchanged
@@ -156,7 +156,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | FND-06 | Phase 4 | Pending (gate G5) |
 | FND-07 | Phase 1 | Complete |
 | FND-08 | Phase 1 | Pending (gate G2) |
-| PRF-01 | Phase 3 | Pending |
+| PRF-01 | Phase 3 | Complete |
 | PRF-02 | Phase 1 | Complete |
 | PRF-03 | Phase 1 | Complete |
 | PRF-04 | Phase 1 | Complete |

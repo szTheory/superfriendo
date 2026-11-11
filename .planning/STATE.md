@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: S0 Vertical Slice
-current_plan: 7
+current_plan: 8
 status: executing
-stopped_at: Completed 03-06-PLAN.md
-last_updated: "2026-11-11T08:53:08.721Z"
+stopped_at: Completed 03-07-PLAN.md
+last_updated: "2026-11-11T09:50:57.675Z"
 last_activity: 2026-11-10
 last_activity_desc: Phase 03 execution started
-state_head: 3a9255a60c945c4fe9d72231c8409267f963e369
+state_head: 9b6025bfff597e0e065a4f0bb0cef59208e6b0b9
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 48
-  completed_plans: 39
+  completed_plans: 40
   percent: 29
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 03 (S0 Vertical Slice) — EXECUTING
-Current Plan: 7
+Current Plan: 8
 Total Plans in Phase: 15
 Status: Ready to execute
 Last activity: 2026-11-10 — Phase 03 execution started
@@ -71,6 +71,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P04 | 55min | 2 tasks | 12 files |
 | Phase 03 P05 | 39min | 2 tasks | 12 files |
 | Phase 03 P06 | 63min | 2 tasks | 17 files |
+| Phase 03 P07 | 40m | 2 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -110,6 +111,10 @@ Recent decisions affecting current work:
 - [Phase 03]: S0 replay uses bounded master-clock advances and absolute returned ticks as the next recording-time origin while preserving L0 tick behavior.
 - [Phase 03]: Guest WRAM assertions determine S0 pass/fail before three independent repeatability digests; hashes alone do not establish success.
 - [Phase 03]: S0 input events remain visibly unsupported until 03-11 exercises public runner delivery at capture, lookahead, and instruction-overshoot timestamps.
+- [Phase 03]: C3 uses the candidate line-261-to-line-0 wrap; line-224 V-Blank does not close a frame.
+- [Phase 03]: The first frame interval is the remaining poweron-v1 phase to wrap; later intervals use actual event timestamps.
+- [Phase 03]: Advance progress may include instruction overshoot, while video metadata keeps the exact frame boundary duration.
+- [Phase 03]: Black forced-blank pixels, non-interlaced field and NTSC region remain candidate-only pending later rendering and G4 evidence.
 
 ### Pending Todos
 
@@ -150,6 +155,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-11T08:53:08.520Z
-Stopped at: Completed 03-06-PLAN.md
+Last session: 2026-11-11T09:50:57.541Z
+Stopped at: Completed 03-07-PLAN.md
 Resume file: None
