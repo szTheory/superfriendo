@@ -78,11 +78,19 @@ static void sched_access_start(xkq_core_sys *s, uint32_t addr24, uint64_t start)
 }
 
 static void sched_after_access(xkq_core_sys *s) {
-  if (s->snes_enabled != 0u) snes_settle_events(s, s->clock);
+  if (s->snes_enabled != 0u) {
+    snes_after_access(s);
+    snes_settle_events(s, s->clock);
+  }
   else if (s->sync_policy == 1u) sched_probe_catch_up(s, s->clock);
 }
 
 static uint32_t sched_poll_interrupts(xkq_core_sys *s) {
+  if (s->snes_enabled != 0u) {
+    /* Device state is current through this boundary; poll_clock still decides sample eligibility. */
+    snes_settle_events(s, s->clock);
+    if (s->fault != XKQ_FAULT_NONE) return 1u;
+  }
   if (s->nmi_edge_at != ~(uint64_t)0u && s->nmi_edge_at <= s->poll_clock) {
     s->pend |= XKQ_PEND_NMI;
     return 0u;
@@ -93,7 +101,8 @@ static uint32_t sched_poll_interrupts(xkq_core_sys *s) {
   return 0u;
 }
 
-static uint32_t sched_wai_wake(const xkq_core_sys *s) {
+static uint32_t sched_wai_wake(xkq_core_sys *s) {
+  if (s->snes_enabled != 0u) snes_settle_events(s, s->clock);
   return s->nmi_edge_at <= s->clock || s->irq_assert_at <= s->clock;
 }
 

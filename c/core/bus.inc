@@ -13,7 +13,7 @@
 /* Device ids of a row. */
 #define BUS_DEV_NONE 0u
 #define BUS_DEV_WRAM_MIRROR 1u /* low-RAM mirror in the system banks */
-#define BUS_DEV_IOREG 2u       /* $4200-$43FF: only the $420D write exists */
+#define BUS_DEV_IOREG 2u       /* $4200-$43FF: candidate interrupt/timer/status subset plus $420D */
 #define BUS_DEV_WRAM 3u        /* banks $7E-$7F */
 
 /* Cost sentinels: resolved with MEMSEL bit 0 (6 if set, else 8). MEM2-HI also needs bank >= $80. */

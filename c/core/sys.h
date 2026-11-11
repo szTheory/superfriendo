@@ -111,7 +111,7 @@
 #define XKQ_SNES_FRAME_BYTES (XKQ_SNES_VISIBLE_WIDTH * XKQ_SNES_VISIBLE_HEIGHT * 2u)
 #define XKQ_SNES_EVENT_CATCHUP_MAX 262u
 #define XKQ_SNES_REGION_NTSC 1u
-#define XKQ_SNES_STATE_EXTENSION_BYTES (4u + (6u * 4u) + (5u * 8u) + XKQ_SNES_FRAME_BYTES)
+#define XKQ_SNES_STATE_EXTENSION_BYTES (4u + (12u * 4u) + (6u * 8u) + XKQ_SNES_FRAME_BYTES)
 
 /* Bytes of the serialized CPU state (xkq_core_cpu_write_state): 14 little-endian u32 fields and 3 u64 fields. */
 #define XKQ_CPU_STATE_BYTES 80u
@@ -217,6 +217,13 @@ typedef struct xkq_core_sys {
   uint32_t snes_field; /* 0: candidate non-interlaced field */
   uint32_t snes_region; /* XKQ_SNES_REGION_NTSC: candidate region */
   uint32_t snes_pending_frame; /* a new completed frame is available since the last run call */
+  uint32_t snes_nmitimen; /* candidate $4200 interrupt/timer enable bits (7, 5, 4) */
+  uint32_t snes_h_timer; /* candidate 9-bit $4207-$4208 horizontal compare */
+  uint32_t snes_v_timer; /* candidate 9-bit $4209-$420A vertical compare */
+  uint32_t snes_nmi_status; /* candidate V-Blank status latch read at $4210 */
+  uint32_t snes_irq_status; /* candidate timer status latch read at $4211 */
+  uint32_t snes_ack_pending; /* 1: acknowledge NMI after current read, 2: acknowledge IRQ */
+  uint64_t snes_event_cursor; /* latest clock through which the candidate event model was settled */
   uint8_t snes_framebuffer[XKQ_SNES_FRAME_BYTES]; /* frozen little-endian 15-bit forced-blank pixels */
   xkq_core_trace trace[XKQ_TRACE_RECORDS];
   uint8_t wram[XKQ_WRAM_BYTES];
