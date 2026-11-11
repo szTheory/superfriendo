@@ -10,9 +10,10 @@
  *                     content_size=DEC  seed=16 lowercase hex  end=DEC
  *   separator         ---
  *   events            at=DEC port=DEC state=HHHH   (4 lowercase hex; at strictly increasing
- *                     and below `end`, since tick `end` is never run; a state is effective
- *                     from `at` inclusive)
- * Limits: at most 4096 events, end 1..1000000, lines at most 128 bytes, file at most 1 MiB.
+ *                     and below the exclusive requested `end`; a state is effective from `at`
+ *                     inclusive. An atomic instruction may consume time past the requested end.)
+ * Units are profile-owned: diag-l0 uses `tick`; s0-ntsc-lorom uses `master-clock`.
+ * Limits: at most 4096 events, end 1..1000000 units, lines at most 128 bytes, file at most 1 MiB.
  *
  * Every refusal is a static string of the form "recording.ID"; success is NULL. A refusal
  * means no run is started.
