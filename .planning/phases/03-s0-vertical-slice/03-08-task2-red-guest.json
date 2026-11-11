@@ -1,0 +1,22 @@
+{
+  "command": "ASAN_OPTIONS=abort_on_error=1 build/check/work/consumer-build/xkq-replay --content build/check/work/fixtures/s0/diag-s0-pass.sfc --recording build/check/work/03-08-task2-red-guest.xkqr --profile s0-ntsc-lorom --expect build/check/work/03-08-task2-red.expect",
+  "exitCode": 1,
+  "output": "build_id=18dc1dc5c123ff86\nseed=0123456789abcdef\nseed_source=recording\nprofile=s0-ntsc-lorom\nprofile_status=candidate-not-qualified\npower_on_policy=poweron-v1\npower_on_model=s0-phase0-tag3-beam-map\nipl=not-executed\naudio=silent-count-model\napu-port-shortcut=open-bus\nrecording.requested_end=50000\nguest.report.version=1\nguest.report.verdict=600d\nguest.report.failure_bits=0000\nprogress.ticks=50006\nprogress.frames=0\nprogress.events_applied=0\nprogress.latch_xor=0000000000000000\nprogress.scratch_lo=0000000000000000\nprogress.scratch_hi=0000000000000000\nprogress.audio_samples_total=0\nprogress.time_consumed=902\nvideo.frames=0\naudio.chunks=37\naudio.samples_total=0\nASSERT-OK guest-verdict\nASSERT-FAIL guest-nmi-count\nassert-detail guest-nmi-count guest.report.nmi_count got 0 expected == 1\nASSERT-FAIL guest-irq-count\nassert-detail guest-irq-count guest.report.irq_count got 0 expected == 1\nASSERT-FAIL guest-event-order\nassert-detail guest-event-order guest.report.event_flags got 0 expected == 2\nFAIL-REASON: s0.assertions",
+  "targetTest": "guest-nmi-count",
+  "targetFile": "consumer/expect.c",
+  "expected": "The original source-built guest should report one NMI, one IRQ, and ordered event_flags=2 by master-clock end 50000.",
+  "actual": "The guest reached PASS (0x600d) at progress.ticks=50006 but reported nmi_count=0, irq_count=0, and event_flags=0; all three named guest assertions failed.",
+  "workload": {
+    "guest": "source-generated diag-s0-pass.sfc",
+    "recording": "seed=0123456789abcdef, master-clock, end=50000, content_sha256-bound",
+    "expected": "PASS verdict 0x600d; NMI count 1; IRQ count 1; event_flags 2 (NMI then IRQ)"
+  },
+  "observedValues": {
+    "guestVerdict": "0x600d",
+    "nmiCount": 0,
+    "irqCount": 0,
+    "eventFlags": 0,
+    "confirmation": "A second run with the same guest/recording and expectations nmi_count==0, irq_count==0, event_flags==0 passed all assertions."
+  },
+  "semanticAssessment": "Behavioral RED captured as required for this auto task: the replay evaluated three guest.report assertions; it accepted the guest verdict and failed the distinct NMI-count, IRQ-count, and event-order assertions with actual values. This is a guest-visible assertion failure, not a runner refusal, build failure, or registration error."
+}

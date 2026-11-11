@@ -3046,6 +3046,7 @@ static xkq_core_snes *s0_new_interrupt_program(uint64_t seed, uint8_t **image_ou
       0x8Du, 0x0Au, 0x42u,      /* STA $420A (VTIME high) */
       0xA9u, 0x90u,             /* LDA #NMI enable | V timer enable */
       0x8Du, 0x00u, 0x42u,      /* STA $4200 */
+      0x8Du, 0x00u, 0x42u,      /* repeated enable before vblank remains one NMI event */
       0x58u,                    /* CLI */
       0xCBu,                    /* WAI until the candidate interrupt event */
       0x80u, 0xFEu              /* BRA -2 after RTI */
