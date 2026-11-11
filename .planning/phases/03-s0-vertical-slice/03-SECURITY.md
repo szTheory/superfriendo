@@ -63,12 +63,12 @@ release authority.
 | T-03-22 | Denial of service | required-lane resource escalation | medium | mitigate | Four-job and 150/240 limits unchanged; same-log budget parser rejects missing/over evidence. Final clean loaded run 228.03s/240 passes; failed run retained. References: `checks/core-mutants.sh:44; checks/lane-budget.tsv; scripts/lane-budget.sh:66`. | closed |
 | T-03-23 | Repudiation | G4 authority and profile identity | high | mitigate | Enforcement boundary closed: exact owner record/profile binding required, no forged record/scoped claim. Actual owner confirmation remains pending; initial target is not G4. References: `checks/s0-profile.sh:84,103; docs/decisions/phase3-initial-target-proposal.md:26`. | closed |
 
-## Evidence basis
+## Evidence basis — initial audit at bcc1ad9
 
-The auditor read all 15 canonical plans, 14 summaries, implementation scope and
+For the initial audit, the auditor read all 15 canonical plans, 14 summaries, implementation scope and
 current artifacts. Read-only recomputation matched all 51 reviewed source paths
 to tested commit `bcc1ad94162d842864edf9fabf2bb8a7b90deea3`; subsequent changes
-are planning metadata. It independently matched current profile, spec,
+were planning metadata at that audit point. It independently matched the profile, spec,
 generator/wrapper, report-reader, recording, sidecar, control log and all eight
 generated/pass/fail/refusal image hashes. Scope/provenance is retained in
 `/tmp/superfriendo-phase03-review-files.json` and
@@ -142,3 +142,48 @@ No accepted risks.
 - [x] G4 remains open; no phase completion or qualification authority inferred.
 
 **Approval:** security mitigation verification only, 2026-11-11.
+
+## Post-review delta audit — SECURED
+
+Independent gsd-security-auditor reviewed head `6a96f6f` after consumer fixes
+`b6f3dfc` and `e7f627d`. All 24 unique closures / 38 authored rows remain closed:
+23 implemented mitigations, one supply-chain scoped absence across 15 contexts,
+no accepted risks, no Phase 3 transfers and no blocking/nonblocking open threat.
+
+Exactly seven nonplanning paths changed from the initial tested candidate:
+`checks/inventory.tsv`, `checks/l0-replay.sh`, `checks/s0-replay.sh`,
+`consumer/expect.c`, `consumer/expect.h`, `consumer/replay.c`, `docs/checks.md`.
+All seven current files matched immutable `e7f627d`. Core, facade/public API,
+fixtures/profile/claim/generator, rights dispositions/denylist, import guard,
+mutants, dependency/build and resource policy implementations are unchanged;
+the other 19 threat closures retain their initial evidence.
+
+| Threat | Delta verification | Status |
+|---|---|---|
+| T-03-08 | Both profiles use the shared observer and return on error before digest/totals; guest semantics remain before success digests. L0 negative controls require exact failure and no claimed-success output. | closed |
+| T-03-17 | Descriptor/channel/format/payload validation precedes mutation; count compares to len/4 with checked counters; only validated samples accumulate. Existing rational/silence checks remain. | closed |
+| T-03-18 | Candidate, silent-count, unexecuted IPL and open-bus APU labels remain; profile/claim unchanged. | closed |
+| T-03-21 | Actual NULL/0/0 arguments checked before observer, marker only after acceptance, unapplied mutation refused; shell requires one marker and current inventory includes it. | closed |
+| T-03-22 | Four jobs, fourteen mutants plus none, 150/240 ceilings unchanged. Explicit canonical regression command prevents the C17 no-op fallback and uses the same final required run. | closed |
+
+Retained `build/check/wr01-control-fix/` identity and both S0 logs bind the
+immutable fix tree `2f2276c9c82247eb90925d23efe2c38b2c694bbbff65806adff8cf14173a3452`
+and build ID `2f2276c9c82247eb`. Both have exactly one observer acceptance marker;
+the auditor matched all 16 current default control IDs and nine control-row IDs
+to inventory. Validation auditor's current L0/CTest/profile/lint checks add
+independent evidence. First-fix missing logs are not claimed inspected.
+
+This delta performed no writes or new runtime checks. The old clean `bcc1ad9`
+run is historical for the changed consumer; one final exact-candidate clean
+required gate remains pending. No new rights exception, dependency, protected
+asset or authority change was introduced, no unregistered flag found. The G4
+record remains absent and `owner_confirmed=no`; the old import-log caveat stands.
+
+## Security Audit 2026-11-11
+
+| Metric | Count |
+|---|---|
+| Threats found | 24 |
+| Closed | 24 |
+| Open | 0 |
+| Delta paths | 7 |
