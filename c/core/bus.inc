@@ -15,6 +15,7 @@
 #define BUS_DEV_WRAM_MIRROR 1u /* low-RAM mirror in the system banks */
 #define BUS_DEV_IOREG 2u       /* $4200-$43FF: candidate interrupt/timer/status subset plus $420D */
 #define BUS_DEV_WRAM 3u        /* banks $7E-$7F */
+#define BUS_DEV_PPU 4u         /* narrow S0 BG1/VRAM/CGRAM register path in $2100-$21FF */
 
 /* Cost sentinels: resolved with MEMSEL bit 0 (6 if set, else 8). MEM2-HI also needs bank >= $80. */
 #define BUS_COST_MEM2_HI 254u
@@ -30,7 +31,7 @@ static const uint16_t k_row_hi[BUS_ROWS] = {0x1FFFu, 0x20FFu, 0x21FFu, 0x3FFFu, 
                                             0x5FFFu, 0x7FFFu, 0xFFFFu, 0xFFFFu, 0xFFFFu, 0xFFFFu};
 static const uint8_t k_row_cost[BUS_ROWS] = {8u, 6u, 6u, 6u, 12u, 6u, 6u, 8u,
                                              BUS_COST_MEM2_HI, 8u, 8u, BUS_COST_MEM2};
-static const uint8_t k_row_dev[BUS_ROWS] = {BUS_DEV_WRAM_MIRROR, BUS_DEV_NONE, BUS_DEV_NONE, BUS_DEV_NONE,
+static const uint8_t k_row_dev[BUS_ROWS] = {BUS_DEV_WRAM_MIRROR, BUS_DEV_NONE, BUS_DEV_PPU, BUS_DEV_NONE,
                                             BUS_DEV_NONE,        BUS_DEV_IOREG, BUS_DEV_NONE, BUS_DEV_NONE,
                                             BUS_DEV_NONE,        BUS_DEV_NONE, BUS_DEV_WRAM,  BUS_DEV_NONE};
 /* The latch that supplies the undriven bits of a read of the row. Phase 3 may change a row here. */

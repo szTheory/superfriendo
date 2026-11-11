@@ -14,6 +14,11 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t);
 static void snes_init_beam(xkq_core_sys *s);
 static uint32_t snes_next_frame_clock(const xkq_core_sys *s, uint64_t *out);
 static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap);
+static uint32_t snes_ppu_vram_supported(const xkq_core_sys *s);
+static void snes_ppu_increment_vram(xkq_core_sys *s);
+static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data);
+static uint32_t snes_ppu_bg1_color(const xkq_core_sys *s, uint32_t x, uint32_t y);
+static void snes_render_frame(xkq_core_sys *s);
 
 #include "sched.inc"
 
@@ -101,6 +106,20 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   }
   for (i = 0u; i < XKQ_WRAM_BYTES; i++) s->wram[i] = 0u;
   for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) s->snes_framebuffer[i] = 0u;
+  s->snes_ppu_inidisp = 0u;
+  s->snes_ppu_bgmode = 0u;
+  s->snes_ppu_bg1sc = 0u;
+  s->snes_ppu_bg12nba = 0u;
+  s->snes_ppu_vmain = 0u;
+  s->snes_ppu_vram_addr = 0u;
+  s->snes_ppu_cgram_addr = 0u;
+  s->snes_ppu_cgram_latch = 0u;
+  s->snes_ppu_cgram_write_high = 0u;
+  s->snes_ppu_cgram_read_high = 0u;
+  s->snes_ppu_tm = 0u;
+  s->snes_ppu_read_pending = 0u;
+  for (i = 0u; i < XKQ_SNES_PPU_VRAM_BYTES; i++) s->snes_vram[i] = 0u;
+  for (i = 0u; i < XKQ_SNES_PPU_CGRAM_BYTES; i++) s->snes_cgram[i] = 0u;
 }
 
 uint32_t xkq_core_debug_set_flat(xkq_core_sys *s, uint32_t tail_bytes) {
@@ -281,6 +300,111 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
   return wraps <= UINT64_MAX - s->snes_frame_id ? 1u : 0u;
 }
 
+static uint32_t snes_ppu_vram_supported(const xkq_core_sys *s) {
+  /* VMAIN address-remapping modes are deliberately outside this narrow mode-0 model. */
+  return (s->snes_ppu_vmain & 0x0Cu) == 0u ? 1u : 0u;
+}
+
+static void snes_ppu_increment_vram(xkq_core_sys *s) {
+  uint32_t selector = s->snes_ppu_vmain & 3u;
+  uint32_t step = selector == 0u ? 1u : (selector == 1u ? 32u : 128u);
+  s->snes_ppu_vram_addr = (s->snes_ppu_vram_addr + step) & 0x7FFFu;
+}
+
+static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data) {
+  uint32_t d = data & 0xFFu;
+  if (reg == 0x2100u) s->snes_ppu_inidisp = d & 0x8Fu;
+  else if (reg == 0x2105u) s->snes_ppu_bgmode = d;
+  else if (reg == 0x2107u) s->snes_ppu_bg1sc = d;
+  else if (reg == 0x210Bu) s->snes_ppu_bg12nba = d;
+  else if (reg == 0x2115u) s->snes_ppu_vmain = d;
+  else if (reg == 0x2116u) s->snes_ppu_vram_addr = (s->snes_ppu_vram_addr & 0x7F00u) | d;
+  else if (reg == 0x2117u) s->snes_ppu_vram_addr = ((d & 0x7Fu) << 8) | (s->snes_ppu_vram_addr & 0xFFu);
+  else if (reg == 0x2118u || reg == 0x2119u) {
+    if (snes_ppu_vram_supported(s) != 0u) {
+      uint32_t byte_addr = ((s->snes_ppu_vram_addr << 1) | (reg == 0x2119u ? 1u : 0u)) &
+                           (XKQ_SNES_PPU_VRAM_BYTES - 1u);
+      s->snes_vram[byte_addr] = (uint8_t)d;
+      if (((s->snes_ppu_vmain & 0x80u) == 0u && reg == 0x2118u) ||
+          ((s->snes_ppu_vmain & 0x80u) != 0u && reg == 0x2119u))
+        snes_ppu_increment_vram(s);
+    }
+  } else if (reg == 0x2121u) {
+    s->snes_ppu_cgram_addr = d;
+    s->snes_ppu_cgram_latch = 0u;
+    s->snes_ppu_cgram_write_high = 0u;
+    s->snes_ppu_cgram_read_high = 0u;
+  } else if (reg == 0x2122u) {
+    uint32_t byte_addr = (s->snes_ppu_cgram_addr & 0xFFu) * 2u;
+    if (s->snes_ppu_cgram_write_high == 0u) {
+      s->snes_ppu_cgram_latch = d;
+      s->snes_cgram[byte_addr] = (uint8_t)d;
+      s->snes_ppu_cgram_write_high = 1u;
+    } else {
+      s->snes_cgram[byte_addr + 1u] = (uint8_t)(d & 0x7Fu);
+      s->snes_ppu_cgram_write_high = 0u;
+      s->snes_ppu_cgram_addr = (s->snes_ppu_cgram_addr + 1u) & 0xFFu;
+    }
+  } else if (reg == 0x212Cu) s->snes_ppu_tm = d;
+}
+
+/* This path models one 32x32, 8x8-tile, 2bpp mode-0 BG1 with no scroll or other layers. */
+static uint32_t snes_ppu_bg1_color(const xkq_core_sys *s, uint32_t x, uint32_t y) {
+  uint32_t map_word;
+  uint32_t map_byte;
+  uint32_t entry;
+  uint32_t tile;
+  uint32_t palette;
+  uint32_t row;
+  uint32_t col;
+  uint32_t tile_byte;
+  uint32_t bit;
+  uint32_t pixel;
+  uint32_t color_index;
+  if ((s->snes_ppu_bgmode & 7u) != 0u || (s->snes_ppu_bgmode & 0x10u) != 0u ||
+      (s->snes_ppu_bg1sc & 3u) != 0u || (s->snes_ppu_tm & 1u) == 0u)
+    return (uint32_t)s->snes_cgram[0] | ((uint32_t)(s->snes_cgram[1] & 0x7Fu) << 8);
+  map_word = ((s->snes_ppu_bg1sc & 0xFCu) << 8) + ((y >> 3) * 32u) + (x >> 3);
+  map_byte = (map_word << 1) & (XKQ_SNES_PPU_VRAM_BYTES - 1u);
+  entry = (uint32_t)s->snes_vram[map_byte] | ((uint32_t)s->snes_vram[(map_byte + 1u) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] << 8);
+  tile = entry & 0x03FFu;
+  palette = (entry >> 10) & 7u;
+  row = y & 7u;
+  col = x & 7u;
+  if ((entry & 0x8000u) != 0u) row = 7u - row;
+  if ((entry & 0x4000u) != 0u) col = 7u - col;
+  tile_byte = (((s->snes_ppu_bg12nba & 0x0Fu) << 13) + tile * 16u + row * 2u) &
+              (XKQ_SNES_PPU_VRAM_BYTES - 1u);
+  bit = 7u - col;
+  pixel = ((s->snes_vram[tile_byte] >> bit) & 1u) |
+          (((s->snes_vram[(tile_byte + 1u) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] >> bit) & 1u) << 1);
+  color_index = pixel == 0u ? 0u : palette * 4u + pixel;
+  color_index = (color_index & 0xFFu) * 2u;
+  return (uint32_t)s->snes_cgram[color_index] | ((uint32_t)(s->snes_cgram[color_index + 1u] & 0x7Fu) << 8);
+}
+
+/* C3 snapshot cadence and floor-scaled 5-bit brightness are deterministic model rules, not hardware claims. */
+static void snes_render_frame(xkq_core_sys *s) {
+  uint32_t y;
+  uint32_t brightness = s->snes_ppu_inidisp & 0x0Fu;
+  for (y = 0u; y < XKQ_SNES_VISIBLE_HEIGHT; y++) {
+    uint32_t x;
+    for (x = 0u; x < XKQ_SNES_VISIBLE_WIDTH; x++) {
+      uint32_t color = 0u;
+      uint32_t offset = (y * XKQ_SNES_VISIBLE_WIDTH + x) * 2u;
+      if ((s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u) {
+        uint32_t raw = snes_ppu_bg1_color(s, x, y);
+        uint32_t red = ((raw & 31u) * brightness) / 15u;
+        uint32_t green = (((raw >> 5) & 31u) * brightness) / 15u;
+        uint32_t blue = (((raw >> 10) & 31u) * brightness) / 15u;
+        color = red | (green << 5) | (blue << 10);
+      }
+      s->snes_framebuffer[offset] = (uint8_t)(color & 0xFFu);
+      s->snes_framebuffer[offset + 1u] = (uint8_t)((color >> 8) & 0x7Fu);
+    }
+  }
+}
+
 static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start) {
   uint32_t cost = xkq_core_bus_cost(s, addr24, XKQ_PIN_VDA);
   uint32_t reg = addr24 & 0xFFFFu;
@@ -291,9 +415,16 @@ static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start) {
     return;
   }
   snes_settle_events(s, start + (uint64_t)cost);
+  s->snes_ppu_read_pending = 0u;
   if (s->fault == XKQ_FAULT_NONE && bus_row(addr24) == 5u) {
     if (reg == 0x4210u) s->snes_ack_pending = 1u;
     else if (reg == 0x4211u) s->snes_ack_pending = 2u;
+  } else if (s->fault == XKQ_FAULT_NONE && bus_row(addr24) == 2u) {
+    if (snes_ppu_vram_supported(s) != 0u) {
+      if (reg == 0x2139u && (s->snes_ppu_vmain & 0x80u) == 0u) s->snes_ppu_read_pending = 1u;
+      else if (reg == 0x213Au && (s->snes_ppu_vmain & 0x80u) != 0u) s->snes_ppu_read_pending = 2u;
+    }
+    if (reg == 0x213Bu) s->snes_ppu_read_pending = s->snes_ppu_cgram_read_high == 0u ? 3u : 4u;
   }
 }
 
@@ -306,6 +437,13 @@ static void snes_after_access(xkq_core_sys *s) {
     s->irq_assert_at = ~(uint64_t)0u;
   }
   s->snes_ack_pending = 0u;
+  if (s->snes_ppu_read_pending == 1u || s->snes_ppu_read_pending == 2u) snes_ppu_increment_vram(s);
+  else if (s->snes_ppu_read_pending == 3u) s->snes_ppu_cgram_read_high = 1u;
+  else if (s->snes_ppu_read_pending == 4u) {
+    s->snes_ppu_cgram_read_high = 0u;
+    s->snes_ppu_cgram_addr = (s->snes_ppu_cgram_addr + 1u) & 0xFFu;
+  }
+  s->snes_ppu_read_pending = 0u;
 }
 
 static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t start) {
@@ -327,6 +465,7 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
   if (probe_off < 16u) return; /* the diagnostic probe is not part of this cartridge profile */
   if (dev == BUS_DEV_WRAM_MIRROR) s->wram[a & 0x1FFFu] = (uint8_t)data;
   else if (dev == BUS_DEV_WRAM) s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] = (uint8_t)data;
+  else if (dev == BUS_DEV_PPU) snes_ppu_write(s, a & 0xFFFFu, data);
   else if (dev == BUS_DEV_IOREG) {
     uint32_t reg = a & 0xFFFFu;
     if (reg == 0x4200u) s->snes_nmitimen = data & 0xB0u;
@@ -428,6 +567,7 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
         s->snes_frame_clock = event_clock;
         s->snes_field = 0u;
         s->snes_pending_frame = 1u;
+        snes_render_frame(s);
       }
     }
     s->snes_next_line_clock = next + advance;
@@ -453,6 +593,17 @@ static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_
   if ((rom_word & 0x10000u) != 0u) return rom_word & 0xFFFFu;
   if (row == 0u) return (uint32_t)s->wram[a & 0x1FFFu] | 0xFF00u;
   if (row == 10u) return (uint32_t)s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] | 0xFF00u;
+  if (row == 2u) {
+    if (reg == 0x2139u && snes_ppu_vram_supported(s) != 0u)
+      return (uint32_t)s->snes_vram[(s->snes_ppu_vram_addr << 1) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
+    if (reg == 0x213Au && snes_ppu_vram_supported(s) != 0u)
+      return (uint32_t)s->snes_vram[((s->snes_ppu_vram_addr << 1) + 1u) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
+    if (reg == 0x213Bu) {
+      uint32_t byte_addr = (s->snes_ppu_cgram_addr & 0xFFu) * 2u + (s->snes_ppu_cgram_read_high != 0u ? 1u : 0u);
+      if (s->snes_ppu_cgram_read_high != 0u) return (uint32_t)(s->snes_cgram[byte_addr] & 0x7Fu) | 0x7F00u;
+      return (uint32_t)s->snes_cgram[byte_addr] | 0xFF00u;
+    }
+  }
   if (row == 5u) {
     if (reg == 0x4210u) return ((s->snes_nmi_status & 1u) << 7) | 0x8000u;
     if (reg == 0x4211u) return ((s->snes_irq_status & 1u) << 7) | 0x8000u;
@@ -488,5 +639,21 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put64(dst, at, s->snes_frame_id);
   for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) dst[at + i] = s->snes_framebuffer[i];
   at += XKQ_SNES_FRAME_BYTES;
+  at = sched_put32(dst, at, s->snes_ppu_inidisp);
+  at = sched_put32(dst, at, s->snes_ppu_bgmode);
+  at = sched_put32(dst, at, s->snes_ppu_bg1sc);
+  at = sched_put32(dst, at, s->snes_ppu_bg12nba);
+  at = sched_put32(dst, at, s->snes_ppu_vmain);
+  at = sched_put32(dst, at, s->snes_ppu_vram_addr);
+  at = sched_put32(dst, at, s->snes_ppu_cgram_addr);
+  at = sched_put32(dst, at, s->snes_ppu_cgram_latch);
+  at = sched_put32(dst, at, s->snes_ppu_cgram_write_high);
+  at = sched_put32(dst, at, s->snes_ppu_cgram_read_high);
+  at = sched_put32(dst, at, s->snes_ppu_tm);
+  at = sched_put32(dst, at, s->snes_ppu_read_pending);
+  for (i = 0u; i < XKQ_SNES_PPU_VRAM_BYTES; i++) dst[at + i] = s->snes_vram[i];
+  at += XKQ_SNES_PPU_VRAM_BYTES;
+  for (i = 0u; i < XKQ_SNES_PPU_CGRAM_BYTES; i++) dst[at + i] = s->snes_cgram[i];
+  at += XKQ_SNES_PPU_CGRAM_BYTES;
   return at;
 }

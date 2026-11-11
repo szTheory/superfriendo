@@ -122,6 +122,7 @@ s0.status-peek
 s0.ppu-glyph
 s0.ppu-bounds
 s0.ppu-increments
+s0.ppu-timing
 s0.timeline-overflow
 s0.view-state
 sys.init-writes-every-byte
