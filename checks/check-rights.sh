@@ -15,9 +15,9 @@
 #   rights.embedded-bytes > rights.suspicious-size
 # Lower-ranked hits are counted in `RIGHTS findings=N suppressed=M` and never make a file pass.
 # A matched secret's value is never printed: findings carry file, line and pattern id only.
-# Exact history-only false-positive disposition: two immutable checks/s0-profile.sh blobs contain
-# awk variables named `token` assigned the static s0.profile missing-field refusal id. Their blob ids
-# and single assign-pattern lines are bound below; no file, path, or future blob is exempted.
+# Exact history-only false-positive dispositions cover static refusal ids in immutable source blobs:
+# two checks/s0-profile.sh revisions and one checks/s0-replay.sh revision assigned them to a variable
+# named `token`. Each blob and line is bound below; no file, path, or future blob is exempted.
 # Output: findings `FILE TOKEN DETAIL` sorted (LC_ALL=C), summary line, `FAIL-REASON: TOKEN`, exit 1.
 # Clean: `RIGHTS clean files=N blobs=M`, exit 0. Exit 2: environment (not a git work tree, git failure).
 set -u
@@ -286,6 +286,9 @@ if [ "$HISTORY" = 1 ]; then
       if ($2 == "rights.secret" && kind[$1] == "h" && path[$1] == "checks/s0-profile.sh") {
         if (blob[$1] == "458560d4f75f109cea828b4da62c4bd45402c2c0" && $3 == "line=39 pattern=assign") drop = 1
         if (blob[$1] == "2a455ed7b769b77af7a631fb95cad9ecf13484ca" && $3 == "line=40 pattern=assign") drop = 1
+      }
+      if ($2 == "rights.secret" && kind[$1] == "h" && path[$1] == "checks/s0-replay.sh") {
+        if (blob[$1] == "820052d0db9d9ca2122ef3b2d17f3e6c829626fa" && $3 == "line=222 pattern=assign") drop = 1
       }
       if (drop) reviewed++; else print
     }

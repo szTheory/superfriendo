@@ -15,6 +15,8 @@ esac
 ADR2=docs/adr/0002-bus-contract.md
 ADR3=docs/adr/0003-scheduler-and-stall-seam.md
 EXPECTED=checks/core-tests.expected
+# Cases on mixed P2/P3 sync rows that are owned by the S0 integration suite rather than the P2 list.
+LATER_CASES='guest-event-order'
 
 find_fail() {
   echo "FAIL-REASON: $1 $2"
@@ -55,25 +57,27 @@ check_sync_table() {
     count=$(printf '%s\n' "$section" | awk -F'|' -v id="$id" 'function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s } /^\|/ && trim($2) == id { n++ } END { print n+0 }')
     [ "$count" = 1 ] || { find_fail adr.sync-table "$file must contain $id exactly once (found $count)"; return 1; }
   done
-  bad=$(awk -F'|' -v expected="$EXPECTED" '
+  bad=$(awk -F'|' -v expected="$EXPECTED" -v later="$LATER_CASES" '
     function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
     BEGIN {
       while ((getline line < expected) > 0) {
         if (line !~ /^#/ && line !~ /^[ \t]*$/) known[trim(line)] = 1
       }
       close(expected)
+      count = split(later, names, ",")
+      for (i=1; i<=count; i++) later_case[trim(names[i])] = 1
     }
     /^### Sync points$/ { active=1; next }
     active && /^### / { exit }
     active && /^\| S[0-9][0-9] \|/ {
       id=trim($2); phase=trim($5); cases=trim($6)
-      if (phase == "P2" || phase == "hook-P2" || phase == "seam-P2") {
+      if (phase ~ /P2/) {
         if (cases == "" || cases == "-") { print id " has no Phase 2 case"; exit }
         count=split(cases, names, ",")
         for (i=1; i<=count; i++) {
           name=trim(names[i])
           gsub(/`/, "", name)
-          if (name == "" || !(name in known)) { print id " names unknown case " name; exit }
+          if (name == "" || (!(name in known) && !(name in later_case))) { print id " names unknown case " name; exit }
         }
       }
     }
