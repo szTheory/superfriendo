@@ -75,3 +75,23 @@ The owner acts next. Recommendation: authorize applying the new hash-only patch 
 Owner reply: `yes`, to the hash-only retry and remaining-gates recommendation above. The agent applies `02-TREE-HASH-FIX-PENDING.patch` and runs the hash regression once. On success, commit the fix and proceed through the unused scheduled refresh, quiet-host idle-budget measurement and final clean-tree gate. Do not rerun the unchanged core suite. Stop on a new failure without another attempt; all resource, control, ceiling and later-phase limits remain in force.
 
 The hash-only retry exited 0 with all eight CASE results passing. Both native and portable paths match the independent byte oracle, and zero/one/two target-ending LF bytes remain distinct. The active source includes this validated hash fix; saved patches are historical and must not be applied again. The agent acts next on the remaining gates.
+
+## Parent follow-up readiness observation
+
+After the executor saved the checkpoint, a fresh load reading was near readiness (4.73, then 4.51), so the parent observed another short natural window without starting any lane. The elevated observer sampled only uptime, CPU count and process names/CPU use. It started no stressor and stopped no unrelated work. New compiler/CMake/CTest work appeared, and none of its eleven samples qualified. The verbatim observations follow:
+
+```text
+READINESS time=2026-11-11T00:13:14.276292+00:00 sample=1 load1=8.36 ncpu=18 threshold=4.5 busy=swift-frontend:53933:78.4,swift-frontend:53939:77.6,swift-frontend:53944:77.4,swift-frontend:53945:68.1 consecutive=0
+READINESS time=2026-11-11T00:13:44.359712+00:00 sample=2 load1=12.38 ncpu=18 threshold=4.5 busy=ctest:55045:0.0,cmake:55174:0.0,cmake:57763:0.0,ctest:57764:0.4,cmake:59181:1.5 consecutive=0
+READINESS time=2026-11-11T00:14:14.427295+00:00 sample=3 load1=10.96 ncpu=18 threshold=4.5 busy=ctest:64922:0.2 consecutive=0
+READINESS time=2026-11-11T00:14:44.523732+00:00 sample=4 load1=9.79 ncpu=18 threshold=4.5 busy=cmake:65566:0.0,ctest:65691:0.0,cmake:65694:0.0 consecutive=0
+READINESS time=2026-11-11T00:15:14.623930+00:00 sample=5 load1=10.31 ncpu=18 threshold=4.5 busy=none consecutive=0
+READINESS time=2026-11-11T00:15:44.719504+00:00 sample=6 load1=14.45 ncpu=18 threshold=4.5 busy=none consecutive=0
+READINESS time=2026-11-11T00:16:14.775070+00:00 sample=7 load1=11.07 ncpu=18 threshold=4.5 busy=none consecutive=0
+READINESS time=2026-11-11T00:16:44.842864+00:00 sample=8 load1=9.75 ncpu=18 threshold=4.5 busy=none consecutive=0
+READINESS time=2026-11-11T00:17:14.929599+00:00 sample=9 load1=9.43 ncpu=18 threshold=4.5 busy=none consecutive=0
+READINESS time=2026-11-11T00:17:45.022079+00:00 sample=10 load1=8.97 ncpu=18 threshold=4.5 busy=none consecutive=0
+READINESS time=2026-11-11T00:18:15.101970+00:00 sample=11 load1=9.84 ncpu=18 threshold=4.5 busy=none consecutive=0
+```
+
+The idle-budget attempt and final clean-tree gate remain authorized and UNUSED. The scheduled refresh must not be repeated. All code/evidence is saved; Phase 2 remains 15/16. The concrete blocker is shared-host activity. Recommended next action: let concurrent build/validation work finish naturally, then resume the existing readiness check and unused gates. The owner coordinates or signals that quiet window; the agent performs the already-authorized checks on resumption. No new permission or renewed test allowance is needed, and no action is needed merely to preserve the stop.

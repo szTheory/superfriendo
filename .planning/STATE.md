@@ -123,6 +123,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 |----------|------|--------|-------------|-----------|
 | *(none)* | | | | |
 
+- Parent follow-up readiness observation also found no quiet window: eleven samples after new compiler/check activity, with the idle and final-gate attempts still authorized and UNUSED. All review fixes and scheduled evidence are committed. Owner coordinates/signals a naturally quiet window; agent resumes the already-authorized gates without another permission request.
+
 ## Session Continuity
 
 Last session: 2026-11-11T00:10:43.019Z
