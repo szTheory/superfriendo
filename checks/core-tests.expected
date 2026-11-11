@@ -114,8 +114,11 @@ s0.frame-duration
 s0.frame-guest-modes
 s0.guest-fail
 s0.guest-pass
+s0.interrupt-events
+s0.interrupt-ties
 s0.loader-refusals
 s0.rom-boundaries
+s0.status-peek
 s0.timeline-overflow
 s0.view-state
 sys.init-writes-every-byte

@@ -3019,6 +3019,156 @@ static xkq_core_snes *s0_new_program(uint64_t seed, uint8_t opcode, uint8_t oper
   return snes;
 }
 
+/* Candidate beam event clock derived independently from the stored power-on phase. */
+static uint64_t s0_line_event_clock(const xkq_core_sys *s, uint32_t line) {
+  uint32_t start_line = (uint32_t)(s->phase0 / XKQ_SNES_LINE_CLOCKS);
+  uint32_t lines = (line + XKQ_SNES_LINES_PER_FIELD - start_line) % XKQ_SNES_LINES_PER_FIELD;
+  if (lines == 0u) lines = XKQ_SNES_LINES_PER_FIELD;
+  return (uint64_t)XKQ_SNES_LINE_CLOCKS - (s->phase0 % XKQ_SNES_LINE_CLOCKS) +
+         (uint64_t)(lines - 1u) * XKQ_SNES_LINE_CLOCKS;
+}
+
+/* In-memory original guest for core integration cases; the source-built fixture is still the prerequisite. */
+static xkq_core_snes *s0_new_interrupt_program(uint64_t seed, uint8_t **image_out) {
+  static const uint8_t main_code[] = {
+      0x78u,                   /* SEI */
+      0xA9u, 0x00u,             /* LDA #0 */
+      0x8Du, 0x10u, 0x1Fu,      /* STA $1F10 (NMI count) */
+      0x8Du, 0x11u, 0x1Fu,      /* STA $1F11 (IRQ count) */
+      0x8Du, 0x30u, 0x1Fu,      /* STA $1F30 (event sequence length) */
+      0x8Du, 0x31u, 0x1Fu,      /* STA $1F31 (event sequence[0]) */
+      0x8Du, 0x32u, 0x1Fu,      /* STA $1F32 (event sequence[1]) */
+      0x8Du, 0x07u, 0x42u,      /* STA $4207 (HTIME low) */
+      0x8Du, 0x08u, 0x42u,      /* STA $4208 (HTIME high) */
+      0xA9u, 0xE0u,             /* LDA #224 */
+      0x8Du, 0x09u, 0x42u,      /* STA $4209 (VTIME low) */
+      0xA9u, 0x00u,             /* LDA #0 */
+      0x8Du, 0x0Au, 0x42u,      /* STA $420A (VTIME high) */
+      0xA9u, 0x90u,             /* LDA #NMI enable | V timer enable */
+      0x8Du, 0x00u, 0x42u,      /* STA $4200 */
+      0x58u,                    /* CLI */
+      0x80u, 0xFEu              /* BRA -2 */
+  };
+  static const uint8_t nmi_code[] = {
+      0xADu, 0x10u, 0x42u,      /* LDA $4210: acknowledge NMI status */
+      0xEEu, 0x10u, 0x1Fu,      /* INC $1F10 */
+      0xAEu, 0x30u, 0x1Fu,      /* LDX $1F30 */
+      0xA9u, 0x01u,             /* LDA #1 */
+      0x9Du, 0x31u, 0x1Fu,      /* STA $1F31,X */
+      0xEEu, 0x30u, 0x1Fu,      /* INC $1F30 */
+      0x40u                     /* RTI */
+  };
+  static const uint8_t irq_code[] = {
+      0xADu, 0x11u, 0x42u,      /* LDA $4211: acknowledge IRQ status */
+      0xEEu, 0x11u, 0x1Fu,      /* INC $1F11 */
+      0xAEu, 0x30u, 0x1Fu,      /* LDX $1F30 */
+      0xA9u, 0x02u,             /* LDA #2 */
+      0x9Du, 0x31u, 0x1Fu,      /* STA $1F31,X */
+      0xEEu, 0x30u, 0x1Fu,      /* INC $1F30 */
+      0x40u                     /* RTI */
+  };
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
+  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  const char *refusal;
+  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
+  memset(image, 0xEA, 0x200u);
+  memcpy(image, main_code, sizeof(main_code));
+  memcpy(image + 0x100u, nmi_code, sizeof(nmi_code));
+  memcpy(image + 0x110u, irq_code, sizeof(irq_code));
+  image[0x7FFAu] = 0x00u;
+  image[0x7FFBu] = 0x81u;
+  image[0x7FFEu] = 0x10u;
+  image[0x7FFFu] = 0x81u;
+  refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+  if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
+  *image_out = image;
+  return snes;
+}
+
+static void s0_run_interrupt_program(xkq_core_snes *snes) {
+  xkq_core_sys *s = &snes->state;
+  uint64_t vblank = s0_line_event_clock(s, 224u);
+  uint64_t target = vblank + 1000u;
+  CHECK(target < XKQ_RUN_TARGET_MAX);
+  if (xkq_core_sys_run(s, target) != XKQ_RUN_TARGET || s->fault != XKQ_FAULT_NONE)
+    case_failf("interrupt guest run failed fault=%u clock=%llu pc=%04x", (unsigned)s->fault,
+               (unsigned long long)s->clock, (unsigned)s->pc);
+  CHECK(s->snes_line == 224u && s->snes_vblank == 1u);
+}
+
+static void case_s0_interrupt_events(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_interrupt_program(0x0123456789ABCDEFULL, &image);
+  xkq_core_sys *s = &snes->state;
+  uint32_t nmi_status;
+  uint32_t irq_status;
+  s0_run_interrupt_program(snes);
+  if (s->wram[0x1F10u] != 1u || s->wram[0x1F11u] != 1u)
+    case_failf("guest counters expected nmi=1 irq=1, got nmi=%u irq=%u", (unsigned)s->wram[0x1F10u],
+               (unsigned)s->wram[0x1F11u]);
+  CHECK(s->wram[0x1F30u] == 2u);
+  CHECK(s->nmi_edge_at == ~(uint64_t)0u && s->irq_assert_at == ~(uint64_t)0u);
+  CHECK((s->pend & (XKQ_PEND_NMI | XKQ_PEND_IRQ)) == 0u);
+  nmi_status = xkq_core_bus_peek(s, 0x004210u);
+  irq_status = xkq_core_bus_peek(s, 0x004211u);
+  CHECK(XKQ_BUS_DRIVEN(nmi_status) == 0x80u && (XKQ_BUS_BYTE(nmi_status) & 0x80u) == 0u);
+  CHECK(XKQ_BUS_DRIVEN(irq_status) == 0x80u && (XKQ_BUS_BYTE(irq_status) & 0x80u) == 0u);
+  free(snes);
+  free(image);
+}
+
+static void case_s0_interrupt_ties(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_interrupt_program(0x0123456789ABCDEFULL, &image);
+  xkq_core_sys *s = &snes->state;
+  s0_run_interrupt_program(snes);
+  if (s->wram[0x1F10u] != 1u || s->wram[0x1F11u] != 1u)
+    case_failf("guest counters expected nmi=1 irq=1, got nmi=%u irq=%u", (unsigned)s->wram[0x1F10u],
+               (unsigned)s->wram[0x1F11u]);
+  CHECK(s->wram[0x1F30u] == 2u);
+  CHECK(s->wram[0x1F31u] == 1u && s->wram[0x1F32u] == 2u);
+  printf("S0-IRQ seed=0123456789abcdef vblank=224 timer-v=224 nmi-first=%u irq-second=%u\n",
+         (unsigned)s->wram[0x1F31u], (unsigned)s->wram[0x1F32u]);
+  free(snes);
+  free(image);
+}
+
+static void case_s0_status_peek(void) {
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint8_t *before = (uint8_t *)malloc(sizeof(*s));
+  uint64_t event = s0_line_event_clock(s, 224u);
+  uint32_t peek;
+  uint32_t read;
+  uint32_t after;
+  CHECK(before != NULL && event > 6u);
+  s->halt = XKQ_HALT_STP;
+  CHECK(xkq_core_sys_run(s, event - 6u) == XKQ_RUN_TARGET);
+  CHECK(s->clock == event - 6u && s->snes_vblank == 0u);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0x35u);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0xA5u);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, 0x5Au);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_CPUINT, 0xC3u);
+  memcpy(before, s, sizeof(*s));
+  peek = xkq_core_bus_peek(s, 0x004210u);
+  CHECK(memcmp(before, s, sizeof(*s)) == 0);
+  if (XKQ_BUS_DRIVEN(peek) != 0x80u || (XKQ_BUS_BYTE(peek) & 0x80u) != 0u)
+    case_failf("pre-event NMI peek expected driven=80 flag=0, got pack=%08x", (unsigned)peek);
+  read = rd(s, 0x004210u, XKQ_PIN_VDA);
+  CHECK(s->clock == event && s->snes_vblank == 1u);
+  CHECK(XKQ_BUS_DRIVEN(read) == 0x80u && XKQ_BUS_BYTE(read) == 0xB5u);
+  after = xkq_core_bus_peek(s, 0x004210u);
+  CHECK(XKQ_BUS_DRIVEN(after) == 0x80u && (XKQ_BUS_BYTE(after) & 0x80u) == 0u);
+  CHECK(s->latch_cpu == 0xB5u && s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
+  CHECK(s->nmi_edge_at == ~(uint64_t)0u);
+  free(before);
+  free(snes);
+  free(image);
+}
+
 /* The output frame closes at the first beam wrap, independently of a guest-written verdict. */
 static void case_s0_frame_boundary(void) {
   uint32_t image_bytes = 0u;
@@ -3380,6 +3530,8 @@ static const case_entry g_cases[] = {
     {"sched.poll-sample", case_sched_poll_sample},
     {"s0.guest-fail", case_s0_guest_fail},
     {"s0.guest-pass", case_s0_guest_pass},
+    {"s0.interrupt-events", case_s0_interrupt_events},
+    {"s0.interrupt-ties", case_s0_interrupt_ties},
     {"s0.loader-refusals", case_s0_loader_refusals},
     {"s0.rom-boundaries", case_s0_rom_boundaries},
     {"s0.view-state", case_s0_view_state},
@@ -3388,6 +3540,7 @@ static const case_entry g_cases[] = {
     {"s0.frame-duration", case_s0_frame_duration},
     {"s0.frame-guest-modes", case_s0_frame_guest_modes},
     {"s0.timeline-overflow", case_s0_timeline_overflow},
+    {"s0.status-peek", case_s0_status_peek},
 };
 
 static int run_case(const char *name) {
