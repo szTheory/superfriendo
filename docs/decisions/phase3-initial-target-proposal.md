@@ -1,7 +1,7 @@
 # Phase 3 initial target proposal
 
-status=proposed
-owner_decision=pending
+status=accepted-initial-target
+owner_decision=follow ur recs
 
 Phase 2 is complete and verified. The next slice runs an original, source-built
 LoROM diagnostic on the integrated machine and checks its guest-visible verdict,
@@ -34,5 +34,4 @@ and its planted-reference control. Reuse the canonical C17 core, deterministic
 seed policy, bus/stall seam, separate output observations and existing consumer
 contracts. Automated builds/tests remain in the background with the four-job cap.
 
-The owner may accept this target or specify a different first target. No Phase 3
-plans or implementation are created before that material scope choice is answered.
+The owner accepted this target with the verbatim reply `follow ur recs`. Research and planning may proceed within the recorded scope. G4 remains pending for the concrete tested profile as described above.
