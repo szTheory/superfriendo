@@ -119,6 +119,8 @@ s0.guest-fail
 s0.guest-pass
 s0.interrupt-events
 s0.interrupt-ties
+s0.pad-auto
+s0.pad-manual
 s0.loader-refusals
 s0.rom-boundaries
 s0.status-peek
