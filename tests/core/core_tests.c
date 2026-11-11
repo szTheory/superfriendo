@@ -103,6 +103,36 @@ static xkq_core_sys *new_powered(uint64_t seed) {
   return s;
 }
 
+static uint8_t *load_s0_image(const char *name, uint32_t *image_bytes) {
+  const char *check_out = getenv("CHECK_OUT");
+  char path[1024];
+  FILE *fp;
+  long end;
+  uint8_t *image;
+  size_t got;
+  if (check_out == NULL || check_out[0] == '\0') check_out = "build/check/work";
+  if (check_out[0] == '/') snprintf(path, sizeof path, "%s/fixtures/s0-source/run-a/%s", check_out, name);
+  else snprintf(path, sizeof path, "%s/%s/fixtures/s0-source/run-a/%s", g_root, check_out, name);
+  fp = fopen(path, "rb");
+  if (fp == NULL) case_failf("cannot open generated S0 image %s", path);
+  if (fseek(fp, 0L, SEEK_END) != 0 || (end = ftell(fp)) <= 0L || fseek(fp, 0L, SEEK_SET) != 0) {
+    fclose(fp);
+    case_failf("cannot size generated S0 image %s", path);
+  }
+  image = (uint8_t *)malloc((size_t)end);
+  if (image == NULL) {
+    fclose(fp);
+    case_failf("allocation failed loading generated S0 image");
+  }
+  got = fread(image, 1u, (size_t)end, fp);
+  if (fclose(fp) != 0 || got != (size_t)end) {
+    free(image);
+    case_failf("short read of generated S0 image %s", path);
+  }
+  *image_bytes = (uint32_t)end;
+  return image;
+}
+
 /* ---- the checking read ---- */
 
 /* 0 when the pack satisfies the D-07 invariant, else a reason code:
@@ -2750,6 +2780,25 @@ static void case_sched_poll_sample(void) {
   free(s);
 }
 
+static void s0_expect_reset_vector(const char *name) {
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_s0_image(name, &image_bytes);
+  xkq_core_sys *s = new_sys();
+  uint32_t expected;
+  uint32_t actual;
+  CHECK(image_bytes == 32768u);
+  expected = (uint32_t)image[0x7FFCu] | ((uint32_t)image[0x7FFDu] << 8);
+  CHECK(expected == 0x8000u);
+  actual = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x00FFFCu)) |
+           (XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x00FFFDu)) << 8);
+  CHECK(actual == expected);
+  free(s);
+  free(image);
+}
+
+static void case_s0_guest_pass(void) { s0_expect_reset_vector("diag-s0-pass.sfc"); }
+static void case_s0_guest_fail(void) { s0_expect_reset_vector("diag-s0-fail.sfc"); }
+
 typedef struct case_entry {
   const char *name;
   void (*fn)(void);
@@ -2866,6 +2915,8 @@ static const case_entry g_cases[] = {
     {"sched.settle-end-of-run", case_sched_settle_end_of_run},
     {"sched.policy-refused-after-run", case_sched_policy_refused_after_run},
     {"sched.poll-sample", case_sched_poll_sample},
+    {"s0.guest-fail", case_s0_guest_fail},
+    {"s0.guest-pass", case_s0_guest_pass},
 };
 
 static int run_case(const char *name) {
