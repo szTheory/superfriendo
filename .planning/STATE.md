@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: S0 Vertical Slice
-current_plan: 11
+current_plan: 12
 status: executing
-stopped_at: Completed 03-10-PLAN.md
-last_updated: "2026-11-11T14:48:25.768Z"
-last_activity: 2026-11-10
-last_activity_desc: Phase 03 execution started
-state_head: 9926079a1acbce0645fb6e56bb2844e71fd152db
+stopped_at: Completed 03-11-PLAN.md
+last_updated: "2026-11-11T16:41:51.013Z"
+last_activity: 2026-11-11
+last_activity_desc: Completed Phase 03 Plan 03-11; Plan 03-12 is next
+state_head: bd7d3f333e98aac0424f058108bd92159a743d75
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 48
-  completed_plans: 43
+  completed_plans: 44
   percent: 29
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 03 (S0 Vertical Slice) — EXECUTING
-Current Plan: 11
+Current Plan: 12
 Total Plans in Phase: 15
 Status: Ready to execute
-Last activity: 2026-11-10 — Phase 03 execution started
+Last activity: 2026-11-11 — Plan 03-11 complete; Plan 03-12 is next
 
 Progress: [███░░░░░░░] 29%
 
@@ -75,6 +75,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P08 | 65min | 2 tasks | 18 files |
 | Phase 03 P09 | 74min | 2 tasks | 14 files |
 | Phase 03 P10 | 95min | 2 tasks | 18 files |
+| Phase 03 P11 | 90min | 2 tasks | 19 files |
 
 ## Accumulated Context
 
@@ -113,7 +114,8 @@ Recent decisions affecting current work:
 - [Phase 03]: The S0 candidate remains owner-unconfirmed; generated guest evidence does not qualify hardware accuracy or clear G4.
 - [Phase 03]: S0 replay uses bounded master-clock advances and absolute returned ticks as the next recording-time origin while preserving L0 tick behavior.
 - [Phase 03]: Guest WRAM assertions determine S0 pass/fail before three independent repeatability digests; hashes alone do not establish success.
-- [Phase 03]: S0 input events remain visibly unsupported until 03-11 exercises public runner delivery at capture, lookahead, and instruction-overshoot timestamps.
+- [Phase 03]: S0 public input queues absolute timestamped port-1 states; 03-11 proves manual/auto captures, applied-event counts, lookahead and instruction overshoot for the candidate model.
+- [Phase 03]: Nintendo manual bit layout is distinct from the host mask: twelve buttons plus four reserved report zeros, with SD16 attached status separate; post-SD16 idle and capture timing remain model choices.
 - [Phase 03]: C3 uses the candidate line-261-to-line-0 wrap; line-224 V-Blank does not close a frame.
 - [Phase 03]: The first frame interval is the remaining poweron-v1 phase to wrap; later intervals use actual event timestamps.
 - [Phase 03]: Advance progress may include instruction overshoot, while video metadata keeps the exact frame boundary duration.
@@ -128,6 +130,10 @@ Recent decisions affecting current work:
 - [Phase 03]: Basic DMA uses shared four-clock A and B accesses with one eight-clock CPU wait charge per byte.
 - [Phase 03]: The guest-owned WRAM transcript and reserved ppu_tile_result bit prove DMA completion while public input fields and report capacity stay unchanged.
 - [Phase 03]: HDMA and hardware-accuracy claims remain excluded; G4 stays open.
+- [Phase 03]: Plan 03-11: keep the host mask in B,Y,Select,Start,Up,Down,Left,Right,A,X,L,R order and explicitly translate to the manual's reversed CPU register fields.
+- [Phase 03]: Plan 03-11: the 16-bit pad report contains twelve buttons and four reserved zeros; SD16 is separate, while later unused manual reads idling high remain a candidate-model choice.
+- [Phase 03]: Plan 03-11: withdraw ADR 0003's provisional 256-master-clock multiple constraint because 357368 is not divisible by 256 and no cited source established that constraint; retain one-per-field recurrence only as a candidate.
+- [Phase 03]: Plan 03-11: exact input capture edges, event tie ordering and recurrence are deterministic candidate behavior; they do not confirm hardware accuracy or lift G4.
 
 ### Pending Todos
 
@@ -148,7 +154,7 @@ Blocking-human gates (owner). G2 and the Phase 2 SingleStepTests 65816 approval 
 - G9 SPC700 IPL stance — before Phase 7 (or Phase 6 if Phase 5 finds the handshake is needed)
 - G10 license, G11 name/trademark clearance — before any copying, public repo, public name or release
 
-Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic in Phase 3); C4 input expansion rule; SMP/DSP ratio value.
+Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3 frame and C4 capture rules; SMP/DSP ratio value. C3 wrap and C4 input ordering are internally tested model behavior; G4 remains open.
 - Phase 2 is complete: all 16 plans, five goal truths and seven requirements are verified. Original idle measurement passed at 127.01s / 150s; final clean-tree required lane and scheduled vector/seed lane passed. All prior runtime/approval stops are resolved; their history remains in the Phase 2 checkpoint.
 - The late owner approval for loaded-only fallback was not used because original idle/final gates had already passed. No idle target remains deferred.
 - Before Phase 3 facade expansion, implement the transferred debug/core import ratchet and its planted-reference control; concrete task is `.planning/todos/pending/2026-11-11-reject-facade-debug-hook-imports.md`. The guard is not yet implemented; current facade/header has no debug entry.
@@ -164,10 +170,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phase 02 Plan 02-11 passed the scheduled, idle-budget, and final required clean-tree gates. Requirements CPU-01, CPU-02, COR-04 and COR-07 are complete. The exact G3 approval for the pinned 65816 fixture was already recorded; no future-fixture or hardware-profile gate was changed. Phase 02 verification/security/validation audits are complete; Phase 3 discussion is next.
+- Phase 03 Plan 03-11 completed with manual and automatic port-1 capture, installed timestamped input delivery, exact replay boundary controls, and a fresh 133-case baseline plus exact fourteen-mutant and `none` checks. MAC-03 is complete. No hardware-accuracy claim or G4 confirmation was added; Plan 03-12's independent rational audio-count work is next.
 
 ## Session Continuity
 
-Last session: 2026-11-11T14:48:25.423Z
-Stopped at: Completed 03-10-PLAN.md
+Last session: 2026-11-11T16:41:50.865Z
+Stopped at: Completed 03-11-PLAN.md
 Resume file: None
