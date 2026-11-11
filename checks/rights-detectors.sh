@@ -191,6 +191,17 @@ else
   report_miss history "$OUT" "$RC"
 fi
 
+# The exact historical disposition above must not cover a new blob at the same path.
+# Build a synthetic assignment in a fresh repo, commit it, then remove it so only history sees it.
+new_base history-same-path-secret
+mkdir -p "$R/checks" || exit 2
+mk_secret assign > "$R/checks/s0-profile.sh"
+g add checks/s0-profile.sh
+g commit -q -m planted-unrelated-secret >/dev/null 2>&1 || exit 2
+g rm -q checks/s0-profile.sh
+g commit -q -m remove-planted-secret >/dev/null 2>&1 || exit 2
+HISTFLAG=--history expect_neg history-same-path-secret rights rights.history token=rights.secret pattern=assign
+
 # ================= ledger cases (the real check-ledger on the same clean base)
 new_base tiny
 printf 'ab\000cdefghijklmno' > "$R/t.dat"

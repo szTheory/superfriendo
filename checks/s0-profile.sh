@@ -26,7 +26,7 @@ check_structure() {
   local file=$1 key token value_out
   [ -f "$file" ] || { fail s0.profile.missing-file "$file"; return 1; }
   token=$(awk -F= -v keys="$REQUIRED" '
-    function error(t) { token=t; print t; exit }
+    function error(t) { reason=t; print t; exit }
     BEGIN { n=split(keys, a, " "); for (i=1; i<=n; i++) allowed[a[i]]=1 }
     /^[ \t]*#/ || /^[ \t]*$/ { next }
     index($0, "=") == 0 { error("s0.profile.malformed-line") }
@@ -37,7 +37,7 @@ check_structure() {
       v=substr($0, index($0, "=")+1)
       if (v == "") error("s0.profile.empty-field")
     }
-    END { if (token == "") for (i=1; i<=n; i++) if (!(a[i] in seen)) { token="s0.profile.missing-field"; print token; exit } }
+    END { if (reason == "") for (i=1; i<=n; i++) if (!(a[i] in seen)) { reason="s0.profile.missing-field"; print reason; exit } }
   ' "$file")
   if [ -n "$token" ]; then fail "$token" "$file"; return 1; fi
   for key in $REQUIRED; do

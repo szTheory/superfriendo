@@ -8,7 +8,10 @@
 # Checks: header and 16 columns; enum values; duplicate id or path (an identical sha256 on two paths
 # is allowed and reported as a NOTE line); committed rows exist in the enforcement set and match bytes
 # and sha256; generated-build-only rows are built twice into a temp dir, must be identical, equal the
-# row's sha256 and bytes, and the recorded source and generator hashes must match the current files;
+# row's sha256 and bytes, and the recorded source and generator hashes must match the current files.
+# Row-aware generators may consume GSD_LEDGER_FIXTURE_ID and GSD_LEDGER_FIXTURE_PATH to select one
+# exact output from a multi-image build; existing one-file generators may ignore both values;
+# generators that opt in must reject unknown id/path pairs.
 # every binary in `git ls-files -z -c -o --exclude-standard` and every file under fixtures/ (except the
 # ledger) needs a row; a third-party row passes only if every D-27 condition holds AND the approval file it names
 # carries the owner's machine lines (gate=, decision=approved, date=YYYY-MM-DD, owner_reply=) and a binding line
@@ -168,8 +171,8 @@ while IFS=$'\037' read -r id path bytes sha kind origin storage source source_re
       [ "$bsha" = "$cur_b" ] || add "$P" ledger.source-changed "build_cmd $build_cmd differs from build_cmd_sha256"
       G="$T/gen-$id"; mkdir -p "$G" || exit 2
       okgen=1
-      ( cd "$ROOT" && /bin/bash "$build_cmd" "$G/a.out" ) > /dev/null 2>&1 || okgen=0
-      ( cd "$ROOT" && /bin/bash "$build_cmd" "$G/b.out" ) > /dev/null 2>&1 || okgen=0
+      ( cd "$ROOT" && GSD_LEDGER_FIXTURE_ID="$id" GSD_LEDGER_FIXTURE_PATH="$path" /bin/bash "$build_cmd" "$G/a.out" ) > /dev/null 2>&1 || okgen=0
+      ( cd "$ROOT" && GSD_LEDGER_FIXTURE_ID="$id" GSD_LEDGER_FIXTURE_PATH="$path" /bin/bash "$build_cmd" "$G/b.out" ) > /dev/null 2>&1 || okgen=0
       if [ "$okgen" = 0 ] || [ ! -f "$G/a.out" ] || [ ! -f "$G/b.out" ]; then
         add "$P" ledger.nonrepro "generator $build_cmd failed or wrote nothing"
       elif ! cmp -s "$G/a.out" "$G/b.out"; then
