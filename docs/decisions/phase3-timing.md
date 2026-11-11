@@ -110,6 +110,39 @@ V-Blank transition from the following beam wrap, with no frame close at V-Blank
 and exactly one close at wrap. This tests the selected model boundary; it cannot
 establish console behavior.
 
+### C3 raw video snapshot and narrow BG1 model
+
+The SNES Development Manual identifies `$2100` as display blanking and
+brightness, `$2115` as VRAM address increment control, and the `$2116-$2119`
+VRAM address/data ports ([Book I PDF](https://floating.muncher.se/bot/manual/book1_text.pdf)).
+The [SNESdev PPU register reference](https://snes.nesdev.org/wiki/PPU_registers)
+specifies the `$2115` increment-port bit and 1/32/128-word selector, `$2107`
+screen-base units, and `$210B` character-base units. Its [tile format and
+tilemap references](https://snes.nesdev.org/wiki/Tiles) describe mode-0 BG1 as
+2bpp, with 16 bytes per tile, two plane bytes per row, 10-bit tile indices,
+palette groups of four, and 32x32 tilemaps.
+
+The implementation follows those register and data-layout descriptions for a
+restricted profile: one 32x32, 8x8-tile BG1 in mode 0, zero scroll, no other
+layers or objects, and no larger map. `$2107` selects the tilemap word base;
+`$210B` selects the BG1 tile byte base. VMAIN selectors 0, 1, 2 and 3 step by
+1, 32, 128 and 128 words respectively, and bit 7 selects the low or high data
+port for increments. Full-graphic remapping selectors are unsupported in this
+model: VRAM data reads are undriven and writes do nothing while remapping is
+selected. This explicit open-bus behavior is a model limit, not hardware
+behavior. Supported VRAM reads return the addressed byte directly; the hardware
+read buffer and dummy-read behavior are not modeled.
+
+Completed raw video is rendered when the existing candidate beam wraps at C3.
+Each completed frame uses the register and memory state after all earlier
+effects through that timestamp; a PPU write tied to C3 is applied after that
+frame snapshot and affects the next one. Brightness scales each 5-bit color
+channel with integer floor division by 15, and forced blank outputs black.
+These snapshot, brightness-rounding, and no-raster rules are deterministic
+project assumptions. New PPU registers, VRAM and CGRAM start at explicit zero
+model defaults; they do not claim console power-on values and do not alter the
+existing `poweron-v1` WRAM, CPU, phase or latch streams.
+
 ### C4 input timestamps and ordering
 
 Input events are absolute unsigned master-clock timestamps. Queue order is

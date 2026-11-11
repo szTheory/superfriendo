@@ -111,7 +111,12 @@
 #define XKQ_SNES_FRAME_BYTES (XKQ_SNES_VISIBLE_WIDTH * XKQ_SNES_VISIBLE_HEIGHT * 2u)
 #define XKQ_SNES_EVENT_CATCHUP_MAX 262u
 #define XKQ_SNES_REGION_NTSC 1u
-#define XKQ_SNES_STATE_EXTENSION_BYTES (4u + (12u * 4u) + (6u * 8u) + XKQ_SNES_FRAME_BYTES)
+#define XKQ_SNES_PPU_VRAM_BYTES 65536u
+#define XKQ_SNES_PPU_CGRAM_BYTES 512u
+#define XKQ_SNES_PPU_REG_BYTES (12u * 4u)
+#define XKQ_SNES_STATE_EXTENSION_BYTES \
+  (4u + (12u * 4u) + (6u * 8u) + XKQ_SNES_FRAME_BYTES + XKQ_SNES_PPU_REG_BYTES + XKQ_SNES_PPU_VRAM_BYTES + \
+   XKQ_SNES_PPU_CGRAM_BYTES)
 
 /* Bytes of the serialized CPU state (xkq_core_cpu_write_state): 14 little-endian u32 fields and 3 u64 fields. */
 #define XKQ_CPU_STATE_BYTES 80u
@@ -224,9 +229,24 @@ typedef struct xkq_core_sys {
   uint32_t snes_irq_status; /* candidate timer status latch read at $4211 */
   uint32_t snes_ack_pending; /* 1: acknowledge NMI after current read, 2: acknowledge IRQ */
   uint64_t snes_event_cursor; /* latest clock through which the candidate event model was settled */
-  uint8_t snes_framebuffer[XKQ_SNES_FRAME_BYTES]; /* frozen little-endian 15-bit forced-blank pixels */
+  uint8_t snes_framebuffer[XKQ_SNES_FRAME_BYTES]; /* latest completed raw little-endian 15-bit frame */
   xkq_core_trace trace[XKQ_TRACE_RECORDS];
   uint8_t wram[XKQ_WRAM_BYTES];
+  /* Narrow S0 PPU model state; power-on bytes are explicit zero model defaults, not hardware measurements. */
+  uint32_t snes_ppu_inidisp;
+  uint32_t snes_ppu_bgmode;
+  uint32_t snes_ppu_bg1sc;
+  uint32_t snes_ppu_bg12nba;
+  uint32_t snes_ppu_vmain;
+  uint32_t snes_ppu_vram_addr;
+  uint32_t snes_ppu_cgram_addr;
+  uint32_t snes_ppu_cgram_latch;
+  uint32_t snes_ppu_cgram_write_high;
+  uint32_t snes_ppu_cgram_read_high;
+  uint32_t snes_ppu_tm;
+  uint32_t snes_ppu_read_pending;
+  uint8_t snes_vram[XKQ_SNES_PPU_VRAM_BYTES];
+  uint8_t snes_cgram[XKQ_SNES_PPU_CGRAM_BYTES];
 } xkq_core_sys;
 
 _Static_assert(_Alignof(xkq_core_sys) <= 16, "state alignment must be at most 16 (D-04)");

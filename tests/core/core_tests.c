@@ -3188,12 +3188,20 @@ static void case_s0_ppu_glyph(void) {
   free(image);
 }
 
+static void s0_ppu_set_vram_addr(xkq_core_sys *s, uint32_t word);
+
 static void case_s0_ppu_bounds(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   uint8_t *image;
   xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
   xkq_core_sys *s = &snes->state;
   uint8_t *before = (uint8_t *)malloc(sizeof(*s));
+  uint8_t *serialized;
+  uint64_t boundary;
+  uint64_t field = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD;
+  uint32_t ppu_at = XKQ_SYS_STATE_BYTES + 4u + 12u * 4u + 6u * 8u + XKQ_SNES_FRAME_BYTES;
+  uint32_t vram_at = ppu_at + XKQ_SNES_PPU_REG_BYTES;
+  uint32_t cgram_at = vram_at + XKQ_SNES_PPU_VRAM_BYTES;
   uint32_t peek;
   uint32_t read;
   CHECK(before != NULL);
@@ -3239,6 +3247,77 @@ static void case_s0_ppu_bounds(void) {
   read = rd(s, 0x00213Bu, XKQ_PIN_VDA);
   CHECK(XKQ_BUS_DRIVEN(read) == 0x7Fu && XKQ_BUS_BYTE(read) == 0xFFu);
   CHECK(s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
+
+  /* Place original map/tile data at both frame edges and render one exact 256x224 snapshot. */
+  xkq_core_bus_write(s, 0x002105u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002107u, 0x04u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x00210Bu, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002115u, 0x81u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s0_ppu_set_vram_addr(s, 0u);
+  xkq_core_bus_write(s, 0x002118u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002119u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s0_ppu_set_vram_addr(s, 15u); /* 2bpp tile 1, row 7, plane 0: bottom-right pixel */
+  xkq_core_bus_write(s, 0x002118u, 0x01u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002119u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s0_ppu_set_vram_addr(s, 16u); /* tile 2, row 0, plane 1: pixel value 2 at x=8 */
+  xkq_core_bus_write(s, 0x002118u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002119u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s0_ppu_set_vram_addr(s, 0x0400u);
+  xkq_core_bus_write(s, 0x002118u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002119u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s0_ppu_set_vram_addr(s, 0x0401u);
+  xkq_core_bus_write(s, 0x002118u, 0x02u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002119u, 0x04u, XKQ_PIN_VDA | XKQ_PIN_WR); /* palette group 1 */
+  s0_ppu_set_vram_addr(s, 0x077Fu); /* 32x32 map cell (31,27) */
+  xkq_core_bus_write(s, 0x002118u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002119u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002121u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002122u, 0x1Fu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002122u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002121u, 6u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002122u, 0xE0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002122u, 0x03u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x00212Cu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002100u, 0x0Fu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  boundary = field - s->phase0;
+  CHECK(XKQ_SNES_FRAME_BYTES == XKQ_SNES_VISIBLE_WIDTH * XKQ_SNES_VISIBLE_HEIGHT * 2u);
+  CHECK(boundary > s->clock + 6u && boundary < XKQ_RUN_TARGET_MAX);
+  s->clock = boundary - 6u;
+  xkq_core_bus_write(s, 0x002105u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  CHECK(s->fault == XKQ_FAULT_NONE && s->snes_frame_id == 1u && s->snes_frame_clock == boundary);
+  CHECK(sizeof(s->snes_framebuffer) == XKQ_SNES_FRAME_BYTES);
+  CHECK(s->snes_framebuffer[0] == 0x1Fu && s->snes_framebuffer[1] == 0u);
+  CHECK(s->snes_framebuffer[2] == 0u && s->snes_framebuffer[3] == 0u);
+  CHECK(s->snes_framebuffer[8u * 2u] == 0xE0u && s->snes_framebuffer[8u * 2u + 1u] == 0x03u);
+  CHECK(s->snes_framebuffer[2u * XKQ_SNES_VISIBLE_WIDTH] == 0u);
+  if (s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 2u] != 0x1Fu ||
+      s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 1u] != 0u)
+    case_failf("bottom-right expected red got %02x%02x map=%02x%02x tile=%02x/%02x cgram=%02x%02x regs=%02x/%02x/%02x",
+               (unsigned)s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 1u],
+               (unsigned)s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 2u], (unsigned)s->snes_vram[0x0EFFu],
+               (unsigned)s->snes_vram[0x0EFEu], (unsigned)s->snes_vram[30u], (unsigned)s->snes_vram[31u],
+               (unsigned)s->snes_cgram[3u], (unsigned)s->snes_cgram[2u], (unsigned)s->snes_ppu_bg1sc,
+               (unsigned)s->snes_ppu_bg12nba, (unsigned)s->snes_ppu_tm);
+
+  /* Forced blank before the next field makes the full second snapshot black. */
+  xkq_core_bus_write(s, 0x002100u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  CHECK(xkq_core_sys_run(s, boundary + field) == XKQ_RUN_TARGET);
+  if (s->fault != XKQ_FAULT_NONE || s->snes_frame_id != 2u || s->snes_frame_time != field)
+    case_failf("forced-blank frame expected id=2 time=%llu fault=0, got id=%llu time=%llu fault=%u",
+               (unsigned long long)field, (unsigned long long)s->snes_frame_id,
+               (unsigned long long)s->snes_frame_time, (unsigned)s->fault);
+  CHECK(s->snes_framebuffer[0] == 0u && s->snes_framebuffer[1] == 0u);
+  CHECK(s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 2u] == 0u);
+  CHECK(s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 1u] == 0u);
+  serialized = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  CHECK(serialized != NULL);
+  CHECK(xkq_core_sys_write_state(s, serialized, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(serialized[ppu_at] == 0x80u && serialized[ppu_at + 8u] == 0x04u && serialized[ppu_at + 16u] == 0x81u);
+  CHECK(serialized[vram_at + 30u] == 0x01u && serialized[vram_at + 33u] == 0x80u);
+  CHECK(serialized[vram_at + 0x0EFEu] == 0x01u && serialized[vram_at + 0x0EFFu] == 0u);
+  CHECK(serialized[cgram_at + 2u] == 0x1Fu && serialized[cgram_at + 12u] == 0xE0u &&
+        serialized[cgram_at + 13u] == 0x03u);
+  free(serialized);
   free(before);
   free(snes);
   free(image);
@@ -3291,8 +3370,8 @@ static void case_s0_ppu_increments(void) {
   xkq_core_bus_write(s, 0x002118u, 0x5Au, XKQ_PIN_VDA | XKQ_PIN_WR);
   xkq_core_bus_write(s, 0x002115u, 0x04u, XKQ_PIN_VDA | XKQ_PIN_WR);
   s0_ppu_set_vram_addr(s, 0x0500u);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0xA6u);
   xkq_core_bus_write(s, 0x002118u, 0xEEu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0xA6u);
   pack = xkq_core_bus_peek(s, 0x002139u);
   CHECK(XKQ_BUS_DRIVEN(pack) == 0u && XKQ_BUS_BYTE(pack) == 0xA6u);
   pack = rd(s, 0x002139u, XKQ_PIN_VDA);
@@ -3303,6 +3382,70 @@ static void case_s0_ppu_increments(void) {
   CHECK(XKQ_BUS_DRIVEN(pack) == 0xFFu && XKQ_BUS_BYTE(pack) == 0x5Au);
   free(snes);
   free(image);
+}
+
+static void s0_ppu_seed_red_backdrop(xkq_core_sys *s) {
+  xkq_core_bus_write(s, 0x002121u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002122u, 0x1Fu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002122u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002100u, 0x0Fu, XKQ_PIN_VDA | XKQ_PIN_WR);
+}
+
+static void s0_ppu_write_at_effect(xkq_core_sys *s, uint64_t effect, uint32_t reg, uint8_t value) {
+  CHECK(effect >= 6u);
+  s->clock = effect - 6u; /* $2100-$21FF is the candidate six-master-clock bus row. */
+  xkq_core_bus_write(s, reg, value, XKQ_PIN_VDA | XKQ_PIN_WR);
+  if (s->clock != effect || s->fault != XKQ_FAULT_NONE)
+    case_failf("PPU write %04x expected effect %llu, got clock=%llu fault=%u", (unsigned)reg,
+               (unsigned long long)effect, (unsigned long long)s->clock, (unsigned)s->fault);
+}
+
+static void case_s0_ppu_timing(void) {
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  const uint64_t field = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD;
+  uint8_t *image_before;
+  uint8_t *image_equal;
+  uint8_t *image_after;
+  xkq_core_snes *before = s0_new_program(seed, 0xDBu, 0u, 0u, &image_before);
+  xkq_core_snes *equal = s0_new_program(seed, 0xDBu, 0u, 0u, &image_equal);
+  xkq_core_snes *after = s0_new_program(seed, 0xDBu, 0u, 0u, &image_after);
+  xkq_core_sys *b = &before->state;
+  xkq_core_sys *e = &equal->state;
+  xkq_core_sys *a = &after->state;
+  uint64_t boundary = field - b->phase0;
+  s0_ppu_seed_red_backdrop(b);
+  s0_ppu_seed_red_backdrop(e);
+  s0_ppu_seed_red_backdrop(a);
+  b->halt = XKQ_HALT_STP;
+  e->halt = XKQ_HALT_STP;
+  a->halt = XKQ_HALT_STP;
+
+  /* A brightness write one tick before C3 affects this frame; level 7 floors red 31 to 14. */
+  s0_ppu_write_at_effect(b, boundary - 1u, 0x002100u, 0x07u);
+  s0_ppu_write_at_effect(b, boundary + 5u, 0x002105u, 0u);
+  if (b->snes_framebuffer[0] != 14u || b->snes_framebuffer[1] != 0u)
+    case_failf("write at C3-1 expected brightness-scaled red 000e, got %02x%02x",
+               (unsigned)b->snes_framebuffer[1], (unsigned)b->snes_framebuffer[0]);
+
+  /* A forced-blank write tied to C3 observes the just-rendered red frame, then blanks the next one. */
+  s0_ppu_write_at_effect(e, boundary, 0x002100u, 0x80u);
+  if (e->snes_framebuffer[0] != 0x1Fu || e->snes_framebuffer[1] != 0u)
+    case_failf("write tied to C3 expected prior red frame 001f, got %02x%02x",
+               (unsigned)e->snes_framebuffer[1], (unsigned)e->snes_framebuffer[0]);
+  CHECK(xkq_core_sys_run(e, boundary + field) == XKQ_RUN_TARGET);
+  CHECK(e->snes_framebuffer[0] == 0u && e->snes_framebuffer[1] == 0u);
+
+  /* A write one tick after C3 also leaves that completed frame intact. */
+  s0_ppu_write_at_effect(a, boundary + 1u, 0x002100u, 0x80u);
+  if (a->snes_framebuffer[0] != 0x1Fu || a->snes_framebuffer[1] != 0u)
+    case_failf("write at C3+1 expected prior red frame 001f, got %02x%02x",
+               (unsigned)a->snes_framebuffer[1], (unsigned)a->snes_framebuffer[0]);
+  free(before);
+  free(equal);
+  free(after);
+  free(image_before);
+  free(image_equal);
+  free(image_after);
 }
 
 static void case_s0_status_peek(void) {
@@ -3791,6 +3934,7 @@ static const case_entry g_cases[] = {
     {"s0.ppu-glyph", case_s0_ppu_glyph},
     {"s0.ppu-bounds", case_s0_ppu_bounds},
     {"s0.ppu-increments", case_s0_ppu_increments},
+    {"s0.ppu-timing", case_s0_ppu_timing},
 };
 
 static int run_case(const char *name) {
