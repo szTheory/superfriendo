@@ -53,99 +53,31 @@ flags. D-12 adds the test seam (`--inventory`, `--checks-dir`, `--out`) and D-24
 
 ## S0 candidate profile gates
 
-The required `s0-profile` row runs `/bin/bash checks/s0-profile.sh` with a 30-second
-structural timeout. Its default mode checks the complete `s0-ntsc-lorom` candidate,
-keeps `owner_confirmed=no` and `profile_scoped_claims=none`, and refuses a current
-claim that names this pending profile. This is the routine required check; it does
-not require Phase 3 timing evidence that later plans have not produced.
+The required `s0-profile` row runs `/bin/bash checks/s0-profile.sh` with its
+existing 30-second timeout. It validates every required field and the bounded
+model stance. An unconfirmed candidate keeps `owner_confirmed=no` and
+`profile_scoped_claims=none`, and a current claim naming that pending profile is
+refused. A confirmed profile must additionally pass readiness and the exact
+owner-record/date/profile-hash binding in default, `--ready` and `--confirmed`
+modes. A status string alone supplies no owner authority.
 
-`/bin/bash checks/s0-profile.sh --control` plants a missing required field, a
-forged dated G4 value without an owner record, and a current claim against the
-pending profile. Each must fail with its specific `s0.profile` token. The
-required row uses this control and does not convert the candidate's pending
-state into approval.
+`/bin/bash checks/s0-profile.sh --control` uses explicit pending fixtures for
+missing-field, premature-readiness, pending-confirmation and pre-G4-claim
+negatives. A separate scratch project uses a clearly labelled synthetic record
+to prove valid confirmed data works in all three modes, while missing records,
+malformed/mismatched dates and mismatched profile hashes are rejected with their
+intended reasons. It never creates the real G4 record or changes the live
+profile. The control retains the final `s0.profile.control-detected` reason and
+expected exit 1.
 
-`/bin/bash checks/s0-profile.sh --ready` is a later engineering-readiness gate. It
-requires tested C3, C4, SMP/DSP ratio and phase statuses with evidence references;
-it still requires `owner_confirmed=no`. `--confirmed` additionally requires the
-actual `docs/decisions/G4-first-profile.md` owner record, an explicit confirmation
-and date, the tested implementation/evidence references, and a SHA-256 matching
-the profile file. Initial-target wording or a missing record cannot satisfy it.
-These modes are distinct from the default required check because their evidence and
-authority prerequisites arrive later in Phase 3.
-
-The required `s0-source` row runs `/bin/bash checks/s0-source.sh` with a 60-second
-timeout and `/bin/bash checks/s0-source.sh --control`, which must fail with
-`s0.source`. It builds the original guest images twice under
-`$CHECK_OUT/fixtures/s0-source/run-a` and `run-b`, verifies byte identity and
-independently parses the LoROM header, vectors, checksum and guest PASS/FAIL writes.
-It also binds each generated output to its exact fixture-ledger id, path and hash,
-rejects unknown ids and mismatched paths, and exercises a separate wrong-row/hash
-control for every generated variant. The control plants output-byte drift and must
-report `s0.source`.
-
-Generated images remain under `CHECK_OUT`; they are not committed. The readable
-original is `fixtures/s0/diag-s0.spec`, the C17 emitter is `tools/gen-s0.c`, and
-`scripts/gen-s0.sh` compiles it with the existing `clang` using
-`-std=c17 -O2 -Wall -Wextra -Werror -pedantic`. The measured build reports
-`Apple clang version 21.0.0 (clang-2100.1.1.101)`; the generated-image ledger
-records `apple-clang-2100.1.1.101` plus source and build-command hashes. When the
-spec, emitter, build command or a generated variant changes, refresh the source
-and generated rows in `fixtures/LEDGER.tsv` together and regenerate the recorded
-hashes. This check neither installs nor removes a toolchain; the existing
-repo-local `.toolchain/` is left untouched.
-
-The required `s0-source` row runs before `core-tests` and `core-mutants` because
-those suites execute the generated guest. Both standalone core-check scripts also
-call `scripts/lib/ensure-s0-fixtures.sh`: it validates the five images against
-`fixtures/LEDGER.tsv` and regenerates them from the original spec when a fresh or
-stale `CHECK_OUT` lacks a matching set. Their standalone commands therefore do
-not depend on another check's prior output.
-
-The required `s0-replay` row runs `/bin/bash checks/s0-replay.sh` with an initial
-180-second timeout and `/bin/bash checks/s0-replay.sh --control`, which must fail
-with `s0.assertions` after proving the positive audio oracle and three distinct
-audio rejection controls. It reuses the generated L0 prerequisite, builds the
-original S0 images once, and builds/relocates the installed consumer once before
-running the L0 smoke, guest PASS/FAIL report checks, strict S0 profile/hash/time/end
-and expectation refusals, an impossible guest verdict assertion, report-buffer
-contract cases, refusal twins and allocation-failure twins. Its consumer only sees
-the moved install prefix and reads verdict bytes from guest WRAM. The audio check
-independently evaluates `floor(t*4000/2684659)` at progress and exact frame clocks,
-checks 147 and 532 samples for the 98,801-clock partial frame and following
-357,368-clock field, and verifies 744 cumulative samples / 2,976 zero bytes at
-actual progress clock 500,008. A zero-sample advance must still return one valid
-empty chunk; the `zero-null` control also passes that chunk through the expectation
-observer with a NULL zero-length payload and requires the observer-accepted marker.
-The L0 replay row separately injects
-wrong channels, wrong format, truncation, extra payload relative to the descriptor,
-and the largest descriptor sample count; each must fail before assertions or
-digests. The S0 control mode confirms positive observations first, then injects
-missing data, a truncated copy buffer and a wrong descriptor count; each must
-produce its own `s0.audio-*` failure token. These tests verify model consistency,
-not hardware sample timing or a DSP waveform. The runner reports
-`audio=silent-count-model`, `apu-port-shortcut=open-bus`, and `ipl=not-executed`.
-Plan 03-11 extends that path with real public timestamped input at the auto-poll
-and busy boundaries, manual/auto guest report checks, shifted and absent controls,
-and lookahead plus instruction-overshoot cases. The consumer contract probe also
-verifies an accepted future event is not counted in `events_applied` until its
-timestamp is reached. Generated images stay under `$CHECK_OUT`. The timeout starts
-at the existing relocation-build ceiling; the Phase 3 plan summary records the
-observed runtime and notes where the check spends its time.
-
-On a complete S0 inventory, `s0-replay` writes the nonempty
-`$CHECK_OUT/s0-run-evidence.tsv` sidecar from the current runner output. It binds
-the runner id and source-tree digest, fixture directory, profile/spec/generator/
-wrapper/report-schema hashes, generated PASS/FAIL/refusal image hashes,
-recording and content hashes, seed/profile/time unit/end, guest verdicts,
-separate progress/video/audio digests, and the exact executed case/assertion/
-control IDs and counts. `identity-validate` compares it with the same-run
-manifest, result set, profile and source tree and records its digest plus the
-separate assertion/control sets from the wrapper control row. Any inventory
-that contains an S0 row must contain the full S0 row group and manifest; an
-incomplete S0 set fails closed. Only a mini lane whose inventory has no S0 rows
-uses the non-S0 path. These bindings establish test provenance and execution,
-not hardware accuracy.
+`--ready` checks tested C3/C4/ratio/phase evidence and does not grant G4. If the
+profile is already confirmed it also validates its bound record. `--confirmed`
+requires an actual dated G4 marker, matching record/profile identity, an explicit
+confirmation decision, nonempty recorded reply, tested implementation/evidence
+references and the exact profile hash. These structural checks cannot create
+the owner's decision: the workflow records the actual reply only after the
+concrete profile is presented. Initial-target delegation or a missing record
+cannot satisfy that authority boundary.
 
 ## Exit codes
 
