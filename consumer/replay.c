@@ -147,6 +147,52 @@ static int is_s0_recording(const rec_recording *rec) {
   return strcmp(rec->profile, "s0-ntsc-lorom") == 0 && strcmp(rec->time_unit, "master-clock") == 0;
 }
 
+enum {
+  AUDIO_MUTATION_NONE = 0,
+  AUDIO_MUTATION_MISSING = 1,
+  AUDIO_MUTATION_TRUNCATED = 2,
+  AUDIO_MUTATION_COUNT = 3
+};
+
+/* Independent host oracle from phase3-timing.md: epoch 0, 4000/2684659 sample frames per master clock. */
+#define S0_ORACLE_SAMPLE_NUMERATOR 4000ull
+#define S0_ORACLE_SAMPLE_DENOMINATOR 2684659ull
+
+static int s0_audio_oracle_total(uint64_t master_clock, uint64_t *out) {
+  uint64_t whole = master_clock / S0_ORACLE_SAMPLE_DENOMINATOR;
+  uint64_t fraction = master_clock % S0_ORACLE_SAMPLE_DENOMINATOR;
+  uint64_t total;
+  uint64_t fractional_samples;
+  if (whole > UINT64_MAX / S0_ORACLE_SAMPLE_NUMERATOR) return 0;
+  total = whole * S0_ORACLE_SAMPLE_NUMERATOR;
+  fractional_samples = (fraction * S0_ORACLE_SAMPLE_NUMERATOR) / S0_ORACLE_SAMPLE_DENOMINATOR;
+  if (total > UINT64_MAX - fractional_samples) return 0;
+  *out = total + fractional_samples;
+  return 1;
+}
+
+static const char *s0_audio_chunk_error(const xkq_audio_desc *desc, uint64_t expected_samples,
+                                        uint64_t expected_time, const uint8_t *bytes,
+                                        uint32_t byte_count, int present) {
+  uint64_t expected_bytes;
+  uint32_t i;
+  if (present == 0) return "s0.audio-missing";
+  if ((uint64_t)desc->samples != expected_samples) return "s0.audio-count";
+  if (expected_samples > UINT64_MAX / 4u) return "s0.audio-range";
+  expected_bytes = expected_samples * 4u;
+  if (expected_bytes > UINT32_MAX) return "s0.audio-range";
+  if ((uint64_t)byte_count < expected_bytes) return "s0.audio-truncated";
+  if ((uint64_t)byte_count > expected_bytes) return "s0.audio-count";
+  if (expected_bytes != 0u && bytes == NULL) return "s0.audio-missing";
+  if (desc->rate != XKQ_S0_AUDIO_RATE_HZ || desc->channels != 2u ||
+      desc->format != XKQ_AUDIO_FORMAT_S16LE_STEREO) return "s0.audio-format";
+  if (desc->time_consumed != expected_time) return "s0.audio-time";
+  for (i = 0u; i < byte_count; i++) {
+    if (bytes[i] != 0u) return "s0.audio-nonsilent";
+  }
+  return NULL;
+}
+
 static int s0_video_unavailable(const xkq_machine *m, const char *stage) {
   xkq_video_desc desc;
   xkq_video_desc before;
@@ -252,7 +298,7 @@ static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc,
 static int usage(void) {
   fprintf(stderr,
           "usage: xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]\n"
-          "                  [--expect PATH] [--alloc-fill HEX]\n"
+          "                  [--expect PATH] [--alloc-fill HEX] [--test-audio-mutation missing|truncated|count]\n"
           "       xkq-replay [--vectors PATH] --sha256-selftest-only\n");
   return 2;
 }
@@ -275,7 +321,7 @@ static int sha256_startup_selftest(const char *vectors, int announce) {
 }
 
 static int run(const rec_recording *rec, const uint8_t *content, uint32_t content_size, expect *ex,
-               int judge) {
+               int judge, int audio_mutation) {
   counting cnt = {0u, 0u, 0u, -1};
   xkq_allocator alloc;
   xkq_machine *m = NULL;
@@ -290,7 +336,12 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   uint64_t video_frames = 0u;
   uint64_t audio_chunks = 0u;
   uint64_t audio_samples = 0u;
+  uint64_t audio_bytes = 0u;
+  uint64_t audio_boundary_clock = 0u;
+  uint64_t audio_boundary_samples = 0u;
+  uint64_t audio_observed_boundary_samples = 0u;
   uint64_t prev_frames = 0u;
+  int audio_mutation_applied = 0;
   sha256_ctx dig_progress, dig_video, dig_audio;
 
   digest_begin(&dig_progress, DOMAIN_PROGRESS, sizeof DOMAIN_PROGRESS);
@@ -327,10 +378,20 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     uint64_t units = remaining < chunk ? remaining : chunk;
     uint64_t requested_target = current + units;
     uint64_t queue_until = requested_target + (s0 ? (uint64_t)S0_INPUT_LOOKAHEAD : 0u);
+    uint64_t expected_audio_start = 0u;
+    uint64_t expected_audio_end = 0u;
+    uint64_t expected_audio_chunk = 0u;
+    uint64_t expected_audio_bytes = 0u;
+    uint64_t next_audio_boundary_clock = audio_boundary_clock;
+    uint64_t next_audio_boundary_samples = audio_boundary_samples;
     xkq_video_desc vd;
     xkq_audio_desc ad;
     uint32_t needed = 0u;
+    uint32_t copy_needed = 0u;
+    uint32_t observed_bytes = 0u;
     uint8_t *buf;
+    int completed_frame = 0;
+    int audio_present = 1;
 
     while (next_event < rec->event_count &&
            (s0 ? rec->events[next_event].at <= queue_until : rec->events[next_event].at < t + units)) {
@@ -362,6 +423,28 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       (void)xkq_destroy(&m);
       return 1;
     }
+    completed_frame = p.frames != prev_frames;
+    if (s0 != 0) {
+      if (s0_audio_oracle_total(current, &expected_audio_start) == 0 ||
+          s0_audio_oracle_total(p.ticks, &expected_audio_end) == 0 || expected_audio_end < expected_audio_start) {
+        printf("FAIL-REASON: s0.audio-range current=%" PRIu64 " actual=%" PRIu64 "\n", current, p.ticks);
+        (void)xkq_destroy(&m);
+        return 1;
+      }
+      expected_audio_chunk = expected_audio_end - expected_audio_start;
+      if (p.audio_samples_total != expected_audio_end) {
+        printf("FAIL-REASON: s0.audio-count ticks=%" PRIu64 " got=%" PRIu64 " expected=%" PRIu64 "\n",
+               p.ticks, p.audio_samples_total, expected_audio_end);
+        (void)xkq_destroy(&m);
+        return 1;
+      }
+      if (expected_audio_chunk > UINT32_MAX / 4u) {
+        printf("FAIL-REASON: s0.audio-range chunk-samples=%" PRIu64 "\n", expected_audio_chunk);
+        (void)xkq_destroy(&m);
+        return 1;
+      }
+      expected_audio_bytes = expected_audio_chunk * 4u;
+    }
     sha256_update_u64le(&dig_progress, p.ticks);
     sha256_update_u64le(&dig_progress, p.frames);
     sha256_update_u64le(&dig_progress, p.events_applied);
@@ -374,6 +457,22 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     if (p.frames != prev_frames) { /* the last advance completed exactly one frame */
       if (s0 != 0) {
         if (s0_read_video_checked(m, &vd, &buf, &needed) != 0) {
+          (void)xkq_destroy(&m);
+          return 1;
+        }
+        if (vd.time_consumed > UINT64_MAX - audio_boundary_clock) {
+          printf("FAIL-REASON: s0.audio-range frame-boundary overflow\n");
+          free(buf);
+          (void)xkq_destroy(&m);
+          return 1;
+        }
+        next_audio_boundary_clock = audio_boundary_clock + vd.time_consumed;
+        if (next_audio_boundary_clock < current || next_audio_boundary_clock > p.ticks ||
+            s0_audio_oracle_total(next_audio_boundary_clock, &next_audio_boundary_samples) == 0 ||
+            next_audio_boundary_samples < audio_boundary_samples) {
+          printf("FAIL-REASON: s0.audio-frame-time boundary=%" PRIu64 " current=%" PRIu64
+                 " progress=%" PRIu64 "\n", next_audio_boundary_clock, current, p.ticks);
+          free(buf);
           (void)xkq_destroy(&m);
           return 1;
         }
@@ -419,33 +518,176 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       return 1;
     }
 
-    st = xkq_read_audio(m, &ad, NULL, 0u, &needed);
-    if (st != XKQ_OK) {
-      (void)xkq_destroy(&m);
-      return facade_fail("read_audio size", st);
-    }
-    buf = (uint8_t *)malloc(needed > 0u ? needed : 1u);
-    if (buf == NULL) {
-      (void)xkq_destroy(&m);
-      printf("FAIL-REASON: consumer.oom\n");
-      return 1;
-    }
-    st = xkq_read_audio(m, &ad, buf, needed, &needed);
-    if (st != XKQ_OK) {
+    {
+      xkq_audio_desc query_desc;
+      uint32_t query_needed = 0u;
+      int inject = s0 != 0 && audio_mutation != AUDIO_MUTATION_NONE && audio_mutation_applied == 0 &&
+                   expected_audio_chunk != 0u;
+      const char *audio_error;
+      st = xkq_read_audio(m, &ad, NULL, 0u, &query_needed);
+      if (st != XKQ_OK) {
+        (void)xkq_destroy(&m);
+        return facade_fail("read_audio size", st);
+      }
+      query_desc = ad;
+      if (s0 != 0 && query_needed != expected_audio_bytes) {
+        printf("FAIL-REASON: %s\n", (uint64_t)query_needed < expected_audio_bytes ?
+               "s0.audio-truncated" : "s0.audio-count");
+        printf("audio-detail size-query got=%u expected=%" PRIu64 "\n", (unsigned)query_needed,
+               expected_audio_bytes);
+        (void)xkq_destroy(&m);
+        return 1;
+      }
+      buf = (uint8_t *)malloc(query_needed > 0u ? query_needed : 1u);
+      if (buf == NULL) {
+        (void)xkq_destroy(&m);
+        printf("FAIL-REASON: consumer.oom\n");
+        return 1;
+      }
+      memset(buf, 0xA5, query_needed > 0u ? query_needed : 1u);
+      copy_needed = query_needed;
+      if (inject != 0 && audio_mutation == AUDIO_MUTATION_MISSING) {
+        audio_present = 0;
+        observed_bytes = 0u;
+        audio_mutation_applied = 1;
+      } else if (inject != 0 && audio_mutation == AUDIO_MUTATION_TRUNCATED && query_needed > 0u) {
+        uint32_t i;
+        xkq_audio_desc before = ad;
+        uint32_t small_needed = 0xDEADBEEFu;
+        st = xkq_read_audio(m, &ad, buf, query_needed - 1u, &small_needed);
+        if (st != XKQ_BUFFER_TOO_SMALL || small_needed != query_needed ||
+            memcmp(&ad, &before, sizeof ad) != 0) {
+          free(buf);
+          (void)xkq_destroy(&m);
+          printf("FAIL-REASON: s0.audio-control truncated buffer refusal contract failed\n");
+          return 1;
+        }
+        for (i = 0u; i < query_needed; i++) {
+          if (buf[i] != 0xA5u) {
+            free(buf);
+            (void)xkq_destroy(&m);
+            printf("FAIL-REASON: s0.audio-control undersized read touched output bytes\n");
+            return 1;
+          }
+        }
+        observed_bytes = query_needed - 1u;
+        audio_mutation_applied = 1;
+      } else {
+        st = xkq_read_audio(m, &ad, buf, query_needed, &copy_needed);
+        if (st != XKQ_OK) {
+          free(buf);
+          (void)xkq_destroy(&m);
+          if (s0 != 0 && st == XKQ_BUFFER_TOO_SMALL) {
+            printf("FAIL-REASON: s0.audio-truncated\n");
+            return 1;
+          }
+          return facade_fail("read_audio copy", st);
+        }
+        if (s0 != 0 && memcmp(&ad, &query_desc, sizeof ad) != 0) {
+          free(buf);
+          (void)xkq_destroy(&m);
+          printf("FAIL-REASON: s0.audio-count descriptor changed between query and copy\n");
+          return 1;
+        }
+        observed_bytes = copy_needed;
+        if (inject != 0 && audio_mutation == AUDIO_MUTATION_COUNT) {
+          ad.samples += 1u;
+          audio_mutation_applied = 1;
+        }
+      }
+      if (s0 != 0) {
+        audio_error = s0_audio_chunk_error(&ad, expected_audio_chunk, p.time_consumed,
+                                           buf, observed_bytes, audio_present);
+        if (audio_error != NULL) {
+          printf("FAIL-REASON: %s\n", audio_error);
+          printf("audio-detail chunk=%" PRIu64 " samples=%u expected-samples=%" PRIu64
+                 " bytes=%u expected-bytes=%" PRIu64 " time=%" PRIu64 " expected-time=%" PRIu64 "\n",
+                 audio_chunks, (unsigned)ad.samples, expected_audio_chunk, (unsigned)observed_bytes,
+                 expected_audio_bytes, ad.time_consumed, p.time_consumed);
+          free(buf);
+          (void)xkq_destroy(&m);
+          return 1;
+        }
+      }
+      sha256_update_u32le(&dig_audio, ad.rate);
+      sha256_update_u32le(&dig_audio, ad.channels);
+      sha256_update_u32le(&dig_audio, ad.format);
+      sha256_update_u32le(&dig_audio, ad.samples);
+      sha256_update_u64le(&dig_audio, ad.time_consumed);
+      sha256_update(&dig_audio, buf, observed_bytes);
+      expect_audio_chunk(ex, audio_chunks, &ad, buf, observed_bytes);
       free(buf);
-      (void)xkq_destroy(&m);
-      return facade_fail("read_audio copy", st);
+      audio_chunks += 1u;
+      if (audio_samples > UINT64_MAX - ad.samples || audio_bytes > UINT64_MAX - observed_bytes) {
+        (void)xkq_destroy(&m);
+        printf("FAIL-REASON: s0.audio-range aggregate overflow\n");
+        return 1;
+      }
+      audio_samples += ad.samples;
+      audio_bytes += observed_bytes;
+      if (s0 != 0) {
+        if (expected_audio_chunk == 0u) {
+          printf("audio.zero-chunk chunk=%" PRIu64 " samples=%u bytes=%u time_consumed=%" PRIu64
+                 " ticks=%" PRIu64 "\n", audio_chunks - 1u, (unsigned)ad.samples,
+                 (unsigned)observed_bytes, ad.time_consumed, p.ticks);
+        }
+        if (audio_samples < p.audio_samples_total) {
+          printf("FAIL-REASON: s0.audio-missing\n");
+          printf("audio-detail aggregate=%" PRIu64 " progress=%" PRIu64 "\n",
+                 audio_samples, p.audio_samples_total);
+          (void)xkq_destroy(&m);
+          return 1;
+        }
+        if (audio_samples != p.audio_samples_total) {
+          printf("FAIL-REASON: s0.audio-count\n");
+          printf("audio-detail aggregate=%" PRIu64 " progress=%" PRIu64 "\n",
+                 audio_samples, p.audio_samples_total);
+          (void)xkq_destroy(&m);
+          return 1;
+        }
+        if (completed_frame != 0) {
+          uint64_t post_boundary_samples;
+          uint64_t observed_boundary_total;
+          uint64_t expected_frame_samples;
+          uint64_t observed_frame_samples;
+          if (p.ticks < next_audio_boundary_clock || expected_audio_end < next_audio_boundary_samples ||
+              audio_samples < expected_audio_end - next_audio_boundary_samples) {
+            printf("FAIL-REASON: s0.audio-frame-time\n");
+            (void)xkq_destroy(&m);
+            return 1;
+          }
+          post_boundary_samples = expected_audio_end - next_audio_boundary_samples;
+          observed_boundary_total = audio_samples - post_boundary_samples;
+          if (observed_boundary_total < audio_observed_boundary_samples) {
+            printf("FAIL-REASON: s0.audio-count frame boundary total regressed\n");
+            (void)xkq_destroy(&m);
+            return 1;
+          }
+          expected_frame_samples = next_audio_boundary_samples - audio_boundary_samples;
+          observed_frame_samples = observed_boundary_total - audio_observed_boundary_samples;
+          if (observed_boundary_total != next_audio_boundary_samples ||
+              observed_frame_samples != expected_frame_samples) {
+            printf("FAIL-REASON: s0.audio-count frame=%" PRIu64 " got=%" PRIu64
+                   " expected=%" PRIu64 "\n", video_frames - 1u, observed_frame_samples,
+                   expected_frame_samples);
+            (void)xkq_destroy(&m);
+            return 1;
+          }
+          printf("audio.frame.%" PRIu64 " observed=%" PRIu64 " expected=%" PRIu64
+                 " observed_cumulative=%" PRIu64 " expected_cumulative=%" PRIu64
+                 " interval_clocks=%" PRIu64 " boundary_clock=%" PRIu64
+                 " progress_ticks=%" PRIu64 " progress_samples=%" PRIu64
+                 " after_boundary_samples=%" PRIu64 " overshoot_clocks=%" PRIu64 "\n",
+                 video_frames - 1u, observed_frame_samples, expected_frame_samples, observed_boundary_total,
+                 next_audio_boundary_samples, next_audio_boundary_clock - audio_boundary_clock,
+                 next_audio_boundary_clock, p.ticks, audio_samples, post_boundary_samples,
+                 p.ticks - next_audio_boundary_clock);
+          audio_boundary_clock = next_audio_boundary_clock;
+          audio_boundary_samples = next_audio_boundary_samples;
+          audio_observed_boundary_samples = observed_boundary_total;
+        }
+      }
     }
-    sha256_update_u32le(&dig_audio, ad.rate);
-    sha256_update_u32le(&dig_audio, ad.channels);
-    sha256_update_u32le(&dig_audio, ad.format);
-    sha256_update_u32le(&dig_audio, ad.samples);
-    sha256_update_u64le(&dig_audio, ad.time_consumed);
-    sha256_update(&dig_audio, buf, needed);
-    expect_audio_chunk(ex, audio_chunks, &ad, buf, needed);
-    free(buf);
-    audio_chunks += 1u;
-    audio_samples += ad.samples;
     if (s0 != 0) {
       if (p.ticks <= current) {
         printf("FAIL-REASON: s0.progress-no-advance requested_target=%" PRIu64 " actual=%" PRIu64 "\n",
@@ -515,6 +757,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   printf("video.frames=%" PRIu64 "\n", video_frames);
   printf("audio.chunks=%" PRIu64 "\n", audio_chunks);
   printf("audio.samples_total=%" PRIu64 "\n", audio_samples);
+  printf("audio.bytes_total=%" PRIu64 "\n", audio_bytes);
   expect_final_progress(ex, &p);
   if (judge && expect_evaluate(ex, stdout) != 0u) { /* semantic judgement first; no digest after a failure */
     printf("FAIL-REASON: %s.assertions\n", s0 != 0 ? "s0" : "l0");
@@ -544,6 +787,7 @@ int main(int argc, char **argv) {
   int i;
   int rc;
   int s0 = 0;
+  int audio_mutation = AUDIO_MUTATION_NONE;
 
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--sha256-selftest-only") == 0) {
@@ -576,6 +820,11 @@ int main(int argc, char **argv) {
         v = v * 16 + d;
       }
       g_alloc_fill = v;
+    } else if (strcmp(argv[i], "--test-audio-mutation") == 0) {
+      if (strcmp(argv[i + 1], "missing") == 0) audio_mutation = AUDIO_MUTATION_MISSING;
+      else if (strcmp(argv[i + 1], "truncated") == 0) audio_mutation = AUDIO_MUTATION_TRUNCATED;
+      else if (strcmp(argv[i + 1], "count") == 0) audio_mutation = AUDIO_MUTATION_COUNT;
+      else return usage();
     } else if (strcmp(argv[i], "--vectors") == 0) {
       vectors = argv[i + 1];
     } else {
@@ -621,6 +870,7 @@ int main(int argc, char **argv) {
   } else {
     return refuse("recording.profile", want_refusal); /* unsupported profile/unit pairing */
   }
+  if (audio_mutation != AUDIO_MUTATION_NONE && s0 == 0) return usage();
 
   expect_init(&g_exp);
   if (expect_path != NULL) {
@@ -653,7 +903,7 @@ int main(int argc, char **argv) {
     return refuse(err, want_refusal);
   }
 
-  rc = run(&g_rec, content, (uint32_t)content_len, &g_exp, expect_path != NULL);
+  rc = run(&g_rec, content, (uint32_t)content_len, &g_exp, expect_path != NULL, audio_mutation);
   free(content);
   if (want_refusal != NULL && rc == 0) {
     printf("FAIL-REASON: refusal.none expected %s but the run completed\n", want_refusal);

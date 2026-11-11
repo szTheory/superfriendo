@@ -2,7 +2,8 @@
 # checks/s0-replay.sh - installed, relocated consumer proof for the S0 guest report.
 # The default guest stage reuses the established generated L0 prerequisite, builds original
 # S0 images from source and installs/moves the library before invoking only xkq-contract.
-# --control requires the deliberately failing guest to be rejected when PASS is expected.
+# --control proves the positive audio oracle is active, then requires missing/truncated/count
+# mutations to be rejected distinctly before checking the guest-failure negative control.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -48,18 +49,6 @@ fi
 [ -x "$REPLAY" ] || { echo "ENV: $REPLAY is missing; run checks/s0-replay.sh first" >&2; exit 2; }
 [ -f "$L0" ] || { echo "ENV: $L0 is missing; run checks/s0-replay.sh first" >&2; exit 2; }
 [ -f "$PASS" ] && [ -f "$FAIL" ] || { echo "ENV: generated S0 guests are missing; run checks/s0-replay.sh first" >&2; exit 2; }
-
-if [ "$CONTROL" = 1 ]; then
-  OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-guest --content "$FAIL" --expect pass 2>&1)
-  RC=$?
-  printf '%s\n' "$OUT"
-  if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: s0.assertions '; then
-    echo "FAIL-REASON: s0.assertions impossible PASS expectation was rejected for the failing guest"
-    exit 1
-  fi
-  echo "FAIL-REASON: s0.assertions impossible PASS expectation was accepted or failed for the wrong reason"
-  exit 1
-fi
 
 # Build hash-bound recordings from the generated source-owned guests and exercise the installed
 # headless runner. These records are output artifacts, never committed fixtures.
@@ -173,11 +162,12 @@ run_headless_guest() {  # run_headless_guest NAME CONTENT EXPECTATION EXPECTED(p
 }
 
 run_headless_frame_intervals() {
-  # Independent poweron-v1 arithmetic for this recording: phase0=258567, field=1364*262=357368;
-  # the first boundary is 98801 and the second is 98801+357368=456169, both before end=500000.
+  # Independent candidate arithmetic: phase0=258567, field=1364*262=357368;
+  # frame boundaries are 98801 and 456169. floor(t*4000/2684659) gives cumulative
+  # 147 and 679 at those boundaries and 744 at the observed progress clock 500008.
   local rec="$S0_DIR/frame-intervals.xkqr" exp="$S0_DIR/frame-intervals.expect" out rc
   write_s0_pad_recording "$PASS" frame-intervals 500000 "$((S0_AUTO_START - 1))" 0x0a52
-  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\nassert input-events progress.events_applied == 1\nassert frame-count progress.frames == 2\nassert video-count video.frames == 2\nassert frame0-width video.f0.w == 256\nassert frame0-height video.f0.h == 224\nassert frame1-width video.f1.w == 256\nassert frame1-height video.f1.h == 224\n' > "$exp" || exit 2
+  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\nassert input-events progress.events_applied == 1\nassert frame-count progress.frames == 2\nassert video-count video.frames == 2\nassert frame0-width video.f0.w == 256\nassert frame0-height video.f0.h == 224\nassert frame1-width video.f1.w == 256\nassert frame1-height video.f1.h == 224\nassert cumulative-progress-audio progress.audio_samples_total == 744\nassert cumulative-audio-chunks audio.samples_total == 744\n' > "$exp" || exit 2
   out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$rec" \
     --profile s0-ntsc-lorom --expect "$exp" 2>&1)
   rc=$?
@@ -194,7 +184,54 @@ run_headless_frame_intervals() {
     echo "FAIL-REASON: s0.frame-metadata exact boundary interval or descriptor differed from the independent expectation"
     return 1
   fi
+  if ! printf '%s\n' "$out" | grep -Fqx \
+      'audio.frame.0 observed=147 expected=147 observed_cumulative=147 expected_cumulative=147 interval_clocks=98801 boundary_clock=98801 progress_ticks=98816 progress_samples=147 after_boundary_samples=0 overshoot_clocks=15' || \
+     ! printf '%s\n' "$out" | grep -Fqx \
+      'audio.frame.1 observed=532 expected=532 observed_cumulative=679 expected_cumulative=679 interval_clocks=357368 boundary_clock=456169 progress_ticks=456184 progress_samples=679 after_boundary_samples=0 overshoot_clocks=15' || \
+     ! printf '%s\n' "$out" | grep -Fqx 'audio.bytes_total=2976'; then
+    echo "FAIL-REASON: s0.audio-count frame-boundary, cumulative byte or exact-silence evidence differed"
+    return 1
+  fi
   echo 'HEADLESS frame-intervals ok frames=2 first=98801 subsequent=357368 clocks region=NTSC'
+}
+
+run_zero_audio_chunk() {
+  local exp="$S0_DIR/zero-audio.expect" out rc
+  # Request one clock beyond the passing 500,000-clock replay. Instruction-atomic
+  # progress ends at 500,008, before the independent 745th-sample boundary at 500,018.
+  write_s0_pad_recording "$PASS" zero-audio 500001 "$((S0_AUTO_START - 1))" 0x0a52
+  printf 'assert zero-guest guest.report.verdict == 0x600d\nassert zero-progress progress.audio_samples_total == 744\nassert zero-total audio.samples_total == 744\nassert zero-chunks audio.chunks >= 1\n' \
+    > "$exp" || return 2
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/zero-audio.xkqr" \
+    --profile s0-ntsc-lorom --expect "$exp" 2>&1)
+  rc=$?
+  printf '%s\n' "$out"
+  if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep '^ASSERT-OK ' | cut -d' ' -f2)" != \
+       "$(grep '^assert ' "$exp" | cut -d' ' -f2)" ] || \
+     ! printf '%s\n' "$out" | grep -Fqx 'audio.bytes_total=2976' || \
+     ! printf '%s\n' "$out" | grep -Eq '^audio.zero-chunk chunk=[0-9]+ samples=0 bytes=0 time_consumed=[0-9]+ ticks=[0-9]+$'; then
+    echo 'FAIL-REASON: s0.audio-count zero-sample advance did not return one valid empty chunk after the completed diagnostic'
+    return 1
+  fi
+  echo 'S0-AUDIO zero-sample advance ok guest=PASS empty-chunk=observed'
+}
+
+run_audio_controls() {
+  local mutation token out rc
+  for mutation in missing truncated count; do
+    token="s0.audio-$mutation"
+    out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/frame-intervals.xkqr" \
+      --profile s0-ntsc-lorom --expect "$S0_DIR/frame-intervals.expect" \
+      --test-audio-mutation "$mutation" 2>&1)
+    rc=$?
+    printf '%s\n' "$out"
+    if [ "$rc" != 1 ] || ! printf '%s\n' "$out" | grep -Fqx "FAIL-REASON: $token" || \
+       printf '%s\n' "$out" | grep -q '^digest\.'; then
+      echo "FAIL-REASON: $token independent audio oracle did not reject injected $mutation output"
+      return 1
+    fi
+    printf 'S0-AUDIO-CONTROL %s ok token=%s\n' "$mutation" "$token"
+  done
 }
 
 run_headless_video_guest() {  # NAME CONTENT VERDICT
@@ -375,6 +412,22 @@ run_pad_input_controls() {
   echo 'S0-INPUT overshoot at=1365 requested-end=1366 actual-progress-proven=1 events=1'
 }
 
+if [ "$CONTROL" = 1 ]; then
+  # Establish a non-vacuous positive oracle with real audio/frame observations before mutations.
+  run_headless_frame_intervals || exit 1
+  run_zero_audio_chunk || exit 1
+  run_audio_controls || exit 1
+  OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-guest --content "$FAIL" --expect pass 2>&1)
+  RC=$?
+  printf '%s\n' "$OUT"
+  if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: s0.assertions '; then
+    echo "FAIL-REASON: s0.assertions impossible PASS expectation was rejected for the failing guest"
+    exit 1
+  fi
+  echo "FAIL-REASON: s0.assertions impossible PASS expectation was accepted or failed for the wrong reason"
+  exit 1
+fi
+
 write_s0_pad_recording "$PASS" headless-pass 90000 "$((S0_AUTO_START - 1))" 0x0a52
 write_s0_pad_recording "$FAIL" headless-fail 90000 "$((S0_AUTO_START - 1))" 0x0a52
 printf 'assert report-version guest.report.version == 1\nassert guest-verdict guest.report.verdict == 0x600d\nassert guest-failures guest.report.failure_bits == 0\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\nassert input-events progress.events_applied == 1\nassert guest-event-order guest.report.event_flags == 2\nassert guest-nmi-count guest.report.nmi_count == 1\nassert guest-irq-count guest.report.irq_count == 1\nassert requested-progress progress.ticks >= 90000\n' \
@@ -383,6 +436,7 @@ cp "$S0_DIR/headless-pass.expect" "$S0_DIR/headless-fail.expect" || exit 2
 run_headless_guest headless-pass "$PASS" "$S0_DIR/headless-pass.expect" pass || exit 1
 run_headless_guest headless-fail "$FAIL" "$S0_DIR/headless-fail.expect" fail || exit 1
 run_headless_frame_intervals || exit 1
+run_zero_audio_chunk || exit 1
 run_headless_video_guest pass "$PASS" 600d || exit 1
 run_headless_video_guest fail "$FAIL" dead || exit 1
 run_wrong_video_glyph_control || exit 1
