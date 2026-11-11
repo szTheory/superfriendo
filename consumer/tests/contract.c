@@ -65,6 +65,8 @@ typedef struct hook {
   void *ptrs[HOOK_TRACKED_PTRS];
   uint32_t sizes[HOOK_TRACKED_PTRS];
   int mode;
+  int poison_allocations;
+  uint8_t poison_byte;
 } hook;
 
 static void hook_init(hook *h, int mode) {
@@ -89,6 +91,7 @@ static void *hook_alloc_fn(void *ctx, uint32_t bytes) {
   }
   p = malloc(bytes);
   if (p != NULL) {
+    if (h->poison_allocations) memset(p, h->poison_byte, bytes);
     for (i = 0u; i < HOOK_TRACKED_PTRS; i++) {
       if (h->ptrs[i] == NULL) break;
     }
@@ -909,6 +912,13 @@ static xkq_machine *new_s0_loaded(hook *h, const uint8_t *bytes, uint32_t size) 
   return m;
 }
 
+static xkq_machine *new_s0_seed_loaded(hook *h, const uint8_t *bytes, uint32_t size, uint64_t seed) {
+  xkq_machine *m = new_s0_machine(h);
+  xkq_status st = xkq_load(m, bytes, size, seed, NULL);
+  if (st != XKQ_OK) fail_exit("s0.assertions", "S0 load returned %s", xkq_status_name(st));
+  return m;
+}
+
 static void s0_finish(xkq_machine **m, hook *h) {
   xkq_status st = xkq_destroy(m);
   if (st != XKQ_OK || *m != NULL || h->live_bytes != 0u || h->allocs != h->frees ||
@@ -945,17 +955,30 @@ static void s0_read_report(const xkq_machine *m, uint8_t report[XKQ_S0_REPORT_BY
   }
 }
 
+static int s0_video_desc_equal(const xkq_video_desc *a, const xkq_video_desc *b) {
+  return a->width == b->width && a->height == b->height && a->format == b->format && a->stride == b->stride &&
+         a->field == b->field && a->region == b->region && a->time_consumed == b->time_consumed;
+}
+
 /* Compare caller-visible machine observations after equal work, including the actual guest-owned
  * WRAM report and independently counted silent S0 sample chunks. */
 static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, const char *where) {
   xkq_progress pa;
   xkq_progress pb;
+  xkq_video_desc va;
+  xkq_video_desc vb;
   xkq_audio_desc aa;
   xkq_audio_desc ab;
   uint8_t ra[XKQ_S0_REPORT_BYTES];
   uint8_t rb[XKQ_S0_REPORT_BYTES];
-  uint8_t audio_a[1024];
-  uint8_t audio_b[1024];
+  uint8_t *video_a = NULL;
+  uint8_t *video_b = NULL;
+  uint8_t audio_a[8192];
+  uint8_t audio_b[8192];
+  uint32_t video_na = 0xDEADBEEFu;
+  uint32_t video_nb = 0xDEADBEEFu;
+  uint32_t video_copy_a = 0xDEADBEEFu;
+  uint32_t video_copy_b = 0xDEADBEEFu;
   uint32_t na = 0xDEADBEEFu;
   uint32_t nb = 0xDEADBEEFu;
   uint32_t copy_a = 0xDEADBEEFu;
@@ -972,6 +995,32 @@ static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, con
   if (sa != XKQ_OK || sb != XKQ_OK || !s0_progress_equal(&pa, &pb)) {
     fail_exit("s0.assertions", "%s: progress differs after equal S0 advance (%s/%s, ticks=%" PRIu64 "/%" PRIu64 ")",
               where, xkq_status_name(sa), xkq_status_name(sb), pa.ticks, pb.ticks);
+  }
+  memset(&va, SENTINEL_BYTE, sizeof va);
+  memset(&vb, SENTINEL_BYTE, sizeof vb);
+  sa = xkq_read_video(a, &va, NULL, 0u, &video_na);
+  sb = xkq_read_video(b, &vb, NULL, 0u, &video_nb);
+  if (sa != sb || video_na != video_nb || !s0_video_desc_equal(&va, &vb) ||
+      (sa != XKQ_OK && sa != XKQ_BAD_STATE)) {
+    fail_exit("s0.view-state", "%s: video query status, descriptor, or size differed (%s/%s, bytes=%" PRIu32 "/%" PRIu32 ")",
+              where, xkq_status_name(sa), xkq_status_name(sb), video_na, video_nb);
+  }
+  if (sa == XKQ_OK) {
+    if (video_na == 0u || video_na > 1024u * 1024u) {
+      fail_exit("s0.view-state", "%s: implausible S0 video copy size %" PRIu32, where, video_na);
+    }
+    video_a = (uint8_t *)malloc(video_na);
+    video_b = (uint8_t *)malloc(video_nb);
+    if (video_a == NULL || video_b == NULL) fail_exit("s0.assertions", "%s: test video allocation failed", where);
+    memset(video_a, SENTINEL_BYTE, video_na);
+    memset(video_b, SENTINEL_BYTE, video_nb);
+    sa = xkq_read_video(a, &va, video_a, video_na, &video_copy_a);
+    sb = xkq_read_video(b, &vb, video_b, video_nb, &video_copy_b);
+    if (strcmp(where, "stream-alias-control") == 0 && video_na != 0u) video_a[0] ^= 1u;
+    if (sa != XKQ_OK || sb != XKQ_OK || video_copy_a != video_na || video_copy_b != video_nb ||
+        !s0_video_desc_equal(&va, &vb) || memcmp(video_a, video_b, video_na) != 0) {
+      fail_exit("s0.view-state", "%s: video copy status, descriptor, size, or raw bytes differed", where);
+    }
   }
   s0_read_report(a, ra);
   s0_read_report(b, rb);
@@ -1004,6 +1053,25 @@ static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, con
   for (i = 0u; i < copy_a; i++) {
     if (audio_a[i] != 0u) fail_exit("s0.audio-nonsilent", "%s: silent S0 byte %" PRIu32 " was nonzero", where, i);
   }
+
+  /* Poison caller-owned observation buffers and re-read before the next advance. This detects
+   * accidental aliasing between copied output and retained machine state. */
+  memset(ra, SENTINEL_BYTE, sizeof ra);
+  s0_read_report(a, ra);
+  if (memcmp(ra, rb, sizeof ra) != 0) fail_exit("s0.assertions", "%s: report depended on a caller buffer", where);
+  memset(audio_a, SENTINEL_BYTE, copy_a);
+  if (xkq_read_audio(a, &aa, audio_a, na, &copy_a) != XKQ_OK || copy_a != na || memcmp(audio_a, audio_b, na) != 0) {
+    fail_exit("s0.audio-count", "%s: audio depended on a caller buffer", where);
+  }
+  if (video_a != NULL) {
+    memset(video_a, SENTINEL_BYTE, video_na);
+    if (xkq_read_video(a, &va, video_a, video_na, &video_copy_a) != XKQ_OK || video_copy_a != video_na ||
+        memcmp(video_a, video_b, video_na) != 0) {
+      fail_exit("s0.view-state", "%s: video depended on a caller buffer", where);
+    }
+  }
+  free(video_a);
+  free(video_b);
 }
 
 static void s0_expect_report(const uint8_t report[XKQ_S0_REPORT_BYTES], uint16_t verdict, uint16_t failure_bits,
@@ -1106,6 +1174,8 @@ static void s0_case_refusal(const uint8_t *good, uint32_t good_size, const uint8
   hook_init(&hb, HOOK_COUNTING);
   a = new_s0_loaded(&ha, good, good_size);
   b = new_s0_loaded(&hb, good, good_size);
+  s0_queue_test_pad(a);
+  s0_queue_test_pad(b);
   s0_advance_twins(a, b, 10000u, "before refused reload");
   before = ha;
   st = xkq_load(a, bad, bad_size, SEED, &refusal);
@@ -1115,32 +1185,153 @@ static void s0_case_refusal(const uint8_t *good, uint32_t good_size, const uint8
   }
   if (!hook_same(&before, &ha)) fail_exit("s0.assertions", "%s: rejected content called the allocator", name);
   s0_advance_twins(a, b, 10000u, name);
+  s0_advance_twins(a, b, 90000u, "continuation after refused content");
+  {
+    uint8_t report[XKQ_S0_REPORT_BYTES];
+    s0_read_report(a, report);
+    s0_expect_report(report, 0x600Du, 0u, "continuation after refused content");
+  }
   s0_finish(&a, &ha);
   s0_finish(&b, &hb);
 }
 
-static void s0_case_allocation_create(const uint8_t *good, uint32_t size) {
+static void s0_case_state_change_control(const uint8_t *good, uint32_t good_size, const uint8_t *other,
+                                        uint32_t other_size) {
+  hook ha;
+  hook hb;
+  xkq_machine *a;
+  xkq_machine *b;
+  hook_init(&ha, HOOK_COUNTING);
+  hook_init(&hb, HOOK_COUNTING);
+  a = new_s0_loaded(&ha, good, good_size);
+  b = new_s0_loaded(&hb, good, good_size);
+  s0_queue_test_pad(a);
+  s0_queue_test_pad(b);
+  if (xkq_load(a, other, other_size, SEED, NULL) != XKQ_OK)
+    fail_exit("s0.assertions", "state-change control replacement load failed");
+  s0_advance_twins(a, b, 90000u, "state-change-control");
+  s0_finish(&a, &ha);
+  s0_finish(&b, &hb);
+}
+
+static void s0_case_instance_isolation(const uint8_t *good, uint32_t good_size, const uint8_t *other,
+                                      uint32_t other_size) {
+  hook ha;
+  hook hb;
+  hook hr;
+  xkq_machine *a;
+  xkq_machine *b;
+  xkq_machine *b_reference;
+  xkq_progress p;
+  uint8_t report_a[XKQ_S0_REPORT_BYTES];
+  uint8_t report_b[XKQ_S0_REPORT_BYTES];
+  uint32_t input_a = 0x0A52u;
+  uint32_t input_b = 0x0357u;
+  const uint64_t seed_b = 0xFEDCBA9876543210ull;
+
+  hook_init(&ha, HOOK_COUNTING);
+  hook_init(&hb, HOOK_COUNTING);
+  hook_init(&hr, HOOK_COUNTING);
+  a = new_s0_seed_loaded(&ha, good, good_size, SEED);
+  b = new_s0_seed_loaded(&hb, other, other_size, seed_b);
+  b_reference = new_s0_seed_loaded(&hr, other, other_size, seed_b);
+  if (xkq_set_input(a, 0u, input_a, 47352u) != XKQ_OK ||
+      xkq_set_input(b, 0u, input_b, 52000u) != XKQ_OK ||
+      xkq_set_input(b_reference, 0u, input_b, 52000u) != XKQ_OK) {
+    fail_exit("s0.assertions", "interleaved instances rejected deterministic input");
+  }
+  input_a = 0u;
+  input_b = 0u; /* xkq_set_input stores the values and timestamps, not pointers to caller storage. */
+
+  if (xkq_advance(a, 18001u, &p) != XKQ_OK || p.time_consumed < 18001u) {
+    fail_exit("s0.assertions", "instance A failed its first unequal advance");
+  }
+  s0_advance_twins(b, b_reference, 7001u, "instance B after A advance 1");
+  if (xkq_advance(a, 24003u, &p) != XKQ_OK || p.time_consumed < 24003u) {
+    fail_exit("s0.assertions", "instance A failed its second unequal advance");
+  }
+  s0_advance_twins(b, b_reference, 19003u, "instance B after A advance 2");
+  if (xkq_advance(a, 48000u, &p) != XKQ_OK || p.time_consumed < 48000u) {
+    fail_exit("s0.assertions", "instance A failed its final unequal advance");
+  }
+  s0_advance_twins(b, b_reference, 66000u, "instance B after A advance 3");
+
+  s0_read_report(a, report_a);
+  s0_expect_report(report_a, 0x600Du, 0u, "interleaved instance A");
+  s0_read_report(b, report_b);
+  if (memcmp(report_a, report_b, sizeof report_a) == 0) {
+    fail_exit("s0.assertions", "interleaved instances with distinct content/input reported identical guest state");
+  }
+  s0_finish(&a, &ha);
+  s0_finish(&b, &hb);
+  s0_finish(&b_reference, &hr);
+}
+
+static void s0_case_fresh_repeat_poison(const uint8_t *good, uint32_t size) {
+  static const uint64_t seeds[] = {0x22u, 0x38u, 0x4Au, 0x86u, 0x93u};
+  /* One clock before each seed's first modeled auto-read start (derived independently from
+   * poweron-v1 phase0 and the candidate 224*1364 + 384 schedule). */
+  static const uint64_t input_at[] = {46246u, 51309u, 46621u, 44994u, 47907u};
+  uint32_t n;
+  for (n = 0u; n < (uint32_t)(sizeof seeds / sizeof seeds[0]); n++) {
+    hook hp;
+    hook hr;
+    xkq_machine *poisoned;
+    xkq_machine *reference;
+    uint8_t report[XKQ_S0_REPORT_BYTES];
+    uint32_t input = 0x0A52u;
+    hook_init(&hp, HOOK_COUNTING);
+    hook_init(&hr, HOOK_COUNTING);
+    hp.poison_allocations = 1;
+    hp.poison_byte = (uint8_t)(0x5Au + n * 29u);
+    poisoned = new_s0_seed_loaded(&hp, good, size, seeds[n]);
+    reference = new_s0_seed_loaded(&hr, good, size, seeds[n]);
+    if (xkq_set_input(poisoned, 0u, input, input_at[n]) != XKQ_OK ||
+        xkq_set_input(reference, 0u, input, input_at[n]) != XKQ_OK) {
+      fail_exit("s0.assertions", "fresh repeat seed %" PRIu32 " rejected the input event", n);
+    }
+    input = 0u;
+    s0_advance_twins(poisoned, reference, 90000u, "fresh repeat with poisoned allocation");
+    s0_read_report(poisoned, report);
+    if (report_u16le(report, 1u) != 0x600Du || report_u16le(report, 3u) != 0u) {
+      fail_exit("s0.assertions", "fresh repeat seed=%016" PRIx64 " report=%04" PRIx32 "/%04" PRIx32
+                                " manual=%04" PRIx32 " auto=%04" PRIx32 " ppu=%u flags=%04" PRIx32
+                                " nmi=%04" PRIx32 " irq=%04" PRIx32,
+                seeds[n], report_u16le(report, 1u), report_u16le(report, 3u), report_u16le(report, 5u),
+                report_u16le(report, 7u), report[15], report_u16le(report, 9u), report_u16le(report, 11u),
+                report_u16le(report, 13u));
+    }
+    s0_expect_report(report, 0x600Du, 0u, "fresh repeat with poisoned allocation");
+    s0_finish(&poisoned, &hp);
+    s0_finish(&reference, &hr);
+  }
+}
+
+static void s0_case_allocation_create(const uint8_t *good, uint32_t size, int skip_injection_control) {
   hook ha;
   hook hb;
   hook before;
   xkq_machine *a;
   xkq_machine *b;
   xkq_machine *out = (xkq_machine *)(void *)g_sentinel_object;
+  const char *refusal = (const char *)(const void *)g_sentinel_object;
   xkq_allocator al;
   uint64_t injected;
   xkq_status st;
-  hook_init(&ha, HOOK_COUNTING);
+  hook_init(&ha, skip_injection_control ? HOOK_NEVER_FAIL : HOOK_COUNTING);
   hook_init(&hb, HOOK_COUNTING);
   a = new_s0_loaded(&ha, good, size);
   b = new_s0_loaded(&hb, good, size);
+  s0_queue_test_pad(a);
+  s0_queue_test_pad(b);
   s0_advance_twins(a, b, 10000u, "before injected create failure");
   al = mk_alloc(&ha);
   hook_arm(&ha, 1u);
   before = ha;
   injected = ha.injected;
-  st = xkq_create("s0-ntsc-lorom", &al, &out, NULL);
+  st = xkq_create("s0-ntsc-lorom", &al, &out, &refusal);
   if (st != XKQ_RESOURCE_EXHAUSTED || out != (xkq_machine *)(void *)g_sentinel_object ||
-      ha.injected != injected + 1u || ha.calls != 1u) {
+      refusal != (const char *)(const void *)g_sentinel_object || ha.injected != injected + 1u || ha.calls != 1u) {
     fail_exit("s0.assertions", "create failure injection was vacuous or changed out (status=%s out=%p injected=%" PRIu64 ")",
               xkq_status_name(st), (void *)out, ha.injected - injected);
   }
@@ -1149,30 +1340,39 @@ static void s0_case_allocation_create(const uint8_t *good, uint32_t size) {
     fail_exit("s0.assertions", "failed create changed owned allocation accounting");
   }
   hook_arm(&ha, 0u);
-  s0_advance_twins(a, b, 10000u, "after injected create failure");
+  s0_advance_twins(a, b, 90000u, "after injected create failure");
+  {
+    uint8_t report[XKQ_S0_REPORT_BYTES];
+    s0_read_report(a, report);
+    s0_expect_report(report, 0x600Du, 0u, "after injected create failure");
+  }
   s0_finish(&a, &ha);
   s0_finish(&b, &hb);
 }
 
 static void s0_case_allocation_load(const uint8_t *good, uint32_t good_size, const uint8_t *replacement,
-                                   uint32_t replacement_size) {
+                                   uint32_t replacement_size, int skip_injection_control) {
   hook ha;
   hook hb;
   hook before;
   xkq_machine *a;
   xkq_machine *b;
+  const char *refusal = (const char *)(const void *)g_sentinel_object;
   uint64_t injected;
   xkq_status st;
-  hook_init(&ha, HOOK_COUNTING);
+  hook_init(&ha, skip_injection_control ? HOOK_NEVER_FAIL : HOOK_COUNTING);
   hook_init(&hb, HOOK_COUNTING);
   a = new_s0_loaded(&ha, good, good_size);
   b = new_s0_loaded(&hb, good, good_size);
+  s0_queue_test_pad(a);
+  s0_queue_test_pad(b);
   s0_advance_twins(a, b, 10000u, "before injected load failure");
   hook_arm(&ha, 1u);
   before = ha;
   injected = ha.injected;
-  st = xkq_load(a, replacement, replacement_size, SEED, NULL);
-  if (st != XKQ_RESOURCE_EXHAUSTED || ha.injected != injected + 1u || ha.calls != 1u) {
+  st = xkq_load(a, replacement, replacement_size, SEED, &refusal);
+  if (st != XKQ_RESOURCE_EXHAUSTED || refusal != (const char *)(const void *)g_sentinel_object ||
+      ha.injected != injected + 1u || ha.calls != 1u) {
     fail_exit("s0.assertions", "load failure injection was vacuous or returned %s", xkq_status_name(st));
   }
   if (ha.allocs != before.allocs || ha.frees != before.frees || ha.live_bytes != before.live_bytes ||
@@ -1180,7 +1380,12 @@ static void s0_case_allocation_load(const uint8_t *good, uint32_t good_size, con
     fail_exit("s0.assertions", "failed load changed owned allocation accounting");
   }
   hook_arm(&ha, 0u);
-  s0_advance_twins(a, b, 10000u, "after injected load failure");
+  s0_advance_twins(a, b, 90000u, "after injected load failure");
+  {
+    uint8_t report[XKQ_S0_REPORT_BYTES];
+    s0_read_report(a, report);
+    s0_expect_report(report, 0x600Du, 0u, "after injected load failure");
+  }
   s0_finish(&a, &ha);
   s0_finish(&b, &hb);
 }
@@ -1241,9 +1446,31 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
   else if (strcmp(name, "report-undersized") == 0) s0_case_report_undersized(good, good_size);
   else if (strcmp(name, "report-idempotent") == 0) s0_case_report_idempotent(good, good_size);
   else if (strcmp(name, "copy-immutability") == 0) s0_case_copy_immutability(good, good_size);
-  else if (strcmp(name, "allocation-create") == 0) s0_case_allocation_create(good, good_size);
+  else if (strcmp(name, "allocation-create") == 0) s0_case_allocation_create(good, good_size, 0);
+  else if (strcmp(name, "allocation-create-skipped-control") == 0) s0_case_allocation_create(good, good_size, 1);
   else if (strcmp(name, "allocation-load") == 0 && other != NULL)
-    s0_case_allocation_load(good, good_size, other, other_size);
+    s0_case_allocation_load(good, good_size, other, other_size, 0);
+  else if (strcmp(name, "allocation-load-skipped-control") == 0 && other != NULL)
+    s0_case_allocation_load(good, good_size, other, other_size, 1);
+  else if (strcmp(name, "instance-isolation") == 0 && other != NULL)
+    s0_case_instance_isolation(good, good_size, other, other_size);
+  else if (strcmp(name, "fresh-repeat-poison") == 0)
+    s0_case_fresh_repeat_poison(good, good_size);
+  else if (strcmp(name, "state-change-control") == 0 && other != NULL)
+    s0_case_state_change_control(good, good_size, other, other_size);
+  else if (strcmp(name, "stream-alias-control") == 0) {
+    hook ha;
+    hook hb;
+    xkq_machine *a;
+    xkq_machine *b;
+    hook_init(&ha, HOOK_COUNTING);
+    hook_init(&hb, HOOK_COUNTING);
+    a = new_s0_loaded(&ha, good, good_size);
+    b = new_s0_loaded(&hb, good, good_size);
+    s0_advance_twins(a, b, 110000u, "stream-alias-control");
+    s0_finish(&a, &ha);
+    s0_finish(&b, &hb);
+  }
   else if (strcmp(name, "reload-success") == 0 && other != NULL)
     s0_case_successful_reload(good, good_size, other, other_size);
   else if (strcmp(name, "refusal-copier") == 0 && other != NULL)
@@ -1252,6 +1479,12 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
     s0_case_refusal(good, good_size, other, other_size, "snes.size-not-power-of-two", name);
   else if (strcmp(name, "refusal-region-ambiguous") == 0 && other != NULL)
     s0_case_refusal(good, good_size, other, other_size, "snes.region-ambiguous", name);
+  else if (strcmp(name, "refusal-truncated") == 0 && other != NULL)
+    s0_case_refusal(good, good_size, other, other_size, "snes.size-too-small", name);
+  else if (strcmp(name, "refusal-unsupported-chip") == 0 && other != NULL)
+    s0_case_refusal(good, good_size, other, other_size, "snes.cartridge-unsupported", name);
+  else if (strcmp(name, "refusal-sram") == 0 && other != NULL)
+    s0_case_refusal(good, good_size, other, other_size, "snes.sram-unsupported", name);
   else {
     fprintf(stderr, "unknown or incomplete S0 contract case: %s\n", name != NULL ? name : "(null)");
     return 2;
@@ -1681,7 +1914,7 @@ static int usage(void) {
           "       xkq-contract refusal-twin --content PATH [--diverge-control]\n"
           "       xkq-contract alloc-sweep --content PATH [--hook counting|never-fail|never-free] [--expect-fail TOKEN]\n"
           "       xkq-contract s0-guest --content PATH --expect pass|fail\n"
-          "       xkq-contract s0-case NAME --content PASS.sfc [--other-content PATH]\n"
+          "       xkq-contract s0-case NAME --content PASS.sfc [--other-content PATH] [--expect-fail TOKEN]\n"
           "       xkq-contract case NAME --content PATH\n");
   return 2;
 }
@@ -1721,7 +1954,8 @@ int main(int argc, char **argv) {
       else if (strcmp(v, "never-fail") == 0) mode = HOOK_NEVER_FAIL;
       else if (strcmp(v, "never-free") == 0) mode = HOOK_NEVER_FREE;
       else return usage();
-    } else if (strcmp(argv[a], "--expect-fail") == 0 && a + 1 < argc && strcmp(sub, "alloc-sweep") == 0) {
+    } else if (strcmp(argv[a], "--expect-fail") == 0 && a + 1 < argc &&
+               (strcmp(sub, "alloc-sweep") == 0 || strcmp(sub, "s0-case") == 0)) {
       g_expect_fail = argv[++a];
     } else {
       return usage();

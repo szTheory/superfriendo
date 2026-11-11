@@ -33,6 +33,9 @@ FAIL="$S0_DIR/diag-s0-fail.sfc"
 COPIER="$S0_DIR/diag-s0-copier.sfc"
 NONPOW2="$S0_DIR/diag-s0-nonpow2.sfc"
 AMBIG="$S0_DIR/diag-s0-region-ambiguous.sfc"
+TRUNCATED="$S0_DIR/diag-s0-truncated.sfc"
+UNSUPPORTED_CHIP="$S0_DIR/diag-s0-unsupported-chip.sfc"
+UNSUPPORTED_SRAM="$S0_DIR/diag-s0-unsupported-sram.sfc"
 # Independent candidate times for seed 0123456789abcdef: V-Blank=46969,
 # auto-read start=46969+384, and publication=46969+4608.
 S0_VBLANK_CLOCK=46969
@@ -49,6 +52,14 @@ fi
 [ -x "$REPLAY" ] || { echo "ENV: $REPLAY is missing; run checks/s0-replay.sh first" >&2; exit 2; }
 [ -f "$L0" ] || { echo "ENV: $L0 is missing; run checks/s0-replay.sh first" >&2; exit 2; }
 [ -f "$PASS" ] && [ -f "$FAIL" ] || { echo "ENV: generated S0 guests are missing; run checks/s0-replay.sh first" >&2; exit 2; }
+
+# Derive additional loader refusals from the original source-owned PASS diagnostic. These mutations
+# alter only the generated header bytes used by the loader; no external cartridge content is read.
+dd if="$PASS" of="$TRUNCATED" bs=1 count=128 2>/dev/null || exit 2
+cp "$PASS" "$UNSUPPORTED_CHIP" || exit 2
+printf '\001' | dd of="$UNSUPPORTED_CHIP" bs=1 seek=32726 conv=notrunc 2>/dev/null || exit 2
+cp "$PASS" "$UNSUPPORTED_SRAM" || exit 2
+printf '\001' | dd of="$UNSUPPORTED_SRAM" bs=1 seek=32728 conv=notrunc 2>/dev/null || exit 2
 
 # Build hash-bound recordings from the generated source-owned guests and exercise the installed
 # headless runner. These records are output artifacts, never committed fixtures.
@@ -412,20 +423,43 @@ run_pad_input_controls() {
   echo 'S0-INPUT overshoot at=1365 requested-end=1366 actual-progress-proven=1 events=1'
 }
 
+run_s0_expected_failure() {  # CASE TOKEN [OTHER_CONTENT]
+  local case_name=$1 token=$2 other_content=${3:-} out rc
+  if [ -n "$other_content" ]; then
+    out=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-case "$case_name" --content "$PASS" \
+      --other-content "$other_content" --expect-fail "$token" 2>&1)
+  else
+    out=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-case "$case_name" --content "$PASS" \
+      --expect-fail "$token" 2>&1)
+  fi
+  rc=$?
+  printf '%s\n' "$out"
+  if [ "$rc" != 0 ] || ! printf '%s\n' "$out" | grep -Fq "EXPECTED-FAIL: $token " || \
+     printf '%s\n' "$out" | grep -q '^FAIL-REASON:'; then
+    echo "FAIL-REASON: s0.controls $case_name did not reach expected rejection token=$token"
+    return 1
+  fi
+  printf 'S0-CONTROL %s ok token=%s\n' "$case_name" "$token"
+}
+
 if [ "$CONTROL" = 1 ]; then
   # Establish a non-vacuous positive oracle with real audio/frame observations before mutations.
-  run_headless_frame_intervals || exit 1
-  run_zero_audio_chunk || exit 1
-  run_audio_controls || exit 1
+  run_headless_frame_intervals || exit 2
+  run_zero_audio_chunk || exit 2
+  run_audio_controls || exit 2
+  run_s0_expected_failure stream-alias-control s0.view-state || exit 2
+  run_s0_expected_failure state-change-control s0.assertions "$FAIL" || exit 2
+  run_s0_expected_failure allocation-create-skipped-control s0.assertions || exit 2
+  run_s0_expected_failure allocation-load-skipped-control s0.assertions "$FAIL" || exit 2
   OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-guest --content "$FAIL" --expect pass 2>&1)
   RC=$?
   printf '%s\n' "$OUT"
   if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: s0.assertions '; then
-    echo "FAIL-REASON: s0.assertions impossible PASS expectation was rejected for the failing guest"
+    echo "S0-CONTROL guest-fail-wrong-expectation ok token=s0.assertions"
     exit 1
   fi
   echo "FAIL-REASON: s0.assertions impossible PASS expectation was accepted or failed for the wrong reason"
-  exit 1
+  exit 2
 fi
 
 write_s0_pad_recording "$PASS" headless-pass 90000 "$((S0_AUTO_START - 1))" 0x0a52
@@ -568,14 +602,19 @@ run_s0_case() {
   fi
 }
 
-for CASE_NAME in report-before-load report-size-query report-null-capacity report-undersized report-idempotent copy-immutability allocation-create; do
+for CASE_NAME in report-before-load report-size-query report-null-capacity report-undersized report-idempotent copy-immutability \
+  allocation-create fresh-repeat-poison; do
   run_s0_case "$CASE_NAME" ""
 done
 run_s0_case refusal-copier "$COPIER"
 run_s0_case refusal-nonpow2 "$NONPOW2"
 run_s0_case refusal-region-ambiguous "$AMBIG"
+run_s0_case refusal-truncated "$TRUNCATED"
+run_s0_case refusal-unsupported-chip "$UNSUPPORTED_CHIP"
+run_s0_case refusal-sram "$UNSUPPORTED_SRAM"
+run_s0_case instance-isolation "$FAIL"
 run_s0_case allocation-load "$FAIL"
 run_s0_case reload-success "$FAIL"
 
 ELAPSED_SECONDS=$((SECONDS - START_SECONDS))
-echo "s0-replay: moved-prefix consumer read guest-owned PASS/FAIL and transactional reload reports; L0 smoke remains green elapsed=${ELAPSED_SECONDS}s"
+echo "s0-replay: moved-prefix consumer read guest-owned PASS/FAIL, isolated/repeated S0 state, all refusals and allocator twins; L0 smoke remains green elapsed=${ELAPSED_SECONDS}s"
