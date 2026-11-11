@@ -1,0 +1,10 @@
+{
+  "command": "build/check/work/core-tests-build/tests/core/xkq-core-tests case s0.guest-fail --tap (source snapshot at commit 04d3334)",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - s0.guest-fail\n# FAIL-REASON: coretest.s0.guest-fail line 2794: actual == expected\n",
+  "targetTest": "s0.guest-fail",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "The source-generated guest's LoROM reset vector is 0x8000.",
+  "actual": "The bare core returned undriven open bus at $00:FFFC/$00:FFFD, yielding 0x0000.",
+  "semanticAssessment": "Replayed the committed RED snapshot 04d3334 from a temporary archive after regenerating the source-owned images. The named test executed and failed at its planned reset-vector equality assertion because no validated cartridge view was bound. The full core suite stopped at s0.guest-fail, and the same target was captured with TAP for classification."
+}
