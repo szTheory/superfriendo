@@ -1,0 +1,10 @@
+{
+  "command": "build/check/work/core-tests-build/tests/core/xkq-core-tests case s0.rom-boundaries --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - s0.rom-boundaries\n# FAIL-REASON: coretest.s0.rom-boundaries LoROM 40:0000 expected d3/ff, got 5a/00\n",
+  "targetTest": "s0.rom-boundaries",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "A read from LoROM full-bank window $40:0000 returns byte d3 with driven mask ff.",
+  "actual": "The read returned the previous CPU latch byte 5a with driven mask 00 (undriven open bus).",
+  "semanticAssessment": "The named test executed and failed at its planned lower-window mapping assertion; the fixture byte is at independently set 4 MiB ROM offset 0x200000, which maps to $40:0000 in the supported LoROM geometry. Earlier first-byte, upper-window alias, and last-byte assertions passed."
+}
