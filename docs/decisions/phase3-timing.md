@@ -1,0 +1,151 @@
+# Phase 3 timing candidate: S0 NTSC/LoROM
+
+Status: **engineering candidate, not a qualified hardware profile**  
+Prepared: 2026-11-11  
+Profile: `s0-ntsc-lorom.profile`  
+Owner gate: G4 pending; `owner_confirmed=no`; `profile_scoped_claims=none`
+
+This record freezes deterministic model parameters for the S0 implementation and
+names what the evidence does not establish. It does not add hardware timing
+measurements. The source pass was limited to the timing items needed by the
+candidate; no new recurring runtime allowance or physical-hardware check was
+introduced.
+
+## Source facts and scope
+
+| Primary source / locator | High-level fact used | Limit of the fact |
+|---|---|---|
+| Nintendo, *SNES Development Manual*, Book I, §13.2-13.3, printed pp. 2-13-1–2 ([PDF](https://floating.muncher.se/bot/manual/book1_text.pdf)) | A standard controller has up to 16 automatically read bits; reads are unreliable during the hardware read interval. The text describes about 215 μs from V-Blank/NMI, about 3.4 scanlines, and a start about 18 μs / 48 slow machine cycles after V-Blank begins. | The manual gives approximate and partly differing 580/576-cycle equivalents. It does not define this project's master-clock event priority, snapshot point, input timestamp tie rule, or a cycle-exact interval. |
+| Nintendo, *SNES Development Manual*, Book I, §16.1-16.2, printed p. 2-16-1 ([PDF](https://floating.muncher.se/bot/manual/book1_text.pdf)) | The H/V count timer can generate an interrupt at a vertical or horizontal position, including a position within a scanline. | It does not determine the candidate's comparison edge, tie order, acknowledgement behavior, or a qualified beam phase. |
+| Nintendo, *SNES Development Manual*, Book I, §17.1, printed pp. 2-17-1–2 ([PDF](https://floating.muncher.se/bot/manual/book1_text.pdf)) | General DMA transfers between the A and B buses; channels are considered in ascending channel order; the CPU is suspended during DMA. | This is not a full cycle-level DMA schedule. Phase 3's byte accounting remains the inherited model rule in ADR 0003. |
+| Reused from `03-RESEARCH.md`, Pattern 3: Nintendo manual §7.3.2.1, printed p. 3-7-11 ([PDF](https://floating.muncher.se/bot/manual/book1_text.pdf)) | The manual describes BRR source data sampled at 32 kHz. | This is source-data sampling, not proof of the SNES DSP's physical output clock or its relationship to the SMP/master clocks. |
+
+The existing ADR 0003 retains the 8-master-clock DMA byte unit, access effect at
+`t_eff = start + cost`, named synchronization points and NMI-over-IRQ sampling
+priority. Those remain project model contracts, not hardware measurements.
+
+## Candidate constants and hand calculations
+
+All values in this table are explicitly **MODEL ASSUMPTIONS** unless marked as
+an inherited project rule above. The initial accepted target selects NTSC,
+non-interlace and 224 visible lines; it does not confirm these numeric clocks.
+
+| Parameter | Candidate | Units / derivation | Evidence status |
+|---|---:|---|---|
+| Scanline width | 1364 | master-clock ticks; 341 candidate PPU dots × 4 ticks/dot | MODEL ASSUMPTION, chosen to keep the existing power-on phase domain coherent |
+| Field length | 262 | lines, numbered 0–261 | MODEL ASSUMPTION; no short-line or alternating-field behavior in this candidate |
+| Visible area | 224 | lines 0–223, 256 pixels each | Initial target plus candidate coordinate convention |
+| V-Blank start | line 224, horizontal tick 0 | first line after the 224 visible lines | MODEL ASSUMPTION |
+| V-Blank end / beam wrap | line 0, horizontal tick 0 after line 261 | C3 frame boundary is this wrap | MODEL ASSUMPTION, to be checked by the original diagnostic |
+| Master clocks per nominal field | 357,368 | 1364 × 262 = 357,368 | Hand calculation; also equals the existing `poweron-v1` phase modulus, without changing that stream |
+| Candidate slow CPU cycle | 8 master clocks | inherited ADR 0003 slow-access accounting | Project rule; not a new hardware claim |
+| Auto-read start | V-Blank + 384 master clocks | 48 slow cycles × 8 clocks/cycle | Conversion of the manual's approximate 18 μs / 48-cycle start into the project clock; MODEL ASSUMPTION |
+| Auto-read result available | V-Blank + 4608 master clocks | 576 slow cycles × 8 clocks/cycle; 4608 / 1364 = 3.378 scanlines | Selects the manual's 576-cycle approximation, not the competing 580 figure; MODEL ASSUMPTION |
+| Auto-read busy interval | `[VBlank+384, VBlank+4608)` | 4224 master clocks; result registers update at the end | MODEL ASSUMPTION for interval and publication point |
+| Master oscillator | 21,477,272 / 1 Hz | explicit candidate conversion base | MODEL ASSUMPTION; not established by the cited manual sections |
+| SMP oscillator | 1,024,000 / 1 Hz | explicit candidate conversion base | MODEL ASSUMPTION; not established by the cited manual sections |
+| DSP output rate | 32,000 / 1 samples/s | selected from the manual's nominal BRR source rate, with the distinction above | MODEL ASSUMPTION for output rate |
+| SMP/master ratio | 128,000 / 2,684,659 SMP ticks/master tick | reduce 1,024,000 / 21,477,272 by 8 | Hand calculation from the two assumed oscillator values |
+| DSP/SMP ratio | 1 / 32 output samples/SMP tick | 32,000 / 1,024,000, both candidate rates | Hand calculation; MODEL ASSUMPTION |
+| Silent samples/master tick | 4,000 / 2,684,659 | reduce 32,000 / 21,477,272 by 8 | Hand calculation; not an audio-quality or hardware-rate claim |
+
+Independent arithmetic for sample counts uses cumulative integer division, never
+a rounded per-frame constant:
+
+```text
+samples_at(t) = floor((t - sample_epoch) * 4000 / 2684659)
+frame_samples = samples_at(frame_end) - samples_at(previous_frame_end)
+```
+
+For the nominal 357,368-clock field and initial remainder 0:
+`357368 * 4000 = 1,429,472,000`; division by `2,684,659` gives 532
+samples with remainder 1,233,412. At two nominal fields, cumulative samples are
+1,064 with remainder 2,466,824. This hand calculation is an arithmetic oracle
+for the model, not evidence that a console emits those samples at those times.
+
+## Event and boundary candidate
+
+### Beam geometry and C3
+
+The candidate beam has lines 0–261 and horizontal master-clock positions 0–1363.
+A candidate dot is four master clocks. Lines 0–223 are visible; line 224 starts
+V-Blank. The first field boundary is line 261 wrapping to line 0 at horizontal
+position 0. Output-frame accounting begins and ends at this wrap, independently
+of guest execution. A V-Blank start may set status and request NMI, but does not
+itself close an output frame.
+
+There is no short line, interlace, alternating field length, or skipped clock in
+the candidate. These are explicitly **not modeled**, rather than asserted absent
+from hardware. A deterministic original diagnostic must distinguish a V-Blank
+transition from the following beam wrap, show no frame close at V-Blank, and show
+exactly one close at wrap. This tests the selected model boundary; it cannot
+establish console behavior.
+
+### C4 input timestamps and ordering
+
+Input events are absolute unsigned master-clock timestamps. Queue order is
+`(timestamp, insertion_sequence)`; equal timestamps preserve insertion order.
+At timestamp `t`, apply every queued input event with `at <= t` before settling
+beam/device events or taking an input capture. Thus an event exactly at the
+candidate auto-read start is visible to that capture; an event one tick later is
+not. The standard-pad auto-read snapshots all 16 bits atomically at its start,
+keeps the previous published result during the busy interval, and publishes the
+snapshot at `V-Blank + 4608`. This atomic snapshot is a MODEL ASSUMPTION; the
+manual's approximate busy period does not specify per-bit capture timing.
+
+For a CPU bus access, settle due events at `t_eff = start + cost`, then perform
+the access effect. If a queued host-input event and an observation/capture share
+a timestamp, host input is applied first. A register read observes flags after
+all due events at that timestamp and clears its acknowledgement flag only after
+producing the read value. Writes take effect after due events at the same
+`t_eff`. These choices extend ADR 0003's end-of-access effect rule and are
+falsifiable with before/tie/after original diagnostic cases.
+
+### Interrupts and DMA
+
+- V-Blank start at line 224/horizontal 0 sets the candidate blank flag. If the
+  NMI enable bit is set at that edge, queue one NMI assertion; enabling NMI later
+  while the flag is already set does not synthesize a new edge. Reading `$4210`
+  returns the current flag and then clears it. This acknowledgement detail is a
+  MODEL ASSUMPTION pending the diagnostic.
+- A programmed V/H timer match queues one IRQ assertion at the candidate beam
+  coordinate. Reading `$4211` returns the current IRQ flag and then clears it.
+  A later matching event can set it again. Same-time NMI and IRQ are both
+  timestamped; the inherited scheduler model gives NMI priority at instruction
+  sampling. Exact compare and acknowledge behavior remains a MODEL ASSUMPTION.
+- `$420B` arms general DMA for the next access boundary. Active channels transfer
+  in ascending channel order; each byte costs the inherited 8 master clocks,
+  events are settled between byte units, and CPU work resumes after the final
+  byte. No separate start/finish penalty is modeled. A zero count is interpreted
+  as 65,536 bytes in this candidate. These extension details are model rules,
+  not hardware timing assertions.
+
+### Phase and memory tags
+
+`poweron-v1` remains byte-for-byte unchanged. Its existing seeded `phase0` is
+mapped to the candidate beam at machine clock zero:
+`line = phase0 / 1364`, `horizontal = phase0 % 1364`, where
+`phase0 = word(seed, tag=3, word=0) mod 357368`. This is the existing model
+phase, not a measured reset alignment. The new audio accumulator is independent:
+`sample_epoch_master_clock=0`, initial remainder `0`; it does not consume or
+rewrite the `poweron-v1` phase stream. Reserved region tags for future S0 memory
+remain `vram=5`, `oam=6`, `cgram=7`, `aram=8`, `dsp=9`,
+`smp_dsp_phase=10`; no tag stream or prior golden changes in this plan.
+
+## Falsifiable original diagnostics
+
+| Candidate | Diagnostic that can falsify the implementation rule | Expected result under this model |
+|---|---|---|
+| C3 frame close | Advance across line 224, then across line 261→0; inspect frame count and elapsed clocks | V-Blank alone does not close a frame; wrap closes exactly one |
+| C4 exact tie | Queue different pad values at poll-start−1, poll-start and poll-start+1; preserve two events at the same timestamp | The tie's final insertion-ordered value is captured; +1 is not; publication occurs at busy-end |
+| Effect/event order | Place a PPU/status event at `t_eff−1`, `t_eff`, and `t_eff+1`; read at the same effect time | Due event at `t_eff` is visible before read; the next tick is not |
+| NMI/IRQ acknowledgement | Read status before, at, and after event; enable NMI before/after edge; overlap IRQ and NMI | Read returns the set value then clears; only pre-enabled NMI produces the edge; NMI wins simultaneous sample |
+| DMA accounting | Transfer 1, 2, and 257 bytes while checking master time and guest progress | Exactly 8 clocks/byte, ordered channels, due events serviced between bytes, CPU held until completion |
+| SMP/DSP rational count | Compare independent wide-integer `floor(t*4000/2684659)` against whole and split advances around quotient boundaries | Same cumulative count and same frame deltas for every chunking; no rounded per-frame drift |
+| Beam/audio phase | Use fixed seeds whose phase words land at first and last beam positions; start sample accumulator at epoch 0 | Beam mapping follows tag 3; audio phase remains independent and its first partial frame is reproducible |
+
+These diagnostics establish named model semantics and reproducible arithmetic.
+They do not establish physical hardware timing. C3/C4/ratio/phase evidence will
+remain individually marked `candidate` until their later profile-scoped tests
+record actual outcomes. `--ready` must not pass before those tests provide refs;
+only a later exact owner record can satisfy `--confirmed`.
