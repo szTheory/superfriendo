@@ -2949,7 +2949,7 @@ static void case_s0_view_state(void) {
   xkq_core_sys_init(&a->state);
   CHECK(a->state.snes_enabled == 0u && a->rom.bytes == image);
   r = xkq_core_bus_peek(&a->state, 0x008000u);
-  CHECK(XKQ_BUS_DRIVEN(r) == 0u && (r & XKQ_BUS_NOMEM) != 0u);
+  CHECK(XKQ_BUS_BYTE(r) == 0u && XKQ_BUS_DRIVEN(r) == 0u && XKQ_BUS_SRC(r) == XKQ_SRC_CPU);
   free(bare);
   free(b);
   free(a);

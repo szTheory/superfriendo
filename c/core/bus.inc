@@ -99,7 +99,8 @@ static uint32_t bus_snes_rom_offset(const xkq_core_sys *s, uint32_t addr24) {
   uint32_t bank = (addr24 >> 16) & 0xFFu;
   uint32_t off = addr24 & 0xFFFFu;
   uint32_t index;
-  if (s->snes_enabled == 0u || bank == 0x7Eu || bank == 0x7Fu || off < 0x8000u) return 0xFFFFFFFFu;
+  if (s->snes_enabled == 0u || bank == 0x7Eu || bank == 0x7Fu) return 0xFFFFFFFFu;
+  if (off < 0x8000u && !((bank >= 0x40u && bank <= 0x7Du) || bank >= 0xC0u)) return 0xFFFFFFFFu;
   view = bus_snes_rom_view(s);
   if (view->bytes == (const uint8_t *)0 || view->byte_count < XKQ_SNES_ROM_MIN_BYTES ||
       view->byte_count > XKQ_SNES_ROM_MAX_BYTES || (view->byte_count & (view->byte_count - 1u)) != 0u)
