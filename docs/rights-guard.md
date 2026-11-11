@@ -28,13 +28,17 @@ Symbolic links are skipped, never followed out of the tree.
 `--history` adds every blob from `git rev-list --objects --all` that is not already
 in the index. The same detectors run on it and the finding is reported as
 `rights.history` with the blob id, the path it had and the token the blob would have
-carried. Two exact historical false positives are dispositioned: blobs
+carried. Four exact historical false positives are dispositioned: blobs
 `458560d4f75f109cea828b4da62c4bd45402c2c0` at `checks/s0-profile.sh:39` and
 `2a455ed7b769b77af7a631fb95cad9ecf13484ca` at `checks/s0-profile.sh:40` assign the
 static `s0.profile.missing-field` refusal id to an awk-local variable named `token`.
-They contain no credential. The live checker now calls that local `reason`; the history
-filter matches only each exact blob, path, line and `assign` pattern. It does not exempt
-the file, other findings in those blobs, or any newer blob. `rights-detectors` commits a
+They contain no credential. The `checks/s0-replay.sh` blobs `820052d0db9d9ca2122ef3b2d17f3e6c829626fa`
+at line 222 and `f32e65cf9e9dfd0979f72fb2d81ea953d6580373` at line 233 assign a
+fixed audio refusal label to a local named `token`. The history filter matches each
+exact blob, path, line and `assign` pattern, and compares the full historical source
+line to the reviewed literal before dispositioning it. The live checkers now call
+refusal values `reason`. No file, other finding, or newer blob is exempted.
+`rights-detectors` commits a
 new secret-shaped assignment at the same path, removes it from the worktree, and proves
 that the new history blob still fails. Controls build their repositories in temporary
 directories at run time, so no

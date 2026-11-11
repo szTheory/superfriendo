@@ -364,7 +364,7 @@ run_dma_controls() {
     echo 'FAIL-REASON: s0.assertions DMA count control did not reject the guest at runtime'
     return 1
   fi
-  echo 'S0-CONTROL dma-count ok wrong-expected-count=63 guest-fail=1 token=s0.assertions'
+  echo 'S0-CONTROL dma-count ok wrong-expected-count=63 guest-fail=1 reason=s0.assertions'
 }
 
 run_pad_capture_case() {  # NAME STEM AT STATE VERDICT FAILURES MANUAL AUTO EVENTS
@@ -446,23 +446,23 @@ run_pad_input_controls() {
   echo 'S0-INPUT overshoot at=1365 requested-end=1366 actual-progress-proven=1 events=1'
 }
 
-run_s0_expected_failure() {  # CASE TOKEN [OTHER_CONTENT]
-  local case_name=$1 token=$2 other_content=${3:-} out rc
+run_s0_expected_failure() {  # CASE REASON [OTHER_CONTENT]
+  local case_name=$1 reason=$2 other_content=${3:-} out rc
   if [ -n "$other_content" ]; then
     out=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-case "$case_name" --content "$PASS" \
-      --other-content "$other_content" --expect-fail "$token" 2>&1)
+      --other-content "$other_content" --expect-fail "$reason" 2>&1)
   else
     out=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-case "$case_name" --content "$PASS" \
-      --expect-fail "$token" 2>&1)
+      --expect-fail "$reason" 2>&1)
   fi
   rc=$?
   printf '%s\n' "$out"
-  if [ "$rc" != 0 ] || ! printf '%s\n' "$out" | grep -Fq "EXPECTED-FAIL: $token " || \
+  if [ "$rc" != 0 ] || ! printf '%s\n' "$out" | grep -Fq "EXPECTED-FAIL: $reason " || \
      printf '%s\n' "$out" | grep -q '^FAIL-REASON:'; then
-    echo "FAIL-REASON: s0.controls $case_name did not reach expected rejection token=$token"
+    echo "FAIL-REASON: s0.controls $case_name did not reach expected rejection reason=$reason"
     return 1
   fi
-  printf 'S0-CONTROL %s ok token=%s\n' "$case_name" "$token"
+  printf 'S0-CONTROL %s ok reason=%s\n' "$case_name" "$reason"
 }
 
 if [ "$CONTROL" = 1 ]; then
@@ -478,7 +478,7 @@ if [ "$CONTROL" = 1 ]; then
   RC=$?
   printf '%s\n' "$OUT"
   if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: s0.assertions '; then
-    echo "S0-CONTROL guest-fail-wrong-expectation ok token=s0.assertions"
+    echo "S0-CONTROL guest-fail-wrong-expectation ok reason=s0.assertions"
     exit 1
   fi
   echo "FAIL-REASON: s0.assertions impossible PASS expectation was accepted or failed for the wrong reason"
@@ -500,23 +500,23 @@ run_wrong_video_glyph_control || exit 1
 run_dma_controls || exit 1
 run_pad_input_controls || exit 1
 
-run_refusal_control() {  # run_refusal_control NAME TOKEN RECORDING EXPECTATION_PATH_OR_DASH
-  local name=$1 token=$2 recording=$3 expectation=$4 out rc
+run_refusal_control() {  # run_refusal_control NAME REASON RECORDING EXPECTATION_PATH_OR_DASH
+  local name=$1 reason=$2 recording=$3 expectation=$4 out rc
   if [ "$expectation" = "-" ]; then
     out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$recording" \
-      --profile s0-ntsc-lorom --expect-refusal "$token" 2>&1)
+      --profile s0-ntsc-lorom --expect-refusal "$reason" 2>&1)
   else
     out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$recording" \
-      --profile s0-ntsc-lorom --expect "$expectation" --expect-refusal "$token" 2>&1)
+      --profile s0-ntsc-lorom --expect "$expectation" --expect-refusal "$reason" 2>&1)
   fi
   rc=$?
   printf '%s\n' "$out"
-  if [ "$rc" != 0 ] || ! printf '%s\n' "$out" | grep -Fqx "REFUSED: $token" || \
+  if [ "$rc" != 0 ] || ! printf '%s\n' "$out" | grep -Fqx "REFUSED: $reason" || \
      printf '%s\n' "$out" | grep -q '^digest\.'; then
-    echo "FAIL-REASON: s0.controls $name expected refusal=$token exit=0"
+    echo "FAIL-REASON: s0.controls $name expected refusal=$reason exit=0"
     return 1
   fi
-  printf 'S0-CONTROL %s ok refusal=%s\n' "$name" "$token"
+  printf 'S0-CONTROL %s ok refusal=%s\n' "$name" "$reason"
 }
 
 run_assertion_control() {  # run_assertion_control NAME EXPECTATION FAILED_ASSERTION
