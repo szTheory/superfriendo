@@ -36,9 +36,9 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 
 - [x] **COR-01**: The machine core performs no file, clock, device, thread or global-state access; the host supplies content, input and storage, and consumes video, audio and results
 - [x] **COR-02**: Two independent machine instances can run in the same process without sharing mutable state, demonstrated by a test
-- [ ] **COR-03**: Given the same profile, content and input recording, two fresh runs produce identical machine progress, raw video and raw audio
+- [x] **COR-03**: Given the same profile, content and input recording, two fresh runs produce identical machine progress, raw video and raw audio
 - [x] **COR-04**: Power-on RAM and phase state come from a seeded pattern recorded in every run, with no host entropy or wall-clock input
-- [ ] **COR-05**: Each emitted frame is self-describing (dimensions, field/region, master clocks consumed) and no fixed frame-length constant is assumed
+- [x] **COR-05**: Each emitted frame is self-describing (dimensions, field/region, master clocks consumed) and no fixed frame-length constant is assumed
 - [x] **COR-06**: Memory reads expose a value and driven-bit mask so open-bus behavior has an explicit owner; PPU1/PPU2/CPU latches are separate
 - [x] **COR-07**: A scheduler decision record (ADR) exists before PPU/DMA work, defining per-access cost, catch-up points, and a test-only stepping mode of the same core as a reference (not a second core)
 - [ ] **COR-08**: Core API ownership, failure behavior and lifecycle order are documented and tested, including small/null output buffers and failed load preserving the active session
@@ -163,9 +163,9 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | PRF-05 | Phase 3 | Pending (gate G4) |
 | COR-01 | Phase 1 | Complete |
 | COR-02 | Phase 3 | Complete |
-| COR-03 | Phase 3 | Pending |
+| COR-03 | Phase 3 | Complete |
 | COR-04 | Phase 2 | Complete |
-| COR-05 | Phase 3 | Pending |
+| COR-05 | Phase 3 | Complete |
 | COR-06 | Phase 2 | Complete |
 | COR-07 | Phase 2 | Complete |
 | COR-08 | Phase 4 | Pending |
