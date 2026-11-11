@@ -3022,6 +3022,43 @@ static xkq_core_snes *s0_new_program(uint64_t seed, uint8_t opcode, uint8_t oper
   return snes;
 }
 
+/* A source-authored LoROM program configures mode-1 DMA from WRAM into two VRAM words. */
+static xkq_core_snes *s0_new_dma_guest(uint64_t seed, uint8_t **image_out) {
+  static const uint8_t program[] = {
+      0x78u,                         /* SEI */
+      0xD8u,                         /* CLD */
+      0xA2u, 0xFFu, 0x9Au,           /* LDX #$FF; TXS */
+      0xA9u, 0x80u, 0x8Du, 0x15u, 0x21u, /* VMAIN: increment after $2119 */
+      0xA9u, 0x00u, 0x8Du, 0x16u, 0x21u, /* VMADDL */
+      0xA9u, 0x00u, 0x8Du, 0x17u, 0x21u, /* VMADDH */
+      0xA9u, 0x01u, 0x8Du, 0x00u, 0x43u, /* channel 0: mode 1, A to B */
+      0xA9u, 0x18u, 0x8Du, 0x01u, 0x43u, /* BBAD: $2118/$2119 */
+      0xA9u, 0x00u, 0x8Du, 0x02u, 0x43u, /* A1T low */
+      0xA9u, 0x02u, 0x8Du, 0x03u, 0x43u, /* A1T high: $0200 */
+      0xA9u, 0x7Eu, 0x8Du, 0x04u, 0x43u, /* A1B: WRAM bank */
+      0xA9u, 0x04u, 0x8Du, 0x05u, 0x43u, /* four bytes */
+      0xA9u, 0x00u, 0x8Du, 0x06u, 0x43u,
+      0xA9u, 0x01u, 0x8Du, 0x0Bu, 0x42u, /* start channel 0 */
+      0xA9u, 0xD7u, 0x8Du, 0x20u, 0x1Fu, /* CPU resumes and writes completion marker */
+      0xDBu                          /* STP */
+  };
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
+  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  const char *refusal;
+  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
+  memcpy(image, program, sizeof(program));
+  /* Preserve the loader's complement contract after replacing the reset program. */
+  image[0x7FDCu] = 0x34u;
+  image[0x7FDDu] = 0x12u;
+  image[0x7FDEu] = 0xCBu;
+  image[0x7FDFu] = 0xEDu;
+  refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+  if (refusal != (const char *)0) case_failf("DMA guest image refused: %s", refusal);
+  *image_out = image;
+  return snes;
+}
+
 /* Candidate beam event clock derived independently from the stored power-on phase. */
 static uint64_t s0_line_event_clock(const xkq_core_sys *s, uint32_t line) {
   uint32_t start_line = (uint32_t)(s->phase0 / XKQ_SNES_LINE_CLOCKS);
@@ -3553,6 +3590,28 @@ static void case_s0_status_peek(void) {
 }
 
 /* The output frame closes at the first beam wrap, independently of a guest-written verdict. */
+static void case_s0_dma_transfer(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_dma_guest(0x0123456789ABCDEFULL, &image);
+  xkq_core_sys *s = &snes->state;
+  const uint8_t expected[4] = {0xA5u, 0x5Au, 0x3Cu, 0xC3u};
+  s->wram[0x0200u] = expected[0];
+  s->wram[0x0201u] = expected[1];
+  s->wram[0x0202u] = expected[2];
+  s->wram[0x0203u] = expected[3];
+  if (xkq_core_sys_run(s, 48000u) != XKQ_RUN_TARGET || s->fault != XKQ_FAULT_NONE)
+    case_failf("DMA guest run failed fault=%u clock=%llu pc=%04x", (unsigned)s->fault,
+               (unsigned long long)s->clock, (unsigned)s->pc);
+  if (memcmp(s->snes_vram, expected, sizeof(expected)) != 0)
+    case_failf("guest mode-1 DMA expected VRAM A5 5A 3C C3, got %02x %02x %02x %02x",
+               (unsigned)s->snes_vram[0], (unsigned)s->snes_vram[1],
+               (unsigned)s->snes_vram[2], (unsigned)s->snes_vram[3]);
+  CHECK(s->wram[0x1F20u] == 0xD7u);
+  printf("S0-DMA guest=mode1 channel=0 bytes=4 vram=4 expected=independent cpu-resumed=1\n");
+  free(snes);
+  free(image);
+}
+
 static void case_s0_frame_boundary(void) {
   uint32_t image_bytes = 0u;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
@@ -3931,6 +3990,7 @@ static const case_entry g_cases[] = {
     {"s0.frame-guest-modes", case_s0_frame_guest_modes},
     {"s0.timeline-overflow", case_s0_timeline_overflow},
     {"s0.status-peek", case_s0_status_peek},
+    {"s0.dma-transfer", case_s0_dma_transfer},
     {"s0.ppu-glyph", case_s0_ppu_glyph},
     {"s0.ppu-bounds", case_s0_ppu_bounds},
     {"s0.ppu-increments", case_s0_ppu_increments},

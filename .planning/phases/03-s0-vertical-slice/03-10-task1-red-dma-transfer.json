@@ -1,0 +1,10 @@
+{
+  "command": "CHECK_OUT=build/check/work ASAN_OPTIONS=abort_on_error=1 build/check/work/core-tests-build/tests/core/xkq-core-tests case s0.dma-transfer --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - s0.dma-transfer\n# FAIL-REASON: coretest.s0-dma-transfer guest mode-1 DMA expected VRAM A5 5A 3C C3, got 00 00 00 00\n",
+  "targetTest": "s0.dma-transfer",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "The source-authored mode-1 DMA guest copies four WRAM bytes into VRAM, then resumes CPU code to write the completion marker.",
+  "actual": "The guest ran without a core fault, but all four destination VRAM bytes remained 00 because DMA is not implemented.",
+  "semanticAssessment": "Valid behavioral RED: the named TAP target executed the original LoROM guest and failed exactly at the planned VRAM transfer assertion. Image loading, test discovery, compilation, and guest execution succeeded; the failure is missing DMA behavior, not a setup or fixture failure."
+}
