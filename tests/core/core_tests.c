@@ -4260,6 +4260,30 @@ static void case_s0_frame_duration(void) {
   free(image);
 }
 
+/* Independent integer model for the candidate master-clock/sample ratio in D-01. */
+static uint64_t s0_audio_reference_total(uint64_t master_clock) {
+  const uint64_t test_denominator = 2684659u;
+  const uint64_t test_numerator = 4000u;
+  uint64_t quotient = master_clock / test_denominator;
+  uint64_t remainder = master_clock % test_denominator;
+  return quotient * test_numerator + (remainder * test_numerator) / test_denominator;
+}
+
+static void case_s0_audio_count(void) {
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  const uint64_t endpoint = 50000u;
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  s->halt = XKQ_HALT_STP;
+  CHECK(xkq_core_sys_run(s, endpoint) == XKQ_RUN_TARGET);
+  CHECK(s->clock == endpoint);
+  CHECK(s->snes_audio_samples_total == s0_audio_reference_total(endpoint));
+  CHECK(s->snes_audio_clock == endpoint);
+  free(snes);
+  free(image);
+}
+
 static void case_s0_frame_guest_modes(void) {
   static const uint8_t opcodes[3] = {0x80u, 0xCBu, 0xDBu}; /* BRA -2, WAI, STP */
   static const uint8_t operands[3] = {0xFEu, 0u, 0u};
@@ -4474,6 +4498,7 @@ static const case_entry g_cases[] = {
     {"sched.poll-sample", case_sched_poll_sample},
     {"s0.guest-fail", case_s0_guest_fail},
     {"s0.guest-pass", case_s0_guest_pass},
+    {"s0.audio-count", case_s0_audio_count},
     {"s0.interrupt-events", case_s0_interrupt_events},
     {"s0.interrupt-ties", case_s0_interrupt_ties},
     {"s0.pad-auto", case_s0_pad_auto},

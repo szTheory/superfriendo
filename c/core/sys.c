@@ -158,6 +158,13 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_dma_last_start = 0u;
   s->snes_dma_last_end = 0u;
   s->snes_dma_bytes_total = 0u;
+  s->snes_audio_epoch = 0u;
+  s->snes_audio_clock = 0u;
+  s->snes_audio_samples_total = 0u;
+  s->snes_audio_frame_origin_total = 0u;
+  s->snes_audio_frame_samples = 0u;
+  s->snes_audio_remainder = 0u;
+  s->snes_audio_reserved = 0u;
 }
 
 uint32_t xkq_core_debug_set_flat(xkq_core_sys *s, uint32_t tail_bytes) {
@@ -311,6 +318,13 @@ static void snes_init_beam(xkq_core_sys *s) {
   s->snes_frame_clock = 0u;
   s->snes_frame_time = 0u;
   s->snes_frame_id = 0u;
+  s->snes_audio_epoch = 0u;
+  s->snes_audio_clock = 0u;
+  s->snes_audio_samples_total = 0u;
+  s->snes_audio_frame_origin_total = 0u;
+  s->snes_audio_frame_samples = 0u;
+  s->snes_audio_remainder = 0u;
+  s->snes_audio_reserved = 0u;
   s->snes_vblank = s->snes_line >= 224u ? 1u : 0u;
   s->snes_field = 0u;
   s->snes_region = XKQ_SNES_REGION_NTSC;
@@ -835,6 +849,13 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put64(dst, at, s->snes_dma_last_start);
   at = sched_put64(dst, at, s->snes_dma_last_end);
   at = sched_put64(dst, at, s->snes_dma_bytes_total);
+  at = sched_put64(dst, at, s->snes_audio_epoch);
+  at = sched_put64(dst, at, s->snes_audio_clock);
+  at = sched_put64(dst, at, s->snes_audio_samples_total);
+  at = sched_put64(dst, at, s->snes_audio_frame_origin_total);
+  at = sched_put64(dst, at, s->snes_audio_frame_samples);
+  at = sched_put32(dst, at, s->snes_audio_remainder);
+  at = sched_put32(dst, at, s->snes_audio_reserved);
   return at;
 }
 
