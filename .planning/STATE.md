@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: S0 Vertical Slice
-current_plan: 9
+current_plan: 10
 status: executing
-stopped_at: Completed 03-08-PLAN.md
-last_updated: "2026-11-11T11:22:41.599Z"
+stopped_at: Completed 03-09-PLAN.md
+last_updated: "2026-11-11T12:49:15.277Z"
 last_activity: 2026-11-10
 last_activity_desc: Phase 03 execution started
-state_head: 9651eb4e4642d624e923152c8a00c0942cf71929
+state_head: 52149921751a8e14679ebe1a9aa50f5dffe78bd3
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 48
-  completed_plans: 41
+  completed_plans: 42
   percent: 29
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 03 (S0 Vertical Slice) — EXECUTING
-Current Plan: 9
+Current Plan: 10
 Total Plans in Phase: 15
 Status: Ready to execute
 Last activity: 2026-11-10 — Phase 03 execution started
@@ -73,6 +73,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P06 | 63min | 2 tasks | 17 files |
 | Phase 03 P07 | 40m | 2 tasks | 14 files |
 | Phase 03 P08 | 65min | 2 tasks | 18 files |
+| Phase 03 P09 | 74min | 2 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -120,6 +121,9 @@ Recent decisions affecting current work:
 - [Phase 03]: For a same-time candidate interrupt tie, the scheduler delivers NMI before IRQ; the original guest verifies the handler sequence.
 - [Phase 03]: Late enabling does not synthesize an interrupt edge in either the pending/unread or already-acknowledged status state, including repeated enable writes; this remains a model expectation.
 - [Phase 03]: After fixture, program-semantics or runtime changes, pass the fresh unmutated suite and unchanged none control before recalculating mutant expectations; count only assertion-attributed deltas.
+- [Phase 03]: Restrict the PPU to zero-scroll mode-0 BG1 with explicit unsupported modes and remapping.
+- [Phase 03]: Use VMAIN=$80 for contiguous uploads: selector 0 increments by one word; bit 7 selects the high data port for increments.
+- [Phase 03]: Keep PPU zero model defaults additive and separate from unchanged poweron-v1 seed streams.
 
 ### Pending Todos
 
@@ -160,6 +164,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-11T11:22:41.321Z
-Stopped at: Completed 03-08-PLAN.md
+Last session: 2026-11-11T12:49:15.143Z
+Stopped at: Completed 03-09-PLAN.md
 Resume file: None
