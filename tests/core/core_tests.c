@@ -3188,6 +3188,62 @@ static void case_s0_ppu_glyph(void) {
   free(image);
 }
 
+static void case_s0_ppu_bounds(void) {
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint8_t *before = (uint8_t *)malloc(sizeof(*s));
+  uint32_t peek;
+  uint32_t read;
+  CHECK(before != NULL);
+  s->halt = XKQ_HALT_STP;
+  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0xFFu);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0xA5u);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, 0x5Au);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_CPUINT, 0xC3u);
+
+  /* Last word's high byte wraps to word zero, while the port remains bounded. */
+  xkq_core_bus_write(s, 0x002115u, 0x81u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002116u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002117u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002119u, 0x5Au, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002119u, 0xA5u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002116u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002117u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  memcpy(before, s, sizeof(*s));
+  peek = xkq_core_bus_peek(s, 0x00213Au);
+  CHECK(memcmp(before, s, sizeof(*s)) == 0);
+  if (XKQ_BUS_DRIVEN(peek) != 0xFFu || XKQ_BUS_BYTE(peek) != 0x5Au)
+    case_failf("pure VRAM peek at word 7fff expected driven=ff byte=5a, got driven=%02x byte=%02x",
+               (unsigned)XKQ_BUS_DRIVEN(peek), (unsigned)XKQ_BUS_BYTE(peek));
+  read = rd(s, 0x00213Au, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_DRIVEN(read) == 0xFFu && XKQ_BUS_BYTE(read) == 0x5Au);
+  read = rd(s, 0x00213Au, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_DRIVEN(read) == 0xFFu && XKQ_BUS_BYTE(read) == 0xA5u);
+  CHECK(s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
+
+  /* CGRAM high bytes expose seven bits; reading high wraps the eight-bit color index. */
+  xkq_core_bus_write(s, 0x002121u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002122u, 0xABu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002122u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002121u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  memcpy(before, s, sizeof(*s));
+  peek = xkq_core_bus_peek(s, 0x00213Bu);
+  CHECK(memcmp(before, s, sizeof(*s)) == 0);
+  CHECK(XKQ_BUS_DRIVEN(peek) == 0xFFu && XKQ_BUS_BYTE(peek) == 0xABu);
+  read = rd(s, 0x00213Bu, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_DRIVEN(read) == 0xFFu && XKQ_BUS_BYTE(read) == 0xABu);
+  peek = xkq_core_bus_peek(s, 0x00213Bu);
+  CHECK(XKQ_BUS_DRIVEN(peek) == 0x7Fu && XKQ_BUS_BYTE(peek) == 0xFFu);
+  read = rd(s, 0x00213Bu, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_DRIVEN(read) == 0x7Fu && XKQ_BUS_BYTE(read) == 0xFFu);
+  CHECK(s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
+  free(before);
+  free(snes);
+  free(image);
+}
+
 static void case_s0_status_peek(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   uint8_t *image;
@@ -3672,6 +3728,7 @@ static const case_entry g_cases[] = {
     {"s0.timeline-overflow", case_s0_timeline_overflow},
     {"s0.status-peek", case_s0_status_peek},
     {"s0.ppu-glyph", case_s0_ppu_glyph},
+    {"s0.ppu-bounds", case_s0_ppu_bounds},
 };
 
 static int run_case(const char *name) {
