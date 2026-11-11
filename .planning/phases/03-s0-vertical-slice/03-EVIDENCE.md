@@ -41,6 +41,36 @@ The clean required run's exact id, source-tree prefix, row/control totals,
 the lane. A dirty integration run is useful debugging feedback but is not
 citable milestone evidence.
 
+The final clean gate was run against commit `bcc1ad94162d842864edf9fabf2bb8a7b90deea3`
+with source tree
+`1a015d952596bba6b4f4cc2024d117831fe9da858b73d1217a2302433f01a67d`. Run
+`20261111T201229Z-22199` recorded `worktree=clean`, 39/39 required rows, 39/39
+controls and `CHECK RESULT: PASS`. The S0 replay log recorded 95 assertion
+records, 17 cases and 15 default controls; the independent control-row log
+recorded 17 assertions and 8 controls. The identity record stores sidecar hash
+`49ca6b6ba9f593308d363e7dac3e901808c00a0d117d8f43bf3bb72e6357f2ce`, control
+row log hash `10e3526d4ca3ca0072132cd20eb35d6a579823e1da6bf7ac7a83ec2b839e7e59`,
+and the separate progress, raw-video and silent-audio digests listed below.
+The recorded diagnostic claim is rung L0, profile `diagnostic-only`,
+`worktree=clean`; the identity record still says no hardware profile is
+confirmed (`owner_confirmed=no`, `profile_scoped_claims=none`).
+
+The measured run took 228.03 seconds. The same-log budget parser classified it
+as loaded (load average 27.57, 18 CPUs) and returned `verdict=ok` against the
+unchanged 240-second loaded ceiling; the idle ceiling remains 150 seconds. The
+slowest rows were core-mutants 38s, check-rights 29s, core-tests 19s,
+check-ledger 16s and core-purity-mutations 13s. No duplicate project build or
+leftover project worker was found to remove. An earlier clean attempt failed
+before this fix at 270.89 seconds and has been preserved separately under
+`build/lane-budget/03-14-initial-run/`; its history/control failures are recorded
+as resolved in the Summary.
+
+Current clean-run stream digests are progress
+`7ed1e2dd95b1169fb8fdf7424782f3e98a4426189f194b2582040354f387561d`, video
+`68025e15f39a2ad5698a7500b6f2e3b48d46aeb5a30923993d9eddb578e14170`, and audio
+`30d0613e5bfb4a1ce1848ccb1a17c52af1d9b3f0a7ee00544cdb403a327dbf7c`. They are
+repeatability identifiers for this run, not accuracy claims.
+
 ## Guest result, loader and raw video
 
 `s0-source` builds the original readable diagnostic and PASS/FAIL/refusal
