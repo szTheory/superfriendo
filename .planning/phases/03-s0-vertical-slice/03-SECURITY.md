@@ -187,3 +187,16 @@ record remains absent and `owner_confirmed=no`; the old import-log caveat stands
 | Closed | 24 |
 | Open | 0 |
 | Delta paths | 7 |
+
+## Evidence retention after the final correctness run
+
+The canonical runner pruned the earlier `build/check/wr01-control-fix` focused
+folder. The audits above describe the files available at their audit time;
+those older logs are no longer claimed retained. The later source-bound clean
+run independently exercises the repaired observer and NULL control and passes
+all required checks/controls. Its results, 78 row/control logs, identity,
+sidecar, timed log and exact copied-file hashes are preserved outside normal
+check cleanup in `build/evidence/phase03-reviewed-eadd786/`. The archive manifest
+and 52-path source manifest bind the unchanged tested implementation. The
+aggregate 319.13-second timing failure remains explicit; copies create no new
+runtime evidence or permission.

@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Phase: 03 (S0 Vertical Slice) — EXECUTING
 Current Plan: 15
 Total Plans in Phase: 15
-Status: Preapproval runtime diagnosis; G4 packet not ready to present
+Status: Diagnosis complete; goal preflight bookkeeping and runtime owner decision pending
 Last activity: 2026-11-11 — All39requiredchecks/controls pass; loaded319.13s exceeds240s; diagnosis active
 
 Progress: [███░░░░░░░] 29%
@@ -170,7 +170,7 @@ Blocking-human gates (owner). G2 and the Phase 2 SingleStepTests 65816 approval 
 Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3 frame and C4 capture rules; SMP/DSP ratio value. C3 wrap and C4 input ordering are internally tested model behavior; G4 remains open.
 - Phase 2 is complete: all 16 plans, five goal truths and seven requirements are verified. Original idle measurement passed at 127.01s / 150s; final clean-tree required lane and scheduled vector/seed lane passed. All prior runtime/approval stops are resolved; their history remains in the Phase 2 checkpoint.
 - The late owner approval for loaded-only fallback was not used because original idle/final gates had already passed. No idle target remains deferred.
-- Phase3 facade debug-import ratchet is implemented and independently security-verified. The accountable todo awaits final goal verification; its old-miss runtime log is unavailable, while committed pre-fix code and current real-symbol detection remain available.
+- Phase3 facade debug-import ratchet is implemented and independently security-verified. The accountable todo is now closed after independent security and goal verification; its old-miss runtime log is unavailable, while committed pre-fix code and current real-symbol detection remain available.
 - Automated apps/tests run in the background by default. No foreground exception was needed for Phase 2.
 
 ## Deferred Items
@@ -183,7 +183,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phase3plans01–14complete. Independentsecurity(24unique threats),codefix/controlrepairandcoverageauditscomplete; all39currentrequiredrows/controls pass. Runtime319.13s exceedsloaded240s, so bounded performance diagnosis precedes G4. No full retry or owner approval request is pending.
+- Phase3plans01–14complete. Independentsecurity(24unique threats),codefix/controlrepairandcoverageauditscomplete; all39currentrequiredrows/controls pass. Runtime319.13s exceedsloaded240s, so bounded performance diagnosis precedes G4. No full retry is renewed; the concrete runtime proposal awaits final preflight bookkeeping before the owner question.
 
 ## Session Continuity
 

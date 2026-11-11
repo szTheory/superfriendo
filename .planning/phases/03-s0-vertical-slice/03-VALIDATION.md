@@ -172,3 +172,16 @@ and exact identity, not budget compliance. The prior03-14.3 row remains a
 historical passing result, and its current aggregate-budget obligation is OPEN.
 See03-PREAPPROVAL-RUNTIME.md and the diagnosed session for bounded evidence.
 The runtime-gate proposal is pending owner authority and changes no current gate.
+
+## Evidence retention after the final correctness run
+
+The canonical runner pruned the earlier `build/check/wr01-control-fix` focused
+folder. The audits above describe the files available at their audit time;
+those older logs are no longer claimed retained. The later source-bound clean
+run independently exercises the repaired observer and NULL control and passes
+all required checks/controls. Its results, 78 row/control logs, identity,
+sidecar, timed log and exact copied-file hashes are preserved outside normal
+check cleanup in `build/evidence/phase03-reviewed-eadd786/`. The archive manifest
+and 52-path source manifest bind the unchanged tested implementation. The
+aggregate 319.13-second timing failure remains explicit; copies create no new
+runtime evidence or permission.
