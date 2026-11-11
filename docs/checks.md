@@ -95,6 +95,16 @@ and generated rows in `fixtures/LEDGER.tsv` together and regenerate the recorded
 hashes. This check neither installs nor removes a toolchain; the existing
 repo-local `.toolchain/` is left untouched.
 
+The required `s0-replay` row runs `/bin/bash checks/s0-replay.sh` with an initial
+180-second timeout and `/bin/bash checks/s0-replay.sh --control`, which must fail
+with `s0.assertions`. It reuses the generated L0 prerequisite, builds the original
+S0 images once, and builds/relocates the installed consumer once before running the
+L0 smoke, guest PASS/FAIL report checks, report-buffer contract cases, refusal
+twins and allocation-failure twins. Its consumer only sees the moved install prefix
+and reads verdict bytes from guest WRAM. Generated images stay under `$CHECK_OUT`.
+The timeout starts at the existing relocation-build ceiling; the Phase 3 plan
+summary records the observed runtime and notes where the check spends its time.
+
 ## Exit codes
 
 | Code | Meaning |

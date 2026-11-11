@@ -54,3 +54,4 @@ scheduler-adr
 seed-sweep
 seed-sweep-wide
 s0-source
+s0-replay

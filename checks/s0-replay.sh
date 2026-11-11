@@ -8,6 +8,7 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 CHECK_OUT=${CHECK_OUT:-build/check/work}
+START_SECONDS=$SECONDS
 CMAKE_BUILD_PARALLEL_LEVEL=4
 export CMAKE_BUILD_PARALLEL_LEVEL
 
@@ -25,6 +26,9 @@ L0="$CHECK_OUT/fixtures/diag-l0.bin"
 S0_DIR="$CHECK_OUT/fixtures/s0"
 PASS="$S0_DIR/diag-s0-pass.sfc"
 FAIL="$S0_DIR/diag-s0-fail.sfc"
+COPIER="$S0_DIR/diag-s0-copier.sfc"
+NONPOW2="$S0_DIR/diag-s0-nonpow2.sfc"
+AMBIG="$S0_DIR/diag-s0-region-ambiguous.sfc"
 
 if [ "$CONTROL" = 0 ]; then
   CHECK_OUT="$CHECK_OUT" /bin/bash checks/gen-l0-repro.sh || exit $?
@@ -82,4 +86,31 @@ if [ "$RC" != 0 ] || ! printf '%s\n' "$OUT" | grep -Eq '^GUEST-RESULT=FAIL versi
   echo "FAIL-REASON: s0.assertions the failing guest did not report its actual FAIL word"
   exit 1
 fi
-echo "s0-replay: moved-prefix consumer read the guest-owned PASS and FAIL reports; L0 smoke remains green"
+
+run_s0_case() {
+  CASE_NAME=$1
+  OTHER_CONTENT=$2
+  if [ -n "$OTHER_CONTENT" ]; then
+    OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-case "$CASE_NAME" --content "$PASS" --other-content "$OTHER_CONTENT" 2>&1)
+  else
+    OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-case "$CASE_NAME" --content "$PASS" 2>&1)
+  fi
+  RC=$?
+  printf '%s\n' "$OUT"
+  if [ "$RC" != 0 ] || ! printf '%s\n' "$OUT" | grep -qx "CASE s0-$CASE_NAME ok"; then
+    echo "FAIL-REASON: s0.assertions installed S0 contract case $CASE_NAME did not pass"
+    exit 1
+  fi
+}
+
+for CASE_NAME in report-before-load report-size-query report-null-capacity report-undersized report-idempotent copy-immutability allocation-create; do
+  run_s0_case "$CASE_NAME" ""
+done
+run_s0_case refusal-copier "$COPIER"
+run_s0_case refusal-nonpow2 "$NONPOW2"
+run_s0_case refusal-region-ambiguous "$AMBIG"
+run_s0_case allocation-load "$FAIL"
+run_s0_case reload-success "$FAIL"
+
+ELAPSED_SECONDS=$((SECONDS - START_SECONDS))
+echo "s0-replay: moved-prefix consumer read guest-owned PASS/FAIL and transactional reload reports; L0 smoke remains green elapsed=${ELAPSED_SECONDS}s"
