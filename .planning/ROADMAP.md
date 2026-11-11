@@ -19,7 +19,7 @@ Every claim names its profile, its evidence rung and what it does not cover. All
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Executable Foundations and Language Tracer** - Canonical check command, original L0 diagnostic with negative controls, run identity, fixture ledger, claim records, and the tracer evidence for the language decision (completed 2026-11-09)
-- [ ] **Phase 2: 65C816 CPU and Bus Contract** - 65C816 with per-access cost against pinned vectors; open-bus mask, seeded power-on state, scheduler ADR and second-bus-master seam fixed before PPU/DMA
+- [x] **Phase 2: 65C816 CPU and Bus Contract** - 65C816 with per-access cost against pinned vectors; open-bus mask, seeded power-on state, scheduler ADR and second-bus-master seam fixed before PPU/DMA (completed 2026-11-10)
 - [ ] **Phase 3: S0 Vertical Slice** - First end-to-end machine: LoROM, timeline, NMI/IRQ, basic DMA, minimal PPU, port-1 joypad, silent audio at correct counts, original diagnostic verdict
 - [ ] **Phase 4: Headless Runner and Installed-Artifact Proof** - Headless runner with separate outputs and semantic replay checks, relocatable package proven through a moved consumer, cross-target determinism control, CI and performance lane
 - [ ] **Phase 5: libfuturo Adapter Proof and Milestone Close** - Scratch, non-qualifying libfuturo adapter with byte-identical results and a classified gap list; APU-handshake question answered; first planning milestone closed
@@ -108,7 +108,7 @@ Plans:
   - **G2** must be resolved before CPU code starts (carried from Phase 1).
   - **G3 Fixture approval: SingleStepTests 65816** — RESOLVED 2026-11-10; owner approved the pinned fixture in `docs/decisions/G3-ssts65816.md` before it entered the repo and fast gate.
 **Research flags**: scheduler sync-point list; SNES bus speed classes (leads only, re-derive from primary sources); second-bus-master stall model.
-**Plans**: 16/16 plans executed
+**Plans**: 16/16 plans complete
 
 Plans:
 **Wave 1**
@@ -292,7 +292,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Executable Foundations and Language Tracer | 17/17 | Complete    | 2026-11-09 |
-| 2. 65C816 CPU and Bus Contract | 16/16 | In Progress | - |
+| 2. 65C816 CPU and Bus Contract | 16/16 | Complete    | 2026-11-10 |
 | 3. S0 Vertical Slice | 0/TBD | Not started | - |
 | 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
 | 5. libfuturo Adapter Proof and Milestone Close | 0/TBD | Not started | - |

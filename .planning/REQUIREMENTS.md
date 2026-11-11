@@ -39,7 +39,7 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 - [ ] **COR-03**: Given the same profile, content and input recording, two fresh runs produce identical machine progress, raw video and raw audio
 - [x] **COR-04**: Power-on RAM and phase state come from a seeded pattern recorded in every run, with no host entropy or wall-clock input
 - [ ] **COR-05**: Each emitted frame is self-describing (dimensions, field/region, master clocks consumed) and no fixed frame-length constant is assumed
-- [ ] **COR-06**: Memory reads expose a value and driven-bit mask so open-bus behavior has an explicit owner; PPU1/PPU2/CPU latches are separate
+- [x] **COR-06**: Memory reads expose a value and driven-bit mask so open-bus behavior has an explicit owner; PPU1/PPU2/CPU latches are separate
 - [x] **COR-07**: A scheduler decision record (ADR) exists before PPU/DMA work, defining per-access cost, catch-up points, and a test-only stepping mode of the same core as a reference (not a second core)
 - [ ] **COR-08**: Core API ownership, failure behavior and lifecycle order are documented and tested, including small/null output buffers and failed load preserving the active session
 
@@ -83,7 +83,8 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 
 - [x] **FIX-01**: Every fixture has a ledger entry with source, build steps, exact identity (hash), license, and redistribution finding; a hash is never treated as permission
 - [x] **FIX-02**: Early diagnostics are original, generated from in-repo source with recorded toolchain, and require no third-party fixture
-- [ ] **FIX-03**: Each third-party test ROM, vector set or homebrew is vendored only after a ledger entry and owner approval for that fixture, pinned to an exact commit `[GATE: fixture-rights]`
+- [x] **FIX-03**: Each third-party test ROM, vector set or homebrew is vendored only after a ledger entry and owner approval for that fixture, pinned to an exact commit `[GATE: fixture-rights]`
+  - Phase 2 completion covers the enforced per-fixture policy and the exact approved 65816 fixture (`docs/decisions/G3-ssts65816.md`). Every future third-party fixture still requires its own approval; this is not blanket permission.
 - [x] **FIX-04**: No commercial ROMs, Nintendo test programs, private saves, credentials or protected firmware appear in source or public CI
 - [ ] **FIX-05**: Observational hardware tests are counted as evidence only with an authored expected-result note
 
@@ -165,7 +166,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | COR-03 | Phase 3 | Pending |
 | COR-04 | Phase 2 | Complete |
 | COR-05 | Phase 3 | Pending |
-| COR-06 | Phase 2 | Pending |
+| COR-06 | Phase 2 | Complete |
 | COR-07 | Phase 2 | Complete |
 | COR-08 | Phase 4 | Pending |
 | CPU-01 | Phase 2 | Complete |
@@ -191,7 +192,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | LFU-04 | Phase 5 | Pending (gates G6, G7) |
 | FIX-01 | Phase 1 | Complete |
 | FIX-02 | Phase 1 | Complete |
-| FIX-03 | Phase 2 | Pending (gate G3) |
+| FIX-03 | Phase 2 | Complete — current pinned fixture approved at G3 |
 | FIX-04 | Phase 1 | Complete |
 | FIX-05 | Phase 6 | Pending |
 | PPU-01 | Phase 6 | Pending |

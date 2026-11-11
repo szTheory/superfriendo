@@ -1,45 +1,45 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 02
-current_phase_name: 65C816 CPU and Bus Contract
-current_plan: 11
-status: Plan 02-11 execution complete; parent-owned Phase 02 verification and audits pending; 16 of 16 plans complete
-stopped_at: Completed 02-11; parent-owned Phase 02 verification, security and validation audits are next
-last_updated: "2026-11-11T01:12:45.297Z"
+current_phase: 3
+current_phase_name: S0 Vertical Slice
+current_plan: Not started
+status: planning
+stopped_at: Phase 02 complete; Phase 3 smart discussion next
+last_updated: "2026-11-11T02:13:55.606Z"
 last_activity: 2026-11-10
-last_activity_desc: Scheduled, idle-budget and final required clean-tree gates passed; Phase 02 verification/audits remain
-state_head: e30ed5921b5e423b143e37cfaac202ac008abff6
+last_activity_desc: Phase 02 complete, transitioned to Phase 3
+state_head: 7f92a3b445f4ce705c577ac1be3ae4b31d5631ab
 progress:
   total_phases: 7
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 33
   completed_plans: 33
-  percent: 14
+  percent: 29
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-09)
+See: .planning/PROJECT.md (updated 2026-11-11)
 
 **Core value:** Every SNES/Super Famicom support claim is tied to a named hardware/region/cartridge profile and reproducible evidence, on a deterministic machine core independent of host concerns.
-**Current focus:** Phase 02 — 65C816 CPU and Bus Contract
+**Current focus:** Phase 3 — S0 Vertical Slice (discussion before planning)
 
 ## Current Position
 
-Phase: 02 (65C816 CPU and Bus Contract) — EXECUTING
-Current Plan: 11
-Total Plans in Phase: 16
-Status: Plan 02-11 execution complete; parent-owned Phase 02 verification/security/validation audits pending; 16 of 16 plan summaries present
-Last activity: 2026-11-10 — Scheduled refresh, idle-budget measurement, and final required clean-tree gate passed; all four review fixes have focused evidence.
+Phase: 3 — S0 Vertical Slice
+Current Plan: Not started
+Total Plans in Phase: Not yet planned
+Status: Ready for Phase 3 discussion
+Last activity: 2026-11-10 — Phase 02 complete, transitioned to Phase 3
 
-Progress: [█░░░░░░░░░] 14%
+Progress: [███░░░░░░░] 29%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 17
+- Total plans completed: 33
 - Average duration: -
 - Total execution time: 0 hours
 
@@ -48,6 +48,7 @@ Progress: [█░░░░░░░░░] 14%
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01 | 17 | - | - |
+| 02 | 16 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -110,13 +111,10 @@ Blocking-human gates (owner). G2 and the Phase 2 SingleStepTests 65816 approval 
 - G10 license, G11 name/trademark clearance — before any copying, public repo, public name or release
 
 Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic in Phase 3); C4 input expansion rule; SMP/DSP ratio value.
-- 02-10 lane gate RESOLVED after two owner-authorized, bounded optimization passes: the final ordinary lane passed all 35 required checks and 35 controls in loaded mode at 166.86 s against the 240 s ceiling. This does not establish an idle-lane result under 150 s. Both allowances are consumed; no further 02-10 lane run is authorized. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
-- Phase 02 Plan 02-11: the scheduled refresh passed as run `20261110T233603Z-44472`; the final idle budget and final required clean-tree gates also passed. The earlier 15-minute observation used a superseded load1<4.5 suggestion. The formal readiness threshold was load1<9 on 18 CPUs; CPU idle remained context only. Current evidence and remaining phase audit work are summarized below.
-- Phase 02 read-only code review is recorded in `02-REVIEW.md`: clock overflow for extreme holds, truncated long-stall traces, symlink target hashing that loses trailing newlines (predates batching), and stale claim-scope wording. All four findings have focused fixes and evidence in `02-REVIEW-FIX.md`; the scheduled, idle-budget and final required gates passed. Parent-owned Phase 02 verification/security/validation audits remain.
-- Historical stop: the first post-fix hash regression exposed the macOS `readlink` LF suffix mismatch and stopped before any full-lane retry. `readlink -n` corrected the oracle; the later authorized hash-only retry passed. The original stop is retained in `02-11-CHECKPOINT.md` and `02-REVIEW-FIX.md` as history.
-- Owner replied `yes` to the proposed focused retry: apply the saved patch, run one focused validation of final contents, and on success proceed with the unused scheduled, quiet-host idle-budget and final clean-tree gates. The agent acts next within the existing caps; any new failure preserves the stop without retry.
-- Historical stop: the 110 sanitized core cases passed, but the original hash retry failed at the one-newline symlink target. A later owner-authorized hash-only retry passed `/bin/bash tests/checks/tree-hash.sh` for native/portable paths and all eight fixture cases. No unchanged core-suite repeat was needed.
-- Historical readiness stop: the earlier 15-minute sample did not meet its then-suggested threshold, leaving the idle attempt unused. It was superseded by formal-load observations and the successful idle run recorded in the current checkpoint. No extra approval was needed.
+- Phase 2 is complete: all 16 plans, five goal truths and seven requirements are verified. Original idle measurement passed at 127.01s / 150s; final clean-tree required lane and scheduled vector/seed lane passed. All prior runtime/approval stops are resolved; their history remains in the Phase 2 checkpoint.
+- The late owner approval for loaded-only fallback was not used because original idle/final gates had already passed. No idle target remains deferred.
+- Before Phase 3 facade expansion, implement the transferred debug/core import ratchet and its planted-reference control; concrete task is `.planning/todos/pending/2026-11-11-reject-facade-debug-hook-imports.md`. The guard is not yet implemented; current facade/header has no debug entry.
+- Automated apps/tests run in the background by default. No foreground exception was needed for Phase 2.
 
 ## Deferred Items
 
@@ -128,10 +126,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phase 02 Plan 02-11 passed the scheduled, idle-budget, and final required clean-tree gates. Requirements CPU-01, CPU-02, COR-04 and COR-07 are complete. The exact G3 approval for the pinned 65816 fixture was already recorded; no future-fixture or hardware-profile gate was changed. Parent-owned Phase 02 verification/security/validation audits remain, and Phase 3 has not started.
+- Phase 02 Plan 02-11 passed the scheduled, idle-budget, and final required clean-tree gates. Requirements CPU-01, CPU-02, COR-04 and COR-07 are complete. The exact G3 approval for the pinned 65816 fixture was already recorded; no future-fixture or hardware-profile gate was changed. Phase 02 verification/security/validation audits are complete; Phase 3 discussion is next.
 
 ## Session Continuity
 
-Last session: 2026-11-11T01:12:45.139Z
-Stopped at: Completed 02-11; parent-owned Phase 02 verification, security and validation audits are next
+Last session: 2026-11-11T02:13:54.994Z
+Stopped at: Phase 02 complete; Phase 3 smart discussion next
 Resume file: None

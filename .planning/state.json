@@ -11,7 +11,7 @@
     {
       "number": "2",
       "name": "65C816 CPU and Bus Contract",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "3",
@@ -41,8 +41,8 @@
   ],
   "next": {
     "command": "$gsd-progress --next",
-    "label": "Advance to the next step",
-    "reason": "Phase 2 of 7 · 14% · executing"
+    "label": "Advance to the next step (plan phase 3)",
+    "reason": "Phase 3 of 7 — needs a plan"
   },
-  "updated_at": "2026-11-10T20:02:43.270Z"
+  "updated_at": "2026-11-11T02:10:59.380Z"
 }

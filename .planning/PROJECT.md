@@ -34,6 +34,12 @@ Validated by Phase 1 (verified 2026-11-09, `01-VERIFICATION.md` status passed, e
 - ✓ Neutral internal identifier prefix `xkq` chosen before any ABI symbol (FND-07) — Phase 1 (name clearance, G11, still open; the identifier registry does not yet cover every name category)
 - ✓ Implementation language and build system decided from tracer evidence and confirmed by the owner: C17 with CMake only (FND-08, gate G2) — Phase 1
 
+Validated by Phase 2 (`02-VERIFICATION.md` passed, all five success criteria and seven requirements; component/model evidence only):
+
+- ✓ Complete 65C816 opcode implementation with per-access bus accounting, a driven-mask/latch contract, deterministic seeded power-on, and a same-core scheduler/stall seam (CPU-01..03, COR-04/06/07) — Phase 2
+- ✓ Exact pinned 65816 fixture approval, ledger and integrity checks; bounded component-only CPU L1 claim with explicit model/coverage limits (FIX-03) — Phase 2
+- ✓ Full pinned vector set, required controls, wide seed sweep, original idle budget and final clean-tree validation passed — Phase 2
+
 ### Active
 
 All items below are **hypotheses** drawn from the owner's seed
@@ -137,6 +143,11 @@ choice GSD may make with a recorded recommendation.
 | Implementation language: C17 + CMake (gate G2) | Owner confirmed after a two-candidate tracer. The mechanical verdict was C17 at low confidence: the Rust build passed digest equivalence and gate 2a but its full required lane was 24/26 (1167 unprefixed runtime globals; an undiagnosed identity-determinism difference). The owner's reply was an option selection with no stated rationale. The Rust skeleton was deleted; its toolchain stays on disk in git-ignored `.toolchain/` until the owner removes it | ✓ Confirmed 2026-11-09 |
 | Neutral identifier prefix `xkq`, magics derived from it | Collision-free on probed registries; departs from D-28 `zvk` and the `SF` magics by owner acknowledgement (DEV-01..03, AMD-01..02) | ✓ Confirmed 2026-11-09 (G11 name clearance still open) |
 | Toolchain gate G1: accept pinned Rust toolchain | Owner reply "follow ur recs", resolved to `accept` through the stated recommendation | ✓ Used in Phase 1; superseded by G2 |
+| Pinned 65816 fixture and component-only claim | Exact MIT fixture approval recorded at G3; component L1 profile resolved by delegation, with no hardware-profile claim | ✓ Phase 2; future fixture/profile gates remain separate |
+| Bus, seeded power-on and scheduler foundation | All per-access observations, semantic assertions, mutants and seeded sweeps use one canonical C17 core | ✓ Phase 2 model contracts verified |
+| Original check-runner budget retained | Idle required lane passed in 127.01s / 150s; loaded ceiling remains 240s. Late fallback approval was unused | ✓ No idle-performance deferral needed |
+| Facade debug-reference guard | Current facade has no debug exposure; missing preventive ratchet is a concrete mandatory task before Phase 3 facade expansion | — Transferred implementation prerequisite, not claimed implemented |
+
 
 ## Evolution
 
@@ -156,4 +167,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-10 after Phase 1*
+*Last updated: 2026-11-11 after Phase 2*
