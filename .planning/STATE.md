@@ -3,12 +3,12 @@ gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
 current_plan: 11
-status: Blocked because no quiet host window emerged; H8 idle-budget attempt remains unused; 15 of 16 plans complete
-stopped_at: Scheduled refresh passed; no quiet window after 15-minute observation; idle attempt unused
-last_updated: "2026-11-11T00:10:43.160Z"
+status: Awaiting three successive formal idle-load observations; H8 idle-budget attempt remains unused; 15 of 16 plans complete
+stopped_at: Scheduled refresh passed; waiting for three successive formal load1<9 observations; idle attempt unused
+last_updated: "2026-11-11T00:33:01.036Z"
 last_activity: 2026-11-10
-last_activity_desc: Scheduled refresh passed; 15-minute quiet-window observation found no qualifying host interval; idle attempt remains unused
-state_head: a362ccf59dd7c87b53770ab26f8c260fda91d9fa
+last_activity_desc: Scheduled refresh passed; formal idle readiness uses three successive load1<9 observations; idle attempt remains unused
+state_head: ecccbc1478ef790a37b34222b1aa9a9674cdf047
 progress:
   total_phases: 7
   completed_phases: 1
@@ -108,7 +108,7 @@ Blocking-human gates (owner). G2 and the Phase 2 SingleStepTests 65816 approval 
 
 Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic in Phase 3); C4 input expansion rule; SMP/DSP ratio value.
 - 02-10 lane gate RESOLVED after two owner-authorized, bounded optimization passes: the final ordinary lane passed all 35 required checks and 35 controls in loaded mode at 166.86 s against the 240 s ceiling. This does not establish an idle-lane result under 150 s. Both allowances are consumed; no further 02-10 lane run is authorized. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
-- Phase 02 Plan 02-11: historical idle measurements exceeded 150s. The authorized scheduled refresh passed as run `20261110T233603Z-44472`; a 15-minute quiet-host observation found all 23 load1 samples above 4.5 on 18 CPUs, with unrelated project validation jobs observed. The new idle measurement remains unused, the final clean-tree gate has not run, and H8 remains pending. Do not advance plan or requirements.
+- Phase 02 Plan 02-11: historical idle measurements exceeded 150s. The authorized scheduled refresh passed as run `20261110T233603Z-44472`. The earlier 15-minute readiness observation used a superseded load1<4.5 suggestion and did not spend the authorized idle attempt. Fresh observations currently have only one load1<9 sample followed by a failing sample; three successive formal idle observations are still needed. CPU idle is recorded as context, not a second gate. The final clean-tree gate has not run, and H8 remains pending. Do not advance plan or requirements.
 - Phase 02 read-only code review is recorded in `02-REVIEW.md`: clock overflow for extreme holds, truncated long-stall traces, symlink target hashing that loses trailing newlines (predates batching), and stale claim-scope wording. Owner authorized fixing all four findings, focused regressions, one scheduled refresh, one quiet-host idle-budget measurement and the final clean-tree gate on success; exact limits are in `02-11-CHECKPOINT.md`. Phase 2 remains incomplete until those gates pass.
 - The focused post-fix hash regression failed because its new oracle omitted readlink's fixed LF suffix. Work stopped without retry. Final proposed edits, including the oracle correction and claim wording, are saved in `02-REVIEW-FIX-PENDING.patch`; source files were restored, and `git apply --check` passed. Final core edits remain unvalidated after a clock-ceiling refinement. The owner acts next on the bounded continuation in `02-11-CHECKPOINT.md`; all full-run allowances from this continuation remain unused.
 - Owner replied `yes` to the proposed focused retry: apply the saved patch, run one focused validation of final contents, and on success proceed with the unused scheduled, quiet-host idle-budget and final clean-tree gates. The agent acts next within the existing caps; any new failure preserves the stop without retry.
@@ -127,6 +127,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-11T00:10:43.019Z
-Stopped at: Scheduled refresh passed; no quiet window after 15-minute observation; idle attempt unused
+Last session: 2026-11-11T00:33:00.821Z
+Stopped at: Scheduled refresh passed; waiting for three successive formal load1<9 observations; idle attempt unused
 Resume file: .planning/phases/02-65c816-cpu-and-bus-contract/02-11-CHECKPOINT.md
