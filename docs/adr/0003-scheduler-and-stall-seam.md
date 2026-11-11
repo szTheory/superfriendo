@@ -154,12 +154,16 @@ bits 12–15 as `0000`, and serial bit 16 reports a connected controller as `1`.
 Manual `$4016` reads shift the twelve buttons after a high-to-low strobe, return
 four signature zeros, then the connected bit; later unused reads idle high by
 model choice. High-strobe reads expose the current B bit. For auto registers,
-the candidate maps the wire sequence to the manual's register layout:
-`$4219[7:0]` is B through Right, `$4218[7:4]` is A/X/L/R, and `$4218[3:0]`
-is the zero signature. `$4212` drives only busy bit 0 and V-Blank bit 7, and
-unattached `$4017` remains undriven. The manual establishes the named serial
-and register fields; exact strobe, scheduling, post-bit-16 idle and driven-mask
-behavior remain diagnostic-model assumptions.
+the candidate maps host bits 0..7, in B,Y,Select,Start,Up,Down,Left,Right
+order, to `$4219` D7..D0; host bits 8..11, A,X,L,R, map to `$4218` D7..D4.
+The auto word is `$4219:$4218`, so host B is word bit 15, Right is bit 8,
+R is bit 4, and `$4218` D3..D0 is the zero signature. This keeps the four
+reserved zeros inside the 16-bit report distinct from SD16's attached-pad
+status bit; later reads idle high only by model choice. `$4212` drives only
+busy bit 0 and V-Blank bit 7, and unattached `$4017` remains undriven. The
+manual establishes the named serial fields, signature, attached status, and
+auto-register bit positions; exact strobe, scheduling, post-SD16 idle and
+driven-mask behavior remain diagnostic-model assumptions.
 
 The independent boundary oracle uses `S = VBlank + 384` and `E = VBlank + 4608`:
 an event at `S-1` is visible, tied events at `S` are applied in insertion order
