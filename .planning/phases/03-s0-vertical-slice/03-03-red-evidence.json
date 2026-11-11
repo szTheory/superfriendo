@@ -1,0 +1,10 @@
+{
+  "command": "/bin/bash checks/s0-source.sh --tdd",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - S0 source emits distinct guest PASS and FAIL images\n# generator script has not been created\n",
+  "targetTest": "S0 source emits distinct guest PASS and FAIL images",
+  "targetFile": "checks/s0-source.sh",
+  "expected": "The original diagnostic generator emits distinct, nonempty guest PASS and FAIL images from the authored spec.",
+  "actual": "The target assertion failed because scripts/gen-s0.sh does not yet exist.",
+  "semanticAssessment": "Valid RED: the named TAP assertion itself failed on the planned missing generator behavior; no setup, compilation, discovery, or unrelated failure occurred."
+}
