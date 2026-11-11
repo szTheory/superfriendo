@@ -3,11 +3,11 @@ gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: S0 Vertical Slice
 current_plan: 15
-status: executing
-stopped_at: Preapproval runtime gate failed; diagnosis continuing
-last_updated: "2026-11-11T20:25:47.986Z"
+status: awaiting_user
+stopped_at: G4 exact-profile confirmation; preflight complete
+last_updated: "2026-11-11T23:59:08.133290Z"
 last_activity: 2026-11-11
-last_activity_desc: Reviewed candidate passes correctness; runtime gate over; bounded diagnosis active
+last_activity_desc: Preflight fresh human_needed; G4 choice presented; owner acts next
 state_head: 393d350addfd61c348daabbed54b6a3aa54c0db8
 progress:
   total_phases: 7
@@ -31,8 +31,8 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Phase: 03 (S0 Vertical Slice) — EXECUTING
 Current Plan: 15
 Total Plans in Phase: 15
-Status: Runtime gate owner-deferred; prepare separate G4 profile checkpoint
-Last activity: 2026-11-11 — All39requiredchecks/controls pass; loaded319.13s exceeds240s; diagnosis active
+Status: Awaiting actual G4 reply; exact-profile checkpoint presented
+Last activity: 2026-11-11 — Focused validator/security review complete; verification fresh human_needed; timing deferral recorded; G4 question presented
 
 Progress: [███░░░░░░░] 29%
 
@@ -188,5 +188,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-11-11T20:25:47.817Z
-Stopped at: Preapproval runtime gate failed; bounded diagnosis active
-Resume file: .planning/debug/phase3-required-runtime.md
+Stopped at: G4 profile confirmation; only actual owner decision remains
+Resume file: .planning/phases/03-s0-vertical-slice/03-15-PLAN.md
+Next actor: Owner confirms the presented bounded S0 profile or specifies amendments; no further full run is authorized.
