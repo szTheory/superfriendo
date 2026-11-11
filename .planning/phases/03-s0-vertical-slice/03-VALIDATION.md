@@ -19,8 +19,8 @@ Canonical integration command:
 `CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash scripts/check.sh --lane required --require-clean`.
 New loader/machine checks and controls must be authored and registered before use.
 Retain the unchanged 150-second idle / 240-second loaded ceilings and four-job cap.
-The pre-review candidate passed its loaded gate; the review-fixed candidate still
-requires its own final clean run. Historical Phase 2 allowances are not renewed.
+The pre-review candidate passed its loaded gate. The review-fixed clean candidate
+passes all39requiredrows/controls but its319.13s wall time exceeds loaded240s. Historical Phase 2 allowances are not renewed.
 
 ## Sampling Rate
 
@@ -148,8 +148,10 @@ Approval: independently audited coverage; exact review-fixed clean gate and G4 r
 See `03-VALIDATION-AUDIT.md`: 31 entries reviewed, 29 implemented tasks, ten automated
 requirements covered, no behavioral coverage gap or implementation blocker.
 The `bcc1ad9` clean result in rows 03-14.1/3 remains historical after the review fixes;
-current-candidate clean validation must be recorded before readiness is claimed.
-`nyquist_compliant` remains false pending that gate, not pending routine owner acknowledgement.
+current candidate correctness is now PASS39/39 with39controls at eadd786, while
+the same-log budget verdict is over (319.13s / loaded240s).
+`nyquist_compliant` remains false while the failed aggregate runtime gate is unresolved;
+G4 is separately manual. No routine acknowledgement is needed to preserve the stop.
 
 ## Validation Audit 2026-11-11
 
@@ -159,3 +161,14 @@ current-candidate clean validation must be recorded before readiness is claimed.
 | Resolved | 0 |
 | Escalated | 0 |
 | Pending gates | 2 |
+
+## Post-review clean candidate gate
+
+Run `20261111T215310Z-35116` on clean `eadd786f3d818d60313f6c79735c88340e9f269e`:
+all39required rows and39controls PASS; regression exit0. Same log
+`build/lane-budget/03-preapproval.log` measures319.13s, loaded ceiling240s,
+verdict over; sampled load51.00 /18CPUs. This establishes current correctness
+and exact identity, not budget compliance. The prior03-14.3 row remains a
+historical passing result, and its current aggregate-budget obligation is OPEN.
+See03-PREAPPROVAL-RUNTIME.md and the diagnosed session for bounded evidence.
+The runtime-gate proposal is pending owner authority and changes no current gate.

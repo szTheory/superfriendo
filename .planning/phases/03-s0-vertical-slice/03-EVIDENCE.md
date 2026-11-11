@@ -22,8 +22,10 @@ assumptions where the source does not define them.
 
 **Post-review status:** source fixes `b6f3dfc`/`e7f627d` passed independent
 source, focused-control, coverage and security-delta review. The exact reviewed
-candidate clean required run is pending. The bcc1ad9 run below is historical
-pre-review evidence until the final candidate gate is recorded. See
+candidate clean required run passed all39rows/controls at eadd786, but the
+319.13s aggregate runtime exceeds the unchanged loaded240s ceiling. The bcc1ad9
+run below is historical pre-review evidence. No timing compliance or G4 readiness
+is inferred from the current correctness pass. See
 `03-REVIEW-CLOSEOUT.md`, `03-VALIDATION-AUDIT.md` and `03-SECURITY.md`.
 
 
@@ -185,3 +187,23 @@ accept this software-model scope only; it would not state SNES hardware or game
 compatibility, timing or audio accuracy. Keep G4 open until the accountable
 owner reviews the exact clean-run evidence, chooses whether these assumptions
 are acceptable for the named candidate, and records an explicit decision.
+
+## Post-review candidate result and unresolved runtime gate
+
+The current reviewed implementation is byte-identical across its52source/support
+paths to clean `eadd786`. Run `20261111T215310Z-35116` passes all39requiredrows
+and39controls, including the repaired L0 audio observer and proven NULL control,
+current claims and identity. Code review has no open implementation finding,
+validation finds ten automated requirements covered, and security retains all24
+unique mitigation closures. G4 remains the actual owner profile decision.
+
+The same log `build/lane-budget/03-preapproval.log` records319.13s, above the240s
+loaded ceiling (sampled load51.00 /18CPUs). This runtime obligation remains open;
+no test/control/worker/threshold was changed and no extra full run is renewed.
+The completed bounded diagnosis found no new core or checker regression and no
+small measured optimization established to close the79.13s deficit. See
+`03-PREAPPROVAL-RUNTIME.md` and `.planning/debug/phase3-required-runtime.md`.
+
+`docs/decisions/phase3-runtime-gate-proposal.md` is an unapproved recommendation,
+not a gate change or accuracy claim. Phase3 is not complete. The owner has not
+yet been asked to confirm G4 while this engineering obligation is unresolved.
