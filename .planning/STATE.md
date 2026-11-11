@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: S0 Vertical Slice
-current_plan: Not started
-status: planning
-stopped_at: Phase 03 initial target accepted; context captured; research/planning next
-last_updated: "2026-11-11T03:51:33.093Z"
+current_plan: 2
+status: executing
+stopped_at: Completed 03-01-PLAN.md
+last_updated: "2026-11-11T04:18:49.263Z"
 last_activity: 2026-11-10
-last_activity_desc: Phase 02 complete, transitioned to Phase 3
-state_head: 46279b557e8562550f6a666403e084618478b718
+last_activity_desc: Phase 03 execution started
+state_head: f7408603daf2efefcb790da61d4e49dc131858e1
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 48
-  completed_plans: 33
+  completed_plans: 34
   percent: 29
 ---
 
@@ -24,15 +24,15 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-11)
 
 **Core value:** Every SNES/Super Famicom support claim is tied to a named hardware/region/cartridge profile and reproducible evidence, on a deterministic machine core independent of host concerns.
-**Current focus:** Phase 3 — S0 Vertical Slice (discussion before planning)
+**Current focus:** Phase 03 — S0 Vertical Slice
 
 ## Current Position
 
-Phase: 03 (S0 Vertical Slice) — READY TO EXECUTE
-Current Plan: Not started
+Phase: 03 (S0 Vertical Slice) — EXECUTING
+Current Plan: 2
 Total Plans in Phase: 15
-Status: Ready for Phase 3 discussion
-Last activity: 2026-11-10 — Phase 02 complete, transitioned to Phase 3
+Status: Ready to execute
+Last activity: 2026-11-10 — Phase 03 execution started
 
 Progress: [███░░░░░░░] 29%
 
@@ -65,6 +65,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 02 P10 | not recorded (checkpoint continuation) | 3 tasks | 29 files |
 | Phase 02 P16 | 29min | 3 tasks | 6 files |
 | Phase 02 P11 | 246min | 3 tasks | 44 files |
+| Phase 03 P01 | 16 min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -90,6 +91,7 @@ Recent decisions affecting current work:
 - [Phase 02]: PLB emulation-mode pulls from the full S+1 before the step-boundary restores stack high.
 - [Phase 02]: The exact owner-approved SingleStepTests 65816 pin completes CPU-01; future fixture approvals remain separate and hardware-profile gates stay open.
 - [Phase 02]: The original 150s idle and 240s loaded ceilings remain; the final idle lane passed at 127.01s, so the proposed relaxation was not adopted.
+- [Phase 03]: Facade imports reject debug-prefixed core symbols before generic defined-symbol acceptance while preserving the existing host-import and section controls.
 
 ### Pending Todos
 
@@ -130,6 +132,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-11T02:38:56.589Z
-Stopped at: Phase 03 initial target accepted; context captured; research/planning next
+Last session: 2026-11-11T04:18:48.987Z
+Stopped at: Completed 03-01-PLAN.md
 Resume file: None

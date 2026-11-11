@@ -2,9 +2,9 @@
 schema_version: 1
 open_count: 1
 waived_count: 0
-fixed_count: 0
-total_count: 1
-last_updated: 2026-11-10T15:35:04.090Z
+fixed_count: 1
+total_count: 2
+last_updated: 2026-11-11T04:17:46.122Z
 ---
 
 # Broken Windows Ledger
@@ -16,6 +16,7 @@ last_updated: 2026-11-10T15:35:04.090Z
 | id | phase | kind | file | line | description | status | reason | recorded_at | resolved_at |
 |----|-------|------|------|------|-------------|--------|--------|-------------|-------------|
 | 1 | 02 | stub | c/core/sched.inc | 48 | IRQ and NMI hooks return XKQ_FAULT_UNIMPLEMENTED until plan 02-10 implements interrupt entry. | open |  | 2026-11-10T15:35:04.090Z |  |
+| 2 | 03 | deviation | .planning/phases/03-s0-vertical-slice/03-01-PLAN.md |  | Dispatcher corrected the false root-pin placeholder match before any repository write. | fixed |  | 2026-11-11T04:17:43.321Z | 2026-11-11T04:17:46.122Z |
 
 ````json
 [
@@ -30,6 +31,19 @@ last_updated: 2026-11-10T15:35:04.090Z
     "reason": "",
     "recorded_at": "2026-11-10T15:35:04.090Z",
     "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 2,
+    "kind": "deviation",
+    "phase": "03",
+    "file": ".planning/phases/03-s0-vertical-slice/03-01-PLAN.md",
+    "line": null,
+    "description": "Dispatcher corrected the false root-pin placeholder match before any repository write.",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-11-11T04:17:43.321Z",
+    "resolved_at": "2026-11-11T04:17:46.122Z",
     "milestone": null
   }
 ]

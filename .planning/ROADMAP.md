@@ -163,7 +163,7 @@ Plans:
 **Goal**: As a core developer, I want to run an original, source-built LoROM diagnostic on the integrated machine and check its guest-visible verdict headlessly, so that I can validate deterministic machine progress, raw video and silent audio sample counts together. The machine here means bus, WRAM, master-clock timeline, NMI/vblank/IRQ, basic DMA, minimal PPU, and port-1 joypad.
 **Mode:** mvp
 **Depends on**: Phase 2
-**Security prerequisite before facade expansion:** Complete the transferred `T-02-02` core/debug import ratchet and planted debug-reference control, tracked in `.planning/todos/pending/2026-11-11-reject-facade-debug-hook-imports.md`. Current Phase 2 facade exposes no debug hook; this guard remains unimplemented and must precede Phase 3 facade integration.
+**Security prerequisite before facade expansion:** Plan 03-01 implemented the transferred `T-02-02` core/debug import ratchet and planted debug-reference control, tracked in `.planning/todos/pending/2026-11-11-reject-facade-debug-hook-imports.md`. Independent verifier review remains pending there and is required before Phase 3 facade integration. The Phase 2 facade still exposes no debug hook.
 **Requirements**: MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01, PRF-05
 **Success Criteria** (what must be TRUE):
   1. An original LoROM diagnostic built from in-repo source reports PASS through WRAM-visible state and a deterministic raw framebuffer, with no SRAM. A deliberately failing variant reports FAIL.
@@ -176,11 +176,11 @@ Plans:
   - Optional, not required: gilyon `cputest` (MIT) as extra evidence needs per-fixture approval and a `font.bin` provenance check. MAC-06 does not depend on it.
 **Hypotheses decided in this phase by diagnostic** (autonomous, recorded as decisions): frame boundary (C3: V wrap vs vblank start), SMP/DSP ratio value for the profile, power-on phase, and the per-frame input expansion rule (C4).
 **Research flags**: auto-poll start vs CPU power-on phase; frame boundary; SMP/DSP ratio evidence; manual vs auto-read diagnostic.
-**Plans**: 15 plans (sequential waves; concrete G4 checkpoint last)
+**Plans**: 1/15 plans executed (sequential waves; concrete G4 checkpoint last)
 
 Plans:
 **Wave 1**
-- [ ] 03-01-PLAN.md — Reject real defined debug-hook imports before facade expansion
+- [x] 03-01-PLAN.md — Reject real defined debug-hook imports before facade expansion
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 03-02-PLAN.md — Ground timing candidates and checked pending first profile
@@ -339,7 +339,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 |-------|----------------|--------|-----------|
 | 1. Executable Foundations and Language Tracer | 17/17 | Complete    | 2026-11-09 |
 | 2. 65C816 CPU and Bus Contract | 16/16 | Complete    | 2026-11-10 |
-| 3. S0 Vertical Slice | 0/TBD | Not started | - |
+| 3. S0 Vertical Slice | 1/15 | In Progress | - |
 | 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
 | 5. libfuturo Adapter Proof and Milestone Close | 0/TBD | Not started | - |
 | 6. First Playable Scenario | 0/TBD | Not started | - |
