@@ -1,5 +1,6 @@
 # docs/power-on.tsv - the power-on class of every state element of policy poweron-v1 (plan 02-02; D-26, D-13).
 # Append-only: a new row never changes the bytes of an earlier one; a changed byte needs a new policy id.
+# Rows introduced by s0-ppu-v1 are explicit deterministic model defaults and are not additions to the poweron-v1 seed stream.
 # Columns are TAB separated: id, tag, size, class, source, introduced_in_policy.
 #   class K  a documented value, written as documented, never derived from the seed (the value is part of the id: NAME=VALUE in hex);
 #   class U  documented as undefined, derived from the seed; tag is the region tag and size its length in bytes;
@@ -53,3 +54,17 @@ dasb=FF	-	8	K	nesdev-DMA-registers	poweron-v1
 a2a=FFFF	-	16	K	nesdev-DMA-registers	poweron-v1
 nltr=FF	-	8	K	nesdev-DMA-registers	poweron-v1
 unused=FF	-	8	K	nesdev-DMA-registers	poweron-v1
+ppu.inidisp=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.bgmode=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.bg1sc=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.bg12nba=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.vmain=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.vram-address=0000	-	16	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.cgram-address=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.cgram-write-latch=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.cgram-write-phase=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.cgram-read-phase=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.tm=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.read-pending=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.vram=00	-	524288	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+ppu.cgram=00	-	4096	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1

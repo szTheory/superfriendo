@@ -9,6 +9,12 @@
 # and event_flags=2 (NMI then IRQ) before its arithmetic check. diag-s0-pass
 # compares 2+3 with 5 and writes PASS=0x600d. diag-s0-fail compares with 6 and
 # writes FAIL=0xdead with failure bit 0. The host never writes the verdict.
+# The guest also draws one repository-original 4-letter 8x8-tile label: PASS
+# in palette group 1 with green CGRAM entry 5, or FAIL in palette group 2 with
+# red entry 9. Readable 8-row bitmaps are held as ASCII in tools/gen-s0.c; the
+# guest uploads 2bpp tile bytes, map entries, and colors through PPU ports.
+# This small video result is selected by the same guest arithmetic branch but
+# is observed independently from the WRAM verdict by copied-pixel assertions.
 #
 # Report bytes at $7E:1F00: version:u8, verdict:u16le, failure_bits:u16le,
 # manual_input:u16le and auto_input:u16le remain unused and zero. event_flags

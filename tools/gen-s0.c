@@ -10,18 +10,20 @@
 #define IMAGE_LIMIT 0x7fc0u
 #define REPORT_BANK 0x7eu
 #define REPORT_FIELDS 16u
-#define MAX_FIXUPS 16u
-#define NMI_HANDLER_OFFSET 0x100u
-#define IRQ_HANDLER_OFFSET 0x120u
-#define NMI_HANDLER_ADDRESS 0x8100u
-#define IRQ_HANDLER_ADDRESS 0x8120u
+#define MAX_FIXUPS 32u
+#define NMI_HANDLER_OFFSET 0x7F00u
+#define IRQ_HANDLER_OFFSET 0x7F20u
+#define NMI_HANDLER_ADDRESS 0xFF00u
+#define IRQ_HANDLER_ADDRESS 0xFF20u
 
 enum label_id {
     LABEL_FAIL = 0,
-    LABEL_DONE,
     LABEL_WAIT_OUTER,
     LABEL_WAIT_INNER,
     LABEL_VBLANK,
+    LABEL_PASS_VIDEO,
+    LABEL_FAIL_VIDEO,
+    LABEL_VIDEO_HALT,
     LABEL_COUNT
 };
 
@@ -59,6 +61,7 @@ struct spec {
 struct fixup {
     size_t operand;
     enum label_id label;
+    uint8_t absolute;
 };
 
 struct emitter {
@@ -233,6 +236,76 @@ static int sta_abs(struct emitter *e, uint32_t address) {
            emit8(e, (uint8_t)((address >> 8) & 0xffu));
 }
 
+static int emit_ppu_write(struct emitter *e, uint16_t address, uint8_t value) {
+    return lda_imm8(e, value) && sta_abs(e, address);
+}
+
+static int emit_vram_upload(struct emitter *e, uint16_t word_address, const uint8_t *bytes, size_t length) {
+    size_t i;
+    if ((length & 1u) != 0u || bytes == NULL) return 0;
+    if (!emit_ppu_write(e, 0x2115u, 0x80u) ||
+        !emit_ppu_write(e, 0x2116u, (uint8_t)(word_address & 0xffu)) ||
+        !emit_ppu_write(e, 0x2117u, (uint8_t)(word_address >> 8))) return 0;
+    for (i = 0u; i < length; i += 2u) {
+        /* $2115 selector 0 steps one word; bit 7 increments after the high port. */
+        if (!emit_ppu_write(e, 0x2118u, bytes[i]) || !emit_ppu_write(e, 0x2119u, bytes[i + 1u])) return 0;
+    }
+    return 1;
+}
+
+static int emit_cgram_word(struct emitter *e, uint8_t entry, uint16_t color) {
+    return emit_ppu_write(e, 0x2121u, entry) &&
+           emit_ppu_write(e, 0x2122u, (uint8_t)(color & 0xffu)) &&
+           emit_ppu_write(e, 0x2122u, (uint8_t)(color >> 8));
+}
+
+/* Repository-original 5x7 uppercase glyph masks, expanded to 8x8 tiles by
+   leaving one column/row blank. 1-bits use the first BG color plane. */
+static const char S0_PASS_GLYPHS[4][8][9] = {
+    {"11111000", "10001000", "10001000", "11111000", "10000000", "10000000", "10000000", "00000000"}, /* P */
+    {"00110000", "01001000", "01001000", "01111000", "01001000", "01001000", "01001000", "00000000"}, /* A */
+    {"00111000", "01000000", "01000000", "00110000", "00001000", "00001000", "01110000", "00000000"}, /* S */
+    {"00111000", "01000000", "01000000", "00110000", "00001000", "00001000", "01110000", "00000000"}  /* S */
+};
+
+static const char S0_FAIL_GLYPHS[4][8][9] = {
+    {"01111000", "01000000", "01000000", "01110000", "01000000", "01000000", "01000000", "00000000"}, /* F */
+    {"00110000", "01001000", "01001000", "01111000", "01001000", "01001000", "01001000", "00000000"}, /* A */
+    {"00111000", "00010000", "00010000", "00010000", "00010000", "00010000", "00111000", "00000000"}, /* I */
+    {"01000000", "01000000", "01000000", "01000000", "01000000", "01000000", "01111000", "00000000"}  /* L */
+};
+
+static int emit_s0_video(struct emitter *e, const char glyphs[4][8][9], uint8_t palette_group, uint16_t color) {
+    uint8_t tiles[64];
+    uint8_t map[8];
+    size_t tile;
+    size_t row;
+    size_t column;
+    for (tile = 0u; tile < 4u; tile++) {
+        map[tile * 2u] = (uint8_t)(tile + 1u);
+        map[tile * 2u + 1u] = (uint8_t)(palette_group << 2);
+        for (row = 0u; row < 8u; row++) {
+            uint8_t bits = 0u;
+            for (column = 0u; column < 8u; column++) {
+                if (glyphs[tile][row][column] == '1') bits |= (uint8_t)(0x80u >> column);
+                else if (glyphs[tile][row][column] != '0') return 0;
+            }
+            tiles[tile * 16u + row * 2u] = bits;
+            tiles[tile * 16u + row * 2u + 1u] = 0u;
+        }
+    }
+    if (!emit_ppu_write(e, 0x2100u, 0x80u) || /* forced blank while guest uploads */
+        !emit_ppu_write(e, 0x2105u, 0x00u) || /* mode 0 */
+        !emit_ppu_write(e, 0x2107u, 0x04u) || /* BG1 map at VRAM word $0400 */
+        !emit_ppu_write(e, 0x210Bu, 0x00u) || /* BG1 tiles at VRAM byte $0000 */
+        !emit_cgram_word(e, (uint8_t)(palette_group * 4u + 1u), color) ||
+        !emit_vram_upload(e, 8u, tiles, sizeof tiles) || /* tile indices 1..4 */
+        !emit_vram_upload(e, 0x0400u, map, sizeof map) ||
+        !emit_ppu_write(e, 0x212Cu, 0x01u) || /* BG1 on main screen */
+        !emit_ppu_write(e, 0x2100u, 0x0Fu)) return 0; /* brightness 15, display enabled */
+    return 1;
+}
+
 static int inc_abs(struct emitter *e, uint32_t address) {
     return emit8(e, 0xeeu) && emit8(e, (uint8_t)(address & 0xffu)) &&
            emit8(e, (uint8_t)((address >> 8) & 0xffu));
@@ -242,8 +315,18 @@ static int emit_branch(struct emitter *e, uint8_t opcode, enum label_id label) {
     if (e->fixup_count >= MAX_FIXUPS || !emit8(e, opcode)) return 0;
     e->fixups[e->fixup_count].operand = e->pc;
     e->fixups[e->fixup_count].label = label;
+    e->fixups[e->fixup_count].absolute = 0u;
     e->fixup_count++;
     return emit8(e, 0u);
+}
+
+static int emit_jump_abs(struct emitter *e, enum label_id label) {
+    if (e->fixup_count >= MAX_FIXUPS || !emit8(e, 0x4Cu)) return 0;
+    e->fixups[e->fixup_count].operand = e->pc;
+    e->fixups[e->fixup_count].label = label;
+    e->fixups[e->fixup_count].absolute = 1u;
+    e->fixup_count++;
+    return emit8(e, 0u) && emit8(e, 0u);
 }
 
 static int bind_label(struct emitter *e, enum label_id label) {
@@ -261,6 +344,16 @@ static int resolve_branches(struct emitter *e) {
         if (e->has_label[f->label] == 0u) {
             fail("guest branch references an unbound label");
             return 0;
+        }
+        if (f->absolute != 0u) {
+            size_t address = 0x8000u + e->labels[f->label];
+            if (address > 0xffffu) {
+                fail("guest absolute jump is outside bank zero");
+                return 0;
+            }
+            e->image[f->operand] = (uint8_t)(address & 0xffu);
+            e->image[f->operand + 1u] = (uint8_t)(address >> 8);
+            continue;
         }
         displacement = (int32_t)e->labels[f->label] - (int32_t)(f->operand + 1u);
         if (displacement < -128 || displacement > 127) {
@@ -349,7 +442,7 @@ static int emit_guest(uint8_t *image, const struct spec *s, uint8_t expected) {
         !sta_long(&e, base + s->report_verdict_offset) ||
         !lda_imm8(&e, (uint8_t)((s->report_pass_verdict >> 8) & 0xffu)) ||
         !sta_long(&e, base + s->report_verdict_offset + 1u) ||
-        !emit_branch(&e, 0x80u, LABEL_DONE) || !bind_label(&e, LABEL_FAIL)) return 0;
+        !emit_jump_abs(&e, LABEL_PASS_VIDEO) || !bind_label(&e, LABEL_FAIL)) return 0;
 
     /* The intentionally wrong expected operand reaches a separate guest FAIL path. */
     if (!lda_imm8(&e, 0u) || !sta_abs(&e, 0x4200u) ||
@@ -357,8 +450,13 @@ static int emit_guest(uint8_t *image, const struct spec *s, uint8_t expected) {
         !lda_imm8(&e, (uint8_t)(s->report_fail_verdict & 0xffu)) ||
         !sta_long(&e, base + s->report_verdict_offset) ||
         !lda_imm8(&e, (uint8_t)((s->report_fail_verdict >> 8) & 0xffu)) ||
-        !sta_long(&e, base + s->report_verdict_offset + 1u) || !bind_label(&e, LABEL_DONE) ||
-        !emit_branch(&e, 0x80u, LABEL_DONE) || !resolve_branches(&e)) return 0;
+        !sta_long(&e, base + s->report_verdict_offset + 1u) ||
+        !emit_jump_abs(&e, LABEL_FAIL_VIDEO) || !bind_label(&e, LABEL_PASS_VIDEO) ||
+        !emit_s0_video(&e, S0_PASS_GLYPHS, 1u, 0x03e0u) ||
+        !emit_jump_abs(&e, LABEL_VIDEO_HALT) || !bind_label(&e, LABEL_FAIL_VIDEO) ||
+        !emit_s0_video(&e, S0_FAIL_GLYPHS, 2u, 0x001fu) ||
+        !bind_label(&e, LABEL_VIDEO_HALT) || !emit_branch(&e, 0x80u, LABEL_VIDEO_HALT) ||
+        !resolve_branches(&e)) return 0;
     if (e.pc >= NMI_HANDLER_OFFSET) {
         fail("guest main program overlaps the interrupt handlers");
         return 0;
