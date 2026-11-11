@@ -193,8 +193,11 @@ remains open until the owner decides on this exact candidate.
 
 ## Reviewed candidate and measured runtime result
 
-The current reviewed implementation is byte-identical across its52source/support
-paths to clean `eadd786`. Run `20261111T215310Z-35116` passes all39requiredrows
+The reviewed machine implementation is unchanged from clean `eadd786`. Of its
+52 source/support paths, 50 remain byte-identical; the later profile-checker
+compatibility fix and its documentation are covered by focused checks and the
+independent security delta audit in `03-15-VALIDATOR-FIX.md` and `03-SECURITY.md`.
+The full run did not test that later checker change. Run `20261111T215310Z-35116` passes all39requiredrows
 and39controls, including the repaired L0 audio observer and proven NULL control,
 current claims and identity. Code review has no open implementation finding,
 validation finds ten automated requirements covered, and security retains all24
@@ -220,7 +223,8 @@ run independently exercises the repaired observer and NULL control and passes
 all required checks/controls. Its results, 78 row/control logs, identity,
 sidecar, timed log and exact copied-file hashes are preserved outside normal
 check cleanup in `build/evidence/phase03-reviewed-eadd786/`. The archive manifest
-and 52-path source manifest bind the unchanged tested implementation. The
+and 52-path source manifest bind the tested implementation snapshot; the later
+two-path checker/documentation delta is separately identified above. The
 aggregate 319.13-second timing failure remains explicit; copies create no new
 runtime evidence or permission.
 

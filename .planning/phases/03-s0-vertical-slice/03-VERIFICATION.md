@@ -1,9 +1,10 @@
 ---
 phase: 03-s0-vertical-slice
-verified: 2026-11-11T22:59:04Z
-status: gaps_found
-score: 51/52 must-haves verified
+verified: 2026-11-11T23:56:51Z
+status: human_needed
+score: 52/52 must-haves verified
 covered_files:
+  - .planning/ROADMAP.md
   - .planning/debug/phase3-required-runtime.md
   - .planning/phases/03-s0-vertical-slice/03-01-PLAN.md
   - .planning/phases/03-s0-vertical-slice/03-01-SUMMARY.md
@@ -34,6 +35,8 @@ covered_files:
   - .planning/phases/03-s0-vertical-slice/03-14-PLAN.md
   - .planning/phases/03-s0-vertical-slice/03-14-SUMMARY.md
   - .planning/phases/03-s0-vertical-slice/03-15-PLAN.md
+  - .planning/phases/03-s0-vertical-slice/03-15-VALIDATOR-FIX.md
+  - .planning/phases/03-s0-vertical-slice/03-APPROVAL-PREFLIGHT.md
   - .planning/phases/03-s0-vertical-slice/03-EVIDENCE.md
   - .planning/phases/03-s0-vertical-slice/03-PLAN-MAINTENANCE.md
   - .planning/phases/03-s0-vertical-slice/03-PREAPPROVAL-RUNTIME.md
@@ -43,6 +46,7 @@ covered_files:
   - .planning/phases/03-s0-vertical-slice/03-VALIDATION.md
   - .planning/phases/03-s0-vertical-slice/deferred-items.md
   - .planning/todos/done/2026-11-11-reject-facade-debug-hook-imports.md
+  - .planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md
   - AGENTS.md
   - build/evidence/phase03-reviewed-eadd786/.checks
   - build/evidence/phase03-reviewed-eadd786/.rows
@@ -186,41 +190,48 @@ covered_files:
   - scripts/lib/identity.sh
   - tests/core/core_tests.c
   - tools/gen-s0.c
-covered_digest: "v4:sha256:0c10f8ebb89eab518e17e3a5992e452049843849bf137100911523525f2d0d25"
+covered_digest: "v4:sha256:564587a09953891853e98cd51aceff4d662af1813b0c42b4ec907da556d980ea"
 behavior_unverified: 0
-overrides_applied: 0
-gaps:
-  - truth: "The exact-candidate required lane clears the unchanged 150-second idle / 240-second loaded preapproval budget, or has an approved exception."
-    status: failed
-    reason: "The source-bound clean run passes all 39 required rows and controls, but its same-log runtime is 319.13 seconds under the loaded 240-second ceiling (79.13 seconds over). The runtime-gate proposal is still proposed with owner_decision: pending."
-    artifacts:
-      - path: build/evidence/phase03-reviewed-eadd786/required-timed.log
-        issue: "Records CHECK RESULT PASS (39/39 rows and 39 controls), REGRESSION_GATE_EXIT=0, and real 319.13; the budget verdict is over."
-      - path: scripts/lane-budget.sh
-        issue: "The existing parser enforces the unchanged lane limits; no waiver or gate-policy change is approved."
-    missing:
-      - "A legitimate resolution of the existing runtime gate. The pending proposal is not authority to waive it; this preflight made no rerun or budget change."
+overrides_applied: 1
+overrides:
+  - must_have: "The exact-candidate required lane clears the unchanged 150-second idle / 240-second loaded preapproval budget, or has an approved exception."
+    reason: "The owner approved deferring only the aggregate Phase 3 required-check wall-time exit condition to Phase 4. The measured result remains 319.13 seconds over the unchanged 240-second loaded target; checks, controls, four-job cap, timeouts, mutants and the no-retry stop remain in force."
+    accepted_by: "owner"
+    accepted_at: "2026-11-11T23:03:35Z"
+re_verification:
+  previous_status: gaps_found
+  previous_score: 51/52
+  gaps_closed:
+    - "The Phase 3 aggregate timing exit gap is resolved by the owner's explicit Phase 4 deferral; the measured overrun itself remains recorded."
+  gaps_remaining: []
+  regressions: []
+deferred:
+  - truth: "The required-check runtime remains above the 240-second loaded target and has not been qualified under controlled equal-workload conditions."
+    addressed_in: "Phase 4"
+    evidence: "The owner-approved Phase 4 carryover in ROADMAP.md and .planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md preserves 319.13s, the 150/240 targets, checks, controls and four-job cap."
 human_verification:
-  - test: "After the runtime gate is resolved, review the prepared G4 packet and confirm or amend the exact first-profile candidate; record the actual owner decision in docs/decisions/G4-first-profile.md."
-    expected: "The response is recorded against the tested s0-ntsc-lorom profile. Until then owner_confirmed remains no, profile-scoped claims remain absent, and the phase does not exit."
-    why_human: "Only the owner can make the first-profile decision. The --ready check verifies evidence readiness and cannot grant that authority."
+  - test: "Review the prepared G4 packet and confirm or amend the exact tested first-profile candidate; record the actual response in docs/decisions/G4-first-profile.md."
+    expected: "The response is bound to the tested s0-ntsc-lorom profile. Until then owner_confirmed remains no, profile_scoped_claims remains none, and Phase 3 does not exit."
+    why_human: "Only the owner can make the first-profile decision. Readiness and security checks verify evidence and binding behavior but cannot grant that authority."
 ---
 
 # Phase 3: S0 Vertical Slice Verification Report
 
-**Phase Goal:** As a core developer, run an original, source-built LoROM diagnostic on the integrated machine, check its guest-visible verdict headlessly, and validate deterministic machine progress, raw video and silent audio sample counts together.
+**Phase Goal:** As a core developer, I want to run an original, source-built LoROM diagnostic on the integrated machine and check its guest-visible verdict headlessly, so that I can validate deterministic machine progress, raw video and silent audio sample counts together. The machine here means bus, WRAM, master-clock timeline, NMI/vblank/IRQ, basic DMA, minimal PPU, and port-1 joypad.
 
-**Verified:** 2026-11-11T22:59:04Z  
-**Status:** `gaps_found`  
-**Re-verification:** No. The matching `03-REVIEW-FIX-VERIFICATION.md` is a WR-01-specific review with no phase-level `gaps:` block. This is the initial goal verification.
+**Verified:** 2026-11-11T23:56:51Z
+**Status:** `human_needed`
+**Re-verification:** Yes — the prior timing-gap verdict was refreshed against the owner's approved Phase 4 deferral, current validation/security evidence, and the focused profile-validator delta. G4 remains the sole human gate.
 
 ## Preapproval outcome
 
-The implementation is present, substantive and connected end to end. The retained exact-candidate run at commit `eadd786f3d818d60313f6c79735c88340e9f269e` binds to source-tree SHA-256 `49d417f98dcb9ec81ab5e4c1644e8f7f9a6b4e1ef509c59ba659db396742c7b1`, reports a clean worktree and passes all 39 required rows and 39 controls. Its archived timed log, `build/evidence/phase03-reviewed-eadd786/required-timed.log`, measures **319.13 seconds**, exceeding the unchanged loaded ceiling of **240 seconds** by **79.13 seconds**. That is the one failed preapproval truth and keeps this report at `gaps_found`; successful checks do not clear the time gate.
+The implementation is present, substantive and connected end to end. The retained exact-candidate run at commit `eadd786f3d818d60313f6c79735c88340e9f269e` binds to source-tree SHA-256 `49d417f98dcb9ec81ab5e4c1644e8f7f9a6b4e1ef509c59ba659db396742c7b1`, records a clean worktree and passes all 39 required rows and 39 controls. Its archived timed log, `build/evidence/phase03-reviewed-eadd786/required-timed.log`, measures **319.13 seconds**, exceeding the unchanged loaded ceiling of **240 seconds** by **79.13 seconds**; the budget verdict remains over.
 
 The stable archive contains the exact run's results, all 78 row/control logs, identity, S0 sidecar, timed output and manifests under `build/evidence/phase03-reviewed-eadd786/`. `archive-manifest.tsv` records the retained archive files; `source-manifest.tsv` binds the 52 reviewed source/support paths to `eadd786`. These byte-identical copies preserve existing evidence; they add no new run or approval.
 
-The runtime-gate proposal remains `status: proposed`, `owner_decision: pending`. It does not change the budget or authorize a waiver. G4 also remains an owner decision. Its packet is prepared here and in the existing profile/evidence files; no owner decision is assumed or requested in this preflight.
+The owner explicitly approved deferring only the aggregate Phase 3 required-check wall-time exit condition to Phase 4, recorded in `docs/decisions/phase3-runtime-gate-proposal.md` at `2026-11-11T23:03:35Z`. This resolves the prior Phase 3 exit gap by approved override; it does not turn 319.13 seconds into a budget pass. The 150/240-second targets, all checks and controls, four-job cap, row timeouts, mutant inventory, and no-full-retry stop remain unchanged. Phase 4 owns the controlled runtime qualification through its roadmap carryover and pending todo. G4 is independent and remains the sole Phase 3 human gate.
+
+Since the exact full run, only `checks/s0-profile.sh` and `docs/checks.md` differ among the 52 source/support paths in the archived source manifest. The validator fix is separately covered by focused retained logs and an independent `SECURED` security delta review. Its synthetic confirmed-profile modes now pass `0/0/0`, while pending, missing-field, readiness, missing-record, date/hash mismatch and premature-claim controls still detect their intended failures. The older 39/39 full run does **not** include this later checker change; no full run was repeated.
 
 ## User Flow Coverage
 
@@ -232,13 +243,13 @@ The runtime-gate proposal remains `status: proposed`, `owner_decision: pending`.
 | Observe progress and raw video | Frame metadata uses actual clocks and dimensions; pixels come from guest PPU writes and are checked separately from the WRAM verdict. | `xkq_video_desc` in `include/xkq/xkq.h`, renderer and copy path in core/facade, independent S0 pixel checks. | ✓ VERIFIED |
 | Observe silent audio counts | Actual clock intervals drive the rational count model; silent bytes and count descriptors are separately checked and labelled as a shortcut. | `snes_audio_advance` in `c/core/sys.c`, facade audio copy, independent replay count oracle and exact current-run audio logs. | ✓ VERIFIED |
 | Repeat and isolate | Fresh runs match progress/video/audio separately; interleaved instances retain independent state. | `consumer/tests/contract.c`, `tests/core/core_tests.c`, retained `identity-determinism`, core and replay results. | ✓ VERIFIED |
-| Meet preapproval budget | Exact required run stays within the existing loaded cap or a valid exception is approved. | Same source-bound lane log is 319.13s against 240s; proposal pending only. | ✗ FAILED — gate open |
+| Preserve runtime policy and defer qualification | The measured result and numeric target remain truthful; an explicit owner decision may defer only its Phase 3 exit effect. | The run remains 319.13s against 240s. The owner approved the aggregate exit-policy deferral to Phase 4; checks, controls and resource limits remain. | ✓ VERIFIED — approved override; runtime target remains over |
 
 ## Goal Achievement
 
 ### Observable Truths
 
-The score covers five roadmap success criteria, 46 plan-specific truths, and the explicit current preapproval runtime gate. The 03-14 truth that completion must either meet the budget or report a concrete unresolved limit is verified: the overrun is stated and no completion claim is made. The separate gate-clearance truth below still fails.
+The score covers five roadmap success criteria, 46 plan-specific truths, and the explicit preapproval runtime gate. The owner-approved deferral satisfies the gate's approved-exception clause; the recorded measurement remains over and is carried into Phase 4. This score includes one `PASSED (override)` truth. G4 remains a separate human decision and is not closed by the runtime approval.
 
 | # | Truth | Status | Evidence |
 |---|---|---|---|
@@ -294,9 +305,17 @@ The score covers five roadmap success criteria, 46 plan-specific truths, and the
 | 15.1 | Owner packet contains fields, tested evidence, unresolved hardware assumptions and recommendation. | ✓ VERIFIED | Existing profile/timing/evidence plus this prepared owner-action summary; no external message or decision assumed. |
 | 15.2 | Only actual owner confirmation/amendment closes G4; initial-target delegation cannot. | ✓ VERIFIED | `checks/s0-profile.sh`, authority guard, profile and security review; readiness remains separate from authority. |
 | 15.3 | Without confirmation profile stays unconfirmed, scoped claims absent, and phase does not exit. | ✓ VERIFIED | `owner_confirmed=no`, no profile-scoped claims, G4 blocking-human gate remains open. |
-| G-BUDGET | Exact candidate clears unchanged lane budget or has an approved exception. | ✗ FAILED | Same-log `real 319.13` vs loaded cap 240; `docs/decisions/phase3-runtime-gate-proposal.md` is pending and does not approve an exception. |
+| G-BUDGET | Exact candidate clears unchanged lane budget or has an approved exception. | ✓ PASSED (override) | The same-log `real 319.13` vs loaded cap 240 remains over. The owner's recorded decision explicitly defers only the aggregate Phase 3 exit effect to Phase 4; all numeric targets and checks remain. |
 
-**Score:** 51/52 truths verified (0 present-but-behavior-unverified). The one failed truth is the preapproval runtime gate. G4 remains a separate owner action; it is not an implementation defect or an accepted exception.
+**Score:** 52/52 truths verified (0 present-but-behavior-unverified; 1 owner-approved override). The runtime metric remains over and is deferred for qualification in Phase 4. G4 remains the only human-verification item; it is not satisfied by the timing decision.
+
+### Deferred Items
+
+The measured 319.13-second result remains over the unchanged 240-second loaded target. The owner deferred only its aggregate Phase 3 exit effect to Phase 4; this does not certify runtime compliance.
+
+| # | Item | Addressed In | Evidence |
+|---|---|---|---|
+| 1 | Qualify required-check wall time under controlled equal-workload conditions while preserving the 319.13s overrun and 150/240-second targets. | Phase 4 | Owner-approved carryover in `.planning/ROADMAP.md` and `.planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md`. |
 
 ## Required Artifacts
 
@@ -304,10 +323,10 @@ The score covers five roadmap success criteria, 46 plan-specific truths, and the
 |---|---|---|---|
 | 03-01 through 03-14 plan artifacts | Substantive planned checker, source, core, facade, consumer, profile, claim, fixture, docs and test artifacts | ✓ VERIFIED — 49/49 | `query verify.artifacts` passed every listed artifact for plans 01–14; source contents and runtime wiring were manually checked. |
 | 03-15 evidence/profile artifacts | Prepared evidence packet and tested profile | ✓ VERIFIED — 2/2 present | Evidence and profile exist with the tested values and unconfirmed state. |
-| `docs/decisions/G4-first-profile.md` | Exact owner reply bound to candidate profile | PENDING OWNER GATE — absent by design until reply | CLI reports 03-15 as 2/3. This is not a stub: the owner decision is pending, no reply is fabricated, and no scoped claim is enabled. It remains required before phase exit. |
+| `docs/decisions/G4-first-profile.md` | Exact owner reply bound to candidate profile | PENDING OWNER GATE — absent by design until reply | The record is intentionally absent while the owner decision is pending; no reply is fabricated and no scoped claim is enabled. It remains required before phase exit. |
 | Current exact-run identity/evidence | Result rows tied to source, profile, content, input and outputs | ✓ VERIFIED | Archived `run-identity.txt` and `s0-run-evidence.tsv` agree with the inspected source snapshot and results. |
 
-Total plan artifacts: **51/52 present and substantive**; the sole absent artifact is the conditional G4 decision record.
+The implementation and evidence artifacts are substantive. The one intentionally absent artifact is the conditional G4 decision record, which can exist only after the owner responds; it is represented by the human gate below, not an implementation gap.
 
 ## Key Link Verification
 
@@ -325,8 +344,8 @@ The CLI pattern checker reported 8/29 links automatically. Its misses include `.
 | Scheduler clock intervals | Silent audio samples and replay oracle | Rational count accumulator → facade descriptor/payload → expectation | ✓ WIRED | Current frame counts match an independently computed oracle; waveform claims are explicitly absent. |
 | Input recording | Queue, C4 captures and guest WRAM | Timestamp/insertion order, then capture at declared edge | ✓ WIRED | Manual and auto-poll paths are tested at boundaries. |
 | Source/profile/input/output | Run identity and claim check | Same-run hashes and current inventory | ✓ WIRED | Current run identity/sidecar match the passing required rows. |
-| `checks/s0-profile.sh --ready` | `docs/decisions/G4-first-profile.md` | Readiness packet requires owner authority | PENDING OWNER GATE | Readiness validates evidence only; decision record intentionally absent until owner reply. |
-| `docs/decisions/G4-first-profile.md` | `profiles/s0-ntsc-lorom.profile` | Bind exact profile to actual response | PENDING OWNER GATE | No response exists; `owner_confirmed=no` and scoped claims stay absent. |
+| `checks/s0-profile.sh --ready` | `docs/decisions/G4-first-profile.md` | For a confirmed profile, validates record/date/profile-hash binding; for the live pending candidate, readiness alone does not grant authority | PENDING OWNER GATE | The synthetic confirmed fixture exercises the bound path. The actual record remains absent, `owner_confirmed=no`, and scoped claims stay absent. |
+| `docs/decisions/G4-first-profile.md` | `profiles/s0-ntsc-lorom.profile` | Bind exact profile to actual response | PENDING OWNER GATE | No response exists; no record is fabricated and Phase 3 remains stopped at G4. |
 
 ## Data-Flow Trace (Level 4)
 
@@ -349,7 +368,8 @@ No application, build, test, probe or lane was started in this preflight. These 
 | S0 semantic replay | Archived `logs/s0-replay.log` and `.control.log` | Guest PASS/FAIL assertions, independent stream output, 95 assertions / 17 cases / 16 S0 controls in the archived identity sidecar | ✓ PASS |
 | L0 and WR-01 audio controls | Archived `logs/l0-replay.control.log`, `logs/l0-controls.control.log`, and `logs/s0-replay.control.log` | L0 malformed-audio controls are recorded; S0 records `AUDIO-OBSERVED zero-null data=NULL bytes=0 samples=0 accepted=1` | ✓ PASS |
 | Run identity | `build/evidence/phase03-reviewed-eadd786/run-identity.txt`, `s0-run-evidence.tsv` | Commit, source-tree digest, profile, input and output evidence agree; worktree recorded clean | ✓ PASS |
-| Loaded lane budget | `build/evidence/phase03-reviewed-eadd786/required-timed.log`, `budget-result.txt` | 319.13 seconds, 79.13 seconds above the unchanged 240-second cap; proposal remains pending | ✗ FAIL — preapproval gate |
+| Loaded lane budget | `build/evidence/phase03-reviewed-eadd786/required-timed.log`, `budget-result.txt` | 319.13 seconds, 79.13 seconds above the unchanged 240-second cap; approved decision defers only its Phase 3 exit effect | ⚠️ OVER — Phase 4 qualification pending |
+| Profile-validator delta | `03-15-VALIDATOR-FIX.md`, retained `/tmp/superfriendo-phase03-plan15-validator-fix/postfix/` logs, `03-SECURITY.md` | Synthetic confirmed-profile default/ready/confirmed modes pass `0/0/0`; negative controls still detect missing fields, readiness, record/date/hash mismatches and premature claims. Live ready passes; live confirmed refuses while G4 is pending. Independent delta review is SECURED. | ✓ PASS — focused evidence; later checker is not in the full run |
 
 The old focused `build/check/wr01-control-fix/` directory cited by the repair note was pruned. The archived exact-candidate run independently contains the accepted NULL/0/0 marker and the L0 audio controls, bound to the repaired source by the run identity and archive manifests. This is an evidence-location change, not an open implementation finding.
 
@@ -381,34 +401,41 @@ The plan 03-03 and 03-14 prohibitions received accountable review in `03-SECURIT
 
 The transferred facade-debug todo is now closed at `.planning/todos/done/2026-11-11-reject-facade-debug-hook-imports.md`. The independent security review and this goal verification confirm the committed guard and current real-symbol control. Its tracking state was moved to done by the root before this report refresh; no implementation gap remains.
 
+The independent profile-validator delta audit in `03-SECURITY.md` is `SECURED`: all 24 unique threats and 38 authored rows remain closed, with no open threat, accepted risk or transfer. The live checker change is limited to confirmed-profile validation compatibility and its controls; the remaining 50 of 52 source-manifest paths match the exact full-run candidate. The separate 2-path delta is covered by focused retained logs, not by the old full run.
+
 ## Anti-Patterns Found
 
 | File | Line | Pattern | Severity | Impact |
 |---|---:|---|---|---|
 | `c/core/bus.inc` | 41 | Comment labels the scoped open-bus fallback as a “placeholder” | Info | This is an explicit model fallback for unsupported/unmapped behavior, not an empty handler or fake diagnostic result. No `TBD`, `FIXME` or `XXX` debt marker or empty production implementation was found. |
+| `checks/s0-profile.sh` | 127 | `XXXXXX` in `mktemp` template; `docs/checks.md` uses “placeholder” descriptively | Info | `XXXXXX` is the required unique temporary-directory template; documentation describes a control token and vector marker. Neither is a debt marker or an unimplemented behavior. No new empty implementation or blocker was found in the focused two-path delta. |
 | `tests/core/core_tests.c`, `consumer/tests/contract.c` | — | Disabled/skipped test markers | None found | Static scan found no disabled/skipped test directive. |
 
 ## Decision Coverage Gate
 
 `query check.decision-coverage-verify` skipped with `blocking: false` because the phase has no `CONTEXT.md`; this gate has no decisions to check.
 
+## Advisory (New Scope, Unevidenced)
+
+None. The focused checker delta has retained behavioral evidence and an independent security audit; no unevidenced new-scope blocker was identified.
+
 ## Human Verification Required
 
-### G4 — First-profile owner decision (after runtime gate resolution)
+### G4 — First-profile owner decision (only remaining phase gate)
 
-**Test:** Review the prepared Phase 3 profile/evidence packet and confirm or amend the candidate first profile. The candidate under review is NTSC / LoROM / no coprocessor / no SRAM / standard controller on port 1 / fixed 256×224 non-interlaced output. The profile's actual IPL execution remains `not-executed`; any IPL stance for later phases remains an owner decision. C6 pad/SRAM subchoices and C7 output choice are explicit in the roadmap gate.
+**Test:** Review the prepared Phase 3 profile/evidence packet in `03-EVIDENCE.md` and confirm or amend the exact candidate first profile. The candidate is NTSC / LoROM / no coprocessor / no SRAM / one standard controller on port 1 / fixed 256×224 non-interlaced output. Its IPL remains `not-executed`; C6 pad/SRAM choices and C7 output choice are explicit in the roadmap gate.
 
-**Expected:** Record the owner's actual response in `docs/decisions/G4-first-profile.md` bound to `profiles/s0-ntsc-lorom.profile`. Until then `owner_confirmed=no`, claims remain diagnostic-only, and Phase 3 does not exit. No exact response phrase is required.
+**Expected:** Record the owner's actual response in `docs/decisions/G4-first-profile.md`, bound to the candidate profile SHA-256 `5ce80d0b3e7835c00e04c2d25f119693997d77d63522029395cbeb2590ccfcdd`. Until then `owner_confirmed=no`, `profile_scoped_claims=none`, claims remain diagnostic-only, and Phase 3 does not exit. No exact response phrase is required.
 
-**Why human:** Only the owner can authorize the first-profile decision; readiness checks cannot grant product authority. This preflight records the pending item but does not ask for a decision while the runtime gate remains open.
+**Why human:** Only the owner can authorize the first-profile decision; readiness checks, a security audit, and the separate timing deferral cannot grant product authority.
 
 ## Gaps Summary
 
-No additional source-level implementation gap was found. The goal's diagnostic flow is implemented and wired, and the current retained test run binds to the exact candidate source. Phase preapproval remains blocked by the measured 319.13-second loaded run against the 240-second cap. The proposed budget-gate change is not approved. G4 remains an owner decision and is required before Phase 3 exit; it is not treated as an implementation defect or as resolved by this report. No later roadmap phase explicitly takes ownership of the current wall-time gate, so it is not deferred.
+No current implementation gap remains. The diagnostic flow is implemented and wired; the retained full run binds to the tested `eadd786` candidate, and the later two-path checker delta has focused evidence and independent security review. The 319.13-second measurement still exceeds 240 seconds; the owner approved deferring only the aggregate Phase 3 exit effect to Phase 4, where controlled runtime qualification is explicitly tracked. No threshold, check, control, concurrency cap or retry stop changed. The only remaining Phase 3 gate is actual G4 owner confirmation or amendment.
 
-The pending next action is the project owner/orchestrator to resolve the runtime gate under the existing authority and resource limits; after that, the prepared G4 packet can be put to the owner for confirmation or amendment. This report did not rerun or alter any lane, test, probe, budget, project state, todo or implementation.
+The next actor is the owner: review the prepared exact-profile packet and decide G4. Until that response is recorded and the bound profile state is updated, Phase 3 remains `human_needed` and does not exit. This refresh read retained source/evidence and did not rerun a build, test, probe, lane, or runtime workload, and did not alter the profile or any other phase artifact.
 
 ---
 
-_Verified: 2026-11-11T22:59:04Z_  
+_Verified: 2026-11-11T23:56:51Z_
 _Verifier: the agent (gsd-verifier)_
