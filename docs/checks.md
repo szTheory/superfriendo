@@ -109,14 +109,14 @@ S0 images once, and builds/relocates the installed consumer once before running 
 L0 smoke, guest PASS/FAIL report checks, strict S0 profile/hash/time/end and
 expectation refusals, an impossible guest verdict assertion, report-buffer contract
 cases, refusal twins and allocation-failure twins. Its consumer only sees the moved
-install prefix and reads verdict bytes from guest WRAM. A timestamped S0 input event
-must currently produce the exact visible `facade.UNSUPPORTED set_input` failure;
-this proves it is not silently discarded, but does not prove event delivery or C4
-timing. Plan 03-11 must test real timestamped input through this installed runner,
-including target/lookahead and instruction-overshoot cases with shifted/absent
-controls. Generated images stay under `$CHECK_OUT`. The timeout starts at the
-existing relocation-build ceiling; the Phase 3 plan summary records the observed
-runtime and notes where the check spends its time.
+install prefix and reads verdict bytes from guest WRAM. Plan 03-11 extends that
+path with real public timestamped input at the auto-poll and busy boundaries,
+manual/auto guest report checks, shifted and absent controls, and lookahead plus
+instruction-overshoot cases. The consumer contract probe also verifies an accepted
+future event is not counted in `events_applied` until its timestamp is reached.
+Generated images stay under `$CHECK_OUT`. The timeout starts at the existing
+relocation-build ceiling; the Phase 3 plan summary records the observed runtime
+and notes where the check spends its time.
 
 ## Exit codes
 

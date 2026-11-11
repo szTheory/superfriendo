@@ -17,14 +17,14 @@
 # Raw pixels are checked separately from the WRAM verdict.
 #
 # Report bytes at $7E:1F00: version:u8, verdict:u16le, failure_bits:u16le,
-# manual_input:u16le and auto_input:u16le remain unused and zero. event_flags
-# stores the handler order (NMI writes 1; IRQ increments to 2), nmi_count and
-# irq_count record entries, and ppu_tile_result bit 0 means the DMA source,
-# count, checksum and completion transcript at report_base+16 was checked by
-# the guest after reading the uploaded VRAM bytes back. manual_input and
-# auto_input retain their zero/unused meaning. failure_bits bit 0 reports
-# watchdog, event-sequence, DMA, or arithmetic failure. The diagnostic does not use SRAM;
-# its report is not a host overlay.
+# manual_input:u16le and auto_input:u16le hold the canonical twelve-button
+# mask independently read through manual serial and auto-poll paths. Expected
+# values live in the [pad] section below. event_flags stores handler order (NMI
+# writes 1; IRQ increments to 2), nmi_count and irq_count record entries, and
+# ppu_tile_result bit 0 means the DMA source, count, checksum and completion
+# transcript at report_base+16 was checked by the guest after VRAM readback.
+# failure_bits bit 0 reports watchdog, event-sequence, pad, DMA, or arithmetic
+# failure. The diagnostic does not use SRAM; its report is not a host overlay.
 
 [image]
 image_bytes=32768
@@ -53,6 +53,11 @@ report_event_flags_offset=9
 report_nmi_count_offset=11
 report_irq_count_offset=13
 report_ppu_result_offset=15
+
+[pad]
+# Asymmetric Y/Up/Left/X/R bits expose host, serial and $4218/$4219 bit reversal.
+pad_manual_expected=0x0a52
+pad_auto_expected=0x0a52
 
 [dma]
 # This fixed-source bus transfer crosses the first V-Blank event while the CPU
