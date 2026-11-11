@@ -186,9 +186,9 @@ run_headless_frame_intervals() {
   echo 'HEADLESS frame-intervals ok frames=2 first=98801 subsequent=357368 clocks region=NTSC'
 }
 
-write_s0_recording "$PASS" headless-pass
-write_s0_recording "$FAIL" headless-fail
-printf 'assert report-version guest.report.version == 1\nassert guest-verdict guest.report.verdict == 0x600d\nassert guest-failures guest.report.failure_bits == 0\nassert requested-progress progress.ticks >= 12000\n' \
+write_s0_recording "$PASS" headless-pass 90000
+write_s0_recording "$FAIL" headless-fail 90000
+printf 'assert report-version guest.report.version == 1\nassert guest-verdict guest.report.verdict == 0x600d\nassert guest-failures guest.report.failure_bits == 0\nassert guest-event-order guest.report.event_flags == 2\nassert guest-nmi-count guest.report.nmi_count == 1\nassert guest-irq-count guest.report.irq_count == 1\nassert requested-progress progress.ticks >= 90000\n' \
   > "$S0_DIR/headless-pass.expect" || exit 2
 cp "$S0_DIR/headless-pass.expect" "$S0_DIR/headless-fail.expect" || exit 2
 run_headless_guest headless-pass "$PASS" "$S0_DIR/headless-pass.expect" pass || exit 1
@@ -250,7 +250,7 @@ run_refusal_control out-of-order recording.time-order "$S0_DIR/control-order.xkq
 run_refusal_control equal-timestamp recording.time-order "$S0_DIR/control-equal.xkqr" "$PASS_EXP" || exit 1
 {
   cat "$BASE_REC"
-  printf 'at=12000 port=0 state=0001\n'
+  printf 'at=90000 port=0 state=0001\n'
 } > "$S0_DIR/control-end.xkqr" || exit 2
 run_refusal_control exclusive-end recording.after-end "$S0_DIR/control-end.xkqr" "$PASS_EXP" || exit 1
 run_refusal_control missing-expectation expect.missing "$BASE_REC" - || exit 1
@@ -263,6 +263,9 @@ run_refusal_control missing-guest-verdict expect.guest-verdict "$BASE_REC" "$S0_
 sed 's/guest.report.verdict == 0x600d/guest.report.verdict == 0x600c/' "$PASS_EXP" \
   > "$S0_DIR/control-impossible.expect" || exit 2
 run_assertion_control impossible-guest-verdict "$S0_DIR/control-impossible.expect" guest-verdict || exit 1
+sed 's/guest.report.event_flags == 2/guest.report.event_flags == 3/' "$PASS_EXP" \
+  > "$S0_DIR/control-event-order.expect" || exit 2
+run_assertion_control corrupted-event-order "$S0_DIR/control-event-order.expect" guest-event-order || exit 1
 {
   cat "$BASE_REC"
   printf 'at=1365 port=0 state=0001\n'
@@ -277,7 +280,7 @@ if [ "$RC" != 1 ] || ! printf '%s\n' "$OUT" | grep -Fqx 'FAIL-REASON: facade.UNS
   exit 1
 fi
 echo 'S0-CONTROL unsupported-input-event ok token=facade.UNSUPPORTED-set_input'
-echo 'S0-CONTROLS ok cases=12'
+echo 'S0-CONTROLS ok cases=13'
 
 OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" smoke --content "$L0" 2>&1)
 RC=$?

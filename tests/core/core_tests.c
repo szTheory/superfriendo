@@ -2796,7 +2796,7 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
   if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
   s = &snes->state;
   CHECK(s->snes_enabled == 1u && snes->rom.bytes == image && snes->rom.byte_count == image_bytes);
-  run_status = xkq_core_sys_run(s, 10000u);
+  run_status = xkq_core_sys_run(s, 48000u);
   if (run_status != XKQ_RUN_TARGET || s->fault != XKQ_FAULT_NONE)
     case_failf("guest run status=%u fault=%u halt=%u clock=%llu pc=%04x pbr=%02x accesses=%llu",
                (unsigned)run_status, (unsigned)s->fault, (unsigned)s->halt, (unsigned long long)s->clock,
@@ -2808,7 +2808,7 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
   failure_bits = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F03u)) |
                  (XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F04u)) << 8);
   CHECK(version == 1u && verdict == expected_verdict && failure_bits == expected_failure_bits);
-  printf("S0-GUEST image=%s seed=0123456789abcdef target=10000 clock=%llu accesses=%llu verdict=%04x failure_bits=%04x bounded-run=complete\n",
+  printf("S0-GUEST image=%s seed=0123456789abcdef target=48000 clock=%llu accesses=%llu verdict=%04x failure_bits=%04x bounded-run=complete\n",
          name, (unsigned long long)s->clock, (unsigned long long)s->accesses, (unsigned)verdict, (unsigned)failure_bits);
   if (expected_verdict == 0x600Du) {
     const uint64_t line_clocks = 1364u;
@@ -2823,7 +2823,10 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
     CHECK(vblank_clock < frame_clock && frame_clock < XKQ_RUN_TARGET_MAX - 100u);
     run_status = xkq_core_sys_run(s, vblank_clock);
     CHECK(run_status == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
-    CHECK(s->snes_line == 224u && s->snes_vblank == 1u && s->snes_frame_id == 0u);
+    if (s->snes_line != 224u || s->snes_vblank != 1u || s->snes_frame_id != 0u)
+      case_failf("after guest run expected vblank line=224/frame=0, got line=%u vblank=%u frame=%llu clock=%llu edge=%llu",
+                 (unsigned)s->snes_line, (unsigned)s->snes_vblank, (unsigned long long)s->snes_frame_id,
+                 (unsigned long long)s->clock, (unsigned long long)vblank_clock);
     printf("S0-SOURCE image=%s event=vblank-start line=224 expected_clock=%llu observed_clock=%llu frame_id=%llu vblank=%u\n",
            name, (unsigned long long)vblank_clock, (unsigned long long)s->clock,
            (unsigned long long)s->snes_frame_id, (unsigned)s->snes_vblank);
@@ -2977,7 +2980,7 @@ static void case_s0_view_state(void) {
   CHECK(memcmp(a_state, bare_state, XKQ_SYS_STATE_BYTES) == 0);
   CHECK(a_state[XKQ_SYS_STATE_BYTES] == 1u);
   for (i = 1u; i < 4u; i++) CHECK(a_state[XKQ_SYS_STATE_BYTES + i] == 0u);
-  for (i = 1000u; i <= 10000u; i += 1000u) {
+  for (i = 1000u; i <= 48000u; i += 1000u) {
     CHECK(xkq_core_sys_run(&a->state, i) == XKQ_RUN_TARGET);
     CHECK(xkq_core_sys_run(&b->state, i) == XKQ_RUN_TARGET);
   }

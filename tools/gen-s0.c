@@ -10,9 +10,20 @@
 #define IMAGE_LIMIT 0x7fc0u
 #define REPORT_BANK 0x7eu
 #define REPORT_FIELDS 16u
-#define MAX_FIXUPS 8u
+#define MAX_FIXUPS 16u
+#define NMI_HANDLER_OFFSET 0x100u
+#define IRQ_HANDLER_OFFSET 0x120u
+#define NMI_HANDLER_ADDRESS 0x8100u
+#define IRQ_HANDLER_ADDRESS 0x8120u
 
-enum label_id { LABEL_FAIL = 0, LABEL_DONE = 1, LABEL_COUNT = 2 };
+enum label_id {
+    LABEL_FAIL = 0,
+    LABEL_DONE,
+    LABEL_WAIT_OUTER,
+    LABEL_WAIT_INNER,
+    LABEL_VBLANK,
+    LABEL_COUNT
+};
 
 struct spec {
     uint32_t image_bytes;
@@ -168,9 +179,9 @@ static int spec_is_supported(const struct spec *s) {
            "header fields must fit one byte");
     REJECT(s->copier_header_bytes != 512u || s->nonpow2_extra_byte > 0xffu,
            "malformed-input transforms are outside their declared bounds");
-    REJECT(s->report_base > 0xffffu || s->report_bytes < REPORT_FIELDS || s->report_bytes > 64u ||
-           s->report_base + s->report_bytes > 0x10000u,
-           "WRAM report bounds are invalid");
+    REJECT(s->report_base > 0x1fffu || s->report_bytes < REPORT_FIELDS || s->report_bytes > 64u ||
+           s->report_base + s->report_bytes > 0x2000u,
+           "WRAM report bounds exceed the bank-0 mirror");
     REJECT(s->report_version > 0xffu || s->report_pass_verdict > 0xffffu ||
            s->report_fail_verdict > 0xffffu,
            "report values exceed their declared widths");
@@ -212,6 +223,21 @@ static int sta_long(struct emitter *e, uint32_t address) {
            emit8(e, (uint8_t)((address >> 16) & 0xffu));
 }
 
+static int lda_abs(struct emitter *e, uint32_t address) {
+    return emit8(e, 0xadu) && emit8(e, (uint8_t)(address & 0xffu)) &&
+           emit8(e, (uint8_t)((address >> 8) & 0xffu));
+}
+
+static int sta_abs(struct emitter *e, uint32_t address) {
+    return emit8(e, 0x8du) && emit8(e, (uint8_t)(address & 0xffu)) &&
+           emit8(e, (uint8_t)((address >> 8) & 0xffu));
+}
+
+static int inc_abs(struct emitter *e, uint32_t address) {
+    return emit8(e, 0xeeu) && emit8(e, (uint8_t)(address & 0xffu)) &&
+           emit8(e, (uint8_t)((address >> 8) & 0xffu));
+}
+
 static int emit_branch(struct emitter *e, uint8_t opcode, enum label_id label) {
     if (e->fixup_count >= MAX_FIXUPS || !emit8(e, opcode)) return 0;
     e->fixups[e->fixup_count].operand = e->pc;
@@ -246,6 +272,36 @@ static int resolve_branches(struct emitter *e) {
     return 1;
 }
 
+static int emit_interrupt_handlers(uint8_t *image, const struct spec *s) {
+    struct emitter nmi;
+    struct emitter irq;
+    uint32_t nmi_count = s->report_base + s->report_nmi_count_offset;
+    uint32_t irq_count = s->report_base + s->report_irq_count_offset;
+    uint32_t event_flags = s->report_base + s->report_event_flags_offset;
+    memset(&nmi, 0, sizeof(nmi));
+    memset(&irq, 0, sizeof(irq));
+    nmi.image = image;
+    nmi.pc = NMI_HANDLER_OFFSET;
+    irq.image = image;
+    irq.pc = IRQ_HANDLER_OFFSET;
+
+    /* Read-to-ack the mapped flags. NMI establishes sequence 1; IRQ increments
+       it to 2 only when NMI ran first. */
+    if (!lda_abs(&nmi, 0x4210u) || !inc_abs(&nmi, nmi_count) ||
+        !lda_imm8(&nmi, 1u) || !sta_abs(&nmi, event_flags) || !emit8(&nmi, 0x40u)) return 0;
+    if (!lda_abs(&irq, 0x4211u) || !inc_abs(&irq, irq_count) ||
+        !inc_abs(&irq, event_flags) || !emit8(&irq, 0x40u)) return 0;
+    if (nmi.pc > IRQ_HANDLER_OFFSET) {
+        fail("NMI handler overlaps the IRQ vector body");
+        return 0;
+    }
+    if (irq.pc >= IMAGE_LIMIT) {
+        fail("IRQ handler overlaps the cartridge header");
+        return 0;
+    }
+    return 1;
+}
+
 static int emit_guest(uint8_t *image, const struct spec *s, uint8_t expected) {
     struct emitter e;
     uint32_t base = (REPORT_BANK << 16) | s->report_base;
@@ -260,26 +316,54 @@ static int emit_guest(uint8_t *image, const struct spec *s, uint8_t expected) {
     for (i = 0u; i < s->report_bytes; i++) {
         if (!lda_imm8(&e, 0u) || !sta_long(&e, base + i)) return 0;
     }
-    if (!lda_imm8(&e, (uint8_t)s->report_version) || !sta_long(&e, base + s->report_version_offset) ||
+    if (!lda_imm8(&e, (uint8_t)s->report_version) || !sta_long(&e, base + s->report_version_offset)) return 0;
+
+    /* Enable tied V-Blank NMI/IRQ and poll $4212 within a finite guest
+       watchdog. The candidate beam reaches line 224 before this six-by-255
+       loop expires; if it does not, the report checks below reach guest FAIL. */
+    if (!lda_imm8(&e, 0u) || !sta_abs(&e, 0x4207u) || !sta_abs(&e, 0x4208u) ||
+        !lda_imm8(&e, 224u) || !sta_abs(&e, 0x4209u) ||
+        !lda_imm8(&e, 0u) || !sta_abs(&e, 0x420au) ||
+        !lda_imm8(&e, 0x90u) || !sta_abs(&e, 0x4200u) ||
+        !emit8(&e, 0x58u) || !emit8(&e, 0xa2u) || !emit8(&e, 6u) ||
+        !bind_label(&e, LABEL_WAIT_OUTER) || !emit8(&e, 0xa0u) || !emit8(&e, 0xffu) ||
+        !bind_label(&e, LABEL_WAIT_INNER) || !lda_abs(&e, 0x4212u) ||
+        !emit_branch(&e, 0x30u, LABEL_VBLANK) || !emit8(&e, 0x88u) ||
+        !emit_branch(&e, 0xd0u, LABEL_WAIT_INNER) || !emit8(&e, 0xcau) ||
+        !emit_branch(&e, 0xd0u, LABEL_WAIT_OUTER) || !bind_label(&e, LABEL_VBLANK)) return 0;
+
+    /* Public success requires both real entries and the NMI-before-IRQ sequence. */
+    if (!lda_abs(&e, s->report_base + s->report_nmi_count_offset) ||
+        !emit8(&e, 0xc9u) || !emit8(&e, 1u) || !emit_branch(&e, 0xd0u, LABEL_FAIL) ||
+        !lda_abs(&e, s->report_base + s->report_irq_count_offset) ||
+        !emit8(&e, 0xc9u) || !emit8(&e, 1u) || !emit_branch(&e, 0xd0u, LABEL_FAIL) ||
+        !lda_abs(&e, s->report_base + s->report_event_flags_offset) ||
+        !emit8(&e, 0xc9u) || !emit8(&e, 2u) || !emit_branch(&e, 0xd0u, LABEL_FAIL) ||
         !lda_imm8(&e, (uint8_t)s->arithmetic_lhs) || !emit8(&e, 0x18u) ||
         !emit8(&e, 0x69u) || !emit8(&e, (uint8_t)s->arithmetic_addend) ||
         !emit8(&e, 0xc9u) || !emit8(&e, expected) || !emit_branch(&e, 0xd0u, LABEL_FAIL)) return 0;
 
     /* The successful guest comparison writes its own PASS word into WRAM. */
-    if (!lda_imm8(&e, (uint8_t)(s->report_pass_verdict & 0xffu)) ||
+    if (!lda_imm8(&e, 0u) || !sta_abs(&e, 0x4200u) ||
+        !lda_imm8(&e, (uint8_t)(s->report_pass_verdict & 0xffu)) ||
         !sta_long(&e, base + s->report_verdict_offset) ||
         !lda_imm8(&e, (uint8_t)((s->report_pass_verdict >> 8) & 0xffu)) ||
         !sta_long(&e, base + s->report_verdict_offset + 1u) ||
         !emit_branch(&e, 0x80u, LABEL_DONE) || !bind_label(&e, LABEL_FAIL)) return 0;
 
     /* The intentionally wrong expected operand reaches a separate guest FAIL path. */
-    if (!lda_imm8(&e, 1u) || !sta_long(&e, base + s->report_failure_offset) ||
+    if (!lda_imm8(&e, 0u) || !sta_abs(&e, 0x4200u) ||
+        !lda_imm8(&e, 1u) || !sta_long(&e, base + s->report_failure_offset) ||
         !lda_imm8(&e, (uint8_t)(s->report_fail_verdict & 0xffu)) ||
         !sta_long(&e, base + s->report_verdict_offset) ||
         !lda_imm8(&e, (uint8_t)((s->report_fail_verdict >> 8) & 0xffu)) ||
         !sta_long(&e, base + s->report_verdict_offset + 1u) || !bind_label(&e, LABEL_DONE) ||
         !emit_branch(&e, 0x80u, LABEL_DONE) || !resolve_branches(&e)) return 0;
-    return 1;
+    if (e.pc >= NMI_HANDLER_OFFSET) {
+        fail("guest main program overlaps the interrupt handlers");
+        return 0;
+    }
+    return emit_interrupt_handlers(image, s);
 }
 
 static void write_u16le(uint8_t *bytes, size_t offset, uint16_t value) {
@@ -316,6 +400,8 @@ static int make_image(uint8_t *image, const struct spec *s, uint8_t expected) {
     image[s->header_offset + 0x18u] = (uint8_t)s->sram_size;
     image[s->header_offset + 0x19u] = (uint8_t)s->region;
     for (i = 0x7fe0u; i < 0x8000u; i += 2u) write_u16le(image, i, (uint16_t)s->reset_address);
+    write_u16le(image, 0x7ffau, (uint16_t)NMI_HANDLER_ADDRESS);
+    write_u16le(image, 0x7ffeu, (uint16_t)IRQ_HANDLER_ADDRESS);
     image[s->header_offset + 0x1cu] = 0u;
     image[s->header_offset + 0x1du] = 0u;
     image[s->header_offset + 0x1eu] = 0u;
