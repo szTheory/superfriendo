@@ -1,0 +1,10 @@
+{
+  "command": "ASAN_OPTIONS=abort_on_error=1 build/check/work/core-tests-build/tests/core/xkq-core-tests case s0.pad-manual --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - s0.pad-manual\n# FAIL-REASON: coretest.s0.pad-manual $4016 strobe-high B read expected driven bit0=0, got byte=01 driven=00",
+  "targetTest": "s0.pad-manual",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "$4016 strobe-high B read returns driven bit0=0",
+  "actual": "The mapped read returned byte=0x01 with driven mask 0x00; the serial data bit is not implemented.",
+  "semanticAssessment": "The target TAP case executed on the freshly rebuilt core and failed at the planned bus-behavior assertion, not during test discovery, compilation, fixture loading, or setup."
+}

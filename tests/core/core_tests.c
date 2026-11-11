@@ -3187,6 +3187,38 @@ static void case_s0_interrupt_ties(void) {
   free(image);
 }
 
+static void case_s0_pad_manual(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint32_t read;
+  xkq_core_bus_write(s, 0x004016u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  read = rd(s, 0x004016u, XKQ_PIN_VDA);
+  if ((XKQ_BUS_DRIVEN(read) & 1u) == 0u || (XKQ_BUS_BYTE(read) & 1u) != 0u)
+    case_failf("$4016 strobe-high B read expected driven bit0=0, got byte=%02x driven=%02x",
+               (unsigned)XKQ_BUS_BYTE(read), (unsigned)XKQ_BUS_DRIVEN(read));
+  free(snes);
+  free(image);
+}
+
+static void case_s0_pad_auto(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint64_t start;
+  uint32_t read;
+  s->halt = XKQ_HALT_STP;
+  xkq_core_bus_write(s, 0x004200u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  start = s0_line_event_clock(s, 224u) + 384u;
+  CHECK(xkq_core_sys_run(s, start) == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
+  read = rd(s, 0x004212u, XKQ_PIN_VDA);
+  if ((XKQ_BUS_DRIVEN(read) & 1u) == 0u || (XKQ_BUS_BYTE(read) & 1u) == 0u)
+    case_failf("$4212 at candidate auto-read start expected driven busy bit0=1, got byte=%02x driven=%02x",
+               (unsigned)XKQ_BUS_BYTE(read), (unsigned)XKQ_BUS_DRIVEN(read));
+  free(snes);
+  free(image);
+}
+
 /* A source-authored core-test guest uploads one mode-0 BG1 tile through CPU instructions. */
 static void case_s0_ppu_glyph(void) {
   static const uint8_t program[] = {
@@ -4306,6 +4338,8 @@ static const case_entry g_cases[] = {
     {"s0.guest-pass", case_s0_guest_pass},
     {"s0.interrupt-events", case_s0_interrupt_events},
     {"s0.interrupt-ties", case_s0_interrupt_ties},
+    {"s0.pad-auto", case_s0_pad_auto},
+    {"s0.pad-manual", case_s0_pad_manual},
     {"s0.loader-refusals", case_s0_loader_refusals},
     {"s0.rom-boundaries", case_s0_rom_boundaries},
     {"s0.view-state", case_s0_view_state},

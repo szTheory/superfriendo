@@ -1,0 +1,10 @@
+{
+  "command": "ASAN_OPTIONS=abort_on_error=1 build/check/work/core-tests-build/tests/core/xkq-core-tests case s0.pad-auto --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - s0.pad-auto\n# FAIL-REASON: coretest.s0.pad-auto $4212 at candidate auto-read start expected driven busy bit0=1, got byte=81 driven=80",
+  "targetTest": "s0.pad-auto",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "$4212 at candidate auto-read start drives busy bit0=1",
+  "actual": "The mapped status read returned byte=0x81 with driven mask 0x80; auto-poll busy bit0 is undriven.",
+  "semanticAssessment": "The target TAP case executed on the freshly rebuilt core and failed at the planned auto-poll status assertion, not during test discovery, compilation, fixture loading, or setup."
+}
