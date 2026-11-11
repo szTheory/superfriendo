@@ -172,13 +172,22 @@ The host state accepts the twelve active-high buttons in serial wire order
 controller string places signature `0000` at SD12–SD15 and attached status `1`
 at SD16. Manual `$4016` shifts the twelve host bits after a high-to-low strobe,
 then the four signature zeros and connected bit; later unused reads idle high
-by model choice. High-strobe reads return the current B bit. Auto capture
-converts the wire order to the documented CPU register order: B through Right
-occupy `$4219[7:0]`, A/X/L/R occupy `$4218[7:4]`, and the signature is
-`$4218[3:0]=0`. `$4212` drives only bits 0 and 7 for busy and V-Blank;
-unattached `$4017` is undriven. The serial fields and register placement are
-source facts; queue encoding, strobe, exact edge timing, post-SD16 idle behavior
-and driven masks are candidate-model assumptions.
+by model choice. High-strobe reads return the current B bit. The manual's CPU
+chart labels `$4219` D7 through D0, in order, as B,Y,Select,Start,Up,Down,Left,
+Right; `$4218` D7 through D4 are A,X,L,R and D3 through D0 are the zero
+signature. Thus host bits 0..7 map in reverse order to `$4219` D7..D0, while
+host bits 8..11 map in reverse order to `$4218` D7..D4. The auto word is
+`$4219:$4218`, with host B at word bit 15 and the signature in word bits 3..0.
+`$4212` drives only bits 0 and 7 for busy and V-Blank; unattached `$4017` is
+undriven. These serial fields and register bit positions are source facts from
+the Nintendo development manual. Queue encoding, strobe, exact edge timing,
+post-SD16 idle behavior and driven masks are candidate-model assumptions.
+
+The asymmetric guest mask `0x0A52` (Y, Up, Left, X, R) makes the two capture
+paths reveal bit-order mistakes: manual WRAM and the canonicalized auto result
+must both report `0x0A52`, while the hardware auto registers hold `$4219=0x4A`
+and `$4218=0x50`. For comparison, `0x0222` (Y, Down, X) maps to register word
+`0x4440` (`$4219=0x44`, `$4218=0x40`).
 
 Independent boundary expectations for `S = VBlank + 384` and
 `E = VBlank + 4608` are: `S-1` input is visible; equal-time inputs at `S` apply
@@ -207,14 +216,12 @@ offers parsed events through the requested target plus a bounded 256-clock
 lookahead before advancing. An S0 advance may return at a completed frame before
 its target; the runner continues from returned progress and collects each frame
 once. The recording's `end` remains the exclusive requested horizon, while
-instruction-atomic progress may finish beyond that end. These limits describe
-the runner's scheduling contract; they do not establish that the S0 facade
-currently accepts input. Until plan 03-11 wires the public queue, a recorded S0
-event must fail visibly as `facade.UNSUPPORTED set_input`.
-The 03-11 installed-runner tests must exercise real event delivery at the chosen
-capture/latch/busy boundaries, including timestamps inside the instruction
-overshoot/lookahead path, and use shifted/absent controls to catch dropped or
-mis-timed events. Core-only joypad cases cannot establish this consumer path.
+instruction-atomic progress may finish beyond that end. Plan 03-11 now exercises
+the installed `xkq_set_input` route at S−1/S/S+1 and E−1/E/E+1, verifies
+guest-observed manual and auto captures, and sends real lookahead and overshoot
+events. Applied-event counts are checked after timestamps are reached; absent
+and wrong-state controls must fail their guest expectations. These checks prove
+the selected model and runner contract, not physical hardware edge timing.
 
 ### Interrupts and DMA
 

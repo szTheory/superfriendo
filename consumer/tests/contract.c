@@ -351,14 +351,22 @@ static int s0_guest(const char *content_path, const char *expected) {
   st = xkq_load(m, content, content_size, SEED, &refusal);
   if (st != XKQ_OK) fail_exit("s0.assertions", "S0 load returned %s (%s)",
                               xkq_status_name(st), refusal != NULL ? refusal : "no refusal");
+  /* Match the S0 guest's explicit S-1 timestamped pad input used by the
+     installed replay: candidate V-Blank 46969, auto-read start 47353. */
+  st = xkq_set_input(m, 0u, 0x0A52u, 47352u);
+  if (st != XKQ_OK) fail_exit("s0.assertions", "S0 input queue returned %s", xkq_status_name(st));
+  if (xkq_advance(m, 100u, &p) != XKQ_OK || p.ticks < 100u || p.events_applied != 0u) {
+    fail_exit("s0.assertions", "accepted future input was counted before its timestamp");
+  }
   memset(&vd, 0xC3, sizeof vd);
   needed = 0xDEADBEEFu;
   if (xkq_read_video(m, &vd, NULL, 0u, &needed) != XKQ_BAD_STATE ||
       !s0_bytes_filled(&vd, sizeof vd, 0xC3u) || needed != 0xDEADBEEFu) {
     fail_exit("s0.assertions", "video was observable before an S0 frame");
   }
-  if (xkq_advance(m, 90000u, &p) != XKQ_OK || p.ticks < 90000u || p.time_consumed != p.ticks ||
-      p.frames != 0u || p.events_applied != 0u || p.latch_xor != 0u || p.scratch_lo != 0u ||
+  if (xkq_advance(m, 89900u, &p) != XKQ_OK || p.ticks < 90000u || p.time_consumed < 89900u ||
+      p.time_consumed >= p.ticks || p.frames != 0u || p.events_applied != 1u ||
+      p.latch_xor != 0u || p.scratch_lo != 0u ||
       p.scratch_hi != 0u || p.audio_samples_total != 0u) {
     fail_exit("s0.assertions", "S0 progress fields do not report actual master-clock execution");
   }
@@ -390,8 +398,8 @@ static int s0_guest(const char *content_path, const char *expected) {
   if (report[0] != XKQ_S0_REPORT_VERSION) fail_exit("s0.assertions", "guest report version is %u", report[0]);
   verdict = report_u16le(report, 1u);
   failure_bits = report_u16le(report, 3u);
-  if (report_u16le(report, 5u) != 0u || report_u16le(report, 7u) != 0u || report[15] != 1u) {
-    fail_exit("s0.assertions", "unused input fields or DMA PPU completion result differed");
+  if (report_u16le(report, 5u) != 0x0A52u || report_u16le(report, 7u) != 0x0A52u || report[15] != 1u) {
+    fail_exit("s0.assertions", "manual/auto input captures or DMA PPU completion result differed");
   }
   if (report_u16le(report, 9u) != 2u || report_u16le(report, 11u) != 1u || report_u16le(report, 13u) != 1u) {
     fail_exit("s0.assertions", "guest did not report NMI=1 IRQ=1 event_flags=2 (NMI then IRQ)");
@@ -869,6 +877,11 @@ static void s0_finish(xkq_machine **m, hook *h) {
   }
 }
 
+static void s0_queue_test_pad(xkq_machine *m) {
+  xkq_status st = xkq_set_input(m, 0u, 0x0A52u, 47352u);
+  if (st != XKQ_OK) fail_exit("s0.assertions", "S0 test input queue returned %s", xkq_status_name(st));
+}
+
 static int s0_progress_equal(const xkq_progress *a, const xkq_progress *b) {
   return a->ticks == b->ticks && a->frames == b->frames && a->events_applied == b->events_applied &&
          a->latch_xor == b->latch_xor && a->scratch_lo == b->scratch_lo && a->scratch_hi == b->scratch_hi &&
@@ -924,8 +937,8 @@ static void s0_expect_report(const uint8_t report[XKQ_S0_REPORT_BYTES], uint16_t
     fail_exit("s0.assertions", "%s: unexpected guest WRAM report v%u %04" PRIx32 "/%04" PRIx32, where,
               report[0], report_u16le(report, 1u), report_u16le(report, 3u));
   }
-  if (report_u16le(report, 5u) != 0u || report_u16le(report, 7u) != 0u || report[15] != 1u) {
-    fail_exit("s0.assertions", "%s: unused input fields or DMA PPU completion result differed", where);
+  if (report_u16le(report, 5u) != 0x0A52u || report_u16le(report, 7u) != 0x0A52u || report[15] != 1u) {
+    fail_exit("s0.assertions", "%s: manual/auto input captures or DMA PPU completion result differed", where);
   }
   if (report_u16le(report, 9u) != 2u || report_u16le(report, 11u) != 1u || report_u16le(report, 13u) != 1u) {
     fail_exit("s0.assertions", "%s: guest NMI/IRQ report is not one each in NMI-first order", where);
@@ -1106,6 +1119,8 @@ static void s0_case_copy_immutability(uint8_t *good, uint32_t size) {
   hook_init(&hb, HOOK_COUNTING);
   a = new_s0_loaded(&ha, good, size);
   b = new_s0_loaded(&hb, good, size);
+  s0_queue_test_pad(a);
+  s0_queue_test_pad(b);
   good[0] ^= 0xFFu;
   s0_advance_twins(a, b, 90000u, "after caller content mutation");
   s0_read_report(a, report);
@@ -1129,6 +1144,8 @@ static void s0_case_successful_reload(const uint8_t *good, uint32_t good_size, c
       xkq_load(b, replacement, replacement_size, SEED, NULL) != XKQ_OK || ha.frees != 1u || hb.frees != 1u) {
     fail_exit("s0.assertions", "successful replacement load did not free the old owned content exactly once");
   }
+  s0_queue_test_pad(a);
+  s0_queue_test_pad(b);
   s0_advance_twins(a, b, 90000u, "after successful replacement load");
   s0_read_report(a, report);
   s0_expect_report(report, 0xDEADu, 1u, "successful replacement load");

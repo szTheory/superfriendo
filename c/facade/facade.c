@@ -152,10 +152,10 @@ xkq_status xkq_set_input(xkq_machine *m, uint32_t port, uint32_t state, uint64_t
     r = xkq_core_l0_queue_input(&m->core.l0, port, state, at);
   } else {
     if (m->content == NULL) return XKQ_BAD_STATE;
-    return XKQ_UNSUPPORTED;
+    r = xkq_core_snes_queue_input(&m->core.s0.state, port, state, at);
   }
-  if (r == XKQ_CORE_OK) return XKQ_OK;
-  if (r == XKQ_CORE_QUEUE_FULL) return XKQ_RESOURCE_EXHAUSTED;
+  if (r == XKQ_CORE_OK || r == XKQ_SNES_INPUT_OK) return XKQ_OK;
+  if (r == XKQ_CORE_QUEUE_FULL || r == XKQ_SNES_INPUT_QUEUE_FULL) return XKQ_RESOURCE_EXHAUSTED;
   return XKQ_INVALID_ARGUMENT;
 }
 
@@ -193,7 +193,7 @@ xkq_status xkq_advance(xkq_machine *m, uint64_t units, xkq_progress *out) {
   m->advanced = 1u;
   out->ticks = m->core.s0.state.clock;
   out->frames = m->core.s0.state.snes_frame_id;
-  out->events_applied = 0u;
+  out->events_applied = m->core.s0.state.snes_input_applied;
   out->latch_xor = 0u;
   out->scratch_lo = 0u;
   out->scratch_hi = 0u;

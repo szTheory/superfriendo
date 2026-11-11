@@ -23,6 +23,7 @@ enum label_id {
     LABEL_WAIT_OUTER,
     LABEL_WAIT_INNER,
     LABEL_VBLANK,
+    LABEL_WAIT_AUTO,
     LABEL_PASS_VIDEO,
     LABEL_FAIL_VIDEO,
     LABEL_VIDEO_HALT,
@@ -54,6 +55,8 @@ struct spec {
     uint32_t report_nmi_count_offset;
     uint32_t report_irq_count_offset;
     uint32_t report_ppu_result_offset;
+    uint32_t pad_manual_expected;
+    uint32_t pad_auto_expected;
     uint32_t dma_event_bytes;
     uint32_t dma_expected_event_bytes;
     uint32_t dma_tile_source;
@@ -98,6 +101,7 @@ static const struct spec_field spec_fields[] = {
     SPEC_FIELD(report_manual_input_offset), SPEC_FIELD(report_auto_input_offset),
     SPEC_FIELD(report_event_flags_offset), SPEC_FIELD(report_nmi_count_offset),
     SPEC_FIELD(report_irq_count_offset), SPEC_FIELD(report_ppu_result_offset),
+    SPEC_FIELD(pad_manual_expected), SPEC_FIELD(pad_auto_expected),
     SPEC_FIELD(dma_event_bytes), SPEC_FIELD(dma_expected_event_bytes), SPEC_FIELD(dma_tile_source), SPEC_FIELD(dma_tile_bytes),
     SPEC_FIELD(dma_expected_tile_bytes),
     SPEC_FIELD(arithmetic_lhs), SPEC_FIELD(arithmetic_addend),
@@ -212,6 +216,8 @@ static int spec_is_supported(const struct spec *s) {
            s->report_nmi_count_offset != 11u || s->report_irq_count_offset != 13u ||
            s->report_ppu_result_offset != 15u,
            "report fields do not match the version-1 layout");
+    REJECT(s->pad_manual_expected > 0x0FFFu || s->pad_auto_expected > 0x0FFFu,
+           "standard-pad expectations must fit the twelve active-high button bits");
     REJECT(s->arithmetic_lhs > 0xffu || s->arithmetic_addend > 0xffu ||
            s->arithmetic_pass_expected > 0xffu || s->arithmetic_fail_expected > 0xffu,
            "guest arithmetic operands must fit the 8-bit test");
@@ -252,6 +258,86 @@ static int lda_abs(struct emitter *e, uint32_t address) {
 static int sta_abs(struct emitter *e, uint32_t address) {
     return emit8(e, 0x8du) && emit8(e, (uint8_t)(address & 0xffu)) &&
            emit8(e, (uint8_t)((address >> 8) & 0xffu));
+}
+
+static int emit_ppu_write(struct emitter *e, uint16_t address, uint8_t value);
+static int bind_label(struct emitter *e, enum label_id label);
+static int emit_branch(struct emitter *e, uint8_t opcode, enum label_id label);
+static int emit_fail_if_not_equal(struct emitter *e, enum label_id failure);
+
+static int ror_abs(struct emitter *e, uint32_t address) {
+    return emit8(e, 0x6eu) && emit8(e, (uint8_t)(address & 0xffu)) &&
+           emit8(e, (uint8_t)((address >> 8) & 0xffu));
+}
+
+static int rol_abs(struct emitter *e, uint32_t address) {
+    return emit8(e, 0x2eu) && emit8(e, (uint8_t)(address & 0xffu)) &&
+           emit8(e, (uint8_t)((address >> 8) & 0xffu));
+}
+
+static int emit_serial_bit(struct emitter *e, uint32_t destination) {
+    return lda_abs(e, 0x4016u) && emit8(e, 0x29u) && emit8(e, 1u) &&
+           emit8(e, 0xc9u) && emit8(e, 1u) && ror_abs(e, destination);
+}
+
+static int emit_reverse_register_bits(struct emitter *e, uint32_t source, uint32_t source_shift,
+                                      uint32_t scratch, uint32_t destination, uint32_t bits) {
+    uint32_t i;
+    if (!lda_abs(e, source)) return 0;
+    for (i = 0u; i < source_shift; i++) {
+        if (!emit8(e, 0x4au)) return 0;
+    }
+    if (!sta_abs(e, scratch) || !lda_imm8(e, 0u) || !sta_abs(e, destination)) return 0;
+    for (i = 0u; i < bits; i++) {
+        /* Register bits are presented in reverse host-button order. Feed them
+           least-significant first through ROL to recover the canonical mask. */
+        if (!lda_abs(e, scratch) || !emit8(e, 0x29u) || !emit8(e, 1u) ||
+            !emit8(e, 0xc9u) || !emit8(e, 1u) || !rol_abs(e, destination) ||
+            !lda_abs(e, scratch) || !emit8(e, 0x4au) || !sta_abs(e, scratch)) return 0;
+    }
+    return 1;
+}
+
+static int emit_manual_pad_capture(struct emitter *e, const struct spec *s) {
+    uint32_t i;
+    uint32_t manual_low = s->report_base + s->report_manual_input_offset;
+    uint32_t manual_high = manual_low + 1u;
+    if (!emit_ppu_write(e, 0x4016u, 1u) ||
+        !emit_ppu_write(e, 0x4016u, 0u)) return 0;
+    for (i = 0u; i < 8u; i++) {
+        if (!emit_serial_bit(e, manual_low)) return 0;
+    }
+    for (i = 0u; i < 4u; i++) {
+        if (!emit_serial_bit(e, manual_high)) return 0;
+    }
+    /* The four upper buttons were shifted into bits 7..4 by the serial
+       accumulator. Store the canonical host high nibble in bits 3..0. */
+    for (i = 0u; i < 4u; i++) {
+        if (!lda_abs(e, manual_high) || !emit8(e, 0x4au) || !sta_abs(e, manual_high)) return 0;
+    }
+    for (i = 0u; i < 4u; i++) {
+        if (!lda_abs(e, 0x4016u) || !emit8(e, 0x29u) || !emit8(e, 1u) ||
+            !emit8(e, 0xc9u) || !emit8(e, 0u) ||
+            !emit_fail_if_not_equal(e, LABEL_FAIL)) return 0;
+    }
+    return lda_abs(e, 0x4016u) && emit8(e, 0x29u) && emit8(e, 1u) &&
+           emit8(e, 0xc9u) && emit8(e, 1u) &&
+           emit_fail_if_not_equal(e, LABEL_FAIL);
+}
+
+static int emit_auto_pad_capture(struct emitter *e, const struct spec *s) {
+    uint32_t scratch = s->report_base + s->report_bytes - 1u;
+    uint32_t auto_low = s->report_base + s->report_auto_input_offset;
+    uint32_t auto_high = auto_low + 1u;
+    if (!bind_label(e, LABEL_WAIT_AUTO) || !lda_abs(e, 0x4212u) ||
+        !emit8(e, 0x29u) || !emit8(e, 1u) ||
+        !emit_branch(e, 0xd0u, LABEL_WAIT_AUTO)) return 0;
+    /* The Nintendo register chart places B..Right in $4219 D7..D0 and
+       A/X/L/R in $4218 D7..D4. Reverse each hardware field into the host API's
+       canonical B-first bit mask; $4218 D3..D0 stays the separate signature. */
+    if (!emit_reverse_register_bits(e, 0x4219u, 0u, scratch, auto_low, 8u) ||
+        !emit_reverse_register_bits(e, 0x4218u, 4u, scratch, auto_high, 4u)) return 0;
+    return emit_manual_pad_capture(e, s);
 }
 
 static int emit_ppu_write(struct emitter *e, uint16_t address, uint8_t value) {
@@ -578,7 +664,7 @@ static int emit_guest(uint8_t *image, const struct spec *s, uint8_t expected) {
     if (!lda_imm8(&e, 0u) || !sta_abs(&e, 0x4207u) || !sta_abs(&e, 0x4208u) ||
         !lda_imm8(&e, 224u) || !sta_abs(&e, 0x4209u) ||
         !lda_imm8(&e, 0u) || !sta_abs(&e, 0x420au) ||
-        !lda_imm8(&e, 0x90u) || !sta_abs(&e, 0x4200u) ||
+        !lda_imm8(&e, 0x91u) || !sta_abs(&e, 0x4200u) ||
         !emit8(&e, 0x58u)) return 0;
     if (!emit_event_dma(&e, s)) return 0;
     if (!emit8(&e, 0xa2u) || !emit8(&e, 6u) ||
@@ -586,7 +672,12 @@ static int emit_guest(uint8_t *image, const struct spec *s, uint8_t expected) {
         !bind_label(&e, LABEL_WAIT_INNER) || !lda_abs(&e, 0x4212u) ||
         !emit_branch(&e, 0x30u, LABEL_VBLANK) || !emit8(&e, 0x88u) ||
         !emit_branch(&e, 0xd0u, LABEL_WAIT_INNER) || !emit8(&e, 0xcau) ||
-        !emit_branch(&e, 0xd0u, LABEL_WAIT_OUTER) || !bind_label(&e, LABEL_VBLANK)) return 0;
+        !emit_branch(&e, 0xd0u, LABEL_WAIT_OUTER) || !bind_label(&e, LABEL_VBLANK) ||
+        !emit_auto_pad_capture(&e, s) ||
+        !emit_compare_u16(&e, s->report_base + s->report_manual_input_offset,
+                          (uint16_t)s->pad_manual_expected, LABEL_FAIL) ||
+        !emit_compare_u16(&e, s->report_base + s->report_auto_input_offset,
+                          (uint16_t)s->pad_auto_expected, LABEL_FAIL)) return 0;
 
     /* Public success requires both real entries and the NMI-before-IRQ sequence. */
     if (!lda_abs(&e, s->report_base + s->report_nmi_count_offset) ||

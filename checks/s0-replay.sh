@@ -32,6 +32,11 @@ FAIL="$S0_DIR/diag-s0-fail.sfc"
 COPIER="$S0_DIR/diag-s0-copier.sfc"
 NONPOW2="$S0_DIR/diag-s0-nonpow2.sfc"
 AMBIG="$S0_DIR/diag-s0-region-ambiguous.sfc"
+# Independent candidate times for seed 0123456789abcdef: V-Blank=46969,
+# auto-read start=46969+384, and publication=46969+4608.
+S0_VBLANK_CLOCK=46969
+S0_AUTO_START=$((S0_VBLANK_CLOCK + 384))
+S0_AUTO_END=$((S0_VBLANK_CLOCK + 4608))
 
 if [ "$CONTROL" = 0 ] && [ "$TAP_MODE" = 0 ]; then
   CHECK_OUT="$CHECK_OUT" /bin/bash checks/gen-l0-repro.sh || exit $?
@@ -77,12 +82,18 @@ write_s0_recording() {  # write_s0_recording CONTENT STEM [END]
     "$digest" "$size" "$end" > "$S0_DIR/$stem.xkqr" || exit 2
 }
 
+write_s0_pad_recording() {  # write_s0_pad_recording CONTENT STEM END AT STATE
+  local content=$1 stem=$2 end=$3 at=$4 state=$5
+  write_s0_recording "$content" "$stem" "$end"
+  printf 'at=%s port=0 state=%04x\n' "$at" "$state" >> "$S0_DIR/$stem.xkqr" || exit 2
+}
+
 run_installed_frame_tap() {
   # Independent candidate arithmetic for seed 0123456789abcdef: phase0 is 258567;
   # the first partial interval is 1364*262 - 258567 = 98801 master clocks.
   local out rc guest_ok=0 frame_ok=0
-  write_s0_recording "$PASS" frame-red 100000
-  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert dma-completion guest.report.ppu_tile_result == 1\nassert frame-count progress.frames == 1\nassert video-count video.frames == 1\nassert frame-width video.f0.w == 256\nassert frame-height video.f0.h == 224\n' \
+  write_s0_pad_recording "$PASS" frame-red 100000 "$((S0_AUTO_START - 1))" 0x0a52
+  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\nassert input-events progress.events_applied == 1\nassert frame-count progress.frames == 1\nassert video-count video.frames == 1\nassert frame-width video.f0.w == 256\nassert frame-height video.f0.h == 224\n' \
     > "$S0_DIR/frame-red.expect" || exit 2
   out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/frame-red.xkqr" \
     --profile s0-ntsc-lorom --expect "$S0_DIR/frame-red.expect" 2>&1)
@@ -165,8 +176,8 @@ run_headless_frame_intervals() {
   # Independent poweron-v1 arithmetic for this recording: phase0=258567, field=1364*262=357368;
   # the first boundary is 98801 and the second is 98801+357368=456169, both before end=500000.
   local rec="$S0_DIR/frame-intervals.xkqr" exp="$S0_DIR/frame-intervals.expect" out rc
-  write_s0_recording "$PASS" frame-intervals 500000
-  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert dma-completion guest.report.ppu_tile_result == 1\nassert frame-count progress.frames == 2\nassert video-count video.frames == 2\nassert frame0-width video.f0.w == 256\nassert frame0-height video.f0.h == 224\nassert frame1-width video.f1.w == 256\nassert frame1-height video.f1.h == 224\n' > "$exp" || exit 2
+  write_s0_pad_recording "$PASS" frame-intervals 500000 "$((S0_AUTO_START - 1))" 0x0a52
+  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\nassert input-events progress.events_applied == 1\nassert frame-count progress.frames == 2\nassert video-count video.frames == 2\nassert frame0-width video.f0.w == 256\nassert frame0-height video.f0.h == 224\nassert frame1-width video.f1.w == 256\nassert frame1-height video.f1.h == 224\n' > "$exp" || exit 2
   out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$rec" \
     --profile s0-ntsc-lorom --expect "$exp" 2>&1)
   rc=$?
@@ -188,13 +199,13 @@ run_headless_frame_intervals() {
 
 run_headless_video_guest() {  # NAME CONTENT VERDICT
   local name=$1 content=$2 verdict=$3 output_stem="graphics-$1" exp out rc
-  write_s0_recording "$content" "$output_stem" 500000
+  write_s0_pad_recording "$content" "$output_stem" 500000 "$((S0_AUTO_START - 1))" 0x0a52
   exp="$S0_DIR/$output_stem.expect"
   if [ "$name" = pass ]; then
-    printf 'assert guest-verdict guest.report.verdict == 0x%s\nassert dma-completion guest.report.ppu_tile_result == 1\nassert video-count video.frames == 2\nassert frame-width video.f1.w == 256\nassert frame-height video.f1.h == 224\nassert ppu-green video.f0.px(0,0) == 0x03e0\nassert pass-p video.f1.px(3,0) == 0x03e0\nassert pass-a video.f1.px(9,1) == 0x03e0\nassert pass-s video.f1.px(18,0) == 0x03e0\nassert cpu-oracle video.f1.px(33,0) == 0x03e0\nassert pass-background video.f1.px(7,0) == 0\n' \
+    printf 'assert guest-verdict guest.report.verdict == 0x%s\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\nassert input-events progress.events_applied == 1\nassert video-count video.frames == 2\nassert frame-width video.f1.w == 256\nassert frame-height video.f1.h == 224\nassert ppu-green video.f0.px(0,0) == 0x03e0\nassert pass-p video.f1.px(3,0) == 0x03e0\nassert pass-a video.f1.px(9,1) == 0x03e0\nassert pass-s video.f1.px(18,0) == 0x03e0\nassert cpu-oracle video.f1.px(33,0) == 0x03e0\nassert pass-background video.f1.px(7,0) == 0\n' \
       "$verdict" > "$exp" || return 2
   else
-    printf 'assert guest-verdict guest.report.verdict == 0x%s\nassert dma-completion guest.report.ppu_tile_result == 1\nassert video-count video.frames == 2\nassert frame-width video.f1.w == 256\nassert frame-height video.f1.h == 224\nassert fail-f video.f1.px(3,0) == 0x001f\nassert fail-i video.f1.px(18,0) == 0x001f\nassert fail-l video.f1.px(27,6) == 0x001f\nassert cpu-oracle video.f1.px(33,0) == 0x001f\nassert fail-background video.f1.px(7,0) == 0\n' \
+    printf 'assert guest-verdict guest.report.verdict == 0x%s\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\nassert input-events progress.events_applied == 1\nassert video-count video.frames == 2\nassert frame-width video.f1.w == 256\nassert frame-height video.f1.h == 224\nassert fail-f video.f1.px(3,0) == 0x001f\nassert fail-i video.f1.px(18,0) == 0x001f\nassert fail-l video.f1.px(27,6) == 0x001f\nassert cpu-oracle video.f1.px(33,0) == 0x001f\nassert fail-background video.f1.px(7,0) == 0\n' \
       "$verdict" > "$exp" || return 2
   fi
   out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$content" --recording "$S0_DIR/$output_stem.xkqr" \
@@ -236,15 +247,16 @@ run_wrong_video_glyph_control() {
 
 run_dma_controls() {
   local control_dir="$S0_DIR/dma-count-control" exp out rc bad_content
-  write_s0_recording "$PASS" dma-held 50000
+  write_s0_pad_recording "$PASS" dma-held 50000 "$((S0_AUTO_START - 1))" 0x0a52
   exp="$S0_DIR/dma-held.expect"
-  printf 'assert dma-not-resumed guest.report.verdict == 0\nassert dma-held-time progress.ticks >= 50000\n' > "$exp" || return 2
+  printf 'assert dma-not-resumed guest.report.verdict == 0\nassert dma-held-time progress.ticks >= 50000\nassert dma-input-event progress.events_applied == 1\n' > "$exp" || return 2
   out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/dma-held.xkqr" \
     --profile s0-ntsc-lorom --expect "$exp" 2>&1)
   rc=$?
   printf '%s\n' "$out"
   if [ "$rc" != 0 ] || ! printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK dma-not-resumed' || \
-     ! printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK dma-held-time'; then
+     ! printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK dma-held-time' || \
+     ! printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK dma-input-event'; then
     echo 'FAIL-REASON: s0.assertions CPU resumed before the guest DMA hold completed'
     return 1
   fi
@@ -267,8 +279,8 @@ run_dma_controls() {
   "$control_dir/gen-s0" "$control_dir/diag-s0-count-control.spec" "$control_dir/images" || return 2
   bad_content="$control_dir/images/diag-s0-pass.sfc"
   [ -f "$bad_content" ] || { echo 'ENV: DMA count control guest image is missing' >&2; return 2; }
-  write_s0_recording "$bad_content" dma-count-control 90000
-  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert dma-completion guest.report.ppu_tile_result == 1\n' \
+  write_s0_pad_recording "$bad_content" dma-count-control 90000 "$((S0_AUTO_START - 1))" 0x0a52
+  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\n' \
     > "$control_dir/expect" || return 2
   out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$bad_content" \
     --recording "$S0_DIR/dma-count-control.xkqr" --profile s0-ntsc-lorom \
@@ -284,9 +296,88 @@ run_dma_controls() {
   echo 'S0-CONTROL dma-count ok wrong-expected-count=63 guest-fail=1 token=s0.assertions'
 }
 
-write_s0_recording "$PASS" headless-pass 90000
-write_s0_recording "$FAIL" headless-fail 90000
-printf 'assert report-version guest.report.version == 1\nassert guest-verdict guest.report.verdict == 0x600d\nassert guest-failures guest.report.failure_bits == 0\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-event-order guest.report.event_flags == 2\nassert guest-nmi-count guest.report.nmi_count == 1\nassert guest-irq-count guest.report.irq_count == 1\nassert requested-progress progress.ticks >= 90000\n' \
+run_pad_capture_case() {  # NAME STEM AT STATE VERDICT FAILURES MANUAL AUTO EVENTS
+  local name=$1 stem=$2 at=$3 state=$4 verdict=$5 failures=$6 manual=$7 auto=$8 events=$9
+  local exp="$S0_DIR/$stem.expect" out rc ids
+  write_s0_pad_recording "$PASS" "$stem" 90000 "$at" "$state"
+  printf 'assert guest-verdict guest.report.verdict == 0x%s\nassert guest-failures guest.report.failure_bits == %s\nassert guest-manual guest.report.manual_input == 0x%s\nassert guest-auto guest.report.auto_input == 0x%s\nassert input-events progress.events_applied == %s\n' \
+    "$verdict" "$failures" "$manual" "$auto" "$events" > "$exp" || return 2
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/$stem.xkqr" \
+    --profile s0-ntsc-lorom --expect "$exp" 2>&1)
+  rc=$?
+  ids=$(printf '%s\n' "$out" | grep '^ASSERT-OK ' | cut -d' ' -f2 || true)
+  if [ "$rc" != 0 ] || [ "$ids" != "$(grep '^assert ' "$exp" | cut -d' ' -f2)" ] || \
+     printf '%s\n' "$out" | grep -q '^ASSERT-FAIL ' || printf '%s\n' "$out" | grep -q '^FAIL-REASON: ' || \
+     [ "$(printf '%s\n' "$out" | grep -Ec '^digest\.(progress|video|audio)=[0-9a-f]{64} \(repeatability observation\)$')" != 3 ]; then
+    printf '%s\n' "$out"
+    echo "FAIL-REASON: s0.pad-input $name expected guest=$verdict failure=$failures manual=$manual auto=$auto events=$events"
+    return 1
+  fi
+  printf 'S0-INPUT %s at=%s state=%s guest=%s manual=%s auto=%s events=%s\n' \
+    "$name" "$at" "$state" "$verdict" "$manual" "$auto" "$events"
+}
+
+run_pad_input_controls() {
+  local expect="$S0_DIR/pad-capture.expect" out rc
+  run_pad_capture_case auto-before-start pad-auto-before "$((S0_AUTO_START - 1))" 0x0a52 600d 0 0a52 0a52 1 || return $?
+  run_pad_capture_case auto-at-start pad-auto-at "$S0_AUTO_START" 0x0a52 600d 0 0a52 0a52 1 || return $?
+  run_pad_capture_case auto-after-start pad-auto-after "$((S0_AUTO_START + 1))" 0x0a52 dead 1 0a52 0000 1 || return $?
+  run_pad_capture_case busy-before-end pad-busy-before "$((S0_AUTO_END - 1))" 0x0123 dead 1 0123 0000 1 || return $?
+  run_pad_capture_case busy-at-end pad-busy-at "$S0_AUTO_END" 0x0123 dead 1 0123 0000 1 || return $?
+  run_pad_capture_case busy-after-end pad-busy-after "$((S0_AUTO_END + 1))" 0x0123 dead 1 0123 0000 1 || return $?
+  run_pad_capture_case wrong-state pad-wrong-state "$((S0_AUTO_START - 1))" 0x0a50 dead 1 0a50 0a50 1 || return $?
+
+  write_s0_recording "$PASS" pad-absent 90000
+  printf 'assert guest-verdict guest.report.verdict == 0xdead\nassert guest-failures guest.report.failure_bits == 1\nassert guest-manual guest.report.manual_input == 0\nassert guest-auto guest.report.auto_input == 0\nassert input-events progress.events_applied == 0\n' \
+    > "$expect" || return 2
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/pad-absent.xkqr" \
+    --profile s0-ntsc-lorom --expect "$expect" 2>&1)
+  rc=$?
+  if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep '^ASSERT-OK ' | cut -d' ' -f2)" != \
+       "$(grep '^assert ' "$expect" | cut -d' ' -f2)" ]; then
+    printf '%s\n' "$out"
+    echo 'FAIL-REASON: s0.pad-input absent input was not rejected by the guest captures'
+    return 1
+  fi
+  echo 'S0-INPUT absent-event guest=dead manual=0000 auto=0000 events=0'
+
+  # The first advance requests target 1364. At=1365 is accepted from the
+  # runner's 256-clock input lookahead and the whole guest later reports it.
+  write_s0_pad_recording "$PASS" pad-lookahead 90000 1365 0x0a52
+  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\nassert input-events progress.events_applied == 1\n' \
+    > "$expect" || return 2
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/pad-lookahead.xkqr" \
+    --profile s0-ntsc-lorom --expect "$expect" 2>&1)
+  rc=$?
+  if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep '^ASSERT-OK ' | cut -d' ' -f2)" != \
+       "$(grep '^assert ' "$expect" | cut -d' ' -f2)" ]; then
+    printf '%s\n' "$out"
+    echo 'FAIL-REASON: s0.pad-input lookahead event did not reach both guest capture paths'
+    return 1
+  fi
+  echo 'S0-INPUT lookahead at=1365 first-requested-target=1364 guest=600d manual=0a52 auto=0a52 events=1'
+
+  # end=1366 leaves one instruction-atomic advance from requested target 1364;
+  # the event at 1365 is inside its actual overshoot, with a zero-initialized report.
+  write_s0_pad_recording "$PASS" pad-overshoot 1366 1365 0x0001
+  printf 'assert pre-capture guest.report.verdict == 0\nassert input-events progress.events_applied == 1\nassert overshot progress.ticks >= 1366\nassert overshoot-delta progress.time_consumed >= 1366\n' \
+    > "$expect" || return 2
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/pad-overshoot.xkqr" \
+    --profile s0-ntsc-lorom --expect "$expect" 2>&1)
+  rc=$?
+  if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep '^ASSERT-OK ' | cut -d' ' -f2)" != \
+       "$(grep '^assert ' "$expect" | cut -d' ' -f2)" ]; then
+    printf '%s\n' "$out"
+    echo 'FAIL-REASON: s0.pad-input event did not apply during the requested-target overshoot'
+    return 1
+  fi
+  printf '%s\n' "$out" | grep -E '^(recording.requested_end|progress.(ticks|events_applied|time_consumed)|ASSERT-OK)'
+  echo 'S0-INPUT overshoot at=1365 requested-end=1366 actual-progress-proven=1 events=1'
+}
+
+write_s0_pad_recording "$PASS" headless-pass 90000 "$((S0_AUTO_START - 1))" 0x0a52
+write_s0_pad_recording "$FAIL" headless-fail 90000 "$((S0_AUTO_START - 1))" 0x0a52
+printf 'assert report-version guest.report.version == 1\nassert guest-verdict guest.report.verdict == 0x600d\nassert guest-failures guest.report.failure_bits == 0\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\nassert input-events progress.events_applied == 1\nassert guest-event-order guest.report.event_flags == 2\nassert guest-nmi-count guest.report.nmi_count == 1\nassert guest-irq-count guest.report.irq_count == 1\nassert requested-progress progress.ticks >= 90000\n' \
   > "$S0_DIR/headless-pass.expect" || exit 2
 cp "$S0_DIR/headless-pass.expect" "$S0_DIR/headless-fail.expect" || exit 2
 run_headless_guest headless-pass "$PASS" "$S0_DIR/headless-pass.expect" pass || exit 1
@@ -296,6 +387,7 @@ run_headless_video_guest pass "$PASS" 600d || exit 1
 run_headless_video_guest fail "$FAIL" dead || exit 1
 run_wrong_video_glyph_control || exit 1
 run_dma_controls || exit 1
+run_pad_input_controls || exit 1
 
 run_refusal_control() {  # run_refusal_control NAME TOKEN RECORDING EXPECTATION_PATH_OR_DASH
   local name=$1 token=$2 recording=$3 expectation=$4 out rc
@@ -331,7 +423,8 @@ run_assertion_control() {  # run_assertion_control NAME EXPECTATION FAILED_ASSER
   printf 'S0-CONTROL %s ok assertion=%s\n' "$name" "$failed"
 }
 
-BASE_REC="$S0_DIR/headless-pass.xkqr"
+write_s0_recording "$PASS" control-base 90000
+BASE_REC="$S0_DIR/control-base.xkqr"
 PASS_EXP="$S0_DIR/headless-pass.expect"
 sed 's/^time_unit=master-clock$/time_unit=tick/' "$BASE_REC" > "$S0_DIR/control-unit.xkqr" || exit 2
 run_refusal_control unit-mismatch recording.profile "$S0_DIR/control-unit.xkqr" "$PASS_EXP" || exit 1
@@ -368,21 +461,7 @@ run_assertion_control impossible-guest-verdict "$S0_DIR/control-impossible.expec
 sed 's/guest.report.event_flags == 2/guest.report.event_flags == 3/' "$PASS_EXP" \
   > "$S0_DIR/control-event-order.expect" || exit 2
 run_assertion_control corrupted-event-order "$S0_DIR/control-event-order.expect" guest-event-order || exit 1
-{
-  cat "$BASE_REC"
-  printf 'at=1365 port=0 state=0001\n'
-} > "$S0_DIR/control-input.xkqr" || exit 2
-OUT=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/control-input.xkqr" \
-  --profile s0-ntsc-lorom --expect "$PASS_EXP" 2>&1)
-RC=$?
-printf '%s\n' "$OUT"
-if [ "$RC" != 1 ] || ! printf '%s\n' "$OUT" | grep -Fqx 'FAIL-REASON: facade.UNSUPPORTED set_input' || \
-   printf '%s\n' "$OUT" | grep -q '^digest\.'; then
-  echo 'FAIL-REASON: s0.controls unsupported-input-event was ignored or refused for the wrong reason'
-  exit 1
-fi
-echo 'S0-CONTROL unsupported-input-event ok token=facade.UNSUPPORTED-set_input'
-echo 'S0-CONTROLS ok cases=16'
+echo 'S0-CONTROLS ok parser=12 pad-boundary=8 lookahead=1 overshoot=1'
 
 OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" smoke --content "$L0" 2>&1)
 RC=$?

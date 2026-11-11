@@ -62,11 +62,22 @@
  *                 its existing 32-byte toy image; S0 accepts a validated LoROM and
  *                 keeps an owned copy outside serializable core state. Power-on is a
  *                 pure function of content and `seed`; there is no default seed or host entropy.
- *   xkq_set_input before load is BAD_STATE. L0 events use tick timestamps; S0 input is
- *                 currently UNSUPPORTED. For L0, `port` must be 0, `state` at most 0xFFFF,
- *                 `at` not before the current time (the progress `ticks`), and `at`
- *                 strictly after the previously queued event. At most 16 events are
- *                 queued; the 17th pending event is RESOURCE_EXHAUSTED.
+ *   xkq_set_input before load is BAD_STATE. L0 events use tick timestamps; S0
+ *                 events use absolute master-clock timestamps. Both use port 0
+ *                 and a 16-event pending queue. L0 state is at most 0xFFFF and
+ *                 timestamps must strictly increase. S0 state is a 12-bit
+ *                 active-high standard-pad mask and timestamps may be equal
+ *                 (insertion order is preserved); neither machine accepts an
+ *                 event earlier than current progress.ticks. The 17th pending
+ *                 event is RESOURCE_EXHAUSTED. S0 host bits 0..11 are
+ *                 B,Y,Select,Start,Up,Down,Left,Right,A,X,L,R; manual serial
+ *                 emits them in that order, then the four reserved zero bits
+ *                 and the separate attached-pad status bit. Auto registers map
+ *                 host bits 0..7 in reverse order to $4219 D7..D0 and bits
+ *                 8..11 in reverse order to $4218 D7..D4; $4218 D3..D0 is the
+ *                 reserved signature. `progress.events_applied` is the
+ *                 cumulative number of events whose timestamps have been
+ *                 reached, not the number merely accepted by xkq_set_input.
  *   xkq_advance   before load is BAD_STATE. L0 `units` is 1..64 ticks. S0 `units` is
  *                 1..XKQ_S0_MAX_ADVANCE master clocks, added to the current clock;
  *                 targets above 2^62 are rejected before the call changes state. An S0

@@ -1,0 +1,10 @@
+{
+  "command": "ASAN_OPTIONS=abort_on_error=1 /Users/jon/projects/superfriendo/build/check/work/consumer-build/xkq-replay --content /Users/jon/projects/superfriendo/build/check/work/fixtures/s0/diag-s0-pass.sfc --recording /Users/jon/projects/superfriendo/build/check/work/fixtures/s0/control-input.xkqr --profile s0-ntsc-lorom --expect /Users/jon/projects/superfriendo/build/check/work/fixtures/s0/headless-pass.expect",
+  "exitCode": 1,
+  "output": "FAIL-REASON: facade.UNSUPPORTED set_input\n",
+  "targetTest": "installed xkq-replay S0 timestamped input delivery",
+  "targetFile": "c/facade/facade.c",
+  "expected": "The public replay accepts the timestamped port-0 event and proceeds to guest/report assertions.",
+  "actual": "The replay exits 1 before guest assertions with FAIL-REASON: facade.UNSUPPORTED set_input.",
+  "semanticAssessment": "Valid behavioral RED: the hash-bound generated PASS guest and moved-prefix installed runner reach the public xkq_set_input path; the facade explicitly refuses the supported S0 event. The failure is the planned missing input-delivery behavior, not build, recording grammar, or guest setup."
+}
