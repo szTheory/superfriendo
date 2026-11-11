@@ -5,5 +5,6 @@
   "targetTest": "s0-replay: headless guest PASS is asserted before digests",
   "targetFile": "checks/s0-replay.sh",
   "expected": "The valid hash-bound S0 recording runs the generated PASS guest and asserts guest.report.verdict=0x600d before three digests.",
-  "actual": "The moved-prefix xkq-replay refused the explicit master-clock recording as recording.syntax; checks/s0-replay.sh exited 1 with s0.assertions before observing the guest."
+  "actual": "The moved-prefix xkq-replay refused the explicit master-clock recording as recording.syntax; checks/s0-replay.sh exited 1 with s0.assertions before observing the guest.",
+  "semanticAssessment": "The target ran against the previous installed consumer and failed on the planned behavior: a valid hash-bound S0 master-clock recording was refused as recording.syntax instead of reaching the generated PASS guest and reading its actual guest.report.verdict. The output was a semantic refusal from the existing behavior, not a build, setup, missing-registration, or impossible-expectation failure."
 }

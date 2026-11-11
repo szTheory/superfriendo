@@ -67,3 +67,17 @@ The fresh failure-direction probe contains 31 task commands and reports zero blo
 
 No plan revision is needed for this maintenance diff. The parent may continue the already-authorized execution of plan 03-06.
 
+## Follow-up execution clarification
+
+During 03-06 execution, the current installed S0 runner was verified to refuse an input event
+visibly (`facade.UNSUPPORTED set_input`); it does not yet prove end-to-end C4 delivery timing.
+Before the next plan, the acceptance criteria for unexecuted task 03-11.2 were tightened to
+require real timestamped events through moved-prefix `xkq-replay` and public `xkq_set_input`,
+including target/lookahead and instruction-overshoot cases, guest-captured values plus the
+applied-event count, and shifted/absent negative controls. The criteria also make clear that
+`progress.ticks` is the absolute time origin while `progress.time_consumed` is per-advance
+consumption, and that same-time insertion order stays in core queue tests because XKQR events
+must be strictly ordered. This is an acceptance clarification only: it adds no task or file
+ownership, changes no dependency or resource limit, and records no execution evidence. C4
+delivery remains unverified until 03-11.2 runs.
+
