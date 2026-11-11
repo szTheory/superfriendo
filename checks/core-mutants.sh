@@ -23,6 +23,12 @@ set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
+CHECK_OUT=${CHECK_OUT:-build/check/work}
+mkdir -p "$CHECK_OUT" || exit 2
+CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
+export CHECK_OUT
+. "$ROOT/scripts/lib/ensure-s0-fixtures.sh" || exit 2
+ensure_s0_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.s0-fixtures'; exit 2; }
 
 CONTROL=0
 TABLE=checks/mutants.tsv

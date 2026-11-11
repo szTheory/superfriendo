@@ -41,6 +41,12 @@ mkdir -p "$W" || exit 2
 D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-coretests.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
+if [ "$CONTROL" = 0 ]; then
+  # This suite includes guest cases whose original generated images live in CHECK_OUT.
+  . "$ROOT/scripts/lib/ensure-s0-fixtures.sh" || exit 2
+  ensure_s0_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.s0-fixtures'; exit 2; }
+fi
+
 # shellcheck source=../scripts/lib/coretests.sh
 . "$ROOT/scripts/lib/coretests.sh" || exit 2
 
