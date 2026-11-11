@@ -2922,8 +2922,9 @@ static void case_s0_rom_boundaries(void) {
 
 static void case_s0_view_state(void) {
   uint32_t image_bytes = 0u;
+  uint32_t copy_bytes = 0u;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
-  uint8_t *copy = (uint8_t *)malloc(image_bytes);
+  uint8_t *copy = load_s0_image("diag-s0-fail.sfc", &copy_bytes);
   uint8_t *a_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
   uint8_t *b_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
   uint8_t *bare_state = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
@@ -2933,9 +2934,8 @@ static void case_s0_view_state(void) {
   uint32_t i;
   uint32_t r;
   const char *refusal;
-  CHECK(copy != NULL && a_state != NULL && b_state != NULL && bare_state != NULL && a != NULL && b != NULL);
-  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES);
-  memcpy(copy, image, image_bytes);
+  CHECK(a_state != NULL && b_state != NULL && bare_state != NULL && a != NULL && b != NULL);
+  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && copy_bytes == image_bytes && memcmp(image, copy, image_bytes) != 0);
   refusal = xkq_core_snes_power_on(a, 0x0123456789ABCDEFULL, image, image_bytes);
   if (refusal != (const char *)0) case_failf("first view refused: %s", refusal);
   refusal = xkq_core_snes_power_on(b, 0x0123456789ABCDEFULL, copy, image_bytes);
@@ -2952,9 +2952,16 @@ static void case_s0_view_state(void) {
   CHECK(memcmp(a_state, bare_state, XKQ_SYS_STATE_BYTES) == 0);
   CHECK(a_state[XKQ_SYS_STATE_BYTES] == 1u);
   for (i = 1u; i < XKQ_SNES_STATE_EXTENSION_BYTES; i++) CHECK(a_state[XKQ_SYS_STATE_BYTES + i] == 0u);
-  copy[0] ^= 0xFFu;
-  CHECK(xkq_core_sys_write_state(&b->state, b_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(memcmp(a_state, b_state, XKQ_SNES_STATE_BYTES) == 0);
+  for (i = 1000u; i <= 10000u; i += 1000u) {
+    CHECK(xkq_core_sys_run(&a->state, i) == XKQ_RUN_TARGET);
+    CHECK(xkq_core_sys_run(&b->state, i) == XKQ_RUN_TARGET);
+  }
+  CHECK(a->state.fault == XKQ_FAULT_NONE && b->state.fault == XKQ_FAULT_NONE);
+  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(&a->state, 0x7E1F01u)) == 0x0Du);
+  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(&a->state, 0x7E1F02u)) == 0x60u);
+  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(&b->state, 0x7E1F01u)) == 0xADu);
+  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(&b->state, 0x7E1F02u)) == 0xDEu);
+  CHECK(&a->state != &b->state && a->rom.bytes != b->rom.bytes);
   CHECK(xkq_core_debug_set_flat(&a->state, XKQ_FLAT_BYTES) == 1u);
   CHECK(a->state.snes_enabled == 1u && a->state.flat_mode == 0u);
   xkq_core_sys_init(&a->state);
