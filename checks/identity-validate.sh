@@ -123,6 +123,9 @@ if [ "$CONTROL" = 1 ]; then
   printf '%s\n' 'format=x' 'seed_source=recording' 'core.seed_source=fixed' 'core.power_on_override=none' 'cpu_vectors.full=ran:many' > "$T/plant-full.txt"
   GOT=$( NFAIL=0; FIRST=""; record_lint "$T/plant-full.txt" > /dev/null; echo "${FIRST%% *}" )
   [ "$GOT" = identity.vectors-full ] || { echo "FAIL-REASON: identity.plant-undetected vectors-full"; exit 1; }
+  printf '%s\n' 'format=x' 'seed_source=recording' 'core.seed_source=fixed' 'core.power_on_override=none' 'cpu_vectors.full=not-run' > "$T/plant-missing-s0.txt"
+  GOT=$( NFAIL=0; FIRST=""; record_lint "$T/plant-missing-s0.txt" > /dev/null; echo "${FIRST%% *}" )
+  [ "$GOT" = identity.s0-evidence ] || { echo "FAIL-REASON: identity.s0-identity-undetected missing S0 evidence"; exit 1; }
 fi
 
 if [ "$CONTROL" = 1 ]; then
