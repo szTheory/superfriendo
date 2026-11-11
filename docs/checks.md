@@ -587,12 +587,15 @@ parser pipelines. Worker-failure, cancellation, record, hash-contract, and build
 | 02-11 | 2026-11-10 | 36/36 | 188.93 | 11.79 | loaded | 240 | core-mutants 40s, check-rights 22s, core-tests 17s, core-purity-mutations 13s, checker-selftest 10s |
 | 02-11 | 2026-11-10 | 36/36 | 175.81 | 8.73 | idle (over; sandboxed) | 150 | core-mutants 36s, check-rights 19s, core-tests 16s, core-purity-mutations 13s, checker-selftest 10s |
 | 02-11 | 2026-11-10 | 36/36 | 234.72 | 8.37 | idle (over; elevated) | 150 | identity-determinism 28s, check-rights 26s, core-tests 21s, core-purity-mutations 20s, core-mutants 16s |
+| 02-11 | 2026-11-10 | 36/36 | 127.01 | 8.37 | idle | 150 | check-rights 16s, core-tests 13s, checker-selftest 11s, core-mutants 11s, identity-determinism 9s |
 
 The first idle-classified attempt's load1 was 8.73 at start and 9.08 in a reading during the run; no end-of-run load
 snapshot was captured. The elevated remeasurement began at load1 8.37. Sandbox `sysctl -n hw.ncpu` was denied and
 made the two bounded mutation checks use their one-job fallback; elevated execution exposed 18 CPUs and each check
-still capped itself at four jobs. The loaded run met its 240-second ceiling. Both idle-classified runs exceeded the
-150-second ceiling, so the H8 stop remains open; no stressors, ceiling change or third budget run was used.
+still capped itself at four jobs. Those two idle attempts exceeded 150 seconds. The single authorized final idle
+measurement passed at 127.01 seconds with all 36 required rows and 36 controls, automatically classified idle at
+load1 8.37 on 18 CPUs. Its slowest rows are recorded above. The loaded proof remains 188.93 seconds under 240 seconds.
+The original idle and loaded criteria now pass; no stressors, control changes, or ceiling changes were used.
 
 Plan 02-08's standalone `core-mutants` check repeated the 14-mutant sweep later run by the required lane (21.74s standalone,
 24s in-lane). Plan 02-09 repeated the same 14-mutant sweep: 26.82s standalone and 28s in-lane. Both runs are required by the

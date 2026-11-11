@@ -1,18 +1,17 @@
 # Phase 2 runtime gate proposal
 
-status=proposed
-owner_decision=pending
+status=not-adopted
+owner_decision=none-received; original-idle-gate-passed
 
 ## Concrete choice
 
 The CPU, hash regressions, complete pinned vector set and wide seed sweep passed.
-Phase 2 remains at 15/16 because the final required-lane validation has not run
-under the requested idle conditions. The host repeatedly exceeds the formal idle
-cutoff while other work runs. No new idle attempt or final clean-tree gate has
-been consumed. The additional quarter-CPU readiness rule was an agent suggestion,
-not the project's formal classification; it has already been removed.
+The original formal idle gate has also since passed: the required lane completed
+in 127.01 seconds, with all 36 checks and controls passing, automatically
+classified idle at load1 8.37 on 18 CPUs. The remaining authorized final clean-tree
+gate is pending.
 
-Recommended change: close Phase 2 only after fresh required validation passes all
+Proposed change (not adopted): close Phase 2 only after fresh required validation passes all
 checks and controls under the existing automatically selected ceiling (150 seconds
 when idle, 240 when loaded), followed by the existing final clean-tree check and
 the required phase review/audits. Carry the unproven 150-second idle qualification
@@ -44,6 +43,6 @@ Alternative: keep the original idle prerequisite and continue waiting for a
 naturally qualifying formal-load window. This needs no new permission, but it can
 keep Phase 2 blocked on a shared host indefinitely.
 
-The owner has been asked to choose. No response has yet approved this proposal;
-it must not be applied by default. The latest background-app instruction is not
-an answer to this runtime-policy question.
+The owner was asked to choose but did not respond. The original idle criterion
+passed, so this proposed relaxation was not adopted and is not needed for Plan
+02-11. It does not change the project's runtime policy or later-phase gates.
