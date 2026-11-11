@@ -13,13 +13,16 @@
 # is hosted code, so read-only constant pools in __TEXT (__literal4/8/16) are additionally allowed there.
 #   --src FILE    facade source to check (default c/facade/facade.c; used by the controls)
 #   --allow FILE  allowlist to diff against (default checks/facade-imports.allow)
-#   --control     three planted cases, each must fail with facade.import-unlisted:
+#   --control     four planted cases; the three host/allowlist plants fail with
+#                 facade.import-unlisted and the defined debug-hook plant fails
+#                 with facade.debug-import:
 #                 allow-minus-memset  the allowlist loses its memset-family entry (memset, or the bzero that Apple
 #                                     clang lowers a zero-value memset to)
 #                 printf              a temp copy of facade.c calls an extern-declared printf
 #                 clock-gettime       a temp copy of facade.c calls an extern-declared clock_gettime
+#                 debug-reference     a temp copy references the real, core-defined xkq_core_debug_set_flat
 #                 prints `CONTROL NAME detected|undetected`; exit 1 with FAIL-REASON: facade.import-unlisted
-#                 only when all three are detected, else FAIL-REASON: facade.plant-undetected.
+#                 only when all four are detected, else FAIL-REASON: facade.plant-undetected.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -53,14 +56,22 @@ trap cleanup EXIT
 
 if [ "$CONTROL" = 1 ]; then
   D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-facade-imports.XXXXXX") || exit 2
+  CONTROL_LOGS="$CHECK_OUT/facade-imports-control-logs"
+  mkdir -p "$CONTROL_LOGS" || exit 2
   UNDETECTED=0
-  # control NAME SRC ALLOW: run the real check on SRC/ALLOW (own CHECK_OUT); it must exit 1 with the token.
+  # control NAME SRC ALLOW [EXPECTED]: run the real check on SRC/ALLOW (own CHECK_OUT).
   control() {
-    local name=$1 rc
+    local name=$1 expected=${4:-facade.import-unlisted} rc log_name
+    log_name=$name
+    [ "$name" != debug-reference ] || log_name=debug-reference.new-catch
     mkdir -p "$D/$name/out" || exit 2
     CHECK_OUT="$D/$name/out" /bin/bash "$0" --src "$2" --allow "$3" > "$D/$name/run.log" 2>&1
     rc=$?
-    if [ "$rc" = 1 ] && grep -qx 'FAIL-REASON: facade.import-unlisted' "$D/$name/run.log"; then
+    cp "$D/$name/run.log" "$CONTROL_LOGS/$log_name.log" || exit 2
+    if [ "$name" = debug-reference ] && ! grep -qx xkq_core_debug_set_flat "$D/$name/out/purity/facade-core-defined.txt"; then
+      echo "CONTROL $name undetected (real core symbol was not defined)"
+      UNDETECTED=1
+    elif [ "$rc" = 1 ] && grep -qx "FAIL-REASON: $expected" "$D/$name/run.log"; then
       echo "CONTROL $name detected"
     else
       echo "CONTROL $name undetected (facade-imports exit $rc)"
@@ -82,8 +93,16 @@ if [ "$CONTROL" = 1 ]; then
     echo 'int xkq_plant_clock(void) { return clock_gettime(0, (void *)0); }'
   } >> "$D/clock.c"
   control clock-gettime "$D/clock.c" "$ALLOW"
+  cp "$SRC" "$D/debug-reference.c" || exit 2
+  {
+    echo 'extern unsigned int xkq_core_debug_set_flat(void *, unsigned int);'
+    echo 'unsigned int xkq_plant_debug_import(void *state, unsigned int tail_bytes) {'
+    echo '  return xkq_core_debug_set_flat(state, tail_bytes);'
+    echo '}'
+  } >> "$D/debug-reference.c"
+  control debug-reference "$D/debug-reference.c" "$ALLOW" facade.debug-import
   if [ "$UNDETECTED" = 0 ]; then
-    echo "FAIL-REASON: facade.import-unlisted all three planted imports were caught"
+    echo "FAIL-REASON: facade.import-unlisted all four planted imports were caught"
     exit 1
   fi
   echo "FAIL-REASON: facade.plant-undetected a planted facade import was not caught"
