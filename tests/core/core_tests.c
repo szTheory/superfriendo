@@ -3590,6 +3590,126 @@ static void case_s0_status_peek(void) {
 }
 
 /* The output frame closes at the first beam wrap, independently of a guest-written verdict. */
+static xkq_core_snes *s0_new_stopped_dma(uint8_t **image_out) {
+  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, image_out);
+  snes->state.halt = XKQ_HALT_STP;
+  return snes;
+}
+
+static void s0_dma_write_channel(xkq_core_sys *s, uint32_t channel, uint32_t control, uint32_t bbad,
+                                uint32_t a_addr, uint32_t a_bank, uint32_t count) {
+  uint32_t base = 0x004300u + (channel << 4);
+  xkq_core_bus_write(s, base, control, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, base + 1u, bbad, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, base + 2u, a_addr & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, base + 3u, (a_addr >> 8) & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, base + 4u, a_bank, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, base + 5u, count & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, base + 6u, (count >> 8) & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+}
+
+static uint32_t s0_dma_trace_window(xkq_core_sys *s, uint64_t start, uint64_t end,
+                                    xkq_core_trace *out, uint32_t cap) {
+  uint64_t first = s->trace_count > XKQ_TRACE_RECORDS ? s->trace_count - XKQ_TRACE_RECORDS : 0u;
+  uint64_t i;
+  uint32_t n = 0u;
+  for (i = first; i < s->trace_count; i++) {
+    xkq_core_trace *record = &s->trace[(uint32_t)(i & (XKQ_TRACE_RECORDS - 1u))];
+    if (record->t_start >= start && record->t_start < end) {
+      if (n < cap) out[n] = *record;
+      n += 1u;
+    }
+  }
+  return n;
+}
+
+static void case_s0_dma_extended_contract(void) {
+  static const uint8_t patterns[8][4] = {
+      {0u, 0u, 0u, 0u}, {0u, 1u, 0u, 1u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u},
+      {0u, 1u, 2u, 3u}, {0u, 1u, 0u, 1u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u}};
+  static const uint8_t values[4] = {0xA5u, 0x5Au, 0x3Cu, 0xC3u};
+  uint32_t mode;
+  for (mode = 0u; mode < 8u; mode++) {
+    uint8_t *image;
+    xkq_core_snes *snes = s0_new_stopped_dma(&image);
+    xkq_core_sys *s = &snes->state;
+    xkq_core_trace trace[8];
+    uint32_t i;
+    for (i = 0u; i < 4u; i++) s->wram[0x0200u + i] = values[i];
+    s0_dma_write_channel(s, 0u, mode, 0x18u, 0x0200u, 0x7Eu, 4u);
+    xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+    CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
+    CHECK(s->fault == XKQ_FAULT_NONE && s->snes_dma_bytes_total == 4u && s->snes_dma_active == 0u);
+    CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
+    for (i = 0u; i < 4u; i++) {
+      uint32_t read_addr = trace[i * 2u].w0 & 0xFFFFFFu;
+      uint32_t write_addr = trace[i * 2u + 1u].w0 & 0xFFFFFFu;
+      CHECK(read_addr == 0x7E0200u + i && trace[i * 2u].cost == 4u);
+      CHECK((trace[i * 2u].w0 & (8u << 24)) == 0u && (trace[i * 2u].w1 & 0xFFu) == values[i]);
+      if (write_addr != (0x002118u + patterns[mode][i]) || trace[i * 2u + 1u].cost != 4u)
+        case_failf("DMA pattern mode=%u byte=%u expected B=%06x cost=4 got B=%06x cost=%u",
+                   mode, i, (unsigned)(0x002118u + patterns[mode][i]), (unsigned)write_addr,
+                   (unsigned)trace[i * 2u + 1u].cost);
+      CHECK((trace[i * 2u + 1u].w0 & (8u << 24)) != 0u &&
+            (trace[i * 2u + 1u].w1 & 0xFFu) == values[i]);
+    }
+    free(snes);
+    free(image);
+  }
+  {
+    uint8_t *image;
+    xkq_core_snes *snes = s0_new_stopped_dma(&image);
+    xkq_core_sys *s = &snes->state;
+    xkq_core_trace trace[8];
+    uint32_t i;
+    s->wram[0x0200u] = 0x6Du;
+    s0_dma_write_channel(s, 0u, 0x41u, 0x18u, 0x0200u, 0x7Eu, 4u); /* fixed A address */
+    xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+    CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
+    CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
+    for (i = 0u; i < 4u; i++) {
+      CHECK((trace[i * 2u].w0 & 0xFFFFFFu) == 0x7E0200u);
+      CHECK((trace[i * 2u].w1 & 0xFFu) == 0x6Du);
+    }
+    free(snes);
+    free(image);
+  }
+  {
+    uint8_t *image;
+    xkq_core_snes *snes = s0_new_stopped_dma(&image);
+    xkq_core_sys *s = &snes->state;
+    xkq_core_trace trace[8];
+    uint32_t i;
+    static const uint8_t descending[4] = {0xC3u, 0x3Cu, 0x5Au, 0xA5u};
+    for (i = 0u; i < 4u; i++) s->wram[0x0202u - i] = descending[i];
+    s0_dma_write_channel(s, 0u, 0x21u, 0x18u, 0x0202u, 0x7Eu, 4u); /* decrement A address */
+    xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+    CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
+    CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
+    for (i = 0u; i < 4u; i++) {
+      CHECK((trace[i * 2u].w0 & 0xFFFFFFu) == 0x7E0202u - i);
+      CHECK((trace[i * 2u].w1 & 0xFFu) == descending[i]);
+    }
+    free(snes);
+    free(image);
+  }
+  {
+    uint8_t *image;
+    xkq_core_snes *snes = s0_new_stopped_dma(&image);
+    xkq_core_sys *s = &snes->state;
+    static const uint8_t expected[4] = {0xA5u, 0x5Au, 0x3Cu, 0xC3u};
+    uint32_t i;
+    s->snes_ppu_vmain = 0x80u;
+    for (i = 0u; i < 4u; i++) s->snes_vram[i] = expected[i];
+    s0_dma_write_channel(s, 0u, 0x81u, 0x39u, 0x0300u, 0x7Eu, 4u); /* B bus to A bus */
+    xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+    CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
+    for (i = 0u; i < 4u; i++) CHECK(s->wram[0x0300u + i] == expected[i]);
+    free(snes);
+    free(image);
+  }
+}
+
 static void case_s0_dma_transfer(void) {
   uint8_t *image;
   xkq_core_snes *snes = s0_new_dma_guest(0x0123456789ABCDEFULL, &image);
@@ -3608,6 +3728,203 @@ static void case_s0_dma_transfer(void) {
                (unsigned)s->snes_vram[2], (unsigned)s->snes_vram[3]);
   CHECK(s->wram[0x1F20u] == 0xD7u);
   printf("S0-DMA guest=mode1 channel=0 bytes=4 vram=4 expected=independent cpu-resumed=1\n");
+  free(snes);
+  free(image);
+  case_s0_dma_extended_contract();
+}
+
+static void case_s0_dma_stall(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_dma_guest(0x0123456789ABCDEFULL, &image);
+  xkq_core_sys *s = &snes->state;
+  xkq_core_trace trace[8];
+  uint8_t *serialized = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint64_t gap;
+  CHECK(serialized != NULL);
+  s->wram[0x0200u] = 0xA5u;
+  s->wram[0x0201u] = 0x5Au;
+  s->wram[0x0202u] = 0x3Cu;
+  s->wram[0x0203u] = 0xC3u;
+  CHECK(xkq_core_sys_run(s, 48000u) == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
+  CHECK(s->snes_dma_bytes_total == 4u && s->snes_dma_active == 0u && s->snes_dma_pending_mask == 0u);
+  CHECK(s->snes_dma_last_end == s->snes_dma_last_start + 32u);
+  CHECK(s->hold_owner == XKQ_HOLD_DMA && s->hold_until == s->snes_dma_last_end);
+  CHECK(s->stall_total >= 32u && s->stall_total <= 39u); /* 32 byte clocks plus <=7 alignment clocks */
+  gap = s->stall_total - 32u;
+  CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
+  CHECK(trace[0].stall == gap);
+  for (uint32_t i = 1u; i < 8u; i++) CHECK(trace[i].stall == 0u);
+  CHECK(s->wram[0x1F20u] == 0xD7u); /* the CPU reached the marker after DMA released the seam */
+  CHECK(xkq_core_sys_write_state(s, serialized, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(serialized[XKQ_SNES_STATE_BYTES - 8u] == 4u);
+  for (uint32_t i = 1u; i < 8u; i++) CHECK(serialized[XKQ_SNES_STATE_BYTES - 8u + i] == 0u);
+  free(serialized);
+  free(snes);
+  free(image);
+
+  /* Both interrupt sources remain timestamped while WAI is held behind a long DMA request. */
+  {
+    uint8_t *interrupt_image;
+    xkq_core_snes *interrupt_snes = s0_new_interrupt_program(0x0123456789ABCDEFULL, &interrupt_image);
+    xkq_core_sys *interrupts = &interrupt_snes->state;
+    uint64_t vblank = s0_line_event_clock(interrupts, 224u);
+    uint64_t held_pc;
+    uint32_t attempts = 0u;
+    CHECK(xkq_core_sys_run(interrupts, vblank - 10000u) == XKQ_RUN_TARGET);
+    CHECK(interrupts->halt == XKQ_HALT_WAI && interrupts->snes_nmitimen == 0x90u);
+    held_pc = interrupts->pc;
+    interrupts->wram[0x0400u] = 0x5Cu;
+    s0_dma_write_channel(interrupts, 0u, 0x40u, 0x18u, 0x0400u, 0x7Eu, 0u);
+    xkq_core_bus_write(interrupts, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+    while (interrupts->snes_dma_active != 0u || interrupts->snes_dma_pending_mask != 0u) {
+      if (attempts++ >= 10u) case_failf("interrupt DMA did not resume within bounded calls");
+      CHECK(xkq_core_sys_run(interrupts, interrupts->clock + 100000u) == XKQ_RUN_TARGET);
+      CHECK(interrupts->fault == XKQ_FAULT_NONE);
+      if (interrupts->snes_frame_id != 0u && interrupts->snes_dma_active != 0u) {
+        CHECK(interrupts->halt == XKQ_HALT_WAI && interrupts->pc == held_pc);
+        CHECK(interrupts->snes_nmi_status == 1u && interrupts->snes_irq_status == 1u);
+        CHECK(interrupts->nmi_edge_at == vblank && interrupts->irq_assert_at == vblank);
+        CHECK((interrupts->pend & (XKQ_PEND_NMI | XKQ_PEND_IRQ)) == 0u);
+      }
+    }
+    CHECK(interrupts->snes_dma_bytes_total == 65536u && interrupts->snes_dma_last_end > vblank);
+    CHECK(xkq_core_sys_run(interrupts, interrupts->clock + 2000u) == XKQ_RUN_TARGET);
+    CHECK(interrupts->wram[0x1F10u] == 1u && interrupts->wram[0x1F11u] == 1u);
+    CHECK(interrupts->wram[0x1F30u] == 2u && interrupts->wram[0x1F31u] == 1u &&
+          interrupts->wram[0x1F32u] == 2u);
+    CHECK(interrupts->halt == XKQ_HALT_RUN && interrupts->nmi_edge_at == ~(uint64_t)0u &&
+          interrupts->irq_assert_at == ~(uint64_t)0u);
+    free(interrupt_snes);
+    free(interrupt_image);
+  }
+}
+
+static void s0_dma_set_coherent_timeline(xkq_core_sys *s, uint64_t clock, uint32_t line, uint32_t horizontal) {
+  uint64_t field = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD;
+  uint64_t beam = (uint64_t)line * XKQ_SNES_LINE_CLOCKS + horizontal;
+  uint64_t first_frame;
+  uint64_t frames = 0u;
+  uint64_t last_frame = 0u;
+  s->phase0 = (beam + field - (clock % field)) % field;
+  s->clock = clock;
+  s->snes_line = line;
+  s->snes_horizontal = horizontal;
+  s->snes_vblank = line >= 224u ? 1u : 0u;
+  s->snes_next_line_clock = clock + (uint64_t)(XKQ_SNES_LINE_CLOCKS - horizontal);
+  s->snes_event_cursor = clock;
+  first_frame = field - s->phase0;
+  if (clock >= first_frame) {
+    frames = 1u + (clock - first_frame) / field;
+    last_frame = first_frame + (frames - 1u) * field;
+  }
+  s->snes_frame_id = frames;
+  s->snes_last_frame_clock = last_frame;
+  s->snes_frame_clock = last_frame;
+  s->snes_frame_time = frames == 0u ? 0u : field;
+  s->snes_pending_frame = 0u;
+}
+
+static void case_s0_dma_boundary(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_stopped_dma(&image);
+  xkq_core_sys *s = &snes->state;
+  uint64_t target = 600000u;
+  uint64_t boundary = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD - s->phase0;
+  uint64_t grid = boundary & ~(uint64_t)7u;
+  uint64_t before_bytes = s->snes_dma_bytes_total;
+  uint32_t first_frame;
+  if (grid == boundary) grid -= 8u;
+  s->wram[0xFFFEu] = 0x11u;
+  s->wram[0xFFFFu] = 0x22u;
+  s->wram[0x0000u] = 0x33u;
+  s->wram[0x0001u] = 0x44u;
+  s0_dma_write_channel(s, 0u, 0u, 0x18u, 0xFFFEu, 0x7Eu, 10u);
+  s->clock = grid - 6u; /* The $420B effect lands on the preceding absolute 8-clock edge. */
+  xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  CHECK(s->fault == XKQ_FAULT_NONE && s->clock == grid);
+  CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+  CHECK(s->snes_frame_id == 1u && s->snes_pending_frame == 1u);
+  CHECK(s->snes_dma_active == 1u && s->snes_dma_bytes_total == before_bytes + 1u);
+  first_frame = (uint32_t)s->snes_frame_id;
+  CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
+  CHECK(s->snes_frame_id == first_frame && s->snes_dma_active == 0u);
+  CHECK(s->snes_dma_bytes_total == before_bytes + 10u && s->snes_dma_last_end == s->snes_dma_last_start + 80u);
+  CHECK(s->snes_vram[0] == 0x11u); /* the first complete byte survives the frame yield */
+
+  /* A zero DAS count is exactly 65536 bytes; A1T wraps through $FFFF and resumes across a frame. */
+  s0_dma_write_channel(s, 0u, 0x40u, 0x18u, 0xFFFEu, 0x7Eu, 0u);
+  xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  target = s->clock + 1000000u;
+  CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+  while (s->snes_dma_active != 0u) CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+  CHECK(s->snes_dma_bytes_total == before_bytes + 10u + 65536u);
+  CHECK(s->snes_dma_regs[0][2] == 0xFEu && s->snes_dma_regs[0][3] == 0xFFu);
+  CHECK(s->snes_dma_regs[0][5] == 0u && s->snes_dma_regs[0][6] == 0u);
+
+  /* Two selected channels run in ascending priority and preserve each channel's B address. */
+  s->wram[0x0300u] = 0xA1u;
+  s->wram[0x0310u] = 0xB2u;
+  s->snes_ppu_vmain = 0x80u;
+  s->snes_ppu_vram_addr = 0u;
+  s0_dma_write_channel(s, 0u, 0u, 0x18u, 0x0300u, 0x7Eu, 1u);
+  s0_dma_write_channel(s, 1u, 0u, 0x19u, 0x0310u, 0x7Eu, 1u);
+  xkq_core_bus_write(s, 0x00420Bu, 3u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
+  CHECK(s->snes_dma_bytes_total == before_bytes + 10u + 65538u);
+  CHECK(s->snes_vram[0] == 0xA1u && s->snes_vram[1] == 0xB2u);
+
+  /* The documented 2^62 run-target ceiling is distinct from the u64 clock guard. */
+  {
+    uint8_t *ceiling_image;
+    xkq_core_snes *ceiling_snes = s0_new_stopped_dma(&ceiling_image);
+    xkq_core_sys *ceiling = &ceiling_snes->state;
+    uint64_t old_clock;
+    uint64_t old_accesses;
+    uint64_t old_trace;
+    uint64_t old_stall;
+    s0_dma_write_channel(ceiling, 0u, 0u, 0x18u, 0x0200u, 0x7Eu, 1u);
+    ceiling->wram[0x0200u] = 0x73u;
+    xkq_core_bus_write(ceiling, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+    old_clock = ceiling->clock;
+    old_accesses = ceiling->accesses;
+    old_trace = ceiling->trace_count;
+    old_stall = ceiling->stall_total;
+    CHECK(xkq_core_sys_run(ceiling, XKQ_RUN_TARGET_MAX + 1u) == XKQ_RUN_REFUSED);
+    CHECK(ceiling->clock == old_clock && ceiling->accesses == old_accesses &&
+          ceiling->trace_count == old_trace && ceiling->stall_total == old_stall);
+    CHECK(ceiling->snes_dma_pending_mask == 1u && ceiling->snes_dma_bytes_total == 0u &&
+          ceiling->snes_dma_regs[0][5] == 1u);
+    CHECK(xkq_core_sys_run(ceiling, XKQ_RUN_TARGET_MAX) == XKQ_RUN_TARGET);
+    CHECK(ceiling->fault == XKQ_FAULT_NONE && ceiling->snes_dma_active == 0u &&
+          ceiling->snes_dma_bytes_total == 1u && ceiling->snes_vram[0] == 0x73u);
+    free(ceiling_snes);
+    free(ceiling_image);
+  }
+
+  /* A coherent line-100 timeline near u64 max refuses the next whole byte before either half-access. */
+  s0_dma_write_channel(s, 0u, 0u, 0x18u, 0x0400u, 0x7Eu, 2u);
+  s->wram[0x0400u] = 0x6Cu;
+  s0_dma_set_coherent_timeline(s, UINT64_MAX - 1016u, 100u, 1348u);
+  CHECK(s->snes_next_line_clock == s->clock + 16u);
+  xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  {
+    uint64_t before_clock = s->clock;
+    uint64_t before_accesses = s->accesses;
+    uint64_t before_trace = s->trace_count;
+    uint64_t before_stall = s->stall_total;
+    uint32_t before_addr = s->snes_dma_regs[0][2] | (s->snes_dma_regs[0][3] << 8);
+    uint32_t before_count = s->snes_dma_regs[0][5] | (s->snes_dma_regs[0][6] << 8);
+    uint8_t before_vram = s->snes_vram[0];
+    uint8_t before_source = s->wram[0x0400u];
+    CHECK(xkq_core_sys_run(s, 0u) == XKQ_RUN_FAULT);
+    CHECK(s->fault == XKQ_FAULT_TIME_RANGE && s->clock == before_clock);
+    CHECK(s->accesses == before_accesses && s->trace_count == before_trace && s->stall_total == before_stall);
+    CHECK((s->snes_dma_regs[0][2] | (s->snes_dma_regs[0][3] << 8)) == before_addr);
+    CHECK((s->snes_dma_regs[0][5] | (s->snes_dma_regs[0][6] << 8)) == before_count);
+    CHECK(s->snes_vram[0] == before_vram && s->wram[0x0400u] == before_source);
+    CHECK(s->snes_dma_bytes_total == before_bytes + 10u + 65538u &&
+          s->snes_dma_pending_mask == 1u && s->snes_dma_active == 0u);
+  }
   free(snes);
   free(image);
 }
@@ -3991,6 +4308,8 @@ static const case_entry g_cases[] = {
     {"s0.timeline-overflow", case_s0_timeline_overflow},
     {"s0.status-peek", case_s0_status_peek},
     {"s0.dma-transfer", case_s0_dma_transfer},
+    {"s0.dma-stall", case_s0_dma_stall},
+    {"s0.dma-boundary", case_s0_dma_boundary},
     {"s0.ppu-glyph", case_s0_ppu_glyph},
     {"s0.ppu-bounds", case_s0_ppu_bounds},
     {"s0.ppu-increments", case_s0_ppu_increments},

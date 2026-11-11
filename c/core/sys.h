@@ -114,9 +114,13 @@
 #define XKQ_SNES_PPU_VRAM_BYTES 65536u
 #define XKQ_SNES_PPU_CGRAM_BYTES 512u
 #define XKQ_SNES_PPU_REG_BYTES (12u * 4u)
+#define XKQ_SNES_DMA_CHANNELS 8u
+#define XKQ_SNES_DMA_REGS 11u
+#define XKQ_SNES_DMA_SERVICE_MAX_BYTES 65536u
 #define XKQ_SNES_STATE_EXTENSION_BYTES \
   (4u + (12u * 4u) + (6u * 8u) + XKQ_SNES_FRAME_BYTES + XKQ_SNES_PPU_REG_BYTES + XKQ_SNES_PPU_VRAM_BYTES + \
-   XKQ_SNES_PPU_CGRAM_BYTES)
+   XKQ_SNES_PPU_CGRAM_BYTES + (XKQ_SNES_DMA_CHANNELS * XKQ_SNES_DMA_REGS * 4u) + \
+   (XKQ_SNES_DMA_CHANNELS * 4u) + (6u * 4u) + (3u * 8u))
 
 /* Bytes of the serialized CPU state (xkq_core_cpu_write_state): 14 little-endian u32 fields and 3 u64 fields. */
 #define XKQ_CPU_STATE_BYTES 80u
@@ -247,6 +251,18 @@ typedef struct xkq_core_sys {
   uint32_t snes_ppu_read_pending;
   uint8_t snes_vram[XKQ_SNES_PPU_VRAM_BYTES];
   uint8_t snes_cgram[XKQ_SNES_PPU_CGRAM_BYTES];
+  /* Candidate general DMA channel registers and resumable transfer state. */
+  uint32_t snes_dma_regs[XKQ_SNES_DMA_CHANNELS][XKQ_SNES_DMA_REGS];
+  uint32_t snes_dma_remaining[XKQ_SNES_DMA_CHANNELS];
+  uint32_t snes_dma_pending_mask;
+  uint32_t snes_dma_active;
+  uint32_t snes_dma_channel;
+  uint32_t snes_dma_pattern_index;
+  uint32_t snes_dma_reserved0;
+  uint32_t snes_dma_reserved1;
+  uint64_t snes_dma_last_start;
+  uint64_t snes_dma_last_end;
+  uint64_t snes_dma_bytes_total;
 } xkq_core_sys;
 
 _Static_assert(_Alignof(xkq_core_sys) <= 16, "state alignment must be at most 16 (D-04)");

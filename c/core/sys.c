@@ -6,9 +6,9 @@
 #include "sys.h"
 
 static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_t row);
-static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start);
+static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start, uint32_t cost);
 static void snes_after_access(xkq_core_sys *s);
-static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t start);
+static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t start, uint32_t cost);
 static void snes_settle_events(xkq_core_sys *s, uint64_t t);
 static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t);
 static void snes_init_beam(xkq_core_sys *s);
@@ -19,6 +19,8 @@ static void snes_ppu_increment_vram(xkq_core_sys *s);
 static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data);
 static uint32_t snes_ppu_bg1_color(const xkq_core_sys *s, uint32_t x, uint32_t y);
 static void snes_render_frame(xkq_core_sys *s);
+static uint32_t snes_dma_preflight_unit(xkq_core_sys *s, uint64_t start_floor);
+static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t frame_before, uint32_t *yielded);
 
 #include "sched.inc"
 
@@ -26,6 +28,7 @@ static void snes_render_frame(xkq_core_sys *s);
 
 void xkq_core_sys_init(xkq_core_sys *s) {
   uint32_t i;
+  uint32_t j;
   s->clock = 0u;
   s->accesses = 0u;
   s->hold_until = 0u;
@@ -120,6 +123,19 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_ppu_read_pending = 0u;
   for (i = 0u; i < XKQ_SNES_PPU_VRAM_BYTES; i++) s->snes_vram[i] = 0u;
   for (i = 0u; i < XKQ_SNES_PPU_CGRAM_BYTES; i++) s->snes_cgram[i] = 0u;
+  for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) {
+    for (j = 0u; j < XKQ_SNES_DMA_REGS; j++) s->snes_dma_regs[i][j] = 0u;
+    s->snes_dma_remaining[i] = 0u;
+  }
+  s->snes_dma_pending_mask = 0u;
+  s->snes_dma_active = 0u;
+  s->snes_dma_channel = 0u;
+  s->snes_dma_pattern_index = 0u;
+  s->snes_dma_reserved0 = 0u;
+  s->snes_dma_reserved1 = 0u;
+  s->snes_dma_last_start = 0u;
+  s->snes_dma_last_end = 0u;
+  s->snes_dma_bytes_total = 0u;
 }
 
 uint32_t xkq_core_debug_set_flat(xkq_core_sys *s, uint32_t tail_bytes) {
@@ -405,8 +421,7 @@ static void snes_render_frame(xkq_core_sys *s) {
   }
 }
 
-static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start) {
-  uint32_t cost = xkq_core_bus_cost(s, addr24, XKQ_PIN_VDA);
+static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start, uint32_t cost) {
   uint32_t reg = addr24 & 0xFFFFu;
   /* Apply candidate beam events through t_eff before the addressed device effect is observed. */
   sched_access_start(s, addr24, start);
@@ -446,11 +461,10 @@ static void snes_after_access(xkq_core_sys *s) {
   s->snes_ppu_read_pending = 0u;
 }
 
-static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t start) {
+static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t start, uint32_t cost) {
   uint32_t a = addr24 & 0xFFFFFFu;
   uint32_t row = bus_row(a);
   uint32_t dev = k_row_dev[row];
-  uint32_t cost = xkq_core_bus_cost(s, a, XKQ_PIN_VDA);
   uint32_t rom_offset;
   uint32_t probe_off;
   sched_access_start(s, a, start);
@@ -468,7 +482,13 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
   else if (dev == BUS_DEV_PPU) snes_ppu_write(s, a & 0xFFFFu, data);
   else if (dev == BUS_DEV_IOREG) {
     uint32_t reg = a & 0xFFFFu;
-    if (reg == 0x4200u) s->snes_nmitimen = data & 0xB0u;
+    if (reg == 0x420Bu) s->snes_dma_pending_mask |= data & 0xFFu;
+    else if (reg >= 0x4300u && reg <= 0x437Fu) {
+      uint32_t channel = (reg >> 4) & 7u;
+      uint32_t offset = reg & 15u;
+      if (offset < XKQ_SNES_DMA_REGS) s->snes_dma_regs[channel][offset] = data & 0xFFu;
+    }
+    else if (reg == 0x4200u) s->snes_nmitimen = data & 0xB0u;
     else if (reg == 0x4207u) s->snes_h_timer = (s->snes_h_timer & 0x100u) | data;
     else if (reg == 0x4208u) s->snes_h_timer = (s->snes_h_timer & 0xFFu) | ((data & 1u) << 8);
     else if (reg == 0x4209u) s->snes_v_timer = (s->snes_v_timer & 0x100u) | data;
@@ -614,6 +634,7 @@ static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_
 
 static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap) {
   uint32_t i;
+  uint32_t j;
   uint32_t at = 0u;
   if (s->snes_enabled == 0u || cap < XKQ_SNES_STATE_EXTENSION_BYTES) return 0u;
   for (i = 0u; i < 4u; i++) dst[at + i] = 0u;
@@ -655,5 +676,176 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at += XKQ_SNES_PPU_VRAM_BYTES;
   for (i = 0u; i < XKQ_SNES_PPU_CGRAM_BYTES; i++) dst[at + i] = s->snes_cgram[i];
   at += XKQ_SNES_PPU_CGRAM_BYTES;
+  for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) {
+    for (j = 0u; j < XKQ_SNES_DMA_REGS; j++) at = sched_put32(dst, at, s->snes_dma_regs[i][j]);
+  }
+  for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_dma_remaining[i]);
+  at = sched_put32(dst, at, s->snes_dma_pending_mask);
+  at = sched_put32(dst, at, s->snes_dma_active);
+  at = sched_put32(dst, at, s->snes_dma_channel);
+  at = sched_put32(dst, at, s->snes_dma_pattern_index);
+  at = sched_put32(dst, at, s->snes_dma_reserved0);
+  at = sched_put32(dst, at, s->snes_dma_reserved1);
+  at = sched_put64(dst, at, s->snes_dma_last_start);
+  at = sched_put64(dst, at, s->snes_dma_last_end);
+  at = sched_put64(dst, at, s->snes_dma_bytes_total);
   return at;
+}
+
+static const uint8_t k_snes_dma_pattern_length[8] = {1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u};
+static const uint8_t k_snes_dma_pattern_offsets[8][4] = {
+    {0u, 0u, 0u, 0u}, {0u, 1u, 0u, 0u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u},
+    {0u, 1u, 2u, 3u}, {0u, 1u, 0u, 1u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u}};
+
+static uint32_t snes_dma_first_channel(uint32_t mask) {
+  uint32_t channel;
+  for (channel = 0u; channel < XKQ_SNES_DMA_CHANNELS; channel++) {
+    if ((mask & (1u << channel)) != 0u) return channel;
+  }
+  return XKQ_SNES_DMA_CHANNELS;
+}
+
+/* Prepare the full selected request before it starts so overflow cannot wrap midway through DMA. */
+static uint32_t snes_dma_activate(xkq_core_sys *s) {
+  uint64_t total = 0u;
+  uint64_t start;
+  uint64_t end;
+  uint32_t channel;
+  uint32_t mask = s->snes_dma_pending_mask & 0xFFu;
+  if (s->snes_dma_active != 0u || mask == 0u) return 1u;
+  for (channel = 0u; channel < XKQ_SNES_DMA_CHANNELS; channel++) {
+    if ((mask & (1u << channel)) != 0u) {
+      uint32_t count = s->snes_dma_regs[channel][5] | (s->snes_dma_regs[channel][6] << 8);
+      uint32_t remaining = count == 0u ? 65536u : count;
+      total += remaining;
+    }
+  }
+  if (total == 0u || total > (uint64_t)XKQ_SNES_DMA_CHANNELS * 65536u ||
+      s->clock > UINT64_MAX - 7u || s->accesses > UINT64_MAX - total * 2u ||
+      s->trace_count > UINT64_MAX - total * 2u || s->snes_dma_bytes_total > UINT64_MAX - total) {
+    s->fault = XKQ_FAULT_TIME_RANGE;
+    return 0u;
+  }
+  start = (s->clock + 7u) & ~(uint64_t)7u;
+  if (total > (UINT64_MAX - start) / 8u) {
+    s->fault = XKQ_FAULT_TIME_RANGE;
+    return 0u;
+  }
+  end = start + total * 8u;
+  if (end > UINT64_MAX - XKQ_ACCESS_MAX || end < s->clock || end - s->clock > XKQ_STALL_MAX ||
+      s->stall_total > UINT64_MAX - (end - s->clock) || snes_dma_preflight_unit(s, start) == 0u ||
+      xkq_core_bus_hold(s, XKQ_HOLD_DMA, end) != XKQ_REQUEST_OK) {
+    s->fault = XKQ_FAULT_TIME_RANGE;
+    return 0u;
+  }
+  for (channel = 0u; channel < XKQ_SNES_DMA_CHANNELS; channel++) {
+    if ((mask & (1u << channel)) != 0u) {
+      uint32_t count = s->snes_dma_regs[channel][5] | (s->snes_dma_regs[channel][6] << 8);
+      s->snes_dma_remaining[channel] = count == 0u ? 65536u : count;
+    } else {
+      s->snes_dma_remaining[channel] = 0u;
+    }
+  }
+  s->snes_dma_active = 1u;
+  s->snes_dma_channel = snes_dma_first_channel(mask);
+  s->snes_dma_pattern_index = 0u;
+  s->snes_dma_last_start = start;
+  s->snes_dma_last_end = 0u;
+  return s->snes_dma_channel < XKQ_SNES_DMA_CHANNELS ? 1u : 0u;
+}
+
+/* Preflight both subaccesses of a byte before either can mutate a device or observation counter. */
+static uint32_t snes_dma_preflight_unit(xkq_core_sys *s, uint64_t start_floor) {
+  uint64_t start = s->clock;
+  uint64_t stall;
+  if (start_floor > start) start = start_floor;
+  stall = start - s->clock;
+  if (start > UINT64_MAX - 8u || stall > XKQ_STALL_MAX ||
+      s->stall_total > UINT64_MAX - stall || s->stall_total + stall > UINT64_MAX - 8u ||
+      s->accesses > UINT64_MAX - 2u || s->trace_count > UINT64_MAX - 2u ||
+      s->snes_dma_bytes_total == UINT64_MAX || snes_events_preflight(s, start + 8u) == 0u) {
+    s->fault = XKQ_FAULT_TIME_RANGE;
+    return 0u;
+  }
+  return 1u;
+}
+
+/* Run whole bytes only. Each byte is two shared-boundary subaccesses on a candidate 8-clock grid. */
+static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t frame_before, uint32_t *yielded) {
+  uint32_t bytes = 0u;
+  *yielded = 0u;
+  if (snes_dma_activate(s) == 0u) return 0u;
+  if (s->snes_dma_active == 0u) return 1u;
+  while (s->snes_dma_active != 0u) {
+    uint32_t channel = s->snes_dma_channel;
+    uint32_t control;
+    uint32_t mode;
+    uint32_t pattern_length;
+    uint32_t pattern_offset;
+    uint32_t a_addr;
+    uint32_t b_addr;
+    uint32_t data;
+    uint32_t remaining;
+    uint32_t a_offset;
+    if (bytes >= XKQ_SNES_DMA_SERVICE_MAX_BYTES) {
+      *yielded = 1u;
+      return 1u;
+    }
+    if (channel >= XKQ_SNES_DMA_CHANNELS || s->snes_dma_remaining[channel] == 0u ||
+        (s->snes_dma_pending_mask & (1u << channel)) == 0u) {
+      s->fault = XKQ_FAULT_INVARIANT;
+      return 0u;
+    }
+    if (snes_dma_preflight_unit(s, s->snes_dma_last_start) == 0u) return 0u;
+    control = s->snes_dma_regs[channel][0] & 0xFFu;
+    mode = control & 7u;
+    pattern_length = k_snes_dma_pattern_length[mode];
+    pattern_offset = k_snes_dma_pattern_offsets[mode][s->snes_dma_pattern_index % pattern_length];
+    a_offset = s->snes_dma_regs[channel][2] | (s->snes_dma_regs[channel][3] << 8);
+    a_addr = ((s->snes_dma_regs[channel][4] & 0xFFu) << 16) | a_offset;
+    b_addr = 0x002100u | ((s->snes_dma_regs[channel][1] + pattern_offset) & 0xFFu);
+    if ((control & 0x80u) == 0u) {
+      data = XKQ_BUS_BYTE(bus_dma_read(s, a_addr, 4u, s->snes_dma_last_start));
+      if (s->fault != XKQ_FAULT_NONE) return 0u;
+      bus_dma_write(s, b_addr, data, 4u, 0u);
+    } else {
+      data = XKQ_BUS_BYTE(bus_dma_read(s, b_addr, 4u, s->snes_dma_last_start));
+      if (s->fault != XKQ_FAULT_NONE) return 0u;
+      bus_dma_write(s, a_addr, data, 4u, 0u);
+    }
+    if (s->fault != XKQ_FAULT_NONE) return 0u;
+    if (s->stall_total > UINT64_MAX - 8u) {
+      s->fault = XKQ_FAULT_TIME_RANGE;
+      return 0u;
+    }
+    s->stall_total += 8u; /* one CPU wait charge for the byte, independent of its two bus records */
+    s->snes_dma_bytes_total += 1u;
+    remaining = s->snes_dma_remaining[channel] - 1u;
+    s->snes_dma_remaining[channel] = remaining;
+    s->snes_dma_regs[channel][5] = remaining & 0xFFu;
+    s->snes_dma_regs[channel][6] = (remaining >> 8) & 0xFFu;
+    if ((control & 0x40u) == 0u) {
+      if ((control & 0x20u) != 0u) a_offset = (a_offset - 1u) & 0xFFFFu;
+      else a_offset = (a_offset + 1u) & 0xFFFFu;
+      s->snes_dma_regs[channel][2] = a_offset & 0xFFu;
+      s->snes_dma_regs[channel][3] = (a_offset >> 8) & 0xFFu;
+    }
+    s->snes_dma_pattern_index = (s->snes_dma_pattern_index + 1u) % pattern_length;
+    bytes += 1u;
+    if (remaining == 0u) {
+      s->snes_dma_pending_mask &= ~(1u << channel);
+      s->snes_dma_channel = snes_dma_first_channel(s->snes_dma_pending_mask);
+      s->snes_dma_pattern_index = 0u;
+      if (s->snes_dma_channel >= XKQ_SNES_DMA_CHANNELS) {
+        s->snes_dma_active = 0u;
+        s->snes_dma_pending_mask = 0u;
+        s->snes_dma_last_end = s->clock;
+      }
+    }
+    if (s->snes_frame_id != frame_before || s->clock >= target) {
+      *yielded = 1u;
+      return 1u;
+    }
+  }
+  return 1u;
 }
