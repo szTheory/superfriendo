@@ -102,10 +102,14 @@
 #define XKQ_WRAM_BYTES 131072u
 #define XKQ_TRACE_RECORDS 32u
 #define XKQ_FLAT_BYTES 16777216u
+#define XKQ_SNES_ROM_MIN_BYTES 32768u
+#define XKQ_SNES_ROM_MAX_BYTES 4194304u
+#define XKQ_SNES_STATE_EXTENSION_BYTES 4u
 
 /* Bytes of the serialized CPU state (xkq_core_cpu_write_state): 14 little-endian u32 fields and 3 u64 fields. */
 #define XKQ_CPU_STATE_BYTES 80u
 #define XKQ_SYS_STATE_BYTES (XKQ_WRAM_BYTES + (8u * 8u) + XKQ_CPU_STATE_BYTES + (20u * 4u))
+#define XKQ_SNES_STATE_BYTES (XKQ_SYS_STATE_BYTES + XKQ_SNES_STATE_EXTENSION_BYTES)
 
 /* Values of the CPU `halt` field and bits of the `pend` field (D-20). pend bit 3 is reserved for ABORT. */
 #define XKQ_HALT_RUN 0u
@@ -191,6 +195,9 @@ typedef struct xkq_core_sys {
   uint32_t pad5;
   uint32_t pad6;
   uint32_t pad7;
+  uint32_t snes_enabled; /* 1 only after a validated xkq_core_snes_power_on */
+  uint32_t snes_reserved0; /* zero; avoids implicit padding before the aligned reserve */
+  uint64_t snes_reserved; /* zero; retains the state and flat-tail alignment contract */
   xkq_core_trace trace[XKQ_TRACE_RECORDS];
   uint8_t wram[XKQ_WRAM_BYTES];
 } xkq_core_sys;
@@ -198,6 +205,21 @@ typedef struct xkq_core_sys {
 _Static_assert(_Alignof(xkq_core_sys) <= 16, "state alignment must be at most 16 (D-04)");
 _Static_assert(sizeof(xkq_core_sys) % 16 == 0, "state size must be a multiple of 16 so the flat tail is aligned (D-04)");
 _Static_assert(sizeof(xkq_core_trace) == 24, "trace records are 24 bytes (D-12)");
+
+/* Immutable caller-owned cartridge bytes live in the envelope tail, outside the serialized mutable machine state. */
+typedef struct xkq_core_rom_view {
+  const uint8_t *bytes;
+  uint32_t byte_count;
+} xkq_core_rom_view;
+
+typedef struct xkq_core_snes {
+  xkq_core_sys state;
+  xkq_core_rom_view rom;
+} xkq_core_snes;
+
+_Static_assert(offsetof(xkq_core_snes, state) == 0u, "SNES envelope state must be first");
+_Static_assert(offsetof(xkq_core_snes, rom) == sizeof(xkq_core_sys), "SNES ROM view must start at the state tail");
+_Static_assert(_Alignof(xkq_core_snes) == _Alignof(xkq_core_sys), "SNES envelope alignment must match the state");
 
 /* Write every field of the state (a powered-down machine, flat mode off, no hold, empty trace). */
 void xkq_core_sys_init(xkq_core_sys *s);
@@ -207,6 +229,11 @@ void xkq_core_sys_init(xkq_core_sys *s);
  * and writes every documented-known value. Nothing derived from it is kept except those outputs; clock and
  * accesses stay 0 for every value. */
 void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed);
+
+/* Validate the only supported initial cartridge profile, returning NULL when accepted or a stable refusal id. */
+const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count);
+/* Initialize the full caller-owned envelope from a valid immutable LoROM view; refusal leaves it unchanged. */
+const char *xkq_core_snes_power_on(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count);
 
 /* Run instruction-atomic steps until the absolute target, reporting a sticky core fault. Targets above 2^62
  * are refused unchanged; a boundary time-range fault returns XKQ_RUN_FAULT. */

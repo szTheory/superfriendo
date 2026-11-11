@@ -2780,24 +2780,42 @@ static void case_sched_poll_sample(void) {
   free(s);
 }
 
-static void s0_expect_reset_vector(const char *name) {
+static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_t expected_failure_bits) {
   uint32_t image_bytes = 0u;
   uint8_t *image = load_s0_image(name, &image_bytes);
-  xkq_core_sys *s = new_sys();
-  uint32_t expected;
-  uint32_t actual;
+  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  xkq_core_sys *s;
+  const char *refusal;
+  uint32_t run_status;
+  uint32_t version;
+  uint32_t verdict;
+  uint32_t failure_bits;
+  if (snes == NULL) case_failf("allocation failed for SNES envelope");
   CHECK(image_bytes == 32768u);
-  expected = (uint32_t)image[0x7FFCu] | ((uint32_t)image[0x7FFDu] << 8);
-  CHECK(expected == 0x8000u);
-  actual = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x00FFFCu)) |
-           (XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x00FFFDu)) << 8);
-  CHECK(actual == expected);
-  free(s);
+  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
+  if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
+  s = &snes->state;
+  CHECK(s->snes_enabled == 1u && snes->rom.bytes == image && snes->rom.byte_count == image_bytes);
+  run_status = xkq_core_sys_run(s, 10000u);
+  if (run_status != XKQ_RUN_TARGET || s->fault != XKQ_FAULT_NONE)
+    case_failf("guest run status=%u fault=%u halt=%u clock=%llu pc=%04x pbr=%02x accesses=%llu",
+               (unsigned)run_status, (unsigned)s->fault, (unsigned)s->halt, (unsigned long long)s->clock,
+               (unsigned)s->pc, (unsigned)s->pbr, (unsigned long long)s->accesses);
+  CHECK(s->accesses > 7u && s->trace_count == s->accesses);
+  version = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F00u));
+  verdict = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F01u)) |
+            (XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F02u)) << 8);
+  failure_bits = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F03u)) |
+                 (XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F04u)) << 8);
+  CHECK(version == 1u && verdict == expected_verdict && failure_bits == expected_failure_bits);
+  printf("S0-GUEST image=%s seed=0123456789abcdef target=10000 clock=%llu accesses=%llu verdict=%04x failure_bits=%04x bounded-run=complete\n",
+         name, (unsigned long long)s->clock, (unsigned long long)s->accesses, (unsigned)verdict, (unsigned)failure_bits);
+  free(snes);
   free(image);
 }
 
-static void case_s0_guest_pass(void) { s0_expect_reset_vector("diag-s0-pass.sfc"); }
-static void case_s0_guest_fail(void) { s0_expect_reset_vector("diag-s0-fail.sfc"); }
+static void case_s0_guest_pass(void) { s0_expect_guest("diag-s0-pass.sfc", 0x600Du, 0u); }
+static void case_s0_guest_fail(void) { s0_expect_guest("diag-s0-fail.sfc", 0xDEADu, 1u); }
 
 typedef struct case_entry {
   const char *name;

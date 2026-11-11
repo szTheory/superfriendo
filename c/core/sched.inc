@@ -23,7 +23,8 @@ static void sched_probe_catch_up(xkq_core_sys *s, uint64_t t) {
 }
 
 static void sched_settle_to(xkq_core_sys *s, uint64_t t) {
-  sched_probe_catch_up(s, t);
+  if (s->snes_enabled != 0u) snes_settle_events(s, t);
+  else sched_probe_catch_up(s, t);
 }
 
 /* Preflight the entire next boundary before it changes time, a latch, memory, counters or trace.
@@ -159,7 +160,8 @@ static uint32_t sched_put64(uint8_t *dst, uint32_t at, uint64_t value) {
 uint32_t xkq_core_sys_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap) {
   uint32_t at = 0u;
   uint32_t i;
-  if (cap < XKQ_SYS_STATE_BYTES) return 0u;
+  uint32_t expected = s->snes_enabled != 0u ? XKQ_SNES_STATE_BYTES : XKQ_SYS_STATE_BYTES;
+  if (cap < expected) return 0u;
   at = sched_put64(dst, at, s->clock);
   at = sched_put64(dst, at, s->accesses);
   at = sched_put64(dst, at, s->hold_until);
@@ -191,5 +193,10 @@ uint32_t xkq_core_sys_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t 
   at = sched_put32(dst, at, s->probe_div);
   for (i = 0u; i < XKQ_WRAM_BYTES; i++) dst[at + i] = s->wram[i];
   at += XKQ_WRAM_BYTES;
+  if (s->snes_enabled != 0u) {
+    uint32_t extension = snes_write_state(s, dst + at, cap - at);
+    if (extension != XKQ_SNES_STATE_EXTENSION_BYTES) return 0u;
+    at += extension;
+  }
   return at;
 }
