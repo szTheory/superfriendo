@@ -70,7 +70,9 @@
  *   xkq_advance   before load is BAD_STATE. L0 `units` is 1..64 ticks. S0 `units` is
  *                 1..XKQ_S0_MAX_ADVANCE master clocks, added to the current clock;
  *                 targets above 2^62 are rejected before the call changes state. An S0
- *                 instruction may finish past its requested target.
+ *                 instruction may finish past its requested target. An S0 advance returns
+ *                 at its target or after at most one completed frame, whichever comes first;
+ *                 `progress.frames` is the monotone completed-frame count.
  *
  * Outputs are pull and copy-out. xkq_read_video and xkq_read_audio describe the last
  * successful xkq_advance, are idempotent (reading twice yields identical bytes), and
@@ -85,11 +87,20 @@
  * filled, so no padding or stale value reaches a hash. All multi-byte values in
  * buffers are little-endian.
  *
+ * Video. `width` and `height` count pixels; `stride` is row bytes; format 1 is one
+ * little-endian 15-bit pixel per two bytes. `field=0` means the non-interlaced
+ * candidate field. `region` is `XKQ_VIDEO_REGION_NONE` (0) for L0 and
+ * `XKQ_VIDEO_REGION_NTSC` (1) for the candidate S0 profile. S0 `time_consumed` is
+ * the actual master-clock interval between completed frame boundaries, including
+ * the initial partial interval from power-on; it is not the requested advance length.
+ *
  * Progress. xkq_progress is eight uint64_t fields. For L0, scratch_lo and scratch_hi
  * derive from the power-on seed (policy "l0-splitmix64-v0"), and time_consumed is
  * ticks consumed by the last advance. For S0, ticks is the actual master-clock count,
  * time_consumed is actual master clocks consumed (including instruction overshoot),
- * and L0-only counters are zero until their S0 device counterparts exist.
+ * and L0-only counters are zero until their S0 device counterparts exist. S0
+ * `time_consumed` is the actual delta for the last advance, including instruction
+ * overshoot; it can therefore differ from the frame descriptor's boundary interval.
  *
  * Guest report. xkq_read_report is available only for S0; L0 returns UNSUPPORTED.
  * It copies the guest-owned 16-byte WRAM block at $7E:1F00: version:u8, verdict:u16le,
@@ -127,6 +138,11 @@ typedef int32_t xkq_status;
 
 /* Video format 1: 15-bit colour, one uint16_t per pixel, little-endian. */
 #define XKQ_VIDEO_FORMAT_15BIT_LE 1
+/* The current S0 output path exposes a single non-interlaced field. */
+#define XKQ_VIDEO_FIELD_NONINTERLACED 0
+/* Region descriptor values: L0 is region-less; S0 currently selects a candidate NTSC profile. */
+#define XKQ_VIDEO_REGION_NONE 0
+#define XKQ_VIDEO_REGION_NTSC 1
 /* Audio format 1: signed 16-bit little-endian, interleaved stereo (L then R). */
 #define XKQ_AUDIO_FORMAT_S16LE_STEREO 1
 
@@ -155,8 +171,8 @@ typedef struct xkq_video_desc {
   uint32_t format;
   uint32_t stride; /* bytes per row */
   uint32_t field;
-  uint32_t reserved;
-  uint64_t time_consumed;
+  uint32_t region; /* XKQ_VIDEO_REGION_*; replaces the experimental reserved slot */
+  uint64_t time_consumed; /* actual clocks in this output interval */
 } xkq_video_desc;
 
 typedef struct xkq_audio_desc {

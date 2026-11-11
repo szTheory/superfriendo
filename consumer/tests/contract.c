@@ -229,7 +229,8 @@ static int smoke(const char *content_path) {
     if (vbuf == NULL) FAIL("oom");
     st = xkq_read_video(m, &vd, vbuf, needed, &needed);
     if (st != XKQ_OK) FAIL("video_copy");
-    if (vd.format != XKQ_VIDEO_FORMAT_15BIT_LE || vd.stride != 64u || vd.field != 0u || vd.reserved != 0u ||
+    if (vd.format != XKQ_VIDEO_FORMAT_15BIT_LE || vd.stride != 64u || vd.field != 0u ||
+        vd.region != XKQ_VIDEO_REGION_NONE ||
         vd.time_consumed != 4u) {
       FAIL("video_desc");
     }
@@ -1325,7 +1326,8 @@ static void case_read_size_query(const uint8_t *c, uint32_t n) {
   needed = 0xDEADBEEFu;
   CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_OK);
   CHECK(needed == 1024u && vd.width == 32u && vd.height == 16u && vd.stride == 64u);
-  CHECK(vd.format == XKQ_VIDEO_FORMAT_15BIT_LE && vd.field == 0u && vd.reserved == 0u && vd.time_consumed == 4u);
+  CHECK(vd.format == XKQ_VIDEO_FORMAT_15BIT_LE && vd.field == 0u && vd.region == XKQ_VIDEO_REGION_NONE &&
+        vd.time_consumed == 4u);
   SENT(ad);
   needed = 0xDEADBEEFu;
   CHECK(xkq_read_audio(m, &ad, NULL, 0u, &needed) == XKQ_OK);
