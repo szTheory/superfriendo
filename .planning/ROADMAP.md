@@ -94,7 +94,7 @@ Plans:
 - [x] 01-17-PLAN.md — Gate G2 owner decision (checkpoint), record confirmed or blocked, losing skeleton deleted per branch (FND-08)
 
 ### Phase 2: 65C816 CPU and Bus Contract
-**Goal**: The 65C816 executes its instruction set with per-bus-access cost accounting, checked against pinned independent vectors. The bus contract (value plus driven-bit mask, seeded power-on state, scheduler ADR and a second-bus-master stall seam) is fixed before any PPU or DMA code depends on it.
+**Goal**: As a core developer, I want to execute the complete 65C816 instruction set with per-bus-access cost accounting checked against pinned external vectors and a fixed bus contract for driven-bit masks, seeded power-on state, scheduler synchronization and second-master stalls, so that I can build PPU and DMA behavior on a tested deterministic foundation.
 **Mode:** mvp
 **Depends on**: Phase 1 (and gate G2 resolved)
 **Requirements**: CPU-01, CPU-02, CPU-03, COR-04, COR-06, COR-07, FIX-03

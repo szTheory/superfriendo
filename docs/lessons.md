@@ -78,3 +78,12 @@ An observed process name does not by itself measure host contention. Existing bu
 parallelism can be selected explicitly within the approved cap; independently running
 identity legs must retain their serial overrides. None of this renews a consumed
 attempt, weakens a control, changes an explicit owner stop or permits fabricated load.
+
+## Validate goal metadata before a final verification handoff
+
+An already-executed Phase 2 used MVP mode with a legacy technical goal rather than
+the current runtime's required user-story syntax. The verifier correctly refused
+its preflight. Reconcile the existing goal's actor, capability and outcome without
+changing the accepted scope or rerunning completed planning. Keep the same success
+criteria and prove the canonical validator accepts the corrected wording. Check
+this format during planning so the mismatch cannot become a late owner handoff.
