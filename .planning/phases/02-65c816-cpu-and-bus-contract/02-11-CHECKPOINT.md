@@ -1,6 +1,6 @@
 # Phase 2 Plan 02-11 checkpoint
 
-**Status:** The authorized scheduled refresh and the single idle-budget measurement passed. The final required clean-tree gate is authorized and pending; do not count Plan 02-11 as complete or advance Phase 2 until it passes.
+**Status:** The authorized scheduled refresh, single idle-budget measurement, and final required clean-tree gate passed. Plan 02-11 execution is complete. Parent-owned Phase 02 verification and audits remain before any phase advancement; do not start Phase 3 here.
 
 ## Current reassessment and continuation
 
@@ -16,7 +16,7 @@ The readiness rule was three successive observations, 15 seconds apart, with for
 
 The idle measurement passed and is recorded below. Commit its evidence and bookkeeping before running the already-authorized final clean-tree gate once. Do not rerun the scheduled refresh or idle lane. The final gate is the next action; no additional approval is required.
 
-**Current continuation outcome:** The authorized hash-only retry passed for both hash implementations and all trailing-newline fixtures. All four review fixes have focused evidence, the earlier 110-case sanitized core result remains valid, and the scheduled refresh passed on a clean tree. The one authorized idle measurement also passed: 36 required rows and 36 controls, `real=127.01`, automatic `mode=idle`, and `verdict=ok` against the unchanged 150-second ceiling. The final required clean-tree gate is authorized but has not run. Phase 2 remains at 15/16 until that gate and plan closeout pass. Earlier failure/stop sections below are historical. Detailed review evidence is in `02-REVIEW-FIX.md`.
+**Current continuation outcome:** The authorized hash-only retry passed for both hash implementations and all trailing-newline fixtures. All four review fixes have focused evidence, the earlier 110-case sanitized core result remains valid, and the scheduled refresh passed on a clean tree. The one authorized idle measurement passed: 36 required rows and 36 controls, `real=127.01`, automatic `mode=idle`, and `verdict=ok` against the unchanged 150-second ceiling. The final required clean-tree gate also passed below. Plan 02-11 execution is complete; parent-owned Phase 02 verification/audits remain. Earlier failure/stop sections below are historical. Detailed review evidence is in `02-REVIEW-FIX.md`.
 
 ## Scheduled refresh outcome
 
@@ -34,7 +34,17 @@ BUDGET plan=02-11 real=127.01 load1=8.37 ncpu=18 mode=idle ceiling=150 verdict=o
 SLOWEST: check-rights 16s, core-tests 13s, checker-selftest 11s, core-mutants 11s, identity-determinism 9s
 ```
 
-Full console output is archived at `/private/tmp/superfriendo-02-11-idle-budget-20261111T004744Z.log`. The required lane passed all checks and controls under the original idle ceiling; the optional relaxed-gate proposal was not adopted or needed. The final required `--require-clean` gate has not yet run.
+Full console output is archived at `/private/tmp/superfriendo-02-11-idle-budget-20261111T004744Z.log`. The required lane passed all checks and controls under the original idle ceiling; the optional relaxed-gate proposal was not adopted or needed. The final required `--require-clean` gate passed as recorded below.
+
+## Final required clean-tree gate
+
+Command: `CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash scripts/check.sh --lane required --require-clean`. It began at `2026-11-11T00:56:08Z` on clean commit `e30ed59`; the checker recorded `tree=af4d629f358d4f66` and `worktree=clean`. It exited 0 at `2026-11-11T00:58:10Z`.
+
+```text
+CHECK RESULT: PASS (36/36 required, 36 controls, lane=required) run=20261111T005608Z-80249
+```
+
+The full console is archived at `/private/tmp/superfriendo-02-11-final-required-20261111T005608Z.log`. The final required lane passed; it did not run scheduled rows. Phase 02 verification and audits remain with the parent.
 
 ## Completed work
 
@@ -75,14 +85,16 @@ The formal idle threshold is load1 below 9. CPU idle is retained as context and 
 
 The first idle run also had a contemporaneous load1 reading of 9.08; no end-of-run load sample was recorded. A direct sandboxed `sysctl -n hw.ncpu` returned `Operation not permitted`, while `getconf` reported 18 CPUs. `core-mutants` and `core-purity-mutations` therefore used their one-job fallback in that attempt (36s and 13s). The elevated remeasurement could read 18 CPUs, and the scripts still capped concurrency at four; `core-mutants` fell to 16s, but total runtime was 234.72s under continuing shared-host contention. Its slowest rows were identity-determinism 28s, check-rights 26s, core-tests 21s, core-purity-mutations 20s, and core-mutants 16s.
 
-The loaded proof is valid and under its ceiling. Those two prior idle runs exceeded the limit. The new authorized idle measurement remains unused and is governed by the quiet-window rule below. No stressors, ceiling changes, or Phase 2 advancement are authorized.
+The loaded proof is valid and under its ceiling. Those two prior idle runs exceeded the limit. At the time of that historical stop, the new authorized idle measurement remained unused; it later passed under the same ceiling as recorded above. No stressors, ceiling changes, or Phase 2 advancement were used.
 
-## Scope preserved
+## Scope and remaining phase gates
 
-- Phase 2 remains at 15/16 plans complete. Requirements CPU-01, CPU-02, COR-04 and COR-07 remain pending; no requirements were marked complete.
-- No hardware profile was confirmed, and G4, G7, G10 and G11 remain unchanged.
-- The authorized read-only review is saved in [02-REVIEW.md](02-REVIEW.md). It found clock overflow after extreme holds, truncation of long stalls in trace records, loss of trailing newline bytes from symlink targets in the tree hash, and stale claim-scope wording. These findings remain unresolved; no source changes or runtime checks were made during review. The symlink expression predates the batching optimization.
+- Plan 02-11 execution is complete and all 16 Phase 02 plans have summaries. Requirements CPU-01, CPU-02, COR-04 and COR-07 are marked complete; CPU-01's prior `Pending (gate G3)` traceability text was stale because the owner had approved this exact pinned fixture. The approved pin matches the scheduled evidence, and `ssts65816-upstream-pin` passed in run `20261110T233603Z-44472`.
+- G3 approval remains specific to the pinned 65816 fixture. Future fixtures still require individual G3 approval. No hardware profile was confirmed, and G4, G7, G10 and G11 remain unchanged.
+- The authorized read-only review is saved in [02-REVIEW.md](02-REVIEW.md). Its four findings are fixed and focused evidence is in [02-REVIEW-FIX.md](02-REVIEW-FIX.md); the original review remains unchanged as history. The symlink expression predates the batching optimization.
 - The server restarted during the first reviewer dispatch. Recovery confirmed a clean tree and no review artifact before restarting only the read-only review. No validation attempt was repeated.
+
+Parent-owned Phase 02 verification, security, and validation audits remain before phase advancement. No Phase 3 work was started.
 
 ## Authorized bounded continuation
 

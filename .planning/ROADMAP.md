@@ -108,7 +108,7 @@ Plans:
   - **G2** must be resolved before CPU code starts (carried from Phase 1).
   - **G3 Fixture approval: SingleStepTests 65816** — RESOLVED 2026-11-10; owner approved the pinned fixture in `docs/decisions/G3-ssts65816.md` before it entered the repo and fast gate.
 **Research flags**: scheduler sync-point list; SNES bus speed classes (leads only, re-derive from primary sources); second-bus-master stall model.
-**Plans**: 15/16 plans executed
+**Plans**: 16/16 plans executed
 
 Plans:
 **Wave 1**
@@ -157,7 +157,7 @@ Plans:
 - [x] 02-16-PLAN.md — First local full-set run on the complete CPU, bounded CPU-only fix loop (CPU-01, CPU-02)
 
 **Wave 16** *(blocked on Wave 15 completion)*
-- [ ] 02-11-PLAN.md — claim-check sweep fix, component-only profile and L1 CPU claim, L0 claims, seed sweep, scheduled evidence, clean gate (CPU-01, CPU-02, COR-04, COR-07)
+- [x] 02-11-PLAN.md — claim-check sweep fix, component-only profile and L1 CPU claim, L0 claims, seed sweep, scheduled evidence, clean gate (CPU-01, CPU-02, COR-04, COR-07)
 
 ### Phase 3: S0 Vertical Slice
 **Goal**: An original LoROM diagnostic ROM, built from in-repo source, runs on the whole machine and reports its verdict through guest-visible state that a headless assertion can check. The machine here means bus, WRAM, master-clock timeline, NMI/vblank/IRQ, basic DMA, minimal PPU, port-1 joypad, and silent audio at correct sample counts.
@@ -291,7 +291,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Executable Foundations and Language Tracer | 17/17 | Complete    | 2026-11-09 |
-| 2. 65C816 CPU and Bus Contract | 15/16 | In Progress | - |
+| 2. 65C816 CPU and Bus Contract | 16/16 | In Progress | - |
 | 3. S0 Vertical Slice | 0/TBD | Not started | - |
 | 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
 | 5. libfuturo Adapter Proof and Milestone Close | 0/TBD | Not started | - |

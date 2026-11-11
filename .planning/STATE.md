@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
 current_plan: 11
-status: H8 idle budget passed; final required clean-tree gate pending; 15 of 16 plans complete
-stopped_at: Idle budget passed at 127.01s with 36 checks and 36 controls; final required clean-tree gate is next
-last_updated: "2026-11-11T00:55:13.000Z"
+status: Plan 02-11 execution complete; parent-owned Phase 02 verification and audits pending; 16 of 16 plans complete
+stopped_at: Completed 02-11; parent-owned Phase 02 verification, security and validation audits are next
+last_updated: "2026-11-11T01:12:45.297Z"
 last_activity: 2026-11-10
-last_activity_desc: The single formal-idle budget measurement passed at 127.01s; final required clean-tree gate pending
-state_head: c9ec2e80b526d3ccdbd347eed14218efafbc2159
+last_activity_desc: Scheduled, idle-budget and final required clean-tree gates passed; Phase 02 verification/audits remain
+state_head: e30ed5921b5e423b143e37cfaac202ac008abff6
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 33
-  completed_plans: 32
+  completed_plans: 33
   percent: 14
 ---
 
@@ -31,8 +31,8 @@ See: .planning/PROJECT.md (updated 2026-11-09)
 Phase: 02 (65C816 CPU and Bus Contract) — EXECUTING
 Current Plan: 11
 Total Plans in Phase: 16
-Status: Blocked after focused review-fix validation failure; H8 pending; 15 of 16 plans complete
-Last activity: 2026-11-10 — The authorized hash-only retry passed both implementations and all trailing-newline fixtures. All four review fixes have focused evidence; the scheduled refresh, quiet-host idle measurement and final clean-tree gate remain required.
+Status: Plan 02-11 execution complete; parent-owned Phase 02 verification/security/validation audits pending; 16 of 16 plan summaries present
+Last activity: 2026-11-10 — Scheduled refresh, idle-budget measurement, and final required clean-tree gate passed; all four review fixes have focused evidence.
 
 Progress: [█░░░░░░░░░] 14%
 
@@ -63,6 +63,7 @@ Progress: [█░░░░░░░░░] 14%
 | Phase 02 P09 | 38min | 3 tasks | 10 files |
 | Phase 02 P10 | not recorded (checkpoint continuation) | 3 tasks | 29 files |
 | Phase 02 P16 | 29min | 3 tasks | 6 files |
+| Phase 02 P11 | 246min | 3 tasks | 44 files |
 
 ## Accumulated Context
 
@@ -86,6 +87,8 @@ Recent decisions affecting current work:
 - [Phase 02]: Pinned 7c/fc vectors require VDA target-byte reads; docs/cpu/recipes.tsv records the vector-backed override to the VPA transcription.
 - [Phase 02]: Plan 02-10: IRQ/NMI polling and entry follow ADR 0003 and remain hand-derived assumptions; vector agreement across 256 opcodes does not establish hardware accuracy.
 - [Phase 02]: PLB emulation-mode pulls from the full S+1 before the step-boundary restores stack high.
+- [Phase 02]: The exact owner-approved SingleStepTests 65816 pin completes CPU-01; future fixture approvals remain separate and hardware-profile gates stay open.
+- [Phase 02]: The original 150s idle and 240s loaded ceilings remain; the final idle lane passed at 127.01s, so the proposed relaxation was not adopted.
 
 ### Pending Todos
 
@@ -108,12 +111,12 @@ Blocking-human gates (owner). G2 and the Phase 2 SingleStepTests 65816 approval 
 
 Hypotheses still open: Phase 6/7 order; C3 frame boundary (decided by diagnostic in Phase 3); C4 input expansion rule; SMP/DSP ratio value.
 - 02-10 lane gate RESOLVED after two owner-authorized, bounded optimization passes: the final ordinary lane passed all 35 required checks and 35 controls in loaded mode at 166.86 s against the 240 s ceiling. This does not establish an idle-lane result under 150 s. Both allowances are consumed; no further 02-10 lane run is authorized. See .planning/phases/02-65c816-cpu-and-bus-contract/02-10-CHECKPOINT.md.
-- Phase 02 Plan 02-11: historical idle measurements exceeded 150s. The authorized scheduled refresh passed as run `20261110T233603Z-44472`. The earlier 15-minute readiness observation used a superseded load1<4.5 suggestion and did not spend the authorized idle attempt. Fresh observations currently have only one load1<9 sample followed by a failing sample; three successive formal idle observations are still needed. CPU idle is recorded as context, not a second gate. The final clean-tree gate has not run, and H8 remains pending. Do not advance plan or requirements.
-- Phase 02 read-only code review is recorded in `02-REVIEW.md`: clock overflow for extreme holds, truncated long-stall traces, symlink target hashing that loses trailing newlines (predates batching), and stale claim-scope wording. Owner authorized fixing all four findings, focused regressions, one scheduled refresh, one quiet-host idle-budget measurement and the final clean-tree gate on success; exact limits are in `02-11-CHECKPOINT.md`. Phase 2 remains incomplete until those gates pass.
-- The focused post-fix hash regression failed because its new oracle omitted readlink's fixed LF suffix. Work stopped without retry. Final proposed edits, including the oracle correction and claim wording, are saved in `02-REVIEW-FIX-PENDING.patch`; source files were restored, and `git apply --check` passed. Final core edits remain unvalidated after a clock-ceiling refinement. The owner acts next on the bounded continuation in `02-11-CHECKPOINT.md`; all full-run allowances from this continuation remain unused.
+- Phase 02 Plan 02-11: the scheduled refresh passed as run `20261110T233603Z-44472`; the final idle budget and final required clean-tree gates also passed. The earlier 15-minute observation used a superseded load1<4.5 suggestion. The formal readiness threshold was load1<9 on 18 CPUs; CPU idle remained context only. Current evidence and remaining phase audit work are summarized below.
+- Phase 02 read-only code review is recorded in `02-REVIEW.md`: clock overflow for extreme holds, truncated long-stall traces, symlink target hashing that loses trailing newlines (predates batching), and stale claim-scope wording. All four findings have focused fixes and evidence in `02-REVIEW-FIX.md`; the scheduled, idle-budget and final required gates passed. Parent-owned Phase 02 verification/security/validation audits remain.
+- Historical stop: the first post-fix hash regression exposed the macOS `readlink` LF suffix mismatch and stopped before any full-lane retry. `readlink -n` corrected the oracle; the later authorized hash-only retry passed. The original stop is retained in `02-11-CHECKPOINT.md` and `02-REVIEW-FIX.md` as history.
 - Owner replied `yes` to the proposed focused retry: apply the saved patch, run one focused validation of final contents, and on success proceed with the unused scheduled, quiet-host idle-budget and final clean-tree gates. The agent acts next within the existing caps; any new failure preserves the stop without retry.
-- That focused retry passed all 110 sanitized core cases; timing fixes and claim wording are committed. The hash regression failed at the one-newline symlink target. A read-only byte diagnostic identified macOS default readlink's conditional LF formatting; `readlink -n` preserves exact target bytes. The corrected hash-only proposal is `02-TREE-HASH-FIX-PENDING.patch`, not yet regression-tested. Scheduled/idle/final attempts remain unused and stopped. Owner acts next on the hash-only retry recommendation in `02-11-CHECKPOINT.md`.
-- The owner authorized the hash-only retry with `yes`; `/bin/bash tests/checks/tree-hash.sh` exited 0 for native/portable paths and all eight fixture CASE results. All four review findings now have focused fixes/evidence. The scheduled refresh passed as run `20261110T233603Z-44472`. A bounded 15-minute observation found no quiet host window, so the still-authorized idle-budget attempt remains unused; the final required gate remains unused pending an idle pass. No unchanged core-suite repeat is needed. Old patch/stop descriptions are historical.
+- Historical stop: the 110 sanitized core cases passed, but the original hash retry failed at the one-newline symlink target. A later owner-authorized hash-only retry passed `/bin/bash tests/checks/tree-hash.sh` for native/portable paths and all eight fixture cases. No unchanged core-suite repeat was needed.
+- Historical readiness stop: the earlier 15-minute sample did not meet its then-suggested threshold, leaving the idle attempt unused. It was superseded by formal-load observations and the successful idle run recorded in the current checkpoint. No extra approval was needed.
 
 ## Deferred Items
 
@@ -123,10 +126,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 |----------|------|--------|-------------|-----------|
 | *(none)* | | | | |
 
-- Phase 02 Plan 02-11: the single authorized idle-budget measurement passed as run `20261111T004905Z-49187`: all 36 checks and 36 controls passed in 127.01s, automatically classified idle at load1 8.37 on 18 CPUs against the 150s ceiling. The full console and readiness context are recorded in `02-11-CHECKPOINT.md`; the optional relaxed-gate proposal was not adopted or needed. The final required clean-tree gate is authorized and pending; do not rerun the idle or scheduled lanes.
+## Current Execution Outcome
+
+- Phase 02 Plan 02-11 passed the scheduled, idle-budget, and final required clean-tree gates. Requirements CPU-01, CPU-02, COR-04 and COR-07 are complete. The exact G3 approval for the pinned 65816 fixture was already recorded; no future-fixture or hardware-profile gate was changed. Parent-owned Phase 02 verification/security/validation audits remain, and Phase 3 has not started.
 
 ## Session Continuity
 
-Last session: 2026-11-11T00:55:13.000Z
-Stopped at: The Plan 02-11 idle budget passed; final required clean-tree gate is next
-Resume file: .planning/phases/02-65c816-cpu-and-bus-contract/02-11-CHECKPOINT.md
+Last session: 2026-11-11T01:12:45.139Z
+Stopped at: Completed 02-11; parent-owned Phase 02 verification, security and validation audits are next
+Resume file: None
