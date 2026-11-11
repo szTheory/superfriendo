@@ -1,7 +1,9 @@
-# Phase 3 runtime-gate proposal
+# Phase 3 runtime-gate decision — approved deferral
 
-status: proposed
-owner_decision: pending
+status: approved-phase3-deferral
+owner_decision: "Defer timing gate to Phase 4 (Recommended)"
+owner_reply_date: 2026-11-11
+recorded_at_utc: 2026-11-11T23:03:35Z
 applies_to: Phase 3 aggregate required-check wall-time gate only
 
 ## Tested result
@@ -30,7 +32,7 @@ the 79.13-second gate overrun. No production optimization, detector rewrite,
 package, persistent cache, extra concurrency, host change, process stop or
 further full run was made. Both diagnostic probes are consumed.
 
-## Recommended owner decision
+## Approved owner decision
 
 Accept the completed correctness/evidence run for Phase 3 and **defer its
 aggregate required-check timing gate to an explicit Phase 4 follow-up**.
@@ -66,10 +68,18 @@ silently forget the target or alter future resource policy.
 
 ## Authority
 
-This is an unapproved recommendation. Until an actual owner reply is recorded,
-the runtime gate stays failed, no retry is renewed, G4 stays unconfirmed and
-Phase 3 is not complete. Initial-target delegation and consumed Phase 2 run
-allowances do not authorize this change.
+The owner selected the presented recommendation on 2026-11-11. Exact reply:
+
+> Defer timing gate to Phase 4 (Recommended)
+
+The question explicitly described the 319-second result versus the 240-second
+loaded limit, all checks passing, the four-job cap and targets remaining, no
+extra full runs, and profile confirmation as a separate decision. The reply
+authorizes only this Phase 3 exit-condition deferral. The failed measured budget
+verdict is retained; no runtime window is renewed, G4 is not confirmed and no
+hardware, release, license, hosting or IPL authority is granted. Phase 3 still
+requires the actual G4 decision before completion. This is a new Phase 3 owner
+decision, not reuse of consumed Phase 2 allowances.
 
 The exact current correctness logs, identity and copied-artifact hashes are
 preserved at `build/evidence/phase03-reviewed-eadd786/`; the immutable tested

@@ -1,0 +1,38 @@
+---
+created: 2026-11-11
+title: Qualify required-check runtime on an identified controlled workload in Phase 4
+area: validation
+owner: Phase 4 planner, implementer and verifier
+source: Owner-approved Phase 3 aggregate runtime-gate deferral
+status: pending
+files:
+  - scripts/check.sh
+  - scripts/lane-budget.sh
+  - checks/lane-budget.tsv
+  - docs/decisions/phase3-runtime-gate-proposal.md
+---
+
+The owner selected "Defer timing gate to Phase 4 (Recommended)" after the clean,
+reviewed eadd786 run passed all 39 required checks/controls but measured 319.13s
+against loaded240s at load51/18CPUs. The budget result remains over; the targets
+remain150s idle/240s loaded. No extra full-run window was granted.
+
+Include this follow-up in Phase4 planning and disposition before phase close:
+
+- Establish a reproducible required-check wall-time baseline with exact source,
+  content, recording, profile, output, host and resource conditions recorded.
+- Keep validation-harness cost distinct from PRF-10 emulated throughput; this
+  deferral completes neither measurement and implies no hardware accuracy.
+- Preserve every required check/control,14mutants+none,fourjobs and row timeouts.
+  Do not silently raise targets or renew a stopped run window.
+- Evaluate the measured Git-history extraction opportunity before any patch:
+  identical829blobs took11.977s individually versus0.212s batched, but this was
+  a measurement-only Python prototype and does not authorize a dependency,
+  detector change, persistent cache, extra concurrency or a guaranteed79s saving.
+- Any production optimization needs equal-workload evidence and complete rights
+  detector/security verification. Any further policy change requires its actual
+  authority; no blind retry, unrelated process stop or invented readiness rule.
+
+See the approved decision, Phase3 preapproval runtime record and diagnosed
+session for exact limits, evidence and consumed probes. G4/profile authority is
+independent from this runtime follow-up.

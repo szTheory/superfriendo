@@ -220,3 +220,45 @@ check cleanup in `build/evidence/phase03-reviewed-eadd786/`. The archive manifes
 and 52-path source manifest bind the unchanged tested implementation. The
 aggregate 319.13-second timing failure remains explicit; copies create no new
 runtime evidence or permission.
+
+## Actual owner runtime decision — 2026-11-11
+
+Exact reply: "Defer timing gate to Phase 4 (Recommended)". The aggregate
+required-check timing obligation is owner-deferred for Phase3 exit and carried
+by `.planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md` into
+Phase4. Its319.13s/loaded240s result remains a failure against the unchanged
+target; this is an explicit exit-policy deferral, not a passing measurement.
+All required checks/controls,4jobs,row timeouts,14mutants+none and no-full-retry
+stop remain. No security implementation risk is accepted or new resource window
+granted. See the approved runtime decision for exact scope. G4 remains separate
+and unconfirmed; only the owner can confirm the tested profile.
+
+## G4 review packet — exact tested candidate
+
+Recommendation: confirm this bounded original-diagnostic software-model profile.
+Its guest verdict, raw video, timestamped input and silent sample counts are
+independently checked, with code/security/coverage reviews complete. The timing
+exit condition has the actual owner deferral above; no performance compliance
+is claimed. Confirmation selects this candidate and its explicit assumptions;
+it does not qualify console timing, games, full PPU/APU, audio accuracy, IPL
+execution, a public release or future profiles.
+
+| Field | Tested candidate and limits |
+|---|---|
+| Revision/timing | `model-not-qualified`; NTSC-style model,1364 clocks/line,262 lines,357368 clocks/nominalfield; no short/interlaced fields |
+| Cartridge | Original source-built LoROM diagnostic only; no enhancement chip or SRAM; malformed/unsupported inputs visibly refused |
+| Controller | One standard pad on physical port 1; manual serial and auto-poll captures checked from timestamped recordings |
+| Video | 256x224 noninterlaced raw 15-bit output; narrow mode 0 BG1 2bpp; original PASS/FAIL glyphs and independent pixel checks |
+| Audio/IPL | Counted silent S16LE stereo, labelled APU-port shortcut; no SPC700/IPL/DSP waveform executes, no audio-accuracy claim |
+| Power-on | Legacy seeded poweron-v1 WRAM and tag 3 beam phase modulo 357368; audio epoch 0/remainder 0 independent from beam seed |
+| SMP/DSP | Assumed master 21,477,272 Hz, SMP 1,024,000 Hz, DSP 32,000 samples/s; samples/master 4000/2684659; integer count consistency, not measured physical rates |
+| C3/C4 | Frame at line 261-to-0 wrap; VBlank alone does not close it. Input ties apply before capture; auto start +384/busy end +4608, once per model field; numeric timing is an explicit candidate assumption |
+| Event/DMA | Due events before bus effect, NMI before IRQ at instruction sample; basic ascending-channel 8-clock/byte DMA model, no HDMA/cycle-accuracy claim |
+| Evidence/authority | Clean tested implementation eadd786, all 39 required checks/controls pass; aggregate timing owner-deferred; G4 still no, scoped hardware claims none |
+
+Candidate profile SHA-256 before any owner-confirmation marker:
+`5ce80d0b3e7835c00e04c2d25f119693997d77d63522029395cbeb2590ccfcdd`.
+The exact readable record is `profiles/s0-ntsc-lorom.profile`; timing/source
+facts and assumptions are in `docs/decisions/phase3-timing.md`. Current correctness
+logs/identity are archived at `build/evidence/phase03-reviewed-eadd786/`.
+No G4 reply has yet been recorded and `owner_confirmed=no` remains intact.

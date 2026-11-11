@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Phase: 03 (S0 Vertical Slice) — EXECUTING
 Current Plan: 15
 Total Plans in Phase: 15
-Status: Diagnosis complete; goal preflight bookkeeping and runtime owner decision pending
+Status: Runtime gate owner-deferred; prepare separate G4 profile checkpoint
 Last activity: 2026-11-11 — All39requiredchecks/controls pass; loaded319.13s exceeds240s; diagnosis active
 
 Progress: [███░░░░░░░] 29%
@@ -152,7 +152,7 @@ None yet.
 
 ### Blockers/Concerns
 
-- Current Phase3 engineering blocker: post-review clean correctness passes, but319.13s loaded exceeds240s. Whole-lane retries held; bounded diagnosis in `.planning/debug/phase3-required-runtime.md`. Do not presentG4untilresolved or an actual owner gate change.
+- Phase3 aggregate runtime gate owner-deferred to Phase4 by actual2026-11-11reply. The319.13s/240s measurement remains over; targets,checks,4jobs and full-run retry stop stay unchanged. Separate G4 confirmation remains pending.
 
 Blocking-human gates (owner). G2 and the Phase 2 SingleStepTests 65816 approval under G3 are resolved; G1 acceptance is recorded in docs/decisions/G1-toolchain.md. G4 onward remain open, and future fixtures still need per-fixture G3 approval; full register in ROADMAP.md:
 - G1 toolchain acceptance — RESOLVED 2026-11-09 (accept, via the owner's "follow ur recs"); now moot after G2. Residual: the pinned toolchain stays in git-ignored `.toolchain/` (~546 MiB) until the owner removes it (`rm -rf .toolchain`)
@@ -183,7 +183,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phase3plans01–14complete. Independentsecurity(24unique threats),codefix/controlrepairandcoverageauditscomplete; all39currentrequiredrows/controls pass. Runtime319.13s exceedsloaded240s, so bounded performance diagnosis precedes G4. No full retry is renewed; the concrete runtime proposal awaits final preflight bookkeeping before the owner question.
+- Phase3plans01–14complete. Independentsecurity(24unique threats),codefix/controlrepairandcoverageauditscomplete; all39currentrequiredrows/controls pass. Runtime319.13s exceedsloaded240s, so bounded performance diagnosis precedes G4. The actual owner deferred the aggregate timing gate to Phase4; no full retry is renewed. Prepare the concrete G4 checkpoint; profile confirmation remains unrecorded.
 
 ## Session Continuity
 

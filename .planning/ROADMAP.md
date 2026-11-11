@@ -225,6 +225,14 @@ Plans:
 - [ ] 03-15-PLAN.md — Concrete tested first-profile packet and blocking-human G4 decision
 
 ### Phase 4: Headless Runner and Installed-Artifact Proof
+
+**Owner-approved carry-over (2026-11-11):** Required-check aggregate wall-time
+qualification moves here from Phase3. Preserve the failed319.13s/loaded240s
+result and unchanged150/240targets, all checks/controls and four jobs. Plan and
+disposition `.planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md`
+before Phase4 close; keep harness wall time distinct from PRF-10 throughput.
+No additional full-run window, dependency or resource increase is granted.
+
 **Goal**: The developer installs a relocatable package and drives the machine through a headless runner from a content file and an input recording. The runner returns an exit code and separately observable progress, raw video and raw audio with semantic assertions, and the checks prove the installed artifact, not only the source tree.
 **Mode:** mvp
 **Depends on**: Phase 3

@@ -200,3 +200,15 @@ check cleanup in `build/evidence/phase03-reviewed-eadd786/`. The archive manifes
 and 52-path source manifest bind the unchanged tested implementation. The
 aggregate 319.13-second timing failure remains explicit; copies create no new
 runtime evidence or permission.
+
+## Actual owner runtime decision — 2026-11-11
+
+Exact reply: "Defer timing gate to Phase 4 (Recommended)". The aggregate
+required-check timing obligation is owner-deferred for Phase3 exit and carried
+by `.planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md` into
+Phase4. Its319.13s/loaded240s result remains a failure against the unchanged
+target; this is an explicit exit-policy deferral, not a passing measurement.
+All required checks/controls,4jobs,row timeouts,14mutants+none and no-full-retry
+stop remain. No security implementation risk is accepted or new resource window
+granted. See the approved runtime decision for exact scope. G4 remains separate
+and unconfirmed; only the owner can confirm the tested profile.
