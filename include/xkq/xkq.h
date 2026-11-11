@@ -105,7 +105,8 @@
  * Guest report. xkq_read_report is available only for S0; L0 returns UNSUPPORTED.
  * It copies the guest-owned 16-byte WRAM block at $7E:1F00: version:u8, verdict:u16le,
  * failure_bits:u16le, manual_input:u16le, auto_input:u16le, event_flags:u16le,
- * nmi_count:u16le, irq_count:u16le, and ppu_tile_result:u8. The host never writes a
+ * nmi_count:u16le, irq_count:u16le, and ppu_tile_result:u8 (bit 0 means the guest
+ * completed and checked its DMA-backed PPU upload). The host never writes a
  * verdict into WRAM. Its size-query, capacity, null and untouched-output rules match
  * the audio/video reads. Video stays BAD_STATE until an S0 frame is published; S0 audio
  * reads after an advance return a real empty silence chunk with zero samples.

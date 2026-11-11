@@ -357,7 +357,7 @@ static int s0_guest(const char *content_path, const char *expected) {
       !s0_bytes_filled(&vd, sizeof vd, 0xC3u) || needed != 0xDEADBEEFu) {
     fail_exit("s0.assertions", "video was observable before an S0 frame");
   }
-  if (xkq_advance(m, 50000u, &p) != XKQ_OK || p.ticks < 50000u || p.time_consumed != p.ticks ||
+  if (xkq_advance(m, 90000u, &p) != XKQ_OK || p.ticks < 90000u || p.time_consumed != p.ticks ||
       p.frames != 0u || p.events_applied != 0u || p.latch_xor != 0u || p.scratch_lo != 0u ||
       p.scratch_hi != 0u || p.audio_samples_total != 0u) {
     fail_exit("s0.assertions", "S0 progress fields do not report actual master-clock execution");
@@ -390,8 +390,8 @@ static int s0_guest(const char *content_path, const char *expected) {
   if (report[0] != XKQ_S0_REPORT_VERSION) fail_exit("s0.assertions", "guest report version is %u", report[0]);
   verdict = report_u16le(report, 1u);
   failure_bits = report_u16le(report, 3u);
-  if (report_u16le(report, 5u) != 0u || report_u16le(report, 7u) != 0u || report[15] != 0u) {
-    fail_exit("s0.assertions", "unused input or PPU report fields changed");
+  if (report_u16le(report, 5u) != 0u || report_u16le(report, 7u) != 0u || report[15] != 1u) {
+    fail_exit("s0.assertions", "unused input fields or DMA PPU completion result differed");
   }
   if (report_u16le(report, 9u) != 2u || report_u16le(report, 11u) != 1u || report_u16le(report, 13u) != 1u) {
     fail_exit("s0.assertions", "guest did not report NMI=1 IRQ=1 event_flags=2 (NMI then IRQ)");
@@ -924,8 +924,8 @@ static void s0_expect_report(const uint8_t report[XKQ_S0_REPORT_BYTES], uint16_t
     fail_exit("s0.assertions", "%s: unexpected guest WRAM report v%u %04" PRIx32 "/%04" PRIx32, where,
               report[0], report_u16le(report, 1u), report_u16le(report, 3u));
   }
-  if (report_u16le(report, 5u) != 0u || report_u16le(report, 7u) != 0u || report[15] != 0u) {
-    fail_exit("s0.assertions", "%s: unused input or PPU report fields changed", where);
+  if (report_u16le(report, 5u) != 0u || report_u16le(report, 7u) != 0u || report[15] != 1u) {
+    fail_exit("s0.assertions", "%s: unused input fields or DMA PPU completion result differed", where);
   }
   if (report_u16le(report, 9u) != 2u || report_u16le(report, 11u) != 1u || report_u16le(report, 13u) != 1u) {
     fail_exit("s0.assertions", "%s: guest NMI/IRQ report is not one each in NMI-first order", where);
@@ -1107,7 +1107,7 @@ static void s0_case_copy_immutability(uint8_t *good, uint32_t size) {
   a = new_s0_loaded(&ha, good, size);
   b = new_s0_loaded(&hb, good, size);
   good[0] ^= 0xFFu;
-  s0_advance_twins(a, b, 50000u, "after caller content mutation");
+  s0_advance_twins(a, b, 90000u, "after caller content mutation");
   s0_read_report(a, report);
   s0_expect_report(report, 0x600Du, 0u, "caller content mutation");
   s0_finish(&a, &ha);
@@ -1129,7 +1129,7 @@ static void s0_case_successful_reload(const uint8_t *good, uint32_t good_size, c
       xkq_load(b, replacement, replacement_size, SEED, NULL) != XKQ_OK || ha.frees != 1u || hb.frees != 1u) {
     fail_exit("s0.assertions", "successful replacement load did not free the old owned content exactly once");
   }
-  s0_advance_twins(a, b, 50000u, "after successful replacement load");
+  s0_advance_twins(a, b, 90000u, "after successful replacement load");
   s0_read_report(a, report);
   s0_expect_report(report, 0xDEADu, 1u, "successful replacement load");
   s0_finish(&a, &ha);

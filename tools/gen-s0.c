@@ -10,7 +10,9 @@
 #define IMAGE_LIMIT 0x7fc0u
 #define REPORT_BANK 0x7eu
 #define REPORT_FIELDS 16u
-#define MAX_FIXUPS 32u
+#define DMA_REPORT_OFFSET 16u
+#define DMA_REPORT_BYTES 16u
+#define MAX_FIXUPS 512u
 #define NMI_HANDLER_OFFSET 0x7F00u
 #define IRQ_HANDLER_OFFSET 0x7F20u
 #define NMI_HANDLER_ADDRESS 0xFF00u
@@ -52,6 +54,11 @@ struct spec {
     uint32_t report_nmi_count_offset;
     uint32_t report_irq_count_offset;
     uint32_t report_ppu_result_offset;
+    uint32_t dma_event_bytes;
+    uint32_t dma_expected_event_bytes;
+    uint32_t dma_tile_source;
+    uint32_t dma_tile_bytes;
+    uint32_t dma_expected_tile_bytes;
     uint32_t arithmetic_lhs;
     uint32_t arithmetic_addend;
     uint32_t arithmetic_pass_expected;
@@ -91,6 +98,8 @@ static const struct spec_field spec_fields[] = {
     SPEC_FIELD(report_manual_input_offset), SPEC_FIELD(report_auto_input_offset),
     SPEC_FIELD(report_event_flags_offset), SPEC_FIELD(report_nmi_count_offset),
     SPEC_FIELD(report_irq_count_offset), SPEC_FIELD(report_ppu_result_offset),
+    SPEC_FIELD(dma_event_bytes), SPEC_FIELD(dma_expected_event_bytes), SPEC_FIELD(dma_tile_source), SPEC_FIELD(dma_tile_bytes),
+    SPEC_FIELD(dma_expected_tile_bytes),
     SPEC_FIELD(arithmetic_lhs), SPEC_FIELD(arithmetic_addend),
     SPEC_FIELD(arithmetic_pass_expected), SPEC_FIELD(arithmetic_fail_expected)
 };
@@ -185,6 +194,15 @@ static int spec_is_supported(const struct spec *s) {
     REJECT(s->report_base > 0x1fffu || s->report_bytes < REPORT_FIELDS || s->report_bytes > 64u ||
            s->report_base + s->report_bytes > 0x2000u,
            "WRAM report bounds exceed the bank-0 mirror");
+    REJECT(s->report_bytes < REPORT_FIELDS + DMA_REPORT_BYTES || s->dma_event_bytes == 0u ||
+           s->dma_event_bytes > 0x1fffu || s->dma_tile_source > 0xffffu ||
+           s->dma_expected_event_bytes > 0x1fffu ||
+           s->dma_tile_bytes != 64u ||
+           s->dma_expected_tile_bytes > 0xffffu ||
+           s->dma_tile_source + s->dma_tile_bytes + 2u > 0x10000u ||
+           (s->dma_tile_source < s->report_base + s->report_bytes &&
+            s->dma_tile_source + s->dma_tile_bytes + 2u > s->report_base),
+           "DMA guest source or WRAM transcript exceeds its bounded range");
     REJECT(s->report_version > 0xffu || s->report_pass_verdict > 0xffffu ||
            s->report_fail_verdict > 0xffffu,
            "report values exceed their declared widths");
@@ -253,10 +271,63 @@ static int emit_vram_upload(struct emitter *e, uint16_t word_address, const uint
     return 1;
 }
 
-static int emit_cgram_word(struct emitter *e, uint8_t entry, uint16_t color) {
-    return emit_ppu_write(e, 0x2121u, entry) &&
-           emit_ppu_write(e, 0x2122u, (uint8_t)(color & 0xffu)) &&
-           emit_ppu_write(e, 0x2122u, (uint8_t)(color >> 8));
+static int emit_branch(struct emitter *e, uint8_t opcode, enum label_id label);
+static int emit_jump_abs(struct emitter *e, enum label_id label);
+
+static int emit_fail_if_not_equal(struct emitter *e, enum label_id failure) {
+    return emit8(e, 0xf0u) && emit8(e, 3u) && emit_jump_abs(e, failure);
+}
+
+static int emit_report_byte(struct emitter *e, uint32_t report_base, uint32_t offset, uint8_t value) {
+    return lda_imm8(e, value) && sta_long(e, (REPORT_BANK << 16) | (report_base + offset));
+}
+
+static int emit_report_u16(struct emitter *e, uint32_t report_base, uint32_t offset, uint16_t value) {
+    return emit_report_byte(e, report_base, offset, (uint8_t)(value & 0xffu)) &&
+           emit_report_byte(e, report_base, offset + 1u, (uint8_t)(value >> 8));
+}
+
+static int emit_compare_byte(struct emitter *e, uint32_t address, uint8_t expected,
+                             enum label_id failure) {
+    return lda_abs(e, address) && emit8(e, 0xc9u) && emit8(e, expected) &&
+           emit_fail_if_not_equal(e, failure);
+}
+
+static int emit_compare_u16(struct emitter *e, uint32_t address, uint16_t expected,
+                            enum label_id failure) {
+    return emit_compare_byte(e, address, (uint8_t)(expected & 0xffu), failure) &&
+           emit_compare_byte(e, address + 1u, (uint8_t)(expected >> 8), failure);
+}
+
+static int emit_wram_byte(struct emitter *e, uint16_t address, uint8_t value) {
+    return lda_imm8(e, value) && sta_long(e, (REPORT_BANK << 16) | address);
+}
+
+static int emit_dma_channel0(struct emitter *e, uint8_t mode, uint8_t bbus, uint16_t source,
+                             uint8_t bank, uint16_t count) {
+    return emit_ppu_write(e, 0x4300u, mode) &&
+           emit_ppu_write(e, 0x4301u, bbus) &&
+           emit_ppu_write(e, 0x4302u, (uint8_t)(source & 0xffu)) &&
+           emit_ppu_write(e, 0x4303u, (uint8_t)(source >> 8)) &&
+           emit_ppu_write(e, 0x4304u, bank) &&
+           emit_ppu_write(e, 0x4305u, (uint8_t)(count & 0xffu)) &&
+           emit_ppu_write(e, 0x4306u, (uint8_t)(count >> 8)) &&
+           emit_ppu_write(e, 0x420Bu, 0x01u);
+}
+
+static int emit_dma_transcript(struct emitter *e, uint32_t report_base, uint32_t offset,
+                               uint16_t source, uint16_t count, uint16_t checksum, uint8_t complete) {
+    return emit_report_u16(e, report_base, offset, source) &&
+           emit_report_u16(e, report_base, offset + 2u, count) &&
+           emit_report_u16(e, report_base, offset + 4u, checksum) &&
+           emit_report_byte(e, report_base, offset + 6u, complete);
+}
+
+static uint16_t checksum16(const uint8_t *bytes, size_t length) {
+    uint32_t sum = 0u;
+    size_t i;
+    for (i = 0u; i < length; i++) sum = (sum + bytes[i]) & 0xffffu;
+    return (uint16_t)sum;
 }
 
 /* Repository-original 5x7 uppercase glyph masks, expanded to 8x8 tiles by
@@ -275,9 +346,39 @@ static const char S0_FAIL_GLYPHS[4][8][9] = {
     {"01000000", "01000000", "01000000", "01000000", "01000000", "01000000", "01111000", "00000000"}  /* L */
 };
 
-static int emit_s0_video(struct emitter *e, const char glyphs[4][8][9], uint8_t palette_group, uint16_t color) {
+static const char S0_CPU_ORACLE_GLYPH[8][9] = {
+    "01111000", "01000000", "01000000", "01000000",
+    "01000000", "01000000", "01111000", "00000000"
+};
+
+static int emit_vram_readback(struct emitter *e, uint16_t word_address, const uint8_t *bytes,
+                              size_t length, enum label_id failure, uint32_t report_base,
+                              int record_progress) {
+    size_t i;
+    if ((length & 1u) != 0u || bytes == NULL ||
+        !emit_ppu_write(e, 0x2115u, 0x80u) ||
+        !emit_ppu_write(e, 0x2116u, (uint8_t)(word_address & 0xffu)) ||
+        !emit_ppu_write(e, 0x2117u, (uint8_t)(word_address >> 8))) return 0;
+    for (i = 0u; i < length; i += 2u) {
+        if ((record_progress != 0 && !emit_report_byte(e, report_base, DMA_REPORT_OFFSET + 7u,
+                                                        (uint8_t)(i + 1u))) ||
+            !lda_abs(e, 0x2139u) || !emit8(e, 0xc9u) || !emit8(e, bytes[i]) ||
+            !emit_fail_if_not_equal(e, failure) || !lda_abs(e, 0x213au) ||
+            !emit8(e, 0xc9u) || !emit8(e, bytes[i + 1u]) || !emit_fail_if_not_equal(e, failure) ||
+            (record_progress != 0 && !emit_report_byte(e, report_base, DMA_REPORT_OFFSET + 7u,
+                                                        (uint8_t)(i + 2u)))) return 0;
+    }
+    return 1;
+}
+
+static int emit_s0_video(struct emitter *e, const struct spec *s, const char glyphs[4][8][9],
+                         uint8_t palette_group, uint16_t color, int validate_count) {
     uint8_t tiles[64];
-    uint8_t map[8];
+    uint8_t oracle[16];
+    uint8_t map[10];
+    uint16_t palette_source = (uint16_t)(s->dma_tile_source + sizeof tiles);
+    uint16_t report_count;
+    uint32_t report_base = s->report_base;
     size_t tile;
     size_t row;
     size_t column;
@@ -294,12 +395,52 @@ static int emit_s0_video(struct emitter *e, const char glyphs[4][8][9], uint8_t 
             tiles[tile * 16u + row * 2u + 1u] = 0u;
         }
     }
+    for (row = 0u; row < 8u; row++) {
+        uint8_t bits = 0u;
+        for (column = 0u; column < 8u; column++) {
+            if (S0_CPU_ORACLE_GLYPH[row][column] == '1') bits |= (uint8_t)(0x80u >> column);
+            else if (S0_CPU_ORACLE_GLYPH[row][column] != '0') return 0;
+        }
+        oracle[row * 2u] = bits;
+        oracle[row * 2u + 1u] = 0u;
+    }
+    map[8] = 5u;
+    map[9] = (uint8_t)(palette_group << 2);
+    for (tile = 0u; tile < 4u; tile++) {
+        map[tile * 2u] = (uint8_t)(tile + 1u);
+        map[tile * 2u + 1u] = (uint8_t)(palette_group << 2);
+    }
+    report_count = (uint16_t)(validate_count != 0 ? s->dma_expected_tile_bytes : s->dma_tile_bytes);
     if (!emit_ppu_write(e, 0x2100u, 0x80u) || /* forced blank while guest uploads */
         !emit_ppu_write(e, 0x2105u, 0x00u) || /* mode 0 */
         !emit_ppu_write(e, 0x2107u, 0x04u) || /* BG1 map at VRAM word $0400 */
         !emit_ppu_write(e, 0x210Bu, 0x00u) || /* BG1 tiles at VRAM byte $0000 */
-        !emit_cgram_word(e, (uint8_t)(palette_group * 4u + 1u), color) ||
-        !emit_vram_upload(e, 8u, tiles, sizeof tiles) || /* tile indices 1..4 */
+        !emit_wram_byte(e, palette_source, (uint8_t)(color & 0xffu)) ||
+        !emit_wram_byte(e, (uint16_t)(palette_source + 1u), (uint8_t)(color >> 8)) ||
+        !emit_ppu_write(e, 0x2121u, (uint8_t)(palette_group * 4u + 1u)) ||
+        !emit_dma_channel0(e, 0x00u, 0x22u, palette_source, REPORT_BANK, 2u)) return 0;
+
+    for (tile = 0u; tile < sizeof tiles; tile++) {
+        if (!emit_wram_byte(e, (uint16_t)(s->dma_tile_source + tile), tiles[tile])) return 0;
+    }
+    if (!emit_dma_transcript(e, report_base, DMA_REPORT_OFFSET, (uint16_t)s->dma_tile_source,
+                             (uint16_t)sizeof tiles, checksum16(tiles, sizeof tiles), 0u)) return 0;
+    if (!emit_ppu_write(e, 0x2115u, 0x80u) ||
+        !emit_ppu_write(e, 0x2116u, 8u) || !emit_ppu_write(e, 0x2117u, 0u) ||
+        !emit_dma_channel0(e, 0x01u, 0x18u, (uint16_t)s->dma_tile_source, REPORT_BANK,
+                           (uint16_t)s->dma_tile_bytes) ||
+        !emit_vram_readback(e, 8u, tiles, sizeof tiles, LABEL_FAIL, report_base, validate_count) ||
+        !emit_dma_transcript(e, report_base, DMA_REPORT_OFFSET, (uint16_t)s->dma_tile_source,
+                             (uint16_t)sizeof tiles, checksum16(tiles, sizeof tiles), 1u)) return 0;
+    if (validate_count != 0 && s->dma_tile_bytes != s->dma_expected_tile_bytes &&
+        !emit_jump_abs(e, LABEL_FAIL)) return 0;
+    if (!emit_compare_u16(e, report_base + DMA_REPORT_OFFSET, (uint16_t)s->dma_tile_source, LABEL_FAIL) ||
+        !emit_compare_u16(e, report_base + DMA_REPORT_OFFSET + 2u, report_count, LABEL_FAIL) ||
+        !emit_compare_u16(e, report_base + DMA_REPORT_OFFSET + 4u, checksum16(tiles, sizeof tiles), LABEL_FAIL) ||
+        !emit_compare_byte(e, report_base + DMA_REPORT_OFFSET + 6u, 1u, LABEL_FAIL) ||
+        !emit_report_byte(e, report_base, s->report_ppu_result_offset, 1u)) return 0;
+
+    if (!emit_vram_upload(e, 40u, oracle, sizeof oracle) || /* CPU-written C glyph oracle */
         !emit_vram_upload(e, 0x0400u, map, sizeof map) ||
         !emit_ppu_write(e, 0x212Cu, 0x01u) || /* BG1 on main screen */
         !emit_ppu_write(e, 0x2100u, 0x0Fu)) return 0; /* brightness 15, display enabled */
@@ -380,10 +521,11 @@ static int emit_interrupt_handlers(uint8_t *image, const struct spec *s) {
 
     /* Read-to-ack the mapped flags. NMI establishes sequence 1; IRQ increments
        it to 2 only when NMI ran first. */
-    if (!lda_abs(&nmi, 0x4210u) || !inc_abs(&nmi, nmi_count) ||
-        !lda_imm8(&nmi, 1u) || !sta_abs(&nmi, event_flags) || !emit8(&nmi, 0x40u)) return 0;
-    if (!lda_abs(&irq, 0x4211u) || !inc_abs(&irq, irq_count) ||
-        !inc_abs(&irq, event_flags) || !emit8(&irq, 0x40u)) return 0;
+    if (!emit8(&nmi, 0x48u) || !lda_abs(&nmi, 0x4210u) || !inc_abs(&nmi, nmi_count) ||
+        !lda_imm8(&nmi, 1u) || !sta_abs(&nmi, event_flags) || !emit8(&nmi, 0x68u) ||
+        !emit8(&nmi, 0x40u)) return 0;
+    if (!emit8(&irq, 0x48u) || !lda_abs(&irq, 0x4211u) || !inc_abs(&irq, irq_count) ||
+        !inc_abs(&irq, event_flags) || !emit8(&irq, 0x68u) || !emit8(&irq, 0x40u)) return 0;
     if (nmi.pc > IRQ_HANDLER_OFFSET) {
         fail("NMI handler overlaps the IRQ vector body");
         return 0;
@@ -393,6 +535,25 @@ static int emit_interrupt_handlers(uint8_t *image, const struct spec *s) {
         return 0;
     }
     return 1;
+}
+
+static int emit_event_dma(struct emitter *e, const struct spec *s) {
+    uint32_t report_base = s->report_base;
+    uint32_t offset = DMA_REPORT_OFFSET + 8u;
+    uint16_t model_clocks = (uint16_t)(s->dma_event_bytes * 8u);
+    if (!emit_wram_byte(e, 0x02ffu, 1u) ||
+        !emit_dma_transcript(e, report_base, offset, 0x02ffu,
+                             (uint16_t)s->dma_event_bytes, model_clocks, 0u) ||
+        !emit_ppu_write(e, 0x2121u, 1u) ||
+        !emit_dma_channel0(e, 0x40u, 0x21u, 0x02ffu, REPORT_BANK,
+                           (uint16_t)s->dma_event_bytes) ||
+        !emit_report_byte(e, report_base, offset + 6u, 1u)) return 0;
+    if (s->dma_event_bytes != s->dma_expected_event_bytes && !emit_jump_abs(e, LABEL_FAIL)) return 0;
+    return emit_compare_u16(e, report_base + offset, 0x02ffu, LABEL_FAIL) &&
+           emit_compare_u16(e, report_base + offset + 2u, (uint16_t)s->dma_expected_event_bytes, LABEL_FAIL) &&
+           emit_compare_u16(e, report_base + offset + 4u,
+                            (uint16_t)(s->dma_expected_event_bytes * 8u), LABEL_FAIL) &&
+           emit_compare_byte(e, report_base + offset + 6u, 1u, LABEL_FAIL);
 }
 
 static int emit_guest(uint8_t *image, const struct spec *s, uint8_t expected) {
@@ -418,7 +579,9 @@ static int emit_guest(uint8_t *image, const struct spec *s, uint8_t expected) {
         !lda_imm8(&e, 224u) || !sta_abs(&e, 0x4209u) ||
         !lda_imm8(&e, 0u) || !sta_abs(&e, 0x420au) ||
         !lda_imm8(&e, 0x90u) || !sta_abs(&e, 0x4200u) ||
-        !emit8(&e, 0x58u) || !emit8(&e, 0xa2u) || !emit8(&e, 6u) ||
+        !emit8(&e, 0x58u)) return 0;
+    if (!emit_event_dma(&e, s)) return 0;
+    if (!emit8(&e, 0xa2u) || !emit8(&e, 6u) ||
         !bind_label(&e, LABEL_WAIT_OUTER) || !emit8(&e, 0xa0u) || !emit8(&e, 0xffu) ||
         !bind_label(&e, LABEL_WAIT_INNER) || !lda_abs(&e, 0x4212u) ||
         !emit_branch(&e, 0x30u, LABEL_VBLANK) || !emit8(&e, 0x88u) ||
@@ -452,9 +615,9 @@ static int emit_guest(uint8_t *image, const struct spec *s, uint8_t expected) {
         !lda_imm8(&e, (uint8_t)((s->report_fail_verdict >> 8) & 0xffu)) ||
         !sta_long(&e, base + s->report_verdict_offset + 1u) ||
         !emit_jump_abs(&e, LABEL_FAIL_VIDEO) || !bind_label(&e, LABEL_PASS_VIDEO) ||
-        !emit_s0_video(&e, S0_PASS_GLYPHS, 1u, 0x03e0u) ||
+        !emit_s0_video(&e, s, S0_PASS_GLYPHS, 1u, 0x03e0u, 1) ||
         !emit_jump_abs(&e, LABEL_VIDEO_HALT) || !bind_label(&e, LABEL_FAIL_VIDEO) ||
-        !emit_s0_video(&e, S0_FAIL_GLYPHS, 2u, 0x001fu) ||
+        !emit_s0_video(&e, s, S0_FAIL_GLYPHS, 2u, 0x001fu, 0) ||
         !bind_label(&e, LABEL_VIDEO_HALT) || !emit_branch(&e, 0x80u, LABEL_VIDEO_HALT) ||
         !resolve_branches(&e)) return 0;
     if (e.pc >= NMI_HANDLER_OFFSET) {

@@ -165,6 +165,56 @@ establish consistency within this deterministic model; the line-224 choice,
 four-clock H compare step, tie priority, and late-enable behavior have no
 independent hardware trace here. They do not qualify SNES hardware accuracy.
 
+### Phase 3 basic general DMA (plan 03-10)
+
+A write to `$420B` records a pending request at the ordinary device effect
+time, `t_eff = start + cost`. The scheduler begins it at the next safe
+instruction boundary, with channel 0 as the highest priority. `$43x0-$43xA`
+provide the eight basic channels; the implementation covers transfer modes
+0-7, A-to-B/B-to-A direction, fixed/increment/decrement A addressing, and the
+zero-count value of 65,536 bytes. HDMA, refresh fidelity, and unverified chip
+edges remain out of scope.
+
+Each DMA byte consists of one four-clock A-bus access and one four-clock
+B-bus access through the common bus boundary. The DMA initiator owns those
+records and does not recurse through the CPU hold/injector path. The CPU gets
+one eight-clock wait charge per byte, plus any initial alignment gap. This
+prevents double charging while keeping each side's accesses, masks, latches,
+timestamps, and trace entries visible. `s0.dma-boundary` verifies that a
+request at the supported `2^62` target is accepted and that a request beyond
+it is refused before a transfer unit changes WRAM/VRAM, addresses, counts,
+traces, or stall totals (apart from the sticky fault). A second coherent
+near-`UINT64_MAX` case rejects the first byte before either half-access.
+
+The scheduler preflights the whole selected transfer's time and accounting
+before activation. Service remains byte-atomic and yields at a target or
+completed frame, with the channel, pattern, and remaining count serialized for
+resume. `s0.dma-transfer` checks the original guest bytes and modes;
+`s0.dma-stall` checks CPU hold, resume, trace/cost accounting, and enabled
+NMI/IRQ latches while the CPU is held. The source-built S0 guest adds a
+6,144-byte fixed-source transfer before its first V-Blank, then uploads its
+tile bytes and palette through DMA. Its guest-owned transcript at
+`$7E:1F10-$7E:1F1E` records source, count, additive checksum, modeled byte
+clocks, and completion; the guest validates the transcript and reads back
+every uploaded VRAM tile byte before setting `ppu_tile_result` bit 0. The
+public input fields retain their existing zero/unused meaning. A separate
+CPU-written `C` tile and independent copied-pixel checks remain as an upload
+oracle.
+
+For the fixed `poweron-v1` seed used by the guest proof, line 224 is scheduled
+at master clock 46,969 from `phase0=258,567`. The long transfer starts at
+3,056 and ends at 52,208 in the observed run. NMI and IRQ status are both
+latched during DMA; the scheduled event is observed after the whole byte at
+46,976 while the CPU PC remains held. The public replay then checks one NMI,
+one IRQ, NMI-first order, completion, and the raw pixels. These timestamps and
+orders describe this candidate model and do not qualify hardware timing.
+
+The original guest's interrupt handlers preserve A around status reads and
+report writes. The first DMA integration run exposed why: when an interrupt
+arrived between `LDA #1` and a report store, the handler's unpreserved A
+replaced the completion marker. `PHA`/`PLA` around each handler makes the
+completion record stable across the interrupt boundary.
+
 The candidate's assumed SMP/master and DSP/SMP ratios and the rational silent
 sample accumulator are recorded with units, epoch and hand calculations in the
 timing decision. The BRR source-data sample rate cited there is not treated as
