@@ -74,6 +74,27 @@ the profile file. Initial-target wording or a missing record cannot satisfy it.
 These modes are distinct from the default required check because their evidence and
 authority prerequisites arrive later in Phase 3.
 
+The required `s0-source` row runs `/bin/bash checks/s0-source.sh` with a 60-second
+timeout and `/bin/bash checks/s0-source.sh --control`, which must fail with
+`s0.source`. It builds the original guest images twice under
+`$CHECK_OUT/fixtures/s0-source/run-a` and `run-b`, verifies byte identity and
+independently parses the LoROM header, vectors, checksum and guest PASS/FAIL writes.
+It also binds each generated output to its exact fixture-ledger id, path and hash,
+rejects unknown ids and mismatched paths, and exercises a separate wrong-row/hash
+control for every generated variant. The control plants output-byte drift and must
+report `s0.source`.
+
+Generated images remain under `CHECK_OUT`; they are not committed. The readable
+original is `fixtures/s0/diag-s0.spec`, the C17 emitter is `tools/gen-s0.c`, and
+`scripts/gen-s0.sh` compiles it with the existing `clang` using
+`-std=c17 -O2 -Wall -Wextra -Werror -pedantic`. The measured build reports
+`Apple clang version 21.0.0 (clang-2100.1.1.101)`; the generated-image ledger
+records `apple-clang-2100.1.1.101` plus source and build-command hashes. When the
+spec, emitter, build command or a generated variant changes, refresh the source
+and generated rows in `fixtures/LEDGER.tsv` together and regenerate the recorded
+hashes. This check neither installs nor removes a toolchain; the existing
+repo-local `.toolchain/` is left untouched.
+
 ## Exit codes
 
 | Code | Meaning |
