@@ -3244,6 +3244,67 @@ static void case_s0_ppu_bounds(void) {
   free(image);
 }
 
+static void s0_ppu_set_vram_addr(xkq_core_sys *s, uint32_t word) {
+  xkq_core_bus_write(s, 0x002116u, word & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002117u, (word >> 8) & 0x7Fu, XKQ_PIN_VDA | XKQ_PIN_WR);
+}
+
+static void case_s0_ppu_increments(void) {
+  static const uint8_t selectors[4] = {0u, 1u, 2u, 3u};
+  static const uint32_t starts[4] = {0x0100u, 0x0200u, 0x0300u, 0x0400u};
+  static const uint32_t steps[4] = {1u, 32u, 128u, 128u};
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint32_t i;
+  uint32_t pack;
+  s->halt = XKQ_HALT_STP;
+
+  /* Seed each independently derived target word with unit increments, then test VMAIN's selector. */
+  xkq_core_bus_write(s, 0x002115u, 0x00u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  for (i = 0u; i < 4u; i++) {
+    uint32_t next = (starts[i] + steps[i]) & 0x7FFFu;
+    xkq_core_bus_write(s, 0x002115u, 0x00u, XKQ_PIN_VDA | XKQ_PIN_WR);
+    s0_ppu_set_vram_addr(s, starts[i]);
+    xkq_core_bus_write(s, 0x002118u, 0x40u + i, XKQ_PIN_VDA | XKQ_PIN_WR);
+    s0_ppu_set_vram_addr(s, next);
+    xkq_core_bus_write(s, 0x002118u, 0x80u + i, XKQ_PIN_VDA | XKQ_PIN_WR);
+
+    xkq_core_bus_write(s, 0x002115u, selectors[i], XKQ_PIN_VDA | XKQ_PIN_WR);
+    s0_ppu_set_vram_addr(s, starts[i]);
+    pack = rd(s, 0x002139u, XKQ_PIN_VDA);
+    if (XKQ_BUS_DRIVEN(pack) != 0xFFu || XKQ_BUS_BYTE(pack) != 0x40u + i)
+      case_failf("VMAIN selector %u first low-port read expected %02x, got driven=%02x byte=%02x",
+                 (unsigned)selectors[i], (unsigned)(0x40u + i), (unsigned)XKQ_BUS_DRIVEN(pack),
+                 (unsigned)XKQ_BUS_BYTE(pack));
+    pack = rd(s, 0x002139u, XKQ_PIN_VDA);
+    if (XKQ_BUS_DRIVEN(pack) != 0xFFu || XKQ_BUS_BYTE(pack) != 0x80u + i)
+      case_failf("VMAIN selector %u expected next word %04x after %u, got driven=%02x byte=%02x",
+                 (unsigned)selectors[i], (unsigned)next, (unsigned)steps[i], (unsigned)XKQ_BUS_DRIVEN(pack),
+                 (unsigned)XKQ_BUS_BYTE(pack));
+  }
+
+  /* Remapping selectors are outside this path: data reads are open bus and writes do not alter VRAM. */
+  xkq_core_bus_write(s, 0x002115u, 0x00u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s0_ppu_set_vram_addr(s, 0x0500u);
+  xkq_core_bus_write(s, 0x002118u, 0x5Au, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002115u, 0x04u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s0_ppu_set_vram_addr(s, 0x0500u);
+  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0xA6u);
+  xkq_core_bus_write(s, 0x002118u, 0xEEu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  pack = xkq_core_bus_peek(s, 0x002139u);
+  CHECK(XKQ_BUS_DRIVEN(pack) == 0u && XKQ_BUS_BYTE(pack) == 0xA6u);
+  pack = rd(s, 0x002139u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_DRIVEN(pack) == 0u && XKQ_BUS_BYTE(pack) == 0xA6u);
+  xkq_core_bus_write(s, 0x002115u, 0x00u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s0_ppu_set_vram_addr(s, 0x0500u);
+  pack = rd(s, 0x002139u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_DRIVEN(pack) == 0xFFu && XKQ_BUS_BYTE(pack) == 0x5Au);
+  free(snes);
+  free(image);
+}
+
 static void case_s0_status_peek(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   uint8_t *image;
@@ -3729,6 +3790,7 @@ static const case_entry g_cases[] = {
     {"s0.status-peek", case_s0_status_peek},
     {"s0.ppu-glyph", case_s0_ppu_glyph},
     {"s0.ppu-bounds", case_s0_ppu_bounds},
+    {"s0.ppu-increments", case_s0_ppu_increments},
 };
 
 static int run_case(const char *name) {
