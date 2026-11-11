@@ -2798,6 +2798,7 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
   if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
   s = &snes->state;
   CHECK(s->snes_enabled == 1u && snes->rom.bytes == image && snes->rom.byte_count == image_bytes);
+  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0A52u, 0u) == XKQ_SNES_INPUT_OK);
   if (expected_verdict == 0x600Du) {
     const uint64_t line_clocks = 1364u;
     const uint64_t field_clocks = 1364u * 262u;
@@ -2972,6 +2973,8 @@ static void case_s0_view_state(void) {
   refusal = xkq_core_snes_power_on(b, 0x0123456789ABCDEFULL, copy, image_bytes);
   if (refusal != (const char *)0) case_failf("second view refused: %s", refusal);
   CHECK(a->rom.bytes == image && b->rom.bytes == copy && a->rom.bytes != b->rom.bytes);
+  CHECK(xkq_core_snes_queue_input(&a->state, 0u, 0x0A52u, 0u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&b->state, 0u, 0x0A52u, 0u) == XKQ_SNES_INPUT_OK);
   memset(a_state, 0x5Cu, XKQ_SNES_STATE_BYTES);
   CHECK(xkq_core_sys_write_state(&a->state, a_state, XKQ_SNES_STATE_BYTES - 1u) == 0u);
   CHECK(xkq_core_sys_write_state(&a->state, a_state, XKQ_SYS_STATE_BYTES) == 0u);

@@ -132,11 +132,15 @@
 #   case observes V-Blank while that DMA holds the CPU, then advances to the 90000-clock request (PASS actual 90012, FAIL 90016) to
 #   inspect the arithmetic report; the view-state case uses the same request and also requires both DMA completion bits.
 #   Under bus-double-charge, both the guest FAIL report and the view-state reports, including completion bits, are present
-#   by that checkpoint. `s0.guest-pass` remains a detector because it then checks the independently derived frame-wrap
-#   timing. The two removed cases were observed in the full mutant row after the fresh 130-case unmutated baseline passed;
-#   the other thirteen mutant case sets matched unchanged.
+#   by that checkpoint. The two removed cases were observed in the full mutant row after the fresh 130-case unmutated
+#   baseline passed; the other thirteen mutant case sets matched unchanged.
+# Plan 03-11 re-derivation: the generated guest now requires an explicit host pad event. The fresh baseline showed the
+#   `s0_expect_guest` and `s0.view-state` callers had relied on implicit neutral input, so both now queue the fixture's
+#   asymmetric `0x0A52` state at time 0. With those correct guest preconditions, a fresh 14-mutant run changes the
+#   bus-double-charge detector from `s0.guest-pass` to `s0.view-state`; the guest pass path still reaches its report but
+#   no longer exposes the doubled read charge at its independent frame checkpoint. The other thirteen declared sets match.
 id	file	old	new	expect
-bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,s0.frame-guest-modes,s0.guest-pass,s0.status-peek,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt
+bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,s0.frame-guest-modes,s0.status-peek,s0.view-state,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect,bus.stall-width,sched.stall-a,sched.stall-b,sched.inject-mid-instruction,sched.hold-during-wai
 bus-alias-ppu1-cpu	c/core/bus.inc	  if (src == XKQ_SRC_PPU1) return s->latch_ppu1 & 0xFFu;	  if (src == XKQ_SRC_PPU1) return s->latch_cpu & 0xFFu;	core=bus.merge
 bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.cpu-open-bus-lda,bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table,cpu.hand-reset-reads-not-writes,cpu.hand-reset-registers,s0.view-state
