@@ -176,7 +176,7 @@ Plans:
   - Optional, not required: gilyon `cputest` (MIT) as extra evidence needs per-fixture approval and a `font.bin` provenance check. MAC-06 does not depend on it.
 **Hypotheses decided in this phase by diagnostic** (autonomous, recorded as decisions): frame boundary (C3: V wrap vs vblank start), SMP/DSP ratio value for the profile, power-on phase, and the per-frame input expansion rule (C4).
 **Research flags**: auto-poll start vs CPU power-on phase; frame boundary; SMP/DSP ratio evidence; manual vs auto-read diagnostic.
-**Plans**: 7/15 plans executed (sequential waves; concrete G4 checkpoint last)
+**Plans**: 8/15 plans executed (sequential waves; concrete G4 checkpoint last)
 
 Plans:
 **Wave 1**
@@ -201,7 +201,7 @@ Plans:
 - [x] 03-07-PLAN.md — Guest-independent frame timeline, actual metadata and C3
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 03-08-PLAN.md — Guest vblank/NMI/IRQ and explicit event ordering
+- [x] 03-08-PLAN.md — Guest vblank/NMI/IRQ and explicit event ordering
 
 **Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 03-09-PLAN.md — Guest-programmed raw PPU PASS/FAIL glyphs
@@ -339,7 +339,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 |-------|----------------|--------|-----------|
 | 1. Executable Foundations and Language Tracer | 17/17 | Complete    | 2026-11-09 |
 | 2. 65C816 CPU and Bus Contract | 16/16 | Complete    | 2026-11-10 |
-| 3. S0 Vertical Slice | 7/15 | In Progress | - |
+| 3. S0 Vertical Slice | 8/15 | In Progress | - |
 | 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
 | 5. libfuturo Adapter Proof and Milestone Close | 0/TBD | Not started | - |
 | 6. First Playable Scenario | 0/TBD | Not started | - |

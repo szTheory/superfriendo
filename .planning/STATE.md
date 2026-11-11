@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: S0 Vertical Slice
-current_plan: 8
+current_plan: 9
 status: executing
-stopped_at: Completed 03-07-PLAN.md
-last_updated: "2026-11-11T09:50:57.675Z"
+stopped_at: Completed 03-08-PLAN.md
+last_updated: "2026-11-11T11:22:41.599Z"
 last_activity: 2026-11-10
 last_activity_desc: Phase 03 execution started
-state_head: 9b6025bfff597e0e065a4f0bb0cef59208e6b0b9
+state_head: 9651eb4e4642d624e923152c8a00c0942cf71929
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 48
-  completed_plans: 40
+  completed_plans: 41
   percent: 29
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 03 (S0 Vertical Slice) — EXECUTING
-Current Plan: 8
+Current Plan: 9
 Total Plans in Phase: 15
 Status: Ready to execute
 Last activity: 2026-11-10 — Phase 03 execution started
@@ -72,6 +72,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P05 | 39min | 2 tasks | 12 files |
 | Phase 03 P06 | 63min | 2 tasks | 17 files |
 | Phase 03 P07 | 40m | 2 tasks | 14 files |
+| Phase 03 P08 | 65min | 2 tasks | 18 files |
 
 ## Accumulated Context
 
@@ -115,6 +116,10 @@ Recent decisions affecting current work:
 - [Phase 03]: The first frame interval is the remaining poweron-v1 phase to wrap; later intervals use actual event timestamps.
 - [Phase 03]: Advance progress may include instruction overshoot, while video metadata keeps the exact frame boundary duration.
 - [Phase 03]: Black forced-blank pixels, non-interlaced field and NTSC region remain candidate-only pending later rendering and G4 evidence.
+- [Phase 03]: For the S0 candidate, V-Blank starts at line 224 and horizontal compare uses HTIME*4; these remain model assumptions pending hardware qualification.
+- [Phase 03]: For a same-time candidate interrupt tie, the scheduler delivers NMI before IRQ; the original guest verifies the handler sequence.
+- [Phase 03]: Late enabling does not synthesize an interrupt edge in either the pending/unread or already-acknowledged status state, including repeated enable writes; this remains a model expectation.
+- [Phase 03]: After fixture, program-semantics or runtime changes, pass the fresh unmutated suite and unchanged none control before recalculating mutant expectations; count only assertion-attributed deltas.
 
 ### Pending Todos
 
@@ -155,6 +160,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-11T09:50:57.541Z
-Stopped at: Completed 03-07-PLAN.md
+Last session: 2026-11-11T11:22:41.321Z
+Stopped at: Completed 03-08-PLAN.md
 Resume file: None
