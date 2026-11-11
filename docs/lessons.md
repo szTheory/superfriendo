@@ -63,3 +63,18 @@ an oracle to an unverified formatting assumption. Keep the independent byte orac
 Read-only diagnosis does not renew a test attempt. Commit independently validated
 fixes separately and save the unresolved proposal without leaving unvalidated
 source edits active; preserve the owner's stop and unused full-run allowances.
+
+## An advisory readiness rule must not become a permanent workflow gate
+
+2026-11-10, Phase 2 closeout: the formal budget defines idle by load1 below half
+the CPU count. An agent-added quarter-CPU threshold and blanket ban on observing
+other build processes caused repeated handoffs without spending the still-authorized
+measurement. That additional heuristic was not the budget contract. Reassess such
+heuristics before asking the owner to coordinate routine execution.
+
+Use the formal classification together with actual spare CPU measurements to choose
+a suitable natural window, record conditions and retain the original time ceiling.
+An observed process name does not by itself measure host contention. Existing build
+parallelism can be selected explicitly within the approved cap; independently running
+identity legs must retain their serial overrides. None of this renews a consumed
+attempt, weakens a control, changes an explicit owner stop or permits fabricated load.

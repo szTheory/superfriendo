@@ -2,6 +2,16 @@
 
 **Status:** The authorized scheduled refresh passed. No quiet window appeared during the bounded 15-minute observation, so the idle-budget attempt remains unused. The final clean-tree gate is pending; do not count Plan 02-11 as complete or advance Phase 2.
 
+## Current reassessment and continuation
+
+Owner request: `okay whats next can u unblock us and continue? idk if u need to takea step back reconsider approach or whate`.
+
+The agent-added quarter-CPU load threshold (4.5) and blanket exclusion of unrelated build processes were readiness suggestions, not the formal budget definition. They prevented progress while leaving the authorized idle attempt unused. The actual table classifies idle as load1 below half the CPU count (9 on this host). A fresh two-sample CPU snapshot showed 54.4%/56.91% idle even with load1 11.87, so default load alone does not describe spare capacity. Formal classification must still be met; the ceilings remain 150s idle/240s loaded.
+
+Continue within the existing unused authorization after three resource observations, 15 seconds apart, meet the formal idle cutoff and show at least 60% CPU idle. Inspect attributable work without stopping unrelated jobs. A background process name alone is not a reason to reject a resource-suitable window. Use `CMAKE_BUILD_PARALLEL_LEVEL=4` for the lane's normal builds; independent identity legs already override this to 1 each, and mutation workers retain their existing maximum of four. No check/control, timeout, ceiling, CPU semantics or scheduled evidence is changed. The required lane remains sequential.
+
+Run the one existing idle measurement with automatic budget classification, recording actual conditions before/after. It must actually classify idle and finish within 150s with all checks/controls passing. A new failure or loaded-classified result does not authorize a retry or Phase 2 advancement. On success, commit the evidence, then run the already-authorized final clean-tree gate once. Do not rerun the scheduled refresh. The agent acts next; no additional approval is required for this continuation.
+
 **Current continuation outcome:** The authorized hash-only retry passed, including both hash implementations and all trailing-newline fixtures. All four review fixes have focused evidence; the earlier 110-case sanitized core result remains valid because the retry changed only hash source/tests. The scheduled refresh also passed on a clean tree. The host did not become quiet enough within the 15-minute observation window, so the idle-budget attempt was not started and remains unused (not failed). The final clean-tree gate was not run. Phase 2 remains at 15/16. Earlier failure/stop sections below are historical. Detailed evidence is in `02-REVIEW-FIX.md`.
 
 ## Scheduled refresh outcome
