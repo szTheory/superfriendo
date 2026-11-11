@@ -88,7 +88,7 @@ coverage:
     rationale: "G4 requires an explicit owner decision and real implementation evidence; automated checks only verify that the record and gates are fail-closed."
 
 # Metrics
-duration: 18min
+duration: 27min
 completed: 2026-11-11
 status: complete
 ---
@@ -99,9 +99,9 @@ status: complete
 
 ## Performance
 
-- **Duration:** 18 min
+- **Duration:** 27 min
 - **Started:** 2026-11-11T04:27:37Z
-- **Completed:** 2026-11-11T04:45:44Z
+- **Completed:** 2026-11-11T04:55:00Z
 - **Tasks:** 2
 - **Files modified:** 8
 
