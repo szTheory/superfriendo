@@ -1,26 +1,40 @@
 # Phase 2 Plan 02-11 checkpoint
 
-**Status:** The authorized scheduled refresh passed. The idle-budget attempt remains authorized and unused while waiting for three successive observations with formal idle load1 below 9. The final clean-tree gate is authorized but pending a passing idle measurement; do not count Plan 02-11 as complete or advance Phase 2.
+**Status:** The authorized scheduled refresh and the single idle-budget measurement passed. The final required clean-tree gate is authorized and pending; do not count Plan 02-11 as complete or advance Phase 2 until it passes.
 
 ## Current reassessment and continuation
 
 Owner request: `okay whats next can u unblock us and continue? idk if u need to takea step back reconsider approach or whate`.
 
-The owner subsequently replaced the standing instructions, adding background-by-default automated apps/tests. This is recorded in `AGENTS.md`. Current shell checks already run headlessly without activation. It does not answer the pending runtime-policy choice or renew any attempt.
+The owner subsequently replaced the standing instructions, adding background-by-default automated apps/tests. This is recorded in `AGENTS.md`. Current shell checks already run headlessly without activation. The separate runtime-policy relaxation was not adopted and is no longer needed to unblock this plan: the original idle requirement has now passed. No policy change or extra attempt was authorized.
 
-A concrete proposed alternative is saved in `docs/decisions/phase2-runtime-gate-proposal.md`: use fresh required validation under the unchanged automatic 150/240-second ceilings, retain all controls, and defer the still-unproven idle qualification explicitly to a performance follow-up. This relaxes the Phase 2 exit criterion and is awaiting the owner's answer. The readiness sampler was stopped only to persist these instructions safely; no attempt marker or test run exists. Original idle/final authorization remains unused. No loaded-policy change is active by default.
+A concrete proposed alternative is saved in `docs/decisions/phase2-runtime-gate-proposal.md`. It would have relaxed the Phase 2 exit criterion by deferring idle qualification while retaining all checks and the automatic 150/240-second ceilings. The owner did not answer that proposal; the original idle gate passed, so the proposal was not adopted and is not needed. No loaded-policy change was applied.
 
 The agent-added quarter-CPU load threshold (4.5) and blanket exclusion of unrelated build processes were readiness suggestions, not the formal budget definition. They prevented progress while leaving the authorized idle attempt unused. The actual table classifies idle as load1 below half the CPU count (9 on this host). A fresh two-sample CPU snapshot showed 54.4%/56.91% idle even with load1 11.87, so default load alone does not describe spare capacity. Formal classification must still be met; the ceilings remain 150s idle/240s loaded.
 
-Continue within the existing unused authorization after three successive resource observations, 15 seconds apart, meet the formal idle cutoff: uptime load1 below half the CPU count (9 on this 18-CPU host). Record the second CPU snapshot from `top -l 2 -s 1 -n 0` as resource context, not as another pass threshold; adding an agent-chosen CPU-idle percentage would create a new gate. The lane itself must automatically classify the actual run as idle. Inspect attributable work without stopping unrelated jobs; a background process name alone is not a reason to reject a resource-suitable window. Use `CMAKE_BUILD_PARALLEL_LEVEL=4` for the lane's normal builds; independent identity legs already override this to 1 each, and mutation workers retain their existing maximum of four. No check/control, timeout, ceiling, CPU semantics or scheduled evidence is changed. The required lane remains sequential.
+The readiness rule was three successive observations, 15 seconds apart, with formal idle load1 below half the CPU count (9 on this 18-CPU host). CPU snapshots and process listings were recorded as context only; no unrelated work was stopped. The single required lane used `CMAKE_BUILD_PARALLEL_LEVEL=4`, retained its serial identity legs and four-worker mutation cap, and automatically classified the actual run as idle. No check/control, timeout, ceiling, CPU semantics or scheduled evidence changed.
 
-Run the one existing idle measurement with automatic budget classification, recording actual conditions before/after. It must actually classify idle and finish within 150s with all checks/controls passing. A new failure or loaded-classified result does not authorize a retry or Phase 2 advancement. On success, commit the evidence, then run the already-authorized final clean-tree gate once. Do not rerun the scheduled refresh. The agent acts next; no additional approval is required for this continuation.
+The idle measurement passed and is recorded below. Commit its evidence and bookkeeping before running the already-authorized final clean-tree gate once. Do not rerun the scheduled refresh or idle lane. The final gate is the next action; no additional approval is required.
 
-**Current continuation outcome:** The authorized hash-only retry passed, including both hash implementations and all trailing-newline fixtures. All four review fixes have focused evidence; the earlier 110-case sanitized core result remains valid because the retry changed only hash source/tests. The scheduled refresh also passed on a clean tree. The first fresh formal-load samples have not produced three successive readings below 9, so the idle-budget attempt remains authorized and unused. CPU idle percentages are recorded as context only. The final clean-tree gate remains authorized after a passing idle measurement. Phase 2 remains at 15/16. Earlier failure/stop sections below are historical. Detailed evidence is in `02-REVIEW-FIX.md`.
+**Current continuation outcome:** The authorized hash-only retry passed for both hash implementations and all trailing-newline fixtures. All four review fixes have focused evidence, the earlier 110-case sanitized core result remains valid, and the scheduled refresh passed on a clean tree. The one authorized idle measurement also passed: 36 required rows and 36 controls, `real=127.01`, automatic `mode=idle`, and `verdict=ok` against the unchanged 150-second ceiling. The final required clean-tree gate is authorized but has not run. Phase 2 remains at 15/16 until that gate and plan closeout pass. Earlier failure/stop sections below are historical. Detailed review evidence is in `02-REVIEW-FIX.md`.
 
 ## Scheduled refresh outcome
 
 The single authorized refresh ran on the clean tree at pin `307c63f5673c8c6b861c52f71ddb89212a227480`. Run `20261110T233603Z-44472` passed all four rows and three controls. The full vector set reported `ran=5080400`; the wide sweep reported `sweep_runs=4097` (4,096 generated seeds plus the canonical baseline). Wall time was 664.90 seconds. The exact run, row output, counts and prior-run history are recorded in [02-SCHEDULED-EVIDENCE.md](02-SCHEDULED-EVIDENCE.md).
+
+## Final idle-budget measurement
+
+Readiness samples were taken about 15 seconds apart on 18 CPUs. The final three qualifying load1 readings were 8.64 at `2026-11-11T00:48:31Z`, 8.71 at `2026-11-11T00:48:47Z`, and 8.37 at `2026-11-11T00:49:03Z`. The second `top` snapshot at qualification showed 63.15% CPU idle; this was recorded as context, not used as a separate gate. Process attribution was captured, and no unrelated jobs were stopped. Full readiness and before/after context are in `/private/tmp/superfriendo-idle-readiness-formal-run-20261111T004744Z.log`.
+
+The single idle measurement started at `2026-11-11T00:49:05Z` from clean worktree state, source tree hash `66230c229f83e74f`, and uptime load1 8.37 on 18 CPUs. Command: `CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash scripts/lane-budget.sh --plan 02-11`.
+
+```text
+CHECK RESULT: PASS (36/36 required, 36 controls, lane=required) run=20261111T004905Z-49187
+BUDGET plan=02-11 real=127.01 load1=8.37 ncpu=18 mode=idle ceiling=150 verdict=ok
+SLOWEST: check-rights 16s, core-tests 13s, checker-selftest 11s, core-mutants 11s, identity-determinism 9s
+```
+
+Full console output is archived at `/private/tmp/superfriendo-02-11-idle-budget-20261111T004744Z.log`. The required lane passed all checks and controls under the original idle ceiling; the optional relaxed-gate proposal was not adopted or needed. The final required `--require-clean` gate has not yet run.
 
 ## Completed work
 
@@ -33,9 +47,9 @@ The single authorized refresh ran on the clean tree at pin `307c63f5673c8c6b861c
 
 The earlier observation ran from `2026-11-10T23:51:06Z` through `2026-11-11T00:06:16Z` with 18 CPUs. It applied the now-superseded agent suggestions of load1 below 4.5 and no unrelated build jobs. The 23 load1 samples ranged from 5.42 to 9.62. This observation did not run the lane and did not consume the authorized attempt. No unrelated job was stopped.
 
-The idle-budget attempt remains authorized and **UNUSED**. No lane-budget command ran and there is no idle measurement result. The final required `--require-clean` gate was not run. The current sampling record below uses the formal load threshold; do not rerun the scheduled refresh.
+At the time of this historical checkpoint, the idle-budget attempt remained authorized and unused and no lane-budget command had run. The later successful measurement is recorded above. The final required `--require-clean` gate is still pending; do not rerun the scheduled refresh.
 
-## Current formal-load observations
+## Earlier formal-load observations (historical)
 
 The formal idle threshold is load1 below 9. CPU idle is retained as context and is not a gate. Nine current observations have been recorded; only sample 1 met the load threshold, and sample 2 broke the sequence. No three successive observations qualified.
 

@@ -3,12 +3,12 @@ gsd_state_version: "1.0"
 current_phase: 02
 current_phase_name: 65C816 CPU and Bus Contract
 current_plan: 11
-status: Awaiting three successive formal idle-load observations; H8 idle-budget attempt remains unused; 15 of 16 plans complete
-stopped_at: Scheduled refresh passed; waiting for three successive formal load1<9 observations; idle attempt unused
-last_updated: "2026-11-11T00:33:01.036Z"
+status: H8 idle budget passed; final required clean-tree gate pending; 15 of 16 plans complete
+stopped_at: Idle budget passed at 127.01s with 36 checks and 36 controls; final required clean-tree gate is next
+last_updated: "2026-11-11T00:55:13.000Z"
 last_activity: 2026-11-10
-last_activity_desc: Scheduled refresh passed; formal idle readiness uses three successive load1<9 observations; idle attempt remains unused
-state_head: ecccbc1478ef790a37b34222b1aa9a9674cdf047
+last_activity_desc: The single formal-idle budget measurement passed at 127.01s; final required clean-tree gate pending
+state_head: c9ec2e80b526d3ccdbd347eed14218efafbc2159
 progress:
   total_phases: 7
   completed_phases: 1
@@ -123,10 +123,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 |----------|------|--------|-------------|-----------|
 | *(none)* | | | | |
 
-- Parent follow-up readiness observation also found no quiet window: eleven samples after new compiler/check activity, with the idle and final-gate attempts still authorized and UNUSED. All review fixes and scheduled evidence are committed. Owner coordinates/signals a naturally quiet window; agent resumes the already-authorized gates without another permission request.
+- Phase 02 Plan 02-11: the single authorized idle-budget measurement passed as run `20261111T004905Z-49187`: all 36 checks and 36 controls passed in 127.01s, automatically classified idle at load1 8.37 on 18 CPUs against the 150s ceiling. The full console and readiness context are recorded in `02-11-CHECKPOINT.md`; the optional relaxed-gate proposal was not adopted or needed. The final required clean-tree gate is authorized and pending; do not rerun the idle or scheduled lanes.
 
 ## Session Continuity
 
-Last session: 2026-11-11T00:33:00.821Z
-Stopped at: Scheduled refresh passed; waiting for three successive formal load1<9 observations; idle attempt unused
+Last session: 2026-11-11T00:55:13.000Z
+Stopped at: The Plan 02-11 idle budget passed; final required clean-tree gate is next
 Resume file: .planning/phases/02-65c816-cpu-and-bus-contract/02-11-CHECKPOINT.md
