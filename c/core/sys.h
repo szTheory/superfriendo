@@ -119,6 +119,7 @@
 #define XKQ_SNES_DMA_SERVICE_MAX_BYTES 65536u
 #define XKQ_SNES_INPUT_QUEUE_CAP 16u
 #define XKQ_SNES_PAD_BUTTON_MASK 0x0FFFu
+#define XKQ_SNES_AUDIO_STATE_BYTES ((5u * 8u) + (2u * 4u))
 #define XKQ_SNES_INPUT_OK 0
 #define XKQ_SNES_INPUT_BAD_ARG 1
 #define XKQ_SNES_INPUT_QUEUE_FULL 2
@@ -127,7 +128,7 @@
   (4u + (12u * 4u) + (6u * 8u) + XKQ_SNES_INPUT_STATE_BYTES + XKQ_SNES_FRAME_BYTES + \
    XKQ_SNES_PPU_REG_BYTES + XKQ_SNES_PPU_VRAM_BYTES + \
    XKQ_SNES_PPU_CGRAM_BYTES + (XKQ_SNES_DMA_CHANNELS * XKQ_SNES_DMA_REGS * 4u) + \
-   (XKQ_SNES_DMA_CHANNELS * 4u) + (6u * 4u) + (3u * 8u) + (5u * 8u) + (2u * 4u))
+   (XKQ_SNES_DMA_CHANNELS * 4u) + (6u * 4u) + (3u * 8u) + XKQ_SNES_AUDIO_STATE_BYTES)
 
 /* Bytes of the serialized CPU state (xkq_core_cpu_write_state): 14 little-endian u32 fields and 3 u64 fields. */
 #define XKQ_CPU_STATE_BYTES 80u

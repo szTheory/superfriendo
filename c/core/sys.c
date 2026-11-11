@@ -5,6 +5,9 @@
  */
 #include "sys.h"
 
+#define SNES_AUDIO_SAMPLE_NUMERATOR 4000ull
+#define SNES_AUDIO_SAMPLE_DENOMINATOR 2684659ull
+
 static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_t row);
 static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start, uint32_t cost);
 static void snes_after_access(xkq_core_sys *s);
@@ -19,6 +22,8 @@ static void snes_ppu_increment_vram(xkq_core_sys *s);
 static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data);
 static uint32_t snes_ppu_bg1_color(const xkq_core_sys *s, uint32_t x, uint32_t y);
 static void snes_render_frame(xkq_core_sys *s);
+static uint32_t snes_audio_project(const xkq_core_sys *s, uint64_t t, uint64_t *total_out, uint32_t *remainder_out);
+static uint32_t snes_audio_advance(xkq_core_sys *s, uint64_t t);
 static uint32_t snes_dma_preflight_unit(xkq_core_sys *s, uint64_t start_floor);
 static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t frame_before, uint32_t *yielded);
 
@@ -341,15 +346,54 @@ static uint32_t snes_next_frame_clock(const xkq_core_sys *s, uint64_t *out) {
   return 1u;
 }
 
+/* Project the cumulative candidate count without multiplying an unbounded clock by the rate. */
+static uint32_t snes_audio_project(const xkq_core_sys *s, uint64_t t, uint64_t *total_out,
+                                  uint32_t *remainder_out) {
+  uint64_t elapsed;
+  uint64_t whole;
+  uint64_t fraction;
+  uint64_t added;
+  uint64_t carry;
+  if (s->snes_audio_epoch > s->snes_audio_clock || s->snes_audio_clock > t ||
+      s->snes_audio_remainder >= SNES_AUDIO_SAMPLE_DENOMINATOR || s->snes_audio_reserved != 0u ||
+      s->snes_audio_frame_origin_total > s->snes_audio_samples_total) return 0u;
+  elapsed = t - s->snes_audio_clock;
+  whole = elapsed / SNES_AUDIO_SAMPLE_DENOMINATOR;
+  fraction = elapsed % SNES_AUDIO_SAMPLE_DENOMINATOR;
+  if (whole > UINT64_MAX / SNES_AUDIO_SAMPLE_NUMERATOR) return 0u;
+  added = whole * SNES_AUDIO_SAMPLE_NUMERATOR;
+  fraction = fraction * SNES_AUDIO_SAMPLE_NUMERATOR + s->snes_audio_remainder;
+  carry = fraction / SNES_AUDIO_SAMPLE_DENOMINATOR;
+  if (added > UINT64_MAX - carry) return 0u;
+  added += carry;
+  if (s->snes_audio_samples_total > UINT64_MAX - added) return 0u;
+  *total_out = s->snes_audio_samples_total + added;
+  *remainder_out = (uint32_t)(fraction % SNES_AUDIO_SAMPLE_DENOMINATOR);
+  return 1u;
+}
+
+static uint32_t snes_audio_advance(xkq_core_sys *s, uint64_t t) {
+  uint64_t total;
+  uint32_t remainder;
+  if (snes_audio_project(s, t, &total, &remainder) == 0u) return 0u;
+  s->snes_audio_clock = t;
+  s->snes_audio_samples_total = total;
+  s->snes_audio_remainder = remainder;
+  return 1u;
+}
+
 static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
   uint64_t next = s->snes_next_line_clock;
   uint64_t count;
   uint64_t advance;
   uint64_t wraps = 0u;
+  uint64_t audio_total;
+  uint32_t audio_remainder;
   uint32_t line = s->snes_line;
   uint32_t i;
   if (line >= XKQ_SNES_LINES_PER_FIELD || s->snes_horizontal >= XKQ_SNES_LINE_CLOCKS ||
       s->snes_vblank > 1u || s->snes_pending_frame > 1u || s->snes_event_cursor > t ||
+      snes_audio_project(s, t, &audio_total, &audio_remainder) == 0u ||
       s->snes_nmi_status > 1u || s->snes_irq_status > 1u || s->snes_ack_pending > 2u ||
       s->snes_h_timer > 0x1FFu || s->snes_v_timer > 0x1FFu ||
       s->snes_input_head >= XKQ_SNES_INPUT_QUEUE_CAP || s->snes_input_count > XKQ_SNES_INPUT_QUEUE_CAP ||
@@ -669,6 +713,12 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
     end_due = s->snes_auto_end_at != 0u && s->snes_auto_end_at == event_clock;
     line_due = s->snes_next_line_clock == event_clock;
 
+    /* Advance the sample phase at the real event timestamp before publishing frame deltas. */
+    if (snes_audio_advance(s, event_clock) == 0u) {
+      s->fault = XKQ_FAULT_TIME_RANGE;
+      return;
+    }
+
     /* C4 tie order: consume all timestamped inputs in insertion order before any capture or beam event. */
     while (input_due != 0u) {
       uint32_t head = s->snes_input_head;
@@ -711,6 +761,12 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
       }
       if (next_line == 0u) {
         /* Stable tie order at wrap: advance the line, clear V-Blank, then publish frame metadata. */
+        if (s->snes_audio_samples_total < s->snes_audio_frame_origin_total) {
+          s->fault = XKQ_FAULT_INVARIANT;
+          return;
+        }
+        s->snes_audio_frame_samples = s->snes_audio_samples_total - s->snes_audio_frame_origin_total;
+        s->snes_audio_frame_origin_total = s->snes_audio_samples_total;
         s->snes_vblank = 0u;
         s->snes_frame_id += 1u;
         s->snes_frame_time = event_clock - s->snes_last_frame_clock;
@@ -724,6 +780,10 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
   }
   {
     uint64_t timer_event = 0u;
+    if (snes_audio_advance(s, t) == 0u) {
+      s->fault = XKQ_FAULT_TIME_RANGE;
+      return;
+    }
     if (snes_timer_next(s, timer_cursor, &timer_event) != 0u && timer_event <= t) {
       s->snes_irq_status = 1u;
       if (s->irq_assert_at == ~(uint64_t)0u) xkq_core_sched_irq(s, timer_event);

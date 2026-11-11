@@ -3850,8 +3850,9 @@ static void case_s0_dma_stall(void) {
   for (uint32_t i = 1u; i < 8u; i++) CHECK(trace[i].stall == 0u);
   CHECK(s->wram[0x1F20u] == 0xD7u); /* the CPU reached the marker after DMA released the seam */
   CHECK(xkq_core_sys_write_state(s, serialized, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(serialized[XKQ_SNES_STATE_BYTES - 8u] == 4u);
-  for (uint32_t i = 1u; i < 8u; i++) CHECK(serialized[XKQ_SNES_STATE_BYTES - 8u + i] == 0u);
+  CHECK(serialized[XKQ_SNES_STATE_BYTES - XKQ_SNES_AUDIO_STATE_BYTES - 8u] == 4u);
+  for (uint32_t i = 1u; i < 8u; i++)
+    CHECK(serialized[XKQ_SNES_STATE_BYTES - XKQ_SNES_AUDIO_STATE_BYTES - 8u + i] == 0u);
   free(serialized);
   free(snes);
   free(image);
@@ -4214,6 +4215,9 @@ static void case_s0_pad_boundary(void) {
   free(image_b);
 }
 
+static uint64_t s0_audio_reference_total(uint64_t master_clock);
+static uint32_t s0_audio_reference_remainder(uint64_t master_clock);
+
 static void case_s0_frame_duration(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   const uint64_t field_clocks = (uint64_t)1364u * 262u; /* hand-derived candidate, independent of core fields */
@@ -4224,6 +4228,7 @@ static void case_s0_frame_duration(void) {
   uint64_t second = first + field_clocks;
   uint8_t *state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
   uint32_t i;
+  uint32_t audio_at;
   CHECK(state != NULL && first > 1000u);
   s->halt = XKQ_HALT_STP;
   CHECK(xkq_core_sys_run(s, first + 100u) == XKQ_RUN_TARGET);
@@ -4249,7 +4254,15 @@ static void case_s0_frame_duration(void) {
   CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 84u + XKQ_SNES_INPUT_STATE_BYTES) == first);
   CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 92u + XKQ_SNES_INPUT_STATE_BYTES) == 1u);
   for (i = XKQ_SYS_STATE_BYTES + 60u; i < XKQ_SYS_STATE_BYTES + 60u + XKQ_SNES_INPUT_STATE_BYTES; i++) CHECK(state[i] == 0u);
-  for (i = XKQ_SYS_STATE_BYTES + 100u + XKQ_SNES_INPUT_STATE_BYTES; i < XKQ_SNES_STATE_BYTES; i++) CHECK(state[i] == 0u);
+  audio_at = XKQ_SNES_STATE_BYTES - XKQ_SNES_AUDIO_STATE_BYTES;
+  for (i = XKQ_SYS_STATE_BYTES + 100u + XKQ_SNES_INPUT_STATE_BYTES; i < audio_at; i++) CHECK(state[i] == 0u);
+  CHECK(s0_state_u64(state, audio_at) == 0u);
+  CHECK(s0_state_u64(state, audio_at + 8u) == first);
+  CHECK(s0_state_u64(state, audio_at + 16u) == s0_audio_reference_total(first));
+  CHECK(s0_state_u64(state, audio_at + 24u) == s0_audio_reference_total(first));
+  CHECK(s0_state_u64(state, audio_at + 32u) == s0_audio_reference_total(first));
+  CHECK(s0_state_u32(state, audio_at + 40u) == s0_audio_reference_remainder(first));
+  CHECK(s0_state_u32(state, audio_at + 44u) == 0u);
   CHECK(xkq_core_sys_run(s, second + 100u) == XKQ_RUN_TARGET);
   CHECK(s->clock == second && s->snes_frame_id == 2u && s->snes_frame_time == field_clocks);
   CHECK(s->snes_frame_clock == second && s->snes_pending_frame == 1u);
@@ -4269,17 +4282,94 @@ static uint64_t s0_audio_reference_total(uint64_t master_clock) {
   return quotient * test_numerator + (remainder * test_numerator) / test_denominator;
 }
 
+static uint32_t s0_audio_reference_remainder(uint64_t master_clock) {
+  const uint64_t test_denominator = 2684659u;
+  const uint64_t test_numerator = 4000u;
+  return (uint32_t)(((master_clock % test_denominator) * test_numerator) % test_denominator);
+}
+
 static void case_s0_audio_count(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   const uint64_t endpoint = 50000u;
+  static const uint64_t chunks[] = {1u, 7u, 137u, 997u, 5000u, 23117u, 50000u};
   uint8_t *image;
   xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
   xkq_core_sys *s = &snes->state;
+  uint8_t *chunk_image;
+  xkq_core_snes *chunked = s0_new_program(seed, 0xDBu, 0u, 0u, &chunk_image);
+  xkq_core_sys *c = &chunked->state;
+  uint32_t i;
   s->halt = XKQ_HALT_STP;
   CHECK(xkq_core_sys_run(s, endpoint) == XKQ_RUN_TARGET);
   CHECK(s->clock == endpoint);
   CHECK(s->snes_audio_samples_total == s0_audio_reference_total(endpoint));
-  CHECK(s->snes_audio_clock == endpoint);
+  CHECK(s->snes_audio_remainder == s0_audio_reference_remainder(endpoint));
+  c->halt = XKQ_HALT_STP;
+  for (i = 0u; i < (uint32_t)(sizeof chunks / sizeof chunks[0]); i++) {
+    CHECK(xkq_core_sys_run(c, chunks[i]) == XKQ_RUN_TARGET);
+    CHECK(c->clock == chunks[i]);
+    CHECK(c->snes_audio_samples_total == s0_audio_reference_total(chunks[i]));
+    CHECK(c->snes_audio_remainder == s0_audio_reference_remainder(chunks[i]));
+  }
+  CHECK(c->snes_audio_samples_total == s->snes_audio_samples_total);
+  CHECK(c->snes_audio_remainder == s->snes_audio_remainder);
+  free(snes);
+  free(image);
+  free(chunked);
+  free(chunk_image);
+}
+
+static void case_s0_audio_phase(void) {
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  const uint64_t field_clocks = (uint64_t)1364u * 262u;
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint64_t first = field_clocks - s->phase0;
+  uint64_t second = first + field_clocks;
+  s->halt = XKQ_HALT_STP;
+  CHECK(s->phase0 != 0u && s->snes_audio_epoch == 0u);
+  CHECK(xkq_core_sys_run(s, first + 100u) == XKQ_RUN_TARGET);
+  CHECK(s->clock == first && s->snes_frame_id == 1u);
+  CHECK(s->snes_audio_clock == first);
+  CHECK(s->snes_audio_samples_total == s0_audio_reference_total(first));
+  CHECK(s->snes_audio_remainder == s0_audio_reference_remainder(first));
+  CHECK(s->snes_audio_frame_samples == s0_audio_reference_total(first));
+  CHECK(s->snes_audio_frame_origin_total == s0_audio_reference_total(first));
+  CHECK(xkq_core_sys_run(s, second + 100u) == XKQ_RUN_TARGET);
+  CHECK(s->clock == second && s->snes_frame_id == 2u);
+  CHECK(s->snes_audio_frame_samples == s0_audio_reference_total(second) - s0_audio_reference_total(first));
+  CHECK(s->snes_audio_samples_total == s0_audio_reference_total(second));
+  CHECK(s->snes_audio_remainder == s0_audio_reference_remainder(second));
+  free(snes);
+  free(image);
+}
+
+static void case_s0_audio_range(void) {
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  const uint64_t start = XKQ_RUN_TARGET_MAX - 10000u;
+  const uint64_t endpoint = XKQ_RUN_TARGET_MAX - 5000u;
+  const uint64_t overflow_endpoint = XKQ_RUN_TARGET_MAX - 1000u;
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  s->halt = XKQ_HALT_STP;
+  s->clock = start;
+  s->snes_event_cursor = start;
+  s->snes_audio_clock = start;
+  s->snes_audio_samples_total = s0_audio_reference_total(start);
+  s->snes_audio_remainder = s0_audio_reference_remainder(start);
+  s->snes_next_line_clock = XKQ_RUN_TARGET_MAX;
+  s->snes_horizontal = (uint32_t)(start % XKQ_SNES_LINE_CLOCKS);
+  CHECK(xkq_core_sys_run(s, endpoint) == XKQ_RUN_TARGET);
+  CHECK(s->clock == endpoint);
+  CHECK(s->snes_audio_samples_total == s0_audio_reference_total(endpoint));
+  CHECK(s->snes_audio_remainder == s0_audio_reference_remainder(endpoint));
+  s->snes_audio_samples_total = UINT64_MAX - 1u;
+  s->snes_audio_remainder = 0u;
+  CHECK(xkq_core_sys_run(s, overflow_endpoint) == XKQ_RUN_FAULT);
+  CHECK(s->fault == XKQ_FAULT_TIME_RANGE);
+  CHECK(s->snes_audio_samples_total == UINT64_MAX - 1u);
   free(snes);
   free(image);
 }
@@ -4499,6 +4589,8 @@ static const case_entry g_cases[] = {
     {"s0.guest-fail", case_s0_guest_fail},
     {"s0.guest-pass", case_s0_guest_pass},
     {"s0.audio-count", case_s0_audio_count},
+    {"s0.audio-phase", case_s0_audio_phase},
+    {"s0.audio-range", case_s0_audio_range},
     {"s0.interrupt-events", case_s0_interrupt_events},
     {"s0.interrupt-ties", case_s0_interrupt_ties},
     {"s0.pad-auto", case_s0_pad_auto},
