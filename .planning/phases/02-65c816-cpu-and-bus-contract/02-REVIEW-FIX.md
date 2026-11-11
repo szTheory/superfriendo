@@ -125,3 +125,18 @@ The rung-guide prose edit was **not** made. Worktree use was disabled by project
 _Stopped: 2026-11-10_
 _Fixer: the agent (gsd-code-fixer)_
 _Iteration: 1_
+
+## Final incremental review follow-up
+
+### WR-01: Fault field comment omits the time-range status
+
+The final incremental review found only the stale field comment at `c/core/sys.h:180`.
+It now includes value 3 (time range). This is a documentation-only correction: an
+exact replacement/line-count check and Apple clang preprocessing of the old and
+new headers produced identical tokens and macro definitions. No runtime test or
+additional lane was needed. The original four behavioral/prose findings remain
+resolved; this WR-01 belongs to the later report, not the initial stall-width WR-01.
+
+```text
+Header comment verification PASS: exact comment-only delta, same line count, identical preprocessed tokens and macro definitions; sha256=879d588b1731abdbe079ab575cafc2a522fd660a38c9eb695144668817e49450
+```

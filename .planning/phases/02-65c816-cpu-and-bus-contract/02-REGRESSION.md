@@ -2,8 +2,10 @@
 
 The final clean-tree canonical required run `20261111T005608Z-80249` already
 executed every prior-phase required inventory row and its negative control on the
-final implementation. No implementation/check/test/fixture/profile/claim source
-changed after tested head `e30ed59`; subsequent edits are planning/documentation.
+final implementation. No behavior-bearing implementation/check/test/fixture/profile/claim source
+changed after tested head `e30ed59`. The later `sys.h` fault-code comment correction
+has identical preprocessed tokens and macro definitions (see `02-REVIEW-FIX.md`);
+other subsequent edits are planning/documentation.
 The Phase 1 inventory was read from the commit that last wrote its verification
 report (`2272b6f399e4b25811815305b5425fcc62bcd172`). Programmatic comparison found all 26 prior required rows
 and controls PASS in the final Phase 2 results. The completion sentinel is:
