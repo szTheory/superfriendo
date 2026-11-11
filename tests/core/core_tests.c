@@ -2817,6 +2817,149 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
 static void case_s0_guest_pass(void) { s0_expect_guest("diag-s0-pass.sfc", 0x600Du, 0u); }
 static void case_s0_guest_fail(void) { s0_expect_guest("diag-s0-fail.sfc", 0xDEADu, 1u); }
 
+static void s0_expect_loader_refusal(xkq_core_snes *snes, const uint8_t *before, const uint8_t *rom,
+                                     uint32_t byte_count, const char *expected) {
+  const char *actual = xkq_core_snes_validate(rom, byte_count);
+  if (actual == (const char *)0 || strcmp(actual, expected) != 0)
+    case_failf("validate expected %s, got %s", expected, actual == (const char *)0 ? "accepted" : actual);
+  actual = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, rom, byte_count);
+  if (actual == (const char *)0 || strcmp(actual, expected) != 0)
+    case_failf("power_on expected %s, got %s", expected, actual == (const char *)0 ? "accepted" : actual);
+  CHECK(memcmp(snes, before, sizeof(*snes)) == 0);
+}
+
+static void case_s0_loader_refusals(void) {
+  uint32_t pass_bytes = 0u;
+  uint32_t copier_bytes = 0u;
+  uint32_t nonpow2_bytes = 0u;
+  uint32_t region_bytes = 0u;
+  uint32_t i;
+  uint8_t *pass = load_s0_image("diag-s0-pass.sfc", &pass_bytes);
+  uint8_t *copier = load_s0_image("diag-s0-copier.sfc", &copier_bytes);
+  uint8_t *nonpow2 = load_s0_image("diag-s0-nonpow2.sfc", &nonpow2_bytes);
+  uint8_t *region = load_s0_image("diag-s0-region-ambiguous.sfc", &region_bytes);
+  uint8_t *dual_header = (uint8_t *)calloc(1u, 65536u);
+  uint8_t *over_cap = (uint8_t *)calloc(1u, XKQ_SNES_ROM_MAX_BYTES + 1u);
+  xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  uint8_t *before = (uint8_t *)malloc(sizeof(xkq_core_snes));
+  CHECK(pass_bytes == XKQ_SNES_ROM_MIN_BYTES && copier_bytes == pass_bytes + 512u);
+  CHECK(nonpow2_bytes == pass_bytes + 1u && region_bytes == pass_bytes);
+  CHECK(dual_header != NULL && over_cap != NULL && snes != NULL && before != NULL);
+  CHECK(memcpy(dual_header, pass, pass_bytes) == dual_header);
+  dual_header[0x7FD7u] = 6u;
+  CHECK(memcpy(dual_header + 0xFFC0u, dual_header + 0x7FC0u, 0x40u) == dual_header + 0xFFC0u);
+  memset(snes, 0xA5, sizeof(*snes));
+  memcpy(before, snes, sizeof(*snes));
+  s0_expect_loader_refusal(snes, before, (const uint8_t *)0, 0u, "snes.null-content");
+  s0_expect_loader_refusal(snes, before, copier, copier_bytes, "snes.copier-prefix");
+  s0_expect_loader_refusal(snes, before, nonpow2, nonpow2_bytes, "snes.size-not-power-of-two");
+  s0_expect_loader_refusal(snes, before, region, region_bytes, "snes.region-ambiguous");
+  s0_expect_loader_refusal(snes, before, pass, pass_bytes - 1u, "snes.size-too-small");
+  s0_expect_loader_refusal(snes, before, dual_header, 65536u, "snes.header-ambiguous");
+  s0_expect_loader_refusal(snes, before, over_cap, XKQ_SNES_ROM_MAX_BYTES + 1u, "snes.size-over-cap");
+  for (i = 0u; i < sizeof(*snes); i++) CHECK(((const uint8_t *)snes)[i] == 0xA5u);
+  free(before);
+  free(snes);
+  free(over_cap);
+  free(dual_header);
+  free(region);
+  free(nonpow2);
+  free(copier);
+  free(pass);
+}
+
+static void case_s0_rom_boundaries(void) {
+  uint32_t image_bytes = 0u;
+  uint32_t i;
+  uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
+  uint8_t *rom = (uint8_t *)malloc(XKQ_SNES_ROM_MAX_BYTES);
+  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  xkq_core_sys *s;
+  const char *refusal;
+  uint32_t r;
+  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && rom != NULL && snes != NULL);
+  for (i = 0u; i < XKQ_SNES_ROM_MAX_BYTES; i++) rom[i] = (uint8_t)(i * 29u + 17u);
+  memcpy(rom, image, image_bytes);
+  for (i = 0u; i < 0x40u; i++) rom[0xFFC0u + i] = 0u;
+  rom[0x7FD7u] = 12u;
+  rom[0] = 0xA5u;
+  rom[0x200000u] = 0xD3u;
+  rom[0x3EFFFFu] = 0xE7u;
+  rom[XKQ_SNES_ROM_MAX_BYTES - 1u] = 0x5Au;
+  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, rom, XKQ_SNES_ROM_MAX_BYTES);
+  if (refusal != (const char *)0) case_failf("4 MiB boundary fixture refused: %s", refusal);
+  s = &snes->state;
+  r = rd(s, 0x008000u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(r) == 0xA5u && XKQ_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0x808000u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(r) == 0xA5u && XKQ_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0x7DFFFFu, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(r) == 0xE7u && XKQ_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0xFFFFFFu, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(r) == 0x5Au && XKQ_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0x400000u, XKQ_PIN_VDA);
+  if (XKQ_BUS_BYTE(r) != 0xD3u || XKQ_BUS_DRIVEN(r) != 0xFFu)
+    case_failf("LoROM 40:0000 expected d3/ff, got %02x/%02x", (unsigned)XKQ_BUS_BYTE(r), (unsigned)XKQ_BUS_DRIVEN(r));
+  r = rd(s, 0xC00000u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(r) == 0xD3u && XKQ_BUS_DRIVEN(r) == 0xFFu);
+  xkq_core_bus_write(s, 0xC00000u, 0x19u, XKQ_PIN_WR);
+  CHECK(rom[0x200000u] == 0xD3u);
+  r = rd(s, 0xC00000u, XKQ_PIN_VDA);
+  CHECK(XKQ_BUS_BYTE(r) == 0xD3u && XKQ_BUS_DRIVEN(r) == 0xFFu);
+  free(snes);
+  free(rom);
+  free(image);
+}
+
+static void case_s0_view_state(void) {
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
+  uint8_t *copy = (uint8_t *)malloc(image_bytes);
+  uint8_t *a_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *b_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *bare_state = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  xkq_core_snes *a = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  xkq_core_snes *b = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  xkq_core_sys *bare = new_powered(0x0123456789ABCDEFULL);
+  uint32_t i;
+  uint32_t r;
+  const char *refusal;
+  CHECK(copy != NULL && a_state != NULL && b_state != NULL && bare_state != NULL && a != NULL && b != NULL);
+  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES);
+  memcpy(copy, image, image_bytes);
+  refusal = xkq_core_snes_power_on(a, 0x0123456789ABCDEFULL, image, image_bytes);
+  if (refusal != (const char *)0) case_failf("first view refused: %s", refusal);
+  refusal = xkq_core_snes_power_on(b, 0x0123456789ABCDEFULL, copy, image_bytes);
+  if (refusal != (const char *)0) case_failf("second view refused: %s", refusal);
+  CHECK(a->rom.bytes == image && b->rom.bytes == copy && a->rom.bytes != b->rom.bytes);
+  CHECK(xkq_core_sys_write_state(&a->state, a_state, XKQ_SNES_STATE_BYTES - 1u) == 0u);
+  CHECK(xkq_core_sys_write_state(&a->state, a_state, XKQ_SYS_STATE_BYTES) == 0u);
+  CHECK(xkq_core_sys_write_state(&a->state, a_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(xkq_core_sys_write_state(&b->state, b_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(xkq_core_sys_write_state(bare, bare_state, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
+  CHECK(memcmp(a_state, b_state, XKQ_SNES_STATE_BYTES) == 0);
+  CHECK(memcmp(a_state, bare_state, XKQ_SYS_STATE_BYTES) == 0);
+  CHECK(a_state[XKQ_SYS_STATE_BYTES] == 1u);
+  for (i = 1u; i < XKQ_SNES_STATE_EXTENSION_BYTES; i++) CHECK(a_state[XKQ_SYS_STATE_BYTES + i] == 0u);
+  copy[0] ^= 0xFFu;
+  CHECK(xkq_core_sys_write_state(&b->state, b_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(a_state, b_state, XKQ_SNES_STATE_BYTES) == 0);
+  CHECK(xkq_core_debug_set_flat(&a->state, XKQ_FLAT_BYTES) == 1u);
+  CHECK(a->state.snes_enabled == 1u && a->state.flat_mode == 0u);
+  xkq_core_sys_init(&a->state);
+  CHECK(a->state.snes_enabled == 0u && a->rom.bytes == image);
+  r = xkq_core_bus_peek(&a->state, 0x008000u);
+  CHECK(XKQ_BUS_DRIVEN(r) == 0u && (r & XKQ_BUS_NOMEM) != 0u);
+  free(bare);
+  free(b);
+  free(a);
+  free(bare_state);
+  free(b_state);
+  free(a_state);
+  free(copy);
+  free(image);
+}
+
 typedef struct case_entry {
   const char *name;
   void (*fn)(void);
@@ -2935,6 +3078,9 @@ static const case_entry g_cases[] = {
     {"sched.poll-sample", case_sched_poll_sample},
     {"s0.guest-fail", case_s0_guest_fail},
     {"s0.guest-pass", case_s0_guest_pass},
+    {"s0.loader-refusals", case_s0_loader_refusals},
+    {"s0.rom-boundaries", case_s0_rom_boundaries},
+    {"s0.view-state", case_s0_view_state},
 };
 
 static int run_case(const char *name) {
