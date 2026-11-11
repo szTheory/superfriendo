@@ -115,7 +115,11 @@ independently evaluates `floor(t*4000/2684659)` at progress and exact frame cloc
 checks 147 and 532 samples for the 98,801-clock partial frame and following
 357,368-clock field, and verifies 744 cumulative samples / 2,976 zero bytes at
 actual progress clock 500,008. A zero-sample advance must still return one valid
-empty chunk. The control mode confirms positive observations first, then injects
+empty chunk; the `zero-null` control also passes that chunk through the expectation
+observer with a NULL zero-length payload. The L0 replay row separately injects
+wrong channels, wrong format, truncation, extra payload relative to the descriptor,
+and the largest descriptor sample count; each must fail before assertions or
+digests. The S0 control mode confirms positive observations first, then injects
 missing data, a truncated copy buffer and a wrong descriptor count; each must
 produce its own `s0.audio-*` failure token. These tests verify model consistency,
 not hardware sample timing or a DSP waveform. The runner reports

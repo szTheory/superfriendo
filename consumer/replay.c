@@ -151,7 +151,12 @@ enum {
   AUDIO_MUTATION_NONE = 0,
   AUDIO_MUTATION_MISSING = 1,
   AUDIO_MUTATION_TRUNCATED = 2,
-  AUDIO_MUTATION_COUNT = 3
+  AUDIO_MUTATION_COUNT = 3,
+  AUDIO_MUTATION_CHANNELS = 4,
+  AUDIO_MUTATION_FORMAT = 5,
+  AUDIO_MUTATION_EXTRA = 6,
+  AUDIO_MUTATION_MAX_COUNT = 7,
+  AUDIO_MUTATION_ZERO_NULL = 8
 };
 
 /* Independent host oracle from phase3-timing.md: epoch 0, 4000/2684659 sample frames per master clock. */
@@ -298,7 +303,7 @@ static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc,
 static int usage(void) {
   fprintf(stderr,
           "usage: xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]\n"
-          "                  [--expect PATH] [--alloc-fill HEX] [--test-audio-mutation missing|truncated|count]\n"
+          "                  [--expect PATH] [--alloc-fill HEX] [--test-audio-mutation missing|truncated|count|channels|format|extra|max-count|zero-null]\n"
           "       xkq-replay [--vectors PATH] --sha256-selftest-only\n");
   return 2;
 }
@@ -522,8 +527,10 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       xkq_audio_desc query_desc;
       uint32_t query_needed = 0u;
       int inject = s0 != 0 && audio_mutation != AUDIO_MUTATION_NONE && audio_mutation_applied == 0 &&
-                   expected_audio_chunk != 0u;
+                   (audio_mutation == AUDIO_MUTATION_ZERO_NULL ? expected_audio_chunk == 0u :
+                                                                  expected_audio_chunk != 0u);
       const char *audio_error;
+      const uint8_t *audio_data;
       st = xkq_read_audio(m, &ad, NULL, 0u, &query_needed);
       if (st != XKQ_OK) {
         (void)xkq_destroy(&m);
@@ -609,20 +616,77 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
           return 1;
         }
       }
+      audio_data = buf;
+      if (s0 == 0 && audio_mutation != AUDIO_MUTATION_NONE && audio_mutation_applied == 0) {
+        switch (audio_mutation) {
+          case AUDIO_MUTATION_MISSING:
+            audio_data = NULL;
+            observed_bytes = 0u;
+            break;
+          case AUDIO_MUTATION_TRUNCATED:
+            if (copy_needed < 4u) {
+              free(buf);
+              (void)xkq_destroy(&m);
+              printf("FAIL-REASON: l0.audio-control cannot truncate an empty chunk\n");
+              return 1;
+            }
+            observed_bytes = copy_needed - 4u;
+            break;
+          case AUDIO_MUTATION_COUNT:
+            ad.samples += 1u;
+            break;
+          case AUDIO_MUTATION_CHANNELS:
+            ad.channels = 1u;
+            break;
+          case AUDIO_MUTATION_FORMAT:
+            ad.format = 0u;
+            break;
+          case AUDIO_MUTATION_EXTRA:
+            if (ad.samples == 0u) {
+              free(buf);
+              (void)xkq_destroy(&m);
+              printf("FAIL-REASON: l0.audio-control cannot add payload to an empty chunk\n");
+              return 1;
+            }
+            ad.samples -= 1u;
+            break;
+          case AUDIO_MUTATION_MAX_COUNT:
+            ad.samples = UINT32_MAX;
+            break;
+          case AUDIO_MUTATION_ZERO_NULL:
+          case AUDIO_MUTATION_NONE:
+            break;
+        }
+        audio_mutation_applied = 1;
+      }
+      if (s0 != 0 && inject != 0 && audio_mutation == AUDIO_MUTATION_ZERO_NULL) {
+        audio_data = NULL;
+        audio_mutation_applied = 1;
+      }
+      if (audio_samples > UINT64_MAX - ad.samples || audio_bytes > UINT64_MAX - observed_bytes) {
+        free(buf);
+        (void)xkq_destroy(&m);
+        printf("FAIL-REASON: %s.audio-range aggregate overflow\n", s0 != 0 ? "s0" : "l0");
+        return 1;
+      }
+      audio_error = expect_audio_chunk(ex, audio_chunks, &ad, audio_data, observed_bytes);
+      if (audio_error != NULL) {
+        printf("FAIL-REASON: %s.%s\n", s0 != 0 ? "s0" : "l0", audio_error);
+        printf("audio-detail chunk=%" PRIu64 " samples=%u channels=%u format=%u bytes=%u\n",
+               audio_chunks, (unsigned)ad.samples, (unsigned)ad.channels, (unsigned)ad.format,
+               (unsigned)observed_bytes);
+        free(buf);
+        (void)xkq_destroy(&m);
+        return 1;
+      }
       sha256_update_u32le(&dig_audio, ad.rate);
       sha256_update_u32le(&dig_audio, ad.channels);
       sha256_update_u32le(&dig_audio, ad.format);
       sha256_update_u32le(&dig_audio, ad.samples);
       sha256_update_u64le(&dig_audio, ad.time_consumed);
       sha256_update(&dig_audio, buf, observed_bytes);
-      expect_audio_chunk(ex, audio_chunks, &ad, buf, observed_bytes);
       free(buf);
       audio_chunks += 1u;
-      if (audio_samples > UINT64_MAX - ad.samples || audio_bytes > UINT64_MAX - observed_bytes) {
-        (void)xkq_destroy(&m);
-        printf("FAIL-REASON: s0.audio-range aggregate overflow\n");
-        return 1;
-      }
       audio_samples += ad.samples;
       audio_bytes += observed_bytes;
       if (s0 != 0) {
@@ -824,6 +888,11 @@ int main(int argc, char **argv) {
       if (strcmp(argv[i + 1], "missing") == 0) audio_mutation = AUDIO_MUTATION_MISSING;
       else if (strcmp(argv[i + 1], "truncated") == 0) audio_mutation = AUDIO_MUTATION_TRUNCATED;
       else if (strcmp(argv[i + 1], "count") == 0) audio_mutation = AUDIO_MUTATION_COUNT;
+      else if (strcmp(argv[i + 1], "channels") == 0) audio_mutation = AUDIO_MUTATION_CHANNELS;
+      else if (strcmp(argv[i + 1], "format") == 0) audio_mutation = AUDIO_MUTATION_FORMAT;
+      else if (strcmp(argv[i + 1], "extra") == 0) audio_mutation = AUDIO_MUTATION_EXTRA;
+      else if (strcmp(argv[i + 1], "max-count") == 0) audio_mutation = AUDIO_MUTATION_MAX_COUNT;
+      else if (strcmp(argv[i + 1], "zero-null") == 0) audio_mutation = AUDIO_MUTATION_ZERO_NULL;
       else return usage();
     } else if (strcmp(argv[i], "--vectors") == 0) {
       vectors = argv[i + 1];
@@ -870,7 +939,9 @@ int main(int argc, char **argv) {
   } else {
     return refuse("recording.profile", want_refusal); /* unsupported profile/unit pairing */
   }
-  if (audio_mutation != AUDIO_MUTATION_NONE && s0 == 0) return usage();
+  if (audio_mutation >= AUDIO_MUTATION_CHANNELS && audio_mutation <= AUDIO_MUTATION_MAX_COUNT && s0 != 0)
+    return usage();
+  if (audio_mutation == AUDIO_MUTATION_ZERO_NULL && s0 == 0) return usage();
 
   expect_init(&g_exp);
   if (expect_path != NULL) {

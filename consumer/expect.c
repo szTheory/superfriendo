@@ -253,13 +253,30 @@ static void note_distinct(expect *e, int16_t v) {
   if (e->distinct_count < EXPECT_DISTINCT_CAP) e->distinct[e->distinct_count++] = v;
 }
 
-void expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *d, const uint8_t *data, uint32_t len) {
-  uint64_t n = d->samples;
+const char *expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *d, const uint8_t *data,
+                               uint32_t len) {
+  uint64_t n;
   uint64_t i;
   uint64_t nonzero = 0u;
   uint64_t fsc = 0u;
   int first_sign = 0;
-  if (d->channels != 2u || (uint64_t)len < n * 4u) n = 0u; /* a malformed chunk contributes nothing */
+  uint64_t payload_samples;
+
+  if (d == NULL) return "audio-descriptor";
+  if (d->channels != 2u) return "audio-channels";
+  if (d->format != XKQ_AUDIO_FORMAT_S16LE_STEREO) return "audio-format";
+  if (len != 0u && data == NULL) return "audio-payload";
+  if (len % 4u != 0u) return "audio-payload";
+
+  /* Use division to compare sample count to the byte length. Multiplying an untrusted count by
+   * four can wrap if the descriptor's count type is widened in a future ABI revision. */
+  payload_samples = (uint64_t)len / 4u;
+  n = d->samples;
+  if (n > payload_samples) return "audio-truncated";
+  if (n < payload_samples) return "audio-count";
+  if (e->audio_samples_total > UINT64_MAX - n || e->audio_nonzero_total > UINT64_MAX - n ||
+      e->audio_chunks == UINT64_MAX) return "audio-range";
+
   for (i = 0u; i < n; i++) {
     int16_t l = (int16_t)(uint16_t)((uint16_t)data[4u * i] | ((uint16_t)data[4u * i + 1u] << 8));
     int16_t r = (int16_t)(uint16_t)((uint16_t)data[4u * i + 2u] | ((uint16_t)data[4u * i + 3u] << 8));
@@ -269,7 +286,7 @@ void expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *d, cons
     note_distinct(e, l);
     note_distinct(e, r);
   }
-  e->audio_samples_total += d->samples;
+  e->audio_samples_total += n;
   e->audio_nonzero_total += nonzero;
   e->audio_chunks += 1u;
   if (index < EXPECT_MAX_FRAMES) {
@@ -278,6 +295,7 @@ void expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *d, cons
     e->chunk[index].nonzero = nonzero;
     e->chunk[index].first_sign_change = fsc;
   }
+  return NULL;
 }
 
 void expect_final_progress(expect *e, const xkq_progress *p) {

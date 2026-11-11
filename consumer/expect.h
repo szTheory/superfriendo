@@ -92,7 +92,10 @@ const char *expect_parse(expect *e, const char *text, size_t len);
 
 /* Observations. `index` is the 0-based number of the frame / chunk in read order. */
 void expect_video_frame(expect *e, uint64_t index, const xkq_video_desc *d, const uint8_t *px, uint32_t len);
-void expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *d, const uint8_t *data, uint32_t len);
+/* Validate the descriptor and exact S16LE-stereo payload before recording it. Returns NULL on a
+ * valid chunk, including a zero-sample chunk whose payload pointer is NULL, or a stable error id. */
+const char *expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *d, const uint8_t *data,
+                               uint32_t len);
 void expect_guest_report(expect *e, const uint8_t *report, uint32_t len);
 int expect_has_guest_verdict(const expect *e);
 void expect_final_progress(expect *e, const xkq_progress *p);
