@@ -88,10 +88,39 @@ uint32_t xkq_core_bus_merge(const xkq_core_sys *s, uint32_t dev, uint32_t src) {
   return byte | (driven << 8) | ((src & 7u) << 16);
 }
 
+/* The borrowed ROM view is a tail resource of xkq_core_snes, never part of xkq_core_sys. */
+static const xkq_core_rom_view *bus_snes_rom_view(const xkq_core_sys *s) {
+  return (const xkq_core_rom_view *)((const uint8_t *)s + sizeof(xkq_core_sys));
+}
+
+/* LoROM maps 32 KiB at $8000-$FFFF in each non-WRAM bank; power-of-two sizes mirror by mask. */
+static uint32_t bus_snes_rom_offset(const xkq_core_sys *s, uint32_t addr24) {
+  const xkq_core_rom_view *view;
+  uint32_t bank = (addr24 >> 16) & 0xFFu;
+  uint32_t off = addr24 & 0xFFFFu;
+  uint32_t index;
+  if (s->snes_enabled == 0u || bank == 0x7Eu || bank == 0x7Fu || off < 0x8000u) return 0xFFFFFFFFu;
+  view = bus_snes_rom_view(s);
+  if (view->bytes == (const uint8_t *)0 || view->byte_count < XKQ_SNES_ROM_MIN_BYTES ||
+      view->byte_count > XKQ_SNES_ROM_MAX_BYTES || (view->byte_count & (view->byte_count - 1u)) != 0u)
+    return 0xFFFFFFFFu;
+  index = ((bank & 0x7Fu) << 15) | (off & 0x7FFFu);
+  return index & (view->byte_count - 1u);
+}
+
+/* Bit 16 marks a real ROM response so the device seam can distinguish it from open bus. */
+static uint32_t bus_snes_rom_word(const xkq_core_sys *s, uint32_t addr24) {
+  const xkq_core_rom_view *view = bus_snes_rom_view(s);
+  uint32_t offset = bus_snes_rom_offset(s, addr24);
+  if (offset == 0xFFFFFFFFu) return 0u;
+  return 0x10000u | (uint32_t)view->bytes[offset] | 0xFF00u;
+}
+
 /* The device word (value | driven << 8) a read of the address returns. Flat mode: always driven. */
 static uint32_t bus_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_t row) {
   uint32_t dev = k_row_dev[row];
   uint32_t probe_off;
+  if (s->snes_enabled != 0u) return snes_device_word(s, addr24, row);
   if (s->flat_mode != 0u) {
     const uint8_t *mem = (const uint8_t *)(s + 1);
     return (uint32_t)mem[addr24 & 0xFFFFFFu] | 0xFF00u;
@@ -180,7 +209,10 @@ uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins) {
   uint32_t stall = bus_stall(s, start);
   uint32_t pack;
   uint32_t w1;
-  if (s->flat_mode == 0u && bus_is_nomem(pins) == 0u) sched_access_start(s, a, start);
+  if (s->flat_mode == 0u && bus_is_nomem(pins) == 0u) {
+    if (s->snes_enabled != 0u) snes_read_effect(s, a, start);
+    else sched_access_start(s, a, start);
+  }
   if (bus_is_nomem(pins) != 0u) {
     /* no device is touched, the latch is unchanged: the CPU sees its own latch, undriven */
     pack = (s->latch_cpu & 0xFFu) | (((uint32_t)XKQ_SRC_CPU) << 16) | XKQ_BUS_NOMEM;
@@ -210,6 +242,8 @@ void xkq_core_bus_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint32_
   if (s->flat_mode != 0u) {
     uint8_t *mem = (uint8_t *)(s + 1);
     mem[a] = (uint8_t)d;
+  } else if (s->snes_enabled != 0u) {
+    snes_write(s, a, d, start);
   } else {
     uint32_t row = bus_row(a);
     uint32_t dev = k_row_dev[row];
