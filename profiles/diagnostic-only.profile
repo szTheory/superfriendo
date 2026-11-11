@@ -1,4 +1,5 @@
-# diagnostic-only: the only claim profile that exists in Phase 1 (D-41).
+# diagnostic-only: shared evidence profile for the original L0 toy harness and
+# the Phase 3 source-built S0 diagnostic model; neither is a hardware profile.
 # A claim whose profile is anything else needs profiles/ID.profile with owner_confirmed=G4:YYYY-MM-DD.
 # That confirmation is gate G4 and cannot exist yet. No NTSC or other hardware profile is defined here.
 id=diagnostic-only

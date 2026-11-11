@@ -292,7 +292,40 @@ remain `vram=5`, `oam=6`, `cgram=7`, `aram=8`, `dsp=9`,
 
 These diagnostics establish named model semantics and reproducible arithmetic.
 They do not establish physical hardware timing. C3 now has a source-diagnostic
-model-consistency trace above and remains marked `candidate`; C4, ratio, and phase
-evidence also remain `candidate` until their profile-scoped tests record outcomes.
-`--ready` must not pass before all required evidence refs exist; only a later exact
-owner record can satisfy `--confirmed`.
+consistency trace above. Phase 3's source-built diagnostic and required replay
+checks now exercise the selected C3/C4 event order, rational silent-count model,
+and seeded phase mapping. The profile marks those implementation rules `tested`;
+that status means the named model behavior passed its current-run checks, not that
+the values match a console. The clean run identity and S0 evidence sidecar are
+recorded in `03-EVIDENCE.md` and generated under `build/check/` by the required
+lane. All timing, oscillator, snapshot, recurrence, and initial phase values
+remain candidate model assumptions where the cited source does not set them.
+`--ready` checks for the model evidence references while preserving
+`owner_confirmed=no` and `profile_scoped_claims=none`; only a later exact owner
+record can satisfy `--confirmed`.
+
+## Tested diagnostic-model evidence
+
+The profile is `tested-pending`: the fixed NTSC/LoROM candidate was exercised
+through the source-built S0 workload and its exact required checks. `tested`
+labels a passed software-model observation. It does not upgrade the selected
+1364 × 262 geometry, oscillator ratios, pad snapshot point, or reset alignment
+into measured hardware facts. The first interval from seeded phase 258,567 to
+wrap is 98,801 master clocks; subsequent nominal fields are 357,368 clocks.
+The generated diagnostic observes V-Blank at line 224 without closing a frame,
+then closes at line 261-to-0 wrap. The candidate auto-read starts at V-Blank +
+384, publishes at +4608, and repeats once per modeled field. Its before/tie/after
+input cases, guest captures, event ordering, and refusal controls are listed in
+`03-EVIDENCE.md#c3-and-c4`.
+
+The independent integer oracle uses 4,000/2,684,659 silent samples per master
+clock, epoch 0 and remainder 0. It yields 147 samples over the first 98,801
+clocks and 532 over the following field; the runner separately checks cumulative
+counts at actual progress clocks. The guest-visible output remains silence with
+an APU-port open-bus shortcut, and the SPC700/IPL and DSP do not execute. The
+seeded beam phase is tag 3 modulo 357,368; the sample epoch is independent of
+that beam phase. These checks establish deterministic model arithmetic only.
+Exact current-run identity, generated artifact hashes, profile values, semantic
+assertions and controls are captured by `build/check/run-identity.txt` and
+`build/check/work/s0-run-evidence.tsv`; the review packet records the clean run
+identity and result.

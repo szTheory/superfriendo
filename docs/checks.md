@@ -128,6 +128,20 @@ timestamp is reached. Generated images stay under `$CHECK_OUT`. The timeout star
 at the existing relocation-build ceiling; the Phase 3 plan summary records the
 observed runtime and notes where the check spends its time.
 
+On a complete S0 inventory, `s0-replay` writes the nonempty
+`$CHECK_OUT/s0-run-evidence.tsv` sidecar from the current runner output. It binds
+the runner id and source-tree digest, fixture directory, profile/spec/generator/
+wrapper/report-schema hashes, generated PASS/FAIL/refusal image hashes,
+recording and content hashes, seed/profile/time unit/end, guest verdicts,
+separate progress/video/audio digests, and the exact executed case/assertion/
+control IDs and counts. `identity-validate` compares it with the same-run
+manifest, result set, profile and source tree and records its digest plus the
+separate assertion/control sets from the wrapper control row. Any inventory
+that contains an S0 row must contain the full S0 row group and manifest; an
+incomplete S0 set fails closed. Only a mini lane whose inventory has no S0 rows
+uses the non-S0 path. These bindings establish test provenance and execution,
+not hardware accuracy.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -280,6 +294,15 @@ results of the run to the exact source, build, fixture and profile (FND-04, D-23
   `identity-determinism` runs the real runner twice on a four-row mini inventory and compares the
   two records (`IDENTITY identical keys=N`, else `IDENTITY differs KEY` lines and
   `identity.nondeterministic`).
+- S0 additions (plan 03-14): a full S0 lane records `s0.*` fields from
+  `build/check/work/s0-run-evidence.tsv` and `s0.evidence_sha256`, alongside the
+  source-tree/profile/artifact identity above. The wrapper manifest comments
+  define the required S0 row group and exact sorted case, assertion and control
+  sets. If any S0 row is present, both the complete group and manifest are
+  mandatory; deleting one row cannot select the no-S0 mini-lane behavior. The
+  `s0-replay` control row has its own recorded log hash and executed sets.
+  These fields prove current-run binding and coverage only; they do not qualify
+  hardware or audio behavior.
 - Scope of "exact build identity" (flagged assumption E-06): the sha256 of the plain library,
   the installed header and the consumer binary, plus the tool version strings. It does not cover a
   hosted CI runner image (no CI until G5). Before gate G2 the record also carried `tool.rustc`, `tool.cargo` and
