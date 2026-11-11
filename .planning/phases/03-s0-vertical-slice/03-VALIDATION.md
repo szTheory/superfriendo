@@ -1,0 +1,138 @@
+---
+phase: "03"
+slug: "s0-vertical-slice"
+status: draft
+nyquist_compliant: false
+wave_0_complete: false
+created: "2026-11-11"
+---
+
+# Phase 3 — Validation Strategy
+
+## Test Infrastructure
+
+Use the existing C17 core harness and shell inventory/control checks. Configuration:
+`tests/core/CMakeLists.txt`, `checks/core-tests.expected`, `checks/inventory.tsv`.
+No framework installation is required. Focused existing command:
+`CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash checks/core-tests.sh`.
+Canonical integration command:
+`CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash scripts/check.sh --lane required --require-clean`.
+New loader/machine checks and controls must be authored and registered before use.
+Runtime for the new workload is unmeasured; retain existing lane ceilings until
+measured evidence justifies an explicit change. Keep the four-job cap and all
+existing checks/controls. Historical Phase 2 run allowances are not renewed.
+
+## Sampling Rate
+
+After each task, run focused checks for changed behavior and their relevant
+negative controls. At integration points, run the required lane; a documentation-only
+change does not require replaying unchanged expensive workloads. Before verification,
+require clean-tree evidence for the completed implementation. Run scheduled CPU
+regression if CPU behavior changes; reuse exact unchanged-workload evidence honestly.
+All tests run in the background. Do not invent readiness heuristics or per-command
+approval gates. The planner fills the exact per-task map and feedback expectations.
+
+## Per-Task Verification Map
+
+Planning is complete; implementation evidence is pending. Each command has an immediate
+fails_when sibling in its PLAN.md. Creator tasks author the named missing file before running it.
+Every listed check must emit its nonempty exact case/control records; non-zero exit or missing/skipped
+records fails. G4 is manual-only: its automated --ready check establishes readiness, never approval.
+
+| Task | Wave | Requirement IDs | Threat refs | Secure/semantic behavior | Automated command (repository root) | File availability / creator | Status |
+|---|---|---|---|---|---|---|---|
+| 03-01.1 | 1 | COR-02, MAC-06 | T-03-01 | Positive facade imports pass; all old plants and the new defined-debug-symbol plant are caught for their intended token; old-miss/new-catch logs are retained. | `/bin/bash checks/facade-imports.sh && { /bin/bash checks/facade-imports.sh --control; test $? -eq 1; } && /bin/bash checks/bash32-compat.sh` | existing tracked harness; own-task creation runs before verification | pending |
+| 03-01.2 | 1 | COR-02, MAC-06 | T-03-01 | Documentation identifies the exact guard and evidence; no facade/header/core implementation has been expanded; existing inventory remains intact. | `/bin/bash checks/inventory-lint.sh && /bin/bash checks/claim-lint.sh && /bin/bash checks/facade-imports.sh` | existing tracked harness; own-task creation runs before verification | pending |
+| 03-02.1 | 2 | PRF-01, PRF-05, MAC-02, MAC-05 | T-03-02 | All required fields and unit conversions are explicit; cited facts and assumptions are distinct; missing-field and forged-confirmation controls fail; G4 stays pending. | `/bin/bash checks/s0-profile.sh && { /bin/bash checks/s0-profile.sh --control; test $? -eq 1; } && /bin/bash checks/claim-lint.sh` | s0-profile:03-02.1; own-task creation runs before verification | pending |
+| 03-02.2 | 2 | PRF-01, PRF-05, MAC-02, MAC-05 | T-03-02 | New row/ID agree exactly; scheduler ADR lint passes; pending profile cannot back a scoped claim. | `/bin/bash checks/inventory-lint.sh && /bin/bash checks/scheduler-adr.sh && /bin/bash checks/bash32-compat.sh && /bin/bash checks/s0-profile.sh` | s0-profile:03-02.1; own-task creation runs before verification | pending |
+| 03-03.1 | 3 | MAC-01, MAC-06 | T-03-03 | Good/fail images and refusal variants regenerate identically; ledger passes; byte drift is detected for s0.source; readable source explains guest report and no SRAM dependency. | `/bin/bash checks/s0-source.sh && { /bin/bash checks/s0-source.sh --control; test $? -eq 1; } && /bin/bash checks/check-ledger.sh && /bin/bash checks/check-rights.sh --history` | s0-source/gen-s0:03-03.1; own-task creation runs before verification | pending |
+| 03-03.2 | 3 | MAC-01, MAC-06 | T-03-03 | Exact inventories accept s0-source, all generated files are accounted for, and existing identifiers/controls remain valid. | `/bin/bash checks/inventory-lint.sh && /bin/bash checks/check-names.sh && /bin/bash checks/bash32-compat.sh && /bin/bash checks/s0-source.sh` | s0-source/gen-s0:03-03.1; own-task creation runs before verification | pending |
+| 03-04.1 | 4 | MAC-01, MAC-06, COR-02 | T-03-04, T-03-05 | Guest good/fail actually execute to different WRAM words; core tests and flat sample/mini vectors pass; ROM reads are bounded, immutable and share existing accounting. | `/bin/bash checks/s0-source.sh && /bin/bash checks/core-tests.sh && /bin/bash checks/cpu-vectors.sh --set sample && /bin/bash checks/cpu-vectors.sh --set mini && /bin/bash checks/core-purity.sh && /bin/bash checks/wasm-core-object.sh` | s0-source/gen-s0:03-03.1; own-task creation runs before verification | pending |
+| 03-04.2 | 4 | MAC-01, MAC-06, COR-02 | T-03-04, T-03-05 | All malformed/edge ROM cases have exact expected refusals; serial state contains only canonical mutable fields; legacy/vector evidence is preserved. | `/bin/bash checks/core-tests.sh && /bin/bash checks/power-on-golden.sh && /bin/bash checks/scheduler-adr.sh && /bin/bash checks/core-purity.sh && /bin/bash checks/wasm-core-object.sh` | existing tracked harness; own-task creation runs before verification | pending |
+| 03-05.1 | 5 | MAC-01, MAC-06, COR-02 | T-03-06, T-03-07 | The installed consumer reads real guest good/fail reports; no debug imports or new allocation sites; L0 smoke and new S0 guest smoke pass. | `/bin/bash checks/s0-replay.sh && { /bin/bash checks/s0-replay.sh --control; test $? -eq 1; } && /bin/bash checks/facade-imports.sh && /bin/bash checks/core-purity.sh` | s0-replay:03-05.1; own-task creation runs before verification | pending |
+| 03-05.2 | 5 | MAC-01, MAC-06, COR-02 | T-03-06, T-03-07 | All loader and allocation failure twins match their untouched sessions, report-buffer cases run explicitly, and s0-replay is a required inventoried check with impossible-verdict control. | `/bin/bash checks/s0-replay.sh && /bin/bash checks/inventory-lint.sh && /bin/bash checks/bash32-compat.sh && /bin/bash checks/refusal-twin.sh && /bin/bash checks/alloc-injection.sh` | s0-replay:03-05.1; own-task creation runs before verification | pending |
+| 03-06.1 | 6 | MAC-06, COR-03, COR-05 | T-03-08, T-03-09 | Moved-prefix xkq-replay proves genuine guest PASS and FAIL; parser/expectation controls remain strict; separate stream domains and L0 checks pass. | `/bin/bash checks/s0-replay.sh && /bin/bash checks/l0-replay.sh && /bin/bash checks/l0-controls.sh && /bin/bash checks/consumer-ctest.sh` | s0-replay:03-05.1; own-task creation runs before verification | pending |
+| 03-06.2 | 6 | MAC-06, COR-03, COR-05 | T-03-08, T-03-09 | Every control fires the intended parser/assertion token and default wrapper requires its case record; report success cannot be obtained from hashes alone. | `/bin/bash checks/s0-replay.sh && { /bin/bash checks/s0-replay.sh --control; test $? -eq 1; } && /bin/bash checks/claim-lint.sh && /bin/bash checks/check-ledger.sh && /bin/bash scripts/check.sh --lane required` | s0-replay:03-05.1; own-task creation runs before verification | pending |
+| 03-07.1 | 7 | MAC-02, COR-05, PRF-01 | T-03-10, T-03-11 | Guest-independent frame events and forced-blank raw frames exist; first/variable durations and threshold/tie tests pass; CPU flat/vector contracts unchanged. | `/bin/bash checks/core-tests.sh && /bin/bash checks/cpu-vectors.sh --set mini && /bin/bash checks/core-purity.sh && /bin/bash checks/wasm-core-object.sh` | existing tracked harness; own-task creation runs before verification | pending |
+| 03-07.2 | 7 | MAC-02, COR-05, PRF-01 | T-03-10, T-03-11 | Runner observes every completed frame with exact metadata and no fixed frame-length assumption; L0 digests and descriptor behavior remain compatible. | `/bin/bash checks/s0-replay.sh && /bin/bash checks/l0-replay.sh && /bin/bash checks/facade-imports.sh && /bin/bash checks/s0-profile.sh` | s0-profile:03-02.1; own-task creation runs before verification | pending |
+| 03-08.1 | 8 | MAC-02, MAC-06, PRF-01 | T-03-12 | Real guest handlers and status/peek tests pass; interrupt timing is pinned to declared model assumptions with no debug hook in facade. | `/bin/bash checks/core-tests.sh && /bin/bash checks/cpu-vectors.sh --set sample && /bin/bash checks/core-purity.sh && /bin/bash checks/wasm-core-object.sh` | existing tracked harness; own-task creation runs before verification | pending |
+| 03-08.2 | 8 | MAC-02, MAC-06, PRF-01 | T-03-12 | Public guest PASS depends on real NMI/IRQ behavior, corrupted event expectation fails, and the ADR links tested events without implying hardware accuracy. | `/bin/bash checks/s0-source.sh && /bin/bash checks/check-ledger.sh && /bin/bash checks/s0-replay.sh && /bin/bash checks/scheduler-adr.sh` | s0-source/gen-s0:03-03.1; own-task creation runs before verification | pending |
+| 03-09.1 | 9 | MAC-04, MAC-06, COR-05 | T-03-13 | An original guest tile reaches copied raw video with independent pixel expectations; metadata/forced blank/wrap and purity/wasm checks pass. | `/bin/bash checks/core-tests.sh && /bin/bash checks/power-on-golden.sh && /bin/bash checks/core-purity.sh && /bin/bash checks/wasm-core-object.sh` | existing tracked harness; own-task creation runs before verification | pending |
+| 03-09.2 | 9 | MAC-04, MAC-06, COR-05 | T-03-13 | The good and failing programs produce distinguishable correct raw glyphs; semantic video controls fail independently of WRAM; source rights/identity remain complete. | `/bin/bash checks/s0-source.sh && /bin/bash checks/check-ledger.sh && /bin/bash checks/s0-replay.sh && /bin/bash checks/claim-lint.sh` | s0-source/gen-s0:03-03.1; own-task creation runs before verification | pending |
+| 03-10.1 | 10 | MAC-02, MAC-04, MAC-06 | T-03-14, T-03-15 | Basic guest DMA transfers correct data, stalls CPU through the real seam, preserves frame delivery and rejects overflow without wrap; purity and legacy vectors pass. | `/bin/bash checks/core-tests.sh && /bin/bash checks/cpu-vectors.sh --set mini && /bin/bash checks/core-purity.sh && /bin/bash checks/wasm-core-object.sh` | existing tracked harness; own-task creation runs before verification | pending |
+| 03-10.2 | 10 | MAC-02, MAC-04, MAC-06 | T-03-14, T-03-15 | Public PASS and correct glyphs depend on actual DMA; corrupted count/event expectations fail; DMA/frame ordering and CPU holds are documented and tested. | `/bin/bash checks/s0-source.sh && /bin/bash checks/check-ledger.sh && /bin/bash checks/s0-replay.sh && /bin/bash checks/scheduler-adr.sh` | s0-source/gen-s0:03-03.1; own-task creation runs before verification | pending |
+| 03-11.1 | 11 | MAC-03, MAC-06, COR-03, PRF-01 | T-03-16 | Manual/auto captures and boundary ties are independently tested; all queue failures preserve state and serialized pending events remain per-instance. | `/bin/bash checks/core-tests.sh && /bin/bash checks/core-purity.sh && /bin/bash checks/wasm-core-object.sh` | existing tracked harness; own-task creation runs before verification | pending |
+| 03-11.2 | 11 | MAC-03, MAC-06, COR-03, PRF-01 | T-03-16 | Installed runner input produces expected guest auto/manual captures; no-input/wrong/shifted cases fail for their intended semantic assertion sets; L0 controls remain valid. | `/bin/bash checks/s0-replay.sh && /bin/bash checks/s0-source.sh && /bin/bash checks/check-ledger.sh && /bin/bash checks/l0-controls.sh && /bin/bash checks/facade-imports.sh` | s0-source/gen-s0:03-03.1; own-task creation runs before verification | pending |
+| 03-12.1 | 12 | MAC-05, COR-03, COR-05, PRF-01 | T-03-17, T-03-18 | Counts match independent rational arithmetic across real frame durations and chunkings; output size/bytes and overflow checks pass without any APU accuracy claim. | `/bin/bash checks/core-tests.sh && /bin/bash checks/power-on-golden.sh && /bin/bash checks/core-purity.sh && /bin/bash checks/wasm-core-object.sh` | existing tracked harness; own-task creation runs before verification | pending |
+| 03-12.2 | 12 | MAC-05, COR-03, COR-05, PRF-01 | T-03-17, T-03-18 | Public observations catch missing/truncated/wrong-count silence independently; per-frame/cumulative counts match; labels and later IPL gate are visible. | `/bin/bash checks/s0-replay.sh && { /bin/bash checks/s0-replay.sh --control; test $? -eq 1; } && /bin/bash checks/l0-replay.sh && /bin/bash checks/s0-profile.sh && /bin/bash checks/facade-imports.sh` | s0-profile:03-02.1; own-task creation runs before verification | pending |
+| 03-13.1 | 13 | MAC-01, COR-02, COR-03, COR-05 | T-03-19, T-03-20 | All public twins and isolation/repeat subcases execute with nonempty independent comparisons; meaningful alias/state-change/injection-vacuity controls are caught. | `/bin/bash checks/s0-replay.sh && { /bin/bash checks/s0-replay.sh --control; test $? -eq 1; } && /bin/bash checks/refusal-twin.sh && /bin/bash checks/alloc-injection.sh` | s0-replay:03-05.1; own-task creation runs before verification | pending |
+| 03-13.2 | 13 | MAC-01, COR-02, COR-03, COR-05 | T-03-19, T-03-20 | Complete mutable state matches across equivalent same-core runs; legacy/seed contracts remain green; mutation inventory has the same fourteen faults plus none. | `/bin/bash checks/core-tests.sh && /bin/bash checks/power-on-golden.sh && /bin/bash checks/core-purity-mutations.sh && /bin/bash checks/scheduler-adr.sh` | existing tracked harness; own-task creation runs before verification | pending |
+| 03-14.1 | 14 | MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01 | T-03-21, T-03-22 | Current-run identity includes complete nonempty S0 observations/semantics and every existing required row/control; stale/missing evidence is rejected. | `/bin/bash checks/s0-replay.sh && /bin/bash checks/inventory-lint.sh && /bin/bash checks/identity-determinism.sh && /bin/bash checks/identity-validate.sh && /bin/bash scripts/check.sh --lane required` | s0-replay:03-05.1; own-task creation runs before verification | pending |
+| 03-14.2 | 14 | MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01 | T-03-21, T-03-22 | Profile record has all final tested fields/assumptions; diagnostic claim passes only with current-run evidence and retains silent/IPL/hardware limits; G4 remains visibly pending. | `/bin/bash checks/s0-profile.sh --ready && /bin/bash checks/claim-lint.sh && /bin/bash checks/claim-lint.sh --corpus` | s0-profile:03-02.1; own-task creation runs before verification | pending |
+| 03-14.3 | 14 | MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01 | T-03-21, T-03-22 | The exact committed implementation has clean required-lane evidence and unchanged-budget verdict, with actual runtime/critical-path notes and no missing or accepted-away high threats; G4 package is concrete. | `mkdir -p build/lane-budget && /usr/bin/time -p /bin/bash scripts/check.sh --lane required --require-clean > build/lane-budget/03-14.log 2>&1 && /bin/bash scripts/lane-budget.sh --plan 03-14 --from-log build/lane-budget/03-14.log && /bin/bash checks/s0-profile.sh --ready` | s0-profile:03-02.1; own-task creation runs before verification | pending |
+| 03-15.1 | 15 | PRF-01, PRF-05 | T-03-23 | The packet describes a concrete tested profile and recommendation, not speculative technical choices; readiness command passes while confirmation remains pending. | `/bin/bash checks/s0-profile.sh --ready && /bin/bash checks/claim-lint.sh` | s0-profile:03-02.1; own-task creation runs before verification | pending |
+| 03-15.2 | 15 | PRF-01, PRF-05 | T-03-23 | An actual owner decision is recorded against the exact tested candidate. Confirmation checker passes only after that reply; otherwise G4 stays open and Phase 3 remains stopped. | `/bin/bash checks/s0-profile.sh --ready` | s0-profile:03-02.1; own-task creation runs before verification | pending |
+
+## Feedback and resource expectations
+
+Focused core/import/source/profile checks use the existing harness, not watch mode. Existing required-row
+timeouts remain binding (core-tests 180s, facade-imports 30s, core-purity/wasm 60s); these are ceilings,
+not measured expected runtimes. s0-profile starts with a 30s structural timeout, s0-source 60s and
+s0-replay 180s matching its reused relocation path; actual new-workload timings are unknown until execution.
+Capture measured configure/build/run/control time and nonempty case counts after the first run of each new
+workload. Aim for focused feedback under a minute where the measured build permits it; never describe an
+unmeasured or heavier integration command as a sub-minute check.
+
+Meaningful required-lane checkpoints: 03-06.2 (first real installed headless tracer), 03-14.1 (complete
+identity/inventory integration), 03-14.3 (final clean committed implementation). The final timed clean
+lane log is parsed with lane-budget --from-log to avoid a second measurement run. Retain 150s idle/240s
+loaded lane ceilings and the four-job cap. Diagnose attributable duplicate setup/builds from the measured
+critical path first. No persistent cache, dependency, extra concurrency or readiness/load approval heuristic
+is authorized by this plan. Existing specifically bounded retry/resource stops remain in force; historical
+Phase 2 allowances are consumed. Scheduled full CPU vectors are not a per-plan check; run the scheduled
+lane if CPU semantics change under the existing limits, and retain unchanged-workload evidence honestly.
+
+## Missing-file supply order
+
+| Missing file/capability | Supplied by | First consumer |
+|---|---|---|
+| checks/s0-profile.sh, candidate profile/timing record | 03-02.1 | Same-task structural verification; --ready only after tested fields in 03-14 |
+| tools/gen-s0.c, scripts/gen-s0.sh, original spec/ledger, checks/s0-source.sh | 03-03.1 | Same-task source verification, then real guest 03-04 |
+| SNES envelope/production loader/report | 03-04 and 03-05.1 | Installed contract tracer 03-05.1 |
+| checks/s0-replay.sh | 03-05.1 | Same-task installed guest check; runner stage expanded 03-06 |
+| Core named cases | Each production behavior task | Same-task core-tests command; exact expected names updated together |
+| 03-EVIDENCE.md, complete tested fields | 03-14 | 03-15 readiness and owner review |
+| docs/decisions/G4-first-profile.md | Actual owner reply at 03-15.2 | --confirmed only after real reply |
+
+No task claims a missing check passed. Existing L0 controls and fourteen core mutants plus none remain required.
+
+## Wave 0 Requirements
+
+- [ ] Facade debug-import ratchet and real defined debug-symbol plant, before facade expansion.
+- [ ] Original readable diagnostic source and reproducible build-only generator/ledger.
+- [ ] LoROM success/refusal, bounds, allocation and failed-reload preservation cases.
+- [ ] Canonical mapping/timeline/interrupt/DMA/PPU/input/audio-count/frame metadata cases.
+- [ ] Integrated guest PASS/FAIL, independent output checks, repeatability and instance isolation.
+- [ ] Profile-record/claim checks and recorded C3/C4/ratio/phase diagnostic decisions.
+
+Use the current exact-inventory protocol. Keep fourteen core mutants plus the none
+control; use additional targeted semantic controls within that cap.
+
+## Manual-Only Verifications
+
+| Behavior | Requirement | Why Manual | Test Instructions |
+|---|---|---|---|
+| Confirm the concrete tested profile | PRF-05 | Owner G4 authority | Present completed profile fields, evidence, limits and recommendation before profile claims or phase exit. Initial target delegation does not close this gate. |
+
+Other selected phase behaviors must have automated verification.
+
+## Validation Sign-Off
+
+- [ ] Every actual task has automated verification or an explicit prerequisite.
+- [ ] No three consecutive tasks lack automated checks.
+- [ ] Missing references are supplied before their consumers.
+- [ ] No watch mode; four-job limit preserved.
+- [ ] Measured feedback expectations recorded for the completed workload.
+- [ ] Post-execution audit sets nyquist_compliant only from current evidence.
+
+Approval: draft engineering validation strategy; G4 remains pending.

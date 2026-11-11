@@ -160,7 +160,7 @@ Plans:
 - [x] 02-11-PLAN.md — claim-check sweep fix, component-only profile and L1 CPU claim, L0 claims, seed sweep, scheduled evidence, clean gate (CPU-01, CPU-02, COR-04, COR-07)
 
 ### Phase 3: S0 Vertical Slice
-**Goal**: An original LoROM diagnostic ROM, built from in-repo source, runs on the whole machine and reports its verdict through guest-visible state that a headless assertion can check. The machine here means bus, WRAM, master-clock timeline, NMI/vblank/IRQ, basic DMA, minimal PPU, port-1 joypad, and silent audio at correct sample counts.
+**Goal**: As a core developer, I want to run an original, source-built LoROM diagnostic on the integrated machine and check its guest-visible verdict headlessly, so that I can validate deterministic machine progress, raw video and silent audio sample counts together. The machine here means bus, WRAM, master-clock timeline, NMI/vblank/IRQ, basic DMA, minimal PPU, and port-1 joypad.
 **Mode:** mvp
 **Depends on**: Phase 2
 **Security prerequisite before facade expansion:** Complete the transferred `T-02-02` core/debug import ratchet and planted debug-reference control, tracked in `.planning/todos/pending/2026-11-11-reject-facade-debug-hook-imports.md`. Current Phase 2 facade exposes no debug hook; this guard remains unimplemented and must precede Phase 3 facade integration.
@@ -176,7 +176,53 @@ Plans:
   - Optional, not required: gilyon `cputest` (MIT) as extra evidence needs per-fixture approval and a `font.bin` provenance check. MAC-06 does not depend on it.
 **Hypotheses decided in this phase by diagnostic** (autonomous, recorded as decisions): frame boundary (C3: V wrap vs vblank start), SMP/DSP ratio value for the profile, power-on phase, and the per-frame input expansion rule (C4).
 **Research flags**: auto-poll start vs CPU power-on phase; frame boundary; SMP/DSP ratio evidence; manual vs auto-read diagnostic.
-**Plans**: TBD
+**Plans**: 15 plans (sequential waves; concrete G4 checkpoint last)
+
+Plans:
+**Wave 1**
+- [ ] 03-01-PLAN.md — Reject real defined debug-hook imports before facade expansion
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 03-02-PLAN.md — Ground timing candidates and checked pending first profile
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 03-03-PLAN.md — Generate original LoROM PASS/FAIL and refusal fixtures from source
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 03-04-PLAN.md — Execute real guest through canonical LoROM CPU/bus and WRAM
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 03-05-PLAN.md — Installed facade guest report and transactional content ownership
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 03-06-PLAN.md — Headless original diagnostic tracer with strict recording and semantic verdict
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 03-07-PLAN.md — Guest-independent frame timeline, actual metadata and C3
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 03-08-PLAN.md — Guest vblank/NMI/IRQ and explicit event ordering
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 03-09-PLAN.md — Guest-programmed raw PPU PASS/FAIL glyphs
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 03-10-PLAN.md — Basic DMA through shared bus, CPU holds and frame delivery
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 03-11-PLAN.md — Timed port-1 manual/auto pad captures and C4
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 03-12-PLAN.md — Independent rational silent audio counts and labels
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [ ] 03-13-PLAN.md — Fresh repeat, interleaved isolation, refusal and allocation twins
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [ ] 03-14-PLAN.md — Complete identity/inventory/diagnostic claim and measured clean required gate
+
+**Wave 15** *(blocked on Wave 14 completion)*
+- [ ] 03-15-PLAN.md — Concrete tested first-profile packet and blocking-human G4 decision
 
 ### Phase 4: Headless Runner and Installed-Artifact Proof
 **Goal**: The developer installs a relocatable package and drives the machine through a headless runner from a content file and an input recording. The runner returns an exit code and separately observable progress, raw video and raw audio with semantic assertions, and the checks prove the installed artifact, not only the source tree.
