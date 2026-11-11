@@ -243,14 +243,6 @@ static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc,
     return 1;
   }
   free(repeat);
-  for (i = 0u; i < needed; i++) {
-    if (buf[i] != 0u) {
-      unsigned value = (unsigned)buf[i];
-      free(buf);
-      printf("FAIL-REASON: s0.video-forced-blank pixel byte=%u value=%02x\n", (unsigned)i, value);
-      return 1;
-    }
-  }
   *out_desc = copy_desc;
   *out_buf = buf;
   *out_needed = needed;

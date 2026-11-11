@@ -71,6 +71,11 @@ Tags are append-only and never renumbered; adding a region changes no earlier re
 Changing any byte a tag produces requires a new policy id (`poweron-v2`); the golden file and the table enter the
 identity record in plan 02-14.
 
+The additive `s0-ppu-v1` rows in `power-on.tsv` describe explicit zero defaults
+for the narrow renderer's new state. They are not drawn from the `poweron-v1`
+seed and are not measurements of console power-on values. The earlier reserved
+`vram` and `cgram` rows remain unchanged in `poweron-v1`.
+
 ## Run record
 
 The run record (plan 02-14) carries `power_on_policy=poweron-v1`, the seed as 16 lowercase hex digits and a
@@ -83,7 +88,7 @@ A model chosen by the project, not a measurement of any console. These are not m
 - real WRAM power-on contents (they vary by model, temperature and history);
 - real CPU/PPU/APU clock alignment at power-on (documented only as variable);
 - the real power-on values of A, XL, YL, SL and the N, V, Z, C flags (the datasheet says not initialised);
-- PPU registers, VRAM, OAM, CGRAM, APU RAM, DSP and SRAM power-on state;
+- real PPU registers, VRAM, OAM, CGRAM, APU RAM, DSP and SRAM power-on state;
 - warm RESET semantics (which registers keep their value);
 - games that depend on a specific power-on pattern;
 - the A1Bn power-on value (one source says `$FF`, another leaves it unknown; `docs/power-on.tsv` records the conflict);

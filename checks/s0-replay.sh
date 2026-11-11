@@ -186,6 +186,54 @@ run_headless_frame_intervals() {
   echo 'HEADLESS frame-intervals ok frames=2 first=98801 subsequent=357368 clocks region=NTSC'
 }
 
+run_headless_video_guest() {  # NAME CONTENT VERDICT
+  local name=$1 content=$2 verdict=$3 output_stem="graphics-$1" exp out rc
+  write_s0_recording "$content" "$output_stem" 500000
+  exp="$S0_DIR/$output_stem.expect"
+  if [ "$name" = pass ]; then
+    printf 'assert guest-verdict guest.report.verdict == 0x%s\nassert video-count video.frames == 2\nassert frame-width video.f1.w == 256\nassert frame-height video.f1.h == 224\nassert ppu-green video.f0.px(0,0) == 0x03e0\nassert pass-p video.f1.px(3,0) == 0x03e0\nassert pass-a video.f1.px(9,1) == 0x03e0\nassert pass-s video.f1.px(18,0) == 0x03e0\nassert pass-background video.f1.px(7,0) == 0\n' \
+      "$verdict" > "$exp" || return 2
+  else
+    printf 'assert guest-verdict guest.report.verdict == 0x%s\nassert video-count video.frames == 2\nassert frame-width video.f1.w == 256\nassert frame-height video.f1.h == 224\nassert fail-f video.f1.px(3,0) == 0x001f\nassert fail-i video.f1.px(18,0) == 0x001f\nassert fail-l video.f1.px(27,6) == 0x001f\nassert fail-background video.f1.px(7,0) == 0\n' \
+      "$verdict" > "$exp" || return 2
+  fi
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$content" --recording "$S0_DIR/$output_stem.xkqr" \
+    --profile s0-ntsc-lorom --expect "$exp" 2>&1)
+  rc=$?
+  printf '%s\n' "$out"
+  if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep '^ASSERT-OK ' | cut -d' ' -f2)" != \
+       "$(grep '^assert ' "$exp" | cut -d' ' -f2)" ] || printf '%s\n' "$out" | grep -q '^ASSERT-FAIL '; then
+    echo "FAIL-REASON: s0.assertions $name guest verdict or raw-pixel expectations failed"
+    return 1
+  fi
+  if ! printf '%s\n' "$out" | grep -Fqx \
+      'video.frame.0 width=256 height=224 stride=512 format=1 field=0 region=1 time_consumed=98801 bytes=114688' || \
+     ! printf '%s\n' "$out" | grep -Fqx \
+      'video.frame.1 width=256 height=224 stride=512 format=1 field=0 region=1 time_consumed=357368 bytes=114688'; then
+    echo "FAIL-REASON: s0.frame-metadata $name raw dimensions, stride or byte count differed"
+    return 1
+  fi
+  echo "HEADLESS graphics-$name ok verdict=0x$verdict raw-pixels=independently-asserted"
+}
+
+run_wrong_video_glyph_control() {
+  local exp="$S0_DIR/graphics-wrong-glyph.expect" out rc
+  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert wrong-glyph video.f1.px(3,0) == 0x001f\n' > "$exp" || return 2
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/graphics-pass.xkqr" \
+    --profile s0-ntsc-lorom --expect "$exp" 2>&1)
+  rc=$?
+  printf '%s\n' "$out"
+  if [ "$rc" != 1 ] || ! printf '%s\n' "$out" | grep -Fqx 'guest.report.verdict=600d' || \
+     ! printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK guest-verdict' || \
+     ! printf '%s\n' "$out" | grep -Fqx 'ASSERT-FAIL wrong-glyph' || \
+     ! printf '%s\n' "$out" | grep -Fqx 'assert-detail wrong-glyph video.f1.px(3,0) got 992 expected == 31' || \
+     ! printf '%s\n' "$out" | grep -Fqx 'FAIL-REASON: s0.assertions' || printf '%s\n' "$out" | grep -q '^digest\.'; then
+    echo 'FAIL-REASON: s0.video-control wrong expected glyph did not fail independently of the PASS report'
+    return 1
+  fi
+  echo 'S0-CONTROL wrong-video-glyph ok guest=PASS video=wrong-color-rejected'
+}
+
 write_s0_recording "$PASS" headless-pass 90000
 write_s0_recording "$FAIL" headless-fail 90000
 printf 'assert report-version guest.report.version == 1\nassert guest-verdict guest.report.verdict == 0x600d\nassert guest-failures guest.report.failure_bits == 0\nassert guest-event-order guest.report.event_flags == 2\nassert guest-nmi-count guest.report.nmi_count == 1\nassert guest-irq-count guest.report.irq_count == 1\nassert requested-progress progress.ticks >= 90000\n' \
@@ -194,6 +242,9 @@ cp "$S0_DIR/headless-pass.expect" "$S0_DIR/headless-fail.expect" || exit 2
 run_headless_guest headless-pass "$PASS" "$S0_DIR/headless-pass.expect" pass || exit 1
 run_headless_guest headless-fail "$FAIL" "$S0_DIR/headless-fail.expect" fail || exit 1
 run_headless_frame_intervals || exit 1
+run_headless_video_guest pass "$PASS" 600d || exit 1
+run_headless_video_guest fail "$FAIL" dead || exit 1
+run_wrong_video_glyph_control || exit 1
 
 run_refusal_control() {  # run_refusal_control NAME TOKEN RECORDING EXPECTATION_PATH_OR_DASH
   local name=$1 token=$2 recording=$3 expectation=$4 out rc
