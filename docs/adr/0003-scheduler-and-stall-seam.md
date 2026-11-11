@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-11-10. Autonomous default (not an owner decision); its reversal cost rises after Phase 3.
+Accepted 2026-11-10. Autonomous default (not an owner decision); its reversal cost rises after Phase 3. A Phase 3 amendment dated 2026-11-11 records the ROM-only LoROM scheduler path while retaining the Phase 2 evidence below.
 
 ## Criterion
 
@@ -106,6 +106,12 @@ These sampling, I-visibility and entry-shape details are explicit Phase 2 assump
 `xkq_core_sys_write_state` writes exactly `XKQ_SYS_STATE_BYTES` (131,296 bytes) field by field in little-endian order: 128 KiB WRAM, eight 64-bit time/phase fields, the 80-byte CPU state, and twenty 32-bit machine fields, including explicit padding. It does not copy struct padding. Compile-time assertions keep `sizeof(xkq_core_sys)` aligned for the flat-memory tail.
 
 The trace ring, `trace_count`, `trace_mark`, sticky overflow flag and `trace_fold` are observations, not serialized machine state. `sync_policy` is also excluded because it selects a reference execution strategy, not a machine input. Equivalence compares trace count and fold separately from the serialized bytes and digest. State loading is deferred; no pointers, stacks or host resources enter machine state.
+
+### Phase 3 ROM-only LoROM path (plan 03-04)
+
+The S0 tracer keeps one CPU and one scheduler: cartridge reads and writes still cross the shared bus boundary, and `xkq_core_sys_run` still executes instruction-atomic quanta. In SNES mode, scheduler settlement delegates to the static `snes_settle_events` seam; this ROM-only slice has no scheduled cartridge events. The static read-effect and write seams preserve the existing access start and accounting rules, and later device slices can add behavior there without introducing callbacks or mutable globals.
+
+The serialized state keeps the exact `XKQ_SYS_STATE_BYTES` legacy prefix. SNES mode requires `XKQ_SNES_STATE_BYTES`, which appends a four-byte mode extension; the first byte records `snes_enabled` and the remaining bytes are zero. The borrowed ROM pointer, byte length and content remain outside serialized mutable state in the envelope tail. Tests compare equal seeded machine states with distinct ROM pointers and contents, check the extension length and contents, and verify the legacy prefix and power-on goldens remain unchanged. This is an explicit serialization shape, not a state-loading contract.
 
 ### Provisional facade advance contract
 
