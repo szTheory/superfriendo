@@ -1,0 +1,10 @@
+{
+  "command": "CHECK_OUT=build/check/work ASAN_OPTIONS=abort_on_error=1 build/check/work/core-tests-build/tests/core/xkq-core-tests case s0.interrupt-events --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - s0.interrupt-events\n# FAIL-REASON: coretest.s0.interrupt-events guest counters expected nmi=1 irq=1, got nmi=0 irq=0\n",
+  "targetTest": "s0.interrupt-events",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "The guest NMI and V-timer IRQ handlers each increment their WRAM counter once for the line-224 tie.",
+  "actual": "The target guest assertion ran and observed nmi=0, irq=0.",
+  "semanticAssessment": "Valid behavioral RED: the C target executed the in-memory original LoROM guest and failed its handler-counter assertion; compilation and fixture setup succeeded."
+}

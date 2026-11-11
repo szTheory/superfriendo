@@ -1,0 +1,10 @@
+{
+  "command": "CHECK_OUT=build/check/work ASAN_OPTIONS=abort_on_error=1 build/check/work/core-tests-build/tests/core/xkq-core-tests case s0.status-peek --tap",
+  "exitCode": 1,
+  "output": "TAP version 13\n1..1\nnot ok 1 - s0.status-peek\n# FAIL-REASON: coretest.s0.status-peek pre-event NMI peek expected driven=80 flag=0, got pack=00000035\n",
+  "targetTest": "s0.status-peek",
+  "targetFile": "tests/core/core_tests.c",
+  "expected": "A pure $4210 peek leaves state unchanged and returns its documented status bit as a partial drive.",
+  "actual": "The target assertion observed pack=0x00000035: the CPU latch byte was returned with no device bits driven.",
+  "semanticAssessment": "Valid behavioral RED: the C target executed the pure-peek assertion and exposed the unmapped status register; the original fixture was fresh and the test binary compiled."
+}
