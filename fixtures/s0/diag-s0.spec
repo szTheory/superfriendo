@@ -12,16 +12,19 @@
 # The guest also draws one repository-original 4-letter 8x8-tile label: PASS
 # in palette group 1 with green CGRAM entry 5, or FAIL in palette group 2 with
 # red entry 9. Readable 8-row bitmaps are held as ASCII in tools/gen-s0.c; the
-# guest uploads 2bpp tile bytes, map entries, and colors through PPU ports.
-# This small video result is selected by the same guest arithmetic branch but
-# is observed independently from the WRAM verdict by copied-pixel assertions.
+# guest uploads 2bpp tile bytes and the selected palette color through basic
+# DMA; it keeps a small CPU-written glyph as an independent upload oracle.
+# Raw pixels are checked separately from the WRAM verdict.
 #
 # Report bytes at $7E:1F00: version:u8, verdict:u16le, failure_bits:u16le,
 # manual_input:u16le and auto_input:u16le remain unused and zero. event_flags
 # stores the handler order (NMI writes 1; IRQ increments to 2), nmi_count and
-# irq_count record entries, and ppu_tile_result remains zero. failure_bits bit
-# 0 reports watchdog, event-sequence, or arithmetic failure. The diagnostic
-# does not use SRAM and its report is not a host overlay.
+# irq_count record entries, and ppu_tile_result bit 0 means the DMA source,
+# count, checksum and completion transcript at report_base+16 was checked by
+# the guest after reading the uploaded VRAM bytes back. manual_input and
+# auto_input retain their zero/unused meaning. failure_bits bit 0 reports
+# watchdog, event-sequence, DMA, or arithmetic failure. The diagnostic does not use SRAM;
+# its report is not a host overlay.
 
 [image]
 image_bytes=32768
@@ -37,7 +40,7 @@ nonpow2_extra_byte=0xa5
 
 [report]
 report_base=0x1f00
-report_bytes=16
+report_bytes=32
 report_version=1
 report_pass_verdict=0x600d
 report_fail_verdict=0xdead
@@ -50,6 +53,16 @@ report_event_flags_offset=9
 report_nmi_count_offset=11
 report_irq_count_offset=13
 report_ppu_result_offset=15
+
+[dma]
+# This fixed-source bus transfer crosses the first V-Blank event while the CPU
+# is held. The later tile upload uses incrementing WRAM data and validates each
+# destination byte through the PPU read ports before setting the result bit.
+dma_event_bytes=0x1800
+dma_expected_event_bytes=0x1800
+dma_tile_source=0x0200
+dma_tile_bytes=64
+dma_expected_tile_bytes=64
 
 [self-test]
 arithmetic_lhs=2
