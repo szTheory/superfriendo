@@ -93,6 +93,13 @@ keeps the previous published result during the busy interval, and publishes the
 snapshot at `V-Blank + 4608`. This atomic snapshot is a MODEL ASSUMPTION; the
 manual's approximate busy period does not specify per-bit capture timing.
 
+ADR 0003 S12 also carries the inherited 256-master-clock multiple constraint
+for repeated auto-read starts. This bounded primary-source pass did not find a
+source that resolves its exact phase or recurrence. The candidate records that
+constraint separately as pending C4 evidence; the 03-11 boundary diagnostic
+must either pin a deterministic recurrence and examples or amend S12 before
+`--ready` can pass. It is not presented as a Nintendo manual fact.
+
 For a CPU bus access, settle due events at `t_eff = start + cost`, then perform
 the access effect. If a queued host-input event and an observation/capture share
 a timestamp, host input is applied first. A register read observes flags after

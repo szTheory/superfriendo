@@ -51,6 +51,29 @@ per-check filters (a way to run a subset of rows and call it the required lane),
 flags. D-12 adds the test seam (`--inventory`, `--checks-dir`, `--out`) and D-24 adds
 `--require-clean`; neither selects rows.
 
+## S0 candidate profile gates
+
+The required `s0-profile` row runs `/bin/bash checks/s0-profile.sh` with a 30-second
+structural timeout. Its default mode checks the complete `s0-ntsc-lorom` candidate,
+keeps `owner_confirmed=no` and `profile_scoped_claims=none`, and refuses a current
+claim that names this pending profile. This is the routine required check; it does
+not require Phase 3 timing evidence that later plans have not produced.
+
+`/bin/bash checks/s0-profile.sh --control` plants a missing required field, a
+forged dated G4 value without an owner record, and a current claim against the
+pending profile. Each must fail with its specific `s0.profile` token. The
+required row uses this control and does not convert the candidate's pending
+state into approval.
+
+`/bin/bash checks/s0-profile.sh --ready` is a later engineering-readiness gate. It
+requires tested C3, C4, SMP/DSP ratio and phase statuses with evidence references;
+it still requires `owner_confirmed=no`. `--confirmed` additionally requires the
+actual `docs/decisions/G4-first-profile.md` owner record, an explicit confirmation
+and date, the tested implementation/evidence references, and a SHA-256 matching
+the profile file. Initial-target wording or a missing record cannot satisfy it.
+These modes are distinct from the default required check because their evidence and
+authority prerequisites arrive later in Phase 3.
+
 ## Exit codes
 
 | Code | Meaning |
