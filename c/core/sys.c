@@ -7,6 +7,7 @@
 
 static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_t row);
 static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start);
+static void snes_after_access(xkq_core_sys *s);
 static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t start);
 static void snes_settle_events(xkq_core_sys *s, uint64_t t);
 static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t);
@@ -50,6 +51,13 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_field = 0u;
   s->snes_region = 0u;
   s->snes_pending_frame = 0u;
+  s->snes_nmitimen = 0u;
+  s->snes_h_timer = 0u;
+  s->snes_v_timer = 0u;
+  s->snes_nmi_status = 0u;
+  s->snes_irq_status = 0u;
+  s->snes_ack_pending = 0u;
+  s->snes_event_cursor = 0u;
   s->memsel = 0u;
   s->hold_owner = XKQ_HOLD_NONE;
   s->latch_cpu = 0u;
@@ -253,7 +261,9 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
   uint32_t line = s->snes_line;
   uint32_t i;
   if (line >= XKQ_SNES_LINES_PER_FIELD || s->snes_horizontal >= XKQ_SNES_LINE_CLOCKS ||
-      s->snes_vblank > 1u || s->snes_pending_frame > 1u) return 0u;
+      s->snes_vblank > 1u || s->snes_pending_frame > 1u || s->snes_event_cursor > t ||
+      s->snes_nmi_status > 1u || s->snes_irq_status > 1u || s->snes_ack_pending > 2u ||
+      s->snes_h_timer > 0x1FFu || s->snes_v_timer > 0x1FFu) return 0u;
   if (next > t) return 1u;
   count = (t - next) / (uint64_t)XKQ_SNES_LINE_CLOCKS + 1u;
   if (count > (uint64_t)XKQ_SNES_EVENT_CATCHUP_MAX) return 0u;
@@ -273,6 +283,7 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
 
 static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start) {
   uint32_t cost = xkq_core_bus_cost(s, addr24, XKQ_PIN_VDA);
+  uint32_t reg = addr24 & 0xFFFFu;
   /* Apply candidate beam events through t_eff before the addressed device effect is observed. */
   sched_access_start(s, addr24, start);
   if (start > UINT64_MAX - cost) {
@@ -280,6 +291,21 @@ static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start) {
     return;
   }
   snes_settle_events(s, start + (uint64_t)cost);
+  if (s->fault == XKQ_FAULT_NONE && bus_row(addr24) == 5u) {
+    if (reg == 0x4210u) s->snes_ack_pending = 1u;
+    else if (reg == 0x4211u) s->snes_ack_pending = 2u;
+  }
+}
+
+/* The bus samples a status value during snes_read_effect, then acknowledges after merge. Peeks do
+ * not enter this path and therefore leave the status latches unchanged. */
+static void snes_after_access(xkq_core_sys *s) {
+  if (s->snes_ack_pending == 1u) s->snes_nmi_status = 0u;
+  else if (s->snes_ack_pending == 2u) {
+    s->snes_irq_status = 0u;
+    s->irq_assert_at = ~(uint64_t)0u;
+  }
+  s->snes_ack_pending = 0u;
 }
 
 static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t start) {
@@ -301,7 +327,49 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
   if (probe_off < 16u) return; /* the diagnostic probe is not part of this cartridge profile */
   if (dev == BUS_DEV_WRAM_MIRROR) s->wram[a & 0x1FFFu] = (uint8_t)data;
   else if (dev == BUS_DEV_WRAM) s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] = (uint8_t)data;
-  else if (dev == BUS_DEV_IOREG && (a & 0xFFFFu) == 0x420Du) s->memsel = data & 1u;
+  else if (dev == BUS_DEV_IOREG) {
+    uint32_t reg = a & 0xFFFFu;
+    if (reg == 0x4200u) s->snes_nmitimen = data & 0xB0u;
+    else if (reg == 0x4207u) s->snes_h_timer = (s->snes_h_timer & 0x100u) | data;
+    else if (reg == 0x4208u) s->snes_h_timer = (s->snes_h_timer & 0xFFu) | ((data & 1u) << 8);
+    else if (reg == 0x4209u) s->snes_v_timer = (s->snes_v_timer & 0x100u) | data;
+    else if (reg == 0x420Au) s->snes_v_timer = (s->snes_v_timer & 0xFFu) | ((data & 1u) << 8);
+    else if (reg == 0x420Du) s->memsel = data & 1u;
+  }
+}
+
+/* Candidate H compare uses four master clocks per timer step. This is a project model assumption,
+ * recorded in the phase ADR; it is not evidence of hardware timing accuracy. */
+static uint32_t snes_timer_next(const xkq_core_sys *s, uint64_t cursor, uint64_t *out) {
+  const uint64_t field = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD;
+  uint32_t h_enabled = (s->snes_nmitimen & 0x20u) != 0u;
+  uint32_t v_enabled = (s->snes_nmitimen & 0x10u) != 0u;
+  uint32_t h_clock = 0u;
+  uint32_t line = 0u;
+  uint64_t phase;
+  uint64_t phase_in_line;
+  uint64_t delta;
+  if (h_enabled == 0u && v_enabled == 0u) return 0u;
+  if (h_enabled != 0u) {
+    h_clock = s->snes_h_timer * 4u;
+    if (h_clock >= XKQ_SNES_LINE_CLOCKS) return 0u;
+  }
+  phase = ((s->phase0 % field) + (cursor % field)) % field;
+  phase_in_line = phase % XKQ_SNES_LINE_CLOCKS;
+  if (v_enabled != 0u) {
+    line = s->snes_v_timer;
+    if (line >= XKQ_SNES_LINES_PER_FIELD) return 0u;
+    {
+      uint64_t target_phase = (uint64_t)line * XKQ_SNES_LINE_CLOCKS + h_clock;
+      delta = target_phase > phase ? target_phase - phase : field - phase + target_phase;
+    }
+  } else {
+    delta = h_clock > phase_in_line ? h_clock - phase_in_line : XKQ_SNES_LINE_CLOCKS - phase_in_line + h_clock;
+  }
+  if (delta == 0u) delta = field;
+  if (cursor > UINT64_MAX - delta) return 0u;
+  *out = cursor + delta;
+  return 1u;
 }
 
 static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
@@ -344,7 +412,13 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
       s->snes_line += 1u;
       if (s->snes_line == XKQ_SNES_LINES_PER_FIELD) s->snes_line = 0u;
       s->snes_horizontal = 0u;
-      if (s->snes_line == 224u) s->snes_vblank = 1u;
+      if (s->snes_line == 224u) {
+        /* Status latches at the candidate V-Blank transition before a tied timer match is applied. */
+        s->snes_vblank = 1u;
+        s->snes_nmi_status = 1u;
+        if ((s->snes_nmitimen & 0x80u) != 0u && s->nmi_edge_at == ~(uint64_t)0u)
+          xkq_core_sched_nmi(s, event_clock);
+      }
       if (s->snes_line == 0u) {
         /* Stable tie order at wrap: advance the line, clear V-Blank, then publish frame metadata. */
         s->snes_vblank = 0u;
@@ -358,6 +432,14 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
     }
     s->snes_next_line_clock = next + advance;
   }
+  {
+    uint64_t timer_event = 0u;
+    if (snes_timer_next(s, s->snes_event_cursor, &timer_event) != 0u && timer_event <= t) {
+      s->snes_irq_status = 1u;
+      if (s->irq_assert_at == ~(uint64_t)0u) xkq_core_sched_irq(s, timer_event);
+    }
+    s->snes_event_cursor = t;
+  }
   h0 = (uint32_t)(s->phase0 % XKQ_SNES_LINE_CLOCKS);
   h1 = (uint32_t)(t % XKQ_SNES_LINE_CLOCKS);
   s->snes_horizontal = h0 + h1;
@@ -366,10 +448,16 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
 
 static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_t row) {
   uint32_t a = addr24 & 0xFFFFFFu;
+  uint32_t reg = a & 0xFFFFu;
   uint32_t rom_word = bus_snes_rom_word(s, a);
   if ((rom_word & 0x10000u) != 0u) return rom_word & 0xFFFFu;
   if (row == 0u) return (uint32_t)s->wram[a & 0x1FFFu] | 0xFF00u;
   if (row == 10u) return (uint32_t)s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] | 0xFF00u;
+  if (row == 5u) {
+    if (reg == 0x4210u) return ((s->snes_nmi_status & 1u) << 7) | 0x8000u;
+    if (reg == 0x4211u) return ((s->snes_irq_status & 1u) << 7) | 0x8000u;
+    if (reg == 0x4212u) return ((s->snes_vblank & 1u) << 7) | 0x8000u;
+  }
   return 0u;
 }
 
@@ -386,6 +474,13 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put32(dst, at, s->snes_field);
   at = sched_put32(dst, at, s->snes_region);
   at = sched_put32(dst, at, s->snes_pending_frame);
+  at = sched_put32(dst, at, s->snes_nmitimen);
+  at = sched_put32(dst, at, s->snes_h_timer);
+  at = sched_put32(dst, at, s->snes_v_timer);
+  at = sched_put32(dst, at, s->snes_nmi_status);
+  at = sched_put32(dst, at, s->snes_irq_status);
+  at = sched_put32(dst, at, s->snes_ack_pending);
+  at = sched_put64(dst, at, s->snes_event_cursor);
   at = sched_put64(dst, at, s->snes_next_line_clock);
   at = sched_put64(dst, at, s->snes_last_frame_clock);
   at = sched_put64(dst, at, s->snes_frame_clock);
