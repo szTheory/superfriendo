@@ -1,0 +1,14 @@
+id=s0-diagnostic-001
+status=current
+profile=diagnostic-only
+rung=L0
+statement=the source-built S0 diagnostic produces its specified guest verdict, frame and video observations, and silent sample counts on the diagnostic-only model
+evidence=s0-source
+evidence=s0-profile
+evidence=s0-replay
+not_tested=any console hardware or hardware revision behaviour, timing accuracy, or hardware qualification
+not_tested=any commercial or third-party content, game compatibility, or cartridge beyond this original LoROM diagnostic
+not_tested=SPC700 or IPL execution, DSP output, waveform, non-silent audio, audio compatibility, or audio quality; APU ports use a labelled open-bus shortcut
+not_tested=other regions, mappings, SRAM, enhancement chips, peripherals, hosts, toolchains, packages, or release qualification
+not_tested=owner G4 confirmation or authority to make a hardware-profile claim
+reviewed=2026-11-11
