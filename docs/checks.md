@@ -121,6 +121,29 @@ inventory and id list at `HEAD` and, with `--base-ref REF` (CI: the target branc
 - Helpers that are not checks live in `scripts/lib/`. Every top-level `checks/*.sh`
   must be referenced by a row's `cmd` or `control_cmd`, else `E_ORPHAN`.
 
+## Facade object boundary
+
+The existing required `facade-imports` row checks the compiled facade against the
+plain core object, the memory-primitive allowlist and the facade section allowlist.
+Core imports pass only when the plain core defines them and their names do not
+begin `xkq_core_debug_`. A debug-hook import fails with
+`FINDING facade.debug-import` and `FAIL-REASON: facade.debug-import`; other
+unlisted imports keep the `facade.import-unlisted` reason. The section check
+continues to reject mutable facade state.
+
+Its existing `--control` path retains the allow-minus-memset, `printf` and
+`clock_gettime` plants and adds `debug-reference`. That plant compiles a temporary
+facade reference to the real `xkq_core_debug_set_flat`, verifies the symbol is
+defined by the plain core object, and requires the exact `facade.debug-import`
+reason. The combined control still uses the existing inventory row and returns
+its existing `facade.import-unlisted` control token only when all four plants
+are detected; no duplicate check or CI build is added. For the Phase 3 plan's
+captured old-miss/new-catch comparison, the direct-run logs are under
+`build/check/work/facade-imports-control-logs/`, and the execution summary records
+the decisive lines. `scripts/check.sh` owns and recreates its run-specific output
+directory, so direct-run `CHECK_OUT` logs are local evidence rather than a
+cross-run artifact store.
+
 ## Record files
 
 Under `build/check/RUN_ID/` (ignored by git, rebuilt every run; written by the runner only):

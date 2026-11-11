@@ -23,5 +23,24 @@ it and the revised checker must reject it with a precise failure token. Preserve
 all current positive checks and existing planted controls. Plan this work as a
 predecessor of facade integration, with its focused evidence and canonical gate.
 
-This is a documented transfer of unimplemented preventive work, not a completed
-code fix, accepted risk, public ABI claim, or permission to start Phase 3.
+The guard and real-symbol control were implemented in Phase 03 Plan 03-01. This
+todo remains pending until the accountable Phase 3 verifier reviews the committed
+change and its evidence; the unchanged Phase 2 audit is historical and does not
+verify this implementation.
+
+## Execution evidence
+
+- **Implementation owner:** Phase 3 plan executor, responsible for the checker,
+  exact failure token and real-symbol plant.
+- **Verifier:** the accountable Phase 3 verifier, responsible for independent
+  review before this todo is resolved.
+- **Old miss:** `build/check/work/facade-imports-control-logs/debug-reference.old-miss.log`
+  records the pre-fix checker accepting `xkq_core_debug_set_flat` as a defined
+  core reference and exiting 0.
+- **New catch:** `build/check/work/facade-imports-control-logs/debug-reference.new-catch.log`
+  records `FINDING facade.debug-import xkq_core_debug_set_flat` and
+  `FAIL-REASON: facade.debug-import`. The current `--control` also requires the
+  real symbol in the plain core's defined-symbol set before it counts detection.
+- The required inventory row and control token are unchanged. See
+  `docs/checks.md` and `.planning/phases/03-s0-vertical-slice/03-01-SUMMARY.md`
+  for the boundary contract and run evidence.
