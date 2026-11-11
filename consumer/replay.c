@@ -663,6 +663,13 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         audio_data = NULL;
         audio_mutation_applied = 1;
       }
+      if (s0 != 0 && inject != 0 && audio_mutation == AUDIO_MUTATION_ZERO_NULL &&
+          (audio_mutation_applied == 0 || audio_data != NULL || observed_bytes != 0u || ad.samples != 0u)) {
+        free(buf);
+        (void)xkq_destroy(&m);
+        printf("FAIL-REASON: s0.audio-control zero-null mutation was not applied to a valid empty chunk\n");
+        return 1;
+      }
       if (audio_samples > UINT64_MAX - ad.samples || audio_bytes > UINT64_MAX - observed_bytes) {
         free(buf);
         (void)xkq_destroy(&m);
@@ -678,6 +685,9 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         free(buf);
         (void)xkq_destroy(&m);
         return 1;
+      }
+      if (s0 != 0 && inject != 0 && audio_mutation == AUDIO_MUTATION_ZERO_NULL) {
+        printf("AUDIO-OBSERVED zero-null data=NULL bytes=0 samples=0 accepted=1\n");
       }
       sha256_update_u32le(&dig_audio, ad.rate);
       sha256_update_u32le(&dig_audio, ad.channels);
@@ -762,6 +772,12 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     } else {
       t += STEP_UNITS;
     }
+  }
+
+  if (audio_mutation == AUDIO_MUTATION_ZERO_NULL && audio_mutation_applied == 0) {
+    (void)xkq_destroy(&m);
+    printf("FAIL-REASON: s0.audio-control zero-null mutation was never applied\n");
+    return 1;
   }
 
   if (s0 != 0) {
