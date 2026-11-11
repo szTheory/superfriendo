@@ -35,7 +35,7 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 ### Core Boundary and Determinism
 
 - [x] **COR-01**: The machine core performs no file, clock, device, thread or global-state access; the host supplies content, input and storage, and consumes video, audio and results
-- [ ] **COR-02**: Two independent machine instances can run in the same process without sharing mutable state, demonstrated by a test
+- [x] **COR-02**: Two independent machine instances can run in the same process without sharing mutable state, demonstrated by a test
 - [ ] **COR-03**: Given the same profile, content and input recording, two fresh runs produce identical machine progress, raw video and raw audio
 - [x] **COR-04**: Power-on RAM and phase state come from a seeded pattern recorded in every run, with no host entropy or wall-clock input
 - [ ] **COR-05**: Each emitted frame is self-describing (dimensions, field/region, master clocks consumed) and no fixed frame-length constant is assumed
@@ -51,12 +51,12 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 
 ### Machine Slice (first end-to-end)
 
-- [ ] **MAC-01**: A LoROM cartridge with header detection loads; copier-header, non-power-of-two and ambiguous-region inputs are refused visibly, with generated fixtures and refusal tests
+- [x] **MAC-01**: A LoROM cartridge with header detection loads; copier-header, non-power-of-two and ambiguous-region inputs are refused visibly, with generated fixtures and refusal tests
 - [ ] **MAC-02**: The machine runs a master-clock timeline with scanline, NMI, vblank and IRQ events and basic DMA, with a guest-independent frame boundary decided by a diagnostic
 - [ ] **MAC-03**: A standard joypad on port 1 is readable by auto-poll and manual read, and a diagnostic records which input the latch captured
 - [ ] **MAC-04**: A minimal PPU produces a deterministic raw framebuffer sufficient to display an original diagnostic result
 - [ ] **MAC-05**: Audio output has the correct per-frame sample counts at the profile's SMP/DSP ratio; any APU port shortcut is labelled and backs no audio claim
-- [ ] **MAC-06**: An original diagnostic ROM, built from in-repo source, reports its verdict through guest-visible state a headless runner can assert, without needing SRAM
+- [x] **MAC-06**: An original diagnostic ROM, built from in-repo source, reports its verdict through guest-visible state a headless runner can assert, without needing SRAM
 
 ### Runner, Replay and Observation
 
@@ -162,7 +162,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | PRF-04 | Phase 1 | Complete |
 | PRF-05 | Phase 3 | Pending (gate G4) |
 | COR-01 | Phase 1 | Complete |
-| COR-02 | Phase 3 | Pending |
+| COR-02 | Phase 3 | Complete |
 | COR-03 | Phase 3 | Pending |
 | COR-04 | Phase 2 | Complete |
 | COR-05 | Phase 3 | Pending |
@@ -172,12 +172,12 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | CPU-01 | Phase 2 | Complete |
 | CPU-02 | Phase 2 | Complete |
 | CPU-03 | Phase 2 | Complete |
-| MAC-01 | Phase 3 | Pending |
+| MAC-01 | Phase 3 | Complete |
 | MAC-02 | Phase 3 | Pending |
 | MAC-03 | Phase 3 | Pending |
 | MAC-04 | Phase 3 | Pending |
 | MAC-05 | Phase 3 | Pending |
-| MAC-06 | Phase 3 | Pending |
+| MAC-06 | Phase 3 | Complete |
 | RUN-01 | Phase 4 | Pending |
 | RUN-02 | Phase 1 | Complete |
 | RUN-03 | Phase 4 | Pending |

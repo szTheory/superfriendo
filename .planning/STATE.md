@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: S0 Vertical Slice
-current_plan: 4
+current_plan: 5
 status: executing
-stopped_at: Completed 03-03-PLAN.md
-last_updated: "2026-11-11T05:41:09.427Z"
+stopped_at: Completed 03-04-PLAN.md
+last_updated: "2026-11-11T06:39:56.948Z"
 last_activity: 2026-11-10
 last_activity_desc: Phase 03 execution started
-state_head: 0ccc905ffcde66b08d73f75061f44cffbf1534a2
+state_head: 5b4512fefefe80b3f329ee11851fa3a11f5cd522
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 48
-  completed_plans: 36
+  completed_plans: 37
   percent: 29
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 03 (S0 Vertical Slice) — EXECUTING
-Current Plan: 4
+Current Plan: 5
 Total Plans in Phase: 15
 Status: Ready to execute
 Last activity: 2026-11-10 — Phase 03 execution started
@@ -68,6 +68,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P01 | 16 min | 2 tasks | 8 files |
 | Phase 03 P02 | 27 min | 2 tasks | 8 files |
 | Phase 03 P03 | 33min | 2 tasks | 16 files |
+| Phase 03 P04 | 55min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -99,6 +100,9 @@ Recent decisions affecting current work:
 - [Phase 03]: The source-built guest owns its PASS/FAIL comparison and report writes; generated images are build-only and do not depend on SRAM.
 - [Phase 03]: Multi-output generators use optional exact fixture ID/path inputs for ledger requests; single-output generator callers remain compatible.
 - [Phase 03]: Historical rights false positives are disposed only by exact immutable blob and match identity, with same-path unrelated-secret history controls retained.
+- [Phase 03]: Keep immutable ROM bytes and length in a caller-owned envelope tail, outside serialized mutable state.
+- [Phase 03]: Execute the generated PASS/FAIL guests through the canonical CPU and bus; unsupported device windows remain open bus in this ROM-only tracer.
+- [Phase 03]: Map supported full-bank LoROM windows alongside upper-window aliases and WRAM; ignore writes to cartridge ROM.
 
 ### Pending Todos
 
@@ -139,6 +143,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-11T05:41:09.296Z
-Stopped at: Completed 03-03-PLAN.md
+Last session: 2026-11-11T06:39:56.818Z
+Stopped at: Completed 03-04-PLAN.md
 Resume file: None
