@@ -38,6 +38,37 @@ EXP="$ROOT/fixtures/l0/expect-good.txt"
 [ -f "$EXP" ] || { echo "ENV: $EXP is missing" >&2; exit 2; }
 [ -f "$REC" ] || { echo "ENV: $REC is missing" >&2; exit 2; }
 
+run_audio_shape_controls() {
+  local exp="$CHECK_OUT/l0-audio-shape.expect" mutation reason out rc reason_count
+  printf 'assert claimed-total audio.samples_total >= 1\nassert claimed-chunk audio.f0.samples >= 1\n' \
+    > "$exp" || return 2
+  for mutation in channels format truncated extra max-count; do
+    case "$mutation" in
+      channels) reason=l0.audio-channels ;;
+      format) reason=l0.audio-format ;;
+      truncated|max-count) reason=l0.audio-truncated ;;
+      extra) reason=l0.audio-count ;;
+    esac
+    out=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" --content "$FIX" --recording "$REC" --expect "$exp" \
+      --test-audio-mutation "$mutation" 2>&1)
+    rc=$?
+    reason_count=$(printf '%s\n' "$out" | grep -c '^FAIL-REASON: ' || true)
+    if [ "$rc" != 1 ] || [ "$reason_count" != 1 ] || \
+       ! printf '%s\n' "$out" | grep -Fqx "FAIL-REASON: $reason" || \
+       printf '%s\n' "$out" | grep -q '^digest\.' || \
+       printf '%s\n' "$out" | grep -q '^ASSERT-OK claimed-'; then
+      printf '%s\n' "$out" | sed '/^FAIL-REASON: /d' >&2
+      rm -f "$exp"
+      echo "FAIL-REASON: l0.audio-control mutation=$mutation did not stop before observations with reason=$reason"
+      return 1
+    fi
+    printf 'L0-AUDIO-CONTROL %s ok reason=%s\n' "$mutation" "$reason"
+  done
+  rm -f "$exp"
+}
+
+run_audio_shape_controls || exit $?
+
 sha256_of() {  # sha256_of FILE : lowercase hex digest
   if command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$1" | cut -d' ' -f1
