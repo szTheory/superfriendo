@@ -96,8 +96,7 @@ if [ "$CONTROL" = 1 ]; then
   control clock-gettime "$D/clock.c" "$ALLOW"
   cp "$SRC" "$D/debug-reference.c" || exit 2
   {
-    echo 'extern unsigned int xkq_core_debug_set_flat(void *, unsigned int);'
-    echo 'unsigned int xkq_plant_debug_import(void *state, unsigned int tail_bytes) {'
+    echo 'unsigned int xkq_plant_debug_import(xkq_core_sys *state, unsigned int tail_bytes) {'
     echo '  return xkq_core_debug_set_flat(state, tail_bytes);'
     echo '}'
   } >> "$D/debug-reference.c"

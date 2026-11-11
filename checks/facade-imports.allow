@@ -7,5 +7,7 @@
 # Nothing from stdio, time, pthread, dl*, the malloc family or any other libc may be listed: fix the facade instead.
 # A new entry needs a deliberate edit of this file in the same change that adds the import (D-33).
 # The facade is compiled with -fno-stack-protector, so ___stack_chk_guard and ___stack_chk_fail never appear.
-# Apple clang lowers the facade's zero-value memset calls (block zeroing in xkq_create, descriptor zeroing in the read calls) to bzero; the 32-byte content copy is inlined, so memcpy and memset are not imported today.
+# Apple clang lowers the facade's zero-value memset calls (block zeroing in xkq_create, descriptor zeroing in the read calls) to bzero.
+# memcpy owns the validated L0/S0 borrower bytes, including a variable-size S0 LoROM copy; validation caps the size before allocation and the same exact size is used at free.
 bzero
+memcpy
