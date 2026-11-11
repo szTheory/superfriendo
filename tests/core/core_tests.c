@@ -2978,6 +2978,31 @@ static void case_s0_view_state(void) {
   free(image);
 }
 
+/* The output frame closes at the first beam wrap, independently of a guest-written verdict. */
+static void case_s0_frame_boundary(void) {
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
+  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  xkq_core_sys *s;
+  const char *refusal;
+  uint64_t boundary;
+  uint64_t target;
+  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
+  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
+  if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
+  s = &snes->state;
+  boundary = 357368u - s->phase0; /* independently derived candidate field length minus power-on phase */
+  target = boundary + 1u;
+  CHECK(boundary > 0u && target < XKQ_RUN_TARGET_MAX);
+  s->halt = XKQ_HALT_STP; /* isolate the timeline from CPU verdict writes and instruction timing */
+  CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+  if (s->clock != boundary)
+    case_failf("first frame wrap expected clock=%llu, got clock=%llu", (unsigned long long)boundary,
+               (unsigned long long)s->clock);
+  free(snes);
+  free(image);
+}
+
 typedef struct case_entry {
   const char *name;
   void (*fn)(void);
@@ -3099,6 +3124,7 @@ static const case_entry g_cases[] = {
     {"s0.loader-refusals", case_s0_loader_refusals},
     {"s0.rom-boundaries", case_s0_rom_boundaries},
     {"s0.view-state", case_s0_view_state},
+    {"s0.frame-boundary", case_s0_frame_boundary},
 };
 
 static int run_case(const char *name) {
