@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-11-10. Autonomous default (not an owner decision); its reversal cost rises after Phase 3, when the first device and the first scheduler consumer depend on the pack, the latch owners and the boundary. It is written after the bus (plan 02-01, `c/core/bus.inc`, `c/core/sys.h`) and before any PPU or DMA code reads it. The decisions it records are D-04 and D-06 to D-12 of the Phase 2 context; the deviations from their literal text are listed under Deviations.
+Accepted 2026-11-10. Autonomous default (not an owner decision); its reversal cost rises after Phase 3, when the first device and the first scheduler consumer depend on the pack, the latch owners and the boundary. It is written after the bus (plan 02-01, `c/core/bus.inc`, `c/core/sys.h`) and before any PPU or DMA code reads it. The decisions it records are D-04 and D-06 to D-12 of the Phase 2 context; the deviations from their literal text are listed under Deviations. A Phase 3 amendment dated 2026-11-11 records the first opt-in ROM-only LoROM path below; the Phase 2 evidence remains historical.
 
 ## Criterion
 
@@ -74,6 +74,14 @@ A const parallel-array table in `bus.inc` (positional columns: offset low and hi
 Sources are listed under Evidence summary. Rows marked phase3 carry an asserted cost and a placeholder driven mask (open bus); the claims name them as not tested. The `$4000-$41FF` window is taken as extra-slow (12) for its whole width; the part of it that no register uses is not tested, because the sources disagree there. MEMSEL is bit 0 of the `$420D` write only; the new value takes effect from the next access, and the cost of the write itself comes from the value before it. A read of `$420D` is open bus (undriven), so the CPU latch shows.
 
 The pure function `xkq_core_bus_cost` is checked by `bus.speed-oracle` against an independent if/else predicate for every bank, every page, both ends of the page, both MEMSEL values and the kinds of cycle (262,144 address points per MEMSEL value).
+
+### Phase 3 ROM-only LoROM path (plan 03-04)
+
+The table above records the Phase 2 map: cartridge rows were then open bus. Plan 03-04 adds an opt-in SNES mode for the generated S0 diagnostic through `xkq_core_snes`, without changing the legacy `xkq_core_sys` or flat-tail path. The immutable, caller-owned `xkq_core_rom_view` is at the envelope tail, after the state block. A state-only bus call reads that view only when `snes_enabled` is set by a successful `xkq_core_snes_power_on`.
+
+The accepted input is a power-of-two image from 32 KiB through 4 MiB, without a 512-byte copier prefix. The loader bounds-checks before reading the header at `$00:7FC0`, rejects two plausible LoROM candidates at `$00:7FC0` and `$00:FFC0`, and requires a reset vector of at least `$8000`, a nontrivial complementary checksum pair, and a declared size matching the actual image length. It accepts only ROM-only, no-SRAM LoROM headers. Destination metadata values 0 and 1 are the input's NTSC-compatible policy; they do not identify the console's hardware region or establish accuracy. Unsupported mappings, ambiguous metadata and malformed headers return stable refusal IDs before changing the envelope.
+
+In this mode, `$00-$3F` and `$80-$BF` map ROM at `$8000-$FFFF`; `$40-$7D` and `$C0-$FF` map their full 64 KiB banks; `$7E-$7F` remain WRAM. The file offset uses the bank's low seven bits and address's low 15 bits, mirrored by the validated power-of-two image size. ROM is immutable: writes are ignored after the shared bus boundary accounts for the access. Reads use the same cost, latch and trace path as other accesses; unimplemented windows remain open bus. The generated PASS/FAIL guests and mapping tests exercise this model. These checks establish deterministic core behavior for this input contract, not hardware compatibility.
 
 ### The NOMEM rule as clarified
 
