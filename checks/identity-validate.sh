@@ -25,10 +25,9 @@
 #   their verdicts to the same function under the same rule.
 #   All checks run before the verdict; `FAIL-REASON:` names the first failing check in the order above.
 #   --consumer PATH  consumer used for the build_id comparison (default CHECK_OUT/consumer-build/xkq-replay)
-#   --control        first plants three bad records (core.power_on_override=fill:ff, core.seed_source=host-entropy,
-#                    cpu_vectors.full=ran:many) and requires record_lint to report identity.override-in-record,
-#                    identity.seed-source and identity.vectors-full
-#                    (else FAIL-REASON: identity.plant-undetected); then
+#   --control        plants bad records (override, seed source, vector count, missing S0 fields) and requires
+#                    record_lint to report the precise identity tokens; with S0 rows selected, it also plants
+#                    missing, wrong-profile and wrong-content evidence artifacts; then
 #                    rebuilds the consumer from the moved prefix with -DXKQ_BUILD_ID=0000000000000000 and
 #                    validates with it; must fail with identity.build-id only (the record goes to a temp
 #                    file so the real record of the passing run stays)
@@ -67,6 +66,7 @@ if [ -z "$RES" ]; then
 fi
 [ -f "$RES" ] || { echo "ENV: results file not found: $RES" >&2; exit 2; }
 [ -f "$INV" ] || { echo "ENV: inventory not found: $INV" >&2; exit 2; }
+[ -n "${CHECK_RUN_ID:-}" ] || CHECK_RUN_ID=$(awk -F'\t' 'NR == 1 { print $1; exit }' "$RES")
 [ -n "$CONSUMER" ] || CONSUMER="$CHECK_OUT/consumer-build/xkq-replay"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-idval.XXXXXX") || exit 2
@@ -87,7 +87,8 @@ verdict() {  # NAME TOKEN ok|fail [DETAIL]
 # accepts `missing` (the mini lane without core-tests writes it for each core.* key).
 _rl_value() { grep -m 1 "^$2=" "$1" 2>/dev/null | cut -d= -f2-; }
 record_lint() {
-  local f=$1 ov k bad=""
+  local f=$1 ov k bad="" state missing="" manifest_keys record_keys manifest_hash record_hash control_log
+  local control_ids control_assertions control_hash control_count assertion_count
   ov=$(_rl_value "$f" core.power_on_override)
   case "$ov" in
     none|missing) verdict power-on-override identity.override-in-record ok ;;
@@ -110,6 +111,48 @@ record_lint() {
             esac ;;
     *) verdict vectors-full identity.vectors-full fail "cpu_vectors.full='${k:-absent}' (ran:N, not-run or missing)" ;;
   esac
+  state=$(identity_s0_inventory_state "$INV" "$LANE")
+  if [ "$state" = partial ]; then
+    verdict s0-evidence identity.s0-evidence fail 'S0 source/profile/replay rows are incomplete in the selected inventory'
+  elif [ "$state" = complete ]; then
+    for k in s0.evidence_sha256 s0.run_id s0.source_tree_sha256 s0.fixture_dir s0.profile_sha256 \
+      s0.spec_sha256 s0.generator_sha256 s0.generator_wrapper_sha256 s0.report_schema_sha256 \
+      s0.recording_sha256 s0.recording_content_sha256 s0.recording_seed s0.recording_profile s0.recording_time_unit \
+      s0.profile_id s0.profile_c3_choice s0.profile_c4_auto_poll_repeat_rule s0.profile_power_on_phase \
+      s0.profile_beam_phase_mapping s0.profile_sample_numerator s0.profile_sample_denominator \
+      s0.digest_progress s0.digest_video s0.digest_audio s0.assertions_ids s0.controls_ids s0.cases_ids \
+      s0.assertions_count s0.controls_count s0.cases_count s0.guest_pass_verdict s0.guest_fail_verdict s0.report_version \
+      s0.control_row_controls_ids s0.control_row_assertions_ids s0.control_row_log_sha256 \
+      s0.control_row_controls_count s0.control_row_assertions_count; do
+      case "$(_rl_value "$f" "$k")" in ''|missing) missing="$missing $k" ;; esac
+    done
+    if [ -n "$missing" ]; then
+      verdict s0-evidence identity.s0-evidence fail "missing S0 identity fields:$missing"
+    elif [ ! -s "$CHECK_OUT/s0-run-evidence.tsv" ]; then
+      verdict s0-evidence identity.s0-evidence fail 'current-run S0 evidence manifest is missing'
+    else
+      manifest_keys=$(grep '^s0\.' "$CHECK_OUT/s0-run-evidence.tsv" | LC_ALL=C sort)
+      record_keys=$(grep '^s0\.' "$f" | grep -v '^s0.evidence_sha256=' | grep -v '^s0.control_row_' | LC_ALL=C sort)
+      manifest_hash=$(identity_hash "$CHECK_OUT/s0-run-evidence.tsv")
+      record_hash=$(_rl_value "$f" s0.evidence_sha256)
+      control_log="$(dirname "$RES")/logs/s0-replay.control.log"
+      control_ids=$(identity_s0_csv "$control_log" controls)
+      control_assertions=$(identity_s0_csv "$control_log" assertions)
+      control_hash=$(identity_hash "$control_log")
+      control_count=$(grep -Ec '^S0-(CONTROL|AUDIO-CONTROL) [^ ]+ ok([[:space:]]|$)' "$control_log" 2>/dev/null)
+      assertion_count=$(grep -c '^ASSERT-OK ' "$control_log" 2>/dev/null)
+      if [ -n "$manifest_keys" ] && [ "$manifest_keys" = "$record_keys" ] && [ "$record_hash" = "$manifest_hash" ] && \
+         [ "$(_rl_value "$f" s0.control_row_controls_ids)" = "$control_ids" ] && \
+         [ "$(_rl_value "$f" s0.control_row_assertions_ids)" = "$control_assertions" ] && \
+         [ "$(_rl_value "$f" s0.control_row_log_sha256)" = "$control_hash" ] && \
+         [ "$(_rl_value "$f" s0.control_row_controls_count)" = "$control_count" ] && \
+         [ "$(_rl_value "$f" s0.control_row_assertions_count)" = "$assertion_count" ]; then
+        verdict s0-evidence identity.s0-evidence ok
+      else
+        verdict s0-evidence identity.s0-evidence fail 'record fields or digest differ from the run manifest'
+      fi
+    fi
+  fi
 }
 
 if [ "$CONTROL" = 1 ]; then
@@ -123,9 +166,52 @@ if [ "$CONTROL" = 1 ]; then
   printf '%s\n' 'format=x' 'seed_source=recording' 'core.seed_source=fixed' 'core.power_on_override=none' 'cpu_vectors.full=ran:many' > "$T/plant-full.txt"
   GOT=$( NFAIL=0; FIRST=""; record_lint "$T/plant-full.txt" > /dev/null; echo "${FIRST%% *}" )
   [ "$GOT" = identity.vectors-full ] || { echo "FAIL-REASON: identity.plant-undetected vectors-full"; exit 1; }
-  printf '%s\n' 'format=x' 'seed_source=recording' 'core.seed_source=fixed' 'core.power_on_override=none' 'cpu_vectors.full=not-run' > "$T/plant-missing-s0.txt"
-  GOT=$( NFAIL=0; FIRST=""; record_lint "$T/plant-missing-s0.txt" > /dev/null; echo "${FIRST%% *}" )
-  [ "$GOT" = identity.s0-evidence ] || { echo "FAIL-REASON: identity.s0-identity-undetected missing S0 evidence"; exit 1; }
+  if [ "$(identity_s0_inventory_state "$INV" "$LANE")" = complete ]; then
+    printf '%s\n' 'format=x' 'seed_source=recording' 'core.seed_source=fixed' 'core.power_on_override=none' 'cpu_vectors.full=not-run' > "$T/plant-missing-s0.txt"
+    GOT=$( NFAIL=0; FIRST=""; record_lint "$T/plant-missing-s0.txt" > /dev/null; echo "${FIRST%% *}" )
+    [ "$GOT" = identity.s0-evidence ] || { echo "FAIL-REASON: identity.s0-identity-undetected missing S0 evidence"; exit 1; }
+    S0_RUN=${CHECK_RUN_ID:-$(awk -F'\t' 'NR == 1 { print $1; exit }' "$RES")}
+    S0_TREE=${CHECK_TREE_SHA256:-}
+    if [ -z "$S0_TREE" ]; then
+      S0_TH=$(/bin/bash "$ROOT/scripts/tree-hash.sh") || exit 2
+      S0_TREE=${S0_TH%% *}
+    fi
+    S0_LOGDIR="$(dirname "$RES")/logs"
+    S0_TOKEN=$(identity_s0_validate_manifest "$T/missing-s0-evidence.tsv" "$RES" "$INV" "$LANE" \
+      "$S0_LOGDIR" "$S0_RUN" "$S0_TREE" "$S0_TREE")
+    S0_RC=$?
+    [ "$S0_RC" = 1 ] && [ "$S0_TOKEN" = identity.s0-evidence ] || {
+      echo "FAIL-REASON: identity.s0-missing-artifact-undetected token=${S0_TOKEN:-none}"; exit 1;
+    }
+    echo 'CONTROL s0-missing-artifact detected identity.s0-evidence'
+    [ -s "$CHECK_OUT/s0-run-evidence.tsv" ] || { echo 'FAIL-REASON: identity.s0-baseline-missing'; exit 1; }
+    sed 's/^s0.profile_sha256=.*/s0.profile_sha256=0000000000000000000000000000000000000000000000000000000000000000/' \
+      "$CHECK_OUT/s0-run-evidence.tsv" > "$T/wrong-s0-profile.tsv" || exit 2
+    S0_TOKEN=$(identity_s0_validate_manifest "$T/wrong-s0-profile.tsv" "$RES" "$INV" "$LANE" \
+      "$S0_LOGDIR" "$S0_RUN" "$S0_TREE" "$S0_TREE")
+    S0_RC=$?
+    [ "$S0_RC" = 1 ] && [ "$S0_TOKEN" = identity.s0-profile ] || {
+      echo "FAIL-REASON: identity.s0-wrong-profile-undetected token=${S0_TOKEN:-none}"; exit 1;
+    }
+    echo 'CONTROL s0-wrong-profile detected identity.s0-profile'
+    sed 's/^s0.recording_content_sha256=.*/s0.recording_content_sha256=0000000000000000000000000000000000000000000000000000000000000000/' \
+      "$CHECK_OUT/s0-run-evidence.tsv" > "$T/wrong-s0-content.tsv" || exit 2
+    S0_TOKEN=$(identity_s0_validate_manifest "$T/wrong-s0-content.tsv" "$RES" "$INV" "$LANE" \
+      "$S0_LOGDIR" "$S0_RUN" "$S0_TREE" "$S0_TREE")
+    S0_RC=$?
+    [ "$S0_RC" = 1 ] && [ "$S0_TOKEN" = identity.s0-recording ] || {
+      echo "FAIL-REASON: identity.s0-wrong-content-undetected token=${S0_TOKEN:-none}"; exit 1;
+    }
+    echo 'CONTROL s0-wrong-content detected identity.s0-recording'
+    awk -F'\t' -v lane="$LANE" '$1 == "s0-replay" && $2 == lane { print }' "$INV" > "$T/partial-s0-inventory.tsv" || exit 2
+    S0_TOKEN=$(identity_s0_validate_manifest "$CHECK_OUT/s0-run-evidence.tsv" "$RES" "$T/partial-s0-inventory.tsv" \
+      "$LANE" "$S0_LOGDIR" "$S0_RUN" "$S0_TREE" "$S0_TREE")
+    S0_RC=$?
+    [ "$S0_RC" = 1 ] && [ "$S0_TOKEN" = identity.s0-inventory ] || {
+      echo "FAIL-REASON: identity.s0-partial-inventory-undetected token=${S0_TOKEN:-none}"; exit 1;
+    }
+    echo 'CONTROL s0-partial-inventory detected identity.s0-inventory'
+  fi
 fi
 
 if [ "$CONTROL" = 1 ]; then
@@ -231,6 +317,21 @@ fi
 
 # power-on-override and seed-source (and the later record_lint verdicts): the record alone decides
 record_lint "$REC"
+
+S0_STATE=$(identity_s0_inventory_state "$INV" "$LANE")
+if [ "$S0_STATE" = complete ]; then
+  S0_FILE="$CHECK_OUT/s0-run-evidence.tsv"
+  S0_TOKEN=$(identity_s0_validate_manifest "$S0_FILE" "$RES" "$INV" "$LANE" \
+    "$(dirname "$RES")/logs" "$CHECK_RUN_ID" "$REC_TREE" "$NOW_TREE")
+  S0_RC=$?
+  S0_WANT=$(rec_value s0.evidence_sha256)
+  S0_HAVE=$(identity_hash "$S0_FILE")
+  if [ "$S0_RC" = 0 ] && [ "$S0_TOKEN" = ok ] && [ "$S0_HAVE" != missing ] && [ "$S0_WANT" = "$S0_HAVE" ]; then
+    verdict s0-manifest identity.s0-manifest ok
+  else
+    verdict s0-manifest identity.s0-manifest fail "${S0_TOKEN:-identity.s0-evidence} manifest hash or current-run fields differ"
+  fi
+fi
 
 if [ "$NFAIL" -gt 0 ]; then
   echo "FAIL-REASON: $FIRST"

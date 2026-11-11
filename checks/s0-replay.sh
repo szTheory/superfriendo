@@ -28,6 +28,26 @@ BIN="$CHECK_OUT/consumer-build/xkq-contract"
 REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
 L0="$CHECK_OUT/fixtures/diag-l0.bin"
 S0_DIR="$CHECK_OUT/fixtures/s0"
+REUSE_CURRENT_PREREQUISITES=0
+current_row_pass() {
+  [ -n "${CHECK_RUN_ID:-}" ] && [ -f "${CHECK_RESULTS:-}" ] && \
+    awk -F'\t' -v run="$CHECK_RUN_ID" -v id="$1" \
+      '$1 == run && $2 == id && $3 == "PASS" && $4 == 0 && $8 == "PASS" { found = 1 }
+       END { exit !found }' "$CHECK_RESULTS"
+}
+if [ -n "${CHECK_RUN_ID:-}" ] && [ -n "${CHECK_TREE_SHA256:-}" ] && \
+   current_row_pass gen-l0-repro && current_row_pass build-relocate && current_row_pass s0-source; then
+  CURRENT_TREE=$(/bin/bash scripts/tree-hash.sh) || exit 2
+  if [ "${CURRENT_TREE%% *}" = "$CHECK_TREE_SHA256" ] && \
+     [ -s "$CHECK_OUT/fixtures/diag-l0.bin" ] && \
+     [ -x "$CHECK_OUT/consumer-build/xkq-contract" ] && \
+     [ -x "$CHECK_OUT/consumer-build/xkq-replay" ] && \
+     [ -s "$CHECK_OUT/fixtures/s0-source/run-a/diag-s0-pass.sfc" ] && \
+     [ -s "$CHECK_OUT/fixtures/s0-source/run-a/diag-s0-fail.sfc" ]; then
+    S0_DIR="$CHECK_OUT/fixtures/s0-source/run-a"
+    REUSE_CURRENT_PREREQUISITES=1
+  fi
+fi
 PASS="$S0_DIR/diag-s0-pass.sfc"
 FAIL="$S0_DIR/diag-s0-fail.sfc"
 COPIER="$S0_DIR/diag-s0-copier.sfc"
@@ -43,9 +63,11 @@ S0_AUTO_START=$((S0_VBLANK_CLOCK + 384))
 S0_AUTO_END=$((S0_VBLANK_CLOCK + 4608))
 
 if [ "$CONTROL" = 0 ] && [ "$TAP_MODE" = 0 ]; then
-  CHECK_OUT="$CHECK_OUT" /bin/bash checks/gen-l0-repro.sh || exit $?
-  /bin/bash scripts/gen-s0.sh "$S0_DIR" || exit 2
-  CHECK_OUT="$CHECK_OUT" CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash checks/build-relocate.sh || exit $?
+  if [ "$REUSE_CURRENT_PREREQUISITES" = 0 ]; then
+    CHECK_OUT="$CHECK_OUT" /bin/bash checks/gen-l0-repro.sh || exit $?
+    /bin/bash scripts/gen-s0.sh "$S0_DIR" || exit 2
+    CHECK_OUT="$CHECK_OUT" CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash checks/build-relocate.sh || exit $?
+  fi
 fi
 
 [ -x "$BIN" ] || { echo "ENV: $BIN is missing; run checks/s0-replay.sh first" >&2; exit 2; }
@@ -131,6 +153,7 @@ run_headless_guest() {  # run_headless_guest NAME CONTENT EXPECTATION EXPECTED(p
     --profile s0-ntsc-lorom --expect "$expectation" 2>&1)
   rc=$?
   printf '%s\n' "$out"
+  printf '%s\n' "$out" > "$S0_DIR/$name.stdout" || return 2
   if [ "$want" = pass ]; then
     if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep '^ASSERT-OK ' | cut -d' ' -f2)" != \
          "$(grep '^assert ' "$expectation" | cut -d' ' -f2)" ] || printf '%s\n' "$out" | grep -q '^ASSERT-FAIL '; then
@@ -228,20 +251,20 @@ run_zero_audio_chunk() {
 }
 
 run_audio_controls() {
-  local mutation token out rc
+  local mutation reason out rc
   for mutation in missing truncated count; do
-    token="s0.audio-$mutation"
+    reason="s0.audio-$mutation"
     out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/frame-intervals.xkqr" \
       --profile s0-ntsc-lorom --expect "$S0_DIR/frame-intervals.expect" \
       --test-audio-mutation "$mutation" 2>&1)
     rc=$?
-    printf '%s\n' "$out"
-    if [ "$rc" != 1 ] || ! printf '%s\n' "$out" | grep -Fqx "FAIL-REASON: $token" || \
+    if [ "$rc" != 1 ] || ! printf '%s\n' "$out" | grep -Fqx "FAIL-REASON: $reason" || \
        printf '%s\n' "$out" | grep -q '^digest\.'; then
-      echo "FAIL-REASON: $token independent audio oracle did not reject injected $mutation output"
+      printf '%s\n' "$out" | sed '/^FAIL-REASON: /d' >&2
+      echo "FAIL-REASON: s0.assertions audio oracle did not reject injected $mutation output (expected $reason)"
       return 1
     fi
-    printf 'S0-AUDIO-CONTROL %s ok token=%s\n' "$mutation" "$token"
+    printf 'S0-AUDIO-CONTROL %s ok reason=%s\n' "$mutation" "$reason"
   done
 }
 
@@ -618,3 +641,125 @@ run_s0_case reload-success "$FAIL"
 
 ELAPSED_SECONDS=$((SECONDS - START_SECONDS))
 echo "s0-replay: moved-prefix consumer read guest-owned PASS/FAIL, isolated/repeated S0 state, all refusals and allocator twins; L0 smoke remains green elapsed=${ELAPSED_SECONDS}s"
+
+# The enclosing required runner owns the run id and source-tree hash. The sidecar is only emitted
+# after every assertion/control above has passed, and identity-validate later cross-checks it against
+# this run's completed row log and generated inputs. Standalone runs retain their fresh prerequisites
+# but do not mint a current-run identity artifact without a runner-owned identity.
+if [ -n "${CHECK_RUN_ID:-}" ] || [ -n "${CHECK_TREE_SHA256:-}" ]; then
+  [ -n "${CHECK_RUN_ID:-}" ] && [ -n "${CHECK_TREE_SHA256:-}" ] && [ -f "${CHECK_RESULTS:-}" ] || {
+    echo 'FAIL-REASON: s0.identity missing runner-owned run, tree, or results identity'
+    exit 1
+  }
+  CURRENT_TREE=$(/bin/bash scripts/tree-hash.sh) || exit 2
+  [ "${CURRENT_TREE%% *}" = "$CHECK_TREE_SHA256" ] || {
+    echo 'FAIL-REASON: s0.identity source tree changed during the current run'
+    exit 1
+  }
+  for row in gen-l0-repro build-relocate s0-source; do
+    if ! awk -F'\t' -v run="$CHECK_RUN_ID" -v id="$row" \
+      '$1 == run && $2 == id && $3 == "PASS" && $4 == 0 && $8 == "PASS" { found = 1 }
+       END { exit !found }' "$CHECK_RESULTS"; then
+      echo "FAIL-REASON: s0.identity missing passing same-run prerequisite $row"
+      exit 1
+    fi
+  done
+  RUN_LOG="$(dirname "$CHECK_OUT")/$CHECK_RUN_ID/logs/s0-replay.log"
+  [ -s "$RUN_LOG" ] || { echo 'FAIL-REASON: s0.identity current-run replay log is missing'; exit 1; }
+  profile_value() {
+    awk -F= -v key="$1" '$1 == key { print substr($0, index($0, "=") + 1); exit }' \
+      "$ROOT/profiles/s0-ntsc-lorom.profile"
+  }
+  recording_value() {
+    awk -F= -v key="$1" '$1 == key { print substr($0, index($0, "=") + 1); exit }' \
+      "$S0_DIR/headless-pass.xkqr"
+  }
+  log_ids() {
+    case "$1" in
+      assertions) grep '^ASSERT-OK ' "$RUN_LOG" | awk '{ print $2 }' | LC_ALL=C sort -u | paste -sd, - ;;
+      cases) sed -n 's/^CASE s0-\([^ ]*\) ok$/\1/p' "$RUN_LOG" | LC_ALL=C sort -u | paste -sd, - ;;
+      controls) grep -E '^S0-(CONTROL|AUDIO-CONTROL) [^ ]+ ok([[:space:]]|$)' "$RUN_LOG" | awk '{ print $2 }' | LC_ALL=C sort -u | paste -sd, - ;;
+      *) return 2 ;;
+    esac
+  }
+  ASSERTION_IDS=$(log_ids assertions)
+  CASE_IDS=$(log_ids cases)
+  CONTROL_IDS=$(log_ids controls)
+  [ -n "$ASSERTION_IDS" ] && [ -n "$CASE_IDS" ] && [ -n "$CONTROL_IDS" ] || {
+    echo 'FAIL-REASON: s0.identity executed assertion, case, or control set is empty'
+    exit 1
+  }
+  INVENTORY_FILE=${CHECK_INVENTORY:-checks/inventory.tsv}
+  expected_ids() {
+    awk -F'\t' -v key="# s0-replay-$1" '$1 == key { print $2; exit }' "$INVENTORY_FILE"
+  }
+  [ "$ASSERTION_IDS" = "$(expected_ids assertions)" ] && \
+    [ "$CASE_IDS" = "$(expected_ids cases)" ] && \
+    [ "$CONTROL_IDS" = "$(expected_ids controls)" ] || {
+    echo 'FAIL-REASON: s0.identity executed assertion, case, or control IDs differ from the inventory contract'
+    exit 1
+  }
+  # s0-profile executes after s0-replay in the inventory; its identity is joined by the final validator.
+  awk -F'\t' -v run="$CHECK_RUN_ID" -v row=s0-source \
+    '$1 == run && $2 == row && $3 == "PASS" && $4 == 0 && $8 == "PASS" { found = 1 }
+     END { exit !found }' "$CHECK_RESULTS" || {
+    echo 'FAIL-REASON: s0.identity same-run evidence row s0-source is not passing'
+    exit 1
+  }
+  TMP_EVIDENCE="$CHECK_OUT/s0-run-evidence.tsv.tmp.$$"
+  EVIDENCE="$CHECK_OUT/s0-run-evidence.tsv"
+  {
+    echo 's0.schema=1'
+    echo "s0.run_id=$CHECK_RUN_ID"
+    echo "s0.source_tree_sha256=$CHECK_TREE_SHA256"
+    echo "s0.fixture_dir=${S0_DIR#"$CHECK_OUT"/}"
+    echo "s0.profile_sha256=$(sha256_of "$ROOT/profiles/s0-ntsc-lorom.profile")"
+    echo "s0.spec_sha256=$(sha256_of "$ROOT/fixtures/s0/diag-s0.spec")"
+    echo "s0.generator_sha256=$(sha256_of "$ROOT/tools/gen-s0.c")"
+    echo "s0.generator_wrapper_sha256=$(sha256_of "$ROOT/scripts/gen-s0.sh")"
+    echo "s0.report_schema_sha256=$(sha256_of "$ROOT/consumer/replay.c")"
+    echo "s0.recording_sha256=$(sha256_of "$S0_DIR/headless-pass.xkqr")"
+    echo "s0.recording_content_sha256=$(sha256_of "$PASS")"
+    echo "s0.recording_seed=$(recording_value seed)"
+    echo "s0.recording_profile=$(recording_value profile)"
+    echo "s0.recording_time_unit=$(recording_value time_unit)"
+    echo "s0.recording_end=$(recording_value end)"
+    echo "s0.guest_pass_verdict=$(awk -F= '$1 == "guest.report.verdict" { print $2; exit }' "$S0_DIR/headless-pass.stdout")"
+    echo "s0.guest_fail_verdict=$(awk -F= '$1 == "guest.report.verdict" { print $2; exit }' "$S0_DIR/headless-fail.stdout")"
+    echo "s0.report_version=$(awk -F= '$1 == "guest.report.version" { print $2; exit }' "$S0_DIR/headless-pass.stdout")"
+    echo "s0.digest_progress=$(grep -m 1 '^digest.progress=' "$S0_DIR/headless-pass.stdout" | sed 's/^digest\.progress=\([0-9a-f]*\) .*/\1/')"
+    echo "s0.digest_video=$(grep -m 1 '^digest.video=' "$S0_DIR/headless-pass.stdout" | sed 's/^digest\.video=\([0-9a-f]*\) .*/\1/')"
+    echo "s0.digest_audio=$(grep -m 1 '^digest.audio=' "$S0_DIR/headless-pass.stdout" | sed 's/^digest\.audio=\([0-9a-f]*\) .*/\1/')"
+    for image in pass fail copier nonpow2 region_ambiguous truncated unsupported_chip unsupported_sram; do
+      case "$image" in
+        pass) file=diag-s0-pass.sfc ;;
+        fail) file=diag-s0-fail.sfc ;;
+        copier) file=diag-s0-copier.sfc ;;
+        nonpow2) file=diag-s0-nonpow2.sfc ;;
+        region_ambiguous) file=diag-s0-region-ambiguous.sfc ;;
+        truncated) file=diag-s0-truncated.sfc ;;
+        unsupported_chip) file=diag-s0-unsupported-chip.sfc ;;
+        unsupported_sram) file=diag-s0-unsupported-sram.sfc ;;
+      esac
+      echo "s0.image_${image}_sha256=$(sha256_of "$S0_DIR/$file")"
+    done
+    for field in id region hardware_revision cartridge_mapping enhancement_chips sram peripherals video_width video_height \
+      c3_choice c4_timestamp_domain c4_input_order c4_capture_point c4_auto_poll_start_offset_master \
+      c4_auto_poll_busy_end_offset_master c4_busy_interval c4_auto_poll_repeat_rule power_on_phase beam_phase_mapping \
+      smp_master_ratio_numerator smp_master_ratio_denominator dsp_smp_ratio_numerator dsp_smp_ratio_denominator \
+      sample_numerator sample_denominator sample_epoch_master_clock sample_initial_remainder audio_phase_mapping \
+      apu_shortcut ipl_source owner_confirmed profile_scoped_claims; do
+      echo "s0.profile_$field=$(profile_value "$field")"
+    done
+    echo "s0.assertions_ids=$ASSERTION_IDS"
+    echo "s0.controls_ids=$CONTROL_IDS"
+    echo "s0.cases_ids=$CASE_IDS"
+    echo "s0.assertions_count=$(grep -c '^ASSERT-OK ' "$RUN_LOG")"
+    echo "s0.controls_count=$(grep -Ec '^S0-(CONTROL|AUDIO-CONTROL) [^ ]+ ok([[:space:]]|$)' "$RUN_LOG")"
+    echo "s0.cases_count=$(grep -c '^CASE s0-' "$RUN_LOG")"
+  } > "$TMP_EVIDENCE" || { rm -f "$TMP_EVIDENCE"; exit 2; }
+  LC_ALL=C sort "$TMP_EVIDENCE" > "$EVIDENCE" || { rm -f "$TMP_EVIDENCE"; exit 2; }
+  rm -f "$TMP_EVIDENCE"
+  [ -s "$EVIDENCE" ] || { echo 'FAIL-REASON: s0.identity evidence sidecar is empty'; exit 1; }
+  echo "S0-EVIDENCE run=$CHECK_RUN_ID tree=${CHECK_TREE_SHA256:0:16} assertions=$(grep -m 1 '^s0.assertions_count=' "$EVIDENCE" | cut -d= -f2) cases=$(grep -m 1 '^s0.cases_count=' "$EVIDENCE" | cut -d= -f2) controls=$(grep -m 1 '^s0.controls_count=' "$EVIDENCE" | cut -d= -f2)"
+fi

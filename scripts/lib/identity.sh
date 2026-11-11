@@ -30,8 +30,10 @@
 # identity-determinism mini lane) and cpu_vectors.full=ran:N|not-run (D-28, H4: N from the `ran=` line of a
 # cpu-vectors-full log in the run being recorded, else not-run; the required lane never runs that scheduled row)
 # recording.good.sha256 artifact.lib_plain.sha256 artifact.header.sha256 artifact.consumer.sha256
-# digest.progress digest.video digest.audio, then either one `claim=...` line per current claim or
-# `claim_summary=not-in-lane` (a lane without claim-check, the identity-determinism mini lane).
+# digest.progress digest.video digest.audio, then the S0 run evidence keys and manifest digest when
+# the complete s0-source/s0-profile/s0-replay inventory is selected, then either one `claim=...` line
+# per current claim or `claim_summary=not-in-lane` (a lane without claim-check, the identity-determinism
+# mini lane).
 
 IDENTITY_ROOT=${IDENTITY_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)}
 # shellcheck source=ledger.sh
@@ -59,6 +61,149 @@ identity_claims_in_lane() {
     END { exit !found }' "$1"
 }
 
+identity_s0_inventory_state() {
+  awk -F'\t' '
+    /^#/ || NF == 0 { next }
+    $1 == "s0-source" { source = 1 }
+    $1 == "s0-profile" { profile = 1 }
+    $1 == "s0-replay" { replay = 1 }
+    END {
+      n = source + profile + replay
+      if (n == 0) print "none"
+      else if (n == 3) print "complete"
+      else print "partial"
+    }' "$1"
+}
+
+identity_run_pass() {
+  awk -F'\t' -v run="$1" -v id="$2" \
+    '$1 == run && $2 == id && $3 == "PASS" && $4 == 0 && $8 == "PASS" { found = 1 }
+     END { exit !found }' "$3"
+}
+
+identity_kv() {
+  awk -F= -v key="$2" '$1 == key { print substr($0, index($0, "=") + 1); exit }' "$1"
+}
+
+identity_s0_csv() {
+  case "$2" in
+    assertions) grep '^ASSERT-OK ' "$1" | awk '{ print $2 }' | LC_ALL=C sort -u | paste -sd, - ;;
+    cases) sed -n 's/^CASE s0-\([^ ]*\) ok$/\1/p' "$1" | LC_ALL=C sort -u | paste -sd, - ;;
+    controls) grep -E '^S0-(CONTROL|AUDIO-CONTROL) [^ ]+ ok([[:space:]]|$)' "$1" | awk '{ print $2 }' | LC_ALL=C sort -u | paste -sd, - ;;
+    *) return 2 ;;
+  esac
+}
+
+identity_s0_expected_csv() {
+  awk -F'\t' -v key="# s0-replay-$2" '$1 == key { print $2; exit }' "$1"
+}
+
+identity_s0_validate_manifest() {
+  local file=$1 results=$2 inv=$3 lane=$4 logdir=$5 run=$6 record_tree=$7 current_tree=$8
+  local state dir s0dir profile recording log control_log key actual expected inventory_expected duplicate pass_digest value guest_pass guest_fail report_version
+  state=$(identity_s0_inventory_state "$inv" "$lane")
+  [ "$state" = none ] && { echo none; return 0; }
+  [ "$state" = complete ] || { echo identity.s0-inventory; return 1; }
+  [ -s "$file" ] || { echo identity.s0-evidence; return 1; }
+  duplicate=$(awk -F= '$1 ~ /^s0\./ { if (seen[$1]++) { print $1; exit } }' "$file")
+  [ -z "$duplicate" ] || { echo identity.s0-evidence; return 1; }
+  [ -n "$run" ] && [ -n "$record_tree" ] && [ -n "$current_tree" ] || { echo identity.s0-run; return 1; }
+  [ "$(identity_kv "$file" s0.schema)" = 1 ] || { echo identity.s0-evidence; return 1; }
+  [ "$(identity_kv "$file" s0.run_id)" = "$run" ] || { echo identity.s0-run; return 1; }
+  [ "$(identity_kv "$file" s0.source_tree_sha256)" = "$record_tree" ] && \
+    [ "$record_tree" = "$current_tree" ] || { echo identity.s0-tree; return 1; }
+  for key in s0.profile_sha256 s0.spec_sha256 s0.generator_sha256 s0.generator_wrapper_sha256 s0.report_schema_sha256 \
+    s0.recording_sha256 s0.recording_content_sha256 s0.recording_seed s0.profile_id \
+    s0.profile_c3_choice s0.profile_c4_auto_poll_repeat_rule s0.profile_power_on_phase \
+    s0.profile_beam_phase_mapping s0.profile_sample_numerator s0.profile_sample_denominator \
+    s0.digest_progress s0.digest_video s0.digest_audio s0.assertions_ids s0.controls_ids s0.cases_ids \
+    s0.assertions_count s0.controls_count s0.cases_count s0.guest_pass_verdict s0.guest_fail_verdict s0.report_version; do
+    [ -n "$(identity_kv "$file" "$key")" ] || { echo identity.s0-evidence; return 1; }
+  done
+  profile="$IDENTITY_ROOT/profiles/s0-ntsc-lorom.profile"
+  [ "$(identity_kv "$file" s0.profile_sha256)" = "$(identity_hash "$profile")" ] || { echo identity.s0-profile; return 1; }
+  [ "$(identity_kv "$file" s0.spec_sha256)" = "$(identity_hash "$IDENTITY_ROOT/fixtures/s0/diag-s0.spec")" ] && \
+    [ "$(identity_kv "$file" s0.generator_sha256)" = "$(identity_hash "$IDENTITY_ROOT/tools/gen-s0.c")" ] && \
+    [ "$(identity_kv "$file" s0.generator_wrapper_sha256)" = "$(identity_hash "$IDENTITY_ROOT/scripts/gen-s0.sh")" ] || { echo identity.s0-generator; return 1; }
+  [ "$(identity_kv "$file" s0.report_schema_sha256)" = "$(identity_hash "$IDENTITY_ROOT/consumer/replay.c")" ] || { echo identity.s0-schema; return 1; }
+  dir=$(identity_kv "$file" s0.fixture_dir)
+  case "$dir" in fixtures/s0|fixtures/s0-source/run-a) ;; *) echo identity.s0-path; return 1 ;; esac
+  s0dir="$CHECK_OUT/$dir"
+  for key in pass fail copier nonpow2 region_ambiguous truncated unsupported_chip unsupported_sram; do
+    case "$key" in
+      pass) value=diag-s0-pass.sfc ;;
+      fail) value=diag-s0-fail.sfc ;;
+      copier) value=diag-s0-copier.sfc ;;
+      nonpow2) value=diag-s0-nonpow2.sfc ;;
+      region_ambiguous) value=diag-s0-region-ambiguous.sfc ;;
+      truncated) value=diag-s0-truncated.sfc ;;
+      unsupported_chip) value=diag-s0-unsupported-chip.sfc ;;
+      unsupported_sram) value=diag-s0-unsupported-sram.sfc ;;
+    esac
+    actual=$(identity_hash "$s0dir/$value")
+    [ "$actual" != missing ] && [ "$(identity_kv "$file" "s0.image_${key}_sha256")" = "$actual" ] || { echo identity.s0-image; return 1; }
+  done
+  recording="$s0dir/headless-pass.xkqr"
+  [ "$(identity_kv "$file" s0.recording_sha256)" = "$(identity_hash "$recording")" ] || { echo identity.s0-recording; return 1; }
+  [ "$(identity_kv "$file" s0.recording_content_sha256)" = "$(identity_hash "$s0dir/diag-s0-pass.sfc")" ] && \
+    [ "$(identity_kv "$file" s0.recording_seed)" = "$(identity_kv "$recording" seed)" ] && \
+    [ "$(identity_kv "$file" s0.recording_profile)" = "$(identity_kv "$recording" profile)" ] && \
+    [ "$(identity_kv "$file" s0.recording_time_unit)" = "$(identity_kv "$recording" time_unit)" ] && \
+    [ "$(identity_kv "$file" s0.recording_seed)" = 0123456789abcdef ] && \
+    [ "$(identity_kv "$file" s0.recording_profile)" = s0-ntsc-lorom ] && \
+    [ "$(identity_kv "$file" s0.recording_time_unit)" = master-clock ] || { echo identity.s0-recording; return 1; }
+  for key in c3_choice c4_timestamp_domain c4_input_order c4_capture_point c4_auto_poll_start_offset_master \
+    c4_auto_poll_busy_end_offset_master c4_busy_interval c4_auto_poll_repeat_rule power_on_phase beam_phase_mapping \
+    smp_master_ratio_numerator smp_master_ratio_denominator dsp_smp_ratio_numerator dsp_smp_ratio_denominator \
+    sample_numerator sample_denominator sample_epoch_master_clock sample_initial_remainder audio_phase_mapping \
+    apu_shortcut ipl_source; do
+    expected=$(identity_kv "$profile" "$key")
+    actual=$(identity_kv "$file" "s0.profile_$key")
+    [ -n "$expected" ] && [ "$actual" = "$expected" ] || { echo identity.s0-profile; return 1; }
+  done
+  pass_digest="$s0dir/headless-pass.stdout"
+  [ -s "$pass_digest" ] || { echo identity.s0-digest; return 1; }
+  for key in progress video audio; do
+    expected=$(grep -m 1 "^digest.$key=" "$pass_digest" | sed 's/^digest\.[^=]*=\([0-9a-f]*\) .*/\1/')
+    actual=$(identity_kv "$file" "s0.digest_$key")
+    case "$actual" in *[!0-9a-f]*|'') echo identity.s0-digest; return 1 ;; esac
+    [ "${#actual}" -eq 64 ] && [ "$actual" = "$expected" ] || { echo identity.s0-digest; return 1; }
+  done
+  log="$logdir/s0-replay.log"
+  [ -s "$log" ] || { echo identity.s0-execution; return 1; }
+  guest_pass=$(identity_kv "$pass_digest" guest.report.verdict)
+  guest_fail=$(identity_kv "$CHECK_OUT/$dir/headless-fail.stdout" guest.report.verdict)
+  report_version=$(identity_kv "$pass_digest" guest.report.version)
+  [ "$guest_pass" = 600d ] && [ "$guest_fail" = dead ] && [ "$report_version" = 1 ] && \
+    [ "$(identity_kv "$file" s0.guest_pass_verdict)" = "$guest_pass" ] && \
+    [ "$(identity_kv "$file" s0.guest_fail_verdict)" = "$guest_fail" ] && \
+    [ "$(identity_kv "$file" s0.report_version)" = "$report_version" ] || { echo identity.s0-report; return 1; }
+  for key in assertions controls cases; do
+    expected=$(identity_s0_csv "$log" "$key") || { echo identity.s0-execution; return 1; }
+    actual=$(identity_kv "$file" "s0.${key}_ids")
+    inventory_expected=$(identity_s0_expected_csv "$inv" "$key")
+    [ -n "$expected" ] && [ "$actual" = "$expected" ] && [ "$actual" = "$inventory_expected" ] || { echo identity.s0-execution; return 1; }
+    case "$key" in
+      assertions) expected=$(grep -c '^ASSERT-OK ' "$log") ;;
+      controls) expected=$(grep -Ec '^S0-(CONTROL|AUDIO-CONTROL) [^ ]+ ok([[:space:]]|$)' "$log") ;;
+      cases) expected=$(grep -c '^CASE s0-' "$log") ;;
+    esac
+    actual=$(identity_kv "$file" "s0.${key}_count")
+    [ "$actual" = "$expected" ] && [ "$actual" -gt 0 ] || { echo identity.s0-execution; return 1; }
+  done
+  for key in gen-l0-repro build-relocate s0-source s0-profile s0-replay; do
+    identity_run_pass "$run" "$key" "$results" || { echo identity.s0-rows; return 1; }
+  done
+  control_log="$logdir/s0-replay.control.log"
+  [ -s "$control_log" ] || { echo identity.s0-execution; return 1; }
+  for key in controls assertions; do
+    actual=$(identity_s0_csv "$control_log" "$key") || { echo identity.s0-execution; return 1; }
+    inventory_expected=$(identity_s0_expected_csv "$inv" "control-row-$key")
+    [ -n "$actual" ] && [ "$actual" = "$inventory_expected" ] || { echo identity.s0-execution; return 1; }
+  done
+  echo ok
+}
+
 # first line of a tool's version output, or `absent`
 _identity_tool() {
   local out
@@ -77,7 +222,7 @@ _identity_log_value() {
 identity_write() {
   local out=$1 results=$2 inv=$3 logdir=${4:-}
   local root=$IDENTITY_ROOT work=${CHECK_OUT:-$IDENTITY_ROOT/build/check/work}
-  local lane=${CHECK_LANE:-required} tmp fmt th tree wt log id path file clog vlog flog fullran
+  local lane=${CHECK_LANE:-required} tmp fmt th tree wt log id path file clog vlog flog fullran s0_state
   [ -n "$logdir" ] || logdir="$(dirname "$results")/logs"
   log="$logdir/l0-replay.log"
   clog="$logdir/core-tests.log"
@@ -168,6 +313,22 @@ identity_write() {
       done
     else
       echo "claim_summary=not-in-lane"
+    fi
+    s0_state=$(identity_s0_inventory_state "$inv" "$lane")
+    if [ "$s0_state" = complete ]; then
+      if [ -s "$work/s0-run-evidence.tsv" ]; then
+        grep '^s0\.' "$work/s0-run-evidence.tsv"
+        echo "s0.evidence_sha256=$(identity_hash "$work/s0-run-evidence.tsv")"
+      else
+        echo "s0.evidence_sha256=missing"
+      fi
+      echo "s0.control_row_controls_ids=$(identity_s0_csv "$logdir/s0-replay.control.log" controls)"
+      echo "s0.control_row_assertions_ids=$(identity_s0_csv "$logdir/s0-replay.control.log" assertions)"
+      echo "s0.control_row_log_sha256=$(identity_hash "$logdir/s0-replay.control.log")"
+      echo "s0.control_row_controls_count=$(grep -Ec '^S0-(CONTROL|AUDIO-CONTROL) [^ ]+ ok([[:space:]]|$)' "$logdir/s0-replay.control.log" 2>/dev/null)"
+      echo "s0.control_row_assertions_count=$(grep -c '^ASSERT-OK ' "$logdir/s0-replay.control.log" 2>/dev/null)"
+    elif [ "$s0_state" = partial ]; then
+      echo 's0.inventory=partial'
     fi
   } > "$tmp" || { rm -f "$tmp"; return 2; }
 
