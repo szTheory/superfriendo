@@ -36,7 +36,7 @@ non-interlace and 224 visible lines; it does not confirm these numeric clocks.
 | Field length | 262 | lines, numbered 0–261 | MODEL ASSUMPTION; no short-line or alternating-field behavior in this candidate |
 | Visible area | 224 | lines 0–223, 256 pixels each | Initial target plus candidate coordinate convention |
 | V-Blank start | line 224, horizontal tick 0 | first line after the 224 visible lines | MODEL ASSUMPTION |
-| V-Blank end / beam wrap | line 0, horizontal tick 0 after line 261 | C3 frame boundary is this wrap | MODEL ASSUMPTION, to be checked by the original diagnostic |
+| V-Blank end / beam wrap | line 0, horizontal tick 0 after line 261 | C3 frame boundary is this wrap | MODEL ASSUMPTION; original diagnostic is consistent with this model, not hardware measurement |
 | Master clocks per nominal field | 357,368 | 1364 × 262 = 357,368 | Hand calculation; also equals the existing `poweron-v1` phase modulus, without changing that stream |
 | Candidate slow CPU cycle | 8 master clocks | inherited ADR 0003 slow-access accounting | Project rule; not a new hardware claim |
 | Auto-read start | V-Blank + 384 master clocks | 48 slow cycles × 8 clocks/cycle | Conversion of the manual's approximate 18 μs / 48-cycle start into the project clock; MODEL ASSUMPTION |
@@ -74,11 +74,40 @@ position 0. Output-frame accounting begins and ends at this wrap, independently
 of guest execution. A V-Blank start may set status and request NMI, but does not
 itself close an output frame.
 
+### Phase 03-07 diagnostic observation and choice
+
+The generated, source-owned `diag-s0-pass.sfc` was run with recording seed
+`0123456789abcdef`. The independent `poweron-v1` tag-3 calculation is
+`phase0 = word(seed, tag=3, word=0) mod 357368 = 258567`; in the candidate beam
+this starts at line 189, horizontal tick 771. Hand arithmetic gives the field
+length `1364 × 262 = 357368`, the first partial interval
+`357368 − 258567 = 98801`, and line-224 V-Blank start
+`1364 − 771 + (224 − 189 − 1) × 1364 = 46969`.
+
+The original guest trace reached V-Blank at expected clock 46,969 and observed
+clock 46,970 after an instruction-atomic return, with `frame_id=0` and
+`vblank=1`. At wrap it observed clock 98,802 while the exact event timestamp
+and first `frame_time` were both 98,801, with `frame_id=1`. The installed runner
+requested end 100,000, beyond that first boundary, and copied the first
+256×224 frame with 512-byte stride, region NTSC, non-interlaced field, and
+`time_consumed=98801`. A second observation through requested end 500,000
+returned the next frame at boundary 456,169 with an actual full interval of
+357,368 clocks. These observations select line-261-to-0 wrap as C3 for this
+deterministic engineering model and establish its initial partial interval.
+
+There is no short line, interlace, alternating field length, or skipped clock
+in the selected model. These omissions are explicit model assumptions, not
+claims about a console. The C3 evidence is diagnostic model consistency only;
+it is not a hardware timing measurement, an accuracy qualification, or G4
+confirmation. The public frame duration records the event-to-event interval;
+the progress duration separately reports the actual advance delta, which may
+include instruction overshoot.
+
 There is no short line, interlace, alternating field length, or skipped clock in
 the candidate. These are explicitly **not modeled**, rather than asserted absent
-from hardware. A deterministic original diagnostic must distinguish a V-Blank
-transition from the following beam wrap, show no frame close at V-Blank, and show
-exactly one close at wrap. This tests the selected model boundary; it cannot
+from hardware. The generated source diagnostic recorded above distinguishes the
+V-Blank transition from the following beam wrap, with no frame close at V-Blank
+and exactly one close at wrap. This tests the selected model boundary; it cannot
 establish console behavior.
 
 ### C4 input timestamps and ordering
@@ -108,15 +137,17 @@ producing the read value. Writes take effect after due events at the same
 `t_eff`. These choices extend ADR 0003's end-of-access effect rule and are
 falsifiable with before/tie/after original diagnostic cases.
 
-The current installed headless replay uses absolute returned `progress.ticks`
-as its next S0 time origin. `progress.time_consumed` is the per-advance delta;
-it is not an absolute timestamp. Each request is capped at 1364 master clocks,
-and the runner offers parsed events through the requested target plus a bounded
-256-clock lookahead before advancing. The recording's `end` remains the exclusive
-requested horizon, while instruction-atomic progress may finish beyond that end.
-These limits describe the runner's scheduling contract; they do not establish
-that the S0 facade currently accepts input. Until plan 03-11 wires the public
-queue, a recorded S0 event must fail visibly as `facade.UNSUPPORTED set_input`.
+The installed headless replay uses absolute returned `progress.ticks` as its next
+S0 time origin. `progress.time_consumed` is the per-advance delta; it is not an
+absolute timestamp. Each request is capped at 1364 master clocks, and the runner
+offers parsed events through the requested target plus a bounded 256-clock
+lookahead before advancing. An S0 advance may return at a completed frame before
+its target; the runner continues from returned progress and collects each frame
+once. The recording's `end` remains the exclusive requested horizon, while
+instruction-atomic progress may finish beyond that end. These limits describe
+the runner's scheduling contract; they do not establish that the S0 facade
+currently accepts input. Until plan 03-11 wires the public queue, a recorded S0
+event must fail visibly as `facade.UNSUPPORTED set_input`.
 The 03-11 installed-runner tests must exercise real event delivery at the chosen
 capture/latch/busy boundaries, including timestamps inside the instruction
 overshoot/lookahead path, and use shifted/absent controls to catch dropped or
@@ -166,7 +197,8 @@ remain `vram=5`, `oam=6`, `cgram=7`, `aram=8`, `dsp=9`,
 | Beam/audio phase | Use fixed seeds whose phase words land at first and last beam positions; start sample accumulator at epoch 0 | Beam mapping follows tag 3; audio phase remains independent and its first partial frame is reproducible |
 
 These diagnostics establish named model semantics and reproducible arithmetic.
-They do not establish physical hardware timing. C3/C4/ratio/phase evidence will
-remain individually marked `candidate` until their later profile-scoped tests
-record actual outcomes. `--ready` must not pass before those tests provide refs;
-only a later exact owner record can satisfy `--confirmed`.
+They do not establish physical hardware timing. C3 now has a source-diagnostic
+model-consistency trace above and remains marked `candidate`; C4, ratio, and phase
+evidence also remain `candidate` until their profile-scoped tests record outcomes.
+`--ready` must not pass before all required evidence refs exist; only a later exact
+owner record can satisfy `--confirmed`.

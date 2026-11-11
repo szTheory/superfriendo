@@ -97,7 +97,8 @@ run_installed_frame_tap() {
   if [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK frame-count' && \
      printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK video-count' && \
      printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK frame-width' && \
-     printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK frame-height'; then
+     printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK frame-height' && \
+     printf '%s\n' "$out" | grep -Fqx 'video.frame.0 width=256 height=224 stride=512 format=1 field=0 region=1 time_consumed=98801 bytes=114688'; then
     frame_ok=1
     printf 'ok 2 - s0.first-frame\n'
   else
@@ -132,6 +133,11 @@ run_headless_guest() {  # run_headless_guest NAME CONTENT EXPECTATION EXPECTED(p
       echo "FAIL-REASON: s0.digest-lines headless $name did not emit three separate observation digests"
       return 1
     fi
+    if [ "$name" = headless-pass ] && \
+       { ! printf '%s\n' "$out" | grep -qx 'progress.frames=0' || ! printf '%s\n' "$out" | grep -qx 'video.frames=0'; }; then
+      echo "FAIL-REASON: s0.no-frame the short replay exposed a frame before the first wrap"
+      return 1
+    fi
     if ! printf '%s\n' "$out" | grep -qx 'ipl=not-executed' || \
        ! printf '%s\n' "$out" | grep -qx 'audio=silent-count-model' || \
        ! printf '%s\n' "$out" | grep -qx 'apu-port-shortcut=open-bus'; then
@@ -155,6 +161,31 @@ run_headless_guest() {  # run_headless_guest NAME CONTENT EXPECTATION EXPECTED(p
   echo "HEADLESS $name ok guest=FAIL no-success-digests"
 }
 
+run_headless_frame_intervals() {
+  # Independent poweron-v1 arithmetic for this recording: phase0=258567, field=1364*262=357368;
+  # the first boundary is 98801 and the second is 98801+357368=456169, both before end=500000.
+  local rec="$S0_DIR/frame-intervals.xkqr" exp="$S0_DIR/frame-intervals.expect" out rc
+  write_s0_recording "$PASS" frame-intervals 500000
+  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert frame-count progress.frames == 2\nassert video-count video.frames == 2\nassert frame0-width video.f0.w == 256\nassert frame0-height video.f0.h == 224\nassert frame1-width video.f1.w == 256\nassert frame1-height video.f1.h == 224\n' > "$exp" || exit 2
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$rec" \
+    --profile s0-ntsc-lorom --expect "$exp" 2>&1)
+  rc=$?
+  printf '%s\n' "$out"
+  if [ "$rc" != 0 ] || [ "$(printf '%s\n' "$out" | grep '^ASSERT-OK ' | cut -d' ' -f2)" != \
+       "$(grep '^assert ' "$exp" | cut -d' ' -f2)" ] || printf '%s\n' "$out" | grep -q '^ASSERT-FAIL '; then
+    echo "FAIL-REASON: s0.assertions the two-frame metadata expectations failed"
+    return 1
+  fi
+  if ! printf '%s\n' "$out" | grep -Fqx \
+      'video.frame.0 width=256 height=224 stride=512 format=1 field=0 region=1 time_consumed=98801 bytes=114688' || \
+     ! printf '%s\n' "$out" | grep -Fqx \
+      'video.frame.1 width=256 height=224 stride=512 format=1 field=0 region=1 time_consumed=357368 bytes=114688'; then
+    echo "FAIL-REASON: s0.frame-metadata exact boundary interval or descriptor differed from the independent expectation"
+    return 1
+  fi
+  echo 'HEADLESS frame-intervals ok frames=2 first=98801 subsequent=357368 clocks region=NTSC'
+}
+
 write_s0_recording "$PASS" headless-pass
 write_s0_recording "$FAIL" headless-fail
 printf 'assert report-version guest.report.version == 1\nassert guest-verdict guest.report.verdict == 0x600d\nassert guest-failures guest.report.failure_bits == 0\nassert requested-progress progress.ticks >= 12000\n' \
@@ -162,6 +193,7 @@ printf 'assert report-version guest.report.version == 1\nassert guest-verdict gu
 cp "$S0_DIR/headless-pass.expect" "$S0_DIR/headless-fail.expect" || exit 2
 run_headless_guest headless-pass "$PASS" "$S0_DIR/headless-pass.expect" pass || exit 1
 run_headless_guest headless-fail "$FAIL" "$S0_DIR/headless-fail.expect" fail || exit 1
+run_headless_frame_intervals || exit 1
 
 run_refusal_control() {  # run_refusal_control NAME TOKEN RECORDING EXPECTATION_PATH_OR_DASH
   local name=$1 token=$2 recording=$3 expectation=$4 out rc

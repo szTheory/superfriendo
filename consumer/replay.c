@@ -147,6 +147,116 @@ static int is_s0_recording(const rec_recording *rec) {
   return strcmp(rec->profile, "s0-ntsc-lorom") == 0 && strcmp(rec->time_unit, "master-clock") == 0;
 }
 
+static int s0_video_unavailable(const xkq_machine *m, const char *stage) {
+  xkq_video_desc desc;
+  xkq_video_desc before;
+  uint32_t needed = 0xDEADBEEFu;
+  xkq_status st;
+  memset(&desc, 0xA5, sizeof desc);
+  before = desc;
+  st = xkq_read_video(m, &desc, NULL, 0u, &needed);
+  if (st != XKQ_BAD_STATE || needed != 0xDEADBEEFu || memcmp(&desc, &before, sizeof desc) != 0) {
+    printf("FAIL-REASON: s0.video-before-frame stage=%s status=%s needed=%u\n", stage,
+           xkq_status_name(st), (unsigned)needed);
+    return 1;
+  }
+  return 0;
+}
+
+static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc, uint8_t **out_buf,
+                                 uint32_t *out_needed) {
+  xkq_video_desc query_desc;
+  xkq_video_desc query_again;
+  xkq_video_desc small_desc;
+  xkq_video_desc small_before;
+  xkq_video_desc copy_desc;
+  xkq_video_desc repeat_desc;
+  uint8_t *buf;
+  uint8_t *repeat;
+  uint32_t needed = 0u;
+  uint32_t again_needed = 0xDEADBEEFu;
+  uint32_t small_needed = 0xDEADBEEFu;
+  uint32_t copy_needed = 0u;
+  uint32_t repeat_needed = 0u;
+  uint32_t i;
+  xkq_status st;
+
+  st = xkq_read_video(m, &query_desc, NULL, 0u, &needed);
+  if (st != XKQ_OK) return facade_fail("read_video size", st);
+  if (query_desc.width != 256u || query_desc.height != 224u || query_desc.stride != 512u ||
+      query_desc.format != XKQ_VIDEO_FORMAT_15BIT_LE || query_desc.field != XKQ_VIDEO_FIELD_NONINTERLACED ||
+      query_desc.region != XKQ_VIDEO_REGION_NTSC || query_desc.time_consumed == 0u ||
+      needed != query_desc.stride * query_desc.height) {
+    printf("FAIL-REASON: s0.video-descriptor inconsistent metadata or size\n");
+    return 1;
+  }
+  st = xkq_read_video(m, &query_again, NULL, 0u, &again_needed);
+  if (st != XKQ_OK || again_needed != needed || memcmp(&query_desc, &query_again, sizeof query_desc) != 0) {
+    printf("FAIL-REASON: s0.video-size-query not idempotent status=%s needed=%u expected=%u\n",
+           xkq_status_name(st), (unsigned)again_needed, (unsigned)needed);
+    return 1;
+  }
+
+  buf = (uint8_t *)malloc(needed);
+  if (buf == NULL) {
+    printf("FAIL-REASON: consumer.oom\n");
+    return 1;
+  }
+  memset(buf, 0xA5, needed);
+  memset(&small_desc, 0x5A, sizeof small_desc);
+  small_before = small_desc;
+  st = xkq_read_video(m, &small_desc, buf, needed - 1u, &small_needed);
+  if (st != XKQ_BUFFER_TOO_SMALL || small_needed != needed ||
+      memcmp(&small_desc, &small_before, sizeof small_desc) != 0) {
+    free(buf);
+    printf("FAIL-REASON: s0.video-undersized status=%s needed=%u expected=%u\n", xkq_status_name(st),
+           (unsigned)small_needed, (unsigned)needed);
+    return 1;
+  }
+  for (i = 0u; i < needed; i++) {
+    if (buf[i] != 0xA5u) {
+      free(buf);
+      printf("FAIL-REASON: s0.video-undersized modified caller buffer byte=%u\n", (unsigned)i);
+      return 1;
+    }
+  }
+  memset(&copy_desc, 0xC3, sizeof copy_desc);
+  st = xkq_read_video(m, &copy_desc, buf, needed, &copy_needed);
+  if (st != XKQ_OK || copy_needed != needed || memcmp(&query_desc, &copy_desc, sizeof query_desc) != 0) {
+    free(buf);
+    printf("FAIL-REASON: s0.video-copy status=%s needed=%u expected=%u\n", xkq_status_name(st),
+           (unsigned)copy_needed, (unsigned)needed);
+    return 1;
+  }
+  repeat = (uint8_t *)malloc(needed);
+  if (repeat == NULL) {
+    free(buf);
+    printf("FAIL-REASON: consumer.oom\n");
+    return 1;
+  }
+  st = xkq_read_video(m, &repeat_desc, repeat, needed, &repeat_needed);
+  if (st != XKQ_OK || repeat_needed != needed || memcmp(&copy_desc, &repeat_desc, sizeof copy_desc) != 0 ||
+      memcmp(buf, repeat, needed) != 0) {
+    free(repeat);
+    free(buf);
+    printf("FAIL-REASON: s0.video-repeat-read not idempotent status=%s\n", xkq_status_name(st));
+    return 1;
+  }
+  free(repeat);
+  for (i = 0u; i < needed; i++) {
+    if (buf[i] != 0u) {
+      unsigned value = (unsigned)buf[i];
+      free(buf);
+      printf("FAIL-REASON: s0.video-forced-blank pixel byte=%u value=%02x\n", (unsigned)i, value);
+      return 1;
+    }
+  }
+  *out_desc = copy_desc;
+  *out_buf = buf;
+  *out_needed = needed;
+  return 0;
+}
+
 static int usage(void) {
   fprintf(stderr,
           "usage: xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]\n"
@@ -212,6 +322,11 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     return facade_fail("load", st);
   }
 
+  if (s0 != 0 && s0_video_unavailable(m, "before-first-advance") != 0) {
+    (void)xkq_destroy(&m);
+    return 1;
+  }
+
   t = 0u;
   while (s0 ? p.ticks < rec->end : t < rec->end) {
     uint64_t current = s0 ? p.ticks : t;
@@ -246,6 +361,15 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       (void)xkq_destroy(&m);
       return facade_fail("advance", st);
     }
+    if (s0 != 0 &&
+        (p.ticks < current || p.ticks - current != p.time_consumed || p.frames < prev_frames ||
+         p.frames - prev_frames > 1u || p.ticks > requested_target + (uint64_t)S0_INPUT_LOOKAHEAD)) {
+      printf("FAIL-REASON: s0.progress-contract current=%" PRIu64 " requested=%" PRIu64
+             " actual=%" PRIu64 " previous_frames=%" PRIu64 " frames=%" PRIu64 " delta=%" PRIu64 "\n",
+             current, requested_target, p.ticks, prev_frames, p.frames, p.time_consumed);
+      (void)xkq_destroy(&m);
+      return 1;
+    }
     sha256_update_u64le(&dig_progress, p.ticks);
     sha256_update_u64le(&dig_progress, p.frames);
     sha256_update_u64le(&dig_progress, p.events_applied);
@@ -255,36 +379,52 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     sha256_update_u64le(&dig_progress, p.audio_samples_total);
     sha256_update_u64le(&dig_progress, p.time_consumed);
 
-    if (p.frames != prev_frames) { /* the last advance completed a frame, so a video read is valid */
-      st = xkq_read_video(m, &vd, NULL, 0u, &needed);
-      if (st != XKQ_OK) {
-        (void)xkq_destroy(&m);
-        return facade_fail("read_video size", st);
-      }
-      buf = (uint8_t *)malloc(needed > 0u ? needed : 1u);
-      if (buf == NULL) {
-        (void)xkq_destroy(&m);
-        printf("FAIL-REASON: consumer.oom\n");
-        return 1;
-      }
-      st = xkq_read_video(m, &vd, buf, needed, &needed);
-      if (st != XKQ_OK) {
-        free(buf);
-        (void)xkq_destroy(&m);
-        return facade_fail("read_video copy", st);
+    if (p.frames != prev_frames) { /* the last advance completed exactly one frame */
+      if (s0 != 0) {
+        if (s0_read_video_checked(m, &vd, &buf, &needed) != 0) {
+          (void)xkq_destroy(&m);
+          return 1;
+        }
+      } else {
+        st = xkq_read_video(m, &vd, NULL, 0u, &needed);
+        if (st != XKQ_OK) {
+          (void)xkq_destroy(&m);
+          return facade_fail("read_video size", st);
+        }
+        buf = (uint8_t *)malloc(needed > 0u ? needed : 1u);
+        if (buf == NULL) {
+          (void)xkq_destroy(&m);
+          printf("FAIL-REASON: consumer.oom\n");
+          return 1;
+        }
+        st = xkq_read_video(m, &vd, buf, needed, &needed);
+        if (st != XKQ_OK) {
+          free(buf);
+          (void)xkq_destroy(&m);
+          return facade_fail("read_video copy", st);
+        }
       }
       sha256_update_u32le(&dig_video, vd.width);
       sha256_update_u32le(&dig_video, vd.height);
       sha256_update_u32le(&dig_video, vd.format);
       sha256_update_u32le(&dig_video, vd.stride);
       sha256_update_u32le(&dig_video, vd.field);
-      sha256_update_u32le(&dig_video, vd.reserved);
+      sha256_update_u32le(&dig_video, vd.region);
       sha256_update_u64le(&dig_video, vd.time_consumed);
       sha256_update(&dig_video, buf, needed);
       expect_video_frame(ex, video_frames, &vd, buf, needed);
+      if (s0 != 0) {
+        printf("video.frame.%" PRIu64 " width=%u height=%u stride=%u format=%u field=%u region=%u"
+               " time_consumed=%" PRIu64 " bytes=%u\n",
+               video_frames, (unsigned)vd.width, (unsigned)vd.height, (unsigned)vd.stride, (unsigned)vd.format,
+               (unsigned)vd.field, (unsigned)vd.region, vd.time_consumed, (unsigned)needed);
+      }
       free(buf);
       video_frames += 1u;
       prev_frames = p.frames;
+    } else if (s0 != 0 && s0_video_unavailable(m, "advance-without-frame") != 0) {
+      (void)xkq_destroy(&m);
+      return 1;
     }
 
     st = xkq_read_audio(m, &ad, NULL, 0u, &needed);

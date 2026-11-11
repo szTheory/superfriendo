@@ -2810,6 +2810,31 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
   CHECK(version == 1u && verdict == expected_verdict && failure_bits == expected_failure_bits);
   printf("S0-GUEST image=%s seed=0123456789abcdef target=10000 clock=%llu accesses=%llu verdict=%04x failure_bits=%04x bounded-run=complete\n",
          name, (unsigned long long)s->clock, (unsigned long long)s->accesses, (unsigned)verdict, (unsigned)failure_bits);
+  if (expected_verdict == 0x600Du) {
+    const uint64_t line_clocks = 1364u;
+    const uint64_t field_clocks = 1364u * 262u;
+    uint32_t start_line = (uint32_t)(s->phase0 / line_clocks);
+    uint32_t lines_to_vblank = (224u + 262u - start_line) % 262u;
+    uint64_t vblank_clock;
+    uint64_t frame_clock = field_clocks - s->phase0;
+    if (lines_to_vblank == 0u) lines_to_vblank = 262u;
+    vblank_clock = line_clocks - (s->phase0 % line_clocks) +
+                    (uint64_t)(lines_to_vblank - 1u) * line_clocks;
+    CHECK(vblank_clock < frame_clock && frame_clock < XKQ_RUN_TARGET_MAX - 100u);
+    run_status = xkq_core_sys_run(s, vblank_clock);
+    CHECK(run_status == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
+    CHECK(s->snes_line == 224u && s->snes_vblank == 1u && s->snes_frame_id == 0u);
+    printf("S0-SOURCE image=%s event=vblank-start line=224 expected_clock=%llu observed_clock=%llu frame_id=%llu vblank=%u\n",
+           name, (unsigned long long)vblank_clock, (unsigned long long)s->clock,
+           (unsigned long long)s->snes_frame_id, (unsigned)s->snes_vblank);
+    run_status = xkq_core_sys_run(s, frame_clock + 100u);
+    CHECK(run_status == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
+    CHECK(s->snes_frame_id == 1u && s->snes_frame_clock == frame_clock && s->snes_frame_time == frame_clock);
+    CHECK(s->clock >= frame_clock && s->clock - frame_clock <= 24u);
+    printf("S0-SOURCE image=%s event=frame-wrap line=0 expected_clock=%llu observed_clock=%llu frame_id=%llu frame_time=%llu\n",
+           name, (unsigned long long)frame_clock, (unsigned long long)s->clock,
+           (unsigned long long)s->snes_frame_id, (unsigned long long)s->snes_frame_time);
+  }
   free(snes);
   free(image);
 }

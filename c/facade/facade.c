@@ -161,6 +161,7 @@ xkq_status xkq_set_input(xkq_machine *m, uint32_t port, uint32_t state, uint64_t
 
 xkq_status xkq_advance(xkq_machine *m, uint64_t units, xkq_progress *out) {
   uint64_t before;
+  uint64_t frames_before;
   uint64_t target;
   uint32_t run;
   if (m == NULL || out == NULL) return XKQ_INVALID_ARGUMENT;
@@ -181,14 +182,17 @@ xkq_status xkq_advance(xkq_machine *m, uint64_t units, xkq_progress *out) {
   if (m->content == NULL) return XKQ_BAD_STATE;
   if (units < 1u || units > (uint64_t)XKQ_S0_MAX_ADVANCE) return XKQ_INVALID_ARGUMENT;
   before = m->core.s0.state.clock;
+  frames_before = m->core.s0.state.snes_frame_id;
   if (before > XKQ_RUN_TARGET_MAX || units > XKQ_RUN_TARGET_MAX - before) return XKQ_INVALID_ARGUMENT;
   target = before + units;
   run = xkq_core_sys_run(&m->core.s0.state, target);
-  if (run != XKQ_RUN_TARGET || m->core.s0.state.clock < before) return XKQ_BAD_STATE;
+  if (run != XKQ_RUN_TARGET || m->core.s0.state.clock < before ||
+      m->core.s0.state.snes_frame_id < frames_before ||
+      m->core.s0.state.snes_frame_id - frames_before > 1u) return XKQ_BAD_STATE;
   m->last_master_delta = m->core.s0.state.clock - before;
   m->advanced = 1u;
   out->ticks = m->core.s0.state.clock;
-  out->frames = 0u;
+  out->frames = m->core.s0.state.snes_frame_id;
   out->events_applied = 0u;
   out->latch_xor = 0u;
   out->scratch_lo = 0u;
@@ -203,9 +207,37 @@ xkq_status xkq_read_video(const xkq_machine *m, xkq_video_desc *desc, uint8_t *b
   uint32_t w;
   uint32_t h;
   uint32_t need;
+  uint32_t i;
   if (m == NULL || desc == NULL || needed == NULL) return XKQ_INVALID_ARGUMENT;
   if (buf == NULL && capacity > 0u) return XKQ_INVALID_ARGUMENT;
-  if (m->kind != MACHINE_KIND_L0) return XKQ_BAD_STATE; /* S0 publishes no frame in this slice. */
+  if (m->kind == MACHINE_KIND_S0) {
+    const xkq_core_sys *s = &m->core.s0.state;
+    if (m->content == NULL || m->advanced == 0u || s->snes_pending_frame == 0u ||
+        s->snes_frame_id == 0u || s->snes_frame_time == 0u || s->snes_field != XKQ_VIDEO_FIELD_NONINTERLACED ||
+        s->snes_region != XKQ_SNES_REGION_NTSC)
+      return XKQ_BAD_STATE;
+    w = XKQ_SNES_VISIBLE_WIDTH;
+    h = XKQ_SNES_VISIBLE_HEIGHT;
+    need = w * h * 2u;
+    if (buf != NULL && capacity < need) {
+      *needed = need;
+      return XKQ_BUFFER_TOO_SMALL;
+    }
+    if (buf != NULL) {
+      for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) buf[i] = s->snes_framebuffer[i];
+    }
+    memset(desc, 0, sizeof(*desc));
+    desc->width = w;
+    desc->height = h;
+    desc->format = XKQ_VIDEO_FORMAT_15BIT_LE;
+    desc->stride = w * 2u;
+    desc->field = XKQ_VIDEO_FIELD_NONINTERLACED;
+    desc->region = XKQ_VIDEO_REGION_NTSC;
+    desc->time_consumed = s->snes_frame_time;
+    *needed = need;
+    return XKQ_OK;
+  }
+  if (m->kind != MACHINE_KIND_L0) return XKQ_BAD_STATE;
   if (xkq_core_l0_video_ready(&m->core.l0) == 0u) return XKQ_BAD_STATE;
   w = xkq_core_l0_video_width(&m->core.l0);
   h = xkq_core_l0_video_height(&m->core.l0);
@@ -221,7 +253,7 @@ xkq_status xkq_read_video(const xkq_machine *m, xkq_video_desc *desc, uint8_t *b
   desc->format = XKQ_VIDEO_FORMAT_15BIT_LE;
   desc->stride = w * 2u;
   desc->field = 0u;
-  desc->reserved = 0u;
+  desc->region = XKQ_VIDEO_REGION_NONE;
   desc->time_consumed = (uint64_t)m->core.l0.ticks_per_frame;
   *needed = need;
   return XKQ_OK;
