@@ -13,10 +13,12 @@ CMAKE_BUILD_PARALLEL_LEVEL=4
 export CMAKE_BUILD_PARALLEL_LEVEL
 
 CONTROL=0
+TAP_MODE=0
 case "${1:-}" in
   "") ;;
   --control) CONTROL=1 ;;
-  *) echo "usage: s0-replay.sh [--control]" >&2; exit 2 ;;
+  --frame-tap) TAP_MODE=1 ;;
+  *) echo "usage: s0-replay.sh [--control|--frame-tap]" >&2; exit 2 ;;
 esac
 
 mkdir -p "$CHECK_OUT" || exit 2
@@ -31,13 +33,14 @@ COPIER="$S0_DIR/diag-s0-copier.sfc"
 NONPOW2="$S0_DIR/diag-s0-nonpow2.sfc"
 AMBIG="$S0_DIR/diag-s0-region-ambiguous.sfc"
 
-if [ "$CONTROL" = 0 ]; then
+if [ "$CONTROL" = 0 ] && [ "$TAP_MODE" = 0 ]; then
   CHECK_OUT="$CHECK_OUT" /bin/bash checks/gen-l0-repro.sh || exit $?
   /bin/bash scripts/gen-s0.sh "$S0_DIR" || exit 2
   CHECK_OUT="$CHECK_OUT" CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash checks/build-relocate.sh || exit $?
 fi
 
 [ -x "$BIN" ] || { echo "ENV: $BIN is missing; run checks/s0-replay.sh first" >&2; exit 2; }
+[ -x "$REPLAY" ] || { echo "ENV: $REPLAY is missing; run checks/s0-replay.sh first" >&2; exit 2; }
 [ -f "$L0" ] || { echo "ENV: $L0 is missing; run checks/s0-replay.sh first" >&2; exit 2; }
 [ -f "$PASS" ] && [ -f "$FAIL" ] || { echo "ENV: generated S0 guests are missing; run checks/s0-replay.sh first" >&2; exit 2; }
 
@@ -66,13 +69,49 @@ sha256_of() {  # sha256_of FILE : lowercase hex digest
   fi
 }
 
-write_s0_recording() {  # write_s0_recording CONTENT STEM
-  local content=$1 stem=$2 digest size
+write_s0_recording() {  # write_s0_recording CONTENT STEM [END]
+  local content=$1 stem=$2 end=${3:-12000} digest size
   digest=$(sha256_of "$content") || exit 2
   size=$(wc -c < "$content" | tr -d '[:space:]')
-  printf 'XKQR 1\nprofile=s0-ntsc-lorom\ntime_unit=master-clock\ncontent_sha256=%s\ncontent_size=%s\nseed=0123456789abcdef\nend=12000\n---\n' \
-    "$digest" "$size" > "$S0_DIR/$stem.xkqr" || exit 2
+  printf 'XKQR 1\nprofile=s0-ntsc-lorom\ntime_unit=master-clock\ncontent_sha256=%s\ncontent_size=%s\nseed=0123456789abcdef\nend=%s\n---\n' \
+    "$digest" "$size" "$end" > "$S0_DIR/$stem.xkqr" || exit 2
 }
+
+run_installed_frame_tap() {
+  # Independent candidate arithmetic for seed 0123456789abcdef: phase0 is 258567;
+  # the first partial interval is 1364*262 - 258567 = 98801 master clocks.
+  local out rc guest_ok=0 frame_ok=0
+  write_s0_recording "$PASS" frame-red 100000
+  printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert frame-count progress.frames == 1\nassert video-count video.frames == 1\nassert frame-width video.f0.w == 256\nassert frame-height video.f0.h == 224\n' \
+    > "$S0_DIR/frame-red.expect" || exit 2
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/frame-red.xkqr" \
+    --profile s0-ntsc-lorom --expect "$S0_DIR/frame-red.expect" 2>&1)
+  rc=$?
+  printf 'TAP version 13\n1..2\n'
+  if printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK guest-verdict'; then
+    guest_ok=1
+    printf 'ok 1 - s0.guest-verdict\n'
+  else
+    printf 'not ok 1 - s0.guest-verdict\n'
+  fi
+  if [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK frame-count' && \
+     printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK video-count' && \
+     printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK frame-width' && \
+     printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK frame-height'; then
+    frame_ok=1
+    printf 'ok 2 - s0.first-frame\n'
+  else
+    printf 'not ok 2 - s0.first-frame\n'
+  fi
+  printf '# installed-runner-exit=%s\n' "$rc"
+  while IFS= read -r line; do printf '# %s\n' "$line"; done <<< "$out"
+  [ "$guest_ok" = 1 ] && [ "$frame_ok" = 1 ]
+}
+
+if [ "$TAP_MODE" = 1 ]; then
+  run_installed_frame_tap
+  exit $?
+fi
 
 run_headless_guest() {  # run_headless_guest NAME CONTENT EXPECTATION EXPECTED(pass|fail)
   local name=$1 content=$2 expectation=$3 want=$4 out rc digest_lines digest_kinds
