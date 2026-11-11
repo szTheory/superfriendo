@@ -70,7 +70,7 @@ records fails. G4 is manual-only: its automated --ready check establishes readin
 | 03-14.1 | 14 | MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01 | T-03-21, T-03-22 | Current-run identity includes complete nonempty S0 observations/semantics and every existing required row/control; stale/missing evidence is rejected. | `/bin/bash checks/s0-replay.sh && /bin/bash checks/inventory-lint.sh && /bin/bash checks/identity-determinism.sh && /bin/bash checks/identity-validate.sh && /bin/bash scripts/check.sh --lane required` | s0-replay:03-05.1; own-task creation runs before verification | pass — final clean run `20261111T201229Z-22199`: 39/39 rows, identity and sidecar bound to tree `1a015d952596bba6`; 95 assertions, 17 cases, 15 controls plus 8 control-row controls. The earlier dirty integration run `20261111T193538Z-60439` is debugging context only |
 | 03-14.2 | 14 | MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01 | T-03-21, T-03-22 | Profile record has all final tested fields/assumptions; diagnostic claim passes only with current-run evidence and retains silent/IPL/hardware limits; G4 remains visibly pending. | `/bin/bash checks/s0-profile.sh --ready && /bin/bash checks/claim-lint.sh && /bin/bash checks/claim-lint.sh --corpus` | s0-profile:03-02.1; own-task creation runs before verification | pass — readiness, claim lint, 35-negative/19-positive corpus lint, and current-run claim-check passed; claim is clean L0/diagnostic-only with 5 explicit not-tested limits; G4 remains pending |
 | 03-14.3 | 14 | MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01 | T-03-21, T-03-22 | The exact committed implementation has clean required-lane evidence and unchanged-budget verdict, with actual runtime/critical-path notes and no missing or accepted-away high threats; G4 package is concrete. | `mkdir -p build/lane-budget && /usr/bin/time -p /bin/bash scripts/check.sh --lane required --require-clean > build/lane-budget/03-14.log 2>&1 && /bin/bash scripts/lane-budget.sh --plan 03-14 --from-log build/lane-budget/03-14.log && /bin/bash checks/s0-profile.sh --ready` | s0-profile:03-02.1; own-task creation runs before verification | pass — clean commit bcc1ad9, run `20261111T201229Z-22199`, 39/39 rows and controls; same-log budget parse 228.03s loaded / 240s allowed, verdict ok; slowest core-mutants 38s, check-rights 29s, core-tests 19s, check-ledger 16s, core-purity-mutations 13s; G4 remains pending |
-| 03-15.1 | 15 | PRF-01, PRF-05 | T-03-23 | The packet describes a concrete tested profile and recommendation, not speculative technical choices; readiness command passes while confirmation remains pending. | `/bin/bash checks/s0-profile.sh --ready && /bin/bash checks/claim-lint.sh` | s0-profile:03-02.1; own-task creation runs before verification | pending |
+| 03-15.1 | 15 | PRF-01, PRF-05 | T-03-23 | The packet describes a concrete tested profile and recommendation, not speculative technical choices; readiness command passes while confirmation remains pending. | `/bin/bash checks/s0-profile.sh --ready && /bin/bash checks/claim-lint.sh` | s0-profile:03-02.1; own-task creation runs before verification | pass — candidate hash `5ce80d0b3e7835c00e04c2d25f119693997d77d63522029395cbeb2590ccfcdd` matches the archived run identity; `--ready` and claim-lint passed; G4 remains pending |
 | 03-15.2 | 15 | PRF-01, PRF-05 | T-03-23 | An actual owner decision is recorded against the exact tested candidate. Confirmation checker passes only after that reply; otherwise G4 stays open and Phase 3 remains stopped. | `/bin/bash checks/s0-profile.sh --ready` | s0-profile:03-02.1; own-task creation runs before verification | pending |
 
 ## Feedback and resource expectations
@@ -141,7 +141,7 @@ Other selected phase behaviors must have automated verification.
 - [x] Measured feedback expectations recorded for the completed workload.
 - [ ] Post-execution audit sets nyquist_compliant only from current evidence.
 
-Approval: independently audited coverage; exact review-fixed clean gate and G4 remain pending.
+Approval: independently audited coverage and the review-fixed correctness run are current; its aggregate runtime remains over but the owner deferred that exit condition to Phase 4; G4 remains pending.
 
 ## Preapproval validation audit
 
@@ -150,8 +150,9 @@ requirements covered, no behavioral coverage gap or implementation blocker.
 The `bcc1ad9` clean result in rows 03-14.1/3 remains historical after the review fixes;
 current candidate correctness is now PASS39/39 with39controls at eadd786, while
 the same-log budget verdict is over (319.13s / loaded240s).
-`nyquist_compliant` remains false while the failed aggregate runtime gate is unresolved;
-G4 is separately manual. No routine acknowledgement is needed to preserve the stop.
+`nyquist_compliant` remains false pending the final post-execution audit; the owner
+deferred the aggregate runtime exit gate to Phase 4 without changing its failed
+measurement. G4 remains a separate manual owner decision.
 
 ## Validation Audit 2026-11-11
 
@@ -160,18 +161,19 @@ G4 is separately manual. No routine acknowledgement is needed to preserve the st
 | Gaps found | 0 |
 | Resolved | 0 |
 | Escalated | 0 |
-| Pending gates | 2 |
+| Pending gates | 1 Phase 3 exit blocker (G4) and 1 deferred Phase 4 runtime follow-up |
 
-## Post-review clean candidate gate
+## Post-review clean candidate evidence
 
 Run `20261111T215310Z-35116` on clean `eadd786f3d818d60313f6c79735c88340e9f269e`:
 all39required rows and39controls PASS; regression exit0. Same log
 `build/lane-budget/03-preapproval.log` measures319.13s, loaded ceiling240s,
 verdict over; sampled load51.00 /18CPUs. This establishes current correctness
-and exact identity, not budget compliance. The prior03-14.3 row remains a
-historical passing result, and its current aggregate-budget obligation is OPEN.
-See03-PREAPPROVAL-RUNTIME.md and the diagnosed session for bounded evidence.
-The runtime-gate proposal is pending owner authority and changes no current gate.
+and exact identity, not budget compliance. The owner has deferred only the
+aggregate timing gate's effect on Phase 3 exit; the `over` result and unchanged
+targets remain. No additional full run is authorized. See
+`03-PREAPPROVAL-RUNTIME.md` and the Phase 4 follow-up for bounded evidence. G4
+remains the separate Phase 3 owner gate.
 
 ## Evidence retention after the final correctness run
 

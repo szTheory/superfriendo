@@ -181,14 +181,17 @@ regions/mappings/peripherals/hosts, release qualification and G4 authority.
 
 ## Recommendation
 
-The evidence supports an owner review of the bounded, tested diagnostic-only
-model candidate and its listed assumptions. Confirming that candidate would
-accept this software-model scope only; it would not state SNES hardware or game
-compatibility, timing or audio accuracy. Keep G4 open until the accountable
-owner reviews the exact clean-run evidence, chooses whether these assumptions
-are acceptable for the named candidate, and records an explicit decision.
+Confirm the bounded, tested original-diagnostic software-model candidate below.
+Its guest verdict, raw video, timestamped input and silent sample counts are
+independently checked. Confirmation permits statements scoped to this candidate
+only within the recorded evidence; it does not establish console timing or
+hardware accuracy, game compatibility, full PPU/APU or audio accuracy, IPL
+execution, release authority, or future profiles. The timing result remains
+319.13 seconds against the unchanged 240-second loaded limit; the owner deferred
+that aggregate exit gate to Phase 4, without authorizing another full run. G4
+remains open until the owner decides on this exact candidate.
 
-## Post-review candidate result and unresolved runtime gate
+## Reviewed candidate and measured runtime result
 
 The current reviewed implementation is byte-identical across its52source/support
 paths to clean `eadd786`. Run `20261111T215310Z-35116` passes all39requiredrows
@@ -197,16 +200,16 @@ current claims and identity. Code review has no open implementation finding,
 validation finds ten automated requirements covered, and security retains all24
 unique mitigation closures. G4 remains the actual owner profile decision.
 
-The same log `build/lane-budget/03-preapproval.log` records319.13s, above the240s
-loaded ceiling (sampled load51.00 /18CPUs). This runtime obligation remains open;
-no test/control/worker/threshold was changed and no extra full run is renewed.
-The completed bounded diagnosis found no new core or checker regression and no
-small measured optimization established to close the79.13s deficit. See
-`03-PREAPPROVAL-RUNTIME.md` and `.planning/debug/phase3-required-runtime.md`.
-
-`docs/decisions/phase3-runtime-gate-proposal.md` is an unapproved recommendation,
-not a gate change or accuracy claim. Phase3 is not complete. The owner has not
-yet been asked to confirm G4 while this engineering obligation is unresolved.
+The same log `build/lane-budget/03-preapproval.log` records 319.13 seconds, above
+the 240-second loaded ceiling (sampled load 51.00 / 18 CPUs); the measured budget
+verdict remains over. The owner subsequently deferred this aggregate Phase 3
+exit gate to Phase 4, as recorded below and in
+`docs/decisions/phase3-runtime-gate-proposal.md`. The bounded diagnosis found no
+new core or checker regression and no measured optimization that closes the
+79.13-second difference. No test, control, worker, threshold or extra full run
+was authorized. The Phase 4 follow-up is tracked at
+`.planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md`; G4 remains
+a separate pending owner decision.
 
 ## Evidence retention after the final correctness run
 
@@ -237,24 +240,24 @@ and unconfirmed; only the owner can confirm the tested profile.
 
 Recommendation: confirm this bounded original-diagnostic software-model profile.
 Its guest verdict, raw video, timestamped input and silent sample counts are
-independently checked, with code/security/coverage reviews complete. The timing
-exit condition has the actual owner deferral above; no performance compliance
-is claimed. Confirmation selects this candidate and its explicit assumptions;
-it does not qualify console timing, games, full PPU/APU, audio accuracy, IPL
-execution, a public release or future profiles.
+independently checked, with code/security/coverage reviews complete. Confirmation
+permits profile-scoped statements only within this recorded evidence and these
+assumptions. It does not qualify console timing, games, full PPU/APU, audio
+accuracy, IPL execution, a public release or future profiles. The aggregate
+timing result remains over; only its Phase 3 exit effect was deferred.
 
 | Field | Tested candidate and limits |
 |---|---|
-| Revision/timing | `model-not-qualified`; NTSC-style model,1364 clocks/line,262 lines,357368 clocks/nominalfield; no short/interlaced fields |
+| Revision/timing | `model-not-qualified`; NTSC software model, 1,364 master clocks/line, 262 lines/field, 357,368 clocks/nominal field; no short or interlaced fields |
 | Cartridge | Original source-built LoROM diagnostic only; no enhancement chip or SRAM; malformed/unsupported inputs visibly refused |
 | Controller | One standard pad on physical port 1; manual serial and auto-poll captures checked from timestamped recordings |
-| Video | 256x224 noninterlaced raw 15-bit output; narrow mode 0 BG1 2bpp; original PASS/FAIL glyphs and independent pixel checks |
+| Video | 256×224 non-interlaced raw 15-bit output; restricted mode 0 BG1 2bpp; original PASS/FAIL glyphs and independent pixel checks |
 | Audio/IPL | Counted silent S16LE stereo, labelled APU-port shortcut; no SPC700/IPL/DSP waveform executes, no audio-accuracy claim |
-| Power-on | Legacy seeded poweron-v1 WRAM and tag 3 beam phase modulo 357368; audio epoch 0/remainder 0 independent from beam seed |
-| SMP/DSP | Assumed master 21,477,272 Hz, SMP 1,024,000 Hz, DSP 32,000 samples/s; samples/master 4000/2684659; integer count consistency, not measured physical rates |
-| C3/C4 | Frame at line 261-to-0 wrap; VBlank alone does not close it. Input ties apply before capture; auto start +384/busy end +4608, once per model field; numeric timing is an explicit candidate assumption |
-| Event/DMA | Due events before bus effect, NMI before IRQ at instruction sample; basic ascending-channel 8-clock/byte DMA model, no HDMA/cycle-accuracy claim |
-| Evidence/authority | Clean tested implementation eadd786, all 39 required checks/controls pass; aggregate timing owner-deferred; G4 still no, scoped hardware claims none |
+| Power-on | Seeded `poweron-v1` WRAM; tag 3 beam phase modulo 357,368; audio epoch 0/remainder 0 is independent of beam seed |
+| SMP/DSP | Assumed master 21,477,272 Hz, SMP 1,024,000 Hz and DSP 32,000 samples/s; 4,000/2,684,659 samples/master; internally checked, not measured physical rates |
+| C3/C4 | Frame closes at line 261-to-0 wrap; V-Blank alone does not close it. Timestamp ties apply before capture; auto-read starts at +384 and publishes at +4,608 once per modeled field. These values are model assumptions |
+| Event/DMA | Due events precede bus effects; NMI precedes IRQ at instruction sampling; basic ascending-channel 8-clock/byte DMA model; no HDMA or cycle-accuracy claim |
+| Evidence/authority | Clean tested implementation `eadd786`, run `20261111T215310Z-35116`, 39/39 required checks and controls pass; 319.13s/240s budget verdict remains over, with only its Phase 3 exit effect deferred; G4 remains pending and no profile-scoped claim is active |
 
 Candidate profile SHA-256 before any owner-confirmation marker:
 `5ce80d0b3e7835c00e04c2d25f119693997d77d63522029395cbeb2590ccfcdd`.
