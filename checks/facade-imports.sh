@@ -4,10 +4,11 @@
 # -fno-stack-protector -O2 -c, no sanitizer; the stack protector is off because Apple clang would otherwise
 # import ___stack_chk_guard/___stack_chk_fail for any function with a local char array) and the plain
 # core (the same purity_compile_macho as checks/core-purity.sh). Every undefined facade name must be
-#   1. an intra-library core reference: starts with xkq_core_ AND is defined by the plain core object
-#      (it resolves inside libxkq.a), or
+#   1. an intra-library production core reference: starts with xkq_core_, is defined by the plain
+#      core object (it resolves inside libxkq.a), and does not start with xkq_core_debug_, or
 #   2. listed in checks/facade-imports.allow (memory primitives only).
-# Anything else is `FINDING facade.import-unlisted` and `FAIL-REASON: facade.import-unlisted`.
+# A defined xkq_core_debug_* import is `FINDING facade.debug-import` and `FAIL-REASON: facade.debug-import`.
+# Any other disallowed import is `FINDING facade.import-unlisted` and `FAIL-REASON: facade.import-unlisted`.
 # The facade object also gets the section allowlist (no mutable statics: status and refusal text are static
 # const), which makes two-instance independence structural (edge E-23); a hit is facade.section. The facade
 # is hosted code, so read-only constant pools in __TEXT (__literal4/8/16) are additionally allowed there.
@@ -162,6 +163,8 @@ NONCORE="$P/facade-imports.noncore.txt"
 
 for name in $(cat "$IMPORTS"); do
   case "$name" in
+    xkq_core_debug_*)
+      echo "FINDING facade.debug-import $name (debug core imports are not allowed at the facade boundary)" ;;
     xkq_core_*)
       if grep -qx "$name" "$DEFINED"; then
         echo "facade-imports: $name (core reference, defined by the plain core object, resolves inside libxkq.a)"
@@ -199,4 +202,4 @@ if [ -s "$FINDINGS" ]; then
   echo "FAIL-REASON: $FIRST"
   exit 1
 fi
-echo "facade-imports: every facade import is a core-defined xkq_core_* name or an allowlisted memory primitive; no mutable static sections"
+echo "facade-imports: every facade import is a defined non-debug xkq_core_* name or an allowlisted memory primitive; no mutable static sections"
