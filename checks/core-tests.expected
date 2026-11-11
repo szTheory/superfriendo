@@ -126,7 +126,10 @@ s0.pad-auto
 s0.pad-boundary
 s0.pad-manual
 s0.loader-refusals
+s0.mode-isolation
 s0.rom-boundaries
+s0.seed-regions
+s0.state-partitions
 s0.status-peek
 s0.ppu-glyph
 s0.ppu-bounds

@@ -3017,6 +3017,255 @@ static void case_s0_view_state(void) {
   free(image);
 }
 
+static uint32_t s0_bytes_are_zero(const uint8_t *bytes, size_t count) {
+  size_t i;
+  for (i = 0u; i < count; i++) {
+    if (bytes[i] != 0u) return 0u;
+  }
+  return 1u;
+}
+
+static void case_s0_seed_regions(void) {
+  const uint64_t expected_trace_fold = 0xcbf29ce484222325ull;
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
+  uint8_t *actual = (uint8_t *)malloc((size_t)XKQ_SNES_STATE_BYTES + 1u);
+  uint8_t *clean_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *expected = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  uint32_t seed_index;
+  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && actual != NULL && clean_state != NULL && expected != NULL);
+  CHECK(XKQ_SYS_STATE_BYTES == 131296u);
+  CHECK(XKQ_SNES_STATE_EXTENSION_BYTES == 181652u);
+  CHECK(XKQ_SNES_STATE_BYTES == 312948u);
+
+  for (seed_index = 0u; seed_index < POWER_SEEDS; seed_index++) {
+    const uint64_t seed = g_power_seeds[seed_index];
+    xkq_core_sys *reference = new_powered(seed);
+    xkq_core_snes *clean = (xkq_core_snes *)calloc(1u, sizeof(*clean));
+    xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(*snes));
+    const char *refusal;
+    uint32_t i;
+    CHECK(clean != NULL && snes != NULL);
+    refusal = xkq_core_snes_power_on(clean, seed, image, image_bytes);
+    if (refusal != (const char *)0) case_failf("zeroed S0 envelope refused: %s", refusal);
+    memset(snes, 0xA5, sizeof(*snes));
+    refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+    if (refusal != (const char *)0) case_failf("poisoned S0 envelope refused: %s", refusal);
+    CHECK(snes->rom.bytes == image && snes->rom.byte_count == image_bytes);
+    CHECK(snes->state.snes_enabled == 1u && snes->state.snes_region == XKQ_SNES_REGION_NTSC);
+    CHECK(snes->state.trace_count == 0u && snes->state.trace_mark == 0u &&
+          snes->state.trace_fold == expected_trace_fold && snes->state.trace_overflow == 0u);
+    CHECK(snes->state.snes_input_count == 0u && snes->state.snes_input_head == 0u &&
+          snes->state.snes_input_has_last == 0u && snes->state.snes_input_last_at == 0u);
+    CHECK(snes->state.snes_audio_epoch == 0u && snes->state.snes_audio_clock == 0u &&
+          snes->state.snes_audio_samples_total == 0u && snes->state.snes_audio_remainder == 0u &&
+          snes->state.snes_audio_reserved == 0u);
+    CHECK(s0_bytes_are_zero(snes->state.snes_framebuffer, sizeof(snes->state.snes_framebuffer)) != 0u);
+    CHECK(s0_bytes_are_zero(snes->state.snes_vram, sizeof(snes->state.snes_vram)) != 0u);
+    CHECK(s0_bytes_are_zero(snes->state.snes_cgram, sizeof(snes->state.snes_cgram)) != 0u);
+    CHECK(s0_bytes_are_zero((const uint8_t *)snes->state.snes_input_at, sizeof(snes->state.snes_input_at)) != 0u);
+    CHECK(s0_bytes_are_zero((const uint8_t *)snes->state.snes_input_state, sizeof(snes->state.snes_input_state)) != 0u);
+    CHECK(s0_bytes_are_zero((const uint8_t *)snes->state.snes_dma_regs, sizeof(snes->state.snes_dma_regs)) != 0u);
+    CHECK(s0_bytes_are_zero((const uint8_t *)snes->state.snes_dma_remaining, sizeof(snes->state.snes_dma_remaining)) != 0u);
+    CHECK(s0_bytes_are_zero((const uint8_t *)snes->state.trace, sizeof(snes->state.trace)) != 0u);
+    CHECK(xkq_core_sys_write_state(reference, expected, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
+    CHECK(xkq_core_sys_write_state(&clean->state, clean_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+    memset(actual, 0x5Cu, (size_t)XKQ_SNES_STATE_BYTES + 1u);
+    CHECK(xkq_core_sys_write_state(&snes->state, actual, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+    CHECK(memcmp(actual, clean_state, XKQ_SNES_STATE_BYTES) == 0);
+    CHECK(memcmp(actual, expected, XKQ_SYS_STATE_BYTES) == 0);
+    CHECK(actual[XKQ_SNES_STATE_BYTES] == 0x5Cu);
+    for (i = 0u; i < XKQ_SNES_PPU_VRAM_BYTES; i++) CHECK(snes->state.snes_vram[i] == 0u);
+    printf("S0-SEED seed=%016llx phase0=%llu wrambytes=%u frame=%u vram=%u cgram=%u audio_epoch=%llu\n",
+           (unsigned long long)seed, (unsigned long long)snes->state.phase0, (unsigned)XKQ_WRAM_BYTES,
+           (unsigned)XKQ_SNES_FRAME_BYTES, (unsigned)XKQ_SNES_PPU_VRAM_BYTES,
+           (unsigned)XKQ_SNES_PPU_CGRAM_BYTES, (unsigned long long)snes->state.snes_audio_epoch);
+    free(snes);
+    free(clean);
+    free(reference);
+  }
+  free(expected);
+  free(clean_state);
+  free(actual);
+  free(image);
+}
+
+static void case_s0_mode_isolation(void) {
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
+  xkq_core_sys *bare = new_powered(seed);
+  xkq_core_sys *flat = new_flat_block();
+  xkq_core_sys *fresh = new_sys();
+  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(*snes));
+  uint8_t *bare_state = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  uint8_t *flat_before = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  uint8_t *flat_after = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  uint8_t *snes_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *flat_tail = flat_mem(flat);
+  const char *refusal;
+  CHECK(snes != NULL && bare_state != NULL && flat_before != NULL && flat_after != NULL && snes_state != NULL);
+  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES);
+  xkq_core_sys_power_on(flat, seed);
+  CHECK(xkq_core_debug_set_flat(flat, XKQ_FLAT_BYTES) == 0u);
+  refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+  if (refusal != (const char *)0) case_failf("mode-isolation S0 envelope refused: %s", refusal);
+  CHECK(xkq_core_sys_write_state(bare, bare_state, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
+  CHECK(xkq_core_sys_write_state(flat, flat_before, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
+  CHECK(xkq_core_sys_write_state(&snes->state, snes_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(bare_state, snes_state, XKQ_SYS_STATE_BYTES) == 0);
+  CHECK(xkq_core_sys_write_state(&snes->state, snes_state, XKQ_SYS_STATE_BYTES) == 0u);
+  CHECK(snes->state.snes_enabled == 1u && snes->state.flat_mode == 0u &&
+        snes->rom.bytes == image && snes->rom.byte_count == image_bytes);
+
+  flat_tail[0] = 0x39u;
+  flat_tail[XKQ_FLAT_BYTES - 1u] = 0xA7u;
+  CHECK(xkq_core_sys_write_state(flat, flat_after, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
+  CHECK(memcmp(flat_before, flat_after, XKQ_SYS_STATE_BYTES) == 0);
+  CHECK(flat_tail[0] == 0x39u && flat_tail[XKQ_FLAT_BYTES - 1u] == 0xA7u);
+
+  xkq_core_sys_init(&snes->state);
+  CHECK(snes->state.snes_enabled == 0u && snes->state.flat_mode == 0u);
+  CHECK(snes->rom.bytes == image && snes->rom.byte_count == image_bytes);
+  CHECK(xkq_core_sys_write_state(&snes->state, snes_state, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
+  CHECK(xkq_core_sys_write_state(fresh, bare_state, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
+  CHECK(memcmp(bare_state, snes_state, XKQ_SYS_STATE_BYTES) == 0);
+  printf("S0-MODES bare=%u flat=%u snes=%u snes_bytes=%u legacy_bytes=%u rom_tail=%u flat_tail=%u\n",
+         (unsigned)XKQ_SYS_STATE_BYTES, (unsigned)XKQ_SYS_STATE_BYTES, (unsigned)XKQ_SNES_STATE_BYTES,
+         (unsigned)sizeof(*snes) - (unsigned)sizeof(snes->state), (unsigned)XKQ_SYS_STATE_BYTES,
+         (unsigned)sizeof(snes->rom), (unsigned)XKQ_FLAT_BYTES);
+  free(snes_state);
+  free(flat_after);
+  free(flat_before);
+  free(bare_state);
+  free(snes);
+  free(fresh);
+  free(flat);
+  free(bare);
+  free(image);
+}
+
+static void s0_run_request(xkq_core_sys *s, uint64_t target) {
+  uint32_t calls = 0u;
+  while (s->clock < target) {
+    uint64_t before = s->clock;
+    CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+    /* A completed frame is a normal early return. Continue to the requested observation boundary. */
+    if (s->clock == before) case_failf("run made no progress before target=%llu", (unsigned long long)target);
+    if (++calls > 4u) case_failf("too many frame yields before target=%llu", (unsigned long long)target);
+  }
+}
+
+static void s0_run_partition(xkq_core_sys *s, uint64_t target, uint32_t chunk) {
+  uint64_t requested = 0u;
+  if (chunk == 0u) {
+    s0_run_request(s, target);
+    return;
+  }
+  while (requested < target) {
+    uint64_t left = target - requested;
+    requested += left < (uint64_t)chunk ? left : (uint64_t)chunk;
+    if (requested > s->clock) s0_run_request(s, requested);
+  }
+}
+
+static void case_s0_state_partitions(void) {
+  static const uint32_t policies[2] = {0u, 1u};
+  static const uint32_t chunks[4] = {0u, 1364u, 4093u, 8192u};
+  static const char *chunk_names[4] = {"whole", "1364", "4093", "8192"};
+  const uint64_t seed = 0x0123456789ABCDEFULL;
+  uint8_t *reference_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES + 1u);
+  uint8_t reference_frame[XKQ_SNES_FRAME_BYTES];
+  uint8_t reference_frame_digest[32];
+  uint64_t reference_clock = 0u;
+  uint64_t reference_accesses = 0u;
+  uint64_t reference_trace_count = 0u;
+  uint64_t reference_trace_fold = 0u;
+  uint64_t reference_audio_samples = 0u;
+  uint64_t reference_audio_frame_samples = 0u;
+  uint64_t reference_audio_remainder = 0u;
+  uint64_t reference_frame_clock = 0u;
+  uint64_t target;
+  uint32_t policy_index;
+  uint32_t chunk_index;
+  uint32_t have_reference = 0u;
+  CHECK(reference_state != NULL && state != NULL);
+
+  for (policy_index = 0u; policy_index < 2u; policy_index++) {
+    for (chunk_index = 0u; chunk_index < 4u; chunk_index++) {
+      uint32_t image_bytes = 0u;
+      uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
+      xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(*snes));
+      xkq_core_sys *s;
+      uint64_t frame_target;
+      uint32_t version;
+      uint32_t verdict;
+      uint32_t failure_bits;
+      uint8_t frame_digest[32];
+      char frame_hex[65];
+      const char *refusal;
+      CHECK(snes != NULL && image_bytes == XKQ_SNES_ROM_MIN_BYTES);
+      refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+      if (refusal != (const char *)0) case_failf("partition S0 envelope refused: %s", refusal);
+      s = &snes->state;
+      CHECK(xkq_core_debug_set_sync_policy(s, policies[policy_index]) == 0u);
+      CHECK(xkq_core_snes_queue_input(s, 0u, 0x0A52u, 0u) == XKQ_SNES_INPUT_OK);
+      frame_target = (uint64_t)1364u * 262u - s->phase0 + 100u;
+      CHECK(frame_target > 90000u && frame_target < XKQ_RUN_TARGET_MAX);
+      target = frame_target;
+      s0_run_partition(s, target, chunks[chunk_index]);
+      CHECK(s->fault == XKQ_FAULT_NONE && s->clock >= target && s->snes_frame_id == 1u);
+      version = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F00u));
+      verdict = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F01u)) |
+                (XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F02u)) << 8);
+      failure_bits = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F03u)) |
+                     (XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F04u)) << 8);
+      CHECK(version == 1u && verdict == 0x600Du && failure_bits == 0u);
+      CHECK(s->snes_audio_samples_total > 0u);
+      CHECK(s0_bytes_are_zero((const uint8_t *)s->snes_framebuffer, sizeof(s->snes_framebuffer)) == 0u);
+      sha256_oneshot(s->snes_framebuffer, XKQ_SNES_FRAME_BYTES, frame_digest);
+      sha256_hex(frame_digest, frame_hex);
+      memset(state, 0x5Cu, (size_t)XKQ_SNES_STATE_BYTES + 1u);
+      CHECK(xkq_core_sys_write_state(s, state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+      CHECK(state[XKQ_SNES_STATE_BYTES] == 0x5Cu);
+      if (have_reference == 0u) {
+        memcpy(reference_state, state, XKQ_SNES_STATE_BYTES);
+        memcpy(reference_frame, s->snes_framebuffer, XKQ_SNES_FRAME_BYTES);
+        memcpy(reference_frame_digest, frame_digest, sizeof(reference_frame_digest));
+        reference_clock = s->clock;
+        reference_accesses = s->accesses;
+        reference_trace_count = s->trace_count;
+        reference_trace_fold = s->trace_fold;
+        reference_audio_samples = s->snes_audio_samples_total;
+        reference_audio_frame_samples = s->snes_audio_frame_samples;
+        reference_audio_remainder = s->snes_audio_remainder;
+        reference_frame_clock = s->snes_frame_clock;
+        have_reference = 1u;
+      } else {
+        CHECK(memcmp(reference_state, state, XKQ_SNES_STATE_BYTES) == 0);
+        CHECK(memcmp(reference_frame, s->snes_framebuffer, XKQ_SNES_FRAME_BYTES) == 0);
+        CHECK(memcmp(reference_frame_digest, frame_digest, sizeof(reference_frame_digest)) == 0);
+        CHECK(reference_clock == s->clock && reference_accesses == s->accesses);
+        CHECK(reference_trace_count == s->trace_count && reference_trace_fold == s->trace_fold);
+        CHECK(reference_audio_samples == s->snes_audio_samples_total &&
+              reference_audio_frame_samples == s->snes_audio_frame_samples &&
+              reference_audio_remainder == s->snes_audio_remainder);
+        CHECK(reference_frame_clock == s->snes_frame_clock);
+      }
+      printf("S0-STATE policy=%s chunk=%s state_bytes=%u clock=%llu accesses=%llu frame=%llu audio_samples=%llu frame_sha256=%s verdict=%04x\n",
+             policies[policy_index] == 0u ? "lazy" : "eager_access", chunk_names[chunk_index],
+             (unsigned)XKQ_SNES_STATE_BYTES, (unsigned long long)s->clock,
+             (unsigned long long)s->accesses, (unsigned long long)s->snes_frame_id,
+             (unsigned long long)s->snes_audio_samples_total, frame_hex, (unsigned)verdict);
+      free(snes);
+      free(image);
+    }
+  }
+  free(state);
+  free(reference_state);
+}
+
 static xkq_core_snes *s0_new_program(uint64_t seed, uint8_t opcode, uint8_t operand, uint8_t third,
                                     uint8_t **image_out) {
   uint32_t image_bytes = 0u;
@@ -4597,7 +4846,10 @@ static const case_entry g_cases[] = {
     {"s0.pad-boundary", case_s0_pad_boundary},
     {"s0.pad-manual", case_s0_pad_manual},
     {"s0.loader-refusals", case_s0_loader_refusals},
+    {"s0.mode-isolation", case_s0_mode_isolation},
     {"s0.rom-boundaries", case_s0_rom_boundaries},
+    {"s0.seed-regions", case_s0_seed_regions},
+    {"s0.state-partitions", case_s0_state_partitions},
     {"s0.view-state", case_s0_view_state},
     {"s0.frame-boundary", case_s0_frame_boundary},
     {"s0.event-threshold", case_s0_event_threshold},
