@@ -162,6 +162,13 @@ reorder_manifest_entries() {
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 WORK="$CHECK_OUT/package-manifest"
+case "$CHECK_OUT" in
+  /|"$ROOT") echo 'ENV: package.manifest CHECK_OUT must be a disposable directory, not the project root or filesystem root' >&2; exit 2 ;;
+esac
+case "$ROOT/" in
+  "$CHECK_OUT/"*) echo 'ENV: package.manifest CHECK_OUT must not contain the project tree' >&2; exit 2 ;;
+esac
+rm -rf "$WORK" || exit 2
 mkdir -p "$WORK" || exit 2
 LOG="$WORK/setup.log"
 
