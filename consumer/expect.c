@@ -274,6 +274,7 @@ const char *expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *
   n = d->samples;
   if (n > payload_samples) return "audio-truncated";
   if (n < payload_samples) return "audio-count";
+  if (index != e->audio_chunks) return "audio-index";
   if (e->audio_samples_total > UINT64_MAX - n || e->audio_nonzero_total > UINT64_MAX - n ||
       e->audio_chunks == UINT64_MAX) return "audio-range";
 
