@@ -1,75 +1,56 @@
-# Resume update — owner decisions recorded 2026-11-12
+# 04-05 checkpoint — corrected WASI license basis needs owner decision
 
-The owner approved BOTH recommendations with this exact reply:
+Updated 2026-11-12 after Phase 4 plan 04 was completed. Phase 4 remains in
+progress; plan 04-05 has not completed.
 
-> Yes, we can follow your recommendations. What's the next command I would run after clearing context?
+## Current status
 
-Audio: docs/decisions/phase4-audio-scope.md records observer-only coverage,
-unchanged S0 counted silence, machine waveform implementation/evidence in Phase7.
-SDK: docs/decisions/phase4-second-target.md now records approved exact acquisition
-scope; actual bundled notice receipt remains pending. No download has occurred.
+- Plans 04-01 through 04-04 are complete. Plan 04-05 preparation and its scoped
+  guard review are complete; the archive acquisition task is stopped at a
+  material license-basis mismatch.
+- The exact approved archive was downloaded to the owned review stage. Its size
+  is 113,649,205 bytes and SHA-256 is
+  `055c3dc2766772c38e71a05d353e35c322c7b2c6458a36a26a836f9808a550f8`.
+- Its 12,817 archive members contain no `LICENSE*`, `NOTICE*`, `COPYING*` or
+  `COPYRIGHT*` files. The reviewed notice inventory is empty; its SHA-256 is
+  `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
+- Inspection found five `libclang_rt.builtins.a` members. The pinned LLVM
+  `clang/LICENSE.TXT` includes a legacy University of Illinois/NCSA section;
+  pinned `compiler-rt/LICENSE.TXT` identifies University of Illinois/NCSA and
+  MIT dual licensing in addition to the Apache 2.0/LLVM-exception text. The
+  corrected source basis is
+  `docs/decisions/phase4-wasi-license-basis.tsv`, SHA-256
+  `a2ba455d6cf27fd9b55a03d5a5dcc6f2b91d29a7ca0e548bc352fcdc4ebf2b10`.
+- The acquisition approval on 2026-11-12 binds the earlier basis hash
+  `ab527faedf367bd5092d90730e5f0ff469e895579de6e002a9fd1addfdf2afc2`. The
+  mismatch requires owner confirmation under the plan's stop rule. No SDK was
+  extracted, installed, promoted, or executed, and no engineering receipt was
+  written. The project license remains unselected; SDK redistribution is not
+  approved.
 
-After clearing context, run `$gsd-autonomous --from 4`. Resume existing plans;
-do not replan, rerun completed plans or ask for these approvals again. First
-finish 04-04 Task3 checkpoint bookkeeping from the recorded valid decision,
-then resume 04-05 Task3 acquisition and actual notice inspection within the
-approved pin/path/2GiB limit. Preserve all remaining full/performance/hosted
-stops and four-job cap. Parent/next agent acts next; no additional owner reply
-is needed for these two choices.
+## Owner decision required
 
-The previous checkpoint below is retained as historical preparation context.
-Its pending decisions are superseded by these actual records.
+The owner acts next. Choose whether to proceed with the exact local SDK under
+the corrected source basis, with the project license still unselected and the
+SDK excluded from redistribution, or stop this SDK path. The original reply
+approving the exact archive and path does not answer this newly discovered
+license-basis change. After a proceed decision, update the approval record with
+the new verbatim reply and corrected basis hash, then revalidate before
+installing. If declined, clean only the installer-owned review stage and retain
+the Phase 4 target blocker.
 
----
+The pinned source references and exact archive review are documented in
+`docs/decisions/phase4-second-target.md`. The previous owner approval remains
+unaltered there. Full-lane, throughput, hosted-CI and target-run gates remain
+unchanged; no authority for them is renewed here.
 
-# 04-05 checkpoint — exact SDK decision pending
+## Resume instructions
 
-Prepared through 2026-11-12. Three Phase 4 plans are complete; this plan remains
-in progress. This checkpoint is not a completed-plan SUMMARY.
-
-- Task 1: recipe and fail-closed preparation checks implemented. Current static
-  source links and tiny synthetic controls pass, independently reviewed as
-  SECURED for the prepared guard boundary. RUN-05 is unverified.
-- Task 2: actual owner acquisition decision pending. The parent presented the
-  exact isolated SDK choice on 2026-11-12 after independent review.
-- Task 3: reversible installer code and synthetic tests prepared before asking
-  approval so the owner can review a concrete result. Actual acquisition,
-  bundled-notice inspection, promotion and SDK execution have not occurred.
-
-## Concrete choice and next actor
-
-Owner decides the exact official wasi-sdk27.0 arm64 macOS archive:
-113649205 bytes, SHA256
-055c3dc2766772c38e71a05d353e35c322c7b2c6458a36a26a836f9808a550f8,
-project-local `.tools/wasi-sdk-27.0`, 2 GiB peak disk cap including archive and
-extraction, no global PATH/package-manager change and no automatic update.
-The source license basis includes Apache/LLVM and wasi-libc notices; project
-license remains unselected. Actual notices must be read and reconciled before
-promotion or SDK tool execution. Unknown terms retain the stop.
-
-The parent recommends this isolated SDK because the existing compiler/runtime
-lack the C WASI linker/sysroot. Exact proposal and authority fields are in
-`docs/decisions/phase4-second-target.md`; decision remains pending and reply is
-none. No special owner phrase is required. After the actual reply, parent
-records it verbatim, then resumes approved 04-05 work and the declared focused
-04-06 proof prerequisites. No stopped full/performance/hosted window is renewed.
-If declined, preserve the stop and prepare a genuinely executable alternative
-only within authorized scope.
-
-The separate 04-04 audio interpretation is also pending: observer coverage
-using original synthetic nonzero signals while S0 stays counted silence and
-machine audio remains Phase 7. No decision record or requirement closure has
-been fabricated. Owner acts next on these two material choices; parent resumes
-immediately after the applicable reply.
-
-## Evidence and process limits
-
-See `04-05-GUARD-REVIEW.md` for exact independent verdicts, commits and retained
-logs. Static/synthetic plan checks and rights checks passed on final guard code;
-real pending approval/install/validation and CMake toolchain selection refuse
-before network, output or SDK execution. No real SDK archive is present.
-
-Initial recipe/installer coverage was added after implementation, so there is
-no claimed initial TDD RED. The later directory-alias escape has a genuine RED
-test commit and final GREEN evidence. A failed intermediate attribution control
-was corrected before final review; it is not represented as passing.
+Resume `$gsd-autonomous --from 4` after the owner decision. Do not re-download
+the archive. If proceeding, continue plan 04-05's exact acquisition workflow
+only after the new record passes `scripts/wasm-toolchain.sh --approval-check`;
+then perform the remaining owned-stage integrity, footprint, install and
+preflight steps. Plan 04-06's one focused native/WASI replay remains gated on
+the recorded 04-05 preconditions. If stopping, revert only the uncommitted
+empty-notice code accommodation if it is no longer needed; preserve unrelated
+changes.

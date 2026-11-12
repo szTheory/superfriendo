@@ -35,7 +35,13 @@ execution_window=one original S0 native/WASI semantic replay after separate 04-0
 
 ## Recommendation and current status
 
-**Status: owner-approved on 2026-11-12. No archive has been downloaded or installed.** The plan's
+**Status: owner approved the exact archive acquisition on 2026-11-12.** The
+archive has since been downloaded into the owned review stage and its size and
+SHA-256 match. It has not been installed and no SDK tool has run. Inspection
+found 12,817 members and no `LICENSE`, `NOTICE`, `COPYING` or `COPYRIGHT` files.
+The source-license basis then revealed an omitted compiler-rt license option;
+the prior approval must not be applied to the corrected basis until the owner
+confirms it. The plan's
 concrete second target is `wasm32-wasip1`, using the existing C17 core, facade,
 `xkq-run` parser and installed Wasmtime 50.0.1. The current machine has native
 Apple clang, Homebrew LLVM 21 and Wasmtime, but lacks the SDK WASI linker and
@@ -69,12 +75,30 @@ and proposal.
 - Keep the SDK out of source packages and the installed emulator package.
   Retain the archive's complete contents, including any upstream notices.
 
-The SDK's archive license/notice files have **not** been inspected because the
-archive has not been acquired. The upstream source review below identifies the
-licenses and notices that must be reconciled with the archive before installation
-is accepted. The project license remains unselected; this source review is not
-project licensing advice, final redistribution clearance, or a claim that the
-archive bytes contain every cited notice.
+The exact archive contains no files named `LICENSE*`, `NOTICE*`, `COPYING*` or
+`COPYRIGHT*`. Its notice inventory is therefore empty (SHA-256 of the empty
+inventory, `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`,
+zero entries). The tagged upstream README says release artifacts are assembled
+from toolchain, sysroot and compiler-rt build tarballs; the pinned
+[`merge-artifacts.sh`](https://github.com/WebAssembly/wasi-sdk/blob/wasi-sdk-27/ci/merge-artifacts.sh)
+extracts those inputs and does not add license files. The authenticated asset
+contains five `libclang_rt.builtins.a` members, so compiler-rt licensing applies
+to bytes in this archive.
+
+The earlier source-basis table omitted terms recorded in the exact pinned LLVM
+license files. `clang/LICENSE.TXT` includes a legacy University of Illinois/NCSA
+section, and `compiler-rt/LICENSE.TXT` says compiler-rt is dual-licensed under
+University of Illinois/NCSA and MIT in addition to the LLVM project's Apache
+2.0/LLVM-exception text. The table now records those terms. Its corrected hash
+no longer matches `license_source_basis_sha256` in the owner's 2026-11-12
+approval. Installation remains blocked until the owner confirms the corrected
+basis or declines this SDK. The original owner reply and approval fields remain
+unaltered; this discrepancy does not select the Superfriendo project license.
+
+The project license remains unselected. This source review is not legal advice,
+final redistribution clearance, or a claim that the archive carries the source
+license texts. The SDK remains a local build tool and is not approved for
+redistribution.
 
 The archive inspector uses the already installed Python 3 (minimum 3.8), standard
 library only; this host has Python 3.14.4. This local engineering helper parses
@@ -91,22 +115,20 @@ source tag points to root commit `fbdec30`; its submodules point to LLVM
 
 | Upstream source | Finding | Archive status |
 |---|---|---|
-| [wasi-sdk 27 release assets](https://github.com/WebAssembly/wasi-sdk/releases/expanded_assets/wasi-sdk-27) and [read-only release metadata](https://api.github.com/repos/WebAssembly/wasi-sdk/releases/tags/wasi-sdk-27) | Official asset metadata confirms filename, platform, exact byte size and SHA-256. | Metadata only; no archive bytes read. |
-| [wasi-sdk 27 LICENSE](https://raw.githubusercontent.com/WebAssembly/wasi-sdk/wasi-sdk-27/LICENSE) | Apache License 2.0 plus the LLVM exception text in that source file. | Source text reviewed; archive copy uninspected. |
-| [LLVM clang LICENSE.TXT at the SDK's pinned LLVM commit](https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/clang/LICENSE.TXT) and [compiler-rt LICENSE.TXT at the same commit](https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/compiler-rt/LICENSE.TXT) | Both identify Apache License 2.0 with LLVM Exceptions. | Source text reviewed; packaged notice placement uninspected. |
-| [wasi-libc LICENSE at the SDK's pinned submodule commit](https://raw.githubusercontent.com/WebAssembly/wasi-libc/3f7eb4c7d6ede4dde3c4bffa6ed14e8d656fe93f/LICENSE) | wasi-libc is multi-licensed under Apache 2.0 with LLVM Exceptions, Apache 2.0 and MIT. It separately identifies dlmalloc (CC0), emmalloc (MIT), cloudlibc (BSD-2-Clause), musl (MIT) and musl-fts (BSD-3-Clause). | Source notice reviewed; archive copy and compiled sysroot notice set uninspected. |
+| [wasi-sdk 27 release assets](https://github.com/WebAssembly/wasi-sdk/releases/expanded_assets/wasi-sdk-27) and [read-only release metadata](https://api.github.com/repos/WebAssembly/wasi-sdk/releases/tags/wasi-sdk-27) | Official asset metadata confirms filename, platform, exact byte size and SHA-256. | Exact hash and byte size verified locally; archive notice inventory is empty. |
+| [wasi-sdk 27 LICENSE](https://raw.githubusercontent.com/WebAssembly/wasi-sdk/wasi-sdk-27/LICENSE) | Apache License 2.0 plus the LLVM exception text in that source file. | Source text reviewed; no copy is present in the archive. |
+| [LLVM clang LICENSE.TXT at the SDK's pinned LLVM commit](https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/clang/LICENSE.TXT) and [compiler-rt LICENSE.TXT at the same commit](https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/compiler-rt/LICENSE.TXT) | Both state Apache License 2.0 with LLVM Exceptions. The clang file includes a legacy University of Illinois/NCSA section; compiler-rt states it is dual-licensed under University of Illinois/NCSA and MIT. | Source basis corrected after review; no copies are present in the archive. |
+| [wasi-libc LICENSE at the SDK's pinned submodule commit](https://raw.githubusercontent.com/WebAssembly/wasi-libc/3f7eb4c7d6ede4dde3c4bffa6ed14e8d656fe93f/LICENSE) | wasi-libc is multi-licensed under Apache 2.0 with LLVM Exceptions, Apache 2.0 and MIT. It separately identifies dlmalloc (CC0), emmalloc (MIT), cloudlibc (BSD-2-Clause), musl (MIT) and musl-fts (BSD-3-Clause). | Source text reviewed; no copies are present in the archive. |
 
-Installation must preserve the SDK's top-level license file and every
-`LICENSE*`, `NOTICE*` and `COPYING*` file present in the archive. Before treating
-the install as complete, reconcile the archive's actual notice inventory against
-the pinned source review above and the hashed
-[source basis](phase4-wasi-license-basis.tsv). The installer stops with a retained
-stage before promotion or SDK tool execution. The executor must read every
-actual notice, reconcile the terms, and record an engineering receipt containing
-the archive hash, notice inventory hash/count and source-basis hash. Unknown or
-additional terms keep installation stopped for a new decision. This receipt is
-inspection evidence; it does not replace the owner's acquisition approval or
-select a project license. No actual receipt has been written.
+Before treating the install as complete, reconcile the archive's actual notice
+inventory against the pinned source review above and the hashed
+[source basis](phase4-wasi-license-basis.tsv). The verified archive inventory is
+empty; source terms are derived from the pinned upstream files and release
+assembly recipe. The source-basis amendment is under owner review, so no
+engineering receipt has been written and the retained stage is not promoted.
+Any later receipt must bind the archive hash, actual notice inventory hash and
+count, and the confirmed source-basis hash. This receipt is inspection evidence;
+it does not select a project license or authorize SDK redistribution.
 
 Safe internal compiler/binutils aliases are retained and resolved inside the
 owned SDK root. Escaping, cyclic, missing or excessive-depth link chains,
@@ -166,15 +188,17 @@ preflight execution gate and alias confinement, plus attributable preparation
 controls. The final code passed static/synthetic plan checks, the copied-installer
 transaction test, pending approval/install/CMake refusals and rights controls.
 Focused independent re-review at 8afc7f4 returned SECURED with no open findings
-in this prepared boundary; see
+in the prepared boundary; see
 [the scoped review](../../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-GUARD-REVIEW.md)
-for exact limits and logs. Actual acquisition approval is recorded above; bundle inspection remains pending.
-Neither synthetic checks nor source review establish the real archive's notice
-inventory or measured footprint, and this review does not close Phase 4.
+for exact limits and logs. The original acquisition approval and later archive
+inspection are recorded above; extraction, installation, and tool execution
+remain blocked on owner confirmation of the corrected source basis. The actual
+footprint remains unmeasured, and this review does not close Phase 4.
 
 Local command logs are retained under the ignored
-`build/evidence/phase04-wasi-prep/` directory. No SDK acquisition, target replay,
-full lane, throughput run or hosted CI window has occurred during preparation.
+`build/evidence/phase04-wasi-prep/` directory. The archive was acquired and
+inspected in the owned stage; no SDK extraction/install, target replay, full
+lane, throughput run or hosted CI window has occurred.
 
 ## Actual owner decision — 2026-11-12
 

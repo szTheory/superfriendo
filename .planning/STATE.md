@@ -4,11 +4,11 @@ current_phase: 04
 current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 5
 status: executing
-stopped_at: Completed 04-04-PLAN.md
-last_updated: "2026-11-12T13:30:40.346Z"
+stopped_at: Owner decision required — corrected pinned WASI SDK license basis
+last_updated: "2026-11-12T13:49:25Z"
 last_activity: 2026-11-12
-last_activity_desc: Phase4 audio scope and exact SDK acquisition owner-approved; resume checkpoint bookkeeping and acquisition after context clear
-state_head: 9c705ffdcfc5106ee85f4cb99aa72e5b1453b508
+last_activity_desc: Phase4 plan 04 completed; exact archive inspected; corrected pinned license basis needs owner confirmation before SDK install
+state_head: 48e211b
 progress:
   total_phases: 7
   completed_phases: 3
@@ -31,10 +31,10 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 5
 Total Plans in Phase: 10
-Status: Owner decisions approved; handoff before 04-04 checkpoint completion and 04-05 acquisition
-Last activity: 2026-11-12 — Actual owner approval recorded for observer-only audio and exact isolated SDK; no acquisition yet
+Status: Waiting on owner confirmation of the corrected SDK license basis before any extraction or installation
+Last activity: 2026-11-12 — Phase 4 plan 04 completed; exact archive downloaded and inspected, but license-basis mismatch stopped installation
 
-Checkpoint: Approved decisions recorded; resume 04-04 Task3 bookkeeping and 04-05 Task3 acquisition; see 04-05-CHECKPOINT.md
+Checkpoint: Plan 04 complete; plan 05 stopped pending owner decision; see 04-05-CHECKPOINT.md
 
 Progress: [████░░░░░░] 43%
 
@@ -188,7 +188,8 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 - The late owner approval for loaded-only fallback was not used because original idle/final gates had already passed. No idle target remains deferred.
 - Phase3 facade debug-import ratchet is implemented and independently security-verified. The accountable todo is now closed after independent security and goal verification; its old-miss runtime log is unavailable, while committed pre-fix code and current real-symbol detection remain available.
 - Automated apps/tests run in the background by default. No foreground exception was needed for Phase 2.
-- Phase04 audio interpretation and exact isolated SDK acquisition were owner-approved on2026-11-12. Actual verbatim reply is recorded in both decision files. Scope validators must pass before continuation. Audio remains observer-only; S0 counted silence unchanged; machine waveform work remainsPhase7. SDK notice inspection/footprint/installation/target evidence remain unexecuted. Resume existing checkpoints without asking for these choices again.
+- Phase04 audio interpretation was approved on 2026-11-12: audio remains observer-only, S0 counted silence is unchanged, and machine waveform work remains Phase7. The exact SDK archive was acquired under the original narrow approval, but its corrected source-license basis needs new owner confirmation before extraction or install. See the active checkpoint; do not reuse the original reply for that changed basis.
+- The exact pinned SDK archive was acquired under the prior approval and inspected in the owned review stage. Its notice inventory is empty, but the pinned LLVM source review exposed terms omitted from the approved source-basis hash. The corrected basis requires a new owner confirmation before extraction, installation, or SDK execution. The archived approval remains unchanged; see `docs/decisions/phase4-second-target.md` and `04-05-CHECKPOINT.md`.
 
 
 ## Deferred Items
@@ -201,12 +202,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phases1-3 complete. Phase4 plans01-03 deliver the installed runner, bound package/run evidence and moved sanitized consumer proof. Plan04 Tasks1-2 deliver original observer signal controls; actual observer-only scope interpretation is now approved. Plan05 recipe/installer preparation and scoped independent security review pass; actual SDK acquisition is now approved; bundle inspection remains pending. The archived Phase3 result remains319.13s over240s; no full retry, throughput or hosted window is renewed. The confirmed software profile still has no hardware/audio-accuracy claim. Phase4 and the milestone remain incomplete.
+- Phases 1-3 complete. Phase 4 plans 01-04 are complete, including original observer-signal controls and the owner-approved observer-only scope. Plan 05 preparation and scoped guard review passed; the exact archive hash and size were verified and its empty notice inventory inspected. A newly identified pinned LLVM license-basis omission stopped extraction and installation pending owner confirmation. No SDK tool has run. The archived Phase 3 result remains 319.13s over 240s; no full retry, throughput or hosted window is renewed. The confirmed software profile still has no hardware/audio-accuracy claim. Phase 4 and the milestone remain incomplete.
 
 ## Session Continuity
 
-Last session: 2026-11-12T13:30:39.224Z
-Stopped at: Completed 04-04-PLAN.md
+Last session: 2026-11-12T13:49:25Z
+Stopped at: Owner confirmation required for corrected pinned SDK license basis
 Resume file: None
 
-Next actor: Owner clears context and runs `$gsd-autonomous --from 4`; next agent resumes existing 04-04 Task3 bookkeeping, then approved 04-05 Task3 acquisition/notice inspection. Both actual owner decisions are already recorded and must not be re-asked. No SDK download has occurred. G5 hosting, new full-run/throughput windows and hosted execution remain gated. Detailed checkpoint: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-CHECKPOINT.md.
+Next actor: Owner replies whether to proceed with the exact local SDK using the corrected source-basis hash, with project license still unselected and no SDK redistribution, or to stop this SDK path. After that reply, resume `$gsd-autonomous --from 4`; plan 04 is complete, and no archive re-download is needed. No extraction, installation, or SDK tool execution has occurred. G5 hosting, new full-run/throughput windows and hosted execution remain gated. Detailed checkpoint: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-CHECKPOINT.md.

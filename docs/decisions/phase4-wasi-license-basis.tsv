@@ -1,6 +1,6 @@
 format=xkq-wasi-license-source-basis-v1
 component	revision	source	identified_terms
 wasi-sdk	wasi-sdk-27	https://raw.githubusercontent.com/WebAssembly/wasi-sdk/wasi-sdk-27/LICENSE	Apache-2.0 WITH LLVM-exception
-clang	87f0227cb60147a26a1eeb4fb06e3b505e9c7261	https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/clang/LICENSE.TXT	Apache-2.0 WITH LLVM-exception
-compiler-rt	87f0227cb60147a26a1eeb4fb06e3b505e9c7261	https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/compiler-rt/LICENSE.TXT	Apache-2.0 WITH LLVM-exception
+clang	87f0227cb60147a26a1eeb4fb06e3b505e9c7261	https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/clang/LICENSE.TXT	Apache-2.0 WITH LLVM-exception;legacy University of Illinois/NCSA section
+compiler-rt	87f0227cb60147a26a1eeb4fb06e3b505e9c7261	https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/compiler-rt/LICENSE.TXT	Apache-2.0 WITH LLVM-exception;dual-licensed University of Illinois/NCSA and MIT
 wasi-libc	3f7eb4c7d6ede4dde3c4bffa6ed14e8d656fe93f	https://raw.githubusercontent.com/WebAssembly/wasi-libc/3f7eb4c7d6ede4dde3c4bffa6ed14e8d656fe93f/LICENSE	Apache-2.0 WITH LLVM-exception;Apache-2.0;MIT;CC0;BSD-2-Clause;BSD-3-Clause
