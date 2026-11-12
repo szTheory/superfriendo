@@ -4,11 +4,11 @@ current_phase: 04
 current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 7
 status: executing
-stopped_at: Completed 04-06-PLAN.md
-last_updated: "2026-11-12T15:37:00Z"
+stopped_at: 04-07 blocking-human G5 decision checkpoint
+last_updated: "2026-11-12T16:48:35Z"
 last_activity: 2026-11-12
-last_activity_desc: Phase4 plan 06 completed; bounded native/WASI installed-runner proof matched semantic and raw stream evidence
-state_head: 916906f
+last_activity_desc: Plan 04-07 local CI proposal passed bounded local checks and was committed; G5 awaits the owner decision
+state_head: ee5c5b0
 progress:
   total_phases: 7
   completed_phases: 3
@@ -31,10 +31,10 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 7
 Total Plans in Phase: 10
-Status: Plan 04-06 complete; continue with 04-07 local CI workflow preparation, then stop at the G5 external-hosting decision
-Last activity: 2026-11-12 — Bounded native/WASI installed-runner proof passed with matching semantic and raw stream evidence
+Status: Plan 04-07 Task 1 complete; waiting at the blocking-human G5 hosting decision
+Last activity: 2026-11-12 — Local CI proposal passed preflight, policy, rights and review checks; no hosted activity occurred
 
-Checkpoint: Plan 06 complete; see 04-06-SUMMARY.md and continue 04-07-PLAN.md
+Checkpoint: Plan 04-07 halted at G5; see 04-07-SUMMARY.md and answer the hosting/scope/spend question
 
 Progress: [████░░░░░░] 43%
 
@@ -207,8 +207,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T15:37:00Z
-Stopped at: Completed 04-06-PLAN.md
-Resume file: None
+Last session: 2026-11-12T16:48:35Z
+Stopped at: 04-07 G5 hosting decision checkpoint
+Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-07-SUMMARY.md
 
-Next actor: Agent continues `$gsd-autonomous --from 4` with plan 04-07's local canonical CI workflow and controls. Stop before creating or uploading to a remote repository; G5 requires the exact hosting/visibility and bounded hosted-run authority. No full required-lane, throughput or hosted-CI window is renewed. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-06-CHECKPOINT.md.
+Next actor: Owner answers the exact G5 hosting/upload/spend question or keeps hosting stopped. Then the agent resumes `$gsd-autonomous --from 4`; no repository creation/upload or hosted run occurs without exact approval and the separate runtime window. No full required-lane or throughput window is renewed. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-07-SUMMARY.md.
