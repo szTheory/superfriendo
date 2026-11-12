@@ -377,19 +377,23 @@ unsigned expect_evaluate(const expect *e, FILE *out) {
       else ok = v >= a->a && v <= a->b;
     }
     if (ok) {
-      fprintf(out, "ASSERT-OK %s\n", a->id);
+      if (out != NULL) fprintf(out, "ASSERT-OK %s\n", a->id);
       continue;
     }
     failed += 1u;
-    fprintf(out, "ASSERT-FAIL %s\n", a->id);
+    if (out != NULL) fprintf(out, "ASSERT-FAIL %s\n", a->id);
     if (!have) {
-      fprintf(out, "assert-detail %s %s was not observed\n", a->id, a->field);
+      if (out != NULL) fprintf(out, "assert-detail %s %s was not observed\n", a->id, a->field);
     } else if (a->op == OP_IN) {
-      fprintf(out, "assert-detail %s %s got %" PRIu64 " expected in [%" PRIu64 ",%" PRIu64 "]\n", a->id, a->field, v,
-              a->a, a->b);
+      if (out != NULL) {
+        fprintf(out, "assert-detail %s %s got %" PRIu64 " expected in [%" PRIu64 ",%" PRIu64 "]\n", a->id,
+                a->field, v, a->a, a->b);
+      }
     } else {
-      fprintf(out, "assert-detail %s %s got %" PRIu64 " expected %s %" PRIu64 "\n", a->id, a->field, v,
-              a->op == OP_EQ ? "==" : ">=", a->a);
+      if (out != NULL) {
+        fprintf(out, "assert-detail %s %s got %" PRIu64 " expected %s %" PRIu64 "\n", a->id, a->field, v,
+                a->op == OP_EQ ? "==" : ">=", a->a);
+      }
     }
   }
   return failed;

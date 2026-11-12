@@ -101,7 +101,8 @@ int expect_has_guest_verdict(const expect *e);
 void expect_final_progress(expect *e, const xkq_progress *p);
 
 /* Print `ASSERT-OK ID` or `ASSERT-FAIL ID` (then one `assert-detail` line) per assertion, in file
- * order. Returns the number of failed assertions. */
+ * order when out is non-NULL. A NULL stream evaluates without printing. Returns the number of failed
+ * assertions. */
 unsigned expect_evaluate(const expect *e, FILE *out);
 
 #endif /* XKQ_EXPECT_H */

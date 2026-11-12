@@ -51,6 +51,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "expect.h"
@@ -1190,6 +1191,13 @@ static int is_s0_recording(const rec_recording *rec) {
   return strcmp(rec->profile, "s0-ntsc-lorom") == 0 && strcmp(rec->time_unit, "master-clock") == 0;
 }
 
+static int throughput_workload_matches(const rec_recording *rec) {
+  return rec != NULL && is_s0_recording(rec) && rec->end == 100000u &&
+         rec->seed == UINT64_C(0x0123456789abcdef) && rec->event_count == 1u &&
+         rec->events[0].at == 47352u && rec->events[0].port == 0u &&
+         rec->events[0].state == UINT32_C(0x0a52);
+}
+
 enum {
   AUDIO_MUTATION_NONE = 0,
   AUDIO_MUTATION_MISSING = 1,
@@ -1217,6 +1225,142 @@ static int s0_audio_oracle_total(uint64_t master_clock, uint64_t *out) {
   if (total > UINT64_MAX - fractional_samples) return 0;
   *out = total + fractional_samples;
   return 1;
+}
+
+#define THROUGHPUT_NANOSECONDS_PER_SECOND 1000000000ull
+
+typedef struct replay_metrics {
+  uint64_t master_clocks;
+  uint64_t frames;
+  uint64_t audio_samples;
+  uint64_t audio_chunks;
+} replay_metrics;
+
+static int throughput_rate_per_second(uint64_t work, uint64_t elapsed_ns, uint64_t *out) {
+  uint64_t scaled;
+  if (out == NULL || work == 0u || elapsed_ns == 0u ||
+      work > UINT64_MAX / THROUGHPUT_NANOSECONDS_PER_SECOND) return 0;
+  scaled = work * THROUGHPUT_NANOSECONDS_PER_SECOND;
+  *out = scaled / elapsed_ns;
+  return 1;
+}
+
+static int throughput_elapsed_ns(const struct timespec *start, const struct timespec *end,
+                                 uint64_t *out) {
+  uint64_t start_seconds;
+  uint64_t end_seconds;
+  uint64_t seconds;
+  uint64_t nanoseconds;
+  uint64_t total;
+  if (start == NULL || end == NULL || out == NULL ||
+      (intmax_t)start->tv_sec < 0 || (intmax_t)end->tv_sec < 0 ||
+      start->tv_nsec < 0L || end->tv_nsec < 0L ||
+      start->tv_nsec >= (long)THROUGHPUT_NANOSECONDS_PER_SECOND ||
+      end->tv_nsec >= (long)THROUGHPUT_NANOSECONDS_PER_SECOND) return 0;
+  start_seconds = (uint64_t)start->tv_sec;
+  end_seconds = (uint64_t)end->tv_sec;
+  if (end_seconds < start_seconds ||
+      (end_seconds == start_seconds && end->tv_nsec < start->tv_nsec)) return 0;
+  seconds = end_seconds - start_seconds;
+  if (end->tv_nsec < start->tv_nsec) {
+    if (seconds == 0u) return 0;
+    seconds -= 1u;
+    nanoseconds = THROUGHPUT_NANOSECONDS_PER_SECOND - (uint64_t)start->tv_nsec +
+                  (uint64_t)end->tv_nsec;
+  } else {
+    nanoseconds = (uint64_t)(end->tv_nsec - start->tv_nsec);
+  }
+  if (seconds > UINT64_MAX / THROUGHPUT_NANOSECONDS_PER_SECOND) return 0;
+  total = seconds * THROUGHPUT_NANOSECONDS_PER_SECOND;
+  if (total > UINT64_MAX - nanoseconds) return 0;
+  *out = total + nanoseconds;
+  return 1;
+}
+
+#ifdef XKQ_REPLAY_TESTS
+static int throughput_math_selftest(void) {
+  struct timespec start;
+  struct timespec end;
+  rec_recording workload;
+  uint64_t elapsed = 0u;
+  uint64_t rate = 0u;
+  start.tv_sec = (time_t)1;
+  start.tv_nsec = 900000000L;
+  end.tv_sec = (time_t)2;
+  end.tv_nsec = 100000000L;
+  if (!throughput_elapsed_ns(&start, &end, &elapsed) || elapsed != 200000000u ||
+      !throughput_rate_per_second(20000u, 200000000u, &rate) || rate != 100000u) {
+    printf("FAIL-REASON: throughput.selftest-exact-arithmetic\n");
+    return 1;
+  }
+  start.tv_sec = (time_t)4;
+  start.tv_nsec = 0L;
+  end.tv_sec = (time_t)4;
+  end.tv_nsec = 0L;
+  if (!throughput_elapsed_ns(&start, &end, &elapsed) || elapsed != 0u ||
+      throughput_rate_per_second(100000u, elapsed, &rate)) {
+    printf("FAIL-REASON: throughput.selftest-zero-elapsed\n");
+    return 1;
+  }
+  start.tv_sec = (time_t)5;
+  start.tv_nsec = 1L;
+  end.tv_sec = (time_t)5;
+  end.tv_nsec = 0L;
+  if (throughput_elapsed_ns(&start, &end, &elapsed)) {
+    printf("FAIL-REASON: throughput.selftest-negative-elapsed\n");
+    return 1;
+  }
+  start.tv_sec = (time_t)-1;
+  start.tv_nsec = 0L;
+  end.tv_sec = (time_t)0;
+  end.tv_nsec = 1L;
+  if (throughput_elapsed_ns(&start, &end, &elapsed)) {
+    printf("FAIL-REASON: throughput.selftest-negative-clock\n");
+    return 1;
+  }
+  start.tv_sec = (time_t)0;
+  start.tv_nsec = 0L;
+  end.tv_sec = (time_t)INT64_MAX;
+  end.tv_nsec = 0L;
+  if (throughput_elapsed_ns(&start, &end, &elapsed) ||
+      throughput_rate_per_second(UINT64_MAX, 1u, &rate)) {
+    printf("FAIL-REASON: throughput.selftest-overflow\n");
+    return 1;
+  }
+  if (!throughput_rate_per_second(1u, 10000000000u, &rate) || rate != 0u) {
+    printf("FAIL-REASON: throughput.selftest-fractional-rate\n");
+    return 1;
+  }
+  memset(&workload, 0, sizeof workload);
+  strcpy(workload.profile, "s0-ntsc-lorom");
+  strcpy(workload.time_unit, "master-clock");
+  workload.end = 100000u;
+  workload.seed = UINT64_C(0x0123456789abcdef);
+  workload.event_count = 1u;
+  workload.events[0].at = 47352u;
+  workload.events[0].port = 0u;
+  workload.events[0].state = UINT32_C(0x0a52);
+  if (!throughput_workload_matches(&workload)) {
+    printf("FAIL-REASON: throughput.selftest-workload-identity\n");
+    return 1;
+  }
+  workload.events[0].state ^= 1u;
+  if (throughput_workload_matches(&workload)) {
+    printf("FAIL-REASON: throughput.selftest-workload-mismatch\n");
+    return 1;
+  }
+  printf("throughput-math-selftest: exact, zero, negative, overflow and workload identity controls pass\n");
+  return 0;
+}
+#endif
+
+static int throughput_clock_now(struct timespec *out) {
+#if defined(__wasi__)
+  (void)out;
+  return 0;
+#else
+  return out != NULL && clock_gettime(CLOCK_MONOTONIC, out) == 0;
+#endif
 }
 
 static const char *s0_audio_chunk_error(const xkq_audio_desc *desc, uint64_t expected_samples,
@@ -1348,6 +1492,7 @@ static int usage(void) {
           "usage: xkq-run|xkq-replay --content PATH --recording PATH [--profile ID] [--expect PATH]\n"
           "                       [--expect-refusal ID] [--vectors PATH]\n"
           "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH]]\n"
+          "                       [--measure-throughput --package-manifest PATH]\n"
           "       xkq-run|xkq-replay [--vectors PATH] --sha256-selftest-only\n");
   return 2;
 }
@@ -1370,7 +1515,8 @@ static int sha256_startup_selftest(const char *vectors, int announce) {
 }
 
 static int run(const rec_recording *rec, const uint8_t *content, uint32_t content_size, expect *ex,
-               int judge, int audio_mutation, output_context *output, char replay_digests[3][65]) {
+               int judge, int audio_mutation, output_context *output, int measure_throughput,
+               replay_metrics *metrics, uint64_t *elapsed_ns, char replay_digests[3][65]) {
   counting cnt = {0u, 0u, 0u, -1};
   xkq_allocator alloc;
   xkq_machine *m = NULL;
@@ -1391,7 +1537,16 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   uint64_t audio_observed_boundary_samples = 0u;
   uint64_t prev_frames = 0u;
   int audio_mutation_applied = 0;
+  unsigned assertion_failures = 0u;
+  struct timespec throughput_start;
+  struct timespec throughput_end;
   sha256_ctx dig_progress, dig_video, dig_audio;
+
+  if (measure_throughput != 0 &&
+      (metrics == NULL || elapsed_ns == NULL || !throughput_clock_now(&throughput_start))) {
+    printf("REFUSED: throughput.clock-unavailable\n");
+    return 2;
+  }
 
   digest_begin(&dig_progress, DOMAIN_PROGRESS, sizeof DOMAIN_PROGRESS);
   digest_begin(&dig_video, DOMAIN_VIDEO, sizeof DOMAIN_VIDEO);
@@ -1564,10 +1719,13 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         return 1;
       }
       if (s0 != 0) {
-        printf("video.frame.%" PRIu64 " width=%u height=%u stride=%u format=%u field=%u region=%u"
-               " time_consumed=%" PRIu64 " bytes=%u\n",
-               video_frames, (unsigned)vd.width, (unsigned)vd.height, (unsigned)vd.stride, (unsigned)vd.format,
-               (unsigned)vd.field, (unsigned)vd.region, vd.time_consumed, (unsigned)needed);
+        if (measure_throughput == 0) {
+          printf("video.frame.%" PRIu64 " width=%u height=%u stride=%u format=%u field=%u region=%u"
+                 " time_consumed=%" PRIu64 " bytes=%u\n",
+                 video_frames, (unsigned)vd.width, (unsigned)vd.height, (unsigned)vd.stride,
+                 (unsigned)vd.format, (unsigned)vd.field, (unsigned)vd.region, vd.time_consumed,
+                 (unsigned)needed);
+        }
       }
       free(buf);
       video_frames += 1u;
@@ -1818,15 +1976,17 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
             (void)xkq_destroy(&m);
             return 1;
           }
-          printf("audio.frame.%" PRIu64 " observed=%" PRIu64 " expected=%" PRIu64
-                 " observed_cumulative=%" PRIu64 " expected_cumulative=%" PRIu64
-                 " interval_clocks=%" PRIu64 " boundary_clock=%" PRIu64
-                 " progress_ticks=%" PRIu64 " progress_samples=%" PRIu64
-                 " after_boundary_samples=%" PRIu64 " overshoot_clocks=%" PRIu64 "\n",
-                 video_frames - 1u, observed_frame_samples, expected_frame_samples, observed_boundary_total,
-                 next_audio_boundary_samples, next_audio_boundary_clock - audio_boundary_clock,
-                 next_audio_boundary_clock, p.ticks, audio_samples, post_boundary_samples,
-                 p.ticks - next_audio_boundary_clock);
+          if (measure_throughput == 0) {
+            printf("audio.frame.%" PRIu64 " observed=%" PRIu64 " expected=%" PRIu64
+                   " observed_cumulative=%" PRIu64 " expected_cumulative=%" PRIu64
+                   " interval_clocks=%" PRIu64 " boundary_clock=%" PRIu64
+                   " progress_ticks=%" PRIu64 " progress_samples=%" PRIu64
+                   " after_boundary_samples=%" PRIu64 " overshoot_clocks=%" PRIu64 "\n",
+                   video_frames - 1u, observed_frame_samples, expected_frame_samples, observed_boundary_total,
+                   next_audio_boundary_samples, next_audio_boundary_clock - audio_boundary_clock,
+                   next_audio_boundary_clock, p.ticks, audio_samples, post_boundary_samples,
+                   p.ticks - next_audio_boundary_clock);
+          }
           audio_boundary_clock = next_audio_boundary_clock;
           audio_boundary_samples = next_audio_boundary_samples;
           audio_observed_boundary_samples = observed_boundary_total;
@@ -1878,6 +2038,29 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     return 1;
   }
 
+  expect_final_progress(ex, &p);
+  if (judge != 0) {
+    assertion_failures = expect_evaluate(ex, NULL);
+    if (assertion_failures != 0u) {
+      (void)expect_evaluate(ex, stdout);
+      printf("FAIL-REASON: %s.assertions\n", s0 != 0 ? "s0" : "l0");
+      return 1;
+    }
+  }
+  digest_finish_hex(&dig_progress, replay_digests[0]);
+  digest_finish_hex(&dig_video, replay_digests[1]);
+  digest_finish_hex(&dig_audio, replay_digests[2]);
+  if (measure_throughput != 0) {
+    if (!throughput_clock_now(&throughput_end) ||
+        !throughput_elapsed_ns(&throughput_start, &throughput_end, elapsed_ns) || *elapsed_ns == 0u) {
+      printf("FAIL-REASON: throughput.clock-invalid\n");
+      return 1;
+    }
+    metrics->master_clocks = p.ticks;
+    metrics->frames = video_frames;
+    metrics->audio_samples = audio_samples;
+    metrics->audio_chunks = audio_chunks;
+  }
   printf("build_id=%s\n", XKQ_BUILD_ID);
   printf("seed=%016" PRIx64 "\n", rec->seed);
   printf("seed_source=recording\n");
@@ -1909,14 +2092,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   printf("audio.chunks=%" PRIu64 "\n", audio_chunks);
   printf("audio.samples_total=%" PRIu64 "\n", audio_samples);
   printf("audio.bytes_total=%" PRIu64 "\n", audio_bytes);
-  expect_final_progress(ex, &p);
-  if (judge && expect_evaluate(ex, stdout) != 0u) { /* semantic judgement first; no digest after a failure */
-    printf("FAIL-REASON: %s.assertions\n", s0 != 0 ? "s0" : "l0");
-    return 1;
-  }
-  digest_finish_hex(&dig_progress, replay_digests[0]);
-  digest_finish_hex(&dig_video, replay_digests[1]);
-  digest_finish_hex(&dig_audio, replay_digests[2]);
+  if (judge != 0) (void)expect_evaluate(ex, stdout);
   return 0;
 }
 
@@ -1931,12 +2107,15 @@ int main(int argc, char **argv) {
   const char *profile_record_path = NULL;
   const char *package_manifest_path = NULL;
   int selftest_only = 0;
+  int measure_throughput = 0;
   int profile_given = 0;
   char vectors_default[4096];
   char recording_hash[65] = "";
   char expectation_hash[65] = "";
   char content_hash[65] = "";
   char replay_digests[3][65];
+  replay_metrics metrics = {0u, 0u, 0u, 0u};
+  uint64_t elapsed_ns = 0u;
   output_context output;
   uint8_t *rec_bytes;
   uint8_t *content;
@@ -1963,11 +2142,30 @@ int main(int argc, char **argv) {
       continue;
     }
 #ifdef XKQ_REPLAY_TESTS
+    if (strcmp(argv[i], "--throughput-math-selftest-only") == 0) {
+      if (argc != 2) return usage();
+      return throughput_math_selftest();
+    }
+    if (strcmp(argv[i], "--throughput-math-control-only") == 0) {
+      struct timespec earlier = {(time_t)2, 1L};
+      struct timespec later = {(time_t)2, 0L};
+      uint64_t invalid_elapsed = 0u;
+      uint64_t invalid_rate = 0u;
+      if (argc != 2) return usage();
+      if (throughput_elapsed_ns(&earlier, &later, &invalid_elapsed) ||
+          throughput_rate_per_second(100000u, 0u, &invalid_rate)) return 0;
+      printf("FAIL-REASON: throughput.math-control synthetic invalid timing was rejected\n");
+      return 1;
+    }
     if (strcmp(argv[i], "--test-output-zero-length-audio") == 0) {
       test_zero_audio_append = 1;
       continue;
     }
 #endif
+    if (strcmp(argv[i], "--measure-throughput") == 0) {
+      measure_throughput = 1;
+      continue;
+    }
     if (i + 1 >= argc) return usage();
     if (strcmp(argv[i], "--content") == 0) {
       content_path = argv[i + 1];
@@ -2032,13 +2230,20 @@ int main(int argc, char **argv) {
   }
 
   if ((output_directory == NULL) != (profile_record_path == NULL) ||
-      (package_manifest_path != NULL && output_directory == NULL) ||
-      (output_directory != NULL && want_refusal != NULL)) return usage();
+      (package_manifest_path != NULL && output_directory == NULL && measure_throughput == 0) ||
+      (output_directory != NULL && want_refusal != NULL) ||
+      (measure_throughput != 0 &&
+       (package_manifest_path == NULL || output_directory != NULL || profile_record_path != NULL ||
+        want_refusal != NULL || profile_given == 0 || expect_path == NULL))) return usage();
 #ifdef XKQ_REPLAY_TESTS
   if ((test_output_failure != OUTPUT_TEST_NONE || test_output_wait_path != NULL) &&
       (output_directory == NULL || (test_output_failure != OUTPUT_TEST_NONE && test_output_wait_path != NULL)))
     return usage();
   if (test_zero_audio_append != 0 && output_directory == NULL) return usage();
+  if (measure_throughput != 0 &&
+      (test_output_failure != OUTPUT_TEST_NONE || test_output_wait_path != NULL ||
+       test_zero_audio_append != 0 || audio_mutation != AUDIO_MUTATION_NONE || g_alloc_fill >= 0))
+    return usage();
   if (test_output_failure != OUTPUT_TEST_NONE || test_output_wait_path != NULL) {
     g_test_output_failure = test_output_failure;
     g_test_output_wait_path = test_output_wait_path;
@@ -2109,6 +2314,8 @@ int main(int argc, char **argv) {
   } else {
     return refuse("recording.profile", want_refusal); /* unsupported profile/unit pairing */
   }
+  if (measure_throughput != 0 && !throughput_workload_matches(&g_rec))
+    return refuse("throughput.workload", want_refusal);
   if (audio_mutation >= AUDIO_MUTATION_CHANNELS && audio_mutation <= AUDIO_MUTATION_MAX_COUNT && s0 != 0)
     return usage();
   if (audio_mutation == AUDIO_MUTATION_ZERO_NULL && s0 == 0) return usage();
@@ -2146,13 +2353,15 @@ int main(int argc, char **argv) {
     return refuse(err, want_refusal);
   }
 
-  if (output_directory != NULL) {
+  if (output_directory != NULL || measure_throughput != 0) {
     hash_hex(content, content_len, content_hash);
     if (output.package_bound != 0 && strcmp(content_hash, output.package.fixture_content_sha256) != 0) {
       free(content);
       printf("REFUSED: package.fixture-content\n");
       return 2;
     }
+  }
+  if (output_directory != NULL) {
     strcpy(output.profile, g_rec.profile);
     strcpy(output.time_unit, g_rec.time_unit);
     output.requested_end = g_rec.end;
@@ -2182,7 +2391,7 @@ int main(int argc, char **argv) {
   }
 
   rc = run(&g_rec, content, (uint32_t)content_len, &g_exp, expect_path != NULL, audio_mutation,
-           &output, replay_digests);
+           &output, measure_throughput, &metrics, &elapsed_ns, replay_digests);
   free(content);
   if (rc != 0) {
     if (output.begun != 0) output_abort(&output);
@@ -2198,6 +2407,48 @@ int main(int argc, char **argv) {
       return 1;
     }
     output_dispose(&output);
+  }
+  if (measure_throughput != 0) {
+    uint64_t rate = 0u;
+    uint64_t overshoot = metrics.master_clocks > g_rec.end ? metrics.master_clocks - g_rec.end : 0u;
+    if (!throughput_rate_per_second(metrics.master_clocks, elapsed_ns, &rate)) {
+      printf("FAIL-REASON: throughput.rate-invalid\n");
+      return 1;
+    }
+    printf("throughput.schema=xkq-throughput-v1\n");
+    printf("throughput.metric=emulated-master-clocks-per-host-monotonic-second\n");
+    printf("throughput.timing_scope=create-load-advance-observe-assert-destroy\n");
+    printf("throughput.output_mode=raw-video-raw-audio-in-memory-digests-no-files\n");
+    printf("throughput.clock=host-CLOCK_MONOTONIC\n");
+    printf("throughput.elapsed_ns=%" PRIu64 "\n", elapsed_ns);
+    printf("throughput.elapsed_seconds=%" PRIu64 ".%09" PRIu64 "\n",
+           elapsed_ns / THROUGHPUT_NANOSECONDS_PER_SECOND,
+           elapsed_ns % THROUGHPUT_NANOSECONDS_PER_SECOND);
+    printf("throughput.emulated_master_clocks=%" PRIu64 "\n", metrics.master_clocks);
+    printf("throughput.master_clocks_per_second=%" PRIu64 "\n", rate);
+    printf("throughput.requested_end=%" PRIu64 "\n", g_rec.end);
+    printf("throughput.actual_end=%" PRIu64 "\n", metrics.master_clocks);
+    printf("throughput.overshoot_clocks=%" PRIu64 "\n", overshoot);
+    printf("throughput.frames=%" PRIu64 "\n", metrics.frames);
+    printf("throughput.audio_samples=%" PRIu64 "\n", metrics.audio_samples);
+    printf("throughput.audio_chunks=%" PRIu64 "\n", metrics.audio_chunks);
+    printf("throughput.profile=%s\n", g_rec.profile);
+    printf("throughput.content_sha256=%s\n", content_hash);
+    printf("throughput.recording_sha256=%s\n", recording_hash);
+    printf("throughput.expectation_sha256=%s\n", expectation_hash);
+    printf("throughput.package_manifest_sha256=%s\n", output.package.package_manifest_sha256);
+    printf("throughput.source_identity_sha256=%s\n", output.package.source_identity_sha256);
+    printf("throughput.source_commit=%s\n", output.package.source_commit);
+    printf("throughput.source_tree_sha256=%s\n", output.package.source_tree_sha256);
+    printf("throughput.runner_sha256=%s\n", output.package.runner_sha256);
+    printf("throughput.library_sha256=%s\n", output.package.library_sha256);
+    printf("throughput.header_sha256=%s\n", output.package.header_sha256);
+    printf("throughput.profile_sha256=%s\n", output.package.profile_sha256);
+    printf("throughput.build_id=%s\n", output.package.build_id);
+    printf("throughput.compiler=%s\n", output.package.compiler);
+    printf("throughput.target=%s\n", output.package.target);
+    printf("throughput.cmake_version=%s\n", output.package.cmake_version);
+    printf("throughput.flags_sha256=%s\n", output.package.flags_sha256);
   }
   digest_print("progress", replay_digests[0]);
   digest_print("video", replay_digests[1]);
