@@ -43,6 +43,108 @@ identity_hash() {
   if [ -f "$1" ]; then ledger_sha256 "$1"; else echo missing; fi
 }
 
+identity_package_value() {
+  awk -F= -v key="$2" '$1 == key { n++; value=substr($0, index($0, "=") + 1) }
+    END { if (n == 1) print value }' "$1"
+}
+
+identity_package_payload_hash() {
+  awk -F '\t' -v path="$2" 'NR == 1 { next } $2 == path { n++; hash=$1 }
+    END { if (n == 1) print hash }' "$1"
+}
+
+identity_package_validate() {
+  local prefix=$1 package_manifest=$2 run_manifest=$3 output_dir=$4 content=$5 recording=$6 expectation=$7
+  local actual expected config_count config_path path hash value key names index=0
+  local source="$prefix/share/xkq/source-identity.tsv"
+  [ -d "$prefix" ] && [ -f "$package_manifest" ] && [ ! -L "$package_manifest" ] && \
+    [ -f "$run_manifest" ] && [ ! -L "$run_manifest" ] && [ -d "$output_dir" ] && \
+    [ -f "$content" ] && [ ! -L "$content" ] && [ -f "$recording" ] && [ ! -L "$recording" ] && \
+    [ -f "$expectation" ] && [ ! -L "$expectation" ] || return 1
+  [ "$package_manifest" = "$prefix/share/xkq/package.sha256" ] || return 1
+  [ "$(head -n 1 "$package_manifest")" = format=xkq-package-manifest-v1 ] || return 1
+  if (cd "$prefix" && find . -type l -print | grep -q .); then return 1; fi
+  actual=$(cd "$prefix" && find . -type f ! -path './share/xkq/package.sha256' -print | sed 's#^./##' | LC_ALL=C sort) || return 1
+  config_count=$(printf '%s\n' "$actual" | awk '/^lib\/cmake\/xkq\/xkqConfig-[A-Za-z0-9_-]+[.]cmake$/ { n++ } END { print n + 0 }')
+  [ "$config_count" = 1 ] || return 1
+  config_path=$(printf '%s\n' "$actual" | awk '/^lib\/cmake\/xkq\/xkqConfig-[A-Za-z0-9_-]+[.]cmake$/ { print; exit }')
+  expected=$(printf '%s\n' 'bin/sha256.vectors' 'bin/xkq-run' 'include/xkq/xkq.h' \
+    'lib/cmake/xkq/xkqConfig.cmake' "$config_path" 'lib/libxkq.a' \
+    'share/xkq/docs/decisions/G4-first-profile.md' 'share/xkq/profiles/s0-ntsc-lorom.profile' \
+    'share/xkq/source-identity.tsv' | LC_ALL=C sort)
+  [ "$expected" = "$actual" ] || return 1
+  names=$(tail -n +2 "$package_manifest" | cut -f2-) || return 1
+  [ "$names" = "$actual" ] || return 1
+  while IFS=$'\t' read -r hash path; do
+    [ "$path" != format=xkq-package-manifest-v1 ] || continue
+    [ "${#hash}" = 64 ] || return 1
+    case "$hash" in *[!0-9a-f]*) return 1 ;; esac
+    case "$path" in ''|/*|../*|*/../*|*/..|./*|*/./*|*//*|*\\*|*[!A-Za-z0-9._/-]*) return 1 ;; esac
+    [ "$hash" = "$(identity_hash "$prefix/$path")" ] || return 1
+    index=$((index + 1))
+  done < <(tail -n +2 "$package_manifest")
+  [ "$index" -gt 0 ] || return 1
+  [ "$(identity_package_value "$source" format)" = xkq-source-identity-v1 ] || return 1
+  for key in source_commit source_tree_sha256 build_id flags_sha256 fixture_ledger_sha256 fixture_content_sha256; do
+    value=$(identity_package_value "$source" "$key")
+    case "$key" in
+      source_commit) [ "${#value}" = 40 ] || return 1 ;;
+      build_id) [ "${#value}" = 16 ] || return 1 ;;
+      *) [ "${#value}" = 64 ] || return 1 ;;
+    esac
+    case "$value" in *[!0-9a-f]*) return 1 ;; esac
+  done
+  [ "$(identity_package_value "$source" build_id)" = "$(printf '%s' "$(identity_package_value "$source" source_tree_sha256)" | cut -c1-16)" ] || return 1
+  [ "$(identity_package_value "$source" worktree)" = clean ] || [ "$(identity_package_value "$source" worktree)" = dirty ] || return 1
+  for key in compiler target cmake_version; do
+    value=$(identity_package_value "$source" "$key")
+    [ -n "$value" ] || return 1
+    case "$value" in *[!A-Za-z0-9._+-]*) return 1 ;; esac
+  done
+  [ "$(identity_package_value "$source" profile_sha256)" = "$(identity_hash "$prefix/share/xkq/profiles/s0-ntsc-lorom.profile")" ] || return 1
+  [ "$(identity_package_value "$source" fixture_id)" = s0-diag-pass ] || return 1
+  [ "$(identity_package_value "$source" fixture_content_sha256)" = "$(identity_hash "$content")" ] || return 1
+  [ "$(identity_package_value "$run_manifest" semantic_verdict)" = PASS ] || return 1
+  [ "$(head -n 1 "$run_manifest")" = xkq-run-manifest-v1 ] || return 1
+  [ "$(identity_package_value "$run_manifest" package_manifest_sha256)" = "$(identity_hash "$package_manifest")" ] || return 1
+  [ "$(identity_package_value "$run_manifest" source_identity_sha256)" = "$(identity_hash "$source")" ] || return 1
+  [ "$(identity_package_value "$run_manifest" runner_sha256)" = "$(identity_package_payload_hash "$package_manifest" bin/xkq-run)" ] || return 1
+  [ "$(identity_package_value "$run_manifest" library_sha256)" = "$(identity_package_payload_hash "$package_manifest" lib/libxkq.a)" ] || return 1
+  [ "$(identity_package_value "$run_manifest" header_sha256)" = "$(identity_package_payload_hash "$package_manifest" include/xkq/xkq.h)" ] || return 1
+  [ "$(identity_package_value "$run_manifest" profile_record_sha256)" = "$(identity_hash "$prefix/share/xkq/profiles/s0-ntsc-lorom.profile")" ] || return 1
+  [ "$(identity_package_value "$run_manifest" g4_record_sha256)" = "$(identity_hash "$prefix/share/xkq/docs/decisions/G4-first-profile.md")" ] || return 1
+  for key in source_commit source_tree_sha256 worktree build_id compiler target cmake_version flags_sha256 fixture_id fixture_ledger_sha256 fixture_content_sha256; do
+    case "$key" in
+      worktree) value=source_worktree ;;
+      build_id) value=package_build_id ;;
+      compiler) value=package_compiler ;;
+      target) value=package_target ;;
+      cmake_version) value=package_cmake_version ;;
+      flags_sha256) value=package_flags_sha256 ;;
+      *) value=$key ;;
+    esac
+    [ "$(identity_package_value "$run_manifest" "$value")" = "$(identity_package_value "$source" "$key")" ] || return 1
+  done
+  [ "$(identity_package_value "$run_manifest" content_sha256)" = "$(identity_hash "$content")" ] || return 1
+  [ "$(identity_package_value "$run_manifest" recording_sha256)" = "$(identity_hash "$recording")" ] || return 1
+  [ "$(identity_package_value "$run_manifest" expectation_sha256)" = "$(identity_hash "$expectation")" ] || return 1
+  for path in progress.tsv video.raw audio.s16le streams.tsv; do
+    [ -f "$output_dir/$path" ] && [ ! -L "$output_dir/$path" ] || return 1
+    [ "$(identity_package_value "$run_manifest" "$path.bytes")" = "$(wc -c < "$output_dir/$path" | tr -d '[:space:]')" ] || return 1
+    [ "$(identity_package_value "$run_manifest" "$path.sha256")" = "$(identity_hash "$output_dir/$path")" ] || return 1
+  done
+  for key in progress video audio; do
+    value=$(identity_package_value "$run_manifest" "replay_digest.$key")
+    [ "${#value}" = 64 ] || return 1
+    case "$value" in *[!0-9a-f]*) return 1 ;; esac
+  done
+  for path in "$prefix" "$output_dir" "$content" "$recording" "$expectation" "${HOME:-}" /Users/; do
+    [ -n "$path" ] || continue
+    if grep -qF -- "$path" "$run_manifest"; then return 1; fi
+  done
+  return 0
+}
+
 identity_rung_name() {
   case "$1" in
     L0) echo diagnostic ;;
@@ -223,6 +325,7 @@ identity_write() {
   local out=$1 results=$2 inv=$3 logdir=${4:-}
   local root=$IDENTITY_ROOT work=${CHECK_OUT:-$IDENTITY_ROOT/build/check/work}
   local lane=${CHECK_LANE:-required} tmp fmt th tree wt log id path file clog vlog flog fullran s0_state
+  local package_manifest_path=${CHECK_PACKAGE_MANIFEST:-} package_run_manifest_path=${CHECK_PACKAGE_RUN_MANIFEST:-}
   [ -n "$logdir" ] || logdir="$(dirname "$results")/logs"
   log="$logdir/l0-replay.log"
   clog="$logdir/core-tests.log"
@@ -257,6 +360,15 @@ identity_write() {
     echo "seed_source=$(_identity_log_value "$log" seed_source)"
     echo "power_on_policy=$(_identity_log_value "$log" power_on_policy)"
     echo "check_inventory_sha256=$(identity_hash "$inv")"
+    if [ -n "$package_manifest_path" ] || [ -n "$package_run_manifest_path" ]; then
+      [ -n "$package_manifest_path" ] && [ -n "$package_run_manifest_path" ] || {
+        rm -f "$tmp"
+        echo "ENV: both focused package manifest paths are required" >&2
+        return 2
+      }
+      echo "package_manifest_sha256=$(identity_hash "$package_manifest_path")"
+      echo "package_run_manifest_sha256=$(identity_hash "$package_run_manifest_path")"
+    fi
     # one line per executed row except identity-validate itself (it has no record yet)
     awk -F'\t' '$1 ~ /^RUN-COMPLETE/ || NF < 3 || $2 == "identity-validate" { next }
       { print "check." $2 "=" $3 }' "$results"

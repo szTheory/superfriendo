@@ -108,6 +108,25 @@ package_manifest_validate() {
     }
   return 0
 }
+focused_identity_validate() {
+  local prefix=$1 manifest=$2 run_manifest=$3 output_dir=$4 content=$5 recording=$6 expectation=$7 name=$8
+  CHECK_OUT="$WORK/identity-$name" /bin/bash checks/identity-validate.sh --package-evidence \
+    --package-prefix "$prefix" --package-manifest "$manifest" --run-manifest "$run_manifest" \
+    --package-output "$output_dir" --package-content "$content" --package-recording "$recording" \
+    --package-expectation "$expectation" --focused-out "$WORK/identity-$name" || return 1
+}
+run_rejects_package() {
+  local label=$1 prefix=$2 output status destination="$WORK/refused-$1"
+  rm -rf "$destination"
+  output=$("$prefix/bin/xkq-run" --content "$CONTENT" --recording "$RECORDING" --expect "$EXPECTATION" \
+    --profile-record "$prefix/share/xkq/profiles/s0-ntsc-lorom.profile" \
+    --package-manifest "$prefix/share/xkq/package.sha256" --output-dir "$destination" 2>&1)
+  status=$?
+  [ "$status" = 2 ] || fail "$label package mutation exited $status instead of refusal 2"
+  printf '%s\n' "$output" | grep -Fqx 'REFUSED: package.payload' || fail "$label mutation was not rejected at package.payload"
+  [ ! -e "$destination" ] || fail "$label mutation reached output creation before package refusal"
+  echo "CONTROL installed-runner-$label rejected before replay"
+}
 control_variant() {
   local label=$1 expected_reason=$2 variant="$WORK/control-$1"
   shift 2
@@ -203,15 +222,16 @@ mv "$STAGED" "$MOVED" || exit 2
 # Baseline the real moved installed runner before checking the new package contract.
 BASELINE_OUT="$WORK/baseline-run"
 rm -rf "$BASELINE_OUT"
+PACKAGE_MANIFEST="$MOVED/share/xkq/package.sha256"
 if ! "$MOVED/bin/xkq-run" --content "$CONTENT" --recording "$RECORDING" --expect "$EXPECTATION" \
-    --profile-record "$MOVED/share/xkq/profiles/s0-ntsc-lorom.profile" --output-dir "$BASELINE_OUT" \
+    --profile-record "$MOVED/share/xkq/profiles/s0-ntsc-lorom.profile" --package-manifest "$PACKAGE_MANIFEST" \
+    --output-dir "$BASELINE_OUT" \
     >"$WORK/baseline-run.log" 2>&1; then
   cat "$WORK/baseline-run.log" >&2
   echo 'ENV: package.manifest clean installed runner did not complete the original S0 replay' >&2
   exit 2
 fi
 [ "$(grep -c '^ASSERT-OK ' "$WORK/baseline-run.log")" -gt 0 ] || fail 'installed baseline did not report semantic assertions'
-PACKAGE_MANIFEST="$MOVED/share/xkq/package.sha256"
 package_manifest_validate "$MOVED" || fail "moved installed package rejected at package.$PACKAGE_REASON"
 echo 'PASS actual moved payload inventory hashes and source identity'
 
@@ -232,5 +252,72 @@ control_variant reordered-entry order reorder_manifest_entries
 if ! grep -Eq '^package_manifest_sha256=[0-9a-f]{64}$' "$BASELINE_OUT/run.manifest"; then
   fail 'real installed-runner completion record does not bind the package manifest bytes'
 fi
+
+focused_identity_validate "$MOVED" "$PACKAGE_MANIFEST" "$BASELINE_OUT/run.manifest" "$BASELINE_OUT" \
+  "$CONTENT" "$RECORDING" "$EXPECTATION" clean || fail 'focused identity validator rejected clean installed-run evidence'
+echo 'PASS focused identity validator accepted explicit package/run/workload evidence'
+
+REPEAT_OUT="$WORK/repeat-run"
+rm -rf "$REPEAT_OUT"
+if ! "$MOVED/bin/xkq-run" --content "$CONTENT" --recording "$RECORDING" --expect "$EXPECTATION" \
+    --profile-record "$MOVED/share/xkq/profiles/s0-ntsc-lorom.profile" --package-manifest "$PACKAGE_MANIFEST" \
+    --output-dir "$REPEAT_OUT" >"$WORK/repeat-run.log" 2>&1; then
+  cat "$WORK/repeat-run.log" >&2
+  fail 'second package-bound run did not complete'
+fi
+cmp -s "$BASELINE_OUT/run.manifest" "$REPEAT_OUT/run.manifest" || fail 'package-bound identity changed across independent output destinations'
+echo 'PASS package-bound run identity is stable across independent output destinations'
+
+BAD_EXPECTATION="$WORK/semantic-failure.expect"
+sed 's/guest.report.verdict == 0x600d/guest.report.verdict == 0x0000/' "$EXPECTATION" > "$BAD_EXPECTATION" || exit 2
+BAD_OUT="$WORK/semantic-failure-output"
+SEMANTIC_OUTPUT=$("$MOVED/bin/xkq-run" --content "$CONTENT" --recording "$RECORDING" --expect "$BAD_EXPECTATION" \
+  --profile-record "$MOVED/share/xkq/profiles/s0-ntsc-lorom.profile" --package-manifest "$PACKAGE_MANIFEST" \
+  --output-dir "$BAD_OUT" 2>&1)
+SEMANTIC_STATUS=$?
+[ "$SEMANTIC_STATUS" = 1 ] && printf '%s\n' "$SEMANTIC_OUTPUT" | grep -q '^ASSERT-FAIL guest-verdict$' || \
+  fail 'semantic-failure run did not fail its applied guest assertion'
+[ ! -e "$BAD_OUT/run.manifest" ] || fail 'semantic-failure run published completion evidence'
+echo 'CONTROL failed semantic assertion published no run manifest'
+
+# Focused validator controls mutate exact input/output/package bytes while keeping the replay digest text.
+BAD_RECORDING="$WORK/changed-recording.xkqr"
+cp "$RECORDING" "$BAD_RECORDING" && printf x >> "$BAD_RECORDING" || exit 2
+if focused_identity_validate "$MOVED" "$PACKAGE_MANIFEST" "$BASELINE_OUT/run.manifest" "$BASELINE_OUT" \
+    "$CONTENT" "$BAD_RECORDING" "$EXPECTATION" changed-recording; then fail 'changed recording passed package identity validation'; fi
+echo 'CONTROL identity validator rejected changed recording bytes'
+BAD_EXPECTATION_COPY="$WORK/changed-expectation.expect"
+cp "$EXPECTATION" "$BAD_EXPECTATION_COPY" && printf x >> "$BAD_EXPECTATION_COPY" || exit 2
+if focused_identity_validate "$MOVED" "$PACKAGE_MANIFEST" "$BASELINE_OUT/run.manifest" "$BASELINE_OUT" \
+    "$CONTENT" "$RECORDING" "$BAD_EXPECTATION_COPY" changed-expectation; then fail 'changed expectation passed package identity validation'; fi
+echo 'CONTROL identity validator rejected changed expectation bytes'
+BAD_CONTENT="$WORK/changed-content.sfc"
+cp "$CONTENT" "$BAD_CONTENT" && printf x >> "$BAD_CONTENT" || exit 2
+if focused_identity_validate "$MOVED" "$PACKAGE_MANIFEST" "$BASELINE_OUT/run.manifest" "$BASELINE_OUT" \
+    "$BAD_CONTENT" "$RECORDING" "$EXPECTATION" changed-content; then fail 'changed content passed package identity validation'; fi
+echo 'CONTROL identity validator rejected changed content bytes'
+BAD_OUTPUT="$WORK/changed-raw-output"
+cp -R "$BASELINE_OUT" "$BAD_OUTPUT" && printf x >> "$BAD_OUTPUT/video.raw" || exit 2
+if focused_identity_validate "$MOVED" "$PACKAGE_MANIFEST" "$BAD_OUTPUT/run.manifest" "$BAD_OUTPUT" \
+    "$CONTENT" "$RECORDING" "$EXPECTATION" changed-output; then fail 'changed raw output passed package identity validation'; fi
+echo 'CONTROL identity validator rejected changed raw output bytes despite unchanged replay digests'
+MISSING_OUTPUT="$WORK/missing-raw-output"
+cp -R "$BASELINE_OUT" "$MISSING_OUTPUT" && rm "$MISSING_OUTPUT/audio.s16le" || exit 2
+if focused_identity_validate "$MOVED" "$PACKAGE_MANIFEST" "$MISSING_OUTPUT/run.manifest" "$MISSING_OUTPUT" \
+    "$CONTENT" "$RECORDING" "$EXPECTATION" missing-output; then fail 'missing raw output passed package identity validation'; fi
+echo 'CONTROL identity validator rejected missing raw output'
+
+for changed in runner library header profile; do
+  VARIANT="$WORK/runner-control-$changed"
+  rm -rf "$VARIANT"
+  cp -R "$MOVED" "$VARIANT" || exit 2
+  case "$changed" in
+    runner) printf x >> "$VARIANT/bin/xkq-run" ;;
+    library) printf x >> "$VARIANT/lib/libxkq.a" ;;
+    header) printf x >> "$VARIANT/include/xkq/xkq.h" ;;
+    profile) printf x >> "$VARIANT/share/xkq/profiles/s0-ntsc-lorom.profile" ;;
+  esac
+  run_rejects_package "$changed" "$VARIANT"
+done
 
 echo 'package-manifest: complete installed package and bound run evidence passed'

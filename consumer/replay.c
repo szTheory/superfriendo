@@ -36,6 +36,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
@@ -127,6 +128,32 @@ typedef struct output_buffer {
   uint64_t offset;
 } output_buffer;
 
+typedef struct package_identity {
+  char prefix[PATH_MAX];
+  char manifest_path[PATH_MAX];
+  char source_identity_path[PATH_MAX];
+  char profile_path[PATH_MAX];
+  char g4_path[PATH_MAX];
+  char package_manifest_sha256[65];
+  char source_identity_sha256[65];
+  char runner_sha256[65];
+  char library_sha256[65];
+  char header_sha256[65];
+  char profile_sha256[65];
+  char g4_record_sha256[65];
+  char source_commit[41];
+  char source_tree_sha256[65];
+  char worktree[8];
+  char build_id[17];
+  char compiler[96];
+  char target[96];
+  char cmake_version[32];
+  char flags_sha256[65];
+  char fixture_id[32];
+  char fixture_ledger_sha256[65];
+  char fixture_content_sha256[65];
+} package_identity;
+
 typedef struct output_context {
   int enabled;
   int begun;
@@ -143,6 +170,13 @@ typedef struct output_context {
   char content_sha256[65];
   char recording_sha256[65];
   char expectation_sha256[65];
+  char package_manifest_path[PATH_MAX];
+  char content_path[PATH_MAX];
+  char recording_path[PATH_MAX];
+  char expectation_path[PATH_MAX];
+  char profile_record_path[PATH_MAX];
+  int package_bound;
+  package_identity package;
   char profile[33];
   char time_unit[17];
   uint64_t requested_end;
@@ -371,6 +405,403 @@ done:
   return ok;
 }
 
+static int hex_value_string(const char *value, size_t expected_length) {
+  size_t i;
+  if (strlen(value) != expected_length) return 0;
+  for (i = 0u; i < expected_length; i++) {
+    if (!((value[i] >= '0' && value[i] <= '9') || (value[i] >= 'a' && value[i] <= 'f'))) return 0;
+  }
+  return 1;
+}
+
+static int hash_file_path(const char *path, char out[65], uint64_t *size_out) {
+  int fd = -1;
+  struct stat st;
+  uint8_t buffer[16384];
+  sha256_ctx ctx;
+  uint8_t digest[32];
+  uint64_t total = 0u;
+  ssize_t got;
+  int ok = 0;
+  fd = open(path, O_RDONLY | O_NOFOLLOW);
+  if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0) goto done;
+  sha256_init(&ctx);
+  for (;;) {
+    got = read(fd, buffer, sizeof buffer);
+    if (got == 0) break;
+    if (got < 0) {
+      if (errno == EINTR) continue;
+      goto done;
+    }
+    if ((uint64_t)got > UINT64_MAX - total) goto done;
+    total += (uint64_t)got;
+    sha256_update(&ctx, buffer, (size_t)got);
+  }
+  if (close(fd) != 0) { fd = -1; goto done; }
+  fd = -1;
+  sha256_final(&ctx, digest);
+  sha256_hex(digest, out);
+  if (size_out != NULL) *size_out = total;
+  ok = 1;
+done:
+  if (fd >= 0) (void)close(fd);
+  return ok;
+}
+
+static int safe_relative_path(const char *path) {
+  const char *segment = path;
+  const char *p;
+  if (path[0] == '\0' || path[0] == '/' || strstr(path, "//") != NULL || strchr(path, '\\') != NULL)
+    return 0;
+  for (p = path; *p != '\0'; p++) {
+    if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+          (*p >= '0' && *p <= '9') || *p == '.' || *p == '_' || *p == '-' || *p == '/')) return 0;
+    if (*p == '/') {
+      size_t n = (size_t)(p - segment);
+      if (n == 0u || (n == 1u && segment[0] == '.') || (n == 2u && segment[0] == '.' && segment[1] == '.'))
+        return 0;
+      segment = p + 1;
+    }
+  }
+  if (segment[0] == '\0' || strcmp(segment, ".") == 0 || strcmp(segment, "..") == 0) return 0;
+  return 1;
+}
+
+static int package_payload_path(const char *prefix, const char *relative, char path[PATH_MAX]) {
+  char current[PATH_MAX];
+  char segment[256];
+  const char *cursor = relative;
+  struct stat st;
+  int written;
+  size_t used;
+  size_t remaining;
+  if (!safe_relative_path(relative) || strlen(prefix) >= sizeof current) return 0;
+  strcpy(current, prefix);
+  while (*cursor != '\0') {
+    const char *slash = strchr(cursor, '/');
+    size_t length = slash == NULL ? strlen(cursor) : (size_t)(slash - cursor);
+    if (length == 0u || length >= sizeof segment) return 0;
+    memcpy(segment, cursor, length);
+    segment[length] = '\0';
+    used = strlen(current);
+    if (used >= sizeof current) return 0;
+    remaining = sizeof current - used;
+    written = snprintf(current + used, remaining, "/%s", segment);
+    if (written < 0 || (size_t)written >= remaining) return 0;
+    if (lstat(current, &st) != 0) return 0;
+    if (slash != NULL) {
+      if (!S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode)) return 0;
+      cursor = slash + 1;
+    } else {
+      if (!S_ISREG(st.st_mode) || S_ISLNK(st.st_mode)) return 0;
+      cursor += length;
+    }
+  }
+  if (strlen(current) >= PATH_MAX) return 0;
+  strcpy(path, current);
+  return 1;
+}
+
+static int safe_identity_label(const char *value) {
+  size_t i;
+  if (value[0] == '\0') return 0;
+  for (i = 0u; value[i] != '\0'; i++) {
+    char ch = value[i];
+    if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+          (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '+' || ch == '-')) return 0;
+  }
+  return 1;
+}
+
+static int validate_source_identity(package_identity *package) {
+  static const char *keys[] = {
+    "format", "source_commit", "source_tree_sha256", "worktree", "build_id", "compiler",
+    "target", "cmake_version", "flags_sha256", "profile_sha256", "fixture_id",
+    "fixture_ledger_sha256", "fixture_content_sha256"
+  };
+  uint8_t *bytes = NULL;
+  size_t length = 0u;
+  size_t lines = 0u;
+  size_t pos;
+  char value[128];
+  char recorded_profile_hash[65];
+  size_t i;
+  int ok = 0;
+  bytes = read_file(package->source_identity_path, 8192u, &length);
+  if (bytes == NULL || length == 0u || bytes[length - 1u] != '\n') goto done;
+  for (pos = 0u; pos < length; pos++) if (bytes[pos] == '\n') lines += 1u;
+  if (lines != sizeof keys / sizeof keys[0]) goto done;
+  for (i = 0u; i < sizeof keys / sizeof keys[0]; i++) {
+    if (!record_value(bytes, length, keys[i], value, sizeof value)) goto done;
+  }
+  if (!record_value(bytes, length, "format", value, sizeof value) ||
+      strcmp(value, "xkq-source-identity-v1") != 0) goto done;
+  if (!record_value(bytes, length, "source_commit", package->source_commit, sizeof package->source_commit) ||
+      !hex_value_string(package->source_commit, 40u)) goto done;
+  if (!record_value(bytes, length, "source_tree_sha256", package->source_tree_sha256,
+                    sizeof package->source_tree_sha256) || !hex_value_string(package->source_tree_sha256, 64u)) goto done;
+  if (!record_value(bytes, length, "worktree", package->worktree, sizeof package->worktree) ||
+      (strcmp(package->worktree, "clean") != 0 && strcmp(package->worktree, "dirty") != 0)) goto done;
+  if (!record_value(bytes, length, "build_id", package->build_id, sizeof package->build_id) ||
+      !hex_value_string(package->build_id, 16u) || strcmp(package->build_id, XKQ_BUILD_ID) != 0) goto done;
+  if (!record_value(bytes, length, "compiler", package->compiler, sizeof package->compiler) ||
+      !safe_identity_label(package->compiler)) goto done;
+  if (!record_value(bytes, length, "target", package->target, sizeof package->target) ||
+      !safe_identity_label(package->target)) goto done;
+  if (!record_value(bytes, length, "cmake_version", package->cmake_version, sizeof package->cmake_version) ||
+      !safe_identity_label(package->cmake_version)) goto done;
+  if (!record_value(bytes, length, "flags_sha256", package->flags_sha256, sizeof package->flags_sha256) ||
+      !hex_value_string(package->flags_sha256, 64u)) goto done;
+  if (!record_value(bytes, length, "profile_sha256", recorded_profile_hash, sizeof recorded_profile_hash) ||
+      !hex_value_string(recorded_profile_hash, 64u) || strcmp(recorded_profile_hash, package->profile_sha256) != 0) goto done;
+  if (!record_value(bytes, length, "fixture_id", package->fixture_id, sizeof package->fixture_id) ||
+      strcmp(package->fixture_id, "s0-diag-pass") != 0) goto done;
+  if (!record_value(bytes, length, "fixture_ledger_sha256", package->fixture_ledger_sha256,
+                    sizeof package->fixture_ledger_sha256) || !hex_value_string(package->fixture_ledger_sha256, 64u)) goto done;
+  if (!record_value(bytes, length, "fixture_content_sha256", package->fixture_content_sha256,
+                    sizeof package->fixture_content_sha256) || !hex_value_string(package->fixture_content_sha256, 64u)) goto done;
+  ok = 1;
+done:
+  free(bytes);
+  return ok;
+}
+
+typedef struct package_file {
+  char relative[PATH_MAX];
+  char sha256[65];
+  uint64_t size;
+} package_file;
+
+static int package_file_compare(const void *left, const void *right) {
+  const package_file *a = (const package_file *)left;
+  const package_file *b = (const package_file *)right;
+  return strcmp(a->relative, b->relative);
+}
+
+static int package_collect_files(const char *prefix, const char *relative,
+                                 package_file *files, size_t capacity, size_t *count, unsigned depth) {
+  char directory_path[PATH_MAX];
+  DIR *directory;
+  struct dirent *entry;
+  struct stat st;
+  int written;
+  if (depth > 64u) return 0;
+  if (relative[0] == '\0') written = snprintf(directory_path, sizeof directory_path, "%s", prefix);
+  else written = snprintf(directory_path, sizeof directory_path, "%s/%s", prefix, relative);
+  if (written < 0 || (size_t)written >= sizeof directory_path) return 0;
+  directory = opendir(directory_path);
+  if (directory == NULL) return 0;
+  while ((entry = readdir(directory)) != NULL) {
+    char child[PATH_MAX];
+    char full_path[PATH_MAX];
+    size_t relative_length;
+    if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+    if (relative[0] == '\0') written = snprintf(child, sizeof child, "%s", entry->d_name);
+    else written = snprintf(child, sizeof child, "%s/%s", relative, entry->d_name);
+    if (written < 0 || (size_t)written >= sizeof child || !safe_relative_path(child)) {
+      (void)closedir(directory);
+      return 0;
+    }
+    written = snprintf(full_path, sizeof full_path, "%s/%s", prefix, child);
+    if (written < 0 || (size_t)written >= sizeof full_path || lstat(full_path, &st) != 0 || S_ISLNK(st.st_mode)) {
+      (void)closedir(directory);
+      return 0;
+    }
+    if (S_ISDIR(st.st_mode)) {
+      if (!package_collect_files(prefix, child, files, capacity, count, depth + 1u)) {
+        (void)closedir(directory);
+        return 0;
+      }
+    } else if (S_ISREG(st.st_mode)) {
+      if (strcmp(child, "share/xkq/package.sha256") == 0) continue;
+      if (*count >= capacity) {
+        (void)closedir(directory);
+        return 0;
+      }
+      relative_length = strlen(child);
+      if (relative_length >= sizeof files[*count].relative ||
+          !hash_file_path(full_path, files[*count].sha256, &files[*count].size)) {
+        (void)closedir(directory);
+        return 0;
+      }
+      memcpy(files[*count].relative, child, relative_length + 1u);
+      *count += 1u;
+    } else {
+      (void)closedir(directory);
+      return 0;
+    }
+  }
+  return closedir(directory) == 0;
+}
+
+static int package_config_fragment(const char *relative) {
+  static const char prefix[] = "lib/cmake/xkq/xkqConfig-";
+  size_t i;
+  size_t n = strlen(prefix);
+  size_t length = strlen(relative);
+  if (length <= n + 6u || strncmp(relative, prefix, n) != 0 ||
+      strcmp(relative + length - 6u, ".cmake") != 0) return 0;
+  for (i = n; i < length - 6u; i++) {
+    char ch = relative[i];
+    if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+          (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')) return 0;
+  }
+  return 1;
+}
+
+static int package_verify(const char *manifest_path, const char *argv0,
+                          package_identity *package, const char **failure) {
+  static const char *required_paths[] = {
+    "bin/sha256.vectors", "bin/xkq-run", "include/xkq/xkq.h", "lib/cmake/xkq/xkqConfig.cmake",
+    "lib/libxkq.a", "share/xkq/docs/decisions/G4-first-profile.md",
+    "share/xkq/profiles/s0-ntsc-lorom.profile", "share/xkq/source-identity.tsv"
+  };
+  static const char suffix[] = "/share/xkq/package.sha256";
+  uint8_t *bytes = NULL;
+  package_file actual_files[64];
+  size_t actual_count = 0u;
+  size_t required_count = sizeof required_paths / sizeof required_paths[0];
+  size_t length = 0u;
+  size_t pos;
+  size_t index = 0u;
+  size_t suffix_length = sizeof suffix - 1u;
+  char canonical_manifest[PATH_MAX];
+  char canonical_runner[PATH_MAX];
+  char expected_runner[PATH_MAX];
+  struct stat manifest_stat;
+  char relative[PATH_MAX];
+  char actual_hash[65];
+  char expected_hash[65];
+  uint64_t ignored_size;
+  size_t n;
+  size_t i;
+  size_t config_count = 0u;
+  int ok = 0;
+  memset(package, 0, sizeof *package);
+  if (manifest_path == NULL || lstat(manifest_path, &manifest_stat) != 0 ||
+      !S_ISREG(manifest_stat.st_mode) || S_ISLNK(manifest_stat.st_mode) ||
+      realpath(manifest_path, canonical_manifest) == NULL) {
+    *failure = "package.manifest";
+    return 0;
+  }
+  n = strlen(canonical_manifest);
+  if (n <= suffix_length || strcmp(canonical_manifest + n - suffix_length, suffix) != 0 ||
+      n - suffix_length >= sizeof package->prefix) {
+    *failure = "package.manifest";
+    return 0;
+  }
+  memcpy(package->prefix, canonical_manifest, n - suffix_length);
+  package->prefix[n - suffix_length] = '\0';
+  strcpy(package->manifest_path, canonical_manifest);
+  if (snprintf(expected_runner, sizeof expected_runner, "%s/bin/xkq-run", package->prefix) >=
+      (int)sizeof expected_runner || realpath(argv0, canonical_runner) == NULL ||
+      strcmp(canonical_runner, expected_runner) != 0) {
+    *failure = "package.runner";
+    return 0;
+  }
+  bytes = read_file(canonical_manifest, 65536u, &length);
+  if (bytes == NULL || length < sizeof "format=xkq-package-manifest-v1\n" - 1u ||
+      memcmp(bytes, "format=xkq-package-manifest-v1\n", sizeof "format=xkq-package-manifest-v1\n" - 1u) != 0) {
+    *failure = "package.manifest";
+    goto done;
+  }
+  if (!hash_file_path(canonical_manifest, package->package_manifest_sha256, NULL)) {
+    *failure = "package.manifest";
+    goto done;
+  }
+  if (!package_collect_files(package->prefix, "", actual_files,
+                             sizeof actual_files / sizeof actual_files[0], &actual_count, 0u)) {
+    *failure = "package.payload";
+    goto done;
+  }
+  qsort(actual_files, actual_count, sizeof actual_files[0], package_file_compare);
+  for (i = 0u; i < required_count; i++) {
+    size_t j;
+    int found = 0;
+    for (j = 0u; j < actual_count; j++) if (strcmp(required_paths[i], actual_files[j].relative) == 0) found = 1;
+    if (!found) { *failure = "package.payload"; goto done; }
+  }
+  for (i = 0u; i < actual_count; i++) if (package_config_fragment(actual_files[i].relative)) config_count += 1u;
+  if (config_count != 1u || actual_count != required_count + 1u) { *failure = "package.payload"; goto done; }
+  pos = sizeof "format=xkq-package-manifest-v1\n" - 1u;
+  while (pos < length) {
+    size_t start = pos;
+    size_t end;
+    size_t path_length;
+    while (pos < length && bytes[pos] != '\n') pos += 1u;
+    if (pos >= length) { *failure = "package.manifest"; goto done; }
+    end = pos++;
+    if (end - start < 66u || bytes[start + 64u] != '\t' || index >= actual_count) {
+      *failure = "package.manifest";
+      goto done;
+    }
+    memcpy(expected_hash, bytes + start, 64u);
+    expected_hash[64] = '\0';
+    path_length = end - start - 65u;
+    if (!hex_value_string(expected_hash, 64u) || path_length == 0u || path_length >= sizeof relative) {
+      *failure = "package.manifest";
+      goto done;
+    }
+    memcpy(relative, bytes + start + 65u, path_length);
+    relative[path_length] = '\0';
+    {
+      size_t path_index;
+      for (path_index = 0u; path_index < path_length; path_index++) {
+        char ch = relative[path_index];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-' || ch == '/')) {
+          *failure = "package.manifest";
+          goto done;
+        }
+      }
+    }
+    if (!safe_relative_path(relative) || strcmp(relative, actual_files[index].relative) != 0 ||
+        strcmp(actual_files[index].sha256, expected_hash) != 0 ||
+        !package_payload_path(package->prefix, relative, expected_runner) ||
+        !hash_file_path(expected_runner, actual_hash, &ignored_size) || strcmp(actual_hash, expected_hash) != 0) {
+      *failure = "package.payload";
+      goto done;
+    }
+    if (strcmp(relative, "bin/xkq-run") == 0) strcpy(package->runner_sha256, actual_hash);
+    if (strcmp(relative, "include/xkq/xkq.h") == 0) strcpy(package->header_sha256, actual_hash);
+    if (strcmp(relative, "lib/libxkq.a") == 0) strcpy(package->library_sha256, actual_hash);
+    if (strcmp(relative, "share/xkq/docs/decisions/G4-first-profile.md") == 0) strcpy(package->g4_record_sha256, actual_hash);
+    if (strcmp(relative, "share/xkq/profiles/s0-ntsc-lorom.profile") == 0) strcpy(package->profile_sha256, actual_hash);
+    if (strcmp(relative, "share/xkq/source-identity.tsv") == 0) {
+      strcpy(package->source_identity_path, expected_runner);
+      strcpy(package->source_identity_sha256, actual_hash);
+    }
+    index += 1u;
+  }
+  if (index != actual_count) {
+    *failure = "package.payload";
+    goto done;
+  }
+  if (snprintf(package->g4_path, sizeof package->g4_path,
+               "%s/share/xkq/docs/decisions/G4-first-profile.md", package->prefix) >= (int)sizeof package->g4_path) {
+    *failure = "package.manifest";
+    goto done;
+  }
+  if (!package_payload_path(package->prefix, "share/xkq/docs/decisions/G4-first-profile.md", relative) ||
+      strcmp(relative, package->g4_path) != 0 || !validate_source_identity(package)) {
+    *failure = "package.identity";
+    goto done;
+  }
+  if (snprintf(expected_runner, sizeof expected_runner, "%s/bin/xkq-run", package->prefix) >= (int)sizeof expected_runner ||
+      snprintf(package->profile_path, sizeof package->profile_path, "%s/share/xkq/profiles/s0-ntsc-lorom.profile", package->prefix) >=
+        (int)sizeof package->profile_path ||
+      !realpath(expected_runner, canonical_runner) || strcmp(canonical_runner, expected_runner) != 0 ||
+      !hash_file_path(package->profile_path, actual_hash, NULL) || strcmp(actual_hash, package->profile_sha256) != 0) {
+    *failure = "package.identity";
+    goto done;
+  }
+  *failure = NULL;
+  ok = 1;
+done:
+  free(bytes);
+  return ok;
+}
+
 static int output_fail(output_context *out, const char *reason) {
   if (out->failed == 0) out->failure = reason;
   out->failed = 1;
@@ -536,6 +967,28 @@ static int output_rename(output_context *out, unsigned index, const char *from, 
   return 1;
 }
 
+static int hash_output_stage(output_context *out, const char *name, char hash[65], uint64_t *size) {
+  char path[PATH_MAX];
+  int written = snprintf(path, sizeof path, "%s/%s", out->directory, name);
+  if (written < 0 || (size_t)written >= sizeof path) return 0;
+  return hash_file_path(path, hash, size);
+}
+
+static int package_inputs_unchanged(output_context *out) {
+  char hash[65];
+  char runner[PATH_MAX];
+  if (out->package_bound == 0) return 1;
+  if (snprintf(runner, sizeof runner, "%s/bin/xkq-run", out->package.prefix) >= (int)sizeof runner ||
+      !package_verify(out->package_manifest_path, runner,
+                      &out->package, &out->failure)) return 0;
+  if (!hash_file_path(out->content_path, hash, NULL) || strcmp(hash, out->content_sha256) != 0 ||
+      !hash_file_path(out->recording_path, hash, NULL) || strcmp(hash, out->recording_sha256) != 0 ||
+      !hash_file_path(out->expectation_path, hash, NULL) || strcmp(hash, out->expectation_sha256) != 0 ||
+      !hash_file_path(out->profile_record_path, hash, NULL) || strcmp(hash, out->profile_sha256) != 0)
+    return 0;
+  return 1;
+}
+
 static void output_abort(output_context *out) {
   static const char *stage_names[5] = {
     ".progress.tsv.stage", ".video.raw.stage", ".audio.s16le.stage",
@@ -632,26 +1085,62 @@ static int output_finish(output_context *out, const char *replay_progress, const
   static const char *final_names[4] = {"progress.tsv", "video.raw", "audio.s16le", "streams.tsv"};
   output_buffer *buffers[4] = {&out->progress, &out->video, &out->audio, &out->streams};
   char raw_hash[4][65];
-  char manifest[4096];
+  uint64_t raw_size[4];
+  char manifest[8192];
   int manifest_length;
   unsigned i;
-  for (i = 0u; i < 4u; i++) hash_hex(buffers[i]->data, buffers[i]->length, raw_hash[i]);
   for (i = 0u; i < 4u; i++) {
     if (!output_write_stage(out, i, stage_names[i], buffers[i]->data, buffers[i]->length)) goto failed;
   }
-  manifest_length = snprintf(manifest, sizeof manifest,
+  for (i = 0u; i < 4u; i++) {
+    if (!hash_output_stage(out, stage_names[i], raw_hash[i], &raw_size[i]) ||
+        raw_size[i] != buffers[i]->length) {
+      output_fail(out, "file-hash");
+      goto failed;
+    }
+  }
+  if (!package_inputs_unchanged(out)) {
+    output_fail(out, "identity-changed");
+    goto failed;
+  }
+  if (out->package_bound != 0) {
+    manifest_length = snprintf(manifest, sizeof manifest,
       "xkq-run-manifest-v1\nsemantic_verdict=PASS\nbuild_id=%s\nprofile=%s\n"
+      "package_manifest_sha256=%s\nsource_identity_sha256=%s\nrunner_sha256=%s\nlibrary_sha256=%s\n"
+      "header_sha256=%s\nsource_commit=%s\nsource_tree_sha256=%s\nsource_worktree=%s\n"
+      "package_build_id=%s\npackage_compiler=%s\npackage_target=%s\npackage_cmake_version=%s\n"
+      "package_flags_sha256=%s\nfixture_id=%s\nfixture_ledger_sha256=%s\nfixture_content_sha256=%s\n"
       "profile_record_sha256=%s\ng4_record_sha256=%s\nprofile_scoped_claims=none\n"
       "hardware_accuracy=model-not-qualified\nregion=NTSC\ncartridge_mapping=LoROM\n"
       "audio=silent-count-model\nipl=not-executed\ntime_unit=%s\nrequested_end=%" PRIu64 "\n"
       "seed=%016" PRIx64 "\ncontent_sha256=%s\nrecording_sha256=%s\nexpectation_sha256=%s\n"
-      "progress.tsv.bytes=%zu\nprogress.tsv.sha256=%s\nvideo.raw.bytes=%zu\nvideo.raw.sha256=%s\n"
-      "audio.s16le.bytes=%zu\naudio.s16le.sha256=%s\nstreams.tsv.bytes=%zu\nstreams.tsv.sha256=%s\n"
+      "progress.tsv.bytes=%" PRIu64 "\nprogress.tsv.sha256=%s\nvideo.raw.bytes=%" PRIu64 "\nvideo.raw.sha256=%s\n"
+      "audio.s16le.bytes=%" PRIu64 "\naudio.s16le.sha256=%s\nstreams.tsv.bytes=%" PRIu64 "\nstreams.tsv.sha256=%s\n"
+      "replay_digest.progress=%s\nreplay_digest.video=%s\nreplay_digest.audio=%s\n",
+      XKQ_BUILD_ID, out->profile, out->package.package_manifest_sha256, out->package.source_identity_sha256,
+      out->package.runner_sha256, out->package.library_sha256, out->package.header_sha256,
+      out->package.source_commit, out->package.source_tree_sha256, out->package.worktree,
+      out->package.build_id, out->package.compiler, out->package.target, out->package.cmake_version,
+      out->package.flags_sha256, out->package.fixture_id, out->package.fixture_ledger_sha256,
+      out->package.fixture_content_sha256, out->profile_sha256, out->owner_record_sha256, out->time_unit,
+      out->requested_end, out->seed, out->content_sha256, out->recording_sha256, out->expectation_sha256,
+      raw_size[0], raw_hash[0], raw_size[1], raw_hash[1], raw_size[2], raw_hash[2],
+      raw_size[3], raw_hash[3], replay_progress, replay_video, replay_audio);
+  } else {
+    manifest_length = snprintf(manifest, sizeof manifest,
+      "xkq-unbound-run-manifest-v1\nsemantic_verdict=PASS\nbuild_id=%s\nprofile=%s\n"
+      "profile_record_sha256=%s\ng4_record_sha256=%s\nprofile_scoped_claims=none\n"
+      "hardware_accuracy=model-not-qualified\nregion=NTSC\ncartridge_mapping=LoROM\n"
+      "audio=silent-count-model\nipl=not-executed\ntime_unit=%s\nrequested_end=%" PRIu64 "\n"
+      "seed=%016" PRIx64 "\ncontent_sha256=%s\nrecording_sha256=%s\nexpectation_sha256=%s\n"
+      "progress.tsv.bytes=%" PRIu64 "\nprogress.tsv.sha256=%s\nvideo.raw.bytes=%" PRIu64 "\nvideo.raw.sha256=%s\n"
+      "audio.s16le.bytes=%" PRIu64 "\naudio.s16le.sha256=%s\nstreams.tsv.bytes=%" PRIu64 "\nstreams.tsv.sha256=%s\n"
       "replay_digest.progress=%s\nreplay_digest.video=%s\nreplay_digest.audio=%s\n",
       XKQ_BUILD_ID, out->profile, out->profile_sha256, out->owner_record_sha256, out->time_unit,
       out->requested_end, out->seed, out->content_sha256, out->recording_sha256, out->expectation_sha256,
-      out->progress.length, raw_hash[0], out->video.length, raw_hash[1], out->audio.length, raw_hash[2],
-      out->streams.length, raw_hash[3], replay_progress, replay_video, replay_audio);
+      raw_size[0], raw_hash[0], raw_size[1], raw_hash[1], raw_size[2], raw_hash[2],
+      raw_size[3], raw_hash[3], replay_progress, replay_video, replay_audio);
+  }
   if (manifest_length < 0 || (size_t)manifest_length >= sizeof manifest) {
     output_fail(out, "manifest-size");
     goto failed;
@@ -850,7 +1339,7 @@ static int usage(void) {
   fprintf(stderr,
           "usage: xkq-run|xkq-replay --content PATH --recording PATH [--profile ID] [--expect PATH]\n"
           "                       [--expect-refusal ID] [--vectors PATH]\n"
-          "                       [--output-dir DIR --profile-record PATH]\n"
+          "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH]]\n"
           "       xkq-run|xkq-replay [--vectors PATH] --sha256-selftest-only\n");
   return 2;
 }
@@ -1432,6 +1921,7 @@ int main(int argc, char **argv) {
   const char *expect_path = NULL;
   const char *output_directory = NULL;
   const char *profile_record_path = NULL;
+  const char *package_manifest_path = NULL;
   int selftest_only = 0;
   int profile_given = 0;
   char vectors_default[4096];
@@ -1486,6 +1976,8 @@ int main(int argc, char **argv) {
       output_directory = argv[i + 1];
     } else if (strcmp(argv[i], "--profile-record") == 0) {
       profile_record_path = argv[i + 1];
+    } else if (strcmp(argv[i], "--package-manifest") == 0) {
+      package_manifest_path = argv[i + 1];
 #ifdef XKQ_REPLAY_TESTS
     } else if (strcmp(argv[i], "--alloc-fill") == 0) {
       const char *h = argv[i + 1];
@@ -1532,6 +2024,7 @@ int main(int argc, char **argv) {
   }
 
   if ((output_directory == NULL) != (profile_record_path == NULL) ||
+      (package_manifest_path != NULL && output_directory == NULL) ||
       (output_directory != NULL && want_refusal != NULL)) return usage();
 #ifdef XKQ_REPLAY_TESTS
   if ((test_output_failure != OUTPUT_TEST_NONE || test_output_wait_path != NULL) &&
@@ -1557,6 +2050,17 @@ int main(int argc, char **argv) {
   rc = sha256_startup_selftest(vectors, selftest_only);
   if (rc != 0 || selftest_only) return rc;
 
+  if (package_manifest_path != NULL) {
+    const char *failure = NULL;
+    if (!package_verify(package_manifest_path, argv[0], &output.package, &failure)) {
+      printf("REFUSED: %s\n", failure != NULL ? failure : "package.identity");
+      return 2;
+    }
+    output.package_bound = 1;
+    if (strlen(package_manifest_path) >= sizeof output.package_manifest_path) return usage();
+    strcpy(output.package_manifest_path, package_manifest_path);
+  }
+
   if (content_path == NULL || rec_path == NULL) return usage();
 
   rec_bytes = read_file(rec_path, REC_MAX_FILE, &rec_len);
@@ -1575,6 +2079,13 @@ int main(int argc, char **argv) {
   free(rec_bytes);
   if (err != NULL) return refuse(err, want_refusal);
   if (output_directory != NULL) {
+    if (output.package_bound != 0) {
+      char profile_real[PATH_MAX];
+      if (realpath(profile_record_path, profile_real) == NULL || strcmp(profile_real, output.package.profile_path) != 0) {
+        printf("REFUSED: package.profile\n");
+        return 2;
+      }
+    }
     if (!validate_profile_record(profile_record_path, g_rec.profile,
                                  output.profile_sha256, output.owner_record_sha256)) return 2;
     if (profile_given != 0 && strcmp(g_rec.profile, profile) != 0) return refuse("recording.profile", want_refusal);
@@ -1629,6 +2140,11 @@ int main(int argc, char **argv) {
 
   if (output_directory != NULL) {
     hash_hex(content, content_len, content_hash);
+    if (output.package_bound != 0 && strcmp(content_hash, output.package.fixture_content_sha256) != 0) {
+      free(content);
+      printf("REFUSED: package.fixture-content\n");
+      return 2;
+    }
     strcpy(output.profile, g_rec.profile);
     strcpy(output.time_unit, g_rec.time_unit);
     output.requested_end = g_rec.end;
@@ -1636,6 +2152,19 @@ int main(int argc, char **argv) {
     strcpy(output.content_sha256, content_hash);
     strcpy(output.recording_sha256, recording_hash);
     strcpy(output.expectation_sha256, expectation_hash);
+    if (output.package_bound != 0) {
+      const char *paths[] = {content_path, rec_path, expect_path, profile_record_path};
+      char *destinations[] = {output.content_path, output.recording_path,
+                              output.expectation_path, output.profile_record_path};
+      size_t p;
+      for (p = 0u; p < sizeof paths / sizeof paths[0]; p++) {
+        if (paths[p] == NULL || strlen(paths[p]) >= PATH_MAX) {
+          free(content);
+          return usage();
+        }
+        strcpy(destinations[p], paths[p]);
+      }
+    }
     rc = output_begin(&output, output_directory);
     if (rc != 0) {
       if (output.begun != 0) output_abort(&output);

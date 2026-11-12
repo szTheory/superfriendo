@@ -138,7 +138,9 @@ New CLI/modes/functions/fields, with producers:
 | output_begin / output_write / output_finish / output_abort (private) | 01 Tasks1–2 | Checked host-only output lifecycle; completion last |
 | runner-output.sh default / --happy-path / --selftest / --control | 01 | Real installed positive, all I/O controls, planted row failure |
 | xkq-run --package-manifest | 02 Task2 | Rehash installed inventory before evidence run |
+| identity-validate.sh --package-evidence | 02 Task2 | Explicit focused package/run/input verification; never selects the newest lane |
 | xkq-package-manifest-v1; xkq-run-manifest-v1 | 02 | Distinct experimental formats, no ABI/release version |
+| xkq-unbound-run-manifest-v1 | 02 Task2 | Separate legacy source-tree output format; not installed-package evidence |
 | Package metadata fields source_commit/source_tree/worktree/build_id/compiler/target/flags/profile_hash | 02 Task1 | Exact current build/install identity, no absolute paths |
 | Run fields package_hash/artifact hashes/fixture_id/ledger_hash/content_hash/recording_hash/expectation_hash/profile_hash/time_unit/seed/semantic_verdict/output sizes+hashes/streams hash/replay digests | 02 Task2 | Rehash actual bytes; no conflated format/profile/content concept |
 | package-manifest.sh --selftest | 02 Task1 | Real moved payload validation plus tamper/shape controls |
@@ -162,8 +164,10 @@ include/xkq/xkq.h; consumer/tests/contract.c; consumer/CMakeLists.txt; root CMak
 checks/build-relocate.sh; consumer-ctest.sh; inventory-lint.sh; claim-lint.sh;
 check-rights.sh --history; wasm-core-object.sh; core-purity.sh; scripts/lib/identity.sh.
 Existing tests are tests/core and consumer/tests, not a fictional tests/xkq layout.
-Standalone identity-validate requires current lane environment and is NOT used as a
+Legacy standalone identity-validate requires current lane environment and is NOT used as a
 focused command against stale newest logs; full required lane owns that integration.
+Its Phase 4 `--package-evidence` mode writes a focused identity record from explicit package,
+run, workload and raw-output paths and never reads the newest lane results.
 
 ## Edge coverage (spec-less fallback)
 

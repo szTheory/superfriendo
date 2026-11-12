@@ -3,6 +3,9 @@
 # stale or foreign artifact (FND-04, D-23, D-24, ROADMAP SC3: an artifact from a different source
 # revision cannot satisfy the check).
 # Usage: identity-validate.sh [--consumer PATH] [--control]
+#        identity-validate.sh --package-evidence --package-prefix PREFIX --package-manifest PATH
+#          --run-manifest PATH --package-output DIR --package-content PATH --package-recording PATH
+#          --package-expectation PATH --focused-out DIR
 #   Writes OUT/run-identity.txt (OUT is the parent of CHECK_OUT, normally build/check) with
 #   scripts/lib/identity.sh, then validates it and prints one `VALIDATE CHECK ok|fail` line per check:
 #     stale          recomputed tree hash == the record's source_tree_sha256 (a tree edited mid-run)   identity.stale
@@ -42,15 +45,62 @@ CHECK_OUT=${CHECK_OUT:-build/check/work}   # standalone default shared with the 
 # shellcheck source=../scripts/lib/identity.sh
 . "$ROOT/scripts/lib/identity.sh"
 
-CONSUMER="" CONTROL=0
-usage() { echo "usage: identity-validate.sh [--consumer PATH] [--control]" >&2; exit 2; }
+CONSUMER="" CONTROL=0 PACKAGE_MODE=0
+PACKAGE_PREFIX="" PACKAGE_MANIFEST="" PACKAGE_RUN_MANIFEST="" PACKAGE_OUTPUT=""
+PACKAGE_CONTENT="" PACKAGE_RECORDING="" PACKAGE_EXPECTATION="" FOCUSED_OUT=""
+usage() {
+  echo "usage: identity-validate.sh [--consumer PATH] [--control]" >&2
+  echo "       identity-validate.sh --package-evidence --package-prefix PREFIX --package-manifest PATH" >&2
+  echo "         --run-manifest PATH --package-output DIR --package-content PATH --package-recording PATH" >&2
+  echo "         --package-expectation PATH --focused-out DIR" >&2
+  exit 2
+}
 while [ $# -gt 0 ]; do
   case "$1" in
     --consumer) [ $# -ge 2 ] || usage; CONSUMER=$2; shift 2 ;;
     --control) CONTROL=1; shift ;;
+    --package-evidence) PACKAGE_MODE=1; shift ;;
+    --package-prefix) [ $# -ge 2 ] || usage; PACKAGE_PREFIX=$2; shift 2 ;;
+    --package-manifest) [ $# -ge 2 ] || usage; PACKAGE_MANIFEST=$2; shift 2 ;;
+    --run-manifest) [ $# -ge 2 ] || usage; PACKAGE_RUN_MANIFEST=$2; shift 2 ;;
+    --package-output) [ $# -ge 2 ] || usage; PACKAGE_OUTPUT=$2; shift 2 ;;
+    --package-content) [ $# -ge 2 ] || usage; PACKAGE_CONTENT=$2; shift 2 ;;
+    --package-recording) [ $# -ge 2 ] || usage; PACKAGE_RECORDING=$2; shift 2 ;;
+    --package-expectation) [ $# -ge 2 ] || usage; PACKAGE_EXPECTATION=$2; shift 2 ;;
+    --focused-out) [ $# -ge 2 ] || usage; FOCUSED_OUT=$2; shift 2 ;;
     *) usage ;;
   esac
 done
+
+if [ "$PACKAGE_MODE" = 1 ]; then
+  [ "$CONTROL" = 0 ] && [ -n "$PACKAGE_PREFIX" ] && [ -n "$PACKAGE_MANIFEST" ] && \
+    [ -n "$PACKAGE_RUN_MANIFEST" ] && [ -n "$PACKAGE_OUTPUT" ] && [ -n "$PACKAGE_CONTENT" ] && \
+    [ -n "$PACKAGE_RECORDING" ] && [ -n "$PACKAGE_EXPECTATION" ] && [ -n "$FOCUSED_OUT" ] || usage
+  mkdir -p "$FOCUSED_OUT" || exit 2
+  FOCUSED_OUT=$(cd "$FOCUSED_OUT" && pwd -P) || exit 2
+  FOCUSED_RESULTS="$FOCUSED_OUT/focused-results.tsv"
+  FOCUSED_INVENTORY="$FOCUSED_OUT/focused-inventory.tsv"
+  FOCUSED_IDENTITY="$FOCUSED_OUT/package-run-identity.txt"
+  printf 'run_id\tid\tstatus\texit_code\tstarted\tended\tseconds\tpost\n' > "$FOCUSED_RESULTS" || exit 2
+  printf '# focused package evidence inventory\n' > "$FOCUSED_INVENTORY" || exit 2
+  FOCUSED_TREE=$(/bin/bash "$ROOT/scripts/tree-hash.sh") || exit 2
+  CHECK_OUT="$FOCUSED_OUT" CHECK_RESULTS="$FOCUSED_RESULTS" CHECK_INVENTORY="$FOCUSED_INVENTORY" \
+    CHECK_LANE=package-focused CHECK_TREE_SHA256="${FOCUSED_TREE%% *}" \
+    CHECK_WORKTREE="${FOCUSED_TREE##*worktree=}" CHECK_PACKAGE_MANIFEST="$PACKAGE_MANIFEST" \
+    CHECK_PACKAGE_RUN_MANIFEST="$PACKAGE_RUN_MANIFEST" \
+    identity_write "$FOCUSED_IDENTITY" "$FOCUSED_RESULTS" "$FOCUSED_INVENTORY" || exit 2
+  identity_package_validate "$PACKAGE_PREFIX" "$PACKAGE_MANIFEST" "$PACKAGE_RUN_MANIFEST" \
+    "$PACKAGE_OUTPUT" "$PACKAGE_CONTENT" "$PACKAGE_RECORDING" "$PACKAGE_EXPECTATION" || {
+      echo 'VALIDATE package-evidence fail'; echo 'FAIL-REASON: identity.package-evidence'; exit 1;
+    }
+  [ "$(identity_package_value "$FOCUSED_IDENTITY" package_manifest_sha256)" = "$(identity_hash "$PACKAGE_MANIFEST")" ] && \
+    [ "$(identity_package_value "$FOCUSED_IDENTITY" package_run_manifest_sha256)" = "$(identity_hash "$PACKAGE_RUN_MANIFEST")" ] || {
+      echo 'VALIDATE package-identity fail'; echo 'FAIL-REASON: identity.package-identity'; exit 1;
+    }
+  echo 'VALIDATE package-evidence ok'
+  echo "identity-validate: focused package record $(identity_hash "$FOCUSED_IDENTITY")"
+  exit 0
+fi
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
