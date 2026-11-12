@@ -71,7 +71,7 @@ records fails. G4 is manual-only: its automated --ready check establishes readin
 | 03-14.2 | 14 | MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01 | T-03-21, T-03-22 | Profile record has all final tested fields/assumptions; diagnostic claim passes only with current-run evidence and retains silent/IPL/hardware limits; G4 remains visibly pending. | `/bin/bash checks/s0-profile.sh --ready && /bin/bash checks/claim-lint.sh && /bin/bash checks/claim-lint.sh --corpus` | s0-profile:03-02.1; own-task creation runs before verification | pass — readiness, claim lint, 35-negative/19-positive corpus lint, and current-run claim-check passed; claim is clean L0/diagnostic-only with 5 explicit not-tested limits; G4 remains pending |
 | 03-14.3 | 14 | MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01 | T-03-21, T-03-22 | The exact committed implementation has clean required-lane evidence and unchanged-budget verdict, with actual runtime/critical-path notes and no missing or accepted-away high threats; G4 package is concrete. | `mkdir -p build/lane-budget && /usr/bin/time -p /bin/bash scripts/check.sh --lane required --require-clean > build/lane-budget/03-14.log 2>&1 && /bin/bash scripts/lane-budget.sh --plan 03-14 --from-log build/lane-budget/03-14.log && /bin/bash checks/s0-profile.sh --ready` | s0-profile:03-02.1; own-task creation runs before verification | pass — clean commit bcc1ad9, run `20261111T201229Z-22199`, 39/39 rows and controls; same-log budget parse 228.03s loaded / 240s allowed, verdict ok; slowest core-mutants 38s, check-rights 29s, core-tests 19s, check-ledger 16s, core-purity-mutations 13s; G4 remains pending |
 | 03-15.1 | 15 | PRF-01, PRF-05 | T-03-23 | The packet describes a concrete tested profile and recommendation, not speculative technical choices; readiness command passes while confirmation remains pending. | `/bin/bash checks/s0-profile.sh --ready && /bin/bash checks/claim-lint.sh` | s0-profile:03-02.1; own-task creation runs before verification | pass — candidate hash `5ce80d0b3e7835c00e04c2d25f119693997d77d63522029395cbeb2590ccfcdd` matches the archived run identity; `--ready` and claim-lint passed; G4 remains pending |
-| 03-15.2 | 15 | PRF-01, PRF-05 | T-03-23 | An actual owner decision is recorded against the exact tested candidate. Confirmation checker passes only after that reply; otherwise G4 stays open and Phase 3 remains stopped. | `/bin/bash checks/s0-profile.sh --ready` | s0-profile:03-02.1; own-task creation runs before verification | pending |
+| 03-15.2 | 15 | PRF-01, PRF-05 | T-03-23 | The dated owner decision binds to the exact tested candidate; default, ready and confirmed validation pass; negative controls still reject invalid records/claims; no hardware accuracy claim is introduced. | `/bin/bash checks/s0-profile.sh && /bin/bash checks/s0-profile.sh --ready && /bin/bash checks/s0-profile.sh --confirmed && { /bin/bash checks/s0-profile.sh --control; test $? -eq 1; } && /bin/bash checks/claim-lint.sh` | s0-profile:03-02.1; owner reply recorded before verification | pass — owner confirmed on 2026-11-11; candidate SHA `5ce80d0b3e7835c00e04c2d25f119693997d77d63522029395cbeb2590ccfcdd`, final profile SHA `5271a745e58230037dfea980dfc0ea0dbaa31bebacc0d5b8d48aee969f359522`; default/ready/confirmed and claim-lint exited 0, control exited 1 as expected with invalid-record and pending-claim controls detected. Captured under `build/evidence/phase03-g4-confirmation/`. G4 is resolved; `profile_scoped_claims=none`, hardware remains unqualified, and parent goal verification is pending. |
 
 ## Feedback and resource expectations
 
@@ -141,7 +141,7 @@ Other selected phase behaviors must have automated verification.
 - [x] Measured feedback expectations recorded for the completed workload.
 - [ ] Post-execution audit sets nyquist_compliant only from current evidence.
 
-Approval: independently audited coverage and the review-fixed correctness run are current; its aggregate runtime remains over but the owner deferred that exit condition to Phase 4; G4 remains pending.
+Approval: independently audited coverage and the review-fixed correctness run are current; its aggregate runtime remains over but the owner deferred that exit condition to Phase 4. G4 was confirmed for the exact bounded diagnostic model on 2026-11-11; no scoped accuracy claim is active. Parent goal verification is pending.
 
 ## Preapproval validation audit
 
@@ -161,7 +161,7 @@ measurement. G4 remains a separate manual owner decision.
 | Gaps found | 0 |
 | Resolved | 0 |
 | Escalated | 0 |
-| Pending gates | 1 Phase 3 exit blocker (G4) and 1 deferred Phase 4 runtime follow-up |
+| Pending gates | 0 G4 owner decisions; 1 deferred Phase 4 runtime follow-up; Phase 3 goal verification pending |
 
 ## Post-review clean candidate evidence
 
@@ -197,5 +197,17 @@ Phase4. Its319.13s/loaded240s result remains a failure against the unchanged
 target; this is an explicit exit-policy deferral, not a passing measurement.
 All required checks/controls,4jobs,row timeouts,14mutants+none and no-full-retry
 stop remain. No security implementation risk is accepted or new resource window
-granted. See the approved runtime decision for exact scope. G4 remains separate
-and unconfirmed; only the owner can confirm the tested profile.
+granted. See the approved runtime decision for exact scope. G4 was later
+confirmed for the exact tested model profile on 2026-11-11; its record and
+post-reply checks appear below. The profile remains `model-not-qualified` and
+has no scoped claim.
+
+## Post-reply G4 validation — 2026-11-11
+
+The owner reply is recorded against the pre-confirmation candidate hash and the
+final profile hash after administrative status fields changed. Post-reply
+default, `--ready`, and `--confirmed` checks passed; `--control` exited 1 with
+its expected negative-control detections; `claim-lint` passed. The focused logs
+are retained in `build/evidence/phase03-g4-confirmation/`. This closes the G4
+decision only; the measured 319.13s/240s runtime remains over and Phase 3 goal
+verification remains with the parent executor.

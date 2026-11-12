@@ -3,7 +3,8 @@
 Status: **engineering candidate, not a qualified hardware profile**  
 Prepared: 2026-11-11  
 Profile: `s0-ntsc-lorom.profile`  
-Owner gate: G4 pending; `owner_confirmed=no`; `profile_scoped_claims=none`
+Owner gate: G4 confirmed 2026-11-11 for the exact S0 model candidate;
+`owner_confirmed=G4:2026-11-11`; `profile_scoped_claims=none`
 
 This record freezes deterministic model parameters for the S0 implementation and
 names what the evidence does not establish. It does not add hardware timing
@@ -300,15 +301,18 @@ the values match a console. The clean run identity and S0 evidence sidecar are
 recorded in `03-EVIDENCE.md` and generated under `build/check/` by the required
 lane. All timing, oscillator, snapshot, recurrence, and initial phase values
 remain candidate model assumptions where the cited source does not set them.
-`--ready` checks for the model evidence references while preserving
-`owner_confirmed=no` and `profile_scoped_claims=none`; only a later exact owner
-record can satisfy `--confirmed`.
+`--ready` checks the model evidence references. The exact owner decision is now
+recorded in `docs/decisions/G4-first-profile.md`; `--confirmed` verifies its
+date and the final administrative profile hash. `profile_scoped_claims=none`
+remains, and the record does not qualify hardware accuracy.
 
 ## Tested diagnostic-model evidence
 
-The profile is `tested-pending`: the fixed NTSC/LoROM candidate was exercised
-through the source-built S0 workload and its exact required checks. `tested`
-labels a passed software-model observation. It does not upgrade the selected
+The profile is `confirmed` by G4 as a bounded diagnostic software model; its
+evidence status remains tested-model-only and no profile-scoped claim is active.
+The fixed NTSC/LoROM candidate was exercised through the source-built S0
+workload and its exact required checks. `tested` labels a passed software-model
+observation. It does not upgrade the selected
 1364 × 262 geometry, oscillator ratios, pad snapshot point, or reset alignment
 into measured hardware facts. The first interval from seeded phase 258,567 to
 wrap is 98,801 master clocks; subsequent nominal fields are 357,368 clocks.

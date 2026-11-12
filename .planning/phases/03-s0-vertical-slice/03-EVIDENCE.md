@@ -6,8 +6,12 @@ This packet supports only the original source-built S0 diagnostic on the
 `s0-ntsc-lorom` software-model candidate. The claim is rung L0 and uses the
 shared `diagnostic-only` claim profile. Passing checks establish the named
 program/model behavior and bind it to current-run inputs. They do not establish
-console timing or hardware compatibility. `owner_confirmed=no`,
-`profile_scoped_claims=none`, and G4 remains open.
+console timing or hardware compatibility. `owner_confirmed=G4:2026-11-11`,
+`profile_scoped_claims=none`, and G4 was pending when this packet was prepared.
+The owner has since confirmed this exact candidate; the dated reply and final
+profile hash are recorded in `docs/decisions/G4-first-profile.md` below.
+Confirmation leaves `profile_scoped_claims=none` and
+`hardware_revision=model-not-qualified`; it does not qualify hardware behavior.
 
 The tested candidate assumes NTSC timing, 1364 master clocks per line and 262
 lines per nominal field (357,368 clocks), non-interlace and 224 visible lines;
@@ -261,11 +265,33 @@ timing result remains over; only its Phase 3 exit effect was deferred.
 | SMP/DSP | Assumed master 21,477,272 Hz, SMP 1,024,000 Hz and DSP 32,000 samples/s; 4,000/2,684,659 samples/master; internally checked, not measured physical rates |
 | C3/C4 | Frame closes at line 261-to-0 wrap; V-Blank alone does not close it. Timestamp ties apply before capture; auto-read starts at +384 and publishes at +4,608 once per modeled field. These values are model assumptions |
 | Event/DMA | Due events precede bus effects; NMI precedes IRQ at instruction sampling; basic ascending-channel 8-clock/byte DMA model; no HDMA or cycle-accuracy claim |
-| Evidence/authority | Clean tested implementation `eadd786`, run `20261111T215310Z-35116`, 39/39 required checks and controls pass; 319.13s/240s budget verdict remains over, with only its Phase 3 exit effect deferred; G4 remains pending and no profile-scoped claim is active |
+| Evidence/authority | Clean tested implementation `eadd786`, run `20261111T215310Z-35116`, 39/39 required checks and controls pass; 319.13s/240s budget verdict remains over, with only its Phase 3 exit effect deferred; owner confirmed the exact candidate below, while no profile-scoped claim is active |
 
 Candidate profile SHA-256 before any owner-confirmation marker:
 `5ce80d0b3e7835c00e04c2d25f119693997d77d63522029395cbeb2590ccfcdd`.
 The exact readable record is `profiles/s0-ntsc-lorom.profile`; timing/source
 facts and assumptions are in `docs/decisions/phase3-timing.md`. Current correctness
 logs/identity are archived at `build/evidence/phase03-reviewed-eadd786/`.
-No G4 reply has yet been recorded and `owner_confirmed=no` remains intact.
+At packet presentation no G4 reply had been recorded; the subsequent owner
+decision is recorded below.
+
+## Actual G4 decision — 2026-11-11
+
+The owner confirmed the exact bounded candidate presented above. Exact reply:
+"hows it going whats next yes u can do that". In the context of the pending
+G4 question, this was accepted as confirmation of the presented NTSC/LoROM
+software-model profile, not as a broader authority decision.
+
+- Local decision date: 2026-11-11 (`America/New_York`)
+- Presented candidate profile SHA-256: `5ce80d0b3e7835c00e04c2d25f119693997d77d63522029395cbeb2590ccfcdd`
+- Confirmed profile SHA-256 after its administrative status fields changed: `5271a745e58230037dfea980dfc0ea0dbaa31bebacc0d5b8d48aee969f359522`
+- Tested machine implementation: `eadd786f3d818d60313f6c79735c88340e9f269e`; checker compatibility fix: `47b710f`
+- Owner record: `docs/decisions/G4-first-profile.md`
+- Post-confirmation checker bundle: `build/evidence/phase03-g4-confirmation/` (default, ready, confirmed, negative controls and claim lint)
+
+The confirmed profile retains `hardware_revision=model-not-qualified` and
+`profile_scoped_claims=none`. No hardware, game, full PPU/APU, or audio
+accuracy claim is made. The 319.13s result remains over the 240s loaded target;
+the separate Phase 4 deferral is unchanged and no full run was repeated.
+G4 confirmation grants no release, license, hosting, publication, or protected
+IPL authority. Phase 3 goal verification remains a separate step.

@@ -1,6 +1,6 @@
 # Phase 03 Plan 15: confirmed-profile validator compatibility
 
-Status: focused checker fix completed; G4 remains a blocking owner decision.
+Status: focused checker fix completed; the subsequent G4 confirmation is recorded below.
 
 ## Finding and reproduction
 
@@ -89,10 +89,11 @@ the evidence packet.
 
 ## G4 boundary and retained evidence
 
-No real `docs/decisions/G4-first-profile.md` was created. The live profile
-still says `owner_confirmed=no` and `profile_scoped_claims=none`. The synthetic
-positive fixture demonstrates checker compatibility and binding behavior only;
-it is not an owner reply or authority evidence.
+During the compatibility fix, no real `docs/decisions/G4-first-profile.md`
+was created and the live profile remained pending. The later owner reply is
+recorded in that file against the exact profile. The synthetic positive fixture
+demonstrates checker compatibility and binding behavior only; it is not the
+owner reply or authority evidence.
 
 The previously recorded full candidate run remains historical evidence for
 implementation `eadd786`, run `20261111T215310Z-35116`: 39 required checks and
@@ -100,7 +101,18 @@ controls passed, while its 319.13-second loaded time remains above the
 240-second target and only that Phase 3 exit effect was deferred. This focused
 checker change was not included in that run, and no full run was repeated.
 
-The completed G4 packet remains in `03-EVIDENCE.md`. The next step is for the
-parent executor to review this focused fix and refresh its goal metadata before
-presenting that exact packet for the actual owner decision. Plan 03-15 is not
-complete until the owner responds; no SUMMARY or phase-exit claim is made here.
+The G4 packet and actual owner decision are recorded in `03-EVIDENCE.md` and
+`docs/decisions/G4-first-profile.md`. The parent executor will perform fresh
+goal verification before Phase 3 closes. This note documents the focused
+checker fix and does not claim that goal verification has passed.
+
+## Post-reply focused validation — 2026-11-11
+
+After the actual owner reply, the live profile passed default validation,
+`--ready`, and `--confirmed`; the control suite exited 1 as expected after
+detecting its invalid-record and pending-claim cases; and claim lint passed.
+The focused outputs are retained at `build/evidence/phase03-g4-confirmation/`
+and are bound to checker source SHA-256
+`8178573e64d7d2d7eb7adc5d2efbc284e63ba7c5aa058c586daeaa8f741db3e2`. No full
+run or timing retry was performed. G4 is resolved for the bounded model only;
+hardware qualification and parent goal verification remain separate.
