@@ -41,7 +41,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 - [x] **COR-05**: Each emitted frame is self-describing (dimensions, field/region, master clocks consumed) and no fixed frame-length constant is assumed
 - [x] **COR-06**: Memory reads expose a value and driven-bit mask so open-bus behavior has an explicit owner; PPU1/PPU2/CPU latches are separate
 - [x] **COR-07**: A scheduler decision record (ADR) exists before PPU/DMA work, defining per-access cost, catch-up points, and a test-only stepping mode of the same core as a reference (not a second core)
-- [ ] **COR-08**: Core API ownership, failure behavior and lifecycle order are documented and tested, including small/null output buffers and failed load preserving the active session
+- [x] **COR-08**: Core API ownership, failure behavior and lifecycle order are documented and tested, including small/null output buffers and failed load preserving the active session
 
 ### CPU
 
@@ -69,7 +69,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 ### Packaging and Consumer
 
 - [x] **PKG-01**: Developer can build a relocatable installable package (library, header, runner, SHA-256 manifest) with no ABI-stability promise
-- [ ] **PKG-02**: An installed-artifact consumer, built from a relocated copy of the package, passes its checks under sanitizers, proving the installed artifact and not just the source tree
+- [x] **PKG-02**: An installed-artifact consumer, built from a relocated copy of the package, passes its checks under sanitizers, proving the installed artifact and not just the source tree
 - [x] **PKG-03**: The API/ABI version, behavior revision, state format, save format, content identity and profile remain distinct identifiers, added only when a real consumer needs them
 
 ### libfuturo Integration (scratch proof)
@@ -168,7 +168,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | COR-05 | Phase 3 | Complete |
 | COR-06 | Phase 2 | Complete |
 | COR-07 | Phase 2 | Complete |
-| COR-08 | Phase 4 | Pending |
+| COR-08 | Phase 4 | Complete |
 | CPU-01 | Phase 2 | Complete |
 | CPU-02 | Phase 2 | Complete |
 | CPU-03 | Phase 2 | Complete |
@@ -184,7 +184,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | RUN-04 | Phase 4 | Pending |
 | RUN-05 | Phase 4 | Pending |
 | PKG-01 | Phase 4 | Complete |
-| PKG-02 | Phase 4 | Pending |
+| PKG-02 | Phase 4 | Complete |
 | PKG-03 | Phase 4 | Complete |
 | LFU-01 | Phase 5 | Pending |
 | LFU-02 | Phase 5 | Pending |

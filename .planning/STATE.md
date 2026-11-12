@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Headless Runner and Installed-Artifact Proof
-current_plan: 3
+current_plan: 4
 status: executing
-stopped_at: Completed 04-02-PLAN.md
-last_updated: "2026-11-12T08:24:38.368Z"
+stopped_at: Completed 04-03-PLAN.md
+last_updated: "2026-11-12T09:09:38.779Z"
 last_activity: 2026-11-12
-last_activity_desc: Plan 04-02 complete; awaiting parent review before plan 04-03
-state_head: 347b20baa69ad7a54db0b1ae21ea02b687b11134
+last_activity_desc: Plan 04-03 complete; awaiting parent review before plan 04-04
+state_head: e91e4be342b10064626031f8dea79c695d5093bf
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 58
-  completed_plans: 50
+  completed_plans: 51
   percent: 43
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
-Current Plan: 3
+Current Plan: 4
 Total Plans in Phase: 10
 Status: Ready to execute
-Last activity: 2026-11-12 — Plan 04-01 complete; continuing with local Phase 4 work
+Last activity: 2026-11-12 — Plan 04-03 complete; awaiting parent review before plan 04-04
 
 Progress: [████░░░░░░] 43%
 
@@ -83,6 +83,7 @@ Progress: [████░░░░░░] 43%
 | Phase 03 P15 | 25min | 2 tasks | 15 files |
 | Phase 04 P01 | 96min | 3 tasks | 9 files |
 | Phase 04 P02 | 62min | 2 tasks | 10 files |
+| Phase 04 P03 | 40min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -154,6 +155,10 @@ Recent decisions affecting current work:
 - [Phase 04]: Reuse package and fixture prerequisites only when the current run receipt, source tree, passing producer rows and required artifacts agree.
 - [Phase 04]: Raw output-file hashes and replay repeatability digests remain distinct and do not establish accuracy or content rights.
 - [Phase 04]: Package-bound xkq-run records complete package, source, fixture, workload, profile and raw-output identities; source-tree consumer output uses a distinct unbound format.
+- [Phase 04]: Sanitizer evidence compiles the existing ASan+UBSan flags into each installed runner and consumer host translation unit, not only the libraries or link.
+- [Phase 04]: Installed S0 API contracts stay in the existing consumer and expose no facade debug symbols.
+- [Phase 04]: Exact CTest inventory comparison preserves duplicate names and rejects missing or skipped cases.
+- [Phase 04]: S0 audio remains a counted-silence model; these checks make no waveform or hardware-accuracy claim.
 
 ### Pending Todos
 
@@ -196,8 +201,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T08:24:38.080Z
-Stopped at: Completed 04-02-PLAN.md
-Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-03-PLAN.md
+Last session: 2026-11-12T09:09:38.501Z
+Stopped at: Completed 04-03-PLAN.md
+Resume file: None
 
-Next actor: Parent orchestrator reviews plan 04-02 and may dispatch plan 04-03. The audio interpretation remains pending; missing WASI build tooling and G5 hosting, new full-run/throughput windows, and hosted execution remain gated. No routine command approval is needed.
+Next actor: Parent orchestrator reviews plan 04-03 and may dispatch plan 04-04. The audio interpretation remains pending; missing WASI build tooling and G5 hosting, new full-run/throughput windows, and hosted execution remain gated. No routine command approval is needed.
