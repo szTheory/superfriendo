@@ -1,0 +1,120 @@
+name: Superfriendo required checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  required:
+    name: Canonical required lane
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin
+      WASMTIME: ${{ runner.temp }}/wasmtime/wasmtime
+      CI_EVIDENCE_DIR: ${{ runner.temp }}/ci-required-evidence
+      CI_ENV_REPORT: ${{ runner.temp }}/ci-required-evidence/environment.tsv
+    steps:
+      - name: Check out full history without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+
+      - name: Install the pinned LLVM 21 bottle
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: |
+          set -eu
+          if ! brew list --versions zstd >/dev/null 2>&1; then
+            echo "ENV: pinned LLVM bottle dependency zstd is absent; refusing extra package acquisition" >&2
+            exit 2
+          fi
+          if brew list --versions llvm@21 >/dev/null 2>&1; then
+            echo "ENV: runner image already contains llvm@21; review its provenance before changing this workflow" >&2
+            exit 2
+          fi
+          if [ "$(/bin/df -Pk "$RUNNER_TEMP" | /usr/bin/awk 'END { print $4 }')" -lt 4194304 ]; then
+            echo "ENV: less than 4 GiB free for the pinned LLVM toolchain" >&2
+            exit 2
+          fi
+          formula_path="$RUNNER_TEMP/llvm@21.rb"
+          /usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1048576 \
+            "https://raw.githubusercontent.com/Homebrew/homebrew-core/dd6e54abecf3241795c49082ca071e041e9dbf47/Formula/l/llvm@21.rb" \
+            --output "$formula_path"
+          /usr/bin/printf '%s  %s\n' '2ba944badd13923d5403ecd413fb9e53513363c748905299ed331557b80b39ff' "$formula_path" \
+            | /usr/bin/shasum -a 256 --check -
+          # This is an anonymous, read-only token for the public bottle, not an owner credential.
+          pull_header=$(/usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1048576 \
+            'https://ghcr.io/token?scope=repository:homebrew/core/llvm/21:pull' \
+            | /usr/bin/python3 -c 'import json,sys; print("Authorization: Bearer " + json.load(sys.stdin)["token"])')
+          [ -n "$pull_header" ]
+          bottle_cache=$(brew --cache --force-bottle "$formula_path")
+          /usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1073741824 \
+            --header "$pull_header" \
+            'https://ghcr.io/v2/homebrew/core/llvm/21/blobs/sha256:63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3' \
+            --output "$bottle_cache"
+          unset pull_header
+          /usr/bin/printf '%s  %s\n' '63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3' "$bottle_cache" \
+            | /usr/bin/shasum -a 256 --check -
+          brew install --force-bottle --formula "$formula_path"
+          installed_kb=$(/usr/bin/du -skL /opt/homebrew/Cellar/llvm@21/21.1.8 | /usr/bin/awk '{ print $1 }')
+          if [ "$installed_kb" -gt 4194304 ]; then
+            echo "ENV: pinned LLVM installation exceeds 4 GiB" >&2
+            exit 2
+          fi
+
+      - name: Install the pinned Wasmtime release
+        timeout-minutes: 2
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/wasmtime-v50.0.1-aarch64-macos.tar.xz"
+          /usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 67108864 \
+            'https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-aarch64-macos.tar.xz' \
+            --output "$archive"
+          /usr/bin/printf '%s  %s\n' '960e5216c7ebd7e9b45e6561d15821b8b801b7d54aee28c7b91921aeb30c65c8' "$archive" \
+            | /usr/bin/shasum -a 256 --check -
+          /bin/mkdir -p "$RUNNER_TEMP/wasmtime"
+          /usr/bin/tar -xJf "$archive" -C "$RUNNER_TEMP/wasmtime" --strip-components=1
+          [ -x "$WASMTIME" ]
+          "$WASMTIME" --version | /usr/bin/grep -Fx 'wasmtime 50.0.1 (c307ec81d 2026-10-29)'
+          installed_kb=$(/usr/bin/du -skL "$RUNNER_TEMP/wasmtime" | /usr/bin/awk '{ print $1 }')
+          if [ "$installed_kb" -gt 131072 ]; then
+            echo "ENV: pinned Wasmtime installation exceeds 128 MiB" >&2
+            exit 2
+          fi
+          printf '%s\n' "$RUNNER_TEMP/wasmtime" >> "$GITHUB_PATH"
+
+      - name: Validate the host toolchain
+        run: /bin/bash scripts/ci-environment.sh --check
+
+      - name: Run the required lane once
+        timeout-minutes: 4
+        run: /bin/bash scripts/check.sh --lane required --require-clean
+
+      - name: Collect required evidence
+        if: always()
+        env:
+          CI_JOB_STATUS: ${{ job.status }}
+        run: /bin/bash checks/ci-workflow.sh --collect-evidence
+
+      - name: Retain required evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ci-required-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-required-evidence
+          if-no-files-found: error
+          retention-days: 7
+          include-hidden-files: false

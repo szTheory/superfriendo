@@ -331,15 +331,30 @@ above, plus SIGTERM mid-run and an all-pass positive case. Its control asserts a
 deliberately wrong expectation. Named residual: mutating a copy of the runner to prove
 the self-test fails is deferred.
 
-## CI forward-compatibility (G5 open)
+## CI proposal (G5 pending)
 
-No CI is configured and the CI host decision (G5) is open. When CI arrives:
+`.github/workflows/required.yml` is a reviewable local proposal; it has not been
+uploaded or run. G5 in `docs/decisions/G5-hosting.md` remains pending. The proposal
+uses one macOS job with no path filter, runs the canonical required command once,
+and does not mark the job optional or skip it. The exact repository, upload payload,
+tool package notices and recurring hosted spend still need an owner decision.
 
-- The one required job runs `scripts/check.sh` with no path filter and no `if:`. A
-  path-filtered workflow leaves a required check Pending, and an `if:`-skipped job
-  reports success, so either would let a check disappear without a failure.
-- CODEOWNERS and required-check configuration wait for G5.
-- Add a job only for a distinct recurring failure class, and read each run's critical path.
+`/bin/bash checks/ci-workflow.sh --selftest` checks local workflow policy, the
+exact command and immutable action pins, and synthetic missing/duplicate/reordered/
+skipped/cancelled evidence cases. It writes only a configuration report under
+ignored `build/check/ci-workflow/`; that report is not hosted evidence.
+`--authority-check` checks actual G5/runtime-window records, while
+`--execute-approved` fails closed before external effects if authority or an
+executor is missing. `--collect-evidence` stages one run's result and identity;
+`--evidence-check --evidence-dir DIR` validates retained evidence against the
+stable required inventory and current source tree.
+
+The job uses host Apple Clang for native C and Mach-O checks, pinned LLVM 21 for
+cross-object checks, and pinned Wasmtime for the WASI replay. A local Linux
+container cannot replace Apple's native checks. Docker remains optional for a
+contributor who prefers container-based WASI SDK setup; normal local development
+uses CMake, host Apple Clang, an explicit `PURITY_LLVM`, and the approved project-
+local WASI SDK.
 
 ## Phase 2 rows
 
