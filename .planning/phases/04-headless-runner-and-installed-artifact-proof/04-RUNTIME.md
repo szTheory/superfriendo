@@ -1,0 +1,113 @@
+# Phase 4 runtime evidence
+
+Recorded 2026-11-12 for the owner-approved local runtime windows. This is a
+measurement record; a throughput pass does not override a required-lane failure.
+
+## Bound candidate and approval
+
+- Commit: `e9b43808e85a71038c49abb638bf42eb7f78be65`
+- Source tree: `ef8fe586d6267e0e1b43b31930fc77908a6b2c2b01979d4b42529693e003fdd8`
+- Package manifest: `e576d86c9cf49b2b94acbb22db32d17a3d95664bfb689284d16e311d03e0d641`
+- Source identity: `21a5a86384f56db6da6632f98007510ed1aa0b598b736ef390b4396f15a5fa2a`
+- Runner: `ff565c47e715191291d2d9c437b0a57c0259b9f82c971a7bdd3da695dcabe20f`
+- Library: `06f429b70d8969fa0683260d617fda1a000fcdf23ae31ca28d6f55bada860cae`
+- Header: `d4870dce854d8577eddb746c7e32f8a44a00cf9e92c2d588c0ff9093a7d51732`
+- Profile: `5271a745e58230037dfea980dfc0ea0dbaa31bebacc0d5b8d48aee969f359522`
+- Content / recording / expectation:
+  `a8f3e9eb6a3a43ad4e0f36f4b9c359509afb3f15a91e4c8cf939e7ab1bb4478a` /
+  `5f5194a32ceb1b723592f69a8415a0671faeffa9950e9c4005a32de005e8d988` /
+  `d5ad0b16cf228a4294b7f810bf355ce1a7cc52838893f68036a96e5ba205c14c`
+- Host/toolchain: macOS 26.6.2, arm64 Mac17,9, 18 CPUs; AppleClang
+  21.0.0.21000101; CMake 4.4.3; maximum four build jobs.
+- Workload: `s0-ntsc-lorom`, seed `0123456789abcdef`, input at master clock
+  47352 on port 0 with state `0a52`, requested end 100000, raw video and audio
+  observed in memory with no output files.
+- Approval: one required-lane run, three throughput samples, zero warmups,
+  60 seconds per sample, 180 seconds total, stop on first failure, no retries,
+  hosted runs zero. Exact reply and consumption receipts are in ignored local
+  evidence under `build/evidence/phase4-runtime-e9b43808e85a/`.
+
+## Required-lane result
+
+The canonical command
+`/bin/bash scripts/check.sh --lane required --require-clean` ran once from the
+bound snapshot. It returned exit 3 after **555.93 seconds**, with **26 of 42
+required rows passing**, 26 controls passing and a failed aggregate budget. It
+exceeded the unchanged loaded target of 240 seconds by 315.93 seconds. `uptime`
+before the run showed load averages 21.27, 23.09 and 18.71 on an 18-CPU host;
+the unchanged 150-second idle / 240-second loaded limits were not adjusted.
+
+The slowest rows were `check-rights` (120s, timed out), `check-ledger` (78s),
+`checker-selftest` (47s), `core-tests` (32s) and `core-purity-mutations` (31s).
+The observed failures were:
+
+- `checker-selftest`: `relocate-reuse-contract` case mismatch.
+- `check-ledger`: planted mutation was not detected (`E_CONTROL_WRONG_REASON`).
+- `check-rights`: row timeout at 120s.
+- `core-purity`, `core-tests`, `core-mutants`, `poison-differential` and
+  `language-record`: mutation/cleanup operations encountered read-only files or
+  mutations were not applied.
+- `facade-imports` and `wasm-core-object`: planted control was not detected;
+  the latter also reported read-only cleanup residue.
+- `check-names`: package paths under `share/xkq` were outside its current
+  installed-path allowlist.
+- `s0-replay`: the wrong-glyph assertion failed (`video.f1.px(3,0)` was 992,
+  expected 31).
+- `claim-check`, `runner-output` and `identity-validate`: dependent evidence was
+  unavailable after producer failures; the runner reported missing frame-tap
+  source artifacts.
+- `perf-throughput`: its required control did not emit the expected failure
+  marker because the runtime self-test failed while trying to edit a read-only
+  copied `tree-hash.sh` helper, and the wrapper treated that failure as success.
+
+The failures and permission messages are retained in
+`build/evidence/phase4-runtime-e9b43808e85a/required.log`. The immutable snapshot
+uses `chmod -R a-w`; scratch copies of its files therefore inherit read-only
+modes where the controls expect to plant mutations. The shared `build/check`
+directory also contained stale read-only WASI replay outputs that obstructed
+cleanup. These are failure causes to correct and review before proposing a new
+candidate; they do not change the observed failed result. The wrong-glyph,
+package-path and 120-second rights-timeout findings also remain open. No second
+required-lane run is authorized by the consumed window.
+
+## Throughput result
+
+Exactly three approved fresh lifecycles ran. Every sample passed the guest
+semantic assertions and reported the same candidate, installed package,
+content, recording, expectation and profile identities. Each advanced 100004
+master clocks (four-clock overshoot), observed one frame, 149 audio samples and
+74 audio chunks. Timing covers create/load/advance/observe/assert/destroy; it
+excludes fixture reads, package verification, file output and final report
+printing.
+
+| Sample | Elapsed ns | Master clocks / host second |
+|--------|------------|-----------------------------|
+| 1 | 6712000 | 14899284 |
+| 2 | 6277000 | 15931814 |
+| 3 | 6028000 | 16589913 |
+
+All samples had these repeatability-observation digests:
+
+- Progress: `ca144a13780d1cbb6012564684b641d4877a739735bc7d3710783867999b9bd1`
+- Raw video: `53d6b099bf85d13db55314b7f762a1d2b0bb5c4ba83b303c3e2856cc907466b8`
+- Raw audio: `6bbfbc0ab7d60c58c46159b42e79d7bae8440696b03d81358621dd6e22cd1ca7`
+
+The host load averages recorded immediately before the samples were 29.71,
+30.00 and 30.32 (five-minute 32.63; fifteen-minute 29.57–29.55). This context
+may affect short host-time measurements; there was no load-based readiness gate
+or retry. Logs and consumption receipts are under the ignored evidence path
+above. The profile remains `candidate-not-qualified`; these rates are not a
+universal performance target or hardware-accuracy evidence.
+
+## Disposition
+
+The runtime todo stays **pending** because the required lane failed both row
+checks and its unchanged aggregate budget. Throughput evidence is separate and
+does not satisfy that gate. Focused Plan 09 fixes address writable scratch
+copies, stale WASI cleanup residue, installed-path expectations and the two S0
+negative assertions; their focused checks pass. They were made after the bound
+run and do not establish a full-lane pass. The `check-rights` timeout still has
+no verified cause or approved limit change. A new full run therefore needs a
+fresh clean candidate, independent review, a focused diagnosis of that timeout
+and a new exact owner-approved window. No production optimization or hosted
+run is authorized by this record.

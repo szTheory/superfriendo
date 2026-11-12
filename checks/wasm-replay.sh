@@ -7,7 +7,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
 MODE=${1---selftest}
-CHECK_OUT=${CHECK_OUT:-build/check/phase04-wasi-replay}
+WASM_REPLAY_OUT=${WASM_REPLAY_OUT:-build/evidence/phase04-wasi-replay}
 ROW_LIMIT=120
 FUEL_LIMIT=1000000000
 GUEST_TIMEOUT=30s
@@ -636,9 +636,9 @@ run_selftest() {
   local native_target wasi_target native_package_hash wasi_package_hash native_run_hash wasi_run_hash
   local control_root
 
-  mkdir -p "$CHECK_OUT" || fail work-directory 2
-  CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || fail work-directory 2
-  WORK=$(mktemp -d "$CHECK_OUT/run.XXXXXX") || fail work-directory 2
+  mkdir -p "$WASM_REPLAY_OUT" || fail work-directory 2
+  WASM_REPLAY_OUT=$(cd "$WASM_REPLAY_OUT" && pwd -P) || fail work-directory 2
+  WORK=$(mktemp -d "$WASM_REPLAY_OUT/run.XXXXXX") || fail work-directory 2
   COMMANDS_LOG="$WORK/commands.log"
   : > "$COMMANDS_LOG" || fail work-directory 2
   mkdir -p "$WORK/evidence" || fail work-directory 2

@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Headless Runner and Installed-Artifact Proof
-current_plan: 8
-status: executing
-stopped_at: Completed 04-07-PLAN.md
-last_updated: "2026-11-12T17:04:16Z"
+current_plan: 10
+status: blocked
+stopped_at: Plan 04-10 Task 1 — repository operations and hosted runtime window unavailable
+last_updated: "2026-11-12T21:50:00Z"
 last_activity: 2026-11-12
-last_activity_desc: Plan 04-07 local CI proposal passed bounded checks; owner approved exact private G5 scope and recurring trigger exposure
+last_activity_desc: Plan 04-09 consumed one required-lane and three throughput windows; the lane failed and throughput passed; Plan 04-10 local handoff is recorded
 state_head: e495f4c
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 58
-  completed_plans: 55
+  completed_plans: 56
   percent: 43
 ---
 
@@ -29,12 +29,12 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
-Current Plan: 8
+Current Plan: 10
 Total Plans in Phase: 10
-Status: Plan 04-07 complete; continue Plan 04-08 local runtime proposal and controls
-Last activity: 2026-11-12 — Owner approved private G5 proposal and recurring trigger exposure; no hosted activity occurred
+Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked at hosted-repository and runtime authority boundaries
+Last activity: 2026-11-12 — One approved required-lane run failed its checks and unchanged budget; the independent three-sample throughput set passed
 
-Checkpoint: Plan 04-07 complete; see 04-07-SUMMARY.md. Continue 04-08-PLAN.md without consuming any runtime window.
+Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
 Progress: [████░░░░░░] 43%
 
@@ -190,7 +190,9 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 - Phase3 facade debug-import ratchet is implemented and independently security-verified. The accountable todo is now closed after independent security and goal verification; its old-miss runtime log is unavailable, while committed pre-fix code and current real-symbol detection remain available.
 - Automated apps/tests run in the background by default. No foreground exception was needed for Phase 2.
 - Phase04 audio interpretation was approved on 2026-11-12: audio remains observer-only, S0 counted silence is unchanged, and machine waveform work remains Phase7. For the SDK, the owner confirmed the corrected license basis and local install on 2026-11-12. Its empty bundled notice inventory is reconciled against pinned source files in `docs/decisions/phase4-second-target.md`; no SDK redistribution is authorized.
-- The 04-06 bounded native/WASI proof passed on the same generated S0 workload. Both targets passed guest assertions and matched progress, raw video, raw audio, descriptors and all three replay digests. Concurrent isolated outputs passed; interrupted staging and resume attempts were refused. Runtime caps were 1B fuel, 30 seconds, 64 MiB memory and 120 seconds overall; the installed WASI runner uses a 1 MiB stack. Exact evidence is `build/check/phase04-wasi-replay/run.cZ8Va0/evidence/evidence.tsv`. This proves one determinism-control case only, not hardware accuracy, performance, the full lane, hosted CI, browser support or release readiness.
+- The 04-06 bounded native/WASI proof historically passed on the same generated S0 workload. Its retained `evidence.tsv` was removed when the canonical output directory was cleaned; only partial input copies remain under `build/evidence/phase04-wasi-replay/run.cZ8Va0/`. No replay rerun is authorized. The recorded result proves one determinism-control case only, not hardware accuracy, performance, the full lane, hosted CI, browser support or release readiness.
+- Plan 04-09 used the one exact approved required-lane window and all three approved throughput samples. The lane failed after 555.93 seconds (26/42 rows; 240-second target exceeded), throughput passed, and neither window may be retried. The runtime todo remains pending.
+- The active relocated-build helper now rejects non-C implementations before build/tool setup. C17 with CMake is the only implementation path; old Cargo/Rust tracer artifacts remain historical evidence and are not used by the emulator build.
 
 
 ## Deferred Items
@@ -203,12 +205,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phases 1-3 complete. Phase 4 plans 01-07 are complete. The pinned SDK and bounded executable target proof are recorded in `docs/decisions/phase4-second-target.md`; the installed artifact ran the same original S0 workload natively and under WASI and matched semantic/raw observations. The archived Phase 3 result remains 319.13s over 240s; no full retry, throughput or hosted window is renewed. The owner approved G5, but repository creation/upload await connector capability and hosted execution still needs the separate runtime window. The confirmed software profile still has no hardware/audio-accuracy claim. Phase 4 and the milestone remain incomplete.
+- Phases 1-3 complete. Phase 4 Plans 01-09 are complete; Plan 10 Task 2 has a concrete consumer handoff and a truthful no-hosted-run CI review, while Task 1 is blocked. The required lane failed its one consumed run at 555.93s and 26/42 rows; three separate throughput samples passed. Focused controls have been repaired but no full-lane retry is authorized. The 04-06 WASI replay is a historical pass with its detailed evidence file missing; no replay rerun is authorized. G5 private scope is approved, but the repository endpoint returned 404, the connector lacks create/full-history-push, and a separate hosted runtime window is still needed. The profile remains unqualified; Phase 4 and the milestone remain incomplete.
 
 ## Session Continuity
 
-Last session: 2026-11-12T17:04:16Z
-Stopped at: Completed 04-07-PLAN.md
-Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-08-PLAN.md
+Last session: 2026-11-12T21:50:00Z
+Stopped at: Plan 04-10 Task 1 — external G5 setup/hosted-run boundary; local handoff is ready
+Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-10-PLAN.md
 
-Next actor: Agent continues `$gsd-autonomous --from 4` at Plan 04-08. G5 scope is approved; repository creation/full-history upload await a GitHub connector with those capabilities. Do not enable Actions or run hosted CI before the separate runtime-window approval. No full required-lane or throughput window is renewed. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-07-SUMMARY.md.
+Next actor: Project owner must provide a GitHub route with repository-creation and full-history-push capability, and separately decide whether to authorize another exact candidate-bound local required-lane window after review and the unresolved 120-second rights-check timeout diagnosis. Hosted execution still needs its own exact one-run window. Do not enable Actions before that decision. No consumed local window renews. Detailed implementation/evidence handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md.

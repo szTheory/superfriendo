@@ -10,8 +10,8 @@
 #   names.symbol     a defined global in the plain library that does not start with _PREFIX_ (or PREFIX_ on
 #                    platforms with no symbol underscore)
 #   names.header     a function, typedef, struct tag or macro in the public header without PREFIX_ / PREFIX__
-#   names.package    a file under CHECK_OUT/prefix-plain outside lib/libPREFIX.a, include/PREFIX/ and
-#                    lib/cmake/PREFIX/, or one of those three missing
+#   names.package    a file under CHECK_OUT/prefix-plain outside the exact runner/vector binaries,
+#                    lib/libPREFIX.a, include/PREFIX/, lib/cmake/PREFIX/ and share/PREFIX/, or required path missing
 #   names.registry   a registry kind missing or duplicated, not five columns, a value that departs from the
 #                    ADR derivation rule, or a platform or working-name token in the registry
 #   names.magic      a committed recording whose line 1 is not recording_magic_line, none committed, or
@@ -229,13 +229,18 @@ PFX=$CHECK_OUT/prefix-plain
 (cd "$PFX" && find . -type f | sed 's|^\./||' | sort) > "$T/pkgfiles"
 while IFS= read -r f; do
   case "$f" in
-    "lib/$LIBNAME"|"include/$P/"*|"lib/cmake/$P/"*) ;;
-    *) add "$f" names.package "installed path is outside lib/$LIBNAME, include/$P/ and lib/cmake/$P/" ;;
+    "bin/$P-run"|"bin/sha256.vectors"|"lib/$LIBNAME"|"include/$P/"*|"lib/cmake/$P/"*|"share/$P/"*) ;;
+    *) add "$f" names.package "installed path is outside bin/$P-run, bin/sha256.vectors, lib/$LIBNAME, include/$P/, lib/cmake/$P/ and share/$P/" ;;
   esac
 done < "$T/pkgfiles"
 grep -q -x "lib/$LIBNAME" "$T/pkgfiles" || add "lib/$LIBNAME" names.package "the installed library is missing"
+grep -q -x "bin/$P-run" "$T/pkgfiles" || add "bin/$P-run" names.package "the installed runner is missing"
+grep -q -x "bin/sha256.vectors" "$T/pkgfiles" || add "bin/sha256.vectors" names.package "the installed vector fixture is missing"
 grep -q "^include/$P/" "$T/pkgfiles" || add "include/$P/" names.package "the installed header directory is missing"
 grep -q "^lib/cmake/$P/" "$T/pkgfiles" || add "lib/cmake/$P/" names.package "the installed CMake package directory is missing"
+grep -q -x "share/$P/package.sha256" "$T/pkgfiles" || add "share/$P/package.sha256" names.package "the package manifest is missing"
+grep -q -x "share/$P/source-identity.tsv" "$T/pkgfiles" || add "share/$P/source-identity.tsv" names.package "the source identity is missing"
+grep -q "^share/$P/profiles/.*[.]profile$" "$T/pkgfiles" || add "share/$P/profiles/" names.package "the installed machine profile is missing"
 
 # ---------------------------------------------------------------- magics (names.magic)
 git -C "$ROOT" ls-files -z -c -o --exclude-standard > "$T/set.z" || { echo "names: git ls-files failed" >&2; exit 2; }
@@ -256,14 +261,27 @@ got=$(head -c 8 "$GEN" | od -An -tx1 | tr -d ' \n')
 
 # ---------------------------------------------------------------- brand leak (names.brand-leak)
 # The working name is assembled from two fragments so this script does not match itself.
+# G5 approved the exact private workflow display title; allow only that presentation line, not other content or paths.
 NAME_A=super NAME_B=friend
 TERM="${NAME_A}${NAME_B}"
+NAME_FIRST=$(printf '%.1s' "$NAME_A" | tr '[:lower:]' '[:upper:]')
+NAME_REST=${NAME_A#?}
+APPROVED_WORKFLOW_TITLE="name: ${NAME_FIRST}${NAME_REST}${NAME_B}o required checks"
 while IFS= read -r f; do
   case "$f" in .planning/*|.claude/*|AGENTS.md|docs/*|README.md) continue ;; esac
   [ -n "$f" ] || continue
   if printf '%s' "$f" | grep -q -i -e "$TERM"; then add "$f" names.brand-leak "the working name appears in the path"; continue; fi
   [ -f "$ROOT/$f" ] || continue
-  if grep -q -I -i -e "$TERM" "$ROOT/$f" 2>/dev/null; then add "$f" names.brand-leak "the working name appears in the file"; fi
+  if [ "$f" = .github/workflows/required.yml ]; then
+    if grep -q -I -i -e "$TERM" "$ROOT/$f" 2>/dev/null && \
+       ! grep -Fqx "$APPROVED_WORKFLOW_TITLE" "$ROOT/$f"; then
+      add "$f" names.brand-leak "the working name appears outside the exact approved private workflow title"
+    elif grep -v -F -x "$APPROVED_WORKFLOW_TITLE" "$ROOT/$f" | grep -q -I -i -e "$TERM"; then
+      add "$f" names.brand-leak "the working name appears outside the exact approved private workflow title"
+    fi
+  elif grep -q -I -i -e "$TERM" "$ROOT/$f" 2>/dev/null; then
+    add "$f" names.brand-leak "the working name appears in the file"
+  fi
 done < "$T/set"
 
 # ---------------------------------------------------------------- ADR (names.adr-missing)

@@ -48,6 +48,7 @@ if [ "$CONTROL" = 1 ]; then
   D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-purity.XXXXXX") || exit 2
   mkdir -p "$D/root/c" "$D/out" || exit 2
   cp -R "$ROOT/c/core" "$D/root/c/core" || exit 2
+  chmod -R u+w "$D/root/c/core" || exit 2
   # A file-scope mutable static that an exported function reads and writes (so it cannot be dropped).
   {
     echo 'static int purity_control_counter;'

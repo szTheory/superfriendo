@@ -20,6 +20,14 @@ case "$1" in
     for arg in "$@"; do case "$arg" in -DXKQ_PREFIX=*) prefix=${arg#*=} ;; esac; done
     mkdir -p "$build"
     : > "$build/CMakeCache.txt"
+    : > "$build/compile_commands.json"
+    for file in "$src"/consumer/replay.c "$src"/consumer/recording.c "$src"/consumer/sha256.c \
+      "$src"/consumer/expect.c "$src"/consumer/tests/contract.c "$src"/replay.c \
+      "$src"/recording.c "$src"/sha256.c "$src"/expect.c "$src"/tests/contract.c; do
+      [ -f "$file" ] || continue
+      printf '{"directory":"%s","command":"clang -fsanitize=address,undefined -fno-sanitize-recover=all -c %s","file":"%s"}\n' \
+        "$src" "$file" "$file" >> "$build/compile_commands.json"
+    done
     if [ -n "$prefix" ]; then printf '%s/lib/libxkq.a\n' "$prefix" > "$build/imported-location.txt"; fi ;;
   --install) mkdir -p "$4" ;;
   --build) ;;
@@ -53,8 +61,29 @@ run_case different-run 'run1 tree1' run2 tree1
 run_case different-tree 'run1 tree1' run1 tree2
 run_case standalone ' ' '' ''
 run_case missing-build 'run1 tree1' run1 tree1
-mkdir -p "$T/other-source/consumer"
+mkdir -p "$T/other-source/consumer/tests"
 : > "$T/other-source/CMakeLists.txt"
 : > "$T/other-source/consumer/CMakeLists.txt"
+: > "$T/other-source/consumer/replay.c"
+: > "$T/other-source/consumer/recording.c"
+: > "$T/other-source/consumer/sha256.c"
+: > "$T/other-source/consumer/expect.c"
+: > "$T/other-source/consumer/tests/contract.c"
 run_case different-source 'run1 tree1' run1 tree1 "$T/other-source"
 run_case poison-probe 'run1 tree1' run1 tree1 "$ROOT" ON
+
+# The retired Rust tracer must never trigger a Cargo/toolchain prompt from the
+# canonical relocated-build helper.
+rust_out="$T/rust-request"
+mkdir -p "$rust_out/fixtures"
+: > "$rust_out/fixtures/diag-l0.bin"
+rust_rc=0
+PATH="$T/bin:$PATH" REUSE_TEST_LOG="$rust_out/cmake.log" CHECK_OUT="$rust_out" \
+  CHECK_BUILD_ID=fixture XKQ_CORE_IMPL=rust /bin/bash "$RELOCATE_TEST_SCRIPT" \
+  > "$rust_out/result" 2>&1 || rust_rc=$?
+[ "$rust_rc" = 2 ] && grep -Fq 'XKQ_CORE_IMPL must be c (C17 with CMake)' "$rust_out/result" && \
+  [ ! -e "$rust_out/cmake.log" ] || {
+    echo 'CASE relocate-reuse.rust-request FAIL did not refuse before tool/build invocation'
+    exit 1
+  }
+echo 'CASE relocate-reuse.rust-request ok'

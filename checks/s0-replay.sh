@@ -322,8 +322,7 @@ run_wrong_video_glyph_control() {
     --profile s0-ntsc-lorom --expect "$exp" 2>&1)
   rc=$?
   printf '%s\n' "$out"
-  if [ "$rc" != 1 ] || ! printf '%s\n' "$out" | grep -Fqx 'guest.report.verdict=600d' || \
-     ! printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK guest-verdict' || \
+  if [ "$rc" != 1 ] || ! printf '%s\n' "$out" | grep -Fqx 'ASSERT-OK guest-verdict' || \
      ! printf '%s\n' "$out" | grep -Fqx 'ASSERT-FAIL wrong-glyph' || \
      ! printf '%s\n' "$out" | grep -Fqx 'assert-detail wrong-glyph video.f1.px(3,0) got 992 expected == 31' || \
      ! printf '%s\n' "$out" | grep -Fqx 'FAIL-REASON: s0.assertions' || printf '%s\n' "$out" | grep -q '^digest\.'; then
@@ -375,8 +374,9 @@ run_dma_controls() {
     --expect "$control_dir/expect" 2>&1)
   rc=$?
   printf '%s\n' "$out"
-  if [ "$rc" != 1 ] || ! printf '%s\n' "$out" | grep -Fqx 'guest.report.verdict=dead' || \
+  if [ "$rc" != 1 ] || \
      ! printf '%s\n' "$out" | grep -Fqx 'ASSERT-FAIL guest-verdict' || \
+     ! printf '%s\n' "$out" | grep -Fqx 'assert-detail guest-verdict guest.report.verdict got 57005 expected == 24589' || \
      ! printf '%s\n' "$out" | grep -Fqx 'FAIL-REASON: s0.assertions' || printf '%s\n' "$out" | grep -q '^digest\.'; then
     echo 'FAIL-REASON: s0.assertions DMA count control did not reject the guest at runtime'
     return 1

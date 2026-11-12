@@ -620,7 +620,7 @@ sample_record_ok() {
 }
 
 plan_check() {
-  local lane_row real_line mutant_count perf_row
+  local lane_row real_line mutant_count perf_row math_row
   lane_row=$(awk -F '\t' '$1 == "03-14" { print $2 ":" $3; n++ } END { if (n != 1) exit 1 }' checks/lane-budget.tsv) || {
     echo 'FAIL-REASON: runtime.budget-row'; return 1;
   }
@@ -630,10 +630,16 @@ plan_check() {
   }
   mutant_count=$(awk -F '\t' 'NF >= 1 && $1 !~ /^#/ && $1 != "id" { n++ } END { print n+0 }' checks/mutants.tsv)
   [ "$mutant_count" = 15 ] || { echo 'FAIL-REASON: runtime.mutant-set-changed'; return 1; }
-  perf_row=$(awk -F '\t' '$1 == "perf-throughput" { n++; print $2 ":" $3 ":" $5 ":" $7 } END { if (n != 1) exit 1 }' checks/inventory.tsv) || {
+  math_row=$(awk -F '\t' '$1 == "throughput-math-selftest" { n++; print $2 ":" $3 ":" $4 ":" $5 ":" $6 ":" $7 } END { if (n != 1) exit 1 }' checks/inventory.tsv) || {
+    echo 'FAIL-REASON: runtime.throughput-math-row'; return 1;
+  }
+  [ "$math_row" = 'required:L0:/bin/bash checks/perf-throughput.sh --selftest-math:60:/bin/bash checks/perf-throughput.sh --control:throughput.runtime-control' ] || {
+    echo 'FAIL-REASON: runtime.throughput-math-row-changed'; return 1;
+  }
+  perf_row=$(awk -F '\t' '$1 == "perf-throughput" { n++; print $2 ":" $3 ":" $4 ":" $5 ":" $6 ":" $7 } END { if (n != 1) exit 1 }' checks/inventory.tsv) || {
     echo 'FAIL-REASON: runtime.throughput-row'; return 1;
   }
-  [ "$perf_row" = 'required:L0:60:throughput.runtime-control' ] || {
+  [ "$perf_row" = 'measured:L0:/bin/bash checks/perf-throughput.sh --run-approved:180:no-control: candidate-bound measurement only; the exact owner-approved three-sample window is required:-' ] || {
     echo 'FAIL-REASON: runtime.throughput-row-changed'; return 1;
   }
   echo 'runtime-plan-check: 319.13s remains over 240s; limits 150/240, 4 jobs, 14 mutants plus none retained'
@@ -1084,6 +1090,9 @@ synthetic_snapshot_control() {
   repo="$temp/source"
   mkdir -p "$repo/scripts/lib" || { rm -rf "$temp"; return 2; }
   cp "$saved_root/scripts/tree-hash.sh" "$repo/scripts/tree-hash.sh" || {
+    rm -rf "$temp"; return 2;
+  }
+  chmod u+w "$repo/scripts/tree-hash.sh" || {
     rm -rf "$temp"; return 2;
   }
   printf '#!/bin/bash\nprintf "snapshot-lane-budget\\n"\n' > "$repo/scripts/lane-budget.sh" || {

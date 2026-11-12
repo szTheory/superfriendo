@@ -6,11 +6,11 @@
 # own init, and any field the core never writes shows up in the outputs. The good recording runs with fills 00,
 # a5 and 5a; all three `digest.*` triples must be identical, else FAIL-REASON: poison.diverged.
 # Production builds still zero the block (D-07); this row is the only user of the probe.
-# The core implementation must carry exactly one `poison-probe-field` marker line (c/core/*.c, and
-# rs/core/src/*.rs once it exists), else FAIL-REASON: poison.marker: that line is the one write of a field that
+# The C core implementation must carry exactly one `poison-probe-field` marker line (c/core/*.c),
+# else FAIL-REASON: poison.marker: that line is the one write of a field that
 # reaches a digested output, so the control can delete it.
-# `--control` copies the source tree (CMakeLists.txt, include, c, consumer, fixtures and rs when present) into a
-# mktemp dir, deletes every marker line from the copied core sources (the field is now uninitialised), builds the
+# `--control` copies the current worktree and Git metadata into a mktemp dir, deletes every marker line from the
+# copied core sources (the field is now uninitialised), derives that mutated tree's build id, and builds the
 # probe variant from that copy (XKQ_SRC_ROOT=COPY, its own mktemp CHECK_OUT), runs fills a5 and 5a and must fail
 # with poison.diverged (the differential sees an uninitialised read, not just a seed change). The control skips the
 # marker-presence check (it deletes the markers itself), so it cannot fail with poison.marker.
@@ -41,18 +41,11 @@ cleanup() { [ -z "$D" ] || rm -rf "$D"; }
 trap cleanup EXIT
 
 if [ "$CONTROL" = 0 ]; then
-  # Exactly one marker per present core implementation.
+  # Exactly one marker in the canonical C core.
   set -- c/core/*.c
-  if [ -f "$1" ]; then
-    N=$(cat "$@" | grep -c "$MARK")
-    [ "$N" = 1 ] || { echo "FAIL-REASON: poison.marker c/core has $N '$MARK' lines, expected exactly 1"; exit 1; }
-  fi
-  set -- rs/core/src/*.rs
-  if [ -f "$1" ]; then
-    N=$(cat "$@" | grep -c "$MARK")
-    [ "$N" = 1 ] || { echo "FAIL-REASON: poison.marker rs/core/src has $N '$MARK' lines, expected exactly 1"; exit 1; }
-  fi
-  [ -f c/core/l0_core.c ] || [ -f rs/core/src/lib.rs ] || { echo "FAIL-REASON: poison.marker no core implementation found"; exit 1; }
+  [ -f "$1" ] || { echo "FAIL-REASON: poison.marker no C core implementation found"; exit 1; }
+  N=$(cat "$@" | grep -c "$MARK")
+  [ "$N" = 1 ] || { echo "FAIL-REASON: poison.marker c/core has $N '$MARK' lines, expected exactly 1"; exit 1; }
   PW="$CHECK_OUT/poison"
   SRC=""
   FILLS="00 a5 5a"
@@ -61,12 +54,16 @@ else
   SRC="$D/src"
   PW="$D/out"
   mkdir -p "$SRC" || exit 2
-  cp CMakeLists.txt "$SRC/" || exit 2
-  for d in include c consumer fixtures rs; do
-    [ -d "$d" ] && { cp -R "$d" "$SRC/$d" || exit 2; }
-  done
+  cp -R "$ROOT/.git" "$SRC/.git" || exit 2
+  git -C "$ROOT" ls-files -z -c -o --exclude-standard > "$D/source-files" || exit 2
+  while IFS= read -r -d '' path; do
+    [ -f "$ROOT/$path" ] || [ -L "$ROOT/$path" ] || continue
+    mkdir -p "$SRC/$(dirname "$path")" || exit 2
+    cp -pP "$ROOT/$path" "$SRC/$path" || exit 2
+  done < "$D/source-files"
+  chmod -R u+w "$SRC" || exit 2
   PLANTED=0
-  for f in "$SRC"/c/core/*.c "$SRC"/rs/core/src/*.rs; do
+  for f in "$SRC"/c/core/*.c; do
     [ -f "$f" ] || continue
     if grep -q "$MARK" "$f"; then
       grep -v "$MARK" "$f" > "$f.new" || { [ -s "$f.new" ] || exit 2; }
@@ -76,13 +73,15 @@ else
     fi
   done
   [ "$PLANTED" != 0 ] || { echo "ENV: no $MARK line found in the copied core sources; nothing to plant" >&2; exit 2; }
+  source_tree_line=$(/bin/bash "$SRC/scripts/tree-hash.sh") || exit 2
+  CHECK_BUILD_ID=$(printf '%s\n' "$source_tree_line" | cut -c1-16)
   FILLS="a5 5a"
 fi
 
 mkdir -p "$PW/fixtures" || exit 2
 cp "$GENFIX" "$PW/fixtures/diag-l0.bin" || exit 2
 if [ -n "$SRC" ]; then
-  env XKQ_POISON_PROBE=ON XKQ_SRC_ROOT="$SRC" CHECK_OUT="$PW" /bin/bash checks/build-relocate.sh > "$PW/build.log" 2>&1
+  env XKQ_POISON_PROBE=ON XKQ_SRC_ROOT="$SRC" CHECK_BUILD_ID="$CHECK_BUILD_ID" CHECK_OUT="$PW" /bin/bash checks/build-relocate.sh > "$PW/build.log" 2>&1
 else
   env XKQ_POISON_PROBE=ON CHECK_OUT="$PW" /bin/bash checks/build-relocate.sh > "$PW/build.log" 2>&1
 fi

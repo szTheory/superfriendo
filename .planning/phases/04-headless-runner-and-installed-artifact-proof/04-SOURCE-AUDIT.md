@@ -161,7 +161,8 @@ New CLI/modes/functions/fields, with producers:
 | ci-environment.sh --check [--report PATH] / --selftest | 07 Task1 | Exact Bash/CMake/Apple Clang/LLVM21/Node/Wasmtime tools, explicit paths and visible missing-tool failure; no implicit install |
 | ci-workflow.sh --selftest / --authority-check / --execute-approved / --evidence-check / --collect-evidence | 07 Task1 | Local fixtures/records; gated external action; retained-evidence-only reads; binds run/event/job/source and exact inventory |
 | xkq-run --measure-throughput | 08 Task1 | Host monotonic observation only; fresh equal deterministic workload |
-| perf-throughput.sh --selftest-math / --run-approved | 08 Task1 | Synthetic math controls separate from exactly approved samples |
+| throughput-math-selftest: perf-throughput.sh --selftest-math / --control | 08 Task1, 09 Task2 | Required synthetic math and approval-refusal controls |
+| perf-throughput: perf-throughput.sh --run-approved | 08 Task1, 09 Task2 | Measured lane only; exact single-use approval gates three equal-workload samples |
 | phase4-runtime.sh --plan / --plan-check / --approval-check / --run-required / --run-throughput | 08 Task1 | Exact unconsumed allowance; content-addressed source/package snapshot; strict 32-field sample and symlink-safe evidence gates; throughput separate from lane runtime |
 | Approval records source/artifacts/workload/profile/host/resources/counts/timeouts/owner_reply/consumed | 05,07,08 | Actual human authority; separate local/target/hosted/throughput scopes |
 | Throughput fields elapsed/work/frames/audio_samples/overshoot/rate/output identity | 08–09 | Equal workload, no implicit threshold or accuracy claim |

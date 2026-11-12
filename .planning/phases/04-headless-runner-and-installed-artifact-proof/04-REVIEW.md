@@ -1,15 +1,27 @@
 ---
 phase: 04-headless-runner-and-installed-artifact-proof
-reviewed: 2026-11-12T20:15:40Z
+reviewed: 2026-11-12T21:51:45Z
 depth: standard
-files_reviewed: 6
+files_reviewed: 18
 files_reviewed_list:
-  - consumer/replay.c
-  - consumer/expect.c
-  - consumer/expect.h
-  - scripts/phase4-runtime.sh
-  - checks/perf-throughput.sh
+  - checks/build-relocate.sh
+  - checks/check-ledger.sh
+  - checks/check-names.sh
+  - checks/ci-workflow.sh
+  - checks/core-mutants.sh
+  - checks/core-purity.sh
+  - checks/core-tests.sh
+  - checks/facade-imports.sh
+  - checks/inventory.ids
   - checks/inventory.tsv
+  - checks/language-record.sh
+  - checks/perf-throughput.sh
+  - checks/poison-differential.sh
+  - checks/s0-replay.sh
+  - checks/wasm-core-object.sh
+  - checks/wasm-replay.sh
+  - scripts/phase4-runtime.sh
+  - tests/checks/relocate-build-reuse.sh
 findings:
   critical: 0
   warning: 0
@@ -21,26 +33,36 @@ status: issues_found
 
 # Phase 04: Code Review Report
 
-**Reviewed:** 2026-11-12T20:15:40Z  
-**Depth:** standard  
-**Files Reviewed:** 6  
+**Reviewed:** 2026-11-12T21:51:45Z
+**Depth:** standard
+**Files Reviewed:** 18
 **Status:** issues_found
 
 ## Summary
 
-Follow-up verification of the latest Plan 08 runtime-window corrections closed the two prior runtime-gate findings. `source_binding_ok` checks the candidate commit and clean worktree through Git before `create_runtime_snapshot` clones the candidate; the snapshot tree helper runs only after that binding check. The throughput emitter's 32 records are enforced by `sample_record_ok`, and the synthetic good fixture contains the matching metric and timing-scope fields. The evidence symlink controls now call `begin_window`, assert refusal before a runtime lock or consumption receipt is created, and verify the outside sentinel remains unchanged. The inventory's `throughput.runtime-control` reason matches `plan_check`'s expected row. The supplied `--approval-check` result passed; I did not rerun it. No real runtime lane, throughput sample, canonical check, or performance measurement was run. The earlier maintainability finding remains.
+The Plan 09 changes were reviewed for checker correctness, mutation-control
+reliability, source identity, package checks, Bash portability and runtime-window
+refusals. No critical or warning findings remain. WR-01 is closed: the relocated
+build helper now rejects every non-C implementation before tool lookup, the
+Cargo setup path is removed, poison-differential only scans the canonical C
+core, and the relocation reuse fixture encodes the early refusal. The prior
+replay-lifecycle maintainability finding remains informational.
 
 ## Info
 
 ### IN-01: Replay lifecycle orchestration is too large to audit as one function
 
-**Classification:** INFO  
-**File:** consumer/replay.c:1517-2097, 2099-2456  
-**Issue:** `run` spans roughly 580 lines and combines machine lifecycle, input scheduling, video/audio validation, output capture, assertion evaluation, and throughput timing. `main` is also several hundred lines and mixes argument parsing, package/input validation, execution, and report publication. This makes cleanup and report-schema changes difficult to verify consistently.  
-**Fix:** Split the replay step/audio/video observers from lifecycle orchestration, and separate CLI parsing and throughput report emission into focused helpers with explicit inputs and cleanup ownership.
+**File:** `consumer/replay.c:1517-2097, 2099-2456`
+**Issue:** `run` spans roughly 580 lines and combines machine lifecycle, input
+scheduling, video/audio validation, output capture, assertion evaluation and
+throughput timing. `main` also combines CLI parsing, package/input validation,
+execution and report publication. This makes cleanup and report-schema changes
+difficult to verify consistently.
+**Fix:** When replay behavior changes next, split the observers and execution
+lifecycle into focused helpers with explicit inputs and cleanup ownership.
 
 ---
 
-_Reviewed: 2026-11-12T20:15:40Z_  
+_Reviewed: 2026-11-12T21:51:45Z_
 _Reviewer: the agent (gsd-code-reviewer)_  
 _Depth: standard_

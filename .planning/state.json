@@ -42,7 +42,7 @@
   "next": {
     "command": "$gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 4 of 7 · 43% · executing"
+      "reason": "Phase 4, Plan 10 · blocked at repository/hosted-run authority and unresolved runtime qualification"
   },
-  "updated_at": "2026-11-12T15:37:00Z"
+  "updated_at": "2026-11-12T21:50:00Z"
 }

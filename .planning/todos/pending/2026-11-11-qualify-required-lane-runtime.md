@@ -36,3 +36,18 @@ Include this follow-up in Phase4 planning and disposition before phase close:
 See the approved decision, Phase3 preapproval runtime record and diagnosed
 session for exact limits, evidence and consumed probes. G4/profile authority is
 independent from this runtime follow-up.
+
+## Phase 4 disposition (2026-11-12)
+
+Status remains **pending**. The one owner-approved candidate run took 555.93s,
+passed 26/42 required rows, and exceeded the unchanged loaded 240s target. The
+run exposed read-only candidate-snapshot copies breaking mutation controls,
+read-only `build/check` cleanup residue, a package-path allowlist mismatch and
+an S0 replay assertion failure. No full-lane retry was authorized or performed.
+The separately approved three throughput samples passed, but throughput does
+not satisfy the wall-time gate.
+
+**Owner:** project owner. **Next action:** if another full-lane qualification is
+wanted, first review a corrected, focused candidate and a new exact one-run
+proposal. A new run needs a new approval; the consumed allowance does not renew
+it. Hosted CI remains a separate unapproved window.

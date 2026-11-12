@@ -38,9 +38,11 @@ browser support or game compatibility.
 
 ## Evidence
 
-The successful run is retained at
-`build/check/phase04-wasi-replay/run.cZ8Va0/`. The compact evidence record is
-`evidence/evidence.tsv`; it binds source commit
+The historical successful run was originally recorded at
+`build/check/phase04-wasi-replay/run.cZ8Va0/`. A later canonical output cleanup
+removed its `evidence/evidence.tsv`; only partial input copies remain at
+`build/evidence/phase04-wasi-replay/run.cZ8Va0/`. The contemporaneous summary
+recorded source commit
 `916906f8f2a8a5c716a81aa97c98db92a5ffbd4b`, source tree SHA-256
 `bd362c742f1a5571de2b92494f2879a9488d49c085a80a86a9f49e026984919c`,
 compiler/runtime identities, workload/profile hashes, commands, exit statuses,

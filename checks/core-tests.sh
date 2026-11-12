@@ -107,6 +107,7 @@ BIN=$CORETESTS_BIN
 
 if [ "$CONTROL" = 1 ]; then
   cp -R tests/core "$D/plant-a" || exit 2
+  chmod -R u+w "$D/plant-a" || exit 2
   printf '%s\n' 'add_executable(xkq-plant core_tests.c ${CMAKE_SOURCE_DIR}/c/core/sys.c)' >> "$D/plant-a/CMakeLists.txt"
   rule_recompiled "$D/plant-a" > "$D/plant-a.out"
   if [ $? -eq 0 ] || ! grep -q 'FAIL-REASON: coretest.core-recompiled' "$D/plant-a.out"; then
@@ -114,6 +115,7 @@ if [ "$CONTROL" = 1 ]; then
     exit 1
   fi
   cp -R tests/core "$D/plant-b" || exit 2
+  chmod -R u+w "$D/plant-b" || exit 2
   printf '%s\n' 'static void plant(xkq_core_sys *s) { (void)xkq_core_bus_read(s, 0u, 1u); }' >> "$D/plant-b/core_tests.c"
   rule_unchecked "$D/plant-b" > "$D/plant-b.out"
   if [ $? -eq 0 ] || ! grep -q 'FAIL-REASON: coretest.unchecked-read' "$D/plant-b.out"; then

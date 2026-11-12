@@ -1,6 +1,6 @@
 # Phase 4 runtime windows
 
-**Status:** proposal prepared; owner runtime approval still required  
+**Status:** approved local windows consumed; required lane failed; throughput completed; hosted execution remains separately gated
 **Decision owner:** project owner  
 **Authority boundary:** local required-lane, emulated-throughput and hosted CI runs are independent windows.
 
@@ -80,15 +80,23 @@ directory so they do not alter the source candidate. Any checkout, snapshot,
 approval, or installed-artifact change invalidates the window. A new candidate
 needs a new exact owner decision.
 
-## Decision options
+## Consumed local-window result (2026-11-12)
 
-- **Approve both recommended local windows:** one canonical required run and
-  exactly three throughput samples on the final identified candidate. The
-  results may still fail their existing checks/targets; no retry follows.
-- **Approve a named subset:** specify the required-lane run, the three throughput
-  samples, or both. Unselected windows remain stopped.
-- **Preserve all stops:** no local or hosted execution; the named owner action
-  remains approval of an exact candidate-bound window.
+The owner approved one required-lane run and exactly three throughput samples
+for commit `e9b43808e85a71038c49abb638bf42eb7f78be65`, source tree
+`ef8fe586d6267e0e1b43b31930fc77908a6b2c2b01979d4b42529693e003fdd8`, and the
+package/workload identities recorded in
+`build/evidence/phase4-runtime-e9b43808e85a/approval.tsv` (ignored local evidence).
+The required lane took 555.93 seconds, passed 26/42 required rows, and failed the
+unchanged loaded 240-second target. The exact command ran once and is not
+authorized for retry. The independent three-sample throughput window completed
+with all sample identities and semantic assertions matching; measured rates and
+host conditions are in `docs/performance.md` and the retained evidence logs.
+
+The consumed result does not qualify the required lane or satisfy the pending
+runtime todo. A changed candidate needs a new exact owner-approved window. The
+separate hosted window remains unapproved (`hosted_runs=0`); no repository upload
+or GitHub Actions run occurred.
 
 An optional one-run hosted window requires its own exact selection, bound to the
 approved workflow and private repository after repository setup becomes

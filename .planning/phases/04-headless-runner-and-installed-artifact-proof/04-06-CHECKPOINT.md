@@ -13,10 +13,11 @@ Updated 2026-11-12 after the bounded native/WASI installed-runner proof passed.
 - The WASI module used the pinned local SDK and Wasmtime 50.0.1 with 1B fuel,
   30 seconds, 64 MiB memory and a 120-second overall cap. Its explicit stack
   reservation is 1 MiB.
-- Exact evidence is under
-  `build/check/phase04-wasi-replay/run.cZ8Va0/evidence/`; the phase summary is
-  `04-06-SUMMARY.md`. Inventory, claim, rights, static-plan, syntax and
-  import-free core-object checks passed.
+- The phase summary records the historical pass. Canonical output cleanup later
+  removed the exact evidence file; partial input copies remain under
+  `build/evidence/phase04-wasi-replay/run.cZ8Va0/`. No replay rerun is authorized.
+  Inventory, claim, rights, static-plan, syntax and import-free core-object
+  checks passed at the time.
 - The local-versus-Docker DX recommendation remains local pinned SDK plus
   ordinary CMake as canonical, with Docker optional if a concrete contributor
   or CI need arises.

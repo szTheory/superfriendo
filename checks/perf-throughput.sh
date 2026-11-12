@@ -1,5 +1,5 @@
 #!/bin/bash
-# checks/perf-throughput.sh - arithmetic controls for the separately gated installed throughput probe.
+# checks/perf-throughput.sh - required arithmetic controls and separately gated installed throughput probe.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -37,18 +37,27 @@ case "${1:-}" in
     if [ "$math_result" != 1 ] || ! printf '%s\n' "$math_output" | grep -Fq \
       'FAIL-REASON: throughput.math-control'; then
       printf '%s\n' "$math_output"
-      exit 0
+      if [ "$math_result" = 0 ]; then exit 0; fi
+      exit 1
     fi
     approval_output=$(/bin/bash scripts/phase4-runtime.sh --approval-check 2>&1)
     approval_result=$?
-    if [ "$approval_result" = 0 ]; then
+    if [ "$approval_result" = 2 ]; then
       printf '%s\n' "$approval_output"
-      echo 'FAIL-REASON: throughput.runtime-control synthetic approval and consumed-window refusals pass'
-      exit 1
+      exit 2
     fi
-    printf '%s\n' "$approval_output"
-    [ "$approval_result" = 2 ] && exit 2
-    exit 0
+    if [ "$approval_result" != 0 ]; then
+      printf '%s\n' "$approval_output"
+      exit "$approval_result"
+    fi
+    case "$approval_output" in
+      *'runtime-approval-check: strict report schema, immutable helper binding, evidence symlink writes, lock ordering, identity drift and consumed-window reuse are refused'*|\
+      *'runtime-approval-check: local record present; exact candidate/resource validation remains fail-closed'*) ;;
+      *) printf '%s\n' "$approval_output"; echo 'FAIL-REASON: throughput.control-completion-missing'; exit 1 ;;
+    esac
+    echo 'throughput-control: arithmetic boundaries and runtime approval refusals pass'
+    echo 'FAIL-REASON: throughput.runtime-control'
+    exit 1
     ;;
   --run-approved)
     [ "$#" = 1 ] || usage

@@ -30,11 +30,12 @@ case "$PROBE" in
 esac
 IMPL=${XKQ_CORE_IMPL:-c}
 case "$IMPL" in
-  c|rust) ;;
-  *) echo "XKQ_CORE_IMPL must be c or rust, got '$IMPL'" >&2; exit 2 ;;
+  c) ;;
+  *) echo "XKQ_CORE_IMPL must be c (C17 with CMake), got '$IMPL'" >&2; exit 2 ;;
 esac
 SRC=${XKQ_SRC_ROOT:-$ROOT}
 [ -f "$SRC/CMakeLists.txt" ] && [ -f "$SRC/consumer/CMakeLists.txt" ] || { echo "ENV: XKQ_SRC_ROOT '$SRC' holds no xkq source tree" >&2; exit 2; }
+SRC=$(cd "$SRC" && pwd -P) || { echo "ENV: XKQ_SRC_ROOT '$SRC' cannot be resolved" >&2; exit 2; }
 
 CONTROL=0
 case "${1:-}" in
@@ -48,12 +49,6 @@ command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xc
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-if [ "$IMPL" = rust ]; then  # pinned toolchain from the one helper (works standalone); cargo output stays under CHECK_OUT, never rs/
-  CARGO_TARGET_DIR="$CHECK_OUT/cargo-target"
-  # shellcheck source=scripts/lib/rust-env.sh
-  . "$ROOT/scripts/lib/rust-env.sh" || exit 2
-  [ -x "$CARGO_HOME/bin/cargo" ] || { echo "ENV: the pinned Rust toolchain is absent; run: /bin/bash scripts/bootstrap-rust.sh" >&2; exit 2; }
-fi
 FIX="$CHECK_OUT/fixtures/diag-l0.bin"
 [ -f "$FIX" ] || { echo "ENV: $FIX is missing; run checks/gen-l0-repro.sh first" >&2; exit 2; }
 

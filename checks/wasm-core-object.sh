@@ -55,6 +55,7 @@ if [ "$CONTROL" = 1 ]; then
     local name=$1 want=$2 rc
     mkdir -p "$D/$name/root/c" "$D/$name/out" || exit 2
     cp -R "$ROOT/c/core" "$D/$name/root/c/core" || exit 2
+    chmod -R u+w "$D/$name/root/c/core" || exit 2
     case "$name" in
       memset)
         echo 'void wasm_plant_fill(unsigned char *p, unsigned long n) { __builtin_memset(p, 0, n); }' > "$D/$name/root/c/core/wasm_plant.c" ;;
