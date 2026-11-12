@@ -229,4 +229,8 @@ control_variant escaping-path path escape_manifest_path
 control_variant duplicate-entry duplicate duplicate_manifest_entry
 control_variant reordered-entry order reorder_manifest_entries
 
+if ! grep -Eq '^package_manifest_sha256=[0-9a-f]{64}$' "$BASELINE_OUT/run.manifest"; then
+  fail 'real installed-runner completion record does not bind the package manifest bytes'
+fi
+
 echo 'package-manifest: complete installed package and bound run evidence passed'
