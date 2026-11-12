@@ -63,8 +63,8 @@ def main():
         assert (root / "download-marker").read_text() == "download\n"
         run(script, "--validate-installed", env)
         (root / "tool-marker").unlink()
-        header = installed / "share/wasi-sysroot/include/wasi/api.h"
-        header.rename(header.with_name("abi.h"))
+        header = installed / "share/wasi-sysroot/include/wasi/version.h"
+        header.rename(header.with_name("renamed-version.h"))
         run(script, "--validate-installed", env, "provenance_tree_mismatch")
         assert not (root / "tool-marker").exists()
         # Rewriting the saved tree manifest cannot make changed contents match
