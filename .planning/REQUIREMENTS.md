@@ -68,9 +68,9 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 
 ### Packaging and Consumer
 
-- [ ] **PKG-01**: Developer can build a relocatable installable package (library, header, runner, SHA-256 manifest) with no ABI-stability promise
+- [x] **PKG-01**: Developer can build a relocatable installable package (library, header, runner, SHA-256 manifest) with no ABI-stability promise
 - [ ] **PKG-02**: An installed-artifact consumer, built from a relocated copy of the package, passes its checks under sanitizers, proving the installed artifact and not just the source tree
-- [ ] **PKG-03**: The API/ABI version, behavior revision, state format, save format, content identity and profile remain distinct identifiers, added only when a real consumer needs them
+- [x] **PKG-03**: The API/ABI version, behavior revision, state format, save format, content identity and profile remain distinct identifiers, added only when a real consumer needs them
 
 ### libfuturo Integration (scratch proof)
 
@@ -183,9 +183,9 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | RUN-03 | Phase 4 | Complete |
 | RUN-04 | Phase 4 | Pending |
 | RUN-05 | Phase 4 | Pending |
-| PKG-01 | Phase 4 | Pending |
+| PKG-01 | Phase 4 | Complete |
 | PKG-02 | Phase 4 | Pending |
-| PKG-03 | Phase 4 | Pending |
+| PKG-03 | Phase 4 | Complete |
 | LFU-01 | Phase 5 | Pending |
 | LFU-02 | Phase 5 | Pending |
 | LFU-03 | Phase 5 | Pending |
