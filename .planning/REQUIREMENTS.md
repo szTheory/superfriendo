@@ -60,9 +60,9 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 
 ### Runner, Replay and Observation
 
-- [ ] **RUN-01**: Developer can run a headless runner on a content file and an input recording, and receive an exit code plus separately observable machine progress, raw video bytes and raw audio samples
+- [x] **RUN-01**: Developer can run a headless runner on a content file and an input recording, and receive an exit code plus separately observable machine progress, raw video bytes and raw audio samples
 - [x] **RUN-02**: A deterministic input recording stores explicit timing as timestamped events from a fresh isolated state, and the profile expands it to per-frame input where the profile requires
-- [ ] **RUN-03**: Replay checks assert semantic guest behavior (register/memory result, diagnostic report or game state) alongside frame and audio digests; digests alone are labelled repeatability observations
+- [x] **RUN-03**: Replay checks assert semantic guest behavior (register/memory result, diagnostic report or game state) alongside frame and audio digests; digests alone are labelled repeatability observations
 - [ ] **RUN-04**: Audio checks assert sample counts and signal properties sufficient to catch silent, missing, truncated or stuck audio
 - [ ] **RUN-05**: Native and a second build target (for example wasm32-wasip1) replay the same recording to identical digests as a determinism control, without any browser claim `[GATE: browser-claim for any browser claim]`
 
@@ -178,9 +178,9 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | MAC-04 | Phase 3 | Complete |
 | MAC-05 | Phase 3 | Complete |
 | MAC-06 | Phase 3 | Complete |
-| RUN-01 | Phase 4 | Pending |
+| RUN-01 | Phase 4 | Complete |
 | RUN-02 | Phase 1 | Complete |
-| RUN-03 | Phase 4 | Pending |
+| RUN-03 | Phase 4 | Complete |
 | RUN-04 | Phase 4 | Pending |
 | RUN-05 | Phase 4 | Pending |
 | PKG-01 | Phase 4 | Pending |

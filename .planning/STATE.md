@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Headless Runner and Installed-Artifact Proof
-current_plan: Not started
+current_plan: 2
 status: executing
-stopped_at: Phase 04 plans verified; starting local runner slice
-last_updated: "2026-11-12T05:44:24.074Z"
+stopped_at: Completed 04-01-PLAN.md
+last_updated: "2026-11-12T07:07:07.161Z"
 last_activity: 2026-11-12
-last_activity_desc: Phase 04 planned and independently reviewed; local implementation next
-state_head: 3bc8ab46e2ac8ae936340f13ac04e811c96abebf
+last_activity_desc: Plan 04-01 complete; continuing with plan 04-02
+state_head: bcbf18cb4206b02a415c956a5d752f4e767a3b96
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 58
-  completed_plans: 48
+  completed_plans: 49
   percent: 43
 ---
 
@@ -28,11 +28,11 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 
 ## Current Position
 
-Phase: 04 (Headless Runner and Installed-Artifact Proof) — READY TO EXECUTE
-Current Plan: Not started
+Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
+Current Plan: 2
 Total Plans in Phase: 10
-Status: Ready to execute
-Last activity: 2026-11-12 — Phase 04 plans independently reviewed; routine local implementation authorized
+Status: In Progress
+Last activity: 2026-11-12 — Plan 04-01 complete; continuing with local Phase 4 work
 
 Progress: [████░░░░░░] 43%
 
@@ -81,6 +81,7 @@ Progress: [████░░░░░░] 43%
 | Phase 03 P13 | 42min | 2 tasks | 6 files |
 | Phase 03 P14 | 86min | 3 tasks | 18 files |
 | Phase 03 P15 | 25min | 2 tasks | 15 files |
+| Phase 04 P01 | 79min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -148,6 +149,9 @@ Recent decisions affecting current work:
 - [Phase 03]: Retain the existing four-job configuration and 150-second idle / 240-second loaded budgets.
 - [Phase 03]: C4 one-per-modeled-field recurrence is a candidate assumption and the provisional 256-clock-multiple constraint is withdrawn.
 - [Phase 03]: Owner confirmed the exact bounded S0 NTSC/LoROM software-model profile on 2026-11-11; profile_scoped_claims remains none and hardware_revision remains model-not-qualified (docs/decisions/G4-first-profile.md).
+- [Phase 04]: Installed xkq-run shares the existing replay parser, expectation parser, SHA helper and xkq facade with xkq-replay.
+- [Phase 04]: Reuse package and fixture prerequisites only when the current run receipt, source tree, passing producer rows and required artifacts agree.
+- [Phase 04]: Raw output-file hashes and replay repeatability digests remain distinct and do not establish accuracy or content rights.
 
 ### Pending Todos
 
@@ -190,7 +194,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T04:28:23.532610Z
-Stopped at: Phase 04 planning complete; next local slice 04-01
-Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-01-PLAN.md
-Next actor: Executor implements 04-01 locally under the resumed autonomous Phase4 authority. Audio interpretation is awaiting the owner's pending choice; tool acquisition, G5 external actions and new full-run/throughput/hosted windows remain gated. No routine command approval is needed.
+Last session: 2026-11-12T07:07:06.882Z
+Stopped at: Completed 04-01-PLAN.md
+Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-02-PLAN.md
+
+Next actor: Parent orchestrator continues with plan 04-02. Audio interpretation is awaiting the owner's pending choice; tool acquisition, G5 external actions and new full-run/throughput/hosted windows remain gated. No routine command approval is needed.

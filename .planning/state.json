@@ -21,7 +21,7 @@
     {
       "number": "4",
       "name": "Headless Runner and Installed-Artifact Proof",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "5",
@@ -44,5 +44,5 @@
     "label": "Advance to the next step",
     "reason": "Phase 4 of 7 · 43% · executing"
   },
-  "updated_at": "2026-11-12T05:44:24.086Z"
+  "updated_at": "2026-11-12T07:07:06.365Z"
 }

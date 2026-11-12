@@ -247,11 +247,11 @@ No additional full-run window, dependency or resource increase is granted.
   - **G5 Repository hosting and visibility for CI** (blocking-human; owner). Needed: where the repository is hosted and its visibility. A private remote is enough for CI and implies no public origin or release; a public repository would also need the license and trademark gates first. When: before FND-05 and FND-06 can complete, by Phase 4 exit. If unresolved, FND-05 and FND-06 stay open and the gap is named. The local canonical command keeps working.
   - Browser claim (blocking-human) stays closed: RUN-05 is a determinism control only.
   - Acquiring the second target's missing linker/WASI sysroot requires the exact G1 tool-acquisition decision. Wasmtime 50.0.1 is installed; its presence does not supply the missing build tools or authorize SDK acquisition.
-**Plans**: 10 plans
+**Plans**: 1/10 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 04-01-PLAN.md — Installed headless runner and transactional raw observations
+- [x] 04-01-PLAN.md — Installed headless runner and transactional raw observations
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 04-02-PLAN.md — Package and run manifests bind actual installed bytes
@@ -375,7 +375,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | 1. Executable Foundations and Language Tracer | 17/17 | Complete    | 2026-11-09 |
 | 2. 65C816 CPU and Bus Contract | 16/16 | Complete    | 2026-11-10 |
 | 3. S0 Vertical Slice | 15/15 | Complete    | 2026-11-11 |
-| 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
+| 4. Headless Runner and Installed-Artifact Proof | 1/10 | In Progress | - |
 | 5. libfuturo Adapter Proof and Milestone Close | 0/TBD | Not started | - |
 | 6. First Playable Scenario | 0/TBD | Not started | - |
 | 7. Audio Subsystem | 0/TBD | Not started | - |
