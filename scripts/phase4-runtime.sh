@@ -883,6 +883,7 @@ synthetic_snapshot_cleanup() {
 synthetic_snapshot_control() {
   local temp repo commit tree tree_status content_hash recording_hash expectation_hash profile_hash
   local manifest_hash identity_hash runner_hash library_hash header_hash capture expected result_rc
+  local helper_capture lane_output SNAPSHOT_HELPER_CAPTURE
   local saved_root saved_evidence saved_lock saved_approval saved_package_root saved_prefix
   local saved_manifest saved_identity saved_library saved_header saved_content saved_recording
   local saved_expectation saved_profile saved_window_source saved_window_approval saved_window_hash saved_window_root lock_root
@@ -907,10 +908,15 @@ synthetic_snapshot_control() {
   saved_window_root=$WINDOW_SNAPSHOT_ROOT
   WINDOW_SNAPSHOT_ROOT=
   repo="$temp/source"
-  mkdir -p "$repo/scripts" || { rm -rf "$temp"; return 2; }
+  mkdir -p "$repo/scripts/lib" || { rm -rf "$temp"; return 2; }
   cp "$saved_root/scripts/tree-hash.sh" "$repo/scripts/tree-hash.sh" || {
     rm -rf "$temp"; return 2;
   }
+  printf '#!/bin/bash\nprintf "snapshot-lane-budget\\n"\n' > "$repo/scripts/lane-budget.sh" || {
+    rm -rf "$temp"; return 2;
+  }
+  printf 'run_row() { printf "snapshot-run-row\\n" > "$SNAPSHOT_HELPER_CAPTURE"; RC=0; TIMEDOUT=0; }\n' \
+    > "$repo/scripts/lib/run-row.sh" || { rm -rf "$temp"; return 2; }
   cat > "$repo/.gitignore" <<'IGNORE_EOF'
 /build/
 IGNORE_EOF
@@ -1005,9 +1011,31 @@ APPROVAL_EOF
   printf 'drifted-source' > "$repo/scripts/source-marker"
   printf 'drifted-content' > "$repo/$CONTENT"
   printf 'drifted-runner' > "$repo/$PREFIX/bin/xkq-run"
+  printf '#!/bin/bash\nprintf "checkout-lane-budget\\n"\n' > "$repo/scripts/lane-budget.sh"
+  printf 'run_row() { printf "checkout-run-row\\n" > "$SNAPSHOT_HELPER_CAPTURE"; RC=0; TIMEDOUT=0; }\n' \
+    > "$repo/scripts/lib/run-row.sh"
   snapshot_bindings_current || {
     synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-original-path-drift'; return 1;
   }
+  snapshot_bindings_current || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-helper-snapshot-binding'; return 1;
+  }
+  helper_capture="$temp/helper-capture.txt"
+  lane_output=$(/bin/bash "$WINDOW_SNAPSHOT_ROOT/scripts/lane-budget.sh") || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-lane-budget-snapshot-execution'; return 1;
+  }
+  SNAPSHOT_HELPER_CAPTURE=$helper_capture
+  snapshot_bindings_current || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-run-row-snapshot-binding'; return 1;
+  }
+  . "$WINDOW_SNAPSHOT_ROOT/scripts/lib/run-row.sh"
+  run_row 1 "$temp/run-row.log" synthetic
+  printf 'snapshot-lane-budget\nsnapshot-run-row\n' > "$temp/helper-expected.txt"
+  printf '%s\n' "$lane_output" > "$temp/helper-actual.txt"
+  cat "$helper_capture" >> "$temp/helper-actual.txt"
+  if ! cmp -s "$temp/helper-expected.txt" "$temp/helper-actual.txt"; then
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-checkout-helper-executed'; return 1
+  fi
   capture="$temp/capture.txt"
   expected="$temp/expected.txt"
   (cd "$WINDOW_SNAPSHOT_ROOT" && /bin/bash scripts/proof.sh "$capture") || {
@@ -1203,7 +1231,14 @@ run_required() {
   rc=$?
   cd "$ROOT" || { finish_window required 1/1 checkout-unavailable; return 2; }
   cat "$out"
-  /bin/bash scripts/lane-budget.sh --plan 03-14 --from-log "$out" --uptime-from "$uptime_file"
+  reason=$(window_bindings_current required 2>&1)
+  identity_rc=$?
+  [ "$identity_rc" = 0 ] || {
+    finish_window required 1/1 helper-pre-execution-refused
+    echo "$reason"
+    return 1
+  }
+  /bin/bash "$WINDOW_SNAPSHOT_ROOT/scripts/lane-budget.sh" --plan 03-14 --from-log "$out" --uptime-from "$uptime_file"
   budget_rc=$?
   reason=$(window_bindings_current required 2>&1)
   identity_rc=$?
@@ -1253,7 +1288,15 @@ run_throughput() {
       finish_window throughput "$sample/3" receipt-failed; return 2;
     }
     start=$SECONDS
-    . "$ROOT/scripts/lib/run-row.sh"
+    reason=$(window_bindings_current throughput 2>&1)
+    identity_rc=$?
+    [ "$identity_rc" = 0 ] || {
+      printf 'throughput\t%s/3\tfailed-pre-execution\t%s\n' "$sample" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
+      finish_window throughput "$sample/3" pre-execution-refused
+      echo "$reason"
+      return 1
+    }
+    . "$WINDOW_SNAPSHOT_ROOT/scripts/lib/run-row.sh"
     MARK=$(absolute_project_path "$EVIDENCE/timeout-mark") || {
       finish_window throughput "$sample/3" setup-failed; return 2;
     }
