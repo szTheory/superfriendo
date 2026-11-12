@@ -42,7 +42,7 @@ Successful runs contain five files:
 
 The tab-separated descriptor columns are defined in the file headers. Video
 descriptors include clock, width, height, stride, format, field and region.
-Audio descriptors include clock, sample rate, channels and sample count.
+Audio descriptors include clock, format, sample rate, channels and sample count.
 Progress rows preserve observation order and their absolute master clocks.
 
 `run.manifest` is published last, after semantic assertions pass, staged files
