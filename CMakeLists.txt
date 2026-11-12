@@ -56,6 +56,31 @@ if(XKQ_SANITIZE)
   set(XKQ_SAN_FLAGS -fsanitize=address,undefined -fno-sanitize-recover=all)
 endif()
 
+# The installed identity record keeps target/flags evidence without leaking host paths. Prefix-map
+# locations affect debug-path normalization but are represented by one stable marker in the flags hash.
+set(XKQ_PACKAGE_COMPILER "${CMAKE_C_COMPILER_ID}-${CMAKE_C_COMPILER_VERSION}")
+set(XKQ_PACKAGE_TARGET "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+set(XKQ_PACKAGE_CMAKE_VERSION "${CMAKE_VERSION}")
+set(XKQ_PACKAGE_BUILD_FLAGS
+  "${CMAKE_C_FLAGS};${XKQ_COMMON_FLAGS};-ffreestanding;-fno-builtin;-nostdinc;-isystem;${XKQ_CLANG_RESOURCE_DIR}/include;-mgeneral-regs-only;${XKQ_SAN_FLAGS};runner:-Wall;-Wextra;-fwrapv")
+string(REGEX REPLACE "-ffile-prefix-map=[^=; ]+=" "-ffile-prefix-map=<path>="
+  XKQ_PACKAGE_BUILD_FLAGS "${XKQ_PACKAGE_BUILD_FLAGS}")
+string(SHA256 XKQ_PACKAGE_FLAGS_SHA256 "${XKQ_PACKAGE_BUILD_FLAGS}")
+set(XKQ_PACKAGE_EXPORT_FRAGMENTS "")
+if(CMAKE_CONFIGURATION_TYPES)
+  foreach(XKQ_PACKAGE_CONFIG IN LISTS CMAKE_CONFIGURATION_TYPES)
+    string(TOLOWER "${XKQ_PACKAGE_CONFIG}" XKQ_PACKAGE_CONFIG_LOWER)
+    list(APPEND XKQ_PACKAGE_EXPORT_FRAGMENTS "xkqConfig-${XKQ_PACKAGE_CONFIG_LOWER}.cmake")
+  endforeach()
+elseif(CMAKE_BUILD_TYPE)
+  string(TOLOWER "${CMAKE_BUILD_TYPE}" XKQ_PACKAGE_CONFIG_LOWER)
+  list(APPEND XKQ_PACKAGE_EXPORT_FRAGMENTS "xkqConfig-${XKQ_PACKAGE_CONFIG_LOWER}.cmake")
+else()
+  list(APPEND XKQ_PACKAGE_EXPORT_FRAGMENTS "xkqConfig-noconfig.cmake")
+endif()
+configure_file(cmake/package-manifest.cmake
+  "${CMAKE_CURRENT_BINARY_DIR}/package-manifest-install.cmake" @ONLY)
+
 # Core: host-free freestanding object (D-32 flags). No sanitizer-free guarantee is claimed
 # for the sanitized variant; purity checks run on the plain build.
 add_library(xkq_core OBJECT c/core/l0_core.c c/core/sys.c)
@@ -76,6 +101,32 @@ if(XKQ_SANITIZE)
   target_link_options(xkq PUBLIC ${XKQ_SAN_FLAGS})
 endif()
 
+# Serialize installs to the same prefix and remove its previous completion record before payload
+# files change. The lock is outside the package, keyed by the install prefix, and held to process exit.
+install(CODE [[
+  if(NOT CMAKE_INSTALL_PREFIX)
+    message(FATAL_ERROR "xkq: install prefix is unknown")
+  endif()
+  set(_xkq_lock_dir "$ENV{TMPDIR}")
+  if(NOT _xkq_lock_dir)
+    set(_xkq_lock_dir "/tmp")
+  endif()
+  string(SHA256 _xkq_prefix_key "${CMAKE_INSTALL_PREFIX}")
+  file(LOCK "${_xkq_lock_dir}/xkq-package-${_xkq_prefix_key}.lock"
+    GUARD PROCESS TIMEOUT 120 RESULT_VARIABLE _xkq_lock_result)
+  if(NOT _xkq_lock_result STREQUAL "0")
+    message(FATAL_ERROR "xkq: could not acquire package install lock: ${_xkq_lock_result}")
+  endif()
+  file(MAKE_DIRECTORY "${CMAKE_INSTALL_PREFIX}/share/xkq")
+  file(REMOVE "${CMAKE_INSTALL_PREFIX}/share/xkq/package.sha256")
+  file(GLOB _xkq_old_stages
+    "${CMAKE_INSTALL_PREFIX}/share/xkq/.source-identity.*.stage"
+    "${CMAKE_INSTALL_PREFIX}/share/xkq/.package.*.stage")
+  if(_xkq_old_stages)
+    file(REMOVE ${_xkq_old_stages})
+  endif()
+]])
+
 install(TARGETS xkq EXPORT xkqTargets ARCHIVE DESTINATION lib)
 add_executable(xkq-run consumer/replay.c consumer/recording.c consumer/sha256.c consumer/expect.c)
 target_include_directories(xkq-run PRIVATE ${CMAKE_SOURCE_DIR}/consumer)
@@ -91,6 +142,7 @@ install(FILES docs/decisions/G4-first-profile.md DESTINATION share/xkq/docs/deci
 # The export file is the package config, so no hand-written config file is needed.
 install(EXPORT xkqTargets NAMESPACE xkq:: FILE xkqConfig.cmake DESTINATION lib/cmake/xkq)
 install(FILES include/xkq/xkq.h DESTINATION include/xkq)
+install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/package-manifest-install.cmake")
 
 if(XKQ_BUILD_TESTS)
   add_subdirectory(tests/core)
