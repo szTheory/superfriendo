@@ -442,6 +442,7 @@ with tarfile.open(archive, "w:gz") as output:
         symlink(root + "/bin/clang", "clang-real")
         symlink(root + "/bin/wasm-ld", "lld")
     regular(root + "/share/wasi-sysroot/include/wasi/api.h", b"synthetic header marker\n")
+    regular(root + "/share/wasi-sysroot/include/wasi/version.h", b"synthetic unreferenced header\n")
     if kind == "path":
         regular(root + "/../../outside", b"escape")
     elif kind == "symlink":
