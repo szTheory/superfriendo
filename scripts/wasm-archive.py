@@ -60,18 +60,11 @@ def safe_link_target(parent, target, root):
         reject("archive_link_escape")
     if not SAFE_NAME.fullmatch(target):
         reject("archive_link_escape")
-    parts = parent.split("/")
-    for component in target.split("/"):
-        if component in ("", "."):
-            continue
-        if component == "..":
-            if len(parts) <= 1:
-                reject("archive_link_escape")
-            parts.pop()
-        else:
-            parts.append(component)
-    if not parts or parts[0] != root:
+    parts = parent.split("/") + target.split("/")
+    if parts[0] != root:
         reject("archive_link_escape")
+    # Preserve parent components until resolve_path has followed intermediate
+    # aliases. Lexically folding a/link/../.. first can conceal a root escape.
     return parts
 
 
@@ -92,6 +85,8 @@ def resolve_path(parts, entries, root, seen=None):
             reject("archive_link_escape")
         name = "/".join(stack)
         entry = entries.get(name)
+        if entry is None:
+            reject("archive_link_missing_target")
         if entry and entry[0] == "L":
             if name in seen:
                 reject("archive_link_cycle")
@@ -101,6 +96,8 @@ def resolve_path(parts, entries, root, seen=None):
             return resolve_path(
                 target_parts + parts[index + 1 :], entries, root, seen | {name}
             )
+        if entry[0] != "D" and index < len(parts) - 1:
+            reject("archive_link_target_type")
     return stack
 
 
