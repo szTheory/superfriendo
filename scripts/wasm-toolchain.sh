@@ -14,6 +14,7 @@ SDK_URL=https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-27/wa
 SDK_SHA256=055c3dc2766772c38e71a05d353e35c322c7b2c6458a36a26a836f9808a550f8
 SDK_BYTES=113649205
 SDK_DISK_CEILING=2147483648
+EMPTY_NOTICE_SHA256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 SDK_RELATIVE=.tools/wasi-sdk-27.0
 SDK_DIR="$ROOT/$SDK_RELATIVE"
 REVIEW_STAGE_RELATIVE=.tools/.wasi-sdk-27.0-review-pending
@@ -156,7 +157,7 @@ helper_result() {
 }
 
 archive_check() {
-  local archive=$1 expected_sha=$2 disk_ceiling=$3 manifest=$4 notices=$5 archive_bytes actual_sha output
+  local archive=$1 expected_sha=$2 disk_ceiling=$3 manifest=$4 notices=$5 archive_bytes actual_sha output allow_empty_notices=0
   reason=""
   [ -f "$archive" ] && [ ! -L "$archive" ] || { reason=archive_missing; return 1; }
   archive_bytes=$(wc -c < "$archive" | tr -d '[:space:]')
@@ -164,21 +165,40 @@ archive_check() {
   [ "$archive_bytes" -le "$SDK_DISK_CEILING" ] || { reason=archive_footprint; return 1; }
   actual_sha=$(shasum -a 256 "$archive" 2>/dev/null | awk '{ print $1 }')
   [ "$actual_sha" = "$expected_sha" ] || { reason=archive_digest; return 1; }
-  output=$(python3 "$ARCHIVE_HELPER" inspect "$archive" "$SDK_ARCHIVE_ROOT" "$disk_ceiling" "$manifest" "$notices" 2>&1) || {
-    echo "$output" >&2
-    helper_result "$output"
-    return 1
-  }
+  if [ "$expected_sha" = "$SDK_SHA256" ] && approval_record_check "$SDK_RECORD"; then
+    allow_empty_notices=1
+  fi
+  if [ "$allow_empty_notices" = 1 ]; then
+    output=$(python3 "$ARCHIVE_HELPER" inspect "$archive" "$SDK_ARCHIVE_ROOT" "$disk_ceiling" "$manifest" "$notices" --allow-empty-notices 2>&1) || {
+      echo "$output" >&2
+      helper_result "$output"
+      return 1
+    }
+  else
+    output=$(python3 "$ARCHIVE_HELPER" inspect "$archive" "$SDK_ARCHIVE_ROOT" "$disk_ceiling" "$manifest" "$notices" 2>&1) || {
+      echo "$output" >&2
+      helper_result "$output"
+      return 1
+    }
+  fi
   printf '%s\n' "$output"
 }
 
 tree_inventory() {
-  local tree=$1 disk_ceiling=$2 manifest=$3 notices=$4 output
-  output=$(python3 "$ARCHIVE_HELPER" inventory "$tree" "$SDK_ARCHIVE_ROOT" "$disk_ceiling" "$manifest" "$notices" 2>&1) || {
-    echo "$output" >&2
-    helper_result "$output"
-    return 1
-  }
+  local tree=$1 disk_ceiling=$2 manifest=$3 notices=$4 output allow_empty_notices=${5:-0}
+  if [ "$allow_empty_notices" = 1 ]; then
+    output=$(python3 "$ARCHIVE_HELPER" inventory "$tree" "$SDK_ARCHIVE_ROOT" "$disk_ceiling" "$manifest" "$notices" --allow-empty-notices 2>&1) || {
+      echo "$output" >&2
+      helper_result "$output"
+      return 1
+    }
+  else
+    output=$(python3 "$ARCHIVE_HELPER" inventory "$tree" "$SDK_ARCHIVE_ROOT" "$disk_ceiling" "$manifest" "$notices" 2>&1) || {
+      echo "$output" >&2
+      helper_result "$output"
+      return 1
+    }
+  fi
   printf '%s\n' "$output"
 }
 
@@ -205,7 +225,7 @@ tool_state() {
 
 sdk_install_validate() {
   local sdk_path=$1 record=$2 provenance manifest archive record_hash archive_bytes archive_hash
-  local tree_output manifest_hash notice_hash notice_entries compiler_path linker_path
+  local tree_output manifest_hash notice_hash notice_entries compiler_path linker_path allow_empty_notices=0
   provenance="$sdk_path/.xkq-install-provenance"
   manifest="$sdk_path/.xkq-sdk-manifest.tsv"
   archive="$sdk_path/.xkq-sdk-archive.tar.gz"
@@ -232,10 +252,21 @@ sdk_install_validate() {
   [ "$archive_bytes" = "$SDK_BYTES" ] || { reason=provenance_archive_size; return 1; }
   archive_hash=$(shasum -a 256 "$archive" | awk '{ print $1 }')
   [ "$archive_hash" = "$SDK_SHA256" ] || { reason=provenance_archive_digest; return 1; }
-  tree_output=$(python3 "$ARCHIVE_HELPER" verify-bundle "$sdk_path" "$SDK_ARCHIVE_ROOT" "$SDK_DISK_CEILING" "$manifest" "$archive" 2>&1) || {
-    helper_result "$tree_output"
-    return 1
-  }
+  if [ "$(sed -n 's/^archive_notice_review_inventory_entries=//p' "$record")" = 0 ]; then
+    notice_receipt_check "$record" "$SDK_SHA256" "$EMPTY_NOTICE_SHA256" 0 || return 1
+    allow_empty_notices=1
+  fi
+  if [ "$allow_empty_notices" = 1 ]; then
+    tree_output=$(python3 "$ARCHIVE_HELPER" verify-bundle "$sdk_path" "$SDK_ARCHIVE_ROOT" "$SDK_DISK_CEILING" "$manifest" "$archive" --allow-empty-notices 2>&1) || {
+      helper_result "$tree_output"
+      return 1
+    }
+  else
+    tree_output=$(python3 "$ARCHIVE_HELPER" verify-bundle "$sdk_path" "$SDK_ARCHIVE_ROOT" "$SDK_DISK_CEILING" "$manifest" "$archive" 2>&1) || {
+      helper_result "$tree_output"
+      return 1
+    }
+  fi
   manifest_hash=$(printf '%s\n' "$tree_output" | sed -n 's/^MANIFEST_SHA256=//p')
   notice_hash=$(printf '%s\n' "$tree_output" | sed -n 's/^NOTICE_INVENTORY_SHA256=//p')
   notice_entries=$(printf '%s\n' "$tree_output" | sed -n 's/^NOTICE_INVENTORY_ENTRIES=//p')
@@ -289,10 +320,11 @@ sdk_tools_preflight() {
     return 1
   }
   tool_state wasi-clang "$compiler_path" || return 1
-  tool_state wasi-wasm-ld "$linker_path" || return 1
+  # Invoke the approved alias so LLD selects the WebAssembly driver by argv[0].
+  tool_state wasi-wasm-ld "$sdk_path/bin/wasm-ld" || return 1
   echo "PRESENT wasi-sysroot $sdk_path/share/wasi-sysroot"
   echo "VERSION wasi-clang=$("$compiler_path" --version 2>/dev/null | sed -n '1p')"
-  echo "VERSION wasi-ld=$("$linker_path" --version 2>/dev/null | sed -n '1p')"
+  echo "VERSION wasi-ld=$("$sdk_path/bin/wasm-ld" --version 2>/dev/null | sed -n '1p')"
 }
 
 sdk_preflight() {
@@ -428,8 +460,9 @@ with tarfile.open(archive, "w:gz") as output:
     if kind != "missing-notice":
         regular(root + "/LICENSE", b"synthetic original fixture notice\n")
     tool = b'#!/bin/sh\nif [ -n "${XKQ_SYNTHETIC_MARKER:-}" ]; then touch "$XKQ_SYNTHETIC_MARKER"; fi\necho synthetic-original-tool\n'
+    linker = b'#!/bin/sh\nif [ -n "${XKQ_SYNTHETIC_MARKER:-}" ]; then touch "$XKQ_SYNTHETIC_MARKER"; fi\ncase "$(basename "$0")" in lld) echo "lld is a generic driver" >&2; exit 1 ;; wasm-ld) echo synthetic-wasm-ld ;; *) echo unexpected-linker-alias >&2; exit 2 ;; esac\n'
     regular(root + "/bin/clang-real", tool, 0o755)
-    regular(root + "/bin/lld", tool, 0o755)
+    regular(root + "/bin/lld", linker, 0o755)
     if kind == "clean":
         directory(root + "/a")
         symlink(root + "/a/link", "..")
@@ -585,6 +618,20 @@ selftest_plan() {
       missing-notice) expect_archive_refusal notice archive_notice "$archive" "$digest" "$SDK_DISK_CEILING" "$scratch/$kind" || return 1 ;;
     esac
   done
+  archive="$scratch/missing-notice.tar.gz"
+  digest=$(shasum -a 256 "$archive" | awk '{ print $1 }')
+  if output=$(python3 "$ARCHIVE_HELPER" inspect "$archive" "$SDK_ARCHIVE_ROOT" "$SDK_DISK_CEILING" \
+      "$scratch/empty-notice.manifest.tsv" "$scratch/empty-notice.notices.tsv" --allow-empty-notices 2>&1); then
+    case "$output" in *"NOTICE_INVENTORY_ENTRIES=0"*)
+      echo "CONTROL empty-notices requires explicit pin-bound opt-in (synthetic digest=$digest)" ;;
+      *) echo "CONTROL empty-notices missing zero-entry receipt"; return 1 ;;
+    esac
+  else
+    echo "CONTROL empty-notices explicit inspection failed: $output"
+    return 1
+  fi
+  expect_archive_refusal unapproved-empty-notices archive_notice "$archive" "$digest" "$SDK_DISK_CEILING" "$scratch/unapproved-empty" || return 1
+
   archive="$scratch/large.tar.gz"
   write_synthetic_archive "$archive" large || { fail selftest_archive; return 1; }
   digest=$(shasum -a 256 "$archive" | awk '{ print $1 }')
@@ -718,20 +765,24 @@ install_approved() (
     curl --disable --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
       --tlsv1.2 --connect-timeout 30 --max-time 600 --max-filesize "$SDK_BYTES" \
       --output "$archive" "$SDK_URL" || { fail download; return 1; }
-    archive_bytes=$(wc -c < "$archive" | tr -d '[:space:]')
-    [ "$archive_bytes" = "$SDK_BYTES" ] || { fail archive_size; return 1; }
-    archive_check "$archive" "$SDK_SHA256" "$SDK_DISK_CEILING" \
-      "$scratch/archive.manifest.tsv" "$scratch/archive.notices.tsv" || { fail "$reason"; return 1; }
-    mkdir "$extract_dir" || { fail extraction_create; return 1; }
-    tar -xzf "$archive" --no-same-owner --no-same-permissions -C "$extract_dir" || { fail archive_extract; return 1; }
   fi
   [ -f "$archive" ] && [ ! -L "$archive" ] || { fail archive_missing; return 1; }
   archive_bytes=$(wc -c < "$archive" | tr -d '[:space:]')
   [ "$archive_bytes" = "$SDK_BYTES" ] || { fail archive_size; return 1; }
   actual_sha=$(shasum -a 256 "$archive" | awk '{ print $1 }')
   [ "$actual_sha" = "$SDK_SHA256" ] || { fail archive_digest; return 1; }
+  archive_check "$archive" "$SDK_SHA256" "$SDK_DISK_CEILING" \
+    "$scratch/archive.manifest.tsv" "$scratch/archive.notices.tsv" || { fail "$reason"; return 1; }
+  if [ ! -e "$extract_dir" ] && [ ! -L "$extract_dir" ]; then
+    mkdir "$extract_dir" || { fail extraction_create; return 1; }
+    tar -xzf "$archive" --no-same-owner --no-same-permissions -C "$extract_dir" || { fail archive_extract; return 1; }
+  elif [ -L "$extract_dir" ] || [ ! -d "$extract_dir" ]; then
+    fail staging_extract_unsafe; return 1
+  elif [ ! -d "$sdk_root" ] || [ -L "$sdk_root" ]; then
+    fail staging_extract_incomplete; return 1
+  fi
   tree_output=$(tree_inventory "$sdk_root" "$SDK_DISK_CEILING" \
-    "$scratch/current.manifest.tsv" "$scratch/current.notices.tsv") || { fail "$reason"; return 1; }
+    "$scratch/current.manifest.tsv" "$scratch/current.notices.tsv" 1) || { fail "$reason"; return 1; }
   cmp -s "$scratch/archive.manifest.tsv" "$scratch/current.manifest.tsv" && \
     cmp -s "$scratch/archive.notices.tsv" "$scratch/current.notices.tsv" || { fail staging_changed; return 1; }
   manifest_hash=$(printf '%s\n' "$tree_output" | sed -n 's/^MANIFEST_SHA256=//p')
