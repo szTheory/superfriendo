@@ -431,6 +431,9 @@ with tarfile.open(archive, "w:gz") as output:
     regular(root + "/bin/clang-real", tool, 0o755)
     regular(root + "/bin/lld", tool, 0o755)
     if kind == "clean":
+        directory(root + "/a")
+        symlink(root + "/a/link", "..")
+        symlink(root + "/bin/header-alias", "../a/link/share/wasi-sysroot/../wasi-sysroot/include/wasi/api.h")
         symlink(root + "/bin/clang", "clang-chain")
         symlink(root + "/bin/clang-chain", "clang-real")
         symlink(root + "/bin/wasm-ld", "lld-chain")
