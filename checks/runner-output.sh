@@ -241,32 +241,71 @@ printf '%s\n' "$run_out" | grep -q '^ASSERT-FAIL ' && fail 'an installed runner 
 VIDEO_BYTES=$(wc -c < "$OUT/video.raw" | tr -d '[:space:]')
 AUDIO_BYTES=$(wc -c < "$OUT/audio.s16le" | tr -d '[:space:]')
 PROGRESS_ROWS=$(awk 'NR > 1 { n++ } END { print n + 0 }' "$OUT/progress.tsv")
-STREAM_ROWS=$(awk -F '\t' 'NR > 1 { if ($1 == "progress") p++; else if ($1 == "video") v++; else if ($1 == "audio") a++; else bad++ }
-  END { printf "%d %d %d %d\n", p + 0, v + 0, a + 0, bad + 0 }' "$OUT/streams.tsv")
+AUDIO_FORMAT=$(awk '$1 == "#define" && $2 == "XKQ_AUDIO_FORMAT_S16LE_STEREO" { value = $3; n++ }
+  END { if (n != 1) exit 1; print value }' include/xkq/xkq.h) || fail 'public S16LE stereo format constant is missing or duplicated'
+STREAM_ROWS=$(awk -F '\t' -v expected_audio_format="$AUDIO_FORMAT" '
+  NR == 1 {
+    expected = "stream\tindex\toffset\tbytes\tmaster_clock\twidth\theight\tstride\tformat\tfield\tregion\trate\tchannels\tsamples\tprogress_frames\tevents_applied\tlatch_xor\tscratch_lo\tscratch_hi\taudio_samples_total\ttime_consumed"
+    header_nf = NF
+    for (i = 1; i <= NF; i++) column[$i] = i
+    if ($0 != expected || NF != 21 || column["format"] != 9 || column["rate"] != 12 ||
+        column["channels"] != 13 || column["samples"] != 14 || column["time_consumed"] != 21) schema_bad = 1
+    next
+  }
+  {
+    if (NF != header_nf) { schema_bad = 1; width_mismatches++ }
+    if (NF > max_row_nf) max_row_nf = NF
+    stream = $(column["stream"])
+    if (stream == "progress") p++
+    else if (stream == "video") v++
+    else if (stream == "audio") {
+      a++
+      if ($(column["format"]) != expected_audio_format || $(column["rate"]) != 32000 ||
+          $(column["channels"]) != 2 || $(column["samples"]) <= 0) schema_bad = 1
+    } else bad++
+  }
+  END { printf "%d %d %d %d %d %d %d %d\n", p + 0, v + 0, a + 0, bad + 0,
+       header_nf + 0, max_row_nf + 0, width_mismatches + 0, schema_bad + 0 }
+' "$OUT/streams.tsv")
 [ "$VIDEO_BYTES" = 114688 ] || fail "raw video geometry is not 256x224x2 bytes: $VIDEO_BYTES"
 [ "$AUDIO_BYTES" = 596 ] || fail "raw counted-silence sample count is not 149 S16LE stereo frames: $AUDIO_BYTES"
 [ "$PROGRESS_ROWS" = 74 ] || fail "progress.tsv does not contain the 74 ordered advance observations: $PROGRESS_ROWS"
-[ "$STREAM_ROWS" = '74 1 74 0' ] || fail "streams.tsv descriptor row counts differ: $STREAM_ROWS"
+[ "$STREAM_ROWS" = '74 1 74 0 21 21 0 0' ] || fail "streams.tsv header, row widths, or descriptor row counts differ: $STREAM_ROWS"
 awk -F '\t' 'NR == 2 { if ($1 != 0 || $2 != 1400 || $3 != 0 || $4 != 0 || $8 != 2 || $9 != 1400) exit 1 }
   NR == 75 { if ($1 != 73 || $2 != 100004 || $3 != 1 || $4 != 1 || $8 != 149 || $9 != 1188) exit 1 }
   END { if (NR != 75) exit 1 }' "$OUT/progress.tsv" || fail 'progress.tsv first or final ordered machine-progress observation differs'
-awk -F '\t' '$1 == "video" { if ($2 != 0 || $3 != 0 || $4 != 114688 || $5 != 98816 ||
-  $6 != 256 || $7 != 224 || $8 != 512 || $9 != 1 || $10 != 0 || $11 != 1 || $21 != 98801) exit 1; n++ }
-  $1 == "audio" { samples += $15; if ($12 != 32000 || $13 != 2 || $14 != 1 || $15 <= 0) exit 1 }
-  END { if (n != 1 || samples != 149) exit 1 }' "$OUT/streams.tsv" || \
+awk -F '\t' -v expected_audio_format="$AUDIO_FORMAT" '
+  NR == 1 { for (i = 1; i <= NF; i++) column[$i] = i; next }
+  $(column["stream"]) == "video" {
+    if ($(column["index"]) != 0 || $(column["offset"]) != 0 || $(column["bytes"]) != 114688 ||
+        $(column["master_clock"]) != 98816 || $(column["width"]) != 256 || $(column["height"]) != 224 ||
+        $(column["stride"]) != 512 || $(column["format"]) != 1 || $(column["field"]) != 0 ||
+        $(column["region"]) != 1 || $(column["time_consumed"]) != 98801) exit 1
+    n++
+  }
+  $(column["stream"]) == "audio" {
+    samples += $(column["samples"])
+    if ($(column["format"]) != expected_audio_format || $(column["rate"]) != 32000 ||
+        $(column["channels"]) != 2 || $(column["samples"]) <= 0) exit 1
+  }
+  END { if (n != 1 || samples != 149) exit 1 }
+' "$OUT/streams.tsv" || \
   fail 'streams.tsv public video/audio descriptors differ from the hand-derived S0 expectations'
 awk -F '\t' '
   BEGIN { progress_offset = 107 }
-  $1 == "progress" {
-    if ($2 != progress_index || $3 != progress_offset || $4 <= 0) exit 1
-    if (progress_index == 0 && ($3 != 107 || $4 != 69)) exit 1
-    if (progress_index == 73 && ($3 != 5366 || $4 != 74)) exit 1
-    progress_offset += $4
+  NR == 1 { for (i = 1; i <= NF; i++) column[$i] = i; next }
+  $(column["stream"]) == "progress" {
+    row_index = $(column["index"]); offset = $(column["offset"]); bytes = $(column["bytes"])
+    if (row_index != progress_index || offset != progress_offset || bytes <= 0) exit 1
+    if (progress_index == 0 && (offset != 107 || bytes != 69)) exit 1
+    if (progress_index == 73 && (offset != 5366 || bytes != 74)) exit 1
+    progress_offset += bytes
     progress_index++
   }
-  $1 == "audio" {
-    if ($2 != audio_index || $3 != audio_offset || $4 != $15 * 4) exit 1
-    audio_offset += $4
+  $(column["stream"]) == "audio" {
+    row_index = $(column["index"]); offset = $(column["offset"]); bytes = $(column["bytes"])
+    if (row_index != audio_index || offset != audio_offset || bytes != $(column["samples"]) * 4) exit 1
+    audio_offset += bytes
     audio_index++
   }
   END { if (progress_index != 74 || progress_offset != 5440 || audio_index != 74 || audio_offset != 596) exit 1 }
