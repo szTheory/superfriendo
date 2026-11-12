@@ -138,6 +138,14 @@ target_link_libraries(xkq-run PRIVATE xkq)
 target_compile_definitions(xkq-run PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}")
 target_compile_options(xkq-run PRIVATE ${XKQ_SAN_FLAGS} -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+# Keep the installed runner path identical for native and WASI packages. Wasmtime
+# identifies a module by its bytes, so the extensionless installed name is valid.
+if(XKQ_TARGET_WASI)
+  set_target_properties(xkq-run PROPERTIES SUFFIX "")
+  # Package validation keeps PATH_MAX-sized path buffers through bounded directory recursion.
+  # Give that validation a predictable stack while Wasmtime caps total guest memory separately.
+  target_link_options(xkq-run PRIVATE -Wl,-z,stack-size=1048576)
+endif()
 configure_file(${CMAKE_SOURCE_DIR}/fixtures/sha256.vectors ${CMAKE_BINARY_DIR}/sha256.vectors COPYONLY)
 install(TARGETS xkq-run RUNTIME DESTINATION bin)
 install(FILES ${CMAKE_BINARY_DIR}/sha256.vectors DESTINATION bin)

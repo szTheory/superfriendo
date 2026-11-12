@@ -1,59 +1,809 @@
 #!/bin/bash
-# Static second-target preparation checker. This mode never builds or runs a target.
+# checks/wasm-replay.sh - one bounded installed native/WASI S0 replay proof.
 set -u
+set -o pipefail
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
+MODE=${1---selftest}
+CHECK_OUT=${CHECK_OUT:-build/check/phase04-wasi-replay}
+ROW_LIMIT=120
+FUEL_LIMIT=1000000000
+GUEST_TIMEOUT=30s
+MEMORY_LIMIT=67108864
+CMAKE_BUILD_PARALLEL_LEVEL=4
+export CMAKE_BUILD_PARALLEL_LEVEL
+
 fail() {
   reason=$1
+  status=${2-1}
   echo "FAIL-REASON: wasm.$reason" >&2
-  exit 1
+  exit "$status"
+}
+usage() {
+  echo 'usage: checks/wasm-replay.sh [--plan-check|--selftest|--control]' >&2
+  exit 2
+}
+sha256_of() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    return 2
+  fi
+}
+manifest_value() {
+  awk -F= -v key="$2" '
+    $1 == key { count++; value = substr($0, index($0, "=") + 1) }
+    END { if (count != 1) exit 1; print value }
+  ' "$1"
+}
+identity_value() {
+  manifest_value "$1" "$2"
+}
+recording_value() {
+  awk -F= -v key="$2" '
+    $1 == key { count++; value = substr($0, index($0, "=") + 1) }
+    END { if (count != 1) exit 1; print value }
+  ' "$1"
+}
+render_command() {
+  local label=$1
+  shift
+  {
+    printf '%s' "$label"
+    for arg in "$@"; do printf ' %q' "$arg"; done
+    printf '\n'
+  } >> "$COMMANDS_LOG"
+}
+remaining_seconds() {
+  local remaining=$((ROW_LIMIT - SECONDS))
+  [ "$remaining" -gt 0 ] || fail row-timeout
+  printf '%s\n' "$remaining"
+}
+run_bounded() {
+  local limit=$1 log=$2
+  shift 2
+  python3 - "$limit" "$log" "$@" <<'PY'
+import os
+import signal
+import subprocess
+import sys
+
+limit = float(sys.argv[1])
+log_path = sys.argv[2]
+command = sys.argv[3:]
+try:
+    with open(log_path, "wb") as log:
+        try:
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+        except OSError as error:
+            log.write(("runner could not start command: %s\n" % error).encode())
+            sys.exit(127)
+        try:
+            result = process.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait()
+            log.write(b"FAIL-REASON: wasm.command-timeout\n")
+            sys.exit(124)
+        sys.exit(result if result >= 0 else 128 - result)
+except OSError as error:
+    sys.stderr.write("runner log error: %s\n" % error)
+    sys.exit(125)
+PY
+}
+run_pair_bounded() {
+  local limit=$1 log_a=$2 log_b=$3
+  shift 3
+  python3 - "$limit" "$log_a" "$log_b" "$@" <<'PY'
+import os
+import signal
+import subprocess
+import sys
+import time
+
+args = sys.argv[4:]
+try:
+    split = args.index("--xkq-second-command")
+except ValueError:
+    sys.stderr.write("missing second command separator\n")
+    sys.exit(2)
+commands = (args[:split], args[split + 1:])
+if not commands[0] or not commands[1]:
+    sys.stderr.write("empty isolated command\n")
+    sys.exit(2)
+logs = []
+processes = []
+timed_out = False
+try:
+    for path, command in zip(sys.argv[2:4], commands):
+        log = open(path, "wb")
+        logs.append(log)
+        processes.append(subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
+                                          start_new_session=True))
+    deadline = time.monotonic() + float(sys.argv[1])
+    while any(process.poll() is None for process in processes):
+        if time.monotonic() >= deadline:
+            timed_out = True
+            for process in processes:
+                if process.poll() is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+            for process in processes:
+                try:
+                    process.wait(timeout=1.0)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait()
+            break
+        time.sleep(0.01)
+except OSError as error:
+    sys.stderr.write("isolated command could not start: %s\n" % error)
+    for process in processes:
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+    sys.exit(125)
+finally:
+    for log in logs:
+        log.close()
+codes = [process.returncode if process.returncode is not None else 125 for process in processes]
+codes = [code if code >= 0 else 128 - code for code in codes]
+print("%s %s" % (codes[0], codes[1]) if len(codes) == 2 else "125 125")
+if timed_out:
+    sys.exit(124)
+sys.exit(0 if codes == [0, 0] else 1)
+PY
+}
+run_step() {
+  local label=$1 log=$2 status limit
+  shift 2
+  limit=$(remaining_seconds) || return 1
+  render_command "$label" "$@"
+  run_bounded "$limit" "$log" "$@"
+  status=$?
+  printf 'STATUS %s %s\n' "$label" "$status" >> "$COMMANDS_LOG"
+  if [ "$status" -ne 0 ]; then
+    tail -n 30 "$log" >&2
+    if [ "$status" -eq 124 ]; then fail command-timeout "$status"; fi
+    fail "$label" "$status"
+  fi
+  return 0
+}
+valid_hex() {
+  case "$1" in
+    ''|*[!0-9a-f]*) return 1 ;;
+  esac
+  [ "${#1}" -eq 64 ]
+}
+module_preflight() {
+  local module=$1 magic
+  [ -f "$module" ] && [ ! -L "$module" ] || fail module-missing
+  magic=$(od -An -N4 -tx1 "$module" | tr -d '[:space:]') || fail module-invalid
+  [ "$magic" = 0061736d ] || fail module-invalid
+}
+runtime_preflight() {
+  local runtime=$1 version
+  [ -x "$runtime" ] && [ -f "$runtime" ] || fail runtime-missing
+  version=$("$runtime" --version 2>&1) || fail runtime-version
+  printf '%s\n' "$version" | grep -Fqx 'wasmtime 50.0.1 (c307ec81d 2026-10-29)' || fail runtime-version
+}
+assert_rejected() {
+  local expected=$1 output status
+  shift
+  output=$("$@" 2>&1)
+  status=$?
+  [ "$status" -eq 1 ] || fail "control-$expected-exit"
+  printf '%s\n' "$output" | grep -Fq "FAIL-REASON: $expected" || fail "control-$expected-reason"
+  echo "CONTROL $expected rejected"
+}
+assert_resume_refused() {
+  local output reason
+  output=$("$@" 2>&1)
+  reason=$?
+  [ "$reason" -eq 2 ] || fail resume-refusal-exit
+  printf '%s\n' "$output" | grep -Fq 'usage: checks/wasm-replay.sh' || fail resume-refusal-reason
+  echo 'CONTROL wasm.resume-refused incomplete run directories are never resumed'
+}
+set_manifest_value() {
+  local file=$1 key=$2 value=$3
+  awk -F= -v key="$key" -v value="$value" '
+    NR == 1 { print; next }
+    $1 == key { print key "=" value; changed++; next }
+    { print }
+    END { if (changed != 1) exit 1 }
+  ' "$file" > "$file.tmp" || return 1
+  mv "$file.tmp" "$file"
+}
+compare_identity() {
+  local native_dir=$1 wasi_dir=$2 field native_value wasi_value
+  for field in profile profile_record_sha256 g4_record_sha256; do
+    native_value=$(manifest_value "$native_dir/run.manifest" "$field") || fail profile-mismatch
+    wasi_value=$(manifest_value "$wasi_dir/run.manifest" "$field") || fail profile-mismatch
+    [ "$native_value" = "$wasi_value" ] || fail profile-mismatch
+  done
+  for field in seed time_unit requested_end content_sha256 recording_sha256 expectation_sha256; do
+    native_value=$(manifest_value "$native_dir/run.manifest" "$field") || fail workload-mismatch
+    wasi_value=$(manifest_value "$wasi_dir/run.manifest" "$field") || fail workload-mismatch
+    [ "$native_value" = "$wasi_value" ] || fail workload-mismatch
+  done
+  for field in source_commit source_tree_sha256 source_worktree build_id package_build_id fixture_id \
+      fixture_ledger_sha256 fixture_content_sha256 hardware_accuracy region cartridge_mapping audio ipl; do
+    native_value=$(manifest_value "$native_dir/run.manifest" "$field") || fail source-mismatch
+    wasi_value=$(manifest_value "$wasi_dir/run.manifest" "$field") || fail source-mismatch
+    [ "$native_value" = "$wasi_value" ] || fail source-mismatch
+  done
+}
+compare_observations() {
+  local native_dir=$1 wasi_dir=$2 field file native_digest wasi_digest
+  for field in progress video audio; do
+    native_digest=$(manifest_value "$native_dir/run.manifest" "replay_digest.$field") || fail digest-mismatch
+    wasi_digest=$(manifest_value "$wasi_dir/run.manifest" "replay_digest.$field") || fail digest-mismatch
+    valid_hex "$native_digest" && valid_hex "$wasi_digest" || fail digest-mismatch
+    [ "$native_digest" = "$wasi_digest" ] || fail digest-mismatch
+  done
+  for file in progress.tsv video.raw audio.s16le streams.tsv; do
+    cmp -s "$native_dir/$file" "$wasi_dir/$file" || fail digest-mismatch
+  done
+}
+strict_run_manifest() {
+  local file=$1 keys
+  keys='semantic_verdict build_id profile package_manifest_sha256 source_identity_sha256 runner_sha256 library_sha256 header_sha256 source_commit source_tree_sha256 source_worktree package_build_id package_compiler package_target package_cmake_version package_flags_sha256 fixture_id fixture_ledger_sha256 fixture_content_sha256 profile_record_sha256 g4_record_sha256 profile_scoped_claims hardware_accuracy region cartridge_mapping audio ipl time_unit requested_end seed content_sha256 recording_sha256 expectation_sha256 progress.tsv.bytes progress.tsv.sha256 video.raw.bytes video.raw.sha256 audio.s16le.bytes audio.s16le.sha256 streams.tsv.bytes streams.tsv.sha256 replay_digest.progress replay_digest.video replay_digest.audio'
+  awk -F= -v keys="$keys" '
+    BEGIN {
+      expected_count = split(keys, expected_names, " ")
+      for (i = 1; i <= expected_count; i++) expected[expected_names[i]] = 1
+    }
+    NR == 1 { if ($0 != "xkq-run-manifest-v1") bad = 1; next }
+    {
+      if (NF < 2 || $0 !~ /^[^=]+=.+$/) { bad = 1; next }
+      key = $1
+      if (!(key in expected) || (key in seen)) bad = 1
+      seen[key] = 1
+    }
+    END {
+      for (key in expected) if (!(key in seen)) bad = 1
+      if (NR != expected_count + 1) bad = 1
+      exit bad
+    }
+  ' "$file"
+}
+validate_run() {
+  local out=$1 prefix=$2 kind=$3 name actual_bytes wanted_bytes actual_hash wanted_hash field
+  [ -d "$out" ] && [ ! -L "$out" ] || fail output-directory
+  [ -f "$out/run.manifest" ] && [ ! -L "$out/run.manifest" ] || fail completion-missing
+  for name in progress.tsv video.raw audio.s16le streams.tsv; do
+    [ -f "$out/$name" ] && [ ! -L "$out/$name" ] || fail stream-missing
+  done
+  local names expected_names
+  names=$(cd "$out" && ls -A | LC_ALL=C sort) || fail output-inventory
+  expected_names=$(printf '%s\n' audio.s16le progress.tsv run.manifest streams.tsv video.raw | LC_ALL=C sort)
+  [ "$names" = "$expected_names" ] || fail output-inventory
+  strict_run_manifest "$out/run.manifest" || fail manifest-format
+  [ "$(manifest_value "$out/run.manifest" semantic_verdict)" = PASS ] || fail semantic-verdict
+  [ "$(manifest_value "$out/run.manifest" profile)" = s0-ntsc-lorom ] || fail profile-mismatch
+  [ "$(manifest_value "$out/run.manifest" profile_scoped_claims)" = none ] || fail claim-scope
+  [ "$(manifest_value "$out/run.manifest" hardware_accuracy)" = model-not-qualified ] || fail claim-scope
+  [ "$(manifest_value "$out/run.manifest" audio)" = silent-count-model ] || fail claim-scope
+  [ "$(manifest_value "$out/run.manifest" ipl)" = not-executed ] || fail claim-scope
+  [ "$(manifest_value "$out/run.manifest" region)" = NTSC ] || fail profile-mismatch
+  [ "$(manifest_value "$out/run.manifest" cartridge_mapping)" = LoROM ] || fail profile-mismatch
+  [ "$(manifest_value "$out/run.manifest" source_tree_sha256)" = "$RUN_TREE" ] || fail source-mismatch
+  [ "$(manifest_value "$out/run.manifest" source_commit)" = "$RUN_COMMIT" ] || fail source-mismatch
+  [ "$(manifest_value "$out/run.manifest" seed)" = "$EXPECTED_SEED" ] || fail workload-mismatch
+  [ "$(manifest_value "$out/run.manifest" time_unit)" = "$EXPECTED_TIME_UNIT" ] || fail workload-mismatch
+  [ "$(manifest_value "$out/run.manifest" requested_end)" = "$EXPECTED_END" ] || fail workload-mismatch
+  [ "$(manifest_value "$out/run.manifest" content_sha256)" = "$EXPECTED_CONTENT_HASH" ] || fail workload-mismatch
+  [ "$(manifest_value "$out/run.manifest" recording_sha256)" = "$EXPECTED_RECORDING_HASH" ] || fail workload-mismatch
+  [ "$(manifest_value "$out/run.manifest" expectation_sha256)" = "$EXPECTED_EXPECTATION_HASH" ] || fail workload-mismatch
+  [ "$(manifest_value "$out/run.manifest" fixture_id)" = s0-diag-pass ] || fail source-mismatch
+  [ "$(manifest_value "$out/run.manifest" fixture_content_sha256)" = "$EXPECTED_CONTENT_HASH" ] || fail source-mismatch
+
+  [ -f "$prefix/share/xkq/package.sha256" ] && [ ! -L "$prefix/share/xkq/package.sha256" ] || fail package-missing
+  [ -f "$prefix/share/xkq/source-identity.tsv" ] && [ ! -L "$prefix/share/xkq/source-identity.tsv" ] || fail package-missing
+  actual_hash=$(sha256_of "$prefix/share/xkq/package.sha256") || fail hash-tool
+  [ "$(manifest_value "$out/run.manifest" package_manifest_sha256)" = "$actual_hash" ] || fail package-identity
+  actual_hash=$(sha256_of "$prefix/share/xkq/source-identity.tsv") || fail hash-tool
+  [ "$(manifest_value "$out/run.manifest" source_identity_sha256)" = "$actual_hash" ] || fail package-identity
+  for name in bin/xkq-run lib/libxkq.a include/xkq/xkq.h share/xkq/docs/decisions/G4-first-profile.md \
+      share/xkq/profiles/s0-ntsc-lorom.profile; do
+    [ -f "$prefix/$name" ] && [ ! -L "$prefix/$name" ] || fail package-missing
+  done
+  actual_hash=$(sha256_of "$prefix/bin/xkq-run") || fail hash-tool
+  [ "$(manifest_value "$out/run.manifest" runner_sha256)" = "$actual_hash" ] || fail package-identity
+  actual_hash=$(sha256_of "$prefix/lib/libxkq.a") || fail hash-tool
+  [ "$(manifest_value "$out/run.manifest" library_sha256)" = "$actual_hash" ] || fail package-identity
+  actual_hash=$(sha256_of "$prefix/include/xkq/xkq.h") || fail hash-tool
+  [ "$(manifest_value "$out/run.manifest" header_sha256)" = "$actual_hash" ] || fail package-identity
+  actual_hash=$(sha256_of "$prefix/share/xkq/docs/decisions/G4-first-profile.md") || fail hash-tool
+  [ "$(manifest_value "$out/run.manifest" g4_record_sha256)" = "$actual_hash" ] || fail package-identity
+  actual_hash=$(sha256_of "$prefix/share/xkq/profiles/s0-ntsc-lorom.profile") || fail hash-tool
+  [ "$(manifest_value "$out/run.manifest" profile_record_sha256)" = "$actual_hash" ] || fail profile-mismatch
+  for field in source_commit source_tree_sha256 build_id compiler target cmake_version flags_sha256 \
+      fixture_id fixture_ledger_sha256 fixture_content_sha256 profile_sha256; do
+    case "$field" in
+      compiler) name=package_compiler ;;
+      target) name=package_target ;;
+      cmake_version) name=package_cmake_version ;;
+      flags_sha256) name=package_flags_sha256 ;;
+      profile_sha256) name=profile_record_sha256 ;;
+      *) name=$field ;;
+    esac
+    [ "$(manifest_value "$out/run.manifest" "$name")" = "$(identity_value "$prefix/share/xkq/source-identity.tsv" "$field")" ] || fail package-identity
+  done
+  [ "$(manifest_value "$out/run.manifest" build_id)" = "$(identity_value "$prefix/share/xkq/source-identity.tsv" build_id)" ] || fail package-identity
+  if [ "$kind" = wasi ]; then
+    [ "$(manifest_value "$out/run.manifest" package_target)" = WASI-wasm32 ] || fail target-identity
+  else
+    case "$(manifest_value "$out/run.manifest" package_target)" in WASI-*) fail target-identity ;; esac
+  fi
+
+  for name in progress.tsv video.raw audio.s16le streams.tsv; do
+    actual_bytes=$(wc -c < "$out/$name" | tr -d '[:space:]') || fail stream-size
+    wanted_bytes=$(manifest_value "$out/run.manifest" "$name.bytes") || fail stream-size
+    [ "$actual_bytes" = "$wanted_bytes" ] || fail stream-size
+    actual_hash=$(sha256_of "$out/$name") || fail hash-tool
+    wanted_hash=$(manifest_value "$out/run.manifest" "$name.sha256") || fail stream-hash
+    [ "$actual_hash" = "$wanted_hash" ] || fail stream-hash
+  done
+  for field in progress video audio; do
+    actual_hash=$(manifest_value "$out/run.manifest" "replay_digest.$field") || fail digest-format
+    valid_hex "$actual_hash" || fail digest-format
+  done
+}
+validate_semantics() {
+  local log=$1 expected_assertions actual_assertions
+  grep -Fqx 'ASSERT-OK guest-verdict' "$log" || fail semantic-guest
+  ! grep -q '^ASSERT-FAIL ' "$log" || fail semantic-assertion
+  expected_assertions=$(awk '$1 == "assert" { printf "%s ", $2 }' "$EXPECTATION")
+  actual_assertions=$(awk '$1 == "ASSERT-OK" { printf "%s ", $2 }' "$log")
+  [ "$actual_assertions" = "$expected_assertions" ] || fail semantic-assertion
+  grep -Fqx "seed=$EXPECTED_SEED" "$log" || fail workload-mismatch
+  grep -Fqx 'profile=s0-ntsc-lorom' "$log" || fail profile-mismatch
+  grep -Eq '^progress\.ticks=[1-9][0-9]*$' "$log" || fail progress-missing
+  grep -Eq '^progress\.frames=[1-9][0-9]*$' "$log" || fail progress-missing
+  for field in progress video audio; do
+    grep -Eq "^digest\.$field=[0-9a-f]{64} \(repeatability observation\)$" "$log" || fail digest-missing
+  done
+}
+recorded_negative() {
+  local label=$1 command_line=$2 status=$3 output=$4
+  printf '%s\n' "$command_line" >> "$COMMANDS_LOG"
+  printf 'STATUS %s %s\n' "$label" "$status" >> "$COMMANDS_LOG"
+  [ -f "$output" ] || fail "$label-log"
 }
 
-plan_check() {
-  local bad=0
-  echo "WASI replay plan check (static links and synthetic guards only)"
-  for file in c/core/l0_core.c c/core/sys.c c/facade/facade.c \
-              consumer/replay.c consumer/recording.c consumer/sha256.c consumer/expect.c \
-              fixtures/LEDGER.tsv profiles/s0-ntsc-lorom.profile checks/wasm-core-object.sh; do
+run_wasi_target() {
+  local status remaining wasi_log
+  local -a wasi_command wasi_args
+  wasi_log="$WORK/wasi-run.log"
+  wasi_args=(--content /input/common/diag-s0-pass.sfc --recording /input/common/frame-red.xkqr \
+    --expect /input/common/frame-red.expect --profile-record /input/wasi/share/xkq/profiles/s0-ntsc-lorom.profile \
+    --package-manifest /input/wasi/share/xkq/package.sha256 --output-dir /output/wasi)
+  wasi_command=("$WASMTIME" run -W "fuel=$FUEL_LIMIT" -W "timeout=$GUEST_TIMEOUT" \
+    -W "max-memory-size=$MEMORY_LIMIT" -S cli=y -S inherit-env=n -S inherit-stdin=n \
+    -S inherit-stdout=y -S inherit-stderr=y -S inherit-network=n -S tcp=n -S udp=n \
+    -S allow-ip-name-lookup=n -S cwd=/input --dir "$input_root::/input" --dir "$output_root::/output" \
+    --argv0 /input/wasi/bin/xkq-run "$WASI_MODULE" "${wasi_args[@]}")
+  [ ! -e "$wasi_out" ] || fail output-not-fresh
+  render_command wasi-run "${wasi_command[@]}"
+  remaining=$(remaining_seconds) || fail row-timeout
+  run_bounded "$remaining" "$wasi_log" "${wasi_command[@]}"
+  status=$?
+  printf 'STATUS wasi-run %s\n' "$status" >> "$COMMANDS_LOG"
+  [ "$status" -eq 0 ] || { tail -n 50 "$wasi_log" >&2; fail wasi-run; }
+  validate_semantics "$wasi_log"
+  validate_run "$wasi_out" "$wasi_prefix" wasi
+}
+
+run_controls_and_evidence() {
+  local before_collision control_root trap_module status remaining native_target wasi_target
+  local isolated_a isolated_b pair_statuses pair_reason pair_status_a pair_status_b
+  local native_compiler_id wasi_compiler native_compiler wasi_compiler_path
+  local native_compiler_hash wasi_compiler_hash wasmtime_hash native_package_hash wasi_package_hash
+  local native_run_hash wasi_run_hash field name
+  local -a native_command isolated_command_a isolated_command_b
+
+  compare_identity "$native_out" "$wasi_out"
+  compare_observations "$native_out" "$wasi_out"
+  echo 'PASS native and WASI packages completed the same semantic S0 replay'
+  echo 'PASS progress, video, audio and descriptor evidence match byte for byte'
+  echo 'CLAIM determinism-control-only; hardware_accuracy=model-not-qualified; browser=not-tested'
+
+  before_collision=$(sha256_of "$native_out/run.manifest") || fail native-run-manifest
+  native_command=("$native_prefix/bin/xkq-run" "${NATIVE_ARGS[@]}")
+  collision_log="$WORK/output-collision.log"
+  render_command native-output-collision "${native_command[@]}"
+  remaining=$(remaining_seconds) || fail row-timeout
+  run_bounded "$remaining" "$collision_log" "${native_command[@]}"
+  status=$?
+  printf 'STATUS native-output-collision %s\n' "$status" >> "$COMMANDS_LOG"
+  [ "$status" -eq 2 ] && grep -Fq 'REFUSED: output.destination' "$collision_log" || fail output-collision
+  [ "$(sha256_of "$native_out/run.manifest")" = "$before_collision" ] || fail output-collision-mutated
+  echo 'CONTROL same-output-directory collision refused before replay'
+
+  isolated_a="$output_root/isolated-a"
+  isolated_b="$output_root/isolated-b"
+  isolated_command_a=("$native_prefix/bin/xkq-run" --content "$common/diag-s0-pass.sfc" \
+    --recording "$common/frame-red.xkqr" --expect "$common/frame-red.expect" \
+    --profile-record "$native_prefix/share/xkq/profiles/s0-ntsc-lorom.profile" \
+    --package-manifest "$native_prefix/share/xkq/package.sha256" --output-dir "$isolated_a")
+  isolated_command_b=("$native_prefix/bin/xkq-run" --content "$common/diag-s0-pass.sfc" \
+    --recording "$common/frame-red.xkqr" --expect "$common/frame-red.expect" \
+    --profile-record "$native_prefix/share/xkq/profiles/s0-ntsc-lorom.profile" \
+    --package-manifest "$native_prefix/share/xkq/package.sha256" --output-dir "$isolated_b")
+  render_command isolated-native-a "${isolated_command_a[@]}"
+  render_command isolated-native-b "${isolated_command_b[@]}"
+  remaining=$(remaining_seconds) || fail row-timeout
+  pair_statuses=$(run_pair_bounded "$remaining" "$WORK/isolated-a.log" "$WORK/isolated-b.log" \
+    "${isolated_command_a[@]}" --xkq-second-command "${isolated_command_b[@]}")
+  pair_reason=$?
+  [ "$pair_reason" -eq 0 ] || fail isolated-run "$pair_reason"
+  pair_status_a=${pair_statuses%% *}
+  pair_status_b=${pair_statuses##* }
+  printf 'STATUS isolated-native-a %s\nSTATUS isolated-native-b %s\n' \
+    "$pair_status_a" "$pair_status_b" >> "$COMMANDS_LOG"
+  [ "$pair_status_a" = 0 ] && [ "$pair_status_b" = 0 ] || fail isolated-run
+  validate_semantics "$WORK/isolated-a.log"
+  validate_semantics "$WORK/isolated-b.log"
+  validate_run "$isolated_a" "$native_prefix" native
+  validate_run "$isolated_b" "$native_prefix" native
+  compare_identity "$isolated_a" "$isolated_b"
+  compare_observations "$isolated_a" "$isolated_b"
+  echo 'CONTROL concurrent native invocations produced separate, complete matching evidence'
+
+  control_root="$WORK/controls"
+  mkdir -p "$control_root" || fail control-work
+  cp -R "$wasi_out" "$control_root/clean" || fail control-copy
+  validate_run "$control_root/clean" "$wasi_prefix" wasi
+  compare_identity "$native_out" "$control_root/clean"
+  compare_observations "$native_out" "$control_root/clean"
+  echo 'CONTROL unchanged clean pair accepted'
+
+  cp -R "$control_root/clean" "$control_root/byte-changed" || fail control-copy
+  printf '\001' | dd of="$control_root/byte-changed/video.raw" bs=1 seek=0 conv=notrunc 2>/dev/null || fail control-plant
+  assert_rejected wasm.stream-hash validate_run "$control_root/byte-changed" "$wasi_prefix" wasi
+
+  cp -R "$control_root/clean" "$control_root/digest-changed" || fail control-copy
+  set_manifest_value "$control_root/digest-changed/run.manifest" replay_digest.video \
+    0000000000000000000000000000000000000000000000000000000000000000 || fail control-plant
+  assert_rejected wasm.digest-mismatch compare_observations "$native_out" "$control_root/digest-changed"
+
+  cp -R "$control_root/clean" "$control_root/wrong-recording" || fail control-copy
+  set_manifest_value "$control_root/wrong-recording/run.manifest" recording_sha256 \
+    1111111111111111111111111111111111111111111111111111111111111111 || fail control-plant
+  assert_rejected wasm.workload-mismatch validate_run "$control_root/wrong-recording" "$wasi_prefix" wasi
+
+  cp -R "$control_root/clean" "$control_root/wrong-profile" || fail control-copy
+  set_manifest_value "$control_root/wrong-profile/run.manifest" profile_record_sha256 \
+    2222222222222222222222222222222222222222222222222222222222222222 || fail control-plant
+  assert_rejected wasm.profile-mismatch validate_run "$control_root/wrong-profile" "$wasi_prefix" wasi
+
+  cp -R "$control_root/clean" "$control_root/missing-stream" || fail control-copy
+  rm "$control_root/missing-stream/audio.s16le" || fail control-plant
+  assert_rejected wasm.stream-missing validate_run "$control_root/missing-stream" "$wasi_prefix" wasi
+
+  cp -R "$control_root/clean" "$control_root/missing-completion" || fail control-copy
+  rm "$control_root/missing-completion/run.manifest" || fail control-plant
+  assert_rejected wasm.completion-missing validate_run "$control_root/missing-completion" "$wasi_prefix" wasi
+
+  cp -R "$control_root/clean" "$control_root/interrupted-stage" || fail control-copy
+  : > "$control_root/interrupted-stage/.video.raw.stage" || fail control-plant
+  assert_rejected wasm.output-inventory validate_run "$control_root/interrupted-stage" "$wasi_prefix" wasi
+  echo 'CONTROL interrupted staging file cannot qualify as complete output'
+
+  assert_resume_refused /bin/bash "$ROOT/checks/wasm-replay.sh" --selftest --resume-native "$WORK"
+
+  assert_rejected wasm.runtime-missing runtime_preflight "$WORK/no-such-wasmtime"
+  assert_rejected wasm.module-missing module_preflight "$WORK/no-such-module.wasm"
+  trap_module="$WORK/trap.wat"
+  printf '(module (func (export "_start") unreachable))\n' > "$trap_module" || fail trap-control
+  render_command wasm-trap "$WASMTIME" run -W fuel=10000 -W timeout=5s "$trap_module"
+  remaining=$(remaining_seconds) || fail row-timeout
+  run_bounded "$remaining" "$WORK/trap.log" "$WASMTIME" run -W fuel=10000 -W timeout=5s "$trap_module"
+  status=$?
+  printf 'STATUS wasm-trap %s\n' "$status" >> "$COMMANDS_LOG"
+  [ "$status" -ne 0 ] && grep -Eiq 'unreachable|trap' "$WORK/trap.log" || fail trap-control
+  echo 'CONTROL Wasmtime trap exited nonzero with a trap diagnostic'
+
+  native_target=$(manifest_value "$native_out/run.manifest" package_target) || fail native-target-identity
+  wasi_target=$(manifest_value "$wasi_out/run.manifest" package_target) || fail wasi-target-identity
+  native_compiler_id=$(manifest_value "$native_out/run.manifest" package_compiler) || fail native-compiler-identity
+  wasi_compiler=$(manifest_value "$wasi_out/run.manifest" package_compiler) || fail wasi-compiler-identity
+  native_compiler=$(command -v clang) || fail native-compiler-missing
+  wasi_compiler_path="$ROOT/.tools/wasi-sdk-27.0/bin/clang"
+  native_compiler_hash=$(sha256_of "$native_compiler") || fail hash-tool
+  wasi_compiler_hash=$(sha256_of "$wasi_compiler_path") || fail hash-tool
+  wasmtime_hash=$(sha256_of "$WASMTIME") || fail hash-tool
+  native_package_hash=$(sha256_of "$native_prefix/share/xkq/package.sha256") || fail hash-tool
+  wasi_package_hash=$(sha256_of "$wasi_prefix/share/xkq/package.sha256") || fail hash-tool
+  native_run_hash=$(sha256_of "$native_out/run.manifest") || fail hash-tool
+  wasi_run_hash=$(sha256_of "$wasi_out/run.manifest") || fail hash-tool
+  {
+    printf 'format=xkq-cross-target-evidence-v1\n'
+    printf 'source_commit=%s\nsource_tree_sha256=%s\n' "$RUN_COMMIT" "$RUN_TREE"
+    printf 'harness_tree_sha256=%s\n' "$(/bin/bash scripts/tree-hash.sh | awk '{print $1}')"
+    printf 'native_target=%s\nnative_compiler=%s\nnative_compiler_path=%s\nnative_compiler_sha256=%s\n' \
+      "$native_target" "$native_compiler_id" "$native_compiler" "$native_compiler_hash"
+    printf 'wasi_target=%s\nwasi_compiler=%s\nwasi_compiler_path=%s\nwasi_compiler_sha256=%s\n' \
+      "$wasi_target" "$wasi_compiler" "$wasi_compiler_path" "$wasi_compiler_hash"
+    printf 'wasmtime_version=%s\nwasmtime_path=%s\nwasmtime_sha256=%s\n' \
+      "$WASMTIME_VERSION" "$WASMTIME" "$wasmtime_hash"
+    printf 'fuel_limit=%s\nguest_timeout=%s\nwasm_memory_limit_bytes=%s\nrow_timeout_seconds=%s\n' \
+      "$FUEL_LIMIT" "$GUEST_TIMEOUT" "$MEMORY_LIMIT" "$ROW_LIMIT"
+    printf 'workload_content_sha256=%s\nrecording_sha256=%s\nexpectation_sha256=%s\n' \
+      "$EXPECTED_CONTENT_HASH" "$EXPECTED_RECORDING_HASH" "$EXPECTED_EXPECTATION_HASH"
+    printf 'profile=%s\nprofile_record_sha256=%s\nseed=%s\ntime_unit=%s\nrequested_end=%s\n' \
+      "$EXPECTED_PROFILE" "$EXPECTED_PROFILE_HASH" "$EXPECTED_SEED" "$EXPECTED_TIME_UNIT" "$EXPECTED_END"
+    printf 'native_package_manifest_sha256=%s\nwasi_package_manifest_sha256=%s\n' \
+      "$native_package_hash" "$wasi_package_hash"
+    printf 'native_run_manifest_sha256=%s\nwasi_run_manifest_sha256=%s\n' \
+      "$native_run_hash" "$wasi_run_hash"
+    printf 'native_output_dir=%s\nwasi_output_dir=%s\n' "$native_out" "$wasi_out"
+    printf 'native_runner_sha256=%s\nwasi_module_sha256=%s\n' \
+      "$(manifest_value "$native_out/run.manifest" runner_sha256)" \
+      "$(manifest_value "$wasi_out/run.manifest" runner_sha256)"
+    printf 'native_exit_status=0\nwasi_exit_status=0\n'
+    for field in progress video audio; do
+      printf 'replay_digest.%s=%s\n' "$field" \
+        "$(manifest_value "$native_out/run.manifest" "replay_digest.$field")"
+    done
+    for name in progress.tsv video.raw audio.s16le streams.tsv; do
+      printf 'native.%s.sha256=%s\nwasi.%s.sha256=%s\n' "$name" \
+        "$(sha256_of "$native_out/$name")" "$name" "$(sha256_of "$wasi_out/$name")"
+    done
+    printf 'native_command='
+    grep '^native-run ' "$COMMANDS_LOG" | tail -n 1
+    printf 'wasi_command='
+    grep '^wasi-run ' "$COMMANDS_LOG" | tail -n 1
+  } > "$WORK/evidence/evidence.tsv" || fail evidence-write
+  cp "$COMMANDS_LOG" "$WORK/evidence/commands.log" || fail evidence-write
+  cp "$WORK/native-run.log" "$WORK/evidence/native-run.log" || fail evidence-write
+  cp "$WORK/wasi-run.log" "$WORK/evidence/wasi-run.log" || fail evidence-write
+  cp "$WORK/wasi-build/compile_commands.json" "$WORK/evidence/wasi-compile-commands.json" || fail evidence-write
+  cp "$WORK/native-build/compile_commands.json" "$WORK/evidence/native-compile-commands.json" || fail evidence-write
+  cp "$WORK/native-build.log" "$WORK/evidence/native-build.log" || fail evidence-write
+  cp "$WORK/wasi-build.log" "$WORK/evidence/wasi-build.log" || fail evidence-write
+  cp "$WORK/isolated-a.log" "$WORK/evidence/isolated-a.log" || fail evidence-write
+  cp "$WORK/isolated-b.log" "$WORK/evidence/isolated-b.log" || fail evidence-write
+  cp "$native_prefix/share/xkq/source-identity.tsv" "$WORK/evidence/native-source-identity.tsv" || fail evidence-write
+  cp "$wasi_prefix/share/xkq/source-identity.tsv" "$WORK/evidence/wasi-source-identity.tsv" || fail evidence-write
+  if [ -f "$WORK/wasi-run-preexecution-refusal.log" ]; then
+    cp "$WORK/wasi-run-preexecution-refusal.log" "$WORK/evidence/wasi-run-preexecution-refusal.log" || fail evidence-write
+  fi
+  echo "PASS evidence=$WORK/evidence/evidence.tsv"
+  echo "PASS commands=$WORK/evidence/commands.log"
+  echo 'RUN-05=verified determinism_control_only'
+  echo 'LIMIT no full lane, throughput, hosted CI, browser or hardware-accuracy claim'
+}
+
+static_plan_check() {
+  local bad=0 file
+  echo 'WASI replay plan check (static links and synthetic guards only)'
+  for file in c/core/l0_core.c c/core/sys.c c/facade/facade.c CMakeLists.txt \
+      consumer/replay.c consumer/recording.c consumer/sha256.c consumer/expect.c \
+      fixtures/LEDGER.tsv profiles/s0-ntsc-lorom.profile checks/wasm-core-object.sh; do
     [ -f "$file" ] || { echo "MISSING_SOURCE $file"; bad=1; }
   done
   grep -Fq 'add_executable(xkq-run consumer/replay.c consumer/recording.c consumer/sha256.c consumer/expect.c)' CMakeLists.txt || {
-    echo "FAIL-REASON: wasm.runner-source-link"
-    bad=1
+    echo 'FAIL-REASON: wasm.runner-source-link'; bad=1;
   }
   grep -Fq 'add_library(xkq_core OBJECT c/core/l0_core.c c/core/sys.c)' CMakeLists.txt || {
-    echo "FAIL-REASON: wasm.canonical-core-link"
-    bad=1
+    echo 'FAIL-REASON: wasm.canonical-core-link'; bad=1;
   }
-  grep -Fq 'add_library(xkq STATIC c/facade/facade.c $<TARGET_OBJECTS:xkq_core>)' CMakeLists.txt || {
-    echo "FAIL-REASON: wasm.canonical-facade-link"
-    bad=1
+  grep -Fq 'set_target_properties(xkq-run PROPERTIES SUFFIX "")' CMakeLists.txt || {
+    echo 'FAIL-REASON: wasm.package-runner-path'; bad=1;
   }
   awk -F '\t' '$1 == "s0-diag-pass" { found = 1 } END { exit !found }' fixtures/LEDGER.tsv || {
-    echo "FAIL-REASON: wasm.original-workload-link"
-    bad=1
+    echo 'FAIL-REASON: wasm.original-workload-link'; bad=1;
   }
   grep -Fq 'hardware_accuracy=model-not-qualified' docs/decisions/G4-first-profile.md || {
-    echo "FAIL-REASON: wasm.profile-scope-link"
-    bad=1
-  }
-  awk -F= '$1 == "replay_status" { count++; if ($0 == "replay_status=not-executed") valid++ } END { exit !(count == 1 && valid == 1) }' docs/decisions/phase4-second-target.md || {
-    echo "FAIL-REASON: wasm.proposal-claims-execution"
-    bad=1
+    echo 'FAIL-REASON: wasm.profile-scope-link'; bad=1;
   }
   /bin/bash scripts/wasm-toolchain.sh --plan-check || bad=1
   /bin/bash scripts/wasm-toolchain.sh --selftest-plan || bad=1
-  [ "$bad" = 0 ] || return 1
-  echo "RUN-05=unverified replay_not_executed"
-  echo "RESULT=plan-check-pass; canonical C runner/parser/core link verified; no CMake configure, compiler, runtime, or target execution"
+  [ "$bad" -eq 0 ] || return 1
+  echo 'RUN-05=runtime-evidence-not-created-by-plan-check'
+  echo 'RESULT=plan-check-pass; canonical C runner/parser/core link verified; no CMake configure, compiler, runtime, or target execution'
 }
 
-case "${1:-}" in
-  --plan-check) plan_check || exit 1 ;;
+run_selftest() {
+  local native_prefix native_support_prefix native_build native_stage native_moved wasi_build wasi_prefix stage input_root common output_root \
+      native_log native_command status
+  local native_compiler native_compiler_id native_compiler_hash wasi_compiler wasi_compiler_path wasi_compiler_hash wasmtime_hash
+  local native_target wasi_target native_package_hash wasi_package_hash native_run_hash wasi_run_hash
+  local control_root
+
+  mkdir -p "$CHECK_OUT" || fail work-directory 2
+  CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || fail work-directory 2
+  WORK=$(mktemp -d "$CHECK_OUT/run.XXXXXX") || fail work-directory 2
+  COMMANDS_LOG="$WORK/commands.log"
+  : > "$COMMANDS_LOG" || fail work-directory 2
+  mkdir -p "$WORK/evidence" || fail work-directory 2
+  trap 'status=$?; if [ "$status" -ne 0 ]; then echo "wasm-replay evidence retained at $WORK" >&2; fi' EXIT
+
+  /bin/bash scripts/wasm-toolchain.sh --validate-installed > "$WORK/sdk-validate.log" 2>&1 || {
+    cat "$WORK/sdk-validate.log" >&2
+    fail sdk-install
+  }
+  /bin/bash scripts/wasm-toolchain.sh --preflight > "$WORK/sdk-preflight.log" 2>&1 || {
+    cat "$WORK/sdk-preflight.log" >&2
+    fail sdk-preflight
+  }
+  if command -v wasmtime >/dev/null 2>&1; then WASMTIME=$(command -v wasmtime)
+  else fail runtime-missing
+  fi
+  runtime_preflight "$WASMTIME"
+  WASMTIME_VERSION=$("$WASMTIME" --version) || fail runtime-version
+
+  TREE_LINE=$(/bin/bash scripts/tree-hash.sh) || fail source-identity
+  RUN_TREE=${TREE_LINE%% *}
+  RUN_COMMIT=$(git rev-parse HEAD) || fail source-identity
+  valid_hex "$RUN_TREE" || fail source-identity
+  [ "${#RUN_COMMIT}" -eq 40 ] || fail source-identity
+
+  native_prereq="$WORK/native-prerequisite"
+  mkdir -p "$native_prereq" || fail work-directory 2
+  run_step native-gen-l0 "$WORK/gen-l0.log" env CHECK_OUT="$native_prereq" /bin/bash checks/gen-l0-repro.sh
+  run_step native-s0-source "$WORK/s0-source.log" env CHECK_OUT="$native_prereq" /bin/bash checks/s0-source.sh
+  run_step native-package "$WORK/native-package.log" env CHECK_OUT="$native_prereq" CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash checks/build-relocate.sh
+  run_step native-s0-fixture "$WORK/s0-fixture.log" /bin/bash scripts/gen-s0.sh "$native_prereq/fixtures/s0"
+  run_step native-frame-tap "$WORK/frame-tap.log" env CHECK_OUT="$native_prereq" /bin/bash checks/s0-replay.sh --frame-tap
+
+  S0_DIR="$native_prereq/fixtures/s0"
+  CONTENT="$S0_DIR/diag-s0-pass.sfc"
+  RECORDING="$S0_DIR/frame-red.xkqr"
+  EXPECTATION="$S0_DIR/frame-red.expect"
+  native_support_prefix="$native_prereq/prefix-moved"
+  [ -x "$native_support_prefix/bin/xkq-run" ] && [ -s "$native_support_prefix/share/xkq/package.sha256" ] || fail native-package
+  [ -s "$CONTENT" ] && [ -s "$RECORDING" ] && [ -s "$EXPECTATION" ] || fail workload-missing
+  EXPECTED_CONTENT_HASH=$(sha256_of "$CONTENT") || fail hash-tool
+  EXPECTED_RECORDING_HASH=$(sha256_of "$RECORDING") || fail hash-tool
+  EXPECTED_EXPECTATION_HASH=$(sha256_of "$EXPECTATION") || fail hash-tool
+  EXPECTED_PROFILE=s0-ntsc-lorom
+  EXPECTED_PROFILE_HASH=$(sha256_of "$native_prereq/prefix-moved/share/xkq/profiles/s0-ntsc-lorom.profile") || fail hash-tool
+  EXPECTED_SEED=$(recording_value "$RECORDING" seed) || fail recording-identity
+  EXPECTED_TIME_UNIT=$(recording_value "$RECORDING" time_unit) || fail recording-identity
+  EXPECTED_END=$(recording_value "$RECORDING" end) || fail recording-identity
+  [ "$EXPECTED_SEED" = 0123456789abcdef ] || fail recording-seed
+  [ "$EXPECTED_TIME_UNIT" = master-clock ] || fail recording-time-unit
+  [ "$EXPECTED_END" = 100000 ] || fail recording-end
+  BUILD_ID=$(printf '%s' "$RUN_TREE" | cut -c1-16)
+
+  native_build="$WORK/native-build"
+  native_stage="$WORK/native-staged"
+  native_moved="$WORK/native-moved"
+  run_step native-configure "$WORK/native-configure.log" cmake -S "$ROOT" -B "$native_build" \
+    -DCMAKE_BUILD_TYPE=Release -DXKQ_BUILD_ID="$BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+  run_step native-build "$WORK/native-build.log" env ZERO_AR_DATE=1 CMAKE_BUILD_PARALLEL_LEVEL=4 \
+    cmake --build "$native_build" --target xkq-run --verbose
+  run_step native-install "$WORK/native-install.log" cmake --install "$native_build" --prefix "$native_stage" --verbose
+  [ ! -e "$native_moved" ] && [ -d "$native_stage" ] || fail native-package-stage
+  mv "$native_stage" "$native_moved" || fail native-package-move
+  native_prefix="$native_moved"
+
+  input_root="$WORK/input"
+  common="$input_root/common"
+  output_root="$WORK/output"
+  mkdir -p "$common" "$output_root" || fail work-directory 2
+  cp -R "$native_prefix" "$input_root/native" || fail native-package-copy
+  cp "$CONTENT" "$common/diag-s0-pass.sfc" || fail workload-copy
+  cp "$RECORDING" "$common/frame-red.xkqr" || fail workload-copy
+  cp "$EXPECTATION" "$common/frame-red.expect" || fail workload-copy
+  native_prefix="$input_root/native"
+
+  wasi_build="$WORK/wasi-build"
+  stage="$WORK/wasi-staged"
+  wasi_prefix="$input_root/wasi"
+  wasi_compiler="$ROOT/.tools/wasi-sdk-27.0/bin/clang"
+  [ -x "$wasi_compiler" ] || fail sdk-compiler
+  run_step wasi-configure "$WORK/wasi-configure.log" cmake -S "$ROOT" -B "$wasi_build" \
+    -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/wasm32-wasip1.cmake" \
+    -DXKQ_WASI_SDK="$ROOT/.tools/wasi-sdk-27.0" \
+    -DCMAKE_BUILD_TYPE=Release -DXKQ_BUILD_ID="$BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+  run_step wasi-build "$WORK/wasi-build.log" env ZERO_AR_DATE=1 CMAKE_BUILD_PARALLEL_LEVEL=4 \
+    cmake --build "$wasi_build" --target xkq-run --verbose
+  run_step wasi-install "$WORK/wasi-install.log" cmake --install "$wasi_build" --prefix "$stage" --verbose
+  [ ! -e "$wasi_prefix" ] && [ -d "$stage" ] || fail wasi-package-stage
+  mv "$stage" "$wasi_prefix" || fail wasi-package-move
+  [ -f "$wasi_prefix/bin/xkq-run" ] && [ ! -L "$wasi_prefix/bin/xkq-run" ] || fail wasi-module-path
+  WASI_MODULE="$wasi_prefix/bin/xkq-run"
+  module_preflight "$WASI_MODULE"
+  [ "$(identity_value "$wasi_prefix/share/xkq/source-identity.tsv" target)" = WASI-wasm32 ] || fail wasi-target-identity
+  [ "$(sha256_of "$wasi_prefix/share/xkq/profiles/s0-ntsc-lorom.profile")" = "$EXPECTED_PROFILE_HASH" ] || fail profile-mismatch
+
+  # Copying and chmod establish a read-only input tree; Wasmtime receives only this
+  # tree and the separate output parent. It never preopens the checkout or home.
+  chmod -R a-w "$input_root" || fail input-readonly
+  input_writable=$(find "$input_root" -perm -222 -print) || fail input-readonly
+  [ -z "$input_writable" ] || fail input-readonly
+  chmod 700 "$output_root" || fail output-permissions
+  native_out="$output_root/native"
+  wasi_out="$output_root/wasi"
+  [ ! -e "$native_out" ] && [ ! -e "$wasi_out" ] || fail output-not-fresh
+
+  NATIVE_ARGS=(--content "$common/diag-s0-pass.sfc" --recording "$common/frame-red.xkqr" \
+    --expect "$common/frame-red.expect" --profile-record "$native_prefix/share/xkq/profiles/s0-ntsc-lorom.profile" \
+    --package-manifest "$native_prefix/share/xkq/package.sha256" --output-dir "$native_out")
+  native_command=("$native_prefix/bin/xkq-run" "${NATIVE_ARGS[@]}")
+  native_log="$WORK/native-run.log"
+  render_command native-run "${native_command[@]}"
+  remaining=$(remaining_seconds) || fail row-timeout
+  run_bounded "$remaining" "$native_log" "${native_command[@]}"
+  status=$?
+  printf 'STATUS native-run %s\n' "$status" >> "$COMMANDS_LOG"
+  [ "$status" -eq 0 ] || { tail -n 40 "$native_log" >&2; fail native-run; }
+  validate_semantics "$native_log"
+  validate_run "$native_out" "$native_prefix" native
+
+  run_wasi_target
+
+  run_controls_and_evidence
+}
+
+control_mismatch() {
+  local tmp output status directory
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-wasm-control.XXXXXX") || fail control-work 2
+  trap 'rm -rf "$tmp"' EXIT
+  mkdir -p "$tmp/native" "$tmp/wasi" || fail control-work 2
+  for directory in "$tmp/native" "$tmp/wasi"; do
+    printf 'progress\n' > "$directory/progress.tsv"
+    printf 'video\n' > "$directory/video.raw"
+    printf 'audio\n' > "$directory/audio.s16le"
+    printf 'streams\n' > "$directory/streams.tsv"
+    cat > "$directory/run.manifest" <<'MANIFEST'
+xkq-run-manifest-v1
+replay_digest.progress=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+replay_digest.video=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+replay_digest.audio=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+MANIFEST
+  done
+  set_manifest_value "$tmp/wasi/run.manifest" replay_digest.video \
+    dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd || fail control-plant
+  output=$(compare_observations "$tmp/native" "$tmp/wasi" 2>&1)
+  status=$?
+  [ "$status" -eq 1 ] && printf '%s\n' "$output" | grep -Fq 'FAIL-REASON: wasm.digest-mismatch' || {
+    echo 'FAIL-REASON: wasm.digest-control-undetected' >&2
+    exit 1
+  }
+  echo 'FAIL-REASON: wasm.digest-mismatch planted descriptor digest drift was refused' >&2
+  exit 1
+}
+
+case "$MODE" in
+  --plan-check)
+    static_plan_check || exit 1
+    ;;
+  --selftest)
+    [ "$#" -eq 1 ] || usage
+    run_selftest
+    ;;
+  --control)
+    control_mismatch
+    ;;
   *)
-    echo "usage: checks/wasm-replay.sh --plan-check" >&2
-    exit 2
+    usage
     ;;
 esac

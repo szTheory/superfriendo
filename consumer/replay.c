@@ -34,13 +34,16 @@
  */
 #define _DARWIN_C_SOURCE 1
 #define _POSIX_C_SOURCE 200809L
+#if defined(__wasi__)
+/* wasi-libc exposes realpath under XSI feature declarations. */
+#define _XOPEN_SOURCE 700
+#endif
 
 #include <errno.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
-#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -658,7 +661,7 @@ static int package_verify(const char *manifest_path, const char *argv0,
   };
   static const char suffix[] = "/share/xkq/package.sha256";
   uint8_t *bytes = NULL;
-  package_file actual_files[64];
+  package_file *actual_files = NULL;
   size_t actual_count = 0u;
   size_t required_count = sizeof required_paths / sizeof required_paths[0];
   size_t length = 0u;
@@ -709,8 +712,12 @@ static int package_verify(const char *manifest_path, const char *argv0,
     *failure = "package.manifest";
     goto done;
   }
-  if (!package_collect_files(package->prefix, "", actual_files,
-                             sizeof actual_files / sizeof actual_files[0], &actual_count, 0u)) {
+  actual_files = (package_file *)calloc(required_count + 1u, sizeof *actual_files);
+  if (actual_files == NULL) {
+    *failure = "package.allocation";
+    goto done;
+  }
+  if (!package_collect_files(package->prefix, "", actual_files, required_count + 1u, &actual_count, 0u)) {
     *failure = "package.payload";
     goto done;
   }
@@ -798,6 +805,7 @@ static int package_verify(const char *manifest_path, const char *argv0,
   *failure = NULL;
   ok = 1;
 done:
+  free(actual_files);
   free(bytes);
   return ok;
 }

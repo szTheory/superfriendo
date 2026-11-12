@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Headless Runner and Installed-Artifact Proof
-current_plan: 6
+current_plan: 7
 status: executing
-stopped_at: Completed 04-05-PLAN.md
-last_updated: "2026-11-12T14:27:19Z"
+stopped_at: Completed 04-06-PLAN.md
+last_updated: "2026-11-12T15:37:00Z"
 last_activity: 2026-11-12
-last_activity_desc: Phase4 plan 05 completed; corrected license basis confirmed and exact WASI SDK installed and preflighted
-state_head: 8cf6985
+last_activity_desc: Phase4 plan 06 completed; bounded native/WASI installed-runner proof matched semantic and raw stream evidence
+state_head: 916906f
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 58
-  completed_plans: 53
+  completed_plans: 54
   percent: 43
 ---
 
@@ -29,12 +29,12 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
-Current Plan: 6
+Current Plan: 7
 Total Plans in Phase: 10
-Status: Plan 04-05 complete; continue with the bounded 04-06 native/WASI proof
-Last activity: 2026-11-12 — Exact SDK installed under corrected owner-approved license basis; tree validation and preflight passed
+Status: Plan 04-06 complete; continue with 04-07 local CI workflow preparation, then stop at the G5 external-hosting decision
+Last activity: 2026-11-12 — Bounded native/WASI installed-runner proof passed with matching semantic and raw stream evidence
 
-Checkpoint: Plan 05 complete; see 04-05-SUMMARY.md and continue 04-06-PLAN.md
+Checkpoint: Plan 06 complete; see 04-06-SUMMARY.md and continue 04-07-PLAN.md
 
 Progress: [████░░░░░░] 43%
 
@@ -190,6 +190,7 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 - Phase3 facade debug-import ratchet is implemented and independently security-verified. The accountable todo is now closed after independent security and goal verification; its old-miss runtime log is unavailable, while committed pre-fix code and current real-symbol detection remain available.
 - Automated apps/tests run in the background by default. No foreground exception was needed for Phase 2.
 - Phase04 audio interpretation was approved on 2026-11-12: audio remains observer-only, S0 counted silence is unchanged, and machine waveform work remains Phase7. For the SDK, the owner confirmed the corrected license basis and local install on 2026-11-12. Its empty bundled notice inventory is reconciled against pinned source files in `docs/decisions/phase4-second-target.md`; no SDK redistribution is authorized.
+- The 04-06 bounded native/WASI proof passed on the same generated S0 workload. Both targets passed guest assertions and matched progress, raw video, raw audio, descriptors and all three replay digests. Concurrent isolated outputs passed; interrupted staging and resume attempts were refused. Runtime caps were 1B fuel, 30 seconds, 64 MiB memory and 120 seconds overall; the installed WASI runner uses a 1 MiB stack. Exact evidence is `build/check/phase04-wasi-replay/run.cZ8Va0/evidence/evidence.tsv`. This proves one determinism-control case only, not hardware accuracy, performance, the full lane, hosted CI, browser support or release readiness.
 
 
 ## Deferred Items
@@ -202,12 +203,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phases 1-3 complete. Phase 4 plans 01-05 are complete. The pinned SDK archive was hash/size checked, its empty notice inventory reconciled to the corrected source basis, and the installed tree validated under the 2-GiB ceiling. Tool preflight passed for the C compiler, WASI linker, sysroot and Wasmtime. Transaction controls now cover interrupted-stage recovery and invocation through the `wasm-ld` alias. No target build or replay has run yet; plan 04-06 remains next. The archived Phase 3 result remains 319.13s over 240s; no full retry, throughput or hosted window is renewed. The confirmed software profile still has no hardware/audio-accuracy claim. Phase 4 and the milestone remain incomplete.
+- Phases 1-3 complete. Phase 4 plans 01-06 are complete. The pinned SDK and bounded executable target proof are recorded in `docs/decisions/phase4-second-target.md`; the installed artifact ran the same original S0 workload natively and under WASI and matched semantic/raw observations. The archived Phase 3 result remains 319.13s over 240s; no full retry, throughput or hosted window is renewed. G5 still blocks repository creation/upload and hosted CI. The confirmed software profile still has no hardware/audio-accuracy claim. Phase 4 and the milestone remain incomplete.
 
 ## Session Continuity
 
-Last session: 2026-11-12T14:27:19Z
-Stopped at: Completed 04-05-PLAN.md
+Last session: 2026-11-12T15:37:00Z
+Stopped at: Completed 04-06-PLAN.md
 Resume file: None
 
-Next actor: Agent continues `$gsd-autonomous --from 4` with plan 04-06's single bounded native/WASI proof under its existing prerequisites. The install authorization did not itself grant target execution; plan 04-06 remains the separate scoped proof. No full required lane, throughput window or hosted-CI run is renewed. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-CHECKPOINT.md.
+Next actor: Agent continues `$gsd-autonomous --from 4` with plan 04-07's local canonical CI workflow and controls. Stop before creating or uploading to a remote repository; G5 requires the exact hosting/visibility and bounded hosted-run authority. No full required-lane, throughput or hosted-CI window is renewed. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-06-CHECKPOINT.md.
