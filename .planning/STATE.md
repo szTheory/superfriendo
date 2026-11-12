@@ -31,8 +31,10 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 4
 Total Plans in Phase: 10
-Status: Ready to execute
-Last activity: 2026-11-12 — Plan 04-03 complete; awaiting parent review before plan 04-04
+Status: Awaiting actual owner decision for 04-04 Task 3
+Last activity: 2026-11-12 — 04-04 Tasks 1-2 complete; Task 3 awaits actual RUN-04 interpretation
+
+Checkpoint: Awaiting actual owner decision for 04-04 Task 3
 
 Progress: [████░░░░░░] 43%
 
