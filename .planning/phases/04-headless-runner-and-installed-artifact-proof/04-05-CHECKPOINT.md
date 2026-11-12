@@ -1,56 +1,44 @@
-# 04-05 checkpoint — corrected WASI license basis needs owner decision
+# 04-05 checkpoint — completed, ready for plan 04-06
 
-Updated 2026-11-12 after Phase 4 plan 04 was completed. Phase 4 remains in
-progress; plan 04-05 has not completed.
+Updated 2026-11-12 after completing Phase 4 plan 05.
 
-## Current status
+## Completed work
 
-- Plans 04-01 through 04-04 are complete. Plan 04-05 preparation and its scoped
-  guard review are complete; the archive acquisition task is stopped at a
-  material license-basis mismatch.
-- The exact approved archive was downloaded to the owned review stage. Its size
-  is 113,649,205 bytes and SHA-256 is
-  `055c3dc2766772c38e71a05d353e35c322c7b2c6458a36a26a836f9808a550f8`.
-- Its 12,817 archive members contain no `LICENSE*`, `NOTICE*`, `COPYING*` or
-  `COPYRIGHT*` files. The reviewed notice inventory is empty; its SHA-256 is
-  `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
-- Inspection found five `libclang_rt.builtins.a` members. The pinned LLVM
-  `clang/LICENSE.TXT` includes a legacy University of Illinois/NCSA section;
-  pinned `compiler-rt/LICENSE.TXT` identifies University of Illinois/NCSA and
-  MIT dual licensing in addition to the Apache 2.0/LLVM-exception text. The
-  corrected source basis is
-  `docs/decisions/phase4-wasi-license-basis.tsv`, SHA-256
+- The owner confirmed proceeding under the corrected pinned source-license
+  basis. The verbatim follow-up reply, original acquisition reply, receipt and
+  exact authority fields are in `docs/decisions/phase4-second-target.md`.
+- The approved archive remains bound to wasi-sdk 27.0 arm64 macOS, 113,649,205
+  bytes, SHA-256
+  `055c3dc2766772c38e71a05d353e35c322c7b2c6458a36a26a836f9808a550f8`. Its
+  notice inventory is empty and bound to the corrected basis
   `a2ba455d6cf27fd9b55a03d5a5dcc6f2b91d29a7ca0e548bc352fcdc4ebf2b10`.
-- The acquisition approval on 2026-11-12 binds the earlier basis hash
-  `ab527faedf367bd5092d90730e5f0ff469e895579de6e002a9fd1addfdf2afc2`. The
-  mismatch requires owner confirmation under the plan's stop rule. No SDK was
-  extracted, installed, promoted, or executed, and no engineering receipt was
-  written. The project license remains unselected; SDK redistribution is not
-  approved.
+- The SDK is installed only at `.tools/wasi-sdk-27.0`. Its installed allocated
+  footprint is 525,709,312 bytes; the installer's measured peak check passed
+  under the 2-GiB limit, though the exact transient peak was not retained.
+- Installed tree validation, `--preflight`, `checks/wasm-replay.sh
+  --plan-check`, the synthetic installer self-test, inventory lint and rights
+  history all passed. The SDK compiler and WASI linker are 20.1.8; Wasmtime is
+  50.0.1. No target build or replay has run.
+- The installer resume path now revalidates and extracts an already-owned
+  staged archive when its extract directory is absent. The test simulates that
+  interrupted state and confirms one synthetic download only. The preflight
+  invokes `bin/wasm-ld` through its verified alias so LLD selects the WASI
+  driver and reports its version.
 
-## Owner decision required
+## Developer workflow recommendation
 
-The owner acts next. Choose whether to proceed with the exact local SDK under
-the corrected source basis, with the project license still unselected and the
-SDK excluded from redistribution, or stop this SDK path. The original reply
-approving the exact archive and path does not answer this newly discovered
-license-basis change. After a proceed decision, update the approval record with
-the new verbatim reply and corrected basis hash, then revalidate before
-installing. If declined, clean only the installer-owned review stage and retain
-the Phase 4 target blocker.
-
-The pinned source references and exact archive review are documented in
-`docs/decisions/phase4-second-target.md`. The previous owner approval remains
-unaltered there. Full-lane, throughput, hosted-CI and target-run gates remain
-unchanged; no authority for them is renewed here.
+Keep project-local SDK provisioning and the ordinary CMake command canonical.
+It avoids a Docker requirement and preserves the exact reviewed SDK identity.
+The upstream wasi-sdk repository also offers a Docker image with CMake/Ninja,
+but this review did not verify an immutable v27 image digest. Keep Docker as an
+optional future wrapper if contributors or CI need a shared container image;
+do not substitute a mutable latest tag. The recommendation and upstream links
+are recorded in `docs/decisions/phase4-second-target.md`.
 
 ## Resume instructions
 
-Resume `$gsd-autonomous --from 4` after the owner decision. Do not re-download
-the archive. If proceeding, continue plan 04-05's exact acquisition workflow
-only after the new record passes `scripts/wasm-toolchain.sh --approval-check`;
-then perform the remaining owned-stage integrity, footprint, install and
-preflight steps. Plan 04-06's one focused native/WASI replay remains gated on
-the recorded 04-05 preconditions. If stopping, revert only the uncommitted
-empty-notice code accommodation if it is no longer needed; preserve unrelated
-changes.
+Continue `$gsd-autonomous --from 4` at `04-06-PLAN.md`. That plan contains the
+separately scoped one-recording native/WASI semantic replay and its exact
+preconditions. The SDK-install authorization did not itself authorize target
+execution; no full required-lane, throughput or hosted-CI window is renewed.
+All other Phase 4 stops remain in force.

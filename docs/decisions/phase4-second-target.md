@@ -48,9 +48,9 @@ confirmed the compiler, linker and sysroot. No target build or replay has run.
 The plan's
 concrete second target is `wasm32-wasip1`, using the existing C17 core, facade,
 `xkq-run` parser and installed Wasmtime 50.0.1. The current machine has native
-Apple clang, Homebrew LLVM 21 and Wasmtime, but lacks the SDK WASI linker and
-sysroot. Native object import checks remain a separate control; this proposal
-does not turn object-only evidence into an executable replay claim.
+Apple clang, Homebrew LLVM 21 and the project-local wasi-sdk compiler, linker
+and sysroot. Native object import checks remain a separate control; this
+proposal does not turn object-only evidence into an executable replay claim.
 
 The exact planned SDK archive is the official WebAssembly/wasi-sdk 27.0 arm64
 macOS release. Its official release page identifies the exact asset and digest;
@@ -141,7 +141,7 @@ and installed tree before SDK tools can run, including during CMake toolchain
 selection. A pending, declined or inconsistent record cannot execute SDK files
 even if an executable exists at the expected path.
 
-## Proposed CMake and replay path
+## CMake and replay path
 
 ## Developer workflow recommendation
 

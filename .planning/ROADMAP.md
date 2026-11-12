@@ -247,7 +247,7 @@ No additional full-run window, dependency or resource increase is granted.
   - **G5 Repository hosting and visibility for CI** (blocking-human; owner). Needed: where the repository is hosted and its visibility. A private remote is enough for CI and implies no public origin or release; a public repository would also need the license and trademark gates first. When: before FND-05 and FND-06 can complete, by Phase 4 exit. If unresolved, FND-05 and FND-06 stay open and the gap is named. The local canonical command keeps working.
   - Browser claim (blocking-human) stays closed: RUN-05 is a determinism control only.
   - Acquiring the second target's missing linker/WASI sysroot requires the exact G1 tool-acquisition decision. Wasmtime 50.0.1 is installed; its presence does not supply the missing build tools or authorize SDK acquisition.
-**Plans**: 4/10 plans executed
+**Plans**: 5/10 plans executed
 
 Plans:
 **Wave 1**
@@ -261,7 +261,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [x] 04-04-PLAN.md — Original audio observer controls and actual scope decision
-- [ ] 04-05-PLAN.md — Exact WASI tool proposal and acquisition authority
+- [x] 04-05-PLAN.md — Exact WASI tool proposal and acquisition authority
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 04-06-PLAN.md — Same-workload native and executable WASI determinism proof

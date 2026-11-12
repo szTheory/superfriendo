@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Headless Runner and Installed-Artifact Proof
-current_plan: 5
+current_plan: 6
 status: executing
-stopped_at: Owner decision required — corrected pinned WASI SDK license basis
-last_updated: "2026-11-12T13:49:25Z"
+stopped_at: Completed 04-05-PLAN.md
+last_updated: "2026-11-12T14:27:19Z"
 last_activity: 2026-11-12
-last_activity_desc: Phase4 plan 04 completed; exact archive inspected; corrected pinned license basis needs owner confirmation before SDK install
-state_head: 48e211b
+last_activity_desc: Phase4 plan 05 completed; corrected license basis confirmed and exact WASI SDK installed and preflighted
+state_head: 8cf6985
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 58
-  completed_plans: 52
+  completed_plans: 53
   percent: 43
 ---
 
@@ -29,12 +29,12 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
-Current Plan: 5
+Current Plan: 6
 Total Plans in Phase: 10
-Status: Waiting on owner confirmation of the corrected SDK license basis before any extraction or installation
-Last activity: 2026-11-12 — Phase 4 plan 04 completed; exact archive downloaded and inspected, but license-basis mismatch stopped installation
+Status: Plan 04-05 complete; continue with the bounded 04-06 native/WASI proof
+Last activity: 2026-11-12 — Exact SDK installed under corrected owner-approved license basis; tree validation and preflight passed
 
-Checkpoint: Plan 04 complete; plan 05 stopped pending owner decision; see 04-05-CHECKPOINT.md
+Checkpoint: Plan 05 complete; see 04-05-SUMMARY.md and continue 04-06-PLAN.md
 
 Progress: [████░░░░░░] 43%
 
@@ -161,6 +161,7 @@ Recent decisions affecting current work:
 - [Phase 04]: Installed S0 API contracts stay in the existing consumer and expose no facade debug symbols.
 - [Phase 04]: Exact CTest inventory comparison preserves duplicate names and rejects missing or skipped cases.
 - [Phase 04]: S0 audio remains a counted-silence model; these checks make no waveform or hardware-accuracy claim.
+- [Phase 04]: Use the exact owner-approved wasi-sdk 27 archive as a project-local build tool. Its corrected pinned source-license basis is recorded; SDK redistribution and project licensing remain unselected. Keep native CMake canonical and Docker optional until a v27 image digest and concrete contributor/CI benefit are established.
 
 ### Pending Todos
 
@@ -188,8 +189,7 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 - The late owner approval for loaded-only fallback was not used because original idle/final gates had already passed. No idle target remains deferred.
 - Phase3 facade debug-import ratchet is implemented and independently security-verified. The accountable todo is now closed after independent security and goal verification; its old-miss runtime log is unavailable, while committed pre-fix code and current real-symbol detection remain available.
 - Automated apps/tests run in the background by default. No foreground exception was needed for Phase 2.
-- Phase04 audio interpretation was approved on 2026-11-12: audio remains observer-only, S0 counted silence is unchanged, and machine waveform work remains Phase7. The exact SDK archive was acquired under the original narrow approval, but its corrected source-license basis needs new owner confirmation before extraction or install. See the active checkpoint; do not reuse the original reply for that changed basis.
-- The exact pinned SDK archive was acquired under the prior approval and inspected in the owned review stage. Its notice inventory is empty, but the pinned LLVM source review exposed terms omitted from the approved source-basis hash. The corrected basis requires a new owner confirmation before extraction, installation, or SDK execution. The archived approval remains unchanged; see `docs/decisions/phase4-second-target.md` and `04-05-CHECKPOINT.md`.
+- Phase04 audio interpretation was approved on 2026-11-12: audio remains observer-only, S0 counted silence is unchanged, and machine waveform work remains Phase7. For the SDK, the owner confirmed the corrected license basis and local install on 2026-11-12. Its empty bundled notice inventory is reconciled against pinned source files in `docs/decisions/phase4-second-target.md`; no SDK redistribution is authorized.
 
 
 ## Deferred Items
@@ -202,12 +202,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phases 1-3 complete. Phase 4 plans 01-04 are complete, including original observer-signal controls and the owner-approved observer-only scope. Plan 05 preparation and scoped guard review passed; the exact archive hash and size were verified and its empty notice inventory inspected. A newly identified pinned LLVM license-basis omission stopped extraction and installation pending owner confirmation. No SDK tool has run. The archived Phase 3 result remains 319.13s over 240s; no full retry, throughput or hosted window is renewed. The confirmed software profile still has no hardware/audio-accuracy claim. Phase 4 and the milestone remain incomplete.
+- Phases 1-3 complete. Phase 4 plans 01-05 are complete. The pinned SDK archive was hash/size checked, its empty notice inventory reconciled to the corrected source basis, and the installed tree validated under the 2-GiB ceiling. Tool preflight passed for the C compiler, WASI linker, sysroot and Wasmtime. Transaction controls now cover interrupted-stage recovery and invocation through the `wasm-ld` alias. No target build or replay has run yet; plan 04-06 remains next. The archived Phase 3 result remains 319.13s over 240s; no full retry, throughput or hosted window is renewed. The confirmed software profile still has no hardware/audio-accuracy claim. Phase 4 and the milestone remain incomplete.
 
 ## Session Continuity
 
-Last session: 2026-11-12T13:49:25Z
-Stopped at: Owner confirmation required for corrected pinned SDK license basis
+Last session: 2026-11-12T14:27:19Z
+Stopped at: Completed 04-05-PLAN.md
 Resume file: None
 
-Next actor: Owner replies whether to proceed with the exact local SDK using the corrected source-basis hash, with project license still unselected and no SDK redistribution, or to stop this SDK path. After that reply, resume `$gsd-autonomous --from 4`; plan 04 is complete, and no archive re-download is needed. No extraction, installation, or SDK tool execution has occurred. G5 hosting, new full-run/throughput windows and hosted execution remain gated. Detailed checkpoint: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-CHECKPOINT.md.
+Next actor: Agent continues `$gsd-autonomous --from 4` with plan 04-06's single bounded native/WASI proof under its existing prerequisites. The install authorization did not itself grant target execution; plan 04-06 remains the separate scoped proof. No full required lane, throughput window or hosted-CI run is renewed. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-CHECKPOINT.md.
