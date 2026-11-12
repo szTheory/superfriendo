@@ -5,14 +5,21 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 CHECK_OUT=${CHECK_OUT:-build/check/phase04-runner}
-if [ -z "${CHECK_BUILD_ID:-}" ]; then
-  TREE_ID=$(/bin/bash scripts/tree-hash.sh) || exit 2
-  TREE_ID=${TREE_ID%% *}
-  CHECK_BUILD_ID=$(printf '%s' "$TREE_ID" | cut -c1-16)
+TREE_HASH=$(/bin/bash scripts/tree-hash.sh) || exit 2
+TREE_HASH=${TREE_HASH%% *}
+TREE_BUILD_ID=$(printf '%s' "$TREE_HASH" | cut -c1-16)
+if [ -n "${CHECK_TREE_SHA256:-}" ] && [ "$CHECK_TREE_SHA256" != "$TREE_HASH" ]; then
+  echo 'FAIL-REASON: runner.output current tree differs from the check-run identity' >&2
+  exit 2
 fi
+CHECK_TREE_SHA256=${CHECK_TREE_SHA256:-$TREE_HASH}
+if [ -n "${CHECK_BUILD_ID:-}" ] && [ "$CHECK_BUILD_ID" != "$TREE_BUILD_ID" ]; then
+  echo 'FAIL-REASON: runner.output build id differs from the current source tree' >&2
+  exit 2
+fi
+CHECK_BUILD_ID=${CHECK_BUILD_ID:-$TREE_BUILD_ID}
 CMAKE_BUILD_PARALLEL_LEVEL=4
-export CMAKE_BUILD_PARALLEL_LEVEL
-export CHECK_BUILD_ID
+export CMAKE_BUILD_PARALLEL_LEVEL CHECK_BUILD_ID CHECK_TREE_SHA256
 MODE=${1:---selftest}
 case "$MODE" in
   --happy-path|--selftest|--control|--tdd) ;;
@@ -22,10 +29,32 @@ esac
 TARGET_TEST='installed S0 replay publishes separate progress, raw video, and raw audio after guest PASS'
 WORK="$CHECK_OUT/runner-output"
 LOG="$WORK/setup.log"
-PASS="$CHECK_OUT/fixtures/s0/frame-red-content.sfc"
 S0_DIR="$CHECK_OUT/fixtures/s0"
 REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
 RUNNER="$CHECK_OUT/prefix-moved/bin/xkq-run"
+PROFILE="$CHECK_OUT/prefix-moved/share/xkq/profiles/s0-ntsc-lorom.profile"
+REUSE_CURRENT_PREREQUISITES=0
+
+current_row_pass() {
+  [ -n "${CHECK_RUN_ID:-}" ] && [ -f "${CHECK_RESULTS:-}" ] && \
+    awk -F'\t' -v run="$CHECK_RUN_ID" -v id="$1" \
+      '$1 == run && $2 == id && $3 == "PASS" && $4 == 0 && $8 == "PASS" { found = 1 }
+       END { exit !found }' "$CHECK_RESULTS"
+}
+
+if [ -n "${CHECK_RUN_ID:-}" ] && [ -f "$CHECK_OUT/.xkq-relocate-receipt" ] && \
+   [ "$(cat "$CHECK_OUT/.xkq-relocate-receipt")" = "$CHECK_RUN_ID $CHECK_TREE_SHA256" ] && \
+   current_row_pass gen-l0-repro && current_row_pass build-relocate && \
+   current_row_pass s0-source && current_row_pass s0-replay; then
+  if [ -s "$CHECK_OUT/fixtures/diag-l0.bin" ] && \
+     [ -x "$CHECK_OUT/consumer-build/xkq-replay" ] && \
+     [ -s "$CHECK_OUT/fixtures/s0-source/run-a/diag-s0-pass.sfc" ] && \
+     [ -x "$RUNNER" ] && [ -s "$PROFILE" ] && \
+     [ -s "$CHECK_OUT/prefix-moved/bin/sha256.vectors" ]; then
+    S0_DIR="$CHECK_OUT/fixtures/s0-source/run-a"
+    REUSE_CURRENT_PREREQUISITES=1
+  fi
+fi
 
 mkdir -p "$WORK" "$S0_DIR" || exit 2
 RUN_BASE=$(mktemp -d "$WORK/run.XXXXXX") || exit 2
@@ -108,26 +137,30 @@ plant_missing_manifest_control() {
   fi
   echo 'runner-output: planted missing-manifest control was rejected'
 }
-CHECK_OUT="$CHECK_OUT" /bin/bash checks/gen-l0-repro.sh >"$LOG" 2>&1 || {
-  cat "$LOG" >&2
-  echo 'FAIL-REASON: runner.output prerequisite gen-l0-repro failed'
-  exit 2
-}
-CHECK_OUT="$CHECK_OUT" /bin/bash checks/s0-source.sh >>"$LOG" 2>&1 || {
-  cat "$LOG" >&2
-  echo 'FAIL-REASON: runner.output prerequisite s0-source failed'
-  exit 2
-}
-/bin/bash scripts/gen-s0.sh "$S0_DIR" >>"$LOG" 2>&1 || {
-  cat "$LOG" >&2
-  echo 'FAIL-REASON: runner.output original S0 generator failed'
-  exit 2
-}
-CHECK_OUT="$CHECK_OUT" /bin/bash checks/build-relocate.sh >>"$LOG" 2>&1 || {
-  cat "$LOG" >&2
-  echo 'FAIL-REASON: runner.output moved-prefix build failed'
-  exit 2
-}
+if [ "$REUSE_CURRENT_PREREQUISITES" = 0 ]; then
+  CHECK_OUT="$CHECK_OUT" /bin/bash checks/gen-l0-repro.sh >"$LOG" 2>&1 || {
+    cat "$LOG" >&2
+    echo 'FAIL-REASON: runner.output prerequisite gen-l0-repro failed'
+    exit 2
+  }
+  CHECK_OUT="$CHECK_OUT" /bin/bash checks/s0-source.sh >>"$LOG" 2>&1 || {
+    cat "$LOG" >&2
+    echo 'FAIL-REASON: runner.output prerequisite s0-source failed'
+    exit 2
+  }
+  /bin/bash scripts/gen-s0.sh "$S0_DIR" >>"$LOG" 2>&1 || {
+    cat "$LOG" >&2
+    echo 'FAIL-REASON: runner.output original S0 generator failed'
+    exit 2
+  }
+  CHECK_OUT="$CHECK_OUT" /bin/bash checks/build-relocate.sh >>"$LOG" 2>&1 || {
+    cat "$LOG" >&2
+    echo 'FAIL-REASON: runner.output moved-prefix build failed'
+    exit 2
+  }
+else
+  echo "runner-output: reusing installed package and S0 source from current run $CHECK_RUN_ID" >"$LOG"
+fi
 CHECK_OUT="$CHECK_OUT" /bin/bash checks/s0-replay.sh --frame-tap >"$WORK/frame-tap.tap" 2>&1 || {
   cat "$WORK/frame-tap.tap" >&2
   echo 'FAIL-REASON: runner.output established S0 frame-tap did not pass'
@@ -137,7 +170,7 @@ CHECK_OUT="$CHECK_OUT" /bin/bash checks/s0-replay.sh --frame-tap >"$WORK/frame-t
 CONTENT="$S0_DIR/diag-s0-pass.sfc"
 RECORDING="$S0_DIR/frame-red.xkqr"
 EXPECTATION="$S0_DIR/frame-red.expect"
-INSTALLED_PROFILE="$CHECK_OUT/prefix-moved/share/xkq/profiles/s0-ntsc-lorom.profile"
+INSTALLED_PROFILE="$PROFILE"
 [ -s "$CONTENT" ] && [ -s "$RECORDING" ] && [ -s "$EXPECTATION" ] || {
   echo 'FAIL-REASON: runner.output frame-tap source artifacts are missing' >&2
   exit 2

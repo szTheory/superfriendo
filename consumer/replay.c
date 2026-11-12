@@ -848,9 +848,10 @@ static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc,
 
 static int usage(void) {
   fprintf(stderr,
-          "usage: xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]\n"
-          "                  [--expect PATH] [--alloc-fill HEX] [--test-audio-mutation missing|truncated|count|channels|format|extra|max-count|zero-null]\n"
-          "       xkq-replay [--vectors PATH] --sha256-selftest-only\n");
+          "usage: xkq-run|xkq-replay --content PATH --recording PATH [--profile ID] [--expect PATH]\n"
+          "                       [--expect-refusal ID] [--vectors PATH]\n"
+          "                       [--output-dir DIR --profile-record PATH]\n"
+          "       xkq-run|xkq-replay [--vectors PATH] --sha256-selftest-only\n");
   return 2;
 }
 
