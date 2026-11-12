@@ -82,19 +82,23 @@ if [ "$CONTROL" = 1 ]; then
   }
   grep -vE '^(memset|bzero|memcpy|memmove)$' "$ALLOW" > "$D/allow-minus-memset.allow"
   control allow-minus-memset "$SRC" "$D/allow-minus-memset.allow"
-  cp "$SRC" "$D/printf.c" || exit 2
+  copy_mutable_source() {
+    local destination=$1
+    cp "$SRC" "$destination" && chmod u+w "$destination"
+  }
+  copy_mutable_source "$D/printf.c" || exit 2
   {
     echo 'extern int printf(const char *fmt, ...);'
     echo 'int xkq_plant_printf(int n) { return printf("%d\n", n); }'
   } >> "$D/printf.c"
   control printf "$D/printf.c" "$ALLOW"
-  cp "$SRC" "$D/clock.c" || exit 2
+  copy_mutable_source "$D/clock.c" || exit 2
   {
     echo 'extern int clock_gettime(int clock_id, void *ts);'
     echo 'int xkq_plant_clock(void) { return clock_gettime(0, (void *)0); }'
   } >> "$D/clock.c"
   control clock-gettime "$D/clock.c" "$ALLOW"
-  cp "$SRC" "$D/debug-reference.c" || exit 2
+  copy_mutable_source "$D/debug-reference.c" || exit 2
   {
     echo 'unsigned int xkq_plant_debug_import(xkq_core_sys *state, unsigned int tail_bytes) {'
     echo '  return xkq_core_debug_set_flat(state, tail_bytes);'

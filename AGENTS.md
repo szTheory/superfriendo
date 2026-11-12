@@ -27,6 +27,9 @@ API/ABI, hardware profile, release visibility and license remain undecided.
 
 - Build the emulator in portable C17 with CMake; portability is the owner's
   stated reason for choosing C.
+- The earlier G1 Rust/Cargo toolchain permission was for tracer evaluation and
+  was superseded by the C17 decision. Do not treat Cargo or a firewall prompt
+  about Cargo as authority to build the emulator in Rust.
 - Keep the long-term quality goal ambitious and the delivery sequence explicit.
   Treat proposed features and first-profile choices as hypotheses until they
   are accepted or validated.

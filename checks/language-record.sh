@@ -373,6 +373,7 @@ UNDETECTED=0
 plant() {  # NAME TOKEN SED-EXPR-ON-SECTION-TEXT : mutate a copy, run this script on it, require the token
   local name=$1 tok=$2 rc
   cp "$REC" "$T/plant-$name.md"
+  chmod u+w "$T/plant-$name.md" || exit 2
   case "$name" in
     threshold-number)   # one number in (e) moves: T6's 60 CMake lines becomes 61
       awk 'BEGIN { s = 0 } /^## / { s = (index($0, "## (e) ") == 1) } s && !d && index($0, "more than 60 CMake lines") { sub(/more than 60 CMake/, "more than 61 CMake"); d = 1 } { print }' \

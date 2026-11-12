@@ -28,7 +28,8 @@ archive_notice_review_unexpected=none
 archive_notice_review_attribution=executor-direct
 archive_notice_review_date=2026-11-12
 replay_status=passed
-replay_evidence=build/check/phase04-wasi-replay/run.cZ8Va0/evidence/evidence.tsv
+replay_evidence=build/evidence/phase04-wasi-replay/run.cZ8Va0/evidence/evidence.tsv
+replay_evidence_retention=missing-after-canonical-output-cleanup; no replay rerun is authorized
 replay_source_commit=916906f8f2a8a5c716a81aa97c98db92a5ffbd4b
 replay_source_tree_sha256=bd362c742f1a5571de2b92494f2879a9488d49c085a80a86a9f49e026984919c
 archive_footprint=installed_allocated_bytes:525709312; installer peak check passed at <=2147483648 bytes; exact staged peak not logged
@@ -191,7 +192,10 @@ validation recursion. Wasmtime enforced 1B fuel, a 30-second guest timeout and
 64-MiB total memory. This single replay is not a throughput sample, full
 required-lane run, hosted CI run, hardware-accuracy test or release claim.
 See [the 04-06 execution summary](../../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-06-SUMMARY.md)
-and the ignored local evidence at `build/check/phase04-wasi-replay/run.cZ8Va0/`.
+for the recorded historical result. The canonical output cleanup removed the
+previous evidence file; only the remaining input copies under
+`build/evidence/phase04-wasi-replay/run.cZ8Va0/` are present. No replay rerun is
+authorized by the consumed Phase 4 window.
 The existing confirmed profile remains a bounded software model with
 `hardware_accuracy=model-not-qualified`, `profile_scoped_claims=none`, no IPL
 execution, and no hardware/game/audio-accuracy claim.
@@ -226,9 +230,13 @@ above. The bounded 04-06 executable replay has now passed; this review does not
 close Phase 4 or renew the full-lane, throughput or hosted-CI windows.
 
 SDK preparation logs are retained under the ignored
-`build/evidence/phase04-wasi-prep/` directory. Replay evidence and commands are
-retained under the ignored `build/check/phase04-wasi-replay/run.cZ8Va0/evidence/`
-directory. The full lane, throughput run and hosted CI window have not occurred.
+`build/evidence/phase04-wasi-prep/` directory. The replay's evidence file is no
+longer available after canonical output cleanup; only partial input copies
+remain under `build/evidence/phase04-wasi-replay/run.cZ8Va0/`. Since this
+decision was recorded, the separately approved local required lane and three
+throughput samples have run; see
+[`04-RUNTIME.md`](../../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-RUNTIME.md)
+for their results. No WASI replay rerun is authorized, and hosted CI has not run.
 
 ## Original owner decision — 2026-11-12
 

@@ -27,10 +27,26 @@ timing scope, elapsed nanoseconds and seconds, derived rate, package/build
 identities, and each unique 64-hex observation digest. Duplicate or contradictory
 fields fail closed before a sample can qualify.
 
-The proposed sample has three fresh invocations, no warmup, a 60-second
-per-process limit and a 180-second total limit. A failure stops the sequence;
-there is no automatic retry. No throughput samples have been authorized or
-recorded yet. See [the Phase 4 runtime-window decision](decisions/phase4-runtime-windows.md)
+The approved 2026-11-12 candidate produced exactly three fresh invocations, no
+warmup, a 60-second per-process limit and a 180-second total limit. All samples
+passed semantic and identity checks:
+
+| Sample | Host elapsed | Master clocks / host second |
+|--------|--------------|-----------------------------|
+| 1 | 6,712,000 ns | 14,899,284 |
+| 2 | 6,277,000 ns | 15,931,814 |
+| 3 | 6,028,000 ns | 16,589,913 |
+
+Each sample executed 100,004 clocks (four-clock instruction-boundary overshoot),
+one frame, 149 audio samples and 74 audio chunks. Progress, raw-video and
+raw-audio observation digests matched across all samples. The host was macOS
+26.6.2 on arm64 Mac17,9 with 18 CPUs; observed one-minute load averages were
+29.71, 30.00 and 30.32 before the respective samples (five- and fifteen-minute
+averages were 32.63 and 29.57–29.55). These are measurements of this identified
+diagnostic profile under the observed host conditions, not a performance target
+or a hardware-accuracy claim. The required-lane result and exact identities are
+recorded in [04-RUNTIME.md](../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-RUNTIME.md).
+See [the Phase 4 runtime-window decision](decisions/phase4-runtime-windows.md)
 for the candidate-bound approval gate.
 
 ## Required-lane wall time
@@ -43,6 +59,12 @@ force. The measured 11.766-second Git-history extraction lead is setup evidence
 only; it does not cover the full 79.13-second overrun and no production change
 or guaranteed recovery is claimed.
 
-Phase 4 proposes one separately approved canonical run. A failed run remains a
-failure; no retry or changed threshold is implied. The timing proposal is not
-throughput data and does not establish hardware accuracy.
+Phase 4's one approved canonical run took 555.93 seconds, passed 26 of 42
+required rows, and failed the unchanged loaded 240-second budget. Its slowest
+rows were `check-rights` (120s, timeout), `check-ledger` (78s),
+`checker-selftest` (47s), `core-tests` (32s) and `core-purity-mutations` (31s).
+Mutation controls encountered read-only files in the candidate snapshot and
+stale read-only cleanup residue; other failures included a package-path
+allowlist mismatch and an S0 replay assertion. This result is preserved and was
+not retried. It does not qualify the runtime gate. See [04-RUNTIME.md](../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-RUNTIME.md)
+for the exact candidate, failed rows and follow-up.

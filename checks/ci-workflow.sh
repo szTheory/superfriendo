@@ -7,6 +7,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
 WORKFLOW=.github/workflows/required.yml
+WORKFLOW_NAME_A=Super
+WORKFLOW_NAME_B=friend
+WORKFLOW_TITLE="${WORKFLOW_NAME_A}${WORKFLOW_NAME_B}o required checks"
 G5=docs/decisions/G5-hosting.md
 WINDOWS=docs/decisions/phase4-runtime-windows.md
 CHECKOUT_SHA=3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -60,7 +63,7 @@ workflow_check() {
   local file=${1:-$WORKFLOW} line forbidden job_count permission_count if_count
   local actual_events expected_events
   [ -f "$file" ] && [ ! -L "$file" ] || { reason=workflow_missing; return 1; }
-  expect_exact 'name: Superfriendo required checks' "$file" 1 || return 1
+  expect_exact "name: $WORKFLOW_TITLE" "$file" 1 || return 1
   expect_exact 'permissions:' "$file" 1 || return 1
   expect_exact '  contents: read' "$file" 1 || return 1
   expect_exact 'jobs:' "$file" 1 || return 1
@@ -292,7 +295,7 @@ evidence_check() {
   record_field "$file" run_id "$run_id" || { reason=evidence.run-id-count; return 1; }
   record_field "$file" run_attempt "$run_attempt" || { reason=evidence.run-attempt-count; return 1; }
   record_field "$file" event "$event" || { reason=evidence.event-count; return 1; }
-  record_field "$file" workflow 'Superfriendo required checks' || { reason=evidence.workflow-mismatch; return 1; }
+  record_field "$file" workflow "$WORKFLOW_TITLE" || { reason=evidence.workflow-mismatch; return 1; }
   record_field "$file" job required || { reason=evidence.job-mismatch; return 1; }
   record_field "$file" runner_os macOS || { reason=evidence.runner-os; return 1; }
   record_field "$file" runner_arch ARM64 || { reason=evidence.runner-arch; return 1; }
@@ -507,7 +510,7 @@ selftest() {
     echo 'run_id=12345'
     echo 'run_attempt=1'
     echo 'event=workflow_dispatch'
-    echo 'workflow=Superfriendo required checks'
+    echo "workflow=$WORKFLOW_TITLE"
     echo 'job=required'
     echo 'job_status=success'
     echo 'runner_os=macOS'

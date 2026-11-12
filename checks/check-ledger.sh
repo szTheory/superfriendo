@@ -52,6 +52,7 @@ if [ "$CONTROL" = 1 ]; then
     [ -f "$SELF/$p" ] && [ ! -L "$SELF/$p" ] || continue
     mkdir -p "$C/$(dirname "$p")" && cp -p "$SELF/$p" "$C/$p" || exit 2
   done < "$T/ctl.list"
+  chmod u+w "$C/fixtures/l0/good.xkqr" || exit 2
   git -C "$C" init -q && git -C "$C" add -A >/dev/null 2>&1 || exit 2
   # flip the first byte of the copied good recording (same size, different content)
   first=$(head -c 1 "$C/fixtures/l0/good.xkqr")

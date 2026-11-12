@@ -155,9 +155,10 @@ was answered `confirm-c17` on 2026-11-09, the Rust skeleton was deleted, and tho
 G1 accepted is git-ignored, is used by no inventory row, and may be removed with `rm -rf .toolchain`; that is
 the owner's call and no agent does it.
 `planned` rows have `cmd` `-`, are never run, and exist so a failure class stays on
-record (`fuzz-recording-parser`, `miri-facade`). `perf-throughput` is a required
-synthetic arithmetic and workload-identity check; its separately gated installed
-runner samples are never launched by the required lane.
+record (`fuzz-recording-parser`, `miri-facade`). `throughput-math-selftest` is the
+required synthetic arithmetic and workload-identity check. `perf-throughput` is a
+measured-lane command guarded by a candidate-bound owner approval; it never runs in
+the required PR lane and stops on the first failed sample.
 `retired` rows are tombstones for removed ids and are never run.
 
 ## The inventory
