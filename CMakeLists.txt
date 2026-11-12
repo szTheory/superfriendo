@@ -38,8 +38,20 @@ if(NOT XKQ_CORE_IMPL STREQUAL "c")
   message(FATAL_ERROR "xkq: XKQ_CORE_IMPL must be c (the Rust skeleton was deleted at gate G2), got ${XKQ_CORE_IMPL}")
 endif()
 
-if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
-  message(FATAL_ERROR "xkq: the skeleton is verified with Apple clang only (found ${CMAKE_C_COMPILER_ID})")
+set(XKQ_TARGET_WASI OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+  set(XKQ_TARGET_WASI ON)
+  if(CMAKE_VERSION VERSION_LESS 3.31)
+    message(FATAL_ERROR "xkq: the WASI target requires CMake 3.31 or newer")
+  endif()
+  if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang" OR
+     NOT CMAKE_C_COMPILER_TARGET STREQUAL "wasm32-wasip1")
+    message(FATAL_ERROR "xkq: WASI requires the pinned SDK clang targeting wasm32-wasip1")
+  endif()
+else()
+  if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "xkq: the native skeleton is verified with Apple clang only (found ${CMAKE_C_COMPILER_ID})")
+  endif()
 endif()
 
 execute_process(COMMAND ${CMAKE_C_COMPILER} -print-resource-dir
@@ -55,6 +67,10 @@ set(XKQ_COMMON_FLAGS -fwrapv -Wall -Wextra -Wunsequenced -fno-stack-protector -O
 if(XKQ_SANITIZE)
   set(XKQ_SAN_FLAGS -fsanitize=address,undefined -fno-sanitize-recover=all)
 endif()
+set(XKQ_TARGET_CORE_CPU_FLAG -mgeneral-regs-only)
+if(XKQ_TARGET_WASI)
+  set(XKQ_TARGET_CORE_CPU_FLAG "")
+endif()
 
 # The installed identity record keeps target/flags evidence without leaking host paths. Prefix-map
 # locations affect debug-path normalization but are represented by one stable marker in the flags hash.
@@ -62,7 +78,7 @@ set(XKQ_PACKAGE_COMPILER "${CMAKE_C_COMPILER_ID}-${CMAKE_C_COMPILER_VERSION}")
 set(XKQ_PACKAGE_TARGET "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
 set(XKQ_PACKAGE_CMAKE_VERSION "${CMAKE_VERSION}")
 set(XKQ_PACKAGE_BUILD_FLAGS
-  "${CMAKE_C_FLAGS};${XKQ_COMMON_FLAGS};-ffreestanding;-fno-builtin;-nostdinc;-isystem;${XKQ_CLANG_RESOURCE_DIR}/include;-mgeneral-regs-only;${XKQ_SAN_FLAGS};runner:${XKQ_SAN_FLAGS};-Wall;-Wextra;-fwrapv")
+  "${CMAKE_C_FLAGS};${XKQ_COMMON_FLAGS};-ffreestanding;-fno-builtin;-nostdinc;-isystem;${XKQ_CLANG_RESOURCE_DIR}/include;${XKQ_TARGET_CORE_CPU_FLAG};${XKQ_SAN_FLAGS};runner:${XKQ_SAN_FLAGS};-Wall;-Wextra;-fwrapv")
 string(REGEX REPLACE "-ffile-prefix-map=[^=; ]+=" "-ffile-prefix-map=<path>="
   XKQ_PACKAGE_BUILD_FLAGS "${XKQ_PACKAGE_BUILD_FLAGS}")
 string(SHA256 XKQ_PACKAGE_FLAGS_SHA256 "${XKQ_PACKAGE_BUILD_FLAGS}")
@@ -74,7 +90,7 @@ configure_file(cmake/package-manifest.cmake
 add_library(xkq_core OBJECT c/core/l0_core.c c/core/sys.c)
 target_compile_options(xkq_core PRIVATE
   ${XKQ_COMMON_FLAGS} -ffreestanding -fno-builtin -nostdinc -isystem ${XKQ_CLANG_RESOURCE_DIR}/include
-  -mgeneral-regs-only ${XKQ_SAN_FLAGS})
+  ${XKQ_TARGET_CORE_CPU_FLAG} ${XKQ_SAN_FLAGS})
 
 # Facade plus the core objects in one static library libxkq.a.
 add_library(xkq STATIC c/facade/facade.c $<TARGET_OBJECTS:xkq_core>)
