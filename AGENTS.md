@@ -20,11 +20,13 @@ evidence and working preferences; `$gsd-new-project` owns the formal
 
 The owner selected **Superfriendo** as the working name for a new Super Nintendo
 Entertainment System / Super Famicom emulator. Name selection does not establish
-trademark clearance. No implementation language, API/ABI, hardware profile,
-release visibility or license has been selected for this project.
+trademark clearance. The owner selected **C17 with CMake only** for portability.
+API/ABI, hardware profile, release visibility and license remain undecided.
 
 ## Project and engineering direction
 
+- Build the emulator in portable C17 with CMake; portability is the owner's
+  stated reason for choosing C.
 - Keep the long-term quality goal ambitious and the delivery sequence explicit.
   Treat proposed features and first-profile choices as hypotheses until they
   are accepted or validated.
