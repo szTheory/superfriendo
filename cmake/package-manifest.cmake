@@ -9,7 +9,13 @@ set(XKQ_PACKAGE_FLAGS_SHA256 "@XKQ_PACKAGE_FLAGS_SHA256@")
 
 set(_xkq_prefix "${CMAKE_INSTALL_PREFIX}")
 set(_xkq_share "${_xkq_prefix}/share/xkq")
-set(_xkq_export_fragments "@XKQ_PACKAGE_EXPORT_FRAGMENTS@")
+set(_xkq_export_fragments "")
+if(CMAKE_INSTALL_CONFIG_NAME)
+  string(TOLOWER "${CMAKE_INSTALL_CONFIG_NAME}" _xkq_install_config_lower)
+  list(APPEND _xkq_export_fragments "xkqConfig-${_xkq_install_config_lower}.cmake")
+else()
+  list(APPEND _xkq_export_fragments "xkqConfig-noconfig.cmake")
+endif()
 set(_xkq_expected
   "bin/sha256.vectors"
   "bin/xkq-run"
