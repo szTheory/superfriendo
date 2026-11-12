@@ -456,11 +456,11 @@ static int output_record_audio(output_context *out, const xkq_progress *p, uint6
   if ((length > 0u && bytes == NULL) ||
       !output_buffer_append(out, &out->audio, bytes, length)) return 0;
   written = snprintf(line, sizeof line,
-      "audio\t%" PRIu64 "\t%" PRIu64 "\t%u\t%" PRIu64 "\t-\t-\t-\t-\t-\t-"
-      "\t%u\t%u\t%u\t%" PRIu64 "\t%" PRIu64 "\t%" PRIu64 "\t%016" PRIx64 "\t%016" PRIx64
+      "audio\t%" PRIu64 "\t%" PRIu64 "\t%u\t%" PRIu64 "\t-\t-\t-\t%u\t-\t-"
+      "\t%u\t%u\t%" PRIu64 "\t%" PRIu64 "\t%" PRIu64 "\t%016" PRIx64 "\t%016" PRIx64
       "\t%016" PRIx64 "\t%" PRIu64 "\t%" PRIu64 "\n",
-      index, offset, (unsigned)length, p->ticks, (unsigned)desc->rate, (unsigned)desc->channels,
-      (unsigned)desc->format, (uint64_t)desc->samples, p->frames, p->events_applied,
+      index, offset, (unsigned)length, p->ticks, (unsigned)desc->format,
+      (unsigned)desc->rate, (unsigned)desc->channels, (uint64_t)desc->samples, p->frames, p->events_applied,
       p->latch_xor, p->scratch_lo, p->scratch_hi, p->audio_samples_total, desc->time_consumed);
   return written >= 0 && (size_t)written < sizeof line &&
          output_append_line(out, &out->streams, line, (size_t)written);
@@ -472,7 +472,7 @@ static int test_zero_length_audio_append(const xkq_progress *progress, const xkq
   xkq_progress empty_progress = *progress;
   xkq_audio_desc empty_audio = *audio;
   static const char expected_prefix[] =
-    "audio\t0\t0\t0\t0\t-\t-\t-\t-\t-\t-\t32000\t2\t1\t0\t";
+    "audio\t0\t0\t0\t0\t-\t-\t-\t1\t-\t-\t32000\t2\t0\t0\t";
   int ok;
   memset(&probe, 0, sizeof probe);
   probe.dirfd = -1;
