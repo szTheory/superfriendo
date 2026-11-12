@@ -30,9 +30,20 @@ usage() {
 }
 
 hash_file() {
-  if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{ print $1 }'
-  elif command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
-  else return 1; fi
+  local output digest
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  if command -v shasum >/dev/null 2>&1; then
+    output=$(shasum -a 256 "$1" 2>/dev/null) || return 1
+  elif command -v sha256sum >/dev/null 2>&1; then
+    output=$(sha256sum "$1" 2>/dev/null) || return 1
+  else
+    return 1
+  fi
+  case "$output" in *$'\n'*) return 1 ;; esac
+  digest=${output%% *}
+  is_sha256 "$digest" || return 1
+  case "${output#"$digest"}" in ' '*|$'\t'*) ;; *) return 1 ;; esac
+  printf '%s\n' "$digest"
 }
 
 command_from_argv() {
@@ -48,6 +59,34 @@ command_from_argv() {
 value_of() { # value_of FILE KEY: exactly one key=value record, else empty
   awk -F= -v key="$2" '$1 == key { n++; value=substr($0, index($0, "=") + 1) }
     END { if (n == 1) print value }' "$1"
+}
+
+is_sha256() {
+  case "$1" in ''|*[!0123456789abcdefABCDEF]*) return 1 ;; esac
+  [ "${#1}" = 64 ]
+}
+
+digest_values_ok() {
+  local value
+  for value in "$@"; do is_sha256 "$value" || return 1; done
+}
+
+digest_fields_ok() {
+  local file key value
+  file=$1
+  shift
+  [ -r "$file" ] || return 1
+  for key in "$@"; do
+    value=$(value_of "$file" "$key") || return 1
+    is_sha256 "$value" || return 1
+  done
+}
+
+approval_digest_fields_ok() {
+  digest_fields_ok "$APPROVAL" \
+    candidate_tree_sha256 package_manifest_sha256 source_identity_sha256 \
+    runner_sha256 library_sha256 header_sha256 profile_sha256 flags_sha256 \
+    content_sha256 recording_sha256 expectation_sha256
 }
 
 host_os() { sw_vers -productVersion 2>/dev/null || uname -s; }
@@ -123,6 +162,7 @@ approval_allows() {
   [ "$(head -n 1 "$APPROVAL")" = 'format=xkq-runtime-approval-v1' ] || {
     echo 'REFUSED: runtime.approval-format'; return 1;
   }
+  approval_digest_fields_ok || { echo 'REFUSED: runtime.approval-digest-schema'; return 1; }
   [ "$(value_of "$APPROVAL" owner_reply)" != '' ] &&
   [ "$(value_of "$APPROVAL" approval_recorded_utc)" != '' ] || {
     echo 'REFUSED: runtime.approval-reply'; return 1;
@@ -379,6 +419,9 @@ print_plan() {
     content_hash=missing recording_hash=missing expectation_hash=missing profile_hash=missing
     binding=incomplete
   fi
+  digest_values_ok "$tree" "$pkg_hash" "$identity_hash" "$runner_hash" \
+    "$library_hash" "$header_hash" "$source_tree" "$profile_hash" \
+    "$content_hash" "$recording_hash" "$expectation_hash" "$flags_hash" || binding=incomplete
   echo 'format=xkq-phase4-runtime-proposal-v1'
   echo "proposal_status=$binding"
   echo "source_commit=$commit"
@@ -449,7 +492,7 @@ approval_check() {
   APPROVAL="$temp/wrong.tsv"
   reason=$(approval_allows required 2>&1)
   rc=$?
-  [ "$rc" != 0 ] && [ "$reason" = 'REFUSED: runtime.candidate-binding' ] || {
+  [ "$rc" != 0 ] && [ "$reason" = 'REFUSED: runtime.approval-digest-schema' ] || {
     APPROVAL=$saved_approval; rm -rf "$temp";
     echo 'FAIL-REASON: runtime.control-stale-binding'; return 1;
   }
@@ -549,6 +592,7 @@ SAMPLE_EOF
   EVIDENCE=$saved_evidence
   rm -rf "$temp"
   [ "$sample_rc" != 0 ] || { echo 'FAIL-REASON: runtime.output-digest-mismatch'; return 1; }
+  synthetic_hash_control || return $?
   synthetic_window_control || return $?
   if [ -e "$APPROVAL" ]; then
     echo 'runtime-approval-check: local record present; exact candidate/resource validation remains fail-closed'
@@ -590,6 +634,109 @@ RUNNER_EOF
   echo 'runtime-argument-control: spaces, apostrophes and shell metacharacters remain argv data'
 }
 
+synthetic_hash_control() {
+  local temp saved_approval rc reason
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-hash.XXXXXX") || return 2
+  saved_approval=$APPROVAL
+  printf 'synthetic hash input\n' > "$temp/data" || { rm -rf "$temp"; return 2; }
+  hash_file "$temp/missing" >/dev/null 2>&1
+  rc=$?
+  [ "$rc" != 0 ] || { rm -rf "$temp"; echo 'FAIL-REASON: runtime.control-hash-read-failure'; return 1; }
+  shasum() { return 1; }
+  hash_file "$temp/data" >/dev/null 2>&1
+  rc=$?
+  unset -f shasum
+  [ "$rc" != 0 ] || { rm -rf "$temp"; echo 'FAIL-REASON: runtime.control-hash-tool-failure'; return 1; }
+  shasum() { return 0; }
+  hash_file "$temp/data" >/dev/null 2>&1
+  rc=$?
+  unset -f shasum
+  [ "$rc" != 0 ] || { rm -rf "$temp"; echo 'FAIL-REASON: runtime.control-hash-empty-result'; return 1; }
+  cat > "$temp/approval.tsv" <<'APPROVAL_EOF'
+format=xkq-runtime-approval-v1
+owner_reply=synthetic-only
+approval_recorded_utc=2000-01-01T00:00:00Z
+candidate_tree_sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+package_manifest_sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+source_identity_sha256=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+runner_sha256=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+library_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+header_sha256=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+profile_sha256=1111111111111111111111111111111111111111111111111111111111111111
+flags_sha256=2222222222222222222222222222222222222222222222222222222222222222
+content_sha256=3333333333333333333333333333333333333333333333333333333333333333
+recording_sha256=4444444444444444444444444444444444444444444444444444444444444444
+expectation_sha256=5555555555555555555555555555555555555555555555555555555555555555
+APPROVAL_EOF
+  digest_fields_ok "$temp/approval.tsv" candidate_tree_sha256 package_manifest_sha256 \
+    source_identity_sha256 runner_sha256 library_sha256 header_sha256 profile_sha256 \
+    flags_sha256 content_sha256 recording_sha256 expectation_sha256 || {
+      rm -rf "$temp"; echo 'FAIL-REASON: runtime.control-approval-digest-valid'; return 1;
+    }
+  cp "$temp/approval.tsv" "$temp/approval-duplicate.tsv" || { rm -rf "$temp"; return 2; }
+  printf 'package_manifest_sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n' \
+    >> "$temp/approval-duplicate.tsv"
+  ! digest_fields_ok "$temp/approval-duplicate.tsv" candidate_tree_sha256 package_manifest_sha256 \
+    source_identity_sha256 runner_sha256 library_sha256 header_sha256 profile_sha256 \
+    flags_sha256 content_sha256 recording_sha256 expectation_sha256 || {
+      rm -rf "$temp"; echo 'FAIL-REASON: runtime.control-duplicate-digest'; return 1;
+    }
+  APPROVAL="$temp/approval-duplicate.tsv"
+  reason=$(approval_allows required 2>&1)
+  rc=$?
+  [ "$rc" != 0 ] && [ "$reason" = 'REFUSED: runtime.approval-digest-schema' ] || {
+    APPROVAL=$saved_approval; rm -rf "$temp";
+    echo 'FAIL-REASON: runtime.control-approval-schema-failure'; return 1;
+  }
+  sed 's/^content_sha256=.*/content_sha256=not-a-sha256/' "$temp/approval.tsv" > "$temp/approval-invalid.tsv" || {
+    APPROVAL=$saved_approval; rm -rf "$temp"; return 2;
+  }
+  APPROVAL="$temp/approval-invalid.tsv"
+  reason=$(approval_allows required 2>&1)
+  rc=$?
+  [ "$rc" != 0 ] && [ "$reason" = 'REFUSED: runtime.approval-digest-schema' ] || {
+    APPROVAL=$saved_approval; rm -rf "$temp";
+    echo 'FAIL-REASON: runtime.control-malformed-approval-digest'; return 1;
+  }
+  cat > "$temp/proposal.tsv" <<'PROPOSAL_EOF'
+source_tree_sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+package_manifest_sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+source_identity_sha256=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+installed_runner_sha256=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+installed_library_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+installed_header_sha256=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+package_source_tree_sha256=1111111111111111111111111111111111111111111111111111111111111111
+profile_sha256=2222222222222222222222222222222222222222222222222222222222222222
+content_sha256=3333333333333333333333333333333333333333333333333333333333333333
+recording_sha256=4444444444444444444444444444444444444444444444444444444444444444
+expectation_sha256=5555555555555555555555555555555555555555555555555555555555555555
+flags_sha256=6666666666666666666666666666666666666666666666666666666666666666
+PROPOSAL_EOF
+  digest_fields_ok "$temp/proposal.tsv" source_tree_sha256 package_manifest_sha256 \
+    source_identity_sha256 installed_runner_sha256 installed_library_sha256 \
+    installed_header_sha256 package_source_tree_sha256 profile_sha256 content_sha256 \
+    recording_sha256 expectation_sha256 flags_sha256 || {
+      APPROVAL=$saved_approval; rm -rf "$temp";
+      echo 'FAIL-REASON: runtime.control-proposal-digest-valid'; return 1;
+    }
+  sed 's/^content_sha256=.*/content_sha256=not-a-sha256/' "$temp/proposal.tsv" > "$temp/proposal-bad.tsv" || {
+    APPROVAL=$saved_approval; rm -rf "$temp"; return 2;
+  }
+  ! digest_fields_ok "$temp/proposal-bad.tsv" source_tree_sha256 package_manifest_sha256 \
+    source_identity_sha256 installed_runner_sha256 installed_library_sha256 \
+    installed_header_sha256 package_source_tree_sha256 profile_sha256 content_sha256 \
+    recording_sha256 expectation_sha256 flags_sha256 || {
+      APPROVAL=$saved_approval; rm -rf "$temp";
+      echo 'FAIL-REASON: runtime.control-proposal-digest-schema'; return 1;
+    }
+  digest_fields_ok "$temp/unreadable.tsv" source_tree_sha256 >/dev/null 2>&1
+  rc=$?
+  APPROVAL=$saved_approval
+  rm -rf "$temp"
+  [ "$rc" != 0 ] || { echo 'FAIL-REASON: runtime.control-schema-read-failure'; return 1; }
+  echo 'runtime-hash-control: read errors, hash-tool failures and malformed or duplicate approval/proposal digests are refused'
+}
+
 synthetic_window_cleanup() {
   release_runtime_lock
   rm -rf "$temp"
@@ -622,6 +769,17 @@ synthetic_window_control() {
 format=xkq-runtime-approval-v1
 owner_reply=synthetic-only
 approval_recorded_utc=2000-01-01T00:00:00Z
+candidate_tree_sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+package_manifest_sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+source_identity_sha256=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+runner_sha256=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+library_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+header_sha256=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+profile_sha256=1111111111111111111111111111111111111111111111111111111111111111
+flags_sha256=2222222222222222222222222222222222222222222222222222222222222222
+content_sha256=3333333333333333333333333333333333333333333333333333333333333333
+recording_sha256=4444444444444444444444444444444444444444444444444444444444444444
+expectation_sha256=5555555555555555555555555555555555555555555555555555555555555555
 required_runs=1
 approve_required=yes
 APPROVAL_EOF
