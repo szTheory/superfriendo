@@ -33,6 +33,14 @@ target_compile_definitions(xkq-replay PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}" XKQ
 target_compile_options(xkq-replay PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
+# Synthetic signal controls exercise the exact installed-consumer observer without
+# installing a second executable or introducing machine-side audio behavior.
+add_executable(xkq-audio-observer tests/audio-observer.c expect.c)
+target_include_directories(xkq-audio-observer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(xkq-audio-observer PRIVATE xkq::xkq)
+target_compile_options(xkq-audio-observer PRIVATE -Wall -Wextra -fwrapv
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+
 # The independent SHA-256 vectors sit next to the executable; xkq-replay proves its helper
 # against them at every start (D-20). A missing copy fails the run visibly.
 configure_file(${CMAKE_SOURCE_DIR}/../fixtures/sha256.vectors ${CMAKE_BINARY_DIR}/sha256.vectors COPYONLY)
