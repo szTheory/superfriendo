@@ -17,6 +17,7 @@ digest_domain_audio	digest_domain_audio	xkq-audio-v0\0	domain-separation prefix 
 identity_format	identity_format	xkq-run-identity-v1	format id of the run identity record	active
 package_manifest_format	package_manifest_format	xkq-package-manifest-v1	complete installed payload SHA-256 manifest	active
 run_manifest_format	run_manifest_format	xkq-run-manifest-v1	completion record for one headless replay run	active
+unbound_run_manifest_format	unbound_run_manifest_format	xkq-unbound-run-manifest-v1	legacy source-tree output record without installed package binding	active
 machine_profile_id	machine_profile_id	diag-l0	machine profile of the original diagnostic toy machine	active
 claim_profile_id	claim_profile_id	diagnostic-only	claim profile for diagnostic-level claims	active
 component_profile_id	component_profile_id	cpu-65816-flat	claim profile of the component-only 65C816 claim on a flat bus (no console, region or cartridge)	active

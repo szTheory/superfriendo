@@ -33,6 +33,7 @@ S0_DIR="$CHECK_OUT/fixtures/s0"
 REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
 RUNNER="$CHECK_OUT/prefix-moved/bin/xkq-run"
 PROFILE="$CHECK_OUT/prefix-moved/share/xkq/profiles/s0-ntsc-lorom.profile"
+PACKAGE_MANIFEST="$CHECK_OUT/prefix-moved/share/xkq/package.sha256"
 REUSE_CURRENT_PREREQUISITES=0
 
 current_row_pass() {
@@ -106,7 +107,8 @@ run_installed_failure() {
   local name=$1 reason=$2 expectation=$3 assertion=$4 destination="$RUN_BASE/failure-$1"
   local output status
   output=$(ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
-    --expect "$expectation" --profile-record "$INSTALLED_PROFILE" --output-dir "$destination" 2>&1)
+    --expect "$expectation" --profile-record "$INSTALLED_PROFILE" --package-manifest "$PACKAGE_MANIFEST" \
+    --output-dir "$destination" 2>&1)
   status=$?
   [ "$status" = 1 ] || fail "$name exited $status instead of semantic failure 1"
   printf '%s\n' "$output" | grep -q "^FAIL-REASON: s0\\.$reason" || \
@@ -118,7 +120,8 @@ run_installed_failure() {
 assert_output_refusal() {
   local label=$1 destination=$2 output status
   output=$(ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
-    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$destination" 2>&1)
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --package-manifest "$PACKAGE_MANIFEST" \
+    --output-dir "$destination" 2>&1)
   status=$?
   [ "$status" = 2 ] || fail "$label did not refuse with usage/refusal exit 2"
   printf '%s\n' "$output" | grep -q '^REFUSED: output.destination' || fail "$label did not identify destination refusal"
@@ -178,7 +181,8 @@ INSTALLED_PROFILE="$PROFILE"
 
 if [ -x "$RUNNER" ]; then
   run_out=$(ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
-    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$OUT" 2>&1)
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --package-manifest "$PACKAGE_MANIFEST" \
+    --output-dir "$OUT" 2>&1)
   run_rc=$?
 else
   [ "$MODE" = --tdd ] || fail 'installed bin/xkq-run is missing from the moved prefix'
@@ -360,7 +364,8 @@ if [ "$MODE" = --selftest ]; then
 
   REPEAT_OUT="$RUN_BASE/repeat-output"
   repeat_out=$(ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
-    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$REPEAT_OUT" 2>&1)
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --package-manifest "$PACKAGE_MANIFEST" \
+    --output-dir "$REPEAT_OUT" 2>&1)
   repeat_rc=$?
   [ "$repeat_rc" = 0 ] || fail 'fresh-directory repeat did not complete successfully'
   is_complete_output "$REPEAT_OUT" || fail 'fresh-directory repeat is missing a completion marker or stream'
@@ -457,10 +462,12 @@ if [ "$MODE" = --selftest ]; then
   CONCURRENT_A="$RUN_BASE/concurrent-a.log"
   CONCURRENT_B="$RUN_BASE/concurrent-b.log"
   ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
-    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$CONCURRENT_OUT" > "$CONCURRENT_A" 2>&1 &
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --package-manifest "$PACKAGE_MANIFEST" \
+    --output-dir "$CONCURRENT_OUT" > "$CONCURRENT_A" 2>&1 &
   concurrent_a=$!
   ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
-    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$CONCURRENT_OUT" > "$CONCURRENT_B" 2>&1 &
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --package-manifest "$PACKAGE_MANIFEST" \
+    --output-dir "$CONCURRENT_OUT" > "$CONCURRENT_B" 2>&1 &
   concurrent_b=$!
   wait "$concurrent_a"
   concurrent_a_rc=$?

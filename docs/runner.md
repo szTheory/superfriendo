@@ -12,13 +12,25 @@ prefix/bin/xkq-run \
   --recording inputs.xkqr \
   --expect assertions.expect \
   --profile-record prefix/share/xkq/profiles/s0-ntsc-lorom.profile \
+  --package-manifest prefix/share/xkq/package.sha256 \
   --output-dir ./s0-run
 ```
 
-`--output-dir` and `--profile-record` are required together. Output evidence is
-currently limited to S0 recordings with a semantic expectation file. The profile
-record must match the installed profile and its adjacent G4 decision record. The
-runner verifies both records and stores their hashes in the completion manifest.
+`--output-dir` and `--profile-record` are required together. Add
+`--package-manifest` to bind the output to an installed package. Package-bound
+evidence is currently limited to S0 recordings with a semantic expectation
+file. Before replay, the runner checks the complete installed inventory and
+requires itself and the profile to resolve inside that package. Before publishing
+the completion record it rechecks package metadata and the exact workload bytes.
+The profile record must match the installed profile and its adjacent G4 decision
+record. The run record stores those hashes separately from source, fixture,
+input, package, raw-output and replay-digest identities.
+
+`xkq-run-manifest-v1` marks package-bound evidence. Source-tree `xkq-replay`
+output remains supported under the distinct
+`xkq-unbound-run-manifest-v1` format; that format is not installed-package
+evidence. Neither format is an ABI, save-state, release-version or hardware
+qualification promise.
 The installed `sha256.vectors` file sits beside `xkq-run`; startup verifies those
 SHA-256 helper vectors before it accepts hashes. This is separate from CPU
 instruction vectors or a CPU correctness run.
@@ -38,7 +50,7 @@ Successful runs contain five files:
 | `video.raw` | Concatenated video frame bytes with no host padding. |
 | `audio.s16le` | Concatenated signed 16-bit little-endian stereo sample bytes with no host padding. |
 | `streams.tsv` | Stream type, index, byte offset and length, plus the public progress/video/audio descriptors. Offsets and lengths identify each payload in the matching raw file. |
-| `run.manifest` | Completion marker, semantic verdict, build/profile/input identity, raw-file lengths and SHA-256 hashes, and the separate replay observation digests. |
+| `run.manifest` | Completion marker, semantic verdict, package/source/profile/input identity when package-bound, raw-file lengths and SHA-256 hashes, and separate replay observation digests. |
 
 The tab-separated descriptor columns are defined in the file headers. Video
 descriptors include clock, width, height, stride, format, field and region.
