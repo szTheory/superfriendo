@@ -91,6 +91,28 @@ same run; standalone feedback prepares its own prerequisites. Its
 then removes the completion manifest from a copied output and requires the
 completion check to fail with `runner.output`. See [runner CLI and output files](runner.md).
 
+The required `audio-observer` row runs
+`/bin/bash checks/audio-observer.sh --selftest` with a 60-second timeout. It builds a noninstalled consumer test
+against the moved package and feeds original alternating stereo samples through
+the production `expect_audio_chunk` and `expect_evaluate` functions. Equal-count
+silence, constant stuck samples, a missing chunk, malformed descriptors and
+payloads, count mismatches, repeated indexes and bounded counter-overflow cases
+must be detected by named assertions or refusal reasons. These synthetic signals
+test the observer only; they do not model machine audio, execute SPC700/DSP/IPL,
+or qualify waveform production. The S0 replay keeps its separate counted-silence
+and exact-count assertions.
+
+`checks/audio-observer.sh --control` bypasses evaluation of the clean signal and
+requires the named signal assertion check to catch that mutation with
+`audio.observer`. `--scope-record-check` reads only
+`docs/decisions/phase4-audio-scope.md`; it requires a confirmed actual owner reply,
+the unchanged S0 profile hash and counted-silence/no-audio-claim fields, plus an
+observer evidence reference. An absent or pending record fails closed without
+building or running audio. Synthetic absent/pending fixtures in the checker test
+only the refusal path and carry no owner authority. A confirmed record uses these
+fields: `status`, `decision`, `owner_reply_date`, `owner_reply`, `profile_id`,
+`profile_sha256`, `machine_audio_scope`, and `observer_evidence`.
+
 `/bin/bash checks/installed-runner.sh --selftest` proves the installed sanitized
 runner and a separately configured sanitized `xkq-replay` consumer against the
 same original S0 recording. It requires the original prefix to be absent and
