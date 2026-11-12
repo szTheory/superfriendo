@@ -446,6 +446,11 @@ with tarfile.open(archive, "w:gz") as output:
     elif kind == "symlink-chain-escape":
         symlink(root + "/bin/escape-a", "escape-b")
         symlink(root + "/bin/escape-b", "../../outside")
+    elif kind == "symlink-directory-parent-escape":
+        directory(root + "/a")
+        symlink(root + "/a/link", "..")
+        regular(root + "/outside", b"contained decoy\n")
+        symlink(root + "/bin/alias", "../a/link/../../outside")
     elif kind == "symlink-cycle":
         symlink(root + "/bin/cycle-a", "cycle-b")
         symlink(root + "/bin/cycle-b", "cycle-a")
@@ -562,13 +567,13 @@ selftest_plan() {
 
   bad_sha=0000000000000000000000000000000000000000000000000000000000000000
   expect_archive_refusal digest archive_digest "$clean_archive" "$bad_sha" "$SDK_DISK_CEILING" "$scratch/digest" || return 1
-  for kind in path symlink symlink-chain-escape symlink-cycle symlink-missing hardlink duplicate special missing-notice; do
+  for kind in path symlink symlink-chain-escape symlink-directory-parent-escape symlink-cycle symlink-missing hardlink duplicate special missing-notice; do
     archive="$scratch/$kind.tar.gz"
     write_synthetic_archive "$archive" "$kind" || { fail selftest_archive; return 1; }
     digest=$(shasum -a 256 "$archive" | awk '{ print $1 }')
     case "$kind" in
       path) expect_archive_refusal path archive_path "$archive" "$digest" "$SDK_DISK_CEILING" "$scratch/path" || return 1 ;;
-      symlink|symlink-chain-escape) expect_archive_refusal "$kind" archive_link_escape "$archive" "$digest" "$SDK_DISK_CEILING" "$scratch/$kind" || return 1 ;;
+      symlink|symlink-chain-escape|symlink-directory-parent-escape) expect_archive_refusal "$kind" archive_link_escape "$archive" "$digest" "$SDK_DISK_CEILING" "$scratch/$kind" || return 1 ;;
       symlink-cycle) expect_archive_refusal symlink-cycle archive_link_cycle "$archive" "$digest" "$SDK_DISK_CEILING" "$scratch/$kind" || return 1 ;;
       symlink-missing) expect_archive_refusal symlink-missing archive_link_missing_target "$archive" "$digest" "$SDK_DISK_CEILING" "$scratch/$kind" || return 1 ;;
       hardlink|special) expect_archive_refusal "$kind" archive_link_or_special "$archive" "$digest" "$SDK_DISK_CEILING" "$scratch/$kind" || return 1 ;;
