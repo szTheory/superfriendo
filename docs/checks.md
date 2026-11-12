@@ -79,6 +79,18 @@ the owner's decision: the workflow records the actual reply only after the
 concrete profile is presented. Initial-target delegation or a missing record
 cannot satisfy that authority boundary.
 
+## Installed headless runner (Phase 4)
+
+The required `runner-output` row runs `/bin/bash checks/runner-output.sh` with a
+180-second timeout. It invokes the genuinely moved installed `xkq-run`, asserts
+the original S0 guest result, and checks the separate progress, raw video, raw
+audio and descriptor files. In the canonical run it reuses the relocation package
+and S0 fixture only when the receipt, source tree and producer rows identify that
+same run; standalone feedback prepares its own prerequisites. Its
+`/bin/bash checks/runner-output.sh --control` first passes the clean positive case,
+then removes the completion manifest from a copied output and requires the
+completion check to fail with `runner.output`. See [runner CLI and output files](runner.md).
+
 ## Exit codes
 
 | Code | Meaning |
