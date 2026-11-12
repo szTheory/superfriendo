@@ -16,5 +16,7 @@ id_*
 # The block above is accident prevention only: `git add -f` bypasses it, and ignored local files are never read.
 build/
 .toolchain/
+.tools/wasi-sdk-27.0/
+.tools/.wasi-sdk-27.0-stage-*/
 rs/target/
 .planning/research/.cache/
