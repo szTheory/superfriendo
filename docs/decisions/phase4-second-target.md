@@ -27,7 +27,10 @@ archive_notice_review_outcome=matched
 archive_notice_review_unexpected=none
 archive_notice_review_attribution=executor-direct
 archive_notice_review_date=2026-11-12
-replay_status=not-executed
+replay_status=passed
+replay_evidence=build/check/phase04-wasi-replay/run.cZ8Va0/evidence/evidence.tsv
+replay_source_commit=916906f8f2a8a5c716a81aa97c98db92a5ffbd4b
+replay_source_tree_sha256=bd362c742f1a5571de2b92494f2879a9488d49c085a80a86a9f49e026984919c
 archive_footprint=installed_allocated_bytes:525709312; installer peak check passed at <=2147483648 bytes; exact staged peak not logged
 runtime_version=installed Wasmtime 50.0.1
 sdk_clang_version=20.1.8-wasi-sdk (LLVM 87f0227cb60147a26a1eeb4fb06e3b505e9c7261)
@@ -44,9 +47,10 @@ tree was verified against the archive manifest. The archive has 12,817 members
 and no `LICENSE`, `NOTICE`, `COPYING` or `COPYRIGHT` files. The owner's
 follow-up reply is recorded above. The installer enforced the 2-GiB peak
 ceiling; the installed tree occupies 525,709,312 allocated bytes. SDK preflight
-confirmed the compiler, linker and sysroot. No target build or replay has run.
-The plan's
-concrete second target is `wasm32-wasip1`, using the existing C17 core, facade,
+confirmed the compiler, linker and sysroot. Plan 04-06 completed one bounded
+native/WASI installed-runner replay; the original S0 semantic assertions and
+progress, video, audio and descriptor bytes matched. Exact evidence is linked
+above. The concrete second target is `wasm32-wasip1`, using the existing C17 core, facade,
 `xkq-run` parser and installed Wasmtime 50.0.1. The current machine has native
 Apple clang, Homebrew LLVM 21 and the project-local wasi-sdk compiler, linker
 and sysroot. Native object import checks remain a separate control; this
@@ -177,12 +181,17 @@ cmake -S . -B build/wasm-s0 \
   -DXKQ_WASI_SDK="$PWD/.tools/wasi-sdk-27.0"
 ```
 
-The later 04-06 task owns one original source-generated S0 workload on the
-native and WASI installed runners. Each target must satisfy the guest semantic
-assertions and produce separate progress, raw video and raw audio evidence
-before comparing observations. Wasmtime receives only the copied input tree
-and a fresh output directory. That single replay is not a throughput sample,
-full required-lane run, hosted CI run, hardware-accuracy test or release claim.
+Plan 04-06 ran one original source-generated S0 workload on the native and WASI
+installed runners. Each target satisfied guest semantic assertions and produced
+separate progress, raw video, raw audio and descriptor evidence before the
+three digests and raw observations were compared. Wasmtime received only the
+copied input tree and a fresh output directory. Both packages used CMake Release
+mode; the WASI runner reserves a 1-MiB stack for bounded PATH_MAX package-path
+validation recursion. Wasmtime enforced 1B fuel, a 30-second guest timeout and
+64-MiB total memory. This single replay is not a throughput sample, full
+required-lane run, hosted CI run, hardware-accuracy test or release claim.
+See [the 04-06 execution summary](../../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-06-SUMMARY.md)
+and the ignored local evidence at `build/check/phase04-wasi-replay/run.cZ8Va0/`.
 The existing confirmed profile remains a bounded software model with
 `hardware_accuracy=model-not-qualified`, `profile_scoped_claims=none`, no IPL
 execution, and no hardware/game/audio-accuracy claim.
@@ -213,13 +222,13 @@ in the prepared boundary; see
 [the scoped review](../../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-GUARD-REVIEW.md)
 for exact limits and logs. The original acquisition approval, corrected-basis
 confirmation, archive inspection and successful local installation are recorded
-above. No target build or replay has occurred, and this review does not close
-Phase 4.
+above. The bounded 04-06 executable replay has now passed; this review does not
+close Phase 4 or renew the full-lane, throughput or hosted-CI windows.
 
-Local command logs are retained under the ignored
-`build/evidence/phase04-wasi-prep/` directory. The archive was acquired and
-inspected and installed in the owned stage; no target replay, full lane,
-throughput run or hosted CI window has occurred.
+SDK preparation logs are retained under the ignored
+`build/evidence/phase04-wasi-prep/` directory. Replay evidence and commands are
+retained under the ignored `build/check/phase04-wasi-replay/run.cZ8Va0/evidence/`
+directory. The full lane, throughput run and hosted CI window have not occurred.
 
 ## Original owner decision — 2026-11-12
 
@@ -238,6 +247,6 @@ corrected pinned source-license basis. The verbatim reply is recorded in
 `owner_reply` at the top of this file. It also requests a DX comparison of
 local and Docker-based workflows. This confirms the source-basis update and
 previously scoped local installation only; it does not select a project license,
-authorize SDK redistribution, or renew any full-lane, throughput, hosted-CI or
-target-run window. The 04-06 focused replay remains controlled by its existing
-plan.
+authorize SDK redistribution, or renew any full-lane, throughput or hosted-CI
+window. The separate bounded 04-06 plan authority governed the one local replay,
+which passed as recorded above; no additional target-run window is implied.

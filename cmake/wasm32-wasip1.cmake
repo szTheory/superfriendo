@@ -33,6 +33,8 @@ set(CMAKE_C_COMPILER_TARGET wasm32-wasip1)
 set(CMAKE_SYSROOT "${_xkq_wasi_sysroot}")
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES XKQ_WASI_SDK)
+# The project keeps the installed xkq-run name extensionless so package self-validation
+# and guest argv0 use the same path on native and WASI; Wasmtime loads by module bytes.
 set(CMAKE_EXECUTABLE_SUFFIX ".wasm")
 set(CMAKE_FIND_ROOT_PATH "${_xkq_wasi_sysroot}")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)

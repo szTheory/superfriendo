@@ -391,7 +391,7 @@ sdk_preflight() {
 }
 
 plan_check() {
-  local missing=0 decision_count decision_status
+  local missing=0 decision_count decision_status replay_count replay_status
   echo "WASI SDK proposal static check (no download, install, build, or target execution)"
   grep -Fq "archive_url=$SDK_URL" "$SDK_RECORD" || missing=1
   grep -Fq "archive_sha256=$SDK_SHA256" "$SDK_RECORD" || missing=1
@@ -402,12 +402,15 @@ plan_check() {
   decision_status=$(sed -n 's/^decision=//p' "$SDK_RECORD")
   [ "$decision_count" = 1 ] || missing=1
   case "$decision_status" in pending|approved|declined) ;; *) missing=1 ;; esac
+  replay_count=$(awk -F= '$1 == "replay_status" { count++ } END { print count + 0 }' "$SDK_RECORD")
+  replay_status=$(sed -n 's/^replay_status=//p' "$SDK_RECORD")
+  [ "$replay_count" = 1 ] || missing=1
+  case "$replay_status" in not-executed|passed) ;; *) missing=1 ;; esac
   grep -Fq 'target_execution_authority=not-granted' "$SDK_RECORD" || missing=1
   grep -Fq 'project_license=unselected' "$SDK_RECORD" || missing=1
   grep -Fq 'license_review_ack=' "$SDK_RECORD" || missing=1
   grep -Fq 'archive_notice_inspection=inspection-required-before-install' "$SDK_RECORD" || missing=1
   record_field_exact "$SDK_RECORD" license_source_basis_sha256 "license_source_basis_sha256=$NOTICE_SOURCE_BASIS_SHA256" || missing=1
-  record_field_exact "$SDK_RECORD" replay_status 'replay_status=not-executed' || missing=1
   grep -Fq 'CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY' cmake/wasm32-wasip1.cmake || missing=1
   grep -Fq 'CMAKE_C_COMPILER_TARGET wasm32-wasip1' cmake/wasm32-wasip1.cmake || missing=1
   grep -Fq 'xkq-run consumer/replay.c consumer/recording.c consumer/sha256.c consumer/expect.c' CMakeLists.txt || missing=1
@@ -420,7 +423,7 @@ plan_check() {
   echo "PIN version=$SDK_VERSION archive=$SDK_ARCHIVE bytes=$SDK_BYTES sha256=$SDK_SHA256"
   echo "INSTALL path=$SDK_RELATIVE disk_ceiling_bytes=$SDK_DISK_CEILING global_path_changes=none auto_updates=none"
   echo "AUTHORITY decision=$decision_status; old Rust G1 and G4 do not authorize this acquisition"
-  echo "RESULT=proposal-check-pass; target_execution=not-run"
+  echo "RESULT=proposal-check-pass; plan_check=non-executing; replay_status=$replay_status"
 }
 
 write_synthetic_archive() {

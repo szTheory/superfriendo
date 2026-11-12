@@ -124,3 +124,41 @@ workload bytes. Missing-runner, source-path substitution, copied-prefix,
 tampered-manifest and corrupt-payload controls must be rejected before they can
 produce successful run evidence. The current S0 output remains counted silent
 audio and model-not-qualified evidence.
+
+## WASI second-target determinism check
+
+Native development keeps the ordinary CMake build. The optional second target
+uses the project-local pinned SDK at `.tools/wasi-sdk-27.0` and the installed
+Wasmtime runtime; it does not require Docker. Configure the CMake target with:
+
+```sh
+cmake -S . -B build/wasm-s0 \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/wasm32-wasip1.cmake \
+  -DXKQ_WASI_SDK="$PWD/.tools/wasi-sdk-27.0"
+```
+
+Run the bounded installed-runner proof with
+`/bin/bash checks/wasm-replay.sh --selftest`. It builds the native and WASI
+packages from the same C tree, generates one source-owned S0 recording and
+expectation, and runs each package once. Wasmtime receives a read-only copied
+input tree and a separate fresh output mount, with no checkout or home mount.
+Both packages are built in CMake Release mode so startup package hashing stays
+within the runtime's explicit budget. The run has a 1,000,000,000-instruction
+fuel ceiling, a 30-second guest timeout,
+a 64-MiB guest memory ceiling and a 120-second overall check limit. The check
+requires guest semantics and progress assertions independently on each target,
+then validates each completion manifest and compares the three replay digests
+and raw progress, video, audio and stream-descriptor bytes. Its result is a
+determinism control only; it does not claim browser support or hardware
+accuracy. The WASI runner reserves a 1-MiB stack for package path validation;
+Wasmtime's memory ceiling includes that stack. Each harness invocation starts
+in a fresh work directory; interrupted run artifacts are rejected and never
+resumed.
+
+The scheduled `wasm-digest` row covers this distinct recurring cross-target
+divergence class and remains outside the required PR lane because the executable
+toolchain has its own acquisition and runtime scope. Keep Docker as an optional
+future wrapper if onboarding or CI evidence shows a concrete benefit; require an
+immutable image digest before adopting it. See
+[`phase4-second-target.md`](decisions/phase4-second-target.md) for the reviewed
+local-versus-Docker DX recommendation.
