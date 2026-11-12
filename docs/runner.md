@@ -97,3 +97,15 @@ assertions, observation counts, selected public descriptors, raw byte lengths
 and hashes. Its `--control` path first proves the clean output is accepted, then
 removes `run.manifest` from a copy and requires the completion check to reject
 that applied fault with `runner.output`.
+
+`checks/installed-runner.sh --selftest` also builds a separate sanitized
+consumer against only the moved `xkq` CMake package. The installed `xkq-run`
+and consumer replay the same original S0 content and recording. The check compares
+semantic assertions, the three progress/video/audio replay digests, and SHA-256
+hashes of the raw progress, video, audio and stream files. Their completion
+records keep the package-bound and source-consumer-unbound formats distinct;
+the package-bound record is validated against the installed manifest and exact
+workload bytes. Missing-runner, source-path substitution, copied-prefix,
+tampered-manifest and corrupt-payload controls must be rejected before they can
+produce successful run evidence. The current S0 output remains counted silent
+audio and model-not-qualified evidence.

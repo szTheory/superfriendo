@@ -66,14 +66,53 @@ PMFLAGS="-ffile-prefix-map=$CHECK_OUT=check-out"
 ZERO_AR_DATE=1; export ZERO_AR_DATE
 
 step() {  # step LOGNAME FAIL-TOKEN CMD... : run quietly, show the log tail on failure
-  local log="$W/$1.log" tok=$2
+  local log="$W/$1.log" reason=$2
   shift 2
   if ! "$@" > "$log" 2>&1; then
     tail -n 15 "$log" >&2
-    echo "FAIL-REASON: $tok $1 failed, log $log"
+    echo "FAIL-REASON: $reason $1 failed, log $log"
     exit 1
   fi
 }
+
+sanitized_translation_unit() {
+  local compile_db=$1 source=$2
+  awk -v wanted="$source" '
+    /"command":/ { command = $0 }
+    /"file":/ && index($0, wanted) {
+      found++
+      if (command !~ /-fsanitize=address,undefined/ || command !~ /-fno-sanitize-recover=all/) bad = 1
+    }
+    END { if (found != 1 || bad) exit 1 }
+  ' "$compile_db"
+}
+
+# installed-runner.sh supplies this exact moved package for its copy/original-prefix control,
+# avoiding a second sanitized package build. Direct --control calls without it retain the
+# independent build-and-copy path below.
+if [ "$CONTROL" = 1 ] && [ -n "${XKQ_CONTROL_SOURCE_PREFIX:-}" ]; then
+  CONTROL_SOURCE=$(cd "$XKQ_CONTROL_SOURCE_PREFIX" 2>/dev/null && pwd -P) || {
+    echo "FAIL-REASON: relocate.not-under-prefix missing same-run source package '$XKQ_CONTROL_SOURCE_PREFIX'"
+    exit 1
+  }
+  [ "$CONTROL_SOURCE" = "$CHECK_OUT/prefix-moved" ] && [ -x "$CONTROL_SOURCE/bin/xkq-run" ] && \
+    [ -s "$CONTROL_SOURCE/share/xkq/package.sha256" ] || {
+      echo 'FAIL-REASON: relocate.not-under-prefix source package is not the current moved install'
+      exit 1
+    }
+  rm -rf "$W/p1" "$W/prefix-moved" "$W/consumer-build"
+  cp -R "$CONTROL_SOURCE" "$W/p1" || exit 2
+  cp -R "$W/p1" "$W/prefix-moved" || exit 2
+  step control-consumer-configure relocate.build cmake -S "$SRC/consumer" -B "$W/consumer-build" \
+    -DXKQ_PREFIX="$W/p1" -DXKQ_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DCMAKE_C_FLAGS="$SAN $PMFLAGS"
+  LOC=$(cat "$W/consumer-build/imported-location.txt" 2>/dev/null)
+  case "$LOC" in
+    "$W/prefix-moved"/*) echo 'FAIL-REASON: relocate.not-under-prefix copied/original-prefix control unexpectedly resolved under moved prefix'; exit 1 ;;
+    "$W/p1"/*) echo "FAIL-REASON: relocate.not-under-prefix copied prefix remains at original path ($LOC)"; exit 1 ;;
+    *) echo "FAIL-REASON: relocate.not-under-prefix control imported unexpected path '$LOC'"; exit 1 ;;
+  esac
+fi
 
 # Library builds: plain (identity artifact) and sanitized (test lane), clean build dirs every run.
 # A successful positive check may lend its sanitized CMake build to its control
@@ -99,8 +138,14 @@ if [ "$CONTROL" = 0 ] && [ "$PROBE" = OFF ]; then
   step plain-install relocate.build cmake --install "$W/lib-plain" --prefix "$W/prefix-plain"
 fi
 echo "build-relocate: library configure XKQ_SANITIZE=ON -DXKQ_POISON_PROBE=$PROBE XKQ_CORE_IMPL=$IMPL"
-step san-configure relocate.build cmake -S "$SRC" -B "$SAN_BUILD" -DXKQ_SANITIZE=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE="$PROBE" -DXKQ_CORE_IMPL="$IMPL" -DXKQ_BUILD_ID="$CHECK_BUILD_ID"
+step san-configure relocate.build cmake -S "$SRC" -B "$SAN_BUILD" -DXKQ_SANITIZE=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE="$PROBE" -DXKQ_CORE_IMPL="$IMPL" -DXKQ_BUILD_ID="$CHECK_BUILD_ID"
 step san-build relocate.build cmake --build "$SAN_BUILD"
+for source in replay.c recording.c sha256.c expect.c; do
+  if ! sanitized_translation_unit "$SAN_BUILD/compile_commands.json" "$SRC/consumer/$source"; then
+    echo "FAIL-REASON: relocate.sanitizer-runner $source was not compiled with non-recovering ASan+UBSan"
+    exit 1
+  fi
+done
 step san-install relocate.build cmake --install "$SAN_BUILD" --prefix "$W/p1"
 
 if [ "$CONTROL" = 1 ]; then
@@ -113,7 +158,8 @@ else
 fi
 
 step consumer-configure relocate.build cmake -S "$SRC/consumer" -B "$W/consumer-build" \
-  -DXKQ_PREFIX="$CONSUMER_PREFIX" -DXKQ_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_C_FLAGS="$SAN $PMFLAGS"
+  -DXKQ_PREFIX="$CONSUMER_PREFIX" -DXKQ_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DCMAKE_C_FLAGS="$SAN $PMFLAGS"
 LOC=$(cat "$W/consumer-build/imported-location.txt" 2>/dev/null)
 case "$LOC" in
   "$W/prefix-moved"/*) ;;
@@ -121,6 +167,12 @@ case "$LOC" in
      exit 1 ;;
 esac
 step consumer-build relocate.build cmake --build "$W/consumer-build"
+for source in tests/contract.c replay.c; do
+  if ! sanitized_translation_unit "$W/consumer-build/compile_commands.json" "$SRC/consumer/$source"; then
+    echo "FAIL-REASON: relocate.sanitizer-consumer $source was not compiled with non-recovering ASan+UBSan"
+    exit 1
+  fi
+done
 
 ASAN_OPTIONS=abort_on_error=1 "$W/consumer-build/xkq-contract" smoke --content "$FIX" > "$W/smoke.out" 2>&1
 RC=$?

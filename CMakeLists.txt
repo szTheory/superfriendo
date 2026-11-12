@@ -62,7 +62,7 @@ set(XKQ_PACKAGE_COMPILER "${CMAKE_C_COMPILER_ID}-${CMAKE_C_COMPILER_VERSION}")
 set(XKQ_PACKAGE_TARGET "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
 set(XKQ_PACKAGE_CMAKE_VERSION "${CMAKE_VERSION}")
 set(XKQ_PACKAGE_BUILD_FLAGS
-  "${CMAKE_C_FLAGS};${XKQ_COMMON_FLAGS};-ffreestanding;-fno-builtin;-nostdinc;-isystem;${XKQ_CLANG_RESOURCE_DIR}/include;-mgeneral-regs-only;${XKQ_SAN_FLAGS};runner:-Wall;-Wextra;-fwrapv")
+  "${CMAKE_C_FLAGS};${XKQ_COMMON_FLAGS};-ffreestanding;-fno-builtin;-nostdinc;-isystem;${XKQ_CLANG_RESOURCE_DIR}/include;-mgeneral-regs-only;${XKQ_SAN_FLAGS};runner:${XKQ_SAN_FLAGS};-Wall;-Wextra;-fwrapv")
 string(REGEX REPLACE "-ffile-prefix-map=[^=; ]+=" "-ffile-prefix-map=<path>="
   XKQ_PACKAGE_BUILD_FLAGS "${XKQ_PACKAGE_BUILD_FLAGS}")
 string(SHA256 XKQ_PACKAGE_FLAGS_SHA256 "${XKQ_PACKAGE_BUILD_FLAGS}")
@@ -120,7 +120,7 @@ add_executable(xkq-run consumer/replay.c consumer/recording.c consumer/sha256.c 
 target_include_directories(xkq-run PRIVATE ${CMAKE_SOURCE_DIR}/consumer)
 target_link_libraries(xkq-run PRIVATE xkq)
 target_compile_definitions(xkq-run PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}")
-target_compile_options(xkq-run PRIVATE -Wall -Wextra -fwrapv
+target_compile_options(xkq-run PRIVATE ${XKQ_SAN_FLAGS} -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 configure_file(${CMAKE_SOURCE_DIR}/fixtures/sha256.vectors ${CMAKE_BINARY_DIR}/sha256.vectors COPYONLY)
 install(TARGETS xkq-run RUNTIME DESTINATION bin)
