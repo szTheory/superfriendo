@@ -6,7 +6,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
 SOURCE_KEY=$(git rev-parse --short=12 HEAD 2>/dev/null) || { echo 'ENV: git commit unavailable' >&2; exit 2; }
-EVIDENCE="build/evidence/phase4-runtime-$SOURCE_KEY"
+EVIDENCE="$ROOT/build/evidence/phase4-runtime-$SOURCE_KEY"
 APPROVAL="$EVIDENCE/approval.tsv"
 CONSUMED="$EVIDENCE/consumption.tsv"
 PACKAGE_ROOT=build/phase4-runtime/package-manifest/prerequisite
@@ -23,6 +23,7 @@ RUNTIME_LOCK="$EVIDENCE/.runtime-lock"
 WINDOW_APPROVAL_SOURCE=
 WINDOW_APPROVAL_SNAPSHOT=
 WINDOW_APPROVAL_HASH=
+WINDOW_SNAPSHOT_ROOT=
 
 usage() {
   echo 'usage: phase4-runtime.sh --plan|--plan-check|--approval-check|--run-required|--run-throughput' >&2
@@ -131,6 +132,113 @@ artifact_binding_ok() {
   [ "$(hash_file "$PROFILE")" = "$(value_of "$IDENTITY" profile_sha256)" ]
 }
 
+snapshot_artifact_binding_ok() {
+  local saved_prefix saved_manifest saved_identity saved_library saved_header saved_content
+  local saved_recording saved_expectation saved_profile rc
+  saved_prefix=$PREFIX
+  saved_manifest=$MANIFEST
+  saved_identity=$IDENTITY
+  saved_library=$LIBRARY
+  saved_header=$HEADER
+  saved_content=$CONTENT
+  saved_recording=$RECORDING
+  saved_expectation=$EXPECTATION
+  saved_profile=$PROFILE
+  PREFIX="$WINDOW_SNAPSHOT_ROOT/$PREFIX"
+  MANIFEST="$WINDOW_SNAPSHOT_ROOT/$MANIFEST"
+  IDENTITY="$WINDOW_SNAPSHOT_ROOT/$IDENTITY"
+  LIBRARY="$WINDOW_SNAPSHOT_ROOT/$LIBRARY"
+  HEADER="$WINDOW_SNAPSHOT_ROOT/$HEADER"
+  CONTENT="$WINDOW_SNAPSHOT_ROOT/$CONTENT"
+  RECORDING="$WINDOW_SNAPSHOT_ROOT/$RECORDING"
+  EXPECTATION="$WINDOW_SNAPSHOT_ROOT/$EXPECTATION"
+  PROFILE="$WINDOW_SNAPSHOT_ROOT/$PROFILE"
+  artifact_binding_ok
+  rc=$?
+  PREFIX=$saved_prefix
+  MANIFEST=$saved_manifest
+  IDENTITY=$saved_identity
+  LIBRARY=$saved_library
+  HEADER=$saved_header
+  CONTENT=$saved_content
+  RECORDING=$saved_recording
+  EXPECTATION=$saved_expectation
+  PROFILE=$saved_profile
+  return "$rc"
+}
+
+snapshot_bindings_current() {
+  local expected_commit expected_tree status tree worktree commit approval_hash lock_root expected_snapshot
+  [ -n "$WINDOW_SNAPSHOT_ROOT" ] && [ -d "$WINDOW_SNAPSHOT_ROOT/.git" ] &&
+    [ ! -L "$WINDOW_SNAPSHOT_ROOT" ] && [ ! -L "$WINDOW_SNAPSHOT_ROOT/.git" ] || return 1
+  lock_root=$(absolute_project_path "$RUNTIME_LOCK") || return 1
+  expected_snapshot="$lock_root/candidate-package-$WINDOW_APPROVAL_HASH"
+  [ -d "$lock_root" ] && [ ! -L "$lock_root" ] &&
+    [ "$WINDOW_SNAPSHOT_ROOT" = "$expected_snapshot" ] || return 1
+  expected_commit=$(value_of "$APPROVAL" candidate_commit) || return 1
+  expected_tree=$(value_of "$APPROVAL" candidate_tree_sha256) || return 1
+  status=$(cd "$WINDOW_SNAPSHOT_ROOT" && /bin/bash scripts/tree-hash.sh) || return 1
+  tree=${status%% *}
+  worktree=${status##*worktree=}
+  commit=$(git -C "$WINDOW_SNAPSHOT_ROOT" rev-parse HEAD 2>/dev/null) || return 1
+  approval_hash=$(hash_file "$WINDOW_APPROVAL_SNAPSHOT") || return 1
+  [ "$approval_hash" = "$WINDOW_APPROVAL_HASH" ] &&
+    [ "$commit" = "$expected_commit" ] && [ "$tree" = "$expected_tree" ] &&
+    [ "$worktree" = clean ] && snapshot_artifact_binding_ok
+}
+
+create_runtime_snapshot() {
+  local commit snapshot link_list lock_root
+  commit=$(value_of "$APPROVAL" candidate_commit) || return 1
+  [ -n "$commit" ] || return 1
+  lock_root=$(absolute_project_path "$RUNTIME_LOCK") || return 1
+  snapshot="$lock_root/candidate-package-$WINDOW_APPROVAL_HASH"
+  [ ! -e "$snapshot" ] && [ ! -L "$snapshot" ] || return 1
+  WINDOW_SNAPSHOT_ROOT=$snapshot
+  git clone --quiet --no-hardlinks --no-checkout "$ROOT" "$snapshot" || return 1
+  git -C "$snapshot" checkout --quiet --detach "$commit" || return 1
+  mkdir -p "$snapshot/$(dirname "$PACKAGE_ROOT")" || return 1
+  cp -R "$ROOT/$PACKAGE_ROOT" "$snapshot/$PACKAGE_ROOT" || return 1
+  cp -R "$ROOT/$PREFIX" "$snapshot/$PREFIX" || return 1
+  link_list="$lock_root/.snapshot-links"
+  find "$snapshot" -type l -print > "$link_list" || {
+    rm -f "$link_list"; return 1;
+  }
+  if [ -s "$link_list" ]; then rm -f "$link_list"; return 1; fi
+  rm -f "$link_list" || return 1
+  chmod -R a-w "$snapshot" || return 1
+  chmod -R u+w "$snapshot/.git" || return 1
+  chmod u+w "$snapshot/build" || return 1
+  snapshot_bindings_current || return 1
+  [ ! -e "$snapshot/build/check" ] && [ ! -L "$snapshot/build/check" ] &&
+    [ ! -L "$ROOT/build/check" ] || return 1
+  ln -s "$ROOT/build/check" "$snapshot/build/check" || return 1
+}
+
+remove_runtime_snapshot() {
+  local snapshot lock_root
+  [ -z "$WINDOW_SNAPSHOT_ROOT" ] && return 0
+  snapshot=$WINDOW_SNAPSHOT_ROOT
+  lock_root=$(absolute_project_path "$RUNTIME_LOCK") || return 1
+  case "$snapshot" in "$lock_root"/candidate-package-*) ;; *) return 1 ;; esac
+  if [ ! -e "$snapshot" ] && [ ! -L "$snapshot" ]; then
+    WINDOW_SNAPSHOT_ROOT=
+    return 0
+  fi
+  [ -d "$snapshot" ] && [ ! -L "$snapshot" ] || return 1
+  if [ -L "$snapshot/build/check" ]; then rm -f "$snapshot/build/check" || return 1; fi
+  find "$snapshot" -type d -exec chmod u+w {} \; || return 1
+  rm -rf "$snapshot" || return 1
+  WINDOW_SNAPSHOT_ROOT=
+}
+
+absolute_project_path() {
+  case "$1" in
+    /*) printf '%s\n' "$1" ;;
+    *) printf '%s/%s\n' "$ROOT" "$1" ;;
+  esac
+}
+
 host_binding_ok() {
   [ "$(value_of "$APPROVAL" host_os)" = "$(host_os)" ] &&
   [ "$(value_of "$APPROVAL" host_arch)" = "$(host_arch)" ] &&
@@ -192,6 +300,7 @@ window_consumed() {
 }
 
 release_runtime_lock() {
+  remove_runtime_snapshot || return 1
   [ -z "$WINDOW_APPROVAL_SNAPSHOT" ] || rm -f "$WINDOW_APPROVAL_SNAPSHOT"
   [ -z "$WINDOW_APPROVAL_SOURCE" ] || APPROVAL=$WINDOW_APPROVAL_SOURCE
   WINDOW_APPROVAL_SOURCE=
@@ -210,6 +319,7 @@ begin_window() {
     return 1
   }
   WINDOW_APPROVAL_SNAPSHOT="$RUNTIME_LOCK/approval.tsv"
+  WINDOW_SNAPSHOT_ROOT=
   if [ -f "$WINDOW_APPROVAL_SOURCE" ]; then
     cp "$WINDOW_APPROVAL_SOURCE" "$WINDOW_APPROVAL_SNAPSHOT" || {
       release_runtime_lock; echo 'REFUSED: runtime.approval-snapshot'; return 1;
@@ -234,6 +344,9 @@ begin_window() {
     echo "$reason"
     return 1
   fi
+  create_runtime_snapshot || {
+    release_runtime_lock; echo 'REFUSED: runtime.candidate-package-snapshot'; return 1;
+  }
   source_hash=$(hash_file "$WINDOW_APPROVAL_SOURCE") || {
     release_runtime_lock; echo 'REFUSED: runtime.approval-changed'; return 1;
   }
@@ -277,6 +390,9 @@ window_bindings_current() {
   reason=$(approval_allows "$window" 2>&1)
   rc=$?
   [ "$rc" = 0 ] || { echo "$reason"; return 1; }
+  snapshot_bindings_current || {
+    echo 'REFUSED: runtime.candidate-package-snapshot'; return 1;
+  }
   source_hash=$(hash_file "$WINDOW_APPROVAL_SOURCE") || {
     echo 'REFUSED: runtime.approval-changed'; return 1;
   }
@@ -295,7 +411,7 @@ finish_window() {
   local window=$1 detail=$2 result=$3 rc
   printf '%s\t%s\t%s\t%s\n' "$window" "$detail" "$result" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
   rc=$?
-  release_runtime_lock
+  release_runtime_lock || return 1
   return "$rc"
 }
 
@@ -593,6 +709,7 @@ SAMPLE_EOF
   rm -rf "$temp"
   [ "$sample_rc" != 0 ] || { echo 'FAIL-REASON: runtime.output-digest-mismatch'; return 1; }
   synthetic_hash_control || return $?
+  synthetic_snapshot_control || return $?
   synthetic_window_control || return $?
   if [ -e "$APPROVAL" ]; then
     echo 'runtime-approval-check: local record present; exact candidate/resource validation remains fail-closed'
@@ -737,6 +854,198 @@ PROPOSAL_EOF
   echo 'runtime-hash-control: read errors, hash-tool failures and malformed or duplicate approval/proposal digests are refused'
 }
 
+synthetic_snapshot_cleanup() {
+  local cleanup_rc
+  remove_runtime_snapshot
+  cleanup_rc=$?
+  rm -rf "$temp"
+  ROOT=$saved_root
+  EVIDENCE=$saved_evidence
+  RUNTIME_LOCK=$saved_lock
+  APPROVAL=$saved_approval
+  PACKAGE_ROOT=$saved_package_root
+  PREFIX=$saved_prefix
+  MANIFEST=$saved_manifest
+  IDENTITY=$saved_identity
+  LIBRARY=$saved_library
+  HEADER=$saved_header
+  CONTENT=$saved_content
+  RECORDING=$saved_recording
+  EXPECTATION=$saved_expectation
+  PROFILE=$saved_profile
+  WINDOW_APPROVAL_SOURCE=$saved_window_source
+  WINDOW_APPROVAL_SNAPSHOT=$saved_window_approval
+  WINDOW_APPROVAL_HASH=$saved_window_hash
+  WINDOW_SNAPSHOT_ROOT=$saved_window_root
+  return "$cleanup_rc"
+}
+
+synthetic_snapshot_control() {
+  local temp repo commit tree tree_status content_hash recording_hash expectation_hash profile_hash
+  local manifest_hash identity_hash runner_hash library_hash header_hash capture expected result_rc
+  local saved_root saved_evidence saved_lock saved_approval saved_package_root saved_prefix
+  local saved_manifest saved_identity saved_library saved_header saved_content saved_recording
+  local saved_expectation saved_profile saved_window_source saved_window_approval saved_window_hash saved_window_root lock_root
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-snapshot.XXXXXX") || return 2
+  saved_root=$ROOT
+  saved_evidence=$EVIDENCE
+  saved_lock=$RUNTIME_LOCK
+  saved_approval=$APPROVAL
+  saved_package_root=$PACKAGE_ROOT
+  saved_prefix=$PREFIX
+  saved_manifest=$MANIFEST
+  saved_identity=$IDENTITY
+  saved_library=$LIBRARY
+  saved_header=$HEADER
+  saved_content=$CONTENT
+  saved_recording=$RECORDING
+  saved_expectation=$EXPECTATION
+  saved_profile=$PROFILE
+  saved_window_source=$WINDOW_APPROVAL_SOURCE
+  saved_window_approval=$WINDOW_APPROVAL_SNAPSHOT
+  saved_window_hash=$WINDOW_APPROVAL_HASH
+  saved_window_root=$WINDOW_SNAPSHOT_ROOT
+  WINDOW_SNAPSHOT_ROOT=
+  repo="$temp/source"
+  mkdir -p "$repo/scripts" || { rm -rf "$temp"; return 2; }
+  cp "$saved_root/scripts/tree-hash.sh" "$repo/scripts/tree-hash.sh" || {
+    rm -rf "$temp"; return 2;
+  }
+  cat > "$repo/.gitignore" <<'IGNORE_EOF'
+/build/
+IGNORE_EOF
+  printf 'approved-source' > "$repo/scripts/source-marker"
+  cat > "$repo/scripts/proof.sh" <<'PROOF_EOF'
+#!/bin/bash
+printf '%s|%s|%s' "$(cat scripts/source-marker)" \
+  "$(cat build/phase4-runtime/package-manifest/prerequisite/fixtures/s0-source/run-a/diag-s0-pass.sfc)" \
+  "$(cat build/phase4-runtime/package-manifest/install-moved/bin/xkq-run)" > "$1"
+PROOF_EOF
+  chmod +x "$repo/scripts/proof.sh" || { rm -rf "$temp"; return 2; }
+  git -C "$repo" init -q || { rm -rf "$temp"; return 2; }
+  git -C "$repo" config user.name synthetic || { rm -rf "$temp"; return 2; }
+  git -C "$repo" config user.email synthetic@example.invalid || { rm -rf "$temp"; return 2; }
+  git -C "$repo" add .gitignore scripts || { rm -rf "$temp"; return 2; }
+  git -C "$repo" commit -q -m synthetic || { rm -rf "$temp"; return 2; }
+  ROOT=$repo
+  EVIDENCE="$temp/evidence"
+  RUNTIME_LOCK=build/synthetic-runtime-lock
+  PACKAGE_ROOT=build/phase4-runtime/package-manifest/prerequisite
+  PREFIX=build/phase4-runtime/package-manifest/install-moved
+  MANIFEST="$PREFIX/share/xkq/package.sha256"
+  IDENTITY="$PREFIX/share/xkq/source-identity.tsv"
+  LIBRARY="$PREFIX/lib/libxkq.a"
+  HEADER="$PREFIX/include/xkq/xkq.h"
+  CONTENT="$PACKAGE_ROOT/fixtures/s0-source/run-a/diag-s0-pass.sfc"
+  RECORDING="$PACKAGE_ROOT/fixtures/s0/frame-red.xkqr"
+  EXPECTATION="$PACKAGE_ROOT/fixtures/s0/frame-red.expect"
+  PROFILE="$PREFIX/share/xkq/profiles/s0-ntsc-lorom.profile"
+  mkdir -p "$repo/$(dirname "$CONTENT")" "$repo/$(dirname "$RECORDING")" \
+    "$repo/$(dirname "$EXPECTATION")" "$repo/$(dirname "$MANIFEST")" \
+    "$repo/$(dirname "$LIBRARY")" "$repo/$(dirname "$HEADER")" \
+    "$repo/$(dirname "$PROFILE")" "$repo/$PREFIX/bin" || {
+      synthetic_snapshot_cleanup; return 2;
+    }
+  printf 'approved-content' > "$repo/$CONTENT"
+  printf 'approved-recording' > "$repo/$RECORDING"
+  printf 'approved-expectation' > "$repo/$EXPECTATION"
+  printf 'approved-manifest' > "$repo/$MANIFEST"
+  printf 'approved-library' > "$repo/$LIBRARY"
+  printf 'approved-header' > "$repo/$HEADER"
+  printf 'approved-profile' > "$repo/$PROFILE"
+  printf 'approved-runner' > "$repo/$PREFIX/bin/xkq-run"
+  chmod +x "$repo/$PREFIX/bin/xkq-run" || { synthetic_snapshot_cleanup; return 2; }
+  commit=$(git -C "$repo" rev-parse HEAD) || { synthetic_snapshot_cleanup; return 2; }
+  tree_status=$(cd "$repo" && /bin/bash scripts/tree-hash.sh) || {
+    synthetic_snapshot_cleanup; return 2;
+  }
+  tree=${tree_status%% *}
+  content_hash=$(hash_file "$repo/$CONTENT") || { synthetic_snapshot_cleanup; return 2; }
+  recording_hash=$(hash_file "$repo/$RECORDING") || { synthetic_snapshot_cleanup; return 2; }
+  expectation_hash=$(hash_file "$repo/$EXPECTATION") || { synthetic_snapshot_cleanup; return 2; }
+  profile_hash=$(hash_file "$repo/$PROFILE") || { synthetic_snapshot_cleanup; return 2; }
+  printf 'build_id=synthetic\nsource_commit=%s\nsource_tree_sha256=%s\nfixture_content_sha256=%s\nprofile_sha256=%s\ncompiler=synthetic\ncmake_version=synthetic\ntarget=synthetic\nflags_sha256=%s\n' \
+    "$commit" "$tree" "$content_hash" "$profile_hash" \
+    6666666666666666666666666666666666666666666666666666666666666666 > "$repo/$IDENTITY"
+  manifest_hash=$(hash_file "$repo/$MANIFEST") || { synthetic_snapshot_cleanup; return 2; }
+  identity_hash=$(hash_file "$repo/$IDENTITY") || { synthetic_snapshot_cleanup; return 2; }
+  runner_hash=$(hash_file "$repo/$PREFIX/bin/xkq-run") || { synthetic_snapshot_cleanup; return 2; }
+  library_hash=$(hash_file "$repo/$LIBRARY") || { synthetic_snapshot_cleanup; return 2; }
+  header_hash=$(hash_file "$repo/$HEADER") || { synthetic_snapshot_cleanup; return 2; }
+  cat > "$temp/approval-source.tsv" <<APPROVAL_EOF
+format=xkq-runtime-approval-v1
+owner_reply=synthetic-only
+approval_recorded_utc=2000-01-01T00:00:00Z
+candidate_commit=$commit
+candidate_tree_sha256=$tree
+package_manifest_sha256=$manifest_hash
+source_identity_sha256=$identity_hash
+runner_sha256=$runner_hash
+library_sha256=$library_hash
+header_sha256=$header_hash
+profile_sha256=$profile_hash
+flags_sha256=6666666666666666666666666666666666666666666666666666666666666666
+content_sha256=$content_hash
+recording_sha256=$recording_hash
+expectation_sha256=$expectation_hash
+build_id=synthetic
+APPROVAL_EOF
+  lock_root=$(absolute_project_path "$RUNTIME_LOCK") || { synthetic_snapshot_cleanup; return 2; }
+  mkdir -p "$lock_root" || { synthetic_snapshot_cleanup; return 2; }
+  WINDOW_APPROVAL_SOURCE="$temp/approval-source.tsv"
+  WINDOW_APPROVAL_SNAPSHOT="$lock_root/approval.tsv"
+  cp "$WINDOW_APPROVAL_SOURCE" "$WINDOW_APPROVAL_SNAPSHOT" || {
+    synthetic_snapshot_cleanup; return 2;
+  }
+  APPROVAL=$WINDOW_APPROVAL_SNAPSHOT
+  WINDOW_APPROVAL_HASH=$(hash_file "$APPROVAL") || { synthetic_snapshot_cleanup; return 2; }
+  create_runtime_snapshot || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-snapshot-create'; return 1;
+  }
+  printf 'drifted-source' > "$repo/scripts/source-marker"
+  printf 'drifted-content' > "$repo/$CONTENT"
+  printf 'drifted-runner' > "$repo/$PREFIX/bin/xkq-run"
+  snapshot_bindings_current || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-original-path-drift'; return 1;
+  }
+  capture="$temp/capture.txt"
+  expected="$temp/expected.txt"
+  (cd "$WINDOW_SNAPSHOT_ROOT" && /bin/bash scripts/proof.sh "$capture") || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-snapshot-execution'; return 1;
+  }
+  printf 'approved-source|approved-content|approved-runner' > "$expected"
+  if ! cmp -s "$expected" "$capture"; then
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-approved-snapshot-bytes'; return 1
+  fi
+  chmod u+w "$WINDOW_SNAPSHOT_ROOT/scripts/source-marker" || {
+    synthetic_snapshot_cleanup; return 2;
+  }
+  printf 'tampered-snapshot-source' > "$WINDOW_SNAPSHOT_ROOT/scripts/source-marker"
+  snapshot_bindings_current >/dev/null 2>&1
+  result_rc=$?
+  [ "$result_rc" != 0 ] || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-snapshot-source-drift'; return 1;
+  }
+  printf 'approved-source' > "$WINDOW_SNAPSHOT_ROOT/scripts/source-marker"
+  chmod a-w "$WINDOW_SNAPSHOT_ROOT/scripts/source-marker" || {
+    synthetic_snapshot_cleanup; return 2;
+  }
+  snapshot_bindings_current || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-snapshot-source-restore'; return 1;
+  }
+  chmod u+w "$WINDOW_SNAPSHOT_ROOT/$CONTENT" || { synthetic_snapshot_cleanup; return 2; }
+  printf 'tampered-snapshot-package' > "$WINDOW_SNAPSHOT_ROOT/$CONTENT"
+  snapshot_bindings_current >/dev/null 2>&1
+  result_rc=$?
+  [ "$result_rc" != 0 ] || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-snapshot-package-drift'; return 1;
+  }
+  synthetic_snapshot_cleanup || {
+    echo 'FAIL-REASON: runtime.control-snapshot-cleanup'; return 1;
+  }
+  echo 'runtime-snapshot-control: source/package path drift is isolated and snapshot source/package drift is refused'
+}
+
 synthetic_window_cleanup() {
   release_runtime_lock
   rm -rf "$temp"
@@ -747,11 +1056,12 @@ synthetic_window_cleanup() {
   WINDOW_APPROVAL_SOURCE=$saved_window_source
   WINDOW_APPROVAL_SNAPSHOT=$saved_window_snapshot
   WINDOW_APPROVAL_HASH=$saved_window_hash
+  WINDOW_SNAPSHOT_ROOT=$saved_window_root
 }
 
 synthetic_window_control() {
   local temp saved_approval saved_evidence saved_consumed saved_lock
-  local saved_window_source saved_window_snapshot saved_window_hash reason rc expected_hash
+  local saved_window_source saved_window_snapshot saved_window_hash saved_window_root reason rc expected_hash
   temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-window.XXXXXX") || return 2
   saved_approval=$APPROVAL
   saved_evidence=$EVIDENCE
@@ -760,6 +1070,8 @@ synthetic_window_control() {
   saved_window_source=$WINDOW_APPROVAL_SOURCE
   saved_window_snapshot=$WINDOW_APPROVAL_SNAPSHOT
   saved_window_hash=$WINDOW_APPROVAL_HASH
+  saved_window_root=$WINDOW_SNAPSHOT_ROOT
+  WINDOW_SNAPSHOT_ROOT=
   EVIDENCE="$temp/evidence"
   CONSUMED="$EVIDENCE/consumption.tsv"
   RUNTIME_LOCK="$EVIDENCE/.runtime-lock"
@@ -792,6 +1104,11 @@ APPROVAL_EOF
   }
   artifact_binding_ok() { [ "$SYNTHETIC_ARTIFACT_BINDING" = current ]; }
   host_binding_ok() { return 0; }
+  create_runtime_snapshot() {
+    WINDOW_SNAPSHOT_ROOT="$(absolute_project_path "$RUNTIME_LOCK")/candidate-package-$WINDOW_APPROVAL_HASH"
+    mkdir -p "$WINDOW_SNAPSHOT_ROOT/.git"
+  }
+  snapshot_bindings_current() { [ "${SYNTHETIC_SNAPSHOT_BINDING:-current}" = current ]; }
   expected_hash=$(hash_file "$APPROVAL") || { synthetic_window_cleanup; return 2; }
 
   APPROVAL="$temp/missing.tsv"
@@ -871,8 +1188,8 @@ APPROVAL_EOF
 run_required() {
   local out uptime_file rc budget_rc identity_rc reason
   begin_window required 1/1 || return 2
-  out="$EVIDENCE/required.log"
-  uptime_file="$EVIDENCE/uptime.before"
+  out=$(absolute_project_path "$EVIDENCE/required.log") || return 2
+  uptime_file=$(absolute_project_path "$EVIDENCE/uptime.before") || return 2
   uptime > "$uptime_file" 2>&1 || { finish_window required 1/1 setup-failed; return 2; }
   reason=$(window_bindings_current required 2>&1)
   rc=$?
@@ -881,22 +1198,26 @@ run_required() {
     echo "$reason"
     return 2
   }
+  cd "$WINDOW_SNAPSHOT_ROOT" || { finish_window required 1/1 snapshot-unavailable; return 2; }
   CMAKE_BUILD_PARALLEL_LEVEL=4 /usr/bin/time -p /bin/bash scripts/check.sh --lane required --require-clean > "$out" 2>&1
   rc=$?
+  cd "$ROOT" || { finish_window required 1/1 checkout-unavailable; return 2; }
   cat "$out"
   /bin/bash scripts/lane-budget.sh --plan 03-14 --from-log "$out" --uptime-from "$uptime_file"
   budget_rc=$?
   reason=$(window_bindings_current required 2>&1)
   identity_rc=$?
   if [ "$identity_rc" != 0 ]; then echo "FAIL-REASON: runtime.identity-changed-after-run: $reason"; fi
-  finish_window required 1/1 "exit=$rc,budget_exit=$budget_rc,identity_exit=$identity_rc"
+  finish_window required 1/1 "exit=$rc,budget_exit=$budget_rc,identity_exit=$identity_rc" || identity_rc=1
   [ "$rc" = 0 ] && [ "$budget_rc" = 0 ] && [ "$identity_rc" = 0 ]
 }
 
 run_throughput() {
-  local sample runner runner_cmd log sample_rc timeout_rc start total allowance remaining reason identity_rc
+  local sample runner runner_cmd log host_log sample_rc timeout_rc start total allowance remaining reason identity_rc original_pwd
   begin_window throughput 3-samples || return 2
-  for path in "$CONTENT" "$RECORDING" "$EXPECTATION" "$PROFILE" "$MANIFEST" "$PREFIX/bin/xkq-run"; do
+  for path in "$WINDOW_SNAPSHOT_ROOT/$CONTENT" "$WINDOW_SNAPSHOT_ROOT/$RECORDING" \
+    "$WINDOW_SNAPSHOT_ROOT/$EXPECTATION" "$WINDOW_SNAPSHOT_ROOT/$PROFILE" \
+    "$WINDOW_SNAPSHOT_ROOT/$MANIFEST" "$WINDOW_SNAPSHOT_ROOT/$PREFIX/bin/xkq-run"; do
     [ -f "$path" ] || {
       finish_window throughput 0/3 setup-failed
       echo "ENV: throughput input missing: $path" >&2
@@ -905,13 +1226,19 @@ run_throughput() {
   done
   sample=1
   total=0
-  runner="$PREFIX/bin/xkq-run"
+  runner="$WINDOW_SNAPSHOT_ROOT/$PREFIX/bin/xkq-run"
   while [ "$sample" -le 3 ]; do
-    command_from_argv "$runner" --measure-throughput --package-manifest "$MANIFEST" \
-      --content "$CONTENT" --recording "$RECORDING" --expect "$EXPECTATION" \
+    command_from_argv "$runner" --measure-throughput --package-manifest "$WINDOW_SNAPSHOT_ROOT/$MANIFEST" \
+      --content "$WINDOW_SNAPSHOT_ROOT/$CONTENT" --recording "$WINDOW_SNAPSHOT_ROOT/$RECORDING" \
+      --expect "$WINDOW_SNAPSHOT_ROOT/$EXPECTATION" \
       --profile s0-ntsc-lorom
     runner_cmd=$RUNNER_COMMAND
-    log="$EVIDENCE/throughput-$sample.log"
+    log=$(absolute_project_path "$EVIDENCE/throughput-$sample.log") || {
+      finish_window throughput "$sample/3" setup-failed; return 2;
+    }
+    host_log=$(absolute_project_path "$EVIDENCE/host-throughput-$sample.txt") || {
+      finish_window throughput "$sample/3" setup-failed; return 2;
+    }
     {
       echo "sample=$sample"
       echo "host_os=$(host_os)"
@@ -919,7 +1246,7 @@ run_throughput() {
       echo "host_model=$(host_model)"
       echo "host_cpu_count=$(host_cpus)"
       uptime 2>&1
-    } > "$EVIDENCE/host-throughput-$sample.txt" || {
+    } > "$host_log" || {
       finish_window throughput "$sample/3" setup-failed; return 2;
     }
     printf 'throughput\t%s/3\tstarted\t%s\n' "$sample" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED" || {
@@ -927,7 +1254,9 @@ run_throughput() {
     }
     start=$SECONDS
     . "$ROOT/scripts/lib/run-row.sh"
-    MARK="$EVIDENCE/timeout-mark"
+    MARK=$(absolute_project_path "$EVIDENCE/timeout-mark") || {
+      finish_window throughput "$sample/3" setup-failed; return 2;
+    }
     remaining=$((180 - total))
     allowance=60
     [ "$remaining" -ge "$allowance" ] || allowance=$remaining
@@ -940,9 +1269,20 @@ run_throughput() {
       echo "$reason"
       return 1
     }
+    original_pwd=$PWD
+    cd "$WINDOW_SNAPSHOT_ROOT" || {
+      printf 'throughput\t%s/3\tfailed-pre-execution\t%s\n' "$sample" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
+      finish_window throughput "$sample/3" snapshot-unavailable
+      return 1
+    }
     run_row "$allowance" "$log" "$runner_cmd"
     sample_rc=$RC
     timeout_rc=$TIMEDOUT
+    cd "$original_pwd" || {
+      printf 'throughput\t%s/3\tfailed-identity\t%s\n' "$sample" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
+      finish_window throughput "$sample/3" checkout-unavailable
+      return 1
+    }
     total=$((total + SECONDS - start))
     reason=$(window_bindings_current throughput 2>&1)
     identity_rc=$?
@@ -990,7 +1330,7 @@ run_throughput() {
     echo "FAIL-REASON: runtime.identity-changed-after-window: $reason"
     return 1
   }
-  finish_window throughput 3/3 complete
+  finish_window throughput 3/3 complete || return 1
   printf 'throughput-summary samples=3 elapsed_wrapper_seconds=%s\n' "$total"
 }
 
