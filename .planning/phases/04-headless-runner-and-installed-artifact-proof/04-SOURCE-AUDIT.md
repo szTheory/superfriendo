@@ -152,7 +152,10 @@ New CLI/modes/functions/fields, with producers:
 | S0 copy-out/refusal case names and exact CTest inventory | 03 Task2 | Installed API buffers/ownership/lifecycle/allocation cases, not core debug exports |
 | xkq-audio-observer target; audio-observer.sh --selftest / --control / --scope-record-check | 04 Tasks1–2 | Original signal oracle; actual reply validation separate |
 | XKQ_WASI_SDK and cmake/wasm32-wasip1.cmake | 05 Task1 | Explicit pinned SDK only, no configure run probe |
-| wasm-toolchain.sh --preflight / --plan-check / --approval-check / --selftest-plan / --install-approved | 05 Tasks1–3 | No acquisition before exact authority; checksum/path/license/disk guards |
+| wasm-toolchain.sh --preflight / --plan-check / --approval-check / --validate-installed / --selftest-plan / --install-approved | 05 Tasks1–3 | No acquisition before exact authority; no SDK tool execution before pinned archive/tree/notice receipt validation |
+| scripts/wasm-archive.py; scripts/tests/wasm-toolchain-transaction.py | 05 preparation review fixes | Existing Python3 >=3.8 stdlib-only local archive inspector and disposable synthetic transaction control; no runtime dependency or package acquisition |
+| phase4-wasi-license-basis.tsv; archive_notice_review_*; license_source_basis_sha256; replay_status | 05 preparation review fixes | Hashed pinned-source basis; actual archive notice inventory receipt before promotion; owner acquisition record remains separate and pending |
+| .tools/.wasi-sdk-27.0-review-pending/; .xkq-install-provenance; .xkq-sdk-manifest.tsv; .xkq-sdk-archive.tar.gz | 05 preparation review fixes | Owned resumable inspection stage; retained pinned archive binds installed contents, paths and internal links before tool execution |
 | wasm-replay.sh --plan-check / default / --selftest / --control | 05 Task1, 06 | Prep is non-qualifying; actual native+WASI semantic/raw/digest proof |
 | ci-environment.sh | 07 Task1 | Exact required tools, visible missing-tool failure, no implicit install |
 | ci-workflow.sh --selftest / --authority-check / --execute-approved / --evidence-check | 07 Task1 | Local fixtures/records; gated external action; retained-evidence-only reads |
