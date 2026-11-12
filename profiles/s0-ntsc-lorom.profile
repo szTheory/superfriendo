@@ -1,8 +1,8 @@
 # Tested Phase 3 S0 model candidate; not a qualified hardware profile.
 id=s0-ntsc-lorom
-status=tested-pending
+status=confirmed
 profile_scoped_claims=none
-owner_confirmed=no
+owner_confirmed=G4:2026-11-11
 hardware_revision=model-not-qualified
 region=NTSC
 region_timing=1364-master-clocks-per-line;262-lines;357368-nominal-master-clocks-per-field;noninterlace;model-only
@@ -69,6 +69,6 @@ ratio_evidence_status=tested
 ratio_evidence_ref=docs/decisions/phase3-timing.md#candidate-constants-and-hand-calculations;03-EVIDENCE.md#silent-output
 phase_evidence_status=tested
 phase_evidence_ref=docs/decisions/phase3-timing.md#phase-and-memory-tags;03-EVIDENCE.md#current-run-identity-and-execution
-profile_evidence_status=tested-model-only;owner-confirmation-pending
+profile_evidence_status=tested-model-only;G4-confirmed
 source_basis=docs/decisions/phase3-timing.md
 owner_record=docs/decisions/G4-first-profile.md
