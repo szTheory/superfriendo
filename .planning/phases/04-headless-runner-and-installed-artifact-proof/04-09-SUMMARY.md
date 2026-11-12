@@ -13,7 +13,7 @@ provides:
 affects: [04-10]
 actuals:
   tasks: 2
-  commits: pending
+  commits: [b4923dd]
 tech-stack:
   added: []
   patterns: [portable C17 with CMake, immutable-source scratch controls, separate runtime and throughput evidence]

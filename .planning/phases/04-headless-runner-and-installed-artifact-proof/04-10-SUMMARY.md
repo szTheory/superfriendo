@@ -12,7 +12,7 @@ provides:
 affects: [05-libfuturo-adapter-proof-and-milestone-close]
 actuals:
   tasks: 2
-  commits: pending
+  commits: [b4923dd]
 tech-stack:
   added: []
   patterns: [read-only evidence reconciliation, exact installed-artifact handoff]
