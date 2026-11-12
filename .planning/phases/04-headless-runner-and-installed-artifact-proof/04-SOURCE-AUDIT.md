@@ -162,7 +162,7 @@ New CLI/modes/functions/fields, with producers:
 | ci-workflow.sh --selftest / --authority-check / --execute-approved / --evidence-check / --collect-evidence | 07 Task1 | Local fixtures/records; gated external action; retained-evidence-only reads; binds run/event/job/source and exact inventory |
 | xkq-run --measure-throughput | 08 Task1 | Host monotonic observation only; fresh equal deterministic workload |
 | perf-throughput.sh --selftest-math / --run-approved | 08 Task1 | Synthetic math controls separate from exactly approved samples |
-| phase4-runtime.sh --plan / --plan-check / --approval-check / --run-required | 08 Task1 | Complete exact candidate proposal, actual unconsumed allowance required |
+| phase4-runtime.sh --plan / --plan-check / --approval-check / --run-required / --run-throughput | 08 Task1 | Exact unconsumed allowance; content-addressed source/package snapshot; strict 32-field sample and symlink-safe evidence gates; throughput separate from lane runtime |
 | Approval records source/artifacts/workload/profile/host/resources/counts/timeouts/owner_reply/consumed | 05,07,08 | Actual human authority; separate local/target/hosted/throughput scopes |
 | Throughput fields elapsed/work/frames/audio_samples/overshoot/rate/output identity | 08–09 | Equal workload, no implicit threshold or accuracy claim |
 

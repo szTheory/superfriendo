@@ -104,18 +104,13 @@ host_model() {
   [ -n "$model" ] && echo "$model" || echo unknown
 }
 host_cpus() { sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo unknown; }
-
-tree_record() { /bin/bash scripts/tree-hash.sh; }
+tree_record() { /bin/bash "$ROOT/scripts/tree-hash.sh"; }
 
 source_binding_ok() {
-  local current tree commit worktree
-  current=$(tree_record) || return 1
-  tree=${current%% *}
-  worktree=${current##*worktree=}
-  commit=$(git rev-parse HEAD 2>/dev/null) || return 1
-  [ "$worktree" = clean ] &&
-    [ "$(value_of "$APPROVAL" candidate_commit)" = "$commit" ] &&
-    [ "$(value_of "$APPROVAL" candidate_tree_sha256)" = "$tree" ]
+  local commit status
+  commit=$(git -C "$ROOT" -c core.fsmonitor=false rev-parse HEAD 2>/dev/null) || return 1
+  status=$(git -C "$ROOT" -c core.fsmonitor=false status --porcelain --untracked-files=all 2>/dev/null) || return 1
+  [ -z "$status" ] && [ "$(value_of "$APPROVAL" candidate_commit)" = "$commit" ]
 }
 
 artifact_binding_ok() {
@@ -193,6 +188,7 @@ snapshot_bindings_current() {
 
 create_runtime_snapshot() {
   local commit snapshot link_list lock_root
+  source_binding_ok || return 1
   commit=$(value_of "$APPROVAL" candidate_commit) || return 1
   [ -n "$commit" ] || return 1
   lock_root=$(absolute_project_path "$RUNTIME_LOCK") || return 1
@@ -268,7 +264,7 @@ host_binding_ok() {
   [ "$(value_of "$APPROVAL" failure_policy)" = stop-on-first-failure-no-retry ]
 }
 
-approval_allows() {
+approval_shape_allows() {
   local window=$1
   [ -f "$APPROVAL" ] || { echo 'REFUSED: runtime.approval-missing'; return 1; }
   [ "$(head -n 1 "$APPROVAL")" = 'format=xkq-runtime-approval-v1' ] || {
@@ -279,9 +275,6 @@ approval_allows() {
   [ "$(value_of "$APPROVAL" approval_recorded_utc)" != '' ] || {
     echo 'REFUSED: runtime.approval-reply'; return 1;
   }
-  source_binding_ok || { echo 'REFUSED: runtime.candidate-binding'; return 1; }
-  artifact_binding_ok || { echo 'REFUSED: runtime.artifact-binding'; return 1; }
-  host_binding_ok || { echo 'REFUSED: runtime.host-binding'; return 1; }
   case "$window" in
     required)
       [ "$(value_of "$APPROVAL" required_runs)" = 1 ] &&
@@ -298,9 +291,100 @@ approval_allows() {
   return 0
 }
 
+approval_allows() {
+  local window=$1
+  approval_shape_allows "$window" || return 1
+  source_binding_ok || { echo 'REFUSED: runtime.candidate-binding'; return 1; }
+  artifact_binding_ok || { echo 'REFUSED: runtime.artifact-binding'; return 1; }
+  host_binding_ok || { echo 'REFUSED: runtime.host-binding'; return 1; }
+  return 0
+}
+
 window_consumed() {
   local window=$1
   [ -f "$CONSUMED" ] && awk -F '\t' -v wanted="$window" '$1 == wanted { found=1 } END { exit !found }' "$CONSUMED"
+}
+
+path_has_no_symlink_components() {
+  local path rest part prefix
+  case "$1" in
+    /*) path=$1 ;;
+    *) path="$ROOT/$1" ;;
+  esac
+  rest=${path#/}
+  prefix=
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    if [ "$part" = "$rest" ]; then rest=; else rest=${rest#*/}; fi
+    [ -n "$part" ] || continue
+    prefix="$prefix/$part"
+    [ ! -L "$prefix" ] || return 1
+  done
+}
+
+ensure_evidence_directory() {
+  path_has_no_symlink_components "$EVIDENCE" || return 1
+  mkdir -p "$EVIDENCE" || return 1
+  [ -d "$EVIDENCE" ] && [ ! -L "$EVIDENCE" ] || return 1
+  chmod 700 "$EVIDENCE" || return 1
+  path_has_no_symlink_components "$RUNTIME_LOCK"
+}
+
+evidence_outputs_safe() {
+  local window path sample
+  window=$1
+  for path in "$CONSUMED" "$RUNTIME_LOCK" "$EVIDENCE/required.log" \
+    "$EVIDENCE/uptime.before" "$EVIDENCE/throughput-observations.txt" \
+    "$EVIDENCE/throughput-metadata.txt" "$EVIDENCE/timeout-mark"; do
+    path_has_no_symlink_components "$path" || return 1
+    [ ! -L "$path" ] || return 1
+  done
+  sample=1
+  while [ "$sample" -le 3 ]; do
+    for path in "$EVIDENCE/throughput-$sample.log" "$EVIDENCE/host-throughput-$sample.txt"; do
+      path_has_no_symlink_components "$path" || return 1
+      [ ! -L "$path" ] || return 1
+    done
+    sample=$((sample + 1))
+  done
+  [ ! -L "$WINDOW_APPROVAL_SOURCE" ] || return 1
+}
+
+create_exclusive_evidence_file() {
+  local path=$1
+  path_has_no_symlink_components "$path" || return 1
+  [ ! -e "$path" ] && [ ! -L "$path" ] || return 1
+  (umask 077; set -C; : > "$path") 2>/dev/null || return 1
+  [ -f "$path" ] && [ ! -L "$path" ]
+}
+
+prepare_consumption_file() {
+  if [ -e "$CONSUMED" ] || [ -L "$CONSUMED" ]; then
+    [ -f "$CONSUMED" ] && [ ! -L "$CONSUMED" ]
+  else
+    create_exclusive_evidence_file "$CONSUMED" || return 1
+    printf 'window\tdetail\tresult\tapproval_sha256\n' > "$CONSUMED"
+  fi
+}
+
+prepare_window_outputs() {
+  local window sample path
+  window=$1
+  if [ "$window" = required ]; then
+    create_exclusive_evidence_file "$EVIDENCE/required.log" || return 1
+    create_exclusive_evidence_file "$EVIDENCE/uptime.before" || return 1
+    return 0
+  fi
+  create_exclusive_evidence_file "$EVIDENCE/throughput-observations.txt" || return 1
+  create_exclusive_evidence_file "$EVIDENCE/throughput-metadata.txt" || return 1
+  create_exclusive_evidence_file "$EVIDENCE/timeout-mark" || return 1
+  sample=1
+  while [ "$sample" -le 3 ]; do
+    for path in "$EVIDENCE/throughput-$sample.log" "$EVIDENCE/host-throughput-$sample.txt"; do
+      create_exclusive_evidence_file "$path" || return 1
+    done
+    sample=$((sample + 1))
+  done
 }
 
 release_runtime_lock() {
@@ -316,7 +400,16 @@ release_runtime_lock() {
 begin_window() {
   local window=$1 detail=$2 reason rc source_hash snapshot_hash
   WINDOW_APPROVAL_SOURCE=$APPROVAL
-  mkdir -p "$EVIDENCE" || { WINDOW_APPROVAL_SOURCE=; return 1; }
+  ensure_evidence_directory || {
+    WINDOW_APPROVAL_SOURCE=
+    echo 'REFUSED: runtime.evidence-path'
+    return 1
+  }
+  evidence_outputs_safe "$window" || {
+    WINDOW_APPROVAL_SOURCE=
+    echo 'REFUSED: runtime.evidence-output-path'
+    return 1
+  }
   mkdir "$RUNTIME_LOCK" 2>/dev/null || {
     WINDOW_APPROVAL_SOURCE=
     echo 'REFUSED: runtime.concurrent-or-locked'
@@ -324,7 +417,7 @@ begin_window() {
   }
   WINDOW_APPROVAL_SNAPSHOT="$RUNTIME_LOCK/approval.tsv"
   WINDOW_SNAPSHOT_ROOT=
-  if [ -f "$WINDOW_APPROVAL_SOURCE" ]; then
+  if [ -f "$WINDOW_APPROVAL_SOURCE" ] && [ ! -L "$WINDOW_APPROVAL_SOURCE" ]; then
     cp "$WINDOW_APPROVAL_SOURCE" "$WINDOW_APPROVAL_SNAPSHOT" || {
       release_runtime_lock; echo 'REFUSED: runtime.approval-snapshot'; return 1;
     }
@@ -341,6 +434,19 @@ begin_window() {
     WINDOW_APPROVAL_HASH=missing
   fi
   APPROVAL=$WINDOW_APPROVAL_SNAPSHOT
+  reason=$(approval_shape_allows "$window" 2>&1)
+  rc=$?
+  if [ "$rc" != 0 ]; then
+    release_runtime_lock
+    echo "$reason"
+    return 1
+  fi
+  source_binding_ok || {
+    release_runtime_lock; echo 'REFUSED: runtime.candidate-binding'; return 1;
+  }
+  create_runtime_snapshot || {
+    release_runtime_lock; echo 'REFUSED: runtime.candidate-package-snapshot'; return 1;
+  }
   reason=$(approval_allows "$window" 2>&1)
   rc=$?
   if [ "$rc" != 0 ]; then
@@ -348,7 +454,7 @@ begin_window() {
     echo "$reason"
     return 1
   fi
-  create_runtime_snapshot || {
+  snapshot_bindings_current || {
     release_runtime_lock; echo 'REFUSED: runtime.candidate-package-snapshot'; return 1;
   }
   source_hash=$(hash_file "$WINDOW_APPROVAL_SOURCE") || {
@@ -366,8 +472,12 @@ begin_window() {
     echo "REFUSED: runtime.window-consumed $window"
     return 1
   fi
-  [ -f "$CONSUMED" ] || printf 'window\tdetail\tresult\tapproval_sha256\n' > "$CONSUMED" || {
-    release_runtime_lock; return 1;
+  prepare_consumption_file || { release_runtime_lock; return 1; }
+  prepare_window_outputs "$window" || {
+    release_runtime_lock; echo 'REFUSED: runtime.evidence-output-path'; return 1;
+  }
+  evidence_outputs_safe "$window" || {
+    release_runtime_lock; echo 'REFUSED: runtime.evidence-output-path'; return 1;
   }
   printf '%s\t%s\tstarted\t%s\n' "$window" "$detail" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED" || {
     release_runtime_lock; return 1;
@@ -424,6 +534,8 @@ sample_record_ok() {
   local first_observations observations metadata first_metadata
   for expected in \
     "throughput.schema=xkq-throughput-v1" \
+    'throughput.metric=emulated-master-clocks-per-host-monotonic-second' \
+    'throughput.timing_scope=create-load-advance-observe-assert-destroy' \
     "throughput.profile=s0-ntsc-lorom" \
     "throughput.requested_end=100000" \
     "throughput.emulated_master_clocks=100004" \
@@ -454,7 +566,7 @@ sample_record_ok() {
     grep -Fqx "$expected" "$log" || return 1
   done
   throughput_count=$(awk '/^throughput\./ { n++ } END { print n+0 }' "$log") || return 1
-  [ "$throughput_count" = 30 ] || return 1
+  [ "$throughput_count" = 32 ] || return 1
   [ "$(record_key_count "$log" throughput.elapsed_ns)" = 1 ] || return 1
   [ "$(record_key_count "$log" throughput.elapsed_seconds)" = 1 ] || return 1
   [ "$(record_key_count "$log" throughput.master_clocks_per_second)" = 1 ] || return 1
@@ -521,7 +633,7 @@ plan_check() {
   perf_row=$(awk -F '\t' '$1 == "perf-throughput" { n++; print $2 ":" $3 ":" $5 ":" $7 } END { if (n != 1) exit 1 }' checks/inventory.tsv) || {
     echo 'FAIL-REASON: runtime.throughput-row'; return 1;
   }
-  [ "$perf_row" = 'required:L0:60:throughput.math-control' ] || {
+  [ "$perf_row" = 'required:L0:60:throughput.runtime-control' ] || {
     echo 'FAIL-REASON: runtime.throughput-row-changed'; return 1;
   }
   echo 'runtime-plan-check: 319.13s remains over 240s; limits 150/240, 4 jobs, 14 mutants plus none retained'
@@ -678,6 +790,8 @@ flags_sha256=5555555555555555555555555555555555555555555555555555555555555555
 APPROVAL_EOF
   cat > "$temp/throughput-1.log" <<'SAMPLE_EOF'
 throughput.schema=xkq-throughput-v1
+throughput.metric=emulated-master-clocks-per-host-monotonic-second
+throughput.timing_scope=create-load-advance-observe-assert-destroy
 throughput.profile=s0-ntsc-lorom
 throughput.requested_end=100000
 throughput.actual_end=100004
@@ -769,11 +883,12 @@ SAMPLE_EOF
   [ "$sample_rc" != 0 ] || { echo 'FAIL-REASON: runtime.output-digest-mismatch'; return 1; }
   synthetic_hash_control || return $?
   synthetic_snapshot_control || return $?
+  synthetic_evidence_control || return $?
   synthetic_window_control || return $?
   if [ -e "$APPROVAL" ]; then
     echo 'runtime-approval-check: local record present; exact candidate/resource validation remains fail-closed'
   else
-    echo 'runtime-approval-check: strict report schema, snapshot helper binding, lock-before-validation, identity drift and consumed-window reuse are refused'
+    echo 'runtime-approval-check: strict report schema, immutable helper binding, evidence symlink writes, lock ordering, identity drift and consumed-window reuse are refused'
   fi
 }
 
@@ -1064,6 +1179,17 @@ APPROVAL_EOF
   }
   APPROVAL=$WINDOW_APPROVAL_SNAPSHOT
   WINDOW_APPROVAL_HASH=$(hash_file "$APPROVAL") || { synthetic_snapshot_cleanup; return 2; }
+  helper_capture="$temp/pre-snapshot-tree-helper-fired"
+  printf '#!/bin/bash\nprintf executed > "%s"\nexit 0\n' "$helper_capture" > "$repo/scripts/tree-hash.sh"
+  chmod +x "$repo/scripts/tree-hash.sh" || { synthetic_snapshot_cleanup; return 2; }
+  create_runtime_snapshot >/dev/null 2>&1
+  result_rc=$?
+  [ "$result_rc" != 0 ] && [ ! -e "$helper_capture" ] || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-pre-snapshot-helper'; return 1;
+  }
+  git -C "$repo" checkout --quiet -- scripts/tree-hash.sh || {
+    synthetic_snapshot_cleanup; return 2;
+  }
   create_runtime_snapshot || {
     synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-snapshot-create'; return 1;
   }
@@ -1104,6 +1230,17 @@ APPROVAL_EOF
   if ! cmp -s "$expected" "$capture"; then
     synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-approved-snapshot-bytes'; return 1
   fi
+  helper_capture="$temp/mutable-tree-helper-fired"
+  printf '#!/bin/bash\nprintf executed > "%s"\nexit 0\n' "$helper_capture" > "$repo/scripts/tree-hash.sh"
+  chmod +x "$repo/scripts/tree-hash.sh" || { synthetic_snapshot_cleanup; return 2; }
+  source_binding_ok >/dev/null 2>&1
+  result_rc=$?
+  [ "$result_rc" != 0 ] && [ ! -e "$helper_capture" ] || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-mutable-tree-helper'; return 1;
+  }
+  snapshot_bindings_current || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-approved-tree-helper'; return 1;
+  }
   chmod u+w "$WINDOW_SNAPSHOT_ROOT/scripts/source-marker" || {
     synthetic_snapshot_cleanup; return 2;
   }
@@ -1130,7 +1267,65 @@ APPROVAL_EOF
   synthetic_snapshot_cleanup || {
     echo 'FAIL-REASON: runtime.control-snapshot-cleanup'; return 1;
   }
-  echo 'runtime-snapshot-control: source/package path drift is isolated and snapshot source/package drift is refused'
+  echo 'runtime-snapshot-control: source/package/helper path drift is isolated and snapshot source/package drift is refused'
+}
+
+synthetic_evidence_cleanup() {
+  rm -rf "$temp"
+  EVIDENCE=$saved_evidence
+  CONSUMED=$saved_consumed
+  RUNTIME_LOCK=$saved_lock
+  APPROVAL=$saved_approval
+  WINDOW_APPROVAL_SOURCE=$saved_window_source
+}
+
+synthetic_evidence_control() {
+  local temp saved_evidence saved_consumed saved_lock saved_approval saved_window_source target reason rc
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-evidence.XXXXXX") || return 2
+  temp=$(cd "$temp" && pwd -P) || return 2
+  saved_evidence=$EVIDENCE
+  saved_consumed=$CONSUMED
+  saved_lock=$RUNTIME_LOCK
+  saved_approval=$APPROVAL
+  saved_window_source=$WINDOW_APPROVAL_SOURCE
+  target="$temp/outside"
+  mkdir -p "$target" || { synthetic_evidence_cleanup; return 2; }
+  printf 'protected\n' > "$target/keep.txt"
+  ln -s "$target" "$temp/evidence-link" || { synthetic_evidence_cleanup; return 2; }
+  EVIDENCE="$temp/evidence-link"
+  CONSUMED="$EVIDENCE/consumption.tsv"
+  RUNTIME_LOCK="$EVIDENCE/.runtime-lock"
+  APPROVAL="$EVIDENCE/approval.tsv"
+  WINDOW_APPROVAL_SOURCE=$APPROVAL
+  reason=$(begin_window required synthetic-directory-symlink 2>&1)
+  rc=$?
+  if [ "$rc" = 0 ] || [ "$reason" != 'REFUSED: runtime.evidence-path' ] ||
+     [ -e "$RUNTIME_LOCK" ] || [ -e "$CONSUMED" ]; then
+    synthetic_evidence_cleanup; echo 'FAIL-REASON: runtime.control-evidence-directory-symlink'; return 1;
+  fi
+  [ "$(cat "$target/keep.txt")" = protected ] || {
+    synthetic_evidence_cleanup; echo 'FAIL-REASON: runtime.control-evidence-directory-write'; return 1;
+  }
+  EVIDENCE="$temp/evidence"
+  CONSUMED="$EVIDENCE/consumption.tsv"
+  RUNTIME_LOCK="$EVIDENCE/.runtime-lock"
+  APPROVAL="$EVIDENCE/approval.tsv"
+  WINDOW_APPROVAL_SOURCE=$APPROVAL
+  mkdir "$EVIDENCE" || { synthetic_evidence_cleanup; return 2; }
+  ln -s "$target/keep.txt" "$EVIDENCE/required.log" || {
+    synthetic_evidence_cleanup; return 2;
+  }
+  reason=$(begin_window required synthetic-output-symlink 2>&1)
+  rc=$?
+  if [ "$rc" = 0 ] || [ "$reason" != 'REFUSED: runtime.evidence-output-path' ] ||
+     [ -e "$RUNTIME_LOCK" ] || [ -e "$CONSUMED" ]; then
+    synthetic_evidence_cleanup; echo 'FAIL-REASON: runtime.control-evidence-output-symlink'; return 1;
+  fi
+  [ "$(cat "$target/keep.txt")" = protected ] || {
+    synthetic_evidence_cleanup; echo 'FAIL-REASON: runtime.control-evidence-output-write'; return 1;
+  }
+  synthetic_evidence_cleanup
+  echo 'runtime-evidence-control: symlinked evidence directories and output files are refused without outside writes'
 }
 
 synthetic_window_cleanup() {
@@ -1150,6 +1345,7 @@ synthetic_window_control() {
   local temp saved_approval saved_evidence saved_consumed saved_lock
   local saved_window_source saved_window_snapshot saved_window_hash saved_window_root reason rc expected_hash
   temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-window.XXXXXX") || return 2
+  temp=$(cd "$temp" && pwd -P) || return 2
   saved_approval=$APPROVAL
   saved_evidence=$EVIDENCE
   saved_consumed=$CONSUMED
@@ -1191,6 +1387,8 @@ APPROVAL_EOF
   }
   artifact_binding_ok() { [ "$SYNTHETIC_ARTIFACT_BINDING" = current ]; }
   host_binding_ok() { return 0; }
+  create_runtime_snapshot() { return 0; }
+  snapshot_bindings_current() { return 0; }
   create_runtime_snapshot() {
     WINDOW_SNAPSHOT_ROOT="$(absolute_project_path "$RUNTIME_LOCK")/candidate-package-$WINDOW_APPROVAL_HASH"
     mkdir -p "$WINDOW_SNAPSHOT_ROOT/.git"
