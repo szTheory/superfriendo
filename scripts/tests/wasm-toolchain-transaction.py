@@ -56,9 +56,12 @@ def main():
         assert stage.is_dir() and not installed.exists() and not (root / "tool-marker").exists()
         assert (root / "download-marker").read_text() == "download\n"
         # The only changed field is the engineering review receipt. Owner scope
-        # stays identical; resume must reuse the already verified archive.
+        # stays identical; resume must reuse the already verified archive. Drop
+        # the extracted tree to reproduce an interrupted extraction/resume.
+        shutil.rmtree(stage / "extract")
         record.write_text(baseline)
-        run(script, "--install-approved", env)
+        output = run(script, "--install-approved", env)
+        assert "VERSION wasi-ld=synthetic-wasm-ld" in output, output
         assert installed.is_dir() and not stage.exists() and (root / "tool-marker").exists()
         assert (root / "download-marker").read_text() == "download\n"
         run(script, "--validate-installed", env)

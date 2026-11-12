@@ -142,6 +142,16 @@ def is_notice_path(name, kind):
     return False
 
 
+def validate_notice_inventory(entries, root, allow_empty_notices):
+    license_entry = entries.get(root + "/LICENSE")
+    if license_entry and license_entry[0] == "F":
+        return
+    has_notice_file = any(is_notice_path(name, entry[0]) for name, entry in entries.items())
+    if allow_empty_notices and not has_notice_file:
+        return
+    reject("archive_notice")
+
+
 def render_manifest(entries):
     lines = []
     notice_lines = []
@@ -168,7 +178,8 @@ def write_outputs(manifest_path, notice_path, entries):
     print("NOTICE_INVENTORY_PATH=" + notice_path)
 
 
-def inspect_archive(archive_path, root, ceiling, manifest_path, notice_path):
+def inspect_archive(archive_path, root, ceiling, manifest_path, notice_path,
+                    allow_empty_notices=False):
     archive_size = os.path.getsize(archive_path)
     if archive_size > ceiling:
         reject("archive_footprint")
@@ -224,9 +235,7 @@ def inspect_archive(archive_path, root, ceiling, manifest_path, notice_path):
         expanded_size += sum(entry[1] for entry in entries.values() if entry[0] == "L")
         if len(entries) > 50000 or archive_size + expanded_size + len(entries) * 4096 > ceiling:
             reject("archive_footprint")
-        license_entry = entries.get(root + "/LICENSE")
-        if not license_entry or license_entry[0] != "F":
-            reject("archive_notice")
+        validate_notice_inventory(entries, root, allow_empty_notices)
         if any(name == root + "/.xkq-install-provenance" for name in entries):
             reject("archive_reserved_member")
     write_outputs(manifest_path, notice_path, entries)
@@ -297,25 +306,26 @@ def tree_entries(root_path, archive_root, exclude_metadata=True):
     return entries
 
 
-def inventory_tree(root_path, archive_root, ceiling, manifest_path, notice_path):
+def inventory_tree(root_path, archive_root, ceiling, manifest_path, notice_path,
+                   allow_empty_notices=False):
     entries = tree_entries(root_path, archive_root)
     total = sum(entry[1] for entry in entries.values() if entry[0] in ("F", "L"))
     if total + len(entries) * 4096 > ceiling:
         reject("archive_footprint")
-    license_entry = entries.get(archive_root + "/LICENSE")
-    if not license_entry or license_entry[0] != "F":
-        reject("archive_notice")
+    validate_notice_inventory(entries, archive_root, allow_empty_notices)
     write_outputs(manifest_path, notice_path, entries)
 
 
-def verify_tree(root_path, archive_root, ceiling, manifest_path):
+def verify_tree(root_path, archive_root, ceiling, manifest_path,
+                allow_empty_notices=False):
     if os.path.islink(manifest_path) or not os.path.isfile(manifest_path):
         reject("provenance_manifest")
     with tempfile.TemporaryDirectory(prefix="xkq-wasi-verify-") as scratch:
         actual_manifest = os.path.join(scratch, "manifest.tsv")
         actual_notice = os.path.join(scratch, "notice.tsv")
         with contextlib.redirect_stdout(io.StringIO()):
-            inventory_tree(root_path, archive_root, ceiling, actual_manifest, actual_notice)
+            inventory_tree(root_path, archive_root, ceiling, actual_manifest, actual_notice,
+                           allow_empty_notices)
         with open(manifest_path, "rb") as expected, open(actual_manifest, "rb") as actual:
             if expected.read() != actual.read():
                 reject("provenance_tree_mismatch")
@@ -344,30 +354,36 @@ def resolve_tool(root_path, archive_root, relative_path):
     print(physical)
 
 
-def verify_bundle(root_path, archive_root, ceiling, manifest_path, archive_path):
+def verify_bundle(root_path, archive_root, ceiling, manifest_path, archive_path,
+                  allow_empty_notices=False):
     # Do not trust a locally rewritten manifest as proof of the pinned archive.
     with tempfile.TemporaryDirectory(prefix="xkq-wasi-archive-") as scratch:
         expected = os.path.join(scratch, "manifest.tsv")
         notices = os.path.join(scratch, "notices.tsv")
         with contextlib.redirect_stdout(io.StringIO()):
-            inspect_archive(archive_path, archive_root, ceiling, expected, notices)
+            inspect_archive(archive_path, archive_root, ceiling, expected, notices,
+                            allow_empty_notices)
         with open(expected, "rb") as source, open(manifest_path, "rb") as saved:
             if source.read() != saved.read():
                 reject("provenance_archive_manifest")
-    verify_tree(root_path, archive_root, ceiling, manifest_path)
+    verify_tree(root_path, archive_root, ceiling, manifest_path, allow_empty_notices)
 
 
 def run(args):
     if args.command == "inspect":
-        inspect_archive(args.archive, args.archive_root, args.ceiling, args.manifest, args.notices)
+        inspect_archive(args.archive, args.archive_root, args.ceiling, args.manifest,
+                        args.notices, args.allow_empty_notices)
     elif args.command == "inventory":
-        inventory_tree(args.root, args.archive_root, args.ceiling, args.manifest, args.notices)
+        inventory_tree(args.root, args.archive_root, args.ceiling, args.manifest,
+                       args.notices, args.allow_empty_notices)
     elif args.command == "verify":
-        verify_tree(args.root, args.archive_root, args.ceiling, args.manifest)
+        verify_tree(args.root, args.archive_root, args.ceiling, args.manifest,
+                    args.allow_empty_notices)
     elif args.command == "resolve-tool":
         resolve_tool(args.root, args.archive_root, args.relative)
     elif args.command == "verify-bundle":
-        verify_bundle(args.root, args.archive_root, args.ceiling, args.manifest, args.archive)
+        verify_bundle(args.root, args.archive_root, args.ceiling, args.manifest,
+                      args.archive, args.allow_empty_notices)
     else:
         reject("command")
 
@@ -381,17 +397,20 @@ def parser():
     inspect.add_argument("ceiling", type=int)
     inspect.add_argument("manifest")
     inspect.add_argument("notices")
+    inspect.add_argument("--allow-empty-notices", action="store_true")
     inventory = sub.add_parser("inventory")
     inventory.add_argument("root")
     inventory.add_argument("archive_root")
     inventory.add_argument("ceiling", type=int)
     inventory.add_argument("manifest")
     inventory.add_argument("notices")
+    inventory.add_argument("--allow-empty-notices", action="store_true")
     verify = sub.add_parser("verify")
     verify.add_argument("root")
     verify.add_argument("archive_root")
     verify.add_argument("ceiling", type=int)
     verify.add_argument("manifest")
+    verify.add_argument("--allow-empty-notices", action="store_true")
     tool = sub.add_parser("resolve-tool")
     tool.add_argument("root")
     tool.add_argument("archive_root")
@@ -402,6 +421,7 @@ def parser():
     bundle.add_argument("ceiling", type=int)
     bundle.add_argument("manifest")
     bundle.add_argument("archive")
+    bundle.add_argument("--allow-empty-notices", action="store_true")
     return result
 
 

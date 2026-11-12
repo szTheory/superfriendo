@@ -1,6 +1,7 @@
 format=phase4-second-target-proposal-v1
 decision=approved
-owner_reply=Yes, we can follow your recommendations. What's the next command I would run after clearing context?
+owner_reply=What do you recommend? I mean, I don't see any reason not to. i guess maybe nows an opportunity to consider what is best DX for this both with/without docker or whatever? but yes u can proceed
+prior_owner_reply=Yes, we can follow your recommendations. What's the next command I would run after clearing context?
 decision_date=2026-11-12
 owner_reply_attribution=owner-direct
 approval_scope=archive-and-path-disk-only
@@ -15,33 +16,36 @@ authorized_action=download-and-install-this-archive-only
 target_execution_authority=not-granted
 project_license=unselected
 license_review_ack=acknowledged-unselected-project-license
-license_source_basis_sha256=ab527faedf367bd5092d90730e5f0ff469a895579de6e002a9fd1addfdf2afc2
+license_source_basis_sha256=a2ba455d6cf27fd9b55a03d5a5dcc6f2b91d29a7ca0e548bc352fcdc4ebf2b10
 archive_notice_inspection=inspection-required-before-install
-archive_notice_review_status=pending
-archive_notice_review_archive_sha256=none
-archive_notice_review_inventory_sha256=none
-archive_notice_review_inventory_entries=none
-archive_notice_review_source_basis_sha256=none
-archive_notice_review_outcome=pending
-archive_notice_review_unexpected=uninspected
-archive_notice_review_attribution=pending
-archive_notice_review_date=none
+archive_notice_review_status=reviewed
+archive_notice_review_archive_sha256=055c3dc2766772c38e71a05d353e35c322c7b2c6458a36a26a836f9808a550f8
+archive_notice_review_inventory_sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+archive_notice_review_inventory_entries=0
+archive_notice_review_source_basis_sha256=a2ba455d6cf27fd9b55a03d5a5dcc6f2b91d29a7ca0e548bc352fcdc4ebf2b10
+archive_notice_review_outcome=matched
+archive_notice_review_unexpected=none
+archive_notice_review_attribution=executor-direct
+archive_notice_review_date=2026-11-12
 replay_status=not-executed
-archive_footprint=unmeasured; 2-GiB ceiling includes staged archive and extracted files
+archive_footprint=installed_allocated_bytes:525709312; installer peak check passed at <=2147483648 bytes; exact staged peak not logged
 runtime_version=installed Wasmtime 50.0.1
+sdk_clang_version=20.1.8-wasi-sdk (LLVM 87f0227cb60147a26a1eeb4fb06e3b505e9c7261)
+sdk_wasm_ld_version=LLD 20.1.8 (LLVM 87f0227cb60147a26a1eeb4fb06e3b505e9c7261)
 execution_window=one original S0 native/WASI semantic replay after separate 04-06 precondition; no full lane or throughput window
 
 # Phase 4 second-target tool proposal
 
 ## Recommendation and current status
 
-**Status: owner approved the exact archive acquisition on 2026-11-12.** The
-archive has since been downloaded into the owned review stage and its size and
-SHA-256 match. It has not been installed and no SDK tool has run. Inspection
-found 12,817 members and no `LICENSE`, `NOTICE`, `COPYING` or `COPYRIGHT` files.
-The source-license basis then revealed an omitted compiler-rt license option;
-the prior approval must not be applied to the corrected basis until the owner
-confirms it. The plan's
+**Status: the owner confirmed the corrected license basis and the exact SDK was
+installed locally on 2026-11-12.** Archive size and SHA-256 match; the installed
+tree was verified against the archive manifest. The archive has 12,817 members
+and no `LICENSE`, `NOTICE`, `COPYING` or `COPYRIGHT` files. The owner's
+follow-up reply is recorded above. The installer enforced the 2-GiB peak
+ceiling; the installed tree occupies 525,709,312 allocated bytes. SDK preflight
+confirmed the compiler, linker and sysroot. No target build or replay has run.
+The plan's
 concrete second target is `wasm32-wasip1`, using the existing C17 core, facade,
 `xkq-run` parser and installed Wasmtime 50.0.1. The current machine has native
 Apple clang, Homebrew LLVM 21 and Wasmtime, but lacks the SDK WASI linker and
@@ -61,11 +65,10 @@ and proposal.
 
 - Install only under the repository-owned `.tools/wasi-sdk-27.0` directory.
 - Transfer 113,649,205 bytes from the exact HTTPS release URL above.
-- Enforce a proposed **2 GiB peak disk ceiling** for the staged archive plus
-  extraction. This is a conservative limit, not a measured SDK footprint. The
-  installer will check archive metadata before extraction and measure actual
-  disk use before moving the SDK into place; the measured value remains unknown
-  until an approved acquisition.
+- Enforced a **2 GiB peak disk ceiling** for the staged archive plus
+  extraction. The installer measured under the ceiling before promotion; the
+  installed tree occupies 525,709,312 allocated bytes by `du -sk`. The exact
+  transient peak value was not retained in the installer output.
 - No Homebrew operation, global PATH edit, shell profile edit, package-manager
   install, or automatic SDK update is part of this proposal.
 - Staging is isolated under `.tools/.wasi-sdk-27.0-review-pending`, with an
@@ -89,11 +92,11 @@ The earlier source-basis table omitted terms recorded in the exact pinned LLVM
 license files. `clang/LICENSE.TXT` includes a legacy University of Illinois/NCSA
 section, and `compiler-rt/LICENSE.TXT` says compiler-rt is dual-licensed under
 University of Illinois/NCSA and MIT in addition to the LLVM project's Apache
-2.0/LLVM-exception text. The table now records those terms. Its corrected hash
-no longer matches `license_source_basis_sha256` in the owner's 2026-11-12
-approval. Installation remains blocked until the owner confirms the corrected
-basis or declines this SDK. The original owner reply and approval fields remain
-unaltered; this discrepancy does not select the Superfriendo project license.
+2.0/LLVM-exception text. The table now records those terms. The owner confirmed
+proceeding under the corrected basis on 2026-11-12. The updated source-basis
+hash and exact follow-up reply are recorded above; the earlier approval reply
+is retained in `prior_owner_reply`. This does not select the Superfriendo
+project license or approve SDK redistribution.
 
 The project license remains unselected. This source review is not legal advice,
 final redistribution clearance, or a claim that the archive carries the source
@@ -124,11 +127,10 @@ Before treating the install as complete, reconcile the archive's actual notice
 inventory against the pinned source review above and the hashed
 [source basis](phase4-wasi-license-basis.tsv). The verified archive inventory is
 empty; source terms are derived from the pinned upstream files and release
-assembly recipe. The source-basis amendment is under owner review, so no
-engineering receipt has been written and the retained stage is not promoted.
-Any later receipt must bind the archive hash, actual notice inventory hash and
-count, and the confirmed source-basis hash. This receipt is inspection evidence;
-it does not select a project license or authorize SDK redistribution.
+assembly recipe. The owner confirmed the corrected source basis. The inspection
+receipt above binds the archive hash, actual notice inventory hash and count,
+and confirmed source-basis hash. This receipt is inspection evidence; it does
+not select a project license or authorize SDK redistribution.
 
 Safe internal compiler/binutils aliases are retained and resolved inside the
 owned SDK root. Escaping, cyclic, missing or excessive-depth link chains,
@@ -141,6 +143,25 @@ even if an executable exists at the expected path.
 
 ## Proposed CMake and replay path
 
+## Developer workflow recommendation
+
+Keep the project-local pinned SDK and ordinary CMake invocation as the
+canonical developer path. It matches the exact v27 macOS archive reviewed
+above, keeps installation/removal inside `.tools`, and does not require Docker
+for the emulator or its consumers. wasi-sdk also publishes a Docker image with
+the SDK, CMake and Ninja; upstream documents building against a mounted source
+tree. A Docker path would be a useful optional convenience for contributors who
+already use containers, but it should pin an image digest that matches the
+approved SDK version. This review did not verify a v27 image digest; the
+currently surfaced package tags include newer releases, so do not substitute a
+mutable `latest` image for this pin. See the [upstream Docker guidance](https://github.com/WebAssembly/wasi-sdk)
+and [container package versions](https://github.com/WebAssembly/wasi-sdk/pkgs/container/wasi-sdk).
+
+Recommendation: keep Docker optional and defer adding wrapper scripts until a
+contributor or CI need demonstrates value. If that need appears, preserve the
+same CMake toolchain, SDK identity, workload and output checks in both paths so
+Docker changes tool provisioning only.
+
 The toolchain file requires the exact local SDK path and `wasm32-wasip1`, sets
 the SDK clang, linker, sysroot and CMake's static-library `try_compile` mode.
 It does not download tools or execute a target. The target-only CMake platform
@@ -148,7 +169,7 @@ requires CMake 3.31 or newer; native project's existing CMake floor is unchanged
 The existing core's `-mgeneral-regs-only` stays native-only; the WASI build uses
 the same core import restrictions and the same runner/parser/facade sources.
 
-After the SDK is approved and installed, the concrete build entrypoint is:
+With the SDK installed, the concrete build entrypoint is:
 
 ```sh
 cmake -S . -B build/wasm-s0 \
@@ -190,23 +211,33 @@ transaction test, pending approval/install/CMake refusals and rights controls.
 Focused independent re-review at 8afc7f4 returned SECURED with no open findings
 in the prepared boundary; see
 [the scoped review](../../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-GUARD-REVIEW.md)
-for exact limits and logs. The original acquisition approval and later archive
-inspection are recorded above; extraction, installation, and tool execution
-remain blocked on owner confirmation of the corrected source basis. The actual
-footprint remains unmeasured, and this review does not close Phase 4.
+for exact limits and logs. The original acquisition approval, corrected-basis
+confirmation, archive inspection and successful local installation are recorded
+above. No target build or replay has occurred, and this review does not close
+Phase 4.
 
 Local command logs are retained under the ignored
 `build/evidence/phase04-wasi-prep/` directory. The archive was acquired and
-inspected in the owned stage; no SDK extraction/install, target replay, full
-lane, throughput run or hosted CI window has occurred.
+inspected and installed in the owned stage; no target replay, full lane,
+throughput run or hosted CI window has occurred.
 
-## Actual owner decision — 2026-11-12
+## Original owner decision — 2026-11-12
 
 The owner approved both concrete recommendations presented immediately before
-this reply: observer-only Phase4 audio coverage and this exact isolated SDK
-acquisition. The verbatim reply is preserved above. Scope includes this pinned
+the original reply, retained in `prior_owner_reply`: observer-only Phase4 audio
+coverage and this exact isolated SDK acquisition. Scope includes this pinned
 113649205-byte archive, project-local path, 2GiB peak cap, no global PATH or
 automatic updates, preserving/reconciling actual SDK notices, and leaving the
-project license unselected. No engineering notice receipt has been fabricated.
-The owner requested a fresh-context resume command; actual acquisition resumes
-there. Full validation, performance and hosted CI windows remain gated.
+project license unselected. Full validation, performance and hosted CI windows
+remain gated.
+
+## Corrected license-basis confirmation — 2026-11-12
+
+The owner confirmed proceeding with the exact local-only SDK after learning the
+corrected pinned source-license basis. The verbatim reply is recorded in
+`owner_reply` at the top of this file. It also requests a DX comparison of
+local and Docker-based workflows. This confirms the source-basis update and
+previously scoped local installation only; it does not select a project license,
+authorize SDK redistribution, or renew any full-lane, throughput, hosted-CI or
+target-run window. The 04-06 focused replay remains controlled by its existing
+plan.
