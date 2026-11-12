@@ -1,8 +1,8 @@
 format=phase4-second-target-proposal-v1
-decision=pending
-owner_reply=none
-decision_date=none
-owner_reply_attribution=pending
+decision=approved
+owner_reply=Yes, we can follow your recommendations. What's the next command I would run after clearing context?
+decision_date=2026-11-12
+owner_reply_attribution=owner-direct
 approval_scope=archive-and-path-disk-only
 archive_url=https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-27/wasi-sdk-27.0-arm64-macos.tar.gz
 archive_sha256=055c3dc2766772c38e71a05d353e35c322c7b2c6458a36a26a836f9808a550f8
@@ -14,7 +14,7 @@ automatic_updates=none
 authorized_action=download-and-install-this-archive-only
 target_execution_authority=not-granted
 project_license=unselected
-license_review_ack=pending
+license_review_ack=acknowledged-unselected-project-license
 license_source_basis_sha256=ab527faedf367bd5092d90730e5f0ff469a895579de6e002a9fd1addfdf2afc2
 archive_notice_inspection=inspection-required-before-install
 archive_notice_review_status=pending
@@ -35,7 +35,7 @@ execution_window=one original S0 native/WASI semantic replay after separate 04-0
 
 ## Recommendation and current status
 
-**Status: pending. No archive has been downloaded or installed.** The plan's
+**Status: owner-approved on 2026-11-12. No archive has been downloaded or installed.** The plan's
 concrete second target is `wasm32-wasip1`, using the existing C17 core, facade,
 `xkq-run` parser and installed Wasmtime 50.0.1. The current machine has native
 Apple clang, Homebrew LLVM 21 and Wasmtime, but lacks the SDK WASI linker and
@@ -168,10 +168,21 @@ transaction test, pending approval/install/CMake refusals and rights controls.
 Focused independent re-review at 8afc7f4 returned SECURED with no open findings
 in this prepared boundary; see
 [the scoped review](../../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-GUARD-REVIEW.md)
-for exact limits and logs. Actual approval and bundle inspection remain pending.
+for exact limits and logs. Actual acquisition approval is recorded above; bundle inspection remains pending.
 Neither synthetic checks nor source review establish the real archive's notice
 inventory or measured footprint, and this review does not close Phase 4.
 
 Local command logs are retained under the ignored
 `build/evidence/phase04-wasi-prep/` directory. No SDK acquisition, target replay,
 full lane, throughput run or hosted CI window has occurred during preparation.
+
+## Actual owner decision — 2026-11-12
+
+The owner approved both concrete recommendations presented immediately before
+this reply: observer-only Phase4 audio coverage and this exact isolated SDK
+acquisition. The verbatim reply is preserved above. Scope includes this pinned
+113649205-byte archive, project-local path, 2GiB peak cap, no global PATH or
+automatic updates, preserving/reconciling actual SDK notices, and leaving the
+project license unselected. No engineering notice receipt has been fabricated.
+The owner requested a fresh-context resume command; actual acquisition resumes
+there. Full validation, performance and hosted CI windows remain gated.
