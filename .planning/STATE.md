@@ -4,11 +4,11 @@ current_phase: 04
 current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 4
 status: executing
-stopped_at: Completed 04-03-PLAN.md
-last_updated: "2026-11-12T09:09:38.779Z"
+stopped_at: "04-04 Task 3: awaiting actual owner RUN-04 audio-scope decision"
+last_updated: "2026-11-12T09:41:48.840Z"
 last_activity: 2026-11-12
-last_activity_desc: Plan 04-03 complete; awaiting parent review before plan 04-04
-state_head: e91e4be342b10064626031f8dea79c695d5093bf
+last_activity_desc: Plan 04-04 Tasks 1-2 complete; Task 3 awaits actual RUN-04 owner interpretation
+state_head: 38abff9d77cc415ae52d5977b29744c42edccc82
 progress:
   total_phases: 7
   completed_phases: 3
@@ -186,6 +186,7 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 - The late owner approval for loaded-only fallback was not used because original idle/final gates had already passed. No idle target remains deferred.
 - Phase3 facade debug-import ratchet is implemented and independently security-verified. The accountable todo is now closed after independent security and goal verification; its old-miss runtime log is unavailable, while committed pre-fix code and current real-symbol detection remain available.
 - Automated apps/tests run in the background by default. No foreground exception was needed for Phase 2.
+- Phase 04 plan 04 Task 3 awaits the actual owner RUN-04 audio-scope interpretation. The absent reply is refused by checks/audio-observer.sh --scope-record-check; Tasks 1-2 evidence is recorded in 04-VALIDATION.md. Do not claim machine waveform evidence or advance plan/requirements before the reply.
 
 ## Deferred Items
 
@@ -201,8 +202,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T09:09:38.501Z
-Stopped at: Completed 04-03-PLAN.md
+Last session: 2026-11-12T09:41:48.570Z
+Stopped at: 04-04 Task 3: awaiting actual owner RUN-04 audio-scope decision
 Resume file: None
 
-Next actor: Parent orchestrator reviews plan 04-03 and may dispatch plan 04-04. The audio interpretation remains pending; missing WASI build tooling and G5 hosting, new full-run/throughput windows, and hosted execution remain gated. No routine command approval is needed.
+Next actor: Parent orchestrator owns the actual RUN-04 scope question. After the owner replies, resume 04-04 Task 3 and record that decision before advancing the plan or requirement. Missing WASI build tooling and G5 hosting, new full-run/throughput windows, and hosted execution remain gated. No routine command approval is needed.
