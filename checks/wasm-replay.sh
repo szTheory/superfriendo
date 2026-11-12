@@ -39,7 +39,7 @@ plan_check() {
     echo "FAIL-REASON: wasm.profile-scope-link"
     bad=1
   }
-  grep -Fq 'replay_not_executed' docs/decisions/phase4-second-target.md && {
+  awk -F= '$1 == "replay_status" { count++; if ($0 == "replay_status=not-executed") valid++ } END { exit !(count == 1 && valid == 1) }' docs/decisions/phase4-second-target.md || {
     echo "FAIL-REASON: wasm.proposal-claims-execution"
     bad=1
   }

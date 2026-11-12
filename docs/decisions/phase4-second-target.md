@@ -15,7 +15,18 @@ authorized_action=download-and-install-this-archive-only
 target_execution_authority=not-granted
 project_license=unselected
 license_review_ack=pending
+license_source_basis_sha256=ab527faedf367bd5092d90730e5f0ff469a895579de6e002a9fd1addfdf2afc2
 archive_notice_inspection=inspection-required-before-install
+archive_notice_review_status=pending
+archive_notice_review_archive_sha256=none
+archive_notice_review_inventory_sha256=none
+archive_notice_review_inventory_entries=none
+archive_notice_review_source_basis_sha256=none
+archive_notice_review_outcome=pending
+archive_notice_review_unexpected=uninspected
+archive_notice_review_attribution=pending
+archive_notice_review_date=none
+replay_status=not-executed
 archive_footprint=unmeasured; 2-GiB ceiling includes staged archive and extracted files
 runtime_version=installed Wasmtime 50.0.1
 execution_window=one original S0 native/WASI semantic replay after separate 04-06 precondition; no full lane or throughput window
@@ -51,9 +62,10 @@ and proposal.
   until an approved acquisition.
 - No Homebrew operation, global PATH edit, shell profile edit, package-manager
   install, or automatic SDK update is part of this proposal.
-- Removal is limited to the project-owned `.tools/wasi-sdk-27.0` directory.
-  Staging cleanup removes only the installer's uniquely created staging
-  directory.
+- Staging is isolated under `.tools/.wasi-sdk-27.0-review-pending`, with an
+  ownership record bound to this exact approval and archive. A verified stage
+  is retained for notice inspection and resumed without another download.
+  Cleanup removes only the installer's owned stage; unrelated paths are refused.
 - Keep the SDK out of source packages and the installed emulator package.
   Retain the archive's complete contents, including any upstream notices.
 
@@ -63,6 +75,12 @@ licenses and notices that must be reconciled with the archive before installatio
 is accepted. The project license remains unselected; this source review is not
 project licensing advice, final redistribution clearance, or a claim that the
 archive bytes contain every cited notice.
+
+The archive inspector uses the already installed Python 3 (minimum 3.8), standard
+library only; this host has Python 3.14.4. This local engineering helper parses
+tar member types, link chains and file hashes without brittle verbose-tar text
+parsing. It adds no package installation, pip dependency, emulator runtime
+dependency or Git batching tool. Python acquisition is outside this proposal.
 
 ## Upstream source review
 
@@ -81,9 +99,23 @@ source tag points to root commit `fbdec30`; its submodules point to LLVM
 Installation must preserve the SDK's top-level license file and every
 `LICENSE*`, `NOTICE*` and `COPYING*` file present in the archive. Before treating
 the install as complete, reconcile the archive's actual notice inventory against
-the pinned source review above. The synthetic installer selftest rejects an
-archive missing the top-level license; it does not pretend to prove the real
-archive notice inventory.
+the pinned source review above and the hashed
+[source basis](phase4-wasi-license-basis.tsv). The installer stops with a retained
+stage before promotion or SDK tool execution. The executor must read every
+actual notice, reconcile the terms, and record an engineering receipt containing
+the archive hash, notice inventory hash/count and source-basis hash. Unknown or
+additional terms keep installation stopped for a new decision. This receipt is
+inspection evidence; it does not replace the owner's acquisition approval or
+select a project license. No actual receipt has been written.
+
+Safe internal compiler/binutils aliases are retained and resolved inside the
+owned SDK root. Escaping, cyclic, missing or excessive-depth link chains,
+hardlinks, special files, duplicate paths and oversized archives are refused.
+After extraction, the full tree must match the archive's path/content/link
+manifest. The retained pinned archive is rechecked against the saved manifest
+and installed tree before SDK tools can run, including during CMake toolchain
+selection. A pending, declined or inconsistent record cannot execute SDK files
+even if an executable exists at the expected path.
 
 ## Proposed CMake and replay path
 
@@ -129,32 +161,14 @@ execution authority.
 
 ## Preparation checks
 
-Focused checks run on 2026-11-12 before any SDK acquisition:
+The initial preparation checks are historical. Independent review found two
+blocking enforcement defects and three preparation defects; see
+[the scoped review](../../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-GUARD-REVIEW.md).
+The corrected code and this final proposal must be checked together. Updated
+results belong in the review's follow-up evidence; an earlier PASS does not
+establish that the current guard is sound. Neither synthetic checks nor source
+review establish the real archive's notice inventory or measured footprint.
 
-- `bash scripts/wasm-toolchain.sh --plan-check` passed with the exact archive,
-  digest, byte count, local path and 2-GiB ceiling above.
-- `bash scripts/wasm-toolchain.sh --selftest-plan` passed using only tiny
-  synthetic archives. It accepted a clean fixture and rejected bad digest,
-  path traversal, symlink, hardlink, missing top-level license, over-limit
-  footprint, absent authority, mismatched pin and mismatched license-review
-  acknowledgment.
-- With the record still pending, `--approval-check` and
-  `--install-approved` both refused with `wasm.authority_pending`. A fake
-  `curl` control confirmed the installer did not invoke network access or
-  create `.tools`.
-- `bash checks/wasm-replay.sh --plan-check` passed its static source-link and
-  synthetic checks and reported
-  `RUN-05=unverified replay_not_executed`. No CMake configure, compiler, SDK,
-  Wasmtime replay or WASI target execution was performed.
-- The read-only local preflight found Wasmtime 50.0.1 and Homebrew LLVM 21.1.8;
-  it reported the LLVM `wasm-ld`, SDK clang, SDK `wasm-ld` and WASI sysroot
-  missing. The real archive footprint remains unmeasured.
-- `bash checks/check-rights.sh --history` was clean across 394 files and 946
-  blobs, with four existing false-positive dispositions verified.
-  `bash checks/rights-detectors.sh` passed all 35 controls with no missed
-  findings.
-
-The command logs are retained locally under the ignored
-`build/evidence/phase04-wasi-prep/` directory; this summary records the
-authority boundary and outcomes without treating synthetic controls as review
-of the real SDK archive.
+Local command logs are retained under the ignored
+`build/evidence/phase04-wasi-prep/` directory. No SDK acquisition, target replay,
+full lane, throughput run or hosted CI window has occurred during preparation.

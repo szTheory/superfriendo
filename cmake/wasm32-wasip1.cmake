@@ -21,10 +21,11 @@ endif()
 set(_xkq_wasi_clang "${_xkq_expected_sdk}/bin/clang")
 set(_xkq_wasi_linker "${_xkq_expected_sdk}/bin/wasm-ld")
 set(_xkq_wasi_sysroot "${_xkq_expected_sdk}/share/wasi-sysroot")
-if(NOT EXISTS "${_xkq_wasi_clang}" OR IS_DIRECTORY "${_xkq_wasi_clang}" OR IS_SYMLINK "${_xkq_wasi_clang}" OR
-   NOT EXISTS "${_xkq_wasi_linker}" OR IS_DIRECTORY "${_xkq_wasi_linker}" OR IS_SYMLINK "${_xkq_wasi_linker}" OR
-   NOT IS_DIRECTORY "${_xkq_wasi_sysroot}" OR IS_SYMLINK "${_xkq_wasi_sysroot}" OR IS_SYMLINK "${_xkq_expected_sdk}")
-  message(FATAL_ERROR "xkq: the exact local SDK compiler, wasm-ld, or WASI sysroot is missing; run scripts/wasm-toolchain.sh --preflight")
+execute_process(COMMAND /bin/bash "${_xkq_repo_root}/scripts/wasm-toolchain.sh" --validate-installed
+  RESULT_VARIABLE _xkq_sdk_validation
+  OUTPUT_VARIABLE _xkq_sdk_validation_output ERROR_VARIABLE _xkq_sdk_validation_error)
+if(NOT _xkq_sdk_validation EQUAL 0)
+  message(FATAL_ERROR "xkq: SDK authority/provenance validation refused before compiler selection: ${_xkq_sdk_validation_error}")
 endif()
 
 set(CMAKE_C_COMPILER "${_xkq_wasi_clang}" CACHE FILEPATH "Pinned local WASI SDK clang")
