@@ -1,6 +1,6 @@
 ---
 phase: "03"
-status: partial
+status: reconciled
 implementation_blockers: 0
 behavioral_coverage_gaps: 0
 implemented_tasks: 29
@@ -8,7 +8,8 @@ tasks_reviewed: 31
 requirements_reviewed: 11
 automated_requirements_covered: 10
 manual_product_gates: 1
-current_clean_gate_pending: true
+current_clean_gate_pending: false
+pending_manual_product_gates: 0
 ---
 
 # Phase 3 — Independent validation audit
@@ -65,3 +66,28 @@ The old import-guard old-miss log is absent; the committed pre-fix code and
 current real-symbol control remain available as recorded in SECURITY.md.
 No new test file was necessary and no full lane/vector/mutation run was made by
 this audit. Root owns canonical validation status and final gate reconciliation.
+
+## Final gate reconciliation after actual G4 reply
+
+The initial independent audit above is historical and remains unchanged. Its
+coverage findings identified no implementation blocker or behavioral gap; root
+owns this final reconciliation, not a new independent audit. The later clean
+reviewed run `eadd786` passed every required row/control, retained at
+`build/evidence/phase03-reviewed-eadd786/`. Its 319.13s/240s result remains over;
+the explicit owner decision defers only that aggregate Phase3 exit condition
+to Phase4. No runtime pass or additional run is inferred.
+
+Both formerly future plan15 tasks are now complete. The actual reply in
+`docs/decisions/G4-first-profile.md` confirms the presented candidate, and the
+final profile differs only in administrative confirmation fields. Source-bound
+post-reply default/ready/confirmed checks pass, controls have expected exit1,
+and claim lint passes in `build/evidence/phase03-g4-confirmation/`. The later
+checker compatibility delta has focused positive/negative evidence and an
+independent SECURED review. The old focused folder was pruned; the preserved
+full-run and post-reply archives are the current evidence locations.
+
+No implementation or behavioral coverage gap remains, every actual task has
+its check or documented owner prerequisite, and G4 is resolved. Canonical
+validation may set nyquist_compliant=true; this establishes feedback coverage,
+not runtime qualification, hardware accuracy or final phase-goal verification.
+No new test, build, probe, lane or mutation run was made for this reconciliation.

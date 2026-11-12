@@ -245,3 +245,17 @@ its 319.13/240-second failure remains over under the explicit Phase3-only owner
 deferral. Targets, checks/controls, fourteen mutants plus none, four jobs, row
 timeouts and no-full-retry stop remain. The independent delta audit was read-only
 and launched no tests, builds, lanes or probes. No phase completion is granted.
+
+## Actual G4 reply reconciliation
+
+The owner subsequently replied `hows it going whats next yes u can do that` to
+the presented bounded-profile confirmation. The exact reply, local date,
+presented and final hashes, tested implementation, evidence and authority limits
+are recorded in `docs/decisions/G4-first-profile.md`. Only profile administrative
+confirmation fields changed; machine values remain unchanged, revision remains
+model-not-qualified and scoped claims none. Focused post-reply default, ready
+and confirmed checks pass; negative controls and claim lint retain their expected
+results in `build/evidence/phase03-g4-confirmation/`. This reconciles the actual
+authority prerequisite of T-03-23; it changes no security implementation or risk
+disposition. The independent delta audit above remains the review of the
+unchanged checker. Runtime targets, failure/deferral and full-run stop remain.
