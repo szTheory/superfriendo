@@ -22,6 +22,12 @@ exist before their plan consumers run; missing tools/evidence fail visibly.
 
 ## Sampling Rate and Resource Stops
 
+- The original `$gsd-autonomous --from 2` request and resumed Phase 4 go-ahead
+  authorize routine local implementation, required focused builds/tests, reviews,
+  fixes and bounded retests without per-command approval. Read-only plan-authoring
+  limits do not impose a new stop on this local execution. Pending audio scope,
+  exact missing-tool acquisition, G5 external writes/hosted resources and consumed
+  full-run/performance windows retain their separate actual-owner gates.
 - After a behavior change: its focused positive and meaningful negative controls,
   under the existing approved scope; background execution, at most four jobs.
 - After documentation/planning changes: static structure/reference/diff checks.
@@ -38,24 +44,43 @@ exist before their plan consumers run; missing tools/evidence fail visibly.
 
 ## Per-Task Verification Map
 
-Planner must replace this requirement seed with one accountable row per actual
-task, including plan/wave, threat reference, secure behavior, exact automated
-command, existence/Wave-0 prerequisite and pending status.
+Ten executable plans contain 23 actual tasks. Each verify includes a fails_when
+sibling immediately after automated, naming the attributable negative/control seam. All rows below are plans,
+not evidence. Preparation checks in 05/07/08 are explicitly non-qualifying for
+runtime, hosted CI or performance.
 
-| Requirement | Behavior and intended evidence | Initial status |
-|---|---|---|
-| RUN-01 | Installed runner reads bounded content/recording, returns proper exit and separate raw streams/progress | pending |
-| RUN-03 | Guest semantic result precedes repeatability digests; wrong expectations visibly fail | pending |
-| RUN-04 | Scope decision pending: synthetic observer signal/shape controls versus machine waveform production | owner clarification pending |
-| RUN-05 | Same workload executes natively and on second target; digests match; object compile alone insufficient | missing linker/sysroot gate |
-| PKG-01 | Library/header/runner/SHA-256 manifest installed and genuinely relocated | pending |
-| PKG-02 | Separate moved-prefix consumer under sanitizers; runner and manifest use moved installed bytes | pending |
-| PKG-03 | Concrete consumer-needed identity/version fields remain distinct | pending |
-| COR-08 | Installed API lifecycle, ownership, null/small buffers and failed-load preservation | pending |
-| FND-05 | Hosted required job invokes canonical command; each additional job has distinct failure class | G5 pending |
-| FND-06 | Actual CI run critical-path review preserves distinct checks/evidence | G5/run evidence pending |
-| PRF-10 | Identified equal-workload throughput report; bottleneck evidence before optimization | bounded window pending |
-| Runtime carry-over | Explicit Phase 4 disposition of required-lane timing under unchanged targets and controls | bounded window pending |
+| Task | Wave | Requirements | Threat ref | Secure behavior / capability | Exact automated command | Prerequisite / producer | Status |
+|---|---|---|---|---|---|---|---|
+| 04-01-01 | 1 | RUN-01, RUN-03 | T-04-01, T-04-02 | Run one original S0 recording through the installed runner into separate files | `/bin/bash checks/runner-output.sh --happy-path` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-01-02 | 1 | RUN-01, RUN-03 | T-04-01, T-04-02 | Make output publication, failures and competing invocations observable | `/bin/bash checks/runner-output.sh --selftest` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-01-03 | 1 | RUN-01, RUN-03 | T-04-01, T-04-02 | Make the runner path a required, documented check | `/bin/bash checks/inventory-lint.sh && /bin/bash checks/runner-output.sh --selftest && /bin/bash checks/claim-lint.sh && /bin/bash checks/check-rights.sh --history` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-02-01 | 2 | PKG-01, PKG-03, RUN-03 | T-04-03, T-04-04 | Install one complete hash-manifest package and validate its moved bytes | `/bin/bash checks/package-manifest.sh --selftest` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-02-02 | 2 | PKG-01, PKG-03, RUN-03 | T-04-03, T-04-04 | Bind completed run evidence and identity validation to package and workload bytes | `/bin/bash checks/package-manifest.sh --selftest && /bin/bash checks/check-rights.sh --history` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-03-01 | 3 | PKG-01, PKG-02, PKG-03, COR-08 | T-04-05, T-04-06 | Prove one moved sanitized runner and independent consumer recording end to end | `/bin/bash checks/installed-runner.sh --selftest` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-03-02 | 3 | PKG-01, PKG-02, PKG-03, COR-08 | T-04-05, T-04-06 | Prove installed API ownership and transactional lifecycle failures | `CHECK_OUT=build/check/phase04-installed /bin/bash checks/installed-runner.sh --selftest && CHECK_OUT=build/check/phase04-installed /bin/bash checks/consumer-ctest.sh && /bin/bash checks/inventory-lint.sh && /bin/bash checks/check-rights.sh --history` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-04-01 | 4 | RUN-04, RUN-03 | T-04-07, T-04-08 | Exercise one real nonzero synthetic stereo signal through the production observer | `/bin/bash checks/audio-observer.sh --selftest` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-04-02 | 4 | RUN-04, RUN-03 | T-04-07, T-04-08 | Add malformed signal controls and accountable inventory | `/bin/bash checks/audio-observer.sh --selftest && /bin/bash checks/inventory-lint.sh && /bin/bash checks/check-rights.sh --history` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-04-03 | 4 | RUN-04, RUN-03 | T-04-07, T-04-08 | Record the actual bounded RUN-04 interpretation before closing audio coverage | `/bin/bash checks/audio-observer.sh --scope-record-check` | Actual owner reply; validator produced earlier in this plan | owner-gated, pending |
+| 04-05-01 | 4 | RUN-05 | T-04-09, T-04-10 | Produce an executable-target recipe and fail-closed tool preflight | `/bin/bash checks/wasm-replay.sh --plan-check` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-05-02 | 4 | RUN-05 | T-04-09, T-04-10 | Decide the exact project-local WASI toolchain acquisition | `/bin/bash scripts/wasm-toolchain.sh --approval-check` | Actual owner reply; validator produced earlier in this plan | owner-gated, pending |
+| 04-05-03 | 4 | RUN-05 | T-04-09, T-04-10 | Acquire and inspect only the approved isolated tool archive | `/bin/bash scripts/wasm-toolchain.sh --selftest-plan && /bin/bash scripts/wasm-toolchain.sh --install-approved && /bin/bash scripts/wasm-toolchain.sh --preflight` | The preceding G1 decision approves this exact archive/path/disk ceiling; network/tool acquisition is allowed only within that recorded scope. | pending, not run |
+| 04-06-01 | 5 | RUN-05, RUN-01, RUN-03 | T-04-11, T-04-12 | Run one original S0 recording with the same installed C runner on both targets | `/bin/bash checks/wasm-replay.sh --selftest` | 04-05's exact G1 approval, SDK installation and tool preflight pass; execution is limited to this focused proof, with no new full lane or throughput window. | pending, not run |
+| 04-06-02 | 5 | RUN-05, RUN-01, RUN-03 | T-04-11, T-04-12 | Prove mismatched, missing and interrupted target evidence cannot qualify | `/bin/bash checks/wasm-replay.sh --selftest && /bin/bash checks/inventory-lint.sh && /bin/bash checks/claim-lint.sh && /bin/bash checks/check-rights.sh --history` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-07-01 | 5 | FND-05, FND-06 | T-04-13, T-04-14 | Prepare one complete canonical hosted path and its local policy controls | `/bin/bash checks/ci-workflow.sh --selftest` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-07-02 | 5 | FND-05, FND-06 | T-04-13, T-04-14 | Approve exact private hosting, upload and bounded hosted resource scope | `/bin/bash checks/ci-workflow.sh --authority-check` | Actual owner reply; validator produced earlier in this plan | owner-gated, pending |
+| 04-08-01 | 6 | PRF-10, FND-06 | T-04-15, T-04-16 | Prepare one identity-bound throughput path and concrete runtime proposal without running it | `/bin/bash checks/perf-throughput.sh --selftest-math && /bin/bash scripts/phase4-runtime.sh --plan-check` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+| 04-08-02 | 6 | PRF-10, FND-06 | T-04-15, T-04-16 | Authorize exact independent runtime windows while preserving failure stops | `/bin/bash scripts/phase4-runtime.sh --approval-check` | Actual owner reply; validator produced earlier in this plan | owner-gated, pending |
+| 04-09-01 | 7 | PRF-10, FND-06 | T-04-17, T-04-18 | Run the single approved required candidate and inspect its measured path | `/bin/bash scripts/phase4-runtime.sh --run-required` | 04-08 records an unconsumed owner-approved local full-run window bound to the exact clean candidate/artifacts; all final scoped fixes and reviews are already in that candidate. | pending, not run |
+| 04-09-02 | 7 | PRF-10, FND-06 | T-04-17, T-04-18 | Measure approved equal-workload throughput and explicitly disposition runtime debt | `/bin/bash checks/perf-throughput.sh --run-approved && /bin/bash checks/inventory-lint.sh` | A distinct unconsumed three-sample throughput allowance binds the exact candidate/output/workload; any preceding failure stop permits this independent measurement explicitly, otherwise halt. | pending, not run |
+| 04-10-01 | 8 | FND-05, FND-06, PKG-02, PKG-03 | T-04-19, T-04-20 | Run the exact approved private CI candidate once and retain its evidence | `/bin/bash checks/check-rights.sh --history && /bin/bash checks/ci-workflow.sh --execute-approved` | Actual G5 authority approves exact private repo/payload/tooling/actions and one hosted run; the hosted runtime allowance is unconsumed and binds the exact final reviewed candidate. Both records must be rechecked immediately before external writes. | pending, not run |
+| 04-10-02 | 8 | FND-05, FND-06, PKG-02, PKG-03 | T-04-19, T-04-20 | Seal evidence limits and provide the next consumer's concrete handoff | `/bin/bash checks/ci-workflow.sh --evidence-check && /bin/bash checks/inventory-lint.sh && /bin/bash checks/claim-lint.sh` | Earlier plan dependency, or current task creates checker before verify; standalone checker bootstraps exact focused prerequisites | pending, not run |
+
+Read [04-SOURCE-AUDIT.md](04-SOURCE-AUDIT.md) for the exact interface/command
+producer map, 15 edge dispositions (nine explicit, six flagged unresolved), seven
+descriptor-less flagged-unverified prohibitions and all source/decision coverage.
+No missing evidence or material gate is silently treated as passed. Every new
+command/mode has a same-task or prior-task producer; no fake tests/core path or
+standalone stale newest-lane identity result is used.
 
 ## Wave 0 Requirements
 
@@ -66,8 +91,11 @@ command, existence/Wave-0 prerequisite and pending status.
 - [ ] Hosted CI authority plus canonical workflow/control checks before actual hosted run.
 - [ ] Separate throughput and harness wall-time commands/workload identity and scoped run proposal.
 
-No new test framework, dependency, tool installation or runtime experiment is
-authorized by this draft. Planning can proceed with explicit blocked prerequisites.
+This draft grants no new framework/dependency/tool acquisition, external-write
+authority or consumed full-run/performance allowance. Routine Phase4 local
+implementation and focused verification/review/fixes already have the original
+autonomous and current Phase4 authorization; actual material prerequisites remain
+explicitly blocked until their owner decisions.
 
 ## Manual-Only Verifications
 

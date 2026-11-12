@@ -233,7 +233,7 @@ disposition `.planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md
 before Phase4 close; keep harness wall time distinct from PRF-10 throughput.
 No additional full-run window, dependency or resource increase is granted.
 
-**Goal**: The developer installs a relocatable package and drives the machine through a headless runner from a content file and an input recording. The runner returns an exit code and separately observable progress, raw video and raw audio with semantic assertions, and the checks prove the installed artifact, not only the source tree.
+**Goal**: **As a** developer, **I want to** install a relocatable package and drive the machine from a content file and input recording through a headless runner, **so that** I receive an exit code and separate progress, raw video and raw audio with semantic assertions, and prove the installed artifact rather than only the source tree.
 **Mode:** mvp
 **Depends on**: Phase 3
 **Requirements**: RUN-01, RUN-03, RUN-04, RUN-05, PKG-01, PKG-02, PKG-03, COR-08, FND-05, FND-06, PRF-10
@@ -246,8 +246,35 @@ No additional full-run window, dependency or resource increase is granted.
 **Gates**:
   - **G5 Repository hosting and visibility for CI** (blocking-human; owner). Needed: where the repository is hosted and its visibility. A private remote is enough for CI and implies no public origin or release; a public repository would also need the license and trademark gates first. When: before FND-05 and FND-06 can complete, by Phase 4 exit. If unresolved, FND-05 and FND-06 stay open and the gap is named. The local canonical command keeps working.
   - Browser claim (blocking-human) stays closed: RUN-05 is a determinism control only.
-  - Acquiring the second target's toolchain or runtime (`wasmtime` is absent locally) falls under the G1 acceptance; anything beyond it goes to the owner.
-**Plans**: TBD
+  - Acquiring the second target's missing linker/WASI sysroot requires the exact G1 tool-acquisition decision. Wasmtime 50.0.1 is installed; its presence does not supply the missing build tools or authorize SDK acquisition.
+**Plans**: 10 plans
+
+Plans:
+**Wave 1**
+- [ ] 04-01-PLAN.md — Installed headless runner and transactional raw observations
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 04-02-PLAN.md — Package and run manifests bind actual installed bytes
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 04-03-PLAN.md — Moved sanitized independent consumer and lifecycle proof
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 04-04-PLAN.md — Original audio observer controls and actual scope decision
+- [ ] 04-05-PLAN.md — Exact WASI tool proposal and acquisition authority
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 04-06-PLAN.md — Same-workload native and executable WASI determinism proof
+- [ ] 04-07-PLAN.md — Complete local canonical CI workflow and G5 decision
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 04-08-PLAN.md — Separate bound throughput and harness qualification proposals
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 04-09-PLAN.md — Approved measurements and explicit carried runtime disposition
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 04-10-PLAN.md — Actual approved hosted CI evidence and installed-artifact handoff
 
 ### Phase 5: libfuturo Adapter Proof and Milestone Close
 **Goal**: A scratch-clone adapter shows, without qualifying anything, whether libfuturo's current contract can carry the S0 profile, and records each concrete gap. The phase also settles whether the playable scenario needs the APU handshake and closes the candidate first planning milestone cleanly.

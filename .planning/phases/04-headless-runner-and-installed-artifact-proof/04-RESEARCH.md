@@ -40,11 +40,14 @@
   829-blob batch comparison is a measured lead, not an approved production patch
   or proof that the entire overrun is recoverable. Do not add caches, workers,
   dependencies, host-readiness rules or thresholds to manufacture a pass.
-- D4-07: Research and planning use read-only source/environment inspections and
-  current primary documentation. Do not run builds, replay suites, full lanes,
-  vectors, mutants, benchmarks or timing probes merely to prepare the plan.
-  Any proposed new full-run/performance window needs a concrete bounded proposal
-  at execution, preserving the existing stop until that decision is made.
+- D4-07: During research and plan authoring/revision, use read-only source/environment
+  inspections and current primary documentation; do not run builds, replay suites,
+  full lanes, vectors, mutants, benchmarks or timing probes merely to prepare plans.
+  This planning-period limit does not stop authorized routine Phase 4 local
+  implementation, focused builds/tests, reviews, fixes and bounded retests under
+  the original autonomous request and current Phase 4 go-ahead. Any new full-run
+  or performance window still needs a concrete bounded proposal and actual owner
+  decision; preserve the existing stop until then.
 
 #### Authority gates
 - D4-08: G5 hosting/visibility is unresolved; git has no remote. A private GitHub
@@ -52,7 +55,8 @@
   The connected GitHub account is szTheory. Prepare reviewable CI configuration
   and exact repository/action scope before seeking any creation/upload authority.
   Do not create a remote/repository, push, publish or spend hosted CI resources
-  under this planning instruction. Local planning may proceed while G5 is open.
+  merely from plan creation or routine local Phase 4 approval. Local planning and
+  authorized local implementation may proceed while G5 is open.
 - D4-09: Audit available compiler/linker/runtime tools before choosing the second
   executable target. Existing wasm object compilation is not executed replay.
   Prefer already installed tools; do not install a runtime/toolchain or treat the
@@ -355,18 +359,22 @@ The prior Phase 2/3 run allowance is consumed. A bounded proposal does not renew
    - What we know: The profile explicitly labels silent output and no audio claim; expectation code can measure nonzero, sample count and sign changes. [VERIFIED: profiles/s0-ntsc-lorom.profile:29-30; consumer/expect.c:115-145, 256-298]
    - What's unclear: Whether “catch silent” means detecting a regression in a machine expected to emit nonzero samples, which this profile cannot do.
    - Recommendation: Plan observer controls and explicit unresolved status; do not implement DSP/SPC700 audio to close the wording gap.
+   - **RESOLVED (planning disposition only):** Routed to the existing blocking owner checkpoint in 04-04-PLAN.md Task 3. The actual RUN-04 interpretation remains **PENDING**; no owner reply has been received, no machine waveform coverage is accepted, and observer evidence cannot close the requirement by itself.
 2. **G1 executable second target:** Is acquisition of a WASI compiler/linker/sysroot approved if execution still requires wasm32-wasip1 replay?
    - What we know: Wasmtime and Node are installed; wasm-ld and WASI SDK/sysroot were not found in audited locations. Existing wasm objects are not executable replay. [VERIFIED: read-only environment audit, 2026-11-11; checks/wasm-core-object.sh:87-125]
    - What's unclear: Owner decision on installing the precise needed compiler/linker/sysroot.
    - Recommendation: Keep a bounded G1 checkpoint; do not install or substitute an unproven Node host architecture.
+   - **RESOLVED (planning disposition only):** Routed to the existing exact-acquisition blocking owner checkpoint in 04-05-PLAN.md Task 2, before Task 3 can acquire anything. The actual G1 decision remains **PENDING**; the concrete pinned proposal confers no download or installation authority.
 3. **G5 hosted CI:** Which repository visibility and exact GitHub workflow/action scope is approved?
    - What we know: No remote is configured; private GitHub is a recommendation only. [VERIFIED: 04-CONTEXT.md D4-08]
    - What's unclear: Hosting/visibility and permission to create/upload/run.
    - Recommendation: Prepare reviewable local workflow configuration, but keep FND-05/06 hosted evidence gated until that decision.
+   - **RESOLVED (planning disposition only):** Routed to the existing G5 blocking owner checkpoint in 04-07-PLAN.md Task 2, before the hosted actions in 04-10-PLAN.md. The actual hosting/visibility/upload/resource decision remains **PENDING**; local configuration is not hosted evidence or external-write authority.
 4. **Required-lane qualification:** What exact one-run window is authorized after the implementer supplies the bounded proposal?
    - What we know: 319.13s remains over 240s, and prior retry authority was consumed. [VERIFIED: .planning/debug/phase3-required-runtime.md:44-48; pending runtime todo:15-18]
    - What's unclear: No new full-run window is currently authorized.
    - Recommendation: Preserve the stop now. At execution, present exact commit/workload/profile/output/host conditions and unchanged controls, then await the actual window decision.
+   - **RESOLVED (planning disposition only):** Routed to the existing independently bounded runtime-window blocking owner checkpoint in 04-08-PLAN.md Task 2, before the measurements in 04-09-PLAN.md or any hosted run. Actual local/throughput/hosted window decisions remain **PENDING**; the consumed full-run stop and failed 319.13s/240s verdict remain unchanged.
 
 ## Environment Availability
 
