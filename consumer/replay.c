@@ -32,11 +32,21 @@
  *       2 a refusal (REFUSED: ID, no run started) or usage; 3 internal.
  * With --expect-refusal ID the program exits 0 only if the run is refused with exactly ID.
  */
+#define _DARWIN_C_SOURCE 1
+#define _POSIX_C_SOURCE 200809L
+
+#include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
+#include <limits.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 #include "expect.h"
 #include "recording.h"
@@ -51,6 +61,10 @@
 #define S0_ADVANCE_CHUNK 1364u /* one candidate scanline, so one call cannot complete multiple fields */
 #define S0_INPUT_LOOKAHEAD 256u /* bounded one-instruction horizon; see docs/decisions/phase3-timing.md */
 #define CONTENT_MAX_L0 4096u
+#define OUTPUT_MAX_BYTES (16u * 1024u * 1024u)
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 /* ---- counting allocator: the leak oracle (LeakSanitizer is unavailable on macOS) ---- */
 
@@ -91,17 +105,77 @@ static void digest_begin(sha256_ctx *c, const uint8_t *domain, size_t len_with_n
   sha256_update(c, domain, len_with_nul); /* sizeof of a string literal array counts the NUL */
 }
 
-static void digest_print(const char *name, sha256_ctx *c) {
+static void digest_finish_hex(sha256_ctx *c, char hex[65]) {
   uint8_t d[32];
-  char hex[65];
   sha256_final(c, d);
   sha256_hex(d, hex);
+}
+
+static void digest_print(const char *name, const char hex[65]) {
   printf("digest.%s=%s (repeatability observation)\n", name, hex);
 }
 
 static int g_alloc_fill = -1; /* --alloc-fill: -1 means off */
 static rec_recording g_rec;   /* about 64 KiB; static to keep it off the stack */
 static expect g_exp;        /* assertions and the observations they are judged against */
+
+typedef struct output_buffer {
+  uint8_t *data;
+  size_t length;
+  size_t capacity;
+  uint64_t offset;
+} output_buffer;
+
+typedef struct output_context {
+  int enabled;
+  int begun;
+  int dirfd;
+  int failed;
+  char directory[PATH_MAX];
+  const char *failure;
+  output_buffer progress;
+  output_buffer video;
+  output_buffer audio;
+  output_buffer streams;
+  char profile_sha256[65];
+  char owner_record_sha256[65];
+  char content_sha256[65];
+  char recording_sha256[65];
+  char expectation_sha256[65];
+  char profile[33];
+  char time_unit[17];
+  uint64_t requested_end;
+  uint64_t seed;
+  int stage_created[5];
+  int published[4];
+} output_context;
+
+typedef struct output_io {
+  int (*open_file)(int, const char *, int, mode_t);
+  size_t (*write_file)(FILE *, const void *, size_t);
+  int (*flush_file)(FILE *);
+  int (*close_file)(FILE *);
+  int (*rename_file)(int, const char *, int, const char *);
+  int (*unlink_file)(int, const char *);
+  void (*after_begin)(void);
+} output_io;
+
+static int system_open_file(int dirfd, const char *name, int flags, mode_t mode) {
+  return openat(dirfd, name, flags, mode);
+}
+static size_t system_write_file(FILE *file, const void *bytes, size_t length) {
+  return fwrite(bytes, 1u, length, file);
+}
+static int system_flush_file(FILE *file) { return fflush(file); }
+static int system_close_file(FILE *file) { return fclose(file); }
+static int system_rename_file(int from_dir, const char *from, int to_dir, const char *to) {
+  return renameat(from_dir, from, to_dir, to);
+}
+static int system_unlink_file(int dirfd, const char *name) { return unlinkat(dirfd, name, 0); }
+static void system_after_begin(void) {}
+static output_io g_output_io = {system_open_file, system_write_file, system_flush_file,
+                                system_close_file, system_rename_file, system_unlink_file,
+                                system_after_begin};
 
 /* Read a whole file into a bounded heap buffer. Returns NULL if unreadable or larger than `cap`. */
 static uint8_t *read_file(const char *path, size_t cap, size_t *size) {
@@ -122,6 +196,374 @@ static uint8_t *read_file(const char *path, size_t cap, size_t *size) {
   }
   *size = n;
   return buf;
+}
+
+static void hash_hex(const uint8_t *bytes, size_t length, char out[65]) {
+  sha256_ctx ctx;
+  uint8_t digest[32];
+  static const uint8_t empty = 0u;
+  if (bytes == NULL) bytes = &empty;
+  sha256_init(&ctx);
+  sha256_update(&ctx, bytes, length);
+  sha256_final(&ctx, digest);
+  sha256_hex(digest, out);
+}
+
+static int record_value(const uint8_t *bytes, size_t length, const char *key, char *out, size_t capacity) {
+  size_t pos = 0u;
+  size_t key_length = strlen(key);
+  int found = 0;
+  while (pos < length) {
+    size_t start = pos;
+    size_t end;
+    while (pos < length && bytes[pos] != '\n') pos += 1u;
+    end = pos;
+    if (pos < length) pos += 1u;
+    if (end > start && bytes[end - 1u] == '\r') end -= 1u;
+    if (end - start <= key_length || memcmp(bytes + start, key, key_length) != 0 ||
+        bytes[start + key_length] != '=') continue;
+    if (found != 0 || end - start - key_length - 1u >= capacity) return 0;
+    memcpy(out, bytes + start + key_length + 1u, end - start - key_length - 1u);
+    out[end - start - key_length - 1u] = '\0';
+    found = 1;
+  }
+  return found;
+}
+
+static int validate_profile_record(const char *path, const char *want_profile,
+                                   char profile_hash[65], char owner_hash[65]) {
+  uint8_t *profile_bytes = NULL;
+  uint8_t *owner_bytes = NULL;
+  size_t profile_length = 0u;
+  size_t owner_length = 0u;
+  char profile_dir[PATH_MAX];
+  char owner_path[PATH_MAX];
+  char value[256];
+  char recorded_profile_hash[65];
+  const char *slash;
+  int ok = 0;
+
+  if (path == NULL || strlen(path) >= sizeof profile_dir) goto done;
+  profile_bytes = read_file(path, 32768u, &profile_length);
+  if (profile_bytes == NULL) goto done;
+  if (!record_value(profile_bytes, profile_length, "id", value, sizeof value) ||
+      strcmp(value, want_profile) != 0 || strcmp(value, "s0-ntsc-lorom") != 0) goto done;
+  if (!record_value(profile_bytes, profile_length, "status", value, sizeof value) ||
+      strcmp(value, "confirmed") != 0) goto done;
+  if (!record_value(profile_bytes, profile_length, "profile_scoped_claims", value, sizeof value) ||
+      strcmp(value, "none") != 0) goto done;
+  if (!record_value(profile_bytes, profile_length, "owner_confirmed", value, sizeof value) ||
+      strcmp(value, "G4:2026-11-11") != 0) goto done;
+  if (!record_value(profile_bytes, profile_length, "hardware_revision", value, sizeof value) ||
+      strcmp(value, "model-not-qualified") != 0) goto done;
+  if (!record_value(profile_bytes, profile_length, "region", value, sizeof value) ||
+      strcmp(value, "NTSC") != 0) goto done;
+  if (!record_value(profile_bytes, profile_length, "cartridge_mapping", value, sizeof value) ||
+      strcmp(value, "LoROM") != 0) goto done;
+  if (!record_value(profile_bytes, profile_length, "owner_record", value, sizeof value) ||
+      strcmp(value, "docs/decisions/G4-first-profile.md") != 0) goto done;
+
+  slash = strrchr(path, '/');
+  if (slash == NULL) strcpy(profile_dir, ".");
+  else if (slash == path) strcpy(profile_dir, "/");
+  else {
+    size_t dir_length = (size_t)(slash - path);
+    memcpy(profile_dir, path, dir_length);
+    profile_dir[dir_length] = '\0';
+  }
+  if (snprintf(owner_path, sizeof owner_path, "%s/../docs/decisions/G4-first-profile.md", profile_dir) >=
+      (int)sizeof owner_path) goto done;
+  owner_bytes = read_file(owner_path, 32768u, &owner_length);
+  if (owner_bytes == NULL) goto done;
+  if (!record_value(owner_bytes, owner_length, "profile_id", value, sizeof value) ||
+      strcmp(value, "s0-ntsc-lorom") != 0) goto done;
+  if (!record_value(owner_bytes, owner_length, "decision", value, sizeof value) ||
+      strcmp(value, "confirm") != 0) goto done;
+  if (!record_value(owner_bytes, owner_length, "hardware_accuracy", value, sizeof value) ||
+      strcmp(value, "model-not-qualified") != 0) goto done;
+  if (!record_value(owner_bytes, owner_length, "profile_scoped_claims", value, sizeof value) ||
+      strcmp(value, "none") != 0) goto done;
+  if (!record_value(owner_bytes, owner_length, "profile_sha256", recorded_profile_hash,
+                    sizeof recorded_profile_hash)) goto done;
+  hash_hex(profile_bytes, profile_length, profile_hash);
+  if (strcmp(recorded_profile_hash, profile_hash) != 0) goto done;
+  hash_hex(owner_bytes, owner_length, owner_hash);
+  ok = 1;
+
+done:
+  free(owner_bytes);
+  free(profile_bytes);
+  if (!ok) printf("REFUSED: profile-record.invalid\n");
+  return ok;
+}
+
+static int output_fail(output_context *out, const char *reason) {
+  if (out->failed == 0) out->failure = reason;
+  out->failed = 1;
+  return 0;
+}
+
+static int output_buffer_append(output_context *out, output_buffer *buffer,
+                                const void *bytes, size_t length) {
+  size_t wanted;
+  size_t capacity;
+  uint8_t *grown;
+  if (out->failed != 0) return 0;
+  if ((uint64_t)length > UINT64_MAX - buffer->offset) return output_fail(out, "offset-overflow");
+  if (length > OUTPUT_MAX_BYTES || buffer->length > OUTPUT_MAX_BYTES - length)
+    return output_fail(out, "output-too-large");
+  wanted = buffer->length + length;
+  if (wanted > buffer->capacity) {
+    capacity = buffer->capacity == 0u ? 4096u : buffer->capacity;
+    while (capacity < wanted) {
+      if (capacity > OUTPUT_MAX_BYTES / 2u) { capacity = OUTPUT_MAX_BYTES; break; }
+      capacity *= 2u;
+    }
+    grown = (uint8_t *)realloc(buffer->data, capacity);
+    if (grown == NULL) return output_fail(out, "allocation");
+    buffer->data = grown;
+    buffer->capacity = capacity;
+  }
+  if (length > 0u) memcpy(buffer->data + buffer->length, bytes, length);
+  buffer->length = wanted;
+  buffer->offset += (uint64_t)length;
+  return 1;
+}
+
+static int output_append_line(output_context *out, output_buffer *buffer, const char *line, size_t length) {
+  return output_buffer_append(out, buffer, line, length);
+}
+
+static int output_record_progress(output_context *out, const xkq_progress *p, uint64_t index) {
+  char line[512];
+  char descriptor[1200];
+  int length = snprintf(line, sizeof line,
+      "%" PRIu64 "\t%" PRIu64 "\t%" PRIu64 "\t%" PRIu64 "\t%016" PRIx64
+      "\t%016" PRIx64 "\t%016" PRIx64 "\t%" PRIu64 "\t%" PRIu64 "\n",
+      index, p->ticks, p->frames, p->events_applied, p->latch_xor, p->scratch_lo, p->scratch_hi,
+      p->audio_samples_total, p->time_consumed);
+  uint64_t offset = out->progress.offset;
+  if (length < 0 || (size_t)length >= sizeof line ||
+      !output_append_line(out, &out->progress, line, (size_t)length)) return 0;
+  length = snprintf(descriptor, sizeof descriptor,
+      "progress\t%" PRIu64 "\t%" PRIu64 "\t%u\t%" PRIu64 "\t-\t-\t-\t-\t-\t-\t-\t-\t-\t"
+      "%" PRIu64 "\t%" PRIu64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64
+      "\t%" PRIu64 "\t%" PRIu64 "\n",
+      index, offset, (unsigned)length, p->ticks, p->frames, p->events_applied, p->latch_xor,
+      p->scratch_lo, p->scratch_hi, p->audio_samples_total, p->time_consumed);
+  return length >= 0 && (size_t)length < sizeof descriptor &&
+         output_append_line(out, &out->streams, descriptor, (size_t)length);
+}
+
+static int output_record_video(output_context *out, const xkq_progress *p, uint64_t index,
+                               const xkq_video_desc *desc, const uint8_t *bytes, uint32_t length) {
+  char line[1200];
+  uint64_t offset = out->video.offset;
+  int written;
+  if ((length > 0u && bytes == NULL) ||
+      !output_buffer_append(out, &out->video, bytes, length)) return 0;
+  written = snprintf(line, sizeof line,
+      "video\t%" PRIu64 "\t%" PRIu64 "\t%u\t%" PRIu64 "\t%u\t%u\t%u\t%u\t%u\t%u"
+      "\t-\t-\t-\t%" PRIu64 "\t%" PRIu64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64
+      "\t%" PRIu64 "\t%" PRIu64 "\n",
+      index, offset, (unsigned)length, p->ticks, (unsigned)desc->width, (unsigned)desc->height,
+      (unsigned)desc->stride, (unsigned)desc->format, (unsigned)desc->field, (unsigned)desc->region,
+      p->frames, p->events_applied, p->latch_xor, p->scratch_lo, p->scratch_hi,
+      p->audio_samples_total, desc->time_consumed);
+  return written >= 0 && (size_t)written < sizeof line &&
+         output_append_line(out, &out->streams, line, (size_t)written);
+}
+
+static int output_record_audio(output_context *out, const xkq_progress *p, uint64_t index,
+                               const xkq_audio_desc *desc, const uint8_t *bytes, uint32_t length) {
+  char line[1200];
+  uint64_t offset = out->audio.offset;
+  int written;
+  if ((length > 0u && bytes == NULL) ||
+      !output_buffer_append(out, &out->audio, bytes, length)) return 0;
+  written = snprintf(line, sizeof line,
+      "audio\t%" PRIu64 "\t%" PRIu64 "\t%u\t%" PRIu64 "\t-\t-\t-\t-\t-\t-"
+      "\t%u\t%u\t%u\t%" PRIu64 "\t%" PRIu64 "\t%" PRIu64 "\t%016" PRIx64 "\t%016" PRIx64
+      "\t%016" PRIx64 "\t%" PRIu64 "\t%" PRIu64 "\n",
+      index, offset, (unsigned)length, p->ticks, (unsigned)desc->rate, (unsigned)desc->channels,
+      (unsigned)desc->format, (uint64_t)desc->samples, p->frames, p->events_applied,
+      p->latch_xor, p->scratch_lo, p->scratch_hi, p->audio_samples_total, desc->time_consumed);
+  return written >= 0 && (size_t)written < sizeof line &&
+         output_append_line(out, &out->streams, line, (size_t)written);
+}
+
+static int output_write_stage(output_context *out, unsigned stage_index, const char *stage_name,
+                              const uint8_t *bytes, size_t length) {
+  int fd = g_output_io.open_file(out->dirfd, stage_name,
+      O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, (mode_t)0600);
+  FILE *file;
+  int ok = 1;
+  if (fd < 0) return output_fail(out, "file-open");
+  out->stage_created[stage_index] = 1;
+  file = fdopen(fd, "wb");
+  if (file == NULL) {
+    (void)close(fd);
+    return output_fail(out, "file-open");
+  }
+  if (length > 0u && g_output_io.write_file(file, bytes, length) != length) {
+    output_fail(out, "file-write");
+    ok = 0;
+  }
+  if (ferror(file)) {
+    output_fail(out, "file-write");
+    ok = 0;
+  }
+  if (g_output_io.flush_file(file) != 0 || ferror(file)) {
+    output_fail(out, "file-flush");
+    ok = 0;
+  }
+  if (g_output_io.close_file(file) != 0) {
+    output_fail(out, "file-close");
+    ok = 0;
+  }
+  return ok;
+}
+
+static int output_rename(output_context *out, unsigned index, const char *from, const char *to) {
+  if (g_output_io.rename_file(out->dirfd, from, out->dirfd, to) != 0)
+    return output_fail(out, "publish");
+  out->stage_created[index] = 0;
+  if (index < 4u) out->published[index] = 1;
+  return 1;
+}
+
+static void output_abort(output_context *out) {
+  static const char *stage_names[5] = {
+    ".progress.tsv.stage", ".video.raw.stage", ".audio.s16le.stage",
+    ".streams.tsv.stage", ".run.manifest.stage"
+  };
+  static const char *final_names[4] = {"progress.tsv", "video.raw", "audio.s16le", "streams.tsv"};
+  unsigned i;
+  int cleanup_failed = 0;
+  if (out->begun != 0 && out->dirfd >= 0) {
+    for (i = 0u; i < 5u; i++) {
+      if (out->stage_created[i] != 0 && g_output_io.unlink_file(out->dirfd, stage_names[i]) != 0)
+        cleanup_failed = 1;
+    }
+    for (i = 0u; i < 4u; i++) {
+      if (out->published[i] != 0 && g_output_io.unlink_file(out->dirfd, final_names[i]) != 0)
+        cleanup_failed = 1;
+    }
+    (void)close(out->dirfd);
+    out->dirfd = -1;
+    if (cleanup_failed == 0 && rmdir(out->directory) != 0 && errno != ENOENT) cleanup_failed = 1;
+  } else if (out->begun != 0 && rmdir(out->directory) != 0 && errno != ENOENT) {
+    cleanup_failed = 1;
+  }
+  free(out->progress.data);
+  free(out->video.data);
+  free(out->audio.data);
+  free(out->streams.data);
+  out->progress.data = NULL;
+  out->video.data = NULL;
+  out->audio.data = NULL;
+  out->streams.data = NULL;
+  if (cleanup_failed != 0) printf("FAIL-REASON: output.cleanup owned staged output could not be removed\n");
+  else if (out->failure != NULL) printf("FAIL-REASON: output.%s\n", out->failure);
+  out->begun = 0;
+}
+
+static void output_dispose(output_context *out) {
+  if (out->dirfd >= 0) (void)close(out->dirfd);
+  out->dirfd = -1;
+  free(out->progress.data);
+  free(out->video.data);
+  free(out->audio.data);
+  free(out->streams.data);
+  out->progress.data = NULL;
+  out->video.data = NULL;
+  out->audio.data = NULL;
+  out->streams.data = NULL;
+  out->begun = 0;
+}
+
+static int output_begin(output_context *out, const char *directory) {
+  struct stat st;
+  static const char progress_header[] =
+    "index\tmaster_clock\tframes\tevents_applied\tlatch_xor\tscratch_lo\tscratch_hi\t"
+    "audio_samples_total	time_consumed\n";
+  static const char streams_header[] =
+    "stream\tindex\toffset\tbytes\tmaster_clock\twidth\theight\tstride\tformat\tfield\tregion\t"
+    "rate\tchannels\tsamples\tprogress_frames\tevents_applied\tlatch_xor\tscratch_lo\tscratch_hi\t"
+    "audio_samples_total\ttime_consumed\n";
+  out->dirfd = -1;
+  out->enabled = 1;
+  if (directory == NULL || strlen(directory) == 0u || strlen(directory) >= sizeof out->directory) {
+    out->enabled = 0;
+    printf("REFUSED: output.path-length\n");
+    return 2;
+  }
+  strcpy(out->directory, directory);
+  if (mkdir(out->directory, (mode_t)0700) != 0) {
+    out->enabled = 0;
+    printf("REFUSED: output.destination errno=%d\n", errno);
+    return 2;
+  }
+  out->begun = 1;
+  out->dirfd = open(out->directory, O_RDONLY | O_NOFOLLOW);
+  if (out->dirfd < 0 || fstat(out->dirfd, &st) != 0 || !S_ISDIR(st.st_mode)) {
+    if (out->dirfd >= 0) (void)close(out->dirfd);
+    out->dirfd = -1;
+    out->failure = "directory-open";
+    output_abort(out);
+    return 1;
+  }
+  if (!output_buffer_append(out, &out->progress, progress_header, sizeof progress_header - 1u) ||
+      !output_buffer_append(out, &out->streams, streams_header, sizeof streams_header - 1u)) return 1;
+  g_output_io.after_begin();
+  return 0;
+}
+
+static int output_finish(output_context *out, const char *replay_progress, const char *replay_video,
+                         const char *replay_audio) {
+  static const char *stage_names[5] = {
+    ".progress.tsv.stage", ".video.raw.stage", ".audio.s16le.stage",
+    ".streams.tsv.stage", ".run.manifest.stage"
+  };
+  static const char *final_names[4] = {"progress.tsv", "video.raw", "audio.s16le", "streams.tsv"};
+  output_buffer *buffers[4] = {&out->progress, &out->video, &out->audio, &out->streams};
+  char raw_hash[4][65];
+  char manifest[4096];
+  int manifest_length;
+  unsigned i;
+  for (i = 0u; i < 4u; i++) hash_hex(buffers[i]->data, buffers[i]->length, raw_hash[i]);
+  for (i = 0u; i < 4u; i++) {
+    if (!output_write_stage(out, i, stage_names[i], buffers[i]->data, buffers[i]->length)) goto failed;
+  }
+  manifest_length = snprintf(manifest, sizeof manifest,
+      "xkq-run-manifest-v1\nsemantic_verdict=PASS\nbuild_id=%s\nprofile=%s\n"
+      "profile_record_sha256=%s\ng4_record_sha256=%s\nprofile_scoped_claims=none\n"
+      "hardware_accuracy=model-not-qualified\nregion=NTSC\ncartridge_mapping=LoROM\n"
+      "audio=silent-count-model\nipl=not-executed\ntime_unit=%s\nrequested_end=%" PRIu64 "\n"
+      "seed=%016" PRIx64 "\ncontent_sha256=%s\nrecording_sha256=%s\nexpectation_sha256=%s\n"
+      "progress.tsv.bytes=%zu\nprogress.tsv.sha256=%s\nvideo.raw.bytes=%zu\nvideo.raw.sha256=%s\n"
+      "audio.s16le.bytes=%zu\naudio.s16le.sha256=%s\nstreams.tsv.bytes=%zu\nstreams.tsv.sha256=%s\n"
+      "replay_digest.progress=%s\nreplay_digest.video=%s\nreplay_digest.audio=%s\n",
+      XKQ_BUILD_ID, out->profile, out->profile_sha256, out->owner_record_sha256, out->time_unit,
+      out->requested_end, out->seed, out->content_sha256, out->recording_sha256, out->expectation_sha256,
+      out->progress.length, raw_hash[0], out->video.length, raw_hash[1], out->audio.length, raw_hash[2],
+      out->streams.length, raw_hash[3], replay_progress, replay_video, replay_audio);
+  if (manifest_length < 0 || (size_t)manifest_length >= sizeof manifest) {
+    output_fail(out, "manifest-size");
+    goto failed;
+  }
+  if (!output_write_stage(out, 4u, stage_names[4], (const uint8_t *)manifest, (size_t)manifest_length))
+    goto failed;
+  for (i = 0u; i < 4u; i++) {
+    if (!output_rename(out, i, stage_names[i], final_names[i])) goto failed;
+  }
+  if (!output_rename(out, 4u, stage_names[4], "run.manifest")) goto failed;
+  out->stage_created[4] = 0;
+  return 1;
+
+failed:
+  printf("FAIL-REASON: output.%s\n", out->failure != NULL ? out->failure : "write");
+  return 0;
 }
 
 static int facade_fail(const char *what, xkq_status st) {
@@ -326,7 +768,7 @@ static int sha256_startup_selftest(const char *vectors, int announce) {
 }
 
 static int run(const rec_recording *rec, const uint8_t *content, uint32_t content_size, expect *ex,
-               int judge, int audio_mutation) {
+               int judge, int audio_mutation, output_context *output, char replay_digests[3][65]) {
   counting cnt = {0u, 0u, 0u, -1};
   xkq_allocator alloc;
   xkq_machine *m = NULL;
@@ -428,6 +870,10 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       (void)xkq_destroy(&m);
       return 1;
     }
+    if (output != NULL && output->enabled != 0 && !output_record_progress(output, &p, audio_chunks)) {
+      (void)xkq_destroy(&m);
+      return 1;
+    }
     completed_frame = p.frames != prev_frames;
     if (s0 != 0) {
       if (s0_audio_oracle_total(current, &expected_audio_start) == 0 ||
@@ -509,6 +955,12 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       sha256_update_u64le(&dig_video, vd.time_consumed);
       sha256_update(&dig_video, buf, needed);
       expect_video_frame(ex, video_frames, &vd, buf, needed);
+      if (output != NULL && output->enabled != 0 &&
+          !output_record_video(output, &p, video_frames, &vd, buf, needed)) {
+        free(buf);
+        (void)xkq_destroy(&m);
+        return 1;
+      }
       if (s0 != 0) {
         printf("video.frame.%" PRIu64 " width=%u height=%u stride=%u format=%u field=%u region=%u"
                " time_consumed=%" PRIu64 " bytes=%u\n",
@@ -686,6 +1138,12 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         (void)xkq_destroy(&m);
         return 1;
       }
+      if (output != NULL && output->enabled != 0 &&
+          !output_record_audio(output, &p, audio_chunks, &ad, audio_data, observed_bytes)) {
+        free(buf);
+        (void)xkq_destroy(&m);
+        return 1;
+      }
       if (s0 != 0 && inject != 0 && audio_mutation == AUDIO_MUTATION_ZERO_NULL) {
         printf("AUDIO-OBSERVED zero-null data=NULL bytes=0 samples=0 accepted=1\n");
       }
@@ -843,9 +1301,9 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     printf("FAIL-REASON: %s.assertions\n", s0 != 0 ? "s0" : "l0");
     return 1;
   }
-  digest_print("progress", &dig_progress);
-  digest_print("video", &dig_video);
-  digest_print("audio", &dig_audio);
+  digest_finish_hex(&dig_progress, replay_digests[0]);
+  digest_finish_hex(&dig_video, replay_digests[1]);
+  digest_finish_hex(&dig_audio, replay_digests[2]);
   return 0;
 }
 
@@ -856,8 +1314,16 @@ int main(int argc, char **argv) {
   const char *want_refusal = NULL;
   const char *vectors = NULL;
   const char *expect_path = NULL;
+  const char *output_directory = NULL;
+  const char *profile_record_path = NULL;
   int selftest_only = 0;
+  int profile_given = 0;
   char vectors_default[4096];
+  char recording_hash[65] = "";
+  char expectation_hash[65] = "";
+  char content_hash[65] = "";
+  char replay_digests[3][65];
+  output_context output;
   uint8_t *rec_bytes;
   uint8_t *content;
   size_t rec_len = 0u;
@@ -868,6 +1334,9 @@ int main(int argc, char **argv) {
   int rc;
   int s0 = 0;
   int audio_mutation = AUDIO_MUTATION_NONE;
+
+  memset(&output, 0, sizeof output);
+  output.dirfd = -1;
 
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--sha256-selftest-only") == 0) {
@@ -881,10 +1350,16 @@ int main(int argc, char **argv) {
       rec_path = argv[i + 1];
     } else if (strcmp(argv[i], "--profile") == 0) {
       profile = argv[i + 1];
+      profile_given = 1;
     } else if (strcmp(argv[i], "--expect-refusal") == 0) {
       want_refusal = argv[i + 1];
     } else if (strcmp(argv[i], "--expect") == 0) {
       expect_path = argv[i + 1];
+    } else if (strcmp(argv[i], "--output-dir") == 0) {
+      output_directory = argv[i + 1];
+    } else if (strcmp(argv[i], "--profile-record") == 0) {
+      profile_record_path = argv[i + 1];
+#ifdef XKQ_REPLAY_TESTS
     } else if (strcmp(argv[i], "--alloc-fill") == 0) {
       const char *h = argv[i + 1];
       int v = 0;
@@ -910,6 +1385,7 @@ int main(int argc, char **argv) {
       else if (strcmp(argv[i + 1], "max-count") == 0) audio_mutation = AUDIO_MUTATION_MAX_COUNT;
       else if (strcmp(argv[i + 1], "zero-null") == 0) audio_mutation = AUDIO_MUTATION_ZERO_NULL;
       else return usage();
+#endif
     } else if (strcmp(argv[i], "--vectors") == 0) {
       vectors = argv[i + 1];
     } else {
@@ -917,6 +1393,9 @@ int main(int argc, char **argv) {
     }
     i += 1;
   }
+
+  if ((output_directory == NULL) != (profile_record_path == NULL) ||
+      (output_directory != NULL && want_refusal != NULL)) return usage();
 
   if (vectors == NULL) { /* the copy CMake places next to this executable */
     const char *slash = strrchr(argv[0], '/');
@@ -942,9 +1421,16 @@ int main(int argc, char **argv) {
     fclose(fp);
     return refuse("recording.limit", want_refusal);
   }
+  hash_hex(rec_bytes, rec_len, recording_hash);
   err = rec_parse(rec_bytes, rec_len, &g_rec);
   free(rec_bytes);
   if (err != NULL) return refuse(err, want_refusal);
+  if (output_directory != NULL) {
+    if (!validate_profile_record(profile_record_path, g_rec.profile,
+                                 output.profile_sha256, output.owner_record_sha256)) return 2;
+    if (profile_given != 0 && strcmp(g_rec.profile, profile) != 0) return refuse("recording.profile", want_refusal);
+    profile = g_rec.profile;
+  }
   if (strcmp(g_rec.profile, profile) != 0) return refuse("recording.profile", want_refusal);
   if (is_l0_recording(&g_rec)) {
     s0 = 0;
@@ -958,6 +1444,7 @@ int main(int argc, char **argv) {
   if (audio_mutation >= AUDIO_MUTATION_CHANNELS && audio_mutation <= AUDIO_MUTATION_MAX_COUNT && s0 != 0)
     return usage();
   if (audio_mutation == AUDIO_MUTATION_ZERO_NULL && s0 == 0) return usage();
+  if (output_directory != NULL && s0 == 0) return refuse("output.profile", want_refusal);
 
   expect_init(&g_exp);
   if (expect_path != NULL) {
@@ -973,6 +1460,7 @@ int main(int argc, char **argv) {
       fclose(fp);
       return refuse("expect.syntax", want_refusal); /* over the size cap */
     }
+    hash_hex(exp_bytes, exp_len, expectation_hash);
     err = expect_parse(&g_exp, (const char *)exp_bytes, exp_len);
     free(exp_bytes);
     if (err != NULL) return refuse(err, want_refusal);
@@ -990,11 +1478,43 @@ int main(int argc, char **argv) {
     return refuse(err, want_refusal);
   }
 
-  rc = run(&g_rec, content, (uint32_t)content_len, &g_exp, expect_path != NULL, audio_mutation);
+  if (output_directory != NULL) {
+    hash_hex(content, content_len, content_hash);
+    strcpy(output.profile, g_rec.profile);
+    strcpy(output.time_unit, g_rec.time_unit);
+    output.requested_end = g_rec.end;
+    output.seed = g_rec.seed;
+    strcpy(output.content_sha256, content_hash);
+    strcpy(output.recording_sha256, recording_hash);
+    strcpy(output.expectation_sha256, expectation_hash);
+    rc = output_begin(&output, output_directory);
+    if (rc != 0) {
+      if (output.begun != 0) output_abort(&output);
+      free(content);
+      return rc;
+    }
+  }
+
+  rc = run(&g_rec, content, (uint32_t)content_len, &g_exp, expect_path != NULL, audio_mutation,
+           &output, replay_digests);
   free(content);
+  if (rc != 0) {
+    if (output.begun != 0) output_abort(&output);
+    return rc;
+  }
   if (want_refusal != NULL && rc == 0) {
     printf("FAIL-REASON: refusal.none expected %s but the run completed\n", want_refusal);
     return 1;
   }
+  if (output.enabled != 0) {
+    if (!output_finish(&output, replay_digests[0], replay_digests[1], replay_digests[2])) {
+      output_abort(&output);
+      return 1;
+    }
+    output_dispose(&output);
+  }
+  digest_print("progress", replay_digests[0]);
+  digest_print("video", replay_digests[1]);
+  digest_print("audio", replay_digests[2]);
   return rc;
 }
