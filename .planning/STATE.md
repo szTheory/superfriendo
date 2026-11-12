@@ -4,11 +4,11 @@ current_phase: 04
 current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 4
 status: executing
-stopped_at: "04-04 audio scope and 04-05 exact SDK acquisition: actual owner decisions pending"
-last_updated: "2026-11-12T11:10:33.502Z"
+stopped_at: Owner approved audio scope and exact SDK; resume 04-04 checkpoint bookkeeping then 04-05 acquisition after context clear
+last_updated: "2026-11-12T13:22:30.386Z"
 last_activity: 2026-11-12
-last_activity_desc: Phase4 plans01-03 complete; observer and SDK guards prepared; scoped guard review secured; two material owner decisions pending
-state_head: 8afc7f4e96f623c2aee7e5c5ef943450710bb5f1
+last_activity_desc: Phase4 audio scope and exact SDK acquisition owner-approved; resume checkpoint bookkeeping and acquisition after context clear
+state_head: f681ecc80170bce3ac13fb6a9f00f31aba049820
 progress:
   total_phases: 7
   completed_phases: 3
@@ -31,10 +31,10 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 4
 Total Plans in Phase: 10
-Status: Awaiting actual owner decisions for 04-04 Task 3 and 04-05 Task 2
-Last activity: 2026-11-12 — Observer checks complete; exact SDK installer prepared and independently reviewed; actual audio scope and SDK acquisition decisions pending
+Status: Owner decisions approved; handoff before 04-04 checkpoint completion and 04-05 acquisition
+Last activity: 2026-11-12 — Actual owner approval recorded for observer-only audio and exact isolated SDK; no acquisition yet
 
-Checkpoint: Owner audio interpretation and exact SDK acquisition choice pending; see 04-05-CHECKPOINT.md
+Checkpoint: Approved decisions recorded; resume 04-04 Task3 bookkeeping and 04-05 Task3 acquisition; see 04-05-CHECKPOINT.md
 
 Progress: [████░░░░░░] 43%
 
@@ -188,8 +188,8 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 - The late owner approval for loaded-only fallback was not used because original idle/final gates had already passed. No idle target remains deferred.
 - Phase3 facade debug-import ratchet is implemented and independently security-verified. The accountable todo is now closed after independent security and goal verification; its old-miss runtime log is unavailable, while committed pre-fix code and current real-symbol detection remain available.
 - Automated apps/tests run in the background by default. No foreground exception was needed for Phase 2.
-- Phase 04 plan 04 Task 3 awaits the actual owner RUN-04 audio-scope interpretation. The absent reply is refused by checks/audio-observer.sh --scope-record-check; Tasks 1-2 evidence is recorded in 04-VALIDATION.md. Do not claim machine waveform evidence or advance plan/requirements before the reply.
-- Phase 04 plan05 Task2 awaits the exact SDK acquisition decision. Reversible installer/preflight/archive inspection code and synthetic tests are prepared; scoped independent review at8afc7f4 is SECURED with no open findings. Actual SDK acquisition, notice inspection, footprint and target evidence remain absent. The parent presented the concrete113649205-byte/2GiB/project-local choice; no owner reply is recorded yet.
+- Phase04 audio interpretation and exact isolated SDK acquisition were owner-approved on2026-11-12. Actual verbatim reply is recorded in both decision files. Scope validators must pass before continuation. Audio remains observer-only; S0 counted silence unchanged; machine waveform work remainsPhase7. SDK notice inspection/footprint/installation/target evidence remain unexecuted. Resume existing checkpoints without asking for these choices again.
+
 
 ## Deferred Items
 
@@ -201,12 +201,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phases1-3 complete. Phase4 plans01-03 deliver the installed runner, bound package/run evidence and moved sanitized consumer proof. Plan04 Tasks1-2 deliver original observer signal controls; actual scope interpretation is pending. Plan05 recipe/installer preparation and scoped independent security review pass; actual SDK acquisition decision and bundle inspection remain pending. The archived Phase3 result remains319.13s over240s; no full retry, throughput or hosted window is renewed. The confirmed software profile still has no hardware/audio-accuracy claim. Phase4 and the milestone remain incomplete.
+- Phases1-3 complete. Phase4 plans01-03 deliver the installed runner, bound package/run evidence and moved sanitized consumer proof. Plan04 Tasks1-2 deliver original observer signal controls; actual observer-only scope interpretation is now approved. Plan05 recipe/installer preparation and scoped independent security review pass; actual SDK acquisition is now approved; bundle inspection remains pending. The archived Phase3 result remains319.13s over240s; no full retry, throughput or hosted window is renewed. The confirmed software profile still has no hardware/audio-accuracy claim. Phase4 and the milestone remain incomplete.
 
 ## Session Continuity
 
-Last session: 2026-11-12T11:10:32.945Z
-Stopped at: 04-04 audio scope and 04-05 exact SDK acquisition: actual owner decisions pending
+Last session: 2026-11-12T13:22:29.822Z
+Stopped at: Owner approved audio scope and exact SDK; resume 04-04 checkpoint bookkeeping then 04-05 acquisition after context clear
 Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-CHECKPOINT.md
 
-Next actor: Owner answers the existing RUN-04 audio interpretation and exact isolated SDK acquisition choices. Parent records the applicable actual reply and immediately resumes that authorized plan. SDK download/install stays stopped until its specific choice is approved; no owner risk acceptance is inferred. G5 hosting, new full-run/throughput windows and hosted execution remain gated. No routine command approval is needed. Detailed SDK checkpoint: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-CHECKPOINT.md.
+Next actor: Owner clears context and runs `$gsd-autonomous --from 4`; next agent resumes existing 04-04 Task3 bookkeeping, then approved 04-05 Task3 acquisition/notice inspection. Both actual owner decisions are already recorded and must not be re-asked. No SDK download has occurred. G5 hosting, new full-run/throughput windows and hosted execution remain gated. Detailed checkpoint: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-CHECKPOINT.md.

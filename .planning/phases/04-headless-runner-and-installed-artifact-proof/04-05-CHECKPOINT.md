@@ -1,3 +1,27 @@
+# Resume update — owner decisions recorded 2026-11-12
+
+The owner approved BOTH recommendations with this exact reply:
+
+> Yes, we can follow your recommendations. What's the next command I would run after clearing context?
+
+Audio: docs/decisions/phase4-audio-scope.md records observer-only coverage,
+unchanged S0 counted silence, machine waveform implementation/evidence in Phase7.
+SDK: docs/decisions/phase4-second-target.md now records approved exact acquisition
+scope; actual bundled notice receipt remains pending. No download has occurred.
+
+After clearing context, run `$gsd-autonomous --from 4`. Resume existing plans;
+do not replan, rerun completed plans or ask for these approvals again. First
+finish 04-04 Task3 checkpoint bookkeeping from the recorded valid decision,
+then resume 04-05 Task3 acquisition and actual notice inspection within the
+approved pin/path/2GiB limit. Preserve all remaining full/performance/hosted
+stops and four-job cap. Parent/next agent acts next; no additional owner reply
+is needed for these two choices.
+
+The previous checkpoint below is retained as historical preparation context.
+Its pending decisions are superseded by these actual records.
+
+---
+
 # 04-05 checkpoint — exact SDK decision pending
 
 Prepared through 2026-11-12. Three Phase 4 plans are complete; this plan remains
