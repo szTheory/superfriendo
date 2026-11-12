@@ -135,6 +135,7 @@ New CLI/modes/functions/fields, with producers:
 |---|---|---|
 | xkq-run --output-dir / --profile-record | 01 Task1 | Fresh exclusive output directory; exact profile needed for evidence |
 | Root CMake XKQ_BUILD_ID | 01 Task1 | Same CHECK_BUILD_ID as the independent consumer; deterministic tree-derived default only for existing root callers |
+| XKQ_CONTROL_SOURCE_PREFIX | 03 Task1 | Explicit current moved prefix for the copy/original-prefix control; avoids a duplicate sanitized package build and is supplied only after the current installed-runner producer passes |
 | output_begin / output_write / output_finish / output_abort (private) | 01 Tasks1–2 | Checked host-only output lifecycle; completion last |
 | runner-output.sh default / --happy-path / --selftest / --control | 01 | Real installed positive, all I/O controls, planted row failure |
 | xkq-run --package-manifest | 02 Task2 | Rehash installed inventory before evidence run |

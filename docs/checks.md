@@ -91,6 +91,17 @@ same run; standalone feedback prepares its own prerequisites. Its
 then removes the completion manifest from a copied output and requires the
 completion check to fail with `runner.output`. See [runner CLI and output files](runner.md).
 
+`/bin/bash checks/installed-runner.sh --selftest` proves the installed sanitized
+runner and a separately configured sanitized `xkq-replay` consumer against the
+same original S0 recording. It requires the original prefix to be absent and
+the imported library and invoked runner to live below `prefix-moved`; it compares
+semantic assertion names, all three replay digests and SHA-256 hashes of the raw
+progress, video, audio and stream files. The package-bound runner output is
+checked with the explicit package/run identity validator. This command bootstraps
+its own isolated prerequisites when run alone; reuse is limited to a matching
+current check-run receipt and producer rows. Its copy/original-prefix control
+reuses that exact package and does not build a second one.
+
 ## Exit codes
 
 | Code | Meaning |
