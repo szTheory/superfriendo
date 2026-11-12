@@ -62,6 +62,10 @@ value_of() { # value_of FILE KEY: exactly one key=value record, else empty
     END { if (n == 1) print value }' "$1"
 }
 
+record_key_count() {
+  awk -F= -v key="$2" '$1 == key { n++ } END { print n+0 }' "$1"
+}
+
 is_sha256() {
   case "$1" in ''|*[!0123456789abcdefABCDEF]*) return 1 ;; esac
   [ "${#1}" = 64 ]
@@ -416,7 +420,7 @@ finish_window() {
 }
 
 sample_record_ok() {
-  local log=$1 expected elapsed rate chunks expected_rate elapsed_seconds whole fraction
+  local log=$1 expected key elapsed rate chunks expected_rate elapsed_seconds whole fraction throughput_count
   local first_observations observations metadata first_metadata
   for expected in \
     "throughput.schema=xkq-throughput-v1" \
@@ -445,8 +449,16 @@ sample_record_ok() {
     "throughput.flags_sha256=$(value_of "$APPROVAL" flags_sha256)" \
     'throughput.output_mode=raw-video-raw-audio-in-memory-digests-no-files' \
     'throughput.clock=host-CLOCK_MONOTONIC'; do
+    key=${expected%%=*}
+    [ "$(record_key_count "$log" "$key")" = 1 ] || return 1
     grep -Fqx "$expected" "$log" || return 1
   done
+  throughput_count=$(awk '/^throughput\./ { n++ } END { print n+0 }' "$log") || return 1
+  [ "$throughput_count" = 30 ] || return 1
+  [ "$(record_key_count "$log" throughput.elapsed_ns)" = 1 ] || return 1
+  [ "$(record_key_count "$log" throughput.elapsed_seconds)" = 1 ] || return 1
+  [ "$(record_key_count "$log" throughput.master_clocks_per_second)" = 1 ] || return 1
+  [ "$(record_key_count "$log" throughput.audio_chunks)" = 1 ] || return 1
   elapsed=$(awk -F= '$1 == "throughput.elapsed_ns" { n++; value=$2 } END { if (n == 1) print value }' "$log")
   elapsed_seconds=$(awk -F= '$1 == "throughput.elapsed_seconds" { n++; value=$2 } END { if (n == 1) print value }' "$log")
   rate=$(awk -F= '$1 == "throughput.master_clocks_per_second" { n++; value=$2 } END { if (n == 1) print value }' "$log")
@@ -457,10 +469,25 @@ sample_record_ok() {
   [ "$elapsed" -le 60000000000 ] || return 1
   whole=$((elapsed / 1000000000))
   fraction=$((elapsed % 1000000000))
-  printf -v expected 'throughput.elapsed_seconds=%s.%09d' "$whole" "$fraction"
-  grep -Fqx "$expected" "$log" || return 1
+  printf -v expected '%s.%09d' "$whole" "$fraction"
+  [ "$elapsed_seconds" = "$expected" ] || return 1
   expected_rate=$((100004000000000 / elapsed))
   [ "$rate" = "$expected_rate" ] || return 1
+  awk -F= '
+    /^digest\./ {
+      if (index($0, "=") == 0) { bad=1; next }
+      name=substr($1, 8)
+      if (name != "progress" && name != "video" && name != "audio") { bad=1; next }
+      if (seen[name]++) { bad=1; next }
+      value=substr($0, index($0, "=") + 1)
+      digest=substr(value, 1, 64)
+      if (length(digest) != 64 || digest ~ /[^[:xdigit:]]/ ||
+          substr(value, 65) != " (repeatability observation)") bad=1
+      next
+    }
+    END {
+      if (bad || seen["progress"] != 1 || seen["video"] != 1 || seen["audio"] != 1) exit 1
+    }' "$log" || return 1
   observations=$(grep -E '^digest\.(progress|video|audio)=' "$log" | LC_ALL=C sort)
   [ "$(printf '%s\n' "$observations" | wc -l | tr -d '[:space:]')" = 3 ] || return 1
   metadata=$(grep '^throughput\.' "$log" |
@@ -688,6 +715,38 @@ SAMPLE_EOF
     APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp";
     echo 'FAIL-REASON: runtime.control-valid-sample'; return 1;
   }
+  cp "$temp/throughput-1.log" "$temp/throughput-duplicate.log" || {
+    APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp"; return 2;
+  }
+  printf 'throughput.schema=xkq-throughput-v1\n' >> "$temp/throughput-duplicate.log"
+  if sample_record_ok "$temp/throughput-duplicate.log"; then
+    APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp";
+    echo 'FAIL-REASON: runtime.control-duplicate-throughput-field'; return 1;
+  fi
+  sed 's/^throughput.elapsed_seconds=0\.200000000$/throughput.elapsed_seconds=0.300000000/' \
+    "$temp/throughput-1.log" > "$temp/throughput-conflicting.log" || {
+      APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp"; return 2;
+    }
+  if sample_record_ok "$temp/throughput-conflicting.log"; then
+    APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp";
+    echo 'FAIL-REASON: runtime.control-conflicting-elapsed-seconds'; return 1;
+  fi
+  cp "$temp/throughput-1.log" "$temp/throughput-duplicate-elapsed.log" || {
+    APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp"; return 2;
+  }
+  printf 'throughput.elapsed_seconds=0.300000000\n' >> "$temp/throughput-duplicate-elapsed.log"
+  if sample_record_ok "$temp/throughput-duplicate-elapsed.log"; then
+    APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp";
+    echo 'FAIL-REASON: runtime.control-duplicate-elapsed-seconds'; return 1;
+  fi
+  sed 's/^digest.progress=.*/digest.progress=bad (repeatability observation)/' \
+    "$temp/throughput-1.log" > "$temp/throughput-malformed-digest.log" || {
+      APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp"; return 2;
+    }
+  if sample_record_ok "$temp/throughput-malformed-digest.log"; then
+    APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp";
+    echo 'FAIL-REASON: runtime.control-malformed-digest'; return 1;
+  fi
   sed 's/^throughput.content_sha256=dddd/throughput.content_sha256=9999/' \
     "$temp/throughput-1.log" > "$temp/throughput-2.log" || {
       APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp"; return 2;
@@ -714,7 +773,7 @@ SAMPLE_EOF
   if [ -e "$APPROVAL" ]; then
     echo 'runtime-approval-check: local record present; exact candidate/resource validation remains fail-closed'
   else
-    echo 'runtime-approval-check: snapshot binding, lock-before-validation, identity drift and consumed-window reuse are refused'
+    echo 'runtime-approval-check: strict report schema, snapshot helper binding, lock-before-validation, identity drift and consumed-window reuse are refused'
   fi
 }
 
