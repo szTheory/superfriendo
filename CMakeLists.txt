@@ -7,6 +7,23 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+set(XKQ_BUILD_ID "" CACHE STRING "Build id compiled into installed consumers")
+if(NOT XKQ_BUILD_ID)
+  execute_process(COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/scripts/tree-hash.sh
+    RESULT_VARIABLE XKQ_TREE_HASH_RESULT OUTPUT_VARIABLE XKQ_TREE_HASH_OUTPUT
+    ERROR_VARIABLE XKQ_TREE_HASH_ERROR OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT XKQ_TREE_HASH_RESULT EQUAL 0)
+    message(FATAL_ERROR "xkq: cannot derive the default XKQ_BUILD_ID: ${XKQ_TREE_HASH_ERROR}")
+  endif()
+  string(REGEX MATCH "^[0-9a-fA-F]+" XKQ_TREE_HASH "${XKQ_TREE_HASH_OUTPUT}")
+  string(LENGTH "${XKQ_TREE_HASH}" XKQ_TREE_HASH_LENGTH)
+  if(XKQ_TREE_HASH_LENGTH LESS 16)
+    message(FATAL_ERROR "xkq: tree-hash helper returned a short identity")
+  endif()
+  string(SUBSTRING "${XKQ_TREE_HASH}" 0 16 XKQ_BUILD_ID)
+  set(XKQ_BUILD_ID "${XKQ_BUILD_ID}" CACHE STRING "Build id compiled into installed consumers" FORCE)
+endif()
+
 option(XKQ_SANITIZE "Build with AddressSanitizer and UBSan (test lane)" OFF)
 # Probe builds only (checks/poison-differential.sh): the facade skips the block zeroing in xkq_create so
 # allocator poison reaches the core's own init (D-37b). Production builds and every other row stay OFF (D-07).
@@ -60,6 +77,17 @@ if(XKQ_SANITIZE)
 endif()
 
 install(TARGETS xkq EXPORT xkqTargets ARCHIVE DESTINATION lib)
+add_executable(xkq-run consumer/replay.c consumer/recording.c consumer/sha256.c consumer/expect.c)
+target_include_directories(xkq-run PRIVATE ${CMAKE_SOURCE_DIR}/consumer)
+target_link_libraries(xkq-run PRIVATE xkq)
+target_compile_definitions(xkq-run PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}")
+target_compile_options(xkq-run PRIVATE -Wall -Wextra -fwrapv
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+configure_file(${CMAKE_SOURCE_DIR}/fixtures/sha256.vectors ${CMAKE_BINARY_DIR}/sha256.vectors COPYONLY)
+install(TARGETS xkq-run RUNTIME DESTINATION bin)
+install(FILES ${CMAKE_BINARY_DIR}/sha256.vectors DESTINATION bin)
+install(FILES profiles/s0-ntsc-lorom.profile DESTINATION share/xkq/profiles)
+install(FILES docs/decisions/G4-first-profile.md DESTINATION share/xkq/docs/decisions)
 # The export file is the package config, so no hand-written config file is needed.
 install(EXPORT xkqTargets NAMESPACE xkq:: FILE xkqConfig.cmake DESTINATION lib/cmake/xkq)
 install(FILES include/xkq/xkq.h DESTINATION include/xkq)

@@ -29,7 +29,7 @@ target_compile_options(xkq-contract PRIVATE -Wall -Wextra -fwrapv
 add_executable(xkq-replay replay.c recording.c sha256.c expect.c)
 target_include_directories(xkq-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(xkq-replay PRIVATE xkq::xkq)
-target_compile_definitions(xkq-replay PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}")
+target_compile_definitions(xkq-replay PRIVATE XKQ_BUILD_ID="${XKQ_BUILD_ID}" XKQ_REPLAY_TESTS=1)
 target_compile_options(xkq-replay PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 

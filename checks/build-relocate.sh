@@ -13,6 +13,8 @@
 # (LeakSanitizer is unsupported on macOS; the counting allocator is the leak oracle).
 set -u
 LC_ALL=C; export LC_ALL
+CMAKE_BUILD_PARALLEL_LEVEL=4
+export CMAKE_BUILD_PARALLEL_LEVEL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 CHECK_OUT=${CHECK_OUT:-build/check/work}   # standalone default shared with the runner
@@ -92,12 +94,12 @@ fi
 [ "$CONTROL" != 0 ] || rm -f "$RECEIPT"
 rm -rf "$W/lib-plain" "$W/lib-san" "$W/consumer-build" "$W/p1" "$W/prefix-moved" "$W/prefix-plain"
 if [ "$CONTROL" = 0 ] && [ "$PROBE" = OFF ]; then
-  step plain-configure relocate.build cmake -S "$SRC" -B "$W/lib-plain" -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE=OFF -DXKQ_CORE_IMPL="$IMPL"
+  step plain-configure relocate.build cmake -S "$SRC" -B "$W/lib-plain" -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE=OFF -DXKQ_CORE_IMPL="$IMPL" -DXKQ_BUILD_ID="$CHECK_BUILD_ID"
   step plain-build relocate.build cmake --build "$W/lib-plain"
   step plain-install relocate.build cmake --install "$W/lib-plain" --prefix "$W/prefix-plain"
 fi
 echo "build-relocate: library configure XKQ_SANITIZE=ON -DXKQ_POISON_PROBE=$PROBE XKQ_CORE_IMPL=$IMPL"
-step san-configure relocate.build cmake -S "$SRC" -B "$SAN_BUILD" -DXKQ_SANITIZE=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE="$PROBE" -DXKQ_CORE_IMPL="$IMPL"
+step san-configure relocate.build cmake -S "$SRC" -B "$SAN_BUILD" -DXKQ_SANITIZE=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE="$PROBE" -DXKQ_CORE_IMPL="$IMPL" -DXKQ_BUILD_ID="$CHECK_BUILD_ID"
 step san-build relocate.build cmake --build "$SAN_BUILD"
 step san-install relocate.build cmake --install "$SAN_BUILD" --prefix "$W/p1"
 
