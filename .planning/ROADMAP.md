@@ -244,10 +244,10 @@ No additional full-run window, dependency or resource increase is granted.
   4. Hosted CI runs the same canonical command for the required path, and every additional job names its distinct recurring failure class. A recorded reading of a CI run's measured critical path lists any low-risk wait or cost improvements without removing a distinct check.
   5. A performance lane measures emulated throughput on identified equal workloads (same content, recording, profile and output) outside the PR gate. No optimization lands without a measured bottleneck.
 **Gates**:
-  - **G5 Repository hosting and visibility for CI** (blocking-human; owner). Needed: where the repository is hosted and its visibility. A private remote is enough for CI and implies no public origin or release; a public repository would also need the license and trademark gates first. When: before FND-05 and FND-06 can complete, by Phase 4 exit. If unresolved, FND-05 and FND-06 stay open and the gap is named. The local canonical command keeps working.
+  - **G5 Repository hosting and visibility for CI** — owner approved private `szTheory/xkq`, source/history upload and recurring trigger-cost exposure on 2026-11-12. The connected GitHub tools lack repository creation and full-history push; obtain a connector with those capabilities before remote setup. Keep Actions disabled until the separate runtime-window approval. FND-05/FND-06 remain open until hosted evidence exists. Public visibility, project licensing and release authority remain closed.
   - Browser claim (blocking-human) stays closed: RUN-05 is a determinism control only.
   - **G1 second-target tool acquisition** — RESOLVED 2026-11-12 for the exact local wasi-sdk 27 archive/path/disk ceiling. No SDK redistribution or mutable version change is authorized. Plan 04-06 passed one bounded executable determinism control; it does not renew full-lane, throughput or hosted-run authority.
-**Plans**: 6/10 plans executed
+**Plans**: 7/10 plans executed
 
 Plans:
 **Wave 1**
@@ -265,7 +265,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [x] 04-06-PLAN.md — Same-workload native and executable WASI determinism proof
-- [ ] 04-07-PLAN.md — Complete local canonical CI workflow and G5 decision
+- [x] 04-07-PLAN.md — Complete local canonical CI workflow and G5 decision (private proposal approved; remote setup awaiting connector capability)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 04-08-PLAN.md — Separate bound throughput and harness qualification proposals
@@ -341,7 +341,7 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 | G2 | Implementation language and build system | Owner | Phase 1 exit, before CPU code | 1 -> 2 | Phase 2 does not start |
 | G3 | Per-fixture approval (SingleStepTests 65816; later spc700, cputest, spctest) | Owner | Before each fixture enters repo or CI | 2, 3 (optional), 7 | Requirement stays open; no claim from that fixture |
 | G4 | Confirmed 2026-11-11 for the exact bounded S0 NTSC/LoROM software-model candidate; see `docs/decisions/G4-first-profile.md` | Owner | Before any profile-scoped claim; Phase 3 exit | 3 onward | Claims remain diagnostic-only absent further validation |
-| G5 | Repository hosting and visibility for CI | Owner | Phase 4 exit | 4 | FND-05/FND-06 stay open; local command unaffected |
+| G5 | Private `szTheory/xkq` scope and recurring trigger spend approved 2026-11-12; create/upload require a GitHub connector with repo creation and full-history push; hosted run awaits a separate window | Owner | Before remote setup and hosted execution | 4 | FND-05/FND-06 stay open until hosted evidence exists; Actions stay disabled before the run window |
 | G6 | Committed change to libfuturo or other sibling repo | Owner | Before any such commit | 5 | Scratch proof only |
 | G7 | Public vs private repository / release visibility | Owner | Before a qualified libfuturo route or any public release | 5 | Proof stays non-qualifying; no public release |
 | G8 | Scenario fixture approval and asset audit | Owner | Before scenario sources/assets enter repo or CI | 6 | PPU-02 stays open |

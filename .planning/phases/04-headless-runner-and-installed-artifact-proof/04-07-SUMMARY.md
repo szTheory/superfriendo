@@ -11,9 +11,9 @@ provides:
   - explicit native CMake developer path with optional Docker for WASI SDK setup
 affects: [04-08, 04-10]
 actuals:
-  tokens: 16044
-  tasks: 1
-  commits: 1
+  tokens: 16700
+  tasks: 2
+  commits: 2
 tech-stack:
   added: [GitHub Actions workflow proposal, Bash CI policy/preflight checks]
   patterns: [exact event-block validation, repository Actions disabled until runtime-window approval, local-only configuration report]
@@ -43,15 +43,17 @@ coverage:
     human_judgment: false
   - id: D2
     description: "Exact private hosting, source upload and recurring spend authority."
-    verification: []
-    human_judgment: true
-    rationale: "Repository creation, source/history upload and uncapped recurring hosted billing require the owner's informed decision."
-duration: 72min
+    verification:
+      - kind: manual_procedural
+        ref: "docs/decisions/G5-hosting.md#decision-record — owner approved exact scope on 2026-11-12"
+        status: pass
+    human_judgment: false
+duration: 85min
 completed: 2026-11-12
-status: halted
+status: complete
 ---
 
-# Phase 4 Plan 07: Local CI proposal prepared; G5 awaiting owner decision
+# Phase 4 Plan 07: Local CI proposal prepared; G5 private scope approved
 
 **A pinned, locally checked macOS CI proposal is ready; repository creation, upload and hosted execution remain blocked at G5.**
 
@@ -83,9 +85,9 @@ status: halted
   widening was not rejected, automatic workflow triggers could precede the
   runtime window, and several pin/license refusal cases lacked fixtures. All
   three were fixed and covered by synthetic controls.
-- Confirmed the actual G5 authority check and external-action entrypoint refuse
-  while the decision record is pending; the evidence checker rejects a missing
-  evidence directory.
+- Confirmed that authority and external-action entrypoints refuse without a
+  source commit/tree binding and the separate runtime-window approval; the
+  evidence checker rejects a missing evidence directory.
 
 ## Not executed
 
@@ -95,32 +97,35 @@ required-lane result remains over the 240-second ceiling; no full-lane or
 throughput window is renewed. LLVM and Wasmtime bundled notice inventories
 still need review before hosted installation.
 
-## G5 owner decision still needed
+## Approved scope and external status
 
-The owner said, “I do not see any reason not to; yes, proceed.” This is recorded
-as permission to prepare the local proposal. The exact repository, source/history
-upload and open-ended recurring trigger costs remain unspecified, so G5 stays
-pending. The first uploaded source commit must be bound after local approval and
-rechecked for rights immediately before upload.
+The owner approved private `szTheory/xkq`, upload of tracked source and full
+history, and the recurring trigger exposure: each enabled push, pull-request or
+manual run can cost up to $1.24 in listed macOS compute, without a monthly cap;
+the account billing plan remains unknown. The G5 approval is recorded in
+`docs/decisions/G5-hosting.md`.
 
-Recommended target: private `szTheory/xkq`, Actions disabled during upload and
-until the separately approved one-run window. Each enabled job has a 20-minute
-cap and a maximum currently listed macOS compute cost of $1.24. Push and PR
-events can recur without a monthly cap, and the connected account's billing plan
-is unknown. Do not enable the workflow until the owner accepts that billing
-behavior and the package notices are reviewed.
+The repository endpoint returns 404, and the connected GitHub tools do not
+provide repository creation or full-history push. Project policy requires using
+that connector for GitHub changes, so creation and upload are approved but have
+not happened. Keep Actions disabled until the separate one-run runtime-window
+approval. LLVM and Wasmtime bundled notice inventories must be reviewed before
+tool installation. Bind the exact source commit/tree and rerun the rights-history
+scan against the upload payload immediately before upload.
 
-Plan 07 is halted at its designed blocking-human checkpoint. FND-05/FND-06 and
-Phase 4 remain incomplete.
+FND-05/FND-06 and Phase 4 remain incomplete because no remote workflow has run.
 
 ## Task commit
 
 1. Task 1 — `ee5c5b0` (`ci: prepare local hosted workflow proposal`)
+2. Task 2 — `e495f4c` (`docs: record G5 private CI approval`)
 
 ## Next actor
 
-The owner chooses the exact hosting/upload scope and recurring spend policy, or
-keeps G5 stopped. No external action is authorized while waiting.
+Continue with Plan 04-08's local runtime proposal and controls. The owner does
+not need to act again on the G5 scope. Before Plan 04-10 can create/upload, the
+GitHub connector needs repository-creation and full-history-push capability; no
+hosted run can start before the separate runtime-window approval.
 
 ---
 *Phase: 04-headless-runner-and-installed-artifact-proof*

@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: Headless Runner and Installed-Artifact Proof
-current_plan: 7
+current_plan: 8
 status: executing
-stopped_at: 04-07 blocking-human G5 decision checkpoint
-last_updated: "2026-11-12T16:48:35Z"
+stopped_at: Completed 04-07-PLAN.md
+last_updated: "2026-11-12T17:03:49Z"
 last_activity: 2026-11-12
-last_activity_desc: Plan 04-07 local CI proposal passed bounded local checks and was committed; G5 awaits the owner decision
-state_head: ee5c5b0
+last_activity_desc: Plan 04-07 local CI proposal passed bounded checks; owner approved exact private G5 scope and recurring trigger exposure
+state_head: e495f4c
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 58
-  completed_plans: 54
+  completed_plans: 55
   percent: 43
 ---
 
@@ -29,12 +29,12 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
-Current Plan: 7
+Current Plan: 8
 Total Plans in Phase: 10
-Status: Plan 04-07 Task 1 complete; waiting at the blocking-human G5 hosting decision
-Last activity: 2026-11-12 — Local CI proposal passed preflight, policy, rights and review checks; no hosted activity occurred
+Status: Plan 04-07 complete; continue Plan 04-08 local runtime proposal and controls
+Last activity: 2026-11-12 — Owner approved private G5 proposal and recurring trigger exposure; no hosted activity occurred
 
-Checkpoint: Plan 04-07 halted at G5; see 04-07-SUMMARY.md and answer the hosting/scope/spend question
+Checkpoint: Plan 04-07 complete; see 04-07-SUMMARY.md. Continue 04-08-PLAN.md without consuming any runtime window.
 
 Progress: [████░░░░░░] 43%
 
@@ -171,14 +171,14 @@ Recent decisions affecting current work:
 
 - Phase3 aggregate runtime gate owner-deferred to Phase4 by actual2026-11-11reply. The319.13s/240s measurement remains over; targets,checks,4jobs and full-run retry stop stay unchanged. G4 is confirmed for the exact bounded model; Phase3 final goal verification passed and the phase is complete.
 
-Blocking-human gates (owner). G1, G2 and the Phase 2 SingleStepTests 65816 approval under G3 are resolved; G4 is confirmed for the exact bounded model. G5 onward remain open, and future fixtures still need per-fixture G3 approval; full register in ROADMAP.md:
+Blocking-human gates (owner). G1, G2 and the Phase 2 SingleStepTests 65816 approval under G3 are resolved; G4 is confirmed for the exact bounded model. G5's private-hosting scope is approved, but repository creation/upload awaits connector capability; G6 onward remain open, and future fixtures still need per-fixture G3 approval; full register in ROADMAP.md:
 - G1 toolchain acceptance — RESOLVED 2026-11-09 (accept, via the owner's "follow ur recs"); now moot after G2. Residual: the pinned toolchain stays in git-ignored `.toolchain/` (~546 MiB) until the owner removes it (`rm -rf .toolchain`)
 - [Phase 1] WR-05 open owner decision: `.gitignore` `id_*` hides `id_*`-named files from git, the tree hash and the rights/ledger scans (locked D-26 denylist, pinned in checks/check-rights.sh)
 - [Phase 1] Carry-over: identifier registry (docs/identifiers.tsv) omits `xkq-contract`, `XKQ_*` variables, refusal ids and check tokens; dead Rust residue (IN-01) remains in a few scripts; LANGUAGE-DECISION.md prose in the Judgement paragraph still reads `status=proposed` (its machine keys are confirmed; section (e) is byte-pinned and not editable)
 - G2 implementation language — RESOLVED 2026-11-09: owner confirmed C17 with CMake only (owner_decision=confirm-c17 in LANGUAGE-DECISION.md, status=confirmed); the Rust skeleton is deleted and the dual-core exception is closed.
 - G3 per-fixture approval (SingleStepTests 65816) — RESOLVED 2026-11-10; owner approval is recorded in docs/decisions/G3-ssts65816.md before the fixture entered the repo and fast gate. Future fixtures still require separate approval.
 - G4 first-profile confirmation — RESOLVED 2026-11-11 for the exact bounded diagnostic model; no profile-scoped claim or hardware qualification is active.
-- G5 repository hosting/visibility for CI — Phase 4 exit
+- G5 private `szTheory/xkq` source/history upload and recurring trigger scope approved 2026-11-12; GitHub connector lacks repository creation/full-history push, and hosted execution still needs the separate runtime window.
 - G6 sibling-repo authority, G7 public/private — Phase 5 (scratch proof needs neither)
 - G8 scenario fixture approval — before Phase 6 assets enter repo
 - G9 SPC700 IPL stance — before Phase 7 (or Phase 6 if Phase 5 finds the handshake is needed)
@@ -203,12 +203,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phases 1-3 complete. Phase 4 plans 01-06 are complete. The pinned SDK and bounded executable target proof are recorded in `docs/decisions/phase4-second-target.md`; the installed artifact ran the same original S0 workload natively and under WASI and matched semantic/raw observations. The archived Phase 3 result remains 319.13s over 240s; no full retry, throughput or hosted window is renewed. G5 still blocks repository creation/upload and hosted CI. The confirmed software profile still has no hardware/audio-accuracy claim. Phase 4 and the milestone remain incomplete.
+- Phases 1-3 complete. Phase 4 plans 01-07 are complete. The pinned SDK and bounded executable target proof are recorded in `docs/decisions/phase4-second-target.md`; the installed artifact ran the same original S0 workload natively and under WASI and matched semantic/raw observations. The archived Phase 3 result remains 319.13s over 240s; no full retry, throughput or hosted window is renewed. The owner approved G5, but repository creation/upload await connector capability and hosted execution still needs the separate runtime window. The confirmed software profile still has no hardware/audio-accuracy claim. Phase 4 and the milestone remain incomplete.
 
 ## Session Continuity
 
-Last session: 2026-11-12T16:48:35Z
-Stopped at: 04-07 G5 hosting decision checkpoint
-Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-07-SUMMARY.md
+Last session: 2026-11-12T17:03:49Z
+Stopped at: Completed 04-07-PLAN.md
+Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-08-PLAN.md
 
-Next actor: Owner answers the exact G5 hosting/upload/spend question or keeps hosting stopped. Then the agent resumes `$gsd-autonomous --from 4`; no repository creation/upload or hosted run occurs without exact approval and the separate runtime window. No full required-lane or throughput window is renewed. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-07-SUMMARY.md.
+Next actor: Agent continues `$gsd-autonomous --from 4` at Plan 04-08. G5 scope is approved; repository creation/full-history upload await a GitHub connector with those capabilities. Do not enable Actions or run hosted CI before the separate runtime-window approval. No full required-lane or throughput window is renewed. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-07-SUMMARY.md.
