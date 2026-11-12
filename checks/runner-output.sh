@@ -430,8 +430,16 @@ if [ "$MODE" = --selftest ]; then
   printf '%s\n' "$zero_out" | grep -q '^OUTPUT-TEST zero-length audio append accepted bytes=0 samples=0 data=NULL$' || \
     fail 'zero-length audio append probe did not report the empty-chunk case'
   is_complete_output "$ZERO_OUT" || fail 'zero-length audio probe did not produce a complete twin'
-  for file in progress.tsv video.raw audio.s16le streams.tsv run.manifest; do
+  for file in progress.tsv video.raw audio.s16le streams.tsv; do
     cmp -s "$OUT/$file" "$ZERO_OUT/$file" || fail "zero-length audio probe changed published $file"
+  done
+  [ "$(head -n 1 "$OUT/run.manifest")" = xkq-run-manifest-v1 ] || fail 'installed run lost its package-bound manifest format'
+  [ "$(head -n 1 "$ZERO_OUT/run.manifest")" = xkq-unbound-run-manifest-v1 ] || \
+    fail 'source-consumer run did not use its distinct unbound manifest format'
+  for key in progress video audio; do
+    [ "$(manifest_value "$OUT/run.manifest" "replay_digest.$key")" = \
+      "$(manifest_value "$ZERO_OUT/run.manifest" "replay_digest.$key")" ] || \
+      fail "zero-length audio probe changed replay_digest.$key"
   done
 
   INTERRUPT_OUT="$RUN_BASE/interrupted-output"
