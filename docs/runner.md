@@ -72,6 +72,21 @@ accuracy or game compatibility.
 
 ## Ownership and failures
 
+The installed C header is the caller contract for machine ownership. Content passed to
+`xkq_load` is copied into machine-owned storage on success, so the caller may release or
+change its source bytes; a refused or allocation-failed load leaves the current machine
+session intact. Callers retain ownership of progress, descriptor and stream buffers supplied
+to read/advance operations. A size query uses a null buffer with zero capacity; a null buffer
+with positive capacity is invalid, and an undersized copy reports the required byte count
+without changing the descriptor or caller buffer. A successful copy writes only the reported
+bytes. Destroy releases the machine and its copied content through the allocator supplied at
+creation.
+
+The moved-package consumer runs these rules against the installed header for S0, including
+report/progress/video/audio boundaries, zero-sample null audio, pre-load lifecycle status,
+allocation failures and refused reloads compared with a fresh peer. S0 audio remains a counted
+silence model; these contracts say nothing about waveform generation.
+
 The runner exclusively creates the requested output directory with restrictive
 permissions. It refuses an existing directory or symlink destination and leaves
 caller-owned files unchanged. Two processes targeting the same path cannot both

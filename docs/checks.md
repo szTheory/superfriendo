@@ -102,6 +102,15 @@ its own isolated prerequisites when run alone; reuse is limited to a matching
 current check-run receipt and producer rows. Its copy/original-prefix control
 reuses that exact package and does not build a second one.
 
+`/bin/bash checks/consumer-ctest.sh` reconfigures the separate consumer with the current
+generated L0 and S0 content, then compares every registered CTest name (including duplicates)
+with `checks/tests.expected` before running it. The inventory includes installed-header S0
+report, lifecycle, progress, video and audio boundary cases, plus create/load allocation-failure
+cases. The wrapper also proves that an applied active-session change is rejected by the peer
+comparison and that a real CTest return-77 skip is recognized; the clean suite itself must have
+no skipped, not-run or disabled case. These tests describe the existing counted-silence S0
+contract and do not qualify an audio waveform.
+
 ## Exit codes
 
 | Code | Meaning |

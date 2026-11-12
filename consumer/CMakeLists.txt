@@ -46,6 +46,8 @@ enable_testing()
 set(XKQ_CONTENT "" CACHE FILEPATH "Generated diag-l0 content used by the recording tests")
 set(XKQ_GOOD_RECORDING "${CMAKE_SOURCE_DIR}/../fixtures/l0/good.xkqr" CACHE FILEPATH
   "The good input recording the bad recordings are mutated from")
+set(XKQ_S0_CONTENT "" CACHE FILEPATH "Generated S0 PASS image used by installed-header contract tests")
+set(XKQ_S0_OTHER_CONTENT "" CACHE FILEPATH "Generated distinct S0 FAIL image used by installed-header contract tests")
 if(XKQ_CONTENT)
   execute_process(
     COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/bad-recordings.sh ${CMAKE_BINARY_DIR}/bad ${XKQ_GOOD_RECORDING}
@@ -107,6 +109,28 @@ if(XKQ_CONTENT)
     add_test(NAME contract_${c} COMMAND xkq-contract case ${c} --content ${XKQ_CONTENT})
     list(APPEND XKQ_TEST_NAMES contract_${c})
   endforeach()
+
+  if(XKQ_S0_CONTENT OR XKQ_S0_OTHER_CONTENT)
+    if(NOT XKQ_S0_CONTENT OR NOT XKQ_S0_OTHER_CONTENT)
+      message(FATAL_ERROR "XKQ_S0_CONTENT and XKQ_S0_OTHER_CONTENT must be supplied together")
+    endif()
+    if(NOT EXISTS "${XKQ_S0_CONTENT}" OR NOT EXISTS "${XKQ_S0_OTHER_CONTENT}")
+      message(FATAL_ERROR "S0 contract content paths must exist")
+    endif()
+    # Installed-header S0 lifecycle and copy-out coverage. These exercise only the public facade;
+    # intentional state-change and skip controls are run by checks/consumer-ctest.sh itself.
+    foreach(c report-before-load report-size-query report-null-capacity report-undersized report-idempotent
+              unloaded-lifecycle advance-null-output video-copy-boundaries audio-copy-boundaries
+              audio-zero-length-null refusal-truncated allocation-create)
+      add_test(NAME contract_s0_${c}
+        COMMAND xkq-contract s0-case ${c} --content ${XKQ_S0_CONTENT})
+      list(APPEND XKQ_TEST_NAMES contract_s0_${c})
+    endforeach()
+    add_test(NAME contract_s0_allocation-load
+      COMMAND xkq-contract s0-case allocation-load --content ${XKQ_S0_CONTENT}
+              --other-content ${XKQ_S0_OTHER_CONTENT})
+    list(APPEND XKQ_TEST_NAMES contract_s0_allocation-load)
+  endif()
   set_tests_properties(${XKQ_TEST_NAMES} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
 endif()
 

@@ -146,7 +146,10 @@ New CLI/modes/functions/fields, with producers:
 | Run fields package_hash/artifact hashes/fixture_id/ledger_hash/content_hash/recording_hash/expectation_hash/profile_hash/time_unit/seed/semantic_verdict/output sizes+hashes/streams hash/replay digests | 02 Task2 | Rehash actual bytes; no conflated format/profile/content concept |
 | package-manifest.sh --selftest | 02 Task1 | Real moved payload validation plus tamper/shape controls |
 | installed-runner.sh --selftest | 03 Task1 | Real move/independent ASan+UBSan proof; explicit current CHECK_OUT |
-| S0 copy-out/refusal case names and exact CTest inventory | 03 Task2 | Installed API buffers/ownership/lifecycle cases, not core debug exports |
+| XKQ_S0_CONTENT / XKQ_S0_OTHER_CONTENT | 03 Task2 | Current generated S0 PASS/FAIL fixtures supplied to the separate installed-header consumer |
+| s0-case unloaded-lifecycle / advance-null-output / video-copy-boundaries / audio-copy-boundaries / audio-zero-length-null | 03 Task2 | Installed-header lifecycle and copy-out contract checks; no public facade additions |
+| consumer-ctest.sh positive state-change and return-77 skip controls | 03 Task2 | Actual peer divergence and CTest skip must both be detected by existing checker seams |
+| S0 copy-out/refusal case names and exact CTest inventory | 03 Task2 | Installed API buffers/ownership/lifecycle/allocation cases, not core debug exports |
 | xkq-audio-observer target; audio-observer.sh --selftest / --control / --scope-record-check | 04 Tasks1–2 | Original signal oracle; actual reply validation separate |
 | XKQ_WASI_SDK and cmake/wasm32-wasip1.cmake | 05 Task1 | Explicit pinned SDK only, no configure run probe |
 | wasm-toolchain.sh --preflight / --plan-check / --approval-check / --selftest-plan / --install-approved | 05 Tasks1–3 | No acquisition before exact authority; checksum/path/license/disk guards |
