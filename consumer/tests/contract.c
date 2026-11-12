@@ -1161,6 +1161,217 @@ static void s0_case_report_idempotent(const uint8_t *good, uint32_t size) {
   s0_finish(&m, &h);
 }
 
+static void s0_case_unloaded_lifecycle(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  xkq_progress progress;
+  xkq_video_desc video;
+  xkq_audio_desc audio;
+  uint32_t needed = 0xDEADBEEFu;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_machine(&h);
+  SENT(progress);
+  if (xkq_advance(m, 1u, &progress) != XKQ_BAD_STATE || !UNTOUCHED(progress)) {
+    fail_exit("s0.assertions", "advance before S0 load changed progress or returned the wrong status");
+  }
+  SENT(video);
+  needed = 0xDEADBEEFu;
+  if (xkq_read_video(m, &video, NULL, 0u, &needed) != XKQ_BAD_STATE || !UNTOUCHED(video) ||
+      needed != 0xDEADBEEFu) {
+    fail_exit("s0.assertions", "video read before S0 load changed outputs or returned the wrong status");
+  }
+  SENT(audio);
+  needed = 0xDEADBEEFu;
+  if (xkq_read_audio(m, &audio, NULL, 0u, &needed) != XKQ_BAD_STATE || !UNTOUCHED(audio) ||
+      needed != 0xDEADBEEFu) {
+    fail_exit("s0.assertions", "audio read before S0 load changed outputs or returned the wrong status");
+  }
+  if (xkq_load(m, good, size, SEED, NULL) != XKQ_OK || xkq_advance(m, 1u, &progress) != XKQ_OK ||
+      progress.ticks == 0u) {
+    fail_exit("s0.assertions", "S0 load/advance after pre-load refusals did not work");
+  }
+  SENT(video);
+  needed = 0xDEADBEEFu;
+  if (xkq_read_video(m, &video, NULL, 0u, &needed) != XKQ_BAD_STATE || !UNTOUCHED(video) ||
+      needed != 0xDEADBEEFu) {
+    fail_exit("s0.assertions", "S0 video became readable before the first completed frame");
+  }
+  s0_finish(&m, &h);
+}
+
+static void s0_case_advance_null_output(const uint8_t *good, uint32_t size) {
+  hook ha;
+  hook hb;
+  hook before;
+  xkq_machine *a;
+  xkq_machine *b;
+  hook_init(&ha, HOOK_COUNTING);
+  hook_init(&hb, HOOK_COUNTING);
+  a = new_s0_loaded(&ha, good, size);
+  b = new_s0_loaded(&hb, good, size);
+  s0_queue_test_pad(a);
+  s0_queue_test_pad(b);
+  s0_advance_twins(a, b, 10000u, "before null progress output");
+  before = ha;
+  if (xkq_advance(a, 1u, NULL) != XKQ_INVALID_ARGUMENT || !hook_same(&before, &ha)) {
+    fail_exit("s0.assertions", "null S0 progress output was not refused without allocator changes");
+  }
+  s0_advance_twins(a, b, 1u, "after null progress output");
+  s0_advance_twins(a, b, 90000u, "continued after null progress output");
+  s0_finish(&a, &ha);
+  s0_finish(&b, &hb);
+}
+
+static void s0_case_video_copy_boundaries(const uint8_t *good, uint32_t size) {
+  hook h;
+  hook before_reads;
+  xkq_machine *m;
+  xkq_progress progress;
+  xkq_video_desc queried;
+  xkq_video_desc desc;
+  uint32_t needed = 0xDEADBEEFu;
+  uint32_t copied = 0xDEADBEEFu;
+  uint8_t *video;
+  uint8_t *repeat;
+  xkq_status st;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_loaded(&h, good, size);
+  if (xkq_advance(m, 100000u, &progress) != XKQ_OK || progress.frames == 0u) {
+    fail_exit("s0.assertions", "S0 did not complete a frame for video copy-out checks");
+  }
+  SENT(queried);
+  if (xkq_read_video(m, &queried, NULL, 0u, &needed) != XKQ_OK || needed == 0u ||
+      queried.width == 0u || queried.height == 0u || queried.stride != queried.width * 2u ||
+      queried.format != XKQ_VIDEO_FORMAT_15BIT_LE || queried.field != XKQ_VIDEO_FIELD_NONINTERLACED ||
+      queried.region != XKQ_VIDEO_REGION_NTSC || needed != queried.stride * queried.height ||
+      needed > 1024u * 1024u) {
+    fail_exit("s0.view-state", "S0 video size query returned an invalid public descriptor or size");
+  }
+  video = (uint8_t *)malloc(needed);
+  repeat = (uint8_t *)malloc(needed);
+  if (video == NULL || repeat == NULL) fail_exit("s0.assertions", "video test buffers could not be allocated");
+  memset(video, SENTINEL_BYTE, needed);
+  memset(repeat, SENTINEL_BYTE, needed);
+  before_reads = h;
+  SENT(desc);
+  needed = 0xDEADBEEFu;
+  st = xkq_read_video(m, &desc, NULL, 1u, &needed);
+  if (st != XKQ_INVALID_ARGUMENT || !UNTOUCHED(desc) || needed != 0xDEADBEEFu) {
+    fail_exit("s0.view-state", "null S0 video buffer with capacity changed a sentinel or returned the wrong status");
+  }
+  SENT(desc);
+  needed = 0xDEADBEEFu;
+  st = xkq_read_video(m, &desc, video, queried.stride * queried.height - 1u, &needed);
+  if (st != XKQ_BUFFER_TOO_SMALL || needed != queried.stride * queried.height || !UNTOUCHED(desc) ||
+      !is_filled(video, queried.stride * queried.height, SENTINEL_BYTE)) {
+    fail_exit("s0.view-state", "undersized S0 video copy changed its descriptor or buffer sentinel");
+  }
+  copied = 0xDEADBEEFu;
+  if (xkq_read_video(m, &desc, video, needed, &copied) != XKQ_OK || copied != needed ||
+      !s0_video_desc_equal(&queried, &desc)) {
+    fail_exit("s0.view-state", "exact S0 video copy did not return its queried descriptor and size");
+  }
+  if (xkq_read_video(m, &desc, repeat, copied, &needed) != XKQ_OK || needed != copied ||
+      !s0_video_desc_equal(&queried, &desc) || memcmp(video, repeat, copied) != 0) {
+    fail_exit("s0.view-state", "repeated S0 video copies changed descriptor or raw bytes");
+  }
+  if (!hook_same(&before_reads, &h)) fail_exit("s0.assertions", "S0 video copy-out called the machine allocator");
+  free(video);
+  free(repeat);
+  s0_finish(&m, &h);
+}
+
+static void s0_case_audio_copy_boundaries(const uint8_t *good, uint32_t size) {
+  hook h;
+  hook before_reads;
+  xkq_machine *m;
+  xkq_progress progress;
+  xkq_audio_desc queried;
+  xkq_audio_desc desc;
+  uint8_t audio[8192];
+  uint8_t repeat[8192];
+  uint32_t needed = 0xDEADBEEFu;
+  uint32_t copied = 0xDEADBEEFu;
+  uint64_t samples;
+  uint64_t start;
+  uint32_t i;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_loaded(&h, good, size);
+  if (xkq_advance(m, 100000u, &progress) != XKQ_OK) fail_exit("s0.assertions", "S0 advance failed for audio copy-out checks");
+  samples = s0_audio_reference_total(progress.ticks);
+  start = s0_audio_reference_total(progress.ticks - progress.time_consumed);
+  SENT(queried);
+  if (xkq_read_audio(m, &queried, NULL, 0u, &needed) != XKQ_OK || samples < start || samples == start ||
+      needed != (samples - start) * 4u || queried.samples != samples - start ||
+      queried.rate != XKQ_S0_AUDIO_RATE_HZ || queried.channels != 2u ||
+      queried.format != XKQ_AUDIO_FORMAT_S16LE_STEREO || queried.time_consumed != progress.time_consumed ||
+      needed > sizeof audio) {
+    fail_exit("s0.audio-count", "S0 audio size query did not match the independent silent-count interval");
+  }
+  memset(audio, SENTINEL_BYTE, sizeof audio);
+  memset(repeat, SENTINEL_BYTE, sizeof repeat);
+  before_reads = h;
+  SENT(desc);
+  needed = 0xDEADBEEFu;
+  if (xkq_read_audio(m, &desc, NULL, 1u, &needed) != XKQ_INVALID_ARGUMENT || !UNTOUCHED(desc) ||
+      needed != 0xDEADBEEFu) {
+    fail_exit("s0.audio-count", "null S0 audio buffer with capacity changed a sentinel or returned the wrong status");
+  }
+  SENT(desc);
+  needed = 0xDEADBEEFu;
+  if (xkq_read_audio(m, &desc, audio, queried.samples * 4u - 1u, &needed) != XKQ_BUFFER_TOO_SMALL ||
+      needed != queried.samples * 4u || !UNTOUCHED(desc) || !is_filled(audio, needed, SENTINEL_BYTE)) {
+    fail_exit("s0.audio-count", "undersized S0 audio copy changed its descriptor or buffer sentinel");
+  }
+  copied = 0xDEADBEEFu;
+  if (xkq_read_audio(m, &desc, audio, needed, &copied) != XKQ_OK || copied != needed ||
+      desc.rate != queried.rate || desc.channels != queried.channels || desc.format != queried.format ||
+      desc.samples != queried.samples || desc.time_consumed != queried.time_consumed) {
+    fail_exit("s0.audio-count", "exact S0 audio copy did not return its queried descriptor and size");
+  }
+  if (xkq_read_audio(m, &desc, repeat, copied, &needed) != XKQ_OK || needed != copied ||
+      memcmp(audio, repeat, copied) != 0) {
+    fail_exit("s0.audio-count", "repeated S0 audio copies changed raw bytes");
+  }
+  for (i = 0u; i < copied; i++) if (audio[i] != 0u) fail_exit("s0.audio-nonsilent", "counted-silent S0 byte was nonzero");
+  if (!hook_same(&before_reads, &h)) fail_exit("s0.assertions", "S0 audio copy-out called the machine allocator");
+  s0_finish(&m, &h);
+}
+
+static void s0_case_audio_zero_length_null(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  xkq_progress progress;
+  xkq_audio_desc desc;
+  uint32_t needed = 0xDEADBEEFu;
+  uint8_t byte = SENTINEL_BYTE;
+  uint64_t samples;
+  uint64_t start;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_loaded(&h, good, size);
+  if (xkq_advance(m, 1u, &progress) != XKQ_OK) fail_exit("s0.assertions", "S0 one-clock advance failed");
+  samples = s0_audio_reference_total(progress.ticks);
+  start = s0_audio_reference_total(progress.ticks - progress.time_consumed);
+  SENT(desc);
+  if (samples != start || xkq_read_audio(m, &desc, NULL, 0u, &needed) != XKQ_OK || needed != 0u ||
+      desc.samples != 0u || desc.rate != XKQ_S0_AUDIO_RATE_HZ || desc.channels != 2u ||
+      desc.format != XKQ_AUDIO_FORMAT_S16LE_STEREO) {
+    fail_exit("s0.audio-count", "zero-sample S0 NULL size query was not a valid empty chunk");
+  }
+  SENT(desc);
+  needed = 0xDEADBEEFu;
+  if (xkq_read_audio(m, &desc, NULL, 1u, &needed) != XKQ_INVALID_ARGUMENT || !UNTOUCHED(desc) ||
+      needed != 0xDEADBEEFu) {
+    fail_exit("s0.audio-count", "zero-sample S0 NULL buffer with positive capacity changed outputs");
+  }
+  needed = 0xDEADBEEFu;
+  if (xkq_read_audio(m, &desc, &byte, 0u, &needed) != XKQ_OK || needed != 0u || desc.samples != 0u ||
+      byte != SENTINEL_BYTE) {
+    fail_exit("s0.audio-count", "zero-byte S0 exact copy failed or changed the caller's sentinel byte");
+  }
+  s0_finish(&m, &h);
+}
+
 static void s0_case_refusal(const uint8_t *good, uint32_t good_size, const uint8_t *bad, uint32_t bad_size,
                             const char *expected_id, const char *name) {
   hook ha;
@@ -1445,6 +1656,11 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
   else if (strcmp(name, "report-null-capacity") == 0) s0_case_report_null_capacity(good, good_size);
   else if (strcmp(name, "report-undersized") == 0) s0_case_report_undersized(good, good_size);
   else if (strcmp(name, "report-idempotent") == 0) s0_case_report_idempotent(good, good_size);
+  else if (strcmp(name, "unloaded-lifecycle") == 0) s0_case_unloaded_lifecycle(good, good_size);
+  else if (strcmp(name, "advance-null-output") == 0) s0_case_advance_null_output(good, good_size);
+  else if (strcmp(name, "video-copy-boundaries") == 0) s0_case_video_copy_boundaries(good, good_size);
+  else if (strcmp(name, "audio-copy-boundaries") == 0) s0_case_audio_copy_boundaries(good, good_size);
+  else if (strcmp(name, "audio-zero-length-null") == 0) s0_case_audio_zero_length_null(good, good_size);
   else if (strcmp(name, "copy-immutability") == 0) s0_case_copy_immutability(good, good_size);
   else if (strcmp(name, "allocation-create") == 0) s0_case_allocation_create(good, good_size, 0);
   else if (strcmp(name, "allocation-create-skipped-control") == 0) s0_case_allocation_create(good, good_size, 1);
@@ -1479,8 +1695,8 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
     s0_case_refusal(good, good_size, other, other_size, "snes.size-not-power-of-two", name);
   else if (strcmp(name, "refusal-region-ambiguous") == 0 && other != NULL)
     s0_case_refusal(good, good_size, other, other_size, "snes.region-ambiguous", name);
-  else if (strcmp(name, "refusal-truncated") == 0 && other != NULL)
-    s0_case_refusal(good, good_size, other, other_size, "snes.size-too-small", name);
+  else if (strcmp(name, "refusal-truncated") == 0)
+    s0_case_refusal(good, good_size, good, good_size - 1u, "snes.size-too-small", name);
   else if (strcmp(name, "refusal-unsupported-chip") == 0 && other != NULL)
     s0_case_refusal(good, good_size, other, other_size, "snes.cartridge-unsupported", name);
   else if (strcmp(name, "refusal-sram") == 0 && other != NULL)
