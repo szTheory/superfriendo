@@ -20,6 +20,9 @@ RECORDING="$PACKAGE_ROOT/fixtures/s0/frame-red.xkqr"
 EXPECTATION="$PACKAGE_ROOT/fixtures/s0/frame-red.expect"
 PROFILE="$PREFIX/share/xkq/profiles/s0-ntsc-lorom.profile"
 RUNTIME_LOCK="$EVIDENCE/.runtime-lock"
+WINDOW_APPROVAL_SOURCE=
+WINDOW_APPROVAL_SNAPSHOT=
+WINDOW_APPROVAL_HASH=
 
 usage() {
   echo 'usage: phase4-runtime.sh --plan|--plan-check|--approval-check|--run-required|--run-throughput' >&2
@@ -148,26 +151,112 @@ window_consumed() {
   [ -f "$CONSUMED" ] && awk -F '\t' -v wanted="$window" '$1 == wanted { found=1 } END { exit !found }' "$CONSUMED"
 }
 
-consume_window() {
-  local window=$1 detail=$2 approval_hash
-  mkdir -p "$EVIDENCE" || return 1
-  mkdir "$RUNTIME_LOCK" 2>/dev/null || { echo 'REFUSED: runtime.concurrent-or-locked'; return 1; }
+release_runtime_lock() {
+  [ -z "$WINDOW_APPROVAL_SNAPSHOT" ] || rm -f "$WINDOW_APPROVAL_SNAPSHOT"
+  [ -z "$WINDOW_APPROVAL_SOURCE" ] || APPROVAL=$WINDOW_APPROVAL_SOURCE
+  WINDOW_APPROVAL_SOURCE=
+  WINDOW_APPROVAL_SNAPSHOT=
+  WINDOW_APPROVAL_HASH=
+  rmdir "$RUNTIME_LOCK" 2>/dev/null || true
+}
+
+begin_window() {
+  local window=$1 detail=$2 reason rc source_hash snapshot_hash
+  WINDOW_APPROVAL_SOURCE=$APPROVAL
+  mkdir -p "$EVIDENCE" || { WINDOW_APPROVAL_SOURCE=; return 1; }
+  mkdir "$RUNTIME_LOCK" 2>/dev/null || {
+    WINDOW_APPROVAL_SOURCE=
+    echo 'REFUSED: runtime.concurrent-or-locked'
+    return 1
+  }
+  WINDOW_APPROVAL_SNAPSHOT="$RUNTIME_LOCK/approval.tsv"
+  if [ -f "$WINDOW_APPROVAL_SOURCE" ]; then
+    cp "$WINDOW_APPROVAL_SOURCE" "$WINDOW_APPROVAL_SNAPSHOT" || {
+      release_runtime_lock; echo 'REFUSED: runtime.approval-snapshot'; return 1;
+    }
+    WINDOW_APPROVAL_HASH=$(hash_file "$WINDOW_APPROVAL_SNAPSHOT") || {
+      release_runtime_lock; echo 'REFUSED: runtime.approval-snapshot'; return 1;
+    }
+    source_hash=$(hash_file "$WINDOW_APPROVAL_SOURCE") || {
+      release_runtime_lock; echo 'REFUSED: runtime.approval-changed'; return 1;
+    }
+    [ "$source_hash" = "$WINDOW_APPROVAL_HASH" ] || {
+      release_runtime_lock; echo 'REFUSED: runtime.approval-changed'; return 1;
+    }
+  else
+    WINDOW_APPROVAL_HASH=missing
+  fi
+  APPROVAL=$WINDOW_APPROVAL_SNAPSHOT
+  reason=$(approval_allows "$window" 2>&1)
+  rc=$?
+  if [ "$rc" != 0 ]; then
+    release_runtime_lock
+    echo "$reason"
+    return 1
+  fi
+  source_hash=$(hash_file "$WINDOW_APPROVAL_SOURCE") || {
+    release_runtime_lock; echo 'REFUSED: runtime.approval-changed'; return 1;
+  }
+  snapshot_hash=$(hash_file "$WINDOW_APPROVAL_SNAPSHOT") || {
+    release_runtime_lock; echo 'REFUSED: runtime.approval-snapshot-changed'; return 1;
+  }
+  [ "$source_hash" = "$WINDOW_APPROVAL_HASH" ] &&
+    [ "$snapshot_hash" = "$WINDOW_APPROVAL_HASH" ] || {
+      release_runtime_lock; echo 'REFUSED: runtime.approval-changed'; return 1;
+    }
   if window_consumed "$window"; then
-    rmdir "$RUNTIME_LOCK" 2>/dev/null || true
+    release_runtime_lock
     echo "REFUSED: runtime.window-consumed $window"
     return 1
   fi
-  [ -f "$CONSUMED" ] || printf 'window\tdetail\tresult\tapproval_sha256\n' > "$CONSUMED" || return 1
-  approval_hash=$(hash_file "$APPROVAL") || return 1
-  printf '%s\t%s\tstarted\t%s\n' "$window" "$detail" "$approval_hash" >> "$CONSUMED" || return 1
-  return 0
+  [ -f "$CONSUMED" ] || printf 'window\tdetail\tresult\tapproval_sha256\n' > "$CONSUMED" || {
+    release_runtime_lock; return 1;
+  }
+  printf '%s\t%s\tstarted\t%s\n' "$window" "$detail" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED" || {
+    release_runtime_lock; return 1;
+  }
+}
+
+window_bindings_current() {
+  local window=$1 reason rc source_hash snapshot_hash
+  [ -n "$WINDOW_APPROVAL_SOURCE" ] && [ -n "$WINDOW_APPROVAL_SNAPSHOT" ] || {
+    echo 'REFUSED: runtime.window-not-active'; return 1;
+  }
+  source_hash=$(hash_file "$WINDOW_APPROVAL_SOURCE") || {
+    echo 'REFUSED: runtime.approval-changed'; return 1;
+  }
+  [ "$source_hash" = "$WINDOW_APPROVAL_HASH" ] || {
+    echo 'REFUSED: runtime.approval-changed'; return 1;
+  }
+  snapshot_hash=$(hash_file "$WINDOW_APPROVAL_SNAPSHOT") || {
+    echo 'REFUSED: runtime.approval-snapshot-changed'; return 1;
+  }
+  [ "$snapshot_hash" = "$WINDOW_APPROVAL_HASH" ] || {
+    echo 'REFUSED: runtime.approval-snapshot-changed'; return 1;
+  }
+  reason=$(approval_allows "$window" 2>&1)
+  rc=$?
+  [ "$rc" = 0 ] || { echo "$reason"; return 1; }
+  source_hash=$(hash_file "$WINDOW_APPROVAL_SOURCE") || {
+    echo 'REFUSED: runtime.approval-changed'; return 1;
+  }
+  snapshot_hash=$(hash_file "$WINDOW_APPROVAL_SNAPSHOT") || {
+    echo 'REFUSED: runtime.approval-snapshot-changed'; return 1;
+  }
+  [ "$source_hash" = "$WINDOW_APPROVAL_HASH" ] || {
+    echo 'REFUSED: runtime.approval-changed'; return 1;
+  }
+  [ "$snapshot_hash" = "$WINDOW_APPROVAL_HASH" ] || {
+    echo 'REFUSED: runtime.approval-snapshot-changed'; return 1;
+  }
 }
 
 finish_window() {
-  local window=$1 detail=$2 result=$3 approval_hash
-  approval_hash=$(hash_file "$APPROVAL") || approval_hash=missing
-  printf '%s\t%s\t%s\t%s\n' "$window" "$detail" "$result" "$approval_hash" >> "$CONSUMED"
-  rmdir "$RUNTIME_LOCK" 2>/dev/null || true
+  local window=$1 detail=$2 result=$3 rc
+  printf '%s\t%s\t%s\t%s\n' "$window" "$detail" "$result" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
+  rc=$?
+  release_runtime_lock
+  return "$rc"
 }
 
 sample_record_ok() {
@@ -460,10 +549,11 @@ SAMPLE_EOF
   EVIDENCE=$saved_evidence
   rm -rf "$temp"
   [ "$sample_rc" != 0 ] || { echo 'FAIL-REASON: runtime.output-digest-mismatch'; return 1; }
+  synthetic_window_control || return $?
   if [ -e "$APPROVAL" ]; then
     echo 'runtime-approval-check: local record present; exact candidate/resource validation remains fail-closed'
   else
-    echo 'runtime-approval-check: missing/stale authority, reused window and mismatched sample identity are refused'
+    echo 'runtime-approval-check: snapshot binding, lock-before-validation, identity drift and consumed-window reuse are refused'
   fi
 }
 
@@ -500,31 +590,161 @@ RUNNER_EOF
   echo 'runtime-argument-control: spaces, apostrophes and shell metacharacters remain argv data'
 }
 
+synthetic_window_cleanup() {
+  release_runtime_lock
+  rm -rf "$temp"
+  APPROVAL=$saved_approval
+  EVIDENCE=$saved_evidence
+  CONSUMED=$saved_consumed
+  RUNTIME_LOCK=$saved_lock
+  WINDOW_APPROVAL_SOURCE=$saved_window_source
+  WINDOW_APPROVAL_SNAPSHOT=$saved_window_snapshot
+  WINDOW_APPROVAL_HASH=$saved_window_hash
+}
+
+synthetic_window_control() {
+  local temp saved_approval saved_evidence saved_consumed saved_lock
+  local saved_window_source saved_window_snapshot saved_window_hash reason rc expected_hash
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-window.XXXXXX") || return 2
+  saved_approval=$APPROVAL
+  saved_evidence=$EVIDENCE
+  saved_consumed=$CONSUMED
+  saved_lock=$RUNTIME_LOCK
+  saved_window_source=$WINDOW_APPROVAL_SOURCE
+  saved_window_snapshot=$WINDOW_APPROVAL_SNAPSHOT
+  saved_window_hash=$WINDOW_APPROVAL_HASH
+  EVIDENCE="$temp/evidence"
+  CONSUMED="$EVIDENCE/consumption.tsv"
+  RUNTIME_LOCK="$EVIDENCE/.runtime-lock"
+  APPROVAL="$temp/approval.tsv"
+  mkdir -p "$EVIDENCE" || { synthetic_window_cleanup; return 2; }
+  cat > "$APPROVAL" <<'APPROVAL_EOF'
+format=xkq-runtime-approval-v1
+owner_reply=synthetic-only
+approval_recorded_utc=2000-01-01T00:00:00Z
+required_runs=1
+approve_required=yes
+APPROVAL_EOF
+  cp "$APPROVAL" "$temp/approval-original.tsv" || { synthetic_window_cleanup; return 2; }
+  SYNTHETIC_SOURCE_BINDING=current
+  SYNTHETIC_ARTIFACT_BINDING=current
+  source_binding_ok() {
+    [ -d "$RUNTIME_LOCK" ] && [ "$APPROVAL" = "$WINDOW_APPROVAL_SNAPSHOT" ] &&
+      [ "$SYNTHETIC_SOURCE_BINDING" = current ]
+  }
+  artifact_binding_ok() { [ "$SYNTHETIC_ARTIFACT_BINDING" = current ]; }
+  host_binding_ok() { return 0; }
+  expected_hash=$(hash_file "$APPROVAL") || { synthetic_window_cleanup; return 2; }
+
+  APPROVAL="$temp/missing.tsv"
+  begin_window required synthetic-missing > "$temp/missing-result.txt" 2>&1
+  rc=$?
+  reason=$(cat "$temp/missing-result.txt")
+  [ "$rc" != 0 ] && [ "$reason" = 'REFUSED: runtime.approval-missing' ] &&
+    [ ! -e "$RUNTIME_LOCK" ] || {
+      synthetic_window_cleanup; echo 'FAIL-REASON: runtime.control-lock-before-missing-validation'; return 1;
+    }
+  APPROVAL="$temp/approval.tsv"
+  begin_window required synthetic-start > "$temp/start-result.txt" 2>&1
+  rc=$?
+  if [ "$rc" != 0 ] || [ ! -d "$RUNTIME_LOCK" ] ||
+     [ "$WINDOW_APPROVAL_HASH" != "$expected_hash" ] ||
+     ! awk -F '\t' -v wanted="$expected_hash" \
+       '$1 == "required" && $2 == "synthetic-start" && $3 == "started" && $4 == wanted { found=1 } END { exit !found }' \
+       "$CONSUMED"; then
+    reason=$(cat "$temp/start-result.txt")
+    synthetic_window_cleanup; echo "FAIL-REASON: runtime.control-snapshot-start $reason"; return 1
+  fi
+  window_bindings_current required > "$temp/current-result.txt" 2>&1
+  rc=$?
+  [ "$rc" = 0 ] || {
+    reason=$(cat "$temp/current-result.txt")
+    synthetic_window_cleanup; echo "FAIL-REASON: runtime.control-current-binding $reason"; return 1;
+  }
+  SYNTHETIC_SOURCE_BINDING=changed
+  window_bindings_current required > "$temp/identity-result.txt" 2>&1
+  rc=$?
+  reason=$(cat "$temp/identity-result.txt")
+  [ "$rc" != 0 ] && [ "$reason" = 'REFUSED: runtime.candidate-binding' ] || {
+    synthetic_window_cleanup; echo 'FAIL-REASON: runtime.control-identity-drift'; return 1;
+  }
+  SYNTHETIC_SOURCE_BINDING=current
+  SYNTHETIC_ARTIFACT_BINDING=changed
+  window_bindings_current required > "$temp/artifact-result.txt" 2>&1
+  rc=$?
+  reason=$(cat "$temp/artifact-result.txt")
+  [ "$rc" != 0 ] && [ "$reason" = 'REFUSED: runtime.artifact-binding' ] || {
+    synthetic_window_cleanup; echo 'FAIL-REASON: runtime.control-artifact-drift'; return 1;
+  }
+  SYNTHETIC_ARTIFACT_BINDING=current
+  printf 'changed=yes\n' >> "$WINDOW_APPROVAL_SOURCE"
+  window_bindings_current required > "$temp/approval-change-result.txt" 2>&1
+  rc=$?
+  reason=$(cat "$temp/approval-change-result.txt")
+  [ "$rc" != 0 ] && [ "$reason" = 'REFUSED: runtime.approval-changed' ] || {
+    synthetic_window_cleanup; echo "FAIL-REASON: runtime.control-approval-drift: $reason"; return 1;
+  }
+  cp "$temp/approval-original.tsv" "$WINDOW_APPROVAL_SOURCE" || { synthetic_window_cleanup; return 2; }
+  printf 'changed=yes\n' >> "$WINDOW_APPROVAL_SNAPSHOT"
+  window_bindings_current required > "$temp/snapshot-change-result.txt" 2>&1
+  rc=$?
+  reason=$(cat "$temp/snapshot-change-result.txt")
+  [ "$rc" != 0 ] && [ "$reason" = 'REFUSED: runtime.approval-snapshot-changed' ] || {
+    synthetic_window_cleanup; echo 'FAIL-REASON: runtime.control-snapshot-drift'; return 1;
+  }
+  SYNTHETIC_SOURCE_BINDING=changed
+  finish_window required synthetic identity-changed
+  if ! awk -F '\t' -v wanted="$expected_hash" \
+    'NR > 1 { n++; if ($4 != wanted) mismatch=1 } END { exit !(n == 2 && mismatch != 1) }' "$CONSUMED"; then
+    synthetic_window_cleanup; echo 'FAIL-REASON: runtime.control-approved-hash-receipt'; return 1
+  fi
+  SYNTHETIC_SOURCE_BINDING=current
+  begin_window required synthetic-reuse > "$temp/reuse-result.txt" 2>&1
+  rc=$?
+  reason=$(cat "$temp/reuse-result.txt")
+  [ "$rc" != 0 ] && [ "$reason" = 'REFUSED: runtime.window-consumed required' ] &&
+    [ ! -e "$RUNTIME_LOCK" ] || {
+      synthetic_window_cleanup; echo 'FAIL-REASON: runtime.control-consumed-window-reuse'; return 1;
+    }
+  synthetic_window_cleanup
+  echo 'runtime-window-control: lock, exact approval snapshot, source/artifact identity and single-use receipt pass'
+}
+
 run_required() {
-  local run_id out uptime_file log rc budget_rc
-  approval_allows required || return 2
-  mkdir -p "$EVIDENCE" || return 2
-  consume_window required 1/1 || return 2
+  local out uptime_file rc budget_rc identity_rc reason
+  begin_window required 1/1 || return 2
   out="$EVIDENCE/required.log"
   uptime_file="$EVIDENCE/uptime.before"
   uptime > "$uptime_file" 2>&1 || { finish_window required 1/1 setup-failed; return 2; }
+  reason=$(window_bindings_current required 2>&1)
+  rc=$?
+  [ "$rc" = 0 ] || {
+    finish_window required 1/1 pre-execution-refused
+    echo "$reason"
+    return 2
+  }
   CMAKE_BUILD_PARALLEL_LEVEL=4 /usr/bin/time -p /bin/bash scripts/check.sh --lane required --require-clean > "$out" 2>&1
   rc=$?
   cat "$out"
   /bin/bash scripts/lane-budget.sh --plan 03-14 --from-log "$out" --uptime-from "$uptime_file"
   budget_rc=$?
-  finish_window required 1/1 "exit=$rc,budget_exit=$budget_rc"
-  [ "$rc" = 0 ] && [ "$budget_rc" = 0 ]
+  reason=$(window_bindings_current required 2>&1)
+  identity_rc=$?
+  if [ "$identity_rc" != 0 ]; then echo "FAIL-REASON: runtime.identity-changed-after-run: $reason"; fi
+  finish_window required 1/1 "exit=$rc,budget_exit=$budget_rc,identity_exit=$identity_rc"
+  [ "$rc" = 0 ] && [ "$budget_rc" = 0 ] && [ "$identity_rc" = 0 ]
 }
 
 run_throughput() {
-  local sample runner runner_cmd log sample_rc timeout_rc start total allowance remaining
-  approval_allows throughput || return 2
+  local sample runner runner_cmd log sample_rc timeout_rc start total allowance remaining reason identity_rc
+  begin_window throughput 3-samples || return 2
   for path in "$CONTENT" "$RECORDING" "$EXPECTATION" "$PROFILE" "$MANIFEST" "$PREFIX/bin/xkq-run"; do
-    [ -f "$path" ] || { echo "ENV: throughput input missing: $path" >&2; return 2; }
+    [ -f "$path" ] || {
+      finish_window throughput 0/3 setup-failed
+      echo "ENV: throughput input missing: $path" >&2
+      return 2
+    }
   done
-  mkdir -p "$EVIDENCE" || return 2
-  consume_window throughput 3-samples || return 2
   sample=1
   total=0
   runner="$PREFIX/bin/xkq-run"
@@ -541,8 +761,12 @@ run_throughput() {
       echo "host_model=$(host_model)"
       echo "host_cpu_count=$(host_cpus)"
       uptime 2>&1
-    } > "$EVIDENCE/host-throughput-$sample.txt" || return 2
-    printf 'throughput\t%s/3\tstarted\t%s\n' "$sample" "$(hash_file "$APPROVAL")" >> "$CONSUMED" || return 2
+    } > "$EVIDENCE/host-throughput-$sample.txt" || {
+      finish_window throughput "$sample/3" setup-failed; return 2;
+    }
+    printf 'throughput\t%s/3\tstarted\t%s\n' "$sample" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED" || {
+      finish_window throughput "$sample/3" receipt-failed; return 2;
+    }
     start=$SECONDS
     . "$ROOT/scripts/lib/run-row.sh"
     MARK="$EVIDENCE/timeout-mark"
@@ -550,25 +774,49 @@ run_throughput() {
     allowance=60
     [ "$remaining" -ge "$allowance" ] || allowance=$remaining
     [ "$allowance" -gt 0 ] || { finish_window throughput "$sample/3" total-timeout; return 1; }
+    reason=$(window_bindings_current throughput 2>&1)
+    identity_rc=$?
+    [ "$identity_rc" = 0 ] || {
+      printf 'throughput\t%s/3\tfailed-pre-execution\t%s\n' "$sample" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
+      finish_window throughput "$sample/3" pre-execution-refused
+      echo "$reason"
+      return 1
+    }
     run_row "$allowance" "$log" "$runner_cmd"
     sample_rc=$RC
     timeout_rc=$TIMEDOUT
     total=$((total + SECONDS - start))
+    reason=$(window_bindings_current throughput 2>&1)
+    identity_rc=$?
+    [ "$identity_rc" = 0 ] || {
+      printf 'throughput\t%s/3\tfailed-identity\t%s\n' "$sample" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
+      finish_window throughput "$sample/3" identity-changed
+      echo "FAIL-REASON: runtime.identity-changed-after-sample: $reason"
+      return 1
+    }
     cat "$log"
     if [ "$sample_rc" != 0 ] || [ "$timeout_rc" != 0 ]; then
       printf 'throughput\t%s/3\tfailed-exit=%s-timeout=%s\t%s\n' \
-        "$sample" "$sample_rc" "$timeout_rc" "$(hash_file "$APPROVAL")" >> "$CONSUMED"
+        "$sample" "$sample_rc" "$timeout_rc" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
       finish_window throughput "$sample/3" "failed-exit=$sample_rc-timeout=$timeout_rc"
       echo 'STOP: throughput window consumed; no retries or remaining samples after a failed sample'
       return 1
     fi
     sample_record_ok "$log" || {
-      printf 'throughput\t%s/3\tfailed-record\t%s\n' "$sample" "$(hash_file "$APPROVAL")" >> "$CONSUMED"
+      printf 'throughput\t%s/3\tfailed-record\t%s\n' "$sample" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
       finish_window throughput "$sample/3" failed-record
       echo 'FAIL-REASON: runtime.throughput-record'
       return 1
     }
-    printf 'throughput\t%s/3\tpass\t%s\n' "$sample" "$(hash_file "$APPROVAL")" >> "$CONSUMED"
+    reason=$(window_bindings_current throughput 2>&1)
+    identity_rc=$?
+    [ "$identity_rc" = 0 ] || {
+      printf 'throughput\t%s/3\tfailed-identity\t%s\n' "$sample" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
+      finish_window throughput "$sample/3" identity-changed
+      echo "FAIL-REASON: runtime.identity-changed-after-sample: $reason"
+      return 1
+    }
+    printf 'throughput\t%s/3\tpass\t%s\n' "$sample" "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
     sample=$((sample + 1))
     [ "$total" -le 180 ] || {
       finish_window throughput "$sample/3" total-timeout
@@ -576,6 +824,14 @@ run_throughput() {
       return 1
     }
   done
+  reason=$(window_bindings_current throughput 2>&1)
+  identity_rc=$?
+  [ "$identity_rc" = 0 ] || {
+    printf 'throughput\t3/3\tfailed-identity\t%s\n' "$WINDOW_APPROVAL_HASH" >> "$CONSUMED"
+    finish_window throughput 3/3 identity-changed
+    echo "FAIL-REASON: runtime.identity-changed-after-window: $reason"
+    return 1
+  }
   finish_window throughput 3/3 complete
   printf 'throughput-summary samples=3 elapsed_wrapper_seconds=%s\n' "$total"
 }
