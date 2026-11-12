@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: S0 Vertical Slice
 current_plan: 15
-status: awaiting_user
-stopped_at: G4 exact-profile confirmation; preflight complete
-last_updated: "2026-11-11T23:59:08.133290Z"
+status: executing
+stopped_at: Plan 03-15 complete; parent Phase 3 goal verification pending
+last_updated: "2026-11-12T04:06:04.136Z"
 last_activity: 2026-11-11
-last_activity_desc: Preflight fresh human_needed; G4 choice presented; owner acts next
-state_head: 393d350addfd61c348daabbed54b6a3aa54c0db8
+last_activity_desc: G4 confirmed for the exact bounded model; focused post-reply checks pass; parent goal verification is next
+state_head: 4bb6c24dab6ee55bc0c45f2aa0d69c6ae3320aa0
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 48
-  completed_plans: 47
+  completed_plans: 48
   percent: 29
 ---
 
@@ -31,8 +31,8 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Phase: 03 (S0 Vertical Slice) — EXECUTING
 Current Plan: 15
 Total Plans in Phase: 15
-Status: Awaiting actual G4 reply; exact-profile checkpoint presented
-Last activity: 2026-11-11 — Focused validator/security review complete; verification fresh human_needed; timing deferral recorded; G4 question presented
+Status: Plan 03-15 complete; awaiting parent Phase 3 goal verification
+Last activity: 2026-11-11 — Owner confirmed the exact bounded S0 model; post-reply profile checks pass; runtime deferral remains assigned to Phase 4
 
 Progress: [███░░░░░░░] 29%
 
@@ -79,6 +79,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P12 | 68min | 2 tasks | 13 files |
 | Phase 03 P13 | 42min | 2 tasks | 6 files |
 | Phase 03 P14 | 86min | 3 tasks | 18 files |
+| Phase 03 P15 | 25min | 2 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -105,7 +106,7 @@ Recent decisions affecting current work:
 - [Phase 02]: The exact owner-approved SingleStepTests 65816 pin completes CPU-01; future fixture approvals remain separate and hardware-profile gates stay open.
 - [Phase 02]: The original 150s idle and 240s loaded ceilings remain; the final idle lane passed at 127.01s, so the proposed relaxation was not adopted.
 - [Phase 03]: Facade imports reject debug-prefixed core symbols before generic defined-symbol acceptance while preserving the existing host-import and section controls.
-- [Phase 03]: S0 timing values unresolved by sources remain named deterministic model assumptions; the candidate profile stays owner-confirmed=no and grants no profile-scoped claims until tested evidence and a dated G4 owner record exist.
+- [Phase 03]: S0 timing values unresolved by sources remain named deterministic model assumptions; the owner confirmed the exact bounded software-model profile on 2026-11-11, while profile_scoped_claims stays none and hardware accuracy remains unqualified.
 - [Phase 03]: Keep profile-owned C3/C4 rules and independent beam/audio phase mappings while leaving poweron-v1 unchanged; preserve canonical machine identity and the L0 toy adapter.
 - [Phase 03]: The source-built guest owns its PASS/FAIL comparison and report writes; generated images are build-only and do not depend on SRAM.
 - [Phase 03]: Multi-output generators use optional exact fixture ID/path inputs for ledger requests; single-output generator callers remain compatible.
@@ -114,7 +115,7 @@ Recent decisions affecting current work:
 - [Phase 03]: Execute the generated PASS/FAIL guests through the canonical CPU and bus; unsupported device windows remain open bus in this ROM-only tracer.
 - [Phase 03]: Map supported full-bank LoROM windows alongside upper-window aliases and WRAM; ignore writes to cartridge ROM.
 - [Phase 03]: The installed S0 report is copied from the guest-owned WRAM range; no debug endpoint is exposed.
-- [Phase 03]: The S0 candidate remains owner-unconfirmed; generated guest evidence does not qualify hardware accuracy or clear G4.
+- [Phase 03]: At the 03-14 checkpoint the S0 candidate was owner-unconfirmed; generated guest evidence alone does not qualify hardware accuracy. The separate G4 decision is now recorded in docs/decisions/G4-first-profile.md.
 - [Phase 03]: S0 replay uses bounded master-clock advances and absolute returned ticks as the next recording-time origin while preserving L0 tick behavior.
 - [Phase 03]: Guest WRAM assertions determine S0 pass/fail before three independent repeatability digests; hashes alone do not establish success.
 - [Phase 03]: S0 public input queues absolute timestamped port-1 states; 03-11 proves manual/auto captures, applied-event counts, lookahead and instruction overshoot for the candidate model.
@@ -132,7 +133,7 @@ Recent decisions affecting current work:
 - [Phase 03]: Keep PPU zero model defaults additive and separate from unchanged poweron-v1 seed streams.
 - [Phase 03]: Basic DMA uses shared four-clock A and B accesses with one eight-clock CPU wait charge per byte.
 - [Phase 03]: The guest-owned WRAM transcript and reserved ppu_tile_result bit prove DMA completion while public input fields and report capacity stay unchanged.
-- [Phase 03]: HDMA and hardware-accuracy claims remain excluded; G4 stays open.
+- [Phase 03]: HDMA and hardware-accuracy claims remain excluded; G4 was still open at this point in the implementation history.
 - [Phase 03]: Plan 03-11: keep the host mask in B,Y,Select,Start,Up,Down,Left,Right,A,X,L,R order and explicitly translate to the manual's reversed CPU register fields.
 - [Phase 03]: Plan 03-11: the 16-bit pad report contains twelve buttons and four reserved zeros; SD16 is separate, while later unused manual reads idling high remain a candidate-model choice.
 - [Phase 03]: Plan 03-11: withdraw ADR 0003's provisional 256-master-clock multiple constraint because 357368 is not divisible by 256 and no cited source established that constraint; retain one-per-field recurrence only as a candidate.
@@ -142,9 +143,10 @@ Recent decisions affecting current work:
 - [Phase 03]: Plan 03-13: the full 312948-byte S0 state matches across LAZY/EAGER_ACCESS and four target partitions; trace, strategy, and external resource boundaries remain explicit.
 - [Phase 03]: Plan 03-13: public refusal and allocation twins preserve active sessions; same-core evidence leaves G4 and hardware qualification open.
 - [Phase 03]: S0 evidence and claims describe deterministic behavior of the named software model; no hardware or game accuracy is implied.
-- [Phase 03]: Keep owner_confirmed=no, profile_scoped_claims=none, and G4 open pending owner review.
+- [Phase 03]: The owner confirmed the exact bounded model at G4 on 2026-11-11; retain profile_scoped_claims=none and hardware_revision=model-not-qualified.
 - [Phase 03]: Retain the existing four-job configuration and 150-second idle / 240-second loaded budgets.
 - [Phase 03]: C4 one-per-modeled-field recurrence is a candidate assumption and the provisional 256-clock-multiple constraint is withdrawn.
+- [Phase 03]: Owner confirmed the exact bounded S0 NTSC/LoROM software-model profile on 2026-11-11; profile_scoped_claims remains none and hardware_revision remains model-not-qualified (docs/decisions/G4-first-profile.md).
 
 ### Pending Todos
 
@@ -152,22 +154,22 @@ None yet.
 
 ### Blockers/Concerns
 
-- Phase3 aggregate runtime gate owner-deferred to Phase4 by actual2026-11-11reply. The319.13s/240s measurement remains over; targets,checks,4jobs and full-run retry stop stay unchanged. Separate G4 confirmation remains pending.
+- Phase3 aggregate runtime gate owner-deferred to Phase4 by actual2026-11-11reply. The319.13s/240s measurement remains over; targets,checks,4jobs and full-run retry stop stay unchanged. G4 is confirmed for the exact bounded model; parent Phase3 goal verification remains pending.
 
-Blocking-human gates (owner). G2 and the Phase 2 SingleStepTests 65816 approval under G3 are resolved; G1 acceptance is recorded in docs/decisions/G1-toolchain.md. G4 onward remain open, and future fixtures still need per-fixture G3 approval; full register in ROADMAP.md:
+Blocking-human gates (owner). G1, G2 and the Phase 2 SingleStepTests 65816 approval under G3 are resolved; G4 is confirmed for the exact bounded model. G5 onward remain open, and future fixtures still need per-fixture G3 approval; full register in ROADMAP.md:
 - G1 toolchain acceptance — RESOLVED 2026-11-09 (accept, via the owner's "follow ur recs"); now moot after G2. Residual: the pinned toolchain stays in git-ignored `.toolchain/` (~546 MiB) until the owner removes it (`rm -rf .toolchain`)
 - [Phase 1] WR-05 open owner decision: `.gitignore` `id_*` hides `id_*`-named files from git, the tree hash and the rights/ledger scans (locked D-26 denylist, pinned in checks/check-rights.sh)
 - [Phase 1] Carry-over: identifier registry (docs/identifiers.tsv) omits `xkq-contract`, `XKQ_*` variables, refusal ids and check tokens; dead Rust residue (IN-01) remains in a few scripts; LANGUAGE-DECISION.md prose in the Judgement paragraph still reads `status=proposed` (its machine keys are confirmed; section (e) is byte-pinned and not editable)
 - G2 implementation language — RESOLVED 2026-11-09: owner confirmed C17 with CMake only (owner_decision=confirm-c17 in LANGUAGE-DECISION.md, status=confirmed); the Rust skeleton is deleted and the dual-core exception is closed.
 - G3 per-fixture approval (SingleStepTests 65816) — RESOLVED 2026-11-10; owner approval is recorded in docs/decisions/G3-ssts65816.md before the fixture entered the repo and fast gate. Future fixtures still require separate approval.
-- G4 first-profile confirmation — before any profile-scoped claim; Phase 3 exit
+- G4 first-profile confirmation — RESOLVED 2026-11-11 for the exact bounded diagnostic model; no profile-scoped claim or hardware qualification is active.
 - G5 repository hosting/visibility for CI — Phase 4 exit
 - G6 sibling-repo authority, G7 public/private — Phase 5 (scratch proof needs neither)
 - G8 scenario fixture approval — before Phase 6 assets enter repo
 - G9 SPC700 IPL stance — before Phase 7 (or Phase 6 if Phase 5 finds the handshake is needed)
 - G10 license, G11 name/trademark clearance — before any copying, public repo, public name or release
 
-Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3 frame and C4 capture rules; SMP/DSP ratio value. C3 wrap and C4 input ordering are internally tested model behavior; G4 remains open.
+Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3 frame and C4 capture rules; SMP/DSP ratio value. C3 wrap and C4 input ordering are internally tested model behavior; G4 confirms the candidate only and does not resolve its physical assumptions.
 - Phase 2 is complete: all 16 plans, five goal truths and seven requirements are verified. Original idle measurement passed at 127.01s / 150s; final clean-tree required lane and scheduled vector/seed lane passed. All prior runtime/approval stops are resolved; their history remains in the Phase 2 checkpoint.
 - The late owner approval for loaded-only fallback was not used because original idle/final gates had already passed. No idle target remains deferred.
 - Phase3 facade debug-import ratchet is implemented and independently security-verified. The accountable todo is now closed after independent security and goal verification; its old-miss runtime log is unavailable, while committed pre-fix code and current real-symbol detection remain available.
@@ -183,11 +185,11 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phase3plans01–14complete. Independentsecurity(24unique threats),codefix/controlrepairandcoverageauditscomplete; all39currentrequiredrows/controls pass. Runtime319.13s exceedsloaded240s, so bounded performance diagnosis precedes G4. The actual owner deferred the aggregate timing gate to Phase4; no full retry is renewed. Prepare the concrete G4 checkpoint; profile confirmation remains unrecorded.
+- Phase3 plans01–15complete. The archived clean run for eadd786 passed 39/39 required rows and controls; its319.13s result remains over the240s target. The owner deferred only that exit effect to Phase4, with no full retry renewed. G4 is confirmed for the exact bounded model; focused default/ready/confirmed and claim-lint checks pass, and the negative controls detect invalid records. profile_scoped_claims remains none; hardware_revision remains model-not-qualified. Parent fresh goal verification is pending.
 
 ## Session Continuity
 
-Last session: 2026-11-11T20:25:47.817Z
-Stopped at: G4 profile confirmation; only actual owner decision remains
-Resume file: .planning/phases/03-s0-vertical-slice/03-15-PLAN.md
-Next actor: Owner confirms the presented bounded S0 profile or specifies amendments; no further full run is authorized.
+Last session: 2026-11-12T04:06:03.806Z
+Stopped at: Plan 03-15 complete; fresh Phase 3 goal verification pending
+Resume file: None
+Next actor: Parent executor performs fresh Phase 3 goal verification and decides phase closure; no owner action or full run is pending.

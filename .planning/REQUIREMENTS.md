@@ -11,7 +11,7 @@
 
 ## v1 Requirements
 
-Proposed scope for the first delivery sequence. The first profile is NOT selected; the recommendation (NTSC / LoROM / no coprocessor / no SRAM / standard pad on port 1 / original IPL, reached through a CPU-plus-minimal-video slice first) awaits owner confirmation `[GATE: first-profile]`.
+Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-11-11 for the exact bounded S0 NTSC/LoROM tested software-model candidate; its hardware revision remains unqualified and `profile_scoped_claims=none`. This confirmation does not establish hardware accuracy or release authority. See `docs/decisions/G4-first-profile.md`.
 
 ### Foundations and Verification
 
@@ -30,7 +30,7 @@ Proposed scope for the first delivery sequence. The first profile is NOT selecte
 - [x] **PRF-02**: Every support claim names its profile, its evidence rung and what it does not cover ("not tested" list); no unqualified "works" or "accurate" label is produced
 - [x] **PRF-03**: Evidence rungs (diagnostic, instruction vectors, self-checking suite, hardware-register ROM with authored notes, source-built homebrew replay, owner-local, physical) are defined, and each claim cites its rung
 - [x] **PRF-04**: The machine refuses unsupported content or profiles with a clear error and leaves any active session unchanged
-- [ ] **PRF-05**: Maintainer confirms or amends the first hardware/region/cartridge/controller profile before any profile-scoped claim is made `[GATE: first-profile]`
+- [x] **PRF-05**: Maintainer confirms or amends the first hardware/region/cartridge/controller profile before any profile-scoped claim is made `[GATE: first-profile]`
 
 ### Core Boundary and Determinism
 
@@ -160,7 +160,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | PRF-02 | Phase 1 | Complete |
 | PRF-03 | Phase 1 | Complete |
 | PRF-04 | Phase 1 | Complete |
-| PRF-05 | Phase 3 | Pending (gate G4) |
+| PRF-05 | Phase 3 | Complete |
 | COR-01 | Phase 1 | Complete |
 | COR-02 | Phase 3 | Complete |
 | COR-03 | Phase 3 | Complete |

@@ -119,7 +119,7 @@ choice GSD may make with a recorded recommendation.
 | Public vs. private repository / release visibility | Not selected | blocking-human |
 | Fixture and ROM rights (any third-party test ROM or game) | Per-fixture review | blocking-human |
 | Physical-hardware observation, if ever needed | None planned | blocking-human |
-| Initial hardware / region / cartridge-chip / controller profile | Not selected | recommend, confirm at discussion |
+| Initial hardware / region / cartridge-chip / controller profile | G4 confirmed 2026-11-11 for the exact bounded S0 NTSC/LoROM tested software model; hardware revision remains unqualified and no profile-scoped claim is active | blocking-human (answered for this bounded candidate only) |
 | First consumer / platform (native, browser, other) | Not selected | recommend, confirm at discussion |
 | Implementation language and build system | **Resolved 2026-11-09 (G2): C17 with CMake only**, owner reply `confirm-c17` | blocking-human (answered) |
 | API/ABI and version policy | Not selected | autonomous default; tied to first real consumer |
@@ -141,6 +141,7 @@ choice GSD may make with a recorded recommendation.
 | Quality goal stays ambitious; delivery sequence is explicit | A first profile is a sequence, not a permanent limit | — Pending |
 | Early executable path before deep research milestones | Seed recommendation to evaluate; avoids indefinite research-only phases | ✓ Phase 1 delivered an executable L0 path |
 | Implementation language: C17 + CMake (gate G2) | Owner confirmed after a two-candidate tracer. The mechanical verdict was C17 at low confidence: the Rust build passed digest equivalence and gate 2a but its full required lane was 24/26 (1167 unprefixed runtime globals; an undiagnosed identity-determinism difference). The owner's reply was an option selection with no stated rationale. The Rust skeleton was deleted; its toolchain stays on disk in git-ignored `.toolchain/` until the owner removes it | ✓ Confirmed 2026-11-09 |
+| G4 first S0 model profile | Owner confirmed the exact tested NTSC/LoROM diagnostic software model; no hardware qualification, accuracy claim, or release authority is implied. Exact reply and hashes are in `docs/decisions/G4-first-profile.md` | ✓ Confirmed 2026-11-11 |
 | Neutral identifier prefix `xkq`, magics derived from it | Collision-free on probed registries; departs from D-28 `zvk` and the `SF` magics by owner acknowledgement (DEV-01..03, AMD-01..02) | ✓ Confirmed 2026-11-09 (G11 name clearance still open) |
 | Toolchain gate G1: accept pinned Rust toolchain | Owner reply "follow ur recs", resolved to `accept` through the stated recommendation | ✓ Used in Phase 1; superseded by G2 |
 | Pinned 65816 fixture and component-only claim | Exact MIT fixture approval recorded at G3; component L1 profile resolved by delegation, with no hardware-profile claim | ✓ Phase 2; future fixture/profile gates remain separate |

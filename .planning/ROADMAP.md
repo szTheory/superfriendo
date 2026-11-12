@@ -176,7 +176,7 @@ Plans:
   - Optional, not required: gilyon `cputest` (MIT) as extra evidence needs per-fixture approval and a `font.bin` provenance check. MAC-06 does not depend on it.
 **Hypotheses decided in this phase by diagnostic** (autonomous, recorded as decisions): frame boundary (C3: V wrap vs vblank start), SMP/DSP ratio value for the profile, power-on phase, and the per-frame input expansion rule (C4).
 **Research flags**: auto-poll start vs CPU power-on phase; frame boundary; SMP/DSP ratio evidence; manual vs auto-read diagnostic.
-**Plans**: 14/15 plans executed (sequential waves; concrete G4 checkpoint last)
+**Plans**: 15/15 plans executed (sequential waves; concrete G4 checkpoint last)
 
 Plans:
 **Wave 1**
@@ -222,7 +222,7 @@ Plans:
 - [x] 03-14-PLAN.md — Complete identity/inventory/diagnostic claim and measured clean required gate
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 03-15-PLAN.md — Concrete tested first-profile packet and blocking-human G4 decision
+- [x] 03-15-PLAN.md — Concrete tested first-profile packet and blocking-human G4 decision
 
 ### Phase 4: Headless Runner and Installed-Artifact Proof
 
@@ -313,7 +313,7 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 | G1 | Accept installing a pinned toolchain not present locally (e.g. rustup) | Owner | Before the tracer installs anything | 1 (and 4 for second-target runtime) | Tracer uses local tools only; language record names untraced candidates |
 | G2 | Implementation language and build system | Owner | Phase 1 exit, before CPU code | 1 -> 2 | Phase 2 does not start |
 | G3 | Per-fixture approval (SingleStepTests 65816; later spc700, cputest, spctest) | Owner | Before each fixture enters repo or CI | 2, 3 (optional), 7 | Requirement stays open; no claim from that fixture |
-| G4 | First hardware/region/cartridge/controller profile and sub-choices | Owner | Before any profile-scoped claim; Phase 3 exit | 3 onward | Claims stay diagnostic-only |
+| G4 | Confirmed 2026-11-11 for the exact bounded S0 NTSC/LoROM software-model candidate; see `docs/decisions/G4-first-profile.md` | Owner | Before any profile-scoped claim; Phase 3 exit | 3 onward | Claims remain diagnostic-only absent further validation |
 | G5 | Repository hosting and visibility for CI | Owner | Phase 4 exit | 4 | FND-05/FND-06 stay open; local command unaffected |
 | G6 | Committed change to libfuturo or other sibling repo | Owner | Before any such commit | 5 | Scratch proof only |
 | G7 | Public vs private repository / release visibility | Owner | Before a qualified libfuturo route or any public release | 5 | Proof stays non-qualifying; no public release |
@@ -347,7 +347,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 |-------|----------------|--------|-----------|
 | 1. Executable Foundations and Language Tracer | 17/17 | Complete    | 2026-11-09 |
 | 2. 65C816 CPU and Bus Contract | 16/16 | Complete    | 2026-11-10 |
-| 3. S0 Vertical Slice | 14/15 | In Progress | - |
+| 3. S0 Vertical Slice | 15/15 | In Progress | - |
 | 4. Headless Runner and Installed-Artifact Proof | 0/TBD | Not started | - |
 | 5. libfuturo Adapter Proof and Milestone Close | 0/TBD | Not started | - |
 | 6. First Playable Scenario | 0/TBD | Not started | - |
