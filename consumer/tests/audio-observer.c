@@ -68,7 +68,7 @@ static int evaluate_exact(const expect *e, const expected_line *lines, size_t co
   while (fgets(line, sizeof line, out) != NULL) {
     char expected[160];
     if (strncmp(line, "assert-detail ", 14u) == 0) {
-      fputs(line, stdout);
+      printf("# %s", line);
       continue;
     }
     if (i >= count) {
@@ -78,7 +78,7 @@ static int evaluate_exact(const expect *e, const expected_line *lines, size_t co
     (void)snprintf(expected, sizeof expected, "%s %s\n", lines[i].pass ? "ASSERT-OK" : "ASSERT-FAIL",
                    lines[i].id);
     if (strcmp(line, expected) != 0) pass = 0;
-    fputs(line, stdout);
+    printf("# %s", line);
     i += 1u;
   }
   if (i != count || actual_failed != expected_failed) pass = 0;
@@ -154,6 +154,144 @@ static int test_missing_chunk(void) {
   return pass;
 }
 
+static int test_refusal_case(const char *name, const xkq_audio_desc *d, const uint8_t *data, uint32_t len,
+                             const char *expected_reason) {
+  expect e;
+  const char *reason;
+  expect_init(&e);
+  reason = expect_audio_chunk(&e, 0u, d, data, len);
+  if (reason == NULL || strcmp(reason, expected_reason) != 0) {
+    printf("# refusal %s expected=%s got=%s\n", name, expected_reason, reason == NULL ? "none" : reason);
+    report_test(name, 0);
+    return 0;
+  }
+  report_test(name, 1);
+  return 1;
+}
+
+static int test_null_descriptor(void) {
+  return test_refusal_case("null-descriptor-refused", NULL, NULL, 0u, "audio-descriptor");
+}
+
+static int test_null_nonzero_payload(void) {
+  xkq_audio_desc d = audio_desc(1u);
+  return test_refusal_case("null-nonzero-payload-refused", &d, NULL, 4u, "audio-payload");
+}
+
+static int test_malformed_format(void) {
+  xkq_audio_desc d = audio_desc(4u);
+  d.format = 99u;
+  return test_refusal_case("malformed-format-refused", &d, changing_signal, sizeof changing_signal,
+                           "audio-format");
+}
+
+static int test_malformed_channels(void) {
+  xkq_audio_desc d = audio_desc(4u);
+  d.channels = 1u;
+  return test_refusal_case("malformed-channels-refused", &d, changing_signal, sizeof changing_signal,
+                           "audio-channels");
+}
+
+static int test_misaligned_payload(void) {
+  static const uint8_t bytes[3] = {0xe8, 0x03, 0x18};
+  xkq_audio_desc d = audio_desc(0u);
+  return test_refusal_case("misaligned-payload-refused", &d, bytes, sizeof bytes, "audio-payload");
+}
+
+static int test_truncated_payload(void) {
+  xkq_audio_desc d = audio_desc(4u);
+  return test_refusal_case("truncated-payload-refused", &d, changing_signal, sizeof changing_signal - 4u,
+                           "audio-truncated");
+}
+
+static int test_wrong_descriptor_count(void) {
+  xkq_audio_desc d = audio_desc(3u);
+  return test_refusal_case("wrong-descriptor-count-refused", &d, changing_signal, sizeof changing_signal,
+                           "audio-count");
+}
+
+static int test_zero_null_is_not_signal(void) {
+  static const char assertions[] =
+      "assert zero-samples audio.f0.samples == 0\n"
+      "assert signal-nonzero audio.f0.nonzero >= 1\n";
+  static const expected_line expected[] = {{"zero-samples", 1}, {"signal-nonzero", 0}};
+  expect e;
+  xkq_audio_desc d = audio_desc(0u);
+  int pass = load_expectations(&e, assertions) && expect_audio_chunk(&e, 0u, &d, NULL, 0u) == NULL;
+  if (pass) pass = evaluate_exact(&e, expected, sizeof expected / sizeof expected[0]);
+  report_test("zero-null-valid-but-not-signal", pass);
+  return pass;
+}
+
+static int test_sample_total_overflow(void) {
+  expect e;
+  xkq_audio_desc d = audio_desc(1u);
+  const char *reason;
+  expect_init(&e);
+  e.audio_samples_total = UINT64_MAX;
+  reason = expect_audio_chunk(&e, 0u, &d, changing_signal, 4u);
+  if (reason == NULL || strcmp(reason, "audio-range") != 0) {
+    printf("# overflow sample-total expected=audio-range got=%s\n", reason == NULL ? "none" : reason);
+    report_test("sample-total-overflow-refused", 0);
+    return 0;
+  }
+  report_test("sample-total-overflow-refused", 1);
+  return 1;
+}
+
+static int test_nonzero_total_overflow(void) {
+  expect e;
+  xkq_audio_desc d = audio_desc(1u);
+  const char *reason;
+  expect_init(&e);
+  e.audio_nonzero_total = UINT64_MAX;
+  reason = expect_audio_chunk(&e, 0u, &d, changing_signal, 4u);
+  if (reason == NULL || strcmp(reason, "audio-range") != 0) {
+    printf("# overflow nonzero-total expected=audio-range got=%s\n", reason == NULL ? "none" : reason);
+    report_test("nonzero-total-overflow-refused", 0);
+    return 0;
+  }
+  report_test("nonzero-total-overflow-refused", 1);
+  return 1;
+}
+
+static int test_chunk_total_overflow(void) {
+  expect e;
+  xkq_audio_desc d = audio_desc(0u);
+  const char *reason;
+  expect_init(&e);
+  e.audio_chunks = UINT64_MAX;
+  reason = expect_audio_chunk(&e, UINT64_MAX, &d, NULL, 0u);
+  if (reason == NULL || strcmp(reason, "audio-range") != 0) {
+    printf("# overflow chunk-total expected=audio-range got=%s\n", reason == NULL ? "none" : reason);
+    report_test("chunk-total-overflow-refused", 0);
+    return 0;
+  }
+  report_test("chunk-total-overflow-refused", 1);
+  return 1;
+}
+
+static int test_repeated_index_refused(void) {
+  expect e;
+  xkq_audio_desc d = audio_desc(4u);
+  const char *repeat_reason;
+  const char *next_reason;
+  int pass;
+  expect_init(&e);
+  pass = expect_audio_chunk(&e, 0u, &d, changing_signal, sizeof changing_signal) == NULL;
+  repeat_reason = expect_audio_chunk(&e, 0u, &d, changing_signal, sizeof changing_signal);
+  next_reason = expect_audio_chunk(&e, 1u, &d, changing_signal, sizeof changing_signal);
+  pass = pass && repeat_reason != NULL && strcmp(repeat_reason, "audio-index") == 0 &&
+         next_reason == NULL && e.audio_chunks == 2u && e.audio_samples_total == 8u;
+  if (!pass) {
+    printf("# repeated-index expected=audio-index got=%s next=%s chunks=%llu samples=%llu\n",
+           repeat_reason == NULL ? "none" : repeat_reason, next_reason == NULL ? "none" : next_reason,
+           (unsigned long long)e.audio_chunks, (unsigned long long)e.audio_samples_total);
+  }
+  report_test("repeated-index-refused", pass);
+  return pass;
+}
+
 int main(int argc, char **argv) {
   int i;
   for (i = 1; i < argc; i++) {
@@ -169,6 +307,18 @@ int main(int argc, char **argv) {
   (void)test_equal_count_silence();
   (void)test_constant_nonzero_stuck();
   (void)test_missing_chunk();
+  (void)test_null_descriptor();
+  (void)test_null_nonzero_payload();
+  (void)test_malformed_format();
+  (void)test_malformed_channels();
+  (void)test_misaligned_payload();
+  (void)test_truncated_payload();
+  (void)test_wrong_descriptor_count();
+  (void)test_zero_null_is_not_signal();
+  (void)test_sample_total_overflow();
+  (void)test_nonzero_total_overflow();
+  (void)test_chunk_total_overflow();
+  (void)test_repeated_index_refused();
   printf("1..%u\n", test_number);
   return failed_tests == 0u ? 0 : 1;
 }
