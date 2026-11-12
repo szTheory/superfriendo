@@ -161,13 +161,16 @@ execution authority.
 
 ## Preparation checks
 
-The initial preparation checks are historical. Independent review found two
-blocking enforcement defects and three preparation defects; see
-[the scoped review](../../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-GUARD-REVIEW.md).
-The corrected code and this final proposal must be checked together. Updated
-results belong in the review's follow-up evidence; an earlier PASS does not
-establish that the current guard is sound. Neither synthetic checks nor source
-review establish the real archive's notice inventory or measured footprint.
+Independent review identified and verified corrections to the notice gate,
+preflight execution gate and alias confinement, plus attributable preparation
+controls. The final code passed static/synthetic plan checks, the copied-installer
+transaction test, pending approval/install/CMake refusals and rights controls.
+Focused independent re-review at 8afc7f4 returned SECURED with no open findings
+in this prepared boundary; see
+[the scoped review](../../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-05-GUARD-REVIEW.md)
+for exact limits and logs. Actual approval and bundle inspection remain pending.
+Neither synthetic checks nor source review establish the real archive's notice
+inventory or measured footprint, and this review does not close Phase 4.
 
 Local command logs are retained under the ignored
 `build/evidence/phase04-wasi-prep/` directory. No SDK acquisition, target replay,

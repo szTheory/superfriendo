@@ -1,6 +1,51 @@
 # WASI acquisition preparation review
 
-Status: OPEN_THREATS; acquisition remains unauthorized.
+Status: SECURED for prepared acquisition guards at 8afc7f4; acquisition remains unauthorized.
+
+## Current independent result — 2026-11-12
+
+Independent gsd-security-auditor (gpt-6.1-sol/high, paired role mapping resolved
+before each dispatch) returned SECURED at ASVS L1: three scoped threats closed,
+zero open. This is a prepared guard review, not actual SDK notice inspection,
+acquisition approval, executable target qualification or Phase 4 security closure.
+
+| Boundary | Current evidence |
+|---|---|
+| Notice reconciliation before promotion/tools | Verified owned stage is retained until an archive-, inventory- and source-basis-bound engineering receipt exists. Unknown terms keep the stop; actual receipt is still pending. |
+| SDK execution only after authority/provenance | Exact approval, retained pinned archive, saved manifest, installed tree and notice receipt validated before any SDK command; CMake validates before compiler selection. Pending/declined/wrong-provenance marker controls refuse without execution. |
+| Confined internal aliases | Resolver follows intermediate symlinks before subsequent parent traversal; refuses escaping, missing and non-directory intermediates. Clean contained directory aliases and parent traversal pass. |
+| Attributable preparation controls | Exact replay_status field, independent passing approval baseline then one-field license mutation, real notice-stop/resume transaction with one synthetic download, renamed unreferenced file and rewritten manifest refusal. |
+
+The auditor independently exercised the directory-alias escape, missing and
+non-directory intermediate paths and accepted safe aliases using tiny in-memory
+standard-library fixtures. No new consequential delta issue was found.
+
+### Retained verification and limits
+
+- `guard-directory-alias-red.log`: the exact directory-alias/parent traversal
+  was accepted by the old resolver. Regression test preserved in 76faac0.
+- `guard-directory-alias-green.log`: final code at 8afc7f4 passes static links,
+  clean archives/internal aliases, all attributed refusals, approval/license
+  controls, and the real copied-installer synthetic stop/resume transaction.
+  Reports `SELFTEST_RESULT=PASS` and `RUN-05=unverified replay_not_executed`.
+- 11ae357 corrected resolution but its expanded safe-alias fixture initially
+  made the separate rename control fail for a missing link target. 8afc7f4 uses
+  an unreferenced header, preserving that control's intended provenance refusal.
+  Only the final green log establishes the suite result.
+- `guard-fix--approval-check.log`, `guard-fix--install-approved.log`,
+  `guard-fix--validate-installed.log`, `guard-fix-cmake-pending.log`: current
+  pending record refused before .tools, fake-curl marker or SDK execution.
+- `guard-fix-preflight.log`: native tools/versions inspected, pending SDK
+  refused without SDK execution. Python 3.14.4 is already installed; inspector
+  requires >=3.8 and stdlib only. No new package or runtime dependency.
+- `guard-final-rights.log`: clean, four exact historical dispositions retained.
+  `guard-final-rights-controls.log`: 35 detector controls, zero misses.
+
+Logs are local ignored evidence under `build/evidence/phase04-wasi-prep/`.
+Actual SDK bytes, bundled notices and disk footprint remain uninspected. No SDK
+acquisition, native full lane, WASI target, throughput or hosted CI run occurred.
+
+## Historical initial review — OPEN_THREATS at 35a02d1
 
 Independent gsd-security-auditor (gpt-6.1-sol/high) reviewed prepared commit
 35a02d1 at ASVS level 1, blocking high findings. This is a scoped review of the
