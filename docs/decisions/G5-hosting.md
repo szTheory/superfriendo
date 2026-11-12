@@ -1,7 +1,9 @@
 # G5: Private hosted CI proposal
 
-**Status:** pending owner decision. No repository was created, no source was uploaded,
-and no hosted workflow was run.
+**Status:** owner approved the exact private-hosting proposal on 2026-11-12.
+The connected GitHub tools do not expose repository creation or full-history push,
+so those approved actions remain technically unavailable here. No hosted workflow
+was run.
 
 ## Exact proposal
 
@@ -138,17 +140,17 @@ this required CI job.
 
 ```text
 format=phase4-g5-hosting-v1
-decision=pending
-owner_reply=I do not see any reason not to; yes, proceed
+decision=approved
+owner_reply=Yes; follow your recommendations
 owner_reply_attribution=owner
-owner_reply_scope=local-preparation-only
+owner_reply_scope=exact-private-proposal-and-recurring-trigger-cost-accepted
 decision_date=2026-11-12
 repository=szTheory/xkq
-repository_availability=not-found-to-connected-account;creation-availability-unconfirmed
+repository_availability=github-api-404;creation-availability-unconfirmed
 visibility=private
 default_branch=main
 workflow=.github/workflows/required.yml
-workflow_sha256=pending
+workflow_sha256=d6d3c5c572614aaa33734515588a30386eb593a0d725ef2e7294ee1aa2234609
 source_commit=pending
 source_tree_sha256=pending
 checkout_action_sha=3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -161,8 +163,8 @@ max_runs=one
 workflow_triggers=push-main,pull-request-main,workflow_dispatch
 repository_actions=disabled-until-runtime-window
 enable_actions=after-window-approval
-repeat_run_spend=not-authorized
-account_billing=unknown-not-accepted
+repeat_run_spend=owner-accepted-per-trigger
+account_billing=unknown-accepted
 artifact_retention_days=7
 llvm_formula_ref=dd6e54abecf3241795c49082ca071e041e9dbf47
 llvm_formula_sha256=2ba944badd13923d5403ecd413fb9e53513363c748905299ed331557b80b39ff
@@ -179,28 +181,29 @@ llvm_license=Apache-2.0 WITH LLVM-exception
 rights_history_check=required-before-upload
 project_license=unselected
 public_visibility=not-authorized
-repository_creation=not-authorized
-source_upload=not-authorized
-hosted_execution=not-authorized-window-gated
+repository_creation=approved
+source_upload=approved
+hosted_execution=window-gated
 runtime_window=separate-owner-approval-required
 ```
 
-## Owner choice needed
+## Approved scope and implementation status
 
 The recommendation is native CMake for local C development, with Docker optional
-for contributors who want a containerized WASI SDK. For hosted evidence, use private
-GitHub CI at `szTheory/xkq`, with ordinary push/pull-request/manual triggers and a
-20-minute maximum per job. Keep repository Actions disabled until the separate
-runtime-window approval; then enable it for the single approved manual run. The
-read-only GitHub lookup did not find `szTheory/xkq` among the connected account's accessible
-repositories; that does not confirm availability for creation. The maximum listed
-compute is $1.24 per run. Automatic triggers are not monthly-capped, and the account
-plan/billing controls are not visible here. Each future trigger can therefore
-consume more included compute or incur another charge. The owner must explicitly
-accept that recurring cost or keep G5 stopped.
+for contributors who want a containerized WASI SDK. The owner approved private
+GitHub CI at `szTheory/xkq`, uploading the tracked source and full history, and
+accepting the recurring trigger exposure: each enabled push, pull-request or
+manual run can cost up to $1.24 in listed macOS compute, without a monthly cap;
+the account billing plan remains unknown. The target returned 404 to the connected
+GitHub API, so creation availability is still unconfirmed. The connector exposes
+repository reads and per-file/Git-object operations, but no repository creation or
+full-history push. Project policy requires GitHub operations to use that connector,
+so no repository or upload has occurred.
 
-Owner reply: “I do not see any reason not to; yes, proceed.” This authorizes
-preparing the local proposal and DX recommendation. It does not state whether to
-create `szTheory/xkq`, upload this repository's source and full history, or accept
-uncapped recurring trigger runs while the account plan is unknown. G5 stays
-pending; no external action is authorized yet.
+The authorization is now recorded, but it does not authorize enabling Actions or
+starting a hosted job now. Keep Actions disabled during upload and until the
+separate one-run runtime-window decision. The first uploaded commit and tree must
+be bound after any final local edits, with the rights-history scan repeated against
+the exact payload immediately before upload. LLVM and Wasmtime bundled notice
+inventories must be reviewed before tool installation. No public visibility,
+project license, trademark clearance or release authority is included.
