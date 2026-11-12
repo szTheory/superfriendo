@@ -39,6 +39,7 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -157,7 +158,7 @@ typedef struct output_io {
   int (*close_file)(FILE *);
   int (*rename_file)(int, const char *, int, const char *);
   int (*unlink_file)(int, const char *);
-  void (*after_begin)(void);
+  void (*after_begin)(output_context *);
 } output_io;
 
 static int system_open_file(int dirfd, const char *name, int flags, mode_t mode) {
@@ -172,10 +173,83 @@ static int system_rename_file(int from_dir, const char *from, int to_dir, const 
   return renameat(from_dir, from, to_dir, to);
 }
 static int system_unlink_file(int dirfd, const char *name) { return unlinkat(dirfd, name, 0); }
-static void system_after_begin(void) {}
+static void system_after_begin(output_context *out) { (void)out; }
 static output_io g_output_io = {system_open_file, system_write_file, system_flush_file,
                                 system_close_file, system_rename_file, system_unlink_file,
                                 system_after_begin};
+
+#ifdef XKQ_REPLAY_TESTS
+enum {
+  OUTPUT_TEST_NONE = 0,
+  OUTPUT_TEST_OPEN = 1,
+  OUTPUT_TEST_SHORT_WRITE = 2,
+  OUTPUT_TEST_FLUSH = 3,
+  OUTPUT_TEST_CLOSE = 4,
+  OUTPUT_TEST_OVERFLOW = 5,
+  OUTPUT_TEST_CLEANUP = 6
+};
+static int g_test_output_failure = OUTPUT_TEST_NONE;
+static const char *g_test_output_wait_path;
+static int g_test_zero_length_audio;
+
+static int test_open_file(int dirfd, const char *name, int flags, mode_t mode) {
+  if (g_test_output_failure == OUTPUT_TEST_OPEN) {
+    errno = EIO;
+    return -1;
+  }
+  return system_open_file(dirfd, name, flags, mode);
+}
+static size_t test_write_file(FILE *file, const void *bytes, size_t length) {
+  if (g_test_output_failure == OUTPUT_TEST_SHORT_WRITE || g_test_output_failure == OUTPUT_TEST_CLEANUP) {
+    size_t partial = length > 0u ? length - 1u : 0u;
+    if (partial > 0u) (void)system_write_file(file, bytes, partial);
+    return partial;
+  }
+  return system_write_file(file, bytes, length);
+}
+static int test_flush_file(FILE *file) {
+  int rc = system_flush_file(file);
+  if (g_test_output_failure == OUTPUT_TEST_FLUSH) {
+    errno = EIO;
+    return EOF;
+  }
+  return rc;
+}
+static int test_close_file(FILE *file) {
+  int rc = system_close_file(file);
+  if (g_test_output_failure == OUTPUT_TEST_CLOSE) {
+    errno = EIO;
+    return EOF;
+  }
+  return rc;
+}
+static int test_unlink_file(int dirfd, const char *name) {
+  if (g_test_output_failure == OUTPUT_TEST_CLEANUP && strcmp(name, ".progress.tsv.stage") == 0) {
+    errno = EIO;
+    return -1;
+  }
+  return system_unlink_file(dirfd, name);
+}
+static void test_after_begin(output_context *out) {
+  if (g_test_output_failure == OUTPUT_TEST_OVERFLOW) out->progress.offset = UINT64_MAX;
+  if (g_test_output_wait_path != NULL) {
+    int ready = open(g_test_output_wait_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, (mode_t)0600);
+    static const char marker[] = "ready\n";
+    if (ready < 0) _exit(3);
+    if (write(ready, marker, sizeof marker - 1u) != (ssize_t)(sizeof marker - 1u)) _exit(3);
+    (void)close(ready);
+    for (;;) (void)pause();
+  }
+}
+static void install_test_output_io(void) {
+  g_output_io.open_file = test_open_file;
+  g_output_io.write_file = test_write_file;
+  g_output_io.flush_file = test_flush_file;
+  g_output_io.close_file = test_close_file;
+  g_output_io.unlink_file = test_unlink_file;
+  g_output_io.after_begin = test_after_begin;
+}
+#endif
 
 /* Read a whole file into a bounded heap buffer. Returns NULL if unreadable or larger than `cap`. */
 static uint8_t *read_file(const char *path, size_t cap, size_t *size) {
@@ -392,6 +466,36 @@ static int output_record_audio(output_context *out, const xkq_progress *p, uint6
          output_append_line(out, &out->streams, line, (size_t)written);
 }
 
+#ifdef XKQ_REPLAY_TESTS
+static int test_zero_length_audio_append(const xkq_progress *progress, const xkq_audio_desc *audio) {
+  output_context probe;
+  xkq_progress empty_progress = *progress;
+  xkq_audio_desc empty_audio = *audio;
+  static const char expected_prefix[] =
+    "audio\t0\t0\t0\t0\t-\t-\t-\t-\t-\t-\t32000\t2\t1\t0\t";
+  int ok;
+  memset(&probe, 0, sizeof probe);
+  probe.dirfd = -1;
+  empty_progress.ticks = 0u;
+  empty_progress.frames = 0u;
+  empty_progress.events_applied = 0u;
+  empty_progress.latch_xor = 0u;
+  empty_progress.scratch_lo = 0u;
+  empty_progress.scratch_hi = 0u;
+  empty_progress.audio_samples_total = 0u;
+  empty_progress.time_consumed = 0u;
+  empty_audio.samples = 0u;
+  empty_audio.time_consumed = 0u;
+  ok = output_record_audio(&probe, &empty_progress, 0u, &empty_audio, NULL, 0u) &&
+       probe.audio.data == NULL && probe.audio.length == 0u && probe.audio.offset == 0u &&
+       probe.streams.length >= sizeof expected_prefix - 1u &&
+       memcmp(probe.streams.data, expected_prefix, sizeof expected_prefix - 1u) == 0;
+  free(probe.audio.data);
+  free(probe.streams.data);
+  return ok;
+}
+#endif
+
 static int output_write_stage(output_context *out, unsigned stage_index, const char *stage_name,
                               const uint8_t *bytes, size_t length) {
   int fd = g_output_io.open_file(out->dirfd, stage_name,
@@ -515,7 +619,7 @@ static int output_begin(output_context *out, const char *directory) {
   }
   if (!output_buffer_append(out, &out->progress, progress_header, sizeof progress_header - 1u) ||
       !output_buffer_append(out, &out->streams, streams_header, sizeof streams_header - 1u)) return 1;
-  g_output_io.after_begin();
+  g_output_io.after_begin(out);
   return 0;
 }
 
@@ -1138,6 +1242,17 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         (void)xkq_destroy(&m);
         return 1;
       }
+#ifdef XKQ_REPLAY_TESTS
+      if (g_test_zero_length_audio != 0 && audio_chunks == 0u) {
+        if (test_zero_length_audio_append(&p, &ad) == 0) {
+          free(buf);
+          (void)xkq_destroy(&m);
+          printf("FAIL-REASON: output.zero-length audio append probe failed\n");
+          return 1;
+        }
+        printf("OUTPUT-TEST zero-length audio append accepted bytes=0 samples=0 data=NULL\n");
+      }
+#endif
       if (output != NULL && output->enabled != 0 &&
           !output_record_audio(output, &p, audio_chunks, &ad, audio_data, observed_bytes)) {
         free(buf);
@@ -1334,6 +1449,11 @@ int main(int argc, char **argv) {
   int rc;
   int s0 = 0;
   int audio_mutation = AUDIO_MUTATION_NONE;
+#ifdef XKQ_REPLAY_TESTS
+  int test_output_failure = OUTPUT_TEST_NONE;
+  const char *test_output_wait_path = NULL;
+  int test_zero_audio_append = 0;
+#endif
 
   memset(&output, 0, sizeof output);
   output.dirfd = -1;
@@ -1343,6 +1463,12 @@ int main(int argc, char **argv) {
       selftest_only = 1;
       continue;
     }
+#ifdef XKQ_REPLAY_TESTS
+    if (strcmp(argv[i], "--test-output-zero-length-audio") == 0) {
+      test_zero_audio_append = 1;
+      continue;
+    }
+#endif
     if (i + 1 >= argc) return usage();
     if (strcmp(argv[i], "--content") == 0) {
       content_path = argv[i + 1];
@@ -1385,6 +1511,16 @@ int main(int argc, char **argv) {
       else if (strcmp(argv[i + 1], "max-count") == 0) audio_mutation = AUDIO_MUTATION_MAX_COUNT;
       else if (strcmp(argv[i + 1], "zero-null") == 0) audio_mutation = AUDIO_MUTATION_ZERO_NULL;
       else return usage();
+    } else if (strcmp(argv[i], "--test-output-failure") == 0) {
+      if (strcmp(argv[i + 1], "open") == 0) test_output_failure = OUTPUT_TEST_OPEN;
+      else if (strcmp(argv[i + 1], "short-write") == 0) test_output_failure = OUTPUT_TEST_SHORT_WRITE;
+      else if (strcmp(argv[i + 1], "flush") == 0) test_output_failure = OUTPUT_TEST_FLUSH;
+      else if (strcmp(argv[i + 1], "close") == 0) test_output_failure = OUTPUT_TEST_CLOSE;
+      else if (strcmp(argv[i + 1], "overflow") == 0) test_output_failure = OUTPUT_TEST_OVERFLOW;
+      else if (strcmp(argv[i + 1], "cleanup") == 0) test_output_failure = OUTPUT_TEST_CLEANUP;
+      else return usage();
+    } else if (strcmp(argv[i], "--test-output-block-after-begin") == 0) {
+      test_output_wait_path = argv[i + 1];
 #endif
     } else if (strcmp(argv[i], "--vectors") == 0) {
       vectors = argv[i + 1];
@@ -1396,6 +1532,18 @@ int main(int argc, char **argv) {
 
   if ((output_directory == NULL) != (profile_record_path == NULL) ||
       (output_directory != NULL && want_refusal != NULL)) return usage();
+#ifdef XKQ_REPLAY_TESTS
+  if ((test_output_failure != OUTPUT_TEST_NONE || test_output_wait_path != NULL) &&
+      (output_directory == NULL || (test_output_failure != OUTPUT_TEST_NONE && test_output_wait_path != NULL)))
+    return usage();
+  if (test_zero_audio_append != 0 && output_directory == NULL) return usage();
+  if (test_output_failure != OUTPUT_TEST_NONE || test_output_wait_path != NULL) {
+    g_test_output_failure = test_output_failure;
+    g_test_output_wait_path = test_output_wait_path;
+    install_test_output_io();
+  }
+  g_test_zero_length_audio = test_zero_audio_append;
+#endif
 
   if (vectors == NULL) { /* the copy CMake places next to this executable */
     const char *slash = strrchr(argv[0], '/');

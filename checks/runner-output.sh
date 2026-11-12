@@ -44,6 +44,70 @@ sha256_of() {
 manifest_value() {
   awk -F= -v wanted="$2" '$1 == wanted { n++; value=substr($0, index($0, "=") + 1) } END { if (n == 1) print value }' "$1"
 }
+is_complete_output() {
+  local directory=$1 name
+  for name in progress.tsv video.raw audio.s16le streams.tsv run.manifest; do
+    [ -s "$directory/$name" ] || return 1
+  done
+  [ "$(manifest_value "$directory/run.manifest" semantic_verdict)" = PASS ]
+}
+assert_no_success_digest() {
+  if printf '%s\n' "$1" | grep -q '^digest\.'; then
+    fail "$2 emitted a success digest for an incomplete run"
+  fi
+}
+assert_failure_output() {
+  local label=$1 output=$2 status=$3 reason=$4 destination=$5
+  [ "$status" = 1 ] || fail "$label exited $status instead of execution/output failure 1"
+  printf '%s\n' "$output" | grep -q "^FAIL-REASON: output\\.$reason" || \
+    fail "$label did not report FAIL-REASON: output.$reason"
+  [ ! -e "$destination/run.manifest" ] || fail "$label published a completion marker"
+  assert_no_success_digest "$output" "$label"
+}
+run_test_consumer_failure() {
+  local name=$1 reason=$2 destination="$RUN_BASE/failure-$1"
+  shift 2
+  local output status
+  output=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$CONTENT" --recording "$RECORDING" \
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$destination" "$@" 2>&1)
+  status=$?
+  assert_failure_output "$name" "$output" "$status" "$reason" "$destination"
+}
+run_installed_failure() {
+  local name=$1 reason=$2 expectation=$3 assertion=$4 destination="$RUN_BASE/failure-$1"
+  local output status
+  output=$(ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
+    --expect "$expectation" --profile-record "$INSTALLED_PROFILE" --output-dir "$destination" 2>&1)
+  status=$?
+  [ "$status" = 1 ] || fail "$name exited $status instead of semantic failure 1"
+  printf '%s\n' "$output" | grep -q "^FAIL-REASON: s0\\.$reason" || \
+    fail "$name did not report FAIL-REASON: s0.$reason"
+  printf '%s\n' "$output" | grep -Fqx "ASSERT-FAIL $assertion" || fail "$name did not fail assertion $assertion"
+  [ ! -e "$destination/run.manifest" ] || fail "$name published a completion marker"
+  assert_no_success_digest "$output" "$name"
+}
+assert_output_refusal() {
+  local label=$1 destination=$2 output status
+  output=$(ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$destination" 2>&1)
+  status=$?
+  [ "$status" = 2 ] || fail "$label did not refuse with usage/refusal exit 2"
+  printf '%s\n' "$output" | grep -q '^REFUSED: output.destination' || fail "$label did not identify destination refusal"
+  assert_no_success_digest "$output" "$label"
+}
+plant_missing_manifest_control() {
+  local destination="$RUN_BASE/control-output" name
+  mkdir "$destination" || fail 'could not create the owned missing-manifest control directory'
+  for name in progress.tsv video.raw audio.s16le streams.tsv run.manifest; do
+    cp "$OUT/$name" "$destination/$name" || fail "could not copy clean twin $name"
+  done
+  is_complete_output "$destination" || fail 'the clean twin failed completion validation before fault injection'
+  rm "$destination/run.manifest" || fail 'could not plant the missing-completion fault'
+  if is_complete_output "$destination"; then
+    fail 'the completion validator accepted a run with its manifest removed'
+  fi
+  echo 'runner-output: planted missing-manifest control was rejected'
+}
 CHECK_OUT="$CHECK_OUT" /bin/bash checks/gen-l0-repro.sh >"$LOG" 2>&1 || {
   cat "$LOG" >&2
   echo 'FAIL-REASON: runner.output prerequisite gen-l0-repro failed'
@@ -114,7 +178,7 @@ if [ "$MODE" = --tdd ]; then
   exit 1
 fi
 
-printf '%s\n' "$run_out"
+if [ "$MODE" != --control ]; then printf '%s\n' "$run_out"; fi
 if [ "$guest_pass" != 1 ]; then
   echo 'FAIL-REASON: runner.output guest PASS assertion was not observed'
   exit 1
@@ -123,6 +187,7 @@ if [ -n "$missing" ]; then
   echo "FAIL-REASON: runner.output completed replay is missing raw observations:$missing"
   exit 1
 fi
+is_complete_output "$OUT" || fail 'the clean twin failed its completion-marker check'
 
 [ -x "$RUNNER" ] || fail 'the positive result did not invoke installed bin/xkq-run'
 [ ! -e "$CHECK_OUT/p1" ] || fail 'the positive result used the original package prefix instead of the moved prefix'
@@ -157,6 +222,22 @@ awk -F '\t' '$1 == "video" { if ($2 != 0 || $3 != 0 || $4 != 114688 || $5 != 988
   $1 == "audio" { samples += $15; if ($12 != 32000 || $13 != 2 || $14 != 1 || $15 <= 0) exit 1 }
   END { if (n != 1 || samples != 149) exit 1 }' "$OUT/streams.tsv" || \
   fail 'streams.tsv public video/audio descriptors differ from the hand-derived S0 expectations'
+awk -F '\t' '
+  BEGIN { progress_offset = 107 }
+  $1 == "progress" {
+    if ($2 != progress_index || $3 != progress_offset || $4 <= 0) exit 1
+    if (progress_index == 0 && ($3 != 107 || $4 != 69)) exit 1
+    if (progress_index == 73 && ($3 != 5366 || $4 != 74)) exit 1
+    progress_offset += $4
+    progress_index++
+  }
+  $1 == "audio" {
+    if ($2 != audio_index || $3 != audio_offset || $4 != $15 * 4) exit 1
+    audio_offset += $4
+    audio_index++
+  }
+  END { if (progress_index != 74 || progress_offset != 5440 || audio_index != 74 || audio_offset != 596) exit 1 }
+' "$OUT/streams.tsv" || fail 'streams.tsv progress/audio offsets are not contiguous byte ranges'
 od -An -v -tu1 "$OUT/audio.s16le" | awk '{ for (i = 1; i <= NF; i++) if ($i != 0) exit 1; n += NF }
   END { if (n != 596) exit 1 }' || fail 'silent-count-model raw S16LE bytes are not 149 zero stereo frames'
 
@@ -195,4 +276,144 @@ done
   fail 'run.manifest changed the silent-count audio limitation'
 [ "$(manifest_value "$OUT/run.manifest" ipl)" = not-executed ] || fail 'run.manifest says protected IPL was executed'
 case "$(cat "$OUT/run.manifest")" in *"$CHECK_OUT"*) fail 'run.manifest contains a host output path' ;; esac
-echo 'runner-output: installed S0 frame-tap produced separate completed observations'
+
+if [ "$MODE" = --control ]; then
+  plant_missing_manifest_control || fail 'missing-manifest control failed before its detector assertion'
+  echo 'FAIL-REASON: runner.output control detected missing completion manifest'
+  exit 1
+fi
+
+if [ "$MODE" = --selftest ]; then
+  plant_missing_manifest_control || fail 'selftest missing-manifest control failed'
+
+  REPEAT_OUT="$RUN_BASE/repeat-output"
+  repeat_out=$(ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$REPEAT_OUT" 2>&1)
+  repeat_rc=$?
+  [ "$repeat_rc" = 0 ] || fail 'fresh-directory repeat did not complete successfully'
+  is_complete_output "$REPEAT_OUT" || fail 'fresh-directory repeat is missing a completion marker or stream'
+  for file in progress.tsv video.raw audio.s16le streams.tsv run.manifest; do
+    cmp -s "$OUT/$file" "$REPEAT_OUT/$file" || fail "$file differs in a fresh-directory repeat"
+  done
+
+  EXISTING_OUT="$RUN_BASE/existing-output"
+  mkdir "$EXISTING_OUT" || fail 'could not create the existing-destination control'
+  for file in progress.tsv video.raw audio.s16le streams.tsv run.manifest; do
+    printf 'caller-owned sentinel %s\n' "$file" > "$EXISTING_OUT/$file"
+    cp "$EXISTING_OUT/$file" "$RUN_BASE/existing-$file.expected" || fail "could not snapshot existing $file"
+  done
+  assert_output_refusal existing-directory "$EXISTING_OUT"
+  for file in progress.tsv video.raw audio.s16le streams.tsv run.manifest; do
+    cmp -s "$RUN_BASE/existing-$file.expected" "$EXISTING_OUT/$file" || fail "existing destination $file sentinel changed"
+  done
+
+  SYMLINK_TARGET="$RUN_BASE/symlink-target"
+  SYMLINK_OUT="$RUN_BASE/symlink-output"
+  mkdir "$SYMLINK_TARGET" || fail 'could not create the symlink target'
+  for file in progress.tsv video.raw audio.s16le streams.tsv run.manifest; do
+    printf 'symlink target sentinel %s\n' "$file" > "$SYMLINK_TARGET/$file"
+    cp "$SYMLINK_TARGET/$file" "$RUN_BASE/symlink-$file.expected" || fail "could not snapshot symlink $file"
+  done
+  ln -s "$SYMLINK_TARGET" "$SYMLINK_OUT" || fail 'could not create the symlink-destination control'
+  assert_output_refusal symlink-destination "$SYMLINK_OUT"
+  [ -L "$SYMLINK_OUT" ] || fail 'symlink destination was replaced'
+  for file in progress.tsv video.raw audio.s16le streams.tsv run.manifest; do
+    cmp -s "$RUN_BASE/symlink-$file.expected" "$SYMLINK_TARGET/$file" || fail "symlink target $file sentinel changed"
+  done
+
+  test_flags_out=$(ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --test-output-failure short-write 2>&1)
+  test_flags_rc=$?
+  [ "$test_flags_rc" = 2 ] && printf '%s\n' "$test_flags_out" | grep -q '^usage:' || \
+    fail 'the installed runner exposed a test-only I/O fault flag'
+
+  BAD_GUEST_EXPECTATION="$RUN_BASE/wrong-guest.expect"
+  sed 's/guest.report.verdict == 0x600d/guest.report.verdict == 0x0000/' "$EXPECTATION" > "$BAD_GUEST_EXPECTATION"
+  cmp -s "$EXPECTATION" "$BAD_GUEST_EXPECTATION" && fail 'wrong-guest control did not change the expectation'
+  run_installed_failure wrong-guest assertions "$BAD_GUEST_EXPECTATION" guest-verdict
+  BAD_VIDEO_EXPECTATION="$RUN_BASE/missing-video.expect"
+  sed 's/video.frames == 1/video.frames == 2/' "$EXPECTATION" > "$BAD_VIDEO_EXPECTATION"
+  cmp -s "$EXPECTATION" "$BAD_VIDEO_EXPECTATION" && fail 'missing-observation control did not change the expectation'
+  run_installed_failure missing-video-observation assertions "$BAD_VIDEO_EXPECTATION" video-count
+
+  run_test_consumer_failure open file-open --test-output-failure open
+  run_test_consumer_failure short-write file-write --test-output-failure short-write
+  run_test_consumer_failure flush file-flush --test-output-failure flush
+  run_test_consumer_failure close file-close --test-output-failure close
+  run_test_consumer_failure overflow offset-overflow --test-output-failure overflow
+  run_test_consumer_failure cleanup cleanup --test-output-failure cleanup
+  [ -s "$RUN_BASE/failure-cleanup/.progress.tsv.stage" ] || fail 'cleanup fault did not leave the injected partial stage'
+  rm -rf "$RUN_BASE/failure-cleanup"
+
+  ZERO_OUT="$RUN_BASE/zero-length-audio-output"
+  zero_out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$CONTENT" --recording "$RECORDING" \
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$ZERO_OUT" \
+    --test-output-zero-length-audio 2>&1)
+  zero_rc=$?
+  [ "$zero_rc" = 0 ] || fail 'zero-length audio append probe failed'
+  printf '%s\n' "$zero_out" | grep -q '^OUTPUT-TEST zero-length audio append accepted bytes=0 samples=0 data=NULL$' || \
+    fail 'zero-length audio append probe did not report the empty-chunk case'
+  is_complete_output "$ZERO_OUT" || fail 'zero-length audio probe did not produce a complete twin'
+  for file in progress.tsv video.raw audio.s16le streams.tsv run.manifest; do
+    cmp -s "$OUT/$file" "$ZERO_OUT/$file" || fail "zero-length audio probe changed published $file"
+  done
+
+  INTERRUPT_OUT="$RUN_BASE/interrupted-output"
+  INTERRUPT_READY="$RUN_BASE/interrupted.ready"
+  INTERRUPT_LOG="$RUN_BASE/interrupted.log"
+  ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$CONTENT" --recording "$RECORDING" \
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$INTERRUPT_OUT" \
+    --test-output-block-after-begin "$INTERRUPT_READY" > "$INTERRUPT_LOG" 2>&1 &
+  interrupt_pid=$!
+  interrupt_wait=0
+  while [ ! -e "$INTERRUPT_READY" ] && [ "$interrupt_wait" -lt 200 ]; do
+    sleep 0.05
+    interrupt_wait=$((interrupt_wait + 1))
+  done
+  if [ ! -e "$INTERRUPT_READY" ]; then
+    kill -TERM "$interrupt_pid" 2>/dev/null || true
+    wait "$interrupt_pid" 2>/dev/null || true
+    fail 'interrupt control did not reach its post-begin barrier'
+  fi
+  kill -TERM "$interrupt_pid" || fail 'could not interrupt the test consumer at the post-begin barrier'
+  wait "$interrupt_pid" 2>/dev/null
+  interrupt_rc=$?
+  [ "$interrupt_rc" != 0 ] || fail 'interrupted test consumer exited successfully'
+  [ ! -e "$INTERRUPT_OUT/run.manifest" ] || fail 'interrupted output published a completion marker'
+  assert_no_success_digest "$(cat "$INTERRUPT_LOG")" interrupted-run
+
+  CONCURRENT_OUT="$RUN_BASE/concurrent-output"
+  CONCURRENT_A="$RUN_BASE/concurrent-a.log"
+  CONCURRENT_B="$RUN_BASE/concurrent-b.log"
+  ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$CONCURRENT_OUT" > "$CONCURRENT_A" 2>&1 &
+  concurrent_a=$!
+  ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
+    --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --output-dir "$CONCURRENT_OUT" > "$CONCURRENT_B" 2>&1 &
+  concurrent_b=$!
+  wait "$concurrent_a"
+  concurrent_a_rc=$?
+  wait "$concurrent_b"
+  concurrent_b_rc=$?
+  if [ "$concurrent_a_rc" = 0 ] && [ "$concurrent_b_rc" != 0 ]; then
+    owner_log=$CONCURRENT_A
+    refused_log=$CONCURRENT_B
+    refused_rc=$concurrent_b_rc
+  elif [ "$concurrent_b_rc" = 0 ] && [ "$concurrent_a_rc" != 0 ]; then
+    owner_log=$CONCURRENT_B
+    refused_log=$CONCURRENT_A
+    refused_rc=$concurrent_a_rc
+  else
+    fail "same-directory writers did not have exactly one owner (exit $concurrent_a_rc / $concurrent_b_rc)"
+  fi
+  [ "$refused_rc" = 2 ] || fail 'the competing same-directory writer did not exit as a refusal'
+  printf '%s\n' "$(cat "$refused_log")" | grep -q '^REFUSED: output.destination' || \
+    fail 'the competing writer did not report an owned-destination refusal'
+  assert_no_success_digest "$(cat "$refused_log")" competing-writer
+  is_complete_output "$CONCURRENT_OUT" || fail 'the exclusive owner did not publish a complete run'
+  printf '%s\n' "$(cat "$owner_log")" | grep -Fqx 'ASSERT-OK guest-verdict' || \
+    fail 'the exclusive owner did not complete the semantic guest assertion'
+
+  echo 'runner-output: installed-runner, output-failure, interruption, overwrite, concurrency, and repeatability controls passed'
+else
+  echo 'runner-output: installed S0 frame-tap produced separate completed observations'
+fi
