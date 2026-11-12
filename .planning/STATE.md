@@ -1,20 +1,20 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 03
-current_phase_name: S0 Vertical Slice
-current_plan: 15
-status: executing
-stopped_at: Plan 03-15 complete; parent Phase 3 goal verification pending
-last_updated: "2026-11-12T04:06:04.136Z"
+current_phase: 4
+current_phase_name: Headless Runner and Installed-Artifact Proof
+current_plan: Not started
+status: planning
+stopped_at: Phase 03 complete, ready to plan Phase 4
+last_updated: "2026-11-12T04:27:45.047Z"
 last_activity: 2026-11-11
-last_activity_desc: G4 confirmed for the exact bounded model; focused post-reply checks pass; parent goal verification is next
-state_head: 4bb6c24dab6ee55bc0c45f2aa0d69c6ae3320aa0
+last_activity_desc: Phase 03 complete, transitioned to Phase 4
+state_head: 1e9bbacb79a326012544cd2d7b08260406480574
 progress:
   total_phases: 7
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 48
   completed_plans: 48
-  percent: 29
+  percent: 43
 ---
 
 # Project State
@@ -24,22 +24,22 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-11)
 
 **Core value:** Every SNES/Super Famicom support claim is tied to a named hardware/region/cartridge profile and reproducible evidence, on a deterministic machine core independent of host concerns.
-**Current focus:** Phase 03 — S0 Vertical Slice
+**Current focus:** Phase 4 — Headless Runner and Installed-Artifact Proof
 
 ## Current Position
 
-Phase: 03 (S0 Vertical Slice) — EXECUTING
-Current Plan: 15
-Total Plans in Phase: 15
-Status: Plan 03-15 complete; awaiting parent Phase 3 goal verification
-Last activity: 2026-11-11 — Owner confirmed the exact bounded S0 model; post-reply profile checks pass; runtime deferral remains assigned to Phase 4
+Phase: 4 — Headless Runner and Installed-Artifact Proof
+Current Plan: Not started
+Total Plans in Phase: TBD
+Status: Ready to plan
+Last activity: 2026-11-11 — Phase 03 complete, transitioned to Phase 4
 
-Progress: [███░░░░░░░] 29%
+Progress: [████░░░░░░] 43%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 33
+- Total plans completed: 48
 - Average duration: -
 - Total execution time: 0 hours
 
@@ -49,6 +49,7 @@ Progress: [███░░░░░░░] 29%
 |-------|-------|-------|----------|
 | 01 | 17 | - | - |
 | 02 | 16 | - | - |
+| 03 | 15 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -150,11 +151,11 @@ Recent decisions affecting current work:
 
 ### Pending Todos
 
-None yet.
+- Phase 4: qualify required-lane runtime under unchanged resource limits; `.planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md`.
 
 ### Blockers/Concerns
 
-- Phase3 aggregate runtime gate owner-deferred to Phase4 by actual2026-11-11reply. The319.13s/240s measurement remains over; targets,checks,4jobs and full-run retry stop stay unchanged. G4 is confirmed for the exact bounded model; parent Phase3 goal verification remains pending.
+- Phase3 aggregate runtime gate owner-deferred to Phase4 by actual2026-11-11reply. The319.13s/240s measurement remains over; targets,checks,4jobs and full-run retry stop stay unchanged. G4 is confirmed for the exact bounded model; Phase3 final goal verification passed and the phase is complete.
 
 Blocking-human gates (owner). G1, G2 and the Phase 2 SingleStepTests 65816 approval under G3 are resolved; G4 is confirmed for the exact bounded model. G5 onward remain open, and future fixtures still need per-fixture G3 approval; full register in ROADMAP.md:
 - G1 toolchain acceptance — RESOLVED 2026-11-09 (accept, via the owner's "follow ur recs"); now moot after G2. Residual: the pinned toolchain stays in git-ignored `.toolchain/` (~546 MiB) until the owner removes it (`rm -rf .toolchain`)
@@ -185,11 +186,11 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phase3 plans01–15complete. The archived clean run for eadd786 passed 39/39 required rows and controls; its319.13s result remains over the240s target. The owner deferred only that exit effect to Phase4, with no full retry renewed. G4 is confirmed for the exact bounded model; focused default/ready/confirmed and claim-lint checks pass, and the negative controls detect invalid records. profile_scoped_claims remains none; hardware_revision remains model-not-qualified. Parent fresh goal verification is pending.
+- Phase3 plans01–15complete. The archived clean run for eadd786 passed 39/39 required rows and controls; its319.13s result remains over the240s target. The owner deferred only that exit effect to Phase4, with no full retry renewed. G4 is confirmed for the exact bounded model; focused default/ready/confirmed and claim-lint checks pass, and the negative controls detect invalid records. profile_scoped_claims remains none; hardware_revision remains model-not-qualified. Final goal verification passed; Phase3 is complete, and Phase4 is ready for planning.
 
 ## Session Continuity
 
-Last session: 2026-11-12T04:06:03.806Z
-Stopped at: Plan 03-15 complete; fresh Phase 3 goal verification pending
+Last session: 2026-11-12T04:28:23.532610Z
+Stopped at: Phase 03 complete, ready to plan Phase 4
 Resume file: None
-Next actor: Parent executor performs fresh Phase 3 goal verification and decides phase closure; no owner action or full run is pending.
+Next actor: Owner selects the next phase at this phase boundary. Recommended next step is Phase 4 planning; no further Phase 3 action is needed. The existing no-full-retry stop remains until an explicit new run window is agreed.

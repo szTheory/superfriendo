@@ -7,8 +7,8 @@ emulator. It aims to be a dependable, high-quality emulator core whose behavior
 can be understood, tested and integrated into useful hosts, built from the
 strongest lessons of earlier emulator projects (including libfuturo) and backed
 by automated evidence instead of repeated manual verification. The owner is the
-first user and the next actor; hosts, platforms and any wider audience are still
-open.
+first user. The original S0 diagnostic runs through the integrated headless
+software model; broader hosts, platforms and any wider audience remain open.
 
 "Superfriendo" is the owner's selected working name. Name selection is not
 trademark clearance.
@@ -40,6 +40,12 @@ Validated by Phase 2 (`02-VERIFICATION.md` passed, all five success criteria and
 - ✓ Exact pinned 65816 fixture approval, ledger and integrity checks; bounded component-only CPU L1 claim with explicit model/coverage limits (FIX-03) — Phase 2
 - ✓ Full pinned vector set, required controls, wide seed sweep, original idle budget and final clean-tree validation passed — Phase 2
 
+Validated by Phase 3 (`03-VERIFICATION.md` passed; bounded software-model evidence):
+
+- ✓ Original source-built LoROM diagnostic on the canonical machine with WRAM verdict, timeline/interrupts/basic DMA, minimal PPU, timestamped port-1 input and independent silent sample counts (MAC-01..06, COR-02/03/05) — Phase 3
+- ✓ Complete model profile and actual owner confirmation, bound to the presented and final profile identities (PRF-01/05); hardware revision remains unqualified and no scoped accuracy claim is active — Phase 3
+- ✓ Required correctness checks, semantic negative controls, review fixes, coverage and security review; aggregate required-check timing remains over and is explicitly carried into Phase 4 — Phase 3
+
 ### Active
 
 All items below are **hypotheses** drawn from the owner's seed
@@ -48,7 +54,6 @@ discussion or evidence promotes it. Detailed, ID'd hypotheses live in
 `REQUIREMENTS.md`.
 
 - [ ] A deterministic machine core, separate from host files, clocks, controller discovery/mapping, audio devices, windowing and presentation
-- [ ] A narrow, independently verifiable first SNES profile reached through an early end-to-end executable path (the profile itself is **not yet selected**)
 - [ ] A headless runner (or equivalent consumer) and an install/package proof, built from a real consumer use case
 - [ ] Machine progress, raw video, raw audio and logical input observed as separate outputs, with deterministic input recordings (explicit timing, fresh isolated state)
 - [ ] Original or rights-cleared diagnostic fixtures with recorded source, build steps, exact identity and license/redistribution terms
@@ -147,7 +152,7 @@ choice GSD may make with a recorded recommendation.
 | Pinned 65816 fixture and component-only claim | Exact MIT fixture approval recorded at G3; component L1 profile resolved by delegation, with no hardware-profile claim | ✓ Phase 2; future fixture/profile gates remain separate |
 | Bus, seeded power-on and scheduler foundation | All per-access observations, semantic assertions, mutants and seeded sweeps use one canonical C17 core | ✓ Phase 2 model contracts verified |
 | Original check-runner budget retained | Idle required lane passed in 127.01s / 150s; loaded ceiling remains 240s. Late fallback approval was unused | ✓ No idle-performance deferral needed |
-| Facade debug-reference guard | Current facade has no debug exposure; missing preventive ratchet is a concrete mandatory task before Phase 3 facade expansion | — Transferred implementation prerequisite, not claimed implemented |
+| Facade debug-reference guard | Real defined debug-symbol controls and independent source/security verification enforce the boundary | ✓ Implemented and verified in Phase 3; historical old-miss log unavailable |
 
 
 ## Evolution
@@ -168,4 +173,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-11 after Phase 2*
+*Last updated: 2026-11-11 after Phase 3*
