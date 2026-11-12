@@ -155,7 +155,9 @@ was answered `confirm-c17` on 2026-11-09, the Rust skeleton was deleted, and tho
 G1 accepted is git-ignored, is used by no inventory row, and may be removed with `rm -rf .toolchain`; that is
 the owner's call and no agent does it.
 `planned` rows have `cmd` `-`, are never run, and exist so a failure class stays on
-record (`fuzz-recording-parser`, `miri-facade`, `perf-throughput`, `wasm-digest`).
+record (`fuzz-recording-parser`, `miri-facade`). `perf-throughput` is a required
+synthetic arithmetic and workload-identity check; its separately gated installed
+runner samples are never launched by the required lane.
 `retired` rows are tombstones for removed ids and are never run.
 
 ## The inventory
@@ -331,13 +333,16 @@ above, plus SIGTERM mid-run and an all-pass positive case. Its control asserts a
 deliberately wrong expectation. Named residual: mutating a copy of the runner to prove
 the self-test fails is deferred.
 
-## CI proposal (G5 pending)
+## CI proposal (G5 approved; remote setup pending)
 
 `.github/workflows/required.yml` is a reviewable local proposal; it has not been
 uploaded or run. G5 in `docs/decisions/G5-hosting.md` remains pending. The proposal
 uses one macOS job with no path filter, runs the canonical required command once,
-and does not mark the job optional or skip it. The exact repository, upload payload,
-tool package notices and recurring hosted spend still need an owner decision.
+and does not mark the job optional or skip it. The owner approved private
+`szTheory/xkq`, tracked source/history upload, and the stated uncapped recurring
+push/PR trigger costs. The GitHub connector cannot create the repository or push
+full history. The exact upload commit/tree still needs binding; Actions stay
+disabled until the separate runtime-window approval.
 
 `/bin/bash checks/ci-workflow.sh --selftest` checks local workflow policy, the
 exact command and immutable action pins, and synthetic missing/duplicate/reordered/
