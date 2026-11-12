@@ -1,0 +1,594 @@
+#!/bin/bash
+# Static policy, authority and retained-evidence checks for the hosted required path.
+set -u
+LC_ALL=C; export LC_ALL
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+cd "$ROOT" || exit 2
+
+WORKFLOW=.github/workflows/required.yml
+G5=docs/decisions/G5-hosting.md
+WINDOWS=docs/decisions/phase4-runtime-windows.md
+CHECKOUT_SHA=3d3c42e5aac5ba805825da76410c181273ba90b1
+UPLOAD_SHA=cf430e030ddbb5b0abf93d22962f4752f3646cd9
+LLVM_FORMULA_REF=dd6e54abecf3241795c49082ca071e041e9dbf47
+LLVM_FORMULA_SHA=2ba944badd13923d5403ecd413fb9e53513363c748905299ed331557b80b39ff
+LLVM_BOTTLE_SHA=63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3
+WASMTIME_SHA=960e5216c7ebd7e9b45e6561d15821b8b801b7d54aee28c7b91921aeb30c65c8
+WASMTIME_VERSION='wasmtime 50.0.1 (c307ec81d 2026-10-29)'
+WASMTIME_URL='https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-aarch64-macos.tar.xz'
+REQUIRED_COMMAND='/bin/bash scripts/check.sh --lane required --require-clean'
+MAX_LANE_SECONDS=240
+MAX_JOB_MINUTES=20
+ARTIFACT_RETENTION_DAYS=7
+reason=""
+SELFTEST_TMP=""
+TAB=$(printf '\t')
+
+fail() {
+  reason=$1
+  echo "FAIL-REASON: ci.$reason" >&2
+  return 1
+}
+
+usage() {
+  echo "usage: ci-workflow.sh --selftest | --authority-check | --execute-approved | --evidence-check [--evidence-dir DIR] | --collect-evidence [--evidence-dir DIR]" >&2
+  exit 2
+}
+
+count_exact() {
+  awk -v wanted="$1" '$0 == wanted { n++ } END { print n + 0 }' "$2"
+}
+
+count_contains() {
+  awk -v wanted="$1" 'index($0, wanted) { n++ } END { print n + 0 }' "$2"
+}
+
+expect_exact() {
+  local wanted=$1 file=$2 count=$3 observed
+  observed=$(count_exact "$wanted" "$file")
+  [ "$observed" -eq "$count" ] || { reason="workflow.line-count:$wanted:$observed"; return 1; }
+}
+
+expect_contains() {
+  local wanted=$1 file=$2 count=$3 observed
+  observed=$(count_contains "$wanted" "$file")
+  [ "$observed" -eq "$count" ] || { reason="workflow.fragment-count:$wanted:$observed"; return 1; }
+}
+
+workflow_check() {
+  local file=${1:-$WORKFLOW} line forbidden job_count permission_count if_count
+  local actual_events expected_events
+  [ -f "$file" ] && [ ! -L "$file" ] || { reason=workflow_missing; return 1; }
+  expect_exact 'name: Superfriendo required checks' "$file" 1 || return 1
+  expect_exact 'permissions:' "$file" 1 || return 1
+  expect_exact '  contents: read' "$file" 1 || return 1
+  expect_exact 'jobs:' "$file" 1 || return 1
+  expect_exact '  required:' "$file" 1 || return 1
+  expect_exact '    name: Canonical required lane' "$file" 1 || return 1
+  expect_exact '    runs-on: macos-15' "$file" 1 || return 1
+  expect_exact '    timeout-minutes: 20' "$file" 1 || return 1
+  expect_exact '        timeout-minutes: 10' "$file" 1 || return 1
+  expect_exact '        timeout-minutes: 2' "$file" 1 || return 1
+  expect_exact '        timeout-minutes: 4' "$file" 1 || return 1
+  expect_exact "        run: $REQUIRED_COMMAND" "$file" 1 || return 1
+  expect_exact "        uses: actions/checkout@$CHECKOUT_SHA" "$file" 1 || return 1
+  expect_exact "        uses: actions/upload-artifact@$UPLOAD_SHA" "$file" 1 || return 1
+  expect_exact '          persist-credentials: false' "$file" 1 || return 1
+  expect_exact '          fetch-depth: 0' "$file" 1 || return 1
+  expect_exact '          retention-days: 7' "$file" 1 || return 1
+  expect_exact '          if-no-files-found: error' "$file" 1 || return 1
+  expect_exact '        if: always()' "$file" 2 || return 1
+  if_count=$(count_contains 'if:' "$file")
+  [ "$if_count" -eq 2 ] || { reason="workflow.if-count:$if_count"; return 1; }
+  expect_contains 'actions/checkout@' "$file" 1 || return 1
+  expect_contains 'actions/upload-artifact@' "$file" 1 || return 1
+  expect_contains 'PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin' "$file" 1 || return 1
+  expect_contains "$LLVM_FORMULA_REF/Formula/l/llvm@21.rb" "$file" 1 || return 1
+  expect_contains "$LLVM_FORMULA_SHA" "$file" 1 || return 1
+  expect_contains "$LLVM_BOTTLE_SHA" "$file" 2 || return 1
+  expect_contains "$WASMTIME_URL" "$file" 1 || return 1
+  expect_contains "$WASMTIME_SHA" "$file" 1 || return 1
+  expect_contains "$WASMTIME_VERSION" "$file" 1 || return 1
+  expect_contains 'HOMEBREW_NO_AUTO_UPDATE: "1"' "$file" 1 || return 1
+  expect_contains 'brew list --versions zstd' "$file" 1 || return 1
+  expect_contains 'brew install --force-bottle' "$file" 1 || return 1
+  expect_contains '--proto-redir' "$file" 4 || return 1
+  expect_contains '--disable' "$file" 4 || return 1
+  expect_contains '--retry 0' "$file" 4 || return 1
+  expect_contains 'ci-environment.sh --check' "$file" 1 || return 1
+  expect_contains 'ci-workflow.sh --collect-evidence' "$file" 1 || return 1
+  expect_contains 'ci-required-evidence' "$file" 4 || return 1
+  expect_contains 'CI_JOB_STATUS: ${{ job.status }}' "$file" 1 || return 1
+  job_count=$(awk '/^jobs:$/ { inside=1; next } inside && /^[^ ]/ { inside=0 } inside && /^  [^ ]+:$/ { n++ } END { print n + 0 }' "$file")
+  [ "$job_count" -eq 1 ] || { reason="workflow.job-count:$job_count"; return 1; }
+  permission_count=$(awk '/^permissions:$/ { inside=1; next } inside && /^[^ ]/ { inside=0 } inside && /^  [a-z_]+: (read|write|none)$/ { n++ } END { print n + 0 }' "$file")
+  [ "$permission_count" -eq 1 ] || { reason="workflow.permission-count:$permission_count"; return 1; }
+
+  for forbidden in \
+    'pull_request_target' 'workflow_run' 'schedule:' 'release:' 'secrets.' \
+    'write-all' 'contents: write' 'packages: write' 'id-token: write' \
+    'actions/cache' 'cache:' 'strategy:' 'container:' 'services:' \
+    'self-hosted' 'continue-on-error:' '|| true'; do
+    if grep -Fq "$forbidden" "$file"; then
+      reason="workflow.forbidden:$forbidden"
+      return 1
+    fi
+  done
+
+  # Compare the complete trigger block so extra events and widened filters refuse.
+  actual_events=$(sed -n '/^on:$/,/^permissions:$/p' "$file" | sed '$d')
+  expected_events=$(cat <<'EOF'
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+EOF
+)
+  if [ "$actual_events" != "$expected_events" ]; then
+    reason=workflow.event-block
+    return 1
+  fi
+  rm -f "${TMPDIR:-/tmp}/xkq-ci-events.$$"
+  reason=""
+  return 0
+}
+
+timeout_allowed() {
+  local configured=$1 maximum=$2
+  case "$configured:$maximum" in *[!0-9:]*) return 1 ;; esac
+  [ "$configured" -le "$maximum" ]
+}
+
+record_field() {
+  local file=$1 key=$2 wanted=$3 count value
+  count=$(awk -F= -v k="$key" '$1 == k { n++ } END { print n + 0 }' "$file")
+  [ "$count" -eq 1 ] || return 1
+  value=$(sed -n "s/^$key=//p" "$file")
+  [ "$value" = "$wanted" ]
+}
+
+authority_check() {
+  local g5=${1:-$G5} windows=${2:-$WINDOWS} actual workflow_sha
+  [ -f "$g5" ] && [ ! -L "$g5" ] || { reason=authority.g5-missing; return 1; }
+  workflow_sha=$(shasum -a 256 "$WORKFLOW" | awk '{ print $1 }') || { reason=authority.workflow-hash; return 1; }
+  for actual in \
+    'decision=approved' \
+    'repository=szTheory/xkq' \
+    'visibility=private' \
+    'default_branch=main' \
+    "workflow=$WORKFLOW" \
+    "workflow_sha256=$workflow_sha" \
+    "checkout_action_sha=$CHECKOUT_SHA" \
+    "upload_action_sha=$UPLOAD_SHA" \
+    'runner_label=macos-15' \
+    'runner_arch=ARM64' \
+    'max_job_minutes=20' \
+    'max_required_step_minutes=4' \
+    'max_runs=one' \
+    'workflow_triggers=push-main,pull-request-main,workflow_dispatch' \
+    'repository_actions=disabled-until-runtime-window' \
+    'enable_actions=after-window-approval' \
+    'repeat_run_spend=owner-accepted-per-trigger' \
+    'account_billing=unknown-accepted' \
+    'artifact_retention_days=7' \
+    "llvm_formula_ref=$LLVM_FORMULA_REF" \
+    "llvm_formula_sha256=$LLVM_FORMULA_SHA" \
+    "llvm_bottle_sha256=$LLVM_BOTTLE_SHA" \
+    'llvm_download_ceiling_bytes=1073741824' \
+    'llvm_installed_ceiling_bytes=4294967296' \
+    'llvm_license=Apache-2.0 WITH LLVM-exception' \
+    'wasmtime_version=50.0.1' \
+    'wasmtime_asset=wasmtime-v50.0.1-aarch64-macos.tar.xz' \
+    "wasmtime_asset_sha256=$WASMTIME_SHA" \
+    'wasmtime_download_ceiling_bytes=67108864' \
+    'wasmtime_installed_ceiling_bytes=134217728' \
+    'wasmtime_license=Apache-2.0 WITH LLVM-exception' \
+    'repository_creation=approved' \
+    'source_upload=approved' \
+    'hosted_execution=window-gated' \
+    'public_visibility=not-authorized' \
+    'project_license=unselected'; do
+    if ! record_field "$g5" "${actual%%=*}" "${actual#*=}"; then
+      reason=authority.g5-scope-mismatch
+      return 1
+    fi
+  done
+  grep -Eq '^source_commit=[0-9a-f]{40}$' "$g5" || { reason=authority.source-commit-unbound; return 1; }
+  grep -Eq '^source_tree_sha256=[0-9a-f]{64}$' "$g5" || { reason=authority.source-tree-unbound; return 1; }
+  grep -Eq '^owner_reply=.+$' "$g5" || { reason=authority.owner-reply-missing; return 1; }
+  grep -Eq '^owner_reply_attribution=owner$' "$g5" || { reason=authority.owner-attribution-missing; return 1; }
+  grep -Eq '^decision_date=[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$g5" || { reason=authority.date-missing; return 1; }
+  [ -f "$windows" ] && [ ! -L "$windows" ] || { reason=authority.runtime-window-missing; return 1; }
+  grep -Eq '^decision=approved$' "$windows" || { reason=authority.runtime-window-not-approved; return 1; }
+  grep -Eq '^hosted_runs=1$' "$windows" || { reason=authority.runtime-window-scope; return 1; }
+  grep -Eq '^hosted_consumed=no$' "$windows" || { reason=authority.runtime-window-consumed; return 1; }
+  reason=""
+  return 0
+}
+
+execution_guard() {
+  authority_check "${1:-$G5}" "${2:-$WINDOWS}" || return 1
+  reason=external-executor-unavailable
+  return 1
+}
+
+collect_evidence() {
+  local target=${1:-${CI_EVIDENCE_DIR:-}} base run_count run_dir result_file file identity_path identity_tree
+  identity_tree=missing
+  [ -n "$target" ] || { reason=evidence.directory-unset; return 1; }
+  case "$target" in /*) ;; *) reason=evidence.directory-not-absolute; return 1 ;; esac
+  mkdir -p "$target" || { reason=evidence.directory-create; return 1; }
+  base=${2:-build/check}
+  [ -d "$base" ] || base=""
+  {
+    echo 'format=xkq-ci-hosted-evidence-v1'
+    echo "run_id=${GITHUB_RUN_ID:-missing}"
+    echo "run_attempt=${GITHUB_RUN_ATTEMPT:-missing}"
+    echo "event=${GITHUB_EVENT_NAME:-missing}"
+    echo "workflow=${GITHUB_WORKFLOW:-missing}"
+    echo "job=${GITHUB_JOB:-missing}"
+    echo "runner_os=${RUNNER_OS:-missing}"
+    echo "runner_arch=${RUNNER_ARCH:-missing}"
+    echo "source_commit=${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo missing)}"
+    echo "checked_out_commit=$(git rev-parse HEAD 2>/dev/null || echo missing)"
+    echo "job_status=${CI_JOB_STATUS:-missing}"
+    echo "required_command=$REQUIRED_COMMAND"
+    echo 'required_invocations=1'
+    echo 'hosted_evidence=yes'
+  } > "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
+  if [ -n "$base" ]; then
+    mkdir -p "$target/required" || { reason=evidence.copy-directory; return 1; }
+    run_count=0
+    for run_dir in "$base"/*; do
+      [ -d "$run_dir" ] || continue
+      [ -f "$run_dir/results.tsv" ] || continue
+      run_count=$((run_count + 1))
+      result_file=$run_dir/results.tsv
+      cp "$result_file" "$target/required/results.tsv" || { reason=evidence.copy-results; return 1; }
+      for file in timing.txt reconcile.txt; do
+        [ ! -f "$run_dir/$file" ] || cp "$run_dir/$file" "$target/required/$file" || { reason=evidence.copy-record; return 1; }
+      done
+      if [ -d "$run_dir/logs" ]; then
+        cp -R "$run_dir/logs" "$target/required/logs" || { reason=evidence.copy-logs; return 1; }
+      fi
+      if [ -f "$run_dir/run-identity.txt" ]; then
+        cp "$run_dir/run-identity.txt" "$target/required/run-identity.txt" || { reason=evidence.copy-identity; return 1; }
+        identity_path="$target/required/run-identity.txt"
+        identity_tree=$(sed -n 's/^source_tree_sha256=//p' "$identity_path")
+      fi
+    done
+    echo "required_result_dirs=$run_count" >> "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
+    echo "source_tree_sha256=${identity_tree:-missing}" >> "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
+  else
+    echo 'required_result_dirs=0' >> "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
+    echo 'source_tree_sha256=missing' >> "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
+  fi
+  if [ -n "${CI_ENV_REPORT:-}" ] && [ -f "$CI_ENV_REPORT" ]; then
+    cp "$CI_ENV_REPORT" "$target/environment.tsv" || { reason=evidence.copy-environment; return 1; }
+  fi
+  reason=""
+  echo "ci-workflow: evidence staged at $target"
+}
+
+evidence_check() {
+  local dir=${1:-} file rows expected actual id outcome exit_code row_reason started duration control actual_rows expected_id row_index
+  local source_commit checked_out_commit source_tree identity_path identity_commit identity_tree run_complete current_tree expected_inventory run_id run_attempt event
+  [ -n "$dir" ] && [ -d "$dir" ] || { reason=evidence.directory-missing; return 1; }
+  file="$dir/hosted.tsv"
+  [ -f "$file" ] && [ ! -L "$file" ] || { reason=evidence.manifest-missing; return 1; }
+  record_field "$file" required_command "$REQUIRED_COMMAND" || { reason=evidence.command-mismatch; return 1; }
+  record_field "$file" required_invocations 1 || { reason=evidence.invocation-count; return 1; }
+  record_field "$file" hosted_evidence yes || { reason=evidence.not-hosted; return 1; }
+  run_id=$(sed -n 's/^run_id=//p' "$file")
+  run_attempt=$(sed -n 's/^run_attempt=//p' "$file")
+  event=$(sed -n 's/^event=//p' "$file")
+  printf '%s\n' "$run_id" | grep -Eq '^[0-9]+$' || { reason=evidence.run-id; return 1; }
+  printf '%s\n' "$run_attempt" | grep -Eq '^[1-9][0-9]*$' || { reason=evidence.run-attempt; return 1; }
+  case "$event" in push|pull_request|workflow_dispatch) ;; *) reason=evidence.event; return 1 ;; esac
+  record_field "$file" run_id "$run_id" || { reason=evidence.run-id-count; return 1; }
+  record_field "$file" run_attempt "$run_attempt" || { reason=evidence.run-attempt-count; return 1; }
+  record_field "$file" event "$event" || { reason=evidence.event-count; return 1; }
+  record_field "$file" workflow 'Superfriendo required checks' || { reason=evidence.workflow-mismatch; return 1; }
+  record_field "$file" job required || { reason=evidence.job-mismatch; return 1; }
+  record_field "$file" runner_os macOS || { reason=evidence.runner-os; return 1; }
+  record_field "$file" runner_arch ARM64 || { reason=evidence.runner-arch; return 1; }
+  record_field "$file" job_status success || { reason=evidence.job-not-success; return 1; }
+  record_field "$file" required_result_dirs 1 || { reason=evidence.result-dir-count; return 1; }
+  source_commit=$(sed -n 's/^source_commit=//p' "$file")
+  checked_out_commit=$(sed -n 's/^checked_out_commit=//p' "$file")
+  source_tree=$(sed -n 's/^source_tree_sha256=//p' "$file")
+  printf '%s\n' "$source_commit" | grep -Eq '^[0-9a-f]{40}$' || { reason=evidence.source-commit; return 1; }
+  [ "$source_commit" = "$checked_out_commit" ] || { reason=evidence.checkout-commit-mismatch; return 1; }
+  printf '%s\n' "$source_tree" | grep -Eq '^[0-9a-f]{64}$' || { reason=evidence.source-tree; return 1; }
+  [ "$(git rev-parse HEAD 2>/dev/null)" = "$source_commit" ] || { reason=evidence.local-commit-mismatch; return 1; }
+  file="$dir/required/results.tsv"
+  [ -f "$file" ] && [ ! -L "$file" ] || { reason=evidence.results-missing; return 1; }
+  awk -F '\t' '$1 ~ /^RUN-COMPLETE/ { n++ } END { if (n != 1) exit 1 }' "$file" || { reason=evidence.completion-missing-or-duplicate; return 1; }
+  expected="$dir/.expected.$$"
+  actual="$dir/.actual.$$"
+  awk -F '\t' '$1 !~ /^#/ && $2 == "required" { print $1 }' checks/inventory.tsv > "$expected" || { reason=evidence.inventory-read; return 1; }
+  awk -F '\t' 'NF == 8 && $1 !~ /^RUN-COMPLETE/ { print $2 "\t" $3 "\t" $4 "\t" $5 "\t" $8 }' "$file" > "$actual" || { rm -f "$expected" "$actual"; reason=evidence.results-read; return 1; }
+  rows=$(wc -l < "$expected" | tr -d '[:space:]')
+  [ "$rows" -gt 0 ] || { rm -f "$expected" "$actual"; reason=evidence.inventory-empty; return 1; }
+  actual_rows=$(wc -l < "$actual" | tr -d '[:space:]')
+  [ "$actual_rows" = "$rows" ] || { rm -f "$expected" "$actual"; reason=evidence.missing-or-duplicate-row; return 1; }
+  run_complete=$(awk -F ' ' '$1 == "RUN-COMPLETE" { print $2 " " $3 }' "$file")
+  [ "$run_complete" = "required=$rows passed=$rows" ] || { rm -f "$expected" "$actual"; reason=evidence.incomplete-run; return 1; }
+  row_index=0
+  while IFS="$TAB" read -r id outcome exit_code row_reason control; do
+    expected_id=$(sed -n "$((row_index + 1))p" "$expected")
+    if [ "$id" != "$expected_id" ]; then rm -f "$expected" "$actual"; reason=evidence.row-order-or-id; return 1; fi
+    if [ "$outcome" != PASS ] || [ "$exit_code" != 0 ] || [ "$row_reason" != - ] || [ "$control" != PASS ]; then
+      rm -f "$expected" "$actual"
+      case "$row_reason:$exit_code" in
+        E_SKIPPED:*|*:77) reason=evidence.row-skipped ;;
+        E_CANCELLED:129|E_CANCELLED:130|E_CANCELLED:143) reason=evidence.row-cancelled ;;
+        E_TIMEOUT:*) reason=evidence.row-timeout ;;
+        *) reason=evidence.row-failed ;;
+      esac
+      return 1
+    fi
+    row_index=$((row_index + 1))
+  done < "$actual"
+  rm -f "$expected" "$actual"
+  identity_path="$dir/required/run-identity.txt"
+  [ -f "$identity_path" ] && [ ! -L "$identity_path" ] || { reason=evidence.identity-missing; return 1; }
+  identity_commit=$(sed -n 's/^source_commit=//p' "$identity_path")
+  identity_tree=$(sed -n 's/^source_tree_sha256=//p' "$identity_path")
+  [ "$identity_commit" = "$source_commit" ] || { reason=evidence.identity-commit-mismatch; return 1; }
+  [ "$identity_tree" = "$source_tree" ] || { reason=evidence.identity-tree-mismatch; return 1; }
+  grep -Fxq 'worktree=clean' "$identity_path" || { reason=evidence.identity-worktree; return 1; }
+  expected_inventory=$(shasum -a 256 checks/inventory.tsv | awk '{ print $1 }')
+  grep -Fxq "check_inventory_sha256=$expected_inventory" "$identity_path" || { reason=evidence.identity-inventory; return 1; }
+  current_tree=$(/bin/bash scripts/tree-hash.sh) || { reason=evidence.tree-hash; return 1; }
+  current_tree=${current_tree%% *}
+  [ "$current_tree" = "$source_tree" ] || { reason=evidence.source-tree-mismatch; return 1; }
+  reason=""
+  echo "ci-workflow: retained required evidence is complete ($rows rows, all controls passed)"
+}
+
+write_review_report() {
+  local dir=${1:-build/check/ci-workflow}
+  mkdir -p "$dir" || { reason=review-report-directory; return 1; }
+  workflow_check "$WORKFLOW" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
+  {
+    echo 'format=xkq-ci-review-v1'
+    echo "workflow_sha256=$(shasum -a 256 "$WORKFLOW" | awk '{ print $1 }')"
+    echo "inventory_sha256=$(shasum -a 256 checks/inventory.tsv | awk '{ print $1 }')"
+    echo "required_command=$REQUIRED_COMMAND"
+    echo 'required_command_count=1'
+    echo 'job_count=1'
+    echo 'runner=macos-15'
+    echo 'contents_permission=read'
+    echo "checkout_action_sha=$CHECKOUT_SHA"
+    echo "upload_action_sha=$UPLOAD_SHA"
+    echo "llvm21_formula_ref=$LLVM_FORMULA_REF"
+    echo "llvm21_formula_sha256=$LLVM_FORMULA_SHA"
+    echo "llvm21_bottle_sha256=$LLVM_BOTTLE_SHA"
+    echo "wasmtime_version=$WASMTIME_VERSION"
+    echo "wasmtime_asset_sha256=$WASMTIME_SHA"
+    echo "lane_outer_limit_seconds=$MAX_LANE_SECONDS"
+    echo "job_timeout_minutes=$MAX_JOB_MINUTES"
+    echo "artifact_retention_days=$ARTIFACT_RETENTION_DAYS"
+    echo 'selection=all-required-in-inventory-order'
+    echo 'local_report=configuration-only'
+    echo 'hosted_execution=none'
+    echo 'runtime_qualification=none'
+    echo 'external_write=none'
+  } > "$dir/configuration.tsv" || { reason=review-report-write; return 1; }
+  echo "ci-workflow: configuration-only review report at $dir/configuration.tsv"
+}
+
+make_fixture() {
+  local dest=$1
+  awk -F '\t' '$1 !~ /^#/ && $2 == "required" { printf "fixture\t%s\tPASS\t0\t-\t0\t0\tPASS\n", $1; n++ } END { printf "RUN-COMPLETE required=%d passed=%d\n", n, n }' checks/inventory.tsv > "$dest"
+}
+
+selftest() {
+  local temp fixture expected_rows row_count exact_equal above result first_id first_line source_tree
+  SELFTEST_TMP=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ci-selftest.XXXXXX") || { fail selftest-temp; return 1; }
+  temp=$SELFTEST_TMP
+  trap 'if [ -n "$SELFTEST_TMP" ]; then rm -rf "$SELFTEST_TMP"; fi' EXIT HUP INT TERM
+  workflow_check "$WORKFLOW" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
+  timeout_allowed 240 "$MAX_LANE_SECONDS" || { fail timeout-equality; return 1; }
+  if timeout_allowed 241 "$MAX_LANE_SECONDS"; then fail timeout-overrun; return 1; fi
+
+  awk -v command="        run: $REQUIRED_COMMAND" '{ print; if ($0 == command) print }' "$WORKFLOW" > "$temp/duplicate-command.yml"
+  workflow_check "$temp/duplicate-command.yml" >/dev/null 2>&1 && { fail selftest-duplicate-command-passed; return 1; }
+  case "$reason" in workflow.line-count:*) ;; *) fail selftest-duplicate-command-reason; return 1 ;; esac
+  awk '/^  required:$/ { print; print "    if: false"; next } { print }' "$WORKFLOW" > "$temp/skipped-job.yml"
+  workflow_check "$temp/skipped-job.yml" >/dev/null 2>&1 && { fail selftest-skipped-job-passed; return 1; }
+  [ "$reason" = workflow.if-count:3 ] || { fail selftest-skipped-job-reason; return 1; }
+  awk '/^  required:$/ { print; print "  extra:"; next } { print }' "$WORKFLOW" > "$temp/duplicate-job.yml"
+  workflow_check "$temp/duplicate-job.yml" >/dev/null 2>&1 && { fail selftest-duplicate-job-passed; return 1; }
+  [ "$reason" = workflow.job-count:2 ] || { fail selftest-duplicate-job-reason; return 1; }
+  awk '/^  contents: read$/ { print; print "  actions: read"; next } { print }' "$WORKFLOW" > "$temp/expanded-permissions.yml"
+  workflow_check "$temp/expanded-permissions.yml" >/dev/null 2>&1 && { fail selftest-expanded-permissions-passed; return 1; }
+  [ "$reason" = workflow.permission-count:2 ] || { fail selftest-expanded-permissions-reason; return 1; }
+  awk '/^  workflow_dispatch:$/ { print "  workflow_call:" } { print }' "$WORKFLOW" > "$temp/extra-trigger.yml"
+  workflow_check "$temp/extra-trigger.yml" >/dev/null 2>&1 && { fail selftest-extra-trigger-passed; return 1; }
+  [ "$reason" = workflow.event-block ] || { fail selftest-extra-trigger-reason; return 1; }
+  sed 's/branches: \[main\]/branches: [\*]/' "$WORKFLOW" > "$temp/widened-trigger.yml"
+  workflow_check "$temp/widened-trigger.yml" >/dev/null 2>&1 && { fail selftest-widened-trigger-passed; return 1; }
+  [ "$reason" = workflow.event-block ] || { fail selftest-widened-trigger-reason; return 1; }
+  sed "s/$CHECKOUT_SHA/0000000000000000000000000000000000000000/" "$WORKFLOW" > "$temp/wrong-checkout-pin.yml"
+  workflow_check "$temp/wrong-checkout-pin.yml" >/dev/null 2>&1 && { fail selftest-wrong-checkout-pin-passed; return 1; }
+  case "$reason" in workflow.line-count:*) ;; *) fail selftest-wrong-checkout-pin-reason; return 1 ;; esac
+  sed "s/$UPLOAD_SHA/0000000000000000000000000000000000000000/" "$WORKFLOW" > "$temp/wrong-upload-pin.yml"
+  workflow_check "$temp/wrong-upload-pin.yml" >/dev/null 2>&1 && { fail selftest-wrong-upload-pin-passed; return 1; }
+  case "$reason" in workflow.line-count:*) ;; *) fail selftest-wrong-upload-pin-reason; return 1 ;; esac
+  sed "s/$LLVM_BOTTLE_SHA/0000000000000000000000000000000000000000000000000000000000000000/" "$WORKFLOW" > "$temp/wrong-llvm-pin.yml"
+  workflow_check "$temp/wrong-llvm-pin.yml" >/dev/null 2>&1 && { fail selftest-wrong-llvm-pin-passed; return 1; }
+  case "$reason" in workflow.fragment-count:*) ;; *) fail selftest-wrong-llvm-pin-reason; return 1 ;; esac
+  sed "s/$WASMTIME_SHA/0000000000000000000000000000000000000000000000000000000000000000/" "$WORKFLOW" > "$temp/wrong-wasmtime-pin.yml"
+  workflow_check "$temp/wrong-wasmtime-pin.yml" >/dev/null 2>&1 && { fail selftest-wrong-wasmtime-pin-passed; return 1; }
+  case "$reason" in workflow.fragment-count:*) ;; *) fail selftest-wrong-wasmtime-pin-reason; return 1 ;; esac
+
+  mkdir -p "$temp/authority"
+  {
+    echo 'decision=approved'
+    echo 'repository=szTheory/xkq'
+    echo 'visibility=private'
+    echo 'default_branch=main'
+    echo "workflow=$WORKFLOW"
+    echo "workflow_sha256=$(shasum -a 256 "$WORKFLOW" | awk '{ print $1 }')"
+    echo "checkout_action_sha=$CHECKOUT_SHA"
+    echo "upload_action_sha=$UPLOAD_SHA"
+    echo 'runner_label=macos-15'
+    echo 'runner_arch=ARM64'
+    echo 'max_job_minutes=20'
+    echo 'max_required_step_minutes=4'
+    echo 'max_runs=one'
+    echo 'workflow_triggers=push-main,pull-request-main,workflow_dispatch'
+    echo 'repository_actions=disabled-until-runtime-window'
+    echo 'enable_actions=after-window-approval'
+    echo 'repeat_run_spend=owner-accepted-per-trigger'
+    echo 'account_billing=unknown-accepted'
+    echo 'artifact_retention_days=7'
+    echo "llvm_formula_ref=$LLVM_FORMULA_REF"
+    echo "llvm_formula_sha256=$LLVM_FORMULA_SHA"
+    echo "llvm_bottle_sha256=$LLVM_BOTTLE_SHA"
+    echo 'llvm_download_ceiling_bytes=1073741824'
+    echo 'llvm_installed_ceiling_bytes=4294967296'
+    echo 'llvm_license=Apache-2.0 WITH LLVM-exception'
+    echo 'wasmtime_version=50.0.1'
+    echo 'wasmtime_asset=wasmtime-v50.0.1-aarch64-macos.tar.xz'
+    echo "wasmtime_asset_sha256=$WASMTIME_SHA"
+    echo 'wasmtime_download_ceiling_bytes=67108864'
+    echo 'wasmtime_installed_ceiling_bytes=134217728'
+    echo 'wasmtime_license=Apache-2.0 WITH LLVM-exception'
+    echo 'repository_creation=approved'
+    echo 'source_upload=approved'
+    echo 'hosted_execution=window-gated'
+    echo 'public_visibility=not-authorized'
+    echo 'project_license=unselected'
+    echo 'source_commit=1111111111111111111111111111111111111111'
+    echo 'source_tree_sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+    echo 'owner_reply=synthetic selftest fixture only'
+    echo 'owner_reply_attribution=owner'
+    echo 'decision_date=2026-11-12'
+  } > "$temp/authority/g5.tsv"
+  {
+    echo 'decision=approved'
+    echo 'hosted_runs=1'
+    echo 'hosted_consumed=no'
+  } > "$temp/authority/windows.tsv"
+  authority_check "$temp/authority/g5.tsv" "$temp/authority/windows.tsv" || { echo "FAIL-REASON: ci.selftest-authority-positive:$reason" >&2; return 1; }
+  sed 's/^llvm_license=.*/llvm_license=GPL-3.0-only/' "$temp/authority/g5.tsv" > "$temp/authority/g5-wrong-license.tsv"
+  if execution_guard "$temp/authority/g5-wrong-license.tsv" "$temp/authority/windows.tsv"; then fail selftest-wrong-license-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-wrong-license-reason; return 1; }
+  sed 's/^wasmtime_license=.*/wasmtime_license=GPL-3.0-only/' "$temp/authority/g5.tsv" > "$temp/authority/g5-wrong-wasmtime-license.tsv"
+  if execution_guard "$temp/authority/g5-wrong-wasmtime-license.tsv" "$temp/authority/windows.tsv"; then fail selftest-wrong-wasmtime-license-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-wrong-wasmtime-license-reason; return 1; }
+  if execution_guard "$temp/missing-g5.tsv" "$temp/authority/windows.tsv"; then fail selftest-missing-authority-passed; return 1; fi
+  [ "$reason" = authority.g5-missing ] || { fail selftest-missing-authority-reason; return 1; }
+  if execution_guard "$temp/authority/g5.tsv" "$temp/missing-window.tsv"; then fail selftest-missing-window-passed; return 1; fi
+  [ "$reason" = authority.runtime-window-missing ] || { fail selftest-missing-window-reason; return 1; }
+  sed 's/^repository=szTheory\/xkq$/repository=szTheory\/wrong/' "$temp/authority/g5.tsv" > "$temp/authority/g5-mismatch.tsv"
+  if execution_guard "$temp/authority/g5-mismatch.tsv" "$temp/authority/windows.tsv"; then fail selftest-scope-mismatch-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-scope-mismatch-reason; return 1; }
+  sed 's/^hosted_consumed=no$/hosted_consumed=yes/' "$temp/authority/windows.tsv" > "$temp/authority/windows-consumed.tsv"
+  if execution_guard "$temp/authority/g5.tsv" "$temp/authority/windows-consumed.tsv"; then fail selftest-consumed-window-passed; return 1; fi
+  [ "$reason" = authority.runtime-window-consumed ] || { fail selftest-consumed-window-reason; return 1; }
+  if execution_guard "$temp/authority/g5.tsv" "$temp/authority/windows.tsv"; then fail selftest-executor-guard-passed; return 1; fi
+  [ "$reason" = external-executor-unavailable ] || { fail selftest-executor-guard-reason; return 1; }
+
+  make_fixture "$temp/results.tsv" || { fail selftest-fixture; return 1; }
+  source_tree=$(/bin/bash scripts/tree-hash.sh) || { fail selftest-tree-hash; return 1; }
+  source_tree=${source_tree%% *}
+  printf '%s\n' "$source_tree" | grep -Eq '^[0-9a-f]{64}$' || { fail selftest-tree-shape; return 1; }
+  mkdir -p "$temp/evidence/required"
+  cp "$temp/results.tsv" "$temp/evidence/required/results.tsv"
+  {
+    echo 'run_id=12345'
+    echo 'run_attempt=1'
+    echo 'event=workflow_dispatch'
+    echo 'workflow=Superfriendo required checks'
+    echo 'job=required'
+    echo 'job_status=success'
+    echo 'runner_os=macOS'
+    echo 'runner_arch=ARM64'
+    echo "source_commit=$(git rev-parse HEAD)"
+    echo "checked_out_commit=$(git rev-parse HEAD)"
+    echo "source_tree_sha256=$source_tree"
+    echo 'required_command=/bin/bash scripts/check.sh --lane required --require-clean'
+    echo 'required_invocations=1'
+    echo 'hosted_evidence=yes'
+    echo 'required_result_dirs=1'
+  } > "$temp/evidence/hosted.tsv"
+  {
+    echo 'format=xkq-run-identity-v1'
+    echo "source_commit=$(git rev-parse HEAD)"
+    echo "source_tree_sha256=$source_tree"
+    echo 'worktree=clean'
+    echo "check_inventory_sha256=$(shasum -a 256 checks/inventory.tsv | awk '{ print $1 }')"
+  } > "$temp/evidence/required/run-identity.txt"
+  evidence_check "$temp/evidence" >/dev/null || { echo "FAIL-REASON: ci.selftest-clean-evidence:$reason" >&2; return 1; }
+
+  # Missing, duplicate, reordered, skipped, cancelled and failed rows each refuse distinctly.
+  sed 's/^job_status=success$/job_status=cancelled/' "$temp/evidence/hosted.tsv" > "$temp/hosted-cancelled.tsv"
+  cp "$temp/evidence/hosted.tsv" "$temp/saved-hosted.tsv"
+  cp "$temp/hosted-cancelled.tsv" "$temp/evidence/hosted.tsv"
+  evidence_check "$temp/evidence" >/dev/null 2>&1 && { fail selftest-cancelled-job-passed; return 1; }
+  [ "$reason" = evidence.job-not-success ] || { fail selftest-cancelled-job-reason; return 1; }
+  cp "$temp/saved-hosted.tsv" "$temp/evidence/hosted.tsv"
+  cp "$temp/results.tsv" "$temp/saved.tsv"
+  sed '1d' "$temp/saved.tsv" > "$temp/evidence/required/results.tsv"
+  if evidence_check "$temp/evidence"; then fail selftest-missing-passed; return 1; fi
+  cp "$temp/saved.tsv" "$temp/evidence/required/results.tsv"
+  awk -F '\t' 'NR == 1 { first=$0; next } NR == 2 { second=$0; print second; print first; next } { print }' "$temp/saved.tsv" > "$temp/evidence/required/results.tsv"
+  if evidence_check "$temp/evidence"; then fail selftest-reordered-passed; return 1; fi
+  cp "$temp/saved.tsv" "$temp/evidence/required/results.tsv"
+  first_id=$(awk -F '\t' 'NR == 1 { print $2 }' "$temp/saved.tsv")
+  awk -F '\t' -v OFS='\t' -v id="$first_id" '$2 == id { $3="FAIL"; $4="77"; $5="E_SKIPPED"; $8="FAIL" } { print }' "$temp/saved.tsv" > "$temp/evidence/required/results.tsv"
+  evidence_check "$temp/evidence" >/dev/null 2>&1 && { fail selftest-skipped-passed; return 1; }
+  [ "$reason" = evidence.row-skipped ] || { fail selftest-skipped-reason; return 1; }
+  awk -F '\t' -v OFS='\t' -v id="$first_id" '$2 == id { $3="FAIL"; $4="130"; $5="E_CANCELLED"; $8="FAIL" } { print }' "$temp/saved.tsv" > "$temp/evidence/required/results.tsv"
+  evidence_check "$temp/evidence" >/dev/null 2>&1 && { fail selftest-cancelled-passed; return 1; }
+  [ "$reason" = evidence.row-cancelled ] || { fail selftest-cancelled-reason; return 1; }
+  awk -F '\t' -v OFS='\t' -v id="$first_id" '$2 == id { $3="FAIL"; $4="1"; $5="fixture.failure"; $8="FAIL" } { print }' "$temp/saved.tsv" > "$temp/evidence/required/results.tsv"
+  evidence_check "$temp/evidence" >/dev/null 2>&1 && { fail selftest-failed-row-passed; return 1; }
+  [ "$reason" = evidence.row-failed ] || { fail selftest-failed-row-reason; return 1; }
+  cp "$temp/saved.tsv" "$temp/evidence/required/results.tsv"
+  first_line=$(sed -n '1p' "$temp/saved.tsv")
+  { cat "$temp/saved.tsv" | sed -n '1p'; printf '%s\n' "$first_line"; cat "$temp/saved.tsv" | sed -n '2,$p'; } > "$temp/evidence/required/results.tsv"
+  if evidence_check "$temp/evidence"; then fail selftest-duplicate-passed; return 1; fi
+
+  echo 'ci-workflow: workflow authority, command/job/permission pins, timeout and retained-evidence controls pass'
+  echo 'ci-workflow: no required lane, acquisition, upload, repository write or hosted run executed'
+  write_review_report || return 1
+}
+
+MODE=""
+EVIDENCE_DIR="${CI_EVIDENCE_DIR:-}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --selftest|--authority-check|--execute-approved|--evidence-check|--collect-evidence)
+      [ -z "$MODE" ] || usage; MODE=$1; shift ;;
+    --evidence-dir) [ $# -ge 2 ] || usage; EVIDENCE_DIR=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+case "$MODE" in
+  --selftest) selftest ;;
+  --authority-check)
+    if authority_check; then echo 'ci-workflow: authority records match the local proposal'; else echo "FAIL-REASON: ci.$reason" >&2; exit 1; fi
+    ;;
+  --execute-approved)
+    # This local proposal deliberately has no network dispatcher. Approval is still
+    # required, and a separate reviewed executor must exist before external effects.
+    execution_guard || { echo "FAIL-REASON: ci.$reason" >&2; exit 1; }
+    exit 1
+    ;;
+  --evidence-check)
+    if evidence_check "$EVIDENCE_DIR"; then exit 0; else echo "FAIL-REASON: ci.$reason" >&2; exit 1; fi
+    ;;
+  --collect-evidence)
+    if collect_evidence "$EVIDENCE_DIR"; then exit 0; else echo "FAIL-REASON: ci.$reason" >&2; exit 1; fi
+    ;;
+  *) usage ;;
+esac

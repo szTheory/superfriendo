@@ -158,8 +158,8 @@ New CLI/modes/functions/fields, with producers:
 | .tools/.wasi-sdk-27.0-review-pending/; .xkq-install-provenance; .xkq-sdk-manifest.tsv; .xkq-sdk-archive.tar.gz | 05 preparation review fixes | Owned resumable inspection stage; retained pinned archive binds installed contents, paths and internal links before tool execution |
 | wasm-replay.sh --plan-check / default / --selftest / --control | 05 Task1, 06 | Prep is non-qualifying; actual native+WASI semantic/raw/digest proof; 120s row, 30s guest, 1B fuel, 64MiB runtime memory; every invocation is fresh and refuses resume |
 | WASI xkq-run Release and `-Wl,-z,stack-size=1048576` | 06 Task1 | Release keeps package hashing within the fuel limit; 1MiB guest stack bounds PATH_MAX package traversal, within Wasmtime's separate memory ceiling |
-| ci-environment.sh | 07 Task1 | Exact required tools, visible missing-tool failure, no implicit install |
-| ci-workflow.sh --selftest / --authority-check / --execute-approved / --evidence-check | 07 Task1 | Local fixtures/records; gated external action; retained-evidence-only reads |
+| ci-environment.sh --check [--report PATH] / --selftest | 07 Task1 | Exact Bash/CMake/Apple Clang/LLVM21/Node/Wasmtime tools, explicit paths and visible missing-tool failure; no implicit install |
+| ci-workflow.sh --selftest / --authority-check / --execute-approved / --evidence-check / --collect-evidence | 07 Task1 | Local fixtures/records; gated external action; retained-evidence-only reads; binds run/event/job/source and exact inventory |
 | xkq-run --measure-throughput | 08 Task1 | Host monotonic observation only; fresh equal deterministic workload |
 | perf-throughput.sh --selftest-math / --run-approved | 08 Task1 | Synthetic math controls separate from exactly approved samples |
 | phase4-runtime.sh --plan / --plan-check / --approval-check / --run-required | 08 Task1 | Complete exact candidate proposal, actual unconsumed allowance required |
