@@ -95,3 +95,27 @@ this format during planning so the mismatch cannot become a late owner handoff.
 - Use `reason` for static refusal and control-result variables in shell checkers. The rights scan treats secret-like names such as `token` as sensitive even when a checker is storing a harmless expected refusal label; the name alone can turn an otherwise clean check into a false positive.
 - When a checker shell assignment or refusal variable changes, run the attributable history scan (`checks/check-rights.sh --history`) before the immutable task commit. Keep the locked denylist and detector controls active. If an earlier committed blob contains the false-positive literal, bind any disposition to its exact blob hash, path, line and literal match; do not suppress the whole file or rewrite history.
 - Verify the current checker and the history scan both pass after the narrow fix. This caught a recurring review problem before it was repeated in later checker edits.
+
+## Preflight cheap consistency before bounded test work
+
+2026-11-13, Phase 4 runtime follow-up:
+
+- Before a long build, test or one-shot lane, run a cheap preflight that checks
+  its source table, exact mutation sites, referenced cases and control setup.
+  Make the expensive command run that preflight itself, so standalone use and
+  the bounded run share the same guard. Keep the complete tests and controls;
+  preflight only avoids spending build time on deterministic setup mistakes.
+- The Phase 4 `core-mutants` row rebuilt unchanged test translation units for
+  each of 14 mutations, all of which edit `c/core/*.inc`. A focused run took
+  88 seconds before and 71 seconds after reusing those test objects inside one
+  invocation. All 14 exact failing-case sets and the no-op survival control
+  remained intact. The 17-second comparison is directional: host load changed
+  between samples, so it is not a controlled full-lane result.
+- Keep this reuse inside the command's private temporary directory and only
+  when the mutation table and include checks prove the test sources do not
+  depend on the edited files. Fall back to compiling each mutant's full test
+  sources if that contract changes. Do not retain objects across invocations,
+  candidates or worktrees.
+- A preflight or focused row pass does not qualify the canonical required lane
+  or renew its one-shot allowance. Recheck the measured critical path after a
+  complete approved run; preserve all current row limits and mutant controls.
