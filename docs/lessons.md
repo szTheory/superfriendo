@@ -127,3 +127,13 @@ this format during planning so the mismatch cannot become a late owner handoff.
   before changing it. A 32.21-second standalone rights-history pass at load
   12.79/18 CPUs narrowed the Phase 4 timeout investigation but did not prove its
   original in-lane cause or authorize another full run.
+- Keep disposable runner output inside the candidate snapshot. A link from the
+  snapshot's `build/check` to a missing host path is dangling, and linking to an
+  existing host path lets the canonical runner wipe caller-owned output. The
+  synthetic control should seed an existing host output marker and prove it
+  survives the snapshot's wipe/recreate sequence; checking only an absent host
+  path misses both conditions.
+- A one-shot lane attempt can be consumed before its first row by harness setup.
+  Retain the setup log and consumption receipt, fix the narrow cause, then build
+  a new exact candidate. Do not call a setup failure a retryable run or reuse
+  its approval.
