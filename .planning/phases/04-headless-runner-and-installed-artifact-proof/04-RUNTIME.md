@@ -162,3 +162,30 @@ budget changed, and the previous full-run allowance remains consumed.
 
 The clean runtime proposal must bind the latest commit after this follow-up.
 No full required-lane, throughput or hosted run occurred.
+
+## Consumed snapshot-setup attempt (2026-11-13)
+
+The owner authorized one required-lane attempt for the exact proposal bound to
+commit `54572720be0e001641f81e2415356cec048ad155`. The attempt was consumed
+during setup after 0.30 seconds: `required.log` contains
+`mkdir: build/check: No such file or directory`, and no required row started.
+The captured pre-run load averages were 13.49, 10.56 and 11.83 on the
+18-CPU host. `consumption.tsv` records the single start and exit; this allowance
+is not reusable.
+
+Cause: the runtime snapshot linked its `build/check` path to the host checkout's
+`build/check`. That path was absent, so the link was dangling when the canonical
+check runner tried to wipe and recreate its output. The runner now receives a
+real, empty `build/check` directory inside its disposable snapshot. Its
+synthetic control simulates the wipe/recreate sequence and preserves a
+pre-existing caller-owned host output marker. The focused review initially
+found an unnecessary refusal when host output already existed; that guard was
+removed and the strengthened control then passed review with no open findings.
+The approval, snapshot, Bash 3.2 and plan controls passed locally. The
+historical 319.13-second lane estimate remains above the unchanged 240-second
+loaded target; this harness repair makes no new runtime qualification claim.
+
+No row executed in this attempt, and no retry occurred. No throughput or
+hosted run was authorized for this candidate. Any further required-lane attempt
+needs a new clean candidate and a new exact owner approval. The full lane
+remains unqualified.

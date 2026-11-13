@@ -210,9 +210,11 @@ create_runtime_snapshot() {
   chmod -R u+w "$snapshot/.git" || return 1
   chmod u+w "$snapshot/build" || return 1
   snapshot_bindings_current || return 1
-  [ ! -e "$snapshot/build/check" ] && [ ! -L "$snapshot/build/check" ] &&
-    [ ! -L "$ROOT/build/check" ] || return 1
-  ln -s "$ROOT/build/check" "$snapshot/build/check" || return 1
+  [ ! -e "$snapshot/build/check" ] && [ ! -L "$snapshot/build/check" ] || return 1
+  # The canonical lane wipes and recreates build/check. Keep this disposable output
+  # inside the writable snapshot; a symlink to an absent host directory is dangling,
+  # and a symlink to an existing directory would let the lane delete caller-owned data.
+  mkdir -p "$snapshot/build/check" || return 1
 }
 
 remove_runtime_snapshot() {
@@ -1063,7 +1065,7 @@ synthetic_snapshot_cleanup() {
 synthetic_snapshot_control() {
   local temp repo commit tree tree_status content_hash recording_hash expectation_hash profile_hash
   local manifest_hash identity_hash runner_hash library_hash header_hash capture expected result_rc
-  local helper_capture lane_output SNAPSHOT_HELPER_CAPTURE
+  local helper_capture lane_output SNAPSHOT_HELPER_CAPTURE check_out
   local saved_root saved_evidence saved_lock saved_approval saved_package_root saved_prefix
   local saved_manifest saved_identity saved_library saved_header saved_content saved_recording
   local saved_expectation saved_profile saved_window_source saved_window_approval saved_window_hash saved_window_root lock_root
@@ -1144,6 +1146,10 @@ PROOF_EOF
   printf 'approved-profile' > "$repo/$PROFILE"
   printf 'approved-runner' > "$repo/$PREFIX/bin/xkq-run"
   chmod +x "$repo/$PREFIX/bin/xkq-run" || { synthetic_snapshot_cleanup; return 2; }
+  mkdir -p "$repo/build/check" || { synthetic_snapshot_cleanup; return 2; }
+  printf 'source-output-owned-by-caller' > "$repo/build/check/owner-marker" || {
+    synthetic_snapshot_cleanup; return 2;
+  }
   commit=$(git -C "$repo" rev-parse HEAD) || { synthetic_snapshot_cleanup; return 2; }
   tree_status=$(cd "$repo" && /bin/bash scripts/tree-hash.sh) || {
     synthetic_snapshot_cleanup; return 2;
@@ -1201,6 +1207,27 @@ APPROVAL_EOF
   }
   create_runtime_snapshot || {
     synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-snapshot-create'; return 1;
+  }
+  check_out="$WINDOW_SNAPSHOT_ROOT/build/check"
+  if [ ! -d "$check_out" ] || [ -L "$check_out" ] || [ -n "$(ls -A "$check_out")" ] ||
+     [ ! -f "$repo/build/check/owner-marker" ] ||
+     [ "$(cat "$repo/build/check/owner-marker")" != source-output-owned-by-caller ]; then
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-snapshot-check-output'; return 1;
+  fi
+  (
+    cd "$WINDOW_SNAPSHOT_ROOT" || exit 1
+    [ -d build/check ] && [ ! -L build/check ] || exit 1
+    check_out=$(cd build/check && pwd -P) || exit 1
+    [ -z "$(ls -A "$check_out")" ] || exit 1
+    rm -rf "$check_out" || exit 1
+    mkdir -p build/check/work build/check/synthetic-run/logs || exit 1
+  ) || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-snapshot-check-output'; return 1;
+  }
+  [ -d "$check_out/work" ] && [ -d "$check_out/synthetic-run/logs" ] &&
+    [ -f "$repo/build/check/owner-marker" ] &&
+    [ "$(cat "$repo/build/check/owner-marker")" = source-output-owned-by-caller ] || {
+    synthetic_snapshot_cleanup; echo 'FAIL-REASON: runtime.control-snapshot-check-output-isolation'; return 1;
   }
   printf 'drifted-source' > "$repo/scripts/source-marker"
   printf 'drifted-content' > "$repo/$CONTENT"

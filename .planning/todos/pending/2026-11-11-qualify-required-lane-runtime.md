@@ -6,6 +6,7 @@ owner: Phase 4 planner, implementer and verifier
 source: Owner-approved Phase 3 aggregate runtime-gate deferral
 status: pending
 files:
+  - scripts/phase4-runtime.sh
   - scripts/check.sh
   - scripts/lane-budget.sh
   - checks/lane-budget.tsv
@@ -77,3 +78,13 @@ scan passed in 32.21s at load 12.79/18 CPUs (422 files, 1,063 historical
 blobs). That does not prove why the prior full-lane row timed out. The final
 proposal must be regenerated for the latest clean commit; preserve the 120s
 rights-row limit, 150/240s lane targets, and no-retry rule.
+
+The one required-lane attempt approved for commit
+`54572720be0e001641f81e2415356cec048ad155` was consumed in setup after 0.30s.
+A dangling `build/check` symlink caused `mkdir: build/check: No such file or
+directory`; no required row ran. The snapshot now owns a real output directory,
+and its synthetic control proves the wipe/recreate leaves a pre-existing host
+output marker unchanged. The focused review is clean. This attempt does not
+renew the allowance: prepare and review a new exact proposal before asking for
+a new one-run approval. Keep the 319.13s historical estimate and 240s target
+distinct; this setup fix does not claim the runtime gate is met.
