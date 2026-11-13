@@ -68,6 +68,13 @@ API/ABI, hardware profile, release visibility and license remain undecided.
   with the fast required CI path. Add a CI job only for a distinct recurring
   failure class at reasonable runtime/maintenance cost. Give important checks
   meaningful negative controls and make skipped or missing evidence visible.
+- Before an expensive build, test, scan or other bounded operation, run any
+  cheap consistency preflight that can catch deterministic setup mistakes
+  (syntax, inventory, fixture identity, expected cases or control declarations).
+  Make the expensive command run that preflight before its costly work, and keep
+  the full required checks afterward; preflight is not qualification evidence.
+  When work fails or exceeds its budget, inspect measured row timings and
+  correct the bottleneck before repeating the long operation.
 - For deterministic runs, record input timing and machine profile; observe
   machine progress, raw video and raw audio separately. Use semantic guest
   assertions alongside hashes. Verify package/consumer/host boundaries when

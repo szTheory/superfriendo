@@ -51,3 +51,21 @@ not satisfy the wall-time gate.
 wanted, first review a corrected, focused candidate and a new exact one-run
 proposal. A new run needs a new approval; the consumed allowance does not renew
 it. Hosted CI remains a separate unapproved window.
+
+## Focused reduction update (2026-11-13)
+
+Status remains **pending**. Before another full lane, a cheap `core-mutants`
+preflight now validates all 14 source replacements, the no-op control and the
+declared core/vector test targets before compiling any mutant. The normal row
+also shares unchanged test translation-unit objects only within that invocation
+and only while the mutation/include contract proves them independent; path/time
+macros, included `.inc`/`.c` sources and duplicate suite declarations are
+checked before that path is enabled. Future table changes outside `c/core/*.inc`
+take the old per-mutant compile path.
+
+The focused row passed all 14 mutants and its controls. One before/after sample
+measured 88s and 71s respectively, but host load differed, so this does not
+prove the required lane meets 150/240s. The full lane was not run and no retry
+allowance was used. Next: complete the checker rights/review gates, rebuild the
+installed package for the resulting clean commit, then prepare a fresh exact
+proposal. The owner must separately authorize any full-lane run.

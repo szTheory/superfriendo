@@ -111,3 +111,34 @@ no verified cause or approved limit change. A new full run therefore needs a
 fresh clean candidate, independent review, a focused diagnosis of that timeout
 and a new exact owner-approved window. No production optimization or hosted
 run is authorized by this record.
+
+## Focused runtime reduction work (2026-11-13)
+
+The owner asked to reduce the required-lane runtime before considering another
+one-shot run, and to add cheap consistency checks ahead of expensive work when
+they can catch setup mistakes.
+
+`checks/core-mutants.sh --preflight` now checks the mutation table's shape,
+exact source replacements, declared core case names and vector opcode targets
+without creating fixtures or compiling. The normal mutation command runs this
+preflight before building; its control plants a missing replacement and proves
+the preflight rejects it before builds. The full mutant row still runs each test
+case independently and retains all 14 mutants plus the no-op survival control.
+
+The row now compiles unchanged test and vector translation units once in a
+private temporary directory and relinks them with each mutant's separately
+built core object. This path is enabled only while mutations target `.inc`
+files and shared test inputs do not include `.inc` or other `.c` files or use
+path/time-sensitive predefined macros; other mutation targets use the prior
+per-mutant source compilation path. No objects are kept across invocations or
+candidates, and the worker cap remains four.
+
+Focused `core-mutants` measurements were 88 seconds before and 71 seconds after
+the change, with all declared failing-case sets unchanged. Host load differed
+between samples, so this is directional row evidence, not a controlled
+whole-lane estimate. The fast preflight and mutant row passed; the missing-source
+control was rejected and the no-op mutant remained a detected survivor. No full
+required-lane or throughput window ran. The 150-second idle and 240-second
+loaded targets, no-retry rule and exact candidate approval requirement remain
+unchanged. Rebuild the package and prepare a new candidate proposal only after
+the focused checker review and rights scans pass.

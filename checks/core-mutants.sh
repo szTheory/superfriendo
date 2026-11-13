@@ -1,9 +1,11 @@
 #!/bin/bash
 # checks/core-mutants.sh - the core contract tests must fail when the core is deliberately broken (plan 02-15; D-25,
 # COR-06, CPU-03 primitive). Every row of checks/mutants.tsv except `none` is applied exactly once to a temp copy of
-# c/core and tests/core (never to the tree), the copy is rebuilt unsanitized at -O0 (the core object with the purity
-# flags of scripts/lib/purity.sh, the hosted xkq-core-tests binary from every tests/core/*.c except the vector-runner
-# files cpu_vectors.c and vecjson.c, so cases added by later plans are picked up without editing this script), and
+# c/core and tests/core (never to the tree), the core object is rebuilt unsanitized at -O0 (with the purity flags of
+# scripts/lib/purity.sh). When mutations and include checks prove the test units independent, their objects are compiled
+# once per invocation and linked against each mutant; otherwise each mutant gets the prior full source compilation.
+# The hosted xkq-core-tests binary uses every tests/core/*.c except the vector-runner files cpu_vectors.c and vecjson.c,
+# so cases added by later plans are picked up without editing this script, and
 # every listed case is run on its own. The failing case names must be non-empty and equal to the hand-derived
 # `core=` set of the row. Rows may also declare the vector suites `mini=` and `sample=` (plan 02-13, SPEC `ops:XX[,YY]` or
 # `-`): the vector runner is then built from the same temp copy (unsanitized -O0, cpu_vectors.c vecjson.c sha256.c) and run
@@ -24,30 +26,22 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 CHECK_OUT=${CHECK_OUT:-build/check/work}
-mkdir -p "$CHECK_OUT" || exit 2
-CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-export CHECK_OUT
-. "$ROOT/scripts/lib/ensure-s0-fixtures.sh" || exit 2
-ensure_s0_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.s0-fixtures'; exit 2; }
-
 CONTROL=0
+PREFLIGHT_ONLY=0
 TABLE=checks/mutants.tsv
 case "${1:-}" in
   "") ;;
   --control) CONTROL=1 ;;
-  *) echo "usage: core-mutants.sh [--control]" >&2; exit 2 ;;
+  --preflight) PREFLIGHT_ONLY=1 ;;
+  --preflight-table)
+    PREFLIGHT_ONLY=1
+    [ "$#" = 2 ] || { echo "usage: core-mutants.sh [--control|--preflight|--preflight-table PATH]" >&2; exit 2; }
+    TABLE=$2 ;;
+  *) echo "usage: core-mutants.sh [--control|--preflight|--preflight-table PATH]" >&2; exit 2 ;;
 esac
 command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
 [ -f "$TABLE" ] || { echo "ENV: $TABLE is missing" >&2; exit 2; }
 RD=$(clang -print-resource-dir 2>/dev/null) || { echo "ENV: clang -print-resource-dir failed" >&2; exit 2; }
-JOBS=$(sysctl -n hw.ncpu 2>/dev/null)
-case "$JOBS" in ''|*[!0-9]*) JOBS=1 ;; esac
-[ "$JOBS" -gt 4 ] && JOBS=4
-[ "$JOBS" -lt 1 ] && JOBS=1
-
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-mutants.XXXXXX") || exit 2
-trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
-mkdir -p "$T/res" || exit 2
 
 # count_occurrences FILE OLD: number of occurrences of the exact single-line text OLD in FILE.
 count_occurrences() {
@@ -69,6 +63,179 @@ vector_expected() {
     { k = index($0, "\"name\": \""); if (k == 0) next
       nm = substr($0, k + 9); nm = substr(nm, 1, index(nm, "\"") - 1)
       if (tolower(substr(nm, 1, 2)) in want) print nm }' "$1" | sort
+}
+
+REUSE_TEST_OBJECTS=1
+HAS_VECTOR_MUTANT=0
+preflight_mutants() {
+  local rows id file old new expect n spec suite value
+  local case_name case_names ops op vector_file wanted
+  local seen_core seen_mini seen_sample
+  rows=$(awk -F '\t' '
+    /^#/ || NF == 0 { next }
+    $1 == "id" { if ($2 != "file" || NF != 5) bad = 1; header++; next }
+    NF != 5 || $1 == "" || $2 == "" || $3 == "" || $4 == "" || $5 == "" { bad = 1 }
+    seen[$1]++ { bad = 1 }
+    { rows++; if ($1 == "none") none++; else mutants++ }
+    END {
+      if (header != 1 || rows != 15 || none != 1 || mutants != 14 || bad) exit 1
+      print rows
+    }' "$TABLE") || {
+      echo 'FAIL-REASON: mutants.preflight-table malformed, duplicate, or unexpected row count'
+      return 1
+    }
+  case_names=$(awk -F '"' '/^[[:space:]]*\{"[^\"]+",[[:space:]]*case_/ { print $2 }' \
+    "$ROOT/tests/core/core_tests.c") || return 1
+  REUSE_TEST_OBJECTS=1
+  HAS_VECTOR_MUTANT=0
+  while IFS="$(printf '\t')" read -r id file old new expect; do
+    case "$id" in ''|'#'*|id) continue ;; esac
+    case "$file" in c/core/*.inc) ;; *) REUSE_TEST_OBJECTS=0 ;; esac
+    [ -f "$ROOT/$file" ] || {
+      echo "FAIL-REASON: mutants.not-applied $id source file missing"
+      return 1
+    }
+    n=$(count_occurrences "$ROOT/$file" "$old") || return 2
+    [ "$n" = 1 ] && [ "$old" != "$new" ] || {
+      echo "FAIL-REASON: mutants.not-applied $id source match count=$n"
+      return 1
+    }
+    local has_core=0 has_mini=0 has_sample=0
+    seen_core=0; seen_mini=0; seen_sample=0
+    for spec in $(printf '%s' "$expect" | tr ';' ' '); do
+      suite=${spec%%=*}
+      value=${spec#*=}
+      case "$suite" in
+        core)
+          [ "$seen_core" = 0 ] || { echo "FAIL-REASON: mutants.preflight-expectation $id duplicate core set"; return 1; }
+          seen_core=1
+          has_core=1
+          [ "$value" != "" ] || { echo "FAIL-REASON: mutants.preflight-expectation $id empty core set"; return 1; }
+          if [ "$value" != "-" ]; then
+            for case_name in $(printf '%s' "$value" | tr ',' ' '); do
+              printf '%s\n' "$case_names" | grep -Fqx "$case_name" || {
+                echo "FAIL-REASON: mutants.preflight-expectation $id unknown core case $case_name"
+                return 1
+              }
+            done
+          fi
+          ;;
+        mini|sample)
+          if [ "$suite" = mini ]; then
+            [ "$seen_mini" = 0 ] || { echo "FAIL-REASON: mutants.preflight-expectation $id duplicate mini set"; return 1; }
+            seen_mini=1; has_mini=1
+          else
+            [ "$seen_sample" = 0 ] || { echo "FAIL-REASON: mutants.preflight-expectation $id duplicate sample set"; return 1; }
+            seen_sample=1; has_sample=1
+          fi
+          if [ "$value" = "-" ]; then continue; fi
+          case "$value" in ops:*) ops=${value#ops:} ;; *)
+            echo "FAIL-REASON: mutants.preflight-expectation $id invalid $suite set"
+            return 1 ;;
+          esac
+          [ -n "$ops" ] || { echo "FAIL-REASON: mutants.preflight-expectation $id empty $suite op set"; return 1; }
+          if [ "$suite" = mini ]; then
+            vector_file="$ROOT/fixtures/cpu/mini-vectors.jsonl"
+          else
+            vector_file="$ROOT/fixtures/third-party/ssts-65816/sample.jsonl"
+          fi
+          for op in $(printf '%s' "$ops" | tr ',' ' '); do
+            case "$op" in [0-9A-Fa-f][0-9A-Fa-f]) ;; *)
+              echo "FAIL-REASON: mutants.preflight-expectation $id malformed $suite opcode"
+              return 1 ;;
+            esac
+            op=$(printf '%s' "$op" | tr 'a-f' 'A-F')
+            grep -Fqx "op=$op" "$ROOT/checks/cpu-implemented.txt" || {
+              echo "FAIL-REASON: mutants.preflight-expectation $id unimplemented $suite opcode $op"
+              return 1
+            }
+          done
+          wanted=$(vector_expected "$vector_file" "$ops") || return 1
+          [ -n "$wanted" ] || {
+            echo "FAIL-REASON: mutants.preflight-expectation $id no $suite vectors match"
+            return 1
+          }
+          HAS_VECTOR_MUTANT=1
+          ;;
+        *)
+          echo "FAIL-REASON: mutants.preflight-expectation $id unknown suite $suite"
+          return 1
+          ;;
+      esac
+    done
+    [ "$has_core" = 1 ] || [ "$has_mini" = 1 ] || [ "$has_sample" = 1 ] || {
+      echo "FAIL-REASON: mutants.preflight-expectation $id missing suite declaration"
+      return 1
+    }
+    [ "$id" != none ] || [ "$expect" = 'core=-;mini=-;sample=-' ] || {
+      echo 'FAIL-REASON: mutants.preflight-expectation none row is not the survival control'
+      return 1
+    }
+  done < "$TABLE"
+  if grep -E -q '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"][^>"]+\.inc[>"]' \
+      "$ROOT"/tests/core/*.c "$ROOT"/tests/core/*.h "$ROOT"/c/core/*.h \
+      "$ROOT"/c/core/*.inc "$ROOT"/consumer/sha256.c "$ROOT"/consumer/sha256.h 2>/dev/null ||
+     grep -E -q '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"][^>"]+\.c[>"]' \
+       "$ROOT"/tests/core/*.c "$ROOT"/tests/core/*.h "$ROOT"/c/core/*.h \
+       "$ROOT"/consumer/sha256.c "$ROOT"/consumer/sha256.h 2>/dev/null ||
+     grep -E -q '__(FILE|BASE_FILE|FILE_NAME|DATE|TIME|TIMESTAMP)__' "$ROOT"/tests/core/*.c "$ROOT"/tests/core/*.h \
+       "$ROOT"/c/core/*.h "$ROOT"/consumer/sha256.c "$ROOT"/consumer/sha256.h 2>/dev/null; then
+    REUSE_TEST_OBJECTS=0
+  fi
+  [ "$rows" = 15 ] || return 1
+  echo "core-mutants preflight: 14 mutants, 1 survival control; source edits and expected cases verified"
+}
+
+SHARED_OBJECTS=
+CORE_TEST_OBJECTS=
+VECTOR_TEST_OBJECTS=
+prepare_shared_objects() {
+  local src name
+  SHARED_OBJECTS="$T/shared"
+  CORE_TEST_OBJECTS="$SHARED_OBJECTS/core-tests"
+  VECTOR_TEST_OBJECTS="$SHARED_OBJECTS/vectors"
+  mkdir -p "$CORE_TEST_OBJECTS" "$VECTOR_TEST_OBJECTS" || return 2
+  for src in "$ROOT"/tests/core/*.c; do
+    case "${src##*/}" in cpu_vectors.c|vecjson.c) continue ;; esac
+    name=${src##*/}; name=${name%.c}
+    clang -std=c17 -O0 -fwrapv -I"$ROOT/c/core" -I"$ROOT/consumer" \
+      -c "$src" -o "$CORE_TEST_OBJECTS/$name.o" >> "$T/shared-core.log" 2>&1 || {
+        echo 'FAIL-REASON: mutants.shared-test-build core test objects failed'
+        tail -n 8 "$T/shared-core.log" | sed 's/^/  | /'
+        return 1
+      }
+  done
+  clang -std=c17 -O0 -fwrapv -I"$ROOT/c/core" -I"$ROOT/consumer" \
+    -c "$ROOT/consumer/sha256.c" -o "$SHARED_OBJECTS/sha256.o" >> "$T/shared-core.log" 2>&1 || {
+      echo 'FAIL-REASON: mutants.shared-test-build shared sha256 object failed'
+      tail -n 8 "$T/shared-core.log" | sed 's/^/  | /'
+      return 1
+    }
+  if [ "$HAS_VECTOR_MUTANT" = 1 ]; then
+    for name in cpu_vectors vecjson; do
+      clang -std=c17 -O0 -fwrapv -I"$ROOT/c/core" -I"$ROOT/consumer" \
+        -c "$ROOT/tests/core/$name.c" -o "$VECTOR_TEST_OBJECTS/$name.o" >> "$T/shared-vectors.log" 2>&1 || {
+          echo "FAIL-REASON: mutants.shared-test-build vector object $name failed"
+          tail -n 8 "$T/shared-vectors.log" | sed 's/^/  | /'
+          return 1
+        }
+    done
+  fi
+}
+
+run_preflight_control() {
+  local bad_table="$T/mutants-bad.tsv" output rc
+  awk -F '\t' -v OFS='\t' '$1 == "bus-double-charge" { $3 = "__missing_mutant_text__" } { print }' \
+    "$TABLE" > "$bad_table" || return 1
+  output=$(/bin/bash "$ROOT/checks/core-mutants.sh" --preflight-table "$bad_table" 2>&1)
+  rc=$?
+  [ "$rc" = 1 ] && printf '%s\n' "$output" | grep -Fqx \
+    'FAIL-REASON: mutants.not-applied bus-double-charge source match count=0' || {
+      echo "FAIL-REASON: mutants.preflight-control rc=$rc"
+      printf '%s\n' "$output" | sed 's/^/  | /'
+      return 1
+    }
+  echo 'CONTROL mutant-table preflight rejected a missing source replacement before builds'
 }
 
 # run_mutant IDX ID FILE OLD NEW EXPECT: one mutant in its own temp root; writes res/IDX.out and res/IDX.rc
@@ -114,16 +281,24 @@ run_mutant() {
     echo 3 > "$T/res/$idx.rc"; return
   fi
   if [ "$have_core" = 1 ]; then
-    local srcs=""
-    for name in "$w"/tests/core/*.c; do
-      case "$(basename "$name")" in cpu_vectors.c|vecjson.c) continue ;; esac
-      srcs="$srcs $name"
-    done
     bin="$w/xkq-core-tests"
-    # shellcheck disable=SC2086
-    if ! clang -std=c17 -O0 -fwrapv -I"$w/c/core" -I"$w/consumer" $srcs "$w/consumer/sha256.c" "$w/core.o" -o "$bin" > "$w/tests.log" 2>&1; then
-      { echo "FAIL-REASON: mutants.not-applied $id the mutated test binary did not build, log $w/tests.log"; sed 's/^/  | /' "$w/tests.log" | head -n 8; } > "$out"
-      echo 3 > "$T/res/$idx.rc"; return
+    if [ "$REUSE_TEST_OBJECTS" = 1 ]; then
+      if ! clang -std=c17 -O0 -fwrapv -I"$w/c/core" -I"$w/consumer" \
+          "$CORE_TEST_OBJECTS"/*.o "$SHARED_OBJECTS/sha256.o" "$w/core.o" -o "$bin" > "$w/tests.log" 2>&1; then
+        { echo "FAIL-REASON: mutants.not-applied $id the linked test binary did not build, log $w/tests.log"; sed 's/^/  | /' "$w/tests.log" | head -n 8; } > "$out"
+        echo 3 > "$T/res/$idx.rc"; return
+      fi
+    else
+      local srcs=""
+      for name in "$w"/tests/core/*.c; do
+        case "$(basename "$name")" in cpu_vectors.c|vecjson.c) continue ;; esac
+        srcs="$srcs $name"
+      done
+      # shellcheck disable=SC2086
+      if ! clang -std=c17 -O0 -fwrapv -I"$w/c/core" -I"$w/consumer" $srcs "$w/consumer/sha256.c" "$w/core.o" -o "$bin" > "$w/tests.log" 2>&1; then
+        { echo "FAIL-REASON: mutants.not-applied $id the mutated test binary did not build, log $w/tests.log"; sed 's/^/  | /' "$w/tests.log" | head -n 8; } > "$out"
+        echo 3 > "$T/res/$idx.rc"; return
+      fi
     fi
     cases=$("$bin" list) || { echo "FAIL-REASON: mutants.not-applied $id the list subcommand failed" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
     for name in $cases; do
@@ -135,10 +310,18 @@ run_mutant() {
   # the vector suites: the vector runner is built from the temp copy (unsanitized -O0) only when a suite is declared
   if [ "$have_mini" = 1 ] || [ "$have_sample" = 1 ]; then
     vbin="$w/xkq-cpu-vectors"
-    if ! clang -std=c17 -O0 -fwrapv -I"$w/c/core" -I"$w/consumer" "$w/tests/core/cpu_vectors.c" "$w/tests/core/vecjson.c" \
-         "$w/consumer/sha256.c" "$w/core.o" -o "$vbin" > "$w/vec.log" 2>&1; then
-      { echo "FAIL-REASON: mutants.not-applied $id the mutated vector runner did not build, log $w/vec.log"; sed 's/^/  | /' "$w/vec.log" | head -n 8; } > "$out"
-      echo 3 > "$T/res/$idx.rc"; return
+    if [ "$REUSE_TEST_OBJECTS" = 1 ]; then
+      if ! clang -std=c17 -O0 -fwrapv -I"$w/c/core" -I"$w/consumer" \
+          "$VECTOR_TEST_OBJECTS"/*.o "$SHARED_OBJECTS/sha256.o" "$w/core.o" -o "$vbin" > "$w/vec.log" 2>&1; then
+        { echo "FAIL-REASON: mutants.not-applied $id the linked vector runner did not build, log $w/vec.log"; sed 's/^/  | /' "$w/vec.log" | head -n 8; } > "$out"
+        echo 3 > "$T/res/$idx.rc"; return
+      fi
+    else
+      if ! clang -std=c17 -O0 -fwrapv -I"$w/c/core" -I"$w/consumer" "$w/tests/core/cpu_vectors.c" "$w/tests/core/vecjson.c" \
+           "$w/consumer/sha256.c" "$w/core.o" -o "$vbin" > "$w/vec.log" 2>&1; then
+        { echo "FAIL-REASON: mutants.not-applied $id the mutated vector runner did not build, log $w/vec.log"; sed 's/^/  | /' "$w/vec.log" | head -n 8; } > "$out"
+        echo 3 > "$T/res/$idx.rc"; return
+      fi
     fi
     for set in mini sample; do
       if [ "$set" = mini ]; then
@@ -199,6 +382,28 @@ run_mutant() {
     echo "MUTANT $id mismatch ${report#; }" > "$out"; echo 2 > "$T/res/$idx.rc"
   fi
 }
+
+preflight_mutants || exit $?
+[ "$PREFLIGHT_ONLY" = 0 ] || exit 0
+
+mkdir -p "$CHECK_OUT" || exit 2
+CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
+export CHECK_OUT
+. "$ROOT/scripts/lib/ensure-s0-fixtures.sh" || exit 2
+ensure_s0_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.s0-fixtures'; exit 2; }
+
+JOBS=$(sysctl -n hw.ncpu 2>/dev/null)
+case "$JOBS" in ''|*[!0-9]*) JOBS=1 ;; esac
+[ "$JOBS" -gt 4 ] && JOBS=4
+[ "$JOBS" -lt 1 ] && JOBS=1
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-mutants.XXXXXX") || exit 2
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
+mkdir -p "$T/res" || exit 2
+if [ "$CONTROL" = 1 ]; then run_preflight_control || exit 1; fi
+if [ "$REUSE_TEST_OBJECTS" = 1 ]; then
+  prepare_shared_objects || exit $?
+fi
 
 # Read the table, start the mutants with a bounded job count.
 IDX=0
