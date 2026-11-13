@@ -386,6 +386,11 @@ run_mutant() {
 preflight_mutants || exit $?
 [ "$PREFLIGHT_ONLY" = 0 ] || exit 0
 
+T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-mutants.XXXXXX") || exit 2
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
+mkdir -p "$T/res" || exit 2
+if [ "$CONTROL" = 1 ]; then run_preflight_control || exit 1; fi
+
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 export CHECK_OUT
@@ -397,10 +402,6 @@ case "$JOBS" in ''|*[!0-9]*) JOBS=1 ;; esac
 [ "$JOBS" -gt 4 ] && JOBS=4
 [ "$JOBS" -lt 1 ] && JOBS=1
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-mutants.XXXXXX") || exit 2
-trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
-mkdir -p "$T/res" || exit 2
-if [ "$CONTROL" = 1 ]; then run_preflight_control || exit 1; fi
 if [ "$REUSE_TEST_OBJECTS" = 1 ]; then
   prepare_shared_objects || exit $?
 fi
