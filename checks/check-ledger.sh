@@ -3,8 +3,8 @@
 # Usage: check-ledger.sh [--root DIR] [--ledger PATH] [--control]
 #   --root DIR     repository to check (default: this repository); must be a git work tree
 #   --ledger PATH  ledger file (default ROOT/fixtures/LEDGER.tsv)
-#   --control      copies the enforcement set to a temp repo, flips one byte of
-#                  fixtures/l0/good.xkqr and must fail with ledger.hash as the only finding
+#   --control      builds a minimal temp Git repo containing the good recording and its one ledger
+#                  row, flips one byte and requires ledger.hash as the only finding
 # Checks: header and 16 columns; enum values; duplicate id or path (an identical sha256 on two paths
 # is allowed and reported as a NOTE line); committed rows exist in the enforcement set and match bytes
 # and sha256; generated-build-only rows are built twice into a temp dir, must be identical, equal the
@@ -44,15 +44,16 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ledger.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 if [ "$CONTROL" = 1 ]; then
+  LEDGER=${LEDGER_ARG:-$SELF/fixtures/LEDGER.tsv}
   git -C "$SELF" rev-parse --git-dir >/dev/null 2>&1 || { echo "ledger: $SELF is not a git work tree" >&2; exit 2; }
   C="$T/copy"
-  mkdir -p "$C" || exit 2
-  git -C "$SELF" ls-files -z -c -o --exclude-standard > "$T/ctl.list" || exit 2
-  while IFS= read -r -d '' p; do
-    [ -f "$SELF/$p" ] && [ ! -L "$SELF/$p" ] || continue
-    mkdir -p "$C/$(dirname "$p")" && cp -p "$SELF/$p" "$C/$p" || exit 2
-  done < "$T/ctl.list"
+  mkdir -p "$C/fixtures/l0" || exit 2
+  cp -p "$SELF/fixtures/l0/good.xkqr" "$C/fixtures/l0/good.xkqr" || exit 2
   chmod u+w "$C/fixtures/l0/good.xkqr" || exit 2
+  awk -F'\t' '/^#/ || NF == 0 { next }
+    $1 == "id" && $2 == "path" { print; next }
+    $2 == "fixtures/l0/good.xkqr" { print; found = 1 }
+    END { if (!found) exit 1 }' "$LEDGER" > "$C/fixtures/LEDGER.tsv" || exit 2
   git -C "$C" init -q && git -C "$C" add -A >/dev/null 2>&1 || exit 2
   # flip the first byte of the copied good recording (same size, different content)
   first=$(head -c 1 "$C/fixtures/l0/good.xkqr")
