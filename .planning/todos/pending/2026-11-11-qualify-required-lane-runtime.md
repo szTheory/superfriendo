@@ -142,3 +142,22 @@ setup into `build-relocate`; there is no full-lane measurement of the net effect
 **Status remains pending.** Do not infer the 150/240-second gate is met. Prepare
 a fresh exact candidate proposal after the focused review and rights scans; any
 new required-lane attempt needs a new owner approval.
+
+## Narrow ledger control (2026-11-13)
+
+The ledger hash control now stages only the real `fixtures/l0/good.xkqr` row in
+a minimal temporary Git repo, flips one byte and requires exactly one
+`ledger.hash` finding. The full positive check still validates all 19 rows and
+regenerates generated-only rows twice with their row-specific ID/path mapping.
+Focused timings were 11.32s positive and 0.35s control; the previous 23s lane
+row was measured under different host conditions, so this is directional only.
+All 35 rights/ledger detector cases, the planted-nothing detector control, the
+rights hash control, the Bash/inventory checks and four history scans over
+426 working files/1,088 blobs passed; elapsed time ranged from 20.28s to
+40.99s. See the phase runtime record and
+`build/evidence/phase4-runtime-ledger-control/` for logs.
+
+**Status remains pending.** The previous required-lane allowance is consumed;
+no full-lane attempt or throughput window ran. Keep the 150/240-second limits
+and controls. Review the fresh candidate and decide whether a new exact
+proposal is worthwhile before requesting a new required-lane allowance.

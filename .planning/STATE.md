@@ -5,9 +5,9 @@ current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 10
 status: blocked
 stopped_at: Plan 04-10 Task 1 — repository operations and hosted runtime window unavailable
-last_updated: "2026-11-13T17:55:04.415Z"
-last_activity: Phase 4 same-run consumer build reuse committed as 3cb583b; focused checks passed; preparing exact runtime proposal (2026-11-13)
-state_head: 3cb583b304fe77bd67b022374e65d4598c561b25
+last_updated: "2026-11-13T18:33:07.141Z"
+last_activity: Phase 4 ledger-control runtime reduction; focused checks and rights scans passed; preparing fresh candidate proposal without starting a lane (2026-11-13)
+state_head: 7989cc3086f181ba634051461c687e302b2950eb
 progress:
   total_phases: 7
   completed_phases: 3
@@ -31,7 +31,7 @@ Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 10
 Total Plans in Phase: 10
 Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked at hosted-repository and runtime authority boundaries
-Last activity: Phase 4 same-run consumer build reuse committed as 3cb583b; focused checks passed; preparing exact runtime proposal (2026-11-13)
+Last activity: Phase 4 ledger-control runtime reduction; focused checks and rights scans passed; preparing fresh candidate proposal without starting a lane (2026-11-13)
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 

@@ -159,3 +159,22 @@ this format during planning so the mismatch cannot become a late owner handoff.
   Compare a focused run with the existing row timing, record host load, and do
   not project a standalone result onto the aggregate lane without a comparable
   measurement.
+
+## Keep negative controls proportional to the planted failure
+
+2026-11-13, Phase 4 ledger-control reduction:
+
+- The ledger hash control now stages only the real `fixtures/l0/good.xkqr` row
+  in a minimal temporary Git repo, flips one byte, and runs the real checker.
+  It still requires exactly one `ledger.hash` finding and the runner's expected
+  exit 1. This avoids rebuilding unrelated generated fixtures in the control.
+- Keep the positive ledger check complete: it still validates all 19 rows and
+  generates each generated-only row twice with its declared fixture ID and
+  path, so multi-output generator mapping remains enforced.
+- The positive check took 11.32s and the narrowed control took 0.35s. The
+  earlier full-lane ledger row took 23s under different host conditions; treat
+  the comparison as directional, not as aggregate lane savings. The one-run
+  allowance remained consumed and no full lane ran.
+- After checker changes, run syntax/inventory/Bash compatibility checks, the
+  exact control, the full rights and ledger detector set, its planted-nothing
+  control, and the historical rights scan before committing.

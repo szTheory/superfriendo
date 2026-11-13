@@ -254,3 +254,31 @@ aggregate savings or qualify the required lane; a later approved lane must
 measure the changed row split and total. No full lane, throughput window or
 hosted run occurred. The 150-second idle and 240-second loaded limits and
 one-run approval rule are unchanged; the runtime todo remains pending.
+
+## Narrow ledger hash control (2026-11-13)
+
+The ledger control previously copied the whole enforcement set and reran the
+complete ledger check after changing one byte in `fixtures/l0/good.xkqr`. It
+now builds a minimal temporary Git repo with that real fixture and its real
+ledger row, flips one byte, and invokes the real checker. The control still
+requires exactly one `ledger.hash` finding and exit 1. The positive checker is
+unchanged: it validated all 19 rows and still runs each generated row twice
+with its row-specific ID/path mapping.
+
+Focused timings in `build/evidence/phase4-runtime-ledger-control/` were 11.32s
+for the standalone positive check and 0.35s for the narrowed control. The
+previous canonical lane measured 23s for the combined ledger row/control on a
+different run; these are directional observations, not a controlled savings
+claim. Bash syntax, inventory, Bash 3.2 compatibility, the exact ledger hash
+control, all 35 rights/ledger detector cases and their planted-nothing control
+passed. The rights-history scan passed four times across 426 working files and
+1,088 historical blobs, ranging from 20.28s to 40.99s (with intermediate runs
+at 28.11s and 33.44s). Its planted ROM control still produced exactly one
+`rights.rom-header` finding.
+
+No required lane or throughput run occurred. The previous required-lane
+allowance remains consumed, all 150/240-second limits and row controls remain
+unchanged, and the profile is still unqualified. This narrows the targeted
+hash control but does not establish aggregate runtime savings; decide whether
+another exact proposal is worthwhile only after reviewing the updated clean
+candidate.
