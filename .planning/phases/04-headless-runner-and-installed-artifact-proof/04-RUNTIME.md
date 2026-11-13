@@ -189,3 +189,39 @@ No row executed in this attempt, and no retry occurred. No throughput or
 hosted run was authorized for this candidate. Any further required-lane attempt
 needs a new clean candidate and a new exact owner approval. The full lane
 remains unqualified.
+
+## Owner-approved run after the snapshot repair (2026-11-13)
+
+The owner approved one run for the exact clean proposal bound to commit
+`9038d34eca8341323d61719d617b06bdc901224e`. That single allowance was
+consumed. The canonical required lane took **397.66 seconds**, passed **41 of
+42 required rows** and **41 controls**, then failed `identity-validate` because
+`s0.guest_fail_verdict` was absent. The measured lane remains over both the
+150-second idle and 240-second loaded ceilings. Its start load was 7.75 on 18
+CPUs, so the applicable budget was idle/150 seconds. No row timed out. The run
+log and one-run receipt are under
+`build/evidence/phase4-runtime-9038d34eca83/`.
+
+The slowest rows were `core-mutants` (87s), `check-rights` (50s), `core-tests`
+(28s), `check-ledger` (23s), and `poison-differential` (20s). The identity
+failure came from extracting the FAIL guest verdict from the deliberately
+wrong-expectation replay. That rejected invocation suppresses report fields.
+The successful graphics-fail replay already observes `dead`; the focused fix
+now saves that report, reads it for identity, and refuses to emit a sidecar
+unless it contains pass=`600d`, fail=`dead`, and report version `1`. The
+focused S0 row and its negative controls passed, and the independent review
+found no issues. See `04-S0-IDENTITY-FIX-REVIEW.md`.
+
+The measured `check-rights` row was 50s in this lane. A C17 batch reader now
+extracts the same historical Git blobs from one `cat-file --batch` stream;
+the focused history scan passed with 426 working-tree files and 1,071
+historical blobs in about 28 seconds. Its exact ROM control passed, and the
+rights/ledger detector suite passed all 35 cases, including history-only
+negative cases. The standalone timing did not record a comparable load sample,
+so it is not a controlled savings claim and does not establish a full-lane
+runtime improvement.
+
+The source fix and rights optimization do not renew the consumed run. No
+throughput or hosted window ran. The runtime todo remains pending, all row and
+aggregate limits remain unchanged, and another required lane needs a new
+clean, reviewed candidate plus a new exact owner approval.

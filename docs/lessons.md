@@ -137,3 +137,20 @@ this format during planning so the mismatch cannot become a late owner handoff.
   Retain the setup log and consumption receipt, fix the narrow cause, then build
   a new exact candidate. Do not call a setup failure a retryable run or reuse
   its approval.
+
+## Build identity fields from accepted observations
+
+2026-11-13, Phase 4 S0 identity follow-up:
+
+- An expected guest rejection can suppress normal report fields even when the
+  rejection itself is the behavior under test. Do not derive identity values
+  from that output. Use a separate successful replay that observes the target
+  verdict, then validate exact expected fields before publishing the sidecar.
+- A passing producer row does not guarantee its downstream identity artifact is
+  complete. Add a cheap local consistency check at the artifact boundary so a
+  missing observation fails there, before the full consumer-validation row.
+- A batched Git history extractor can reduce process launches, but preserve raw
+  blob bytes, scan order, existing findings and exact historical dispositions.
+  Compare a focused run with the existing row timing, record host load, and do
+  not project a standalone result onto the aggregate lane without a comparable
+  measurement.

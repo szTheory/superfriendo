@@ -5,10 +5,10 @@ current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 10
 status: blocked
 stopped_at: Plan 04-10 Task 1 — repository operations and hosted runtime window unavailable
-last_updated: "2026-11-12T21:58:38Z"
-last_activity: 2026-11-12
-last_activity_desc: Plan 04-09 consumed one required-lane and three throughput windows; the lane failed and throughput passed; Plan 04-10 local handoff is recorded
-state_head: b4923dd
+last_updated: "2026-11-13T17:16:21.163Z"
+last_activity: 2026-11-13
+last_activity_desc: The exact candidate run passed 41/42 rows and 41 controls, then failed S0 identity validation after 397.66s against unchanged budgets. Focused S0 and rights fixes pass; the run allowance is consumed.
+state_head: 9038d34eca8341323d61719d617b06bdc901224e
 progress:
   total_phases: 7
   completed_phases: 3
@@ -32,7 +32,7 @@ Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 10
 Total Plans in Phase: 10
 Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked at hosted-repository and runtime authority boundaries
-Last activity: 2026-11-12 — One approved required-lane run failed its checks and unchanged budget; the independent three-sample throughput set passed
+Last activity: 2026-11-13 — The exact candidate run passed 41/42 rows and 41 controls, then failed S0 identity validation after 397.66s against unchanged budgets. Focused S0 and rights fixes pass; the run allowance is consumed.
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 

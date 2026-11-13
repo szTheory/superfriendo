@@ -274,7 +274,7 @@ identity_s0_validate_manifest() {
   log="$logdir/s0-replay.log"
   [ -s "$log" ] || { echo identity.s0-execution; return 1; }
   guest_pass=$(identity_kv "$pass_digest" guest.report.verdict)
-  guest_fail=$(identity_kv "$CHECK_OUT/$dir/headless-fail.stdout" guest.report.verdict)
+  guest_fail=$(identity_kv "$CHECK_OUT/$dir/headless-fail-report.stdout" guest.report.verdict)
   report_version=$(identity_kv "$pass_digest" guest.report.version)
   [ "$guest_pass" = 600d ] && [ "$guest_fail" = dead ] && [ "$report_version" = 1 ] && \
     [ "$(identity_kv "$file" s0.guest_pass_verdict)" = "$guest_pass" ] && \

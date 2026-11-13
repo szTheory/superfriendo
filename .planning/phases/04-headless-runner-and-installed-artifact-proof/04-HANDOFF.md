@@ -98,7 +98,7 @@ historical result with a known evidence-retention gap.
 | PKG-02, PKG-03 | Complete: moved installed consumer, sanitizer checks and distinct package/source/profile/run identity contracts are documented in Plans 02–03. |
 | RUN-04 | Pending: observer-only synthetic signal tests and owner scope decision exist; S0 machine audio remains counted silence, and no waveform claim is made. |
 | RUN-05 | Pending: historical native/WASI determinism result exists, but detailed replay evidence is missing and no rerun is authorized. |
-| PRF-10 | Pending: all three identified throughput samples passed; the required lane failed 26/42 rows and exceeded 240 seconds. The runtime todo remains open. |
+| PRF-10 | Pending: the three identified throughput samples passed, but the latest exact required-lane attempt passed 41/42 rows and 41 controls, then failed S0 identity validation at 397.66 seconds (over the 150-second idle and 240-second loaded ceilings). The S0 fix passes focused checks; the runtime todo remains open and the run allowance is consumed. |
 | FND-05, FND-06 | Pending: the local workflow policy passes, but there is no hosted run or hosted critical-path record. See [`04-CI-REVIEW.md`](04-CI-REVIEW.md). |
 
 Keep `hardware_accuracy=model-not-qualified`,

@@ -88,3 +88,38 @@ output marker unchanged. The focused review is clean. This attempt does not
 renew the allowance: prepare and review a new exact proposal before asking for
 a new one-run approval. Keep the 319.13s historical estimate and 240s target
 distinct; this setup fix does not claim the runtime gate is met.
+
+## Subsequent approved attempt and local correction (2026-11-13)
+
+The owner approved one run for the exact clean candidate `9038d34`. It passed
+41/42 required rows and 41 controls, then failed `identity-validate` because
+the S0 sidecar lacked `s0.guest_fail_verdict`. The required lane took 397.66s
+against the unchanged 150s idle and 240s loaded ceilings. Start load1 was 7.75
+on 18 CPUs, so the formal classification was idle. `core-mutants` (87s),
+`check-rights` (50s), `core-tests` (28s), `check-ledger` (23s), and
+`poison-differential` (20s) were the slowest rows. There was no row timeout.
+The one-run allowance is consumed; do not retry it.
+
+Root cause: `headless-fail.stdout` is produced by a FAIL guest invocation with
+the wrong expected verdict. That expected rejection suppresses the report
+fields, so the sidecar was reading an empty verdict. The successful
+`graphics-fail` replay now saves its observed report to
+`headless-fail-report.stdout`; identity reads that file, and sidecar creation
+checks pass=`600d`, fail=`dead`, and report version `1` before publishing.
+Focused S0 positive and negative checks passed, and the independent fix review
+is clean.
+
+The measured rights row was 50s. Historical extraction now uses one Git batch
+stream and a small C17 splitter while preserving the scanned blob contents and
+order. The current focused `--history` scan passed for 426 files and 1,071
+historical blobs in about 28s; its exact planted control and all 35 rights and
+ledger detector cases passed. This standalone timing has no comparable load
+record and does not prove the lane became faster. Keep this optimization
+separate from the required-lane measurement.
+
+**Status remains pending.** The latest measured lane still misses its
+unchanged budget by 247.66s against the applicable idle ceiling and 157.66s
+against loaded. Review and measure additional low-risk savings before deciding
+whether a new exact proposal is worth presenting. Any new full-lane attempt
+requires a new clean candidate and a new explicit owner approval; throughput
+and hosted windows remain separate and unauthorized.
