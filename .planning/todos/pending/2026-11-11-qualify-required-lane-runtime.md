@@ -69,3 +69,11 @@ prove the required lane meets 150/240s. The full lane was not run and no retry
 allowance was used. Next: complete the checker rights/review gates, rebuild the
 installed package for the resulting clean commit, then prepare a fresh exact
 proposal. The owner must separately authorize any full-lane run.
+
+The focused review found and fixed one control-ordering gap: the injected bad
+table is now rejected before cold or stale fixture generation can compile. The
+re-review is clean. On the current candidate, the standalone history rights
+scan passed in 32.21s at load 12.79/18 CPUs (422 files, 1,063 historical
+blobs). That does not prove why the prior full-lane row timed out. The final
+proposal must be regenerated for the latest clean commit; preserve the 120s
+rights-row limit, 150/240s lane targets, and no-retry rule.

@@ -119,3 +119,11 @@ this format during planning so the mismatch cannot become a late owner handoff.
 - A preflight or focused row pass does not qualify the canonical required lane
   or renew its one-shot allowance. Recheck the measured critical path after a
   complete approved run; preserve all current row limits and mutant controls.
+- Put a negative preflight control before fixture preparation too: a cold or
+  stale fixture path may compile generators before the expensive test itself.
+  Review the complete command order, then exercise the control with a fresh
+  output directory.
+- When a required row times out, run that row alone under recorded host load
+  before changing it. A 32.21-second standalone rights-history pass at load
+  12.79/18 CPUs narrowed the Phase 4 timeout investigation but did not prove its
+  original in-lane cause or authorize another full run.

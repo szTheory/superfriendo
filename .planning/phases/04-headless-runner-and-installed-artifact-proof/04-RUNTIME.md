@@ -142,3 +142,23 @@ required-lane or throughput window ran. The 150-second idle and 240-second
 loaded targets, no-retry rule and exact candidate approval requirement remain
 unchanged. Rebuild the package and prepare a new candidate proposal only after
 the focused checker review and rights scans pass.
+
+## Focused follow-up (2026-11-13)
+
+The first independent review found that `--control` could run S0 fixture
+generation before its injected bad-table preflight when fixtures were missing
+or stale. Commit `ced750a` moves the negative preflight control ahead of fixture
+setup. A fresh-output `--control` run confirmed the bad table is rejected
+before fixture generation, then the `none` mutant still survived as expected.
+The focused re-review is clean; see
+`04-RUNTIME-OPTIMIZATION-REVIEW.md`.
+
+The required `check-rights.sh --history` scan passed in 32.21 seconds on the
+current candidate with 422 working-tree files and 1,063 historical blobs. The
+host had load 12.79 on 18 CPUs before the scan. This shows the isolated scan
+completed under the existing 120-second row limit in that environment; it does
+not establish the cause of the earlier in-lane timeout. No timeout or aggregate
+budget changed, and the previous full-run allowance remains consumed.
+
+The clean runtime proposal must bind the latest commit after this follow-up.
+No full required-lane, throughput or hosted run occurred.
