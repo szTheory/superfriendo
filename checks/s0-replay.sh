@@ -312,6 +312,9 @@ run_headless_video_guest() {  # NAME CONTENT VERDICT
     echo "FAIL-REASON: s0.frame-metadata $name raw dimensions, stride or byte count differed"
     return 1
   fi
+  if [ "$name" = fail ]; then
+    printf '%s\n' "$out" > "$S0_DIR/headless-fail-report.stdout" || return 2
+  fi
   echo "HEADLESS graphics-$name ok verdict=0x$verdict raw-pixels=independently-asserted"
 }
 
@@ -742,7 +745,7 @@ if [ -n "${CHECK_RUN_ID:-}" ] || [ -n "${CHECK_TREE_SHA256:-}" ]; then
     echo "s0.recording_time_unit=$(recording_value time_unit)"
     echo "s0.recording_end=$(recording_value end)"
     echo "s0.guest_pass_verdict=$(awk -F= '$1 == "guest.report.verdict" { print $2; exit }' "$S0_DIR/headless-pass.stdout")"
-    echo "s0.guest_fail_verdict=$(awk -F= '$1 == "guest.report.verdict" { print $2; exit }' "$S0_DIR/headless-fail.stdout")"
+    echo "s0.guest_fail_verdict=$(awk -F= '$1 == "guest.report.verdict" { print $2; exit }' "$S0_DIR/headless-fail-report.stdout")"
     echo "s0.report_version=$(awk -F= '$1 == "guest.report.version" { print $2; exit }' "$S0_DIR/headless-pass.stdout")"
     echo "s0.digest_progress=$(grep -m 1 '^digest.progress=' "$S0_DIR/headless-pass.stdout" | sed 's/^digest\.progress=\([0-9a-f]*\) .*/\1/')"
     echo "s0.digest_video=$(grep -m 1 '^digest.video=' "$S0_DIR/headless-pass.stdout" | sed 's/^digest\.video=\([0-9a-f]*\) .*/\1/')"
@@ -778,5 +781,12 @@ if [ -n "${CHECK_RUN_ID:-}" ] || [ -n "${CHECK_TREE_SHA256:-}" ]; then
   LC_ALL=C sort "$TMP_EVIDENCE" > "$EVIDENCE" || { rm -f "$TMP_EVIDENCE"; exit 2; }
   rm -f "$TMP_EVIDENCE"
   [ -s "$EVIDENCE" ] || { echo 'FAIL-REASON: s0.identity evidence sidecar is empty'; exit 1; }
+  if ! grep -Fqx 's0.guest_pass_verdict=600d' "$EVIDENCE" ||
+     ! grep -Fqx 's0.guest_fail_verdict=dead' "$EVIDENCE" ||
+     ! grep -Fqx 's0.report_version=1' "$EVIDENCE"; then
+    rm -f "$EVIDENCE"
+    echo 'FAIL-REASON: s0.identity observed guest verdict evidence is incomplete'
+    exit 1
+  fi
   echo "S0-EVIDENCE run=$CHECK_RUN_ID tree=${CHECK_TREE_SHA256:0:16} assertions=$(grep -m 1 '^s0.assertions_count=' "$EVIDENCE" | cut -d= -f2) cases=$(grep -m 1 '^s0.cases_count=' "$EVIDENCE" | cut -d= -f2) controls=$(grep -m 1 '^s0.controls_count=' "$EVIDENCE" | cut -d= -f2)"
 fi

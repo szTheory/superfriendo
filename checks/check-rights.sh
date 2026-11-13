@@ -190,18 +190,45 @@ if [ "$HISTORY" = 1 ]; then
   git -C "$ROOT" ls-files -s | awk '{ print $2 }' | sort -u > "$T/idxblobs" || exit 2
   git -C "$ROOT" rev-list --objects --all > "$T/objs" || { echo "rights: git rev-list failed in $ROOT" >&2; exit 2; }
   git -C "$ROOT" cat-file --batch-check='%(objecttype) %(objectname) %(rest)' < "$T/objs" > "$T/objtypes" || { echo "rights: git cat-file failed in $ROOT" >&2; exit 2; }
-  while IFS= read -r line; do
-    case "$line" in blob\ *) ;; *) continue ;; esac
-    rest=${line#blob }
-    bid=${rest%% *}
-    path=${rest#"$bid"}; path=${path# }
-    grep -q -x -e "$bid" "$T/idxblobs" && continue
-    NID_NEXT=$(( NID + 1 ))
-    git -C "$ROOT" cat-file blob "$bid" > "$T/scan/$NID_NEXT" || { echo "rights: git cat-file blob failed for $bid" >&2; exit 2; }
+  awk -v idx="$T/idxblobs" '
+    BEGIN { while ((getline id < idx) > 0) indexed[id] = 1; close(idx) }
+    $1 == "blob" {
+      rest = substr($0, 6)
+      bid = rest; sub(/ .*/, "", bid)
+      path = substr(rest, length(bid) + 1)
+      if (substr(path, 1, 1) == " ") path = substr(path, 2)
+      if (!(bid in indexed)) printf "%s\t%s\n", bid, path
+    }' "$T/objtypes" > "$T/history-map" || exit 2
+  awk -F '\t' '{ print $1 }' "$T/history-map" > "$T/history-ids" || exit 2
+  BATCHED_HISTORY=0
+  if [ -s "$T/history-ids" ] && command -v clang >/dev/null 2>&1; then
+    clang -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror \
+      "$SELF/checks/rights-history-unpack.c" -o "$T/rights-history-unpack" \
+      > "$T/rights-history-unpack-build.log" 2>&1 || {
+        cat "$T/rights-history-unpack-build.log" >&2
+        echo 'rights: cannot build the binary-safe history batch reader' >&2
+        exit 2
+      }
+    git -C "$ROOT" cat-file --batch < "$T/history-ids" > "$T/history-batch" || {
+      echo "rights: git cat-file batch failed in $ROOT" >&2; exit 2;
+    }
+    "$T/rights-history-unpack" "$T/history-batch" "$T/scan" || {
+      echo 'rights: cannot split the binary-safe history batch' >&2; exit 2;
+    }
+    BATCHED_HISTORY=1
+  fi
+  TAB=$(printf '\t')
+  while IFS= read -r entry; do
+    bid=${entry%%"$TAB"*}
+    path=${entry#*"$TAB"}
+    if [ "$BATCHED_HISTORY" != 1 ]; then
+      git -C "$ROOT" cat-file blob "$bid" > "$T/scan/$bid" || { echo "rights: git cat-file blob failed for $bid" >&2; exit 2; }
+    fi
+    [ -f "$T/scan/$bid" ] || { echo 'rights: historical blob was not extracted' >&2; exit 2; }
     NBLOBS=$(( NBLOBS + 1 ))
     nm=$path; [ -n "$nm" ] || nm="blob"
-    add_item "$T/scan/$NID_NEXT" "$nm" "${path:-$bid}" h "$bid" || exit 2
-  done < "$T/objtypes"
+    add_item "$T/scan/$bid" "$nm" "${path:-$bid}" h "$bid" || exit 2
+  done < "$T/history-map"
 fi
 
 # ---- (e) secrets, batched over every scanned file; only file index and line number are kept
