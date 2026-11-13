@@ -1,7 +1,8 @@
 #!/bin/bash
 # checks/consumer-ctest.sh - the consumer's CTest suite runs completely (D-10, research flag 6).
 # Wrapper around CTest for the relocated consumer build left by checks/build-relocate.sh:
-#   1. reconfigure it with current L0 and S0 fixtures so recording and installed-header tests exist;
+#   1. in the canonical runner, verify build-relocate configured the same-run L0/S0 fixtures;
+#      standalone calls retain their independent configure/build setup;
 #   2. diff the names `ctest -N` lists against the checked-in checks/tests.expected (sorted,
 #      no auto-bless); any difference fails with ctest.inventory;
 #   3. run ctest with --no-tests=error; a non-zero exit fails with ctest.failed, and any
@@ -56,16 +57,114 @@ if [ "$CONTROL" = 1 ]; then
   EXPECTED="$D/expected"
 fi
 
-if ! cmake -S "$ROOT/consumer" -B "$DIR" -DXKQ_CONTENT="$FIX" \
-    -DXKQ_S0_CONTENT="$S0_CONTENT" -DXKQ_S0_OTHER_CONTENT="$S0_OTHER_CONTENT" > "$W/configure.log" 2>&1; then
-  tail -n 15 "$W/configure.log" >&2
-  echo "FAIL-REASON: ctest.failed reconfigure failed, log $W/configure.log"
-  exit 1
+validate_same_run_producer() {
+  local receipt=$1 cache=${2:-$DIR/CMakeCache.txt} actual current_tree
+  [ -n "${CHECK_RUN_ID:-}" ] && [ -n "${CHECK_TREE_SHA256:-}" ] && \
+    [ -n "${CHECK_BUILD_ID:-}" ] && [ -f "${CHECK_RESULTS:-}" ] && [ -f "$receipt" ] || {
+      echo 'FAIL-REASON: ctest.producer missing canonical run identity or relocation receipt'
+      return 1
+    }
+  for row in gen-l0-repro s0-source build-relocate; do
+    if ! awk -F'\t' -v run="$CHECK_RUN_ID" -v id="$row" \
+      '$1 == run && $2 == id && $3 == "PASS" && $4 == 0 && $8 == "PASS" { found = 1 }
+       END { exit !found }' "$CHECK_RESULTS"; then
+      echo "FAIL-REASON: ctest.producer same-run prerequisite $row is not passing"
+      return 1
+    fi
+  done
+  [ "$(cat "$receipt" 2>/dev/null)" = "$CHECK_RUN_ID $CHECK_TREE_SHA256" ] || {
+    echo 'FAIL-REASON: ctest.producer relocation receipt belongs to another run or tree'
+    return 1
+  }
+  current_tree=$(/bin/bash scripts/tree-hash.sh) || {
+    echo 'FAIL-REASON: ctest.producer cannot verify the current source tree'
+    return 1
+  }
+  [ "${current_tree%% *}" = "$CHECK_TREE_SHA256" ] || {
+    echo 'FAIL-REASON: ctest.producer source tree changed after the relocation build'
+    return 1
+  }
+  [ -f "$cache" ] || {
+    echo 'FAIL-REASON: ctest.producer relocated consumer cache is missing'
+    return 1
+  }
+  cache_matches() {
+    local key=$1 expected=$2 count value
+    count=$(awk -F= -v prefix="$key:" 'index($1, prefix) == 1 { n++ } END { print n+0 }' "$cache")
+    [ "$count" = 1 ] || return 1
+    value=$(awk -F= -v prefix="$key:" 'index($1, prefix) == 1 { print substr($0, index($0, "=") + 1); exit }' "$cache")
+    [ "$value" = "$expected" ]
+  }
+  cache_matches XKQ_PREFIX "$CHECK_OUT/prefix-moved" && \
+    cache_matches XKQ_BUILD_ID "$CHECK_BUILD_ID" && \
+    cache_matches XKQ_CONTENT "$FIX" && \
+    cache_matches XKQ_S0_CONTENT "$S0_CONTENT" && \
+    cache_matches XKQ_S0_OTHER_CONTENT "$S0_OTHER_CONTENT" || {
+      echo 'FAIL-REASON: ctest.producer relocated consumer cache does not bind the expected prefix, build, L0 and S0 inputs'
+      return 1
+    }
+  [ -x "$DIR/xkq-contract" ] && [ -x "$DIR/xkq-replay" ] && \
+    [ -s "$DIR/compile_commands.json" ] && [ -s "$DIR/imported-location.txt" ] || {
+      echo 'FAIL-REASON: ctest.producer relocated consumer build outputs are incomplete'
+      return 1
+    }
+  actual=$(cat "$DIR/imported-location.txt" 2>/dev/null)
+  case "$actual" in
+    "$CHECK_OUT/prefix-moved"/*) ;;
+    *) echo 'FAIL-REASON: ctest.producer consumer import no longer resolves under the moved prefix'; return 1 ;;
+  esac
+}
+
+REUSE_RELOCATED_BUILD=0
+if [ -n "${CHECK_RUN_ID:-}" ] || [ -n "${CHECK_TREE_SHA256:-}" ]; then
+  if ! validate_same_run_producer "$CHECK_OUT/.xkq-relocate-receipt" > "$W/producer.log" 2>&1; then
+    cat "$W/producer.log" >&2
+    exit 1
+  fi
+  REUSE_RELOCATED_BUILD=1
+  if [ "$CONTROL" = 1 ]; then
+    printf '%s %s\n' stale-run "$CHECK_TREE_SHA256" > "$W/stale-relocate-receipt" || exit 2
+    if validate_same_run_producer "$W/stale-relocate-receipt" > "$W/stale-producer-control.out" 2>&1; then
+      echo 'FAIL-REASON: ctest.producer-control stale relocation receipt was accepted'
+      exit 1
+    fi
+    grep -Fq 'FAIL-REASON: ctest.producer' "$W/stale-producer-control.out" || {
+      echo 'FAIL-REASON: ctest.producer-control stale receipt failed for the wrong reason'
+      cat "$W/stale-producer-control.out" >&2
+      exit 1
+    }
+    echo 'CONTROL ctest.producer-control rejected a stale relocation receipt'
+    awk -F= -v wrong="$W/stale-s0-content.sfc" \
+      '$1 == "XKQ_S0_CONTENT:FILEPATH" { print $1 "=" wrong; next } { print }' \
+      "$DIR/CMakeCache.txt" > "$W/stale-consumer-cache.txt" || exit 2
+    if validate_same_run_producer "$CHECK_OUT/.xkq-relocate-receipt" "$W/stale-consumer-cache.txt" \
+      > "$W/stale-cache-control.out" 2>&1; then
+      echo 'FAIL-REASON: ctest.producer-control stale consumer cache was accepted'
+      exit 1
+    fi
+    grep -Fq 'FAIL-REASON: ctest.producer relocated consumer cache' "$W/stale-cache-control.out" || {
+      echo 'FAIL-REASON: ctest.producer-control stale cache failed for the wrong reason'
+      cat "$W/stale-cache-control.out" >&2
+      exit 1
+    }
+    echo 'CONTROL ctest.producer-control rejected a consumer cache bound to a different S0 image'
+  fi
 fi
-if ! cmake --build "$DIR" > "$W/build.log" 2>&1; then
-  tail -n 15 "$W/build.log" >&2
-  echo "FAIL-REASON: ctest.failed rebuild failed, log $W/build.log"
-  exit 1
+
+if [ "$REUSE_RELOCATED_BUILD" = 0 ]; then
+  if ! cmake -S "$ROOT/consumer" -B "$DIR" -DXKQ_CONTENT="$FIX" \
+      -DXKQ_S0_CONTENT="$S0_CONTENT" -DXKQ_S0_OTHER_CONTENT="$S0_OTHER_CONTENT" > "$W/configure.log" 2>&1; then
+    tail -n 15 "$W/configure.log" >&2
+    echo "FAIL-REASON: ctest.failed reconfigure failed, log $W/configure.log"
+    exit 1
+  fi
+  if ! cmake --build "$DIR" > "$W/build.log" 2>&1; then
+    tail -n 15 "$W/build.log" >&2
+    echo "FAIL-REASON: ctest.failed rebuild failed, log $W/build.log"
+    exit 1
+  fi
+else
+  echo 'consumer-ctest: reusing verified same-run relocated consumer build'
 fi
 
 ctest --test-dir "$DIR" -N > "$W/list.out" 2>&1
