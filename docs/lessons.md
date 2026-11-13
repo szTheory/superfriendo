@@ -127,6 +127,11 @@ this format during planning so the mismatch cannot become a late owner handoff.
   before changing it. A 32.21-second standalone rights-history pass at load
   12.79/18 CPUs narrowed the Phase 4 timeout investigation but did not prove its
   original in-lane cause or authorize another full run.
+- Adjacent required checks can share a build only when the canonical inventory
+  orders the producer after every fixture input, and the consumer verifies the
+  producer's run and tree identity, passing row records, exact cache inputs and
+  installed prefix before reuse. Keep standalone check commands self-contained
+  and add negative controls for stale receipts and changed cache inputs.
 - Keep disposable runner output inside the candidate snapshot. A link from the
   snapshot's `build/check` to a missing host path is dangling, and linking to an
   existing host path lets the canonical runner wipe caller-owned output. The

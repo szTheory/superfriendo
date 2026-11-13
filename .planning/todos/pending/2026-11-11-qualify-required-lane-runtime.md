@@ -123,3 +123,22 @@ against loaded. Review and measure additional low-risk savings before deciding
 whether a new exact proposal is worth presenting. Any new full-lane attempt
 requires a new clean candidate and a new explicit owner approval; throughput
 and hosted windows remain separate and unauthorized.
+
+## Additional setup reduction (2026-11-13)
+
+The canonical inventory now generates S0 before the relocated consumer build.
+That build configures the CTest L0/S0 fixtures once; `consumer-ctest` verifies
+same-run passing records, tree/run identity, exact cache inputs and moved-prefix
+import before reuse. Standalone `consumer-ctest` still configures and builds
+independently. Focused direct-script runs, using a synthetic same-run results
+file rather than the canonical lane runner, passed all 52 CTest cases;
+stale receipt, altered S0 cache, inventory mismatch, wrong-prefix, skip,
+state-change and refusal-exit controls passed. The history scan passed in 21s
+across 426 files and 1,080 blobs, and all 35 rights/ledger detector cases
+passed.
+
+This removes a duplicate configure/build from the CTest row but shifts fixture
+setup into `build-relocate`; there is no full-lane measurement of the net effect.
+**Status remains pending.** Do not infer the 150/240-second gate is met. Prepare
+a fresh exact candidate proposal after the focused review and rights scans; any
+new required-lane attempt needs a new owner approval.

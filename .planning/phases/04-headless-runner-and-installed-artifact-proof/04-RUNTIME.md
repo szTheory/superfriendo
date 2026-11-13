@@ -225,3 +225,32 @@ The source fix and rights optimization do not renew the consumed run. No
 throughput or hosted window ran. The runtime todo remains pending, all row and
 aggregate limits remain unchanged, and another required lane needs a new
 clean, reviewed candidate plus a new exact owner approval.
+
+## Same-run consumer build reuse (2026-11-13)
+
+The canonical inventory now generates the source-owned S0 fixtures before
+`build-relocate`. That producer configures and builds the moved-prefix C
+consumer with the current L0 and S0 inputs. `consumer-ctest` verifies the
+current run's passing L0/S0/relocation rows, the run ID and source-tree digest,
+the exact CMake cache values, the built executables, and the imported library's
+moved-prefix path before it reuses the build. A standalone `consumer-ctest`
+still configures and builds its own fixtures.
+
+The focused direct-script integration in
+`build/evidence/phase4-runtime-consumer-reuse/` used the actual source-tree
+digest and generated fixtures with a synthetic same-run results file; it was
+not a required-lane run. It passed the relocated ASan+UBSan smoke, all 52
+inventoried CTest cases, and the state-change, skip, refusal-exit, stale-receipt,
+changed-cache, inventory mismatch, and wrong-prefix controls. The canonical
+CTest suite reported 52/52 passing in 4.31 seconds. Standalone configure/build
+and all 52 cases also passed. The history scan passed in 21 seconds across 426
+working files and 1,080 historical blobs; all 35 rights/ledger detector cases
+passed, and both planted rights controls were detected. A focused source review
+found no remaining issues.
+
+This removes a duplicate configure/build boundary from the CTest row, while
+moving fixture generation into `build-relocate`. It does **not** yet establish
+aggregate savings or qualify the required lane; a later approved lane must
+measure the changed row split and total. No full lane, throughput window or
+hosted run occurred. The 150-second idle and 240-second loaded limits and
+one-run approval rule are unchanged; the runtime todo remains pending.

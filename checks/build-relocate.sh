@@ -70,6 +70,13 @@ step() {  # step LOGNAME FAIL-TOKEN CMD... : run quietly, show the log tail on f
   fi
 }
 
+current_row_pass() {
+  [ -n "${CHECK_RUN_ID:-}" ] && [ -f "${CHECK_RESULTS:-}" ] && \
+    awk -F'\t' -v run="$CHECK_RUN_ID" -v id="$1" \
+      '$1 == run && $2 == id && $3 == "PASS" && $4 == 0 && $8 == "PASS" { found = 1 }
+       END { exit !found }' "$CHECK_RESULTS"
+}
+
 sanitized_translation_unit() {
   local compile_db=$1 source=$2
   awk -v wanted="$source" '
@@ -152,9 +159,23 @@ else
   CONSUMER_PREFIX="$W/prefix-moved"
 fi
 
-step consumer-configure relocate.build cmake -S "$SRC/consumer" -B "$W/consumer-build" \
-  -DXKQ_PREFIX="$CONSUMER_PREFIX" -DXKQ_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-  -DCMAKE_C_FLAGS="$SAN $PMFLAGS"
+if [ "$CONTROL" = 0 ] && [ "$PROBE" = OFF ] && [ "$SRC" = "$ROOT" ] && [ "$IMPL" = c ] && \
+   current_row_pass gen-l0-repro && current_row_pass s0-source; then
+  S0_BASE="$CHECK_OUT/fixtures/s0-source/run-a"
+  [ -s "$S0_BASE/diag-s0-pass.sfc" ] && [ -s "$S0_BASE/diag-s0-fail.sfc" ] || {
+    echo 'FAIL-REASON: relocate.consumer-fixtures current passing s0-source row has no PASS/FAIL images'
+    exit 1
+  }
+  step consumer-configure relocate.build cmake -S "$SRC/consumer" -B "$W/consumer-build" \
+    -DXKQ_PREFIX="$CONSUMER_PREFIX" -DXKQ_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DCMAKE_C_FLAGS="$SAN $PMFLAGS" -DXKQ_CONTENT="$FIX" \
+    -DXKQ_S0_CONTENT="$S0_BASE/diag-s0-pass.sfc" \
+    -DXKQ_S0_OTHER_CONTENT="$S0_BASE/diag-s0-fail.sfc"
+else
+  step consumer-configure relocate.build cmake -S "$SRC/consumer" -B "$W/consumer-build" \
+    -DXKQ_PREFIX="$CONSUMER_PREFIX" -DXKQ_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DCMAKE_C_FLAGS="$SAN $PMFLAGS"
+fi
 LOC=$(cat "$W/consumer-build/imported-location.txt" 2>/dev/null)
 case "$LOC" in
   "$W/prefix-moved"/*) ;;
