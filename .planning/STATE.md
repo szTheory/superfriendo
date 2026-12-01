@@ -5,9 +5,10 @@ current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 10
 status: blocked
 stopped_at: Session resumed, proceeding to resume
-last_updated: "2026-12-01T20:25:02.288Z"
-last_activity: Phase 4 ledger-control runtime reduction; focused checks and rights scans passed; preparing fresh candidate proposal without starting a lane (2026-11-13)
-state_head: 513b42cde80a0d0bcf765332b77e93b5b14fc862
+last_updated: "2026-12-01T21:31:47.223Z"
+last_activity: 2026-12-01
+last_activity_desc: "Completed quick task 261201-l8w: Phase 4 unblock step 1 (cleanups, preflights, DAG scheduler simulator; no lane run)"
+state_head: 22b3b00edeeb368c62be23b70291336a8e71302a
 progress:
   total_phases: 7
   completed_phases: 3
@@ -31,7 +32,7 @@ Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 10
 Total Plans in Phase: 10
 Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked at hosted-repository and runtime authority boundaries
-Last activity: 2026-12-01 - Completed quick task 261201-l8w: Phase 4 unblock step 1 (cleanups, preflights, DAG scheduler simulator; no lane run)
+Last activity: 2026-12-01 - Completed quick task 261201-lqr: DAG row scheduler (default 3 workers), RUN-05 re-run passed; no lane run
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
@@ -189,10 +190,12 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 - Phase3 facade debug-import ratchet is implemented and independently security-verified. The accountable todo is now closed after independent security and goal verification; its old-miss runtime log is unavailable, while committed pre-fix code and current real-symbol detection remain available.
 - Automated apps/tests run in the background by default. No foreground exception was needed for Phase 2.
 - Phase04 audio interpretation was approved on 2026-11-12: audio remains observer-only, S0 counted silence is unchanged, and machine waveform work remains Phase7. For the SDK, the owner confirmed the corrected license basis and local install on 2026-11-12. Its empty bundled notice inventory is reconciled against pinned source files in `docs/decisions/phase4-second-target.md`; no SDK redistribution is authorized.
-- The 04-06 bounded native/WASI proof historically passed on the same generated S0 workload. Its retained `evidence.tsv` was removed when the canonical output directory was cleaned; only partial input copies remain under `build/evidence/phase04-wasi-replay/run.cZ8Va0/`. No replay rerun is authorized. The recorded result proves one determinism-control case only, not hardware accuracy, performance, the full lane, hosted CI, browser support or release readiness.
+- The 04-06 bounded native/WASI proof historically passed on the same generated S0 workload. Its retained `evidence.tsv` was removed when the canonical output directory was cleaned; only partial input copies remain under `build/evidence/phase04-wasi-replay/run.cZ8Va0/`. That line is superseded for RUN-05 (see the next bullet). The recorded result proves one determinism-control case only, not hardware accuracy, performance, the full lane, hosted CI, browser support or release readiness.
 - Plan 04-09 used the one exact approved required-lane window and all three approved throughput samples. The lane failed after 555.93 seconds (26/42 rows; 240-second target exceeded), throughput passed, and neither window may be retried. The runtime todo remains pending.
 - The active relocated-build helper now rejects non-C implementations before build/tool setup. C17 with CMake is the only implementation path; old Cargo/Rust tracer artifacts remain historical evidence and are not used by the emulator build.
 - Owner batch approval 2026-12-01 (Q1 scheduler, Q3 gh route, Q4 RUN-05 re-run, Q5 read-only Phase 5 prep): docs/decisions/phase4-owner-batch-2026-12-01.md. Local lane, throughput, hosted windows and G5 amendments still need a one-line yes on the frozen candidate.
+- RUN-05 WASI replay re-run passed on 2026-12-01 under the Q4 grant (re-run only; no lane, throughput or hosted window): evidence `build/evidence/phase04-wasi-replay/run.2w6ORD/evidence/evidence.tsv` (retained outside build/check), equal native and WASI digests for the same recording, both exit 0, RUN-05=verified determinism_control_only, no browser or hardware claim. An earlier attempt failed on Finder `.DS_Store` files in `.tools/wasi-sdk-27.0`; they were removed and the four SDK dirs made read-only. Recorded in 04-RUNTIME.md; this supersedes "No replay rerun is authorized" for RUN-05 only.
+- Q1 DAG row scheduler is implemented (quick 261201-lqr) but unmeasured: `scripts/check.sh --workers N` (default 3), `checks/dag.tsv`, cap 4 build jobs, `E_BLOCKED:<producer>` dependents; `--workers 1` is byte-identical to the old serial runner on the golden scenarios. Simulated lane time only (not a measurement): 396s serial, 284s at 2 workers, 245s at 3, 238s at 4. The 150s idle target is missed and the 240s loaded target is NOT met at 3 workers in simulation. No lane window was consumed and no target or timeout changed.
 
 
 ### Quick Tasks Completed
@@ -200,6 +203,7 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
 | 261201-l8w | Phase 4 unblock step 1: autonomous cleanups, preflights, DAG scheduler prototype | 2026-12-01 | 513b42c | [261201-l8w-phase-4-unblock-step-1-autonomous-cleanu](./quick/261201-l8w-phase-4-unblock-step-1-autonomous-cleanu/) |
+| 261201-lqr | Phase 4 DAG row scheduler for scripts/check.sh (owner-approved Q1) plus RUN-05 bookkeeping | 2026-12-01 | 22b3b00 | [261201-lqr-phase-4-dag-row-scheduler-for-scripts-ch](./quick/261201-lqr-phase-4-dag-row-scheduler-for-scripts-ch/) |
 
 ## Deferred Items
 
@@ -211,7 +215,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phases 1-3 complete. Phase 4 Plans 01-09 are complete; Plan 10 Task 2 has a concrete consumer handoff and a truthful no-hosted-run CI review, while Task 1 is blocked. The required lane failed its one consumed run at 555.93s and 26/42 rows; three separate throughput samples passed. Focused controls have been repaired but no full-lane retry is authorized. The 04-06 WASI replay is a historical pass with its detailed evidence file missing; no replay rerun is authorized. G5 private scope is approved, but the repository endpoint returned 404, the connector lacks create/full-history-push, and a separate hosted runtime window is still needed. The profile remains unqualified; Phase 4 and the milestone remain incomplete.
+- Phases 1-3 complete. Phase 4 Plans 01-09 are complete; Plan 10 Task 2 has a concrete consumer handoff and a truthful no-hosted-run CI review, while Task 1 is blocked. The required lane failed its one consumed run at 555.93s and 26/42 rows; three separate throughput samples passed. Focused controls have been repaired but no full-lane retry is authorized. The 04-06 WASI replay was re-run on 2026-12-01 under Q4 and passed (RUN-05 verified, determinism control only); no other replay window is authorized. G5 private scope is approved, but the repository endpoint returned 404, the connector lacks create/full-history-push, and a separate hosted runtime window is still needed. The profile remains unqualified; Phase 4 and the milestone remain incomplete.
 
 ## Session Continuity
 
