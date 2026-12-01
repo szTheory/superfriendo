@@ -58,3 +58,6 @@ s0-replay
 runner-output
 audio-observer
 throughput-math-selftest
+package-manifest
+installed-runner
+ci-workflow

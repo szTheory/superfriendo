@@ -69,3 +69,6 @@ identity-validate	1	*	reads CHECK_OUT/s0-run-evidence.tsv written by s0-replay (
 perf-throughput	4	-	lane not audited for parallel use; exclusive
 measure-tracer	4	-	lane not audited for parallel use; exclusive
 wasm-digest	4	-	lane not audited for parallel use; exclusive
+package-manifest	4	-	lane not audited for parallel use; exclusive
+installed-runner	4	-	lane not audited for parallel use; exclusive
+ci-workflow	4	-	lane not audited for parallel use; exclusive

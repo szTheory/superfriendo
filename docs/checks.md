@@ -186,6 +186,11 @@ scripts that are deliberately NOT inventory rows: run them before changing `scri
 scheduler is only the dag assertions of `inventory-lint` and the serial-runner `checker-selftest`.
 `real-rows` runs 27 real rows through a scratch inventory, labelled NON-QUALIFYING, and is not lane evidence.
 
+`scripts/tests/lane-accounting.sh` is likewise not an inventory row: run it before requesting any required-lane window. It runs
+`scripts/lib/reconcile.awk` over the real inventory and the real `checks/*.sh` list with synthetic all-PASS required results (and
+negative controls for `E_ORPHAN` and `E_MISSING`). It executes no row and proves only inventory/checks-list accounting; it says
+nothing about row behavior, timing or qualification.
+
 Simulated lane time at cap 8 (SIMULATION, not a measurement; scripts/tests/dag-sim.py over the logged row
 durations of build/evidence/phase4-runtime-9038d34eca83/required.log, checks/dag.tsv weights and edges, `--cap 8`):
 396 s serial, 200 s at 2 workers, 173 s at 3 workers, 158 s at 4 workers, 149 s at 6 workers. The earlier
@@ -382,7 +387,7 @@ results of the run to the exact source, build, fixture and profile (FND-04, D-23
 | E_DUPLICATE | an inventory id listed twice, or an id with two records |
 | E_UNLISTED | a record whose id is not a row of the lane |
 | E_STALE | a record carrying another run's id |
-| E_ORPHAN | a `checks/*.sh` that no row references |
+| E_ORPHAN | a `checks/*.sh` that no row references in any lane (a `scheduled` row clears it) |
 | E_ENV | the row exited 2: a tool or precondition is missing |
 | E_FAILED | exit 1 without a `FAIL-REASON:` line (otherwise the token is the reason) |
 | E_CRASH | any other exit code |
@@ -467,6 +472,20 @@ Configuration and precondition variables used by these rows:
 - `XKQ_SSTS65816_DIR` changes the ignored destination for the locally fetched full vector set.
 - `XKQ_SWEEP_N` changes the scheduled sweep's generated seed count; the default is 4096.
 - `XKQ_G3_ROOT` points the fixture precondition scripts at a temporary repository copy for their negative controls.
+
+## Phase 4 scheduled rows
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| package-manifest | scheduled | L0 | 300 | none (no-control) | an installed package manifest or run-evidence identity binding drifts or stops being validated |
+| installed-runner | scheduled | L0 | 600 | none (no-control) | the moved sanitized runner and the independent installed consumer diverge on the same original S0 recording |
+| ci-workflow | scheduled | L0 | 120 | none (no-control) | the hosted required-path workflow policy, pins or retained-evidence validation drifts (local configuration evidence, not hosted evidence) |
+
+These three rows run only under `scripts/check.sh --lane scheduled`, never in the required lane, so the required lane stays exactly 42 rows.
+They exist because reconcile reports `E_ORPHAN` for any `checks/*.sh` that no row's `cmd` or `control_cmd` references; the consumed
+required-lane window at c7e1097b78e0 ended FAIL (42/42 rows and controls passed) for exactly this reason. None of the three scripts has a failing
+control mode, so each uses the `no-control:` form. Measured standalone `--selftest` wall times on 2026-12-01 with a scratch `CHECK_OUT` (single runs on a
+shared, loaded machine, not qualification): package-manifest 16 s, ci-workflow 5 s, installed-runner 11 s. The timeouts are generous multiples; none is a target.
 
 The new identity keys are `core.sweep_seeds_sha256` and `core.sweep_runs`; both are read from the required row's
 `seed-sweep.log`, and the seed-list hash binds the 16 committed inputs. Claims `core-bus-001`, `core-power-on-001` and
