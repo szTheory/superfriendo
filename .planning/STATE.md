@@ -5,10 +5,10 @@ current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 10
 status: blocked
 stopped_at: Session resumed, proceeding to resume
-last_updated: "2026-12-01T22:21:36.757Z"
+last_updated: "2026-12-01T22:33:56.107Z"
 last_activity: 2026-12-01
 last_activity_desc: "Completed quick task 261201-nzm: E_ORPHAN inventory fix (three scheduled rows, lane-accounting preflight); no lane run"
-state_head: 01a454f6c93f27b3b9199d7b73c252cb3e958ed6
+state_head: 967e45f75ebd5dfcab84a928336358a4d5b14f2c
 progress:
   total_phases: 7
   completed_phases: 3
@@ -165,7 +165,7 @@ Recent decisions affecting current work:
 
 ### Pending Todos
 
-- Phase 4: qualify required-lane runtime under unchanged resource limits; `.planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md`.
+- None. The Phase 4 runtime qualification todo was closed 2026-12-01 (`.planning/todos/done/2026-11-11-qualify-required-lane-runtime.md`); residue: idle 150s not measured.
 
 ### Blockers/Concerns
 
@@ -197,7 +197,8 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 - RUN-05 WASI replay re-run passed on 2026-12-01 under the Q4 grant (re-run only; no lane, throughput or hosted window): evidence `build/evidence/phase04-wasi-replay/run.2w6ORD/evidence/evidence.tsv` (retained outside build/check), equal native and WASI digests for the same recording, both exit 0, RUN-05=verified determinism_control_only, no browser or hardware claim. An earlier attempt failed on Finder `.DS_Store` files in `.tools/wasi-sdk-27.0`; they were removed and the four SDK dirs made read-only. Recorded in 04-RUNTIME.md; this supersedes "No replay rerun is authorized" for RUN-05 only.
 - Q1 DAG row scheduler is implemented (quick 261201-lqr) but unmeasured: `scripts/check.sh --workers N` (default 3), `checks/dag.tsv`, cap 4 build jobs, `E_BLOCKED:<producer>` dependents; `--workers 1` is byte-identical to the old serial runner on the golden scenarios. Simulated lane time only (not a measurement): 396s serial, 284s at 2 workers, 245s at 3, 238s at 4. The 150s idle target is missed and the 240s loaded target is NOT met at 3 workers in simulation. No lane window was consumed and no target or timeout changed.
 - Build-job cap 4 to 8 and default workers 3 to 4 owner-approved 2026-12-01 (quick 261201-n5y): docs/decisions/phase4-build-cap-2026-12-01.md. Simulated lane time (SIMULATION, not a measurement) at cap 8: 396s serial, 200s at 2, 173s at 3, 158s at 4, 149s at 6 workers; 150s idle target still expected missed, 240s loaded is the bar. Measured NON-QUALIFYING scratch comparison of 27 rows (not lane evidence): 161s at --workers 1, 63s at --workers 4. No window consumed or granted, no target or timeout changed; local lane, throughput and hosted windows still need their own one-line yes on the re-frozen candidate; older approval records with max_build_jobs=4 no longer match.
-- Required-lane window at c7e1097b78e0 (run 20261201T221355Z-22343) is consumed and must not be retried: 83.19s at load 42.85 (loaded, budget ok), 42/42 rows and controls PASS, identity ok, but final FAIL exit 3 from latent `RECONCILE E_ORPHAN` (ci-workflow.sh, installed-runner.sh, package-manifest.sh; also present at 9038d34). Quick 261201-nzm references them from three scheduled rows (required lane still 42 rows, no target or timeout change) and adds scripts/tests/lane-accounting.sh as a no-execution preflight. The candidate moved, so it must be re-frozen. Not qualified: no passing required lane, throughput or hosted run exists.
+- Required-lane window at c7e1097b78e0 (run 20261201T221355Z-22343) is consumed and must not be retried: 83.19s at load 42.85 (loaded, budget ok), 42/42 rows and controls PASS, identity ok, but final FAIL exit 3 from latent `RECONCILE E_ORPHAN` (ci-workflow.sh, installed-runner.sh, package-manifest.sh; also present at 9038d34). Quick 261201-nzm references them from three scheduled rows (required lane still 42 rows, no target or timeout change) and adds scripts/tests/lane-accounting.sh as a no-execution preflight. The candidate moved, so it must be re-frozen. Not qualified: no passing required lane, throughput or hosted run exists. [Superseded 2026-12-01 by the next bullet for the local lane and throughput; hosted CI remains unevidenced.]
+- Consumed windows at 5278d4bd54dc (2026-12-01, recorded in 04-RUNTIME.md): required lane PASS 42/42 rows and 42 controls in 98.17s in loaded mode (load1 31.24, 18 CPUs; 240s ceiling ok; idle 150s not measured); 3/3 throughput samples pass (25,420,437 / 31,066,790 / 29,613,266 master clocks per host second, same identified workload, host under load). Both windows are consumed and must not be retried. The first throughput command was refused before starting (`runtime.concurrent-or-locked`) because Finder had written a `.DS_Store` into the leftover `.runtime-lock`; the directory held nothing else and was removed by hand. Recommend closing Finder windows on the repository before any window. PRF-10 and RUN-04 are marked complete with stated bounds; FND-05 and FND-06 stay Pending (no hosted run).
 
 
 ### Quick Tasks Completed
@@ -208,6 +209,7 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 | 261201-lqr | Phase 4 DAG row scheduler for scripts/check.sh (owner-approved Q1) plus RUN-05 bookkeeping | 2026-12-01 | 22b3b00 | [261201-lqr-phase-4-dag-row-scheduler-for-scripts-ch](./quick/261201-lqr-phase-4-dag-row-scheduler-for-scripts-ch/) |
 | 261201-n5y | Raise Phase 4 build-job cap 4 to 8 and default workers 3 to 4 (owner-approved) | 2026-12-01 | 4e994a0 | [261201-n5y-raise-phase-4-build-job-cap-4-to-8-and-d](./quick/261201-n5y-raise-phase-4-build-job-cap-4-to-8-and-d/) |
 | 261201-nzm | Fix E_ORPHAN reconcile failure: scheduled inventory rows for 3 helper checks, lane-accounting preflight, record consumed lane window | 2026-12-01 | 01a454f | [261201-nzm-fix-e-orphan-reconcile-failure-inventory](./quick/261201-nzm-fix-e-orphan-reconcile-failure-inventory/) |
+| 261201-oaa | Record passing Phase 4 required lane (98.17s loaded) and throughput windows; update requirement statuses | 2026-12-01 | 967e45f | [261201-oaa-record-passing-phase-4-required-lane-and](./quick/261201-oaa-record-passing-phase-4-required-lane-and/) |
 
 ## Deferred Items
 
@@ -219,7 +221,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phases 1-3 complete. Phase 4 Plans 01-09 are complete; Plan 10 Task 2 has a concrete consumer handoff and a truthful no-hosted-run CI review, while Task 1 is blocked. The required lane failed its one consumed run at 555.93s and 26/42 rows; three separate throughput samples passed. Focused controls have been repaired but no full-lane retry is authorized. The 04-06 WASI replay was re-run on 2026-12-01 under Q4 and passed (RUN-05 verified, determinism control only); no other replay window is authorized. G5 private scope is approved, but the repository endpoint returned 404, the connector lacks create/full-history-push, and a separate hosted runtime window is still needed. The profile remains unqualified; Phase 4 and the milestone remain incomplete.
+- Phases 1-3 complete. Phase 4 Plans 01-09 complete. The required lane now has a passing consumed local window (PASS 42/42 rows and controls, 98.17s, loaded mode, 240s ceiling ok, idle 150s not measured) and throughput passed, both at candidate 5278d4bd54dc; PRF-10, RUN-04 and RUN-05 are complete with stated bounds. Plan 04-10 Task 2 (handoff) is done; Task 1 is blocked. Phase 4 stays open only for hosted CI (the owner must amend the G5 4-minute hosted lane-step cap and separately grant a hosted-run window; a GitHub route with repository creation and full-history push capability is also still needed) and the final handoff re-seal to the final candidate. The profile remains unqualified; the milestone is incomplete.
 
 ## Session Continuity
 
@@ -227,4 +229,4 @@ Last session: 2026-12-01T19:57:13.895Z
 Stopped at: Session resumed, proceeding to resume
 Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-10-PLAN.md
 
-Next actor: Project owner decides whether to authorize a fresh exact required-lane window on the newly frozen candidate after the E_ORPHAN fix (261201-nzm). Project owner must provide a GitHub route with repository-creation and full-history-push capability, and separately decide whether to authorize another exact candidate-bound local required-lane window after review and the unresolved 120-second rights-check timeout diagnosis. Hosted execution still needs its own exact one-run window. Do not enable Actions before that decision. No consumed local window renews. Detailed implementation/evidence handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md.
+Next actor: Project owner: decide the G5 lane-step-cap amendment (4-minute hosted cap), supply a GitHub route with repository-creation and full-history-push capability, and authorize the separate hosted-run window; do not enable Actions before that. No local window remains granted and no consumed window renews. Then the handoff package identity is re-sealed to the final candidate. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md.
