@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run and validate two independent identity mini lanes in separate fresh roots.
-# Only these two workers overlap, each with a serial CMake build, so their compiler
+# Each nested runner is pinned to --workers 1 (a mini inventory has no dag table, and the default worker
+# count must never let the real dag be preflighted against it). Only these two workers overlap, each with a serial CMake build, so their compiler
 # concurrency is at most two (below the existing four-job cap). No outputs are reused between workers.
 set -u
 [ "$#" = 4 ] || exit 2
@@ -20,10 +21,10 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 trap 'exit 129' HUP
 
-CMAKE_BUILD_PARALLEL_LEVEL=1 /bin/bash "$runner" --inventory "$inventory" --checks-dir "$checks" \
+CMAKE_BUILD_PARALLEL_LEVEL=1 /bin/bash "$runner" --workers 1 --inventory "$inventory" --checks-dir "$checks" \
   --out "$out/a" > "$out/a.log" 2>&1 &
 a_pid=$!
-CMAKE_BUILD_PARALLEL_LEVEL=1 /bin/bash "$runner" --inventory "$inventory" --checks-dir "$checks" \
+CMAKE_BUILD_PARALLEL_LEVEL=1 /bin/bash "$runner" --workers 1 --inventory "$inventory" --checks-dir "$checks" \
   --out "$out/b" > "$out/b.log" 2>&1 &
 b_pid=$!
 # Collect both statuses, even if the first run fails; never strand the other run.

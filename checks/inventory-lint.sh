@@ -8,10 +8,13 @@
 # uncommitted edit to both files), at --base-ref REF (for CI: the target branch) and --baseline FILE.
 # Flags: --inventory PATH (default checks/inventory.tsv), --ids FILE (default checks/inventory.ids
 # when --inventory is the default, else none), --baseline FILE (an earlier inventory), --base-ref REF,
+# --dag FILE (default checks/dag.tsv when --inventory is the default, else the dag checks are skipped),
 # --control. A baseline source that was asked for and cannot be read (--baseline, --base-ref, the id
 # list) is exit 2, never an empty baseline.
 # Every violation prints `FAIL-REASON: inventory.TOKEN DETAIL`; any violation exits 1.
-# Tokens: columns id duplicate lane rung timeout cmd control why removed-without-tombstone ids-unlisted.
+# Tokens: columns id duplicate lane rung timeout cmd control why removed-without-tombstone ids-unlisted
+# and, from the dag table (scripts/lib/dag.awk): dag-columns dag-duplicate dag-unlisted dag-missing dag-weight
+# dag-edge dag-cycle (every runnable lane needs a weight 1..4 and a valid acyclic edge set in checks/dag.tsv).
 # `no-control: REASON` is accepted only in lanes scheduled, measured, owner-local, planned and retired (WR-04);
 # a required (or tracer-rust) row must carry a real control that exits 1 with its token.
 set -u
@@ -20,18 +23,20 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 CHECK_OUT=${CHECK_OUT:-build/check/work}   # standalone default shared with the runner
 
-INV=checks/inventory.tsv IDS="" BASE="" REF="" CONTROL=0
+INV=checks/inventory.tsv IDS="" BASE="" REF="" CONTROL=0 DAG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --inventory) [ $# -ge 2 ] || exit 2; INV=$2; shift 2 ;;
     --ids) [ $# -ge 2 ] || exit 2; IDS=$2; shift 2 ;;
     --baseline) [ $# -ge 2 ] || exit 2; BASE=$2; shift 2 ;;
     --base-ref) [ $# -ge 2 ] || exit 2; REF=$2; shift 2 ;;
+    --dag) [ $# -ge 2 ] || exit 2; DAG=$2; shift 2 ;;
     --control) CONTROL=1; shift ;;
-    *) echo "usage: inventory-lint.sh [--inventory PATH] [--ids FILE] [--baseline FILE] [--base-ref REF] [--control]" >&2; exit 2 ;;
+    *) echo "usage: inventory-lint.sh [--inventory PATH] [--ids FILE] [--baseline FILE] [--base-ref REF] [--dag FILE] [--control]" >&2; exit 2 ;;
   esac
 done
 [ -n "$IDS" ] || { [ "$INV" != checks/inventory.tsv ] || IDS=checks/inventory.ids; }
+[ -n "$DAG" ] || { [ "$INV" != checks/inventory.tsv ] || DAG=checks/dag.tsv; }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/sf-invlint.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
@@ -86,6 +91,17 @@ lint() {  # INVENTORY BASELINE_IDS LISTED_IDS(or empty = do not require) -> viol
     }' "$1"
 }
 
+dag_lint() {  # INVENTORY DAGFILE -> `FAIL-REASON: inventory.dag-TOKEN DETAIL` lines on stdout; exit 1 if any
+  local out
+  out=$(awk -v mode=lint -v lane=- -v inv="$1" -f scripts/lib/dag.awk "$2" | awk '
+    BEGIN { m["E_COLUMNS"] = "dag-columns"; m["E_DUP"] = "dag-duplicate"; m["E_UNKNOWN_ID"] = "dag-unlisted"
+            m["E_NO_DECL"] = "dag-missing"; m["E_BAD_WEIGHT"] = "dag-weight"; m["E_BAD_EDGE"] = "dag-edge"; m["E_CYCLE"] = "dag-cycle" }
+    $1 == "DAG" { t = ($2 in m) ? m[$2] : "dag-columns"; d = $0; sub(/^DAG [A-Z_]+ ?/, "", d); print "FAIL-REASON: inventory." t " " d }')
+  [ -z "$out" ] && return 0
+  printf '%s\n' "$out"
+  return 1
+}
+
 REALIDS="$T/real.ids"
 if [ -n "$IDS" ] && [ -f "$IDS" ]; then ids_of "$IDS" | sort -u > "$REALIDS"; else : > "$REALIDS"; fi
 
@@ -106,6 +122,21 @@ if [ "$CONTROL" = 1 ]; then
     exit 0
   fi
   grep -q 'inventory.control control-no-ctl' "$T/noctl.out" || { echo "control: wrong report for a required no-control row"; exit 0; }
+  # (d) the dag table: a missing declaration, a bad weight, a cycle and an unknown edge must each be reported.
+  if [ -n "$DAG" ] && [ -f "$DAG" ]; then
+    awk -F'\t' -v OFS='\t' '$1 == "bash32-compat" { next } { print }' "$DAG" > "$T/dag-missing.tsv"
+    if dag_lint "$INV" "$T/dag-missing.tsv" > "$T/dag-missing.out"; then echo "control: a missing dag declaration was not detected"; exit 0; fi
+    grep -q 'inventory.dag-missing bash32-compat' "$T/dag-missing.out" || { echo "control: wrong report for a missing dag declaration"; exit 0; }
+    awk -F'\t' -v OFS='\t' '$1 == "gen-l0-repro" { $2 = 0 } { print }' "$DAG" > "$T/dag-weight.tsv"
+    if dag_lint "$INV" "$T/dag-weight.tsv" > "$T/dag-weight.out"; then echo "control: a bad dag weight was not detected"; exit 0; fi
+    grep -q 'inventory.dag-weight gen-l0-repro' "$T/dag-weight.out" || { echo "control: wrong report for a bad dag weight"; exit 0; }
+    awk -F'\t' -v OFS='\t' '$1 == "s0-source" { $3 = "build-relocate" } { print }' "$DAG" > "$T/dag-cycle.tsv"
+    if dag_lint "$INV" "$T/dag-cycle.tsv" > "$T/dag-cycle.out"; then echo "control: a dag cycle was not detected"; exit 0; fi
+    grep -q 'inventory.dag-cycle' "$T/dag-cycle.out" || { echo "control: wrong report for a dag cycle"; exit 0; }
+    awk -F'\t' -v OFS='\t' '$1 == "gen-l0-repro" { $3 = "no-such-row" } { print }' "$DAG" > "$T/dag-edge.tsv"
+    if dag_lint "$INV" "$T/dag-edge.tsv" > "$T/dag-edge.out"; then echo "control: an unknown dag edge was not detected"; exit 0; fi
+    grep -q 'inventory.dag-edge gen-l0-repro' "$T/dag-edge.out" || { echo "control: wrong report for an unknown dag edge"; exit 0; }
+  fi
   # (b) delete the first non-selftest id from a copy of the real inventory. The ONLY baseline is the
   # checked-in id list (git is not consulted), as in a clean CI checkout where HEAD equals the tree.
   awk -F'\t' '/^#/ || NF == 0 || ($1 == "id" && $2 == "lane") { print; next }
@@ -146,4 +177,8 @@ elif [ -n "$REF" ]; then
 fi
 sort -u "$ALL" -o "$ALL"
 lint "$INV" "$ALL" "$([ -n "$IDS" ] && echo "$REALIDS")" || exit 1
+if [ -n "$DAG" ]; then
+  [ -f "$DAG" ] || { echo "ENV: dag table not found: $DAG" >&2; exit 2; }
+  dag_lint "$INV" "$DAG" || exit 1
+fi
 echo "inventory-lint: $INV ok"

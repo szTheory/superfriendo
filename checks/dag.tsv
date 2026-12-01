@@ -1,0 +1,70 @@
+# checks/dag.tsv - weight and dependency declaration for scripts/check.sh (Q1, docs/decisions/phase4-owner-batch-2026-12-01.md).
+# Columns are TAB separated: id, weight, depends_on, evidence. One row per runnable-lane inventory row, in inventory order.
+# Read only when the runner uses more than one worker (--workers N, N>1); `--workers 1` never reads this file.
+# checks/inventory-lint.sh enforces it for every inventory change: a new runnable row needs a row here and an id in checks/inventory.ids.
+# weight: the row's REAL build parallelism (cap 4 build jobs in flight at once; a weight-4 row runs alone). The runner exports
+#   CMAKE_BUILD_PARALLEL_LEVEL=<weight> into the row when more than one worker is used. Rows that hard-set level 4 themselves are weight 4.
+#   Non-required lanes (scheduled, measured) are weight 4 (exclusive): their write sets were not audited and the measured rows are timing-sensitive.
+# depends_on: '-', a comma-separated id list, or '*' (every other row of the lane except wildcard rows that come later in inventory order).
+#   A dependent starts only after each producer has a recorded PASS (control included); a failed or blocked producer makes the dependent
+#   `FAIL <id> 0s E_BLOCKED:<producer-id>` (a counted failure). 'unverified' in the evidence means kept as present, as in scripts/tests/dag-sim.edges.tsv.
+# Write-set audit (plan 261201-lqr, grep of every CHECK_OUT path in checks/*.sh and scripts/lib/*.sh, re-verified against this tree):
+#   fixtures/diag-l0.bin  writer gen-l0-repro; fallback re-writers audio-observer, s0-replay, runner-output (exclusive weight 4); readers via edges.
+#   fixtures/s0-source    writer s0-source (+ ensure_s0_fixtures in core-tests/core-mutants when stale); fallback gen-s0 in s0-replay/runner-output.
+#   fixtures/s0           only the fallbacks (gen-s0.sh) write it; weight-4 rows are exclusive.
+#   consumer-build, prefix-moved, lib-san, prefix-plain, .xkq-relocate-receipt  writer build-relocate; readers carry an edge; audio-observer builds a
+#                         target inside consumer-build (exclusive) and consumer-ctest only builds when not reusing (never in the lane).
+#   core-tests-build      six rows share it through coretests_build (rm -rf + rebuild unless .stamp matches): core-tests builds, the other five depend on it.
+#   purity                core-purity, facade-imports and wasm-core-object write distinct names (wasm uses purity/wasm); no collision.
+#   poison, cpu-tables, core-tests, consumer-ctest, runner-output, l0-audio-shape.expect, s0-run-evidence.tsv, claim-summary.txt  single writer.
+#   Residual: direct clang compiles and nested helpers are not capped by the weight, and writers the grep could not see are not assumed absent.
+id	weight	depends_on	evidence
+checker-selftest	1	-	drives nested synthetic runner invocations with --workers 1, --out under mktemp (checks/checker-selftest.sh:14-35); no CHECK_OUT writes in the lane
+bash32-compat	1	-	read-only scan
+inventory-lint	1	-	reads the inventory, checks/dag.tsv and inventory.ids; read-only
+gen-l0-repro	1	-	producer: writes fixtures/diag-l0.bin (checks/gen-l0-repro.sh:5,63)
+check-ledger	1	-	read-only ledger and git scan
+check-rights	1	-	read-only rights scan
+rights-detectors	1	-	detector controls in temp dirs
+gitleaks-advisory	4	-	lane not audited for parallel use; exclusive
+ssts65816-upstream-pin	4	-	lane not audited for parallel use; exclusive
+cpu-vectors-full	4	-	lane not audited for parallel use; exclusive
+seed-sweep-wide	4	-	lane not audited for parallel use; exclusive
+core-purity	1	-	writes CHECK_OUT/purity/core-purity.{log,findings} (checks/core-purity.sh:70-75); facade-imports (:118-123) and wasm-core-object (CHECK_OUT/purity/wasm, :91-92) use distinct file names, no edge needed
+core-purity-mutations	4	-	owner-set weight 4; runs core-purity against isolated source roots with its own CHECK_OUT (checks/core-purity-mutations.sh:8,163,207)
+facade-imports	1	-	writes CHECK_OUT/purity/facade.* and facade-imports.findings (checks/facade-imports.sh:118-123): distinct from core-purity files; no edge needed
+wasm-core-object	1	-	writes only CHECK_OUT/purity/wasm, which it rm -rf s itself (checks/wasm-core-object.sh:91-92); no edge needed
+cpu-optable	1	-	read-only table check
+cpu-tables-repro	1	-	writes CHECK_OUT/cpu-tables only (checks/cpu-tables-repro.sh:27-28)
+s0-source	1	-	producer: writes fixtures/s0-source/run-a (checks/s0-source.sh:68)
+build-relocate	4	gen-l0-repro,s0-source	reads fixtures/diag-l0.bin (checks/build-relocate.sh:12,52); current_row_pass gen-l0-repro && s0-source (:163), S0 images from fixtures/s0-source (:164); owner-set weight 4 and hard-sets CMAKE_BUILD_PARALLEL_LEVEL=4 (:16-17)
+core-tests	4	s0-source	ensure_s0_fixtures regenerates when absent (checks/core-tests.sh:47; scripts/lib/ensure-s0-fixtures.sh:8-30); first builder of the shared core-tests-build dir (checks/core-tests.sh:101; scripts/lib/coretests.sh:18-31); weight 4: coretests_build runs cmake --build at the native default (scripts/lib/coretests.sh:42), which ran under the harness level 4
+core-mutants	4	s0-source	ensure_s0_fixtures (checks/core-mutants.sh:398; scripts/lib/ensure-s0-fixtures.sh:8-30); mutates disposable copies only (checks/core-mutants.sh:253); owner-set weight 4
+power-on-golden	1	core-tests	calls coretests_build (checks/power-on-golden.sh:35), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time
+cpu-mini-vectors	1	core-tests	calls coretests_build (checks/cpu-vectors.sh:80), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time
+cpu-vectors-controls	1	core-tests	calls coretests_build (checks/cpu-vectors-controls.sh:49), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time
+seed-sweep	1	core-tests	calls coretests_build (checks/seed-sweep.sh:29), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time
+scheduler-adr	1	-	read-only document check
+cpu-vectors-sample	1	core-tests	calls coretests_build (checks/cpu-vectors.sh:80), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time
+sha256-vectors	1	build-relocate	BIN=consumer-build/xkq-replay (checks/sha256-vectors.sh:27); read-only
+l0-replay	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/l0-replay.sh:32,33); read-only
+consumer-ctest	1	build-relocate,gen-l0-repro,s0-source	needs consumer-build/CMakeCache.txt and diag-l0.bin and S0 images (checks/consumer-ctest.sh:37,38,40-42,46,47); validate_same_run_producer requires same-run PASS records of gen-l0-repro, s0-source, build-relocate (:67-71) and the receipt, so it reuses and never rebuilds in the lane (:114-117,153-163); writes only consumer-build/Testing and CHECK_OUT/consumer-ctest
+check-names	1	build-relocate,gen-l0-repro	LIB and PFX under prefix-plain (checks/check-names.sh:130,227); GEN=fixtures/diag-l0.bin (:257); read-only
+l0-controls	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/l0-controls.sh:33,34); read-only
+seed-determinism	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/seed-determinism.sh:31,32); read-only
+poison-differential	1	gen-l0-repro	GENFIX=fixtures/diag-l0.bin (checks/poison-differential.sh:33); builds its own CHECK_OUT/poison (:49)
+refusal-twin	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/refusal-twin.sh:31,32); read-only
+alloc-injection	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/alloc-injection.sh:31,32); read-only
+identity-determinism	2	-	two overlapping nested one-job mini lanes in fresh roots (scripts/lib/identity-runs.sh:1-4,23-26, each with --workers 1), no shared CHECK_OUT writes; weight 2 is the real compiler concurrency
+language-record	1	-	read-only document check
+claim-lint	1	-	read-only text lint
+s0-profile	1	s0-source	unverified: owner listed s0-profile as a reader, but checks/s0-profile.sh reads only the profile file and CHECK_OUT only as CONTROL_OUT (:124); kept as present
+s0-replay	4	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0-repro && build-relocate && s0-source (checks/s0-replay.sh:39), images under fixtures/s0-source (:45-47); the not-reuse fallback re-runs gen-l0-repro, gen-s0 and build-relocate (:66-70), rewriting fixtures, consumer-build and prefix-moved, so weight 4 (exclusive) and it hard-sets level 4 (:13-14); writes s0-run-evidence.tsv (:729-730)
+claim-check	1	*	unverified-as-listed: claims need a same-run PASS record for each cited row, read from CHECK_RESULTS (checks/claim-check.sh:11,48); depends on every earlier row; writes claim-summary.txt
+runner-output	4	gen-l0-repro,build-relocate,s0-source,s0-replay	current_row_pass gen-l0-repro, build-relocate, s0-source, s0-replay (checks/runner-output.sh:48-49); prefix-moved/bin/xkq-run (:34); the fallback re-runs gen-l0-repro, s0-source, gen-s0 and build-relocate (:143-162), so weight 4 (exclusive) and it hard-sets level 4 (:21-22)
+audio-observer	4	build-relocate	current_row_pass build-relocate, consumer-build and prefix-moved (checks/audio-observer.sh:111-116); builds xkq-audio-observer INSIDE consumer-build in the normal path (:126) and re-runs gen-l0-repro and build-relocate in the fallback (:122-123), so weight 4 (exclusive) against every consumer-build reader and against consumer-ctest (checks/consumer-ctest.sh:155-161 only builds when not reusing); hard-sets level 4 (:95-96)
+throughput-math-selftest	1	-	arithmetic selftest, no shared writes
+identity-validate	1	*	reads CHECK_OUT/s0-run-evidence.tsv written by s0-replay (checks/identity-validate.sh:181,237; checks/s0-replay.sh:729-730) and the run results (:111); depends on every other row; its private foreign consumer build (:272-274) runs last and alone, so weight 1 with the exported level 1 is correct (its logged 1s duration is the only affected figure)
+perf-throughput	4	-	lane not audited for parallel use; exclusive
+measure-tracer	4	-	lane not audited for parallel use; exclusive
+wasm-digest	4	-	lane not audited for parallel use; exclusive

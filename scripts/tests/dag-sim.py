@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # PROTOTYPE - design simulation only; not wired into scripts/check.sh; canonical behaviour change requires owner approval of Q1.
 # Simulates list scheduling of the required-lane rows from logged durations. Python 3 stdlib only; run with `python3 -I`.
-# Usage: dag-sim.py --workers N --log PATH --edges PATH [--cap 4] [--inventory checks/inventory.tsv] [--out DIR]
+# Usage: dag-sim.py --workers N --log PATH --edges PATH [--cap 4] [--inventory checks/inventory.tsv] [--out DIR] [--weights TSV]
+#        --weights TSV: a TSV whose first two columns are id and weight (checks/dag.tsv works as is); overrides the built-in WEIGHTS.
 #        dag-sim.py --selftest
 import sys, re, os, argparse
 
@@ -26,6 +27,18 @@ def load_inventory(path, lane="required"):
         if len(f) > 1 and f[1] == lane:
             ids.append(f[0])
     return ids
+
+
+def load_weights(path):
+    w = {}
+    for line in open(path):
+        if line.startswith("#") or not line.strip():
+            continue
+        f = line.rstrip("\n").split("\t")
+        if f[0] == "id" or len(f) < 2:
+            continue
+        w[f[0]] = int(f[1])
+    return w
 
 
 def load_edges(path):
@@ -158,6 +171,7 @@ def main():
     ap.add_argument("--cap", type=int, default=4)
     ap.add_argument("--inventory", default="checks/inventory.tsv")
     ap.add_argument("--out")
+    ap.add_argument("--weights")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -171,7 +185,7 @@ def main():
     excluded = [r for r in inv if r not in log]
     deps = build_deps(order, load_edges(a.edges))
     dur = {r: log[r] for r in order}
-    end, path, idle, start, done = simulate(order, dur, deps, a.workers, a.cap)
+    end, path, idle, start, done = simulate(order, dur, deps, a.workers, a.cap, load_weights(a.weights) if a.weights else None)
     print("rows_simulated=%d rows_excluded=%s sum_row_durations_s=%d" % (len(order), ",".join(excluded) or "none", sum(dur.values())))
     line = report(a.workers, end, path, idle, dur, order)
     print(line)
