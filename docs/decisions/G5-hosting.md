@@ -2,8 +2,9 @@
 
 **Status:** owner approved the exact private-hosting proposal on 2026-11-12
 and the hosted lane step-cap amendment plus one hosted run on 2026-12-01 (see the
-amendment section). The private repository exists with Actions disabled. No hosted
-workflow has been run.
+amendment section). The private repository exists with Actions disabled. `main` was
+pushed at the superseded candidate, one dispatch was rejected before any run was
+created (see the correction section), and no hosted workflow has been run.
 
 ## Exact proposal
 
@@ -165,8 +166,11 @@ complete-but-slow result is a reported miss for the owner to disposition, not a
 pass.
 
 **Repository facts.** The private repository `szTheory/xkq` was created
-2026-12-01 with the locally authenticated `gh`. Actions is disabled (read back) and
-the repository has 0 runs. Nothing has been pushed and no hosted run exists.
+2026-12-01 with the locally authenticated `gh`. `main` was pushed to `szTheory/xkq`
+at the earlier candidate (commit `33df4c665f920bcf1b7448045c71c5abaa664fe5`, parent
+`ab01abb18b070cc1725083a7c127df4d24168930`). Actions was enabled for the run, the
+dispatch was rejected (see the correction section), Actions was disabled again
+(read back false), and the repository has 0 runs (`total_count` 0).
 
 **Owner approval (verbatim).** The agent asked the owner to approve the G5
 amendment and one hosted run (raise the hosted step cap from 4 to 10 minutes and
@@ -182,35 +186,82 @@ owner's reply, verbatim:
 This covers both the amendment and the single hosted run.
 
 **Parent binding.** A commit cannot contain its own hash. `source_commit` and
-`source_tree_sha256` in the decision record name the PARENT P of the hosted
-candidate (the commit and clean tree hash immediately before this amendment), not
-the candidate. The hosted candidate H is the commit that contains this record; it
-is bound to the run by `git rev-parse HEAD` at evidence time (the evidence check
+`source_tree_sha256` in the decision record name the PARENT P2 of the replacement
+hosted candidate H2 (the commit `783adbde088b6a814fc2c8eccc68fcc4b1f93753`, which
+contains the correction plan, and its clean tree hash), not the candidate. The
+replacement hosted candidate H2 is the commit that contains the correction record;
+it is never named in a tracked file. It is bound to the run by `git rev-parse HEAD` at evidence time (the evidence check
 requires the hosted `source_commit` to equal local HEAD and the identity tree to
 equal the current tree hash) and by an ignored
 `build/evidence/phase4-hosted-<candidate-12>/approval.tsv`.
+
+## Correction 2026-12-01: hosted workflow parse error
+
+**What happened.** `gh workflow run required.yml --ref main` was rejected by GitHub
+with HTTP 422 `failed to parse workflow: (Line: 20, Col: 17): Unrecognized
+named-value: 'runner'. Located at position 1 within expression: runner.temp`; lines
+21 and 22 had the same error. The `runner` context is not available in job-level
+`env`. The rejection created NO run and spent NO compute (runs `total_count` 0, read
+once, no retry). The earlier hosted window was never executed; the ignored
+`consumption.tsv` for it marks the window spent by procedure only.
+
+**What changed.** The three job-level env lines (`WASMTIME`, `CI_EVIDENCE_DIR`,
+`CI_ENV_REPORT`) were removed from `.github/workflows/required.yml`. A new first
+step exports the same three variables with the same values to `GITHUB_ENV` from the
+shell `$RUNNER_TEMP`, so every later step, including both `if: always()` steps, sees
+them. The checker `checks/ci-workflow.sh` gained a job-header runner-context control,
+export-step pins with a behavioural equivalence check, an actionlint policy gate
+(visible notice when actionlint is missing, hard failure under
+`XKQ_REQUIRE_ACTIONLINT=1`) with negative controls reproducing the defect, and pins
+for this correction record. This record, the window record and the runbook (new R0
+actionlint step and a note that a dispatch rejection is never retried) were updated.
+
+**What did not change.** Everything in the amendment's "did not change" paragraph:
+permissions, triggers, runner, pinned action SHAs, the LLVM and Wasmtime install
+steps, evidence steps, the 42 required rows, every row timeout and every existing
+control, the 150-second and 240-second targets (reported, not enforced), the
+caps (job 25, lane step 10, LLVM 10, Wasmtime 2 minutes), and the cost ceiling of
+about $1.55 per run.
+
+**Replacement candidate.** The single approved hosted run is now to be executed on
+the replacement candidate H2, which is the commit containing this record and is
+never named inside a tracked file. The earlier candidate was pushed but never
+executed.
+
+**Owner approval of the replacement candidate (verbatim, 2026-12-01).** The agent
+asked the owner to approve the replacement hosted candidate and one hosted run
+(fix the parse error by exporting the three variables through `GITHUB_ENV`, add the
+actionlint gate, re-bind to H2 with a new workflow hash, one hosted run on H2 under
+the same runbook with Actions enabled only for that run, cost ceiling and targets
+unchanged). The owner's reply, verbatim:
+
+> yes
 
 ### Local versus hosted delta
 
 - Locally qualified commit LQ: `5278d4bd54dc6c2a3c55052152196b1a9ba59c5a`. Local
   required lane PASS 42/42 rows and controls in 98.17 seconds, loaded; this is
   local evidence only.
-- Parent P: `ab01abb18b070cc1725083a7c127df4d24168930`.
-- Command run by the executor at P: `git diff --name-only 5278d4bd54dc HEAD`,
-  output: `.planning/REQUIREMENTS.md`, `.planning/ROADMAP.md`,
-  `.planning/STATE.md`,
+- Parent P2: `783adbde088b6a814fc2c8eccc68fcc4b1f93753`.
+- Command run by the executor at P2: `git diff --name-only 5278d4bd54dc HEAD`,
+  output: `.github/workflows/required.yml`, `.planning/REQUIREMENTS.md`,
+  `.planning/ROADMAP.md`, `.planning/STATE.md`,
+  `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-CI-REVIEW.md`,
   `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md`,
   `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-RUNTIME.md`,
   `.planning/quick/261201-oaa-record-passing-phase-4-required-lane-and/261201-oaa-PLAN.md`,
   `.planning/quick/261201-oaa-record-passing-phase-4-required-lane-and/261201-oaa-SUMMARY.md`,
   `.planning/quick/261201-oek-g5-hosted-ci-amendment-raise-lane-step-c/261201-oek-PLAN.md`,
+  `.planning/quick/261201-oqv-fix-hosted-workflow-runner-context-parse/261201-oqv-PLAN.md`,
   `.planning/todos/done/2026-11-11-qualify-required-lane-runtime.md`,
-  `docs/performance.md`. The candidate commit additionally changes
-  `.github/workflows/required.yml`, `checks/ci-workflow.sh`,
-  `docs/decisions/G5-hosting.md`, `docs/decisions/phase4-runtime-windows.md` and
-  the Phase 4 CI review under `.planning/`.
-- In plain words: the hosted run executes tree H (LQ plus docs, workflow timeout
-  and checker changes), NOT the identical tree. The workflow and checker are not
+  `checks/ci-workflow.sh`, `docs/decisions/G5-hosting.md`,
+  `docs/decisions/phase4-runtime-windows.md`, `docs/performance.md`. The
+  replacement candidate H2 additionally changes only files already on that list
+  (the workflow, the checker, this record, the window record and the Phase 4 CI
+  review), so the allowlist needs no new path.
+- In plain words: the hosted run executes tree H2 (LQ plus docs, workflow timeout,
+  runner-context fix and checker changes), NOT the identical tree, and the earlier
+  attempt's tree never ran. The workflow and checker are not
   executed by the required lane. No claim may say the hosted run tested the
   locally qualified tree. `--authority-check` enforces this with a path allowlist.
 
@@ -228,9 +279,9 @@ repository_availability=created-2026-12-01-private-actions-disabled
 visibility=private
 default_branch=main
 workflow=.github/workflows/required.yml
-workflow_sha256=6a0c1c26bbf3c510f5b5befde42ae6cad522f5f7d5d4654b70c52f3d778e6834
-source_commit=ab01abb18b070cc1725083a7c127df4d24168930
-source_tree_sha256=d61c53a21916b6fa5aeb4b8a19f54bc1544fedcbc731330ef85860e5f1a88f1a
+workflow_sha256=8dba15ce890da2c08b7a10b9e7eb4ba705197e4bd8c976084fedc3efab1f7d43
+source_commit=783adbde088b6a814fc2c8eccc68fcc4b1f93753
+source_tree_sha256=6d7efc6ab64640e63551706b4678d78aa3eec126e57e1bb2aaa5b420c6c9a976
 checkout_action_sha=3d3c42e5aac5ba805825da76410c181273ba90b1
 upload_action_sha=cf430e030ddbb5b0abf93d22962f4752f3646cd9
 runner_label=macos-15
@@ -273,6 +324,10 @@ hosted_candidate_binding=ignored-build/evidence/phase4-hosted-<candidate-12>/app
 amendment_owner_reply=yes
 amendment_owner_reply_attribution=owner
 amendment_date=2026-12-01
+correction_owner_reply=yes
+correction_owner_reply_attribution=owner
+correction_date=2026-12-01
+prior_candidate_result=dispatch-rejected-http-422-no-run-no-compute
 ```
 
 ## Approved scope and implementation status

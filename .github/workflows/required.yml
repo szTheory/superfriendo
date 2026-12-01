@@ -17,10 +17,15 @@ jobs:
     timeout-minutes: 25
     env:
       PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin
-      WASMTIME: ${{ runner.temp }}/wasmtime/wasmtime
-      CI_EVIDENCE_DIR: ${{ runner.temp }}/ci-required-evidence
-      CI_ENV_REPORT: ${{ runner.temp }}/ci-required-evidence/environment.tsv
     steps:
+      - name: Export runner temp paths for later steps
+        run: |
+          set -eu
+          # shellcheck disable=SC2129
+          printf 'WASMTIME=%s\n' "$RUNNER_TEMP/wasmtime/wasmtime" >> "$GITHUB_ENV"
+          printf 'CI_EVIDENCE_DIR=%s\n' "$RUNNER_TEMP/ci-required-evidence" >> "$GITHUB_ENV"
+          printf 'CI_ENV_REPORT=%s\n' "$RUNNER_TEMP/ci-required-evidence/environment.tsv" >> "$GITHUB_ENV"
+
       - name: Check out full history without persisted credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
