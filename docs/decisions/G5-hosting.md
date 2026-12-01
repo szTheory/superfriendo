@@ -2,9 +2,13 @@
 
 **Status:** owner approved the exact private-hosting proposal on 2026-11-12
 and the hosted lane step-cap amendment plus one hosted run on 2026-12-01 (see the
-amendment section). The private repository exists with Actions disabled. `main` was
-pushed at the superseded candidate, one dispatch was rejected before any run was
-created (see the correction section), and no hosted workflow has been run.
+amendment section). The private repository exists with Actions disabled. One
+dispatch was rejected before any run was created (see the correction section).
+Hosted run 46765782584 then executed on candidate `0d373547c6ac` and failed in the
+LLVM install step before the lane ran. Two probe runs (46769712830 failed,
+46769920283 passed) exercised the install steps only, on a separate `probe`
+branch. Actions stays disabled. A new evidence candidate is prepared locally and has
+not been pushed or run (see the second amendment).
 
 ## Exact proposal
 
@@ -185,15 +189,16 @@ owner's reply, verbatim:
 
 This covers both the amendment and the single hosted run.
 
-**Parent binding.** A commit cannot contain its own hash. `source_commit` and
-`source_tree_sha256` in the decision record name the PARENT P2 of the replacement
-hosted candidate H2 (the commit `783adbde088b6a814fc2c8eccc68fcc4b1f93753`, which
-contains the correction plan, and its clean tree hash), not the candidate. The
-replacement hosted candidate H2 is the commit that contains the correction record;
-it is never named in a tracked file. It is bound to the run by `git rev-parse HEAD` at evidence time (the evidence check
-requires the hosted `source_commit` to equal local HEAD and the identity tree to
-equal the current tree hash) and by an ignored
-`build/evidence/phase4-hosted-<candidate-12>/approval.tsv`.
+**Parent binding (history, superseded by the second amendment).** A commit cannot
+contain its own hash. At that time `source_commit` and `source_tree_sha256` named
+the PARENT P2 of the replacement hosted candidate H2 (the commit
+`783adbde088b6a814fc2c8eccc68fcc4b1f93753`, which contains the correction plan,
+and its clean tree hash), not the candidate. H2 was the commit that contains the
+correction record. It was bound to the run by `git rev-parse HEAD` at evidence time
+(the evidence check requires the hosted `source_commit` to equal local HEAD and the
+identity tree to equal the current tree hash) and by an ignored
+`build/evidence/phase4-hosted-<candidate-12>/approval.tsv`. The binding rule is
+unchanged; the parent is now P (second amendment).
 
 ## Correction 2026-12-01: hosted workflow parse error
 
@@ -237,13 +242,93 @@ unchanged). The owner's reply, verbatim:
 
 > yes
 
+## Amendment 2026-12-01 (second): local-tap LLVM install and replacement evidence candidate
+
+**Why.** Hosted run 46765782584 (candidate `0d373547c6ac`, the window consumed by
+that run) failed in `Install the pinned LLVM 21 bottle` with
+`Invalid tap name: '/users'`: the formula check printed `llvm@21.rb: OK`, then
+the error followed 0.87 s later, and the bottle was not reached. Homebrew read the
+absolute formula path as a tap-qualified name. The lane never started.
+
+**Probe track.** The owner approved a cheaper probe track (up to 4 short
+install-only dispatches of a separate unbound workflow on a `probe` branch, total
+hosted spend capped at $5); the record is
+`docs/decisions/phase4-hosted-probe-2026-12-01.md`. Results:
+
+- Probe 1 (run 46769712830, probe commit c31c0dd, variant A: local tap created
+  with `brew tap-new --no-git xkq/local`, formula copied in, fully qualified
+  reference) failed with the verbatim message `Refusing to load formula
+  xkq/local/llvm@21 from untrusted tap xkq/local` and Homebrew's `brew trust` hint.
+- Probe 2 (run 46769920283, probe tip 4e83ec7, variant A2 = A plus trust of
+  `xkq/local`) passed every step in 20 s: tap creation, trust, the cache query
+  `brew --cache --force-bottle xkq/local/llvm@21`, the bottle fetch with its sha256
+  check, the install (about 10 s; `llvm@21` 21.1.8_1 installed but unlinked because
+  the runner image carries `llvm@18`), the verbatim Wasmtime step and the verbatim
+  `Validate the host toolchain` step. Runner facts from that run: macOS 15.8.2
+  arm64, Homebrew 7.0.15, bash 3.2.57, cmake 4.5.1, Apple clang 17.0.0, Homebrew
+  clang 21.1.8 at `/opt/homebrew/opt/llvm@21/bin`.
+
+**What changed in the workflow.** The LLVM install step now creates the local tap
+with `--no-git`, trusts only `xkq/local` (a freshly created tap holding only the
+sha256-verified formula, copied in after the digest check), and uses the fully
+qualified `xkq/local/llvm@21` for both the cache query and the install. No path
+form of any Homebrew command remains. Three plain progress markers name the phase
+of a failure; no xtrace exists anywhere. The anonymous GHCR token is still used
+only for the one bottle fetch and never printed.
+
+**The one deliberate change beyond the probed variant.** Probe 2 shows `du:
+/opt/homebrew/Cellar/llvm@21/21.1.8: No such file or directory` followed by
+`integer expression expected`: the keg directory is `21.1.8_1`, so the old
+installed-size check measured nothing and the 4 GiB ceiling was fail-open. The step
+now measures `/opt/homebrew/Cellar/llvm@21` and fails closed on an empty or
+non-numeric result. The ceiling itself (4 GiB) is unchanged.
+
+**What did not change.** Permissions, triggers, runner, pinned action SHAs, the
+formula and bottle pins, the zstd, llvm@21-absent and free-space prechecks, the
+Wasmtime step, the evidence steps, the 42 required rows, every row timeout, the
+150-second and 240-second targets (reported, not enforced), the caps (job 25, lane
+step 10, LLVM 10, Wasmtime 2 minutes) and the cost ceiling of about $1.55 per
+evidence run.
+
+**What stays unverified.** The whole required lane on the hosted runner has never
+run. The hosted runner differs from the local machine (cmake 4.5.1 against local
+4.4.3, Apple clang 17.0.0 against local 21, Node v22) and the lane has not been
+exercised against those differences. This record does not claim the lane will pass.
+
+**Cost.** Three hosted runs so far (one failed required run and two probes), about
+$0.12 at the listed rate of $0.062 per started macOS minute (a listed rate, not a
+bill). The total hosted spend cap is $5 under the owner's approval; the evidence
+run ceiling is about $1.55.
+
+**Owner approval (verbatim, 2026-12-01).** The agent proposed up to 4 short probe
+dispatches of a separate unbound workflow to iterate on the Homebrew LLVM install
+fix, then, when a probe passes, to port the fix to `required.yml`, re-bind and do
+the single full-lane dispatch as the evidence run, with total hosted spend capped
+at $5. The owner's reply, verbatim:
+
+> approve
+
+The agent reads that as the conditional grant recorded in the probe decision record
+(port the fix, re-bind, one full-lane evidence dispatch) and nothing else.
+
+**Parent binding.** A commit cannot contain its own hash. `source_commit` and
+`source_tree_sha256` in the decision record name the PARENT P: the commit
+`dd105cb21f2d4206a484548b31e2618aa53be949`, which contains the workflow port and
+the checker, with its clean tree hash
+`44da6dd69895ab34ab3b548165e8465118b710c399a09ac40e9ce6dd4991cd8a`. The evidence
+candidate H is the child commit that contains this record; it differs from P only
+in documentation, so the workflow bytes are identical at P and H and
+`workflow_sha256` binds both. H is never named in a tracked file; it is bound to
+the run by `git rev-parse HEAD` at evidence time and by an ignored
+`build/evidence/phase4-hosted-<candidate-12>/approval.tsv`.
+
 ### Local versus hosted delta
 
 - Locally qualified commit LQ: `5278d4bd54dc6c2a3c55052152196b1a9ba59c5a`. Local
   required lane PASS 42/42 rows and controls in 98.17 seconds, loaded; this is
   local evidence only.
-- Parent P2: `783adbde088b6a814fc2c8eccc68fcc4b1f93753`.
-- Command run by the executor at P2: `git diff --name-only 5278d4bd54dc HEAD`,
+- Parent P: `dd105cb21f2d4206a484548b31e2618aa53be949`.
+- Command run by the executor at P: `git diff --name-only 5278d4bd54dc HEAD`,
   output: `.github/workflows/required.yml`, `.planning/REQUIREMENTS.md`,
   `.planning/ROADMAP.md`, `.planning/STATE.md`,
   `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-CI-REVIEW.md`,
@@ -253,17 +338,25 @@ unchanged). The owner's reply, verbatim:
   `.planning/quick/261201-oaa-record-passing-phase-4-required-lane-and/261201-oaa-SUMMARY.md`,
   `.planning/quick/261201-oek-g5-hosted-ci-amendment-raise-lane-step-c/261201-oek-PLAN.md`,
   `.planning/quick/261201-oqv-fix-hosted-workflow-runner-context-parse/261201-oqv-PLAN.md`,
+  `.planning/quick/261201-p2g-record-hosted-run-46765782584-result-llv/261201-p2g-PLAN.md`,
+  `.planning/quick/261201-p2g-record-hosted-run-46765782584-result-llv/261201-p2g-SUMMARY.md`,
+  `.planning/quick/261201-pgn-hosted-probe-track-decision-record-and-l/261201-pgn-PLAN.md`,
+  `.planning/quick/261201-pgn-hosted-probe-track-decision-record-and-l/261201-pgn-SUMMARY.md`,
+  `.planning/quick/261201-pno-port-verified-llvm-local-tap-install-fix/261201-pno-PLAN.md`,
   `.planning/todos/done/2026-11-11-qualify-required-lane-runtime.md`,
   `checks/ci-workflow.sh`, `docs/decisions/G5-hosting.md`,
-  `docs/decisions/phase4-runtime-windows.md`, `docs/performance.md`. The
-  replacement candidate H2 additionally changes only files already on that list
-  (the workflow, the checker, this record, the window record and the Phase 4 CI
-  review), so the allowlist needs no new path.
-- In plain words: the hosted run executes tree H2 (LQ plus docs, workflow timeout,
-  runner-context fix and checker changes), NOT the identical tree, and the earlier
-  attempt's tree never ran. The workflow and checker are not
-  executed by the required lane. No claim may say the hosted run tested the
-  locally qualified tree. `--authority-check` enforces this with a path allowlist.
+  `docs/decisions/phase4-hosted-probe-2026-12-01.md`,
+  `docs/decisions/phase4-runtime-windows.md`, `docs/performance.md`.
+- The delta allowlist in `checks/ci-workflow.sh` gained exactly one docs path,
+  `docs/decisions/phase4-hosted-probe-2026-12-01.md` (the probe-track decision
+  record, already in the delta). Candidate H changes only the three docs files
+  (this record, the window record and the Phase 4 CI review) relative to P.
+- In plain words: the hosted run executes tree H (LQ plus docs, the workflow
+  timeout, runner-context and install changes, and checker changes), NOT the
+  locally qualified tree, and the earlier attempts' trees never completed. The
+  workflow and checker are not executed by the required lane. No claim may say the
+  hosted run tested the locally qualified tree. `--authority-check` enforces this
+  with a path allowlist.
 
 ## Decision record
 
@@ -279,9 +372,9 @@ repository_availability=created-2026-12-01-private-actions-disabled
 visibility=private
 default_branch=main
 workflow=.github/workflows/required.yml
-workflow_sha256=8dba15ce890da2c08b7a10b9e7eb4ba705197e4bd8c976084fedc3efab1f7d43
-source_commit=783adbde088b6a814fc2c8eccc68fcc4b1f93753
-source_tree_sha256=6d7efc6ab64640e63551706b4678d78aa3eec126e57e1bb2aaa5b420c6c9a976
+workflow_sha256=38ce984bf8ceb8f4fe796b07a824b80c820e0e2ea134cf3c85f00f485b554f92
+source_commit=dd105cb21f2d4206a484548b31e2618aa53be949
+source_tree_sha256=44da6dd69895ab34ab3b548165e8465118b710c399a09ac40e9ce6dd4991cd8a
 checkout_action_sha=3d3c42e5aac5ba805825da76410c181273ba90b1
 upload_action_sha=cf430e030ddbb5b0abf93d22962f4752f3646cd9
 runner_label=macos-15
@@ -328,6 +421,13 @@ correction_owner_reply=yes
 correction_owner_reply_attribution=owner
 correction_date=2026-12-01
 prior_candidate_result=dispatch-rejected-http-422-no-run-no-compute
+runtime_window_sequence=2
+install_fix_owner_reply=approve
+install_fix_owner_reply_attribution=owner
+install_fix_date=2026-12-01
+prior_hosted_run_result=run-46765782584-failed-llvm-install-lane-not-run
+install_method=local-tap-xkq-local-trusted-no-git-fully-qualified
+hosted_total_spend_cap_usd=5
 ```
 
 ## Approved scope and implementation status
