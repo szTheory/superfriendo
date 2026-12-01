@@ -60,12 +60,21 @@ jobs:
             --output "$formula_path"
           /usr/bin/printf '%s  %s\n' '2ba944badd13923d5403ecd413fb9e53513363c748905299ed331557b80b39ff' "$formula_path" \
             | /usr/bin/shasum -a 256 --check -
+          echo "LLVM-STEP: local tap"
+          brew tap-new --no-git xkq/local
+          # Trust is limited to this freshly created local tap, which holds only the sha256-verified formula.
+          brew trust xkq/local
+          tap_dir=$(brew --repository xkq/local)
+          mkdir -p "$tap_dir/Formula"
+          cp "$formula_path" "$tap_dir/Formula/llvm@21.rb"
+          formula_ref=xkq/local/llvm@21
+          echo "LLVM-STEP: bottle cache path"
+          bottle_cache=$(brew --cache --force-bottle "$formula_ref")
           # This is an anonymous, read-only token for the public bottle, not an owner credential.
           pull_header=$(/usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1048576 \
             'https://ghcr.io/token?scope=repository:homebrew/core/llvm/21:pull' \
             | /usr/bin/python3 -c 'import json,sys; print("Authorization: Bearer " + json.load(sys.stdin)["token"])')
           [ -n "$pull_header" ]
-          bottle_cache=$(brew --cache --force-bottle "$formula_path")
           /usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1073741824 \
             --header "$pull_header" \
             'https://ghcr.io/v2/homebrew/core/llvm/21/blobs/sha256:63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3' \
@@ -73,8 +82,10 @@ jobs:
           unset pull_header
           /usr/bin/printf '%s  %s\n' '63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3' "$bottle_cache" \
             | /usr/bin/shasum -a 256 --check -
-          brew install --force-bottle --formula "$formula_path"
-          installed_kb=$(/usr/bin/du -skL /opt/homebrew/Cellar/llvm@21/21.1.8 | /usr/bin/awk '{ print $1 }')
+          echo "LLVM-STEP: install"
+          brew install --force-bottle --formula "$formula_ref"
+          installed_kb=$(/usr/bin/du -skL /opt/homebrew/Cellar/llvm@21 | /usr/bin/awk '{ print $1 }')
+          case "$installed_kb" in ''|*[!0-9]*) echo "ENV: cannot measure the pinned LLVM installation size" >&2; exit 2 ;; esac
           if [ "$installed_kb" -gt 4194304 ]; then
             echo "ENV: pinned LLVM installation exceeds 4 GiB" >&2
             exit 2

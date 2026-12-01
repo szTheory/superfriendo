@@ -168,6 +168,33 @@ step_cap_covers_target() {
   [ $(($1 * 60)) -ge "$LANE_TARGET_SECONDS" ]
 }
 
+# Require the first occurrence of each listed fragment to appear on a strictly later line
+# than the previous one. The list is a here-document, never a pipe, so reason survives.
+llvm_order_check() {
+  local file=$1 frag line prev=0
+  while IFS= read -r frag; do
+    [ -n "$frag" ] || continue
+    [ "$frag" != @LLVM_FORMULA_SHA@ ] || frag=$LLVM_FORMULA_SHA
+    line=$(awk -v w="$frag" 'index($0, w) { print NR; exit }' "$file")
+    [ -n "$line" ] || { reason="workflow.llvm-order:$frag"; return 1; }
+    [ "$line" -gt "$prev" ] || { reason="workflow.llvm-order:$frag"; return 1; }
+    prev=$line
+  done <<'EOF'
+Formula/l/llvm@21.rb
+@LLVM_FORMULA_SHA@
+brew tap-new
+brew trust
+cp "$formula_path"
+brew --cache
+ghcr.io/token
+blobs/sha256:
+unset pull_header
+brew install --force-bottle
+du -skL /opt/homebrew/Cellar
+EOF
+  return 0
+}
+
 workflow_check() {
   local file=${1:-$WORKFLOW} line forbidden job_count permission_count if_count
   local actual_events expected_events export_line wasmtime_line
@@ -218,6 +245,33 @@ workflow_check() {
   expect_contains 'HOMEBREW_NO_AUTO_UPDATE: "1"' "$file" 1 || return 1
   expect_contains 'brew list --versions zstd' "$file" 1 || return 1
   expect_contains 'brew install --force-bottle' "$file" 1 || return 1
+  # Local trusted tap install path proven by hosted probe 2 (run 46769920283).
+  expect_exact '          brew tap-new --no-git xkq/local' "$file" 1 || return 1
+  expect_exact '          brew trust xkq/local' "$file" 1 || return 1
+  expect_exact '          tap_dir=$(brew --repository xkq/local)' "$file" 1 || return 1
+  expect_exact '          mkdir -p "$tap_dir/Formula"' "$file" 1 || return 1
+  expect_exact '          cp "$formula_path" "$tap_dir/Formula/llvm@21.rb"' "$file" 1 || return 1
+  expect_exact '          formula_ref=xkq/local/llvm@21' "$file" 1 || return 1
+  expect_exact '          bottle_cache=$(brew --cache --force-bottle "$formula_ref")' "$file" 1 || return 1
+  expect_exact '          brew install --force-bottle --formula "$formula_ref"' "$file" 1 || return 1
+  expect_contains 'brew tap' "$file" 1 || return 1
+  expect_contains 'brew trust' "$file" 1 || return 1
+  expect_contains 'brew --cache' "$file" 1 || return 1
+  expect_contains 'brew --repository' "$file" 1 || return 1
+  expect_contains 'brew extract' "$file" 0 || return 1
+  expect_contains 'formula_path' "$file" 4 || return 1
+  expect_contains '"$formula_ref"' "$file" 2 || return 1
+  expect_contains 'pull_header' "$file" 4 || return 1
+  expect_contains 'LLVM-STEP:' "$file" 3 || return 1
+  expect_contains 'du -skL /opt/homebrew/Cellar/llvm@21 |' "$file" 1 || return 1
+  expect_contains '/opt/homebrew/Cellar/llvm@21/' "$file" 0 || return 1
+  expect_contains 'case "$installed_kb" in' "$file" 1 || return 1
+  expect_exact '          set -eu' "$file" 3 || return 1
+  expect_contains 'set -' "$file" 3 || return 1
+  expect_contains 'xtrace' "$file" 0 || return 1
+  expect_contains '--verbose' "$file" 0 || return 1
+  expect_contains '--trace' "$file" 0 || return 1
+  llvm_order_check "$file" || return 1
   expect_contains '--proto-redir' "$file" 4 || return 1
   expect_contains '--disable' "$file" 4 || return 1
   expect_contains '--retry 0' "$file" 4 || return 1
@@ -276,8 +330,31 @@ record_field() {
   [ "$value" = "$wanted" ]
 }
 
+# Print the key=value lines of the hosted window record with the highest window_sequence.
+# Each line equal to the format line starts a record; the closing fence line ends it. A record
+# without a sequence counts as 0 and a later record wins a tie. A file with no format line (the
+# selftest fixtures) is one record.
+latest_window_record() {
+  awk '
+    function flush() {
+      if (inrec && (!have || seq + 0 >= bestseq + 0)) { best = buf; bestseq = seq; have = 1 }
+      inrec = 0
+    }
+    $0 == "format=phase4-hosted-window-v1" { flush(); inrec = 1; fmt = 1; seq = 0; buf = $0 "\n"; all = all $0 "\n"; next }
+    /^```/ { flush(); next }
+    /^[a-z_0-9]+=/ {
+      all = all $0 "\n"
+      if (inrec) {
+        buf = buf $0 "\n"
+        if ($0 ~ /^window_sequence=[0-9]+$/) { seq = $0; sub(/^window_sequence=/, "", seq) }
+      }
+    }
+    END { flush(); if (fmt) printf "%s", best; else printf "%s", all }
+  ' "$1"
+}
+
 authority_check() {
-  local g5=${1:-$G5} windows=${2:-$WINDOWS} actual workflow_sha
+  local g5=${1:-$G5} windows=${2:-$WINDOWS} actual workflow_sha latest g5_seq win_seq
   [ -f "$g5" ] && [ ! -L "$g5" ] || { reason=authority.g5-missing; return 1; }
   workflow_sha=$(shasum -a 256 "$WORKFLOW" | awk '{ print $1 }') || { reason=authority.workflow-hash; return 1; }
   for actual in \
@@ -320,7 +397,10 @@ authority_check() {
     'hosted_execution=window-gated' \
     'public_visibility=not-authorized' \
     'project_license=unselected' \
-    'prior_candidate_result=dispatch-rejected-http-422-no-run-no-compute'; do
+    'prior_candidate_result=dispatch-rejected-http-422-no-run-no-compute' \
+    'prior_hosted_run_result=run-46765782584-failed-llvm-install-lane-not-run' \
+    'install_method=local-tap-xkq-local-trusted-no-git-fully-qualified' \
+    'hosted_total_spend_cap_usd=5'; do
     if ! record_field "$g5" "${actual%%=*}" "${actual#*=}"; then
       reason=authority.g5-scope-mismatch
       return 1
@@ -338,11 +418,22 @@ authority_check() {
   grep -Eq '^correction_owner_reply=.+$' "$g5" || { reason=authority.correction-reply-missing; return 1; }
   grep -Eq '^correction_owner_reply_attribution=owner$' "$g5" || { reason=authority.correction-attribution-missing; return 1; }
   grep -Eq '^correction_date=[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$g5" || { reason=authority.correction-date-missing; return 1; }
+  grep -Eq '^install_fix_owner_reply=.+$' "$g5" || { reason=authority.install-fix-reply-missing; return 1; }
+  grep -Eq '^install_fix_owner_reply_attribution=owner$' "$g5" || { reason=authority.install-fix-attribution-missing; return 1; }
+  grep -Eq '^install_fix_date=[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$g5" || { reason=authority.install-fix-date-missing; return 1; }
   [ -f "$windows" ] && [ ! -L "$windows" ] || { reason=authority.runtime-window-missing; return 1; }
-  grep -Eq '^decision=approved$' "$windows" || { reason=authority.runtime-window-not-approved; return 1; }
-  grep -Eq '^hosted_runs=1$' "$windows" || { reason=authority.runtime-window-scope; return 1; }
-  grep -Eq '^hosted_consumed=no$' "$windows" || { reason=authority.runtime-window-consumed; return 1; }
+  latest=$(latest_window_record "$windows")
+  printf '%s\n' "$latest" | grep -Eq '^decision=approved$' || { reason=authority.runtime-window-not-approved; return 1; }
+  printf '%s\n' "$latest" | grep -Eq '^hosted_runs=1$' || { reason=authority.runtime-window-scope; return 1; }
+  printf '%s\n' "$latest" | grep -Eq '^hosted_consumed=no$' || { reason=authority.runtime-window-consumed; return 1; }
   grep -Eq '^correction_owner_reply=.+$' "$windows" || { reason=authority.runtime-window-correction-missing; return 1; }
+  printf '%s\n' "$latest" | grep -Eq '^install_fix_owner_reply=.+$' || { reason=authority.runtime-window-install-fix-missing; return 1; }
+  g5_seq=$(sed -n 's/^runtime_window_sequence=//p' "$g5")
+  win_seq=$(printf '%s\n' "$latest" | sed -n 's/^window_sequence=//p')
+  case "$g5_seq:$win_seq" in
+    :*|*:|*[!0-9:]*) reason=authority.window-sequence-mismatch; return 1 ;;
+  esac
+  [ "$g5_seq" = "$win_seq" ] || { reason=authority.window-sequence-mismatch; return 1; }
   reason=""
   return 0
 }
@@ -353,7 +444,7 @@ delta_paths_allowed() {
   local path
   for path in "$@"; do
     case "$path" in
-      .github/workflows/required.yml|checks/ci-workflow.sh|docs/decisions/G5-hosting.md|docs/decisions/phase4-runtime-windows.md|docs/performance.md) ;;
+      .github/workflows/required.yml|checks/ci-workflow.sh|docs/decisions/G5-hosting.md|docs/decisions/phase4-runtime-windows.md|docs/decisions/phase4-hosted-probe-2026-12-01.md|docs/performance.md) ;;
       .planning/*) ;;
       *) reason="authority.delta-out-of-scope:$path"; return 1 ;;
     esac
@@ -559,6 +650,30 @@ write_review_report() {
   echo "ci-workflow: configuration-only review report at $dir/configuration.tsv"
 }
 
+# Print FILE with NEW_LINE added after every line equal to ANCHOR_EXACT.
+insert_after() {
+  awk -v anchor="$2" -v added="$3" '{ print } $0 == anchor { print added }' "$1"
+}
+
+# Print FILE with the first line equal to LINE_EXACT moved to just before the first line equal
+# to BEFORE_EXACT (two passes over the same file).
+move_line_before() {
+  awk -v moved="$2" -v target="$3" '
+    NR == FNR { if (!from && $0 == moved) from = NR; if (!to && $0 == target) to = NR; next }
+    FNR == from { next }
+    FNR == to { print moved }
+    { print }
+  ' "$1" "$1"
+}
+
+# Run workflow_check on a scratch copy; it must refuse with a pin or order reason.
+expect_llvm_refusal() {
+  workflow_check "$2" >/dev/null 2>&1 && { fail "selftest-$1-passed"; return 1; }
+  case "$reason" in workflow.line-count:*|workflow.fragment-count:*|workflow.llvm-order:*) return 0 ;; esac
+  fail "selftest-$1-reason"
+  return 1
+}
+
 make_fixture() {
   local dest=$1
   awk -F '\t' '$1 !~ /^#/ && $2 == "required" { printf "fixture\t%s\tPASS\t0\t-\t0\t0\tPASS\n", $1; n++ } END { printf "RUN-COMPLETE required=%d passed=%d\n", n, n }' checks/inventory.tsv > "$dest"
@@ -661,6 +776,32 @@ selftest() {
   if step_cap_covers_target 3; then fail selftest-step-cap-3-passed; return 1; fi
   if step_cap_covers_target ''; then fail selftest-step-cap-empty-passed; return 1; fi
 
+  # Local-tap LLVM install controls: each regression of the proven install path must refuse.
+  sed 's/--formula "\$formula_ref"/--formula "$formula_path"/' "$WORKFLOW" > "$temp/llvm-path-install.yml"
+  expect_llvm_refusal llvm-path-install "$temp/llvm-path-install.yml" || return 1
+  sed 's/^          brew trust xkq\/local$/          brew trust other\/tap/' "$WORKFLOW" > "$temp/llvm-trust-other.yml"
+  expect_llvm_refusal llvm-trust-other "$temp/llvm-trust-other.yml" || return 1
+  insert_after "$WORKFLOW" '          brew trust xkq/local' '          brew trust other/tap' > "$temp/llvm-trust-extra.yml"
+  expect_llvm_refusal llvm-trust-extra "$temp/llvm-trust-extra.yml" || return 1
+  sed '/^          brew trust xkq\/local$/d' "$WORKFLOW" > "$temp/llvm-trust-missing.yml"
+  expect_llvm_refusal llvm-trust-missing "$temp/llvm-trust-missing.yml" || return 1
+  sed 's/brew tap-new --no-git xkq\/local/brew tap-new xkq\/local/' "$WORKFLOW" > "$temp/llvm-tap-git.yml"
+  expect_llvm_refusal llvm-tap-git "$temp/llvm-tap-git.yml" || return 1
+  move_line_before "$WORKFLOW" '          brew trust xkq/local' '          brew tap-new --no-git xkq/local' > "$temp/llvm-trust-first.yml"
+  expect_llvm_refusal llvm-trust-first "$temp/llvm-trust-first.yml" || return 1
+  move_line_before "$WORKFLOW" '          brew tap-new --no-git xkq/local' '          formula_path="$RUNNER_TEMP/llvm@21.rb"' > "$temp/llvm-tap-before-digest.yml"
+  expect_llvm_refusal llvm-tap-before-digest "$temp/llvm-tap-before-digest.yml" || return 1
+  sed 's/^          set -eu$/          set -eux/' "$WORKFLOW" > "$temp/llvm-eux.yml"
+  expect_llvm_refusal llvm-eux "$temp/llvm-eux.yml" || return 1
+  insert_after "$WORKFLOW" '          brew trust xkq/local' '          set -x' > "$temp/llvm-xtrace.yml"
+  expect_llvm_refusal llvm-xtrace "$temp/llvm-xtrace.yml" || return 1
+  insert_after "$WORKFLOW" '            --output "$bottle_cache"' '          echo "$pull_header"' > "$temp/llvm-token-echo.yml"
+  expect_llvm_refusal llvm-token-echo "$temp/llvm-token-echo.yml" || return 1
+  sed 's#Cellar/llvm@21 |#Cellar/llvm@21/21.1.8 |#' "$WORKFLOW" > "$temp/llvm-old-du.yml"
+  expect_llvm_refusal llvm-old-du "$temp/llvm-old-du.yml" || return 1
+  sed '/^          case "\$installed_kb" in/d' "$WORKFLOW" > "$temp/llvm-no-guard.yml"
+  expect_llvm_refusal llvm-no-guard "$temp/llvm-no-guard.yml" || return 1
+
   mkdir -p "$temp/authority"
   {
     echo 'decision=approved'
@@ -715,12 +856,21 @@ selftest() {
     echo 'correction_owner_reply_attribution=owner'
     echo 'correction_date=2026-12-01'
     echo 'prior_candidate_result=dispatch-rejected-http-422-no-run-no-compute'
+    echo 'prior_hosted_run_result=run-46765782584-failed-llvm-install-lane-not-run'
+    echo 'install_method=local-tap-xkq-local-trusted-no-git-fully-qualified'
+    echo 'hosted_total_spend_cap_usd=5'
+    echo 'runtime_window_sequence=2'
+    echo 'install_fix_owner_reply=synthetic selftest fixture only'
+    echo 'install_fix_owner_reply_attribution=owner'
+    echo 'install_fix_date=2026-12-01'
   } > "$temp/authority/g5.tsv"
   {
+    echo 'window_sequence=2'
     echo 'decision=approved'
     echo 'hosted_runs=1'
     echo 'hosted_consumed=no'
     echo 'correction_owner_reply=synthetic selftest fixture only'
+    echo 'install_fix_owner_reply=synthetic selftest fixture only'
   } > "$temp/authority/windows.tsv"
   authority_check "$temp/authority/g5.tsv" "$temp/authority/windows.tsv" || { echo "FAIL-REASON: ci.selftest-authority-positive:$reason" >&2; return 1; }
   sed 's/^max_required_step_minutes=.*/max_required_step_minutes=4/' "$temp/authority/g5.tsv" > "$temp/authority/g5-old-step.tsv"
@@ -738,8 +888,49 @@ selftest() {
   sed '/^correction_owner_reply=/d' "$temp/authority/windows.tsv" > "$temp/authority/windows-no-correction.tsv"
   if authority_check "$temp/authority/g5.tsv" "$temp/authority/windows-no-correction.tsv"; then fail selftest-window-no-correction-passed; return 1; fi
   [ "$reason" = authority.runtime-window-correction-missing ] || { fail selftest-window-no-correction-reason; return 1; }
-  delta_paths_allowed .github/workflows/required.yml checks/ci-workflow.sh docs/decisions/G5-hosting.md docs/decisions/phase4-runtime-windows.md docs/performance.md .planning/STATE.md || { echo "FAIL-REASON: ci.selftest-delta-allowed:$reason" >&2; return 1; }
-  for above in src/core.c checks/inventory.tsv scripts/check.sh .github/workflows/other.yml .planning-x/file; do
+  sed '/^install_fix_owner_reply=/d' "$temp/authority/windows.tsv" > "$temp/authority/windows-no-fix.tsv"
+  if authority_check "$temp/authority/g5.tsv" "$temp/authority/windows-no-fix.tsv"; then fail selftest-window-no-fix-passed; return 1; fi
+  [ "$reason" = authority.runtime-window-install-fix-missing ] || { fail selftest-window-no-fix-reason; return 1; }
+  sed '/^install_fix_owner_reply=/d' "$temp/authority/g5.tsv" > "$temp/authority/g5-no-fix.tsv"
+  if authority_check "$temp/authority/g5-no-fix.tsv" "$temp/authority/windows.tsv"; then fail selftest-g5-no-fix-passed; return 1; fi
+  [ "$reason" = authority.install-fix-reply-missing ] || { fail selftest-g5-no-fix-reason; return 1; }
+  sed 's/^prior_hosted_run_result=.*/prior_hosted_run_result=ran-successfully/' "$temp/authority/g5.tsv" > "$temp/authority/g5-prior-hosted.tsv"
+  if authority_check "$temp/authority/g5-prior-hosted.tsv" "$temp/authority/windows.tsv"; then fail selftest-prior-hosted-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-prior-hosted-reason; return 1; }
+  sed 's/^runtime_window_sequence=.*/runtime_window_sequence=1/' "$temp/authority/g5.tsv" > "$temp/authority/g5-seq1.tsv"
+  if authority_check "$temp/authority/g5-seq1.tsv" "$temp/authority/windows.tsv"; then fail selftest-seq-mismatch-passed; return 1; fi
+  [ "$reason" = authority.window-sequence-mismatch ] || { fail selftest-seq-mismatch-reason; return 1; }
+  sed '/^runtime_window_sequence=/d' "$temp/authority/g5.tsv" > "$temp/authority/g5-noseq.tsv"
+  if authority_check "$temp/authority/g5-noseq.tsv" "$temp/authority/windows.tsv"; then fail selftest-seq-missing-passed; return 1; fi
+  [ "$reason" = authority.window-sequence-mismatch ] || { fail selftest-seq-missing-reason; return 1; }
+  # Two-record window history: the highest sequence is authoritative.
+  {
+    echo 'format=phase4-hosted-window-v1'
+    echo 'window_sequence=1'
+    echo 'decision=approved'
+    echo 'hosted_runs=1'
+    echo 'hosted_consumed=yes'
+    echo 'correction_owner_reply=synthetic selftest fixture only'
+    echo '```'
+    echo 'prose between records'
+    echo '```text'
+    echo 'format=phase4-hosted-window-v1'
+    echo 'window_sequence=2'
+    echo 'decision=approved'
+    echo 'hosted_runs=1'
+    echo 'hosted_consumed=no'
+    echo 'install_fix_owner_reply=synthetic selftest fixture only'
+    echo '```'
+  } > "$temp/authority/windows-two.tsv"
+  authority_check "$temp/authority/g5.tsv" "$temp/authority/windows-two.tsv" || { echo "FAIL-REASON: ci.selftest-two-window-positive:$reason" >&2; return 1; }
+  sed '/^hosted_consumed=no$/s/no/yes/' "$temp/authority/windows-two.tsv" > "$temp/authority/windows-two-consumed.tsv"
+  if authority_check "$temp/authority/g5.tsv" "$temp/authority/windows-two-consumed.tsv"; then fail selftest-two-window-consumed-passed; return 1; fi
+  [ "$reason" = authority.runtime-window-consumed ] || { fail selftest-two-window-consumed-reason; return 1; }
+  awk '$0 == "window_sequence=2" { next } { print }' "$temp/authority/windows-two.tsv" > "$temp/authority/windows-two-noseq.tsv"
+  if authority_check "$temp/authority/g5.tsv" "$temp/authority/windows-two-noseq.tsv"; then fail selftest-two-window-noseq-passed; return 1; fi
+  [ "$reason" = authority.runtime-window-consumed ] || { fail selftest-two-window-noseq-reason; return 1; }
+  delta_paths_allowed .github/workflows/required.yml checks/ci-workflow.sh docs/decisions/G5-hosting.md docs/decisions/phase4-runtime-windows.md docs/decisions/phase4-hosted-probe-2026-12-01.md docs/performance.md .planning/STATE.md || { echo "FAIL-REASON: ci.selftest-delta-allowed:$reason" >&2; return 1; }
+  for above in src/core.c checks/inventory.tsv scripts/check.sh .github/workflows/other.yml .planning-x/file docs/decisions/other.md; do
     if delta_paths_allowed "$above"; then fail selftest-delta-out-of-scope-passed; return 1; fi
     case "$reason" in authority.delta-out-of-scope:*) ;; *) fail selftest-delta-out-of-scope-reason; return 1 ;; esac
   done
