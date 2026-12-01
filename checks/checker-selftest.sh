@@ -35,7 +35,7 @@ NOCTL="no-control: synthetic row"   # only for rows in a lane that gates nothing
 SYNCTL="/bin/bash $T/syn-ctl.sh"      # the real control every synthetic required row uses
 printf '#!/bin/bash\necho "FAIL-REASON: syn.broken some detail"\nexit 1\n' > "$T/syn-ctl.sh"
 
-run_runner() { OUT_LAST=$("$RUNNER" --inventory "$D/inv.tsv" --checks-dir "$D/checks" --out "$D/out" --lane required 2>&1); RC_LAST=$?; }
+run_runner() { OUT_LAST=$("$RUNNER" --workers 1 --inventory "$D/inv.tsv" --checks-dir "$D/checks" --out "$D/out" --lane required 2>&1); RC_LAST=$?; }
 verdict() {  # NAME WANT_RC PATTERN [RC OUT]
   local rc=${4:-$RC_LAST} out=${5:-$OUT_LAST}
   if [ "$rc" = "$2" ] && printf '%s\n' "$out" | grep -Eq "$3"; then
@@ -97,7 +97,7 @@ run_case skip-line 1 "$(row_tok E_SKIPPED)"
 begin_case sigterm
 script slow ": > \"$D/started\"; sleep 10"
 add_row slow 60 "$(cc slow)" "$SYNCTL" syn.broken
-"$RUNNER" --inventory "$D/inv.tsv" --checks-dir "$D/checks" --out "$D/out" --lane required > "$D/stdout" 2>&1 &
+"$RUNNER" --workers 1 --inventory "$D/inv.tsv" --checks-dir "$D/checks" --out "$D/out" --lane required > "$D/stdout" 2>&1 &
 PID=$!
 i=0; while [ ! -f "$D/started" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 kill -TERM "$PID" 2>/dev/null
@@ -181,7 +181,7 @@ run_case no-control-required 1 "$(row_tok E_CONTROL_MISSING)"
 begin_case no-control-scheduled
 script ok 'exit 0'
 add_row n 30 "$(cc ok)" "$NOCTL" - scheduled
-OUT_LAST=$("$RUNNER" --inventory "$D/inv.tsv" --checks-dir "$D/checks" --out "$D/out" --lane scheduled 2>&1); RC_LAST=$?
+OUT_LAST=$("$RUNNER" --workers 1 --inventory "$D/inv.tsv" --checks-dir "$D/checks" --out "$D/out" --lane scheduled 2>&1); RC_LAST=$?
 verdict no-control-scheduled 0 '^CHECK RESULT: PASS \(1/1 required, 0 controls, lane=scheduled\)'
 
 begin_case crash

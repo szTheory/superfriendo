@@ -4,7 +4,11 @@
 # control, writes records itself (the parent is the only writer of results.tsv), reconciles
 # inventory against records, and never skips quietly. `--workers 1` is the serial loop: file
 # order, one row at a time (pinned byte-for-byte by scripts/tests/serial-golden.sh).
-# Exit: 0 pass, 1 check/control failed, 2 environment, 3 inventory/reconciliation,
+# Options: --workers N (default 3; 1 is the old serial loop) and --dag PATH (default checks/dag.tsv). With more
+# than one worker a row starts only after every declared dependency has a recorded PASS and the running
+# weight stays within the global cap of 4 build jobs; a dependent of a failed or blocked row is a counted
+# failure `FAIL ID 0s E_BLOCKED:PRODUCER`. `--workers 1` reads no dag file and blocks nothing.
+# Exit: 0 pass, 1 check/control failed, 2 environment, 3 inventory/reconciliation or dag table,
 # 130/143/129 cancelled. Details: docs/checks.md. No network, no installs, no language tools.
 set -u
 LC_ALL=C; export LC_ALL
@@ -14,10 +18,10 @@ cd "$ROOT" || exit 2
 . "$ROOT/scripts/lib/run-row.sh"
 
 LANE=required INV=checks/inventory.tsv CHECKS_DIR=checks OUT=build/check REQUIRE_CLEAN=0
-WORKERS=1
+WORKERS=3 WORKERS_SET=0 DAGF=checks/dag.tsv DAG_SET=0 CAP=4
 usage() {
-  echo "usage: scripts/check.sh [--lane NAME] [--inventory PATH] [--checks-dir DIR] [--out DIR] [--require-clean] [--workers N]" >&2
-  echo "lanes: required scheduled measured owner-local tracer-rust (default required)." >&2
+  echo "usage: scripts/check.sh [--lane NAME] [--inventory PATH] [--checks-dir DIR] [--out DIR] [--require-clean] [--workers N] [--dag PATH]" >&2
+  echo "lanes: required scheduled measured owner-local tracer-rust (default required); --workers default 3, 1 = serial." >&2
   echo "relative paths are relative to the repository root; see docs/checks.md" >&2
   exit 2
 }
@@ -32,13 +36,35 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || usage
       case "$2" in ""|*[!0-9]*) usage ;; esac
       [ "$((10#$2))" -ge 1 ] || usage
-      WORKERS=$((10#$2)); shift 2 ;;
+      WORKERS=$((10#$2)); WORKERS_SET=1; shift 2 ;;
+    --dag) [ $# -ge 2 ] || usage; DAGF=$2; DAG_SET=1; shift 2 ;;
     *) usage ;;
   esac
 done
 case "$LANE" in required|scheduled|measured|owner-local|tracer-rust) ;; *) usage ;; esac
 [ -f "$INV" ] || { echo "ENV: inventory not found: $INV" >&2; exit 2; }
 [ -d "$CHECKS_DIR" ] || { echo "ENV: checks dir not found: $CHECKS_DIR" >&2; exit 2; }
+
+# DAG gating needs checks/dag.tsv, which describes checks/inventory.tsv only. A scratch inventory with no
+# --dag (the selftests, the identity mini lanes) runs with one worker, or is refused if more were demanded.
+if [ "$INV" != checks/inventory.tsv ] && [ "$DAG_SET" = 0 ] && [ "$WORKERS" -gt 1 ]; then
+  if [ "$WORKERS_SET" = 1 ]; then
+    echo "ENV: --workers $WORKERS needs a dag table for --inventory $INV: pass --dag PATH or --workers 1" >&2
+    exit 2
+  fi
+  WORKERS=1
+  echo "NOTE workers=1: --inventory is not the default and no --dag was given" >&2
+fi
+# Preflight before the out-dir wipe: a bad dag table stops the run before anything is created or run.
+PLAN=""
+if [ "$WORKERS" -gt 1 ]; then
+  [ -f "$DAGF" ] || { echo "ENV: dag table not found: $DAGF" >&2; exit 2; }
+  PLAN=$(awk -v mode=plan -v lane="$LANE" -v inv="$INV" -f scripts/lib/dag.awk "$DAGF")
+  case "$PLAN" in *"DAG E_"*)
+    printf '%s\n' "$PLAN" | grep '^DAG ' >&2
+    exit 3 ;;
+  esac
+fi
 
 # Wipe the out dir only if it is empty or was created by this command (it carries the sentinel
 # file written below); never one that contains the repository. Then record identity.
@@ -80,7 +106,7 @@ CHECK_WORKTREE=$WORKTREE CHECK_REQUIRE_CLEAN=$REQUIRE_CLEAN
 export CHECK_RUN_ID CHECK_LANE CHECK_OUT CHECK_RESULTS CHECK_INVENTORY CHECK_TREE_SHA256 CHECK_BUILD_ID CHECK_WORKTREE CHECK_REQUIRE_CLEAN
 echo "check run=$RUN_ID lane=$LANE tree=$CHECK_BUILD_ID worktree=$WORKTREE"
 
-NROWS=0 CURSOR=0 CANCELLING=0 DONE=0
+NROWS=0 CURSOR=0 CANCELLING=0 DONE=0 RUNNING=0 RUNW=0
 N=0 P=0 M=0 EF=0 FF=0
 RC=0 TIMEDOUT=0 OUTCOME="" REASON="" CTL="" FAILLOG="" CHILD="" WD="" REC_LAST=""
 
@@ -215,6 +241,8 @@ row_job() {  # I : runs in a background subshell; its last act is one atomic res
   creason=${R_CREASON[i]} lid=${R_LID[i]} start=${R_START[i]}
   ROWMARK="$STATE/$i.mark" ROWPID="$STATE/$i.pid"
   CTL=-
+  # more than one worker: the declared weight is the row's build parallelism for rows using the native default
+  [ "$WORKERS" -le 1 ] || { CMAKE_BUILD_PARALLEL_LEVEL=${R_W[i]}; export CMAKE_BUILD_PARALLEL_LEVEL; }
   FAILLOG="$LOGS/$lid.log"
   run_row "$tmo" "$FAILLOG" "$cmd" "$ROWMARK" "$ROWPID"
   ROWRC=$RC
@@ -238,6 +266,7 @@ start_row() {  # I
   { set -m; ( row_job "$i" ) </dev/null >/dev/null 2>&1 &
     R_PID[i]=$!; set +m; } 2>/dev/null
   RUNNING=$((RUNNING + 1))
+  RUNW=$((RUNW + R_W[i]))
 }
 finish_row() {  # I : the ONLY place that counts and appends a row's record
   local i=$1 o rr reason st du cl tl f="$STATE/$i.res"
@@ -256,8 +285,30 @@ finish_row() {  # I : the ONLY place that counts and appends a row's record
     { echo "FAIL ${R_ID[i]} ${du}s $reason"; tail -n 5 "$tl" 2>/dev/null | sed 's/^/  | /'; } > "$STATE/$i.con"
   fi
   [ "$cl" = PASS ] && M=$((M + 1))
+  R_OUT[i]=$o
   R_STATE[i]=2
   RUNNING=$((RUNNING - 1))
+  RUNW=$((RUNW - R_W[i]))
+}
+block_row() {  # I PRODUCER : a dependent of a not-passed row is a counted failure, never skipped, never run
+  local i=$1 why="E_BLOCKED:$2"
+  record "${R_ID[i]}" FAIL 1 "$why" "$SECONDS" 0 -
+  R_REC[i]=$REC_LAST
+  FF=$((FF + 1))
+  echo "FAIL ${R_ID[i]} 0s $why" > "$STATE/$i.con"
+  R_OUT[i]=FAIL
+  R_STATE[i]=2
+}
+dep_verdict() {  # I -> BLOCKER (id of the first finished dependency that did not pass), WAITING (1 if one is unfinished)
+  local d
+  BLOCKER="" WAITING=0
+  for d in ${R_DEP[$1]}; do
+    if [ "${R_STATE[d]}" = 2 ]; then
+      if [ "${R_OUT[d]}" != PASS ]; then [ -n "$BLOCKER" ] || BLOCKER=${R_ID[d]}; fi
+    else
+      WAITING=1
+    fi
+  done
 }
 flush_console() {  # print finished entries strictly in inventory order
   while [ "$CURSOR" -lt "$NROWS" ] && [ "${R_STATE[CURSOR]}" = 2 ]; do
@@ -270,11 +321,11 @@ flush_console() {  # print finished entries strictly in inventory order
 ROWS="$RUND/.rows"
 awk -F'\t' -v OFS='\037' '/^#/ || NF == 0 { next } $1 == "id" && $2 == "lane" { next }
   { print $1, $2, $3, $4, $5, $6, $7, $8 }' "$INV" > "$ROWS"
-R_ID=() R_LANE=() R_CMD=() R_TMO=() R_CTL=() R_CREASON=() R_LID=() R_KIND=() R_STATE=() R_PID=() R_START=() R_REC=()
+R_ID=() R_LANE=() R_CMD=() R_TMO=() R_CTL=() R_CREASON=() R_LID=() R_KIND=() R_STATE=() R_PID=() R_START=() R_REC=() R_OUT=() R_W=() R_DEP=()
 while IFS=$'\037' read -r id lane rung cmd tmo ctl creason why; do
   i=$NROWS; NROWS=$((NROWS + 1))
   R_ID[i]=$id R_LANE[i]=$lane R_CMD[i]=$cmd R_CTL[i]=$ctl R_CREASON[i]=$creason
-  R_PID[i]=0 R_START[i]=0 R_REC[i]="" R_KIND[i]=L R_STATE[i]=0
+  R_PID[i]=0 R_START[i]=0 R_REC[i]="" R_KIND[i]=L R_STATE[i]=0 R_OUT[i]="" R_W[i]=1 R_DEP[i]=""
   R_LID[i]=$(printf '%s' "$id" | tr -c 'A-Za-z0-9._-' '_')
   if [ "$lane" != "$LANE" ]; then
     [ "$lane" = retired ] || echo "NOT RUN BY THIS COMMAND (lane=$lane): $id [$why]" > "$STATE/$i.con"
@@ -293,7 +344,33 @@ while IFS=$'\037' read -r id lane rung cmd tmo ctl creason why; do
   R_TMO[i]=$tmo
 done < "$ROWS"
 
-RUNNING=0 NEXT=0 POLL=0
+# Weights and dependencies from the validated plan (one line per declared row: ID, WEIGHT, DEP1,DEP2).
+if [ "$WORKERS" -gt 1 ] && [ -n "$PLAN" ]; then
+  while IFS=$'\037' read -r pid pw pdeps; do
+    i=0
+    while [ "$i" -lt "$NROWS" ]; do
+      if [ "${R_KIND[i]}" != O ] && [ "${R_ID[i]}" = "$pid" ]; then
+        [ "$pw" -le "$CAP" ] || pw=$CAP
+        R_W[i]=$pw
+        if [ "$pdeps" != - ]; then
+          for dname in $(printf '%s' "$pdeps" | tr ',' ' '); do
+            j=0
+            while [ "$j" -lt "$NROWS" ]; do
+              if [ "${R_KIND[j]}" != O ] && [ "${R_ID[j]}" = "$dname" ]; then R_DEP[i]="${R_DEP[i]} $j"; break; fi
+              j=$((j + 1))
+            done
+          done
+        fi
+        break
+      fi
+      i=$((i + 1))
+    done
+  done <<PLANEOF
+$PLAN
+PLANEOF
+fi
+
+POLL=0
 while :; do
   # reap rows whose result file exists (or whose job vanished without one)
   i=0
@@ -309,12 +386,42 @@ while :; do
     fi
     i=$((i + 1))
   done
-  # start pending lane rows in inventory order while a slot is free
-  i=0
+  # block dependents of rows that did not pass (cascades until stable), then start every pending lane
+  # row that fits, scanning in inventory order: worker slot free, all dependencies PASS, weight within the cap
+  changed=1
+  while [ "$changed" = 1 ]; do
+    changed=0; i=0
+    while [ "$i" -lt "$NROWS" ]; do
+      if [ "${R_STATE[i]}" = 0 ] && [ "${R_KIND[i]}" = L ]; then
+        dep_verdict "$i"
+        if [ -n "$BLOCKER" ]; then block_row "$i" "$BLOCKER"; changed=1; fi
+      fi
+      i=$((i + 1))
+    done
+  done
+  started=0; i=0
   while [ "$i" -lt "$NROWS" ] && [ "$RUNNING" -lt "$WORKERS" ]; do
-    if [ "${R_STATE[i]}" = 0 ] && [ "${R_KIND[i]}" = L ]; then start_row "$i"; fi
+    if [ "${R_STATE[i]}" = 0 ] && [ "${R_KIND[i]}" = L ]; then
+      dep_verdict "$i"
+      if [ "$WAITING" = 0 ] && [ $((RUNW + R_W[i])) -le "$CAP" ]; then start_row "$i"; started=1; fi
+    fi
     i=$((i + 1))
   done
+  if [ "$started" = 0 ] && [ "$RUNNING" = 0 ]; then
+    # unreachable after preflight: a pending row whose dependency can never finish is a counted failure too
+    i=0
+    while [ "$i" -lt "$NROWS" ]; do
+      if [ "${R_STATE[i]}" = 0 ] && [ "${R_KIND[i]}" = L ]; then
+        BLOCKER=""
+        for d in ${R_DEP[i]}; do
+          if [ "${R_STATE[d]}" != 2 ]; then BLOCKER=${R_ID[d]}; break; fi
+        done
+        block_row "$i" "${BLOCKER:-${R_ID[i]}}"
+        break
+      fi
+      i=$((i + 1))
+    done
+  fi
   flush_console
   [ "$CURSOR" -lt "$NROWS" ] || break
   if [ "$RUNNING" = 1 ]; then
