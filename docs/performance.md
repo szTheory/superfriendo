@@ -54,8 +54,9 @@ for the candidate-bound approval gate.
 Phase 3's reviewed required lane measured 319.13 seconds at load 51 on an
 18-CPU host. This exceeded the unchanged 240-second loaded target. The 150-second
 idle and 240-second loaded targets, all required rows and controls, fourteen
-mutants plus the none control, per-row timeouts and four-job maximum remain in
-force. The measured 11.766-second Git-history extraction lead is setup evidence
+mutants plus the none control, per-row timeouts remain in force. The build-job maximum is eight since the
+owner-approved record `docs/decisions/phase4-build-cap-2026-12-01.md` (2026-12-01); the Phase 3
+measurement above was taken under four jobs. The measured 11.766-second Git-history extraction lead is setup evidence
 only; it does not cover the full 79.13-second overrun and no production change
 or guaranteed recovery is claimed.
 
