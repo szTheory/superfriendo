@@ -7,7 +7,7 @@ status: blocked
 stopped_at: Session resumed, proceeding to resume
 last_updated: "2026-12-01T23:30:00.000Z"
 last_activity: 2026-12-01
-last_activity_desc: "Completed quick task 261201-p2g: recorded hosted run 46765782584 (failed at LLVM install step, lane never ran); FND-05/06 stay open"
+last_activity_desc: "Completed quick task 261201-pgn: hosted probe track decision record, bottle-claim correction, local unpushed probe branch; next step is the owner-gated push of branch probe; FND-05/06 stay open"
 state_head: 967e45f75ebd5dfcab84a928336358a4d5b14f2c
 progress:
   total_phases: 7
@@ -32,7 +32,7 @@ Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 10
 Total Plans in Phase: 10
 Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked: the single approved hosted run failed at the LLVM install step and the window is consumed
-Last activity: 2026-12-01 - Completed quick task 261201-p2g: recorded hosted run 46765782584 failure at LLVM install; no hosted wall time measured
+Last activity: 2026-12-01 - Completed quick task 261201-pgn: hosted probe track recorded, bottle claim corrected, local probe branch prepared (unpushed); next step is the owner-gated push of branch `probe` (Actions enabled per dispatch only)
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
@@ -211,6 +211,7 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 | 261201-nzm | Fix E_ORPHAN reconcile failure: scheduled inventory rows for 3 helper checks, lane-accounting preflight, record consumed lane window | 2026-12-01 | 01a454f | [261201-nzm-fix-e-orphan-reconcile-failure-inventory](./quick/261201-nzm-fix-e-orphan-reconcile-failure-inventory/) |
 | 261201-oaa | Record passing Phase 4 required lane (98.17s loaded) and throughput windows; update requirement statuses | 2026-12-01 | 967e45f | [261201-oaa-record-passing-phase-4-required-lane-and](./quick/261201-oaa-record-passing-phase-4-required-lane-and/) |
 | 261201-p2g | Record hosted run 46765782584 result (LLVM install step failed, lane never ran); FND-05/06 stay open | 2026-12-01 | f0e07b9 | [261201-p2g-record-hosted-run-46765782584-result-llv](./quick/261201-p2g-record-hosted-run-46765782584-result-llv/) |
+| 261201-pgn | Hosted probe track: decision record, bottle-claim correction, local probe branch (unpushed) | 2026-12-01 | 60b66f4 | [261201-pgn-hosted-probe-track-decision-record-and-l](./quick/261201-pgn-hosted-probe-track-decision-record-and-l/) |
 
 ## Deferred Items
 
