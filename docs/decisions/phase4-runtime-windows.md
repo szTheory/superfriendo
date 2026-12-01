@@ -1,6 +1,6 @@
 # Phase 4 runtime windows
 
-**Status:** approved local windows consumed; hosted window approved 2026-12-01 for exactly one run and consumed by run 46765782584, which failed at the LLVM install step before the lane ran (one earlier dispatch was rejected at parse time and created no run)
+**Status:** approved local windows consumed; hosted window 1 (approved 2026-12-01) consumed by run 46765782584, which failed at the LLVM install step before the lane ran (one earlier dispatch was rejected at parse time and created no run); hosted window 2 approved 2026-12-01 under the owner's `approve` for exactly one run on the install-fix candidate, not consumed
 **Decision owner:** project owner  
 **Authority boundary:** local required-lane, emulated-throughput and hosted CI runs are independent windows.
 
@@ -116,6 +116,7 @@ consumed by run 46765782584 and is recorded below.
 
 ```text
 format=phase4-hosted-window-v1
+window_sequence=1
 decision=approved
 hosted_runs=1
 hosted_consumed=yes
@@ -158,3 +159,33 @@ run reaches a terminal state (or on anomaly).
   equivalence.
 - A further hosted run needs a new exact owner approval and a new candidate that
   fixes the install step. Details: `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-CI-REVIEW.md`.
+
+## Hosted window record 2 (2026-12-01, install fix)
+
+After hosted run 46765782584 failed at the LLVM install step, the owner replied
+`approve` (verbatim) to the probe track and its conditional grant of one full-lane
+evidence dispatch once a probe passed. Probe 2 passed, the fix is ported, and the
+second amendment in `docs/decisions/G5-hosting.md` and
+`docs/decisions/phase4-hosted-probe-2026-12-01.md` record the details. This window
+covers exactly one hosted run on the new candidate, with Actions enabled only for
+that run and disabled right after; there is no rerun. `hosted_consumed` flips to
+`yes` in the post-run record commit and in the ignored `consumption.tsv` written
+for the new candidate before dispatch. Window 1 above is history and stays
+consumed.
+
+```text
+format=phase4-hosted-window-v1
+window_sequence=2
+decision=approved
+hosted_runs=1
+hosted_consumed=no
+owner_reply=approve
+owner_reply_attribution=owner
+decision_date=2026-12-01
+trigger=workflow_dispatch-once
+rerun=forbidden
+actions_after_run=disabled-immediately
+install_fix_owner_reply=approve
+install_fix_owner_reply_attribution=owner
+install_fix_date=2026-12-01
+```
