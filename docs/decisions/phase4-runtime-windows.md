@@ -1,6 +1,6 @@
 # Phase 4 runtime windows
 
-**Status:** approved local windows consumed; hosted window approved 2026-12-01 for exactly one run and not yet consumed (one earlier dispatch was rejected at parse time and created no run; the replacement candidate is approved)
+**Status:** approved local windows consumed; hosted window approved 2026-12-01 for exactly one run and consumed by run 46765782584, which failed at the LLVM install step before the lane ran (one earlier dispatch was rejected at parse time and created no run)
 **Decision owner:** project owner  
 **Authority boundary:** local required-lane, emulated-throughput and hosted CI runs are independent windows.
 
@@ -105,21 +105,20 @@ The owner approved the G5 hosted lane step-cap amendment and exactly one hosted
 run on 2026-12-01; the verbatim reply and the full amendment, including the
 local-versus-hosted delta, are in `docs/decisions/G5-hosting.md`. The hosted
 candidate executes tree H, not the locally qualified tree; the 150/240-second
-targets remain a reported verdict, not an enforced kill. `hosted_consumed` flips
-to `yes` in the post-run record commit and in the ignored `consumption.tsv` written
-for H2 before dispatch.
+targets remain a reported verdict, not an enforced kill. `hosted_consumed` is `yes`, set in the post-run record commit and in the ignored
+`consumption.tsv` written for H2 before dispatch.
 
 A first dispatch on an earlier candidate was rejected by GitHub with HTTP 422
 (workflow parse error) before any run was created; it spent no compute and is
 history only. The owner approved a replacement candidate H2 and the same single
-run; see the correction section in `docs/decisions/G5-hosting.md`. The window is
-still unconsumed.
+run; see the correction section in `docs/decisions/G5-hosting.md`. The window was
+consumed by run 46765782584 and is recorded below.
 
 ```text
 format=phase4-hosted-window-v1
 decision=approved
 hosted_runs=1
-hosted_consumed=no
+hosted_consumed=yes
 owner_reply=yes
 owner_reply_attribution=owner
 decision_date=2026-12-01
@@ -140,3 +139,22 @@ per run at the 25-minute job cap; the hosted commit differs from the locally
 qualified 5278d4b by docs, two workflow timeout lines and the CI checker, and no
 claim may say the hosted run tested the identical tree; Actions disabled after the
 run reaches a terminal state (or on anomaly).
+
+## Hosted window result (2026-12-01)
+
+- Run 46765782584 (attempt 1) on candidate H2
+  `0d373547c6ac06db9a39a4db6c9d197d9a344a0c`, event `workflow_dispatch`,
+  conclusion failure.
+- Failing step: `Install the pinned LLVM 21 bottle`, observed message
+  `Invalid tap name: '/users'` from `brew install --force-bottle --formula`; the
+  required lane never started.
+- Evidence check: `FAIL-REASON: ci.evidence.job-not-success`.
+- Hosted lane wall time was not measured; the 150/240-second targets have neither
+  a pass nor a miss at hosted scale.
+- Cost: one started macOS minute, about $0.06 at the listed rate.
+- Actions read back disabled and the repository runs total is 1. The run was never
+  rerun.
+- FND-05 and FND-06 stay Pending. This is not a pass and not evidence of CI
+  equivalence.
+- A further hosted run needs a new exact owner approval and a new candidate that
+  fixes the install step. Details: `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-CI-REVIEW.md`.
