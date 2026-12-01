@@ -21,8 +21,11 @@ WASMTIME_SHA=960e5216c7ebd7e9b45e6561d15821b8b801b7d54aee28c7b91921aeb30c65c8
 WASMTIME_VERSION='wasmtime 50.0.1 (c307ec81d 2026-10-29)'
 WASMTIME_URL='https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-aarch64-macos.tar.xz'
 REQUIRED_COMMAND='/bin/bash scripts/check.sh --lane required --require-clean'
-MAX_LANE_SECONDS=240
-MAX_JOB_MINUTES=20
+LANE_TARGET_SECONDS=240
+LANE_STEP_TIMEOUT_MINUTES=10
+LLVM_STEP_TIMEOUT_MINUTES=10
+WASMTIME_STEP_TIMEOUT_MINUTES=2
+MAX_JOB_MINUTES=25
 ARTIFACT_RETENTION_DAYS=7
 reason=""
 SELFTEST_TMP=""
@@ -59,6 +62,28 @@ expect_contains() {
   [ "$observed" -eq "$count" ] || { reason="workflow.fragment-count:$wanted:$observed"; return 1; }
 }
 
+# Print the first step-level timeout-minutes value inside the named step (empty if none).
+step_timeout() {
+  awk -v step="      - name: $2" '
+    $0 == step { inside = 1; next }
+    inside && /^      - name:/ { exit }
+    inside && /^        timeout-minutes:/ { sub(/^        timeout-minutes: */, ""); print; exit }
+  ' "$1"
+}
+
+step_timeout_pin() {
+  local observed
+  observed=$(step_timeout "$1" "$2")
+  [ "$observed" = "$3" ] || { reason="workflow.step-timeout:$2:$observed"; return 1; }
+}
+
+# True when a step cap in minutes is at least the reported lane target. The cap is
+# enforced by the runner; the target is a reported verdict, never an enforced kill.
+step_cap_covers_target() {
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  [ $(($1 * 60)) -ge "$LANE_TARGET_SECONDS" ]
+}
+
 workflow_check() {
   local file=${1:-$WORKFLOW} line forbidden job_count permission_count if_count
   local actual_events expected_events
@@ -70,10 +95,14 @@ workflow_check() {
   expect_exact '  required:' "$file" 1 || return 1
   expect_exact '    name: Canonical required lane' "$file" 1 || return 1
   expect_exact '    runs-on: macos-15' "$file" 1 || return 1
-  expect_exact '    timeout-minutes: 20' "$file" 1 || return 1
-  expect_exact '        timeout-minutes: 10' "$file" 1 || return 1
-  expect_exact '        timeout-minutes: 2' "$file" 1 || return 1
-  expect_exact '        timeout-minutes: 4' "$file" 1 || return 1
+  expect_exact "    timeout-minutes: $MAX_JOB_MINUTES" "$file" 1 || return 1
+  expect_exact "        timeout-minutes: $LANE_STEP_TIMEOUT_MINUTES" "$file" 2 || return 1
+  expect_exact "        timeout-minutes: $WASMTIME_STEP_TIMEOUT_MINUTES" "$file" 1 || return 1
+  expect_exact '        timeout-minutes: 4' "$file" 0 || return 1
+  expect_exact '    timeout-minutes: 20' "$file" 0 || return 1
+  step_timeout_pin "$file" 'Install the pinned LLVM 21 bottle' "$LLVM_STEP_TIMEOUT_MINUTES" || return 1
+  step_timeout_pin "$file" 'Install the pinned Wasmtime release' "$WASMTIME_STEP_TIMEOUT_MINUTES" || return 1
+  step_timeout_pin "$file" 'Run the required lane once' "$LANE_STEP_TIMEOUT_MINUTES" || return 1
   expect_exact "        run: $REQUIRED_COMMAND" "$file" 1 || return 1
   expect_exact "        uses: actions/checkout@$CHECKOUT_SHA" "$file" 1 || return 1
   expect_exact "        uses: actions/upload-artifact@$UPLOAD_SHA" "$file" 1 || return 1
@@ -169,8 +198,11 @@ authority_check() {
     "upload_action_sha=$UPLOAD_SHA" \
     'runner_label=macos-15' \
     'runner_arch=ARM64' \
-    'max_job_minutes=20' \
-    'max_required_step_minutes=4' \
+    'max_job_minutes=25' \
+    'max_required_step_minutes=10' \
+    'lane_target_seconds=240' \
+    'lane_target_enforcement=reported-not-enforced' \
+    'amended_max_run_cost_usd=1.55' \
     'max_runs=one' \
     'workflow_triggers=push-main,pull-request-main,workflow_dispatch' \
     'repository_actions=disabled-until-runtime-window' \
@@ -205,12 +237,53 @@ authority_check() {
   grep -Eq '^owner_reply=.+$' "$g5" || { reason=authority.owner-reply-missing; return 1; }
   grep -Eq '^owner_reply_attribution=owner$' "$g5" || { reason=authority.owner-attribution-missing; return 1; }
   grep -Eq '^decision_date=[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$g5" || { reason=authority.date-missing; return 1; }
+  grep -Eq '^local_qualified_commit=[0-9a-f]{40}$' "$g5" || { reason=authority.local-qualified-unbound; return 1; }
+  grep -Eq '^amendment_owner_reply=.+$' "$g5" || { reason=authority.amendment-reply-missing; return 1; }
+  grep -Eq '^amendment_owner_reply_attribution=owner$' "$g5" || { reason=authority.amendment-attribution-missing; return 1; }
+  grep -Eq '^amendment_date=[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$g5" || { reason=authority.amendment-date-missing; return 1; }
   [ -f "$windows" ] && [ ! -L "$windows" ] || { reason=authority.runtime-window-missing; return 1; }
   grep -Eq '^decision=approved$' "$windows" || { reason=authority.runtime-window-not-approved; return 1; }
   grep -Eq '^hosted_runs=1$' "$windows" || { reason=authority.runtime-window-scope; return 1; }
   grep -Eq '^hosted_consumed=no$' "$windows" || { reason=authority.runtime-window-consumed; return 1; }
   reason=""
   return 0
+}
+
+# Hosted-candidate delta allowlist: paths that may differ from the locally qualified tree.
+# Arguments are repo-relative paths; the first path outside the allowlist refuses.
+delta_paths_allowed() {
+  local path
+  for path in "$@"; do
+    case "$path" in
+      .github/workflows/required.yml|checks/ci-workflow.sh|docs/decisions/G5-hosting.md|docs/decisions/phase4-runtime-windows.md|docs/performance.md) ;;
+      .planning/*) ;;
+      *) reason="authority.delta-out-of-scope:$path"; return 1 ;;
+    esac
+  done
+  return 0
+}
+
+delta_check() {
+  local g5=${1:-$G5} lq sc paths count
+  lq=$(sed -n 's/^local_qualified_commit=//p' "$g5")
+  sc=$(sed -n 's/^source_commit=//p' "$g5")
+  printf '%s\n' "$lq" | grep -Eq '^[0-9a-f]{40}$' || { reason=authority.delta-ancestry; return 1; }
+  printf '%s\n' "$sc" | grep -Eq '^[0-9a-f]{40}$' || { reason=authority.delta-ancestry; return 1; }
+  git cat-file -e "$lq^{commit}" 2>/dev/null || { reason=authority.delta-ancestry; return 1; }
+  git cat-file -e "$sc^{commit}" 2>/dev/null || { reason=authority.delta-ancestry; return 1; }
+  git merge-base --is-ancestor "$lq" "$sc" 2>/dev/null || { reason=authority.delta-ancestry; return 1; }
+  git merge-base --is-ancestor "$sc" HEAD 2>/dev/null || { reason=authority.delta-ancestry; return 1; }
+  paths=$(git diff --name-only "$lq" HEAD) || { reason=authority.delta-ancestry; return 1; }
+  count=0
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    delta_paths_allowed "$path" || return 1
+    count=$((count + 1))
+  done <<EOP
+$paths
+EOP
+  reason=""
+  echo "ci-workflow: hosted candidate delta from $(printf '%s' "$lq" | cut -c1-12) is limited to $count allowed paths"
 }
 
 execution_guard() {
@@ -374,7 +447,9 @@ write_review_report() {
     echo "llvm21_bottle_sha256=$LLVM_BOTTLE_SHA"
     echo "wasmtime_version=$WASMTIME_VERSION"
     echo "wasmtime_asset_sha256=$WASMTIME_SHA"
-    echo "lane_outer_limit_seconds=$MAX_LANE_SECONDS"
+    echo "lane_target_seconds=$LANE_TARGET_SECONDS"
+    echo 'lane_target_enforcement=reported-not-enforced'
+    echo "lane_step_timeout_minutes=$LANE_STEP_TIMEOUT_MINUTES"
     echo "job_timeout_minutes=$MAX_JOB_MINUTES"
     echo "artifact_retention_days=$ARTIFACT_RETENTION_DAYS"
     echo 'selection=all-required-in-inventory-order'
@@ -397,8 +472,8 @@ selftest() {
   temp=$SELFTEST_TMP
   trap 'if [ -n "$SELFTEST_TMP" ]; then rm -rf "$SELFTEST_TMP"; fi' EXIT HUP INT TERM
   workflow_check "$WORKFLOW" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
-  timeout_allowed 240 "$MAX_LANE_SECONDS" || { fail timeout-equality; return 1; }
-  if timeout_allowed 241 "$MAX_LANE_SECONDS"; then fail timeout-overrun; return 1; fi
+  timeout_allowed 240 "$LANE_TARGET_SECONDS" || { fail timeout-equality; return 1; }
+  if timeout_allowed 241 "$LANE_TARGET_SECONDS"; then fail timeout-overrun; return 1; fi
 
   awk -v command="        run: $REQUIRED_COMMAND" '{ print; if ($0 == command) print }' "$WORKFLOW" > "$temp/duplicate-command.yml"
   workflow_check "$temp/duplicate-command.yml" >/dev/null 2>&1 && { fail selftest-duplicate-command-passed; return 1; }
@@ -431,6 +506,26 @@ selftest() {
   workflow_check "$temp/wrong-wasmtime-pin.yml" >/dev/null 2>&1 && { fail selftest-wrong-wasmtime-pin-passed; return 1; }
   case "$reason" in workflow.fragment-count:*) ;; *) fail selftest-wrong-wasmtime-pin-reason; return 1 ;; esac
 
+  # Enforced step caps: old four-minute value, 11 minutes and swapped caps each refuse.
+  awk '/^      - name: Run the required lane once$/ { lane=1 } lane && $0 == "        timeout-minutes: 10" { print "        timeout-minutes: 4"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-old-cap.yml"
+  workflow_check "$temp/lane-old-cap.yml" >/dev/null 2>&1 && { fail selftest-lane-old-cap-passed; return 1; }
+  case "$reason" in workflow.line-count:*|workflow.step-timeout:*) ;; *) fail selftest-lane-old-cap-reason; return 1 ;; esac
+  awk '/^      - name: Run the required lane once$/ { lane=1 } lane && $0 == "        timeout-minutes: 10" { print "        timeout-minutes: 11"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-cap-11.yml"
+  workflow_check "$temp/lane-cap-11.yml" >/dev/null 2>&1 && { fail selftest-lane-cap-11-passed; return 1; }
+  case "$reason" in workflow.line-count:*|workflow.step-timeout:*) ;; *) fail selftest-lane-cap-11-reason; return 1 ;; esac
+  awk '
+    /^      - name: Install the pinned Wasmtime release$/ { wasm=1 }
+    /^      - name: Run the required lane once$/ { lane=1 }
+    wasm && $0 == "        timeout-minutes: 2" { print "        timeout-minutes: 10"; wasm=0; next }
+    lane && $0 == "        timeout-minutes: 10" { print "        timeout-minutes: 2"; lane=0; next }
+    { print }' "$WORKFLOW" > "$temp/swapped-caps.yml"
+  workflow_check "$temp/swapped-caps.yml" >/dev/null 2>&1 && { fail selftest-swapped-caps-passed; return 1; }
+  case "$reason" in workflow.step-timeout:*) ;; *) fail selftest-swapped-caps-reason; return 1 ;; esac
+  step_cap_covers_target "$LANE_STEP_TIMEOUT_MINUTES" || { fail selftest-step-cap-10; return 1; }
+  step_cap_covers_target 4 || { fail selftest-step-cap-4; return 1; }
+  if step_cap_covers_target 3; then fail selftest-step-cap-3-passed; return 1; fi
+  if step_cap_covers_target ''; then fail selftest-step-cap-empty-passed; return 1; fi
+
   mkdir -p "$temp/authority"
   {
     echo 'decision=approved'
@@ -443,8 +538,11 @@ selftest() {
     echo "upload_action_sha=$UPLOAD_SHA"
     echo 'runner_label=macos-15'
     echo 'runner_arch=ARM64'
-    echo 'max_job_minutes=20'
-    echo 'max_required_step_minutes=4'
+    echo 'max_job_minutes=25'
+    echo 'max_required_step_minutes=10'
+    echo 'lane_target_seconds=240'
+    echo 'lane_target_enforcement=reported-not-enforced'
+    echo 'amended_max_run_cost_usd=1.55'
     echo 'max_runs=one'
     echo 'workflow_triggers=push-main,pull-request-main,workflow_dispatch'
     echo 'repository_actions=disabled-until-runtime-window'
@@ -474,6 +572,10 @@ selftest() {
     echo 'owner_reply=synthetic selftest fixture only'
     echo 'owner_reply_attribution=owner'
     echo 'decision_date=2026-11-12'
+    echo 'local_qualified_commit=2222222222222222222222222222222222222222'
+    echo 'amendment_owner_reply=synthetic selftest fixture only'
+    echo 'amendment_owner_reply_attribution=owner'
+    echo 'amendment_date=2026-12-01'
   } > "$temp/authority/g5.tsv"
   {
     echo 'decision=approved'
@@ -481,6 +583,18 @@ selftest() {
     echo 'hosted_consumed=no'
   } > "$temp/authority/windows.tsv"
   authority_check "$temp/authority/g5.tsv" "$temp/authority/windows.tsv" || { echo "FAIL-REASON: ci.selftest-authority-positive:$reason" >&2; return 1; }
+  sed 's/^max_required_step_minutes=.*/max_required_step_minutes=4/' "$temp/authority/g5.tsv" > "$temp/authority/g5-old-step.tsv"
+  if authority_check "$temp/authority/g5-old-step.tsv" "$temp/authority/windows.tsv"; then fail selftest-old-step-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-old-step-reason; return 1; }
+  sed 's/^local_qualified_commit=.*/local_qualified_commit=not-a-commit/' "$temp/authority/g5.tsv" > "$temp/authority/g5-bad-lq.tsv"
+  if authority_check "$temp/authority/g5-bad-lq.tsv" "$temp/authority/windows.tsv"; then fail selftest-bad-lq-passed; return 1; fi
+  [ "$reason" = authority.local-qualified-unbound ] || { fail selftest-bad-lq-reason; return 1; }
+  delta_paths_allowed .github/workflows/required.yml checks/ci-workflow.sh docs/decisions/G5-hosting.md docs/decisions/phase4-runtime-windows.md docs/performance.md .planning/STATE.md || { echo "FAIL-REASON: ci.selftest-delta-allowed:$reason" >&2; return 1; }
+  for above in src/core.c checks/inventory.tsv scripts/check.sh .github/workflows/other.yml .planning-x/file; do
+    if delta_paths_allowed "$above"; then fail selftest-delta-out-of-scope-passed; return 1; fi
+    case "$reason" in authority.delta-out-of-scope:*) ;; *) fail selftest-delta-out-of-scope-reason; return 1 ;; esac
+  done
+
   sed 's/^llvm_license=.*/llvm_license=GPL-3.0-only/' "$temp/authority/g5.tsv" > "$temp/authority/g5-wrong-license.tsv"
   if execution_guard "$temp/authority/g5-wrong-license.tsv" "$temp/authority/windows.tsv"; then fail selftest-wrong-license-passed; return 1; fi
   [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-wrong-license-reason; return 1; }
@@ -579,7 +693,7 @@ done
 case "$MODE" in
   --selftest) selftest ;;
   --authority-check)
-    if authority_check; then echo 'ci-workflow: authority records match the local proposal'; else echo "FAIL-REASON: ci.$reason" >&2; exit 1; fi
+    if authority_check && delta_check; then echo 'ci-workflow: authority records match the local proposal'; else echo "FAIL-REASON: ci.$reason" >&2; exit 1; fi
     ;;
   --execute-approved)
     # This local proposal deliberately has no network dispatcher. Approval is still

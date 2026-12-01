@@ -1,6 +1,6 @@
 # Phase 4 runtime windows
 
-**Status:** approved local windows consumed; required lane failed; throughput completed; hosted execution remains separately gated
+**Status:** approved local windows consumed; hosted window approved 2026-12-01 for exactly one run and not yet consumed
 **Decision owner:** project owner  
 **Authority boundary:** local required-lane, emulated-throughput and hosted CI runs are independent windows.
 
@@ -51,10 +51,10 @@ or an accuracy claim.
 ## Hosted window
 
 G5 approved a private GitHub workflow proposal, the repository/source upload
-scope, and its recurring-cost behavior. The GitHub connector cannot create the
-repository or push the full history, so neither action has occurred. GitHub
-Actions remain disabled until an exact hosted execution window is separately
-approved. A hosted run is not implied by either local window.
+scope, and its recurring-cost behavior. The 2026-12-01 amendment in
+`docs/decisions/G5-hosting.md` raised the enforced step cap and approved exactly
+one hosted run (see the hosted window record below). Actions stay disabled except
+for that single run. A hosted run is not implied by either local window.
 
 ## Candidate binding and consumption
 
@@ -94,10 +94,40 @@ with all sample identities and semantic assertions matching; measured rates and
 host conditions are in `docs/performance.md` and the retained evidence logs.
 
 The consumed result does not qualify the required lane or satisfy the pending
-runtime todo. A changed candidate needs a new exact owner-approved window. The
-separate hosted window remains unapproved (`hosted_runs=0`); no repository upload
-or GitHub Actions run occurred.
+runtime todo. A changed candidate needs a new exact owner-approved window. At the time of that
+result the hosted window was unapproved (`hosted_runs=0`) and no repository
+upload or GitHub Actions run had occurred; that is history and is superseded by
+the record below.
 
-An optional one-run hosted window requires its own exact selection, bound to the
-approved workflow and private repository after repository setup becomes
-available. No Actions execution is currently possible in this workspace.
+## Hosted window record (2026-12-01)
+
+The owner approved the G5 hosted lane step-cap amendment and exactly one hosted
+run on 2026-12-01; the verbatim reply and the full amendment, including the
+local-versus-hosted delta, are in `docs/decisions/G5-hosting.md`. The hosted
+candidate executes tree H, not the locally qualified tree; the 150/240-second
+targets remain a reported verdict, not an enforced kill. `hosted_consumed` flips
+to `yes` in the post-run record commit and in ignored `consumption.tsv` before
+dispatch.
+
+```text
+format=phase4-hosted-window-v1
+decision=approved
+hosted_runs=1
+hosted_consumed=no
+owner_reply=yes
+owner_reply_attribution=owner
+decision_date=2026-12-01
+trigger=workflow_dispatch-once
+rerun=forbidden
+actions_after_run=disabled-immediately
+```
+
+Scope sentence approved with that reply: raise the hosted required-lane step cap
+from 4 to 10 minutes and the job cap from 20 to 25 minutes (150s/240s targets stay
+as the reported verdict, not enforced by killing the run; everything else in the
+workflow unchanged); one `workflow_dispatch` hosted run on the amended commit with
+Actions enabled only for that run then disabled again; cost ceiling about $1.55
+per run at the 25-minute job cap; the hosted commit differs from the locally
+qualified 5278d4b by docs, two workflow timeout lines and the CI checker, and no
+claim may say the hosted run tested the identical tree; Actions disabled after the
+run reaches a terminal state (or on anomaly).

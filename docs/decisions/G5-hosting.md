@@ -1,9 +1,9 @@
 # G5: Private hosted CI proposal
 
-**Status:** owner approved the exact private-hosting proposal on 2026-11-12.
-The connected GitHub tools do not expose repository creation or full-history push,
-so those approved actions remain technically unavailable here. No hosted workflow
-was run.
+**Status:** owner approved the exact private-hosting proposal on 2026-11-12
+and the hosted lane step-cap amendment plus one hosted run on 2026-12-01 (see the
+amendment section). The private repository exists with Actions disabled. No hosted
+workflow has been run.
 
 ## Exact proposal
 
@@ -15,14 +15,14 @@ was run.
 | Workflow | `.github/workflows/required.yml` |
 | Runner | GitHub-hosted `macos-15` (Apple Silicon arm64) |
 | Workflow triggers | Push to `main`, pull request to `main`, manual `workflow_dispatch` |
-| Job cap | 20 minutes, one job, no matrix or cache |
-| Required lane cap | 4 minutes (240 seconds), exact required command once |
+| Job cap | 25 minutes (amended 2026-12-01 from 20), one job, no matrix or cache |
+| Required lane cap | 10-minute enforced step cap (amended 2026-12-01 from 4); the 150s idle / 240s loaded targets are the reported verdict, not an enforced kill; exact required command once |
 | Tool acquisition | Pinned LLVM 21 bottle (at most 1 GiB download / 4 GiB installed) and pinned Wasmtime 50.0.1 archive (at most 64 MiB download / 128 MiB installed); 4 GiB free-space precheck |
 | Evidence retention | Seven days; required results, logs, environment record and run identity only |
 | Actions | Checkout `3d3c42e5aac5ba805825da76410c181273ba90b1`; upload-artifact `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
 | Current first source commit | Pending commit and clean-tree binding before any upload |
 | Actions setting before upload | Disabled; keep disabled until the separate runtime-window approval |
-| Account plan and spend ceiling | Unknown; max listed compute is $1.24 per completed 20-minute job, but automatic triggers have no monthly cap |
+| Account plan and spend ceiling | Unknown; max listed compute is about $1.55 per completed 25-minute job (amended 2026-12-01; the earlier $1.24 figure is superseded), but automatic triggers have no monthly cap |
 
 The payload is the tracked repository tree and full Git history. Full history is
 needed by `checks/check-rights.sh --history`. The existing rights scan and fixture
@@ -109,12 +109,12 @@ authorized installation.
 ## Cost and repeat behavior
 
 GitHub currently lists standard macOS hosted compute at $0.062 per minute and
-rounds each job up to the next whole minute. A job capped at 20 minutes therefore
-has a maximum listed compute cost of $1.24 per run before any account-included
+rounds each job up to the next whole minute. A job capped at 25 minutes therefore
+has a maximum listed compute cost of about $1.55 per run (amended 2026-12-01; the earlier $1.24 figure for a 20-minute cap is superseded for per-run exposure) before any account-included
 compute usage. The actual account plan, remaining allowance and overage settings
 are not visible here. If the workflow remains enabled, every later push to
 `main`, pull request to `main` and manual dispatch can start another job, each
-with the same 20-minute cap. This workflow does not impose a monthly run-count or
+with the same 25-minute cap. This workflow does not impose a monthly run-count or
 spend cap. The owner must decide whether that recurring behavior is acceptable
 and check the account's billing controls.
 
@@ -136,6 +136,84 @@ replace this macOS runner. Docker can remain an optional way to provision the
 WASI SDK for contributors who already use containers; it adds no capability to
 this required CI job.
 
+## Amendment 2026-12-01: hosted lane step cap
+
+**Why.** The local required lane passed 42/42 rows and controls in 98.17 seconds
+at load 31 on 18 CPUs. A hosted `macos-15` runner has 3 vCPUs and is likely 2-3
+times slower per core, so the earlier 4-minute enforced step cap could cancel the
+single hosted window mid-lane and leave incomplete evidence. This amendment raises
+the enforced cap so one run can finish with complete evidence.
+
+**What changed.** Two timeout lines in `.github/workflows/required.yml` (job 20 to
+25 minutes; the `Run the required lane once` step 4 to 10 minutes), the CI checker
+`checks/ci-workflow.sh` (name-scoped step-timeout pins, controls that refuse the old
+value, 11 minutes and swapped caps, a delta allowlist, and amendment record
+checks), this record, the runtime-window record, and the hosted-run runbook in
+the Phase 4 CI review. The per-run listed compute ceiling becomes about $1.55
+(25 minutes at $0.062 per minute); recurring-trigger exposure is otherwise
+unchanged.
+
+**What did not change.** Permissions, triggers, runner, pinned action SHAs, the
+LLVM (10 minute) and Wasmtime (2 minute) step caps, install steps, evidence
+steps, the 42 required rows, every row timeout and every existing control.
+
+**The 240 seconds is reported, not enforced.** The 150-second idle and 240-second
+loaded targets are unchanged. They are the reported hosted verdict (pass or miss)
+against the measured lane step duration. The 10-minute step cap and 25-minute job
+cap are the only enforced limits; no run is killed for exceeding 240 seconds. A
+complete-but-slow result is a reported miss for the owner to disposition, not a
+pass.
+
+**Repository facts.** The private repository `szTheory/xkq` was created
+2026-12-01 with the locally authenticated `gh`. Actions is disabled (read back) and
+the repository has 0 runs. Nothing has been pushed and no hosted run exists.
+
+**Owner approval (verbatim).** The agent asked the owner to approve the G5
+amendment and one hosted run (raise the hosted step cap from 4 to 10 minutes and
+the job cap from 20 to 25 minutes; 150s/240s targets stay as the reported verdict;
+one `workflow_dispatch` run with Actions enabled only for that run then disabled
+again; cost ceiling about $1.55 per run; the hosted commit differs from the
+locally qualified commit by docs, two workflow timeout lines and the CI checker;
+Actions disabled after the run reaches a terminal state or on anomaly). The
+owner's reply, verbatim:
+
+> yes
+
+This covers both the amendment and the single hosted run.
+
+**Parent binding.** A commit cannot contain its own hash. `source_commit` and
+`source_tree_sha256` in the decision record name the PARENT P of the hosted
+candidate (the commit and clean tree hash immediately before this amendment), not
+the candidate. The hosted candidate H is the commit that contains this record; it
+is bound to the run by `git rev-parse HEAD` at evidence time (the evidence check
+requires the hosted `source_commit` to equal local HEAD and the identity tree to
+equal the current tree hash) and by an ignored
+`build/evidence/phase4-hosted-<candidate-12>/approval.tsv`.
+
+### Local versus hosted delta
+
+- Locally qualified commit LQ: `5278d4bd54dc6c2a3c55052152196b1a9ba59c5a`. Local
+  required lane PASS 42/42 rows and controls in 98.17 seconds, loaded; this is
+  local evidence only.
+- Parent P: `ab01abb18b070cc1725083a7c127df4d24168930`.
+- Command run by the executor at P: `git diff --name-only 5278d4bd54dc HEAD`,
+  output: `.planning/REQUIREMENTS.md`, `.planning/ROADMAP.md`,
+  `.planning/STATE.md`,
+  `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md`,
+  `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-RUNTIME.md`,
+  `.planning/quick/261201-oaa-record-passing-phase-4-required-lane-and/261201-oaa-PLAN.md`,
+  `.planning/quick/261201-oaa-record-passing-phase-4-required-lane-and/261201-oaa-SUMMARY.md`,
+  `.planning/quick/261201-oek-g5-hosted-ci-amendment-raise-lane-step-c/261201-oek-PLAN.md`,
+  `.planning/todos/done/2026-11-11-qualify-required-lane-runtime.md`,
+  `docs/performance.md`. The candidate commit additionally changes
+  `.github/workflows/required.yml`, `checks/ci-workflow.sh`,
+  `docs/decisions/G5-hosting.md`, `docs/decisions/phase4-runtime-windows.md` and
+  the Phase 4 CI review under `.planning/`.
+- In plain words: the hosted run executes tree H (LQ plus docs, workflow timeout
+  and checker changes), NOT the identical tree. The workflow and checker are not
+  executed by the required lane. No claim may say the hosted run tested the
+  locally qualified tree. `--authority-check` enforces this with a path allowlist.
+
 ## Decision record
 
 ```text
@@ -146,19 +224,19 @@ owner_reply_attribution=owner
 owner_reply_scope=exact-private-proposal-and-recurring-trigger-cost-accepted
 decision_date=2026-11-12
 repository=szTheory/xkq
-repository_availability=github-api-404;creation-availability-unconfirmed
+repository_availability=created-2026-12-01-private-actions-disabled
 visibility=private
 default_branch=main
 workflow=.github/workflows/required.yml
-workflow_sha256=d6d3c5c572614aaa33734515588a30386eb593a0d725ef2e7294ee1aa2234609
-source_commit=pending
-source_tree_sha256=pending
+workflow_sha256=6a0c1c26bbf3c510f5b5befde42ae6cad522f5f7d5d4654b70c52f3d778e6834
+source_commit=ab01abb18b070cc1725083a7c127df4d24168930
+source_tree_sha256=d61c53a21916b6fa5aeb4b8a19f54bc1544fedcbc731330ef85860e5f1a88f1a
 checkout_action_sha=3d3c42e5aac5ba805825da76410c181273ba90b1
 upload_action_sha=cf430e030ddbb5b0abf93d22962f4752f3646cd9
 runner_label=macos-15
 runner_arch=ARM64
-max_job_minutes=20
-max_required_step_minutes=4
+max_job_minutes=25
+max_required_step_minutes=10
 max_runs=one
 workflow_triggers=push-main,pull-request-main,workflow_dispatch
 repository_actions=disabled-until-runtime-window
@@ -185,6 +263,16 @@ repository_creation=approved
 source_upload=approved
 hosted_execution=window-gated
 runtime_window=separate-owner-approval-required
+lane_target_seconds=240
+lane_target_enforcement=reported-not-enforced
+amended_max_run_cost_usd=1.55
+local_qualified_commit=5278d4bd54dc6c2a3c55052152196b1a9ba59c5a
+local_qualified_result=lane-pass-42-of-42-98.17s-loaded-local-evidence-only
+hosted_candidate=child-of-source_commit-containing-this-record
+hosted_candidate_binding=ignored-build/evidence/phase4-hosted-<candidate-12>/approval.tsv-and-HEAD-at-evidence-time
+amendment_owner_reply=yes
+amendment_owner_reply_attribution=owner
+amendment_date=2026-12-01
 ```
 
 ## Approved scope and implementation status
