@@ -1,6 +1,6 @@
 # Phase 4 runtime windows
 
-**Status:** approved local windows consumed; hosted window approved 2026-12-01 for exactly one run and not yet consumed
+**Status:** approved local windows consumed; hosted window approved 2026-12-01 for exactly one run and not yet consumed (one earlier dispatch was rejected at parse time and created no run; the replacement candidate is approved)
 **Decision owner:** project owner  
 **Authority boundary:** local required-lane, emulated-throughput and hosted CI runs are independent windows.
 
@@ -106,8 +106,14 @@ run on 2026-12-01; the verbatim reply and the full amendment, including the
 local-versus-hosted delta, are in `docs/decisions/G5-hosting.md`. The hosted
 candidate executes tree H, not the locally qualified tree; the 150/240-second
 targets remain a reported verdict, not an enforced kill. `hosted_consumed` flips
-to `yes` in the post-run record commit and in ignored `consumption.tsv` before
-dispatch.
+to `yes` in the post-run record commit and in the ignored `consumption.tsv` written
+for H2 before dispatch.
+
+A first dispatch on an earlier candidate was rejected by GitHub with HTTP 422
+(workflow parse error) before any run was created; it spent no compute and is
+history only. The owner approved a replacement candidate H2 and the same single
+run; see the correction section in `docs/decisions/G5-hosting.md`. The window is
+still unconsumed.
 
 ```text
 format=phase4-hosted-window-v1
@@ -120,6 +126,9 @@ decision_date=2026-12-01
 trigger=workflow_dispatch-once
 rerun=forbidden
 actions_after_run=disabled-immediately
+correction_owner_reply=yes
+correction_owner_reply_attribution=owner
+correction_date=2026-12-01
 ```
 
 Scope sentence approved with that reply: raise the hosted required-lane step cap

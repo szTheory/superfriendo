@@ -77,6 +77,90 @@ step_timeout_pin() {
   [ "$observed" = "$3" ] || { reason="workflow.step-timeout:$2:$observed"; return 1; }
 }
 
+EXPORT_STEP_NAME='Export runner temp paths for later steps'
+WASMTIME_STEP_NAME='Install the pinned Wasmtime release'
+
+# Print the name of the first step (text after "      - name: "), empty if none.
+first_step_name() {
+  awk '/^      - name: / { sub(/^      - name: /, ""); print; exit }' "$1"
+}
+
+# Print the line number of the first step whose name equals $2 (empty if none).
+step_line() {
+  awk -v step="      - name: $2" '$0 == step { print NR; exit }' "$1"
+}
+
+# GitHub rejects the runner context in job-level fields. Print the line number of the first
+# runner-context expression found before the "steps:" line (empty when none).
+job_header_runner_expression() {
+  awk '
+    /^    steps:$/ { exit }
+    /[$][{][{][^}]*runner[.[]/ { print NR; exit }
+  ' "$1"
+}
+
+# Print the run body of the export step with the ten-space indent removed.
+export_step_body() {
+  awk -v step="      - name: $EXPORT_STEP_NAME" '
+    $0 == step { inside = 1; next }
+    inside && /^      - name:/ { exit }
+    inside && /^        run: [|]$/ { body = 1; next }
+    inside && body { sub(/^          /, ""); print }
+  ' "$1"
+}
+
+# Execute the export step body against a scratch RUNNER_TEMP and GITHUB_ENV and require the
+# exact three expected lines in order.
+export_step_check() {
+  local file=$1 scratch body_file expected_file rc=0
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ci-export.XXXXXX") || { reason="workflow.export-step:scratch"; return 1; }
+  body_file=$scratch/body.sh
+  expected_file=$scratch/expected
+  export_step_body "$file" > "$body_file"
+  if [ ! -s "$body_file" ]; then
+    rm -rf "$scratch"
+    reason="workflow.export-step:no-body"
+    return 1
+  fi
+  {
+    echo "WASMTIME=$scratch/rt/wasmtime/wasmtime"
+    echo "CI_EVIDENCE_DIR=$scratch/rt/ci-required-evidence"
+    echo "CI_ENV_REPORT=$scratch/rt/ci-required-evidence/environment.tsv"
+  } > "$expected_file"
+  : > "$scratch/genv"
+  if ! env -i PATH=/usr/bin:/bin RUNNER_TEMP="$scratch/rt" GITHUB_ENV="$scratch/genv" /bin/bash -c "$(cat "$body_file")" >/dev/null 2>&1; then
+    rc=1
+    reason="workflow.export-step:body-failed"
+  elif ! cmp -s "$scratch/genv" "$expected_file"; then
+    rc=1
+    reason="workflow.export-step:env-mismatch"
+  fi
+  rm -rf "$scratch"
+  return "$rc"
+}
+
+# Parse the workflow the way GitHub does, when actionlint is available. Missing tool is an
+# explicit notice by default and a hard failure under XKQ_REQUIRE_ACTIONLINT=1.
+actionlint_check() {
+  local file=${1:-$WORKFLOW} bin=${2:-actionlint} output status
+  if ! command -v "$bin" >/dev/null 2>&1; then
+    if [ "${XKQ_REQUIRE_ACTIONLINT:-}" = 1 ]; then
+      reason=workflow.actionlint-missing
+      return 1
+    fi
+    echo "ci-workflow: NOTICE actionlint not installed; GitHub-side workflow parse check SKIPPED (set XKQ_REQUIRE_ACTIONLINT=1 to make this a hard failure)" >&2
+    return 0
+  fi
+  output=$("$bin" -no-color "$file" 2>&1)
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    reason=workflow.actionlint-failed
+    printf '%s\n' "$output" >&2
+    return 1
+  fi
+  return 0
+}
+
 # True when a step cap in minutes is at least the reported lane target. The cap is
 # enforced by the runner; the target is a reported verdict, never an enforced kill.
 step_cap_covers_target() {
@@ -86,7 +170,7 @@ step_cap_covers_target() {
 
 workflow_check() {
   local file=${1:-$WORKFLOW} line forbidden job_count permission_count if_count
-  local actual_events expected_events
+  local actual_events expected_events export_line wasmtime_line
   [ -f "$file" ] && [ ! -L "$file" ] || { reason=workflow_missing; return 1; }
   expect_exact "name: $WORKFLOW_TITLE" "$file" 1 || return 1
   expect_exact 'permissions:' "$file" 1 || return 1
@@ -103,6 +187,15 @@ workflow_check() {
   step_timeout_pin "$file" 'Install the pinned LLVM 21 bottle' "$LLVM_STEP_TIMEOUT_MINUTES" || return 1
   step_timeout_pin "$file" 'Install the pinned Wasmtime release' "$WASMTIME_STEP_TIMEOUT_MINUTES" || return 1
   step_timeout_pin "$file" 'Run the required lane once' "$LANE_STEP_TIMEOUT_MINUTES" || return 1
+  line=$(job_header_runner_expression "$file")
+  [ -z "$line" ] || { reason="workflow.job-level-runner-context:$line"; return 1; }
+  line=$(first_step_name "$file")
+  [ "$line" = "$EXPORT_STEP_NAME" ] || { reason="workflow.step-order:$line"; return 1; }
+  export_line=$(step_line "$file" "$EXPORT_STEP_NAME")
+  wasmtime_line=$(step_line "$file" "$WASMTIME_STEP_NAME")
+  { [ -n "$export_line" ] && [ -n "$wasmtime_line" ] && [ "$export_line" -lt "$wasmtime_line" ]; } || { reason="workflow.step-order:export-not-before-wasmtime"; return 1; }
+  expect_contains '>> "$GITHUB_ENV"' "$file" 3 || return 1
+  export_step_check "$file" || return 1
   expect_exact "        run: $REQUIRED_COMMAND" "$file" 1 || return 1
   expect_exact "        uses: actions/checkout@$CHECKOUT_SHA" "$file" 1 || return 1
   expect_exact "        uses: actions/upload-artifact@$UPLOAD_SHA" "$file" 1 || return 1
@@ -226,7 +319,8 @@ authority_check() {
     'source_upload=approved' \
     'hosted_execution=window-gated' \
     'public_visibility=not-authorized' \
-    'project_license=unselected'; do
+    'project_license=unselected' \
+    'prior_candidate_result=dispatch-rejected-http-422-no-run-no-compute'; do
     if ! record_field "$g5" "${actual%%=*}" "${actual#*=}"; then
       reason=authority.g5-scope-mismatch
       return 1
@@ -241,10 +335,14 @@ authority_check() {
   grep -Eq '^amendment_owner_reply=.+$' "$g5" || { reason=authority.amendment-reply-missing; return 1; }
   grep -Eq '^amendment_owner_reply_attribution=owner$' "$g5" || { reason=authority.amendment-attribution-missing; return 1; }
   grep -Eq '^amendment_date=[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$g5" || { reason=authority.amendment-date-missing; return 1; }
+  grep -Eq '^correction_owner_reply=.+$' "$g5" || { reason=authority.correction-reply-missing; return 1; }
+  grep -Eq '^correction_owner_reply_attribution=owner$' "$g5" || { reason=authority.correction-attribution-missing; return 1; }
+  grep -Eq '^correction_date=[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$g5" || { reason=authority.correction-date-missing; return 1; }
   [ -f "$windows" ] && [ ! -L "$windows" ] || { reason=authority.runtime-window-missing; return 1; }
   grep -Eq '^decision=approved$' "$windows" || { reason=authority.runtime-window-not-approved; return 1; }
   grep -Eq '^hosted_runs=1$' "$windows" || { reason=authority.runtime-window-scope; return 1; }
   grep -Eq '^hosted_consumed=no$' "$windows" || { reason=authority.runtime-window-consumed; return 1; }
+  grep -Eq '^correction_owner_reply=.+$' "$windows" || { reason=authority.runtime-window-correction-missing; return 1; }
   reason=""
   return 0
 }
@@ -472,6 +570,7 @@ selftest() {
   temp=$SELFTEST_TMP
   trap 'if [ -n "$SELFTEST_TMP" ]; then rm -rf "$SELFTEST_TMP"; fi' EXIT HUP INT TERM
   workflow_check "$WORKFLOW" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
+  actionlint_check "$WORKFLOW" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
   timeout_allowed 240 "$LANE_TARGET_SECONDS" || { fail timeout-equality; return 1; }
   if timeout_allowed 241 "$LANE_TARGET_SECONDS"; then fail timeout-overrun; return 1; fi
 
@@ -521,6 +620,42 @@ selftest() {
     { print }' "$WORKFLOW" > "$temp/swapped-caps.yml"
   workflow_check "$temp/swapped-caps.yml" >/dev/null 2>&1 && { fail selftest-swapped-caps-passed; return 1; }
   case "$reason" in workflow.step-timeout:*) ;; *) fail selftest-swapped-caps-reason; return 1 ;; esac
+  # Job-level runner context (the defect GitHub rejected with HTTP 422), export-step pins and
+  # the actionlint gate each refuse their own negative control.
+  awk '{ print } /^      PURITY_LLVM: / { print "      WASMTIME: ${{ runner.temp }}/wasmtime/wasmtime" }' "$WORKFLOW" > "$temp/job-runner-context.yml"
+  workflow_check "$temp/job-runner-context.yml" >/dev/null 2>&1 && { fail selftest-job-runner-context-passed; return 1; }
+  case "$reason" in workflow.job-level-runner-context:*) ;; *) fail selftest-job-runner-context-reason; return 1 ;; esac
+  awk '{ print } /^      PURITY_LLVM: / { print "      WASMTIME: ${{runner.temp}}/wasmtime/wasmtime" }' "$WORKFLOW" > "$temp/job-runner-context-nospace.yml"
+  workflow_check "$temp/job-runner-context-nospace.yml" >/dev/null 2>&1 && { fail selftest-job-runner-nospace-passed; return 1; }
+  case "$reason" in workflow.job-level-runner-context:*) ;; *) fail selftest-job-runner-nospace-reason; return 1 ;; esac
+  if command -v actionlint >/dev/null 2>&1; then
+    actionlint_check "$temp/job-runner-context.yml" >/dev/null 2>&1 && { fail selftest-actionlint-defect-passed; return 1; }
+    [ "$reason" = workflow.actionlint-failed ] || { fail selftest-actionlint-defect-reason; return 1; }
+  else
+    echo "ci-workflow: NOTICE actionlint not installed; actionlint negative control SKIPPED" >&2
+  fi
+  awk -v step="      - name: $EXPORT_STEP_NAME" -v validate="      - name: Validate the host toolchain" '
+    $0 == step { grab = 1; buf = $0 "\n"; next }
+    grab && /^      - name:/ { grab = 0 }
+    grab { buf = buf $0 "\n"; next }
+    $0 == validate { printf "%s", buf }
+    { print }' "$WORKFLOW" > "$temp/export-moved.yml"
+  workflow_check "$temp/export-moved.yml" >/dev/null 2>&1 && { fail selftest-export-moved-passed; return 1; }
+  case "$reason" in workflow.step-order:*) ;; *) fail selftest-export-moved-reason; return 1 ;; esac
+  awk -v step="      - name: $EXPORT_STEP_NAME" '
+    $0 == step { skip = 1; next }
+    skip && /^      - name:/ { skip = 0 }
+    skip { next }
+    { print }' "$WORKFLOW" > "$temp/export-deleted.yml"
+  workflow_check "$temp/export-deleted.yml" >/dev/null 2>&1 && { fail selftest-export-deleted-passed; return 1; }
+  case "$reason" in workflow.step-order:*|workflow.export-step:*) ;; *) fail selftest-export-deleted-reason; return 1 ;; esac
+  sed 's#RUNNER_TEMP/wasmtime/wasmtime#RUNNER_TEMP/wasmtime/other#' "$WORKFLOW" > "$temp/export-altered.yml"
+  workflow_check "$temp/export-altered.yml" >/dev/null 2>&1 && { fail selftest-export-altered-passed; return 1; }
+  case "$reason" in workflow.export-step:*) ;; *) fail selftest-export-altered-reason; return 1 ;; esac
+  XKQ_REQUIRE_ACTIONLINT=0 actionlint_check "$WORKFLOW" /nonexistent/actionlint 2>"$temp/actionlint-notice.txt" || { fail selftest-actionlint-missing-default; return 1; }
+  grep -q 'NOTICE actionlint not installed' "$temp/actionlint-notice.txt" || { fail selftest-actionlint-missing-notice; return 1; }
+  XKQ_REQUIRE_ACTIONLINT=1 actionlint_check "$WORKFLOW" /nonexistent/actionlint 2>/dev/null && { fail selftest-actionlint-required-passed; return 1; }
+  [ "$reason" = workflow.actionlint-missing ] || { fail selftest-actionlint-required-reason; return 1; }
   step_cap_covers_target "$LANE_STEP_TIMEOUT_MINUTES" || { fail selftest-step-cap-10; return 1; }
   step_cap_covers_target 4 || { fail selftest-step-cap-4; return 1; }
   if step_cap_covers_target 3; then fail selftest-step-cap-3-passed; return 1; fi
@@ -576,11 +711,16 @@ selftest() {
     echo 'amendment_owner_reply=synthetic selftest fixture only'
     echo 'amendment_owner_reply_attribution=owner'
     echo 'amendment_date=2026-12-01'
+    echo 'correction_owner_reply=synthetic selftest fixture only'
+    echo 'correction_owner_reply_attribution=owner'
+    echo 'correction_date=2026-12-01'
+    echo 'prior_candidate_result=dispatch-rejected-http-422-no-run-no-compute'
   } > "$temp/authority/g5.tsv"
   {
     echo 'decision=approved'
     echo 'hosted_runs=1'
     echo 'hosted_consumed=no'
+    echo 'correction_owner_reply=synthetic selftest fixture only'
   } > "$temp/authority/windows.tsv"
   authority_check "$temp/authority/g5.tsv" "$temp/authority/windows.tsv" || { echo "FAIL-REASON: ci.selftest-authority-positive:$reason" >&2; return 1; }
   sed 's/^max_required_step_minutes=.*/max_required_step_minutes=4/' "$temp/authority/g5.tsv" > "$temp/authority/g5-old-step.tsv"
@@ -589,6 +729,15 @@ selftest() {
   sed 's/^local_qualified_commit=.*/local_qualified_commit=not-a-commit/' "$temp/authority/g5.tsv" > "$temp/authority/g5-bad-lq.tsv"
   if authority_check "$temp/authority/g5-bad-lq.tsv" "$temp/authority/windows.tsv"; then fail selftest-bad-lq-passed; return 1; fi
   [ "$reason" = authority.local-qualified-unbound ] || { fail selftest-bad-lq-reason; return 1; }
+  sed '/^correction_owner_reply=/d' "$temp/authority/g5.tsv" > "$temp/authority/g5-no-correction.tsv"
+  if authority_check "$temp/authority/g5-no-correction.tsv" "$temp/authority/windows.tsv"; then fail selftest-no-correction-passed; return 1; fi
+  [ "$reason" = authority.correction-reply-missing ] || { fail selftest-no-correction-reason; return 1; }
+  sed 's/^prior_candidate_result=.*/prior_candidate_result=ran-successfully/' "$temp/authority/g5.tsv" > "$temp/authority/g5-prior.tsv"
+  if authority_check "$temp/authority/g5-prior.tsv" "$temp/authority/windows.tsv"; then fail selftest-prior-result-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-prior-result-reason; return 1; }
+  sed '/^correction_owner_reply=/d' "$temp/authority/windows.tsv" > "$temp/authority/windows-no-correction.tsv"
+  if authority_check "$temp/authority/g5.tsv" "$temp/authority/windows-no-correction.tsv"; then fail selftest-window-no-correction-passed; return 1; fi
+  [ "$reason" = authority.runtime-window-correction-missing ] || { fail selftest-window-no-correction-reason; return 1; }
   delta_paths_allowed .github/workflows/required.yml checks/ci-workflow.sh docs/decisions/G5-hosting.md docs/decisions/phase4-runtime-windows.md docs/performance.md .planning/STATE.md || { echo "FAIL-REASON: ci.selftest-delta-allowed:$reason" >&2; return 1; }
   for above in src/core.c checks/inventory.tsv scripts/check.sh .github/workflows/other.yml .planning-x/file; do
     if delta_paths_allowed "$above"; then fail selftest-delta-out-of-scope-passed; return 1; fi
