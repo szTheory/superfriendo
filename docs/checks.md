@@ -17,7 +17,7 @@ tool on a required row is exit 2 with a message naming the install command, neve
 scripts/check.sh                       # lane=required
 scripts/check.sh --lane scheduled
 scripts/check.sh --require-clean            # fail with exit 2 on a dirty tree, for CI and milestone evidence
-scripts/check.sh --workers N                # worker count, default 3; 1 is the old serial loop
+scripts/check.sh --workers N                # worker count, default 4; 1 is the old serial loop
 scripts/check.sh --dag PATH                 # dependency and weight table, default checks/dag.tsv
 scripts/check.sh --inventory PATH --checks-dir DIR --out DIR   # test seam, see below
 ```
@@ -143,16 +143,18 @@ contract and do not qualify an audio waveform.
 
 ## DAG scheduler
 
-With more than one worker (the default is three) the runner starts a row of the lane only when a worker
+With more than one worker (the default is four) the runner starts a row of the lane only when a worker
 slot is free, every dependency declared for it in `checks/dag.tsv` has a recorded PASS (the row and its
-control passed), and the running weight stays within the global cap of 4 build jobs. Rows are scanned in
+control passed), and the running weight stays within the global cap of 8 build jobs (owner-approved 2026-12-01,
+`docs/decisions/phase4-build-cap-2026-12-01.md`). Rows are scanned in
 inventory order, so the result is deterministic list scheduling.
 
 `checks/dag.tsv` has the columns `id`, `weight`, `depends_on`, `evidence`, one row per runnable-lane
 inventory row. `weight` (1 to 4) is the row's real build parallelism: `core-mutants`, `core-purity-mutations`
 and `build-relocate` are 4 (owner-set); `core-tests`, `audio-observer`, `s0-replay` and `runner-output` are 4
 because they hard-set or can fall back to a build at level 4; `identity-determinism` is 2 (two nested
-one-job runs); every other required row is 1. A weight-4 row runs alone. Scheduled and measured rows are
+one-job runs); every other required row is 1. Weights keep meaning real build parallelism and are unchanged; at cap 8 a weight-4 row no longer runs
+alone: two weight-4 rows may overlap, three never. Scheduled and measured rows are
 weight 4 because their write sets were not audited. The scheduler exports `CMAKE_BUILD_PARALLEL_LEVEL=<weight>`
 into each row when more than one worker is used, so a row that takes the native default honours its weight.
 `depends_on` is `-`, a comma-separated id list, or `*` (every other row of the lane except later wildcard
@@ -176,7 +178,7 @@ wipes the out directory and exits 3 with `DAG ...` lines on a bad table.
 
 Scheduler controls. `scripts/tests/dag-scheduler.sh` (cycle, missing and bad declarations, blocked
 dependents, ordered output, producer record visible before the dependent starts, worker and weight caps,
-nested-caller fallback, weight export, timeouts under three workers, kill-all cancel on TERM and INT, usage
+nested-caller fallback, weight export, worker and weight caps at cap 8, the default of four workers, timeouts under three workers, kill-all cancel on TERM and INT, usage
 errors, a `--control` that must fail, and the opt-in `real-rows` scratch comparison) and
 `scripts/tests/serial-golden.sh` (the `--workers 1` byte-identity capture and compare) are run-on-demand
 scripts that are deliberately NOT inventory rows: run them before changing `scripts/check.sh`,
@@ -184,11 +186,17 @@ scripts that are deliberately NOT inventory rows: run them before changing `scri
 scheduler is only the dag assertions of `inventory-lint` and the serial-runner `checker-selftest`.
 `real-rows` runs 27 real rows through a scratch inventory, labelled NON-QUALIFYING, and is not lane evidence.
 
-Simulated lane time (scripts/tests/dag-sim.py over the logged row durations, checks/dag.tsv weights and
-edges): 396 s serial, 284 s at 2 workers, 245 s at 3 workers, 238 s at 4 workers. These are simulations,
-not measurements. They are above the owner-quoted 207-222 s (which weighted only four rows) and above the
-240 s loaded target at 3 workers, and the 150 s idle target is missed at every worker count; the ceiling the
-owner set is the cap of 4 build jobs, not the estimate. No target or timeout was changed.
+Simulated lane time at cap 8 (SIMULATION, not a measurement; scripts/tests/dag-sim.py over the logged row
+durations of build/evidence/phase4-runtime-9038d34eca83/required.log, checks/dag.tsv weights and edges, `--cap 8`):
+396 s serial, 200 s at 2 workers, 173 s at 3 workers, 158 s at 4 workers, 149 s at 6 workers. The earlier
+cap-4 simulation (superseded) gave 396 / 284 / 245 / 238 s at 1 / 2 / 3 / 4 workers. The 150 s idle target is
+still expected to be missed at the default of four workers (158 s simulated); the 240 s loaded target is the
+bar. No target, row timeout, row, control or mutant was changed. See
+`docs/decisions/phase4-build-cap-2026-12-01.md`.
+Measured, NON-QUALIFYING scratch comparison of 27 rows, not lane evidence, not comparable to the 42-row lane
+(`dag-scheduler.sh real-rows`, host load average about 32 on 18 CPUs, results identical to `--workers 1`): 161 s at
+`--workers 1`, 63 s at `--workers 4` (cap 8). A first attempt failed `s0.identity source tree changed during the
+current run` because docs were edited during the run; it was re-run once untouched and passed.
 
 ## Exit codes
 
@@ -761,7 +769,7 @@ parser pipelines. Worker-failure, cancellation, record, hash-contract, and build
 ### Lane duration log
 
 Note (2026-12-01): `scripts/lane-budget.sh`, `checks/measure-tracer.sh` and `scripts/phase4-runtime.sh` time the
-canonical command, which now defaults to three workers with the DAG scheduler, so figures taken before and after
+canonical command, which now defaults to four workers with the DAG scheduler, so figures taken before and after
 that change are not comparable. No lane run was made on the new scheduler; the simulated figures above are not
 measurements.
 
