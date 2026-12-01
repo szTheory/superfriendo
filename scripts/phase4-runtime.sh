@@ -250,7 +250,7 @@ host_binding_ok() {
   [ "$(value_of "$APPROVAL" cmake_version)" = "$(value_of "$IDENTITY" cmake_version)" ] &&
   [ "$(value_of "$APPROVAL" target)" = "$(value_of "$IDENTITY" target)" ] &&
   [ "$(value_of "$APPROVAL" flags_sha256)" = "$(value_of "$IDENTITY" flags_sha256)" ] &&
-  [ "$(value_of "$APPROVAL" max_build_jobs)" = 4 ] &&
+  [ "$(value_of "$APPROVAL" max_build_jobs)" = 8 ] &&
   [ "$(value_of "$APPROVAL" idle_limit_seconds)" = 150 ] &&
   [ "$(value_of "$APPROVAL" loaded_limit_seconds)" = 240 ] &&
   [ "$(value_of "$APPROVAL" profile)" = s0-ntsc-lorom ] &&
@@ -644,7 +644,7 @@ plan_check() {
   [ "$perf_row" = 'measured:L0:/bin/bash checks/perf-throughput.sh --run-approved:180:no-control: candidate-bound measurement only; the exact owner-approved three-sample window is required:-' ] || {
     echo 'FAIL-REASON: runtime.throughput-row-changed'; return 1;
   }
-  echo 'runtime-plan-check: 319.13s remains over 240s; limits 150/240, 4 jobs, 14 mutants plus none retained'
+  echo 'runtime-plan-check: 319.13s remains over 240s; limits 150/240, 8 jobs, 14 mutants plus none retained'
 }
 
 print_plan() {
@@ -722,7 +722,7 @@ print_plan() {
   echo 'hosted_runs=0 (separate exact approval required; G5 Actions disabled)'
   echo 'idle_target_seconds=150'
   echo 'loaded_target_seconds=240'
-  echo 'maximum_build_jobs=4'
+  echo 'maximum_build_jobs=8'
   echo 'run_failure_policy=consume-before-run; stop-on-first-failure; no-retry'
   echo "host_os=$(host_os)"
   echo "host_arch=$(host_arch)"

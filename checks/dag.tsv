@@ -2,9 +2,10 @@
 # Columns are TAB separated: id, weight, depends_on, evidence. One row per runnable-lane inventory row, in inventory order.
 # Read only when the runner uses more than one worker (--workers N, N>1); `--workers 1` never reads this file.
 # checks/inventory-lint.sh enforces it for every inventory change: a new runnable row needs a row here and an id in checks/inventory.ids.
-# weight: the row's REAL build parallelism (cap 4 build jobs in flight at once; a weight-4 row runs alone). The runner exports
+# weight: the row's REAL build parallelism (cap 8 build jobs in flight at once; two weight-4 rows may overlap, never three; a weight-4 row no longer runs alone). The runner exports
 #   CMAKE_BUILD_PARALLEL_LEVEL=<weight> into the row when more than one worker is used. Rows that hard-set level 4 themselves are weight 4.
-#   Non-required lanes (scheduled, measured) are weight 4 (exclusive): their write sets were not audited and the measured rows are timing-sensitive.
+#   Non-required lanes (scheduled, measured) are weight 4 with write sets not audited and measured rows timing-sensitive. Each check.sh invocation runs one lane only (rows of other lanes are skipped), so
+#   unaudited scheduled/measured rows are never mixed into the required lane and the two-weight-4 overlap affects the required lane's audited weight-4 rows only.
 # depends_on: '-', a comma-separated id list, or '*' (every other row of the lane except wildcard rows that come later in inventory order).
 #   A dependent starts only after each producer has a recorded PASS (control included); a failed or blocked producer makes the dependent
 #   `FAIL <id> 0s E_BLOCKED:<producer-id>` (a counted failure). 'unverified' in the evidence means kept as present, as in scripts/tests/dag-sim.edges.tsv.

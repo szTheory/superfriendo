@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # PROTOTYPE - design simulation only; not wired into scripts/check.sh; canonical behaviour change requires owner approval of Q1.
 # Simulates list scheduling of the required-lane rows from logged durations. Python 3 stdlib only; run with `python3 -I`.
-# Usage: dag-sim.py --workers N --log PATH --edges PATH [--cap 4] [--inventory checks/inventory.tsv] [--out DIR] [--weights TSV]
+# Usage: dag-sim.py --workers N --log PATH --edges PATH [--cap 8] [--inventory checks/inventory.tsv] [--out DIR] [--weights TSV]
 #        --weights TSV: a TSV whose first two columns are id and weight (checks/dag.tsv works as is); overrides the built-in WEIGHTS.
 #        dag-sim.py --selftest
 import sys, re, os, argparse
@@ -154,6 +154,12 @@ def selftest():
     assert e == 8, e
     e = simulate(order, dur, deps, 2, 6, {"x": 3, "y": 3})[0]
     assert e == 4, e
+    # cap 8: two weight-4 rows overlap (wall equals one duration); three with 3 workers take two durations
+    order = ["u", "v", "w"]
+    dur = {"u": 4, "v": 4, "w": 4}
+    deps = {"u": set(), "v": set(), "w": set()}
+    assert simulate(["u", "v"], dur, deps, 2, 8, {"u": 4, "v": 4})[0] == 4
+    assert simulate(order, dur, deps, 3, 8, {"u": 4, "v": 4, "w": 4})[0] == 8
     # wildcard rows wait for everything
     order = ["p", "q", "z"]
     dur = {"p": 3, "q": 2, "z": 1}
@@ -168,7 +174,7 @@ def main():
     ap.add_argument("--workers", type=int)
     ap.add_argument("--log")
     ap.add_argument("--edges")
-    ap.add_argument("--cap", type=int, default=4)
+    ap.add_argument("--cap", type=int, default=8)
     ap.add_argument("--inventory", default="checks/inventory.tsv")
     ap.add_argument("--out")
     ap.add_argument("--weights")
