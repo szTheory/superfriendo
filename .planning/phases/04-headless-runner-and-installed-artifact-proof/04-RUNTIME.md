@@ -282,3 +282,28 @@ unchanged, and the profile is still unqualified. This narrows the targeted
 hash control but does not establish aggregate runtime savings; decide whether
 another exact proposal is worthwhile only after reviewing the updated clean
 candidate.
+
+## RUN-05 WASI replay re-run (2026-12-01)
+
+The native/WASI replay re-run authorised by Q4 of `docs/decisions/phase4-owner-batch-2026-12-01.md` passed on
+2026-12-01. Its evidence file is `build/evidence/phase04-wasi-replay/run.2w6ORD/evidence/evidence.tsv`, retained
+outside `build/check` so a lane wipe cannot remove it.
+
+- Source: `source_commit` dfbb9e5667cd81576626d6b59c69542022825261, `source_tree_sha256`
+  f3ca831bdb1392aef64b6511ce4c27e009003660dcde44504bd9654f0c29021e (both from that file).
+- Toolchains: native AppleClang 21.0.0.21000101; WASI Clang 20.1.8 from the pinned local SDK; wasmtime 50.0.1;
+  fuel 1000000000, 30s guest timeout, 64 MiB memory cap; profile `s0-ntsc-lorom`, seed `0123456789abcdef`.
+- Both runs exited 0 (`native_exit_status=0`, `wasi_exit_status=0`). The four native/WASI digest pairs
+  (`progress.tsv`, `video.raw`, `audio.s16le`, `streams.tsv`) are equal. Replay digests:
+  `replay_digest.progress=ca144a13780d1cbb6012564684b641d4877a739735bc7d3710783867999b9bd1`,
+  `replay_digest.video=53d6b099bf85d13db55314b7f762a1d2b0bb5c4ba83b303c3e2856cc907466b8`,
+  `replay_digest.audio=6bbfbc0ab7d60c58c46159b42e79d7bae8440696b03d81358621dd6e22cd1ca7`.
+- Result: RUN-05 = verified, `determinism_control_only`. This is a determinism control for one recording; it is
+  not a full-lane, throughput, hosted, browser or hardware claim.
+- An earlier attempt failed precondition validation: Finder `.DS_Store` files inside the git-ignored
+  `.tools/wasi-sdk-27.0` tree broke the pinned manifest check. As stated by the owner request, they were deleted
+  and the four SDK directories were made read-only so Finder cannot recreate them. This task did not re-run the
+  replay or alter the SDK tree.
+- This supersedes the earlier note that the retained evidence file was missing and no replay re-run was
+  authorised, for RUN-05 only. Q4 authorised the RUN-05 re-run only; it granted no required-lane, throughput or
+  hosted window.

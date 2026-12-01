@@ -64,7 +64,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 - [x] **RUN-02**: A deterministic input recording stores explicit timing as timestamped events from a fresh isolated state, and the profile expands it to per-frame input where the profile requires
 - [x] **RUN-03**: Replay checks assert semantic guest behavior (register/memory result, diagnostic report or game state) alongside frame and audio digests; digests alone are labelled repeatability observations
 - [ ] **RUN-04**: Audio checks assert sample counts and signal properties sufficient to catch silent, missing, truncated or stuck audio
-- [ ] **RUN-05**: Native and a second build target (for example wasm32-wasip1) replay the same recording to identical digests as a determinism control, without any browser claim `[GATE: browser-claim for any browser claim]`
+- [x] **RUN-05**: Native and a second build target (for example wasm32-wasip1) replay the same recording to identical digests as a determinism control, without any browser claim `[GATE: browser-claim for any browser claim]`
 
 ### Packaging and Consumer
 
@@ -182,7 +182,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | RUN-02 | Phase 1 | Complete |
 | RUN-03 | Phase 4 | Complete |
 | RUN-04 | Phase 4 | Pending |
-| RUN-05 | Phase 4 | Pending |
+| RUN-05 | Phase 4 | Complete |
 | PKG-01 | Phase 4 | Complete |
 | PKG-02 | Phase 4 | Complete |
 | PKG-03 | Phase 4 | Complete |
