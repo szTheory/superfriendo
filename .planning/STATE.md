@@ -5,10 +5,10 @@ current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 10
 status: blocked
 stopped_at: Session resumed, proceeding to resume
-last_updated: "2026-12-01T21:31:47.223Z"
+last_updated: "2026-12-01T21:53:17.499Z"
 last_activity: 2026-12-01
 last_activity_desc: "Completed quick task 261201-l8w: Phase 4 unblock step 1 (cleanups, preflights, DAG scheduler simulator; no lane run)"
-state_head: 22b3b00edeeb368c62be23b70291336a8e71302a
+state_head: 4e994a028f1b74d7f557dd7f52e822ed3b7da2f8
 progress:
   total_phases: 7
   completed_phases: 3
@@ -32,7 +32,7 @@ Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 10
 Total Plans in Phase: 10
 Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked at hosted-repository and runtime authority boundaries
-Last activity: 2026-12-01 - Completed quick task 261201-lqr: DAG row scheduler (default 3 workers), RUN-05 re-run passed; no lane run
+Last activity: 2026-12-01 - Completed quick task 261201-n5y: build-job cap 8, default 4 workers; no lane run yet
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
@@ -196,6 +196,7 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 - Owner batch approval 2026-12-01 (Q1 scheduler, Q3 gh route, Q4 RUN-05 re-run, Q5 read-only Phase 5 prep): docs/decisions/phase4-owner-batch-2026-12-01.md. Local lane, throughput, hosted windows and G5 amendments still need a one-line yes on the frozen candidate.
 - RUN-05 WASI replay re-run passed on 2026-12-01 under the Q4 grant (re-run only; no lane, throughput or hosted window): evidence `build/evidence/phase04-wasi-replay/run.2w6ORD/evidence/evidence.tsv` (retained outside build/check), equal native and WASI digests for the same recording, both exit 0, RUN-05=verified determinism_control_only, no browser or hardware claim. An earlier attempt failed on Finder `.DS_Store` files in `.tools/wasi-sdk-27.0`; they were removed and the four SDK dirs made read-only. Recorded in 04-RUNTIME.md; this supersedes "No replay rerun is authorized" for RUN-05 only.
 - Q1 DAG row scheduler is implemented (quick 261201-lqr) but unmeasured: `scripts/check.sh --workers N` (default 3), `checks/dag.tsv`, cap 4 build jobs, `E_BLOCKED:<producer>` dependents; `--workers 1` is byte-identical to the old serial runner on the golden scenarios. Simulated lane time only (not a measurement): 396s serial, 284s at 2 workers, 245s at 3, 238s at 4. The 150s idle target is missed and the 240s loaded target is NOT met at 3 workers in simulation. No lane window was consumed and no target or timeout changed.
+- Build-job cap 4 to 8 and default workers 3 to 4 owner-approved 2026-12-01 (quick 261201-n5y): docs/decisions/phase4-build-cap-2026-12-01.md. Simulated lane time (SIMULATION, not a measurement) at cap 8: 396s serial, 200s at 2, 173s at 3, 158s at 4, 149s at 6 workers; 150s idle target still expected missed, 240s loaded is the bar. Measured NON-QUALIFYING scratch comparison of 27 rows (not lane evidence): 161s at --workers 1, 63s at --workers 4. No window consumed or granted, no target or timeout changed; local lane, throughput and hosted windows still need their own one-line yes on the re-frozen candidate; older approval records with max_build_jobs=4 no longer match.
 
 
 ### Quick Tasks Completed
@@ -204,6 +205,7 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 |---|-------------|------|--------|-----------|
 | 261201-l8w | Phase 4 unblock step 1: autonomous cleanups, preflights, DAG scheduler prototype | 2026-12-01 | 513b42c | [261201-l8w-phase-4-unblock-step-1-autonomous-cleanu](./quick/261201-l8w-phase-4-unblock-step-1-autonomous-cleanu/) |
 | 261201-lqr | Phase 4 DAG row scheduler for scripts/check.sh (owner-approved Q1) plus RUN-05 bookkeeping | 2026-12-01 | 22b3b00 | [261201-lqr-phase-4-dag-row-scheduler-for-scripts-ch](./quick/261201-lqr-phase-4-dag-row-scheduler-for-scripts-ch/) |
+| 261201-n5y | Raise Phase 4 build-job cap 4 to 8 and default workers 3 to 4 (owner-approved) | 2026-12-01 | 4e994a0 | [261201-n5y-raise-phase-4-build-job-cap-4-to-8-and-d](./quick/261201-n5y-raise-phase-4-build-job-cap-4-to-8-and-d/) |
 
 ## Deferred Items
 
