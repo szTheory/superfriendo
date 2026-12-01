@@ -192,6 +192,7 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 - The 04-06 bounded native/WASI proof historically passed on the same generated S0 workload. Its retained `evidence.tsv` was removed when the canonical output directory was cleaned; only partial input copies remain under `build/evidence/phase04-wasi-replay/run.cZ8Va0/`. No replay rerun is authorized. The recorded result proves one determinism-control case only, not hardware accuracy, performance, the full lane, hosted CI, browser support or release readiness.
 - Plan 04-09 used the one exact approved required-lane window and all three approved throughput samples. The lane failed after 555.93 seconds (26/42 rows; 240-second target exceeded), throughput passed, and neither window may be retried. The runtime todo remains pending.
 - The active relocated-build helper now rejects non-C implementations before build/tool setup. C17 with CMake is the only implementation path; old Cargo/Rust tracer artifacts remain historical evidence and are not used by the emulator build.
+- Owner batch approval 2026-12-01 (Q1 scheduler, Q3 gh route, Q4 RUN-05 re-run, Q5 read-only Phase 5 prep): docs/decisions/phase4-owner-batch-2026-12-01.md. Local lane, throughput, hosted windows and G5 amendments still need a one-line yes on the frozen candidate.
 
 
 ### Quick Tasks Completed
