@@ -4,9 +4,9 @@
 # control, writes records itself (the parent is the only writer of results.tsv), reconciles
 # inventory against records, and never skips quietly. `--workers 1` is the serial loop: file
 # order, one row at a time (pinned byte-for-byte by scripts/tests/serial-golden.sh).
-# Options: --workers N (default 3; 1 is the old serial loop) and --dag PATH (default checks/dag.tsv). With more
+# Options: --workers N (default 4; 1 is the old serial loop) and --dag PATH (default checks/dag.tsv). With more
 # than one worker a row starts only after every declared dependency has a recorded PASS and the running
-# weight stays within the global cap of 4 build jobs; a dependent of a failed or blocked row is a counted
+# weight stays within the global cap of 8 build jobs; a dependent of a failed or blocked row is a counted
 # failure `FAIL ID 0s E_BLOCKED:PRODUCER`. `--workers 1` reads no dag file and blocks nothing.
 # Exit: 0 pass, 1 check/control failed, 2 environment, 3 inventory/reconciliation or dag table,
 # 130/143/129 cancelled. Details: docs/checks.md. No network, no installs, no language tools.
@@ -18,10 +18,10 @@ cd "$ROOT" || exit 2
 . "$ROOT/scripts/lib/run-row.sh"
 
 LANE=required INV=checks/inventory.tsv CHECKS_DIR=checks OUT=build/check REQUIRE_CLEAN=0
-WORKERS=3 WORKERS_SET=0 DAGF=checks/dag.tsv DAG_SET=0 CAP=4
+WORKERS=4 WORKERS_SET=0 DAGF=checks/dag.tsv DAG_SET=0 CAP=8
 usage() {
   echo "usage: scripts/check.sh [--lane NAME] [--inventory PATH] [--checks-dir DIR] [--out DIR] [--require-clean] [--workers N] [--dag PATH]" >&2
-  echo "lanes: required scheduled measured owner-local tracer-rust (default required); --workers default 3, 1 = serial." >&2
+  echo "lanes: required scheduled measured owner-local tracer-rust (default required); --workers default 4, 1 = serial." >&2
   echo "relative paths are relative to the repository root; see docs/checks.md" >&2
   exit 2
 }
