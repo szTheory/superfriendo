@@ -307,3 +307,13 @@ outside `build/check` so a lane wipe cannot remove it.
 - This supersedes the earlier note that the retained evidence file was missing and no replay re-run was
   authorised, for RUN-05 only. Q4 authorised the RUN-05 re-run only; it granted no required-lane, throughput or
   hosted window.
+
+## Consumed required-lane window at c7e1097b78e0 (2026-12-01)
+
+- The one owner-approved required-lane window ("yes i approve", 2026-12-01) ran at candidate c7e1097b78e0: run `20261201T221355Z-22343`, tree `8ff458d74b6b6c0e`, approval_sha256 `392f4b2c9d682ad816fe4c216e83147f110b736fe7efc12c814320ac3d87727f`.
+- Wall 83.19 s at load average 42.85 on 18 CPUs (loaded mode, ceiling 240, budget verdict ok). 42/42 required rows PASS, 42 controls PASS, identity_exit=0.
+- Final verdict FAIL, exit 3 (consumption row `required 1/1 exit=3,budget_exit=1,identity_exit=0`), solely from `RECONCILE E_ORPHAN` for ci-workflow.sh, installed-runner.sh and package-manifest.sh: scripts no inventory row referenced.
+- The same three orphans were already present in the earlier 9038d34 lane log, so this was a latent inventory defect, not a row or scheduler fault, and the required lane could never have ended PASS before this fix.
+- The window is consumed (consumption.tsv) and must not be retried or reused. Post-run cleanup printed two harmless `rm: Directory not empty` warnings for the snapshot under `.runtime-lock`.
+- Fix (quick 261201-nzm): three scheduled rows (package-manifest, installed-runner, ci-workflow) added; the required lane is still exactly 42 rows and no timeout or target changed. `scripts/tests/lane-accounting.sh` was added as a no-execution preflight. The tracked change moves the candidate, so a new candidate must be frozen.
+- Not a qualification: a passing required lane is still required; the 150/240-second targets and all timeouts are unchanged; the 83.19 s figure measures one failed-verdict run under load, not qualification. No throughput or hosted run occurred, and any new window needs its own one-line yes on the re-frozen candidate.
