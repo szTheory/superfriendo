@@ -184,6 +184,123 @@ case_default_and_serial() {
   pass default-and-serial
 }
 
+pid_gone() {  # PID [SECONDS] : wait up to N seconds for a process to leave; 0 when gone
+  local pid=$1 n=$(( ${2:-3} * 10 ))
+  [ -n "$pid" ] || return 1
+  while kill -0 "$pid" 2>/dev/null && [ "$n" -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
+  ! kill -0 "$pid" 2>/dev/null
+}
+case_timeout_workers3() {
+  local t0 pid
+  begin timeout3
+  row a '( trap "" TERM; exec sleep 30 ) & echo $! > "'"$D"'/pid.a"; sleep 30' 1
+  row b 'sleep 3; exit 0' 20
+  row c 'exit 0'
+  dag a 1 -; dag b 1 -; dag c 1 -
+  t0=$SECONDS
+  run --workers 3 --dag "$D/dag.tsv"
+  [ "$RC_LAST" = 1 ] || { fail timeout3 "exit $RC_LAST: $STDOUT"; return; }
+  [ $((SECONDS - t0)) -lt 15 ] || { fail timeout3 "run took $((SECONDS - t0))s: the timeout did not end row a"; return; }
+  has "$STDOUT" '^FAIL a [0-9]+s E_TIMEOUT$' || { fail timeout3 "a is not E_TIMEOUT: $STDOUT"; return; }
+  has "$STDOUT" '^PASS b [0-9]+s$' && has "$STDOUT" '^PASS c [0-9]+s$' || { fail timeout3 "b or c did not pass under a's timeout: $STDOUT"; return; }
+  pid=$(cat "$D/pid.a" 2>/dev/null)
+  pid_gone "$pid" 3 || { kill -KILL "$pid" 2>/dev/null; fail timeout3 "a's TERM-ignoring descendant $pid survived"; return; }
+  pass timeout3
+}
+cancel_case() {  # NAME SIGNAL EXITCODE
+  local name=$1 sig=$2 want=$3 pid i n late=0 f
+  begin "$name"
+  for n in r1 r2 r3; do
+    row $n '( trap "" TERM; exec sleep 60 ) & echo $! > "'"$D"'/pid.'$n'.d"; echo $$ > "'"$D"'/pid.'$n'.r"; sleep 60' 120
+    dag $n 1 -
+  done
+  row r4 'exit 0'; dag r4 1 r1
+  { set -m; /bin/bash "$RUNNER" --workers 3 --dag "$D/dag.tsv" --inventory "$D/inv.tsv" --checks-dir "$D/checks" --out "$D/out" --lane required > "$D/stdout" 2> "$D/stderr" &
+    pid=$!; set +m; } 2>/dev/null
+  i=0; while [ "$(grep -c '^S ' "$EV")" -lt 3 ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  [ "$(grep -c '^S ' "$EV")" = 3 ] || { kill -KILL "$pid" 2>/dev/null; fail "$name" "the three rows did not all start"; return; }
+  sleep 0.3
+  kill -"$sig" "$pid" 2>/dev/null
+  i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then late=1; kill -KILL "$pid" 2>/dev/null; fi
+  { wait "$pid"; } 2>/dev/null
+  RC_LAST=$?
+  STDOUT=$(cat "$D/stdout")
+  [ "$late" = 0 ] || { fail "$name" "the runner did not stop within 5s"; return; }
+  [ "$RC_LAST" = "$want" ] || { fail "$name" "exit $RC_LAST, wanted $want"; return; }
+  for n in r1 r2 r3; do
+    has "$STDOUT" "^FAIL $n [0-9]+s E_CANCELLED\$" || { fail "$name" "no E_CANCELLED console line for $n: $STDOUT"; return; }
+    [ "$(results | awk -F'\t' -v id=$n -v want=$want '$2 == id && $3 == "FAIL" && $4 == want && $5 == "E_CANCELLED" && $8 == "-" { c++ } END { print c + 0 }')" = 1 ] ||
+      { fail "$name" "no E_CANCELLED record for $n: $(results)"; return; }
+  done
+  has "$STDOUT" '^FAIL r4 ' && { fail "$name" "never-started r4 printed a line"; return; }
+  [ "$(results | awk -F'\t' '$2 == "r4" { c++ } END { print c + 0 }')" = 0 ] || { fail "$name" "never-started r4 has a record"; return; }
+  has "$STDOUT" '^INCOMPLETE run=' || { fail "$name" "no INCOMPLETE line"; return; }
+  for f in "$D"/pid.*; do
+    pid=$(cat "$f")
+    pid_gone "$pid" 5 || { kill -KILL "$pid" 2>/dev/null; fail "$name" "process $pid from ${f##*/} survived the cancel"; return; }
+  done
+  pass "$name"
+}
+case_cancel_term() { cancel_case cancel-term TERM 143; }
+case_cancel_int() { cancel_case cancel-int INT 130; }
+case_workers_arg() {
+  local a
+  begin workers-arg; row a 'exit 0'
+  for a in 0 abc ""; do
+    if [ -n "$a" ]; then run --workers "$a"; else /bin/bash "$RUNNER" --inventory "$D/inv.tsv" --checks-dir "$D/checks" --out "$D/out" --workers > "$D/stdout" 2> "$D/stderr"; RC_LAST=$?; STDERR=$(cat "$D/stderr"); fi
+    [ "$RC_LAST" = 2 ] && has "$STDERR" '^usage: scripts/check.sh' || { fail workers-arg "--workers '$a': rc=$RC_LAST err=$STDERR"; return; }
+  done
+  pass workers-arg
+}
+case_real_rows() {  # opt-in: real rows through a scratch inventory at --workers 1 then 3; NON-QUALIFYING
+  local SET W INV2 DAG2 CD WALL1 WALL3 id s r1 r3 p run st
+  SET=" gen-l0-repro s0-source s0-profile build-relocate core-tests core-mutants power-on-golden cpu-mini-vectors cpu-vectors-controls cpu-vectors-sample seed-sweep scheduler-adr sha256-vectors l0-replay l0-controls seed-determinism consumer-ctest check-names poison-differential refusal-twin alloc-injection s0-replay runner-output audio-observer checker-selftest claim-check identity-validate "
+  W="$ROOT/build/evidence/261201-lqr/real-rows-nonqualifying"
+  INV2="$W/inv.tsv" DAG2="$W/dag.tsv" CD="$W/checks"
+  case "$INV2" in */checks/inventory.tsv) fail real-rows "refusing the real inventory"; return ;; esac
+  rm -rf "$W"; mkdir -p "$CD" || return
+  awk -F'\t' -v set="$SET" '/^# s0-replay/ { print; next } /^#/ { next } NF == 0 { next } $1 == "id" && $2 == "lane" { print; next }
+    index(set, " " $1 " ") { print }' checks/inventory.tsv > "$INV2"
+  awk -F'\t' -v set="$SET" '/^#/ { print; next } $1 == "id" { print; next } index(set, " " $1 " ") { print }' checks/dag.tsv > "$DAG2"
+  # closed set: every dependency of a kept row is kept
+  awk -F'\t' -v set="$SET" '!/^#/ && $1 != "id" && $3 != "*" && $3 != "-" { n = split($3, d, ","); for (i = 1; i <= n; i++) if (!index(set, " " d[i] " ")) { print $1 " depends on " d[i]; bad = 1 } } END { exit bad }' "$DAG2" ||
+    { fail real-rows "the scratch set is not closed under the dag"; return; }
+  grep -o 'checks/[a-z0-9-]*\.sh' "$INV2" | sort -u | while read -r s; do ln -s "$ROOT/$s" "$CD/${s##*/}"; done
+  : > "$W/NON-QUALIFYING.txt"
+  printf 'NON-QUALIFYING: scratch inventory (27 real rows), dirty tree allowed, not lane evidence, no window consumed.\nGenerated by scripts/tests/dag-scheduler.sh real-rows.\n' > "$W/NON-QUALIFYING.txt"
+  for s in 1 3; do
+    st=$SECONDS
+    /bin/bash "$RUNNER" --workers $s --inventory "$INV2" --dag "$DAG2" --checks-dir "$CD" --out "$W/w$s" --lane required > "$W/w$s.console" 2>&1
+    eval "RC$s=$?"
+    eval "WALL$s=$((SECONDS - st))"
+    echo "real-rows: --workers $s finished in $((SECONDS - st))s (NON-QUALIFYING)"
+  done
+  [ "$RC1" = 0 ] || { fail real-rows "--workers 1 exit $RC1 (a row or subset problem, not the scheduler): $(grep -E '^(FAIL|RECONCILE)' "$W/w1.console" | head -5)"; return; }
+  [ "$RC3" = 0 ] || { fail real-rows "--workers 3 exit $RC3 (while --workers 1 passed: a missing edge or shared write): $(grep -E '^(FAIL|RECONCILE)' "$W/w3.console" | head -8)"; return; }
+  grep -q '^RECONCILE ' "$W/w1.console" "$W/w3.console" && { fail real-rows "RECONCILE line present"; return; }
+  grep -q 'E_BLOCKED' "$W/w3.console" && { fail real-rows "E_BLOCKED in the workers-3 run"; return; }
+  r1=$(awk -F'\t' '!/^RUN-COMPLETE/ { print $2, $3, $4, $5, $8 }' "$W"/w1/[0-9]*T*Z-*/results.tsv)
+  r3=$(awk -F'\t' '!/^RUN-COMPLETE/ { print $2, $3, $4, $5, $8 }' "$W"/w3/[0-9]*T*Z-*/results.tsv)
+  [ "$r1" = "$r3" ] || { fail real-rows "results differ between --workers 1 and 3: $(diff <(echo "$r1") <(echo "$r3") | head -6)"; return; }
+  [ "$(printf '%s\n' "$r3" | awk '{ printf "%s ", $1 }')" = "$(awk -F'\t' '/^#/ || $1 == "id" || NF == 0 { next } { printf "%s ", $1 }' "$INV2")" ] ||
+    { fail real-rows "results.tsv ids are not in inventory order"; return; }
+  # fallback guard: no producer ran again inside the workers-3 run
+  run=$(ls -d "$W"/w3/[0-9]*T*Z-* | head -n 1)
+  for p in "gen-l0-repro fixtures/diag-l0.bin" "build-relocate .xkq-relocate-receipt"; do
+    set -- $p
+    local ep end mt
+    ep=$(date -u -j -f '%Y%m%dT%H%M%SZ' "$(basename "$run" | sed 's/-[0-9]*$//')" +%s 2>/dev/null)
+    end=$(awk -F'\t' -v id="$1" '$2 == id { print $6 + $7 }' "$run/results.tsv")
+    mt=$(stat -f %m "$W/w3/work/$2" 2>/dev/null)
+    [ -n "$ep" ] && [ -n "$end" ] && [ -n "$mt" ] || { fail real-rows "fallback guard inputs missing for $1"; return; }
+    [ "$mt" -le $((ep + end + 1)) ] || { fail real-rows "$2 was rewritten after $1 completed: a fallback producer re-run fired"; return; }
+  done
+  grep -rq 'reusing installed package' "$W/w3/work/runner-output" || { fail real-rows "runner-output did not reuse the installed package in the workers-3 run"; return; }
+  echo "real-rows: wall --workers 1 ${WALL1}s, --workers 3 ${WALL3}s (NON-QUALIFYING; nothing asserted about speed)"
+  pass real-rows
+}
+
 case_sim_report() {  # informational: simulated lane time from checks/dag.tsv weights and edges; asserts nothing
   local log=build/evidence/phase4-runtime-9038d34eca83/required.log n
   command -v python3 >/dev/null 2>&1 || { echo "CASE sim-report skipped: python3 missing"; return; }
@@ -202,7 +319,7 @@ if [ "${1:-}" = "--control" ]; then
   exit 1
 fi
 
-CASES="cycle decl blocked order producer_visible caps nested_fallback export default_and_serial"
+CASES="cycle decl blocked order producer_visible caps nested_fallback export default_and_serial timeout3 cancel-term cancel-int workers-arg"
 [ $# -gt 0 ] && CASES="$*"
 for c in $CASES; do
   case "$c" in
@@ -211,6 +328,8 @@ for c in $CASES; do
     nested_fallback|nested) case_nested_fallback ;; export) case_export ;;
     default_and_serial|default) case_default_and_serial ;;
     sim-report) case_sim_report ;;
+    timeout-workers3|timeout3) case_timeout_workers3 ;; cancel-term) case_cancel_term ;; cancel-int) case_cancel_int ;;
+    workers-arg) case_workers_arg ;; real-rows) case_real_rows ;;
     *) echo "unknown case $c" >&2; BAD=$((BAD + 1)) ;;
   esac
 done

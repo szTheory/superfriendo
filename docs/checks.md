@@ -1,8 +1,8 @@
 # The canonical check command
 
 `scripts/check.sh` is the one local command that runs the project's required checks.
-It reads one inventory, `checks/inventory.tsv`, runs exactly the rows of one lane in
-file order, runs each row's negative control, writes the records itself, and compares
+It reads one inventory, `checks/inventory.tsv`, runs exactly the rows of one lane (up to three
+at a time, in dependency order, see "DAG scheduler"), runs each row's negative control, writes the records itself, and compares
 inventory against records so that a missing, skipped, cancelled or timed-out check
 shows up as a failure with a reason code instead of a quiet pass.
 
@@ -17,8 +17,16 @@ tool on a required row is exit 2 with a message naming the install command, neve
 scripts/check.sh                       # lane=required
 scripts/check.sh --lane scheduled
 scripts/check.sh --require-clean            # fail with exit 2 on a dirty tree, for CI and milestone evidence
+scripts/check.sh --workers N                # worker count, default 3; 1 is the old serial loop
+scripts/check.sh --dag PATH                 # dependency and weight table, default checks/dag.tsv
 scripts/check.sh --inventory PATH --checks-dir DIR --out DIR   # test seam, see below
 ```
+
+`--workers 1` is the serial loop in file order, byte-identical to the runner before the scheduler existed
+(console, exit code, `results.tsv`, logs); it reads no dag file, blocks no row and exports no
+`CMAKE_BUILD_PARALLEL_LEVEL`. A non-default `--inventory` without `--dag` runs with one worker and prints
+`NOTE workers=1: ...` on stderr when `--workers` was not given, and exits 2 when `--workers N` above 1 was given
+explicitly (the scratch inventories of the selftest and the identity mini lanes have no dag table).
 
 Stdout is one `PASS|FAIL id Ns` line per row of the lane (a `FAIL` line ends with its
 reason code and is followed by the last lines of the row's log), `RECONCILE REASON id`
@@ -132,6 +140,55 @@ cases. The wrapper also proves that an applied active-session change is rejected
 comparison and that a real CTest return-77 skip is recognized; the clean suite itself must have
 no skipped, not-run or disabled case. These tests describe the existing counted-silence S0
 contract and do not qualify an audio waveform.
+
+## DAG scheduler
+
+With more than one worker (the default is three) the runner starts a row of the lane only when a worker
+slot is free, every dependency declared for it in `checks/dag.tsv` has a recorded PASS (the row and its
+control passed), and the running weight stays within the global cap of 4 build jobs. Rows are scanned in
+inventory order, so the result is deterministic list scheduling.
+
+`checks/dag.tsv` has the columns `id`, `weight`, `depends_on`, `evidence`, one row per runnable-lane
+inventory row. `weight` (1 to 4) is the row's real build parallelism: `core-mutants`, `core-purity-mutations`
+and `build-relocate` are 4 (owner-set); `core-tests`, `audio-observer`, `s0-replay` and `runner-output` are 4
+because they hard-set or can fall back to a build at level 4; `identity-determinism` is 2 (two nested
+one-job runs); every other required row is 1. A weight-4 row runs alone. Scheduled and measured rows are
+weight 4 because their write sets were not audited. The scheduler exports `CMAKE_BUILD_PARALLEL_LEVEL=<weight>`
+into each row when more than one worker is used, so a row that takes the native default honours its weight.
+`depends_on` is `-`, a comma-separated id list, or `*` (every other row of the lane except later wildcard
+rows). The evidence column carries the file and line that justify each edge; the table header summarises the
+write-set audit (shared `core-tests-build` directory, the fallback re-runs inside `s0-replay`,
+`runner-output` and `audio-observer`, and the `consumer-build` writers). Direct clang compiles and nested
+helpers are not capped by the weight.
+
+A row whose dependency finished without a PASS (failed, blocked, or a missing row) is not run: it prints
+`FAIL ID 0s E_BLOCKED:PRODUCER` (the first not-passed dependency), gets a FAIL record, counts as a failure and
+cascades to its own dependents; unrelated rows keep running, so one run reports everything. Records are
+appended when a row completes, which is what the `current_row_pass` readers in the producers' consumers
+need; after the loop `results.tsv` is rewritten in inventory order (then any foreign lines), and the console
+prints PASS and FAIL blocks in inventory order. Only the parent runner writes `results.tsv`. A signal stops
+every in-flight row, with its descendants, and each prints `E_CANCELLED`; rows never started print nothing.
+
+`checks/dag.tsv` is enforced by `checks/inventory-lint.sh` (tokens `dag-missing`, `dag-weight`, `dag-edge`,
+`dag-cycle`, `dag-unlisted`, `dag-duplicate`, `dag-columns`; its `--control` plants each). A new runnable
+inventory row needs a dag row and an id in `checks/inventory.ids`. The runner preflights the table before it
+wipes the out directory and exits 3 with `DAG ...` lines on a bad table.
+
+Scheduler controls. `scripts/tests/dag-scheduler.sh` (cycle, missing and bad declarations, blocked
+dependents, ordered output, producer record visible before the dependent starts, worker and weight caps,
+nested-caller fallback, weight export, timeouts under three workers, kill-all cancel on TERM and INT, usage
+errors, a `--control` that must fail, and the opt-in `real-rows` scratch comparison) and
+`scripts/tests/serial-golden.sh` (the `--workers 1` byte-identity capture and compare) are run-on-demand
+scripts that are deliberately NOT inventory rows: run them before changing `scripts/check.sh`,
+`scripts/lib/run-row.sh`, `scripts/lib/dag.awk` or `checks/dag.tsv`. The in-lane regression coverage of the
+scheduler is only the dag assertions of `inventory-lint` and the serial-runner `checker-selftest`.
+`real-rows` runs 27 real rows through a scratch inventory, labelled NON-QUALIFYING, and is not lane evidence.
+
+Simulated lane time (scripts/tests/dag-sim.py over the logged row durations, checks/dag.tsv weights and
+edges): 396 s serial, 284 s at 2 workers, 245 s at 3 workers, 238 s at 4 workers. These are simulations,
+not measurements. They are above the owner-quoted 207-222 s (which weighted only four rows) and above the
+240 s loaded target at 3 workers, and the 150 s idle target is missed at every worker count; the ceiling the
+owner set is the cap of 4 build jobs, not the estimate. No target or timeout was changed.
 
 ## Exit codes
 
@@ -311,7 +368,8 @@ results of the run to the exact source, build, fixture and profile (FND-04, D-23
 |------|---------|
 | E_MISSING | a lane row has no record (script absent, or `cmd` is `-`), or the lane has no rows |
 | E_SKIPPED | exit 77 or a `SKIPPED` line |
-| E_CANCELLED | the run was signalled while the row ran |
+| E_CANCELLED | the run was signalled while the row ran (every in-flight row gets this line and record) |
+| E_BLOCKED:ID | a producer row `ID` did not pass, so this dependent was not run; it is a counted failure, never a skip |
 | E_TIMEOUT | the row outlived `timeout_s` |
 | E_DUPLICATE | an inventory id listed twice, or an id with two records |
 | E_UNLISTED | a record whose id is not a row of the lane |
@@ -701,6 +759,11 @@ parser pipelines. Worker-failure, cancellation, record, hash-contract, and build
 `checker-selftest`.
 
 ### Lane duration log
+
+Note (2026-12-01): `scripts/lane-budget.sh`, `checks/measure-tracer.sh` and `scripts/phase4-runtime.sh` time the
+canonical command, which now defaults to three workers with the DAG scheduler, so figures taken before and after
+that change are not comparable. No lane run was made on the new scheduler; the simulated figures above are not
+measurements.
 
 | plan | date | required rows | real s | load (1-min) | mode | ceiling s | slowest 5 |
 |------|------|---------------|--------|--------------|------|-----------|-----------|
