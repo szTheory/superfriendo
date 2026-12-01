@@ -210,6 +210,7 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 | 261201-n5y | Raise Phase 4 build-job cap 4 to 8 and default workers 3 to 4 (owner-approved) | 2026-12-01 | 4e994a0 | [261201-n5y-raise-phase-4-build-job-cap-4-to-8-and-d](./quick/261201-n5y-raise-phase-4-build-job-cap-4-to-8-and-d/) |
 | 261201-nzm | Fix E_ORPHAN reconcile failure: scheduled inventory rows for 3 helper checks, lane-accounting preflight, record consumed lane window | 2026-12-01 | 01a454f | [261201-nzm-fix-e-orphan-reconcile-failure-inventory](./quick/261201-nzm-fix-e-orphan-reconcile-failure-inventory/) |
 | 261201-oaa | Record passing Phase 4 required lane (98.17s loaded) and throughput windows; update requirement statuses | 2026-12-01 | 967e45f | [261201-oaa-record-passing-phase-4-required-lane-and](./quick/261201-oaa-record-passing-phase-4-required-lane-and/) |
+| 261201-p2g | Record hosted run 46765782584 result (LLVM install step failed, lane never ran); FND-05/06 stay open | 2026-12-01 | f0e07b9 | [261201-p2g-record-hosted-run-46765782584-result-llv](./quick/261201-p2g-record-hosted-run-46765782584-result-llv/) |
 
 ## Deferred Items
 
