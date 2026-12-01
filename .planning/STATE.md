@@ -4,15 +4,15 @@ current_phase: 04
 current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 10
 status: blocked
-stopped_at: Plan 04-10 Task 1 — repository operations and hosted runtime window unavailable
-last_updated: "2026-11-13T18:33:07.141Z"
+stopped_at: Session resumed, proceeding to resume
+last_updated: "2026-12-01T19:57:14.583Z"
 last_activity: Phase 4 ledger-control runtime reduction; focused checks and rights scans passed; preparing fresh candidate proposal without starting a lane (2026-11-13)
-state_head: 7989cc3086f181ba634051461c687e302b2950eb
+state_head: 4155bff7132c9bc36cf68d5d986e478466df6c01
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 58
-  completed_plans: 56
+  completed_plans: 57
   percent: 43
 ---
 
@@ -208,8 +208,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T21:58:38Z
-Stopped at: Plan 04-10 Task 1 — external G5 setup/hosted-run boundary; local handoff is ready
+Last session: 2026-12-01T19:57:13.895Z
+Stopped at: Session resumed, proceeding to resume
 Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-10-PLAN.md
 
 Next actor: Project owner must provide a GitHub route with repository-creation and full-history-push capability, and separately decide whether to authorize another exact candidate-bound local required-lane window after review and the unresolved 120-second rights-check timeout diagnosis. Hosted execution still needs its own exact one-run window. Do not enable Actions before that decision. No consumed local window renews. Detailed implementation/evidence handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md.
