@@ -5,9 +5,9 @@ current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 10
 status: blocked
 stopped_at: Session resumed, proceeding to resume
-last_updated: "2026-12-01T19:57:14.583Z"
+last_updated: "2026-12-01T20:25:02.288Z"
 last_activity: Phase 4 ledger-control runtime reduction; focused checks and rights scans passed; preparing fresh candidate proposal without starting a lane (2026-11-13)
-state_head: 4155bff7132c9bc36cf68d5d986e478466df6c01
+state_head: 513b42cde80a0d0bcf765332b77e93b5b14fc862
 progress:
   total_phases: 7
   completed_phases: 3
@@ -31,7 +31,7 @@ Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 10
 Total Plans in Phase: 10
 Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked at hosted-repository and runtime authority boundaries
-Last activity: Phase 4 ledger-control runtime reduction; focused checks and rights scans passed; preparing fresh candidate proposal without starting a lane (2026-11-13)
+Last activity: 2026-12-01 - Completed quick task 261201-l8w: Phase 4 unblock step 1 (cleanups, preflights, DAG scheduler simulator; no lane run)
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
@@ -193,6 +193,12 @@ Hypotheses still open: Phase 6/7 order; physical timing/accuracy of candidate C3
 - Plan 04-09 used the one exact approved required-lane window and all three approved throughput samples. The lane failed after 555.93 seconds (26/42 rows; 240-second target exceeded), throughput passed, and neither window may be retried. The runtime todo remains pending.
 - The active relocated-build helper now rejects non-C implementations before build/tool setup. C17 with CMake is the only implementation path; old Cargo/Rust tracer artifacts remain historical evidence and are not used by the emulator build.
 
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 261201-l8w | Phase 4 unblock step 1: autonomous cleanups, preflights, DAG scheduler prototype | 2026-12-01 | 513b42c | [261201-l8w-phase-4-unblock-step-1-autonomous-cleanu](./quick/261201-l8w-phase-4-unblock-step-1-autonomous-cleanu/) |
 
 ## Deferred Items
 

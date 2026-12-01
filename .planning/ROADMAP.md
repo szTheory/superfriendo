@@ -247,7 +247,7 @@ No additional full-run window, dependency or resource increase is granted.
   - **G5 Repository hosting and visibility for CI** — owner approved private `szTheory/xkq`, source/history upload and recurring trigger-cost exposure on 2026-11-12. The connected GitHub tools lack repository creation and full-history push; obtain a connector with those capabilities before remote setup. Keep Actions disabled until the separate runtime-window approval. FND-05/FND-06 remain open until hosted evidence exists. Public visibility, project licensing and release authority remain closed.
   - Browser claim (blocking-human) stays closed: RUN-05 is a determinism control only.
   - **G1 second-target tool acquisition** — RESOLVED 2026-11-12 for the exact local wasi-sdk 27 archive/path/disk ceiling. No SDK redistribution or mutable version change is authorized. Plan 04-06 passed one bounded executable determinism control; it does not renew full-lane, throughput or hosted-run authority.
-**Plans**: 7/10 plans executed
+**Plans**: 9/10 plans executed
 
 Plans:
 **Wave 1**
@@ -268,13 +268,13 @@ Plans:
 - [x] 04-07-PLAN.md — Complete local canonical CI workflow and G5 decision (private proposal approved; remote setup awaiting connector capability)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 04-08-PLAN.md — Separate bound throughput and harness qualification proposals
+- [x] 04-08-PLAN.md — Separate bound throughput and harness qualification proposals
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 04-09-PLAN.md — Approved measurements and explicit carried runtime disposition
+- [x] 04-09-PLAN.md — Approved measurements and explicit carried runtime disposition (one required window consumed, failed at 555.93s on 26/42 rows; throughput passed)
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 04-10-PLAN.md — Actual approved hosted CI evidence and installed-artifact handoff
+- [ ] 04-10-PLAN.md — Actual approved hosted CI evidence and installed-artifact handoff (Task 2 handoff and CI review done; Task 1 hosted CI blocked at hosted-repository and runtime authority, no hosted run)
 
 ### Phase 5: libfuturo Adapter Proof and Milestone Close
 **Goal**: A scratch-clone adapter shows, without qualifying anything, whether libfuturo's current contract can carry the S0 profile, and records each concrete gap. The phase also settles whether the playable scenario needs the APU handshake and closes the candidate first planning milestone cleanly.
@@ -375,7 +375,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | 1. Executable Foundations and Language Tracer | 17/17 | Complete    | 2026-11-09 |
 | 2. 65C816 CPU and Bus Contract | 16/16 | Complete    | 2026-11-10 |
 | 3. S0 Vertical Slice | 15/15 | Complete    | 2026-11-11 |
-| 4. Headless Runner and Installed-Artifact Proof | 3/10 | In Progress | - |
+| 4. Headless Runner and Installed-Artifact Proof | 9/10 | In Progress | - |
 | 5. libfuturo Adapter Proof and Milestone Close | 0/TBD | Not started | - |
 | 6. First Playable Scenario | 0/TBD | Not started | - |
 | 7. Audio Subsystem | 0/TBD | Not started | - |
