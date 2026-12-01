@@ -75,13 +75,9 @@ Per-step durations from the job API (UTC; job 23:01:55 to 23:02:05, 10 s total):
 | Post Check out full history without persisted credentials | success | 23:02:01 | 0 s |
 | Complete job | success | 23:02:01-23:02:02 | 1 s |
 
-Failing step: the formula SHA-256 check passed (`llvm@21.rb: OK`) and the bottle
-download and its SHA-256 check passed. Then `brew install --force-bottle --formula
-"$formula_path"` (formula path `$RUNNER_TEMP/llvm@21.rb`) printed
-`Invalid tap name: '/users'` and the step exited 1. The message and the command
-are observed facts. The likely mechanism is that Homebrew read the absolute path
-argument, whose first component is `/Users`, as a tap-qualified formula name
-instead of a file path; this is likely, not reproduced, and unconfirmed.
+Failing step: The formula SHA-256 check printed `llvm@21.rb: OK` at 23:01:59.53; 0.87 s later Homebrew printed `Invalid tap name: '/users'` and the step exited 1. No bottle checksum line appeared and 0.87 s is too short for the bottle download, so the bottle was not reached. The step runs without xtrace, so the failing command is not named in the log; `brew --cache --force-bottle` with a path argument is the most likely, `brew install --force-bottle --formula` with a path is possible, neither is confirmed. The likely mechanism (Homebrew reading the absolute path, whose first component is `/Users`, as a tap-qualified name) is likely and unreproduced.
+
+Correction (quick 261201-pgn): an earlier version of this paragraph said the bottle fetch and its checksum had succeeded; the log does not show that. See `docs/decisions/phase4-hosted-probe-2026-12-01.md`.
 
 No hosted lane wall time was measured: the step `Run the required lane once` was
 skipped, so the 150-second idle and 240-second loaded targets have neither a pass
@@ -98,8 +94,8 @@ consumed (`hosted_consumed=yes`) and there is no rerun.
 
 1. Dispatch rejected at parse: the `runner` context in job-level `env` (HTTP 422,
    no run, no compute).
-2. A runtime failure: `brew install` of a downloaded formula path failed with
-   `Invalid tap name: '/users'`.
+2. A runtime failure: a formula given to Homebrew as a file path was rejected with
+   `Invalid tap name: '/users'` (the command that printed it is unconfirmed).
 
 Local static checks (actionlint, `checks/ci-workflow.sh --selftest`) cannot
 observe GitHub or Homebrew runtime behaviour, so a local pass does not predict a
@@ -112,6 +108,9 @@ hosted pass.
 checker working as designed and the checker is not changed. Any further hosted
 dispatch needs a new exact owner approval, a new window record and a new candidate
 that fixes the install step, with the install approach reviewed before approval.
+The owner has since approved a cheaper probe track (install-steps-only workflow on a
+separate `probe` branch, max 4 dispatches, $5 cap); see
+`docs/decisions/phase4-hosted-probe-2026-12-01.md`.
 Runbook R10 and R11 are done for run 46765782584; the runbook text below is kept
 unchanged for future use, and R9's evidence check was run from a detached
 worktree of H2.

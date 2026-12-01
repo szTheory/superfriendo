@@ -18,6 +18,10 @@ Docs-only record of the single approved hosted run: conclusion failure, step `In
 - required.yml, checks/ci-workflow.sh, G5-hosting.md unchanged.
 - Commit 1: f0e07b9.
 
+## Correction
+
+The "Homebrew mechanism" statement stays. The bottle-download claim in the p2g PLAN and in the earlier docs was wrong: the log shows no bottle checksum line and 0.87 s between the formula check and the error. See quick 261201-pgn.
+
 ## Deviations
 
 None.

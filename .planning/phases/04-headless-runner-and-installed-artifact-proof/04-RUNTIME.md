@@ -396,7 +396,7 @@ own Finder setting) before any window.
 
 - Run 46765782584 (attempt 1, `workflow_dispatch`) concluded failure.
 - The step `Install the pinned LLVM 21 bottle` failed after 3 s with the observed
-  message `Invalid tap name: '/users'` from `brew install --force-bottle --formula`.
+  message `Invalid tap name: '/users'`: the formula checksum printed `llvm@21.rb: OK`, then `Invalid tap name: '/users'` 0.87 s later; no bottle checksum line appeared, so the bottle was not reached. The failing command is not named in the log (`brew --cache --force-bottle` with a path is most likely, `brew install --force-bottle --formula` with a path possible; neither confirmed).
   The required lane never started.
 - No hosted lane wall time was measured; the 150/240-second targets have no hosted
   verdict. `hosted_consumed=yes`; the run was not rerun.
