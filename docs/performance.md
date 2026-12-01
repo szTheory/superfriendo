@@ -49,6 +49,29 @@ recorded in [04-RUNTIME.md](../.planning/phases/04-headless-runner-and-installed
 See [the Phase 4 runtime-window decision](decisions/phase4-runtime-windows.md)
 for the candidate-bound approval gate.
 
+A second candidate was measured on 2026-12-01: commit `5278d4bd54dc`, source
+tree prefix `7ea63574cb2d`, installed runner sha256
+`059dcf4d543a678eeb2918410a27d2a1de7b909553c2b3f3d2e7ba75ae6e2d8a`, package
+manifest sha256 `3573d80fac7021b0eb3235ce4bd55ca0754f7df11eea7ef9e830f436d310b9a4`.
+Same workload (`s0-ntsc-lorom`, seed `0123456789abcdef`, content `a8f3e9eb...`,
+recording `5f5194a3...`, 100000 requested master clocks, 100,004 executed). It
+produced three fresh invocations, no warmup, a 60-second per-process limit and a
+180-second total limit; all passed semantic and identity checks and their
+observation digests equal the earlier candidate's. Host: macOS 26.6.2, arm64
+Mac17,9, 18 CPUs.
+
+| Sample | Host elapsed | Master clocks / host second | One-minute load before sample |
+|--------|--------------|-----------------------------|-------------------------------|
+| 1 | 3,934,000 ns | 25,420,437 | 17.61 |
+| 2 | 3,219,000 ns | 31,066,790 | 17.32 |
+| 3 | 3,377,000 ns | 29,613,266 | 16.65 |
+
+These are installed-runner measurements of this identified diagnostic profile on
+the named candidate under observed host load. They are not accuracy evidence, not
+a benchmark claim and not a performance target. They are not comparable to the
+earlier candidate's table without accounting for the different candidate,
+package and load.
+
 ## Required-lane wall time
 
 Phase 3's reviewed required lane measured 319.13 seconds at load 51 on an
@@ -69,3 +92,10 @@ stale read-only cleanup residue; other failures included a package-path
 allowlist mismatch and an S0 replay assertion. This result is preserved and was
 not retried. It does not qualify the runtime gate. See [04-RUNTIME.md](../.planning/phases/04-headless-runner-and-installed-artifact-proof/04-RUNTIME.md)
 for the exact candidate, failed rows and follow-up.
+
+The 2026-12-01 run on candidate `5278d4bd54dc` passed 42 of 42 required rows and
+42 controls in 98.17 seconds in loaded mode (start load 31.24 on 18 CPUs)
+against the unchanged 240-second ceiling. The idle 150-second target was not
+measured. The earlier Phase 3 319.13-second and Phase 4 555.93-second and
+397.66-second results stay recorded as history. Harness wall time and emulated
+throughput remain separate measurements.
