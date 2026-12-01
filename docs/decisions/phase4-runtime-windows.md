@@ -146,7 +146,7 @@ run reaches a terminal state (or on anomaly).
   `0d373547c6ac06db9a39a4db6c9d197d9a344a0c`, event `workflow_dispatch`,
   conclusion failure.
 - Failing step: `Install the pinned LLVM 21 bottle`, observed message
-  `Invalid tap name: '/users'` from `brew install --force-bottle --formula`; the
+  `Invalid tap name: '/users'`: the formula checksum printed `llvm@21.rb: OK`, then `Invalid tap name: '/users'` 0.87 s later; no bottle checksum line appeared, so the bottle was not reached. The failing command is not named in the log (`brew --cache --force-bottle` with a path is most likely, `brew install --force-bottle --formula` with a path possible; neither confirmed). The
   required lane never started.
 - Evidence check: `FAIL-REASON: ci.evidence.job-not-success`.
 - Hosted lane wall time was not measured; the 150/240-second targets have neither
