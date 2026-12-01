@@ -317,3 +317,77 @@ outside `build/check` so a lane wipe cannot remove it.
 - The window is consumed (consumption.tsv) and must not be retried or reused. Post-run cleanup printed two harmless `rm: Directory not empty` warnings for the snapshot under `.runtime-lock`.
 - Fix (quick 261201-nzm): three scheduled rows (package-manifest, installed-runner, ci-workflow) added; the required lane is still exactly 42 rows and no timeout or target changed. `scripts/tests/lane-accounting.sh` was added as a no-execution preflight. The tracked change moves the candidate, so a new candidate must be frozen.
 - Not a qualification: a passing required lane is still required; the 150/240-second targets and all timeouts are unchanged; the 83.19 s figure measures one failed-verdict run under load, not qualification. No throughput or hosted run occurred, and any new window needs its own one-line yes on the re-frozen candidate.
+
+## Consumed required-lane and throughput windows at 5278d4bd54dc (2026-12-01)
+
+Both windows below were run by the owner-approved agent on one local machine under host load. They are consumed and
+must not be retried or reused. Exact receipts are in ignored local evidence under
+`build/evidence/phase4-runtime-5278d4bd54dc/` (`approval.tsv`, `consumption.tsv`, `required.log`, `run-required.out`,
+`run-throughput.out`, `throughput-1..3.log`, `host-throughput-1..3.txt`, `uptime.before`).
+
+### 1. Bound candidate and approval
+
+- Commit `5278d4bd54dc6c2a3c55052152196b1a9ba59c5a`; source tree `7ea63574cb2de5894fa2bbd39b948d267e48b68028c69fa1b61bf6cf3eb3b330`.
+- Package manifest `3573d80fac7021b0eb3235ce4bd55ca0754f7df11eea7ef9e830f436d310b9a4`; runner `059dcf4d543a678eeb2918410a27d2a1de7b909553c2b3f3d2e7ba75ae6e2d8a`; source identity `12df656cb10bd819a7b893c8161e06cd8ab1a0dbae5aae73b923aa80ce379da8`.
+- Owner reply "yes approve", recorded 2026-12-01T22:26:00Z. Scope as recorded:
+  `owner-approved-one-local-required-lane-run-and-three-throughput-samples-for-candidate-5278d4bd54dc-as-proposed-by-agent-no-hosted-run`.
+  `required_runs=1`, `throughput_runs=3`, `hosted_runs=0`, `throughput_warmups=0`, 60 s per sample and 180 s total,
+  stop on first failure, no retry. Build-job cap 8 (`max_build_jobs=8`, `docs/decisions/phase4-build-cap-2026-12-01.md`), default workers 4.
+- Host/toolchain: macOS 26.6.2, arm64 Mac17,9, 18 CPUs; AppleClang 21.0.0.21000101; CMake 4.4.3; `idle_limit_seconds=150`, `loaded_limit_seconds=240`.
+
+### 2. Required-lane window
+
+- Command `/bin/bash scripts/check.sh --lane required --require-clean`. Result:
+  `CHECK RESULT: PASS (42/42 required, 42 controls, lane=required) run=20261201T222625Z-61695`.
+- Wall time 98.17 s (user 115.15 s, sys 163.41 s). Start load averages 31.24 28.35 28.38 on 18 CPUs.
+  `BUDGET plan=03-14 real=98.17 load1=31.24 ncpu=18 mode=loaded ceiling=240 verdict=ok`.
+- Slowest rows: check-rights 44 s, checker-selftest 29 s, core-tests 21 s, poison-differential 21 s, identity-determinism 17 s.
+- Consumption row `required 1/1 exit=0,budget_exit=0,identity_exit=0`. The window is consumed.
+- For comparison, the 9038d34 serial measurement was 397.66 s at load1 7.75 (idle classification, failed verdict). The load,
+  scheduler, build-job cap and candidate all differed, so this is a record of two results, not a causal claim about the scheduler.
+
+### 3. Earlier window at c7e1097b78e0
+
+The previous window (section "Consumed required-lane window at c7e1097b78e0") took 83.19 s with all 42 rows and
+42 controls passing but ended FAIL from the latent `RECONCILE E_ORPHAN` defect fixed in 5278d4b (quick 261201-nzm).
+That section is unchanged. This window is the first required-lane run whose final verdict is PASS.
+
+### 4. Throughput window (installed runner, three fresh invocations)
+
+Sample order is the per-sample log order. Each sample: 100,004 master clocks executed (requested 100000, overshoot 4),
+1 frame, 149 audio samples, 74 audio chunks, guest verdict `600d`, failure bits `0000`, all semantic and identity assertions OK.
+
+| Sample | Host elapsed | Master clocks / host second | One-minute load before |
+|--------|--------------|-----------------------------|------------------------|
+| 1 | 3,934,000 ns | 25,420,437 | 17.61 |
+| 2 | 3,219,000 ns | 31,066,790 | 17.32 |
+| 3 | 3,377,000 ns | 29,613,266 | 16.65 |
+
+Progress, raw-video and raw-audio repeatability digests are equal across all samples and equal to the earlier
+observations (progress `ca144a13780d1cbb6012564684b641d4877a739735bc7d3710783867999b9bd1`, video
+`53d6b099bf85d13db55314b7f762a1d2b0bb5c4ba83b303c3e2856cc907466b8`, audio
+`6bbfbc0ab7d60c58c46159b42e79d7bae8440696b03d81358621dd6e22cd1ca7`). Consumption rows 1/3, 2/3 and 3/3 pass, then `3/3 complete`.
+These are installed-runner measurements of one identified diagnostic profile (`s0-ntsc-lorom`) on one host under load.
+
+### 5. Stale lock note
+
+The first throughput command was refused with `runtime.concurrent-or-locked` before it started, so nothing was consumed.
+Cause: Finder had written a `.DS_Store` into the leftover `.runtime-lock` directory. The directory held nothing else and
+no process owned it, so it was removed by hand and the command was re-issued under the same approval.
+
+### 6. Recurring environment hazard
+
+Finder `.DS_Store` files have now broken a precondition in three places: `.tools/` (RUN-05 SDK manifest, earlier on 2026-12-01),
+`build/evidence/`, and `.runtime-lock`. Recommend closing Finder windows on the repository (and optionally changing the owner's
+own Finder setting) before any window.
+
+### 7. What this does and does not show
+
+- The loaded-mode 240 s ceiling is met by a passing lane (98.17 s, verdict ok). The host was loaded (mode=loaded), so the
+  idle 150 s target was not at issue; it is neither claimed met nor measured on an idle host.
+- No target, row timeout, row, control or mutant changed. (`checks/lane-budget.tsv` gained 04-08..04-10 plan rows with the
+  same 150/240 values since 9038d34; no existing value changed.)
+- Local evidence from one machine under load. No hardware-accuracy, hosted CI, browser, release or ABI claim. The profile
+  remains unqualified. Hosted CI (FND-05, FND-06) remains unevidenced; a local pass does not substitute for a hosted run.
+- The installed package for this candidate (manifest `3573d80f...`) is later than the one sealed in 04-HANDOFF (`e576d86c...`);
+  the handoff is re-sealed once the candidate stops moving.

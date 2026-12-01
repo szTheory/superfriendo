@@ -4,7 +4,7 @@ title: Qualify required-check runtime on an identified controlled workload in Ph
 area: validation
 owner: Phase 4 planner, implementer and verifier
 source: Owner-approved Phase 3 aggregate runtime-gate deferral
-status: pending
+status: done
 files:
   - scripts/phase4-runtime.sh
   - scripts/check.sh
@@ -161,3 +161,20 @@ rights hash control, the Bash/inventory checks and four history scans over
 no full-lane attempt or throughput window ran. Keep the 150/240-second limits
 and controls. Review the fresh candidate and decide whether a new exact
 proposal is worthwhile before requesting a new required-lane allowance.
+
+## Closure (2026-12-01)
+
+Status is **done**. Evidence: `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-RUNTIME.md`,
+section "Consumed required-lane and throughput windows at 5278d4bd54dc" (ignored local receipts under
+`build/evidence/phase4-runtime-5278d4bd54dc/`).
+
+- The gating failure was the loaded 240s ceiling (319.13s at load 51). The owner-approved window on candidate 5278d4bd54dc passed
+  42/42 required rows and 42 controls in 98.17s in loaded mode (load1 31.24, 18 CPUs), budget verdict ok, all exit codes 0.
+- Exit criteria: a wall-time record with exact source, content, recording, profile, output, host and load conditions is in
+  `approval.tsv` and the 04-RUNTIME section; throughput stayed distinct from the wall-time gate; every required row and control
+  passed (42/42, 42), the 14 mutants plus none and all row timeouts are preserved, and the build-job cap is now 8 under the owner-approved
+  `docs/decisions/phase4-build-cap-2026-12-01.md`; the history-extraction opportunity was evaluated before it was patched (2026-11-13
+  sections); `git diff 9038d34 -- checks/lane-budget.tsv` shows only three added plan rows (04-08, 04-09, 04-10) at the same 150/240
+  values, so no target was silently raised; no blind retry (each window was owner-approved and consumed once).
+- Residue: the idle 150s figure was not measured on an idle host. That is an unmet measurement, not a failure, and does not reopen the
+  Phase 3 deferral whose failed gate was the loaded ceiling. Hosted-lane timing is a separate FND-06 matter. No hardware-accuracy claim.

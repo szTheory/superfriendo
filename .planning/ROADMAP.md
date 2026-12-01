@@ -232,6 +232,7 @@ result and unchanged150/240targets, all checks/controls and four jobs. Plan and
 disposition `.planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md`
 before Phase4 close; keep harness wall time distinct from PRF-10 throughput.
 No additional full-run window, dependency or resource increase is granted.
+**Update (2026-12-01):** the required-lane qualification passed at 98.17s in loaded mode (42/42 rows, 42 controls, ceiling 240s ok) on candidate 5278d4bd54dc; the idle 150s figure was not measured; three throughput samples also passed. See 04-RUNTIME.md. The runtime todo is closed. Hosted CI is not evidenced.
 
 **Goal**: **As a** developer, **I want to** install a relocatable package and drive the machine from a content file and input recording through a headless runner, **so that** I receive an exit code and separate progress, raw video and raw audio with semantic assertions, and prove the installed artifact rather than only the source tree.
 **Mode:** mvp
@@ -274,7 +275,7 @@ Plans:
 - [x] 04-09-PLAN.md — Approved measurements and explicit carried runtime disposition (one required window consumed, failed at 555.93s on 26/42 rows; throughput passed)
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 04-10-PLAN.md — Actual approved hosted CI evidence and installed-artifact handoff (Task 2 handoff and CI review done; Task 1 hosted CI blocked at hosted-repository and runtime authority, no hosted run)
+- [ ] 04-10-PLAN.md — Actual approved hosted CI evidence and installed-artifact handoff (Task 2 handoff and CI review done; Task 1 hosted CI remains blocked on the owner's G5 amendment of the 4-minute hosted lane-step cap and a separate hosted-run window, plus a GitHub route with repository creation and full-history push; no hosted run)
 
 ### Phase 5: libfuturo Adapter Proof and Milestone Close
 **Goal**: A scratch-clone adapter shows, without qualifying anything, whether libfuturo's current contract can carry the S0 profile, and records each concrete gap. The phase also settles whether the playable scenario needs the APU handshake and closes the candidate first planning milestone cleanly.

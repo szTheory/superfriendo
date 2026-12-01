@@ -63,7 +63,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 - [x] **RUN-01**: Developer can run a headless runner on a content file and an input recording, and receive an exit code plus separately observable machine progress, raw video bytes and raw audio samples
 - [x] **RUN-02**: A deterministic input recording stores explicit timing as timestamped events from a fresh isolated state, and the profile expands it to per-frame input where the profile requires
 - [x] **RUN-03**: Replay checks assert semantic guest behavior (register/memory result, diagnostic report or game state) alongside frame and audio digests; digests alone are labelled repeatability observations
-- [ ] **RUN-04**: Audio checks assert sample counts and signal properties sufficient to catch silent, missing, truncated or stuck audio
+- [x] **RUN-04**: Audio checks assert sample counts and signal properties sufficient to catch silent, missing, truncated or stuck audio
 - [x] **RUN-05**: Native and a second build target (for example wasm32-wasip1) replay the same recording to identical digests as a determinism control, without any browser claim `[GATE: browser-claim for any browser claim]`
 
 ### Packaging and Consumer
@@ -103,7 +103,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 
 ### Performance and Milestone Hygiene
 
-- [ ] **PRF-10**: A performance lane measures emulated throughput on identified equal workloads with output and profile held constant, and no optimization lands without a measured bottleneck
+- [x] **PRF-10**: A performance lane measures emulated throughput on identified equal workloads with output and profile held constant, and no optimization lands without a measured bottleneck
 - [ ] **REL-01**: At each milestone close, `main` is green, open PRs are triaged, the rolling roadmap and lessons are updated, and the exact tested artifact is targeted for release only when rights, qualification and authority are ready
 - [ ] **REL-02**: Planning milestone numbers and software release versions are kept separate
 - [ ] **REL-03**: Any gate that blocks a release is named with its owner and next action; no new risk is silently accepted and no existing stop is lifted without the owner
@@ -152,8 +152,8 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | FND-02 | Phase 1 | Complete |
 | FND-03 | Phase 1 | Complete |
 | FND-04 | Phase 1 | Complete |
-| FND-05 | Phase 4 | Pending (gate G5) |
-| FND-06 | Phase 4 | Pending (gate G5) |
+| FND-05 | Phase 4 | Pending (gate G5): no hosted run exists; the local required-lane pass does not substitute; 04-10 Task 1 needs the owner to amend the G5 4-minute hosted lane-step cap (the 98.17 s local result is evidence for that decision, not an amendment) and to grant a separate hosted-run window |
+| FND-06 | Phase 4 | Pending (gate G5): no hosted run, so no measured hosted critical path; same G5 cap amendment and separate hosted-run window needed |
 | FND-07 | Phase 1 | Complete |
 | FND-08 | Phase 1 | Pending (gate G2) |
 | PRF-01 | Phase 3 | Complete |
@@ -181,7 +181,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | RUN-01 | Phase 4 | Complete |
 | RUN-02 | Phase 1 | Complete |
 | RUN-03 | Phase 4 | Complete |
-| RUN-04 | Phase 4 | Pending |
+| RUN-04 | Phase 4 | Complete (observer-only per the 2026-11-12 owner interpretation, `docs/decisions/phase4-audio-scope.md`; `checks/audio-observer.sh --selftest` 16 cases and `--scope-record-check` re-confirmed passing 2026-12-01; S0 machine audio is counted silence, machine waveform work stays Phase 7, no waveform or audio-quality claim) |
 | RUN-05 | Phase 4 | Complete |
 | PKG-01 | Phase 4 | Complete |
 | PKG-02 | Phase 4 | Complete |
@@ -202,7 +202,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | APU-02 | Phase 7 | Pending (gate G9) |
 | APU-03 | Phase 7 | Pending (gate G3) |
 | APU-04 | Phase 7 | Pending |
-| PRF-10 | Phase 4 | Pending |
+| PRF-10 | Phase 4 | Complete (installed throughput lane: three samples on 2026-11-12 and three on 2026-12-01 at 5278d4bd54dc, same workload, profile and output mode, outside the PR gate; required lane PASS 42/42 in 98.17 s loaded against the unchanged 240 s ceiling; idle 150 s not measured; evidence in 04-RUNTIME.md section "Consumed required-lane and throughput windows at 5278d4bd54dc" (2026-12-01); harness wall time and emulated throughput remain separate measurements) |
 | REL-01 | Phase 5 | Pending |
 | REL-02 | Phase 5 | Pending |
 | REL-03 | Phase 5 | Pending |

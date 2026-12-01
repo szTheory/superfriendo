@@ -87,19 +87,26 @@ The moved consumer and sanitized build checks are in the Plan 04-02/04-03
 artifacts and `04-VALIDATION.md`. The native package and required `runner-output`
 evidence were exercised on the candidate. The separate 04-06 native/WASI replay
 historically matched semantics, raw streams and digests, but its detailed
-`evidence.tsv` was removed during canonical cleanup; only partial input copies
-remain. No WASI replay rerun is authorized, so treat that retained summary as a
-historical result with a known evidence-retention gap.
+`evidence.tsv` was removed during canonical cleanup. Q4 of
+`docs/decisions/phase4-owner-batch-2026-12-01.md` authorised a RUN-05 re-run,
+which passed on 2026-12-01 (evidence retained at
+`build/evidence/phase04-wasi-replay/run.2w6ORD/evidence/evidence.tsv`; see
+04-RUNTIME.md "RUN-05 WASI replay re-run"). That re-run replaced the earlier
+retention gap for RUN-05 only and granted no lane, throughput or hosted window.
 
 ## Requirement status and limitations
 
 | Requirement | Evidence/status |
 |---|---|
 | PKG-02, PKG-03 | Complete: moved installed consumer, sanitizer checks and distinct package/source/profile/run identity contracts are documented in Plans 02–03. |
-| RUN-04 | Pending: observer-only synthetic signal tests and owner scope decision exist; S0 machine audio remains counted silence, and no waveform claim is made. |
-| RUN-05 | Pending: historical native/WASI determinism result exists, but detailed replay evidence is missing and no rerun is authorized. |
-| PRF-10 | Pending: the latest exact required-lane attempt passed 41/42 rows and 41 controls, then failed S0 identity validation at 397.66 seconds (over the 150-second idle and 240-second loaded ceilings). The S0 fix and a focused same-run consumer-build reuse change pass local checks, but no full-lane savings are measured; the runtime todo remains open and another run needs fresh exact approval. |
-| FND-05, FND-06 | Pending: the local workflow policy passes, but there is no hosted run or hosted critical-path record. See [`04-CI-REVIEW.md`](04-CI-REVIEW.md). |
+| RUN-04 | Complete, observer-only per the 2026-11-12 owner interpretation (`docs/decisions/phase4-audio-scope.md`): `checks/audio-observer.sh --selftest` (16 named cases) and `--scope-record-check` pass (re-confirmed 2026-12-01). S0 machine audio remains counted silence; machine waveform work stays Phase 7; no waveform or audio-quality claim. |
+| RUN-05 | Complete, determinism control only: the Q4-authorised native/WASI replay re-run passed on 2026-12-01 with four equal digest pairs (04-RUNTIME.md "RUN-05 WASI replay re-run"). No browser claim. |
+| PRF-10 | Complete: installed throughput samples on one identified workload (three on 2026-11-12, three on 2026-12-01 at candidate 5278d4bd54dc), outside the PR gate; required lane PASS 42/42 rows and 42 controls in 98.17 seconds in loaded mode against the unchanged 240-second ceiling (idle 150-second target not measured). Evidence: 04-RUNTIME.md "Consumed required-lane and throughput windows at 5278d4bd54dc". Harness wall time and emulated throughput remain separate. |
+| FND-05, FND-06 | Pending: the local workflow policy passes, but there is no hosted run or hosted critical-path record; the local required-lane pass does not substitute. See [`04-CI-REVIEW.md`](04-CI-REVIEW.md). |
+
+The `5278d4bd54dc` installed package (manifest sha256 `3573d80f...`) is a later candidate than the one sealed
+above; its lane and throughput evidence is in 04-RUNTIME.md. The package identity in this handoff must be re-sealed
+to the final candidate once the hosted-CI step closes or the candidate otherwise stops moving.
 
 Keep `hardware_accuracy=model-not-qualified`,
 `profile_scoped_claims=none`, `audio=silent-count-model`,
