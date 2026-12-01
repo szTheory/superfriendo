@@ -1,7 +1,9 @@
 #!/bin/bash
 # scripts/check.sh - the canonical local command (D-09, FND-01..03). Stock macOS bash 3.2.
-# Runs exactly the inventoried rows of one lane in file order, runs each row's control,
-# writes records itself, reconciles inventory against records, and never skips quietly.
+# Runs exactly the inventoried rows of one lane through a worker-slot scheduler, runs each row's
+# control, writes records itself (the parent is the only writer of results.tsv), reconciles
+# inventory against records, and never skips quietly. `--workers 1` is the serial loop: file
+# order, one row at a time (pinned byte-for-byte by scripts/tests/serial-golden.sh).
 # Exit: 0 pass, 1 check/control failed, 2 environment, 3 inventory/reconciliation,
 # 130/143/129 cancelled. Details: docs/checks.md. No network, no installs, no language tools.
 set -u
@@ -12,8 +14,9 @@ cd "$ROOT" || exit 2
 . "$ROOT/scripts/lib/run-row.sh"
 
 LANE=required INV=checks/inventory.tsv CHECKS_DIR=checks OUT=build/check REQUIRE_CLEAN=0
+WORKERS=1
 usage() {
-  echo "usage: scripts/check.sh [--lane NAME] [--inventory PATH] [--checks-dir DIR] [--out DIR] [--require-clean]" >&2
+  echo "usage: scripts/check.sh [--lane NAME] [--inventory PATH] [--checks-dir DIR] [--out DIR] [--require-clean] [--workers N]" >&2
   echo "lanes: required scheduled measured owner-local tracer-rust (default required)." >&2
   echo "relative paths are relative to the repository root; see docs/checks.md" >&2
   exit 2
@@ -25,6 +28,11 @@ while [ $# -gt 0 ]; do
     --checks-dir) [ $# -ge 2 ] || usage; CHECKS_DIR=$2; shift 2 ;;
     --out) [ $# -ge 2 ] || usage; OUT=$2; shift 2 ;;
     --require-clean) REQUIRE_CLEAN=1; shift ;;
+    --workers)
+      [ $# -ge 2 ] || usage
+      case "$2" in ""|*[!0-9]*) usage ;; esac
+      [ "$((10#$2))" -ge 1 ] || usage
+      WORKERS=$((10#$2)); shift 2 ;;
     *) usage ;;
   esac
 done
@@ -59,7 +67,8 @@ OUT=$(cd "$OUT" && pwd -P)
 RUND="$OUT/$RUN_ID"
 LOGS="$RUND/logs"
 RESULTS="$RUND/results.tsv"
-MARK="$RUND/.timeout-mark"
+STATE="$RUND/.state"
+mkdir -p "$STATE" || exit 2
 : > "$RESULTS"
 TH=$(/bin/bash scripts/tree-hash.sh) || { echo "ENV: tree hash failed (needs git and a sha256 tool)" >&2; exit 2; }
 CHECK_TREE_SHA256=${TH%% *}
@@ -71,26 +80,79 @@ CHECK_WORKTREE=$WORKTREE CHECK_REQUIRE_CLEAN=$REQUIRE_CLEAN
 export CHECK_RUN_ID CHECK_LANE CHECK_OUT CHECK_RESULTS CHECK_INVENTORY CHECK_TREE_SHA256 CHECK_BUILD_ID CHECK_WORKTREE CHECK_REQUIRE_CLEAN
 echo "check run=$RUN_ID lane=$LANE tree=$CHECK_BUILD_ID worktree=$WORKTREE"
 
-CHILD="" WD="" CUR_ID="" CUR_START=0 DONE=0
+NROWS=0 CURSOR=0 CANCELLING=0 DONE=0
 N=0 P=0 M=0 EF=0 FF=0
-RC=0 TIMEDOUT=0 OUTCOME="" REASON="" CTL="" FAILLOG=""
+RC=0 TIMEDOUT=0 OUTCOME="" REASON="" CTL="" FAILLOG="" CHILD="" WD="" REC_LAST=""
 
-record() {  # id outcome exit reason start dur control -> results.tsv (the runner is the only writer)
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$RUN_ID" "$1" "$2" "$3" "$4" "$5" "$6" "$7" >> "$RESULTS"
+record() {  # id outcome exit reason start dur control -> results.tsv (the parent is the only writer)
+  REC_LAST=$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$RUN_ID" "$1" "$2" "$3" "$4" "$5" "$6" "$7")
+  printf '%s\n' "$REC_LAST" >> "$RESULTS"
 }
-cancel() {  # signal handler: record the row that was running, then leave through on_exit
-  if [ -n "$CUR_ID" ]; then
-    [ -n "$CHILD" ] && { stop_row "$CHILD"; CHILD=""; }
-    record "$CUR_ID" FAIL "$1" E_CANCELLED "$CUR_START" "$((SECONDS - CUR_START))" -
-    echo "FAIL $CUR_ID $((SECONDS - CUR_START))s E_CANCELLED"
-    CUR_ID=""
-  fi
+pid_alive() {  # a zombie awaiting wait(2) does not count as alive
+  local s
+  s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
+  case "$s" in ""|*Z*) return 1 ;; esac
+  return 0
+}
+abort_rows() {  # stop EVERY in-flight row (job, row group, watchdog) and sweep started rows' groups
+  local i=0 pid g w left n
+  [ "$NROWS" -gt 0 ] || return 0
+  while [ "$i" -lt "$NROWS" ]; do
+    [ "${R_STATE[i]}" = 1 ] && kill -TERM "${R_PID[i]}" 2>/dev/null
+    i=$((i + 1))
+  done
+  n=0
+  while [ "$n" -lt 30 ]; do
+    left=0; i=0
+    while [ "$i" -lt "$NROWS" ]; do
+      [ "${R_STATE[i]}" = 1 ] && pid_alive "${R_PID[i]}" && left=1
+      i=$((i + 1))
+    done
+    [ "$left" = 0 ] && break
+    sleep 0.1; n=$((n + 1))
+  done
+  i=0
+  while [ "$i" -lt "$NROWS" ]; do
+    if [ "${R_STATE[i]}" = 1 ]; then
+      pid=${R_PID[i]}
+      pid_alive "$pid" && kill -KILL "$pid" 2>/dev/null
+      { wait "$pid"; } 2>/dev/null
+    fi
+    if [ "${R_STATE[i]}" = 1 ] || [ "${R_STATE[i]}" = 2 ]; then
+      if [ -f "$STATE/$i.pid" ]; then
+        read -r g w < "$STATE/$i.pid"
+        if [ "${R_STATE[i]}" = 1 ]; then
+          [ -z "${g:-}" ] || stop_row "$g"
+        else
+          [ -z "${g:-}" ] || kill_group "$g" KILL
+        fi
+        [ -z "${w:-}" ] || kill_tree "$w"
+      fi
+    fi
+    i=$((i + 1))
+  done
+}
+cancel() {  # signal handler: stop every row, print and record what was in flight, leave through on_exit
+  local i d
+  [ "$CANCELLING" = 0 ] || exit "$1"
+  CANCELLING=1
+  abort_rows
+  i=$CURSOR
+  while [ "$i" -lt "$NROWS" ]; do
+    case "${R_STATE[i]}" in
+      2) [ -f "$STATE/$i.con" ] && cat "$STATE/$i.con" ;;
+      1) d=$((SECONDS - R_START[i]))
+         record "${R_ID[i]}" FAIL "$1" E_CANCELLED "${R_START[i]}" "$d" -
+         echo "FAIL ${R_ID[i]} ${d}s E_CANCELLED"
+         R_STATE[i]=3 ;;
+    esac
+    i=$((i + 1))
+  done
   exit "$1"
 }
 on_exit() {
   rc=$?
-  [ -n "$CHILD" ] && stop_row "$CHILD"
-  [ -n "$WD" ] && kill_tree "$WD"
+  abort_rows
   if [ "$DONE" != 1 ]; then
     echo "INCOMPLETE run=$RUN_ID"
     [ "$rc" -eq 0 ] && rc=1
@@ -130,7 +192,7 @@ run_control() {  # after a passing row: exit exactly 1 AND "FAIL-REASON: TOKEN" 
     ""|-) CTL=FAIL; REASON=E_CONTROL_MISSING ;;
     *)
       FAILLOG="$LOGS/$lid.control.log"
-      run_row "$tmo" "$FAILLOG" "$ctl"
+      run_row "$tmo" "$FAILLOG" "$ctl" "$ROWMARK" "$ROWPID"
       tok=$(fail_token "$FAILLOG")
       if [ "$RC" = 0 ]; then CTL=FAIL; REASON=E_CONTROL_PASSED
       elif [ "$RC" != 1 ]; then CTL=FAIL; REASON=E_CONTROL_WRONG_EXIT
@@ -139,43 +201,157 @@ run_control() {  # after a passing row: exit exactly 1 AND "FAIL-REASON: TOKEN" 
   esac
 }
 
-# Rows are parsed by awk and joined with a non-whitespace separator, so empty fields survive.
-ROWS="$RUND/.rows"
-awk -F'\t' -v OFS='\037' '/^#/ || NF == 0 { next } $1 == "id" && $2 == "lane" { next }
-  { print $1, $2, $3, $4, $5, $6, $7, $8 }' "$INV" > "$ROWS"
-while IFS=$'\037' read -r id lane rung cmd tmo ctl creason why; do
-  if [ "$lane" != "$LANE" ]; then
-    [ "$lane" = retired ] || echo "NOT RUN BY THIS COMMAND (lane=$lane): $id [$why]"
-    continue
-  fi
-  N=$((N + 1))
-  lid=$(printf '%s' "$id" | tr -c 'A-Za-z0-9._-' '_')
-  script=$(row_script "$cmd")
-  if [ "$cmd" = "-" ] || { [ -n "$script" ] && [ ! -f "$CHECKS_DIR/$script" ]; }; then
-    # Not run, no record: reconciliation reports E_MISSING for the registered row (exit 3).
-    echo "FAIL $id 0s E_MISSING"; FF=$((FF + 1)); continue
-  fi
-  case "$tmo" in ""|*[!0-9]*|0) tmo=60 ;; esac   # inventory-lint is the gate for a bad timeout
-  CUR_ID=$id CUR_START=$SECONDS CTL=-
+# --- scheduler -------------------------------------------------------------------------------
+# Each row runs in its own job subshell (own process group, own marker, pid file, watchdog and
+# inventory timeout); the parent starts rows, reaps finished ones, appends their records, and
+# prints console blocks strictly in inventory order. Per-row state lives in parallel arrays
+# indexed by inventory position (no associative arrays, no `wait -n`: stock bash 3.2).
+row_job() {  # I : runs in a background subshell; its last act is one atomic result file
+  local i=$1 id lane cmd tmo ctl creason lid start dur ROWRC TAILLOG ROWMARK ROWPID
+  trap - EXIT INT TERM HUP
+  trap 'job_term' TERM INT HUP
+  CHILD="" WD=""
+  id=${R_ID[i]} lane=${R_LANE[i]} cmd=${R_CMD[i]} tmo=${R_TMO[i]} ctl=${R_CTL[i]}
+  creason=${R_CREASON[i]} lid=${R_LID[i]} start=${R_START[i]}
+  ROWMARK="$STATE/$i.mark" ROWPID="$STATE/$i.pid"
+  CTL=-
   FAILLOG="$LOGS/$lid.log"
-  run_row "$tmo" "$FAILLOG" "$cmd"
+  run_row "$tmo" "$FAILLOG" "$cmd" "$ROWMARK" "$ROWPID"
   ROWRC=$RC
   classify "$FAILLOG"
   [ "$OUTCOME" = PASS ] && run_control
   [ "$CTL" = FAIL ] && OUTCOME=FAIL
-  dur=$((SECONDS - CUR_START))
-  record "$id" "$OUTCOME" "$ROWRC" "$REASON" "$CUR_START" "$dur" "$CTL"
-  printf '%s\t%s\t%s\n' "$id" "$CUR_START" "$dur" >> "$RUND/timing.txt"
-  CUR_ID=""
-  if [ "$OUTCOME" = PASS ]; then
-    P=$((P + 1)); echo "PASS $id ${dur}s"
+  dur=$((SECONDS - start))
+  TAILLOG=$FAILLOG
+  printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$OUTCOME" "$ROWRC" "$REASON" "$start" "$dur" "$CTL" "$TAILLOG" > "$STATE/$i.res.tmp"
+  mv "$STATE/$i.res.tmp" "$STATE/$i.res"
+}
+job_term() {  # TERM on a row job: take the row group and its watchdog with it
+  [ -z "$CHILD" ] || stop_row "$CHILD"
+  [ -z "$WD" ] || kill_tree "$WD"
+  exit 143
+}
+start_row() {  # I
+  local i=$1
+  R_START[i]=$SECONDS
+  R_STATE[i]=1
+  { set -m; ( row_job "$i" ) </dev/null >/dev/null 2>&1 &
+    R_PID[i]=$!; set +m; } 2>/dev/null
+  RUNNING=$((RUNNING + 1))
+}
+finish_row() {  # I : the ONLY place that counts and appends a row's record
+  local i=$1 o rr reason st du cl tl f="$STATE/$i.res"
+  if [ -f "$f" ]; then
+    { read -r o; read -r rr; read -r reason; read -r st; read -r du; read -r cl; read -r tl; } < "$f"
   else
-    FF=$((FF + 1)); [ "$REASON" = E_ENV ] && EF=$((EF + 1))
-    echo "FAIL $id ${dur}s $REASON"
-    tail -n 5 "$FAILLOG" | sed 's/^/  | /'
+    o=FAIL rr=1 reason=E_CRASH st=${R_START[i]} du=$((SECONDS - R_START[i])) cl=- tl="$LOGS/${R_LID[i]}.log"
   fi
-  [ "$CTL" = PASS ] && M=$((M + 1))
+  record "${R_ID[i]}" "$o" "$rr" "$reason" "$st" "$du" "$cl"
+  R_REC[i]=$REC_LAST
+  printf '%s\t%s\t%s\n' "${R_ID[i]}" "$st" "$du" >> "$RUND/timing.txt"
+  if [ "$o" = PASS ]; then
+    P=$((P + 1)); echo "PASS ${R_ID[i]} ${du}s" > "$STATE/$i.con"
+  else
+    FF=$((FF + 1)); [ "$reason" = E_ENV ] && EF=$((EF + 1))
+    { echo "FAIL ${R_ID[i]} ${du}s $reason"; tail -n 5 "$tl" 2>/dev/null | sed 's/^/  | /'; } > "$STATE/$i.con"
+  fi
+  [ "$cl" = PASS ] && M=$((M + 1))
+  R_STATE[i]=2
+  RUNNING=$((RUNNING - 1))
+}
+flush_console() {  # print finished entries strictly in inventory order
+  while [ "$CURSOR" -lt "$NROWS" ] && [ "${R_STATE[CURSOR]}" = 2 ]; do
+    [ -f "$STATE/$CURSOR.con" ] && cat "$STATE/$CURSOR.con"
+    CURSOR=$((CURSOR + 1))
+  done
+}
+
+# Rows are parsed by awk and joined with a non-whitespace separator, so empty fields survive.
+ROWS="$RUND/.rows"
+awk -F'\t' -v OFS='\037' '/^#/ || NF == 0 { next } $1 == "id" && $2 == "lane" { next }
+  { print $1, $2, $3, $4, $5, $6, $7, $8 }' "$INV" > "$ROWS"
+R_ID=() R_LANE=() R_CMD=() R_TMO=() R_CTL=() R_CREASON=() R_LID=() R_KIND=() R_STATE=() R_PID=() R_START=() R_REC=()
+while IFS=$'\037' read -r id lane rung cmd tmo ctl creason why; do
+  i=$NROWS; NROWS=$((NROWS + 1))
+  R_ID[i]=$id R_LANE[i]=$lane R_CMD[i]=$cmd R_CTL[i]=$ctl R_CREASON[i]=$creason
+  R_PID[i]=0 R_START[i]=0 R_REC[i]="" R_KIND[i]=L R_STATE[i]=0
+  R_LID[i]=$(printf '%s' "$id" | tr -c 'A-Za-z0-9._-' '_')
+  if [ "$lane" != "$LANE" ]; then
+    [ "$lane" = retired ] || echo "NOT RUN BY THIS COMMAND (lane=$lane): $id [$why]" > "$STATE/$i.con"
+    R_KIND[i]=O R_STATE[i]=2
+    continue
+  fi
+  N=$((N + 1))
+  script=$(row_script "$cmd")
+  if [ "$cmd" = "-" ] || { [ -n "$script" ] && [ ! -f "$CHECKS_DIR/$script" ]; }; then
+    # Not run, no record: reconciliation reports E_MISSING for the registered row (exit 3).
+    echo "FAIL $id 0s E_MISSING" > "$STATE/$i.con"; FF=$((FF + 1))
+    R_KIND[i]=X R_STATE[i]=2
+    continue
+  fi
+  case "$tmo" in ""|*[!0-9]*|0) tmo=60 ;; esac   # inventory-lint is the gate for a bad timeout
+  R_TMO[i]=$tmo
 done < "$ROWS"
+
+RUNNING=0 NEXT=0 POLL=0
+while :; do
+  # reap rows whose result file exists (or whose job vanished without one)
+  i=0
+  while [ "$i" -lt "$NROWS" ]; do
+    if [ "${R_STATE[i]}" = 1 ]; then
+      if [ -f "$STATE/$i.res" ]; then
+        { wait "${R_PID[i]}"; } 2>/dev/null
+        finish_row "$i"
+      elif [ $((POLL % 10)) = 0 ] && ! pid_alive "${R_PID[i]}"; then
+        { wait "${R_PID[i]}"; } 2>/dev/null   # job gone without a result file: finish_row records E_CRASH
+        finish_row "$i"
+      fi
+    fi
+    i=$((i + 1))
+  done
+  # start pending lane rows in inventory order while a slot is free
+  i=0
+  while [ "$i" -lt "$NROWS" ] && [ "$RUNNING" -lt "$WORKERS" ]; do
+    if [ "${R_STATE[i]}" = 0 ] && [ "${R_KIND[i]}" = L ]; then start_row "$i"; fi
+    i=$((i + 1))
+  done
+  flush_console
+  [ "$CURSOR" -lt "$NROWS" ] || break
+  if [ "$RUNNING" = 1 ]; then
+    # exactly one row in flight: block on it (a trapped signal still interrupts wait)
+    i=0
+    while [ "$i" -lt "$NROWS" ] && [ "${R_STATE[i]}" != 1 ]; do i=$((i + 1)); done
+    { wait "${R_PID[i]}"; } 2>/dev/null
+  else
+    sleep 0.1
+  fi
+  POLL=$((POLL + 1))
+done
+
+# With more than one worker, records were appended at completion: rewrite results.tsv in inventory
+# order (runner records first, then any foreign lines a row wrote itself, in their original order).
+# At one worker the file is already in inventory order and its bytes are left alone.
+if [ "$WORKERS" -gt 1 ]; then
+  RT="$RUND/.results.tmp"
+  : > "$RT"
+  i=0
+  while [ "$i" -lt "$NROWS" ]; do
+    [ -n "${R_REC[i]}" ] && printf '%s\n' "${R_REC[i]}" >> "$RT"
+    i=$((i + 1))
+  done
+  USED=" "
+  while IFS= read -r line || [ -n "$line" ]; do
+    found=0; i=0
+    while [ "$i" -lt "$NROWS" ]; do
+      case "$USED" in *" $i "*) ;; *)
+        if [ -n "${R_REC[i]}" ] && [ "$line" = "${R_REC[i]}" ]; then USED="$USED$i "; found=1; break; fi ;;
+      esac
+      i=$((i + 1))
+    done
+    [ "$found" = 1 ] || printf '%s\n' "$line" >> "$RT"
+  done < "$RESULTS"
+  mv "$RT" "$RESULTS"
+fi
 
 # Reconcile inventory against records; every violation is a visible line and exit 3.
 CL="$RUND/.checks"
