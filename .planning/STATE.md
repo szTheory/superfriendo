@@ -5,9 +5,9 @@ current_phase_name: Headless Runner and Installed-Artifact Proof
 current_plan: 10
 status: blocked
 stopped_at: Session resumed, proceeding to resume
-last_updated: "2026-12-01T22:33:56.107Z"
+last_updated: "2026-12-01T23:30:00.000Z"
 last_activity: 2026-12-01
-last_activity_desc: "Completed quick task 261201-nzm: E_ORPHAN inventory fix (three scheduled rows, lane-accounting preflight); no lane run"
+last_activity_desc: "Completed quick task 261201-p2g: recorded hosted run 46765782584 (failed at LLVM install step, lane never ran); FND-05/06 stay open"
 state_head: 967e45f75ebd5dfcab84a928336358a4d5b14f2c
 progress:
   total_phases: 7
@@ -31,8 +31,8 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 10
 Total Plans in Phase: 10
-Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked at hosted-repository and runtime authority boundaries
-Last activity: 2026-12-01 - Completed quick task 261201-nzm: E_ORPHAN inventory fix (three scheduled rows, lane-accounting preflight); no lane run
+Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked: the single approved hosted run failed at the LLVM install step and the window is consumed
+Last activity: 2026-12-01 - Completed quick task 261201-p2g: recorded hosted run 46765782584 failure at LLVM install; no hosted wall time measured
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
@@ -222,6 +222,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Current Execution Outcome
 
 - Phases 1-3 complete. Phase 4 Plans 01-09 complete. The required lane now has a passing consumed local window (PASS 42/42 rows and controls, 98.17s, loaded mode, 240s ceiling ok, idle 150s not measured) and throughput passed, both at candidate 5278d4bd54dc; PRF-10, RUN-04 and RUN-05 are complete with stated bounds. Plan 04-10 Task 2 (handoff) is done; Task 1 is blocked. Phase 4 stays open only for hosted CI (the owner must amend the G5 4-minute hosted lane-step cap and separately grant a hosted-run window; a GitHub route with repository creation and full-history push capability is also still needed) and the final handoff re-seal to the final candidate. The profile remains unqualified; the milestone is incomplete.
+- Hosted run 46765782584 (candidate 0d373547c6ac, 2026-12-01) concluded failure: `Install the pinned LLVM 21 bottle` failed with `Invalid tap name: '/users'` and the required lane never started. No hosted lane wall time or critical path was measured. The hosted window is consumed (`hosted_consumed=yes`), Actions are disabled and the repository has 1 run. FND-05 and FND-06 stay Pending. A second GitHub-only defect class is now on record (the first was the HTTP 422 parse rejection); local static checks did not predict either.
 
 ## Session Continuity
 
@@ -229,4 +230,4 @@ Last session: 2026-12-01T19:57:13.895Z
 Stopped at: Session resumed, proceeding to resume
 Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-10-PLAN.md
 
-Next actor: Project owner: decide the G5 lane-step-cap amendment (4-minute hosted cap), supply a GitHub route with repository-creation and full-history-push capability, and authorize the separate hosted-run window; do not enable Actions before that. No local window remains granted and no consumed window renews. Then the handoff package identity is re-sealed to the final candidate. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md.
+Next actor: Project owner: the hosted run was consumed and failed at the LLVM install step; decide whether to approve a new candidate that fixes the install step and a new hosted window (with the install approach reviewed first). Do not enable Actions before that. No window remains granted and no consumed window renews. Then the handoff package identity is re-sealed to the final candidate. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md.

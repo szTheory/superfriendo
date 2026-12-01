@@ -391,3 +391,14 @@ own Finder setting) before any window.
   remains unqualified. Hosted CI (FND-05, FND-06) remains unevidenced; a local pass does not substitute for a hosted run.
 - The installed package for this candidate (manifest `3573d80f...`) is later than the one sealed in 04-HANDOFF (`e576d86c...`);
   the handoff is re-sealed once the candidate stops moving.
+
+## Hosted run result at 0d373547c6ac (2026-12-01)
+
+- Run 46765782584 (attempt 1, `workflow_dispatch`) concluded failure.
+- The step `Install the pinned LLVM 21 bottle` failed after 3 s with the observed
+  message `Invalid tap name: '/users'` from `brew install --force-bottle --formula`.
+  The required lane never started.
+- No hosted lane wall time was measured; the 150/240-second targets have no hosted
+  verdict. `hosted_consumed=yes`; the run was not rerun.
+- Details: [`04-CI-REVIEW.md`](04-CI-REVIEW.md) and
+  `docs/decisions/phase4-runtime-windows.md`.

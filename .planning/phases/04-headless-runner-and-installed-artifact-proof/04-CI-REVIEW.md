@@ -1,6 +1,6 @@
 # Phase 4 hosted CI review
 
-**Status:** no hosted run exists to review (one dispatch was rejected before a run was created). FND-05 and FND-06 remain open.
+**Status:** one hosted run exists (run 46765782584, conclusion failure at the LLVM install step; the required lane never started). An earlier dispatch was rejected before any run was created. FND-05 and FND-06 remain open.
 
 ## Local policy evidence
 
@@ -23,14 +23,15 @@ to the run by `git rev-parse HEAD` at evidence time and an ignored
 `build/evidence/phase4-hosted-<H12>/approval.tsv` (H12 being H2's first 12 characters), never by a hash inside a
 tracked file. The hosted tree is NOT identical to the locally qualified
 `5278d4bd54dc` tree; the checked delta is limited to docs, two workflow timeout
-lines, the runner-context fix and the CI checker (see G5). No hosted run has
-occurred; the private repository `szTheory/xkq` exists with Actions disabled and 0
-runs.
+lines, the runner-context fix and the CI checker (see G5). The single approved
+hosted run has occurred and failed (see "Hosted run result" below); the private
+repository `szTheory/xkq` has Actions disabled and 1 run in total.
 
 ## Critical path and limitations
 
-There is no hosted CI critical path to measure and no low-cost duplicate setup
-to assess. The local required lane passed 42/42 rows in 98.17 seconds, loaded, at
+There is no hosted lane critical path to measure: the one hosted run failed at
+the install step before the lane ran, so no low-cost duplicate setup can be
+assessed from it. The local required lane passed 42/42 rows in 98.17 seconds, loaded, at
 `5278d4bd54dc` (local evidence only, see [`04-RUNTIME.md`](04-RUNTIME.md)). That
 local pass cannot satisfy FND-05 or FND-06.
 
@@ -39,6 +40,81 @@ canonical command once. Its listed compute ceiling is about $1.55 per run; enabl
 push, pull-request and manual triggers can recur without a monthly cap. Keep
 Actions disabled except for the single approved run. The LLVM and Wasmtime notice
 review remains required before any hosted installation.
+
+## Hosted run result (R10/R11, 2026-12-01)
+
+| Field | Value |
+|-------|-------|
+| Run id / attempt | 46765782584 / 1 |
+| Candidate H2 | `0d373547c6ac06db9a39a4db6c9d197d9a344a0c` |
+| Parent P2 | `783adbde088b6a814fc2c8eccc68fcc4b1f93753` |
+| Event | `workflow_dispatch` |
+| Runner | macos-15, ARM64 |
+| Created | 2026-12-01T23:01:49Z |
+| Conclusion | failure |
+
+Evidence check (run from a detached worktree of H2, as R9 allows):
+`/bin/bash checks/ci-workflow.sh --evidence-check --evidence-dir <downloaded evidence>`
+exited 1 with `FAIL-REASON: ci.evidence.job-not-success`. The downloaded
+`hosted.tsv` reports `job_status=failure`, `required_invocations=1`,
+`required_result_dirs=0` and `source_tree_sha256=missing`.
+
+Per-step durations from the job API (UTC; job 23:01:55 to 23:02:05, 10 s total):
+
+| Step | Result | Window | Duration |
+|------|--------|--------|----------|
+| Set up job | success | 23:01:54-23:01:55 | about 1 s |
+| Export runner temp paths for later steps | success | 23:01:55-23:01:55 | 0 s |
+| Check out full history without persisted credentials | success | 23:01:55-23:01:57 | 2 s |
+| Install the pinned LLVM 21 bottle | failure | 23:01:57-23:02:00 | 3 s |
+| Install the pinned Wasmtime release | skipped | 23:02:00 | 0 s |
+| Validate the host toolchain | skipped | 23:02:00 | 0 s |
+| Run the required lane once | skipped | 23:02:00 | 0 s |
+| Collect required evidence | success | 23:02:00 | 0 s |
+| Retain required evidence | success | 23:02:00-23:02:01 | 1 s |
+| Post Check out full history without persisted credentials | success | 23:02:01 | 0 s |
+| Complete job | success | 23:02:01-23:02:02 | 1 s |
+
+Failing step: the formula SHA-256 check passed (`llvm@21.rb: OK`) and the bottle
+download and its SHA-256 check passed. Then `brew install --force-bottle --formula
+"$formula_path"` (formula path `$RUNNER_TEMP/llvm@21.rb`) printed
+`Invalid tap name: '/users'` and the step exited 1. The message and the command
+are observed facts. The likely mechanism is that Homebrew read the absolute path
+argument, whose first component is `/Users`, as a tap-qualified formula name
+instead of a file path; this is likely, not reproduced, and unconfirmed.
+
+No hosted lane wall time was measured: the step `Run the required lane once` was
+skipped, so the 150-second idle and 240-second loaded targets have neither a pass
+nor a miss at hosted scale; the 98.17 s figure is local only.
+
+The hosted tree was H2, not the locally qualified `5278d4bd54dc` tree (delta
+per G5). Cost: one started macOS minute, about $0.06 (listed rate of $0.062 per
+started minute, not a bill). Critical path: job total 10 s, of which the install
+step took 3 s; saving candidates cannot be assessed because the lane did not run.
+Actions read back `false` and the repository runs total is 1. The window is
+consumed (`hosted_consumed=yes`) and there is no rerun.
+
+### Defect classes seen only on GitHub
+
+1. Dispatch rejected at parse: the `runner` context in job-level `env` (HTTP 422,
+   no run, no compute).
+2. A runtime failure: `brew install` of a downloaded formula path failed with
+   `Invalid tap name: '/users'`.
+
+Local static checks (actionlint, `checks/ci-workflow.sh --selftest`) cannot
+observe GitHub or Homebrew runtime behaviour, so a local pass does not predict a
+hosted pass.
+
+### Next step
+
+`/bin/bash checks/ci-workflow.sh --authority-check` is now EXPECTED to fail with
+`ci.authority.runtime-window-consumed` because `hosted_consumed=yes`; this is the
+checker working as designed and the checker is not changed. Any further hosted
+dispatch needs a new exact owner approval, a new window record and a new candidate
+that fixes the install step, with the install approach reviewed before approval.
+Runbook R10 and R11 are done for run 46765782584; the runbook text below is kept
+unchanged for future use, and R9's evidence check was run from a detached
+worktree of H2.
 
 ## Hosted-run RUNBOOK (one run, never rerun)
 
