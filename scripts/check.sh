@@ -124,14 +124,14 @@ abort_rows() {  # stop EVERY in-flight row (job, row group, watchdog) and sweep 
   local i=0 pid g w left n
   [ "$NROWS" -gt 0 ] || return 0
   while [ "$i" -lt "$NROWS" ]; do
-    [ "${R_STATE[i]}" = 1 ] && kill -TERM "${R_PID[i]}" 2>/dev/null
+    [ "${R_STATE[i]}" = 1 ] && [ "${R_PID[i]}" -gt 0 ] && kill -TERM "${R_PID[i]}" 2>/dev/null
     i=$((i + 1))
   done
   n=0
   while [ "$n" -lt 30 ]; do
     left=0; i=0
     while [ "$i" -lt "$NROWS" ]; do
-      [ "${R_STATE[i]}" = 1 ] && pid_alive "${R_PID[i]}" && left=1
+      [ "${R_STATE[i]}" = 1 ] && [ "${R_PID[i]}" -gt 0 ] && pid_alive "${R_PID[i]}" && left=1
       i=$((i + 1))
     done
     [ "$left" = 0 ] && break
@@ -141,18 +141,14 @@ abort_rows() {  # stop EVERY in-flight row (job, row group, watchdog) and sweep 
   while [ "$i" -lt "$NROWS" ]; do
     if [ "${R_STATE[i]}" = 1 ]; then
       pid=${R_PID[i]}
-      pid_alive "$pid" && kill -KILL "$pid" 2>/dev/null
-      { wait "$pid"; } 2>/dev/null
-    fi
-    if [ "${R_STATE[i]}" = 1 ] || [ "${R_STATE[i]}" = 2 ]; then
-      if [ -f "$STATE/$i.pid" ]; then
+      if [ "$pid" -gt 0 ]; then
+        pid_alive "$pid" && kill -KILL "$pid" 2>/dev/null
+        { wait "$pid"; } 2>/dev/null
+      fi
+      if [ -f "$STATE/$i.pid" ]; then   # only an in-flight row's recorded group and watchdog; finished rows are never signalled (pid reuse)
         read -r g w < "$STATE/$i.pid"
-        if [ "${R_STATE[i]}" = 1 ]; then
-          [ -z "${g:-}" ] || stop_row "$g"
-        else
-          [ -z "${g:-}" ] || kill_group "$g" KILL
-        fi
-        [ -z "${w:-}" ] || kill_tree "$w"
+        [ -z "${g:-}" ] || [ "$g" -le 0 ] 2>/dev/null || stop_row "$g"
+        [ -z "${w:-}" ] || [ "$w" -le 0 ] 2>/dev/null || kill_tree "$w"
       fi
     fi
     i=$((i + 1))
