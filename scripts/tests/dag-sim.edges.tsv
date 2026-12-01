@@ -1,0 +1,37 @@
+# DAG edges for the Phase 4 required-lane row-scheduler simulation (PROTOTYPE; not read by scripts/check.sh).
+# '*' = every other row (a wildcard row also waits for earlier wildcard rows). 'unverified' in evidence = treated as present.
+row	depends_on	evidence
+gen-l0-repro	-	producer: writes fixtures/diag-l0.bin (checks/gen-l0-repro.sh:5,63)
+s0-source	-	producer: writes fixtures/s0-source/run-a (checks/s0-source.sh:68)
+build-relocate	gen-l0-repro	reads fixtures/diag-l0.bin (checks/build-relocate.sh:12,52)
+build-relocate	s0-source	current_row_pass gen-l0-repro && s0-source (checks/build-relocate.sh:163); S0 images read from fixtures/s0-source (:164)
+core-tests	s0-source	ensure_s0_fixtures regenerates when absent, so a race writer exists if run unordered (checks/core-tests.sh:47; scripts/lib/ensure-s0-fixtures.sh:8-30)
+core-mutants	s0-source	ensure_s0_fixtures (checks/core-mutants.sh:398; scripts/lib/ensure-s0-fixtures.sh:8-30)
+consumer-ctest	build-relocate	needs consumer-build/CMakeCache.txt (checks/consumer-ctest.sh:35,46)
+consumer-ctest	gen-l0-repro	needs fixtures/diag-l0.bin (checks/consumer-ctest.sh:38,47)
+consumer-ctest	s0-source	S0 PASS/FAIL images under fixtures/s0-source/run-a (checks/consumer-ctest.sh:40-42,48)
+l0-replay	build-relocate	BIN=consumer-build/xkq-replay (checks/l0-replay.sh:32)
+l0-replay	gen-l0-repro	FIX=fixtures/diag-l0.bin (checks/l0-replay.sh:33)
+l0-controls	build-relocate	BIN=consumer-build/xkq-replay (checks/l0-controls.sh:33)
+l0-controls	gen-l0-repro	FIX=fixtures/diag-l0.bin (checks/l0-controls.sh:34)
+seed-determinism	build-relocate	BIN=consumer-build/xkq-replay (checks/seed-determinism.sh:31)
+seed-determinism	gen-l0-repro	FIX=fixtures/diag-l0.bin (checks/seed-determinism.sh:32)
+refusal-twin	build-relocate	BIN=consumer-build/xkq-contract (checks/refusal-twin.sh:31)
+refusal-twin	gen-l0-repro	FIX=fixtures/diag-l0.bin (checks/refusal-twin.sh:32)
+alloc-injection	build-relocate	BIN=consumer-build/xkq-contract (checks/alloc-injection.sh:31)
+alloc-injection	gen-l0-repro	FIX=fixtures/diag-l0.bin (checks/alloc-injection.sh:32)
+sha256-vectors	build-relocate	BIN=consumer-build/xkq-replay (checks/sha256-vectors.sh:27)
+check-names	build-relocate	LIB under prefix-plain (checks/check-names.sh:130,227)
+check-names	gen-l0-repro	GEN=fixtures/diag-l0.bin (checks/check-names.sh:257)
+poison-differential	gen-l0-repro	GENFIX=fixtures/diag-l0.bin (checks/poison-differential.sh:33); extra edge not in owner list; it builds its own CHECK_OUT/poison (:49)
+s0-replay	gen-l0-repro	current_row_pass gen-l0-repro (checks/s0-replay.sh:39)
+s0-replay	build-relocate	current_row_pass build-relocate (checks/s0-replay.sh:39)
+s0-replay	s0-source	current_row_pass s0-source; images under fixtures/s0-source (checks/s0-replay.sh:39,45-47)
+audio-observer	build-relocate	current_row_pass build-relocate, consumer-build and prefix-moved (checks/audio-observer.sh:111-116)
+runner-output	gen-l0-repro	current_row_pass gen-l0-repro (checks/runner-output.sh:48)
+runner-output	build-relocate	current_row_pass build-relocate; prefix-moved/bin/xkq-run (checks/runner-output.sh:34,48)
+runner-output	s0-source	current_row_pass s0-source (checks/runner-output.sh:49)
+runner-output	s0-replay	current_row_pass s0-replay (checks/runner-output.sh:49)
+s0-profile	s0-source	unverified: owner listed s0-profile as a reader, but checks/s0-profile.sh reads only the profile file and CHECK_OUT only as CONTROL_OUT (:124); treated as present
+claim-check	*	unverified-as-listed: claims need a PASS record in THIS run for each cited row, read from CHECK_RESULTS (checks/claim-check.sh:8-9); treated as depending on every other row
+identity-validate	*	reads $CHECK_OUT/s0-run-evidence.tsv written by s0-replay (checks/identity-validate.sh:181,237; checks/s0-replay.sh:729-730) and run results (:111); treated as depending on every other row
