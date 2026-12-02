@@ -30,6 +30,13 @@ static uint32_t snes_audio_advance(xkq_core_sys *s, uint64_t t);
 static uint32_t snes_dma_preflight_unit(xkq_core_sys *s, uint64_t start_floor);
 static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t frame_before, uint32_t *yielded);
 
+/* The audio units are parts of this unity translation unit (plan 07-07); each is also a standalone unit under c/apu. */
+#include "../apu/spc700.c"
+#include "../apu/dsp.c"
+
+static void snes_apu_catch_up(xkq_core_sys *s);
+static void snes_apu_reset(xkq_core_sys *s);
+
 #include "sched.inc"
 
 #include "bus.inc"
@@ -173,6 +180,12 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_audio_frame_samples = 0u;
   s->snes_audio_remainder = 0u;
   s->snes_audio_reserved = 0u;
+  s->snes_apu_cycles = 0u;
+  s->snes_apu_dsp_n = 0u;
+  xkq_core_spc700_init(&s->snes_spc);
+  xkq_core_dsp_init(&s->snes_dsp);
+  for (i = 0u; i < XKQ_SNES_APU_RING_SAMPLES * 4u; i++) s->snes_audio_ring[i] = 0u;
+  for (i = 0u; i < 8u; i++) s->snes_apu_pad[i] = 0u;
   s->snes_wrmpya = 0u;
   s->snes_wrdiv = 0u;
   s->snes_rddiv = 0u;
@@ -364,6 +377,9 @@ static void snes_init_beam(xkq_core_sys *s) {
   s->snes_audio_frame_samples = 0u;
   s->snes_audio_remainder = 0u;
   s->snes_audio_reserved = 0u;
+  s->snes_apu_cycles = 0u;
+  s->snes_apu_dsp_n = 0u;
+  snes_apu_reset(s);
   s->snes_vblank = s->snes_line >= 224u ? 1u : 0u;
   s->snes_field = 0u;
   s->snes_region = XKQ_SNES_REGION_NTSC;
@@ -380,6 +396,72 @@ static uint32_t snes_next_frame_clock(const xkq_core_sys *s, uint64_t *out) {
   return 1u;
 }
 
+/* ---- Plan 07-07: the integrated audio subsystem (SPC700 + S-DSP + ARAM + clean-room IPL) ----
+ * Model assumptions (not hardware claims): 32 SMP cycles per 32 kHz sample, so one SMP cycle is 2684659/128000 master
+ * clocks (about 1.024 MHz); the SMP runs instruction-atomically, in catch-up, to the cumulative cycle count the existing
+ * sample-count model implies; the DSP produces one sample each time the SMP clock crosses a multiple of 32, never more
+ * samples than the count model, so the sample counts per frame equal the Phase 4 silent model. The DSP register file lives
+ * in snes_dsp; the SMP's $F3 reads see a mirror refreshed after every DSP sample and every forwarded write. */
+static void snes_apu_reset(xkq_core_sys *s) {
+  xkq_core_spc700_reset(&s->snes_spc);
+  s->snes_dsp.reg[XKQ_DSP_FLG] = 0xE0u; /* the documented power-on FLG: soft reset, mute, echo write disabled */
+  s->snes_spc.dsp_reg[XKQ_DSP_FLG] = 0xE0u;
+}
+
+static void snes_apu_emit(xkq_core_sys *s) {
+  uint32_t i;
+  uint32_t slot = (uint32_t)(s->snes_apu_dsp_n & (uint64_t)(XKQ_SNES_APU_RING_SAMPLES - 1u)) * 4u;
+  uint32_t l;
+  uint32_t r;
+  xkq_core_dsp_sample(&s->snes_dsp, s->snes_spc.ram);
+  for (i = 0u; i < 128u; i++) s->snes_spc.dsp_reg[i] = s->snes_dsp.reg[i];
+  l = (uint32_t)s->snes_dsp.out_l;
+  r = (uint32_t)s->snes_dsp.out_r;
+  s->snes_audio_ring[slot] = (uint8_t)l;
+  s->snes_audio_ring[slot + 1u] = (uint8_t)(l >> 8);
+  s->snes_audio_ring[slot + 2u] = (uint8_t)r;
+  s->snes_audio_ring[slot + 3u] = (uint8_t)(r >> 8);
+  s->snes_apu_dsp_n += 1u;
+}
+
+static void snes_apu_catch_up(xkq_core_sys *s) {
+  uint64_t target = s->snes_audio_samples_total * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE +
+                    ((uint64_t)s->snes_audio_remainder * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE) / SNES_AUDIO_SAMPLE_DENOMINATOR;
+  for (;;) {
+    if (s->snes_apu_dsp_n < s->snes_audio_samples_total &&
+        s->snes_apu_cycles >= (s->snes_apu_dsp_n + 1u) * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE) {
+      snes_apu_emit(s);
+      continue;
+    }
+    if (s->snes_apu_cycles < target) {
+      s->snes_apu_cycles += (uint64_t)xkq_core_spc700_step(&s->snes_spc);
+      if (s->snes_spc.dsp_wr_flag != 0u) {
+        uint32_t addr = (uint32_t)s->snes_spc.dsp_wr_addr & 0x7Fu;
+        xkq_core_dsp_write(&s->snes_dsp, addr, s->snes_spc.dsp_wr_val);
+        s->snes_spc.dsp_reg[addr] = s->snes_dsp.reg[addr];
+        s->snes_spc.dsp_wr_flag = 0u;
+      }
+      continue;
+    }
+    break;
+  }
+}
+
+uint32_t xkq_core_snes_audio_copy(const xkq_core_sys *s, uint64_t first, uint32_t count, uint8_t *dst) {
+  uint32_t i;
+  uint32_t k;
+  if (s->snes_enabled == 0u || count > XKQ_SNES_APU_RING_SAMPLES || first > s->snes_apu_dsp_n ||
+      count > s->snes_apu_dsp_n - first) return 0u;
+  /* the oldest retained sample index is dsp_n - 8192 (or 0) */
+  if (s->snes_apu_dsp_n > (uint64_t)XKQ_SNES_APU_RING_SAMPLES &&
+      first < s->snes_apu_dsp_n - (uint64_t)XKQ_SNES_APU_RING_SAMPLES) return 0u;
+  for (i = 0u; i < count; i++) {
+    uint32_t slot = (uint32_t)((first + (uint64_t)i) & (uint64_t)(XKQ_SNES_APU_RING_SAMPLES - 1u)) * 4u;
+    for (k = 0u; k < 4u; k++) dst[i * 4u + k] = s->snes_audio_ring[slot + k];
+  }
+  return 1u;
+}
+
 /* Project the cumulative candidate count without multiplying an unbounded clock by the rate. */
 static uint32_t snes_audio_project(const xkq_core_sys *s, uint64_t t, uint64_t *total_out,
                                   uint32_t *remainder_out) {
@@ -390,7 +472,8 @@ static uint32_t snes_audio_project(const xkq_core_sys *s, uint64_t t, uint64_t *
   uint64_t carry;
   if (s->snes_audio_epoch > s->snes_audio_clock || s->snes_audio_clock > t ||
       s->snes_audio_remainder >= SNES_AUDIO_SAMPLE_DENOMINATOR || s->snes_audio_reserved != 0u ||
-      s->snes_audio_frame_origin_total > s->snes_audio_samples_total) return 0u;
+      s->snes_audio_frame_origin_total > s->snes_audio_samples_total ||
+      s->snes_apu_dsp_n != s->snes_audio_samples_total) return 0u;
   elapsed = t - s->snes_audio_clock;
   whole = elapsed / SNES_AUDIO_SAMPLE_DENOMINATOR;
   fraction = elapsed % SNES_AUDIO_SAMPLE_DENOMINATOR;
@@ -413,6 +496,7 @@ static uint32_t snes_audio_advance(xkq_core_sys *s, uint64_t t) {
   s->snes_audio_clock = t;
   s->snes_audio_samples_total = total;
   s->snes_audio_remainder = remainder;
+  snes_apu_catch_up(s);
   return 1u;
 }
 
@@ -940,6 +1024,8 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
   }
   if (dev == BUS_DEV_WRAM_MIRROR) s->wram[a & 0x1FFFu] = (uint8_t)data;
   else if (dev == BUS_DEV_WRAM) s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] = (uint8_t)data;
+  else if (dev == BUS_DEV_PPU && (a & 0xFFFFu) >= 0x2140u && (a & 0xFFFFu) <= 0x217Fu)
+    xkq_core_spc700_port_write(&s->snes_spc, a & 3u, (uint8_t)data); /* $2140-$217F mirror the four APU ports */
   else if (dev == BUS_DEV_PPU) snes_ppu_write(s, a & 0xFFFFu, data);
   else if (dev == BUS_DEV_IOREG) {
     uint32_t reg = a & 0xFFFFu;
@@ -1144,6 +1230,7 @@ static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_
   if (row == 0u) return (uint32_t)s->wram[a & 0x1FFFu] | 0xFF00u;
   if (row == 10u) return (uint32_t)s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] | 0xFF00u;
   if (row == 2u) {
+    if (reg >= 0x2140u && reg <= 0x217Fu) return (uint32_t)xkq_core_spc700_port_read(&s->snes_spc, reg & 3u) | 0xFF00u;
     if (reg == 0x2139u && snes_ppu_vram_supported(s) != 0u)
       return (uint32_t)s->snes_vram[(s->snes_ppu_vram_addr << 1) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
     if (reg == 0x213Au && snes_ppu_vram_supported(s) != 0u)
@@ -1178,6 +1265,80 @@ static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_
     if (reg == 0x4219u) return ((s->snes_auto_published >> 8) & 0xFFu) | 0xFF00u;
   }
   return 0u;
+}
+
+static uint32_t snes_put_bytes(uint8_t *dst, uint32_t at, const uint8_t *src, uint32_t n) {
+  uint32_t i;
+  for (i = 0u; i < n; i++) dst[at + i] = src[i];
+  return at + n;
+}
+
+/* Plan 07-07: every APU field, little endian, field by field (sizes in sys.h). */
+static uint32_t snes_apu_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t at) {
+  uint32_t i;
+  uint32_t j;
+  const xkq_core_spc700 *c = &s->snes_spc;
+  const xkq_core_dsp *d = &s->snes_dsp;
+  dst[at] = (uint8_t)c->pc;
+  dst[at + 1u] = (uint8_t)(c->pc >> 8);
+  at += 2u;
+  dst[at++] = c->ctl;
+  dst[at++] = c->flat;
+  dst[at++] = c->a;
+  dst[at++] = c->x;
+  dst[at++] = c->y;
+  dst[at++] = c->sp;
+  dst[at++] = c->psw;
+  dst[at++] = c->test;
+  dst[at++] = c->dsp_addr;
+  at = snes_put_bytes(dst, at, c->in, 4u);
+  at = snes_put_bytes(dst, at, c->out, 4u);
+  at = snes_put_bytes(dst, at, c->timer_target, 3u);
+  at = snes_put_bytes(dst, at, c->timer_stage, 3u);
+  at = snes_put_bytes(dst, at, c->timer_out, 3u);
+  for (i = 0u; i < 3u; i++) {
+    dst[at] = (uint8_t)c->timer_div[i];
+    dst[at + 1u] = (uint8_t)(c->timer_div[i] >> 8);
+    at += 2u;
+  }
+  dst[at++] = c->dsp_wr_flag;
+  dst[at++] = c->dsp_wr_addr;
+  dst[at++] = c->dsp_wr_val;
+  at = snes_put_bytes(dst, at, c->pad0, 3u);
+  at = sched_put64(dst, at, c->cycles);
+  at = snes_put_bytes(dst, at, c->dsp_reg, 128u);
+  at = snes_put_bytes(dst, at, c->ram, 65536u);
+  at = snes_put_bytes(dst, at, d->reg, 128u);
+  at = sched_put32(dst, at, d->counter);
+  at = sched_put32(dst, at, d->echo_pos);
+  at = sched_put32(dst, at, d->kon_latch);
+  at = sched_put32(dst, at, (uint32_t)d->out_l);
+  at = sched_put32(dst, at, (uint32_t)d->out_r);
+  for (i = 0u; i < 8u; i++) at = sched_put32(dst, at, (uint32_t)d->fir_l[i]);
+  for (i = 0u; i < 8u; i++) at = sched_put32(dst, at, (uint32_t)d->fir_r[i]);
+  for (i = 0u; i < 8u; i++) {
+    dst[at] = (uint8_t)d->v_addr[i];
+    dst[at + 1u] = (uint8_t)(d->v_addr[i] >> 8);
+    at += 2u;
+  }
+  for (i = 0u; i < 8u; i++) at = sched_put32(dst, at, d->v_counter[i]);
+  for (i = 0u; i < 8u; i++) at = sched_put32(dst, at, (uint32_t)d->v_env[i]);
+  for (i = 0u; i < 8u; i++) at = sched_put32(dst, at, (uint32_t)d->v_prev_out[i]);
+  for (i = 0u; i < 8u; i++) {
+    for (j = 0u; j < 16u; j++) at = sched_put32(dst, at, (uint32_t)d->v_buf[i][j]);
+  }
+  for (i = 0u; i < 8u; i++) {
+    for (j = 0u; j < 3u; j++) at = sched_put32(dst, at, (uint32_t)d->v_hist[i][j]);
+  }
+  at = snes_put_bytes(dst, at, d->v_mode, 8u);
+  at = snes_put_bytes(dst, at, d->v_on, 8u);
+  at = snes_put_bytes(dst, at, d->v_kon_delay, 8u);
+  at = snes_put_bytes(dst, at, d->pad0, 8u);
+  at = sched_put32(dst, at, d->noise);
+  at = sched_put64(dst, at, s->snes_apu_cycles);
+  at = sched_put64(dst, at, s->snes_apu_dsp_n);
+  at = snes_put_bytes(dst, at, s->snes_audio_ring, XKQ_SNES_APU_RING_SAMPLES * 4u);
+  return at;
 }
 
 static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap) {
@@ -1291,6 +1452,7 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at += XKQ_SNES_OAM_BYTES;
   for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) dst[at + i] = s->snes_work_frame[i];
   at += XKQ_SNES_FRAME_BYTES;
+  at = snes_apu_write_state(s, dst, at);
   return at;
 }
 

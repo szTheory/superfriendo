@@ -1,5 +1,9 @@
 # checks/core-tests.expected - the exact case inventory of xkq-core-tests (sorted, one per line).
 # Compared with the executed names by checks/core-tests.sh; a case is added here in the commit that adds it.
+apu.ipl-upload-note
+apu.negative-controls
+apu.port-mirror
+apu.silent-without-traffic
 bus.checked-read-fires
 bus.clock-refusal
 bus.cpu-open-bus-lda

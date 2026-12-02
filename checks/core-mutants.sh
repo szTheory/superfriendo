@@ -246,7 +246,7 @@ run_mutant() {
   local d_core="" d_mini="" d_sample="" have_core=0 have_mini=0 have_sample=0
   local o_core="" o_mini="" o_sample="" any_empty=0 bad=0 report="" vbin="" set vfile ops want got
   mkdir -p "$w/c" "$w/tests" "$w/consumer" "$w/fixtures" "$w/docs/cpu" "$w/checks" || { echo "ENV: cannot create $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
-  cp -R "$ROOT/c/core" "$w/c/core" && cp -R "$ROOT/tests/core" "$w/tests/core" && cp -R "$ROOT/tests/bus" "$w/tests/bus" &&
+  cp -R "$ROOT/c/core" "$w/c/core" && cp -R "$ROOT/c/apu" "$w/c/apu" && cp -R "$ROOT/tests/core" "$w/tests/core" && cp -R "$ROOT/tests/bus" "$w/tests/bus" &&
     cp "$ROOT/consumer/sha256.c" "$ROOT/consumer/sha256.h" "$w/consumer/" && cp "$ROOT/fixtures/sha256.vectors" "$w/fixtures/" &&
     cp "$ROOT/docs/cpu/opcodes.tsv" "$ROOT/docs/cpu/recipes.tsv" "$w/docs/cpu/" && cp "$ROOT/checks/cpu-implemented.txt" "$w/checks/" ||
     { echo "ENV: cannot copy the sources into $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }

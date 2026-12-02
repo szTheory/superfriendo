@@ -40,6 +40,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../apu/spc700.h"
+#include "../apu/dsp.h"
+
 /* Pins passed to the boundary (D-06). E, M and X are appended by the CPU snapshot (pins_emx), never passed in. */
 #define XKQ_PIN_VDA 1u
 #define XKQ_PIN_VPA 2u
@@ -127,7 +130,18 @@
 #define XKQ_SNES_PPU2_WORDS (17u + 2u * XKQ_SNES_PPU_LOG_ENTRIES + 3u)
 #define XKQ_SNES_PPU2_STATE_BYTES (XKQ_SNES_PPU2_WORDS * 4u + XKQ_SNES_OAM_BYTES + XKQ_SNES_FRAME_BYTES)
 #define XKQ_SNES_HDMA_STATE_BYTES (12u * 4u)
-#define XKQ_SNES_APPENDED_BYTES (XKQ_SNES_MULDIV_STATE_BYTES + XKQ_SNES_PPU2_STATE_BYTES + XKQ_SNES_HDMA_STATE_BYTES)
+/* Plan 07-07: the integrated SPC700 + S-DSP + 64 KiB ARAM and the raw 32 kHz S16 stereo ring. Serialized sizes, field by field:
+ * SPC700 = 65712 (pc 2, ctl/flat 2, a x y sp psw 5, test, dsp_addr 2, in out 8, timer target/stage/out 9, timer_div 6,
+ * dsp_wr flag/addr/val + pad 6, cycles 8, dsp_reg 128, ram 65536); S-DSP = 968 (reg 128, counter/echo_pos/kon_latch 12,
+ * out_l/out_r 8, fir 64, v_addr 16, v_counter 32, v_env 32, v_prev_out 32, v_buf 512, v_hist 96, v_mode/v_on/v_kon_delay 24,
+ * pad 8, noise 4); two u64 counters (SMP cycles, DSP samples); the ring (8192 stereo S16LE pairs). */
+#define XKQ_SNES_APU_RING_SAMPLES 8192u
+#define XKQ_SNES_APU_SMP_PER_SAMPLE 32u
+#define XKQ_SNES_APU_SPC_BYTES 65712u
+#define XKQ_SNES_APU_DSP_BYTES 968u
+#define XKQ_SNES_APU_STATE_BYTES (XKQ_SNES_APU_SPC_BYTES + XKQ_SNES_APU_DSP_BYTES + 16u + XKQ_SNES_APU_RING_SAMPLES * 4u)
+#define XKQ_SNES_APPENDED_BYTES (XKQ_SNES_MULDIV_STATE_BYTES + XKQ_SNES_PPU2_STATE_BYTES + XKQ_SNES_HDMA_STATE_BYTES + \
+                                 XKQ_SNES_APU_STATE_BYTES)
 #define XKQ_SNES_INPUT_OK 0
 #define XKQ_SNES_INPUT_BAD_ARG 1
 #define XKQ_SNES_INPUT_QUEUE_FULL 2
@@ -338,6 +352,17 @@ typedef struct xkq_core_sys {
   uint8_t snes_work_frame[XKQ_SNES_FRAME_BYTES];
   uint8_t snes_line_obj_color[256];
   uint8_t snes_line_obj_prio[256];
+  /* Plan 07-07: the SPC700, the S-DSP and the stereo ring. SMP clock model assumption: 32 SMP cycles per 32 kHz sample, so
+   * one SMP cycle is 2684659 / 128000 = 20.9739 master clocks (about 1.0240 MHz from the NTSC master clock; the SMP's
+   * real oscillator is separate and not claimed). snes_apu_cycles counts SMP cycles consumed (an instruction may overshoot
+   * the target by its length); snes_apu_dsp_n counts DSP samples produced and always equals snes_audio_samples_total at a
+   * settled point. Sample n of the stream sits in ring slot n % 8192 as left then right S16 little endian. */
+  uint64_t snes_apu_cycles;
+  uint64_t snes_apu_dsp_n;
+  xkq_core_spc700 snes_spc;
+  xkq_core_dsp snes_dsp;
+  uint8_t snes_audio_ring[XKQ_SNES_APU_RING_SAMPLES * 4u];
+  uint8_t snes_apu_pad[8];
 } xkq_core_sys;
 
 _Static_assert(_Alignof(xkq_core_sys) <= 16, "state alignment must be at most 16 (D-04)");
@@ -372,6 +397,10 @@ void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed);
 const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count);
 /* Initialize the full caller-owned envelope from a valid immutable LoROM view; refusal leaves it unchanged. */
 const char *xkq_core_snes_power_on(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count);
+/* Copies `count` stereo S16LE pairs of the produced stream, starting at absolute sample index `first`, into dst (4*count
+ * bytes). Returns 1 on success; returns 0 and writes nothing when the range is not inside the retained window (the most recent
+ * 8192 samples) or has not been produced. Raw native-rate samples only; the core never converts the rate (APU-04). */
+uint32_t xkq_core_snes_audio_copy(const xkq_core_sys *s, uint64_t first, uint32_t count, uint8_t *dst);
 /* Queue a port-1 standard-pad state change at an absolute master-clock timestamp. Equal timestamps
  * are accepted in insertion order; invalid requests and full capacity leave the complete state unchanged. */
 int32_t xkq_core_snes_queue_input(xkq_core_sys *s, uint32_t port, uint32_t state, uint64_t at);
