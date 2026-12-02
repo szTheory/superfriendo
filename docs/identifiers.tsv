@@ -27,3 +27,5 @@ spc700_component_profile_id	spc700_component_profile_id	apu-spc700-flat	claim pr
 snapshot_format	snapshot_format	xkq-save-v1	format id of the versioned S0 machine snapshot written by xkq_snapshot (experimental, no cross-version promise)	active
 digest_domain_state	digest_domain_state	xkq-state-v0\0	domain-separation prefix of the machine-state digest over the snapshot payload	active
 snapshot_sidecar_format	snapshot_sidecar_format	xkq-snapshot-sidecar-v1	completion and identity record of one snapshot file written beside it by xkq-run (hashes and counters only)	active
+trace_format	trace_format	xkq-trace-v0	text TSV trace of one S0 run with one line per advance(1) step, written by xkq-run --trace (experimental, no cross-version promise)	active
+trace_diff_binary	trace_diff_binary	xkq-trace-diff	non-installed check tool: first-divergence diff of two xkq-trace-v0 files	active
