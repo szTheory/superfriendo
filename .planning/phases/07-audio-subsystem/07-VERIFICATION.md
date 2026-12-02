@@ -98,7 +98,7 @@ Resolution status:
 
 ## Verdict (2026-12-02)
 APU-02, APU-03, APU-04: complete (local, model-level, lane-verified on 9f21186). APU-01: complete only for the modelled formulas; the
-requirement text is not met as written, pending B1. Phase 7: executed and lane-verified; NOT marked complete until the owner decides B1.
+requirement text is not met as written, pending B1. Phase 7: executed and lane-verified; NOT marked complete until the owner decides B1. (Superseded by the final verdict below.)
 
 ## W1 gap closure (independent verification, 2026-12-02)
 Closes W1 and the W2 boundary escapes of `07-INDEPENDENT-VERIFICATION.md`; the vendored 2,048-test sample is unchanged.
@@ -106,3 +106,21 @@ Closes W1 and the W2 boundary escapes of `07-INDEPENDENT-VERIFICATION.md`; the v
 - `checks/mutants.tsv` now registers 19 APU mutants (12 `dsp-*`, 6 `spc-*`, `sys-apu-catchup-boundary`): 39 mutants plus `none`, each caught by exactly its declared cases (ruling DEV2-M4; new `dsp=`/`apu=` suites in `checks/core-mutants.sh`). All eight verifier survivors are now killed (dsp.c:134, :285, sys.c:436, spc700.c:496, :507, :508, :512) or proven equivalent (dsp.c:196 as a comparison constant, `> 0x3FFE`; the assignment twin `pitch = 0x3FFE` is a registered mutant and is killed). The :507 DAA probe is not equivalent: A=$9A, C=0, H=0 gives $00 with C set against $A0 with C clear.
 - Standalone `core-mutants`: 18.3 s wall (was about 13.6 s for 20).
 - Required lane on the clean tree 7310d22 (`scripts/check.sh --lane required --require-clean --out build/check-w1`): `CHECK RESULT: PASS (48/48 required, 48 controls)`, 94.77 s real, 1-minute load 12.22 at start (loaded host; within the 240 s loaded budget, above the 150 s idle figure, which is not the applicable target under that load). Slowest rows: check-rights 41 s, checker-selftest 26 s, core-mutants 26 s, core-tests 25 s, poison-differential 20 s.
+
+## Owner batch, profile revision and final verdict (2026-12-02)
+Authority: `docs/decisions/phase7-owner-batch-2026-12-02.md` (owner-direct "follow ur recs"), and the standing local lane approval.
+
+Resolution of the open gaps, each re-read against the independent verification:
+- B1 CLOSED by the owner's amendment: ROADMAP SC2 and APU-01 now say "modelled DSP formulas, lane-verified with hand-derived oracles"; hardware-accurate quirks (gaussian table, 32-slot timing, key-on/counter-phase quirks) are a later phase and need a G3-class fixture decision first. The original wording is preserved in the decision record. The claims' not-tested lines are unchanged and still list every unmodelled quirk.
+- W1 CLOSED (19 APU mutants, each caught by exactly its declared cases; section above).
+- W2 CLOSED for the boundary escapes by hand-derived `div-ya-x` and `daa-das` cases; the vendored 2,048-test sample is unchanged and still weaker than the full set, which no lane runs against the core (W3 wording fixed).
+- W3, W5 FIXED earlier. W6 stays RECORDED and is now the stated strength of APU-01 (self-consistency with the model text, not hardware agreement).
+- W4 CLOSED: S0 profile lines `ipl_source=clean-room-original;g9-option-a;ipl-fidelity-not-hardware;no-nintendo-bytes` and `apu_shortcut=none;spc700-dsp-model-native-32khz;no-hardware-audio-claim`; `owner_confirmed=G4:2026-12-02` and `owner_record` moved to the new `docs/decisions/G4-profile-revision-apu-labels.md` (new `profile_sha256` `3f445aa54f396bc9ae544376d7ec488d5edc167827c2ef5b47f7fa4a7beb5a17`; the old G4 record and hash `5271a745...` remain, with superseded notes on the Phase 3 and 4 records). Successor scope record `docs/decisions/phase7-audio-scope.md`; `checks/audio-observer.sh` now asserts the new labels (test-first: the checks were changed first and failed red, then the data followed). Installed package, runner (`consumer/replay.c`), `package-manifest`, `wasm-replay` and identity validation follow the new record path. `package-manifest --selftest` and `installed-runner --selftest` pass standalone. The hosted Phase 4 package stays valid for the old hash and is not re-run. `wasm-replay` itself still needs the wasm toolchain window (string and path edits only, not run).
+- Open, non-blocking: the scheduled full-set row is not added (I4: the passing scheduled log is still not retained); `checks/lane-budget.tsv` has no Phase 6-7 rows.
+
+Lane runs on the final tree (HEAD 7495725, clean, standing local approval; logs ignored under `build/`):
+- Required: first attempt on 3783400 FAILED 45/48 (`runner-output`: the runner still hard-coded the old confirmation date; fixed in 7495725). Final: `scripts/check.sh --lane required --require-clean --out build/check-p7c` PASS 48/48 required, 48 controls, run 20261202T050035Z-68566, real 58.71 s (user 113.52, sys 108.42), 1-minute load 7.36 at start; slowest check-rights 22 s, core-mutants 18 s, core-tests 17 s.
+- Owner-local: `--lane owner-local --out build/check-p7c-ol` PASS 2/2, 49.09 s, load 9.08 after the run (12.53 on the earlier reading), scenario-replay 49 s, scenario-build 10 s.
+- Cheap gates: claim-lint (+control), inventory-lint, bash32-compat, `check-rights --history` pass.
+
+Final verdict: **Phase 7 COMPLETE** as a local, model-level result under the amended contract. APU-01..APU-04 satisfied; no hardware, accuracy or compatibility claim. Remaining items are listed above and in `.planning/m2-MILESTONE-AUDIT.md`.

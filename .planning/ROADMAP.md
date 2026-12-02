@@ -26,7 +26,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 4: Headless Runner and Installed-Artifact Proof** - Headless runner with separate outputs and semantic replay checks, relocatable package proven through a moved consumer, cross-target determinism control, CI and performance lane (closed 2026-12-02; LFU-01 accepted as scoped by the owner: runner progress/video digests not reproducible through lf_*; REL-01 closed by local lane pass 42/42; see 05-VERIFICATION.md and m1-MILESTONE-AUDIT.md)
 - [x] **Phase 5: libfuturo Adapter Proof and Milestone Close** - Scratch, non-qualifying libfuturo adapter with a classified gap list; APU-handshake question answered (no handshake in the candidate; Phase 6 before 7 stays, G9 unchanged); first planning milestone closed without a release (closed 2026-12-02; LFU-01 accepted as scoped by the owner: runner progress/video digests not reproducible through lf_*; REL-01 closed by local lane pass 42/42; see 05-VERIFICATION.md and m1-MILESTONE-AUDIT.md)
 - [x] **Phase 6: First Playable Scenario** - PPU, HDMA and interrupt behaviour sufficient for a source-built, rights-cleared homebrew scenario replayed with semantic game-state assertions (complete 2026-12-02: required lane 48/48, owner-local lane 2/2 on 9f21186; scenario claim only, not compatibility)
-- [ ] **Phase 7: Audio Subsystem** - SPC700 and S-DSP at native 32 kHz stereo, verified at sample level, with the boot ROM provided per the owner's IPL stance (executed and lane-verified locally 2026-12-02: required lane 48/48 in 79 s; independent verification gaps_found: APU-02..04 complete, APU-01 and SC2 "DSP quirks" await an owner amendment, see 07-INDEPENDENT-VERIFICATION.md)
+- [x] **Phase 7: Audio Subsystem** - SPC700 and S-DSP at native 32 kHz stereo, verified as modelled DSP formulas with hand-derived oracles, with the boot ROM provided per the owner's IPL stance (complete 2026-12-02 under the owner's amendment of SC2/APU-01: required lane 48/48 in 58.7 s and owner-local 2/2 on 7495725, local; model-level, no hardware claim; see 07-VERIFICATION.md)
 
 ## Phase Details
 
@@ -328,7 +328,7 @@ Plans:
   - **G9 SPC700 IPL stance** (blocking-human; owner). Needed: choose (a) a clean-room routine with an "IPL fidelity" line, (b) an owner-supplied image loaded at runtime and never committed, or (c) upload-only HLE labelled as a non-claim. When: before Phase 7 starts, or before Phase 6 if Phase 5 requires it.
   - **G3-class fixture approvals** (blocking-human; owner). Needed: per-fixture approval for SingleStepTests spc700, `spctest` or other SPC programs, after assembler licence checks (spcasm, bass, asar). When: before each fixture enters the repo or CI.
 **Research flags**: IPL behaviour beyond the upload protocol; S-SMP CONTROL reset value (C15b); DSP register delay list; assembler licences.
-**Plans**: outline in `.planning/phases/07-audio-subsystem/07-CONTEXT.md` (07-01..07-06 standalone units and 07-07 machine integration all executed locally 2026-12-02; verification in `07-VERIFICATION.md`; the required lane passed 48/48 in 79 s on 9f21186; the phase stays unchecked because the independent verification found the roadmap text "DSP quirks at sample level" unmet: DSP hardware quirks remain unmodelled and the owner must amend or override SC2/APU-01 (B1); also open: APU mutants W1, S0 profile APU labels W4)
+**Plans**: outline in `.planning/phases/07-audio-subsystem/07-CONTEXT.md` (07-01..07-07 executed locally 2026-12-02; verification in `07-VERIFICATION.md`; the owner amended SC2/APU-01 to the modelled scope and approved the S0 profile APU-label revision (`docs/decisions/phase7-owner-batch-2026-12-02.md`); APU mutants registered (W1); required lane PASS 48/48 and owner-local 2/2 on 7495725; hardware-accurate DSP quirks are a later phase needing a G3-class fixture decision)
 
 ## Deferred Scope (not sequenced)
 
@@ -381,7 +381,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | 4. Headless Runner and Installed-Artifact Proof | 10/10 | Complete | 2026-12-02 |
 | 5. libfuturo Adapter Proof and Milestone Close | 3/3 | Complete (LFU-04 gated, G6/G7) | 2026-12-02 |
 | 6. First Playable Scenario | 6/6 | Complete (local lanes, model-level) | 2026-12-02 |
-| 7. Audio Subsystem | 7/7 | Executed, lane-verified locally; verification gaps_found (owner decision B1 on APU-01) | - |
+| 7. Audio Subsystem | 7/7 | Complete (local lanes, model-level, amended contract) | 2026-12-02 |
 
 ---
 *Roadmap created: 2026-11-09. Phase order, milestone boundary, Phase 6/7 order and the C3 frame-boundary choice are hypotheses subject to owner review.*

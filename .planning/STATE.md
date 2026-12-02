@@ -3,7 +3,7 @@ gsd_state_version: "1.0"
 current_phase: 07
 current_phase_name: Audio Subsystem
 current_plan: 7
-status: milestone_2_phases_6_7_closed_with_gaps_without_release
+status: milestone_2_phases_6_7_complete_without_release
 stopped_at: Session resumed, proceeding to resume
 last_updated: "2026-12-01T23:30:00.000Z"
 last_activity: 2026-12-01
@@ -11,10 +11,10 @@ last_activity_desc: "2026-12-02 owner batch recorded (G8 in principle, G9 option
 state_head: 967e45f75ebd5dfcab84a928336358a4d5b14f2c
 progress:
   total_phases: 7
-  completed_phases: 6
+  completed_phases: 7
   total_plans: 58
   completed_plans: 58
-  percent: 86
+  percent: 100
 ---
 
 # Project State
@@ -28,7 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 
 ## Current Position
 
-**Update 2026-12-02 (Phases 6-7 close):** Phase 6 COMPLETE (required lane 48/48 in 79 s and owner-local lane 2/2 on 9f21186, local). Phase 7 executed and lane-verified but NOT marked complete: independent verification (`.planning/phases/07-audio-subsystem/07-INDEPENDENT-VERIFICATION.md`) is gaps_found because the ROADMAP text "DSP quirks at sample level" is unmet (owner decision B1); APU-02..04 complete. Lane timing 79.28 s vs 150 s idle / 240 s loaded targets (reported, not enforced; load not recorded). Four earlier failing required runs (registry duplicate kind, two over-long claim statements, identity-validate order) were real defects, fixed. Audit: `.planning/m2-MILESTONE-AUDIT.md`. No tag, version or release. G6, G7, G10, G11 untouched.
+**Update 2026-12-02 (Phase 7 COMPLETE):** the owner's "follow ur recs" (`docs/decisions/phase7-owner-batch-2026-12-02.md`) amended ROADMAP SC2 and APU-01 to modelled DSP formulas (hardware-accurate quirks later, needing a G3-class fixture decision) and approved the S0 profile APU-label revision (`docs/decisions/G4-profile-revision-apu-labels.md`, successor scope record `docs/decisions/phase7-audio-scope.md`; the old G4 hash stays traceable). W1 closed (19 APU mutants). Final required lane on clean 7495725: PASS 48/48, 48 controls, 58.71 s, load 7.36 at start; owner-local 2/2 in 49.09 s; the first attempt on 3783400 failed 45/48 on a hard-coded confirmation date in the runner (fixed). Evidence: 07-VERIFICATION.md. Nothing pushed or tagged; G6, G7, G10, G11 untouched.
+
+Earlier update (superseded): **Update 2026-12-02 (Phases 6-7 close):** Phase 6 COMPLETE (required lane 48/48 in 79 s and owner-local lane 2/2 on 9f21186, local). Phase 7 executed and lane-verified but NOT marked complete: independent verification (`.planning/phases/07-audio-subsystem/07-INDEPENDENT-VERIFICATION.md`) is gaps_found because the ROADMAP text "DSP quirks at sample level" is unmet (owner decision B1); APU-02..04 complete. Lane timing 79.28 s vs 150 s idle / 240 s loaded targets (reported, not enforced; load not recorded). Four earlier failing required runs (registry duplicate kind, two over-long claim statements, identity-validate order) were real defects, fixed. Audit: `.planning/m2-MILESTONE-AUDIT.md`. No tag, version or release. G6, G7, G10, G11 untouched.
 
 Phase: 05 (libfuturo Adapter Proof and Milestone Close) — complete; planning milestone 1 closed 2026-12-02 without a release (audit: .planning/m1-MILESTONE-AUDIT.md)
 Current Plan: 3 of 3
@@ -37,7 +39,7 @@ Last activity: 2026-12-02 - Phase 4 closed; nothing pushed, no window used
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
-Progress: [█████████░] 86% (Phase 6 complete; Phase 7 executed and lane-verified, APU-01 awaits an owner decision; no release)
+Progress: [██████████] 100% (Phases 6 and 7 complete locally, model-level; no release)
 
 ## Performance Metrics
 
@@ -242,5 +244,5 @@ Last session: 2026-12-01T19:57:13.895Z
 Stopped at: Session resumed, proceeding to resume
 Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-10-PLAN.md
 
-Next actor: OWNER. Planning milestone 1 is closed (no tag/version/release) and Phases 6-7 are closed with gaps (see `.planning/m2-MILESTONE-AUDIT.md`). Owner decisions needed: (1) amend or override ROADMAP SC2/APU-01 "DSP quirks" (B1); (2) confirm the S0 profile APU-label revision (`docs/decisions/s0-profile-apu-labels-revision-recommendation.md`); (3) G6, G7, G10, G11 as before. Earlier text: Phase 6 needs owner gate G8 (and a discuss/plan pass) and Phase 7 needs G9 plus G3-class approvals; see m1-MILESTONE-AUDIT.md. Historical (superseded): plan Phase 5 (`/gsd-plan-phase 5`; scratch, non-qualifying libfuturo adapter proof using the 04-HANDOFF contract). Phase 5 gates G6 (sibling-repo authority), G7, G10 and G11 stay unresolved and need the owner before any sibling commit, qualified route or release. All Phase 4 hosted and runtime windows are consumed; none is granted.
+Next actor: OWNER. Planning milestone 1 is closed (no tag/version/release) and Phases 6-7 are complete (see `.planning/m2-MILESTONE-AUDIT.md`). B1 and the profile revision are decided (2026-12-02). Owner decisions still needed: G6, G7 (LFU-04), G10, G11, and the choice of the next phase. Earlier text: Phase 6 needs owner gate G8 (and a discuss/plan pass) and Phase 7 needs G9 plus G3-class approvals; see m1-MILESTONE-AUDIT.md. Historical (superseded): plan Phase 5 (`/gsd-plan-phase 5`; scratch, non-qualifying libfuturo adapter proof using the 04-HANDOFF contract). Phase 5 gates G6 (sibling-repo authority), G7, G10 and G11 stay unresolved and need the owner before any sibling commit, qualified route or release. All Phase 4 hosted and runtime windows are consumed; none is granted.
 - Hosted run 46794378889 (window 4, A2 b614af9b71dd, 2026-12-02) concluded success: lane 42/42 in 61 s, `--evidence-check` passed; FND-05 and FND-06 Complete. Window consumed; Actions disabled; 8 runs (an extra push-triggered run started when Actions was enabled), about $0.65 estimated.
