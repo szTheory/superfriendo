@@ -173,3 +173,15 @@ ppu.math-add
 ppu.math-sub
 ppu.math-half
 ppu.math-clamp
+ppu.math-half-fixed
+ppu.math-brightness
+ppu.math-layers
+ppu.math-obj-palette
+ppu.math-subscreen
+ppu.math-subscreen-backdrop
+ppu.math-color-window
+ppu.math-clip-black
+ppu.math-coldata
+ppu.math-window-subscreen
+ppu.math-obj-subscreen
+ppu.math-hdma-bands
