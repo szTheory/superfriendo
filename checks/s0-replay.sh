@@ -646,7 +646,7 @@ run_s0_case() {
 }
 
 for CASE_NAME in report-before-load report-size-query report-null-capacity report-undersized report-idempotent copy-immutability \
-  allocation-create fresh-repeat-poison; do
+  allocation-create fresh-repeat-poison snapshot-roundtrip; do
   run_s0_case "$CASE_NAME" ""
 done
 run_s0_case refusal-copier "$COPIER"
