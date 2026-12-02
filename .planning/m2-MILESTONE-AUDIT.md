@@ -1,18 +1,22 @@
 ---
-milestone: planning-milestone-2-phases-6-7
-scope: Phases 6-7 (PPU-01, PPU-02, FIX-05, APU-01..APU-04)
+milestone: planning-milestone-2-phases-6-9
+scope: Phases 6-9 (PPU-01, PPU-02, FIX-05, APU-01..APU-04, HRD-01, PPU-04); scope extended 2026-12-02 to Phases 6-9
 audited: 2026-12-02
 status: passed
 release: none (planning label only; no tag, version or release)
 scores:
-  requirements: "7/7 complete (PPU-01, PPU-02, FIX-05, APU-01 as amended by the owner, APU-02, APU-03, APU-04)"
-  phases: "Phases 6 and 7 complete (model-level, local)"
+  requirements: "7/7 as amended; DSP accuracy open (PPU-01, PPU-02, FIX-05, APU-01 as amended by the owner, APU-02, APU-03, APU-04; plus HRD-01 and PPU-04 added by owner batches, both complete at model level)"
+  phases: "Phases 6-9 complete (model-level, local)"
   integration: "pass (required lane 48/48 in 58.71 s, owner-local 2/2, local, 7495725)"
 ---
 
-# Phases 6-7 audit
+# Phases 6-9 audit (scope extended 2026-12-02 from Phases 6-7)
 
-Planning label, not a software version.
+Planning label, not a software version. Planning milestone 2 = Phases 6-9 (milestone 1 = Phases 1-5).
+
+## Phase 8-9 closure (2026-12-02)
+
+Phase 8 (hardening slice, HRD-01) and Phase 9 (PPU coverage expansion, PPU-04) were approved by the owner (`docs/decisions/post-phase7-owner-batch-2026-12-02.md`, `docs/decisions/phase8-9-owner-batch-2026-12-02.md`) and executed locally. Phase 8, `.planning/phases/08-hardening-slice/08-VERIFICATION.md`: scheduled row `spc700-vectors-full` 256,000/256,000 with controls caught; scheduled lane PASS 12/12, 8 controls, 410.72 s on d03540f with the log retained (git-ignored; digest in `docs/evidence/phase8-evidence-digest.md`); lane-budget rows 06-06, 07-07, 08-01; one native-vs-WASI Frog Hop window consumed on 3c063a6, PASS in 25.2 s, determinism control only. Phase 9, `.planning/phases/09-ppu-coverage-expansion/09-VERIFICATION.md`: passed at model level, two non-blocking warnings (W1 closed by a `not_tested` declaration, W2 MR-C1 confirmed as a labelled model choice in `docs/decisions/phase9-half-colour-rule-2026-12-02.md`); required lane PASS 48/48 and owner-local PASS 4/4 on ae19a05, single local runs. No hardware, accuracy or compatibility claim; G6, G7, G10, G11 untouched. Config note: `.planning/config.json` has `git.create_tag=true`; it was deliberately not exercised, so no tag, version or release exists.
 
 ## Verdict: passed (closure update 2026-12-02)
 
@@ -34,10 +38,10 @@ hardware-accuracy or compatibility claim exists anywhere.
 ## Gaps (recorded, none hidden)
 1. B1 (owner): ROADMAP SC2/APU-01 "DSP quirks at sample level" unmet; model has a B-spline, no gaussian table, no 32-slot timing, no key-on/counter-phase quirks. APU-01 unchecked.
 2. W1: no mutants registered for c/apu/* and the APU part of sys.c; 8 of 17 probes survived.
-3. W2: the 2,048-test spc700 sample misses DIV/DAA/DAS boundary mutants the full set kills; the full set is never run in a lane.
+3. CLOSED (Phase 8): W2, the 2,048-test spc700 sample misses DIV/DAA/DAS boundary mutants the full set kills. The scheduled row `spc700-vectors-full` now runs all 256,000 tests against the core (pass, 137 s in lane, 41 s alone; DIV-mutant control caught). Residual: the DAA 0x99->0x9A mutant survives even the full set.
 4. W4 (owner): S0 profile APU labels stale (`ipl_source`, `apu_shortcut`) and enforced by audio-observer; memo `docs/decisions/s0-profile-apu-labels-revision-recommendation.md`; profile unchanged.
 5. W6: DSP oracles derive from the model's own text (self-consistency, not hardware).
-6. Scheduled-lane pass log not retained; lane-budget.tsv has no Phase 6-7 rows; scenario replay not compared native vs WASM.
+6. CLOSED (Phase 8): the scheduled-lane pass log is retained (`build/evidence/scheduled-lane/d03540f-pass.log`, git-ignored, digest in `docs/evidence/phase8-evidence-digest.md`); lane-budget.tsv has rows 06-06, 07-07, 08-01; Frog Hop `short.xkqr` native vs WASI digests are equal (window consumed on 3c063a6; determinism control only).
 7. Carried from milestone 1: LFU-04 (G6, G7), G10 licence, G11 name/trademark; release not targeted. G6, G7, G10, G11 were not touched.
 
 ## Recommended next phases (rolling, owner confirms; updated at closure)
