@@ -5144,6 +5144,7 @@ static const case_entry g_cases[] = {
     {"ppu.hdma-counter", case_ppu_hdma_counter},
     {"ppu.hdma-channels", case_ppu_hdma_channels},
     {"ppu.hdma-indirect", case_ppu_hdma_indirect},
+    {"ppu.hdma-linecount", case_ppu_hdma_linecount},
     {"ppu.hdma-guest", case_ppu_hdma_guest},
 };
 

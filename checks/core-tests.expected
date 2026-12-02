@@ -102,6 +102,7 @@ ppu.hdma-channels
 ppu.hdma-counter
 ppu.hdma-guest
 ppu.hdma-indirect
+ppu.hdma-linecount
 ppu.hdma-patterns
 ppu.mode1-bg
 ppu.oam-port
