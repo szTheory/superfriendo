@@ -7,7 +7,7 @@ status: blocked
 stopped_at: Session resumed, proceeding to resume
 last_updated: "2026-12-01T23:30:00.000Z"
 last_activity: 2026-12-01
-last_activity_desc: "Quick task 261201-sbj: recorded hosted run 46786464626 (required lane PASS 42/42 in 73 s, then evidence collector failed; hosted evidence incomplete); collector fixes in a local candidate prepared and NOT approved; FND-05/06 stay open"
+last_activity_desc: "Hosted window 4: run 46794378889 passed (lane 42/42, 61 s) and evidence-check passes; FND-05/FND-06 complete; Phase 4 verification next"
 state_head: 967e45f75ebd5dfcab84a928336358a4d5b14f2c
 progress:
   total_phases: 7
@@ -235,3 +235,4 @@ Stopped at: Session resumed, proceeding to resume
 Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-10-PLAN.md
 
 Next actor: Project owner: hosted windows 1, 2 and 3 are consumed (window 3: lane PASS, evidence collector failed, evidence incomplete). A collector-fix candidate (window 4) is prepared locally and NOT approved; decide whether to approve it, to take a disposition on the current artifact, or neither. Do not enable Actions before that. No window remains granted and no consumed window renews. Then the handoff package identity is re-sealed to the final candidate. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md.
+- Hosted run 46794378889 (window 4, A2 b614af9b71dd, 2026-12-02) concluded success: lane 42/42 in 61 s, `--evidence-check` passed; FND-05 and FND-06 Complete. Window consumed; Actions disabled; 8 runs (an extra push-triggered run started when Actions was enabled), about $0.65 estimated.

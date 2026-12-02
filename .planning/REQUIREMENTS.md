@@ -19,8 +19,8 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 - [x] **FND-02**: Developer can see an exact inventory of required automated checks; a required check that is missing, skipped or cancelled fails the run visibly
 - [x] **FND-03**: Each important check has a negative control that is expected to fail (no-input, wrong-input and impossible-expectation controls for replay checks)
 - [x] **FND-04**: Developer can see, per run, an identity record binding results to the exact source, build and fixture identity so stale artifacts cannot satisfy a new change
-- [ ] **FND-05**: CI runs the same canonical command for the required path, and each added CI job is justified by a distinct recurring failure class
-- [ ] **FND-06**: Maintainer can read a CI run's measured critical path and record any low-risk wait/cost improvement without removing a distinct check
+- [x] **FND-05**: CI runs the same canonical command for the required path, and each added CI job is justified by a distinct recurring failure class
+- [x] **FND-06**: Maintainer can read a CI run's measured critical path and record any low-risk wait/cost improvement without removing a distinct check
 - [x] **FND-07**: Project uses a neutral internal identifier prefix for the first ABI symbol, package identifier, file extension and save magic, chosen before any is produced
 - [ ] **FND-08**: Implementation language and build system are recorded as a decision with evidence from a tracer, and confirmed by the owner before CPU implementation begins `[GATE: language]`
 
@@ -152,8 +152,8 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | FND-02 | Phase 1 | Complete |
 | FND-03 | Phase 1 | Complete |
 | FND-04 | Phase 1 | Complete |
-| FND-05 | Phase 4 | Pending (gate G5): hosted runs 46765782584 (LLVM install step) and 46772683523 (LLVM installed-size check) failed before the lane ran; run 46786464626 passed the lane (42/42, 73 s) but its evidence collection failed, so hosted evidence is incomplete per the repo's own checker (`ci.evidence.source-tree`); the local required-lane pass does not substitute; a new owner-approved candidate and hosted window are needed, or an owner disposition on the current artifact |
-| FND-06 | Phase 4 | Pending (gate G5): hosted runs 46765782584 and 46772683523 failed at the LLVM install and installed-size steps before the lane ran; run 46786464626 passed the lane (73 s) but its evidence is incomplete per the repo's own checker (`ci.evidence.source-tree`), so no complete hosted critical path evidence exists; a new owner-approved candidate and hosted window are needed, or an owner disposition on the current artifact |
+| FND-05 | Phase 4 | Complete: hosted run 46794378889 passed the canonical required lane (42/42, 61 s) and its retained artifact passes `--evidence-check`; earlier failures 46765782584, 46772683523, 46786464626 are recorded history |
+| FND-06 | Phase 4 | Complete: measured hosted critical path recorded in 04-CI-REVIEW.md (run 46794378889: job 1m26s, lane 61 s, LLVM install 15 s), no check removed |
 | FND-07 | Phase 1 | Complete |
 | FND-08 | Phase 1 | Pending (gate G2) |
 | PRF-01 | Phase 3 | Complete |

@@ -236,6 +236,22 @@ Cost: about $0.12 for this run (104 s is two started minutes at the listed $0.06
 
 Process lesson. The lane probe exercised every step up to and including the lane but not the evidence collection and the evidence check, so a fifth hosted-only defect class is on record: the evidence path was never run against a layout produced by the real runner. A collector fix must be proven against the real file layout (a scratch-inventory `scripts/check.sh --inventory ... --out ...` run) and by running the collector then the checker on it before any evidence window, and the hosted artifact's `--evidence-check` must pass before any requirement closes. Nothing here says the next run will pass.
 
+## Hosted run result 4 (run 46794378889, 2026-12-02)
+
+| Field | Value |
+|-------|-------|
+| Run / event / conclusion | 46794378889 / workflow_dispatch / success (attempt 1) |
+| Commit | b614af9b71dd5e1cec917a47ab34ae6b4b225d3a (approval child A2 of H b794c25cc106; workflow and checker byte-identical to P) |
+| Required lane | 42/42 rows and controls, 61 s (single sample, 5-CPU macos-15; 150 s idle and 240 s loaded targets met, reported not enforced) |
+| Evidence check | `--evidence-check` PASSED: "retained required evidence is complete (42 rows, all controls passed)" |
+| Step durations | setup 2s, checkout 2s, LLVM install 15s, Wasmtime 1s, toolchain 1s, lane 61s, collect 0s, retain 1s; job 1m26s |
+| Extra run | Enabling Actions started push run 46794379679 on the same commit (success, 92 s job). Not a rerun dispatch; the repo has 8 runs, about $0.65 of the $5 cap |
+| Tree | The hosted run executed tree A2, not the locally qualified 5278d4bd54dc tree (delta in G5) |
+
+Low-risk saving candidates (none applied): the push trigger duplicates the dispatch
+when Actions is enabled; the LLVM install is 15 s of an 86 s job.
+FND-05 and FND-06 are closed on this complete artifact.
+
 ## Hosted-run RUNBOOK (one run, never rerun)
 
 Performed by the orchestrator only after this plan's commit H and the owner-approval child commit A2 exist (window 4 is PREPARED and NOT APPROVED), only with

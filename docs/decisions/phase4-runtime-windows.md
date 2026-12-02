@@ -1,6 +1,6 @@
 # Phase 4 runtime windows
 
-**Status:** approved local windows consumed; hosted window 1 (approved 2026-12-01) consumed by run 46765782584, which failed at the LLVM install step before the lane ran (one earlier dispatch was rejected at parse time and created no run); hosted window 2 (approved 2026-12-01) consumed by run 46772683523, which failed at the installed-size check of the LLVM step before the lane ran; hosted window 3 (size fix, approved 2026-12-02) consumed by run 46786464626, whose required lane passed (42/42, 73 s) and whose evidence collection failed; hosted window 4 (evidence-collector fixes) is APPROVED (owner "yes", 2026-12-02) for exactly one evidence run
+**Status:** approved local windows consumed; hosted window 1 (approved 2026-12-01) consumed by run 46765782584, which failed at the LLVM install step before the lane ran (one earlier dispatch was rejected at parse time and created no run); hosted window 2 (approved 2026-12-01) consumed by run 46772683523, which failed at the installed-size check of the LLVM step before the lane ran; hosted window 3 (size fix, approved 2026-12-02) consumed by run 46786464626, whose required lane passed (42/42, 73 s) and whose evidence collection failed; hosted window 4 (evidence-collector fixes, approved 2026-12-02) consumed by run 46794378889, which passed with complete evidence
 **Decision owner:** project owner  
 **Authority boundary:** local required-lane, emulated-throughput and hosted CI runs are independent windows.
 
@@ -254,7 +254,7 @@ format=phase4-hosted-window-v1
 window_sequence=4
 decision=approved
 hosted_runs=1
-hosted_consumed=no
+hosted_consumed=yes
 owner_reply=yes
 owner_reply_attribution=owner
 decision_date=2026-12-02
@@ -264,3 +264,5 @@ actions_after_run=disabled-immediately
 install_fix_owner_reply=yes
 prior_window_results=1:run-46765782584:failed-install;2:run-46772683523:failed-size-check;3:run-46786464626:lane-pass-collector-failed-evidence-incomplete
 ```
+
+Result: run 46794378889 (workflow_dispatch, attempt 1, H-child A2 b614af9b71dd) concluded success. Required lane 42/42 rows and controls in 61 s; hosted `--evidence-check` PASSED. Window 4 is consumed and not rerun. Note: enabling Actions after the push also started a push-triggered run 46794379679 on the same commit (success, 92 s job); the repo has 8 runs, about $0.65 estimated of the $5 cap. Actions are disabled.
