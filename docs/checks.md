@@ -1101,6 +1101,80 @@ two facade entries `xkq_snapshot` and `xkq_restore` that only loop and map statu
 - Limit stated now: the three capture guests leave some fields at zero (SPC700 timer stage, HDMA state, mode 7 registers); only `snap.read-write-identity` sees an omission
   there. Its random fill is valid under the plan 11-01 validator only: when 11-02 adds ranges, each ranged field must be patched in that case.
 
+### Per-field range table (plan 11-02, written before the validator and the cases)
+
+Rule per row: `field | rule | consumer or producer line`. Every row was traced to a consumer (an index, a loop bound, a divisor or a decision) or to the only producer
+that fixes the width; a value any real run can produce is never refused. Source files: `S` = `c/core/sys.c`, `D` = `c/apu/dsp.c`, `P` = `c/apu/spc700.c`,
+`F` = `c/facade/facade.c`, `B` = `c/core/bus.inc`, `Q` = `c/core/sched.inc`. "Scheduler rows" are exactly the conditions of `snes_events_preflight`
+(S:532-583) evaluated at t = the payload clock (a restore sits on an advance boundary, where `sched_settle_to(clock)` has run, so t is the clock); a
+differential case proves the two agree (`snap.differential-preflight`). Refusal class: `snapshot.field` unless named.
+
+| Group | field | rule | source |
+|-------|-------|------|--------|
+| CPU | fault | must be 0; payload fault 1, 2 and 3 are `snapshot.fault` (the CPU-only restore accepted 1 and 2) | cpu_exec.inc:667, `snap_payload_check` |
+| CPU | pins_emx | must be 0 at a boundary, class `snapshot.fault` | cpu_exec.inc:667 (in-step value only) |
+| CPU | c x y s d pc, dbr pbr p, e, halt, pend | 16-bit, 8-bit, 1 bit, at most STP, 4 bits | `cpu_state_ranges_ok` (shared, unchanged) |
+| system | flat_mode, flat_bytes | 0 (the S0 machine has no flat map; flat_bytes is set only with flat_mode) | S:245, B flat paths |
+| system | pad0 | 0 or 4 (sampled I bit); pad1..pad7 zero (`snapshot.reserved`) | sched.inc:126, cpu_exec.inc:560,596 |
+| system | memsel | at most 1 | B:295, S:1281 |
+| system | hold_owner | at most XKQ_HOLD_EXT1 (5) | B:336 |
+| system | latch_cpu latch_ppu1 latch_ppu2 latch_cpuint | at most 0xFF | B:77-81, B:245, S:251-254 |
+| system | probe_enabled | at most 1 (the probe device is a test fixture; its other words are consumed only when enabled and are not indexed) | Q:7-14 |
+| beam | snes_line, snes_horizontal | below 262, below 1364 | S:532 |
+| beam | snes_vblank, snes_pending_frame, snes_nmi_status, snes_irq_status | at most 1 | S:533-535 |
+| beam | snes_ack_pending | at most 2 | S:535 |
+| beam | snes_field | at most 1 | S:1434 (only writer sets 0) |
+| beam | snes_region | XKQ_SNES_REGION_NTSC (the profile id is `s0-ntsc-lorom`) | S:405 |
+| beam | snes_nmitimen | no bit outside 0xB1 | S:1276 |
+| beam | snes_h_timer, snes_v_timer | at most 0x1FF | S:536 |
+| scheduler | snes_event_cursor | at most clock | S:533 |
+| scheduler | audio epoch, clock | epoch at most audio clock, audio clock at most clock | S:493 |
+| scheduler | audio remainder, reserved | below 2684659, 0 (`snapshot.reserved`) | S:494 |
+| scheduler | audio frame_origin_total, samples_total, snes_apu_dsp_n | origin at most total; dsp_n equal to total; total at most clock (each sample needs at least 512 clocks of elapsed time) | S:495-496, S:500-506 |
+| scheduler | snes_apu_cycles | at least total * 32 + remainder * 32 / 2684659 (the catch-up loop runs the SPC700 until the cycle count reaches that target; a smaller value makes the next advance run for an unbounded time) | S:448-456 |
+| scheduler | input head, count | below 16, at most 16 | S:556 |
+| scheduler | input has_last, pad_buttons, manual_latched, manual_index, manual_strobe, pad_read_pending | at most 1, 0x0FFF, 0x0FFF, 17, 1, 1 | S:557-559 |
+| scheduler | auto_captured, auto_published, auto_busy | at most 0xFFFF, 0xFFFF, 1 | S:560 |
+| scheduler | input_last_at | at most 2^62; with has_last 0 both input_last_at and count are 0; with count above 0, last_at at least the cursor | S:561-563 |
+| scheduler | auto_start_at, auto_end_at | start non-zero needs busy 0 and end at least start; busy needs start 0 and end non-zero; idle needs end 0; non-zero values at least the cursor | S:564-568 |
+| scheduler | input queue entries | each queued time at most 2^62, at least the cursor, not decreasing; each state within 0x0FFF; the last queued time equals input_last_at; applied plus the number of due entries does not overflow | S:572-583 |
+| scheduler | next_line_clock and the line catch-up | at most 262 pending lines from the payload clock (count and overflow rules of the loop, replayed for t = clock) | S:585-601 |
+| PPU | inidisp, bgmode, bg1sc, bg2sc, bg3sc, bg12nba, bg34nba, vmain, cgram_latch, tm | inidisp at most 0x8F, the rest at most 0xFF | S:676-683, 696-726 |
+| PPU | vram_addr, cgram_addr | at most 0x7FFF, at most 0xFF | S:613, 684-685, 709 |
+| PPU | cgram_write_high, cgram_read_high, read_pending | at most 1, 1, 5 | S:702, 1208-1212, 1229-1234 |
+| PPU | obsel, oam_addr, oam_latch, ofs_latch, hofs_latch, hofs[4], vofs[4] | 0xFF, 0x3FF, 0xFF, 0xFF, 0xFF, 0x3FF, 0x3FF | S:537-541 |
+| PPU | w12sel w34sel wobjsel wh[4] wbglog wobjlog ts tmw tsw cgwsel cgadsub | at most 0xFF | S:542-546 |
+| PPU | fixed[3], m7sel, m7[4], m7x, m7y, m7hofs, m7vofs, m7_latch | 31, 0xFF, 0xFFFF, 0x1FFF each, 0xFF | S:546-551 |
+| PPU | wrmpya, wrdiv, rddiv, rdmpy | 0xFF, 0xFFFF, 0xFFFF, 0xFFFF | S:555 |
+| DMA | snes_dma_regs (88 words) | each at most 0xFF | S:1274 (data and 0xFF), 1123, 1185 |
+| DMA | pending_mask, active, channel, pattern_index | at most 0xFF, 1, 8, 3 | S:1270, 1735, 1721-1727, 1824 |
+| DMA | active transfer | channel below 8 and its pending bit set; pattern_index below the pattern length of the channel's mode; every pending channel has remaining in 1..65536 equal (modulo 65536) to its count registers; every other channel has remaining 0 | S:1739-1769, 1815-1824, 1844-1847 |
+| DMA | snes_dma_remaining | each at most 65536 | S:1740, 1765 |
+| HDMA | snes_hdma_enable, snes_hdma_state[8] | at most 0xFF, each at most 3 | S:552-554 |
+| SPC700 | flat | 0 | P:93-100 (flat selects the plain RAM map) |
+| SPC700 | ctl | no bit outside 0x87 | P:74 |
+| SPC700 | dsp_wr_flag | at most 1 | P:80, S:458 |
+| SPC700 | timer_out[3], timer_div[3] | at most 0xF; timer_div[0..1] below 128, timer_div[2] below 16 | P:105-116 |
+| SPC700 | pad0[3] | zero (`snapshot.reserved`) | P:266 |
+| S-DSP | v_counter[8] | below 16 shifted left 12 = 65536 (the first hostile value is 0x10000: `v_buf[v][pos]` with pos 16) | D:202-204, 230-232 |
+| S-DSP | echo_pos | below 30720 (15 * 2048, the longest echo; the address adds it to reg 0x6D shifted left 8) | D:255-257, 282-283 |
+| S-DSP | counter | at most 0x77FF | D:166 |
+| S-DSP | noise | at most 0x7FFF (15-bit register) | D:167 |
+| S-DSP | kon_latch | at most 0xFF | D:71, 162 |
+| S-DSP | v_mode[8], v_on[8], v_kon_delay[8] | at most 3, 1, 5 | D:112, 117-118, 128-135 |
+| S-DSP | v_env[8] | 0..0x7FF (clamped) | D:153-155 |
+| S-DSP | v_buf[8][16], v_hist[8][3], fir_l[8], fir_r[8] | -16384..16383 (15-bit wrap of decoded samples; FIR taps hold the echo word shifted right 1) | D:98-99, 233-235, 262-263 |
+| S-DSP | v_prev_out[8], out_l, out_r | -32768..32767 (the products below are computed in int32) | D:195, 216-217, 284-285 |
+| S-DSP | pad0[8] | zero (`snapshot.reserved`) | dsp.h |
+| facade | advanced | 0 or 1, and 1 exactly when the payload clock is above 0 (`snapshot.facade`) | F:225, 282, 203 |
+| facade | last_audio_samples | at most min(8192, payload samples_total) | F:202, 279-286, S:472-475 |
+| facade | last_master_delta | at most the payload clock | F:201 |
+
+Not ranged, by consumer review: DSP `v_addr` (a 16-bit address, masked at every use), raw register files and RAM, SPC700 registers, `timer_stage`, `timer_target`, `dsp_addr` (masked
+by 0x7F), `dsp_wr_addr`, clock words that only meet comparisons (`clock`, `accesses`, `hold_until`, `stall_total`, `inj_*`, `poll_clock`, `nmi_edge_at`, `irq_assert_at`,
+`snes_dma_last_start/end`, `snes_dma_bytes_total`, frame ids and times, `snes_ppu_log` and its count, which is masked into the ring), and the excluded fields. A hostile value in
+one of these changes the guest-visible result or faults gracefully (time-range or invariant fault from the scheduler), never an index or an unbounded loop.
+
 Mutant declaration added by plan 11-01 (hand-derived, not copied from an observed set): `cpu-emx-leak` leaves `pins_emx` at its in-step value (bits 4-6, non-zero in the
 S0 guests) after every instruction, while the CPU contract says it is 0 outside a step. The snapshot restore refuses `pins_emx != 0` as `snapshot.field` (11-ADVERSARIAL item 7),
 so every case that restores a machine advanced by instructions must fail under this mutant: `snap.capture-dma`, `snap.capture-midframe`, `snap.capture-queued-audible`,
