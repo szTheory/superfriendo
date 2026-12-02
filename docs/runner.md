@@ -65,8 +65,11 @@ actual files. `replay_digest.progress`, `replay_digest.video` and
 are not a claim of hardware accuracy.
 
 The current profile reports `hardware_accuracy=model-not-qualified`,
-`audio=silent-count-model`, and `ipl=not-executed`. The audio payload represents
-the model's counted silence, not a demonstrated sound waveform. A matching hash
+`audio=dsp-model-native-32khz`, and `ipl=clean-room-original`. The audio payload is the
+raw S16LE stereo stream of the integrated S-DSP model at its native 32 kHz rate, never
+resampled; a recording whose guest sends no APU traffic yields all-zero samples. The IPL is an original
+clean-room routine, not the Nintendo IPL (boot timing and post-boot state are not claimed equivalent), and the DSP
+interpolation is an original B-spline, not the hardware gaussian table. A matching hash
 proves artifact identity only; it does not prove content permission, hardware
 accuracy or game compatibility.
 
@@ -122,8 +125,8 @@ records keep the package-bound and source-consumer-unbound formats distinct;
 the package-bound record is validated against the installed manifest and exact
 workload bytes. Missing-runner, source-path substitution, copied-prefix,
 tampered-manifest and corrupt-payload controls must be rejected before they can
-produce successful run evidence. The current S0 output remains counted silent
-audio and model-not-qualified evidence.
+produce successful run evidence. The current S0 output is the DSP model's stream
+(all zero for the diagnostic and scenario guests, which send no APU traffic) and model-not-qualified evidence.
 
 ## WASI second-target determinism check
 
