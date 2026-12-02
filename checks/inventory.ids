@@ -76,3 +76,4 @@ spc700-vectors-full
 prism-expected
 prism-build
 prism-replay
+fuzz-snapshot-parser

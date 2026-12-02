@@ -68,6 +68,7 @@ throughput-math-selftest	1	-	arithmetic selftest, no shared writes
 identity-validate	1	*	reads CHECK_OUT/s0-run-evidence.tsv written by s0-replay (checks/identity-validate.sh:181,237; checks/s0-replay.sh:729-730) and the run results (:111); depends on every other row; its private foreign consumer build (:272-274) runs last and alone, so weight 1 with the exported level 1 is correct (its logged 1s duration is the only affected figure)
 perf-throughput	4	-	lane not audited for parallel use; exclusive
 measure-tracer	4	-	lane not audited for parallel use; exclusive
+fuzz-recording-parser	4	-	lane not audited for parallel use; exclusive; writes only its own CHECK_OUT/fuzz (plus ensure_s0_fixtures output under fixtures/s0-source when stale); calls the seed generators itself (no cross-lane edge)
 wasm-digest	4	-	lane not audited for parallel use; exclusive
 package-manifest	4	-	lane not audited for parallel use; exclusive
 installed-runner	4	-	lane not audited for parallel use; exclusive
