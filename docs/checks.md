@@ -466,6 +466,13 @@ time budget has not been re-measured with them):
 | apu-purity | required | L0 | 120 | `purity.section` | `c/apu` gains a mutable static, float, libc import or privileged opcode (same rules as `core-purity`, run on a temp copy of `c/apu`) |
 | spc700-vectors | required | L1 | 240 | `spc700.vector-mismatch` | the SPC700 core disagrees with the 2,048-test pinned sample, the 256-opcode ratchet fails, a count differs, or a named waiver goes stale |
 
+Plan 07-03 adds (see `docs/apu/ipl-clean-room.md`):
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| apu-tests | required | L0 | 120 | `apu.test-failed` | an APU unit case (boot ROM upload protocol, ports, timers, ROM overlay, ARAM map, DSP register passthrough) fails, is skipped, renamed or added without being inventoried (`apu.inventory`) |
+| audio-claim-ipl | required | L0 | 30 | `audio-claim.ipl-fidelity-missing` | a claim about audio, the APU, the SPC700, the DSP or the IPL lacks the exact "IPL fidelity" line |
+
 Scheduled Phase 7 rows (plan 07-01, G3 spc700, `docs/decisions/G3-ssts-spc700.md`):
 
 | id | lane | rung | timeout_s | control token | what it catches |

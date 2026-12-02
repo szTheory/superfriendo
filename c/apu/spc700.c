@@ -33,8 +33,85 @@ static const uint8_t spc_cycles[256] = {
   2, 8, 4, 5, 4, 5, 5, 6, 3, 4, 5, 4, 2, 2, 4, 3
 };
 
-static uint8_t rd(const xkq_core_spc700 *s, uint16_t addr) { return s->ram[addr]; }
-static void wr(xkq_core_spc700 *s, uint16_t addr, uint8_t v) { s->ram[addr] = v; }
+/*
+ * The boot ROM: an original routine written from the documented upload protocol only (docs/apu/ipl-clean-room.md);
+ * no Nintendo bytes were consulted or copied. Reset vector at $FFFE points to $FFC0.
+ */
+static const uint8_t spc_boot_rom[64] = {
+  0xCD, 0xEF, 0xBD, 0xE8, 0xAA, 0xC4, 0xF4, 0xE8, 0xBB, 0xC4, 0xF5, 0xE4, 0xF4, 0x68, 0xCC, 0xD0,
+  0xFA, 0xC4, 0xF4, 0xC4, 0x02, 0xBA, 0xF6, 0xDA, 0x00, 0xF8, 0xF5, 0xD0, 0x03, 0x1F, 0x00, 0x00,
+  0x8D, 0x00, 0xE4, 0xF4, 0x64, 0x02, 0xF0, 0xFA, 0x7E, 0xF4, 0xD0, 0xE5, 0xE4, 0xF5, 0xD7, 0x00,
+  0xDD, 0xC4, 0xF4, 0xC4, 0x02, 0xFC, 0xD0, 0xEA, 0xAB, 0x01, 0x2F, 0xE6, 0x00, 0x00, 0xC0, 0xFF
+};
+
+static uint8_t io_read(xkq_core_spc700 *s, uint32_t reg) {
+  uint8_t v;
+  switch (reg) {
+    case 0x2: return s->dsp_addr;
+    case 0x3: return s->dsp_reg[s->dsp_addr & 0x7Fu];
+    case 0x4: case 0x5: case 0x6: case 0x7: return s->in[reg - 4u];
+    case 0x8: case 0x9: return s->ram[0xF0u + reg];
+    case 0xD: case 0xE: case 0xF:
+      v = s->timer_out[reg - 0xDu];
+      s->timer_out[reg - 0xDu] = 0;
+      return v;
+    default: return 0; /* $F0, $F1, $FA-$FC: write-only, modelled as 0 */
+  }
+}
+
+static void io_write(xkq_core_spc700 *s, uint32_t reg, uint8_t v) {
+  uint32_t i;
+  switch (reg) {
+    case 0x0: s->test = v; break;
+    case 0x1:
+      if (v & 0x10u) { s->in[0] = 0; s->in[1] = 0; }
+      if (v & 0x20u) { s->in[2] = 0; s->in[3] = 0; }
+      for (i = 0; i < 3u; i++)
+        if ((v & (1u << i)) && !(s->ctl & (1u << i))) { /* a 0 to 1 transition restarts the stage-2 and output counters */
+          s->timer_stage[i] = 0;
+          s->timer_out[i] = 0;
+        }
+      s->ctl = (uint8_t)(v & 0x87u);
+      break;
+    case 0x2: s->dsp_addr = v; break;
+    case 0x3: if (!(s->dsp_addr & 0x80u)) s->dsp_reg[s->dsp_addr] = v; break;
+    case 0x4: case 0x5: case 0x6: case 0x7: s->out[reg - 4u] = v; break;
+    case 0x8: case 0x9: s->ram[0xF0u + reg] = v; break;
+    case 0xA: case 0xB: case 0xC: s->timer_target[reg - 0xAu] = v; break;
+    default: break; /* $FD-$FF are read-only */
+  }
+}
+
+static uint8_t rd(xkq_core_spc700 *s, uint16_t addr) {
+  if (s->flat) return s->ram[addr];
+  if (addr >= 0xF0u && addr <= 0xFFu) return io_read(s, (uint32_t)(addr - 0xF0u));
+  if (addr >= XKQ_SPC700_ROM_BASE && (s->ctl & 0x80u)) return spc_boot_rom[addr - XKQ_SPC700_ROM_BASE];
+  return s->ram[addr];
+}
+
+static void wr(xkq_core_spc700 *s, uint16_t addr, uint8_t v) {
+  if (s->flat) { s->ram[addr] = v; return; }
+  if (addr >= 0xF0u && addr <= 0xFFu) { io_write(s, (uint32_t)(addr - 0xF0u), v); return; }
+  s->ram[addr] = v;
+}
+
+static void timers_tick(xkq_core_spc700 *s, uint32_t cyc) {
+  uint32_t i, period;
+  for (i = 0; i < 3u; i++) {
+    period = (i == 2u) ? 16u : 128u;
+    s->timer_div[i] = (uint16_t)(s->timer_div[i] + cyc);
+    while (s->timer_div[i] >= period) {
+      s->timer_div[i] = (uint16_t)(s->timer_div[i] - period);
+      if (s->ctl & (1u << i)) {
+        s->timer_stage[i] = (uint8_t)(s->timer_stage[i] + 1u);
+        if (s->timer_stage[i] == s->timer_target[i]) { /* a target of 0 matches the wrap after 256 ticks */
+          s->timer_stage[i] = 0;
+          s->timer_out[i] = (uint8_t)((s->timer_out[i] + 1u) & 0xFu);
+        }
+      }
+    }
+  }
+}
 
 static uint8_t fetch(xkq_core_spc700 *s) {
   uint8_t v = rd(s, s->pc);
@@ -49,11 +126,11 @@ static uint16_t fetch16(xkq_core_spc700 *s) {
 }
 
 /* The direct page is $0000 or $0100 (PSW.P); an index wraps inside the page. */
-static uint16_t dp(const xkq_core_spc700 *s, uint8_t d) {
+static uint16_t dp(xkq_core_spc700 *s, uint8_t d) {
   return (uint16_t)(((s->psw & F_P) ? 0x100u : 0u) + d);
 }
 
-static uint16_t dp_ptr(const xkq_core_spc700 *s, uint8_t d) {
+static uint16_t dp_ptr(xkq_core_spc700 *s, uint8_t d) {
   uint16_t lo = rd(s, dp(s, d));
   uint16_t hi = rd(s, dp(s, (uint8_t)(d + 1u)));
   return (uint16_t)(lo | (hi << 8));
@@ -132,7 +209,7 @@ static uint8_t rmw(xkq_core_spc700 *s, uint32_t kind, uint8_t v) {
   return r;
 }
 
-static uint16_t rd16dp(const xkq_core_spc700 *s, uint8_t d) {
+static uint16_t rd16dp(xkq_core_spc700 *s, uint8_t d) {
   uint16_t lo = rd(s, dp(s, d));
   uint16_t hi = rd(s, dp(s, (uint8_t)(d + 1u)));
   return (uint16_t)(lo | (hi << 8));
@@ -151,7 +228,7 @@ static uint32_t branch(xkq_core_spc700 *s, uint8_t r, uint32_t taken) {
 }
 
 /* Absolute bit operand: low 13 bits are the address (no direct page), the top 3 bits are the bit number. */
-static uint32_t membit(const xkq_core_spc700 *s, uint16_t operand) {
+static uint32_t membit(xkq_core_spc700 *s, uint16_t operand) {
   return (uint32_t)((rd(s, (uint16_t)(operand & 0x1FFFu)) >> (operand >> 13)) & 1u);
 }
 
@@ -172,11 +249,35 @@ void xkq_core_spc700_init(xkq_core_spc700 *s) {
   s->sp = 0;
   s->psw = 0;
   s->flat = 0;
-  s->pad0 = 0;
-  s->pad1 = 0;
+  s->ctl = 0;
+  s->test = 0;
+  s->dsp_addr = 0;
+  for (i = 0; i < 4u; i++) { s->in[i] = 0; s->out[i] = 0; }
+  for (i = 0; i < 3u; i++) { s->timer_target[i] = 0; s->timer_stage[i] = 0; s->timer_out[i] = 0; s->timer_div[i] = 0; }
+  for (i = 0; i < 6u; i++) s->pad0[i] = 0;
   s->cycles = 0;
+  for (i = 0; i < 128u; i++) s->dsp_reg[i] = 0;
   for (i = 0; i < 65536u; i++) s->ram[i] = 0;
 }
+
+void xkq_core_spc700_reset(xkq_core_spc700 *s) {
+  uint32_t i;
+  s->a = 0;
+  s->x = 0;
+  s->y = 0;
+  s->sp = 0;
+  s->psw = 0;
+  s->ctl = 0x80;
+  s->test = 0;
+  s->dsp_addr = 0;
+  for (i = 0; i < 4u; i++) { s->in[i] = 0; s->out[i] = 0; }
+  for (i = 0; i < 3u; i++) { s->timer_target[i] = 0; s->timer_stage[i] = 0; s->timer_out[i] = 0; s->timer_div[i] = 0; }
+  s->pc = (uint16_t)(rd(s, 0xFFFEu) | ((uint16_t)rd(s, 0xFFFFu) << 8));
+}
+
+void xkq_core_spc700_port_write(xkq_core_spc700 *s, uint32_t n, uint8_t v) { s->in[n & 3u] = v; }
+
+uint8_t xkq_core_spc700_port_read(const xkq_core_spc700 *s, uint32_t n) { return s->out[n & 3u]; }
 
 uint32_t xkq_core_spc700_step(xkq_core_spc700 *s) {
   uint32_t op = fetch(s);
@@ -229,6 +330,7 @@ uint32_t xkq_core_spc700_step(xkq_core_spc700 *s) {
       if (fam != 3) s->a = (uint8_t)w;
     }
     s->cycles += cyc;
+    if (!s->flat) timers_tick(s, cyc);
     return cyc;
   }
 
@@ -550,5 +652,6 @@ uint32_t xkq_core_spc700_step(xkq_core_spc700 *s) {
     default: break; /* every opcode is covered above; keeps -Wswitch quiet */
   }
   s->cycles += cyc;
+  if (!s->flat) timers_tick(s, cyc);
   return cyc;
 }
