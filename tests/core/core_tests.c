@@ -5005,6 +5005,7 @@ static void case_s0_timeline_overflow(void) {
 #include "ppu_cases_window.h"
 #include "ppu_cases_math.h"
 #include "ppu_cases_m7.h"
+#include "snap_cases.h"
 
 typedef struct case_entry {
   const char *name;
@@ -5213,6 +5214,8 @@ static const case_entry g_cases[] = {
     {"ppu.hdma-indirect", case_ppu_hdma_indirect},
     {"ppu.hdma-linecount", case_ppu_hdma_linecount},
     {"ppu.hdma-guest", case_ppu_hdma_guest},
+    {"snap.crc32c-vector", case_snap_crc32c_vector},
+    {"snap.roundtrip-tracer", case_snap_roundtrip_tracer},
 };
 
 static int run_case(const char *name) {

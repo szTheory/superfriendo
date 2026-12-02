@@ -653,18 +653,25 @@ uint32_t xkq_core_cpu_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t 
   return at;
 }
 
-uint32_t xkq_core_cpu_read_state(xkq_core_sys *s, const uint8_t *src, uint32_t len) {
+/* Range rules of a serialized CPU block, shared by xkq_core_cpu_read_state and the snapshot validator (snap.inc):
+ * returns 1 when every field is in range. No local array: the wasm object keeps no stack. */
+static uint32_t cpu_state_ranges_ok(const uint8_t *src) {
   uint32_t i;
-  if (len != XKQ_CPU_STATE_BYTES) return 1u;
-  /* range checks first, so a refused buffer changes nothing (no local array: the wasm object keeps no stack) */
   for (i = 0u; i < 6u; i++) {
-    if (cpu_get32(src, 4u * i) > 0xFFFFu) return 1u;
+    if (cpu_get32(src, 4u * i) > 0xFFFFu) return 0u;
   }
   for (i = 6u; i < 9u; i++) {
-    if (cpu_get32(src, 4u * i) > 0xFFu) return 1u;
+    if (cpu_get32(src, 4u * i) > 0xFFu) return 0u;
   }
-  if (cpu_get32(src, 36u) > 1u || cpu_get32(src, 40u) > XKQ_HALT_STP || cpu_get32(src, 44u) > 15u) return 1u;
-  if ((cpu_get32(src, 48u) & ~0x70u) != 0u || cpu_get32(src, 52u) > XKQ_FAULT_INVARIANT) return 1u;
+  if (cpu_get32(src, 36u) > 1u || cpu_get32(src, 40u) > XKQ_HALT_STP || cpu_get32(src, 44u) > 15u) return 0u;
+  if ((cpu_get32(src, 48u) & ~0x70u) != 0u || cpu_get32(src, 52u) > XKQ_FAULT_INVARIANT) return 0u;
+  return 1u;
+}
+
+uint32_t xkq_core_cpu_read_state(xkq_core_sys *s, const uint8_t *src, uint32_t len) {
+  if (len != XKQ_CPU_STATE_BYTES) return 1u;
+  /* range checks first, so a refused buffer changes nothing */
+  if (cpu_state_ranges_ok(src) == 0u) return 1u;
   s->c = cpu_get32(src, 0u);
   s->x = cpu_get32(src, 4u);
   s->y = cpu_get32(src, 8u);
