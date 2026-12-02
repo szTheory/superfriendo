@@ -177,3 +177,210 @@ static void case_ppu_muldiv_bus(void) {
   free(snes);
   free(image);
 }
+
+/* ---- plan 06-03: mode 1, scroll, OBJ/OAM, the PPU write log and per-line effect (D6-01, D6-03) ---- */
+
+#define COL_RED 0x001Fu
+#define COL_GREEN 0x03E0u
+#define COL_BLUE 0x7C00u
+#define COL_YELLOW 0x03FFu
+#define COL_MAGENTA 0x7C1Fu
+#define COL_CYAN 0x7FE0u
+#define COL_WHITE 0x7FFFu
+
+static uint32_t ppu_pixel(const xkq_core_sys *s, uint32_t x, uint32_t y) {
+  uint32_t o = (y * XKQ_SNES_VISIBLE_WIDTH + x) * 2u;
+  return (uint32_t)s->snes_framebuffer[o] | ((uint32_t)s->snes_framebuffer[o + 1u] << 8);
+}
+
+/* Run n frame boundaries (the first call also finishes the setup writes the script made). */
+static void ppu_run_frames(xkq_core_sys *s, uint32_t n) {
+  uint32_t i;
+  for (i = 0u; i < n; i++) {
+    uint64_t id = s->snes_frame_id;
+    uint32_t guard;
+    for (guard = 0u; guard < 4u && s->snes_frame_id == id; guard++)
+      CHECK(xkq_core_sys_run(s, s->clock + (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD) == XKQ_RUN_TARGET);
+    CHECK(s->snes_frame_id == id + 1u && s->fault == XKQ_FAULT_NONE);
+  }
+}
+
+static void vram_put(xkq_core_sys *s, uint32_t word, uint32_t lo, uint32_t hi) {
+  pw(s, 0x15u, 0x80u);
+  pw(s, 0x16u, word & 0xFFu);
+  pw(s, 0x17u, (word >> 8) & 0x7Fu);
+  pw(s, 0x18u, lo);
+  pw(s, 0x19u, hi);
+}
+
+static void cg_put(xkq_core_sys *s, uint32_t index, uint32_t rgb) {
+  pw(s, 0x21u, index);
+  pw(s, 0x22u, rgb & 0xFFu);
+  pw(s, 0x22u, rgb >> 8);
+}
+
+/* Write a tile from 64 pixel values (row-major). bpp 4: planes 0,1 in words 0..7 and planes 2,3 in words 8..15. */
+static void tile_put(xkq_core_sys *s, uint32_t byte_base, uint32_t tile, uint32_t bpp, const uint8_t *px) {
+  uint32_t row;
+  uint32_t col;
+  uint32_t plane_pairs = bpp / 2u;
+  uint32_t pair;
+  for (pair = 0u; pair < plane_pairs; pair++) {
+    for (row = 0u; row < 8u; row++) {
+      uint32_t lo = 0u;
+      uint32_t hi = 0u;
+      for (col = 0u; col < 8u; col++) {
+        uint32_t v = px[row * 8u + col];
+        lo |= ((v >> (pair * 2u)) & 1u) << (7u - col);
+        hi |= ((v >> (pair * 2u + 1u)) & 1u) << (7u - col);
+      }
+      vram_put(s, (byte_base + tile * bpp * 8u + pair * 16u + row * 2u) / 2u, lo, hi);
+    }
+  }
+}
+
+static void tile_solid(xkq_core_sys *s, uint32_t byte_base, uint32_t tile, uint32_t bpp, uint32_t pix) {
+  uint8_t px[64];
+  uint32_t i;
+  for (i = 0u; i < 64u; i++) px[i] = (uint8_t)pix;
+  tile_put(s, byte_base, tile, bpp, px);
+}
+
+/* A tile with only its top-left pixel set (asymmetric, exposes flips). */
+static void tile_corner(xkq_core_sys *s, uint32_t byte_base, uint32_t tile, uint32_t bpp, uint32_t pix) {
+  uint8_t px[64];
+  uint32_t i;
+  for (i = 0u; i < 64u; i++) px[i] = 0u;
+  px[0] = (uint8_t)pix;
+  tile_put(s, byte_base, tile, bpp, px);
+}
+
+static void ppu_basic_regs(xkq_core_sys *s, uint32_t bgmode, uint32_t tm) {
+  pw(s, 0x00u, 0x80u); /* forced blank while loading */
+  pw(s, 0x05u, bgmode);
+  pw(s, 0x2Cu, tm);
+}
+
+/* Mode-1 BG diagnostic machine: layout in the comments of case_ppu_mode1_bg. */
+static xkq_core_snes *ppu_mode1_bg_machine(uint32_t bgmode, uint8_t **image) {
+  xkq_core_snes *snes = ppu_boot_stopped(image);
+  xkq_core_sys *s = &snes->state;
+  ppu_basic_regs(s, bgmode, 0x07u);
+  pw(s, 0x07u, 0x00u); /* BG1 map at word 0 */
+  pw(s, 0x08u, 0x04u); /* BG2 map at word $0400 */
+  pw(s, 0x09u, 0x08u); /* BG3 map at word $0800 */
+  pw(s, 0x0Bu, 0x32u); /* BG1 characters at byte $4000, BG2 at $6000 */
+  pw(s, 0x0Cu, 0x04u); /* BG3 characters at byte $8000 */
+  cg_put(s, 0u, 0x4000u);
+  cg_put(s, 1u, COL_RED);
+  cg_put(s, 2u, COL_YELLOW);
+  cg_put(s, 3u, COL_WHITE);
+  tile_solid(s, 0x4000u, 1u, 4u, 1u);
+  tile_corner(s, 0x4000u, 3u, 4u, 1u);
+  tile_solid(s, 0x6000u, 2u, 4u, 2u);
+  tile_solid(s, 0x8000u, 5u, 2u, 3u);
+  vram_put(s, 0x0000u, 1u, 0u);          /* col 0: BG1 tile 1 */
+  vram_put(s, 0x0400u, 2u, 0u);          /* col 0: BG2 tile 2 */
+  vram_put(s, 0x0401u, 2u, 0u);          /* col 1: BG2 only */
+  vram_put(s, 0x0802u, 5u, 0u);          /* col 2: BG3 only */
+  vram_put(s, 0x0004u, 1u, 0u);          /* col 4: BG1 low ... */
+  vram_put(s, 0x0404u, 2u, 0x20u);       /* ... under BG2 with the priority bit */
+  vram_put(s, 0x0005u, 1u, 0u);          /* col 5: BG1 low ... */
+  vram_put(s, 0x0805u, 5u, 0x20u);       /* ... under BG3 with the priority bit */
+  vram_put(s, 0x0006u, 3u, 0u);          /* col 6: asymmetric tile */
+  vram_put(s, 0x0007u, 3u, 0x40u);       /* col 7: horizontal flip */
+  vram_put(s, 0x0008u, 3u, 0x80u);       /* col 8: vertical flip */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  return snes;
+}
+
+/* BG1-BG3 in mode 1: palette index, priority bit, BGMODE bit 3, flips and map placement. */
+static void case_ppu_mode1_bg(void) {
+  uint8_t *image;
+  uint8_t *image2;
+  xkq_core_snes *snes = ppu_mode1_bg_machine(0x01u, &image);
+  xkq_core_snes *swapped = ppu_mode1_bg_machine(0x09u, &image2);
+  xkq_core_sys *s = &snes->state;
+  xkq_core_sys *w = &swapped->state;
+  CHECK(ppu_pixel(s, 2u, 4u) == COL_RED);      /* BG1 low above BG2 low */
+  CHECK(ppu_pixel(s, 10u, 4u) == COL_YELLOW);  /* BG2 alone */
+  CHECK(ppu_pixel(s, 18u, 4u) == COL_WHITE);   /* BG3 alone */
+  CHECK(ppu_pixel(s, 26u, 4u) == 0x4000u);     /* backdrop */
+  CHECK(ppu_pixel(s, 34u, 4u) == COL_YELLOW);  /* BG2 high above BG1 low */
+  CHECK(ppu_pixel(s, 42u, 4u) == COL_RED);     /* BG3 high is below BG1 low when BGMODE bit 3 is clear */
+  CHECK(ppu_pixel(w, 42u, 4u) == COL_WHITE);   /* negative control: bit 3 set raises BG3 high above BG1 */
+  CHECK(ppu_pixel(w, 34u, 4u) == COL_YELLOW && ppu_pixel(w, 2u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 48u, 0u) == COL_RED && ppu_pixel(s, 55u, 0u) == 0x4000u);
+  CHECK(ppu_pixel(s, 56u, 0u) == 0x4000u && ppu_pixel(s, 63u, 0u) == COL_RED);
+  CHECK(ppu_pixel(s, 64u, 0u) == 0x4000u && ppu_pixel(s, 64u, 7u) == COL_RED);
+  CHECK(ppu_pixel(s, 255u, 223u) == 0x4000u);
+  /* Wrong-expectation control: the BG3-high pixel is not white in the default priority order. */
+  CHECK(ppu_pixel(s, 42u, 4u) != COL_WHITE);
+  free(snes);
+  free(swapped);
+  free(image);
+  free(image2);
+}
+
+/* Scroll registers: write-twice latch through the renderer, the low-three-bit quirk and the 64x32 screen. */
+static void case_ppu_scroll(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = ppu_boot_stopped(&image);
+  xkq_core_sys *s = &snes->state;
+  uint32_t r;
+  uint32_t c;
+  ppu_basic_regs(s, 0x01u, 0x01u);
+  pw(s, 0x07u, 0x01u); /* BG1 map at word 0, 64x32 */
+  pw(s, 0x0Bu, 0x02u); /* BG1 characters at byte $4000 */
+  cg_put(s, 0u, 0x4000u);
+  cg_put(s, 1u, COL_RED);
+  cg_put(s, 17u, COL_GREEN);
+  cg_put(s, 49u, COL_MAGENTA);
+  tile_solid(s, 0x4000u, 1u, 4u, 1u);
+  for (r = 0u; r < 4u; r++)
+    for (c = 0u; c < 32u; c++) vram_put(s, r * 32u + c, 1u, (((c + r) & 1u) != 0u) ? 0x04u : 0u);
+  vram_put(s, 0x0400u, 1u, 0x0Cu); /* second screen, col 0 row 0: palette 3 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED && ppu_pixel(s, 8u, 0u) == COL_GREEN && ppu_pixel(s, 0u, 8u) == COL_GREEN);
+  /* HOFS = 8 (low byte first, then high byte): column 1 moves to x = 0. */
+  pw(s, 0x0Du, 0x08u);
+  pw(s, 0x0Du, 0x00u);
+  CHECK(s->snes_ppu_hofs[0] == 8u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_GREEN && ppu_pixel(s, 8u, 0u) == COL_RED);
+  /* VOFS = 8 as well: map (1,1) is palette 0 again. */
+  pw(s, 0x0Eu, 0x08u);
+  pw(s, 0x0Eu, 0x00u);
+  CHECK(s->snes_ppu_vofs[0] == 8u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED && ppu_pixel(s, 8u, 0u) == COL_GREEN);
+  /* HOFS = 256 selects the second screen of the 64x32 map. */
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x01u);
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Eu, 0x00u);
+  CHECK(s->snes_ppu_hofs[0] == 256u && s->snes_ppu_vofs[0] == 0u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_MAGENTA && ppu_pixel(s, 8u, 0u) == 0x4000u);
+  /* Latch quirk: writing $07 then $00 keeps the low three bits of the previous horizontal write. */
+  pw(s, 0x0Du, 0x07u);
+  pw(s, 0x0Du, 0x00u);
+  CHECK(s->snes_ppu_hofs[0] == 7u);
+  /* The vertical register uses the previous byte of ANY scroll write: $12 to BG2VOFS, then $01 to BG1VOFS. */
+  pw(s, 0x10u, 0x12u);
+  pw(s, 0x0Eu, 0x01u);
+  CHECK(s->snes_ppu_vofs[0] == 0x112u && s->snes_ppu_vofs[1] == 0x200u); /* ($12 << 8 | previous byte 0) & $3FF */
+  /* Negative control: a single write (no second byte) cannot scroll; the pixel keeps the earlier value. */
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Du, 0x08u); /* one write only: (8 << 8) & 0x3FF = 0 */
+  CHECK(s->snes_ppu_hofs[0] == 0u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED);
+  free(snes);
+  free(image);
+}

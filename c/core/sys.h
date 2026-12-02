@@ -122,7 +122,11 @@
 #define XKQ_SNES_AUDIO_STATE_BYTES ((5u * 8u) + (2u * 4u))
 #define XKQ_SNES_MULDIV_STATE_BYTES (4u * 4u)
 /* Bytes serialized after the audio block (appended by plans 06-02..06-04). */
-#define XKQ_SNES_APPENDED_BYTES (XKQ_SNES_MULDIV_STATE_BYTES)
+#define XKQ_SNES_OAM_BYTES 544u
+#define XKQ_SNES_PPU_LOG_ENTRIES 64u
+#define XKQ_SNES_PPU2_WORDS (17u + 2u * XKQ_SNES_PPU_LOG_ENTRIES + 3u)
+#define XKQ_SNES_PPU2_STATE_BYTES (XKQ_SNES_PPU2_WORDS * 4u + XKQ_SNES_OAM_BYTES + XKQ_SNES_FRAME_BYTES)
+#define XKQ_SNES_APPENDED_BYTES (XKQ_SNES_MULDIV_STATE_BYTES + XKQ_SNES_PPU2_STATE_BYTES)
 #define XKQ_SNES_INPUT_OK 0
 #define XKQ_SNES_INPUT_BAD_ARG 1
 #define XKQ_SNES_INPUT_QUEUE_FULL 2
@@ -132,7 +136,7 @@
    XKQ_SNES_PPU_REG_BYTES + XKQ_SNES_PPU_VRAM_BYTES + \
    XKQ_SNES_PPU_CGRAM_BYTES + (XKQ_SNES_DMA_CHANNELS * XKQ_SNES_DMA_REGS * 4u) + \
    (XKQ_SNES_DMA_CHANNELS * 4u) + (6u * 4u) + (3u * 8u) + XKQ_SNES_AUDIO_STATE_BYTES + \
-   XKQ_SNES_MULDIV_STATE_BYTES)
+   XKQ_SNES_APPENDED_BYTES)
 
 /* Bytes of the serialized CPU state (xkq_core_cpu_write_state): 14 little-endian u32 fields and 3 u64 fields. */
 #define XKQ_CPU_STATE_BYTES 80u
@@ -309,6 +313,26 @@ typedef struct xkq_core_sys {
   uint32_t snes_wrdiv;  /* $4204-$4205 dividend, 16 bits */
   uint32_t snes_rddiv;  /* $4214-$4215 quotient */
   uint32_t snes_rdmpy;  /* $4216-$4217 product, or remainder after a division */
+  /* Plan 06-03 (D6-01, D6-03): mode-1 registers, scroll write-twice latches, OAM, the PPU write log and the
+   * work frame the line renderer fills one visible line at a time (published into snes_framebuffer at the
+   * frame boundary). snes_line_obj_* is per-line scratch, rewritten before use and never serialized. */
+  uint32_t snes_ppu_obsel;       /* $2101 */
+  uint32_t snes_ppu_oam_addr;    /* internal OAM byte address, 0..1023 */
+  uint32_t snes_ppu_oam_latch;   /* first byte of a low-table pair written through $2104 */
+  uint32_t snes_ppu_bg2sc;       /* $2108 */
+  uint32_t snes_ppu_bg3sc;       /* $2109 */
+  uint32_t snes_ppu_bg34nba;     /* $210C */
+  uint32_t snes_ppu_ofs_latch;   /* last byte written to any scroll register */
+  uint32_t snes_ppu_hofs_latch;  /* last byte written to a horizontal scroll register */
+  uint32_t snes_ppu_hofs[4];     /* BG1..BG4 horizontal scroll, 10 bits */
+  uint32_t snes_ppu_vofs[4];     /* BG1..BG4 vertical scroll, 10 bits */
+  uint32_t snes_ppu_log_count;   /* PPU register writes appended since power-on (wraps at 2^32) */
+  uint32_t snes_ppu_log[XKQ_SNES_PPU_LOG_ENTRIES][2]; /* w0 = line | horizontal << 16; w1 = reg | value << 8 | frame_id << 16 */
+  uint32_t snes_ppu2_reserved[3];
+  uint8_t snes_oam[XKQ_SNES_OAM_BYTES];
+  uint8_t snes_work_frame[XKQ_SNES_FRAME_BYTES];
+  uint8_t snes_line_obj_color[256];
+  uint8_t snes_line_obj_prio[256];
 } xkq_core_sys;
 
 _Static_assert(_Alignof(xkq_core_sys) <= 16, "state alignment must be at most 16 (D-04)");
