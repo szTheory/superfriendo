@@ -185,3 +185,17 @@ ppu.math-coldata
 ppu.math-window-subscreen
 ppu.math-obj-subscreen
 ppu.math-hdma-bands
+ppu.m7-latch
+ppu.m7-identity
+ppu.m7-scale2x
+ppu.m7-scale-half
+ppu.m7-rotate90
+ppu.m7-shear
+ppu.m7-flip
+ppu.m7-offset-clip
+ppu.m7-wrap
+ppu.m7-transparent
+ppu.m7-tile0
+ppu.m7-signext
+ppu.m7-hdma-lines
+ppu.m7-layer-gates
