@@ -90,6 +90,8 @@ Progress: [███████░░░] 71% (planning milestone 1 closed with
 
 ### Decisions
 
+- [Phase 6/7 2026-12-02]: FIX-05 complete (claim.l3-no-expected-note, commit 887a5b3). Phase 6/7 context and outlines written; stops: cc65 toolchain pin (G1-class owner decision) for the scenario build, exact spc700 sample confirmation, and emulator work not attempted. No lane window used.
+
 - [Owner batch 2026-12-02]: G8 approved in principle (Castle Platformer NTSC rebuild at castle_platformer 79e2eb4e7470, unclear-provenance assets excluded; ledger entry, asset audit and rights checks still required before vendoring); G9 option (a) clean-room IPL with an explicit IPL-fidelity line; G3 spc700 pinned vectors approved in principle (per-fixture record and ledger row first), spctest deferred; G6, G7, G10, G11 unresolved. No lane window granted. See docs/decisions/phase6-7-owner-batch-2026-12-02.md.
 
 Decisions are logged in PROJECT.md Key Decisions table.

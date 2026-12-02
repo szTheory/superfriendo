@@ -86,7 +86,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 - [x] **FIX-03**: Each third-party test ROM, vector set or homebrew is vendored only after a ledger entry and owner approval for that fixture, pinned to an exact commit `[GATE: fixture-rights]`
   - Phase 2 completion covers the enforced per-fixture policy and the exact approved 65816 fixture (`docs/decisions/G3-ssts65816.md`). Every future third-party fixture still requires its own approval; this is not blanket permission.
 - [x] **FIX-04**: No commercial ROMs, Nintendo test programs, private saves, credentials or protected firmware appear in source or public CI
-- [ ] **FIX-05**: Observational hardware tests are counted as evidence only with an authored expected-result note
+- [x] **FIX-05**: Observational hardware tests are counted as evidence only with an authored expected-result note
 
 ### Playable Scenario (PPU, interrupts, HDMA)
 
@@ -194,7 +194,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | FIX-02 | Phase 1 | Complete |
 | FIX-03 | Phase 2 | Complete — current pinned fixture approved at G3 |
 | FIX-04 | Phase 1 | Complete |
-| FIX-05 | Phase 6 | Pending |
+| FIX-05 | Phase 6 | Complete (checks/claim-check.sh sweep, standalone run 2026-12-02; lane not run) |
 | PPU-01 | Phase 6 | Pending |
 | PPU-02 | Phase 6 | Pending (gate G8) |
 | PPU-03 | Phase 5 | Complete (static source reading; docs/decisions/PPU-03-apu-handshake.md) |

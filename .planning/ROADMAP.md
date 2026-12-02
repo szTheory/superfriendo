@@ -312,7 +312,7 @@ Plans:
   - If Phase 5 finds that the scenario needs the APU handshake, **G9 IPL stance** moves to before Phase 6. Phases 6 and 7 may then be reordered or run in parallel.
 **Ordering hypothesis**: Phase 6 before Phase 7 is the default because the IPL stance is open. Parallel or swapped order is an option, decided at the next milestone discussion with the Phase 5 answer.
 **Research flags**: PPU mid-scanline latches; HDMA revision behaviour; scenario build toolchain.
-**Plans**: TBD
+**Plans**: outline in `.planning/phases/06-first-playable-scenario/06-CONTEXT.md` (06-01 FIX-05 mechanism done; 06-05 blocked on toolchain decision)
 
 ### Phase 7: Audio Subsystem
 **Goal**: The SPC700 and S-DSP produce native 32 kHz stereo output verified at sample level. The APU port shortcut is removed, and every audio claim states the IPL stance it rests on.
@@ -328,7 +328,7 @@ Plans:
   - **G9 SPC700 IPL stance** (blocking-human; owner). Needed: choose (a) a clean-room routine with an "IPL fidelity" line, (b) an owner-supplied image loaded at runtime and never committed, or (c) upload-only HLE labelled as a non-claim. When: before Phase 7 starts, or before Phase 6 if Phase 5 requires it.
   - **G3-class fixture approvals** (blocking-human; owner). Needed: per-fixture approval for SingleStepTests spc700, `spctest` or other SPC programs, after assembler licence checks (spcasm, bass, asar). When: before each fixture enters the repo or CI.
 **Research flags**: IPL behaviour beyond the upload protocol; S-SMP CONTROL reset value (C15b); DSP register delay list; assembler licences.
-**Plans**: TBD
+**Plans**: outline in `.planning/phases/07-audio-subsystem/07-CONTEXT.md` (nothing executed; 07-01 needs exact-sample confirmation)
 
 ## Deferred Scope (not sequenced)
 
