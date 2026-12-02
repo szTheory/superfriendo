@@ -65,3 +65,10 @@ cc65-pin
 scenario-expected
 scenario-build
 scenario-replay
+ssts-spc700-upstream-pin
+apu-purity
+spc700-vectors
+apu-tests
+audio-claim-ipl
+dsp-tests
+apu04-native-rate

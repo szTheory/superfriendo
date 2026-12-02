@@ -76,3 +76,10 @@ cc65-pin	4	-	lane not audited for parallel use; exclusive; offline read-only sca
 scenario-expected	4	-	lane not audited for parallel use; exclusive; compiles the model into a temp dir, read-only on the repo
 scenario-build	4	-	lane not audited for parallel use; exclusive; writes build/check/work/scenario only and builds cc65-pinned outputs
 scenario-replay	4	-	lane not audited for parallel use; exclusive; writes build/check/work/scenario-replay and rebuilds the consumer-build tree via build-relocate
+ssts-spc700-upstream-pin	4	-	lane not audited for parallel use; exclusive
+apu-purity	1	-	compiles a temp copy of c/apu via core-purity --root with its own CHECK_OUT under mktemp; no shared write
+spc700-vectors	1	-	writes CHECK_OUT/spc700 only (checks/spc700-vectors.sh); single writer, no edge needed
+apu-tests	1	-	writes CHECK_OUT/apu-tests only (checks/apu-tests.sh); single writer, no edge needed
+audio-claim-ipl	1	-	read-only scan of claims/; the control uses a temp dir
+dsp-tests	1	-	writes CHECK_OUT/dsp-tests only (checks/dsp-tests.sh); single writer, no edge needed
+apu04-native-rate	1	-	read-only scan of c/ and include/; the control uses a temp copy
