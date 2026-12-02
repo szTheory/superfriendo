@@ -169,6 +169,10 @@
 #   `pitch = 0x3FFF`, so for pitch >= 0x3FFF the result is 0x3FFF both ways and for pitch <= 0x3FFE neither branch is taken: identical
 #   behaviour for every input. (The assignment mutant above is the non-equivalent twin.) The verifier's :507 DAA probe was reported as
 #   possibly equivalent; it is not: A = $9A, C = 0, H = 0 gives $00 with C set, the mutant gives $A0 with C clear (`daa-das`).
+#   Whether that mutant survives the full 256,000-test set is NOT established by a run here (Phase 8 notes say it does). What a read-only
+#   scan of the pinned cache file build/third-party/ssts-spc700/v1/df.json (opcode $DF, 1,000 tests) shows on 2026-12-02: 3 tests have
+#   A = $9A and all three have C = 1 and H = 1, so no DAA test in the set has A = $9A with C = 0. The right description of a surviving
+#   0x99 -> 0x9A mutant is therefore "the input that tells it apart is absent from the set", never "equivalent".
 # Phase 9 plan 09-01 (PPU-04, window mutants): eight sys-win-* rows mutate the window helpers of c/core/sys.c. Each declared set was
 #   derived by hand from the operands of the ppu.window-* cases (tests/core/ppu_cases_window.h), never from a sweep:
 #   sys-win-edge-left (left edge inclusive to exclusive) is seen where a probe sits on a left edge: single (x 10), invert (x 10),
