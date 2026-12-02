@@ -86,3 +86,4 @@ apu04-native-rate	1	-	read-only scan of c/ and include/; the control uses a temp
 spc700-vectors-full	1	ssts-spc700-upstream-pin	calls checks/ssts-spc700-upstream-pin.sh as its preflight, which writes CHECK_OUT/ssts-spc700-sample.jsonl, so it runs after that row; one sanitized single-thread run of 256,000 tests (41 s measured)
 prism-expected	4	-	lane not audited for parallel use; exclusive; compiles the model into a temp dir, read-only on the repo
 prism-build	4	-	lane not audited for parallel use; exclusive; writes build/check/work/prism-build only and builds cc65-pinned outputs
+prism-replay	4	scenario-replay	lane not audited for parallel use; exclusive; writes build/check/work/prism-replay and shares the consumer-build tree with scenario-replay through consumer_ensure (rebuild is build-relocate rm -rf of consumer-build), so the two rows must never overlap under --workers N above 1
