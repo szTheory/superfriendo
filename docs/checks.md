@@ -1332,6 +1332,62 @@ What this does not test (not_tested): coverage-guided discovery (the driver is s
 a snapshot accepted under one S0 image restored over another (the content gate is covered by `snapshot.content` mutations only); the runner's snapshot and sidecar file code (`consumer/replay.c`, covered
 by `snapshot-roundtrip` and its controls); a WASI build of the fuzzer; any claim: a clean run proves only that the stated number of seeded inputs survived, and no claim cites this row.
 
+## Phase 11 trace tooling (plan 11-06, DBG-01)
+
+Registry rows `trace_format` (`xkq-trace-v0`) and `trace_diff_binary` (`xkq-trace-diff`, used by plan 11-07) were committed alone before any file held the identifiers. The trace has
+three parts: two read-only core entries (`xkq_core_snes_trace_read` by ordinal, window = the last 32 appended records; `xkq_core_snes_trace_counters`, the cumulative record and DMA byte
+counts), the facade wrappers `xkq_trace_count` and `xkq_trace_read` (the public record struct `xkq_trace_record` equals the core record, checked by `_Static_assert` on size and every
+offset; contract text in `xkq.h`; the facade imports no `xkq_core_debug_*` name and `checks/facade-imports.allow` is unchanged), and the runner's `--trace FILE` mode
+(`consumer/trace.h`, included by `replay.c`, no new translation unit, so the four runner source lists are untouched). The format, the step definition ("one `xkq_advance(1)` call, not an
+instruction"), the kind rule, the cap and the unsupported list are in `docs/runner.md` ("Trace mode"), written before the code.
+
+The three questions of the plan, answered by core cases before the runner relied on them (all in `tests/core/snap_cases.h`):
+
+| question | answer | case |
+|----------|--------|------|
+| Does stepping one unit at a time reach the same machine state at a chunk end as one normal call? | Yes, for 80 chunks of the original PASS guest (the DMA transfer and the frame-completing chunk included) with three queued pad events: complete serialized state, clock, record count and record fold are equal after every chunk. Without the stop on a frame change the stepped chunk ends at a different clock than the normal call at exactly the frame chunk, so the stop is needed (negative control in the same case). | `trace.step-equivalence` |
+| Can one `advance(1)` produce more than 32 records? | Not in this guest with one unit: the largest step holds fewer than 32 and every call that moved a DMA byte moved exactly one byte (two records, six when the same call ran the four-cycle store to $420B that starts the transfer). A call with a larger target can: 200 clocks in a DMA are 25 bytes, 50 records, the ring keeps the last 32 and the older ordinals are refused. The runner therefore keeps its `ovf` marker and has a test-only `--test-trace-step-units N` to exercise it end to end. | `trace.step-equivalence`, `trace.overflow-burst` |
+| Does `advance(1)` overshoot? | A step ends at an instruction end (the clock after SEI is 68, after the reset call 54). | `trace.read-first-instruction` |
+
+The kind rule (idle, cpu, dma, mixed from the record count and the DMA byte delta) is shown by `trace.kind-relation` on a hand-assembled four-byte DMA guest: 1 mixed, 3 dma, a
+CPU stretch, and an idle step (no record) after the STP. On the PASS guest, 82 chunks show 3 mixed steps and 6207 dma steps (derived lower bound: the 0x1800 = 6144 byte event transfer).
+
+State hash cost (measured on the lane's ASan+UBSan runner, 82 chunks, load 4 to 5, standalone): `--trace-hash-every 1` took 2.73 s against 0.07 s with `--trace-hash-every 1000` for the same
+8816 steps, about 33 ms per hashed chunk end (one 528476-byte snapshot and one SHA-256 over the 528408-byte payload slice). The default stays 1 (every chunk end, no silent skip) and the row
+uses `--trace-hash-every 20` (chunks 20, 40, 60, 80); the schedule is in the identity line.
+
+Row `trace-determinism` (`checks/trace-determinism.sh`, control `--control`, token `trace.determinism-differs`; dag weight 2 with edges on `gen-l0-repro`, `build-relocate` and
+`s0-source`, no edge on `claim-check`; the lane reuses the moved sanitized runner and the original PASS image, a non-current prerequisite is an `ENV:` exit). One recording (PASS guest, end 110000,
+pad event 0x0a52 at 47352), one normal run of it with `--snapshot-at` 20, 40, 60, 80, then, per trace binary, nine checks:
+
+| check | what it requires |
+|-------|------------------|
+| `determinism` | two trace runs of the same input are byte-identical (`cmp`), then `format` on the result |
+| `format` | line 1, the identity line, the column header, consecutive steps, `clock` equal to the previous `ticks`, kinds, `ovf` equal to records above 32, the record list length equal to min(records, 32), consecutive chunk labels, a state hash exactly at the scheduled chunk ends, the footer counts |
+| `anchor` | the first columns of step 0 (54 clocks, 7 records) and the full lines of steps 1 to 8, written in the script with the arithmetic from the guest source (SEI, CLD, LDX, TXS, LDA, STA long: cycle counts, slow-region 8 clock accesses, 6 clock internal cycles, pin bytes 73, 72, 70, 79) |
+| `progress` | for all 82 chunk ends the trace's ticks, events and frames equal the rows of the normal run's `progress.tsv`, including the chunk where the first frame completes (frames 1) |
+| `state-hash` | the `state_sha256` of chunks 20, 40, 60 and 80 equals the SHA-256 of `xkq-state-v0` plus NUL plus bytes 64 to 528471 of the `--snapshot-at` file (computed in the shell from the file) |
+| `kinds` | at least 6144 dma steps with two records and no ovf, at least one mixed step, the first mixed step has 6 records and its fourth is the $420B write (pins 79, address 00420b) |
+| `ovf` | with `--test-trace-step-units 200`: at least 100 steps have `ovf=1`, every mid-chunk dma step has exactly 50 records, each ovf step lists 32, the footer counts them; the default trace has none |
+| `cap` | `--trace-cap 10` is `REFUSED: trace.cap`, exit 2, with neither the file nor its stage file left |
+| `resume` | `--trace` with `--resume` is `REFUSED: trace.resume`, exit 2, nothing written |
+
+The control builds four planted runners from temp copies of `consumer/` (the lane's own sanitized objects for the rest; exactly-once substitution, else `ENV:`; two compiles at a time) and
+requires the matching check to fail for each: `ovf-dropped` (the ovf column always 0) fails `ovf`; `ticks-from-start` (the ticks column prints the start clock) fails `anchor` (and `format`,
+`progress`, `ovf`); `hash-slice` (the hash covers the header too) fails `state-hash`; `cap-removed` fails `cap`. A clean baseline comparison runs first and ends the control as
+`trace.control-baseline` if it differs. A scratch copy with the first plant reduced to a whitespace edit ended `trace.control-passed` (not committed); the real script ends with exactly
+`FAIL-REASON: trace.determinism-differs`. Measured in the lane shape (prerequisites reused, load 5 to 6): run 1.09, 1.11, 1.11 s; control 7.29, 7.39, 7.30 s.
+
+Mutants (DEV2-M7, ceiling 91 named by plan 11-04): two rows on `xkq_core_snes_trace_read` in `checks/mutants.tsv`, `trace-read-window-lower-bound` (`ordinal + 1u < first`, accepts the evicted ordinal) and
+`trace-read-slot-mask` (`% 31` instead of `& 31`), declared before the sweep as `{trace.overflow-burst, trace.read-window}` each; both were detected by exactly that set. `EXPECT_MUTANTS` went to 91
+in the same commit as the rows. The first full sweep reported two mismatches in OLD rows, not in the new ones: `bus-double-charge` and `bus-drop-emx` are now also detected by the new
+case `trace.read-first-instruction` (clock 54 and pin byte 73 asserted), and a second sweep showed `bus-double-charge` is detected by `trace.read-window` too (its contiguity check); those two
+declared sets were extended in `checks/mutants.tsv` with the derivation next to the rows (the second addition after the observation, which the file says). The third sweep: 91 mutants each
+detected by exactly their declared cases. Sweep walls: 63 s (load 4.43 at start), 69 s at the third (load 10.97 at start, so loaded).
+
+Not tested here: the diff tool (plan 11-07), a resumed trace (refused), other guests and profiles, the WASI target (no window is approved), any DMA kind on a guest other than the PASS
+guest and the hand-assembled DMA guest, mid-instruction state, L0, a faulted machine. The trace is a model artifact: no hardware, accuracy, cycle accuracy or compatibility claim.
+
 ## Phase 11 local lane windows
 
 Run 2026-12-02 under `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md` items 2 and 3 (standing local-lane approval through Phase 12); local only, standalone rows,
