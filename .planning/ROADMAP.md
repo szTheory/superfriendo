@@ -304,7 +304,7 @@ Plans:
 **Depends on**: Phase 5 (order relative to Phase 7 is a hypothesis; see below)
 **Requirements**: PPU-01, PPU-02, FIX-05
 **Success Criteria** (what must be TRUE):
-  1. The scenario replays from an input recording with semantic game-state assertions and frame digests, and its claim is labelled a scenario (rung L4) with a "not tested" list. The candidate is a Castle Platformer NTSC rebuild with unclear-provenance assets excluded.
+  1. The scenario replays from an input recording with semantic game-state assertions and frame digests, and its claim is labelled a scenario (rung L4) with a "not tested" list. The candidate was changed by owner batch 2 (2026-12-02, owner-direct "follow ur recs") from a Castle Platformer rebuild to an original-asset scenario ("Frog Hop"), honestly not labelled as Castle Platformer.
   2. BG modes 0 and 1, OBJ, scrolling, CGRAM/VRAM access, HDMA and NMI/IRQ behave as the scenario requires. Mid-scanline register writes are timestamped and covered by original diagnostics with negative controls.
   3. Every observational hardware-register test cited as evidence carries an authored expected-result note, and the claim check rejects an L3 citation without one.
 **Gates**:
