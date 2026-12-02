@@ -323,13 +323,50 @@ Nmi:
 
 ; ---- stage entries: called and returning with a 16-bit accumulator
 EnterStage1:
-  rts                       ; filled in by a later task of plan 09-06
+  ACC16
+  stz ST_WIPE
+  ACC8
+  WR BGMODE, SH_BGMODE, S0_BGMODE
+  WR TM, SH_TM, S1_TM
+  WR TMW, SH_TMW, S1_TMW
+  WRN W12SEL, S1_W12SEL
+  WRN WBGLOG, S1_WBGLOG
+  ACC16
+  rts
 
 EnterStage2:
-  rts                       ; filled in by a later task of plan 09-06
+  ACC8
+  WR TMW, SH_TMW, S2_TMW
+  WRN W12SEL, S2_W12SEL
+  WR TM, SH_TM, S2_TM
+  WR TS, SH_TS, S2_TS
+  WRN TSW, S2_TSW
+  WRN WH0, WIN_COLOR_LEFT
+  WRN WH1, WIN_COLOR_RIGHT
+  WRN WOBJSEL, S2_WOBJSEL
+  WR CGWSEL, SH_CGWSEL, S2_CGWSEL
+  WR CGADSUB, SH_CGADSUB, S2_CGADSUB
+  ACC16
+  rts
 
 EnterStage3:
-  rts                       ; filled in by a later task of plan 09-06
+  ACC8
+  WR TM, SH_TM, S3_TM
+  WR TS, SH_TS, S3_TS
+  WR CGWSEL, SH_CGWSEL, S3_CGWSEL
+  WR CGADSUB, SH_CGADSUB, S3_CGADSUB
+  WRN COLDATA, S3_COLDATA_R
+  WRN COLDATA, S3_COLDATA_G
+  ; HDMA channel 0: direct addressing, one register ($2132) per line, table in the ROM bank
+  WRN DMAP0, S3_DMAP
+  WRN BBAD0, S3_BBUS
+  ldx #.loword(Assets+ASSET_HDMA)
+  stx A1T0L
+  lda #.bankbyte(Assets+ASSET_HDMA)
+  sta A1B0
+  WR HDMAEN, SH_HDMA, S3_HDMAEN
+  ACC16
+  rts
 
 EnterStage4:
   rts                       ; filled in by a later task of plan 09-06
