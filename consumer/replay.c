@@ -366,7 +366,7 @@ static int validate_profile_record(const char *path, const char *want_profile,
   if (!record_value(profile_bytes, profile_length, "profile_scoped_claims", value, sizeof value) ||
       strcmp(value, "none") != 0) goto done;
   if (!record_value(profile_bytes, profile_length, "owner_confirmed", value, sizeof value) ||
-      strcmp(value, "G4:2026-11-11") != 0) goto done;
+      strcmp(value, "G4:2026-12-02") != 0) goto done;
   if (!record_value(profile_bytes, profile_length, "hardware_revision", value, sizeof value) ||
       strcmp(value, "model-not-qualified") != 0) goto done;
   if (!record_value(profile_bytes, profile_length, "region", value, sizeof value) ||
