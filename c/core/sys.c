@@ -170,6 +170,10 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_audio_frame_samples = 0u;
   s->snes_audio_remainder = 0u;
   s->snes_audio_reserved = 0u;
+  s->snes_wrmpya = 0u;
+  s->snes_wrdiv = 0u;
+  s->snes_rddiv = 0u;
+  s->snes_rdmpy = 0u;
 }
 
 uint32_t xkq_core_debug_set_flat(xkq_core_sys *s, uint32_t tail_bytes) {
@@ -396,6 +400,7 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
       snes_audio_project(s, t, &audio_total, &audio_remainder) == 0u ||
       s->snes_nmi_status > 1u || s->snes_irq_status > 1u || s->snes_ack_pending > 2u ||
       s->snes_h_timer > 0x1FFu || s->snes_v_timer > 0x1FFu ||
+      s->snes_wrmpya > 0xFFu || s->snes_wrdiv > 0xFFFFu || s->snes_rddiv > 0xFFFFu || s->snes_rdmpy > 0xFFFFu ||
       s->snes_input_head >= XKQ_SNES_INPUT_QUEUE_CAP || s->snes_input_count > XKQ_SNES_INPUT_QUEUE_CAP ||
       s->snes_input_has_last > 1u || s->snes_pad_buttons > XKQ_SNES_PAD_BUTTON_MASK ||
       s->snes_manual_latched > XKQ_SNES_PAD_BUTTON_MASK || s->snes_manual_index > 17u ||
@@ -637,6 +642,22 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
     else if (reg == 0x4209u) s->snes_v_timer = (s->snes_v_timer & 0x100u) | data;
     else if (reg == 0x420Au) s->snes_v_timer = (s->snes_v_timer & 0xFFu) | ((data & 1u) << 8);
     else if (reg == 0x420Du) s->memsel = data & 1u;
+    else if (reg == 0x4202u) s->snes_wrmpya = data & 0xFFu;
+    else if (reg == 0x4203u) {
+      /* D6-02: the product is available at the write; the hardware latency is not modelled. */
+      s->snes_rdmpy = (s->snes_wrmpya * (data & 0xFFu)) & 0xFFFFu;
+    } else if (reg == 0x4204u) s->snes_wrdiv = (s->snes_wrdiv & 0xFF00u) | (data & 0xFFu);
+    else if (reg == 0x4205u) s->snes_wrdiv = (s->snes_wrdiv & 0x00FFu) | ((data & 0xFFu) << 8);
+    else if (reg == 0x4206u) {
+      uint32_t divisor = data & 0xFFu;
+      if (divisor == 0u) {
+        s->snes_rddiv = 0xFFFFu; /* documented division-by-zero result */
+        s->snes_rdmpy = s->snes_wrdiv;
+      } else {
+        s->snes_rddiv = s->snes_wrdiv / divisor;
+        s->snes_rdmpy = s->snes_wrdiv % divisor;
+      }
+    }
   }
 }
 
@@ -826,6 +847,10 @@ static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_
     if (reg == 0x4210u) return ((s->snes_nmi_status & 1u) << 7) | 0x8000u;
     if (reg == 0x4211u) return ((s->snes_irq_status & 1u) << 7) | 0x8000u;
     if (reg == 0x4212u) return ((s->snes_vblank & 1u) << 7) | ((s->snes_auto_busy & 1u) << 0) | 0x8100u;
+    if (reg == 0x4214u) return (s->snes_rddiv & 0xFFu) | 0xFF00u;
+    if (reg == 0x4215u) return ((s->snes_rddiv >> 8) & 0xFFu) | 0xFF00u;
+    if (reg == 0x4216u) return (s->snes_rdmpy & 0xFFu) | 0xFF00u;
+    if (reg == 0x4217u) return ((s->snes_rdmpy >> 8) & 0xFFu) | 0xFF00u;
     if (reg == 0x4218u) return (s->snes_auto_published & 0xFFu) | 0xFF00u;
     if (reg == 0x4219u) return ((s->snes_auto_published >> 8) & 0xFFu) | 0xFF00u;
   }
@@ -916,6 +941,10 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put64(dst, at, s->snes_audio_frame_samples);
   at = sched_put32(dst, at, s->snes_audio_remainder);
   at = sched_put32(dst, at, s->snes_audio_reserved);
+  at = sched_put32(dst, at, s->snes_wrmpya);
+  at = sched_put32(dst, at, s->snes_wrdiv);
+  at = sched_put32(dst, at, s->snes_rddiv);
+  at = sched_put32(dst, at, s->snes_rdmpy);
   return at;
 }
 

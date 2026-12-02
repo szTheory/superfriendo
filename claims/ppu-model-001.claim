@@ -1,0 +1,11 @@
+id=ppu-model-001
+status=current
+profile=diagnostic-only
+rung=L0
+statement=the model multiply/divide unit produces hand-derived products, quotients and remainders at $4214-$4217 for original CPU guests and bus scripts, with the divide-by-zero values $FFFF and remainder equal to the dividend
+evidence=core-tests
+not_tested=hardware latency of the multiply (8 machine cycles) and divide (16 machine cycles) and reads of the result while the unit is busy
+not_tested=power-on values of $4202, $4204-$4205 and $4214-$4217 (model defaults are zero)
+not_tested=any hardware behaviour, accuracy or timing of the 5A22 multiply/divide unit
+not_tested=any commercial or third-party content or game compatibility
+reviewed=2026-12-02

@@ -3035,8 +3035,8 @@ static void case_s0_seed_regions(void) {
   uint32_t seed_index;
   CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && actual != NULL && clean_state != NULL && expected != NULL);
   CHECK(XKQ_SYS_STATE_BYTES == 131296u);
-  CHECK(XKQ_SNES_STATE_EXTENSION_BYTES == 181652u);
-  CHECK(XKQ_SNES_STATE_BYTES == 312948u);
+  CHECK(XKQ_SNES_STATE_EXTENSION_BYTES == 181668u);
+  CHECK(XKQ_SNES_STATE_BYTES == 312964u);
 
   for (seed_index = 0u; seed_index < POWER_SEEDS; seed_index++) {
     const uint64_t seed = g_power_seeds[seed_index];
@@ -4099,9 +4099,9 @@ static void case_s0_dma_stall(void) {
   for (uint32_t i = 1u; i < 8u; i++) CHECK(trace[i].stall == 0u);
   CHECK(s->wram[0x1F20u] == 0xD7u); /* the CPU reached the marker after DMA released the seam */
   CHECK(xkq_core_sys_write_state(s, serialized, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(serialized[XKQ_SNES_STATE_BYTES - XKQ_SNES_AUDIO_STATE_BYTES - 8u] == 4u);
+  CHECK(serialized[XKQ_SNES_STATE_BYTES - XKQ_SNES_APPENDED_BYTES - XKQ_SNES_AUDIO_STATE_BYTES - 8u] == 4u);
   for (uint32_t i = 1u; i < 8u; i++)
-    CHECK(serialized[XKQ_SNES_STATE_BYTES - XKQ_SNES_AUDIO_STATE_BYTES - 8u + i] == 0u);
+    CHECK(serialized[XKQ_SNES_STATE_BYTES - XKQ_SNES_APPENDED_BYTES - XKQ_SNES_AUDIO_STATE_BYTES - 8u + i] == 0u);
   free(serialized);
   free(snes);
   free(image);
@@ -4503,7 +4503,7 @@ static void case_s0_frame_duration(void) {
   CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 84u + XKQ_SNES_INPUT_STATE_BYTES) == first);
   CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 92u + XKQ_SNES_INPUT_STATE_BYTES) == 1u);
   for (i = XKQ_SYS_STATE_BYTES + 60u; i < XKQ_SYS_STATE_BYTES + 60u + XKQ_SNES_INPUT_STATE_BYTES; i++) CHECK(state[i] == 0u);
-  audio_at = XKQ_SNES_STATE_BYTES - XKQ_SNES_AUDIO_STATE_BYTES;
+  audio_at = XKQ_SNES_STATE_BYTES - XKQ_SNES_APPENDED_BYTES - XKQ_SNES_AUDIO_STATE_BYTES;
   for (i = XKQ_SYS_STATE_BYTES + 100u + XKQ_SNES_INPUT_STATE_BYTES; i < audio_at; i++) CHECK(state[i] == 0u);
   CHECK(s0_state_u64(state, audio_at) == 0u);
   CHECK(s0_state_u64(state, audio_at + 8u) == first);
@@ -4719,6 +4719,8 @@ static void case_s0_timeline_overflow(void) {
   free(image);
 }
 
+#include "ppu_cases.h"
+
 typedef struct case_entry {
   const char *name;
   void (*fn)(void);
@@ -4864,6 +4866,8 @@ static const case_entry g_cases[] = {
     {"s0.ppu-bounds", case_s0_ppu_bounds},
     {"s0.ppu-increments", case_s0_ppu_increments},
     {"s0.ppu-timing", case_s0_ppu_timing},
+    {"ppu.muldiv-guest", case_ppu_muldiv_guest},
+    {"ppu.muldiv-bus", case_ppu_muldiv_bus},
 };
 
 static int run_case(const char *name) {

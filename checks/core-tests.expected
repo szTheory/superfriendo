@@ -91,6 +91,8 @@ power.region-coupling
 power.same-seed-equal
 power.splitmix-published
 power.wram-not-zero-seed0
+ppu.muldiv-bus
+ppu.muldiv-guest
 sched.hold-during-wai
 sched.inject-mid-instruction
 sched.inject-time-refusal
