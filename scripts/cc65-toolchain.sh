@@ -15,7 +15,7 @@
 #                          pinned version strings, and the identity record names this pin file's hash
 #   --print-bin ca65|ld65  print the absolute path of a verified pinned binary (verifies first)
 #   --identity             print the verified identity record
-# Exit: 0 ok, 1 verification failure (FAIL-REASON: cc65.TOKEN), 2 environment / usage.
+# Exit: 0 ok, 1 verification failure (FAIL-REASON: cc65.TOKEN), 2 environment / usage / not installed.
 set -u
 LC_ALL=C; export LC_ALL
 
@@ -62,8 +62,8 @@ identity_value() {  # identity_value KEY
 
 verify() {
   local want got ca ld
-  [ -f "$PREFIX/identity.tsv" ] || { fail not-installed "$PREFIX (run: scripts/cc65-toolchain.sh --install)"; return 1; }
-  [ -x "$PREFIX/bin/ca65" ] && [ -x "$PREFIX/bin/ld65" ] || { fail not-installed "binaries missing under $PREFIX/bin"; return 1; }
+  [ -f "$PREFIX/identity.tsv" ] || { fail not-installed "$PREFIX (run: scripts/cc65-toolchain.sh --install)"; return 2; }
+  [ -x "$PREFIX/bin/ca65" ] && [ -x "$PREFIX/bin/ld65" ] || { fail not-installed "binaries missing under $PREFIX/bin"; return 2; }
   [ "$(identity_value pin_sha256)" = "$PIN_SHA" ] || { fail pin-drift "identity record was made for a different pin file"; return 1; }
   [ "$(identity_value source_sha256)" = "$P_source_sha256" ] || { fail pin-drift "identity source hash differs from the pin"; return 1; }
   for ca in ca65 ld65; do
