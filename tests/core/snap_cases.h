@@ -1170,19 +1170,18 @@ static void snap_expect_refusal(const char *what, const char *got, const char *w
  * The destination is checked after each refusal: its serialization equals what it held before. The base machines are valid (their
  * own restore is accepted before the loop: the control that proves the harness can accept). Negative control: the harness runs the
  * table against an unmodified copy and expects acceptance, so a refusal that comes from the copy itself fails loudly. */
-static void snap_check_one_row(snap_bench *b, uint32_t kind, const snap_row *r, uint8_t *keep) {
+static void snap_check_one_row(snap_bench *b, uint32_t kind, const snap_row *r, const xkq_core_snes *keep) {
   uint32_t which;
   const char *got;
   (void)kind;
   for (which = 1u; which <= 2u; which++) {
     if (which == 2u && snap_row_has_low(r) == 0u) continue;
-    CHECK(xkq_core_sys_write_state(&b->dst[0]->state, keep, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+    memcpy((void *)keep, b->dst[0], sizeof(*keep)); /* a raw copy: a refused restore must leave every byte of the destination as it was */
     snap_work(b, 0u);
     snap_apply_row(r, &b->work->state, which);
     got = snap_restore_work(b, 0u);
     snap_expect_refusal(r->name, got, r->id);
-    CHECK(xkq_core_sys_write_state(&b->dst[0]->state, b->payload, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-    if (memcmp(keep, b->payload, XKQ_SNES_STATE_BYTES) != 0) case_failf("%s: a refused restore changed the destination", r->name);
+    if (memcmp(keep, b->dst[0], sizeof(*keep)) != 0) case_failf("%s: a refused restore changed the destination", r->name);
   }
   snap_work(b, 0u);
   snap_apply_row(r, &b->work->state, 0u);
@@ -1195,7 +1194,7 @@ static void snap_check_one_row(snap_bench *b, uint32_t kind, const snap_row *r, 
 
 static void snap_run_rows(const char *id, uint32_t *ran) {
   snap_bench b;
-  uint8_t *keep = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  xkq_core_snes *keep = (xkq_core_snes *)malloc(sizeof(*keep));
   uint32_t i;
   CHECK(keep != NULL);
   snap_bench_open(&b);
