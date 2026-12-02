@@ -178,3 +178,7 @@ this format during planning so the mismatch cannot become a late owner handoff.
 - After checker changes, run syntax/inventory/Bash compatibility checks, the
   exact control, the full rights and ledger detector set, its planted-nothing
   control, and the historical rights scan before committing.
+
+## Scratch evidence must be persisted in the repo (Phase 5)
+
+2026-12-02: the first scratch adapter proof lived only in a session scratchpad and was lost before it was recorded. Write scratch drivers, authored adapter sources and result records into the repo as they are produced. Keep scratch-only material under `docs/` so the naming and rights checks still cover it, apply edits to a scratch clone by appending authored text rather than committing upstream hunks, and report a stream that cannot be reproduced through a candidate contract as a classified negative result instead of routing around the contract.
