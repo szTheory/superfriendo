@@ -400,3 +400,66 @@ sys-render-forceblank	c/core/sys.c	(s->snes_ppu_inidisp & 0x80u) == 0u && bright
 snap-version-ignored	c/core/snap.inc	bytes[SNAP_H_VERSION] != (uint8_t)XKQ_SNAPSHOT_VERSION	bytes[SNAP_H_VERSION] != bytes[SNAP_H_VERSION]	core=snap.refusal-leaves-state
 #   Tracer sweep (this commit): standalone sweep of 78 mutants, 61 s wall at a 1-minute load average of 5.29 at start (11.05 at the end,
 #     partly its own load); snap-version-ignored detected by exactly snap.refusal-leaves-state, the 77 earlier rows unchanged.
+# Plan 11-04, rows 2-12 (class, mutation, mechanism, declared set, equivalence argument; written and committed BEFORE the sweep that first
+#   includes them, EXPECT_MUTANTS 89). Operand facts used below (machine fields at the capture points, from a scratch probe that prints
+#   fields): the pass guest at the write-read-write point (clock 98922) has INIDISP 15 and pending_frame 0, after the loop that runs to the
+#   next frame boundary pending_frame 1; at the mid-frame point (150006) INIDISP 15; at the header-canonical point (60008) INIDISP 128; the
+#   audio guest after 3 frames and a chunk has INIDISP 0 and input_count 0, after three queued events and a 4093-clock chunk input_count 3;
+#   the DMA guest caught in its transfer has INIDISP 0, no samples and DSP counter 0. The random identity payload of
+#   snap.read-write-identity (xorshift64 state 0x9E3779B97F4A7C15, 528408 byte draws, then one draw per range element in table order,
+#   value = lo + ((x >> 20) mod span), replayed independently in python) gives snes_pending_frame 0, snes_ppu_inidisp 143 (0x8F) and a
+#   non-zero value for every other row used here.
+#   snap-crc-skipped (class 2, the trailer compare becomes a self comparison): the cases that feed a CRC mismatch and expect snapshot.crc:
+#     snap.roundtrip-tracer (payload bit 5000 flipped without a new trailer: the flipped byte is WRAM, so the rest of the restore passes and
+#     returns NULL), snap.header-canonical (header bytes 5..7 set to 1 without recomputing: the next gate, snapshot.reserved, is returned
+#     instead of snapshot.crc) and snap.refusal-leaves-state (crc scenario). No other case names snapshot.crc.
+#   snap-payload-len-larger (class 3, `!=` becomes `<`, so a larger payload_len is accepted): snap.refusal-leaves-state "length" sets byte 60
+#     (the low byte, 0x18 in 528408 = 0x081018) to 0x19, a larger length with a valid CRC and a valid payload, which restores (NULL) instead
+#     of snapshot.length. The short and trailing size cases are caught earlier by the size gate. No other case edits the header length.
+#   snap-profile-first-byte (class 4, only profile byte 0 is compared): snap.header-canonical edits profile bytes 26, 35 and 25 (indexes 14,
+#     23 and 13, never 0) and expects snapshot.profile for each; with the mutant all three restore. snap.refusal-leaves-state edits profile
+#     byte 12 (index 0), still refused, so it passes: the set is the one case.
+#   snap-content-crc-removed (class 5, the content CRC compare becomes a self comparison): only snap.refusal-leaves-state restores into a
+#     machine built from another image (the DMA guest, same size, so the size compare cannot be what refuses it) and expects
+#     snapshot.content; with the mutant it restores. Every other restore goes into a machine of the same image. A mutant of the content SIZE
+#     compare is not registered: no case restores into a machine with a different image size, so it would be equivalent against the cases
+#     (stated in docs/checks.md as not tested).
+#   snap-restore-input-count-zero (class 6, `snes_input_count` committed as 0): snap.capture-queued-audible captures with input_count 3
+#     (asserted in the case) and compares the restored machine's 528408 bytes with the source immediately: the count word differs. No other
+#     capture has queued input (input_count 0 in every other base machine, and the identity payload takes the pad_input section from a valid
+#     base machine, not from the random stream); the scenario rows only advance after a legal restore and compare nothing.
+#   snap-restore-pending-frame-zero (class 7, `snes_pending_frame` committed as 0): snap.write-read-write captures once at a frame boundary
+#     (pending_frame 1, asserted) and asserts b pending_frame == 1 after the restore: 0 fails. All other captures have pending_frame 0 (the
+#     probe), the random identity value is 0, and the row's legal value 1 in snap.field-ranges is only advanced, never compared.
+#   snap-restore-inidisp-zero (class 8, the PPU register INIDISP committed as 0; it is stream relevant: the forced-blank and brightness
+#     terms of every rendered pixel): snap.write-read-write (INIDISP 15 at its capture, payload bytes compared after the read),
+#     snap.capture-midframe (15, compared immediately after the restore), snap.header-canonical (128, the final control compares the source
+#     with the restored machine) and snap.read-write-identity (random value 143). Not killed: snap.restore-used-machine (INIDISP 15 but both
+#     compared machines are restored from the same snapshot and are both mutated), the audio and DMA guest cases (INIDISP 0 at capture), and
+#     snap.roundtrip-tracer (INIDISP 0 at its capture). An APU side commit row (the DSP counter, non-zero at every capture with samples) is
+#     equally derivable but not registered: K is spent on the writer, bound and refusal classes.
+#   snap-dsp-vcounter-bound (class 9, the v_counter bound 65535 becomes 65536): snap.field-ranges row dsp_v_counter puts 65536 (hi + 1) into
+#     the last element and expects snapshot.field; it is accepted. The row has pf 0, so the differential does not run it; the identity payload
+#     draws at most 65535. The mutant is not an out of bounds access (restore commits an unused value and the case fails first).
+#   snap-write-dma-bytes-total-zero (class 10, the writer emits 0 for dma_bytes_total, c/core/sys.c): s0.dma-stall asserts the serialized
+#     u64 before the audio block equals 4 after a 4-byte transfer (a pre-existing case that reads the writer output); snap.layout-sum pokes
+#     the anchor ("dma_totals", 16, 8 bytes, a non-zero byte pattern) and finds it at that offset of the writer output; snap.read-write-identity
+#     reads a random payload and writes it back (random 8 bytes, non-zero). Every other writer comparison compares the writer with the writer
+#     (both zero) and the field affects no behaviour, so no other case fails; s0.frame-duration asserts zero bytes across that region (the value is 0 there, so the mutant agrees).
+#   snap-reset-trace-count-skipped (class 11, the excluded-field reset of trace_count becomes a no-op): snap.restore-used-machine dirties
+#     trace_count to 777 and asserts 0 after the restore; snap.used-machine-poison dirties it to 0x5555 and asserts 0. Restores into fresh
+#     machines (trace_count 0 anyway) and the later restores into already advanced machines assert nothing about it.
+#   snap-write-fault-refusal-removed (class 12, the writer-side `fault != NONE` refusal becomes `> 0xFF`, never true for a fault word 1..3):
+#     snap.fault-refused drives a real fault (TIME_RANGE, 3) and asserts snapshot_write returns 0 with snapshot.fault; the mutant writes the
+#     snapshot. The restore-side fault refusal is a different line and is not mutated.
+snap-crc-skipped	c/core/snap.inc	xkq_core_crc32c(bytes, XKQ_SNAPSHOT_BYTES - XKQ_SNAPSHOT_TRAILER_BYTES)) return "snapshot.crc";	snap_get32(bytes, XKQ_SNAPSHOT_BYTES - XKQ_SNAPSHOT_TRAILER_BYTES)) return "snapshot.crc";	core=snap.header-canonical,snap.refusal-leaves-state,snap.roundtrip-tracer
+snap-payload-len-larger	c/core/snap.inc	snap_get32(bytes, SNAP_H_PAYLOAD_LEN) != XKQ_SNES_STATE_BYTES) return "snapshot.length";	snap_get32(bytes, SNAP_H_PAYLOAD_LEN) < XKQ_SNES_STATE_BYTES) return "snapshot.length";	core=snap.refusal-leaves-state
+snap-profile-first-byte	c/core/snap.inc	if (bytes[SNAP_H_PROFILE + i] != k_snap_profile[i])	if (i == 0u && bytes[SNAP_H_PROFILE + i] != k_snap_profile[i])	core=snap.header-canonical
+snap-content-crc-removed	c/core/snap.inc	snap_get32(bytes, SNAP_H_CONTENT_CRC) != xkq_core_crc32c(snes->rom.bytes, snes->rom.byte_count)) return "snapshot.content";	snap_get32(bytes, SNAP_H_CONTENT_CRC) != snap_get32(bytes, SNAP_H_CONTENT_CRC)) return "snapshot.content";	core=snap.refusal-leaves-state
+snap-restore-input-count-zero	c/core/snap.inc	s->snes_input_count = snap_get32(src, at);	s->snes_input_count = 0u;	core=snap.capture-queued-audible
+snap-restore-pending-frame-zero	c/core/snap.inc	s->snes_pending_frame = snap_get32(src, at);	s->snes_pending_frame = 0u;	core=snap.write-read-write
+snap-restore-inidisp-zero	c/core/snap.inc	s->snes_ppu_inidisp = snap_get32(src, at);	s->snes_ppu_inidisp = 0u;	core=snap.capture-midframe,snap.header-canonical,snap.read-write-identity,snap.write-read-write
+snap-dsp-vcounter-bound	c/core/snap.inc	SNAP_O_snes_dsp_v_counter, 8u, (16u << 12) - 1u)	SNAP_O_snes_dsp_v_counter, 8u, (16u << 12))	core=snap.field-ranges
+snap-write-dma-bytes-total-zero	c/core/sys.c	at = sched_put64(dst, at, s->snes_dma_bytes_total);	at = sched_put64(dst, at, 0u);	core=s0.dma-stall,snap.layout-sum,snap.read-write-identity
+snap-reset-trace-count-skipped	c/core/snap.inc	s->trace_count = 0u;	s->trace_count |= 0u;	core=snap.restore-used-machine,snap.used-machine-poison
+snap-write-fault-refusal-removed	c/core/snap.inc	snes->state.fault != XKQ_FAULT_NONE) why = "snapshot.fault";	snes->state.fault > 0xFFu) why = "snapshot.fault";	core=snap.fault-refused
