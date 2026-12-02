@@ -22,7 +22,7 @@ set(_xkq_expected
   "include/xkq/xkq.h"
   "lib/cmake/xkq/xkqConfig.cmake"
   "lib/libxkq.a"
-  "share/xkq/docs/decisions/G4-first-profile.md"
+  "share/xkq/docs/decisions/G4-profile-revision-apu-labels.md"
   "share/xkq/profiles/s0-ntsc-lorom.profile"
   "share/xkq/source-identity.tsv")
 foreach(_xkq_export_fragment IN LISTS _xkq_export_fragments)

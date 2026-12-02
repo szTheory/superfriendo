@@ -221,3 +221,5 @@ reply, plus source-bound post-reply checker results. All task rows now have
 checks or their completed explicit prerequisite. Nyquist compliance is true for
 coverage/feedback only; the runtime overrun and Phase4 follow-up remain, and
 final goal verification is a separate parent step. No new runtime was launched.
+
+> Note (2026-12-02): the S0 profile hash quoted in this record (`5271a745...`) is historical. The APU labels were revised by `docs/decisions/G4-profile-revision-apu-labels.md`; this record stays valid for what it was.

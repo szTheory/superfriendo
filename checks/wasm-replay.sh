@@ -327,7 +327,7 @@ validate_run() {
   [ "$(manifest_value "$out/run.manifest" package_manifest_sha256)" = "$actual_hash" ] || fail package-identity
   actual_hash=$(sha256_of "$prefix/share/xkq/source-identity.tsv") || fail hash-tool
   [ "$(manifest_value "$out/run.manifest" source_identity_sha256)" = "$actual_hash" ] || fail package-identity
-  for name in bin/xkq-run lib/libxkq.a include/xkq/xkq.h share/xkq/docs/decisions/G4-first-profile.md \
+  for name in bin/xkq-run lib/libxkq.a include/xkq/xkq.h share/xkq/docs/decisions/G4-profile-revision-apu-labels.md \
       share/xkq/profiles/s0-ntsc-lorom.profile; do
     [ -f "$prefix/$name" ] && [ ! -L "$prefix/$name" ] || fail package-missing
   done
@@ -337,7 +337,7 @@ validate_run() {
   [ "$(manifest_value "$out/run.manifest" library_sha256)" = "$actual_hash" ] || fail package-identity
   actual_hash=$(sha256_of "$prefix/include/xkq/xkq.h") || fail hash-tool
   [ "$(manifest_value "$out/run.manifest" header_sha256)" = "$actual_hash" ] || fail package-identity
-  actual_hash=$(sha256_of "$prefix/share/xkq/docs/decisions/G4-first-profile.md") || fail hash-tool
+  actual_hash=$(sha256_of "$prefix/share/xkq/docs/decisions/G4-profile-revision-apu-labels.md") || fail hash-tool
   [ "$(manifest_value "$out/run.manifest" g4_record_sha256)" = "$actual_hash" ] || fail package-identity
   actual_hash=$(sha256_of "$prefix/share/xkq/profiles/s0-ntsc-lorom.profile") || fail hash-tool
   [ "$(manifest_value "$out/run.manifest" profile_record_sha256)" = "$actual_hash" ] || fail profile-mismatch
@@ -619,7 +619,7 @@ static_plan_check() {
   awk -F '\t' '$1 == "s0-diag-pass" { found = 1 } END { exit !found }' fixtures/LEDGER.tsv || {
     echo 'FAIL-REASON: wasm.original-workload-link'; bad=1;
   }
-  grep -Fq 'hardware_accuracy=model-not-qualified' docs/decisions/G4-first-profile.md || {
+  grep -Fq 'hardware_accuracy=model-not-qualified' docs/decisions/G4-profile-revision-apu-labels.md || {
     echo 'FAIL-REASON: wasm.profile-scope-link'; bad=1;
   }
   /bin/bash scripts/wasm-toolchain.sh --plan-check || bad=1

@@ -139,3 +139,5 @@ Docker as optional provisioning only when a contributor or CI need justifies
 it. The Linux container path cannot replace the macOS required lane. Any future
 container convenience should pin an immutable image digest for the approved
 SDK version and preserve the same CMake, workload and output checks.
+
+> Note (2026-12-02): the S0 profile hash quoted in this record (`5271a745...`) is historical. The APU labels were revised by `docs/decisions/G4-profile-revision-apu-labels.md`; this record stays valid for what it was.

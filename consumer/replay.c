@@ -374,7 +374,7 @@ static int validate_profile_record(const char *path, const char *want_profile,
   if (!record_value(profile_bytes, profile_length, "cartridge_mapping", value, sizeof value) ||
       strcmp(value, "LoROM") != 0) goto done;
   if (!record_value(profile_bytes, profile_length, "owner_record", value, sizeof value) ||
-      strcmp(value, "docs/decisions/G4-first-profile.md") != 0) goto done;
+      strcmp(value, "docs/decisions/G4-profile-revision-apu-labels.md") != 0) goto done;
 
   slash = strrchr(path, '/');
   if (slash == NULL) strcpy(profile_dir, ".");
@@ -384,7 +384,7 @@ static int validate_profile_record(const char *path, const char *want_profile,
     memcpy(profile_dir, path, dir_length);
     profile_dir[dir_length] = '\0';
   }
-  if (snprintf(owner_path, sizeof owner_path, "%s/../docs/decisions/G4-first-profile.md", profile_dir) >=
+  if (snprintf(owner_path, sizeof owner_path, "%s/../docs/decisions/G4-profile-revision-apu-labels.md", profile_dir) >=
       (int)sizeof owner_path) goto done;
   owner_bytes = read_file(owner_path, 32768u, &owner_length);
   if (owner_bytes == NULL) goto done;
@@ -658,7 +658,7 @@ static int package_verify(const char *manifest_path, const char *argv0,
                           package_identity *package, const char **failure) {
   static const char *required_paths[] = {
     "bin/sha256.vectors", "bin/xkq-run", "include/xkq/xkq.h", "lib/cmake/xkq/xkqConfig.cmake",
-    "lib/libxkq.a", "share/xkq/docs/decisions/G4-first-profile.md",
+    "lib/libxkq.a", "share/xkq/docs/decisions/G4-profile-revision-apu-labels.md",
     "share/xkq/profiles/s0-ntsc-lorom.profile", "share/xkq/source-identity.tsv"
   };
   static const char suffix[] = "/share/xkq/package.sha256";
@@ -774,7 +774,7 @@ static int package_verify(const char *manifest_path, const char *argv0,
     if (strcmp(relative, "bin/xkq-run") == 0) strcpy(package->runner_sha256, actual_hash);
     if (strcmp(relative, "include/xkq/xkq.h") == 0) strcpy(package->header_sha256, actual_hash);
     if (strcmp(relative, "lib/libxkq.a") == 0) strcpy(package->library_sha256, actual_hash);
-    if (strcmp(relative, "share/xkq/docs/decisions/G4-first-profile.md") == 0) strcpy(package->g4_record_sha256, actual_hash);
+    if (strcmp(relative, "share/xkq/docs/decisions/G4-profile-revision-apu-labels.md") == 0) strcpy(package->g4_record_sha256, actual_hash);
     if (strcmp(relative, "share/xkq/profiles/s0-ntsc-lorom.profile") == 0) strcpy(package->profile_sha256, actual_hash);
     if (strcmp(relative, "share/xkq/source-identity.tsv") == 0) {
       strcpy(package->source_identity_path, expected_runner);
@@ -787,11 +787,11 @@ static int package_verify(const char *manifest_path, const char *argv0,
     goto done;
   }
   if (snprintf(package->g4_path, sizeof package->g4_path,
-               "%s/share/xkq/docs/decisions/G4-first-profile.md", package->prefix) >= (int)sizeof package->g4_path) {
+               "%s/share/xkq/docs/decisions/G4-profile-revision-apu-labels.md", package->prefix) >= (int)sizeof package->g4_path) {
     *failure = "package.manifest";
     goto done;
   }
-  if (!package_payload_path(package->prefix, "share/xkq/docs/decisions/G4-first-profile.md", relative) ||
+  if (!package_payload_path(package->prefix, "share/xkq/docs/decisions/G4-profile-revision-apu-labels.md", relative) ||
       strcmp(relative, package->g4_path) != 0 || !validate_source_identity(package)) {
     *failure = "package.identity";
     goto done;

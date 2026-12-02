@@ -107,14 +107,17 @@ silence, constant stuck samples, a missing chunk, malformed descriptors and
 payloads, count mismatches, repeated indexes and bounded counter-overflow cases
 must be detected by named assertions or refusal reasons. These synthetic signals
 test the observer only; they do not model machine audio, execute SPC700/DSP/IPL,
-or qualify waveform production. The S0 replay keeps its separate counted-silence
-and exact-count assertions.
+or qualify waveform production. The S0 replay keeps its separate zero-stream
+(no APU traffic) and exact-count assertions.
 
 `checks/audio-observer.sh --control` bypasses evaluation of the clean signal and
 requires the named signal assertion check to catch that mutation with
 `audio.observer`. `--scope-record-check` reads only
-`docs/decisions/phase4-audio-scope.md`; it requires a confirmed actual owner reply,
-the unchanged S0 profile hash and counted-silence/no-audio-claim fields, plus an
+`docs/decisions/phase7-audio-scope.md` (successor of the Phase 4 record, which is
+historical); it requires a confirmed actual owner reply, the live S0 profile hash,
+the revised profile APU labels (clean-room original IPL, no port shortcut, native
+32 kHz model, no hardware audio claim) and the
+`dsp-model-native-32khz-no-hardware-audio-claim` scope, plus an
 observer evidence reference. An absent or pending record fails closed without
 building or running audio. Synthetic absent/pending fixtures in the checker test
 only the refusal path and carry no owner authority. A confirmed record uses these
@@ -138,8 +141,7 @@ with `checks/tests.expected` before running it. The inventory includes installed
 report, lifecycle, progress, video and audio boundary cases, plus create/load allocation-failure
 cases. The wrapper also proves that an applied active-session change is rejected by the peer
 comparison and that a real CTest return-77 skip is recognized; the clean suite itself must have
-no skipped, not-run or disabled case. These tests describe the existing counted-silence S0
-contract and do not qualify an audio waveform.
+no skipped, not-run or disabled case. These tests describe the S0 consumer contract and do not qualify an audio waveform.
 
 ## DAG scheduler
 

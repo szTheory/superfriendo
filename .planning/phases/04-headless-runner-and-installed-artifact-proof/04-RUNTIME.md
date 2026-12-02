@@ -429,3 +429,5 @@ own Finder setting) before any window.
 - Details: [`04-CI-REVIEW.md`](04-CI-REVIEW.md) and
   `docs/decisions/phase4-runtime-windows.md`.
 
+
+> Note (2026-12-02): the S0 profile hash quoted in this record (`5271a745...`) is historical. The APU labels were revised by `docs/decisions/G4-profile-revision-apu-labels.md`; this record stays valid for what it was.

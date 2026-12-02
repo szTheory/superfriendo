@@ -4,7 +4,7 @@ set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
-SCOPE_RECORD=docs/decisions/phase4-audio-scope.md
+SCOPE_RECORD=docs/decisions/phase7-audio-scope.md
 PROFILE=profiles/s0-ntsc-lorom.profile
 
 scope_record_error() {
@@ -49,12 +49,12 @@ validate_scope_record() {
   esac
   [ "$profile_id" = s0-ntsc-lorom ] && [ -f "$PROFILE" ] && \
     grep -Fxq 'hardware_revision=model-not-qualified' "$PROFILE" && \
-    grep -Fxq 'ipl_source=not-executed;later-gate' "$PROFILE" && \
-    grep -Fxq 'apu_shortcut=labelled-silence;port-shortcut;no-audio-claim' "$PROFILE" || {
-      scope_record_error 'the confirmed counted-silence model scope changed'
+    grep -Fxq 'ipl_source=clean-room-original;g9-option-a;ipl-fidelity-not-hardware;no-nintendo-bytes' "$PROFILE" && \
+    grep -Fxq 'apu_shortcut=none;spc700-dsp-model-native-32khz;no-hardware-audio-claim' "$PROFILE" || {
+      scope_record_error 'the confirmed integrated APU model scope changed'
       return 1
     }
-  [ "$machine_audio_scope" = counted-silence-no-audio-claim ] || {
+  [ "$machine_audio_scope" = dsp-model-native-32khz-no-hardware-audio-claim ] || {
     scope_record_error 'the decision record overstates machine audio evidence'
     return 1
   }
@@ -84,7 +84,7 @@ MODE=${1:---selftest}
 case "$MODE" in
   --scope-record-check)
     validate_scope_record "$SCOPE_RECORD" || exit $?
-    echo 'audio-observer: actual owner scope record is bound to the unchanged counted-silence model'
+    echo 'audio-observer: actual owner scope record is bound to the unchanged integrated APU model'
     exit 0
     ;;
   --selftest|--control) ;;
@@ -203,7 +203,7 @@ scope_record_controls() {
     'owner_reply: pending' \
     'profile_id: s0-ntsc-lorom' \
     'profile_sha256: synthetic-no-authority' \
-    'machine_audio_scope: counted-silence-no-audio-claim' \
+    'machine_audio_scope: dsp-model-native-32khz-no-hardware-audio-claim' \
     'observer_evidence: synthetic audio-observer control only; no owner authority' \
     > "$control_dir/pending.md"
   if validate_scope_record "$control_dir/pending.md" > "$control_dir/pending.out" 2>&1; then

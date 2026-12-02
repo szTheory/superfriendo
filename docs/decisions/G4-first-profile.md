@@ -21,3 +21,5 @@ runtime_gate=319.13s_vs_240s_remains_over;Phase_3_exit_effect_deferred_to_Phase_
 hardware_accuracy=model-not-qualified
 profile_scoped_claims=none
 authority_limits=No hardware/game/audio accuracy claim; no release, license, hosting, publication, or protected IPL authority
+
+Superseded for the APU labels and profile hash (2026-12-02) by `docs/decisions/G4-profile-revision-apu-labels.md`. The hash and decision above stay as originally confirmed.

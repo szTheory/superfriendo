@@ -295,3 +295,5 @@ accuracy claim is made. The 319.13s result remains over the 240s loaded target;
 the separate Phase 4 deferral is unchanged and no full run was repeated.
 G4 confirmation grants no release, license, hosting, publication, or protected
 IPL authority. Phase 3 goal verification remains a separate step.
+
+> Note (2026-12-02): the S0 profile hash quoted in this record (`5271a745...`) is historical. The APU labels were revised by `docs/decisions/G4-profile-revision-apu-labels.md`; this record stays valid for what it was.

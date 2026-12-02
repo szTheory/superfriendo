@@ -50,7 +50,7 @@ check_structure() {
   [ "$(value hardware_revision "$file")" = model-not-qualified ] || { fail s0.profile.revision-stance 'candidate revision must remain model-not-qualified'; return 1; }
   [ "$(value region "$file")" = NTSC ] || { fail s0.profile.region 'candidate region must remain NTSC'; return 1; }
   [ "$(value cartridge_mapping "$file")" = LoROM ] || { fail s0.profile.mapping 'candidate mapping must remain LoROM'; return 1; }
-  [ "$(value owner_record "$file")" = docs/decisions/G4-first-profile.md ] || { fail s0.profile.g4-record-path 'unexpected G4 record path'; return 1; }
+  [ "$(value owner_record "$file")" = docs/decisions/G4-profile-revision-apu-labels.md ] || { fail s0.profile.g4-record-path 'unexpected G4 record path'; return 1; }
   return 0
 }
 check_no_claim() {
@@ -160,7 +160,7 @@ if [ "$MODE" = control ]; then
   mkdir -p "$SYNTHETIC_ROOT/checks" "$SYNTHETIC_ROOT/profiles" "$SYNTHETIC_ROOT/docs/decisions" "$SYNTHETIC_ROOT/claims"
   cp "$ROOT/checks/s0-profile.sh" "$SYNTHETIC_ROOT/checks/s0-profile.sh" || exit 2
   SYNTHETIC_PROFILE="$SYNTHETIC_ROOT/profiles/s0-ntsc-lorom.profile"
-  SYNTHETIC_RECORD="$SYNTHETIC_ROOT/docs/decisions/G4-first-profile.md"
+  SYNTHETIC_RECORD="$SYNTHETIC_ROOT/docs/decisions/G4-profile-revision-apu-labels.md"
   write_synthetic_profile() {
     local confirmed_date=$1
     awk -F= -v date="$confirmed_date" '{ if ($1 == "status") print "status=confirmed"; else if ($1 == "owner_confirmed") print "owner_confirmed=" date; else if ($1 == "profile_scoped_claims") print "profile_scoped_claims=none"; else print }' "$PENDING_PROFILE" > "$SYNTHETIC_PROFILE"

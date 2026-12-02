@@ -447,3 +447,5 @@ The 319.13-second result remains above the unchanged 240-second loaded target. T
 
 _Verified: 2026-11-12T04:26:26Z_
 _Verifier: the agent (gsd-verifier)_
+
+> Note (2026-12-02): the S0 profile hash quoted in this record (`5271a745...`) is historical. The APU labels were revised by `docs/decisions/G4-profile-revision-apu-labels.md`; this record stays valid for what it was.
