@@ -1096,10 +1096,19 @@ two facade entries `xkq_snapshot` and `xkq_restore` that only loop and map statu
   SHA-256 sidecar (plan 11-03).
 - Cases (all in `checks/core-tests.expected`): `snap.crc32c-vector`, `snap.roundtrip-tracer`, `snap.write-read-write`, `snap.read-write-identity` (random payload round trip for
   every byte, including fields the three guests never touch), `snap.restore-used-machine`, `snap.header-canonical`, `snap.size-pin`, `snap.layout-sum`, `snap.capture-midframe`,
-  `snap.capture-dma`, `snap.capture-queued-audible`. The facade pair has the same round trip as the installed contract case `snapshot-roundtrip` (row `s0-replay`; the
-  mutant harness links the core object only, so no core case may call `xkq_*`). No consumer or runner may call `xkq_restore` before plan 11-02 completes the range table and the hostile-field cases.
+  `snap.capture-dma`, `snap.capture-queued-audible`; plan 11-02 adds `snap.field-ranges`, `snap.reserved-words`, `snap.fault-refused`, `snap.facade-fields`, `snap.refusal-leaves-state`,
+  `snap.differential-preflight`, `snap.restore-then-advance`, `snap.used-machine-poison`. The facade pair has the same round trip as the installed contract case `snapshot-roundtrip` (row `s0-replay`; the
+  mutant harness links the core object only, so no core case may call `xkq_*`). The range table above is complete as of plan 11-02, so a consumer or runner may now call `xkq_restore`; it is a validity check, and the CRC-32C is still not an integrity guarantee.
+  Installed contract cases of plan 11-02 (row `s0-replay` and the CTest list): `snapshot-size-query`, `snapshot-too-small`, `snapshot-null-rules`, `snapshot-l0-unsupported`,
+  `snapshot-before-load`, `restore-before-load`, `restore-wrong-content`, `restore-flip-regions`, `restore-refusal-twin`, `snapshot-no-allocation`.
 - Limit stated now: the three capture guests leave some fields at zero (SPC700 timer stage, HDMA state, mode 7 registers); only `snap.read-write-identity` sees an omission
-  there. Its random fill is valid under the plan 11-01 validator only: when 11-02 adds ranges, each ranged field must be patched in that case.
+  there. Plan 11-02 reworked that case: it overlays the base machine and patches every ranged row to a random in-range value.
+
+Not tested by plan 11-02 (stated, not hidden): the catch-up overflow terms near 2^64 (the clock, audio and line catch-up arithmetic at values above 2^62) are accepted or refused by
+the replayed preflight conditions but never exercised by a case; intra-struct overreads (a bad index inside one struct that stays inside the allocation) are not visible to
+ASan, so the hostile cases prove refusal by id, not by sanitizer; hostile cases poke struct fields on a copy and then serialize (payload offsets in `snap.inc` were found by
+a poke-and-find tool and verified independently by the poke cases), so a byte offset the table and the serializer both get wrong in the same way is not detected by those cases
+alone; fault values 1 and 2 are payload edits only, fault 3 is also driven by a real preflight rejection; no claim of hardware accuracy or compatibility follows from any of this.
 
 ### Per-field range table (plan 11-02, written before the validator and the cases)
 
@@ -1203,6 +1212,7 @@ rather than raising a ceiling or a timeout. B0 = plan 10-05 at 771c2c3: lane 102
 | plan | candidate | result | real s | mode | load (1-min) at start | slowest rows | core-tests s (B0 20) | core-mutants s (B0 61) |
 |------|-----------|--------|--------|------|-----------------------|--------------|----------------------|------------------------|
 | 11-01 (`scripts/lane-budget.sh --plan 11-01`) | 4d13798 (clean tree) | PASS 49/49, 49 controls (run 20261202T212158Z-29681); `BUDGET plan=11-01 real=115.92 load1=4.15 ncpu=18 mode=idle ceiling=150 verdict=ok` | 115.92 (user 308.29, sys 128.68) | idle | 4.15 | core-mutants 70, check-rights 25, core-tests 21, poison-differential 13, checker-selftest 12 | 21 | 70 |
+| 11-02 (`scripts/lane-budget.sh --plan 11-02`) | 9c74dfb (clean tree) | PASS 49/49, 49 controls (run 20261202T220805Z-43533); `BUDGET plan=11-02 real=128.74 load1=11.82 ncpu=18 mode=loaded ceiling=240 verdict=ok` | 128.74 (user 509.00, sys 189.20) | loaded (other desktop load, not this plan: 11.82 against the idle line of 9) | 11.82 | core-mutants 71, check-rights 34, core-tests 29, poison-differential 18, checker-selftest 17 | 29 | 71 |
 
 Plan 11-01 attributed delta: core-mutants +9 s (61 to 70: eleven new core cases run under each of 77 mutants), core-tests +1 s (20 to 21), no new row; attributed total +10 s, wall
 delta against B0 +13.1 s (the rest is load and noise: check-rights +1, build-relocate +1, poison-differential +2, s0-replay -1, consumer-ctest -1). RUNNING TOTAL after 11-01: 10 s of 40 s.
@@ -1210,3 +1220,14 @@ The remaining 30 s must cover 11-02 to 11-08; the next plans that add mutants (1
 Standalone `core-mutants` at 4d13798: PASS, 77 mutants each detected by exactly their declared cases, 62 s at load 3.02 at start. First sweep with the new cases (before the
 `cpu-emx-leak` declaration): `mutants.mismatch` on exactly that row, now declared with its derivation above. The documentation commit that records this table differs from the
 candidate by `docs/checks.md` only.
+Plan 11-02 lane record. Two earlier runs of the same plan on the first candidate failed the idle ceiling: 163.26 s (load 6.77, core-mutants 107 s) and, re-measured once,
+173.79 s (load 7.63, core-mutants 118 s), both `verdict=over` against 150 s. The cause is the sweep: every new core case runs under each of 77 mutants (about 1.7 s of new
+case time per mutant, 130 s of added CPU), which the plan had assumed would be small. Remedy within the written budget rule, without raising a ceiling or moving a row: the mutant
+sweep job bound goes from `min(4, hw.ncpu)` to `min(8, hw.ncpu)` (standalone 89 s to 59 s, results still printed in table order, same 77 declared sets) and `snap.field-ranges` compares
+the raw destination struct instead of two serializations per refusal. The third run is the row above: 128.74 s, but in `loaded` mode because the machine was busy with other desktop
+processes (WindowServer, a virtual machine); it passes the loaded ceiling of 240 s and is also under 150 s, but it is not an idle measurement and is not claimed as one. An idle
+re-measurement was not possible in this session; the owner or the next plan should re-measure when the load is under 9.
+Plan 11-02 attributed delta against B0: core-tests +9 s (20 to 29), core-mutants +10 s (61 to 71, after the job-bound change; it would be +57 s at the old bound), no new row; attributed
+total +19 s, of which 11-02 added +9 s. RUNNING TOTAL after 11-02: 19 s of 40 s, measured under load (so an upper bound). The `s0-replay` (13 s) and `consumer-ctest` (7 s) rows carry
+the ten new installed-consumer cases and 9 more ctest names; their B0 values were not recorded in this table, so their growth is inside the wall delta only (+25.9 s against B0 under
+load 11.82) and not attributed. The remaining 21 s must cover 11-03 to 11-08.
