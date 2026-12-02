@@ -271,7 +271,7 @@ run_mutant() {
   local d_dsp="" d_apu="" have_dsp=0 have_apu=0 o_dsp="" o_apu="" abin
   mkdir -p "$w/c" "$w/tests" "$w/consumer" "$w/fixtures" "$w/docs/cpu" "$w/checks" || { echo "ENV: cannot create $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
   cp -R "$ROOT/c/core" "$w/c/core" && cp -R "$ROOT/c/apu" "$w/c/apu" && cp -R "$ROOT/tests/core" "$w/tests/core" && cp -R "$ROOT/tests/apu" "$w/tests/apu" && cp -R "$ROOT/tests/bus" "$w/tests/bus" &&
-    cp "$ROOT/consumer/sha256.c" "$ROOT/consumer/sha256.h" "$w/consumer/" && cp "$ROOT/fixtures/sha256.vectors" "$w/fixtures/" &&
+    cp "$ROOT/consumer/sha256.c" "$ROOT/consumer/sha256.h" "$ROOT/consumer/state_layout.h" "$w/consumer/" && cp "$ROOT/fixtures/sha256.vectors" "$w/fixtures/" &&
     cp "$ROOT/docs/cpu/opcodes.tsv" "$ROOT/docs/cpu/recipes.tsv" "$w/docs/cpu/" && cp "$ROOT/checks/cpu-implemented.txt" "$w/checks/" ||
     { echo "ENV: cannot copy the sources into $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
   chmod -R u+w "$w" || { echo "ENV: cannot make the disposable mutant copy writable" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }

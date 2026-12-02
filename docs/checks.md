@@ -1076,3 +1076,27 @@ Findings of `.planning/phases/10-evidence-hardening/10-INDEPENDENT-VERIFICATION.
 - Phase 8 success criteria 1, 2 and 4 (the 256,000 spc700 run, the retained scheduled-lane log, the native vs WASI window) were read, not reproduced, by the independent verifier: it worked from a single-commit clone without the git-ignored vector cache or the log. The evidence stays the owner-run records in this file and in `docs/evidence/phase8-evidence-digest.md`.
 
 Plan 10-05 follow-up candidate 771c2c3 (clean tree): required lane PASS 49/49, `BUDGET plan=10-05 real=102.82 load1=5.21 ncpu=18 mode=idle ceiling=150 verdict=ok`, slowest core-mutants 61 s, check-rights 24 s, core-tests 20 s; standalone core-mutants PASS 77 in 55 s (load 7.02), prism-replay run and control PASS in 15 s each, check-rights `--history` clean in 20 s; fuzz-parsers run and control (with the new reach-gate control) on 6f226a8. Two earlier attempts failed (a tree change during the run; a claim statement over 200 bytes) and are recorded in `10-VERIFIER-RESPONSE.md`.
+
+## Phase 11 snapshot format (plan 11-01, STA-01)
+
+The S0 machine snapshot (format id `xkq-save-v1`, registry rows `save_magic`, `save_ext`, `snapshot_format`, `digest_domain_state` in `docs/identifiers.tsv`) is
+experimental: no ABI promise and no cross-version promise (a restore of any other version is refused). Code: `c/core/snap.inc` (header, CRC-32C, staged restore),
+two facade entries `xkq_snapshot` and `xkq_restore` that only loop and map statuses, contract text in `include/xkq/xkq.h`.
+
+- Layout: 64-byte header (magic `XKQS`, version byte 1, three zero bytes, header_len, 24-byte NUL-padded profile id `s0-ntsc-lorom`, content size, content CRC-32C, the
+  three facade-only scalars, payload_len), then the exact bytes of `xkq_core_sys_write_state` (528408 for S0), then a 4-byte CRC-32C trailer: 528476 bytes. The payload
+  section table is `consumer/state_layout.h`, derived by hand and sum-checked by case `snap.layout-sum`.
+- Refusal ids: `snapshot.magic`, `snapshot.version`, `snapshot.length`, `snapshot.crc`, `snapshot.profile`, `snapshot.content`, `snapshot.trailing` (structural, plan 11-01),
+  `snapshot.reserved`, `snapshot.field`, `snapshot.fault` (zero words, `pad0` in {0,4}, CPU ranges; the complete per-field range table is plan 11-02) and `snapshot.facade`
+  (plan 11-02). Check order: size, trailer CRC, header fields, payload validation, commit; a refusal changes nothing.
+- Excluded from the payload by design and reset by every restore to their `xkq_core_sys_init` values: trace ring, `trace_count`, `trace_mark`, `trace_fold`,
+  `trace_overflow`, `sync_policy`, `snes_line_obj_color`, `snes_line_obj_prio`, `snes_ppu_math_pad`, `snes_reserved0`, `snes_reserved`, `snes_apu_pad`. `sizeof(xkq_core_sys)` is
+  pinned at 529744 by a `_Static_assert` in `c/core/sys.h` and by case `snap.size-pin`: a struct change needs a format-version decision and a write_state/read_state edit.
+- Binding: CRC-32C detects accidental damage only and is trivially forgeable; the content CRC in the header is not a binding to the cartridge. Identity is the runner's
+  SHA-256 sidecar (plan 11-03).
+- Cases (all in `checks/core-tests.expected`): `snap.crc32c-vector`, `snap.roundtrip-tracer`, `snap.write-read-write`, `snap.read-write-identity` (random payload round trip for
+  every byte, including fields the three guests never touch), `snap.restore-used-machine`, `snap.header-canonical`, `snap.size-pin`, `snap.layout-sum`, `snap.capture-midframe`,
+  `snap.capture-dma`, `snap.capture-queued-audible`. The facade pair has the same round trip as the installed contract case `snapshot-roundtrip` (row `s0-replay`; the
+  mutant harness links the core object only, so no core case may call `xkq_*`). No consumer or runner may call `xkq_restore` before plan 11-02 completes the range table and the hostile-field cases.
+- Limit stated now: the three capture guests leave some fields at zero (SPC700 timer stage, HDMA state, mode 7 registers); only `snap.read-write-identity` sees an omission
+  there. Its random fill is valid under the plan 11-01 validator only: when 11-02 adds ranges, each ranged field must be patched in that case.
