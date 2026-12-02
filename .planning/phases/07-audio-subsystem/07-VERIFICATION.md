@@ -46,7 +46,7 @@ Status: MET locally.
 
 ## State, determinism, purity
 - All APU state is inside the serialized fixed-size block: `XKQ_SNES_APU_STATE_BYTES` = 99,464 (65,712 SPC700 + 968 DSP, 8 of them explicit `pad0` + 16 counters + 32,768 ring); `sizeof(xkq_core_sys)` 529,632 (multiple of 16). Two identical guest runs serialize byte-identically (`apu.ipl-upload-note`); `sys.init-writes-every-byte` passes with the new members (one implicit padding gap in the DSP struct had to be made an explicit `pad0[8]`).
-- `core-purity` (+ `--control`), `wasm-core-object` (+ `--control`: the wasm32 -mcpu=mvp object has no imports), `apu-purity`, `core-mutants` (14 mutants each caught by exactly its declared cases), `power-on-golden`-relevant folds unchanged.
+- `core-purity` (+ `--control`), `wasm-core-object` (+ `--control`: the wasm32 -mcpu=mvp object has no imports), `apu-purity`, `core-mutants` (14 mutants each caught by exactly its declared cases at that point; superseded by the W1 closure below, 39 mutants), `power-on-golden`-relevant folds unchanged.
 - Existing tests adapted with justification (not loosened): `s0.audio-range` and `s0.dma-boundary` forge the audio clock/phase far into the future; they now also set the APU position (`snes_apu_dsp_n`, `snes_apu_cycles`) or move `snes_audio_clock` with the forged timeline, since replaying 2^62 clocks of SMP time is not a thing the core should do. `s0.seed-regions` byte-size constants gained `XKQ_SNES_APU_STATE_BYTES`.
 - Frog Hop (`scenario-replay`): short 17/17, full 40/40 assertions held, digests equal on a second run; WRAM and pixel assertions unchanged (the scenario sends no APU traffic). Runner audio digest unchanged (`6bbfbc0a...`, all-zero stream).
 
@@ -99,3 +99,10 @@ Resolution status:
 ## Verdict (2026-12-02)
 APU-02, APU-03, APU-04: complete (local, model-level, lane-verified on 9f21186). APU-01: complete only for the modelled formulas; the
 requirement text is not met as written, pending B1. Phase 7: executed and lane-verified; NOT marked complete until the owner decides B1.
+
+## W1 gap closure (independent verification, 2026-12-02)
+Closes W1 and the W2 boundary escapes of `07-INDEPENDENT-VERIFICATION.md`; the vendored 2,048-test sample is unchanged.
+- Hand-derived tests added (each expectation derived in the comment beside it): `adsr` attack end at 0x7E0 / 0x7DF, `pitch-modulation` modulated pitch cap, right-channel checks in `echo-fir` and `echo-feedback`, new `div-ya-x` and `daa-das` cases in `apu-tests` (13 cases), new core case `apu.catch-up-boundary` (161 cases).
+- `checks/mutants.tsv` now registers 19 APU mutants (12 `dsp-*`, 6 `spc-*`, `sys-apu-catchup-boundary`): 39 mutants plus `none`, each caught by exactly its declared cases (ruling DEV2-M4; new `dsp=`/`apu=` suites in `checks/core-mutants.sh`). All eight verifier survivors are now killed (dsp.c:134, :285, sys.c:436, spc700.c:496, :507, :508, :512) or proven equivalent (dsp.c:196 as a comparison constant, `> 0x3FFE`; the assignment twin `pitch = 0x3FFE` is a registered mutant and is killed). The :507 DAA probe is not equivalent: A=$9A, C=0, H=0 gives $00 with C set against $A0 with C clear.
+- Standalone `core-mutants`: 18.3 s wall (was about 13.6 s for 20).
+- Required lane on the clean tree 7310d22 (`scripts/check.sh --lane required --require-clean --out build/check-w1`): `CHECK RESULT: PASS (48/48 required, 48 controls)`, 94.77 s real, 1-minute load 12.22 at start (loaded host; within the 240 s loaded budget, above the 150 s idle figure, which is not the applicable target under that load). Slowest rows: check-rights 41 s, checker-selftest 26 s, core-mutants 26 s, core-tests 25 s, poison-differential 20 s.

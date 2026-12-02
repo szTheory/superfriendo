@@ -859,6 +859,7 @@ Reported against the 150 s idle and 240 s loaded targets; not enforced, and not 
 | required (run 1-3, 4th earlier run unlogged) | pre-9f21186 | FAIL (names.registry; claim.malformed; identity.not-last) | 68.56, 84.42, 75.13 | not recorded | check-rights 28-39 s |
 | required (run 4) | 9f21186 | PASS 48/48, 48 controls | 79.28 | not recorded (idle/loaded unknown; below both targets) | check-rights 32, core-tests 20, core-mutants 19, poison-differential 18, checker-selftest 17 |
 | required (run 5, after claim wording and doc changes) | bc5fcbd | PASS 48/48, 48 controls | 57.10 | not recorded | see lane5.log |
+| required (run 6, W1 gap closure: 19 APU mutants, 3 new test cases, core-mutants 39 mutants) | 7310d22 | PASS 48/48, 48 controls | 94.77 | 12.22 at start (loaded; below the 240 s loaded target, above the 150 s idle target, which does not apply under that load) | check-rights 41, checker-selftest 26, core-mutants 26, core-tests 25, poison-differential 20 |
 | owner-local | 9f21186 | PASS 2/2 | 44.90 | not recorded | scenario-replay 45, scenario-build 8 |
 | scheduled (first) | 9f21186 | FAIL 10/11, ssts-spc700-upstream-pin E_ENV (vectors not fetched) | 395.27 | not recorded | seed-sweep-wide 381, cpu-vectors-full 79 |
 | scheduled (rerun after fetching the pinned vectors) | 9f21186 | reported PASS by the main session; log not retained | - | - | - |
