@@ -400,11 +400,11 @@ Plans:
   1. A versioned snapshot format round-trips: snapshot + replay of the remainder equals straight-through replay, natively and under WASI (any WASM run needs its own owner window with the exact hash).
   2. Trace and diff tooling reports the first divergence between two runs with a negative control.
   3. Claims state profile, rung and not_tested lines; no hardware claim.
-**Plans:** 1/9 plans executed in `.planning/phases/11-save-states-and-trace-tooling/` (serial: shared bookkeeping files, one wave each)
+**Plans:** 2/9 plans executed in `.planning/phases/11-save-states-and-trace-tooling/` (serial: shared bookkeeping files, one wave each)
 
 Plans:
 - [x] 11-01-PLAN.md — snapshot core tracer: registry rows first, snap.inc, staged restore, facade xkq_snapshot/xkq_restore, size and layout pins, capture-point cases (wave 1)
-- [ ] 11-02-PLAN.md — restore hardening: per-field range table, refusal ids, preflight differential, facade contract cases (wave 2)
+- [x] 11-02-PLAN.md — restore hardening: per-field range table, refusal ids, preflight differential, facade contract cases (wave 2)
 - [ ] 11-03-PLAN.md — runner --snapshot-at/--resume, sidecar, accumulator table, snapshot-roundtrip row at three capture points with controls (wave 3)
 - [ ] 11-04-PLAN.md — DEV2-M7 ruling first, twelve snapshot mutants with hand-derived sets (wave 4)
 - [ ] 11-05-PLAN.md — snapshot fuzz target, planted-defect control, promote fuzz-snapshot-parser to scheduled (wave 5)
@@ -483,7 +483,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 (Phas
 | 8. Hardening Slice | 4/4 | Complete (local, model-level; WASM window consumed on 3c063a6, determinism control only; 08-VERIFICATION.md) | 2026-12-02 |
 | 9. PPU Coverage Expansion | 8/8 | Complete (model-level, PPU-04; two non-blocking warnings, see 09-VERIFICATION.md) | 2026-12-02 |
 | 10. Evidence Hardening | 5/5 | Complete (local, model-level; 10-VERIFICATION.md passed with declared warnings) | 2026-12-02 |
-| 11. Save States and Trace Tooling | 1/9 | In Progress | - |
+| 11. Save States and Trace Tooling | 2/9 | In Progress | - |
 | 12. Cartridge and Region Breadth | 0/0 | Not started | - |
 
 ---
