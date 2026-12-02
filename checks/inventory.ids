@@ -72,3 +72,4 @@ apu-tests
 audio-claim-ipl
 dsp-tests
 apu04-native-rate
+spc700-vectors-full
