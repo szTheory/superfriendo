@@ -127,7 +127,7 @@
 /* Bytes serialized after the audio block (appended by plans 06-02..06-04). */
 #define XKQ_SNES_OAM_BYTES 544u
 #define XKQ_SNES_PPU_LOG_ENTRIES 64u
-#define XKQ_SNES_PPU2_WORDS (17u + 2u * XKQ_SNES_PPU_LOG_ENTRIES + 3u + 12u + 5u)
+#define XKQ_SNES_PPU2_WORDS (17u + 2u * XKQ_SNES_PPU_LOG_ENTRIES + 3u + 12u + 5u + 10u)
 #define XKQ_SNES_PPU2_STATE_BYTES (XKQ_SNES_PPU2_WORDS * 4u + XKQ_SNES_OAM_BYTES + XKQ_SNES_FRAME_BYTES)
 #define XKQ_SNES_HDMA_STATE_BYTES (12u * 4u)
 /* Plan 07-07: the integrated SPC700 + S-DSP + 64 KiB ARAM and the raw 32 kHz S16 stereo ring. Serialized sizes, field by field:
@@ -357,7 +357,15 @@ typedef struct xkq_core_sys {
   uint32_t snes_ppu_cgwsel;
   uint32_t snes_ppu_cgadsub;
   uint32_t snes_ppu_fixed[3];    /* red, green, blue from $2132 */
-  uint32_t snes_ppu_math_pad[3]; /* keeps sizeof a multiple of 16 (D-04); always 0, not serialized */
+  /* Plan 09-03 (PPU-04): mode 7 BG1 registers, stored raw, with their own write-twice latch (R-M1). */
+  uint32_t snes_ppu_m7sel;       /* $211A: bit 0 flip X, bit 1 flip Y, bits 7-6 screen-over mode */
+  uint32_t snes_ppu_m7[4];       /* $211B-$211E A, B, C, D: raw 16 bits, read as signed 8.8 */
+  uint32_t snes_ppu_m7x;         /* $211F centre X: raw 13 bits, read as signed 13 */
+  uint32_t snes_ppu_m7y;         /* $2120 centre Y */
+  uint32_t snes_ppu_m7hofs;      /* M7HOFS, also fed by $210D: raw 13 bits */
+  uint32_t snes_ppu_m7vofs;      /* M7VOFS, also fed by $210E: raw 13 bits */
+  uint32_t snes_ppu_m7_latch;    /* last byte written to $211B-$2120, $210D or $210E; independent of the BG latches */
+  uint32_t snes_ppu_math_pad[1]; /* keeps sizeof a multiple of 16 (D-04); always 0, not serialized */
   uint32_t snes_ppu2_reserved[3];
   /* Plan 06-04 (D6-04): HDMA channel enable and per-channel state (bit 0 active, bit 1 transfer on this line). */
   uint32_t snes_hdma_enable;

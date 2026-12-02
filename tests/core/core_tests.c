@@ -5004,6 +5004,7 @@ static void case_s0_timeline_overflow(void) {
 #include "ppu_cases_hdma.h"
 #include "ppu_cases_window.h"
 #include "ppu_cases_math.h"
+#include "ppu_cases_m7.h"
 
 typedef struct case_entry {
   const char *name;
@@ -5183,6 +5184,20 @@ static const case_entry g_cases[] = {
     {"ppu.math-window-subscreen", case_ppu_math_window_subscreen},
     {"ppu.math-obj-subscreen", case_ppu_math_obj_subscreen},
     {"ppu.math-hdma-bands", case_ppu_math_hdma_bands},
+    {"ppu.m7-latch", case_ppu_m7_latch},
+    {"ppu.m7-identity", case_ppu_m7_identity},
+    {"ppu.m7-scale2x", case_ppu_m7_scale2x},
+    {"ppu.m7-scale-half", case_ppu_m7_scale_half},
+    {"ppu.m7-rotate90", case_ppu_m7_rotate90},
+    {"ppu.m7-shear", case_ppu_m7_shear},
+    {"ppu.m7-flip", case_ppu_m7_flip},
+    {"ppu.m7-offset-clip", case_ppu_m7_offset_clip},
+    {"ppu.m7-wrap", case_ppu_m7_wrap},
+    {"ppu.m7-transparent", case_ppu_m7_transparent},
+    {"ppu.m7-tile0", case_ppu_m7_tile0},
+    {"ppu.m7-signext", case_ppu_m7_signext},
+    {"ppu.m7-hdma-lines", case_ppu_m7_hdma_lines},
+    {"ppu.m7-layer-gates", case_ppu_m7_layer_gates},
     {"ppu.obj", case_ppu_obj},
     {"ppu.obj-select", case_ppu_obj_select},
     {"ppu.obj-priority", case_ppu_obj_priority},
