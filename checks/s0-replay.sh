@@ -646,7 +646,7 @@ run_s0_case() {
 }
 
 for CASE_NAME in report-before-load report-size-query report-null-capacity report-undersized report-idempotent copy-immutability \
-  allocation-create fresh-repeat-poison snapshot-roundtrip; do
+  allocation-create fresh-repeat-poison snapshot-roundtrip snapshot-size-query snapshot-too-small snapshot-null-rules snapshot-l0-unsupported snapshot-before-load restore-before-load restore-flip-regions restore-refusal-twin snapshot-no-allocation; do
   run_s0_case "$CASE_NAME" ""
 done
 run_s0_case refusal-copier "$COPIER"
@@ -655,6 +655,7 @@ run_s0_case refusal-region-ambiguous "$AMBIG"
 run_s0_case refusal-truncated "$TRUNCATED"
 run_s0_case refusal-unsupported-chip "$UNSUPPORTED_CHIP"
 run_s0_case refusal-sram "$UNSUPPORTED_SRAM"
+run_s0_case restore-wrong-content "$FAIL"
 run_s0_case instance-isolation "$FAIL"
 run_s0_case allocation-load "$FAIL"
 run_s0_case reload-success "$FAIL"

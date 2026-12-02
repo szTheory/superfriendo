@@ -129,7 +129,8 @@ if(XKQ_CONTENT)
     # intentional state-change and skip controls are run by checks/consumer-ctest.sh itself.
     foreach(c report-before-load report-size-query report-null-capacity report-undersized report-idempotent
               wram-before-load wram-bounds unloaded-lifecycle advance-null-output video-copy-boundaries audio-copy-boundaries
-              audio-zero-length-null refusal-truncated allocation-create)
+              audio-zero-length-null refusal-truncated allocation-create
+              snapshot-size-query snapshot-too-small snapshot-null-rules snapshot-l0-unsupported snapshot-before-load restore-before-load restore-flip-regions restore-refusal-twin snapshot-no-allocation)
       add_test(NAME contract_s0_${c}
         COMMAND xkq-contract s0-case ${c} --content ${XKQ_S0_CONTENT})
       list(APPEND XKQ_TEST_NAMES contract_s0_${c})
@@ -138,6 +139,10 @@ if(XKQ_CONTENT)
       COMMAND xkq-contract s0-case allocation-load --content ${XKQ_S0_CONTENT}
               --other-content ${XKQ_S0_OTHER_CONTENT})
     list(APPEND XKQ_TEST_NAMES contract_s0_allocation-load)
+    add_test(NAME contract_s0_restore-wrong-content
+      COMMAND xkq-contract s0-case restore-wrong-content --content ${XKQ_S0_CONTENT}
+              --other-content ${XKQ_S0_OTHER_CONTENT})
+    list(APPEND XKQ_TEST_NAMES contract_s0_restore-wrong-content)
   endif()
   set_tests_properties(${XKQ_TEST_NAMES} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
 endif()
