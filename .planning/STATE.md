@@ -1,20 +1,20 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 04
-current_phase_name: Headless Runner and Installed-Artifact Proof
-current_plan: 10
-status: blocked
+current_phase: 05
+current_phase_name: libfuturo Adapter Proof and Milestone Close
+current_plan: 0
+status: ready_to_plan
 stopped_at: Session resumed, proceeding to resume
 last_updated: "2026-12-01T23:30:00.000Z"
 last_activity: 2026-12-01
-last_activity_desc: "Hosted window 4: run 46794378889 passed (lane 42/42, 61 s) and evidence-check passes; FND-05/FND-06 complete; Phase 4 verification next"
+last_activity_desc: "Phase 4 verified and closed (04-VERIFICATION.md passed); handoff re-sealed; Phase 5 next"
 state_head: 967e45f75ebd5dfcab84a928336358a4d5b14f2c
 progress:
   total_phases: 7
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 58
-  completed_plans: 57
-  percent: 43
+  completed_plans: 58
+  percent: 57
 ---
 
 # Project State
@@ -24,19 +24,18 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-11)
 
 **Core value:** Every SNES/Super Famicom support claim is tied to a named hardware/region/cartridge profile and reproducible evidence, on a deterministic machine core independent of host concerns.
-**Current focus:** Phase 4 — Headless Runner and Installed-Artifact Proof
+**Current focus:** Phase 5 — libfuturo Adapter Proof and Milestone Close (Phase 4 complete 2026-12-02)
 
 ## Current Position
 
-Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
-Current Plan: 10
-Total Plans in Phase: 10
-Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked: hosted windows 1 and 2 failed before the lane ran; window 3 passed the lane (42/42, 73 s) but its evidence collection failed, so hosted evidence is incomplete; all three consumed
-Last activity: 2026-12-02 - Quick task 261201-sbj: hosted run 46786464626 recorded (lane PASS, evidence collector failed, evidence incomplete); a collector-fix candidate is prepared locally as window 4 and NOT approved; nothing pushed
+Phase: 05 (libfuturo Adapter Proof and Milestone Close) — NOT YET PLANNED
+Current Plan: 0
+Status: Phase 4 complete and verified (04-VERIFICATION.md: 5/5 criteria, 11/11 requirements). Hosted run 46794378889 passed with complete evidence; handoff re-sealed to the 5278d4bd54dc package. Ready to plan Phase 5.
+Last activity: 2026-12-02 - Phase 4 closed; nothing pushed, no window used
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
-Progress: [████░░░░░░] 43%
+Progress: [██████░░░░] 57%
 
 ## Performance Metrics
 
@@ -223,7 +222,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Current Execution Outcome
 
-- Phases 1-3 complete. Phase 4 Plans 01-09 complete. The required lane now has a passing consumed local window (PASS 42/42 rows and controls, 98.17s, loaded mode, 240s ceiling ok, idle 150s not measured) and throughput passed, both at candidate 5278d4bd54dc; PRF-10, RUN-04 and RUN-05 are complete with stated bounds. Plan 04-10 Task 2 (handoff) is done; Task 1 is blocked. Phase 4 stays open only for hosted CI (the owner must amend the G5 4-minute hosted lane-step cap and separately grant a hosted-run window; a GitHub route with repository creation and full-history push capability is also still needed) and the final handoff re-seal to the final candidate. The profile remains unqualified; the milestone is incomplete.
+- Phases 1-4 complete (Phase 4 closed 2026-12-02, see 04-VERIFICATION.md; the next sentences are historical). Phase 4 Plans 01-09 complete. The required lane now has a passing consumed local window (PASS 42/42 rows and controls, 98.17s, loaded mode, 240s ceiling ok, idle 150s not measured) and throughput passed, both at candidate 5278d4bd54dc; PRF-10, RUN-04 and RUN-05 are complete with stated bounds. Plan 04-10 Task 2 (handoff) is done; Task 1 is blocked. Phase 4 stays open only for hosted CI (the owner must amend the G5 4-minute hosted lane-step cap and separately grant a hosted-run window; a GitHub route with repository creation and full-history push capability is also still needed) and the final handoff re-seal to the final candidate. The profile remains unqualified; the milestone is incomplete.
 - Hosted run 46765782584 (candidate 0d373547c6ac, 2026-12-01) concluded failure: `Install the pinned LLVM 21 bottle` failed with `Invalid tap name: '/users'` and the required lane never started. Correction (quick 261201-pgn): the formula checksum printed `llvm@21.rb: OK`, then `Invalid tap name: '/users'` 0.87 s later; no bottle checksum line appeared, so the bottle was not reached. The failing command is not named in the log (`brew --cache --force-bottle` with a path is most likely, `brew install --force-bottle --formula` with a path possible; neither confirmed). See docs/decisions/phase4-hosted-probe-2026-12-01.md for the owner-approved probe track. No hosted lane wall time or critical path was measured. The hosted window is consumed (`hosted_consumed=yes`), Actions are disabled and the repository has 1 run. FND-05 and FND-06 stay Pending. A second GitHub-only defect class is now on record (the first was the HTTP 422 parse rejection); local static checks did not predict either.
 - Hosted run 46772683523 (candidate 0866d9e253dc, window 2, 2026-12-01) concluded failure: `Install the pinned LLVM 21 bottle` failed after about 24 s with `ENV: pinned LLVM installation exceeds 4 GiB`, after the install had succeeded. Root cause: the size was measured with a symlink-following `du` (5,221,488 KB) against real usage of 1,598,436 KB (about 1.5 GiB) and the unchanged 4 GiB ceiling; the original step measured a nonexistent path and passed fail-open, which masked it. The Wasmtime step, toolchain validation and the lane were skipped, so no hosted lane wall time was measured and the 150/240 targets have no hosted verdict. Window 2 is consumed (`hosted_consumed=yes`), Actions are disabled, the repository has 4 runs (about $0.25 estimated). FND-05 and FND-06 stay Pending. Lesson: install-only probes stopped one step short of the real path; a probe must exercise every step up to and including the lane before an evidence window is spent.
 - Hosted run 46786464626 (candidate fe75ff4a1ff2, window 3, 2026-12-02) concluded failure: the required lane PASSED (42/42 required, 42 controls, 73 s on a 5-CPU hosted runner, one sample against the unchanged 150/240 targets), then `Collect required evidence` failed with `ci.evidence.copy-environment`. Root cause 1: the environment report lies inside the evidence directory, so the collector copied a file onto itself. Root cause 2: the collector read the run identity from inside the run directory, but the real runner writes it at `build/check/run-identity.txt` (the parent), so the artifact has no identity and `--evidence-check` refuses with `ci.evidence.source-tree`. Hosted evidence is incomplete; the lane result is a PASS; closing FND-05/FND-06 on this artifact would be an owner disposition and is NOT recorded. Window 3 is consumed (`hosted_consumed=yes`), Actions are disabled, the repository has 6 runs (about $0.45 estimated). Lesson: prove the evidence path against a layout produced by the real runner before any evidence window.
@@ -234,5 +233,5 @@ Last session: 2026-12-01T19:57:13.895Z
 Stopped at: Session resumed, proceeding to resume
 Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-10-PLAN.md
 
-Next actor: Project owner: hosted windows 1, 2 and 3 are consumed (window 3: lane PASS, evidence collector failed, evidence incomplete). A collector-fix candidate (window 4) is prepared locally and NOT approved; decide whether to approve it, to take a disposition on the current artifact, or neither. Do not enable Actions before that. No window remains granted and no consumed window renews. Then the handoff package identity is re-sealed to the final candidate. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md.
+Next actor: Agent/owner: plan Phase 5 (`/gsd-plan-phase 5`; scratch, non-qualifying libfuturo adapter proof using the 04-HANDOFF contract). Phase 5 gates G6 (sibling-repo authority), G7, G10 and G11 stay unresolved and need the owner before any sibling commit, qualified route or release. All Phase 4 hosted and runtime windows are consumed; none is granted.
 - Hosted run 46794378889 (window 4, A2 b614af9b71dd, 2026-12-02) concluded success: lane 42/42 in 61 s, `--evidence-check` passed; FND-05 and FND-06 Complete. Window consumed; Actions disabled; 8 runs (an extra push-triggered run started when Actions was enabled), about $0.65 estimated.
