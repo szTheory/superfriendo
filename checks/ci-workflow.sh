@@ -410,6 +410,8 @@ authority_check() {
     'prior_hosted_run_result=run-46765782584-failed-llvm-install-lane-not-run' \
     'prior_hosted_run_result_2=run-46772683523-failed-llvm-size-check-lane-not-run' \
     'installed_size_method=du-sk-cellar-llvm@21-no-dereference' \
+    'prior_hosted_run_result_3=run-46786464626-lane-pass-collector-failed-evidence-incomplete' \
+    'evidence_identity_source=build-check-run-identity-txt-copied-to-required' \
     'install_method=local-tap-xkq-local-trusted-no-git-fully-qualified' \
     'hosted_total_spend_cap_usd=5'; do
     if ! record_field "$g5" "${actual%%=*}" "${actual#*=}"; then
@@ -493,8 +495,9 @@ execution_guard() {
 }
 
 collect_evidence() {
-  local target=${1:-${CI_EVIDENCE_DIR:-}} base run_count run_dir result_file file identity_path identity_tree
+  local target=${1:-${CI_EVIDENCE_DIR:-}} base run_count run_dir result_file file identity_path identity_tree identity_src identity_found
   identity_tree=missing
+  identity_found=yes
   [ -n "$target" ] || { reason=evidence.directory-unset; return 1; }
   case "$target" in /*) ;; *) reason=evidence.directory-not-absolute; return 1 ;; esac
   mkdir -p "$target" || { reason=evidence.directory-create; return 1; }
@@ -531,12 +534,19 @@ collect_evidence() {
       if [ -d "$run_dir/logs" ]; then
         cp -R "$run_dir/logs" "$target/required/logs" || { reason=evidence.copy-logs; return 1; }
       fi
-      if [ -f "$run_dir/run-identity.txt" ]; then
-        cp "$run_dir/run-identity.txt" "$target/required/run-identity.txt" || { reason=evidence.copy-identity; return 1; }
-        identity_path="$target/required/run-identity.txt"
-        identity_tree=$(sed -n 's/^source_tree_sha256=//p' "$identity_path")
-      fi
     done
+    # scripts/check.sh keeps results under the run directory, but checks/identity-validate.sh
+    # writes the identity record one level up, next to work/ (the parent of CHECK_OUT). The
+    # selftest pins both source lines. No identity there means the evidence cannot name its tree.
+    identity_found=no
+    identity_src="$base/run-identity.txt"
+    if [ -f "$identity_src" ] && [ ! -L "$identity_src" ]; then
+      cp "$identity_src" "$target/required/run-identity.txt" || { reason=evidence.copy-identity; return 1; }
+      identity_path="$target/required/run-identity.txt"
+      identity_tree=$(sed -n 's/^source_tree_sha256=//p' "$identity_path")
+      identity_found=yes
+    fi
+    [ "$run_count" -gt 0 ] || identity_found=yes
     echo "required_result_dirs=$run_count" >> "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
     echo "source_tree_sha256=${identity_tree:-missing}" >> "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
   else
@@ -544,7 +554,14 @@ collect_evidence() {
     echo 'source_tree_sha256=missing' >> "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
   fi
   if [ -n "${CI_ENV_REPORT:-}" ] && [ -f "$CI_ENV_REPORT" ]; then
-    cp "$CI_ENV_REPORT" "$target/environment.tsv" || { reason=evidence.copy-environment; return 1; }
+    # The Export step places the report inside the target; copying a file onto itself is not a copy.
+    if [ ! "$CI_ENV_REPORT" -ef "$target/environment.tsv" ]; then
+      cp "$CI_ENV_REPORT" "$target/environment.tsv" || { reason=evidence.copy-environment; return 1; }
+    fi
+  fi
+  if [ "$identity_found" != yes ]; then
+    reason=evidence.identity-source-missing
+    return 1
   fi
   reason=""
   echo "ci-workflow: evidence staged at $target"
@@ -685,13 +702,45 @@ expect_llvm_refusal() {
   return 1
 }
 
+# Build a directory shaped like the output of scripts/check.sh: work/, the sentinel, one run
+# directory with results, timing, reconcile and logs, and the identity record at the base
+# (the parent of work/, where checks/identity-validate.sh writes it).
+# Args: BASE TREE COMMIT.
+make_layout() {
+  local base=$1 tree=$2 commit=$3 run=20261202T000000Z-1
+  mkdir -p "$base/work" "$base/$run/logs" || return 1
+  : > "$base/.xkq-check-out"
+  make_fixture "$base/$run/results.tsv" || return 1
+  echo 'fixture timing' > "$base/$run/timing.txt"
+  echo 'fixture reconcile' > "$base/$run/reconcile.txt"
+  echo 'fixture log' > "$base/$run/logs/row.log"
+  {
+    echo 'format=xkq-run-identity-v1'
+    echo "source_commit=$commit"
+    echo "source_tree_sha256=$tree"
+    echo 'worktree=clean'
+    echo "check_inventory_sha256=$(shasum -a 256 checks/inventory.tsv | awk '{ print $1 }')"
+  } > "$base/run-identity.txt"
+}
+
+# The collector depends on where the real runner and the identity row write their files. Pin the
+# source fragments that define that layout; a changed fragment must be reviewed against the
+# collector. Args: CHECK_SH IDENTITY_SH.
+layout_check() {
+  [ "$(count_contains 'RESULTS="$RUND/results.tsv"' "$1")" -eq 1 ] || { reason=layout.results-path; return 1; }
+  [ "$(count_contains 'CHECK_OUT="$OUT/work"' "$1")" -eq 1 ] || { reason=layout.check-out; return 1; }
+  [ "$(count_contains 'OUT=$(dirname "$CHECK_OUT")' "$2")" -eq 1 ] || { reason=layout.identity-out; return 1; }
+  [ "$(count_contains 'REC="$OUT/run-identity.txt"' "$2")" -eq 1 ] || { reason=layout.identity-record; return 1; }
+  reason=""
+}
+
 make_fixture() {
   local dest=$1
   awk -F '\t' '$1 !~ /^#/ && $2 == "required" { printf "fixture\t%s\tPASS\t0\t-\t0\t0\tPASS\n", $1; n++ } END { printf "RUN-COMPLETE required=%d passed=%d\n", n, n }' checks/inventory.tsv > "$dest"
 }
 
 selftest() {
-  local temp fixture expected_rows row_count exact_equal above result first_id first_line source_tree
+  local temp fixture expected_rows row_count exact_equal above result first_id first_line source_tree collect_head
   SELFTEST_TMP=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ci-selftest.XXXXXX") || { fail selftest-temp; return 1; }
   temp=$SELFTEST_TMP
   trap 'if [ -n "$SELFTEST_TMP" ]; then rm -rf "$SELFTEST_TMP"; fi' EXIT HUP INT TERM
@@ -881,6 +930,8 @@ selftest() {
     echo 'prior_hosted_run_result=run-46765782584-failed-llvm-install-lane-not-run'
     echo 'prior_hosted_run_result_2=run-46772683523-failed-llvm-size-check-lane-not-run'
     echo 'installed_size_method=du-sk-cellar-llvm@21-no-dereference'
+    echo 'prior_hosted_run_result_3=run-46786464626-lane-pass-collector-failed-evidence-incomplete'
+    echo 'evidence_identity_source=build-check-run-identity-txt-copied-to-required'
     echo 'install_method=local-tap-xkq-local-trusted-no-git-fully-qualified'
     echo 'hosted_total_spend_cap_usd=5'
     echo 'runtime_window_sequence=2'
@@ -927,6 +978,12 @@ selftest() {
   sed 's/^installed_size_method=.*/installed_size_method=du-skL-cellar-llvm@21-dereference/' "$temp/authority/g5.tsv" > "$temp/authority/g5-size-method.tsv"
   if authority_check "$temp/authority/g5-size-method.tsv" "$temp/authority/windows.tsv"; then fail selftest-size-method-passed; return 1; fi
   [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-size-method-reason; return 1; }
+  sed 's/^prior_hosted_run_result_3=.*/prior_hosted_run_result_3=ran-successfully/' "$temp/authority/g5.tsv" > "$temp/authority/g5-prior-hosted-3.tsv"
+  if authority_check "$temp/authority/g5-prior-hosted-3.tsv" "$temp/authority/windows.tsv"; then fail selftest-prior-hosted-3-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-prior-hosted-3-reason; return 1; }
+  sed 's/^evidence_identity_source=.*/evidence_identity_source=run-directory/' "$temp/authority/g5.tsv" > "$temp/authority/g5-identity-source.tsv"
+  if authority_check "$temp/authority/g5-identity-source.tsv" "$temp/authority/windows.tsv"; then fail selftest-identity-source-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-identity-source-reason; return 1; }
   sed 's/^runtime_window_sequence=.*/runtime_window_sequence=1/' "$temp/authority/g5.tsv" > "$temp/authority/g5-seq1.tsv"
   if authority_check "$temp/authority/g5-seq1.tsv" "$temp/authority/windows.tsv"; then fail selftest-seq-mismatch-passed; return 1; fi
   [ "$reason" = authority.window-sequence-mismatch ] || { fail selftest-seq-mismatch-reason; return 1; }
@@ -1067,6 +1124,78 @@ selftest() {
   first_line=$(sed -n '1p' "$temp/saved.tsv")
   { cat "$temp/saved.tsv" | sed -n '1p'; printf '%s\n' "$first_line"; cat "$temp/saved.tsv" | sed -n '2,$p'; } > "$temp/evidence/required/results.tsv"
   if evidence_check "$temp/evidence"; then fail selftest-duplicate-passed; return 1; fi
+
+  # Evidence collector against a layout shaped like scripts/check.sh output (the hosted run
+  # 46786464626 failed here: a file copied onto itself, and an identity read from the wrong place).
+  collect_head=$(git rev-parse HEAD)
+  export GITHUB_RUN_ID=424242 GITHUB_RUN_ATTEMPT=1 GITHUB_EVENT_NAME=workflow_dispatch
+  export GITHUB_WORKFLOW="$WORKFLOW_TITLE" GITHUB_JOB=required RUNNER_OS=macOS RUNNER_ARCH=ARM64
+  export GITHUB_SHA="$collect_head" CI_JOB_STATUS=success
+  make_layout "$temp/layout" "$source_tree" "$collect_head" || { fail selftest-layout; return 1; }
+  # 1. The environment report lives inside the target (exactly as the Export step sets it).
+  mkdir -p "$temp/c1"
+  printf 'k\tv\n' > "$temp/c1/environment.tsv"
+  cp "$temp/c1/environment.tsv" "$temp/c1-env-before.tsv"
+  CI_ENV_REPORT="$temp/c1/environment.tsv"; export CI_ENV_REPORT
+  collect_evidence "$temp/c1" "$temp/layout" >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-collect-self-copy:$reason" >&2; return 1; }
+  cmp -s "$temp/c1/environment.tsv" "$temp/c1-env-before.tsv" || { fail selftest-collect-self-copy-bytes; return 1; }
+  # 2. A report outside the target is still copied; the real identity location is used.
+  printf 'outside\tenv\n' > "$temp/outside-env.tsv"
+  CI_ENV_REPORT="$temp/outside-env.tsv"; export CI_ENV_REPORT
+  collect_evidence "$temp/c2" "$temp/layout" >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-collect-outside:$reason" >&2; return 1; }
+  cmp -s "$temp/outside-env.tsv" "$temp/c2/environment.tsv" || { fail selftest-collect-outside-env-bytes; return 1; }
+  cmp -s "$temp/layout/run-identity.txt" "$temp/c2/required/run-identity.txt" || { fail selftest-collect-identity-not-copied; return 1; }
+  grep -Fxq "source_tree_sha256=$source_tree" "$temp/c2/hosted.tsv" || { fail selftest-collect-identity-tree-missing; return 1; }
+  # 3. Results with no identity at the real location refuse explicitly and never claim a tree.
+  cp -R "$temp/layout" "$temp/layout-noid"
+  rm -f "$temp/layout-noid/run-identity.txt"
+  collect_evidence "$temp/c3" "$temp/layout-noid" >/dev/null 2>&1 && { fail selftest-collect-no-identity-passed; return 1; }
+  [ "$reason" = evidence.identity-source-missing ] || { fail selftest-collect-no-identity-reason; return 1; }
+  grep -Fxq 'source_tree_sha256=missing' "$temp/c3/hosted.tsv" || { fail selftest-collect-no-identity-manifest; return 1; }
+  evidence_check "$temp/c3" >/dev/null 2>&1 && { fail selftest-collect-no-identity-check-passed; return 1; }
+  # 4. A symlinked identity refuses.
+  cp -R "$temp/layout" "$temp/layout-link"
+  rm -f "$temp/layout-link/run-identity.txt"
+  ln -s "$temp/layout/run-identity.txt" "$temp/layout-link/run-identity.txt"
+  collect_evidence "$temp/c4" "$temp/layout-link" >/dev/null 2>&1 && { fail selftest-collect-symlink-passed; return 1; }
+  [ "$reason" = evidence.identity-source-missing ] || { fail selftest-collect-symlink-reason; return 1; }
+  # 5. A decoy identity inside the run directory (a location nothing writes) does not count.
+  cp -R "$temp/layout" "$temp/layout-decoy"
+  cp "$temp/layout/run-identity.txt" "$temp/layout-decoy/20261202T000000Z-1/run-identity.txt"
+  rm -f "$temp/layout-decoy/run-identity.txt"
+  collect_evidence "$temp/c5" "$temp/layout-decoy" >/dev/null 2>&1 && { fail selftest-collect-decoy-passed; return 1; }
+  [ "$reason" = evidence.identity-source-missing ] || { fail selftest-collect-decoy-reason; return 1; }
+  # 6. End to end: collect with the report inside the target, then the checker passes.
+  mkdir -p "$temp/c6"
+  printf 'k\tv\n' > "$temp/c6/environment.tsv"
+  CI_ENV_REPORT="$temp/c6/environment.tsv"; export CI_ENV_REPORT
+  collect_evidence "$temp/c6" "$temp/layout" >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-collect-e2e-collect:$reason" >&2; return 1; }
+  evidence_check "$temp/c6" >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-collect-e2e-check:$reason" >&2; return 1; }
+  # 7. End-to-end refusals: hosted commit, identity commit and current tree each refuse distinctly.
+  GITHUB_SHA=0000000000000000000000000000000000000001
+  collect_evidence "$temp/c7" "$temp/layout" >/dev/null 2>&1 || { fail selftest-collect-commit-collect; return 1; }
+  GITHUB_SHA="$collect_head"
+  evidence_check "$temp/c7" >/dev/null 2>&1 && { fail selftest-collect-commit-passed; return 1; }
+  [ "$reason" = evidence.checkout-commit-mismatch ] || { fail selftest-collect-commit-reason; return 1; }
+  make_layout "$temp/layout-idcommit" "$source_tree" 0000000000000000000000000000000000000002 || { fail selftest-layout; return 1; }
+  collect_evidence "$temp/c8" "$temp/layout-idcommit" >/dev/null 2>&1 || { fail selftest-collect-idcommit-collect; return 1; }
+  evidence_check "$temp/c8" >/dev/null 2>&1 && { fail selftest-collect-idcommit-passed; return 1; }
+  [ "$reason" = evidence.identity-commit-mismatch ] || { fail selftest-collect-idcommit-reason; return 1; }
+  make_layout "$temp/layout-idtree" 1111111111111111111111111111111111111111111111111111111111111111 "$collect_head" || { fail selftest-layout; return 1; }
+  collect_evidence "$temp/c9" "$temp/layout-idtree" >/dev/null 2>&1 || { fail selftest-collect-idtree-collect; return 1; }
+  evidence_check "$temp/c9" >/dev/null 2>&1 && { fail selftest-collect-idtree-passed; return 1; }
+  [ "$reason" = evidence.source-tree-mismatch ] || { fail selftest-collect-idtree-reason; return 1; }
+  unset GITHUB_RUN_ID GITHUB_RUN_ATTEMPT GITHUB_EVENT_NAME GITHUB_WORKFLOW GITHUB_JOB RUNNER_OS RUNNER_ARCH GITHUB_SHA CI_JOB_STATUS CI_ENV_REPORT
+
+  # Layout pins: the runner and the identity row still write where the collector reads. A mutated
+  # copy of each pinned fragment must be refused with a layout reason.
+  layout_check scripts/check.sh checks/identity-validate.sh || { echo "FAIL-REASON: ci.selftest-$reason" >&2; return 1; }
+  sed 's/CHECK_OUT="\$OUT\/work"/CHECK_OUT="$OUT\/wrk"/' scripts/check.sh > "$temp/check-mutated.sh"
+  layout_check "$temp/check-mutated.sh" checks/identity-validate.sh && { fail selftest-layout-check-out-mutation-passed; return 1; }
+  [ "$reason" = layout.check-out ] || { fail selftest-layout-check-out-mutation-reason; return 1; }
+  sed 's/REC="\$OUT\/run-identity.txt"/REC="$OUT\/work\/run-identity.txt"/' checks/identity-validate.sh > "$temp/identity-mutated.sh"
+  layout_check scripts/check.sh "$temp/identity-mutated.sh" && { fail selftest-layout-identity-mutation-passed; return 1; }
+  [ "$reason" = layout.identity-record ] || { fail selftest-layout-identity-mutation-reason; return 1; }
 
   echo 'ci-workflow: workflow authority, command/job/permission pins, timeout and retained-evidence controls pass'
   echo 'ci-workflow: no required lane, acquisition, upload, repository write or hosted run executed'
