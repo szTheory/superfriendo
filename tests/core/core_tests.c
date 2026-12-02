@@ -3035,8 +3035,8 @@ static void case_s0_seed_regions(void) {
   uint32_t seed_index;
   CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && actual != NULL && clean_state != NULL && expected != NULL);
   CHECK(XKQ_SYS_STATE_BYTES == 131296u);
-  CHECK(XKQ_SNES_STATE_EXTENSION_BYTES == 181668u + XKQ_SNES_PPU2_STATE_BYTES);
-  CHECK(XKQ_SNES_STATE_BYTES == 312964u + XKQ_SNES_PPU2_STATE_BYTES);
+  CHECK(XKQ_SNES_STATE_EXTENSION_BYTES == 181668u + XKQ_SNES_PPU2_STATE_BYTES + XKQ_SNES_HDMA_STATE_BYTES);
+  CHECK(XKQ_SNES_STATE_BYTES == 312964u + XKQ_SNES_PPU2_STATE_BYTES + XKQ_SNES_HDMA_STATE_BYTES);
 
   for (seed_index = 0u; seed_index < POWER_SEEDS; seed_index++) {
     const uint64_t seed = g_power_seeds[seed_index];
@@ -4727,6 +4727,7 @@ static void case_s0_timeline_overflow(void) {
 
 #include "ppu_cases.h"
 #include "ppu_cases_obj.h"
+#include "ppu_cases_hdma.h"
 
 typedef struct case_entry {
   const char *name;
@@ -4884,6 +4885,11 @@ static const case_entry g_cases[] = {
     {"ppu.oam-port", case_ppu_oam_port},
     {"ppu.write-log", case_ppu_write_log},
     {"ppu.irq-raster", case_ppu_irq_raster},
+    {"ppu.hdma-patterns", case_ppu_hdma_patterns},
+    {"ppu.hdma-counter", case_ppu_hdma_counter},
+    {"ppu.hdma-channels", case_ppu_hdma_channels},
+    {"ppu.hdma-indirect", case_ppu_hdma_indirect},
+    {"ppu.hdma-guest", case_ppu_hdma_guest},
 };
 
 static int run_case(const char *name) {

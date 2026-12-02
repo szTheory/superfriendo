@@ -1,0 +1,263 @@
+/*
+ * ppu_cases_hdma.h - HDMA diagnostics (plan 06-04; D6-04), included by core_tests.c after ppu_cases_obj.h.
+ * Original in-test tables, register scripts and one CPU guest; hand-derived expectations; a negative control
+ * in every case. HDMA writes go through the PPU register path, so the PPU write log shows each pattern.
+ */
+
+static void hdma_regs(xkq_core_sys *s, uint32_t c, uint32_t dmap, uint32_t bbad, uint32_t a1t, uint32_t bank, uint32_t dasb) {
+  uint32_t base = 0x4300u + c * 16u;
+  iow(s, base + 0u, dmap);
+  iow(s, base + 1u, bbad);
+  iow(s, base + 2u, a1t & 0xFFu);
+  iow(s, base + 3u, a1t >> 8);
+  iow(s, base + 4u, bank);
+  iow(s, base + 7u, dasb);
+}
+
+/* A backdrop-only mode-0 machine with CGRAM entry 0 black, display on, ready for tables in WRAM. */
+static xkq_core_snes *hdma_machine(uint8_t **image) {
+  xkq_core_snes *snes = ppu_boot_stopped(image);
+  xkq_core_sys *s = &snes->state;
+  ppu_basic_regs(s, 0x01u, 0x00u);
+  cg_put(s, 0u, 0u);
+  pw(s, 0x00u, 0x0Fu);
+  return snes;
+}
+
+static uint32_t hdma_last_reg(const xkq_core_sys *s, uint32_t back) {
+  return s->snes_ppu_log[(s->snes_ppu_log_count - back) & (XKQ_SNES_PPU_LOG_ENTRIES - 1u)][1] & 0xFFu;
+}
+
+static uint32_t hdma_last_value(const xkq_core_sys *s, uint32_t back) {
+  return (s->snes_ppu_log[(s->snes_ppu_log_count - back) & (XKQ_SNES_PPU_LOG_ENTRIES - 1u)][1] >> 8) & 0xFFu;
+}
+
+/* Run one pattern against a one-line table; returns the xkq_core_snes (caller frees) with log evidence in it. */
+static xkq_core_snes *hdma_pattern_run(uint32_t dmap, uint8_t **image) {
+  xkq_core_snes *snes = hdma_machine(image);
+  xkq_core_sys *s = &snes->state;
+  s->wram[0x1000u] = 0x01u; /* one line, not repeated */
+  s->wram[0x1001u] = 0xA1u;
+  s->wram[0x1002u] = 0xA2u;
+  s->wram[0x1003u] = 0xA3u;
+  s->wram[0x1004u] = 0xA4u;
+  s->wram[0x1005u] = 0x00u; /* end of table */
+  hdma_regs(s, 0u, dmap, 0x34u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 3u);
+  return snes;
+}
+
+/* Transfer patterns 0-4: the B-bus registers written, in order, are the hand-derived offsets from $2134. */
+static void case_ppu_hdma_patterns(void) {
+  /* pattern: offsets  0: 0 | 1: 0,1 | 2: 0,0 | 3: 0,0,1,1 | 4: 0,1,2,3 ; data bytes A1..A4 in table order */
+  static const uint32_t length[5] = {1u, 2u, 2u, 4u, 4u};
+  static const uint32_t offsets[5][4] = {{0u, 0u, 0u, 0u}, {0u, 1u, 0u, 0u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u}, {0u, 1u, 2u, 3u}};
+  uint32_t mode;
+  uint32_t i;
+  uint8_t *image;
+  xkq_core_snes *snes;
+  for (mode = 0u; mode < 5u; mode++) {
+    xkq_core_sys *s;
+    snes = hdma_pattern_run(mode, &image);
+    s = &snes->state;
+    for (i = 0u; i < length[mode]; i++) {
+      uint32_t back = length[mode] - i;
+      if (hdma_last_reg(s, back) != 0x34u + offsets[mode][i] || hdma_last_value(s, back) != 0xA1u + i)
+        case_failf("pattern %u write %u expected reg %02x value %02x, got reg %02x value %02x", (unsigned)mode, (unsigned)i,
+                   (unsigned)(0x34u + offsets[mode][i]), (unsigned)(0xA1u + i), (unsigned)hdma_last_reg(s, back),
+                   (unsigned)hdma_last_value(s, back));
+    }
+    /* Exactly `length` writes happened in the last frame's line 0: the entry before them is not an HDMA write. */
+    CHECK((s->snes_ppu_log[(s->snes_ppu_log_count - length[mode]) & (XKQ_SNES_PPU_LOG_ENTRIES - 1u)][0] & 0xFFFFu) == 0u);
+    CHECK((s->snes_ppu_log[(s->snes_ppu_log_count - length[mode]) & (XKQ_SNES_PPU_LOG_ENTRIES - 1u)][0] >> 16) == 0u);
+    free(snes);
+    free(image);
+  }
+  /* Patterns 2 and 3 differ in their third write (reg $34 against $35): the contrast the control relies on. */
+  snes = hdma_pattern_run(2u, &image);
+  CHECK(hdma_last_reg(&snes->state, 1u) == 0x34u);
+  free(snes);
+  free(image);
+  snes = hdma_pattern_run(3u, &image);
+  CHECK(hdma_last_reg(&snes->state, 2u) == 0x35u);
+  free(snes);
+  free(image);
+  /* Refusals: pattern 5 and the B-to-A direction bit write nothing. */
+  for (mode = 5u; mode < 7u; mode++) {
+    uint32_t before;
+    uint32_t dmap = mode == 5u ? 5u : 0x83u;
+    snes = hdma_machine(&image);
+    snes->state.wram[0x1000u] = 0x01u;
+    snes->state.wram[0x1001u] = 0xA1u;
+    hdma_regs(&snes->state, 0u, dmap, 0x34u, 0x1000u, 0x7Eu, 0x7Eu);
+    iow(&snes->state, 0x420Cu, 0x01u);
+    ppu_run_frames(&snes->state, 1u);
+    before = snes->state.snes_ppu_log_count;
+    ppu_run_frames(&snes->state, 2u);
+    CHECK(snes->state.snes_ppu_log_count == before);
+    free(snes);
+    free(image);
+  }
+}
+
+/* Line counter and repeat bit through the picture: backdrop colour per line from a CGRAM table (pattern 3 writes
+ * the address twice, then the two colour bytes). */
+static void hdma_counter_table(xkq_core_sys *s, uint32_t repeat_byte) {
+  static const uint16_t colors[5] = {COL_RED, COL_GREEN, COL_BLUE, COL_YELLOW, COL_MAGENTA};
+  uint32_t at = 0x1000u;
+  uint32_t k;
+  s->wram[at++] = 0x05u; /* five lines, one transfer */
+  s->wram[at++] = 0u; s->wram[at++] = 0u; s->wram[at++] = colors[0] & 0xFFu; s->wram[at++] = colors[0] >> 8;
+  s->wram[at++] = (uint8_t)repeat_byte; /* three lines, a transfer on each when the repeat bit is set */
+  for (k = 1u; k < 4u; k++) {
+    s->wram[at++] = 0u; s->wram[at++] = 0u; s->wram[at++] = colors[k] & 0xFFu; s->wram[at++] = colors[k] >> 8;
+  }
+  s->wram[at++] = 0x02u; /* two lines */
+  s->wram[at++] = 0u; s->wram[at++] = 0u; s->wram[at++] = colors[4] & 0xFFu; s->wram[at++] = colors[4] >> 8;
+  s->wram[at++] = 0x00u;
+}
+
+static void case_ppu_hdma_counter(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = hdma_machine(&image);
+  xkq_core_sys *s = &snes->state;
+  uint32_t y;
+  hdma_counter_table(s, 0x83u);
+  hdma_regs(s, 0u, 0x03u, 0x21u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 3u);
+  for (y = 0u; y < 224u; y++) {
+    uint32_t want = y < 5u ? COL_RED : (y == 5u ? COL_GREEN : (y == 6u ? COL_BLUE : (y == 7u ? COL_YELLOW : COL_MAGENTA)));
+    if (ppu_pixel(s, 5u, y) != want) case_failf("repeat line %u expected %04x got %04x", (unsigned)y, (unsigned)want, (unsigned)ppu_pixel(s, 5u, y));
+  }
+  free(snes);
+  free(image);
+  /* Negative control: the same table with the repeat bit clear transfers once, then reads a zero counter and ends. */
+  snes = hdma_machine(&image);
+  s = &snes->state;
+  hdma_counter_table(s, 0x03u);
+  hdma_regs(s, 0u, 0x03u, 0x21u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 3u);
+  for (y = 0u; y < 224u; y++) {
+    uint32_t want = y < 5u ? COL_RED : COL_GREEN;
+    if (ppu_pixel(s, 5u, y) != want) case_failf("no-repeat line %u expected %04x got %04x", (unsigned)y, (unsigned)want, (unsigned)ppu_pixel(s, 5u, y));
+  }
+  free(snes);
+  free(image);
+}
+
+/* Two channels at once (CGRAM colour and INIDISP brightness) and the enable mask as the control. */
+static uint32_t hdma_channels_run(uint32_t enable, uint32_t *late_pixel) {
+  uint8_t *image;
+  xkq_core_snes *snes = hdma_machine(&image);
+  xkq_core_sys *s = &snes->state;
+  uint32_t early;
+  s->wram[0x1000u] = 0x01u; /* channel 0: one transfer of red */
+  s->wram[0x1001u] = 0u; s->wram[0x1002u] = 0u; s->wram[0x1003u] = COL_RED & 0xFFu; s->wram[0x1004u] = COL_RED >> 8;
+  s->wram[0x1005u] = 0x00u;
+  s->wram[0x1100u] = 0x05u; /* channel 1: five lines at brightness 7, then five at 15 */
+  s->wram[0x1101u] = 0x07u;
+  s->wram[0x1102u] = 0x05u;
+  s->wram[0x1103u] = 0x0Fu;
+  s->wram[0x1104u] = 0x00u;
+  hdma_regs(s, 0u, 0x03u, 0x21u, 0x1000u, 0x7Eu, 0x7Eu);
+  hdma_regs(s, 1u, 0x00u, 0x00u, 0x1100u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, enable);
+  ppu_run_frames(s, 3u);
+  early = ppu_pixel(s, 5u, 0u);
+  *late_pixel = ppu_pixel(s, 5u, 5u);
+  free(snes);
+  free(image);
+  return early;
+}
+
+static void case_ppu_hdma_channels(void) {
+  uint32_t late;
+  uint32_t early = hdma_channels_run(0x03u, &late);
+  /* Brightness 7 scales red 31 to floor(31 * 7 / 15) = 14; brightness 15 leaves it at 31. */
+  CHECK(early == 0x000Eu && late == COL_RED);
+  early = hdma_channels_run(0x01u, &late); /* control: channel 1 disabled, brightness stays 15 */
+  CHECK(early == COL_RED && late == COL_RED);
+}
+
+/* Indirect tables: a two-line repeat entry reads two data sets through the pointer; the pointer advances. */
+static uint32_t hdma_indirect_run(uint32_t first, uint32_t second, uint32_t *second_line, uint32_t *ptr_after) {
+  uint8_t *image;
+  xkq_core_snes *snes = hdma_machine(&image);
+  xkq_core_sys *s = &snes->state;
+  uint32_t line0;
+  s->wram[0x1000u] = 0x82u; /* two lines, repeat, indirect */
+  s->wram[0x1001u] = 0x00u;
+  s->wram[0x1002u] = 0x20u; /* data at $7E:2000 */
+  s->wram[0x1003u] = 0x00u;
+  s->wram[0x2000u] = 0u; s->wram[0x2001u] = 0u; s->wram[0x2002u] = first & 0xFFu; s->wram[0x2003u] = first >> 8;
+  s->wram[0x2004u] = 0u; s->wram[0x2005u] = 0u; s->wram[0x2006u] = second & 0xFFu; s->wram[0x2007u] = second >> 8;
+  hdma_regs(s, 0u, 0x43u, 0x21u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 3u);
+  line0 = ppu_pixel(s, 5u, 0u);
+  *second_line = ppu_pixel(s, 5u, 1u);
+  /* The run returned at the frame boundary, after line 0 of the new frame (pointer $2004); three lines later the
+   * second data set has been read as well (pointer $2008). */
+  CHECK(xkq_core_sys_run(s, s->clock + (uint64_t)XKQ_SNES_LINE_CLOCKS * 3u) == XKQ_RUN_TARGET);
+  *ptr_after = s->snes_dma_regs[0][5] | (s->snes_dma_regs[0][6] << 8);
+  free(snes);
+  free(image);
+  return line0;
+}
+
+static void case_ppu_hdma_indirect(void) {
+  uint32_t second;
+  uint32_t ptr;
+  uint32_t first = hdma_indirect_run(COL_RED, COL_GREEN, &second, &ptr);
+  if (first != COL_RED || second != COL_GREEN || ptr != 0x2008u)
+    case_failf("indirect expected 001f/03e0/2008, got %04x/%04x/%04x", (unsigned)first, (unsigned)second, (unsigned)ptr);
+  first = hdma_indirect_run(COL_BLUE, COL_YELLOW, &second, &ptr); /* control: different data, different picture */
+  CHECK(first == COL_BLUE && second == COL_YELLOW && ptr == 0x2008u);
+}
+
+/* A CPU guest programs channel 0 with real register writes and a ROM table; `first_count` is the control knob. */
+static xkq_core_snes *hdma_guest_run(uint32_t first_count, uint8_t **image_out) {
+  uint8_t program[128];
+  static const uint8_t table[11] = {0x00u, 0x00u, 0x00u, 0x1Fu, 0x00u, 0x04u, 0x00u, 0x00u, 0xE0u, 0x03u, 0x00u};
+  uint32_t at = 0u;
+  uint32_t i;
+  uint8_t *image;
+  xkq_core_snes *snes;
+  at = gp_write(program, at, 0x4300u, 0x03u);
+  at = gp_write(program, at, 0x4301u, 0x21u);
+  at = gp_write(program, at, 0x4302u, 0x00u);
+  at = gp_write(program, at, 0x4303u, 0x88u);
+  at = gp_write(program, at, 0x4304u, 0x00u);
+  at = gp_write(program, at, 0x2100u, 0x0Fu);
+  at = gp_write(program, at, 0x420Cu, 0x01u);
+  program[at++] = 0xDBu; /* STP */
+  image = ppu_image_new(program, at);
+  for (i = 0u; i < 11u; i++) image[0x0800u + i] = table[i];
+  image[0x0800u] = (uint8_t)first_count;
+  snes = ppu_boot(image);
+  ppu_run_frames(&snes->state, 4u);
+  *image_out = image;
+  return snes;
+}
+
+static void case_ppu_hdma_guest(void) {
+  uint8_t *image_a;
+  uint8_t *image_b;
+  xkq_core_snes *a = hdma_guest_run(4u, &image_a);
+  xkq_core_snes *b = hdma_guest_run(8u, &image_b);
+  uint32_t y;
+  for (y = 0u; y < 224u; y++) {
+    if (ppu_pixel(&a->state, 5u, y) != (y < 4u ? COL_RED : COL_GREEN))
+      case_failf("guest table 4+4 line %u got %04x", (unsigned)y, (unsigned)ppu_pixel(&a->state, 5u, y));
+    if (ppu_pixel(&b->state, 5u, y) != (y < 8u ? COL_RED : COL_GREEN))
+      case_failf("guest table 8+4 line %u got %04x", (unsigned)y, (unsigned)ppu_pixel(&b->state, 5u, y));
+  }
+  CHECK(ppu_pixel(&a->state, 5u, 4u) != ppu_pixel(&b->state, 5u, 4u)); /* control: the first count moves the change */
+  free(a);
+  free(b);
+  free(image_a);
+  free(image_b);
+}

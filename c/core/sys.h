@@ -126,7 +126,8 @@
 #define XKQ_SNES_PPU_LOG_ENTRIES 64u
 #define XKQ_SNES_PPU2_WORDS (17u + 2u * XKQ_SNES_PPU_LOG_ENTRIES + 3u)
 #define XKQ_SNES_PPU2_STATE_BYTES (XKQ_SNES_PPU2_WORDS * 4u + XKQ_SNES_OAM_BYTES + XKQ_SNES_FRAME_BYTES)
-#define XKQ_SNES_APPENDED_BYTES (XKQ_SNES_MULDIV_STATE_BYTES + XKQ_SNES_PPU2_STATE_BYTES)
+#define XKQ_SNES_HDMA_STATE_BYTES (12u * 4u)
+#define XKQ_SNES_APPENDED_BYTES (XKQ_SNES_MULDIV_STATE_BYTES + XKQ_SNES_PPU2_STATE_BYTES + XKQ_SNES_HDMA_STATE_BYTES)
 #define XKQ_SNES_INPUT_OK 0
 #define XKQ_SNES_INPUT_BAD_ARG 1
 #define XKQ_SNES_INPUT_QUEUE_FULL 2
@@ -329,6 +330,10 @@ typedef struct xkq_core_sys {
   uint32_t snes_ppu_log_count;   /* PPU register writes appended since power-on (wraps at 2^32) */
   uint32_t snes_ppu_log[XKQ_SNES_PPU_LOG_ENTRIES][2]; /* w0 = line | horizontal << 16; w1 = reg | value << 8 | frame_id << 16 */
   uint32_t snes_ppu2_reserved[3];
+  /* Plan 06-04 (D6-04): HDMA channel enable and per-channel state (bit 0 active, bit 1 transfer on this line). */
+  uint32_t snes_hdma_enable;
+  uint32_t snes_hdma_state[XKQ_SNES_DMA_CHANNELS];
+  uint32_t snes_hdma_reserved[3];
   uint8_t snes_oam[XKQ_SNES_OAM_BYTES];
   uint8_t snes_work_frame[XKQ_SNES_FRAME_BYTES];
   uint8_t snes_line_obj_color[256];
