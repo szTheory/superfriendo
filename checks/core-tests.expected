@@ -159,8 +159,17 @@ s0.ppu-increments
 s0.ppu-timing
 s0.timeline-overflow
 s0.view-state
+snap.capture-dma
+snap.capture-midframe
+snap.capture-queued-audible
 snap.crc32c-vector
+snap.header-canonical
+snap.layout-sum
+snap.read-write-identity
+snap.restore-used-machine
 snap.roundtrip-tracer
+snap.size-pin
+snap.write-read-write
 sys.init-writes-every-byte
 sys.size-align
 ppu.window-single
