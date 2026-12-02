@@ -3,7 +3,7 @@
 **Defined:** 2026-11-09
 **Core Value:** Every SNES/Super Famicom support claim is tied to a named profile and reproducible evidence, on a deterministic machine core independent of host concerns.
 
-**Status of this document.** Every requirement below is a **proposed hypothesis** generated in auto mode from the owner's seed (`.planning/bootstrap/PROJECT-SEED.md`) and targeted research (`.planning/research/SUMMARY.md`). None is validated or owner-accepted merely because initialization proceeded without a question. Requirements validate only when shipped with evidence. The sequencing is a delivery order, not a limit on the project's ambition.
+**Status of this document.** Every requirement below is a **proposed hypothesis** generated in auto mode from the owner's seed (`.planning/bootstrap/PROJECT-SEED.md`) and targeted research (`.planning/research/SUMMARY.md`). None is validated or owner-accepted merely because initialization proceeded without a question. Requirements validate only when shipped with evidence; a requirement is validated per row below (see Traceability for the evidence and its limits). The sequencing is a delivery order, not a limit on the project's ambition.
 
 **Gate tags.** `[GATE: x]` marks a requirement whose start or completion depends on an open `blocking-human` owner decision listed in PROJECT.md → Open Decisions. A tagged requirement must not be worked around silently; the gate must be resolved or the work must stay within what the gate allows.
 
@@ -93,7 +93,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 - [x] **PPU-01**: BG modes 0 and 1, OBJ, scrolling, CGRAM/VRAM access, HDMA and NMI/IRQ behave as required by the chosen scenario, with mid-scanline register writes timestamped
 - [x] **PPU-02**: A source-built, rights-cleared homebrew scenario replays from an input recording with semantic game-state assertions and frame digests, claimed as a scenario and not as compatibility `[GATE: fixture-rights]`
 - [x] **HRD-01** (post-milestone-2, owner-approved 2026-12-02): the full 256,000-test spc700 set runs against the core in a scheduled row with a control; its passing log is retained; Phase 6-7 lane-budget rows exist; native-vs-WASM scenario replay is compared or stopped at an owner gate
-- [x] **PPU-04** (post-milestone-2, owner-approved 2026-12-02): a second original-asset scenario covers windows, colour math, mode 7 and mid-line effects on the modelled PPU with hand-derived expectations, controls and mutants (model-level, no hardware claim)
+- [x] **PPU-04** (post-milestone-2, owner-approved 2026-12-02): a second original-asset scenario covers windows, colour math, mode 7 and line-boundary HDMA effects (sub-scanline timing not tested) on the modelled PPU with hand-derived expectations, controls and mutants (model-level, no hardware claim)
 - [x] **PPU-03**: Whether the scenario needs the APU handshake is established before the scenario phase; if so, the IPL stance moves forward
 
 ### Audio Subsystem (SPC700 / DSP)
@@ -146,7 +146,7 @@ Acknowledged and deferred; each needs its own profile and evidence rung. Not in 
 
 ## Traceability
 
-Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning/ROADMAP.md`; gate IDs refer to its Gate Register. "Pending" means not started; no requirement is validated.
+Populated during roadmap creation (2026-11-09) and extended 2026-12-02 (HRD-01, PPU-04). Phase mapping follows `.planning/ROADMAP.md`; gate IDs refer to its Gate Register. "Pending" means not started; a requirement is validated per row below, at the scope and evidence stated in that row.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
@@ -202,20 +202,20 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | PPU-03 | Phase 5 | Complete (static source reading; docs/decisions/PPU-03-apu-handshake.md) |
 | APU-01 | Phase 7 | Complete as amended by the owner (2026-12-02): modelled formulas, lane-verified with hand-derived oracles (dsp-tests 17 cases, apu.ipl-upload-note sample stream, 19 APU mutants each caught). The oracles derive from the model's own text, so this is self-consistency, not hardware agreement; the gaussian table (an original cubic B-spline is used), 32-slot timing and key-on/counter-phase quirks are NOT modelled and stay in the claims' not-tested lines (`claims/apu-integrated-001.claim`) |
 | APU-02 | Phase 7 | Complete (G9 option a: original clean-room routine; IPL-fidelity line enforced on 5 audio claims by `audio-claim-ipl`; no Nintendo IPL byte used; required lane 48/48 on 9f21186) |
-| APU-03 | Phase 7 | Complete (2,048 pinned SingleStepTests spc700 vectors pass, 256-opcode ratchet, no waivers; the sample is weaker than the full set on DIV/DAA/DAS boundaries (W2); the full 256,000 set is checked only by hash in the scheduled pin row, and was run against the core once manually by the verifier; required lane 48/48) |
+| APU-03 | Phase 7 | Complete (2,048 pinned SingleStepTests spc700 vectors pass, 256-opcode ratchet, no waivers; the sample is weaker than the full set on DIV/DAA/DAS boundaries (W2); the full 256,000 set is hash-checked by the scheduled pin row and, since Phase 8, run against the core by the scheduled row `spc700-vectors-full`: 256,000/256,000 pass inside scheduled lane PASS 12/12 on d03540f, with the DIV-mutant control caught; that log is retained at git-ignored `build/evidence/scheduled-lane/d03540f-pass.log`, so only the summary in `docs/checks.md` and `docs/evidence/` is in the repo; required lane 48/48) |
 | APU-04 | Phase 7 | Complete as a tripwire plus count equality (`apu04-native-rate` with planted control; the core emits raw 32 kHz S16 stereo; the check cannot see a keyword-free resampler; required lane 48/48) |
-| HRD-01 | Phase 8 | Complete |
-| PPU-04 | Phase 9 | Complete |
+| HRD-01 | Phase 8 | Complete (local, model-level): scheduled row `spc700-vectors-full` 256,000/256,000 with two controls caught (41 s alone); scheduled lane PASS 12/12, 8 controls, 410.72 s on d03540f, log retained at git-ignored `build/evidence/scheduled-lane/d03540f-pass.log` (summary row in `docs/checks.md`); lane-budget rows 06-06, 07-07, 08-01; one native-vs-WASI Frog Hop `short.xkqr` window consumed on 3c063a6, PASS in 25.2 s, digests equal, determinism control only (no browser claim); `docs/decisions/phase8-9-owner-batch-2026-12-02.md`, `.planning/phases/08-hardening-slice/08-VERIFICATION.md` |
+| PPU-04 | Phase 9 | Complete at model level: required lane PASS 48/48 and owner-local PASS 4/4 on ae19a05 (local, single runs); 38 new core cases, 26 new mutants, Prism Pad 68 hand-derived pixels; no hardware, accuracy or compatibility claim. Warnings W1 (negative fractional mode 7 position unpinned) and W2 (half-colour rule MR-C1 may differ from hardware; confirmed as a labelled model choice in `docs/decisions/phase9-half-colour-rule-2026-12-02.md`); see `.planning/phases/09-ppu-coverage-expansion/09-VERIFICATION.md` |
 | PRF-10 | Phase 4 | Complete (installed throughput lane: three samples on 2026-11-12 and three on 2026-12-01 at 5278d4bd54dc, same workload, profile and output mode, outside the PR gate; required lane PASS 42/42 in 98.17 s loaded against the unchanged 240 s ceiling; idle 150 s not measured; evidence in 04-RUNTIME.md section "Consumed required-lane and throughput windows at 5278d4bd54dc" (2026-12-01); harness wall time and emulated throughput remain separate measurements) |
 | REL-01 | Phase 5 | Complete: owner approved one local lane window (2026-12-02, "yes"); `scripts/check.sh --lane required --require-clean` on clean tree d1c80b8 PASS 42/42 required, 42 controls in 74 s (evidence build/evidence/phase5-lane/lane.log, not a qualified runtime window); no open PRs; roadmap, lessons and state updated; no release targeted (docs/milestone-1-close.md) |
 | REL-02 | Phase 5 | Complete (docs/milestone-1-close.md; no tag or version) |
 | REL-03 | Phase 5 | Complete (gates named with owner and next action in docs/milestone-1-close.md; none resolved) |
 
 **Coverage:**
-- v1 requirements: 58 total
-- Mapped to phases: 58
+- Requirements: 60 total (58 v1 plus HRD-01 and PPU-04, added under `docs/decisions/post-phase7-owner-batch-2026-12-02.md` and `docs/decisions/phase8-9-owner-batch-2026-12-02.md`)
+- Mapped to phases: 60
 - Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-11-09*
-*Last updated: 2026-11-09 after roadmap creation (traceability populated; all requirements proposed; none validated)*
+*Last updated: 2026-12-02 after Phase 9 close (60 requirements mapped; validated per row above)*
