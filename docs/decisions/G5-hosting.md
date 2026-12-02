@@ -4,11 +4,14 @@
 and the hosted lane step-cap amendment plus one hosted run on 2026-12-01 (see the
 amendment section). The private repository exists with Actions disabled. One
 dispatch was rejected before any run was created (see the correction section).
-Hosted run 46765782584 then executed on candidate `0d373547c6ac` and failed in the
-LLVM install step before the lane ran. Two probe runs (46769712830 failed,
+Hosted run 46765782584 (window 1, candidate `0d373547c6ac`) failed in the
+LLVM install step before the lane ran. Hosted run 46772683523 (window 2, candidate
+`0866d9e253dc`) failed at the installed-size check of the same step, after a
+successful install, before the lane ran. Two probe runs (46769712830 failed,
 46769920283 passed) exercised the install steps only, on a separate `probe`
-branch. Actions stays disabled. A new evidence candidate is prepared locally and has
-not been pushed or run (see the second amendment).
+branch. Actions stays disabled. A replacement candidate (window 3, size-measurement
+fix) is PREPARED LOCALLY, is NOT APPROVED and has not been pushed or run (see the
+third amendment).
 
 ## Exact proposal
 
@@ -311,7 +314,7 @@ at $5. The owner's reply, verbatim:
 The agent reads that as the conditional grant recorded in the probe decision record
 (port the fix, re-bind, one full-lane evidence dispatch) and nothing else.
 
-**Parent binding.** A commit cannot contain its own hash. `source_commit` and
+**Parent binding (history, superseded by the third amendment).** A commit cannot contain its own hash. `source_commit` and
 `source_tree_sha256` in the decision record name the PARENT P: the commit
 `dd105cb21f2d4206a484548b31e2618aa53be949`, which contains the workflow port and
 the checker, with its clean tree hash
@@ -358,6 +361,114 @@ the run by `git rev-parse HEAD` at evidence time and by an ignored
   hosted run tested the locally qualified tree. `--authority-check` enforces this
   with a path allowlist.
 
+## Amendment 2026-12-01 (third): installed-size measurement fix and replacement evidence candidate (PREPARED, NOT APPROVED)
+
+**Why.** Hosted run 46772683523 (window 2, candidate `0866d9e253dc`, parent
+`dd105cb21f2d4206a484548b31e2618aa53be949`) failed after about 24 s in
+`Install the pinned LLVM 21 bottle` with `ENV: pinned LLVM installation exceeds 4
+GiB` (exit 2), after the tap, trust, cache query, bottle check and `brew install`
+had succeeded. The step measured `du -skL /opt/homebrew/Cellar/llvm@21`, which
+follows symlinks and counts files repeatedly: 5,221,488 KB, against 1,598,436 KB
+(about 1.5 GiB) of real disk usage from `du -sk` and the 4 GiB (4,194,304 KB)
+ceiling. The fail-open original step measured a nonexistent versioned directory and
+passed, which masked this; the second amendment made it fail closed on the right
+directory but kept the dereference flag. The Wasmtime step, toolchain validation and
+the lane were skipped, so no hosted lane wall time was measured and the 150/240
+targets have no hosted verdict. Window 2 is consumed (`hosted_consumed=yes`) and is
+not rerun. See the CI review for the step table.
+
+**What changed.** Exactly one workflow line: the measurement is now
+`/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21` (no dereference). The numeric
+fail-closed guard is kept and the ceiling stays at 4 GiB
+(`llvm_installed_ceiling_bytes=4294967296`). The checker pins the measurement and
+guard lines exactly and has controls for the dereference flag (combined and split
+spellings), other directories, a missing guard and a guard that no longer aborts.
+
+**What did not change.** Permissions, triggers, runner, pinned action SHAs, the
+formula and bottle pins, the zstd, llvm@21-absent and free-space prechecks, the
+Wasmtime step and its own installed-size measurement (which keeps its dereference
+flag and passed in probe 2), the evidence steps, the 42 required rows, every row
+timeout, the 150-second and 240-second targets (reported, not enforced), and the
+caps (job 25, lane step 10, LLVM 10, Wasmtime 2 minutes).
+
+**What stays unverified.** The whole required lane on the hosted runner has never
+run. The hosted runner differs from the local machine (cmake 4.5.1 against local
+4.4.3, Apple clang 17.0.0 against local 21, Node v22) and the lane has not been
+exercised against those differences. The first hosted lane wall time is still
+unmeasured. This record does not claim the lane will pass.
+
+**Process lesson.** The install-only probes stopped one step short of the real
+path. A probe must exercise every step up to and including the lane before an
+evidence window is spent. A lane probe is prepared on the local `probe` branch for
+that purpose; it is also NOT approved (see the probe decision record addendum).
+
+**Cost.** Four hosted runs so far (two required runs and two probes), about $0.25
+at the listed rate of $0.062 per started macOS minute (an estimate, not a bill).
+The total hosted spend cap is $5; the evidence run ceiling is about $1.55.
+
+**AUTHORITY: window 3 is PREPARED, NOT APPROVED.** The owner has made no decision
+on window 3 and no owner reply exists for it. The earlier grants are exhausted: the
+single evidence run was consumed by run 46772683523 and the probe grant covered
+install-only probes. An executor MUST NOT enable Actions, push, dispatch or rerun
+anything on this candidate until the owner approves. The `install_fix_*` fields in
+the decision record are the history of window 2 and are not an approval of window
+3.
+
+> Owner decision for window 3: none recorded (pending).
+
+**Approval protocol (not executed).** After an owner reply, ONE docs-only child
+commit A of the candidate H changes only the window-3 `decision` and owner-reply
+fields in `docs/decisions/phase4-runtime-windows.md` and the blockquote above, and
+the orchestrator writes a fresh ignored approval record for A. Until then
+`--authority-check` refuses with `authority.runtime-window-not-approved`, by design.
+
+**Parent binding.** A commit cannot contain its own hash. `source_commit` and
+`source_tree_sha256` in the decision record name the PARENT P: the commit
+`7a23664507644c97de217701c8629aa7d369769f`, which contains the workflow fix and the checker, with its clean tree hash
+`5591eecf6efb3ec5b993fa165078200eb096a39845799fa0c6778da49edd80a8`. The candidate H is the child commit that contains this record; it differs from
+P only in documentation, so the workflow bytes are identical at P and H and
+`workflow_sha256` binds both. H is never named in a tracked file; it is bound to
+a run by `git rev-parse HEAD` at evidence time and by an ignored
+`build/evidence/phase4-hosted-<candidate-12>/approval.tsv`.
+
+### Local versus hosted delta (third)
+
+- Locally qualified commit LQ: `5278d4bd54dc6c2a3c55052152196b1a9ba59c5a` (local
+  required lane PASS 42/42 rows and controls in 98.17 seconds, loaded; local
+  evidence only).
+- Parent P: `7a23664507644c97de217701c8629aa7d369769f`.
+- Command run by the executor at P: `git diff --name-only 5278d4bd54dc HEAD`,
+  output:
+  `.github/workflows/required.yml`,
+  `.planning/REQUIREMENTS.md`,
+  `.planning/ROADMAP.md`,
+  `.planning/STATE.md`,
+  `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-CI-REVIEW.md`,
+  `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md`,
+  `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-RUNTIME.md`,
+  `.planning/quick/261201-oaa-record-passing-phase-4-required-lane-and/261201-oaa-PLAN.md`,
+  `.planning/quick/261201-oaa-record-passing-phase-4-required-lane-and/261201-oaa-SUMMARY.md`,
+  `.planning/quick/261201-oek-g5-hosted-ci-amendment-raise-lane-step-c/261201-oek-PLAN.md`,
+  `.planning/quick/261201-oqv-fix-hosted-workflow-runner-context-parse/261201-oqv-PLAN.md`,
+  `.planning/quick/261201-p2g-record-hosted-run-46765782584-result-llv/261201-p2g-PLAN.md`,
+  `.planning/quick/261201-p2g-record-hosted-run-46765782584-result-llv/261201-p2g-SUMMARY.md`,
+  `.planning/quick/261201-pgn-hosted-probe-track-decision-record-and-l/261201-pgn-PLAN.md`,
+  `.planning/quick/261201-pgn-hosted-probe-track-decision-record-and-l/261201-pgn-SUMMARY.md`,
+  `.planning/quick/261201-pno-port-verified-llvm-local-tap-install-fix/261201-pno-PLAN.md`,
+  `.planning/quick/261201-q2l-hosted-evidence-run-2-failed-on-llvm-siz/261201-q2l-PLAN.md`,
+  `.planning/todos/done/2026-11-11-qualify-required-lane-runtime.md`,
+  `checks/ci-workflow.sh`,
+  `docs/decisions/G5-hosting.md`,
+  `docs/decisions/phase4-hosted-probe-2026-12-01.md`,
+  `docs/decisions/phase4-runtime-windows.md`,
+  `docs/performance.md`.
+- Candidate H changes only four docs files relative to P: this record, the window
+  record, the probe decision record and the Phase 4 CI review. The workflow and
+  checker are byte-identical at P and H. The delta allowlist is unchanged.
+- In plain words: a hosted run would execute tree H or the approval child A, NOT the
+  locally qualified tree. No claim may say a hosted run tested the locally
+  qualified tree.
+
 ## Decision record
 
 ```text
@@ -372,9 +483,9 @@ repository_availability=created-2026-12-01-private-actions-disabled
 visibility=private
 default_branch=main
 workflow=.github/workflows/required.yml
-workflow_sha256=38ce984bf8ceb8f4fe796b07a824b80c820e0e2ea134cf3c85f00f485b554f92
-source_commit=dd105cb21f2d4206a484548b31e2618aa53be949
-source_tree_sha256=44da6dd69895ab34ab3b548165e8465118b710c399a09ac40e9ce6dd4991cd8a
+workflow_sha256=9a4f1e16a079f7a3f1b6ecfc5c49bffd155c866cf2284ec2536d778829ab718a
+source_commit=7a23664507644c97de217701c8629aa7d369769f
+source_tree_sha256=5591eecf6efb3ec5b993fa165078200eb096a39845799fa0c6778da49edd80a8
 checkout_action_sha=3d3c42e5aac5ba805825da76410c181273ba90b1
 upload_action_sha=cf430e030ddbb5b0abf93d22962f4752f3646cd9
 runner_label=macos-15
@@ -421,11 +532,13 @@ correction_owner_reply=yes
 correction_owner_reply_attribution=owner
 correction_date=2026-12-01
 prior_candidate_result=dispatch-rejected-http-422-no-run-no-compute
-runtime_window_sequence=2
+runtime_window_sequence=3
 install_fix_owner_reply=approve
 install_fix_owner_reply_attribution=owner
 install_fix_date=2026-12-01
 prior_hosted_run_result=run-46765782584-failed-llvm-install-lane-not-run
+prior_hosted_run_result_2=run-46772683523-failed-llvm-size-check-lane-not-run
+installed_size_method=du-sk-cellar-llvm@21-no-dereference
 install_method=local-tap-xkq-local-trusted-no-git-fully-qualified
 hosted_total_spend_cap_usd=5
 ```
