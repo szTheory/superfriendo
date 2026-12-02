@@ -1,0 +1,14 @@
+id=scenario-prism-pad-001
+status=current
+profile=s0-ntsc-lorom
+rung=L4
+statement=original-asset scenario Prism Pad: the pinned ROM replays four recordings on the s0-ntsc-lorom model and matches model-derived WRAM values and 68 hand-derived pixels
+evidence=prism-replay
+not_tested=any console hardware or hardware revision behaviour, timing accuracy, or hardware qualification: the picture and timing are the model rules of c/core/sys.c, not a hardware comparison
+not_tested=any commercial or third-party content, game compatibility, or any other cartridge, recording or input script
+not_tested=windows, colour math and mode 7 outside the exact stages and presets the scenario exercises (other registers, layers, modes, masks, matrices and values)
+not_tested=mid-scanline effects, OBJ in mode 7, EXTBG, mosaic, hires and interlace
+not_tested=SPC700 or audio output (the scenario uses no APU port)
+not_tested=other regions, mappings, SRAM, enhancement chips, peripherals, hosts, toolchains, packages or release qualification
+not_tested=a rebuild with any ca65 or ld65 other than the pinned cc65 V2.19 prefix, and any run outside the owner-local lane (citable only with prism-replay passed in the same owner-local run; no run id is recorded until plan 09-08 supplies one)
+reviewed=2026-12-02
