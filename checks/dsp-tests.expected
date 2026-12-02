@@ -1,0 +1,18 @@
+# checks/dsp-tests.expected - the exact CASE lines of tests/apu/dsp_tests.c in output order (plans 07-04, 07-05); an added, removed or renamed case must be edited here.
+silence
+brr-ranges
+brr-filters
+kernel
+voice-output
+adsr
+gain-and-release
+endx-loop-end
+pitch
+pitch-modulation
+noise
+echo-write
+echo-fir
+echo-feedback
+master-flg
+registers
+determinism

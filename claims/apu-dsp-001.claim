@@ -1,0 +1,17 @@
+id=apu-dsp-001
+status=current
+profile=diagnostic-only
+rung=L0
+statement=the standalone S-DSP model produces native-rate stereo samples whose BRR decode, envelope, noise, pitch, echo and mix steps match hand-derived values, with no resampling pattern in the core sources
+evidence=dsp-tests
+evidence=apu04-native-rate
+evidence=audio-claim-ipl
+evidence=apu-purity
+not_tested=IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
+not_tested=hardware equivalence: the oracles are derived by hand from the formulas in docs/apu/dsp-model.md, which are the model's own text; no hardware measurement and no other emulator's output is used
+not_tested=the interpolation kernel is an original cubic B-spline, not the hardware gaussian table; band-limiting and level differ
+not_tested=32 hardware time slots, register timing inside a sample, key-on and counter phase quirks and echo clamping order are not modelled
+not_tested=the unit is not wired into the machine: no SPC700 program drives it and no host receives its output
+not_tested=the resampling scan is a pattern tripwire and cannot see a resampler written without those words
+not_tested=any hardware behaviour; no hardware profile is confirmed
+reviewed=2026-12-02

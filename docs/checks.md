@@ -473,6 +473,13 @@ Plan 07-03 adds (see `docs/apu/ipl-clean-room.md`):
 | apu-tests | required | L0 | 120 | `apu.test-failed` | an APU unit case (boot ROM upload protocol, ports, timers, ROM overlay, ARAM map, DSP register passthrough) fails, is skipped, renamed or added without being inventoried (`apu.inventory`) |
 | audio-claim-ipl | required | L0 | 30 | `audio-claim.ipl-fidelity-missing` | a claim about audio, the APU, the SPC700, the DSP or the IPL lacks the exact "IPL fidelity" line |
 
+Plans 07-04..07-06 add (see `docs/apu/dsp-model.md`):
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| dsp-tests | required | L0 | 120 | `dsp.test-failed` | a hand-derived S-DSP case (BRR ranges and filters, kernel, voice output, ADSR, GAIN, release, ENDX and loops, pitch, pitch modulation, noise, echo, FIR, master, registers) fails, is skipped, renamed or added without being inventoried (`dsp.inventory`) |
+| apu04-native-rate | required | L0 | 30 | `apu04.resampling` | a resampling or drift-correction pattern appears in `c/` or `include/`, or `dsp.h` loses the native-rate contract sentences (APU-04) |
+
 Scheduled Phase 7 rows (plan 07-01, G3 spc700, `docs/decisions/G3-ssts-spc700.md`):
 
 | id | lane | rung | timeout_s | control token | what it catches |
