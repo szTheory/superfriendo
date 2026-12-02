@@ -76,7 +76,7 @@ this workload the profile rule did not change the compared output. It does not s
   video scratch, xkq machine block, xkq content copy); each ordinal failure returned `LF_RESOURCE_EXHAUSTED`, left no live allocation,
   and a failed first load left the instance unloaded; a failed reload (allocation fault on a loaded session) preserved the session
   (same hash as the twin) and leaked nothing.
-- wrong expected digest control: comparing the reference video hash with an all-zero value returned exit 1 (must differ) - PASS.
+- wrong expected digest control (a harness self-check that the comparison can fail, not oracle-sensitivity evidence; the no-input and other-seed controls are the sensitivity evidence): comparing the reference video hash with an all-zero value returned exit 1 (must differ) - PASS.
 - input sensitivity control: the same run with state `0000` produced a different video hash than the reference - PASS. A different seed
   also changed the video bytes.
 

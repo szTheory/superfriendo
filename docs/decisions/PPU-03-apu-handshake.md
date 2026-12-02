@@ -46,7 +46,7 @@ Line numbers are for the pinned commits above.
    `Credits__ShowCredits`. `src/gameloop.s:65-66` enables NMI and auto-joypad
    (`NMITIMEN_VBLANK_FLAG | NMITIMEN_AUTOJOY_FLAG`).
 4. **No gameplay path blocks on an APU port.** The only wait loops found are:
-   `Screen__WaitFrame` (`WAI` until `frameCounter` changes,
+   `Screen__WaitFrame` (`snesdev-common/routines/screen.s`; `WAI` until `frameCounter` changes,
    `routines/screen.s:23-28`; also `credits.s:64,75,76,92`), the auto-joypad
    poll on `HVJOY` (`src/controller.s:33-35`), and entity-animation frame
    waits (`entity-animation.s` `BC_WaitFrames*`, bytecode delays, not hardware
