@@ -93,6 +93,15 @@ power.splitmix-published
 power.wram-not-zero-seed0
 ppu.muldiv-bus
 ppu.muldiv-guest
+ppu.irq-raster
+ppu.mode1-bg
+ppu.oam-port
+ppu.obj
+ppu.obj-limit
+ppu.obj-priority
+ppu.obj-select
+ppu.scroll
+ppu.write-log
 sched.hold-during-wai
 sched.inject-mid-instruction
 sched.inject-time-refusal

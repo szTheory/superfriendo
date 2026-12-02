@@ -21,7 +21,8 @@ static uint32_t snes_ppu_vram_supported(const xkq_core_sys *s);
 static void snes_ppu_increment_vram(xkq_core_sys *s);
 static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data);
 static uint32_t snes_ppu_bg1_color(const xkq_core_sys *s, uint32_t x, uint32_t y);
-static void snes_render_frame(xkq_core_sys *s);
+static void snes_render_line(xkq_core_sys *s, uint32_t y);
+static void snes_publish_frame(xkq_core_sys *s);
 static uint32_t snes_audio_project(const xkq_core_sys *s, uint64_t t, uint64_t *total_out, uint32_t *remainder_out);
 static uint32_t snes_audio_advance(xkq_core_sys *s, uint64_t t);
 static uint32_t snes_dma_preflight_unit(xkq_core_sys *s, uint64_t start_floor);
@@ -174,6 +175,30 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_wrdiv = 0u;
   s->snes_rddiv = 0u;
   s->snes_rdmpy = 0u;
+  s->snes_ppu_obsel = 0u;
+  s->snes_ppu_oam_addr = 0u;
+  s->snes_ppu_oam_latch = 0u;
+  s->snes_ppu_bg2sc = 0u;
+  s->snes_ppu_bg3sc = 0u;
+  s->snes_ppu_bg34nba = 0u;
+  s->snes_ppu_ofs_latch = 0u;
+  s->snes_ppu_hofs_latch = 0u;
+  for (i = 0u; i < 4u; i++) {
+    s->snes_ppu_hofs[i] = 0u;
+    s->snes_ppu_vofs[i] = 0u;
+  }
+  s->snes_ppu_log_count = 0u;
+  for (i = 0u; i < XKQ_SNES_PPU_LOG_ENTRIES; i++) {
+    s->snes_ppu_log[i][0] = 0u;
+    s->snes_ppu_log[i][1] = 0u;
+  }
+  for (i = 0u; i < 3u; i++) s->snes_ppu2_reserved[i] = 0u;
+  for (i = 0u; i < XKQ_SNES_OAM_BYTES; i++) s->snes_oam[i] = 0u;
+  for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) s->snes_work_frame[i] = 0u;
+  for (i = 0u; i < 256u; i++) {
+    s->snes_line_obj_color[i] = 0u;
+    s->snes_line_obj_prio[i] = 0u;
+  }
 }
 
 uint32_t xkq_core_debug_set_flat(xkq_core_sys *s, uint32_t tail_bytes) {
@@ -400,6 +425,11 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
       snes_audio_project(s, t, &audio_total, &audio_remainder) == 0u ||
       s->snes_nmi_status > 1u || s->snes_irq_status > 1u || s->snes_ack_pending > 2u ||
       s->snes_h_timer > 0x1FFu || s->snes_v_timer > 0x1FFu ||
+      s->snes_ppu_obsel > 0xFFu || s->snes_ppu_oam_addr > 0x3FFu || s->snes_ppu_oam_latch > 0xFFu ||
+      s->snes_ppu_ofs_latch > 0xFFu || s->snes_ppu_hofs_latch > 0xFFu ||
+      s->snes_ppu_hofs[0] > 0x3FFu || s->snes_ppu_hofs[1] > 0x3FFu || s->snes_ppu_hofs[2] > 0x3FFu ||
+      s->snes_ppu_hofs[3] > 0x3FFu || s->snes_ppu_vofs[0] > 0x3FFu || s->snes_ppu_vofs[1] > 0x3FFu ||
+      s->snes_ppu_vofs[2] > 0x3FFu || s->snes_ppu_vofs[3] > 0x3FFu ||
       s->snes_wrmpya > 0xFFu || s->snes_wrdiv > 0xFFFFu || s->snes_rddiv > 0xFFFFu || s->snes_rdmpy > 0xFFFFu ||
       s->snes_input_head >= XKQ_SNES_INPUT_QUEUE_CAP || s->snes_input_count > XKQ_SNES_INPUT_QUEUE_CAP ||
       s->snes_input_has_last > 1u || s->snes_pad_buttons > XKQ_SNES_PAD_BUTTON_MASK ||
@@ -461,9 +491,48 @@ static void snes_ppu_increment_vram(xkq_core_sys *s) {
   s->snes_ppu_vram_addr = (s->snes_ppu_vram_addr + step) & 0x7FFFu;
 }
 
+/* D6-01: every PPU register write is appended to a bounded ring with the beam position at its effect
+ * time; the write is visible to the renderer from the next line boundary (state is read per line). */
+static void snes_ppu_log_append(xkq_core_sys *s, uint32_t reg, uint32_t d) {
+  uint32_t slot = s->snes_ppu_log_count & (XKQ_SNES_PPU_LOG_ENTRIES - 1u);
+  s->snes_ppu_log[slot][0] = (s->snes_line & 0xFFFFu) | ((s->snes_horizontal & 0xFFFFu) << 16);
+  s->snes_ppu_log[slot][1] = (reg & 0xFFu) | (d << 8) | ((uint32_t)(s->snes_frame_id & 0xFFFFu) << 16);
+  s->snes_ppu_log_count += 1u;
+}
+
+/* Scroll registers $210D-$2114: the documented write-twice latch. Horizontal keeps the low three bits of the
+ * last horizontal write; vertical uses the previous byte of any scroll write. */
+static void snes_ppu_scroll_write(xkq_core_sys *s, uint32_t reg, uint32_t d) {
+  uint32_t bg = (reg - 0x210Du) >> 1;
+  if (((reg - 0x210Du) & 1u) == 0u) {
+    s->snes_ppu_hofs[bg] = ((d << 8) | (s->snes_ppu_ofs_latch & 0xF8u) | (s->snes_ppu_hofs_latch & 7u)) & 0x3FFu;
+    s->snes_ppu_hofs_latch = d;
+  } else {
+    s->snes_ppu_vofs[bg] = ((d << 8) | s->snes_ppu_ofs_latch) & 0x3FFu;
+  }
+  s->snes_ppu_ofs_latch = d;
+}
+
 static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data) {
   uint32_t d = data & 0xFFu;
-  if (reg == 0x2100u) s->snes_ppu_inidisp = d & 0x8Fu;
+  if (reg >= 0x2100u && reg <= 0x21FFu) snes_ppu_log_append(s, reg, d);
+  if (reg >= 0x210Du && reg <= 0x2114u) snes_ppu_scroll_write(s, reg, d);
+  else if (reg == 0x2101u) s->snes_ppu_obsel = d;
+  else if (reg == 0x2102u) s->snes_ppu_oam_addr = (s->snes_ppu_oam_addr & 0x200u) | (d << 1);
+  else if (reg == 0x2103u) s->snes_ppu_oam_addr = (s->snes_ppu_oam_addr & 0x1FEu) | ((d & 1u) << 9);
+  else if (reg == 0x2104u) {
+    uint32_t a = s->snes_ppu_oam_addr & 0x3FFu;
+    if (a >= 0x200u) s->snes_oam[0x200u + (a & 0x1Fu)] = (uint8_t)d;
+    else if ((a & 1u) == 0u) s->snes_ppu_oam_latch = d;
+    else {
+      s->snes_oam[a - 1u] = (uint8_t)s->snes_ppu_oam_latch;
+      s->snes_oam[a] = (uint8_t)d;
+    }
+    s->snes_ppu_oam_addr = (a + 1u) & 0x3FFu;
+  } else if (reg == 0x2108u) s->snes_ppu_bg2sc = d;
+  else if (reg == 0x2109u) s->snes_ppu_bg3sc = d;
+  else if (reg == 0x210Cu) s->snes_ppu_bg34nba = d;
+  else if (reg == 0x2100u) s->snes_ppu_inidisp = d & 0x8Fu;
   else if (reg == 0x2105u) s->snes_ppu_bgmode = d;
   else if (reg == 0x2107u) s->snes_ppu_bg1sc = d;
   else if (reg == 0x210Bu) s->snes_ppu_bg12nba = d;
@@ -533,26 +602,172 @@ static uint32_t snes_ppu_bg1_color(const xkq_core_sys *s, uint32_t x, uint32_t y
   return (uint32_t)s->snes_cgram[color_index] | ((uint32_t)(s->snes_cgram[color_index + 1u] & 0x7Fu) << 8);
 }
 
-/* C3 snapshot cadence and floor-scaled 5-bit brightness are deterministic model rules, not hardware claims. */
-static void snes_render_frame(xkq_core_sys *s) {
-  uint32_t y;
-  uint32_t brightness = s->snes_ppu_inidisp & 0x0Fu;
-  for (y = 0u; y < XKQ_SNES_VISIBLE_HEIGHT; y++) {
-    uint32_t x;
-    for (x = 0u; x < XKQ_SNES_VISIBLE_WIDTH; x++) {
-      uint32_t color = 0u;
-      uint32_t offset = (y * XKQ_SNES_VISIBLE_WIDTH + x) * 2u;
-      if ((s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u) {
-        uint32_t raw = snes_ppu_bg1_color(s, x, y);
-        uint32_t red = ((raw & 31u) * brightness) / 15u;
-        uint32_t green = (((raw >> 5) & 31u) * brightness) / 15u;
-        uint32_t blue = (((raw >> 10) & 31u) * brightness) / 15u;
-        color = red | (green << 5) | (blue << 10);
-      }
-      s->snes_framebuffer[offset] = (uint8_t)(color & 0xFFu);
-      s->snes_framebuffer[offset + 1u] = (uint8_t)((color >> 8) & 0x7Fu);
+/* ---- plan 06-03: per-line renderer (D6-01, D6-03) ----
+ * Priority ranks of mode 1 (higher is nearer). Index: 0..3 OBJ priority 0..3, 4 BG1 low, 5 BG1 high,
+ * 6 BG2 low, 7 BG2 high, 8 BG3 low, 9 BG3 high; row selected by BGMODE bit 3. */
+static const uint8_t k_m1_rank[2][10] = {{2u, 4u, 7u, 10u, 6u, 9u, 5u, 8u, 1u, 3u},
+                                         {2u, 3u, 6u, 9u, 5u, 8u, 4u, 7u, 1u, 10u}};
+/* OBJ sizes by OBSEL bits 7:5: width and height of the small and the large size. */
+static const uint8_t k_obj_w[8][2] = {{8u, 16u}, {8u, 32u}, {8u, 64u}, {16u, 32u},
+                                      {16u, 64u}, {32u, 64u}, {16u, 32u}, {16u, 32u}};
+static const uint8_t k_obj_h[8][2] = {{8u, 16u}, {8u, 32u}, {8u, 64u}, {16u, 32u},
+                                      {16u, 64u}, {32u, 64u}, {32u, 64u}, {32u, 32u}};
+#define SNES_OBJ_LINE_LIMIT 32u
+
+static uint32_t snes_cgram_color(const xkq_core_sys *s, uint32_t index) {
+  uint32_t o = (index & 0xFFu) * 2u;
+  return (uint32_t)s->snes_cgram[o] | ((uint32_t)(s->snes_cgram[o + 1u] & 0x7Fu) << 8);
+}
+
+/* One mode-1 BG pixel: CGRAM index (0 = transparent) in bits 7:0, the tile priority bit in bit 8.
+ * 8x8 tiles; BG1/BG2 4bpp, BG3 2bpp; screen sizes 32x32, 64x32, 32x64 and 64x64. */
+static uint32_t snes_m1_bg_pixel(const xkq_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
+  uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : (bg == 1u ? s->snes_ppu_bg2sc : s->snes_ppu_bg3sc);
+  uint32_t nba = bg == 0u ? s->snes_ppu_bg12nba : (bg == 1u ? (s->snes_ppu_bg12nba >> 4) : s->snes_ppu_bg34nba);
+  uint32_t hs = (sc & 1u) != 0u ? 2u : 1u;
+  uint32_t vs = (sc & 2u) != 0u ? 2u : 1u;
+  uint32_t xx = (x + s->snes_ppu_hofs[bg]) & (hs * 256u - 1u);
+  uint32_t yy = (y + s->snes_ppu_vofs[bg]) & (vs * 256u - 1u);
+  uint32_t screen = ((xx >> 8) & 1u) + (((yy >> 8) & 1u) != 0u ? hs : 0u);
+  uint32_t map_word = ((sc & 0xFCu) << 8) + screen * 0x400u + ((yy >> 3) & 31u) * 32u + ((xx >> 3) & 31u);
+  uint32_t map_byte = (map_word << 1) & (XKQ_SNES_PPU_VRAM_BYTES - 1u);
+  uint32_t entry = (uint32_t)s->snes_vram[map_byte] |
+                   ((uint32_t)s->snes_vram[(map_byte + 1u) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] << 8);
+  uint32_t row = yy & 7u;
+  uint32_t col = xx & 7u;
+  uint32_t palette = (entry >> 10) & 7u;
+  uint32_t addr;
+  uint32_t bit;
+  uint32_t pixel;
+  if ((entry & 0x8000u) != 0u) row = 7u - row;
+  if ((entry & 0x4000u) != 0u) col = 7u - col;
+  addr = ((nba & 0x0Fu) << 13) + (entry & 0x03FFu) * (bg == 2u ? 16u : 32u) + row * 2u;
+  bit = 7u - col;
+  pixel = ((s->snes_vram[addr & 0xFFFFu] >> bit) & 1u) |
+          (((s->snes_vram[(addr + 1u) & 0xFFFFu] >> bit) & 1u) << 1);
+  if (bg != 2u)
+    pixel |= (((s->snes_vram[(addr + 16u) & 0xFFFFu] >> bit) & 1u) << 2) |
+             (((s->snes_vram[(addr + 17u) & 0xFFFFu] >> bit) & 1u) << 3);
+  if (pixel == 0u) return 0u;
+  return (bg == 2u ? palette * 4u + pixel : palette * 16u + pixel) | (((entry >> 13) & 1u) << 8);
+}
+
+/* Fill the per-line OBJ scratch for line y: the first 32 sprites in OAM order that cover the line (the range-over
+ * limit is a model rule; the tile limit and OAM priority rotation are not modelled). A lower OAM index wins. */
+static void snes_obj_line(xkq_core_sys *s, uint32_t y) {
+  uint32_t x;
+  uint32_t i;
+  uint32_t count = 0u;
+  uint32_t sel = (s->snes_ppu_obsel >> 5) & 7u;
+  for (x = 0u; x < 256u; x++) {
+    s->snes_line_obj_color[x] = 0u;
+    s->snes_line_obj_prio[x] = 0u;
+  }
+  if ((s->snes_ppu_tm & 0x10u) == 0u) return;
+  for (i = 0u; i < 128u; i++) {
+    uint32_t hb = (s->snes_oam[512u + (i >> 2)] >> ((i & 3u) * 2u)) & 3u;
+    uint32_t large = hb >> 1;
+    uint32_t w = k_obj_w[sel][large];
+    uint32_t h = k_obj_h[sel][large];
+    uint32_t dy = (y - (((uint32_t)s->snes_oam[i * 4u + 1u] + 1u) & 0xFFu)) & 0xFFu;
+    uint32_t attr = s->snes_oam[i * 4u + 3u];
+    uint32_t tile = s->snes_oam[i * 4u + 2u];
+    uint32_t sx = (uint32_t)s->snes_oam[i * 4u] | ((hb & 1u) << 8);
+    uint32_t pal = (attr >> 1) & 7u;
+    uint32_t pri = (attr >> 4) & 3u;
+    uint32_t base;
+    uint32_t row_in;
+    uint32_t col;
+    if (dy >= h) continue;
+    count += 1u;
+    if (count > SNES_OBJ_LINE_LIMIT) break;
+    base = ((s->snes_ppu_obsel & 7u) << 14) +
+           ((attr & 1u) != 0u ? ((((s->snes_ppu_obsel >> 3) & 3u) + 1u) << 13) : 0u);
+    row_in = (attr & 0x80u) != 0u ? h - 1u - dy : dy;
+    for (col = 0u; col < w; col++) {
+      uint32_t cx = (attr & 0x40u) != 0u ? w - 1u - col : col;
+      uint32_t px = (sx + col) & 0x1FFu;
+      uint32_t n = ((tile + (row_in >> 3) * 16u) & 0xF0u) | ((tile + (cx >> 3)) & 0x0Fu);
+      uint32_t addr = base + n * 32u + (row_in & 7u) * 2u;
+      uint32_t bit = 7u - (cx & 7u);
+      uint32_t pixel;
+      if (px >= 256u || s->snes_line_obj_color[px] != 0u) continue;
+      pixel = ((s->snes_vram[addr & 0xFFFFu] >> bit) & 1u) |
+              (((s->snes_vram[(addr + 1u) & 0xFFFFu] >> bit) & 1u) << 1) |
+              (((s->snes_vram[(addr + 16u) & 0xFFFFu] >> bit) & 1u) << 2) |
+              (((s->snes_vram[(addr + 17u) & 0xFFFFu] >> bit) & 1u) << 3);
+      if (pixel == 0u) continue;
+      s->snes_line_obj_color[px] = (uint8_t)(128u + pal * 16u + pixel);
+      s->snes_line_obj_prio[px] = (uint8_t)pri;
     }
   }
+}
+
+static uint32_t snes_m1_color(const xkq_core_sys *s, uint32_t x, uint32_t y) {
+  uint32_t prio3 = (s->snes_ppu_bgmode >> 3) & 1u;
+  uint32_t best_rank = 0u;
+  uint32_t best_index = 0u;
+  uint32_t bg;
+  uint32_t rank;
+  /* Tile-size bits are outside the model: the BG layers are then not drawn (OBJ still is). */
+  if ((s->snes_ppu_bgmode & 0xF0u) == 0u) {
+    for (bg = 0u; bg < 3u; bg++) {
+      uint32_t p;
+      if ((s->snes_ppu_tm & (1u << bg)) == 0u) continue;
+      p = snes_m1_bg_pixel(s, bg, x, y);
+      if (p == 0u) continue;
+      rank = k_m1_rank[prio3][4u + bg * 2u + (p >> 8)];
+      if (rank > best_rank) {
+        best_rank = rank;
+        best_index = p & 0xFFu;
+      }
+    }
+  }
+  if ((s->snes_ppu_tm & 0x10u) != 0u && s->snes_line_obj_color[x] != 0u) {
+    rank = k_m1_rank[prio3][s->snes_line_obj_prio[x] & 3u];
+    if (rank > best_rank) {
+      best_rank = rank;
+      best_index = s->snes_line_obj_color[x];
+    }
+  }
+  return snes_cgram_color(s, best_index);
+}
+
+/* D6-01: render visible line y from the registers, VRAM, CGRAM and OAM as they stand at its line boundary.
+ * C3 floor-scaled 5-bit brightness is a deterministic model rule, not a hardware claim. */
+static void snes_render_line(xkq_core_sys *s, uint32_t y) {
+  uint32_t x;
+  uint32_t brightness = s->snes_ppu_inidisp & 0x0Fu;
+  uint32_t mode = s->snes_ppu_bgmode & 7u;
+  if (y >= XKQ_SNES_VISIBLE_HEIGHT) return;
+  if (mode == 1u) snes_obj_line(s, y);
+  for (x = 0u; x < XKQ_SNES_VISIBLE_WIDTH; x++) {
+    uint32_t color = 0u;
+    uint32_t offset = (y * XKQ_SNES_VISIBLE_WIDTH + x) * 2u;
+    if ((s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u) {
+      uint32_t raw = mode == 1u ? snes_m1_color(s, x, y) : snes_ppu_bg1_color(s, x, y);
+      uint32_t red = ((raw & 31u) * brightness) / 15u;
+      uint32_t green = (((raw >> 5) & 31u) * brightness) / 15u;
+      uint32_t blue = (((raw >> 10) & 31u) * brightness) / 15u;
+      color = red | (green << 5) | (blue << 10);
+    }
+    s->snes_work_frame[offset] = (uint8_t)(color & 0xFFu);
+    s->snes_work_frame[offset + 1u] = (uint8_t)((color >> 8) & 0x7Fu);
+  }
+}
+
+/* At the frame boundary the lines rendered during the frame become the completed frame. The lines of the very
+ * first frame that began before power-on (up to and including the power-on beam line) were never rendered at
+ * their boundary; they are rendered here from the registers as they stand, as the pre-per-line model did. */
+static void snes_publish_frame(xkq_core_sys *s) {
+  uint32_t i;
+  if (s->snes_frame_id == 1u) {
+    uint32_t first = (uint32_t)(s->phase0 / XKQ_SNES_LINE_CLOCKS) + 1u;
+    uint32_t y;
+    if (first > XKQ_SNES_VISIBLE_HEIGHT) first = XKQ_SNES_VISIBLE_HEIGHT;
+    for (y = 0u; y < first; y++) snes_render_line(s, y);
+  }
+  for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) s->snes_framebuffer[i] = s->snes_work_frame[i];
 }
 
 static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start, uint32_t cost) {
@@ -576,6 +791,7 @@ static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start, u
       else if (reg == 0x213Au && (s->snes_ppu_vmain & 0x80u) != 0u) s->snes_ppu_read_pending = 2u;
     }
     if (reg == 0x213Bu) s->snes_ppu_read_pending = s->snes_ppu_cgram_read_high == 0u ? 3u : 4u;
+    else if (reg == 0x2138u) s->snes_ppu_read_pending = 5u;
   }
 }
 
@@ -593,6 +809,7 @@ static void snes_after_access(xkq_core_sys *s) {
     s->snes_pad_read_pending = 0u;
   }
   if (s->snes_ppu_read_pending == 1u || s->snes_ppu_read_pending == 2u) snes_ppu_increment_vram(s);
+  else if (s->snes_ppu_read_pending == 5u) s->snes_ppu_oam_addr = (s->snes_ppu_oam_addr + 1u) & 0x3FFu;
   else if (s->snes_ppu_read_pending == 3u) s->snes_ppu_cgram_read_high = 1u;
   else if (s->snes_ppu_read_pending == 4u) {
     s->snes_ppu_cgram_read_high = 0u;
@@ -795,8 +1012,9 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
         s->snes_frame_clock = event_clock;
         s->snes_field = 0u;
         s->snes_pending_frame = 1u;
-        snes_render_frame(s);
+        snes_publish_frame(s);
       }
+      if (next_line < XKQ_SNES_VISIBLE_HEIGHT) snes_render_line(s, next_line);
     }
   }
   {
@@ -829,6 +1047,10 @@ static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_
       return (uint32_t)s->snes_vram[(s->snes_ppu_vram_addr << 1) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
     if (reg == 0x213Au && snes_ppu_vram_supported(s) != 0u)
       return (uint32_t)s->snes_vram[((s->snes_ppu_vram_addr << 1) + 1u) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
+    if (reg == 0x2138u) {
+      uint32_t oa = s->snes_ppu_oam_addr & 0x3FFu;
+      return (uint32_t)s->snes_oam[oa >= 0x200u ? 0x200u + (oa & 0x1Fu) : oa] | 0xFF00u;
+    }
     if (reg == 0x213Bu) {
       uint32_t byte_addr = (s->snes_ppu_cgram_addr & 0xFFu) * 2u + (s->snes_ppu_cgram_read_high != 0u ? 1u : 0u);
       if (s->snes_ppu_cgram_read_high != 0u) return (uint32_t)(s->snes_cgram[byte_addr] & 0x7Fu) | 0x7F00u;
@@ -945,6 +1167,26 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put32(dst, at, s->snes_wrdiv);
   at = sched_put32(dst, at, s->snes_rddiv);
   at = sched_put32(dst, at, s->snes_rdmpy);
+  at = sched_put32(dst, at, s->snes_ppu_obsel);
+  at = sched_put32(dst, at, s->snes_ppu_oam_addr);
+  at = sched_put32(dst, at, s->snes_ppu_oam_latch);
+  at = sched_put32(dst, at, s->snes_ppu_bg2sc);
+  at = sched_put32(dst, at, s->snes_ppu_bg3sc);
+  at = sched_put32(dst, at, s->snes_ppu_bg34nba);
+  at = sched_put32(dst, at, s->snes_ppu_ofs_latch);
+  at = sched_put32(dst, at, s->snes_ppu_hofs_latch);
+  for (i = 0u; i < 4u; i++) at = sched_put32(dst, at, s->snes_ppu_hofs[i]);
+  for (i = 0u; i < 4u; i++) at = sched_put32(dst, at, s->snes_ppu_vofs[i]);
+  at = sched_put32(dst, at, s->snes_ppu_log_count);
+  for (i = 0u; i < XKQ_SNES_PPU_LOG_ENTRIES; i++) {
+    at = sched_put32(dst, at, s->snes_ppu_log[i][0]);
+    at = sched_put32(dst, at, s->snes_ppu_log[i][1]);
+  }
+  for (i = 0u; i < 3u; i++) at = sched_put32(dst, at, s->snes_ppu2_reserved[i]);
+  for (i = 0u; i < XKQ_SNES_OAM_BYTES; i++) dst[at + i] = s->snes_oam[i];
+  at += XKQ_SNES_OAM_BYTES;
+  for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) dst[at + i] = s->snes_work_frame[i];
+  at += XKQ_SNES_FRAME_BYTES;
   return at;
 }
 

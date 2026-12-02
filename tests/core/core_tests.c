@@ -3035,8 +3035,8 @@ static void case_s0_seed_regions(void) {
   uint32_t seed_index;
   CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && actual != NULL && clean_state != NULL && expected != NULL);
   CHECK(XKQ_SYS_STATE_BYTES == 131296u);
-  CHECK(XKQ_SNES_STATE_EXTENSION_BYTES == 181668u);
-  CHECK(XKQ_SNES_STATE_BYTES == 312964u);
+  CHECK(XKQ_SNES_STATE_EXTENSION_BYTES == 181668u + XKQ_SNES_PPU2_STATE_BYTES);
+  CHECK(XKQ_SNES_STATE_BYTES == 312964u + XKQ_SNES_PPU2_STATE_BYTES);
 
   for (seed_index = 0u; seed_index < POWER_SEEDS; seed_index++) {
     const uint64_t seed = g_power_seeds[seed_index];
@@ -3686,7 +3686,10 @@ static void case_s0_ppu_bounds(void) {
     case_failf("forced-blank frame expected id=2 time=%llu fault=0, got id=%llu time=%llu fault=%u",
                (unsigned long long)field, (unsigned long long)s->snes_frame_id,
                (unsigned long long)s->snes_frame_time, (unsigned)s->fault);
-  CHECK(s->snes_framebuffer[0] == 0u && s->snes_framebuffer[1] == 0u);
+  /* D6-01 (plan 06-03): line 0 was rendered at its boundary, before the forced-blank write (effect at line 0,
+   * h=6) could apply; the write takes effect from line 1, so every other line is black. */
+  CHECK(s->snes_framebuffer[0] == 0x1Fu && s->snes_framebuffer[1] == 0u);
+  CHECK(s->snes_framebuffer[2u * XKQ_SNES_VISIBLE_WIDTH] == 0u && s->snes_framebuffer[2u * XKQ_SNES_VISIBLE_WIDTH + 1u] == 0u);
   CHECK(s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 2u] == 0u);
   CHECK(s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 1u] == 0u);
   serialized = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
@@ -3813,7 +3816,10 @@ static void case_s0_ppu_timing(void) {
     case_failf("write tied to C3 expected prior red frame 001f, got %02x%02x",
                (unsigned)e->snes_framebuffer[1], (unsigned)e->snes_framebuffer[0]);
   CHECK(xkq_core_sys_run(e, boundary + field) == XKQ_RUN_TARGET);
-  CHECK(e->snes_framebuffer[0] == 0u && e->snes_framebuffer[1] == 0u);
+  /* D6-01: line 0 of that field was rendered at the boundary tie, before the write applied; from line 1 on the
+   * field is blanked. */
+  CHECK(e->snes_framebuffer[0] == 0x1Fu && e->snes_framebuffer[1] == 0u);
+  CHECK(e->snes_framebuffer[2u * XKQ_SNES_VISIBLE_WIDTH] == 0u && e->snes_framebuffer[2u * XKQ_SNES_VISIBLE_WIDTH + 1u] == 0u);
 
   /* A write one tick after C3 also leaves that completed frame intact. */
   s0_ppu_write_at_effect(a, boundary + 1u, 0x002100u, 0x80u);
@@ -4720,6 +4726,7 @@ static void case_s0_timeline_overflow(void) {
 }
 
 #include "ppu_cases.h"
+#include "ppu_cases_obj.h"
 
 typedef struct case_entry {
   const char *name;
@@ -4868,6 +4875,15 @@ static const case_entry g_cases[] = {
     {"s0.ppu-timing", case_s0_ppu_timing},
     {"ppu.muldiv-guest", case_ppu_muldiv_guest},
     {"ppu.muldiv-bus", case_ppu_muldiv_bus},
+    {"ppu.mode1-bg", case_ppu_mode1_bg},
+    {"ppu.scroll", case_ppu_scroll},
+    {"ppu.obj", case_ppu_obj},
+    {"ppu.obj-select", case_ppu_obj_select},
+    {"ppu.obj-priority", case_ppu_obj_priority},
+    {"ppu.obj-limit", case_ppu_obj_limit},
+    {"ppu.oam-port", case_ppu_oam_port},
+    {"ppu.write-log", case_ppu_write_log},
+    {"ppu.irq-raster", case_ppu_irq_raster},
 };
 
 static int run_case(const char *name) {
