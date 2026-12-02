@@ -842,5 +842,22 @@ count is unchanged; none needs the network.
 `/bin/bash scripts/cc65-toolchain.sh --install` (the only networked step, never run by a check). When the prefix is absent it exits 2
 with the install command: it never passes and never skips quietly. A Homebrew or `PATH` `ca65` is never used; a `CA65`/`LD65`
 override or a binary that no longer hashes to the install-time identity record fails with `cc65.binary-mismatch`. It does not run the
-emulator: the scenario's semantic assertions need PPU work and an expectation engine that can read WRAM (HANDOFF-scenario.md in
-`.planning/phases/06-first-playable-scenario/`).
+emulator; `scenario-replay` below does.
+
+### Scenario replay row (06-06, PPU-02)
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| scenario-replay | owner-local | L4 | 300 | `scenario.replay-control-detected` | the original "Frog Hop" scenario stops replaying through the integrated core with its model-derived WRAM state block (`guest.wram.ADDR.WIDTH`) and hand-derived pixel colours (`fixtures/scenario/expected-pixels.expect`), or the oracle stops failing on a wrong WRAM value, wrong pixel, dropped input event, malformed `guest.wram` field, missing semantic guest assertion or changed ROM byte |
+
+Owner-local because the ROM is generated-build-only (it needs the git-ignored pinned cc65 prefix; no ROM is committed), so no
+required-lane row can replay it. Expectation grammar added by 06-06 (`consumer/expect.h`): `guest.wram.ADDR.WIDTH` (S0 only, WRAM
+offset in lowercase hex below 0x20000, width 1 to 4 bytes, little-endian, read through `xkq_read_wram` after the final advance); a
+`guest.wram` assertion now counts as the semantic guest assertion an S0 run requires (the `expect.guest-verdict` refusal stays for
+an S0 expectation with neither a verdict nor a WRAM assertion); `video.fN.px(X,Y)` accepts N below 1024 (only `video.fN.w/h` stay
+bounded to 64 frames). `REC_MAX_END` is now 100,000,000 units (about 280 NTSC frames of master clocks): `end=100000001` is refused
+`recording.limit` in the required consumer tests (`bad-recordings.sh`), and `end=100000000` is accepted and run by `scenario-replay`.
+The L4 claim record lives in `claims/owner-local/scenario-frog-hop-001.claim`, outside `claims/*.claim`, because a current claim
+needs its evidence's PASS record in the same run and an owner-local check never runs in the required lane. Validate it structurally
+with `checks/claim-check.sh --claims-dir claims/owner-local --results RESULTS` against an owner-local lane results file; until such a
+run passes `scenario-replay` the claim is not citable and prints `claim.evidence-not-passed`.

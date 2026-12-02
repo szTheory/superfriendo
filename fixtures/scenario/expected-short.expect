@@ -4,3 +4,17 @@ assert report-version guest.report.version == 1
 assert nmi-count guest.report.nmi_count == 2
 assert input-events progress.events_applied == 1
 assert requested-progress progress.ticks >= 990000
+# Semantic guest assertions (guest.wram.ADDR.WIDTH, WRAM offset in hex, 2-byte little-endian words):
+assert wram-magic guest.wram.1f40.2 == 17992
+assert wram-frame guest.wram.1f42.2 == 2
+assert wram-px guest.wram.1f44.2 == 26
+assert wram-yfix guest.wram.1f46.2 == 45056
+assert wram-vy guest.wram.1f48.2 == 0
+assert wram-score guest.wram.1f4a.2 == 0
+assert wram-pad guest.wram.1f4c.2 == 256
+assert wram-onground guest.wram.1f4e.2 == 1
+assert wram-coins guest.wram.1f50.2 == 0
+assert wram-face guest.wram.1f52.2 == 0
+assert wram-scx guest.wram.1f54.2 == 0
+assert wram-column guest.wram.1f56.2 == 4
+assert wram-speed guest.wram.1f58.2 == 2
