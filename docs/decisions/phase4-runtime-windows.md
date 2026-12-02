@@ -1,6 +1,6 @@
 # Phase 4 runtime windows
 
-**Status:** approved local windows consumed; hosted window 1 (approved 2026-12-01) consumed by run 46765782584, which failed at the LLVM install step before the lane ran (one earlier dispatch was rejected at parse time and created no run); hosted window 2 (approved 2026-12-01) consumed by run 46772683523, which failed at the installed-size check of the LLVM step before the lane ran; hosted window 3 (size fix, approved 2026-12-02) consumed by run 46786464626, whose required lane passed (42/42, 73 s) and whose evidence collection failed; no hosted window is currently granted; hosted window 4 (evidence-collector fixes) is PREPARED, NOT APPROVED, and nothing is granted
+**Status:** approved local windows consumed; hosted window 1 (approved 2026-12-01) consumed by run 46765782584, which failed at the LLVM install step before the lane ran (one earlier dispatch was rejected at parse time and created no run); hosted window 2 (approved 2026-12-01) consumed by run 46772683523, which failed at the installed-size check of the LLVM step before the lane ran; hosted window 3 (size fix, approved 2026-12-02) consumed by run 46786464626, whose required lane passed (42/42, 73 s) and whose evidence collection failed; hosted window 4 (evidence-collector fixes) is APPROVED (owner "yes", 2026-12-02) for exactly one evidence run
 **Decision owner:** project owner  
 **Authority boundary:** local required-lane, emulated-throughput and hosted CI runs are independent windows.
 
@@ -244,26 +244,23 @@ prior_window_results=1:run-46765782584:failed-install;2:run-46772683523:failed-s
 
 Window 3 is consumed and is not rerun. FND-05 and FND-06 stay Pending.
 
-## Hosted window record 4 (2026-12-02, collector fix) - PREPARED, NOT APPROVED
+## Hosted window record 4 (2026-12-02, collector fix) - APPROVED (single evidence run)
 
-The owner has not approved this window. It is recorded so the replacement candidate
-is bound and machine-visible, nothing more. No push, no Actions enable and no
-dispatch may happen until the owner replies and the approval child commit exists.
-When approved it covers exactly one hosted run with no rerun. The earlier approval
+The owner replied "yes" (2026-12-02) to the agent's proposal of one hosted evidence run on candidate H b794c25cc106c4f5ac007f1b2d51923d194482e5 (tree 80b5925ff8436ca9791548a93ce04c58599fe559b0b02eb998e2d486b4e51ac6, workflow sha256 9a4f1e16a079f7a3f1b6ecfc5c49bffd155c866cf2284ec2536d778829ab718a). It covers exactly one hosted run with no rerun. The earlier approval
 and install-fix fields belong to earlier windows and are history.
 
 ```text
 format=phase4-hosted-window-v1
 window_sequence=4
-decision=prepared-not-approved
+decision=approved
 hosted_runs=1
 hosted_consumed=no
-owner_reply=pending-owner-decision
-owner_reply_attribution=none
-decision_date=pending
+owner_reply=yes
+owner_reply_attribution=owner
+decision_date=2026-12-02
 trigger=workflow_dispatch-once
 rerun=forbidden
 actions_after_run=disabled-immediately
-install_fix_owner_reply=pending-owner-decision
+install_fix_owner_reply=yes
 prior_window_results=1:run-46765782584:failed-install;2:run-46772683523:failed-size-check;3:run-46786464626:lane-pass-collector-failed-evidence-incomplete
 ```

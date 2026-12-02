@@ -470,7 +470,7 @@ a run by `git rev-parse HEAD` at evidence time and by an ignored
   locally qualified tree. No claim may say a hosted run tested the locally
   qualified tree.
 
-## Amendment 2026-12-02 (fourth): evidence-collector fixes and replacement evidence candidate (PREPARED, NOT APPROVED)
+## Amendment 2026-12-02 (fourth): evidence-collector fixes and replacement evidence candidate (APPROVED 2026-12-02)
 
 **Why.** Hosted run 46786464626 (window 3, candidate `fe75ff4a1ff2bcfbe3179f3c0e027de49a777018`)
 passed the required lane: `CHECK RESULT: PASS (42/42 required, 42 controls,
@@ -518,12 +518,11 @@ requirement closes.
 (an estimate, not a bill). The total hosted spend cap is $5; the evidence run ceiling
 is about $1.55.
 
-**AUTHORITY: window 4 is NOT APPROVED.** The owner has not replied about window 4. The
-grant for window 3 is exhausted. An executor MUST NOT enable Actions, push, dispatch
-or rerun anything on this candidate until the owner approves. Closing FND-05 and
-FND-06 on the current artifact is a separate owner disposition and is not recorded.
+**AUTHORITY: window 4 is APPROVED (recorded 2026-12-02).** The owner replied "yes" to the proposal of one hosted evidence run on candidate H b794c25cc106 (tree 80b5925f..., workflow sha 9a4f1e16...). The grant is exactly one dispatch; no rerun is approved and a failed or inconclusive run needs a new owner decision. Closing FND-05/FND-06 requires the hosted artifact's `--evidence-check` to pass.
 
-**Approval protocol (not executed).** After an owner reply, ONE docs-only child commit
+> Owner decision for window 4 (2026-12-02): "yes" (reply to the proposal of one hosted evidence run on H b794c25cc106 with the fixed collector; spend cap $5 total).
+
+**Approval protocol (executed as A2).** After an owner reply, ONE docs-only child commit
 A2 of the candidate H changes only the window-4 `decision` and owner-reply fields in
 `docs/decisions/phase4-runtime-windows.md` and this section's blockquote, and the
 orchestrator writes a fresh ignored approval record for A2. Until then
