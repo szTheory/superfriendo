@@ -182,6 +182,21 @@
 #   sys-win-empty-swapped: only empty has left > right.
 #   sys-win-tmw-as-tsw: the main screen gates with TSW; every case masks with TMW = 1 and TSW = 0, so all eight window cases fail
 #     (tm-tsw through its TSW-only control). Plan 09-03 adds ppu.m7-layer-gates to this row by hand.
+# Phase 9 plan 09-02 (PPU-04, colour-math mutants): ten sys-math-* rows mutate the colour-math helpers of c/core/sys.c. Each declared set
+#   was derived by hand from the case operands before the sweep:
+#   sys-math-sub-wrap (negative difference wraps instead of 0): only ppu.math-clamp has a negative difference ((11,21,6) subtracted).
+#   sys-math-add-clamp-32 (add clamp above 32): only ppu.math-clamp has a sum of exactly 32 (red 10 + 22).
+#   sys-math-half-dropped (half shift is a no-op): ppu.math-half, ppu.math-half-fixed (a and c), ppu.math-window-subscreen (x = 5) and
+#     ppu.math-clip-black (its CGWSEL 0 control halves). ppu.math-clamp is NOT in the set: its half probe is 62 halved then clamped = 31
+#     and 62 clamped = 31, the same pixel, so it pins the half-before-clamp order only and no mutant covers that order.
+#   sys-math-half-transparent (half also on a transparent operand): ppu.math-half-fixed (b) and ppu.math-window-subscreen (x = 15).
+#   sys-math-half-under-clip (half also under clip): only ppu.math-clip-black (CGWSEL 0xC0 with CGADSUB 0x41).
+#   sys-math-objpal-low and sys-math-objpal-high (OBJ palette threshold 176 and 208): only ppu.math-obj-palette (indexes 191 and 193).
+#   sys-math-obj-gate-ts (OBJ line gate loses TS): only ppu.math-obj-subscreen (the only case with OBJ on TS but not TM).
+#   sys-math-region-swap (regions 1 and 2 swapped): only ppu.math-color-window (the only case with CGWSEL fields 1 or 2).
+#   sys-math-half-fixed-skipped (pins MR-C1: half also needs CGWSEL bit 1, the 09-CONTEXT reading): ppu.math-half (both sub-cases),
+#     ppu.math-half-fixed (a) and ppu.math-clip-black (its CGWSEL 0 control). Not ppu.math-clamp (31 either way) and not the subscreen
+#     cases (CGWSEL bit 1 is set there; the transparent and window cases never halve).
 id	file	old	new	expect
 bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,s0.frame-guest-modes,s0.status-peek,s0.view-state,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect,bus.stall-width,sched.stall-a,sched.stall-b,sched.inject-mid-instruction,sched.hold-during-wai
@@ -232,3 +247,13 @@ sys-win-or-as-and	c/core/sys.c	if (logic == 0u) return a | b;	if (logic == 0u) r
 sys-win-xnor-as-xor	c/core/sys.c	return (a ^ b) ^ 1u;	return a ^ b;	core=ppu.window-logic
 sys-win-empty-swapped	c/core/sys.c	uint32_t hi = s->snes_ppu_wh[k * 2u + 1u];	uint32_t hi = s->snes_ppu_wh[k * 2u + 1u]; if (lo > hi) { uint32_t w = lo; lo = hi; hi = w; }	core=ppu.window-empty
 sys-win-tmw-as-tsw	c/core/sys.c	uint32_t gate = screen == 0u ? s->snes_ppu_tmw : s->snes_ppu_tsw;	uint32_t gate = s->snes_ppu_tsw;	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-noenable,ppu.window-logic,ppu.window-layers,ppu.window-edges,ppu.window-tm-tsw
+sys-math-sub-wrap	c/core/sys.c	if (v < 0) v = 0;	if (v < 0) v = v & 31;	core=ppu.math-clamp
+sys-math-add-clamp-32	c/core/sys.c	if (v > 31) v = 31;	if (v > 32) v = 31;	core=ppu.math-clamp
+sys-math-half-dropped	c/core/sys.c	if (half != 0u) v = v >> 1;	if (half != 0u) v = v >> 0;	core=ppu.math-half,ppu.math-half-fixed,ppu.math-window-subscreen,ppu.math-clip-black
+sys-math-half-transparent	c/core/sys.c	if (transparent != 0u) half = 0u;	if (transparent != 0u) half = half;	core=ppu.math-half-fixed,ppu.math-window-subscreen
+sys-math-half-under-clip	c/core/sys.c	if (clip != 0u) half = 0u;	if (clip != 0u) half = half;	core=ppu.math-clip-black
+sys-math-objpal-low	c/core/sys.c	idx >= 192u	idx >= 176u	core=ppu.math-obj-palette
+sys-math-objpal-high	c/core/sys.c	idx >= 192u	idx >= 208u	core=ppu.math-obj-palette
+sys-math-obj-gate-ts	c/core/sys.c	(s->snes_ppu_tm | s->snes_ppu_ts)	(s->snes_ppu_tm)	core=ppu.math-obj-subscreen
+sys-math-region-swap	c/core/sys.c	field == 1u ? inside ^ 1u : (field == 2u ? inside :	field == 2u ? inside ^ 1u : (field == 1u ? inside :	core=ppu.math-color-window
+sys-math-half-fixed-skipped	c/core/sys.c	half = (adsub >> 6) & 1u;	half = ((adsub >> 6) & (cgwsel >> 1)) & 1u;	core=ppu.math-half,ppu.math-half-fixed,ppu.math-clip-black
