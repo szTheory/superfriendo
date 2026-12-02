@@ -215,14 +215,16 @@ Populated during roadmap creation (2026-11-09) and extended 2026-12-02 (HRD-01, 
 | HRD-03 | Phase 10 | Complete (local): `checks/claims-report.sh --check` (required row `claims-report`, control `claims.report-drift`) regenerates `docs/claims-report.md` (13 claim sections) from the claim files and fails on drift or an uncovered claim; enumerator limits declared in `docs/checks.md` |
 | HRD-04 | Phase 10 | Complete (local, model-level): 77 registered mutants plus the `none` control, including `sys-m7-floor-trunc`, each detected by exactly its declared cases (`checks/core-mutants.sh`, 55-61 s); DEV2-M6 ruling (cap 80, 77 used) in `docs/checks.md`; surviving rounding, `py > 1023`, centre-sign and BG3/TM/TSW gaps are declared `not_tested` lines |
 | HRD-05 | Phase 10 | Complete: fresh-context independent verification of Phases 8 and 9 (`10-INDEPENDENT-VERIFICATION.md`, passed with warnings, unedited) with every finding dispositioned in `10-VERIFIER-RESPONSE.md`; L4 means replay reproducibility only (`claims/RUNGS.md` line 30, PROJECT.md Key Decisions); required lane PASS 49/49 on 771c2c3 |
+| STA-01 | Phase 11 | Pending (narrowed, owner-approved 2026-12-02, `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md`): deterministic versioned S0 snapshot with a native round-trip proof; plan 11-01 delivers the format, the staged restore and the tracer round trip; rewind, UI and L0 deferred; the WASI half needs its own owner window |
+| DBG-01 | Phase 11 | Pending (narrowed, same approval): first-divergence trace and diff tool with a negative control; interactive debugger deferred |
 | PRF-10 | Phase 4 | Complete (installed throughput lane: three samples on 2026-11-12 and three on 2026-12-01 at 5278d4bd54dc, same workload, profile and output mode, outside the PR gate; required lane PASS 42/42 in 98.17 s loaded against the unchanged 240 s ceiling; idle 150 s not measured; evidence in 04-RUNTIME.md section "Consumed required-lane and throughput windows at 5278d4bd54dc" (2026-12-01); harness wall time and emulated throughput remain separate measurements) |
 | REL-01 | Phase 5 | Complete: owner approved one local lane window (2026-12-02, "yes"); `scripts/check.sh --lane required --require-clean` on clean tree d1c80b8 PASS 42/42 required, 42 controls in 74 s (evidence build/evidence/phase5-lane/lane.log, not a qualified runtime window); no open PRs; roadmap, lessons and state updated; no release targeted (docs/milestone-1-close.md) |
 | REL-02 | Phase 5 | Complete (docs/milestone-1-close.md; no tag or version) |
 | REL-03 | Phase 5 | Complete (gates named with owner and next action in docs/milestone-1-close.md; none resolved) |
 
 **Coverage:**
-- Requirements: 64 total (58 v1 plus HRD-01, PPU-04 and HRD-02..05, added under `docs/decisions/post-phase7-owner-batch-2026-12-02.md` and `docs/decisions/phase8-9-owner-batch-2026-12-02.md`)
-- Mapped to phases: 64
+- Requirements: 66 total (58 v1 plus HRD-01, PPU-04, HRD-02..05 and STA-01 and DBG-01 promoted for Phase 11, added under `docs/decisions/post-phase7-owner-batch-2026-12-02.md` and `docs/decisions/phase8-9-owner-batch-2026-12-02.md` and `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md`)
+- Mapped to phases: 66
 - Unmapped: 0 ✓
 
 ---
