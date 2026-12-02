@@ -27,3 +27,7 @@ Planning milestone 1 is a planning label. It is not a software version. No tag, 
 | Phase 5 local lane window | owner | One-line yes on the frozen candidate if a recorded Phase 5 lane pass is wanted. |
 
 Release: not targeted. License, visibility and trademark gates are open, so no exact tested artifact can be released.
+
+## Phase 5 lane result (2026-12-02)
+
+Owner approved one local lane window ("yes"). `/bin/bash scripts/check.sh --lane required --require-clean --out build/check-p5` on the clean tree at d1c80b8: `CHECK RESULT: PASS (42/42 required, 42 controls, lane=required)`, 74 s wall, run 20261202T024218Z-56070. Local evidence only (ignored `build/evidence/phase5-lane/lane.log`); not a qualified runtime window and not a hosted run. This closes REL-01. No tag, version or release is targeted.

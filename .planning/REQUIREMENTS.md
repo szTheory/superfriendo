@@ -104,7 +104,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 ### Performance and Milestone Hygiene
 
 - [x] **PRF-10**: A performance lane measures emulated throughput on identified equal workloads with output and profile held constant, and no optimization lands without a measured bottleneck
-- [ ] **REL-01**: At each milestone close, `main` is green, open PRs are triaged, the rolling roadmap and lessons are updated, and the exact tested artifact is targeted for release only when rights, qualification and authority are ready
+- [x] **REL-01**: At each milestone close, `main` is green, open PRs are triaged, the rolling roadmap and lessons are updated, and the exact tested artifact is targeted for release only when rights, qualification and authority are ready
 - [x] **REL-02**: Planning milestone numbers and software release versions are kept separate
 - [x] **REL-03**: Any gate that blocks a release is named with its owner and next action; no new risk is silently accepted and no existing stop is lifted without the owner
 
@@ -203,7 +203,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | APU-03 | Phase 7 | Pending (gate G3) |
 | APU-04 | Phase 7 | Pending |
 | PRF-10 | Phase 4 | Complete (installed throughput lane: three samples on 2026-11-12 and three on 2026-12-01 at 5278d4bd54dc, same workload, profile and output mode, outside the PR gate; required lane PASS 42/42 in 98.17 s loaded against the unchanged 240 s ceiling; idle 150 s not measured; evidence in 04-RUNTIME.md section "Consumed required-lane and throughput windows at 5278d4bd54dc" (2026-12-01); harness wall time and emulated throughput remain separate measurements) |
-| REL-01 | Phase 5 | Partial: Phase 5 required-lane window not run (pending owner yes); scope (docs/milestone-1-close.md: PRs none, roadmap and lessons updated; Phase 5 required-lane window not run, pending owner yes, last pass Phase 4) |
+| REL-01 | Phase 5 | Complete: owner approved one local lane window (2026-12-02, "yes"); `scripts/check.sh --lane required --require-clean` on clean tree d1c80b8 PASS 42/42 required, 42 controls in 74 s (evidence build/evidence/phase5-lane/lane.log, not a qualified runtime window); no open PRs; roadmap, lessons and state updated; no release targeted (docs/milestone-1-close.md) |
 | REL-02 | Phase 5 | Complete (docs/milestone-1-close.md; no tag or version) |
 | REL-03 | Phase 5 | Complete (gates named with owner and next action in docs/milestone-1-close.md; none resolved) |
 
