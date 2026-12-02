@@ -73,6 +73,69 @@ interpolation is an original B-spline, not the hardware gaussian table. A matchi
 proves artifact identity only; it does not prove content permission, hardware
 accuracy or game compatibility.
 
+## Snapshot capture and resume (S0 only, experimental)
+
+`--snapshot-at N --snapshot-out FILE` (repeatable pairs, at most four) writes the
+`xkq-save-v1` bytes to FILE and the completion record to `FILE.sidecar` after chunk
+`N` of the run has been fully processed. A chunk is one `xkq_advance` call of the
+runner's own grid (`consumer/replay_grid.h`: 1364 master clocks per call, 256 clocks of
+input lookahead, the next call starting from the ACTUAL `p.ticks` after an instruction
+overshoot). `N` counts chunks from 1; the word `end` means after the last chunk. Any other
+value that the run never reaches, or `0`, is `REFUSED: snapshot.at-range`; a non-S0
+recording is `REFUSED: snapshot.profile`. A snapshot is never taken at an arbitrary clock:
+the grid after an overshoot depends on history, so a resume at another clock would queue
+different input and change `snes_pending_frame`. Capturing reads the machine and does not
+change the stream (the digests of a run with and without the options are equal).
+
+`--resume FILE` continues a straight-through run from the chunk after the one captured. It
+needs `FILE.sidecar`, the same `--content` and `--recording`, and an `--output-dir` for the
+resumed streams. Every refusal below is exit 2 and happens BEFORE `xkq_restore`:
+
+| Refusal | Cause |
+|---------|-------|
+| `resume.sidecar` | sidecar missing, malformed, wrong format id, repeated or reordered key |
+| `resume.profile` | sidecar profile is not `s0-ntsc-lorom` |
+| `resume.content-sha256` | content bytes differ from the sidecar |
+| `resume.recording-sha256` | recording bytes differ from the sidecar (any byte, including the tail) |
+| `resume.snapshot-sha256` | snapshot file bytes differ from the sidecar |
+| `resume.size` | snapshot file is not `XKQ_S0_SNAPSHOT_BYTES` |
+
+The sidecar `xkq-snapshot-sidecar-v1` is the identity record; the CRC-32C inside the snapshot
+protects against accidental damage only and is trivially forged. After the three SHA-256
+checks the core still refuses wrong content (`snapshot.content`) and every malformed field
+(`snapshot.*`); a failed restore is printed as `REFUSED: <id>`. After the restore the
+runner cross-checks the stored values (`REFUSED: resume.accumulator NAME`).
+
+Sidecar lines, in this order and no others: format id, `snapshot_sha256`, `content_sha256`,
+`recording_sha256`, `profile`, `chunk_index`, `next_event`, `audio_boundary_clock`. No timestamp,
+path or process id is written; the file is staged and renamed after the snapshot file.
+
+### Run-loop accumulators (written before the code that uses them)
+
+Every local of `run` that survives from one chunk to the next, where it comes from after a
+restore at chunk `R`, and how it is cross-checked. `P` is the progress output of `xkq_restore`.
+
+| Accumulator | Source on resume | Cross-check |
+|-------------|------------------|-------------|
+| `p` (ticks, frames, events_applied, latch_xor, scratch_lo, scratch_hi, audio_samples_total, time_consumed) | DERIVED: `P`, the restored state | idempotence snapshot equals the original file byte for byte; tail progress rows equal the straight-through rows |
+| `prev_frames` | DERIVED: `P.frames` | the first chunk checks `p.frames - prev_frames <= 1` |
+| `video_frames` | DERIVED: `P.frames` (one video frame is read per completed frame) | equals the straight-through frame index of the next frame in `streams.tsv` |
+| `audio_samples` | DERIVED: `P.audio_samples_total` | the loop already requires `audio_samples == p.audio_samples_total` after every chunk |
+| `audio_bytes` | DERIVED: `4 * audio_samples` (S16LE stereo) | follows from the sample count |
+| `audio_chunks` and the progress row index | STORED: sidecar `chunk_index` (one audio chunk and one progress row per call) | must be at least 1; the first resumed row has index `chunk_index`, continuing the straight-through numbering |
+| `next_event` | STORED: sidecar `next_event` | `events_applied <= next_event <= events_applied + 16`, `next_event <= event_count`, and the last queued event has `at` at most `P.ticks + 1364 + 256` (else `resume.accumulator next_event`) |
+| `audio_boundary_clock` | STORED: sidecar `audio_boundary_clock` (sum of the `time_consumed` of the frames completed so far) | zero while `P.frames` is 0, never above `P.ticks` (else `resume.accumulator audio_boundary_clock`) |
+| `audio_boundary_samples` | DERIVED: the audio oracle at `audio_boundary_clock` | the loop recomputes the next boundary from it and compares the per-frame sample count |
+| `audio_observed_boundary_samples` | DERIVED: equal to `audio_boundary_samples` (the loop proves equality at every frame boundary before it assigns both) | same |
+| three digest contexts | NOT RESUMED: restart empty | a resumed run reports tail digests; its manifest says so with `replay_digest_scope=tail-after-resume` and the whole-run digests of two runs are never compared |
+| `ex` (expectation observations) | DERIVED: `expect_seed_resumed` seeds the frame, chunk and sample totals from `P` and the sidecar; nonzero and distinct-value observations start empty | assertions that name an earlier frame are not observable in a resumed run; the round-trip check uses assertions that do not |
+
+A resumed run records `resumed_from_snapshot_sha256`, `resume_chunk_index` and
+`replay_digest_scope=tail-after-resume` in its own `run.manifest` only; the manifest and
+directory inventory of a plain run are unchanged. Its `progress.tsv`, `video.raw`,
+`audio.s16le` and `streams.tsv` hold only the resumed chunks (progress and stream indices
+continue the straight-through numbering; byte offsets start at 0 in the new files).
+
 ## Ownership and failures
 
 The installed C header is the caller contract for machine ownership. Content passed to
