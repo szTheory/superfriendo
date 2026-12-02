@@ -203,6 +203,19 @@ state hash for a scheduled chunk end is a failure, not a skip. A resumed trace i
 Per-instruction views, mid-instruction PPU/APU state, L0 traces and a trace of a faulted machine are not
 provided.
 
+### Comparing two traces: `xkq-trace-diff`
+
+`xkq-trace-diff A.trace B.trace` reads two `xkq-trace-v0` files in lock step and prints the first place they differ.
+It is a build-tree tool of the consumer project (target `xkq-trace-diff`, next to `xkq-replay` in the consumer build
+directory); it is not installed and not part of the package. It compares text; it does not explain a difference.
+
+| Output (stdout) | Exit | Meaning |
+|-----------------|------|---------|
+| `SAME lines=N` | 0 | every step line is identical; N is the number of step lines |
+| `DIVERGE step=S clock=C field=F a=X b=Y` | 1 | the first differing step S (the ordinal of the line, from 0) and the first differing column F in column order; C is the `clock` column of trace A |
+
+A step is one `xkq_advance(1)` call, so S names a call, not an instruction.
+
 ## Ownership and failures
 
 The installed C header is the caller contract for machine ownership. Content passed to
