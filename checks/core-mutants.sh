@@ -78,7 +78,7 @@ preflight_mutants() {
     seen[$1]++ { bad = 1 }
     { rows++; if ($1 == "none") none++; else mutants++ }
     END {
-      if (header != 1 || rows != 15 || none != 1 || mutants != 14 || bad) exit 1
+      if (header != 1 || rows != 21 || none != 1 || mutants != 20 || bad) exit 1
       print rows
     }' "$TABLE") || {
       echo 'FAIL-REASON: mutants.preflight-table malformed, duplicate, or unexpected row count'
@@ -182,8 +182,8 @@ preflight_mutants() {
        "$ROOT"/c/core/*.h "$ROOT"/consumer/sha256.c "$ROOT"/consumer/sha256.h 2>/dev/null; then
     REUSE_TEST_OBJECTS=0
   fi
-  [ "$rows" = 15 ] || return 1
-  echo "core-mutants preflight: 14 mutants, 1 survival control; source edits and expected cases verified"
+  [ "$rows" = 21 ] || return 1
+  echo "core-mutants preflight: 20 mutants, 1 survival control; source edits and expected cases verified"
 }
 
 SHARED_OBJECTS=
