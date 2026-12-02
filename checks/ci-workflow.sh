@@ -190,7 +190,7 @@ ghcr.io/token
 blobs/sha256:
 unset pull_header
 brew install --force-bottle
-du -skL /opt/homebrew/Cellar
+du -sk /opt/homebrew/Cellar
 EOF
   return 0
 }
@@ -263,7 +263,16 @@ workflow_check() {
   expect_contains '"$formula_ref"' "$file" 2 || return 1
   expect_contains 'pull_header' "$file" 4 || return 1
   expect_contains 'LLVM-STEP:' "$file" 3 || return 1
-  expect_contains 'du -skL /opt/homebrew/Cellar/llvm@21 |' "$file" 1 || return 1
+  expect_contains 'du -sk /opt/homebrew/Cellar/llvm@21 |' "$file" 1 || return 1
+  # Installed disk usage is measured WITHOUT following symlinks (the dereferencing form
+  # counted 5,221,488 KB against a real 1,598,436 KB in hosted run 46772683523).
+  expect_exact '          installed_kb=$(/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 | /usr/bin/awk '"'"'{ print $1 }'"'"')' "$file" 1 || return 1
+  expect_exact '          case "$installed_kb" in '"''"'|*[!0-9]*) echo "ENV: cannot measure the pinned LLVM installation size" >&2; exit 2 ;; esac' "$file" 1 || return 1
+  expect_contains 'du -skL /opt/homebrew' "$file" 0 || return 1
+  expect_contains 'du -skL' "$file" 1 || return 1
+  expect_contains '/usr/bin/du ' "$file" 2 || return 1
+  expect_contains 'du -sk -L' "$file" 0 || return 1
+  expect_contains '--dereference' "$file" 0 || return 1
   expect_contains '/opt/homebrew/Cellar/llvm@21/' "$file" 0 || return 1
   expect_contains 'case "$installed_kb" in' "$file" 1 || return 1
   expect_exact '          set -eu' "$file" 3 || return 1
@@ -399,6 +408,8 @@ authority_check() {
     'project_license=unselected' \
     'prior_candidate_result=dispatch-rejected-http-422-no-run-no-compute' \
     'prior_hosted_run_result=run-46765782584-failed-llvm-install-lane-not-run' \
+    'prior_hosted_run_result_2=run-46772683523-failed-llvm-size-check-lane-not-run' \
+    'installed_size_method=du-sk-cellar-llvm@21-no-dereference' \
     'install_method=local-tap-xkq-local-trusted-no-git-fully-qualified' \
     'hosted_total_spend_cap_usd=5'; do
     if ! record_field "$g5" "${actual%%=*}" "${actual#*=}"; then
@@ -801,6 +812,17 @@ selftest() {
   expect_llvm_refusal llvm-old-du "$temp/llvm-old-du.yml" || return 1
   sed '/^          case "\$installed_kb" in/d' "$WORKFLOW" > "$temp/llvm-no-guard.yml"
   expect_llvm_refusal llvm-no-guard "$temp/llvm-no-guard.yml" || return 1
+  # Installed-size measurement controls: no symlink dereferencing, the right directory, a guard that aborts.
+  sed 's#/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 |#/usr/bin/du -skL /opt/homebrew/Cellar/llvm@21 |#' "$WORKFLOW" > "$temp/llvm-du-deref.yml"
+  expect_llvm_refusal llvm-du-deref "$temp/llvm-du-deref.yml" || return 1
+  sed 's#/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 |#/usr/bin/du -sk -L /opt/homebrew/Cellar/llvm@21 |#' "$WORKFLOW" > "$temp/llvm-du-deref-split.yml"
+  expect_llvm_refusal llvm-du-deref-split "$temp/llvm-du-deref-split.yml" || return 1
+  sed 's#/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 |#/usr/bin/du -sk /opt/homebrew/Cellar/llvm@18 |#' "$WORKFLOW" > "$temp/llvm-du-other-dir.yml"
+  expect_llvm_refusal llvm-du-other-dir "$temp/llvm-du-other-dir.yml" || return 1
+  sed 's#/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 |#/usr/bin/du -sk /opt/homebrew/Cellar |#' "$WORKFLOW" > "$temp/llvm-du-parent-dir.yml"
+  expect_llvm_refusal llvm-du-parent-dir "$temp/llvm-du-parent-dir.yml" || return 1
+  sed '/^          case "\$installed_kb" in/s/exit 2/exit 0/' "$WORKFLOW" > "$temp/llvm-guard-no-abort.yml"
+  expect_llvm_refusal llvm-guard-no-abort "$temp/llvm-guard-no-abort.yml" || return 1
 
   mkdir -p "$temp/authority"
   {
@@ -857,6 +879,8 @@ selftest() {
     echo 'correction_date=2026-12-01'
     echo 'prior_candidate_result=dispatch-rejected-http-422-no-run-no-compute'
     echo 'prior_hosted_run_result=run-46765782584-failed-llvm-install-lane-not-run'
+    echo 'prior_hosted_run_result_2=run-46772683523-failed-llvm-size-check-lane-not-run'
+    echo 'installed_size_method=du-sk-cellar-llvm@21-no-dereference'
     echo 'install_method=local-tap-xkq-local-trusted-no-git-fully-qualified'
     echo 'hosted_total_spend_cap_usd=5'
     echo 'runtime_window_sequence=2'
@@ -897,6 +921,12 @@ selftest() {
   sed 's/^prior_hosted_run_result=.*/prior_hosted_run_result=ran-successfully/' "$temp/authority/g5.tsv" > "$temp/authority/g5-prior-hosted.tsv"
   if authority_check "$temp/authority/g5-prior-hosted.tsv" "$temp/authority/windows.tsv"; then fail selftest-prior-hosted-passed; return 1; fi
   [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-prior-hosted-reason; return 1; }
+  sed 's/^prior_hosted_run_result_2=.*/prior_hosted_run_result_2=ran-successfully/' "$temp/authority/g5.tsv" > "$temp/authority/g5-prior-hosted-2.tsv"
+  if authority_check "$temp/authority/g5-prior-hosted-2.tsv" "$temp/authority/windows.tsv"; then fail selftest-prior-hosted-2-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-prior-hosted-2-reason; return 1; }
+  sed 's/^installed_size_method=.*/installed_size_method=du-skL-cellar-llvm@21-dereference/' "$temp/authority/g5.tsv" > "$temp/authority/g5-size-method.tsv"
+  if authority_check "$temp/authority/g5-size-method.tsv" "$temp/authority/windows.tsv"; then fail selftest-size-method-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-size-method-reason; return 1; }
   sed 's/^runtime_window_sequence=.*/runtime_window_sequence=1/' "$temp/authority/g5.tsv" > "$temp/authority/g5-seq1.tsv"
   if authority_check "$temp/authority/g5-seq1.tsv" "$temp/authority/windows.tsv"; then fail selftest-seq-mismatch-passed; return 1; fi
   [ "$reason" = authority.window-sequence-mismatch ] || { fail selftest-seq-mismatch-reason; return 1; }
@@ -929,6 +959,29 @@ selftest() {
   awk '$0 == "window_sequence=2" { next } { print }' "$temp/authority/windows-two.tsv" > "$temp/authority/windows-two-noseq.tsv"
   if authority_check "$temp/authority/g5.tsv" "$temp/authority/windows-two-noseq.tsv"; then fail selftest-two-window-noseq-passed; return 1; fi
   [ "$reason" = authority.runtime-window-consumed ] || { fail selftest-two-window-noseq-reason; return 1; }
+  # Prepared-not-approved latest window: an earlier approved record must not leak into the latest one.
+  {
+    echo 'format=phase4-hosted-window-v1'
+    echo 'window_sequence=2'
+    echo 'decision=approved'
+    echo 'hosted_runs=1'
+    echo 'hosted_consumed=yes'
+    echo 'correction_owner_reply=synthetic selftest fixture only'
+    echo 'install_fix_owner_reply=synthetic selftest fixture only'
+    echo '```'
+    echo 'prose between records'
+    echo '```text'
+    echo 'format=phase4-hosted-window-v1'
+    echo 'window_sequence=3'
+    echo 'decision=prepared-not-approved'
+    echo 'hosted_runs=1'
+    echo 'hosted_consumed=no'
+    echo 'install_fix_owner_reply=pending-owner-decision'
+    echo '```'
+  } > "$temp/authority/windows-prepared.tsv"
+  sed 's/^runtime_window_sequence=.*/runtime_window_sequence=3/' "$temp/authority/g5.tsv" > "$temp/authority/g5-seq3.tsv"
+  if authority_check "$temp/authority/g5-seq3.tsv" "$temp/authority/windows-prepared.tsv"; then fail selftest-prepared-window-passed; return 1; fi
+  [ "$reason" = authority.runtime-window-not-approved ] || { fail selftest-prepared-window-reason; return 1; }
   delta_paths_allowed .github/workflows/required.yml checks/ci-workflow.sh docs/decisions/G5-hosting.md docs/decisions/phase4-runtime-windows.md docs/decisions/phase4-hosted-probe-2026-12-01.md docs/performance.md .planning/STATE.md || { echo "FAIL-REASON: ci.selftest-delta-allowed:$reason" >&2; return 1; }
   for above in src/core.c checks/inventory.tsv scripts/check.sh .github/workflows/other.yml .planning-x/file docs/decisions/other.md; do
     if delta_paths_allowed "$above"; then fail selftest-delta-out-of-scope-passed; return 1; fi
