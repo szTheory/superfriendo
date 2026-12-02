@@ -5,8 +5,8 @@ Planning milestone 1 is a planning label. It is not a software version. No tag, 
 ## State at close
 
 - Candidate commit for this record: the commit that adds this file (see `git log -1 -- docs/milestone-1-close.md`).
-- Open pull requests: none. `gh pr list --repo szTheory/xkq --state open` (read-only) returned `[]` on 2026-12-02. Nothing was pushed, enabled or dispatched in Phase 5.
-- Canonical required lane (`scripts/check.sh --lane required`): NOT run for Phase 5. Local lane windows need the owner's one-line yes bound to the frozen candidate (`docs/decisions/phase4-owner-batch-2026-12-01.md`). The last recorded pass is Phase 4: PASS 42/42 at `5278d4bd54dc` (04-RUNTIME.md). Phase 5 added docs and one non-check script and no inventory row, but a Phase 5 lane pass is unrecorded. "main green" is therefore evidenced only by the Phase 4 pass plus these Phase 5 preflights, run standalone and passing on 2026-12-02: `checks/bash32-compat.sh`, `checks/check-names.sh`, `checks/claim-lint.sh`, `checks/check-rights.sh`.
+- Open pull requests: none. `gh pr list --repo szTheory/xkq --state open` (read-only) returned `[]` on 2026-12-01. Nothing was pushed, enabled or dispatched in Phase 5.
+- Canonical required lane (`scripts/check.sh --lane required`): NOT run for Phase 5. Local lane windows need the owner's one-line yes bound to the frozen candidate (`docs/decisions/phase4-owner-batch-2026-12-01.md`). The last recorded pass is Phase 4: PASS 42/42 at `5278d4bd54dc` (04-RUNTIME.md). Phase 5 added docs and one non-check script and no inventory row, but a Phase 5 lane pass is unrecorded. "main green" is therefore evidenced only by the Phase 4 pass plus these Phase 5 preflights, run standalone and passing on 2026-12-01: `checks/bash32-compat.sh`, `checks/check-names.sh`, `checks/claim-lint.sh`, `checks/check-rights.sh`.
 - What the milestone delivered: harness and canonical command, CPU vectors, S0 diagnostics on an original LoROM fixture, an installed relocatable package proven through a moved consumer, and a libfuturo gap list. It makes no playable, compatibility or hardware-accuracy claim.
 
 ## Phase 5 results
