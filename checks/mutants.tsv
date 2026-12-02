@@ -467,3 +467,20 @@ snap-write-fault-refusal-removed	c/core/snap.inc	snes->state.fault != XKQ_FAULT_
 #     corrected, no survivor and no equivalent row, so no row was replaced. Standalone wall 66 s at a 1-minute load average of 6.40 at start
 #     (12.10 at the end, partly its own load), against 48 s at load 2.30 for the 77 mutant baseline and 61 s at load 5.29 for the 78 mutant
 #     tracer sweep: the load differs, so the differences are indicative and not a gate (DEV2-M7).
+#
+# Phase 11 plan 11-06 trace read mutants (DEV2-M7: the ceiling 91 was named by plan 11-04; the exact count is 91 after these two rows). Both mutate
+#   c/core/sys.c xkq_core_snes_trace_read by VALUE (a bound and an index operator), declared by hand BEFORE any sweep. Only the cases that call the entry
+#   can see them: trace.read-first-instruction (ordinals 7 and 8 of a 9 record ring, ordinal 9 and 0), trace.read-window, trace.overflow-burst; no earlier case
+#   calls trace_read, and trace.step-equivalence and trace.kind-relation only count records, so no earlier row changes.
+#   trace-read-window-lower-bound (`ordinal < first` becomes `ordinal + 1u < first`: the evicted ordinal first - 1 is accepted, and its slot holds the newest record):
+#     trace.read-window asserts `trace_refused(s, first - 1u)` at 41 records and fails; trace.overflow-burst asserts `trace_refused(s, c1 - 33u)` (first - 1 after the
+#     burst) and fails; trace.read-first-instruction refuses only ordinal 9 (not below 9 records minus 0, first = 0) and ordinal 0 of an empty ring (count 0), and 0 + 1 < 0
+#     is false either way, so it still passes. Declared set {trace.overflow-burst, trace.read-window}.
+#   trace-read-slot-mask (`ordinal & (uint64_t)(XKQ_TRACE_RECORDS - 1u)` becomes `ordinal % (uint64_t)(XKQ_TRACE_RECORDS - 1u)`: slot = ordinal mod 31, so 32 consecutive
+#     retained ordinals land on at most 31 distinct slots and at least two share a record, which breaks the strict time order of the contiguity check):
+#     trace.read-window and trace.overflow-burst both read all 32 retained ordinals and check t_start[n+1] = t_start[n] + cost[n] and fail; trace.read-first-instruction
+#     reads ordinals 7 and 8, where 7 mod 31 = 7 and 8 mod 31 = 8 equal 7 and 8 (ordinals below 31 map to themselves), so it still passes. Declared set
+#     {trace.overflow-burst, trace.read-window}.
+#   Equivalence argument: neither row is equivalent, each has a declared failing case; the sweep result is recorded below after it ran.
+trace-read-window-lower-bound	c/core/sys.c	ordinal < first ||	ordinal + 1u < first ||	core=trace.overflow-burst,trace.read-window
+trace-read-slot-mask	c/core/sys.c	ordinal & (uint64_t)(XKQ_TRACE_RECORDS - 1u)	ordinal % (uint64_t)(XKQ_TRACE_RECORDS - 1u)	core=trace.overflow-burst,trace.read-window
