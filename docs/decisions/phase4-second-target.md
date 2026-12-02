@@ -36,6 +36,7 @@ archive_footprint=installed_allocated_bytes:525709312; installer peak check pass
 runtime_version=installed Wasmtime 50.0.1
 sdk_clang_version=20.1.8-wasi-sdk (LLVM 87f0227cb60147a26a1eeb4fb06e3b505e9c7261)
 sdk_wasm_ld_version=LLD 20.1.8 (LLVM 87f0227cb60147a26a1eeb4fb06e3b505e9c7261)
+scenario_window_status=consumed-passed; see docs/decisions/phase8-9-owner-batch-2026-12-02.md (Frog Hop short.xkqr, commit 3c063a6, 2026-12-02; no further window authorized)
 execution_window=one original S0 native/WASI semantic replay after separate 04-06 precondition; no full lane or throughput window
 
 # Phase 4 second-target tool proposal
