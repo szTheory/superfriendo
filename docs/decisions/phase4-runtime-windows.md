@@ -1,6 +1,6 @@
 # Phase 4 runtime windows
 
-**Status:** approved local windows consumed; hosted window 1 (approved 2026-12-01) consumed by run 46765782584, which failed at the LLVM install step before the lane ran (one earlier dispatch was rejected at parse time and created no run); hosted window 2 approved 2026-12-01 under the owner's `approve` for exactly one run on the install-fix candidate, not consumed
+**Status:** approved local windows consumed; hosted window 1 (approved 2026-12-01) consumed by run 46765782584, which failed at the LLVM install step before the lane ran (one earlier dispatch was rejected at parse time and created no run); hosted window 2 (approved 2026-12-01) consumed by run 46772683523, which failed at the installed-size check of the LLVM step before the lane ran; no hosted window is currently granted
 **Decision owner:** project owner  
 **Authority boundary:** local required-lane, emulated-throughput and hosted CI runs are independent windows.
 
@@ -178,7 +178,7 @@ format=phase4-hosted-window-v1
 window_sequence=2
 decision=approved
 hosted_runs=1
-hosted_consumed=no
+hosted_consumed=yes
 owner_reply=approve
 owner_reply_attribution=owner
 decision_date=2026-12-01
@@ -189,3 +189,18 @@ install_fix_owner_reply=approve
 install_fix_owner_reply_attribution=owner
 install_fix_date=2026-12-01
 ```
+
+## Hosted window 2 result (2026-12-01)
+
+- Run 46772683523 (attempt 1) on candidate `0866d9e253dc4defac6c94abe9123ce255b1f389`
+  (parent `dd105cb21f2d4206a484548b31e2618aa53be949`, `window_sequence=2`), event
+  `workflow_dispatch`, conclusion failure.
+- Failing step: `Install the pinned LLVM 21 bottle` after about 24 s, message
+  `ENV: pinned LLVM installation exceeds 4 GiB` (exit 2), after the tap, trust,
+  cache query, bottle check and `brew install` had succeeded. The size was measured
+  with a symlink-following `du` (5,221,488 KB) against real usage of 1,598,436 KB.
+- The Wasmtime step, toolchain validation and the lane were skipped. No hosted lane
+  wall time was measured; the 150/240-second targets have no hosted verdict.
+- Details: `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-CI-REVIEW.md`.
+
+Window 2 is consumed and is not rerun. FND-05 and FND-06 stay Pending.
