@@ -120,6 +120,9 @@
 #define XKQ_SNES_INPUT_QUEUE_CAP 16u
 #define XKQ_SNES_PAD_BUTTON_MASK 0x0FFFu
 #define XKQ_SNES_AUDIO_STATE_BYTES ((5u * 8u) + (2u * 4u))
+#define XKQ_SNES_MULDIV_STATE_BYTES (4u * 4u)
+/* Bytes serialized after the audio block (appended by plans 06-02..06-04). */
+#define XKQ_SNES_APPENDED_BYTES (XKQ_SNES_MULDIV_STATE_BYTES)
 #define XKQ_SNES_INPUT_OK 0
 #define XKQ_SNES_INPUT_BAD_ARG 1
 #define XKQ_SNES_INPUT_QUEUE_FULL 2
@@ -128,7 +131,8 @@
   (4u + (12u * 4u) + (6u * 8u) + XKQ_SNES_INPUT_STATE_BYTES + XKQ_SNES_FRAME_BYTES + \
    XKQ_SNES_PPU_REG_BYTES + XKQ_SNES_PPU_VRAM_BYTES + \
    XKQ_SNES_PPU_CGRAM_BYTES + (XKQ_SNES_DMA_CHANNELS * XKQ_SNES_DMA_REGS * 4u) + \
-   (XKQ_SNES_DMA_CHANNELS * 4u) + (6u * 4u) + (3u * 8u) + XKQ_SNES_AUDIO_STATE_BYTES)
+   (XKQ_SNES_DMA_CHANNELS * 4u) + (6u * 4u) + (3u * 8u) + XKQ_SNES_AUDIO_STATE_BYTES + \
+   XKQ_SNES_MULDIV_STATE_BYTES)
 
 /* Bytes of the serialized CPU state (xkq_core_cpu_write_state): 14 little-endian u32 fields and 3 u64 fields. */
 #define XKQ_CPU_STATE_BYTES 80u
@@ -300,6 +304,11 @@ typedef struct xkq_core_sys {
   uint64_t snes_audio_frame_samples;
   uint32_t snes_audio_remainder;
   uint32_t snes_audio_reserved;
+  /* Multiply/divide unit (plan 06-02, D6-02): operands and results computed at the write that starts them. */
+  uint32_t snes_wrmpya; /* $4202 multiplicand, 8 bits */
+  uint32_t snes_wrdiv;  /* $4204-$4205 dividend, 16 bits */
+  uint32_t snes_rddiv;  /* $4214-$4215 quotient */
+  uint32_t snes_rdmpy;  /* $4216-$4217 product, or remainder after a division */
 } xkq_core_sys;
 
 _Static_assert(_Alignof(xkq_core_sys) <= 16, "state alignment must be at most 16 (D-04)");
