@@ -524,3 +524,50 @@ static void case_ppu_m7_layer_gates(void) {
     free(image);
   }
 }
+
+/*
+ * ppu.m7-floor-neg (plan 10-01; Phase 9 verification gap W1). Rule R-M6: px = floor(X / 256) with floor toward minus
+ * infinity. Every earlier negative case gives X as an exact multiple of 256, so a truncating division passed them all.
+ * Here A = D = 0x0080, B = C = CX = CY = 0 and M7SEL 0x80 (outside the plane is transparent, so px = -1 is the
+ * backdrop while truncation would give px = 0). All probes are on row y = 0 unless stated; with VOFS = 0, oy = 0, iy = y.
+ */
+static void case_ppu_m7_floor_neg(void) {
+  m7_cfg c = m7_cfg_new();
+  c.a = 0x0080u; c.d = 0x0080u; c.sel = 0x80u;
+  c.hofs = 0x1FFFu; /* -1: n = -1, clip(-1) = (-1 & 1023) - 1024 = -1, so ox = -1, ix = x - 1, X = 128 * (x - 1) */
+  {
+    M7_RUN(snes, image, s, c);
+    m7_at(s, 0u, 0u, 0u);   /* x = 0: X = -128, floor = -1, px = -1 outside -> backdrop (truncation: px 0, WHITE) */
+    m7_at(s, 1u, 0u, 9u);   /* x = 1: X = 0, px = 0: P(0,0) n = 1 diagonal -> 9 WHITE (the unchanged control) */
+    m7_at(s, 2u, 0u, 9u);   /* x = 2: X = 128, px = 0 -> WHITE */
+    m7_at(s, 3u, 0u, 1u);   /* x = 3: X = 256, px = 1: P(1,0) n = 1, cx 1 cy 0 -> 1 RED */
+    m7_at(s, 17u, 0u, 10u); /* x = 17: ix = 16, X = 2048, px = 8: P(8,0) tx 1, n = 2, diagonal -> 10 CYAN */
+    free(snes);
+    free(image);
+  }
+  c.hofs = 0x1FFDu; /* -3: ox = clip(-3) = -3, ix = x - 3 */
+  {
+    M7_RUN(snes, image, s, c);
+    m7_at(s, 2u, 0u, 0u);   /* x = 2: ix = -1, X = -128, px = -1 -> backdrop (truncation: WHITE) */
+    m7_at(s, 0u, 0u, 0u);   /* x = 0: ix = -3, X = -384, floor = -2 (truncation -1): backdrop either way */
+    m7_at(s, 4u, 0u, 9u);   /* x = 4: ix = 1, X = 128, px = 0 -> WHITE */
+    free(snes);
+    free(image);
+  }
+  c.hofs = 0u; c.vofs = 0x1FFFu; /* VOFS -1: oy = -1, iy = y - 1, Y = 128 * (y - 1), X = 128 * x */
+  {
+    M7_RUN(snes, image, s, c);
+    m7_at(s, 0u, 0u, 0u);   /* (0,0): iy = -1, Y = -128, py = -1 outside -> backdrop (truncation: py 0, WHITE) */
+    m7_at(s, 0u, 1u, 9u);   /* (0,1): iy = 0, py = 0, px = 0 -> WHITE */
+    m7_at(s, 0u, 3u, 1u);   /* (0,3): iy = 2, Y = 256, py = 1: P(0,1) n = 1, cx 0 cy 1 -> 1 RED */
+    free(snes);
+    free(image);
+  }
+  c.vofs = 0u; /* Control: no negative offset, (0,0) = P(0,0) WHITE */
+  {
+    M7_RUN(snes, image, s, c);
+    m7_at(s, 0u, 0u, 9u);
+    free(snes);
+    free(image);
+  }
+}

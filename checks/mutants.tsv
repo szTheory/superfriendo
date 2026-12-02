@@ -286,11 +286,31 @@ sys-math-half-fixed-skipped	c/core/sys.c	half = (adsub >> 6) & 1u;	half = ((adsu
 #   Re-derivation of earlier rows against the new cases: sys-win-tmw-as-tsw gains ppu.m7-layer-gates (TMW = 1 with TSW = 0 masks (15,0));
 #     no other sys-win-* or sys-math-* row changes (the new cases never probe a window edge or invert bit, never subtract, never sum to
 #     exactly 32, never half, never use OBJ or the colour window).
+# Plan 10-01 (Phase 10 evidence hardening, HRD-04): the case ppu.m7-floor-neg (M7SEL 0x80, A = D = 0x0080, B = C = CX = CY = 0;
+#   HOFS -1, HOFS -3, VOFS -1 and a zero control) runs the 13-bit sign, offset clip, floor, out-of-bounds and latch paths with
+#   NEGATIVE inputs that are not multiples of 256, so every earlier row sharing those operands was re-derived by hand BEFORE the
+#   sweep (precedent: the plan 09-03 header above). Declared sets of the existing rows:
+#   sys-m7-mask13 gains ppu.m7-floor-neg: the HOFS low byte 0xFF (and VOFS in its sub-case) makes the transient (0xFF << 8) | 0 =
+#     0xFF00 on the 13-bit register, above 0x1FFF, refused at the next access under the 0xFFFF mask.
+#   sys-m7-offset-clip gains ppu.m7-floor-neg: n = -1 gives (-1 & 511) - 1024 = -513, so at x = 1 ix = -512, X = -65536, px = -256 is
+#     outside (backdrop) where the case expects P(0,0) WHITE.
+#   sys-m7-oob-mode3 gains ppu.m7-floor-neg: M7SEL 0x80 read as (0x80 >> 5) & 3 = 0 wraps, so (0,0) with px = -1 shows P(1023,0)
+#     (YELLOW) where the case expects the backdrop.
+#   sys-m7-latch-shared gains ppu.m7-floor-neg: A = 0x0080 and D = 0x0080 are written low byte first, so the high-byte write reads
+#     the latch; the BG offset latch is 0 after the zeroing writes, so A = D = 0 and (0,0) shows WHITE where the case expects the
+#     backdrop.
+#   Unchanged: sys-m7-sx16 (A and D are positive, B and C zero), sys-m7-oob-boundary (no probe reaches px 1024: px is -2..8 and
+#     py is -1..1), sys-m7-hflip and sys-m7-vflip (M7SEL bits 0 and 1 are zero), every sys-win-* and sys-math-* row (no window
+#     enabled, snes_m1_color returns before the colour math lines).
+#   sys-m7-floor-trunc (v / 256 instead of the floor): only ppu.m7-floor-neg has a negative X or Y that is not a multiple of 256
+#     (rotate90, signext and scale cases give exact multiples; shear and scale-half have non-negative X and Y). Probes: HOFS -1
+#     x = 0, X = -128: floor -1 (outside), truncation 0 (WHITE); HOFS -3 x = 2 the same; VOFS -1 (0,0): Y = -128.
 sys-m7-sx16	c/core/sys.c	if ((raw & 0x8000u) != 0u) v -= 0x10000;	if ((raw & 0x8000u) != 0u) v -= 0;	core=ppu.m7-rotate90,ppu.m7-signext
-sys-m7-mask13	c/core/sys.c	return v & 0x1FFFu;	return v & 0xFFFFu;	core=ppu.m7-latch,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
-sys-m7-offset-clip	c/core/sys.c	int32_t m = (int32_t)((uint32_t)n & 1023u);	int32_t m = (int32_t)((uint32_t)n & 511u);	core=ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent
+sys-m7-mask13	c/core/sys.c	return v & 0x1FFFu;	return v & 0xFFFFu;	core=ppu.m7-floor-neg,ppu.m7-latch,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
+sys-m7-offset-clip	c/core/sys.c	int32_t m = (int32_t)((uint32_t)n & 1023u);	int32_t m = (int32_t)((uint32_t)n & 511u);	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent
 sys-m7-oob-boundary	c/core/sys.c	px > 1023	px > 1024	core=ppu.m7-offset-clip
-sys-m7-oob-mode3	c/core/sys.c	(s->snes_ppu_m7sel >> 6) & 3u	(s->snes_ppu_m7sel >> 5) & 3u	core=ppu.m7-offset-clip,ppu.m7-wrap,ppu.m7-transparent,ppu.m7-tile0
+sys-m7-oob-mode3	c/core/sys.c	(s->snes_ppu_m7sel >> 6) & 3u	(s->snes_ppu_m7sel >> 5) & 3u	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-wrap,ppu.m7-transparent,ppu.m7-tile0
 sys-m7-hflip	c/core/sys.c	(s->snes_ppu_m7sel & 1u) != 0u ? 255u - x : x;	(s->snes_ppu_m7sel & 1u) != 0u ? 256u - x : x;	core=ppu.m7-flip
 sys-m7-vflip	c/core/sys.c	(s->snes_ppu_m7sel & 2u) != 0u ? 255u - y : y;	(s->snes_ppu_m7sel & 2u) != 0u ? 256u - y : y;	core=ppu.m7-flip
-sys-m7-latch-shared	c/core/sys.c	return (d << 8) | s->snes_ppu_m7_latch;	return (d << 8) | s->snes_ppu_ofs_latch;	core=ppu.m7-latch,ppu.m7-scale-half,ppu.m7-rotate90,ppu.m7-shear,ppu.m7-signext
+sys-m7-latch-shared	c/core/sys.c	return (d << 8) | s->snes_ppu_m7_latch;	return (d << 8) | s->snes_ppu_ofs_latch;	core=ppu.m7-floor-neg,ppu.m7-latch,ppu.m7-scale-half,ppu.m7-rotate90,ppu.m7-shear,ppu.m7-signext
+sys-m7-floor-trunc	c/core/sys.c	return v >= 0 ? v / 256 : -((-v + 255) / 256);	return v / 256;	core=ppu.m7-floor-neg
