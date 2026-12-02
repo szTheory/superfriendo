@@ -1,0 +1,338 @@
+/*
+ * apu_tests.c - white-box tests of the standalone APU units (plan 07-03; APU-01..03). Each case prints
+ * `CASE name` when all of its assertions hold and `FAIL name: detail` otherwise; checks/apu-tests.sh compares the
+ * list of CASE lines with checks/apu-tests.expected (a missing, extra or renamed case fails the row).
+ * Oracles are hand-derived from the documented behaviour (cycle counts of NOP, timer periods and targets, the
+ * documented upload protocol); no output of another emulator is used. -DXKQ_APU_PLANT_FAILURE flips one oracle
+ * (the negative control of checks/apu-tests.sh --control).
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "spc700.h"
+
+static xkq_core_spc700 core;
+static int failed;
+static int case_failed;
+
+static void check(const char *name, int cond, const char *what, long a, long b) {
+  if (!cond) {
+    printf("FAIL %s: %s (%ld vs %ld)\n", name, what, a, b);
+    case_failed = 1;
+  }
+}
+static void begin(void) { case_failed = 0; }
+static void end(const char *name) {
+  if (case_failed) failed = 1; else printf("CASE %s\n", name);
+}
+
+static void put(uint16_t addr, const uint8_t *code, uint32_t n) {
+  uint32_t i;
+  for (i = 0; i < n; i++) core.ram[(uint16_t)(addr + i)] = code[i];
+}
+
+/* steps until out[n] == v; returns the number of instructions run, or -1 after `limit` */
+static long step_until_out(uint32_t n, uint8_t v, long limit) {
+  long i;
+  for (i = 0; i < limit; i++) {
+    if (core.out[n] == v) return i;
+    xkq_core_spc700_step(&core);
+  }
+  return core.out[n] == v ? limit : -1;
+}
+
+/* the main-CPU side of the documented upload protocol */
+static int host_block(uint16_t addr, const uint8_t *data, uint32_t len, uint8_t cmd) {
+  uint32_t i;
+  xkq_core_spc700_port_write(&core, 2, (uint8_t)(addr & 0xFFu));
+  xkq_core_spc700_port_write(&core, 3, (uint8_t)(addr >> 8));
+  xkq_core_spc700_port_write(&core, 1, 1);
+  xkq_core_spc700_port_write(&core, 0, cmd);
+  if (step_until_out(0, cmd, 200) < 0) return 0;
+  for (i = 0; i < len; i++) {
+    xkq_core_spc700_port_write(&core, 1, data[i]);
+    xkq_core_spc700_port_write(&core, 0, (uint8_t)i);
+    if (step_until_out(0, (uint8_t)i, 200) < 0) return 0;
+  }
+  return 1;
+}
+static int host_exec(uint16_t addr, uint8_t cmd) {
+  xkq_core_spc700_port_write(&core, 2, (uint8_t)(addr & 0xFFu));
+  xkq_core_spc700_port_write(&core, 3, (uint8_t)(addr >> 8));
+  xkq_core_spc700_port_write(&core, 1, 0);
+  xkq_core_spc700_port_write(&core, 0, cmd);
+  if (step_until_out(0, cmd, 200) < 0) return 0;
+  return 1;
+}
+static void boot(void) {
+  xkq_core_spc700_init(&core);
+  xkq_core_spc700_reset(&core);
+}
+
+/* tiny program: MOV A,#$5A; MOV $F6,A; MOV A,#$A5; MOV $F7,A; BRA self */
+static const uint8_t prog_marker[] = { 0xE8, 0x5A, 0xC4, 0xF6, 0xE8, 0xA5, 0xC4, 0xF7, 0x2F, 0xFE };
+
+static void t_boot_signature(void) {
+  long n;
+  begin();
+  boot();
+  check("boot-signature", core.pc == 0xFFC0u, "reset PC from the ROM vector", core.pc, 0xFFC0);
+  check("boot-signature", core.sp == 0 && core.psw == 0 && (core.ctl & 0x80), "reset state: SP 0, PSW 0, boot ROM enabled", core.sp, 0);
+  n = step_until_out(1, 0xBB, 100);
+  check("boot-signature", core.sp == 0xEF, "the boot routine sets SP $EF", core.sp, 0xEF);
+  check("boot-signature", n >= 0, "port 1 shows $BB", n, 0);
+  check("boot-signature", core.out[0] == 0xAA, "port 0 shows $AA", core.out[0], 0xAA);
+  end("boot-signature");
+}
+
+static void t_upload_and_execute(void) {
+  uint32_t i;
+  begin();
+  boot();
+  check("upload-and-execute", step_until_out(1, 0xBB, 100) >= 0, "ready signature", 0, 0);
+  check("upload-and-execute", host_block(0x0200, prog_marker, sizeof prog_marker, 0xCC), "block transfer", 0, 0);
+  check("upload-and-execute", host_exec(0x0200, (uint8_t)(sizeof prog_marker + 1u)), "execute command acknowledged", 0, 0);
+  for (i = 0; i < 40u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < sizeof prog_marker; i++) check("upload-and-execute", core.ram[0x200u + i] == prog_marker[i], "uploaded byte", core.ram[0x200u + i], prog_marker[i]);
+  check("upload-and-execute", core.ram[0x200u + sizeof prog_marker] == 0, "no byte past the block", core.ram[0x200u + sizeof prog_marker], 0);
+  check("upload-and-execute", core.out[2] == 0x5A && core.out[3] == 0xA5, "uploaded program ran and wrote the ports", core.out[2], 0x5A);
+  check("upload-and-execute", core.pc >= 0x0200u && core.pc < 0x020Au, "PC is inside the uploaded program", core.pc, 0x200);
+  end("upload-and-execute");
+}
+
+static void t_upload_two_blocks(void) {
+  static const uint8_t b1[] = { 1, 2, 3 };
+  static const uint8_t b2[] = { 9, 8, 7, 6 };
+  uint32_t i;
+  begin();
+  boot();
+  check("upload-two-blocks", step_until_out(1, 0xBB, 100) >= 0, "ready signature", 0, 0);
+  check("upload-two-blocks", host_block(0x0300, b1, 3, 0xCC), "block 1", 0, 0);
+  check("upload-two-blocks", host_block(0x0400, b2, 4, 4), "block 2 (new header after 3 bytes)", 0, 0);
+  check("upload-two-blocks", host_block(0x0200, prog_marker, sizeof prog_marker, 6), "block 3 (program)", 0, 0);
+  check("upload-two-blocks", host_exec(0x0200, 12), "execute", 0, 0);
+  for (i = 0; i < 40u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 3u; i++) check("upload-two-blocks", core.ram[0x300u + i] == b1[i], "block 1 byte", core.ram[0x300u + i], b1[i]);
+  for (i = 0; i < 4u; i++) check("upload-two-blocks", core.ram[0x400u + i] == b2[i], "block 2 byte", core.ram[0x400u + i], b2[i]);
+  check("upload-two-blocks", core.out[2] == 0x5A, "program of block 3 ran", core.out[2], 0x5A);
+  end("upload-two-blocks");
+}
+
+static void t_upload_index_wrap(void) {
+  static uint8_t big[300];
+  uint32_t i;
+  begin();
+  boot();
+  for (i = 0; i < 300u; i++) big[i] = (uint8_t)(i * 7u + 3u);
+  check("upload-index-wrap", step_until_out(1, 0xBB, 100) >= 0, "ready signature", 0, 0);
+  check("upload-index-wrap", host_block(0x1000, big, 300, 0xCC), "300-byte block (index wraps past 255)", 0, 0);
+  for (i = 0; i < 300u; i++) check("upload-index-wrap", core.ram[0x1000u + i] == big[i], "block byte", core.ram[0x1000u + i], big[i]);
+  check("upload-index-wrap", core.ram[0x1000u + 300u] == 0, "no byte past the block", core.ram[0x1000u + 300u], 0);
+  check("upload-index-wrap", core.ram[0x0FFFu] == 0, "no byte before the block", core.ram[0x0FFFu], 0);
+  end("upload-index-wrap");
+}
+
+static void t_ports_directions(void) {
+  /* MOV A,$F4; MOV $F5,A; MOV A,$F6; MOV $F7,A */
+  static const uint8_t code[] = { 0xE4, 0xF4, 0xC4, 0xF5, 0xE4, 0xF6, 0xC4, 0xF7 };
+  begin();
+  xkq_core_spc700_init(&core);
+  put(0x0200, code, sizeof code);
+  core.pc = 0x0200;
+  xkq_core_spc700_port_write(&core, 0, 0x11);
+  xkq_core_spc700_port_write(&core, 2, 0x22);
+  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  check("ports-directions", core.a == 0x22, "SMP reads what the main CPU wrote at port 2", core.a, 0x22);
+  check("ports-directions", xkq_core_spc700_port_read(&core, 1) == 0x11, "main CPU reads what the SMP wrote at port 1", xkq_core_spc700_port_read(&core, 1), 0x11);
+  check("ports-directions", xkq_core_spc700_port_read(&core, 3) == 0x22, "main CPU reads port 3", xkq_core_spc700_port_read(&core, 3), 0x22);
+  check("ports-directions", xkq_core_spc700_port_read(&core, 0) == 0, "an SMP-side port that was never written reads 0", xkq_core_spc700_port_read(&core, 0), 0);
+  check("ports-directions", core.in[0] == 0x11 && core.ram[0xF4] == 0 && core.ram[0xF5] == 0, "the two sets are separate and not RAM", core.in[0], 0x11);
+  end("ports-directions");
+}
+
+static void t_ports_clear(void) {
+  /* MOV A,#$10; MOV $F1,A; MOV A,#$20; MOV $F1,A */
+  static const uint8_t code[] = { 0xE8, 0x10, 0xC4, 0xF1, 0xE8, 0x20, 0xC4, 0xF1 };
+  uint32_t i;
+  begin();
+  xkq_core_spc700_init(&core);
+  put(0x0200, code, sizeof code);
+  core.pc = 0x0200;
+  for (i = 0; i < 4u; i++) xkq_core_spc700_port_write(&core, i, (uint8_t)(i + 1u));
+  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  check("ports-clear", core.in[0] == 0 && core.in[1] == 0, "bit 4 clears ports 0 and 1", core.in[0], 0);
+  check("ports-clear", core.in[2] == 3 && core.in[3] == 4, "bit 4 leaves ports 2 and 3", core.in[2], 3);
+  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  check("ports-clear", core.in[2] == 0 && core.in[3] == 0, "bit 5 clears ports 2 and 3", core.in[2], 0);
+  end("ports-clear");
+}
+
+static void run_nops(uint32_t n) {
+  uint32_t i;
+  for (i = 0; i < n; i++) xkq_core_spc700_step(&core);
+}
+static void nop_field(void) { memset(core.ram + 0x0200, 0x00, 0x1000); core.pc = 0x0200; }
+
+static void t_timers(void) {
+  static const uint8_t rd_ff[] = { 0xE5, 0xFF, 0x00 }; /* MOV A,!$00FF : the timer 2 output, which clears it */
+  begin();
+  xkq_core_spc700_init(&core);
+  nop_field();
+  core.ctl = 0x04; core.timer_target[2] = 3;
+  run_nops(23); /* 46 cycles = 2 ticks of 16: stage 2, below the target */
+  check("timers", core.timer_out[2] == 0, "timer 2 before the third tick", core.timer_out[2], 0);
+  run_nops(1); /* 48 cycles = 3 ticks */
+  check("timers", core.timer_out[2] == 1, "timer 2 output after target 3 reached", core.timer_out[2], 1);
+#ifdef XKQ_APU_PLANT_FAILURE
+  check("timers", core.timer_out[2] == 2, "planted wrong oracle", core.timer_out[2], 2);
+#endif
+  run_nops(24);
+  check("timers", core.timer_out[2] == 2, "timer 2 output after a second period", core.timer_out[2], 2);
+  /* reading $FF returns the output and clears it */
+  put(0x0200, rd_ff, sizeof rd_ff);
+  core.pc = 0x0200;
+  xkq_core_spc700_step(&core);
+  check("timers", core.a == 2, "the read returns the output", core.a, 2);
+  check("timers", core.timer_out[2] == 0, "the read clears the output", core.timer_out[2], 0);
+
+  /* timer 0: 128-cycle period, target 2 -> output 1 after 256 cycles = 128 NOPs */
+  xkq_core_spc700_init(&core);
+  nop_field();
+  core.ctl = 0x01; core.timer_target[0] = 2;
+  run_nops(127);
+  check("timers", core.timer_out[0] == 0, "timer 0 one NOP early", core.timer_out[0], 0);
+  run_nops(1);
+  check("timers", core.timer_out[0] == 1, "timer 0 after 256 cycles", core.timer_out[0], 1);
+
+  /* disabled timers do not count */
+  xkq_core_spc700_init(&core);
+  nop_field();
+  core.timer_target[1] = 1;
+  run_nops(300);
+  check("timers", core.timer_out[1] == 0 && core.timer_stage[1] == 0, "a disabled timer stays at 0", core.timer_out[1], 0);
+
+  /* target 0 means 256 ticks: timer 2, 256 ticks of 16 cycles = 4096 cycles = 2048 NOPs */
+  xkq_core_spc700_init(&core);
+  nop_field();
+  core.ctl = 0x04; core.timer_target[2] = 0;
+  run_nops(2047);
+  check("timers", core.timer_out[2] == 0, "target 0 one NOP early", core.timer_out[2], 0);
+  run_nops(1);
+  check("timers", core.timer_out[2] == 1, "target 0 after 256 ticks", core.timer_out[2], 1);
+
+  /* the output is 4 bits wide: target 1 on timer 2 counts once per 16 cycles = 8 NOPs; 16 counts wrap to 0 */
+  xkq_core_spc700_init(&core);
+  nop_field();
+  core.ctl = 0x04; core.timer_target[2] = 1;
+  run_nops(8 * 15);
+  check("timers", core.timer_out[2] == 15, "timer 2 after 15 counts", core.timer_out[2], 15);
+  run_nops(8);
+  check("timers", core.timer_out[2] == 0, "timer 2 wraps at 16 counts", core.timer_out[2], 0);
+  end("timers");
+}
+
+static void t_timer_enable_edge(void) {
+  /* MOV A,#4; MOV $F1,A: a 0 to 1 transition of the enable bit restarts the counters */
+  static const uint8_t code[] = { 0xE8, 0x04, 0xC4, 0xF1 };
+  begin();
+  xkq_core_spc700_init(&core);
+  put(0x0200, code, sizeof code);
+  core.pc = 0x0200;
+  core.timer_stage[2] = 5; core.timer_out[2] = 7;
+  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  check("timer-enable-edge", core.timer_stage[2] == 0 && core.timer_out[2] == 0, "enable edge clears stage and output", core.timer_stage[2], 0);
+  core.timer_stage[2] = 5; core.timer_out[2] = 7;
+  core.pc = 0x0200;
+  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  check("timer-enable-edge", core.timer_stage[2] == 5 && core.timer_out[2] == 7, "rewriting an already-set enable bit changes nothing", core.timer_stage[2], 5);
+  end("timer-enable-edge");
+}
+
+static void t_rom_overlay(void) {
+  /* MOV A,!$FFC0; MOV !$FFC0,A (with A=$55 loaded first below) */
+  static const uint8_t read_rom[] = { 0xE5, 0xC0, 0xFF };
+  static const uint8_t write_ram[] = { 0xE8, 0x55, 0xC5, 0xC0, 0xFF };
+  static const uint8_t off[] = { 0xE8, 0x00, 0xC4, 0xF1 };
+  begin();
+  boot();
+  put(0x0200, read_rom, sizeof read_rom);
+  core.pc = 0x0200;
+  xkq_core_spc700_step(&core);
+  check("rom-overlay", core.a == 0xCD, "$FFC0 reads the boot ROM while enabled", core.a, 0xCD);
+  put(0x0210, write_ram, sizeof write_ram);
+  core.pc = 0x0210;
+  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  check("rom-overlay", core.ram[0xFFC0] == 0x55, "a write reaches the RAM beneath", core.ram[0xFFC0], 0x55);
+  put(0x0200, read_rom, sizeof read_rom);
+  core.pc = 0x0200;
+  xkq_core_spc700_step(&core);
+  check("rom-overlay", core.a == 0xCD, "the ROM still reads after the write", core.a, 0xCD);
+  put(0x0220, off, sizeof off);
+  core.pc = 0x0220;
+  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  put(0x0200, read_rom, sizeof read_rom);
+  core.pc = 0x0200;
+  xkq_core_spc700_step(&core);
+  check("rom-overlay", core.a == 0x55, "with CONTROL bit 7 clear $FFC0 reads the RAM", core.a, 0x55);
+  end("rom-overlay");
+}
+
+static void t_dsp_register_passthrough(void) {
+  /* MOV A,#$4C; MOV $F2,A; MOV A,#$12; MOV $F3,A; MOV A,$F3 ; then address $80 (write ignored) */
+  static const uint8_t code[] = { 0xE8, 0x4C, 0xC4, 0xF2, 0xE8, 0x12, 0xC4, 0xF3, 0xE8, 0x00, 0xE4, 0xF3,
+                                  0xE8, 0x80, 0xC4, 0xF2, 0xE8, 0x99, 0xC4, 0xF3 };
+  uint32_t i;
+  begin();
+  xkq_core_spc700_init(&core);
+  put(0x0200, code, sizeof code);
+  core.pc = 0x0200;
+  for (i = 0; i < 6u; i++) xkq_core_spc700_step(&core);
+  check("dsp-register-passthrough", core.dsp_reg[0x4C] == 0x12, "$F3 writes the addressed register", core.dsp_reg[0x4C], 0x12);
+  check("dsp-register-passthrough", core.a == 0x12, "$F3 reads it back", core.a, 0x12);
+  for (i = 0; i < 4u; i++) xkq_core_spc700_step(&core);
+  check("dsp-register-passthrough", core.dsp_addr == 0x80, "$F2 holds the address", core.dsp_addr, 0x80);
+  for (i = 0; i < 128u; i++) if (i != 0x4Cu) check("dsp-register-passthrough", core.dsp_reg[i] == 0, "an address with bit 7 set writes nothing", i, core.dsp_reg[i]);
+  end("dsp-register-passthrough");
+}
+
+static void t_aram_map(void) {
+  /* MOV A,#$77; MOV $F8,A; MOV $F9,A; MOV !$0100,A; MOV $F4,A */
+  static const uint8_t code[] = { 0xE8, 0x77, 0xC4, 0xF8, 0xC4, 0xF9, 0xC5, 0x00, 0x01, 0xC4, 0xF4 };
+  uint32_t i;
+  begin();
+  xkq_core_spc700_init(&core);
+  put(0x0200, code, sizeof code);
+  core.pc = 0x0200;
+  for (i = 0; i < 5u; i++) xkq_core_spc700_step(&core);
+  check("aram-map", core.ram[0xF8] == 0x77 && core.ram[0xF9] == 0x77, "$F8 and $F9 are plain RAM", core.ram[0xF8], 0x77);
+  check("aram-map", core.ram[0x0100] == 0x77, "$0100 is RAM", core.ram[0x0100], 0x77);
+  check("aram-map", core.ram[0xF4] == 0, "a write to $F4 does not reach RAM", core.ram[0xF4], 0);
+  check("aram-map", core.out[0] == 0x77, "a write to $F4 reaches the output latch", core.out[0], 0x77);
+  /* flat mode: every address is plain RAM */
+  xkq_core_spc700_init(&core);
+  core.flat = 1;
+  put(0x0200, code, sizeof code);
+  core.pc = 0x0200;
+  for (i = 0; i < 5u; i++) xkq_core_spc700_step(&core);
+  check("aram-map", core.ram[0xF4] == 0x77 && core.out[0] == 0, "flat mode keeps the plain RAM map", core.ram[0xF4], 0x77);
+  end("aram-map");
+}
+
+int main(void) {
+  t_boot_signature();
+  t_upload_and_execute();
+  t_upload_two_blocks();
+  t_upload_index_wrap();
+  t_ports_directions();
+  t_ports_clear();
+  t_timers();
+  t_timer_enable_edge();
+  t_rom_overlay();
+  t_dsp_register_passthrough();
+  t_aram_map();
+  if (failed) { printf("FAIL-REASON: apu.test-failed\n"); return 1; }
+  return 0;
+}

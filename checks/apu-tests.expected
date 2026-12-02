@@ -1,0 +1,12 @@
+# checks/apu-tests.expected - the exact CASE lines of tests/apu/apu_tests.c in output order (plan 07-03); an added, removed or renamed case must be edited here.
+boot-signature
+upload-and-execute
+upload-two-blocks
+upload-index-wrap
+ports-directions
+ports-clear
+timers
+timer-enable-edge
+rom-overlay
+dsp-register-passthrough
+aram-map

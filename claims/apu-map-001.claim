@@ -1,0 +1,14 @@
+id=apu-map-001
+status=current
+profile=diagnostic-only
+rung=L0
+statement=the standalone APU map produces the documented upload through an original boot routine and four ports, and each timer, the ROM overlay and the ARAM map matches hand-derived expectations
+evidence=apu-tests
+evidence=audio-claim-ipl
+evidence=apu-purity
+not_tested=IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
+not_tested=the main-CPU side is a model written for the test, not a real upload routine or hardware
+not_tested=timing: timers count once per instruction and reads of write-only registers are modelling choices; no cycle-exact or hardware timer behaviour is claimed
+not_tested=the DSP register file is plain storage: no voice, envelope, echo or noise behaviour and no audio output
+not_tested=any hardware behaviour; no hardware profile is confirmed
+reviewed=2026-12-02
