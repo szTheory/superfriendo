@@ -1,0 +1,448 @@
+/*
+ * dsp_tests.c - sample-level tests of the standalone S-DSP model (plans 07-04, 07-05; APU-03). Every expected
+ * number below is derived BY HAND in the comment beside it from the formulas of docs/apu/dsp-model.md; no output of
+ * another emulator was used. The `CASE name` lines must equal checks/dsp-tests.expected (checks/dsp-tests.sh).
+ * -DXKQ_DSP_PLANT_FAILURE flips one oracle (the negative control of checks/dsp-tests.sh --control).
+ *
+ * Common setup ("steady voice"): sample directory at $0100 (DIR=$01), voice 0 SRCN 0 -> block at $0200, header
+ * $C3 (range 12, filter 0, end+loop), sixteen nibbles of 4 = 8192 each, loop address = the same block. Pitch $1000
+ * (one sample per output sample), GAIN direct $7F (envelope 2032), VOL $40, MVOL $7F, FLG $20 (echo writes off).
+ * The first audible sample is the 6th (five key-on delay samples), then the 4-point filter ramps up.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "dsp.h"
+
+static xkq_core_dsp dsp;
+static uint8_t ram[65536];
+static int failed, case_failed;
+
+static void check(const char *name, int cond, const char *what, long a, long b) {
+  if (!cond) { printf("FAIL %s: %s (%ld vs %ld)\n", name, what, a, b); case_failed = 1; }
+}
+static void begin(void) { case_failed = 0; }
+static void end(const char *name) { if (case_failed) failed = 1; else printf("CASE %s\n", name); }
+
+static void w(uint32_t a, uint8_t v) { xkq_core_dsp_write(&dsp, a, v); }
+static void run(uint32_t n) { uint32_t i; for (i = 0; i < n; i++) xkq_core_dsp_sample(&dsp, ram); }
+/* run one sample whose global counter (after its decrement) equals c */
+static void run_counter(uint32_t c) { dsp.counter = c + 1u; xkq_core_dsp_sample(&dsp, ram); }
+
+static void fresh(void) {
+  memset(ram, 0, sizeof ram);
+  xkq_core_dsp_init(&dsp);
+}
+static void block(uint32_t addr, uint8_t hdr, uint8_t first_byte, uint8_t rest) {
+  uint32_t i;
+  ram[addr] = hdr;
+  for (i = 1; i < 9u; i++) ram[addr + i] = rest;
+  ram[addr + 1u] = first_byte;
+}
+static void dir_entry(uint32_t n, uint32_t start, uint32_t loop) {
+  ram[0x100u + n * 4u] = (uint8_t)(start & 0xFFu);
+  ram[0x100u + n * 4u + 1u] = (uint8_t)(start >> 8);
+  ram[0x100u + n * 4u + 2u] = (uint8_t)(loop & 0xFFu);
+  ram[0x100u + n * 4u + 3u] = (uint8_t)(loop >> 8);
+}
+static void voice(uint32_t v, uint8_t srcn, uint16_t pitch, uint8_t vol, uint8_t gain) {
+  w(v * 16u + 0u, vol); w(v * 16u + 1u, vol);
+  w(v * 16u + 2u, (uint8_t)(pitch & 0xFFu)); w(v * 16u + 3u, (uint8_t)(pitch >> 8));
+  w(v * 16u + 4u, srcn); w(v * 16u + 5u, 0); w(v * 16u + 6u, 0); w(v * 16u + 7u, gain);
+}
+static void steady_setup(void) {
+  fresh();
+  block(0x200, 0xC3, 0x44, 0x44);
+  dir_entry(0, 0x200, 0x200);
+  w(0x5D, 0x01); w(0x0C, 0x7F); w(0x1C, 0x7F); w(0x6C, 0x20);
+  voice(0, 0, 0x1000, 0x40, 0x7F);
+}
+
+static void t_silence(void) {
+  uint32_t i;
+  begin();
+  fresh();
+  for (i = 0; i < 100u; i++) { run(1); check("silence", dsp.out_l == 0 && dsp.out_r == 0, "silent output", dsp.out_l, 0); }
+  check("silence", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0, "ENDX stays 0", 0, 0);
+  end("silence");
+}
+
+static void t_brr_ranges(void) {
+  begin();
+  fresh();
+  /* range 12, filter 0: nibble 7 -> (7<<12)>>1 = 14336; nibble F (-1) -> (-4096)>>1 = -2048; nibble 8 (-8) -> -32768>>1 = -16384; 0 -> 0 */
+  block(0x200, 0xC0, 0x7F, 0x00); ram[0x202] = 0x80;
+  /* range 13 (invalid): nibble 7 -> 0, nibble F -> -2048 */
+  block(0x210, 0xD0, 0x7F, 0x00);
+  /* range 0: nibble 7 -> (7*1)>>1 = 3; nibble F (-1) -> (-1)>>1 = -1 (arithmetic) */
+  block(0x220, 0x00, 0x7F, 0x00);
+  dir_entry(0, 0x200, 0x200); dir_entry(1, 0x210, 0x210); dir_entry(2, 0x220, 0x220);
+  w(0x5D, 0x01);
+  voice(0, 0, 0x1000, 0, 0); voice(1, 1, 0x1000, 0, 0); voice(2, 2, 0x1000, 0, 0);
+  w(XKQ_DSP_KON, 0x07);
+  run(1);
+  check("brr-ranges", dsp.v_buf[0][0] == 14336 && dsp.v_buf[0][1] == -2048, "range 12 nibbles 7 and F", dsp.v_buf[0][0], 14336);
+  check("brr-ranges", dsp.v_buf[0][2] == -16384 && dsp.v_buf[0][3] == 0, "range 12 nibbles 8 and 0", dsp.v_buf[0][2], -16384);
+  check("brr-ranges", dsp.v_buf[1][0] == 0 && dsp.v_buf[1][1] == -2048, "range 13 invalid", dsp.v_buf[1][1], -2048);
+  check("brr-ranges", dsp.v_buf[2][0] == 3 && dsp.v_buf[2][1] == -1, "range 0 rounds toward minus infinity", dsp.v_buf[2][1], -1);
+  end("brr-ranges");
+}
+
+static void filter_case(const char *name, uint8_t hdr, const int32_t *want, uint32_t n) {
+  uint32_t i;
+  fresh();
+  block(0x200, hdr, 0x40, 0x00); /* first nibble 4 -> 8192, the rest 0 */
+  dir_entry(0, 0x200, 0x200);
+  w(0x5D, 0x01);
+  voice(0, 0, 0x1000, 0, 0);
+  w(XKQ_DSP_KON, 1);
+  run(1);
+  for (i = 0; i < n; i++) check(name, dsp.v_buf[0][i] == want[i], "decoded sample", dsp.v_buf[0][i], want[i]);
+}
+static void t_brr_filters(void) {
+  /* filter 1: s = n + p1 + ((-p1)>>4). 8192; 8192-512=7680; 7680-480=7200; 7200-450=6750 */
+  static const int32_t f1[] = { 8192, 7680, 7200, 6750 };
+  /* filter 2: s = n + 2p1 + ((-3p1)>>5) - p2 + (p2>>4). s1 = 16384-768 = 15616. s2 = 31232-1464-8192+512 = 22088, which is
+     above 16383 so the 15-bit wrap gives 22088-32768 = -10680 */
+  static const int32_t f2[] = { 8192, 15616, -10680 };
+  /* filter 3: s = n + 2p1 + ((-13p1)>>6) - p2 + ((3p2)>>4). s1 = 16384 - 1664 = 14720 */
+  static const int32_t f3[] = { 8192, 14720 };
+  begin();
+  filter_case("brr-filters", 0xC4, f1, 4);
+  filter_case("brr-filters", 0xC8, f2, 3);
+  filter_case("brr-filters", 0xCC, f3, 2);
+#ifdef XKQ_DSP_PLANT_FAILURE
+  check("brr-filters", dsp.v_buf[0][1] == 14721, "planted wrong oracle", dsp.v_buf[0][1], 14721);
+#endif
+  end("brr-filters");
+}
+
+static void t_kernel(void) {
+  uint32_t f, k;
+  int32_t sum;
+  begin();
+  /* f=0: weights 341, 1365, 342, 0 (round(2048/6), round(2048*4/6), the remainder, 0) */
+  check("kernel", xkq_core_dsp_kernel(0, 0) == 341 && xkq_core_dsp_kernel(0, 1) == 1365, "phase 0 weights 0 and 1", xkq_core_dsp_kernel(0, 0), 341);
+  check("kernel", xkq_core_dsp_kernel(0, 2) == 342 && xkq_core_dsp_kernel(0, 3) == 0, "phase 0 weights 2 and 3", xkq_core_dsp_kernel(0, 2), 342);
+  /* f=128: 43, 981, 981, 43 (t = 0.5: 1/48, 23/48 = 0.4792, 0.4792, 1/48 of 2048) */
+  check("kernel", xkq_core_dsp_kernel(128, 0) == 43 && xkq_core_dsp_kernel(128, 1) == 981, "phase 128 weights 0 and 1", xkq_core_dsp_kernel(128, 1), 981);
+  check("kernel", xkq_core_dsp_kernel(128, 2) == 981 && xkq_core_dsp_kernel(128, 3) == 43, "phase 128 weights 2 and 3", xkq_core_dsp_kernel(128, 2), 981);
+  for (f = 0; f < 256u; f++) {
+    sum = 0;
+    for (k = 0; k < 4u; k++) sum += xkq_core_dsp_kernel(f, k);
+    check("kernel", sum == 2048, "weights of one phase sum to 2048", sum, 2048);
+  }
+  end("kernel");
+}
+
+static void t_voice_output(void) {
+  uint32_t i;
+  static const int32_t want_l[] = { 0, 0, 0, 0, 0, 0, 1346, 6721, 8064, 8064 };
+  begin();
+  steady_setup();
+  w(XKQ_DSP_KON, 1);
+  /* samples 1-5: key-on delay, silent. 6: pos 0 phase 0 -> weight of the newest sample is 0 -> 0.
+     7: pos 1: 8192*342>>11 = 1368, x2 = 2736, env 2032: 2736*2032>>11 = 2714, left (2714*64)>>7 = 1357, master (1357*127)>>7 = 1346.
+     8: pos 2: 8192*(1365+342)>>11 = 6828, x2 = 13656, env: 13549, left 6774, master (6774*127)>>7 = 860298/128 = 6721.
+     9: pos 3: the weights sum to 2048: 8192, x2 = 16384, env: 16256, left 8128, master 8064. 10: steady 8064. */
+  for (i = 0; i < 10u; i++) {
+    run(1);
+    check("voice-output", dsp.out_l == want_l[i], "left output", dsp.out_l, want_l[i]);
+    check("voice-output", dsp.out_r == want_l[i], "right output", dsp.out_r, want_l[i]);
+  }
+  check("voice-output", xkq_core_dsp_read(&dsp, 0x08) == 127, "ENVX = 2032>>4", xkq_core_dsp_read(&dsp, 0x08), 127);
+  check("voice-output", xkq_core_dsp_read(&dsp, 0x09) == 63, "OUTX = 16256>>8", xkq_core_dsp_read(&dsp, 0x09), 63);
+  /* negative right volume $C0 = -64: (16256*-64)>>7 = -8128; (-8128*127)>>7 = -8065 (rounds toward minus infinity) */
+  w(0x01, 0xC0);
+  run(1);
+  check("voice-output", dsp.out_l == 8064 && dsp.out_r == -8065, "negative volume", dsp.out_r, -8065);
+  end("voice-output");
+}
+
+static void t_adsr(void) {
+  begin();
+  steady_setup();
+  w(0x05, 0x80 | 0x0F | (7 << 4)); /* ADSR on, attack rate 31, decay rate 30 (period 2) */
+  w(0x06, 0x20);                   /* sustain level 1, sustain rate 0 */
+  w(XKQ_DSP_KON, 1);
+  run(5);
+  run_counter(0x1000);             /* sample 6: attack, rate 31 fires every sample: 0 -> 1024 */
+  check("adsr", dsp.v_env[0] == 1024 && dsp.v_mode[0] == XKQ_DSP_MODE_ATTACK, "attack step", dsp.v_env[0], 1024);
+  run_counter(0x0FFF);             /* sample 7: 2048 >= 0x7E0 -> decay, clamped to 2047 */
+  check("adsr", dsp.v_env[0] == 2047 && dsp.v_mode[0] == XKQ_DSP_MODE_DECAY, "attack ends in decay at 2047", dsp.v_env[0], 2047);
+  run_counter(0x0FFE);             /* even counter: period-2 event: 2047 - (((2046)>>8)+1) = 2047 - 8 */
+  check("adsr", dsp.v_env[0] == 2039, "decay event", dsp.v_env[0], 2039);
+  run_counter(0x0FFD);             /* odd counter: no event */
+  check("adsr", dsp.v_env[0] == 2039, "no decay without an event", dsp.v_env[0], 2039);
+  run_counter(0x0FFC);             /* event: 2039 - (((2038)>>8)+1) = 2039 - 8 */
+  check("adsr", dsp.v_env[0] == 2031, "second decay event", dsp.v_env[0], 2031);
+  /* decay to sustain: SL = 2, env 767: 767 - ((766>>8)+1) = 764, 764>>8 = 2 <= 2 -> sustain */
+  w(0x06, 0x40 | 0x1F);
+  dsp.v_env[0] = 767; dsp.v_mode[0] = XKQ_DSP_MODE_DECAY;
+  run_counter(0x0200);
+  check("adsr", dsp.v_env[0] == 764 && dsp.v_mode[0] == XKQ_DSP_MODE_SUSTAIN, "decay reaches the sustain level", dsp.v_env[0], 764);
+  /* sustain rate 31: 764 - ((763>>8)+1) = 764 - 3 = 761 */
+  run_counter(0x0201);
+  check("adsr", dsp.v_env[0] == 761, "sustain decrease", dsp.v_env[0], 761);
+  end("adsr");
+}
+
+static void t_gain_and_release(void) {
+  uint32_t i;
+  begin();
+  steady_setup();
+  w(XKQ_DSP_KON, 1);
+  run(5);
+  w(0x07, 0x40); run(1);
+  check("gain-and-release", dsp.v_env[0] == 1024 && xkq_core_dsp_read(&dsp, 0x08) == 64, "direct gain $40 -> 64*16", dsp.v_env[0], 1024);
+  dsp.v_env[0] = 0; w(0x07, 0xDF); run(3); /* linear increase +32 per sample */
+  check("gain-and-release", dsp.v_env[0] == 96, "linear increase", dsp.v_env[0], 96);
+  dsp.v_env[0] = 1504; w(0x07, 0xFF); run(1); /* bent increase: below 0x600 +32 */
+  check("gain-and-release", dsp.v_env[0] == 1536, "bent increase below $600", dsp.v_env[0], 1536);
+  run(1);                                      /* at $600 the step is +8 */
+  check("gain-and-release", dsp.v_env[0] == 1544, "bent increase from $600", dsp.v_env[0], 1544);
+  dsp.v_env[0] = 100; w(0x07, 0x9F); run(3);   /* linear decrease 100 -> 68 -> 36 -> 4 */
+  check("gain-and-release", dsp.v_env[0] == 4, "linear decrease", dsp.v_env[0], 4);
+  run(1);
+  check("gain-and-release", dsp.v_env[0] == 0, "linear decrease clamps at 0", dsp.v_env[0], 0);
+  dsp.v_env[0] = 2047; w(0x07, 0xBF); run(1);  /* exponential: 2047 - (((2046)>>8)+1) = 2039 */
+  check("gain-and-release", dsp.v_env[0] == 2039, "exponential decrease", dsp.v_env[0], 2039);
+  dsp.v_env[0] = 256; run(1);                  /* 256 - (((255)>>8)+1) = 255 */
+  check("gain-and-release", dsp.v_env[0] == 255, "exponential decrease step 1", dsp.v_env[0], 255);
+  /* key off: release takes 8 per sample: 100 -> 92 ... 12 samples -> 4, the 13th clamps at 0 */
+  dsp.v_env[0] = 100; w(XKQ_DSP_KOFF, 1);
+  run(12);
+  check("gain-and-release", dsp.v_env[0] == 4 && dsp.v_mode[0] == XKQ_DSP_MODE_RELEASE, "release steps", dsp.v_env[0], 4);
+  run(1);
+  check("gain-and-release", dsp.v_env[0] == 0, "release clamps at 0", dsp.v_env[0], 0);
+  for (i = 0; i < 3u; i++) { run(1); check("gain-and-release", dsp.out_l == 0, "silent after release", dsp.out_l, 0); }
+  end("gain-and-release");
+}
+
+static void t_endx_loop_end(void) {
+  begin();
+  steady_setup();
+  block(0x200, 0xC1, 0x44, 0x44);     /* end, no loop */
+  w(XKQ_DSP_KON, 1);
+  /* audible samples start at 6 with counter 0; each adds $1000; after sample 21 (16 audible samples) the counter reaches $10000 */
+  run(20);
+  check("endx-loop-end", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0 && dsp.v_on[0] == 1, "block not finished after 20 samples", 0, 0);
+  run(1);
+  check("endx-loop-end", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 1 && dsp.v_on[0] == 0 && dsp.v_env[0] == 0, "end without loop sets ENDX and stops the voice", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX), 1);
+  w(XKQ_DSP_ENDX, 0x55);
+  check("endx-loop-end", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0, "a write clears ENDX", 0, 0);
+
+  steady_setup();
+  block(0x200, 0xC3, 0x44, 0x44);     /* end + loop to $0220 */
+  block(0x220, 0xC0, 0x44, 0x44);
+  dir_entry(0, 0x200, 0x220);
+  w(XKQ_DSP_KON, 1);
+  run(21);
+  check("endx-loop-end", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 1 && dsp.v_on[0] == 1 && dsp.v_addr[0] == 0x220u, "end with loop sets ENDX and jumps to the loop address", dsp.v_addr[0], 0x220);
+  check("endx-loop-end", dsp.v_counter[0] == 0, "counter restarts at 0", dsp.v_counter[0], 0);
+  /* a new key-on clears the voice's ENDX bit */
+  w(XKQ_DSP_KON, 1);
+  run(1);
+  check("endx-loop-end", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0, "key-on clears ENDX", 0, 0);
+  end("endx-loop-end");
+}
+
+static void t_pitch(void) {
+  begin();
+  steady_setup();
+  w(0x02, 0x00); w(0x03, 0x08);       /* pitch $0800 */
+  block(0x200, 0xC1, 0x44, 0x44);
+  w(XKQ_DSP_KON, 1);
+  run(36);                            /* 16 samples at half speed last 32 audible samples: ENDX after sample 5 + 32 = 37 */
+  check("pitch", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0, "half pitch: not finished at sample 36", 0, 0);
+  run(1);
+  check("pitch", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 1, "half pitch: finished at sample 37", 0, 0);
+  steady_setup();
+  w(0x02, 0xFF); w(0x03, 0x7F);       /* the upper two bits are ignored: $3FFF */
+  w(XKQ_DSP_KON, 1);
+  run(6);
+  check("pitch", dsp.v_counter[0] == 0x3FFFu, "pitch masked to 14 bits", dsp.v_counter[0], 0x3FFF);
+  end("pitch");
+}
+
+static void t_pitch_modulation(void) {
+  begin();
+  steady_setup();
+  voice(1, 0, 0x1000, 0x40, 0x7F);
+  w(0x2D, 0x02);                      /* voice 1 is modulated by voice 0 */
+  w(XKQ_DSP_KON, 3);
+  /* voice 0 outputs (post-envelope): 0, 2714, 13549, 16256 at samples 6-9. voice 1 pitch = $1000 + (((out>>5)*$1000)>>10):
+     6: 4096; 7: 84*4096>>10 = 336 -> 4432; 8: 423*4096>>10 = 1692 -> 5788; 9: 508*4096>>10 = 2032 -> 6128.
+     counter after 6: 4096; 7: 8528; 8: 14316; 9: 20444; 10: 26572 */
+  run(5);
+  run(1); check("pitch-modulation", dsp.v_counter[1] == 4096u, "counter after sample 6", dsp.v_counter[1], 4096);
+  run(1); check("pitch-modulation", dsp.v_counter[1] == 8528u, "counter after sample 7", dsp.v_counter[1], 8528);
+  run(1); check("pitch-modulation", dsp.v_counter[1] == 14316u, "counter after sample 8", dsp.v_counter[1], 14316);
+  run(1); check("pitch-modulation", dsp.v_counter[1] == 20444u, "counter after sample 9", dsp.v_counter[1], 20444);
+  run(1); check("pitch-modulation", dsp.v_counter[1] == 26572u, "counter after sample 10", dsp.v_counter[1], 26572);
+  end("pitch-modulation");
+}
+
+static void t_noise(void) {
+  static const uint32_t want[] = { 0x2000, 0x1000, 0x0800, 0x0400, 0x0200, 0x0100, 0x0080, 0x0040, 0x0020, 0x0010,
+                                   0x0008, 0x0004, 0x0002, 0x4001, 0x6000, 0x3000 };
+  uint32_t i;
+  begin();
+  steady_setup();
+  w(0x6C, 0x20 | 0x1F);               /* noise rate 31: one LFSR step per sample */
+  w(0x3D, 0x01);                      /* voice 0 plays noise */
+  w(XKQ_DSP_KON, 1);
+  /* the register starts at $4000; each step shifts right and feeds bit0 xor bit1 into bit 14 */
+  for (i = 0; i < 16u; i++) {
+    run(1);
+    check("noise", dsp.noise == want[i], "LFSR state", dsp.noise, want[i]);
+    if (i == 5u) {
+      /* sample 6 is the first audible one: noise $0100 -> sample $0200 = 512, env 2032: 512*2032>>11 = 508 */
+      check("noise", dsp.v_prev_out[0] == 508, "noise voice output", dsp.v_prev_out[0], 508);
+    }
+  }
+  end("noise");
+}
+
+static void echo_setup(void) {
+  steady_setup();
+  w(0x4D, 0x01);                      /* voice 0 feeds the echo */
+  w(0x6D, 0x40);                      /* ESA $4000 */
+  w(0x7D, 0x01);                      /* EDL 1: 2048 bytes = 512 stereo samples */
+  w(0x6C, 0x00);                      /* echo writes on */
+}
+static void t_echo_write(void) {
+  begin();
+  echo_setup();
+  w(XKQ_DSP_KON, 1);
+  run(9);
+  /* sample k writes at offset 4(k-1). sample 7: echo sum 1357 -> low bit cleared 1356 = $054C at offset 24;
+     sample 9: 8128 = $1FC0 at offset 32, both channels */
+  check("echo-write", ram[0x4018] == 0x4C && ram[0x4019] == 0x05, "sample 7 left", ram[0x4018], 0x4C);
+  check("echo-write", ram[0x401A] == 0x4C && ram[0x401B] == 0x05, "sample 7 right", ram[0x401A], 0x4C);
+  check("echo-write", ram[0x4020] == 0xC0 && ram[0x4021] == 0x1F && ram[0x4022] == 0xC0 && ram[0x4023] == 0x1F, "sample 9", ram[0x4020], 0xC0);
+  /* FLG bit 5 turns the writes off */
+  echo_setup();
+  w(0x6C, 0x20);
+  w(XKQ_DSP_KON, 1);
+  run(9);
+  check("echo-write", ram[0x4020] == 0 && ram[0x4021] == 0, "echo writes disabled", ram[0x4020], 0);
+  end("echo-write");
+}
+
+static void t_echo_fir(void) {
+  begin();
+  fresh();
+  w(0x6D, 0x40); w(0x7D, 0x01); w(0x6C, 0x20);
+  ram[0x4000] = 0x00; ram[0x4001] = 0x01;     /* left $0100 = 256 at offset 0, right 0 */
+  w(0x7F, 0x40);                              /* COEF7 = 64 = unity */
+  w(0x2C, 0x40);                              /* EVOL left 64 */
+  run(1);
+  /* hist = 256>>1 = 128; (128*64)>>6 = 128; <<1 = 256; (256*64)>>7 = 128 */
+  check("echo-fir", dsp.out_l == 128 && dsp.out_r == 0, "unity tap", dsp.out_l, 128);
+  w(0x6F, 0x20);                              /* COEF6 = 32 */
+  fresh();
+  w(0x6D, 0x40); w(0x7D, 0x01); w(0x6C, 0x20); w(0x7F, 0x40); w(0x6F, 0x20); w(0x2C, 0x40);
+  ram[0x4000] = 0x00; ram[0x4001] = 0x01;
+  run(2);
+  /* sample 2: hist6 = 128, hist7 = 0: (128*32)>>6 = 64; <<1 = 128; (128*64)>>7 = 64 */
+  check("echo-fir", dsp.out_l == 64, "second tap one sample later", dsp.out_l, 64);
+  end("echo-fir");
+}
+
+static void t_echo_feedback(void) {
+  begin();
+  fresh();
+  w(0x6D, 0x40); w(0x7D, 0x01); w(0x6C, 0x00); w(0x7F, 0x40); w(0x2C, 0x40); w(0x0D, 0x40);
+  ram[0x4000] = 0x00; ram[0x4001] = 0x01;
+  run(1);
+  /* feedback: (256*64)>>7 = 128 is written at offset 0 */
+  check("echo-feedback", ram[0x4000] == 0x80 && ram[0x4001] == 0x00, "feedback write", ram[0x4000], 0x80);
+  run(512);
+  /* after 512 more samples the position has wrapped (2048 bytes); sample 513 reads 128: hist 64, (64*64)>>6 = 64, <<1 = 128, (128*64)>>7 = 64 */
+  check("echo-feedback", dsp.out_l == 64, "the buffer wraps after EDL*2048 bytes", dsp.out_l, 64);
+  /* EDL 0: a 4-byte buffer that is read and rewritten every sample: 256 -> 128 -> 64 -> 32 */
+  fresh();
+  w(0x6D, 0x40); w(0x7D, 0x00); w(0x6C, 0x00); w(0x7F, 0x40); w(0x0D, 0x40);
+  ram[0x4000] = 0x00; ram[0x4001] = 0x01;
+  run(3);
+  check("echo-feedback", ram[0x4000] == 32 && ram[0x4001] == 0, "EDL 0 uses a 4-byte buffer", ram[0x4000], 32);
+  end("echo-feedback");
+}
+
+static void t_master_flg(void) {
+  uint32_t i;
+  begin();
+  steady_setup();
+  voice(1, 0, 0x1000, 0x7F, 0x7F); voice(2, 0, 0x1000, 0x7F, 0x7F); voice(3, 0, 0x1000, 0x7F, 0x7F);
+  voice(0, 0, 0x1000, 0x7F, 0x7F);
+  w(XKQ_DSP_KON, 0x0F);
+  run(9);
+  /* each voice: (16256*127)>>7 = 16129; the running sum clamps at 32767; master (32767*127)>>7 = 32511 */
+  check("master-flg", dsp.out_l == 32511 && dsp.out_r == 32511, "four voices clamp before the master volume", dsp.out_l, 32511);
+  w(0x6C, 0x20 | 0x40);
+  run(1);
+  check("master-flg", dsp.out_l == 0 && dsp.out_r == 0 && dsp.v_on[0] == 1, "mute silences the output only", dsp.out_l, 0);
+  w(0x6C, 0x20 | 0x80);
+  run(1);
+  check("master-flg", dsp.v_on[0] == 0 && dsp.v_on[3] == 0 && dsp.v_env[2] == 0, "soft reset stops every voice", dsp.v_on[0], 0);
+  w(0x6C, 0x20);
+  for (i = 0; i < 3u; i++) { run(1); check("master-flg", dsp.out_l == 0, "stays silent until a new key-on", dsp.out_l, 0); }
+  end("master-flg");
+}
+
+static void t_registers(void) {
+  begin();
+  fresh();
+  w(0x08, 0x55); w(0x19, 0x66);
+  check("registers", xkq_core_dsp_read(&dsp, 0x08) == 0 && xkq_core_dsp_read(&dsp, 0x19) == 0, "ENVX and OUTX are read-only", 0, 0);
+  w(0x0C, 0x12); w(0x100u + 0x0Du, 0x34);
+  check("registers", xkq_core_dsp_read(&dsp, 0x0C) == 0x12 && xkq_core_dsp_read(&dsp, 0x0D) == 0x34, "writes read back; the address is masked to 7 bits", xkq_core_dsp_read(&dsp, 0x0D), 0x34);
+  w(XKQ_DSP_ENDX, 0xFF);
+  check("registers", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0, "ENDX write clears", 0, 0);
+  end("registers");
+}
+
+static uint32_t digest_run(void) {
+  uint32_t h = 2166136261u, i;
+  steady_setup();
+  w(0x4D, 0x01); w(0x6D, 0x40); w(0x7D, 0x01); w(0x6C, 0x1F); w(0x3D, 0x02); voice(1, 0, 0x0A00, 0x30, 0xE0); w(0x0D, 0x30); w(0x7F, 0x40); w(0x2C, 0x30);
+  w(XKQ_DSP_KON, 3);
+  for (i = 0; i < 3000u; i++) {
+    xkq_core_dsp_sample(&dsp, ram);
+    h = (h ^ (uint32_t)dsp.out_l) * 16777619u;
+    h = (h ^ (uint32_t)dsp.out_r) * 16777619u;
+  }
+  return h;
+}
+static void t_determinism(void) {
+  uint32_t a, b;
+  begin();
+  a = digest_run();
+  b = digest_run();
+  check("determinism", a == b && a != 2166136261u, "two runs from the same state give the same stream", a, b);
+  end("determinism");
+}
+
+int main(void) {
+  t_silence();
+  t_brr_ranges();
+  t_brr_filters();
+  t_kernel();
+  t_voice_output();
+  t_adsr();
+  t_gain_and_release();
+  t_endx_loop_end();
+  t_pitch();
+  t_pitch_modulation();
+  t_noise();
+  t_echo_write();
+  t_echo_fir();
+  t_echo_feedback();
+  t_master_flg();
+  t_registers();
+  t_determinism();
+  if (failed) { printf("FAIL-REASON: dsp.test-failed\n"); return 1; }
+  return 0;
+}
