@@ -21,6 +21,16 @@ contract_s0_report-idempotent
 contract_s0_report-null-capacity
 contract_s0_report-size-query
 contract_s0_report-undersized
+contract_s0_restore-before-load
+contract_s0_restore-flip-regions
+contract_s0_restore-refusal-twin
+contract_s0_restore-wrong-content
+contract_s0_snapshot-before-load
+contract_s0_snapshot-l0-unsupported
+contract_s0_snapshot-no-allocation
+contract_s0_snapshot-null-rules
+contract_s0_snapshot-size-query
+contract_s0_snapshot-too-small
 contract_s0_unloaded-lifecycle
 contract_s0_video-copy-boundaries
 contract_s0_wram-before-load

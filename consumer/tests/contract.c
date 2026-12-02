@@ -1766,6 +1766,389 @@ static void s0_case_snapshot_roundtrip(const uint8_t *good, uint32_t size) {
   s0_finish(&b, &hb);
 }
 
+/* ---- Plan 11-02: installed-consumer cases for xkq_snapshot and xkq_restore ----
+ * Hand-derived constants: the S0 snapshot is 528476 bytes (64 header + 528408 payload + 4 trailer, derived in plan 11-01). Payload
+ * offsets used below come from consumer/state_layout.h (plan 11-01): WRAM 224, VRAM 246420, ARAM 429120, snes_line 131300; the CPU fault
+ * word is at payload offset 56 + 52 = 108. Header: magic 0..3, version 4, zero bytes 5..7, header_len 8..11, profile 12..35, content
+ * size 36..39, content CRC 40..43, advanced 44..47, last_audio 48..51, last_master_delta 52..59, payload_len 60..63. The CRC-32C below
+ * is an independent table-driven implementation (the core's is bitwise); both give 0xE3069283 for "123456789". */
+enum { S0_SNAP_BYTES = 528476 };
+
+static uint32_t s0_snap_crc32c(const uint8_t *bytes, uint32_t count) {
+  static uint32_t table[256];
+  static int ready;
+  uint32_t crc = 0xFFFFFFFFu;
+  uint32_t i;
+  if (!ready) {
+    uint32_t n;
+    for (n = 0u; n < 256u; n++) {
+      uint32_t c = n;
+      uint32_t k;
+      for (k = 0u; k < 8u; k++) c = (c & 1u) ? (0x82F63B78u ^ (c >> 1)) : (c >> 1);
+      table[n] = c;
+    }
+    ready = 1;
+  }
+  for (i = 0u; i < count; i++) crc = table[(crc ^ bytes[i]) & 0xFFu] ^ (crc >> 8);
+  return crc ^ 0xFFFFFFFFu;
+}
+
+static void s0_snap_recrc(uint8_t *buf) {
+  uint32_t crc = s0_snap_crc32c(buf, (uint32_t)S0_SNAP_BYTES - 4u);
+  buf[S0_SNAP_BYTES - 4] = (uint8_t)crc;
+  buf[S0_SNAP_BYTES - 3] = (uint8_t)(crc >> 8);
+  buf[S0_SNAP_BYTES - 2] = (uint8_t)(crc >> 16);
+  buf[S0_SNAP_BYTES - 1] = (uint8_t)(crc >> 24);
+}
+
+/* A loaded machine advanced three 1364-clock chunks (clock above 0, so the facade scalars are non-trivial). */
+static xkq_machine *s0_snap_machine(hook *h, const uint8_t *good, uint32_t size, uint64_t seed, uint32_t chunks) {
+  xkq_machine *m = new_s0_seed_loaded(h, good, size, seed);
+  xkq_progress p;
+  uint32_t i;
+  for (i = 0u; i < chunks; i++) {
+    if (xkq_advance(m, 1364u, &p) != XKQ_OK) fail_exit("s0.assertions", "snapshot case advance %" PRIu32, i);
+  }
+  return m;
+}
+
+static uint8_t *s0_snap_take(const xkq_machine *m) {
+  uint8_t *buf = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
+  uint32_t needed = 0u;
+  if (buf == NULL) fail_exit("s0.assertions", "snapshot buffer");
+  if (xkq_snapshot(m, buf, (uint32_t)S0_SNAP_BYTES, &needed) != XKQ_OK || needed != (uint32_t)S0_SNAP_BYTES)
+    fail_exit("s0.assertions", "snapshot failed");
+  return buf;
+}
+
+static void s0_snap_expect_refusal(xkq_machine *m, const uint8_t *snap, uint32_t size, const char *want, const char *what) {
+  xkq_progress pr;
+  const char *refusal = NULL;
+  xkq_status st;
+  memset(&pr, 0xAB, sizeof pr);
+  st = xkq_restore(m, snap, size, &refusal, &pr);
+  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, want) != 0 || pr.ticks != 0xABABABABABABABABull ||
+      pr.audio_samples_total != 0xABABABABABABABABull) {
+    fail_exit("s0.assertions", "%s: restore returned %s refusal=%s (expected UNSUPPORTED %s, progress untouched)", what,
+              xkq_status_name(st), refusal == NULL ? "(null)" : refusal, want);
+  }
+}
+
+/* Size query: buf NULL with capacity 0 returns OK and writes only *needed = 528476. */
+static void s0_case_snapshot_size_query(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  uint32_t needed = 0xDEADBEEFu;
+  xkq_status st;
+  hook_init(&h, HOOK_COUNTING);
+  m = s0_snap_machine(&h, good, size, 1u, 3u);
+  st = xkq_snapshot(m, NULL, 0u, &needed);
+  if (st != XKQ_OK || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "size query %s needed=%" PRIu32, xkq_status_name(st), needed);
+  needed = 0xDEADBEEFu;
+  st = xkq_snapshot(m, NULL, 0u, &needed);
+  if (st != XKQ_OK || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "second size query is not idempotent");
+  s0_finish(&m, &h);
+}
+
+/* Capacity one byte short: BUFFER_TOO_SMALL, *needed written, the buffer (filled with 0xEE) untouched. */
+static void s0_case_snapshot_too_small(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  uint8_t *buf = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
+  uint32_t needed = 0xDEADBEEFu;
+  xkq_status st;
+  uint32_t i;
+  if (buf == NULL) fail_exit("s0.assertions", "buffer");
+  memset(buf, 0xEE, (size_t)S0_SNAP_BYTES);
+  hook_init(&h, HOOK_COUNTING);
+  m = s0_snap_machine(&h, good, size, 1u, 3u);
+  st = xkq_snapshot(m, buf, (uint32_t)S0_SNAP_BYTES - 1u, &needed);
+  if (st != XKQ_BUFFER_TOO_SMALL || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "short capacity returned %s", xkq_status_name(st));
+  for (i = 0u; i < (uint32_t)S0_SNAP_BYTES; i++) {
+    if (buf[i] != 0xEEu) fail_exit("s0.assertions", "a too-small snapshot call wrote byte %" PRIu32, i);
+  }
+  needed = 0u;
+  st = xkq_snapshot(m, buf, 0u, &needed);
+  if (st != XKQ_BUFFER_TOO_SMALL || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "zero capacity with a buffer returned %s", xkq_status_name(st));
+  st = xkq_snapshot(m, buf, (uint32_t)S0_SNAP_BYTES, &needed);
+  if (st != XKQ_OK || buf[0] != 0x58u) fail_exit("s0.assertions", "exact capacity returned %s", xkq_status_name(st));
+  free(buf);
+  s0_finish(&m, &h);
+}
+
+/* NULL rules of both entries: m NULL, needed NULL, buf NULL with capacity above 0 are INVALID_ARGUMENT; restore with NULL m, NULL
+ * bytes or NULL progress is INVALID_ARGUMENT; restore with a NULL refusal pointer on a good snapshot is OK. */
+static void s0_case_snapshot_null_rules(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  uint8_t *snap;
+  uint32_t needed = 0xDEADBEEFu;
+  xkq_progress pr;
+  const char *refusal = "untouched";
+  hook_init(&h, HOOK_COUNTING);
+  m = s0_snap_machine(&h, good, size, 1u, 3u);
+  snap = s0_snap_take(m);
+  if (xkq_snapshot(NULL, snap, (uint32_t)S0_SNAP_BYTES, &needed) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "snapshot NULL machine");
+  if (xkq_snapshot(m, snap, (uint32_t)S0_SNAP_BYTES, NULL) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "snapshot NULL needed");
+  if (xkq_snapshot(m, NULL, 16u, &needed) != XKQ_INVALID_ARGUMENT || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot NULL buffer with capacity");
+  memset(&pr, 0xAB, sizeof pr);
+  if (xkq_restore(NULL, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "restore NULL machine");
+  if (xkq_restore(m, NULL, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "restore NULL bytes");
+  if (xkq_restore(m, snap, (uint32_t)S0_SNAP_BYTES, &refusal, NULL) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "restore NULL progress");
+  if (strcmp(refusal, "untouched") != 0 || pr.ticks != 0xABABABABABABABABull) fail_exit("s0.assertions", "an INVALID_ARGUMENT restore wrote an output");
+  if (xkq_restore(m, snap, (uint32_t)S0_SNAP_BYTES, NULL, &pr) != XKQ_OK) fail_exit("s0.assertions", "restore with a NULL refusal pointer");
+  free(snap);
+  s0_finish(&m, &h);
+}
+
+/* L0 machines: snapshot is UNSUPPORTED; restore is UNSUPPORTED with refusal snapshot.profile and the progress untouched. */
+static void s0_case_snapshot_l0_unsupported(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_allocator al;
+  xkq_machine *l0 = NULL;
+  xkq_machine *s0;
+  uint8_t *snap;
+  uint32_t needed = 0xDEADBEEFu;
+  hook h0;
+  hook_init(&h, HOOK_COUNTING);
+  hook_init(&h0, HOOK_COUNTING);
+  s0 = s0_snap_machine(&h, good, size, 1u, 3u);
+  snap = s0_snap_take(s0);
+  al = mk_alloc(&h0);
+  if (xkq_create("diag-l0", &al, &l0, NULL) != XKQ_OK) fail_exit("s0.assertions", "L0 create");
+  if (xkq_snapshot(l0, NULL, 0u, &needed) != XKQ_UNSUPPORTED || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "L0 snapshot size query");
+  s0_snap_expect_refusal(l0, snap, (uint32_t)S0_SNAP_BYTES, "snapshot.profile", "L0 restore");
+  if (xkq_destroy(&l0) != XKQ_OK) fail_exit("s0.assertions", "L0 destroy");
+  free(snap);
+  s0_finish(&s0, &h);
+}
+
+/* Before load: snapshot (size query and full) and restore are BAD_STATE and write no output. */
+static void s0_case_snapshot_before_load(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  uint8_t *snap;
+  hook hs;
+  xkq_machine *src;
+  uint32_t needed = 0xDEADBEEFu;
+  uint8_t buf[8];
+  hook_init(&h, HOOK_COUNTING);
+  hook_init(&hs, HOOK_COUNTING);
+  m = new_s0_machine(&h);
+  src = s0_snap_machine(&hs, good, size, 1u, 3u);
+  snap = s0_snap_take(src);
+  if (xkq_snapshot(m, NULL, 0u, &needed) != XKQ_BAD_STATE || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot size query before load");
+  if (xkq_snapshot(m, buf, (uint32_t)sizeof buf, &needed) != XKQ_BAD_STATE || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot before load");
+  free(snap);
+  s0_finish(&m, &h);
+  s0_finish(&src, &hs);
+}
+
+static void s0_case_restore_before_load(const uint8_t *good, uint32_t size) {
+  hook h;
+  hook hs;
+  xkq_machine *m;
+  xkq_machine *src;
+  uint8_t *snap;
+  xkq_progress pr;
+  const char *refusal = "untouched";
+  hook_init(&h, HOOK_COUNTING);
+  hook_init(&hs, HOOK_COUNTING);
+  m = new_s0_machine(&h);
+  src = s0_snap_machine(&hs, good, size, 1u, 3u);
+  snap = s0_snap_take(src);
+  memset(&pr, 0xAB, sizeof pr);
+  if (xkq_restore(m, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_BAD_STATE) fail_exit("s0.assertions", "restore before load");
+  if (strcmp(refusal, "untouched") != 0 || pr.ticks != 0xABABABABABABABABull) fail_exit("s0.assertions", "restore before load wrote an output");
+  free(snap);
+  s0_finish(&m, &h);
+  s0_finish(&src, &hs);
+}
+
+/* A snapshot of a machine loaded with the PASS image restored into a machine loaded with the FAIL image (another content): UNSUPPORTED
+ * with snapshot.content, progress untouched, and the destination's own snapshot is byte-identical before and after. */
+static void s0_case_restore_wrong_content(const uint8_t *good, uint32_t size, const uint8_t *other, uint32_t other_size) {
+  hook ha;
+  hook hb;
+  xkq_machine *a;
+  xkq_machine *b;
+  uint8_t *snap_a;
+  uint8_t *before;
+  uint8_t *after;
+  hook_init(&ha, HOOK_COUNTING);
+  hook_init(&hb, HOOK_COUNTING);
+  a = s0_snap_machine(&ha, good, size, 1u, 3u);
+  b = s0_snap_machine(&hb, other, other_size, 1u, 3u);
+  snap_a = s0_snap_take(a);
+  before = s0_snap_take(b);
+  s0_snap_expect_refusal(b, snap_a, (uint32_t)S0_SNAP_BYTES, "snapshot.content", "wrong content");
+  after = s0_snap_take(b);
+  if (memcmp(before, after, (size_t)S0_SNAP_BYTES) != 0) fail_exit("s0.assertions", "a wrong-content restore changed the machine");
+  free(snap_a);
+  free(before);
+  free(after);
+  s0_finish(&a, &ha);
+  s0_finish(&b, &hb);
+}
+
+/* One flipped byte per region. Predicted ids, written before the run: without recomputing the trailer CRC the CRC gate runs first, so a
+ * flip in the header (byte 44), WRAM (payload 224 + 100), VRAM (246420 + 7), ARAM (429120 + 1000) or the trailer (last byte) is
+ * snapshot.crc. With the CRC recomputed: byte 0 snapshot.magic, byte 4 snapshot.version, byte 5 snapshot.reserved, byte 8
+ * snapshot.length, byte 12 snapshot.profile, byte 40 snapshot.content, byte 44 set to 2 snapshot.facade, payload 108 (CPU fault) set to 1
+ * snapshot.fault, the snes_line word set to 272 snapshot.field. A WRAM, VRAM or ARAM flip with the CRC recomputed is data and is
+ * ACCEPTED (control: the harness can accept; the restored machine's snapshot then shows exactly that flipped byte). */
+static void s0_case_restore_flip_regions(const uint8_t *good, uint32_t size) {
+  enum { HDR = 64 };
+  hook h;
+  hook h2;
+  xkq_machine *a;
+  xkq_machine *b;
+  uint8_t *snap;
+  uint8_t *edited = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
+  uint8_t *check;
+  uint32_t i;
+  static const uint32_t crc_flips[5] = {44u, (uint32_t)HDR + 224u + 100u, (uint32_t)HDR + 246420u + 7u, (uint32_t)HDR + 429120u + 1000u,
+                                        (uint32_t)S0_SNAP_BYTES - 1u};
+  struct {
+    uint32_t at;
+    uint8_t value;
+    const char *id;
+  } edits[] = {{0u, 0x59u, "snapshot.magic"},      {4u, 2u, "snapshot.version"},    {5u, 1u, "snapshot.reserved"},
+               {8u, 65u, "snapshot.length"},       {12u, 'x', "snapshot.profile"},  {40u, 0xFFu, "snapshot.content"},
+               {44u, 2u, "snapshot.facade"},       {(uint32_t)HDR + 108u, 1u, "snapshot.fault"}};
+  if (edited == NULL) fail_exit("s0.assertions", "buffer");
+  hook_init(&h, HOOK_COUNTING);
+  hook_init(&h2, HOOK_COUNTING);
+  a = s0_snap_machine(&h, good, size, 1u, 3u);
+  b = s0_snap_machine(&h2, good, size, 2u, 5u);
+  snap = s0_snap_take(a);
+  for (i = 0u; i < 5u; i++) {
+    memcpy(edited, snap, (size_t)S0_SNAP_BYTES);
+    edited[crc_flips[i]] ^= 0x10u;
+    s0_snap_expect_refusal(b, edited, (uint32_t)S0_SNAP_BYTES, "snapshot.crc", "flip without recomputed CRC");
+  }
+  for (i = 0u; i < (uint32_t)(sizeof edits / sizeof edits[0]); i++) {
+    memcpy(edited, snap, (size_t)S0_SNAP_BYTES);
+    edited[edits[i].at] = edits[i].value;
+    s0_snap_recrc(edited);
+    s0_snap_expect_refusal(b, edited, (uint32_t)S0_SNAP_BYTES, edits[i].id, edits[i].id);
+  }
+  /* snes_line = 272 (payload 131300, a 32-bit word): low byte 0x10, next byte 0x01 */
+  memcpy(edited, snap, (size_t)S0_SNAP_BYTES);
+  edited[HDR + 131300 + 1] = 1u;
+  edited[HDR + 131300] = 0x10u;
+  s0_snap_recrc(edited);
+  s0_snap_expect_refusal(b, edited, (uint32_t)S0_SNAP_BYTES, "snapshot.field", "snes_line 272");
+  /* data flips with a valid CRC are accepted, and the byte is really copied */
+  memcpy(edited, snap, (size_t)S0_SNAP_BYTES);
+  edited[HDR + 429120 + 1000] ^= 0x10u;
+  s0_snap_recrc(edited);
+  if (memcmp(edited, snap, (size_t)S0_SNAP_BYTES) == 0) fail_exit("s0.assertions", "the data flip did not change the snapshot");
+  {
+    xkq_progress pr;
+    const char *refusal = NULL;
+    if (xkq_restore(b, edited, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_OK || refusal != NULL)
+      fail_exit("s0.assertions", "a data flip with a valid CRC was refused (%s)", refusal == NULL ? "(null)" : refusal);
+  }
+  check = s0_snap_take(b);
+  if (memcmp(check, edited, (size_t)S0_SNAP_BYTES) != 0) fail_exit("s0.assertions", "the accepted data flip was not restored byte for byte");
+  free(check);
+  free(snap);
+  free(edited);
+  s0_finish(&a, &h);
+  s0_finish(&b, &h2);
+}
+
+/* Refusal twin: B and T are identical machines (seed 2, advanced 120000 clocks in one request, so a frame is published). Refused
+ * restores of three kinds go to B; B's snapshot equals T's before and after and, advanced equally, B and T give equal progress, video
+ * and audio and report (s0_advance_twins). */
+static void s0_case_restore_refusal_twin(const uint8_t *good, uint32_t size) {
+  hook ha;
+  hook hb;
+  hook ht;
+  xkq_machine *a;
+  xkq_machine *b;
+  xkq_machine *t;
+  uint8_t *snap;
+  uint8_t *edited = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
+  uint8_t *sb;
+  uint8_t *st_;
+  xkq_progress p;
+  if (edited == NULL) fail_exit("s0.assertions", "buffer");
+  hook_init(&ha, HOOK_COUNTING);
+  hook_init(&hb, HOOK_COUNTING);
+  hook_init(&ht, HOOK_COUNTING);
+  a = s0_snap_machine(&ha, good, size, 1u, 3u);
+  b = new_s0_seed_loaded(&hb, good, size, 2u);
+  t = new_s0_seed_loaded(&ht, good, size, 2u);
+  if (xkq_advance(b, 120000u, &p) != XKQ_OK || xkq_advance(t, 120000u, &p) != XKQ_OK) fail_exit("s0.assertions", "twin advance");
+  snap = s0_snap_take(a);
+  memcpy(edited, snap, (size_t)S0_SNAP_BYTES);
+  edited[64 + 5000] ^= 0x10u;
+  s0_snap_expect_refusal(b, edited, (uint32_t)S0_SNAP_BYTES, "snapshot.crc", "twin crc");
+  memcpy(edited, snap, (size_t)S0_SNAP_BYTES);
+  edited[64 + 131300 + 1] = 1u;
+  edited[64 + 131300] = 0x10u;
+  s0_snap_recrc(edited);
+  s0_snap_expect_refusal(b, edited, (uint32_t)S0_SNAP_BYTES, "snapshot.field", "twin field");
+  s0_snap_expect_refusal(b, snap, (uint32_t)S0_SNAP_BYTES - 1u, "snapshot.length", "twin short");
+  sb = s0_snap_take(b);
+  st_ = s0_snap_take(t);
+  if (memcmp(sb, st_, (size_t)S0_SNAP_BYTES) != 0) fail_exit("s0.assertions", "refused restores changed machine B");
+  s0_advance_twins(b, t, 4093u, "after refused restores");
+  free(sb);
+  free(st_);
+  free(snap);
+  free(edited);
+  s0_finish(&a, &ha);
+  s0_finish(&b, &hb);
+  s0_finish(&t, &ht);
+}
+
+/* Neither entry calls an allocator hook: counting hooks (calls, allocations and frees) do not move across a size query, a full
+ * snapshot, a too-small call, a successful restore and three refused restores. */
+static void s0_case_snapshot_no_allocation(const uint8_t *good, uint32_t size) {
+  hook ha;
+  hook hb;
+  xkq_machine *a;
+  xkq_machine *b;
+  uint8_t *snap = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
+  uint8_t *edited = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
+  uint32_t needed = 0u;
+  xkq_progress pr;
+  const char *refusal = NULL;
+  uint64_t calls;
+  uint64_t allocs;
+  uint64_t frees;
+  if (snap == NULL || edited == NULL) fail_exit("s0.assertions", "buffer");
+  hook_init(&ha, HOOK_COUNTING);
+  hook_init(&hb, HOOK_COUNTING);
+  a = s0_snap_machine(&ha, good, size, 1u, 3u);
+  b = s0_snap_machine(&hb, good, size, 2u, 5u);
+  calls = ha.calls + hb.calls;
+  allocs = ha.allocs + hb.allocs;
+  frees = ha.frees + hb.frees;
+  (void)xkq_snapshot(a, NULL, 0u, &needed);
+  (void)xkq_snapshot(a, snap, (uint32_t)S0_SNAP_BYTES - 1u, &needed);
+  if (xkq_snapshot(a, snap, (uint32_t)S0_SNAP_BYTES, &needed) != XKQ_OK) fail_exit("s0.assertions", "snapshot");
+  memcpy(edited, snap, (size_t)S0_SNAP_BYTES);
+  edited[64 + 5000] ^= 0x10u;
+  (void)xkq_restore(b, edited, (uint32_t)S0_SNAP_BYTES, &refusal, &pr);
+  (void)xkq_restore(b, snap, (uint32_t)S0_SNAP_BYTES - 1u, &refusal, &pr);
+  edited[0] = 0u;
+  s0_snap_recrc(edited);
+  (void)xkq_restore(b, edited, (uint32_t)S0_SNAP_BYTES, &refusal, &pr);
+  if (xkq_restore(b, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_OK) fail_exit("s0.assertions", "restore");
+  if (ha.calls + hb.calls != calls || ha.allocs + hb.allocs != allocs || ha.frees + hb.frees != frees) {
+    fail_exit("s0.assertions", "snapshot or restore called an allocator hook (calls %" PRIu64 " allocs %" PRIu64 " frees %" PRIu64 ")",
+              (ha.calls + hb.calls) - calls, (ha.allocs + hb.allocs) - allocs, (ha.frees + hb.frees) - frees);
+  }
+  free(snap);
+  free(edited);
+  s0_finish(&a, &ha);
+  s0_finish(&b, &hb);
+}
+
 static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size, const uint8_t *other,
                             uint32_t other_size) {
   if (name == NULL || good == NULL || good_size != 32768u) {
@@ -1776,6 +2159,17 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
   else if (strcmp(name, "report-size-query") == 0) s0_case_report_size_query(good, good_size);
   else if (strcmp(name, "report-null-capacity") == 0) s0_case_report_null_capacity(good, good_size);
   else if (strcmp(name, "snapshot-roundtrip") == 0) s0_case_snapshot_roundtrip(good, good_size);
+  else if (strcmp(name, "snapshot-size-query") == 0) s0_case_snapshot_size_query(good, good_size);
+  else if (strcmp(name, "snapshot-too-small") == 0) s0_case_snapshot_too_small(good, good_size);
+  else if (strcmp(name, "snapshot-null-rules") == 0) s0_case_snapshot_null_rules(good, good_size);
+  else if (strcmp(name, "snapshot-l0-unsupported") == 0) s0_case_snapshot_l0_unsupported(good, good_size);
+  else if (strcmp(name, "snapshot-before-load") == 0) s0_case_snapshot_before_load(good, good_size);
+  else if (strcmp(name, "restore-before-load") == 0) s0_case_restore_before_load(good, good_size);
+  else if (strcmp(name, "restore-wrong-content") == 0 && other != NULL)
+    s0_case_restore_wrong_content(good, good_size, other, other_size);
+  else if (strcmp(name, "restore-flip-regions") == 0) s0_case_restore_flip_regions(good, good_size);
+  else if (strcmp(name, "restore-refusal-twin") == 0) s0_case_restore_refusal_twin(good, good_size);
+  else if (strcmp(name, "snapshot-no-allocation") == 0) s0_case_snapshot_no_allocation(good, good_size);
   else if (strcmp(name, "report-undersized") == 0) s0_case_report_undersized(good, good_size);
   else if (strcmp(name, "report-idempotent") == 0) s0_case_report_idempotent(good, good_size);
   else if (strcmp(name, "wram-before-load") == 0) s0_case_wram_before_load();
