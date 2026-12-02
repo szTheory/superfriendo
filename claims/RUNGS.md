@@ -46,6 +46,12 @@ checker requires all of the following, and prints a `claim.*` reason token when 
    `not_tested=` line (`claim.not-tested-empty`); every required key is present
    (`claim.missing-key`).
 
+7. A claim that cites an L3 check carries at least one `expected_note=docs/PATH` line naming
+   a non-empty authored expected-result note under `docs/`; a missing, empty or out-of-tree
+   note is refused (`claim.l3-no-expected-note`, FIX-05). A ROM without such a note is an
+   observation, not evidence. The sweep proves the refusal on three mutants and accepts one
+   positive control.
+
 Repeated keys keep file order. Printed claim summary lines are sorted under `LC_ALL=C`.
 
 ## Limits of the claim lint
