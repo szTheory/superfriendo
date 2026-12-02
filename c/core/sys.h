@@ -127,7 +127,7 @@
 /* Bytes serialized after the audio block (appended by plans 06-02..06-04). */
 #define XKQ_SNES_OAM_BYTES 544u
 #define XKQ_SNES_PPU_LOG_ENTRIES 64u
-#define XKQ_SNES_PPU2_WORDS (17u + 2u * XKQ_SNES_PPU_LOG_ENTRIES + 3u)
+#define XKQ_SNES_PPU2_WORDS (17u + 2u * XKQ_SNES_PPU_LOG_ENTRIES + 3u + 12u)
 #define XKQ_SNES_PPU2_STATE_BYTES (XKQ_SNES_PPU2_WORDS * 4u + XKQ_SNES_OAM_BYTES + XKQ_SNES_FRAME_BYTES)
 #define XKQ_SNES_HDMA_STATE_BYTES (12u * 4u)
 /* Plan 07-07: the integrated SPC700 + S-DSP + 64 KiB ARAM and the raw 32 kHz S16 stereo ring. Serialized sizes, field by field:
@@ -343,6 +343,16 @@ typedef struct xkq_core_sys {
   uint32_t snes_ppu_vofs[4];     /* BG1..BG4 vertical scroll, 10 bits */
   uint32_t snes_ppu_log_count;   /* PPU register writes appended since power-on (wraps at 2^32) */
   uint32_t snes_ppu_log[XKQ_SNES_PPU_LOG_ENTRIES][2]; /* w0 = line | horizontal << 16; w1 = reg | value << 8 | frame_id << 16 */
+  /* Plan 09-01 (PPU-04): window registers, stored raw (8 bits) and applied from the next line boundary. */
+  uint32_t snes_ppu_w12sel;      /* $2123: bits 3-0 BG1 nibble, 7-4 BG2 nibble */
+  uint32_t snes_ppu_w34sel;      /* $2124: bits 3-0 BG3 nibble, 7-4 BG4 nibble (stored, never drawn in mode 1) */
+  uint32_t snes_ppu_wobjsel;     /* $2125: bits 3-0 OBJ nibble, 7-4 colour-window nibble */
+  uint32_t snes_ppu_wh[4];       /* $2126-$2129: W1 left, W1 right, W2 left, W2 right */
+  uint32_t snes_ppu_wbglog;      /* $212A: 2-bit logic per BG1..BG4 */
+  uint32_t snes_ppu_wobjlog;     /* $212B: 2-bit logic for OBJ (1-0) and colour (3-2) */
+  uint32_t snes_ppu_ts;          /* $212D */
+  uint32_t snes_ppu_tmw;         /* $212E */
+  uint32_t snes_ppu_tsw;         /* $212F */
   uint32_t snes_ppu2_reserved[3];
   /* Plan 06-04 (D6-04): HDMA channel enable and per-channel state (bit 0 active, bit 1 transfer on this line). */
   uint32_t snes_hdma_enable;

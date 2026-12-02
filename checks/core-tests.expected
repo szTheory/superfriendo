@@ -161,3 +161,4 @@ s0.timeline-overflow
 s0.view-state
 sys.init-writes-every-byte
 sys.size-align
+ppu.window-single
