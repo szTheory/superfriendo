@@ -200,3 +200,4 @@ ppu.m7-signext
 ppu.m7-hdma-lines
 ppu.m7-layer-gates
 ppu.m7-floor-neg
+ppu.forceblank-bright

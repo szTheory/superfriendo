@@ -314,3 +314,66 @@ sys-m7-hflip	c/core/sys.c	(s->snes_ppu_m7sel & 1u) != 0u ? 255u - x : x;	(s->sne
 sys-m7-vflip	c/core/sys.c	(s->snes_ppu_m7sel & 2u) != 0u ? 255u - y : y;	(s->snes_ppu_m7sel & 2u) != 0u ? 256u - y : y;	core=ppu.m7-flip
 sys-m7-latch-shared	c/core/sys.c	return (d << 8) | s->snes_ppu_m7_latch;	return (d << 8) | s->snes_ppu_ofs_latch;	core=ppu.m7-floor-neg,ppu.m7-latch,ppu.m7-scale-half,ppu.m7-rotate90,ppu.m7-shear,ppu.m7-signext
 sys-m7-floor-trunc	c/core/sys.c	return v >= 0 ? v / 256 : -((-v + 255) / 256);	return v / 256;	core=ppu.m7-floor-neg
+# Plan 10-01, rows 2-12 (HRD-04; DEV2-M6: 77 mutants plus `none`, ceiling 80). Declared sets below were derived by hand from the case
+#   operands of tests/core/ppu_cases_m7.h, ppu_cases_hdma.h and ppu_cases_math.h and the mutated expressions of c/core/sys.c, and were
+#   committed BEFORE the sweep that first includes them. Facts used: VRAM is zeroed at power-on (unwritten bytes read 0); WRAM is the
+#   seeded fill of power value 0x0123456789ABCDEF, obtained from the independent tests/core/poweron_ref.c (never from the core):
+#   0x1000: 6e b0 a6 b7 8c f2 06 9c fe 2c f2 44 b5 3b 0c ae f3 | 0x1010: f3 6e 0a 73 43 cf bf 27 | 0x1100: 6a b8 b1 5a c7 85 54 51 c1 ed |
+#   0x1111: f5 8d e1 29 | 0x2000: be 47 ef 75. The ROM of ppu_image_new is zero filled. Every ppu run ends right after line 0 of the
+#   new frame (ppu.hdma-indirect states it: pointer 0x2004), the published frame holds lines 0..223 of the frame before.
+#   sys-m7-s13-sign (13-bit sign lost): a case fails when a negative CX/CY/HOFS/VOFS changes a probed pixel. ppu.m7-offset-clip (HOFS
+#     -1100: ox 948, (100,0) leaves the plane), ppu.m7-transparent and ppu.m7-tile0 (HOFS -8: (0,0) reads P(1016,0) = index 12 instead of
+#     backdrop / tile 0), ppu.m7-wrap through its M7SEL 0x80 control (HOFS stays -8: (0,0) is P(1016,0), the wrap sub-cases hide the error
+#     because 8184 and -8 differ by a multiple of 1024), ppu.m7-floor-neg (HOFS -1 gives ox 1023, px 511 at x = 0: P(511,0) = index 4 instead of
+#     the backdrop). NOT ppu.m7-signext: sub-case 1 runs at wrap with CX = HOFS = -1, px = x + 8191 and 8191 mod 1024 = 1023 = -1 mod 1024.
+#   sys-m7-clip-neg (negative clip returns n & 1023): ppu.m7-offset-clip (n = -1100), ppu.m7-rotate90 and its identity control (n = -128:
+#     px = y + 1024 leaves the plane at M7SEL 0x80), ppu.m7-signext (CX = 128: n = -128 in sub-cases 2 and 3 at M7SEL 0x80), ppu.m7-tile0,
+#     ppu.m7-transparent and ppu.m7-wrap through its control (n = -8, ox 1016 in bounds), ppu.m7-floor-neg (n = -1, x = 0). Not signext sub-case
+#     1 (n = HOFS - CX = 0).
+#   sys-m7-fill-tile0 (over == 3 becomes over == 1): only out-of-bounds probes under M7SEL 0x40 or 0xC0 differ: ppu.m7-wrap (0x40 sub-case,
+#     (0,0): tile 0 index 13 instead of the wrapped 12) and ppu.m7-tile0 (0xC0: wraps to index 12 instead of tile 0 index 13).
+#   sys-m7-oob-low (px < 0 becomes px < -1; a shape admitted only because a kill is proven): px = -1 is fetched as map byte vram[0xFFFE] = 0
+#     (tile 0) and tile 0 pixel (7,0) = index 14 (13 + (7 & 1)). Probes with px = -1: ppu.m7-signext sub-case 1 ((0,0): 14 instead of
+#     YELLOW) and ppu.m7-floor-neg ((0,0) and, at HOFS -3, (2,0): 14 instead of the backdrop). No other case has px = -1 (offset-clip px is
+#     -66, wrap/transparent/tile0 -8 and -7, rotate90 and the others are non-negative).
+#   sys-hdma-repeat-bit (repeat bit read from bit 6 of the counter as it stands at the start of the line: the table byte on the first line,
+#     bit 7 | the remaining count afterwards): ppu.hdma-counter (0x83 -> bit 6 clear, no repeat: y = 6, 7 keep GREEN), ppu.hdma-indirect (0x82:
+#     line 1 loses its transfer), ppu.hdma-linecount (0xC0: repeat for line 1 only, since the stored 0xBF has bit 6 clear, so y = 2 stays GREEN;
+#     the 0x40 control gains repeat). Not patterns (one-line tables never reach the state line), channels, guest, math bands and m7 lines
+#     (counts below 0x40 without bit 7).
+#   sys-hdma-init-start (current table address low byte taken from the high byte of the start): every case writes a start with different bytes
+#     (0x1000, 0x1100, 0x8800), so each starts at 0x1010, 0x1111 or 0x8888 and cannot produce its asserted writes, pixels or pointer:
+#     patterns, counter, linecount, channels, indirect, guest (ROM 0x8888 is zero: no counter, the channel ends), math-hdma-bands (first
+#     COLDATA write 0x6E) and m7-hdma-lines (A = 0x0A6E at line 0): all eight.
+#   sys-hdma-indirect-step (indirect entry advances the table address by 1, not 2): only ppu.hdma-indirect has an indirect table: the next
+#     counter is read at 0x1002 (0x20, then the pointer 0x8C00 from 0x1003-4), so after the run the pointer is 0x8C04, not 0x2008.
+#   sys-hdma-mode3-length (pattern 3 writes 2 bytes, not 4): the cases with DMAP & 7 = 3: patterns (mode 3 expects four writes), counter,
+#     linecount, channels, indirect (0x43) and guest (colour data never written). Not math bands (pattern 0) and m7 lines (pattern 2).
+#   sys-hdma-zero-ends (a zero counter no longer ends the channel: it transfers the bytes after the terminator once and idles 127 lines).
+#     Classified case by case by when the terminator is reached and what is observed afterwards, using the fill bytes above:
+#     ppu.hdma-counter FAILS (the no-repeat control reads a zero counter at line 8: bytes 0x100B..0x100E = 00 00 7C 00 set CGRAM[0] = 0x007C
+#     where GREEN is expected to the end); ppu.hdma-guest FAILS (zero counter at line 8 or 12: the zero ROM bytes after the table write
+#     CGRAM[0] = 0, black instead of GREEN); ppu.math-hdma-bands FAILS (terminator at the end of line 8, line 9 transfers fill byte 0x9C to
+#     COLDATA: blue 28 where blue 2 is expected at y = 9); ppu.hdma-indirect FAILS (terminator at the end of line 1: the pointer becomes
+#     0xF28C from 0x1004-5 and ends at 0xF290, not 0x2008). SURVIVE: ppu.hdma-patterns (the run ends right after line 0, the extra transfer
+#     is at line 1 and the last writes are line 0's), ppu.hdma-linecount (both tables end exactly at line 223, after the last visible line),
+#     ppu.hdma-channels (the channel 0 terminator transfer at line 1 writes CGRAM[0x9C], channel 1's at line 10 is below the probes at
+#     lines 0 and 5), ppu.m7-hdma-lines (the terminator is at the end of line 7, probes are at lines 2 to 5). Row kept, no replacement.
+#   sys-hdma-refuse-pattern (pattern 4 refused as well): ppu.hdma-patterns only (mode 4 expects four writes). `> 5u` was not used: pattern 5
+#     would index k_snes_hdma_length[5], out of bounds in the mutant build; pattern 5 and the direction bit refusals are already asserted.
+#   sys-render-forceblank (the forced-blank test removed from the render condition): ppu.forceblank-bright only (INIDISP 0x8F and 0x87
+#     render red and 14 instead of black). Every other forced-blank write is INIDISP 0x80, brightness 0, black either way: a new case was
+#     required, otherwise this row would have been equivalent against the existing cases.
+#   Dropped by decision (D-04): brightness divisor 15 to 16 (every full-brightness render changes: a huge kill set) and brightness 0
+#     (equivalent: red = green = blue = 0 and colour 0 either way).
+sys-m7-s13-sign	c/core/sys.c	if ((raw & 0x1000u) != 0u) v -= 0x2000;	if ((raw & 0x1000u) != 0u) v -= 0;	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
+sys-m7-clip-neg	c/core/sys.c	return n >= 0 ? m : m - 1024;	return m;	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
+sys-m7-fill-tile0	c/core/sys.c	if (over == 3u)	if (over == 1u)	core=ppu.m7-tile0,ppu.m7-wrap
+sys-m7-oob-low	c/core/sys.c	px < 0 ||	px < -1 ||	core=ppu.m7-floor-neg,ppu.m7-signext
+sys-hdma-repeat-bit	c/core/sys.c	(counter & 0x80u) != 0u ? 2u : 0u	(counter & 0x40u) != 0u ? 2u : 0u	core=ppu.hdma-counter,ppu.hdma-indirect,ppu.hdma-linecount
+sys-hdma-init-start	c/core/sys.c	s->snes_dma_regs[c][8] = s->snes_dma_regs[c][2];	s->snes_dma_regs[c][8] = s->snes_dma_regs[c][3];	core=ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,ppu.hdma-indirect,ppu.hdma-guest,ppu.math-hdma-bands,ppu.m7-hdma-lines
+sys-hdma-indirect-step	c/core/sys.c	at = (at + 2u) & 0xFFFFu;	at = (at + 1u) & 0xFFFFu;	core=ppu.hdma-indirect
+sys-hdma-mode3-length	c/core/sys.c	{1u, 2u, 2u, 4u, 4u}	{1u, 2u, 2u, 2u, 4u}	core=ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,ppu.hdma-indirect,ppu.hdma-guest
+sys-hdma-zero-ends	c/core/sys.c	if (counter == 0u) {	if (counter == 0xFFu) {	core=ppu.hdma-counter,ppu.hdma-guest,ppu.math-hdma-bands,ppu.hdma-indirect
+sys-hdma-refuse-pattern	c/core/sys.c	(s->snes_dma_regs[c][0] & 7u) > 4u	(s->snes_dma_regs[c][0] & 7u) > 3u	core=ppu.hdma-patterns
+sys-render-forceblank	c/core/sys.c	(s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u	brightness != 0u	core=ppu.forceblank-bright
