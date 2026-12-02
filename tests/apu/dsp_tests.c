@@ -185,6 +185,20 @@ static void t_adsr(void) {
   /* sustain rate 31: 764 - ((763>>8)+1) = 764 - 3 = 761 */
   run_counter(0x0201);
   check("adsr", dsp.v_env[0] == 761, "sustain decrease", dsp.v_env[0], 761);
+  /* attack end threshold (W1 gap closure). Attack rate 0 is hardware rate 1: period 2048, offset 0, so it fires when
+     counter % 2048 == 0, e.g. at counter 2048, and adds +32. Starting at 0x7C0 = 1984 the step lands on
+     2016 = 0x7E0 exactly, and "until >= 0x7E0" switches to decay. Starting at 1983 the step lands on 2015 = 0x7DF, one
+     below the threshold, which must stay in attack. */
+  steady_setup();
+  w(0x05, 0x80); w(0x06, 0x00);    /* ADSR on, attack rate 0 (rate 1), decay rate 0 */
+  w(XKQ_DSP_KON, 1);
+  run(5);
+  dsp.v_env[0] = 0x7BF;
+  run_counter(2048);
+  check("adsr", dsp.v_env[0] == 0x7DF && dsp.v_mode[0] == XKQ_DSP_MODE_ATTACK, "0x7DF is below the attack end", dsp.v_env[0], 0x7DF);
+  dsp.v_env[0] = 0x7C0;
+  run_counter(2048);
+  check("adsr", dsp.v_env[0] == 0x7E0 && dsp.v_mode[0] == XKQ_DSP_MODE_DECAY, "0x7E0 ends the attack", dsp.v_env[0], 0x7E0);
   end("adsr");
 }
 
@@ -281,6 +295,17 @@ static void t_pitch_modulation(void) {
   run(1); check("pitch-modulation", dsp.v_counter[1] == 14316u, "counter after sample 8", dsp.v_counter[1], 14316);
   run(1); check("pitch-modulation", dsp.v_counter[1] == 20444u, "counter after sample 9", dsp.v_counter[1], 20444);
   run(1); check("pitch-modulation", dsp.v_counter[1] == 26572u, "counter after sample 10", dsp.v_counter[1], 26572);
+  /* the modulated pitch is capped at $3FFF (W1 gap closure). Voice 1 pitch $3F00 = 16128 with the same voice 0 outputs
+     0, 2714, 13549, 16256 at samples 6-9: sample 6 adds 16128 (no modulation yet); sample 7: 84*16128>>10 = 1323, 17451 is
+     over the cap so it adds 16383; sample 8: 423*16128>>10 = 6662, 22790 -> 16383; sample 9: 508*16128>>10 = 8001, 24129
+     -> 16383. Counter after sample 9: 16128 + 3*16383 = 65277, still below $10000 (no block advance yet). */
+  steady_setup();
+  voice(1, 0, 0x3F00, 0x40, 0x7F);
+  w(0x2D, 0x02);
+  w(XKQ_DSP_KON, 3);
+  run(6); check("pitch-modulation", dsp.v_counter[1] == 16128u, "capped: sample 6 is unmodulated", dsp.v_counter[1], 16128);
+  run(1); check("pitch-modulation", dsp.v_counter[1] == 32511u, "capped: sample 7 adds 16383", dsp.v_counter[1], 32511);
+  run(2); check("pitch-modulation", dsp.v_counter[1] == 65277u, "capped: sample 9 adds 16383", dsp.v_counter[1], 65277);
   end("pitch-modulation");
 }
 
@@ -348,6 +373,20 @@ static void t_echo_fir(void) {
   run(2);
   /* sample 2: hist6 = 128, hist7 = 0: (128*32)>>6 = 64; <<1 = 128; (128*64)>>7 = 64 */
   check("echo-fir", dsp.out_l == 64, "second tap one sample later", dsp.out_l, 64);
+  /* right channel alone (W1 gap closure): right $0100 at offset 2, EVOL right 64 and EVOL left 0: the same arithmetic as
+     the left unity tap gives 128 on the right and nothing on the left, so a wrong right EVOL shift is seen */
+  fresh();
+  w(0x6D, 0x40); w(0x7D, 0x01); w(0x6C, 0x20); w(0x7F, 0x40); w(0x3C, 0x40);
+  ram[0x4002] = 0x00; ram[0x4003] = 0x01;
+  run(1);
+  check("echo-fir", dsp.out_r == 128 && dsp.out_l == 0, "right unity tap", dsp.out_r, 128);
+  /* master volume right alone: voice 0 output 16256 at sample 9, VOL 64: (16256*64)>>7 = 8128; MVOL right 64, left 0:
+     (8128*64)>>7 = 4064 */
+  steady_setup();
+  w(0x1C, 0x40); w(0x0C, 0x00);
+  w(XKQ_DSP_KON, 1);
+  run(9);
+  check("echo-fir", dsp.out_r == 4064 && dsp.out_l == 0, "master right alone", dsp.out_r, 4064);
   end("echo-fir");
 }
 
@@ -368,6 +407,13 @@ static void t_echo_feedback(void) {
   ram[0x4000] = 0x00; ram[0x4001] = 0x01;
   run(3);
   check("echo-feedback", ram[0x4000] == 32 && ram[0x4001] == 0, "EDL 0 uses a 4-byte buffer", ram[0x4000], 32);
+  /* right channel feedback (W1 gap closure): right $0100 at offset 2 gives (256*64)>>7 = 128 written at offset 2, and the
+     left word at offset 0 stays 0 */
+  fresh();
+  w(0x6D, 0x40); w(0x7D, 0x01); w(0x6C, 0x00); w(0x7F, 0x40); w(0x3C, 0x40); w(0x0D, 0x40);
+  ram[0x4002] = 0x00; ram[0x4003] = 0x01;
+  run(1);
+  check("echo-feedback", ram[0x4002] == 0x80 && ram[0x4003] == 0x00 && ram[0x4000] == 0 && ram[0x4001] == 0, "right feedback write", ram[0x4002], 0x80);
   end("echo-feedback");
 }
 

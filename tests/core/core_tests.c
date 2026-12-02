@@ -4864,6 +4864,29 @@ static void case_apu_silent_without_traffic(void) {
   free(image);
 }
 
+/* The SMP catch-up stops exactly at the target (W1 gap closure). The SMP runs a NOP slide (2 cycles each, from RAM $0200) from
+ * a zero cycle count. The audio count is 4000 samples for 2684659 master clocks with remainder 0 (docs: 4000 samples per
+ * 2684659 clocks), and an SMP sample is 32 cycles, so the target is exactly 4000 * 32 = 128000 cycles. NOPs of 2 cycles reach
+ * 128000 exactly (64000 instructions), and an instruction must not be started at the target: the cycle count must stay
+ * 128000, the PC must be $0200 + 64000, and every sample was emitted. */
+static void case_apu_catch_up_boundary(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint32_t i;
+  s->halt = XKQ_HALT_STP;
+  CHECK(s->snes_apu_cycles == 0u && s->snes_apu_dsp_n == 0u && s->snes_audio_samples_total == 0u);
+  for (i = 0x0200u; i < 0xFA00u; i++) s->snes_spc.ram[i] = 0x00u; /* NOP */
+  s->snes_spc.pc = 0x0200u;
+  while (s->clock < 2684659u) CHECK(xkq_core_sys_run(s, 2684659u) == XKQ_RUN_TARGET);
+  CHECK(s->clock == 2684659u);
+  CHECK(s->snes_audio_samples_total == 4000u && s->snes_audio_remainder == 0u && s->snes_apu_dsp_n == 4000u);
+  CHECK(s->snes_apu_cycles == 128000u);
+  CHECK(s->snes_spc.pc == (uint16_t)(0x0200u + 64000u));
+  free(snes);
+  free(image);
+}
+
 /* The four ports mirror every four bytes through $217F, and a write reaches the SMP side, not the PPU log. */
 static void case_apu_port_mirror(void) {
   uint8_t *image;
@@ -5105,6 +5128,7 @@ static const case_entry g_cases[] = {
     {"apu.negative-controls", case_apu_negative_controls},
     {"apu.silent-without-traffic", case_apu_silent_without_traffic},
     {"apu.port-mirror", case_apu_port_mirror},
+    {"apu.catch-up-boundary", case_apu_catch_up_boundary},
     {"s0.interrupt-events", case_s0_interrupt_events},
     {"s0.interrupt-ties", case_s0_interrupt_ties},
     {"s0.pad-auto", case_s0_pad_auto},

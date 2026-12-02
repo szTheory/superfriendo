@@ -321,6 +321,68 @@ static void t_aram_map(void) {
   end("aram-map");
 }
 
+/* One instruction in flat mode: A, X, Y and PSW preset, `op` at $0300, one step. */
+static void run_one(uint8_t op, uint8_t a, uint8_t x, uint8_t y, uint8_t psw) {
+  xkq_core_spc700_init(&core);
+  core.flat = 1;
+  core.ram[0x0300] = op;
+  core.pc = 0x0300;
+  core.a = a; core.x = x; core.y = y; core.psw = psw;
+  xkq_core_spc700_step(&core);
+}
+
+/* DIV YA,X (W1 gap closure; hand-derived from the documented operation). H = (Y & $F) >= (X & $F), V = Y >= X, N and Z
+ * from A. If Y < 2X: A = YA / X, Y = YA % X (A is the low 8 bits of the quotient); else the overflow formula
+ * A = 255 - (YA - X*512) / (256 - X), Y = X + (YA - X*512) % (256 - X). */
+static void t_div_ya_x(void) {
+  begin();
+  /* Y:A = $0400, X = 5: 1024 = 204*5 + 4 -> A = $CC, Y = 4; 4 < 5 so V = 0 and H = (4 >= 5) = 0; N from $CC */
+  run_one(0x9E, 0x00, 0x05, 0x04, 0x00);
+  check("div-ya-x", core.a == 0xCC && core.y == 0x04 && core.psw == XKQ_SPC700_PSW_N, "Y just below X: no V", core.psw, XKQ_SPC700_PSW_N);
+  /* Y:A = $0500, X = 5: 1280 = 256*5 -> A = 0 (quotient low byte), Y = 0; Y == X sets V; H = (5 >= 5) = 1; Z from A */
+  run_one(0x9E, 0x00, 0x05, 0x05, 0x00);
+  check("div-ya-x", core.a == 0x00 && core.y == 0x00 &&
+        core.psw == (XKQ_SPC700_PSW_V | XKQ_SPC700_PSW_H | XKQ_SPC700_PSW_Z), "Y equal to X sets V", core.psw, 0x4A);
+  /* Y:A = $9034, X = $20: Y >= 2X, overflow formula: YA - X*512 = $9034 - $4000 = 20532; 256 - X = 224;
+     20532 = 91*224 + 148, so A = 255 - 91 = 164 = $A4 and Y = 32 + 148 = 180 = $B4; V = 1; H = (0 >= 0) = 1; N from $A4 */
+  run_one(0x9E, 0x34, 0x20, 0x90, 0x00);
+  check("div-ya-x", core.a == 0xA4 && core.y == 0xB4 &&
+        core.psw == (XKQ_SPC700_PSW_V | XKQ_SPC700_PSW_H | XKQ_SPC700_PSW_N), "overflow formula", core.psw, 0xC8);
+  /* Y:A = $4000, X = $20: Y == 2X is already the overflow branch: YA - X*512 = 0, so A = 255 - 0 = $FF and Y = 32 + 0 = $20;
+     V = 1; H = (0 >= 0) = 1; N from $FF (the normal branch would give A = 512 & $FF = 0, Y = 0) */
+  run_one(0x9E, 0x00, 0x20, 0x40, 0x00);
+  check("div-ya-x", core.a == 0xFF && core.y == 0x20 &&
+        core.psw == (XKQ_SPC700_PSW_V | XKQ_SPC700_PSW_H | XKQ_SPC700_PSW_N), "Y equal to 2X takes the overflow branch", core.psw, 0xC8);
+  end("div-ya-x");
+}
+
+/* DAA and DAS at the decimal-adjust limits (W1 gap closure). DAA: if C or A > $99 then A += $60 and C = 1; then if H or
+ * (A & $F) > 9 then A += 6. DAS: if !C or A > $99 then A -= $60 and C = 0; then if !H or (A & $F) > 9 then A -= 6.
+ * N and Z from A; H is not changed. */
+static void t_daa_das(void) {
+  begin();
+  /* DAA, A = $9A, C = 0, H = 0: $9A > $99 so A = $FA and C = 1; low nibble $A > 9 so A = $100 -> $00; Z set */
+  run_one(0xDF, 0x9A, 0x00, 0x00, 0x00);
+  check("daa-das", core.a == 0x00 && core.psw == (XKQ_SPC700_PSW_C | XKQ_SPC700_PSW_Z), "DAA $9A", core.a, 0x00);
+  /* DAA, A = $99, C = 0, H = 0: neither adjust applies, A stays $99 (N set) */
+  run_one(0xDF, 0x99, 0x00, 0x00, 0x00);
+  check("daa-das", core.a == 0x99 && core.psw == XKQ_SPC700_PSW_N, "DAA $99 unchanged", core.a, 0x99);
+  /* DAA, A = $0A, C = 0, H = 0: low nibble $A > 9 so A = $10; no carry */
+  run_one(0xDF, 0x0A, 0x00, 0x00, 0x00);
+  check("daa-das", core.a == 0x10 && core.psw == 0x00, "DAA low nibble $A", core.a, 0x10);
+  /* DAA, A = $09, C = 0, H = 0: low nibble 9 is not > 9, A stays $09 */
+  run_one(0xDF, 0x09, 0x00, 0x00, 0x00);
+  check("daa-das", core.a == 0x09 && core.psw == 0x00, "DAA low nibble 9", core.a, 0x09);
+  /* DAS, A = $9A, C = 1, H = 1: only A > $99 applies the first step: A = $3A, C = 0; second step: !H false but the low
+     nibble $A > 9 so A = $34; H stays set, N and Z clear */
+  run_one(0xBE, 0x9A, 0x00, 0x00, XKQ_SPC700_PSW_C | XKQ_SPC700_PSW_H);
+  check("daa-das", core.a == 0x34 && core.psw == XKQ_SPC700_PSW_H, "DAS $9A", core.a, 0x34);
+  /* DAS, A = $99, C = 1, H = 1: no adjustment, A stays $99 (N set), C and H stay set */
+  run_one(0xBE, 0x99, 0x00, 0x00, XKQ_SPC700_PSW_C | XKQ_SPC700_PSW_H);
+  check("daa-das", core.a == 0x99 && core.psw == (XKQ_SPC700_PSW_C | XKQ_SPC700_PSW_H | XKQ_SPC700_PSW_N), "DAS $99 unchanged", core.a, 0x99);
+  end("daa-das");
+}
+
 int main(void) {
   t_boot_signature();
   t_upload_and_execute();
@@ -333,6 +395,8 @@ int main(void) {
   t_rom_overlay();
   t_dsp_register_passthrough();
   t_aram_map();
+  t_div_ya_x();
+  t_daa_das();
   if (failed) { printf("FAIL-REASON: apu.test-failed\n"); return 1; }
   return 0;
 }
