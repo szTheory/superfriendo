@@ -169,6 +169,19 @@
 #   `pitch = 0x3FFF`, so for pitch >= 0x3FFF the result is 0x3FFF both ways and for pitch <= 0x3FFE neither branch is taken: identical
 #   behaviour for every input. (The assignment mutant above is the non-equivalent twin.) The verifier's :507 DAA probe was reported as
 #   possibly equivalent; it is not: A = $9A, C = 0, H = 0 gives $00 with C set, the mutant gives $A0 with C clear (`daa-das`).
+# Phase 9 plan 09-01 (PPU-04, window mutants): eight sys-win-* rows mutate the window helpers of c/core/sys.c. Each declared set was
+#   derived by hand from the operands of the ppu.window-* cases (tests/core/ppu_cases_window.h), never from a sweep:
+#   sys-win-edge-left (left edge inclusive to exclusive) is seen where a probe sits on a left edge: single (x 10), invert (x 10),
+#     empty ([5,5] and [0,255]) and edges (x 0 and 250); the logic, layers, noenable and tm-tsw probes never sit on a left edge.
+#   sys-win-edge-right (right edge to exclusive): single (x 20), invert (x 20), empty ([5,5], [0,255]) and edges (x 5, 255).
+#   sys-win-invert-dropped: invert (the whole case), empty (the inverted empty window), noenable (its 0x03 control, x 9) and logic
+#     (the 0x0B sub-case).
+#   sys-win-noenable-invert: the no-enable branch returns true when an invert bit is set; only noenable sets an invert bit
+#     without its enable bit and expects the layer unmasked.
+#   sys-win-or-as-and: only logic combines two enabled windows with logic 0. sys-win-xnor-as-xor: only logic uses logic 3.
+#   sys-win-empty-swapped: only empty has left > right.
+#   sys-win-tmw-as-tsw: the main screen gates with TSW; every case masks with TMW = 1 and TSW = 0, so all eight window cases fail
+#     (tm-tsw through its TSW-only control). Plan 09-03 adds ppu.m7-layer-gates to this row by hand.
 id	file	old	new	expect
 bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,s0.frame-guest-modes,s0.status-peek,s0.view-state,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect,bus.stall-width,sched.stall-a,sched.stall-b,sched.inject-mid-instruction,sched.hold-during-wai
@@ -210,3 +223,12 @@ spc-daa-low-limit	c/apu/spc700.c	(s->a & 0xFu) > 9u) s->a = (uint8_t)(s->a + 6u)
 spc-das-high-limit	c/apu/spc700.c	s->a > 0x99u) { s->a = (uint8_t)(s->a - 0x60u)	s->a > 0x9Au) { s->a = (uint8_t)(s->a - 0x60u)	apu=daa-das
 spc-das-low-limit	c/apu/spc700.c	(s->a & 0xFu) > 9u) s->a = (uint8_t)(s->a - 6u)	(s->a & 0xFu) > 10u) s->a = (uint8_t)(s->a - 6u)	apu=daa-das
 sys-apu-catchup-boundary	c/core/sys.c	    if (s->snes_apu_cycles < target) {	    if (s->snes_apu_cycles <= target) {	core=apu.catch-up-boundary
+
+sys-win-edge-left	c/core/sys.c	lo <= x	lo < x	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-edges
+sys-win-edge-right	c/core/sys.c	x <= hi	x < hi	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-edges
+sys-win-invert-dropped	c/core/sys.c	return snes_win_inside(s, k, x) ^ ((nibble >> (k * 2u)) & 1u);	return snes_win_inside(s, k, x);	core=ppu.window-invert,ppu.window-empty,ppu.window-noenable,ppu.window-logic
+sys-win-noenable-invert	c/core/sys.c	if (en1 == 0u && en2 == 0u) return 0u;	if (en1 == 0u && en2 == 0u) return (nibble & 5u) != 0u ? 1u : 0u;	core=ppu.window-noenable
+sys-win-or-as-and	c/core/sys.c	if (logic == 0u) return a | b;	if (logic == 0u) return a & b;	core=ppu.window-logic
+sys-win-xnor-as-xor	c/core/sys.c	return (a ^ b) ^ 1u;	return a ^ b;	core=ppu.window-logic
+sys-win-empty-swapped	c/core/sys.c	uint32_t hi = s->snes_ppu_wh[k * 2u + 1u];	uint32_t hi = s->snes_ppu_wh[k * 2u + 1u]; if (lo > hi) { uint32_t w = lo; lo = hi; hi = w; }	core=ppu.window-empty
+sys-win-tmw-as-tsw	c/core/sys.c	uint32_t gate = screen == 0u ? s->snes_ppu_tmw : s->snes_ppu_tsw;	uint32_t gate = s->snes_ppu_tsw;	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-noenable,ppu.window-logic,ppu.window-layers,ppu.window-edges,ppu.window-tm-tsw
