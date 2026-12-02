@@ -867,9 +867,10 @@ static uint32_t snes_win_masked(const xkq_core_sys *s, uint32_t x, uint32_t laye
 }
 
 /* Mode-1 compose: the winning CGRAM index for screen (0 main from TM and TMW, 1 sub from TS and TSW) at x, y.
- * *layer receives the source: 0..2 BG1-BG3, 4 OBJ, 5 backdrop. Windows remove a layer pixel before the priority
+ * The result is the CGRAM index in bits 7:0 and the source in bits 10:8: 0..2 BG1-BG3, 4 OBJ, 5 backdrop (no address-taken
+ * locals: the core object must not need a WASM stack pointer). Windows remove a layer pixel before the priority
  * comparison. */
-static uint32_t snes_m1_compose(const xkq_core_sys *s, uint32_t x, uint32_t y, uint32_t screen, uint32_t *layer) {
+static uint32_t snes_m1_compose(const xkq_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t prio3 = (s->snes_ppu_bgmode >> 3) & 1u;
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t best_rank = 0u;
@@ -900,8 +901,7 @@ static uint32_t snes_m1_compose(const xkq_core_sys *s, uint32_t x, uint32_t y, u
       best_layer = 4u;
     }
   }
-  *layer = best_layer;
-  return best_index;
+  return best_index | (best_layer << 8);
 }
 
 /* ---- plan 09-02: colour math (PPU-04) ----
@@ -922,8 +922,9 @@ static uint32_t snes_cm_chan(uint32_t m, uint32_t o, uint32_t sub, uint32_t half
 
 /* Main-screen pixel with colour math applied (brightness is applied later by the caller, R-C6). */
 static uint32_t snes_m1_color(const xkq_core_sys *s, uint32_t x, uint32_t y) {
-  uint32_t layer;
-  uint32_t idx = snes_m1_compose(s, x, y, 0u, &layer);
+  uint32_t packed = snes_m1_compose(s, x, y, 0u);
+  uint32_t layer = packed >> 8;
+  uint32_t idx = packed & 0xFFu;
   uint32_t main_rgb = snes_cgram_color(s, idx);
   uint32_t cgwsel = s->snes_ppu_cgwsel;
   uint32_t adsub = s->snes_ppu_cgadsub;
@@ -942,10 +943,9 @@ static uint32_t snes_m1_color(const xkq_core_sys *s, uint32_t x, uint32_t y) {
   if (en == 0u || prevent != 0u) return main_rgb;
   operand = s->snes_ppu_fixed[0] | (s->snes_ppu_fixed[1] << 5) | (s->snes_ppu_fixed[2] << 10);
   if ((cgwsel & 2u) != 0u) {
-    uint32_t sub_layer;
-    uint32_t sub_idx = snes_m1_compose(s, x, y, 1u, &sub_layer);
-    if (sub_layer == 5u) transparent = 1u;
-    else operand = snes_cgram_color(s, sub_idx);
+    uint32_t sub = snes_m1_compose(s, x, y, 1u);
+    if ((sub >> 8) == 5u) transparent = 1u;
+    else operand = snes_cgram_color(s, sub & 0xFFu);
   }
   half = (adsub >> 6) & 1u;
   if (clip != 0u) half = 0u;
