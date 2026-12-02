@@ -321,7 +321,7 @@ Plans:
 **Requirements**: APU-01, APU-02, APU-03, APU-04
 **Success Criteria** (what must be TRUE):
   1. The SPC700 passes pinned independent vectors with a failing negative control. The claim states the vectors' independence (JSMoo-based) and their limits.
-  2. Original or approved SPC/DSP programs assert voices, BRR, envelopes, echo/FIR, noise, pitch modulation and DSP quirks at sample level. The Phase 3 port shortcut is gone.
+  2. Original or approved SPC/DSP programs assert voices, BRR, envelopes, echo/FIR, noise and pitch modulation as modelled DSP formulas, lane-verified with hand-derived oracles. The Phase 3 port shortcut is gone. Hardware-accurate quirks (gaussian table, 32-slot timing, key-on/counter-phase quirks) are a later phase and need a G3-class fixture decision first. (Amended by the owner 2026-12-02; original: "...pitch modulation and DSP quirks at sample level", see `docs/decisions/phase7-owner-batch-2026-12-02.md`.)
   3. The SPC700 boot ROM is provided per the owner's stance, and every audio claim carries the matching IPL-fidelity or non-claim line. No Nintendo IPL image is committed or used in public CI.
   4. The core emits raw native-rate stereo samples, and a check fails if resampling or drift correction is added inside the core.
 **Gates**:
