@@ -45,9 +45,9 @@ fi
 if [ ! -x "$REPLAY" ] || [ ! -f "$CHECK_OUT/fixtures/diag-l0.bin" ]; then
   CHECK_OUT="$CHECK_OUT" /bin/bash checks/gen-l0-repro.sh || exit $?
 fi
-# Always rebuild the consumer: a stale xkq-replay without guest.wram would only fail later and less clearly.
-CHECK_OUT="$CHECK_OUT" /bin/bash checks/build-relocate.sh >"$CHECK_OUT/scenario-replay-build.log" 2>&1 || {
-  cat "$CHECK_OUT/scenario-replay-build.log"; exit 2; }
+# The consumer is rebuilt only when the tree hash differs from the stamp (shared with checks/prism-replay.sh).
+. "$ROOT/scripts/lib/consumer-stamp.sh"
+consumer_ensure || exit $?
 [ -x "$REPLAY" ] || { echo "ENV: $REPLAY is missing" >&2; exit 2; }
 
 rm -rf "$W"; mkdir -p "$W" || exit 2
