@@ -1287,6 +1287,7 @@ rather than raising a ceiling or a timeout. B0 = plan 10-05 at 771c2c3: lane 102
 | 11-01 (`scripts/lane-budget.sh --plan 11-01`) | 4d13798 (clean tree) | PASS 49/49, 49 controls (run 20261202T212158Z-29681); `BUDGET plan=11-01 real=115.92 load1=4.15 ncpu=18 mode=idle ceiling=150 verdict=ok` | 115.92 (user 308.29, sys 128.68) | idle | 4.15 | core-mutants 70, check-rights 25, core-tests 21, poison-differential 13, checker-selftest 12 | 21 | 70 |
 | 11-02 (`scripts/lane-budget.sh --plan 11-02`) | 9c74dfb (clean tree) | PASS 49/49, 49 controls (run 20261202T220805Z-43533); `BUDGET plan=11-02 real=128.74 load1=11.82 ncpu=18 mode=loaded ceiling=240 verdict=ok` | 128.74 (user 509.00, sys 189.20) | loaded (other desktop load, not this plan: 11.82 against the idle line of 9) | 11.82 | core-mutants 71, check-rights 34, core-tests 29, poison-differential 18, checker-selftest 17 | 29 | 71 |
 | 11-03 (`scripts/lane-budget.sh --plan 11-03`) | 51f3f62 (clean tree, `build/check` moved aside to `build/check-aside-11-03`) | PASS 50/50 required, 50 controls (run 20261202T222739Z-6954); `BUDGET plan=11-03 real=103.55 load1=4.30 ncpu=18 mode=idle ceiling=150 verdict=ok` | 103.55 (user 417.90, sys 138.73) | idle (4.30 against the line of 9) | 4.30 | core-mutants 58, check-rights 25, core-tests 24, poison-differential 13, checker-selftest 12 (`snapshot-roundtrip` 7, `s0-replay` 9, `runner-output` 6) | 24 | 58 |
+| 11-04 (`scripts/lane-budget.sh --plan 11-04`) | 6ac8279 (clean tree, `build/check` moved aside to `build/check-aside-11-04-run1`) | PASS 50/50 required, 50 controls (run 20261202T224744Z-47043); `BUDGET plan=11-04 real=113.87 load1=5.67 ncpu=18 mode=idle ceiling=150 verdict=ok` | 113.87 (user 485.36, sys 146.42) | idle (5.67 against the line of 9) | 5.67 | core-mutants 65, check-rights 27, core-tests 23, checker-selftest 14, poison-differential 14 (`snapshot-roundtrip` 7) | 23 | 65 |
 
 Plan 11-01 attributed delta: core-mutants +9 s (61 to 70: eleven new core cases run under each of 77 mutants), core-tests +1 s (20 to 21), no new row; attributed total +10 s, wall
 delta against B0 +13.1 s (the rest is load and noise: check-rights +1, build-relocate +1, poison-differential +2, s0-replay -1, consumer-ctest -1). RUNNING TOTAL after 11-01: 10 s of 40 s.
@@ -1314,3 +1315,20 @@ the job-bound change of plan 11-02 pays for the cases of 11-01 and 11-02), and t
 against B0 over the phase. RUNNING TOTAL after 11-03: 8 s of 40 s measured idle (4 + -3 for `core-tests` and `core-mutants` against B0, plus 7 for the new row); the
 conservative upper bound that keeps the loaded 11-02 figure (19 s) is 26 s of 40 s. The remaining 14 to 32 s must cover 11-04 to 11-08; plans that add mutants or cases still
 measure first. Plan 11-08 may cite `snapshot-roundtrip` as required-lane evidence for the four points above and for nothing else.
+
+Plan 11-04 lane record and decision. Two runs of the same candidate (6ac8279, clean tree), both `mode=idle` by the script rule (load1 under 9). First run (`build/check-aside-11-04`): 20261202T224317Z-30036,
+`BUDGET plan=11-04 real=139.24 load1=7.65 ncpu=18 mode=idle ceiling=150 verdict=ok`, core-mutants 76 s, check-rights 32, core-tests 26, poison-differential 26, identity-determinism 17,
+`snapshot-roundtrip` 13: the rows this plan did not touch (poison-differential 14 to 26, snapshot-roundtrip 7 to 13) doubled, and the 1-minute load rose from 7.65 to 12.1 during the run
+(other desktop processes), so it is a contended measurement, recorded and not used for attribution. Re-measured once after the load fell (record in the table above): 113.87 s at load 5.67,
+core-mutants 65 s, core-tests 23 s, the unchanged rows back at their earlier values. The first run's core-mutants figure (76 s) is just above the "about 75 s" line of the plan; its critical path is
+the sweep itself (89 mutants at the job bound min(8, ncpu), about 0.7 s per mutant per 8 jobs plus a per-mutant rebuild because the `c/core/sys.c` rows keep `REUSE_TEST_OBJECTS=0`), the three slowest
+rows of the lane are core-mutants, check-rights and core-tests in both runs. No ceiling, timeout or job bound was edited.
+
+Standalone sweeps (load at start): baseline 77 mutants 48 s (2.30), 78 mutants 61 s (5.29), 89 mutants 66 s (6.40). The twelve rows add about 12 mutant runs (about 0.7 to 0.8 s each at 8 jobs, so
+about 9 s of sweep wall in a quiet moment); in the idle re-measured lane the whole row is +4 s against B0 (61 to 65), because the 11-02 job-bound change had given back 3 s by 11-03.
+
+Attributed delta against B0 (idle re-measure): core-tests +3 s (20 to 23), core-mutants +4 s (61 to 65), `snapshot-roundtrip` +7 s (11-03, unchanged); plan 11-04 itself added no row and about +7 s
+to `core-mutants` against the 11-03 figure of 58 s and -1 s to `core-tests`. RUNNING TOTAL after 11-04: 14 s of 40 s measured idle; the conservative upper bound that keeps the largest observation
+of each growing row (loaded 11-02 `core-tests` +9, the contended first 11-04 run for `core-mutants` +15, `snapshot-roundtrip` +7) is 31 s of 40 s. The remaining 9 to 26 s must cover 11-05 to 11-08:
+11-05 (fuzz, scheduled), 11-06 (two more mutants, about +1.5 s of sweep, plus the trace cases and rows), 11-07 and 11-08 must measure first and use their written fallback (row to scheduled) when
+the conservative total would pass 40 s. Fallback not needed for this plan.
