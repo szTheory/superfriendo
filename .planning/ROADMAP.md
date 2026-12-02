@@ -400,7 +400,18 @@ Plans:
   1. A versioned snapshot format round-trips: snapshot + replay of the remainder equals straight-through replay, natively and under WASI (any WASM run needs its own owner window with the exact hash).
   2. Trace and diff tooling reports the first divergence between two runs with a negative control.
   3. Claims state profile, rung and not_tested lines; no hardware claim.
-**Plans:** TBD
+**Plans:** 9 plans in `.planning/phases/11-save-states-and-trace-tooling/` (serial: shared bookkeeping files, one wave each)
+
+Plans:
+- [ ] 11-01-PLAN.md — snapshot core tracer: registry rows first, snap.inc, staged restore, facade xkq_snapshot/xkq_restore, size and layout pins, capture-point cases (wave 1)
+- [ ] 11-02-PLAN.md — restore hardening: per-field range table, refusal ids, preflight differential, facade contract cases (wave 2)
+- [ ] 11-03-PLAN.md — runner --snapshot-at/--resume, sidecar, accumulator table, snapshot-roundtrip row at three capture points with controls (wave 3)
+- [ ] 11-04-PLAN.md — DEV2-M7 ruling first, twelve snapshot mutants with hand-derived sets (wave 4)
+- [ ] 11-05-PLAN.md — snapshot fuzz target, planted-defect control, promote fuzz-snapshot-parser to scheduled (wave 5)
+- [ ] 11-06-PLAN.md — trace producer: core trace-read entry, facade wrapper, xkq-trace-v0, trace-determinism row, two core mutants (wave 6)
+- [ ] 11-07-PLAN.md — xkq-trace-diff (non-installed), --bytes mapping, trace-diff row with tool-mutant sweep (wave 7)
+- [ ] 11-08-PLAN.md — claims state-snapshot-001 and debug-trace-001, WASI selftest mode (prepared, not run), window-ask printer, final lane, verifier brief (wave 8)
+- [ ] 11-09-PLAN.md — verifier triage, honest closure, STOP item for the WASM window ask (wave 9, autonomous: false)
 
 ### Phase 12: Cartridge and Region Breadth
 **Goal**: HiROM and battery SRAM work on original in-repo fixtures; PAL only if its timing constants have a primary source.
