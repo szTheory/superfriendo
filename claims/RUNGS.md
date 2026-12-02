@@ -27,6 +27,8 @@ over-claim that stays forbidden at it.
 | L5 | owner-local | Informational runs on the owner's own machine and content. | Never cited by tracked docs or CI. |
 | L6 | hardware | Comparison against real hardware. | Blocked until the owner decides; no claim may cite it. |
 
+Note on L4 and owner-local claims: L4 means replay reproducibility against the repo's own model, not an independent oracle; expectations that are hand-derived inside the repo show model self-consistency only. Claims under `claims/owner-local` are citable only on their recorded run.
+
 ## Citation rule
 
 A claim has `rung=Lk`. Each inventory check declares its own `rung` column. The claim
