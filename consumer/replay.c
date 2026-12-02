@@ -1512,6 +1512,7 @@ static int usage(void) {
           "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH]]\n"
           "                       [--measure-throughput --package-manifest PATH]\n"
           "                       [--snapshot-at N|end --snapshot-out FILE]... [--resume FILE]\n"
+          "                       [--trace FILE [--trace-cap N] [--trace-hash-every K]] (S0 only, trace-only mode)\n"
           "       xkq-run|xkq-replay [--vectors PATH] --sha256-selftest-only\n");
   return 2;
 }
@@ -2375,6 +2376,8 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   return 0;
 }
 
+#include "trace.h"
+
 int main(int argc, char **argv) {
   const char *content_path = NULL;
   const char *rec_path = NULL;
@@ -2409,8 +2412,10 @@ int main(int argc, char **argv) {
   int audio_mutation = AUDIO_MUTATION_NONE;
   snap_options snap_opt;
   snap_resume resume_state;
+  trace_options trace_opt;
   int resume_active = 0;
   int snap_active = 0;
+  int trace_active = 0;
 #ifdef XKQ_REPLAY_TESTS
   int test_output_failure = OUTPUT_TEST_NONE;
   const char *test_output_wait_path = NULL;
@@ -2421,6 +2426,9 @@ int main(int argc, char **argv) {
   output.dirfd = -1;
   memset(&snap_opt, 0, sizeof snap_opt);
   memset(&resume_state, 0, sizeof resume_state);
+  memset(&trace_opt, 0, sizeof trace_opt);
+  trace_opt.cap = TRACE_DEFAULT_CAP;
+  trace_opt.hash_every = 1u;
 
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--sha256-selftest-only") == 0) {
@@ -2488,6 +2496,20 @@ int main(int argc, char **argv) {
       snap_opt.req[snap_opt.count - 1u].path = argv[i + 1];
     } else if (strcmp(argv[i], "--resume") == 0) {
       snap_opt.resume_path = argv[i + 1];
+    } else if (strcmp(argv[i], "--trace") == 0) {
+      if (trace_opt.path != NULL) return usage();
+      trace_opt.path = argv[i + 1];
+    } else if (strcmp(argv[i], "--trace-cap") == 0) {
+      if (!snap_decimal(argv[i + 1], strlen(argv[i + 1]), &trace_opt.cap) || trace_opt.cap == 0u ||
+          trace_opt.cap > TRACE_HARD_CAP) return usage();
+    } else if (strcmp(argv[i], "--trace-hash-every") == 0) {
+      if (!snap_decimal(argv[i + 1], strlen(argv[i + 1]), &trace_opt.hash_every) || trace_opt.hash_every == 0u ||
+          trace_opt.hash_every > TRACE_HARD_CAP) return usage();
+#ifdef XKQ_REPLAY_TESTS
+    } else if (strcmp(argv[i], "--test-trace-step-units") == 0) {
+      if (!snap_decimal(argv[i + 1], strlen(argv[i + 1]), &g_trace_step_units) || g_trace_step_units == 0u ||
+          g_trace_step_units > 4096u) return usage();
+#endif
 #ifdef XKQ_REPLAY_TESTS
     } else if (strcmp(argv[i], "--alloc-fill") == 0) {
       const char *h = argv[i + 1];
@@ -2533,6 +2555,16 @@ int main(int argc, char **argv) {
     i += 1;
   }
 
+  trace_active = trace_opt.path != NULL;
+  if (trace_active != 0 && snap_opt.resume_path != NULL) {
+    printf("REFUSED: trace.resume\n");
+    return 2;
+  }
+  if (trace_active == 0 && (trace_opt.cap != TRACE_DEFAULT_CAP || trace_opt.hash_every != 1u)) return usage();
+  if (trace_active != 0 &&
+      (expect_path != NULL || output_directory != NULL || profile_record_path != NULL || package_manifest_path != NULL ||
+       workload_content_sha256 != NULL || measure_throughput != 0 || want_refusal != NULL || snap_opt.count != 0u ||
+       audio_mutation != AUDIO_MUTATION_NONE)) return usage();
   if (workload_content_sha256 != NULL &&
       (output_directory == NULL || package_manifest_path == NULL || !hex_value_string(workload_content_sha256, 64u)))
     return usage();
@@ -2623,7 +2655,7 @@ int main(int argc, char **argv) {
   } else if (is_s0_recording(&g_rec)) {
     s0 = 1;
     content_cap = (size_t)XKQ_S0_MAX_CONTENT_BYTES;
-    if (expect_path == NULL) return refuse("expect.missing", want_refusal);
+    if (expect_path == NULL && trace_active == 0) return refuse("expect.missing", want_refusal);
   } else {
     return refuse("recording.profile", want_refusal); /* unsupported profile/unit pairing */
   }
@@ -2633,6 +2665,7 @@ int main(int argc, char **argv) {
     return usage();
   if (audio_mutation == AUDIO_MUTATION_ZERO_NULL && s0 == 0) return usage();
   if (output_directory != NULL && s0 == 0) return refuse("output.profile", want_refusal);
+  if (trace_active != 0 && s0 == 0) return refuse("trace.profile", NULL);
   if ((snap_active != 0 || resume_active != 0) && s0 == 0) return refuse("snapshot.profile", want_refusal);
   if (snap_active != 0) {
     unsigned a;
@@ -2682,7 +2715,8 @@ int main(int argc, char **argv) {
     return refuse(err, want_refusal);
   }
 
-  if (output_directory != NULL || measure_throughput != 0 || snap_active != 0 || resume_active != 0) {
+  if (output_directory != NULL || measure_throughput != 0 || snap_active != 0 || resume_active != 0 ||
+      trace_active != 0) {
     hash_hex(content, content_len, content_hash);
     if (output.package_bound != 0 &&
         strcmp(content_hash, workload_content_sha256 != NULL ? workload_content_sha256
@@ -2691,6 +2725,11 @@ int main(int argc, char **argv) {
       printf("REFUSED: package.fixture-content\n");
       return 2;
     }
+  }
+  if (trace_active != 0) {
+    rc = trace_run(&g_rec, content, (uint32_t)content_len, &trace_opt, content_hash, recording_hash);
+    free(content);
+    return rc;
   }
   if (snap_active != 0) {
     strcpy(snap_opt.content_sha256, content_hash);
