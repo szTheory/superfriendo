@@ -21,28 +21,38 @@
     {
       "number": "4",
       "name": "Headless Runner and Installed-Artifact Proof",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "5",
       "name": "libfuturo Adapter Proof and Milestone Close",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "6",
       "name": "First Playable Scenario",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "7",
       "name": "Audio Subsystem",
-      "status": "pending"
+      "status": "complete"
+    },
+    {
+      "number": "8",
+      "name": "Hardening Slice",
+      "status": "complete"
+    },
+    {
+      "number": "9",
+      "name": "PPU Coverage Expansion",
+      "status": "complete"
     }
   ],
   "next": {
-    "command": "$gsd-progress --next",
-    "label": "Advance to the next step",
-      "reason": "Phase 4, Plan 10 · blocked at repository/hosted-run authority and unresolved runtime qualification"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Phases 1-9 complete; awaiting owner decisions (G6, G7, G10, G11) and the choice of the next phase"
   },
-  "updated_at": "2026-11-12T21:58:38Z"
+  "updated_at": "2026-12-02T17:12:46.486Z"
 }
