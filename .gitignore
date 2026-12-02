@@ -25,3 +25,4 @@ rs/target/
 .tools/cc65-2.19/
 .tools/.cc65-stage.*/
 build/scenario/
+.claude/worktrees/
