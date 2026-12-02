@@ -163,9 +163,10 @@ This report lists claims and does not validate their statements: the evidence of
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: the model PPU produces mode-1, OBJ, window, colour-math and mode-7 scenes, runs HDMA and multiply/divide, and matches the in-repo model's own hand-derived expectations for original guests; the half-colour rule with a fixed-colour operand and mode 7 negative fractional rounding are model choices listed under not_tested
+- statement: the model PPU produces mode-1, OBJ, window, colour-math and mode-7 scenes, runs HDMA and multiply/divide, and matches the in-repo model's own hand-derived expectations for original guests
 - evidence: core-tests (inventory rung L0)
 - not tested (28):
+  - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the alternative reading (no half step with a fixed-colour operand, see docs/decisions/phase9-half-colour-rule-2026-12-02.md) would change those pixels
   - mid-scanline effects inside one line: a register write is visible from the next line boundary by a stated model rule, not a hardware claim
   - HDMA timing against the CPU or general DMA, HDMA while a general DMA is active, enabling a channel after the frame-start initialisation, B-to-A direction, and patterns 5-7 (refused)
   - hardware latency of the multiply (8 machine cycles) and divide (16 machine cycles) and reads of the result while the unit is busy
@@ -178,7 +179,6 @@ This report lists claims and does not validate their statements: the evidence of
   - windows and colour math in modes 0 and 2-6: only mode 1 and mode 7 BG1 apply them
   - mid-line timing of the colour-math registers: a write is visible from the next line boundary by a stated model rule
   - the power-on fixed colour: (0,0,0) is a model default, not a hardware value
-  - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the alternative reading (no half step with a fixed-colour operand, see docs/decisions/phase9-half-colour-rule-2026-12-02.md) would change those pixels
   - sub-scanline timing of window register writes: a write is visible from the next line boundary by a stated model rule, not a hardware claim
   - OAM priority rotation, the per-line OBJ tile limit and time-over flags; only a 32-sprite range limit is modelled
   - VRAM address-remapping modes, OBJ interlace and $2133 settings
