@@ -1100,3 +1100,9 @@ two facade entries `xkq_snapshot` and `xkq_restore` that only loop and map statu
   mutant harness links the core object only, so no core case may call `xkq_*`). No consumer or runner may call `xkq_restore` before plan 11-02 completes the range table and the hostile-field cases.
 - Limit stated now: the three capture guests leave some fields at zero (SPC700 timer stage, HDMA state, mode 7 registers); only `snap.read-write-identity` sees an omission
   there. Its random fill is valid under the plan 11-01 validator only: when 11-02 adds ranges, each ranged field must be patched in that case.
+
+Mutant declaration added by plan 11-01 (hand-derived, not copied from an observed set): `cpu-emx-leak` leaves `pins_emx` at its in-step value (bits 4-6, non-zero in the
+S0 guests) after every instruction, while the CPU contract says it is 0 outside a step. The snapshot restore refuses `pins_emx != 0` as `snapshot.field` (11-ADVERSARIAL item 7),
+so every case that restores a machine advanced by instructions must fail under this mutant: `snap.capture-dma`, `snap.capture-midframe`, `snap.capture-queued-audible`,
+`snap.header-canonical` (its accepted control), `snap.restore-used-machine`, `snap.roundtrip-tracer` and `snap.write-read-write`. `snap.read-write-identity` patches `pins_emx` to 0 by
+hand and `snap.layout-sum` never restores, so neither is declared; the sweep observed exactly these seven.
