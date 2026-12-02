@@ -172,9 +172,9 @@ run_headless_guest() {  # run_headless_guest NAME CONTENT EXPECTATION EXPECTED(p
       echo "FAIL-REASON: s0.no-frame the short replay exposed a frame before the first wrap"
       return 1
     fi
-    if ! printf '%s\n' "$out" | grep -qx 'ipl=not-executed' || \
-       ! printf '%s\n' "$out" | grep -qx 'audio=silent-count-model' || \
-       ! printf '%s\n' "$out" | grep -qx 'apu-port-shortcut=open-bus'; then
+    if ! printf '%s\n' "$out" | grep -qx 'ipl=clean-room-original' || \
+       ! printf '%s\n' "$out" | grep -qx 'audio=dsp-model-native-32khz' || \
+       ! printf '%s\n' "$out" | grep -qx 'apu-port-shortcut=none'; then
       echo "FAIL-REASON: s0.labels headless $name omitted diagnostic-only model labels"
       return 1
     fi

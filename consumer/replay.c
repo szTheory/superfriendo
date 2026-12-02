@@ -1122,7 +1122,7 @@ static int output_finish(output_context *out, const char *replay_progress, const
       "package_flags_sha256=%s\nfixture_id=%s\nfixture_ledger_sha256=%s\nfixture_content_sha256=%s\n"
       "profile_record_sha256=%s\ng4_record_sha256=%s\nprofile_scoped_claims=none\n"
       "hardware_accuracy=model-not-qualified\nregion=NTSC\ncartridge_mapping=LoROM\n"
-      "audio=silent-count-model\nipl=not-executed\ntime_unit=%s\nrequested_end=%" PRIu64 "\n"
+      "audio=dsp-model-native-32khz\nipl=clean-room-original\ntime_unit=%s\nrequested_end=%" PRIu64 "\n"
       "seed=%016" PRIx64 "\ncontent_sha256=%s\nrecording_sha256=%s\nexpectation_sha256=%s\n"
       "progress.tsv.bytes=%" PRIu64 "\nprogress.tsv.sha256=%s\nvideo.raw.bytes=%" PRIu64 "\nvideo.raw.sha256=%s\n"
       "audio.s16le.bytes=%" PRIu64 "\naudio.s16le.sha256=%s\nstreams.tsv.bytes=%" PRIu64 "\nstreams.tsv.sha256=%s\n"
@@ -1141,7 +1141,7 @@ static int output_finish(output_context *out, const char *replay_progress, const
       "xkq-unbound-run-manifest-v1\nsemantic_verdict=PASS\nbuild_id=%s\nprofile=%s\n"
       "profile_record_sha256=%s\ng4_record_sha256=%s\nprofile_scoped_claims=none\n"
       "hardware_accuracy=model-not-qualified\nregion=NTSC\ncartridge_mapping=LoROM\n"
-      "audio=silent-count-model\nipl=not-executed\ntime_unit=%s\nrequested_end=%" PRIu64 "\n"
+      "audio=dsp-model-native-32khz\nipl=clean-room-original\ntime_unit=%s\nrequested_end=%" PRIu64 "\n"
       "seed=%016" PRIx64 "\ncontent_sha256=%s\nrecording_sha256=%s\nexpectation_sha256=%s\n"
       "progress.tsv.bytes=%" PRIu64 "\nprogress.tsv.sha256=%s\nvideo.raw.bytes=%" PRIu64 "\nvideo.raw.sha256=%s\n"
       "audio.s16le.bytes=%" PRIu64 "\naudio.s16le.sha256=%s\nstreams.tsv.bytes=%" PRIu64 "\nstreams.tsv.sha256=%s\n"
@@ -2087,9 +2087,9 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     printf("profile_status=candidate-not-qualified\n");
     printf("power_on_policy=poweron-v1\n");
     printf("power_on_model=s0-phase0-tag3-beam-map\n");
-    printf("ipl=not-executed\n");
-    printf("audio=silent-count-model\n");
-    printf("apu-port-shortcut=open-bus\n");
+    printf("ipl=clean-room-original\n");
+    printf("audio=dsp-model-native-32khz\n");
+    printf("apu-port-shortcut=none\n");
     printf("recording.requested_end=%" PRIu64 "\n", rec->end);
     printf("guest.report.version=%u\n", (unsigned)guest_report[0]);
     printf("guest.report.verdict=%04x\n", (unsigned)((uint16_t)guest_report[1] | ((uint16_t)guest_report[2] << 8)));

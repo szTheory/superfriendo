@@ -3035,8 +3035,8 @@ static void case_s0_seed_regions(void) {
   uint32_t seed_index;
   CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && actual != NULL && clean_state != NULL && expected != NULL);
   CHECK(XKQ_SYS_STATE_BYTES == 131296u);
-  CHECK(XKQ_SNES_STATE_EXTENSION_BYTES == 181668u + XKQ_SNES_PPU2_STATE_BYTES + XKQ_SNES_HDMA_STATE_BYTES);
-  CHECK(XKQ_SNES_STATE_BYTES == 312964u + XKQ_SNES_PPU2_STATE_BYTES + XKQ_SNES_HDMA_STATE_BYTES);
+  CHECK(XKQ_SNES_STATE_EXTENSION_BYTES == 181668u + XKQ_SNES_PPU2_STATE_BYTES + XKQ_SNES_HDMA_STATE_BYTES + XKQ_SNES_APU_STATE_BYTES);
+  CHECK(XKQ_SNES_STATE_BYTES == 312964u + XKQ_SNES_PPU2_STATE_BYTES + XKQ_SNES_HDMA_STATE_BYTES + XKQ_SNES_APU_STATE_BYTES);
 
   for (seed_index = 0u; seed_index < POWER_SEEDS; seed_index++) {
     const uint64_t seed = g_power_seeds[seed_index];
@@ -4168,6 +4168,9 @@ static void s0_dma_set_coherent_timeline(xkq_core_sys *s, uint64_t clock, uint32
   s->snes_vblank = line >= 224u ? 1u : 0u;
   s->snes_next_line_clock = clock + (uint64_t)(XKQ_SNES_LINE_CLOCKS - horizontal);
   s->snes_event_cursor = clock;
+  /* 07-07: moving the audio clock with the forged timeline keeps the sample count (and so the SMP position) where it was;
+   * otherwise the SMP would have to replay the forged gap, about 2^64 clocks of it. */
+  s->snes_audio_clock = clock;
   first_frame = field - s->phase0;
   if (clock >= first_frame) {
     frames = 1u + (clock - first_frame) / field;
@@ -4614,6 +4617,11 @@ static void case_s0_audio_range(void) {
   s->snes_audio_clock = start;
   s->snes_audio_samples_total = s0_audio_reference_total(start);
   s->snes_audio_remainder = s0_audio_reference_remainder(start);
+  /* 07-07: the forged audio phase must carry the APU's own position (DSP sample count and SMP cycle count) or the
+   * invariant dsp_n == samples_total fails and the SMP would be asked to replay 2^62 clocks of time. */
+  s->snes_apu_dsp_n = s->snes_audio_samples_total;
+  s->snes_apu_cycles = s->snes_audio_samples_total * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE +
+                       ((uint64_t)s->snes_audio_remainder * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE) / 2684659ull;
   s->snes_next_line_clock = XKQ_RUN_TARGET_MAX;
   s->snes_horizontal = (uint32_t)(start % XKQ_SNES_LINE_CLOCKS);
   CHECK(xkq_core_sys_run(s, endpoint) == XKQ_RUN_TARGET);
@@ -4625,6 +4633,249 @@ static void case_s0_audio_range(void) {
   CHECK(xkq_core_sys_run(s, overflow_endpoint) == XKQ_RUN_FAULT);
   CHECK(s->fault == XKQ_FAULT_TIME_RANGE);
   CHECK(s->snes_audio_samples_total == UINT64_MAX - 1u);
+  free(snes);
+  free(image);
+}
+
+/* ---- Plan 07-07: the integrated APU. A real 65816 guest drives the clean-room IPL through $2140-$2143. ---- */
+
+/* The SPC700 upload (ARAM $0200..): DIR table (SRCN 0 -> $0204, loop $0204), one BRR block (header $B3: range 11, filter 0,
+ * loop and end set; sixteen nibbles of 4, so every decoded sample is (4 << 11) >> 1 = 4096), three pad bytes, then the
+ * program at $0210: DSP writes through $F2/$F3 (FLG $20, DIR 2, voice 0 volumes $40/$20, pitch $1000, SRCN 0, GAIN mode
+ * with direct gain $7F so the envelope is $7F * 16 = 2032, master volumes $40/$40, KON voice 0), then ports $F4 = $5A and
+ * $F5 = $A5, then a branch-to-self. Hand-assembled; SPC700 opcodes: E8 MOV A,#; C4 MOV dp,A; 8F MOV dp,#imm (imm first); 2F BRA. */
+#define APU_DSP(reg, val) 0x8Fu, (reg), 0xF2u, 0x8Fu, (val), 0xF3u
+static const uint8_t k_apu_blob[] = {
+    0x04u, 0x02u, 0x04u, 0x02u,                                           /* $0200 directory entry 0 */
+    0xB3u, 0x44u, 0x44u, 0x44u, 0x44u, 0x44u, 0x44u, 0x44u, 0x44u,       /* $0204 BRR block */
+    0x00u, 0x00u, 0x00u,                                                  /* $020D pad */
+    APU_DSP(0x6Cu, 0x20u),                                                /* $0210 FLG: unmute, echo writes off */
+    APU_DSP(0x5Du, 0x02u),                                                /* DIR page 2 */
+    APU_DSP(0x00u, 0x40u),                                                /* V0 VOLL */
+    APU_DSP(0x01u, 0x20u),                                                /* V0 VOLR */
+    APU_DSP(0x03u, 0x10u),                                                /* V0 PH: pitch $1000 */
+    APU_DSP(0x04u, 0x00u),                                                /* V0 SRCN */
+    APU_DSP(0x05u, 0x00u),                                                /* V0 ADSR1 bit 7 clear: GAIN mode */
+    APU_DSP(0x07u, 0x7Fu),                                                /* V0 GAIN direct $7F */
+    APU_DSP(0x0Cu, 0x40u),                                                /* MVOLL */
+    APU_DSP(0x1Cu, 0x40u),                                                /* MVOLR */
+    APU_DSP(0x4Cu, 0x01u),                                                /* KON voice 0 */
+    0xE8u, 0x5Au, 0xC4u, 0xF4u,                                           /* port 0 = $5A */
+    0xE8u, 0xA5u, 0xC4u, 0xF5u,                                           /* port 1 = $A5 */
+    0x2Fu, 0xFEu                                                          /* BRA self */
+};
+#define APU_BLOB_LEN ((uint32_t)sizeof(k_apu_blob))
+
+/* The 65816 guest (emulation mode, 8-bit registers) at $8000; the blob is at $9000. WRAM $0010-$0016 receive what the
+ * guest observed on the ports: $AA, $BB, the $CC echo, the execute echo, $5A, $A5, and a done marker. */
+static const uint8_t k_apu_guest[] = {
+    0x78u,                                                  /* 8000 SEI */
+    0xADu, 0x40u, 0x21u, 0xC9u, 0xAAu, 0xD0u, 0xF9u,        /* 8001 wait port0 == $AA */
+    0x8Du, 0x10u, 0x00u,                                    /* 8008 STA $0010 */
+    0xADu, 0x41u, 0x21u, 0xC9u, 0xBBu, 0xD0u, 0xF9u,        /* 800B wait port1 == $BB */
+    0x8Du, 0x11u, 0x00u,                                    /* 8012 STA $0011 */
+    0xA9u, 0x00u, 0x8Du, 0x42u, 0x21u,                      /* 8015 destination low  = $00 */
+    0xA9u, 0x02u, 0x8Du, 0x43u, 0x21u,                      /* 801A destination high = $02 */
+    0xA9u, 0x01u, 0x8Du, 0x41u, 0x21u,                      /* 801F port1 = 1 (transfer) */
+    0xA9u, 0xCCu, 0x8Du, 0x40u, 0x21u,                      /* 8024 port0 = $CC */
+    0xADu, 0x40u, 0x21u, 0xC9u, 0xCCu, 0xD0u, 0xF9u,        /* 8029 wait echo $CC */
+    0x8Du, 0x12u, 0x00u,                                    /* 8030 STA $0012 */
+    0xA2u, 0x00u,                                           /* 8033 LDX #0 */
+    0xBDu, 0x00u, 0x90u,                                    /* 8035 LDA $9000,X */
+    0x8Du, 0x41u, 0x21u,                                    /* 8038 STA $2141 (data) */
+    0x8Au,                                                  /* 803B TXA */
+    0x8Du, 0x40u, 0x21u,                                    /* 803C STA $2140 (index) */
+    0xCDu, 0x40u, 0x21u, 0xD0u, 0xFBu,                      /* 803F wait echo of the index */
+    0xE8u,                                                  /* 8044 INX */
+    0xE0u, 0x00u, 0xD0u, 0xECu,                             /* 8045 CPX #len (patched); BNE 8035 */
+    0xA9u, 0x10u, 0x8Du, 0x42u, 0x21u,                      /* 8049 entry low  = $10 */
+    0xA9u, 0x02u, 0x8Du, 0x43u, 0x21u,                      /* 804E entry high = $02 */
+    0xA9u, 0x00u, 0x8Du, 0x41u, 0x21u,                      /* 8053 port1 = 0 (execute) */
+    0xA9u, 0x00u, 0x8Du, 0x40u, 0x21u,                      /* 8058 port0 = len + 1 (patched at 8059) */
+    0xADu, 0x40u, 0x21u, 0xC9u, 0x00u, 0xD0u, 0xF9u,        /* 805D wait echo len + 1 (patched at 8061) */
+    0x8Du, 0x13u, 0x00u,                                    /* 8064 STA $0013 */
+    0xADu, 0x40u, 0x21u, 0xC9u, 0x5Au, 0xD0u, 0xF9u,        /* 8067 wait the program's $5A */
+    0x8Du, 0x14u, 0x00u,                                    /* 806E STA $0014 */
+    0xADu, 0x41u, 0x21u, 0x8Du, 0x15u, 0x00u,               /* 8071 port1 ($A5) -> $0015 */
+    0xA9u, 0x01u, 0x8Du, 0x16u, 0x00u,                      /* 8077 done marker */
+    0x80u, 0xFEu                                            /* 807C BRA self */
+};
+
+#define APU_RUN_FRAMES 3u
+
+/* variant: 0 the real guest; 1 the BRR header tampered (filter 1); 2 the guest sends $CD instead of the IPL's $CC command,
+ * so the clean-room IPL never leaves its wait loop. */
+static xkq_core_snes *apu_new_guest(uint32_t variant, uint8_t **image_out) {
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
+  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  const char *refusal;
+  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
+  memcpy(image, k_apu_guest, sizeof(k_apu_guest));
+  memcpy(image + 0x1000u, k_apu_blob, sizeof(k_apu_blob));
+  image[0x46u] = (uint8_t)sizeof(k_apu_blob);
+  image[0x59u] = (uint8_t)(sizeof(k_apu_blob) + 1u);
+  image[0x61u] = (uint8_t)(sizeof(k_apu_blob) + 1u);
+  if (variant == 1u) image[0x1000u + 4u] = 0xB7u;
+  if (variant == 2u) image[0x25u] = 0xCDu;
+  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
+  if (refusal != (const char *)0) case_failf("APU guest image refused: %s", refusal);
+  *image_out = image;
+  return snes;
+}
+
+static void apu_run_frames(xkq_core_sys *s, uint32_t frames) {
+  uint32_t guard = 0u;
+  while (s->snes_frame_id < (uint64_t)frames && guard < 10000u) {
+    CHECK(xkq_core_sys_run(s, s->clock + 400000u) == XKQ_RUN_TARGET);
+    guard += 1u;
+  }
+  CHECK(s->snes_frame_id >= (uint64_t)frames && s->fault == XKQ_FAULT_NONE);
+}
+
+static int32_t apu_sample(const xkq_core_sys *s, uint64_t n, uint32_t channel) {
+  uint8_t pair[4];
+  CHECK(xkq_core_snes_audio_copy(s, n, 1u, pair) == 1u);
+  return (int32_t)(int16_t)(uint16_t)((uint32_t)pair[channel * 2u] | ((uint32_t)pair[channel * 2u + 1u] << 8));
+}
+
+/* Returns 1 when the stream matches the hand-derived note, 0 otherwise (the negative controls need a result, not an abort).
+ * Derivation (docs/apu/dsp-model.md): decoded samples are 4096; after the five key-on silent samples voice 0 outputs, at
+ * pitch $1000 and phase 0 (kernel weights 341, 1365, 342, 0), the interpolated values for k = 0, 1, 2, 3.. of
+ * 0, ((4096 * 342) >> 11) * 2 = 1368, ((4096 * 1707) >> 11) * 2 = 6828, then 8192. Envelope 2032: out = (smp * 2032) >> 11 =
+ * 1357, 6774, 8128. Left volume $40: (out * 64) >> 7 = 678, 3387, 4064 and master $40: 339, 1693, 2032. Right volume $20:
+ * 339, 1693, 2032 then master $40: 169, 846, 1016. */
+static int apu_note_matches(const xkq_core_sys *s, uint64_t *first_out) {
+  uint64_t n = s->snes_apu_dsp_n;
+  uint64_t m;
+  uint64_t i;
+  int ok = 1;
+  if (n > (uint64_t)XKQ_SNES_APU_RING_SAMPLES) return 0; /* the test windows stay inside the retained ring */
+  for (m = 0u; m < n && apu_sample(s, m, 0u) == 0 && apu_sample(s, m, 1u) == 0; m++) {}
+  if (m < 6u || m + 40u >= n) return 0;
+  *first_out = m;
+  if (apu_sample(s, m, 0u) != 339 || apu_sample(s, m, 1u) != 169) ok = 0;
+  if (apu_sample(s, m + 1u, 0u) != 1693 || apu_sample(s, m + 1u, 1u) != 846) ok = 0;
+  for (i = 2u; i < 40u; i++) {
+    if (apu_sample(s, m + i, 0u) != 2032 || apu_sample(s, m + i, 1u) != 1016) ok = 0;
+  }
+  return ok;
+}
+
+static void case_apu_ipl_upload_note(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = apu_new_guest(0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint64_t first = 0u;
+  uint32_t i;
+  apu_run_frames(s, APU_RUN_FRAMES);
+  /* port handshake values the guest recorded: $AA and $BB from the IPL, the $CC echo, the execute echo, the program's replies */
+  CHECK(s->wram[0x10] == 0xAAu && s->wram[0x11] == 0xBBu && s->wram[0x12] == 0xCCu);
+  CHECK(s->wram[0x13] == (uint8_t)(sizeof(k_apu_blob) + 1u) && s->wram[0x14] == 0x5Au && s->wram[0x15] == 0xA5u);
+  CHECK(s->wram[0x16] == 1u);
+  /* the upload landed in ARAM through the IPL protocol, byte for byte */
+  for (i = 0u; i < (uint32_t)sizeof(k_apu_blob); i++) CHECK(s->snes_spc.ram[0x200u + i] == k_apu_blob[i]);
+  /* the SPC700 program drove the DSP: registers hold what it wrote, readable through the DSP and the SMP mirror */
+  CHECK(s->snes_dsp.reg[0x6Cu] == 0x20u && s->snes_dsp.reg[0x5Du] == 0x02u && s->snes_dsp.reg[0x00u] == 0x40u &&
+        s->snes_dsp.reg[0x01u] == 0x20u && s->snes_dsp.reg[0x03u] == 0x10u && s->snes_dsp.reg[0x07u] == 0x7Fu);
+  CHECK(s->snes_spc.dsp_reg[0x6Cu] == 0x20u && s->snes_spc.dsp_reg[0x5Du] == 0x02u);
+  CHECK(xkq_core_bus_peek(s, 0x002140u) == (0x5Au | 0xFF00u) && xkq_core_bus_peek(s, 0x002141u) == (0xA5u | 0xFF00u));
+  CHECK(xkq_core_bus_peek(s, 0x002144u) == (0x5Au | 0xFF00u)); /* $2144 mirrors port 0 */
+  /* the stream: native 32 kHz count equals the Phase 4 count model, and the hand-derived note is in it */
+  CHECK(s->snes_apu_dsp_n == s->snes_audio_samples_total);
+  CHECK(s->snes_audio_samples_total == s0_audio_reference_total(s->snes_audio_clock));
+  CHECK(apu_note_matches(s, &first) == 1);
+  CHECK(first >= 6u);
+  /* the envelope and output registers of voice 0 and ENDX (the one-block loop ended at least once) */
+  CHECK(s->snes_dsp.reg[0x08u] == 127u && s->snes_dsp.reg[0x09u] == 31u && (s->snes_dsp.reg[0x7Cu] & 1u) == 1u);
+  /* the whole APU is in the serialized state: two identical runs serialize identically */
+  {
+    uint8_t *a = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+    uint8_t *b = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+    uint8_t *image2;
+    xkq_core_snes *again = apu_new_guest(0u, &image2);
+    CHECK(a != NULL && b != NULL);
+    apu_run_frames(&again->state, APU_RUN_FRAMES);
+    CHECK(xkq_core_sys_write_state(s, a, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+    CHECK(xkq_core_sys_write_state(&again->state, b, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+    CHECK(memcmp(a, b, XKQ_SNES_STATE_BYTES) == 0);
+    free(a);
+    free(b);
+    free(again);
+    free(image2);
+  }
+  free(snes);
+  free(image);
+}
+
+/* Negative controls: the same assertion function must reject a tampered upload and a guest that never completes the IPL
+ * handshake, and the guest-visible handshake values must differ in the second. */
+static void case_apu_negative_controls(void) {
+  uint8_t *image1;
+  uint8_t *image2;
+  xkq_core_snes *tampered = apu_new_guest(1u, &image1);
+  xkq_core_snes *stalled = apu_new_guest(2u, &image2);
+  xkq_core_sys *t = &tampered->state;
+  xkq_core_sys *s = &stalled->state;
+  uint64_t first = 0u;
+  uint64_t n;
+  apu_run_frames(t, APU_RUN_FRAMES);
+  apu_run_frames(s, APU_RUN_FRAMES);
+  /* tampered BRR header (filter 1): the upload and handshake still complete, but the note is not the derived one */
+  CHECK(t->wram[0x16] == 1u && t->wram[0x14] == 0x5Au);
+  CHECK(apu_note_matches(t, &first) == 0);
+  /* stalled: the IPL never sees $CC, so the guest never gets the echo, nothing is uploaded, ports still read $AA/$BB, silence */
+  /* WRAM holds the seeded power-on pattern ($75 at $12, $B5 at $16 for this seed), so "never written" is not-the-guest-value */
+  CHECK(s->wram[0x10] == 0xAAu && s->wram[0x11] == 0xBBu && s->wram[0x12] != 0xCCu && s->wram[0x16] != 1u);
+  CHECK(xkq_core_bus_peek(s, 0x002140u) == (0xAAu | 0xFF00u) && xkq_core_bus_peek(s, 0x002141u) == (0xBBu | 0xFF00u));
+  CHECK(s->snes_spc.ram[0x210u] == 0u);
+  for (n = 0u; n < s->snes_apu_dsp_n && n < (uint64_t)XKQ_SNES_APU_RING_SAMPLES; n++) {
+    CHECK(apu_sample(s, n, 0u) == 0 && apu_sample(s, n, 1u) == 0);
+  }
+  CHECK(apu_note_matches(s, &first) == 0);
+  free(tampered);
+  free(stalled);
+  free(image1);
+  free(image2);
+}
+
+/* Without any APU traffic the output is silent and the counts equal the Phase 4 count model. */
+static void case_apu_silent_without_traffic(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint64_t n;
+  uint8_t pair[4];
+  s->halt = XKQ_HALT_STP;
+  while (s->clock < 900000u) CHECK(xkq_core_sys_run(s, 900000u) == XKQ_RUN_TARGET); /* a halted CPU yields at each frame */
+  CHECK(s->clock == 900000u);
+  CHECK(s->snes_audio_samples_total == s0_audio_reference_total(900000u));
+  CHECK(s->snes_audio_remainder == s0_audio_reference_remainder(900000u));
+  CHECK(s->snes_apu_dsp_n == s->snes_audio_samples_total && s->snes_audio_samples_total > 1000u);
+  for (n = 0u; n < s->snes_apu_dsp_n; n++) {
+    CHECK(xkq_core_snes_audio_copy(s, n, 1u, pair) == 1u);
+    CHECK(pair[0] == 0u && pair[1] == 0u && pair[2] == 0u && pair[3] == 0u);
+  }
+  /* the IPL booted and waits for a command: $AA and $BB are on the ports, driven (not open bus) */
+  CHECK(xkq_core_bus_peek(s, 0x002140u) == (0xAAu | 0xFF00u) && xkq_core_bus_peek(s, 0x002141u) == (0xBBu | 0xFF00u));
+  CHECK(xkq_core_snes_audio_copy(s, 0u, XKQ_SNES_APU_RING_SAMPLES + 1u, pair) == 0u); /* over the ring */
+  CHECK(xkq_core_snes_audio_copy(s, s->snes_apu_dsp_n, 1u, pair) == 0u);               /* not produced yet */
+  free(snes);
+  free(image);
+}
+
+/* The four ports mirror every four bytes through $217F, and a write reaches the SMP side, not the PPU log. */
+static void case_apu_port_mirror(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  xkq_core_sys *s = &snes->state;
+  uint32_t log_before = s->snes_ppu_log_count;
+  s->halt = XKQ_HALT_STP;
+  xkq_core_bus_write(s, 0x002143u, 0x5Eu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  xkq_core_bus_write(s, 0x002177u, 0x6Fu, XKQ_PIN_VDA | XKQ_PIN_WR); /* $2177 mirrors $2143 */
+  xkq_core_bus_write(s, 0x002141u, 0x77u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  CHECK(s->snes_spc.in[3] == 0x6Fu && s->snes_spc.in[1] == 0x77u && s->snes_spc.in[0] == 0u);
+  CHECK(s->snes_ppu_log_count == log_before);
   free(snes);
   free(image);
 }
@@ -4850,6 +5101,10 @@ static const case_entry g_cases[] = {
     {"s0.audio-count", case_s0_audio_count},
     {"s0.audio-phase", case_s0_audio_phase},
     {"s0.audio-range", case_s0_audio_range},
+    {"apu.ipl-upload-note", case_apu_ipl_upload_note},
+    {"apu.negative-controls", case_apu_negative_controls},
+    {"apu.silent-without-traffic", case_apu_silent_without_traffic},
+    {"apu.port-mirror", case_apu_port_mirror},
     {"s0.interrupt-events", case_s0_interrupt_events},
     {"s0.interrupt-ties", case_s0_interrupt_ties},
     {"s0.pad-auto", case_s0_pad_auto},

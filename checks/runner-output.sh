@@ -315,7 +315,7 @@ awk -F '\t' '
   END { if (progress_index != 74 || progress_offset != 5440 || audio_index != 74 || audio_offset != 596) exit 1 }
 ' "$OUT/streams.tsv" || fail 'streams.tsv progress/audio offsets are not contiguous byte ranges'
 od -An -v -tu1 "$OUT/audio.s16le" | awk '{ for (i = 1; i <= NF; i++) if ($i != 0) exit 1; n += NF }
-  END { if (n != 596) exit 1 }' || fail 'silent-count-model raw S16LE bytes are not 149 zero stereo frames'
+  END { if (n != 596) exit 1 }' || fail 'the raw S16LE bytes of this APU-silent recording are not 149 zero stereo frames'
 
 for file in progress.tsv video.raw audio.s16le streams.tsv; do
   case "$file" in
@@ -348,9 +348,9 @@ done
   fail 'run.manifest changed the unqualified hardware-accuracy stance'
 [ "$(manifest_value "$OUT/run.manifest" profile_scoped_claims)" = none ] || \
   fail 'run.manifest made a profile-scoped accuracy claim'
-[ "$(manifest_value "$OUT/run.manifest" audio)" = silent-count-model ] || \
-  fail 'run.manifest changed the silent-count audio limitation'
-[ "$(manifest_value "$OUT/run.manifest" ipl)" = not-executed ] || fail 'run.manifest says protected IPL was executed'
+[ "$(manifest_value "$OUT/run.manifest" audio)" = dsp-model-native-32khz ] || \
+  fail 'run.manifest changed the audio label (DSP model, native 32 kHz)'
+[ "$(manifest_value "$OUT/run.manifest" ipl)" = clean-room-original ] || fail 'run.manifest changed the IPL label (clean-room original, not the Nintendo IPL)'
 case "$(cat "$OUT/run.manifest")" in *"$CHECK_OUT"*) fail 'run.manifest contains a host output path' ;; esac
 
 if [ "$MODE" = --control ]; then

@@ -306,8 +306,8 @@ validate_run() {
   [ "$(manifest_value "$out/run.manifest" profile)" = s0-ntsc-lorom ] || fail profile-mismatch
   [ "$(manifest_value "$out/run.manifest" profile_scoped_claims)" = none ] || fail claim-scope
   [ "$(manifest_value "$out/run.manifest" hardware_accuracy)" = model-not-qualified ] || fail claim-scope
-  [ "$(manifest_value "$out/run.manifest" audio)" = silent-count-model ] || fail claim-scope
-  [ "$(manifest_value "$out/run.manifest" ipl)" = not-executed ] || fail claim-scope
+  [ "$(manifest_value "$out/run.manifest" audio)" = dsp-model-native-32khz ] || fail claim-scope
+  [ "$(manifest_value "$out/run.manifest" ipl)" = clean-room-original ] || fail claim-scope
   [ "$(manifest_value "$out/run.manifest" region)" = NTSC ] || fail profile-mismatch
   [ "$(manifest_value "$out/run.manifest" cartridge_mapping)" = LoROM ] || fail profile-mismatch
   [ "$(manifest_value "$out/run.manifest" source_tree_sha256)" = "$RUN_TREE" ] || fail source-mismatch
