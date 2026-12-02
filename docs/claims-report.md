@@ -163,9 +163,9 @@ This report lists claims and does not validate their statements: the evidence of
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: the model PPU produces mode-1, OBJ, window, colour-math and mode-7 scenes, runs HDMA and multiply/divide, and matches the in-repo model's own hand-derived expectations for original guests
+- statement: the model PPU produces mode-1, OBJ, window, colour-math and mode-7 scenes, runs HDMA and multiply/divide, and matches the in-repo model's own hand-derived expectations for original guests; the half-colour rule with a fixed-colour operand and mode 7 negative fractional rounding are model choices listed under not_tested
 - evidence: core-tests (inventory rung L0)
-- not tested (25):
+- not tested (28):
   - mid-scanline effects inside one line: a register write is visible from the next line boundary by a stated model rule, not a hardware claim
   - HDMA timing against the CPU or general DMA, HDMA while a general DMA is active, enabling a channel after the frame-start initialisation, B-to-A direction, and patterns 5-7 (refused)
   - hardware latency of the multiply (8 machine cycles) and divide (16 machine cycles) and reads of the result while the unit is busy
@@ -178,7 +178,7 @@ This report lists claims and does not validate their statements: the evidence of
   - windows and colour math in modes 0 and 2-6: only mode 1 and mode 7 BG1 apply them
   - mid-line timing of the colour-math registers: a write is visible from the next line boundary by a stated model rule
   - the power-on fixed colour: (0,0,0) is a model default, not a hardware value
-  - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the 09-CONTEXT reading would change those pixels
+  - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the alternative reading (no half step with a fixed-colour operand, see docs/decisions/phase9-half-colour-rule-2026-12-02.md) would change those pixels
   - sub-scanline timing of window register writes: a write is visible from the next line boundary by a stated model rule, not a hardware claim
   - OAM priority rotation, the per-line OBJ tile limit and time-over flags; only a 32-sprite range limit is modelled
   - VRAM address-remapping modes, OBJ interlace and $2133 settings
@@ -187,7 +187,10 @@ This report lists claims and does not validate their statements: the evidence of
   - mode 7 position accumulator width and wrap beyond 32-bit signed arithmetic
   - mode 7 EXTBG and $2133, mode 7 BG2, and the multiply reads $2134-$2136
   - sub-scanline timing of the mode 7 registers: a write, including an HDMA write, is visible from the next line boundary by a stated model rule
-  - mode 7 position rounding for a negative fractional position: the floor rule is model rule R-M6, pinned by the case ppu.m7-floor-neg and the registered mutant sys-m7-floor-trunc; hardware rounding is not tested
+  - mode 7 position rounding for a negative fractional position: the floor rule is model rule R-M6; the case ppu.m7-floor-neg and the registered mutant sys-m7-floor-trunc distinguish floor from truncation only, at fractional parts 0 and one half; other rounding variants (round half away from zero, a different bias) survive the case set (independent verification W1); hardware rounding is not tested
+  - mode 7 upper row boundary: the plane edge test py > 1023 is pinned on the x side only (sys-m7-oob-boundary); a row position of exactly 1024 is not probed (independent verification W2)
+  - mode 7 offset sign with a non-zero centre: the plane texture repeats every 32 by 16 texels, so a shift that is a multiple of that period cannot show the sign of the vertical centre term (vofs - cy); not probed (independent verification W3)
+  - BG3 as a colour-math layer (CGADSUB bit 2), the main-screen enable mask that ignores TM bit 1 in mode 7 (BG2 is not modelled) and the TSW window gate on the mode 7 sub screen: modelled, but no case pins them (independent verification W4)
   - mutant kills prove that the cases detect these single-line substitutions only; they are not coverage of every Phase 8-9 expression and not a hardware claim
   - any hardware behaviour, accuracy or timing of the PPU, HDMA or the 5A22 multiply/divide unit
   - any commercial or third-party content or game compatibility
@@ -233,7 +236,7 @@ This report lists claims and does not validate their statements: the evidence of
   - windows, colour math and mode 7 outside the exact stages and presets the scenario exercises (other registers, layers, modes, masks, matrices and values)
   - mid-scanline effects, OBJ in mode 7, EXTBG, mosaic, hires and interlace
   - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware
-  - mode 7 position rounding for a negative fractional position: the floor rule is model rule R-M6, pinned by the case ppu.m7-floor-neg and the registered mutant sys-m7-floor-trunc; hardware rounding is not tested
+  - mode 7 position rounding for a negative fractional position: the floor rule is model rule R-M6; the case ppu.m7-floor-neg and the registered mutant sys-m7-floor-trunc distinguish floor from truncation only, at fractional parts 0 and one half; other rounding variants (round half away from zero, a different bias) survive the case set (independent verification W1); hardware rounding is not tested
   - any independent oracle: every expectation is the in-repo model's own hand derivation, so agreement shows self-consistency of the model, not hardware agreement
   - SPC700 or audio output (the scenario uses no APU port)
   - other regions, mappings, SRAM, enhancement chips, peripherals, hosts, toolchains, packages or release qualification
