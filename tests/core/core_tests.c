@@ -5216,6 +5216,15 @@ static const case_entry g_cases[] = {
     {"ppu.hdma-guest", case_ppu_hdma_guest},
     {"snap.crc32c-vector", case_snap_crc32c_vector},
     {"snap.roundtrip-tracer", case_snap_roundtrip_tracer},
+    {"snap.write-read-write", case_snap_write_read_write},
+    {"snap.restore-used-machine", case_snap_restore_used_machine},
+    {"snap.header-canonical", case_snap_header_canonical},
+    {"snap.size-pin", case_snap_size_pin},
+    {"snap.layout-sum", case_snap_layout_sum},
+    {"snap.read-write-identity", case_snap_read_write_identity},
+    {"snap.capture-midframe", case_snap_capture_midframe},
+    {"snap.capture-dma", case_snap_capture_dma},
+    {"snap.capture-queued-audible", case_snap_capture_queued_audible},
 };
 
 static int run_case(const char *name) {
