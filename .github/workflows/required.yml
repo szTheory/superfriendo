@@ -84,7 +84,7 @@ jobs:
             | /usr/bin/shasum -a 256 --check -
           echo "LLVM-STEP: install"
           brew install --force-bottle --formula "$formula_ref"
-          installed_kb=$(/usr/bin/du -skL /opt/homebrew/Cellar/llvm@21 | /usr/bin/awk '{ print $1 }')
+          installed_kb=$(/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 | /usr/bin/awk '{ print $1 }')
           case "$installed_kb" in ''|*[!0-9]*) echo "ENV: cannot measure the pinned LLVM installation size" >&2; exit 2 ;; esac
           if [ "$installed_kb" -gt 4194304 ]; then
             echo "ENV: pinned LLVM installation exceeds 4 GiB" >&2
