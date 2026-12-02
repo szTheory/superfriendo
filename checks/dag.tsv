@@ -73,3 +73,5 @@ package-manifest	4	-	lane not audited for parallel use; exclusive
 installed-runner	4	-	lane not audited for parallel use; exclusive
 ci-workflow	4	-	lane not audited for parallel use; exclusive
 ssts-spc700-upstream-pin	4	-	lane not audited for parallel use; exclusive
+apu-purity	1	-	compiles a temp copy of c/apu via core-purity --root with its own CHECK_OUT under mktemp; no shared write
+spc700-vectors	1	-	writes CHECK_OUT/spc700 only (checks/spc700-vectors.sh); single writer, no edge needed

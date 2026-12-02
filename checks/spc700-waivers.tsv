@@ -1,0 +1,4 @@
+# checks/spc700-waivers.tsv - named waivers for documented upstream oddities in the pinned spc700 vectors (plan 07-02).
+# Columns: test, field, reason, source. A row needs a written reason and a primary-source pointer; a row nothing used is spc700.waiver-stale.
+# There are no rows: all 2,048 sampled tests pass without a waiver.
+test	field	reason	source

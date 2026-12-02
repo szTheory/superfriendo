@@ -458,6 +458,14 @@ Scheduled Phase 2 rows:
 | cpu-vectors-full | scheduled | L1 | 3600 | `cpu.vector-mismatch` | the CPU disagrees with any of the 5,080,400 pinned vectors, or the run covers a different count |
 | seed-sweep-wide | scheduled | L0 | 900 | `sweep.seed-dependent` | a rare byte-specific dependency on the power-on pattern |
 
+Required Phase 7 rows (plan 07-02; the standalone audio units, see `docs/apu/spc700-vectors.md`; the required-lane
+time budget has not been re-measured with them):
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| apu-purity | required | L0 | 120 | `purity.section` | `c/apu` gains a mutable static, float, libc import or privileged opcode (same rules as `core-purity`, run on a temp copy of `c/apu`) |
+| spc700-vectors | required | L1 | 240 | `spc700.vector-mismatch` | the SPC700 core disagrees with the 2,048-test pinned sample, the 256-opcode ratchet fails, a count differs, or a named waiver goes stale |
+
 Scheduled Phase 7 rows (plan 07-01, G3 spc700, `docs/decisions/G3-ssts-spc700.md`):
 
 | id | lane | rung | timeout_s | control token | what it catches |
