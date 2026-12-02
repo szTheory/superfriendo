@@ -53,6 +53,9 @@ Validated by Phases 4-5 (`04-VERIFICATION.md` passed; `05-VERIFICATION.md` gaps 
 - Planning milestone 1 (Phases 1-5) closed 2026-12-02 WITHOUT a release: no tag, version or GitHub release. LFU-04 and gates G6-G11 remain open owner decisions.
 - ✓ Phase 6 (2026-12-02): original-asset scenario Frog Hop replays with semantic WRAM and pixel assertions on the modelled PPU/HDMA/IRQ core (PPU-01, PPU-02, FIX-05); required lane 48/48 and owner-local lane 2/2 local; the L4 claim is a scenario claim only (not compatibility, not hardware).
 - Phase 7 (2026-12-02) complete, model-level (the owner amended APU-01 to modelled formulas and approved the S0 profile APU-label revision; required lane 48/48 and owner-local 2/2 on 7495725). Original detail: clean-room IPL (G9 a), pinned spc700 vectors, DSP model at raw 32 kHz (APU-02..04); APU-01 for modelled formulas only (gaussian table, 32-slot timing, DSP quirks not modelled; a later phase needing a G3-class fixture decision). Phases 6-7 complete, no release (`.planning/m2-MILESTONE-AUDIT.md`).
+- ✓ Phase 8 (2026-12-02) complete, local, model-level (HRD-01; `08-VERIFICATION.md`): scheduled row `spc700-vectors-full` runs all 256,000 pinned spc700 tests against the core (control caught); scheduled lane PASS 12/12 on d03540f with the log retained git-ignored (summary in `docs/checks.md`, digest under `docs/evidence/`); Phase 6-7 lane-budget rows; one native-vs-WASI Frog Hop `short.xkqr` window consumed on 3c063a6 (PASS, digests equal, 25.2 s). Limits: determinism control only, not a browser claim; further WASM parity needs a new window; the DAA 0x99->0x9A mutant survives even the full set.
+- ✓ Phase 9 (2026-12-02) complete at model level (PPU-04; `09-VERIFICATION.md` passed with two non-blocking warnings): windows, colour math and mode 7 BG1 on the modelled PPU with 38 new hand-derived cases, 26 new mutants, and a second original scenario (Prism Pad, 68 hand-derived pixels); required lane 48/48 and owner-local 4/4 on ae19a05, local, single runs. Limits: line-boundary HDMA effects only (sub-scanline timing not tested); the half-colour rule MR-C1 is a labelled model choice that may differ from hardware (`docs/decisions/phase9-half-colour-rule-2026-12-02.md`); negative fractional mode 7 positions pinned only where noted in the claims; the pixel and state expectations match the repo's own hand-derived model, not an independent oracle; no hardware, accuracy or compatibility claim.
+- Planning milestone 2 (Phases 6-9) is a planning label with no release, tag or version; see `.planning/m2-MILESTONE-AUDIT.md`. DSP accuracy (gaussian table, 32-slot timing, key-on quirks) remains open and needs a G3-class fixture decision.
 
 ### Active
 
@@ -181,4 +184,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-02 after planning milestone 1 close (no release)*
+*Last updated: 2026-12-02 after Phase 9 close (planning milestone 2, Phases 6-9; no release)*
