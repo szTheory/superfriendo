@@ -563,7 +563,7 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
   (D-25); no mutant row was added in plan 02-09. Phase 6 gap closure (DEV2-M3) added six `sys-*` rows on `c/core/sys.c`: 20 mutants plus `none`. Phase 7 gap closure W1 (DEV2-M4) added nineteen APU rows (`dsp-*` 12, `spc-*` 6, `sys-apu-catchup-boundary` 1): 39 mutants plus `none`; the grammar gained the suites `dsp=` and `apu=` (comma lists of `CASE` names of `tests/apu/dsp_tests.c` and `tests/apu/apu_tests.c`; the standalone test is built unsanitized at `-O0` from the mutated copy and the failing set is the `CASE` lines that go missing), and a row that declares only those suites does not build the core object. Standalone sweep 18.3 s.
   Output `MUTANT ID detected failing=...` when the observed failing set is non-empty and equal to the declared set,
   `MUTANT ID survived` (`mutants.survived`) when no case failed, `MUTANT ID mismatch declared=.. observed=..`
-  (`mutants.mismatch`) otherwise. Mutants run concurrently with a bounded job count `min(4, hw.ncpu)`, each in its
+  (`mutants.mismatch`) otherwise. Mutants run concurrently with a bounded job count `min(8, hw.ncpu)` (raised from 4 by plan 11-02: the sweep cost grows with every core case and the lane has idle cores), each in its
   own temp root; results are printed afterwards in table order, so the output is deterministic. The control
   (`--control`) runs only the `none` row, which changes a comment and must survive: it prints `MUTANT none survived`
   and exits 1 with `mutants.survived`. Nothing is written under the repository. Current mutants: `bus-double-charge`,
