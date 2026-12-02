@@ -1,0 +1,19 @@
+format=xkq-cc65-pin-v1
+key	value
+name	cc65
+version	V2.19
+tag	V2.19
+tag_commit	555282497c3ecf8b313d87d5973093af19c35bd5
+source_url	https://github.com/cc65/cc65/archive/refs/tags/V2.19.tar.gz
+source_bytes	2284735
+source_sha256	157b8051aed7f534e5093471e734e7a95e509c577324099c3c81324ed9d0de77
+source_top_dir	cc65-2.19
+license_spdx	Zlib
+license_member	cc65-2.19/LICENSE
+license_bytes	808
+license_sha256	8e87ae93bbc45dbe3def75c8b20ba2905b052ddf766fe61d55b8e16a807d57f3
+build_id	V2.19-sf-pin
+ca65_version_string	ca65 V2.18 - V2.19-sf-pin
+ld65_version_string	ld65 V2.18 - V2.19-sf-pin
+local_prefix	.tools/cc65-2.19
+build_targets	ca65 ld65
