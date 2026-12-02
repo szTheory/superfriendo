@@ -227,7 +227,7 @@ was answered `confirm-c17` on 2026-11-09, the Rust skeleton was deleted, and tho
 G1 accepted is git-ignored, is used by no inventory row, and may be removed with `rm -rf .toolchain`; that is
 the owner's call and no agent does it.
 `planned` rows have `cmd` `-`, are never run, and exist so a failure class stays on
-record (`fuzz-recording-parser`, `miri-facade`). `throughput-math-selftest` is the
+record (`fuzz-snapshot-parser`, `miri-facade`). `throughput-math-selftest` is the
 required synthetic arithmetic and workload-identity check. `perf-throughput` is a
 measured-lane command guarded by a candidate-bound owner approval; it never runs in
 the required PR lane and stops on the first failed sample.
@@ -972,3 +972,46 @@ a 1-minute load under 4 at start. Logs are local (ignored). Candidate ae19a05 fo
 | scheduled Phase 9 rows, run individually (not the whole lane, no wasm-replay, no fetch) | ae19a05 | `prism-build.sh --offline` PASS; `prism-build.sh --offline --control` exit 1 with `prism.expected-stale` (as intended); `scenario-build.sh --offline` PASS; `cc65-pin.sh` PASS | each under 2 | about 6.7 | none over 2 s |
 | core-mutants standalone | ae19a05 | PASS, 65 mutants each detected by exactly its declared cases | 51 | 6.91 at start | n/a |
 | required (documentation-corrections wrap-up, `--require-clean --out build/check-wrap`) | 93c53f1 | PASS 48/48, 48 controls (run 20261202T171508Z-45539) | not timed by the runner; about 180 (started 17:15:08Z, finished before 17:18Z) | 10.42 at end (loaded; core-mutants 111 s so the 150 s idle target is not shown met) | core-mutants 111, check-rights 46, core-tests 33, poison-differential 24, checker-selftest 21 |
+
+## Phase 10 scheduled rows
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| fuzz-recording-parser | scheduled | L0 | 160 | `fuzz.planted-oob` | a seeded structure-aware input makes the recording parser, the ROM header validator or facade load crash, hang, return a refusal id outside the closed allowlist, refuse differently on repeat, change observable state on a refused load, allocate on a refusal, leak after destroy, or break the recording round trip |
+| fuzz-snapshot-parser | planned | L0 | 60 | none (planned row) | snapshot parser fuzzing is not_tested until Phase 11: no snapshot parser or symbol exists yet in `include/xkq/xkq.h`; nothing runs and no claim cites the fuzz row |
+
+`fuzz-recording-parser` (plan 10-02, HRD-02) is `checks/fuzz-parsers.sh` over the in-tree driver `tests/fuzz/xkq_fuzz.c`: seeded
+splitmix64 (the stream and the stated test vector are checked at start), structure-aware mutators over original seed inputs only
+(`fixtures/l0/good.xkqr`, the single-mutation files of `consumer/tests/bad-recordings.sh`, a 65-digit `content_sha256` variant, the five
+S0 images of `ensure_s0_fixtures`, the 32-byte `diag-l0` content of `scripts/gen-l0.sh`; no third-party seed, no ledger row), built with
+direct Apple clang `-fsanitize=address,undefined -fno-sanitize-recover=all` into `$CHECK_OUT/fuzz`. No libFuzzer, no dependency, no
+toolchain pin. The row is run standalone (`/bin/bash checks/fuzz-parsers.sh`, then `--control`), never as part of
+`scripts/check.sh --lane scheduled`, which also contains `wasm-digest` and an 84 MB third-party fetch.
+
+Default seed 20261202; iterations rec 300000, header 60000, facade 8000 (`XKQ_FUZZ_SEED`, `XKQ_FUZZ_N` override). The reach gate prints one
+`REACH` line per allowlist id: every id has a count above zero or is declared unreachable by the driver with its reason (three ids:
+`snes.header-truncated`, dominated by the two size gates; `snes.null-content` on the facade and `snes.null-envelope`, never passed
+through `xkq_load`), and every target has accepted inputs (facade: both profiles), else `fuzz.reach-gap`. A new refusal literal in the
+sources fails the preflight `fuzz.allowlist-drift` until the driver list is updated (a consistency check, not evidence).
+
+Control (`--control`): the plants are applied to a `mktemp -d` copy of `c/`, `consumer/`, `include/` and `tests/fuzz/` (each old text
+counted exactly once, else `ENV:`), the unmodified driver is relinked against the planted translation unit, and each must die under a
+sanitizer: the recording plant (`if (n != want) return 1;` becomes `if (n == 0u) return 1;` in `consumer/recording.c`) is first reached at
+index 20 of the default seed (stack-buffer-overflow in `parse_hex`), the header plant (the minimum-size guard and the truncated-header
+guard of `xkq_core_snes_validate` both dropped in `c/core/sys.c`) at index 9 (heap-buffer-overflow in `xkq_core_snes_validate`); the
+header plant also aborts the facade target (index 2), and each plant leaves the other target clean (checked by hand). A third scenario drops
+`recording.syntax` from the allowlist and requires `FUZZ-FAIL fuzz.unknown-refusal` (first at index 4), and the clean build must pass at the
+same seed and budget. All four met gives `FAIL-REASON: fuzz.planted-oob`; a missing abort gives `fuzz.control-passed` (shown once by hand by
+deleting the first header edit from a scratch copy of the script: the header plant then did not abort and the control ended
+`fuzz.control-passed`); a plant that changes nothing gives `fuzz.control-misapplied`.
+
+Measured at candidate 4e619f87cb5a0edc7b5e32675c2cef74fab2d135 (local, under `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md`
+items 2 and 3; standalone, not the whole lane): run 35 s (load 5.98 at start, 10.55 after), control 38 s (load 10.55 at start, 10.66 after),
+so the pair is 73 s on a loaded machine (target at most 90 s). Timeout 160 s is four times the measured control. Scheduled lane estimate:
+410.72 s at d03540f plus the 73 s of this row, about 484 s; stated, not run. The required lane gains no row; its reads of the new files are
+`inventory-lint`, `bash32-compat`, `check-rights` and `check-ledger`.
+
+What this does not test (not_tested): the snapshot parser (no code until Phase 11); coverage-guided discovery (the driver is seeded and
+mutation based, and finds shallow and structural defects only); recording semantics beyond parse, content check and round trip;
+`consumer/replay.c` file I/O and command-line parsing; a WASI build of the fuzzer; and the absence of defects: a clean run proves only that
+the stated number of seeded inputs survived, and no claim cites this row.

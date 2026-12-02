@@ -310,7 +310,7 @@ fi
 if clean_runs "$D/clean/xkq-fuzz" ctl > "$D/clean.log" 2>&1; then
   cat "$D/clean.log"
 else
-  cat "$D/clean.log" >&2
+  sed 's/^FAIL-REASON:/clean run failed:/' "$D/clean.log" >&2
   echo "control clean run failed" >&2
   RESULT=1
 fi
