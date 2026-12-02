@@ -959,3 +959,12 @@ file for each mutant's declared failing set. The count is of table rows, not a c
 The L4 claim record `claims/owner-local/scenario-prism-pad-001.claim` follows the same rule as the Frog Hop claim: it is
 not citable until `prism-replay` passes in the same owner-local run, and no run id is recorded until plan 09-08 supplies
 one. No hardware, accuracy or compatibility claim is made by any of these rows.
+
+### Phase 9 local lane windows (2026-12-02, under `docs/decisions/phase8-9-owner-batch-2026-12-02.md` item b)
+
+Reported against the 150 s idle and 240 s loaded targets; not enforced, and not added to `checks/lane-budget.tsv`. Idle means
+a 1-minute load under 4 at start. Logs are local (ignored). Candidate ae19a05 for every row below (clean worktree, `--require-clean`).
+
+| lane | candidate | result | real s | load (1-min) | slowest |
+|------|-----------|--------|--------|--------------|---------|
+| required (`--out build/check-09-08-required`) | ae19a05 | PASS 48/48, 48 controls (run 20261202T072546Z-97357) | 98 | 4.78 at start (loaded; below both the 150 s and 240 s targets), 6.53 after | core-mutants 53, check-rights 27, core-tests 22, poison-differential 14, checker-selftest 13 |
