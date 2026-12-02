@@ -27,6 +27,8 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 5: libfuturo Adapter Proof and Milestone Close** - Scratch, non-qualifying libfuturo adapter with a classified gap list; APU-handshake question answered (no handshake in the candidate; Phase 6 before 7 stays, G9 unchanged); first planning milestone closed without a release (closed 2026-12-02; LFU-01 accepted as scoped by the owner: runner progress/video digests not reproducible through lf_*; REL-01 closed by local lane pass 42/42; see 05-VERIFICATION.md and m1-MILESTONE-AUDIT.md)
 - [x] **Phase 6: First Playable Scenario** - PPU, HDMA and interrupt behaviour sufficient for a source-built, rights-cleared homebrew scenario replayed with semantic game-state assertions (complete 2026-12-02: required lane 48/48, owner-local lane 2/2 on 9f21186; scenario claim only, not compatibility)
 - [x] **Phase 7: Audio Subsystem** - SPC700 and S-DSP at native 32 kHz stereo, verified as modelled DSP formulas with hand-derived oracles, with the boot ROM provided per the owner's IPL stance (complete 2026-12-02 under the owner's amendment of SC2/APU-01: required lane 48/48 in 58.7 s and owner-local 2/2 on 7495725, local; model-level, no hardware claim; see 07-VERIFICATION.md)
+- [ ] **Phase 8: Hardening Slice** - Scheduled full-set spc700 core row with a control, a retained scheduled-lane log, Phase 6-7 lane-budget rows, native-vs-WASM scenario replay (the WASM run is a runtime window; stops for a one-line owner yes if it exceeds the standing local approval). Owner-approved 2026-12-02 (`docs/decisions/post-phase7-owner-batch-2026-12-02.md`)
+- [ ] **Phase 9: PPU Coverage Expansion** - Windows, colour math, mode 7 and mid-line effects driven by a second original-asset scenario built with the pinned cc65 and in-repo generators; model-level, no hardware claim. Owner-approved 2026-12-02 (same record)
 
 ## Phase Details
 
@@ -330,6 +332,32 @@ Plans:
 **Research flags**: IPL behaviour beyond the upload protocol; S-SMP CONTROL reset value (C15b); DSP register delay list; assembler licences.
 **Plans**: outline in `.planning/phases/07-audio-subsystem/07-CONTEXT.md` (07-01..07-07 executed locally 2026-12-02; verification in `07-VERIFICATION.md`; the owner amended SC2/APU-01 to the modelled scope and approved the S0 profile APU-label revision (`docs/decisions/phase7-owner-batch-2026-12-02.md`); APU mutants registered (W1); required lane PASS 48/48 and owner-local 2/2 on 7495725; hardware-accurate DSP quirks are a later phase needing a G3-class fixture decision)
 
+### Phase 8: Hardening Slice
+**Goal**: The Phase 6-7 audit gaps 3 and 6 are closed or stopped at an owner gate: the full 256,000-test spc700 set runs against the core in a scheduled row with a control, its passing log is retained, the lane budget table covers Phases 6-7, and the original scenario replay is compared native vs WASM.
+**Mode:** mvp
+**Depends on**: Phase 7
+**Requirements**: HRD-01
+**Success Criteria** (what must be TRUE):
+  1. A scheduled row runs all 256,000 pinned spc700 tests against `c/apu/spc700.c` (ratchet, count equality, no waivers) and its control (a mutant the 2,048 sample misses) fails with a named reason.
+  2. A passing scheduled-lane log is kept at a stable ignored path with a short recorded summary in docs (commit, wall time, load).
+  3. `checks/lane-budget.tsv` has Phase 6-7 rows with measured times, within the 150 s idle / 240 s loaded targets.
+  4. Native-vs-WASM scenario replay is either executed and compared, or stopped with the exact frozen candidate recorded for a one-line owner yes (runtime window).
+**Gates**: WASM toolchain runtime window (blocking-human only if it exceeds the standing local approval). No G6, G7, G10, G11.
+**Plans**: `.planning/phases/08-hardening-slice/`
+
+### Phase 9: PPU Coverage Expansion
+**Goal**: A second original scenario, built from in-repo generators and the pinned cc65, exercises windows, colour math, mode 7 and mid-line effects on the modelled PPU, with hand-derived expectations, negative controls, mutants and honest not-tested lines.
+**Mode:** mvp
+**Depends on**: Phase 6, Phase 8
+**Requirements**: PPU-04
+**Success Criteria** (what must be TRUE):
+  1. Original assets only (no third-party assets, no commercial ROMs); every fixture has a ledger row and rights checks pass.
+  2. Windows, colour math, mode 7 and mid-line effects have hand-derived expected results asserted semantically, each with a negative control.
+  3. New PPU code has registered mutants, each killed by a case.
+  4. Claims state profile, rung and not-tested lines; no hardware, accuracy or compatibility claim.
+**Gates**: any new fixture, ROM or toolchain authority decision (G3/G8-class) stops the phase at that item with a recommendation.
+**Plans**: `.planning/phases/09-ppu-coverage-expansion/`
+
 ## Deferred Scope (not sequenced)
 
 Acknowledged and deferred to the v2 requirements list. Each item needs its own profile and evidence rung and is not part of this roadmap. They are listed so the rolling roadmap can pull them in at a milestone discussion: cycle-level DMA/HDMA, DRAM refresh and IRQ/NMI edges with a console-revision stance (TIM-01); HiROM/ExHiROM with an original fixture (CRT-01); battery SRAM and save format (CRT-02); PAL profile (REG-01); extra peripherals (PER-01); coprocessors one chip at a time, gated on firmware rights (COP-01); native interactive host (HST-01); browser target, only if promised (HST-02); save states and rewind (STA-01); debugger and trace tooling (DBG-01); physical hardware observation (PHY-01). The research's Phase 8 (timing fidelity and profile breadth) belongs here. Its performance-lane element is in v1 as PRF-10 (Phase 4).
@@ -382,6 +410,8 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | 5. libfuturo Adapter Proof and Milestone Close | 3/3 | Complete (LFU-04 gated, G6/G7) | 2026-12-02 |
 | 6. First Playable Scenario | 6/6 | Complete (local lanes, model-level) | 2026-12-02 |
 | 7. Audio Subsystem | 7/7 | Complete (local lanes, model-level, amended contract) | 2026-12-02 |
+| 8. Hardening Slice | 0/0 | Planned | - |
+| 9. PPU Coverage Expansion | 0/0 | Planned | - |
 
 ---
 *Roadmap created: 2026-11-09. Phase order, milestone boundary, Phase 6/7 order and the C3 frame-boundary choice are hypotheses subject to owner review.*
