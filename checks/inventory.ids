@@ -61,3 +61,6 @@ throughput-math-selftest
 package-manifest
 installed-runner
 ci-workflow
+cc65-pin
+scenario-expected
+scenario-build

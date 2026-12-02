@@ -1,0 +1,15 @@
+# Derived by tools/scenario-model.c from consts.inc + inputs.spec rules; never from an emulator run.
+# Grammar: wram ID ADDRESS WIDTH == VALUE   (bank $7E address, width in bytes, little-endian)
+wram magic $7E:1f40 2 == 0x4648
+wram frame $7E:1f42 2 == 210
+wram px $7E:1f44 2 == 218
+wram yfix $7E:1f46 2 == 0xb000
+wram vy $7E:1f48 2 == 0x0000
+wram score $7E:1f4a 2 == 40
+wram pad $7E:1f4c 2 == 0x0000
+wram onground $7E:1f4e 2 == 1
+wram coins $7E:1f50 2 == 6
+wram face $7E:1f52 2 == 1
+wram scx $7E:1f54 2 == 98
+wram column $7E:1f56 2 == 28
+wram speed $7E:1f58 2 == 2
