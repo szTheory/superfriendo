@@ -7,8 +7,17 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
 MODE=${1---selftest}
-WASM_REPLAY_OUT=${WASM_REPLAY_OUT:-build/evidence/phase04-wasi-replay}
+WORKLOAD=s0
+WORKLOAD_FLAG=()
+WASM_REPLAY_OUT_DEFAULT=build/evidence/phase04-wasi-replay
 ROW_LIMIT=120
+if [ "$MODE" = --scenario-selftest ]; then
+  # Frog Hop short-replay variant (phase 8 window): same harness, scenario workload.
+  WORKLOAD=scenario
+  WASM_REPLAY_OUT_DEFAULT=build/evidence/phase08-wasi-scenario-replay
+  ROW_LIMIT=150
+fi
+WASM_REPLAY_OUT=${WASM_REPLAY_OUT:-$WASM_REPLAY_OUT_DEFAULT}
 FUEL_LIMIT=1000000000
 GUEST_TIMEOUT=30s
 MEMORY_LIMIT=67108864
@@ -22,7 +31,7 @@ fail() {
   exit "$status"
 }
 usage() {
-  echo 'usage: checks/wasm-replay.sh [--plan-check|--selftest|--control]' >&2
+  echo 'usage: checks/wasm-replay.sh [--plan-check|--selftest|--scenario-selftest|--control]' >&2
   exit 2
 }
 sha256_of() {
@@ -319,7 +328,13 @@ validate_run() {
   [ "$(manifest_value "$out/run.manifest" recording_sha256)" = "$EXPECTED_RECORDING_HASH" ] || fail workload-mismatch
   [ "$(manifest_value "$out/run.manifest" expectation_sha256)" = "$EXPECTED_EXPECTATION_HASH" ] || fail workload-mismatch
   [ "$(manifest_value "$out/run.manifest" fixture_id)" = s0-diag-pass ] || fail source-mismatch
-  [ "$(manifest_value "$out/run.manifest" fixture_content_sha256)" = "$EXPECTED_CONTENT_HASH" ] || fail source-mismatch
+  if [ "$WORKLOAD" = s0 ]; then
+    [ "$(manifest_value "$out/run.manifest" fixture_content_sha256)" = "$EXPECTED_CONTENT_HASH" ] || fail source-mismatch
+  else
+    # The scenario ROM is not the package fixture: the package fixture identity stays the S0 one (checked
+    # against source-identity.tsv below) and the workload hash is the pinned ROM hash (content_sha256 above).
+    [ "$(manifest_value "$out/run.manifest" fixture_content_sha256)" != "$EXPECTED_CONTENT_HASH" ] || fail source-mismatch
+  fi
 
   [ -f "$prefix/share/xkq/package.sha256" ] && [ ! -L "$prefix/share/xkq/package.sha256" ] || fail package-missing
   [ -f "$prefix/share/xkq/source-identity.tsv" ] && [ ! -L "$prefix/share/xkq/source-identity.tsv" ] || fail package-missing
@@ -375,7 +390,11 @@ validate_run() {
 }
 validate_semantics() {
   local log=$1 expected_assertions actual_assertions
-  grep -Fqx 'ASSERT-OK guest-verdict' "$log" || fail semantic-guest
+  if [ "$WORKLOAD" = s0 ]; then
+    grep -Fqx 'ASSERT-OK guest-verdict' "$log" || fail semantic-guest
+  else
+    grep -Eq '^assert [^ ]+ guest\.wram\.[0-9a-f]+\.[0-9]+ ' "$EXPECTATION" || fail semantic-guest
+  fi
   ! grep -q '^ASSERT-FAIL ' "$log" || fail semantic-assertion
   expected_assertions=$(awk '$1 == "assert" { printf "%s ", $2 }' "$EXPECTATION")
   actual_assertions=$(awk '$1 == "ASSERT-OK" { printf "%s ", $2 }' "$log")
@@ -399,9 +418,9 @@ run_wasi_target() {
   local status remaining wasi_log
   local -a wasi_command wasi_args
   wasi_log="$WORK/wasi-run.log"
-  wasi_args=(--content /input/common/diag-s0-pass.sfc --recording /input/common/frame-red.xkqr \
-    --expect /input/common/frame-red.expect --profile-record /input/wasi/share/xkq/profiles/s0-ntsc-lorom.profile \
-    --package-manifest /input/wasi/share/xkq/package.sha256 --output-dir /output/wasi)
+  wasi_args=(--content "/input/common/$CONTENT_NAME" --recording "/input/common/$RECORDING_NAME" \
+    --expect "/input/common/$EXPECT_NAME" --profile-record /input/wasi/share/xkq/profiles/s0-ntsc-lorom.profile \
+    --package-manifest /input/wasi/share/xkq/package.sha256 --output-dir /output/wasi ${WORKLOAD_FLAG[@]+"${WORKLOAD_FLAG[@]}"})
   wasi_command=("$WASMTIME" run -W "fuel=$FUEL_LIMIT" -W "timeout=$GUEST_TIMEOUT" \
     -W "max-memory-size=$MEMORY_LIMIT" -S cli=y -S inherit-env=n -S inherit-stdin=n \
     -S inherit-stdout=y -S inherit-stderr=y -S inherit-network=n -S tcp=n -S udp=n \
@@ -428,7 +447,7 @@ run_controls_and_evidence() {
 
   compare_identity "$native_out" "$wasi_out"
   compare_observations "$native_out" "$wasi_out"
-  echo 'PASS native and WASI packages completed the same semantic S0 replay'
+  echo "PASS native and WASI packages completed the same semantic $WORKLOAD replay"
   echo 'PASS progress, video, audio and descriptor evidence match byte for byte'
   echo 'CLAIM determinism-control-only; hardware_accuracy=model-not-qualified; browser=not-tested'
 
@@ -443,17 +462,37 @@ run_controls_and_evidence() {
   [ "$status" -eq 2 ] && grep -Fq 'REFUSED: output.destination' "$collision_log" || fail output-collision
   [ "$(sha256_of "$native_out/run.manifest")" = "$before_collision" ] || fail output-collision-mutated
   echo 'CONTROL same-output-directory collision refused before replay'
+  if [ "$WORKLOAD" = scenario ]; then
+    local ctl_out="$output_root/scenario-ctl" ctl_log="$WORK/scenario-ctl.log"
+    # Without the explicit workload hash the scenario ROM is not the package fixture: refused.
+    run_bounded "$(remaining_seconds)" "$ctl_log" "$native_prefix/bin/xkq-run" --content "$common/$CONTENT_NAME" \
+      --recording "$common/$RECORDING_NAME" --expect "$common/$EXPECT_NAME" \
+      --profile-record "$native_prefix/share/xkq/profiles/s0-ntsc-lorom.profile" \
+      --package-manifest "$native_prefix/share/xkq/package.sha256" --output-dir "$ctl_out-nohash"
+    status=$?
+    [ "$status" -eq 2 ] && grep -Fq 'REFUSED: package.fixture-content' "$ctl_log" || fail scenario-control-nohash
+    # A wrong workload hash is refused too.
+    run_bounded "$(remaining_seconds)" "$ctl_log" "$native_prefix/bin/xkq-run" --content "$common/$CONTENT_NAME" \
+      --recording "$common/$RECORDING_NAME" --expect "$common/$EXPECT_NAME" \
+      --profile-record "$native_prefix/share/xkq/profiles/s0-ntsc-lorom.profile" \
+      --package-manifest "$native_prefix/share/xkq/package.sha256" --output-dir "$ctl_out-wronghash" \
+      --workload-content-sha256 3333333333333333333333333333333333333333333333333333333333333333
+    status=$?
+    [ "$status" -eq 2 ] && grep -Fq 'REFUSED: package.fixture-content' "$ctl_log" || fail scenario-control-wronghash
+    [ ! -e "$ctl_out-nohash" ] && [ ! -e "$ctl_out-wronghash" ] || fail scenario-control-output
+    echo 'CONTROL scenario ROM without or with a wrong workload hash refused package.fixture-content'
+  fi
 
   isolated_a="$output_root/isolated-a"
   isolated_b="$output_root/isolated-b"
-  isolated_command_a=("$native_prefix/bin/xkq-run" --content "$common/diag-s0-pass.sfc" \
-    --recording "$common/frame-red.xkqr" --expect "$common/frame-red.expect" \
+  isolated_command_a=("$native_prefix/bin/xkq-run" --content "$common/$CONTENT_NAME" \
+    --recording "$common/$RECORDING_NAME" --expect "$common/$EXPECT_NAME" \
     --profile-record "$native_prefix/share/xkq/profiles/s0-ntsc-lorom.profile" \
-    --package-manifest "$native_prefix/share/xkq/package.sha256" --output-dir "$isolated_a")
-  isolated_command_b=("$native_prefix/bin/xkq-run" --content "$common/diag-s0-pass.sfc" \
-    --recording "$common/frame-red.xkqr" --expect "$common/frame-red.expect" \
+    --package-manifest "$native_prefix/share/xkq/package.sha256" --output-dir "$isolated_a" ${WORKLOAD_FLAG[@]+"${WORKLOAD_FLAG[@]}"})
+  isolated_command_b=("$native_prefix/bin/xkq-run" --content "$common/$CONTENT_NAME" \
+    --recording "$common/$RECORDING_NAME" --expect "$common/$EXPECT_NAME" \
     --profile-record "$native_prefix/share/xkq/profiles/s0-ntsc-lorom.profile" \
-    --package-manifest "$native_prefix/share/xkq/package.sha256" --output-dir "$isolated_b")
+    --package-manifest "$native_prefix/share/xkq/package.sha256" --output-dir "$isolated_b" ${WORKLOAD_FLAG[@]+"${WORKLOAD_FLAG[@]}"})
   render_command isolated-native-a "${isolated_command_a[@]}"
   render_command isolated-native-b "${isolated_command_b[@]}"
   remaining=$(remaining_seconds) || fail row-timeout
@@ -622,6 +661,15 @@ static_plan_check() {
   grep -Fq 'hardware_accuracy=model-not-qualified' docs/decisions/G4-profile-revision-apu-labels.md || {
     echo 'FAIL-REASON: wasm.profile-scope-link'; bad=1;
   }
+  for file in scripts/build-scenario.sh fixtures/scenario/expected-short.expect fixtures/scenario/rom.sha256; do
+    [ -f "$file" ] || { echo "MISSING_SOURCE $file"; bad=1; }
+  done
+  grep -Fq -- '--workload-content-sha256' consumer/replay.c || {
+    echo 'FAIL-REASON: wasm.scenario-workload-flag'; bad=1;
+  }
+  grep -Eq '^assert [^ ]+ guest\.wram\.[0-9a-f]+\.[0-9]+ ' fixtures/scenario/expected-short.expect || {
+    echo 'FAIL-REASON: wasm.scenario-semantic-assertion'; bad=1;
+  }
   /bin/bash scripts/wasm-toolchain.sh --plan-check || bad=1
   /bin/bash scripts/wasm-toolchain.sh --selftest-plan || bad=1
   [ "$bad" -eq 0 ] || return 1
@@ -669,13 +717,22 @@ run_selftest() {
   run_step native-gen-l0 "$WORK/gen-l0.log" env CHECK_OUT="$native_prereq" /bin/bash checks/gen-l0-repro.sh
   run_step native-s0-source "$WORK/s0-source.log" env CHECK_OUT="$native_prereq" /bin/bash checks/s0-source.sh
   run_step native-package "$WORK/native-package.log" env CHECK_OUT="$native_prereq" CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash checks/build-relocate.sh
-  run_step native-s0-fixture "$WORK/s0-fixture.log" /bin/bash scripts/gen-s0.sh "$native_prereq/fixtures/s0"
-  run_step native-frame-tap "$WORK/frame-tap.log" env CHECK_OUT="$native_prereq" /bin/bash checks/s0-replay.sh --frame-tap
-
-  S0_DIR="$native_prereq/fixtures/s0"
-  CONTENT="$S0_DIR/diag-s0-pass.sfc"
-  RECORDING="$S0_DIR/frame-red.xkqr"
-  EXPECTATION="$S0_DIR/frame-red.expect"
+  if [ "$WORKLOAD" = s0 ]; then
+    run_step native-s0-fixture "$WORK/s0-fixture.log" /bin/bash scripts/gen-s0.sh "$native_prereq/fixtures/s0"
+    run_step native-frame-tap "$WORK/frame-tap.log" env CHECK_OUT="$native_prereq" /bin/bash checks/s0-replay.sh --frame-tap
+    S0_DIR="$native_prereq/fixtures/s0"
+    CONTENT="$S0_DIR/diag-s0-pass.sfc"
+    RECORDING="$S0_DIR/frame-red.xkqr"
+    EXPECTATION="$S0_DIR/frame-red.expect"
+    CONTENT_NAME=diag-s0-pass.sfc; RECORDING_NAME=frame-red.xkqr; EXPECT_NAME=frame-red.expect
+  else
+    run_step scenario-build "$WORK/scenario-build.log" /bin/bash scripts/build-scenario.sh --out "$native_prereq/scenario"
+    CONTENT="$native_prereq/scenario/frog-hop.sfc"
+    RECORDING="$native_prereq/scenario/short.xkqr"
+    EXPECTATION="$ROOT/fixtures/scenario/expected-short.expect"
+    CONTENT_NAME=frog-hop.sfc; RECORDING_NAME=short.xkqr; EXPECT_NAME=expected-short.expect
+    [ "$(sha256_of "$CONTENT")" = "$(cut -d' ' -f1 fixtures/scenario/rom.sha256)" ] || fail source-mismatch
+  fi
   native_support_prefix="$native_prereq/prefix-moved"
   [ -x "$native_support_prefix/bin/xkq-run" ] && [ -s "$native_support_prefix/share/xkq/package.sha256" ] || fail native-package
   [ -s "$CONTENT" ] && [ -s "$RECORDING" ] && [ -s "$EXPECTATION" ] || fail workload-missing
@@ -689,7 +746,13 @@ run_selftest() {
   EXPECTED_END=$(recording_value "$RECORDING" end) || fail recording-identity
   [ "$EXPECTED_SEED" = 0123456789abcdef ] || fail recording-seed
   [ "$EXPECTED_TIME_UNIT" = master-clock ] || fail recording-time-unit
-  [ "$EXPECTED_END" = 100000 ] || fail recording-end
+  if [ "$WORKLOAD" = s0 ]; then
+    [ "$EXPECTED_END" = 100000 ] || fail recording-end
+  else
+    # short recording: bounded under 1,000,000 master clocks (2 NMIs)
+    [ "$EXPECTED_END" -gt 0 ] && [ "$EXPECTED_END" -lt 1000000 ] || fail recording-end
+    WORKLOAD_FLAG=(--workload-content-sha256 "$EXPECTED_CONTENT_HASH")
+  fi
   BUILD_ID=$(printf '%s' "$RUN_TREE" | cut -c1-16)
 
   native_build="$WORK/native-build"
@@ -709,9 +772,9 @@ run_selftest() {
   output_root="$WORK/output"
   mkdir -p "$common" "$output_root" || fail work-directory 2
   cp -R "$native_prefix" "$input_root/native" || fail native-package-copy
-  cp "$CONTENT" "$common/diag-s0-pass.sfc" || fail workload-copy
-  cp "$RECORDING" "$common/frame-red.xkqr" || fail workload-copy
-  cp "$EXPECTATION" "$common/frame-red.expect" || fail workload-copy
+  cp "$CONTENT" "$common/$CONTENT_NAME" || fail workload-copy
+  cp "$RECORDING" "$common/$RECORDING_NAME" || fail workload-copy
+  cp "$EXPECTATION" "$common/$EXPECT_NAME" || fail workload-copy
   native_prefix="$input_root/native"
 
   wasi_build="$WORK/wasi-build"
@@ -744,9 +807,9 @@ run_selftest() {
   wasi_out="$output_root/wasi"
   [ ! -e "$native_out" ] && [ ! -e "$wasi_out" ] || fail output-not-fresh
 
-  NATIVE_ARGS=(--content "$common/diag-s0-pass.sfc" --recording "$common/frame-red.xkqr" \
-    --expect "$common/frame-red.expect" --profile-record "$native_prefix/share/xkq/profiles/s0-ntsc-lorom.profile" \
-    --package-manifest "$native_prefix/share/xkq/package.sha256" --output-dir "$native_out")
+  NATIVE_ARGS=(--content "$common/$CONTENT_NAME" --recording "$common/$RECORDING_NAME" \
+    --expect "$common/$EXPECT_NAME" --profile-record "$native_prefix/share/xkq/profiles/s0-ntsc-lorom.profile" \
+    --package-manifest "$native_prefix/share/xkq/package.sha256" --output-dir "$native_out" ${WORKLOAD_FLAG[@]+"${WORKLOAD_FLAG[@]}"})
   native_command=("$native_prefix/bin/xkq-run" "${NATIVE_ARGS[@]}")
   native_log="$WORK/native-run.log"
   render_command native-run "${native_command[@]}"
@@ -796,7 +859,7 @@ case "$MODE" in
   --plan-check)
     static_plan_check || exit 1
     ;;
-  --selftest)
+  --selftest|--scenario-selftest)
     [ "$#" -eq 1 ] || usage
     run_selftest
     ;;

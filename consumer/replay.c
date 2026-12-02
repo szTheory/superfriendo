@@ -2124,6 +2124,7 @@ int main(int argc, char **argv) {
   const char *output_directory = NULL;
   const char *profile_record_path = NULL;
   const char *package_manifest_path = NULL;
+  const char *workload_content_sha256 = NULL;
   int selftest_only = 0;
   int measure_throughput = 0;
   int profile_given = 0;
@@ -2202,6 +2203,8 @@ int main(int argc, char **argv) {
       profile_record_path = argv[i + 1];
     } else if (strcmp(argv[i], "--package-manifest") == 0) {
       package_manifest_path = argv[i + 1];
+    } else if (strcmp(argv[i], "--workload-content-sha256") == 0) {
+      workload_content_sha256 = argv[i + 1];
 #ifdef XKQ_REPLAY_TESTS
     } else if (strcmp(argv[i], "--alloc-fill") == 0) {
       const char *h = argv[i + 1];
@@ -2247,6 +2250,9 @@ int main(int argc, char **argv) {
     i += 1;
   }
 
+  if (workload_content_sha256 != NULL &&
+      (output_directory == NULL || package_manifest_path == NULL || !hex_value_string(workload_content_sha256, 64u)))
+    return usage();
   if ((output_directory == NULL) != (profile_record_path == NULL) ||
       (package_manifest_path != NULL && output_directory == NULL && measure_throughput == 0) ||
       (output_directory != NULL && want_refusal != NULL) ||
@@ -2373,7 +2379,9 @@ int main(int argc, char **argv) {
 
   if (output_directory != NULL || measure_throughput != 0) {
     hash_hex(content, content_len, content_hash);
-    if (output.package_bound != 0 && strcmp(content_hash, output.package.fixture_content_sha256) != 0) {
+    if (output.package_bound != 0 &&
+        strcmp(content_hash, workload_content_sha256 != NULL ? workload_content_sha256
+                                                              : output.package.fixture_content_sha256) != 0) {
       free(content);
       printf("REFUSED: package.fixture-content\n");
       return 2;
