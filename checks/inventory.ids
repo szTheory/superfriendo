@@ -77,3 +77,4 @@ prism-expected
 prism-build
 prism-replay
 fuzz-snapshot-parser
+claims-report
