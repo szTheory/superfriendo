@@ -1,0 +1,387 @@
+# Roadmap: Superfriendo
+
+## Overview
+
+Superfriendo starts with an executable harness instead of a research phase. Phase 1 runs an original diagnostic end to end through a host-free core skeleton and produces the evidence the owner needs to confirm the implementation language. Phase 2 fixes the 65C816 and its bus contract against independent vectors. Phase 3 delivers the first real machine slice on an original LoROM diagnostic. Phase 4 puts that slice behind a headless runner and an installed, relocated package. Phase 5 checks libfuturo with a scratch adapter and closes the candidate first planning milestone. Phases 6 and 7 add a rights-cleared playable scenario (PPU, HDMA, interrupts) and the SPC700/S-DSP audio subsystem.
+
+Every claim names its profile, its evidence rung and what it does not cover. All requirements are still proposed hypotheses (see REQUIREMENTS.md). The phase order is a hypothesis built from `.planning/research/SUMMARY.md` and is open to owner review. This is a rolling roadmap: Phases 1-3 are detailed, Phases 4-5 are moderately detailed and Phases 6-7 are deliberately light until the gates and experiments before them resolve.
+
+**Planning milestone vs software version.** "Planning milestone 1" (candidate: Phases 1-5) is a planning label. It is not a software version and does not promise a release. Release targeting happens only at a milestone close, and only when rights, qualification and authority are ready (REL-01..03).
+
+**Gates.** A `blocking-human` decision that a phase depends on appears as a named gate on that phase, with its owner, what is needed and when. This roadmap resolves none of them. The consolidated list is in [Gate Register](#gate-register).
+
+## Phases
+
+> **Planning milestone 1 (Phases 1-5) is closed WITHOUT a release (2026-12-02).** Audit: `.planning/m1-MILESTONE-AUDIT.md`; archived snapshot: `.planning/milestones/m1-ROADMAP.md`. Next phases (6, 7) remain below and are blocked on owner gates; see the audit.
+
+**Phase Numbering:**
+- Integer phases (1, 2, 3): Planned milestone work
+- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+
+Decimal phases appear between their surrounding integers in numeric order.
+
+- [x] **Phase 1: Executable Foundations and Language Tracer** - Canonical check command, original L0 diagnostic with negative controls, run identity, fixture ledger, claim records, and the tracer evidence for the language decision (completed 2026-11-09)
+- [x] **Phase 2: 65C816 CPU and Bus Contract** - 65C816 with per-access cost against pinned vectors; open-bus mask, seeded power-on state, scheduler ADR and second-bus-master seam fixed before PPU/DMA (completed 2026-11-10)
+- [x] **Phase 3: S0 Vertical Slice** - First end-to-end machine: LoROM, timeline, NMI/IRQ, basic DMA, minimal PPU, port-1 joypad, silent audio at correct counts, original diagnostic verdict (completed 2026-11-11)
+- [x] **Phase 4: Headless Runner and Installed-Artifact Proof** - Headless runner with separate outputs and semantic replay checks, relocatable package proven through a moved consumer, cross-target determinism control, CI and performance lane (closed 2026-12-02; LFU-01 accepted as scoped by the owner: runner progress/video digests not reproducible through lf_*; REL-01 closed by local lane pass 42/42; see 05-VERIFICATION.md and m1-MILESTONE-AUDIT.md)
+- [x] **Phase 5: libfuturo Adapter Proof and Milestone Close** - Scratch, non-qualifying libfuturo adapter with a classified gap list; APU-handshake question answered (no handshake in the candidate; Phase 6 before 7 stays, G9 unchanged); first planning milestone closed without a release (closed 2026-12-02; LFU-01 accepted as scoped by the owner: runner progress/video digests not reproducible through lf_*; REL-01 closed by local lane pass 42/42; see 05-VERIFICATION.md and m1-MILESTONE-AUDIT.md)
+- [ ] **Phase 6: First Playable Scenario** - PPU, HDMA and interrupt behaviour sufficient for a source-built, rights-cleared homebrew scenario replayed with semantic game-state assertions
+- [ ] **Phase 7: Audio Subsystem** - SPC700 and S-DSP at native 32 kHz stereo, verified at sample level, with the boot ROM provided per the owner's IPL stance
+
+## Phase Details
+
+### Phase 1: Executable Foundations and Language Tracer
+**Goal**: The developer can run one canonical command that builds and exercises an original L0 diagnostic end to end (host-free core skeleton, C-callable facade, relocated C consumer) with negative controls, a run identity record, a fixture ledger and claim records. The tracer evidence lets the owner confirm the implementation language before any CPU code is written.
+**Mode:** mvp
+**Depends on**: Nothing (first phase)
+**Requirements**: FND-01, FND-02, FND-03, FND-04, FND-07, FND-08, FIX-01, FIX-02, FIX-04, PRF-02, PRF-03, PRF-04, COR-01, RUN-02
+**Success Criteria** (what must be TRUE):
+  1. The canonical local command (placeholder `scripts/check.sh`) runs exactly the inventoried required checks and exits non-zero when any of them fails. Deliberately removing, skipping or cancelling a required check makes the run fail visibly.
+  2. An original L0 diagnostic, generated from in-repo source with its toolchain recorded, runs from a fresh isolated state and an input recording of timestamped events. It goes through the core skeleton, the facade and a C consumer built from a relocated copy, and reports machine progress, raw video and raw audio as separate outputs. Its no-input, wrong-input and impossible-expectation controls fail as expected.
+  3. Every run writes an identity record that binds its results to the exact source, build, fixture and profile identity, and an artifact from a different source revision cannot satisfy the check. The fixture ledger records source, build steps, hash, license and redistribution finding for every fixture. A check fails on any binary fixture that has no ledger entry, and no commercial ROM, Nintendo program, private save, credential or protected firmware is present.
+  4. A check enforces that the core performs no file, clock, device, thread or global-state access, and it fails on a deliberate violation. Unsupported content or an unsupported profile is refused with a clear error and leaves the session unchanged. The L0 claim record names its profile, evidence rung (rungs L0-L6 defined) and "not tested" list, and a check rejects an unqualified "works" or "accurate" label.
+  5. The neutral internal identifier prefix is recorded before any ABI symbol, package identifier, file extension or save magic exists. A language decision record presents the tracer evidence for the owner: relocated-consumer run, allocation-failure injection through caller hooks on the create path, the scratch libfuturo build-hook spike (gate 2a), and toolchain acquisition cost. Phase 1 closes when the owner confirms the language. If the owner has not confirmed, the record is marked blocked and Phase 2 does not start.
+**Gates**:
+  - **G1 Toolchain acceptance** (blocking-human; owner). Needed: accept or decline installing a pinned toolchain the machine does not have (research recommends a pinned rustup toolchain; `rustc`/`cargo` are absent locally). When: before the tracer installs anything. The tracer may begin before G1 using locally present tools (Apple clang, CMake). If G1 is declined, the language record says which candidates could not be traced.
+  - **G2 Implementation language and build system** (blocking-human; owner). Needed: confirm or amend from the tracer evidence. The research recommendation is Rust, about 60/40 over C17 + CMake, and is not decided. When: Phase 1 exit, before Phase 2 writes CPU code.
+  - Handled by avoidance, not by gate: no third-party code is copied while the license is unselected (independent helpers with their own test vectors, per C13). The libfuturo spike runs in a scratch clone only, the owner's checkout is never edited and nothing is committed upstream.
+**Plans**: 17/17 plans complete
+
+Plans:
+**Wave 1**
+- [x] 01-01-PLAN.md — Prefix collision probe, owner prefix and deviations checkpoint (incl. D-34 amendments AMD-01/02), ADR, identifier registry, .gitignore (FND-07)
+- [x] 01-02-PLAN.md — Gate G1 toolchain decision (checkpoint), pinned bootstrap script authored, not run (FND-08)
+- [x] 01-03-PLAN.md — Canonical command scripts/check.sh, inventory, records, checker self-test, inventory lint (FND-01..03)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 01-04-PLAN.md — Walking skeleton: generated diag-l0 content, C17 core, facade, moved prefix, sanitized consumer smoke, reproducible artifacts (FIX-02, COR-01)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 01-05-PLAN.md — Strict recording parser, xkq-replay of the good recording, every refusal as an inventoried CTest case (RUN-02)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 01-06-PLAN.md — SHA-256 oracle and vectors, three separate digests, hand-derived expectations (RUN-02, FIX-02)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [x] 01-07-PLAN.md — D-21 controls in an exact-set wrapper, seed determinism, allocator-poison differential (FND-03, RUN-02)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [x] 01-08-PLAN.md — Refusal twin, unsupported profile, allocation-failure sweep, lifecycle and buffer contract tests (PRF-04, COR-01)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [x] 01-09-PLAN.md — Core purity on plain objects (Mach-O, ELF, wasm32) with mutation controls; facade import ratchet (COR-01)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [x] 01-10-PLAN.md — Fixture ledger, rights tripwire with two-tier ROM-header check, detector controls, advisory gitleaks (FIX-01, FIX-02, FIX-04)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [x] 01-11-PLAN.md — Rungs, L0 claim, profile skeleton, claim-check, claim-lint, check-names, README (PRF-02..04, FND-07)
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [x] 01-12-PLAN.md — Identity record, staleness validator, record determinism, --require-clean, claim summary (FND-04, PRF-02)
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [x] 01-13-PLAN.md — LANGUAGE-DECISION.md with pre-registered rule (Rust baseline, C17 triggers), C17 measured column, C17 libfuturo baseline in scratch clone (FND-08)
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [x] 01-14-PLAN.md — Rust toolchain acquisition (if G1 accepted), Rust core and facade replaying through the unchanged consumer (FND-08, COR-01)
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [x] 01-15-PLAN.md — C17-vs-Rust digest equivalence across the consumer test set, Rust purity with mutation controls (FND-08, COR-01)
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [x] 01-16-PLAN.md — Gate 2a Rust routes in scratch clone, Rust measured column, mechanical threshold verdict (FND-08)
+
+**Wave 15** *(blocked on Wave 14 completion)*
+- [x] 01-17-PLAN.md — Gate G2 owner decision (checkpoint), record confirmed or blocked, losing skeleton deleted per branch (FND-08)
+
+### Phase 2: 65C816 CPU and Bus Contract
+**Goal**: As a core developer, I want to execute the complete 65C816 instruction set with per-bus-access cost accounting checked against pinned external vectors and a fixed bus contract for driven-bit masks, seeded power-on state, scheduler synchronization and second-master stalls, so that I can build PPU and DMA behavior on a tested deterministic foundation.
+**Mode:** mvp
+**Depends on**: Phase 1 (and gate G2 resolved)
+**Requirements**: CPU-01, CPU-02, CPU-03, COR-04, COR-06, COR-07, FIX-03
+**Success Criteria** (what must be TRUE):
+  1. A pinned, ledgered SingleStepTests 65816 sample passes in the fast required check, with per-bus-access cost accounted, and the full set runs in a scheduled lane. Its negative control (a corrupted expectation and a deliberately broken opcode) fails.
+  2. The CPU claim record cites rung L1 and states that the vectors assume a flat 16 MB address space and prove instruction semantics only, not SNES bus timing or open bus. It also states the limits of the vectors' independence (the generator is not stated).
+  3. Bus reads return a value and a driven-bit mask. The contract names separate CPU, PPU1 and PPU2 latch owners, and a test covers an unmapped read.
+  4. Power-on RAM and phase state come from a seed recorded in every run record. Two runs with the same seed match, a pattern-sweep lane exercises different seeds, and no host entropy or wall-clock input reaches the core.
+  5. A scheduler ADR is recorded before Phase 3 timeline work. It covers per-access cost, the enumerated catch-up points and a test-only stepping mode of the same core (not a second core). A test shows a second bus master stalling the CPU through the bus seam, with no coprocessor implemented.
+**Gates**:
+  - **G2** must be resolved before CPU code starts (carried from Phase 1).
+  - **G3 Fixture approval: SingleStepTests 65816** — RESOLVED 2026-11-10; owner approved the pinned fixture in `docs/decisions/G3-ssts65816.md` before it entered the repo and fast gate.
+**Research flags**: scheduler sync-point list; SNES bus speed classes (leads only, re-derive from primary sources); second-bus-master stall model.
+**Plans**: 16/16 plans complete
+
+Plans:
+**Wave 1**
+- [x] 02-01-PLAN.md — Unity core `sys.c` with the bus contract (value + driven mask, four latch owners, region table, hold seam, trace, flat mode), `xkq-core-tests`, `core-tests` row, lane budget (COR-06, CPU-03)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 02-15-PLAN.md — `core-mutants` row with the bus mutants, ADR 0002 (COR-06, CPU-03)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 02-02-PLAN.md — Seeded power-on `poweron-v1`, golden file, independent reference, `power-on-golden` (COR-04)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 02-14-PLAN.md — Run record, identity keys and validation, purity plants for entropy/clock/seed (COR-04)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [x] 02-03-PLAN.md — Opcode and cycle-recipe tables from the datasheet, generator, `cpu-optable`, `cpu-tables-repro` (CPU-01)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [x] 02-04-PLAN.md — CPU step skeleton, strict vector parser and runner, 24 original mini vectors, implemented-opcode ratchet (CPU-01, CPU-02)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [x] 02-06-PLAN.md — G3 intake (hard stop on the recorded owner reply), pinned vector sample, manifest, ledger binding, scheduled rows (FIX-03, CPU-01, CPU-02)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [x] 02-12-PLAN.md — Reset sequence and mode/flag instructions (CPU-01, CPU-02)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [x] 02-13-PLAN.md — `cpu-vectors-controls`, CPU mutants, recipe-shape oracle (CPU-01, CPU-02)
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [x] 02-07-PLAN.md — Address resolvers, loads, stores, transfers (CPU-01)
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [x] 02-05-PLAN.md — Scheduler ADR 0003, stall seam, sync policies, probe device, time guard (COR-07, CPU-03)
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [x] 02-08-PLAN.md — ALU, shifts, read-modify-write, decimal ADC/SBC (CPU-01)
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [x] 02-09-PLAN.md — Branches, jumps, calls, returns, push/pull, PEA/PEI/PER, XBA (CPU-01)
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [x] 02-10-PLAN.md — BRK/COP/RTI, MVN/MVP, hardware interrupt entry, ratchet complete at 256 (CPU-01)
+
+**Wave 15** *(blocked on Wave 14 completion)*
+- [x] 02-16-PLAN.md — First local full-set run on the complete CPU, bounded CPU-only fix loop (CPU-01, CPU-02)
+
+**Wave 16** *(blocked on Wave 15 completion)*
+- [x] 02-11-PLAN.md — claim-check sweep fix, component-only profile and L1 CPU claim, L0 claims, seed sweep, scheduled evidence, clean gate (CPU-01, CPU-02, COR-04, COR-07)
+
+### Phase 3: S0 Vertical Slice
+**Goal**: As a core developer, I want to run an original, source-built LoROM diagnostic on the integrated machine and check its guest-visible verdict headlessly, so that I can validate deterministic machine progress, raw video and silent audio sample counts together. The machine here means bus, WRAM, master-clock timeline, NMI/vblank/IRQ, basic DMA, minimal PPU, and port-1 joypad.
+**Mode:** mvp
+**Depends on**: Phase 2
+**Security prerequisite before facade expansion:** Plan 03-01 implemented the transferred `T-02-02` core/debug import ratchet and planted debug-reference control, tracked in `.planning/todos/pending/2026-11-11-reject-facade-debug-hook-imports.md`. Independent verifier review remains pending there and is required before Phase 3 facade integration. The Phase 2 facade still exposes no debug hook.
+**Requirements**: MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01, PRF-05
+**Success Criteria** (what must be TRUE):
+  1. An original LoROM diagnostic built from in-repo source reports PASS through WRAM-visible state and a deterministic raw framebuffer, with no SRAM. A deliberately failing variant reports FAIL.
+  2. Valid LoROM content with header detection loads. Generated copier-header, non-power-of-two and ambiguous-region fixtures are each refused visibly by refusal tests.
+  3. Every emitted frame describes itself (dimensions, field/region, master clocks consumed) and no fixed frame-length constant exists. The frame boundary is chosen with a diagnostic and recorded as a decision (C3). A joypad diagnostic records which input the auto-poll latch and a manual read each captured, from a timestamped recording expanded by the profile's input rule (C4).
+  4. Audio output has the correct per-frame sample counts at the SMP/DSP ratio recorded in the profile. The APU port shortcut is labelled in the output and in the claim, and it backs no audio claim.
+  5. Two fresh runs produce identical machine progress, raw video and raw audio, and a test shows two instances in one process sharing no mutable state. The profile record names hardware revision stance, region/timing, cartridge mapping, peripherals, IPL source, power-on RAM pattern and phase, and SMP/DSP ratio. Profile-scoped claims appear only after the owner confirms the profile (G4); until then, claims are diagnostic-only.
+**Gates**:
+  - **G4 First-profile confirmation** (blocking-human; owner). Needed: confirm or amend the recommended NTSC / LoROM / no coprocessor / no SRAM / standard pad on port 1 / original IPL, with sub-choices SRAM in or out (C6; recommended out), one or two pads (C6), and fixed 256x224 non-interlaced output (C7). When: before any profile-scoped claim and before Phase 3 exit.
+  - Optional, not required: gilyon `cputest` (MIT) as extra evidence needs per-fixture approval and a `font.bin` provenance check. MAC-06 does not depend on it.
+**Hypotheses decided in this phase by diagnostic** (autonomous, recorded as decisions): frame boundary (C3: V wrap vs vblank start), SMP/DSP ratio value for the profile, power-on phase, and the per-frame input expansion rule (C4).
+**Research flags**: auto-poll start vs CPU power-on phase; frame boundary; SMP/DSP ratio evidence; manual vs auto-read diagnostic.
+**Plans**: 15/15 plans complete (sequential waves; concrete G4 checkpoint last)
+
+Plans:
+**Wave 1**
+- [x] 03-01-PLAN.md — Reject real defined debug-hook imports before facade expansion
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 03-02-PLAN.md — Ground timing candidates and checked pending first profile
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 03-03-PLAN.md — Generate original LoROM PASS/FAIL and refusal fixtures from source
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 03-04-PLAN.md — Execute real guest through canonical LoROM CPU/bus and WRAM
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [x] 03-05-PLAN.md — Installed facade guest report and transactional content ownership
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [x] 03-06-PLAN.md — Headless original diagnostic tracer with strict recording and semantic verdict
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [x] 03-07-PLAN.md — Guest-independent frame timeline, actual metadata and C3
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [x] 03-08-PLAN.md — Guest vblank/NMI/IRQ and explicit event ordering
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [x] 03-09-PLAN.md — Guest-programmed raw PPU PASS/FAIL glyphs
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [x] 03-10-PLAN.md — Basic DMA through shared bus, CPU holds and frame delivery
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [x] 03-11-PLAN.md — Timed port-1 manual/auto pad captures and C4
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [x] 03-12-PLAN.md — Independent rational silent audio counts and labels
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [x] 03-13-PLAN.md — Fresh repeat, interleaved isolation, refusal and allocation twins
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [x] 03-14-PLAN.md — Complete identity/inventory/diagnostic claim and measured clean required gate
+
+**Wave 15** *(blocked on Wave 14 completion)*
+- [x] 03-15-PLAN.md — Concrete tested first-profile packet and blocking-human G4 decision
+
+### Phase 4: Headless Runner and Installed-Artifact Proof
+
+**Owner-approved carry-over (2026-11-11):** Required-check aggregate wall-time
+qualification moves here from Phase3. Preserve the failed319.13s/loaded240s
+result and unchanged150/240targets, all checks/controls and four jobs. Plan and
+disposition `.planning/todos/pending/2026-11-11-qualify-required-lane-runtime.md`
+before Phase4 close; keep harness wall time distinct from PRF-10 throughput.
+No additional full-run window, dependency or resource increase is granted.
+**Update (2026-12-01):** the required-lane qualification passed at 98.17s in loaded mode (42/42 rows, 42 controls, ceiling 240s ok) on candidate 5278d4bd54dc; the idle 150s figure was not measured; three throughput samples also passed. See 04-RUNTIME.md. The runtime todo is closed. Hosted CI is not evidenced.
+
+**Goal**: **As a** developer, **I want to** install a relocatable package and drive the machine from a content file and input recording through a headless runner, **so that** I receive an exit code and separate progress, raw video and raw audio with semantic assertions, and prove the installed artifact rather than only the source tree.
+**Mode:** mvp
+**Depends on**: Phase 3
+**Requirements**: RUN-01, RUN-03, RUN-04, RUN-05, PKG-01, PKG-02, PKG-03, COR-08, FND-05, FND-06, PRF-10
+**Success Criteria** (what must be TRUE):
+  1. The headless runner, given the S0 diagnostic and its recording, returns an exit code and separately captured machine progress, raw video bytes and raw audio samples. Replay checks assert a semantic guest result alongside digests, and digest-only checks are labelled repeatability observations. Negative controls show that the audio checks catch silent, missing, truncated and stuck audio.
+  2. A relocatable package is built, moved, and consumed by a consumer built from the moved copy, which passes under sanitizers. The package holds library, header, runner and a SHA-256 manifest, uses neutral identifiers and makes no ABI-stability promise. API ownership, failure behaviour and lifecycle order are tested, including small and null output buffers and a failed load that preserves the active session. API/ABI version, behaviour revision, content identity and profile remain distinct identifiers, each added only when the consumer needs it.
+  3. Native and a second build target (for example wasm32-wasip1) replay the same recording to identical digests. The result is reported as a determinism control, with no browser claim.
+  4. Hosted CI runs the same canonical command for the required path, and every additional job names its distinct recurring failure class. A recorded reading of a CI run's measured critical path lists any low-risk wait or cost improvements without removing a distinct check.
+  5. A performance lane measures emulated throughput on identified equal workloads (same content, recording, profile and output) outside the PR gate. No optimization lands without a measured bottleneck.
+**Gates**:
+  - **G5 Repository hosting and visibility for CI** — owner approved private `szTheory/xkq`, source/history upload and recurring trigger-cost exposure on 2026-11-12. The connected GitHub tools lack repository creation and full-history push; obtain a connector with those capabilities before remote setup. Keep Actions disabled until the separate runtime-window approval. FND-05/FND-06 remain open until hosted evidence exists. Public visibility, project licensing and release authority remain closed.
+  - Browser claim (blocking-human) stays closed: RUN-05 is a determinism control only.
+  - **G1 second-target tool acquisition** — RESOLVED 2026-11-12 for the exact local wasi-sdk 27 archive/path/disk ceiling. No SDK redistribution or mutable version change is authorized. Plan 04-06 passed one bounded executable determinism control; it does not renew full-lane, throughput or hosted-run authority.
+**Plans**: 10/10 plans complete
+
+Plans:
+**Wave 1**
+- [x] 04-01-PLAN.md — Installed headless runner and transactional raw observations
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 04-02-PLAN.md — Package and run manifests bind actual installed bytes
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 04-03-PLAN.md — Moved sanitized independent consumer and lifecycle proof
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 04-04-PLAN.md — Original audio observer controls and actual scope decision
+- [x] 04-05-PLAN.md — Exact WASI tool proposal and acquisition authority
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [x] 04-06-PLAN.md — Same-workload native and executable WASI determinism proof
+- [x] 04-07-PLAN.md — Complete local canonical CI workflow and G5 decision (private proposal approved; remote setup awaiting connector capability)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [x] 04-08-PLAN.md — Separate bound throughput and harness qualification proposals
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [x] 04-09-PLAN.md — Approved measurements and explicit carried runtime disposition (one required window consumed, failed at 555.93s on 26/42 rows; throughput passed)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [x] 04-10-PLAN.md — Actual approved hosted CI evidence and installed-artifact handoff (hosted run 46794378889 passed the lane 42/42 in 61 s with complete evidence after three earlier consumed failures; handoff re-sealed to the 5278d4bd54dc package)
+
+### Phase 5: libfuturo Adapter Proof and Milestone Close
+**Goal**: A scratch-clone adapter shows, without qualifying anything, whether libfuturo's current contract can carry the S0 profile, and records each concrete gap. The phase also settles whether the playable scenario needs the APU handshake and closes the candidate first planning milestone cleanly.
+**Mode:** mvp
+**Depends on**: Phase 4
+**Requirements**: LFU-01, LFU-02, LFU-03, LFU-04, PPU-03, REL-01, REL-02, REL-03
+**Success Criteria** (what must be TRUE):
+  1. In a scratch clone, the S0 diagnostic runs through libfuturo for one profile and one content and gives results byte-identical to the headless runner, labelled non-qualifying. The owner's checkout is untouched and nothing is committed upstream.
+  2. Adapter refusal and negative controls pass, including a failed load that preserves the receiver and allocation-failure behaviour.
+  3. A gap list classes each mismatch as "profile rule" or "contract change" and gives its trigger. The mismatches covered are input timing, stereo audio unit, fixed geometry, content/resource slots, observation, and build/fetch path. No speculative contract extension is proposed. Any sibling-repo commit or qualified route is put to the owner as a decision and is not made.
+  4. Whether the candidate scenario (Castle Platformer) performs the SPC700 handshake is established by reading its source (not vendoring it). The answer is recorded with its consequence for the Phase 6/7 order and the timing of the IPL stance.
+  5. A milestone-close record shows `main` green on the canonical command, open PRs triaged, the rolling roadmap and lessons updated, and the planning milestone label kept separate from any software version. Release either targets the exact tested artifact or names each blocking gate with its owner and next action. The expected blocking gates are license, visibility and trademark clearance.
+**Gates**:
+  - **G6 Sibling-repo authority** (blocking-human; owner). Needed: authority for any committed change to libfuturo or another sibling repo. When: before any such commit. The scratch proof does not need it.
+  - **G7 Public vs private repository** (blocking-human; owner). Needed: a decision for the libfuturo qualified route, which needs a public pinned origin. When: before any qualified route. The non-qualifying proof does not need it.
+  - **Release gates: G10 License, G7 visibility, G11 name/trademark clearance** (blocking-human; owner). When: before any public repo, binary, package name or release. The milestone can close without a release; REL-03 then names the gates.
+**Milestone boundary (hypothesis)**: Phases 1-5 form the candidate first planning milestone. It ends with a working harness, CPU vectors, S0 diagnostics, an installed artifact and a libfuturo gap list, and it makes no playable or compatibility claim. The owner reviews this at the milestone discussion.
+**Research flags**: libfuturo fit rows (input timing, audio, geometry, build/fetch) from spike results; allocator hooks against the chosen language's allocator.
+**Plans**: 3/3 plans complete (05-01 adapter proof, 05-02 PPU-03, 05-03 milestone close)
+
+### Phase 6: First Playable Scenario
+**Goal**: A source-built, rights-cleared homebrew scenario replays from an input recording with semantic game-state assertions. PPU, HDMA and interrupt behaviour is sufficient for that scenario, and the result is claimed as a scenario, not as compatibility.
+**Mode:** mvp
+**Depends on**: Phase 5 (order relative to Phase 7 is a hypothesis; see below)
+**Requirements**: PPU-01, PPU-02, FIX-05
+**Success Criteria** (what must be TRUE):
+  1. The scenario replays from an input recording with semantic game-state assertions and frame digests, and its claim is labelled a scenario (rung L4) with a "not tested" list. The candidate is a Castle Platformer NTSC rebuild with unclear-provenance assets excluded.
+  2. BG modes 0 and 1, OBJ, scrolling, CGRAM/VRAM access, HDMA and NMI/IRQ behave as the scenario requires. Mid-scanline register writes are timestamped and covered by original diagnostics with negative controls.
+  3. Every observational hardware-register test cited as evidence carries an authored expected-result note, and the claim check rejects an L3 citation without one.
+**Gates**:
+  - **G8 Scenario fixture approval** (blocking-human; owner). Needed: per-fixture approval with ledger entry, pinned commit and asset audit (the OpenGameArt licence pages returned 403 to researchers; credits assets are to be excluded). When: before scenario sources or assets enter the repo or CI. Each observational test ROM (for example undisbeliever, zlib; the `bass` assembler licence is unknown) needs the same per-fixture approval.
+  - If Phase 5 finds that the scenario needs the APU handshake, **G9 IPL stance** moves to before Phase 6. Phases 6 and 7 may then be reordered or run in parallel.
+**Ordering hypothesis**: Phase 6 before Phase 7 is the default because the IPL stance is open. Parallel or swapped order is an option, decided at the next milestone discussion with the Phase 5 answer.
+**Research flags**: PPU mid-scanline latches; HDMA revision behaviour; scenario build toolchain.
+**Plans**: TBD
+
+### Phase 7: Audio Subsystem
+**Goal**: The SPC700 and S-DSP produce native 32 kHz stereo output verified at sample level. The APU port shortcut is removed, and every audio claim states the IPL stance it rests on.
+**Mode:** mvp
+**Depends on**: Phase 5 (default order after Phase 6; see Phase 6 ordering hypothesis)
+**Requirements**: APU-01, APU-02, APU-03, APU-04
+**Success Criteria** (what must be TRUE):
+  1. The SPC700 passes pinned independent vectors with a failing negative control. The claim states the vectors' independence (JSMoo-based) and their limits.
+  2. Original or approved SPC/DSP programs assert voices, BRR, envelopes, echo/FIR, noise, pitch modulation and DSP quirks at sample level. The Phase 3 port shortcut is gone.
+  3. The SPC700 boot ROM is provided per the owner's stance, and every audio claim carries the matching IPL-fidelity or non-claim line. No Nintendo IPL image is committed or used in public CI.
+  4. The core emits raw native-rate stereo samples, and a check fails if resampling or drift correction is added inside the core.
+**Gates**:
+  - **G9 SPC700 IPL stance** (blocking-human; owner). Needed: choose (a) a clean-room routine with an "IPL fidelity" line, (b) an owner-supplied image loaded at runtime and never committed, or (c) upload-only HLE labelled as a non-claim. When: before Phase 7 starts, or before Phase 6 if Phase 5 requires it.
+  - **G3-class fixture approvals** (blocking-human; owner). Needed: per-fixture approval for SingleStepTests spc700, `spctest` or other SPC programs, after assembler licence checks (spcasm, bass, asar). When: before each fixture enters the repo or CI.
+**Research flags**: IPL behaviour beyond the upload protocol; S-SMP CONTROL reset value (C15b); DSP register delay list; assembler licences.
+**Plans**: TBD
+
+## Deferred Scope (not sequenced)
+
+Acknowledged and deferred to the v2 requirements list. Each item needs its own profile and evidence rung and is not part of this roadmap. They are listed so the rolling roadmap can pull them in at a milestone discussion: cycle-level DMA/HDMA, DRAM refresh and IRQ/NMI edges with a console-revision stance (TIM-01); HiROM/ExHiROM with an original fixture (CRT-01); battery SRAM and save format (CRT-02); PAL profile (REG-01); extra peripherals (PER-01); coprocessors one chip at a time, gated on firmware rights (COP-01); native interactive host (HST-01); browser target, only if promised (HST-02); save states and rewind (STA-01); debugger and trace tooling (DBG-01); physical hardware observation (PHY-01). The research's Phase 8 (timing fidelity and profile breadth) belongs here. Its performance-lane element is in v1 as PRF-10 (Phase 4).
+
+## Gate Register
+
+None of these is resolved by this roadmap. "When" is the latest point the gate is needed. Earlier resolution is always fine.
+
+| Gate | Decision (blocking-human) | Owner | When needed | Phases | If unresolved |
+|------|---------------------------|-------|-------------|--------|---------------|
+| G1 | Accept installing a pinned toolchain not present locally (e.g. rustup) | Owner | Before the tracer installs anything | 1 (and 4 for second-target runtime) | Tracer uses local tools only; language record names untraced candidates |
+| G2 | Implementation language and build system | Owner | Phase 1 exit, before CPU code | 1 -> 2 | Phase 2 does not start |
+| G3 | Per-fixture approval (SingleStepTests 65816; later spc700, cputest, spctest) | Owner | Before each fixture enters repo or CI | 2, 3 (optional), 7 | Requirement stays open; no claim from that fixture |
+| G4 | Confirmed 2026-11-11 for the exact bounded S0 NTSC/LoROM software-model candidate; see `docs/decisions/G4-first-profile.md` | Owner | Before any profile-scoped claim; Phase 3 exit | 3 onward | Claims remain diagnostic-only absent further validation |
+| G5 | (Satisfied for FND-05/06 by hosted run 46794378889, 2026-12-02; Actions disabled again; any further hosted run needs a new owner approval.) Private `szTheory/xkq` scope and recurring trigger spend approved 2026-11-12; create/upload require a GitHub connector with repo creation and full-history push; hosted runs 46765782584 (LLVM install step) and 46772683523 (LLVM installed-size check) were consumed and failed before the lane ran; run 46786464626 passed the lane but its evidence collection failed (evidence incomplete); a further run needs a new owner approval and candidate | Owner | Before remote setup and hosted execution | 4 | FND-05/FND-06 stay open until complete hosted evidence exists; Actions stay disabled |
+| G6 | Committed change to libfuturo or other sibling repo | Owner | Before any such commit | 5 | Scratch proof only |
+| G7 | Public vs private repository / release visibility | Owner | Before a qualified libfuturo route or any public release | 5 | Proof stays non-qualifying; no public release |
+| G8 | Scenario fixture approval and asset audit | Owner | Before scenario sources/assets enter repo or CI | 6 | PPU-02 stays open |
+| G9 | SPC700 IPL stance | Owner | Before Phase 7 (or Phase 6 if Phase 5 requires) | 6 or 7 | APU-02 and audio claims blocked |
+| G10 | License | Owner | Before copying third-party code, any public repo, any release | 1 (avoided), 5 | No copying; no public release |
+| G11 | Name and trademark clearance | Owner | Before any public repo, binary, domain or package name | 4 (neutral identifiers), 5 | Neutral identifiers only; no public name |
+| -- | Browser/WASM claim | Owner | Before any browser claim | 4 | Determinism control only, no claim |
+| -- | Firmware rights, physical hardware observation | Owner | Only if a later phase needs them | v2 | Out of this roadmap |
+
+## Coverage
+
+58/58 v1 requirements mapped, each to exactly one phase.
+
+| Phase | Requirements | Count |
+|-------|--------------|-------|
+| 1 | FND-01, FND-02, FND-03, FND-04, FND-07, FND-08, FIX-01, FIX-02, FIX-04, PRF-02, PRF-03, PRF-04, COR-01, RUN-02 | 14 |
+| 2 | CPU-01, CPU-02, CPU-03, COR-04, COR-06, COR-07, FIX-03 | 7 |
+| 3 | MAC-01, MAC-02, MAC-03, MAC-04, MAC-05, MAC-06, COR-02, COR-03, COR-05, PRF-01, PRF-05 | 11 |
+| 4 | RUN-01, RUN-03, RUN-04, RUN-05, PKG-01, PKG-02, PKG-03, COR-08, FND-05, FND-06, PRF-10 | 11 |
+| 5 | LFU-01, LFU-02, LFU-03, LFU-04, PPU-03, REL-01, REL-02, REL-03 | 8 |
+| 6 | PPU-01, PPU-02, FIX-05 | 3 |
+| 7 | APU-01, APU-02, APU-03, APU-04 | 4 |
+
+## Progress
+
+**Execution Order:**
+Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 order is a hypothesis; see Phase 6).
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 1. Executable Foundations and Language Tracer | 17/17 | Complete    | 2026-11-09 |
+| 2. 65C816 CPU and Bus Contract | 16/16 | Complete    | 2026-11-10 |
+| 3. S0 Vertical Slice | 15/15 | Complete    | 2026-11-11 |
+| 4. Headless Runner and Installed-Artifact Proof | 10/10 | Complete | 2026-12-02 |
+| 5. libfuturo Adapter Proof and Milestone Close | 3/3 | Complete (LFU-04 gated, G6/G7) | 2026-12-02 |
+| 6. First Playable Scenario | 0/TBD | Not started | - |
+| 7. Audio Subsystem | 0/TBD | Not started | - |
+
+---
+*Roadmap created: 2026-11-09. Phase order, milestone boundary, Phase 6/7 order and the C3 frame-boundary choice are hypotheses subject to owner review.*

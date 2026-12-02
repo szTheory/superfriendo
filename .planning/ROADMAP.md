@@ -12,6 +12,8 @@ Every claim names its profile, its evidence rung and what it does not cover. All
 
 ## Phases
 
+> **Planning milestone 1 (Phases 1-5) is closed WITHOUT a release (2026-12-02).** Audit: `.planning/m1-MILESTONE-AUDIT.md`; archived snapshot: `.planning/milestones/m1-ROADMAP.md`. Next phases (6, 7) remain below and are blocked on owner gates; see the audit.
+
 **Phase Numbering:**
 - Integer phases (1, 2, 3): Planned milestone work
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
@@ -21,8 +23,8 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Executable Foundations and Language Tracer** - Canonical check command, original L0 diagnostic with negative controls, run identity, fixture ledger, claim records, and the tracer evidence for the language decision (completed 2026-11-09)
 - [x] **Phase 2: 65C816 CPU and Bus Contract** - 65C816 with per-access cost against pinned vectors; open-bus mask, seeded power-on state, scheduler ADR and second-bus-master seam fixed before PPU/DMA (completed 2026-11-10)
 - [x] **Phase 3: S0 Vertical Slice** - First end-to-end machine: LoROM, timeline, NMI/IRQ, basic DMA, minimal PPU, port-1 joypad, silent audio at correct counts, original diagnostic verdict (completed 2026-11-11)
-- [x] **Phase 4: Headless Runner and Installed-Artifact Proof** - Headless runner with separate outputs and semantic replay checks, relocatable package proven through a moved consumer, cross-target determinism control, CI and performance lane (executed 2026-12-01; LFU-01 partial: runner progress/video digests not reproducible through lf_*, REL-01 partial: Phase 5 lane window pending owner yes; see 05-VERIFICATION.md)
-- [x] **Phase 5: libfuturo Adapter Proof and Milestone Close** - Scratch, non-qualifying libfuturo adapter with a classified gap list; APU-handshake question answered (no handshake in the candidate; Phase 6 before 7 stays, G9 unchanged); first planning milestone closed without a release (executed 2026-12-01; LFU-01 partial: runner progress/video digests not reproducible through lf_*, REL-01 partial: Phase 5 lane window pending owner yes; see 05-VERIFICATION.md)
+- [x] **Phase 4: Headless Runner and Installed-Artifact Proof** - Headless runner with separate outputs and semantic replay checks, relocatable package proven through a moved consumer, cross-target determinism control, CI and performance lane (closed 2026-12-02; LFU-01 accepted as scoped by the owner: runner progress/video digests not reproducible through lf_*; REL-01 closed by local lane pass 42/42; see 05-VERIFICATION.md and m1-MILESTONE-AUDIT.md)
+- [x] **Phase 5: libfuturo Adapter Proof and Milestone Close** - Scratch, non-qualifying libfuturo adapter with a classified gap list; APU-handshake question answered (no handshake in the candidate; Phase 6 before 7 stays, G9 unchanged); first planning milestone closed without a release (closed 2026-12-02; LFU-01 accepted as scoped by the owner: runner progress/video digests not reproducible through lf_*; REL-01 closed by local lane pass 42/42; see 05-VERIFICATION.md and m1-MILESTONE-AUDIT.md)
 - [ ] **Phase 6: First Playable Scenario** - PPU, HDMA and interrupt behaviour sufficient for a source-built, rights-cleared homebrew scenario replayed with semantic game-state assertions
 - [ ] **Phase 7: Audio Subsystem** - SPC700 and S-DSP at native 32 kHz stereo, verified at sample level, with the boot ROM provided per the owner's IPL stance
 
@@ -342,7 +344,7 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 | G2 | Implementation language and build system | Owner | Phase 1 exit, before CPU code | 1 -> 2 | Phase 2 does not start |
 | G3 | Per-fixture approval (SingleStepTests 65816; later spc700, cputest, spctest) | Owner | Before each fixture enters repo or CI | 2, 3 (optional), 7 | Requirement stays open; no claim from that fixture |
 | G4 | Confirmed 2026-11-11 for the exact bounded S0 NTSC/LoROM software-model candidate; see `docs/decisions/G4-first-profile.md` | Owner | Before any profile-scoped claim; Phase 3 exit | 3 onward | Claims remain diagnostic-only absent further validation |
-| G5 | Private `szTheory/xkq` scope and recurring trigger spend approved 2026-11-12; create/upload require a GitHub connector with repo creation and full-history push; hosted runs 46765782584 (LLVM install step) and 46772683523 (LLVM installed-size check) were consumed and failed before the lane ran; run 46786464626 passed the lane but its evidence collection failed (evidence incomplete); a further run needs a new owner approval and candidate | Owner | Before remote setup and hosted execution | 4 | FND-05/FND-06 stay open until complete hosted evidence exists; Actions stay disabled |
+| G5 | (Satisfied for FND-05/06 by hosted run 46794378889, 2026-12-02; Actions disabled again; any further hosted run needs a new owner approval.) Private `szTheory/xkq` scope and recurring trigger spend approved 2026-11-12; create/upload require a GitHub connector with repo creation and full-history push; hosted runs 46765782584 (LLVM install step) and 46772683523 (LLVM installed-size check) were consumed and failed before the lane ran; run 46786464626 passed the lane but its evidence collection failed (evidence incomplete); a further run needs a new owner approval and candidate | Owner | Before remote setup and hosted execution | 4 | FND-05/FND-06 stay open until complete hosted evidence exists; Actions stay disabled |
 | G6 | Committed change to libfuturo or other sibling repo | Owner | Before any such commit | 5 | Scratch proof only |
 | G7 | Public vs private repository / release visibility | Owner | Before a qualified libfuturo route or any public release | 5 | Proof stays non-qualifying; no public release |
 | G8 | Scenario fixture approval and asset audit | Owner | Before scenario sources/assets enter repo or CI | 6 | PPU-02 stays open |
@@ -377,7 +379,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | 2. 65C816 CPU and Bus Contract | 16/16 | Complete    | 2026-11-10 |
 | 3. S0 Vertical Slice | 15/15 | Complete    | 2026-11-11 |
 | 4. Headless Runner and Installed-Artifact Proof | 10/10 | Complete | 2026-12-02 |
-| 5. libfuturo Adapter Proof and Milestone Close | 0/TBD | Not started | - |
+| 5. libfuturo Adapter Proof and Milestone Close | 3/3 | Complete (LFU-04 gated, G6/G7) | 2026-12-02 |
 | 6. First Playable Scenario | 0/TBD | Not started | - |
 | 7. Audio Subsystem | 0/TBD | Not started | - |
 

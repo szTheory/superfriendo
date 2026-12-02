@@ -22,7 +22,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 - [x] **FND-05**: CI runs the same canonical command for the required path, and each added CI job is justified by a distinct recurring failure class
 - [x] **FND-06**: Maintainer can read a CI run's measured critical path and record any low-risk wait/cost improvement without removing a distinct check
 - [x] **FND-07**: Project uses a neutral internal identifier prefix for the first ABI symbol, package identifier, file extension and save magic, chosen before any is produced
-- [ ] **FND-08**: Implementation language and build system are recorded as a decision with evidence from a tracer, and confirmed by the owner before CPU implementation begins `[GATE: language]`
+- [x] **FND-08**: Implementation language and build system are recorded as a decision with evidence from a tracer, and confirmed by the owner before CPU implementation begins `[GATE: language]`
 
 ### Profiles and Claims
 
@@ -155,7 +155,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | FND-05 | Phase 4 | Complete: hosted run 46794378889 passed the canonical required lane (42/42, 61 s) and its retained artifact passes `--evidence-check`; earlier failures 46765782584, 46772683523, 46786464626 are recorded history |
 | FND-06 | Phase 4 | Complete: measured hosted critical path recorded in 04-CI-REVIEW.md (run 46794378889: job 1m26s, lane 61 s, LLVM install 15 s), no check removed |
 | FND-07 | Phase 1 | Complete |
-| FND-08 | Phase 1 | Pending (gate G2) |
+| FND-08 | Phase 1 | Complete (gate G2 resolved 2026-11-09: owner confirmed C17 with CMake only; phases/01-*/LANGUAGE-DECISION.md) |
 | PRF-01 | Phase 3 | Complete |
 | PRF-02 | Phase 1 | Complete |
 | PRF-03 | Phase 1 | Complete |

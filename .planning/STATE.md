@@ -3,7 +3,7 @@ gsd_state_version: "1.0"
 current_phase: 05
 current_phase_name: libfuturo Adapter Proof and Milestone Close
 current_plan: 3
-status: milestone_1_complete_without_release
+status: milestone_1_closed_without_release
 stopped_at: Session resumed, proceeding to resume
 last_updated: "2026-12-01T23:30:00.000Z"
 last_activity: 2026-12-01
@@ -14,7 +14,7 @@ progress:
   completed_phases: 5
   total_plans: 58
   completed_plans: 58
-  percent: 57
+  percent: 71
 ---
 
 # Project State
@@ -28,14 +28,14 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 
 ## Current Position
 
-Phase: 05 (libfuturo Adapter Proof and Milestone Close) — executed; verification pending
+Phase: 05 (libfuturo Adapter Proof and Milestone Close) — complete; planning milestone 1 closed 2026-12-02 without a release (audit: .planning/m1-MILESTONE-AUDIT.md)
 Current Plan: 3 of 3
 Status: Phase 5 executed locally (adapter proof, PPU-03, close record; LFU-04 and G6-G11 untouched; Phase 5 lane window not run, pending owner yes). Earlier: Phase 4 complete and verified (04-VERIFICATION.md: 5/5 criteria, 11/11 requirements). Hosted run 46794378889 passed with complete evidence; handoff re-sealed to the 5278d4bd54dc package. Ready to plan Phase 5.
 Last activity: 2026-12-02 - Phase 4 closed; nothing pushed, no window used
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
-Progress: [██████░░░░] 57%
+Progress: [███████░░░] 71% (planning milestone 1 closed without release; Phases 6-7 gated)
 
 ## Performance Metrics
 
@@ -233,5 +233,5 @@ Last session: 2026-12-01T19:57:13.895Z
 Stopped at: Session resumed, proceeding to resume
 Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-10-PLAN.md
 
-Next actor: Agent/owner: plan Phase 5 (`/gsd-plan-phase 5`; scratch, non-qualifying libfuturo adapter proof using the 04-HANDOFF contract). Phase 5 gates G6 (sibling-repo authority), G7, G10 and G11 stay unresolved and need the owner before any sibling commit, qualified route or release. All Phase 4 hosted and runtime windows are consumed; none is granted.
+Next actor: OWNER. Planning milestone 1 is closed (no tag/version/release). Phase 6 needs owner gate G8 (and a discuss/plan pass) and Phase 7 needs G9 plus G3-class approvals; see m1-MILESTONE-AUDIT.md. Historical (superseded): plan Phase 5 (`/gsd-plan-phase 5`; scratch, non-qualifying libfuturo adapter proof using the 04-HANDOFF contract). Phase 5 gates G6 (sibling-repo authority), G7, G10 and G11 stay unresolved and need the owner before any sibling commit, qualified route or release. All Phase 4 hosted and runtime windows are consumed; none is granted.
 - Hosted run 46794378889 (window 4, A2 b614af9b71dd, 2026-12-02) concluded success: lane 42/42 in 61 s, `--evidence-check` passed; FND-05 and FND-06 Complete. Window consumed; Actions disabled; 8 runs (an extra push-triggered run started when Actions was enabled), about $0.65 estimated.

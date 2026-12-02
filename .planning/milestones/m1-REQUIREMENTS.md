@@ -1,0 +1,217 @@
+# Requirements: Superfriendo
+
+**Defined:** 2026-11-09
+**Core Value:** Every SNES/Super Famicom support claim is tied to a named profile and reproducible evidence, on a deterministic machine core independent of host concerns.
+
+**Status of this document.** Every requirement below is a **proposed hypothesis** generated in auto mode from the owner's seed (`.planning/bootstrap/PROJECT-SEED.md`) and targeted research (`.planning/research/SUMMARY.md`). None is validated or owner-accepted merely because initialization proceeded without a question. Requirements validate only when shipped with evidence. The sequencing is a delivery order, not a limit on the project's ambition.
+
+**Gate tags.** `[GATE: x]` marks a requirement whose start or completion depends on an open `blocking-human` owner decision listed in PROJECT.md → Open Decisions. A tagged requirement must not be worked around silently; the gate must be resolved or the work must stay within what the gate allows.
+
+**Hardware facts.** SNES hardware statements in research are leads from community sources. A requirement that depends on one must re-derive it from primary documentation and tests before a claim cites it.
+
+## v1 Requirements
+
+Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-11-11 for the exact bounded S0 NTSC/LoROM tested software-model candidate; its hardware revision remains unqualified and `profile_scoped_claims=none`. This confirmation does not establish hardware accuracy or release authority. See `docs/decisions/G4-first-profile.md`.
+
+### Foundations and Verification
+
+- [x] **FND-01**: Developer can run one canonical local validation command that executes exactly the fast required CI checks and exits non-zero on any failure
+- [x] **FND-02**: Developer can see an exact inventory of required automated checks; a required check that is missing, skipped or cancelled fails the run visibly
+- [x] **FND-03**: Each important check has a negative control that is expected to fail (no-input, wrong-input and impossible-expectation controls for replay checks)
+- [x] **FND-04**: Developer can see, per run, an identity record binding results to the exact source, build and fixture identity so stale artifacts cannot satisfy a new change
+- [x] **FND-05**: CI runs the same canonical command for the required path, and each added CI job is justified by a distinct recurring failure class
+- [x] **FND-06**: Maintainer can read a CI run's measured critical path and record any low-risk wait/cost improvement without removing a distinct check
+- [x] **FND-07**: Project uses a neutral internal identifier prefix for the first ABI symbol, package identifier, file extension and save magic, chosen before any is produced
+- [x] **FND-08**: Implementation language and build system are recorded as a decision with evidence from a tracer, and confirmed by the owner before CPU implementation begins `[GATE: language]`
+
+### Profiles and Claims
+
+- [x] **PRF-01**: Maintainer can read a profile record naming hardware revision stance, region/timing, cartridge mapping, peripherals, IPL source, power-on RAM pattern and phase, and SMP/DSP clock ratio
+- [x] **PRF-02**: Every support claim names its profile, its evidence rung and what it does not cover ("not tested" list); no unqualified "works" or "accurate" label is produced
+- [x] **PRF-03**: Evidence rungs (diagnostic, instruction vectors, self-checking suite, hardware-register ROM with authored notes, source-built homebrew replay, owner-local, physical) are defined, and each claim cites its rung
+- [x] **PRF-04**: The machine refuses unsupported content or profiles with a clear error and leaves any active session unchanged
+- [x] **PRF-05**: Maintainer confirms or amends the first hardware/region/cartridge/controller profile before any profile-scoped claim is made `[GATE: first-profile]`
+
+### Core Boundary and Determinism
+
+- [x] **COR-01**: The machine core performs no file, clock, device, thread or global-state access; the host supplies content, input and storage, and consumes video, audio and results
+- [x] **COR-02**: Two independent machine instances can run in the same process without sharing mutable state, demonstrated by a test
+- [x] **COR-03**: Given the same profile, content and input recording, two fresh runs produce identical machine progress, raw video and raw audio
+- [x] **COR-04**: Power-on RAM and phase state come from a seeded pattern recorded in every run, with no host entropy or wall-clock input
+- [x] **COR-05**: Each emitted frame is self-describing (dimensions, field/region, master clocks consumed) and no fixed frame-length constant is assumed
+- [x] **COR-06**: Memory reads expose a value and driven-bit mask so open-bus behavior has an explicit owner; PPU1/PPU2/CPU latches are separate
+- [x] **COR-07**: A scheduler decision record (ADR) exists before PPU/DMA work, defining per-access cost, catch-up points, and a test-only stepping mode of the same core as a reference (not a second core)
+- [x] **COR-08**: Core API ownership, failure behavior and lifecycle order are documented and tested, including small/null output buffers and failed load preserving the active session
+
+### CPU
+
+- [x] **CPU-01**: The 65C816 executes the instruction set with per-bus-access cost accounting, verified against pinned independent instruction vectors `[GATE: fixture-rights]`
+- [x] **CPU-02**: The vector check has a negative control, and its claim states that vectors assume a flat address space and prove instruction semantics only, not SNES bus timing
+- [x] **CPU-03**: A second-bus-master stall seam (for a future coprocessor) is demonstrated in the bus design without implementing a coprocessor
+
+### Machine Slice (first end-to-end)
+
+- [x] **MAC-01**: A LoROM cartridge with header detection loads; copier-header, non-power-of-two and ambiguous-region inputs are refused visibly, with generated fixtures and refusal tests
+- [x] **MAC-02**: The machine runs a master-clock timeline with scanline, NMI, vblank and IRQ events and basic DMA, with a guest-independent frame boundary decided by a diagnostic
+- [x] **MAC-03**: A standard joypad on port 1 is readable by auto-poll and manual read, and a diagnostic records which input the latch captured
+- [x] **MAC-04**: A minimal PPU produces a deterministic raw framebuffer sufficient to display an original diagnostic result
+- [x] **MAC-05**: Audio output has the correct per-frame sample counts at the profile's SMP/DSP ratio; any APU port shortcut is labelled and backs no audio claim
+- [x] **MAC-06**: An original diagnostic ROM, built from in-repo source, reports its verdict through guest-visible state a headless runner can assert, without needing SRAM
+
+### Runner, Replay and Observation
+
+- [x] **RUN-01**: Developer can run a headless runner on a content file and an input recording, and receive an exit code plus separately observable machine progress, raw video bytes and raw audio samples
+- [x] **RUN-02**: A deterministic input recording stores explicit timing as timestamped events from a fresh isolated state, and the profile expands it to per-frame input where the profile requires
+- [x] **RUN-03**: Replay checks assert semantic guest behavior (register/memory result, diagnostic report or game state) alongside frame and audio digests; digests alone are labelled repeatability observations
+- [x] **RUN-04**: Audio checks assert sample counts and signal properties sufficient to catch silent, missing, truncated or stuck audio
+- [x] **RUN-05**: Native and a second build target (for example wasm32-wasip1) replay the same recording to identical digests as a determinism control, without any browser claim `[GATE: browser-claim for any browser claim]`
+
+### Packaging and Consumer
+
+- [x] **PKG-01**: Developer can build a relocatable installable package (library, header, runner, SHA-256 manifest) with no ABI-stability promise
+- [x] **PKG-02**: An installed-artifact consumer, built from a relocated copy of the package, passes its checks under sanitizers, proving the installed artifact and not just the source tree
+- [x] **PKG-03**: The API/ABI version, behavior revision, state format, save format, content identity and profile remain distinct identifiers, added only when a real consumer needs them
+
+### libfuturo Integration (scratch proof)
+
+- [x] **LFU-01**: A scratch-clone adapter proof runs the machine through libfuturo for one profile and one content, and produces results byte-identical to the headless runner, labelled non-qualifying
+- [x] **LFU-02**: Adapter refusal and negative controls pass, including failed load preserving the receiver and allocation-failure behavior
+- [x] **LFU-03**: A gap list marks each libfuturo mismatch (input timing, stereo audio unit, fixed geometry, content/resource slots, observation, build/fetch path) as "profile rule" or "contract change" with its trigger; no libfuturo contract extension is proposed speculatively
+- [ ] **LFU-04**: Any committed change to libfuturo or another sibling repo, and any qualified route requiring a public pinned origin, waits for owner authority `[GATE: sibling-repo, public-private]`
+
+### Fixtures and Rights
+
+- [x] **FIX-01**: Every fixture has a ledger entry with source, build steps, exact identity (hash), license, and redistribution finding; a hash is never treated as permission
+- [x] **FIX-02**: Early diagnostics are original, generated from in-repo source with recorded toolchain, and require no third-party fixture
+- [x] **FIX-03**: Each third-party test ROM, vector set or homebrew is vendored only after a ledger entry and owner approval for that fixture, pinned to an exact commit `[GATE: fixture-rights]`
+  - Phase 2 completion covers the enforced per-fixture policy and the exact approved 65816 fixture (`docs/decisions/G3-ssts65816.md`). Every future third-party fixture still requires its own approval; this is not blanket permission.
+- [x] **FIX-04**: No commercial ROMs, Nintendo test programs, private saves, credentials or protected firmware appear in source or public CI
+- [ ] **FIX-05**: Observational hardware tests are counted as evidence only with an authored expected-result note
+
+### Playable Scenario (PPU, interrupts, HDMA)
+
+- [ ] **PPU-01**: BG modes 0 and 1, OBJ, scrolling, CGRAM/VRAM access, HDMA and NMI/IRQ behave as required by the chosen scenario, with mid-scanline register writes timestamped
+- [ ] **PPU-02**: A source-built, rights-cleared homebrew scenario replays from an input recording with semantic game-state assertions and frame digests, claimed as a scenario and not as compatibility `[GATE: fixture-rights]`
+- [x] **PPU-03**: Whether the scenario needs the APU handshake is established before the scenario phase; if so, the IPL stance moves forward
+
+### Audio Subsystem (SPC700 / DSP)
+
+- [ ] **APU-01**: The SPC700 and S-DSP produce 32 kHz stereo output covering voices, BRR, envelopes, echo/FIR, noise and pitch modulation as required by the chosen programs, with DSP quirk programs asserted at sample level
+- [ ] **APU-02**: The SPC700 boot ROM is provided per the owner's stance (clean-room routine with an explicit "IPL fidelity" line, owner-supplied image loaded at runtime and never committed, or upload-only HLE labelled as a non-claim) `[GATE: ipl-stance]`
+- [ ] **APU-03**: The SPC700 passes pinned independent instruction vectors, with their independence and limits stated in any claim `[GATE: fixture-rights]`
+- [ ] **APU-04**: Resampling and drift correction stay outside the core; the core emits raw native-rate samples
+
+### Performance and Milestone Hygiene
+
+- [x] **PRF-10**: A performance lane measures emulated throughput on identified equal workloads with output and profile held constant, and no optimization lands without a measured bottleneck
+- [x] **REL-01**: At each milestone close, `main` is green, open PRs are triaged, the rolling roadmap and lessons are updated, and the exact tested artifact is targeted for release only when rights, qualification and authority are ready
+- [x] **REL-02**: Planning milestone numbers and software release versions are kept separate
+- [x] **REL-03**: Any gate that blocks a release is named with its owner and next action; no new risk is silently accepted and no existing stop is lifted without the owner
+
+## v2 Requirements
+
+Acknowledged and deferred; each needs its own profile and evidence rung. Not in the current roadmap.
+
+### Timing and Cartridge Breadth
+
+- **TIM-01**: Cycle-level DMA/HDMA, DRAM refresh and IRQ/NMI edge behavior with a stated console-revision stance
+- **CRT-01**: HiROM/ExHiROM profile with an original fixture (no clean public fixture found)
+- **CRT-02**: Battery SRAM with a save format, power-cycle and wrong-size tests
+- **REG-01**: PAL region profile with its own diagnostics
+- **PER-01**: Additional peripherals (mouse, multitap, light gun) with per-peripheral fixtures
+- **COP-01**: Cartridge coprocessors one chip at a time, each gated on firmware rights `[GATE: firmware-rights]`
+
+### Hosts and Tooling
+
+- **HST-01**: Native interactive host (pacing, device audio, resampling, controller mapping)
+- **HST-02**: Browser target with browser checks, only if promised `[GATE: browser-claim]`
+- **STA-01**: Save states and rewind as a separate versioned artifact
+- **DBG-01**: Debugger and trace tooling
+- **PHY-01**: Physical hardware observation `[GATE: physical-hardware]`
+
+## Out of Scope
+
+| Feature | Reason |
+|---------|--------|
+| Commercial ROMs, Nintendo test programs, protected firmware in source or public CI | Rights; owner policy in AGENTS.md |
+| "Plays X%" / "fully accurate" / "cycle-accurate" claims | Claims must name profile and evidence; a booting game or hash proves little |
+| Matching another emulator's output as proof of correctness | Agreement cannot select the correct emulator; shared assumptions can share bugs |
+| Copying another emulator's timing tables, API layout, thresholds, license or chip code | Does not transfer; provenance and licensing risk |
+| Save states, rewind, netplay, frontends in the first delivery sequence | Not core to the first evidence-backed slice; deferred to v2 |
+| Choosing a license, repository visibility or release in initialization | Owner decisions; kept open in PROJECT.md |
+| Browser claims or recurring browser CI in v1 | No browser target promised; only a determinism control is proposed |
+| Speculative libfuturo API extension or a long-lived duplicate host contract | Prove a specific SNES use case and record a concrete gap first |
+
+## Traceability
+
+Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning/ROADMAP.md`; gate IDs refer to its Gate Register. "Pending" means not started; no requirement is validated.
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| FND-01 | Phase 1 | Complete |
+| FND-02 | Phase 1 | Complete |
+| FND-03 | Phase 1 | Complete |
+| FND-04 | Phase 1 | Complete |
+| FND-05 | Phase 4 | Complete: hosted run 46794378889 passed the canonical required lane (42/42, 61 s) and its retained artifact passes `--evidence-check`; earlier failures 46765782584, 46772683523, 46786464626 are recorded history |
+| FND-06 | Phase 4 | Complete: measured hosted critical path recorded in 04-CI-REVIEW.md (run 46794378889: job 1m26s, lane 61 s, LLVM install 15 s), no check removed |
+| FND-07 | Phase 1 | Complete |
+| FND-08 | Phase 1 | Complete (gate G2 resolved 2026-11-09: owner confirmed C17 with CMake only; phases/01-*/LANGUAGE-DECISION.md) |
+| PRF-01 | Phase 3 | Complete |
+| PRF-02 | Phase 1 | Complete |
+| PRF-03 | Phase 1 | Complete |
+| PRF-04 | Phase 1 | Complete |
+| PRF-05 | Phase 3 | Complete |
+| COR-01 | Phase 1 | Complete |
+| COR-02 | Phase 3 | Complete |
+| COR-03 | Phase 3 | Complete |
+| COR-04 | Phase 2 | Complete |
+| COR-05 | Phase 3 | Complete |
+| COR-06 | Phase 2 | Complete |
+| COR-07 | Phase 2 | Complete |
+| COR-08 | Phase 4 | Complete |
+| CPU-01 | Phase 2 | Complete |
+| CPU-02 | Phase 2 | Complete |
+| CPU-03 | Phase 2 | Complete |
+| MAC-01 | Phase 3 | Complete |
+| MAC-02 | Phase 3 | Complete |
+| MAC-03 | Phase 3 | Complete |
+| MAC-04 | Phase 3 | Complete |
+| MAC-05 | Phase 3 | Complete |
+| MAC-06 | Phase 3 | Complete |
+| RUN-01 | Phase 4 | Complete |
+| RUN-02 | Phase 1 | Complete |
+| RUN-03 | Phase 4 | Complete |
+| RUN-04 | Phase 4 | Complete (observer-only per the 2026-11-12 owner interpretation, `docs/decisions/phase4-audio-scope.md`; `checks/audio-observer.sh --selftest` 16 cases and `--scope-record-check` re-confirmed passing 2026-12-01; S0 machine audio is counted silence, machine waveform work stays Phase 7, no waveform or audio-quality claim) |
+| RUN-05 | Phase 4 | Complete |
+| PKG-01 | Phase 4 | Complete |
+| PKG-02 | Phase 4 | Complete |
+| PKG-03 | Phase 4 | Complete |
+| LFU-01 | Phase 5 | Complete as scoped (owner accepted 2026-12-02, docs/decisions/lfu01-scoped-acceptance-2026-12-02.md): non-qualifying scratch proof; raw audio byte-identical, raw video identical via documented lossless mapping, 5 of 9 progress columns match; runner progress and video digests are NOT reproducible through lf_* (contract gap, GAP-LIST.md); byte-identity is not claimed beyond this scope |
+| LFU-02 | Phase 5 | Complete (25 controls pass incl. failed load preserving receiver and allocation failure at all 5 ordinals; docs/libfuturo-proof/RESULT.md) |
+| LFU-03 | Phase 5 | Complete (7-row classified gap list, docs/libfuturo-proof/GAP-LIST.md) |
+| LFU-04 | Phase 5 | Pending (gates G6, G7) |
+| FIX-01 | Phase 1 | Complete |
+| FIX-02 | Phase 1 | Complete |
+| FIX-03 | Phase 2 | Complete — current pinned fixture approved at G3 |
+| FIX-04 | Phase 1 | Complete |
+| FIX-05 | Phase 6 | Pending |
+| PPU-01 | Phase 6 | Pending |
+| PPU-02 | Phase 6 | Pending (gate G8) |
+| PPU-03 | Phase 5 | Complete (static source reading; docs/decisions/PPU-03-apu-handshake.md) |
+| APU-01 | Phase 7 | Pending |
+| APU-02 | Phase 7 | Pending (gate G9) |
+| APU-03 | Phase 7 | Pending (gate G3) |
+| APU-04 | Phase 7 | Pending |
+| PRF-10 | Phase 4 | Complete (installed throughput lane: three samples on 2026-11-12 and three on 2026-12-01 at 5278d4bd54dc, same workload, profile and output mode, outside the PR gate; required lane PASS 42/42 in 98.17 s loaded against the unchanged 240 s ceiling; idle 150 s not measured; evidence in 04-RUNTIME.md section "Consumed required-lane and throughput windows at 5278d4bd54dc" (2026-12-01); harness wall time and emulated throughput remain separate measurements) |
+| REL-01 | Phase 5 | Complete: owner approved one local lane window (2026-12-02, "yes"); `scripts/check.sh --lane required --require-clean` on clean tree d1c80b8 PASS 42/42 required, 42 controls in 74 s (evidence build/evidence/phase5-lane/lane.log, not a qualified runtime window); no open PRs; roadmap, lessons and state updated; no release targeted (docs/milestone-1-close.md) |
+| REL-02 | Phase 5 | Complete (docs/milestone-1-close.md; no tag or version) |
+| REL-03 | Phase 5 | Complete (gates named with owner and next action in docs/milestone-1-close.md; none resolved) |
+
+**Coverage:**
+- v1 requirements: 58 total
+- Mapped to phases: 58
+- Unmapped: 0 ✓
+
+---
+*Requirements defined: 2026-11-09*
+*Last updated: 2026-11-09 after roadmap creation (traceability populated; all requirements proposed; none validated)*

@@ -46,6 +46,12 @@ Validated by Phase 3 (`03-VERIFICATION.md` passed; bounded software-model eviden
 - ✓ Complete model profile and actual owner confirmation, bound to the presented and final profile identities (PRF-01/05); hardware revision remains unqualified and no scoped accuracy claim is active — Phase 3
 - ✓ Required correctness checks, semantic negative controls, review fixes, coverage and security review; aggregate required-check timing remains over and is explicitly carried into Phase 4 — Phase 3
 
+Validated by Phases 4-5 (`04-VERIFICATION.md` passed; `05-VERIFICATION.md` gaps resolved; see `.planning/m1-MILESTONE-AUDIT.md`; software-model evidence only):
+
+- ✓ Headless runner, installed relocatable package proven through a moved consumer under sanitizers, native-vs-WASI determinism control, hosted CI critical path and performance lane (RUN-01/03/04/05, PKG-01..03, COR-08, FND-05/06, PRF-10) — Phase 4
+- ✓ Scratch non-qualifying libfuturo adapter proof with classified gap list (LFU-01 accepted as scoped by the owner, LFU-02, LFU-03); APU-handshake question answered by source reading (PPU-03); milestone close record and release gates named (REL-01..03) — Phase 5
+- Planning milestone 1 (Phases 1-5) closed 2026-12-02 WITHOUT a release: no tag, version or GitHub release. LFU-04 and gates G6-G11 remain open owner decisions.
+
 ### Active
 
 All items below are **hypotheses** drawn from the owner's seed
@@ -173,4 +179,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-11 after Phase 3*
+*Last updated: 2026-12-02 after planning milestone 1 close (no release)*
