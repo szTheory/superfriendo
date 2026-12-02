@@ -511,7 +511,7 @@ Configuration and precondition variables used by these rows:
 | installed-runner | scheduled | L0 | 600 | none (no-control) | the moved sanitized runner and the independent installed consumer diverge on the same original S0 recording |
 | ci-workflow | scheduled | L0 | 120 | none (no-control) | the hosted required-path workflow policy, pins or retained-evidence validation drifts (local configuration evidence, not hosted evidence) |
 
-These three rows run only under `scripts/check.sh --lane scheduled`, never in the required lane, so the required lane stays exactly 42 rows.
+These three rows run only under `scripts/check.sh --lane scheduled`, never in the required lane, so the required lane does not grow by them (it had 42 rows when these rows were added; it has 49 at Phase 10, see "Phase 10 required rows").
 They exist because reconcile reports `E_ORPHAN` for any `checks/*.sh` that no row's `cmd` or `control_cmd` references; the consumed
 required-lane window at c7e1097b78e0 ended FAIL (42/42 rows and controls passed) for exactly this reason. None of the three scripts has a failing
 control mode, so each uses the `no-control:` form. Measured standalone `--selftest` wall times on 2026-12-01 with a scratch `CHECK_OUT` (single runs on a
@@ -953,7 +953,7 @@ Boundary probes in `prism-replay`: `end=100000000` is accepted and run, `end=100
 
 ### Phase 9 PPU rows
 
-`checks/mutants.tsv` holds 65 mutants plus the `none` control, 66 rows in all, after the Phase 9 PPU additions; see the
+`checks/mutants.tsv` held 65 mutants plus the `none` control (66 rows) after the Phase 9 PPU additions and holds 77 plus `none` (78 rows) after the Phase 10 additions (DEV2-M6); see the
 file for each mutant's declared failing set. The count is of table rows, not a coverage statement.
 
 The L4 claim record `claims/owner-local/scenario-prism-pad-001.claim` follows the same rule as the Frog Hop claim: it is
@@ -1038,3 +1038,29 @@ not_tested line verbatim and that every section has a claim file (`claims.report
 on both sides of the diff. The control plants a deleted not_tested line, a flipped rung, a removed section and an orphan section in temp copies, requires each token, and
 accepts an untouched copy. The dag row has weight 1 and no edge: `claim-check` is a wildcard row, so an edge on it would be `E_CYCLE`; the row sits before
 `identity-validate`, which must run last. The report lists claims and does not validate their statements. The required lane now has 49 rows.
+
+## Phase 10 local lane windows
+
+Run 2026-12-02 under `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md` items 2 and 3 (standing local-lane approval, continued through Phase 12);
+local only, standalone rows, never the whole scheduled lane. Reported against the 150 s idle and 240 s loaded targets (idle means a 1-minute load under half of
+`hw.ncpu`, here 9 of 18); the ceilings are not raised. Candidate X = 7c9ba92 for every row (clean tree, budget row `10-04` already committed). Logs are local
+(ignored, `build/p10-04/`). The documentation commit Y that records this table differs from X by `docs/checks.md` only.
+
+| lane | candidate | result | real s | load (1-min) | slowest |
+|------|-----------|--------|--------|--------------|---------|
+| required (`scripts/lane-budget.sh --plan 10-04`) | 7c9ba92 | PASS 49/49, 49 controls (run 20261202T192617Z-61169); `BUDGET plan=10-04 real=131.64 load1=11.37 ncpu=18 mode=loaded ceiling=240 verdict=ok` | 131.64 (user 303.62, sys 165.98) | 11.37 at start (loaded mode, so the 240 s ceiling applies; 131.64 s is also numerically under the 150 s idle target, which is not claimed as met because the load was not idle) | core-mutants 79, check-rights 30, core-tests 24, checker-selftest 15, poison-differential 13 |
+| core-mutants standalone | 7c9ba92 | PASS, 77 mutants each detected by exactly their declared cases (78 rows with `none`) | 61.65 | 15.53 at start | n/a |
+| claims-report `--check` | 7c9ba92 | PASS, 13 claim sections match a fresh generation and cover every claim file | 0.55 | 11.63 at start | n/a |
+| fuzz-recording-parser, standalone run (seed 20261202, rec 300000, header 60000, facade 8000) | 7c9ba92 | PASS (`FUZZ-OK` x3; wall=19s by its own clock) | 18.24 | 11.63 at start | n/a |
+| fuzz-recording-parser `--control` | 7c9ba92 | exit 1, last line `FAIL-REASON: fuzz.planted-oob` (the control's required result) | 19.82 | 9.95 at start | n/a |
+| claim-lint, inventory-lint, bash32-compat, check-names | 7c9ba92 | each PASS (exit 0) | 0.12, 0.05, 0.79, 1.24 | 8.2 to 9.5 | n/a |
+| check-rights `--history` | 7c9ba92 | PASS (`RIGHTS clean files=643 blobs=1521`, 4 reviewed false-positive dispositions) | 24.20 | 9.47 at start | n/a |
+
+Fuzz pair at X: 38.06 s of runner wall time at load 10 to 12 (run plus control), below the 90 s target and the 73 s measured in plan 10-02. Scheduled lane
+estimate: 410.72 s at d03540f plus the measured fuzz run (about 19 s), about 430 s, or about 450 s counting the control; stated, not run.
+
+Critical path of the required lane: `core-mutants` (79 s of 131.64 s) under the owner-set weight 4, then `check-rights` (30 s); no target was missed, so no
+gap-closure plan is raised. DEV2-M6 measured sweep record (mirrored from `docs/decisions/phase2-deviations.md`): baseline 65-mutant sweep 76 s at load 2.74 at
+start; the 77-mutant sweep 90 s at load 6.51 at start (commit 254dd36), about 14 s (18 percent) more for 12 more rows, indicative only; a 69.7 s mean for both
+scripts in the plan 10-03 A/B pairs; and this plan's standalone sweep, 61.65 s at load 15.53 at start, and 79 s inside the lane. Wall time is load dependent, so
+the lane-budget row stays the time control.
