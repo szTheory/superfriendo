@@ -400,21 +400,21 @@ unmeasured. This record does not claim the lane will pass.
 **Process lesson.** The install-only probes stopped one step short of the real
 path. A probe must exercise every step up to and including the lane before an
 evidence window is spent. A lane probe is prepared on the local `probe` branch for
-that purpose; it is also NOT approved (see the probe decision record addendum).
+that purpose; it was approved on 2026-12-02 and passed as probe 3 (run 46785815957).
 
 **Cost.** Four hosted runs so far (two required runs and two probes), about $0.25
 at the listed rate of $0.062 per started macOS minute (an estimate, not a bill).
 The total hosted spend cap is $5; the evidence run ceiling is about $1.55.
 
-**AUTHORITY: window 3 is PREPARED, NOT APPROVED.** The owner has made no decision
-on window 3 and no owner reply exists for it. The earlier grants are exhausted: the
-single evidence run was consumed by run 46772683523 and the probe grant covered
-install-only probes. An executor MUST NOT enable Actions, push, dispatch or rerun
-anything on this candidate until the owner approves. The `install_fix_*` fields in
-the decision record are the history of window 2 and are not an approval of window
-3.
+**AUTHORITY: window 3 is APPROVED (recorded 2026-12-02).** The owner replied
+"Follow your recommendations. approve" to the proposal of a lane probe (probe 3 of
+4) followed, if it passed, by the single evidence run on this candidate. The probe
+passed (below), so the single evidence dispatch on this candidate is approved. No
+rerun of the same candidate is approved, and a failed or inconclusive run needs a
+new owner decision. The `install_fix_*` fields in the decision record carry the
+owner's reply for window 3.
 
-> Owner decision for window 3: none recorded (pending).
+> Owner decision for window 3 (2026-12-02): "Follow your recommendations. approve" (reply to the agent's proposal: lane probe 3 of 4 then, if it passes, the single evidence run on this candidate; lane probe 3, run 46785815957 on probe commit 568da21, PASSED 42/42 required rows and 42 controls with a 67 s hosted lane step on a 5-CPU macos-15 runner; spend cap $5 total).
 
 **Approval protocol (not executed).** After an owner reply, ONE docs-only child
 commit A of the candidate H changes only the window-3 `decision` and owner-reply

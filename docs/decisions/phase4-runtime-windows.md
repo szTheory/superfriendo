@@ -216,15 +216,15 @@ and install-fix fields belong to windows 1 and 2 and are history.
 ```text
 format=phase4-hosted-window-v1
 window_sequence=3
-decision=prepared-not-approved
+decision=approved
 hosted_runs=1
 hosted_consumed=no
-owner_reply=pending-owner-decision
-owner_reply_attribution=none
-decision_date=pending
+owner_reply=Follow your recommendations. approve
+owner_reply_attribution=owner
+decision_date=2026-12-02
 trigger=workflow_dispatch-once
 rerun=forbidden
 actions_after_run=disabled-immediately
-install_fix_owner_reply=pending-owner-decision
+install_fix_owner_reply=Follow your recommendations. approve
 prior_window_results=1:run-46765782584:failed-install;2:run-46772683523:failed-size-check
 ```
