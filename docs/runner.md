@@ -136,6 +136,73 @@ directory inventory of a plain run are unchanged. Its `progress.tsv`, `video.raw
 `audio.s16le` and `streams.tsv` hold only the resumed chunks (progress and stream indices
 continue the straight-through numbering; byte offsets start at 0 in the new files).
 
+## Trace mode (S0 only, experimental, `xkq-trace-v0`)
+
+`xkq-run|xkq-replay --content PATH --recording PATH --trace FILE [--trace-cap N] [--trace-hash-every K]`
+writes a text trace of one run instead of the normal outputs. Trace mode is trace-only: it does not take
+`--expect`, `--output-dir`, `--snapshot-*` or the throughput options (usage error, exit 2), it never shares
+a directory with a normal run, and it prints no digests. The trace is a model artifact: it lists the bus
+cycles the model produced, not a hardware measurement and not another emulator's output.
+
+**A step is one `xkq_advance(1)` call. It is not an instruction.** One call may run a whole CPU
+instruction (the CPU is instruction-atomic), one byte of a general DMA transfer (two bus records), one
+byte of a block move, one idle cycle of WAI, or jump the clock to the next frame (STP); a call also ends
+at a frame boundary. A step may therefore carry zero, one or many bus records. A halted (STP) guest
+advances one clock per step, so the cap below refuses a long run of a halted guest quickly.
+
+The runner keeps the NORMAL chunk and queue grid (`consumer/replay_grid.h`: 1364 clocks per chunk, 256
+clocks of input lookahead, the next chunk starting from the actual clock) and loops `xkq_advance(1)`
+inside each chunk. Inside a chunk the loop stops when the clock reaches the chunk target (the clock at the
+start of the chunk plus 1364, or the clocks left to the recording end) OR when the frame count changes
+(the normal run's single call returns early when it completes a frame, so its next chunk starts there).
+Machine state is compared only at chunk ends. `trace-determinism` checks that the chunk ends of a trace
+equal the rows of a normal run and the payload hash of `--snapshot-at`; it does not assume it.
+
+### Format `xkq-trace-v0`
+
+Plain text, LF line ends, TAB-separated columns, lowercase hex, no timestamps, paths or process ids; two
+runs of the same input are byte-identical. The file is staged as `FILE.stage` and renamed after the last
+line; a destination that already exists is `REFUSED: trace.destination`.
+
+1. Line 1: `xkq-trace-v0`.
+2. Line 2: identity, `key=value` fields separated by TAB, in this order: `content_sha256`,
+   `recording_sha256`, `profile`, `chunk` (1364), `lookahead` (256), `cap`, `hash_every`.
+3. Line 3, the column header: `step`, `clock`, `kind`, `ticks`, `events`, `frames`, `records`, `ovf`,
+   `chunk`, `state_sha256`, `rec`.
+4. One line per step, in step order, with these columns:
+
+| Column | Meaning |
+|--------|---------|
+| `step` | ordinal of the `xkq_advance(1)` call, from 0, decimal |
+| `clock` | master clock before the call, decimal |
+| `kind` | `idle`, `cpu`, `dma` or `mixed` (rule below) |
+| `ticks` | `xkq_progress.ticks` after the call, decimal (equals the next step's `clock`) |
+| `events` | `xkq_progress.events_applied` after the call, decimal |
+| `frames` | `xkq_progress.frames` after the call, decimal |
+| `records` | bus records appended by the call (`r`), decimal; exact even when more than 32 |
+| `ovf` | `0`, or `1` when `records` is above 32 (records were lost to the ring; only the last 32 are listed) |
+| `chunk` | `-`, or at the step that ends a chunk the number of chunks completed (1-based, the `--snapshot-at` number; progress row index plus one) |
+| `state_sha256` | `-`, or at a chunk end selected by `--trace-hash-every` the lowercase SHA-256 of the domain `xkq-state-v0` plus NUL followed by the snapshot payload bytes (offset 64, length 528408; not the header or trailer), so it equals the same hash of a `--snapshot-at` file at that chunk |
+| `rec` | `-` when `records` is 0, else the retained records of the call oldest first, comma separated, each `t_start:w0:w1:cost:stall` with `t_start`, `cost`, `stall` in unpadded hex and `w0`, `w1` as 8 hex digits (`w0` = address24 bits 0-23, pin byte bits 24-31; `w1` = value, has_value, driven, latch source: layout of `xkq.h` `xkq_trace_record`) |
+
+5. Last line: `end`, then TAB-separated `steps=N`, `chunks=C`, `ovf_steps=K`, `ticks=T`.
+
+`kind` comes from two cumulative counters the machine already keeps, because a trace record carries no
+initiator field: `r` is the call's record count and `d` the call's change of the DMA byte total. `idle`
+when `r` is 0, `cpu` when `d` is 0 and `r` is above 0, `dma` when `d` is above 0 and `r` equals `2 d` (a
+general DMA byte is one read and one write record), `mixed` when `d` is above 0 and `r` differs from
+`2 d`. HDMA appends no bus record. No per-record attribution is claimed for `mixed`.
+
+`--trace-cap N` (default 100000, at most 1000000) bounds the number of steps; a run with more steps is
+`REFUSED: trace.cap` (exit 2) after the stage file is removed, so no trace file is left behind: the
+trace is never silently truncated. `--trace-hash-every K` (default 1, at most 1000000) hashes the state
+at every K-th chunk end (`chunk` a multiple of K) and nowhere else; the value is in the identity line, and
+the hashed positions are listed by the column itself, never dropped silently. A run that cannot reach a
+state hash for a scheduled chunk end is a failure, not a skip. A resumed trace is not supported:
+`--trace` with `--resume` is `REFUSED: trace.resume`. Non-S0 recordings are `REFUSED: trace.profile`.
+Per-instruction views, mid-instruction PPU/APU state, L0 traces and a trace of a faulted machine are not
+provided.
+
 ## Ownership and failures
 
 The installed C header is the caller contract for machine ownership. Content passed to
