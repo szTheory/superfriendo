@@ -169,3 +169,7 @@ ppu.window-logic
 ppu.window-layers
 ppu.window-edges
 ppu.window-tm-tsw
+ppu.math-add
+ppu.math-sub
+ppu.math-half
+ppu.math-clamp

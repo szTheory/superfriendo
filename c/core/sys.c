@@ -216,6 +216,10 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_ppu_ts = 0u;
   s->snes_ppu_tmw = 0u;
   s->snes_ppu_tsw = 0u;
+  s->snes_ppu_cgwsel = 0u;
+  s->snes_ppu_cgadsub = 0u;
+  for (i = 0u; i < 3u; i++) s->snes_ppu_fixed[i] = 0u;
+  for (i = 0u; i < 3u; i++) s->snes_ppu_math_pad[i] = 0u;
   for (i = 0u; i < 3u; i++) s->snes_ppu2_reserved[i] = 0u;
   s->snes_hdma_enable = 0u;
   for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) s->snes_hdma_state[i] = 0u;
@@ -532,6 +536,8 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
       s->snes_ppu_wh[0] > 0xFFu || s->snes_ppu_wh[1] > 0xFFu || s->snes_ppu_wh[2] > 0xFFu ||
       s->snes_ppu_wh[3] > 0xFFu || s->snes_ppu_wbglog > 0xFFu || s->snes_ppu_wobjlog > 0xFFu ||
       s->snes_ppu_ts > 0xFFu || s->snes_ppu_tmw > 0xFFu || s->snes_ppu_tsw > 0xFFu ||
+      s->snes_ppu_cgwsel > 0xFFu || s->snes_ppu_cgadsub > 0xFFu || s->snes_ppu_fixed[0] > 31u ||
+      s->snes_ppu_fixed[1] > 31u || s->snes_ppu_fixed[2] > 31u ||
       s->snes_hdma_enable > 0xFFu || s->snes_hdma_state[0] > 3u || s->snes_hdma_state[1] > 3u ||
       s->snes_hdma_state[2] > 3u || s->snes_hdma_state[3] > 3u || s->snes_hdma_state[4] > 3u ||
       s->snes_hdma_state[5] > 3u || s->snes_hdma_state[6] > 3u || s->snes_hdma_state[7] > 3u ||
@@ -675,7 +681,13 @@ static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data) {
   else if (reg >= 0x2126u && reg <= 0x2129u) s->snes_ppu_wh[reg - 0x2126u] = d;
   else if (reg == 0x212Au) s->snes_ppu_wbglog = d;
   else if (reg == 0x212Bu) s->snes_ppu_wobjlog = d;
-  else if (reg == 0x212Du) s->snes_ppu_ts = d;
+  else if (reg == 0x2130u) s->snes_ppu_cgwsel = d;
+  else if (reg == 0x2131u) s->snes_ppu_cgadsub = d;
+  else if (reg == 0x2132u) {
+    if ((d & 0x20u) != 0u) s->snes_ppu_fixed[0] = d & 0x1Fu;
+    if ((d & 0x40u) != 0u) s->snes_ppu_fixed[1] = d & 0x1Fu;
+    if ((d & 0x80u) != 0u) s->snes_ppu_fixed[2] = d & 0x1Fu;
+  } else if (reg == 0x212Du) s->snes_ppu_ts = d;
   else if (reg == 0x212Eu) s->snes_ppu_tmw = d;
   else if (reg == 0x212Fu) s->snes_ppu_tsw = d;
   else if (reg == 0x212Cu) s->snes_ppu_tm = d;
@@ -777,7 +789,7 @@ static void snes_obj_line(xkq_core_sys *s, uint32_t y) {
     s->snes_line_obj_color[x] = 0u;
     s->snes_line_obj_prio[x] = 0u;
   }
-  if ((s->snes_ppu_tm & 0x10u) == 0u) return;
+  if (((s->snes_ppu_tm | s->snes_ppu_ts) & 0x10u) == 0u) return;
   for (i = 0u; i < 128u; i++) {
     uint32_t hb = (s->snes_oam[512u + (i >> 2)] >> ((i & 3u) * 2u)) & 3u;
     uint32_t large = hb >> 1;
@@ -892,9 +904,55 @@ static uint32_t snes_m1_compose(const xkq_core_sys *s, uint32_t x, uint32_t y, u
   return best_index;
 }
 
+/* ---- plan 09-02: colour math (PPU-04) ----
+ * Rules R-C1..R-C6 of the plan. Model level; every expression lives on its own line so a mutant can name it. */
+static uint32_t snes_cm_region(uint32_t field, uint32_t inside) {
+  return field == 1u ? inside ^ 1u : (field == 2u ? inside : (field == 3u ? 1u : 0u));
+}
+
+/* One channel (0..31 each): main -/+ operand, optional half (before the clamp), clamp to 0..31. */
+static uint32_t snes_cm_chan(uint32_t m, uint32_t o, uint32_t sub, uint32_t half) {
+  int32_t v = (int32_t)m + (int32_t)o;
+  if (sub != 0u) v = (int32_t)m - (int32_t)o;
+  if (half != 0u) v = v >> 1;
+  if (v < 0) v = 0;
+  if (v > 31) v = 31;
+  return (uint32_t)v;
+}
+
+/* Main-screen pixel with colour math applied (brightness is applied later by the caller, R-C6). */
 static uint32_t snes_m1_color(const xkq_core_sys *s, uint32_t x, uint32_t y) {
   uint32_t layer;
-  return snes_cgram_color(s, snes_m1_compose(s, x, y, 0u, &layer));
+  uint32_t idx = snes_m1_compose(s, x, y, 0u, &layer);
+  uint32_t main_rgb = snes_cgram_color(s, idx);
+  uint32_t cgwsel = s->snes_ppu_cgwsel;
+  uint32_t adsub = s->snes_ppu_cgadsub;
+  uint32_t inside = snes_win_area(s, x, (s->snes_ppu_wobjsel >> 4) & 0x0Fu, (s->snes_ppu_wobjlog >> 2) & 3u);
+  uint32_t clip = snes_cm_region((cgwsel >> 6) & 3u, inside);
+  uint32_t prevent = snes_cm_region((cgwsel >> 4) & 3u, inside);
+  uint32_t en = (adsub >> layer) & 1u;
+  uint32_t operand;
+  uint32_t transparent = 0u;
+  uint32_t half;
+  uint32_t out = 0u;
+  uint32_t c;
+  if (layer == 4u) en = idx >= 192u ? (adsub >> 4) & 1u : 0u;
+  if (layer == 5u) en = (adsub >> 5) & 1u;
+  if (clip != 0u) main_rgb = 0u;
+  if (en == 0u || prevent != 0u) return main_rgb;
+  operand = s->snes_ppu_fixed[0] | (s->snes_ppu_fixed[1] << 5) | (s->snes_ppu_fixed[2] << 10);
+  if ((cgwsel & 2u) != 0u) {
+    uint32_t sub_layer;
+    uint32_t sub_idx = snes_m1_compose(s, x, y, 1u, &sub_layer);
+    if (sub_layer == 5u) transparent = 1u;
+    else operand = snes_cgram_color(s, sub_idx);
+  }
+  half = (adsub >> 6) & 1u;
+  if (clip != 0u) half = 0u;
+  if (transparent != 0u) half = 0u;
+  for (c = 0u; c < 3u; c++)
+    out |= snes_cm_chan((main_rgb >> (c * 5u)) & 31u, (operand >> (c * 5u)) & 31u, (adsub >> 7) & 1u, half) << (c * 5u);
+  return out;
 }
 
 /* D6-01: render visible line y from the registers, VRAM, CGRAM and OAM as they stand at its line boundary.
@@ -1525,6 +1583,9 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put32(dst, at, s->snes_ppu_ts);
   at = sched_put32(dst, at, s->snes_ppu_tmw);
   at = sched_put32(dst, at, s->snes_ppu_tsw);
+  at = sched_put32(dst, at, s->snes_ppu_cgwsel);
+  at = sched_put32(dst, at, s->snes_ppu_cgadsub);
+  for (i = 0u; i < 3u; i++) at = sched_put32(dst, at, s->snes_ppu_fixed[i]);
   for (i = 0u; i < 3u; i++) at = sched_put32(dst, at, s->snes_ppu2_reserved[i]);
   at = sched_put32(dst, at, s->snes_hdma_enable);
   for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_hdma_state[i]);
