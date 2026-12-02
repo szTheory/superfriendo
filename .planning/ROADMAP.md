@@ -379,7 +379,7 @@ Plans:
 **Depends on**: Phase 9
 **Requirements**: HRD-02, HRD-03, HRD-04, HRD-05
 **Success Criteria** (what must be TRUE):
-  1. A scheduled fuzz row exercises the ROM header, replay and snapshot parsers (snapshot: not_tested until Phase 11) with a control that detects a planted defect; no new third-party dependency or toolchain pin.
+  1. A scheduled fuzz row exercises the ROM header, replay and snapshot parsers (snapshot: met by the scheduled row `fuzz-snapshot-parser`, plan 11-05; native, seeded, S0 only, not coverage guided) with a control that detects a planted defect; no new third-party dependency or toolchain pin.
   2. A generated claims report reproduces from claim files and fails when it drifts.
   3. Mutants cover Phase 8-9 core code, including `sys-m7-floor-trunc`, each killed by exactly its declared cases; a DEV2-M6 ruling on the mutant cap is recorded.
   4. A fresh-context independent verifier has covered Phases 8 and 9 (INDEPENDENT-VERIFICATION file) and the decision index records that L4 means replay reproducibility only.
