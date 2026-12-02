@@ -41,8 +41,8 @@ With prefix `p` and its uppercase form `P`, shown for `xkq`:
 | Content magic | `P` + `L0`, NUL-padded to 8 bytes | `XKQL0\0\0\0` (hex `584b514c30000000`) |
 | Recording first line | `P` + `R 1` | `XKQR 1` |
 | Recording extension | `.pr` | `.xkqr` |
-| Save magic | `P` + `S` + version byte | `XKQS` + version byte (reserved) |
-| Save extension | `.ps` | `.xkqs` (reserved) |
+| Save magic | `P` + `S` + version byte | `XKQS` + version byte (active since plan 11-01: header of the experimental `xkq-save-v1` snapshot) |
+| Save extension | `.ps` | `.xkqs` (active since plan 11-01) |
 | Digest domains | `p-progress-v0\0`, `p-video-v0\0`, `p-audio-v0\0` | `xkq-progress-v0\0`, `xkq-video-v0\0`, `xkq-audio-v0\0` |
 | Identity format id | `p-run-identity-v1` | `xkq-run-identity-v1` |
 | Header | `include/p/p.h` | `include/xkq/xkq.h` |
