@@ -90,8 +90,8 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 
 ### Playable Scenario (PPU, interrupts, HDMA)
 
-- [ ] **PPU-01**: BG modes 0 and 1, OBJ, scrolling, CGRAM/VRAM access, HDMA and NMI/IRQ behave as required by the chosen scenario, with mid-scanline register writes timestamped
-- [ ] **PPU-02**: A source-built, rights-cleared homebrew scenario replays from an input recording with semantic game-state assertions and frame digests, claimed as a scenario and not as compatibility `[GATE: fixture-rights]`
+- [x] **PPU-01**: BG modes 0 and 1, OBJ, scrolling, CGRAM/VRAM access, HDMA and NMI/IRQ behave as required by the chosen scenario, with mid-scanline register writes timestamped
+- [x] **PPU-02**: A source-built, rights-cleared homebrew scenario replays from an input recording with semantic game-state assertions and frame digests, claimed as a scenario and not as compatibility `[GATE: fixture-rights]`
 - [x] **PPU-03**: Whether the scenario needs the APU handshake is established before the scenario phase; if so, the IPL stance moves forward
 
 ### Audio Subsystem (SPC700 / DSP)
@@ -195,8 +195,8 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | FIX-03 | Phase 2 | Complete — current pinned fixture approved at G3 |
 | FIX-04 | Phase 1 | Complete |
 | FIX-05 | Phase 6 | Complete (checks/claim-check.sh sweep, standalone run 2026-12-02; lane not run) |
-| PPU-01 | Phase 6 | Pending |
-| PPU-02 | Phase 6 | Pending (gate G8) |
+| PPU-01 | Phase 6 | Complete locally (16 ppu.* core cases with negative controls, 06-02..06-04; required lane window not run) |
+| PPU-02 | Phase 6 | Complete locally (original-asset scenario Frog Hop; checks/scenario-replay.sh standalone pass 2026-12-02, owner-local row; owner-local and required lane windows not run; claim not citable until then) |
 | PPU-03 | Phase 5 | Complete (static source reading; docs/decisions/PPU-03-apu-handshake.md) |
 | APU-01 | Phase 7 | Pending |
 | APU-02 | Phase 7 | Pending (gate G9) |

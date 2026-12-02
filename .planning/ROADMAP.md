@@ -25,7 +25,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 3: S0 Vertical Slice** - First end-to-end machine: LoROM, timeline, NMI/IRQ, basic DMA, minimal PPU, port-1 joypad, silent audio at correct counts, original diagnostic verdict (completed 2026-11-11)
 - [x] **Phase 4: Headless Runner and Installed-Artifact Proof** - Headless runner with separate outputs and semantic replay checks, relocatable package proven through a moved consumer, cross-target determinism control, CI and performance lane (closed 2026-12-02; LFU-01 accepted as scoped by the owner: runner progress/video digests not reproducible through lf_*; REL-01 closed by local lane pass 42/42; see 05-VERIFICATION.md and m1-MILESTONE-AUDIT.md)
 - [x] **Phase 5: libfuturo Adapter Proof and Milestone Close** - Scratch, non-qualifying libfuturo adapter with a classified gap list; APU-handshake question answered (no handshake in the candidate; Phase 6 before 7 stays, G9 unchanged); first planning milestone closed without a release (closed 2026-12-02; LFU-01 accepted as scoped by the owner: runner progress/video digests not reproducible through lf_*; REL-01 closed by local lane pass 42/42; see 05-VERIFICATION.md and m1-MILESTONE-AUDIT.md)
-- [ ] **Phase 6: First Playable Scenario** - PPU, HDMA and interrupt behaviour sufficient for a source-built, rights-cleared homebrew scenario replayed with semantic game-state assertions
+- [x] **Phase 6: First Playable Scenario** - PPU, HDMA and interrupt behaviour sufficient for a source-built, rights-cleared homebrew scenario replayed with semantic game-state assertions
 - [ ] **Phase 7: Audio Subsystem** - SPC700 and S-DSP at native 32 kHz stereo, verified at sample level, with the boot ROM provided per the owner's IPL stance
 
 ## Phase Details
@@ -312,7 +312,7 @@ Plans:
   - If Phase 5 finds that the scenario needs the APU handshake, **G9 IPL stance** moves to before Phase 6. Phases 6 and 7 may then be reordered or run in parallel.
 **Ordering hypothesis**: Phase 6 before Phase 7 is the default because the IPL stance is open. Parallel or swapped order is an option, decided at the next milestone discussion with the Phase 5 answer.
 **Research flags**: PPU mid-scanline latches; HDMA revision behaviour; scenario build toolchain.
-**Plans**: outline in `.planning/phases/06-first-playable-scenario/06-CONTEXT.md` (06-01 FIX-05 mechanism done; 06-05 blocked on toolchain decision)
+**Plans**: outline in `.planning/phases/06-first-playable-scenario/06-CONTEXT.md` (06-01 FIX-05, 06-02..06-04 PPU, 06-05 scenario build, 06-06 replay all executed locally 2026-12-02; verification in `06-VERIFICATION.md`; lane windows pending owner yes)
 
 ### Phase 7: Audio Subsystem
 **Goal**: The SPC700 and S-DSP produce native 32 kHz stereo output verified at sample level. The APU port shortcut is removed, and every audio claim states the IPL stance it rests on.

@@ -3,6 +3,15 @@
 Written 2026-12-02 by the 06-05 agent. No accuracy, compatibility or hardware claim is made or implied. The scenario is
 original to this repository and is NOT Castle Platformer and implies no compatibility with it (owner batch 2, item 2).
 
+## UPDATE 2026-12-02 (06-06): the four blockers below are resolved
+
+1. Multiply/divide landed in 06-02. 2. `REC_MAX_END` is 100000000 (full.xkqr runs; boundary tested). 3. `guest.wram.ADDR.WIDTH` exists
+(facade `xkq_read_wram`, `consumer/expect.c`); `expected-*.expect` now carry the WRAM assertions themselves (the `.wram` files remain
+as the authored list). 4. The PPU renders; `fixtures/scenario/expected-pixels.expect` holds 23 hand-derived pixels. Owner-local row
+`scenario-replay` (`checks/scenario-replay.sh [--control]`, rung L4) replays both recordings on the core: all assertions held on the first
+run, no model change was needed. Claim: `claims/owner-local/scenario-frog-hop-001.claim` (not citable until an owner-local lane run).
+Verification record: `06-VERIFICATION.md`. Lane windows pending (no owner yes given). The sections below are the original 06-05 handoff.
+
 ## What exists
 
 | Part | Files |
