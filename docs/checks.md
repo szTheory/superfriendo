@@ -1182,6 +1182,12 @@ so every case that restores a machine advanced by instructions must fail under t
 `snap.header-canonical` (its accepted control), `snap.restore-used-machine`, `snap.roundtrip-tracer` and `snap.write-read-write`. `snap.read-write-identity` patches `pins_emx` to 0 by
 hand and `snap.layout-sum` never restores, so neither is declared; the sweep observed exactly these seven.
 
+Mutant declaration added by plan 11-02 (hand-derived before the sweep was read): `cpu-emx-leak` also fails every new 11-02 case that restores a legally captured
+machine, because each of them takes its legal baseline from a machine advanced by instructions and the restore refuses `pins_emx != 0` as `snapshot.fault`: `snap.field-ranges`
+(its legal neighbours), `snap.reserved-words`, `snap.fault-refused` (its accepted baseline), `snap.facade-fields`, `snap.refusal-leaves-state` (its accepted control),
+`snap.differential-preflight`, `snap.restore-then-advance` and `snap.used-machine-poison`. The 11-01 set is unchanged and `snap.read-write-identity` still patches `pins_emx` to 0
+by hand, so it is not declared. No other mutant row changed and the mutant count stays 77.
+
 ## Phase 11 local lane windows
 
 Run 2026-12-02 under `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md` items 2 and 3 (standing local-lane approval through Phase 12); local only, standalone rows,
