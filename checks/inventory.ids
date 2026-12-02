@@ -61,3 +61,4 @@ throughput-math-selftest
 package-manifest
 installed-runner
 ci-workflow
+ssts-spc700-upstream-pin

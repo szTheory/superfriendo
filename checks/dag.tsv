@@ -72,3 +72,4 @@ wasm-digest	4	-	lane not audited for parallel use; exclusive
 package-manifest	4	-	lane not audited for parallel use; exclusive
 installed-runner	4	-	lane not audited for parallel use; exclusive
 ci-workflow	4	-	lane not audited for parallel use; exclusive
+ssts-spc700-upstream-pin	4	-	lane not audited for parallel use; exclusive
