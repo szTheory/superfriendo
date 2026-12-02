@@ -356,7 +356,17 @@ Plans:
   3. New PPU code has registered mutants, each killed by a case.
   4. Claims state profile, rung and not-tested lines; no hardware, accuracy or compatibility claim.
 **Gates**: any new fixture, ROM or toolchain authority decision (G3/G8-class) stops the phase at that item with a recommendation.
-**Plans**: `.planning/phases/09-ppu-coverage-expansion/`
+**Plans:** 8 plans in `.planning/phases/09-ppu-coverage-expansion/`
+
+Plans:
+- [ ] 09-01-PLAN.md — windows: state, compose refactor, 8 cases, 8 mutants, claim (wave 1)
+- [ ] 09-02-PLAN.md — colour math: fixed and subscreen operand, 16 cases, 9 mutants (wave 2, after 09-01)
+- [ ] 09-03-PLAN.md — mode 7 with its own latch: 14 cases, 8 mutants, final DEV2-M5 count (wave 3, after 09-02)
+- [ ] 09-04-PLAN.md — Prism Pad specification, asset generators and ledger rows (wave 1, parallel with 09-01)
+- [ ] 09-05-PLAN.md — Prism Pad model, state expectations and hand-derived pixel files (wave 2, after 09-04)
+- [ ] 09-06-PLAN.md — Prism Pad game source, pinned build and replays of four recordings (wave 4, after 09-03 and 09-05)
+- [ ] 09-07-PLAN.md — prism-expected, prism-build, prism-replay rows with controls, shared consumer build, owner-local claim (wave 5)
+- [ ] 09-08-PLAN.md — final required, owner-local and scheduled-row runs and verification inputs (wave 6)
 
 ## Deferred Scope (not sequenced)
 
