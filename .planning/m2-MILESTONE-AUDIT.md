@@ -57,3 +57,23 @@ Original list (before closure):
 3. Accuracy phase for the DSP: gaussian table, 32-slot timing and quirks from primary documentation and independent vectors (needs a G3-class fixture decision).
 4. Further PPU coverage (windows, colour math, mode 7, mid-line effects) driven by a second scenario, plus wasm/native replay equality.
 5. LFU-04 and release readiness only after G6, G7, G10, G11 are decided.
+
+## Phase 10 addendum (Evidence Hardening, 2026-12-02)
+
+Phase 10 is hardening of Phases 1-9 evidence, recorded here in the same style; it is not a new planning milestone and no release, tag or version exists.
+
+Verdict: passed (`.planning/phases/10-evidence-hardening/10-VERIFICATION.md`, 4/4 success criteria, HRD-02..05 complete, local and model-level).
+
+Evidence
+- Required lane PASS 49/49 + 49 controls on clean 771c2c3, 102.82 s at load 5.21 (idle ceiling 150 s). Two earlier 10-05 attempts failed for real reasons (tree changed under the run; claim statement over 200 bytes), fixed and recorded in `10-VERIFIER-RESPONSE.md`.
+- Scheduled rows: `fuzz-recording-parser` (seeded recording 300000, header 60000, facade 8000; control `fuzz.planted-oob` plus a reach-gate control); `fuzz-snapshot-parser` is planned and not_tested until Phase 11.
+- `checks/claims-report.sh --check`: 13 claim sections regenerate from claim files, drift fails (`claims.report-drift`).
+- 77 registered mutants (DEV2-M6 cap 80), each killed by exactly its declared cases, including `sys-m7-floor-trunc`.
+- Independent verification of Phases 8-9: `10-INDEPENDENT-VERIFICATION.md` (passed with warnings, unedited), every finding dispositioned in `10-VERIFIER-RESPONSE.md`. L4 means replay reproducibility only.
+
+Gaps and warnings (recorded, none hidden)
+1. W1-W4: other floor-rounding variants, `py > 1023`, the vertical centre sign, BG3 colour-math enable, mode 7 TM bit 1 and the mode 7 sub-screen TSW gate survive hand-written cases; declared as `not_tested` lines in `claims/ppu-model-001.claim`. Headroom 77 of 80 mutants left unspent.
+2. Fuzzing is seeded, not coverage guided; a rare equality-gated defect is not found.
+3. Independence is context freshness only (same model family, single-commit clone); Phase 8 WASM window, retained scheduled log and the full 256,000 run were read, not reproduced.
+4. Lane-budget rows hold ceilings only; measured values are recorded beside them.
+5. Carried: LFU-04 (G6, G7), G10 licence, G11 name/trademark. Not touched.

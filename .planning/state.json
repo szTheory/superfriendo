@@ -47,12 +47,27 @@
       "number": "9",
       "name": "PPU Coverage Expansion",
       "status": "complete"
+    },
+    {
+      "number": "10",
+      "name": "Evidence Hardening",
+      "status": "complete"
+    },
+    {
+      "number": "11",
+      "name": "Save States and Trace Tooling",
+      "status": "pending"
+    },
+    {
+      "number": "12",
+      "name": "Cartridge and Region Breadth",
+      "status": "pending"
     }
   ],
   "next": {
-    "command": "/gsd-progress",
-    "label": "Show progress",
-    "reason": "Phases 1-9 complete; awaiting owner decisions (G6, G7, G10, G11) and the choice of the next phase"
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step (plan phase 11)",
+    "reason": "Phase 11 of 12 — needs a plan"
   },
-  "updated_at": "2026-12-02T17:12:46.486Z"
+  "updated_at": "2026-12-02T20:09:53.211Z"
 }

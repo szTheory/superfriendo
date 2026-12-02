@@ -1,20 +1,20 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 09
-current_phase_name: PPU Coverage Expansion
-current_plan: 8
-status: phases_8_9_complete_without_release
-stopped_at: Completed 10-05-PLAN.md
-last_updated: "2026-12-02T20:07:19.980Z"
+current_phase: 11
+current_phase_name: Save States and Trace Tooling
+current_plan: Not started
+status: planning
+stopped_at: Phase 10 complete, ready to plan Phase 11
+last_updated: "2026-12-02T20:09:53.201Z"
 last_activity: 2026-12-02
-last_activity_desc: "2026-12-02 owner batch recorded (G8 in principle, G9 option a, G3 spc700 in principle; G6/G7/G10/G11 untouched): docs/decisions/phase6-7-owner-batch-2026-12-02.md. Earlier: Planning milestone 1 closed without release: Phase 5 complete (LFU-01 accepted as scoped, REL-01 lane pass 42/42 in 74 s); LFU-04 and G6-G11 remain owner decisions"
-state_head: 3b11938d6697d899c010cfc7c2e5535625155c31
+last_activity_desc: Phase 10 complete, transitioned to Phase 11
+state_head: 0ecd452defac7531d968fd7b7a4974903e6f819d
 progress:
   total_phases: 12
-  completed_phases: 9
+  completed_phases: 10
   total_plans: 77
   completed_plans: 73
-  percent: 75
+  percent: 83
 ---
 
 # Project State
@@ -24,7 +24,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-11)
 
 **Core value:** Every SNES/Super Famicom support claim is tied to a named hardware/region/cartridge profile and reproducible evidence, on a deterministic machine core independent of host concerns.
-**Current focus:** none active. Phases 1-9 are complete (planning milestones 1 and 2 are closed or complete without a release); next work needs an owner decision (see Next actor).
+**Current focus:** Phase 11 (Save States and Trace Tooling) is next, owner-approved, not started. Phases 1-10 are complete (milestones 1 and 2 closed or complete without a release; Phase 10 evidence hardening complete locally).
 
 ## Current Position
 
@@ -32,19 +32,19 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 
 Earlier update (superseded): **Update 2026-12-02 (Phases 6-7 close):** Phase 6 COMPLETE (required lane 48/48 in 79 s and owner-local lane 2/2 on 9f21186, local). Phase 7 executed and lane-verified but NOT marked complete: independent verification (`.planning/phases/07-audio-subsystem/07-INDEPENDENT-VERIFICATION.md`) is gaps_found because the ROADMAP text "DSP quirks at sample level" is unmet (owner decision B1); APU-02..04 complete. Lane timing 79.28 s vs 150 s idle / 240 s loaded targets (reported, not enforced; load not recorded). Four earlier failing required runs (registry duplicate kind, two over-long claim statements, identity-validate order) were real defects, fixed. Audit: `.planning/m2-MILESTONE-AUDIT.md`. No tag, version or release. G6, G7, G10, G11 untouched.
 
-Phase: 09 (PPU Coverage Expansion) — complete at model level 2026-12-02 (PPU-04; `09-VERIFICATION.md` passed with two non-blocking warnings). Planning milestone 1 (Phases 1-5) closed 2026-12-02 without a release (`.planning/m1-MILESTONE-AUDIT.md`); planning milestone 2 (Phases 6-9) audit in `.planning/m2-MILESTONE-AUDIT.md`.
-Current Plan: 8 of 8 (Phase 9)
-Status: Phases 1-9 complete, local and model-level; no release, tag or push. Phase 8 WASM window consumed on 3c063a6 (determinism control only). Phase 9 final lanes on ae19a05: required PASS 48/48, owner-local PASS 4/4. G6, G7, G10, G11 untouched.
-Last activity: 2026-12-02 - Phase 9 closed; MR-C1 confirmed as a labelled model choice; documentation corrections
+Phase: 10 (Evidence Hardening) complete 2026-12-02 (`10-VERIFICATION.md` passed with declared warnings; required lane 49/49 on 771c2c3, local). Next: Phase 11 (Save States and Trace Tooling), owner-approved, not started.
+Current Plan: Not started (Phase 11)
+Status: Ready to plan Phase 11; no release, tag or push; G6, G7, G10, G11 untouched
+Last activity: 2026-12-02 — Phase 10 complete, transitioned to Phase 11
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
-Progress: [████████░░] 75% (Phases 1-9 complete; Phases 6-9 local and model-level; no release)
+Progress: [████████░░] 83% (Phases 1-10 complete; Phases 6-10 local and model-level; no release)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 49
+- Total plans completed: 53
 - Average duration: -
 - Total execution time: 0 hours
 
@@ -55,6 +55,7 @@ Progress: [████████░░] 75% (Phases 1-9 complete; Phases 6-9 
 | 01 | 17 | - | - |
 | 02 | 16 | - | - |
 | 03 | 15 | - | - |
+| 10 | 5 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -244,8 +245,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-02T20:07:19.250Z
-Stopped at: Completed 10-05-PLAN.md
+Stopped at: Phase 10 complete, ready to plan Phase 11
 Resume file: None
 
-Next actor: OWNER. Phases 1-9 are complete (planning milestone 1 closed without a release; planning milestone 2 audited in `.planning/m2-MILESTONE-AUDIT.md`, scope extended to Phases 6-9). Owner decisions still needed: G6, G7 (LFU-04), G10, G11, a G3-class fixture decision before any DSP-accuracy phase, and the choice of the next phase (timing fidelity and profile breadth, or release readiness). A new WASM parity window is requested only when the next core change makes it worthwhile (`docs/decisions/phase9-half-colour-rule-2026-12-02.md`). Historical text about Phases 5-7 gates is superseded.
+Next actor: Phase 11 is owner-approved and ready to plan (no gate pending); owner decisions still needed for release items. Phases 1-10 are complete (planning milestone 1 closed without a release; planning milestone 2 audited in `.planning/m2-MILESTONE-AUDIT.md`, scope extended to Phases 6-9). Owner decisions still needed: G6, G7 (LFU-04), G10, G11, a G3-class fixture decision before any DSP-accuracy phase, and the choice of the next phase (timing fidelity and profile breadth, or release readiness). A new WASM parity window is requested only when the next core change makes it worthwhile (`docs/decisions/phase9-half-colour-rule-2026-12-02.md`). Historical text about Phases 5-7 gates is superseded.
 - Hosted run 46794378889 (window 4, A2 b614af9b71dd, 2026-12-02) concluded success: lane 42/42 in 61 s, `--evidence-check` passed; FND-05 and FND-06 Complete. Window consumed; Actions disabled; 8 runs (an extra push-triggered run started when Actions was enabled), about $0.65 estimated.

@@ -31,7 +31,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 7: Audio Subsystem** - SPC700 and S-DSP at native 32 kHz stereo, verified as modelled DSP formulas with hand-derived oracles, with the boot ROM provided per the owner's IPL stance (complete 2026-12-02 under the owner's amendment of SC2/APU-01: required lane 48/48 in 58.7 s and owner-local 2/2 on 7495725, local; model-level, no hardware claim; see 07-VERIFICATION.md)
 - [x] **Phase 8: Hardening Slice** - Scheduled full-set spc700 core row with a control, a retained scheduled-lane log, Phase 6-7 lane-budget rows, native-vs-WASM scenario replay (the WASM run is a runtime window; stops for a one-line owner yes if it exceeds the standing local approval). Owner-approved 2026-12-02 (`docs/decisions/post-phase7-owner-batch-2026-12-02.md`); complete 2026-12-02, local, model-level: the one WASM window was granted by `docs/decisions/phase8-9-owner-batch-2026-12-02.md` and consumed on 3c063a6 (determinism control only; see `08-VERIFICATION.md`)
 - [x] **Phase 9: PPU Coverage Expansion** - Windows, colour math, mode 7 and line-boundary HDMA effects (sub-scanline timing not tested) driven by a second original-asset scenario built with the pinned cc65 and in-repo generators; model-level, no hardware claim. Owner-approved 2026-12-02 (same record); complete 2026-12-02 at model level (required lane 48/48, owner-local 4/4; two non-blocking warnings, see `09-VERIFICATION.md`)
-- [ ] **Phase 10: Evidence Hardening** - scheduled parser fuzzing, generated claims report, Phase 8-9 mutants, independent verifier (owner-approved 2026-12-02)
+- [x] **Phase 10: Evidence Hardening** - scheduled parser fuzzing, generated claims report, Phase 8-9 mutants, independent verifier (owner-approved 2026-12-02)
 - [ ] **Phase 11: Save States and Trace Tooling** - versioned snapshot with round-trip check, trace/diff tooling (owner-approved 2026-12-02)
 - [ ] **Phase 12: Cartridge and Region Breadth** - HiROM, battery SRAM, PAL only with a primary source (owner-approved 2026-12-02)
 
@@ -384,7 +384,7 @@ Plans:
   3. Mutants cover Phase 8-9 core code, including `sys-m7-floor-trunc`, each killed by exactly its declared cases; a DEV2-M6 ruling on the mutant cap is recorded.
   4. A fresh-context independent verifier has covered Phases 8 and 9 (INDEPENDENT-VERIFICATION file) and the decision index records that L4 means replay reproducibility only.
 **Gates**: any new toolchain pin or third-party fixture stops the phase at that item.
-**Plans:** 5/5 plans executed
+**Plans:** 5/5 plans complete
 - [x] 10-01-PLAN.md
 - [x] 10-02-PLAN.md
 - [x] 10-03-PLAN.md
@@ -440,7 +440,7 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 
 ## Coverage
 
-60/60 requirements mapped (58 v1 plus HRD-01 and PPU-04, added under `docs/decisions/post-phase7-owner-batch-2026-12-02.md` and `docs/decisions/phase8-9-owner-batch-2026-12-02.md`), each to exactly one phase.
+64/64 requirements mapped (58 v1 plus HRD-01, PPU-04 and HRD-02..05, added under `docs/decisions/post-phase7-owner-batch-2026-12-02.md` and `docs/decisions/phase8-9-owner-batch-2026-12-02.md`), each to exactly one phase.
 
 | Phase | Requirements | Count |
 |-------|--------------|-------|
@@ -453,6 +453,7 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 | 7 | APU-01, APU-02, APU-03, APU-04 | 4 |
 | 8 | HRD-01 | 1 |
 | 9 | PPU-04 | 1 |
+| 10 | HRD-02, HRD-03, HRD-04, HRD-05 | 4 |
 
 ## Progress
 
@@ -470,7 +471,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 (Phas
 | 7. Audio Subsystem | 7/7 | Complete (local lanes, model-level, amended contract) | 2026-12-02 |
 | 8. Hardening Slice | 4/4 | Complete (local, model-level; WASM window consumed on 3c063a6, determinism control only; 08-VERIFICATION.md) | 2026-12-02 |
 | 9. PPU Coverage Expansion | 8/8 | Complete (model-level, PPU-04; two non-blocking warnings, see 09-VERIFICATION.md) | 2026-12-02 |
-| 10. Evidence Hardening | 5/5 | In Progress | - |
+| 10. Evidence Hardening | 5/5 | Complete (local, model-level; 10-VERIFICATION.md passed with declared warnings) | 2026-12-02 |
 | 11. Save States and Trace Tooling | 0/0 | Not started | - |
 | 12. Cartridge and Region Breadth | 0/0 | Not started | - |
 
