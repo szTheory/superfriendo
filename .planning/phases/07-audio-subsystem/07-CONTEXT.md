@@ -14,6 +14,7 @@ Decisions: G9 option (a) clean-room IPL with an "IPL fidelity" line; G3 spc700 p
 - 07-03 IPL routine, ports/timers/ARAM, IPL-fidelity line enforced in claims.
 - 07-04 S-DSP voices, BRR, envelopes. 07-05 echo/FIR, noise, PMON, quirks with sample-level oracles.
 - 07-06 APU-04 no-resampling check and claims.
+- 07-07 machine integration (ports, SMP scheduling, DSP stream, serialized state, guest-driven tests); executed 2026-12-02, see 07-VERIFICATION.md.
 
 ## Status
-Nothing executed. Stop point: 07-01 needs the exact-sample confirmation; 07-02..06 are large emulator work beyond this session.
+Status update 2026-12-02: 07-01..07-07 executed locally (07-SUMMARY-apu.md, 07-VERIFICATION.md). The lane window is pending.
