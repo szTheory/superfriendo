@@ -1106,3 +1106,26 @@ S0 guests) after every instruction, while the CPU contract says it is 0 outside 
 so every case that restores a machine advanced by instructions must fail under this mutant: `snap.capture-dma`, `snap.capture-midframe`, `snap.capture-queued-audible`,
 `snap.header-canonical` (its accepted control), `snap.restore-used-machine`, `snap.roundtrip-tracer` and `snap.write-read-write`. `snap.read-write-identity` patches `pins_emx` to 0 by
 hand and `snap.layout-sum` never restores, so neither is declared; the sweep observed exactly these seven.
+
+## Phase 11 local lane windows
+
+Run 2026-12-02 under `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md` items 2 and 3 (standing local-lane approval through Phase 12); local only, standalone rows,
+never the scheduled lane, no WASM window. Reported against the 150 s idle and 240 s loaded targets (idle means a 1-minute load under half of `hw.ncpu`, here 9 of 18); the
+ceilings are not raised. Logs are local (ignored, `build/p11-01-*`, `build/lane-budget/11-01.log`).
+
+Budget rule (resolves the plan-checker warning that the per-plan caps of 11-01 to 11-07 add up to about 75 s idle against the +40 s phase budget): the phase budget is
+enforced as a RUNNING TOTAL of attributed required-lane seconds, not as a sum of caps. Every plan records its attributed delta (new rows plus the growth of the existing
+`core-tests` and `core-mutants` rows against their B0 values) in its window record, measures before assuming its cap, and when its delta would take the total above 40 s it
+uses its own written fallback (the row becomes `scheduled`, the measurement stays recorded, and plan 11-08 words its claim to cite only rows that ran in the required lane)
+rather than raising a ceiling or a timeout. B0 = plan 10-05 at 771c2c3: lane 102.82 s, load 5.21, idle; `core-mutants` 61 s, `core-tests` 20 s.
+
+| plan | candidate | result | real s | mode | load (1-min) at start | slowest rows | core-tests s (B0 20) | core-mutants s (B0 61) |
+|------|-----------|--------|--------|------|-----------------------|--------------|----------------------|------------------------|
+| 11-01 (`scripts/lane-budget.sh --plan 11-01`) | 4d13798 (clean tree) | PASS 49/49, 49 controls (run 20261202T212158Z-29681); `BUDGET plan=11-01 real=115.92 load1=4.15 ncpu=18 mode=idle ceiling=150 verdict=ok` | 115.92 (user 308.29, sys 128.68) | idle | 4.15 | core-mutants 70, check-rights 25, core-tests 21, poison-differential 13, checker-selftest 12 | 21 | 70 |
+
+Plan 11-01 attributed delta: core-mutants +9 s (61 to 70: eleven new core cases run under each of 77 mutants), core-tests +1 s (20 to 21), no new row; attributed total +10 s, wall
+delta against B0 +13.1 s (the rest is load and noise: check-rights +1, build-relocate +1, poison-differential +2, s0-replay -1, consumer-ctest -1). RUNNING TOTAL after 11-01: 10 s of 40 s.
+The remaining 30 s must cover 11-02 to 11-08; the next plans that add mutants (11-04) or cases will grow `core-mutants` in the same way, so each must measure and fall back as above.
+Standalone `core-mutants` at 4d13798: PASS, 77 mutants each detected by exactly their declared cases, 62 s at load 3.02 at start. First sweep with the new cases (before the
+`cpu-emx-leak` declaration): `mutants.mismatch` on exactly that row, now declared with its derivation above. The documentation commit that records this table differs from the
+candidate by `docs/checks.md` only.
