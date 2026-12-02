@@ -126,6 +126,24 @@
  * chunk is all zero (repeatable). The DSP interpolation is an original B-spline, not the hardware gaussian
  * table, and the boot routine is a clean-room original, not the Nintendo IPL. This is not a hardware
  * audio-accuracy claim.
+ *
+ * Snapshot (experimental; the format id is xkq-save-v1 and there is no cross-version promise). xkq_snapshot serializes
+ * a loaded S0 machine into a caller-supplied buffer of XKQ_S0_SNAPSHOT_BYTES bytes (a 64-byte header, the machine
+ * state payload, a 4-byte CRC-32C trailer; the layout is documented in c/core/sys.h). `m` and `needed` must be non-NULL.
+ * `buf == NULL` with `capacity == 0` is a size query: OK, `*needed` set, nothing else touched. `buf == NULL` with
+ * `capacity > 0` is INVALID_ARGUMENT. A `capacity` below the size is BUFFER_TOO_SMALL with only `*needed` written.
+ * It is idempotent, never allocates and never calls an allocator hook. L0 is UNSUPPORTED; before load is BAD_STATE; a
+ * machine that holds a core fault is UNSUPPORTED. xkq_restore applies a snapshot to an `xkq_create`d and `xkq_load`ed
+ * S0 machine that holds the SAME content (BAD_STATE before load, INVALID_ARGUMENT for a NULL argument, UNSUPPORTED with
+ * `*refusal_id` set to a static `snapshot.*` string for L0 (`snapshot.profile`) or any refused snapshot). A refused
+ * restore leaves the machine untouched. On success `*progress_out` carries ticks, frames, events_applied and
+ * audio_samples_total of the restored state and `time_consumed` equal to the last advance of the snapshotted machine
+ * (latch_xor and scratch are zero); on failure every output except `*refusal_id` is untouched. The restore refuses
+ * every snapshot the checks below do not accept, but the CRC-32C only detects accidental damage: it is trivially
+ * forgeable and is not an identity or integrity guarantee, and the content CRC in the header is not a binding to the
+ * cartridge. The trace ring, the test-only sync policy and per-line render scratch are not part of a snapshot; a restore
+ * resets them to their power-on values. The full per-field validation of a restore is incomplete until plan 11-02;
+ * hosts must not feed untrusted snapshots to xkq_restore before then.
  */
 #ifndef XKQ_XKQ_H
 #define XKQ_XKQ_H
@@ -145,6 +163,8 @@ extern "C" {
 #define XKQ_S0_REPORT_VERSION 1u
 #define XKQ_S0_WRAM_BYTES 131072u
 #define XKQ_S0_AUDIO_RATE_HZ 32000u
+/* Bytes of an S0 snapshot: 64 header + 528408 payload + 4 trailer (experimental format xkq-save-v1). */
+#define XKQ_S0_SNAPSHOT_BYTES 528476u
 
 typedef int32_t xkq_status;
 #define XKQ_OK 0
@@ -219,6 +239,10 @@ xkq_status xkq_read_report(const xkq_machine *m, uint8_t *buf, uint32_t capacity
  * `buf`, zero `length`, or offset+length beyond XKQ_S0_WRAM_BYTES is XKQ_INVALID_ARGUMENT with the
  * buffer untouched; before load it is BAD_STATE; L0 returns UNSUPPORTED. */
 xkq_status xkq_read_wram(const xkq_machine *m, uint32_t offset, uint8_t *buf, uint32_t length);
+/* Experimental snapshot pair; see the Snapshot paragraph of the contract above. */
+xkq_status xkq_snapshot(const xkq_machine *m, uint8_t *buf, uint32_t capacity, uint32_t *needed);
+xkq_status xkq_restore(xkq_machine *m, const uint8_t *bytes, uint32_t size, const char **refusal_id,
+                       xkq_progress *progress_out);
 const char *xkq_status_name(xkq_status s);
 
 #ifdef __cplusplus

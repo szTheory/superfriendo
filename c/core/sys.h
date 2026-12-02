@@ -434,6 +434,54 @@ uint32_t xkq_core_sys_run(xkq_core_sys *s, uint64_t target);
 /* Serialize machine state explicitly, excluding trace storage/identity and the test-only sync policy. */
 uint32_t xkq_core_sys_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap);
 
+/* Plan 11-01: the S0 snapshot (format id xkq-save-v1, docs/identifiers.tsv). Experimental: no cross-version promise.
+ *
+ * File layout, little endian, no pointers, no padding other than the named zero bytes:
+ *   header 64 bytes: magic "XKQS" (4), version byte 0x01, three zero bytes, u32 header_len (64), profile id (24 bytes,
+ *   NUL padded "s0-ntsc-lorom"), u32 content_size, u32 content CRC-32C (of the loaded cartridge bytes), u32 advanced,
+ *   u32 last_audio_samples, u64 last_master_delta (the three facade-only scalars), u32 payload_len;
+ *   payload: exactly the bytes of xkq_core_sys_write_state (XKQ_SNES_STATE_BYTES for an S0 machine);
+ *   trailer: u32 CRC-32C over every byte before it.
+ * 64 + 528408 + 4 = 528476 bytes (XKQ_SNAPSHOT_BYTES). CRC-32C detects accidental damage only; it is trivially forgeable and
+ * is NOT an identity or integrity guarantee: the content CRC is not a binding to the cartridge, identity is the runner's
+ * SHA-256 sidecar (plan 11-03). The trailer is checked before any field is parsed.
+ *
+ * Fields NOT serialized (excluded by design, reset to their xkq_core_sys_init value by every restore): the trace ring
+ * (trace[]), trace_count, trace_mark, trace_fold, trace_overflow (observation only), sync_policy (test-only), the per-line
+ * scratch snes_line_obj_color and snes_line_obj_prio (rewritten before use), snes_ppu_math_pad, snes_reserved0,
+ * snes_reserved and snes_apu_pad (always zero). The facade-only scalars travel in the header. The immutable cartridge view
+ * (rom) is not state. Any change to the struct needs a format-version decision and a write_state/read_state edit; the size
+ * pin below fails first.
+ *
+ * Restore is staged: every field is validated before any is assigned, so a refusal leaves the state byte-identical.
+ * Plan 11-01 validates the structural fields, the CPU block, the zero words and pad0; the complete per-field range
+ * table is plan 11-02, and no runner or consumer may call restore before 11-02 lands. */
+#define XKQ_SNAPSHOT_VERSION 1u
+#define XKQ_SNAPSHOT_HEADER_BYTES 64u
+#define XKQ_SNAPSHOT_TRAILER_BYTES 4u
+#define XKQ_SNAPSHOT_PROFILE_BYTES 24u
+#define XKQ_SNAPSHOT_BYTES (XKQ_SNAPSHOT_HEADER_BYTES + XKQ_SNES_STATE_BYTES + XKQ_SNAPSHOT_TRAILER_BYTES)
+_Static_assert(sizeof(xkq_core_sys) == 529744u,
+               "sizeof(xkq_core_sys) changed: a snapshot format-version decision and a write_state/read_state edit are required (plan 11-01)");
+
+/* CRC-32C (Castagnoli, reflected polynomial 0x82F63B78, initial value and final xor all ones); the CRC of the ASCII bytes
+ * 123456789 is 0xE3069283 and of zero bytes is 0. */
+uint32_t xkq_core_crc32c(const uint8_t *bytes, uint32_t count);
+/* Exact inverse of xkq_core_sys_write_state for an S0 payload of XKQ_SNES_STATE_BYTES bytes. Returns NULL on success or a
+ * static refusal id (snapshot.length, snapshot.fault, snapshot.field, snapshot.reserved); a refusal changes nothing. */
+const char *xkq_core_sys_read_state(xkq_core_sys *s, const uint8_t *src, uint32_t len);
+/* Write the whole snapshot (header, payload, trailer) of a powered-on S0 machine into dst. Returns XKQ_SNAPSHOT_BYTES, or 0
+ * and a refusal id through refusal_out (non-NULL) when the machine is not an S0 machine, holds a fault, or dst is too small. */
+uint32_t xkq_core_snes_snapshot_write(const xkq_core_snes *snes, uint32_t advanced, uint32_t last_audio_samples,
+                                      uint64_t last_master_delta, uint8_t *dst, uint32_t cap, const char **refusal_out);
+/* Validate and apply a snapshot to a loaded S0 machine of the same content. Returns NULL on success (and only then writes
+ * the three facade-only scalars) or a static refusal id: snapshot.length, snapshot.trailing, snapshot.crc, snapshot.magic,
+ * snapshot.version, snapshot.reserved, snapshot.profile, snapshot.content, snapshot.fault, snapshot.field. Check order:
+ * size, trailer CRC, header fields, payload validation, then the commit. */
+const char *xkq_core_snes_snapshot_restore(xkq_core_snes *snes, const uint8_t *bytes, uint32_t size,
+                                           uint32_t *advanced_out, uint32_t *last_audio_samples_out,
+                                           uint64_t *last_master_delta_out);
+
 /* The boundary. addr24 is masked to 24 bits. Time advances here and nowhere else (D-10). */
 uint32_t xkq_core_bus_read(xkq_core_sys *s, uint32_t addr24, uint32_t pins);
 void xkq_core_bus_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint32_t pins);

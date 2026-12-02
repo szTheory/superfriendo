@@ -159,6 +159,8 @@ s0.ppu-increments
 s0.ppu-timing
 s0.timeline-overflow
 s0.view-state
+snap.crc32c-vector
+snap.roundtrip-tracer
 sys.init-writes-every-byte
 sys.size-align
 ppu.window-single

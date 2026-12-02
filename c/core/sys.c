@@ -1870,3 +1870,6 @@ static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t fram
   }
   return 1u;
 }
+
+/* Plan 11-01: the snapshot parts come last so every static helper above is visible. */
+#include "snap.inc"

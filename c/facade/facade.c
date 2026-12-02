@@ -34,6 +34,8 @@ _Static_assert(sizeof(struct xkq_machine) <= 0xFFFFFFFFu, "machine size must fit
 
 #define MACHINE_BYTES ((uint32_t)sizeof(struct xkq_machine))
 
+_Static_assert(XKQ_S0_SNAPSHOT_BYTES == XKQ_SNAPSHOT_BYTES, "public snapshot size must equal the core format size");
+
 /* Calls the allocation hook; a misaligned result counts as an allocation failure. */
 static void *hook_alloc(const xkq_allocator *a, uint32_t bytes) {
   void *p = a->alloc(a->ctx, bytes);
@@ -339,6 +341,55 @@ xkq_status xkq_read_wram(const xkq_machine *m, uint32_t offset, uint8_t *buf, ui
   if (m->content == NULL) return XKQ_BAD_STATE;
   if (offset > XKQ_S0_WRAM_BYTES || length > XKQ_S0_WRAM_BYTES - offset) return XKQ_INVALID_ARGUMENT;
   memcpy(buf, &m->core.s0.state.wram[offset], length);
+  return XKQ_OK;
+}
+
+xkq_status xkq_snapshot(const xkq_machine *m, uint8_t *buf, uint32_t capacity, uint32_t *needed) {
+  const char *why = (const char *)0;
+  if (m == NULL || needed == NULL) return XKQ_INVALID_ARGUMENT;
+  if (buf == NULL && capacity > 0u) return XKQ_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) return XKQ_UNSUPPORTED;
+  if (m->content == NULL) return XKQ_BAD_STATE;
+  if (m->core.s0.state.fault != XKQ_FAULT_NONE) return XKQ_UNSUPPORTED;
+  if (buf == NULL || capacity < XKQ_SNAPSHOT_BYTES) {
+    *needed = XKQ_SNAPSHOT_BYTES;
+    return buf == NULL ? XKQ_OK : XKQ_BUFFER_TOO_SMALL;
+  }
+  if (xkq_core_snes_snapshot_write(&m->core.s0, m->advanced, m->last_audio_samples, m->last_master_delta, buf,
+                                   capacity, &why) != XKQ_SNAPSHOT_BYTES) return XKQ_UNSUPPORTED;
+  *needed = XKQ_SNAPSHOT_BYTES;
+  return XKQ_OK;
+}
+
+xkq_status xkq_restore(xkq_machine *m, const uint8_t *bytes, uint32_t size, const char **refusal_id,
+                       xkq_progress *progress_out) {
+  const char *why;
+  uint32_t advanced;
+  uint32_t last_audio_samples;
+  uint64_t last_master_delta;
+  if (m == NULL || bytes == NULL || progress_out == NULL) return XKQ_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) {
+    if (refusal_id != NULL) *refusal_id = "snapshot.profile";
+    return XKQ_UNSUPPORTED;
+  }
+  if (m->content == NULL) return XKQ_BAD_STATE;
+  why = xkq_core_snes_snapshot_restore(&m->core.s0, bytes, size, &advanced, &last_audio_samples, &last_master_delta);
+  if (why != (const char *)0) {
+    if (refusal_id != NULL) *refusal_id = why;
+    return XKQ_UNSUPPORTED;
+  }
+  m->advanced = advanced;
+  m->last_audio_samples = last_audio_samples;
+  m->last_master_delta = last_master_delta;
+  progress_out->ticks = m->core.s0.state.clock;
+  progress_out->frames = m->core.s0.state.snes_frame_id;
+  progress_out->events_applied = m->core.s0.state.snes_input_applied;
+  progress_out->latch_xor = 0u;
+  progress_out->scratch_lo = 0u;
+  progress_out->scratch_hi = 0u;
+  progress_out->audio_samples_total = m->core.s0.state.snes_audio_samples_total;
+  progress_out->time_consumed = last_master_delta;
+  if (refusal_id != NULL) *refusal_id = NULL;
   return XKQ_OK;
 }
 
