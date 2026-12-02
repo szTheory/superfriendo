@@ -74,7 +74,14 @@ static void io_write(xkq_core_spc700 *s, uint32_t reg, uint8_t v) {
       s->ctl = (uint8_t)(v & 0x87u);
       break;
     case 0x2: s->dsp_addr = v; break;
-    case 0x3: if (!(s->dsp_addr & 0x80u)) s->dsp_reg[s->dsp_addr] = v; break;
+    case 0x3:
+      if (!(s->dsp_addr & 0x80u)) {
+        s->dsp_reg[s->dsp_addr] = v;
+        s->dsp_wr_flag = 1;
+        s->dsp_wr_addr = s->dsp_addr;
+        s->dsp_wr_val = v;
+      }
+      break;
     case 0x4: case 0x5: case 0x6: case 0x7: s->out[reg - 4u] = v; break;
     case 0x8: case 0x9: s->ram[0xF0u + reg] = v; break;
     case 0xA: case 0xB: case 0xC: s->timer_target[reg - 0xAu] = v; break;
@@ -254,7 +261,10 @@ void xkq_core_spc700_init(xkq_core_spc700 *s) {
   s->dsp_addr = 0;
   for (i = 0; i < 4u; i++) { s->in[i] = 0; s->out[i] = 0; }
   for (i = 0; i < 3u; i++) { s->timer_target[i] = 0; s->timer_stage[i] = 0; s->timer_out[i] = 0; s->timer_div[i] = 0; }
-  for (i = 0; i < 6u; i++) s->pad0[i] = 0;
+  s->dsp_wr_flag = 0;
+  s->dsp_wr_addr = 0;
+  s->dsp_wr_val = 0;
+  for (i = 0; i < 3u; i++) s->pad0[i] = 0;
   s->cycles = 0;
   for (i = 0; i < 128u; i++) s->dsp_reg[i] = 0;
   for (i = 0; i < 65536u; i++) s->ram[i] = 0;
@@ -270,6 +280,7 @@ void xkq_core_spc700_reset(xkq_core_spc700 *s) {
   s->ctl = 0x80;
   s->test = 0;
   s->dsp_addr = 0;
+  s->dsp_wr_flag = 0;
   for (i = 0; i < 4u; i++) { s->in[i] = 0; s->out[i] = 0; }
   for (i = 0; i < 3u; i++) { s->timer_target[i] = 0; s->timer_stage[i] = 0; s->timer_out[i] = 0; s->timer_div[i] = 0; }
   s->pc = (uint16_t)(rd(s, 0xFFFEu) | ((uint16_t)rd(s, 0xFFFFu) << 8));

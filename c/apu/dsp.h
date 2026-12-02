@@ -2,7 +2,8 @@
  * dsp.h - host-free S-DSP model, a STANDALONE unit (plans 07-04 and 07-05): eight BRR voices, ADSR and GAIN
  * envelopes, noise, pitch modulation, a four-point interpolator, echo with an 8-tap FIR, master volume and mute.
  * It produces one stereo S16 pair per call at the native 32 kHz rate; nothing here changes the rate of the
- * produced stream. Nothing in c/core, the facade or the public header refers to this file; a later plan integrates it.
+ * produced stream. Plan 07-07 includes this file in the unity core (c/core/sys.c) and the machine calls it once per 32
+ * SMP cycles; it is still a standalone unit under c/apu/ with its own tests.
  *
  * Rules: the same as the top of c/apu/spc700.h and c/core/sys.h (no libc, no heap, no clock, no float, no mutable
  * globals, all-zero is a valid state and xkq_core_dsp_init still writes every field, no function pointers, no struct
@@ -48,7 +49,7 @@ typedef struct xkq_core_dsp {
   uint8_t v_mode[8];
   uint8_t v_on[8];
   uint8_t v_kon_delay[8];
-  uint8_t pad0[5];
+  uint8_t pad0[8]; /* explicit: the three bytes of alignment before noise are owned, so init writes every byte (07-07) */
   uint32_t noise;     /* 15-bit LFSR, init 0x4000 (last in the struct so the constant store stays a plain integer store) */
 } xkq_core_dsp;
 
