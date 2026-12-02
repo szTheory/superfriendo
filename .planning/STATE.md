@@ -2,8 +2,8 @@
 gsd_state_version: "1.0"
 current_phase: 05
 current_phase_name: libfuturo Adapter Proof and Milestone Close
-current_plan: 0
-status: ready_to_plan
+current_plan: 3
+status: phase_5_complete_milestone_1_closed_no_release
 stopped_at: Session resumed, proceeding to resume
 last_updated: "2026-12-01T23:30:00.000Z"
 last_activity: 2026-12-01
@@ -28,9 +28,9 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 
 ## Current Position
 
-Phase: 05 (libfuturo Adapter Proof and Milestone Close) — NOT YET PLANNED
-Current Plan: 0
-Status: Phase 4 complete and verified (04-VERIFICATION.md: 5/5 criteria, 11/11 requirements). Hosted run 46794378889 passed with complete evidence; handoff re-sealed to the 5278d4bd54dc package. Ready to plan Phase 5.
+Phase: 05 (libfuturo Adapter Proof and Milestone Close) — executed; verification pending
+Current Plan: 3 of 3
+Status: Phase 5 executed locally (adapter proof, PPU-03, close record; LFU-04 and G6-G11 untouched; Phase 5 lane window not run, pending owner yes). Earlier: Phase 4 complete and verified (04-VERIFICATION.md: 5/5 criteria, 11/11 requirements). Hosted run 46794378889 passed with complete evidence; handoff re-sealed to the 5278d4bd54dc package. Ready to plan Phase 5.
 Last activity: 2026-12-02 - Phase 4 closed; nothing pushed, no window used
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.

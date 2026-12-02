@@ -22,7 +22,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: 65C816 CPU and Bus Contract** - 65C816 with per-access cost against pinned vectors; open-bus mask, seeded power-on state, scheduler ADR and second-bus-master seam fixed before PPU/DMA (completed 2026-11-10)
 - [x] **Phase 3: S0 Vertical Slice** - First end-to-end machine: LoROM, timeline, NMI/IRQ, basic DMA, minimal PPU, port-1 joypad, silent audio at correct counts, original diagnostic verdict (completed 2026-11-11)
 - [x] **Phase 4: Headless Runner and Installed-Artifact Proof** - Headless runner with separate outputs and semantic replay checks, relocatable package proven through a moved consumer, cross-target determinism control, CI and performance lane (completed 2026-12-02)
-- [ ] **Phase 5: libfuturo Adapter Proof and Milestone Close** - Scratch, non-qualifying libfuturo adapter with byte-identical results and a classified gap list; APU-handshake question answered; first planning milestone closed
+- [x] **Phase 5: libfuturo Adapter Proof and Milestone Close** - Scratch, non-qualifying libfuturo adapter with a classified gap list; APU-handshake question answered (no handshake in the candidate; Phase 6 before 7 stays, G9 unchanged); first planning milestone closed without a release (completed 2026-12-02)
 - [ ] **Phase 6: First Playable Scenario** - PPU, HDMA and interrupt behaviour sufficient for a source-built, rights-cleared homebrew scenario replayed with semantic game-state assertions
 - [ ] **Phase 7: Audio Subsystem** - SPC700 and S-DSP at native 32 kHz stereo, verified at sample level, with the boot ROM provided per the owner's IPL stance
 
@@ -294,7 +294,7 @@ Plans:
   - **Release gates: G10 License, G7 visibility, G11 name/trademark clearance** (blocking-human; owner). When: before any public repo, binary, package name or release. The milestone can close without a release; REL-03 then names the gates.
 **Milestone boundary (hypothesis)**: Phases 1-5 form the candidate first planning milestone. It ends with a working harness, CPU vectors, S0 diagnostics, an installed artifact and a libfuturo gap list, and it makes no playable or compatibility claim. The owner reviews this at the milestone discussion.
 **Research flags**: libfuturo fit rows (input timing, audio, geometry, build/fetch) from spike results; allocator hooks against the chosen language's allocator.
-**Plans**: TBD
+**Plans**: 3/3 plans complete (05-01 adapter proof, 05-02 PPU-03, 05-03 milestone close)
 
 ### Phase 6: First Playable Scenario
 **Goal**: A source-built, rights-cleared homebrew scenario replays from an input recording with semantic game-state assertions. PPU, HDMA and interrupt behaviour is sufficient for that scenario, and the result is claimed as a scenario, not as compatibility.

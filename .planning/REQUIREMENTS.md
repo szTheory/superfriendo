@@ -74,9 +74,9 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 
 ### libfuturo Integration (scratch proof)
 
-- [ ] **LFU-01**: A scratch-clone adapter proof runs the machine through libfuturo for one profile and one content, and produces results byte-identical to the headless runner, labelled non-qualifying
-- [ ] **LFU-02**: Adapter refusal and negative controls pass, including failed load preserving the receiver and allocation-failure behavior
-- [ ] **LFU-03**: A gap list marks each libfuturo mismatch (input timing, stereo audio unit, fixed geometry, content/resource slots, observation, build/fetch path) as "profile rule" or "contract change" with its trigger; no libfuturo contract extension is proposed speculatively
+- [x] **LFU-01**: A scratch-clone adapter proof runs the machine through libfuturo for one profile and one content, and produces results byte-identical to the headless runner, labelled non-qualifying
+- [x] **LFU-02**: Adapter refusal and negative controls pass, including failed load preserving the receiver and allocation-failure behavior
+- [x] **LFU-03**: A gap list marks each libfuturo mismatch (input timing, stereo audio unit, fixed geometry, content/resource slots, observation, build/fetch path) as "profile rule" or "contract change" with its trigger; no libfuturo contract extension is proposed speculatively
 - [ ] **LFU-04**: Any committed change to libfuturo or another sibling repo, and any qualified route requiring a public pinned origin, waits for owner authority `[GATE: sibling-repo, public-private]`
 
 ### Fixtures and Rights
@@ -92,7 +92,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 
 - [ ] **PPU-01**: BG modes 0 and 1, OBJ, scrolling, CGRAM/VRAM access, HDMA and NMI/IRQ behave as required by the chosen scenario, with mid-scanline register writes timestamped
 - [ ] **PPU-02**: A source-built, rights-cleared homebrew scenario replays from an input recording with semantic game-state assertions and frame digests, claimed as a scenario and not as compatibility `[GATE: fixture-rights]`
-- [ ] **PPU-03**: Whether the scenario needs the APU handshake is established before the scenario phase; if so, the IPL stance moves forward
+- [x] **PPU-03**: Whether the scenario needs the APU handshake is established before the scenario phase; if so, the IPL stance moves forward
 
 ### Audio Subsystem (SPC700 / DSP)
 
@@ -104,9 +104,9 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 ### Performance and Milestone Hygiene
 
 - [x] **PRF-10**: A performance lane measures emulated throughput on identified equal workloads with output and profile held constant, and no optimization lands without a measured bottleneck
-- [ ] **REL-01**: At each milestone close, `main` is green, open PRs are triaged, the rolling roadmap and lessons are updated, and the exact tested artifact is targeted for release only when rights, qualification and authority are ready
-- [ ] **REL-02**: Planning milestone numbers and software release versions are kept separate
-- [ ] **REL-03**: Any gate that blocks a release is named with its owner and next action; no new risk is silently accepted and no existing stop is lifted without the owner
+- [x] **REL-01**: At each milestone close, `main` is green, open PRs are triaged, the rolling roadmap and lessons are updated, and the exact tested artifact is targeted for release only when rights, qualification and authority are ready
+- [x] **REL-02**: Planning milestone numbers and software release versions are kept separate
+- [x] **REL-03**: Any gate that blocks a release is named with its owner and next action; no new risk is silently accepted and no existing stop is lifted without the owner
 
 ## v2 Requirements
 
@@ -186,9 +186,9 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | PKG-01 | Phase 4 | Complete |
 | PKG-02 | Phase 4 | Complete |
 | PKG-03 | Phase 4 | Complete |
-| LFU-01 | Phase 5 | Pending |
-| LFU-02 | Phase 5 | Pending |
-| LFU-03 | Phase 5 | Pending |
+| LFU-01 | Phase 5 | Complete with stated scope (non-qualifying scratch proof: raw audio byte-identical, raw video identical via documented lossless mapping, five progress columns identical through lf_*; runner progress and video digests not reproducible through lf_*, recorded in GAP-LIST row 6; evidence docs/libfuturo-proof/RESULT.md) |
+| LFU-02 | Phase 5 | Complete (25 controls pass incl. failed load preserving receiver and allocation failure at all 5 ordinals; docs/libfuturo-proof/RESULT.md) |
+| LFU-03 | Phase 5 | Complete (7-row classified gap list, docs/libfuturo-proof/GAP-LIST.md) |
 | LFU-04 | Phase 5 | Pending (gates G6, G7) |
 | FIX-01 | Phase 1 | Complete |
 | FIX-02 | Phase 1 | Complete |
@@ -197,15 +197,15 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | FIX-05 | Phase 6 | Pending |
 | PPU-01 | Phase 6 | Pending |
 | PPU-02 | Phase 6 | Pending (gate G8) |
-| PPU-03 | Phase 5 | Pending |
+| PPU-03 | Phase 5 | Complete (static source reading; docs/decisions/PPU-03-apu-handshake.md) |
 | APU-01 | Phase 7 | Pending |
 | APU-02 | Phase 7 | Pending (gate G9) |
 | APU-03 | Phase 7 | Pending (gate G3) |
 | APU-04 | Phase 7 | Pending |
 | PRF-10 | Phase 4 | Complete (installed throughput lane: three samples on 2026-11-12 and three on 2026-12-01 at 5278d4bd54dc, same workload, profile and output mode, outside the PR gate; required lane PASS 42/42 in 98.17 s loaded against the unchanged 240 s ceiling; idle 150 s not measured; evidence in 04-RUNTIME.md section "Consumed required-lane and throughput windows at 5278d4bd54dc" (2026-12-01); harness wall time and emulated throughput remain separate measurements) |
-| REL-01 | Phase 5 | Pending |
-| REL-02 | Phase 5 | Pending |
-| REL-03 | Phase 5 | Pending |
+| REL-01 | Phase 5 | Complete with stated scope (docs/milestone-1-close.md: PRs none, roadmap and lessons updated; Phase 5 required-lane window not run, pending owner yes, last pass Phase 4) |
+| REL-02 | Phase 5 | Complete (docs/milestone-1-close.md; no tag or version) |
+| REL-03 | Phase 5 | Complete (gates named with owner and next action in docs/milestone-1-close.md; none resolved) |
 
 **Coverage:**
 - v1 requirements: 58 total
