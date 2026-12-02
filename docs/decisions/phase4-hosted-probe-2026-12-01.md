@@ -96,6 +96,21 @@ failing command is not named: `brew --cache --force-bottle` with a path argument
 is the most likely, `brew install --force-bottle --formula` with a path is
 possible; both are unconfirmed.
 
+## Addendum 2026-12-01: lane probe 3 (PREPARED, NOT APPROVED)
+
+Probes used so far: 2 of at most 4 (run 46769712830 failed, run 46769920283
+passed). The evidence run 46772683523 is not a probe; it failed at the installed-size
+check of the LLVM step, one step past where the install-only probes stopped.
+
+Probe 3 is a lane probe on branch `probe` (tree = the replacement candidate plus
+`.github/workflows/probe.yml`). It runs the same install steps and then the lane
+once with a 10-minute step cap, with diagnostics. It needs NEW owner approval
+because the original grant said install-steps-only. The earlier statement that the
+probe branch carries exactly one added file relative to `main` still holds
+(relative to the candidate). A probe push is a fast-forward of remote `probe`
+(`4e83ec7`) and never pushes `main`. The spend ceiling is about $1.55 and the same
+candidate is never rerun. Nothing in this addendum has been executed.
+
 ## Gates left open
 
 G6-G11 are untouched. FND-05 and FND-06 stay Pending.
