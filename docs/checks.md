@@ -1064,3 +1064,12 @@ gap-closure plan is raised. DEV2-M6 measured sweep record (mirrored from `docs/d
 start; the 77-mutant sweep 90 s at load 6.51 at start (commit 254dd36), about 14 s (18 percent) more for 12 more rows, indicative only; a 69.7 s mean for both
 scripts in the plan 10-03 A/B pairs; and this plan's standalone sweep, 61.65 s at load 15.53 at start, and 79 s inside the lane. Wall time is load dependent, so
 the lane-budget row stays the time control.
+
+## Phase 10 verifier response: limits that stay
+
+Findings of `.planning/phases/10-evidence-hardening/10-INDEPENDENT-VERIFICATION.md` that are declared rather than fixed (full table: `.planning/phases/10-evidence-hardening/10-VERIFIER-RESPONSE.md`).
+
+- `prism-replay.sh` has no control for its held-equals-asserted count guard or its second-m7-run digest comparison (I1): both are defence in depth and a control would need a replay that exits 0 with missing `ASSERT-OK` lines, or a non-repeatable replay; neither can be produced without changing the replay binary. The guards are read-checked only.
+- The `fuzz-parsers.sh` allowlist-drift preflight compares ids with the prefixes `snes.`, `content.` and `recording.` only (I2): an id with a new prefix is not seen. Digits in an id are now covered.
+- `checks/lane-budget.tsv` rows hold ceilings only (I3); the measured required-lane times are recorded in this file and in the comment above the rows, not in a column. Phase 8 criterion 3 is read that way.
+- `claims-report.sh` enumerates claim files with one function in both the generator and the coverage pass (I7): a claim file in a subdirectory of `claims/` other than `owner-local/` or with a suffix other than `.claim`, is invisible to both; `reviewed=` and `evidence=` are covered only by the drift pass. Nothing else enumerates claim files, so a stray one is a review item, not a failure; the report validates nothing about statements.
