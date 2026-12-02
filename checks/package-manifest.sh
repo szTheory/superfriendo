@@ -30,7 +30,7 @@ expected_payload() {
     4) echo "$PACKAGE_CONFIG_FRAGMENT" ;;
     5) echo lib/cmake/xkq/xkqConfig.cmake ;;
     6) echo lib/libxkq.a ;;
-    7) echo share/xkq/docs/decisions/G4-first-profile.md ;;
+    7) echo share/xkq/docs/decisions/G4-profile-revision-apu-labels.md ;;
     8) echo share/xkq/profiles/s0-ntsc-lorom.profile ;;
     9) echo share/xkq/source-identity.tsv ;;
     *) return 1 ;;

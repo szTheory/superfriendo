@@ -150,7 +150,7 @@ configure_file(${CMAKE_SOURCE_DIR}/fixtures/sha256.vectors ${CMAKE_BINARY_DIR}/s
 install(TARGETS xkq-run RUNTIME DESTINATION bin)
 install(FILES ${CMAKE_BINARY_DIR}/sha256.vectors DESTINATION bin)
 install(FILES profiles/s0-ntsc-lorom.profile DESTINATION share/xkq/profiles)
-install(FILES docs/decisions/G4-first-profile.md DESTINATION share/xkq/docs/decisions)
+install(FILES docs/decisions/G4-profile-revision-apu-labels.md DESTINATION share/xkq/docs/decisions)
 # The export file is the package config, so no hand-written config file is needed.
 install(EXPORT xkqTargets NAMESPACE xkq:: FILE xkqConfig.cmake DESTINATION lib/cmake/xkq)
 install(FILES include/xkq/xkq.h DESTINATION include/xkq)

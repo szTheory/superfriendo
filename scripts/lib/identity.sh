@@ -70,7 +70,7 @@ identity_package_validate() {
   config_path=$(printf '%s\n' "$actual" | awk '/^lib\/cmake\/xkq\/xkqConfig-[A-Za-z0-9_-]+[.]cmake$/ { print; exit }')
   expected=$(printf '%s\n' 'bin/sha256.vectors' 'bin/xkq-run' 'include/xkq/xkq.h' \
     'lib/cmake/xkq/xkqConfig.cmake' "$config_path" 'lib/libxkq.a' \
-    'share/xkq/docs/decisions/G4-first-profile.md' 'share/xkq/profiles/s0-ntsc-lorom.profile' \
+    'share/xkq/docs/decisions/G4-profile-revision-apu-labels.md' 'share/xkq/profiles/s0-ntsc-lorom.profile' \
     'share/xkq/source-identity.tsv' | LC_ALL=C sort)
   [ "$expected" = "$actual" ] || return 1
   names=$(tail -n +2 "$package_manifest" | cut -f2-) || return 1
@@ -112,7 +112,7 @@ identity_package_validate() {
   [ "$(identity_package_value "$run_manifest" library_sha256)" = "$(identity_package_payload_hash "$package_manifest" lib/libxkq.a)" ] || return 1
   [ "$(identity_package_value "$run_manifest" header_sha256)" = "$(identity_package_payload_hash "$package_manifest" include/xkq/xkq.h)" ] || return 1
   [ "$(identity_package_value "$run_manifest" profile_record_sha256)" = "$(identity_hash "$prefix/share/xkq/profiles/s0-ntsc-lorom.profile")" ] || return 1
-  [ "$(identity_package_value "$run_manifest" g4_record_sha256)" = "$(identity_hash "$prefix/share/xkq/docs/decisions/G4-first-profile.md")" ] || return 1
+  [ "$(identity_package_value "$run_manifest" g4_record_sha256)" = "$(identity_hash "$prefix/share/xkq/docs/decisions/G4-profile-revision-apu-labels.md")" ] || return 1
   for key in source_commit source_tree_sha256 worktree build_id compiler target cmake_version flags_sha256 fixture_id fixture_ledger_sha256 fixture_content_sha256; do
     case "$key" in
       worktree) value=source_worktree ;;

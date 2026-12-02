@@ -20,3 +20,7 @@ approved or established by this decision.
 
 The owner's request for the next command after clearing context is a handoff.
 Resume checkpoint bookkeeping and approved local work without asking again.
+
+Superseded (2026-12-02) for the machine audio scope and the profile binding by `docs/decisions/phase7-audio-scope.md`; the profile
+revision is recorded in `docs/decisions/G4-profile-revision-apu-labels.md`. This record is historical and is no longer checked
+against the live profile.

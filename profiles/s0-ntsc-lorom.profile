@@ -2,7 +2,7 @@
 id=s0-ntsc-lorom
 status=confirmed
 profile_scoped_claims=none
-owner_confirmed=G4:2026-11-11
+owner_confirmed=G4:2026-12-02
 hardware_revision=model-not-qualified
 region=NTSC
 region_timing=1364-master-clocks-per-line;262-lines;357368-nominal-master-clocks-per-field;noninterlace;model-only
@@ -26,8 +26,8 @@ peripherals=standard-controller-port1
 video_width=256
 video_height=224
 video_interlace=none
-ipl_source=not-executed;later-gate
-apu_shortcut=labelled-silence;port-shortcut;no-audio-claim
+ipl_source=clean-room-original;g9-option-a;ipl-fidelity-not-hardware;no-nintendo-bytes
+apu_shortcut=none;spc700-dsp-model-native-32khz;no-hardware-audio-claim
 power_on_ram=seeded-poweron-v1-wram
 power_on_phase=poweron-v1-tag3-phase0-mod-357368;line=phase0/1364;h=phase0%1364
 beam_phase_mapping=seeded-tag3-phase0;separate-from-audio-epoch
@@ -71,4 +71,4 @@ phase_evidence_status=tested
 phase_evidence_ref=docs/decisions/phase3-timing.md#phase-and-memory-tags;03-EVIDENCE.md#current-run-identity-and-execution
 profile_evidence_status=tested-model-only;G4-confirmed
 source_basis=docs/decisions/phase3-timing.md
-owner_record=docs/decisions/G4-first-profile.md
+owner_record=docs/decisions/G4-profile-revision-apu-labels.md
