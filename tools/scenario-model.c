@@ -14,7 +14,8 @@
  *   MODE  end | events | expect | wram | trace
  *     end     the recording's `end=` value
  *     events  the event lines `at=N port=0 state=HHHH`
- *     expect  assertions in the consumer/expect.h grammar (guest.report fields, progress.events_applied)
+ *     expect  assertions in the consumer/expect.h grammar (guest.report fields, progress.events_applied and
+ *             the guest.wram.ADDR.WIDTH state block)
  *     wram    semantic WRAM assertions `wram ID ADDR WIDTH == VALUE` (need an expectation engine that can
  *             read WRAM at an address; see HANDOFF-scenario.md)
  *     trace   one line per frame for hand checking
@@ -245,6 +246,20 @@ int main(int argc, char **argv) {
     printf("assert nmi-count guest.report.nmi_count == %u\n", g.frame);
     printf("assert input-events progress.events_applied == %d\n", events_applied());
     printf("assert requested-progress progress.ticks >= %ld\n", run_end);
+    printf("# Semantic guest assertions (guest.wram.ADDR.WIDTH, WRAM offset in hex, 2-byte little-endian words):\n");
+    printf("assert wram-magic guest.wram.%04lx.2 == %u\n", con("ST_MAGIC"), (unsigned)con("STATE_MAGIC"));
+    printf("assert wram-frame guest.wram.%04lx.2 == %u\n", con("ST_FRAME"), g.frame);
+    printf("assert wram-px guest.wram.%04lx.2 == %u\n", con("ST_PX"), g.px);
+    printf("assert wram-yfix guest.wram.%04lx.2 == %u\n", con("ST_YFIX"), g.yfix);
+    printf("assert wram-vy guest.wram.%04lx.2 == %u\n", con("ST_VY"), g.vy);
+    printf("assert wram-score guest.wram.%04lx.2 == %u\n", con("ST_SCORE"), g.score);
+    printf("assert wram-pad guest.wram.%04lx.2 == %u\n", con("ST_PAD"), g.pad);
+    printf("assert wram-onground guest.wram.%04lx.2 == %u\n", con("ST_ONGROUND"), g.onground);
+    printf("assert wram-coins guest.wram.%04lx.2 == %u\n", con("ST_COINS"), g.coins);
+    printf("assert wram-face guest.wram.%04lx.2 == %u\n", con("ST_FACE"), g.face);
+    printf("assert wram-scx guest.wram.%04lx.2 == %u\n", con("ST_SCX"), g.scx);
+    printf("assert wram-column guest.wram.%04lx.2 == %u\n", con("ST_COLUMN"), g.column);
+    printf("assert wram-speed guest.wram.%04lx.2 == %u\n", con("ST_SPEED"), g.speed);
     return 0;
   }
   if (!strcmp(mode, "wram")) {

@@ -75,3 +75,4 @@ ci-workflow	4	-	lane not audited for parallel use; exclusive
 cc65-pin	4	-	lane not audited for parallel use; exclusive; offline read-only scan of the pin record, licence basis and decision file
 scenario-expected	4	-	lane not audited for parallel use; exclusive; compiles the model into a temp dir, read-only on the repo
 scenario-build	4	-	lane not audited for parallel use; exclusive; writes build/check/work/scenario only and builds cc65-pinned outputs
+scenario-replay	4	-	lane not audited for parallel use; exclusive; writes build/check/work/scenario-replay and rebuilds the consumer-build tree via build-relocate

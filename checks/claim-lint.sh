@@ -198,7 +198,7 @@ fi
 
 # scope run
 : > "$T/files"
-for f in claims/*.claim; do [ -f "$f" ] && echo "$f" >> "$T/files"; done
+for f in claims/*.claim claims/owner-local/*.claim; do [ -f "$f" ] && echo "$f" >> "$T/files"; done
 [ -f README.md ] && echo README.md >> "$T/files"
 if [ -d docs ]; then find docs -type f | sort >> "$T/files"; fi
 printf '%s\n' "$EXTRA" | grep . >> "$T/files"

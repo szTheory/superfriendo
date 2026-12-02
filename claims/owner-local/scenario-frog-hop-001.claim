@@ -1,0 +1,12 @@
+id=scenario-frog-hop-001
+status=current
+profile=s0-ntsc-lorom
+rung=L4
+statement=original-asset scenario Frog Hop (not Castle Platformer): the pinned ROM replays 2 and 210 NMIs on the s0-ntsc-lorom model and matches model-derived WRAM values and 23 hand-derived pixels
+evidence=scenario-replay
+not_tested=any console hardware or hardware revision behaviour, timing accuracy, or hardware qualification: the picture and timing are the model rules of c/core/sys.c, not a hardware comparison
+not_tested=Castle Platformer or any commercial or third-party content, game compatibility, or any other cartridge, recording or input script
+not_tested=mid-scanline effects, windows, colour math, mosaic, hires, interlace, mode 7, HDMA and IRQ use by the scenario (it uses none), and SPC700 or audio output (the scenario uses no APU port; audio is the silent count model)
+not_tested=other regions, mappings, SRAM, enhancement chips, peripherals, hosts, toolchains, packages or release qualification
+not_tested=a rebuild with any ca65 or ld65 other than the pinned cc65 V2.19 prefix, and any run outside the owner-local lane (this claim is citable only after an owner-local lane run passes scenario-replay in the same run)
+reviewed=2026-12-02

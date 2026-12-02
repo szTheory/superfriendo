@@ -297,6 +297,9 @@ real_fail=0
 sweep_fail=0
 if [ "$real_fail" = 0 ]; then
   base=$CLAIMS_DIR/l0-harness-001.claim
+  # claims/owner-local/ holds claims whose evidence runs only in the owner-local lane; the sweep still
+  # derives its bad claims from the committed L0 harness claim.
+  [ -f "$base" ] || base=claims/l0-harness-001.claim
   [ -f "$base" ] || { echo "ENV: $CLAIMS_DIR/l0-harness-001.claim is missing" >&2; exit 2; }
   S="$T/sweep"
   mkdir -p "$S" || exit 2

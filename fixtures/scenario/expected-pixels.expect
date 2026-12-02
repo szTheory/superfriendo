@@ -1,0 +1,59 @@
+# Hand-derived pixel assertions for the "Frog Hop" full recording (full.xkqr). Derived by hand from
+# fixtures/scenario/assets.spec (palettes, tile and sprite art, level map) and the game rules in
+# consts.inc / frog-hop.s, never from an emulator run. Appended to expected-full.expect by
+# checks/scenario-replay.sh (one --expect file per run). Frame digests stay repeatability only; these
+# are the semantic pixel assertions beside them.
+#
+# Colour: SNES 15-bit BGR = R + 32*G + 1024*B for the palette entries written by the game (full
+# brightness, INIDISP $0F, so no scaling). From assets.spec:
+#   sky   bg0 (12,22,31) = 12+704+31744  = 32460 = 0x7ECC (also the backdrop / blank tile 0)
+#   grass bg1 (8,24,6)   = 8+768+6144    = 6920  = 0x1B08
+#   dirt  bg3 (20,13,6)  = 20+416+6144   = 6580  = 0x19B4
+#   coin edge bg9 (26,26,28) = 26+832+28672 = 29530 = 0x735A, coin shine bg10 (12,12,14) = 12+384+14336 = 14732 = 0x398C
+#   white bg5/obj4 (31,31,31) = 0x7FFF; pupil obj5 (1,1,1) = 1+32+1024 = 1057 = 0x0421
+#   frog green obj1 (6,24,8) = 6+768+8192 = 8966 = 0x2306; frog belly obj3 (28,28,10) = 28+896+10240 = 11164 = 0x2B9C
+# Geometry (the model, see consumer-visible rules): frame N is the Nth frame published; frame N shows the
+# machine state after NMI N-1 (NMI m writes scroll and OAM in vblank m, the picture follows). BG row y is
+# tilemap row y/8 at vertical scroll 0; ground rows start at y=192 (map row 24, tile 1: row 0 all grass,
+# row 3 all dirt). A sprite whose OAM Y byte is Y covers screen rows Y+1..; the game writes
+# OAM Y = yfix_hi - 1, so the frog's top row is yfix_hi (176 standing). The frog art is left-right
+# symmetric (right half is the mirror of the left, assets.spec), so a horizontal flip changes nothing.
+# Sprite pixel (col c, row r): frame A rows from `sprite16 0`, frame B (airborne, tile 2) from `sprite16 2`.
+#
+# Frame 5 (after NMI 4: px 26, scx 0, standing, frame A). Frog covers x 26..41, y 176..191.
+#   A row 3 ".244442." col 3 = '4' white -> (29,179); A row 4 ".245542." col 3 = '5' pupil -> (29,180);
+#   A row 8 "21111111" col 4 = '1' green -> (30,184); A row 9 "21133333" col 4 = '3' belly -> (30,185).
+#   Sky (5,5): tile 0. Ground (200,192) tile 1 row 0 all '1' grass; (200,195) tile 1 row 3 all '3' dirt.
+#   Coin column 6 (silver tile 3) at x 48..55, y 176..183, uncollected (collected at NMI 11): tile 3 row 0
+#   "..9999.." col 3 = '9' -> (51,176) 0x735A; row 1 ".99aa99." col 3 = 'a' -> (51,177) 0x398C.
+assert f5-sky video.f5.px(5,5) == 0x7ecc
+assert f5-grass video.f5.px(200,192) == 0x1b08
+assert f5-dirt video.f5.px(200,195) == 0x19b4
+assert f5-frog-white video.f5.px(29,179) == 0x7fff
+assert f5-frog-pupil video.f5.px(29,180) == 0x0421
+assert f5-frog-green video.f5.px(30,184) == 0x2306
+assert f5-frog-belly video.f5.px(30,185) == 0x2b9c
+assert f5-coin-edge video.f5.px(51,176) == 0x735a
+assert f5-coin-shine video.f5.px(51,177) == 0x398c
+# Frame 20 (after NMI 19: px 56, scx 0): the column 6 coin was collected at NMI 11 (score 5, coins 1), so
+# its cells show the blank tile 0: sky at (51,177). The frog is at x 56..71, clear of x 51.
+assert f20-coin-gone video.f20.px(51,177) == 0x7ecc
+# Frame 62 (after NMI 61: px 182, scx 62, airborne, yfix_hi 171, frame B tile 2). Frog x = 182-62 = 120..135,
+# top row 171. B row 3 ".245542." col 3 = '5' pupil -> (123,174); B row 4 ".244442." col 3 = '4' white -> (123,175);
+# B row 6 "21111111" col 4 = '1' green -> (124,177); B row 7 "21133333" col 4 = '3' belly -> (124,178).
+# Below the frog the sky shows: (123,191) is map row 23, blank. Ground (123,192) is still grass.
+assert f62-frog-pupil video.f62.px(123,174) == 0x0421
+assert f62-frog-white video.f62.px(123,175) == 0x7fff
+assert f62-frog-green video.f62.px(124,177) == 0x2306
+assert f62-frog-belly video.f62.px(124,178) == 0x2b9c
+assert f62-under-frog video.f62.px(123,191) == 0x7ecc
+assert f62-grass video.f62.px(123,192) == 0x1b08
+# Frame 210 (after NMI 209, the last published frame: px 218, scx 98, standing, facing left, frame A).
+# Frog x = 218-98 = 120..135, y 176..191; A rows as for frame 5, columns offset by 120.
+assert f210-frog-white video.f210.px(123,179) == 0x7fff
+assert f210-frog-pupil video.f210.px(123,180) == 0x0421
+assert f210-frog-green video.f210.px(124,184) == 0x2306
+assert f210-frog-belly video.f210.px(124,185) == 0x2b9c
+assert f210-sky video.f210.px(5,5) == 0x7ecc
+assert f210-grass video.f210.px(200,192) == 0x1b08
+assert f210-dirt video.f210.px(200,195) == 0x19b4
