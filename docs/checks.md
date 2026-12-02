@@ -868,6 +868,7 @@ Reported against the 150 s idle and 240 s loaded targets; not enforced, and not 
 | owner-local | 9f21186 | PASS 2/2 | 44.90 | not recorded | scenario-replay 45, scenario-build 8 |
 | scheduled (first) | 9f21186 | FAIL 10/11, ssts-spc700-upstream-pin E_ENV (vectors not fetched) | 395.27 | not recorded | seed-sweep-wide 381, cpu-vectors-full 79 |
 | scheduled (rerun after fetching the pinned vectors) | 9f21186 | reported PASS by the main session; log not retained | - | - | - |
+| scheduled (full lane, retained) | d03540f | PASS 12/12, 8 controls (run 20261202T051114Z-7229) | 410.72 (user 248.07, sys 416.05) | 8.58 at start, 9.95 at end | seed-sweep-wide 396, spc700-vectors-full 137 (41 s alone, unloaded; control 81 s), cpu-vectors-full 83. Log retained at `build/evidence/scheduled-lane/d03540f-pass.log` (git-ignored; a copy of `build/p8-sched.log`) |
 
 Plan 02-08's standalone `core-mutants` check repeated the 14-mutant sweep later run by the required lane (21.74s standalone,
 24s in-lane). Plan 02-09 repeated the same 14-mutant sweep: 26.82s standalone and 28s in-lane. Both runs are required by the

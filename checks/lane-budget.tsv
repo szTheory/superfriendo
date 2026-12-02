@@ -28,3 +28,8 @@ plan	idle_s	loaded_s
 04-08	150	240
 04-09	150	240
 04-10	150	240
+# Phase 6-7 rows (plan 08-01, HRD-01). Measured required-lane real seconds, local, recorded in docs/checks.md: Phase 6 close 79.28 (9f21186, load not recorded);
+# Phase 7 close 58.71 (7495725, load 7.36 at start). Both are under the 150 s idle target, so the ceilings are the phase budget.
+06-06	150	240
+07-07	150	240
+08-01	150	240
