@@ -16,6 +16,9 @@
 #   every cited check has a PASS record in this run's results           claim.evidence-not-passed
 #   rung equals the highest cited rung, one cited check sits there      claim.rung-mismatch
 #   a claim citing both an L2 and an L3 check (unordered)               claim.rung-unordered
+#   a claim citing an L3 check needs at least one expected_note=PATH line naming a non-empty file
+#   under docs/ (the authored expected-result note, FIX-05); a missing, empty or out-of-tree note
+#                                                                       claim.l3-no-expected-note
 #   profile diagnostic-only only at L0; component-only profile at L0/L1; else owner_confirmed=G4:YYYY-MM-DD
 #                                                                       claim.profile-unconfirmed
 #   structure problems (unknown key, repeated scalar key, bad rung/status/date, statement over 200 bytes
@@ -91,9 +94,16 @@ function profile_component_only(p,    path, line, ok, rc) {
   return ok
 }
 function reset() {
-  split("", seen); split("", ev); split("", nt)
-  nev = 0; nnt = 0; nfind = 0
+  split("", seen); split("", ev); split("", nt); split("", en)
+  nev = 0; nnt = 0; nen = 0; nfind = 0
   val_id = ""; val_status = ""; val_profile = ""; val_rung = ""; val_stmt = ""; val_rev = ""
+}
+function note_ok(p,    line, rc, ok) {
+  if (p !~ /^docs\/[A-Za-z0-9._\/-]+$/ || p ~ /\.\./) return 0
+  ok = 0
+  while ((rc = (getline line < p)) > 0) { if (line ~ /[^ \t]/) ok = 1 }
+  if (rc >= 0) close(p)
+  return ok
 }
 function finish(    k, i, e, known, maxr, has2, has3, rungok, mism, nvalid, r) {
   if (cur == "") return
@@ -132,6 +142,11 @@ function finish(    k, i, e, known, maxr, has2, has3, rungok, mism, nvalid, r) {
     if (r > maxr) maxr = r
     if (r == 2) has2 = 1
     if (r == 3) has3 = 1
+  }
+  if (has3 && !has2) {
+    nok = 0
+    for (i = 1; i <= nen; i++) if (note_ok(en[i])) nok++
+    if (nok == 0) emit("claim.l3-no-expected-note", "an L3 citation needs an expected_note=docs/PATH file that exists and is not empty")
   }
   mism = 0
   if (rungok && known > 0) {
@@ -180,6 +195,7 @@ FNR == 1 {
   k = substr($0, 1, idx - 1); v = substr($0, idx + 1)
   if (k == "evidence") { if (v != "") ev[++nev] = v; next }
   if (k == "not_tested") { if (v != "") nt[++nnt] = v; next }
+  if (k == "expected_note") { en[++nen] = v; next }
   if (k == "id" || k == "status" || k == "profile" || k == "rung" || k == "statement" || k == "reviewed") {
     if (k in seen) { emit("claim.malformed", "repeated key " k); next }
     seen[k] = 1
@@ -334,6 +350,16 @@ CLAIM
   sweep_case earlier-sorting-claim claim.missing-key '/^rung=/ { next } { print }'
   printf 'id=component-sweep\nstatus=component-only\nowner_confirmed=no\n' > "$S/profiles/component-sweep.profile"
   sweep_case component-l2-rejected claim.profile-unconfirmed '/^profile=/ { print "profile=component-sweep"; next } /^rung=/ { print "rung=L2"; next } /^evidence=/ { if (!d) { print "evidence=syn-l2"; d = 1 } next } { print }'
+  printf 'id=l3-sweep\nstatus=confirmed\nowner_confirmed=G4:2026-11-11\n' > "$S/profiles/l3-sweep.profile"
+  L3MUT='/^profile=/ { print "profile=l3-sweep"; next } /^rung=/ { print "rung=L3"; next } /^evidence=/ { if (!d) { print "evidence=syn-l3"; d = 1 } next }'
+  sweep_case l3-without-note claim.l3-no-expected-note "$L3MUT { print }"
+  sweep_case l3-note-missing-file claim.l3-no-expected-note "$L3MUT /^reviewed=/ { print \"expected_note=docs/absent-note-for-sweep.md\" } { print }"
+  sweep_case l3-note-outside-docs claim.l3-no-expected-note "$L3MUT /^reviewed=/ { print \"expected_note=checks/claim-check.sh\" } { print }"
+  # positive control: an L3 claim with an existing non-empty note under docs/ is accepted
+  d="$S/case-l3-with-note"; mkdir -p "$d/claims" || exit 2
+  awk "$L3MUT /^reviewed=/ { print \"expected_note=docs/decisions/phase6-7-owner-batch-2026-12-02.md\" } { print }" "$base" > "$d/claims/l0-harness-001.claim"
+  run_check "$d/claims" "$S/inventory.tsv" "$S/results.tsv" "$S/profiles" "$d/out"
+  if [ -z "$(token_set "$d/out.f")" ]; then echo "SWEEP l3-with-note accepted-as-expected"; else echo "SWEEP l3-with-note rejected $(token_set "$d/out.f") expected=none"; sweep_fail=1; fi
   sweep_case component-profile-missing claim.profile-unconfirmed '/^profile=/ { print "profile=missing-component"; next } { print }'
 fi
 
