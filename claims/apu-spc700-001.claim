@@ -1,0 +1,16 @@
+id=apu-spc700-001
+status=current
+profile=apu-spc700-flat
+rung=L1
+statement=the standalone SPC700 instruction core matches a pinned 2048-test sample (first 8 tests per opcode, all 256 opcodes) of the SingleStepTests spc700 vectors on flat 64 KB RAM: final registers and memory
+evidence=spc700-vectors
+evidence=apu-purity
+not_tested=IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
+not_tested=independence: the vectors are JSMoo-based single-model vectors on flat 64 KB RAM, not hardware captures; a match is agreement with that model only
+not_tested=timing: the vectors' per-cycle bus activity is not compared; instruction cycle counts are informational and differ from the vectors for SLEEP and STOP
+not_tested=I/O ports $F4-$F7, timers, the DSP register interface and the IPL ROM overlay: absent from the vectors and not part of this claim
+not_tested=SLEEP and STOP halt semantics: the vectors carry none, the core only advances PC by one
+not_tested=cases outside the sample: the full 256,000-test set runs only in the scheduled lane (pin check) and is not cited
+not_tested=audio output of any kind: no S-DSP is part of this claim
+not_tested=any hardware behaviour; no hardware profile is confirmed
+reviewed=2026-12-02
