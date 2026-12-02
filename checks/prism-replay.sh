@@ -20,6 +20,9 @@
 # prism.verdict-guard (an S0 expectation with no semantic assertion), prism.content (a changed ROM byte),
 # prism.stamp-stale (a changed consumer source byte forces consumer_ensure to report a rebuild). The control
 # ends with prism.replay-control-detected (exit 1). Bash 3.2 compatible.
+# Not controlled, by choice (independent verification I1): the held-equals-asserted count guard and the second-m7-run digest
+# comparison are defence in depth; a control would need a replay that exits 0 with fewer ASSERT-OK lines than assertions, or a
+# non-repeatable replay, and neither can be produced without changing the replay binary.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -70,12 +73,19 @@ replay() {
 count_asserts() { grep -c '^assert ' "$1"; }
 
 run_full() {  # RUN : replay RUN with its concatenated expectation, all asserts must hold
-  local r=$1 n ok
+  local r=$1 n ok tok name
   replay "$ROM" "$W/a/$r.xkqr" "$W/$r-all.expect"
   n=$(count_asserts "$W/$r-all.expect"); ok=$(printf '%s\n' "$OUT" | grep -c '^ASSERT-OK ')
   if [ "$RC" != 0 ] || [ "$ok" != "$n" ] || printf '%s\n' "$OUT" | grep -q '^ASSERT-FAIL'; then
     printf '%s\n' "$OUT" | grep -E '^(ASSERT-FAIL|assert-detail|FAIL-REASON|REFUSED)'
-    echo "FAIL-REASON: prism.wram-wrong $r recording: $ok of $n assertions held (exit $RC)"; return 1
+    # a failing assertion that is a pixel (named in expected-RUN-pixels.expect) is a pixel mismatch, the token the control uses
+    tok=prism.wram-wrong
+    if [ -f "$PD/expected-$r-pixels.expect" ]; then
+      for name in $(printf '%s\n' "$OUT" | awk '$1 == "ASSERT-FAIL" { print $2 }'); do
+        grep -q "^assert $name " "$PD/expected-$r-pixels.expect" && tok=prism.pixel-wrong
+      done
+    fi
+    echo "FAIL-REASON: $tok $r recording: $ok of $n assertions held (exit $RC)"; return 1
   fi
   echo "PRISM-REPLAY $r $ok/$n assertions held"
   return 0
