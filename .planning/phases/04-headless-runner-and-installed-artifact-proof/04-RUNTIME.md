@@ -402,3 +402,16 @@ own Finder setting) before any window.
   verdict. `hosted_consumed=yes`; the run was not rerun.
 - Details: [`04-CI-REVIEW.md`](04-CI-REVIEW.md) and
   `docs/decisions/phase4-runtime-windows.md`.
+
+## Hosted run result 2 at 0866d9e253dc (2026-12-01)
+
+- Run 46772683523 (attempt 1, `workflow_dispatch`, window 2) concluded failure.
+- The step `Install the pinned LLVM 21 bottle` failed after about 24 s with
+  `ENV: pinned LLVM installation exceeds 4 GiB`, after the install itself had
+  succeeded: the size was measured with a symlink-following `du` (5,221,488 KB)
+  against real usage of 1,598,436 KB. The Wasmtime step, toolchain validation and
+  the lane were skipped.
+- No hosted lane wall time was measured; the 150/240-second targets have no hosted
+  verdict. `hosted_consumed=yes`; the run was not rerun.
+- Details: [`04-CI-REVIEW.md`](04-CI-REVIEW.md) and
+  `docs/decisions/phase4-runtime-windows.md`.

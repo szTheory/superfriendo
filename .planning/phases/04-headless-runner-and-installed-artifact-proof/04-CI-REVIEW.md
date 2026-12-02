@@ -1,6 +1,6 @@
 # Phase 4 hosted CI review
 
-**Status:** three hosted runs exist: run 46765782584 (conclusion failure at the LLVM install step; the required lane never started) and two probe runs on a separate `probe` branch (probe 1, run 46769712830, failed; probe 2, run 46769920283, passed every install step). An earlier dispatch was rejected before any run was created. The evidence candidate with the local-tap install fix is prepared locally and unexecuted: it has not been pushed, Actions is disabled and no dispatch has occurred. FND-05 and FND-06 remain open.
+**Status:** four hosted runs exist. Run 46765782584 (window 1) failed at the LLVM install step. Run 46772683523 (window 2, candidate `0866d9e253dc`) failed at the installed-size check of the LLVM step after a successful install; the required lane never ran in either. Two probe runs on a separate `probe` branch: probe 1 (run 46769712830) failed, probe 2 (run 46769920283) passed every install step. An earlier dispatch was rejected before any run was created. Window 2 is consumed. A replacement candidate with a corrected size measurement is prepared locally and is NOT approved; nothing has been pushed, Actions is disabled and no dispatch has occurred. FND-05 and FND-06 remain open.
 
 ## Local policy evidence
 
@@ -24,9 +24,9 @@ characters). The earlier candidates `33df4c665f92` (rejected at parse, no run) a
 `0d373547c6ac` (run 46765782584, failed at install) are history. The hosted tree is
 NOT identical to the locally qualified `5278d4bd54dc` tree; the checked delta is
 limited to docs, workflow changes and the CI checker (see G5). Window 1 was consumed
-by run 46765782584 (see "Hosted run result" below); window 2 is approved and
-unconsumed. The private repository `szTheory/xkq` has Actions disabled and 3 runs
-in total at the time of writing.
+by run 46765782584 (see "Hosted run result" below); window 2 was consumed by
+run 46772683523 (see "Hosted run result 2" below). The private repository
+`szTheory/xkq` has Actions disabled and 4 runs in total at the time of writing.
 
 ## Critical path and limitations
 
@@ -130,6 +130,69 @@ not part of the evidence run; see
 `docs/decisions/phase4-hosted-probe-2026-12-01.md`.
 Runbook R10 and R11 were done for run 46765782584; the runbook below is rewritten
 for the new candidate and is ready and unexecuted.
+
+## Hosted run result 2 (run 46772683523, 2026-12-01)
+
+| Field | Value |
+|-------|-------|
+| Run id / attempt | 46772683523 / 1 |
+| Candidate H | `0866d9e253dc4defac6c94abe9123ce255b1f389` |
+| Parent P | `dd105cb21f2d4206a484548b31e2618aa53be949` |
+| window_sequence | 2 |
+| Event | `workflow_dispatch` |
+| Runner | macos-15, ARM64 |
+| Conclusion | failure |
+
+Per-step timings from the job API (UTC; job 23:45:01 to 23:45:33, about 32 s):
+
+| Step | Result | Window | Duration |
+|------|--------|--------|----------|
+| Set up job | success | 23:45:01-23:45:02 | about 1 s |
+| Export runner temp paths for later steps | success | 23:45:02 | 0 s |
+| Check out full history without persisted credentials | success | 23:45:02-23:45:04 | 2 s |
+| Install the pinned LLVM 21 bottle | failure | 23:45:04-23:45:28 | 24 s |
+| Install the pinned Wasmtime release | skipped | 23:45:28 | 0 s |
+| Validate the host toolchain | skipped | 23:45:28 | 0 s |
+| Run the required lane once | skipped | 23:45:28 | 0 s |
+| Collect required evidence | success | 23:45:28 | 0 s |
+| Retain required evidence | success | 23:45:28-23:45:29 | 1 s |
+| Post Check out full history without persisted credentials | success | 23:45:29-23:45:30 | 1 s |
+| Complete job | success | 23:45:30-23:45:31 | 1 s |
+
+Failing step: `Install the pinned LLVM 21 bottle` exited 2 with `ENV: pinned LLVM
+installation exceeds 4 GiB`. It did so AFTER the tap, trust, cache query, bottle
+check and `brew install` had succeeded (Homebrew printed that `xkq/local/llvm@21`
+was installed but not linked because llvm@18 is already installed).
+
+Root cause, verified read-only on the local machine: `du -skL
+/opt/homebrew/Cellar/llvm@21` reports 5,221,488 KB because the dereference flag
+follows symlinks and counts files repeatedly, while `du -sk` without it reports
+1,598,436 KB (about 1.5 GiB of real disk usage). The ceiling is 4,194,304 KB
+(4 GiB). The ceiling's intent is installed disk usage, so the correct measurement
+is the one without the dereference flag.
+
+Why it was not seen earlier: the original step (before commit dd105cb) measured
+the nonexistent versioned directory under the Cellar, so the check measured nothing
+and passed fail-open. dd105cb fixed the path and made the check fail closed but
+kept the dereference flag, which inflated the number past the ceiling.
+
+No hosted lane wall time was measured: the step `Run the required lane once` was
+skipped, so the 150-second idle and 240-second loaded targets have neither a pass
+nor a miss at hosted scale.
+
+The hosted tree was H (the candidate), not the locally qualified `5278d4bd54dc`
+tree. Cost: about $0.06 for this run (one started macOS minute at the listed
+$0.062; the job took about 32 s) and about $0.25 across four runs, an estimate and
+not a bill. Actions read back `false` and the repository runs total is 4. Window 2
+is consumed (`hosted_consumed=yes`) and there is no rerun.
+
+Process lesson: the install-only probes stopped one step short of the real path. A
+probe must exercise every step up to and including the lane before an evidence
+window is spent; a size check that only runs after a successful install is a step
+the probe skipped. This is a fourth hosted-only defect class on record (after the
+HTTP 422 parse rejection, the install path error and the untrusted tap): a
+measurement that no local static check could see. Nothing here states or implies
+that the lane would pass.
 
 ## Hosted-run RUNBOOK (one run, never rerun)
 

@@ -152,8 +152,8 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | FND-02 | Phase 1 | Complete |
 | FND-03 | Phase 1 | Complete |
 | FND-04 | Phase 1 | Complete |
-| FND-05 | Phase 4 | Pending (gate G5): hosted run 46765782584 executed and failed at the LLVM install step before the lane ran; no hosted wall time or critical path was measured; the local required-lane pass does not substitute; a new owner-approved candidate and hosted window are needed |
-| FND-06 | Phase 4 | Pending (gate G5): hosted run 46765782584 failed at the LLVM install step before the lane ran, so no hosted critical path was measured; a new owner-approved candidate and hosted window are needed |
+| FND-05 | Phase 4 | Pending (gate G5): hosted runs 46765782584 (LLVM install step) and 46772683523 (LLVM installed-size check) executed and failed before the lane ran; no hosted wall time or critical path was measured; the local required-lane pass does not substitute; a new owner-approved candidate and hosted window are needed |
+| FND-06 | Phase 4 | Pending (gate G5): hosted runs 46765782584 and 46772683523 failed at the LLVM install and installed-size steps before the lane ran, so no hosted critical path was measured; a new owner-approved candidate and hosted window are needed |
 | FND-07 | Phase 1 | Complete |
 | FND-08 | Phase 1 | Pending (gate G2) |
 | PRF-01 | Phase 3 | Complete |

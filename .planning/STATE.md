@@ -7,7 +7,7 @@ status: blocked
 stopped_at: Session resumed, proceeding to resume
 last_updated: "2026-12-01T23:30:00.000Z"
 last_activity: 2026-12-01
-last_activity_desc: "Completed quick task 261201-pgn: hosted probe track decision record, bottle-claim correction, local unpushed probe branch; next step is the owner-gated push of branch probe; FND-05/06 stay open"
+last_activity_desc: "Quick task 261201-q2l: recorded hosted run 46772683523 (failed at the LLVM installed-size check, lane never ran); size measurement fixed in a local candidate prepared and NOT approved; FND-05/06 stay open"
 state_head: 967e45f75ebd5dfcab84a928336358a4d5b14f2c
 progress:
   total_phases: 7
@@ -31,8 +31,8 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Phase: 04 (Headless Runner and Installed-Artifact Proof) — IN PROGRESS
 Current Plan: 10
 Total Plans in Phase: 10
-Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked: the single approved hosted run failed at the LLVM install step and the window is consumed
-Last activity: 2026-12-01 - Completed quick task 261201-pgn: hosted probe track recorded, bottle claim corrected, local probe branch prepared (unpushed); next step is the owner-gated push of branch `probe` (Actions enabled per dispatch only)
+Status: Plan 04-09 complete; Plan 04-10 Task 1 blocked: hosted window 1 failed at the LLVM install step and window 2 failed at the LLVM installed-size check; both consumed, the lane never ran
+Last activity: 2026-12-01 - Quick task 261201-q2l: hosted run 46772683523 recorded (failed at the installed-size check after a successful install; lane never ran); a replacement candidate is prepared locally and NOT approved; nothing pushed
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
@@ -225,6 +225,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 - Phases 1-3 complete. Phase 4 Plans 01-09 complete. The required lane now has a passing consumed local window (PASS 42/42 rows and controls, 98.17s, loaded mode, 240s ceiling ok, idle 150s not measured) and throughput passed, both at candidate 5278d4bd54dc; PRF-10, RUN-04 and RUN-05 are complete with stated bounds. Plan 04-10 Task 2 (handoff) is done; Task 1 is blocked. Phase 4 stays open only for hosted CI (the owner must amend the G5 4-minute hosted lane-step cap and separately grant a hosted-run window; a GitHub route with repository creation and full-history push capability is also still needed) and the final handoff re-seal to the final candidate. The profile remains unqualified; the milestone is incomplete.
 - Hosted run 46765782584 (candidate 0d373547c6ac, 2026-12-01) concluded failure: `Install the pinned LLVM 21 bottle` failed with `Invalid tap name: '/users'` and the required lane never started. Correction (quick 261201-pgn): the formula checksum printed `llvm@21.rb: OK`, then `Invalid tap name: '/users'` 0.87 s later; no bottle checksum line appeared, so the bottle was not reached. The failing command is not named in the log (`brew --cache --force-bottle` with a path is most likely, `brew install --force-bottle --formula` with a path possible; neither confirmed). See docs/decisions/phase4-hosted-probe-2026-12-01.md for the owner-approved probe track. No hosted lane wall time or critical path was measured. The hosted window is consumed (`hosted_consumed=yes`), Actions are disabled and the repository has 1 run. FND-05 and FND-06 stay Pending. A second GitHub-only defect class is now on record (the first was the HTTP 422 parse rejection); local static checks did not predict either.
+- Hosted run 46772683523 (candidate 0866d9e253dc, window 2, 2026-12-01) concluded failure: `Install the pinned LLVM 21 bottle` failed after about 24 s with `ENV: pinned LLVM installation exceeds 4 GiB`, after the install had succeeded. Root cause: the size was measured with a symlink-following `du` (5,221,488 KB) against real usage of 1,598,436 KB (about 1.5 GiB) and the unchanged 4 GiB ceiling; the original step measured a nonexistent path and passed fail-open, which masked it. The Wasmtime step, toolchain validation and the lane were skipped, so no hosted lane wall time was measured and the 150/240 targets have no hosted verdict. Window 2 is consumed (`hosted_consumed=yes`), Actions are disabled, the repository has 4 runs (about $0.25 estimated). FND-05 and FND-06 stay Pending. Lesson: install-only probes stopped one step short of the real path; a probe must exercise every step up to and including the lane before an evidence window is spent.
 
 ## Session Continuity
 
@@ -232,4 +233,4 @@ Last session: 2026-12-01T19:57:13.895Z
 Stopped at: Session resumed, proceeding to resume
 Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-10-PLAN.md
 
-Next actor: Project owner: the hosted run was consumed and failed at the LLVM install step; decide whether to approve a new candidate that fixes the install step and a new hosted window (with the install approach reviewed first). Do not enable Actions before that. No window remains granted and no consumed window renews. Then the handoff package identity is re-sealed to the final candidate. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md.
+Next actor: Project owner: hosted windows 1 and 2 were consumed (install step, then installed-size check; the lane never ran). A size-fix candidate (window 3) and a lane probe on branch `probe` are prepared locally and NOT approved; decide whether to approve the candidate, the lane probe, both or neither. Do not enable Actions before that. No window remains granted and no consumed window renews. Then the handoff package identity is re-sealed to the final candidate. Detailed handoff: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md.

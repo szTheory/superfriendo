@@ -275,7 +275,7 @@ Plans:
 - [x] 04-09-PLAN.md — Approved measurements and explicit carried runtime disposition (one required window consumed, failed at 555.93s on 26/42 rows; throughput passed)
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 04-10-PLAN.md — Actual approved hosted CI evidence and installed-artifact handoff (Task 2 handoff and CI review done; Task 1 hosted CI remains blocked on the owner's G5 amendment of the 4-minute hosted lane-step cap and a separate hosted-run window, plus a GitHub route with repository creation and full-history push; no hosted run)
+- [ ] 04-10-PLAN.md — Actual approved hosted CI evidence and installed-artifact handoff (Task 2 handoff and CI review done; Task 1 hosted CI remains blocked on the owner's G5 amendment of the 4-minute hosted lane-step cap and a separate hosted-run window, plus a GitHub route with repository creation and full-history push; two hosted runs failed before the lane ran, no hosted lane evidence)
 
 ### Phase 5: libfuturo Adapter Proof and Milestone Close
 **Goal**: A scratch-clone adapter shows, without qualifying anything, whether libfuturo's current contract can carry the S0 profile, and records each concrete gap. The phase also settles whether the playable scenario needs the APU handshake and closes the candidate first planning milestone cleanly.
@@ -342,7 +342,7 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 | G2 | Implementation language and build system | Owner | Phase 1 exit, before CPU code | 1 -> 2 | Phase 2 does not start |
 | G3 | Per-fixture approval (SingleStepTests 65816; later spc700, cputest, spctest) | Owner | Before each fixture enters repo or CI | 2, 3 (optional), 7 | Requirement stays open; no claim from that fixture |
 | G4 | Confirmed 2026-11-11 for the exact bounded S0 NTSC/LoROM software-model candidate; see `docs/decisions/G4-first-profile.md` | Owner | Before any profile-scoped claim; Phase 3 exit | 3 onward | Claims remain diagnostic-only absent further validation |
-| G5 | Private `szTheory/xkq` scope and recurring trigger spend approved 2026-11-12; create/upload require a GitHub connector with repo creation and full-history push; the single approved hosted run (46765782584) was consumed and failed at the LLVM install step before the lane ran; a further run needs a new owner approval and candidate | Owner | Before remote setup and hosted execution | 4 | FND-05/FND-06 stay open until complete hosted evidence exists; Actions stay disabled |
+| G5 | Private `szTheory/xkq` scope and recurring trigger spend approved 2026-11-12; create/upload require a GitHub connector with repo creation and full-history push; hosted runs 46765782584 (LLVM install step) and 46772683523 (LLVM installed-size check) were consumed and failed before the lane ran; a further run needs a new owner approval and candidate | Owner | Before remote setup and hosted execution | 4 | FND-05/FND-06 stay open until complete hosted evidence exists; Actions stay disabled |
 | G6 | Committed change to libfuturo or other sibling repo | Owner | Before any such commit | 5 | Scratch proof only |
 | G7 | Public vs private repository / release visibility | Owner | Before a qualified libfuturo route or any public release | 5 | Proof stays non-qualifying; no public release |
 | G8 | Scenario fixture approval and asset audit | Owner | Before scenario sources/assets enter repo or CI | 6 | PPU-02 stays open |
