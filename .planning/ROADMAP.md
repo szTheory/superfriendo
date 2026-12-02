@@ -28,7 +28,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 6: First Playable Scenario** - PPU, HDMA and interrupt behaviour sufficient for a source-built, rights-cleared homebrew scenario replayed with semantic game-state assertions (complete 2026-12-02: required lane 48/48, owner-local lane 2/2 on 9f21186; scenario claim only, not compatibility)
 - [x] **Phase 7: Audio Subsystem** - SPC700 and S-DSP at native 32 kHz stereo, verified as modelled DSP formulas with hand-derived oracles, with the boot ROM provided per the owner's IPL stance (complete 2026-12-02 under the owner's amendment of SC2/APU-01: required lane 48/48 in 58.7 s and owner-local 2/2 on 7495725, local; model-level, no hardware claim; see 07-VERIFICATION.md)
 - [x] **Phase 8: Hardening Slice** - Scheduled full-set spc700 core row with a control, a retained scheduled-lane log, Phase 6-7 lane-budget rows, native-vs-WASM scenario replay (the WASM run is a runtime window; stops for a one-line owner yes if it exceeds the standing local approval). Owner-approved 2026-12-02 (`docs/decisions/post-phase7-owner-batch-2026-12-02.md`)
-- [ ] **Phase 9: PPU Coverage Expansion** - Windows, colour math, mode 7 and mid-line effects driven by a second original-asset scenario built with the pinned cc65 and in-repo generators; model-level, no hardware claim. Owner-approved 2026-12-02 (same record)
+- [x] **Phase 9: PPU Coverage Expansion** - Windows, colour math, mode 7 and mid-line effects driven by a second original-asset scenario built with the pinned cc65 and in-repo generators; model-level, no hardware claim. Owner-approved 2026-12-02 (same record)
 
 ## Phase Details
 
@@ -359,14 +359,14 @@ Plans:
 **Plans:** 8 plans in `.planning/phases/09-ppu-coverage-expansion/`
 
 Plans:
-- [ ] 09-01-PLAN.md — windows: state, compose refactor, 8 cases, 8 mutants, claim (wave 1)
-- [ ] 09-02-PLAN.md — colour math: fixed and subscreen operand, 16 cases, 9 mutants (wave 2, after 09-01)
-- [ ] 09-03-PLAN.md — mode 7 with its own latch: 14 cases, 8 mutants, final DEV2-M5 count (wave 3, after 09-02)
-- [ ] 09-04-PLAN.md — Prism Pad specification, asset generators and ledger rows (wave 1, parallel with 09-01)
-- [ ] 09-05-PLAN.md — Prism Pad model, state expectations and hand-derived pixel files (wave 2, after 09-04)
-- [ ] 09-06-PLAN.md — Prism Pad game source, pinned build and replays of four recordings (wave 4, after 09-03 and 09-05)
-- [ ] 09-07-PLAN.md — prism-expected, prism-build, prism-replay rows with controls, shared consumer build, owner-local claim (wave 5)
-- [ ] 09-08-PLAN.md — final required, owner-local and scheduled-row runs and verification inputs (wave 6)
+- [x] 09-01-PLAN.md — windows: state, compose refactor, 8 cases, 8 mutants, claim (wave 1)
+- [x] 09-02-PLAN.md — colour math: fixed and subscreen operand, 16 cases, 10 mutants (wave 2, after 09-01)
+- [x] 09-03-PLAN.md — mode 7 with its own latch: 14 cases, 8 mutants, final DEV2-M5 count (wave 3, after 09-02)
+- [x] 09-04-PLAN.md — Prism Pad specification, asset generators and ledger rows (wave 1, parallel with 09-01)
+- [x] 09-05-PLAN.md — Prism Pad model, state expectations and hand-derived pixel files (wave 2, after 09-04)
+- [x] 09-06-PLAN.md — Prism Pad game source, pinned build and replays of four recordings (wave 4, after 09-03 and 09-05)
+- [x] 09-07-PLAN.md — prism-expected, prism-build, prism-replay rows with controls, shared consumer build, owner-local claim (wave 5)
+- [x] 09-08-PLAN.md — final required, owner-local and scheduled-row runs and verification inputs (wave 6)
 
 ## Deferred Scope (not sequenced)
 

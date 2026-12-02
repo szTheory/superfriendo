@@ -25,6 +25,7 @@ not_tested=mode 7 origin product masking to multiples of 64: the hand cases use 
 not_tested=mode 7 position accumulator width and wrap beyond 32-bit signed arithmetic
 not_tested=mode 7 EXTBG and $2133, mode 7 BG2, and the multiply reads $2134-$2136
 not_tested=sub-scanline timing of the mode 7 registers: a write, including an HDMA write, is visible from the next line boundary by a stated model rule
+not_tested=mode 7 position rounding for a negative fractional position: the floor rule is a model choice and no registered mutant pins it
 not_tested=any hardware behaviour, accuracy or timing of the PPU, HDMA or the 5A22 multiply/divide unit
 not_tested=any commercial or third-party content or game compatibility
 reviewed=2026-12-02
