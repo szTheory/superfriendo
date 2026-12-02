@@ -39,3 +39,5 @@ plan	idle_s	loaded_s
 10-03	150	240
 10-04	150	240
 10-05	150	240
+# Phase 11 (save states and trace tooling): required lane 150 s idle / 240 s loaded; 11-CONTEXT D-08, new required cost at most 40 s idle over the phase
+11-01	150	240
