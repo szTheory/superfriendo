@@ -458,6 +458,34 @@ Scheduled Phase 2 rows:
 | cpu-vectors-full | scheduled | L1 | 3600 | `cpu.vector-mismatch` | the CPU disagrees with any of the 5,080,400 pinned vectors, or the run covers a different count |
 | seed-sweep-wide | scheduled | L0 | 900 | `sweep.seed-dependent` | a rare byte-specific dependency on the power-on pattern |
 
+Required Phase 7 rows (plan 07-02; the standalone audio units, see `docs/apu/spc700-vectors.md`; the required-lane
+time budget has not been re-measured with them):
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| apu-purity | required | L0 | 120 | `purity.section` | `c/apu` gains a mutable static, float, libc import or privileged opcode (same rules as `core-purity`, run on a temp copy of `c/apu`) |
+| spc700-vectors | required | L1 | 240 | `spc700.vector-mismatch` | the SPC700 core disagrees with the 2,048-test pinned sample, the 256-opcode ratchet fails, a count differs, or a named waiver goes stale |
+
+Plan 07-03 adds (see `docs/apu/ipl-clean-room.md`):
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| apu-tests | required | L0 | 120 | `apu.test-failed` | an APU unit case (boot ROM upload protocol, ports, timers, ROM overlay, ARAM map, DSP register passthrough) fails, is skipped, renamed or added without being inventoried (`apu.inventory`) |
+| audio-claim-ipl | required | L0 | 30 | `audio-claim.ipl-fidelity-missing` | a claim about audio, the APU, the SPC700, the DSP or the IPL lacks the exact "IPL fidelity" line |
+
+Plans 07-04..07-06 add (see `docs/apu/dsp-model.md`):
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| dsp-tests | required | L0 | 120 | `dsp.test-failed` | a hand-derived S-DSP case (BRR ranges and filters, kernel, voice output, ADSR, GAIN, release, ENDX and loops, pitch, pitch modulation, noise, echo, FIR, master, registers) fails, is skipped, renamed or added without being inventoried (`dsp.inventory`) |
+| apu04-native-rate | required | L0 | 30 | `apu04.resampling` | a resampling or drift-correction pattern appears in `c/` or `include/`, or `dsp.h` loses the native-rate contract sentences (APU-04) |
+
+Scheduled Phase 7 rows (plan 07-01, G3 spc700, `docs/decisions/G3-ssts-spc700.md`):
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| ssts-spc700-upstream-pin | scheduled | L1 | 300 | `ssts-spc700.pin-drift` | the fetched full spc700 vector set (256 files, 256,000 tests, commit `67d15f49...`) or the committed 2,048-test sample (first 8 tests per opcode, 670,595 bytes, selected by position) drifts from the pinned manifest. Needs `scripts/ssts-spc700-fetch.sh` (84 MB, git-ignored `build/third-party/ssts-spc700`); a missing cache is exit 2, never a skip |
+
 Plan 02-11 adds `seed-sweep` after `cpu-vectors-controls` and before `scheduler-adr`, then keeps
 `cpu-vectors-sample` after the scheduler row. The required sweep runs an original 65816 program from WRAM for all 16
 committed seeds and the canonical seed with four test-only fills (`00`, `FF`, `55`, `AA`); it compares the program's

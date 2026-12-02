@@ -1,0 +1,288 @@
+/*
+ * dsp.c - the S-DSP model (plans 07-04, 07-05). Original implementation of the documented register behaviour; the
+ * formulas are written out in docs/apu/dsp-model.md and the tests derive their expectations from that text.
+ */
+#include "dsp.h"
+
+/* envelope and noise rate table: an event fires when (counter + offset) % period == 0; rate 0 never fires */
+static const uint16_t dsp_period[32] = {
+  1, 2048, 1536, 1280, 1024, 768, 640, 512, 384, 320, 256, 192, 160, 128, 96, 80,
+  64, 48, 40, 32, 24, 20, 16, 12, 10, 8, 6, 5, 4, 3, 2, 1
+};
+static const uint16_t dsp_offset[32] = {
+  0, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536,
+  0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 0, 0, 0
+};
+
+static int32_t clamp16(int32_t v) {
+  if (v > 32767) return 32767;
+  if (v < -32768) return -32768;
+  return v;
+}
+
+static int32_t s8(uint8_t v) { return (int32_t)(int8_t)v; }
+
+static uint32_t rate_event(const xkq_core_dsp *d, uint32_t rate) {
+  if (rate == 0) return 0;
+  return ((d->counter + dsp_offset[rate]) % dsp_period[rate]) == 0;
+}
+
+int32_t xkq_core_dsp_kernel(uint32_t f, uint32_t k) {
+  int32_t ff = (int32_t)(f & 0xFFu);
+  int32_t a = 256 - ff;
+  int32_t f2 = ff * ff;
+  int32_t w0 = (a * a * a + 24576) / 49152;
+  int32_t w1 = (3 * ff * f2 - 1536 * f2 + 67108864 + 24576) / 49152;
+  int32_t w3 = (ff * f2 + 24576) / 49152;
+  if (k == 0) return w0;
+  if (k == 1) return w1;
+  if (k == 3) return w3;
+  return 2048 - w0 - w1 - w3;
+}
+
+void xkq_core_dsp_init(xkq_core_dsp *d) {
+  uint32_t i, j;
+  for (i = 0; i < 128u; i++) d->reg[i] = 0;
+  d->counter = 0;
+  d->echo_pos = 0;
+  d->kon_latch = 0;
+  d->out_l = 0;
+  d->out_r = 0;
+  for (i = 0; i < 8u; i++) {
+    d->fir_l[i] = 0;
+    d->fir_r[i] = 0;
+    d->v_addr[i] = 0;
+    d->v_counter[i] = 0;
+    d->v_env[i] = 0;
+    d->v_prev_out[i] = 0;
+    for (j = 0; j < 16u; j++) d->v_buf[i][j] = 0;
+    for (j = 0; j < 3u; j++) d->v_hist[i][j] = 0;
+    d->v_mode[i] = 0;
+    d->v_on[i] = 0;
+    d->v_kon_delay[i] = 0;
+  }
+  for (i = 0; i < 5u; i++) d->pad0[i] = 0;
+  d->noise = 0x4000u;
+}
+
+void xkq_core_dsp_write(xkq_core_dsp *d, uint32_t addr, uint8_t v) {
+  addr &= 0x7Fu;
+  if (addr == XKQ_DSP_ENDX) { d->reg[addr] = 0; return; } /* any write clears ENDX */
+  if (addr == XKQ_DSP_KON) d->kon_latch |= v;
+  if ((addr & 0x0Fu) == 8u || (addr & 0x0Fu) == 9u) return; /* ENVX and OUTX are read-only */
+  d->reg[addr] = v;
+}
+
+uint8_t xkq_core_dsp_read(const xkq_core_dsp *d, uint32_t addr) { return d->reg[addr & 0x7Fu]; }
+
+/* decode the BRR block at v_addr into v_buf (15-bit samples) */
+static void decode_block(xkq_core_dsp *d, uint32_t v, const uint8_t *ram) {
+  uint32_t a = d->v_addr[v];
+  uint32_t hdr = ram[a & 0xFFFFu];
+  uint32_t range = hdr >> 4;
+  uint32_t filter = (hdr >> 2) & 3u;
+  uint32_t i;
+  int32_t n, s, p1, p2;
+  for (i = 0; i < 16u; i++) {
+    uint32_t byte = ram[(a + 1u + (i >> 1)) & 0xFFFFu];
+    n = (int32_t)((i & 1u) ? (byte & 0xFu) : (byte >> 4));
+    if (n >= 8) n -= 16;
+    if (range <= 12u) s = (n * (int32_t)(1u << range)) >> 1;
+    else s = (n < 0) ? -2048 : 0;
+    p1 = (i >= 1u) ? d->v_buf[v][i - 1u] : d->v_hist[v][2];
+    p2 = (i >= 2u) ? d->v_buf[v][i - 2u] : ((i == 1u) ? d->v_hist[v][2] : d->v_hist[v][1]);
+    if (filter == 1u) s += p1 + ((-p1) >> 4);
+    else if (filter == 2u) s += (p1 * 2) + ((-(p1 * 3)) >> 5) - p2 + (p2 >> 4);
+    else if (filter == 3u) s += (p1 * 2) + ((-(p1 * 13)) >> 6) - p2 + ((p2 * 3) >> 4);
+    s = clamp16(s);
+    s = (int32_t)((uint32_t)s << 17) >> 17; /* wrap to 15 bits */
+    d->v_buf[v][i] = s;
+  }
+}
+
+static int32_t seq(const xkq_core_dsp *d, uint32_t v, int32_t k) {
+  return (k >= 0) ? d->v_buf[v][k] : d->v_hist[v][3 + k];
+}
+
+static void key_on(xkq_core_dsp *d, uint32_t v, const uint8_t *ram) {
+  uint32_t dir = ((uint32_t)d->reg[0x5D] << 8) + ((uint32_t)d->reg[(v << 4) + 4u] * 4u);
+  d->v_addr[v] = (uint16_t)(ram[dir & 0xFFFFu] | ((uint32_t)ram[(dir + 1u) & 0xFFFFu] << 8));
+  d->v_counter[v] = 0;
+  d->v_env[v] = 0;
+  d->v_mode[v] = XKQ_DSP_MODE_ATTACK;
+  d->v_hist[v][0] = 0;
+  d->v_hist[v][1] = 0;
+  d->v_hist[v][2] = 0;
+  d->v_prev_out[v] = 0;
+  d->v_kon_delay[v] = 5;
+  d->v_on[v] = 1;
+  d->reg[XKQ_DSP_ENDX] = (uint8_t)(d->reg[XKQ_DSP_ENDX] & ~(1u << v));
+  decode_block(d, v, ram);
+}
+
+static void update_env(xkq_core_dsp *d, uint32_t v) {
+  uint32_t vb = v << 4;
+  uint32_t a1 = d->reg[vb + 5u], a2 = d->reg[vb + 6u], g = d->reg[vb + 7u];
+  uint32_t rate;
+  int32_t env = d->v_env[v];
+  if (d->v_mode[v] == XKQ_DSP_MODE_RELEASE) {
+    env -= 8;
+  } else if (a1 & 0x80u) {
+    if (d->v_mode[v] == XKQ_DSP_MODE_ATTACK) {
+      rate = (a1 & 0xFu) * 2u + 1u;
+      if (rate_event(d, rate)) env += (rate == 31u) ? 1024 : 32;
+      if (env >= 0x7E0) d->v_mode[v] = XKQ_DSP_MODE_DECAY;
+    } else if (d->v_mode[v] == XKQ_DSP_MODE_DECAY) {
+      rate = ((a1 >> 4) & 7u) * 2u + 16u;
+      if (rate_event(d, rate)) env -= ((env - 1) >> 8) + 1;
+      if ((env >> 8) <= (int32_t)(a2 >> 5)) d->v_mode[v] = XKQ_DSP_MODE_SUSTAIN;
+    } else {
+      rate = a2 & 0x1Fu;
+      if (rate_event(d, rate)) env -= ((env - 1) >> 8) + 1;
+    }
+  } else if (!(g & 0x80u)) {
+    env = (int32_t)(g & 0x7Fu) << 4;
+  } else if (rate_event(d, g & 0x1Fu)) {
+    switch ((g >> 5) & 3u) {
+      case 0: env -= 32; break;
+      case 1: env -= ((env - 1) >> 8) + 1; break;
+      case 2: env += 32; break;
+      default: env += (env < 0x600) ? 32 : 8; break;
+    }
+  }
+  if (env > 0x7FF) env = 0x7FF;
+  if (env < 0) env = 0;
+  d->v_env[v] = env;
+}
+
+void xkq_core_dsp_sample(xkq_core_dsp *d, uint8_t *ram) {
+  uint32_t v, i;
+  uint32_t flg = d->reg[XKQ_DSP_FLG];
+  int32_t sum_l = 0, sum_r = 0, echo_l = 0, echo_r = 0;
+  uint32_t kon = d->kon_latch;
+  uint32_t koff = d->reg[XKQ_DSP_KOFF];
+
+  d->kon_latch = 0;
+  d->counter = (d->counter == 0) ? 0x77FFu : d->counter - 1u;
+  if (rate_event(d, flg & 0x1Fu)) d->noise = (d->noise >> 1) | (((d->noise << 14) ^ (d->noise << 13)) & 0x4000u);
+
+  for (v = 0; v < 8u; v++) {
+    uint32_t vb = v << 4;
+    int32_t pitch, smp, out, w0, w1, w2, w3, x0, x1, x2, x3, pos;
+    uint32_t f;
+
+    if (flg & 0x80u) { /* soft reset: every voice off */
+      d->v_on[v] = 0; d->v_env[v] = 0; d->v_kon_delay[v] = 0; d->v_mode[v] = XKQ_DSP_MODE_RELEASE;
+    }
+    if (kon & (1u << v)) key_on(d, v, ram);
+    if ((koff & (1u << v)) && d->v_on[v]) d->v_mode[v] = XKQ_DSP_MODE_RELEASE;
+
+    if (d->v_kon_delay[v]) { /* the five silent samples after key-on */
+      d->v_kon_delay[v] = (uint8_t)(d->v_kon_delay[v] - 1u);
+      d->v_prev_out[v] = 0;
+      d->reg[vb + 8u] = 0;
+      d->reg[vb + 9u] = 0;
+      continue;
+    }
+    if (!d->v_on[v]) {
+      d->v_prev_out[v] = 0;
+      d->reg[vb + 8u] = 0;
+      d->reg[vb + 9u] = 0;
+      continue;
+    }
+
+    pitch = (int32_t)((((uint32_t)d->reg[vb + 3u] & 0x3Fu) << 8) | d->reg[vb + 2u]);
+    if ((d->reg[0x2D] & (1u << v)) && v > 0u) pitch += ((d->v_prev_out[v - 1u] >> 5) * pitch) >> 10;
+    if (pitch > 0x3FFF) pitch = 0x3FFF;
+    if (pitch < 0) pitch = 0;
+
+    if (d->reg[0x3D] & (1u << v)) {
+      smp = (int32_t)((uint32_t)(d->noise << 1) << 16) >> 16;
+    } else {
+      pos = (int32_t)(d->v_counter[v] >> 12);
+      f = (d->v_counter[v] >> 4) & 0xFFu;
+      x0 = seq(d, v, pos - 3);
+      x1 = seq(d, v, pos - 2);
+      x2 = seq(d, v, pos - 1);
+      x3 = seq(d, v, pos);
+      w0 = xkq_core_dsp_kernel(f, 0);
+      w1 = xkq_core_dsp_kernel(f, 1);
+      w2 = xkq_core_dsp_kernel(f, 2);
+      w3 = xkq_core_dsp_kernel(f, 3);
+      smp = clamp16(((x0 * w0 + x1 * w1 + x2 * w2 + x3 * w3) >> 11) * 2);
+    }
+
+    update_env(d, v);
+    out = (smp * d->v_env[v]) >> 11;
+    d->v_prev_out[v] = out;
+    d->reg[vb + 8u] = (uint8_t)(d->v_env[v] >> 4);
+    d->reg[vb + 9u] = (uint8_t)(out >> 8);
+
+    sum_l = clamp16(sum_l + ((out * s8(d->reg[vb])) >> 7));
+    sum_r = clamp16(sum_r + ((out * s8(d->reg[vb + 1u])) >> 7));
+    if (d->reg[0x4D] & (1u << v)) {
+      echo_l = clamp16(echo_l + ((out * s8(d->reg[vb])) >> 7));
+      echo_r = clamp16(echo_r + ((out * s8(d->reg[vb + 1u])) >> 7));
+    }
+
+    /* advance the pitch counter; at the end of a block follow the end and loop flags */
+    d->v_counter[v] += (uint32_t)pitch;
+    while (d->v_counter[v] >= (16u << 12)) {
+      uint32_t hdr = ram[d->v_addr[v]];
+      d->v_counter[v] -= (16u << 12);
+      d->v_hist[v][0] = d->v_buf[v][13];
+      d->v_hist[v][1] = d->v_buf[v][14];
+      d->v_hist[v][2] = d->v_buf[v][15];
+      if (hdr & 1u) {
+        uint32_t dir = ((uint32_t)d->reg[0x5D] << 8) + ((uint32_t)d->reg[vb + 4u] * 4u);
+        d->reg[XKQ_DSP_ENDX] = (uint8_t)(d->reg[XKQ_DSP_ENDX] | (1u << v));
+        if (hdr & 2u) {
+          d->v_addr[v] = (uint16_t)(ram[(dir + 2u) & 0xFFFFu] | ((uint32_t)ram[(dir + 3u) & 0xFFFFu] << 8));
+        } else {
+          d->v_on[v] = 0;
+          d->v_env[v] = 0;
+          break;
+        }
+      } else {
+        d->v_addr[v] = (uint16_t)(d->v_addr[v] + 9u);
+      }
+      decode_block(d, v, ram);
+    }
+  }
+
+  /* echo: read the oldest buffered pair, filter, feed back, write */
+  {
+    uint32_t edl = d->reg[0x7D] & 0xFu;
+    uint32_t len = edl ? edl * 2048u : 4u;
+    uint32_t a = ((uint32_t)d->reg[0x6D] << 8) + d->echo_pos;
+    int32_t el = (int32_t)(int16_t)(uint16_t)(ram[a & 0xFFFFu] | ((uint32_t)ram[(a + 1u) & 0xFFFFu] << 8));
+    int32_t er = (int32_t)(int16_t)(uint16_t)(ram[(a + 2u) & 0xFFFFu] | ((uint32_t)ram[(a + 3u) & 0xFFFFu] << 8));
+    int32_t accl = 0, accr = 0, firl, firr, inl, inr;
+    for (i = 0; i < 7u; i++) { d->fir_l[i] = d->fir_l[i + 1u]; d->fir_r[i] = d->fir_r[i + 1u]; }
+    d->fir_l[7] = el >> 1;
+    d->fir_r[7] = er >> 1;
+    for (i = 0; i < 7u; i++) {
+      accl += d->fir_l[i] * s8(d->reg[(i << 4) + 0x0Fu]);
+      accr += d->fir_r[i] * s8(d->reg[(i << 4) + 0x0Fu]);
+    }
+    accl = clamp16(accl >> 6);
+    accr = clamp16(accr >> 6);
+    accl = clamp16(accl + ((d->fir_l[7] * s8(d->reg[0x7F])) >> 6));
+    accr = clamp16(accr + ((d->fir_r[7] * s8(d->reg[0x7F])) >> 6));
+    firl = clamp16(accl * 2);
+    firr = clamp16(accr * 2);
+    if (!(flg & 0x20u)) {
+      inl = clamp16(echo_l + ((firl * s8(d->reg[0x0D])) >> 7)) & ~1;
+      inr = clamp16(echo_r + ((firr * s8(d->reg[0x0D])) >> 7)) & ~1;
+      ram[a & 0xFFFFu] = (uint8_t)(inl & 0xFF);
+      ram[(a + 1u) & 0xFFFFu] = (uint8_t)((inl >> 8) & 0xFF);
+      ram[(a + 2u) & 0xFFFFu] = (uint8_t)(inr & 0xFF);
+      ram[(a + 3u) & 0xFFFFu] = (uint8_t)((inr >> 8) & 0xFF);
+    }
+    d->echo_pos += 4u;
+    if (d->echo_pos >= len) d->echo_pos = 0;
+    d->out_l = clamp16(((sum_l * s8(d->reg[0x0C])) >> 7) + ((firl * s8(d->reg[0x2C])) >> 7));
+    d->out_r = clamp16(((sum_r * s8(d->reg[0x1C])) >> 7) + ((firr * s8(d->reg[0x3C])) >> 7));
+  }
+  if (flg & 0x40u) { d->out_l = 0; d->out_r = 0; }
+}
