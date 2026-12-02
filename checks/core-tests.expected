@@ -162,3 +162,10 @@ s0.view-state
 sys.init-writes-every-byte
 sys.size-align
 ppu.window-single
+ppu.window-invert
+ppu.window-empty
+ppu.window-noenable
+ppu.window-logic
+ppu.window-layers
+ppu.window-edges
+ppu.window-tm-tsw
