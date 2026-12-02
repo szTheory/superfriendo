@@ -22,3 +22,6 @@ build/
 rs/target/
 .planning/research/.cache/
 .DS_Store
+.tools/cc65-2.19/
+.tools/.cc65-stage.*/
+build/scenario/

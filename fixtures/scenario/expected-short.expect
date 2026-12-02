@@ -1,0 +1,6 @@
+# Derived by tools/scenario-model.c from consts.inc + inputs.spec rules; never from an emulator run.
+# NMIs counted: 2 (vblanks 1..2). Recording end=990000; events before end: 1.
+assert report-version guest.report.version == 1
+assert nmi-count guest.report.nmi_count == 2
+assert input-events progress.events_applied == 1
+assert requested-progress progress.ticks >= 990000
