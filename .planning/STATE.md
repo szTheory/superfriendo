@@ -4,17 +4,17 @@ current_phase: 09
 current_phase_name: PPU Coverage Expansion
 current_plan: 8
 status: phases_8_9_complete_without_release
-stopped_at: Phase 9 complete at model level; documentation corrections applied; awaiting owner decisions
-last_updated: "2026-12-02T17:00:00.000Z"
+stopped_at: Completed 10-04-PLAN.md
+last_updated: "2026-12-02T19:35:26.706Z"
 last_activity: 2026-12-02
 last_activity_desc: "2026-12-02 owner batch recorded (G8 in principle, G9 option a, G3 spc700 in principle; G6/G7/G10/G11 untouched): docs/decisions/phase6-7-owner-batch-2026-12-02.md. Earlier: Planning milestone 1 closed without release: Phase 5 complete (LFU-01 accepted as scoped, REL-01 lane pass 42/42 in 74 s); LFU-04 and G6-G11 remain owner decisions"
-state_head: 967e45f75ebd5dfcab84a928336358a4d5b14f2c
+state_head: 0ed0306bbb134aeaa21436171d8c2f07d945dcc0
 progress:
-  total_phases: 9
+  total_phases: 12
   completed_phases: 9
-  total_plans: 58
-  completed_plans: 58
-  percent: 100
+  total_plans: 77
+  completed_plans: 72
+  percent: 75
 ---
 
 # Project State
@@ -39,7 +39,7 @@ Last activity: 2026-12-02 - Phase 9 closed; MR-C1 confirmed as a labelled model 
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
-Progress: [██████████] 100% (Phases 1-9 complete; Phases 6-9 local and model-level; no release)
+Progress: [████████░░] 75% (Phases 1-9 complete; Phases 6-9 local and model-level; no release)
 
 ## Performance Metrics
 
@@ -89,6 +89,7 @@ Progress: [██████████] 100% (Phases 1-9 complete; Phases 6-9
 | Phase 04 P01 | 96min | 3 tasks | 9 files |
 | Phase 04 P02 | 62min | 2 tasks | 10 files |
 | Phase 04 P03 | 40min | 2 tasks | 10 files |
+| Phase 10 P04 | 15min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -240,9 +241,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T19:57:13.895Z
-Stopped at: Session resumed, proceeding to resume
-Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-10-PLAN.md
+Last session: 2026-12-02T19:35:25.986Z
+Stopped at: Completed 10-04-PLAN.md
+Resume file: None
 
 Next actor: OWNER. Phases 1-9 are complete (planning milestone 1 closed without a release; planning milestone 2 audited in `.planning/m2-MILESTONE-AUDIT.md`, scope extended to Phases 6-9). Owner decisions still needed: G6, G7 (LFU-04), G10, G11, a G3-class fixture decision before any DSP-accuracy phase, and the choice of the next phase (timing fidelity and profile breadth, or release readiness). A new WASM parity window is requested only when the next core change makes it worthwhile (`docs/decisions/phase9-half-colour-rule-2026-12-02.md`). Historical text about Phases 5-7 gates is superseded.
 - Hosted run 46794378889 (window 4, A2 b614af9b71dd, 2026-12-02) concluded success: lane 42/42 in 61 s, `--evidence-check` passed; FND-05 and FND-06 Complete. Window consumed; Actions disabled; 8 runs (an extra push-triggered run started when Actions was enabled), about $0.65 estimated.
