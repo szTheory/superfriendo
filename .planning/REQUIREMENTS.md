@@ -92,7 +92,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 
 - [x] **PPU-01**: BG modes 0 and 1, OBJ, scrolling, CGRAM/VRAM access, HDMA and NMI/IRQ behave as required by the chosen scenario, with mid-scanline register writes timestamped
 - [x] **PPU-02**: A source-built, rights-cleared homebrew scenario replays from an input recording with semantic game-state assertions and frame digests, claimed as a scenario and not as compatibility `[GATE: fixture-rights]`
-- [ ] **HRD-01** (post-milestone-2, owner-approved 2026-12-02): the full 256,000-test spc700 set runs against the core in a scheduled row with a control; its passing log is retained; Phase 6-7 lane-budget rows exist; native-vs-WASM scenario replay is compared or stopped at an owner gate
+- [x] **HRD-01** (post-milestone-2, owner-approved 2026-12-02): the full 256,000-test spc700 set runs against the core in a scheduled row with a control; its passing log is retained; Phase 6-7 lane-budget rows exist; native-vs-WASM scenario replay is compared or stopped at an owner gate
 - [ ] **PPU-04** (post-milestone-2, owner-approved 2026-12-02): a second original-asset scenario covers windows, colour math, mode 7 and mid-line effects on the modelled PPU with hand-derived expectations, controls and mutants (model-level, no hardware claim)
 - [x] **PPU-03**: Whether the scenario needs the APU handshake is established before the scenario phase; if so, the IPL stance moves forward
 
@@ -204,7 +204,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | APU-02 | Phase 7 | Complete (G9 option a: original clean-room routine; IPL-fidelity line enforced on 5 audio claims by `audio-claim-ipl`; no Nintendo IPL byte used; required lane 48/48 on 9f21186) |
 | APU-03 | Phase 7 | Complete (2,048 pinned SingleStepTests spc700 vectors pass, 256-opcode ratchet, no waivers; the sample is weaker than the full set on DIV/DAA/DAS boundaries (W2); the full 256,000 set is checked only by hash in the scheduled pin row, and was run against the core once manually by the verifier; required lane 48/48) |
 | APU-04 | Phase 7 | Complete as a tripwire plus count equality (`apu04-native-rate` with planted control; the core emits raw 32 kHz S16 stereo; the check cannot see a keyword-free resampler; required lane 48/48) |
-| HRD-01 | Phase 8 | Planned |
+| HRD-01 | Phase 8 | Complete |
 | PPU-04 | Phase 9 | Planned |
 | PRF-10 | Phase 4 | Complete (installed throughput lane: three samples on 2026-11-12 and three on 2026-12-01 at 5278d4bd54dc, same workload, profile and output mode, outside the PR gate; required lane PASS 42/42 in 98.17 s loaded against the unchanged 240 s ceiling; idle 150 s not measured; evidence in 04-RUNTIME.md section "Consumed required-lane and throughput windows at 5278d4bd54dc" (2026-12-01); harness wall time and emulated throughput remain separate measurements) |
 | REL-01 | Phase 5 | Complete: owner approved one local lane window (2026-12-02, "yes"); `scripts/check.sh --lane required --require-clean` on clean tree d1c80b8 PASS 42/42 required, 42 controls in 74 s (evidence build/evidence/phase5-lane/lane.log, not a qualified runtime window); no open PRs; roadmap, lessons and state updated; no release targeted (docs/milestone-1-close.md) |
