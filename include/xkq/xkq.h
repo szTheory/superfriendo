@@ -133,7 +133,8 @@
  * `buf == NULL` with `capacity == 0` is a size query: OK, `*needed` set, nothing else touched. `buf == NULL` with
  * `capacity > 0` is INVALID_ARGUMENT. A `capacity` below the size is BUFFER_TOO_SMALL with only `*needed` written.
  * It is idempotent, never allocates and never calls an allocator hook. L0 is UNSUPPORTED; before load is BAD_STATE; a
- * machine that holds a core fault is UNSUPPORTED. xkq_restore applies a snapshot to an `xkq_create`d and `xkq_load`ed
+ * machine that holds a core fault is UNSUPPORTED (the core refuses it as `snapshot.fault`; xkq_snapshot has no refusal_id
+ * out-parameter, so the status is the whole answer). A snapshot is taken and restored at an advance boundary only. xkq_restore applies a snapshot to an `xkq_create`d and `xkq_load`ed
  * S0 machine that holds the SAME content (BAD_STATE before load, INVALID_ARGUMENT for a NULL argument, UNSUPPORTED with
  * `*refusal_id` set to a static `snapshot.*` string for L0 (`snapshot.profile`) or any refused snapshot). A refused
  * restore leaves the machine untouched. On success `*progress_out` carries ticks, frames, events_applied and
@@ -142,8 +143,13 @@
  * every snapshot the checks below do not accept, but the CRC-32C only detects accidental damage: it is trivially
  * forgeable and is not an identity or integrity guarantee, and the content CRC in the header is not a binding to the
  * cartridge. The trace ring, the test-only sync policy and per-line render scratch are not part of a snapshot; a restore
- * resets them to their power-on values. The full per-field validation of a restore is incomplete until plan 11-02;
- * hosts must not feed untrusted snapshots to xkq_restore before then.
+ * resets them to their power-on values. A restore range checks every serialized field
+ * that a consumer indexes, loops over, divides by or branches on, replays the scheduler's own consistency conditions at the
+ * snapshot clock, requires the event cursor and audio clock to equal the clock and no line to be pending (the state of an advance
+ * boundary), refuses fault != 0 and pins_emx != 0 (`snapshot.fault`), and validates the facade-only scalars (advanced is 1 exactly
+ * when the clock is above 0, last_audio_samples is at most 8192 and at most the samples produced, last_master_delta is at most the
+ * clock; `snapshot.facade`). Refusal ids: snapshot.magic, .version, .length, .trailing, .crc, .profile, .content, .reserved,
+ * .field, .fault, .facade. This is a validity check, not a claim of hardware accuracy or compatibility.
  */
 #ifndef XKQ_XKQ_H
 #define XKQ_XKQ_H

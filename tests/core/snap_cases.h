@@ -84,10 +84,10 @@ static void snap_chunk(xkq_core_sys *s, uint32_t chunk) {
  * installed contract case snapshot-roundtrip, because the mutant harness links the core object only). Chunk count written
  * down BEFORE running: 100 chunks of 1364 master clocks (one line each), 136400 clocks; where that falls relative to a frame
  * boundary is not claimed here (the capture-point cases pin mid-frame, DMA and queued points). Machine A (seed 1) advances
- * 100 chunks and is written with the facade scalars 1, 533, 1364 (hand-chosen constants): the snapshot is 528476 bytes
+ * 100 chunks and is written with the facade scalars 1, 50, 1364 (hand-chosen constants): the snapshot is 528476 bytes
  * starting 58 4B 51 53 01 00 00 00 and ending with the CRC-32C of everything before the trailer (checked against the
  * independent table-driven reference). Machine B (a different seed, so its power-on state differs) restores it: the scalars
- * come back as 1, 533, 1364, B's snapshot equals A's byte for byte, and after 3 further chunks on both the snapshots are
+ * come back as 1, 50, 1364, B's snapshot equals A's byte for byte, and after 3 further chunks on both the snapshots are
  * still equal. Negative control: a snapshot with one payload bit flipped is refused with snapshot.crc, the scalars stay
  * untouched and B's snapshot is unchanged. */
 static void case_snap_roundtrip_tracer(void) {
@@ -113,16 +113,16 @@ static void case_snap_roundtrip_tracer(void) {
   snap_c = (uint8_t *)malloc(SNAP_BYTES);
   CHECK(snap_a != NULL && snap_b != NULL && snap_c != NULL);
   /* a buffer one byte short is refused and writes nothing */
-  CHECK(xkq_core_snes_snapshot_write(a, 1u, 533u, 1364u, snap_a, SNAP_BYTES - 1u, &why) == 0u);
+  CHECK(xkq_core_snes_snapshot_write(a, 1u, 50u, 1364u, snap_a, SNAP_BYTES - 1u, &why) == 0u);
   CHECK(why != NULL && strcmp(why, "snapshot.length") == 0);
-  CHECK(xkq_core_snes_snapshot_write(a, 1u, 533u, 1364u, snap_a, SNAP_BYTES, &why) == SNAP_BYTES);
+  CHECK(xkq_core_snes_snapshot_write(a, 1u, 50u, 1364u, snap_a, SNAP_BYTES, &why) == SNAP_BYTES);
   CHECK(snap_a[0] == 0x58u && snap_a[1] == 0x4Bu && snap_a[2] == 0x51u && snap_a[3] == 0x53u);
   CHECK(snap_a[4] == 0x01u && snap_a[5] == 0u && snap_a[6] == 0u && snap_a[7] == 0u);
   CHECK(snap_u32(snap_a, 8u) == 64u && snap_u32(snap_a, 60u) == SNAP_PAYLOAD_BYTES);
-  CHECK(snap_u32(snap_a, 44u) == 1u && snap_u32(snap_a, 48u) == 533u && snap_u32(snap_a, 52u) == 1364u);
+  CHECK(snap_u32(snap_a, 44u) == 1u && snap_u32(snap_a, 48u) == 50u && snap_u32(snap_a, 52u) == 1364u);
   CHECK(snap_u32(snap_a, SNAP_BYTES - 4u) == snap_ref_crc32c(snap_a, SNAP_BYTES - 4u));
   refusal = xkq_core_snes_snapshot_restore(b, snap_a, SNAP_BYTES, &adv, &aud, &delta);
-  CHECK(refusal == NULL && adv == 1u && aud == 533u && delta == 1364u);
+  CHECK(refusal == NULL && adv == 1u && aud == 50u && delta == 1364u);
   CHECK(xkq_core_snes_snapshot_write(b, adv, aud, delta, snap_b, SNAP_BYTES, &why) == SNAP_BYTES);
   CHECK(memcmp(snap_a, snap_b, SNAP_BYTES) == 0);
   /* negative control */
@@ -133,15 +133,15 @@ static void case_snap_roundtrip_tracer(void) {
   delta = 0xCCu;
   refusal = xkq_core_snes_snapshot_restore(b, snap_c, SNAP_BYTES, &adv, &aud, &delta);
   CHECK(refusal != NULL && strcmp(refusal, "snapshot.crc") == 0 && adv == 0xAAu && aud == 0xBBu && delta == 0xCCu);
-  CHECK(xkq_core_snes_snapshot_write(b, 1u, 533u, 1364u, snap_c, SNAP_BYTES, &why) == SNAP_BYTES);
+  CHECK(xkq_core_snes_snapshot_write(b, 1u, 50u, 1364u, snap_c, SNAP_BYTES, &why) == SNAP_BYTES);
   CHECK(memcmp(snap_a, snap_c, SNAP_BYTES) == 0);
   /* three further chunks on both keep them equal */
   for (i = 0u; i < 3u; i++) {
     snap_chunk(&a->state, 1364u);
     snap_chunk(&b->state, 1364u);
   }
-  CHECK(xkq_core_snes_snapshot_write(a, 1u, 533u, 1364u, snap_a, SNAP_BYTES, &why) == SNAP_BYTES);
-  CHECK(xkq_core_snes_snapshot_write(b, 1u, 533u, 1364u, snap_b, SNAP_BYTES, &why) == SNAP_BYTES);
+  CHECK(xkq_core_snes_snapshot_write(a, 1u, 50u, 1364u, snap_a, SNAP_BYTES, &why) == SNAP_BYTES);
+  CHECK(xkq_core_snes_snapshot_write(b, 1u, 50u, 1364u, snap_b, SNAP_BYTES, &why) == SNAP_BYTES);
   CHECK(memcmp(snap_a, snap_b, SNAP_BYTES) == 0);
   free(snap_a);
   free(snap_b);
@@ -158,12 +158,17 @@ static void snap_write_payload(const xkq_core_sys *s, uint8_t *dst) {
   CHECK(xkq_core_sys_write_state(s, dst, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
 }
 
-/* Writes the snapshot of `snes` (facade scalars 1, 533, 1364) into a fresh SNAP_BYTES buffer. */
+/* Writes the snapshot of `snes` into a fresh SNAP_BYTES buffer. Facade scalars (plan 11-02 validates them against the
+ * payload): advanced 1 once the clock is above 0, last_audio_samples the smaller of 50 and the samples produced so far,
+ * last_master_delta the smaller of 1364 and the clock. */
 static uint8_t *snap_take(const xkq_core_snes *snes) {
   uint8_t *buf = (uint8_t *)malloc(SNAP_BYTES);
   const char *why = NULL;
+  uint64_t total = snes->state.snes_audio_samples_total;
+  uint64_t clock = snes->state.clock;
   CHECK(buf != NULL);
-  CHECK(xkq_core_snes_snapshot_write(snes, 1u, 533u, 1364u, buf, SNAP_BYTES, &why) == SNAP_BYTES);
+  CHECK(xkq_core_snes_snapshot_write(snes, clock > 0u ? 1u : 0u, (uint32_t)(total < 50u ? total : 50u),
+                                     clock < 1364u ? clock : 1364u, buf, SNAP_BYTES, &why) == SNAP_BYTES);
   return buf;
 }
 
@@ -706,14 +711,10 @@ static void case_snap_capture_queued_audible(void) {
 }
 
 /* Case snap.read-write-identity: read_state is the exact inverse of write_state for EVERY serialized byte position, including
- * fields the three guests of the capture cases never exercise (SPC700 timers, HDMA state, mode 7, DSP voice arrays). The
- * payload is filled with a deterministic xorshift64 stream (state 0x9E3779B97F4A7C15, shifts 13, 7, 17), then the fields the
- * validator checks are patched by hand to valid values: CPU c x y s d pc to 16 bits, dbr pbr p to 8 bits, e to 1 bit, halt to 1
- * bit, pend to 4 bits, pins_emx and fault to 0, flat_mode 0, pad0 4 (the other valid value), pad1..pad7 0, the enable word
- * 1 0 0 0, and every reserved word zero. Reading that payload and writing it back must give the same 528408 bytes; a field
- * the read skips or misplaces keeps the destination's power-on value and shows as a difference. Negative control: a
- * payload whose enable word is 0 is refused (snapshot.field) and the destination is left unchanged. Note for plan 11-02:
- * the full range table will refuse some random values; patch each ranged field here to an in-range value when it lands. */
+ * fields the three guests of the capture cases never exercise (SPC700 timers, HDMA state, mode 7, DSP voice arrays). The payload
+ * is filled with a deterministic xorshift64 stream (state 0x9E3779B97F4A7C15, shifts 13, 7, 17), then made valid: plan 11-01
+ * patched the CPU words, pads and reserved words; plan 11-02 adds the overlay and the range-table patching (see the comment above
+ * the case at the end of this file). Reading that payload and writing it back must give the same 528408 bytes. */
 static void snap_put32_at(uint8_t *p, uint32_t at, uint32_t v) {
   p[at] = (uint8_t)v;
   p[at + 1u] = (uint8_t)(v >> 8);
@@ -728,15 +729,968 @@ static void snap_zero_section(uint8_t *p, const char *name, uint32_t delta, uint
   for (i = 0u; i < length; i++) p[sec->offset + delta + i] = 0u;
 }
 
-static void case_snap_read_write_identity(void) {
+/* ======================================================================================================================
+ * Plan 11-02: the per-field range table, the preflight differential, refusal atomicity and the facade-field rules.
+ *
+ * RANGE TABLE (written by hand from the consumers BEFORE the cases and BEFORE the validator in c/core/snap.inc; the same table with
+ * its source lines is in docs/checks.md, "Per-field range table"). Column "src" below is S = sys.c, D = dsp.c,
+ * P = spc700.c, B = bus.inc, Q = sched.inc (core and apu directories). A row that names a field names the whole contiguous array; the
+ * hostile value goes into its LAST element (a loop bound one short is caught) and the largest legal value into the first and the last.
+ * pf = 1 marks rows the scheduler preflight (snes_events_preflight, S:532-583) also rejects: the differential case proves that
+ * the poked machine faults on its next advance as well. Bounds are written as numbers, never read from the core.
+ *
+ *   system   flat_bytes 0 | memsel 0..1 (B:295) | hold_owner 0..5 (B:336) | latch_cpu..latch_cpuint 0..0xFF (B:77) | probe_enabled 0..1 (Q:7)
+ *   beam     line 0..261 | horizontal 0..1363 | vblank, pending_frame, nmi_status, irq_status 0..1 | ack_pending 0..2 | field 0..1 |
+ *            region 1 | nmitimen no bit outside 0xB1 (S:1276) | h_timer, v_timer 0..0x1FF   (all pf except field, region, nmitimen)
+ *   input    pad_buttons, manual_latched 0..0xFFF | manual_index 0..17 | manual_strobe, pad_read_pending 0..1 | auto_captured,
+ *            auto_published 0..0xFFFF (pf); head, count, has_last, last_at, auto words, queue: scenario rows below
+ *   ppu      inidisp 0..0x8F | bgmode bg1sc bg12nba vmain 0..0xFF | vram_addr 0..0x7FFF | cgram_addr 0..0xFF | cgram_latch 0..0xFF |
+ *            cgram_write_high, cgram_read_high 0..1 | tm 0..0xFF | read_pending 0..5 | obsel 0..0xFF | oam_addr 0..0x3FF | oam_latch,
+ *            ofs_latch, hofs_latch, bg2sc, bg3sc, bg34nba 0..0xFF | hofs[4], vofs[4] 0..0x3FF | window and colour words 0..0xFF |
+ *            fixed[3] 0..31 | m7sel 0..0xFF | m7[4] 0..0xFFFF | m7x m7y m7hofs m7vofs 0..0x1FFF | m7_latch 0..0xFF | multiply and
+ *            divide words 0xFF, 0xFFFF, 0xFFFF, 0xFFFF   (pf for every row that S:537-555 lists)
+ *   dma      regs (88 words) 0..0xFF | remaining[8] 0..65536 | pending_mask 0..0xFF | active 0..1 | channel 0..8 | pattern_index 0..3 |
+ *            active-transfer relations (scenario rows)   hdma  enable 0..0xFF, state[8] 0..3 (pf)
+ *   spc700   flat 0 | ctl no bit outside 0x87 (P:74) | dsp_wr_flag 0..1 | timer_out[3] 0..15 | timer_div[0..1] 0..127, [2] 0..15 (P:105)
+ *   s-dsp    v_counter[8] 0..65535 (D:202-204; 16 << 12 = 65536 is the first hostile value) | echo_pos 0..30719 (D:257; 15 * 2048 =
+ *            30720 first hostile) | counter 0..0x77FF (D:166) | noise 0..0x7FFF | kon_latch 0..0xFF | v_mode 0..3 | v_on 0..1 |
+ *            v_kon_delay 0..5 | v_env 0..0x7FF | v_buf, v_hist, fir_l, fir_r -16384..16383 | v_prev_out, out_l, out_r -32768..32767
+ *   reserved words and pads: input_reserved0/1, input_reserved, dma_reserved0/1, audio_reserved, ppu2_reserved[3], hdma_reserved[3],
+ *            pad1..pad7, spc pad0[3], dsp pad0[8] zero (snapshot.reserved); pad0 0 or 4
+ *   relations (scenario rows): event_cursor <= clock; audio epoch <= audio_clock <= clock; remainder < 2684659; frame_origin_total <=
+ *            total; snes_apu_dsp_n == total; total <= clock; apu_cycles >= total * 32 + remainder * 32 / 2684659; input queue order
+ *            and the last queued time; auto start/end rules; at most 262 pending lines; active DMA channel, pending bit, per-channel
+ *            remaining against the count registers, pattern index below the mode's pattern length
+ * ====================================================================================================================== */
+
+/* Like snap_chunk but names the row on failure. */
+static void snap_chunk_named(const char *what, xkq_core_sys *s, uint32_t chunk) {
+  uint64_t target = s->clock + (uint64_t)chunk;
+  uint32_t calls = 0u;
+  while (s->clock < target) {
+    uint64_t before = s->clock;
+    uint32_t st = xkq_core_sys_run(s, target);
+    if (st != XKQ_RUN_TARGET || s->fault != XKQ_FAULT_NONE)
+      case_failf("%s: the advance after the legal value failed (status %u, fault %u)", what, (unsigned)st, (unsigned)s->fault);
+    if (s->clock == before || ++calls > 4u) case_failf("%s: the advance made no progress", what);
+  }
+}
+
+typedef struct snap_row {
+  const char *name;
+  size_t at;       /* offsetof(xkq_core_sys, first element) */
+  uint32_t width;  /* bytes per element (1, 2, 4) */
+  uint32_t count;  /* contiguous elements */
+  int64_t lo;
+  int64_t hi;
+  const char *id;  /* refusal id for a hostile value */
+  uint32_t pf;     /* 1: the scheduler preflight rejects the same value (advance faults) */
+  uint32_t adv;    /* 1: a chunk is advanced after the largest legal value is restored */
+} snap_row;
+
+#define SNAP_R(n, m, w, c, lo, hi, id, pf, adv) {n, offsetof(xkq_core_sys, m), w, c, lo, hi, id, pf, adv}
+#define SNAP_FIELD "snapshot.field"
+#define SNAP_RESV "snapshot.reserved"
+
+static const snap_row k_snap_rows[] = {
+    /* system */
+    SNAP_R("flat_bytes", flat_bytes, 4u, 1u, 0, 0, SNAP_FIELD, 0u, 1u),
+    SNAP_R("memsel", memsel, 4u, 1u, 0, 1, SNAP_FIELD, 0u, 1u),
+    SNAP_R("hold_owner", hold_owner, 4u, 1u, 0, 5, SNAP_FIELD, 0u, 1u),
+    SNAP_R("latches", latch_cpu, 4u, 4u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("probe_enabled", probe_enabled, 4u, 1u, 0, 1, SNAP_FIELD, 0u, 0u),
+    /* beam */
+    SNAP_R("snes_line", snes_line, 4u, 1u, 0, 261, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_horizontal", snes_horizontal, 4u, 1u, 0, 1363, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_vblank", snes_vblank, 4u, 1u, 0, 1, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_pending_frame", snes_pending_frame, 4u, 1u, 0, 1, SNAP_FIELD, 0u, 1u), /* run zeroes it before the preflight */
+    SNAP_R("snes_nmi_status", snes_nmi_status, 4u, 1u, 0, 1, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_irq_status", snes_irq_status, 4u, 1u, 0, 1, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ack_pending", snes_ack_pending, 4u, 1u, 0, 2, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_field", snes_field, 4u, 1u, 0, 1, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_region", snes_region, 4u, 1u, 1, 1, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_nmitimen", snes_nmitimen, 4u, 1u, 0, 0xB1, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_h_timer", snes_h_timer, 4u, 1u, 0, 0x1FF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_v_timer", snes_v_timer, 4u, 1u, 0, 0x1FF, SNAP_FIELD, 1u, 1u),
+    /* input words that carry no relation */
+    SNAP_R("snes_pad_buttons", snes_pad_buttons, 4u, 1u, 0, 0xFFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_manual_latched", snes_manual_latched, 4u, 1u, 0, 0xFFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_manual_index", snes_manual_index, 4u, 1u, 0, 17, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_manual_strobe", snes_manual_strobe, 4u, 1u, 0, 1, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_pad_read_pending", snes_pad_read_pending, 4u, 1u, 0, 1, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_auto_captured", snes_auto_captured, 4u, 1u, 0, 0xFFFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_auto_published", snes_auto_published, 4u, 1u, 0, 0xFFFF, SNAP_FIELD, 1u, 1u),
+    /* PPU */
+    SNAP_R("snes_ppu_inidisp", snes_ppu_inidisp, 4u, 1u, 0, 0x8F, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_bgmode", snes_ppu_bgmode, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_bg1sc", snes_ppu_bg1sc, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_bg12nba", snes_ppu_bg12nba, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_vmain", snes_ppu_vmain, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 0u),
+    SNAP_R("snes_ppu_vram_addr", snes_ppu_vram_addr, 4u, 1u, 0, 0x7FFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_cgram_addr", snes_ppu_cgram_addr, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_cgram_latch", snes_ppu_cgram_latch, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_cgram_write_high", snes_ppu_cgram_write_high, 4u, 1u, 0, 1, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_cgram_read_high", snes_ppu_cgram_read_high, 4u, 1u, 0, 1, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_tm", snes_ppu_tm, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_read_pending", snes_ppu_read_pending, 4u, 1u, 0, 5, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_obsel", snes_ppu_obsel, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_oam_addr", snes_ppu_oam_addr, 4u, 1u, 0, 0x3FF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_oam_latch", snes_ppu_oam_latch, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_bg2sc", snes_ppu_bg2sc, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_bg3sc", snes_ppu_bg3sc, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_bg34nba", snes_ppu_bg34nba, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_ofs_latch", snes_ppu_ofs_latch, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_hofs_latch", snes_ppu_hofs_latch, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_hofs", snes_ppu_hofs, 4u, 4u, 0, 0x3FF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_vofs", snes_ppu_vofs, 4u, 4u, 0, 0x3FF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_w12sel", snes_ppu_w12sel, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_w34sel", snes_ppu_w34sel, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_wobjsel", snes_ppu_wobjsel, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_wh", snes_ppu_wh, 4u, 4u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_wbglog", snes_ppu_wbglog, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_wobjlog", snes_ppu_wobjlog, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_ts", snes_ppu_ts, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_tmw", snes_ppu_tmw, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_tsw", snes_ppu_tsw, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_cgwsel", snes_ppu_cgwsel, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_cgadsub", snes_ppu_cgadsub, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_fixed", snes_ppu_fixed, 4u, 3u, 0, 31, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_m7sel", snes_ppu_m7sel, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_m7", snes_ppu_m7, 4u, 4u, 0, 0xFFFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_m7x", snes_ppu_m7x, 4u, 1u, 0, 0x1FFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_m7y", snes_ppu_m7y, 4u, 1u, 0, 0x1FFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_m7hofs", snes_ppu_m7hofs, 4u, 1u, 0, 0x1FFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_m7vofs", snes_ppu_m7vofs, 4u, 1u, 0, 0x1FFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_m7_latch", snes_ppu_m7_latch, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_wrmpya", snes_wrmpya, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_wrdiv", snes_wrdiv, 4u, 1u, 0, 0xFFFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_rddiv", snes_rddiv, 4u, 1u, 0, 0xFFFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_rdmpy", snes_rdmpy, 4u, 1u, 0, 0xFFFF, SNAP_FIELD, 1u, 1u),
+    /* DMA and HDMA (the active-transfer relations are scenario rows) */
+    SNAP_R("snes_dma_regs", snes_dma_regs, 4u, 88u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_dma_remaining", snes_dma_remaining, 4u, 8u, 0, 65536, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_dma_channel", snes_dma_channel, 4u, 1u, 0, 8, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_dma_pattern_index", snes_dma_pattern_index, 4u, 1u, 0, 3, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_hdma_enable", snes_hdma_enable, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 0u),
+    SNAP_R("snes_hdma_state", snes_hdma_state, 4u, 8u, 0, 3, SNAP_FIELD, 1u, 1u),
+    /* SPC700 */
+    SNAP_R("spc_flat", snes_spc.flat, 1u, 1u, 0, 0, SNAP_FIELD, 0u, 1u),
+    SNAP_R("spc_ctl", snes_spc.ctl, 1u, 1u, 0, 0x87, SNAP_FIELD, 0u, 1u),
+    SNAP_R("spc_dsp_wr_flag", snes_spc.dsp_wr_flag, 1u, 1u, 0, 1, SNAP_FIELD, 0u, 1u),
+    SNAP_R("spc_timer_out", snes_spc.timer_out, 1u, 3u, 0, 15, SNAP_FIELD, 0u, 1u),
+    SNAP_R("spc_timer_div01", snes_spc.timer_div, 2u, 2u, 0, 127, SNAP_FIELD, 0u, 1u),
+    SNAP_R("spc_timer_div2", snes_spc.timer_div[2], 2u, 1u, 0, 15, SNAP_FIELD, 0u, 1u),
+    /* S-DSP */
+    SNAP_R("dsp_v_counter", snes_dsp.v_counter, 4u, 8u, 0, 65535, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_echo_pos", snes_dsp.echo_pos, 4u, 1u, 0, 30719, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_counter", snes_dsp.counter, 4u, 1u, 0, 0x77FF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_noise", snes_dsp.noise, 4u, 1u, 0, 0x7FFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_kon_latch", snes_dsp.kon_latch, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_v_mode", snes_dsp.v_mode, 1u, 8u, 0, 3, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_v_on", snes_dsp.v_on, 1u, 8u, 0, 1, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_v_kon_delay", snes_dsp.v_kon_delay, 1u, 8u, 0, 5, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_v_env", snes_dsp.v_env, 4u, 8u, 0, 0x7FF, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_v_buf", snes_dsp.v_buf, 4u, 128u, -16384, 16383, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_v_hist", snes_dsp.v_hist, 4u, 24u, -16384, 16383, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_fir_l", snes_dsp.fir_l, 4u, 8u, -16384, 16383, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_fir_r", snes_dsp.fir_r, 4u, 8u, -16384, 16383, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_v_prev_out", snes_dsp.v_prev_out, 4u, 8u, -32768, 32767, SNAP_FIELD, 0u, 1u),
+    SNAP_R("dsp_out", snes_dsp.out_l, 4u, 2u, -32768, 32767, SNAP_FIELD, 0u, 1u),
+    /* reserved and pad words: zero rules (snapshot.reserved) */
+    SNAP_R("pad1_to_pad7", pad1, 4u, 7u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("input_reserved0", snes_input_reserved0, 4u, 1u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("input_reserved", snes_input_reserved, 8u, 1u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("input_reserved1", snes_input_reserved1, 8u, 1u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("dma_reserved", snes_dma_reserved0, 4u, 2u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("audio_reserved", snes_audio_reserved, 4u, 1u, 0, 0, SNAP_RESV, 1u, 1u),
+    SNAP_R("ppu2_reserved", snes_ppu2_reserved, 4u, 3u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("hdma_reserved", snes_hdma_reserved, 4u, 3u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("spc_pad0", snes_spc.pad0, 1u, 3u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("dsp_pad0", snes_dsp.pad0, 1u, 8u, 0, 0, SNAP_RESV, 0u, 1u),
+};
+#define SNAP_ROW_COUNT ((uint32_t)(sizeof k_snap_rows / sizeof k_snap_rows[0]))
+
+static void snap_poke(xkq_core_sys *s, size_t at, uint32_t width, int64_t v) {
+  uint8_t *p = (uint8_t *)s + at;
+  uint64_t u = (uint64_t)v;
+  uint32_t i;
+  for (i = 0u; i < width; i++) p[i] = (uint8_t)(u >> (8u * i)); /* little-endian hosts only: arm64, x86_64, wasm32 */
+}
+
+/* which: 0 = largest legal value in the first and last element, 1 = first value above the range in the last element,
+ * 2 = first value below the range in the last element (rows with a non-zero lower bound or a negative one). */
+static void snap_apply_row(const snap_row *r, xkq_core_sys *s, uint32_t which) {
+  size_t last = r->at + (size_t)(r->count - 1u) * r->width;
+  if (which == 0u) {
+    snap_poke(s, r->at, r->width, r->hi);
+    snap_poke(s, last, r->width, r->hi);
+  } else if (which == 1u) {
+    snap_poke(s, last, r->width, r->hi + 1);
+  } else {
+    snap_poke(s, last, r->width, r->lo - 1);
+  }
+}
+
+static uint32_t snap_row_has_low(const snap_row *r) { return r->lo != 0 ? 1u : 0u; }
+
+/* ---- scenario rows: a hostile value that needs a relation, built by hand on one of two base machines ---- */
+
+typedef void (*snap_scn_fn)(xkq_core_snes *m, uint32_t bad);
+
+typedef struct snap_scn {
+  const char *name;
+  snap_scn_fn fn;  /* bad = 1 writes the violating state, bad = 0 the largest legal neighbour */
+  uint32_t kind;   /* 0 audio guest, 1 DMA guest caught mid-transfer */
+  const char *id;
+  uint32_t pf;     /* 1: the advance of the bad machine faults (preflight or the DMA service invariant) */
+} snap_scn;
+
+static uint64_t snap_apu_target(const xkq_core_sys *s) {
+  return s->snes_audio_samples_total * 32u + ((uint64_t)s->snes_audio_remainder * 32u) / 2684659u;
+}
+
+static void scn_event_cursor(xkq_core_snes *m, uint32_t bad) { m->state.snes_event_cursor = m->state.clock + (bad != 0u ? 1u : 0u); }
+static void scn_audio_clock(xkq_core_snes *m, uint32_t bad) { m->state.snes_audio_clock = m->state.clock + (bad != 0u ? 1u : 0u); }
+static void scn_audio_epoch(xkq_core_snes *m, uint32_t bad) {
+  m->state.snes_audio_epoch = m->state.snes_audio_clock + (bad != 0u ? 1u : 0u);
+}
+static void scn_audio_remainder(xkq_core_snes *m, uint32_t bad) {
+  m->state.snes_audio_remainder = bad != 0u ? 2684659u : 2684658u; /* 2684659 is the denominator; legal values stop one below */
+  m->state.snes_apu_cycles = snap_apu_target(&m->state) + 64u;     /* keep the catch-up target satisfied for the legal value */
+}
+static void scn_audio_origin(xkq_core_snes *m, uint32_t bad) {
+  m->state.snes_audio_frame_origin_total = m->state.snes_audio_samples_total + (bad != 0u ? 1u : 0u);
+}
+static void scn_dsp_n(xkq_core_snes *m, uint32_t bad) {
+  if (bad != 0u) m->state.snes_apu_dsp_n = m->state.snes_audio_samples_total + 1u;
+}
+static void scn_total_gt_clock(xkq_core_snes *m, uint32_t bad) {
+  if (bad != 0u) {
+    m->state.snes_audio_samples_total = m->state.clock + 1u;
+    m->state.snes_apu_dsp_n = m->state.snes_audio_samples_total;
+    m->state.snes_apu_cycles = snap_apu_target(&m->state);
+  }
+}
+static void scn_apu_cycles(xkq_core_snes *m, uint32_t bad) {
+  m->state.snes_apu_cycles = snap_apu_target(&m->state) - (bad != 0u ? 1u : 0u);
+}
+static void scn_head(xkq_core_snes *m, uint32_t bad) { m->state.snes_input_head = bad != 0u ? 16u : 15u; }
+static void scn_count(xkq_core_snes *m, uint32_t bad) {
+  uint32_t i;
+  for (i = 0u; i < 16u; i++) CHECK(xkq_core_snes_queue_input(&m->state, 0u, 1u + i, m->state.clock + 100000u + 50u * i) == XKQ_SNES_INPUT_OK);
+  if (bad != 0u) m->state.snes_input_count = 17u;
+}
+static void scn_queue_two(xkq_core_snes *m) {
+  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0001u, m->state.clock + 5000u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0002u, m->state.clock + 6000u) == XKQ_SNES_INPUT_OK);
+}
+static void scn_queue_order(xkq_core_snes *m, uint32_t bad) {
+  scn_queue_two(m);
+  if (bad != 0u) m->state.snes_input_at[(m->state.snes_input_head + 1u) % 16u] = m->state.clock + 4000u; /* before the first */
+}
+static void scn_queue_cursor(xkq_core_snes *m, uint32_t bad) {
+  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0001u, m->state.clock + 5000u) == XKQ_SNES_INPUT_OK);
+  if (bad != 0u) {
+    m->state.snes_input_at[m->state.snes_input_head] = m->state.snes_event_cursor - 1u;
+    m->state.snes_input_last_at = m->state.snes_event_cursor - 1u;
+  }
+}
+static void scn_queue_state(xkq_core_snes *m, uint32_t bad) {
+  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0FFFu, m->state.clock + 5000u) == XKQ_SNES_INPUT_OK);
+  if (bad != 0u) m->state.snes_input_state[m->state.snes_input_head] = 0x1000u;
+}
+static void scn_queue_last(xkq_core_snes *m, uint32_t bad) {
+  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0001u, m->state.clock + 5000u) == XKQ_SNES_INPUT_OK);
+  if (bad != 0u) m->state.snes_input_last_at += 1u;
+}
+static void scn_queue_nolast(xkq_core_snes *m, uint32_t bad) {
+  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0001u, m->state.clock + 5000u) == XKQ_SNES_INPUT_OK);
+  if (bad != 0u) m->state.snes_input_has_last = 0u;
+}
+static void scn_last_max(xkq_core_snes *m, uint32_t bad) {
+  m->state.snes_input_has_last = 1u;
+  m->state.snes_input_last_at = ((uint64_t)1u << 62) + (bad != 0u ? 1u : 0u); /* XKQ_RUN_TARGET_MAX is 2^62 */
+}
+static void scn_auto_busy(xkq_core_snes *m, uint32_t bad) {
+  m->state.snes_auto_busy = 1u;
+  m->state.snes_auto_start_at = bad != 0u ? m->state.clock + 1000u : 0u;
+  m->state.snes_auto_end_at = m->state.clock + 2000u;
+}
+static void scn_auto_idle_end(xkq_core_snes *m, uint32_t bad) {
+  m->state.snes_auto_busy = 0u;
+  m->state.snes_auto_start_at = bad != 0u ? 0u : m->state.clock + 1000u;
+  m->state.snes_auto_end_at = bad != 0u ? m->state.clock + 5000u : m->state.clock + 2000u;
+}
+static void scn_auto_order(xkq_core_snes *m, uint32_t bad) {
+  m->state.snes_auto_busy = 0u;
+  m->state.snes_auto_start_at = m->state.clock + (bad != 0u ? 3000u : 2000u);
+  m->state.snes_auto_end_at = m->state.clock + 2000u;
+}
+static void scn_auto_cursor(xkq_core_snes *m, uint32_t bad) {
+  m->state.snes_auto_busy = 0u;
+  m->state.snes_auto_start_at = bad != 0u ? m->state.snes_event_cursor - 1u : m->state.snes_event_cursor;
+  m->state.snes_auto_end_at = m->state.clock + 2000u;
+}
+static void scn_next_line_one(xkq_core_snes *m, uint32_t bad) {
+  /* a boundary state has no pending line: next_line_clock must exceed the clock (settle leaves it above) */
+  m->state.snes_next_line_clock = m->state.clock + (bad != 0u ? 0u : 1u);
+}
+static void scn_next_line_many(xkq_core_snes *m, uint32_t bad) {
+  /* 262 pending lines is the most the preflight catch-up counts; the advance still faults because the audio clock sits at the clock,
+   * after the first line event it would have to process (the drift this plan found between the preflight and the real settle) */
+  if (bad != 0u) {
+    m->state.snes_next_line_clock = m->state.clock - (uint64_t)1364u * 261u;
+    m->state.snes_last_frame_clock = 0u;
+  }
+}
+static void scn_cursor_behind(xkq_core_snes *m, uint32_t bad) { m->state.snes_event_cursor = m->state.clock - (bad != 0u ? 1u : 0u); }
+static void scn_audio_clock_behind(xkq_core_snes *m, uint32_t bad) { m->state.snes_audio_clock = m->state.clock - (bad != 0u ? 1u : 0u); }
+static void scn_applied(xkq_core_snes *m, uint32_t bad) {
+  /* one queued event due exactly now; applied + due must not overflow (S:583) */
+  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0001u, m->state.clock) == XKQ_SNES_INPUT_OK);
+  m->state.snes_input_applied = bad != 0u ? UINT64_MAX : UINT64_MAX - 1u;
+}
+static void scn_pad0(xkq_core_snes *m, uint32_t bad) { m->state.pad0 = bad != 0u ? 1u : 4u; }
+static void scn_pad0_eight(xkq_core_snes *m, uint32_t bad) { m->state.pad0 = bad != 0u ? 8u : 0u; }
+/* DMA guest mid-transfer: channel 0, mode 1 (pattern length 2), pending mask 1 */
+static void scn_dma_channel8(xkq_core_snes *m, uint32_t bad) { if (bad != 0u) m->state.snes_dma_channel = 8u; }
+static void scn_dma_bit_clear(xkq_core_snes *m, uint32_t bad) { if (bad != 0u) m->state.snes_dma_pending_mask = 0u; }
+static void scn_dma_remaining0(xkq_core_snes *m, uint32_t bad) { if (bad != 0u) m->state.snes_dma_remaining[0] = 0u; }
+static void scn_dma_count(xkq_core_snes *m, uint32_t bad) { if (bad != 0u) m->state.snes_dma_regs[0][5] ^= 1u; }
+static void scn_dma_pattern(xkq_core_snes *m, uint32_t bad) { m->state.snes_dma_pattern_index = bad != 0u ? 2u : 1u; }
+static void scn_dma_other(xkq_core_snes *m, uint32_t bad) { if (bad != 0u) m->state.snes_dma_remaining[7] = 1u; }
+static void scn_dma_active2(xkq_core_snes *m, uint32_t bad) { if (bad != 0u) m->state.snes_dma_active = 2u; }
+
+static const snap_scn k_snap_scns[] = {
+    {"event_cursor", scn_event_cursor, 0u, SNAP_FIELD, 1u},
+    {"audio_clock", scn_audio_clock, 0u, SNAP_FIELD, 1u},
+    {"audio_epoch", scn_audio_epoch, 0u, SNAP_FIELD, 1u},
+    {"audio_remainder", scn_audio_remainder, 0u, SNAP_FIELD, 1u},
+    {"audio_frame_origin", scn_audio_origin, 0u, SNAP_FIELD, 1u},
+    {"apu_dsp_n", scn_dsp_n, 0u, SNAP_FIELD, 1u},
+    {"audio_total_over_clock", scn_total_gt_clock, 0u, SNAP_FIELD, 0u},
+    {"apu_cycles_target", scn_apu_cycles, 0u, SNAP_FIELD, 0u},
+    {"input_head", scn_head, 0u, SNAP_FIELD, 1u},
+    {"input_count", scn_count, 0u, SNAP_FIELD, 1u},
+    {"queue_order", scn_queue_order, 0u, SNAP_FIELD, 1u},
+    {"queue_before_cursor", scn_queue_cursor, 0u, SNAP_FIELD, 1u},
+    {"queue_state_bit", scn_queue_state, 0u, SNAP_FIELD, 1u},
+    {"queue_last_at", scn_queue_last, 0u, SNAP_FIELD, 1u},
+    {"queue_no_has_last", scn_queue_nolast, 0u, SNAP_FIELD, 1u},
+    {"input_last_at_max", scn_last_max, 0u, SNAP_FIELD, 1u},
+    {"auto_busy_start", scn_auto_busy, 0u, SNAP_FIELD, 1u},
+    {"auto_idle_end", scn_auto_idle_end, 0u, SNAP_FIELD, 1u},
+    {"auto_start_after_end", scn_auto_order, 0u, SNAP_FIELD, 1u},
+    {"auto_start_before_cursor", scn_auto_cursor, 0u, SNAP_FIELD, 1u},
+    {"next_line_pending_one", scn_next_line_one, 0u, SNAP_FIELD, 0u},
+    {"next_line_pending_many", scn_next_line_many, 0u, SNAP_FIELD, 1u},
+    {"event_cursor_behind", scn_cursor_behind, 0u, SNAP_FIELD, 0u},
+    {"audio_clock_behind", scn_audio_clock_behind, 0u, SNAP_FIELD, 0u},
+    {"input_applied_overflow", scn_applied, 0u, SNAP_FIELD, 1u},
+    {"pad0_one", scn_pad0, 0u, SNAP_FIELD, 0u},
+    {"pad0_eight", scn_pad0_eight, 0u, SNAP_FIELD, 0u},
+    {"dma_channel8_active", scn_dma_channel8, 1u, SNAP_FIELD, 1u},
+    {"dma_pending_bit_clear", scn_dma_bit_clear, 1u, SNAP_FIELD, 1u},
+    {"dma_remaining_zero", scn_dma_remaining0, 1u, SNAP_FIELD, 1u},
+    {"dma_count_mismatch", scn_dma_count, 1u, SNAP_FIELD, 0u},
+    {"dma_pattern_index_len", scn_dma_pattern, 1u, SNAP_FIELD, 0u},
+    {"dma_other_remaining", scn_dma_other, 1u, SNAP_FIELD, 0u},
+    {"dma_active_two", scn_dma_active2, 1u, SNAP_FIELD, 0u},
+};
+#define SNAP_SCN_COUNT ((uint32_t)(sizeof k_snap_scns / sizeof k_snap_scns[0]))
+
+/* Two base machines (kind 0: the audio guest after 3 frames and one 1364-clock chunk, a non-empty ring and live DSP; kind 1: the
+ * DMA guest caught inside its transfer) and a destination of each kind, plus scratch for the mutated copy and the payload. */
+typedef struct snap_bench {
+  uint8_t *image[4];
+  xkq_core_snes *base[2];
+  xkq_core_snes *dst[2];
+  xkq_core_snes *work;
+  uint8_t *payload;
+} snap_bench;
+
+static xkq_core_snes *snap_dma_caught(uint8_t **image_out) {
+  xkq_core_snes *m = s0_new_dma_guest(0x0123456789ABCDEFull, image_out);
+  uint32_t steps = 0u;
+  m->state.wram[0x0200u] = 0xA5u;
+  m->state.wram[0x0201u] = 0x5Au;
+  m->state.wram[0x0202u] = 0x3Cu;
+  m->state.wram[0x0203u] = 0xC3u;
+  while (m->state.snes_dma_active == 0u && steps < 20000u) {
+    CHECK(xkq_core_sys_run(&m->state, m->state.clock + 4u) == XKQ_RUN_TARGET);
+    steps += 1u;
+  }
+  CHECK(m->state.snes_dma_active == 1u && m->state.snes_dma_remaining[0] > 0u && m->state.fault == XKQ_FAULT_NONE);
+  return m;
+}
+
+static void snap_bench_open(snap_bench *b) {
+  b->base[0] = apu_new_guest(0u, &b->image[0]);
+  apu_run_frames(&b->base[0]->state, APU_RUN_FRAMES);
+  snap_chunk(&b->base[0]->state, 1364u);
+  b->dst[0] = apu_new_guest(0u, &b->image[1]);
+  b->base[1] = snap_dma_caught(&b->image[2]);
+  b->dst[1] = s0_new_dma_guest(0x1111222233334444ull, &b->image[3]);
+  b->work = (xkq_core_snes *)malloc(sizeof(*b->work));
+  b->payload = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  CHECK(b->work != NULL && b->payload != NULL);
+}
+
+static void snap_bench_close(snap_bench *b) {
+  uint32_t i;
+  for (i = 0u; i < 2u; i++) {
+    free(b->base[i]);
+    free(b->dst[i]);
+  }
+  for (i = 0u; i < 4u; i++) free(b->image[i]);
+  free(b->work);
+  free(b->payload);
+}
+
+/* Copies the base machine of `kind` into the work machine. */
+static xkq_core_snes *snap_work(snap_bench *b, uint32_t kind) {
+  memcpy(b->work, b->base[kind], sizeof(*b->work));
+  return b->work;
+}
+
+/* Serializes the work machine and restores it into the destination of `kind` through the payload-level reader. */
+static const char *snap_restore_work(snap_bench *b, uint32_t kind) {
+  CHECK(xkq_core_sys_write_state(&b->work->state, b->payload, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  return xkq_core_sys_read_state(&b->dst[kind]->state, b->payload, XKQ_SNES_STATE_BYTES);
+}
+
+static void snap_expect_refusal(const char *what, const char *got, const char *want) {
+  if (got == NULL) case_failf("%s: restore accepted a hostile value (expected %s)", what, want);
+  if (strcmp(got, want) != 0) case_failf("%s: refusal %s, expected %s", what, got, want);
+}
+
+/* Case snap.field-ranges: for every row of the range table (rows whose id is snapshot.field) and every scenario row, the first value
+ * above the range (and below it where the row has a lower bound) is refused with the row's id; the largest legal value is accepted
+ * by the same restore path and, where the row says so, the restored machine then advances one 1364-clock chunk without a fault.
+ * The destination is checked after each refusal: its serialization equals what it held before. The base machines are valid (their
+ * own restore is accepted before the loop: the control that proves the harness can accept). Negative control: the harness runs the
+ * table against an unmodified copy and expects acceptance, so a refusal that comes from the copy itself fails loudly. */
+static void snap_check_one_row(snap_bench *b, uint32_t kind, const snap_row *r, uint8_t *keep) {
+  uint32_t which;
+  const char *got;
+  (void)kind;
+  for (which = 1u; which <= 2u; which++) {
+    if (which == 2u && snap_row_has_low(r) == 0u) continue;
+    CHECK(xkq_core_sys_write_state(&b->dst[0]->state, keep, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+    snap_work(b, 0u);
+    snap_apply_row(r, &b->work->state, which);
+    got = snap_restore_work(b, 0u);
+    snap_expect_refusal(r->name, got, r->id);
+    CHECK(xkq_core_sys_write_state(&b->dst[0]->state, b->payload, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+    if (memcmp(keep, b->payload, XKQ_SNES_STATE_BYTES) != 0) case_failf("%s: a refused restore changed the destination", r->name);
+  }
+  snap_work(b, 0u);
+  snap_apply_row(r, &b->work->state, 0u);
+  got = snap_restore_work(b, 0u);
+  if (got != NULL) case_failf("%s: the largest legal value was refused (%s)", r->name, got);
+  if (r->adv != 0u) {
+    snap_chunk_named(r->name, &b->dst[0]->state, 1364u);
+  }
+}
+
+static void snap_run_rows(const char *id, uint32_t *ran) {
+  snap_bench b;
+  uint8_t *keep = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint32_t i;
+  CHECK(keep != NULL);
+  snap_bench_open(&b);
+  /* control: the unmodified base restores and advances */
+  snap_work(&b, 0u);
+  CHECK(snap_restore_work(&b, 0u) == NULL);
+  snap_chunk(&b.dst[0]->state, 1364u);
+  for (i = 0u; i < SNAP_ROW_COUNT; i++) {
+    if (strcmp(k_snap_rows[i].id, id) != 0) continue;
+    snap_check_one_row(&b, 0u, &k_snap_rows[i], keep);
+    /* the next row starts from a clean destination */
+    snap_work(&b, 0u);
+    CHECK(snap_restore_work(&b, 0u) == NULL);
+    *ran += 1u;
+  }
+  free(keep);
+  snap_bench_close(&b);
+}
+
+static void snap_run_scns(uint32_t *ran, uint32_t differential) {
+  snap_bench b;
+  uint32_t i;
+  const char *got;
+  snap_bench_open(&b);
+  for (i = 0u; i < SNAP_SCN_COUNT; i++) {
+    const snap_scn *sc = &k_snap_scns[i];
+    xkq_core_snes *w;
+    if (differential != 0u && sc->pf == 0u) continue;
+    /* (b) the bad state is refused */
+    w = snap_work(&b, sc->kind);
+    sc->fn(w, 1u);
+    got = snap_restore_work(&b, sc->kind);
+    snap_expect_refusal(sc->name, got, sc->id);
+    if (differential != 0u) {
+      /* (a) the same bad state faults on its next advance */
+      w = snap_work(&b, sc->kind);
+      sc->fn(w, 1u);
+      (void)xkq_core_sys_run(&w->state, w->state.clock + 1364u);
+      if (w->state.fault == XKQ_FAULT_NONE) case_failf("%s: restore refuses but the advance of the bad machine does not fault", sc->name);
+    }
+    /* (c) the largest legal neighbour is accepted and advances without a fault */
+    w = snap_work(&b, sc->kind);
+    sc->fn(w, 0u);
+    got = snap_restore_work(&b, sc->kind);
+    if (got != NULL) case_failf("%s: the legal neighbour was refused (%s)", sc->name, got);
+    snap_chunk_named(sc->name, &b.dst[sc->kind]->state, 1364u);
+    if (differential != 0u) {
+      w = snap_work(&b, sc->kind);
+      sc->fn(w, 0u);
+      snap_chunk_named(sc->name, &w->state, 1364u);
+    }
+    *ran += 1u;
+  }
+  snap_bench_close(&b);
+}
+
+static void case_snap_field_ranges(void) {
+  uint32_t ran = 0u;
+  snap_run_rows(SNAP_FIELD, &ran);
+  snap_run_scns(&ran, 0u);
+  /* the table has 96 field rows and 34 scenario rows at plan 11-02; a dropped row would lower the count */
+  CHECK(ran == 96u + 34u);
+}
+
+/* Case snap.reserved-words: every zero-validated word set to 1 in its last element is refused as snapshot.reserved and the zero
+ * value is accepted; pad0 = 4 is accepted, pad0 = 1 and 8 are refused as snapshot.field (scenario rows pad0_one and pad0_eight run in
+ * snap.field-ranges; here the accepted values are asserted explicitly). */
+static void case_snap_reserved_words(void) {
+  uint32_t ran = 0u;
+  snap_bench b;
+  snap_run_rows(SNAP_RESV, &ran);
+  CHECK(ran == 10u);
+  snap_bench_open(&b);
+  snap_work(&b, 0u);
+  b.work->state.pad0 = 4u;
+  CHECK(snap_restore_work(&b, 0u) == NULL && b.dst[0]->state.pad0 == 4u);
+  snap_work(&b, 0u);
+  b.work->state.pad0 = 0u;
+  CHECK(snap_restore_work(&b, 0u) == NULL && b.dst[0]->state.pad0 == 0u);
+  snap_work(&b, 0u);
+  b.work->state.pad0 = 1u;
+  snap_expect_refusal("pad0=1", snap_restore_work(&b, 0u), SNAP_FIELD);
+  snap_work(&b, 0u);
+  b.work->state.pad0 = 8u;
+  snap_expect_refusal("pad0=8", snap_restore_work(&b, 0u), SNAP_FIELD);
+  snap_bench_close(&b);
+}
+
+/* Case snap.fault-refused: (1) a machine driven to a real fault (snes_line poked to 262 on a copy, one advance: the preflight
+ * rejects it and the sticky fault is TIME_RANGE, value 3) cannot be snapshotted: xkq_core_snes_snapshot_write returns 0 with
+ * snapshot.fault and writes nothing (the buffer keeps its 0xEE fill). (2) A valid payload with the CPU fault word (payload offset
+ * 56 + 52 = 108) set to 1, 2 and 3 is refused as snapshot.fault by the payload reader, and with pins_emx (offset 56 + 48 = 104)
+ * set to 16 as well. The control is the unpatched payload, accepted. Faults 1 and 2 are payload edits only: the write side
+ * check is the single comparison fault != 0, so one real fault proves it for every value. */
+static void case_snap_fault_refused(void) {
+  snap_bench b;
+  uint32_t i;
+  uint32_t k;
+  const char *why = NULL;
+  uint8_t *buf = (uint8_t *)malloc(SNAP_BYTES);
+  static const uint32_t faults[3] = {1u, 2u, 3u};
+  CHECK(buf != NULL);
+  snap_bench_open(&b);
+  snap_work(&b, 0u);
+  b.work->state.snes_line = 262u;
+  CHECK(xkq_core_sys_run(&b.work->state, b.work->state.clock + 1364u) == XKQ_RUN_FAULT);
+  CHECK(b.work->state.fault == XKQ_FAULT_TIME_RANGE && XKQ_FAULT_TIME_RANGE == 3u);
+  memset(buf, 0xEE, SNAP_BYTES);
+  CHECK(xkq_core_snes_snapshot_write(b.work, 1u, 0u, 0u, buf, SNAP_BYTES, &why) == 0u);
+  CHECK(why != NULL && strcmp(why, "snapshot.fault") == 0);
+  for (i = 0u; i < SNAP_BYTES; i++) {
+    if (buf[i] != 0xEEu) case_failf("a refused snapshot wrote byte %u", (unsigned)i);
+  }
+  snap_work(&b, 0u);
+  CHECK(xkq_core_sys_write_state(&b.work->state, b.payload, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(xkq_core_sys_read_state(&b.dst[0]->state, b.payload, XKQ_SNES_STATE_BYTES) == NULL);
+  for (k = 0u; k < 3u; k++) {
+    snap_work(&b, 0u);
+    CHECK(xkq_core_sys_write_state(&b.work->state, b.payload, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+    CHECK(snap_u32(b.payload, 108u) == 0u);
+    snap_put32_at(b.payload, 108u, faults[k]);
+    snap_expect_refusal("payload fault", xkq_core_sys_read_state(&b.dst[0]->state, b.payload, XKQ_SNES_STATE_BYTES), "snapshot.fault");
+  }
+  snap_work(&b, 0u);
+  CHECK(xkq_core_sys_write_state(&b.work->state, b.payload, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(snap_u32(b.payload, 104u) == 0u);
+  snap_put32_at(b.payload, 104u, 16u);
+  snap_expect_refusal("pins_emx", xkq_core_sys_read_state(&b.dst[0]->state, b.payload, XKQ_SNES_STATE_BYTES), "snapshot.fault");
+  snap_bench_close(&b);
+  free(buf);
+}
+
+/* Case snap.facade-fields: the three facade scalars are written into the header of snapshots of the audio base machine (clock C,
+ * samples T read from the machine) and restored through xkq_core_snes_snapshot_restore: advanced = 2, advanced = 1 on a machine at
+ * clock 0, advanced = 0 on a machine with clock above 0, last_audio_samples = 8193 on a machine with T = 9000 (the cap), last_audio_samples
+ * = T + 1, last_master_delta = C + 1 are each refused as snapshot.facade and each boundary value (advanced 0 at clock 0, advanced 1 at
+ * clock above 0, last_audio_samples 8192 with T = 9000, last_audio_samples = T, last_master_delta = C) is accepted. */
+static const char *snap_facade_try(snap_bench *b, const xkq_core_snes *src, uint32_t adv, uint32_t aud, uint64_t delta) {
+  uint8_t *buf = (uint8_t *)malloc(SNAP_BYTES);
+  const char *why = NULL;
+  const char *got;
+  CHECK(buf != NULL);
+  CHECK(xkq_core_snes_snapshot_write(src, adv, aud, delta, buf, SNAP_BYTES, &why) == SNAP_BYTES);
+  got = snap_restore_core(b->dst[0], buf);
+  free(buf);
+  return got;
+}
+
+static void case_snap_facade_fields(void) {
+  snap_bench b;
+  xkq_core_snes *w;
+  uint64_t clock;
+  uint64_t total;
   uint8_t *image;
-  xkq_core_snes *b = snap_new_machine(0x31415926ull, &image);
+  xkq_core_snes *fresh;
+  snap_bench_open(&b);
+  w = snap_work(&b, 0u);
+  clock = w->state.clock;
+  total = w->state.snes_audio_samples_total;
+  CHECK(clock > 1364u && total > 100u && total < 8192u);
+  CHECK(snap_facade_try(&b, w, 1u, 50u, 1364u) == NULL);
+  snap_expect_refusal("advanced=2", snap_facade_try(&b, w, 2u, 50u, 1364u), "snapshot.facade");
+  snap_expect_refusal("advanced=0 with clock", snap_facade_try(&b, w, 0u, 50u, 1364u), "snapshot.facade");
+  snap_expect_refusal("audio above total", snap_facade_try(&b, w, 1u, (uint32_t)total + 1u, 1364u), "snapshot.facade");
+  CHECK(snap_facade_try(&b, w, 1u, (uint32_t)total, 1364u) == NULL);
+  snap_expect_refusal("delta above clock", snap_facade_try(&b, w, 1u, 50u, clock + 1u), "snapshot.facade");
+  CHECK(snap_facade_try(&b, w, 1u, 50u, clock) == NULL);
+  /* the 8192 cap: a machine whose sample total is 9000 (set consistently: dsp_n, origin and the SPC700 target) */
+  snap_work(&b, 0u);
+  w = b.work;
+  w->state.snes_audio_samples_total = 9000u;
+  w->state.snes_apu_dsp_n = 9000u;
+  w->state.snes_audio_frame_origin_total = 0u;
+  w->state.snes_apu_cycles = snap_apu_target(&w->state);
+  CHECK(snap_facade_try(&b, w, 1u, 8192u, 1364u) == NULL);
+  snap_expect_refusal("audio above 8192", snap_facade_try(&b, w, 1u, 8193u, 1364u), "snapshot.facade");
+  /* clock 0: a freshly powered machine */
+  fresh = apu_new_guest(0u, &image);
+  CHECK(fresh->state.clock == 0u);
+  CHECK(snap_facade_try(&b, fresh, 0u, 0u, 0u) == NULL);
+  snap_expect_refusal("advanced=1 at clock 0", snap_facade_try(&b, fresh, 1u, 0u, 0u), "snapshot.facade");
+  free(fresh);
+  free(image);
+  snap_bench_close(&b);
+}
+
+/* Case snap.refusal-leaves-state: the destination (the audio machine advanced 5 more chunks than the snapshot source) is restored from
+ * an edited snapshot for each refusal id: magic, version, length (short and one byte of trailing data are length and trailing), crc,
+ * profile, content (a destination loaded with another image), field, reserved, fault, facade, and a field refusal discovered
+ * LATE in the payload (the last serialized field, the DSP noise register). Before and after each refusal the destination's 528408
+ * serialized bytes are equal, and one further chunk run on it equals the same chunk on an untouched twin (write_state after the chunk).
+ * Control: the same restore of the unedited snapshot is accepted. Predicted ids are written in the table below before the run. */
+static void snap_leaves_one(snap_bench *b, xkq_core_snes *dst, xkq_core_snes *twin, const uint8_t *snap, uint32_t size,
+                            const char *want, const char *label) {
+  uint8_t *before = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *after = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *twin_after = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint32_t adv = 0xDEADu;
+  uint32_t aud = 0xBEEFu;
+  uint64_t delta = 0xFEEDu;
+  const char *got;
+  (void)b;
+  CHECK(before != NULL && after != NULL && twin_after != NULL);
+  snap_write_payload(&dst->state, before);
+  got = xkq_core_snes_snapshot_restore(dst, snap, size, &adv, &aud, &delta);
+  snap_expect_refusal(label, got, want);
+  CHECK(adv == 0xDEADu && aud == 0xBEEFu && delta == 0xFEEDu);
+  snap_write_payload(&dst->state, after);
+  if (memcmp(before, after, XKQ_SNES_STATE_BYTES) != 0) case_failf("%s: a refused restore changed the destination", label);
+  /* the following advance equals an untouched twin's */
+  snap_chunk(&dst->state, 1364u);
+  snap_chunk(&twin->state, 1364u);
+  snap_write_payload(&dst->state, after);
+  snap_write_payload(&twin->state, twin_after);
+  if (memcmp(after, twin_after, XKQ_SNES_STATE_BYTES) != 0) case_failf("%s: advance differs from the untouched twin", label);
+  free(before);
+  free(after);
+  free(twin_after);
+}
+
+static void case_snap_refusal_leaves_state(void) {
+  snap_bench b;
+  uint8_t *snap;
+  uint8_t *edited = (uint8_t *)malloc(SNAP_BYTES + 1u);
+  xkq_core_snes *twin;
+  xkq_core_snes *w;
+  uint32_t i;
+  CHECK(edited != NULL);
+  snap_bench_open(&b);
+  snap = snap_take(b.base[0]);
+  /* destination and twin: the same machine advanced 5 chunks further than the snapshot source */
+  memcpy(b.dst[0], b.base[0], sizeof(*b.dst[0]));
+  for (i = 0u; i < 5u; i++) snap_chunk(&b.dst[0]->state, 1364u);
+  twin = (xkq_core_snes *)malloc(sizeof(*twin));
+  CHECK(twin != NULL);
+  memcpy(twin, b.dst[0], sizeof(*twin));
+  /* snapshot edits (CRC recomputed so the refusal comes from the field under test, not the trailer gate) */
+#define LEAVES_FROM(label, want, edit_stmt)                                                           \
+  do {                                                                                                \
+    memcpy(edited, snap, SNAP_BYTES);                                                                 \
+    edit_stmt;                                                                                        \
+    snap_recrc(edited);                                                                               \
+    snap_leaves_one(&b, b.dst[0], twin, edited, SNAP_BYTES, want, label);                             \
+    memcpy(twin, b.dst[0], sizeof(*twin)); /* the dst and twin advanced equally; keep them equal */ \
+  } while (0)
+  LEAVES_FROM("magic", "snapshot.magic", edited[0] ^= 1u);
+  LEAVES_FROM("version", "snapshot.version", edited[4] = 2u);
+  LEAVES_FROM("length", "snapshot.length", edited[60] ^= 1u);
+  LEAVES_FROM("profile", "snapshot.profile", edited[12] = 'x');
+  LEAVES_FROM("reserved header", "snapshot.reserved", edited[5] = 1u);
+  LEAVES_FROM("facade", "snapshot.facade", edited[44] = 2u);
+  LEAVES_FROM("fault", "snapshot.fault", edited[64u + 108u] = 1u);
+  LEAVES_FROM("reserved payload", "snapshot.reserved", edited[64u + 172u] = 1u); /* pad1 */
+  /* snes_line (payload offset 131300, a 32-bit word): 256 + 16 = 272, above the 261 maximum */
+  LEAVES_FROM("field", "snapshot.field", (edited[64u + 131300u + 1u] = 1u, edited[64u + 131300u] = 0x10u));
+#undef LEAVES_FROM
+  /* late refusal: the last serialized field before the counters, the DSP noise word (payload offset 495620, section dsp_noise) */
+  memcpy(edited, snap, SNAP_BYTES);
+  edited[64u + 495620u + 1u] = 0x80u; /* noise = 0x8000 + low byte, above 0x7FFF */
+  snap_recrc(edited);
+  snap_leaves_one(&b, b.dst[0], twin, edited, SNAP_BYTES, "snapshot.field", "late field (noise)");
+  memcpy(twin, b.dst[0], sizeof(*twin));
+  /* crc: one flipped payload bit without recomputing the trailer */
+  memcpy(edited, snap, SNAP_BYTES);
+  edited[64u + 5000u] ^= 0x10u;
+  snap_leaves_one(&b, b.dst[0], twin, edited, SNAP_BYTES, "snapshot.crc", "crc");
+  memcpy(twin, b.dst[0], sizeof(*twin));
+  /* sizes: one byte short and one byte long */
+  snap_leaves_one(&b, b.dst[0], twin, snap, SNAP_BYTES - 1u, "snapshot.length", "short");
+  memcpy(twin, b.dst[0], sizeof(*twin));
+  memcpy(edited, snap, SNAP_BYTES);
+  edited[SNAP_BYTES] = 0u;
+  snap_leaves_one(&b, b.dst[0], twin, edited, SNAP_BYTES + 1u, "snapshot.trailing", "trailing");
+  memcpy(twin, b.dst[0], sizeof(*twin));
+  /* content: a destination built from the DMA guest image has another content CRC */
+  w = b.dst[1];
+  memcpy(twin, w, sizeof(*twin));
+  snap_leaves_one(&b, w, twin, snap, SNAP_BYTES, "snapshot.content", "content");
+  /* control: the unedited snapshot restores */
+  CHECK(snap_restore_core(b.dst[0], snap) == NULL);
+  free(snap);
+  free(edited);
+  free(twin);
+  snap_bench_close(&b);
+}
+
+/* Case snap.differential-preflight: read_state and the scheduler preflight (snes_events_preflight, sys.c) cannot drift. One table of
+ * (field, invalid value, valid value): every range row marked pf (the rows that mirror a condition of S:532-583) and every scenario
+ * row marked pf (the relation conditions: input queue order, last queued time, auto-read start and end rules, the 262-line catch-up and
+ * its frame-wrap and frame-id rules, applied-count overflow, the audio projection rules, and the DMA service invariant). For each:
+ * (a) the invalid value poked into a copy of the running machine makes its next advance (one 1364-clock request, whose first settle
+ * runs the preflight at t = clock) fault, (b) the same machine written and restored is refused with the row's id, (c) the valid value is
+ * accepted by the restore and the machine advances a chunk without a fault, both from the poked machine and from the restored one.
+ * Direction one (restore refuses everything preflight rejects) is (a) with (b); direction two (everything restore accepts advances) is (c).
+ * Rows that only the restore refuses (the extra rows of the table: for example dma_count_mismatch, audio_total_over_clock) are
+ * marked pf 0 and are covered by snap.field-ranges only. Not exercised by any advance (documented gap): the overflow terms of the
+ * catch-up loop and the audio projection that need a clock within 4608 of 2^64, which the run entry refuses before the preflight;
+ * the restore replays them for equality by reading, and no case claims more. */
+static void snap_run_pf_rows(snap_bench *b, uint32_t *ran) {
+  uint32_t i;
+  for (i = 0u; i < SNAP_ROW_COUNT; i++) {
+    const snap_row *r = &k_snap_rows[i];
+    xkq_core_snes *w;
+    uint32_t which;
+    if (r->pf == 0u) continue;
+    for (which = 1u; which <= 2u; which++) {
+      if (which == 2u && snap_row_has_low(r) == 0u) continue;
+      w = snap_work(b, 0u);
+      snap_apply_row(r, &w->state, which);
+      (void)xkq_core_sys_run(&w->state, w->state.clock + 1364u);
+      if (w->state.fault == XKQ_FAULT_NONE) case_failf("%s: restore refuses but the advance does not fault", r->name);
+      w = snap_work(b, 0u);
+      snap_apply_row(r, &w->state, which);
+      snap_expect_refusal(r->name, snap_restore_work(b, 0u), r->id);
+    }
+    w = snap_work(b, 0u);
+    snap_apply_row(r, &w->state, 0u);
+    snap_chunk_named(r->name, &w->state, 1364u);
+    w = snap_work(b, 0u);
+    snap_apply_row(r, &w->state, 0u);
+    if (snap_restore_work(b, 0u) != NULL) case_failf("%s: the valid value is refused", r->name);
+    snap_chunk_named(r->name, &b->dst[0]->state, 1364u);
+    *ran += 1u;
+  }
+}
+
+static void case_snap_differential_preflight(void) {
+  snap_bench b;
+  uint32_t ran = 0u;
+  uint32_t scn_ran = 0u;
+  snap_bench_open(&b);
+  snap_run_pf_rows(&b, &ran);
+  snap_bench_close(&b);
+  snap_run_scns(&scn_ran, 1u);
+  CHECK(ran == 48u && scn_ran == 23u); /* pf rows and pf scenario rows at plan 11-02: a dropped row lowers the count */
+}
+
+/* Case snap.restore-then-advance: machine A (the audio base, 3 frames plus a chunk, live DSP voice 0 and a non-empty ring) is
+ * snapshotted; machine B restores it (through the payload reader, destination seeded differently by construction: B is a second
+ * audio guest at power-on state). A and B then advance 1364-clock chunks; after EVERY chunk the 528408 serialized bytes are equal and
+ * the framebuffers are equal. Checkpoints written before the run: after chunk 1, after chunk 2 and after chunk 262 (one field of
+ * lines, 357368 clocks), a window that must contain at least one completed frame (frame_id grows, so a chunk that completes a frame is
+ * inside it). Negative control: B restored from a snapshot of A taken one chunk EARLIER diverges from A at once (the comparison is
+ * able to fail). */
+static void case_snap_restore_then_advance(void) {
+  snap_bench b;
+  uint8_t *sa = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *sb = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  xkq_core_snes *a;
+  xkq_core_snes *bb;
+  uint32_t k;
+  uint64_t frames;
+  CHECK(sa != NULL && sb != NULL);
+  snap_bench_open(&b);
+  a = b.base[0];
+  bb = b.dst[0];
+  frames = a->state.snes_frame_id;
+  snap_write_payload(&a->state, sa);
+  CHECK(xkq_core_sys_read_state(&bb->state, sa, XKQ_SNES_STATE_BYTES) == NULL);
+  for (k = 1u; k <= 262u; k++) {
+    snap_chunk(&a->state, 1364u);
+    snap_chunk(&bb->state, 1364u);
+    snap_write_payload(&a->state, sa);
+    snap_write_payload(&bb->state, sb);
+    if (memcmp(sa, sb, XKQ_SNES_STATE_BYTES) != 0) case_failf("state bytes differ after chunk %u", (unsigned)k);
+    CHECK(memcmp(a->state.snes_framebuffer, bb->state.snes_framebuffer, XKQ_SNES_FRAME_BYTES) == 0);
+    if (k == 1u || k == 2u) CHECK(a->state.snes_frame_id >= frames);
+  }
+  CHECK(a->state.snes_frame_id > frames && bb->state.snes_frame_id == a->state.snes_frame_id);
+  /* negative control: restore from the state of A one chunk behind: the next chunk of B differs from A's */
+  memcpy(b.work, a, sizeof(*b.work));
+  snap_write_payload(&b.work->state, sa);
+  snap_chunk(&a->state, 1364u);
+  CHECK(xkq_core_sys_read_state(&bb->state, sa, XKQ_SNES_STATE_BYTES) == NULL);
+  snap_write_payload(&a->state, sa);
+  snap_write_payload(&bb->state, sb);
+  CHECK(memcmp(sa, sb, XKQ_SNES_STATE_BYTES) != 0);
+  free(sa);
+  free(sb);
+  snap_bench_close(&b);
+}
+
+/* Case snap.used-machine-poison: two destinations restore the same snapshot; one is a power-on machine, the other has EVERY
+ * excluded field filled with a non-zero poison first: trace ring words 0xA5A5A5A5A5A5A5A5, trace_count 0x5555, trace_mark 0x3333,
+ * trace_fold 0x7777, trace_overflow 1, sync_policy 1, both line scratch arrays 0xA5, math_pad 0xA5A5A5A5, snes_reserved0 and
+ * snes_reserved 0x5A5A, snes_apu_pad 0xA5. The excluded fields must not leak into behaviour: after the restore both machines give equal
+ * serialized bytes and equal framebuffers after each of 80 chunks of 4093 clocks (327440 clocks, a window with the beam through the
+ * visible lines, so the line scratch is exercised) and their own trace_count and trace_fold are equal after the first chunk (the
+ * poison is gone). Control: before the restore the poison is really in place. */
+static void case_snap_used_machine_poison(void) {
+  snap_bench b;
+  xkq_core_snes *p;
+  xkq_core_snes *c;
+  uint8_t *sp = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *sc = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *img_c;
+  uint32_t i;
+  CHECK(sp != NULL && sc != NULL);
+  snap_bench_open(&b);
+  p = b.dst[0];
+  c = apu_new_guest(0u, &img_c);
+  for (i = 0u; i < XKQ_TRACE_RECORDS; i++) {
+    p->state.trace[i].t_start = 0xA5A5A5A5A5A5A5A5ull;
+    p->state.trace[i].w0 = 0xA5A5A5A5u;
+    p->state.trace[i].w1 = 0xA5A5A5A5u;
+    p->state.trace[i].cost = 0xA5A5A5A5u;
+    p->state.trace[i].stall = 0xA5A5A5A5u;
+  }
+  p->state.trace_count = 0x5555u;
+  p->state.trace_mark = 0x3333u;
+  p->state.trace_fold = 0x7777u;
+  p->state.trace_overflow = 1u;
+  p->state.sync_policy = 1u;
+  for (i = 0u; i < 256u; i++) {
+    p->state.snes_line_obj_color[i] = 0xA5u;
+    p->state.snes_line_obj_prio[i] = 0xA5u;
+  }
+  p->state.snes_ppu_math_pad[0] = 0xA5A5A5A5u;
+  p->state.snes_reserved0 = 0x5A5Au;
+  p->state.snes_reserved = 0x5A5Au;
+  for (i = 0u; i < 8u; i++) p->state.snes_apu_pad[i] = 0xA5u;
+  CHECK(p->state.trace_count == 0x5555u && p->state.sync_policy == 1u && p->state.snes_line_obj_color[7] == 0xA5u);
+  snap_write_payload(&b.base[0]->state, sp);
+  CHECK(xkq_core_sys_read_state(&p->state, sp, XKQ_SNES_STATE_BYTES) == NULL);
+  CHECK(xkq_core_sys_read_state(&c->state, sp, XKQ_SNES_STATE_BYTES) == NULL);
+  CHECK(p->state.trace_count == 0u && p->state.sync_policy == 0u && p->state.snes_line_obj_prio[255] == 0u);
+  for (i = 0u; i < 80u; i++) {
+    snap_chunk(&p->state, 4093u);
+    snap_chunk(&c->state, 4093u);
+    snap_write_payload(&p->state, sp);
+    snap_write_payload(&c->state, sc);
+    if (memcmp(sp, sc, XKQ_SNES_STATE_BYTES) != 0) case_failf("state bytes differ after chunk %u", (unsigned)i);
+    CHECK(memcmp(p->state.snes_framebuffer, c->state.snes_framebuffer, XKQ_SNES_FRAME_BYTES) == 0);
+    if (i == 0u) CHECK(p->state.trace_count == c->state.trace_count && p->state.trace_fold == c->state.trace_fold);
+  }
+  free(sp);
+  free(sc);
+  free(c);
+  free(img_c);
+  snap_bench_close(&b);
+}
+
+/* Plan 11-02 rework of snap.read-write-identity: the random payload must now satisfy the range table and the relations. The recipe
+ * (all values hand-chosen): fill with the xorshift64 stream as before; patch the CPU words as before; overlay from a VALID payload
+ * (the audio base machine) the relation-bound sections (clock_block, event_cursor, pad_input, input_times, input_queue_at,
+ * input_queue_state, frame_clocks, dma_control, audio_model, apu_counters); then give every independent row of the range table a random in-range
+ * value (an element is lo + stream mod (hi - lo + 1); the two mask rows, snes_nmitimen and spc_ctl, are masked to their legal bits;
+ * zero rows are zeroed). The payload offset of each row is found by poking a pattern into a zeroed struct and locating it in
+ * write_state output (independent of the validator's own offsets), so a row whose offset the validator got wrong still fails. Read
+ * then write must reproduce every byte. Negative control as before (enable word 0 is refused). */
+static uint32_t snap_payload_offset(const snap_row *r) {
+  xkq_core_sys *z = (xkq_core_sys *)calloc(1u, sizeof(*z));
+  uint8_t *pay = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint32_t found = 0u;
+  uint32_t hits = 0u;
+  uint32_t i;
+  uint32_t j;
+  CHECK(z != NULL && pay != NULL);
+  z->snes_enabled = 1u;
+  for (j = 0u; j < r->width; j++) ((uint8_t *)z)[r->at + j] = (uint8_t)(0xA1u + j);
+  CHECK(xkq_core_sys_write_state(z, pay, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  for (i = 0u; i + r->width <= XKQ_SNES_STATE_BYTES; i++) {
+    uint32_t match = 1u;
+    for (j = 0u; j < r->width; j++) {
+      if (pay[i + j] != (uint8_t)(0xA1u + j)) {
+        match = 0u;
+        break;
+      }
+    }
+    if (match != 0u) {
+      found = i;
+      hits += 1u;
+    }
+  }
+  if (hits != 1u) case_failf("row %s: pattern found %u times in the payload", r->name, (unsigned)hits);
+  free(z);
+  free(pay);
+  return found;
+}
+
+static void case_snap_read_write_identity(void) {
+  static const char *const overlay[] = {"clock_block", "event_cursor", "pad_input", "input_times", "input_queue_at",
+                                        "input_queue_state", "frame_clocks", "dma_control", "audio_model", "apu_counters"};
+  snap_bench b;
   uint8_t *in = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
   uint8_t *out = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
   uint8_t *keep = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *valid = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
   uint64_t x = 0x9E3779B97F4A7C15ull;
   uint32_t i;
-  CHECK(in != NULL && out != NULL && keep != NULL);
+  uint32_t k;
+  uint32_t e;
+  CHECK(in != NULL && out != NULL && keep != NULL && valid != NULL);
+  snap_bench_open(&b);
+  snap_write_payload(&b.base[0]->state, valid);
   for (i = 0u; i < XKQ_SNES_STATE_BYTES; i++) {
     x ^= x << 13;
     x ^= x >> 7;
@@ -759,23 +1713,46 @@ static void case_snap_read_write_identity(void) {
   snap_zero_section(in, "audio_model", 44u, 4u);
   snap_zero_section(in, "ppu2_reserved", 0u, 12u);
   snap_zero_section(in, "hdma_reserved", 0u, 12u);
-  snap_write_payload(&b->state, keep);
+  for (k = 0u; k < (uint32_t)(sizeof overlay / sizeof overlay[0]); k++) {
+    const xkq_state_section *sec = snap_section(overlay[k]);
+    memcpy(in + sec->offset, valid + sec->offset, sec->length);
+  }
+  for (k = 0u; k < SNAP_ROW_COUNT; k++) {
+    const snap_row *r = &k_snap_rows[k];
+    uint32_t at = snap_payload_offset(r);
+    uint64_t span = (uint64_t)(r->hi - r->lo) + 1u;
+    for (e = 0u; e < r->count; e++) {
+      uint64_t v;
+      uint32_t j;
+      x ^= x << 13;
+      x ^= x >> 7;
+      x ^= x << 17;
+      v = (uint64_t)(r->lo + (int64_t)((x >> 20) % span));
+      if (strcmp(r->name, "snes_nmitimen") == 0) v &= 0xB1u;
+      if (strcmp(r->name, "spc_ctl") == 0) v &= 0x87u;
+      for (j = 0u; j < r->width; j++) in[at + e * r->width + j] = (uint8_t)(v >> (8u * j));
+    }
+  }
+  snap_write_payload(&b.dst[0]->state, keep);
   {
     uint8_t saved = in[snap_section("ext_enable")->offset];
     in[snap_section("ext_enable")->offset] = 0u;
-    CHECK(strcmp(xkq_core_sys_read_state(&b->state, in, XKQ_SNES_STATE_BYTES), "snapshot.field") == 0);
-    snap_write_payload(&b->state, out);
+    CHECK(strcmp(xkq_core_sys_read_state(&b.dst[0]->state, in, XKQ_SNES_STATE_BYTES), "snapshot.field") == 0);
+    snap_write_payload(&b.dst[0]->state, out);
     CHECK(memcmp(keep, out, XKQ_SNES_STATE_BYTES) == 0);
     in[snap_section("ext_enable")->offset] = saved;
   }
-  CHECK(xkq_core_sys_read_state(&b->state, in, XKQ_SNES_STATE_BYTES) == NULL);
-  snap_write_payload(&b->state, out);
+  {
+    const char *got = xkq_core_sys_read_state(&b.dst[0]->state, in, XKQ_SNES_STATE_BYTES);
+    if (got != NULL) case_failf("the random in-range payload was refused: %s", got);
+  }
+  snap_write_payload(&b.dst[0]->state, out);
   for (i = 0u; i < XKQ_SNES_STATE_BYTES; i++) {
     if (in[i] != out[i]) case_failf("byte %u differs after read then write (in %02x out %02x)", (unsigned)i, in[i], out[i]);
   }
   free(in);
   free(out);
   free(keep);
-  free(b);
-  free(image);
+  free(valid);
+  snap_bench_close(&b);
 }

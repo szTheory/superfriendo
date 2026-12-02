@@ -212,3 +212,11 @@ ppu.m7-hdma-lines
 ppu.m7-layer-gates
 ppu.m7-floor-neg
 ppu.forceblank-bright
+snap.field-ranges
+snap.reserved-words
+snap.fault-refused
+snap.facade-fields
+snap.refusal-leaves-state
+snap.differential-preflight
+snap.restore-then-advance
+snap.used-machine-poison

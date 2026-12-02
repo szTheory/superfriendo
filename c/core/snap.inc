@@ -85,12 +85,311 @@ static uint32_t snap_zero_bytes(const uint8_t *src, uint32_t at, uint32_t n) {
   return 1u;
 }
 
-/* ---- validate pass: reads the buffer, assigns nothing ---- */
+/* ---- validate pass: reads the buffer, assigns nothing ----
+ * The per-field range table is in docs/checks.md ("Per-field range table") and in the comment block of tests/core/snap_cases.h; each
+ * rule below carries its row. Payload offsets of the ranged fields are the section base from consumer/state_layout.h plus the
+ * hand-counted delta of the write order; they were located once with a poke-and-find tool and every one of them is exercised by a
+ * hostile-value case (a rule that read the wrong bytes could not refuse its poked field). */
+#define SNAP_O_flat_bytes 140u
+#define SNAP_O_memsel 144u
+#define SNAP_O_hold_owner 148u
+#define SNAP_O_latch_cpu 152u
+#define SNAP_O_latch_ppu1 156u
+#define SNAP_O_latch_ppu2 160u
+#define SNAP_O_latch_cpuint 164u
+#define SNAP_O_probe_enabled 208u
+#define SNAP_O_snes_line 131300u
+#define SNAP_O_snes_horizontal 131304u
+#define SNAP_O_snes_vblank 131308u
+#define SNAP_O_snes_field 131312u
+#define SNAP_O_snes_region 131316u
+#define SNAP_O_snes_pending_frame 131320u
+#define SNAP_O_snes_nmitimen 131324u
+#define SNAP_O_snes_h_timer 131328u
+#define SNAP_O_snes_v_timer 131332u
+#define SNAP_O_snes_nmi_status 131336u
+#define SNAP_O_snes_irq_status 131340u
+#define SNAP_O_snes_ack_pending 131344u
+#define SNAP_O_snes_pad_buttons 131356u
+#define SNAP_O_snes_input_head 131360u
+#define SNAP_O_snes_input_count 131364u
+#define SNAP_O_snes_input_has_last 131368u
+#define SNAP_O_snes_manual_latched 131372u
+#define SNAP_O_snes_manual_index 131376u
+#define SNAP_O_snes_manual_strobe 131380u
+#define SNAP_O_snes_pad_read_pending 131384u
+#define SNAP_O_snes_auto_captured 131388u
+#define SNAP_O_snes_auto_published 131392u
+#define SNAP_O_snes_auto_busy 131396u
+#define SNAP_O_snes_ppu_inidisp 246372u
+#define SNAP_O_snes_ppu_bgmode 246376u
+#define SNAP_O_snes_ppu_bg1sc 246380u
+#define SNAP_O_snes_ppu_bg12nba 246384u
+#define SNAP_O_snes_ppu_vmain 246388u
+#define SNAP_O_snes_ppu_vram_addr 246392u
+#define SNAP_O_snes_ppu_cgram_addr 246396u
+#define SNAP_O_snes_ppu_cgram_latch 246400u
+#define SNAP_O_snes_ppu_cgram_write_high 246404u
+#define SNAP_O_snes_ppu_cgram_read_high 246408u
+#define SNAP_O_snes_ppu_tm 246412u
+#define SNAP_O_snes_ppu_read_pending 246416u
+#define SNAP_O_snes_dma_remaining 312820u
+#define SNAP_O_snes_dma_pending_mask 312852u
+#define SNAP_O_snes_dma_active 312856u
+#define SNAP_O_snes_dma_channel 312860u
+#define SNAP_O_snes_dma_pattern_index 312864u
+#define SNAP_O_snes_audio_remainder 312940u
+#define SNAP_O_snes_audio_reserved 312944u
+#define SNAP_O_snes_wrmpya 312948u
+#define SNAP_O_snes_wrdiv 312952u
+#define SNAP_O_snes_rddiv 312956u
+#define SNAP_O_snes_rdmpy 312960u
+#define SNAP_O_snes_ppu_obsel 312964u
+#define SNAP_O_snes_ppu_oam_addr 312968u
+#define SNAP_O_snes_ppu_oam_latch 312972u
+#define SNAP_O_snes_ppu_bg2sc 312976u
+#define SNAP_O_snes_ppu_bg3sc 312980u
+#define SNAP_O_snes_ppu_bg34nba 312984u
+#define SNAP_O_snes_ppu_ofs_latch 312988u
+#define SNAP_O_snes_ppu_hofs_latch 312992u
+#define SNAP_O_snes_ppu_hofs 312996u
+#define SNAP_O_snes_ppu_vofs 313012u
+#define SNAP_O_snes_ppu_log_count 313028u
+#define SNAP_O_snes_ppu_w12sel 313544u
+#define SNAP_O_snes_ppu_w34sel 313548u
+#define SNAP_O_snes_ppu_wobjsel 313552u
+#define SNAP_O_snes_ppu_wh 313556u
+#define SNAP_O_snes_ppu_wbglog 313572u
+#define SNAP_O_snes_ppu_wobjlog 313576u
+#define SNAP_O_snes_ppu_ts 313580u
+#define SNAP_O_snes_ppu_tmw 313584u
+#define SNAP_O_snes_ppu_tsw 313588u
+#define SNAP_O_snes_ppu_cgwsel 313592u
+#define SNAP_O_snes_ppu_cgadsub 313596u
+#define SNAP_O_snes_ppu_fixed 313600u
+#define SNAP_O_snes_ppu_m7sel 313612u
+#define SNAP_O_snes_ppu_m7 313616u
+#define SNAP_O_snes_ppu_m7x 313632u
+#define SNAP_O_snes_ppu_m7y 313636u
+#define SNAP_O_snes_ppu_m7hofs 313640u
+#define SNAP_O_snes_ppu_m7vofs 313644u
+#define SNAP_O_snes_ppu_m7_latch 313648u
+#define SNAP_O_snes_hdma_enable 313664u
+#define SNAP_O_snes_hdma_state 313668u
+#define SNAP_O_snes_input_state 131560u
+#define SNAP_O_snes_dma_regs 312468u
+#define SNAP_O_clock 0u
+#define SNAP_O_snes_event_cursor 131348u
+#define SNAP_O_snes_input_last_at 131400u
+#define SNAP_O_snes_input_applied 131408u
+#define SNAP_O_snes_auto_start_at 131416u
+#define SNAP_O_snes_auto_end_at 131424u
+#define SNAP_O_snes_input_at 131432u
+#define SNAP_O_snes_next_line_clock 131644u
+#define SNAP_O_snes_last_frame_clock 131652u
+#define SNAP_O_snes_frame_id 131676u
+#define SNAP_O_snes_audio_epoch 312900u
+#define SNAP_O_snes_audio_clock 312908u
+#define SNAP_O_snes_audio_samples_total 312916u
+#define SNAP_O_snes_audio_frame_origin_total 312924u
+#define SNAP_O_snes_apu_cycles 495624u
+#define SNAP_O_snes_apu_dsp_n 495632u
+#define SNAP_O_snes_spc_timer_out 428969u
+#define SNAP_O_snes_spc_timer_div 428972u
+#define SNAP_O_snes_spc_ctl 428946u
+#define SNAP_O_snes_spc_dsp_wr_flag 428978u
+#define SNAP_O_snes_spc_pad0 428981u
+#define SNAP_O_snes_dsp_counter 494784u
+#define SNAP_O_snes_dsp_echo_pos 494788u
+#define SNAP_O_snes_dsp_kon_latch 494792u
+#define SNAP_O_snes_dsp_out_l 494796u
+#define SNAP_O_snes_dsp_out_r 494800u
+#define SNAP_O_snes_dsp_fir_l 494804u
+#define SNAP_O_snes_dsp_fir_r 494836u
+#define SNAP_O_snes_dsp_v_counter 494884u
+#define SNAP_O_snes_dsp_v_env 494916u
+#define SNAP_O_snes_dsp_v_prev_out 494948u
+#define SNAP_O_snes_dsp_v_buf 494980u
+#define SNAP_O_snes_dsp_v_hist 495492u
+#define SNAP_O_snes_dsp_v_mode 495588u
+#define SNAP_O_snes_dsp_v_on 495596u
+#define SNAP_O_snes_dsp_v_kon_delay 495604u
+#define SNAP_O_snes_dsp_pad0 495612u
+#define SNAP_O_snes_dsp_noise 495620u
+
+/* 1 when the n words at `at` (stride 4) are all at most max. */
+static uint32_t snap_words_le(const uint8_t *src, uint32_t at, uint32_t n, uint32_t max) {
+  uint32_t i;
+  for (i = 0u; i < n; i++) {
+    if (snap_get32(src, at + 4u * i) > max) return 0u;
+  }
+  return 1u;
+}
+
+/* 1 when the n signed words at `at` all lie in lo..hi. */
+static uint32_t snap_words_in(const uint8_t *src, uint32_t at, uint32_t n, int32_t lo, int32_t hi) {
+  uint32_t i;
+  for (i = 0u; i < n; i++) {
+    int32_t v = (int32_t)snap_get32(src, at + 4u * i);
+    if (v < lo || v > hi) return 0u;
+  }
+  return 1u;
+}
+
+/* 1 when the n bytes at `at` are all at most max. */
+static uint32_t snap_bytes_le(const uint8_t *src, uint32_t at, uint32_t n, uint32_t max) {
+  uint32_t i;
+  for (i = 0u; i < n; i++) {
+    if ((uint32_t)src[at + i] > max) return 0u;
+  }
+  return 1u;
+}
+
+/* Scheduler rows: the conditions of snes_events_preflight (sys.c) evaluated at t = the payload clock, field by field in the same
+ * order, plus the boundary invariants of an advance boundary: xkq_core_sys_run ends with sched_settle_to(clock), which processes every
+ * line, input, auto-read and audio step due at or before the clock and then sets the event cursor and the audio clock to the clock, so
+ * at a boundary event_cursor == audio_clock == clock and next_line_clock > clock (a state with a pending line is not a boundary state:
+ * the catch-up would process it at its own earlier time, which the audio clock at the boundary forbids and faults). With both clocks
+ * equal to t the audio projection adds nothing, so its overflow terms vanish. Returns 1 when the machine state is acceptable. */
+static uint32_t snap_scheduler_ok(const uint8_t *src) {
+  uint64_t t = snap_get64(src, SNAP_O_clock);
+  uint64_t cursor = snap_get64(src, SNAP_O_snes_event_cursor);
+  uint64_t total = snap_get64(src, SNAP_O_snes_audio_samples_total);
+  uint64_t last_at = snap_get64(src, SNAP_O_snes_input_last_at);
+  uint64_t applied = snap_get64(src, SNAP_O_snes_input_applied);
+  uint64_t start_at = snap_get64(src, SNAP_O_snes_auto_start_at);
+  uint64_t end_at = snap_get64(src, SNAP_O_snes_auto_end_at);
+  uint32_t head = snap_get32(src, SNAP_O_snes_input_head);
+  uint32_t count = snap_get32(src, SNAP_O_snes_input_count);
+  uint32_t has_last = snap_get32(src, SNAP_O_snes_input_has_last);
+  uint32_t busy = snap_get32(src, SNAP_O_snes_auto_busy);
+  uint32_t i;
+  if (snap_get32(src, SNAP_O_snes_line) >= XKQ_SNES_LINES_PER_FIELD || snap_get32(src, SNAP_O_snes_horizontal) >= XKQ_SNES_LINE_CLOCKS ||
+      snap_get32(src, SNAP_O_snes_vblank) > 1u || snap_get32(src, SNAP_O_snes_pending_frame) > 1u || cursor != t ||
+      snap_get64(src, SNAP_O_snes_next_line_clock) <= t) return 0u;
+  if (snap_get64(src, SNAP_O_snes_audio_epoch) > snap_get64(src, SNAP_O_snes_audio_clock) ||
+      snap_get64(src, SNAP_O_snes_audio_clock) != t ||
+      snap_get32(src, SNAP_O_snes_audio_remainder) >= SNES_AUDIO_SAMPLE_DENOMINATOR ||
+      snap_get64(src, SNAP_O_snes_audio_frame_origin_total) > total || snap_get64(src, SNAP_O_snes_apu_dsp_n) != total) return 0u;
+  if (snap_get32(src, SNAP_O_snes_nmi_status) > 1u || snap_get32(src, SNAP_O_snes_irq_status) > 1u ||
+      snap_get32(src, SNAP_O_snes_ack_pending) > 2u || snap_get32(src, SNAP_O_snes_h_timer) > 0x1FFu ||
+      snap_get32(src, SNAP_O_snes_v_timer) > 0x1FFu) return 0u;
+  if (head >= XKQ_SNES_INPUT_QUEUE_CAP || count > XKQ_SNES_INPUT_QUEUE_CAP || has_last > 1u ||
+      snap_get32(src, SNAP_O_snes_pad_buttons) > XKQ_SNES_PAD_BUTTON_MASK ||
+      snap_get32(src, SNAP_O_snes_manual_latched) > XKQ_SNES_PAD_BUTTON_MASK || snap_get32(src, SNAP_O_snes_manual_index) > 17u ||
+      snap_get32(src, SNAP_O_snes_manual_strobe) > 1u || snap_get32(src, SNAP_O_snes_pad_read_pending) > 1u ||
+      snap_get32(src, SNAP_O_snes_auto_captured) > 0xFFFFu || snap_get32(src, SNAP_O_snes_auto_published) > 0xFFFFu ||
+      busy > 1u || last_at > XKQ_RUN_TARGET_MAX ||
+      (has_last == 0u && (last_at != 0u || count != 0u)) || (count != 0u && last_at < cursor) ||
+      (start_at != 0u && (busy != 0u || end_at < start_at)) || (busy != 0u && (start_at != 0u || end_at == 0u)) ||
+      (busy == 0u && start_at == 0u && end_at != 0u) || (start_at != 0u && start_at < cursor) ||
+      (end_at != 0u && end_at < cursor)) return 0u;
+  {
+    uint64_t previous = 0u;
+    uint32_t due = 0u;
+    for (i = 0u; i < count; i++) {
+      uint32_t index = (head + i) % XKQ_SNES_INPUT_QUEUE_CAP;
+      uint64_t event_at = snap_get64(src, SNAP_O_snes_input_at + 8u * index);
+      if (event_at > XKQ_RUN_TARGET_MAX || event_at < cursor ||
+          (snap_get32(src, SNAP_O_snes_input_state + 4u * index) & ~XKQ_SNES_PAD_BUTTON_MASK) != 0u ||
+          (i != 0u && event_at < previous)) return 0u;
+      previous = event_at;
+      if (event_at <= t) due += 1u;
+    }
+    if ((count != 0u && (has_last == 0u || previous != last_at)) || (uint64_t)due > UINT64_MAX - applied) return 0u;
+  }
+  return 1u;
+}
+
+/* System, beam, PPU, multiply/divide and HDMA rows (beam and PPU rows beyond preflight are in the table). */
+static uint32_t snap_device_words_ok(const uint8_t *src) {
+  if (snap_get32(src, SNAP_O_flat_bytes) != 0u || snap_get32(src, SNAP_O_memsel) > 1u ||
+      snap_get32(src, SNAP_O_hold_owner) > XKQ_HOLD_EXT1 || snap_words_le(src, SNAP_O_latch_cpu, 4u, 0xFFu) == 0u ||
+      snap_get32(src, SNAP_O_probe_enabled) > 1u) return 0u;
+  if (snap_get32(src, SNAP_O_snes_field) > 1u || snap_get32(src, SNAP_O_snes_region) != XKQ_SNES_REGION_NTSC ||
+      (snap_get32(src, SNAP_O_snes_nmitimen) & ~0xB1u) != 0u) return 0u;
+  if (snap_get32(src, SNAP_O_snes_ppu_inidisp) > 0x8Fu ||
+      snap_words_le(src, SNAP_O_snes_ppu_bgmode, 4u, 0xFFu) == 0u || snap_get32(src, SNAP_O_snes_ppu_vmain) > 0xFFu ||
+      snap_get32(src, SNAP_O_snes_ppu_vram_addr) > 0x7FFFu || snap_get32(src, SNAP_O_snes_ppu_cgram_addr) > 0xFFu ||
+      snap_get32(src, SNAP_O_snes_ppu_cgram_latch) > 0xFFu || snap_get32(src, SNAP_O_snes_ppu_cgram_write_high) > 1u ||
+      snap_get32(src, SNAP_O_snes_ppu_cgram_read_high) > 1u || snap_get32(src, SNAP_O_snes_ppu_tm) > 0xFFu ||
+      snap_get32(src, SNAP_O_snes_ppu_read_pending) > 5u) return 0u;
+  if (snap_get32(src, SNAP_O_snes_ppu_obsel) > 0xFFu || snap_get32(src, SNAP_O_snes_ppu_oam_addr) > 0x3FFu ||
+      snap_get32(src, SNAP_O_snes_ppu_oam_latch) > 0xFFu || snap_get32(src, SNAP_O_snes_ppu_bg2sc) > 0xFFu ||
+      snap_get32(src, SNAP_O_snes_ppu_bg3sc) > 0xFFu || snap_get32(src, SNAP_O_snes_ppu_bg34nba) > 0xFFu ||
+      snap_get32(src, SNAP_O_snes_ppu_ofs_latch) > 0xFFu || snap_get32(src, SNAP_O_snes_ppu_hofs_latch) > 0xFFu ||
+      snap_words_le(src, SNAP_O_snes_ppu_hofs, 4u, 0x3FFu) == 0u || snap_words_le(src, SNAP_O_snes_ppu_vofs, 4u, 0x3FFu) == 0u) return 0u;
+  if (snap_words_le(src, SNAP_O_snes_ppu_w12sel, 3u, 0xFFu) == 0u || snap_words_le(src, SNAP_O_snes_ppu_wh, 4u, 0xFFu) == 0u ||
+      snap_words_le(src, SNAP_O_snes_ppu_wbglog, 5u, 0xFFu) == 0u || snap_get32(src, SNAP_O_snes_ppu_cgwsel) > 0xFFu ||
+      snap_get32(src, SNAP_O_snes_ppu_cgadsub) > 0xFFu || snap_words_le(src, SNAP_O_snes_ppu_fixed, 3u, 31u) == 0u ||
+      snap_get32(src, SNAP_O_snes_ppu_m7sel) > 0xFFu || snap_words_le(src, SNAP_O_snes_ppu_m7, 4u, 0xFFFFu) == 0u ||
+      snap_words_le(src, SNAP_O_snes_ppu_m7x, 4u, 0x1FFFu) == 0u || snap_get32(src, SNAP_O_snes_ppu_m7_latch) > 0xFFu) return 0u;
+  if (snap_get32(src, SNAP_O_snes_wrmpya) > 0xFFu || snap_get32(src, SNAP_O_snes_wrdiv) > 0xFFFFu ||
+      snap_get32(src, SNAP_O_snes_rddiv) > 0xFFFFu || snap_get32(src, SNAP_O_snes_rdmpy) > 0xFFFFu) return 0u;
+  if (snap_get32(src, SNAP_O_snes_hdma_enable) > 0xFFu ||
+      snap_words_le(src, SNAP_O_snes_hdma_state, XKQ_SNES_DMA_CHANNELS, 3u) == 0u) return 0u;
+  /* every audio sample needs at least 512 clocks of elapsed time (4000 samples per 2684659 clocks), so the total cannot exceed the clock */
+  if (snap_get64(src, SNAP_O_snes_audio_samples_total) > snap_get64(src, SNAP_O_clock)) return 0u;
+  return 1u;
+}
+
+/* DMA rows: register widths, the pending mask, the active transfer and its per-channel counters. */
+static uint32_t snap_dma_ok(const uint8_t *src) {
+  uint32_t mask = snap_get32(src, SNAP_O_snes_dma_pending_mask);
+  uint32_t active = snap_get32(src, SNAP_O_snes_dma_active);
+  uint32_t channel = snap_get32(src, SNAP_O_snes_dma_channel);
+  uint32_t c;
+  if (snap_words_le(src, SNAP_O_snes_dma_regs, XKQ_SNES_DMA_CHANNELS * XKQ_SNES_DMA_REGS, 0xFFu) == 0u ||
+      snap_words_le(src, SNAP_O_snes_dma_remaining, XKQ_SNES_DMA_CHANNELS, 65536u) == 0u || mask > 0xFFu || active > 1u ||
+      channel > XKQ_SNES_DMA_CHANNELS || snap_get32(src, SNAP_O_snes_dma_pattern_index) > 3u) return 0u;
+  if (active == 0u) return 1u;
+  if (channel >= XKQ_SNES_DMA_CHANNELS || (mask & (1u << channel)) == 0u) return 0u;
+  if (snap_get32(src, SNAP_O_snes_dma_pattern_index) >=
+      (uint32_t)k_snes_dma_pattern_length[snap_get32(src, SNAP_O_snes_dma_regs + 4u * (channel * XKQ_SNES_DMA_REGS)) & 7u]) return 0u;
+  for (c = 0u; c < XKQ_SNES_DMA_CHANNELS; c++) {
+    uint32_t remaining = snap_get32(src, SNAP_O_snes_dma_remaining + 4u * c);
+    uint32_t count = snap_get32(src, SNAP_O_snes_dma_regs + 4u * (c * XKQ_SNES_DMA_REGS + 5u)) |
+                     (snap_get32(src, SNAP_O_snes_dma_regs + 4u * (c * XKQ_SNES_DMA_REGS + 6u)) << 8);
+    if ((mask & (1u << c)) != 0u) {
+      if (remaining == 0u || remaining > 65536u || (remaining & 0xFFFFu) != count) return 0u;
+    } else if (remaining != 0u) {
+      return 0u;
+    }
+  }
+  return 1u;
+}
+
+/* SPC700 and S-DSP rows plus the SPC700 catch-up target. */
+static uint32_t snap_audio_cpu_ok(const uint8_t *src) {
+  uint32_t i;
+  uint64_t total = snap_get64(src, SNAP_O_snes_audio_samples_total);
+  uint64_t target = total * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE +
+                    ((uint64_t)snap_get32(src, SNAP_O_snes_audio_remainder) * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE) /
+                        SNES_AUDIO_SAMPLE_DENOMINATOR;
+  if (snap_get64(src, SNAP_O_snes_apu_cycles) < target) return 0u;
+  if (src[SNAP_O_snes_spc_ctl + 1u] != 0u || (src[SNAP_O_snes_spc_ctl] & ~0x87u) != 0u || src[SNAP_O_snes_spc_dsp_wr_flag] > 1u ||
+      snap_bytes_le(src, SNAP_O_snes_spc_timer_out, 3u, 0xFu) == 0u) return 0u;
+  for (i = 0u; i < 3u; i++) {
+    if (snap_get16(src, SNAP_O_snes_spc_timer_div + 2u * i) >= (i == 2u ? 16u : 128u)) return 0u;
+  }
+  if (snap_get32(src, SNAP_O_snes_dsp_counter) > 0x77FFu || snap_get32(src, SNAP_O_snes_dsp_echo_pos) >= 30720u ||
+      snap_get32(src, SNAP_O_snes_dsp_kon_latch) > 0xFFu || snap_get32(src, SNAP_O_snes_dsp_noise) > 0x7FFFu ||
+      snap_words_le(src, SNAP_O_snes_dsp_v_counter, 8u, (16u << 12) - 1u) == 0u ||
+      snap_words_in(src, SNAP_O_snes_dsp_v_env, 8u, 0, 0x7FF) == 0u ||
+      snap_words_in(src, SNAP_O_snes_dsp_v_prev_out, 8u, -32768, 32767) == 0u ||
+      snap_words_in(src, SNAP_O_snes_dsp_out_l, 2u, -32768, 32767) == 0u ||
+      snap_words_in(src, SNAP_O_snes_dsp_fir_l, 16u, -16384, 16383) == 0u ||
+      snap_words_in(src, SNAP_O_snes_dsp_v_buf, 128u, -16384, 16383) == 0u ||
+      snap_words_in(src, SNAP_O_snes_dsp_v_hist, 24u, -16384, 16383) == 0u ||
+      snap_bytes_le(src, SNAP_O_snes_dsp_v_mode, 8u, 3u) == 0u || snap_bytes_le(src, SNAP_O_snes_dsp_v_on, 8u, 1u) == 0u ||
+      snap_bytes_le(src, SNAP_O_snes_dsp_v_kon_delay, 8u, 5u) == 0u) return 0u;
+  return 1u;
+}
+
 static const char *snap_payload_check(const uint8_t *src) {
   if (snap_zero_bytes(src, SNAP_EXT_AT + 1u, 3u) == 0u) return "snapshot.reserved";
+  if (snap_get32(src, SNAP_CPU_AT + 52u) != XKQ_FAULT_NONE || snap_get32(src, SNAP_CPU_AT + 48u) != 0u) return "snapshot.fault";
   if (cpu_state_ranges_ok(src + SNAP_CPU_AT) == 0u) return "snapshot.field";
-  if (snap_get32(src, SNAP_CPU_AT + 52u) != XKQ_FAULT_NONE) return "snapshot.fault";
-  if (snap_get32(src, SNAP_CPU_AT + 48u) != 0u) return "snapshot.field";
   if (snap_get32(src, SNAP_FLAT_AT) != 0u) return "snapshot.field";
   if (snap_get32(src, SNAP_PAD0_AT) != 0u && snap_get32(src, SNAP_PAD0_AT) != 4u) return "snapshot.field";
   if (src[SNAP_EXT_AT] != 1u) return "snapshot.field";
@@ -98,7 +397,10 @@ static const char *snap_payload_check(const uint8_t *src) {
       snap_zero_bytes(src, SNAP_EXT_DMA_RESERVED_AT, 8u) == 0u ||
       snap_zero_bytes(src, SNAP_EXT_AUDIO_RESERVED_AT, 4u) == 0u ||
       snap_zero_bytes(src, SNAP_EXT_PPU2_RESERVED_AT, 12u) == 0u ||
-      snap_zero_bytes(src, SNAP_EXT_HDMA_RESERVED_AT, 12u) == 0u) return "snapshot.reserved";
+      snap_zero_bytes(src, SNAP_EXT_HDMA_RESERVED_AT, 12u) == 0u ||
+      snap_zero_bytes(src, SNAP_O_snes_spc_pad0, 3u) == 0u || snap_zero_bytes(src, SNAP_O_snes_dsp_pad0, 8u) == 0u) return "snapshot.reserved";
+  if (snap_scheduler_ok(src) == 0u || snap_device_words_ok(src) == 0u || snap_dma_ok(src) == 0u ||
+      snap_audio_cpu_ok(src) == 0u) return "snapshot.field";
   return (const char *)0;
 }
 
@@ -418,6 +720,13 @@ const char *xkq_core_snes_snapshot_restore(xkq_core_snes *snes, const uint8_t *b
       snap_get32(bytes, SNAP_H_CONTENT_CRC) != xkq_core_crc32c(snes->rom.bytes, snes->rom.byte_count)) return "snapshot.content";
   refusal = snap_payload_check(bytes + XKQ_SNAPSHOT_HEADER_BYTES);
   if (refusal != (const char *)0) return refusal;
+  /* facade-only scalars (facade.c: advanced gates xkq_read_video and xkq_read_audio; last_audio_samples is a ring read of at most
+   * 8192 samples that all exist; last_master_delta is a part of the clock): validated against the payload, then returned */
+  if (snap_get32(bytes, SNAP_H_ADVANCED) > 1u ||
+      (snap_get32(bytes, SNAP_H_ADVANCED) == 1u) != (snap_get64(bytes, XKQ_SNAPSHOT_HEADER_BYTES + SNAP_O_clock) > 0u) ||
+      snap_get32(bytes, SNAP_H_LAST_AUDIO) > XKQ_SNES_APU_RING_SAMPLES ||
+      (uint64_t)snap_get32(bytes, SNAP_H_LAST_AUDIO) > snap_get64(bytes, XKQ_SNAPSHOT_HEADER_BYTES + SNAP_O_snes_audio_samples_total) ||
+      snap_get64(bytes, SNAP_H_LAST_DELTA) > snap_get64(bytes, XKQ_SNAPSHOT_HEADER_BYTES + SNAP_O_clock)) return "snapshot.facade";
   snap_commit(&snes->state, bytes + XKQ_SNAPSHOT_HEADER_BYTES);
   *advanced_out = snap_get32(bytes, SNAP_H_ADVANCED);
   *last_audio_samples_out = snap_get32(bytes, SNAP_H_LAST_AUDIO);

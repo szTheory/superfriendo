@@ -1106,8 +1106,9 @@ two facade entries `xkq_snapshot` and `xkq_restore` that only loop and map statu
 Rule per row: `field | rule | consumer or producer line`. Every row was traced to a consumer (an index, a loop bound, a divisor or a decision) or to the only producer
 that fixes the width; a value any real run can produce is never refused. Source files: `S` = `c/core/sys.c`, `D` = `c/apu/dsp.c`, `P` = `c/apu/spc700.c`,
 `F` = `c/facade/facade.c`, `B` = `c/core/bus.inc`, `Q` = `c/core/sched.inc`. "Scheduler rows" are exactly the conditions of `snes_events_preflight`
-(S:532-583) evaluated at t = the payload clock (a restore sits on an advance boundary, where `sched_settle_to(clock)` has run, so t is the clock); a
-differential case proves the two agree (`snap.differential-preflight`). Refusal class: `snapshot.field` unless named.
+(S:532-583) evaluated at t = the payload clock (a restore sits on an advance boundary, where `sched_settle_to(clock)` has run, so t is the clock), plus the
+boundary invariants that settle establishes (event cursor and audio clock equal the clock, no pending line); a differential case proves the two validators agree
+(`snap.differential-preflight`). Refusal class: `snapshot.field` unless named.
 
 | Group | field | rule | source |
 |-------|-------|------|--------|
@@ -1127,8 +1128,8 @@ differential case proves the two agree (`snap.differential-preflight`). Refusal 
 | beam | snes_region | XKQ_SNES_REGION_NTSC (the profile id is `s0-ntsc-lorom`) | S:405 |
 | beam | snes_nmitimen | no bit outside 0xB1 | S:1276 |
 | beam | snes_h_timer, snes_v_timer | at most 0x1FF | S:536 |
-| scheduler | snes_event_cursor | at most clock | S:533 |
-| scheduler | audio epoch, clock | epoch at most audio clock, audio clock at most clock | S:493 |
+| scheduler | snes_event_cursor | equal to the clock (preflight: at most t; settle ends by setting the cursor to t, so at a boundary it equals the clock) | S:533, S:1455 |
+| scheduler | audio epoch, clock | epoch at most audio clock; audio clock equal to the clock (preflight: at most t; settle sets it to t) | S:493, S:516 |
 | scheduler | audio remainder, reserved | below 2684659, 0 (`snapshot.reserved`) | S:494 |
 | scheduler | audio frame_origin_total, samples_total, snes_apu_dsp_n | origin at most total; dsp_n equal to total; total at most clock (each sample needs at least 512 clocks of elapsed time) | S:495-496, S:500-506 |
 | scheduler | snes_apu_cycles | at least total * 32 + remainder * 32 / 2684659 (the catch-up loop runs the SPC700 until the cycle count reaches that target; a smaller value makes the next advance run for an unbounded time) | S:448-456 |
@@ -1138,7 +1139,7 @@ differential case proves the two agree (`snap.differential-preflight`). Refusal 
 | scheduler | input_last_at | at most 2^62; with has_last 0 both input_last_at and count are 0; with count above 0, last_at at least the cursor | S:561-563 |
 | scheduler | auto_start_at, auto_end_at | start non-zero needs busy 0 and end at least start; busy needs start 0 and end non-zero; idle needs end 0; non-zero values at least the cursor | S:564-568 |
 | scheduler | input queue entries | each queued time at most 2^62, at least the cursor, not decreasing; each state within 0x0FFF; the last queued time equals input_last_at; applied plus the number of due entries does not overflow | S:572-583 |
-| scheduler | next_line_clock and the line catch-up | at most 262 pending lines from the payload clock (count and overflow rules of the loop, replayed for t = clock) | S:585-601 |
+| scheduler | next_line_clock | above the clock: settle leaves no pending line. The preflight alone would accept up to 262 pending lines, but the first line event it would then process is earlier than the audio clock, which `snes_audio_advance` refuses (fault); the differential case found this drift (scenario `next_line_pending_many`) and the restore refuses the whole class | S:585-601, S:1370-1384, S:493 |
 | PPU | inidisp, bgmode, bg1sc, bg2sc, bg3sc, bg12nba, bg34nba, vmain, cgram_latch, tm | inidisp at most 0x8F, the rest at most 0xFF | S:676-683, 696-726 |
 | PPU | vram_addr, cgram_addr | at most 0x7FFF, at most 0xFF | S:613, 684-685, 709 |
 | PPU | cgram_write_high, cgram_read_high, read_pending | at most 1, 1, 5 | S:702, 1208-1212, 1229-1234 |

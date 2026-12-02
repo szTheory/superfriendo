@@ -5225,6 +5225,14 @@ static const case_entry g_cases[] = {
     {"snap.capture-midframe", case_snap_capture_midframe},
     {"snap.capture-dma", case_snap_capture_dma},
     {"snap.capture-queued-audible", case_snap_capture_queued_audible},
+    {"snap.field-ranges", case_snap_field_ranges},
+    {"snap.reserved-words", case_snap_reserved_words},
+    {"snap.fault-refused", case_snap_fault_refused},
+    {"snap.facade-fields", case_snap_facade_fields},
+    {"snap.refusal-leaves-state", case_snap_refusal_leaves_state},
+    {"snap.differential-preflight", case_snap_differential_preflight},
+    {"snap.restore-then-advance", case_snap_restore_then_advance},
+    {"snap.used-machine-poison", case_snap_used_machine_poison},
 };
 
 static int run_case(const char *name) {
