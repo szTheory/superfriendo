@@ -5002,6 +5002,7 @@ static void case_s0_timeline_overflow(void) {
 #include "ppu_cases.h"
 #include "ppu_cases_obj.h"
 #include "ppu_cases_hdma.h"
+#include "ppu_cases_window.h"
 
 typedef struct case_entry {
   const char *name;
@@ -5157,6 +5158,7 @@ static const case_entry g_cases[] = {
     {"ppu.muldiv-bus", case_ppu_muldiv_bus},
     {"ppu.mode1-bg", case_ppu_mode1_bg},
     {"ppu.scroll", case_ppu_scroll},
+    {"ppu.window-single", case_ppu_window_single},
     {"ppu.obj", case_ppu_obj},
     {"ppu.obj-select", case_ppu_obj_select},
     {"ppu.obj-priority", case_ppu_obj_priority},
