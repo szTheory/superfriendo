@@ -1197,6 +1197,47 @@ machine, because each of them takes its legal baseline from a machine advanced b
 `snap.differential-preflight`, `snap.restore-then-advance` and `snap.used-machine-poison`. The 11-01 set is unchanged and `snap.read-write-identity` still patches `pins_emx` to 0
 by hand, so it is not declared. No other mutant row changed and the mutant count stays 77.
 
+## Phase 11 runner snapshot round trip (plan 11-03, STA-01)
+
+Row `snapshot-roundtrip` (`checks/snapshot-roundtrip.sh`, control `--control`, token `snapshot.roundtrip-differs`; dag row with edges on `gen-l0-repro`, `build-relocate` and
+`s0-source`, no edge on the wildcard rows). It reads the lane's moved sanitized runner (`consumer-build/xkq-replay`) and the original S0 PASS and FAIL images; in the lane a
+non-current prerequisite is an `ENV:` exit (never a rebuild over files other rows read), a standalone run rebuilds as `s0-replay` does. The runner options and the accumulator table
+are in `docs/runner.md`; the sidecar format id is the registry row `snapshot_sidecar_format` (`xkq-snapshot-sidecar-v1`).
+
+Capture points (hand-derived in the script header, then PROVEN in the snapshot payload at the offsets of `consumer/state_layout.h`; a point whose property is absent fails with its
+own token `snapshot.capture-point-empty` instead of passing vacuously). The grid is the runner's own: chunk n ends at 1364 n plus the accumulated instruction overshoot (about 5 clocks per
+chunk here).
+
+| point | recording (original PASS guest, seed 0123456789abcdef, pad 0x0a52) | chunk | property proven in the payload | derivation |
+|-------|------------------------------------------------------------------|-------|-------------------------------|------------|
+| `dma20` | end 120000, event at 47352 | 20 | `snes_dma_active` = 1 and the pending mask nonzero | the transcript transfer is 0x1800 = 6144 bytes at 8 clocks per byte = 49152 clocks; chunk 20 ends near 27300 to 27400, below 49152, so it is inside the window for any start that falls in the first 20 chunks (the start is observed through the payload property, not derived) |
+| `mid60` | same | 60 | frames equal to the previous row, `snes_dma_active` = 0, INIDISP = 0x0F | chunk 60 ends near 82000, after the transfer and before the first frame at 98801 = 1364*262 - 258567 (completes in chunk 73) |
+| `queued1` | end 90000, event at 1619 | 1 | `snes_input_count` >= 1 and audio samples counted >= 1 | the event is queued at the top of chunk 1 (1619 <= 1364 + 256) and applies only when the clock reaches 1619; chunk 1 ends at 1400 |
+| `after100` | end 470000, event at 47352 | 100 | frames >= 1 and sidecar `audio_boundary_clock` = 98801 | chunk 100 ends near 136500, after the first frame (time_consumed 98801, the `frame-red` figure of `s0-replay`); the tail completes frame 1 at 98801 + 357368 = 456169 |
+
+Comparisons (all derived from the straight-through run, never from the resumed run), per point: (a) the final snapshot file of the straight-through run equals the resumed run's; (b) the
+progress rows of the resumed run equal the straight-through rows from chunk index N on, byte for byte, indices continuing, and the resumed tail is not empty; (c) `audio.s16le` equals the
+straight-through bytes from `4 * audio_samples_total(row N-1)` and `video.raw` equals the straight-through frames from the first frame after row N-1 (offsets from `streams.tsv`); (d) a snapshot
+taken immediately after the restore equals the original snapshot file (restore-then-resnapshot idempotence); (e) the guest-report expectations (verdict 0x600d, the DMA tile result, both pad
+captures, one applied event; hand-derived from the guest, the `frame-red` vocabulary) are satisfied by the resumed run, and the final `progress.*`, `video.frames`, `audio.*` and `guest.report.*`
+lines of both runs are equal; (f) a run without the capture options produces byte-identical raw streams and equal digests (capture does not perturb). Whole-run SHA digests of a
+resumed run are never compared (the contexts cannot resume; the resumed manifest says `replay_digest_scope=tail-after-resume`).
+
+Controls (`--control`, each scenario must fail for its own reason, a scenario that passes is `snapshot.control-passed`, a plant that changed nothing is `snapshot.control-misapplied`):
+`omitted-field` copies `c/` and `include/` to a work directory and makes `snes_ppu_inidisp` invisible on BOTH sides (the write side stores 0, the read side skips it), rebuilds the core and
+facade, links them with the lane's own consumer objects and runs `mid60`: the guest set INIDISP to 0x0F before chunk 60 and the restored machine keeps the power-on 0 (brightness 0), so the
+first resumed frame differs (observed: `final-snapshot video-bytes` differ; the progress rows and the audio count are equal, so only a stream-content comparison can see it, which is why (b) alone
+would not be enough); `wrong-content` (another image: `resume.content-sha256`; the sidecar forged to the other image and a recording bound to it so the runner gates pass: core `snapshot.content`);
+`flipped-bytes` (one byte in the header scalars, WRAM, VRAM, ARAM and the trailer: `resume.snapshot-sha256` while the sidecar still holds the old hash, `snapshot.crc` once the hash is
+recomputed, because CRC-32C covers header and payload; flips that keep a valid CRC need a CRC-32C and stay in the contract case `restore-flip-regions`); `recording-mismatch` (a changed
+event time, and a changed trailing event that differs only in the tail: `resume.recording-sha256`, before any output directory exists); `capture-point-empty` (the dma, queued-input and
+after-frame properties refused on a mid-frame snapshot). The control first proves the clean comparison at `mid60` passes.
+
+Limits (stated): the diagnostic guests send no APU traffic, so the audio bytes and the ring are all zero and the audio comparison proves the sample counts, not waveform content (the audible
+ring is covered at core level by `snap.capture-queued-audible`); the fourth point `after100` was added to the plan's three because a nonzero `audio_boundary_clock` is otherwise never
+exercised; the shell check cannot recompute CRC-32C, so the id predicted for each flip is `snapshot.crc`; nothing here is a hardware, accuracy or compatibility statement, and the WASI half
+is not run.
+
 ## Phase 11 local lane windows
 
 Run 2026-12-02 under `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md` items 2 and 3 (standing local-lane approval through Phase 12); local only, standalone rows,

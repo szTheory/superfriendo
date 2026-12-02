@@ -78,3 +78,4 @@ prism-build
 prism-replay
 fuzz-snapshot-parser
 claims-report
+snapshot-roundtrip
