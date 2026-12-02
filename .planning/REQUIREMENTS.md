@@ -152,8 +152,8 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | FND-02 | Phase 1 | Complete |
 | FND-03 | Phase 1 | Complete |
 | FND-04 | Phase 1 | Complete |
-| FND-05 | Phase 4 | Pending (gate G5): hosted runs 46765782584 (LLVM install step) and 46772683523 (LLVM installed-size check) executed and failed before the lane ran; no hosted wall time or critical path was measured; the local required-lane pass does not substitute; a new owner-approved candidate and hosted window are needed |
-| FND-06 | Phase 4 | Pending (gate G5): hosted runs 46765782584 and 46772683523 failed at the LLVM install and installed-size steps before the lane ran, so no hosted critical path was measured; a new owner-approved candidate and hosted window are needed |
+| FND-05 | Phase 4 | Pending (gate G5): hosted runs 46765782584 (LLVM install step) and 46772683523 (LLVM installed-size check) failed before the lane ran; run 46786464626 passed the lane (42/42, 73 s) but its evidence collection failed, so hosted evidence is incomplete per the repo's own checker (`ci.evidence.source-tree`); the local required-lane pass does not substitute; a new owner-approved candidate and hosted window are needed, or an owner disposition on the current artifact |
+| FND-06 | Phase 4 | Pending (gate G5): hosted runs 46765782584 and 46772683523 failed at the LLVM install and installed-size steps before the lane ran; run 46786464626 passed the lane (73 s) but its evidence is incomplete per the repo's own checker (`ci.evidence.source-tree`), so no complete hosted critical path evidence exists; a new owner-approved candidate and hosted window are needed, or an owner disposition on the current artifact |
 | FND-07 | Phase 1 | Complete |
 | FND-08 | Phase 1 | Pending (gate G2) |
 | PRF-01 | Phase 3 | Complete |

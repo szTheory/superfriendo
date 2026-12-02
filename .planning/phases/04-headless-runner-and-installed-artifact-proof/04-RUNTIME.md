@@ -415,3 +415,17 @@ own Finder setting) before any window.
   verdict. `hosted_consumed=yes`; the run was not rerun.
 - Details: [`04-CI-REVIEW.md`](04-CI-REVIEW.md) and
   `docs/decisions/phase4-runtime-windows.md`.
+
+## Hosted run result 3 at fe75ff4a1ff2 (2026-12-02)
+
+- Run 46786464626 (attempt 1, `workflow_dispatch`, window 3) concluded failure.
+- The required lane passed on the hosted runner: 42/42 required rows and 42 controls
+  in 73 s (one sample on a 5-CPU runner; a measurement against the unchanged
+  150/240-second targets, not a closure of FND-05 or FND-06).
+- `Collect required evidence` failed in under 1 s (`ci.evidence.copy-environment`:
+  a file copied onto itself) and the retained artifact has no run identity, so the
+  repo's `--evidence-check` refuses with `ci.evidence.source-tree`. The hosted
+  evidence is incomplete. `hosted_consumed=yes`; the run was not rerun.
+- Details: [`04-CI-REVIEW.md`](04-CI-REVIEW.md) and
+  `docs/decisions/phase4-runtime-windows.md`.
+

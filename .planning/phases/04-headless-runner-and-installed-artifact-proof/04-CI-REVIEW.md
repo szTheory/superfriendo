@@ -1,6 +1,6 @@
 # Phase 4 hosted CI review
 
-**Status:** four hosted runs exist. Run 46765782584 (window 1) failed at the LLVM install step. Run 46772683523 (window 2, candidate `0866d9e253dc`) failed at the installed-size check of the LLVM step after a successful install; the required lane never ran in either. Two probe runs on a separate `probe` branch: probe 1 (run 46769712830) failed, probe 2 (run 46769920283) passed every install step. An earlier dispatch was rejected before any run was created. Window 2 is consumed. A replacement candidate with a corrected size measurement is prepared locally and is NOT approved; nothing has been pushed, Actions is disabled and no dispatch has occurred. FND-05 and FND-06 remain open.
+**Status:** six hosted runs exist: three required dispatches and three probes. Run 46765782584 (window 1) failed at the LLVM install step. Run 46772683523 (window 2, candidate `0866d9e253dc`) failed at the installed-size check of the LLVM step. Run 46786464626 (window 3, candidate `fe75ff4a1ff2`) PASSED the required lane (42/42 required, 42 controls, 73 s) and then FAILED in the evidence collector, so the hosted evidence is incomplete by this repo's own checker (`ci.evidence.source-tree`). Probe runs: 46769712830 failed, 46769920283 passed, 46785815957 passed. Window 3 is consumed. FND-05 and FND-06 remain open. A replacement candidate with a collector fix is prepared locally as window 4 and is NOT approved; nothing has been pushed, Actions is disabled and no dispatch has occurred.
 
 ## Local policy evidence
 
@@ -195,6 +195,49 @@ the probe skipped. This is a fourth hosted-only defect class on record (after th
 HTTP 422 parse rejection, the install path error and the untrusted tap): a
 measurement that no local static check could see. Nothing here states or implies
 that the lane would pass.
+
+## Hosted run result 3 (run 46786464626, 2026-12-02)
+
+| Field | Value |
+|-------|-------|
+| Run id / attempt | 46786464626 / 1 |
+| Candidate | `fe75ff4a1ff2bcfbe3179f3c0e027de49a777018` |
+| window_sequence | 3 |
+| Event | `workflow_dispatch` |
+| Runner | macos-15, ARM64, 5 CPUs |
+| Conclusion | failure |
+
+Per-step timings from the job API (UTC; job 01:20:53 to 01:22:37, 104 s):
+
+| Step | Result | Window | Duration |
+|------|--------|--------|----------|
+| Set up job | success | 01:20:53-01:20:54 | about 1 s |
+| Export runner temp paths for later steps | success | 01:20:54 | 0 s |
+| Check out full history without persisted credentials | success | 01:20:54-01:20:56 | 2 s |
+| Install the pinned LLVM 21 bottle | success | 01:20:56-01:21:17 | 21 s |
+| Install the pinned Wasmtime release | success | 01:21:17-01:21:18 | 1 s |
+| Validate the host toolchain | success | 01:21:18-01:21:19 | 1 s |
+| Run the required lane once | success | 01:21:19-01:22:32 | 73 s |
+| Collect required evidence | failure | 01:22:32 | under 1 s |
+| Retain required evidence | success | 01:22:32-01:22:34 | 2 s |
+| Post Check out full history without persisted credentials | success | 01:22:34 | 0 s |
+| Complete job | success | 01:22:34 | 0 s |
+
+The lane. `Run the required lane once` succeeded in 73 s with `CHECK RESULT: PASS (42/42 required, 42 controls, lane=required) run=20261202T012119Z-1866`. The retained `results.tsv` has 42 PASS rows and the `RUN-COMPLETE required=42 passed=42` line. Slowest rows: check-rights 36 s, checker-selftest 21 s, core-tests 18 s, poison-differential 16 s, core-mutants 14 s. The 73 s is one measurement on a 5-CPU hosted runner under the lane's own load, reported against the 150-second idle and 240-second loaded targets (reported, not enforced). It is a single sample, not a distribution; no stability or trend is claimed.
+
+The failure. `Collect required evidence` failed in under 1 s with `cp: .../ci-required-evidence/environment.tsv and .../ci-required-evidence/environment.tsv are identical (not copied)` and then `FAIL-REASON: ci.evidence.copy-environment`. The upload step still ran (`if: always()`) and retained `ci-required-evidence-46786464626-1`.
+
+Root cause 1 (self-copy). `CI_ENV_REPORT` is `$RUNNER_TEMP/ci-required-evidence/environment.tsv`, which lies inside `CI_EVIDENCE_DIR`, the collector's `$target`. The unconditional copy of that file onto `$target/environment.tsv` copies a file onto itself, and `cp` exits non-zero.
+
+Root cause 2 (identity at the wrong place). The real layout is `build/check/<RUN_ID>/{results.tsv,timing.txt,reconcile.txt,logs/}` plus `build/check/work/`, and `checks/identity-validate.sh` writes `run-identity.txt` at OUT, the parent of CHECK_OUT, that is `build/check/run-identity.txt` (`OUT=$(dirname "$CHECK_OUT")`, `REC="$OUT/run-identity.txt"`). The collector read only `<run_dir>/run-identity.txt`, a location nothing writes, so the artifact has no `required/run-identity.txt` and its manifest says `source_tree_sha256=missing`. Neither defect was reachable by earlier runs: the environment report did not exist until the lane had run, and the identity is written only by a passing identity row.
+
+Evidence check on a copy of the downloaded artifact (reproduced locally, exit 1): `FAIL-REASON: ci.evidence.source-tree`. By this repo's own checker the hosted evidence is incomplete, so FND-05 and FND-06 cannot close on it.
+
+Disposition. The underlying hosted lane result is a PASS. Closing the requirements on the current artifact would be an owner disposition, which is NOT recorded here. The artifact cannot be repaired after the fact: the identity record was never retained and fabricating it is not acceptable.
+
+Cost: about $0.12 for this run (104 s is two started minutes at the listed $0.062) and about $0.45 across six runs, an estimate and not a bill. Actions read back `false` and the repository runs total is 6. Window 3 is consumed and there is no rerun.
+
+Process lesson. The lane probe exercised every step up to and including the lane but not the evidence collection and the evidence check, so a fifth hosted-only defect class is on record: the evidence path was never run against a layout produced by the real runner. A collector fix must be proven against the real file layout (a scratch-inventory `scripts/check.sh --inventory ... --out ...` run) and by running the collector then the checker on it before any evidence window, and the hosted artifact's `--evidence-check` must pass before any requirement closes. Nothing here says the next run will pass.
 
 ## Hosted-run RUNBOOK (one run, never rerun)
 

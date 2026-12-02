@@ -1,6 +1,6 @@
 # Phase 4 runtime windows
 
-**Status:** approved local windows consumed; hosted window 1 (approved 2026-12-01) consumed by run 46765782584, which failed at the LLVM install step before the lane ran (one earlier dispatch was rejected at parse time and created no run); hosted window 2 (approved 2026-12-01) consumed by run 46772683523, which failed at the installed-size check of the LLVM step before the lane ran; hosted window 3 (size fix) is PREPARED, NOT APPROVED, and no hosted window is currently granted
+**Status:** approved local windows consumed; hosted window 1 (approved 2026-12-01) consumed by run 46765782584, which failed at the LLVM install step before the lane ran (one earlier dispatch was rejected at parse time and created no run); hosted window 2 (approved 2026-12-01) consumed by run 46772683523, which failed at the installed-size check of the LLVM step before the lane ran; hosted window 3 (size fix, approved 2026-12-02) consumed by run 46786464626, whose required lane passed (42/42, 73 s) and whose evidence collection failed; no hosted window is currently granted
 **Decision owner:** project owner  
 **Authority boundary:** local required-lane, emulated-throughput and hosted CI runs are independent windows.
 
@@ -205,20 +205,19 @@ install_fix_date=2026-12-01
 
 Window 2 is consumed and is not rerun. FND-05 and FND-06 stay Pending.
 
-## Hosted window record 3 (2026-12-01, size fix) - PREPARED, NOT APPROVED
+## Hosted window record 3 (2026-12-02, size fix) - APPROVED, CONSUMED
 
-The owner has not approved this window. It is recorded so the replacement candidate
-is bound and machine-visible, nothing more. No push, no Actions enable and no
-dispatch may happen until the owner replies and the approval child commit exists.
-When approved it covers exactly one hosted run with no rerun. The earlier approval
-and install-fix fields belong to windows 1 and 2 and are history.
+The owner approved this window on 2026-12-02 (verbatim reply in the record below).
+It covered exactly one hosted run with no rerun and is now consumed by run
+46786464626 (see "Hosted window 3 result"). The earlier approval and install-fix
+fields belong to windows 1 and 2 and are history.
 
 ```text
 format=phase4-hosted-window-v1
 window_sequence=3
 decision=approved
 hosted_runs=1
-hosted_consumed=no
+hosted_consumed=yes
 owner_reply=Follow your recommendations. approve
 owner_reply_attribution=owner
 decision_date=2026-12-02
@@ -228,3 +227,19 @@ actions_after_run=disabled-immediately
 install_fix_owner_reply=Follow your recommendations. approve
 prior_window_results=1:run-46765782584:failed-install;2:run-46772683523:failed-size-check
 ```
+
+## Hosted window 3 result (2026-12-02)
+
+- Run 46786464626 (attempt 1) on candidate `fe75ff4a1ff2bcfbe3179f3c0e027de49a777018`
+  (`window_sequence=3`), event `workflow_dispatch`, conclusion failure.
+- The required lane PASSED: `CHECK RESULT: PASS (42/42 required, 42 controls,
+  lane=required)` in 73 s on a 5-CPU hosted runner (one sample, reported against the
+  150/240-second targets, not enforced).
+- `Collect required evidence` then failed in under 1 s with
+  `FAIL-REASON: ci.evidence.copy-environment` (the collector copied the environment
+  report onto itself), and the retained artifact lacks the run identity. The repo's
+  own `--evidence-check` on a copy refuses with `FAIL-REASON: ci.evidence.source-tree`.
+  The hosted evidence is incomplete.
+- Details: `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-CI-REVIEW.md`.
+
+Window 3 is consumed and is not rerun. FND-05 and FND-06 stay Pending.
