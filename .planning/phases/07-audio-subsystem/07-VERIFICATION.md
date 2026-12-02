@@ -70,6 +70,7 @@ Authority: `docs/decisions/standing-local-lane-approval-2026-12-02.md`. Nothing 
 | required lane, run 3 (`lane3.log`) | pre-9f21186 | FAIL: `identity.not-last` (identity-validate was not the last row) |
 | (a fourth earlier failing run, fixed by 9001d31/e1ade49; log not retained) | | FAIL on the over-long claim statements |
 | required lane, run 4 (`lane4.log`) | 9f21186, clean | **PASS 48/48 required rows, 48 controls**, real 79.28 s (user 152.75, sys 142.78); slowest check-rights 32 s, core-tests 20 s, core-mutants 19 s, poison-differential 18 s, checker-selftest 17 s |
+| required lane, run 5 (`lane5.log`, `--require-clean --out build/check-p7b`) | bc5fcbd, clean (claim wording and docs changed after run 4) | **PASS 48/48, 48 controls**, real 57.10 s (load not recorded) |
 | owner-local lane (`lane-owner-local.log`) | 9f21186, clean (after `scripts/cc65-toolchain.sh --install`) | PASS 2/2: scenario-build 8 s, scenario-replay 45 s; 44.9 s |
 | scheduled lane (`lane-scheduled.log`) | 9f21186 | first run FAIL 10/11: `ssts-spc700-upstream-pin` E_ENV (pinned vectors not fetched). Reported by the main session as passing every row after the pinned vectors were fetched (256 files, 256000 tests); that passing run's log is NOT retained. The independent verifier reproduced the pin check pass separately. |
 

@@ -27,7 +27,7 @@ hardware-accuracy or compatibility claim exists anywhere.
   the independent verifier reproduced the pass and a 256,000/256,000 manual core run).
 - Four earlier failing required runs found real defects (registry duplicate kind, two over-long claim statements, row order); fixed, not hidden.
 - Independent verifications: `06-INDEPENDENT-VERIFICATION.md` (warnings closed), `07-INDEPENDENT-VERIFICATION.md` (gaps_found).
-- Cheap gates after the doc changes: claim-lint, inventory-lint, audio-claim-ipl pass; see commit log for the final required-lane re-run.
+- Cheap gates after the doc changes: claim-lint, inventory-lint, audio-claim-ipl pass; required lane re-run after the claim/doc changes: PASS 48/48, 48 controls, 57.10 s, clean bc5fcbd (`--require-clean --out build/check-p7b`).
 
 ## Gaps (recorded, none hidden)
 1. B1 (owner): ROADMAP SC2/APU-01 "DSP quirks at sample level" unmet; model has a B-spline, no gaussian table, no 32-slot timing, no key-on/counter-phase quirks. APU-01 unchecked.
