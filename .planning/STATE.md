@@ -7,7 +7,7 @@ status: milestone_1_closed_without_release
 stopped_at: Session resumed, proceeding to resume
 last_updated: "2026-12-01T23:30:00.000Z"
 last_activity: 2026-12-01
-last_activity_desc: "Planning milestone 1 closed without release: Phase 5 complete (LFU-01 accepted as scoped, REL-01 lane pass 42/42 in 74 s); LFU-04 and G6-G11 remain owner decisions"
+last_activity_desc: "2026-12-02 owner batch recorded (G8 in principle, G9 option a, G3 spc700 in principle; G6/G7/G10/G11 untouched): docs/decisions/phase6-7-owner-batch-2026-12-02.md. Earlier: Planning milestone 1 closed without release: Phase 5 complete (LFU-01 accepted as scoped, REL-01 lane pass 42/42 in 74 s); LFU-04 and G6-G11 remain owner decisions"
 state_head: 967e45f75ebd5dfcab84a928336358a4d5b14f2c
 progress:
   total_phases: 7
@@ -89,6 +89,8 @@ Progress: [███████░░░] 71% (planning milestone 1 closed with
 ## Accumulated Context
 
 ### Decisions
+
+- [Owner batch 2026-12-02]: G8 approved in principle (Castle Platformer NTSC rebuild at castle_platformer 79e2eb4e7470, unclear-provenance assets excluded; ledger entry, asset audit and rights checks still required before vendoring); G9 option (a) clean-room IPL with an explicit IPL-fidelity line; G3 spc700 pinned vectors approved in principle (per-fixture record and ledger row first), spctest deferred; G6, G7, G10, G11 unresolved. No lane window granted. See docs/decisions/phase6-7-owner-batch-2026-12-02.md.
 
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
