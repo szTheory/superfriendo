@@ -26,3 +26,4 @@ guest_report_format_id	guest_report_format_id	xkq-guest-report-v1	versioned gues
 spc700_component_profile_id	spc700_component_profile_id	apu-spc700-flat	claim profile of the component-only SPC700 instruction-core claim on flat 64 KB RAM (no console, region, cartridge or DSP)	active
 snapshot_format	snapshot_format	xkq-save-v1	format id of the versioned S0 machine snapshot written by xkq_snapshot (experimental, no cross-version promise)	active
 digest_domain_state	digest_domain_state	xkq-state-v0\0	domain-separation prefix of the machine-state digest over the snapshot payload	active
+snapshot_sidecar_format	snapshot_sidecar_format	xkq-snapshot-sidecar-v1	completion and identity record of one snapshot file written beside it by xkq-run (hashes and counters only)	active
