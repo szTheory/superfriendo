@@ -128,7 +128,7 @@ if(XKQ_CONTENT)
     # Installed-header S0 lifecycle and copy-out coverage. These exercise only the public facade;
     # intentional state-change and skip controls are run by checks/consumer-ctest.sh itself.
     foreach(c report-before-load report-size-query report-null-capacity report-undersized report-idempotent
-              unloaded-lifecycle advance-null-output video-copy-boundaries audio-copy-boundaries
+              wram-before-load wram-bounds unloaded-lifecycle advance-null-output video-copy-boundaries audio-copy-boundaries
               audio-zero-length-null refusal-truncated allocation-create)
       add_test(NAME contract_s0_${c}
         COMMAND xkq-contract s0-case ${c} --content ${XKQ_S0_CONTENT})

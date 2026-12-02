@@ -41,7 +41,7 @@ mut after-end.at-end 'NR == 12 { print "at=64 port=0 state=0000"; next } { print
 mut profile      'NR == 2 { print "profile=other-l0"; next } { print }'
 mut content-hash 'NR == 4 { c = substr($0, 16, 1); r = (c == "0") ? "1" : "0"; print substr($0, 1, 15) r substr($0, 17); next } { print }'
 mut content-size 'NR == 5 { print "content_size=33"; next } { print }'
-mut limit        'NR == 7 { print "end=1000001"; next } { print }'
+mut limit        'NR == 7 { print "end=100000001"; next } { print }'
 mut trailing     '{ print } END { print "garbage" }'
 mut syntax       'NR == 9 { print "at=x port=0 state=0000"; next } { print }'
 mut port         'NR == 9 { print "at=0 port=1 state=0000"; next } { print }'

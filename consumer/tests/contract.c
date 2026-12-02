@@ -1161,6 +1161,50 @@ static void s0_case_report_idempotent(const uint8_t *good, uint32_t size) {
   s0_finish(&m, &h);
 }
 
+static void s0_case_wram_before_load(void) {
+  hook h;
+  xkq_machine *m;
+  uint8_t buf[4];
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_machine(&h);
+  memset(buf, SENTINEL_BYTE, sizeof buf);
+  if (xkq_read_wram(m, 0u, buf, sizeof buf) != XKQ_BAD_STATE || !is_filled(buf, sizeof buf, SENTINEL_BYTE)) {
+    fail_exit("s0.assertions", "wram read before load changed the buffer or returned the wrong status");
+  }
+  s0_finish(&m, &h);
+}
+
+static void s0_case_wram_bounds(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  uint8_t report[XKQ_S0_REPORT_BYTES];
+  uint8_t win[XKQ_S0_REPORT_BYTES];
+  uint8_t buf[4];
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_loaded(&h, good, size);
+  if (xkq_advance(m, 200000u, &(xkq_progress){0}) != XKQ_OK) fail_exit("s0.assertions", "S0 advance failed");
+  s0_read_report(m, report);
+  /* the report block is WRAM $7E:1F00, so a WRAM window at offset 0x1F00 must equal it */
+  if (xkq_read_wram(m, 0x1F00u, win, sizeof win) != XKQ_OK || memcmp(win, report, sizeof win) != 0) {
+    fail_exit("s0.assertions", "wram window at 0x1F00 differs from the guest report");
+  }
+  memset(buf, SENTINEL_BYTE, sizeof buf);
+  if (xkq_read_wram(m, XKQ_S0_WRAM_BYTES - 4u, buf, 4u) != XKQ_OK) {
+    fail_exit("s0.assertions", "wram read of the last four bytes was refused");
+  }
+  memset(buf, SENTINEL_BYTE, sizeof buf);
+  if (xkq_read_wram(m, XKQ_S0_WRAM_BYTES - 3u, buf, 4u) != XKQ_INVALID_ARGUMENT ||
+      xkq_read_wram(m, XKQ_S0_WRAM_BYTES, buf, 1u) != XKQ_INVALID_ARGUMENT ||
+      xkq_read_wram(m, 0xFFFFFFFFu, buf, 4u) != XKQ_INVALID_ARGUMENT ||
+      xkq_read_wram(m, 0u, buf, 0u) != XKQ_INVALID_ARGUMENT ||
+      xkq_read_wram(m, 0u, NULL, 4u) != XKQ_INVALID_ARGUMENT ||
+      xkq_read_wram(NULL, 0u, buf, 4u) != XKQ_INVALID_ARGUMENT ||
+      !is_filled(buf, sizeof buf, SENTINEL_BYTE)) {
+    fail_exit("s0.assertions", "wram read accepted a bad range or argument, or touched the buffer");
+  }
+  s0_finish(&m, &h);
+}
+
 static void s0_case_unloaded_lifecycle(const uint8_t *good, uint32_t size) {
   hook h;
   xkq_machine *m;
@@ -1656,6 +1700,8 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
   else if (strcmp(name, "report-null-capacity") == 0) s0_case_report_null_capacity(good, good_size);
   else if (strcmp(name, "report-undersized") == 0) s0_case_report_undersized(good, good_size);
   else if (strcmp(name, "report-idempotent") == 0) s0_case_report_idempotent(good, good_size);
+  else if (strcmp(name, "wram-before-load") == 0) s0_case_wram_before_load();
+  else if (strcmp(name, "wram-bounds") == 0) s0_case_wram_bounds(good, good_size);
   else if (strcmp(name, "unloaded-lifecycle") == 0) s0_case_unloaded_lifecycle(good, good_size);
   else if (strcmp(name, "advance-null-output") == 0) s0_case_advance_null_output(good, good_size);
   else if (strcmp(name, "video-copy-boundaries") == 0) s0_case_video_copy_boundaries(good, good_size);

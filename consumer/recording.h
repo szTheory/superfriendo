@@ -13,7 +13,7 @@
  *                     and below the exclusive requested `end`; a state is effective from `at`
  *                     inclusive. An atomic instruction may consume time past the requested end.)
  * Units are profile-owned: diag-l0 uses `tick`; s0-ntsc-lorom uses `master-clock`.
- * Limits: at most 4096 events, end 1..1000000 units, lines at most 128 bytes, file at most 1 MiB.
+ * Limits: at most 4096 events, end 1..100000000 units (about 280 NTSC frames of master clocks), lines at most 128 bytes, file at most 1 MiB.
  *
  * Every refusal is a static string of the form "recording.ID"; success is NULL. A refusal
  * means no run is started.
@@ -25,7 +25,7 @@
 #include <stdint.h>
 
 #define REC_MAX_EVENTS 4096u
-#define REC_MAX_END 1000000u
+#define REC_MAX_END 100000000u
 #define REC_MAX_LINE 128u
 #define REC_MAX_FILE (1024u * 1024u)
 

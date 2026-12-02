@@ -140,6 +140,7 @@ extern "C" {
 #define XKQ_S0_MAX_CONTENT_BYTES 4194304u
 #define XKQ_S0_REPORT_BYTES 16u
 #define XKQ_S0_REPORT_VERSION 1u
+#define XKQ_S0_WRAM_BYTES 131072u
 #define XKQ_S0_AUDIO_RATE_HZ 32000u
 
 typedef int32_t xkq_status;
@@ -210,6 +211,11 @@ xkq_status xkq_read_audio(const xkq_machine *m, xkq_audio_desc *desc, uint8_t *b
                           uint32_t capacity, uint32_t *needed);
 xkq_status xkq_read_report(const xkq_machine *m, uint8_t *buf, uint32_t capacity,
                            uint32_t *needed);
+/* S0 observation read of guest work RAM (observation only, never a write): copies `length` bytes
+ * starting at WRAM offset `offset` ($7E:0000 is offset 0, $7F:0000 is 0x10000) into `buf`. NULL
+ * `buf`, zero `length`, or offset+length beyond XKQ_S0_WRAM_BYTES is XKQ_INVALID_ARGUMENT with the
+ * buffer untouched; before load it is BAD_STATE; L0 returns UNSUPPORTED. */
+xkq_status xkq_read_wram(const xkq_machine *m, uint32_t offset, uint8_t *buf, uint32_t length);
 const char *xkq_status_name(xkq_status s);
 
 #ifdef __cplusplus
