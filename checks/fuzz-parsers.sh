@@ -33,8 +33,10 @@
 # copy); the driver hands the parser an exactly sized heap buffer through a volatile length. A third scenario
 # runs the clean driver with `--selftest-allowlist-drop recording.syntax` and requires FUZZ-FAIL
 # fuzz.unknown-refusal (the invariant checker fires); a fourth runs the clean build at the default seed and
-# budget and requires FUZZ-OK for all three targets (the abort comes from the plant, not the driver).
-# All four met: last line `FAIL-REASON: fuzz.planted-oob`, exit 1. A missing abort or a failing clean run:
+# budget and requires FUZZ-OK for all three targets (the abort comes from the plant, not the driver); a further
+# scenario runs the clean build at 100 iterations per target and requires FUZZ reach gate FAIL-REASON
+# fuzz.reach-gap (the reach gate is live; removing it makes the control report fuzz.control-passed).
+# All met: last line `FAIL-REASON: fuzz.planted-oob`, exit 1. A missing abort or a failing clean run:
 # `FAIL-REASON: fuzz.control-passed`; a plant that did not change its file: `FAIL-REASON: fuzz.control-misapplied`.
 # Exit 0 pass, 1 failure, 2 environment or usage (ENV: when clang is missing). bash 3.2 compatible.
 set -u
@@ -108,8 +110,8 @@ link_driver() {
 # preflight_allowlist: the driver's id lists against the literals of the sources (a consistency check, not evidence).
 preflight_allowlist() {
   local src drv
-  src=$( { grep -o '"snes\.[a-z-]*"' c/core/sys.c; grep -o '"content\.[a-z-]*"' c/core/l0_core.c; grep -o '"recording\.[a-z-]*"' consumer/recording.c | grep -v '"recording.h"'; } | sort -u)
-  drv=$(grep -o '"\(snes\|content\|recording\)\.[a-z-]*"' tests/fuzz/xkq_fuzz.c | sort -u)
+  src=$( { grep -o '"snes\.[a-z0-9-]*"' c/core/sys.c; grep -o '"content\.[a-z0-9-]*"' c/core/l0_core.c; grep -o '"recording\.[a-z0-9-]*"' consumer/recording.c | grep -v '"recording.h"'; } | sort -u)
+  drv=$(grep -o '"\(snes\|content\|recording\)\.[a-z0-9-]*"' tests/fuzz/xkq_fuzz.c | sort -u)
   if [ "$src" != "$drv" ]; then
     echo "FAIL-REASON: fuzz.allowlist-drift the refusal ids of the sources and of tests/fuzz/xkq_fuzz.c differ: $(printf '%s\n%s\n' "$src" "$drv" | sort | uniq -u | tr '\n' ' ')"
     return 1
@@ -303,6 +305,19 @@ if [ "$rc" = 1 ] && grep -q '^FUZZ-FAIL fuzz.unknown-refusal ' "$D/allow.out"; t
   echo "control allowlist fired: $(grep '^FUZZ-FAIL' "$D/allow.out" | head -n 1)"
 else
   echo "control allowlist did not fire (exit $rc)" >&2
+  RESULT=1
+fi
+
+# 3b. the reach gate fires (independent verification I2): the clean build at a budget far too small to reach every id must fail
+#     fuzz.reach-gap through the same clean_runs path as the real run; removing or bypassing the gate leaves this run green.
+if (N_REC=100 N_HDR=100 N_FAC=100; clean_runs "$D/clean/xkq-fuzz" gap > "$D/reachgap.log" 2>&1); then
+  echo "control reach gate did not fire at 100 iterations per target" >&2
+  RESULT=1
+elif grep -q '^FAIL-REASON: fuzz.reach-gap ' "$D/reachgap.log"; then
+  echo "control reach gate fired: $(grep '^FAIL-REASON: fuzz.reach-gap ' "$D/reachgap.log" | head -n 1 | cut -c1-120)"
+else
+  sed 's/^FAIL-REASON:/reach gate run failed:/' "$D/reachgap.log" >&2
+  echo "control reach gate run failed for another reason" >&2
   RESULT=1
 fi
 
