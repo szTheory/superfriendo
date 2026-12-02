@@ -148,6 +148,57 @@ static void case_ppu_hdma_counter(void) {
   free(image);
 }
 
+/* Line counts at and above 0x40 and the repeat flag together (a mask on the counter must keep bits 0-6 as the count and
+ * bit 7 as repeat). Table: [repeat_byte] 64 lines with a CGRAM transfer on every line when repeating (alternating red
+ * and green), $7F = 127 lines of blue, $21 = 33 lines of yellow. 64 + 127 + 33 = 224 visible lines. With repeat_byte
+ * $C0 the first block alternates; with $40 (the repeat bit clear, the same 64-line count) it transfers once. */
+static void hdma_linecount_table(xkq_core_sys *s, uint32_t repeat_byte) {
+  uint32_t at = 0x1000u;
+  uint32_t k;
+  uint32_t n = (repeat_byte & 0x80u) != 0u ? 64u : 1u;
+  s->wram[at++] = (uint8_t)repeat_byte;
+  for (k = 0u; k < n; k++) {
+    uint32_t col = (k & 1u) == 0u ? COL_RED : COL_GREEN;
+    s->wram[at++] = 0u; s->wram[at++] = 0u; s->wram[at++] = col & 0xFFu; s->wram[at++] = col >> 8;
+  }
+  s->wram[at++] = 0x7Fu;
+  s->wram[at++] = 0u; s->wram[at++] = 0u; s->wram[at++] = COL_BLUE & 0xFFu; s->wram[at++] = COL_BLUE >> 8;
+  s->wram[at++] = 0x21u;
+  s->wram[at++] = 0u; s->wram[at++] = 0u; s->wram[at++] = COL_YELLOW & 0xFFu; s->wram[at++] = COL_YELLOW >> 8;
+  s->wram[at++] = 0x00u;
+}
+
+static void case_ppu_hdma_linecount(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = hdma_machine(&image);
+  xkq_core_sys *s = &snes->state;
+  uint32_t y;
+  hdma_linecount_table(s, 0xC0u);
+  hdma_regs(s, 0u, 0x03u, 0x21u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 3u);
+  for (y = 0u; y < 224u; y++) {
+    uint32_t want = y < 64u ? ((y & 1u) == 0u ? COL_RED : COL_GREEN) : (y < 191u ? COL_BLUE : COL_YELLOW);
+    if (ppu_pixel(s, 5u, y) != want) case_failf("linecount line %u expected %04x got %04x", (unsigned)y, (unsigned)want, (unsigned)ppu_pixel(s, 5u, y));
+  }
+  free(snes);
+  free(image);
+  /* Negative control: count $40 without the repeat bit is the same 64 lines but one transfer (red for all of them);
+   * the $7F entry still lasts 127 lines, so the boundaries at lines 64 and 191 do not move. */
+  snes = hdma_machine(&image);
+  s = &snes->state;
+  hdma_linecount_table(s, 0x40u);
+  hdma_regs(s, 0u, 0x03u, 0x21u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 3u);
+  for (y = 0u; y < 224u; y++) {
+    uint32_t want = y < 64u ? COL_RED : (y < 191u ? COL_BLUE : COL_YELLOW);
+    if (ppu_pixel(s, 5u, y) != want) case_failf("no-repeat linecount line %u expected %04x got %04x", (unsigned)y, (unsigned)want, (unsigned)ppu_pixel(s, 5u, y));
+  }
+  free(snes);
+  free(image);
+}
+
 /* Two channels at once (CGRAM colour and INIDISP brightness) and the enable mask as the control. */
 static uint32_t hdma_channels_run(uint32_t enable, uint32_t *late_pixel) {
   uint8_t *image;
