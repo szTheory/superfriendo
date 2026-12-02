@@ -383,3 +383,20 @@ sys-hdma-mode3-length	c/core/sys.c	{1u, 2u, 2u, 4u, 4u}	{1u, 2u, 2u, 2u, 4u}	cor
 sys-hdma-zero-ends	c/core/sys.c	if (counter == 0u) {	if (counter == 0xFFu) {	core=ppu.hdma-counter,ppu.hdma-guest,ppu.math-hdma-bands,ppu.hdma-indirect
 sys-hdma-refuse-pattern	c/core/sys.c	(s->snes_dma_regs[c][0] & 7u) > 4u	(s->snes_dma_regs[c][0] & 7u) > 3u	core=ppu.hdma-patterns
 sys-render-forceblank	c/core/sys.c	(s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u	brightness != 0u	core=ppu.forceblank-bright
+# Plan 11-04 (Phase 11 snapshot mutants, STA-01; DEV2-M7: 89 mutants plus `none` after this plan, named ceiling 91). Rows mutate a value or a
+#   guard condition of one uniquely named line of c/core/snap.inc (or one snapshot writer line of c/core/sys.c) and never delete a loop (a
+#   deleted loop changes the byte count, write_state returns 0 and every case dies for the wrong reason, 11-ADVERSARIAL item 11). Each
+#   declared set was derived by hand from the case operands BEFORE the sweep that first includes the row; operand facts that cannot be
+#   read off the case source (the machine state at a capture point, the xorshift value of a range row) were obtained by a scratch probe
+#   that prints machine fields and an independent python replay of the xorshift stream, never from a mutant run. The 77 earlier rows are
+#   unchanged: this plan adds no case, and the baseline sweep of the 77 on the Phase 11 base (ca62e05, all snap.* cases of plans
+#   11-01 to 11-03 included) detected each by exactly its declared set, so no earlier row needs re-derivation. Why: only snap.* cases
+#   call xkq_core_sys_read_state or xkq_core_snes_snapshot_restore, so a row of snap.inc cannot change an old row's observed set.
+# Plan 11-04, tracer row 1 (header version check ignored, class 1):
+#   snap-version-ignored (`bytes[SNAP_H_VERSION] != (uint8_t)XKQ_SNAPSHOT_VERSION` becomes a self comparison, never true): the only case that
+#     reads a header with a wrong version byte is snap.refusal-leaves-state (LEAVES_FROM "version": byte 4 set to 2, CRC recomputed, expects
+#     snapshot.version). With the check gone every other check of that snapshot passes (valid payload), so restore returns NULL and
+#     snap_expect_refusal fails: that case, and no other (grep of the cases: byte 4 is edited nowhere else; the writer side is not mutated).
+snap-version-ignored	c/core/snap.inc	bytes[SNAP_H_VERSION] != (uint8_t)XKQ_SNAPSHOT_VERSION	bytes[SNAP_H_VERSION] != bytes[SNAP_H_VERSION]	core=snap.refusal-leaves-state
+#   Tracer sweep (this commit): standalone sweep of 78 mutants, 61 s wall at a 1-minute load average of 5.29 at start (11.05 at the end,
+#     partly its own load); snap-version-ignored detected by exactly snap.refusal-leaves-state, the 77 earlier rows unchanged.
