@@ -10,5 +10,5 @@ not_tested=windows, colour math and mode 7 outside the exact stages and presets 
 not_tested=mid-scanline effects, OBJ in mode 7, EXTBG, mosaic, hires and interlace
 not_tested=SPC700 or audio output (the scenario uses no APU port)
 not_tested=other regions, mappings, SRAM, enhancement chips, peripherals, hosts, toolchains, packages or release qualification
-not_tested=a rebuild with any ca65 or ld65 other than the pinned cc65 V2.19 prefix, and any run outside the owner-local lane (citable only with prism-replay passed in the same owner-local run; no run id is recorded until plan 09-08 supplies one)
+not_tested=a rebuild with any ca65 or ld65 other than the pinned cc65 V2.19 prefix, and any run outside the owner-local lane (citable only with prism-replay passed in the same owner-local run; recorded run 20261202T072813Z-3626 on clean-worktree commit ae19a05 passed 4 of 4 owner-local rows including prism-build and prism-replay; a single local run, not hosted, not repeated)
 reviewed=2026-12-02

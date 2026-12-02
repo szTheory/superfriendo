@@ -968,3 +968,6 @@ a 1-minute load under 4 at start. Logs are local (ignored). Candidate ae19a05 fo
 | lane | candidate | result | real s | load (1-min) | slowest |
 |------|-----------|--------|--------|--------------|---------|
 | required (`--out build/check-09-08-required`) | ae19a05 | PASS 48/48, 48 controls (run 20261202T072546Z-97357) | 98 | 4.78 at start (loaded; below both the 150 s and 240 s targets), 6.53 after | core-mutants 53, check-rights 27, core-tests 22, poison-differential 14, checker-selftest 13 |
+| owner-local (`--out build/check-09-08-owner-local`) | ae19a05 | PASS 4/4, 4 controls (run 20261202T072813Z-3626); owner-local claims current with evidence passed | 72 | 5.62 at start, 7.60 after | scenario-replay 45, prism-replay 27, prism-build 11, scenario-build 8 |
+| scheduled Phase 9 rows, run individually (not the whole lane, no wasm-replay, no fetch) | ae19a05 | `prism-build.sh --offline` PASS; `prism-build.sh --offline --control` exit 1 with `prism.expected-stale` (as intended); `scenario-build.sh --offline` PASS; `cc65-pin.sh` PASS | each under 2 | about 6.7 | none over 2 s |
+| core-mutants standalone | ae19a05 | PASS, 65 mutants each detected by exactly its declared cases | 51 | 6.91 at start | n/a |
