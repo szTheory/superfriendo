@@ -2019,3 +2019,51 @@ static void case_trace_step_equivalence(void) {
   free(image_b);
   free(image_c);
 }
+
+/* Case trace.kind-relation: the counter relation behind the trace kinds (docs/runner.md). Guest: the hand-assembled DMA program of
+ * s0_new_dma_guest: setup instructions, then `STA $420B` (STA absolute, four cycles, so four CPU records) which starts a mode-1
+ * DMA of four bytes (the program's count register), a marker store and STP. One advance(1) per step; r is the count delta of
+ * the call and d the DMA byte delta. Derived from the program, not from output: the call that executes the $420B store also runs
+ * the first DMA byte after it (the service runs in the same call): d = 1, r = 4 + 2 = 6, kind mixed; the three remaining bytes are
+ * one call each: d = 1, r = 2, kind dma; every other call before the STP is CPU only: d = 0, r > 0; after the STP executes
+ * (halt set) a call moves the clock without a bus cycle: r = 0, kind idle. The totals are 1 mixed, 3 dma, d summing to 4. */
+static void case_trace_kind_relation(void) {
+  uint8_t *image;
+  xkq_core_snes *a = s0_new_dma_guest(0x0123456789ABCDEFull, &image);
+  xkq_core_sys *s = &a->state;
+  uint32_t mixed = 0u;
+  uint32_t dma = 0u;
+  uint32_t cpu = 0u;
+  uint32_t idle = 0u;
+  uint32_t calls = 0u;
+  uint64_t d_sum = 0u;
+  a->state.wram[0x0200u] = 0xA5u;
+  while (idle < 2u) {
+    uint64_t c0 = s->trace_count;
+    uint64_t d0 = s->snes_dma_bytes_total;
+    uint64_t r;
+    uint64_t d;
+    uint32_t was_halted = s->halt == XKQ_HALT_STP ? 1u : 0u;
+    trace_step1(s);
+    r = s->trace_count - c0;
+    d = s->snes_dma_bytes_total - d0;
+    d_sum += d;
+    if (r == 0u) {
+      CHECK(d == 0u && was_halted == 1u);
+      idle += 1u;
+    } else if (d == 0u) {
+      CHECK(was_halted == 0u);
+      cpu += 1u;
+    } else if (r == 2u * d) {
+      CHECK(d == 1u);
+      dma += 1u;
+    } else {
+      CHECK(d == 1u && r == 6u);
+      mixed += 1u;
+    }
+    if (++calls > 400u) case_failf("the DMA guest did not reach STP");
+  }
+  CHECK(mixed == 1u && dma == 3u && d_sum == 4u && cpu > 10u && s->halt == XKQ_HALT_STP);
+  free(a);
+  free(image);
+}

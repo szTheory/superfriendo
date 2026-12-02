@@ -224,3 +224,4 @@ trace.overflow-burst
 trace.read-first-instruction
 trace.read-window
 trace.step-equivalence
+trace.kind-relation

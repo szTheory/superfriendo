@@ -5237,6 +5237,7 @@ static const case_entry g_cases[] = {
     {"trace.read-window", case_trace_read_window},
     {"trace.overflow-burst", case_trace_overflow_burst},
     {"trace.step-equivalence", case_trace_step_equivalence},
+    {"trace.kind-relation", case_trace_kind_relation},
 };
 
 static int run_case(const char *name) {
