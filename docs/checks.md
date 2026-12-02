@@ -1254,6 +1254,7 @@ rather than raising a ceiling or a timeout. B0 = plan 10-05 at 771c2c3: lane 102
 |------|-----------|--------|--------|------|-----------------------|--------------|----------------------|------------------------|
 | 11-01 (`scripts/lane-budget.sh --plan 11-01`) | 4d13798 (clean tree) | PASS 49/49, 49 controls (run 20261202T212158Z-29681); `BUDGET plan=11-01 real=115.92 load1=4.15 ncpu=18 mode=idle ceiling=150 verdict=ok` | 115.92 (user 308.29, sys 128.68) | idle | 4.15 | core-mutants 70, check-rights 25, core-tests 21, poison-differential 13, checker-selftest 12 | 21 | 70 |
 | 11-02 (`scripts/lane-budget.sh --plan 11-02`) | 9c74dfb (clean tree) | PASS 49/49, 49 controls (run 20261202T220805Z-43533); `BUDGET plan=11-02 real=128.74 load1=11.82 ncpu=18 mode=loaded ceiling=240 verdict=ok` | 128.74 (user 509.00, sys 189.20) | loaded (other desktop load, not this plan: 11.82 against the idle line of 9) | 11.82 | core-mutants 71, check-rights 34, core-tests 29, poison-differential 18, checker-selftest 17 | 29 | 71 |
+| 11-03 (`scripts/lane-budget.sh --plan 11-03`) | 51f3f62 (clean tree, `build/check` moved aside to `build/check-aside-11-03`) | PASS 50/50 required, 50 controls (run 20261202T222739Z-6954); `BUDGET plan=11-03 real=103.55 load1=4.30 ncpu=18 mode=idle ceiling=150 verdict=ok` | 103.55 (user 417.90, sys 138.73) | idle (4.30 against the line of 9) | 4.30 | core-mutants 58, check-rights 25, core-tests 24, poison-differential 13, checker-selftest 12 (`snapshot-roundtrip` 7, `s0-replay` 9, `runner-output` 6) | 24 | 58 |
 
 Plan 11-01 attributed delta: core-mutants +9 s (61 to 70: eleven new core cases run under each of 77 mutants), core-tests +1 s (20 to 21), no new row; attributed total +10 s, wall
 delta against B0 +13.1 s (the rest is load and noise: check-rights +1, build-relocate +1, poison-differential +2, s0-replay -1, consumer-ctest -1). RUNNING TOTAL after 11-01: 10 s of 40 s.
@@ -1272,3 +1273,12 @@ Plan 11-02 attributed delta against B0: core-tests +9 s (20 to 29), core-mutants
 total +19 s, of which 11-02 added +9 s. RUNNING TOTAL after 11-02: 19 s of 40 s, measured under load (so an upper bound). The `s0-replay` (13 s) and `consumer-ctest` (7 s) rows carry
 the ten new installed-consumer cases and 9 more ctest names; their B0 values were not recorded in this table, so their growth is inside the wall delta only (+25.9 s against B0 under
 load 11.82) and not attributed. The remaining 21 s must cover 11-03 to 11-08.
+
+Plan 11-03 lane record and decision. The row `snapshot-roundtrip` stays `required`. Measured on its own with the lane prerequisites reused (the in-lane shape; 1-minute load 3.4 to 5.3,
+idle): run 1.93 s, 1.94 s, 1.97 s and control 3.95 s, 4.00 s, 4.03 s (three of each), well under the 25 s line, so no shortening and no scheduled fallback were needed; the in-lane
+row took 7 s with its control. The timeout stays at the floor of 60 s (four times the slower measurement is 16 s). The whole lane at 51f3f62 passed in 103.55 s idle, which is the
+first idle re-measurement of this phase and supersedes the loaded 11-01/11-02 figures for the two growing rows: against B0 `core-tests` is +4 s (20 to 24), `core-mutants` is -3 s (61 to 58,
+the job-bound change of plan 11-02 pays for the cases of 11-01 and 11-02), and the new row adds +7 s: attributed delta of plan 11-03 +7 s (row) and +1 s for the two growing rows
+against B0 over the phase. RUNNING TOTAL after 11-03: 8 s of 40 s measured idle (4 + -3 for `core-tests` and `core-mutants` against B0, plus 7 for the new row); the
+conservative upper bound that keeps the loaded 11-02 figure (19 s) is 26 s of 40 s. The remaining 14 to 32 s must cover 11-04 to 11-08; plans that add mutants or cases still
+measure first. Plan 11-08 may cite `snapshot-roundtrip` as required-lane evidence for the four points above and for nothing else.
