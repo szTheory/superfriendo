@@ -97,7 +97,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 - [x] **HRD-02** (Phase 10, owner-approved 2026-12-02, `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md`): parser fuzzing in a scheduled lane for the ROM header, replay and snapshot parsers (if no snapshot parser exists yet, the snapshot target is a declared not_tested line until Phase 11), with a control that proves the harness detects a planted defect
 - [x] **HRD-03** (Phase 10): a generated claims report lists every claim with profile, rung and not_tested lines, and fails on drift from the claim files
 - [x] **HRD-04** (Phase 10): registered mutants cover the Phase 8-9 core code, including the mode-7 floor-vs-trunc case/mutant `sys-m7-floor-trunc`, each killed by exactly its declared cases, with a DEV2-M6 ruling for the mutant cap
-- [ ] **HRD-05** (Phase 10): a fresh-context independent verifier covers Phases 8 and 9, and the decision index states that L4 means replay reproducibility only
+- [x] **HRD-05** (Phase 10): a fresh-context independent verifier covers Phases 8 and 9, and the decision index states that L4 means replay reproducibility only
 - [x] **PPU-03**: Whether the scenario needs the APU handshake is established before the scenario phase; if so, the IPL stance moves forward
 
 ### Audio Subsystem (SPC700 / DSP)

@@ -384,12 +384,12 @@ Plans:
   3. Mutants cover Phase 8-9 core code, including `sys-m7-floor-trunc`, each killed by exactly its declared cases; a DEV2-M6 ruling on the mutant cap is recorded.
   4. A fresh-context independent verifier has covered Phases 8 and 9 (INDEPENDENT-VERIFICATION file) and the decision index records that L4 means replay reproducibility only.
 **Gates**: any new toolchain pin or third-party fixture stops the phase at that item.
-**Plans:** 4/5 plans executed
+**Plans:** 5/5 plans executed
 - [x] 10-01-PLAN.md
 - [x] 10-02-PLAN.md
 - [x] 10-03-PLAN.md
 - [x] 10-04-PLAN.md
-- [ ] 10-05-PLAN.md
+- [x] 10-05-PLAN.md
 
 ### Phase 11: Save States and Trace Tooling
 **Goal**: A deterministic, versioned snapshot and a trace/diff tool exist for the modelled machine, native and WASI.
@@ -470,7 +470,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 (Phas
 | 7. Audio Subsystem | 7/7 | Complete (local lanes, model-level, amended contract) | 2026-12-02 |
 | 8. Hardening Slice | 4/4 | Complete (local, model-level; WASM window consumed on 3c063a6, determinism control only; 08-VERIFICATION.md) | 2026-12-02 |
 | 9. PPU Coverage Expansion | 8/8 | Complete (model-level, PPU-04; two non-blocking warnings, see 09-VERIFICATION.md) | 2026-12-02 |
-| 10. Evidence Hardening | 4/5 | In Progress | - |
+| 10. Evidence Hardening | 5/5 | In Progress | - |
 | 11. Save States and Trace Tooling | 0/0 | Not started | - |
 | 12. Cartridge and Region Breadth | 0/0 | Not started | - |
 

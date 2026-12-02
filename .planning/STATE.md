@@ -4,16 +4,16 @@ current_phase: 09
 current_phase_name: PPU Coverage Expansion
 current_plan: 8
 status: phases_8_9_complete_without_release
-stopped_at: Completed 10-04-PLAN.md
-last_updated: "2026-12-02T19:35:26.706Z"
+stopped_at: Completed 10-05-PLAN.md
+last_updated: "2026-12-02T20:07:19.980Z"
 last_activity: 2026-12-02
 last_activity_desc: "2026-12-02 owner batch recorded (G8 in principle, G9 option a, G3 spc700 in principle; G6/G7/G10/G11 untouched): docs/decisions/phase6-7-owner-batch-2026-12-02.md. Earlier: Planning milestone 1 closed without release: Phase 5 complete (LFU-01 accepted as scoped, REL-01 lane pass 42/42 in 74 s); LFU-04 and G6-G11 remain owner decisions"
-state_head: 0ed0306bbb134aeaa21436171d8c2f07d945dcc0
+state_head: 3b11938d6697d899c010cfc7c2e5535625155c31
 progress:
   total_phases: 12
   completed_phases: 9
   total_plans: 77
-  completed_plans: 72
+  completed_plans: 73
   percent: 75
 ---
 
@@ -90,6 +90,7 @@ Progress: [████████░░] 75% (Phases 1-9 complete; Phases 6-9 
 | Phase 04 P02 | 62min | 2 tasks | 10 files |
 | Phase 04 P03 | 40min | 2 tasks | 10 files |
 | Phase 10 P04 | 15min | 3 tasks | 4 files |
+| Phase 10 P05 | 60min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -171,6 +172,7 @@ Recent decisions affecting current work:
 - [Phase 04]: Exact CTest inventory comparison preserves duplicate names and rejects missing or skipped cases.
 - [Phase 04]: S0 audio remains a counted-silence model; these checks make no waveform or hardware-accuracy claim.
 - [Phase 04]: Use the exact owner-approved wasi-sdk 27 archive as a project-local build tool. Its corrected pinned source-license basis is recorded; SDK redistribution and project licensing remain unselected. Keep native CMake canonical and Docker optional until a v27 image digest and concrete contributor/CI benefit are established.
+- [Phase 10]: 10-05: verifier warnings W2-W4 declared as not_tested; W1 reworded; DAA 0x9A stated as input absent from the set
 
 ### Pending Todos
 
@@ -241,8 +243,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T19:35:25.986Z
-Stopped at: Completed 10-04-PLAN.md
+Last session: 2026-12-02T20:07:19.250Z
+Stopped at: Completed 10-05-PLAN.md
 Resume file: None
 
 Next actor: OWNER. Phases 1-9 are complete (planning milestone 1 closed without a release; planning milestone 2 audited in `.planning/m2-MILESTONE-AUDIT.md`, scope extended to Phases 6-9). Owner decisions still needed: G6, G7 (LFU-04), G10, G11, a G3-class fixture decision before any DSP-accuracy phase, and the choice of the next phase (timing fidelity and profile breadth, or release readiness). A new WASM parity window is requested only when the next core change makes it worthwhile (`docs/decisions/phase9-half-colour-rule-2026-12-02.md`). Historical text about Phases 5-7 gates is superseded.
