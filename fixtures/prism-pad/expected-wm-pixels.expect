@@ -1,0 +1,65 @@
+# Hand-derived pixel assertions for the "Prism Pad" wm run (window wipe, then colour math). Derived by hand from
+# fixtures/prism-pad/{assets.spec,consts.inc,inputs.spec} and the 09-04 stage contract, never from the model
+# output (tools/prism-model.c) and never from an emulator run. Concatenated after expected-wm.expect by the replay.
+#
+# Colour: SNES 15-bit BGR = R + 32*G + 1024*B (full brightness, INIDISP $0F, so no scaling).
+#   p1 (30,10,2)  = 30+320+2048   = 2398  = 0x095e   BG1 column colour 0 (tile 1)
+#   p2 (6,24,8)   = 6+768+8192    = 8966  = 0x2306   BG1 column colour 1 (tile 2)
+#   p3 (8,12,28)  = 8+384+28672   = 29064 = 0x7188   BG1 column colour 2 (tile 3)
+#   p4 (20,20,20) = 20+640+20480  = 21140 = 0x5294   BG2 (solid tile 4)
+# BG1 at scroll 0: column = x >> 3, tile = 1 + (column mod 3), the tile is solid so the index equals the tile number.
+# Frame convention: frame N shows the machine state after NMI N-1; every probe is taken at least three frames after
+# the nearest stage entry, so no edge decides a probe. Timeline (an event at M is first seen by NMI M+1): Start edge
+# at NMI 6 (stage 1, wipe 4 at NMI 6, then 4*(n-5), 252 from NMI 68) and at NMI 71 (stage 2).
+#
+# Frame 3 (after NMI 2, stage 0, no window): plain stripes.
+assert wmf3-x0 video.f3.px(0,100) == 0x095e
+assert wmf3-x8 video.f3.px(8,100) == 0x2306
+assert wmf3-x16 video.f3.px(16,100) == 0x7188
+assert wmf3-x24 video.f3.px(24,100) == 0x095e
+# Frame 11 (after NMI 10): wipe 4*(10-5) = 20, W1 = [0,20], W2 = [235,255], BG1 on W1 and W2 (W12SEL $0A) with XOR
+# (WBGLOG $02): masked where exactly one window covers, and masked BG1 shows BG2 = p4. Disjoint windows.
+#   x10, x20 (inclusive right edge) in W1 -> masked; x21 in neither -> BG1 column 2 -> p3; x100 column 12 mod 3 = 0 -> p1;
+#   x234 column 29 mod 3 = 2 -> p3 (W2 starts at 235); x235, x250 in W2 -> masked.
+assert wmf11-x10 video.f11.px(10,100) == 0x5294
+assert wmf11-x20 video.f11.px(20,100) == 0x5294
+assert wmf11-x21 video.f11.px(21,100) == 0x7188
+assert wmf11-x100 video.f11.px(100,100) == 0x095e
+assert wmf11-x234 video.f11.px(234,100) == 0x7188
+assert wmf11-x235 video.f11.px(235,100) == 0x5294
+assert wmf11-x250 video.f11.px(250,100) == 0x5294
+# Frame 36 (after NMI 35): wipe 4*30 = 120, W1 = [0,120], W2 = [135,255].
+#   x60, x120 in W1 -> masked; x121 column 15 mod 3 = 0 -> p1; x134 column 16 mod 3 = 1 -> p2; x135, x200 in W2 -> masked.
+assert wmf36-x60 video.f36.px(60,100) == 0x5294
+assert wmf36-x120 video.f36.px(120,100) == 0x5294
+assert wmf36-x121 video.f36.px(121,100) == 0x095e
+assert wmf36-x134 video.f36.px(134,100) == 0x2306
+assert wmf36-x135 video.f36.px(135,100) == 0x5294
+assert wmf36-x200 video.f36.px(200,100) == 0x5294
+# Frame 70 (after NMI 69, still stage 1, wipe capped at 252): W1 = [0,252], W2 = [3,255]; the overlap [3,252] is
+# unmasked by XOR (both windows cover).
+#   x1, x2 in W1 only -> masked; x3 both, column 0 -> p1; x100 both, column 12 -> p1; x252 both (right edge inclusive),
+#   column 31 mod 3 = 1 -> p2; x253, x255 in W2 only -> masked.
+assert wmf70-x1 video.f70.px(1,100) == 0x5294
+assert wmf70-x2 video.f70.px(2,100) == 0x5294
+assert wmf70-x3 video.f70.px(3,100) == 0x095e
+assert wmf70-x100 video.f70.px(100,100) == 0x095e
+assert wmf70-x252 video.f70.px(252,100) == 0x2306
+assert wmf70-x253 video.f70.px(253,100) == 0x5294
+assert wmf70-x255 video.f70.px(255,100) == 0x5294
+# Frame 80 (after NMI 79, stage 2 entered at NMI 71): BG1 main (TM $01), BG2 subscreen (TS $02), CGADSUB $41 = add, half,
+# BG1; CGWSEL $22 = subscreen operand, prevent math inside the colour window W1 = [96,159] (WOBJSEL $20).
+# Outside the window the pixel is floor((BG1 + BG2) / 2) per component with BG2 = (20,20,20):
+#   x0 column 0: ((30+20)/2, (10+20)/2, (2+20)/2) = (25,15,11) = 25+480+11264 = 11769 = 0x2df9
+#   x8 column 1: ((6+20)/2, (24+20)/2, (8+20)/2)  = (13,22,14) = 13+704+14336 = 15053 = 0x3acd
+#   x16 column 2: ((8+20)/2, (12+20)/2, (28+20)/2) = (14,16,24) = 14+512+24576 = 25102 = 0x620e
+#   x95 column 11 mod 3 = 2 (outside, just left of the window) = 0x620e; x160 column 20 mod 3 = 2 (outside) = 0x620e.
+# Inside [96,159] math is prevented, BG1 shows unchanged: x96, x100 column 12 -> p1; x159 column 19 mod 3 = 1 -> p2.
+assert wmf80-x0 video.f80.px(0,100) == 0x2df9
+assert wmf80-x8 video.f80.px(8,100) == 0x3acd
+assert wmf80-x16 video.f80.px(16,100) == 0x620e
+assert wmf80-x95 video.f80.px(95,100) == 0x620e
+assert wmf80-x96 video.f80.px(96,100) == 0x095e
+assert wmf80-x100 video.f80.px(100,100) == 0x095e
+assert wmf80-x159 video.f80.px(159,100) == 0x2306
+assert wmf80-x160 video.f80.px(160,100) == 0x620e
