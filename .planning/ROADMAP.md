@@ -2,9 +2,11 @@
 
 ## Overview
 
-Superfriendo starts with an executable harness instead of a research phase. Phase 1 runs an original diagnostic end to end through a host-free core skeleton and produces the evidence the owner needs to confirm the implementation language. Phase 2 fixes the 65C816 and its bus contract against independent vectors. Phase 3 delivers the first real machine slice on an original LoROM diagnostic. Phase 4 puts that slice behind a headless runner and an installed, relocated package. Phase 5 checks libfuturo with a scratch adapter and closes the candidate first planning milestone. Phases 6 and 7 add a rights-cleared playable scenario (PPU, HDMA, interrupts) and the SPC700/S-DSP audio subsystem.
+Superfriendo starts with an executable harness instead of a research phase. Phase 1 runs an original diagnostic end to end through a host-free core skeleton and produces the evidence the owner needs to confirm the implementation language. Phase 2 fixes the 65C816 and its bus contract against independent vectors. Phase 3 delivers the first real machine slice on an original LoROM diagnostic. Phase 4 puts that slice behind a headless runner and an installed, relocated package. Phase 5 checks libfuturo with a scratch adapter and closes the candidate first planning milestone. Phases 6 and 7 add a rights-cleared playable scenario (PPU, HDMA, interrupts) and the SPC700/S-DSP audio subsystem. Phase 8 hardens the evidence (full-set spc700 scheduled row, retained scheduled log, lane-budget rows, one native-vs-WASM scenario replay window). Phase 9 expands PPU coverage (windows, colour math, mode 7, line-boundary HDMA effects) with a second original scenario, at model level.
 
-Every claim names its profile, its evidence rung and what it does not cover. All requirements are still proposed hypotheses (see REQUIREMENTS.md). The phase order is a hypothesis built from `.planning/research/SUMMARY.md` and is open to owner review. This is a rolling roadmap: Phases 1-3 are detailed, Phases 4-5 are moderately detailed and Phases 6-7 are deliberately light until the gates and experiments before them resolve.
+Every claim names its profile, its evidence rung and what it does not cover. All requirements are still proposed hypotheses (see REQUIREMENTS.md). The phase order is a hypothesis built from `.planning/research/SUMMARY.md` and is open to owner review. This is a rolling roadmap: Phases 1-3 are detailed, Phases 4-5 are moderately detailed and Phases 6-9 were kept deliberately light until the gates and experiments before them resolved (all of Phases 1-9 are now complete at the scopes stated in their rows).
+
+**Milestone labels (defined once).** Planning milestone 1 = Phases 1-5; planning milestone 2 = Phases 6-9. Both are planning labels only.
 
 **Planning milestone vs software version.** "Planning milestone 1" (candidate: Phases 1-5) is a planning label. It is not a software version and does not promise a release. Release targeting happens only at a milestone close, and only when rights, qualification and authority are ready (REL-01..03).
 
@@ -12,7 +14,7 @@ Every claim names its profile, its evidence rung and what it does not cover. All
 
 ## Phases
 
-> **Planning milestone 1 (Phases 1-5) is closed WITHOUT a release (2026-12-02).** Audit: `.planning/m1-MILESTONE-AUDIT.md`; archived snapshot: `.planning/milestones/m1-ROADMAP.md`. Next phases (6, 7) remain below and are blocked on owner gates; see the audit.
+> **Planning milestone 1 (Phases 1-5) is closed WITHOUT a release (2026-12-02).** Audit: `.planning/m1-MILESTONE-AUDIT.md`; archived snapshot: `.planning/milestones/m1-ROADMAP.md`. Planning milestone 2 (Phases 6-9) was later executed locally; see `.planning/m2-MILESTONE-AUDIT.md`. G6, G7, G10 and G11 remain open.
 
 **Phase Numbering:**
 - Integer phases (1, 2, 3): Planned milestone work
@@ -27,8 +29,8 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 5: libfuturo Adapter Proof and Milestone Close** - Scratch, non-qualifying libfuturo adapter with a classified gap list; APU-handshake question answered (no handshake in the candidate; Phase 6 before 7 stays, G9 unchanged); first planning milestone closed without a release (closed 2026-12-02; LFU-01 accepted as scoped by the owner: runner progress/video digests not reproducible through lf_*; REL-01 closed by local lane pass 42/42; see 05-VERIFICATION.md and m1-MILESTONE-AUDIT.md)
 - [x] **Phase 6: First Playable Scenario** - PPU, HDMA and interrupt behaviour sufficient for a source-built, rights-cleared homebrew scenario replayed with semantic game-state assertions (complete 2026-12-02: required lane 48/48, owner-local lane 2/2 on 9f21186; scenario claim only, not compatibility)
 - [x] **Phase 7: Audio Subsystem** - SPC700 and S-DSP at native 32 kHz stereo, verified as modelled DSP formulas with hand-derived oracles, with the boot ROM provided per the owner's IPL stance (complete 2026-12-02 under the owner's amendment of SC2/APU-01: required lane 48/48 in 58.7 s and owner-local 2/2 on 7495725, local; model-level, no hardware claim; see 07-VERIFICATION.md)
-- [x] **Phase 8: Hardening Slice** - Scheduled full-set spc700 core row with a control, a retained scheduled-lane log, Phase 6-7 lane-budget rows, native-vs-WASM scenario replay (the WASM run is a runtime window; stops for a one-line owner yes if it exceeds the standing local approval). Owner-approved 2026-12-02 (`docs/decisions/post-phase7-owner-batch-2026-12-02.md`)
-- [x] **Phase 9: PPU Coverage Expansion** - Windows, colour math, mode 7 and mid-line effects driven by a second original-asset scenario built with the pinned cc65 and in-repo generators; model-level, no hardware claim. Owner-approved 2026-12-02 (same record)
+- [x] **Phase 8: Hardening Slice** - Scheduled full-set spc700 core row with a control, a retained scheduled-lane log, Phase 6-7 lane-budget rows, native-vs-WASM scenario replay (the WASM run is a runtime window; stops for a one-line owner yes if it exceeds the standing local approval). Owner-approved 2026-12-02 (`docs/decisions/post-phase7-owner-batch-2026-12-02.md`); complete 2026-12-02, local, model-level: the one WASM window was granted by `docs/decisions/phase8-9-owner-batch-2026-12-02.md` and consumed on 3c063a6 (determinism control only; see `08-VERIFICATION.md`)
+- [x] **Phase 9: PPU Coverage Expansion** - Windows, colour math, mode 7 and line-boundary HDMA effects (sub-scanline timing not tested) driven by a second original-asset scenario built with the pinned cc65 and in-repo generators; model-level, no hardware claim. Owner-approved 2026-12-02 (same record); complete 2026-12-02 at model level (required lane 48/48, owner-local 4/4; two non-blocking warnings, see `09-VERIFICATION.md`)
 
 ## Phase Details
 
@@ -343,16 +345,16 @@ Plans:
   3. `checks/lane-budget.tsv` has Phase 6-7 rows with measured times, within the 150 s idle / 240 s loaded targets.
   4. Native-vs-WASM scenario replay is either executed and compared, or stopped with the exact frozen candidate recorded for a one-line owner yes (runtime window).
 **Gates**: WASM toolchain runtime window (blocking-human only if it exceeds the standing local approval). No G6, G7, G10, G11.
-**Plans**: `.planning/phases/08-hardening-slice/`
+**Plans**: 4/4 items complete; no PLAN files, verification in `.planning/phases/08-hardening-slice/08-VERIFICATION.md` (spc700-vectors-full row, retained scheduled log, lane-budget rows 06-06/07-07/08-01, WASM window consumed on 3c063a6)
 
 ### Phase 9: PPU Coverage Expansion
-**Goal**: A second original scenario, built from in-repo generators and the pinned cc65, exercises windows, colour math, mode 7 and mid-line effects on the modelled PPU, with hand-derived expectations, negative controls, mutants and honest not-tested lines.
+**Goal**: A second original scenario, built from in-repo generators and the pinned cc65, exercises windows, colour math, mode 7 and line-boundary HDMA effects on the modelled PPU (sub-scanline timing not tested), with hand-derived expectations, negative controls, mutants and honest not-tested lines.
 **Mode:** mvp
 **Depends on**: Phase 6, Phase 8
 **Requirements**: PPU-04
 **Success Criteria** (what must be TRUE):
   1. Original assets only (no third-party assets, no commercial ROMs); every fixture has a ledger row and rights checks pass.
-  2. Windows, colour math, mode 7 and mid-line effects have hand-derived expected results asserted semantically, each with a negative control.
+  2. Windows, colour math, mode 7 and line-boundary HDMA effects (sub-scanline timing not tested) have hand-derived expected results asserted semantically, each with a negative control.
   3. New PPU code has registered mutants, each killed by a case.
   4. Claims state profile, rung and not-tested lines; no hardware, accuracy or compatibility claim.
 **Gates**: any new fixture, ROM or toolchain authority decision (G3/G8-class) stops the phase at that item with a recommendation.
@@ -394,7 +396,7 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 
 ## Coverage
 
-58/58 v1 requirements mapped, each to exactly one phase.
+60/60 requirements mapped (58 v1 plus HRD-01 and PPU-04, added under `docs/decisions/post-phase7-owner-batch-2026-12-02.md` and `docs/decisions/phase8-9-owner-batch-2026-12-02.md`), each to exactly one phase.
 
 | Phase | Requirements | Count |
 |-------|--------------|-------|
@@ -405,11 +407,13 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 | 5 | LFU-01, LFU-02, LFU-03, LFU-04, PPU-03, REL-01, REL-02, REL-03 | 8 |
 | 6 | PPU-01, PPU-02, FIX-05 | 3 |
 | 7 | APU-01, APU-02, APU-03, APU-04 | 4 |
+| 8 | HRD-01 | 1 |
+| 9 | PPU-04 | 1 |
 
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 order is a hypothesis; see Phase 6).
+Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 (Phase 6/7 order was a hypothesis; see Phase 6).
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -420,8 +424,8 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | 5. libfuturo Adapter Proof and Milestone Close | 3/3 | Complete (LFU-04 gated, G6/G7) | 2026-12-02 |
 | 6. First Playable Scenario | 6/6 | Complete (local lanes, model-level) | 2026-12-02 |
 | 7. Audio Subsystem | 7/7 | Complete (local lanes, model-level, amended contract) | 2026-12-02 |
-| 8. Hardening Slice | 3/4 items | Partial: WASM scenario replay stopped at the owner gate (08-VERIFICATION.md) | 2026-12-02 |
-| 9. PPU Coverage Expansion | 0/0 | Discussed only; not planned or implemented (09-CONTEXT.md) | - |
+| 8. Hardening Slice | 4/4 | Complete (local, model-level; WASM window consumed on 3c063a6, determinism control only; 08-VERIFICATION.md) | 2026-12-02 |
+| 9. PPU Coverage Expansion | 8/8 | Complete (model-level, PPU-04; two non-blocking warnings, see 09-VERIFICATION.md) | 2026-12-02 |
 
 ---
 *Roadmap created: 2026-11-09. Phase order, milestone boundary, Phase 6/7 order and the C3 frame-boundary choice are hypotheses subject to owner review.*
