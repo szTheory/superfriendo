@@ -249,6 +249,26 @@ xkq_status xkq_read_wram(const xkq_machine *m, uint32_t offset, uint8_t *buf, ui
 xkq_status xkq_snapshot(const xkq_machine *m, uint8_t *buf, uint32_t capacity, uint32_t *needed);
 xkq_status xkq_restore(xkq_machine *m, const uint8_t *bytes, uint32_t size, const char **refusal_id,
                        xkq_progress *progress_out);
+/* Experimental read-only trace access (plan 11-06; the trace file format is xkq-trace-v0). The S0 core keeps a ring of the last 32
+ * bus records (24 bytes each, c/core/sys.h `xkq_core_trace`); `xkq_trace_record` is the same record. Ordinal 0 is the first bus
+ * cycle since the machine was powered on or last loaded; a restore resets the counters (the ring is not part of a snapshot).
+ * xkq_trace_count writes the records appended so far and the bytes general DMA has moved so far (both cumulative, both 0 after
+ * load); xkq_trace_read copies the record of one ordinal and succeeds only while that ordinal is still retained (the last 32
+ * appended); otherwise it is INVALID_ARGUMENT and `out` is untouched. `records`, `dma_bytes` and `out` must be non-NULL
+ * (INVALID_ARGUMENT, nothing written). L0 is UNSUPPORTED; before load is BAD_STATE. Neither call changes the machine, allocates
+ * or calls an allocator hook, so an advance with and without tracing is the same execution. One advance is not one instruction
+ * (a DMA byte, a block-move byte, a WAI cycle and a frame boundary each end a call); the records are bus cycles of the model,
+ * not a hardware measurement. */
+typedef struct xkq_trace_record {
+  uint64_t t_start; /* master clock at which the cycle started */
+  uint32_t w0;      /* addr24 | pins8 << 24, pins in the vector letter order (bit0 VDA, 1 VPA, 2 VPB, 3 write, 4 e, 5 m, 6 x, 7 MLB) */
+  uint32_t w1;      /* value | has_value << 8 | driven << 16 | latch source << 24 */
+  uint32_t cost;    /* master clocks the access cost */
+  uint32_t stall;   /* master clocks the CPU was held before the cycle */
+} xkq_trace_record;
+
+xkq_status xkq_trace_count(const xkq_machine *m, uint64_t *records, uint64_t *dma_bytes);
+xkq_status xkq_trace_read(const xkq_machine *m, uint64_t ordinal, xkq_trace_record *out);
 const char *xkq_status_name(xkq_status s);
 
 #ifdef __cplusplus

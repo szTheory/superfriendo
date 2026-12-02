@@ -5233,6 +5233,10 @@ static const case_entry g_cases[] = {
     {"snap.differential-preflight", case_snap_differential_preflight},
     {"snap.restore-then-advance", case_snap_restore_then_advance},
     {"snap.used-machine-poison", case_snap_used_machine_poison},
+    {"trace.read-first-instruction", case_trace_read_first_instruction},
+    {"trace.read-window", case_trace_read_window},
+    {"trace.overflow-burst", case_trace_overflow_burst},
+    {"trace.step-equivalence", case_trace_step_equivalence},
 };
 
 static int run_case(const char *name) {

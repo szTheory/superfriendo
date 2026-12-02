@@ -1755,3 +1755,267 @@ static void case_snap_read_write_identity(void) {
   free(valid);
   snap_bench_close(&b);
 }
+
+/* ---- Plan 11-06: trace read entry and the step/chunk equivalence it relies on (the core trace read entry) ---- */
+
+/* The record fields (t_start, w0, w1, cost, stall) of the retained ordinal, or a failure of the case. */
+static xkq_core_trace trace_get(const xkq_core_sys *s, uint64_t ordinal) {
+  xkq_core_trace r;
+  r.t_start = 0xDEADBEEFDEADBEEFull;
+  r.w0 = r.w1 = r.cost = r.stall = 0xDEADBEEFu;
+  if (xkq_core_snes_trace_read(s, ordinal, &r) != 1u) case_failf("ordinal %llu is not readable", (unsigned long long)ordinal);
+  return r;
+}
+
+/* True when the entry refuses the ordinal and leaves the output untouched. */
+static int trace_refused(const xkq_core_sys *s, uint64_t ordinal) {
+  xkq_core_trace r;
+  r.t_start = 0xDEADBEEFDEADBEEFull;
+  r.w0 = r.w1 = r.cost = r.stall = 0xDEADBEEFu;
+  if (xkq_core_snes_trace_read(s, ordinal, &r) != 0u) return 0;
+  return r.t_start == 0xDEADBEEFDEADBEEFull && r.w0 == 0xDEADBEEFu && r.w1 == 0xDEADBEEFu && r.cost == 0xDEADBEEFu &&
+         r.stall == 0xDEADBEEFu;
+}
+
+/* The SEI guest (s0_new_dma_guest): one advance(1) per step, so each call is one step. */
+static void trace_step1(xkq_core_sys *s) {
+  uint64_t before = s->clock;
+  CHECK(xkq_core_sys_run(s, before + 1u) == XKQ_RUN_TARGET);
+  CHECK(s->clock > before && s->fault == XKQ_FAULT_NONE);
+}
+
+/* Case trace.read-first-instruction. Guest: the hand-assembled program of s0_new_dma_guest, whose first byte is SEI ($78) at
+ * $00:8000. Hand derivation, written down before reading any core output: advance(1) from power-on first runs the reset
+ * sequence of the 65816, seven bus cycles: six memory cycles at 8 master clocks (every address involved is slow: WRAM page 0 and
+ * page 1 mirror, ROM $00:FFFC/$00:FFFD in bank 00) and one internal cycle of 6 clocks, so 6*8 + 6 = 54 clocks and 7 records.
+ * The next call is SEI: two cycles, the opcode fetch at $00:8000 (slow ROM, 8 clocks) and one internal cycle (6 clocks), 14
+ * clocks, so the clock goes 54 -> 68 and the ordinals 7 and 8 are:
+ *   7: t_start 54, w0 = $008000 | pins $73 << 24 (VDA and VPA, plus E, M and X because the reset leaves the CPU in emulation
+ *      mode: bits 4-6), w1 = value $78 | has_value 1 << 8 | driven $FF << 16 | source 0, cost 8, stall 0;
+ *   8: t_start 62 (54 + 8), the internal cycle at the next address $00:8001 with pins $70 (E, M, X only), no value (w1 = 0),
+ *      cost 6, stall 0.
+ * Before the first call no record is readable; ordinal 9 is not yet appended and is refused with the output untouched; the
+ * reads change nothing (state bytes, count and fold unchanged). */
+static void case_trace_read_first_instruction(void) {
+  uint8_t *image;
+  xkq_core_snes *a = s0_new_dma_guest(0x0123456789ABCDEFull, &image);
+  xkq_core_sys *s = &a->state;
+  uint8_t *before = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *after = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint64_t count = 99u;
+  uint64_t dma = 99u;
+  uint64_t fold;
+  xkq_core_trace r;
+  CHECK(before != NULL && after != NULL);
+  CHECK(trace_refused(s, 0u));
+  xkq_core_snes_trace_counters(s, &count, &dma);
+  CHECK(count == 0u && dma == 0u);
+  trace_step1(s);
+  CHECK(s->clock == 54u && s->trace_count == 7u);
+  trace_step1(s);
+  CHECK(s->clock == 68u && s->trace_count == 9u);
+  CHECK(xkq_core_sys_write_state(s, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  fold = s->trace_fold;
+  r = trace_get(s, 7u);
+  CHECK(r.t_start == 54u && r.w0 == 0x73008000u && r.w1 == 0x00FF0178u && r.cost == 8u && r.stall == 0u);
+  r = trace_get(s, 8u);
+  CHECK(r.t_start == 62u && r.w0 == 0x70008001u && r.w1 == 0u && r.cost == 6u && r.stall == 0u);
+  CHECK(trace_refused(s, 9u));
+  xkq_core_snes_trace_counters(s, &count, &dma);
+  CHECK(count == 9u && dma == 0u);
+  CHECK(xkq_core_sys_write_state(s, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0 && s->trace_count == 9u && s->trace_fold == fold);
+  free(before);
+  free(after);
+  free(a);
+  free(image);
+}
+
+/* Contiguity: inside this guest's CPU stretch every cycle starts when the previous one ended (no stall, no DMA), so the retained
+ * records satisfy t_start[n+1] = t_start[n] + cost[n]. A reader that returns the wrong ring slot breaks it. */
+static void trace_check_contiguous(const xkq_core_sys *s, uint64_t first, uint64_t end) {
+  uint64_t n;
+  for (n = first; n + 1u < end; n++) {
+    xkq_core_trace a = trace_get(s, n);
+    xkq_core_trace b = trace_get(s, n + 1u);
+    if (b.t_start != a.t_start + (uint64_t)a.cost + (uint64_t)b.stall)
+      case_failf("ordinals %llu and %llu are not contiguous", (unsigned long long)n, (unsigned long long)(n + 1u));
+  }
+}
+
+/* Case trace.read-window. After 14 steps of the SEI guest the ring has been written more than 32 times: the first call alone
+ * appends the 7 reset-sequence records and each later call at least 2 (every 65816 instruction has at least two cycles), so
+ * 7 + 13 * 2 = 33 > 32 records at least, and the core's own count is read back, not assumed. The retained window is then the last
+ * 32 ordinals, first = count - 32. Edges: the first retained ordinal and the last are accepted; one before the first, ordinal 0,
+ * the count itself, a far ordinal and the largest u64 are refused with the output untouched; the 32 retained records are
+ * contiguous in time. Earlier, with only 9 records (two steps), ordinal 0 is accepted and ordinals 9 and 10 are refused. */
+static void case_trace_read_window(void) {
+  uint8_t *image;
+  xkq_core_snes *a = s0_new_dma_guest(0x0123456789ABCDEFull, &image);
+  xkq_core_sys *s = &a->state;
+  uint64_t count = 0u;
+  uint64_t dma = 0u;
+  uint64_t first;
+  uint32_t i;
+  trace_step1(s);
+  trace_step1(s);
+  CHECK(s->trace_count == 9u);
+  CHECK(trace_get(s, 0u).t_start == 0u && trace_refused(s, 9u) && trace_refused(s, 10u));
+  for (i = 0u; i < 12u; i++) trace_step1(s);
+  xkq_core_snes_trace_counters(s, &count, &dma);
+  CHECK(count == s->trace_count && count > 32u && dma == 0u);
+  first = count - 32u;
+  (void)trace_get(s, first);
+  (void)trace_get(s, count - 1u);
+  CHECK(trace_refused(s, first - 1u));
+  CHECK(trace_refused(s, 0u));
+  CHECK(trace_refused(s, count));
+  CHECK(trace_refused(s, count + 1000u));
+  CHECK(trace_refused(s, UINT64_MAX));
+  trace_check_contiguous(s, first, count);
+  CHECK(xkq_core_snes_trace_read(s, first, (xkq_core_trace *)0) == 0u);
+  free(a);
+  free(image);
+}
+
+/* Case trace.overflow-burst. Guest: the original diag-s0-pass image. Stepped one unit at a time, a general-DMA transfer moves
+ * ONE byte per call (the DMA service yields as soon as the clock reaches the call's target, which one byte of 8 clocks always
+ * does), two records per byte (one read, one write). The call that STARTS the transfer is the guest's store to the DMA enable
+ * register $420B (STA absolute: four cycles, so four CPU records); the DMA service runs in the same call after the CPU step,
+ * so that one call holds 4 + 2 = 6 records and one DMA byte (kind "mixed"); the check below walks the guest to its first DMA
+ * byte and requires d = 1 and r = 6.
+ * Then one call with a 200-clock target during the transfer: the first byte left the clock on the 8-clock grid, the service
+ * moves bytes until the clock reaches the target, 200 / 8 = 25 bytes, so d = 25 and r = 2 * 25 = 50, which is more than the 32
+ * retained records: the ring lost the oldest 18 of them. Retained window after the call is [c1 - 32, c1); the ordinal one before
+ * (c1 - 33) and the first ordinal of the burst (c0, evicted: 50 > 32) are refused, the retained 32 are contiguous in time (a DMA
+ * byte is two records of 4 clocks, bytes 8 clocks apart). The sticky trace_overflow flag is set, which is why per-step overflow
+ * is computed from the count delta and not from the flag. */
+static void case_trace_overflow_burst(void) {
+  uint8_t *image;
+  xkq_core_snes *a = snap_new_machine(0x0123456789ABCDEFull, &image);
+  xkq_core_sys *s = &a->state;
+  uint64_t c0;
+  uint64_t d0;
+  uint64_t c1;
+  uint64_t d1;
+  uint64_t pc = 0u;
+  uint64_t pd = 0u;
+  uint32_t guard = 0u;
+  CHECK(s->trace_overflow == 0u);
+  while (s->snes_dma_bytes_total == 0u) {
+    xkq_core_snes_trace_counters(s, &pc, &pd);
+    trace_step1(s);
+    if (++guard > 200000u) case_failf("the guest never started a DMA byte");
+  }
+  xkq_core_snes_trace_counters(s, &c1, &d1);
+  CHECK(d1 - pd == 1u && c1 - pc == 6u);
+  CHECK(s->snes_dma_active == 1u);
+  xkq_core_snes_trace_counters(s, &c0, &d0);
+  CHECK((s->clock & 7u) == 0u);
+  CHECK(xkq_core_sys_run(s, s->clock + 200u) == XKQ_RUN_TARGET);
+  xkq_core_snes_trace_counters(s, &c1, &d1);
+  CHECK(d1 - d0 == 25u && c1 - c0 == 50u);
+  CHECK(s->trace_overflow == 1u);
+  (void)trace_get(s, c1 - 32u);
+  (void)trace_get(s, c1 - 1u);
+  CHECK(trace_refused(s, c1 - 33u));
+  CHECK(trace_refused(s, c0));
+  CHECK(trace_refused(s, c1));
+  trace_check_contiguous(s, c1 - 32u, c1);
+  free(a);
+  free(image);
+}
+
+/* One traced chunk (advance-by-one until the chunk target or, when stop_on_frame is set, a frame change, as trace mode does).
+ * Returns the number of steps; counts steps that moved a DMA byte and steps that also held CPU records, and the largest
+ * record count of one step. */
+static uint64_t trace_chunk_stepwise(xkq_core_sys *s, uint32_t stop_on_frame, uint64_t *dma_steps, uint64_t *mixed_steps,
+                                     uint64_t *max_records) {
+  uint64_t target = s->clock + 1364u;
+  uint64_t frame0 = s->snes_frame_id;
+  uint64_t steps = 0u;
+  do {
+    uint64_t c0 = s->trace_count;
+    uint64_t d0 = s->snes_dma_bytes_total;
+    trace_step1(s);
+    steps += 1u;
+    if (s->snes_dma_bytes_total != d0) {
+      uint64_t r = s->trace_count - c0;
+      CHECK(s->snes_dma_bytes_total - d0 == 1u && (r == 2u || r == 6u));
+      *dma_steps += 1u;
+      if (r == 6u) *mixed_steps += 1u;
+    }
+    if (s->trace_count - c0 > *max_records) *max_records = s->trace_count - c0;
+  } while (s->clock < target && (stop_on_frame == 0u || s->snes_frame_id == frame0));
+  return steps;
+}
+
+/* Case trace.step-equivalence: the three questions the trace rests on. Three machines of the same image and seed receive the same
+ * three queued pad events; A runs 80 normal chunks (one run call of 1364 clocks each, the runner's grid, the next chunk starting
+ * from the actual clock), B runs the same chunks as repeated one-clock calls until the chunk target or a frame change. After every
+ * chunk the complete serialized state bytes, the clock, the bus-record count and the record fold are equal. 80 chunks cover the
+ * DMA transfer (6144 bytes, chunks about 20 to 56, hand-derived in checks/snapshot-roundtrip.sh) and the first frame boundary
+ * (inside chunk 73), so the early return at a frame is exercised exactly once. Answers recorded: (1) advance(1) overshoots by
+ * the rest of the instruction (a step ends at an instruction end); (2) in this guest no call produced more than 32 records;
+ * every call that moved a DMA byte moved exactly one byte, with two records, or six when it also ran the 4-cycle store that
+ * starts the transfer; (3) the state at chunk ends is equal. Negative control: machine C steps WITHOUT the frame-change stop; its
+ * first chunk end that differs from A's clock is the frame chunk (the normal call returned early there), so the stop is needed. */
+static void case_trace_step_equivalence(void) {
+  uint8_t *image_a;
+  uint8_t *image_b;
+  uint8_t *image_c;
+  xkq_core_snes *a = snap_new_machine(0x0123456789ABCDEFull, &image_a);
+  xkq_core_snes *b = snap_new_machine(0x0123456789ABCDEFull, &image_b);
+  xkq_core_snes *c = snap_new_machine(0x0123456789ABCDEFull, &image_c);
+  uint8_t *sa = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *sb = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint64_t dma_steps = 0u;
+  uint64_t mixed_steps = 0u;
+  uint64_t max_records = 0u;
+  uint64_t steps = 0u;
+  uint64_t unused_dma = 0u;
+  uint64_t unused_mixed = 0u;
+  uint64_t unused_max = 0u;
+  uint32_t chunk;
+  uint32_t frame_chunk = 0u;
+  uint32_t c_differs_at = 0u;
+  CHECK(sa != NULL && sb != NULL);
+  CHECK(xkq_core_snes_queue_input(&a->state, 0u, 0x0A52u, 1619u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&b->state, 0u, 0x0A52u, 1619u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&c->state, 0u, 0x0A52u, 1619u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&a->state, 0u, 0x0001u, 47352u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&b->state, 0u, 0x0001u, 47352u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&c->state, 0u, 0x0001u, 47352u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&a->state, 0u, 0x0FFFu, 90000u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&b->state, 0u, 0x0FFFu, 90000u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&c->state, 0u, 0x0FFFu, 90000u) == XKQ_SNES_INPUT_OK);
+  for (chunk = 1u; chunk <= 80u; chunk++) {
+    uint64_t frames_before = a->state.snes_frame_id;
+    CHECK(xkq_core_sys_run(&a->state, a->state.clock + 1364u) == XKQ_RUN_TARGET);
+    steps += trace_chunk_stepwise(&b->state, 1u, &dma_steps, &mixed_steps, &max_records);
+    (void)trace_chunk_stepwise(&c->state, 0u, &unused_dma, &unused_mixed, &unused_max);
+    if (a->state.snes_frame_id != frames_before) {
+      CHECK(frame_chunk == 0u);
+      frame_chunk = chunk;
+    }
+    if (c_differs_at == 0u && c->state.clock != a->state.clock) c_differs_at = chunk;
+    CHECK(a->state.clock == b->state.clock && a->state.trace_count == b->state.trace_count &&
+          a->state.trace_fold == b->state.trace_fold);
+    CHECK(xkq_core_sys_write_state(&a->state, sa, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+    CHECK(xkq_core_sys_write_state(&b->state, sb, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+    if (memcmp(sa, sb, XKQ_SNES_STATE_BYTES) != 0) case_failf("state differs at chunk %u", (unsigned)chunk);
+  }
+  CHECK(frame_chunk >= 60u && frame_chunk <= 80u && a->state.snes_frame_id == 1u);
+  CHECK(steps > 80u && max_records <= 32u);
+  CHECK(b->state.snes_dma_bytes_total >= 6144u && dma_steps == b->state.snes_dma_bytes_total);
+  CHECK(mixed_steps >= 1u && mixed_steps <= 8u);
+  CHECK(c_differs_at == frame_chunk);
+  free(sa);
+  free(sb);
+  free(a);
+  free(b);
+  free(c);
+  free(image_a);
+  free(image_b);
+  free(image_c);
+}

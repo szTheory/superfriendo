@@ -31,6 +31,8 @@ contract_s0_snapshot-no-allocation
 contract_s0_snapshot-null-rules
 contract_s0_snapshot-size-query
 contract_s0_snapshot-too-small
+contract_s0_trace-read-before-load
+contract_s0_trace-read-window
 contract_s0_unloaded-lifecycle
 contract_s0_video-copy-boundaries
 contract_s0_wram-before-load

@@ -258,6 +258,29 @@ void xkq_core_debug_trace_mark(xkq_core_sys *s) {
   s->trace_mark = s->trace_count;
 }
 
+/* Plan 11-06: read-only access to the bus trace ring by ordinal (production name; no mark, no mutation). The retained window
+ * is the last XKQ_TRACE_RECORDS (32) appended records: ordinals first <= n < trace_count with first = trace_count - 32 once
+ * more than 32 were appended, else 0. The record of ordinal n lives in slot n & 31 (bus_trace_initiated). The copy is
+ * field by field: a struct assignment may call memcpy, which the core must not import. */
+uint32_t xkq_core_snes_trace_read(const xkq_core_sys *s, uint64_t ordinal, xkq_core_trace *out) {
+  uint64_t first = s->trace_count > (uint64_t)XKQ_TRACE_RECORDS ? s->trace_count - (uint64_t)XKQ_TRACE_RECORDS : 0u;
+  const xkq_core_trace *slot;
+  if (out == (xkq_core_trace *)0 || ordinal < first || ordinal >= s->trace_count) return 0u;
+  slot = &s->trace[ordinal & (uint64_t)(XKQ_TRACE_RECORDS - 1u)];
+  out->t_start = slot->t_start;
+  out->w0 = slot->w0;
+  out->w1 = slot->w1;
+  out->cost = slot->cost;
+  out->stall = slot->stall;
+  return 1u;
+}
+
+/* Cumulative counters of the trace consumer: records appended since init and bytes moved by general DMA since init. Read only. */
+void xkq_core_snes_trace_counters(const xkq_core_sys *s, uint64_t *records, uint64_t *dma_bytes) {
+  *records = s->trace_count;
+  *dma_bytes = s->snes_dma_bytes_total;
+}
+
 #include "power_on.inc"
 
 #include "cpu_tables.inc"

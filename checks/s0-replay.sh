@@ -646,7 +646,8 @@ run_s0_case() {
 }
 
 for CASE_NAME in report-before-load report-size-query report-null-capacity report-undersized report-idempotent copy-immutability \
-  allocation-create fresh-repeat-poison snapshot-roundtrip snapshot-size-query snapshot-too-small snapshot-null-rules snapshot-l0-unsupported snapshot-before-load restore-before-load restore-flip-regions restore-refusal-twin snapshot-no-allocation; do
+  allocation-create fresh-repeat-poison snapshot-roundtrip snapshot-size-query snapshot-too-small snapshot-null-rules snapshot-l0-unsupported snapshot-before-load restore-before-load restore-flip-regions restore-refusal-twin snapshot-no-allocation \
+  trace-read-before-load trace-read-window; do
   run_s0_case "$CASE_NAME" ""
 done
 run_s0_case refusal-copier "$COPIER"

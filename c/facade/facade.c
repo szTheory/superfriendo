@@ -361,6 +361,37 @@ xkq_status xkq_snapshot(const xkq_machine *m, uint8_t *buf, uint32_t capacity, u
   return XKQ_OK;
 }
 
+_Static_assert(sizeof(xkq_trace_record) == sizeof(xkq_core_trace) && sizeof(xkq_trace_record) == 24u,
+               "public trace record must equal the core record");
+_Static_assert(offsetof(xkq_trace_record, t_start) == offsetof(xkq_core_trace, t_start) &&
+                   offsetof(xkq_trace_record, w0) == offsetof(xkq_core_trace, w0) &&
+                   offsetof(xkq_trace_record, w1) == offsetof(xkq_core_trace, w1) &&
+                   offsetof(xkq_trace_record, cost) == offsetof(xkq_core_trace, cost) &&
+                   offsetof(xkq_trace_record, stall) == offsetof(xkq_core_trace, stall),
+               "public trace record layout must equal the core record layout");
+
+xkq_status xkq_trace_count(const xkq_machine *m, uint64_t *records, uint64_t *dma_bytes) {
+  if (m == NULL || records == NULL || dma_bytes == NULL) return XKQ_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) return XKQ_UNSUPPORTED;
+  if (m->content == NULL) return XKQ_BAD_STATE;
+  xkq_core_snes_trace_counters(&m->core.s0.state, records, dma_bytes);
+  return XKQ_OK;
+}
+
+xkq_status xkq_trace_read(const xkq_machine *m, uint64_t ordinal, xkq_trace_record *out) {
+  xkq_core_trace rec;
+  if (m == NULL || out == NULL) return XKQ_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) return XKQ_UNSUPPORTED;
+  if (m->content == NULL) return XKQ_BAD_STATE;
+  if (xkq_core_snes_trace_read(&m->core.s0.state, ordinal, &rec) == 0u) return XKQ_INVALID_ARGUMENT;
+  out->t_start = rec.t_start;
+  out->w0 = rec.w0;
+  out->w1 = rec.w1;
+  out->cost = rec.cost;
+  out->stall = rec.stall;
+  return XKQ_OK;
+}
+
 xkq_status xkq_restore(xkq_machine *m, const uint8_t *bytes, uint32_t size, const char **refusal_id,
                        xkq_progress *progress_out) {
   const char *why;
