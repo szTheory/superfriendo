@@ -94,6 +94,11 @@ power.wram-not-zero-seed0
 ppu.muldiv-bus
 ppu.muldiv-guest
 ppu.irq-raster
+ppu.hdma-channels
+ppu.hdma-counter
+ppu.hdma-guest
+ppu.hdma-indirect
+ppu.hdma-patterns
 ppu.mode1-bg
 ppu.oam-port
 ppu.obj
