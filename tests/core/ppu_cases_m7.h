@@ -571,3 +571,31 @@ static void case_ppu_m7_floor_neg(void) {
     free(image);
   }
 }
+
+/*
+ * ppu.forceblank-bright (plan 10-01; HRD-04). Every other forced-blank write in the cases is INIDISP 0x80, whose brightness
+ * is 0, so dropping the forced-blank test from the render condition would change no asserted pixel. A forced blank with a
+ * non-zero brightness must still render black: backdrop-only mode 1 machine (TM 0), CGRAM[0] = COL_RED, probe (5,5).
+ *   0x8F: forced blank, brightness 15: black 0x0000 (a render that ignored the blank bit would give red 31 * 15 / 15 = 31).
+ *   0x87: forced blank, brightness 7: black (such a render would give floor(31 * 7 / 15) = 14 = 0x000E).
+ *   0x0F: display on, brightness 15: COL_RED (31 * 15 / 15 = 31, control).
+ *   0x00: display on, brightness 0: black (control: brightness 0 alone is black).
+ */
+static void case_ppu_forceblank_bright(void) {
+  static const uint32_t inidisp[4] = {0x8Fu, 0x87u, 0x0Fu, 0x00u};
+  static const uint32_t want[4] = {0x0000u, 0x0000u, COL_RED, 0x0000u};
+  uint32_t i;
+  for (i = 0u; i < 4u; i++) {
+    uint8_t *image;
+    xkq_core_snes *snes = ppu_boot_stopped(&image);
+    xkq_core_sys *s = &snes->state;
+    ppu_basic_regs(s, 0x01u, 0x00u);
+    cg_put(s, 0u, COL_RED);
+    pw(s, 0x00u, inidisp[i]);
+    ppu_run_frames(s, 3u);
+    if (ppu_pixel(s, 5u, 5u) != want[i])
+      case_failf("INIDISP %02x expected %04x got %04x", (unsigned)inidisp[i], (unsigned)want[i], (unsigned)ppu_pixel(s, 5u, 5u));
+    free(snes);
+    free(image);
+  }
+}

@@ -5199,6 +5199,7 @@ static const case_entry g_cases[] = {
     {"ppu.m7-hdma-lines", case_ppu_m7_hdma_lines},
     {"ppu.m7-layer-gates", case_ppu_m7_layer_gates},
     {"ppu.m7-floor-neg", case_ppu_m7_floor_neg},
+    {"ppu.forceblank-bright", case_ppu_forceblank_bright},
     {"ppu.obj", case_ppu_obj},
     {"ppu.obj-select", case_ppu_obj_select},
     {"ppu.obj-priority", case_ppu_obj_priority},
