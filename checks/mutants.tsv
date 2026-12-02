@@ -144,6 +144,31 @@
 #   asymmetric `0x0A52` state at time 0. With those correct guest preconditions, a fresh 14-mutant run changes the
 #   bus-double-charge detector from `s0.guest-pass` to `s0.view-state`; the guest pass path still reaches its report but
 #   no longer exposes the doubled read charge at its independent frame checkpoint. The other thirteen declared sets match.
+# Phase 7 gap closure W1 (DEV2-M4): 19 APU mutants. Suites `dsp=` and `apu=` name CASE lines of tests/apu/dsp_tests.c and
+#   tests/apu/apu_tests.c (checks/core-mutants.sh builds that standalone test from the mutated copy; the failing set is the CASE
+#   lines that go missing). Declared sets were derived by hand from the case bodies BEFORE the first run (each row below names the
+#   assertion that sees it), and the first run matched every declaration.
+#   dsp-attack-end-threshold (`>= 0x7E0` -> `>= 0x7E1`): only `adsr` runs attack and lands exactly on 0x7E0 (new check, 0x7C0 + 32).
+#   dsp-pmon-cap-value (`pitch = 0x3FFF` -> `0x3FFE` in the cap): the cap is reachable only through PMON; only `pitch-modulation`
+#     (new capped case: counters 16128, 32511, 65277) drives a modulated pitch over $3FFF.
+#   dsp-pmon-shift (`>> 10` -> `>> 9`): `pitch-modulation` only (the other cases set no PMON bit; `determinism` compares two runs of the same code).
+#   dsp-env-clamp (`0x7FF` -> `0x7FE`): only `adsr` reaches the 2048 -> 2047 clamp (attack at rate 31 from 1024).
+#   dsp-noise-tap (`<< 13` -> `<< 12`): only `noise` asserts LFSR states; every other case runs with FLG noise rate 0 (never fires).
+#   dsp-brr-filter3 (`>> 6` -> `>> 5` in filter 3): only `brr-filters` decodes a filter-3 block.
+#   dsp-coef7-left-shift, dsp-evol-left-shift: the left echo path is asserted by `echo-fir` (unity tap) and `echo-feedback` (EVOL 64 gives out_l 64 and the
+#     fed-back word); no other case sets COEF7 or EVOL with echo data.
+#   dsp-echo-lowbit-clear (`& ~1` -> `& ~0`): only `echo-write` has an odd echo sum (1357 -> 1356).
+#   dsp-efb-right-shift, dsp-evol-right-shift: the right echo path is asserted only by the new right-channel checks of `echo-feedback` and `echo-fir`.
+#   dsp-mvol-right-shift (`sum_r * MVOL_R >> 7` -> `>> 6`): the three cases with a non-zero right output: `voice-output`, `master-flg` (clamps to 32767 not
+#     32511) and the new right-alone check of `echo-fir` (4064).
+#   spc-div-v-compare (`y >= x` -> `y > x`): `div-ya-x` Y == X (V set). spc-div-overflow-branch (`y < 2x` -> `y <= 2x`): `div-ya-x` Y == 2X.
+#   spc-daa-high-limit, spc-daa-low-limit, spc-das-high-limit, spc-das-low-limit (`0x99` -> `0x9A`, `> 9` -> `> 10`): `daa-das` ($9A and $0A inputs).
+#   sys-apu-catchup-boundary (`cycles < target` -> `<=`): `apu.catch-up-boundary` (a NOP slide of 2-cycle instructions meets the 128000-cycle
+#     target exactly and the mutant starts one more instruction). Only that case runs the SMP to an exact target.
+# Probes that are NOT mutants because they are equivalent: dsp.c `if (pitch > 0x3FFF)` -> `> 0x3FFE`. The assignment of the same branch is
+#   `pitch = 0x3FFF`, so for pitch >= 0x3FFF the result is 0x3FFF both ways and for pitch <= 0x3FFE neither branch is taken: identical
+#   behaviour for every input. (The assignment mutant above is the non-equivalent twin.) The verifier's :507 DAA probe was reported as
+#   possibly equivalent; it is not: A = $9A, C = 0, H = 0 gives $00 with C set, the mutant gives $A0 with C clear (`daa-das`).
 id	file	old	new	expect
 bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,s0.frame-guest-modes,s0.status-peek,s0.view-state,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect,bus.stall-width,sched.stall-a,sched.stall-b,sched.inject-mid-instruction,sched.hold-during-wai
@@ -166,3 +191,22 @@ sys-scroll-vofs-mask	c/core/sys.c	    s->snes_ppu_vofs[bg] = ((d << 8) | s->snes
 sys-mul-operand-mask	c/core/sys.c	      s->snes_rdmpy = (s->snes_wrmpya * (data & 0xFFu)) & 0xFFFFu;	      s->snes_rdmpy = (s->snes_wrmpya * (data & 0x7Fu)) & 0xFFFFu;	core=ppu.muldiv-guest
 sys-div-remainder	c/core/sys.c	        s->snes_rdmpy = s->snes_wrdiv % divisor;	        s->snes_rdmpy = s->snes_wrdiv / divisor;	core=ppu.muldiv-bus,ppu.muldiv-guest
 sys-obj-vflip-bit	c/core/sys.c	    row_in = (attr & 0x80u) != 0u ? h - 1u - dy : dy;	    row_in = (attr & 0x40u) != 0u ? h - 1u - dy : dy;	core=ppu.obj
+dsp-attack-end-threshold	c/apu/dsp.c	env >= 0x7E0	env >= 0x7E1	dsp=adsr
+dsp-pmon-cap-value	c/apu/dsp.c	pitch = 0x3FFF;	pitch = 0x3FFE;	dsp=pitch-modulation
+dsp-pmon-shift	c/apu/dsp.c	((d->v_prev_out[v - 1u] >> 5) * pitch) >> 10	((d->v_prev_out[v - 1u] >> 5) * pitch) >> 9	dsp=pitch-modulation
+dsp-env-clamp	c/apu/dsp.c	if (env > 0x7FF) env = 0x7FF;	if (env > 0x7FE) env = 0x7FE;	dsp=adsr
+dsp-noise-tap	c/apu/dsp.c	((d->noise << 14) ^ (d->noise << 13))	((d->noise << 14) ^ (d->noise << 12))	dsp=noise
+dsp-brr-filter3	c/apu/dsp.c	((-(p1 * 13)) >> 6)	((-(p1 * 13)) >> 5)	dsp=brr-filters
+dsp-coef7-left-shift	c/apu/dsp.c	((d->fir_l[7] * s8(d->reg[0x7F])) >> 6)	((d->fir_l[7] * s8(d->reg[0x7F])) >> 5)	dsp=echo-fir,echo-feedback
+dsp-echo-lowbit-clear	c/apu/dsp.c	inl = clamp16(echo_l + ((firl * s8(d->reg[0x0D])) >> 7)) & ~1;	inl = clamp16(echo_l + ((firl * s8(d->reg[0x0D])) >> 7)) & ~0;	dsp=echo-write
+dsp-efb-right-shift	c/apu/dsp.c	echo_r + ((firr * s8(d->reg[0x0D])) >> 7)	echo_r + ((firr * s8(d->reg[0x0D])) >> 6)	dsp=echo-feedback
+dsp-evol-left-shift	c/apu/dsp.c	((firl * s8(d->reg[0x2C])) >> 7)	((firl * s8(d->reg[0x2C])) >> 6)	dsp=echo-fir,echo-feedback
+dsp-evol-right-shift	c/apu/dsp.c	((firr * s8(d->reg[0x3C])) >> 7)	((firr * s8(d->reg[0x3C])) >> 6)	dsp=echo-fir
+dsp-mvol-right-shift	c/apu/dsp.c	((sum_r * s8(d->reg[0x1C])) >> 7)	((sum_r * s8(d->reg[0x1C])) >> 6)	dsp=voice-output,echo-fir,master-flg
+spc-div-v-compare	c/apu/spc700.c	set_flag(s, F_V, s->y >= s->x);	set_flag(s, F_V, s->y > s->x);	apu=div-ya-x
+spc-div-overflow-branch	c/apu/spc700.c	if ((uint32_t)s->y < (w << 1)) {	if ((uint32_t)s->y <= (w << 1)) {	apu=div-ya-x
+spc-daa-high-limit	c/apu/spc700.c	s->a > 0x99u) { s->a = (uint8_t)(s->a + 0x60u)	s->a > 0x9Au) { s->a = (uint8_t)(s->a + 0x60u)	apu=daa-das
+spc-daa-low-limit	c/apu/spc700.c	(s->a & 0xFu) > 9u) s->a = (uint8_t)(s->a + 6u)	(s->a & 0xFu) > 10u) s->a = (uint8_t)(s->a + 6u)	apu=daa-das
+spc-das-high-limit	c/apu/spc700.c	s->a > 0x99u) { s->a = (uint8_t)(s->a - 0x60u)	s->a > 0x9Au) { s->a = (uint8_t)(s->a - 0x60u)	apu=daa-das
+spc-das-low-limit	c/apu/spc700.c	(s->a & 0xFu) > 9u) s->a = (uint8_t)(s->a - 6u)	(s->a & 0xFu) > 10u) s->a = (uint8_t)(s->a - 6u)	apu=daa-das
+sys-apu-catchup-boundary	c/core/sys.c	    if (s->snes_apu_cycles < target) {	    if (s->snes_apu_cycles <= target) {	core=apu.catch-up-boundary

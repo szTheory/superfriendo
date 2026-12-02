@@ -18,6 +18,10 @@
 #                                                                         FAIL-REASON: mutants.not-applied
 # Mutants are built and run concurrently (bounded job count min(4, hw.ncpu), each in its own temp root); their
 # results are printed afterwards in checks/mutants.tsv order, so the output is deterministic.
+# Suites `dsp` and `apu` (Phase 7 gap closure W1, DEV-M4): SPEC is a comma list of CASE names of tests/apu/dsp_tests.c or
+# tests/apu/apu_tests.c (the names of checks/dsp-tests.expected and checks/apu-tests.expected). The standalone APU test is built
+# unsanitized at -O0 from the mutated temp copy (c/apu/dsp.c, or c/apu/*.c) and run; the cases whose `CASE name` line is
+# missing from its output (a failing case prints FAIL and no CASE line) must be exactly the declared set, and must not be empty.
 # `--control` runs only the `none` row (it changes a comment) as if a detection was required: it must print
 # `MUTANT none survived` and `FAIL-REASON: mutants.survived` and exit 1.
 # Exit 0 pass, 1 failure, 2 environment or usage (`ENV:` when clang is missing).
@@ -67,18 +71,20 @@ vector_expected() {
 
 REUSE_TEST_OBJECTS=1
 HAS_VECTOR_MUTANT=0
+EXPECT_MUTANTS=39
+EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {
   local rows id file old new expect n spec suite value
   local case_name case_names ops op vector_file wanted
   local seen_core seen_mini seen_sample
-  rows=$(awk -F '\t' '
+  rows=$(awk -F '\t' -v EXPECT_ROWS="$EXPECT_ROWS" -v EXPECT_MUTANTS="$EXPECT_MUTANTS" '
     /^#/ || NF == 0 { next }
     $1 == "id" { if ($2 != "file" || NF != 5) bad = 1; header++; next }
     NF != 5 || $1 == "" || $2 == "" || $3 == "" || $4 == "" || $5 == "" { bad = 1 }
     seen[$1]++ { bad = 1 }
     { rows++; if ($1 == "none") none++; else mutants++ }
     END {
-      if (header != 1 || rows != 21 || none != 1 || mutants != 20 || bad) exit 1
+      if (header != 1 || rows != EXPECT_ROWS || none != 1 || mutants != EXPECT_MUTANTS || bad) exit 1
       print rows
     }' "$TABLE") || {
       echo 'FAIL-REASON: mutants.preflight-table malformed, duplicate, or unexpected row count'
@@ -100,7 +106,7 @@ preflight_mutants() {
       echo "FAIL-REASON: mutants.not-applied $id source match count=$n"
       return 1
     }
-    local has_core=0 has_mini=0 has_sample=0
+    local has_core=0 has_mini=0 has_sample=0 has_dsp=0 has_apu=0 seen_dsp=0 seen_apu=0 expected_list
     seen_core=0; seen_mini=0; seen_sample=0
     for spec in $(printf '%s' "$expect" | tr ';' ' '); do
       suite=${spec%%=*}
@@ -157,13 +163,30 @@ preflight_mutants() {
           }
           HAS_VECTOR_MUTANT=1
           ;;
+        dsp|apu)
+          if [ "$suite" = dsp ]; then
+            [ "$seen_dsp" = 0 ] || { echo "FAIL-REASON: mutants.preflight-expectation $id duplicate dsp set"; return 1; }
+            seen_dsp=1; has_dsp=1
+          else
+            [ "$seen_apu" = 0 ] || { echo "FAIL-REASON: mutants.preflight-expectation $id duplicate apu set"; return 1; }
+            seen_apu=1; has_apu=1
+          fi
+          expected_list="$ROOT/checks/$suite-tests.expected"
+          [ -n "$value" ] && [ "$value" != "-" ] || { echo "FAIL-REASON: mutants.preflight-expectation $id empty $suite set"; return 1; }
+          for case_name in $(printf '%s' "$value" | tr ',' ' '); do
+            grep -Fqx "$case_name" "$expected_list" || {
+              echo "FAIL-REASON: mutants.preflight-expectation $id unknown $suite case $case_name"
+              return 1
+            }
+          done
+          ;;
         *)
           echo "FAIL-REASON: mutants.preflight-expectation $id unknown suite $suite"
           return 1
           ;;
       esac
     done
-    [ "$has_core" = 1 ] || [ "$has_mini" = 1 ] || [ "$has_sample" = 1 ] || {
+    [ "$has_core" = 1 ] || [ "$has_mini" = 1 ] || [ "$has_sample" = 1 ] || [ "$has_dsp" = 1 ] || [ "$has_apu" = 1 ] || {
       echo "FAIL-REASON: mutants.preflight-expectation $id missing suite declaration"
       return 1
     }
@@ -182,8 +205,8 @@ preflight_mutants() {
        "$ROOT"/c/core/*.h "$ROOT"/consumer/sha256.c "$ROOT"/consumer/sha256.h 2>/dev/null; then
     REUSE_TEST_OBJECTS=0
   fi
-  [ "$rows" = 21 ] || return 1
-  echo "core-mutants preflight: 20 mutants, 1 survival control; source edits and expected cases verified"
+  [ "$rows" = "$EXPECT_ROWS" ] || return 1
+  echo "core-mutants preflight: $EXPECT_MUTANTS mutants, 1 survival control; source edits and expected cases verified"
 }
 
 SHARED_OBJECTS=
@@ -245,8 +268,9 @@ run_mutant() {
   local w="$T/m$idx" out="$T/res/$idx.out" n spec suite cases observed="" name bin
   local d_core="" d_mini="" d_sample="" have_core=0 have_mini=0 have_sample=0
   local o_core="" o_mini="" o_sample="" any_empty=0 bad=0 report="" vbin="" set vfile ops want got
+  local d_dsp="" d_apu="" have_dsp=0 have_apu=0 o_dsp="" o_apu="" abin
   mkdir -p "$w/c" "$w/tests" "$w/consumer" "$w/fixtures" "$w/docs/cpu" "$w/checks" || { echo "ENV: cannot create $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
-  cp -R "$ROOT/c/core" "$w/c/core" && cp -R "$ROOT/c/apu" "$w/c/apu" && cp -R "$ROOT/tests/core" "$w/tests/core" && cp -R "$ROOT/tests/bus" "$w/tests/bus" &&
+  cp -R "$ROOT/c/core" "$w/c/core" && cp -R "$ROOT/c/apu" "$w/c/apu" && cp -R "$ROOT/tests/core" "$w/tests/core" && cp -R "$ROOT/tests/apu" "$w/tests/apu" && cp -R "$ROOT/tests/bus" "$w/tests/bus" &&
     cp "$ROOT/consumer/sha256.c" "$ROOT/consumer/sha256.h" "$w/consumer/" && cp "$ROOT/fixtures/sha256.vectors" "$w/fixtures/" &&
     cp "$ROOT/docs/cpu/opcodes.tsv" "$ROOT/docs/cpu/recipes.tsv" "$w/docs/cpu/" && cp "$ROOT/checks/cpu-implemented.txt" "$w/checks/" ||
     { echo "ENV: cannot copy the sources into $w" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
@@ -270,12 +294,16 @@ run_mutant() {
       core) d_core=${spec#*=}; have_core=1 ;;
       mini) d_mini=${spec#*=}; have_mini=1 ;;
       sample) d_sample=${spec#*=}; have_sample=1 ;;
+      dsp) d_dsp=${spec#*=}; have_dsp=1 ;;
+      apu) d_apu=${spec#*=}; have_apu=1 ;;
       *) echo "FAIL-REASON: mutants.not-applied $id unknown suite $suite" > "$out"; echo 3 > "$T/res/$idx.rc"; return ;;
     esac
   done
   [ "$d_core" = "-" ] && d_core=""
   # the core object: the purity flags at -O0; the tests: hosted, every tests/core/*.c except the vector runner
-  if ! clang -std=c17 -ffreestanding -fno-builtin -nostdinc -isystem "$RD/include" -fno-stack-protector \
+  # (a row that declares only dsp= or apu= never links the core object, so it does not build it)
+  if { [ "$have_core" = 1 ] || [ "$have_mini" = 1 ] || [ "$have_sample" = 1 ]; } &&
+     ! clang -std=c17 -ffreestanding -fno-builtin -nostdinc -isystem "$RD/include" -fno-stack-protector \
        -mgeneral-regs-only -fwrapv -O0 -Wall -Wextra -c "$w/c/core/sys.c" -o "$w/core.o" > "$w/core.log" 2>&1; then
     { echo "FAIL-REASON: mutants.not-applied $id the mutated core did not compile, log $w/core.log"; sed 's/^/  | /' "$w/core.log" | head -n 8; } > "$out"
     echo 3 > "$T/res/$idx.rc"; return
@@ -307,6 +335,29 @@ run_mutant() {
     o_core=$(printf '%s\n' $observed | sort | tr '\n' ',' | sed 's/,$//')
     d_core=$(printf '%s\n' $(printf '%s' "$d_core" | tr ',' ' ') | sort | tr '\n' ',' | sed 's/,$//')
   fi
+  # the APU unit suites: the standalone test is built unsanitized at -O0 from the mutated copy; the cases whose CASE line is
+  # missing from its output are the failing ones
+  for set in dsp apu; do
+    if [ "$set" = dsp ]; then
+      [ "$have_dsp" = 1 ] || continue
+      srcs="$w/c/apu/dsp.c"
+    else
+      [ "$have_apu" = 1 ] || continue
+      srcs="$w/c/apu/spc700.c $w/c/apu/dsp.c"
+    fi
+    abin="$w/xkq-$set-tests"
+    # shellcheck disable=SC2086
+    if ! clang -std=c17 -fwrapv -O0 -I"$w/c/apu" "$w/tests/apu/${set}_tests.c" $srcs -o "$abin" > "$w/$set.log" 2>&1; then
+      { echo "FAIL-REASON: mutants.not-applied $id the mutated $set test did not build, log $w/$set.log"; sed 's/^/  | /' "$w/$set.log" | head -n 8; } > "$out"
+      echo 3 > "$T/res/$idx.rc"; return
+    fi
+    "$abin" > "$w/$set.out" 2> "$w/$set.err"
+    sed -n 's/^CASE //p' "$w/$set.out" | sort > "$w/$set.cases"
+    awk '/^#/ || NF == 0 { next } { print }' "$ROOT/checks/$set-tests.expected" | sort > "$w/$set.want"
+    got=$(comm -23 "$w/$set.want" "$w/$set.cases" | tr '\n' ',' | sed 's/,$//')
+    want=$(printf '%s\n' $(printf '%s' "$(if [ "$set" = dsp ]; then echo "$d_dsp"; else echo "$d_apu"; fi)" | tr ',' ' ') | sort | tr '\n' ',' | sed 's/,$//')
+    if [ "$set" = dsp ]; then o_dsp=$got; d_dsp=$want; else o_apu=$got; d_apu=$want; fi
+  done
   # the vector suites: the vector runner is built from the temp copy (unsanitized -O0) only when a suite is declared
   if [ "$have_mini" = 1 ] || [ "$have_sample" = 1 ]; then
     vbin="$w/xkq-cpu-vectors"
@@ -364,6 +415,10 @@ run_mutant() {
   if [ "$have_core" = 1 ] && [ -z "$o_core" ]; then any_empty=1; fi
   if [ "$have_mini" = 1 ] && [ -z "$o_mini" ]; then any_empty=1; fi
   if [ "$have_sample" = 1 ] && [ -z "$o_sample" ]; then any_empty=1; fi
+  if [ "$have_dsp" = 1 ] && [ -z "$o_dsp" ]; then any_empty=1; fi
+  if [ "$have_apu" = 1 ] && [ -z "$o_apu" ]; then any_empty=1; fi
+  if [ "$have_dsp" = 1 ] && [ "$o_dsp" != "$d_dsp" ]; then bad=1; fi
+  if [ "$have_apu" = 1 ] && [ "$o_apu" != "$d_apu" ]; then bad=1; fi
   if [ "$have_core" = 1 ] && [ "$o_core" != "$d_core" ]; then bad=1; fi
   if [ "$have_mini" = 1 ] && [ "$o_mini" != "$d_mini" ]; then bad=1; fi
   if [ "$have_sample" = 1 ] && [ "$o_sample" != "$d_sample" ]; then bad=1; fi
@@ -371,12 +426,16 @@ run_mutant() {
     echo "MUTANT $id survived" > "$out"; echo 1 > "$T/res/$idx.rc"
   elif [ "$bad" = 0 ]; then
     [ "$have_core" = 1 ] && report="failing=$o_core"
+    [ "$have_dsp" = 1 ] && report="$report dsp=$o_dsp"
+    [ "$have_apu" = 1 ] && report="$report apu=$o_apu"
     [ "$have_mini" = 1 ] && report="$report mini=$(printf '%s\n' "$o_mini" | grep -c .)"
     [ "$have_sample" = 1 ] && report="$report sample=$(printf '%s\n' "$o_sample" | grep -c .)"
     echo "MUTANT $id detected ${report# }" > "$out"; echo 0 > "$T/res/$idx.rc"
   else
     report=""
     [ "$have_core" = 1 ] && report="core declared=${d_core:--} observed=$o_core"
+    [ "$have_dsp" = 1 ] && report="$report; dsp declared=$d_dsp observed=$o_dsp"
+    [ "$have_apu" = 1 ] && report="$report; apu declared=$d_apu observed=$o_apu"
     [ "$have_mini" = 1 ] && report="$report; mini declared=$(printf '%s\n' "$d_mini" | grep -c .) observed=$(printf '%s\n' "$o_mini" | grep -c .) missing=$(comm -23 <(printf '%s\n' "$d_mini") <(printf '%s\n' "$o_mini") | tr '\n' ',') extra=$(comm -13 <(printf '%s\n' "$d_mini") <(printf '%s\n' "$o_mini") | tr '\n' ',')"
     [ "$have_sample" = 1 ] && report="$report; sample declared=$(printf '%s\n' "$d_sample" | grep -c .) observed=$(printf '%s\n' "$o_sample" | grep -c .) missing=$(comm -23 <(printf '%s\n' "$d_sample") <(printf '%s\n' "$o_sample") | head -n 5 | tr '\n' ',') extra=$(comm -13 <(printf '%s\n' "$d_sample") <(printf '%s\n' "$o_sample") | head -n 5 | tr '\n' ',')"
     echo "MUTANT $id mismatch ${report#; }" > "$out"; echo 2 > "$T/res/$idx.rc"

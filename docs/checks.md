@@ -558,7 +558,7 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
   of its opcode; each listed opcode must be in `checks/cpu-implemented.txt`. The copy also holds `docs/cpu/recipes.tsv` and
   `checks/cpu-implemented.txt` (read by `cpu.recipe-shape`). The `none` row declares `core=-;mini=-;sample=-`. The declared sets
   are derived by hand from the case definitions, never from a run. The table had 14 mutants plus `none` at the DEV2-M2 ceiling
-  (D-25); no mutant row was added in plan 02-09. Phase 6 gap closure (DEV2-M3) added six `sys-*` rows on `c/core/sys.c`: 20 mutants plus `none`.
+  (D-25); no mutant row was added in plan 02-09. Phase 6 gap closure (DEV2-M3) added six `sys-*` rows on `c/core/sys.c`: 20 mutants plus `none`. Phase 7 gap closure W1 (DEV2-M4) added nineteen APU rows (`dsp-*` 12, `spc-*` 6, `sys-apu-catchup-boundary` 1): 39 mutants plus `none`; the grammar gained the suites `dsp=` and `apu=` (comma lists of `CASE` names of `tests/apu/dsp_tests.c` and `tests/apu/apu_tests.c`; the standalone test is built unsanitized at `-O0` from the mutated copy and the failing set is the `CASE` lines that go missing), and a row that declares only those suites does not build the core object. Standalone sweep 18.3 s.
   Output `MUTANT ID detected failing=...` when the observed failing set is non-empty and equal to the declared set,
   `MUTANT ID survived` (`mutants.survived`) when no case failed, `MUTANT ID mismatch declared=.. observed=..`
   (`mutants.mismatch`) otherwise. Mutants run concurrently with a bounded job count `min(4, hw.ncpu)`, each in its
@@ -764,7 +764,7 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
   address, value, clock or e/m/x bit).
   It shares a source with the executor (see `docs/cpu/design.md` `Oracles and their limits`).
 - `core-mutants` accepts the `mini` and `sample` suites (see its grammar above). The table had 14 mutants plus the `none` control
-  (15 rows; 20 plus `none` after DEV2-M3); the final D-25 ceiling in DEV2-M2 counts mutants and excludes `none` (`docs/decisions/phase2-deviations.md`). Plan 02-08
+  (15 rows; 20 plus `none` after DEV2-M3; 39 plus `none` after DEV2-M4); the final D-25 ceiling in DEV2-M2 counts mutants and excludes `none` (`docs/decisions/phase2-deviations.md`). Plan 02-08
   re-derived `bus-drop-emx` and `cpu-abs-operand-order` expectations from the new case assertions and every implemented absolute/long mode.
   Plan 02-09 re-derived `bus-drop-emx` and `cpu-nop-extra-io` against the new pin and bank-wrap assertions; their expected case
   sets were updated without adding a mutant row.
