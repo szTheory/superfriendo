@@ -31,6 +31,9 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 7: Audio Subsystem** - SPC700 and S-DSP at native 32 kHz stereo, verified as modelled DSP formulas with hand-derived oracles, with the boot ROM provided per the owner's IPL stance (complete 2026-12-02 under the owner's amendment of SC2/APU-01: required lane 48/48 in 58.7 s and owner-local 2/2 on 7495725, local; model-level, no hardware claim; see 07-VERIFICATION.md)
 - [x] **Phase 8: Hardening Slice** - Scheduled full-set spc700 core row with a control, a retained scheduled-lane log, Phase 6-7 lane-budget rows, native-vs-WASM scenario replay (the WASM run is a runtime window; stops for a one-line owner yes if it exceeds the standing local approval). Owner-approved 2026-12-02 (`docs/decisions/post-phase7-owner-batch-2026-12-02.md`); complete 2026-12-02, local, model-level: the one WASM window was granted by `docs/decisions/phase8-9-owner-batch-2026-12-02.md` and consumed on 3c063a6 (determinism control only; see `08-VERIFICATION.md`)
 - [x] **Phase 9: PPU Coverage Expansion** - Windows, colour math, mode 7 and line-boundary HDMA effects (sub-scanline timing not tested) driven by a second original-asset scenario built with the pinned cc65 and in-repo generators; model-level, no hardware claim. Owner-approved 2026-12-02 (same record); complete 2026-12-02 at model level (required lane 48/48, owner-local 4/4; two non-blocking warnings, see `09-VERIFICATION.md`)
+- [ ] **Phase 10: Evidence Hardening** - scheduled parser fuzzing, generated claims report, Phase 8-9 mutants, independent verifier (owner-approved 2026-12-02)
+- [ ] **Phase 11: Save States and Trace Tooling** - versioned snapshot with round-trip check, trace/diff tooling (owner-approved 2026-12-02)
+- [ ] **Phase 12: Cartridge and Region Breadth** - HiROM, battery SRAM, PAL only with a primary source (owner-approved 2026-12-02)
 
 ## Phase Details
 
@@ -370,6 +373,42 @@ Plans:
 - [x] 09-07-PLAN.md — prism-expected, prism-build, prism-replay rows with controls, shared consumer build, owner-local claim (wave 5)
 - [x] 09-08-PLAN.md — final required, owner-local and scheduled-row runs and verification inputs (wave 6)
 
+### Phase 10: Evidence Hardening
+**Goal**: The evidence already collected for Phases 1-9 becomes harder to fool: parsers are fuzzed in a scheduled lane, claims are listed by a generated report, Phase 8-9 core code has registered mutants, and a fresh-context verifier re-checks Phases 8 and 9.
+**Mode:** mvp
+**Depends on**: Phase 9
+**Requirements**: HRD-02, HRD-03, HRD-04, HRD-05
+**Success Criteria** (what must be TRUE):
+  1. A scheduled fuzz row exercises the ROM header, replay and snapshot parsers (snapshot: not_tested until Phase 11) with a control that detects a planted defect; no new third-party dependency or toolchain pin.
+  2. A generated claims report reproduces from claim files and fails when it drifts.
+  3. Mutants cover Phase 8-9 core code, including `sys-m7-floor-trunc`, each killed by exactly its declared cases; a DEV2-M6 ruling on the mutant cap is recorded.
+  4. A fresh-context independent verifier has covered Phases 8 and 9 (INDEPENDENT-VERIFICATION file) and the decision index records that L4 means replay reproducibility only.
+**Gates**: any new toolchain pin or third-party fixture stops the phase at that item.
+**Plans:** TBD
+
+### Phase 11: Save States and Trace Tooling
+**Goal**: A deterministic, versioned snapshot and a trace/diff tool exist for the modelled machine, native and WASI.
+**Mode:** mvp
+**Depends on**: Phase 10
+**Requirements**: STA-01, DBG-01
+**Success Criteria** (what must be TRUE):
+  1. A versioned snapshot format round-trips: snapshot + replay of the remainder equals straight-through replay, natively and under WASI (any WASM run needs its own owner window with the exact hash).
+  2. Trace and diff tooling reports the first divergence between two runs with a negative control.
+  3. Claims state profile, rung and not_tested lines; no hardware claim.
+**Plans:** TBD
+
+### Phase 12: Cartridge and Region Breadth
+**Goal**: HiROM and battery SRAM work on original in-repo fixtures; PAL only if its timing constants have a primary source.
+**Mode:** mvp
+**Depends on**: Phase 11
+**Requirements**: CRT-01, CRT-02, REG-01
+**Success Criteria** (what must be TRUE):
+  1. HiROM mapping proven by an original fixture with hand-derived expectations, controls and mutants.
+  2. Battery SRAM has a save format, power-cycle and wrong-size tests.
+  3. PAL is implemented only with a cited primary source for timing constants; otherwise the reason is recorded and PAL stops.
+**Gates**: any third-party fixture or new toolchain pin stops the phase at that item.
+**Plans:** TBD
+
 ## Deferred Scope (not sequenced)
 
 Acknowledged and deferred to the v2 requirements list. Each item needs its own profile and evidence rung and is not part of this roadmap. They are listed so the rolling roadmap can pull them in at a milestone discussion: cycle-level DMA/HDMA, DRAM refresh and IRQ/NMI edges with a console-revision stance (TIM-01); HiROM/ExHiROM with an original fixture (CRT-01); battery SRAM and save format (CRT-02); PAL profile (REG-01); extra peripherals (PER-01); coprocessors one chip at a time, gated on firmware rights (COP-01); native interactive host (HST-01); browser target, only if promised (HST-02); save states and rewind (STA-01); debugger and trace tooling (DBG-01); physical hardware observation (PHY-01). The research's Phase 8 (timing fidelity and profile breadth) belongs here. Its performance-lane element is in v1 as PRF-10 (Phase 4).
@@ -426,6 +465,9 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 (Phas
 | 7. Audio Subsystem | 7/7 | Complete (local lanes, model-level, amended contract) | 2026-12-02 |
 | 8. Hardening Slice | 4/4 | Complete (local, model-level; WASM window consumed on 3c063a6, determinism control only; 08-VERIFICATION.md) | 2026-12-02 |
 | 9. PPU Coverage Expansion | 8/8 | Complete (model-level, PPU-04; two non-blocking warnings, see 09-VERIFICATION.md) | 2026-12-02 |
+| 10. Evidence Hardening | 0/0 | Not started | - |
+| 11. Save States and Trace Tooling | 0/0 | Not started | - |
+| 12. Cartridge and Region Breadth | 0/0 | Not started | - |
 
 ---
 *Roadmap created: 2026-11-09. Phase order, milestone boundary, Phase 6/7 order and the C3 frame-boundary choice are hypotheses subject to owner review.*
