@@ -19,8 +19,10 @@
  * 14 0x5294.
  * Write order of m7_apply (stated because the shared latch makes it matter): latches are zeroed with $210D/$210E
  * writes of 0, then A, B, C, D, CX, CY ($211B..$2120, low byte then high byte), then M7HOFS, M7VOFS, then M7SEL.
+ * The plane repeats every 32 px horizontally and 16 px vertically, so a position error that is a multiple of those
+ * is invisible in wrap mode; cases that must see such an error run with M7SEL 0x80 (transparent outside).
  * Plan probe wording that was wrong (the rule table decides): none of the pixel probes; the mutant shapes
- * `x ^ 0x7F` (equivalent on this 128-periodic plane) and the declared kill sets were wrong and are corrected in
+ * `x ^ 0x7F` (equivalent on this periodic plane) and several declared kill sets were wrong and are corrected in
  * checks/mutants.tsv.
  */
 
@@ -228,6 +230,7 @@ static void case_ppu_m7_rotate90(void) {
   m7_cfg c = m7_cfg_new();
   c.a = 0u; c.d = 0u; c.b = 0x0100u; c.c = 0xFF00u; /* C = -256 */
   c.cx = 128u; c.cy = 128u; /* ox = oy = -128: px = Sy, py = 256 - Sx */
+  c.sel = 0x80u;            /* transparent outside: every probe is in bounds, a wrong matrix sign leaves the plane */
   {
     M7_RUN(snes, image, s, c);
     m7_at(s, 0u, 0u, 9u);    /* P(0,256): tx 0 ty 32, n = 1 + (64 & 3) = 1, diagonal (cx 0, cy 0) -> WHITE */
@@ -439,6 +442,7 @@ static void case_ppu_m7_signext(void) {
   }
   c = m7_cfg_new();
   c.a = 0xFF00u; c.cx = 128u; /* A = -256: px = 256 - Sx */
+  c.sel = 0x80u;              /* transparent outside: a lost sign extension leaves the plane (wrap alone would hide it, the plane repeats every 32 px) */
   {
     M7_RUN(snes, image, s, c);
     m7_at(s, 255u, 0u, 1u); /* ox = -128: X = -256*(255-128) + 128*256 = 256 -> px 1: P(1,0) RED */

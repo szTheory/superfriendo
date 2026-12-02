@@ -71,7 +71,7 @@ vector_expected() {
 
 REUSE_TEST_OBJECTS=1
 HAS_VECTOR_MUTANT=0
-EXPECT_MUTANTS=57
+EXPECT_MUTANTS=65
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {
   local rows id file old new expect n spec suite value
