@@ -463,3 +463,7 @@ snap-dsp-vcounter-bound	c/core/snap.inc	SNAP_O_snes_dsp_v_counter, 8u, (16u << 1
 snap-write-dma-bytes-total-zero	c/core/sys.c	at = sched_put64(dst, at, s->snes_dma_bytes_total);	at = sched_put64(dst, at, 0u);	core=s0.dma-stall,snap.layout-sum,snap.read-write-identity
 snap-reset-trace-count-skipped	c/core/snap.inc	s->trace_count = 0u;	s->trace_count |= 0u;	core=snap.restore-used-machine,snap.used-machine-poison
 snap-write-fault-refusal-removed	c/core/snap.inc	snes->state.fault != XKQ_FAULT_NONE) why = "snapshot.fault";	snes->state.fault > 0xFFu) why = "snapshot.fault";	core=snap.fault-refused
+#   Sweep result (commit 1f2e0f1): all 89 mutants were detected by exactly the sets declared above on the first sweep; no declared set was
+#     corrected, no survivor and no equivalent row, so no row was replaced. Standalone wall 66 s at a 1-minute load average of 6.40 at start
+#     (12.10 at the end, partly its own load), against 48 s at load 2.30 for the 77 mutant baseline and 61 s at load 5.29 for the 78 mutant
+#     tracer sweep: the load differs, so the differences are indicative and not a gate (DEV2-M7).

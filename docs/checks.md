@@ -1238,6 +1238,38 @@ ring is covered at core level by `snap.capture-queued-audible`); the fourth poin
 exercised; the shell check cannot recompute CRC-32C, so the id predicted for each flip is `snapshot.crc`; nothing here is a hardware, accuracy or compatibility statement, and the WASI half
 is not run.
 
+## Phase 11 snapshot mutants (plan 11-04, STA-01)
+
+`checks/mutants.tsv` holds 89 mutants plus the `none` control (90 rows) after plan 11-04 (DEV2-M7 in `docs/decisions/phase2-deviations.md`: named ceiling 91, the exact count 89 now and
+91 after plan 11-06's two trace-read rows; the named ceiling and `EXPECT_MUTANTS` in `checks/core-mutants.sh` change together at each step). The twelve new rows mutate one value or one guard
+of one uniquely named line of `c/core/snap.inc` (eleven rows) or of the snapshot writer in `c/core/sys.c` (one row) and never delete a loop. Classes and cases (each declared set was derived by hand
+from the case operands and committed before the sweep that first included the row, the derivation is in the table header):
+
+| row | class | killed by exactly |
+|-----|-------|-------------------|
+| `snap-version-ignored` | header version check | `snap.refusal-leaves-state` |
+| `snap-crc-skipped` | trailer CRC compare | `snap.header-canonical`, `snap.refusal-leaves-state`, `snap.roundtrip-tracer` |
+| `snap-payload-len-larger` | payload length bound (larger accepted) | `snap.refusal-leaves-state` |
+| `snap-profile-first-byte` | profile id compared on byte 0 only | `snap.header-canonical` |
+| `snap-content-crc-removed` | content CRC binding | `snap.refusal-leaves-state` |
+| `snap-restore-input-count-zero` | restore commit of the input queue count | `snap.capture-queued-audible` |
+| `snap-restore-pending-frame-zero` | restore commit of `snes_pending_frame` | `snap.write-read-write` |
+| `snap-restore-inidisp-zero` | restore commit of a stream-relevant PPU register | `snap.capture-midframe`, `snap.header-canonical`, `snap.read-write-identity`, `snap.write-read-write` |
+| `snap-dsp-vcounter-bound` | range bound shifted by one (S-DSP voice counter) | `snap.field-ranges` |
+| `snap-write-dma-bytes-total-zero` | writer-side source value | `s0.dma-stall`, `snap.layout-sum`, `snap.read-write-identity` |
+| `snap-reset-trace-count-skipped` | excluded-field reset on restore | `snap.restore-used-machine`, `snap.used-machine-poison` |
+| `snap-write-fault-refusal-removed` | fault refusal on the write side | `snap.fault-refused` |
+
+Sweep records (standalone `checks/core-mutants.sh`, one run each, load is the 1-minute average at start): baseline of the 77 mutants on `ca62e05`: 48 s at load 2.30; tracer sweep of 78
+at `5f35198`: 61 s at load 5.29; sweep of 89 at `1f2e0f1`: 66 s at load 6.40 (each of the twelve rows detected by exactly its declared set on the first sweep, no correction, no equivalent
+row). The loads differ, so the differences are indicative and not a gate; there is no automatic time gate (DEV2-M7). The `--control` run prints `MUTANT none survived` and
+`FAIL-REASON: mutants.survived` and exits 1.
+
+What the kills prove, and what they do not: each kill proves that the named cases detect that single-line substitution. It is not a coverage statement and not a hardware, accuracy or compatibility
+statement. Not tested by any mutant: the content SIZE compare (no case restores into a machine with a different image size, so a mutant of it would be equivalent against the cases), the header
+length compare, the restore-side `fault` and `pins_emx` refusals, the `pad0` accepted set, an APU-side restore commit (for example the S-DSP counter), a deleted validation rule other than the one range bound,
+and the runner capture and resume code of plan 11-03 (outside `c/**`, guarded by the controls of `snapshot-roundtrip`).
+
 ## Phase 11 local lane windows
 
 Run 2026-12-02 under `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md` items 2 and 3 (standing local-lane approval through Phase 12); local only, standalone rows,
