@@ -211,3 +211,310 @@ static void case_ppu_math_clamp(void) {
   free(snes);
   free(image);
 }
+
+/* Load up to two 8x8 sprites on lines 1..8 (OAM y = 0): (x0, tile0, attr0) and, when x1 is non-zero, (x1, tile1, attr1). */
+static void math_sprites(xkq_core_sys *s, uint32_t x0, uint32_t tile0, uint32_t attr0, uint32_t x1, uint32_t tile1, uint32_t attr1) {
+  uint8_t oam[XKQ_SNES_OAM_BYTES];
+  oam_init(oam);
+  oam_sprite(oam, 0u, x0, 0u, tile0, attr0, 0u);
+  if (x1 != 0u) oam_sprite(oam, 1u, x1, 0u, tile1, attr1, 0u);
+  oam_load(s, oam);
+}
+
+/* MR-C1 and the two other half branches. All three use CGADSUB 0x41 (add + half). */
+static void case_ppu_math_half_fixed(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 0u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x41u);
+  /* (a) fixed operand, CGWSEL 0: half applies by MR-C1 (model choice, Fullsnes reading, not hardware-verified):
+   * (15>>1, 23>>1, 7>>1) = (7,11,3) = 7 + 352 + 3072 = 0x0D67. */
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 40u) == 0x0D67u);
+  /* (b) CGWSEL 0x02 with no subscreen layer: the operand is the fixed colour and transparent, half is ignored:
+   * M + f = 0x1EEF. */
+  c.cgwsel = 0x02u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 40u) == 0x1EEFu);
+  /* (c) subscreen BG2 solid S = (4,6,8): ((10+4)>>1, (20+6)>>1, (5+8)>>1) = (7,13,6) = 7 + 416 + 6144 = 0x19A7. */
+  c.ts = 0x02u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 40u) == 0x19A7u);
+  free(snes);
+  free(image);
+}
+
+/* Brightness is applied after the math: INIDISP 7 scales the SUM. */
+static void case_ppu_math_brightness(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 0u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x01u);
+  c.inidisp = 0x07u;
+  math_apply(s, &c);
+  /* (15,23,7) scaled by floor(c*7/15): (105/15, 161/15, 49/15) = (7,10,3) = 7 + 320 + 3072 = 0x0D47. */
+  CHECK(MATH_PIX(s, 40u) == 0x0D47u);
+  /* Control: brightness first would give (4+5, 9+3, 2+2) = (9,12,4) = 9 + 384 + 4096 = 0x1189; the pixel is not that. */
+  CHECK(MATH_PIX(s, 40u) != 0x1189u);
+  /* Control: full brightness gives the unscaled sum. */
+  c.inidisp = 0x0Fu;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 40u) == 0x1EEFu);
+  free(snes);
+  free(image);
+}
+
+/* Layer enables: BG1 at x 4, BG2 at x 12, backdrop at x 20. */
+static void case_ppu_math_layers(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 1u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x03u, 0x00u, 0x00u, 0x01u);
+  math_apply(s, &c);
+  /* BG1 only: M + f = 0x1EEF; BG2 stays N = 0x0954; backdrop stays BD = 0x1883. */
+  CHECK(MATH_PIX(s, 4u) == 0x1EEFu && MATH_PIX(s, 12u) == MATH_N && MATH_PIX(s, 20u) == MATH_BD);
+  /* BG2 only: N + f = (25,13,4) = 25 + 416 + 4096 = 0x11B9. */
+  c.cgadsub = 0x02u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 4u) == MATH_M && MATH_PIX(s, 12u) == 0x11B9u && MATH_PIX(s, 20u) == MATH_BD);
+  /* Backdrop only: BD + f = (8,7,8) = 8 + 224 + 8192 = 0x20E8. */
+  c.cgadsub = 0x20u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 4u) == MATH_M && MATH_PIX(s, 12u) == MATH_N && MATH_PIX(s, 20u) == 0x20E8u);
+  /* Control: no enable bit changes nothing. */
+  c.cgadsub = 0x00u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 4u) == MATH_M && MATH_PIX(s, 12u) == MATH_N && MATH_PIX(s, 20u) == MATH_BD);
+  free(snes);
+  free(image);
+}
+
+/* OBJ palettes 4-7 only: index 191 (palette 3 pixel 15) is not enabled, index 193 (palette 4 pixel 1) is. */
+static void case_ppu_math_obj_palette(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 0u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x10u, 0x00u, 0x00u, 0x10u);
+  cg_put(s, 191u, MATH_M);
+  cg_put(s, 193u, MATH_M);
+  math_sprites(s, 8u, 3u, 0x06u, 40u, 1u, 0x08u); /* palette 3 tile 3 (pixel 15) and palette 4 tile 1 (pixel 1) */
+  math_apply(s, &c);
+  /* x = 8: index 128 + 3*16 + 15 = 191, below 192: stays M. x = 40: 128 + 4*16 + 1 = 193: M + f = 0x1EEF. */
+  CHECK(MATH_PIX(s, 10u) == MATH_M);
+  CHECK(MATH_PIX(s, 42u) == 0x1EEFu);
+  /* Control: CGADSUB 0 leaves both plain. */
+  c.cgadsub = 0x00u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 10u) == MATH_M && MATH_PIX(s, 42u) == MATH_M);
+  free(snes);
+  free(image);
+}
+
+/* Subscreen operand: BG1 main, BG2 sub. */
+static void case_ppu_math_subscreen(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 0u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x01u, 0x02u, 0x02u, 0x01u);
+  math_apply(s, &c);
+  /* M + S = (14,26,13) = 14 + 832 + 13312 = 0x374E. */
+  CHECK(MATH_PIX(s, 40u) == 0x374Eu);
+  /* Control: the fixed-colour operand gives M + f = 0x1EEF. */
+  c.cgwsel = 0x00u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 40u) == 0x1EEFu);
+  free(snes);
+  free(image);
+}
+
+/* The subscreen backdrop is never the operand: with no TS layer the fixed colour is used, not CGRAM[0]. */
+static void case_ppu_math_subscreen_backdrop(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 0u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x01u, 0x00u, 0x02u, 0x01u);
+  math_apply(s, &c);
+  /* The operand is f, not BD = (3,4,6): M + f = 0x1EEF (M + BD would be (13,24,11) = 0x2F0D). */
+  CHECK(MATH_PIX(s, 40u) == 0x1EEFu);
+  /* Control: with BG2 on the subscreen the operand changes to S: 0x374E. */
+  c.ts = 0x02u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 40u) == 0x374Eu);
+  free(snes);
+  free(image);
+}
+
+/* Colour window: W1 = [96,159]; x = 50 is outside, x = 100 inside. */
+static void case_ppu_math_color_window(void) {
+  static const uint32_t prevent_field[4] = {0x00u, 0x10u, 0x20u, 0x30u};
+  static const uint32_t prevent_out50[4] = {0x1EEFu, MATH_M, 0x1EEFu, MATH_M};
+  static const uint32_t prevent_in100[4] = {0x1EEFu, 0x1EEFu, MATH_M, MATH_M};
+  static const uint32_t clip_field[4] = {0x00u, 0x40u, 0x80u, 0xC0u};
+  /* clip: black + f = (5,3,2) = 5 + 96 + 2048 = 0x0865. */
+  static const uint32_t clip_out50[4] = {0x1EEFu, 0x0865u, 0x1EEFu, 0x0865u};
+  static const uint32_t clip_in100[4] = {0x1EEFu, 0x1EEFu, 0x0865u, 0x0865u};
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 0u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x01u);
+  uint32_t k;
+  c.w1l = 96u;
+  c.w1r = 159u;
+  c.wobjsel = 0x20u; /* colour window nibble 2: W1 enabled, not inverted */
+  for (k = 0u; k < 4u; k++) {
+    c.cgwsel = prevent_field[k];
+    math_apply(s, &c);
+    if (MATH_PIX(s, 50u) != prevent_out50[k] || MATH_PIX(s, 100u) != prevent_in100[k])
+      case_failf("prevent field %u: x50 %04x (want %04x), x100 %04x (want %04x)", (unsigned)k, (unsigned)MATH_PIX(s, 50u),
+                 (unsigned)prevent_out50[k], (unsigned)MATH_PIX(s, 100u), (unsigned)prevent_in100[k]);
+  }
+  for (k = 0u; k < 4u; k++) {
+    c.cgwsel = clip_field[k];
+    math_apply(s, &c);
+    if (MATH_PIX(s, 50u) != clip_out50[k] || MATH_PIX(s, 100u) != clip_in100[k])
+      case_failf("clip field %u: x50 %04x (want %04x), x100 %04x (want %04x)", (unsigned)k, (unsigned)MATH_PIX(s, 50u),
+                 (unsigned)clip_out50[k], (unsigned)MATH_PIX(s, 100u), (unsigned)clip_in100[k]);
+  }
+  /* No colour window enabled: the area is empty, every pixel is outside. Prevent 01 (outside) -> plain everywhere. */
+  c.wobjsel = 0x00u;
+  c.cgwsel = 0x10u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 50u) == MATH_M && MATH_PIX(s, 100u) == MATH_M);
+  /* Prevent 10 (inside) -> math everywhere (nothing is inside). */
+  c.cgwsel = 0x20u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 50u) == 0x1EEFu && MATH_PIX(s, 100u) == 0x1EEFu);
+  free(snes);
+  free(image);
+}
+
+/* Clip to black ignores half (MR-C1 pins the other direction). */
+static void case_ppu_math_clip_black(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 0u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x01u, 0x00u, 0xC0u, 0x41u);
+  math_apply(s, &c);
+  /* Clip always: main is black, half ignored, add f: (5,3,2) = 0x0865 (a half would give (2,1,1) = 0x0422). */
+  CHECK(MATH_PIX(s, 40u) == 0x0865u);
+  /* Clip always and prevent always: black, no math = 0x0000. */
+  c.cgwsel = 0xF0u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 40u) == 0x0000u);
+  /* Control: CGWSEL 0 with the same CGADSUB halves the fixed-operand sum: 0x0D67 (MR-C1, model choice). */
+  c.cgwsel = 0x00u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 40u) == 0x0D67u);
+  free(snes);
+  free(image);
+}
+
+/* COLDATA channel selects. */
+static void case_ppu_math_coldata(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 0u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x01u);
+  pw(s, 0x32u, 0x27u); /* red enable, value 7 */
+  pw(s, 0x32u, 0x49u); /* green enable, value 9 */
+  pw(s, 0x32u, 0x8Bu); /* blue enable, value 11 */
+  CHECK(s->snes_ppu_fixed[0] == 7u && s->snes_ppu_fixed[1] == 9u && s->snes_ppu_fixed[2] == 11u);
+  /* Run the picture without math_apply's COLDATA writes: only the already-written fixed colour (7,9,11). */
+  pw(s, 0x2Cu, c.tm);
+  pw(s, 0x31u, c.cgadsub);
+  ppu_run_frames(s, 2u);
+  /* (10+7, 20+9, 5+11) = (17,29,16) = 17 + 928 + 16384 = 0x43B1. */
+  CHECK(MATH_PIX(s, 40u) == 0x43B1u);
+  pw(s, 0x32u, 0xE5u); /* all three enables, value 5 */
+  CHECK(s->snes_ppu_fixed[0] == 5u && s->snes_ppu_fixed[1] == 5u && s->snes_ppu_fixed[2] == 5u);
+  pw(s, 0x32u, 0x05u); /* no enable bit: nothing changes */
+  CHECK(s->snes_ppu_fixed[0] == 5u && s->snes_ppu_fixed[1] == 5u && s->snes_ppu_fixed[2] == 5u);
+  pw(s, 0x32u, 0x64u); /* green and red enable, value 4, blue keeps 5 */
+  CHECK(s->snes_ppu_fixed[0] == 4u && s->snes_ppu_fixed[1] == 4u && s->snes_ppu_fixed[2] == 5u);
+  pw(s, 0x32u, 0x83u); /* blue enable only, value 3 */
+  CHECK(s->snes_ppu_fixed[0] == 4u && s->snes_ppu_fixed[1] == 4u && s->snes_ppu_fixed[2] == 3u);
+  free(snes);
+  free(image);
+}
+
+/* The subscreen honours TSW windows: a masked BG2 pixel makes the operand transparent, so half is ignored. */
+static void case_ppu_math_window_subscreen(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 0u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x01u, 0x02u, 0x02u, 0x41u);
+  c.w1l = 10u;
+  c.w1r = 20u;
+  c.w12 = 0x20u; /* BG2 nibble: W1 enabled */
+  c.tsw = 0x02u;
+  math_apply(s, &c);
+  /* x = 5 is outside W1: operand S, half applies: ((10+4)>>1, (20+6)>>1, (5+8)>>1) = (7,13,6) = 0x19A7. */
+  CHECK(MATH_PIX(s, 5u) == 0x19A7u);
+  /* x = 15 is inside W1: BG2 masked, the operand is the transparent fixed colour, half ignored: M + f = 0x1EEF. */
+  CHECK(MATH_PIX(s, 15u) == 0x1EEFu);
+  /* Control: TSW clear leaves BG2 visible at x = 15, so the half applies: 0x19A7. */
+  c.tsw = 0x00u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 15u) == 0x19A7u);
+  free(snes);
+  free(image);
+}
+
+/* OBJ on the subscreen (MR-C2): the OBJ line gate is TM or TS. */
+static void case_ppu_math_obj_subscreen(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 0u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x01u, 0x10u, 0x02u, 0x01u);
+  cg_put(s, 129u, MATH_O);
+  math_sprites(s, 8u, 0u, 0x00u, 0u, 0u, 0u); /* palette 0 tile 0 pixel 1 = index 129, x 8..15 */
+  math_apply(s, &c);
+  /* x = 12: operand O = (6,9,12): M + O = (16,29,17) = 16 + 928 + 17408 = 0x47B0. */
+  CHECK(MATH_PIX(s, 12u) == 0x47B0u);
+  /* x = 40: no subscreen pixel, the operand is the transparent fixed colour: M + f = 0x1EEF. */
+  CHECK(MATH_PIX(s, 40u) == 0x1EEFu);
+  /* Control: TS 0 makes x = 12 use f as well. */
+  c.ts = 0x00u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 12u) == 0x1EEFu);
+  free(snes);
+  free(image);
+}
+
+/* HDMA to COLDATA: three bands of three lines raise the blue fixed colour from 0 to 2. */
+static void math_hdma_bands_run(uint32_t enable, uint32_t *y_out) {
+  static const uint32_t want[10] = {MATH_M, MATH_M, MATH_M, 0x1A8Au, 0x1A8Au, 0x1A8Au, 0x1E8Au, 0x1E8Au, 0x1E8Au, 0x1E8Au};
+  uint8_t *image;
+  xkq_core_snes *snes = math_machine(&image, 0u);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x01u);
+  uint32_t y;
+  uint32_t at = 0x1000u;
+  c.fixed[0] = 0u; c.fixed[1] = 0u; c.fixed[2] = 0u;
+  math_apply(s, &c);
+  s->wram[at++] = 0x03u; s->wram[at++] = 0x80u; /* three lines, blue 0 */
+  s->wram[at++] = 0x03u; s->wram[at++] = 0x81u; /* three lines, blue 1 */
+  s->wram[at++] = 0x03u; s->wram[at++] = 0x82u; /* three lines, blue 2 */
+  s->wram[at++] = 0x00u;
+  hdma_regs(s, 0u, 0x00u, 0x32u, 0x1000u, 0x7Eu, 0x7Eu);
+  if (enable != 0u) iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 3u);
+  /* Enabled: y 0..2 blue 0: M = 0x168A; y 3..5 blue 1: (10,20,6) = 10 + 640 + 6144 = 0x1A8A; y 6..8 blue 2:
+   * (10,20,7) = 10 + 640 + 7168 = 0x1E8A; y 9 after the table end the last value persists: 0x1E8A. */
+  for (y = 0u; y < 10u; y++) {
+    uint32_t w = enable != 0u ? want[y] : MATH_M;
+    if (ppu_pixel(s, 40u, y) != w) case_failf("hdma band enable %u line %u expected %04x got %04x", (unsigned)enable, (unsigned)y, (unsigned)w, (unsigned)ppu_pixel(s, 40u, y));
+  }
+  *y_out = ppu_pixel(s, 40u, 6u);
+  free(snes);
+  free(image);
+}
+
+static void case_ppu_math_hdma_bands(void) {
+  uint32_t on;
+  uint32_t off;
+  math_hdma_bands_run(1u, &on);
+  /* Control: HDMA not enabled leaves every line at M (the fixed colour stays 0), so the bands differ from it. */
+  math_hdma_bands_run(0u, &off);
+  CHECK(on == 0x1E8Au && off == MATH_M);
+}
