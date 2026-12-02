@@ -98,6 +98,8 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 - [x] **HRD-03** (Phase 10): a generated claims report lists every claim with profile, rung and not_tested lines, and fails on drift from the claim files
 - [x] **HRD-04** (Phase 10): registered mutants cover the Phase 8-9 core code, including the mode-7 floor-vs-trunc case/mutant `sys-m7-floor-trunc`, each killed by exactly its declared cases, with a DEV2-M6 ruling for the mutant cap
 - [x] **HRD-05** (Phase 10): a fresh-context independent verifier covers Phases 8 and 9, and the decision index states that L4 means replay reproducibility only
+- [ ] **STA-01** (Phase 11, owner-approved 2026-12-02, narrowed): a deterministic versioned snapshot of the S0 machine round-trips: snapshot at a chunk boundary plus replay of the remainder equals straight-through, natively; the WASI half needs its own owner window (rewind, UI, L0 deferred)
+- [ ] **DBG-01** (Phase 11, narrowed): a deterministic trace and a diff tool report the first divergence between two runs with a negative control (interactive debugger deferred)
 - [x] **PPU-03**: Whether the scenario needs the APU handshake is established before the scenario phase; if so, the IPL stance moves forward
 
 ### Audio Subsystem (SPC700 / DSP)
@@ -131,8 +133,7 @@ Acknowledged and deferred; each needs its own profile and evidence rung. Not in 
 
 - **HST-01**: Native interactive host (pacing, device audio, resampling, controller mapping)
 - **HST-02**: Browser target with browser checks, only if promised `[GATE: browser-claim]`
-- **STA-01**: Save states and rewind as a separate versioned artifact
-- **DBG-01**: Debugger and trace tooling
+- (STA-01 and DBG-01 moved to v1 as Phase 11 requirements, narrowed; rewind and an interactive debugger stay deferred)
 - **PHY-01**: Physical hardware observation `[GATE: physical-hardware]`
 
 ## Out of Scope
