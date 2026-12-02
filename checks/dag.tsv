@@ -71,6 +71,7 @@ identity-validate	1	*	reads CHECK_OUT/s0-run-evidence.tsv written by s0-replay (
 perf-throughput	4	-	lane not audited for parallel use; exclusive
 measure-tracer	4	-	lane not audited for parallel use; exclusive
 fuzz-recording-parser	4	-	lane not audited for parallel use; exclusive; writes only its own CHECK_OUT/fuzz (plus ensure_s0_fixtures output under fixtures/s0-source when stale); calls the seed generators itself (no cross-lane edge)
+fuzz-snapshot-parser	4	-	lane not audited for parallel use; exclusive; writes only its own CHECK_OUT/fuzz (plus ensure_s0_fixtures output under fixtures/s0-source when stale); calls the seed generators itself (no cross-lane edge)
 wasm-digest	4	-	lane not audited for parallel use; exclusive
 package-manifest	4	-	lane not audited for parallel use; exclusive
 installed-runner	4	-	lane not audited for parallel use; exclusive

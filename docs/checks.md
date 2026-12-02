@@ -227,7 +227,7 @@ was answered `confirm-c17` on 2026-11-09, the Rust skeleton was deleted, and tho
 G1 accepted is git-ignored, is used by no inventory row, and may be removed with `rm -rf .toolchain`; that is
 the owner's call and no agent does it.
 `planned` rows have `cmd` `-`, are never run, and exist so a failure class stays on
-record (`fuzz-snapshot-parser`, `miri-facade`). `throughput-math-selftest` is the
+record (`miri-facade`). `throughput-math-selftest` is the
 required synthetic arithmetic and workload-identity check. `perf-throughput` is a
 measured-lane command guarded by a candidate-bound owner approval; it never runs in
 the required PR lane and stops on the first failed sample.
@@ -978,7 +978,7 @@ a 1-minute load under 4 at start. Logs are local (ignored). Candidate ae19a05 fo
 | id | lane | rung | timeout_s | control token | what it catches |
 |----|------|------|-----------|---------------|-----------------|
 | fuzz-recording-parser | scheduled | L0 | 160 | `fuzz.planted-oob` | a seeded structure-aware input makes the recording parser, the ROM header validator or facade load crash, hang, return a refusal id outside the closed allowlist, refuse differently on repeat, change observable state on a refused load, allocate on a refusal, leak after destroy, or break the recording round trip |
-| fuzz-snapshot-parser | planned | L0 | 60 | none (planned row) | snapshot parser fuzzing is not_tested until Phase 11: no snapshot parser or symbol exists yet in `include/xkq/xkq.h`; nothing runs and no claim cites the fuzz row |
+| fuzz-snapshot-parser | scheduled | L0 | 128 | `fuzz.planted-oob` | hostile snapshot bytes make `xkq_restore` crash, hang, leak, allocate, return a refusal id outside the closed allowlist, change the machine on a refusal, accept an input that does not re-serialise byte-identical, or make two machines restored from the same bytes diverge (plan 11-05; see "Phase 11 snapshot fuzz"; no claim cites it) |
 
 `fuzz-recording-parser` (plan 10-02, HRD-02) is `checks/fuzz-parsers.sh` over the in-tree driver `tests/fuzz/xkq_fuzz.c`: seeded
 splitmix64 (the stream and the stated test vector are checked at start), structure-aware mutators over original seed inputs only
@@ -1011,7 +1011,7 @@ so the pair is 73 s on a loaded machine (target at most 90 s). Timeout 160 s is 
 410.72 s at d03540f plus the 73 s of this row, about 484 s; stated, not run. The required lane gains no row; its reads of the new files are
 `inventory-lint`, `bash32-compat`, `check-rights` and `check-ledger`.
 
-What this does not test (not_tested): the snapshot parser (no code until Phase 11); coverage-guided discovery (the driver is seeded and
+What this does not test (not_tested): the snapshot parser (fuzzed by the separate row `fuzz-snapshot-parser`, see "Phase 11 snapshot fuzz"); coverage-guided discovery (the driver is seeded and
 mutation based, and finds shallow and structural defects only); recording semantics beyond parse, content check and round trip;
 `consumer/replay.c` file I/O and command-line parsing; a WASI build of the fuzzer; and the absence of defects: a clean run proves only that
 the stated number of seeded inputs survived, and no claim cites this row.
@@ -1269,6 +1269,68 @@ What the kills prove, and what they do not: each kill proves that the named case
 statement. Not tested by any mutant: the content SIZE compare (no case restores into a machine with a different image size, so a mutant of it would be equivalent against the cases), the header
 length compare, the restore-side `fault` and `pins_emx` refusals, the `pad0` accepted set, an APU-side restore commit (for example the S-DSP counter), a deleted validation rule other than the one range bound,
 and the runner capture and resume code of plan 11-03 (outside `c/**`, guarded by the controls of `snapshot-roundtrip`).
+
+## Phase 11 snapshot fuzz (plan 11-05, STA-01, HRD-02)
+
+Row `fuzz-snapshot-parser` (promoted in place from `planned` to `scheduled`, dag weight 4, exclusive, no claim cites it) is `/bin/bash checks/fuzz-parsers.sh --target snapshot`
+with control `/bin/bash checks/fuzz-parsers.sh --control --target snapshot` (last line `FAIL-REASON: fuzz.planted-oob`). It is run standalone, never as part of
+`scripts/check.sh --lane scheduled` (the whole lane contains `wasm-digest`, a WASM window that is not approved, and an 84 MB third-party fetch). It adds the fourth target `snap` to the
+in-tree driver `tests/fuzz/xkq_fuzz.c` (T_NAME and the reach table grow from three to four); the default invocation of the script (the recording row) is unchanged and was
+re-run: seed 20261202 digests rec 3edec295217dae22, header f6914e732c5a6ffa, facade c216661053780cc5, byte for byte what the driver of HEAD before this plan prints on the same corpus
+(the Phase 10 record digests for header and facade, bfc58eb94df8815a and 43278b4880f8a9dc, predate the S0 fixture changes of Phases 8 and 9 that changed the corpus bytes; rec is unchanged).
+
+Seeds (no committed snapshot binary): the driver loads the S0 PASS image through the facade, snapshots it right after load and after three advances (30000, 370000 and 1100000
+units; clocks 0, 27520, 384898, 742266; the second seed is taken inside a DMA transfer, `dma_active` 1), and a second machine repeats the generator: the two byte streams must be equal
+(a seed reproducibility check). Mutators (each applied with the structure the format has, then a fix-up): bit flip biased to the header and to the scalar regions; special bytes; the eleven
+header fields; 46 payload scalar rows hand-copied from `SNAP_O_*` in `c/core/snap.inc` (every `ZO_` offset name and value is compared with the source by the preflight, `fuzz.offset-drift`;
+the derived `ZX_` offsets and every table row used by `--check-corpus` are proven live); a voice made audible with a hostile phase counter (FLG, NON, `v_on`, `v_kon_delay`, `v_mode`,
+`v_counter`); a DMA transfer in flight with a hostile channel, pattern index, mask and remaining count; truncate; extend; splice a span of another seed over the same offsets; zero a
+whole section of `consumer/state_layout.h`; the `fault` and `pins_emx` words; a coherent input queue. The fix-up recomputes the trailer CRC-32C with probability 0.9 (an independent
+table-driven CRC of the driver; `--check-corpus` compares it with the core's bitwise `xkq_core_crc32c` on the published vector `123456789` and on a seed); the other 0.1 keep the stale CRC and reach
+`snapshot.crc`.
+
+Hand expectations first (`--check-corpus`, 44 checks, all held on the first run): the four seeds are accepted; one WRAM byte flipped with the stale CRC is `snapshot.crc`, with the
+fixed CRC it is accepted; a truncated, an extended and an empty input are `snapshot.length`, `snapshot.trailing`, `snapshot.length`; and 35 pokes with the fixed CRC each hit the
+rule of their own field (line, horizontal, input head and count, DMA remaining, mask, active, channel and pattern index, DSP counter, echo_pos, v_counter 0 and 7, v_mode, v_on,
+v_kon_delay, cpu fault and pins_emx as `snapshot.fault`, pad1 and the SPC pad as `snapshot.reserved`, pad0 1 as `snapshot.field` and pad0 4 accepted, the enable word, the seven header fields
+as magic, version, reserved, length, profile, content, facade). A wrong copied offset would fail one of these.
+
+Invariants per input, in order: bounded time (alarm 5 s, `fuzz.hang`); a refusal id in the closed allowlist of the eleven `snapshot.*` literals of `c/core/snap.inc` and `c/facade/facade.c`
+(`fuzz.unknown-refusal`; the preflight compares the list with the sources, the prefix `snapshot.` is now part of that grep, so the limit of plan 10-05 that ids of a new prefix are not
+seen is closed); the same refusal on a second machine (`fuzz.nondeterministic`); the destination machine byte-identical to its baseline after a refusal, by re-snapshot compare
+(`fuzz.refusal-mutates-state`); zero allocator hook calls during a restore, refusal or success (`fuzz.alloc-on-refusal`, `fuzz.alloc-on-accept`) and live bytes back to the baseline after
+every input and to zero after destroy (`fuzz.leak`); an accepted input re-serialises byte-identical, and a re-serialise that is itself refused counts too (`fuzz.noncanonical`); an accepted
+input restored into two machines and advanced by one short chunk (700 to 3699 units) gives equal progress and equal snapshot bytes, or equal refusal (`fuzz.twin-differs`). Both machines are restored back to the
+baseline after every accepted input (`fuzz.reset-failed`). The outcome digest is reproduced by replaying the first 200 indices in process (`fuzz.replay-digest`).
+
+Reach gate (default seed, 2000 inputs): magic 23, version 22, length 242, trailing 181, crc 125, profile 69, content 52, reserved 72, field 404, fault 106, facade 40, accepted 664, refused 1336,
+no id declared unreachable (`snapshot.profile` is reached through the header profile bytes; the L0 path of the restore is not exercised by this target and that is a declared limit).
+
+Control: three plants in a `mktemp -d` copy of `c/core/snap.inc`, each old text counted exactly once (else `ENV:`), only `sys.c` recompiled, the UNMODIFIED driver relinked against it.
+(1) The DSP `v_counter` bound dropped (`snap_words_le(..., SNAP_O_snes_dsp_v_counter, 8u, (16u << 12) - 1u) == 0u ||` becomes `0u ||`): a hostile phase counter is accepted and the next
+advance of a keyed voice indexes `v_buf` out of range; UBSan stops it at `c/apu/dsp.c:104` (array-bounds) at input index 12 of the default seed (the sanitizer path needs
+`UBSAN_OPTIONS=abort_on_error=1` so the driver's SIGABRT handler can print `FUZZ-REPRO`). (2) The read-side fault refusal dropped (the `fault != XKQ_FAULT_NONE` half of the `snapshot.fault` rule): a payload
+that carries a sticky fault is accepted, and the driver reports `FUZZ-FAIL fuzz.noncanonical snap 20261202 246` by invariant (6), no sanitizer event being possible. (3) The commit moved ahead of the validate
+pass (`snap_commit` called before `snap_payload_check`): `FUZZ-FAIL fuzz.refusal-mutates-state snap 20261202 2`. A plant on the `snes_dma_channel` bound is deliberately not used:
+`snes_dma_service` in `c/core/sys.c` already guards the channel index and faults, so no sanitizer event exists; the DMA fields stay in the mutators and in the 11-02 range table. Then the
+allowlist-drop scenario (`--selftest-allowlist-drop snapshot.crc`, `FUZZ-FAIL fuzz.unknown-refusal snap 20261202 8`), the 100-input reach-gap scenario (`fuzz.reach-gap`, `snapshot.version` unreached), and the clean
+build at the same seed and budget (`FUZZ-OK snap seed=20261202 iters=2000 accepted=664 refused=1336 outcome_digest=70e13235ffda3525`). A control must be able to fail: in a scratch copy of the script plant (1) was
+replaced by a whitespace-only edit of the same line; it did not abort (exit 0), the other four expectations held and the script ended `FAIL-REASON: fuzz.control-passed` (not committed). A plant that changes nothing
+gives `fuzz.control-misapplied`.
+
+Measured at candidate a84f028b35e35cc9556255e135f9cc459ceb475d (clean tree, local, under `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md` items 2 and 3; standalone, fresh
+`CHECK_OUT` per run; the bookkeeping commit that follows differs from the candidate by the row, dag, text and budget files only; load labelled idle because the 1-minute load was under 6): run 24 s
+(load 3.30 at start), control 32 s (3.69), pair 56 s (target at most 60 s); the recording row on the same candidate: run 18 s (3.57), control 20 s (3.24). About 10 ms per input (0.5 MB per input: the core's bitwise CRC runs
+about three times per refused input and about six times per accepted one), 2200 input runs including the replay in about 20 s. Timeout 128 s is four times the slower measured time (32 s; the floor of 120 s).
+The default budget of 2000 is the largest that keeps the pair under 60 s while every id is reached and the slowest plant (index 246) is found. Scheduled lane estimate: 410.72 s at d03540f plus 73 s for
+`fuzz-recording-parser` (plan 10-02 record) plus 56 s for this pair, about 540 s; stated, not run. The required lane gains no row; its reads of the new text are the lint rows.
+
+One-off exploration, not a row and not evidence of absence: seeds 1, 2 and 3 with 5000 inputs each on the same build found no failure (accepted 1554, 1581, 1586); the default seed at 3000 inputs
+also passed. No defect of the shipped restore was found by this target.
+
+What this does not test (not_tested): coverage-guided discovery (the driver is seeded and mutation based); the L0 restore path (`snapshot.profile` from an L0 machine is covered by the contract cases, not here);
+a snapshot accepted under one S0 image restored over another (the content gate is covered by `snapshot.content` mutations only); the runner's snapshot and sidecar file code (`consumer/replay.c`, covered
+by `snapshot-roundtrip` and its controls); a WASI build of the fuzzer; any claim: a clean run proves only that the stated number of seeded inputs survived, and no claim cites this row.
 
 ## Phase 11 local lane windows
 
