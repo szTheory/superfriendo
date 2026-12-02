@@ -54,3 +54,7 @@ Selection is by position, not by outcome: the selector never reads a result fiel
 
 The `fixture=` lines are agent-computed bindings of this approval to exact bytes; they carry
 no authority of their own. They are appended in the commit that vendors the files.
+
+fixture=ssts-spc700-sample source_rev=67d15f492b2740964abd4efd1229e0ec9c342228 sha256=cf30322d0e9fef59d276a6e78250e58b42b350af26e9266af3b687320a625074
+fixture=ssts-spc700-manifest source_rev=67d15f492b2740964abd4efd1229e0ec9c342228 sha256=2dd20e9fae56ea9c30b9ed28d0660abcf31cfd4e7b5292dedaad12c66f10a948
+fixture=ssts-spc700-licence source_rev=67d15f492b2740964abd4efd1229e0ec9c342228 sha256=9b9e332ee11019f131e945d40e20ab0c48b52921754dc03fe62cc85b579e6c61
