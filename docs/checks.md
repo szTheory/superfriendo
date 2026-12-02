@@ -826,3 +826,21 @@ Plan 02-08's standalone `core-mutants` check repeated the 14-mutant sweep later 
 24s in-lane). Plan 02-09 repeated the same 14-mutant sweep: 26.82s standalone and 28s in-lane. Both runs are required by the
 plan and lane contracts; this is measured duplicate work to revisit during planning. The slowest purity and mutant checks each
 compile distinct mutations, so no shared build was added and no control or evidence class was removed.
+
+## Phase 6 scenario toolchain and build rows (06-05)
+
+Authority: `docs/decisions/G-cc65-toolchain.md` (owner batch 2). None of these rows is in the required lane, so the required lane
+count is unchanged; none needs the network.
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| cc65-pin | scheduled | L0 | 60 | `cc65.control-detected` | the pinned cc65 record, its licence basis or decision record drift apart, or an installed pinned prefix stops verifying (offline; five mutated records are rejected with their own reasons) |
+| scenario-expected | scheduled | L0 | 60 | `scenario.expected-stale` | the committed semantic expectations of the original "Frog Hop" scenario stop equalling what the authored rules and input script derive (needs only the C compiler) |
+| scenario-build | owner-local | L0 | 300 | `scenario.control-detected` | the scenario stops building reproducibly with the pinned cc65 to the pinned ROM hash with a valid LoROM header; five mutations (ROM pin, header checksum, expectation, foreign assembler, identity record) are each rejected |
+
+`scenario-build` runs only under `scripts/check.sh --lane owner-local`. It needs the git-ignored pinned prefix from
+`/bin/bash scripts/cc65-toolchain.sh --install` (the only networked step, never run by a check). When the prefix is absent it exits 2
+with the install command: it never passes and never skips quietly. A Homebrew or `PATH` `ca65` is never used; a `CA65`/`LD65`
+override or a binary that no longer hashes to the install-time identity record fails with `cc65.binary-mismatch`. It does not run the
+emulator: the scenario's semantic assertions need PPU work and an expectation engine that can read WRAM (HANDOFF-scenario.md in
+`.planning/phases/06-first-playable-scenario/`).
