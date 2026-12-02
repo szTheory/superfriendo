@@ -431,6 +431,12 @@ int32_t xkq_core_snes_queue_input(xkq_core_sys *s, uint32_t port, uint32_t state
 /* Run instruction-atomic steps until the absolute target, reporting a sticky core fault. Targets above 2^62
  * are refused unchanged; a boundary time-range fault returns XKQ_RUN_FAULT. */
 uint32_t xkq_core_sys_run(xkq_core_sys *s, uint64_t target);
+/* Plan 11-06: read-only trace access for the facade (production names, never xkq_core_debug_*). trace_read copies the record of
+ * the given ordinal (0 = the first bus record since init) into out and returns 1 while the ordinal lies in the retained window
+ * (the last 32 appended records); otherwise it returns 0 and writes nothing. trace_counters reports the records appended since
+ * init and the bytes moved by general DMA since init. Neither changes any state. */
+uint32_t xkq_core_snes_trace_read(const xkq_core_sys *s, uint64_t ordinal, xkq_core_trace *out);
+void xkq_core_snes_trace_counters(const xkq_core_sys *s, uint64_t *records, uint64_t *dma_bytes);
 /* Serialize machine state explicitly, excluding trace storage/identity and the test-only sync policy. */
 uint32_t xkq_core_sys_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap);
 

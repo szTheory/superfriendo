@@ -1923,6 +1923,109 @@ static void s0_case_snapshot_l0_unsupported(const uint8_t *good, uint32_t size) 
   s0_finish(&s0, &h);
 }
 
+/* Trace read before load, on L0 and with NULL arguments (plan 11-06). Before load both calls are BAD_STATE and write nothing; L0 is
+ * UNSUPPORTED for both; a NULL machine or output is INVALID_ARGUMENT. A loaded machine that has not advanced holds no record:
+ * the count is 0 and ordinal 0 is refused with the output untouched. */
+static void s0_case_trace_read_before_load(const uint8_t *good, uint32_t size) {
+  hook h;
+  hook h0;
+  hook hl;
+  xkq_machine *m;
+  xkq_machine *l0 = NULL;
+  xkq_machine *loaded;
+  xkq_allocator al;
+  xkq_trace_record rec;
+  uint64_t records = 0xDEADBEEFu;
+  uint64_t dma = 0xDEADBEEFu;
+  memset(&rec, 0xAB, sizeof rec);
+  hook_init(&h, HOOK_COUNTING);
+  hook_init(&h0, HOOK_COUNTING);
+  hook_init(&hl, HOOK_COUNTING);
+  m = new_s0_machine(&h);
+  if (xkq_trace_count(m, &records, &dma) != XKQ_BAD_STATE || records != 0xDEADBEEFu || dma != 0xDEADBEEFu)
+    fail_exit("s0.assertions", "trace count before load");
+  if (xkq_trace_read(m, 0u, &rec) != XKQ_BAD_STATE || rec.t_start != 0xABABABABABABABABull)
+    fail_exit("s0.assertions", "trace read before load");
+  if (xkq_trace_count(NULL, &records, &dma) != XKQ_INVALID_ARGUMENT || xkq_trace_count(m, NULL, &dma) != XKQ_INVALID_ARGUMENT ||
+      xkq_trace_count(m, &records, NULL) != XKQ_INVALID_ARGUMENT)
+    fail_exit("s0.assertions", "trace count NULL rules");
+  if (xkq_trace_read(NULL, 0u, &rec) != XKQ_INVALID_ARGUMENT || xkq_trace_read(m, 0u, NULL) != XKQ_INVALID_ARGUMENT)
+    fail_exit("s0.assertions", "trace read NULL rules");
+  s0_finish(&m, &h);
+  al = mk_alloc(&h0);
+  if (xkq_create("diag-l0", &al, &l0, NULL) != XKQ_OK) fail_exit("s0.assertions", "L0 create");
+  if (xkq_trace_count(l0, &records, &dma) != XKQ_UNSUPPORTED || records != 0xDEADBEEFu)
+    fail_exit("s0.assertions", "trace count on L0");
+  if (xkq_trace_read(l0, 0u, &rec) != XKQ_UNSUPPORTED || rec.t_start != 0xABABABABABABABABull)
+    fail_exit("s0.assertions", "trace read on L0");
+  if (xkq_destroy(&l0) != XKQ_OK) fail_exit("s0.assertions", "L0 destroy");
+  loaded = new_s0_seed_loaded(&hl, good, size, 1u);
+  if (xkq_trace_count(loaded, &records, &dma) != XKQ_OK || records != 0u || dma != 0u)
+    fail_exit("s0.assertions", "trace count after load");
+  if (xkq_trace_read(loaded, 0u, &rec) != XKQ_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
+    fail_exit("s0.assertions", "trace read of an empty ring");
+  s0_finish(&loaded, &hl);
+}
+
+/* Trace read window (plan 11-06). Hand derivation: the first advance(1) of a powered-on machine runs the seven-cycle reset sequence,
+ * six accesses of 8 clocks and one internal cycle of 6, so 54 clocks and 7 records, ordinal 7 not yet appended. After three
+ * 1364-clock advances the machine has made at least 4092 / 12 = 341 accesses (no access costs more than 12 clocks), so the ring
+ * has wrapped and the window is the last 32 ordinals: count - 32 .. count - 1 are readable and contiguous in time (each starts
+ * when the previous one ended; no stall precedes a record in the first three chunks of this guest, which the check allows for
+ * by adding the record's own stall field), count - 33 and count are INVALID_ARGUMENT with the output untouched, and neither
+ * call changes the machine: two snapshots around the reads are byte-identical. */
+static void s0_case_trace_read_window(const uint8_t *good, uint32_t size) {
+  hook h;
+  hook h1;
+  xkq_machine *m;
+  xkq_machine *one;
+  xkq_progress p;
+  xkq_trace_record rec;
+  xkq_trace_record prev;
+  uint64_t records = 0u;
+  uint64_t dma = 0u;
+  uint64_t records2 = 0u;
+  uint64_t dma2 = 0u;
+  uint64_t n;
+  uint8_t *before;
+  uint8_t *after;
+  hook_init(&h, HOOK_COUNTING);
+  hook_init(&h1, HOOK_COUNTING);
+  one = new_s0_seed_loaded(&h1, good, size, 1u);
+  if (xkq_advance(one, 1u, &p) != XKQ_OK || p.ticks != 54u) fail_exit("s0.assertions", "first advance(1) ended at %" PRIu64 ", derived 54", p.ticks);
+  if (xkq_trace_count(one, &records, &dma) != XKQ_OK || records != 7u || dma != 0u)
+    fail_exit("s0.assertions", "first advance(1) left %" PRIu64 " records, derived 7", records);
+  memset(&rec, 0xAB, sizeof rec);
+  if (xkq_trace_read(one, 7u, &rec) != XKQ_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
+    fail_exit("s0.assertions", "ordinal 7 before it is appended");
+  if (xkq_trace_read(one, 0u, &rec) != XKQ_OK || rec.t_start != 0u || rec.cost != 8u)
+    fail_exit("s0.assertions", "ordinal 0 of the reset sequence");
+  s0_finish(&one, &h1);
+  m = s0_snap_machine(&h, good, size, 1u, 3u);
+  before = s0_snap_take(m);
+  if (xkq_trace_count(m, &records, &dma) != XKQ_OK || records < 341u) fail_exit("s0.assertions", "records after three chunks: %" PRIu64, records);
+  memset(&rec, 0xAB, sizeof rec);
+  if (xkq_trace_read(m, records - 33u, &rec) != XKQ_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
+    fail_exit("s0.assertions", "the evicted ordinal was readable");
+  if (xkq_trace_read(m, records, &rec) != XKQ_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
+    fail_exit("s0.assertions", "the count ordinal was readable");
+  if (xkq_trace_read(m, UINT64_MAX, &rec) != XKQ_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
+    fail_exit("s0.assertions", "the largest ordinal was readable");
+  for (n = records - 32u; n < records; n++) {
+    if (xkq_trace_read(m, n, &rec) != XKQ_OK) fail_exit("s0.assertions", "ordinal %" PRIu64 " of the window was refused", n);
+    if (n > records - 32u && rec.t_start != prev.t_start + (uint64_t)prev.cost + (uint64_t)rec.stall)
+      fail_exit("s0.assertions", "ordinal %" PRIu64 " does not start when the previous cycle ended", n);
+    prev = rec;
+  }
+  if (xkq_trace_count(m, &records2, &dma2) != XKQ_OK || records2 != records || dma2 != dma)
+    fail_exit("s0.assertions", "the reads changed the counters");
+  after = s0_snap_take(m);
+  if (memcmp(before, after, (size_t)S0_SNAP_BYTES) != 0) fail_exit("s0.assertions", "the trace reads changed the machine");
+  free(before);
+  free(after);
+  s0_finish(&m, &h);
+}
+
 /* Before load: snapshot (size query and full) and restore are BAD_STATE and write no output. */
 static void s0_case_snapshot_before_load(const uint8_t *good, uint32_t size) {
   hook h;
@@ -2164,6 +2267,8 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
   else if (strcmp(name, "snapshot-null-rules") == 0) s0_case_snapshot_null_rules(good, good_size);
   else if (strcmp(name, "snapshot-l0-unsupported") == 0) s0_case_snapshot_l0_unsupported(good, good_size);
   else if (strcmp(name, "snapshot-before-load") == 0) s0_case_snapshot_before_load(good, good_size);
+  else if (strcmp(name, "trace-read-before-load") == 0) s0_case_trace_read_before_load(good, good_size);
+  else if (strcmp(name, "trace-read-window") == 0) s0_case_trace_read_window(good, good_size);
   else if (strcmp(name, "restore-before-load") == 0) s0_case_restore_before_load(good, good_size);
   else if (strcmp(name, "restore-wrong-content") == 0 && other != NULL)
     s0_case_restore_wrong_content(good, good_size, other, other_size);

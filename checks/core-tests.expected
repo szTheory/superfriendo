@@ -220,3 +220,7 @@ snap.refusal-leaves-state
 snap.differential-preflight
 snap.restore-then-advance
 snap.used-machine-poison
+trace.overflow-burst
+trace.read-first-instruction
+trace.read-window
+trace.step-equivalence
