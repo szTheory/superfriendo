@@ -83,3 +83,4 @@ apu-tests	1	-	writes CHECK_OUT/apu-tests only (checks/apu-tests.sh); single writ
 audio-claim-ipl	1	-	read-only scan of claims/; the control uses a temp dir
 dsp-tests	1	-	writes CHECK_OUT/dsp-tests only (checks/dsp-tests.sh); single writer, no edge needed
 apu04-native-rate	1	-	read-only scan of c/ and include/; the control uses a temp copy
+spc700-vectors-full	1	ssts-spc700-upstream-pin	calls checks/ssts-spc700-upstream-pin.sh as its preflight, which writes CHECK_OUT/ssts-spc700-sample.jsonl, so it runs after that row; one sanitized single-thread run of 256,000 tests (41 s measured)
