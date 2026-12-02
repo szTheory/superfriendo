@@ -364,6 +364,8 @@ sys-m7-floor-trunc	c/core/sys.c	return v >= 0 ? v / 256 : -((-v + 255) / 256);	r
 #   sys-render-forceblank (the forced-blank test removed from the render condition): ppu.forceblank-bright only (INIDISP 0x8F and 0x87
 #     render red and 14 instead of black). Every other forced-blank write is INIDISP 0x80, brightness 0, black either way: a new case was
 #     required, otherwise this row would have been equivalent against the existing cases.
+#   Sweep result (commit 254dd36): all 77 mutants were detected by exactly the sets declared above on the first sweep; no declared set was
+#   corrected and no survivor or equivalent mutant remained, so no row was replaced.
 #   Dropped by decision (D-04): brightness divisor 15 to 16 (every full-brightness render changes: a huge kill set) and brightness 0
 #     (equivalent: red = green = blue = 0 and colour 0 either way).
 sys-m7-s13-sign	c/core/sys.c	if ((raw & 0x1000u) != 0u) v -= 0x2000;	if ((raw & 0x1000u) != 0u) v -= 0;	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
