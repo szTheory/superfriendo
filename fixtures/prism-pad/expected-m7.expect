@@ -1,0 +1,30 @@
+# Derived by tools/prism-model.c from consts.inc + inputs.spec rules; never from an emulator run.
+# NMIs counted: 50 (vblanks 1..50). Recording end=18095369; events before end: 14.
+assert report-version guest.report.version == 1
+assert nmi-count guest.report.nmi_count == 50
+assert input-events progress.events_applied == 14
+assert requested-progress progress.ticks >= 18095369
+# Semantic guest assertions (guest.wram.ADDR.WIDTH, WRAM offset in hex, 2-byte little-endian words):
+assert wram-magic guest.wram.1f40.2 == 20560
+assert wram-frame guest.wram.1f42.2 == 50
+assert wram-stage guest.wram.1f44.2 == 4
+assert wram-wipe guest.wram.1f46.2 == 12
+assert wram-preset guest.wram.1f48.2 == 3
+assert wram-pad guest.wram.1f4a.2 == 0
+assert wram-prev guest.wram.1f4c.2 == 0
+assert wram-sh-tm guest.wram.1f4e.2 == 1
+assert wram-sh-ts guest.wram.1f50.2 == 0
+assert wram-sh-tmw guest.wram.1f52.2 == 0
+assert wram-sh-cgwsel guest.wram.1f54.2 == 0
+assert wram-sh-cgadsub guest.wram.1f56.2 == 0
+assert wram-sh-bgmode guest.wram.1f58.2 == 7
+assert wram-sh-m7sel guest.wram.1f5a.2 == 128
+assert wram-sh-m7a guest.wram.1f5c.2 == 256
+assert wram-sh-m7b guest.wram.1f5e.2 == 0
+assert wram-sh-m7c guest.wram.1f60.2 == 0
+assert wram-sh-m7d guest.wram.1f62.2 == 256
+assert wram-sh-m7x guest.wram.1f64.2 == 0
+assert wram-sh-m7y guest.wram.1f66.2 == 0
+assert wram-sh-hofs guest.wram.1f68.2 == 8128
+assert wram-sh-vofs guest.wram.1f6a.2 == 0
+assert wram-sh-hdma guest.wram.1f6c.2 == 0
