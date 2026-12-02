@@ -56,4 +56,29 @@ Stopped findings: none. `git diff --stat cfb58c4 -- c/core c/apu c/facade consum
 
 The tree changed after the frozen candidate (claims, checks, docs), so the re-run is required.
 
-LANE_PLACEHOLDER
+Follow-up candidate Z = `771c2c3` (clean tree, budget row `10-05` committed in fc15c79). Local, standalone rows, never the whole scheduled lane; no hosted, WASM, throughput, fetch or sibling run.
+
+| row | candidate | result | real s | load (1-min) at start |
+|-----|-----------|--------|--------|-----------------------|
+| required lane `scripts/lane-budget.sh --plan 10-05` | 771c2c3 | `CHECK RESULT: PASS (49/49 required, 49 controls)` run 20261202T200220Z-55138; `BUDGET plan=10-05 real=102.82 load1=5.21 ncpu=18 mode=idle ceiling=150 verdict=ok` | 102.82 | 5.21 (idle mode, 150 s ceiling) |
+| claims-report `--check`, claim-lint, inventory-lint, bash32-compat, check-names | 771c2c3 | each exit 0 (13 claim sections match) | 1, 0, 0, 1, 1 | 5.64 |
+| check-rights `--history` | 771c2c3 | `RIGHTS clean files=648 blobs=1536` | 20 | 5.64 |
+| core-mutants standalone | 771c2c3 | `77 mutant(s) each detected by exactly its declared cases` (only a `mutants.tsv` comment changed; run anyway) | 55 | 7.02 |
+| prism-replay, then `--control` (script changed) | 771c2c3 | run exit 0; control exit 1 with `prism.replay-control-detected` (seven mutations, own reasons) | 15, 15 | 8.21, 7.53 |
+| fuzz-parsers standalone and `--control` (changed in 6f226a8; fuzz files unchanged since) | 6f226a8 | run: `FUZZ-OK` x3, wall 18 s; control: `control reach gate fired: ... fuzz.reach-gap target header`, last line `FAIL-REASON: fuzz.planted-oob`; control of the new control (reach gate forced to `exit 0` in a throw-away copy): `FAIL-REASON: fuzz.control-passed` | 18, 23 | n/a (about 5 to 6) |
+
+Three slowest required rows: core-mutants 61 s, check-rights 24 s, core-tests 20 s (then checker-selftest 12 s, poison-differential 11 s).
+
+Two earlier lane attempts on the way, both failed and are recorded because they are real evidence of the process, not hidden:
+1. Run on fc15c79 failed at `s0-replay` and `audio-observer` with `relocate.build` (package manifest: "compiled build id does not match the current source tree"): I created the untracked response file while the lane ran, changing the tree under it. Tree discipline problem of mine, no code defect; the run was repeated on a clean tree.
+2. Run on 36bba0c failed at `claim-check` (`claim.malformed statement is over 200 bytes`): a real defect of my first claims commit (see I5), found by the lane. Fixed in 771c2c3.
+Both attempts also ran within 115 s and 103 s, below the 150 s ceiling.
+
+Final evidence for HRD-02 to HRD-05: the 10-04 candidate (7c9ba92, doc commit cfb58c4 for the verifier) stands for what the verifier saw; the follow-up candidate 771c2c3 is the final tree. Its required lane (49/49, 102.82 s idle) and the standalone rows above supersede the 10-04 lane for every row whose files changed (claims, prism-replay, fuzz-parsers, mutants.tsv comment). `git diff --stat cfb58c4 HEAD -- c/core c/apu c/facade consumer include` is empty: no source under `c/` or `consumer/` changed; no real defect in those was found.
+
+## Close of the record (HRD-05)
+
+- Verifier output: `.planning/phases/10-evidence-hardening/10-INDEPENDENT-VERIFICATION.md` (exists, unedited, 1759300). Response: this file, one row per finding id (W1 to W4, I1 to I8, plus the sub-items). Decision-index row: `.planning/PROJECT.md` Key Decisions and `claims/RUNGS.md` line 30.
+- Open items for the orchestrator: none stopped. Optional follow-up rows if the owner wants them: a mode 7 case at a fractional residue other than 0 and 0.5 plus a `+128` mutant (W1), a `py == 1024` probe (W2), a non-zero CY case (W3), BG3/TM bit 1/TSW mode 7 cases (W4); each uses the DEV2-M6 headroom (77 of 80, up to three rows).
+- Verifier limits stated by itself and kept: single-commit clone (history scan not independent), Phase 8 items 1, 2 and 4 read not reproduced, same model family (independence is context freshness only).
+
