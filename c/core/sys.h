@@ -454,8 +454,10 @@ uint32_t xkq_core_sys_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t 
  * pin below fails first.
  *
  * Restore is staged: every field is validated before any is assigned, so a refusal leaves the state byte-identical.
- * Plan 11-01 validates the structural fields, the CPU block, the zero words and pad0; the complete per-field range
- * table is plan 11-02, and no runner or consumer may call restore before 11-02 lands. */
+ * Plan 11-02 completes the validation: every serialized field whose consumer indexes memory, loops, divides or gates a decision is
+ * range checked (table: docs/checks.md "Per-field range table"), the scheduler conditions of snes_events_preflight are replayed at
+ * the payload clock with the boundary invariants, the facade-only scalars are validated against the payload, and a snapshot of
+ * a machine with fault != 0 is refused on both sides (snapshot.fault). A snapshot is taken and restored at an advance boundary only. */
 #define XKQ_SNAPSHOT_VERSION 1u
 #define XKQ_SNAPSHOT_HEADER_BYTES 64u
 #define XKQ_SNAPSHOT_TRAILER_BYTES 4u
