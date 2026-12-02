@@ -23,6 +23,8 @@ contract_s0_report-size-query
 contract_s0_report-undersized
 contract_s0_unloaded-lifecycle
 contract_s0_video-copy-boundaries
+contract_s0_wram-before-load
+contract_s0_wram-bounds
 contract_set_input_past_invalid
 contract_set_input_port_unsupported
 contract_set_input_queue_full_bad_state

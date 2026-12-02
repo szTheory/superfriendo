@@ -331,6 +331,15 @@ xkq_status xkq_read_report(const xkq_machine *m, uint8_t *buf, uint32_t capacity
   return XKQ_OK;
 }
 
+xkq_status xkq_read_wram(const xkq_machine *m, uint32_t offset, uint8_t *buf, uint32_t length) {
+  if (m == NULL || buf == NULL || length == 0u) return XKQ_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) return XKQ_UNSUPPORTED;
+  if (m->content == NULL) return XKQ_BAD_STATE;
+  if (offset > XKQ_S0_WRAM_BYTES || length > XKQ_S0_WRAM_BYTES - offset) return XKQ_INVALID_ARGUMENT;
+  memcpy(buf, &m->core.s0.state.wram[offset], length);
+  return XKQ_OK;
+}
+
 const char *xkq_status_name(xkq_status s) {
   switch (s) {
     case XKQ_OK: return "OK";

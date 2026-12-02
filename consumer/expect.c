@@ -23,7 +23,8 @@ enum {
   K_ASAMPLES,
   K_ANONZERO,
   K_AFSC,
-  K_GUEST_REPORT
+  K_GUEST_REPORT,
+  K_GUEST_WRAM
 };
 
 static const char *const PROGRESS_NAMES[8] = {"ticks",     "frames",    "events_applied",      "latch_xor",
@@ -102,6 +103,26 @@ static int parse_field(const char *s, size_t n, expect_assert *a) {
     }
     return -1;
   }
+  if (n > 11u && memcmp(s, "guest.wram.", 11u) == 0) {
+    size_t dot = 11u;
+    uint32_t addr = 0u;
+    uint32_t width = 0u;
+    size_t i;
+    while (dot < n && s[dot] != '.') dot++;
+    if (dot == 11u || dot - 11u > 5u || dot + 2u != n) return -1;
+    for (i = 11u; i < dot; i++) {
+      int d = hex_val(s[i]);
+      if (d < 0) return -1;
+      addr = (addr << 4) | (uint32_t)d;
+    }
+    if (s[dot + 1u] < '1' || s[dot + 1u] > '4') return -1;
+    width = (uint32_t)(s[dot + 1u] - '0');
+    if (addr >= EXPECT_WRAM_BYTES || addr + width > EXPECT_WRAM_BYTES) return -1;
+    a->kind = K_GUEST_WRAM;
+    a->x = addr;
+    a->y = width;
+    return 0;
+  }
   if (n > 13u && memcmp(s, "guest.report.", 13u) == 0) {
     for (k = 0u; k < 9u; k++) {
       if (strlen(GUEST_REPORT_NAMES[k]) == n - 13u && memcmp(s + 13, GUEST_REPORT_NAMES[k], n - 13u) == 0) {
@@ -123,12 +144,14 @@ static int parse_field(const char *s, size_t n, expect_assert *a) {
     size_t dot = 7u;
     while (dot < n && s[dot] != '.') dot++;
     if (dot == 7u || dot >= n) return -1;
-    if (parse_small(s + 7, dot - 7u, EXPECT_MAX_FRAMES, &a->index) != 0) return -1;
+    if (parse_small(s + 7, dot - 7u, is_video ? EXPECT_MAX_PX_FRAME : EXPECT_MAX_FRAMES, &a->index) != 0) {
+      return -1;
+    }
     s += dot + 1u;
     n -= dot + 1u;
     if (is_video) {
-      if (n == 1u && s[0] == 'w') { a->kind = K_VW; return 0; }
-      if (n == 1u && s[0] == 'h') { a->kind = K_VH; return 0; }
+      if (n == 1u && s[0] == 'w' && a->index < EXPECT_MAX_FRAMES) { a->kind = K_VW; return 0; }
+      if (n == 1u && s[0] == 'h' && a->index < EXPECT_MAX_FRAMES) { a->kind = K_VH; return 0; }
       if (n > 6u && memcmp(s, "px(", 3u) == 0 && s[n - 1u] == ')') {
         size_t comma = 3u;
         while (comma < n && s[comma] != ',') comma++;
@@ -226,11 +249,12 @@ const char *expect_parse(expect *e, const char *text, size_t len) {
 
 void expect_video_frame(expect *e, uint64_t index, const xkq_video_desc *d, const uint8_t *px, uint32_t len) {
   uint32_t j;
-  e->video_frames += 1u; /* the total counts every frame; only the per-frame capture is bounded */
-  if (index >= EXPECT_MAX_FRAMES) return;
-  e->frame[index].have = 1;
-  e->frame[index].w = d->width;
-  e->frame[index].h = d->height;
+  e->video_frames += 1u; /* the total counts every frame; only the per-frame w/h capture is bounded */
+  if (index < EXPECT_MAX_FRAMES) {
+    e->frame[index].have = 1;
+    e->frame[index].w = d->width;
+    e->frame[index].h = d->height;
+  }
   for (j = 0u; j < e->count; j++) {
     expect_assert *a = &e->asserts[j];
     uint64_t off;
@@ -320,6 +344,35 @@ void expect_guest_report(expect *e, const uint8_t *report, uint32_t len) {
   e->have_guest_report = 1;
 }
 
+int expect_has_guest_semantic(const expect *e) {
+  uint32_t i;
+  if (expect_has_guest_verdict(e)) return 1;
+  for (i = 0u; i < e->count; i++) {
+    if (e->asserts[i].kind == K_GUEST_WRAM) return 1;
+  }
+  return 0;
+}
+
+int expect_collect_wram(expect *e, expect_wram_reader read, void *ctx) {
+  uint32_t i;
+  int bad = 0;
+  for (i = 0u; i < e->count; i++) {
+    expect_assert *a = &e->asserts[i];
+    uint8_t b[4];
+    uint32_t k;
+    uint64_t v = 0u;
+    if (a->kind != K_GUEST_WRAM) continue;
+    if (read(ctx, a->x, b, a->y) != 0) {
+      bad = 1;
+      continue;
+    }
+    for (k = 0u; k < a->y; k++) v |= (uint64_t)b[k] << (8u * k);
+    a->px_val = v;
+    a->px_have = 1;
+  }
+  return bad;
+}
+
 int expect_has_guest_verdict(const expect *e) {
   uint32_t i;
   for (i = 0u; i < e->count; i++) {
@@ -355,6 +408,7 @@ static int observed(const expect *e, const expect_assert *a, uint64_t *v) {
     case K_AUDIO_DISTINCT: *v = e->distinct_count; return 1;
     case K_VW: if (!e->frame[a->index].have) return 0; *v = e->frame[a->index].w; return 1;
     case K_VH: if (!e->frame[a->index].have) return 0; *v = e->frame[a->index].h; return 1;
+    case K_GUEST_WRAM:
     case K_VPX: if (!a->px_have) return 0; *v = a->px_val; return 1;
     case K_ASAMPLES: if (!e->chunk[a->index].have) return 0; *v = e->chunk[a->index].samples; return 1;
     case K_ANONZERO: if (!e->chunk[a->index].have) return 0; *v = e->chunk[a->index].nonzero; return 1;

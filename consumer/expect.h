@@ -45,6 +45,8 @@
 
 #define EXPECT_MAX_ASSERTS 64u
 #define EXPECT_MAX_FRAMES 64u
+#define EXPECT_MAX_PX_FRAME 1024u
+#define EXPECT_WRAM_BYTES 131072u
 #define EXPECT_MAX_LINE 256u
 #define EXPECT_MAX_FILE 16384u
 #define EXPECT_ID_MAX 32u
@@ -98,6 +100,12 @@ const char *expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *
                                uint32_t len);
 void expect_guest_report(expect *e, const uint8_t *report, uint32_t len);
 int expect_has_guest_verdict(const expect *e);
+/* A guest.report.verdict or any guest.wram assertion: the semantic guest assertion an S0 run needs. */
+int expect_has_guest_semantic(const expect *e);
+/* Fill every guest.wram assertion through `read` (offset, destination, length; returns 0 on
+ * success). Returns 0 on success or nonzero when a read failed (the assertion then stays unobserved). */
+typedef int (*expect_wram_reader)(void *ctx, uint32_t offset, uint8_t *dst, uint32_t length);
+int expect_collect_wram(expect *e, expect_wram_reader read, void *ctx);
 void expect_final_progress(expect *e, const xkq_progress *p);
 
 /* Print `ASSERT-OK ID` or `ASSERT-FAIL ID` (then one `assert-detail` line) per assertion, in file

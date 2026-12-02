@@ -10,7 +10,8 @@
  * With --expect PATH the hand-derived assertions in that file (consumer/expect.h) judge the run
  * FIRST: `ASSERT-OK ID` / `ASSERT-FAIL ID` lines, then, if any failed, `FAIL-REASON: l0.assertions`
  * or `s0.assertions` and exit 1 before any digest is printed. A malformed expectation file is
- * `REFUSED: expect.syntax` (exit 2, no run). S0 requires a guest.report.verdict expectation.
+ * `REFUSED: expect.syntax` (exit 2, no run). S0 requires a guest.report.verdict or
+ * guest.wram.ADDR.WIDTH expectation (a semantic guest assertion).
  * After the counts and assertions the run prints three SEPARATE digests, computed here and never in the core
  * (D-19): progress, video, audio. Each is SHA-256 over the registry domain string including its
  * trailing NUL, then every item in order: the descriptor serialized field by field little-endian,
@@ -1168,6 +1169,14 @@ failed:
   return 0;
 }
 
+typedef struct wram_ctx {
+  xkq_machine *m;
+} wram_ctx;
+
+static int wram_read_cb(void *ctx, uint32_t offset, uint8_t *dst, uint32_t length) {
+  return xkq_read_wram(((wram_ctx *)ctx)->m, offset, dst, length) == XKQ_OK ? 0 : 1;
+}
+
 static int facade_fail(const char *what, xkq_status st) {
   printf("FAIL-REASON: facade.%s %s\n", xkq_status_name(st), what);
   return 1;
@@ -2029,6 +2038,15 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       return 1;
     }
     expect_guest_report(ex, guest_report, guest_report_needed);
+    {
+      wram_ctx wc;
+      wc.m = m;
+      if (expect_collect_wram(ex, wram_read_cb, &wc) != 0) {
+        (void)xkq_destroy(&m);
+        printf("FAIL-REASON: s0.wram-read a guest.wram assertion could not be read\n");
+        return 1;
+      }
+    }
   }
 
   st = xkq_destroy(&m);
@@ -2339,7 +2357,7 @@ int main(int argc, char **argv) {
     err = expect_parse(&g_exp, (const char *)exp_bytes, exp_len);
     free(exp_bytes);
     if (err != NULL) return refuse(err, want_refusal);
-    if (s0 != 0 && !expect_has_guest_verdict(&g_exp)) return refuse("expect.guest-verdict", want_refusal);
+    if (s0 != 0 && !expect_has_guest_semantic(&g_exp)) return refuse("expect.guest-verdict", want_refusal);
   }
 
   content = read_file(content_path, content_cap, &content_len);
