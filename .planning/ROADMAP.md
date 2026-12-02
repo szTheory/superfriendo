@@ -410,8 +410,8 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | 5. libfuturo Adapter Proof and Milestone Close | 3/3 | Complete (LFU-04 gated, G6/G7) | 2026-12-02 |
 | 6. First Playable Scenario | 6/6 | Complete (local lanes, model-level) | 2026-12-02 |
 | 7. Audio Subsystem | 7/7 | Complete (local lanes, model-level, amended contract) | 2026-12-02 |
-| 8. Hardening Slice | 0/0 | Planned | - |
-| 9. PPU Coverage Expansion | 0/0 | Planned | - |
+| 8. Hardening Slice | 3/4 items | Partial: WASM scenario replay stopped at the owner gate (08-VERIFICATION.md) | 2026-12-02 |
+| 9. PPU Coverage Expansion | 0/0 | Discussed only; not planned or implemented (09-CONTEXT.md) | - |
 
 ---
 *Roadmap created: 2026-11-09. Phase order, milestone boundary, Phase 6/7 order and the C3 frame-boundary choice are hypotheses subject to owner review.*
