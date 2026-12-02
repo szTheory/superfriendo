@@ -1023,3 +1023,18 @@ but three alternating A/B pairs measured 69.7 s mean for both scripts (load 10 t
 core object 0.12 s, test build 0.35 s, 201 per-case process launches 2.75 s. The cost is the per-case launches under the owner-set weight 4;
 a batch case runner or a higher job cap would be the next levers and each needs a design or cap decision. Wall time is load dependent, so the lane-budget row
 stays the time control.
+
+## Phase 10 required rows
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| claims-report | required | L0 | 30 | `claims.report-drift` | a claim, its rung or a not_tested line changes without the generated report changing |
+
+`claims-report` (plan 10-03, HRD-03) is `checks/claims-report.sh` over the claim files (`claims/*.claim` and `claims/owner-local/*.claim`) and
+`checks/inventory.tsv`. Regenerate with `/bin/bash checks/claims-report.sh --write`; the output has no dates, hashes or run results, so two runs are
+byte-identical. `--check` is a drift diff against a fresh generation (`claims.report-drift`) followed by an independent coverage pass, by a different
+code path (grep and awk over the committed report, not the generator), that every claim file has its section with status, profile, rung, statement and each
+not_tested line verbatim and that every section has a claim file (`claims.report-uncovered`); the coverage pass is what catches a generator that drops a line
+on both sides of the diff. The control plants a deleted not_tested line, a flipped rung, a removed section and an orphan section in temp copies, requires each token, and
+accepts an untouched copy. The dag row has weight 1 and no edge: `claim-check` is a wildcard row, so an edge on it would be `E_CYCLE`; the row sits before
+`identity-validate`, which must run last. The report lists claims and does not validate their statements. The required lane now has 49 rows.

@@ -36,3 +36,4 @@ plan	idle_s	loaded_s
 # Phase 10 (evidence hardening): required lane budget 150 s idle / 240 s loaded (10-CONTEXT D-07); 10-01 adds 12 mutant rows and two cases.
 10-01	150	240
 10-02	150	240
+10-03	150	240

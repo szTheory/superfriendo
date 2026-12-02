@@ -164,6 +164,7 @@ choice GSD may make with a recorded recommendation.
 | Bus, seeded power-on and scheduler foundation | All per-access observations, semantic assertions, mutants and seeded sweeps use one canonical C17 core | ✓ Phase 2 model contracts verified |
 | Original check-runner budget retained | Idle required lane passed in 127.01s / 150s; loaded ceiling remains 240s. Late fallback approval was unused | ✓ No idle-performance deferral needed |
 | Facade debug-reference guard | Real defined debug-symbol controls and independent source/security verification enforce the boundary | ✓ Implemented and verified in Phase 3; historical old-miss log unavailable |
+| L4 means replay reproducibility only | A recording reproduces its recorded outputs on this build; hand-derived expectations inside the repo show model self-consistency only, never an independent oracle, compatibility or hardware meaning (`claims/RUNGS.md` line 30, the Note on L4; `docs/claims-report.md` lists every claim with rung, profile and not_tested lines) | Accepted 2026-12-02 (autonomous default; wording only; owner approval of HRD-05 in docs/decisions/approval-rule-and-phase10-12-2026-12-02.md) |
 
 
 ## Evolution
