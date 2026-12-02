@@ -850,6 +850,18 @@ measurement passed at 127.01 seconds with all 36 required rows and 36 controls, 
 load1 8.37 on 18 CPUs. Its slowest rows are recorded above. The loaded proof remains 188.93 seconds under 240 seconds.
 The original idle and loaded criteria now pass; no stressors, control changes, or ceiling changes were used.
 
+### Phases 6-7 local lane windows (2026-12-02, under `docs/decisions/standing-local-lane-approval-2026-12-02.md`)
+
+Reported against the 150 s idle and 240 s loaded targets; not enforced, and not added to `checks/lane-budget.tsv`. Logs are local (ignored).
+
+| lane | candidate | result | real s | load (1-min) | slowest |
+|------|-----------|--------|--------|--------------|---------|
+| required (run 1-3, 4th earlier run unlogged) | pre-9f21186 | FAIL (names.registry; claim.malformed; identity.not-last) | 68.56, 84.42, 75.13 | not recorded | check-rights 28-39 s |
+| required (run 4) | 9f21186 | PASS 48/48, 48 controls | 79.28 | not recorded (idle/loaded unknown; below both targets) | check-rights 32, core-tests 20, core-mutants 19, poison-differential 18, checker-selftest 17 |
+| owner-local | 9f21186 | PASS 2/2 | 44.90 | not recorded | scenario-replay 45, scenario-build 8 |
+| scheduled (first) | 9f21186 | FAIL 10/11, ssts-spc700-upstream-pin E_ENV (vectors not fetched) | 395.27 | not recorded | seed-sweep-wide 381, cpu-vectors-full 79 |
+| scheduled (rerun after fetching the pinned vectors) | 9f21186 | reported PASS by the main session; log not retained | - | - | - |
+
 Plan 02-08's standalone `core-mutants` check repeated the 14-mutant sweep later run by the required lane (21.74s standalone,
 24s in-lane). Plan 02-09 repeated the same 14-mutant sweep: 26.82s standalone and 28s in-lane. Both runs are required by the
 plan and lane contracts; this is measured duplicate work to revisit during planning. The slowest purity and mutant checks each

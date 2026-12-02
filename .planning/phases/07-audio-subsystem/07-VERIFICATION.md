@@ -1,8 +1,8 @@
 # Phase 7 verification (goal-backward), 2026-12-02
 
-Scope: requirements APU-01..APU-04 against ROADMAP Phase 7 success criteria 1-4. Local standalone evidence only. NO lane window
-(required, scheduled, owner-local, throughput) was run; every "pass" below is a single standalone check run, not lane evidence, and
-`checks/lane-budget.tsv` is not re-measured for the new rows. No hardware, accuracy or compatibility claim is made anywhere.
+Scope: requirements APU-01..APU-04 against ROADMAP Phase 7 success criteria 1-4. The sections below were written from local standalone
+runs before any lane window; the "Lane evidence" and "Independent verification" sections at the end (added 2026-12-02) supersede the
+"no lane window" statements here. No hardware, accuracy or compatibility claim is made anywhere.
 
 ## Goal
 "The SPC700 and S-DSP produce native 32 kHz stereo output verified at sample level. The APU port shortcut is removed, and every
@@ -59,3 +59,42 @@ Status: MET locally.
 3. The profile revision above; `docs/decisions/phase3-timing.md` and the libfuturo-proof records are historical and still describe the silent model.
 4. Mechanical extras not done: `claim-check` with a real results file, and hosted CI.
 5. DSP hardware quirks, the gaussian table, 32-slot timing and per-cycle SMP bus behaviour are not implemented; a later phase with real hardware evidence would be needed to claim any of them.
+
+## Lane evidence (added 2026-12-02; local, retained only in ignored `build/evidence/phase7-lane/`)
+Authority: `docs/decisions/standing-local-lane-approval-2026-12-02.md`. Nothing hosted, pushed or tagged.
+
+| Run | Candidate | Result |
+|-----|-----------|--------|
+| required lane, run 1 (`lane.log`) | pre-9f21186 | FAIL: `names.registry` (the SPC700 component profile kind was registered twice); claim-check and identity-validate blocked behind it |
+| required lane, run 2 (`lane2.log`) | pre-9f21186 | FAIL 46/48: `claim.malformed` (two integrated APU/PPU claim statements over the 200-byte limit) |
+| required lane, run 3 (`lane3.log`) | pre-9f21186 | FAIL: `identity.not-last` (identity-validate was not the last row) |
+| (a fourth earlier failing run, fixed by 9001d31/e1ade49; log not retained) | | FAIL on the over-long claim statements |
+| required lane, run 4 (`lane4.log`) | 9f21186, clean | **PASS 48/48 required rows, 48 controls**, real 79.28 s (user 152.75, sys 142.78); slowest check-rights 32 s, core-tests 20 s, core-mutants 19 s, poison-differential 18 s, checker-selftest 17 s |
+| owner-local lane (`lane-owner-local.log`) | 9f21186, clean (after `scripts/cc65-toolchain.sh --install`) | PASS 2/2: scenario-build 8 s, scenario-replay 45 s; 44.9 s |
+| scheduled lane (`lane-scheduled.log`) | 9f21186 | first run FAIL 10/11: `ssts-spc700-upstream-pin` E_ENV (pinned vectors not fetched). Reported by the main session as passing every row after the pinned vectors were fetched (256 files, 256000 tests); that passing run's log is NOT retained. The independent verifier reproduced the pin check pass separately. |
+
+The four failing runs found real defects (a duplicate registry kind, two over-long claim statements, a required-row order), all fixed in
+commits 83860a1, 9001d31, e1ade49, 9f21186. They are listed here deliberately; the PASS is the fourth required run, not the first.
+Timing against the budget (reported, not enforced): 79.28 s against the 150 s idle and 240 s loaded targets. The load average at that
+run was not recorded, so idle versus loaded is unknown; it is below both. One measurement; `checks/lane-budget.tsv` has no Phase 7 rows.
+
+## Independent verification (2026-12-02)
+`07-INDEPENDENT-VERIFICATION.md` (fresh clone, mutation probes, full-set run). Verdict gaps_found: SC1 MET, SC3 MET, SC4 MET (keyword
+tripwire plus count equality), SC2 PARTIAL (port shortcut gone; "DSP quirks at sample level" not met as written).
+Resolution status:
+- B1 (owner decision, OPEN): ROADMAP SC2 / APU-01 text says DSP quirks at sample level; the model uses an original B-spline and has no
+  32-slot timing or key-on/counter-phase quirks. APU-01 is therefore NOT marked complete; it needs an owner amendment or override
+  (recommended: amend to "modelled formulas", carry the gaussian table, 32-slot timing and quirks as a later requirement).
+- W1 (OPEN, recorded): no APU/DSP/SPC700 mutants in `checks/mutants.tsv`; 8 of 17 hand probes survived (dsp.c:134, :196, :285, sys.c:436,
+  spc700.c:496/:507/:508/:512). The 14 mutants in core-mutants say nothing about APU code. Next step: register mutants with killing cases.
+- W2 (OPEN, recorded): the 2,048-test sample misses DIV V flag, DAA half-carry and DAS threshold boundary mutants that the full set kills.
+- W3 (FIXED): `claims/apu-spc700-001.claim` no longer implies the full 256,000 set runs against the core in a lane; it states that no lane
+  does. The verifier ran the core on the full set once manually (256,000/256,000), not lane evidence.
+- W4 (OPEN, owner): stale S0 profile APU labels; memo `docs/decisions/s0-profile-apu-labels-revision-recommendation.md`; profile unchanged.
+- W5 (FIXED): planning docs updated to the lane result.
+- W6 (RECORDED): DSP oracles are derived from the model's own text, so the evidence is self-consistency, not hardware agreement.
+- Count drift: required `core-tests` runs 160 cases (earlier text said 159).
+
+## Verdict (2026-12-02)
+APU-02, APU-03, APU-04: complete (local, model-level, lane-verified on 9f21186). APU-01: complete only for the modelled formulas; the
+requirement text is not met as written, pending B1. Phase 7: executed and lane-verified; NOT marked complete until the owner decides B1.

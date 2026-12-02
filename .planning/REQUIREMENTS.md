@@ -96,7 +96,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 
 ### Audio Subsystem (SPC700 / DSP)
 
-- [x] **APU-01**: The SPC700 and S-DSP produce 32 kHz stereo output covering voices, BRR, envelopes, echo/FIR, noise and pitch modulation as required by the chosen programs, with DSP quirk programs asserted at sample level
+- [ ] **APU-01**: The SPC700 and S-DSP produce 32 kHz stereo output covering voices, BRR, envelopes, echo/FIR, noise and pitch modulation as required by the chosen programs, with DSP quirk programs asserted at sample level
 - [x] **APU-02**: The SPC700 boot ROM is provided per the owner's stance (clean-room routine with an explicit "IPL fidelity" line, owner-supplied image loaded at runtime and never committed, or upload-only HLE labelled as a non-claim) `[GATE: ipl-stance]`
 - [x] **APU-03**: The SPC700 passes pinned independent instruction vectors, with their independence and limits stated in any claim `[GATE: fixture-rights]`
 - [x] **APU-04**: Resampling and drift correction stay outside the core; the core emits raw native-rate samples
@@ -194,14 +194,14 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | FIX-02 | Phase 1 | Complete |
 | FIX-03 | Phase 2 | Complete — current pinned fixture approved at G3 |
 | FIX-04 | Phase 1 | Complete |
-| FIX-05 | Phase 6 | Complete (checks/claim-check.sh sweep, standalone run 2026-12-02; lane not run) |
-| PPU-01 | Phase 6 | Complete locally (16 ppu.* core cases with negative controls, 06-02..06-04; required lane window not run) |
-| PPU-02 | Phase 6 | Complete locally (original-asset scenario Frog Hop; checks/scenario-replay.sh standalone pass 2026-12-02, owner-local row; owner-local and required lane windows not run; claim not citable until then) |
+| FIX-05 | Phase 6 | Complete (checks/claim-check.sh sweep; inside the passing required lane 48/48 on 9f21186, local, 2026-12-02) |
+| PPU-01 | Phase 6 | Complete as a model-level result (16 ppu.* core cases with negative controls, six sys.c mutants; required lane PASS 48/48 on 9f21186, local, 79 s; independent verification 06-INDEPENDENT-VERIFICATION.md warnings closed) |
+| PPU-02 | Phase 6 | Complete as an original-asset scenario (Frog Hop; not Castle Platformer, not compatibility): owner-local lane PASS 2/2 on 9f21186 (scenario-build 8 s, scenario-replay 45 s, run 20261202T041930Z-12157); the L4 claim is citable on that single local run with its not-tested list |
 | PPU-03 | Phase 5 | Complete (static source reading; docs/decisions/PPU-03-apu-handshake.md) |
-| APU-01 | Phase 7 | Complete locally for the modelled behaviour (standalone `dsp-tests` 17 cases plus the integrated `apu.ipl-upload-note` hand-derived stream; DSP hardware quirks, 32-slot timing and the hardware gaussian table are NOT modelled and stated in `claims/apu-integrated-001.claim`; lane window not run) |
-| APU-02 | Phase 7 | Complete locally (G9 option a: original clean-room routine; the IPL-fidelity line is enforced on 5 audio claims by `audio-claim-ipl`; no Nintendo IPL byte used; lane window not run) |
-| APU-03 | Phase 7 | Complete locally (2,048 pinned SingleStepTests spc700 vectors pass, ratchet 256 opcodes, no waivers; scheduled `ssts-spc700-upstream-pin` run once locally; lane window not run) |
-| APU-04 | Phase 7 | Complete locally (`apu04-native-rate` tripwire with planted control; the core now emits the DSP's raw 32 kHz S16 stereo through the facade and no host rate exists in c/ or include/; lane window not run) |
+| APU-01 | Phase 7 | PARTIAL (open owner decision B1): modelled formulas complete and lane-verified (dsp-tests 17 cases, apu.ipl-upload-note sample stream; required lane 48/48 on 9f21186), but the text "DSP quirk programs asserted at sample level" is NOT met: original B-spline instead of the gaussian table, no 32-slot timing, no key-on/counter-phase quirks (`claims/apu-integrated-001.claim`). Needs an owner amendment or override; see 07-INDEPENDENT-VERIFICATION.md |
+| APU-02 | Phase 7 | Complete (G9 option a: original clean-room routine; IPL-fidelity line enforced on 5 audio claims by `audio-claim-ipl`; no Nintendo IPL byte used; required lane 48/48 on 9f21186) |
+| APU-03 | Phase 7 | Complete (2,048 pinned SingleStepTests spc700 vectors pass, 256-opcode ratchet, no waivers; the sample is weaker than the full set on DIV/DAA/DAS boundaries (W2); the full 256,000 set is checked only by hash in the scheduled pin row, and was run against the core once manually by the verifier; required lane 48/48) |
+| APU-04 | Phase 7 | Complete as a tripwire plus count equality (`apu04-native-rate` with planted control; the core emits raw 32 kHz S16 stereo; the check cannot see a keyword-free resampler; required lane 48/48) |
 | PRF-10 | Phase 4 | Complete (installed throughput lane: three samples on 2026-11-12 and three on 2026-12-01 at 5278d4bd54dc, same workload, profile and output mode, outside the PR gate; required lane PASS 42/42 in 98.17 s loaded against the unchanged 240 s ceiling; idle 150 s not measured; evidence in 04-RUNTIME.md section "Consumed required-lane and throughput windows at 5278d4bd54dc" (2026-12-01); harness wall time and emulated throughput remain separate measurements) |
 | REL-01 | Phase 5 | Complete: owner approved one local lane window (2026-12-02, "yes"); `scripts/check.sh --lane required --require-clean` on clean tree d1c80b8 PASS 42/42 required, 42 controls in 74 s (evidence build/evidence/phase5-lane/lane.log, not a qualified runtime window); no open PRs; roadmap, lessons and state updated; no release targeted (docs/milestone-1-close.md) |
 | REL-02 | Phase 5 | Complete (docs/milestone-1-close.md; no tag or version) |

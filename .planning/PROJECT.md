@@ -51,6 +51,8 @@ Validated by Phases 4-5 (`04-VERIFICATION.md` passed; `05-VERIFICATION.md` gaps 
 - ✓ Headless runner, installed relocatable package proven through a moved consumer under sanitizers, native-vs-WASI determinism control, hosted CI critical path and performance lane (RUN-01/03/04/05, PKG-01..03, COR-08, FND-05/06, PRF-10) — Phase 4
 - ✓ Scratch non-qualifying libfuturo adapter proof with classified gap list (LFU-01 accepted as scoped by the owner, LFU-02, LFU-03); APU-handshake question answered by source reading (PPU-03); milestone close record and release gates named (REL-01..03) — Phase 5
 - Planning milestone 1 (Phases 1-5) closed 2026-12-02 WITHOUT a release: no tag, version or GitHub release. LFU-04 and gates G6-G11 remain open owner decisions.
+- ✓ Phase 6 (2026-12-02): original-asset scenario Frog Hop replays with semantic WRAM and pixel assertions on the modelled PPU/HDMA/IRQ core (PPU-01, PPU-02, FIX-05); required lane 48/48 and owner-local lane 2/2 local; the L4 claim is a scenario claim only (not compatibility, not hardware).
+- Phase 7 (2026-12-02) executed and lane-verified, not fully validated: clean-room IPL (G9 a), pinned spc700 vectors, DSP model at raw 32 kHz (APU-02..04); APU-01 only for modelled formulas (gaussian table, 32-slot timing, DSP quirks not modelled) pending an owner decision. Phases 6-7 closed with gaps, no release (`.planning/m2-MILESTONE-AUDIT.md`).
 
 ### Active
 

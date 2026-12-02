@@ -1,9 +1,9 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 05
-current_phase_name: libfuturo Adapter Proof and Milestone Close
-current_plan: 3
-status: milestone_1_closed_without_release
+current_phase: 07
+current_phase_name: Audio Subsystem
+current_plan: 7
+status: milestone_2_phases_6_7_closed_with_gaps_without_release
 stopped_at: Session resumed, proceeding to resume
 last_updated: "2026-12-01T23:30:00.000Z"
 last_activity: 2026-12-01
@@ -11,10 +11,10 @@ last_activity_desc: "2026-12-02 owner batch recorded (G8 in principle, G9 option
 state_head: 967e45f75ebd5dfcab84a928336358a4d5b14f2c
 progress:
   total_phases: 7
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 58
   completed_plans: 58
-  percent: 71
+  percent: 86
 ---
 
 # Project State
@@ -28,6 +28,8 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 
 ## Current Position
 
+**Update 2026-12-02 (Phases 6-7 close):** Phase 6 COMPLETE (required lane 48/48 in 79 s and owner-local lane 2/2 on 9f21186, local). Phase 7 executed and lane-verified but NOT marked complete: independent verification (`.planning/phases/07-audio-subsystem/07-INDEPENDENT-VERIFICATION.md`) is gaps_found because the ROADMAP text "DSP quirks at sample level" is unmet (owner decision B1); APU-02..04 complete. Lane timing 79.28 s vs 150 s idle / 240 s loaded targets (reported, not enforced; load not recorded). Four earlier failing required runs (registry duplicate kind, two over-long claim statements, identity-validate order) were real defects, fixed. Audit: `.planning/m2-MILESTONE-AUDIT.md`. No tag, version or release. G6, G7, G10, G11 untouched.
+
 Phase: 05 (libfuturo Adapter Proof and Milestone Close) — complete; planning milestone 1 closed 2026-12-02 without a release (audit: .planning/m1-MILESTONE-AUDIT.md)
 Current Plan: 3 of 3
 Status: Phase 5 executed locally (adapter proof, PPU-03, close record; LFU-04 and G6-G11 untouched; Phase 5 lane window not run, pending owner yes). Earlier: Phase 4 complete and verified (04-VERIFICATION.md: 5/5 criteria, 11/11 requirements). Hosted run 46794378889 passed with complete evidence; handoff re-sealed to the 5278d4bd54dc package. Ready to plan Phase 5.
@@ -35,7 +37,7 @@ Last activity: 2026-12-02 - Phase 4 closed; nothing pushed, no window used
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
-Progress: [███████░░░] 71% (planning milestone 1 closed without release; Phases 6-7 gated)
+Progress: [█████████░] 86% (Phase 6 complete; Phase 7 executed and lane-verified, APU-01 awaits an owner decision; no release)
 
 ## Performance Metrics
 
@@ -232,7 +234,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 - Hosted run 46772683523 (candidate 0866d9e253dc, window 2, 2026-12-01) concluded failure: `Install the pinned LLVM 21 bottle` failed after about 24 s with `ENV: pinned LLVM installation exceeds 4 GiB`, after the install had succeeded. Root cause: the size was measured with a symlink-following `du` (5,221,488 KB) against real usage of 1,598,436 KB (about 1.5 GiB) and the unchanged 4 GiB ceiling; the original step measured a nonexistent path and passed fail-open, which masked it. The Wasmtime step, toolchain validation and the lane were skipped, so no hosted lane wall time was measured and the 150/240 targets have no hosted verdict. Window 2 is consumed (`hosted_consumed=yes`), Actions are disabled, the repository has 4 runs (about $0.25 estimated). FND-05 and FND-06 stay Pending. Lesson: install-only probes stopped one step short of the real path; a probe must exercise every step up to and including the lane before an evidence window is spent.
 - Hosted run 46786464626 (candidate fe75ff4a1ff2, window 3, 2026-12-02) concluded failure: the required lane PASSED (42/42 required, 42 controls, 73 s on a 5-CPU hosted runner, one sample against the unchanged 150/240 targets), then `Collect required evidence` failed with `ci.evidence.copy-environment`. Root cause 1: the environment report lies inside the evidence directory, so the collector copied a file onto itself. Root cause 2: the collector read the run identity from inside the run directory, but the real runner writes it at `build/check/run-identity.txt` (the parent), so the artifact has no identity and `--evidence-check` refuses with `ci.evidence.source-tree`. Hosted evidence is incomplete; the lane result is a PASS; closing FND-05/FND-06 on this artifact would be an owner disposition and is NOT recorded. Window 3 is consumed (`hosted_consumed=yes`), Actions are disabled, the repository has 6 runs (about $0.45 estimated). Lesson: prove the evidence path against a layout produced by the real runner before any evidence window.
 
-- Phase 7 (2026-12-02, local standalone checks only, no lane window): 07-01..07-06 standalone APU units and 07-07 integration executed. `xkq_core_sys` now owns the SPC700, S-DSP, 64 KiB ARAM, clean-room IPL and a raw 32 kHz S16 stereo ring; `$2140-$217F` reach the SMP ports; the Phase 3 port shortcut is gone and runner labels read `ipl=clean-room-original`, `audio=dsp-model-native-32khz`, `apu-port-shortcut=none`. APU-01..APU-04 complete locally with stated limits (original B-spline, not the hardware gaussian table; DSP hardware quirks and 32-slot timing not modelled; SMP 1.024 MHz ratio is a model assumption). Required lane window with the new rows (`apu-purity`, `spc700-vectors`, `apu-tests`, `audio-claim-ipl`, `dsp-tests`, `apu04-native-rate`, and the larger `core-tests`) is NOT run; `checks/lane-budget.tsv` is not re-measured. The profile file `profiles/s0-ntsc-lorom.profile` still says `ipl_source=not-executed;later-gate` and `apu_shortcut=labelled-silence;...`; changing it moves `profile_sha256` anchored in G4 and `phase4-audio-scope.md`, so it needs an owner-confirmed revision. See `.planning/phases/07-audio-subsystem/07-VERIFICATION.md`.
+- Phase 7 (2026-12-02, local standalone checks only, no lane window): 07-01..07-06 standalone APU units and 07-07 integration executed. `xkq_core_sys` now owns the SPC700, S-DSP, 64 KiB ARAM, clean-room IPL and a raw 32 kHz S16 stereo ring; `$2140-$217F` reach the SMP ports; the Phase 3 port shortcut is gone and runner labels read `ipl=clean-room-original`, `audio=dsp-model-native-32khz`, `apu-port-shortcut=none`. APU-01..APU-04 complete locally with stated limits (original B-spline, not the hardware gaussian table; DSP hardware quirks and 32-slot timing not modelled; SMP 1.024 MHz ratio is a model assumption). The required lane with the new rows then PASSED 48/48 in 79.28 s on 9f21186 (local; see 07-VERIFICATION.md Lane evidence); `checks/lane-budget.tsv` has no Phase 7 rows. The profile file `profiles/s0-ntsc-lorom.profile` still says `ipl_source=not-executed;later-gate` and `apu_shortcut=labelled-silence;...`; changing it moves `profile_sha256` anchored in G4 and `phase4-audio-scope.md`, so it needs an owner-confirmed revision. See `.planning/phases/07-audio-subsystem/07-VERIFICATION.md`.
 
 ## Session Continuity
 
@@ -240,5 +242,5 @@ Last session: 2026-12-01T19:57:13.895Z
 Stopped at: Session resumed, proceeding to resume
 Resume file: .planning/phases/04-headless-runner-and-installed-artifact-proof/04-10-PLAN.md
 
-Next actor: OWNER. Planning milestone 1 is closed (no tag/version/release). Phases 6 and 7 are executed locally after the 2026-12-02 owner batch; each now needs an owner yes for its lane window (required lane with the new Phase 7 rows, owner-local `scenario-replay`) and the profile revision above. Earlier text: Phase 6 needs owner gate G8 (and a discuss/plan pass) and Phase 7 needs G9 plus G3-class approvals; see m1-MILESTONE-AUDIT.md. Historical (superseded): plan Phase 5 (`/gsd-plan-phase 5`; scratch, non-qualifying libfuturo adapter proof using the 04-HANDOFF contract). Phase 5 gates G6 (sibling-repo authority), G7, G10 and G11 stay unresolved and need the owner before any sibling commit, qualified route or release. All Phase 4 hosted and runtime windows are consumed; none is granted.
+Next actor: OWNER. Planning milestone 1 is closed (no tag/version/release) and Phases 6-7 are closed with gaps (see `.planning/m2-MILESTONE-AUDIT.md`). Owner decisions needed: (1) amend or override ROADMAP SC2/APU-01 "DSP quirks" (B1); (2) confirm the S0 profile APU-label revision (`docs/decisions/s0-profile-apu-labels-revision-recommendation.md`); (3) G6, G7, G10, G11 as before. Earlier text: Phase 6 needs owner gate G8 (and a discuss/plan pass) and Phase 7 needs G9 plus G3-class approvals; see m1-MILESTONE-AUDIT.md. Historical (superseded): plan Phase 5 (`/gsd-plan-phase 5`; scratch, non-qualifying libfuturo adapter proof using the 04-HANDOFF contract). Phase 5 gates G6 (sibling-repo authority), G7, G10 and G11 stay unresolved and need the owner before any sibling commit, qualified route or release. All Phase 4 hosted and runtime windows are consumed; none is granted.
 - Hosted run 46794378889 (window 4, A2 b614af9b71dd, 2026-12-02) concluded success: lane 42/42 in 61 s, `--evidence-check` passed; FND-05 and FND-06 Complete. Window consumed; Actions disabled; 8 runs (an extra push-triggered run started when Actions was enabled), about $0.65 estimated.

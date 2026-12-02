@@ -82,3 +82,20 @@ adds the fixture (see the commit log).
 - Owner-local `scenario-replay` takes about 16 s (control 25 s) plus a consumer rebuild; the 300 s inventory timeout is generous and could be tightened
   after a measured lane run.
 - wasm/native replay equality for the scenario was not attempted (`checks/wasm-replay.sh` is not extended); the digests are native-only repeatability.
+
+## Lane evidence (added 2026-12-02; local, ignored `build/evidence/phase7-lane/`)
+- Required lane, 9f21186, clean: PASS 48/48 rows and 48 controls in 79.28 s (`lane4.log`), after three earlier failing runs fixed in the
+  Phase 7 commits (see 07-VERIFICATION.md). It covers the Phase 6 `core-tests` ppu.* cases (now inside the 160-case inventory), core-mutants
+  with the six `sys-*` mutants, `consumer-ctest` and the `s0-replay` interaction.
+- Owner-local lane, 9f21186, clean, after `scripts/cc65-toolchain.sh --install`: PASS 2/2 (`scenario-build` 8 s, `scenario-replay` 45 s), run
+  20261202T041930Z-12157. `checks/claim-check.sh --claims-dir claims/owner-local --results <that results.tsv>` accepts
+  `scenario-frog-hop-001` (L4) structurally.
+- Claim status: `claims/owner-local/scenario-frog-hop-001.claim` is citable as an original-asset scenario (not Castle Platformer, not
+  compatibility, not hardware) on the strength of that one local, clean-tree run. It is not repeated, not hosted, and every not-tested line
+  stands. The ROADMAP SC1 text already records the Frog Hop substitution; the independent-verification warnings are closed: pinned cc65
+  installed and replay run, the HDMA counter mutant is killed (`sys-hdma-linecount-mask`, commit 9bdc884/7bd16f4), mid-line effects stay
+  not-tested by claim.
+- Remaining Phase 6 notes: wasm/native replay equality for the scenario not attempted; the 300 s scenario-replay timeout is loose (45 s measured).
+
+## Verdict (2026-12-02)
+PPU-01, PPU-02, FIX-05: complete as local, model-level, lane-evidenced results. Phase 6 complete.
