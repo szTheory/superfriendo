@@ -4,16 +4,16 @@ current_phase: 11
 current_phase_name: Save States and Trace Tooling
 current_plan: Not started
 status: planning
-stopped_at: Phase 10 complete, ready to plan Phase 11
-last_updated: "2026-12-02T20:09:53.201Z"
+stopped_at: Completed 11-01-PLAN.md
+last_updated: "2026-12-02T21:26:03.558Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 complete, transitioned to Phase 11
-state_head: 0ecd452defac7531d968fd7b7a4974903e6f819d
+state_head: 9cf4c8570aba0c899b17133ad3941be744b3bb47
 progress:
   total_phases: 12
   completed_phases: 10
-  total_plans: 77
-  completed_plans: 73
+  total_plans: 86
+  completed_plans: 74
   percent: 83
 ---
 
@@ -92,6 +92,7 @@ Progress: [████████░░] 83% (Phases 1-10 complete; Phases 6-1
 | Phase 04 P03 | 40min | 2 tasks | 10 files |
 | Phase 10 P04 | 15min | 3 tasks | 4 files |
 | Phase 10 P05 | 60min | 3 tasks | 9 files |
+| Phase 11 P01 | about 3h | 3 tasks | 20 files |
 
 ## Accumulated Context
 
@@ -174,6 +175,8 @@ Recent decisions affecting current work:
 - [Phase 04]: S0 audio remains a counted-silence model; these checks make no waveform or hardware-accuracy claim.
 - [Phase 04]: Use the exact owner-approved wasi-sdk 27 archive as a project-local build tool. Its corrected pinned source-license basis is recorded; SDK redistribution and project licensing remain unselected. Keep native CMake canonical and Docker optional until a v27 image digest and concrete contributor/CI benefit are established.
 - [Phase 10]: 10-05: verifier warnings W2-W4 declared as not_tested; W1 reworded; DAA 0x9A stated as input absent from the set
+- [Phase 11]: 11-01: snapshot restore refuses pins_emx != 0; facade tracer is an installed contract case because the mutant harness links the core object only
+- [Phase 11]: 11-01: lane budget enforced as running total of attributed seconds (10 of 40 s used)
 
 ### Pending Todos
 
@@ -244,8 +247,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T20:07:19.250Z
-Stopped at: Phase 10 complete, ready to plan Phase 11
+Last session: 2026-12-02T21:26:02.761Z
+Stopped at: Completed 11-01-PLAN.md
 Resume file: None
 
 Next actor: Phase 11 is owner-approved and ready to plan (no gate pending); owner decisions still needed for release items. Phases 1-10 are complete (planning milestone 1 closed without a release; planning milestone 2 audited in `.planning/m2-MILESTONE-AUDIT.md`, scope extended to Phases 6-9). Owner decisions still needed: G6, G7 (LFU-04), G10, G11, a G3-class fixture decision before any DSP-accuracy phase, and the choice of the next phase (timing fidelity and profile breadth, or release readiness). A new WASM parity window is requested only when the next core change makes it worthwhile (`docs/decisions/phase9-half-colour-rule-2026-12-02.md`). Historical text about Phases 5-7 gates is superseded.
