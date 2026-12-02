@@ -246,7 +246,7 @@ sys-win-noenable-invert	c/core/sys.c	if (en1 == 0u && en2 == 0u) return 0u;	if (
 sys-win-or-as-and	c/core/sys.c	if (logic == 0u) return a | b;	if (logic == 0u) return a & b;	core=ppu.window-logic
 sys-win-xnor-as-xor	c/core/sys.c	return (a ^ b) ^ 1u;	return a ^ b;	core=ppu.window-logic
 sys-win-empty-swapped	c/core/sys.c	uint32_t hi = s->snes_ppu_wh[k * 2u + 1u];	uint32_t hi = s->snes_ppu_wh[k * 2u + 1u]; if (lo > hi) { uint32_t w = lo; lo = hi; hi = w; }	core=ppu.window-empty
-sys-win-tmw-as-tsw	c/core/sys.c	uint32_t gate = screen == 0u ? s->snes_ppu_tmw : s->snes_ppu_tsw;	uint32_t gate = s->snes_ppu_tsw;	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-noenable,ppu.window-logic,ppu.window-layers,ppu.window-edges,ppu.window-tm-tsw
+sys-win-tmw-as-tsw	c/core/sys.c	uint32_t gate = screen == 0u ? s->snes_ppu_tmw : s->snes_ppu_tsw;	uint32_t gate = s->snes_ppu_tsw;	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-noenable,ppu.window-logic,ppu.window-layers,ppu.window-edges,ppu.window-tm-tsw,ppu.m7-layer-gates
 sys-math-sub-wrap	c/core/sys.c	if (v < 0) v = 0;	if (v < 0) v = v & 31;	core=ppu.math-clamp
 sys-math-add-clamp-32	c/core/sys.c	if (v > 31) v = 31;	if (v > 32) v = 31;	core=ppu.math-clamp
 sys-math-half-dropped	c/core/sys.c	if (half != 0u) v = v >> 1;	if (half != 0u) v = v >> 0;	core=ppu.math-half,ppu.math-half-fixed,ppu.math-window-subscreen,ppu.math-clip-black
@@ -257,3 +257,40 @@ sys-math-objpal-high	c/core/sys.c	idx >= 192u	idx >= 208u	core=ppu.math-obj-pale
 sys-math-obj-gate-ts	c/core/sys.c	(s->snes_ppu_tm | s->snes_ppu_ts)	(s->snes_ppu_tm)	core=ppu.math-obj-subscreen
 sys-math-region-swap	c/core/sys.c	field == 1u ? inside ^ 1u : (field == 2u ? inside :	field == 2u ? inside ^ 1u : (field == 1u ? inside :	core=ppu.math-color-window
 sys-math-half-fixed-skipped	c/core/sys.c	half = (adsub >> 6) & 1u;	half = ((adsub >> 6) & (cgwsel >> 1)) & 1u;	core=ppu.math-half,ppu.math-half-fixed,ppu.math-clip-black
+# Plan 09-03 (mode 7 BG1): eight sys-m7-* rows. Declared sets are derived by hand from the case operands of
+#   tests/core/ppu_cases_m7.h (the plan's candidate sets were wrong in places and are corrected here). Two facts decide most sets:
+#   the test plane repeats every 32 px horizontally and 16 px vertically, so a position error that is a multiple of those is
+#   invisible in wrap mode (M7SEL 0/0x40) and shows only through the out-of-bounds modes; and A..D, CX and CY writes consume the
+#   m7 latch for their low byte, while M7HOFS/M7VOFS second writes see the same byte through either latch.
+#   sys-m7-sx16 (signed-16 helper loses its sign): ppu.m7-rotate90 (C = 0xFF00) and ppu.m7-signext (A = 0xFF00), both with M7SEL 0x80 so
+#     the error leaves the plane; under wrap the 65536-sized error would be a multiple of 256 and hidden.
+#   sys-m7-mask13 (13-bit raw mask 0x1FFF to 0xFFFF): killed whenever a 13-bit register write leaves a value above 0x1FFF, because
+#     the bus-time event preflight then refuses the next access. That is any write whose byte is 0x20 or more, transients included
+#     ((d << 8) | latch): ppu.m7-latch, ppu.m7-signext (also its raw-state asserts), ppu.m7-offset-clip (HOFS low bytes 0x4C, 0xB4,
+#     0xB0, 0xE8), ppu.m7-rotate90 (CX = 128), ppu.m7-wrap, ppu.m7-transparent and ppu.m7-tile0 (HOFS low byte 0xF8). The first
+#     derivation (latch and signext only) missed the transients and was wrong; the sweep exposed it, the byte rule above re-derives it.
+#   sys-m7-offset-clip (n & 1023 to n & 511): the 512 error shows only where it crosses the plane edge: ppu.m7-offset-clip (n = -1100),
+#     ppu.m7-transparent and ppu.m7-tile0 (n = -8, probe (8,0)), and ppu.m7-rotate90 and ppu.m7-signext, which run at M7SEL 0x80 with
+#     n = -128 (rotate90 px falls to Sy - 512; signext's +256 control falls to Sx - 512). ppu.m7-wrap shifts by 512 inside wrap
+#     mode and the periodic plane hides it, so it is not in the set.
+#   sys-m7-oob-boundary (px > 1023 to px > 1024): ppu.m7-offset-clip only (its px = 1024 probe at x = 24; no other case reaches px 1024).
+#   sys-m7-oob-mode3 (M7SEL bit 6 read as bit 5, so 0x40 reads as mode 2, 0x80 as mode 0, 0xC0 as mode 2): every case whose probes leave
+#     the plane under a non-zero screen-over field: ppu.m7-offset-clip, ppu.m7-wrap (0x40 and its 0x80 control), ppu.m7-transparent,
+#     ppu.m7-tile0. Plan 09-03 declared ppu.m7-tile0 only; that was wrong.
+#   sys-m7-hflip, sys-m7-vflip (255 - x and 255 - y become 256 - x and 256 - y): ppu.m7-flip only. The plan's shape `x ^ 0x7F` is
+#     EQUIVALENT on this plane (it equals (255 - x) + 128, and 128 is a multiple of the 32/16 px period), so it was replaced.
+#   sys-m7-latch-shared (the shared latch read replaced by the BG offset latch, which stays 0 after the zeroing writes): a matrix or
+#     centre write with a non-zero low byte loses it, so ppu.m7-latch, ppu.m7-scale-half (A = 0x0080), ppu.m7-rotate90 (CX = 128),
+#     ppu.m7-shear (B = 0x40, C = 0x80) and ppu.m7-signext (CX = 0xFFFF raw assert, CX = 128 with A = -256). Not killed: ppu.m7-offset-clip
+#     (CX = 100 cancels: px = Sx + HOFS whatever CX is), the HOFS/VOFS-only cases and the zero-low-byte cases.
+#   Re-derivation of earlier rows against the new cases: sys-win-tmw-as-tsw gains ppu.m7-layer-gates (TMW = 1 with TSW = 0 masks (15,0));
+#     no other sys-win-* or sys-math-* row changes (the new cases never probe a window edge or invert bit, never subtract, never sum to
+#     exactly 32, never half, never use OBJ or the colour window).
+sys-m7-sx16	c/core/sys.c	if ((raw & 0x8000u) != 0u) v -= 0x10000;	if ((raw & 0x8000u) != 0u) v -= 0;	core=ppu.m7-rotate90,ppu.m7-signext
+sys-m7-mask13	c/core/sys.c	return v & 0x1FFFu;	return v & 0xFFFFu;	core=ppu.m7-latch,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
+sys-m7-offset-clip	c/core/sys.c	int32_t m = (int32_t)((uint32_t)n & 1023u);	int32_t m = (int32_t)((uint32_t)n & 511u);	core=ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent
+sys-m7-oob-boundary	c/core/sys.c	px > 1023	px > 1024	core=ppu.m7-offset-clip
+sys-m7-oob-mode3	c/core/sys.c	(s->snes_ppu_m7sel >> 6) & 3u	(s->snes_ppu_m7sel >> 5) & 3u	core=ppu.m7-offset-clip,ppu.m7-wrap,ppu.m7-transparent,ppu.m7-tile0
+sys-m7-hflip	c/core/sys.c	(s->snes_ppu_m7sel & 1u) != 0u ? 255u - x : x;	(s->snes_ppu_m7sel & 1u) != 0u ? 256u - x : x;	core=ppu.m7-flip
+sys-m7-vflip	c/core/sys.c	(s->snes_ppu_m7sel & 2u) != 0u ? 255u - y : y;	(s->snes_ppu_m7sel & 2u) != 0u ? 256u - y : y;	core=ppu.m7-flip
+sys-m7-latch-shared	c/core/sys.c	return (d << 8) | s->snes_ppu_m7_latch;	return (d << 8) | s->snes_ppu_ofs_latch;	core=ppu.m7-latch,ppu.m7-scale-half,ppu.m7-rotate90,ppu.m7-shear,ppu.m7-signext
