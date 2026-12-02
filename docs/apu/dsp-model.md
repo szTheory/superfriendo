@@ -2,7 +2,7 @@
 
 IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
 
-`c/apu/dsp.[ch]` is a standalone, host-free S-DSP model. It is not wired into the machine, takes the 64 KB
+`c/apu/dsp.[ch]` is a standalone, host-free S-DSP model. Plan 07-07 wires it into the machine (docs/apu/integration.md); it takes the 64 KB
 audio RAM as a parameter, and produces one stereo S16 pair per `xkq_core_dsp_sample` call at the native 32 kHz
 rate (APU-04: `checks/apu04-native-rate.sh` scans `c/` and `include/` for resampling and drift-correction patterns
 and keeps the contract sentences in `dsp.h`; rate conversion, if any host wants it, lives outside the core).

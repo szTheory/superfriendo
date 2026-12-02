@@ -9,6 +9,6 @@ evidence=apu-purity
 not_tested=IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
 not_tested=the main-CPU side is a model written for the test, not a real upload routine or hardware
 not_tested=timing: timers count once per instruction and reads of write-only registers are modelling choices; no cycle-exact or hardware timer behaviour is claimed
-not_tested=the DSP register file is plain storage: no voice, envelope, echo or noise behaviour and no audio output
+not_tested=this claim is about the standalone unit, where the DSP register file is plain storage; the machine integration (DSP register routing, ports $2140-$2143, scheduling) is the separate claim apu-integrated-001
 not_tested=any hardware behaviour; no hardware profile is confirmed
 reviewed=2026-12-02

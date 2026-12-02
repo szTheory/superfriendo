@@ -1,6 +1,7 @@
 /*
- * spc700.h - host-free SPC700 (the SNES audio CPU) core with its APU memory map, a STANDALONE unit (plans 07-02,
- * 07-03). Nothing in c/core, the facade or the public header refers to this file; a later plan integrates it.
+ * spc700.h - host-free SPC700 (the SNES audio CPU) core with its APU memory map (plans 07-02, 07-03). Plan 07-07
+ * includes spc700.c in the unity core (c/core/sys.c) and connects its four ports to $2140-$2143; it is still a
+ * standalone unit under c/apu/ with its own tests.
  *
  * Rules this directory follows (the same as the top of c/core/sys.h; checked by checks/apu-purity.sh):
  *  - only stdint.h and stddef.h; no libc, no heap, no clock, no host callbacks, no floats, no mutable globals;
@@ -61,7 +62,10 @@ typedef struct xkq_core_spc700 {
   uint8_t timer_stage[3]; /* stage-2 counters */
   uint8_t timer_out[3];   /* 4-bit output counters */
   uint16_t timer_div[3];  /* stage-1 cycle accumulators */
-  uint8_t pad0[6];
+  uint8_t dsp_wr_flag; /* 1 after a $F3 write the machine has not yet forwarded to the S-DSP (07-07), else 0 */
+  uint8_t dsp_wr_addr; /* register of that write */
+  uint8_t dsp_wr_val;  /* value of that write */
+  uint8_t pad0[3];
   uint64_t cycles;   /* documented instruction cycle counts accumulated by xkq_core_spc700_step */
   uint8_t dsp_reg[128];
   uint8_t ram[65536];

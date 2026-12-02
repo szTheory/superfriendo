@@ -274,7 +274,6 @@ xkq_status xkq_read_audio(const xkq_machine *m, xkq_audio_desc *desc, uint8_t *b
   if (m == NULL || desc == NULL || needed == NULL) return XKQ_INVALID_ARGUMENT;
   if (buf == NULL && capacity > 0u) return XKQ_INVALID_ARGUMENT;
   if (m->kind == MACHINE_KIND_S0) {
-    uint32_t i;
     samples = m->last_audio_samples;
     if (samples > UINT32_MAX / 4u) return XKQ_BAD_STATE;
     need = samples * 4u;
@@ -283,7 +282,10 @@ xkq_status xkq_read_audio(const xkq_machine *m, xkq_audio_desc *desc, uint8_t *b
       *needed = need;
       return XKQ_BUFFER_TOO_SMALL;
     }
-    if (buf != NULL) for (i = 0u; i < need; i++) buf[i] = 0u;
+    /* 07-07: the DSP stream of the last advance, raw native 32 kHz S16LE stereo, rate untouched; all-zero without APU traffic. */
+    if (buf != NULL && samples != 0u &&
+        xkq_core_snes_audio_copy(&m->core.s0.state, m->core.s0.state.snes_audio_samples_total - (uint64_t)samples,
+                                 samples, buf) == 0u) return XKQ_BAD_STATE;
     memset(desc, 0, sizeof(*desc));
     desc->rate = XKQ_S0_AUDIO_RATE_HZ;
     desc->channels = 2u;

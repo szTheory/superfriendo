@@ -61,7 +61,7 @@ void xkq_core_dsp_init(xkq_core_dsp *d) {
     d->v_on[i] = 0;
     d->v_kon_delay[i] = 0;
   }
-  for (i = 0; i < 5u; i++) d->pad0[i] = 0;
+  for (i = 0; i < 8u; i++) d->pad0[i] = 0;
   d->noise = 0x4000u;
 }
 

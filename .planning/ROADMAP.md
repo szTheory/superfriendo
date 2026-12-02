@@ -328,7 +328,7 @@ Plans:
   - **G9 SPC700 IPL stance** (blocking-human; owner). Needed: choose (a) a clean-room routine with an "IPL fidelity" line, (b) an owner-supplied image loaded at runtime and never committed, or (c) upload-only HLE labelled as a non-claim. When: before Phase 7 starts, or before Phase 6 if Phase 5 requires it.
   - **G3-class fixture approvals** (blocking-human; owner). Needed: per-fixture approval for SingleStepTests spc700, `spctest` or other SPC programs, after assembler licence checks (spcasm, bass, asar). When: before each fixture enters the repo or CI.
 **Research flags**: IPL behaviour beyond the upload protocol; S-SMP CONTROL reset value (C15b); DSP register delay list; assembler licences.
-**Plans**: outline in `.planning/phases/07-audio-subsystem/07-CONTEXT.md` (nothing executed; 07-01 needs exact-sample confirmation)
+**Plans**: outline in `.planning/phases/07-audio-subsystem/07-CONTEXT.md` (07-01..07-06 standalone units and 07-07 machine integration all executed locally 2026-12-02; verification in `07-VERIFICATION.md`; the phase stays unchecked until a required-lane window passes with the new rows, which is pending an owner yes; DSP hardware quirks remain unmodelled)
 
 ## Deferred Scope (not sequenced)
 
@@ -381,7 +381,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (Phase 6/7 orde
 | 4. Headless Runner and Installed-Artifact Proof | 10/10 | Complete | 2026-12-02 |
 | 5. libfuturo Adapter Proof and Milestone Close | 3/3 | Complete (LFU-04 gated, G6/G7) | 2026-12-02 |
 | 6. First Playable Scenario | 0/TBD | Not started | - |
-| 7. Audio Subsystem | 0/TBD | Not started | - |
+| 7. Audio Subsystem | 7/7 | Executed locally, lane window pending | - |
 
 ---
 *Roadmap created: 2026-11-09. Phase order, milestone boundary, Phase 6/7 order and the C3 frame-boundary choice are hypotheses subject to owner review.*

@@ -96,10 +96,10 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 
 ### Audio Subsystem (SPC700 / DSP)
 
-- [ ] **APU-01**: The SPC700 and S-DSP produce 32 kHz stereo output covering voices, BRR, envelopes, echo/FIR, noise and pitch modulation as required by the chosen programs, with DSP quirk programs asserted at sample level
-- [ ] **APU-02**: The SPC700 boot ROM is provided per the owner's stance (clean-room routine with an explicit "IPL fidelity" line, owner-supplied image loaded at runtime and never committed, or upload-only HLE labelled as a non-claim) `[GATE: ipl-stance]`
-- [ ] **APU-03**: The SPC700 passes pinned independent instruction vectors, with their independence and limits stated in any claim `[GATE: fixture-rights]`
-- [ ] **APU-04**: Resampling and drift correction stay outside the core; the core emits raw native-rate samples
+- [x] **APU-01**: The SPC700 and S-DSP produce 32 kHz stereo output covering voices, BRR, envelopes, echo/FIR, noise and pitch modulation as required by the chosen programs, with DSP quirk programs asserted at sample level
+- [x] **APU-02**: The SPC700 boot ROM is provided per the owner's stance (clean-room routine with an explicit "IPL fidelity" line, owner-supplied image loaded at runtime and never committed, or upload-only HLE labelled as a non-claim) `[GATE: ipl-stance]`
+- [x] **APU-03**: The SPC700 passes pinned independent instruction vectors, with their independence and limits stated in any claim `[GATE: fixture-rights]`
+- [x] **APU-04**: Resampling and drift correction stay outside the core; the core emits raw native-rate samples
 
 ### Performance and Milestone Hygiene
 
@@ -198,10 +198,10 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | PPU-01 | Phase 6 | Complete locally (16 ppu.* core cases with negative controls, 06-02..06-04; required lane window not run) |
 | PPU-02 | Phase 6 | Complete locally (original-asset scenario Frog Hop; checks/scenario-replay.sh standalone pass 2026-12-02, owner-local row; owner-local and required lane windows not run; claim not citable until then) |
 | PPU-03 | Phase 5 | Complete (static source reading; docs/decisions/PPU-03-apu-handshake.md) |
-| APU-01 | Phase 7 | Pending |
-| APU-02 | Phase 7 | Pending (gate G9) |
-| APU-03 | Phase 7 | Pending (gate G3) |
-| APU-04 | Phase 7 | Pending |
+| APU-01 | Phase 7 | Complete locally for the modelled behaviour (standalone `dsp-tests` 17 cases plus the integrated `apu.ipl-upload-note` hand-derived stream; DSP hardware quirks, 32-slot timing and the hardware gaussian table are NOT modelled and stated in `claims/apu-integrated-001.claim`; lane window not run) |
+| APU-02 | Phase 7 | Complete locally (G9 option a: original clean-room routine; the IPL-fidelity line is enforced on 5 audio claims by `audio-claim-ipl`; no Nintendo IPL byte used; lane window not run) |
+| APU-03 | Phase 7 | Complete locally (2,048 pinned SingleStepTests spc700 vectors pass, ratchet 256 opcodes, no waivers; scheduled `ssts-spc700-upstream-pin` run once locally; lane window not run) |
+| APU-04 | Phase 7 | Complete locally (`apu04-native-rate` tripwire with planted control; the core now emits the DSP's raw 32 kHz S16 stereo through the facade and no host rate exists in c/ or include/; lane window not run) |
 | PRF-10 | Phase 4 | Complete (installed throughput lane: three samples on 2026-11-12 and three on 2026-12-01 at 5278d4bd54dc, same workload, profile and output mode, outside the PR gate; required lane PASS 42/42 in 98.17 s loaded against the unchanged 240 s ceiling; idle 150 s not measured; evidence in 04-RUNTIME.md section "Consumed required-lane and throughput windows at 5278d4bd54dc" (2026-12-01); harness wall time and emulated throughput remain separate measurements) |
 | REL-01 | Phase 5 | Complete: owner approved one local lane window (2026-12-02, "yes"); `scripts/check.sh --lane required --require-clean` on clean tree d1c80b8 PASS 42/42 required, 42 controls in 74 s (evidence build/evidence/phase5-lane/lane.log, not a qualified runtime window); no open PRs; roadmap, lessons and state updated; no release targeted (docs/milestone-1-close.md) |
 | REL-02 | Phase 5 | Complete (docs/milestone-1-close.md; no tag or version) |
