@@ -106,6 +106,9 @@ int expect_has_guest_semantic(const expect *e);
  * success). Returns 0 on success or nonzero when a read failed (the assertion then stays unobserved). */
 typedef int (*expect_wram_reader)(void *ctx, uint32_t offset, uint8_t *dst, uint32_t length);
 int expect_collect_wram(expect *e, expect_wram_reader read, void *ctx);
+/* Resume: seed the observation totals from the restored machine so frame and chunk indices continue the
+ * straight-through numbering. Nonzero and distinct-value observations start empty (the tail only). */
+void expect_seed_resumed(expect *e, uint64_t video_frames, uint64_t audio_chunks, uint64_t audio_samples_total);
 void expect_final_progress(expect *e, const xkq_progress *p);
 
 /* Print `ASSERT-OK ID` or `ASSERT-FAIL ID` (then one `assert-detail` line) per assertion, in file

@@ -323,6 +323,12 @@ const char *expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *
   return NULL;
 }
 
+void expect_seed_resumed(expect *e, uint64_t video_frames, uint64_t audio_chunks, uint64_t audio_samples_total) {
+  e->video_frames = video_frames;
+  e->audio_chunks = audio_chunks;
+  e->audio_samples_total = audio_samples_total;
+}
+
 void expect_final_progress(expect *e, const xkq_progress *p) {
   e->progress[0] = p->ticks;
   e->progress[1] = p->frames;

@@ -57,6 +57,7 @@
 
 #include "expect.h"
 #include "recording.h"
+#include "replay_grid.h"
 #include "sha256.h"
 #include "xkq/xkq.h"
 
@@ -65,8 +66,6 @@
 #endif
 
 #define STEP_UNITS 4u
-#define S0_ADVANCE_CHUNK 1364u /* one candidate scanline, so one call cannot complete multiple fields */
-#define S0_INPUT_LOOKAHEAD 256u /* bounded one-instruction horizon; see docs/decisions/phase3-timing.md */
 #define CONTENT_MAX_L0 4096u
 #define OUTPUT_MAX_BYTES (16u * 1024u * 1024u)
 #ifndef PATH_MAX
@@ -188,6 +187,9 @@ typedef struct output_context {
   uint64_t seed;
   int stage_created[5];
   int published[4];
+  int resumed;                  /* resume mode: the manifest carries the resume keys (docs/runner.md) */
+  char resume_snapshot_sha256[65];
+  uint64_t resume_chunk_index;
 } output_context;
 
 typedef struct output_io {
@@ -1151,6 +1153,13 @@ static int output_finish(output_context *out, const char *replay_progress, const
       raw_size[0], raw_hash[0], raw_size[1], raw_hash[1], raw_size[2], raw_hash[2],
       raw_size[3], raw_hash[3], replay_progress, replay_video, replay_audio);
   }
+  if (manifest_length >= 0 && (size_t)manifest_length < sizeof manifest && out->resumed != 0) {
+    int extra = snprintf(manifest + manifest_length, sizeof manifest - (size_t)manifest_length,
+                         "resumed_from_snapshot_sha256=%s\nresume_chunk_index=%" PRIu64 "\n"
+                         "replay_digest_scope=tail-after-resume\n",
+                         out->resume_snapshot_sha256, out->resume_chunk_index);
+    manifest_length = extra < 0 ? -1 : manifest_length + extra;
+  }
   if (manifest_length < 0 || (size_t)manifest_length >= sizeof manifest) {
     output_fail(out, "manifest-size");
     goto failed;
@@ -1502,6 +1511,7 @@ static int usage(void) {
           "                       [--expect-refusal ID] [--vectors PATH]\n"
           "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH]]\n"
           "                       [--measure-throughput --package-manifest PATH]\n"
+          "                       [--snapshot-at N|end --snapshot-out FILE]... [--resume FILE]\n"
           "       xkq-run|xkq-replay [--vectors PATH] --sha256-selftest-only\n");
   return 2;
 }
@@ -1523,9 +1533,194 @@ static int sha256_startup_selftest(const char *vectors, int announce) {
   return 2;
 }
 
+/* ---- snapshot capture and resume (S0 only; docs/runner.md "Snapshot capture and resume") ---- */
+#define SNAP_MAX_REQUESTS 4u
+#define SNAP_SIDECAR_MAX 4096u
+#define SNAP_SIDECAR_FORMAT "xkq-snapshot-sidecar-v1"
+#define SNAP_QUEUE_MAX 16u /* unapplied events the machine queue holds */
+
+typedef struct snap_request {
+  uint64_t at;      /* chunk number, 1-based; ignored when is_end */
+  int is_end;       /* the word `end`: after the last chunk */
+  int done;
+  const char *path; /* FILE; the sidecar is FILE.sidecar */
+} snap_request;
+
+typedef struct snap_options {
+  snap_request req[SNAP_MAX_REQUESTS];
+  unsigned count;
+  const char *resume_path;
+  char content_sha256[65];
+  char recording_sha256[65];
+} snap_options;
+
+typedef struct snap_resume { /* the parsed sidecar plus the snapshot bytes it describes */
+  char snapshot_sha256[65];
+  char content_sha256[65];
+  char recording_sha256[65];
+  char profile[33];
+  uint64_t chunk_index;
+  uint64_t next_event;
+  uint64_t audio_boundary_clock;
+  uint8_t *bytes;
+  size_t size;
+} snap_resume;
+
+static int snap_hex64(const char *s, size_t n) {
+  size_t i;
+  if (n != 64u) return 0;
+  for (i = 0u; i < n; i++) {
+    if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return 0;
+  }
+  return 1;
+}
+
+static int snap_decimal(const char *s, size_t n, uint64_t *out) {
+  uint64_t v = 0u;
+  size_t i;
+  if (n == 0u || n > 20u || (n > 1u && s[0] == '0')) return 0;
+  for (i = 0u; i < n; i++) {
+    uint64_t d;
+    if (s[i] < '0' || s[i] > '9') return 0;
+    d = (uint64_t)(s[i] - '0');
+    if (v > (UINT64_MAX - d) / 10u) return 0;
+    v = v * 10u + d;
+  }
+  *out = v;
+  return 1;
+}
+
+/* One line `KEY=VALUE\n` at *pos with exactly the expected key; returns the value span or 0. */
+static int snap_line(const uint8_t *bytes, size_t n, size_t *pos, const char *key, const char **value,
+                     size_t *value_length) {
+  size_t start = *pos;
+  size_t key_length = strlen(key);
+  size_t end = start;
+  while (end < n && bytes[end] != '\n') end++;
+  if (end >= n) return 0; /* a final newline is required */
+  if (end - start < key_length + 1u || memcmp(bytes + start, key, key_length) != 0 ||
+      bytes[start + key_length] != '=') return 0;
+  *value = (const char *)bytes + start + key_length + 1u;
+  *value_length = end - start - key_length - 1u;
+  *pos = end + 1u;
+  return 1;
+}
+
+/* Strict sidecar parse: the format id, then the seven keys in order, nothing else. */
+static int snap_parse_sidecar(const uint8_t *bytes, size_t n, snap_resume *out) {
+  size_t pos = 0u;
+  const char *v;
+  size_t vl;
+  static const char format_line[] = SNAP_SIDECAR_FORMAT "\n";
+  if (n < sizeof format_line - 1u || memcmp(bytes, format_line, sizeof format_line - 1u) != 0) return 0;
+  pos = sizeof format_line - 1u;
+  if (!snap_line(bytes, n, &pos, "snapshot_sha256", &v, &vl) || !snap_hex64(v, vl)) return 0;
+  memcpy(out->snapshot_sha256, v, 64u);
+  out->snapshot_sha256[64] = '\0';
+  if (!snap_line(bytes, n, &pos, "content_sha256", &v, &vl) || !snap_hex64(v, vl)) return 0;
+  memcpy(out->content_sha256, v, 64u);
+  out->content_sha256[64] = '\0';
+  if (!snap_line(bytes, n, &pos, "recording_sha256", &v, &vl) || !snap_hex64(v, vl)) return 0;
+  memcpy(out->recording_sha256, v, 64u);
+  out->recording_sha256[64] = '\0';
+  if (!snap_line(bytes, n, &pos, "profile", &v, &vl) || vl == 0u || vl >= sizeof out->profile) return 0;
+  memcpy(out->profile, v, vl);
+  out->profile[vl] = '\0';
+  if (!snap_line(bytes, n, &pos, "chunk_index", &v, &vl) || !snap_decimal(v, vl, &out->chunk_index) ||
+      out->chunk_index == 0u) return 0;
+  if (!snap_line(bytes, n, &pos, "next_event", &v, &vl) || !snap_decimal(v, vl, &out->next_event)) return 0;
+  if (!snap_line(bytes, n, &pos, "audio_boundary_clock", &v, &vl) ||
+      !snap_decimal(v, vl, &out->audio_boundary_clock)) return 0;
+  return pos == n;
+}
+
+/* Write DATA to PATH through PATH.stage and a rename (the output_context pattern). */
+static int snap_write_file(const char *path, const uint8_t *data, size_t length) {
+  char stage[PATH_MAX + 8];
+  FILE *fp;
+  int ok;
+  if (strlen(path) + 7u >= sizeof stage) return 0;
+  strcpy(stage, path);
+  strcat(stage, ".stage");
+  fp = fopen(stage, "wb");
+  if (fp == NULL) return 0;
+  ok = fwrite(data, 1u, length, fp) == length;
+  ok = fflush(fp) == 0 && ok;
+  ok = fclose(fp) == 0 && ok;
+  if (ok) ok = rename(stage, path) == 0;
+  if (!ok) (void)remove(stage);
+  return ok;
+}
+
+static int snap_exists(const char *path) {
+  FILE *fp = fopen(path, "rb");
+  if (fp == NULL) return 0;
+  fclose(fp);
+  return 1;
+}
+
+/* Capture at a chunk boundary: the snapshot file first, then the sidecar that completes it. */
+static int snap_capture(const xkq_machine *m, const snap_options *opt, const snap_request *req,
+                        uint64_t chunk_index, uint32_t next_event, uint64_t audio_boundary_clock) {
+  uint8_t *buf;
+  uint32_t needed = 0u;
+  char hash[65];
+  char sidecar[1024];
+  char sidecar_path[PATH_MAX + 16];
+  int len;
+  xkq_status st;
+  if (strlen(req->path) + 9u >= sizeof sidecar_path) {
+    printf("FAIL-REASON: snapshot.write path too long\n");
+    return 1;
+  }
+  buf = (uint8_t *)malloc(XKQ_S0_SNAPSHOT_BYTES);
+  if (buf == NULL) {
+    printf("FAIL-REASON: consumer.oom\n");
+    return 1;
+  }
+  st = xkq_snapshot(m, buf, XKQ_S0_SNAPSHOT_BYTES, &needed);
+  if (st != XKQ_OK || needed != XKQ_S0_SNAPSHOT_BYTES) {
+    free(buf);
+    printf("FAIL-REASON: snapshot.write status=%s needed=%u\n", xkq_status_name(st), (unsigned)needed);
+    return 1;
+  }
+  hash_hex(buf, XKQ_S0_SNAPSHOT_BYTES, hash);
+  len = snprintf(sidecar, sizeof sidecar,
+                 SNAP_SIDECAR_FORMAT "\nsnapshot_sha256=%s\ncontent_sha256=%s\nrecording_sha256=%s\n"
+                 "profile=s0-ntsc-lorom\nchunk_index=%" PRIu64 "\nnext_event=%u\naudio_boundary_clock=%" PRIu64 "\n",
+                 hash, opt->content_sha256, opt->recording_sha256, chunk_index, (unsigned)next_event,
+                 audio_boundary_clock);
+  strcpy(sidecar_path, req->path);
+  strcat(sidecar_path, ".sidecar");
+  if (len < 0 || (size_t)len >= sizeof sidecar || !snap_write_file(req->path, buf, XKQ_S0_SNAPSHOT_BYTES) ||
+      !snap_write_file(sidecar_path, (const uint8_t *)sidecar, (size_t)len)) {
+    free(buf);
+    printf("FAIL-REASON: snapshot.write could not write %s\n", req->path);
+    return 1;
+  }
+  free(buf);
+  return 0;
+}
+
+/* Capture every pending numbered request that names this chunk. */
+static int snap_hook(const xkq_machine *m, snap_options *opt, uint64_t chunk_index, uint32_t next_event,
+                     uint64_t audio_boundary_clock) {
+  unsigned i;
+  if (opt == NULL) return 0;
+  for (i = 0u; i < opt->count; i++) {
+    snap_request *r = &opt->req[i];
+    if (r->done == 0 && r->is_end == 0 && r->at == chunk_index) {
+      if (snap_capture(m, opt, r, chunk_index, next_event, audio_boundary_clock) != 0) return 1;
+      r->done = 1;
+    }
+  }
+  return 0;
+}
+
 static int run(const rec_recording *rec, const uint8_t *content, uint32_t content_size, expect *ex,
                int judge, int audio_mutation, output_context *output, int measure_throughput,
-               replay_metrics *metrics, uint64_t *elapsed_ns, char replay_digests[3][65]) {
+               replay_metrics *metrics, uint64_t *elapsed_ns, char replay_digests[3][65],
+               snap_options *snap, const snap_resume *resume) {
   counting cnt = {0u, 0u, 0u, -1};
   xkq_allocator alloc;
   xkq_machine *m = NULL;
@@ -1578,7 +1773,51 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     return facade_fail("load", st);
   }
 
-  if (s0 != 0 && s0_video_unavailable(m, "before-first-advance") != 0) {
+  if (resume != NULL) {
+    /* Restore, then seed p and every accumulator from the restore output and the sidecar (docs/runner.md). */
+    xkq_progress restored;
+    const char *restore_refusal = NULL;
+    uint64_t boundary_samples = 0u;
+    memset(&restored, 0, sizeof restored);
+    st = xkq_restore(m, resume->bytes, (uint32_t)resume->size, &restore_refusal, &restored);
+    if (st != XKQ_OK) {
+      printf("REFUSED: %s\n", restore_refusal != NULL ? restore_refusal : "snapshot.restore");
+      (void)xkq_destroy(&m);
+      return 2;
+    }
+    if (resume->next_event > rec->event_count || resume->next_event > UINT32_MAX ||
+        resume->next_event < restored.events_applied ||
+        resume->next_event - restored.events_applied > SNAP_QUEUE_MAX ||
+        (resume->next_event > 0u && rec->events[resume->next_event - 1u].at >
+                                        restored.ticks + (uint64_t)S0_ADVANCE_CHUNK + (uint64_t)S0_INPUT_LOOKAHEAD)) {
+      printf("REFUSED: resume.accumulator next_event\n");
+      (void)xkq_destroy(&m);
+      return 2;
+    }
+    if ((restored.frames == 0u && resume->audio_boundary_clock != 0u) ||
+        resume->audio_boundary_clock > restored.ticks ||
+        s0_audio_oracle_total(resume->audio_boundary_clock, &boundary_samples) == 0 ||
+        restored.audio_samples_total > UINT64_MAX / 4u) {
+      printf("REFUSED: resume.accumulator audio_boundary_clock\n");
+      (void)xkq_destroy(&m);
+      return 2;
+    }
+    p = restored;
+    next_event = (uint32_t)resume->next_event;
+    prev_frames = restored.frames;
+    video_frames = restored.frames;
+    audio_chunks = resume->chunk_index;
+    audio_samples = restored.audio_samples_total;
+    audio_bytes = restored.audio_samples_total * 4u;
+    audio_boundary_clock = resume->audio_boundary_clock;
+    audio_boundary_samples = boundary_samples;
+    audio_observed_boundary_samples = boundary_samples;
+    expect_seed_resumed(ex, video_frames, audio_chunks, audio_samples);
+    if (snap_hook(m, snap, audio_chunks, next_event, audio_boundary_clock) != 0) {
+      (void)xkq_destroy(&m);
+      return 1;
+    }
+  } else if (s0 != 0 && s0_video_unavailable(m, "before-first-advance") != 0) {
     (void)xkq_destroy(&m);
     return 1;
   }
@@ -2009,8 +2248,30 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         (void)xkq_destroy(&m);
         return 1;
       }
+      if (snap_hook(m, snap, audio_chunks, next_event, audio_boundary_clock) != 0) {
+        (void)xkq_destroy(&m);
+        return 1;
+      }
     } else {
       t += STEP_UNITS;
+    }
+  }
+
+  if (snap != NULL) { /* `end` requests after the last chunk; a numbered request the run never reached is refused */
+    unsigned i;
+    for (i = 0u; i < snap->count; i++) {
+      snap_request *r = &snap->req[i];
+      if (r->done != 0) continue;
+      if (r->is_end == 0) {
+        printf("REFUSED: snapshot.at-range %" PRIu64 " (the run has %" PRIu64 " chunks)\n", r->at, audio_chunks);
+        (void)xkq_destroy(&m);
+        return 2;
+      }
+      if (snap_capture(m, snap, r, audio_chunks, next_event, audio_boundary_clock) != 0) {
+        (void)xkq_destroy(&m);
+        return 1;
+      }
+      r->done = 1;
     }
   }
 
@@ -2146,6 +2407,10 @@ int main(int argc, char **argv) {
   int rc;
   int s0 = 0;
   int audio_mutation = AUDIO_MUTATION_NONE;
+  snap_options snap_opt;
+  snap_resume resume_state;
+  int resume_active = 0;
+  int snap_active = 0;
 #ifdef XKQ_REPLAY_TESTS
   int test_output_failure = OUTPUT_TEST_NONE;
   const char *test_output_wait_path = NULL;
@@ -2154,6 +2419,8 @@ int main(int argc, char **argv) {
 
   memset(&output, 0, sizeof output);
   output.dirfd = -1;
+  memset(&snap_opt, 0, sizeof snap_opt);
+  memset(&resume_state, 0, sizeof resume_state);
 
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--sha256-selftest-only") == 0) {
@@ -2205,6 +2472,22 @@ int main(int argc, char **argv) {
       package_manifest_path = argv[i + 1];
     } else if (strcmp(argv[i], "--workload-content-sha256") == 0) {
       workload_content_sha256 = argv[i + 1];
+    } else if (strcmp(argv[i], "--snapshot-at") == 0) {
+      snap_request *r;
+      if (snap_opt.count >= SNAP_MAX_REQUESTS ||
+          (snap_opt.count > 0u && snap_opt.req[snap_opt.count - 1u].path == NULL)) return usage();
+      r = &snap_opt.req[snap_opt.count];
+      if (strcmp(argv[i + 1], "end") == 0) {
+        r->is_end = 1;
+      } else if (!snap_decimal(argv[i + 1], strlen(argv[i + 1]), &r->at)) {
+        return usage();
+      }
+      snap_opt.count += 1u;
+    } else if (strcmp(argv[i], "--snapshot-out") == 0) {
+      if (snap_opt.count == 0u || snap_opt.req[snap_opt.count - 1u].path != NULL) return usage();
+      snap_opt.req[snap_opt.count - 1u].path = argv[i + 1];
+    } else if (strcmp(argv[i], "--resume") == 0) {
+      snap_opt.resume_path = argv[i + 1];
 #ifdef XKQ_REPLAY_TESTS
     } else if (strcmp(argv[i], "--alloc-fill") == 0) {
       const char *h = argv[i + 1];
@@ -2259,6 +2542,12 @@ int main(int argc, char **argv) {
       (measure_throughput != 0 &&
        (package_manifest_path == NULL || output_directory != NULL || profile_record_path != NULL ||
         want_refusal != NULL || profile_given == 0 || expect_path == NULL))) return usage();
+  snap_active = snap_opt.count != 0u;
+  resume_active = snap_opt.resume_path != NULL;
+  if ((snap_active != 0 && snap_opt.req[snap_opt.count - 1u].path == NULL) ||
+      ((snap_active != 0 || resume_active != 0) &&
+       (measure_throughput != 0 || want_refusal != NULL || workload_content_sha256 != NULL)) ||
+      (resume_active != 0 && output_directory == NULL)) return usage();
 #ifdef XKQ_REPLAY_TESTS
   if ((test_output_failure != OUTPUT_TEST_NONE || test_output_wait_path != NULL) &&
       (output_directory == NULL || (test_output_failure != OUTPUT_TEST_NONE && test_output_wait_path != NULL)))
@@ -2344,6 +2633,22 @@ int main(int argc, char **argv) {
     return usage();
   if (audio_mutation == AUDIO_MUTATION_ZERO_NULL && s0 == 0) return usage();
   if (output_directory != NULL && s0 == 0) return refuse("output.profile", want_refusal);
+  if ((snap_active != 0 || resume_active != 0) && s0 == 0) return refuse("snapshot.profile", want_refusal);
+  if (snap_active != 0) {
+    unsigned a;
+    unsigned b;
+    for (a = 0u; a < snap_opt.count; a++) {
+      char sc[PATH_MAX + 16];
+      if (snap_opt.req[a].is_end == 0 && snap_opt.req[a].at == 0u) return refuse("snapshot.at-range", NULL);
+      if (strlen(snap_opt.req[a].path) + 9u >= sizeof sc) return refuse("snapshot.destination", NULL);
+      strcpy(sc, snap_opt.req[a].path);
+      strcat(sc, ".sidecar");
+      if (snap_exists(snap_opt.req[a].path) || snap_exists(sc)) return refuse("snapshot.destination", NULL);
+      for (b = 0u; b < a; b++) {
+        if (strcmp(snap_opt.req[a].path, snap_opt.req[b].path) == 0) return refuse("snapshot.destination", NULL);
+      }
+    }
+  }
 
   expect_init(&g_exp);
   if (expect_path != NULL) {
@@ -2377,7 +2682,7 @@ int main(int argc, char **argv) {
     return refuse(err, want_refusal);
   }
 
-  if (output_directory != NULL || measure_throughput != 0) {
+  if (output_directory != NULL || measure_throughput != 0 || snap_active != 0 || resume_active != 0) {
     hash_hex(content, content_len, content_hash);
     if (output.package_bound != 0 &&
         strcmp(content_hash, workload_content_sha256 != NULL ? workload_content_sha256
@@ -2386,6 +2691,57 @@ int main(int argc, char **argv) {
       printf("REFUSED: package.fixture-content\n");
       return 2;
     }
+  }
+  if (snap_active != 0) {
+    strcpy(snap_opt.content_sha256, content_hash);
+    strcpy(snap_opt.recording_sha256, recording_hash);
+  }
+  if (resume_active != 0) {
+    /* Identity gates BEFORE xkq_restore and before any output is created: sidecar, profile, content,
+     * recording, then the snapshot bytes (docs/runner.md). */
+    char sidecar_path[PATH_MAX + 16];
+    char snapshot_hash[65];
+    size_t sidecar_len = 0u;
+    uint8_t *sidecar_bytes;
+    unsigned a;
+    if (strlen(snap_opt.resume_path) + 9u >= sizeof sidecar_path) return refuse("resume.sidecar", NULL);
+    strcpy(sidecar_path, snap_opt.resume_path);
+    strcat(sidecar_path, ".sidecar");
+    sidecar_bytes = read_file(sidecar_path, SNAP_SIDECAR_MAX, &sidecar_len);
+    if (sidecar_bytes == NULL || !snap_parse_sidecar(sidecar_bytes, sidecar_len, &resume_state)) {
+      free(sidecar_bytes);
+      free(content);
+      return refuse("resume.sidecar", NULL);
+    }
+    free(sidecar_bytes);
+    rc = 0;
+    if (strcmp(resume_state.profile, "s0-ntsc-lorom") != 0 || strcmp(g_rec.profile, resume_state.profile) != 0) {
+      rc = refuse("resume.profile", NULL);
+    } else if (strcmp(resume_state.content_sha256, content_hash) != 0) {
+      rc = refuse("resume.content-sha256", NULL);
+    } else if (strcmp(resume_state.recording_sha256, recording_hash) != 0) {
+      rc = refuse("resume.recording-sha256", NULL);
+    } else {
+      resume_state.bytes = read_file(snap_opt.resume_path, (size_t)XKQ_S0_SNAPSHOT_BYTES, &resume_state.size);
+      if (resume_state.bytes == NULL || resume_state.size != (size_t)XKQ_S0_SNAPSHOT_BYTES) {
+        rc = refuse("resume.size", NULL);
+      } else {
+        hash_hex(resume_state.bytes, resume_state.size, snapshot_hash);
+        if (strcmp(snapshot_hash, resume_state.snapshot_sha256) != 0) rc = refuse("resume.snapshot-sha256", NULL);
+      }
+    }
+    for (a = 0u; rc == 0 && a < snap_opt.count; a++) {
+      if (snap_opt.req[a].is_end == 0 && snap_opt.req[a].at < resume_state.chunk_index)
+        rc = refuse("snapshot.at-range", NULL);
+    }
+    if (rc != 0) {
+      free(resume_state.bytes);
+      free(content);
+      return rc;
+    }
+    output.resumed = 1;
+    strcpy(output.resume_snapshot_sha256, resume_state.snapshot_sha256);
+    output.resume_chunk_index = resume_state.chunk_index;
   }
   if (output_directory != NULL) {
     strcpy(output.profile, g_rec.profile);
@@ -2417,8 +2773,10 @@ int main(int argc, char **argv) {
   }
 
   rc = run(&g_rec, content, (uint32_t)content_len, &g_exp, expect_path != NULL, audio_mutation,
-           &output, measure_throughput, &metrics, &elapsed_ns, replay_digests);
+           &output, measure_throughput, &metrics, &elapsed_ns, replay_digests,
+           snap_active != 0 ? &snap_opt : NULL, resume_active != 0 ? &resume_state : NULL);
   free(content);
+  free(resume_state.bytes);
   if (rc != 0) {
     if (output.begun != 0) output_abort(&output);
     return rc;
