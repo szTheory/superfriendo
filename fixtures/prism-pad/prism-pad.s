@@ -369,7 +369,30 @@ EnterStage3:
   rts
 
 EnterStage4:
-  rts                       ; filled in by a later task of plan 09-06
+  ACC8
+  WRN INIDISP, $8F          ; forced blank guards the map and character copies
+  stz HDMAEN
+  stz SH_HDMA
+  ; mode 7 map (low bytes) then characters (high bytes), both general DMA, incrementing source
+  WRN VMAIN, S4_VMAIN_MAP
+  ldx #$0000
+  stx VMADDL
+  DMA0 $00, $18, Assets+ASSET_M7_MAP, ASSET_M7_MAP_SIZE
+  WRN VMAIN, S4_VMAIN_PIX
+  ldx #$0000
+  stx VMADDL
+  DMA0 $00, $19, Assets+ASSET_M7_PIX, ASSET_M7_PIX_SIZE
+  WR BGMODE, SH_BGMODE, S4_BGMODE
+  WR TM, SH_TM, S4_TM
+  WR TS, SH_TS, S4_TS
+  WR TMW, SH_TMW, 0
+  WR CGWSEL, SH_CGWSEL, 0
+  WR CGADSUB, SH_CGADSUB, 0
+  WRN INIDISP, $0F
+  ACC16
+  stz ST_PRESET
+  jsr ApplyPreset
+  rts
 
 ; apply preset ST_PRESET: copy its nine words to the shadows SH_M7SEL..SH_VOFS (contiguous, same order as the
 ; table), then write the registers from the shadows, low byte first
