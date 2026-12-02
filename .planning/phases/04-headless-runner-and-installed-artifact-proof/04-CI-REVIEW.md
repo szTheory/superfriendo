@@ -14,10 +14,9 @@ The 2026-12-01 G5 amendment (`docs/decisions/G5-hosting.md`) raised the enforced
 hosted step cap to 10 minutes and the job cap to 25 minutes. The 150-second idle
 and 240-second loaded targets are unchanged and are a reported verdict, not an
 enforced kill. In the authority record, `source_commit` and `source_tree_sha256`
-name the PARENT P (`7a23664507644c97de217701c8629aa7d369769f`, the commit that
-contains the size-measurement fix and the checker) of the replacement evidence
-candidate. The candidate H is the child docs-only commit that contains the third
-amendment and the window 3 record (prepared, not approved); it is never named in a tracked file. H is bound to the run by
+name the PARENT P (`28704d0152ca63a39d2b3994d28c32bcc6214358`, the commit that contains the evidence-collector fixes and the checker) of the replacement evidence
+candidate. The candidate H is the child docs-only commit that contains the fourth
+amendment and the window 4 record (prepared, not approved); it is never named in a tracked file. H is bound to the run by
 `git rev-parse HEAD` at evidence time and an ignored
 `build/evidence/phase4-hosted-<H12>/approval.tsv` (H12 being H's first 12
 characters). The earlier candidates `33df4c665f92` (rejected at parse, no run),
@@ -27,7 +26,7 @@ NOT identical to the locally qualified `5278d4bd54dc` tree; the checked delta is
 limited to docs, workflow changes and the CI checker (see G5). Window 1 was consumed
 by run 46765782584 (see "Hosted run result" below); window 2 was consumed by
 run 46772683523 (see "Hosted run result 2" below). The private repository
-`szTheory/xkq` has Actions disabled and 4 runs in total at the time of writing.
+`szTheory/xkq` has Actions disabled and 6 runs in total at the time of writing.
 
 ## Critical path and limitations
 
@@ -120,18 +119,16 @@ a hosted pass, and nothing here claims the lane will pass.
 
 ### Next step
 
-Window 3 (the installed-size measurement fix) is PREPARED and NOT APPROVED, and a
-lane probe on the local `probe` branch is prepared and NOT approved.
-`/bin/bash checks/ci-workflow.sh --authority-check` REFUSES at the candidate with
-`authority.runtime-window-not-approved` (latest window record
-`decision=prepared-not-approved`); that refusal is the machine-visible
-not-approved state, and it also refuses a consumed latest window with
-`authority.runtime-window-consumed`. Any hosted step needs a new exact owner
-decision first, then one docs-only child commit A that records it. Remote `probe`
-sits at `4e83ec7`; a push of the lane probe is a fast-forward and needs a separate
-new owner approval; `probe.yml` is never part of the evidence run; see
-`docs/decisions/phase4-hosted-probe-2026-12-01.md`. The runbook below is ready and
-unexecuted.
+Window 3 is consumed (run 46786464626: lane PASS, evidence collector failed, evidence
+incomplete). Window 4 (the evidence-collector fixes) is PREPARED and NOT APPROVED, and
+no probe is prepared. `/bin/bash checks/ci-workflow.sh --authority-check` REFUSES at
+the candidate with `authority.runtime-window-not-approved` (latest window record
+`decision=prepared-not-approved`); that refusal is the machine-visible not-approved
+state, and it also refuses a consumed latest window with
+`authority.runtime-window-consumed`. Any hosted step needs a new exact owner decision
+first, then one docs-only child commit A2 that records it. Closing FND-05/FND-06 on the
+current artifact would be a separate owner disposition and is not recorded. The runbook
+below is ready and unexecuted.
 
 ## Hosted run result 2 (run 46772683523, 2026-12-01)
 
@@ -241,18 +238,18 @@ Process lesson. The lane probe exercised every step up to and including the lane
 
 ## Hosted-run RUNBOOK (one run, never rerun)
 
-Performed by the orchestrator only after this plan's commit H and the owner-approval child commit A exist (window 3 is PREPARED and NOT APPROVED), only with
+Performed by the orchestrator only after this plan's commit H and the owner-approval child commit A2 exist (window 4 is PREPARED and NOT APPROVED), only with
 the owner's approved words recorded in G5 and the window record, with `gh`
 authenticated locally against `szTheory/xkq`. H below means `git rev-parse HEAD`
 at that moment and H12 its first 12 characters. Nothing here has been executed.
 
-R0 Preflight (read-only): first `actionlint -no-color .github/workflows/required.yml` must exit 0 before any push and before any further preflight step; then `git status --porcelain` is empty; `XKQ_REQUIRE_ACTIONLINT=1 /bin/bash checks/ci-workflow.sh --selftest` (a missing actionlint is a hard failure); `/bin/bash checks/ci-workflow.sh --authority-check` passes fully (G5, window fields, delta), which requires the owner-approval child commit A (a refusal with `authority.runtime-window-not-approved` means STOP and ask the owner) and the ignored approval record for A reading `owner_approval=approved`; the required inventory still has 42 rows; `gh api repos/szTheory/xkq/actions/permissions --jq .enabled` prints `false`; `gh api repos/szTheory/xkq/actions/runs --jq .total_count` is read and recorded as the pre-dispatch total (4 is expected: two failed required runs and two probe runs). Any other value, or any mismatch above, stops the runbook until explained. The remote `main` is read too (expected at `0866d9e253dc`, so the next push is a fast-forward from it).
+R0 Preflight (read-only): first `actionlint -no-color .github/workflows/required.yml` must exit 0 before any push and before any further preflight step; then `git status --porcelain` is empty; `XKQ_REQUIRE_ACTIONLINT=1 /bin/bash checks/ci-workflow.sh --selftest` (a missing actionlint is a hard failure); `/bin/bash checks/ci-workflow.sh --authority-check` passes fully (G5, window fields, delta), which requires the owner-approval child commit A2 (a refusal with `authority.runtime-window-not-approved` means STOP and ask the owner) and the ignored approval record for A2 reading `owner_approval=approved`; the required inventory still has 42 rows; `gh api repos/szTheory/xkq/actions/permissions --jq .enabled` prints `false`; `gh api repos/szTheory/xkq/actions/runs --jq .total_count` is read and recorded as the pre-dispatch total (6 is expected: three required runs and three probe runs). Any other value, or any mismatch above, stops the runbook until explained. The remote `main` and `probe` tips are read with read-only `gh api` GETs and recorded (do not assume them); the next push is a fast-forward of `main` from the recorded tip.
 
 R1 Rights scan on the exact payload: `/bin/bash checks/check-rights.sh --history` and `/bin/bash checks/rights-detectors.sh` both exit 0 immediately before the push.
 
-R2 Push `main` only, with Actions disabled: `git push origin main` (fast-forward, no force, no tags, no other refs; remote `main` is currently at `0866d9e253dc`, the window 2 candidate, and H descends from it, so the push is a fast-forward; the `probe` branch is not pushed by this runbook). Verify `gh api repos/szTheory/xkq/git/ref/heads/main --jq .object.sha` equals H and the runs `.total_count` is still the pre-dispatch total recorded at R0.
+R2 Push `main` only, with Actions disabled: `git push origin main` (fast-forward, no force, no tags, no other refs; the remote `main` tip recorded at R0 is an ancestor of H, so the push is a fast-forward; the `probe` branch is not pushed by this runbook). Verify `gh api repos/szTheory/xkq/git/ref/heads/main --jq .object.sha` equals H and the runs `.total_count` is still the pre-dispatch total recorded at R0.
 
-R3 Mark consumed BEFORE enabling: write ignored `build/evidence/phase4-hosted-H12/consumption.tsv` (UTC time, H, `hosted_consumed=yes`). The candidate gets its own `build/evidence/phase4-hosted-H12/consumption.tsv`; the earlier directories for `0d373547c6ac`, `33df4c665f92` and `0866d9e253dc` are not reused. From here the window is spent whatever happens.
+R3 Mark consumed BEFORE enabling: write ignored `build/evidence/phase4-hosted-H12/consumption.tsv` (UTC time, H, `hosted_consumed=yes`). The candidate gets its own `build/evidence/phase4-hosted-H12/consumption.tsv`; the earlier directories for `0d373547c6ac`, `33df4c665f92`, `0866d9e253dc` and `fe75ff4a1ff2` are not reused. From here the window is spent whatever happens.
 
 R4 Enable Actions for this run only: `gh api -X PUT repos/szTheory/xkq/actions/permissions -F enabled=true`; read back `.enabled` is `true` and runs `.total_count` is still the pre-dispatch total (enabling creates no run).
 
@@ -260,11 +257,13 @@ R5 Dispatch exactly once: `gh workflow run required.yml --ref main`. If the comm
 
 R6 Watch and disable in ONE command line so the disable runs on every outcome: find the single run id with `gh run list --workflow required.yml --json databaseId,headSha,event,status`, assert exactly one new run beyond the pre-dispatch total, `headSha` equals H and event is `workflow_dispatch`, then `gh run watch ID --exit-status; gh api -X PUT repos/szTheory/xkq/actions/permissions -F enabled=false`. Run the watch in the background; never cancel the run, never `gh run rerun`. If the session is interrupted while Actions is enabled, the first action on resume is the disable command.
 
-R7 Verify disabled: read back `.enabled` prints `false` and runs `.total_count` is exactly the pre-dispatch total plus one.
+R7 Verify disabled: read back `.enabled` prints `false` and runs `.total_count` is exactly the recorded pre-dispatch total plus one.
 
 R8 Download into a fresh empty directory under ignored `build/evidence/phase4-hosted-H12/`: `gh run download ID --repo szTheory/xkq --dir <that directory>`. Treat the downloaded files as untrusted data; only `--evidence-check` reads them. The evidence directory is the extracted `ci-required-evidence-ID-1` subdirectory.
 
 R9 Evidence check at H, before any follow-up commit: `/bin/bash checks/ci-workflow.sh --evidence-check --evidence-dir <evidence directory>`. It needs local `git rev-parse HEAD` equal to the hosted `source_commit` and the identity tree equal to the current tree hash, so if HEAD already moved, run it from a detached worktree of H (`git worktree add --detach <path> H`) using that worktree's script. Record a failure's `FAIL-REASON` verbatim; a failure and a complete-but-slow result both retain their logs; there is no rerun.
+
+R9b Hosted evidence gate: the downloaded artifact's `--evidence-check` MUST pass (it needs local HEAD equal to the hosted commit) before anything is called evidence or any requirement is proposed for closure. A failure there is recorded as a failure whatever the lane said. Rule: a collector or evidence-check change must be proven against the real layout (a scratch-inventory `scripts/check.sh` run, then collect, then check) before any evidence window is spent.
 
 R10 Report the verdict against the unchanged targets (reported, not enforced): the lane step duration from `gh api repos/szTheory/xkq/actions/runs/ID/jobs --jq '.jobs[0].steps[] | select(.name=="Run the required lane once") | [.started_at,.completed_at,.conclusion]'` compared with 150s idle and 240s loaded as pass or miss, plus per-step durations and total job minutes (critical-path review required by AGENTS.md, with low-risk saving candidates but no change made), the listed compute cost (whole minutes times $0.062, ceiling about $1.55 at the 25-minute job cap), and the explicit sentence that the hosted run executed tree H, not the locally qualified `5278d4bd54dc` tree (reference the delta list in G5).
 
@@ -272,4 +271,4 @@ R11 Record (docs-only commit): set `hosted_consumed=yes` in the window record, a
 
 **Never-rerun rule:** no second dispatch, no `gh run rerun`, no push while Actions is enabled, no re-enable after R7; a further run needs a new exact owner approval and a new candidate.
 
-Cost note: four hosted runs so far (two failed required runs and two probes), about $0.25 at the listed rate (an estimate, not a bill); the total hosted spend cap is $5 under the owner's `approve`. macOS-15 is about $0.062 per started minute, worst case about $1.6 (25 minutes) for the one evidence run; recurring push and pull-request triggers would add the same ceiling per trigger if Actions were left enabled.
+Cost note: six hosted runs so far (three required runs and three probes), about $0.45 at the listed rate (an estimate, not a bill); the total hosted spend cap is $5 under the owner's `approve`. macOS-15 is about $0.062 per started minute, worst case about $1.6 (25 minutes) for the one evidence run; recurring push and pull-request triggers would add the same ceiling per trigger if Actions were left enabled.

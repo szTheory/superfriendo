@@ -4,14 +4,15 @@
 and the hosted lane step-cap amendment plus one hosted run on 2026-12-01 (see the
 amendment section). The private repository exists with Actions disabled. One
 dispatch was rejected before any run was created (see the correction section).
-Hosted run 46765782584 (window 1, candidate `0d373547c6ac`) failed in the
-LLVM install step before the lane ran. Hosted run 46772683523 (window 2, candidate
-`0866d9e253dc`) failed at the installed-size check of the same step, after a
-successful install, before the lane ran. Two probe runs (46769712830 failed,
-46769920283 passed) exercised the install steps only, on a separate `probe`
-branch. Actions stays disabled. A replacement candidate (window 3, size-measurement
-fix) is PREPARED LOCALLY, is NOT APPROVED and has not been pushed or run (see the
-third amendment).
+Six hosted runs exist. Run 46765782584 (window 1, candidate `0d373547c6ac`) failed
+in the LLVM install step before the lane ran. Run 46772683523 (window 2, candidate
+`0866d9e253dc`) failed at the installed-size check of the same step. Run 46786464626
+(window 3, candidate `fe75ff4a1ff2`) passed the required lane (42/42 rows and 42
+controls, 73 s) and then failed in the evidence collector, so the hosted evidence is
+incomplete by this repo's own checker. Three probe runs ran on a separate `probe`
+branch (46769712830 failed, 46769920283 passed, 46785815957 passed). Actions stays
+disabled. A replacement candidate (window 4, evidence-collector fixes) is PREPARED
+LOCALLY, is NOT APPROVED and has not been pushed or run (see the fourth amendment).
 
 ## Exact proposal
 
@@ -422,7 +423,7 @@ fields in `docs/decisions/phase4-runtime-windows.md` and the blockquote above, a
 the orchestrator writes a fresh ignored approval record for A. Until then
 `--authority-check` refuses with `authority.runtime-window-not-approved`, by design.
 
-**Parent binding.** A commit cannot contain its own hash. `source_commit` and
+**Parent binding (history, superseded by the fourth amendment).** A commit cannot contain its own hash. `source_commit` and
 `source_tree_sha256` in the decision record name the PARENT P: the commit
 `7a23664507644c97de217701c8629aa7d369769f`, which contains the workflow fix and the checker, with its clean tree hash
 `5591eecf6efb3ec5b993fa165078200eb096a39845799fa0c6778da49edd80a8`. The candidate H is the child commit that contains this record; it differs from
@@ -469,6 +470,112 @@ a run by `git rev-parse HEAD` at evidence time and by an ignored
   locally qualified tree. No claim may say a hosted run tested the locally
   qualified tree.
 
+## Amendment 2026-12-02 (fourth): evidence-collector fixes and replacement evidence candidate (PREPARED, NOT APPROVED)
+
+**Why.** Hosted run 46786464626 (window 3, candidate `fe75ff4a1ff2bcfbe3179f3c0e027de49a777018`)
+passed the required lane: `CHECK RESULT: PASS (42/42 required, 42 controls,
+lane=required)` in 73 s on a 5-CPU `macos-15` runner. That 73 s is a single
+measurement reported against the 150/240-second targets (not enforced), not a trend.
+Then `Collect required evidence` failed in under 1 s with `cp: ... environment.tsv
+and ... environment.tsv are identical (not copied)` and `FAIL-REASON:
+ci.evidence.copy-environment`. Two collector defects: (1) the environment report
+`$RUNNER_TEMP/ci-required-evidence/environment.tsv` lies inside the collector's
+target directory, so the unconditional copy was a file onto itself; (2) the collector
+read the run identity from inside the run directory, but `checks/identity-validate.sh`
+writes it at `build/check/run-identity.txt`, the parent of `build/check/work`, so the
+retained artifact has no identity and its manifest says `source_tree_sha256=missing`.
+The repo's own `--evidence-check` on a copy of the artifact refuses with
+`FAIL-REASON: ci.evidence.source-tree`; the hosted evidence is incomplete. Window 3 is
+consumed (`hosted_consumed=yes`) and is not rerun.
+
+**What changed.** The checker only (`checks/ci-workflow.sh`): the environment copy
+skips a file that is already the target; the identity is read from
+`build/check/run-identity.txt` (a regular, non-symlink file) and copied to
+`required/run-identity.txt`; an absent identity with results present refuses
+`evidence.identity-source-missing`; new controls run the collector against a layout
+shaped like `scripts/check.sh` output (verified once against a scratch-inventory
+`scripts/check.sh` run) and then the checker; layout pins on `scripts/check.sh` and
+`checks/identity-validate.sh`; two new G5 pins, `prior_hosted_run_result_3` and
+`evidence_identity_source`. `evidence_check` is unchanged and not weakened.
+
+**What did not change.** The workflow bytes and `workflow_sha256`, permissions,
+triggers, runner, pinned action SHAs, the LLVM and Wasmtime pins and steps, the
+evidence upload step, the 42 required rows, every row timeout, the 150/240-second
+targets (reported, not enforced) and the caps 25/10/10/2.
+
+**What stays unverified.** The fixed collector has run only against the local
+scratch-inventory layout and synthetic fixtures. The hosted runner's own
+`build/check/run-identity.txt` was never retained, so its presence is inferred from the
+passing identity row and not observed. A hosted `--evidence-check` has never passed on
+a real artifact. The 73 s lane time is one sample on a 5-CPU runner. cmake 4.5.1,
+Apple clang 17.0.0 and Node v22 on the runner differ from local.
+
+**Process lesson.** The evidence path must be exercised against a layout produced by
+the real runner, and the hosted artifact's `--evidence-check` must pass, before any
+requirement closes.
+
+**Cost.** Six hosted runs, about $0.45 at the listed $0.062 per started macOS minute
+(an estimate, not a bill). The total hosted spend cap is $5; the evidence run ceiling
+is about $1.55.
+
+**AUTHORITY: window 4 is NOT APPROVED.** The owner has not replied about window 4. The
+grant for window 3 is exhausted. An executor MUST NOT enable Actions, push, dispatch
+or rerun anything on this candidate until the owner approves. Closing FND-05 and
+FND-06 on the current artifact is a separate owner disposition and is not recorded.
+
+**Approval protocol (not executed).** After an owner reply, ONE docs-only child commit
+A2 of the candidate H changes only the window-4 `decision` and owner-reply fields in
+`docs/decisions/phase4-runtime-windows.md` and this section's blockquote, and the
+orchestrator writes a fresh ignored approval record for A2. Until then
+`--authority-check` refuses with `authority.runtime-window-not-approved`, by design.
+
+**Parent binding.** A commit cannot contain its own hash. `source_commit` and
+`source_tree_sha256` in the decision record name the PARENT P: the commit
+`28704d0152ca63a39d2b3994d28c32bcc6214358`, which contains the checker fixes, with its clean tree hash
+`618a670de8c5e62e417c72b3eb4ad9021d9b8071d40be74e1ef0a3a91b57525f`. The candidate H is the docs-only child that contains this record; the
+workflow bytes are identical at P and H and `workflow_sha256` binds both. H is never
+named in a tracked file; it is bound to a run by `git rev-parse HEAD` at evidence time
+and by an ignored `build/evidence/phase4-hosted-<candidate-12>/approval.tsv`.
+
+### Local versus hosted delta (fourth)
+
+- Locally qualified commit LQ: `5278d4bd54dc6c2a3c55052152196b1a9ba59c5a` (local
+  required lane PASS 42/42 rows and controls in 98.17 seconds, loaded; local
+  evidence only).
+- Parent P: `28704d0152ca63a39d2b3994d28c32bcc6214358`.
+- Command run by the executor at P: `git diff --name-only 5278d4bd54dc HEAD`,
+  output:
+  `.github/workflows/required.yml`,
+  `.planning/REQUIREMENTS.md`,
+  `.planning/ROADMAP.md`,
+  `.planning/STATE.md`,
+  `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-CI-REVIEW.md`,
+  `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-HANDOFF.md`,
+  `.planning/phases/04-headless-runner-and-installed-artifact-proof/04-RUNTIME.md`,
+  `.planning/quick/261201-oaa-record-passing-phase-4-required-lane-and/261201-oaa-PLAN.md`,
+  `.planning/quick/261201-oaa-record-passing-phase-4-required-lane-and/261201-oaa-SUMMARY.md`,
+  `.planning/quick/261201-oek-g5-hosted-ci-amendment-raise-lane-step-c/261201-oek-PLAN.md`,
+  `.planning/quick/261201-oqv-fix-hosted-workflow-runner-context-parse/261201-oqv-PLAN.md`,
+  `.planning/quick/261201-p2g-record-hosted-run-46765782584-result-llv/261201-p2g-PLAN.md`,
+  `.planning/quick/261201-p2g-record-hosted-run-46765782584-result-llv/261201-p2g-SUMMARY.md`,
+  `.planning/quick/261201-pgn-hosted-probe-track-decision-record-and-l/261201-pgn-PLAN.md`,
+  `.planning/quick/261201-pgn-hosted-probe-track-decision-record-and-l/261201-pgn-SUMMARY.md`,
+  `.planning/quick/261201-pno-port-verified-llvm-local-tap-install-fix/261201-pno-PLAN.md`,
+  `.planning/quick/261201-q2l-hosted-evidence-run-2-failed-on-llvm-siz/261201-q2l-PLAN.md`,
+  `.planning/quick/261201-sbj-hosted-evidence-run-3-lane-pass-failed-i/261201-sbj-PLAN.md`,
+  `.planning/todos/done/2026-11-11-qualify-required-lane-runtime.md`,
+  `checks/ci-workflow.sh`,
+  `docs/decisions/G5-hosting.md`,
+  `docs/decisions/phase4-hosted-probe-2026-12-01.md`,
+  `docs/decisions/phase4-runtime-windows.md`,
+  `docs/performance.md`.
+- Candidate H changes only three docs files relative to P: this record, the window
+  record and the Phase 4 CI review. The workflow and checker are byte-identical at P
+  and H.
+- In plain words: a hosted run would execute tree H or the approval child A2, NOT the
+  locally qualified tree. No claim may say a hosted run tested the locally qualified
+  tree.
+
 ## Decision record
 
 ```text
@@ -484,8 +591,8 @@ visibility=private
 default_branch=main
 workflow=.github/workflows/required.yml
 workflow_sha256=9a4f1e16a079f7a3f1b6ecfc5c49bffd155c866cf2284ec2536d778829ab718a
-source_commit=7a23664507644c97de217701c8629aa7d369769f
-source_tree_sha256=5591eecf6efb3ec5b993fa165078200eb096a39845799fa0c6778da49edd80a8
+source_commit=28704d0152ca63a39d2b3994d28c32bcc6214358
+source_tree_sha256=618a670de8c5e62e417c72b3eb4ad9021d9b8071d40be74e1ef0a3a91b57525f
 checkout_action_sha=3d3c42e5aac5ba805825da76410c181273ba90b1
 upload_action_sha=cf430e030ddbb5b0abf93d22962f4752f3646cd9
 runner_label=macos-15
@@ -532,13 +639,15 @@ correction_owner_reply=yes
 correction_owner_reply_attribution=owner
 correction_date=2026-12-01
 prior_candidate_result=dispatch-rejected-http-422-no-run-no-compute
-runtime_window_sequence=3
+runtime_window_sequence=4
 install_fix_owner_reply=approve
 install_fix_owner_reply_attribution=owner
 install_fix_date=2026-12-01
 prior_hosted_run_result=run-46765782584-failed-llvm-install-lane-not-run
 prior_hosted_run_result_2=run-46772683523-failed-llvm-size-check-lane-not-run
 installed_size_method=du-sk-cellar-llvm@21-no-dereference
+prior_hosted_run_result_3=run-46786464626-lane-pass-collector-failed-evidence-incomplete
+evidence_identity_source=build-check-run-identity-txt-copied-to-required
 install_method=local-tap-xkq-local-trusted-no-git-fully-qualified
 hosted_total_spend_cap_usd=5
 ```
