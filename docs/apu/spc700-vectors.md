@@ -4,7 +4,7 @@
 flags, direct page selection by PSW.P with in-page wrap of indexes and 16-bit pointers, bit and carry
 operations on 13-bit absolute bit addresses, MUL, DIV, DAA, DAS, XCN, TCALL, PCALL, BRK and RETI. It follows
 the purity rules at the top of `c/apu/spc700.h`, which `checks/apu-purity.sh` enforces on the compiled
-objects with the same rules as `checks/core-purity.sh`. It is not wired into the machine yet.
+objects with the same rules as `checks/core-purity.sh`. Plan 07-07 includes it in the machine (docs/apu/integration.md).
 
 ## Evidence
 
