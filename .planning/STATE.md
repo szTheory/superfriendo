@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 11
 current_phase_name: Save States and Trace Tooling
-current_plan: Not started
-status: planning
-stopped_at: Completed 11-02-PLAN.md
-last_updated: "2026-12-02T22:12:25.711Z"
+current_plan: 4 of 9
+status: executing
+stopped_at: Completed 11-03-PLAN.md
+last_updated: "2026-12-02T22:31:56.315Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 complete, transitioned to Phase 11
-state_head: 0a70e9b9da710af0056ab2f64d3b0ac7545cfd8b
+state_head: 1053ed7e2c0f3ce4095c9a56313da4fbcbc3cf6b
 progress:
   total_phases: 12
   completed_phases: 10
   total_plans: 86
-  completed_plans: 75
+  completed_plans: 76
   percent: 83
 ---
 
@@ -32,10 +32,11 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 
 Earlier update (superseded): **Update 2026-12-02 (Phases 6-7 close):** Phase 6 COMPLETE (required lane 48/48 in 79 s and owner-local lane 2/2 on 9f21186, local). Phase 7 executed and lane-verified but NOT marked complete: independent verification (`.planning/phases/07-audio-subsystem/07-INDEPENDENT-VERIFICATION.md`) is gaps_found because the ROADMAP text "DSP quirks at sample level" is unmet (owner decision B1); APU-02..04 complete. Lane timing 79.28 s vs 150 s idle / 240 s loaded targets (reported, not enforced; load not recorded). Four earlier failing required runs (registry duplicate kind, two over-long claim statements, identity-validate order) were real defects, fixed. Audit: `.planning/m2-MILESTONE-AUDIT.md`. No tag, version or release. G6, G7, G10, G11 untouched.
 
-Phase: 10 (Evidence Hardening) complete 2026-12-02 (`10-VERIFICATION.md` passed with declared warnings; required lane 49/49 on 771c2c3, local). Next: Phase 11 (Save States and Trace Tooling), owner-approved, not started.
-Current Plan: Not started (Phase 11)
-Status: Ready to plan Phase 11; no release, tag or push; G6, G7, G10, G11 untouched
-Last activity: 2026-12-02 — Phase 10 complete, transitioned to Phase 11
+Phase: 11 (Save States and Trace Tooling) executing; plans 11-01 to 11-03 executed locally (summaries on disk), 11-04 to 11-09 not started. Phases 1-10 complete (Phase 10: `10-VERIFICATION.md` passed with declared warnings).
+Current Plan: 4 of 9
+Total Plans in Phase: 9
+Status: Ready to execute
+Last activity: 2026-12-02 — Plan 11-03 executed (runner snapshot capture and resume, row snapshot-roundtrip)
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
@@ -94,6 +95,7 @@ Progress: [████████░░] 83% (Phases 1-10 complete; Phases 6-1
 | Phase 10 P05 | 60min | 3 tasks | 9 files |
 | Phase 11 P01 | about 3h | 3 tasks | 20 files |
 | Phase 11 P02 | 2h | 3 tasks | 15 files |
+| Phase 11 P03 | about 1h | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -180,6 +182,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-01: lane budget enforced as running total of attributed seconds (10 of 40 s used)
 - [Phase 11]: Restore requires cursor and audio clock equal the clock and no pending line (settle invariants); the differential found the preflight accepts up to 262 pending lines that settle faults on
 - [Phase 11]: Mutant sweep job bound min(8, ncpu) to hold the required lane; lane running total 19 of 40 s after 11-02
+- [Phase 11]: 11-03: accumulators derived from the restore output except chunk_index, next_event and audio_boundary_clock (stored in the sidecar); a fourth capture point added; snapshot-roundtrip stays a required row
 
 ### Pending Todos
 
@@ -250,8 +253,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T22:12:24.853Z
-Stopped at: Completed 11-02-PLAN.md
+Last session: 2026-12-02T22:31:55.549Z
+Stopped at: Completed 11-03-PLAN.md
 Resume file: None
 
 Next actor: Phase 11 is owner-approved and ready to plan (no gate pending); owner decisions still needed for release items. Phases 1-10 are complete (planning milestone 1 closed without a release; planning milestone 2 audited in `.planning/m2-MILESTONE-AUDIT.md`, scope extended to Phases 6-9). Owner decisions still needed: G6, G7 (LFU-04), G10, G11, a G3-class fixture decision before any DSP-accuracy phase, and the choice of the next phase (timing fidelity and profile breadth, or release readiness). A new WASM parity window is requested only when the next core change makes it worthwhile (`docs/decisions/phase9-half-colour-rule-2026-12-02.md`). Historical text about Phases 5-7 gates is superseded.
