@@ -8,25 +8,39 @@ qualified route.
 ## Exact native installed artifact
 
 The retained native candidate package is bound to source commit
-`e9b43808e85a71038c49abb638bf42eb7f78be65`, source tree
-`ef8fe586d6267e0e1b43b31930fc77908a6b2c2b01979d4b42529693e003fdd8`, clean
-worktree, build ID `ef8fe586d6267e0e`, AppleClang 21.0.0.21000101, CMake 4.4.3
-and `Darwin-arm64`. The package manifest is
+`5278d4bd54dc6c2a3c55052152196b1a9ba59c5a`, source tree
+`7ea63574cb2de5894fa2bbd39b948d267e48b68028c69fa1b61bf6cf3eb3b330`, clean
+worktree, build ID `7ea63574cb2de589`, AppleClang 21.0.0.21000101, CMake 4.4.3
+and `Darwin-arm64`. This is the candidate that passed the local required lane
+and throughput windows (04-RUNTIME.md). The package manifest is
 `xkq-package-manifest-v1`, SHA-256
-`e576d86c9cf49b2b94acbb22db32d17a3d95664bfb689284d16e311d03e0d641`. Its
-payload entries are SHA-256 followed by a tab and package-relative path:
+`3573d80fac7021b0eb3235ce4bd55ca0754f7df11eea7ef9e830f436d310b9a4`. Its
+payload entries are SHA-256 followed by a tab and package-relative path (read
+from the retained manifest, not re-derived by hand):
 
 | Package path | SHA-256 |
 |---|---|
-| `bin/xkq-run` | `ff565c47e715191291d2d9c437b0a57c0259b9f82c971a7bdd3da695dcabe20f` |
+| `bin/xkq-run` | `059dcf4d543a678eeb2918410a27d2a1de7b909553c2b3f3d2e7ba75ae6e2d8a` |
 | `bin/sha256.vectors` | `bdd5a1db57b55536bdd88ccf1986d5896204f2a00303c47fb09c5e020251f9fb` |
 | `include/xkq/xkq.h` | `d4870dce854d8577eddb746c7e32f8a44a00cf9e92c2d588c0ff9093a7d51732` |
-| `lib/libxkq.a` | `06f429b70d8969fa0683260d617fda1a000fcdf23ae31ca28d6f55bada860cae` |
+| `lib/libxkq.a` | `feaa3ba29a3968641fee8bcfe02134c4646c86a83c54c36efadb8050193990cc` |
+| `lib/cmake/xkq/xkqConfig.cmake` | `2933a9ff663855a56e4b58e399944c14e1ce9cce99ca725cdf5f444073094e37` |
+| `lib/cmake/xkq/xkqConfig-noconfig.cmake` | `24e9943c0c57da25e4a40ffa0ae6abb07ed4c0d4ce91b36547d4448f2b6b37ea` |
+| `share/xkq/docs/decisions/G4-first-profile.md` | `c73f14ed9a51588367bf658f9a2e4b3c03b9a8333903910fb1320c86ddaf554d` |
 | `share/xkq/profiles/s0-ntsc-lorom.profile` | `5271a745e58230037dfea980dfc0ea0dbaa31bebacc0d5b8d48aee969f359522` |
-| `share/xkq/source-identity.tsv` | `21a5a86384f56db6da6632f98007510ed1aa0b598b736ef390b4396f15a5fa2a` |
+| `share/xkq/source-identity.tsv` | `12df656cb10bd819a7b893c8161e06cd8ab1a0dbae5aae73b923aa80ce379da8` |
 
-The package also contains the two CMake config files and the installed G4
-profile-decision record; their hashes are in the complete manifest at
+Re-seal note (2026-12-02): these values replace the earlier `e9b4380` seal. They
+were read from the retained moved package at
+`build/phase4-runtime/package-manifest/install-moved/share/xkq/package.sha256`
+and cross-checked against that package's `xkq-run-manifest-v1`
+(`baseline-run/run.manifest`) and the throughput logs. The hosted-passing commit
+`b614af9b71dd` (run 46794378889) changed only `.github/workflows/required.yml`,
+`checks/ci-workflow.sh` and docs relative to `5278d4bd54dc`; no source, header,
+library, runner or profile input changed, but the package was not rebuilt at
+that commit, so the package identity stays bound to `5278d4bd54dc`.
+
+The complete manifest is at
 `build/phase4-runtime/package-manifest/install-moved/share/xkq/package.sha256`.
 The package is a local evidence artifact, not a release. The public C header is
 explicitly experimental: there is no ABI/API stability promise or versioned
@@ -102,11 +116,7 @@ retention gap for RUN-05 only and granted no lane, throughput or hosted window.
 | RUN-04 | Complete, observer-only per the 2026-11-12 owner interpretation (`docs/decisions/phase4-audio-scope.md`): `checks/audio-observer.sh --selftest` (16 named cases) and `--scope-record-check` pass (re-confirmed 2026-12-01). S0 machine audio remains counted silence; machine waveform work stays Phase 7; no waveform or audio-quality claim. |
 | RUN-05 | Complete, determinism control only: the Q4-authorised native/WASI replay re-run passed on 2026-12-01 with four equal digest pairs (04-RUNTIME.md "RUN-05 WASI replay re-run"). No browser claim. |
 | PRF-10 | Complete: installed throughput samples on one identified workload (three on 2026-11-12, three on 2026-12-01 at candidate 5278d4bd54dc), outside the PR gate; required lane PASS 42/42 rows and 42 controls in 98.17 seconds in loaded mode against the unchanged 240-second ceiling (idle 150-second target not measured). Evidence: 04-RUNTIME.md "Consumed required-lane and throughput windows at 5278d4bd54dc". Harness wall time and emulated throughput remain separate. |
-| FND-05, FND-06 | Pending: the local workflow policy passes, but there is no hosted run or hosted critical-path record; the local required-lane pass does not substitute. See [`04-CI-REVIEW.md`](04-CI-REVIEW.md). |
-
-The `5278d4bd54dc` installed package (manifest sha256 `3573d80f...`) is a later candidate than the one sealed
-above; its lane and throughput evidence is in 04-RUNTIME.md. The package identity in this handoff must be re-sealed
-to the final candidate once the hosted-CI step closes or the candidate otherwise stops moving.
+| FND-05, FND-06 | Complete: hosted run 46794378889 (commit `b614af9b71dd`, window 4) passed the canonical required lane (42/42, 61 s) and its retained artifact passes `--evidence-check` (run from a checkout of that commit); measured critical path in [`04-CI-REVIEW.md`](04-CI-REVIEW.md). The hosted run executed tree `b614af9b71dd`, not the locally qualified `5278d4bd54dc` tree. |
 
 Keep `hardware_accuracy=model-not-qualified`,
 `profile_scoped_claims=none`, `audio=silent-count-model`,
