@@ -1,0 +1,53 @@
+# Hand-derived pixel assertions for the "Prism Pad" m7 run (mode 7 with every preset). Derived by hand from
+# fixtures/prism-pad/{assets.spec,consts.inc,inputs.spec} and the 09-04 stage contract, never from the model output
+# (tools/prism-model.c) and never from an emulator run. Concatenated after expected-m7.expect by the replay.
+#
+# Colour: SNES 15-bit BGR = R + 32*G + 1024*B (full brightness). Palette: p0 backdrop (4,8,12) = 0x3104;
+#   p1 (30,10,2) = 0x095e, p2 (6,24,8) = 0x2306, p3 (8,12,28) = 0x7188, p4 (20,20,20) = 0x5294,
+#   p9 (31,20,20) = 31+640+20480 = 21151 = 0x529f, p10 (20,31,20) = 20+992+20480 = 21492 = 0x53f4,
+#   p12 (31,31,20) = 31+992+20480 = 21503 = 0x53ff.
+# Texture rule: texel (px,py) belongs to tile (tx,ty) = (px>>3, py>>3), character n = 1 + ((tx + 2*ty) AND 3); within the
+# character every texel has index n except the diagonal (px AND 7 == py AND 7) which has index 8 + n (9 a b c).
+# Frame convention: frame N shows the machine state after NMI N-1. Timeline: Start edges at NMI 4, 7, 10, 13 (stage 4,
+# preset 0); A edges at NMI 21, 31, 41 give presets 1, 2, 3. Every probe is at least four frames after its edge.
+# Frame 20 (preset 0 identity, A = D = 1.0, B = C = 0: px = x, py = y):
+#   (0,0) tile (0,0) char 1, diagonal -> idx 9 -> p9; (1,0) char 1 off the diagonal -> idx 1 -> p1;
+#   (9,0) tile (1,0) char 2 off the diagonal -> p2; (8,8) tile (1,1) char 1+((1+2)&3) = 4, diagonal -> idx 12 -> p12;
+#   (17,3) tile (2,0) char 3 off the diagonal -> p3; (255,223) tile (31,27) char 1+((31+54)&3) = 2, texel (7,7) diagonal
+#   -> idx 10 -> p10.
+assert m7f20-0-0 video.f20.px(0,0) == 0x529f
+assert m7f20-1-0 video.f20.px(1,0) == 0x095e
+assert m7f20-9-0 video.f20.px(9,0) == 0x2306
+assert m7f20-8-8 video.f20.px(8,8) == 0x53ff
+assert m7f20-17-3 video.f20.px(17,3) == 0x7188
+assert m7f20-255-223 video.f20.px(255,223) == 0x53f4
+# Frame 26 (preset 1, rotate 90 degrees, A = D = 0, B = 1.0, C = -1.0, CX = CY = 128: px = Sy, py = 256 - Sx):
+#   (0,0) texel (0,256) tile (0,32) char 1+((0+64)&3) = 1, diagonal (0,0) -> p9; (10,0) texel (0,246) tile (0,30) char 1,
+#   (0,6) off -> p1; (255,0) texel (0,1) char 1 off -> p1; (0,5) texel (5,256) char 1, (5,0) off -> p1;
+#   (100,20) texel (20,156) tile (2,19) char 1+((2+38)&3) = 1, texel (4,4) diagonal -> p9.
+assert m7f26-0-0 video.f26.px(0,0) == 0x529f
+assert m7f26-10-0 video.f26.px(10,0) == 0x095e
+assert m7f26-255-0 video.f26.px(255,0) == 0x095e
+assert m7f26-0-5 video.f26.px(0,5) == 0x095e
+assert m7f26-100-20 video.f26.px(100,20) == 0x529f
+# Frame 36 (preset 2, M7SEL $01 horizontal flip, identity matrix: px = 255 - x, py = y):
+#   (0,0) texel (255,0) tile (31,0) char 1+(31&3) = 4, (7,0) off -> p4; (255,0) texel (0,0) char 1 diagonal -> p9;
+#   (8,8) texel (247,8) tile (30,1) char 1+((30+2)&3) = 1, (7,0) off -> p1; (251,3) texel (4,3) char 1 off -> p1;
+#   (247,7) texel (8,7) tile (1,0) char 2, (0,7) off -> p2.
+assert m7f36-0-0 video.f36.px(0,0) == 0x5294
+assert m7f36-255-0 video.f36.px(255,0) == 0x529f
+assert m7f36-8-8 video.f36.px(8,8) == 0x095e
+assert m7f36-251-3 video.f36.px(251,3) == 0x095e
+assert m7f36-247-7 video.f36.px(247,7) == 0x2306
+# Frame 46 (preset 3, M7SEL $80 transparent outside, identity matrix, HOFS $1FC0 = -64: px = x - 64, py = y). Texels with
+# px < 0 lie outside the 1024-texel field and are transparent: the backdrop p0 shows (TM = BG1 only, no colour math).
+#   (0,0), (63,0), (0,100) -> px < 0 -> backdrop 0x3104; (64,0) texel (0,0) char 1 diagonal -> p9;
+#   (65,0) texel (1,0) off -> p1; (72,8) texel (8,8) tile (1,1) char 4, diagonal -> idx 12 -> p12;
+#   (255,223) texel (191,223) tile (23,27) char 1+((23+54)&3) = 2, texel (7,7) diagonal -> idx 10 -> p10.
+assert m7f46-0-0 video.f46.px(0,0) == 0x3104
+assert m7f46-63-0 video.f46.px(63,0) == 0x3104
+assert m7f46-0-100 video.f46.px(0,100) == 0x3104
+assert m7f46-64-0 video.f46.px(64,0) == 0x529f
+assert m7f46-65-0 video.f46.px(65,0) == 0x095e
+assert m7f46-72-8 video.f46.px(72,8) == 0x53ff
+assert m7f46-255-223 video.f46.px(255,223) == 0x53f4

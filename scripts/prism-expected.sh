@@ -80,6 +80,32 @@ case "${1:-}" in
         echo "FAIL-REASON: scenario.expect-too-large $r has $((sc + pc)) asserts, above the 64 limit" >&2
         bad=1
       fi
+      # concatenated replay expectation: EXPECT_MAX_FILE and EXPECT_MAX_LINE (consumer/expect.h)
+      cat "$PD/expected-$r.expect" > "$T/$r.cat"
+      if [ -f "$PD/expected-$r-pixels.expect" ]; then
+        cat "$PD/expected-$r-pixels.expect" >> "$T/$r.cat"
+        # pixel file shape: every line is blank, a comment, or `assert NAME video.fN.px(X,Y) == 0xhhhh` (lowercase
+        # hex only: consumer/expect.c rejects uppercase), with distinct names and unique frame/pixel pairs
+        if ! awk '
+          /^#/ || /^$/ { next }
+          /^assert [A-Za-z0-9_-]+ video\.f[0-9]+\.px\([0-9]+,[0-9]+\) == 0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f]$/ {
+            if (seen_n[$2]++) { print "duplicate name " $2; bad = 1 }
+            if (seen_p[$3]++) { print "duplicate pixel " $3; bad = 1 }
+            next }
+          { print "bad line " NR ": " $0; bad = 1 }
+          END { exit bad }' "$PD/expected-$r-pixels.expect" >&2; then
+          echo "FAIL-REASON: scenario.pixels-malformed expected-$r-pixels.expect" >&2
+          bad=1
+        fi
+      fi
+      if [ "$(wc -c < "$T/$r.cat" | tr -d ' ')" -gt 16384 ]; then
+        echo "FAIL-REASON: scenario.expect-too-large $r concatenation is above 16384 bytes" >&2
+        bad=1
+      fi
+      if [ "$(awk 'length > 256' "$T/$r.cat" | wc -l | tr -d ' ')" != 0 ]; then
+        echo "FAIL-REASON: scenario.expect-too-large $r has a line above 256 characters" >&2
+        bad=1
+      fi
     done
     [ "$bad" = 0 ] || exit 1 ;;
   --selftest) selftest ;;
