@@ -74,7 +74,7 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 
 ### libfuturo Integration (scratch proof)
 
-- [ ] **LFU-01**: A scratch-clone adapter proof runs the machine through libfuturo for one profile and one content, and produces results byte-identical to the headless runner, labelled non-qualifying
+- [x] **LFU-01**: A scratch-clone adapter proof runs the machine through libfuturo for one profile and one content, and produces results byte-identical to the headless runner, labelled non-qualifying
 - [x] **LFU-02**: Adapter refusal and negative controls pass, including failed load preserving the receiver and allocation-failure behavior
 - [x] **LFU-03**: A gap list marks each libfuturo mismatch (input timing, stereo audio unit, fixed geometry, content/resource slots, observation, build/fetch path) as "profile rule" or "contract change" with its trigger; no libfuturo contract extension is proposed speculatively
 - [ ] **LFU-04**: Any committed change to libfuturo or another sibling repo, and any qualified route requiring a public pinned origin, waits for owner authority `[GATE: sibling-repo, public-private]`
@@ -186,7 +186,7 @@ Populated during roadmap creation (2026-11-09). Phase mapping follows `.planning
 | PKG-01 | Phase 4 | Complete |
 | PKG-02 | Phase 4 | Complete |
 | PKG-03 | Phase 4 | Complete |
-| LFU-01 | Phase 5 | Partial: byte-identity is NOT established for the runner's progress and video digests; scope (non-qualifying scratch proof: raw audio byte-identical, raw video identical via documented lossless mapping, five progress columns identical through lf_*; runner progress and video digests not reproducible through lf_*, recorded in GAP-LIST row 6; evidence docs/libfuturo-proof/RESULT.md) |
+| LFU-01 | Phase 5 | Complete as scoped (owner accepted 2026-12-02, docs/decisions/lfu01-scoped-acceptance-2026-12-02.md): non-qualifying scratch proof; raw audio byte-identical, raw video identical via documented lossless mapping, 5 of 9 progress columns match; runner progress and video digests are NOT reproducible through lf_* (contract gap, GAP-LIST.md); byte-identity is not claimed beyond this scope |
 | LFU-02 | Phase 5 | Complete (25 controls pass incl. failed load preserving receiver and allocation failure at all 5 ordinals; docs/libfuturo-proof/RESULT.md) |
 | LFU-03 | Phase 5 | Complete (7-row classified gap list, docs/libfuturo-proof/GAP-LIST.md) |
 | LFU-04 | Phase 5 | Pending (gates G6, G7) |

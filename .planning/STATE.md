@@ -3,15 +3,15 @@ gsd_state_version: "1.0"
 current_phase: 05
 current_phase_name: libfuturo Adapter Proof and Milestone Close
 current_plan: 3
-status: phase_5_executed_partial_lfu01_rel01
+status: milestone_1_complete_without_release
 stopped_at: Session resumed, proceeding to resume
 last_updated: "2026-12-01T23:30:00.000Z"
 last_activity: 2026-12-01
-last_activity_desc: "Phase 4 verified and closed (04-VERIFICATION.md passed); handoff re-sealed; Phase 5 next"
+last_activity_desc: "Planning milestone 1 closed without release: Phase 5 complete (LFU-01 accepted as scoped, REL-01 lane pass 42/42 in 74 s); LFU-04 and G6-G11 remain owner decisions"
 state_head: 967e45f75ebd5dfcab84a928336358a4d5b14f2c
 progress:
   total_phases: 7
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 58
   completed_plans: 58
   percent: 57
