@@ -1015,3 +1015,11 @@ What this does not test (not_tested): the snapshot parser (no code until Phase 1
 mutation based, and finds shallow and structural defects only); recording semantics beyond parse, content check and round trip;
 `consumer/replay.c` file I/O and command-line parsing; a WASI build of the fuzzer; and the absence of defects: a clean run proves only that
 the stated number of seeded inputs survived, and no claim cites this row.
+
+`core-mutants` sweep time (plan 10-03 investigation, 2026-12-02): the required lane ran 190 to 238 s under load with `core-mutants` at 111 to 150 s of it.
+Reusing the pristine test objects for the `c/core/sys.c` rows is safe (a mutated `.c` or `.inc` reaches the tests only through the per-mutant core object;
+the include scan refuses reuse otherwise) and left the output byte-identical (77 detected by exactly their declared cases, none survived, `--control` unchanged),
+but three alternating A/B pairs measured 69.7 s mean for both scripts (load 10 to 51), so the change was not kept. Per mutant, at load 57: copy 0.35 s,
+core object 0.12 s, test build 0.35 s, 201 per-case process launches 2.75 s. The cost is the per-case launches under the owner-set weight 4;
+a batch case runner or a higher job cap would be the next levers and each needs a design or cap decision. Wall time is load dependent, so the lane-budget row
+stays the time control.
