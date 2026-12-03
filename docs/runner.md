@@ -206,15 +206,51 @@ provided.
 ### Comparing two traces: `xkq-trace-diff`
 
 `xkq-trace-diff A.trace B.trace` reads two `xkq-trace-v0` files in lock step and prints the first place they differ.
-It is a build-tree tool of the consumer project (target `xkq-trace-diff`, next to `xkq-replay` in the consumer build
-directory); it is not installed and not part of the package. It compares text; it does not explain a difference.
+`xkq-trace-diff --bytes A.xkqs B.xkqs` does the same for two snapshot files. It is a build-tree tool of the consumer
+project (target `xkq-trace-diff`, next to `xkq-replay` in the consumer build directory); it is not installed and not part
+of the package. It compares text and bytes; it does not explain a difference, and it adds no claim about hardware.
 
 | Output (stdout) | Exit | Meaning |
 |-----------------|------|---------|
-| `SAME lines=N` | 0 | every step line is identical; N is the number of step lines |
-| `DIVERGE step=S clock=C field=F a=X b=Y` | 1 | the first differing step S (the ordinal of the line, from 0) and the first differing column F in column order; C is the `clock` column of trace A |
+| `SAME lines=N` | 0 | every step line (and the footer) is identical; N is the number of step lines |
+| `DIVERGE step=S clock=C field=F a=X b=Y` | 1 | the first differing step S (the ordinal of the line, from 0) and the first differing field F; C is the `clock` column of trace A (of the trace that has the line, for `eof`) |
+| `NOTE identity KEY differs` | (continues) | printed before the result, once per identity-line field that differs (`content_sha256`, `recording_sha256`, `profile`, `chunk`, `lookahead`, `cap`, `hash_every`); the comparison goes on |
+| `REFUSED: ID` | 2 | malformed or unsupported input; the detail (file and line) is on stderr |
 
-A step is one `xkq_advance(1)` call, so S names a call, not an instruction.
+A step is one `xkq_advance(1)` call, so S names a call, not an instruction. Fields, in the order they are tried:
+the columns `step`, `clock`, `kind`, `ticks`, `events`, `frames`, `records`, `ovf`, `chunk`, `state_sha256`, then the
+`rec` column. `rec` is compared record by record and reported as `rec[I].SUB` (I is the 0-based record index) with
+SUB one of `t_start`, `addr` (low 24 bits of `w0`), `pin` (high 8 bits of `w0`), `value`, `has_value`, `w1_other`
+(bits 9 to 15 of `w1`), `driven`, `latch`, `cost`, `stall`, in that order; a different number of listed records is
+`rec.count`. Two traces whose step lines are equal but whose footers differ give `footer.KEY` with KEY one of `steps`,
+`chunks`, `ovf_steps`, `ticks`.
+
+`field=eof` means one trace ends before the other. `step` is the index of the first line one trace lacks, and `a=` and
+`b=` say what each file has there: `present` (a step line), `footer` (the footer line) or `eof` (nothing). A trace cut
+after k step lines (no footer) gives `step=k a=present b=eof` against the full trace. Argument order only swaps `a=` and
+`b=`.
+
+A difference that does not cross a step end is invisible to the step columns. Example: an input event at clock T and one
+at T+1 are applied at the same bus access, so the step lines are equal; with the chunk-end state hash switched on the
+chunk-end line differs in `state_sha256` anyway, because the machine state holds the event time. A shifted event that
+does cross a step end shows as a different `events` column at the step that ends at or after T. Both cases are asserted
+in `checks/trace-diff.sh`.
+
+Refusals: `trace.open` (a file cannot be opened), `trace.version` (line 1 of either file is not `xkq-trace-v0`, or the
+file is empty), `trace.columns` (line 3 is not the v0 column header), `trace.syntax` (the identity line, a step line or
+the footer is malformed: wrong column count, a non-decimal number, an unknown kind, a hex field that is not lowercase
+hex of its fixed width, more than 32 records in a list, a line longer than 8192 bytes, a NUL byte, a last line without a
+line feed, a line after the footer). A trace without a footer is not malformed; it is a cut trace (`eof`). Syntax is
+checked line by line up to the first divergence: a malformed line after the first difference is not reached.
+
+`--bytes` reads each file whole (at most 1048576 bytes, else `REFUSED: bytes.size`; unreadable is `bytes.open`) and
+prints `SAME bytes=N`, `DIVERGE field=length a=N b=M` (unequal sizes, checked first) or
+`DIVERGE offset=O section=NAME field=byte+K a=XX b=YY` for the first differing file offset O (decimal). NAME comes from
+the checked-in section table `consumer/state_layout.h`: `header` (file bytes 0 to 63), the 42 payload sections at file
+offset 64 plus their payload offset, `trailer` (the last 4 bytes of a 528476-byte snapshot), or `unmapped` beyond that;
+K is the byte offset inside the section. The tool refuses with `bytes.layout` when the table is not contiguous from 0
+or does not sum to 528408 (checked at every `--bytes` run); the check script anchors three hand-counted offsets against
+the table. Field-level names inside a section are not provided.
 
 ## Ownership and failures
 
