@@ -1776,3 +1776,51 @@ in `xkq_restore`, and the core writer and restore call it again (cases `cart.sna
 
 Mutants of this code are not in the required table (`checks/mutants.tsv` stays 91 plus `none`); they live in the separate scheduled table of plan 12-06 (DEV2-M8). The required sweep excludes `cart.*` and `sram.*`.
 Nothing here is a hardware observation, a compatibility statement or a claim about real or commercial HiROM cartridges.
+
+### Phase 12 cartridge generator and HiROM guest
+
+Plan 12-03 (CRT-01). `tools/gen-cart.c`, `scripts/gen-cart.sh` and `fixtures/s0/diag-cart.spec` are a separate generator for cartridge guest images: no assembler, no toolchain pin, no third-party byte.
+`tools/gen-s0.c`, `scripts/gen-s0.sh`, `fixtures/s0/diag-s0.spec`, `checks/s0-source.sh` and the five S0 ledger rows are byte-identical to `753297c` (`git diff --quiet 753297c -- ...` and a row diff by id), and `checks/s0-source.sh`
+still regenerates the five images byte-identically. The compile line is `clang -std=c17 -O0 -Wall -Wextra -Werror -pedantic` (the gen-s0 flags with optimisation off, a byte emitter of a few hundred lines gains nothing from it).
+The spec reader is strict: an unknown, duplicate, invalid or missing key is an error. Licence stays `unselected`, redistribution `repo-internal`, approval `n-a-original` (D-25 vocabulary); no licence was chosen.
+
+Ledger rows: the committed spec row `cart-diag-source` and two `generated-build-only` rows, `cart-hirom-pass` and `cart-hirom-fail` (128 KiB each, source the spec, build command the script, toolchain as the S0 rows). The images are never
+committed. `scripts/gen-cart.sh` has a ledger mode (`GSD_LEDGER_FIXTURE_ID` and `GSD_LEDGER_FIXTURE_PATH`) that writes only the named row's image and rejects every other id/path pair (`gen-cart: unknown fixture-ledger identity`).
+`checks/check-ledger.sh` builds each generated row twice; a traced run showed four `gen-cart.c` compiles for the two rows (the S0 rows cost ten), about 0.06 s per build. `ensure_cart_fixtures` (beside `ensure_s0_fixtures`)
+writes into its own directory `CHECK_OUT/fixtures/cart-source/run-a`, verifies each image against its ledger hash and regenerates through a temporary directory with an atomic rename; `core-tests`, `core-mutants`
+and, unguarded, `s0-replay` call it (the lane runs `s0-replay` with `REUSE_CURRENT_PREREQUISITES=1`, where no cart image is built by the reuse block). `checks/dag.tsv` names the write set `fixtures/cart-source`.
+
+The guest (128 KiB, map byte `$21`, header at file `0xFFC0`, reset vector `0x8000` at file `0xFFFC`, size code 7) uses no PPU, NMI, IRQ or DMA, and every vector word points at its own idle loop. It reads twelve cells, sets failure bit
+i when read i differs from its expected tag, and writes the report at `$7E:1F00` (version 1, failure word, then the verdict word last: `0x600d` pass, `0xdead` fail). Marker cells are unique one-byte tags in a constant `0x55` fill:
+`A1` at file `0x000100`, `A2` at `0x008F00`, `A3` at `0x010100`, `A4` at `0x018100`.
+
+| Read | CPU address | Expected tag | File offset | Source status |
+|-----:|-------------|--------------|-------------|---------------|
+| 0 | `$C0:0100` | A1 | `0x000100` | primary (linear view) |
+| 1 | `$40:0100` | A1 | `0x000100` | community-sourced mirror, not tested against hardware |
+| 2 | `$C0:8F00` | A2 | `0x008F00` | primary |
+| 3 | `$00:8F00` | A2 | `0x008F00` | primary (upper half of bank `$C0`) |
+| 4 | `$80:8F00` | A2 | `0x008F00` | primary |
+| 5 | `$40:8F00` | A2 | `0x008F00` | community-sourced mirror, not tested against hardware |
+| 6 | `$C1:0100` | A3 | `0x010100` | primary |
+| 7 | `$41:0100` | A3 | `0x010100` | community-sourced mirror, not tested against hardware |
+| 8 | `$C1:8100` | A4 | `0x018100` | primary |
+| 9 | `$01:8100` | A4 | `0x018100` | primary |
+| 10 | `$C2:0100` | A1 | `0x000100` | community-sourced image-size mirror, not tested against hardware |
+| 11 | `$C3:8100` | A4 | `0x018100` | community-sourced image-size mirror, not tested against hardware |
+
+The fail twin is the same program with read 3 expecting A3: it reports `0xdead` with failure bits `0x0008`. The two images differ at exactly three file offsets, `0x807E` (the expected tag), `0xFFDC` and `0xFFDE` (the
+complement and checksum low bytes); `cart.hirom-twin-diff` lists them as literals and compares every other byte. Through the core (`cart.hirom-guest-pass`, `cart.hirom-guest-fail`, checked peek of the report) and through the
+facade (contract cases `hirom-guest-pass` and `hirom-guest-fail` on `s0-ntsc-hirom`, advanced in chunks under a 3-frame watchdog) the pass image reports `0x600d` with no failure bits and the twin `0xdead` with `0x0008`; the same image under
+`s0-ntsc-lorom` is refused as `snes.header-missing` and a following advance is `BAD_STATE` (`hirom-under-lorom`). The control `hirom-guest-wrong-expectation-control` feeds the twin the pass expectation and must end `s0.assertions`
+(`S0-CONTROL ... ok` in `checks/s0-replay.sh --control`). Negative control run during the plan: a `<< 15` bank shift in `c/core/bus.inc` made the pass guest report `0xdead` with failure bits `0x07c0` (reads 6 to 10), reverted
+with no diff.
+
+Alias audit (every build, so every ledger build): each expected tag must differ from the byte that a 15-bit bank shift, a `0x1F` bank mask, the LoROM formula applied to the same address and a bank-ignoring fallback would read,
+unless that formula lands on the same file offset (it then cannot tell); each tag differs from the fill and from the other tags; each of the shift, LoROM and bank-ignoring alternatives is told apart from the truth by at least one read
+(the `0x1F` mask cannot differ on an image of 128 KiB or less). A failing audit exits non-zero with `cart.alias`. `scripts/gen-cart.sh --selftest` prints `CONTROL NAME detected` for each of: strict reader (unknown, duplicate, missing key), alias audit (tag equal
+to the fill, two markers sharing a tag, a read set that tells no formula apart), fail twin expectation equal to the pass expectation, determinism (two builds identical) and the ledger refusal of an unknown id/path pair.
+
+`not_tested`: the guest depends on the `$40-$7D` mirror (reads 1, 5, 7) and the image-size mirror (reads 10, 11), each a convention recorded as two-source in `docs/cart-map-sources.md`, and the pass verdict therefore rests on
+community statements for those reads; nothing here was observed on a cartridge. The guest does not exercise cartridge RAM, FastROM timing, ExHiROM, coprocessors or any peripheral. A pass shows that the model is self-consistent with the
+documented table and that the 65816 core runs code from a HiROM reset vector; it is not a hardware observation and states nothing about any real or commercial cartridge.
