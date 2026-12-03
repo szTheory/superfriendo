@@ -977,16 +977,23 @@ static void scn_apu_cycles(xkq_core_snes *m, uint32_t bad) {
 static void scn_head(xkq_core_snes *m, uint32_t bad) { m->state.snes_input_head = bad != 0u ? 16u : 15u; }
 static void scn_count(xkq_core_snes *m, uint32_t bad) {
   uint32_t i;
-  for (i = 0u; i < 16u; i++) CHECK(xkq_core_snes_queue_input(&m->state, 0u, 1u + i, m->state.clock + 100000u + 50u * i) == XKQ_SNES_INPUT_OK);
+  /* all sixteen events at ONE time: with count = 17 the loop reads the head slot a second time (index (head + 16) % 16), and every other
+   * condition (order, last_at, has_last, state bits, cursor) still holds, so only `count > XKQ_SNES_INPUT_QUEUE_CAP` can refuse
+   * (the earlier row used rising times, so the order check refused it first: verifier W2, mutant count > CAP + 1 survived) */
+  for (i = 0u; i < 16u; i++) CHECK(xkq_core_snes_queue_input(&m->state, 0u, 1u + i, m->state.clock + 100000u) == XKQ_SNES_INPUT_OK);
   if (bad != 0u) m->state.snes_input_count = 17u;
 }
-static void scn_queue_two(xkq_core_snes *m) {
-  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0001u, m->state.clock + 5000u) == XKQ_SNES_INPUT_OK);
-  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0002u, m->state.clock + 6000u) == XKQ_SNES_INPUT_OK);
-}
 static void scn_queue_order(xkq_core_snes *m, uint32_t bad) {
-  scn_queue_two(m);
-  if (bad != 0u) m->state.snes_input_at[(m->state.snes_input_head + 1u) % 16u] = m->state.clock + 4000u; /* before the first */
+  /* three events at +5000, +9000, +9500; the bad machine moves the THIRD to +7000 (before the second) and sets last_at to the same value,
+   * so has_last, last_at == the final slot, and every time at or after the cursor still hold: only the ascending-order test can refuse
+   * [5000, 9000, 7000] (the earlier row put the second event before the first and also broke last_at, which refused it first) */
+  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0001u, m->state.clock + 5000u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0002u, m->state.clock + 9000u) == XKQ_SNES_INPUT_OK);
+  CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0003u, m->state.clock + 9500u) == XKQ_SNES_INPUT_OK);
+  if (bad != 0u) {
+    m->state.snes_input_at[(m->state.snes_input_head + 2u) % 16u] = m->state.clock + 7000u;
+    m->state.snes_input_last_at = m->state.clock + 7000u;
+  }
 }
 static void scn_queue_cursor(xkq_core_snes *m, uint32_t bad) {
   CHECK(xkq_core_snes_queue_input(&m->state, 0u, 0x0001u, m->state.clock + 5000u) == XKQ_SNES_INPUT_OK);
@@ -1376,6 +1383,9 @@ static void case_snap_facade_fields(void) {
   CHECK(fresh->state.clock == 0u);
   CHECK(snap_facade_try(&b, fresh, 0u, 0u, 0u) == NULL);
   snap_expect_refusal("advanced=1 at clock 0", snap_facade_try(&b, fresh, 1u, 0u, 0u), "snapshot.facade");
+  /* advanced = 2 on a clock-0 machine: the second condition alone (2 == 1 is false, clock > 0 is false) would accept it, so only the
+   * range test `advanced > 1` can refuse this one (verifier W2: the bound was unpinned at clock 0) */
+  snap_expect_refusal("advanced=2 at clock 0", snap_facade_try(&b, fresh, 2u, 0u, 0u), "snapshot.facade");
   free(fresh);
   free(image);
   snap_bench_close(&b);
@@ -1441,6 +1451,11 @@ static void case_snap_refusal_leaves_state(void) {
     memcpy(twin, b.dst[0], sizeof(*twin)); /* the dst and twin advanced equally; keep them equal */ \
   } while (0)
   LEAVES_FROM("magic", "snapshot.magic", edited[0] ^= 1u);
+  /* every magic byte is checked (the fourth was unpinned: verifier W2); header_len is checked before the payload length */
+  LEAVES_FROM("magic byte 1", "snapshot.magic", edited[1] ^= 1u);
+  LEAVES_FROM("magic byte 2", "snapshot.magic", edited[2] ^= 1u);
+  LEAVES_FROM("magic byte 3", "snapshot.magic", edited[3] ^= 1u);
+  LEAVES_FROM("header_len", "snapshot.length", edited[8] ^= 1u);
   LEAVES_FROM("version", "snapshot.version", edited[4] = 2u);
   LEAVES_FROM("length", "snapshot.length", edited[60] ^= 1u);
   LEAVES_FROM("profile", "snapshot.profile", edited[12] = 'x');
@@ -1729,6 +1744,9 @@ static void case_snap_read_write_identity(void) {
       v = (uint64_t)(r->lo + (int64_t)((x >> 20) % span));
       if (strcmp(r->name, "snes_nmitimen") == 0) v &= 0xB1u;
       if (strcmp(r->name, "spc_ctl") == 0) v &= 0x87u;
+      /* the seeded draw gave 0 here, so a read that dropped the commit of dsp_wr_flag was invisible (verifier W2, c-apu-wrflag-skip):
+       * the one in-range value that differs from the power-on 0 is forced; the stream x above is unchanged */
+      if (strcmp(r->name, "spc_dsp_wr_flag") == 0) v = 1u;
       for (j = 0u; j < r->width; j++) in[at + e * r->width + j] = (uint8_t)(v >> (8u * j));
     }
   }
