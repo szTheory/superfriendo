@@ -48,6 +48,7 @@ sram.export-import-identity
 sram.import-refusals
 sram.import-gate
 sram.snapshot-predicate
+sram.guest-power-cycle
 cpu.emulation-sh-forced
 cpu.hand-abs-x-bank-carry
 cpu.hand-adc-16bit-zero

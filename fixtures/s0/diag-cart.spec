@@ -84,3 +84,55 @@ report_version_offset=0
 report_verdict_offset=1
 report_failure_offset=3
 report_scratch_offset=0x40
+
+# ---- SRAM guest (plan 12-05): a 32 KiB LoROM image, map byte $20, type $02 (ROM, RAM, battery), size code 5, RAM size byte 1
+# (1024 << 1 = 2048 bytes), header at file 0x7FC0, reset vector 0x8000 at file 0x7FFC, constant non-zero fill. The guest reads
+# byte 0 of $70:0000 (0 means blank, the written tag means a saved boot, anything else is failure bit 0x0010), on a blank
+# boot checks that cells 0..2047 are zero (bit 0x0001) and writes p(i) = (i & 0xFF) xor 0xA5, then on both boots reads every
+# cell back, compares each byte with p(i) (bit 0x0004), sums the bytes as a 16-bit value (bit 0x0002 when it differs from the
+# literal below), compares the mirror cells (bit 0x0008) and stores the versioned report at $7E:1F00 with the boot kind word
+# at report offset 5 and the sum word at offset 7. The verdict word is written last.
+#
+# Hand derivation: p(i) over one 256-cell block is a permutation of 0..255 (xor with a constant), so a block sums to
+# 255 * 256 / 2 = 32640; eight blocks (2048 cells) sum to 261120 = 0x3FC00; the low 16 bits are 0xFC00. The fail twin
+# expects 0xFC01 and so reports 0xdead with bit 0x0002. p(0) = 0xA5 (non-zero, so a written cell 0 differs from blank),
+# p(1) = 0xA4, p(255) = 0x5A; the mirror cells k = 0x000, 0x001, 0x07F, 0x123, 0x7FF hold 0xA5, 0xA4, 0xDA, 0x86, 0x5A (all
+# non-zero and none equals the ROM fill). Mirror bases $70:0800, $7D:0000, $F0:0000, $FF:0000 reach the 2 KiB array through
+# the model's window convention (docs/cart-map-sources.md rows 14, 15, 17: weakly sourced, community-sourced convention, not
+# tested against hardware).
+
+[sram-guest]
+sg_image_bytes=0x8000
+sg_header_offset=0x7fc0
+sg_map_mode=0x20
+sg_cartridge_type=0x02
+sg_rom_size=5
+sg_ram_size=1
+sg_region=1
+sg_reset_address=0x8000
+sg_fill_byte=0x55
+sg_cell_base=0x700000
+sg_cells=0x800
+sg_pattern_xor=0xa5
+sg_blank_byte=0x00
+sg_written_tag=0xa5
+sg_sum_pass=0xfc00
+sg_sum_fail=0xfc01
+sg_kind_blank=1
+sg_kind_written=2
+sg_kind_offset=5
+sg_sum_offset=7
+sg_bit_blank=0x0001
+sg_bit_sum=0x0002
+sg_bit_pattern=0x0004
+sg_bit_mirror=0x0008
+sg_bit_disc=0x0010
+sg_mirror_k_1=0x000
+sg_mirror_k_2=0x001
+sg_mirror_k_3=0x07f
+sg_mirror_k_4=0x123
+sg_mirror_k_5=0x7ff
+sg_mirror_base_1=0x700800
+sg_mirror_base_2=0x7d0000
+sg_mirror_base_3=0xf00000
+sg_mirror_base_4=0xff0000
