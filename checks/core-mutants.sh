@@ -575,6 +575,7 @@ CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 export CHECK_OUT
 . "$ROOT/scripts/lib/ensure-s0-fixtures.sh" || exit 2
 ensure_s0_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.s0-fixtures'; exit 2; }
+ensure_cart_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.cart-fixtures'; exit 2; }
 
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null)
 case "$JOBS" in ''|*[!0-9]*) JOBS=1 ;; esac
