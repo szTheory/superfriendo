@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 current_phase: 12
 current_phase_name: Cartridge and Region Breadth
-current_plan: "3 of 8 (Phase 12: 12-01 complete)"
+current_plan: "4 of 8 (Phase 12: 12-03 complete)"
 status: executing
-stopped_at: Completed 12-02-PLAN.md
-last_updated: "2026-12-03T04:31:39.913Z"
+stopped_at: Completed 12-03-PLAN.md
+last_updated: "2026-12-03T04:55:00.000Z"
 last_activity: 2026-12-03
-last_activity_desc: Plan 12-01 executed (DEV2-M8, registry rows, mutant harness flags, three-source record, B12m 132.26 s)
-state_head: f852ba074a8e3b051d5e8aef4407102014f970bf
+last_activity_desc: Plan 12-03 executed (gen-cart generator, HiROM guest pass/fail twins, alias audit, ledger rows, core and facade guest cases; lane 132.36 s idle)
+state_head: e632d44e58b97caa2e39e893758a34097c597ac2
 progress:
   total_phases: 12
   completed_phases: 11
   total_plans: 94
-  completed_plans: 84
-  percent: 89
+  completed_plans: 85
+  percent: 90
 ---
 
 # Project State
@@ -33,14 +33,14 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Earlier update (superseded): **Update 2026-12-02 (Phases 6-7 close):** Phase 6 COMPLETE (required lane 48/48 in 79 s and owner-local lane 2/2 on 9f21186, local). Phase 7 executed and lane-verified but NOT marked complete: independent verification (`.planning/phases/07-audio-subsystem/07-INDEPENDENT-VERIFICATION.md`) is gaps_found because the ROADMAP text "DSP quirks at sample level" is unmet (owner decision B1); APU-02..04 complete. Lane timing 79.28 s vs 150 s idle / 240 s loaded targets (reported, not enforced; load not recorded). Four earlier failing required runs (registry duplicate kind, two over-long claim statements, identity-validate order) were real defects, fixed. Audit: `.planning/m2-MILESTONE-AUDIT.md`. No tag, version or release. G6, G7, G10, G11 untouched.
 
 Phase: 12 (Cartridge and Region Breadth) in progress; Phase 11 (Save States and Trace Tooling) closed natively 2026-12-03 (`11-VERIFICATION.md` human_needed: native half delivered, WASI half pending owner window, not approved, not run); plans 11-01 to 11-08 executed locally (summaries on disk), 11-09 (verifier triage) executed with the WASM window ask left to the orchestrator. Phases 1-10 complete (Phase 10: `10-VERIFICATION.md` passed with declared warnings).
-Current Plan: 3 of 8 (Phase 12: 12-01 complete)
+Current Plan: 4 of 8 (Phase 12: 12-03 complete)
 Total Plans in Phase: 8
-Status: Phase 12 in progress, 12-02 next. Open owner item: WASM window ask on the final clean HEAD (STA-01 WASI half; any later commit invalidates it)
-Last activity: 2026-12-03 — Plan 12-01 executed (DEV2-M8 first, registry rows, core-mutants --table/--expect/--id/--exclude-prefix, three-source cartridge record, B12m 132.26 s from three idle runs). Earlier: Plan 11-09 executed (verifier triage: W1 fixed, required lane 52/52 in 140.10 s idle, +37.3 s wall delta of 40; WASM window ask left to the orchestrator)
+Status: Phase 12 in progress, 12-04 next. Open owner item: WASM window ask on the final clean HEAD (STA-01 WASI half; any later commit invalidates it)
+Last activity: 2026-12-03 — Plan 12-03 executed (standalone gen-cart emitter, original HiROM guest with a fail twin and an alias audit, ledger rows, ensure_cart_fixtures, core and facade guest cases, required lane 52/52 in 132.36 s idle against B12m 132.26 s). Earlier: Plan 12-01 executed (DEV2-M8 first, registry rows, core-mutants --table/--expect/--id/--exclude-prefix, three-source cartridge record, B12m 132.26 s from three idle runs). Earlier: Plan 11-09 executed (verifier triage: W1 fixed, required lane 52/52 in 140.10 s idle, +37.3 s wall delta of 40; WASM window ask left to the orchestrator)
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
-Progress: [█████████░] 89% (Phases 1-11 complete, Phase 11 native only; Phases 6-10 local and model-level; no release)
+Progress: [█████████░] 90% (Phases 1-11 complete, Phase 11 native only; Phases 6-10 local and model-level; no release)
 
 ## Performance Metrics
 
@@ -104,6 +104,7 @@ Progress: [█████████░] 89% (Phases 1-11 complete, Phase 11 n
 | Phase 11 P09 | about 3h | 2 tasks | 20 files |
 | Phase 12 P01 | 70m | 3 tasks | 8 files |
 | Phase 12 P02 | about 45min | 3 tasks | 15 files |
+| Phase 12 P03 | about 50min | 4 tasks | 16 files |
 
 ## Accumulated Context
 
@@ -268,8 +269,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T04:31:38.927Z
-Stopped at: Completed 12-02-PLAN.md
+Last session: 2026-12-03T04:55:00.000Z
+Stopped at: Completed 12-03-PLAN.md
 Resume file: None
 
 Next actor: Phase 11 is owner-approved and ready to plan (no gate pending); owner decisions still needed for release items. Phases 1-10 are complete (planning milestone 1 closed without a release; planning milestone 2 audited in `.planning/m2-MILESTONE-AUDIT.md`, scope extended to Phases 6-9). Owner decisions still needed: G6, G7 (LFU-04), G10, G11, a G3-class fixture decision before any DSP-accuracy phase, and the choice of the next phase (timing fidelity and profile breadth, or release readiness). A new WASM parity window is requested only when the next core change makes it worthwhile (`docs/decisions/phase9-half-colour-rule-2026-12-02.md`). Historical text about Phases 5-7 gates is superseded.
