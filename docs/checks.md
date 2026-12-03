@@ -1523,6 +1523,7 @@ rather than raising a ceiling or a timeout. B0 = plan 10-05 at 771c2c3: lane 102
 | 11-07 run 1 (first candidate with the row) | 69330b3 | PASS 52/52 required, 52 controls (run 20261203T000631Z-16121); `BUDGET plan=11-07 real=147.02 load1=5.92 ncpu=18 mode=idle ceiling=150 verdict=ok` | 147.02 (user 613.76, sys 203.19) | idle by the start load (5.92); the machine was busier during the run | 5.92 | core-mutants 86, check-rights 30, core-tests 27, poison-differential 17, checker-selftest 14; trace-determinism 12, trace-diff 12 | 27 | 86 |
 | 11-07 run 2 (after the row was made cheaper) | 05521f4 | PASS 52/52 required, 52 controls (run 20261203T001056Z-42530); `BUDGET plan=11-07 real=152.97 load1=6.54 ncpu=18 mode=idle ceiling=150 verdict=over` | 152.97 (user 610.96, sys 220.13) | idle by the start load (6.54) but the 1-minute load rose to 10.75 during the run (other desktop activity), so this run is over the idle ceiling and is NOT claimed as idle evidence | 6.54 | core-mutants 82, check-rights 37, core-tests 31, poison-differential 25, identity-determinism 19; trace-determinism 12, trace-diff 8 | 31 | 82 |
 | 11-07 run 3 (the one re-measure, same candidate as run 2) | 05521f4 (clean tree, `build/check` moved aside) | PASS 52/52 required, 52 controls (run 20261203T001547Z-51325); `BUDGET plan=11-07 real=132.60 load1=8.11 ncpu=18 mode=idle ceiling=150 verdict=ok` | 132.60 (user 538.66, sys 181.23) | idle (8.11 against the line of 9, close to it) | 8.11 | core-mutants 75, check-rights 29, core-tests 25, checker-selftest 14, poison-differential 14; trace-determinism 11, trace-diff 7 | 25 | 75 |
+| 11-08 final (candidate X `ee6314c`, clean tree, `build/check` moved aside to `build/check-aside-11-08`) | ee6314c | PASS 52/52 required, 52 controls (run 20261203T003029Z-18736, tree 1bd55ce7cc491f6b, worktree clean); `BUDGET plan=11-08 real=135.42 load1=5.11 ncpu=18 mode=idle ceiling=150 verdict=ok` | 135.42 (user 546.14, sys 186.35) | idle (5.11 against the line of 9; the load shown by `uptime` after the run, 9.86, is this lane's own parallelism) | 5.11 | core-mutants 75, check-rights 31, core-tests 27, poison-differential 16, checker-selftest 14; trace-determinism 11, trace-diff 8, snapshot-roundtrip 8 | 27 | 75 |
 
 Plan 11-01 attributed delta: core-mutants +9 s (61 to 70: eleven new core cases run under each of 77 mutants), core-tests +1 s (20 to 21), no new row; attributed total +10 s, wall
 delta against B0 +13.1 s (the rest is load and noise: check-rights +1, build-relocate +1, poison-differential +2, s0-replay -1, consumer-ctest -1). RUNNING TOTAL after 11-01: 10 s of 40 s.
@@ -1586,3 +1587,35 @@ while recording this: the 11-06 total of 28 s was core-tests +6, core-mutants +1
 A sum of all rows added to the lane since B0 at run 3 is core-tests +5, core-mutants +14, `snapshot-roundtrip` 7, `trace-determinism` 11, `trace-diff` 7 = 44 s, while the wall delta of the lane against B0 is
 +29.8 s at idle (132.60 against 102.82), because rows run in parallel. The owner or the orchestrator decides which of the two measures the phase budget means; the ceilings (150 s idle, 240 s loaded) and the
 row timeouts were not edited, and no fallback to the scheduled lane was taken because the measured wall time is inside the ceiling.
+
+## Phase 11 final lane, cumulative accounting and budget verdict (plan 11-08)
+
+Budget ruling (orchestrator, resolving the plan 11-07 question, recorded here as instructed): the phase budget of +40 s idle means the WALL-CLOCK delta of the required lane against B0
+(102.82 s idle, plan 10-05 at 771c2c3), measured idle (1-minute load at start at most 6, re-measured once if contended), because rows run in parallel. The sum of attributed row deltas
+is reported as well as a conservative figure (44 s at 11-07), but it is not the budget measure. The hard ceilings stay 150 s idle and 240 s loaded and are never raised. If a plan would
+push the wall delta over +40 s or the lane over a ceiling, its written fallback is to move a row to the scheduled lane.
+
+Final required lane, candidate X = `ee6314c` (the commit holding the `11-08` lane-budget row; tree clean; `git diff --name-only X Y` of the documentation commit lists only this file):
+PASS 52/52 required, 52 controls, 135.42 s, load 5.11 at start (idle), run 20261203T003029Z-18736. Slowest rows: core-mutants 75, check-rights 31, core-tests 27, poison-differential 16,
+checker-selftest 14 (the critical path is the mutant sweep plus the rows that wait for it; no row of this plan changed it).
+
+| measure | value | against |
+|---------|-------|---------|
+| wall delta of the lane against B0 | +32.6 s (135.42 against 102.82) | +40 s idle budget: INSIDE, 7.4 s remain |
+| lane wall time | 135.42 s at load 5.11 (idle) | 150 s idle ceiling: inside (14.6 s); 240 s loaded ceiling: inside |
+| sum of attributed row deltas (conservative, not the budget) | 48 s: core-tests +7 (20 to 27), core-mutants +14 (61 to 75), snapshot-roundtrip 8, trace-determinism 11, trace-diff 8 | reported only; rows run in parallel |
+
+Per-plan wall deltas against B0 (the measured runs of the table above): 11-01 +13.10 s (idle), 11-02 +25.92 s (loaded, not an idle figure), 11-03 +0.73 s, 11-04 +11.05 s, 11-05 +8.89 s,
+11-06 +26.57 s (run B, idle), 11-07 +29.78 s (run 3, idle), 11-08 +32.60 s (idle). Plan 11-08 added no row to the required lane (the claims add two claim files that `claim-check` reads,
+0 s; `claims-report` 4 s as before) and grew the lane by the +2.8 s noise and growth of the existing rows over the 11-07 run. VERDICT: the phase passes the +40 s idle budget by the
+wall-clock measure (+32.6 s) and both ceilings; by the conservative sum (48 s) it would not, which is why the ruling above names the wall-clock measure. No ceiling, timeout or job bound
+was edited and no fallback to the scheduled lane was needed. Plans after this one (11-09 triage, Phase 12) have 7.4 s of wall budget left and must measure first.
+
+Standalone runs on the same clean candidate X (logs `build/p11-08/*.log`, git-ignored; each started after the lane, load shown by `uptime` at the end of the run):
+`checks/core-mutants.sh`: `91 mutant(s) each detected by exactly its declared cases` (plus the `none` control), 69.9 s real; `checks/claims-report.sh --check`: 15 claim sections match; snapshot fuzz
+`checks/fuzz-parsers.sh --target snapshot`: `FUZZ-OK snap seed=20261202 iters=2000 accepted=664 refused=1336 outcome_digest=70e13235ffda3525`, corpus 44 checks, 24.6 s, and its `--control`
+ends `FAIL-REASON: fuzz.planted-oob` (exit 1, clean run line repeated), 34.3 s; recording fuzz `checks/fuzz-parsers.sh`: rec 300000 (digest 3edec295217dae22), header 60000
+(bfc58eb94df8815a), facade 8000 (43278b4880f8a9dc), 18.6 s, and its `--control` ends `FAIL-REASON: fuzz.planted-oob`, 21.1 s. Individually: claim-lint, inventory-lint, bash32-compat,
+check-names, facade-imports and `check-rights --history` (`RIGHTS clean files=685 blobs=1694`) PASS. The fuzz rows are scheduled and no claim cites them; the numbers are the seeded
+inputs that survived, not coverage.
+
