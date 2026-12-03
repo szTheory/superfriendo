@@ -5223,6 +5223,7 @@ static const case_entry g_cases[] = {
     {"cart.hirom-validate-accept", case_cart_hirom_validate_accept},
     {"cart.power-on-cart-fields", case_cart_power_on_cart_fields},
     {"cart.snapshot-gate", case_cart_snapshot_gate},
+    {"cart.hirom-guest-pass", case_cart_hirom_guest_pass},
     {"snap.crc32c-vector", case_snap_crc32c_vector},
     {"snap.roundtrip-tracer", case_snap_roundtrip_tracer},
     {"snap.write-read-write", case_snap_write_read_write},

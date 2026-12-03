@@ -516,3 +516,105 @@ static void case_cart_snapshot_gate(void) {
   free(himg);
   free(limg);
 }
+
+/* ---- plan 12-03: the generated HiROM guest through the core (images from CHECK_OUT/fixtures/cart-source/run-a) ---- */
+
+static uint8_t *load_cart_image(const char *name, uint32_t *image_bytes) {
+  const char *check_out = getenv("CHECK_OUT");
+  char path[1024];
+  FILE *fp;
+  long end;
+  uint8_t *image;
+  size_t got;
+  if (check_out == NULL || check_out[0] == '\0') check_out = "build/check/work";
+  if (check_out[0] == '/') snprintf(path, sizeof path, "%s/fixtures/cart-source/run-a/%s", check_out, name);
+  else snprintf(path, sizeof path, "%s/%s/fixtures/cart-source/run-a/%s", g_root, check_out, name);
+  fp = fopen(path, "rb");
+  if (fp == NULL) case_failf("cannot open generated cart image %s", path);
+  if (fseek(fp, 0L, SEEK_END) != 0 || (end = ftell(fp)) <= 0L || fseek(fp, 0L, SEEK_SET) != 0) {
+    fclose(fp);
+    case_failf("cannot size generated cart image %s", path);
+  }
+  image = (uint8_t *)malloc((size_t)end);
+  if (image == NULL) {
+    fclose(fp);
+    case_failf("allocation failed loading generated cart image");
+  }
+  got = fread(image, 1u, (size_t)end, fp);
+  if (fclose(fp) != 0 || got != (size_t)end) {
+    free(image);
+    case_failf("short read of generated cart image %s", path);
+  }
+  *image_bytes = (uint32_t)end;
+  return image;
+}
+
+/* Independent header check, written from docs/cart-map-sources.md rows 8, 9, 12, 13 (never from the generator): map byte at
+ * 0xFFD5, type, size code 7 (128 KiB), no RAM, region, complement xor checksum = 0xFFFF where the checksum is the byte sum of
+ * the image with the complement field taken as 0xFFFF and the checksum field as 0, reset vector word 0x8000 at 0xFFFC. */
+static void cart_check_guest_header(const uint8_t *img, uint32_t count) {
+  uint32_t i;
+  uint32_t sum = 0u;
+  uint32_t complement;
+  uint32_t checksum;
+  CHECK(count == 131072u);
+  CHECK(img[0xFFD5u] == 0x21u && img[0xFFD6u] == 0u && img[0xFFD7u] == 7u && img[0xFFD8u] == 0u && img[0xFFD9u] == 1u);
+  CHECK(img[0xFFFCu] == 0x00u && img[0xFFFDu] == 0x80u);
+  complement = (uint32_t)img[0xFFDCu] | ((uint32_t)img[0xFFDDu] << 8);
+  checksum = (uint32_t)img[0xFFDEu] | ((uint32_t)img[0xFFDFu] << 8);
+  for (i = 0u; i < count; i++) {
+    if (i == 0xFFDCu || i == 0xFFDDu) sum += 0xFFu;
+    else if (i == 0xFFDEu || i == 0xFFDFu) sum += 0u;
+    else sum += img[i];
+  }
+  CHECK((complement ^ checksum) == 0xFFFFu);
+  CHECK(checksum == (sum & 0xFFFFu));
+  /* the marker cells hold the four unique tags, and the fill is none of them (hand-written literals) */
+  CHECK(img[0x000100u] == 0xA1u && img[0x008F00u] == 0xA2u && img[0x010100u] == 0xA3u && img[0x018100u] == 0xA4u);
+  CHECK(img[0x000101u] == 0x55u && img[0x008F01u] == 0x55u && img[0x010101u] == 0x55u && img[0x018101u] == 0x55u);
+}
+
+/* Runs the guest from its reset vector under the HiROM profile in 8192-clock chunks. Watchdog: 3 frames of master clock
+ * (3 * 1364 * 262); the guest is a few hundred instructions, so a run past the watchdog is a defect, never a pass. The report
+ * is read with the checked peek: version at $7E:1F00, failure word at $7E:1F03, verdict word at $7E:1F01. */
+static void cart_expect_hirom_guest(const char *name, uint32_t expected_verdict, uint32_t expected_failure_bits) {
+  uint32_t count = 0u;
+  uint8_t *img = load_cart_image(name, &count);
+  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  xkq_core_sys *s;
+  const char *refusal;
+  uint32_t verdict = 0u;
+  uint32_t version;
+  uint32_t failure_bits;
+  uint64_t watchdog = 3u * 1364u * 262u;
+  uint64_t start;
+  CHECK(snes != NULL);
+  cart_check_guest_header(img, count);
+  CHECK(xkq_core_snes_validate_cart(img, count, 1u, 0u) == (const char *)0);
+  refusal = xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, count, 1u, 0u);
+  if (refusal != (const char *)0) case_failf("HiROM guest image refused: %s", refusal);
+  s = &snes->state;
+  start = s->clock;
+  while (s->clock - start < watchdog) {
+    uint32_t status = xkq_core_sys_run(s, s->clock + 8192u);
+    if (status != XKQ_RUN_TARGET || s->fault != XKQ_FAULT_NONE)
+      case_failf("guest run status=%u fault=%u pc=%04x pbr=%02x", (unsigned)status, (unsigned)s->fault, (unsigned)s->pc, (unsigned)s->pbr);
+    verdict = cart_peek_byte(snes, 0x7E1F01u) | (cart_peek_byte(snes, 0x7E1F02u) << 8);
+    if (verdict == 0x600Du || verdict == 0xDEADu) break;
+  }
+  if (verdict != 0x600Du && verdict != 0xDEADu) case_failf("guest.timeout no verdict within 3 frames (clock %llu)", (unsigned long long)(s->clock - start));
+  version = cart_peek_byte(snes, 0x7E1F00u);
+  failure_bits = cart_peek_byte(snes, 0x7E1F03u) | (cart_peek_byte(snes, 0x7E1F04u) << 8);
+  if (version != 1u || verdict != expected_verdict || failure_bits != expected_failure_bits)
+    case_failf("%s report version=%u verdict=%04x failure_bits=%04x, expected version 1 verdict %04x bits %04x", name, (unsigned)version,
+               (unsigned)verdict, (unsigned)failure_bits, (unsigned)expected_verdict, (unsigned)expected_failure_bits);
+  printf("CART-GUEST image=%s mapping=hirom clock=%llu verdict=%04x failure_bits=%04x\n", name, (unsigned long long)(s->clock - start),
+         (unsigned)verdict, (unsigned)failure_bits);
+  /* twin: the same image under the LoROM mapping has no LoROM header and is refused before any state change */
+  memset(snes, 0xA5, sizeof(*snes));
+  CHECK(strcmp(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, count, 0u, 0u), "snes.header-missing") == 0);
+  free(snes);
+  free(img);
+}
+
+static void case_cart_hirom_guest_pass(void) { cart_expect_hirom_guest("diag-hirom-pass.sfc", 0x600Du, 0u); }
