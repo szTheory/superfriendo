@@ -1,4 +1,4 @@
-status: confirmed-provisional
+status: confirmed
 gate: G10
 decision: approved
 date: 2026-12-03
@@ -6,9 +6,11 @@ owner_reply: "follow ur recs"
 owner_reply_attribution: owner-direct
 decision_record: docs/decisions/owner-packet-batch-2026-12-03.md
 licence: Apache-2.0
-scope: local files only; nothing published; provisional until the owner or counsel checks it before any public step
+scope: licence choice; chosen by the owner 2026-12-03 (Apache-2.0); counsel review not obtained
 
 # G10 licence: Apache-2.0 (2026-12-03)
+
+Update 2026-12-03 (owner-direct, after the repository became public): "yeah pick apache for license". The owner confirmed Apache-2.0 (D1). Counsel was not consulted; no legal review was obtained. The "provisional" wording below is the state at the time of the original record and is superseded by this line; see `docs/decisions/github-settings-and-actions-2026-12-03.md`. The "chosen on its merits, not inherited from libfuturo" statement stands.
 
 The owner approved the packet's D1: Apache-2.0, chosen on its merits (express patent grant, fit with an embeddable core), not inherited from libfuturo. MIT is the recorded fallback. This is not legal advice; counsel is recommended before any public or commercial release. No public release, repository visibility change, registry upload or tag is authorised by this decision.
 

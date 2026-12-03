@@ -123,7 +123,7 @@ explicit owner decision.
 - **Verification**: Automated checks as early as they give trustworthy feedback; deterministic runs record input timing and machine profile; semantic guest assertions alongside hashes
 - **CI**: One local command matching the fast required CI path; add a CI job only for a distinct recurring failure class; inspect each run's critical path
 - **Authority**: Reversible implementation choices use autonomous defaults; material product/authority/risk choices and external or physical checks are `blocking-human`; never silently accept a new risk or lift an existing stop
-- **Licensing**: Apache-2.0 (owner decision G10, 2026-12-03; chosen on its merits, not inherited from libfuturo; local files only, nothing published; provisional until the owner or counsel checks it before any public step); do not import libfuturo's or any sibling's license by default
+- **Licensing**: Apache-2.0 (owner decision G10, 2026-12-03; chosen on its merits, not inherited from libfuturo; counsel review not obtained; owner re-confirmed 2026-12-03 "pick apache for license"); do not import libfuturo's or any sibling's license by default
 
 ## Open Decisions
 
@@ -134,7 +134,7 @@ choice GSD may make with a recorded recommendation.
 
 | Decision | Status | Class |
 |----------|--------|-------|
-| License | **Decided 2026-12-03 (G10): Apache-2.0**, chosen on its merits, local files only, nothing published; provisional until the owner or counsel checks it before any public step (`docs/decisions/G10-licence.md`) | blocking-human (answered) |
+| License | **Decided 2026-12-03 (G10): Apache-2.0**, chosen on its merits; chosen by the owner 2026-12-03, counsel review not obtained (`docs/decisions/G10-licence.md`, `docs/decisions/github-settings-and-actions-2026-12-03.md`) | blocking-human (answered) |
 | Public vs. private repository / release visibility | **Decided 2026-12-03 (G7): the owner made the repository PUBLIC themselves on 2026-12-03** (after the named checklist; `docs/decisions/public-state-2026-12-03.md`); no release, tag or binary authorised. Name (G11): `szTheory/superfriendo` chosen by the owner, clearance still owner-owned and not done (`docs/decisions/owner-packet-batch-2026-12-03.md`) | blocking-human (answered; repository public; no release authorised) |
 | Fixture and ROM rights (any third-party test ROM or game) | Per-fixture review | blocking-human |
 | Physical-hardware observation, if ever needed | None planned | blocking-human |
