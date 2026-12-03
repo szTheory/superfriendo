@@ -440,14 +440,23 @@ local WASI SDK.
 The hosted runner (5-CPU `macos-15`) is about 3.5 times slower than the owner's machine. The 150 s idle and 240 s loaded
 targets apply to local runs only; they are not hosted budgets. The hosted caps are the 20-minute lane step and 35-minute job
 (G5 seventh amendment, `docs/decisions/G5-hosting.md`), and the row timeouts for check-rights (300 s) and
-poison-differential (180 s) were raised for hosted speed under the same owner ruling. Rows keep their controls; nothing was
+poison-differential (180 s) were raised for hosted speed under the same owner ruling; core-mutants (300 to 600 s) followed
+in the eighth amendment after run 47164443376. Rows keep their controls; nothing was
 skipped or weakened.
 
 First hosted run of the 52-row lane, run 47160460599 (push to `main`, 10 minutes, failure, under the old 10-minute step cap
 and the old row timeouts): 48 of 52 rows passed; check-rights hit its 120 s timeout (E_TIMEOUT; local 30 to 40 s);
 poison-differential passed but its control took 116 s against a 60 s limit (E_CONTROL_WRONG_EXIT); claim-check and
 identity-validate were blocked by check-rights; the lane step took 537 s of the 600 s cap, with core-mutants (316 s) on the
-critical path. Timings after the raise (rerun on `workflow_dispatch`): to be appended by the main session once that run ends.
+critical path. 
+Second hosted run, 47164443376 (push on 96d9208, failure, retained in ignored `build/evidence/hosted-47164443376/`), under the
+raised caps and the check-rights and poison-differential timeouts: those two rows now pass (check-rights 127 s of 300,
+poison-differential 121 s of 180). The only failure is core-mutants, which hit its 300 s row timeout; claim-check and
+identity-validate were blocked by it. SLOWEST: core-mutants 300 s (timeout), check-rights 127 s, poison-differential 121 s,
+core-tests 86 s, identity-determinism 80 s; lane step 532 s of the 1200 s cap. core-mutants is the critical path on the
+hosted runner (316 s in the first run, 300 s at its cap in the second; local about 60 to 75 s). Its row timeout was raised
+300 to 600 s (about twice the hosted time) under the G5 eighth amendment; no check or control was weakened. Timings after
+that raise: not yet measured.
 
 ## Phase 2 rows
 
@@ -458,7 +467,7 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 | cpu-optable | required | L0 | 60 | `optable.inconsistent` | the transcribed opcode or recipe table becomes internally inconsistent |
 | cpu-tables-repro | required | L0 | 60 | `cpu-tables.nonrepro` | the generated CPU tables stop being byte-reproducible or drift from the committed file |
 | core-tests | required | L0 | 180 | `coretest.inventory` | a bus, power-on, CPU or scheduler contract case fails, silently stops running, is skipped, or is added without being inventoried |
-| core-mutants | required | L0 | 300 | `mutants.survived` | a declared core mutant goes undetected or is caught by the wrong cases, so a contract test has become vacuous |
+| core-mutants | required | L0 | 600 | `mutants.survived` | a declared core mutant goes undetected or is caught by the wrong cases, so a contract test has become vacuous |
 | power-on-golden | required | L0 | 120 | `poweron.stream-changed` | power-on bytes change without a new policy id |
 | cpu-mini-vectors | required | L0 | 120 | `cpu.vector-mismatch` | the CPU disagrees with the original hand-derived vectors or the implemented-opcode ratchet |
 | cpu-vectors-controls | required | L0 | 240 | `cpuctl.no-failure` | the vector comparator stops catching a corrupted expectation, a broken opcode byte or a malformed file |

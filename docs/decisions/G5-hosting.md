@@ -743,3 +743,19 @@ What this amendment changes, and only this:
 Cost: the listed macOS rate is $0.062 per minute rounded up per job, so a 35-minute job is at most about $2.17 listed compute.
 The macOS runner price for public repositories is UNVERIFIED and is not claimed to be free. The frozen
 `amended_max_run_cost_usd=1.55` line belongs to the 2026-12-01 approval and is not rewritten.
+
+## Amendment 2026-12-03 (eighth): core-mutants row timeout raised 300 to 600 s after the second hosted run
+
+Owner words (owner-direct, 2026-12-03): "follow ur recs", approving exactly the batch the main session presented: raise the
+`core-mutants` row timeout in `checks/inventory.tsv` from 300 to 600 s (about twice the hosted time), recorded as an extension
+of the seventh-amendment timeout ruling. Nothing else changes.
+
+Evidence: hosted run 47164443376 (push on 96d9208, failure; retained in ignored `build/evidence/hosted-47164443376/`). It failed
+only because core-mutants hit its 300 s row timeout (316 s in run 47160460599). check-rights (127 s of 300) and
+poison-differential (121 s of 180) passed under the seventh-amendment values; claim-check and identity-validate were blocked
+by core-mutants. SLOWEST: core-mutants 300 s (timeout), check-rights 127, poison-differential 121, core-tests 86,
+identity-determinism 80; lane step 532 s.
+
+What this amendment changes, and only this: the `core-mutants` timeout field in `checks/inventory.tsv` (300 to 600). The
+workflow file is untouched, `workflow_sha256` stays `0a4d8df5d2f5ca06953d19852acbca7805644c2fc639be584f10d383e0452f12`, and
+no check, control or mutant was weakened or skipped. The 600 s row timeout is below the 1200 s lane step cap.
