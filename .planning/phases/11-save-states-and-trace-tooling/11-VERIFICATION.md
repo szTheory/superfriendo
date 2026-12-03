@@ -33,12 +33,14 @@ covered_files:
   - "consumer/replay.c"
   - "consumer/trace.h"
   - "consumer/trace_diff.c"
-covered_digest: "v4:sha256:c72d48a69628dd8b060f8d4a78614a96309cd3038a5fd1e832ec2d7a0d701bac"
+covered_digest: "v4:sha256:458105180209f7992126f5bcbed2398d7704a60c7a0eabd48d7920e2c1ddc77a"
 behavior_unverified: 0
 overrides_applied: 0
 ---
 
 # Phase 11: Save States and Trace Tooling Verification Report
+
+> Digest note 2026-12-03 (milestone 3 close): `covered_digest` was stale (stored `v4:sha256:c72d48a696`) because `claims/state-snapshot-001.claim` and `claims/debug-trace-001.claim`, both in `covered_files`, were edited in 181a425 to record the one WASI window, after the digest was written. Regenerated with `gsd-tools verification fingerprint` over the same declared files; no verdict, score or evidence in this report changed. Nothing in the repo's own checks reads this field; only the GSD tooling does....
 
 **Phase Goal:** A deterministic, versioned snapshot and a trace/diff tool exist for the modelled machine, native and WASI.
 **Verified:** 2026-12-03 (tree at 0a4562a, clean, `git status --short` empty)
