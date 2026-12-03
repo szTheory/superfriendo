@@ -32,7 +32,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 
 Earlier update (superseded): **Update 2026-12-02 (Phases 6-7 close):** Phase 6 COMPLETE (required lane 48/48 in 79 s and owner-local lane 2/2 on 9f21186, local). Phase 7 executed and lane-verified but NOT marked complete: independent verification (`.planning/phases/07-audio-subsystem/07-INDEPENDENT-VERIFICATION.md`) is gaps_found because the ROADMAP text "DSP quirks at sample level" is unmet (owner decision B1); APU-02..04 complete. Lane timing 79.28 s vs 150 s idle / 240 s loaded targets (reported, not enforced; load not recorded). Four earlier failing required runs (registry duplicate kind, two over-long claim statements, identity-validate order) were real defects, fixed. Audit: `.planning/m2-MILESTONE-AUDIT.md`. No tag, version or release. G6, G7, G10, G11 untouched.
 
-Phase: 11 (Save States and Trace Tooling) executing; plans 11-01 to 11-04 executed locally (summaries on disk), 11-05 to 11-09 not started. Phases 1-10 complete (Phase 10: `10-VERIFICATION.md` passed with declared warnings).
+Phase: 11 (Save States and Trace Tooling) executing; plans 11-01 to 11-08 executed locally (summaries on disk), 11-09 (verifier triage) executed with the WASM window ask left to the orchestrator. Phases 1-10 complete (Phase 10: `10-VERIFICATION.md` passed with declared warnings).
 Current Plan: 9 of 9
 Total Plans in Phase: 9
 Status: Ready to execute

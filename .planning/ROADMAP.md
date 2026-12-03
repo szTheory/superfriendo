@@ -397,7 +397,7 @@ Plans:
 **Depends on**: Phase 10
 **Requirements**: STA-01, DBG-01
 **Success Criteria** (what must be TRUE):
-  1. A versioned snapshot format round-trips: snapshot + replay of the remainder equals straight-through replay, natively and under WASI (any WASM run needs its own owner window with the exact hash).
+  1. A versioned snapshot format round-trips: snapshot + replay of the remainder equals straight-through replay, natively and under WASI (any WASM run needs its own owner window with the exact hash). Status: native done, WASI pending owner window (prepared and rehearsed natively, not run).
   2. Trace and diff tooling reports the first divergence between two runs with a negative control.
   3. Claims state profile, rung and not_tested lines; no hardware claim.
 **Plans:** 8/9 plans executed in `.planning/phases/11-save-states-and-trace-tooling/` (serial: shared bookkeeping files, one wave each)
@@ -411,7 +411,7 @@ Plans:
 - [x] 11-06-PLAN.md — trace producer: core trace-read entry, facade wrapper, xkq-trace-v0, trace-determinism row, two core mutants (wave 6)
 - [x] 11-07-PLAN.md — xkq-trace-diff (non-installed), --bytes mapping, trace-diff row with tool-mutant sweep (wave 7)
 - [x] 11-08-PLAN.md — claims state-snapshot-001 and debug-trace-001, WASI selftest mode (prepared, not run), window-ask printer, final lane, verifier brief (wave 8)
-- [ ] 11-09-PLAN.md — verifier triage, honest closure, STOP item for the WASM window ask (wave 9, autonomous: false)
+- [x] 11-09-PLAN.md — verifier triage and fixes (W1 resume cursor derived, W2-W7, W9), honest closure; the STOP item for the WASM window ask is for the orchestrator (WASI item: native done, WASI pending owner window) (wave 9, autonomous: false)
 
 ### Phase 12: Cartridge and Region Breadth
 **Goal**: HiROM and battery SRAM work on original in-repo fixtures; PAL only if its timing constants have a primary source.
