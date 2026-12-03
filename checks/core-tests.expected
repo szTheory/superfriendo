@@ -27,6 +27,7 @@ bus.trace-overflow-sticky
 bus.trace-record
 bus.unmapped-read
 bus.unmapped-table
+cart.lorom-validate-pin
 cpu.emulation-sh-forced
 cpu.hand-abs-x-bank-carry
 cpu.hand-adc-16bit-zero
