@@ -47,8 +47,9 @@
 #                byte of vram 64 + 246420 = 246484 (byte+0), last header byte 63, first payload byte 64 (clock_block byte+0), trailer
 #                start 64 + 528408 = 528472. A copy cut to 528470 bytes differs in length only. A file of 1048577 bytes is over the cap.
 #
-# --control: builds a planted tool whose column loop stops after the first column (so a changed clock is never seen), requires the
-# digit-clock scenario to fail for it, and ends with exactly `FAIL-REASON: trace.diff-misses` (exit 1).
+# --control: builds only the two real traces and the planted-clock copy (not the other inputs: the default run covers every scenario against
+# the clean tool), checks that the clean tool passes same and digit-clock, builds a planted tool whose column loop stops after the first
+# column (so a changed clock is never seen), requires the digit-clock scenario to fail for it, and ends with exactly `FAIL-REASON: trace.diff-misses` (exit 1).
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -260,18 +261,17 @@ scn_bytes_trailer() { expect bytes-trailer 1 "DIVERGE offset=528472 section=trai
 scn_bytes_length() { expect bytes-length 1 'DIVERGE field=length a=528476 b=528470' --bytes "$WORK/s20.xkqs" "$WORK/y-cut.xkqs"; }
 scn_bytes_size() { expect bytes-size 2 'REFUSED: bytes.size' --bytes "$WORK/y-big.bin" "$WORK/s20.xkqs"; }
 
-run_scenarios() {  # run_scenarios TOOL : every declared scenario against TOOL; failures accumulate in SFAILS
+run_scenarios() {  # run_scenarios TOOL [LIST] : the declared scenarios (or the scenarios of LIST) against TOOL; failures accumulate in SFAILS
   local name
   TOOL=$1
   SFAILS=""
-  for name in $SCENARIOS; do
+  for name in ${2:-$SCENARIOS}; do
     "scn_$(printf '%s' "$name" | tr '-' '_')"
   done
 }
 
 # ---- inputs: two real traces from the lane's runner, then edited copies ----
-make_inputs() {
-  local pad=0a52 n
+make_inputs_base() {  # the two real traces and the planted-clock copy: all the --control needs
   mkrec s400 "$PASS_IMG" 400
   runtrace s400 --trace-hash-every 1
   cp "$WORK/s400.trace" "$WORK/a.trace" || exit 2
@@ -279,6 +279,11 @@ make_inputs() {
   runtrace s400b --trace-hash-every 1
   cp "$WORK/s400b.trace" "$WORK/a2.trace" || exit 2
   [ "$(wc -l < "$WORK/a.trace" | tr -d ' ')" = 20 ] || { echo "FAIL-REASON: trace.diff-input the base trace has not the derived 20 lines (3 header, 16 steps, footer)"; exit 1; }
+  edit_line "$WORK/a.trace" 14 $'10\t240\t' $'10\t241\t' "$WORK/x-clock.trace"
+}
+make_inputs() {
+  local pad=0a52 n
+  make_inputs_base
   for n in 128 129 130 131; do
     mkrec "e$n" "$PASS_IMG" 400 "$n" "$pad"
     runtrace "e$n" --trace-hash-every 1000000
@@ -287,7 +292,6 @@ make_inputs() {
     esac
   done
   edit_line "$WORK/a.trace" 11 $'7\t168\t' $'8\t168\t' "$WORK/x-step.trace"
-  edit_line "$WORK/a.trace" 14 $'10\t240\t' $'10\t241\t' "$WORK/x-clock.trace"
   edit_line "$WORK/a.trace" 10 'a0:797e1f00:' 'a0:797e1f01:' "$WORK/x-addr.trace"
   edit_line "$WORK/a.trace" 10 'a0:797e1f00:00ff0100:' 'a0:797e1f00:00ff0101:' "$WORK/x-value.trace"
   edit_line "$WORK/a.trace" 10 ',a0:797e1f00:00ff0100:8:0' '' "$WORK/x-count.trace"
@@ -347,12 +351,19 @@ build_variant() {  # build_variant NAME OLD NEW : DIR/xkq-trace-diff from a copy
 sorted_set() {  # sorted_set LIST : a comma or space separated list as one sorted, space separated line
   printf '%s\n' "$1" | tr ', ' '\n\n' | grep -v '^$' | sort | tr '\n' ' '
 }
-sweep() {  # every row of the mutant table: it must fail exactly its declared scenarios
-  local id old new want got bad="" n=0 variant
+sweep() {  # every row of the mutant table: it must fail exactly its declared scenarios (the variants are compiled in parallel first)
+  local id old new want got bad="" n=0 pids="" pid
   while IFS=$'\t' read -r id old new want; do
     case "$id" in ""|\#*) continue ;; esac
-    variant=$(build_variant "m-$id" "$old" "$new") || exit $?
-    run_scenarios "$variant" > "$WORK/sweep-$id.out" 2>&1
+    build_variant "m-$id" "$old" "$new" > "$VARROOT/$id.path" &
+    pids="$pids $!"
+  done < "$MUTANTS_TSV"
+  for pid in $pids; do
+    wait "$pid" || exit $?
+  done
+  while IFS=$'\t' read -r id old new want; do
+    case "$id" in ""|\#*) continue ;; esac
+    run_scenarios "$(cat "$VARROOT/$id.path")" > "$WORK/sweep-$id.out" 2>&1
     got=$(sorted_set "$SFAILS")
     want=$(sorted_set "$want")
     n=$((n + 1))
@@ -377,10 +388,16 @@ WORK=$(mktemp -d "$CHECK_OUT/trace-diff.XXXXXX") || exit 2
 cleanup() { [ "${KEEP:-0}" = 1 ] || rm -rf "$WORK"; }
 trap 'rc=$?; [ "$rc" = 0 ] || echo "trace-diff: work files kept at $WORK" >&2; [ "$rc" != 0 ] || cleanup' EXIT
 
-make_inputs
 REAL_TOOL=$TOOL
 VARROOT="$WORK/variants"
-run_scenarios "$REAL_TOOL"
+mkdir -p "$VARROOT" || exit 2
+if [ "$CONTROL" = 0 ]; then
+  make_inputs
+  run_scenarios "$REAL_TOOL"
+else
+  make_inputs_base
+  run_scenarios "$REAL_TOOL" "same digit-clock"
+fi
 if [ "$CONTROL" = 0 ]; then
   if [ -n "$SFAILS" ]; then
     echo "FAIL-REASON: trace.diff-scenarios scenarios failed:$SFAILS"
@@ -394,9 +411,9 @@ fi
 
 # ---- --control: the clean tool passes, a tool that stops comparing after the first column must fail the planted-digit scenario ----
 [ -z "$SFAILS" ] || { echo "FAIL-REASON: trace.control-baseline the clean tool fails scenarios:$SFAILS"; exit 1; }
-echo "control baseline: the clean tool passes every scenario"
+echo "control baseline: the clean tool passes the scenarios the control uses (same, digit-clock)"
 planted=$(build_variant planted-first-column-only 'col = 0u; col < 10u;' 'col = 0u; col < 1u;') || exit $?
-run_scenarios "$planted" > "$WORK/planted.out" 2>&1
+run_scenarios "$planted" "digit-clock" > "$WORK/planted.out" 2>&1
 case " $SFAILS " in
   *" digit-clock "*) echo "control planted-first-column-only: caught by scenario digit-clock (all failed:$SFAILS)" ;;
   *) cat "$WORK/planted.out"; control_passed "planted-first-column-only: expected scenario digit-clock to fail, failed:${SFAILS:- none}" ;;
