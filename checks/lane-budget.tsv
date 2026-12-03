@@ -51,3 +51,4 @@ plan	idle_s	loaded_s
 11-09	150	240
 # Phase 12 (cartridge and region breadth): required lane 150 s idle / 240 s loaded; 12-CONTEXT D-10, required additions at most +6 s median of three idle runs over the phase
 12-01	150	240
+12-02	150	240
