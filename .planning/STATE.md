@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 11
 current_phase_name: Save States and Trace Tooling
 current_plan: 9 of 9
-status: executing
-stopped_at: Completed 11-08-PLAN.md
-last_updated: "2026-12-03T00:41:22.122Z"
+status: verifying
+stopped_at: Completed 11-09-PLAN.md (WASM window ask left to the orchestrator)
+last_updated: "2026-12-03T01:40:55.940Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 complete, transitioned to Phase 11
-state_head: a91dad1100cd1542b3435020c4d5956e62b3e9bd
+state_head: d291ebf9dce0aea03d04564e763ea19e1e946b93
 progress:
   total_phases: 12
   completed_phases: 10
   total_plans: 86
-  completed_plans: 81
+  completed_plans: 82
   percent: 83
 ---
 
@@ -35,8 +35,8 @@ Earlier update (superseded): **Update 2026-12-02 (Phases 6-7 close):** Phase 6 C
 Phase: 11 (Save States and Trace Tooling) executing; plans 11-01 to 11-08 executed locally (summaries on disk), 11-09 (verifier triage) executed with the WASM window ask left to the orchestrator. Phases 1-10 complete (Phase 10: `10-VERIFICATION.md` passed with declared warnings).
 Current Plan: 9 of 9
 Total Plans in Phase: 9
-Status: Ready to execute
-Last activity: 2026-12-02 — Plan 11-04 executed (DEV2-M7, twelve snapshot mutants, 89 plus none; lane running total 14 s idle of 40 s, conservative 31 s)
+Status: Phase complete — ready for verification
+Last activity: 2026-12-03 — Plan 11-09 executed (verifier triage: W1 fixed, required lane 52/52 in 140.10 s idle, +37.3 s wall delta of 40; WASM window ask left to the orchestrator)
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
@@ -101,6 +101,7 @@ Progress: [████████░░] 83% (Phases 1-10 complete; Phases 6-1
 | Phase 11 P06 | about 2h | 3 tasks | 23 files |
 | Phase 11 P07 | 75min | 3 tasks | 10 files |
 | Phase 11 P08 | 70min | 3 tasks | 11 files |
+| Phase 11 P09 | about 3h | 2 tasks | 20 files |
 
 ## Accumulated Context
 
@@ -192,6 +193,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-06: trace step is one advance(1) call; kind rule idle/cpu/dma(r=2d)/mixed; default hash-every 1, row uses 20
 - [Phase 11]: 11-07: record differences are named rec[I].SUB (rec.count, footer.KEY); a trace without footer is a cut trace (eof); --bytes checks length first; tool mutants sweep inside the trace-diff row, not in checks/mutants.tsv
 - [Phase 11]: 11-08: budget measure is wall-clock delta against B0 at idle (+32.6 s of +40 s); WASI snapshot workload is the S0 PASS guest (runner refuses snapshot options with --workload-content-sha256); WASM window not approved
+- [Phase 11]: 11-09: resume cursor derived from the snapshot queue count (verifier W1); W2 closed by cases without new mutants; STA-01 and DBG-01 stay Pending (native done, WASI pending owner window) until the orchestrator closes Phase 11
 
 ### Pending Todos
 
@@ -262,8 +264,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T00:41:21.064Z
-Stopped at: Completed 11-08-PLAN.md
+Last session: 2026-12-03T01:40:55.047Z
+Stopped at: Completed 11-09-PLAN.md (WASM window ask left to the orchestrator)
 Resume file: None
 
 Next actor: Phase 11 is owner-approved and ready to plan (no gate pending); owner decisions still needed for release items. Phases 1-10 are complete (planning milestone 1 closed without a release; planning milestone 2 audited in `.planning/m2-MILESTONE-AUDIT.md`, scope extended to Phases 6-9). Owner decisions still needed: G6, G7 (LFU-04), G10, G11, a G3-class fixture decision before any DSP-accuracy phase, and the choice of the next phase (timing fidelity and profile breadth, or release readiness). A new WASM parity window is requested only when the next core change makes it worthwhile (`docs/decisions/phase9-half-colour-rule-2026-12-02.md`). Historical text about Phases 5-7 gates is superseded.
