@@ -508,6 +508,8 @@ uint32_t xkq_core_crc32c(const uint8_t *bytes, uint32_t count);
 /* Exact inverse of xkq_core_sys_write_state for an S0 payload of XKQ_SNES_STATE_BYTES bytes. Returns NULL on success or a
  * static refusal id (snapshot.length, snapshot.fault, snapshot.field, snapshot.reserved); a refusal changes nothing. */
 const char *xkq_core_sys_read_state(xkq_core_sys *s, const uint8_t *src, uint32_t len);
+/* NULL for a LoROM machine with no battery profile, else the refusal id snapshot.profile (HiROM machines have no snapshot). */
+const char *xkq_core_snes_snapshot_refusal(const xkq_core_snes *snes);
 /* Write the whole snapshot (header, payload, trailer) of a powered-on S0 machine into dst. Returns XKQ_SNAPSHOT_BYTES, or 0
  * and a refusal id through refusal_out (non-NULL) when the machine is not an S0 machine, holds a fault, or dst is too small. */
 uint32_t xkq_core_snes_snapshot_write(const xkq_core_snes *snes, uint32_t advanced, uint32_t last_audio_samples,

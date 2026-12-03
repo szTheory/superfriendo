@@ -658,12 +658,24 @@ const char *xkq_core_sys_read_state(xkq_core_sys *s, const uint8_t *src, uint32_
   return (const char *)0;
 }
 
+/* Snapshot gate (B3): a snapshot exists for the LoROM no-battery profile only. A cart profile with another mapping is refused
+ * as snapshot.profile before any size query, by the facade and again by the core writer and restore. */
+const char *xkq_core_snes_snapshot_refusal(const xkq_core_snes *snes) {
+  if (snes == (const xkq_core_snes *)0) return "snapshot.profile";
+  if (snes->cart.mapping != 0u) return "snapshot.profile";
+  return (const char *)0;
+}
+
 uint32_t xkq_core_snes_snapshot_write(const xkq_core_snes *snes, uint32_t advanced, uint32_t last_audio_samples,
                                       uint64_t last_master_delta, uint8_t *dst, uint32_t cap, const char **refusal_out) {
   uint32_t i;
   uint32_t at;
   const char *why = (const char *)0;
   if (snes == (const xkq_core_snes *)0 || dst == (uint8_t *)0 || refusal_out == (const char **)0) return 0u;
+  if (xkq_core_snes_snapshot_refusal(snes) != (const char *)0) {
+    *refusal_out = xkq_core_snes_snapshot_refusal(snes);
+    return 0u;
+  }
   if (snes->state.snes_enabled == 0u) why = "snapshot.profile";
   else if (snes->state.fault != XKQ_FAULT_NONE) why = "snapshot.fault";
   else if (snes->rom.bytes == (const uint8_t *)0 || snes->rom.byte_count < XKQ_SNES_ROM_MIN_BYTES) why = "snapshot.content";
@@ -701,6 +713,7 @@ const char *xkq_core_snes_snapshot_restore(xkq_core_snes *snes, const uint8_t *b
   uint32_t i;
   if (snes == (xkq_core_snes *)0 || bytes == (const uint8_t *)0 || advanced_out == (uint32_t *)0 ||
       last_audio_samples_out == (uint32_t *)0 || last_master_delta_out == (uint64_t *)0) return "snapshot.length";
+  if (xkq_core_snes_snapshot_refusal(snes) != (const char *)0) return xkq_core_snes_snapshot_refusal(snes);
   if (size > XKQ_SNAPSHOT_BYTES) return "snapshot.trailing";
   if (size < XKQ_SNAPSHOT_BYTES) return "snapshot.length";
   if (snap_get32(bytes, XKQ_SNAPSHOT_BYTES - XKQ_SNAPSHOT_TRAILER_BYTES) !=
