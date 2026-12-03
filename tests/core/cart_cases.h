@@ -618,3 +618,29 @@ static void cart_expect_hirom_guest(const char *name, uint32_t expected_verdict,
 }
 
 static void case_cart_hirom_guest_pass(void) { cart_expect_hirom_guest("diag-hirom-pass.sfc", 0x600Du, 0u); }
+
+static void case_cart_hirom_guest_fail(void) { cart_expect_hirom_guest("diag-hirom-fail.sfc", 0xDEADu, 0x0008u); }
+
+/* The two images differ at exactly three file offsets, listed as literals: the expected tag of read 3 (CMP operand at
+ * 0x807E, 0xA2 in the pass image and 0xA3 in the twin) and the low bytes of the complement (0xFFDC) and checksum (0xFFDE),
+ * which move by one because the byte sum moves by one (0xA3 - 0xA2). Every other byte is compared by a loop. */
+static void case_cart_hirom_twin_diff(void) {
+  uint32_t pass_n = 0u;
+  uint32_t fail_n = 0u;
+  uint8_t *pass = load_cart_image("diag-hirom-pass.sfc", &pass_n);
+  uint8_t *twin = load_cart_image("diag-hirom-fail.sfc", &fail_n);
+  uint32_t i;
+  CHECK(pass_n == 131072u && fail_n == 131072u);
+  for (i = 0u; i < pass_n; i++) {
+    if (i == 0x807Eu || i == 0xFFDCu || i == 0xFFDEu) continue;
+    if (pass[i] != twin[i]) case_failf("images differ at unexpected offset 0x%X", (unsigned)i);
+  }
+  CHECK(pass[0x807Eu] == 0xA2u && twin[0x807Eu] == 0xA3u);
+  CHECK(pass[0xFFDCu] == 0xE5u && twin[0xFFDCu] == 0xE4u);
+  CHECK(pass[0xFFDEu] == 0x1Au && twin[0xFFDEu] == 0x1Bu);
+  /* the complement/checksum pair of each image is still a valid pair (the validator accepts both under HiROM) */
+  CHECK(xkq_core_snes_validate_cart(pass, pass_n, 1u, 0u) == (const char *)0);
+  CHECK(xkq_core_snes_validate_cart(twin, fail_n, 1u, 0u) == (const char *)0);
+  free(twin);
+  free(pass);
+}
