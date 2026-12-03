@@ -3,7 +3,7 @@ gsd_state_version: "1.0"
 current_phase: 12
 current_phase_name: Cartridge and Region Breadth
 current_plan: "8 of 8 (Phase 12: 12-08 complete)"
-status: milestone_complete
+status: complete
 stopped_at: Planning milestone 3 closed 2026-12-03 (Phases 10-12); no release, no tag
 last_updated: "2026-12-03T07:00:00.000Z"
 last_activity: 2026-12-03
