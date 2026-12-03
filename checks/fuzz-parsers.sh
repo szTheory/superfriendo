@@ -332,6 +332,25 @@ plant() {
   mv "$1.new" "$1" || exit 2
 }
 
+# plant_after FILE ANCHOR OLD NEW: like plant, for text that occurs more than once because the HiROM validator (plan 12-02) repeats the
+# LoROM guards: the ANCHOR line (the definition of the validator the fuzz driver reaches, found exactly once) selects the copy, and only the
+# first line holding OLD after it is edited. ENV exit 2 when the anchor is not found exactly once or OLD does not follow it; 1 when nothing changed.
+plant_after() {
+  local n
+  n=$(count_occurrences "$1" "$2") || exit 2
+  [ "$n" = 1 ] || { echo "ENV: plant anchor found $n times in ${1#$D/src/} (the source drifted): $2" >&2; exit 2; }
+  ANCHOR_TEXT=$2 OLD_TEXT=$3 NEW_TEXT=$4 awk 'BEGIN { anc = ENVIRON["ANCHOR_TEXT"]; old = ENVIRON["OLD_TEXT"]; new = ENVIRON["NEW_TEXT"]; seen = 0; done = 0 }
+    { if (!seen && index($0, anc) > 0) seen = 1
+      if (seen && !done && (i = index($0, old)) > 0) { print substr($0, 1, i - 1) new substr($0, i + length(old)); done = 1 }
+      else print $0 }
+    END { if (!done) exit 3 }' "$1" > "$1.new" || { echo "ENV: plant text not found after the anchor in ${1#$D/src/} (the source drifted): $3" >&2; exit 2; }
+  if cmp -s "$1" "$1.new"; then
+    rm -f "$1.new"
+    return 1
+  fi
+  mv "$1.new" "$1" || exit 2
+}
+
 FAILED=0
 control_fail() {  # control_fail TOKEN MESSAGE
   echo "$2" >&2
@@ -448,7 +467,7 @@ sanitizer_abort rec-plant rec "$D/obj-rec/xkq-fuzz" || RESULT=1
 
 # 2. header plant (two edits: the validator is double guarded)
 mkdir -p "$D/obj-hdr" && cp "$D"/clean/*.o "$D/obj-hdr/" || exit 2
-plant "$D/src/c/core/sys.c" 'if (byte_count < XKQ_SNES_ROM_MIN_BYTES) return "snes.size-too-small";' '(void)0;' || control_fail fuzz.control-misapplied "the header plant (minimum size guard) did not change c/core/sys.c"
+plant_after "$D/src/c/core/sys.c" 'static const char *snes_validate_lorom(' 'if (byte_count < XKQ_SNES_ROM_MIN_BYTES) return "snes.size-too-small";' '(void)0;' || control_fail fuzz.control-misapplied "the header plant (minimum size guard) did not change c/core/sys.c"
 plant "$D/src/c/core/sys.c" 'if (0x7FC0u > byte_count || byte_count - 0x7FC0u < 0x40u) return "snes.header-truncated";' '(void)0;' || control_fail fuzz.control-misapplied "the header plant (truncated header guard) did not change c/core/sys.c"
 cc_tu sys "$D/src" "$D/obj-hdr" > "$D/obj-hdr/sys.log" 2>&1 || { tail -n 15 "$D/obj-hdr/sys.log" >&2; echo "FAIL-REASON: fuzz.build planted sys.c failed"; exit 1; }
 link_driver "$D/obj-hdr" "$D/obj-hdr/xkq-fuzz" || exit 1
