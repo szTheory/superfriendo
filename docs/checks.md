@@ -2065,3 +2065,28 @@ check of the plant texts would catch the next drift earlier and is not added her
 
 The two Phase 12 sweeps (`core-mutants.sh --table checks/mutants-hirom.tsv --expect 8 --id hirom-bank-shift` and the SRAM table with `--id sram-bank-bound`) were not rerun: `git diff --name-only 912ff01..HEAD -- c tests/core
 checks/core-mutants.sh checks/mutants-hirom.tsv checks/mutants-sram.tsv` lists nothing, so nothing they read changed after plan 12-06 (their 7 s runs of that plan stand). The two Phase 12 sweeps and all fuzz rows are scheduled and cited by no claim.
+
+### Phase 12 plan 12-08: verifier triage, final tree window
+
+Changed files since the 12-07 final candidate `915bcee` (`git diff --name-only 915bcee..HEAD`, planning text excluded): `tests/core/cart_cases.h`, `claims/cart-sram-001.claim`, `docs/claims-report.md`, `docs/checks.md`, `docs/decisions/phase12-pal-source-gate-2026-12-02.md`
+and (before the run) `checks/lane-budget.tsv`. A test file and a claim changed, so the lane was re-run once on the clean tree: candidate `ff96ed9` (the commit that adds the `12-08  150  240` row; ceilings unchanged), tree clean, a polluted `build/check`
+moved to `build/check.pre-12-08-run1` (not deleted), started by a script that waited for the 1-minute load to be at most 6.
+
+| Run | Candidate | Result | Real s | Runner mode | Load1 at start | Rows (start, seconds) |
+|-----|-----------|--------|-------:|-------------|---------------:|-----------------------|
+| 1 | ff96ed9 | `CHECK RESULT: PASS (52/52 required, 52 controls, lane=required)` | 132.97 | idle | 5.54 | core-tests 28 + 27, core-mutants 55 + 74, s0-replay 60 + 12, check-ledger 1 + 8 |
+
+`BUDGET plan=12-08 real=132.97 load1=5.54 ncpu=18 mode=idle ceiling=150 verdict=ok`. Against B12m (132.26 s) the single run is +0.71 s, inside the +6.0 s target (limit 138.26 s) with 5.29 s to spare, and 17.03 s under the 150 s idle ceiling.
+This is ONE run, not a median: the 12-07 median of three on the previous candidate was 126.76 s, and the 36 s spread of one candidate (Phase 12 baseline) is larger than the difference, so the run is read as "inside the target", not as
+a measurement of what the new rows cost. Row view against the 12-07 medians: core-tests 27 s (25, B12m 26), core-mutants 74 s (72, B12m 76), s0-replay 12 s (11), check-ledger 8 s (7); the cases added in this plan are
+three WRAM peeks, two ROM peeks and one SRAM refusal row, which cost milliseconds, so the +1 to +2 s on core-tests is read as run-to-run noise. If the whole 2 s were charged to this plan it would be 3.7 + 2.0 = 5.7 s, still
+inside the 6.0 s target. The plan cap of 0 s is therefore not breached by an attributable measurement; it is not proven by the window either (noted, not rounded). Loaded behaviour was not measured; no ceiling, timeout or required row
+was edited. The miss rule was not triggered.
+
+Test-side effect of the verifier fixes (core-tests alone, load 2.8 to 4.3, run once on `0605b38`): 249 cases match `checks/core-tests.expected` (no case added or renamed; rows were added inside `cart.hirom-peek-table` and
+`sram.import-refusals`). The required sweep `core-mutants.sh --exclude-prefix cart.,sram.` still reports `core-mutants: 91 mutant(s) each detected by exactly its declared cases excluded=24`, and both Phase 12 tables still report
+`8 mutant(s) each detected by exactly its declared cases` (the new rows did not move any declared set).
+
+Verifier response additions to the docs: the `sram.length` sentence now says the facade answers a NULL buffer with INVALID_ARGUMENT before the core is asked (F-A8); the cartridge RAM limit says the trace shows the value of each RAM cell the
+guest reads or writes (F-A3). F-A9, noted for readers: `core-tests` and `s0-replay` use the images that `check-ledger` pins in `build/check/work`, so an edit of a fixture spec changes nothing in those two rows until `check-ledger` runs
+and the images are regenerated; the ledger row is what ties spec to image (by design, not changed).
