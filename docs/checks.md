@@ -2130,3 +2130,7 @@ Required-lane readings on `37678e6` (docs-only commits since the last code chang
 
 Against the 150 s idle target the third reading misses by about 5 s (the ceiling is unchanged and the row is a report, not a gate). The earlier idle Phase 12 reading on `ff96ed9` was 132.97 s at load 5.54, so run 3
 is about 22 s slower with similar load; the rows that grew are the two named above and the cause was not isolated (one reading, background indexing). No ceiling, timeout or required row was edited.
+
+## D7 stream export helper
+
+`xkq-stream-export` (`consumer/stream_export.c`) is a dependency-free build-tree consumer tool and is not installed. It reads the exact 21-column `streams.tsv` header, checks contiguous frame/sample indices and byte offsets, supported raw formats, descriptor-derived sizes and exact raw-file lengths before creating an output. `ppm RUN_DIR FRAME_INDEX OUTPUT.ppm` converts one little-endian 15-bit frame to P6 RGB; `wav RUN_DIR OUTPUT.wav` wraps signed S16LE stereo samples as PCM RIFF/WAVE. Row `stream-export` is required, L0, weight 1 after `build-relocate`; its synthetic test covers a selected frame, primary colors, PCM passthrough, the WAV header and a wrong-header refusal control. The tool does not display images or play audio. Its only recorded sample run is rendered L0 diagnostic output and proves no hardware, accuracy, playability or compatibility behavior.

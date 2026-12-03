@@ -1,0 +1,12 @@
+id=stream-export-001
+status=current
+profile=diagnostic-only
+rung=L0
+statement=the dependency-free stream exporter produces P6 PPM and PCM RIFF/WAVE files from one named S0 diagnostic runner output after validating streams.tsv descriptors
+evidence=stream-export
+not_tested=hardware behaviour, accuracy, playability or game compatibility
+not_tested=audio waveform quality or audible output
+not_tested=other recordings, profiles, pixel formats or audio formats
+not_tested=other platforms and toolchains
+not_tested=commercial or third-party game content
+reviewed=2026-12-03
