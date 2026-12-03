@@ -6,12 +6,12 @@
 
 `/bin/bash checks/ci-workflow.sh --selftest` passes its synthetic workflow,
 authority and evidence controls. The amended workflow file has SHA-256
-`9a4f1e16a079f7a3f1b6ecfc5c49bffd155c866cf2284ec2536d778829ab718a`. The
+`0a4d8df5d2f5ca06953d19852acbca7805644c2fc639be584f10d383e0452f12`. The
 canonical command named by that workflow is
 `/bin/bash scripts/check.sh --lane required --require-clean`.
 
 The 2026-12-01 G5 amendment (`docs/decisions/G5-hosting.md`) raised the enforced
-hosted step cap to 10 minutes and the job cap to 25 minutes. The 150-second idle
+hosted step cap to 10 minutes and the job cap to 25 minutes (the seventh amendment of 2026-12-03 raised them again, to 20 and 35 minutes). The 150-second idle
 and 240-second loaded targets are unchanged and are a reported verdict, not an
 enforced kill. In the authority record, `source_commit` and `source_tree_sha256`
 name the PARENT P (`28704d0152ca63a39d2b3994d28c32bcc6214358`, the commit that contains the evidence-collector fixes and the checker) of the replacement evidence

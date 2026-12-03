@@ -24,8 +24,8 @@ LOCALLY, is NOT APPROVED and has not been pushed or run (see the fourth amendmen
 | Workflow | `.github/workflows/required.yml` |
 | Runner | GitHub-hosted `macos-15` (Apple Silicon arm64) |
 | Workflow triggers | Push to `main`, pull request to `main`, manual `workflow_dispatch` |
-| Job cap | 25 minutes (amended 2026-12-01 from 20), one job, no matrix or cache |
-| Required lane cap | 10-minute enforced step cap (amended 2026-12-01 from 4); the 150s idle / 240s loaded targets are the reported verdict, not an enforced kill; exact required command once |
+| Job cap | 35 minutes (amended 2026-12-03 from 25; before that 20), one job, no matrix or cache |
+| Required lane cap | 20-minute enforced step cap (amended 2026-12-03 from 10; before that 4); the 150s idle / 240s loaded targets are the reported verdict, not an enforced kill; exact required command once |
 | Tool acquisition | Pinned LLVM 21 bottle (at most 1 GiB download / 4 GiB installed) and pinned Wasmtime 50.0.1 archive (at most 64 MiB download / 128 MiB installed); 4 GiB free-space precheck |
 | Evidence retention | Seven days; required results, logs, environment record and run identity only |
 | Actions | Checkout `3d3c42e5aac5ba805825da76410c181273ba90b1`; upload-artifact `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
@@ -592,15 +592,15 @@ repository_availability=created-2026-12-01-private-actions-disabled
 visibility=private
 default_branch=main
 workflow=.github/workflows/required.yml
-workflow_sha256=9a4f1e16a079f7a3f1b6ecfc5c49bffd155c866cf2284ec2536d778829ab718a
+workflow_sha256=0a4d8df5d2f5ca06953d19852acbca7805644c2fc639be584f10d383e0452f12
 source_commit=28704d0152ca63a39d2b3994d28c32bcc6214358
 source_tree_sha256=618a670de8c5e62e417c72b3eb4ad9021d9b8071d40be74e1ef0a3a91b57525f
 checkout_action_sha=3d3c42e5aac5ba805825da76410c181273ba90b1
 upload_action_sha=cf430e030ddbb5b0abf93d22962f4752f3646cd9
 runner_label=macos-15
 runner_arch=ARM64
-max_job_minutes=25
-max_required_step_minutes=10
+max_job_minutes=35
+max_required_step_minutes=20
 max_runs=one
 workflow_triggers=push-main,pull-request-main,workflow_dispatch
 repository_actions=disabled-until-runtime-window
@@ -716,3 +716,30 @@ pull request approval `all_external_contributors`; default workflow token read; 
 Not claimed: costs and limits are unverified. Public-repository standard-runner minutes are expected to be free, but
 macOS runner pricing for public repositories was marked unverified in the packet. The workflow file is unchanged, so its
 `workflow_sha256` binding is intact. Nothing else in the G5 scope changes: no tag, no release, no libfuturo change.
+
+## Amendment 2026-12-03 (seventh): hosted caps raised after the first full-lane hosted run (job 25 to 35, lane step 10 to 20 minutes)
+
+Owner words (owner-direct, 2026-12-03): "follow ur recs", approving exactly the batch the main session quoted: raise two
+row timeouts in `checks/inventory.tsv` (check-rights 120 to 300 s, poison-differential 60 to 180 s) and raise the workflow
+caps (lane step 10 to 20 minutes, job 25 to 35 minutes), then re-run once on `workflow_dispatch`.
+
+Evidence: hosted run 47160460599 (push to `main`, 10 minutes, failure; retained artifact in ignored
+`build/evidence/hosted-47160460599/`). 48 of 52 rows passed; check-rights hit its 120 s timeout (E_TIMEOUT; local 30 to 40 s);
+the poison-differential row passed but its control took 116 s against a 60 s limit (E_CONTROL_WRONG_EXIT); claim-check and
+identity-validate were blocked by check-rights; the lane step used 537 s of the 600 s cap, with core-mutants (316 s) on the
+critical path. The hosted 5-CPU macos-15 runner is about 3.5 times slower than local.
+
+What this amendment changes, and only this:
+
+- `.github/workflows/required.yml`: job `timeout-minutes` 25 to 35 and the `Run the required lane once` step 10 to 20. Every
+  other line is identical. `workflow_sha256` in the decision record is now `0a4d8df5d2f5ca06953d19852acbca7805644c2fc639be584f10d383e0452f12` (was `9a4f1e16a079f7a3f1b6ecfc5c49bffd155c866cf2284ec2536d778829ab718a`) together with
+  `max_job_minutes=35` and `max_required_step_minutes=20`; `checks/ci-workflow.sh` pins and its negative controls (old cap,
+  one over the cap, swapped caps) move with them. The LLVM install step cap stays 10 minutes.
+- `checks/inventory.tsv`: two row timeouts as above. The earlier owner batch said to keep every per-row timeout, so this is an
+  owner-approved ruling that supersedes it for these two rows only. No other row timed out in the retained logs; none changed.
+  No check or control was weakened and no row skipped.
+- The 150 s idle / 240 s loaded targets are unchanged and apply to local runs only (`docs/checks.md`, hosted-lane timing).
+
+Cost: the listed macOS rate is $0.062 per minute rounded up per job, so a 35-minute job is at most about $2.17 listed compute.
+The macOS runner price for public repositories is UNVERIFIED and is not claimed to be free. The frozen
+`amended_max_run_cost_usd=1.55` line belongs to the 2026-12-01 approval and is not rewritten.
