@@ -71,7 +71,8 @@ ensure_cart_fixtures() {  # ensure_cart_fixtures CHECK_OUT REPOSITORY_ROOT
   for spec in \
     cart-hirom-pass:diag-hirom-pass.sfc \
     cart-hirom-fail:diag-hirom-fail.sfc \
-    cart-sram-pass:diag-sram-pass.sfc; do
+    cart-sram-pass:diag-sram-pass.sfc \
+    cart-sram-fail:diag-sram-fail.sfc; do
     id=${spec%%:*}
     name=${spec#*:}
     expected=$(ledger_field "$id" sha256)
@@ -101,7 +102,8 @@ ensure_cart_fixtures() {  # ensure_cart_fixtures CHECK_OUT REPOSITORY_ROOT
   for spec in \
     cart-hirom-pass:diag-hirom-pass.sfc \
     cart-hirom-fail:diag-hirom-fail.sfc \
-    cart-sram-pass:diag-sram-pass.sfc; do
+    cart-sram-pass:diag-sram-pass.sfc \
+    cart-sram-fail:diag-sram-fail.sfc; do
     id=${spec%%:*}
     name=${spec#*:}
     expected=$(ledger_field "$id" sha256)
