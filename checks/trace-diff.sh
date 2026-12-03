@@ -41,6 +41,19 @@
 #                line is printed first. This holds with the state hash switched off (--trace-hash-every 1000000, no chunk end is hashed);
 #                with the hash on, the chunk-end line of step 15 differs in state_sha256 (the machine state holds the event time), which
 #                the shift-hashed scenario asserts by shape because a SHA-256 is not derivable by hand.
+#   bounds       (plan 11-09, verifier W5; the reader keeps TD_LINE_LIMIT = 8192 bytes of line plus the LF, at most 32 records)
+#                refuse-line-8192: step 3's line (file line 7) padded with `f` to exactly 8192 bytes before the LF is READ whole, so the
+#                refusal is the syntax of the (now overlong) last record, stderr `rec column`; refuse-line-8193: 8193 bytes, one more than the
+#                limit, refused by the line reader, stderr `line too long`; both print REFUSED: trace.syntax, exit 2. refuse-no-lf: the
+#                footer line without its LF is refused (stderr `no line feed`), never read as the end of the file. refuse-33-records:
+#                step 6's record list holding 33 records is refused (stderr `rec column`); accept-32-records: 32 records (the limit) read
+#                and compared with itself give SAME lines=16. refuse-ovf: the ovf column of step 3 edited to 2 (only 0 and 1 exist).
+#                refuse-identity-eq: the identity field `profile=...` edited to `profile:...` is refused (stderr `identity line`).
+#   record       step 6 record 4 is `a0:797e1f00:00ff0100:8:0`: t_start a0, w0 797e1f00 (pin 79, address 7e1f00), w1 00ff0100 (value 00,
+#                has_value 1 from bit 8, w1_other bits 9 to 15 = 00, driven ff from bits 16 to 23, latch 00 from bits 24 to 31), cost 8, stall 0.
+#                One edit per sub-field, in the tool's check order: t_start a1 (a=a0 b=a1); pin 71 (a=79 b=71); w1 00ff0300 sets bit 9, so
+#                w1_other 01 against 00 and nothing earlier differs (value, has_value unchanged); w1 00ff0000 clears bit 8: has_value a=1 b=0;
+#                00fe0100: driven a=ff b=fe; 01ff0100: latch a=00 b=01; cost 9 (a=8 b=9); stall 1 (a=0 b=1).
 #   bytes        snapshot file = 64 header bytes, payload 528408 bytes at file offset 64 (consumer/trace.h, include/xkq/xkq.h), 4 trailer
 #                bytes at 528472. Payload sections (consumer/state_layout.h, hand-counted in its header): ppu_registers at 246372 for 48
 #                bytes ends before 246420, where vram starts. File offsets: last byte of ppu_registers 64 + 246419 = 246483 (byte+47), first
@@ -69,7 +82,9 @@ esac
 # The declared scenarios; the preflight requires a function scn_NAME for each (dashes become underscores) and no other scn_ function.
 SCENARIOS="same digit-step digit-clock rec-addr rec-value rec-count eof-b eof-a eof-footer footer-diff shift-diverge shift-same shift-hashed
 refuse-version refuse-columns refuse-cols-short refuse-cols-long refuse-hex-g refuse-hex-upper refuse-long refuse-nul refuse-empty
-refuse-open refuse-after-footer usage bytes-same bytes-vram bytes-prev bytes-header bytes-payload-first bytes-trailer bytes-length bytes-size"
+refuse-open refuse-after-footer usage bytes-same bytes-vram bytes-prev bytes-header bytes-payload-first bytes-trailer bytes-length bytes-size
+refuse-line-8192 refuse-line-8193 refuse-no-lf refuse-33-records accept-32-records rec-pin rec-w1-other rec-has-value rec-driven rec-latch
+rec-cost rec-stall rec-tstart refuse-ovf refuse-identity-eq"
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
@@ -209,6 +224,17 @@ expect() {  # expect NAME RC OUT ARGS... : stdout (all lines) and exit status of
     fail_scn "$name" "exit $rc (expected $want_rc), output '$got' (expected '$want_out')"
   fi
 }
+expect_err() {  # expect_err NAME RC OUT ERRTEXT ARGS... : as expect, and stderr must contain ERRTEXT (the refusal's own reason)
+  local name=$1 want_rc=$2 want_out=$3 want_err=$4 got rc
+  shift 4
+  got=$(ASAN_OPTIONS=abort_on_error=1 "$TOOL" "$@" 2>"$WORK/stderr.$name")
+  rc=$?
+  if [ "$rc" != "$want_rc" ] || [ "$got" != "$want_out" ]; then
+    fail_scn "$name" "exit $rc (expected $want_rc), output '$got' (expected '$want_out')"
+  elif ! grep -Fq "$want_err" "$WORK/stderr.$name"; then
+    fail_scn "$name" "stderr '$(head -n 1 "$WORK/stderr.$name")' does not contain '$want_err'"
+  fi
+}
 nl() { printf '%s\n%s' "$1" "$2"; }
 
 scn_same() { expect same 0 'SAME lines=16' "$WORK/a.trace" "$WORK/a2.trace"; }
@@ -261,6 +287,22 @@ scn_bytes_trailer() { expect bytes-trailer 1 "DIVERGE offset=528472 section=trai
 scn_bytes_length() { expect bytes-length 1 'DIVERGE field=length a=528476 b=528470' --bytes "$WORK/s20.xkqs" "$WORK/y-cut.xkqs"; }
 scn_bytes_size() { expect bytes-size 2 'REFUSED: bytes.size' --bytes "$WORK/y-big.bin" "$WORK/s20.xkqs"; }
 
+scn_refuse_line_8192() { expect_err refuse-line-8192 2 'REFUSED: trace.syntax' 'rec column' "$WORK/a.trace" "$WORK/x-l8192.trace"; }
+scn_refuse_line_8193() { expect_err refuse-line-8193 2 'REFUSED: trace.syntax' 'line too long' "$WORK/a.trace" "$WORK/x-l8193.trace"; }
+scn_refuse_no_lf() { expect_err refuse-no-lf 2 'REFUSED: trace.syntax' 'no line feed' "$WORK/a.trace" "$WORK/x-nolf.trace"; }
+scn_refuse_33_records() { expect_err refuse-33-records 2 'REFUSED: trace.syntax' 'rec column' "$WORK/a.trace" "$WORK/x-rec33.trace"; }
+scn_accept_32_records() { expect accept-32-records 0 'SAME lines=16' "$WORK/x-rec32.trace" "$WORK/x-rec32.trace"; }
+scn_rec_pin() { expect rec-pin 1 'DIVERGE step=6 clock=128 field=rec[4].pin a=79 b=71' "$WORK/a.trace" "$WORK/x-pin.trace"; }
+scn_rec_w1_other() { expect rec-w1-other 1 'DIVERGE step=6 clock=128 field=rec[4].w1_other a=00 b=01' "$WORK/a.trace" "$WORK/x-w1other.trace"; }
+scn_rec_has_value() { expect rec-has-value 1 'DIVERGE step=6 clock=128 field=rec[4].has_value a=1 b=0' "$WORK/a.trace" "$WORK/x-hasvalue.trace"; }
+scn_rec_driven() { expect rec-driven 1 'DIVERGE step=6 clock=128 field=rec[4].driven a=ff b=fe' "$WORK/a.trace" "$WORK/x-driven.trace"; }
+scn_rec_latch() { expect rec-latch 1 'DIVERGE step=6 clock=128 field=rec[4].latch a=00 b=01' "$WORK/a.trace" "$WORK/x-latch.trace"; }
+scn_rec_cost() { expect rec-cost 1 'DIVERGE step=6 clock=128 field=rec[4].cost a=8 b=9' "$WORK/a.trace" "$WORK/x-cost.trace"; }
+scn_rec_stall() { expect rec-stall 1 'DIVERGE step=6 clock=128 field=rec[4].stall a=0 b=1' "$WORK/a.trace" "$WORK/x-stall.trace"; }
+scn_rec_tstart() { expect rec-tstart 1 'DIVERGE step=6 clock=128 field=rec[4].t_start a=a0 b=a1' "$WORK/a.trace" "$WORK/x-tstart.trace"; }
+scn_refuse_ovf() { expect_err refuse-ovf 2 'REFUSED: trace.syntax' 'ovf column' "$WORK/a.trace" "$WORK/x-ovf.trace"; }
+scn_refuse_identity_eq() { expect_err refuse-identity-eq 2 'REFUSED: trace.syntax' 'identity line' "$WORK/a.trace" "$WORK/x-identity.trace"; }
+
 run_scenarios() {  # run_scenarios TOOL [LIST] : the declared scenarios (or the scenarios of LIST) against TOOL; failures accumulate in SFAILS
   local name
   TOOL=$1
@@ -308,6 +350,26 @@ make_inputs() {
   { head -n 6 "$WORK/a.trace"; printf '3\0\n'; tail -n +8 "$WORK/a.trace"; } > "$WORK/x-nul.trace" || exit 2
   : > "$WORK/x-empty.trace" || exit 2
   { cat "$WORK/a.trace"; printf 'extra\n'; } > "$WORK/x-afterfooter.trace" || exit 2
+  # the bound inputs (plan 11-09): padded lines of exactly 8192 and 8193 bytes, a footer without its LF, 33 and 32 records, ovf=2, identity without `=`
+  awk 'NR == 7 { pad = sprintf("%" (8192 - length($0)) "s", ""); gsub(/ /, "f", pad); print $0 pad; next } { print }' "$WORK/a.trace" > "$WORK/x-l8192.trace" || exit 2
+  awk 'NR == 7 { pad = sprintf("%" (8193 - length($0)) "s", ""); gsub(/ /, "f", pad); print $0 pad; next } { print }' "$WORK/a.trace" > "$WORK/x-l8193.trace" || exit 2
+  [ "$(sed -n 7p "$WORK/x-l8192.trace" | wc -c | tr -d ' ')" = 8193 ] && [ "$(sed -n 7p "$WORK/x-l8193.trace" | wc -c | tr -d ' ')" = 8194 ] || {
+    echo "FAIL-REASON: trace.diff-input the padded lines are not 8192 and 8193 bytes (plus the LF)"; exit 1; }
+  head -c "$(( $(wc -c < "$WORK/a.trace" | tr -d ' ') - 1 ))" "$WORK/a.trace" > "$WORK/x-nolf.trace" || exit 2
+  for n in 32 33; do
+    awk -F'\t' -v OFS='\t' -v n="$n" 'NR == 10 { r = "a0:797e1f00:00ff0100:8:0"; l = r; for (i = 2; i <= n; i++) l = l "," r; $11 = l; print; next } { print }' \
+      "$WORK/a.trace" > "$WORK/x-rec$n.trace" || exit 2
+  done
+  awk -F'\t' -v OFS='\t' 'NR == 7 { $8 = "2"; print; next } { print }' "$WORK/a.trace" > "$WORK/x-ovf.trace" || exit 2
+  edit_line "$WORK/a.trace" 2 'profile=s0-ntsc-lorom' 'profile:s0-ntsc-lorom' "$WORK/x-identity.trace"
+  edit_line "$WORK/a.trace" 10 'a0:797e1f00:00ff0100:8:0' 'a1:797e1f00:00ff0100:8:0' "$WORK/x-tstart.trace"
+  edit_line "$WORK/a.trace" 10 'a0:797e1f00:' 'a0:717e1f00:' "$WORK/x-pin.trace"
+  edit_line "$WORK/a.trace" 10 'a0:797e1f00:00ff0100:' 'a0:797e1f00:00ff0300:' "$WORK/x-w1other.trace"
+  edit_line "$WORK/a.trace" 10 'a0:797e1f00:00ff0100:' 'a0:797e1f00:00ff0000:' "$WORK/x-hasvalue.trace"
+  edit_line "$WORK/a.trace" 10 'a0:797e1f00:00ff0100:' 'a0:797e1f00:00fe0100:' "$WORK/x-driven.trace"
+  edit_line "$WORK/a.trace" 10 'a0:797e1f00:00ff0100:' 'a0:797e1f00:01ff0100:' "$WORK/x-latch.trace"
+  edit_line "$WORK/a.trace" 10 'a0:797e1f00:00ff0100:8:0' 'a0:797e1f00:00ff0100:9:0' "$WORK/x-cost.trace"
+  edit_line "$WORK/a.trace" 10 'a0:797e1f00:00ff0100:8:0' 'a0:797e1f00:00ff0100:8:1' "$WORK/x-stall.trace"
   cmp -s "$WORK/a.trace" "$WORK/a2.trace" || { echo "FAIL-REASON: trace.diff-input two traces of one recording differ"; exit 1; }
   # the snapshot: the normal run of the lane's PASS recording, one snapshot at chunk 20 (checks/trace-determinism.sh uses the same run)
   mkrec long110 "$PASS_IMG" 110000 47352 "$pad"

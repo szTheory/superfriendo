@@ -4,10 +4,28 @@
 # of a temp copy; the sweep requires it to fail EXACTLY the declared scenarios, no more and no fewer. Hand-derived from the tool
 # source and the scenario list BEFORE the first sweep (see the commit that added this file).
 ignore-step-column	col = 0u; col < 10u;	col = 1u; col < 10u;	digit-step
-rec-index-off-by-one	(unsigned)i, sub	(unsigned)i + 1u, sub	rec-addr,rec-value
+rec-index-off-by-one	(unsigned)i, sub	(unsigned)i + 1u, sub	rec-addr,rec-value,rec-pin,rec-w1-other,rec-has-value,rec-driven,rec-latch,rec-cost,rec-stall,rec-tstart
 eof-reported-as-same	return td_report_eof(idx, ka, kb, fa, fb);	return td_same(idx);	eof-b,eof-a,eof-footer
 version-mismatch-accepted	strcmp(line, k_version) == 0	1	refuse-version
 section-lookup-inclusive-end	p < k_xkq_state_sections[i].offset + k_xkq_state_sections[i].length	p <= k_xkq_state_sections[i].offset + k_xkq_state_sections[i].length	bytes-vram
 length-check-removed	if (la != lb) {	if (la != la) {	bytes-length
 column-count-lax	n != TD_COLUMNS	n < TD_COLUMNS	refuse-cols-long
 hex-accepts-uppercase	(c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }	(c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }	refuse-hex-upper
+# rec-index-off-by-one: plan 11-09 added eight scenarios that each print `rec[4].SUBFIELD`, so the printed index 5 fails them too; the declared set
+#   above lists every scenario whose expected text names a record index (derived from the scenario texts, not from a run).
+# Plan 11-09 (verifier W5): the tool mutants that survived the verifier's own sweep, declared before the first run. The line, record-cap and
+# no-LF rows sit on the documented bounds; the sub-field rows remove one comparison of the record chain each (the chain stops at the first
+# differing sub-field, so the scenario for that sub-field is the only one that can see the removal); the last two remove a syntax check.
+line-limit-off-by-one	|| n >= TD_LINE_LIMIT) return -1;	|| n > TD_LINE_LIMIT) return -1;	refuse-line-8193
+last-line-without-lf-accepted	return n == 0u ? 0 : -1;	return 0;	refuse-no-lf
+record-cap-off-by-one	if (n >= (int)TD_RECORDS_MAX || !td_parse_rec(s, &r, &next)) return -1;	if (n > (int)TD_RECORDS_MAX || !td_parse_rec(s, &r, &next)) return -1;	refuse-33-records
+tstart-compare-removed	if (ra.t_start_len != rb.t_start_len || memcmp(ra.t_start, rb.t_start, ra.t_start_len) != 0) {	if (0) {	rec-tstart
+pin-compare-removed	} else if ((ra.w0 >> 24) != (rb.w0 >> 24)) {	} else if (0) {	rec-pin
+has-value-compare-removed	} else if (((ra.w1 >> 8) & 1u) != ((rb.w1 >> 8) & 1u)) {	} else if (0) {	rec-has-value
+w1-other-compare-removed	} else if (((ra.w1 >> 9) & 0x7Fu) != ((rb.w1 >> 9) & 0x7Fu)) {	} else if (0) {	rec-w1-other
+driven-compare-removed	} else if (((ra.w1 >> 16) & 0xFFu) != ((rb.w1 >> 16) & 0xFFu)) {	} else if (0) {	rec-driven
+latch-compare-removed	} else if ((ra.w1 >> 24) != (rb.w1 >> 24)) {	} else if (0) {	rec-latch
+cost-compare-removed	} else if (ra.cost_len != rb.cost_len || memcmp(ra.cost, rb.cost, ra.cost_len) != 0) {	} else if (0) {	rec-cost
+stall-compare-removed	} else if (ra.stall_len != rb.stall_len || memcmp(ra.stall, rb.stall, ra.stall_len) != 0) {	} else if (0) {	rec-stall
+ovf-value-unchecked	if (strcmp(f[7], "0") != 0 && strcmp(f[7], "1") != 0) return "ovf column";	if (0) return "ovf column";	refuse-ovf
+identity-eq-unchecked	if (strncmp(f[i], k_identity[i], kn) != 0 || f[i][kn] != '=') return 0;	if (strncmp(f[i], k_identity[i], kn) != 0) return 0;	refuse-identity-eq
