@@ -70,6 +70,15 @@ if [ "$CONTROL" = 0 ] && [ "$TAP_MODE" = 0 ]; then
   fi
 fi
 
+# Cartridge guest images (plan 12-03): ensured UNGUARDED, outside the REUSE_CURRENT_PREREQUISITES block and outside the
+# CONTROL condition, because the lane runs this row with REUSE_CURRENT_PREREQUISITES=1 (the S0 images are reused and the
+# guarded block above never builds a cart image). The images come from CHECK_OUT, ledger-verified, never from the tree.
+. "$ROOT/scripts/lib/ledger.sh" || exit 2
+. "$ROOT/scripts/lib/ensure-s0-fixtures.sh" || exit 2
+ensure_cart_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: s0.cart-fixtures'; exit 2; }
+CART_DIR="$CHECK_OUT/fixtures/cart-source/run-a"
+[ -f "$CART_DIR/diag-hirom-pass.sfc" ] || { echo "ENV: $CART_DIR/diag-hirom-pass.sfc is missing" >&2; exit 2; }
+[ -f "$CART_DIR/diag-hirom-fail.sfc" ] || { echo "ENV: $CART_DIR/diag-hirom-fail.sfc is missing" >&2; exit 2; }
 [ -x "$BIN" ] || { echo "ENV: $BIN is missing; run checks/s0-replay.sh first" >&2; exit 2; }
 [ -x "$REPLAY" ] || { echo "ENV: $REPLAY is missing; run checks/s0-replay.sh first" >&2; exit 2; }
 [ -f "$L0" ] || { echo "ENV: $L0 is missing; run checks/s0-replay.sh first" >&2; exit 2; }
@@ -485,6 +494,27 @@ run_s0_expected_failure() {  # CASE REASON [OTHER_CONTENT]
   printf 'S0-CONTROL %s ok reason=%s\n' "$case_name" "$reason"
 }
 
+# run_s0_cart_expected_failure NAME REASON CONTENT [OTHER]: like run_s0_expected_failure for a case that is fed its own
+# image (the cart cases are not S0 PASS-image cases). The optional OTHER argument is for plan 12-05.
+run_s0_cart_expected_failure() {
+  local case_name=$1 reason=$2 content=$3 other_content=${4:-} out rc
+  if [ -n "$other_content" ]; then
+    out=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-case "$case_name" --content "$content" \
+      --other-content "$other_content" --expect-fail "$reason" 2>&1)
+  else
+    out=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-case "$case_name" --content "$content" \
+      --expect-fail "$reason" 2>&1)
+  fi
+  rc=$?
+  printf '%s\n' "$out"
+  if [ "$rc" != 0 ] || ! printf '%s\n' "$out" | grep -Fq "EXPECTED-FAIL: $reason " || \
+     printf '%s\n' "$out" | grep -q '^FAIL-REASON:'; then
+    echo "FAIL-REASON: s0.controls $case_name did not reach expected rejection reason=$reason"
+    return 1
+  fi
+  printf 'S0-CONTROL %s ok reason=%s\n' "$case_name" "$reason"
+}
+
 if [ "$CONTROL" = 1 ]; then
   # Establish a non-vacuous positive oracle with real audio/frame observations before mutations.
   run_headless_frame_intervals || exit 2
@@ -495,6 +525,7 @@ if [ "$CONTROL" = 1 ]; then
   run_s0_expected_failure allocation-create-skipped-control s0.assertions || exit 2
   run_s0_expected_failure allocation-load-skipped-control s0.assertions "$FAIL" || exit 2
   run_s0_expected_failure create-cart-profiles-old-supported-control s0.assertions || exit 2
+  run_s0_cart_expected_failure hirom-guest-wrong-expectation-control s0.assertions "$CART_DIR/diag-hirom-fail.sfc" || exit 2
   OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-guest --content "$FAIL" --expect pass 2>&1)
   RC=$?
   printf '%s\n' "$OUT"
@@ -662,6 +693,27 @@ run_s0_case instance-isolation "$FAIL"
 run_s0_case allocation-load "$FAIL"
 run_s0_case reload-success "$FAIL"
 run_s0_case create-cart-profiles ""
+
+# run_s0_cart_case NAME CONTENT [OTHER]: the installed consumer runs a cart case on its own image (plan 12-03; 12-05 reuses it).
+run_s0_cart_case() {
+  CASE_NAME=$1
+  CART_CONTENT=$2
+  OTHER_CONTENT=${3:-}
+  if [ -n "$OTHER_CONTENT" ]; then
+    OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-case "$CASE_NAME" --content "$CART_CONTENT" --other-content "$OTHER_CONTENT" 2>&1)
+  else
+    OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-case "$CASE_NAME" --content "$CART_CONTENT" 2>&1)
+  fi
+  RC=$?
+  printf '%s\n' "$OUT"
+  if [ "$RC" != 0 ] || ! printf '%s\n' "$OUT" | grep -qx "CASE s0-$CASE_NAME ok"; then
+    echo "FAIL-REASON: s0.assertions installed cart contract case $CASE_NAME did not pass"
+    exit 1
+  fi
+}
+run_s0_cart_case hirom-guest-pass "$CART_DIR/diag-hirom-pass.sfc"
+run_s0_cart_case hirom-guest-fail "$CART_DIR/diag-hirom-fail.sfc"
+run_s0_cart_case hirom-under-lorom "$CART_DIR/diag-hirom-pass.sfc"
 
 ELAPSED_SECONDS=$((SECONDS - START_SECONDS))
 echo "s0-replay: moved-prefix consumer read guest-owned PASS/FAIL, isolated/repeated S0 state, all refusals and allocator twins; L0 smoke remains green elapsed=${ELAPSED_SECONDS}s"

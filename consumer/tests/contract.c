@@ -2341,8 +2341,83 @@ static void s0_case_create_cart_profiles(const uint8_t *good, uint32_t good_size
   free(hirom);
 }
 
+/* ---- plan 12-03: the generated 128 KiB HiROM guest through the facade (file-backed; dispatched before the 32768-byte check) ----
+ * The expectations are hand-written literals (pass 0x600d / 0, fail twin 0xdead / 0x0008); nothing is read from the image. */
+static int s0_is_cart_case(const char *name) {
+  return name != NULL && (strcmp(name, "hirom-guest-pass") == 0 || strcmp(name, "hirom-guest-fail") == 0 ||
+                          strcmp(name, "hirom-under-lorom") == 0 ||
+                          strcmp(name, "hirom-guest-wrong-expectation-control") == 0);
+}
+
+static void s0_hirom_guest_run(const uint8_t *img, uint32_t size, uint32_t want_verdict, uint32_t want_bits) {
+  hook h;
+  xkq_allocator al;
+  xkq_machine *m = NULL;
+  xkq_status st;
+  const char *refusal = NULL;
+  xkq_progress p;
+  uint8_t report[XKQ_S0_REPORT_BYTES];
+  uint64_t total = 0u;
+  const uint64_t watchdog = 3u * 1364u * 262u; /* 3 frames of master clock */
+  uint32_t verdict = 0u;
+  hook_init(&h, HOOK_COUNTING);
+  al = mk_alloc(&h);
+  st = xkq_create("s0-ntsc-hirom", &al, &m, &refusal);
+  if (st != XKQ_OK || m == NULL) fail_exit("s0.assertions", "HiROM create returned %s", xkq_status_name(st));
+  st = xkq_load(m, img, size, SEED, &refusal);
+  if (st != XKQ_OK)
+    fail_exit("s0.assertions", "HiROM guest load returned %s (%s)", xkq_status_name(st), refusal != NULL ? refusal : "no refusal");
+  while (total < watchdog) {
+    st = xkq_advance(m, 8192u, &p);
+    if (st != XKQ_OK) fail_exit("s0.assertions", "HiROM guest advance returned %s", xkq_status_name(st));
+    total += p.time_consumed;
+    s0_read_report(m, report);
+    verdict = (uint32_t)report[1] | ((uint32_t)report[2] << 8);
+    if (verdict == 0x600Du || verdict == 0xDEADu) break;
+  }
+  if (verdict != 0x600Du && verdict != 0xDEADu)
+    fail_exit("s0.assertions", "guest.timeout: no verdict within 3 frames (%" PRIu64 " clocks)", total);
+  {
+    uint32_t bits = (uint32_t)report[3] | ((uint32_t)report[4] << 8);
+    if (report[0] != 1u || verdict != want_verdict || bits != want_bits)
+      fail_exit("s0.assertions", "HiROM guest report version=%u verdict=%04x failure_bits=%04x, expected version 1 verdict %04x bits %04x",
+                (unsigned)report[0], (unsigned)verdict, (unsigned)bits, (unsigned)want_verdict, (unsigned)want_bits);
+  }
+  s0_finish(&m, &h);
+}
+
+static void s0_hirom_under_lorom(const uint8_t *img, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  xkq_status st;
+  const char *refusal = NULL;
+  xkq_progress p;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_machine(&h);
+  st = xkq_load(m, img, size, SEED, &refusal);
+  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.header-missing") != 0)
+    fail_exit("s0.assertions", "HiROM guest under s0-ntsc-lorom: %s '%s'", xkq_status_name(st), refusal != NULL ? refusal : "(null)");
+  st = xkq_advance(m, 8192u, &p);
+  if (st != XKQ_BAD_STATE) fail_exit("s0.assertions", "advance after the refused load returned %s, expected BAD_STATE", xkq_status_name(st));
+  s0_finish(&m, &h);
+}
+
+static int s0_cart_contract_case(const char *name, const uint8_t *img, uint32_t size) {
+  if (img == NULL || size != 131072u) {
+    fprintf(stderr, "HiROM contract cases require the generated 128 KiB image\n");
+    return 2;
+  }
+  if (strcmp(name, "hirom-guest-pass") == 0) s0_hirom_guest_run(img, size, 0x600Du, 0u);
+  else if (strcmp(name, "hirom-guest-fail") == 0) s0_hirom_guest_run(img, size, 0xDEADu, 0x0008u);
+  else if (strcmp(name, "hirom-guest-wrong-expectation-control") == 0) s0_hirom_guest_run(img, size, 0x600Du, 0u); /* fed the fail twin */
+  else s0_hirom_under_lorom(img, size);
+  printf("CASE s0-%s ok\n", name);
+  return 0;
+}
+
 static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size, const uint8_t *other,
                             uint32_t other_size) {
+  if (s0_is_cart_case(name)) return s0_cart_contract_case(name, good, good_size); /* before the 32768-byte check */
   if (name == NULL || good == NULL || good_size != 32768u) {
     fprintf(stderr, "S0 contract cases require a generated 32 KiB PASS image\n");
     return 2;
