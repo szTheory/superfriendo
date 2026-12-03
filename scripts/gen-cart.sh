@@ -62,10 +62,18 @@ if [ "${1:-}" = "--selftest" ]; then
   # fail twin expectation equal to the pass expectation is refused
   sed 's/^fail_override_marker=.*/fail_override_marker=2/' "$SPEC" > "$TMP/twin.spec"
   expect_refusal twin-same-expectation "$TMP/twin.spec" 'fail twin expectation'
+  # SRAM guest alias audit: a pattern xor of 0x00 makes p(0) equal the blank value, refused as cart.alias
+  sed 's/^sg_pattern_xor=.*/sg_pattern_xor=0x00/' "$SPEC" > "$TMP/sgxor.spec"
+  expect_refusal sram-audit-xor-zero "$TMP/sgxor.spec" 'cart.alias'
+  # SRAM guest: a pass sum literal that is not the pattern sum is refused (cart.expect), the twin sum equal to it is refused
+  sed 's/^sg_sum_pass=.*/sg_sum_pass=0xfc02/' "$SPEC" > "$TMP/sgsum.spec"
+  expect_refusal sram-audit-wrong-sum "$TMP/sgsum.spec" 'cart.expect'
+  sed 's/^sg_sum_fail=.*/sg_sum_fail=0xfc00/' "$SPEC" > "$TMP/sgtwin.spec"
+  expect_refusal sram-twin-equal-sum "$TMP/sgtwin.spec" 'sums must be distinct'
   # determinism: a second build is byte-identical
   mkdir -p "$TMP/base2" || exit 2
   "$TMP/gen-cart" "$SPEC" "$TMP/base2" || fail_control determinism
-  for f in diag-hirom-pass.sfc diag-hirom-fail.sfc; do
+  for f in diag-hirom-pass.sfc diag-hirom-fail.sfc diag-sram-pass.sfc diag-sram-fail.sfc; do
     cmp -s "$TMP/base/$f" "$TMP/base2/$f" || fail_control determinism
   done
   echo 'CONTROL determinism detected'
@@ -88,6 +96,7 @@ if [ "${GSD_LEDGER_FIXTURE_ID+x}" = x ] || [ "${GSD_LEDGER_FIXTURE_PATH+x}" = x 
     cart-hirom-pass\|generated:diag-hirom-pass.sfc) IMAGE=diag-hirom-pass.sfc ;;
     cart-hirom-fail\|generated:diag-hirom-fail.sfc) IMAGE=diag-hirom-fail.sfc ;;
     cart-sram-pass\|generated:diag-sram-pass.sfc) IMAGE=diag-sram-pass.sfc ;;
+    cart-sram-fail\|generated:diag-sram-fail.sfc) IMAGE=diag-sram-fail.sfc ;;
     *) echo "gen-cart: unknown fixture-ledger identity: $ID ($PATH_IN)" >&2; exit 2 ;;
   esac
   mkdir -p "$TMP/images" "$(dirname "$1")" || exit 2

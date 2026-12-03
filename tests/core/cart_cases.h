@@ -1207,8 +1207,12 @@ static void run_cart_guest(xkq_core_snes *snes, uint32_t max_frames, struct sg_r
   r->sum = cart_peek_byte(snes, 0x7E1F07u) | (cart_peek_byte(snes, 0x7E1F08u) << 8);
 }
 
+static int sg_matches(const struct sg_report *r, uint32_t verdict, uint32_t bits, uint32_t kind, uint32_t sum) {
+  return r->version == 1u && r->verdict == verdict && r->bits == bits && r->kind == kind && r->sum == sum;
+}
+
 static void sg_expect(const struct sg_report *r, const char *what, uint32_t verdict, uint32_t bits, uint32_t kind, uint32_t sum) {
-  if (r->version != 1u || r->verdict != verdict || r->bits != bits || r->kind != kind || r->sum != sum)
+  if (!sg_matches(r, verdict, bits, kind, sum))
     case_failf("%s report version=%u verdict=%04x bits=%04x kind=%u sum=%04x, expected verdict %04x bits %04x kind %u sum %04x", what,
                (unsigned)r->version, (unsigned)r->verdict, (unsigned)r->bits, (unsigned)r->kind, (unsigned)r->sum, (unsigned)verdict,
                (unsigned)bits, (unsigned)kind, (unsigned)sum);
@@ -1271,6 +1275,85 @@ static void case_sram_guest_power_cycle(void) {
   sg_expect(&r2, "boot 2", 0x600Du, 0u, 2u, 0xFC00u);
   printf("SRAM-GUEST boot1_clock=%llu boot2_clock=%llu\n", (unsigned long long)r1.clocks, (unsigned long long)r2.clocks);
   free(b);
+  free(a);
+  free(img);
+}
+
+/* The twin differs from the pass image at exactly three file offsets, listed as literals: the low byte of the 16-bit expected-sum
+ * immediate (0x025F, 0x00 in the pass image, 0xFC00 little endian, and 0x01 in the twin, 0xFC01), and the low bytes of the header
+ * complement (0x7FDC, 0xF7 to 0xF6) and checksum (0x7FDE, 0x08 to 0x09), which move by one because the byte sum moves by one.
+ * Every other byte is compared by a loop. The twin reports 0xdead with bit 0x0002 only (sum word still 0xFC00, kind 1). */
+static void case_sram_guest_fail(void) {
+  uint32_t pass_n = 0u;
+  uint32_t fail_n = 0u;
+  uint8_t *pass = load_cart_image("diag-sram-pass.sfc", &pass_n);
+  uint8_t *twin = load_cart_image("diag-sram-fail.sfc", &fail_n);
+  struct sg_report r;
+  xkq_core_snes *a;
+  uint32_t i;
+  CHECK(pass_n == 32768u && fail_n == 32768u);
+  for (i = 0u; i < pass_n; i++) {
+    if (i == 0x025Fu || i == 0x7FDCu || i == 0x7FDEu) continue;
+    if (pass[i] != twin[i]) case_failf("SRAM images differ at unexpected offset 0x%X", (unsigned)i);
+  }
+  CHECK(pass[0x025Eu] == 0xC9u && pass[0x025Fu] == 0x00u && pass[0x0260u] == 0xFCu);
+  CHECK(twin[0x025Fu] == 0x01u && twin[0x0260u] == 0xFCu);
+  CHECK(pass[0x7FDCu] == 0xF7u && twin[0x7FDCu] == 0xF6u);
+  CHECK(pass[0x7FDEu] == 0x08u && twin[0x7FDEu] == 0x09u);
+  sg_check_header(twin, fail_n);
+  CHECK(xkq_core_snes_validate_cart(twin, fail_n, 0u, 1u) == (const char *)0);
+  a = sg_boot_machine(twin, fail_n, 0x0123456789ABCDEFULL);
+  run_cart_guest(a, 8u, &r);
+  sg_expect(&r, "fail twin", 0xDEADu, 0x0002u, 1u, 0xFC00u);
+  free(a);
+  free(twin);
+  free(pass);
+}
+
+/* Controls, each of which must end as declared:
+ * (a) boot 2 on a new machine without the file reads blank (kind 1): a power cycle without a file loses the data;
+ * (b) a valid-CRC file whose payload byte 100 (p(100) = 100 xor 0xA5 = 0xC1) is changed to 0xC0 is accepted by the import and the
+ *     guest, not the importer, judges it: 0xdead with bits 0x0002 (sum 0xFC00 - 1 = 0xFBFF) and 0x0004 (pattern), kind 2;
+ * (c) a reload of the SAME machine after boot 1 with a new seed and no import has an all-zero array and reads blank (kind 1);
+ * (d) the oracle itself rejects an impossible expectation (sum literal 0xFC01 against the pass image). */
+static void case_sram_guest_controls(void) {
+  uint32_t count = 0u;
+  uint8_t *img = load_cart_image("diag-sram-pass.sfc", &count);
+  uint8_t file[2100];
+  struct sg_report r;
+  xkq_core_snes *a;
+  xkq_core_snes *b;
+  uint32_t i;
+  sg_check_header(img, count);
+  a = sg_boot_machine(img, count, 0x0123456789ABCDEFULL);
+  run_cart_guest(a, 8u, &r);
+  sg_expect(&r, "boot 1", 0x600Du, 0u, 1u, 0xFC00u);
+  sg_export_checked(a, file);
+  /* (d) the impossible expectation is detected by the comparison (and the right one is accepted) */
+  CHECK(sg_matches(&r, 0x600Du, 0u, 1u, 0xFC00u) == 1);
+  CHECK(sg_matches(&r, 0x600Du, 0u, 1u, 0xFC01u) == 0);
+  /* (a) new machine, no import */
+  b = sg_boot_machine(img, count, 0x0FEDCBA987654321ULL);
+  for (i = 0u; i < 32768u; i++) CHECK(b->cart.sram[i] == 0u);
+  run_cart_guest(b, 8u, &r);
+  sg_expect(&r, "boot 2 without import", 0x600Du, 0u, 1u, 0xFC00u);
+  free(b);
+  /* (b) valid-CRC file, one payload byte changed */
+  CHECK(file[48u + 100u] == 0xC1u);
+  file[48u + 100u] = 0xC0u;
+  sram_test_put32(file, 2096u, sram_test_crc(file, 2096u));
+  b = sg_boot_machine(img, count, 0x0FEDCBA987654321ULL);
+  CHECK(xkq_core_snes_sram_import(b, file, 2100u) == (const char *)0);
+  run_cart_guest(b, 8u, &r);
+  sg_expect(&r, "boot 2 with a flipped byte", 0xDEADu, 0x0006u, 2u, 0xFBFFu);
+  free(b);
+  /* (c) same machine, second power-on of the same image with a new seed, no import */
+  CHECK(a->cart.sram[0] == 0xA5u && a->cart.sram[100] == 0xC1u && a->cart.sram[2047] == 0x5Au);
+  CHECK(xkq_core_snes_power_on_cart(a, 0x1111222233334444ULL, img, count, 0u, 1u) == (const char *)0);
+  for (i = 0u; i < 32768u; i++)
+    if (a->cart.sram[i] != 0u) case_failf("reload left cartridge RAM byte %u non-zero (%02x)", (unsigned)i, (unsigned)a->cart.sram[i]);
+  run_cart_guest(a, 8u, &r);
+  sg_expect(&r, "same-machine reload", 0x600Du, 0u, 1u, 0xFC00u);
   free(a);
   free(img);
 }
