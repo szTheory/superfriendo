@@ -18,6 +18,7 @@ if [ "$MODE" = --scenario-selftest ]; then
   ROW_LIMIT=150
 fi
 SNAP_MODE=0
+EXPECT_TREE=""
 if [ "$MODE" = --snapshot-selftest ]; then
   # Phase 11 snapshot variant (plan 11-08): own row limit, own output directory, own evidence keys. The S0 PASS guest
   # with a printf-built recording keeps the WORKLOAD=s0 branches of validate_run (the runner refuses snapshot and
@@ -41,7 +42,7 @@ fail() {
   exit "$status"
 }
 usage() {
-  echo 'usage: checks/wasm-replay.sh [--plan-check|--selftest|--scenario-selftest|--control|--snapshot-selftest [--native-rehearsal|--plan-check]]' >&2
+  echo 'usage: checks/wasm-replay.sh [--plan-check|--selftest|--scenario-selftest|--control|--snapshot-selftest [--native-rehearsal|--plan-check|--expect-tree HASH]]' >&2
   exit 2
 }
 sha256_of() {
@@ -648,8 +649,13 @@ run_controls_and_evidence() {
   echo 'LIMIT no full lane, throughput, hosted CI, browser or hardware-accuracy claim'
 }
 
+plan_normalize() {  # fixed words for the two per-run values of the toolchain self-test output
+  sed -e 's|^NOTICE_INVENTORY_PATH=.*|NOTICE_INVENTORY_PATH=<scratch directory>/clean.notices|' \
+      -e 's|synthetic digest=[0-9a-f]\{64\}|synthetic digest=<sha256 of the fresh synthetic archive>|'
+}
+
 static_plan_check() {
-  local bad=0 file
+  local bad=0 file plan_out
   echo 'WASI replay plan check (static links and synthetic guards only)'
   for file in c/core/l0_core.c c/core/sys.c c/facade/facade.c CMakeLists.txt \
       consumer/replay.c consumer/recording.c consumer/sha256.c consumer/expect.c \
@@ -680,8 +686,13 @@ static_plan_check() {
   grep -Eq '^assert [^ ]+ guest\.wram\.[0-9a-f]+\.[0-9]+ ' fixtures/scenario/expected-short.expect || {
     echo 'FAIL-REASON: wasm.scenario-semantic-assertion'; bad=1;
   }
-  /bin/bash scripts/wasm-toolchain.sh --plan-check || bad=1
-  /bin/bash scripts/wasm-toolchain.sh --selftest-plan || bad=1
+  # The synthetic archive of the toolchain self-test is built fresh in a scratch directory on every run (its tar.gz digest and the notice
+  # inventory path differ per run); the two values are replaced by fixed words so that the plain --plan-check output is byte-stable
+  # (verifier I2, plan 11-09). The exit status of each call is kept.
+  plan_out=$(/bin/bash scripts/wasm-toolchain.sh --plan-check) || bad=1
+  printf '%s\n' "$plan_out" | plan_normalize
+  plan_out=$(/bin/bash scripts/wasm-toolchain.sh --selftest-plan) || bad=1
+  printf '%s\n' "$plan_out" | plan_normalize
   [ "$bad" -eq 0 ] || return 1
   echo 'RUN-05=runtime-evidence-not-created-by-plan-check'
   echo 'RESULT=plan-check-pass; canonical C runner/parser/core link verified; no CMake configure, compiler, runtime, or target execution'
@@ -939,8 +950,17 @@ snap_stage_check() {  # the native snapshot staged in the read-only input tree i
   cmp -s "$1" "$2" || fail snapshot-stage
 }
 
+expect_tree_gate() {  # --expect-tree HASH : the run proceeds only on the tree the owner was asked about (W7 of the Phase 11 verification)
+  local line
+  [ -n "$EXPECT_TREE" ] || return 0
+  valid_hex "$EXPECT_TREE" || fail expect-tree-malformed 2
+  line=$(/bin/bash scripts/tree-hash.sh) || fail source-identity
+  [ "${line%% *}" = "$EXPECT_TREE" ] || fail source-mismatch
+}
+
 run_snapshot_selftest() {
   REHEARSAL=$1
+  expect_tree_gate
   local target native_moved native_stage native_build input_root common snaps output_root stage_dir
   local native_runner target_runner target_module wasi_build wasi_stage wasi_prefix pre native_prefix target_prefix
   local common_root pkg_root out_root snap_in_root target_label status remaining s60_sha end_sha
@@ -1190,6 +1210,7 @@ snapshot_plan_check() {  # prints the planned invocation list of --snapshot-self
   WASMTIME=wasmtime
   snap_target_prefix wasi /input/wasi/bin/xkq-run /input/wasi/bin/xkq-run
   snap_args_a /input/common /input/wasi /output/a /output/a-snap
+  echo 'PLAN 0 tree gate: with --expect-tree HASH the run refuses (wasm.source-mismatch) before any build or runtime when scripts/tree-hash.sh differs from HASH'
   printf 'PLAN 1 native-straight (native runner, host paths, capture at chunk %s and end)\n' "$SNAP_CHUNK"
   printf 'PLAN 2 native-resume (native runner, resumes from invocation 1 snapshot)\n'
   printf 'PLAN 3 wasi A:'; for word in "${SNAP_PREFIX[@]}" "${SNAP_ARGV[@]}"; do printf ' %q' "$word"; done; printf '\n'
@@ -1242,7 +1263,13 @@ case "$MODE" in
   --snapshot-selftest)
     case "${2:-}" in
       "") [ "$#" -eq 1 ] || usage; run_snapshot_selftest 0 ;;
-      --native-rehearsal) [ "$#" -eq 2 ] || usage; run_snapshot_selftest 1 ;;
+      --expect-tree) [ "$#" -eq 3 ] || usage; EXPECT_TREE=$3; run_snapshot_selftest 0 ;;
+      --native-rehearsal)
+        case "$#" in
+          2) run_snapshot_selftest 1 ;;
+          4) [ "${3:-}" = --expect-tree ] || usage; EXPECT_TREE=$4; run_snapshot_selftest 1 ;;
+          *) usage ;;
+        esac ;;
       --plan-check) [ "$#" -eq 2 ] || usage; snapshot_plan_check || exit 1 ;;
       *) usage ;;
     esac
