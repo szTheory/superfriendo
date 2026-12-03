@@ -15,6 +15,8 @@ only authority for it.
 
 ## Approved
 
+> Refined 2026-12-03 (record-keeping note, no new approval): the G8 Castle Platformer rebuild described below was not built; `docs/decisions/phase6-7-owner-batch-2-2026-12-02.md` (status confirmed) replaces every third-party asset with original assets, labels the scenario as original (not Castle Platformer) and fixes the exact spc700 sample. Read the two together; batch 2 governs where they differ.
+
 **G8 (scenario fixture, in principle).** Approve the Castle Platformer NTSC
 rebuild at one pinned commit: `castle_platformer`
 `79e2eb4e74702693b4248e15e00c7e6beebd271f` (shared library `snesdev-common`
