@@ -674,7 +674,7 @@ Additional rows not tied to a single ID: `sha256-vectors` (startup self-test), `
 ### Primary (HIGH confidence)
 - Local probes on this machine, 2026-11-09 (Apple clang 21.0.0, CMake 4.4.3, /bin/bash 3.2.57, BWK awk 20200816, Node v26.10.0, Homebrew llvm@21): freestanding compile, `nm -u`, `size -m`, ELF/wasm cross-compile, ASan/UBSan relocated consumer, CTest skip/empty semantics, LSan refusal, signal/timeout patterns, `printf` byte emission, `git ls-files -z` loop, BSD grep word boundaries, SHA-256 oracle values.
 - `https://static.rust-lang.org/dist/channel-rust-1.99.1.toml` (downloaded, hashed, parsed with `tomllib`) and `https://static.rust-lang.org/dist/channel-rust-1.99.1.toml.sha256`; HEAD requests on component `xz_url`s; `https://static.rust-lang.org/rustup/release-stable.toml`; `https://static.rust-lang.org/rustup/dist/aarch64-apple-darwin/rustup-init(.sha256)`.
-- `/Users/jon/projects/libfuturo/CMakeLists.txt` (line 1), `cmake/NesturbatorProbe.cmake` (lines 1-12), `docs/development.md` (required profile and network statements), `cmake/ExpectOracleFailure.cmake` (pattern only) -- read this session.
+- `~/projects/libfuturo/CMakeLists.txt` (line 1), `cmake/NesturbatorProbe.cmake` (lines 1-12), `docs/development.md` (required profile and network statements), `cmake/ExpectOracleFailure.cmake` (pattern only) -- read this session.
 - `.planning/phases/01-.../01-CONTEXT.md`, `.planning/REQUIREMENTS.md`, `.planning/ROADMAP.md`, `.planning/STATE.md`, `AGENTS.md`, `.claude/CLAUDE.md`, `.planning/research/STACK.md` (gate criteria lines 97-105).
 
 ### Secondary (MEDIUM confidence)

@@ -8,9 +8,9 @@ Handed by the orchestrator to ONE fresh-context verifier agent after plan 10-04.
 | Item | Value |
 |------|-------|
 | Frozen candidate Y | `cfb58c44faf24ff8b671c60590c91dca97b1e862` (short `cfb58c4`; its parent X is `7c9ba92`, the required-lane candidate; Y differs from X by `docs/checks.md` only) |
-| Clone (single-commit export of Y) | `/private/tmp/claude-501/-Users-jon-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.OgFZrG/clone` (one commit, `b3d6d0f frozen candidate export`, no remote) |
-| Withheld bundle (OPEN ONLY AFTER PART A IS WRITTEN) | `/private/tmp/claude-501/-Users-jon-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.OgFZrG/withheld` (67 files, relative paths preserved) |
-| Main tree (the one place you may write, one file) | `/Users/jon/projects/superfriendo`, file `.planning/phases/10-evidence-hardening/10-INDEPENDENT-VERIFICATION.md` |
+| Clone (single-commit export of Y) | `/private/tmp/claude-501/-Users-USER-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.OgFZrG/clone` (one commit, `b3d6d0f frozen candidate export`, no remote) |
+| Withheld bundle (OPEN ONLY AFTER PART A IS WRITTEN) | `/private/tmp/claude-501/-Users-USER-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.OgFZrG/withheld` (67 files, relative paths preserved) |
+| Main tree (the one place you may write, one file) | `~/projects/superfriendo`, file `.planning/phases/10-evidence-hardening/10-INDEPENDENT-VERIFICATION.md` |
 | cc65 pin in the clone | `/bin/bash scripts/cc65-toolchain.sh --verify` run inside the clone: exit 0, `cc65 pin verified: <clone>/.tools/cc65-2.19`. The pinned prefix was copied from the main tree's git-ignored `.tools`; no new pin, no download. Owner-local rows may therefore be reproduced in the clone. |
 | Independence | **Independence here means context freshness only.** Same model family, same repository conventions, same checkers. You have not read the plans or the earlier reports, which is the whole difference. It is not an independent organisation, tool or hardware check. |
 | Earlier findings | The frozen commit ALREADY CONTAINS fixes for earlier findings (at least the mode 7 negative-fractional floor case and its mutant). You are not asked to rediscover them; you are asked to find what remains, including whether those fixes are sound. |
@@ -115,7 +115,7 @@ With the verified cc65 (owner-local, standing approval covers the local owner-lo
 ## Forbidden
 
 Committing; editing source or anything in the main tree except the one output file; running any lane (`scripts/check.sh`) in the main tree or the clone (lane evidence is read from `docs/checks.md` and logs, not reproduced); hosted
-runs; WASM or WASI runs; throughput windows; fetching third-party material; touching sibling repositories (for example `/Users/jon/projects/libfuturo`); installing any toolchain or package. Long commands run in the background.
+runs; WASM or WASI runs; throughput windows; fetching third-party material; touching sibling repositories (for example `~/projects/libfuturo`); installing any toolchain or package. Long commands run in the background.
 
 ## Output
 

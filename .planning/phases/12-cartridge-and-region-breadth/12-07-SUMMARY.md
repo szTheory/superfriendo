@@ -79,7 +79,7 @@ Required sweep 61 s: `91 mutant(s) each detected by exactly its declared cases e
 
 ## Exclusion clone and brief
 
-Clone of Y `915bceecf4e84efc45be01f8aee41c1c68b769cd` at `/private/tmp/claude-501/-Users-jon-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify12.dRGxCZ/clone` (one commit `729ee44`); withheld bundle `.../xkq-verify12.dRGxCZ/withheld` (122 files); brief `.planning/phases/12-cartridge-and-region-breadth/12-VERIFIER-BRIEF.md`; inputs `.planning/phases/12-cartridge-and-region-breadth/12-VERIFICATION-INPUTS.md`. Assertions recorded in the brief: excluded paths absent (count 0), kept paths present, one commit, `cc65-toolchain.sh --verify` exit 0, and eleven probe commands passing in the clone before handover (core-tests 249 cases, s0-replay, check-ledger and the cheap gates). The verifier was NOT run.
+Clone of Y `915bceecf4e84efc45be01f8aee41c1c68b769cd` at `/private/tmp/claude-501/-Users-USER-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify12.dRGxCZ/clone` (one commit `729ee44`); withheld bundle `.../xkq-verify12.dRGxCZ/withheld` (122 files); brief `.planning/phases/12-cartridge-and-region-breadth/12-VERIFIER-BRIEF.md`; inputs `.planning/phases/12-cartridge-and-region-breadth/12-VERIFICATION-INPUTS.md`. Assertions recorded in the brief: excluded paths absent (count 0), kept paths present, one commit, `cc65-toolchain.sh --verify` exit 0, and eleven probe commands passing in the clone before handover (core-tests 249 cases, s0-replay, check-ledger and the cheap gates). The verifier was NOT run.
 
 ## Deviations from Plan
 

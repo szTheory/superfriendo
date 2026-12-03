@@ -1,6 +1,6 @@
 # Phase 2 research brief (shared by all researchers)
 
-Project: Superfriendo, a new Super Nintendo / Super Famicom emulator, repository /Users/jon/projects/superfriendo (read AGENTS.md and .claude/CLAUDE.md first; AGENTS.md wins; the Technology Stack section of CLAUDE.md is a generated research hypothesis and is partly stale, because the language is now decided).
+Project: Superfriendo, a new Super Nintendo / Super Famicom emulator, repository ~/projects/superfriendo (read AGENTS.md and .claude/CLAUDE.md first; AGENTS.md wins; the Technology Stack section of CLAUDE.md is a generated research hypothesis and is partly stale, because the language is now decided).
 
 ## Where we are
 Phase 1 is complete and verified. Decided in Phase 1 (do not re-litigate; read `.planning/phases/01-executable-foundations-and-language-tracer/01-CONTEXT.md`, `LANGUAGE-DECISION.md`, `docs/checks.md`, `docs/rights-guard.md`, `docs/identifiers.tsv`, `include/xkq/xkq.h`, `c/core/l0_core.[ch]`, `c/facade/facade.c`, `scripts/check.sh`, `checks/inventory.tsv` as needed):

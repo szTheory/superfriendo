@@ -17,7 +17,7 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
-LF=/Users/jon/projects/libfuturo
+LF=${LF:-$HOME/projects/libfuturo}
 OUTD="$ROOT/build/libfuturo-proof"
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || { echo "usage: libfuturo-adapter-proof.sh [--libfuturo PATH] [--out DIR]" >&2; exit 2; }

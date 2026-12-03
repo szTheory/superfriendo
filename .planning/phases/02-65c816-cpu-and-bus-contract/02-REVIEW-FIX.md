@@ -75,14 +75,14 @@ The scheduled refresh, idle-budget measurement and final clean-tree gate allowan
 
 **File:** `c/core/bus.inc:249-252`
 **Reason:** Bus changes were made to refuse out-of-range holds, preflight time additions and raise a sticky time-range fault. Focused cases passed before the final clock ceiling changed from `2^62 + 12` to the u64 limit. No core rebuild or test was run after that refinement, so this finding is not counted as fixed. No commit was made.
-**RED evidence:** `/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case bus.clock-refusal --root /Users/jon/projects/superfriendo` exited 1 against the old code: `s->fault != 0u` failed.
+**RED evidence:** `/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case bus.clock-refusal --root ~/projects/superfriendo` exited 1 against the old code: `s->fault != 0u` failed.
 **Intermediate GREEN evidence:** The same command exited 0 after the implementation but before the final ceiling refinement.
 
 ### WR-01: Long stalls are truncated in each trace record
 
 **File:** `c/core/bus.inc:163-167`
 **Reason:** The attempted implementation keeps the trace at 24 bytes and rejects stalls larger than `UINT32_MAX`; `bus.stall-width` passed at the intermediate ceiling. The final core source was not rebuilt or tested after the clock ceiling refinement. No commit was made.
-**RED evidence:** `/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case bus.stall-width --root /Users/jon/projects/superfriendo` exited 1 against the old code because a hold larger than `UINT32_MAX` was accepted.
+**RED evidence:** `/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case bus.stall-width --root ~/projects/superfriendo` exited 1 against the old code because a hold larger than `UINT32_MAX` was accepted.
 **Intermediate GREEN evidence:** The same command exited 0 after the implementation but before the final ceiling refinement. It also checked rejection of an oversized injected length and that a `UINT32_MAX` stall is recorded exactly.
 
 ### WR-02: Symlink target hashing drops trailing newline bytes
@@ -102,18 +102,18 @@ The scheduled refresh, idle-budget measurement and final clean-tree gate allowan
 The sanitizer build was configured and built in `/private/tmp/superfriendo-reviewfix-core` from the main checkout. Both commands exited 0 before the final clock ceiling refinement:
 
 ```text
-cmake -S /Users/jon/projects/superfriendo -B /private/tmp/superfriendo-reviewfix-core -DXKQ_BUILD_TESTS=ON -DXKQ_SANITIZE=ON
+cmake -S ~/projects/superfriendo -B /private/tmp/superfriendo-reviewfix-core -DXKQ_BUILD_TESTS=ON -DXKQ_SANITIZE=ON
 cmake --build /private/tmp/superfriendo-reviewfix-core --target xkq-core-tests --parallel 4
 ```
 
 Intermediate focused GREEN commands (each exited 0, before the final clock ceiling refinement):
 
 ```text
-/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case bus.stall-width --root /Users/jon/projects/superfriendo
-/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case bus.clock-refusal --root /Users/jon/projects/superfriendo
-/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case sched.inject-time-refusal --root /Users/jon/projects/superfriendo
-/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case sched.inject-mid-instruction --root /Users/jon/projects/superfriendo
-/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case sched.stall-a --root /Users/jon/projects/superfriendo
+/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case bus.stall-width --root ~/projects/superfriendo
+/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case bus.clock-refusal --root ~/projects/superfriendo
+/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case sched.inject-time-refusal --root ~/projects/superfriendo
+/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case sched.inject-mid-instruction --root ~/projects/superfriendo
+/private/tmp/superfriendo-reviewfix-core/tests/core/xkq-core-tests case sched.stall-a --root ~/projects/superfriendo
 ```
 
 The first three RED commands and exact failure lines are recorded under CR-01 and WR-01. `sched.inject-time-refusal` also exited 1 against the old code because no time-range fault was raised for the near-u64 injection.

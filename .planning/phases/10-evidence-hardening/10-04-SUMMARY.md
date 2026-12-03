@@ -52,8 +52,8 @@ Slowest required rows: core-mutants 79, check-rights 30, core-tests 24, checker-
 
 ## Exclusion clone
 
-- Path: `/private/tmp/claude-501/-Users-jon-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.OgFZrG/clone` (one commit `b3d6d0f`); withheld bundle (67 files) at `.../xkq-verify.OgFZrG/withheld`.
-- Frozen hash Y = `cfb58c44faf24ff8b671c60590c91dca97b1e862`. Brief: `/Users/jon/projects/superfriendo/.planning/phases/10-evidence-hardening/10-VERIFIER-BRIEF.md`.
+- Path: `/private/tmp/claude-501/-Users-USER-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.OgFZrG/clone` (one commit `b3d6d0f`); withheld bundle (67 files) at `.../xkq-verify.OgFZrG/withheld`.
+- Frozen hash Y = `cfb58c44faf24ff8b671c60590c91dca97b1e862`. Brief: `~/projects/superfriendo/.planning/phases/10-evidence-hardening/10-VERIFIER-BRIEF.md`.
 - Assertions (recorded in the brief): no excluded path present, kept paths present, clone log has 1 line, `scripts/cc65-toolchain.sh --verify` exit 0 in the clone (owner-local rows reproducible with the existing pin).
 - Residual leaks, classified in the brief and not scrubbed: ROADMAP, REQUIREMENTS (PPU-04 row names W1 and W2) and PROJECT mention the withheld reports; `tests/core/ppu_cases_m7.h` line 529 names W1. The verifier is told.
 

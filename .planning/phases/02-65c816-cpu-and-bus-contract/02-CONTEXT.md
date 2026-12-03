@@ -125,7 +125,7 @@ Budget (H8 in the reconciliation): the required lane is about 70-80 s today; the
 - SingleStepTests/65816 repository and LICENCE (pinned commit above); WDC W65C816S datasheet (March 2024 edition) Tables 5-1, 5-4..5-7 and the reset/power-up notes; Eyes and Lichty, Programming the 65816; SNES Development Manual; snes.nesdev.org pages (Memory map, Timing, Open bus, Power-up state); anomie's memmap and timing documents; fullsnes. Facts only: no code, tables or licence terms are copied from any emulator.
 
 ### Precedent (patterns only; read-only)
-- `/Users/jon/projects/libfuturo/` (build and check precedent); no sibling-repo edits (G6 open).
+- `~/projects/libfuturo/` (build and check precedent); no sibling-repo edits (G6 open).
 </canonical_refs>
 
 <code_context>

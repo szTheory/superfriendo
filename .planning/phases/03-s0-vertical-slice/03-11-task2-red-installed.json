@@ -1,5 +1,5 @@
 {
-  "command": "ASAN_OPTIONS=abort_on_error=1 /Users/jon/projects/superfriendo/build/check/work/consumer-build/xkq-replay --content /Users/jon/projects/superfriendo/build/check/work/fixtures/s0/diag-s0-pass.sfc --recording /Users/jon/projects/superfriendo/build/check/work/fixtures/s0/control-input.xkqr --profile s0-ntsc-lorom --expect /Users/jon/projects/superfriendo/build/check/work/fixtures/s0/headless-pass.expect",
+  "command": "ASAN_OPTIONS=abort_on_error=1 ~/projects/superfriendo/build/check/work/consumer-build/xkq-replay --content ~/projects/superfriendo/build/check/work/fixtures/s0/diag-s0-pass.sfc --recording ~/projects/superfriendo/build/check/work/fixtures/s0/control-input.xkqr --profile s0-ntsc-lorom --expect ~/projects/superfriendo/build/check/work/fixtures/s0/headless-pass.expect",
   "exitCode": 1,
   "output": "FAIL-REASON: facade.UNSUPPORTED set_input\n",
   "targetTest": "installed xkq-replay S0 timestamped input delivery",

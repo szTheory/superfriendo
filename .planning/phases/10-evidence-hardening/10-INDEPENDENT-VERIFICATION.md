@@ -2,7 +2,7 @@
 
 **Verifier:** fresh-context Claude agent (gsd-verifier role), 2026-12-02.
 **Frozen candidate Y:** `cfb58c44faf24ff8b671c60590c91dca97b1e862`, exported as a single-commit clone (`b3d6d0f frozen candidate export`) at
-`/private/tmp/claude-501/-Users-jon-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.OgFZrG/clone`.
+`/private/tmp/claude-501/-Users-USER-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.OgFZrG/clone`.
 
 ## Independence statement (read first)
 
@@ -189,4 +189,4 @@ Of 28 non-equivalent mutants, **8 survived** (rows 2, 3, 5, 14, 15, 16, 20, plus
 
 - Part B has no comparison with `08-VERIFICATION.md`, `09-VERIFICATION.md`, `09-ADVERSARIAL.md` or any `10-*` file. I cannot say which of the Part A findings are new and which repeat earlier ones. Part A claims no independent discovery of W1 and W2 of the earlier reports (the brief and `REQUIREMENTS.md` already named them: the negative-fractional mode 7 position and the half-colour rule MR-C1).
 - Disclosure: before the denial I ran one `find` over the bundle that listed file **names** (67 files). I read no file content from it.
-- If the owner wants Part B, a follow-up pass with explicit permission to open `/private/tmp/claude-501/-Users-jon-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.OgFZrG/withheld` is needed. Part A must not be edited by it.
+- If the owner wants Part B, a follow-up pass with explicit permission to open `/private/tmp/claude-501/-Users-USER-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.OgFZrG/withheld` is needed. Part A must not be edited by it.

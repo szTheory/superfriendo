@@ -1,7 +1,7 @@
 # Area B - 65C816 CPU core design in host-free C17 (CPU-01, COR-04, CPU-03 interplay)
 
 Labels: [VERIFIED] = checked at a primary source or by my own experiment this session (named); [LEAD] = not verified; [REASONED] = my inference.
-Scratch experiments: /private/tmp/claude-501/-Users-jon-projects-superfriendo/5fc0eb0c-5b20-4e9c-91ed-168a78fa5cc3/scratchpad/p2/exp-b (compile probes) and .../p2/dl-b (WDC datasheet text, sample vector files). No repository file was modified.
+Scratch experiments: /private/tmp/claude-501/-Users-USER-projects-superfriendo/5fc0eb0c-5b20-4e9c-91ed-168a78fa5cc3/scratchpad/p2/exp-b (compile probes) and .../p2/dl-b (WDC datasheet text, sample vector files). No repository file was modified.
 
 ## 0. Facts that constrain the design (all checked)
 

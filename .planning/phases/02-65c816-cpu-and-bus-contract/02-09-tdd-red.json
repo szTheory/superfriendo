@@ -1,5 +1,5 @@
 {
-  "command": "/Users/jon/projects/superfriendo/build/check/work/core-tests-build/tests/core/xkq-core-tests case cpu.recipe-shape --tap",
+  "command": "~/projects/superfriendo/build/check/work/core-tests-build/tests/core/xkq-core-tests case cpu.recipe-shape --tap",
   "exitCode": 1,
   "output": "TAP version 13\n1..1\nnot ok 1 - cpu.recipe-shape\n# FAIL-REASON: coretest.cpu.recipe-shape the recipe-shape oracle does not evaluate condition 'taken' yet\n",
   "targetTest": "cpu.recipe-shape",

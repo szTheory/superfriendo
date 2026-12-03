@@ -48,7 +48,7 @@ G10 licence  -->  G11 knockout + disclaimer  -->  G7 checklist + owner flip  -->
   "before any public repo, binary, domain or package name".
 - G7 before G6: libfuturo's own probes FetchContent-clone a hard-coded public
   origin at a full commit pin and refuse overrides
-  (`/Users/jon/projects/libfuturo/cmake/MuhtariProbe.cmake`, read-only); a
+  (`~/projects/libfuturo/cmake/MuhtariProbe.cmake`, read-only); a
   private origin cannot satisfy that. Libfuturo's own `AGENTS.md` and
   `.planning/WORKFLOW.md` also say standing authorisations do not extend to
   sibling-repository writes, so G6 is gated from both sides.

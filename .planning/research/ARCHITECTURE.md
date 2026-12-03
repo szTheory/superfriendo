@@ -20,7 +20,7 @@ Every claim below carries one tag. Nothing tagged `[H]` or `[L]` is accepted sco
 
 | Item | Value |
 |------|-------|
-| Checkout | `/Users/jon/projects/libfuturo` (read-only; nothing modified) |
+| Checkout | `~/projects/libfuturo` (read-only; nothing modified) |
 | Commit | `3af87f828dcf67e64d31227db124d18662524940` (`git describe`: `v1.6-78-g3af87f8`), 2026-11-09 11:08 -0500, subject "docs(quick-261109-ela-01): complete AJD host audio metadata verification quick" |
 | Worktree state | `include/`, `src/`, `docs/contract.md` unmodified. Only `.planning/` files are modified or untracked (one modified `.planning/quick/.../261104-ajd-...-VERIFICATION.md`, plus untracked planning, `docs/coordination/`, `build/`, `.DS_Store`). The conclusions below do not depend on those files |
 | Project version | `project(libfuturo VERSION 0.1.0 LANGUAGES C)` (`CMakeLists.txt:2`). `0.1.0` is documented as unpublished (`README`/`docs/development.md`). `libfuturo.h` has no version macro (grep for `VERSION` in the header returns nothing) |
@@ -374,12 +374,12 @@ None. No network, files, clocks or devices inside the core. Hosts own all of tho
 ## Sources
 
 **Local, verified (HIGH for what they state):**
-- `/Users/jon/projects/libfuturo/include/libfuturo/libfuturo.h` (342 lines, commit `3af87f8`)
-- `/Users/jon/projects/libfuturo/docs/contract.md`; `docs/nesturbator-profile.md`; `docs/muhtari-profile.md`; `docs/synthetic-profile.md`; `docs/nesturbator-seams.md`; `docs/development.md`; `docs/bootstrap/architecture.md`
-- `/Users/jon/projects/libfuturo/src/synthetic.c`, `src/libfuturo_internal.h`, `src/nesturbator_adapter.c`, `src/muhtari_adapter.c`
-- `/Users/jon/projects/libfuturo/cmake/NesturbatorProbe.cmake`, `cmake/MuhtariProbe.cmake`, `CMakeLists.txt`
-- `/Users/jon/projects/libfuturo/tests/installed-macos-host/LFHostAudioMetadata.h`, `LFHostTests.m`, `LFHostSession.m`
-- `/Users/jon/projects/superfriendo/AGENTS.md`, `.planning/PROJECT.md`, `.planning/bootstrap/PROJECT-SEED.md`, `.planning/bootstrap/EMULATOR-DNA.md`
+- `~/projects/libfuturo/include/libfuturo/libfuturo.h` (342 lines, commit `3af87f8`)
+- `~/projects/libfuturo/docs/contract.md`; `docs/nesturbator-profile.md`; `docs/muhtari-profile.md`; `docs/synthetic-profile.md`; `docs/nesturbator-seams.md`; `docs/development.md`; `docs/bootstrap/architecture.md`
+- `~/projects/libfuturo/src/synthetic.c`, `src/libfuturo_internal.h`, `src/nesturbator_adapter.c`, `src/muhtari_adapter.c`
+- `~/projects/libfuturo/cmake/NesturbatorProbe.cmake`, `cmake/MuhtariProbe.cmake`, `CMakeLists.txt`
+- `~/projects/libfuturo/tests/installed-macos-host/LFHostAudioMetadata.h`, `LFHostTests.m`, `LFHostSession.m`
+- `~/projects/superfriendo/AGENTS.md`, `.planning/PROJECT.md`, `.planning/bootstrap/PROJECT-SEED.md`, `.planning/bootstrap/EMULATOR-DNA.md`
 
 **Web leads (LOW per the confidence seam unless cross-checked; accessed 2026-11-09):**
 - SNESdev wiki: [Timing](https://snes.nesdev.org/wiki/Timing), [S-SMP](https://snes.nesdev.org/wiki/S-SMP), [S-DSP registers](https://snes.nesdev.org/wiki/S-DSP_registers), [DMA registers](https://snes.nesdev.org/wiki/DMA_registers), [Controller reading](https://snes.nesdev.org/wiki/Controller_reading), [Standard controller](https://snes.nesdev.org/wiki/Standard_controller), [Booting the SPC700](https://snes.nesdev.org/wiki/Booting_the_SPC700), [Emulator tests](https://snes.nesdev.org/wiki/Emulator_tests)

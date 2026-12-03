@@ -104,7 +104,7 @@ No required check needed to be restored; the losing skeleton stays deleted.
 
 ## Left in place (not named by the plan; owner/orchestrator decision)
 
-- `.toolchain/` on disk: 558940 KiB (about 546 MiB; rustup 535664, cargo 11152, dl 12068 KiB as recorded in (c)). Git-ignored, untouched. Removal is `rm -rf .toolchain` and is the owner's call. `/Users/jon/.rustup` was not touched.
+- `.toolchain/` on disk: 558940 KiB (about 546 MiB; rustup 535664, cargo 11152, dl 12068 KiB as recorded in (c)). Git-ignored, untouched. Removal is `rm -rf .toolchain` and is the owner's call. `~/.rustup` was not touched.
 - Now-dead Rust code paths that remain because the plan does not name them: `scripts/lib/rust-env.sh` (it needs the deleted `rs/rust-toolchain.toml` and exits 2 if sourced), the `rust` branch of `checks/build-relocate.sh`, `--impl rust` in `checks/measure-tracer.sh` and `scripts/libfuturo-spike.sh`, the `tracer-rust` lane name in `scripts/check.sh` and `checks/inventory-lint.sh` (no rows use it), and the comment in `docs/decisions/G1-toolchain.md` that mentions the bootstrap script (historical record). None is reached by any inventory row. A follow-up tidy (remove them, or leave as history) needs a decision.
 - `.claude/CLAUDE.md` Technology Stack section still reads as a Rust recommendation; it is generated and was not edited. PROJECT.md Open Decisions was not edited; the orchestrator reconciles tracking.
 - `.planning/state.json` is an untracked orchestrator file, left as found.

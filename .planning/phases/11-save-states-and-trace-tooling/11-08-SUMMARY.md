@@ -103,7 +103,7 @@ None. The only new executable surface is the read-only printer and the unexecute
 
 ## Notes for 11-09 and the orchestrator
 
-- Verifier invocation inputs: the brief `.planning/phases/11-save-states-and-trace-tooling/11-VERIFIER-BRIEF.md` (the only briefing; the verifier gets no other `.planning/phases/*` file), clone `/private/tmp/claude-501/-Users-jon-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.ayO1OV/clone`, withheld bundle `.../xkq-verify.ayO1OV/withheld` (open only after Part A), output `.planning/phases/11-save-states-and-trace-tooling/11-INDEPENDENT-VERIFICATION.md`.
+- Verifier invocation inputs: the brief `.planning/phases/11-save-states-and-trace-tooling/11-VERIFIER-BRIEF.md` (the only briefing; the verifier gets no other `.planning/phases/*` file), clone `/private/tmp/claude-501/-Users-USER-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.ayO1OV/clone`, withheld bundle `.../xkq-verify.ayO1OV/withheld` (open only after Part A), output `.planning/phases/11-save-states-and-trace-tooling/11-INDEPENDENT-VERIFICATION.md`.
 - After the final commit of the phase, run `/bin/bash scripts/wasm-window-ask.sh` on the clean HEAD and put its output in front of the owner for a one-line yes quoting that hash; the window is NOT approved.
 - Wall budget left for the phase: 7.4 s idle.
 

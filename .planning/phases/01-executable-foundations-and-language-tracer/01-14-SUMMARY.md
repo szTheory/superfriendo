@@ -126,7 +126,7 @@ No architectural changes (Rule 4) and no auth gates. No fix needed more than one
 
 ## Environment note
 
-`rustup show` run without `RUSTUP_HOME` in this session listed `stable`, `nightly-2026-11-09` and `1.99.1` under `/Users/jon/.rustup`, so the owner already has a rustup in the home directory. This plan did not touch it; the repo-local `.toolchain/` is fully separate. STACK.md's "no Rust toolchain on this machine" is out of date.
+`rustup show` run without `RUSTUP_HOME` in this session listed `stable`, `nightly-2026-11-09` and `1.99.1` under `~/.rustup`, so the owner already has a rustup in the home directory. This plan did not touch it; the repo-local `.toolchain/` is fully separate. STACK.md's "no Rust toolchain on this machine" is out of date.
 
 ## Not proven / limits
 

@@ -273,7 +273,7 @@ and document `fetch-depth: 0` for the CI job.
 ### IN-04: `libfuturo-spike.sh` hard-codes a user path and interpolates `--prefix` into CMake unescaped
 
 **File:** `scripts/libfuturo-spike.sh:52, 283`
-**Issue:** `LF=/Users/jon/projects/libfuturo` is a per-user default; a `--prefix` containing `"`, `$` or
+**Issue:** `LF=~/projects/libfuturo` is a per-user default; a `--prefix` containing `"`, `$` or
 `;` is written verbatim into the scratch `CMakeLists.txt` line `find_package(... PATHS "$PREFIX")`. Both are
 confined to a scratch clone and an owner-run script, so impact is low.
 **Fix:** Require `--libfuturo` (or read it from an env var) and escape the prefix with CMake `[=[ ]=]`

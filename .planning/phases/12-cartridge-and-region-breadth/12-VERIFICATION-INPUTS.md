@@ -12,7 +12,7 @@ Every number below was read from a log, from git or from a file on 2026-12-03, n
 | Y | `915bceecf4e84efc45be01f8aee41c1c68b769cd` (`915bcee`) | frozen candidate handed to the verifier: X plus F plus two docs commits (`docs/checks.md`: the final lane section and a 21.85 s margin correction); `git diff --name-only 0b59018 915bcee` = `checks/fuzz-parsers.sh`, `docs/checks.md` |
 | Phase 11 close for comparison | `753297c` | `git diff --stat 753297c -- checks/mutants.tsv profiles/` prints nothing; `git diff 753297c -- fixtures/LEDGER.tsv` adds exactly five rows (`cart-diag-source`, `cart-hirom-pass`, `cart-hirom-fail`, `cart-sram-pass`, `cart-sram-fail`) |
 
-Exclusion clone: `/private/tmp/claude-501/-Users-jon-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify12.dRGxCZ/clone` (one commit `729ee44`);
+Exclusion clone: `/private/tmp/claude-501/-Users-USER-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify12.dRGxCZ/clone` (one commit `729ee44`);
 withheld bundle `.../xkq-verify12.dRGxCZ/withheld` (122 files); brief `.planning/phases/12-cartridge-and-region-breadth/12-VERIFIER-BRIEF.md`; the verifier is NOT run by plan 12-07.
 
 ## Required lane windows (local, `scripts/lane-budget.sh --plan 12-07`, one at a time, at least 150 s apart, each started at 1-minute load at most 6)

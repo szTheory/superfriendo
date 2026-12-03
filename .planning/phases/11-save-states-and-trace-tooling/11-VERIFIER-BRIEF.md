@@ -8,9 +8,9 @@ Handed by the orchestrator to ONE fresh-context verifier agent (a gsd-verifier) 
 | Item | Value |
 |------|-------|
 | Frozen candidate Y | `ea2504ba3d39a5f8b9ef8b68fb46f7bb96e8bac8` (short `ea2504b`; its parent X is `ee6314c`, the required-lane candidate that holds the lane-budget row; Y differs from X by `docs/checks.md` only, the lane record) |
-| Clone (single-commit export of Y) | `/private/tmp/claude-501/-Users-jon-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.ayO1OV/clone` (one commit, `6c65b09 frozen candidate export`, no remote) |
-| Withheld bundle (OPEN ONLY AFTER PART A IS WRITTEN) | `/private/tmp/claude-501/-Users-jon-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.ayO1OV/withheld` (96 files, relative paths preserved: the phases 08 to 11 planning directories, STATE, state.json, the milestone snapshots and audits, WINDOWS) |
-| Main tree (the one place you may write, one file) | `/Users/jon/projects/superfriendo`, file `.planning/phases/11-save-states-and-trace-tooling/11-INDEPENDENT-VERIFICATION.md` |
+| Clone (single-commit export of Y) | `/private/tmp/claude-501/-Users-USER-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.ayO1OV/clone` (one commit, `6c65b09 frozen candidate export`, no remote) |
+| Withheld bundle (OPEN ONLY AFTER PART A IS WRITTEN) | `/private/tmp/claude-501/-Users-USER-projects-superfriendo/859dab62-c5d0-4f4e-a54b-faab35300d9d/scratchpad/xkq-verify.ayO1OV/withheld` (96 files, relative paths preserved: the phases 08 to 11 planning directories, STATE, state.json, the milestone snapshots and audits, WINDOWS) |
+| Main tree (the one place you may write, one file) | `~/projects/superfriendo`, file `.planning/phases/11-save-states-and-trace-tooling/11-INDEPENDENT-VERIFICATION.md` |
 | cc65 pin in the clone | `/bin/bash scripts/cc65-toolchain.sh --verify` run inside the clone: exit 0, `cc65 pin verified: <clone>/.tools/cc65-2.19`. Copied from the main tree's git-ignored `.tools`; no new pin, no download. Phase 11 itself needs no cc65 (owner-local rows are not in scope). The copied wasi-sdk was REMOVED from the clone: there is no WASM toolchain there on purpose. |
 | Independence | **Independence here means context freshness only.** Same model family, same repository conventions, same checkers. You have not read the plans, the discussion memos or the earlier reports, which is the whole difference. It is not an independent organisation, tool or hardware check. |
 | History | The clone is ONE commit: history-based checks (`check-rights --history`) scan one commit and are not an independent review of history. |
@@ -118,7 +118,7 @@ native package, runs the native runner four times; there is no wasmtime or wasi-
 ## Forbidden
 
 Committing; editing source or anything in the main tree except the one output file; running any lane (`scripts/check.sh`, any `--lane`) in the main tree or the clone (lane evidence is read from `docs/checks.md` and logs, not reproduced); hosted runs; WASM or WASI runs of any kind
-(no `wasmtime`, no wasi-sdk, no `wasm-replay.sh --selftest`, `--scenario-selftest` or a real `--snapshot-selftest`); throughput windows; fetching third-party material; touching sibling repositories (for example `/Users/jon/projects/libfuturo`); installing any toolchain or package. Long commands run in the background.
+(no `wasmtime`, no wasi-sdk, no `wasm-replay.sh --selftest`, `--scenario-selftest` or a real `--snapshot-selftest`); throughput windows; fetching third-party material; touching sibling repositories (for example `~/projects/libfuturo`); installing any toolchain or package. Long commands run in the background.
 
 ## Output
 

@@ -110,8 +110,8 @@ Phase 1 builds **no CPU, no SNES memory map, no LoROM parsing, no PPU/APU, no ma
 - `.planning/bootstrap/START-HERE.md`, `.planning/bootstrap/PROJECT-SEED.md` — owner seed.
 
 ### Precedent (patterns only; read-only; no code, layout or licence copying)
-- `/Users/jon/projects/libfuturo/scripts/check.sh`, `docs/development.md`, `docs/contract.md`, `include/libfuturo/libfuturo.h`, `cmake/ExpectOracleFailure.cmake`, `cmake/ValidateRequiredResults.cmake`, `build/check/verification-identity.txt` — check/identity/negative-control/lifecycle precedent. **Never edit the owner's libfuturo checkout.**
-- `/Users/jon/projects/nesturbator/runner/movie.{h,c}` — binary per-frame movie precedent (rejected for frame-locking).
+- `~/projects/libfuturo/scripts/check.sh`, `docs/development.md`, `docs/contract.md`, `include/libfuturo/libfuturo.h`, `cmake/ExpectOracleFailure.cmake`, `cmake/ValidateRequiredResults.cmake`, `build/check/verification-identity.txt` — check/identity/negative-control/lifecycle precedent. **Never edit the owner's libfuturo checkout.**
+- `~/projects/nesturbator/runner/movie.{h,c}` — binary per-frame movie precedent (rejected for frame-locking).
 
 ### External primary sources used by the fan-out
 - Rust platform support `wasm32v1-none`: https://doc.rust-lang.org/rustc/platform-support/wasm32v1-none.html
