@@ -36,7 +36,7 @@ Phase: 12 (Cartridge and Region Breadth) in progress; Phase 11 (Save States and 
 Current Plan: 8 of 8 (Phase 12: 12-07 complete)
 Total Plans in Phase: 8
 Status: Phase 12 in progress, 12-08 next (verifier triage and honest close). Open owner items: the Phase 11 WASM window ask is regenerated on a post-Phase-12 frozen hash (an older yes lapses); optional PAL slice from two community sources (default stays stopped)
-Last activity: 2026-12-03 — Plan 12-06 executed (two scheduled mutant tables, 8 HiROM and 8 SRAM single-line mutants, every declared set derived by hand and committed before its sweep, 16 of 16 detected by exactly their declared cases, 7 s standalone each, required table and lane untouched). Earlier: Plan 12-03 executed (standalone gen-cart emitter, original HiROM guest with a fail twin and an alias audit, ledger rows, ensure_cart_fixtures, core and facade guest cases, required lane 52/52 in 132.36 s idle against B12m 132.26 s). Earlier: Plan 12-01 executed (DEV2-M8 first, registry rows, core-mutants --table/--expect/--id/--exclude-prefix, three-source cartridge record, B12m 132.26 s from three idle runs). Earlier: Plan 11-09 executed (verifier triage: W1 fixed, required lane 52/52 in 140.10 s idle, +37.3 s wall delta of 40; WASM window ask left to the orchestrator)
+Last activity: 2026-12-03 — Plan 12-07 executed (claims cart-hirom-001 and cart-sram-001, three idle lane windows median 126.76 s against B12m 132.26 s, standalone sweep and fuzz runs with the default fuzz control repaired, exclusion clone and verifier brief; verifier not run)
 
 Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
