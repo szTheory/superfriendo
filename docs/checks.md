@@ -1721,6 +1721,7 @@ machine was in use throughout (a game and indexing were running), which is why t
 | 12-02 run 1, loaded (load rose from 6.14 to 13.4 during the run), not a measurement | bb05be0 | PASS 52/52, 52 controls; over the idle ceiling by 13.19 s | 163.19 | idle (6.14 is just above the 6.0 cut, load 13.4 by the end) | 6.14 | core-mutants 94, check-rights 37, core-tests 30 | 30 | 94 | 12 | 8 |
 | 12-02 run 2 | bb05be0 | PASS 52/52, 52 controls | 129.90 | idle | 5.74 | core-mutants 73, check-rights 30, core-tests 25 | 25 | 73 | 10 | 7 |
 | 12-03 run 1 | 980cab6 | PASS 52/52, 52 controls | 132.36 | idle | 3.54 | core-mutants 76, check-rights 29, core-tests 25 | 25 | 76 | 11 | 7 |
+| 12-04 run 1 | baa1e17 | PASS 52/52, 52 controls | 128.63 | idle | 4.38 | core-mutants 73, check-rights 29, core-tests 25 | 25 | 73 | 10 | 7 |
 
 (`n/r`: not read for the discarded attempts 2 and 3.) The three idle runs were started one at a time after waiting for the 1-minute load average to fall below 6 (waits of 180 s, 210 s and
 120 s); the candidate `476e529` is the tree after the lane-budget row commit, clean at each start. The first three attempts were started back to back, so each inherited the previous
@@ -1754,6 +1755,14 @@ so none of the additions is on the critical path except through the three cheap 
 two extra ledger rows four `gen-cart.c` compiles of about 0.06 s each, 0.25 s in `check-ledger` (traced with a compiler shim: 4 `gen-cart.c`, 10 `gen-s0.c` and 8 other generator compiles in one run); the sum, about 0.7 s, is above the plan cap of 0.5 s when
 read as process time and inside it as measured in the lane (row deltas of 1 s granularity, lane +0.10 s). Both readings are recorded; the running total of attributed additions is about 1.3 s of the +6.0 s target (plan figure after this plan: 2.0 s,
 reserve about 4.7 s), and the phase-close median of three idle runs (plan 12-07) is the measurement that counts. No ceiling, timeout or row was edited; only one idle run was taken, so no median is claimed.
+
+Plan 12-04 (battery SRAM, candidate `baa1e17`, clean tree, `build/check` moved aside to `build/check.pre-12-04`, one run started after the 1-minute load was below 6, `mode=idle`): `BUDGET plan=12-04 real=128.63 load1=4.38 ncpu=18 mode=idle
+ceiling=150 verdict=ok`, `CHECK RESULT: PASS (52/52 required, 52 controls, lane=required)`. Row seconds against the B12m medians: core-tests 25 (26), core-mutants 73 (76), s0-replay 10 (10), check-ledger 7 (7), s0-source 5 (5), consumer-ctest 6 (8);
+the real-seconds difference against B12m is -3.63 s, inside the 36 s spread of one candidate and the 1 s granularity of the row seconds, so it is not an improvement and measures nothing. Critical path from `timing.txt`: core-tests (27 to 52 s) then core-mutants (52 to 125 s)
+then identity-validate (125 to 129 s); `check-ledger` and `s0-replay` (56 to 66 s) are off it, and the sweep excludes the ten `sram.*` cases with the eleven `cart.*` cases (`excluded=21`, equal to `grep -c '^cart\.\|^sram\.' checks/core-tests.expected`), so the new
+cases reach the critical path only through core-tests. Standalone attribution, each case as its own process with process start included: the ten `sram.*` cases 0.06 to 0.08 s each, about 0.7 s together (plan cap 1.0 s), plus about 0.05 s for the facade status smoke inside `create-cart-profiles`.
+Running total of attributed additions: about 2.0 s of the +6.0 s phase target (plan figure after this plan: 3.0 s, reserve about 4.0 s); the phase-close median of three idle runs (plan 12-07) is the measurement that counts; only one idle run was taken here, so no median is claimed. No ceiling, timeout or row was edited.
+Required sweep after the change: `core-mutants: 91 mutant(s) each detected by exactly its declared cases excluded=21`; `--control --exclude-prefix cart.,sram.` exits 1 with `MUTANT none survived`, `FAIL-REASON: mutants.survived` and a visible `excluded=` count.
 
 ### Phase 12 HiROM core
 
