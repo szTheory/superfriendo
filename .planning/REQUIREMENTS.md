@@ -126,7 +126,7 @@ Acknowledged and deferred; each needs its own profile and evidence rung. Not in 
 
 - **TIM-01**: Cycle-level DMA/HDMA, DRAM refresh and IRQ/NMI edge behavior with a stated console-revision stance
 - (CRT-01 and CRT-02 moved to v1 as Phase 12 requirements, narrowed: HiROM `$21`/`$31` with ExHiROM refused; LoROM battery SRAM; ExHiROM, HiROM SRAM and runner support stay deferred)
-- **REG-01**: PAL region profile with its own diagnostics. STOPPED at the Phase 12 source gate (2026-12-02): the Nintendo manual gives only the `$213F` bit 4 PAL flag; the 312-line frame, 1364-clock line and 21.28137 MHz clock are community-sourced (fullsnes, snes.nesdev.org, wiki.superfamicom.org), which does not meet the primary-source criterion; stays v2 (reason in `.planning/phases/12-cartridge-and-region-breadth/12-CONTEXT.md` decision 9)
+- **REG-01**: PAL region profile with its own diagnostics. STOPPED at the Phase 12 source gate (2026-12-02): the Nintendo manual gives only the `$213F` bit 4 PAL flag; the 312-line frame, 1364-clock line and 21.28137 MHz clock are community-sourced (fullsnes, snes.nesdev.org, wiki.superfamicom.org), which does not meet the primary-source criterion; stays v2 (reason recorded verbatim in `docs/decisions/phase12-pal-source-gate-2026-12-02.md`, from `.planning/phases/12-cartridge-and-region-breadth/12-CONTEXT.md` decision 9; the manual's negative was first read by one reviewer and re-read against the same PDF hash in plan 12-08)
 - **PER-01**: Additional peripherals (mouse, multitap, light gun) with per-peripheral fixtures
 - **COP-01**: Cartridge coprocessors one chip at a time, each gated on firmware rights `[GATE: firmware-rights]`
 
