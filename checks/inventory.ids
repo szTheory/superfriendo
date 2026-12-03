@@ -81,3 +81,5 @@ claims-report
 snapshot-roundtrip
 trace-determinism
 trace-diff
+core-mutants-hirom
+core-mutants-sram
