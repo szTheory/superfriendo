@@ -370,7 +370,7 @@ authority_check() {
   # (current: Apache-2.0, asserted by checks/check-ledger.sh; docs/decisions/G10-licence.md). The record is never rewritten to match.
   for actual in \
     'decision=approved' \
-    'repository=szTheory/xkq' \
+    'repository=szTheory/superfriendo' \
     'visibility=private' \
     'default_branch=main' \
     "workflow=$WORKFLOW" \
@@ -878,7 +878,7 @@ selftest() {
   mkdir -p "$temp/authority"
   {
     echo 'decision=approved'
-    echo 'repository=szTheory/xkq'
+    echo 'repository=szTheory/superfriendo'
     echo 'visibility=private'
     echo 'default_branch=main'
     echo "workflow=$WORKFLOW"
@@ -1057,7 +1057,7 @@ selftest() {
   [ "$reason" = authority.g5-missing ] || { fail selftest-missing-authority-reason; return 1; }
   if execution_guard "$temp/authority/g5.tsv" "$temp/missing-window.tsv"; then fail selftest-missing-window-passed; return 1; fi
   [ "$reason" = authority.runtime-window-missing ] || { fail selftest-missing-window-reason; return 1; }
-  sed 's/^repository=szTheory\/xkq$/repository=szTheory\/wrong/' "$temp/authority/g5.tsv" > "$temp/authority/g5-mismatch.tsv"
+  sed 's#^repository=szTheory/superfriendo$#repository=szTheory/wrong#' "$temp/authority/g5.tsv" > "$temp/authority/g5-mismatch.tsv"
   if execution_guard "$temp/authority/g5-mismatch.tsv" "$temp/authority/windows.tsv"; then fail selftest-scope-mismatch-passed; return 1; fi
   [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-scope-mismatch-reason; return 1; }
   sed 's/^hosted_consumed=no$/hosted_consumed=yes/' "$temp/authority/windows.tsv" > "$temp/authority/windows-consumed.tsv"

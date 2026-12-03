@@ -18,7 +18,7 @@ LOCALLY, is NOT APPROVED and has not been pushed or run (see the fourth amendmen
 
 | Field | Proposal |
 |---|---|
-| Repository | `szTheory/xkq` |
+| Repository | `szTheory/superfriendo` (originally `szTheory/xkq`; renamed by the owner 2026-12-03, see the rename amendment) |
 | Visibility | Private |
 | Default branch | `main` |
 | Workflow | `.github/workflows/required.yml` |
@@ -584,7 +584,10 @@ owner_reply=Yes; follow your recommendations
 owner_reply_attribution=owner
 owner_reply_scope=exact-private-proposal-and-recurring-trigger-cost-accepted
 decision_date=2026-11-12
-repository=szTheory/xkq
+repository=szTheory/superfriendo
+repository_previous_name=szTheory/xkq
+repository_rename_date=2026-12-03
+repository_rename_attribution=owner-performed
 repository_availability=created-2026-12-01-private-actions-disabled
 visibility=private
 default_branch=main
@@ -671,3 +674,26 @@ be bound after any final local edits, with the rights-history scan repeated agai
 the exact payload immediately before upload. LLVM and Wasmtime bundled notice
 inventories must be reviewed before tool installation. No public visibility,
 project license, trademark clearance or release authority is included.
+
+## Amendment 2026-12-03 (fifth): repository renamed by the owner (same private repository, same scope)
+
+Owner words (owner-direct, 2026-12-03): "okay i renamed it to https://github.com/szTheory/superfriendo btw just now".
+The owner renamed the existing private repository from `szTheory/xkq` to `szTheory/superfriendo` in the GitHub
+settings. This is the same repository (same visibility, private; same default branch; Actions still disabled; no run
+is scheduled), so the approved G5 scope is unchanged: no authority is added, no hosted run is authorised, no
+visibility change, no tag, no release. GitHub redirects the old name.
+
+What this amendment changes, and only this:
+
+- The machine line `repository=` in the decision record above now reads `szTheory/superfriendo`. The old value is kept
+  in `repository_previous_name=szTheory/xkq`, with `repository_rename_date=2026-12-03` and
+  `repository_rename_attribution=owner-performed`. `checks/ci-workflow.sh` (`authority_check` and its selftest
+  controls, including the wrong-value control) pins the new name.
+- `.github/workflows/required.yml` does not name the repository and is unchanged, so `workflow_sha256` still binds.
+- Historical text above, and in earlier records, that says `szTheory/xkq` records what was true when each run, push
+  or approval happened (hosted runs 46765782584, 46772683523, 46786464626 and 46794378889 ran on that name). It is left
+  as written.
+- The `xkq` identifier prefix and `xkq/local` Homebrew tap name are unrelated to the repository name and stay (ADR 0001).
+
+See `docs/decisions/public-readiness-batch-2026-12-03.md` for the owner approval of this change and the name-leak
+consequence (the working name now appears in the repository name by the owner's choice).

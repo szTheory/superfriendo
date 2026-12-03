@@ -413,7 +413,7 @@ the self-test fails is deferred.
 uploaded or run. G5 in `docs/decisions/G5-hosting.md` remains pending. The proposal
 uses one macOS job with no path filter, runs the canonical required command once,
 and does not mark the job optional or skip it. The owner approved private
-`szTheory/xkq`, tracked source/history upload, and the stated uncapped recurring
+`szTheory/superfriendo` (originally `szTheory/xkq`; renamed by the owner 2026-12-03), tracked source/history upload, and the stated uncapped recurring
 push/PR trigger costs. The GitHub connector cannot create the repository or push
 full history. The exact upload commit/tree still needs binding; Actions stay
 disabled until the separate runtime-window approval.

@@ -40,8 +40,61 @@ CHECK_OUT=${CHECK_OUT:-$SELF/build/check/work}
 T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-names.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
+# ---------------------------------------------------------------- brand leak scan (names.brand-leak)
+# brand_scan ROOT SETFILE : prints one `PATH<TAB>names.brand-leak<TAB>DETAIL` line per leaking tracked file.
+# The working name is assembled from two fragments so this script does not match itself.
+# G5 approved the exact private workflow display title; allow only that presentation line, not other content or paths.
+# The owner renamed the private GitHub repository to szTheory/<working name> on 2026-12-03 and chose that public name
+# deliberately; the ONE other allowance is that exact repository-name form (owner/repo, bounded on both sides), so
+# `szTheory/<name>` is not a leak but `<name>`, `szTheory/<name>-x` or any other occurrence still is.
+brand_scan() {
+  local root=$1 set=$2 f NAME_A=super NAME_B=friend TERM NAME_FIRST NAME_REST APPROVED_WORKFLOW_TITLE REPO_FORM
+  TERM="${NAME_A}${NAME_B}"
+  NAME_FIRST=$(printf "%.1s" "$NAME_A" | tr "[:lower:]" "[:upper:]")
+  NAME_REST=${NAME_A#?}
+  APPROVED_WORKFLOW_TITLE="name: ${NAME_FIRST}${NAME_REST}${NAME_B}o required checks"
+  REPO_FORM="szTheory/${NAME_A}${NAME_B}o"
+  while IFS= read -r f; do
+    case "$f" in .planning/*|.claude/*|AGENTS.md|docs/*|README.md) continue ;; esac
+    [ -n "$f" ] || continue
+    if printf "%s" "$f" | grep -q -i -e "$TERM"; then printf "%s\tnames.brand-leak\tthe working name appears in the path\n" "$f"; continue; fi
+    [ -f "$root/$f" ] || continue
+    if [ "$f" = .github/workflows/required.yml ]; then
+      if grep -q -I -i -e "$TERM" "$root/$f" 2>/dev/null && \
+         ! grep -Fqx "$APPROVED_WORKFLOW_TITLE" "$root/$f"; then
+        printf "%s\tnames.brand-leak\tthe working name appears outside the exact approved private workflow title\n" "$f"
+      elif grep -v -F -x "$APPROVED_WORKFLOW_TITLE" "$root/$f" | grep -q -I -i -e "$TERM"; then
+        printf "%s\tnames.brand-leak\tthe working name appears outside the exact approved private workflow title\n" "$f"
+      fi
+    elif sed -E "s#(^|[^A-Za-z0-9_-])${REPO_FORM}(\$|[^A-Za-z0-9_-])#\\1\\2#g" "$root/$f" 2>/dev/null | grep -q -I -i -e "$TERM"; then
+      printf "%s\tnames.brand-leak\tthe working name appears in the file\n" "$f"
+    fi
+  done < "$set"
+}
+
+# ---------------------------------------------------------------- brand control
+# Proves the repository-name allowance is exact: a bounded szTheory/<name> passes, every other form still leaks.
+brand_control() {
+  local d=$T/brand n
+  mkdir -p "$d" || return 1
+  local A=super B=friend
+  local N="$A$B" R="szTheory/${A}${B}o"
+  printf "origin %s\nsee https://github.com/%s.\n" "$R" "$R" > "$d/ok-exact.txt"
+  printf "the %so emulator\n" "$N" > "$d/leak-bare.txt"
+  printf "%s-fork\n" "$R" > "$d/leak-suffix.txt"
+  printf "x%s\n" "$R" > "$d/leak-prefix.txt"
+  printf "%s\n%so\n" "$R" "$N" > "$d/leak-mixed.txt"
+  printf "other/%so\n" "$N" > "$d/leak-otherowner.txt"
+  ls "$d" > "$T/brand.set" || return 1
+  brand_scan "$d" "$T/brand.set" | awk -F"\t" "{ print \$1 }" | sort | tr "\n" " " > "$T/brand.got"
+  n="leak-bare.txt leak-mixed.txt leak-otherowner.txt leak-prefix.txt leak-suffix.txt "
+  [ "$(cat "$T/brand.got")" = "$n" ] || { echo "FAIL-REASON: names.control-misfire brand control flagged: $(cat "$T/brand.got")"; return 1; }
+  return 0
+}
+
 # ---------------------------------------------------------------- control
 if [ "$CONTROL" = 1 ]; then
+  brand_control || exit 1
   command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
   command -v ar >/dev/null 2>&1 || { echo "ENV: ar not found" >&2; exit 2; }
   printf 'int unprefixed_global_function(void) { return 1; }\n' > "$T/planted.c"
@@ -260,29 +313,7 @@ got=$(head -c 8 "$GEN" | od -An -tx1 | tr -d ' \n')
 [ "$got" = "$CONTENT_MAGIC" ] || add "fixtures/diag-l0.bin" names.magic "first 8 bytes are not the registered content magic"
 
 # ---------------------------------------------------------------- brand leak (names.brand-leak)
-# The working name is assembled from two fragments so this script does not match itself.
-# G5 approved the exact private workflow display title; allow only that presentation line, not other content or paths.
-NAME_A=super NAME_B=friend
-TERM="${NAME_A}${NAME_B}"
-NAME_FIRST=$(printf '%.1s' "$NAME_A" | tr '[:lower:]' '[:upper:]')
-NAME_REST=${NAME_A#?}
-APPROVED_WORKFLOW_TITLE="name: ${NAME_FIRST}${NAME_REST}${NAME_B}o required checks"
-while IFS= read -r f; do
-  case "$f" in .planning/*|.claude/*|AGENTS.md|docs/*|README.md) continue ;; esac
-  [ -n "$f" ] || continue
-  if printf '%s' "$f" | grep -q -i -e "$TERM"; then add "$f" names.brand-leak "the working name appears in the path"; continue; fi
-  [ -f "$ROOT/$f" ] || continue
-  if [ "$f" = .github/workflows/required.yml ]; then
-    if grep -q -I -i -e "$TERM" "$ROOT/$f" 2>/dev/null && \
-       ! grep -Fqx "$APPROVED_WORKFLOW_TITLE" "$ROOT/$f"; then
-      add "$f" names.brand-leak "the working name appears outside the exact approved private workflow title"
-    elif grep -v -F -x "$APPROVED_WORKFLOW_TITLE" "$ROOT/$f" | grep -q -I -i -e "$TERM"; then
-      add "$f" names.brand-leak "the working name appears outside the exact approved private workflow title"
-    fi
-  elif grep -q -I -i -e "$TERM" "$ROOT/$f" 2>/dev/null; then
-    add "$f" names.brand-leak "the working name appears in the file"
-  fi
-done < "$T/set"
+brand_scan "$ROOT" "$T/set" >> "$F"
 
 # ---------------------------------------------------------------- ADR (names.adr-missing)
 if [ "$NSYM" -gt 0 ] && [ ! -f "$ADR" ]; then
