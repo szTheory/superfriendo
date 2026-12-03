@@ -214,11 +214,12 @@ byte_at() { od -An -tx1 -j "$2" -N1 "$1" | tr -d ' \n'; }
 
 # ---- scenarios: each calls expect with the hand-written output text ----
 SFAILS=""
+ERRDIR=""   # where `expect` keeps stderr; the mutant sweep gives each variant its own directory (set in main)
 fail_scn() { SFAILS="$SFAILS $1"; echo "scenario $1 FAILED: $2"; }
 expect() {  # expect NAME RC OUT ARGS... : stdout (all lines) and exit status of the tool under test
   local name=$1 want_rc=$2 want_out=$3 got rc
   shift 3
-  got=$(ASAN_OPTIONS=abort_on_error=1 "$TOOL" "$@" 2>"$WORK/stderr.$name")
+  got=$(ASAN_OPTIONS=abort_on_error=1 "$TOOL" "$@" 2>"$ERRDIR/stderr.$name")
   rc=$?
   if [ "$rc" != "$want_rc" ] || [ "$got" != "$want_out" ]; then
     fail_scn "$name" "exit $rc (expected $want_rc), output '$got' (expected '$want_out')"
@@ -227,12 +228,12 @@ expect() {  # expect NAME RC OUT ARGS... : stdout (all lines) and exit status of
 expect_err() {  # expect_err NAME RC OUT ERRTEXT ARGS... : as expect, and stderr must contain ERRTEXT (the refusal's own reason)
   local name=$1 want_rc=$2 want_out=$3 want_err=$4 got rc
   shift 4
-  got=$(ASAN_OPTIONS=abort_on_error=1 "$TOOL" "$@" 2>"$WORK/stderr.$name")
+  got=$(ASAN_OPTIONS=abort_on_error=1 "$TOOL" "$@" 2>"$ERRDIR/stderr.$name")
   rc=$?
   if [ "$rc" != "$want_rc" ] || [ "$got" != "$want_out" ]; then
     fail_scn "$name" "exit $rc (expected $want_rc), output '$got' (expected '$want_out')"
-  elif ! grep -Fq "$want_err" "$WORK/stderr.$name"; then
-    fail_scn "$name" "stderr '$(head -n 1 "$WORK/stderr.$name")' does not contain '$want_err'"
+  elif ! grep -Fq "$want_err" "$ERRDIR/stderr.$name"; then
+    fail_scn "$name" "stderr '$(head -n 1 "$ERRDIR/stderr.$name")' does not contain '$want_err'"
   fi
 }
 nl() { printf '%s\n%s' "$1" "$2"; }
@@ -423,9 +424,17 @@ sweep() {  # every row of the mutant table: it must fail exactly its declared sc
   for pid in $pids; do
     wait "$pid" || exit $?
   done
+  # the variants run their scenario lists in parallel (each in its own subshell with its own stderr directory); results are read in table order
   while IFS=$'\t' read -r id old new want; do
     case "$id" in ""|\#*) continue ;; esac
-    run_scenarios "$(cat "$VARROOT/$id.path")" > "$WORK/sweep-$id.out" 2>&1
+    mkdir -p "$VARROOT/err-$id" || exit 2
+    ( ERRDIR="$VARROOT/err-$id"; run_scenarios "$(cat "$VARROOT/$id.path")" > "$WORK/sweep-$id.out" 2>&1; printf '%s' "$SFAILS" > "$VARROOT/$id.fails" ) &
+  done < "$MUTANTS_TSV"
+  wait
+  while IFS=$'\t' read -r id old new want; do
+    case "$id" in ""|\#*) continue ;; esac
+    [ -f "$VARROOT/$id.fails" ] || { echo "FAIL-REASON: trace.mutant-run the $id variant produced no result"; exit 1; }
+    SFAILS=$(cat "$VARROOT/$id.fails")
     got=$(sorted_set "$SFAILS")
     want=$(sorted_set "$want")
     n=$((n + 1))
@@ -451,6 +460,7 @@ cleanup() { [ "${KEEP:-0}" = 1 ] || rm -rf "$WORK"; }
 trap 'rc=$?; [ "$rc" = 0 ] || echo "trace-diff: work files kept at $WORK" >&2; [ "$rc" != 0 ] || cleanup' EXIT
 
 REAL_TOOL=$TOOL
+ERRDIR=$WORK
 VARROOT="$WORK/variants"
 mkdir -p "$VARROOT" || exit 2
 if [ "$CONTROL" = 0 ]; then

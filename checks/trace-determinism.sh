@@ -338,7 +338,7 @@ chk_resume() {  # a resumed trace is refused trace.resume (exit 2) before anythi
 
 # all_checks BIN TAG : every check with the trace binary BIN; failures accumulate in FAILS
 all_checks() {
-  local bin=$1
+  local bin=$1 boundary=${3:-1}
   TAG=$2
   FAILS=""
   TRACE=""
@@ -354,8 +354,12 @@ all_checks() {
   chk_ovf "$bin"
   chk_cap "$bin"
   chk_resume "$bin"
-  chk_ovf_boundary "$bin"
-  chk_cap_exact "$bin"
+  # the two boundary checks run in the lane and on the clean baseline; the four older plants are caught by their own earlier checks, so
+  # they skip these (two more trace runs each), and the three newer plants run only the boundary check that catches them (subset_checks)
+  if [ "$boundary" = 1 ]; then
+    chk_ovf_boundary "$bin"
+    chk_cap_exact "$bin"
+  fi
 }
 
 # subset_checks BIN TAG CHECK... : only the named boundary checks (CAP_N comes from the baseline trace)
@@ -498,7 +502,7 @@ for p in $PLANTS; do
   want=$(plant_expect "$p")
   case " $SUBSET_PLANTS " in
     *" $p "*) subset_checks "$PLANTROOT/$p/xkq-replay" "plant-$p" "$want" > "$WORK/plant-$p.out" 2>&1 ;;
-    *) all_checks "$PLANTROOT/$p/xkq-replay" "plant-$p" > "$WORK/plant-$p.out" 2>&1 ;;
+    *) all_checks "$PLANTROOT/$p/xkq-replay" "plant-$p" 0 > "$WORK/plant-$p.out" 2>&1 ;;
   esac
   case " $FAILS " in
     *" $want "*) echo "control $p: caught by check $want (all failed:$FAILS)" ;;
