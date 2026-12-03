@@ -41,6 +41,11 @@ target_include_directories(xkq-trace-diff PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(xkq-trace-diff PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
+# Standalone, dependency-free writer for runner raw streams. This build-tree helper is not installed.
+add_executable(xkq-stream-export stream_export.c)
+target_compile_options(xkq-stream-export PRIVATE -Wall -Wextra -fwrapv
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+
 # Synthetic signal controls exercise the exact installed-consumer observer without
 # installing a second executable or introducing machine-side audio behavior.
 add_executable(xkq-audio-observer tests/audio-observer.c expect.c)
