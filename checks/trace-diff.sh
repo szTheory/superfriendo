@@ -57,6 +57,7 @@ CHECK_OUT=${CHECK_OUT:-build/check/work}
 CMAKE_BUILD_PARALLEL_LEVEL=4
 export CMAKE_BUILD_PARALLEL_LEVEL
 
+MUTANTS_TSV=checks/trace-diff-mutants.tsv
 CONTROL=0
 case "${1:-}" in
   "") ;;
@@ -137,6 +138,18 @@ preflight() {
   for fn in $(sed -n 's/^scn_\([a-z_]*\)() {.*/\1/p' "$0" | tr '_' '-'); do
     case " $(echo $SCENARIOS) " in *" $fn "*) ;; *) echo "FAIL-REASON: trace.preflight implemented scenario $fn is not declared"; return 1 ;; esac
   done
+  [ -s "$MUTANTS_TSV" ] || { echo "FAIL-REASON: trace.preflight $MUTANTS_TSV is missing"; return 1; }
+  awk -F'\t' -v scenarios="$(echo $SCENARIOS)" '
+    BEGIN { n = split(scenarios, sc, " "); for (i = 1; i <= n; i++) known[sc[i]] = 1 }
+    /^#/ || /^$/ { next }
+    { rows++
+      if (NF != 4 || $1 == "" || $2 == "" || $3 == "" || $4 == "" || $2 == $3 || ($1 in ids)) { print "row " NR ": malformed, empty or duplicate"; bad = 1; next }
+      ids[$1] = 1
+      m = split($4, ex, ",")
+      for (i = 1; i <= m; i++) if (!(ex[i] in known)) { print "row " NR ": unknown scenario " ex[i]; bad = 1 }
+    }
+    END { exit (bad || rows < 5) }' "$MUTANTS_TSV" || {
+    echo "FAIL-REASON: trace.preflight $MUTANTS_TSV has a malformed row, an unknown scenario or fewer than 5 mutants"; return 1; }
   return 0
 }
 
@@ -310,6 +323,52 @@ make_inputs() {
   head -c 1048577 /dev/zero > "$WORK/y-big.bin" || exit 2
 }
 
+# ---- tool mutants and the control: edited temp copies of consumer/trace_diff.c, built plain (no sanitizer) in a temp directory ----
+count_occurrences() {  # count_occurrences FILE TEXT : exact, literal
+  awk -v old="$2" 'BEGIN { n = 0 } { s = $0; while ((i = index(s, old)) > 0) { n++; s = substr(s, i + length(old)) } } END { print n }' "$1"
+}
+apply_edit() {  # apply_edit FILE OLD NEW : exactly one occurrence of OLD else ENV (the source drifted); the file must change
+  local n
+  n=$(count_occurrences "$1" "$2") || exit 2
+  [ "$n" = 1 ] || { echo "ENV: edit text found $n times in ${1##*/} (the source drifted): $2" >&2; exit 2; }
+  awk -v old="$2" -v new="$3" '{ i = index($0, old); if (i > 0) print substr($0, 1, i - 1) new substr($0, i + length(old)); else print $0 }' "$1" > "$1.new" || exit 2
+  if cmp -s "$1" "$1.new"; then rm -f "$1.new"; return 1; fi
+  mv "$1.new" "$1" || exit 2
+}
+build_variant() {  # build_variant NAME OLD NEW : DIR/xkq-trace-diff from a copy of the tool source with the one edit; prints the directory
+  local d="$VARROOT/$1"
+  mkdir -p "$d/consumer" || exit 2
+  cp consumer/trace_diff.c consumer/state_layout.h "$d/consumer/" || exit 2
+  apply_edit "$d/consumer/trace_diff.c" "$2" "$3" || { echo "FAIL-REASON: trace.control-misapplied the $1 edit did not change the tool source"; exit 1; }
+  /usr/bin/cc -std=c17 -O0 -Wall -fwrapv -I"$d/consumer" -o "$d/xkq-trace-diff" "$d/consumer/trace_diff.c" > "$d/build.log" 2>&1 || {
+    tail -n 8 "$d/build.log" >&2; echo "FAIL-REASON: trace.mutant-build the $1 variant does not compile"; exit 1; }
+  printf '%s' "$d/xkq-trace-diff"
+}
+sorted_set() {  # sorted_set LIST : a comma or space separated list as one sorted, space separated line
+  printf '%s\n' "$1" | tr ', ' '\n\n' | grep -v '^$' | sort | tr '\n' ' '
+}
+sweep() {  # every row of the mutant table: it must fail exactly its declared scenarios
+  local id old new want got bad="" n=0 variant
+  while IFS=$'\t' read -r id old new want; do
+    case "$id" in ""|\#*) continue ;; esac
+    variant=$(build_variant "m-$id" "$old" "$new") || exit $?
+    run_scenarios "$variant" > "$WORK/sweep-$id.out" 2>&1
+    got=$(sorted_set "$SFAILS")
+    want=$(sorted_set "$want")
+    n=$((n + 1))
+    if [ "$got" = "$want" ]; then
+      echo "mutant $id: failed exactly the declared scenarios: $got"
+    else
+      echo "mutant $id: failed '$got' but declared '$want'"
+      bad="$bad $id"
+    fi
+  done < "$MUTANTS_TSV"
+  TOOL=$REAL_TOOL
+  [ -z "$bad" ] || { echo "FAIL-REASON: trace.mutant-mismatch mutants whose failing set differs from the declaration:$bad"; exit 1; }
+  echo "mutant sweep: $n mutants, each failed exactly its declared scenario set"
+}
+control_passed() { echo "FAIL-REASON: trace.control-passed $1"; exit 1; }
+
 # ---- main ----
 preflight
 rc=$?
@@ -320,10 +379,29 @@ trap 'rc=$?; [ "$rc" = 0 ] || echo "trace-diff: work files kept at $WORK" >&2; [
 
 make_inputs
 REAL_TOOL=$TOOL
+VARROOT="$WORK/variants"
 run_scenarios "$REAL_TOOL"
-if [ -n "$SFAILS" ]; then
-  echo "FAIL-REASON: trace.diff-scenarios scenarios failed:$SFAILS"
-  exit 1
+if [ "$CONTROL" = 0 ]; then
+  if [ -n "$SFAILS" ]; then
+    echo "FAIL-REASON: trace.diff-scenarios scenarios failed:$SFAILS"
+    exit 1
+  fi
+  echo "scenarios: all $(echo $SCENARIOS | wc -w | tr -d ' ') passed"
+  sweep
+  echo "TRACE-DIFF ok scenarios=$(echo $SCENARIOS | wc -w | tr -d ' ') mutants=$(grep -vc -e '^#' -e '^$' "$MUTANTS_TSV")"
+  exit 0
 fi
-echo "TRACE-DIFF ok scenarios=$(echo $SCENARIOS | wc -w | tr -d ' ')"
-exit 0
+
+# ---- --control: the clean tool passes, a tool that stops comparing after the first column must fail the planted-digit scenario ----
+[ -z "$SFAILS" ] || { echo "FAIL-REASON: trace.control-baseline the clean tool fails scenarios:$SFAILS"; exit 1; }
+echo "control baseline: the clean tool passes every scenario"
+planted=$(build_variant planted-first-column-only 'col = 0u; col < 10u;' 'col = 0u; col < 1u;') || exit $?
+run_scenarios "$planted" > "$WORK/planted.out" 2>&1
+case " $SFAILS " in
+  *" digit-clock "*) echo "control planted-first-column-only: caught by scenario digit-clock (all failed:$SFAILS)" ;;
+  *) cat "$WORK/planted.out"; control_passed "planted-first-column-only: expected scenario digit-clock to fail, failed:${SFAILS:- none}" ;;
+esac
+trap - EXIT
+cleanup
+echo "FAIL-REASON: trace.diff-misses"
+exit 1

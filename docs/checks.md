@@ -1385,8 +1385,50 @@ case `trace.read-first-instruction` (clock 54 and pin byte 73 asserted), and a s
 declared sets were extended in `checks/mutants.tsv` with the derivation next to the rows (the second addition after the observation, which the file says). The third sweep: 91 mutants each
 detected by exactly their declared cases. Sweep walls: 63 s (load 4.43 at start), 69 s at the third (load 10.97 at start, so loaded).
 
-Not tested here: the diff tool (plan 11-07), a resumed trace (refused), other guests and profiles, the WASI target (no window is approved), any DMA kind on a guest other than the PASS
+Not tested here: a resumed trace (refused), other guests and profiles, the WASI target (no window is approved), any DMA kind on a guest other than the PASS
 guest and the hand-assembled DMA guest, mid-instruction state, L0, a faulted machine. The trace is a model artifact: no hardware, accuracy, cycle accuracy or compatibility claim.
+
+## Phase 11 trace diff tool (plan 11-07, DBG-01)
+
+`xkq-trace-diff` (`consumer/trace_diff.c`, documented in `docs/runner.md` "Comparing two traces") is a build-tree tool of the consumer project: `add_executable` without `install()`, so
+`checks/check-names.sh` `names.package` and the installed file list are unchanged. Row `trace-diff` (`checks/trace-diff.sh`, control `--control`, token `trace.diff-misses`; required, L0, dag
+weight 1 with edges on `gen-l0-repro`, `build-relocate`, `s0-source` and `trace-determinism`; the lane reuses the moved sanitized runner and the tool built by `build-relocate`, a non-current
+prerequisite is an `ENV:` exit). It builds its inputs from the lane's runner: two real traces of the PASS guest (recording of 400 master clocks, 16 steps, 20 lines), four shifted recordings,
+one `--snapshot-at 20` file of the normal 110000-clock run, and copies edited by the script. 33 scenarios, each with hand-written expected text and exit status (the arithmetic is in the
+script header):
+
+| scenario | expected |
+|----------|----------|
+| `same` | `SAME lines=16`, exit 0, on two separate runs of one input |
+| `digit-step`, `digit-clock` | step 7 (clock 168) column step 7 to 8: `field=step`; step 10 (clock 240) clock 240 to 241: `DIVERGE step=10 clock=240 field=clock a=240 b=241` |
+| `rec-addr`, `rec-value`, `rec-count` | step 6 is `STA $7E1F00`, its fifth record (index 4) `a0:797e1f00:00ff0100:8:0`: `rec[4].addr a=7e1f00 b=7e1f01`, `rec[4].value a=00 b=01`, and with that record removed `rec.count a=5 b=4` |
+| `eof-b`, `eof-a`, `eof-footer`, `footer-diff` | cut after 12 steps: `step=12 clock=296 field=eof` with `a=present b=eof` and swapped; footer removed: `step=16 clock=- field=eof a=footer b=eof`; footer ticks 408 to 409: `field=footer.ticks` |
+| `shift-diverge` | events at 128 and 129 (the end clock of step 5 is 128, the last access of the step ends there): `NOTE identity recording_sha256 differs` then `DIVERGE step=5 clock=112 field=events a=1 b=0` |
+| `shift-same` | events at 130 and 131 are applied at the same access (the first access of step 6 ends at 136): `NOTE ...` then `SAME lines=16` (chunk-end state hash switched off) |
+| `shift-hashed` | the same shift with the hash on: the final chunk-end line differs, `step=15 clock=392 field=state_sha256` (asserted by shape; a SHA-256 is not derivable by hand) |
+| refusals | `refuse-version`, `refuse-empty` (`trace.version`), `refuse-columns` (`trace.columns`), `refuse-cols-short`, `refuse-cols-long`, `refuse-hex-g`, `refuse-hex-upper`, `refuse-long` (9000 extra bytes), `refuse-nul`, `refuse-after-footer` (`trace.syntax`), `refuse-open` (`trace.open`), all exit 2; `usage` exit 2 with no output |
+| `--bytes` | `bytes-same` (`SAME bytes=528476`), a planted byte at 246484 (first byte of `vram`, byte+0), 246483 (last byte of `ppu_registers`, byte+47), 63 (last header byte), 64 (`clock_block` byte+0), 528472 (trailer start), `bytes-length` (cut copy: `field=length a=528476 b=528470`), `bytes-size` (`bytes.size` above 1048576 bytes) |
+
+Finding the derivation exposed: a one-clock shift that does not cross a step end is invisible in the step columns but not in the state hash (the machine state holds the event time), so
+`shift-same` asserts SAME only with the hash off and `shift-hashed` records the other result; the tool does not claim a shifted event is harmless.
+
+Preflight (before any costly work): script syntax; tool, runner, image and profile present; the section table anchors read from `consumer/state_layout.h` (`ppu_registers` ends at 246420,
+`vram` starts at 246420, `audio_ring` ends at 528408, 42 sections) against the hand count; the declared scenario list equals the implemented `scn_` functions; the tool-mutant table is
+well formed with known scenarios. The tool also checks the table contiguity and sum at every `--bytes` run (`bytes.layout`); this is a run-time check, not a compile-time one, because a
+`static const` array is not a constant expression in C17.
+
+Tool-mutant sweep (`checks/trace-diff-mutants.tsv`, default mode, after the scenarios): eight one-line edits of a temp copy of the tool, built plain (no sanitizer), each required to fail
+EXACTLY its declared scenario set. They are NOT rows of `checks/mutants.tsv` (c/** only; DEV2-M7 ceiling stays 91). The table was committed before the sweep existed (commit 51b542f); the
+first sweep matched all eight declared sets. Mutants: `ignore-step-column` {digit-step}, `rec-index-off-by-one` {rec-addr, rec-value}, `eof-reported-as-same` {eof-a, eof-b, eof-footer},
+`version-mismatch-accepted` {refuse-version}, `section-lookup-inclusive-end` {bytes-vram}, `length-check-removed` {bytes-length}, `column-count-lax` {refuse-cols-long},
+`hex-accepts-uppercase` {refuse-hex-upper}. Control (`--control`): a clean baseline comparison first, then a tool whose column loop stops after the first column must fail `digit-clock`
+(it also fails `shift-diverge` and `shift-hashed`); the control ends with exactly `FAIL-REASON: trace.diff-misses`. A scratch copy with the plant changed to a harmless edit ended
+`trace.control-passed` (not committed). Wrong-expectation probes were run by hand on six scenarios (a flipped digit, count, id, offset or NOTE text each failed exactly that scenario).
+
+Declared limits: the diff tool compares text, it does not explain a difference; a step is one `xkq_advance(1)` call; the trace writer (`consumer/replay.c`, `consumer/trace.h`) is guarded by
+the controls of `trace-determinism`, not by mutants (the consumer files are not rows of the c/** table); the overlong-line scenario cannot tell the line limit from the other syntax refusals
+(the buffer bound is guarded by the sanitized build and an ad hoc fuzz of 1800 runs over mutated traces, which was not committed and is not required evidence); field-level names inside a
+snapshot section are not provided. No hardware, accuracy or compatibility claim.
 
 ## Phase 11 local lane windows
 
