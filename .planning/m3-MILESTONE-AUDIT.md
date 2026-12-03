@@ -7,7 +7,7 @@ release: none (planning label only; no tag, version or release; git.create_tag=f
 scores:
   requirements: "8/8 in scope Complete at their narrowed scopes; REG-01 stopped (v2, future milestone)"
   phases: "3/3 verified (10 passed with declared warnings, 11 passed, 12 passed after the missing report was written at this audit)"
-  integration: "pass (required lane at close: see Lane result)"
+  integration: "pass (required lane 52/52, 52 controls, about 191 s loaded, b72c35e, local)"
 ---
 
 # Planning milestone 3 audit (Phases 10-12)
@@ -58,4 +58,4 @@ See ROADMAP "Future milestone (not started)": LFU-04 (deferred), release, REG-01
 
 ## Lane result
 
-(recorded below after the close run)
+Required lane at close, run once, local, clean tree: `/bin/bash scripts/check.sh --lane required --require-clean --out build/check-m3`, tree at b72c35e (run 20261203T145815Z-57856): PASS 52/52 required, 52 controls. Wall time about 191 s (14:58:15Z to about 15:01:26Z by log timestamps, not instrumented). The machine was LOADED (load average 8.8 at start, 12.8 at end; other work was running), so this is a loaded-mode reading against the 240 s loaded target (met) and says nothing about the 150 s idle target (gap 2 stays open). Also run before it: claim-lint, inventory-lint, bash32-compat, check-names, check-rights --history (clean, 4 reviewed false-positive dispositions) and `claims-report --check` (17 sections match). Standing local-lane approval ends with this close.
