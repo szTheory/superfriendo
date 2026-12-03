@@ -224,6 +224,7 @@ Blocking-human gates (owner). G1, G2 and the Phase 2 SingleStepTests 65816 appro
 - G4 first-profile confirmation — RESOLVED 2026-11-11 for the exact bounded diagnostic model; no profile-scoped claim or hardware qualification is active.
 - G5 private `szTheory/xkq` source/history upload and recurring trigger scope approved 2026-11-12; GitHub connector lacks repository creation/full-history push, and hosted execution still needs the separate runtime window.
 - G6 sibling-repo authority, G7 public/private — Phase 5 (scratch proof needs neither)
+- G7 DECIDED 2026-12-03: the owner made the repository public themselves (`docs/decisions/public-state-2026-12-03.md`); no release, tag or hosted run authorised; Actions stay disabled.
 - G8 scenario fixture approval — before Phase 6 assets enter repo
 - G9 SPC700 IPL stance — before Phase 7 (or Phase 6 if Phase 5 finds the handshake is needed)
 - G10 license, G11 name/trademark clearance — before any copying, public repo, public name or release

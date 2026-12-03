@@ -135,7 +135,7 @@ choice GSD may make with a recorded recommendation.
 | Decision | Status | Class |
 |----------|--------|-------|
 | License | **Decided 2026-12-03 (G10): Apache-2.0**, chosen on its merits, local files only, nothing published; provisional until the owner or counsel checks it before any public step (`docs/decisions/G10-licence.md`) | blocking-human (answered) |
-| Public vs. private repository / release visibility | **Decided 2026-12-03 (G7): stay private**; public only after the packet's named checklist plus a separate owner yes. Name (G11): internal-only, clearance still owner-owned and not done (`docs/decisions/owner-packet-batch-2026-12-03.md`) | blocking-human (answered; no public release authorised) |
+| Public vs. private repository / release visibility | **Decided 2026-12-03 (G7): the owner made the repository PUBLIC themselves on 2026-12-03** (after the named checklist; `docs/decisions/public-state-2026-12-03.md`); no release, tag or binary authorised. Name (G11): `szTheory/superfriendo` chosen by the owner, clearance still owner-owned and not done (`docs/decisions/owner-packet-batch-2026-12-03.md`) | blocking-human (answered; repository public; no release authorised) |
 | Fixture and ROM rights (any third-party test ROM or game) | Per-fixture review | blocking-human |
 | Physical-hardware observation, if ever needed | None planned | blocking-human |
 | Initial hardware / region / cartridge-chip / controller profile | G4 confirmed 2026-11-11 for the exact bounded S0 NTSC/LoROM tested software model; hardware revision remains unqualified and no profile-scoped claim is active | blocking-human (answered for this bounded candidate only) |
