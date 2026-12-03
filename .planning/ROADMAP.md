@@ -423,7 +423,17 @@ Plans:
   2. LoROM battery SRAM (core and facade profile `s0-ntsc-lorom-sram`; snapshots of SRAM carts refused) has an `xkq-sram-v1` save file, a power-cycle test with an original generated guest and wrong-size tests.
   3. PAL is implemented only with a cited primary source for timing constants; otherwise the reason is recorded and PAL stops. Status: SATISFIED by recording the reason (the Nintendo manual gives only the `$213F` PAL flag; 312 lines, 1364 clocks and 21.28137 MHz are community-sourced), `.planning/phases/12-cartridge-and-region-breadth/12-CONTEXT.md` decision 9; REG-01 stays v2.
 **Gates**: any third-party fixture or new toolchain pin stops the phase at that item.
-**Plans:** TBD (discuss complete: `12-CONTEXT.md`, adversarial corrections in `12-ADVERSARIAL.md`; required-lane budget at most +6 s median idle against the unchanged 150 s / 240 s ceilings)
+**Plans:** 8 plans in `.planning/phases/12-cartridge-and-region-breadth/` (serial: shared bookkeeping files, one wave each; discuss complete: `12-CONTEXT.md`, adversarial corrections in `12-ADVERSARIAL.md`; required-lane budget at most +6 s median of three idle runs against the unchanged 150 s / 240 s ceilings, per-plan caps 0.5, 1.0, 0.5, 1.0, 2.0, 0, 0, 0 s)
+
+Plans:
+- [ ] 12-01-PLAN.md — DEV2-M8 ruling first, registry rows, core-mutants.sh --table/--expect/--id/--exclude-prefix with controls, fuzz-parsers.sh --preflight, three-source cartridge-map record, three idle lane baselines B12m (wave 1)
+- [ ] 12-02-PLAN.md — HiROM core: frozen LoROM validate pin first, cart block and mapping tag, HiROM translation and validator, `s0-ntsc-hirom` in the facade, peek tables with stamped tags, snapshot gate, fuzz allowlist row (wave 2)
+- [ ] 12-03-PLAN.md — standalone `gen-cart` generator, original HiROM guest pass/fail twins, alias audit, ledger rows, `ensure_cart_fixtures`, core and facade guest cases (wave 3)
+- [ ] 12-04-PLAN.md — battery SRAM core: `s0-ntsc-lorom-sram`, window helper before the ROM helper, validator pairing, `xkq_sram_export`/`xkq_sram_import`, `xkq-sram-v1` format with staged import and gate, snapshot refusal, fuzz allowlist rows (wave 4)
+- [ ] 12-05-PLAN.md — original SRAM guest, power cycle through an exported and re-imported file, controls, eight s0-replay contract cases and the facade status table (wave 5)
+- [ ] 12-06-PLAN.md — two separate mutant tables (HiROM 8, SRAM 8) with hand-derived declared sets, standalone sweeps, two scheduled rows (wave 6)
+- [ ] 12-07-PLAN.md — claims `cart-hirom-001` and `cart-sram-001` (diagnostic-only L0), three idle final lane windows and cumulative accounting, standalone sweep and fuzz runs, exclusion clone and verifier brief (wave 7)
+- [ ] 12-08-PLAN.md — verifier triage and fixes, honest CRT-01/CRT-02 close, PAL stop record (REG-01 stays stopped), handoff with the two non-blocking owner items (wave 8)
 
 ## Deferred Scope (not sequenced)
 
