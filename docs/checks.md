@@ -1702,3 +1702,34 @@ allowlists with `--preflight` in the same change instead of a full fuzz build.
 Measured in plan 12-01 (standalone, load about 7 at start, so loaded, not idle): `core-mutants.sh --control --exclude-prefix cart.,sram.` 9 s (exit 1, `MUTANT none survived`,
 `FAIL-REASON: mutants.survived`, `excluded=0` because no `cart.*` or `sram.*` case exists yet); the unmodified default sweep 84 s, `91 mutant(s) each detected by exactly its declared
 cases`, load average 6.66 at start and 11.94 at the end (it was the only sweep and ran beside other activity of the machine).
+
+## Phase 12 local lane windows
+
+Local required-lane windows on candidates of `main` under `docs/decisions/standing-local-lane-approval-2026-12-02.md` (through the close of Phase 12). Phase budget (12-CONTEXT D-10):
+required additions at most +6.0 s, judged on the median of three idle runs; ceilings 150 s idle and 240 s loaded (`checks/lane-budget.tsv`, row `12-01` and the Phase 12 comment line), never raised.
+"Idle" below means load average 1 at start of at most 6 (the runner's own `mode` column says `idle` for any load below half of the 18 CPUs, so it is shown separately); the owner's
+machine was in use throughout (a game and indexing were running), which is why the load is never near zero.
+
+| Plan | Candidate | Result | Real s | Runner mode | Load1 at start | Slowest rows (s) | core-tests | core-mutants | s0-replay | check-ledger |
+|------|-----------|--------|--------|-------------|----------------|------------------|-----------:|-------------:|----------:|-------------:|
+| 12-01 baseline attempt 1, discarded (loaded start) | 476e529 | PASS 52/52, 52 controls | 223.14 | loaded | 11.19 | core-mutants 144, check-rights 43, core-tests 33 | 33 | 144 | 16 | 10 |
+| 12-01 baseline attempt 2, discarded (loaded start, back to back) | 476e529 | PASS 52/52, 52 controls; over the loaded ceiling by 6.01 s | 246.01 | loaded | 17.69 | core-mutants 138, check-rights 60, core-tests 46 | 46 | 138 | n/r | n/r |
+| 12-01 baseline attempt 3, discarded (loaded start, back to back) | 476e529 | PASS 52/52, 52 controls; over the loaded ceiling by 0.57 s | 240.57 | loaded | 16.09 | core-mutants 138, check-rights 58, core-tests 42 | 42 | 138 | n/r | n/r |
+| 12-01 idle run 1 | 476e529 | PASS 52/52, 52 controls; over the idle ceiling by 18.75 s | 168.75 | idle (5.90 is below 9) | 5.90 | core-mutants 102, check-rights 37, core-tests 28 | 28 | 102 | 15 | 7 |
+| 12-01 idle run 2 | 476e529 | PASS 52/52, 52 controls | 132.26 | idle | 5.47 | core-mutants 76, check-rights 31, core-tests 24 | 24 | 76 | 10 | 7 |
+| 12-01 idle run 3 | 476e529 | PASS 52/52, 52 controls | 132.12 | idle | 5.71 | core-mutants 74, check-rights 32, core-tests 26 | 26 | 74 | 10 | 7 |
+
+(`n/r`: not read for the discarded attempts 2 and 3.) The three idle runs were started one at a time after waiting for the 1-minute load average to fall below 6 (waits of 180 s, 210 s and
+120 s); the candidate `476e529` is the tree after the lane-budget row commit, clean at each start. The first three attempts were started back to back, so each inherited the previous
+run's own tail of load, and they are not baselines.
+
+Row medians of the three idle runs (s): core-tests 26, core-mutants 76, s0-replay 10, check-ledger 7, s0-source 5, consumer-ctest 8.
+
+**B12m = 132.26 s** (median real seconds of the three idle runs 168.75, 132.26, 132.12). Phase 12 target: **B12m + 6.0 s = 138.26 s** (median of three idle runs at the phase close).
+The spread of one candidate was 36.6 s here (11-09 saw 152.97, 132.60 and 140.10 for one candidate), which is larger than the whole +6 s budget: a single run can neither meet nor miss the target.
+Idle run 1 exceeded the idle ceiling although this plan added nothing to the lane (the only lane-visible edit is the argument `--exclude-prefix cart.,sram.`, which excludes no case today,
+`excluded=0`): its `user` seconds were 732 against 570 and 557 for runs 2 and 3, every slow row was proportionally slower, and the load average rose from 5.9 to 10.9 during the run (owner
+activity), so the cause read from the row timings is contention, not a row. No ceiling, timeout or row was changed; run 1 stays in the median as measured. Plans 12-02 onward judge their
+additions against 132.26 s and their per-row medians.
+
+Standalone, loaded (load about 7 at start): `core-mutants.sh` default sweep 84 s, 91 mutants each detected by exactly its declared cases; `--control --exclude-prefix cart.,sram.` 9 s.
