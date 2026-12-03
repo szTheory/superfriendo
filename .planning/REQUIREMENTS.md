@@ -100,6 +100,8 @@ Proposed scope for the first delivery sequence. The owner confirmed G4 on 2026-1
 - [x] **HRD-05** (Phase 10): a fresh-context independent verifier covers Phases 8 and 9, and the decision index states that L4 means replay reproducibility only
 - [ ] **STA-01** (Phase 11, owner-approved 2026-12-02, narrowed): a deterministic versioned snapshot of the S0 machine round-trips: snapshot at a chunk boundary plus replay of the remainder equals straight-through, natively; the WASI half needs its own owner window (rewind, UI, L0 deferred)
 - [x] **DBG-01** (Phase 11, narrowed; complete natively 2026-12-03, trace of a resumed run deferred and declared not_tested): a deterministic trace and a diff tool report the first divergence between two runs with a negative control (interactive debugger deferred)
+- [ ] **CRT-01** (Phase 12, owner-approved 2026-12-02, narrowed): a HiROM map-mode `$21`/`$31` profile (`s0-ntsc-hirom`, core and facade only) maps ROM per the documented HiROM wiring and runs an original generated guest with hand-derived expectations, controls and mutants; ExHiROM is refused and pinned by a test; no runner, package, snapshot or WASI support in this slice
+- [ ] **CRT-02** (Phase 12, owner-approved 2026-12-02, narrowed): LoROM battery SRAM (`s0-ntsc-lorom-sram`, core and facade only) has an `xkq-sram-v1` save file written and read through `xkq_sram_export`/`xkq_sram_import`, a power-cycle test with an original generated guest and wrong-size tests; snapshots of SRAM carts are refused; no runner flags
 - [x] **PPU-03**: Whether the scenario needs the APU handshake is established before the scenario phase; if so, the IPL stance moves forward
 
 ### Audio Subsystem (SPC700 / DSP)
@@ -123,9 +125,8 @@ Acknowledged and deferred; each needs its own profile and evidence rung. Not in 
 ### Timing and Cartridge Breadth
 
 - **TIM-01**: Cycle-level DMA/HDMA, DRAM refresh and IRQ/NMI edge behavior with a stated console-revision stance
-- **CRT-01**: HiROM/ExHiROM profile with an original fixture (no clean public fixture found)
-- **CRT-02**: Battery SRAM with a save format, power-cycle and wrong-size tests
-- **REG-01**: PAL region profile with its own diagnostics
+- (CRT-01 and CRT-02 moved to v1 as Phase 12 requirements, narrowed: HiROM `$21`/`$31` with ExHiROM refused; LoROM battery SRAM; ExHiROM, HiROM SRAM and runner support stay deferred)
+- **REG-01**: PAL region profile with its own diagnostics. STOPPED at the Phase 12 source gate (2026-12-02): the Nintendo manual gives only the `$213F` bit 4 PAL flag; the 312-line frame, 1364-clock line and 21.28137 MHz clock are community-sourced (fullsnes, snes.nesdev.org, wiki.superfamicom.org), which does not meet the primary-source criterion; stays v2 (reason in `.planning/phases/12-cartridge-and-region-breadth/12-CONTEXT.md` decision 9)
 - **PER-01**: Additional peripherals (mouse, multitap, light gun) with per-peripheral fixtures
 - **COP-01**: Cartridge coprocessors one chip at a time, each gated on firmware rights `[GATE: firmware-rights]`
 
@@ -217,14 +218,16 @@ Populated during roadmap creation (2026-11-09) and extended 2026-12-02 (HRD-01, 
 | HRD-05 | Phase 10 | Complete: fresh-context independent verification of Phases 8 and 9 (`10-INDEPENDENT-VERIFICATION.md`, passed with warnings, unedited) with every finding dispositioned in `10-VERIFIER-RESPONSE.md`; L4 means replay reproducibility only (`claims/RUNGS.md` line 30, PROJECT.md Key Decisions); required lane PASS 49/49 on 771c2c3 |
 | STA-01 | Phase 11 | Pending (narrowed, same approval): native done, WASI pending owner window (not approved, not run); never plain Complete; Phase 11 closed natively 2026-12-03 (`11-VERIFICATION.md` human_needed) and this row stays Pending until the WASI window runs. Independent verification: `.planning/phases/11-save-states-and-trace-tooling/11-INDEPENDENT-VERIFICATION.md` (PASS WITH WARNINGS, no blocker), every finding dispositioned in `11-VERIFIER-RESPONSE.md` (plan 11-09); the resume cursor is now derived from the snapshot, the window command carries `--expect-tree`. Evidence: claim `claims/state-snapshot-001.claim` (L0, diagnostic-only); required rows `core-tests`, `core-mutants` (91 mutants), `consumer-ctest`, `snapshot-roundtrip` (four capture points, six controls); scheduled seeded fuzz `fuzz-snapshot-parser` (not cited); `docs/checks.md` sections Phase 11 snapshot format, runner round trip, snapshot mutants, snapshot fuzz, claims; `checks/wasm-replay.sh --snapshot-selftest` prepared, rehearsed natively only |
 | DBG-01 | Phase 11 | Complete for the native part (narrowed, same approval; local, model-level, L0 diagnostic-only): first-divergence trace and diff tool with a negative control; interactive debugger deferred. Native evidence done: claim `claims/debug-trace-001.claim` (L0, diagnostic-only); required rows `trace-determinism` (seven planted writers), `trace-diff` (48 hand-derived scenarios, 21 tool mutants), `core-tests`, `consumer-ctest`; native done, the trace of a resumed run deferred and declared; independent verification `11-INDEPENDENT-VERIFICATION.md` (PASS WITH WARNINGS), every finding dispositioned in `11-VERIFIER-RESPONSE.md` (plan 11-09); Phase 11 closed 2026-12-03 (`11-VERIFICATION.md` human_needed; the WASI window concerns STA-01 only) |
+| CRT-01 | Phase 12 | Pending (narrowed to HiROM `$21`/`$31`, same approval; core and facade profile `s0-ntsc-hirom`; ExHiROM refused; diagnostic-only L0 claim `cart-hirom-001` when complete) |
+| CRT-02 | Phase 12 | Pending (narrowed to LoROM battery SRAM, same approval; core and facade profile `s0-ntsc-lorom-sram`; snapshots of SRAM carts refused; diagnostic-only L0 claim `cart-sram-001` when complete) |
 | PRF-10 | Phase 4 | Complete (installed throughput lane: three samples on 2026-11-12 and three on 2026-12-01 at 5278d4bd54dc, same workload, profile and output mode, outside the PR gate; required lane PASS 42/42 in 98.17 s loaded against the unchanged 240 s ceiling; idle 150 s not measured; evidence in 04-RUNTIME.md section "Consumed required-lane and throughput windows at 5278d4bd54dc" (2026-12-01); harness wall time and emulated throughput remain separate measurements) |
 | REL-01 | Phase 5 | Complete: owner approved one local lane window (2026-12-02, "yes"); `scripts/check.sh --lane required --require-clean` on clean tree d1c80b8 PASS 42/42 required, 42 controls in 74 s (evidence build/evidence/phase5-lane/lane.log, not a qualified runtime window); no open PRs; roadmap, lessons and state updated; no release targeted (docs/milestone-1-close.md) |
 | REL-02 | Phase 5 | Complete (docs/milestone-1-close.md; no tag or version) |
 | REL-03 | Phase 5 | Complete (gates named with owner and next action in docs/milestone-1-close.md; none resolved) |
 
 **Coverage:**
-- Requirements: 66 total (58 v1 plus HRD-01, PPU-04, HRD-02..05 and STA-01 and DBG-01 promoted for Phase 11, added under `docs/decisions/post-phase7-owner-batch-2026-12-02.md` and `docs/decisions/phase8-9-owner-batch-2026-12-02.md` and `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md`)
-- Mapped to phases: 66
+- Requirements: 68 total (58 v1 plus HRD-01, PPU-04, HRD-02..05, STA-01 and DBG-01 promoted for Phase 11, and CRT-01 and CRT-02 promoted for Phase 12, added under `docs/decisions/post-phase7-owner-batch-2026-12-02.md` and `docs/decisions/phase8-9-owner-batch-2026-12-02.md` and `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md`)
+- Mapped to phases: 68
 - Unmapped: 0 ✓
 
 ---

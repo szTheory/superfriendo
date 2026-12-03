@@ -33,7 +33,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 9: PPU Coverage Expansion** - Windows, colour math, mode 7 and line-boundary HDMA effects (sub-scanline timing not tested) driven by a second original-asset scenario built with the pinned cc65 and in-repo generators; model-level, no hardware claim. Owner-approved 2026-12-02 (same record); complete 2026-12-02 at model level (required lane 48/48, owner-local 4/4; two non-blocking warnings, see `09-VERIFICATION.md`)
 - [x] **Phase 10: Evidence Hardening** - scheduled parser fuzzing, generated claims report, Phase 8-9 mutants, independent verifier (owner-approved 2026-12-02)
 - [x] **Phase 11: Save States and Trace Tooling** - versioned snapshot with round-trip check, trace/diff tooling (owner-approved 2026-12-02); complete natively 2026-12-03, local, model-level (`11-VERIFICATION.md` human_needed). The WASI half of success criterion 1 is NOT done: it stays pending the owner window (not approved, not run); criterion 1 is met natively only
-- [ ] **Phase 12: Cartridge and Region Breadth** - HiROM, battery SRAM, PAL only with a primary source (owner-approved 2026-12-02)
+- [ ] **Phase 12: Cartridge and Region Breadth** - HiROM, battery SRAM, PAL only with a primary source (owner-approved 2026-12-02); discuss complete, PAL stopped at the source gate (reason recorded, REG-01 stays v2)
 
 ## Phase Details
 
@@ -417,17 +417,17 @@ Plans:
 **Goal**: HiROM and battery SRAM work on original in-repo fixtures; PAL only if its timing constants have a primary source.
 **Mode:** mvp
 **Depends on**: Phase 11
-**Requirements**: CRT-01, CRT-02, REG-01
+**Requirements**: CRT-01, CRT-02 (both narrowed and promoted from v2, owner-approved 2026-12-02); REG-01 stopped at the source gate and stays v2
 **Success Criteria** (what must be TRUE):
-  1. HiROM mapping proven by an original fixture with hand-derived expectations, controls and mutants.
-  2. Battery SRAM has a save format, power-cycle and wrong-size tests.
-  3. PAL is implemented only with a cited primary source for timing constants; otherwise the reason is recorded and PAL stops.
+  1. HiROM (map modes `$21`/`$31`, ExHiROM refused and pinned by a test; core and facade profile `s0-ntsc-hirom`, no runner, package, snapshot or WASI support) mapping proven by an original generated fixture with hand-derived expectations, controls and mutants (the mutant tables are separate and scheduled, DEV2-M8).
+  2. LoROM battery SRAM (core and facade profile `s0-ntsc-lorom-sram`; snapshots of SRAM carts refused) has an `xkq-sram-v1` save file, a power-cycle test with an original generated guest and wrong-size tests.
+  3. PAL is implemented only with a cited primary source for timing constants; otherwise the reason is recorded and PAL stops. Status: SATISFIED by recording the reason (the Nintendo manual gives only the `$213F` PAL flag; 312 lines, 1364 clocks and 21.28137 MHz are community-sourced), `.planning/phases/12-cartridge-and-region-breadth/12-CONTEXT.md` decision 9; REG-01 stays v2.
 **Gates**: any third-party fixture or new toolchain pin stops the phase at that item.
-**Plans:** TBD
+**Plans:** TBD (discuss complete: `12-CONTEXT.md`, adversarial corrections in `12-ADVERSARIAL.md`; required-lane budget at most +6 s median idle against the unchanged 150 s / 240 s ceilings)
 
 ## Deferred Scope (not sequenced)
 
-Acknowledged and deferred to the v2 requirements list. Each item needs its own profile and evidence rung and is not part of this roadmap. They are listed so the rolling roadmap can pull them in at a milestone discussion: cycle-level DMA/HDMA, DRAM refresh and IRQ/NMI edges with a console-revision stance (TIM-01); HiROM/ExHiROM with an original fixture (CRT-01); battery SRAM and save format (CRT-02); PAL profile (REG-01); extra peripherals (PER-01); coprocessors one chip at a time, gated on firmware rights (COP-01); native interactive host (HST-01); browser target, only if promised (HST-02); rewind, a save-state UI and L0 snapshots (the narrowed STA-01 snapshot is Phase 11); an interactive debugger and breakpoints (the narrowed DBG-01 first-divergence trace and diff is Phase 11); physical hardware observation (PHY-01). The research's Phase 8 (timing fidelity and profile breadth) belongs here. Its performance-lane element is in v1 as PRF-10 (Phase 4).
+Acknowledged and deferred to the v2 requirements list. Each item needs its own profile and evidence rung and is not part of this roadmap. They are listed so the rolling roadmap can pull them in at a milestone discussion: cycle-level DMA/HDMA, DRAM refresh and IRQ/NMI edges with a console-revision stance (TIM-01); ExHiROM, HiROM SRAM and runner support for the new cartridge profiles (the narrowed CRT-01 HiROM and CRT-02 LoROM SRAM are Phase 12); PAL profile (REG-01, stopped at the Phase 12 source gate, reason recorded); extra peripherals (PER-01); coprocessors one chip at a time, gated on firmware rights (COP-01); native interactive host (HST-01); browser target, only if promised (HST-02); rewind, a save-state UI and L0 snapshots (the narrowed STA-01 snapshot is Phase 11); an interactive debugger and breakpoints (the narrowed DBG-01 first-divergence trace and diff is Phase 11); physical hardware observation (PHY-01). The research's Phase 8 (timing fidelity and profile breadth) belongs here. Its performance-lane element is in v1 as PRF-10 (Phase 4).
 
 ## Gate Register
 
