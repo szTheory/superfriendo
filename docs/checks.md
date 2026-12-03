@@ -1893,3 +1893,54 @@ cartridge RAM; HiROM stays `snapshot.profile`. A battery file is restored with `
 
 Evidence in this plan: ten `sram.*` core cases (the tracer and nine more), the facade status smoke inside `create-cart-profiles`, the fuzz allowlist rows `snes.sram-type-mismatch` and `snapshot.sram-unsupported` (declared unreached: the fuzz
 driver creates only `s0-ntsc-lorom`), and the required mutant sweep unchanged at 91 with `--exclude-prefix cart.,sram.`. A guest and the power-cycle contract cases follow in plan 12-05; the independent re-derivation of this format is plan 12-07.
+
+### Phase 12 SRAM guest and power cycle
+
+Plan 12-05 (CRT-02 stays Pending until the independent check of plan 12-07). An original guest (`tools/gen-cart.c`, spec section `[sram-guest]` of `fixtures/s0/diag-cart.spec`, keys `sg_*`) exercises the battery
+RAM of plan 12-04: a 32 KiB LoROM image, map byte `$20`, type `$02`, size code 5, RAM size byte 1 (2048 bytes), constant fill `0x55`, generated beside the HiROM images by `scripts/gen-cart.sh` (images `diag-sram-pass.sfc`
+and `diag-sram-fail.sfc`; ledger rows `cart-sram-pass` and `cart-sram-fail`, generated-build-only, never committed). The spec edit re-pinned `cart-diag-source` and the `source_sha256` and `build_cmd_sha256` columns of the
+four generated cart rows in one commit; the two HiROM image hashes are unchanged (`86dc8fce...` and `a7ce668d...`), and `tools/gen-s0.c`, `scripts/gen-s0.sh` and `fixtures/s0/diag-s0.spec` are untouched.
+
+Guest. It reads byte 0 of `$70:0000`: 0 is a blank boot (kind 1), the tag `0xA5` a written boot (kind 2), anything else sets failure bit `0x0010` and ends. Boot 1 checks that cells 0 to 2047 are zero (bit `0x0001`) and
+writes `p(i) = (i & 0xFF) xor 0xA5`. Both boots read every cell back, compare each byte with `p(i)` (bit `0x0004`; the sum alone is weak because two different arrays can share a sum), add the bytes into a 16-bit sum (bit
+`0x0002` when it differs from the spec literal), compare the mirror cells (bit `0x0008`: for k in `0x000, 0x001, 0x07F, 0x123, 0x7FF`, `$70:0800+k`, `$7D:0000+k`, `$F0:0000+k` and `$FF:0000+k` must equal `$70:0000+k`) and
+store the versioned report at `$7E:1F00` (version 1, failure word at offset 3, boot kind word at offset 5, sum word at offset 7, verdict word at offset 1 written last; the facade copies these 16 bytes unchanged).
+
+| Failure bit | Meaning |
+|------------:|---------|
+| `0x0001` | boot 1 found a non-zero cell (blank check) |
+| `0x0002` | the 16-bit sum differs from the expected literal |
+| `0x0004` | a cell differs from `p(i)` |
+| `0x0008` | a mirror cell differs from its cell |
+| `0x0010` | the discriminator byte is neither 0 nor `0xA5` |
+
+Hand derivation: `p` over one 256-cell block is a permutation of 0..255, whose sum is 255 * 256 / 2 = 32640; eight blocks (2048 cells) sum to 261120 = `0x3FC00`, so the low 16 bits are `0xFC00` (the pass literal).
+The fail twin carries `0xFC01` and reports `0xdead` with bit `0x0002` only. `p(0) = 0xA5` is non-zero (a written cell 0 differs from blank), `p(1) = 0xA4`, `p(255) = 0x5A`, `p(100) = 0xC1`; the mirror cells hold
+`0xA5, 0xA4, 0xDA, 0x86, 0x5A` (none zero, none the ROM fill). The generator audit refuses `cart.alias` when `p(0)` equals the blank value or the fill byte or differs from the written tag, when a mirror cell equals
+blank or fill, and `cart.expect` when the summed pattern differs from the pass literal; `scripts/gen-cart.sh --selftest` proves three of these with sabotaged specs (xor `0x00`, a wrong sum literal, an equal twin sum).
+
+Core cases (prefix `sram.guest-`, excluded from the required mutant sweep by `--exclude-prefix cart.,sram.`): `sram.guest-power-cycle` (boot 1 passes with kind 1 and sum `0xFC00`, exports 2100 bytes whose payload equals the
+literal pattern and whose trailer equals the independent CRC-32C; a NEW machine with the file imported before its first advance reports kind 2 and passes), `sram.guest-fail` (twin: `0xdead`, bits `0x0002`, kind 1; the images
+differ at exactly `0x025F`, `0x7FDC` and `0x7FDE`, each a literal, every other byte compared by a loop) and `sram.guest-controls`.
+
+Controls and what each proves: (a) boot 2 on a new machine without the file reports kind 1: a power cycle without a file loses the data; (b) a file with payload byte 100 changed from `0xC1` to `0xC0` and the trailer
+recomputed independently is ACCEPTED by the import and the guest then reports `0xdead` with bits `0x0006` (sum `0xFBFF` and a pattern mismatch), kind 2: the importer checks the container, the guest judges the content; (c) a
+reload of the SAME machine with a new seed and no import has an all-zero array before the run and reads blank (kind 1): the zero-fill is real; (d) the comparison rejects the impossible expectation `0xFC01` against the pass
+image. `sram.guest-fail` is the twin control.
+
+Facade cases through `checks/s0-replay.sh` (the required row `s0-replay`, no new row; `xkq-contract s0-case NAME`, installed from a relocated prefix; zero `ASSERT-OK` lines, so only the case and control lists changed):
+`sram-power-cycle`, `sram-reload-same-machine`, `sram-no-import`, `sram-flipped-byte`, `sram-fail-twin`, `sram-wrong-size-files`, `sram-facade-status` and `sram-snapshot-refused`, plus the expected-failure controls
+`sram-power-cycle-wrong-expectation-control` and `sram-wrong-size-files-wrong-id-control` (both end `EXPECTED-FAIL: s0.assertions`). The contract side has its own bitwise CRC-32C, self-checked against `123456789` giving
+`0xE3069283`, and its own pattern function. `sram-wrong-size-files` refuses lengths 0 (non-NULL pointer), 51, 52, 2099 and 2101 and a 4148-byte file as `sram.length`, headers claiming 4096 and 3000 bytes with a consistent
+length and recomputed trailer as `sram.size`, one-byte flips in header, payload and trailer as `sram.crc`, and a NULL buffer as INVALID_ARGUMENT, and after every refusal the export is byte-identical to the one taken before.
+`sram-facade-status` is the status table: L0 UNSUPPORTED with `sram.unsupported`; the battery profile before load BAD_STATE for both calls; a loaded cartridge without RAM under the battery profile UNSUPPORTED; a loaded machine
+under `s0-ntsc-lorom` UNSUPPORTED; for the RAM cartridge NULL `needed` and a NULL buffer with capacity 5 INVALID_ARGUMENT, the size query OK with 2100, capacity 2099 BUFFER_TOO_SMALL with only `needed` written, the exact
+buffer OK, two equal exports, import of the own export OK at clock 0 and BAD_STATE after one advance with the refusal id untouched. `sram-snapshot-refused`: `xkq_snapshot` UNSUPPORTED with `needed` untouched (size
+query and full buffer, buffer untouched) and `xkq_restore` of a 528476-byte snapshot taken from a loaded `s0-ntsc-lorom` machine UNSUPPORTED with `snapshot.sram-unsupported`, the export unchanged.
+
+The existing `refusal-sram` and `refusal-unsupported-chip` cases (`dd`-built images under `s0-ntsc-lorom`) pass unchanged.
+
+Limits (`not_tested`): SRAM bytes are outside `write_state`, so the state digests, the trace/diff tool and the replay digests cannot see cartridge RAM; only the exported file and the guest report show it. The window
+placement, the mirrors, blank-is-zero and the absence of write protection are model conventions (rows 14 to 17 of `docs/cart-map-sources.md`: weakly sourced, community-sourced, not tested against hardware); the guest
+shows that the model is self-consistent with that convention and that a program can save and find its data through the exported file, not that any real cartridge or save file behaves this way. Reset, power-loss timing
+and RAM power-up content are not modelled. No runner flag `--sram-in` or `--sram-out` exists and `s0-ntsc-lorom-sram` stays a core and facade profile (not G4-confirmed, no profile record).
