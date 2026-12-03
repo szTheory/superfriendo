@@ -1450,6 +1450,55 @@ writer are guarded by controls and not by mutants). `docs/claims-report.md` was 
 
 Requirement status: STA-01 and DBG-01 stay Pending in `.planning/REQUIREMENTS.md` with evidence pointers; they flip only when Phase 11 closes after the independent verifier (plan 11-09).
 
+## Phase 11 WASI snapshot half (plan 11-08, STA-01): prepared, NOT run
+
+The WASM window for this half is NOT approved and nothing WASM was run, built or invoked by plan 11-08. What exists is the harness mode, a native-only rehearsal of its logic, a plan
+printout and the read-only printer of the owner ask.
+
+Mode `checks/wasm-replay.sh --snapshot-selftest` (modelled on `--scenario-selftest`: own `ROW_LIMIT` 150 s, own output directory `build/evidence/phase11-wasi-snapshot-replay`, a
+mode-specific evidence file with its own exact key set, `xkq-cross-target-snapshot-evidence-v1`; the plain, `--selftest` and `--scenario-selftest` manifests, key sets and validators
+are untouched: `validate_run` and `strict_run_manifest` are reused as they are, and the resume keys of the resumed manifest are checked first and stripped on a copy before the strict
+validator runs). Workload: the original S0 PASS guest image (`scripts/gen-s0.sh`) with a printf-built recording `mid120` (120000 master clocks, one input event at 47352) and the five
+guest-report assertions of the round-trip row; capture at chunk 60. Frog Hop cannot be used: the runner refuses `--snapshot-at` and `--resume` together with `--workload-content-sha256`
+(`consumer/replay.c`, usage error), and a package-bound run of any other image is refused `package.fixture-content`.
+
+Order: a native pre-run (host paths, the relocated native package) takes the straight-through run with `--snapshot-at 60` and `--snapshot-at end` and a native resume from its chunk-60
+snapshot (re-snapshot, final snapshot and progress tail must equal the straight-through ones). Then the input tree is assembled and made read-only: the native and WASI packages,
+`common/` (image, recording, expectation) and `snap/` (the NATIVE chunk-60 snapshot and its sidecar). Invocation A (WASI) runs with `--snapshot-at 60 --snapshot-at end` into a
+writable `/output/a-snap`: both snapshot files must equal the native snapshot bytes. Invocation B (WASI) runs `--resume /input/snap/s60.xkqs` and re-snapshots at 60 and at the end:
+the re-snapshot must equal the native chunk-60 snapshot (restore is idempotent under WASM), the final snapshot must equal the native STRAIGHT-THROUGH final snapshot, the identity
+fields, tail digests and stream files must equal the native resumed run, and the progress rows must equal the straight-through rows from chunk 60 on. Per-invocation fuel (1e9),
+memory (64 MiB) and the sandbox flags are unchanged from Phase 8 (the WASI sandbox sees only the read-only input directory and one writable output directory).
+
+Fuel argument. Invocation A does the work of the Phase 8 S0 invocation (about 82000 master clocks to the capture point and 120000 in total, against 100000 for the S0 replay and
+990000 for the Frog Hop window, which passed) plus two snapshot serialisations (528476 bytes each: CRC-32C and SHA-256 over them, small against 1e9). Invocation B does restore, two
+re-snapshots and 38000 clocks of tail. Hand-argued only: the Phase 8 window recorded no fuel figure, so the actual consumption of A and B is UNMEASURED under WASM and the first window
+records it. If the window fails on fuel or on a harness defect, the failure is recorded as found and not retried within the same approval.
+
+Controls (native runner only, in every mode): a stale chunk-59 native snapshot against the chunk-60 bytes is rejected `wasm.snapshot-mismatch` (two comparisons); a flipped snapshot byte is
+refused `resume.snapshot-sha256` before any output directory exists; a resumed manifest naming chunk 59 is rejected `wasm.resume-identity`; an evidence file with an extra key or a
+missing key is rejected `wasm.evidence-format`. A WASM-side control (the WASI runner refusing a flipped snapshot) is not part of the single window.
+
+Native rehearsal `--snapshot-selftest --native-rehearsal` (own default output directory `build/evidence/phase11-wasi-snapshot-rehearsal`): the NATIVE runner stands in for both
+invocations through the same builders for arguments, staging, comparisons and evidence; it needs no wasi-sdk, no wasmtime and builds no WASM artifact (it builds the native package
+once). A guard (`snap_guard`) refuses any command word naming wasmtime, wasi-sdk, wasm32-wasip1 or a `.wasm` file in rehearsal mode (`wasm.rehearsal-wasm-tool`). Measured native only:
+PASS in 3.6 s to 4.6 s with a PATH that lacks wasmtime (`command -v wasmtime` fails there), `portability_evidence=none` in its evidence file, and the commands log lists no wasmtime
+word. It is NOT a WASM run and gives NO portability evidence: both sides are the same native runner, so its comparisons prove the staging and refusal logic and the evidence shape,
+not equality across targets. It is not a lane row (about 4 s, builds a native package, and the printer self-test is separate): it was run in plan 11-08 only, and its record is here.
+
+`checks/wasm-replay.sh --snapshot-selftest --plan-check` prints the planned invocation list (the two WASI command lines with symbolic host paths) without executing, building or
+configuring anything. The plain `--plan-check` output is unchanged by the edit (its two nondeterministic lines, a `mktemp` name and a synthetic digest derived from it, differ between
+any two runs, before and after the edit alike; with those two normalised the output hash is identical: 41bdd7ef...).
+
+`scripts/wasm-window-ask.sh` is a read-only printer (bash 3.2): it refuses a dirty tree (`REFUSED: tree.dirty`, exit 2), prints the then-current clean HEAD, the `scripts/tree-hash.sh`
+tree sha256 (all tracked files including `.planning`), the exact command, the workload and the pins (wasi-sdk-27.0, wasmtime 50.0.1), one run, no retry, about 30 to 40 s, and what a pass
+and a failure would and would not show. It is not committed with a hash in it. `scripts/wasm-window-ask.sh --selftest` runs in a scratch git repository: the clean tree prints the ask with
+the `tree-hash.sh` value and the exact pins; a dirty tree (tracked change, then an untracked file) is refused with exit 2 and the id `tree.dirty`. A hand probe (a copy with the dirty check
+removed) fails its own self-test with `ask.dirty-not-refused`. The printer is not a lane row; it is guarded by its self-test run in plan 11-08 and by the independent verifier probe.
+
+Limit: the real WASI path of `--snapshot-selftest` (wasi-sdk configure and build, wasmtime invocation) has never been executed; only its argument construction (plan printout) and the shared
+native logic (rehearsal) have. A defect in the unexecuted lines would surface at the window.
+
 ## Phase 11 local lane windows
 
 Run 2026-12-02 under `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md` items 2 and 3 (standing local-lane approval through Phase 12); local only, standalone rows,
