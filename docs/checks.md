@@ -1722,6 +1722,7 @@ machine was in use throughout (a game and indexing were running), which is why t
 | 12-02 run 2 | bb05be0 | PASS 52/52, 52 controls | 129.90 | idle | 5.74 | core-mutants 73, check-rights 30, core-tests 25 | 25 | 73 | 10 | 7 |
 | 12-03 run 1 | 980cab6 | PASS 52/52, 52 controls | 132.36 | idle | 3.54 | core-mutants 76, check-rights 29, core-tests 25 | 25 | 76 | 11 | 7 |
 | 12-04 run 1 | baa1e17 | PASS 52/52, 52 controls | 128.63 | idle | 4.38 | core-mutants 73, check-rights 29, core-tests 25 | 25 | 73 | 10 | 7 |
+| 12-05 run 1 | dc9349e | PASS 52/52, 52 controls | 130.81 | idle | 2.83 | core-mutants 74, check-rights 30, core-tests 25 | 25 | 74 | 12 | 8 |
 
 (`n/r`: not read for the discarded attempts 2 and 3.) The three idle runs were started one at a time after waiting for the 1-minute load average to fall below 6 (waits of 180 s, 210 s and
 120 s); the candidate `476e529` is the tree after the lane-budget row commit, clean at each start. The first three attempts were started back to back, so each inherited the previous
@@ -1763,6 +1764,16 @@ then identity-validate (125 to 129 s); `check-ledger` and `s0-replay` (56 to 66 
 cases reach the critical path only through core-tests. Standalone attribution, each case as its own process with process start included: the ten `sram.*` cases 0.06 to 0.08 s each, about 0.7 s together (plan cap 1.0 s), plus about 0.05 s for the facade status smoke inside `create-cart-profiles`.
 Running total of attributed additions: about 2.0 s of the +6.0 s phase target (plan figure after this plan: 3.0 s, reserve about 4.0 s); the phase-close median of three idle runs (plan 12-07) is the measurement that counts; only one idle run was taken here, so no median is claimed. No ceiling, timeout or row was edited.
 Required sweep after the change: `core-mutants: 91 mutant(s) each detected by exactly its declared cases excluded=21`; `--control --exclude-prefix cart.,sram.` exits 1 with `MUTANT none survived`, `FAIL-REASON: mutants.survived` and a visible `excluded=` count.
+
+Plan 12-05 (SRAM guest and power cycle, candidate `dc9349e`, clean tree, `build/check` moved aside to `build/check.pre-12-05`, one run started at 05:21:45 UTC with load 2.83, `mode=idle`): `BUDGET plan=12-05 real=130.81 load1=2.83 ncpu=18 mode=idle
+ceiling=150 verdict=ok`, `CHECK RESULT: PASS (52/52 required, 52 controls, lane=required)`. Row seconds against the B12m medians: core-tests 25 (26), core-mutants 74 (76), s0-replay 12 (10), check-ledger 8 (7), s0-source 5 (5), consumer-ctest 7 (8);
+the real-seconds difference against B12m is -1.45 s, inside the 36 s spread of one candidate and the 1 s granularity of the row seconds, so it measures nothing. Critical path as before: core-tests (27 to 52 s) then core-mutants (52 to 126 s) then identity-validate;
+`s0-replay` (56 to 68 s) and `check-ledger` (0 to 8 s) are off it, and the sweep excludes the three new `sram.guest-*` cases with the rest (`excluded=24`, the `cart.` plus `sram.` count of `checks/core-tests.expected`), so the cases reach the critical path only
+through core-tests. Standalone attribution, each case as its own process with process start included: `sram.guest-power-cycle` 0.13 s, `sram.guest-fail` 0.10 s, `sram.guest-controls` 0.19 s (0.42 s together; the boot 1 run is 1483430 master clocks, about 4.2
+frames of the 8-frame watchdog, and boot 2 973600); the eight facade contract cases 0.08 to 0.11 s each (about 0.8 s) and the two control cases about 0.2 s in `s0-replay --control`; two more generated ledger rows, each built twice, about 0.3 s in `check-ledger`
+(a `gen-cart.c` compile of about 0.06 s per build). Sum about 1.7 s against the plan cap of 2.0 s. Running total of attributed additions: about 3.7 s of the +6.0 s phase target (plan figure after this plan: 5.0 s, reserve about 2.3 s); the phase-close median of
+three idle runs (plan 12-07) is the measurement that counts, and only one idle run was taken here, so no median is claimed. Ceilings 150 s idle and 240 s loaded unchanged; no row, timeout or run list was edited besides the two cases' lines in `s0-replay` and
+the two enumerating comment lines of `checks/inventory.tsv`. Required sweep: `core-mutants.sh --exclude-prefix cart.,sram. --preflight` reports 91 mutants and `excluded=24`.
 
 ### Phase 12 HiROM core
 
