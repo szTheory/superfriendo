@@ -39,6 +39,15 @@ cart.hirom-guest-pass
 cart.hirom-guest-fail
 cart.hirom-twin-diff
 sram.window-tracer
+sram.crc-vector
+sram.validate-pairs
+sram.window-map
+sram.no-sram-regression
+sram.zero-fill-reload
+sram.export-import-identity
+sram.import-refusals
+sram.import-gate
+sram.snapshot-predicate
 cpu.emulation-sh-forced
 cpu.hand-abs-x-bank-carry
 cpu.hand-adc-16bit-zero

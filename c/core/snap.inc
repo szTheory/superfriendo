@@ -658,11 +658,13 @@ const char *xkq_core_sys_read_state(xkq_core_sys *s, const uint8_t *src, uint32_
   return (const char *)0;
 }
 
-/* Snapshot gate (B3): a snapshot exists for the LoROM no-battery profile only. A cart profile with another mapping is refused
- * as snapshot.profile before any size query, by the facade and again by the core writer and restore. */
+/* Snapshot gate (B3, D-07): a snapshot exists for the LoROM no-battery profile only. A cart profile with another mapping is
+ * refused as snapshot.profile and the battery profile as snapshot.sram-unsupported (a snapshot would omit cartridge RAM), before
+ * any size query, by the facade and again by the core writer and restore. */
 const char *xkq_core_snes_snapshot_refusal(const xkq_core_snes *snes) {
   if (snes == (const xkq_core_snes *)0) return "snapshot.profile";
   if (snes->cart.mapping != 0u) return "snapshot.profile";
+  if (snes->cart.sram_allowed != 0u) return "snapshot.sram-unsupported";
   return (const char *)0;
 }
 
