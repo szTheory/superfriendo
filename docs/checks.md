@@ -456,7 +456,7 @@ identity-validate were blocked by it. SLOWEST: core-mutants 300 s (timeout), che
 core-tests 86 s, identity-determinism 80 s; lane step 532 s of the 1200 s cap. core-mutants is the critical path on the
 hosted runner (316 s in the first run, 300 s at its cap in the second; local about 60 to 75 s). Its row timeout was raised
 300 to 600 s (about twice the hosted time) under the G5 eighth amendment; no check or control was weakened. Timings after
-that raise: not yet measured.
+that raise: third hosted run, 47193258914 (push on c8fbce6, success, 52/52 required rows and 52 controls; `checks/ci-workflow.sh --evidence-check` on the retained artifact reports complete). SLOWEST: core-mutants 321 s, check-rights 109 s, poison-differential 101 s, core-tests 76 s, identity-determinism 63 s; the whole run took about 9.6 minutes. core-mutants took 321 s hosted, so the 600 s row timeout leaves about 1.9x margin. Hosted cost and minutes remain unverified.
 
 ## Phase 2 rows
 
