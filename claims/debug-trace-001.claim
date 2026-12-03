@@ -1,0 +1,16 @@
+id=debug-trace-001
+status=current
+profile=diagnostic-only
+rung=L0
+statement=the model trace tool reports the first divergence between two runs of an original guest and reports none for identical runs on the diagnostic-only model
+evidence=core-tests
+evidence=consumer-ctest
+evidence=trace-determinism
+evidence=trace-diff
+not_tested=a trace step is one advance call and not an instruction (DMA bytes, block moves, WAI, STP and a frame boundary each end a call); traces are text of the model machine only; a one-clock shift of an event may not diverge in any step column (it shows in the next chunk-end state hash); a resumed run is not traced (refused); and no real-hardware trace comparison exists
+not_tested=this is a model self-consistency statement (L0) about a text artifact of the model machine, not a statement about any hardware, console revision or timing of a console
+not_tested=other profiles and regions, other guests than the diagnostic guests and the hand-assembled DMA guest, cartridges with SRAM or coprocessors, commercial or third-party content
+not_tested=the cap and ovf behaviour beyond the exercised cases (default cap 100000 steps, refusal over the cap, ovf marker above 32 bus records in a step), and the explanation of a difference (the tool locates the first difference and does not explain it)
+not_tested=mutant limits: the trace writer (consumer/replay.c and consumer/trace.h) is guarded by the controls of trace-determinism, not by mutants; the diff tool has its own eight declared tool mutants inside trace-diff
+not_tested=any native-versus-WASM trace equality or WASI run (no window is approved or run)
+reviewed=2026-12-02

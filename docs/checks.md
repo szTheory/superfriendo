@@ -1430,6 +1430,26 @@ the controls of `trace-determinism`, not by mutants (the consumer files are not 
 (the buffer bound is guarded by the sanitized build and an ad hoc fuzz of 1800 runs over mutated traces, which was not committed and is not required evidence); field-level names inside a
 snapshot section are not provided. No hardware, accuracy or compatibility claim.
 
+## Phase 11 claims (plan 11-08, STA-01, DBG-01)
+
+Two claims, both rung L0 and profile `diagnostic-only`, each a statement of at most 200 bytes with no accuracy, compatibility or hardware wording; every cited id is a row of the
+required lane (`claim-check` requires a PASS record for each in the same run).
+
+| claim | statement (short) | cited rows |
+|-------|-------------------|------------|
+| `state-snapshot-001` | snapshot plus replay of the remainder produces the same progress, video and all-zero audio streams as straight-through replay for original S0 guests | `core-tests`, `core-mutants`, `consumer-ctest`, `snapshot-roundtrip` |
+| `debug-trace-001` | the trace tool reports the first divergence between two runs of an original guest and reports none for identical runs | `core-tests`, `consumer-ctest`, `trace-determinism`, `trace-diff` |
+
+Wording decisions. Every row 11-03 and 11-06 added stayed in the required lane (measured, none moved to scheduled), so no statement was weakened for that reason. The audio part of the
+snapshot statement is worded as an all-zero stream because the diagnostic guests send no APU traffic: the runner comparison proves sample counts of that stream and audible ring
+content is exercised only by core cases. The scheduled fuzz rows (`fuzz-snapshot-parser`, `fuzz-recording-parser`) and every WASI row are not cited and the claims say so.
+The long caveat is the first `not_tested` line of each claim (model-state restore of the diagnostic machine only, chunk boundaries only, CRC-32C is accidental-damage protection and
+identity rides on the sidecar SHA-256; a step is one advance call and not an instruction, text of the model machine only, a one-clock shift may not diverge, resumed runs are not
+traced, no hardware trace comparison); the remaining lines carry the D-07 and ADV-18 limits (versions, other profiles, no native-versus-WASM equality, fuzz limits, the runner and trace
+writer are guarded by controls and not by mutants). `docs/claims-report.md` was regenerated (`checks/claims-report.sh --write`, then `--check`; a second write is byte-identical).
+
+Requirement status: STA-01 and DBG-01 stay Pending in `.planning/REQUIREMENTS.md` with evidence pointers; they flip only when Phase 11 closes after the independent verifier (plan 11-09).
+
 ## Phase 11 local lane windows
 
 Run 2026-12-02 under `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md` items 2 and 3 (standing local-lane approval through Phase 12); local only, standalone rows,
