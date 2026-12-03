@@ -1212,7 +1212,7 @@ chunk here).
 |-------|------------------------------------------------------------------|-------|-------------------------------|------------|
 | `dma20` | end 120000, event at 47352 | 20 | `snes_dma_active` = 1 and the pending mask nonzero | the transcript transfer is 0x1800 = 6144 bytes at 8 clocks per byte = 49152 clocks; chunk 20 ends near 27300 to 27400, below 49152, so it is inside the window for any start that falls in the first 20 chunks (the start is observed through the payload property, not derived) |
 | `mid60` | same | 60 | frames equal to the previous row, `snes_dma_active` = 0, INIDISP = 0x0F | chunk 60 ends near 82000, after the transfer and before the first frame at 98801 = 1364*262 - 258567 (completes in chunk 73) |
-| `queued1` | end 90000, event at 1619 | 1 | `snes_input_count` >= 1 and audio samples counted >= 1 | the event is queued at the top of chunk 1 (1619 <= 1364 + 256) and applies only when the clock reaches 1619; chunk 1 ends at 1400 |
+| `queued1` | end 90000, event at 1619 | 1 | `snes_input_count` == 1 (plan 11-09; read at the offset named `SNAP_O_snes_input_count` in `c/core/snap.inc`) and audio samples counted >= 1 | the event is queued at the top of chunk 1 (1619 <= 1364 + 256) and applies only when the clock reaches 1619; chunk 1 ends at 1400 |
 | `after100` | end 470000, event at 47352 | 100 | frames >= 1 and sidecar `audio_boundary_clock` = 98801 | chunk 100 ends near 136500, after the first frame (time_consumed 98801, the `frame-red` figure of `s0-replay`); the tail completes frame 1 at 98801 + 357368 = 456169 |
 
 Comparisons (all derived from the straight-through run, never from the resumed run), per point: (a) the final snapshot file of the straight-through run equals the resumed run's; (b) the
@@ -1619,3 +1619,41 @@ ends `FAIL-REASON: fuzz.planted-oob` (exit 1, clean run line repeated), 34.3 s; 
 check-names, facade-imports and `check-rights --history` (`RIGHTS clean files=685 blobs=1694`) PASS. The fuzz rows are scheduled and no claim cites them; the numbers are the seeded
 inputs that survived, not coverage.
 
+## Phase 11 verifier response (plan 11-09)
+
+Findings of `.planning/phases/11-save-states-and-trace-tooling/11-INDEPENDENT-VERIFICATION.md` (verdict PASS WITH WARNINGS, no blocker). The full table, one row per finding with
+evidence, is `.planning/phases/11-save-states-and-trace-tooling/11-VERIFIER-RESPONSE.md`; this section records what changed in the checks and the limits that stay.
+
+Changes in the checks (all with a hand-derived expectation and a negative control; the source of each is the commit named in the response):
+
+- `snapshot-roundtrip` (W1, W6): the runner refuses a resume whose sidecar `next_event` is not `events_applied` plus the serialized queue count (new control `next-event-tampered`: the pad90
+  chunk 1 snapshot has count 1 and cursor 1, the sidecar edit 1 to 0 must be `REFUSED: resume.accumulator next_event` with exit 2 and no output directory, after the untampered resume exits 0);
+  the preflight pins the consumer constant `SNAP_FILE_INPUT_COUNT_AT` (131428) to `64 + SNAP_O_snes_input_count`; the capture properties read their offsets by name from `c/core/snap.inc`
+  and the queued property requires a count of exactly 1. A read of the neighbouring `has_last` word in place of the count passes the default run and is caught by `--control`
+  (`snapshot.control-passed capture-point-empty`, shown by planting it).
+- Core cases (W2, no new mutant, ceiling 91 unchanged): hostile rows for each magic byte and `header_len`, `advanced = 2` at clock 0, an input count of 17 over sixteen events at one time, a queue
+  `[5000, 9000, 7000]` with `last_at` 7000, and a forced `dsp_wr_flag = 1` in the identity row. The six verifier mutants were re-run against the extended cases in a scratch copy (`checks/mutants.tsv`
+  with only those rows, same script): each is detected by its own cases and none survives (sets in the response). The 91 registered mutants are each still detected by exactly their declared cases.
+- `trace-determinism` (W3): a 128-clock DMA step (exactly 32 records, `ovf=0`, not counted in the footer) and a run of exactly N steps (cap N passes, cap N - 1 is refused), N read from the footer of
+  the default trace; three more plants (`ovf-col-ge`, `ovf-count-ge`, `cap-gt`), each caught by its own boundary check only (the control runs that check alone for these three).
+- `trace-diff` (W5): 15 scenarios (lines of exactly 8192 and 8193 bytes, a footer without its LF, 33 and 32 records, `ovf=2`, an identity field without `=`, one per record sub-field) and 13 tool
+  mutants (21 in all, each failing exactly its declared set; the `rec-index-off-by-one` set grew by the scenarios that name `rec[4]`). The clean tool already refused the 8193-byte line; the
+  one-byte overflow existed only in the verifier's mutant, and the new scenarios plus the mutant `line-limit-off-by-one` now pin the boundary.
+- `checks/wasm-replay.sh --snapshot-selftest --expect-tree HASH` (W7): refuses with `wasm.source-mismatch` before any build or runtime when `scripts/tree-hash.sh` differs from HASH; the window
+  printer prints the command with the tree hash and its `--selftest` runs the refusal. The hash covers tracked and untracked-not-ignored files; git-ignored files (`build/`, `.tools`) are not bound.
+- Plain `checks/wasm-replay.sh --plan-check` is byte-stable (I2): the scratch path and the digest of the fresh synthetic archive printed by the toolchain self-test are replaced by fixed words.
+- `claim-lint` (W9): three more always-banned phrasings (`matches real console`, `faithful to the console`, `restores any game` and its variants). It stays a lexical tripwire: a reworded
+  over-claim passes, review of claim text is still required.
+
+Limits that stay:
+
+- The default run of `snapshot-roundtrip` does not exercise the three identity gates (snapshot SHA-256, recording SHA-256, content SHA-256) of the resume path; only `--control` does (W4). The lane
+  inventory row runs both; a lane that dropped the control would lose them silently.
+- The sidecar is not integrity protected beyond its three SHA-256 equalities; `chunk_index` and `audio_boundary_clock` are range checked only (W1 remainder, `docs/runner.md`).
+- The validator accepts `dsp_wr_flag` 1 (range 0..1) although a boundary never produces it; the commit is now pinned by the identity row, the range is not tightened (W2).
+- `consumer/replay.c` and `consumer/trace.h` have plants and controls, not registered mutants (DEV2-M7 covers `c/**` only), so the guard of an unplanted line there is the scenario set, not a sweep.
+- The diff tool compares text: two footer-less equal traces report SAME, and traces of different recordings that agree on every step column print a NOTE identity line and then SAME (exit 0).
+- The lane-budget result is inside the +40 s wall measure by 7.4 s at 11-08, a margin smaller than the run-to-run spread seen for one candidate (152.97 s and 132.60 s at 11-07); user CPU time of the
+  lane grew from 303.6 s (10-04) to 546.1 s (11-08), which the wall measure does not show (W8). The ruling stands, the figures are reported as they are.
+- The WASI half, the lane timings and everything under git-ignored `build/` were read, not reproduced, by the verifier (a one-commit clone); the verifier is context-fresh, not an independent
+  organisation, tool or hardware.

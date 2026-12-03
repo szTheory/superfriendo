@@ -152,12 +152,13 @@ This report lists claims and does not validate their statements: the evidence of
 - rung: L0 (diagnostic)
 - statement: the model trace tool reports the first divergence between two runs of an original guest and reports none for identical runs on the diagnostic-only model
 - evidence: core-tests (inventory rung L0), consumer-ctest (inventory rung L0), trace-determinism (inventory rung L0), trace-diff (inventory rung L0)
-- not tested (6):
+- not tested (7):
   - a trace step is one advance call and not an instruction (DMA bytes, block moves, WAI, STP and a frame boundary each end a call); traces are text of the model machine only; a one-clock shift of an event may not diverge in any step column (it shows in the next chunk-end state hash); a resumed run is not traced (refused); and no real-hardware trace comparison exists
   - this is a model self-consistency statement (L0) about a text artifact of the model machine, not a statement about any hardware, console revision or timing of a console
   - other profiles and regions, other guests than the diagnostic guests and the hand-assembled DMA guest, cartridges with SRAM or coprocessors, commercial or third-party content
   - the cap and ovf behaviour beyond the exercised cases (default cap 100000 steps, refusal over the cap, ovf marker above 32 bus records in a step), and the explanation of a difference (the tool locates the first difference and does not explain it)
-  - mutant limits: the trace writer (consumer/replay.c and consumer/trace.h) is guarded by the controls of trace-determinism, not by mutants; the diff tool has its own eight declared tool mutants inside trace-diff
+  - mutant limits: the trace writer (consumer/replay.c and consumer/trace.h) is guarded by the controls of trace-determinism, not by mutants; the diff tool has its own twenty-one declared tool mutants inside trace-diff
+  - comparison limits: two traces without a footer line that are equal report SAME (a truncated pair is not detected), and two traces of different recordings that agree on every step column print a NOTE identity line and then SAME with exit 0, so a caller must read the NOTE and not only the exit status
   - any native-versus-WASM trace equality or WASI run (no window is approved or run)
 
 ### l0-harness-001
@@ -229,13 +230,14 @@ This report lists claims and does not validate their statements: the evidence of
 - rung: L0 (diagnostic)
 - statement: snapshot plus replay of the remainder produces the same progress, video and all-zero audio streams as straight-through replay for original S0 guests on the diagnostic-only model
 - evidence: core-tests (inventory rung L0), core-mutants (inventory rung L0), consumer-ctest (inventory rung L0), snapshot-roundtrip (inventory rung L0)
-- not tested (7):
+- not tested (8):
   - model-state restore of the diagnostic S0 machine only: the snapshot is taken at runner chunk boundaries only (four captured points), audible audio ring content is exercised only at core level (the diagnostic guests send no APU traffic, so the runner comparison proves sample counts of an all-zero stream), restoring a hardware save state or a battery file is not claimed, and the CRC-32C in the file is accidental-damage protection only (identity is carried by the SHA-256 of content and recording in the runner sidecar)
   - this is a model self-consistency statement (L0) about the model machine, not a statement about any hardware, console revision or save-state behaviour of a console
   - other profiles and regions, cartridges with SRAM or coprocessors, commercial or third-party content, hardware save states or battery files
   - snapshots from other builds or versions (the format id is xkq-save-v1 and there is no cross-version promise; a mismatch is refused), taking a snapshot at a non-chunk boundary (refused by design), host input timing beyond the recording
   - any native-versus-WASM equality: the WASI half is prepared (checks/wasm-replay.sh --snapshot-selftest, rehearsed natively only) and pending the owner window; no WASM run exists
   - fuzz coverage limits: the snapshot parser fuzz row is seeded, not coverage-guided, and scheduled only, so this claim does not cite it
+  - resume sidecar and validator limits: the sidecar is not integrity protected beyond its three SHA-256 equalities (the claim is about runner-produced pairs); next_event is derived from the snapshot queue count, while chunk_index and audio_boundary_clock are only range checked; the default run of snapshot-roundtrip does not exercise the three identity gates (its --control does); the validator admits dsp_wr_flag 1, which a boundary never produces
   - mutant limits: consumer/replay.c (the runner capture and resume code) is guarded by the controls of snapshot-roundtrip, not by mutants; mutants prove single-line substitutions of c/** only
 
 ## Owner-local claims (citable only on their recorded run)
