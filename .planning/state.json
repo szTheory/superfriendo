@@ -61,13 +61,13 @@
     {
       "number": "12",
       "name": "Cartridge and Region Breadth",
-      "status": "pending"
+      "status": "in_progress"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step (plan phase 12)",
-    "reason": "Phase 12 of 12 needs a plan; Phase 11 native only, WASI half pending owner window"
+    "label": "Advance to the next step",
+    "reason": "Phase 12 of 12 · 89% · executing"
   },
-  "updated_at": "2026-12-03T02:30:00.000Z"
+  "updated_at": "2026-12-03T04:31:35.486Z"
 }
