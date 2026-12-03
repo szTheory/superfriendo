@@ -6,13 +6,13 @@
 # text derived by hand from the guest source; (4) at every chunk end the ticks, events and frames columns equal the rows of a
 # normal run of the same recording, including the chunk where a frame completes; (5) at the hashed chunk ends the state_sha256
 # equals the payload hash of a --snapshot-at taken by the normal run; (6) a step with more than 32 records is marked ovf=1 and
-# keeps exactly the last 32; (7) a run past the step cap is refused trace.cap and leaves no file; (8) a resumed trace is refused
+# keeps exactly the last 32 and a step of exactly 32 is not marked; (7) a run past the step cap (and exactly at it)  is refused trace.cap and leaves no file; (8) a resumed trace is refused
 # trace.resume. What it does not prove: anything about hardware, accuracy, cycle accuracy or another emulator (the trace is a
 # model artifact), per-instruction behaviour (a step is one advance(1) call), traces of other guests, or the WASI target.
 #
 # Usage: trace-determinism.sh [--control]. Exit 0 pass, 1 failure (last line FAIL-REASON: TOKEN), 2 environment.
-# --control: builds four planted runners (two at a time) (a trace writer that drops the ovf marker, prints the step's start clock in the ticks
-# column, hashes the wrong slice, and ignores the cap), requires the matching check to fail for each, and ends with exactly
+# --control: builds seven planted runners (two at a time) (a trace writer that drops the ovf marker, prints the step's start clock in the ticks
+# column, hashes the wrong slice, and ignores the cap, marks a 32-record step, counts it in the footer, admits cap + 1 steps), requires the matching check to fail for each, and ends with exactly
 # `FAIL-REASON: trace.determinism-differs` (exit 1) when every plant was caught by its own check.
 #
 # Hand derivation (seed 0123456789abcdef; the recording is the PASS guest, end 110000, one pad event at 47352; see
@@ -40,6 +40,10 @@
 #   73 is where the first frame completes (98801 lies in chunk 73: 72*1364 = 98208 < 98801 <= 73*1364 = 99572 for the 1364-clock
 #   grid, shifted by accumulated overshoot), so chunk 80 follows a frame-stop chunk.
 #   Overflow: with `--test-trace-step-units 200` a call spends 200 clocks, 25 DMA bytes at 8 clocks, 50 records, more than 32.
+#   Boundaries (plan 11-09, verifier W3): with `--test-trace-step-units 128` a DMA call spends 128 clocks, 16 bytes at 8 clocks, exactly
+#   32 records: the limit itself, which must print ovf=0 and must not count in the footer ovf_steps (the check is `records > 32`).
+#   The step cap is tested BEFORE each step, so a run of exactly N steps passes with cap N and is refused with cap N - 1 (at the step
+#   with index N - 1); N is read from the footer of the default trace and the two caps are derived from it, not typed.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -56,8 +60,10 @@ case "${1:-}" in
 esac
 
 # The declared checks and plants; the preflight requires a function chk_NAME for each check and plant_NAME for each plant.
-CHECKS="determinism format anchor progress state-hash kinds ovf cap resume"
-PLANTS="ovf-dropped ticks-from-start hash-slice cap-removed"
+CHECKS="determinism format anchor progress state-hash kinds ovf cap resume ovf-boundary cap-exact"
+PLANTS="ovf-dropped ticks-from-start hash-slice cap-removed ovf-col-ge ovf-count-ge cap-gt"
+# Plants added by plan 11-09 are caught by their own boundary check only, so the control runs that check alone (one or two trace runs).
+SUBSET_PLANTS="ovf-col-ge ovf-count-ge cap-gt"
 HASH_EVERY=20
 
 mkdir -p "$CHECK_OUT" || exit 2
@@ -210,6 +216,7 @@ chk_determinism() {  # chk_determinism BIN : two trace runs of one input are byt
   trace_run "$bin" "$b" "$WORK/$TAG-det-b.log" --trace-hash-every "$HASH_EVERY" || { fail_check determinism "the second run failed"; return; }
   cmp -s "$a" "$b" || { fail_check determinism "two runs of the same input differ"; return; }
   TRACE="$a"
+  CAP_N=$(tail -n 1 "$a" | awk -F'\t' '{ sub(/^steps=/, "", $2); print $2 }')
   FORMAT_MSG=""
   chk_format "$TRACE" || fail_check format "$FORMAT_MSG"
 }
@@ -288,6 +295,38 @@ chk_cap() {  # a run with more steps than the cap is refused trace.cap, exit 2, 
     fail_check cap "cap 10 gave rc $rc, $(grep -m1 -E '^(FAIL-REASON|REFUSED)' "$WORK/$TAG-cap.log"), file present: $([ -e "$out" ] && echo yes || echo no)"
 }
 
+chk_ovf_boundary() {  # a 128-clock step is 16 DMA bytes, exactly 32 records: ovf=0 and not counted; the format check enforces both
+  local bin=$1 out="$WORK/$TAG-ovf32.trace" n bad foot
+  rm -f "$out"
+  trace_run "$bin" "$out" "$WORK/$TAG-ovf32.log" --test-trace-step-units 128 --trace-hash-every 1000 || {
+    fail_check ovf-boundary "the 128-unit run failed: $(grep -m1 -E '^(FAIL-REASON|REFUSED)' "$WORK/$TAG-ovf32.log")"; return; }
+  FORMAT_MSG=""
+  chk_format "$out" || { fail_check ovf-boundary "format of the 128-unit trace: $FORMAT_MSG"; return; }
+  n=$(awk -F'\t' 'NR > 3 && $1 != "end" && $7 == 32 && $8 == 0' "$out" | wc -l | tr -d ' ')
+  bad=$(awk -F'\t' 'NR > 3 && $3 == "dma" && $9 == "-" && $7 != 32' "$out" | wc -l | tr -d ' ')
+  foot=$(tail -n 1 "$out" | awk -F'\t' '{ print $4 }')
+  [ "$n" -ge 100 ] && [ "$bad" = 0 ] && [ "$foot" = "ovf_steps=0" ] || {
+    fail_check ovf-boundary "steps with exactly 32 records and ovf=0: $n (expected at least 100), mid-chunk dma steps without 32 records $bad, footer $foot (expected ovf_steps=0)"; return; }
+}
+
+chk_cap_exact() {  # a run of exactly N steps: cap N passes with N steps, cap N - 1 is refused trace.cap and leaves no file
+  local bin=$1 pass="$WORK/$TAG-capN.trace" refuse="$WORK/$TAG-capN1.trace" rc_pass rc_refuse pid foot
+  case "$CAP_N" in ''|*[!0-9]*) fail_check cap-exact "the step count of the default trace is unknown ($CAP_N)"; return ;; esac
+  [ "$CAP_N" -gt 100 ] || { fail_check cap-exact "the default trace has only $CAP_N steps"; return; }
+  rm -f "$pass" "$refuse" "$pass.stage" "$refuse.stage"
+  trace_run "$bin" "$refuse" "$WORK/$TAG-capN1.log" --trace-cap $((CAP_N - 1)) &
+  pid=$!
+  trace_run "$bin" "$pass" "$WORK/$TAG-capN.log" --trace-cap "$CAP_N"
+  rc_pass=$?
+  wait "$pid"
+  rc_refuse=$?
+  foot=$(tail -n 1 "$pass" 2> /dev/null | awk -F'\t' '{ print $2 }')
+  [ "$rc_pass" = 0 ] && [ "$foot" = "steps=$CAP_N" ] && grep -Fqx "trace.steps=$CAP_N" "$WORK/$TAG-capN.log" || {
+    fail_check cap-exact "cap $CAP_N (exactly the run's steps) gave rc $rc_pass, footer '$foot'"; return; }
+  [ "$rc_refuse" = 2 ] && grep -Fqx 'REFUSED: trace.cap' "$WORK/$TAG-capN1.log" && [ ! -e "$refuse" ] && [ ! -e "$refuse.stage" ] ||
+    fail_check cap-exact "cap $((CAP_N - 1)) (one below the run's steps) gave rc $rc_refuse, file present: $([ -e "$refuse" ] && echo yes || echo no)"
+}
+
 chk_resume() {  # a resumed trace is refused trace.resume (exit 2) before anything is read or written
   local bin=$1 out="$WORK/$TAG-resume.trace" rc
   rm -f "$out"
@@ -315,6 +354,22 @@ all_checks() {
   chk_ovf "$bin"
   chk_cap "$bin"
   chk_resume "$bin"
+  chk_ovf_boundary "$bin"
+  chk_cap_exact "$bin"
+}
+
+# subset_checks BIN TAG CHECK... : only the named boundary checks (CAP_N comes from the baseline trace)
+subset_checks() {
+  local bin=$1 c
+  TAG=$2
+  shift 2
+  FAILS=""
+  for c in "$@"; do
+    case "$c" in
+      ovf-boundary) chk_ovf_boundary "$bin" ;;
+      cap-exact) chk_cap_exact "$bin" ;;
+    esac
+  done
 }
 
 # ---- controls: planted trace writers ----
@@ -345,6 +400,15 @@ plant_hash_slice() {  # the state hash covers the snapshot header too
 plant_cap_removed() {  # the cap is never reached
   plant "$1/consumer/trace.h" 'if (step >= opt->cap) {' 'if (step >= opt->cap + 1000000u) {'
 }
+plant_ovf_col_ge() {  # the ovf column marks a step with exactly 32 records
+  plant "$1/consumer/trace.h" 'r > (uint64_t)TRACE_RING_RECORDS ? 1u : 0u,' 'r >= (uint64_t)TRACE_RING_RECORDS ? 1u : 0u,'
+}
+plant_ovf_count_ge() {  # the footer counts a step with exactly 32 records as an overflow step
+  plant "$1/consumer/trace.h" 'if (r > (uint64_t)TRACE_RING_RECORDS) ovf_steps += 1u;' 'if (r >= (uint64_t)TRACE_RING_RECORDS) ovf_steps += 1u;'
+}
+plant_cap_gt() {  # the cap admits one step more than it names
+  plant "$1/consumer/trace.h" 'if (step >= opt->cap) {' 'if (step > opt->cap) {'
+}
 # expected failing check per plant
 plant_expect() {
   case "$1" in
@@ -352,6 +416,8 @@ plant_expect() {
     ticks-from-start) echo anchor ;;
     hash-slice) echo state-hash ;;
     cap-removed) echo cap ;;
+    ovf-col-ge|ovf-count-ge) echo ovf-boundary ;;
+    cap-gt) echo cap-exact ;;
   esac
 }
 
@@ -430,7 +496,10 @@ while [ "$#" -ge 1 ]; do
 done
 for p in $PLANTS; do
   want=$(plant_expect "$p")
-  all_checks "$PLANTROOT/$p/xkq-replay" "plant-$p" > "$WORK/plant-$p.out" 2>&1
+  case " $SUBSET_PLANTS " in
+    *" $p "*) subset_checks "$PLANTROOT/$p/xkq-replay" "plant-$p" "$want" > "$WORK/plant-$p.out" 2>&1 ;;
+    *) all_checks "$PLANTROOT/$p/xkq-replay" "plant-$p" > "$WORK/plant-$p.out" 2>&1 ;;
+  esac
   case " $FAILS " in
     *" $want "*) echo "control $p: caught by check $want (all failed:$FAILS)" ;;
     *) cat "$WORK/plant-$p.out"; control_passed "$p: expected check $want to fail, failed:${FAILS:- none}" ;;
