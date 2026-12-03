@@ -6,7 +6,7 @@
  * fixtures/prism-pad/consts.inc and fixtures/prism-pad/inputs.spec only. It never reads the game source, the
  * assembler output or an emulator run: every value is computed from the rules and the recording. A
  * disagreement between this model and a run means one side is wrong; re-derive by hand and say which.
- * Licence: pending G10 (unselected).
+ * Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any public step).
  *
  * Usage: prism-model CONSTS INPUTS ASSETS_SPEC RUN MODE
  *   RUN   name of a `run` line in INPUTS (short, wm, hd, m7); an unknown RUN exits 2

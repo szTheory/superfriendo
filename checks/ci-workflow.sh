@@ -366,6 +366,8 @@ authority_check() {
   local g5=${1:-$G5} windows=${2:-$WINDOWS} actual workflow_sha latest g5_seq win_seq
   [ -f "$g5" ] && [ ! -L "$g5" ] || { reason=authority.g5-missing; return 1; }
   workflow_sha=$(shasum -a 256 "$WORKFLOW" | awk '{ print $1 }') || { reason=authority.workflow-hash; return 1; }
+  # NOTE (G10, 2026-12-03): project_license=unselected below is the FROZEN approval-time text of the owner-approved record, not the current licence
+  # (current: Apache-2.0, asserted by checks/check-ledger.sh; docs/decisions/G10-licence.md). The record is never rewritten to match.
   for actual in \
     'decision=approved' \
     'repository=szTheory/xkq' \
@@ -913,7 +915,7 @@ selftest() {
     echo 'source_upload=approved'
     echo 'hosted_execution=window-gated'
     echo 'public_visibility=not-authorized'
-    echo 'project_license=unselected'
+    echo 'project_license=unselected'  # frozen approval-time literal, see the G10 note above
     echo 'source_commit=1111111111111111111111111111111111111111'
     echo 'source_tree_sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
     echo 'owner_reply=synthetic selftest fixture only'

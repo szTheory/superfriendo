@@ -4,7 +4,7 @@
  * Provenance: original to this repository, written for the scenario decision of docs/decisions/G-cc65-toolchain.md
  * (owner batch 2, 2026-12-02). Input is fixtures/scenario/assets.spec (authored here); no third-party art, tool
  * output, font or palette is read. It replaces pcx2snes and the python tmx module named in
- * docs/decisions/G8-castle-platformer-audit.md. Licence: pending G10 (unselected).
+ * docs/decisions/G8-castle-platformer-audit.md. Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any public step).
  *
  * Usage: gen-scenario-art SPEC OUTDIR
  * Writes, in OUTDIR: bg_pal.bin (32 B) obj_pal.bin (32 B) bg_tiles.bin (6 tiles, 192 B)

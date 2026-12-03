@@ -3,7 +3,7 @@
 ; Provenance: written for this repository from the SNES hardware register documentation and the project's own
 ; game rules (fixtures/scenario/consts.inc). It contains no third-party code, art, data or tables. It is
 ; NOT Castle Platformer, is not derived from it, and implies no compatibility with it or any other title.
-; Licence: pending G10 (unselected).
+; Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any public step).
 ;
 ; What it exercises (so a replay can assert behaviour, not only a hash): mode 1 BG1 (64x32 map, 4bpp tiles),
 ; one 16x16 OBJ, horizontal BG1 scroll, hardware multiply ($4202/$4203/$4216), hardware divide

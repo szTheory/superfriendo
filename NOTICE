@@ -1,0 +1,20 @@
+xkq (neutral project identifier)
+Copyright the xkq project owner
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+The licence choice is provisional until the owner or counsel checks it before any
+public step; nothing has been published. The project's working name is internal
+and has not been cleared as a trademark (it is kept out of root files by
+checks/check-names.sh). This project is not affiliated with or endorsed by Nintendo.
+
+This product includes third-party test material that stays under its own licence
+and is not covered by the Apache License above:
+
+  fixtures/third-party/ssts-spc700/  SingleStepTests spc700 vectors, MIT,
+                                     "Copyright (c) 2024 SingleStepTests"
+                                     (licence text: fixtures/third-party/ssts-spc700/LICENSE)
+  fixtures/third-party/ssts-65816/   SingleStepTests 65816 sample and manifest, MIT
+                                     (licence text: fixtures/licenses/MIT.txt)
+
+No commercial ROMs, BIOS or firmware are included. See fixtures/LEDGER.tsv for the
+per-file origin and licence of every fixture.

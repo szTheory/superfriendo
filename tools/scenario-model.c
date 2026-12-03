@@ -7,7 +7,7 @@
  * expected semantic values. It never runs, reads or links the emulator: every expected value is computed
  * from the game rules and the recording only, never from emulator output. A disagreement between this
  * model and a run means one of the two is wrong; re-derive by hand and say which side was wrong.
- * Licence: pending G10 (unselected).
+ * Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any public step).
  *
  * Usage: scenario-model CONSTS INPUTS ASSETS_SPEC RUN MODE
  *   RUN   name of a `run` line in INPUTS (short, full)
