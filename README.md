@@ -16,8 +16,9 @@ compatibility is claimed, and no hardware revision is qualified. Planning milest
 [.planning/m3-MILESTONE-AUDIT.md](.planning/m3-MILESTONE-AUDIT.md) and the future-milestone
 section of [.planning/ROADMAP.md](.planning/ROADMAP.md). The license is Apache-2.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE); an owner decision of 2026-12-03, local files only,
 provisional until the owner or counsel checks it before any public step). The repository stays private, the name
-"Superfriendo" is internal-only and not trademark-cleared, and no public release is authorised (see
-[docs/decisions/owner-packet-batch-2026-12-03.md](docs/decisions/owner-packet-batch-2026-12-03.md)). This project is not affiliated with or endorsed by Nintendo. Every current claim is diagnostic-only: it names
+"Superfriendo" is not trademark-cleared (the owner chose it as the GitHub repository name on 2026-12-03; clearance is still open), and no public release is authorised (see
+[docs/decisions/owner-packet-batch-2026-12-03.md](docs/decisions/owner-packet-batch-2026-12-03.md) and
+[docs/decisions/public-readiness-batch-2026-12-03.md](docs/decisions/public-readiness-batch-2026-12-03.md)). This project is not affiliated with or endorsed by Nintendo. Every current claim is diagnostic-only: it names
 its profile, its evidence rung and a list of what was not tested, and it cites checks
 that passed in the same run. The rungs and the citation rule are in
 [claims/RUNGS.md](claims/RUNGS.md); the claims are in `claims/`.
