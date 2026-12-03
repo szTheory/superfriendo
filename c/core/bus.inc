@@ -94,6 +94,11 @@ static const xkq_core_rom_view *bus_snes_rom_view(const xkq_core_sys *s) {
   return (const xkq_core_rom_view *)((const uint8_t *)s + sizeof(xkq_core_sys));
 }
 
+/* The cartridge block is a tail resource of xkq_core_snes after the ROM view, never part of xkq_core_sys. */
+static const xkq_core_cart *bus_snes_cart(const xkq_core_sys *s) {
+  return (const xkq_core_cart *)((const uint8_t *)s + sizeof(xkq_core_sys) + sizeof(xkq_core_rom_view));
+}
+
 /* LoROM maps 32 KiB at $8000-$FFFF in each non-WRAM bank; power-of-two sizes mirror by mask. */
 static uint32_t bus_snes_rom_offset(const xkq_core_sys *s, uint32_t addr24) {
   const xkq_core_rom_view *view;
@@ -106,7 +111,10 @@ static uint32_t bus_snes_rom_offset(const xkq_core_sys *s, uint32_t addr24) {
   if (view->bytes == (const uint8_t *)0 || view->byte_count < XKQ_SNES_ROM_MIN_BYTES ||
       view->byte_count > XKQ_SNES_ROM_MAX_BYTES || (view->byte_count & (view->byte_count - 1u)) != 0u)
     return 0xFFFFFFFFu;
-  index = ((bank & 0x7Fu) << 15) | (off & 0x7FFFu);
+  if (bus_snes_cart(s)->mapping == 1u) /* HiROM selector */
+    index = ((bank & 0x3Fu) << 16) | off; /* HiROM: 64 KiB banks, one expression */
+  else
+    index = ((bank & 0x7Fu) << 15) | (off & 0x7FFFu);
   return index & (view->byte_count - 1u);
 }
 

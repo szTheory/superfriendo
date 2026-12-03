@@ -5216,6 +5216,7 @@ static const case_entry g_cases[] = {
     {"ppu.hdma-linecount", case_ppu_hdma_linecount},
     {"ppu.hdma-guest", case_ppu_hdma_guest},
     {"cart.lorom-validate-pin", case_cart_lorom_validate_pin},
+    {"cart.hirom-tracer", case_cart_hirom_tracer},
     {"snap.crc32c-vector", case_snap_crc32c_vector},
     {"snap.roundtrip-tracer", case_snap_roundtrip_tracer},
     {"snap.write-read-write", case_snap_write_read_write},

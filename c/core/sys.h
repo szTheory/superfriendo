@@ -398,14 +398,37 @@ typedef struct xkq_core_rom_view {
   uint32_t byte_count;
 } xkq_core_rom_view;
 
+/* Cartridge block (Phase 12): the mapping tag selects the cartridge address translation (0 LoROM, 1 HiROM). The sram array is
+ * envelope storage that the machine state never serializes and no snapshot carries; power-on zero-fills all of it. */
+#define XKQ_SNES_SRAM_MAX_BYTES 32768u
+#define XKQ_CART_MAPPING_LOROM 0u
+#define XKQ_CART_MAPPING_HIROM 1u
+
+typedef struct xkq_core_cart {
+  uint32_t mapping;      /* 0 LoROM, 1 HiROM */
+  uint32_t sram_size;    /* 0 in this plan */
+  uint32_t sram_allowed; /* 0 or 1 */
+  uint32_t reserved;     /* zero */
+  uint8_t sram[XKQ_SNES_SRAM_MAX_BYTES];
+} xkq_core_cart;
+
 typedef struct xkq_core_snes {
   xkq_core_sys state;
   xkq_core_rom_view rom;
+  xkq_core_cart cart;
 } xkq_core_snes;
 
 _Static_assert(offsetof(xkq_core_snes, state) == 0u, "SNES envelope state must be first");
 _Static_assert(offsetof(xkq_core_snes, rom) == sizeof(xkq_core_sys), "SNES ROM view must start at the state tail");
 _Static_assert(_Alignof(xkq_core_snes) == _Alignof(xkq_core_sys), "SNES envelope alignment must match the state");
+_Static_assert(offsetof(xkq_core_snes, cart) == sizeof(xkq_core_sys) + sizeof(xkq_core_rom_view), "cartridge block follows the ROM view");
+_Static_assert(offsetof(xkq_core_cart, mapping) == 0u && offsetof(xkq_core_cart, sram_size) == 4u &&
+                   offsetof(xkq_core_cart, sram_allowed) == 8u && offsetof(xkq_core_cart, reserved) == 12u &&
+                   offsetof(xkq_core_cart, sram) == 16u, "cartridge block field offsets");
+/* The cart block is 16 + 32768 = 32784 bytes on every target; the envelope is 529744 (state) + the ROM view (16 with 8-byte
+ * pointers, 8 on wasm32) + 32784 = 562544 native (562536 wasm32). The SRAM array is state-free envelope storage, never serialized. */
+_Static_assert(sizeof(xkq_core_cart) == 32784u, "cartridge block size");
+_Static_assert(sizeof(xkq_core_snes) == (sizeof(void *) == 8u ? 562544u : 562536u), "SNES envelope size");
 
 /* Write every field of the state (a powered-down machine, flat mode off, no hold, empty trace). */
 void xkq_core_sys_init(xkq_core_sys *s);
@@ -420,6 +443,13 @@ void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed);
 const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count);
 /* Initialize the full caller-owned envelope from a valid immutable LoROM view; refusal leaves it unchanged. */
 const char *xkq_core_snes_power_on(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count);
+/* Cartridge-profile entries (mapping 0 LoROM or 1 HiROM, sram_allowed 0 or 1). The two entries above are the (0, 0) wrappers.
+ * Mapping 0 with sram_allowed 0 is the unchanged LoROM acceptance set; sram_allowed 1 is refused as snes.sram-unsupported for
+ * both mappings in this plan (HiROM never gets cartridge RAM in Phase 12). HiROM validation is profile-bound (header read at
+ * 0xFFC0 only, no scoring). Refusal leaves the envelope unchanged. */
+const char *xkq_core_snes_validate_cart(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed);
+const char *xkq_core_snes_power_on_cart(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count,
+                                        uint32_t mapping, uint32_t sram_allowed);
 /* Copies `count` stereo S16LE pairs of the produced stream, starting at absolute sample index `first`, into dst (4*count
  * bytes). Returns 1 on success; returns 0 and writes nothing when the range is not inside the retained window (the most recent
  * 8192 samples) or has not been produced. Raw native-rate samples only; the core never converts the rate (APU-04). */

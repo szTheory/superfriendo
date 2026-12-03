@@ -28,6 +28,7 @@ bus.trace-record
 bus.unmapped-read
 bus.unmapped-table
 cart.lorom-validate-pin
+cart.hirom-tracer
 cpu.emulation-sh-forced
 cpu.hand-abs-x-bank-carry
 cpu.hand-adc-16bit-zero
