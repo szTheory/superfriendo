@@ -29,6 +29,12 @@ bus.unmapped-read
 bus.unmapped-table
 cart.lorom-validate-pin
 cart.hirom-tracer
+cart.hirom-peek-table
+cart.hirom-peek-128k
+cart.lorom-map-unchanged
+cart.hirom-validate-accept
+cart.power-on-cart-fields
+cart.snapshot-gate
 cpu.emulation-sh-forced
 cpu.hand-abs-x-bank-carry
 cpu.hand-adc-16bit-zero

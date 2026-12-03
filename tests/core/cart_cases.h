@@ -218,3 +218,301 @@ static void case_cart_hirom_tracer(void) {
   free(snes);
   free(img);
 }
+
+/* ---- Task 2: peek tables, map twins, validate twins, power-on fields, snapshot gate ---- */
+
+static void cart_stamp(uint8_t *img, uint32_t file_off, const uint8_t *tag, uint32_t n) {
+  uint32_t i;
+  for (i = 0u; i < n; i++) img[file_off + i] = tag[i];
+}
+
+/* Reads n bytes at bank:off through the checked peek and compares them with the literal tag. */
+static void cart_expect_peek(xkq_core_snes *snes, uint32_t bank, uint32_t off, const uint8_t *tag, uint32_t n, uint32_t row) {
+  uint32_t i;
+  for (i = 0u; i < n; i++) {
+    uint32_t got = cart_peek_byte(snes, (bank << 16) | (off + i));
+    if (got != tag[i])
+      case_failf("row %u $%02X:%04X+%u expected %02X got %02X", (unsigned)row, (unsigned)bank, (unsigned)off, (unsigned)i,
+                 (unsigned)tag[i], (unsigned)got);
+  }
+}
+
+/* Alias audit (R2): the expected byte differs from the byte that a << 15 bank shift, a 0x1F bank mask or the LoROM formula
+ * would read at the same address, unless that alternative lands on the true file offset (then it cannot tell). */
+static void cart_alias_audit(const uint8_t *img, uint32_t count, uint32_t bank, uint32_t off, uint32_t file_off,
+                             const uint8_t *tag, uint32_t n, uint32_t row) {
+  uint32_t i;
+  for (i = 0u; i < n; i++) {
+    uint32_t o = off + i;
+    uint32_t alt[3];
+    uint32_t k;
+    alt[0] = (((bank & 0x3Fu) << 15) | o) & (count - 1u);
+    alt[1] = (((bank & 0x1Fu) << 16) | o) & (count - 1u);
+    alt[2] = (((bank & 0x7Fu) << 15) | (o & 0x7FFFu)) & (count - 1u);
+    for (k = 0u; k < 3u; k++) {
+      if (alt[k] == file_off + i) continue;
+      if (img[alt[k]] == tag[i]) case_failf("row %u alias alternative %u reads the expected byte at +%u", (unsigned)row, (unsigned)k, (unsigned)i);
+    }
+  }
+}
+
+static void case_cart_hirom_peek_table(void) {
+  static const uint8_t t_c0[4] = {0x11u, 0x12u, 0x13u, 0x14u};
+  static const uint8_t t_c1[4] = {0x21u, 0x22u, 0x23u, 0x24u};
+  static const uint8_t t_ff[1] = {0x31u};
+  static const uint8_t t_40[4] = {0x41u, 0x42u, 0x43u, 0x44u};
+  static const uint8_t t_7d[1] = {0x51u};
+  static const uint8_t t_bf[4] = {0x61u, 0x62u, 0x63u, 0x64u};
+  static const uint8_t t_vec[2] = {0x00u, 0x80u}; /* the reset vector bytes the header writer put at file 0xFFFC */
+  static const struct {
+    uint32_t bank, off, n, file;
+    const uint8_t *tag;
+  } rows[] = {
+      {0xC0u, 0x8100u, 4u, 0x008100u, t_c0}, {0xC1u, 0x0100u, 4u, 0x010100u, t_c1}, {0xFFu, 0xFFFFu, 1u, 0x3FFFFFu, t_ff},
+      {0x40u, 0x0100u, 4u, 0x000100u, t_40}, {0x7Du, 0xFFFFu, 1u, 0x3DFFFFu, t_7d}, {0x00u, 0x8100u, 4u, 0x008100u, t_c0},
+      {0x3Fu, 0xFFFFu, 1u, 0x3FFFFFu, t_ff}, {0x80u, 0x8100u, 4u, 0x008100u, t_c0}, {0xBFu, 0x8000u, 4u, 0x3F8000u, t_bf},
+      {0x00u, 0xFFFCu, 2u, 0x00FFFCu, t_vec},
+  };
+  const uint32_t count = 4194304u;
+  uint8_t *img = (uint8_t *)malloc(count);
+  xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  uint32_t r;
+  CHECK(img != NULL && snes != NULL);
+  cart_build(img, count, 0xFFC0u, 0x21u, 12u);
+  for (r = 0u; r < 10u; r++)
+    if (rows[r].tag != t_vec) cart_stamp(img, rows[r].file, rows[r].tag, rows[r].n);
+  for (r = 0u; r < 10u; r++) cart_alias_audit(img, count, rows[r].bank, rows[r].off, rows[r].file, rows[r].tag, rows[r].n, r);
+  CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, count, 1u, 0u) == (const char *)0);
+  for (r = 0u; r < 10u; r++) cart_expect_peek(snes, rows[r].bank, rows[r].off, rows[r].tag, rows[r].n, r);
+  /* $01:0100 is the WRAM mirror of $00:0100 (the ROM tag at file 0x010100 is not visible there); $7E:8100 is WRAM 0x8100 */
+  snes->state.wram[0x0100] = 0x9Cu;
+  snes->state.wram[0x8100] = 0x9Du;
+  CHECK(cart_peek_byte(snes, 0x010100u) == 0x9Cu);
+  CHECK(cart_peek_byte(snes, 0x7E8100u) == 0x9Du);
+  CHECK(cart_peek_byte(snes, 0x000100u) == 0x9Cu);
+  free(snes);
+  free(img);
+}
+
+static void case_cart_hirom_peek_128k(void) {
+  static const uint8_t t_a[4] = {0x71u, 0x72u, 0x73u, 0x74u}; /* file 0x000100 */
+  static const uint8_t t_b[4] = {0x81u, 0x82u, 0x83u, 0x84u}; /* file 0x018100 */
+  static const uint8_t t_c[4] = {0x91u, 0x92u, 0x93u, 0x94u}; /* file 0x008100 */
+  const uint32_t count = 131072u;
+  uint8_t *img = (uint8_t *)malloc(count);
+  xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  CHECK(img != NULL && snes != NULL);
+  cart_build(img, count, 0xFFC0u, 0x21u, 7u);
+  cart_stamp(img, 0x000100u, t_a, 4u);
+  cart_stamp(img, 0x018100u, t_b, 4u);
+  cart_stamp(img, 0x008100u, t_c, 4u);
+  /* mask 0x1FFFF: $C2:0100 = (2<<16)|0x0100 = 0x20100 -> 0x00100; $C3:8100 = 0x38100 -> 0x18100; $42:8100 = 0x28100 -> 0x08100 */
+  cart_alias_audit(img, count, 0xC2u, 0x0100u, 0x000100u, t_a, 4u, 0u);
+  cart_alias_audit(img, count, 0xC3u, 0x8100u, 0x018100u, t_b, 4u, 1u);
+  cart_alias_audit(img, count, 0x42u, 0x8100u, 0x008100u, t_c, 4u, 2u);
+  CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, count, 1u, 0u) == (const char *)0);
+  cart_expect_peek(snes, 0xC2u, 0x0100u, t_a, 4u, 0u);
+  cart_expect_peek(snes, 0xC3u, 0x8100u, t_b, 4u, 1u);
+  cart_expect_peek(snes, 0x42u, 0x8100u, t_c, 4u, 2u);
+  free(snes);
+  free(img);
+}
+
+/* A 64 KiB image with a valid LoROM header at 0x7FC0 (size code 6). Tag L at file 0x8100, tag H at file 0x0100. */
+static void cart_build_lorom64(uint8_t *img, const uint8_t *l, const uint8_t *h) {
+  cart_build(img, 0x10000u, 0x7FC0u, 0x20u, 6u);
+  cart_stamp(img, 0x8100u, l, 4u);
+  cart_stamp(img, 0x0100u, h, 4u);
+}
+
+static void case_cart_lorom_map_unchanged(void) {
+  static const uint8_t t_a[4] = {0xA1u, 0xA2u, 0xA3u, 0xA4u};
+  static const uint8_t t_b[4] = {0xB1u, 0xB2u, 0xB3u, 0xB4u};
+  static const uint8_t t_l[4] = {0xC1u, 0xC2u, 0xC3u, 0xC4u};
+  static const uint8_t t_h[4] = {0xD1u, 0xD2u, 0xD3u, 0xD4u};
+  uint8_t *img = (uint8_t *)malloc(0x10000u);
+  xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  CHECK(img != NULL && snes != NULL);
+  /* 32 KiB LoROM: $C0:8000 -> ((0xC0 & 0x7F) << 15 | 0) & 0x7FFF = file 0x0000; $C0:FFC0 and $00:FFC0 -> file 0x7FC0 */
+  cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
+  cart_stamp(img, 0x0000u, t_a, 4u);
+  cart_stamp(img, 0x7FC0u, t_b, 4u);
+  CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, 0x8000u, 0u, 0u) == (const char *)0);
+  cart_expect_peek(snes, 0xC0u, 0x8000u, t_a, 4u, 0u);
+  cart_expect_peek(snes, 0xC0u, 0xFFC0u, t_b, 4u, 1u);
+  cart_expect_peek(snes, 0x00u, 0xFFC0u, t_b, 4u, 2u);
+  CHECK(cart_peek_byte(snes, 0xC0FFD5u) == 0x20u); /* the map byte at file 0x7FD5 */
+  /* the wrapper path (LoROM, no battery) lands in the same place */
+  memset(snes, 0xA5, sizeof(*snes));
+  CHECK(xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, img, 0x8000u) == (const char *)0);
+  cart_expect_peek(snes, 0xC0u, 0x8000u, t_a, 4u, 3u);
+  CHECK(snes->cart.mapping == 0u && snes->cart.sram_allowed == 0u && snes->cart.sram_size == 0u);
+  /* 64 KiB LoROM-valid image: $C1:0100 is ((0x41 << 15) | 0x100) & 0xFFFF = file 0x8100 (tag L) under the LoROM formula;
+   * the HiROM formula would read file 0x0100 (tag H). Same bytes, only the mapping tag changes. */
+  cart_build_lorom64(img, t_l, t_h);
+  CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, 0x10000u, 0u, 0u) == (const char *)0);
+  cart_expect_peek(snes, 0xC1u, 0x0100u, t_l, 4u, 4u);
+  snes->cart.mapping = 1u; /* test-side poke: the tag selects the formula, the bytes stay the same */
+  cart_expect_peek(snes, 0xC1u, 0x0100u, t_h, 4u, 5u);
+  snes->cart.mapping = 0u;
+  cart_expect_peek(snes, 0xC1u, 0x0100u, t_l, 4u, 6u);
+  free(snes);
+  free(img);
+}
+
+static void case_cart_hirom_validate_accept(void) {
+  static const struct {
+    uint32_t off;
+    uint32_t val;
+    const char *expected;
+  } one[] = {
+      /* each row is the accepted 64 KiB HiROM base (map 0x21, size code 6, header at 0xFFC0) with exactly one byte changed */
+      {0xFFD5u, 0x31u, (const char *)0},
+      {0xFFD5u, 0x25u, "snes.mapping-unsupported"},
+      {0xFFD5u, 0x35u, "snes.mapping-unsupported"},
+      {0xFFD5u, 0x20u, "snes.mapping-profile-mismatch"},
+      {0xFFD5u, 0x30u, "snes.mapping-profile-mismatch"},
+      {0xFFD5u, 0x00u, "snes.header-missing"},
+      {0xFFD6u, 0x01u, "snes.cartridge-unsupported"},
+      {0xFFD8u, 0x01u, "snes.sram-unsupported"},
+      {0xFFD7u, 0x05u, "snes.declared-size-mismatch"},
+      {0xFFD7u, 0x0Du, "snes.declared-size-invalid"},
+      {0xFFDCu, 0xCCu, "snes.checksum-invalid"}, /* complement 0xEDCC against checksum 0x1234 */
+      {0xFFFDu, 0x7Fu, "snes.reset-vector-invalid"}, /* reset 0x7F00 */
+      {0xFFD9u, 0x02u, "snes.region-not-ntsc"},
+      {0xFFD9u, 0xFFu, "snes.region-ambiguous"},
+  };
+  static const uint32_t sizes[3] = {0x10000u, 0x20000u, 0x400000u};
+  static const uint32_t codes[3] = {6u, 7u, 12u};
+  static const uint32_t modes[2] = {0x21u, 0x31u};
+  uint8_t *img = (uint8_t *)malloc(XKQ_SNES_ROM_MAX_BYTES);
+  uint32_t i;
+  uint32_t m;
+  uint32_t z;
+  uint32_t n = 0u;
+  CHECK(img != NULL);
+  /* accepted: both modes at every size; the (1, 1) combination is refused on the otherwise accepted image (D-05) */
+  for (z = 0u; z < 3u; z++) {
+    for (m = 0u; m < 2u; m++) {
+      cart_build(img, sizes[z], 0xFFC0u, modes[m], codes[z]);
+      CHECK(xkq_core_snes_validate_cart(img, sizes[z], 1u, 0u) == (const char *)0);
+      CHECK(strcmp(xkq_core_snes_validate_cart(img, sizes[z], 1u, 1u), "snes.sram-unsupported") == 0);
+      n++;
+    }
+  }
+  CHECK(n == 6u);
+  /* one-field twins of the 64 KiB base */
+  for (i = 0u; i < (uint32_t)(sizeof(one) / sizeof(one[0])); i++) {
+    const char *got;
+    cart_build(img, 0x10000u, 0xFFC0u, 0x21u, 6u);
+    img[one[i].off] = (uint8_t)one[i].val;
+    got = xkq_core_snes_validate_cart(img, 0x10000u, 1u, 0u);
+    if ((got == (const char *)0) != (one[i].expected == (const char *)0) ||
+        (got != (const char *)0 && strcmp(got, one[i].expected) != 0))
+      case_failf("twin %u expected %s got %s", (unsigned)i, one[i].expected == (const char *)0 ? "accepted" : one[i].expected,
+                 got == (const char *)0 ? "accepted" : got);
+  }
+  /* decoy: a valid LoROM-looking header at 0x7FC0 next to the valid HiROM header; the twin without it is accepted */
+  cart_build(img, 0x10000u, 0xFFC0u, 0x21u, 6u);
+  CHECK(xkq_core_snes_validate_cart(img, 0x10000u, 1u, 0u) == (const char *)0);
+  for (i = 0u; i < 0x40u; i++) img[0x7FC0u + i] = img[0xFFC0u + i];
+  img[0x7FD5u] = 0x20u;
+  CHECK(strcmp(xkq_core_snes_validate_cart(img, 0x10000u, 1u, 0u), "snes.header-ambiguous") == 0);
+  /* a LoROM image (64 KiB, valid header at 0x7FC0) under the HiROM profile is a profile mismatch; the same image is accepted
+   * under the LoROM profile (the id exists only in this direction) */
+  cart_build(img, 0x10000u, 0x7FC0u, 0x20u, 6u);
+  CHECK(strcmp(xkq_core_snes_validate_cart(img, 0x10000u, 1u, 0u), "snes.mapping-profile-mismatch") == 0);
+  CHECK(xkq_core_snes_validate_cart(img, 0x10000u, 0u, 0u) == (const char *)0);
+  /* 32 KiB: no room for a header at 0xFFC0 */
+  cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
+  CHECK(strcmp(xkq_core_snes_validate_cart(img, 0x8000u, 1u, 0u), "snes.header-truncated") == 0);
+  /* the existing generated 32 KiB diagnostic image is pinned too */
+  {
+    uint32_t diag_bytes = 0u;
+    uint8_t *diag = load_s0_image("diag-s0-pass.sfc", &diag_bytes);
+    CHECK(diag != NULL && diag_bytes == 0x8000u);
+    CHECK(strcmp(xkq_core_snes_validate_cart(diag, diag_bytes, 1u, 0u), "snes.header-truncated") == 0);
+    CHECK(xkq_core_snes_validate_cart(diag, diag_bytes, 0u, 0u) == (const char *)0);
+    free(diag);
+  }
+  /* size rules and the null buffer come first under the HiROM profile too */
+  CHECK(strcmp(xkq_core_snes_validate_cart((const uint8_t *)0, 0x10000u, 1u, 0u), "snes.null-content") == 0);
+  CHECK(strcmp(xkq_core_snes_validate_cart(img, 40000u, 1u, 0u), "snes.size-not-power-of-two") == 0);
+  CHECK(strcmp(xkq_core_snes_validate_cart(img, 66048u, 1u, 0u), "snes.copier-prefix") == 0);
+  /* the unreachable-by-facade combinations */
+  cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
+  CHECK(strcmp(xkq_core_snes_validate_cart(img, 0x8000u, 0u, 1u), "snes.sram-unsupported") == 0);
+  CHECK(strcmp(xkq_core_snes_validate_cart(img, 0x8000u, 2u, 0u), "snes.mapping-unsupported") == 0);
+  free(img);
+}
+
+static void case_cart_power_on_cart_fields(void) {
+  static const uint8_t t_l[4] = {0xC1u, 0xC2u, 0xC3u, 0xC4u};
+  static const uint8_t t_h[4] = {0xD1u, 0xD2u, 0xD3u, 0xD4u};
+  uint8_t *himg = (uint8_t *)malloc(0x10000u);
+  uint8_t *limg = (uint8_t *)malloc(0x10000u);
+  xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  uint32_t i;
+  CHECK(himg != NULL && limg != NULL && snes != NULL);
+  cart_build(himg, 0x10000u, 0xFFC0u, 0x21u, 6u);
+  cart_stamp(himg, 0x0100u, t_h, 4u);
+  cart_build_lorom64(limg, t_l, t_h);
+  memset(snes, 0xA5, sizeof(*snes));
+  CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, himg, 0x10000u, 1u, 0u) == (const char *)0);
+  CHECK(snes->cart.mapping == 1u && snes->cart.sram_allowed == 0u && snes->cart.sram_size == 0u && snes->cart.reserved == 0u);
+  for (i = 0u; i < XKQ_SNES_SRAM_MAX_BYTES; i++) CHECK(snes->cart.sram[i] == 0u); /* the whole array, from 0xA5 garbage */
+  cart_expect_peek(snes, 0xC1u, 0x0100u, t_h, 4u, 0u);
+  /* dirty every byte, then reload with the LoROM profile: all zero again, mapping back to LoROM, LoROM formula in effect */
+  for (i = 0u; i < XKQ_SNES_SRAM_MAX_BYTES; i++) snes->cart.sram[i] = 0xFFu;
+  CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, limg, 0x10000u, 0u, 0u) == (const char *)0);
+  CHECK(snes->cart.mapping == 0u && snes->cart.sram_allowed == 0u && snes->cart.sram_size == 0u);
+  for (i = 0u; i < XKQ_SNES_SRAM_MAX_BYTES; i++) CHECK(snes->cart.sram[i] == 0u);
+  cart_expect_peek(snes, 0xC1u, 0x0100u, t_l, 4u, 1u);
+  /* a refusal under the other profile leaves the whole envelope unchanged, cart block included */
+  memset(snes, 0xA5, sizeof(*snes));
+  CHECK(strcmp(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, limg, 0x10000u, 1u, 0u), "snes.mapping-profile-mismatch") == 0);
+  for (i = 0u; i < (uint32_t)sizeof(*snes); i++) CHECK(((const uint8_t *)snes)[i] == 0xA5u);
+  CHECK(strcmp(xkq_core_snes_power_on_cart((xkq_core_snes *)0, 1u, himg, 0x10000u, 1u, 0u), "snes.null-envelope") == 0);
+  free(snes);
+  free(limg);
+  free(himg);
+}
+
+static void case_cart_snapshot_gate(void) {
+  uint8_t *limg = (uint8_t *)malloc(0x8000u);
+  uint8_t *himg = (uint8_t *)malloc(0x10000u);
+  uint8_t *dst = (uint8_t *)malloc(XKQ_SNAPSHOT_BYTES);
+  xkq_core_snes *ls = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  xkq_core_snes *hs = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  const char *why = (const char *)0;
+  uint32_t advanced = 7u;
+  uint32_t audio = 7u;
+  uint64_t delta = 7u;
+  uint32_t i;
+  CHECK(limg != NULL && himg != NULL && dst != NULL && ls != NULL && hs != NULL);
+  cart_build(limg, 0x8000u, 0x7FC0u, 0x20u, 5u);
+  cart_build(himg, 0x10000u, 0xFFC0u, 0x21u, 6u);
+  CHECK(xkq_core_snes_power_on(ls, 0x0123456789ABCDEFULL, limg, 0x8000u) == (const char *)0);
+  CHECK(xkq_core_snes_power_on_cart(hs, 0x0123456789ABCDEFULL, himg, 0x10000u, 1u, 0u) == (const char *)0);
+  CHECK(xkq_core_snes_snapshot_refusal(ls) == (const char *)0);
+  CHECK(strcmp(xkq_core_snes_snapshot_refusal(hs), "snapshot.profile") == 0);
+  CHECK(strcmp(xkq_core_snes_snapshot_refusal((const xkq_core_snes *)0), "snapshot.profile") == 0);
+  CHECK(xkq_core_snes_snapshot_write(ls, 0u, 0u, 0u, dst, XKQ_SNAPSHOT_BYTES, &why) == XKQ_SNAPSHOT_BYTES);
+  why = (const char *)0;
+  CHECK(xkq_core_snes_snapshot_write(hs, 0u, 0u, 0u, dst, XKQ_SNAPSHOT_BYTES, &why) == 0u);
+  CHECK(why != (const char *)0 && strcmp(why, "snapshot.profile") == 0);
+  /* a LoROM snapshot (dst still holds it) restores into the LoROM machine but is refused by the HiROM machine, untouched */
+  CHECK(xkq_core_snes_snapshot_restore(ls, dst, XKQ_SNAPSHOT_BYTES, &advanced, &audio, &delta) == (const char *)0);
+  memset(hs, 0xA5, sizeof(*hs));
+  advanced = 7u;
+  why = xkq_core_snes_snapshot_restore(hs, dst, XKQ_SNAPSHOT_BYTES, &advanced, &audio, &delta);
+  CHECK(why != (const char *)0 && strcmp(why, "snapshot.profile") == 0);
+  CHECK(advanced == 7u);
+  CHECK(hs->cart.mapping == 0xA5A5A5A5u);
+  for (i = 0u; i < (uint32_t)sizeof(*hs); i++) CHECK(((const uint8_t *)hs)[i] == 0xA5u);
+  free(hs);
+  free(ls);
+  free(dst);
+  free(himg);
+  free(limg);
+}
