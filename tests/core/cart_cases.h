@@ -264,6 +264,8 @@ static void case_cart_hirom_peek_table(void) {
   static const uint8_t t_7d[1] = {0x51u};
   static const uint8_t t_bf[4] = {0x61u, 0x62u, 0x63u, 0x64u};
   static const uint8_t t_vec[2] = {0x00u, 0x80u}; /* the reset vector bytes the header writer put at file 0xFFFC */
+  static const uint8_t t_7dl[1] = {0xD1u}; /* $7D:0100, file 0x3D0100 (low half of the last ROM bank before WRAM, F-A2) */
+  static const uint8_t t_fel[1] = {0xE2u}; /* $FE:0100, file 0x3E0100 (F-A2) */
   static const struct {
     uint32_t bank, off, n, file;
     const uint8_t *tag;
@@ -271,7 +273,7 @@ static void case_cart_hirom_peek_table(void) {
       {0xC0u, 0x8100u, 4u, 0x008100u, t_c0}, {0xC1u, 0x0100u, 4u, 0x010100u, t_c1}, {0xFFu, 0xFFFFu, 1u, 0x3FFFFFu, t_ff},
       {0x40u, 0x0100u, 4u, 0x000100u, t_40}, {0x7Du, 0xFFFFu, 1u, 0x3DFFFFu, t_7d}, {0x00u, 0x8100u, 4u, 0x008100u, t_c0},
       {0x3Fu, 0xFFFFu, 1u, 0x3FFFFFu, t_ff}, {0x80u, 0x8100u, 4u, 0x008100u, t_c0}, {0xBFu, 0x8000u, 4u, 0x3F8000u, t_bf},
-      {0x00u, 0xFFFCu, 2u, 0x00FFFCu, t_vec},
+      {0x00u, 0xFFFCu, 2u, 0x00FFFCu, t_vec}, {0x7Du, 0x0100u, 1u, 0x3D0100u, t_7dl}, {0xFEu, 0x0100u, 1u, 0x3E0100u, t_fel},
   };
   const uint32_t count = 4194304u;
   uint8_t *img = (uint8_t *)malloc(count);
@@ -279,17 +281,26 @@ static void case_cart_hirom_peek_table(void) {
   uint32_t r;
   CHECK(img != NULL && snes != NULL);
   cart_build(img, count, 0xFFC0u, 0x21u, 12u);
-  for (r = 0u; r < 10u; r++)
+  for (r = 0u; r < 12u; r++)
     if (rows[r].tag != t_vec) cart_stamp(img, rows[r].file, rows[r].tag, rows[r].n);
-  for (r = 0u; r < 10u; r++) cart_alias_audit(img, count, rows[r].bank, rows[r].off, rows[r].file, rows[r].tag, rows[r].n, r);
+  for (r = 0u; r < 12u; r++) cart_alias_audit(img, count, rows[r].bank, rows[r].off, rows[r].file, rows[r].tag, rows[r].n, r);
   CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, count, 1u, 0u) == (const char *)0);
-  for (r = 0u; r < 10u; r++) cart_expect_peek(snes, rows[r].bank, rows[r].off, rows[r].tag, rows[r].n, r);
+  for (r = 0u; r < 12u; r++) cart_expect_peek(snes, rows[r].bank, rows[r].off, rows[r].tag, rows[r].n, r);
   /* $01:0100 is the WRAM mirror of $00:0100 (the ROM tag at file 0x010100 is not visible there); $7E:8100 is WRAM 0x8100 */
   snes->state.wram[0x0100] = 0x9Cu;
   snes->state.wram[0x8100] = 0x9Du;
   CHECK(cart_peek_byte(snes, 0x010100u) == 0x9Cu);
   CHECK(cart_peek_byte(snes, 0x7E8100u) == 0x9Du);
   CHECK(cart_peek_byte(snes, 0x000100u) == 0x9Cu);
+  /* F-A1: the whole of $7E and $7F is work RAM, never ROM. The ROM index of $7E:8000 is 0x3E8000 (fill), of $7F:8000 0x3F8000
+   * (tag 61 from row 8) and of $7F:FFFF 0x3FFFFF (tag 31 from row 2); the WRAM bytes below differ from each of them.
+   * $7E:xxxx is wram[xxxx], $7F:xxxx is wram[0x10000 + xxxx]. */
+  snes->state.wram[0x8000] = 0xE1u;
+  snes->state.wram[0x18000] = 0xF1u;
+  snes->state.wram[0x1FFFF] = 0xF2u;
+  CHECK(cart_peek_byte(snes, 0x7E8000u) == 0xE1u);
+  CHECK(cart_peek_byte(snes, 0x7F8000u) == 0xF1u);
+  CHECK(cart_peek_byte(snes, 0x7FFFFFu) == 0xF2u);
   free(snes);
   free(img);
 }
@@ -1044,6 +1055,7 @@ static void case_sram_import_refusals(void) {
   } while (0)
   SRAM_REFUSE(work[0] ^= 1u, 1u, 2100u, "sram.magic");
   SRAM_REFUSE(work[4] = 2u, 1u, 2100u, "sram.version");
+  SRAM_REFUSE(work[4] = 0u, 1u, 2100u, "sram.version"); /* below the only defined version (verifier F-A4) */
   SRAM_REFUSE(work[8] = 49u, 1u, 2100u, "sram.header");
   SRAM_REFUSE(work[12] = 'x', 1u, 2100u, "sram.profile");
   SRAM_REFUSE(work[12u + 20u] = 1u, 1u, 2100u, "sram.profile"); /* a non-zero byte after the first NUL */
