@@ -87,6 +87,7 @@ if [ "${GSD_LEDGER_FIXTURE_ID+x}" = x ] || [ "${GSD_LEDGER_FIXTURE_PATH+x}" = x 
   case "$ID|$PATH_IN" in
     cart-hirom-pass\|generated:diag-hirom-pass.sfc) IMAGE=diag-hirom-pass.sfc ;;
     cart-hirom-fail\|generated:diag-hirom-fail.sfc) IMAGE=diag-hirom-fail.sfc ;;
+    cart-sram-pass\|generated:diag-sram-pass.sfc) IMAGE=diag-sram-pass.sfc ;;
     *) echo "gen-cart: unknown fixture-ledger identity: $ID ($PATH_IN)" >&2; exit 2 ;;
   esac
   mkdir -p "$TMP/images" "$(dirname "$1")" || exit 2

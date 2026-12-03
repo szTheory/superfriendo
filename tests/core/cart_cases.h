@@ -1171,3 +1171,106 @@ static void case_sram_snapshot_predicate(void) {
   free(plain);
   free(img);
 }
+
+/* ---- plan 12-05: the generated SRAM guest, power cycle through an exported and re-imported file (prefix sram.guest-) ----
+ * Every expected number is a literal typed from the plan: boot kind 1 (blank) or 2 (written), 16-bit sum 0xFC00 (eight 256-byte
+ * blocks of a permutation of 0..255: 8 * 32640 = 261120 = 0x3FC00), verdict 0x600d or 0xdead, failure bits 0x0001 blank, 0x0002
+ * sum, 0x0004 pattern, 0x0008 mirror, 0x0010 discriminator, file total 2100 (48 + 2048 + 4). The report words (kind at report
+ * offset 5, sum at offset 7) are read through the checked peek at $7E:1F05 and $7E:1F07. */
+
+struct sg_report {
+  uint32_t version, verdict, bits, kind, sum;
+  uint64_t clocks;
+};
+
+/* Advances the machine in 8192-clock chunks until the verdict word is a final value, with a watchdog of `max_frames` frames of
+ * master clock (one frame is 357368). A run past the watchdog is a named defect, never a pass. */
+static void run_cart_guest(xkq_core_snes *snes, uint32_t max_frames, struct sg_report *r) {
+  xkq_core_sys *s = &snes->state;
+  uint64_t start = s->clock;
+  uint64_t watchdog = (uint64_t)max_frames * 357368u;
+  uint32_t verdict = 0u;
+  while (s->clock - start < watchdog) {
+    uint32_t status = xkq_core_sys_run(s, s->clock + 8192u);
+    if (status != XKQ_RUN_TARGET || s->fault != XKQ_FAULT_NONE)
+      case_failf("guest run status=%u fault=%u pc=%04x pbr=%02x", (unsigned)status, (unsigned)s->fault, (unsigned)s->pc, (unsigned)s->pbr);
+    verdict = cart_peek_byte(snes, 0x7E1F01u) | (cart_peek_byte(snes, 0x7E1F02u) << 8);
+    if ((verdict == 0x600Du || verdict == 0xDEADu) && cart_peek_byte(snes, 0x7E1F00u) == 1u) break;
+    verdict = 0u;
+  }
+  if (verdict == 0u) case_failf("guest.timeout no verdict within %u frames (clock %llu)", (unsigned)max_frames, (unsigned long long)(s->clock - start));
+  r->clocks = s->clock - start;
+  r->version = cart_peek_byte(snes, 0x7E1F00u);
+  r->verdict = verdict;
+  r->bits = cart_peek_byte(snes, 0x7E1F03u) | (cart_peek_byte(snes, 0x7E1F04u) << 8);
+  r->kind = cart_peek_byte(snes, 0x7E1F05u) | (cart_peek_byte(snes, 0x7E1F06u) << 8);
+  r->sum = cart_peek_byte(snes, 0x7E1F07u) | (cart_peek_byte(snes, 0x7E1F08u) << 8);
+}
+
+static void sg_expect(const struct sg_report *r, const char *what, uint32_t verdict, uint32_t bits, uint32_t kind, uint32_t sum) {
+  if (r->version != 1u || r->verdict != verdict || r->bits != bits || r->kind != kind || r->sum != sum)
+    case_failf("%s report version=%u verdict=%04x bits=%04x kind=%u sum=%04x, expected verdict %04x bits %04x kind %u sum %04x", what,
+               (unsigned)r->version, (unsigned)r->verdict, (unsigned)r->bits, (unsigned)r->kind, (unsigned)r->sum, (unsigned)verdict,
+               (unsigned)bits, (unsigned)kind, (unsigned)sum);
+}
+
+/* A new battery machine over `img` (32768 bytes) with a given seed. */
+static xkq_core_snes *sg_boot_machine(const uint8_t *img, uint32_t count, uint64_t seed) {
+  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  const char *refusal;
+  CHECK(snes != NULL);
+  refusal = xkq_core_snes_power_on_cart(snes, seed, img, count, 0u, 1u);
+  if (refusal != (const char *)0) case_failf("SRAM guest image refused: %s", refusal);
+  return snes;
+}
+
+/* Independent header facts of the SRAM guest image (docs/cart-map-sources.md rows 8, 9, 12, 13, 17): LoROM map byte, type 2,
+ * size code 5, RAM size byte 1, region 1, reset word 0x8000 at 0x7FFC, complement xor checksum = 0xFFFF. */
+static void sg_check_header(const uint8_t *img, uint32_t count) {
+  uint32_t complement;
+  uint32_t checksum;
+  CHECK(count == 32768u);
+  CHECK(img[0x7FD5u] == 0x20u && img[0x7FD6u] == 0x02u && img[0x7FD7u] == 5u && img[0x7FD8u] == 1u && img[0x7FD9u] == 1u);
+  CHECK(img[0x7FFCu] == 0x00u && img[0x7FFDu] == 0x80u);
+  complement = (uint32_t)img[0x7FDCu] | ((uint32_t)img[0x7FDDu] << 8);
+  checksum = (uint32_t)img[0x7FDEu] | ((uint32_t)img[0x7FDFu] << 8);
+  CHECK((complement ^ checksum) == 0xFFFFu);
+}
+
+/* Exports the machine's file into `out` (2100 bytes) and checks payload against the literal pattern and trailer against the
+ * independent CRC-32C. */
+static void sg_export_checked(const xkq_core_snes *snes, uint8_t *out) {
+  uint32_t i;
+  CHECK(xkq_core_snes_sram_export_size(snes) == 2100u);
+  CHECK(xkq_core_snes_sram_export(snes, out, 2100u) == 2100u);
+  for (i = 0u; i < 2048u; i++)
+    if (out[48u + i] != (uint8_t)sram_pat(i)) case_failf("exported payload byte %u is %02x, expected %02x", (unsigned)i, (unsigned)out[48u + i], (unsigned)sram_pat(i));
+  CHECK(sram_test_get32(out, 2096u) == sram_test_crc(out, 2096u));
+}
+
+static void case_sram_guest_power_cycle(void) {
+  uint32_t count = 0u;
+  uint8_t *img = load_cart_image("diag-sram-pass.sfc", &count);
+  uint8_t file[2100];
+  struct sg_report r1;
+  struct sg_report r2;
+  xkq_core_snes *a;
+  xkq_core_snes *b;
+  sg_check_header(img, count);
+  CHECK(xkq_core_snes_validate_cart(img, count, 0u, 1u) == (const char *)0);
+  CHECK(strcmp(xkq_core_snes_validate_cart(img, count, 0u, 0u), "snes.cartridge-unsupported") == 0);
+  /* boot 1: blank cartridge RAM, the guest writes p(i) and passes */
+  a = sg_boot_machine(img, count, 0x0123456789ABCDEFULL);
+  run_cart_guest(a, 8u, &r1);
+  sg_expect(&r1, "boot 1", 0x600Du, 0u, 1u, 0xFC00u);
+  sg_export_checked(a, file);
+  /* boot 2: a NEW machine of the same image, the file imported before the first advance */
+  b = sg_boot_machine(img, count, 0x0FEDCBA987654321ULL);
+  CHECK(xkq_core_snes_sram_import(b, file, 2100u) == (const char *)0);
+  run_cart_guest(b, 8u, &r2);
+  sg_expect(&r2, "boot 2", 0x600Du, 0u, 2u, 0xFC00u);
+  printf("SRAM-GUEST boot1_clock=%llu boot2_clock=%llu\n", (unsigned long long)r1.clocks, (unsigned long long)r2.clocks);
+  free(b);
+  free(a);
+  free(img);
+}

@@ -5236,6 +5236,7 @@ static const case_entry g_cases[] = {
     {"sram.import-refusals", case_sram_import_refusals},
     {"sram.import-gate", case_sram_import_gate},
     {"sram.snapshot-predicate", case_sram_snapshot_predicate},
+    {"sram.guest-power-cycle", case_sram_guest_power_cycle},
     {"snap.crc32c-vector", case_snap_crc32c_vector},
     {"snap.roundtrip-tracer", case_snap_roundtrip_tracer},
     {"snap.write-read-write", case_snap_write_read_write},
