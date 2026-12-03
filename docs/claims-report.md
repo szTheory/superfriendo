@@ -190,7 +190,7 @@ This report lists claims and does not validate their statements: the evidence of
   - the cap and ovf behaviour beyond the exercised cases (default cap 100000 steps, refusal over the cap, ovf marker above 32 bus records in a step), and the explanation of a difference (the tool locates the first difference and does not explain it)
   - mutant limits: the trace writer (consumer/replay.c and consumer/trace.h) is guarded by the controls of trace-determinism, not by mutants; the diff tool has its own twenty-one declared tool mutants inside trace-diff
   - comparison limits: two traces without a footer line that are equal report SAME (a truncated pair is not detected), and two traces of different recordings that agree on every step column print a NOTE identity line and then SAME with exit 0, so a caller must read the NOTE and not only the exit status
-  - any native-versus-WASM trace equality or WASI run (no window is approved or run)
+  - any native-versus-WASM trace equality: the one WASI window (37678e6) compared snapshots only, not traces
 
 ### l0-harness-001
 - status: current
@@ -266,7 +266,7 @@ This report lists claims and does not validate their statements: the evidence of
   - this is a model self-consistency statement (L0) about the model machine, not a statement about any hardware, console revision or save-state behaviour of a console
   - other profiles and regions, cartridges with SRAM or coprocessors, commercial or third-party content, hardware save states or battery files
   - snapshots from other builds or versions (the format id is xkq-save-v1 and there is no cross-version promise; a mismatch is refused), taking a snapshot at a non-chunk boundary (refused by design), host input timing beyond the recording
-  - any native-versus-WASM equality: the WASI half is prepared (checks/wasm-replay.sh --snapshot-selftest, rehearsed natively only) and pending the owner window; no WASM run exists
+  - any native-versus-WASM equality beyond one recording: a single owner-approved WASI window (37678e6, 2026-12-03, PASS) compared native and WASI snapshots for the S0 PASS guest with one recording only, as a determinism control, not portability, not browser, not a lane row (see docs/evidence/phase11-wasm-window-digest.md)
   - fuzz coverage limits: the snapshot parser fuzz row is seeded, not coverage-guided, and scheduled only, so this claim does not cite it
   - resume sidecar and validator limits: the sidecar is not integrity protected beyond its three SHA-256 equalities (the claim is about runner-produced pairs); next_event is derived from the snapshot queue count, while chunk_index and audio_boundary_clock are only range checked; the default run of snapshot-roundtrip does not exercise the three identity gates (its --control does); the validator admits dsp_wr_flag 1, which a boundary never produces
   - mutant limits: consumer/replay.c (the runner capture and resume code) is guarded by the controls of snapshot-roundtrip, not by mutants; mutants prove single-line substitutions of c/** only

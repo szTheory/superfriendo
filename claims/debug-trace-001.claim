@@ -13,5 +13,5 @@ not_tested=other profiles and regions, other guests than the diagnostic guests a
 not_tested=the cap and ovf behaviour beyond the exercised cases (default cap 100000 steps, refusal over the cap, ovf marker above 32 bus records in a step), and the explanation of a difference (the tool locates the first difference and does not explain it)
 not_tested=mutant limits: the trace writer (consumer/replay.c and consumer/trace.h) is guarded by the controls of trace-determinism, not by mutants; the diff tool has its own twenty-one declared tool mutants inside trace-diff
 not_tested=comparison limits: two traces without a footer line that are equal report SAME (a truncated pair is not detected), and two traces of different recordings that agree on every step column print a NOTE identity line and then SAME with exit 0, so a caller must read the NOTE and not only the exit status
-not_tested=any native-versus-WASM trace equality or WASI run (no window is approved or run)
+not_tested=any native-versus-WASM trace equality: the one WASI window (37678e6) compared snapshots only, not traces
 reviewed=2026-12-02
