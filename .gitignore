@@ -26,3 +26,5 @@ rs/target/
 .tools/.cc65-stage.*/
 build/scenario/
 .claude/worktrees/
+.gsd/
+.planning/sessions/
