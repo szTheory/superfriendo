@@ -2025,7 +2025,7 @@ No run was discarded. The three `BUDGET` lines end `mode=idle ceiling=150 verdic
 profile=diagnostic-only worktree=clean` and the same for `cart-sram-001`; `claim-check` PASS), and no run reports a mutant, fuzz or scheduled row as evidence of either claim.
 
 Median real seconds: **126.76 s**. B12m is 132.26 s, so the median minus B12m is **-5.50 s** against the phase target of +6.0 s (B12m + 6.0 = 138.26 s): the target is met with 11.5 s to spare, and every run is below the 150 s idle
-ceiling (margin 21.6 s for the slowest, 128.15 s). Reading the number honestly: the lane has a spread of 36 s for one candidate (Phase 12 baseline), so a median below the baseline does not show that the additions were free; the
+ceiling (margin 21.85 s for the slowest, 128.15 s). Reading the number honestly: the lane has a spread of 36 s for one candidate (Phase 12 baseline), so a median below the baseline does not show that the additions were free; the
 attributed costs below (about 3.7 s of added work) are the better estimate of what the phase added, and the median shows that the total stays inside the target on a quiet machine. Loaded behaviour was not measured (the loaded
 ceiling of 240 s is unchanged and every run here started at load below 6).
 
