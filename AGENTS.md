@@ -23,7 +23,7 @@ Entertainment System / Super Famicom emulator. Name selection does not establish
 trademark clearance. The owner selected **C17 with CMake only** for portability.
 API/ABI and hardware profile remain undecided. Owner decisions of 2026-12-03
 (`docs/decisions/owner-packet-batch-2026-12-03.md`): the license is Apache-2.0, chosen on its
-merits and not inherited from libfuturo (provisional until the owner or counsel confirms it).
+merits and not inherited from libfuturo (chosen by the owner 2026-12-03 (Apache-2.0); counsel review not obtained).
 Update 2026-12-03 (owner-direct, `docs/decisions/public-state-2026-12-03.md`): the owner made the
 repository public themselves (G7) and chose the public repository name `szTheory/superfriendo`;
 trademark clearance (G11) is still open and the owner's register searches are not done; code

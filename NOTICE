@@ -2,8 +2,8 @@ xkq (neutral project identifier)
 Copyright 2026 szTheory
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
-The repository is public (the owner made it so on 2026-12-03). Whether Apache-2.0 is the
-right licence remains for the owner or counsel to confirm. The project's working name (also the GitHub repository name, by the owner's choice on 2026-12-03)
+The repository is public (the owner made it so on 2026-12-03). Apache-2.0 was chosen by the owner on
+2026-12-03; counsel review was not obtained. The project's working name (also the GitHub repository name, by the owner's choice on 2026-12-03)
 has not been cleared as a trademark (it is otherwise kept out of root files by
 checks/check-names.sh). This project is not affiliated with or endorsed by Nintendo.
 
