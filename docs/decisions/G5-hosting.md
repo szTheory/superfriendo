@@ -697,3 +697,22 @@ What this amendment changes, and only this:
 
 See `docs/decisions/public-readiness-batch-2026-12-03.md` for the owner approval of this change and the name-leak
 consequence (the working name now appears in the repository name by the owner's choice).
+
+## Amendment 2026-12-03 (sixth): Actions enabled on the public repository by the owner
+
+Owner words (owner-direct, 2026-12-03): "we can enable actions now we dont need it disabled". Full record:
+`docs/decisions/github-settings-and-actions-2026-12-03.md`.
+
+The owner enabled Actions on the public repository `szTheory/superfriendo` and said it need not stay disabled. For this
+repository this supersedes the earlier constraints "Actions disabled except one approved window, one run, no rerun"
+(and the matching `repository_actions=disabled-until-runtime-window`, `enable_actions=after-window-approval`,
+`max_runs=one` lines); those lines are the frozen approval-time text of the earlier owner approval and are not
+rewritten, and the historical window records stay as written.
+
+Now allowed: `.github/workflows/required.yml` runs on push to `main`, pull request to `main`, and manual dispatch.
+Hardening applied (read back): `allowed_actions=selected` (GitHub-owned only, no verified-creator, no patterns); fork
+pull request approval `all_external_contributors`; default workflow token read; workflow cannot approve PR reviews.
+
+Not claimed: costs and limits are unverified. Public-repository standard-runner minutes are expected to be free, but
+macOS runner pricing for public repositories was marked unverified in the packet. The workflow file is unchanged, so its
+`workflow_sha256` binding is intact. Nothing else in the G5 scope changes: no tag, no release, no libfuturo change.
