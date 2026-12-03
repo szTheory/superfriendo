@@ -51,10 +51,13 @@
  * The host serializes all calls on one instance; different instances are independent.
  *   xkq_create    validates the profile id, allocates, initialises. An unknown profile
  *                 is UNSUPPORTED with refusal "profile.unsupported" and `*out` is left
- *                 untouched. "diag-l0", "s0-ntsc-lorom" and "s0-ntsc-hirom" are accepted;
+ *                 untouched. "diag-l0", "s0-ntsc-lorom", "s0-ntsc-hirom" and "s0-ntsc-lorom-sram" are accepted;
  *                 the HiROM profile loads only a profile-bound HiROM image (map byte 0x21 or
  *                 0x31, header at 0xFFC0, 64 KiB to 4 MiB, no cartridge RAM) and a HiROM machine
- *                 has no snapshot.
+ *                 has no snapshot. The battery profile "s0-ntsc-lorom-sram" loads a LoROM image whose header
+ *                 carries cartridge type 0x00 with RAM size byte 0, or type 0x02 with RAM size byte 1 to 5
+ *                 (2 to 32 KiB), and is core and facade only (not a confirmed profile); see the Battery SRAM
+ *                 paragraph.
  *   xkq_destroy   `xkq_destroy(NULL)` is INVALID_ARGUMENT; `xkq_destroy(&p)` with
  *                 `p == NULL` is an OK no-op; otherwise it frees and sets `*owned` to
  *                 NULL.
@@ -131,6 +134,27 @@
  * table, and the boot routine is a clean-room original, not the Nintendo IPL. This is not a hardware
  * audio-accuracy claim.
  *
+ * Battery SRAM (experimental; file format id xkq-sram-v1, no cross-version promise; profile "s0-ntsc-lorom-sram" only, core and
+ * facade only, not a G4-confirmed profile, no profile record). The host owns the save file and the core does no IO. Host flow:
+ * create, load, optionally import before the first advance, advance, export at any boundary, destroy; a later boot creates,
+ * loads with a new seed and imports the file it kept. xkq_sram_export(m, buf, capacity, needed) writes 48 + N + 4 bytes
+ * (N is the cartridge RAM size, 2100 for 2 KiB and 32820 for 32 KiB): `m` and `needed` must be non-NULL, `buf == NULL` with
+ * `capacity > 0` is INVALID_ARGUMENT, L0 is UNSUPPORTED, before load is BAD_STATE, a cartridge without battery RAM is
+ * UNSUPPORTED, `buf == NULL` with `capacity == 0` is a size query (OK, `*needed` set), a smaller capacity is
+ * BUFFER_TOO_SMALL with only `*needed` written; it is idempotent, never allocates and never calls a hook. The layout is
+ * little endian: magic 58 4B 51 42, version byte 1, three zero bytes, u32 header length 48, 24 bytes of NUL padded profile
+ * id, u32 RAM size, u32 CRC-32C of the loaded cartridge bytes, u32 reserved zero, N payload bytes, u32 CRC-32C trailer over
+ * every earlier byte. xkq_sram_import(m, bytes, size, refusal_id) is allowed only after load and only while no time has been
+ * consumed: before load is BAD_STATE, L0 or a cartridge without battery RAM is UNSUPPORTED with `sram.unsupported`, after
+ * the first advance it is BAD_STATE (`*refusal_id` untouched); a refused file is UNSUPPORTED with a static id and the
+ * machine untouched (order: sram.length, sram.crc, sram.magic, sram.version, sram.header, sram.profile, sram.size,
+ * sram.content, sram.reserved); success is OK with `*refusal_id` NULL. Blank cartridge RAM reads as zero by model
+ * convention. The placement is a model convention (weakly sourced): LoROM banks $70-$7D and $F0-$FF, offsets $0000-$7FFF,
+ * the same bytes in every bank, no copy at $8000-$FFFF, no write protection, no reset modelling. A snapshot is refused
+ * for a battery-profile machine (xkq_snapshot UNSUPPORTED before any size query; xkq_restore `snapshot.sram-unsupported`),
+ * so a battery file is restored with xkq_sram_import and never with a snapshot. CRC-32C detects accidental damage only:
+ * it is forgeable and is not an identity or integrity guarantee, and the content CRC is not a binding to a cartridge.
+ *
  * Snapshot (experimental; the format id is xkq-save-v1 and there is no cross-version promise). xkq_snapshot serializes
  * a loaded S0 machine into a caller-supplied buffer of XKQ_S0_SNAPSHOT_BYTES bytes (a 64-byte header, the machine
  * state payload, a 4-byte CRC-32C trailer; the layout is documented in c/core/sys.h). `m` and `needed` must be non-NULL.
@@ -165,7 +189,7 @@
 extern "C" {
 #endif
 
-#define XKQ_SUPPORTED_PROFILES "diag-l0,s0-ntsc-lorom,s0-ntsc-hirom"
+#define XKQ_SUPPORTED_PROFILES "diag-l0,s0-ntsc-lorom,s0-ntsc-hirom,s0-ntsc-lorom-sram"
 
 /* Provisional S0 facade limits and guest-authored report size. */
 #define XKQ_S0_MAX_ADVANCE 4194304u
@@ -254,6 +278,9 @@ xkq_status xkq_read_wram(const xkq_machine *m, uint32_t offset, uint8_t *buf, ui
 xkq_status xkq_snapshot(const xkq_machine *m, uint8_t *buf, uint32_t capacity, uint32_t *needed);
 xkq_status xkq_restore(xkq_machine *m, const uint8_t *bytes, uint32_t size, const char **refusal_id,
                        xkq_progress *progress_out);
+/* Experimental battery SRAM pair; see the Battery SRAM paragraph of the contract above. */
+xkq_status xkq_sram_export(const xkq_machine *m, uint8_t *buf, uint32_t capacity, uint32_t *needed);
+xkq_status xkq_sram_import(xkq_machine *m, const uint8_t *bytes, uint32_t size, const char **refusal_id);
 /* Experimental read-only trace access (plan 11-06; the trace file format is xkq-trace-v0). The S0 core keeps a ring of the last 32
  * bus records (24 bytes each, c/core/sys.h `xkq_core_trace`); `xkq_trace_record` is the same record. Ordinal 0 is the first bus
  * cycle since the machine was powered on or last loaded; a restore resets the counters (the ring is not part of a snapshot).

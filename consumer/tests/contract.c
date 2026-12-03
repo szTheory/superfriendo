@@ -2273,8 +2273,10 @@ static void s0_build_hirom64(uint8_t *img) {
 static void s0_case_create_cart_profiles(const uint8_t *good, uint32_t good_size, int old_supported_control) {
   hook hl;
   hook hh;
+  hook hs;
   xkq_machine *ml = NULL;
   xkq_machine *mh = NULL;
+  xkq_machine *ms = NULL;
   xkq_allocator al;
   xkq_status st;
   const char *refusal = NULL;
@@ -2282,7 +2284,7 @@ static void s0_case_create_cart_profiles(const uint8_t *good, uint32_t good_size
   uint32_t needed = 0xDEADBEEFu;
   uint8_t dummy[16];
   xkq_progress pr;
-  const char *expected_list = old_supported_control ? "diag-l0,s0-ntsc-lorom" : "diag-l0,s0-ntsc-lorom,s0-ntsc-hirom";
+  const char *expected_list = old_supported_control ? "diag-l0,s0-ntsc-lorom" : "diag-l0,s0-ntsc-lorom,s0-ntsc-hirom,s0-ntsc-lorom-sram";
   if (hirom == NULL) fail_exit("s0.assertions", "buffer");
   s0_build_hirom64(hirom);
   memset(dummy, 0, sizeof dummy);
@@ -2297,6 +2299,13 @@ static void s0_case_create_cart_profiles(const uint8_t *good, uint32_t good_size
     fail_exit("s0.assertions", "create s0-ntsc-hirom failed");
   if (hl.allocs != hh.allocs || hl.calls != hh.calls || hl.live_bytes != hh.live_bytes || hl.allocs == 0u)
     fail_exit("s0.assertions", "profiles differ in allocation count (%" PRIu64 " vs %" PRIu64 ")", hl.allocs, hh.allocs);
+  /* the battery profile creates with the same allocation count too */
+  hook_init(&hs, HOOK_COUNTING);
+  al = mk_alloc(&hs);
+  if (xkq_create("s0-ntsc-lorom-sram", &al, &ms, &refusal) != XKQ_OK || ms == NULL)
+    fail_exit("s0.assertions", "create s0-ntsc-lorom-sram failed");
+  if (hs.allocs != hl.allocs || hs.calls != hl.calls || hs.live_bytes != hl.live_bytes)
+    fail_exit("s0.assertions", "battery profile differs in allocation count (%" PRIu64 " vs %" PRIu64 ")", hs.allocs, hl.allocs);
   /* the supported list printed for an unknown id is the three-profile list */
   {
     hook hu;
@@ -2334,9 +2343,48 @@ static void s0_case_create_cart_profiles(const uint8_t *good, uint32_t good_size
   st = xkq_restore(mh, dummy, (uint32_t)sizeof dummy, &refusal, &pr);
   if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snapshot.profile") != 0)
     fail_exit("s0.assertions", "HiROM restore: %s '%s'", xkq_status_name(st), refusal != NULL ? refusal : "(null)");
-  /* destroy balances for both */
-  if (xkq_destroy(&ml) != XKQ_OK || xkq_destroy(&mh) != XKQ_OK) fail_exit("s0.assertions", "destroy failed");
-  if (hl.live_bytes != 0u || hh.live_bytes != 0u || hl.allocs != hl.frees || hh.allocs != hh.frees)
+  /* battery profile status smoke (plan 12-04): the 32 KiB diagnostic image with type 0x02 and RAM size byte 1 is accepted under the
+   * battery profile only; the full power-cycle cases follow in plan 12-05 */
+  if (good_size == 0x8000u && !old_supported_control) {
+    uint8_t *bimg = (uint8_t *)malloc(good_size);
+    uint8_t file[2100];
+    uint32_t sneeded = 0xDEADBEEFu;
+    if (bimg == NULL) fail_exit("s0.assertions", "buffer");
+    memcpy(bimg, good, good_size);
+    bimg[0x7FD6u] = 0x02u;
+    bimg[0x7FD8u] = 0x01u;
+    if (xkq_sram_export(ms, NULL, 0u, &sneeded) != XKQ_BAD_STATE || sneeded != 0xDEADBEEFu)
+      fail_exit("s0.assertions", "battery export before load was not BAD_STATE");
+    refusal = NULL;
+    if (xkq_load(ml, bimg, good_size, SEED, &refusal) != XKQ_UNSUPPORTED || refusal == NULL ||
+        strcmp(refusal, "snes.cartridge-unsupported") != 0)
+      fail_exit("s0.assertions", "SRAM image under s0-ntsc-lorom: '%s'", refusal != NULL ? refusal : "(null)");
+    if (xkq_load(ms, bimg, good_size, SEED, &refusal) != XKQ_OK) fail_exit("s0.assertions", "battery load failed");
+    if (xkq_sram_export(ms, NULL, 0u, &sneeded) != XKQ_OK || sneeded != 2100u)
+      fail_exit("s0.assertions", "battery export size query: %u", (unsigned)sneeded);
+    if (xkq_sram_export(ms, file, 2099u, &sneeded) != XKQ_BUFFER_TOO_SMALL || sneeded != 2100u)
+      fail_exit("s0.assertions", "battery export with a short buffer was not BUFFER_TOO_SMALL");
+    if (xkq_sram_export(ms, file, sizeof file, &sneeded) != XKQ_OK || sneeded != 2100u || file[0] != 0x58u || file[4] != 1u)
+      fail_exit("s0.assertions", "battery export did not write the file");
+    refusal = NULL;
+    if (xkq_sram_import(ms, file, sizeof file, &refusal) != XKQ_OK || refusal != NULL)
+      fail_exit("s0.assertions", "battery import of its own export failed");
+    file[0] ^= 1u;
+    if (xkq_sram_import(ms, file, sizeof file, &refusal) != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "sram.crc") != 0)
+      fail_exit("s0.assertions", "damaged file was not refused as sram.crc");
+    if (xkq_sram_export(ml, NULL, 0u, &sneeded) != XKQ_UNSUPPORTED) fail_exit("s0.assertions", "export on a no-battery profile was not UNSUPPORTED");
+    if (xkq_snapshot(ms, NULL, 0u, &sneeded) != XKQ_UNSUPPORTED || sneeded != 2100u)
+      fail_exit("s0.assertions", "battery snapshot size query was not UNSUPPORTED with *needed untouched");
+    refusal = NULL;
+    st = xkq_restore(ms, dummy, (uint32_t)sizeof dummy, &refusal, &pr);
+    if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snapshot.sram-unsupported") != 0)
+      fail_exit("s0.assertions", "battery restore: %s '%s'", xkq_status_name(st), refusal != NULL ? refusal : "(null)");
+    free(bimg);
+  }
+  /* destroy balances for all three */
+  if (xkq_destroy(&ml) != XKQ_OK || xkq_destroy(&mh) != XKQ_OK || xkq_destroy(&ms) != XKQ_OK) fail_exit("s0.assertions", "destroy failed");
+  if (hl.live_bytes != 0u || hh.live_bytes != 0u || hs.live_bytes != 0u || hl.allocs != hl.frees || hh.allocs != hh.frees ||
+      hs.allocs != hs.frees)
     fail_exit("s0.assertions", "profile sessions left live allocations");
   free(hirom);
 }

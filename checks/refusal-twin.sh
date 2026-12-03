@@ -7,7 +7,7 @@
 # hook call), and byte-identical progress, video and audio from both machines after 8 more ticks. Also: create with an
 # unknown profile id is UNSUPPORTED/profile.unsupported with *out untouched and no allocation, and a refused load on an
 # unloaded instance leaves it unloaded. This script requires: exit 0, at least 8 `CASE NAME ok` lines, the line
-# `refused: profile.unsupported requested=unknown-profile supported=diag-l0,s0-ntsc-lorom,s0-ntsc-hirom` and the final `REFUSAL-TWIN ok` line
+# `refused: profile.unsupported requested=unknown-profile supported=diag-l0,s0-ntsc-lorom,s0-ntsc-hirom,s0-ntsc-lorom-sram` and the final `REFUSAL-TWIN ok` line
 # (else refusal.cases). The consumer prints its own FAIL-REASON (refusal.state-changed, refusal.wrong-id).
 # `--control` runs the same subcommand with --diverge-control: machine A then gets a SUCCESSFUL load of a valid variant
 # (ticks_per_frame 8) at the refusal point, and the comparison must fail with refusal.state-changed.
@@ -51,7 +51,7 @@ fi
 
 NCASE=$(printf '%s\n' "$OUT" | grep -c '^CASE .* ok$')
 if [ "$NCASE" -lt 8 ] ||
-   ! printf '%s\n' "$OUT" | grep -qx 'refused: profile.unsupported requested=unknown-profile supported=diag-l0,s0-ntsc-lorom,s0-ntsc-hirom' ||
+   ! printf '%s\n' "$OUT" | grep -qx 'refused: profile.unsupported requested=unknown-profile supported=diag-l0,s0-ntsc-lorom,s0-ntsc-hirom,s0-ntsc-lorom-sram' ||
    ! printf '%s\n' "$OUT" | grep -qx 'REFUSAL-TWIN ok causes=6 profile=1 unloaded=1'; then
   echo "FAIL-REASON: refusal.cases expected at least 8 CASE lines ending in ok, the profile refusal line and the REFUSAL-TWIN summary (got $NCASE CASE lines)"
   exit 1

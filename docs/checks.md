@@ -1834,3 +1834,53 @@ to the fill, two markers sharing a tag, a read set that tells no formula apart),
 `not_tested`: the guest depends on the `$40-$7D` mirror (reads 1, 5, 7) and the image-size mirror (reads 10, 11), each a convention recorded as two-source in `docs/cart-map-sources.md`, and the pass verdict therefore rests on
 community statements for those reads; nothing here was observed on a cartridge. The guest does not exercise cartridge RAM, FastROM timing, ExHiROM, coprocessors or any peripheral. A pass shows that the model is self-consistent with the
 documented table and that the 65816 core runs code from a HiROM reset vector; it is not a hardware observation and states nothing about any real or commercial cartridge.
+
+### Phase 12 battery SRAM
+
+Plan 12-04 (CRT-02 stays Pending until plan 12-05 and the independent check of plan 12-07). Machine profile `s0-ntsc-lorom-sram`: core and facade only (`xkq_create`, `xkq_load`, `XKQ_SUPPORTED_PROFILES`, `xkq_sram_export`, `xkq_sram_import`).
+It has no `profiles/*.profile` record, is not in `checks/s0-profile.sh`, the package or WASI lists, the runner, recordings or snapshots, is not G4-confirmed, and `profile_scoped_claims` stays none. The confirmed `s0-ntsc-lorom`
+acceptance set did not move: `cart.lorom-validate-pin` passed on the refactored validator unchanged, and a cartridge with RAM under that profile is still `snes.cartridge-unsupported` or `snes.sram-unsupported`. A HiROM machine
+(`sram_allowed` 1 with mapping 1) is still `snes.sram-unsupported`, pinned by `cart.hirom-validate-accept` and `sram.validate-pairs`.
+
+Provenance and `not_tested`: the placement (rows 14 to 16 of `docs/cart-map-sources.md`), the absence of a copy at `$8000-$FFFF`, the absence of write protection and blank-is-zero (row 17) are model conventions with weak
+or no sources, not hardware observations. `not_tested`: boards that mirror battery RAM into `$8000-$FFFF`, boards with RAM at `$0000-$FFFF`, the `$60-$6F` extension, RAM power-up content, reset and power-loss behaviour, any commercial cartridge
+or save file.
+
+Window. Banks `$70-$7D` and `$F0-$FF`, offsets `$0000-$7FFF`; one helper (`bus_snes_sram_index` in `c/core/bus.inc`) is asked before the ROM helper in both the read and the write path, because the ROM helper answers the same
+addresses with its low-half mirror. Index = `((offset & 0x7FFF) & (sram_size - 1)) & 32767`, with `sram_size` = `1024 << header byte $7FD8` (2048 to 32768, a power of two); the same bytes appear in every bank of the window,
+`$70:8000` and above stay ROM, `$7E`/`$7F` stay work RAM, the access cost is the cost of the row (no new timing constant).
+
+Header rules under the battery profile (cartridge type `$7FD6`, RAM size byte `$7FD8`): type `$00` needs byte 0 and type `$02` needs 1 to 5; any other type (including `$01` and every coprocessor nibble) is `snes.cartridge-unsupported`; a size
+byte above 5 is `snes.sram-unsupported`; the inconsistent pair is `snes.sram-type-mismatch`. Precedence: cartridge-unsupported, then size range, then mismatch. Every other header field has the same ids under both profiles.
+Blank RAM is all zero (`docs/power-on.tsv`, row `cart-sram=00`: host-provided, not seed derived); every load zero-fills the whole 32768-byte array and sets size and flags, so a no-RAM load after a RAM load clears both.
+
+File format `xkq-sram-v1` (`c/core/sram.inc`; experimental, no cross-version promise; all little endian):
+
+| Offset | Size | Field |
+|-------:|-----:|-------|
+| 0 | 4 | magic `58 4B 51 42` |
+| 4 | 1 | version `01` |
+| 5 | 3 | zero |
+| 8 | 4 | header length, 48 |
+| 12 | 24 | profile id `s0-ntsc-lorom-sram` (18 bytes) NUL padded |
+| 36 | 4 | RAM size N |
+| 40 | 4 | CRC-32C of the loaded cartridge bytes |
+| 44 | 4 | reserved, zero |
+| 48 | N | payload |
+| 48 + N | 4 | CRC-32C over all earlier bytes (bytes 0 to 47 + N) |
+
+Total 48 + N + 4 bytes: 2100 for N = 2048 and 32820 for N = 32768. CRC-32C is reflected with polynomial `0x82F63B78`, initial value `0xFFFFFFFF`, final xor `0xFFFFFFFF`; check values: `123456789` gives `0xE3069283`, 32 zero bytes
+`0x8A9136AA`, 32 bytes of `0xFF` `0x62A8AB43`. The test side uses its own implementation, not `xkq_core_crc32c`. CRC-32C detects accidental damage only: it is forgeable and is not identity, and the content CRC is not a binding to a cartridge.
+
+Import gate (`xkq_core_snes_sram_gate`): 0 ready, 1 unsupported (machine disabled, not the battery profile, or RAM size 0), 2 not at power-on (the clock is not 0, so any advance closes it). The facade maps L0 and state 1 to UNSUPPORTED with
+`sram.unsupported`, before load and state 2 to BAD_STATE (the refusal id is left untouched); the core answers `sram.unsupported` for both unusable states. Refusal order after the gate: `sram.length` (size below 52, or not 48 + N + 4, or a
+NULL buffer), `sram.crc` (trailer), `sram.magic`, `sram.version`, `sram.header` (header length not 48), `sram.profile` (the 24 bytes differ from the profile id padded with NUL, so a non-zero byte after the first NUL is included),
+`sram.size` (the header size differs from the cartridge-derived size), `sram.content` (the content CRC differs from the loaded cartridge's), `sram.reserved` (bytes 5 to 7 or the reserved word not zero). Every field is validated against
+the buffer without assigning; only then is the payload copied by loop, so a refusal leaves the whole machine envelope unchanged (`sram.import-refusals` compares the envelope with a twin copy, with the trailer recomputed by the independent helper
+for every field case). Export is available at any boundary after load, is idempotent, and is UNSUPPORTED when the cartridge has no RAM.
+
+Snapshot stance: a snapshot of a battery-profile machine is refused (`snapshot.sram-unsupported`; `xkq_snapshot` UNSUPPORTED before the size query, `xkq_restore` with the id) because the snapshot format `xkq-save-v1` does not carry
+cartridge RAM; HiROM stays `snapshot.profile`. A battery file is restored with `xkq_sram_import`, never with a snapshot. `XKQ_S0_SNAPSHOT_BYTES`, the format and the 14 snapshot mutants are unchanged.
+
+Evidence in this plan: ten `sram.*` core cases (the tracer and nine more), the facade status smoke inside `create-cart-profiles`, the fuzz allowlist rows `snes.sram-type-mismatch` and `snapshot.sram-unsupported` (declared unreached: the fuzz
+driver creates only `s0-ntsc-lorom`), and the required mutant sweep unchanged at 91 with `--exclude-prefix cart.,sram.`. A guest and the power-cycle contract cases follow in plan 12-05; the independent re-derivation of this format is plan 12-07.

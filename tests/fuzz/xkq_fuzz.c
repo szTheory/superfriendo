@@ -111,6 +111,10 @@ static const idrow REC_IDS[] = {
   "dominated: after the size-too-small and size-not-power-of-two gates every size holds the 0x40 header bytes"
 #define HDR_PROFILE_BOUND_UNREACHED \
   "profile-bound id: the driver creates only s0-ntsc-lorom; covered by core case cart.hirom-validate-accept"
+#define HDR_SRAM_BOUND_UNREACHED \
+  "profile-bound id: the driver creates only s0-ntsc-lorom; covered by core case sram.validate-pairs"
+#define SNAP_SRAM_BOUND_UNREACHED \
+  "the snapshot target loads the S0 image under s0-ntsc-lorom only; covered by core case sram.snapshot-predicate and the s0-replay case sram-snapshot-refused"
 static const idrow HDR_IDS[] = {
     {"snes.null-content", NULL},
     {"snes.size-too-small", NULL},
@@ -121,6 +125,7 @@ static const idrow HDR_IDS[] = {
     {"snes.header-ambiguous", NULL},
     {"snes.mapping-unsupported", NULL},
     {"snes.mapping-profile-mismatch", HDR_PROFILE_BOUND_UNREACHED},
+    {"snes.sram-type-mismatch", HDR_SRAM_BOUND_UNREACHED},
     {"snes.header-missing", NULL},
     {"snes.cartridge-unsupported", NULL},
     {"snes.sram-unsupported", NULL},
@@ -143,6 +148,7 @@ static const idrow FAC_IDS[] = {
     {"snes.header-ambiguous", NULL},
     {"snes.mapping-unsupported", NULL},
     {"snes.mapping-profile-mismatch", HDR_PROFILE_BOUND_UNREACHED},
+    {"snes.sram-type-mismatch", HDR_SRAM_BOUND_UNREACHED},
     {"snes.header-missing", NULL},
     {"snes.cartridge-unsupported", NULL},
     {"snes.sram-unsupported", NULL},
@@ -166,7 +172,8 @@ static const idrow FAC_IDS[] = {
 static const idrow SNAP_IDS[] = {
     {"snapshot.magic", NULL},   {"snapshot.version", NULL}, {"snapshot.length", NULL}, {"snapshot.trailing", NULL},
     {"snapshot.crc", NULL},     {"snapshot.profile", NULL}, {"snapshot.content", NULL}, {"snapshot.reserved", NULL},
-    {"snapshot.field", NULL},   {"snapshot.fault", NULL},   {"snapshot.facade", NULL},  {NULL, NULL}};
+    {"snapshot.field", NULL},   {"snapshot.fault", NULL},   {"snapshot.facade", NULL},
+    {"snapshot.sram-unsupported", SNAP_SRAM_BOUND_UNREACHED}, {NULL, NULL}};
 
 static const idrow *ids_of(int t) {
   return t == T_REC ? REC_IDS : (t == T_HEADER ? HDR_IDS : (t == T_FACADE ? FAC_IDS : SNAP_IDS));
