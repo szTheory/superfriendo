@@ -71,6 +71,11 @@ release, tag or binary distribution is authorised.
   `.planning/bootstrap/START-HERE.md` and `.planning/bootstrap/EMULATOR-DNA.md`.
   At milestone discussions, refresh only the cross-project evidence that can
   change the decision; reuse settled findings and keep a rolling roadmap.
+- Before a new milestone, reconcile the previous milestone's completed work,
+  deferred items and handoff as a separate preparation step. Keep any resumed
+  quick task distinct from milestone setup; when it completes, refresh stale
+  status and handoff records, then start `$gsd-new-milestone` in a clean follow-on
+  context. Gather the owner's goals before writing new milestone scope.
 - Automate useful local, integration, smoke and end-to-end checks as early as
   they give trustworthy feedback. Keep one canonical local command aligned
   with the fast required CI path. Add a CI job only for a distinct recurring
