@@ -96,3 +96,23 @@ Gaps and warnings (recorded, none hidden)
 2. The trace of a resumed run is deferred and declared not_tested.
 3. Independence is context freshness only.
 4. Carried: LFU-04 (G6, G7), G10 licence, G11 name/trademark. Not touched.
+
+## Phase 12 addendum (Cartridge and Region Breadth, 2026-12-03)
+
+Phase 12 is recorded here in the same style as Phases 10 and 11; it is not a new planning milestone and no release, tag or version exists.
+
+Verdict: complete for the native part, narrowed (CRT-01, CRT-02), local, model-level, L0 diagnostic-only; REG-01 (PAL) stopped at the source gate and stays v2. Independent verification (`.planning/phases/12-cartridge-and-region-breadth/12-INDEPENDENT-VERIFICATION.md`, PASS WITH WARNINGS, no blocker) with every finding dispositioned in `12-VERIFIER-RESPONSE.md`; two test blind spots and one claim overstatement were fixed (HiROM work-RAM and `$7D` low-half peek rows, SRAM version-0 refusal, the trace sentence of `cart-sram-001`); the verifier's three real survivors are now killed by permanent test rows.
+
+Evidence
+- HiROM `$21`/`$31` (ExHiROM refused and pinned) and LoROM battery SRAM with the `xkq-sram-v1` file, power-cycle guest and wrong-size tests; claims `cart-hirom-001` and `cart-sram-001`; required lane PASS 52/52 on ff96ed9, 132.97 s idle (single run; B12m 132.26 s, target +6.0 s met, ceiling 150 s unchanged); the 91-mutant required sweep unchanged; two scheduled mutant tables of 8 rows, not cited.
+- The verifier's blind HiROM table (930,027 ROM rows) and blind SRAM file and refusal ladder found no disagreement with the core. PAL: the Nintendo manual (Book I) negative was re-read against the recorded PDF hash (`docs/decisions/phase12-pal-source-gate-2026-12-02.md`).
+
+Open owner items (neither is a blocker)
+1. Optional: accept two cross-checked community sources for a diagnostic-only PAL model-assumption slice (default: PAL stays stopped).
+2. The Phase 11 WASM window ask stays open: regenerate it with `scripts/wasm-window-ask.sh` on a post-Phase-12 clean frozen hash; any earlier yes lapses. Not approved, not run.
+
+Gaps and warnings (recorded, none hidden)
+1. Claims are L0 diagnostic-only; no hardware, accuracy or compatibility claim; both profiles are candidates, not G4-confirmed.
+2. The HiROM wiring in the blind check was recalled, not re-fetched; the lane was read, not reproduced, by the verifier; independence is context freshness only.
+3. The default fuzz target does not reach the HiROM validator; HiROM and SRAM mutant tables are scheduled and not cited.
+4. Carried: LFU-04 (G6, G7), G10 licence, G11 name/trademark. Not touched.

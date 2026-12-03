@@ -33,7 +33,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 9: PPU Coverage Expansion** - Windows, colour math, mode 7 and line-boundary HDMA effects (sub-scanline timing not tested) driven by a second original-asset scenario built with the pinned cc65 and in-repo generators; model-level, no hardware claim. Owner-approved 2026-12-02 (same record); complete 2026-12-02 at model level (required lane 48/48, owner-local 4/4; two non-blocking warnings, see `09-VERIFICATION.md`)
 - [x] **Phase 10: Evidence Hardening** - scheduled parser fuzzing, generated claims report, Phase 8-9 mutants, independent verifier (owner-approved 2026-12-02)
 - [x] **Phase 11: Save States and Trace Tooling** - versioned snapshot with round-trip check, trace/diff tooling (owner-approved 2026-12-02); complete natively 2026-12-03, local, model-level (`11-VERIFICATION.md` human_needed). The WASI half of success criterion 1 is NOT done: it stays pending the owner window (not approved, not run); criterion 1 is met natively only
-- [ ] **Phase 12: Cartridge and Region Breadth** - HiROM, battery SRAM, PAL only with a primary source (owner-approved 2026-12-02); discuss complete, PAL stopped at the source gate (reason recorded, REG-01 stays v2)
+- [x] **Phase 12: Cartridge and Region Breadth** - HiROM, battery SRAM, PAL only with a primary source (owner-approved 2026-12-02); complete for the native part 2026-12-03, local, model-level, L0 diagnostic-only, narrowed: HiROM `$21`/`$31` (ExHiROM refused) and LoROM battery SRAM (snapshots of SRAM carts refused) on core and facade profiles that are not G4-confirmed; no hardware observation, no runner, package, snapshot or WASI support; PAL stopped at the source gate (REG-01 stays v2, `docs/decisions/phase12-pal-source-gate-2026-12-02.md`); fresh-context verification PASS WITH WARNINGS, every finding dispositioned in `12-VERIFIER-RESPONSE.md`
 
 ## Phase Details
 
@@ -423,7 +423,7 @@ Plans:
   2. LoROM battery SRAM (core and facade profile `s0-ntsc-lorom-sram`; snapshots of SRAM carts refused) has an `xkq-sram-v1` save file, a power-cycle test with an original generated guest and wrong-size tests.
   3. PAL is implemented only with a cited primary source for timing constants; otherwise the reason is recorded and PAL stops. Status: SATISFIED by recording the reason (the Nintendo manual gives only the `$213F` PAL flag; 312 lines, 1364 clocks and 21.28137 MHz are community-sourced), `docs/decisions/phase12-pal-source-gate-2026-12-02.md` (reason verbatim from `.planning/phases/12-cartridge-and-region-breadth/12-CONTEXT.md` decision 9; first read by one reviewer, re-read against the same PDF hash in plan 12-08); REG-01 stays v2.
 **Gates**: any third-party fixture or new toolchain pin stops the phase at that item.
-**Plans:** 7/8 plans executed in `.planning/phases/12-cartridge-and-region-breadth/` (serial: shared bookkeeping files, one wave each; discuss complete: `12-CONTEXT.md`, adversarial corrections in `12-ADVERSARIAL.md`; required-lane budget at most +6 s median of three idle runs against the unchanged 150 s / 240 s ceilings, per-plan caps 0.5, 1.0, 0.5, 1.0, 2.0, 0, 0, 0 s)
+**Plans:** 8/8 plans complete in `.planning/phases/12-cartridge-and-region-breadth/` (serial: shared bookkeeping files, one wave each; discuss complete: `12-CONTEXT.md`, adversarial corrections in `12-ADVERSARIAL.md`; required-lane budget at most +6 s median of three idle runs against the unchanged 150 s / 240 s ceilings, per-plan caps 0.5, 1.0, 0.5, 1.0, 2.0, 0, 0, 0 s)
 
 Plans:
 - [x] 12-01-PLAN.md — DEV2-M8 ruling first, registry rows, core-mutants.sh --table/--expect/--id/--exclude-prefix with controls, fuzz-parsers.sh --preflight, three-source cartridge-map record, three idle lane baselines B12m (wave 1)
@@ -433,7 +433,7 @@ Plans:
 - [x] 12-05-PLAN.md — original SRAM guest, power cycle through an exported and re-imported file, controls, eight s0-replay contract cases and the facade status table (wave 5)
 - [x] 12-06-PLAN.md — two separate mutant tables (HiROM 8, SRAM 8) with hand-derived declared sets, standalone sweeps, two scheduled rows (wave 6)
 - [x] 12-07-PLAN.md — claims `cart-hirom-001` and `cart-sram-001` (diagnostic-only L0), three idle final lane windows and cumulative accounting, standalone sweep and fuzz runs, exclusion clone and verifier brief (wave 7)
-- [ ] 12-08-PLAN.md — verifier triage and fixes, honest CRT-01/CRT-02 close, PAL stop record (REG-01 stays stopped), handoff with the two non-blocking owner items (wave 8)
+- [x] 12-08-PLAN.md — verifier triage and fixes, honest CRT-01/CRT-02 close, PAL stop record (REG-01 stays stopped), handoff with the two non-blocking owner items (wave 8)
 
 ## Deferred Scope (not sequenced)
 
@@ -476,6 +476,7 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 | 9 | PPU-04 | 1 |
 | 10 | HRD-02, HRD-03, HRD-04, HRD-05 | 4 |
 | 11 | STA-01 (native done, WASI pending), DBG-01 | 2 |
+| 12 | CRT-01, CRT-02 (complete for the native part, narrowed; REG-01 stays v2) | 2 |
 
 ## Progress
 
@@ -495,7 +496,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 (Phas
 | 9. PPU Coverage Expansion | 8/8 | Complete (model-level, PPU-04; two non-blocking warnings, see 09-VERIFICATION.md) | 2026-12-02 |
 | 10. Evidence Hardening | 5/5 | Complete (local, model-level; 10-VERIFICATION.md passed with declared warnings) | 2026-12-02 |
 | 11. Save States and Trace Tooling | 9/9 | Complete natively (local, model-level; WASI half pending owner window, not run; 11-VERIFICATION.md human_needed) | 2026-12-03 |
-| 12. Cartridge and Region Breadth | 7/8 | In Progress | - |
+| 12. Cartridge and Region Breadth | 8/8 | Complete for the native part (local, model-level, L0 diagnostic-only; HiROM and LoROM battery SRAM narrowed, ExHiROM refused, PAL stopped at the source gate; verifier PASS WITH WARNINGS, all dispositioned in 12-VERIFIER-RESPONSE.md) | 2026-12-03 |
 
 ---
 *Roadmap created: 2026-11-09. Phase order, milestone boundary, Phase 6/7 order and the C3 frame-boundary choice are hypotheses subject to owner review.*
