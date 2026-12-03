@@ -12,7 +12,7 @@ scores:
 
 # Phases 6-9 audit (scope extended 2026-12-02 from Phases 6-7)
 
-Planning label, not a software version. Planning milestone 2 = Phases 6-9 (milestone 1 = Phases 1-5).
+Planning label, not a software version. Planning milestone 2 = Phases 6-9 (milestone 1 = Phases 1-5; milestone 3 = Phases 10-12, audited in `.planning/m3-MILESTONE-AUDIT.md`).
 
 ## Phase 8-9 closure (2026-12-02)
 
@@ -60,7 +60,7 @@ Original list (before closure):
 
 ## Phase 10 addendum (Evidence Hardening, 2026-12-02)
 
-Phase 10 is hardening of Phases 1-9 evidence, recorded here in the same style; it is not a new planning milestone and no release, tag or version exists.
+Phase 10 is hardening of Phases 1-9 evidence, recorded here in the same style; these Phase 10-12 records were originally absorbed here; as of 2026-12-03 they belong to planning milestone 3 and are audited in `.planning/m3-MILESTONE-AUDIT.md`, which supersedes this section. No release, tag or version exists.
 
 Verdict: passed (`.planning/phases/10-evidence-hardening/10-VERIFICATION.md`, 4/4 success criteria, HRD-02..05 complete, local and model-level).
 
@@ -80,7 +80,7 @@ Gaps and warnings (recorded, none hidden)
 
 ## Phase 11 addendum (Save States and Trace Tooling, 2026-12-03)
 
-Phase 11 is recorded here in the same style as Phase 10; it is not a new planning milestone and no release, tag or version exists.
+Phase 11 is recorded here in the same style as Phase 10; these Phase 10-12 records were originally absorbed here; as of 2026-12-03 they belong to planning milestone 3 and are audited in `.planning/m3-MILESTONE-AUDIT.md`, which supersedes this section. No release, tag or version exists.
 
 Verdict: human_needed at the time, now passed (`.planning/phases/11-save-states-and-trace-tooling/11-VERIFICATION.md`). Native half delivered (DBG-01 complete for the native part). Addendum 2026-12-03: the WASI half of ROADMAP success criterion 1 ran once on 37678e6 under an owner yes (PASS, 19.79 s, one recording, determinism control only, not portability; `docs/evidence/phase11-wasm-window-digest.md`), so STA-01 is Complete, narrowed.
 
@@ -99,7 +99,7 @@ Gaps and warnings (recorded, none hidden)
 
 ## Phase 12 addendum (Cartridge and Region Breadth, 2026-12-03)
 
-Phase 12 is recorded here in the same style as Phases 10 and 11; it is not a new planning milestone and no release, tag or version exists.
+Phase 12 is recorded here in the same style as Phases 10 and 11; these Phase 10-12 records were originally absorbed here; as of 2026-12-03 they belong to planning milestone 3 and are audited in `.planning/m3-MILESTONE-AUDIT.md`, which supersedes this section. No release, tag or version exists.
 
 Verdict: complete for the native part, narrowed (CRT-01, CRT-02), local, model-level, L0 diagnostic-only; REG-01 (PAL) stopped at the source gate and stays v2. Independent verification (`.planning/phases/12-cartridge-and-region-breadth/12-INDEPENDENT-VERIFICATION.md`, PASS WITH WARNINGS, no blocker) with every finding dispositioned in `12-VERIFIER-RESPONSE.md`; two test blind spots and one claim overstatement were fixed (HiROM work-RAM and `$7D` low-half peek rows, SRAM version-0 refusal, the trace sentence of `cart-sram-001`); the verifier's three real survivors are now killed by permanent test rows.
 

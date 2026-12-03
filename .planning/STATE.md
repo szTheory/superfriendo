@@ -3,8 +3,8 @@ gsd_state_version: "1.0"
 current_phase: 12
 current_phase_name: Cartridge and Region Breadth
 current_plan: "8 of 8 (Phase 12: 12-08 complete)"
-status: phase_complete
-stopped_at: Completed 12-08-PLAN.md
+status: milestone_complete
+stopped_at: Planning milestone 3 closed 2026-12-03 (Phases 10-12); no release, no tag
 last_updated: "2026-12-03T07:00:00.000Z"
 last_activity: 2026-12-03
 last_activity_desc: Plan 12-08 executed (verifier triage: test rows, claim wording, PAL stop record, final tree lane 132.97 s idle; CRT-01 and CRT-02 closed for the native part; handoff)
@@ -13,7 +13,7 @@ progress:
   total_phases: 12
   completed_phases: 12
   total_plans: 94
-  completed_plans: 90
+  completed_plans: 94
   percent: 100
 ---
 
@@ -21,16 +21,14 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-11)
+See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Every SNES/Super Famicom support claim is tied to a named hardware/region/cartridge profile and reproducible evidence, on a deterministic machine core independent of host concerns.
 **Current focus:** Phase 12 (Cartridge and Region Breadth) is complete for the native part (narrowed, local, model-level; PAL stopped at the source gate). No further phase is planned; owner items are in `.planning/phases/12-cartridge-and-region-breadth/12-HANDOFF.md`. Phase 11 is complete (the WASI half ran once on 37678e6 under an owner yes on 2026-12-03, PASS, one recording, determinism control only; window consumed). Phases 1-10 are complete (milestones 1 and 2 closed or complete without a release; Phase 10 evidence hardening complete locally).
 
 ## Current Position
 
-**Update 2026-12-02 (Phase 7 COMPLETE):** the owner's "follow ur recs" (`docs/decisions/phase7-owner-batch-2026-12-02.md`) amended ROADMAP SC2 and APU-01 to modelled DSP formulas (hardware-accurate quirks later, needing a G3-class fixture decision) and approved the S0 profile APU-label revision (`docs/decisions/G4-profile-revision-apu-labels.md`, successor scope record `docs/decisions/phase7-audio-scope.md`; the old G4 hash stays traceable). W1 closed (19 APU mutants). Final required lane on clean 7495725: PASS 48/48, 48 controls, 58.71 s, load 7.36 at start; owner-local 2/2 in 49.09 s; the first attempt on 3783400 failed 45/48 on a hard-coded confirmation date in the runner (fixed). Evidence: 07-VERIFICATION.md. Nothing pushed or tagged; G6, G7, G10, G11 untouched.
 
-Earlier update (superseded): **Update 2026-12-02 (Phases 6-7 close):** Phase 6 COMPLETE (required lane 48/48 in 79 s and owner-local lane 2/2 on 9f21186, local). Phase 7 executed and lane-verified but NOT marked complete: independent verification (`.planning/phases/07-audio-subsystem/07-INDEPENDENT-VERIFICATION.md`) is gaps_found because the ROADMAP text "DSP quirks at sample level" is unmet (owner decision B1); APU-02..04 complete. Lane timing 79.28 s vs 150 s idle / 240 s loaded targets (reported, not enforced; load not recorded). Four earlier failing required runs (registry duplicate kind, two over-long claim statements, identity-validate order) were real defects, fixed. Audit: `.planning/m2-MILESTONE-AUDIT.md`. No tag, version or release. G6, G7, G10, G11 untouched.
 
 Phase: 12 (Cartridge and Region Breadth) complete for the native part 2026-12-03 (`12-INDEPENDENT-VERIFICATION.md` PASS WITH WARNINGS, all findings dispositioned in `12-VERIFIER-RESPONSE.md`); Phase 11 (Save States and Trace Tooling) closed 2026-12-03 (`11-VERIFICATION.md` passed after the WASI window: native half delivered, WASI half run once on 37678e6, PASS, one recording, determinism control only); plans 11-01 to 11-08 executed locally (summaries on disk), 11-09 (verifier triage) executed with the WASM window ask left to the orchestrator. Phases 1-10 complete (Phase 10: `10-VERIFICATION.md` passed with declared warnings).
 Current Plan: 8 of 8 (Phase 12: 12-08 complete)
@@ -38,7 +36,6 @@ Total Plans in Phase: 8
 Status: Phase 12 complete for the native part (narrowed; local, model-level, L0 diagnostic-only; PAL stopped, REG-01 stays v2). Open owner items, neither a blocker: optional PAL slice from two community sources (default stays stopped); the Phase 11 WASM window was approved and consumed on 37678e6 (2026-12-03, PASS, 19.79 s); a repeat needs a new ask
 Last activity: 2026-12-03 — Plan 12-08 executed (verifier triage: HiROM work-RAM and low-half rows, SRAM version-0 row, `cart-sram-001` trace wording, PAL manual re-read against the recorded hash and decision record, final tree lane PASS 52/52 in 132.97 s idle, CRT-01 and CRT-02 closed for the native part, handoff)
 
-Checkpoint: Plan 04-09 results are in 04-RUNTIME.md and 04-09-SUMMARY.md. Plan 04-10 local CI review and consumer handoff are recorded; no external CI action occurred.
 
 Progress: [██████████] 100% (Phases 1-12 complete, Phases 11 and 12 native part only; Phases 6-10 local and model-level; no release)
 
@@ -201,7 +198,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-06: trace step is one advance(1) call; kind rule idle/cpu/dma(r=2d)/mixed; default hash-every 1, row uses 20
 - [Phase 11]: 11-07: record differences are named rec[I].SUB (rec.count, footer.KEY); a trace without footer is a cut trace (eof); --bytes checks length first; tool mutants sweep inside the trace-diff row, not in checks/mutants.tsv
 - [Phase 11]: 11-08: budget measure is wall-clock delta against B0 at idle (+32.6 s of +40 s); WASI snapshot workload is the S0 PASS guest (runner refuses snapshot options with --workload-content-sha256); WASM window not approved
-- [Phase 11]: 11-09: resume cursor derived from the snapshot queue count (verifier W1); W2 closed by cases without new mutants; STA-01 and DBG-01 stay Pending (native done, WASI pending owner window) until the orchestrator closes Phase 11
+- [Phase 11]: 11-09: resume cursor derived from the snapshot queue count (verifier W1); W2 closed by cases without new mutants; STA-01 and DBG-01 were Pending at that time (now Complete, narrowed; native done, WASI pending owner window) until the orchestrator closes Phase 11
 - [Phase 12]: DEV2-M8: required mutant table stays 91 plus none; two separate tables of at most 8 rows with own counts, swept by --table/--expect/--id; required sweep excludes cart.* and sram.*
 - [Phase 12]: 12-02: HiROM under s0-ntsc-hirom (core and facade only); sizeof(xkq_core_snes) pinned per pointer width; (mapping 1, sram_allowed 1) is a permanent snes.sram-unsupported; $40-$7D mirror stays community-sourced
 - [Phase 12]: 12-04: SRAM window, blank-is-zero and no write protection are model conventions (weakly sourced); header size vs length checked length first
@@ -280,10 +277,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-03T06:02:58.763Z
-Stopped at: Completed 12-07-PLAN.md
+Stopped at: Planning milestone 3 closed (Phases 10-12), 2026-12-03
 Resume file: None
 
-Next actor: Phase 11 is owner-approved and ready to plan (no gate pending); owner decisions still needed for release items. Phases 1-10 are complete (planning milestone 1 closed without a release; planning milestone 2 audited in `.planning/m2-MILESTONE-AUDIT.md`, scope extended to Phases 6-9). Owner decisions still needed: G6, G7 (LFU-04), G10, G11, a G3-class fixture decision before any DSP-accuracy phase, and the choice of the next phase (timing fidelity and profile breadth, or release readiness). A new WASM parity window is requested only when the next core change makes it worthwhile (`docs/decisions/phase9-half-colour-rule-2026-12-02.md`). Historical text about Phases 5-7 gates is superseded.
+Next actor: none inside planning milestones 1-3; all three are closed locally without a release or tag (`.planning/m1-MILESTONE-AUDIT.md`, `.planning/m2-MILESTONE-AUDIT.md`, `.planning/m3-MILESTONE-AUDIT.md`). Everything blocked is in ROADMAP "Future milestone (not started)". The owner unblocks it by replying to `docs/decisions/owner-decision-packet-g6-g7-g10-g11.md` (G10, G11, G7, G6, G3-class DSP fixture, PAL, next direction). Open informational items: idle lane reading 155.03 s vs the 150 s reported target (one reading at load 4.7), facade names awaiting owner review. Standing local-lane approval ended with the close of Phase 12.
 - Hosted run 46794378889 (window 4, A2 b614af9b71dd, 2026-12-02) concluded success: lane 42/42 in 61 s, `--evidence-check` passed; FND-05 and FND-06 Complete. Window consumed; Actions disabled; 8 runs (an extra push-triggered run started when Actions was enabled), about $0.65 estimated.
 
 **Phase 11 close (2026-12-03):** DBG-01 complete for the native part; STA-01 Complete, narrowed: the WASM window ran once on 37678e6 (owner "follow ur recs" 2026-12-03, PASS, 19.79 s, one recording, determinism control only; digest `docs/evidence/phase11-wasm-window-digest.md`); the window is consumed. Idle required-lane reading on 37678e6 is in `docs/checks.md`. Nothing pushed or tagged; G6, G7, G10, G11 untouched. Next: Phase 12.

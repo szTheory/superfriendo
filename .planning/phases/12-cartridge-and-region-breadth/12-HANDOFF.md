@@ -24,3 +24,5 @@ Cumulative attributed addition 3.7 s against the +6.0 s target; three idle runs 
 (a) Optional, not a blocker: accept two cross-checked community sources for a diagnostic-only PAL model-assumption slice. Default: PAL stays stopped (`docs/decisions/phase12-pal-source-gate-2026-12-02.md`). Nothing in the plan set depends on it.
 
 (b) The Phase 11 WASM window ask is regenerated after Phase 12 closes: run `scripts/wasm-window-ask.sh` on a post-Phase-12 clean frozen hash and ask for a one-line yes quoting that hash. The earlier ask's hash lapsed with every later commit, and an old yes does not carry over. Nothing is asked now; the window is not approved and not run.
+
+> Correction 2026-12-03 (milestone 3 close): item (b) is superseded. The Phase 11 WASM window was approved by the owner and consumed once on 37678e6 (PASS, 19.79 s, one recording; `docs/decisions/phase11-wasm-window-2026-12-03.md`). It is consumed; any repeat is a new ask. Nothing about it is open. The only open item here is (a), now filed under the future milestone.
