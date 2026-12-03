@@ -16,7 +16,7 @@ rewritten (the current tree is clean of both). No release, tag or binary distrib
 
 ## Observed facts (read-only, GitHub API)
 
-Visibility PUBLIC; Actions disabled; 8 workflow runs in total; secret scanning, push protection and Dependabot security
+Visibility PUBLIC; Actions disabled at the time (enabled later the same day by the owner, `github-settings-and-actions-2026-12-03.md`); 8 workflow runs in total; secret scanning, push protection and Dependabot security
 updates disabled; the repository description still reads "(private working repo)" and topics are empty; GitHub has not yet
 detected the licence.
 

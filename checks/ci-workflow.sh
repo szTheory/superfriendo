@@ -386,6 +386,8 @@ authority_check() {
     'amended_max_run_cost_usd=1.55' \
     'max_runs=one' \
     'workflow_triggers=push-main,pull-request-main,workflow_dispatch' \
+    # NOTE (G5 sixth amendment, 2026-12-03): repository_actions/enable_actions/max_runs are the FROZEN approval-time text of the owner-approved record, not the
+    # current state (Actions are enabled by the owner; docs/decisions/github-settings-and-actions-2026-12-03.md). The record is never rewritten to match.
     'repository_actions=disabled-until-runtime-window' \
     'enable_actions=after-window-approval' \
     'repeat_run_spend=owner-accepted-per-trigger' \
