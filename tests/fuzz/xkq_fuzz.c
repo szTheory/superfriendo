@@ -109,6 +109,8 @@ static const idrow REC_IDS[] = {
 
 #define HDR_COMMON_UNREACHED_TRUNC \
   "dominated: after the size-too-small and size-not-power-of-two gates every size holds the 0x40 header bytes"
+#define HDR_PROFILE_BOUND_UNREACHED \
+  "profile-bound id: the driver creates only s0-ntsc-lorom; covered by core case cart.hirom-validate-accept"
 static const idrow HDR_IDS[] = {
     {"snes.null-content", NULL},
     {"snes.size-too-small", NULL},
@@ -118,6 +120,7 @@ static const idrow HDR_IDS[] = {
     {"snes.header-truncated", HDR_COMMON_UNREACHED_TRUNC},
     {"snes.header-ambiguous", NULL},
     {"snes.mapping-unsupported", NULL},
+    {"snes.mapping-profile-mismatch", HDR_PROFILE_BOUND_UNREACHED},
     {"snes.header-missing", NULL},
     {"snes.cartridge-unsupported", NULL},
     {"snes.sram-unsupported", NULL},
@@ -139,6 +142,7 @@ static const idrow FAC_IDS[] = {
     {"snes.header-truncated", HDR_COMMON_UNREACHED_TRUNC},
     {"snes.header-ambiguous", NULL},
     {"snes.mapping-unsupported", NULL},
+    {"snes.mapping-profile-mismatch", HDR_PROFILE_BOUND_UNREACHED},
     {"snes.header-missing", NULL},
     {"snes.cartridge-unsupported", NULL},
     {"snes.sram-unsupported", NULL},
