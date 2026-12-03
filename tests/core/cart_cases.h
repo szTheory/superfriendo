@@ -698,3 +698,476 @@ static void case_sram_window_tracer(void) {
   free(snes);
   free(img);
 }
+
+/* Independent CRC-32C of the test file: bitwise, reflected, polynomial 0x82F63B78 (the Castagnoli polynomial reversed), written
+ * without calling or copying xkq_core_crc32c. Vectors in sram.crc-vector. */
+static uint32_t sram_test_crc(const uint8_t *p, uint32_t n) {
+  uint32_t crc = 0xFFFFFFFFu;
+  uint32_t i;
+  uint32_t k;
+  for (i = 0u; i < n; i++) {
+    crc ^= (uint32_t)p[i];
+    for (k = 0u; k < 8u; k++) {
+      if ((crc & 1u) != 0u) crc = (crc >> 1) ^ 0x82F63B78u;
+      else crc = crc >> 1;
+    }
+  }
+  return crc ^ 0xFFFFFFFFu;
+}
+
+/* The literal payload pattern of the identity case (a function of the index only). */
+static uint32_t sram_pat(uint32_t i) { return (i & 0xFFu) ^ 0xA5u; }
+
+static void sram_test_put32(uint8_t *p, uint32_t at, uint32_t v) {
+  p[at] = (uint8_t)(v & 0xFFu);
+  p[at + 1u] = (uint8_t)((v >> 8) & 0xFFu);
+  p[at + 2u] = (uint8_t)((v >> 16) & 0xFFu);
+  p[at + 3u] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static uint32_t sram_test_get32(const uint8_t *p, uint32_t at) {
+  return (uint32_t)p[at] | ((uint32_t)p[at + 1u] << 8) | ((uint32_t)p[at + 2u] << 16) | ((uint32_t)p[at + 3u] << 24);
+}
+
+/* A battery machine over the 32 KiB image (type 2, RAM size byte `sram_byte`, ROM fill 0x33, tag 0xC7 at file 0). */
+static xkq_core_snes *sram_machine(uint8_t *img, uint32_t sram_byte) {
+  xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  CHECK(snes != NULL);
+  build_sram_image(img, 2u, sram_byte, 0x33u);
+  img[0] = 0xC7u;
+  CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, 0x8000u, 0u, 1u) == (const char *)0);
+  return snes;
+}
+
+static void case_sram_crc_vector(void) {
+  static const uint8_t digits[9] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+  uint8_t z[32];
+  uint8_t f[32];
+  uint8_t pat[1000];
+  uint32_t i;
+  for (i = 0u; i < 32u; i++) {
+    z[i] = 0x00u;
+    f[i] = 0xFFu;
+  }
+  for (i = 0u; i < 1000u; i++) pat[i] = (uint8_t)((i * 31u + 7u) & 0xFFu);
+  CHECK(sram_test_crc(digits, 9u) == 0xE3069283u);
+  CHECK(sram_test_crc(z, 32u) == 0x8A9136AAu);
+  CHECK(sram_test_crc(f, 32u) == 0x62A8AB43u);
+  CHECK(sram_test_crc(pat, 1000u) == xkq_core_crc32c(pat, 1000u));
+}
+
+static void sram_expect_validate(uint8_t *img, uint32_t type, uint32_t sbyte, const char *expected, uint32_t row) {
+  const char *actual;
+  build_sram_image(img, type, sbyte, 0x33u);
+  actual = xkq_core_snes_validate_cart(img, 0x8000u, 0u, 1u);
+  if ((actual == (const char *)0) != (expected == (const char *)0) ||
+      (actual != (const char *)0 && strcmp(actual, expected) != 0))
+    case_failf("battery row %u (type %02x, size byte %u) expected %s, got %s", (unsigned)row, (unsigned)type, (unsigned)sbyte,
+               expected == (const char *)0 ? "accepted" : expected, actual == (const char *)0 ? "accepted" : actual);
+}
+
+static void case_sram_validate_pairs(void) {
+  uint8_t *img = (uint8_t *)malloc(0x8000u);
+  uint8_t *base = (uint8_t *)malloc(0x8000u);
+  uint8_t *himg = (uint8_t *)malloc(0x10000u);
+  xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  static const uint32_t sizes[5] = {2048u, 4096u, 8192u, 16384u, 32768u};
+  /* one-field twins on the acceptance base: file offset, new value, literal id (same under both profiles) */
+  static const uint32_t twin_off[9] = {0x7FD5u, 0x7FD5u, 0x7FD9u, 0x7FD9u, 0x7FFDu, 0x7FDEu, 0x7FD7u, 0x7FD7u, 0x7FD5u};
+  static const uint32_t twin_val[9] = {0x10u, 0x21u, 0xFFu, 0x02u, 0x00u, 0x00u, 13u, 4u, 0x30u};
+  static const char *const twin_id[9] = {"snes.header-missing", "snes.mapping-unsupported", "snes.region-ambiguous",
+                                         "snes.region-not-ntsc", "snes.reset-vector-invalid", "snes.checksum-invalid",
+                                         "snes.declared-size-invalid", "snes.declared-size-mismatch", ""};
+  uint32_t i;
+  CHECK(img != NULL && base != NULL && himg != NULL && snes != NULL);
+  sram_expect_validate(img, 0u, 0u, (const char *)0, 0u);
+  build_sram_image(img, 0u, 0u, 0x33u);
+  CHECK(xkq_core_snes_power_on_cart(snes, 1u, img, 0x8000u, 0u, 1u) == (const char *)0 && snes->cart.sram_size == 0u);
+  for (i = 0u; i < 5u; i++) {
+    sram_expect_validate(img, 2u, i + 1u, (const char *)0, 1u + i);
+    build_sram_image(img, 2u, i + 1u, 0x33u);
+    CHECK(xkq_core_snes_power_on_cart(snes, 1u, img, 0x8000u, 0u, 1u) == (const char *)0 && snes->cart.sram_size == sizes[i]);
+  }
+  sram_expect_validate(img, 2u, 0u, "snes.sram-type-mismatch", 10u);
+  sram_expect_validate(img, 0u, 1u, "snes.sram-type-mismatch", 11u);
+  sram_expect_validate(img, 2u, 6u, "snes.sram-unsupported", 12u);
+  sram_expect_validate(img, 0u, 6u, "snes.sram-unsupported", 13u); /* size range before mismatch */
+  sram_expect_validate(img, 1u, 0u, "snes.cartridge-unsupported", 14u);
+  sram_expect_validate(img, 1u, 1u, "snes.cartridge-unsupported", 15u);
+  sram_expect_validate(img, 3u, 0u, "snes.cartridge-unsupported", 16u);
+  sram_expect_validate(img, 0x13u, 1u, "snes.cartridge-unsupported", 17u);
+  sram_expect_validate(img, 0xF3u, 0u, "snes.cartridge-unsupported", 18u);
+  sram_expect_validate(img, 1u, 6u, "snes.cartridge-unsupported", 19u); /* type before size range */
+  /* the confirmed profile keeps its pin values for the same two images */
+  build_sram_image(img, 2u, 1u, 0x33u);
+  CHECK(strcmp(xkq_core_snes_validate_cart(img, 0x8000u, 0u, 0u), "snes.cartridge-unsupported") == 0);
+  build_sram_image(img, 0u, 1u, 0x33u);
+  CHECK(strcmp(xkq_core_snes_validate_cart(img, 0x8000u, 0u, 0u), "snes.sram-unsupported") == 0);
+  /* every non-type/size field answers the same literal id under both profiles (acceptance base: type 2, byte 1 vs 0, 0) */
+  for (i = 0u; i < 9u; i++) {
+    const char *under_battery;
+    const char *under_confirmed;
+    build_sram_image(img, 2u, 1u, 0x33u);
+    build_sram_image(base, 0u, 0u, 0x33u);
+    img[twin_off[i]] = (uint8_t)twin_val[i];
+    base[twin_off[i]] = (uint8_t)twin_val[i];
+    under_battery = xkq_core_snes_validate_cart(img, 0x8000u, 0u, 1u);
+    under_confirmed = xkq_core_snes_validate_cart(base, 0x8000u, 0u, 0u);
+    if (twin_id[i][0] == '\0') {
+      CHECK(under_battery == (const char *)0 && under_confirmed == (const char *)0); /* mode 0x30 stays accepted */
+    } else {
+      CHECK(under_battery != (const char *)0 && strcmp(under_battery, twin_id[i]) == 0);
+      CHECK(under_confirmed != (const char *)0 && strcmp(under_confirmed, twin_id[i]) == 0);
+    }
+  }
+  /* D-05: HiROM with sram_allowed 1 is never routed into the battery rules, even with the battery type and size bytes */
+  cart_build(himg, 0x10000u, 0xFFC0u, 0x21u, 6u);
+  CHECK(xkq_core_snes_validate_cart(himg, 0x10000u, 1u, 0u) == (const char *)0);
+  CHECK(strcmp(xkq_core_snes_validate_cart(himg, 0x10000u, 1u, 1u), "snes.sram-unsupported") == 0);
+  himg[0xFFD8u] = 1u;
+  CHECK(strcmp(xkq_core_snes_validate_cart(himg, 0x10000u, 1u, 1u), "snes.sram-unsupported") == 0);
+  himg[0xFFD6u] = 2u; /* the battery rules would accept type 2 with byte 1; HiROM answers by its own header rule */
+  CHECK(strcmp(xkq_core_snes_validate_cart(himg, 0x10000u, 1u, 1u), "snes.cartridge-unsupported") == 0);
+  free(snes);
+  free(himg);
+  free(base);
+  free(img);
+}
+
+static void case_sram_window_map(void) {
+  uint8_t *img = (uint8_t *)malloc(0x8000u);
+  uint8_t *copy = (uint8_t *)malloc(0x8000u);
+  xkq_core_snes *snes;
+  static const uint32_t banks[6] = {0x70u, 0x75u, 0x7Du, 0xF0u, 0xF8u, 0xFFu};
+  uint32_t i;
+  uint32_t b;
+  uint32_t j;
+  CHECK(img != NULL && copy != NULL);
+  snes = sram_machine(img, 1u);
+  img[1] = 0xC8u;
+  img[2] = 0xC9u;
+  for (i = 0u; i < 0x8000u; i++) copy[i] = img[i];
+  /* fixed rows: index 0x7FF is reached at offsets $07FF, $0FFF and $7FFF; one write is visible in every bank of the window */
+  sram_bus_write(snes, 0x707FFFu, 0x22u);
+  CHECK(sram_bus_read(snes, 0x7007FFu) == 0x22u && sram_bus_read(snes, 0x700FFFu) == 0x22u);
+  CHECK(sram_bus_read(snes, 0x7D07FFu) == 0x22u && sram_bus_read(snes, 0xF007FFu) == 0x22u && sram_bus_read(snes, 0xFF7FFFu) == 0x22u);
+  CHECK(snes->cart.sram[0x7FFu] == 0x22u);
+  sram_bus_write(snes, 0x7D0000u, 0x33u);
+  CHECK(sram_bus_read(snes, 0x700000u) == 0x33u && sram_bus_read(snes, 0xF00000u) == 0x33u);
+  CHECK(sram_bus_read(snes, 0x700800u) == 0x33u && sram_bus_read(snes, 0x701000u) == 0x33u);
+  sram_bus_write(snes, 0xFF7FFFu, 0x44u);
+  CHECK(sram_bus_read(snes, 0x7007FFu) == 0x44u && snes->cart.sram[0x7FFu] == 0x44u);
+  /* 2048 distinct indexes through $70, read back through six banks and eight mirrors */
+  for (i = 0u; i < 2048u; i++) sram_bus_write(snes, 0x700000u + i, (i * 7u + 3u) & 0xFFu);
+  for (b = 0u; b < 6u; b++) {
+    for (j = 0u; j < 16u; j++) {
+      for (i = 0u; i < 2048u; i += 61u) CHECK(sram_bus_read(snes, (banks[b] << 16) + j * 0x800u + i) == ((i * 7u + 3u) & 0xFFu));
+    }
+  }
+  /* WRAM banks keep their own bytes at the same offsets */
+  sram_bus_write(snes, 0x700000u, 0x5Cu);
+  sram_bus_write(snes, 0x7E0000u, 0xABu);
+  sram_bus_write(snes, 0x7F0000u, 0xCDu);
+  CHECK(sram_bus_read(snes, 0x7E0000u) == 0xABu && sram_bus_read(snes, 0x7F0000u) == 0xCDu && sram_bus_read(snes, 0x700000u) == 0x5Cu);
+  CHECK(snes->cart.sram[0] == 0x5Cu && snes->state.wram[0] == 0xABu && snes->state.wram[0x10000u] == 0xCDu);
+  /* the upper half of the window banks is ROM, not RAM, and ROM bytes never change */
+  CHECK(sram_bus_read(snes, 0x708000u) == 0xC7u && sram_bus_read(snes, 0x708001u) == 0xC8u && sram_bus_read(snes, 0x708002u) == 0xC9u);
+  sram_bus_write(snes, 0x708000u, 0x99u);
+  CHECK(sram_bus_read(snes, 0x708000u) == 0xC7u);
+  for (i = 0u; i < 0x8000u; i++) CHECK(img[i] == copy[i]);
+  for (i = 0u; i < 256u; i++) CHECK(sram_bus_read(snes, 0x808000u + i) == (uint32_t)copy[i]);
+  free(snes);
+  /* a 32 KiB cart uses all 32768 indexes, and offset $7FFF lands at array index 0x7FFF */
+  snes = sram_machine(img, 5u);
+  CHECK(snes->cart.sram_size == 32768u);
+  for (i = 0u; i < 0x8000u; i++) sram_bus_write(snes, 0x700000u + i, sram_pat(i));
+  for (i = 0u; i < 0x8000u; i++) CHECK(snes->cart.sram[i] == (uint8_t)sram_pat(i));
+  for (i = 0u; i < 0x8000u; i += 17u) CHECK(sram_bus_read(snes, 0xF00000u + i) == sram_pat(i));
+  CHECK(snes->cart.sram[0x7FFFu] == (uint8_t)sram_pat(0x7FFFu));
+  free(snes);
+  free(copy);
+  free(img);
+}
+
+static void case_sram_no_sram_regression(void) {
+  uint8_t *img = (uint8_t *)malloc(0x8000u);
+  xkq_core_snes *plain = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  xkq_core_snes *batt = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  uint8_t *wa = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *wb = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint32_t i;
+  CHECK(img != NULL && plain != NULL && batt != NULL && wa != NULL && wb != NULL);
+  build_sram_image(img, 0u, 0u, 0x33u);
+  img[0] = 0xC7u;
+  CHECK(xkq_core_snes_power_on(plain, 0x0123456789ABCDEFULL, img, 0x8000u) == (const char *)0);
+  CHECK(xkq_core_snes_power_on_cart(batt, 0x0123456789ABCDEFULL, img, 0x8000u, 0u, 1u) == (const char *)0);
+  CHECK(batt->cart.sram_size == 0u && batt->cart.sram_allowed == 1u);
+  sram_bus_write(plain, 0x700000u, 0x5Au);
+  sram_bus_write(batt, 0x700000u, 0x5Au);
+  sram_bus_write(plain, 0xF00123u, 0x5Bu);
+  sram_bus_write(batt, 0xF00123u, 0x5Bu);
+  CHECK(sram_bus_read(plain, 0x700000u) == 0xC7u && sram_bus_read(batt, 0x700000u) == 0xC7u);
+  CHECK(sram_bus_read(plain, 0xF00123u) == sram_bus_read(batt, 0xF00123u));
+  CHECK(xkq_core_sys_write_state(&plain->state, wa, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(xkq_core_sys_write_state(&batt->state, wb, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  for (i = 0u; i < XKQ_SNES_STATE_BYTES; i++) CHECK(wa[i] == wb[i]);
+  for (i = 0u; i < XKQ_SNES_SRAM_MAX_BYTES; i++) CHECK(plain->cart.sram[i] == 0u && batt->cart.sram[i] == 0u);
+  free(wb);
+  free(wa);
+  free(batt);
+  free(plain);
+  free(img);
+}
+
+static void case_sram_zero_fill_reload(void) {
+  uint8_t *img = (uint8_t *)malloc(0x8000u);
+  xkq_core_snes *snes;
+  uint32_t i;
+  CHECK(img != NULL);
+  snes = sram_machine(img, 5u);
+  sram_bus_write(snes, 0x707FFFu, 0xE1u);
+  sram_bus_write(snes, 0x700000u, 0xE2u);
+  CHECK(snes->cart.sram[0x7FFFu] == 0xE1u && snes->cart.sram[0] == 0xE2u);
+  /* a no-SRAM load clears the flags and the whole array */
+  build_sram_image(img, 0u, 0u, 0x33u);
+  CHECK(xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, img, 0x8000u) == (const char *)0);
+  CHECK(snes->cart.sram_size == 0u && snes->cart.sram_allowed == 0u);
+  for (i = 0u; i < 32768u; i++) CHECK(snes->cart.sram[i] == 0u);
+  /* a reload with another size clears the old bytes (struct poke covers every index) */
+  build_sram_image(img, 2u, 5u, 0x33u);
+  CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, 0x8000u, 0u, 1u) == (const char *)0);
+  for (i = 0u; i < 32768u; i++) snes->cart.sram[i] = 0xFFu;
+  build_sram_image(img, 2u, 2u, 0x33u);
+  CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, 0x8000u, 0u, 1u) == (const char *)0);
+  CHECK(snes->cart.sram_size == 4096u && snes->cart.sram_allowed == 1u);
+  for (i = 0u; i < 32768u; i++) CHECK(snes->cart.sram[i] == 0u);
+  free(snes);
+  free(img);
+}
+
+static void case_sram_export_import_identity(void) {
+  static const uint8_t prof[18] = {'s', '0', '-', 'n', 't', 's', 'c', '-', 'l', 'o', 'r', 'o', 'm', '-', 's', 'r', 'a', 'm'};
+  static const uint32_t bytes_code[2] = {1u, 5u};
+  static const uint32_t n_lit[2] = {2048u, 32768u};
+  static const uint32_t total_lit[2] = {2100u, 32820u};
+  uint8_t *img = (uint8_t *)malloc(0x8000u);
+  uint8_t *e1 = (uint8_t *)malloc(32820u);
+  uint8_t *e2 = (uint8_t *)malloc(32820u);
+  uint8_t *e3 = (uint8_t *)malloc(32820u);
+  uint32_t r;
+  uint32_t i;
+  CHECK(img != NULL && e1 != NULL && e2 != NULL && e3 != NULL);
+  for (r = 0u; r < 2u; r++) {
+    xkq_core_snes *a = sram_machine(img, bytes_code[r]);
+    xkq_core_snes *b;
+    uint32_t n = n_lit[r];
+    uint32_t total = total_lit[r];
+    for (i = 0u; i < n; i++) a->cart.sram[i] = (uint8_t)sram_pat(i);
+    CHECK(xkq_core_snes_sram_export_size(a) == total);
+    CHECK(xkq_core_snes_sram_export(a, e1, total) == total);
+    CHECK(e1[0] == 0x58u && e1[1] == 0x4Bu && e1[2] == 0x51u && e1[3] == 0x42u && e1[4] == 1u);
+    CHECK(e1[5] == 0u && e1[6] == 0u && e1[7] == 0u);
+    CHECK(e1[8] == 48u && e1[9] == 0u && e1[10] == 0u && e1[11] == 0u);
+    for (i = 0u; i < 18u; i++) CHECK(e1[12u + i] == prof[i]);
+    for (i = 30u; i < 36u; i++) CHECK(e1[i] == 0u);
+    CHECK(sram_test_get32(e1, 36u) == n);
+    CHECK(sram_test_get32(e1, 40u) == sram_test_crc(img, 0x8000u));
+    CHECK(e1[44] == 0u && e1[45] == 0u && e1[46] == 0u && e1[47] == 0u);
+    for (i = 0u; i < n; i++) CHECK(e1[48u + i] == (uint8_t)sram_pat(i));
+    CHECK(sram_test_get32(e1, 48u + n) == sram_test_crc(e1, 48u + n));
+    CHECK(xkq_core_snes_sram_export(a, e2, total) == total);
+    for (i = 0u; i < total; i++) CHECK(e1[i] == e2[i]);
+    /* too small a capacity writes nothing and answers 0 */
+    for (i = 0u; i < total; i++) e3[i] = 0x77u;
+    CHECK(xkq_core_snes_sram_export(a, e3, total - 1u) == 0u);
+    for (i = 0u; i < total; i++) CHECK(e3[i] == 0x77u);
+    /* import into a fresh machine of the same cartridge, then export: byte identical */
+    b = sram_machine(img, bytes_code[r]);
+    CHECK(xkq_core_snes_sram_gate(b) == 0u);
+    CHECK(xkq_core_snes_sram_import(b, e1, total) == (const char *)0);
+    for (i = 0u; i < n; i++) CHECK(b->cart.sram[i] == (uint8_t)sram_pat(i));
+    CHECK(xkq_core_snes_sram_export(b, e3, total) == total);
+    for (i = 0u; i < total; i++) CHECK(e1[i] == e3[i]);
+    free(b);
+    free(a);
+  }
+  free(e3);
+  free(e2);
+  free(e1);
+  free(img);
+}
+
+/* Applies one edit to a copy of the valid file `good`, optionally recomputes the trailer with the independent helper, imports
+ * into the machine and expects the refusal id; the whole envelope must equal the twin copy afterwards. */
+static void sram_expect_refusal(xkq_core_snes *snes, xkq_core_snes *twin, const uint8_t *good, uint32_t good_n, uint8_t *work,
+                                uint32_t work_n, uint32_t row, const char *expected) {
+  const char *actual = xkq_core_snes_sram_import(snes, work, work_n);
+  uint32_t i;
+  (void)good;
+  (void)good_n;
+  if (actual == (const char *)0 || strcmp(actual, expected) != 0)
+    case_failf("refusal row %u expected %s, got %s", (unsigned)row, expected, actual == (const char *)0 ? "accepted" : actual);
+  for (i = 0u; i < (uint32_t)sizeof(*snes); i++)
+    if (((const uint8_t *)snes)[i] != ((const uint8_t *)twin)[i]) case_failf("refusal row %u changed envelope byte %u", (unsigned)row, (unsigned)i);
+}
+
+static void sram_reseal(uint8_t *work, uint32_t n) { sram_test_put32(work, n - 4u, sram_test_crc(work, n - 4u)); }
+
+static void sram_reload_good(uint8_t *work, const uint8_t *good, uint32_t n) {
+  uint32_t i;
+  for (i = 0u; i < n; i++) work[i] = good[i];
+}
+
+static void case_sram_import_refusals(void) {
+  uint8_t *img = (uint8_t *)malloc(0x8000u);
+  uint8_t *good = (uint8_t *)malloc(2200u);
+  uint8_t *work = (uint8_t *)malloc(2200u);
+  xkq_core_snes *src = (xkq_core_snes *)0;
+  xkq_core_snes *snes;
+  xkq_core_snes *twin = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  uint32_t i;
+  uint32_t row = 0u;
+  CHECK(img != NULL && good != NULL && work != NULL && twin != NULL);
+  src = sram_machine(img, 1u);
+  for (i = 0u; i < 2048u; i++) src->cart.sram[i] = (uint8_t)sram_pat(i);
+  CHECK(xkq_core_snes_sram_export(src, good, 2200u) == 2100u);
+  good[2100] = 0u;
+  free(src);
+  snes = sram_machine(img, 1u); /* receiving machine: same cartridge, blank RAM, clock 0 */
+#define SRAM_REFUSE(EDIT, RESEAL, N, ID)                                                         \
+  do {                                                                                           \
+    sram_reload_good(work, good, 2200u);                                                         \
+    EDIT;                                                                                        \
+    if ((RESEAL) != 0u) sram_reseal(work, (N));                                                  \
+    memcpy(twin, snes, sizeof(*snes));                                                           \
+    sram_expect_refusal(snes, twin, good, 2100u, work, (N), row++, (ID));                        \
+  } while (0)
+  SRAM_REFUSE(work[0] ^= 1u, 1u, 2100u, "sram.magic");
+  SRAM_REFUSE(work[4] = 2u, 1u, 2100u, "sram.version");
+  SRAM_REFUSE(work[8] = 49u, 1u, 2100u, "sram.header");
+  SRAM_REFUSE(work[12] = 'x', 1u, 2100u, "sram.profile");
+  SRAM_REFUSE(work[12u + 20u] = 1u, 1u, 2100u, "sram.profile"); /* a non-zero byte after the first NUL */
+  SRAM_REFUSE(sram_test_put32(work, 36u, 4096u), 1u, 2100u, "sram.size");
+  SRAM_REFUSE(sram_test_put32(work, 36u, 3000u), 1u, 2100u, "sram.size");
+  SRAM_REFUSE(work[40] ^= 1u, 1u, 2100u, "sram.content");
+  SRAM_REFUSE(work[5] = 1u, 1u, 2100u, "sram.reserved");
+  SRAM_REFUSE(work[6] = 1u, 1u, 2100u, "sram.reserved");
+  SRAM_REFUSE(work[7] = 1u, 1u, 2100u, "sram.reserved");
+  SRAM_REFUSE(work[44] = 1u, 1u, 2100u, "sram.reserved");
+  SRAM_REFUSE(work[47] = 1u, 1u, 2100u, "sram.reserved");
+  /* order: magic before version before header, when two fields are bad at once */
+  SRAM_REFUSE(work[0] ^= 1u; work[4] = 2u, 1u, 2100u, "sram.magic");
+  SRAM_REFUSE(work[4] = 2u; work[8] = 49u, 1u, 2100u, "sram.version");
+  SRAM_REFUSE(work[8] = 49u; work[12] = 'x', 1u, 2100u, "sram.header");
+  /* a one-byte flip without recompute: header, payload, trailer; and a bad field without recompute is a crc refusal first */
+  SRAM_REFUSE(work[9] ^= 0x10u, 0u, 2100u, "sram.crc");
+  SRAM_REFUSE(work[48u + 10u] ^= 0x01u, 0u, 2100u, "sram.crc");
+  SRAM_REFUSE(work[2099] ^= 0x80u, 0u, 2100u, "sram.crc");
+  SRAM_REFUSE(work[0] ^= 1u, 0u, 2100u, "sram.crc");
+  /* lengths: 0, 51, 52, 2099, 2101 (the buffer has a spare byte) and a header claiming 4096 over a 4148 byte body */
+  SRAM_REFUSE((void)0, 0u, 0u, "sram.length");
+  SRAM_REFUSE((void)0, 0u, 51u, "sram.length");
+  SRAM_REFUSE((void)0, 0u, 52u, "sram.length");
+  SRAM_REFUSE((void)0, 0u, 2099u, "sram.length");
+  SRAM_REFUSE((void)0, 0u, 2101u, "sram.length");
+  /* header claiming 4096 over the 2100 byte body: the length matches the cartridge, so the size field is the refusal */
+  SRAM_REFUSE(sram_test_put32(work, 36u, 4096u), 1u, 2100u, "sram.size");
+  /* null bytes with the right length */
+  memcpy(twin, snes, sizeof(*snes));
+  CHECK(strcmp(xkq_core_snes_sram_import(snes, (const uint8_t *)0, 2100u), "sram.length") == 0);
+  for (i = 0u; i < (uint32_t)sizeof(*snes); i++) CHECK(((const uint8_t *)snes)[i] == ((const uint8_t *)twin)[i]);
+  /* the unmodified file is accepted afterwards (the refusals left the machine usable) */
+  CHECK(xkq_core_snes_sram_import(snes, good, 2100u) == (const char *)0);
+  for (i = 0u; i < 2048u; i++) CHECK(snes->cart.sram[i] == (uint8_t)sram_pat(i));
+#undef SRAM_REFUSE
+  free(twin);
+  free(snes);
+  free(work);
+  free(good);
+  free(img);
+}
+
+static void case_sram_import_gate(void) {
+  uint8_t *img = (uint8_t *)malloc(0x8000u);
+  uint8_t *himg = (uint8_t *)malloc(0x10000u);
+  uint8_t *file = (uint8_t *)malloc(2100u);
+  xkq_core_snes *snes;
+  xkq_core_snes *other = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  CHECK(img != NULL && himg != NULL && file != NULL && other != NULL);
+  snes = sram_machine(img, 1u);
+  CHECK(xkq_core_snes_sram_gate(snes) == 0u);
+  CHECK(xkq_core_snes_sram_export(snes, file, 2100u) == 2100u);
+  CHECK(snes->state.clock == 0u);
+  sram_bus_write(snes, 0x700000u, 0x01u); /* one access moves the clock */
+  CHECK(snes->state.clock != 0u);
+  CHECK(xkq_core_snes_sram_gate(snes) == 2u);
+  CHECK(strcmp(xkq_core_snes_sram_import(snes, file, 2100u), "sram.unsupported") == 0);
+  CHECK(snes->cart.sram[0] == 0x01u); /* the refusal wrote nothing */
+  /* export stays available after time has passed */
+  CHECK(xkq_core_snes_sram_export(snes, file, 2100u) == 2100u && file[48] == 0x01u);
+  /* a cartridge without RAM under the battery profile */
+  build_sram_image(img, 0u, 0u, 0x33u);
+  CHECK(xkq_core_snes_power_on_cart(other, 1u, img, 0x8000u, 0u, 1u) == (const char *)0);
+  CHECK(xkq_core_snes_sram_gate(other) == 1u && xkq_core_snes_sram_export_size(other) == 0u);
+  CHECK(xkq_core_snes_sram_export(other, file, 2100u) == 0u);
+  CHECK(strcmp(xkq_core_snes_sram_import(other, file, 2100u), "sram.unsupported") == 0);
+  /* the confirmed profile and a HiROM machine */
+  CHECK(xkq_core_snes_power_on(other, 1u, img, 0x8000u) == (const char *)0);
+  CHECK(xkq_core_snes_sram_gate(other) == 1u);
+  CHECK(strcmp(xkq_core_snes_sram_import(other, file, 2100u), "sram.unsupported") == 0);
+  cart_build(himg, 0x10000u, 0xFFC0u, 0x21u, 6u);
+  CHECK(xkq_core_snes_power_on_cart(other, 1u, himg, 0x10000u, 1u, 0u) == (const char *)0);
+  CHECK(xkq_core_snes_sram_gate(other) == 1u);
+  CHECK(strcmp(xkq_core_snes_sram_import(other, file, 2100u), "sram.unsupported") == 0);
+  CHECK(xkq_core_snes_sram_gate((const xkq_core_snes *)0) == 1u);
+  free(other);
+  free(snes);
+  free(file);
+  free(himg);
+  free(img);
+}
+
+static void case_sram_snapshot_predicate(void) {
+  uint8_t *img = (uint8_t *)malloc(0x8000u);
+  uint8_t *plain = (uint8_t *)malloc(0x8000u);
+  uint8_t *himg = (uint8_t *)malloc(0x10000u);
+  uint8_t *dst = (uint8_t *)malloc(XKQ_SNAPSHOT_BYTES);
+  xkq_core_snes *ls = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  xkq_core_snes *hs = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  xkq_core_snes *bs;
+  xkq_core_snes *twin = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  const char *why = (const char *)0;
+  uint32_t advanced = 7u;
+  uint32_t audio = 7u;
+  uint64_t delta = 7u;
+  uint32_t i;
+  CHECK(img != NULL && plain != NULL && himg != NULL && dst != NULL && ls != NULL && hs != NULL && twin != NULL);
+  build_sram_image(plain, 0u, 0u, 0x33u);
+  CHECK(xkq_core_snes_power_on(ls, 1u, plain, 0x8000u) == (const char *)0);
+  cart_build(himg, 0x10000u, 0xFFC0u, 0x21u, 6u);
+  CHECK(xkq_core_snes_power_on_cart(hs, 1u, himg, 0x10000u, 1u, 0u) == (const char *)0);
+  bs = sram_machine(img, 1u);
+  CHECK(xkq_core_snes_snapshot_refusal(ls) == (const char *)0);
+  CHECK(strcmp(xkq_core_snes_snapshot_refusal(hs), "snapshot.profile") == 0);
+  CHECK(strcmp(xkq_core_snes_snapshot_refusal(bs), "snapshot.sram-unsupported") == 0);
+  /* also for a battery-profile machine whose image has no RAM */
+  CHECK(xkq_core_snes_power_on_cart(twin, 1u, plain, 0x8000u, 0u, 1u) == (const char *)0);
+  CHECK(strcmp(xkq_core_snes_snapshot_refusal(twin), "snapshot.sram-unsupported") == 0);
+  /* the core writer returns 0 with the id, and restore refuses a good LoROM snapshot without changing the machine */
+  CHECK(xkq_core_snes_snapshot_write(ls, 0u, 0u, 0u, dst, XKQ_SNAPSHOT_BYTES, &why) == XKQ_SNAPSHOT_BYTES);
+  why = (const char *)0;
+  CHECK(xkq_core_snes_snapshot_write(bs, 0u, 0u, 0u, dst, XKQ_SNAPSHOT_BYTES, &why) == 0u);
+  CHECK(why != (const char *)0 && strcmp(why, "snapshot.sram-unsupported") == 0);
+  memcpy(twin, bs, sizeof(*bs));
+  why = xkq_core_snes_snapshot_restore(bs, dst, XKQ_SNAPSHOT_BYTES, &advanced, &audio, &delta);
+  CHECK(why != (const char *)0 && strcmp(why, "snapshot.sram-unsupported") == 0 && advanced == 7u);
+  for (i = 0u; i < (uint32_t)sizeof(*bs); i++) CHECK(((const uint8_t *)bs)[i] == ((const uint8_t *)twin)[i]);
+  free(twin);
+  free(bs);
+  free(hs);
+  free(ls);
+  free(dst);
+  free(himg);
+  free(plain);
+  free(img);
+}

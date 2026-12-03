@@ -443,6 +443,18 @@ void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed);
 const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count);
 /* Initialize the full caller-owned envelope from a valid immutable LoROM view; refusal leaves it unchanged. */
 const char *xkq_core_snes_power_on(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count);
+/* Battery SRAM file (plan 12-04, format id xkq-sram-v1, layout in c/core/sram.inc and docs/checks.md). Experimental.
+ * Gate: 0 ready, 1 unsupported (machine disabled, not the battery profile, or no cartridge RAM), 2 not at power-on (the clock
+ * has moved). Import is allowed at gate state 0 only. Export size is 48 + RAM size + 4 (0 when there is no battery RAM);
+ * export writes that many bytes at any boundary (0 when impossible). Import validates every gate and field against the buffer
+ * without assigning, in the order: machine state, length, trailer CRC, magic, version, header, profile, size, content,
+ * reserved (sram.unsupported, sram.length, sram.crc, sram.magic, sram.version, sram.header, sram.profile, sram.size,
+ * sram.content, sram.reserved), then copies the payload by loop; a refusal changes nothing. CRC-32C detects accidental damage
+ * only: it is forgeable and is not identity, and the content CRC is not a binding to a cartridge. */
+uint32_t xkq_core_snes_sram_gate(const xkq_core_snes *snes);
+uint32_t xkq_core_snes_sram_export_size(const xkq_core_snes *snes);
+uint32_t xkq_core_snes_sram_export(const xkq_core_snes *snes, uint8_t *dst, uint32_t capacity);
+const char *xkq_core_snes_sram_import(xkq_core_snes *snes, const uint8_t *bytes, uint32_t size);
 /* Cartridge-profile entries (mapping 0 LoROM or 1 HiROM, sram_allowed 0 or 1). The two entries above are the (0, 0) wrappers.
  * Mapping 0 with sram_allowed 0 is the unchanged confirmed LoROM acceptance set. Mapping 0 with sram_allowed 1 is the battery
  * profile s0-ntsc-lorom-sram (core and facade only, not G4-confirmed): cartridge type $00 needs RAM size byte 0 and $02 needs
@@ -511,7 +523,9 @@ uint32_t xkq_core_crc32c(const uint8_t *bytes, uint32_t count);
 /* Exact inverse of xkq_core_sys_write_state for an S0 payload of XKQ_SNES_STATE_BYTES bytes. Returns NULL on success or a
  * static refusal id (snapshot.length, snapshot.fault, snapshot.field, snapshot.reserved); a refusal changes nothing. */
 const char *xkq_core_sys_read_state(xkq_core_sys *s, const uint8_t *src, uint32_t len);
-/* NULL for a LoROM machine with no battery profile, else the refusal id snapshot.profile (HiROM machines have no snapshot). */
+/* NULL for a LoROM machine with no battery profile, else a refusal id: snapshot.profile for HiROM machines (no snapshot) and
+ * snapshot.sram-unsupported for the battery profile (a snapshot would omit cartridge RAM; restore a battery file with the
+ * SRAM import instead). */
 const char *xkq_core_snes_snapshot_refusal(const xkq_core_snes *snes);
 /* Write the whole snapshot (header, payload, trailer) of a powered-on S0 machine into dst. Returns XKQ_SNAPSHOT_BYTES, or 0
  * and a refusal id through refusal_out (non-NULL) when the machine is not an S0 machine, holds a fault, or dst is too small. */
