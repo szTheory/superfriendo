@@ -1,0 +1,29 @@
+# checks/mutants-sram.tsv - battery SRAM contract mutants (plan 12-06, DEV2-M8; at most 8 rows plus the none control).
+# Columns are TAB separated: id  file  old  new  expect   (same format and rules as checks/mutants.tsv; read by checks/core-mutants.sh --table).
+#   old     the exact single-line text that must occur exactly once in the file (count_occurrences); new differs from it.
+#   expect  core=CASE[,CASE]: the cases that must fail, derived BY HAND from the committed case bodies (tests/core/cart_cases.h,
+#           c/core/*) and committed BEFORE the first sweep that includes the row (DEV2-M8, T-12-22). A set corrected after a sweep keeps
+#           the original reasoning in this file and names the correction and its cause. `none` is the survival control.
+# This table sweeps EVERY case of the core test binary (no --exclude-prefix), so a mutant of shared code is also killed by older
+# cases; the declared sets say so. A kill proves only that the cases detect this single-line substitution: not coverage, not a
+# hardware claim, not cited by any claim (E2). Scheduled, never required (the required table checks/mutants.tsv is untouched, 91 rows).
+# Only cart.* and sram.* cases reach the HiROM and battery SRAM code: every other case powers on LoROM with sram_allowed 0, where
+# mapping is 0 and sram_size is 0 (the SRAM index helper returns 0xFFFFFFFF at once), so none of them can fail under these rows.
+#
+# Derivations (SRAM table). Window helper (bus.inc): banks $70-$7D and $F0-$FF, offsets below $8000, index = off & (sram_size - 1)
+# & (32768 - 1); sram_size 0 answers 0xFFFFFFFF at once. Source status: placement, mirrors and masks are model convention (weakly
+# sourced rows 14, 15, 17 of docs/cart-map-sources.md; standing ruling: convention, but mutants of these lines are still declared).
+# sram-bank-bound: the upper bank bound 0x7D becomes 0x7E, so bank $7E below $8000 joins the window and shadows WRAM bank $7E for
+#   a battery cartridge with RAM (a bank test only; no index or array bound changes).
+#   Killed: sram.window-map (writes 0xAB at $7E:0000 which now lands in SRAM index 0, then reads $70:0000 expecting 0x5C and finds
+#   0xAB; also checks wram[0] == 0xAB, still zero), and the three guest cases: the guest keeps its report at $7E:1F00 (version, kind,
+#   sum, failure word, scratch word at $7E:1F40, temp at $7E:1F42) which now sits in SRAM indices 0x700 to 0x742 (offset masked by
+#   0x7FF), inside the 0x800 guest cells: the pattern fill overwrites the scratch failure word (0xE4E5), the verify loop compares cells
+#   0x705 to 0x708 against the pattern while the guest rewrites kind and sum there, so the failure word is non-zero and never exactly
+#   0x0002: sram.guest-power-cycle (boot 1 expects 0x600d), sram.guest-controls (boot 1 expects 0x600d), sram.guest-fail (expects
+#   bits 0x0002, kind 1, sum 0xFC00).
+#   Not killed: sram.window-tracer (no $7E access), sram.zero-fill-reload (no bus read of bank $7E), sram.no-sram-regression and every
+#   non-SRAM case (sram_size 0 returns early), the file cases (no bus access to bank $7E).
+id	file	old	new	expect
+sram-bank-bound	c/core/bus.inc	bank > 0x7Du &&	bank > 0x7Eu &&	core=sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.window-map
+none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-
