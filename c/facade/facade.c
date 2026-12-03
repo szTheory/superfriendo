@@ -21,7 +21,7 @@ struct xkq_machine {
   uint32_t content_size;
   uint32_t kind;
   uint32_t cart_mapping;      /* 0 LoROM, 1 HiROM; the per-machine cart profile chosen by xkq_create (S0 only) */
-  uint32_t cart_sram_allowed; /* 0 in this plan */
+  uint32_t cart_sram_allowed; /* 1 only for the battery profile s0-ntsc-lorom-sram */
   uint32_t advanced;
   uint32_t last_audio_samples;
   uint64_t last_master_delta;
@@ -61,6 +61,7 @@ xkq_status xkq_create(const char *profile_id, const xkq_allocator *alloc, xkq_ma
   struct xkq_machine *m;
   uint32_t kind;
   uint32_t cart_mapping = 0u;
+  uint32_t cart_sram_allowed = 0u;
   if (profile_id == NULL || alloc == NULL || out == NULL) return XKQ_INVALID_ARGUMENT;
   if (alloc->alloc == NULL || alloc->free == NULL) return XKQ_INVALID_ARGUMENT;
   if (str_eq(profile_id, "diag-l0")) {
@@ -70,6 +71,9 @@ xkq_status xkq_create(const char *profile_id, const xkq_allocator *alloc, xkq_ma
   } else if (str_eq(profile_id, "s0-ntsc-hirom")) {
     kind = MACHINE_KIND_S0;
     cart_mapping = 1u;
+  } else if (str_eq(profile_id, "s0-ntsc-lorom-sram")) {
+    kind = MACHINE_KIND_S0;
+    cart_sram_allowed = 1u;
   } else {
     if (refusal_id != NULL) *refusal_id = "profile.unsupported";
     return XKQ_UNSUPPORTED;
@@ -84,7 +88,7 @@ xkq_status xkq_create(const char *profile_id, const xkq_allocator *alloc, xkq_ma
   m->content_size = 0u;
   m->kind = kind;
   m->cart_mapping = cart_mapping;
-  m->cart_sram_allowed = 0u;
+  m->cart_sram_allowed = cart_sram_allowed;
   m->advanced = 0u;
   m->last_audio_samples = 0u;
   m->last_master_delta = 0u;
@@ -434,6 +438,51 @@ xkq_status xkq_restore(xkq_machine *m, const uint8_t *bytes, uint32_t size, cons
   progress_out->scratch_hi = 0u;
   progress_out->audio_samples_total = m->core.s0.state.snes_audio_samples_total;
   progress_out->time_consumed = last_master_delta;
+  if (refusal_id != NULL) *refusal_id = NULL;
+  return XKQ_OK;
+}
+
+xkq_status xkq_sram_export(const xkq_machine *m, uint8_t *buf, uint32_t capacity, uint32_t *needed) {
+  uint32_t total;
+  if (m == NULL || needed == NULL) return XKQ_INVALID_ARGUMENT;
+  if (buf == NULL && capacity > 0u) return XKQ_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) return XKQ_UNSUPPORTED;
+  if (m->content == NULL) return XKQ_BAD_STATE;
+  total = xkq_core_snes_sram_export_size(&m->core.s0);
+  if (xkq_core_snes_sram_gate(&m->core.s0) == 1u || total == 0u) return XKQ_UNSUPPORTED; /* no battery RAM */
+  if (buf == NULL) {
+    *needed = total;
+    return XKQ_OK;
+  }
+  if (capacity < total) {
+    *needed = total;
+    return XKQ_BUFFER_TOO_SMALL;
+  }
+  if (xkq_core_snes_sram_export(&m->core.s0, buf, capacity) != total) return XKQ_UNSUPPORTED;
+  *needed = total;
+  return XKQ_OK;
+}
+
+xkq_status xkq_sram_import(xkq_machine *m, const uint8_t *bytes, uint32_t size, const char **refusal_id) {
+  const char *why;
+  uint32_t gate;
+  if (m == NULL || bytes == NULL) return XKQ_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) {
+    if (refusal_id != NULL) *refusal_id = "sram.unsupported";
+    return XKQ_UNSUPPORTED;
+  }
+  if (m->content == NULL) return XKQ_BAD_STATE;
+  gate = xkq_core_snes_sram_gate(&m->core.s0);
+  if (gate == 1u) {
+    if (refusal_id != NULL) *refusal_id = "sram.unsupported";
+    return XKQ_UNSUPPORTED;
+  }
+  if (gate == 2u) return XKQ_BAD_STATE; /* time has been consumed: the refusal id is left untouched */
+  why = xkq_core_snes_sram_import(&m->core.s0, bytes, size);
+  if (why != (const char *)0) {
+    if (refusal_id != NULL) *refusal_id = why;
+    return XKQ_UNSUPPORTED;
+  }
   if (refusal_id != NULL) *refusal_id = NULL;
   return XKQ_OK;
 }
