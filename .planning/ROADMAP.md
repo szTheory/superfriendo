@@ -2,11 +2,11 @@
 
 ## Overview
 
-Superfriendo starts with an executable harness instead of a research phase. Phase 1 runs an original diagnostic end to end through a host-free core skeleton and produces the evidence the owner needs to confirm the implementation language. Phase 2 fixes the 65C816 and its bus contract against independent vectors. Phase 3 delivers the first real machine slice on an original LoROM diagnostic. Phase 4 puts that slice behind a headless runner and an installed, relocated package. Phase 5 checks libfuturo with a scratch adapter and closes the candidate first planning milestone. Phases 6 and 7 add a rights-cleared playable scenario (PPU, HDMA, interrupts) and the SPC700/S-DSP audio subsystem. Phase 8 hardens the evidence (full-set spc700 scheduled row, retained scheduled log, lane-budget rows, one native-vs-WASM scenario replay window). Phase 9 expands PPU coverage (windows, colour math, mode 7, line-boundary HDMA effects) with a second original scenario, at model level.
+Superfriendo starts with an executable harness instead of a research phase. Phase 1 runs an original diagnostic end to end through a host-free core skeleton and produces the evidence the owner needs to confirm the implementation language. Phase 2 fixes the 65C816 and its bus contract against independent vectors. Phase 3 delivers the first real machine slice on an original LoROM diagnostic. Phase 4 puts that slice behind a headless runner and an installed, relocated package. Phase 5 checks libfuturo with a scratch adapter and closes the candidate first planning milestone. Phases 6 and 7 add a rights-cleared playable scenario (PPU, HDMA, interrupts) and the SPC700/S-DSP audio subsystem. Phase 8 hardens the evidence (full-set spc700 scheduled row, retained scheduled log, lane-budget rows, one native-vs-WASM scenario replay window). Phase 9 expands PPU coverage (windows, colour math, mode 7, line-boundary HDMA effects) with a second original scenario, at model level. Phases 10-12 (planning milestone 3) harden evidence (fuzzing, generated claims report, mutants, independent verifier), add a versioned snapshot and first-divergence trace tooling, and add HiROM and LoROM battery SRAM at diagnostic level; PAL stopped at its source gate.
 
-Every claim names its profile, its evidence rung and what it does not cover. All requirements are still proposed hypotheses (see REQUIREMENTS.md). The phase order is a hypothesis built from `.planning/research/SUMMARY.md` and is open to owner review. This is a rolling roadmap: Phases 1-3 are detailed, Phases 4-5 are moderately detailed and Phases 6-9 were kept deliberately light until the gates and experiments before them resolved (all of Phases 1-9 are now complete at the scopes stated in their rows).
+Every claim names its profile, its evidence rung and what it does not cover. All requirements are still proposed hypotheses (see REQUIREMENTS.md). The phase order is a hypothesis built from `.planning/research/SUMMARY.md` and is open to owner review. This is a rolling roadmap: Phases 1-3 are detailed, Phases 4-5 are moderately detailed and Phases 6-9 were kept deliberately light until the gates and experiments before them resolved (all of Phases 1-12 are now complete at the scopes stated in their rows).
 
-**Milestone labels (defined once).** Planning milestone 1 = Phases 1-5; planning milestone 2 = Phases 6-9. Both are planning labels only.
+**Milestone labels (defined once).** Planning milestone 1 (m1) = Phases 1-5; planning milestone 2 (m2) = Phases 6-9; planning milestone 3 (m3) = Phases 10-12. All are planning labels only (owner batch `docs/decisions/milestone-3-close-owner-batch-2026-12-03.md`). Everything not done is in [Future milestone (not started)](#future-milestone-not-started).
 
 **Planning milestone vs software version.** "Planning milestone 1" (candidate: Phases 1-5) is a planning label. It is not a software version and does not promise a release. Release targeting happens only at a milestone close, and only when rights, qualification and authority are ready (REL-01..03).
 
@@ -14,7 +14,7 @@ Every claim names its profile, its evidence rung and what it does not cover. All
 
 ## Phases
 
-> **Planning milestone 1 (Phases 1-5) is closed WITHOUT a release (2026-12-02).** Audit: `.planning/m1-MILESTONE-AUDIT.md`; archived snapshot: `.planning/milestones/m1-ROADMAP.md`. Planning milestone 2 (Phases 6-9) was later executed locally; see `.planning/m2-MILESTONE-AUDIT.md`. G6, G7, G10 and G11 remain open.
+> **Planning milestone 1 (Phases 1-5) is closed WITHOUT a release (2026-12-02).** Audit: `.planning/m1-MILESTONE-AUDIT.md`; archived snapshot: `.planning/milestones/m1-ROADMAP.md`. Planning milestone 2 (Phases 6-9) was later executed locally; see `.planning/m2-MILESTONE-AUDIT.md`. Planning milestone 3 (Phases 10-12) is closed locally, WITHOUT a release or tag (2026-12-03): audit `.planning/m3-MILESTONE-AUDIT.md`, snapshot `.planning/milestones/m3-ROADMAP.md`. G6, G7, G10 and G11 remain open; see the future-milestone section and `docs/decisions/owner-decision-packet-g6-g7-g10-g11.md`.
 
 **Phase Numbering:**
 - Integer phases (1, 2, 3): Planned milestone work
@@ -435,6 +435,26 @@ Plans:
 - [x] 12-07-PLAN.md — claims `cart-hirom-001` and `cart-sram-001` (diagnostic-only L0), three idle final lane windows and cumulative accounting, standalone sweep and fuzz runs, exclusion clone and verifier brief (wave 7)
 - [x] 12-08-PLAN.md — verifier triage and fixes, honest CRT-01/CRT-02 close, PAL stop record (REG-01 stays stopped), handoff with the two non-blocking owner items (wave 8)
 
+## Future milestone (not started)
+
+Nothing below is started, scheduled or approved. Each item is blocked on an owner or external decision, or is deliberately deferred; none is both "Pending" and in scope of m1-m3. Moving an item here resolves no gate (`docs/decisions/milestone-3-close-owner-batch-2026-12-03.md`). The single way to unblock the release and sibling-repo items is the one-line replies requested in `docs/decisions/owner-decision-packet-g6-g7-g10-g11.md` (dependency order G10, G11, G7, G6).
+
+| Item | Status | Blocked by | Who decides | Next action |
+|------|--------|------------|-------------|-------------|
+| LFU-04 committed libfuturo/sibling change, qualified route | Deferred (was Pending) | G6 sibling-repo authority, G7 visibility; libfuturo-side consent | Owner | Answer packet D3 and D4; packet recommends scratch-only, so this stays deferred |
+| Release (REL targeting an exact tested artifact) | Not targeted | G10 licence, G11 name/trademark, G7 visibility | Owner | Answer packet D1, D2, D3 |
+| REG-01 PAL profile | v2, stopped | Primary-source gate: only community sources for 312 lines, 1364 clocks, 21.28137 MHz (`docs/decisions/phase12-pal-source-gate-2026-12-02.md`) | Owner (optional slice from community sources; default stays stopped) | Packet D6, or supply a primary source |
+| Hardware-accurate DSP/SPC700 (gaussian, 32-slot timing, key-on quirks) | v2, blocked-human | G3-class fixture decision (per-fixture record and ledger row) | Owner | Packet D5 |
+| TIM-01 cycle-level DMA/HDMA, refresh, IRQ/NMI edges | v2 | Console-revision stance; no fixture | Owner picks direction | Packet D7 |
+| HST-01 native interactive host | v2 | No host promised | Owner | Packet D7 |
+| HST-02 browser target | v2, blocked-human | Browser claim gate; no browser target promised | Owner | Promise a target first; the one WASI window is consumed and is not a claim |
+| COP-01 coprocessors | v2, blocked-human | Firmware rights | Owner | None until a chip and rights path are proposed |
+| PER-01 extra peripherals | v2 | Not requested | Owner | None |
+| PHY-01 physical hardware observation | v2, blocked-human | Physical check by the owner | Owner | None |
+| Facade names `xkq_snapshot`, `xkq_restore`, `xkq_trace_read` | Experimental, review pending | Owner review of names; header says no cross-version promise (no ABI promise); no "pending review" marker existed before this record | Owner | Review the names when the first real consumer needs them |
+| Idle required-lane reading 155.03 s vs the 150 s target | Reported, not a gate | One reading (load 4.7, Spotlight active, 37678e6); cause not isolated; 150/240 s are reported targets | Autonomous | Re-measure idle once after the next lane-affecting change; see `.planning/m3-MILESTONE-AUDIT.md` |
+| Further WASM/throughput/hosted windows | None approved | Each needs a new owner ask and frozen candidate | Owner | Per-window ask |
+
 ## Deferred Scope (not sequenced)
 
 Acknowledged and deferred to the v2 requirements list. Each item needs its own profile and evidence rung and is not part of this roadmap. They are listed so the rolling roadmap can pull them in at a milestone discussion: cycle-level DMA/HDMA, DRAM refresh and IRQ/NMI edges with a console-revision stance (TIM-01); ExHiROM, HiROM SRAM and runner support for the new cartridge profiles (the narrowed CRT-01 HiROM and CRT-02 LoROM SRAM are Phase 12); PAL profile (REG-01, stopped at the Phase 12 source gate, reason recorded); extra peripherals (PER-01); coprocessors one chip at a time, gated on firmware rights (COP-01); native interactive host (HST-01); browser target, only if promised (HST-02); rewind, a save-state UI and L0 snapshots (the narrowed STA-01 snapshot is Phase 11); an interactive debugger and breakpoints (the narrowed DBG-01 first-divergence trace and diff is Phase 11); physical hardware observation (PHY-01). The research's Phase 8 (timing fidelity and profile breadth) belongs here. Its performance-lane element is in v1 as PRF-10 (Phase 4).
@@ -461,7 +481,7 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 
 ## Coverage
 
-64/64 requirements mapped (58 v1 plus HRD-01, PPU-04 and HRD-02..05, added under `docs/decisions/post-phase7-owner-batch-2026-12-02.md` and `docs/decisions/phase8-9-owner-batch-2026-12-02.md`), each to exactly one phase.
+68/68 requirements mapped (58 v1 plus HRD-01, PPU-04, HRD-02..05, STA-01, DBG-01, CRT-01 and CRT-02, added under `docs/decisions/post-phase7-owner-batch-2026-12-02.md`, `docs/decisions/phase8-9-owner-batch-2026-12-02.md` and `docs/decisions/approval-rule-and-phase10-12-2026-12-02.md`), each to exactly one phase. LFU-04 is mapped to Phase 5 but is NOT in scope of m1-m3: it is deferred to the future milestone (owner gates G6, G7). Status counts: 67 Complete (some narrowed), 1 Deferred (LFU-04). REG-01, TIM-01, PER-01, COP-01, HST-01, HST-02, PHY-01 are v2 and not in the 68.
 
 | Phase | Requirements | Count |
 |-------|--------------|-------|
@@ -481,7 +501,7 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 (Phase 6/7 order was a hypothesis; see Phase 6).
+Phases execute in numeric order: 1 -> 2 -> ... -> 12 (Phase 6/7 order was a hypothesis; see Phase 6). No Phase 13 is planned.
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
