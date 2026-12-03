@@ -20,6 +20,8 @@ struct xkq_machine {
   uint8_t *content; /* facade-owned content, or NULL before the first successful load */
   uint32_t content_size;
   uint32_t kind;
+  uint32_t cart_mapping;      /* 0 LoROM, 1 HiROM; the per-machine cart profile chosen by xkq_create (S0 only) */
+  uint32_t cart_sram_allowed; /* 0 in this plan */
   uint32_t advanced;
   uint32_t last_audio_samples;
   uint64_t last_master_delta;
@@ -58,12 +60,16 @@ xkq_status xkq_create(const char *profile_id, const xkq_allocator *alloc, xkq_ma
                       const char **refusal_id) {
   struct xkq_machine *m;
   uint32_t kind;
+  uint32_t cart_mapping = 0u;
   if (profile_id == NULL || alloc == NULL || out == NULL) return XKQ_INVALID_ARGUMENT;
   if (alloc->alloc == NULL || alloc->free == NULL) return XKQ_INVALID_ARGUMENT;
   if (str_eq(profile_id, "diag-l0")) {
     kind = MACHINE_KIND_L0;
   } else if (str_eq(profile_id, "s0-ntsc-lorom")) {
     kind = MACHINE_KIND_S0;
+  } else if (str_eq(profile_id, "s0-ntsc-hirom")) {
+    kind = MACHINE_KIND_S0;
+    cart_mapping = 1u;
   } else {
     if (refusal_id != NULL) *refusal_id = "profile.unsupported";
     return XKQ_UNSUPPORTED;
@@ -77,6 +83,8 @@ xkq_status xkq_create(const char *profile_id, const xkq_allocator *alloc, xkq_ma
   m->content = NULL;
   m->content_size = 0u;
   m->kind = kind;
+  m->cart_mapping = cart_mapping;
+  m->cart_sram_allowed = 0u;
   m->advanced = 0u;
   m->last_audio_samples = 0u;
   m->last_master_delta = 0u;
@@ -117,7 +125,7 @@ xkq_status xkq_load(xkq_machine *m, const uint8_t *bytes, uint32_t size, uint64_
     why = xkq_core_l0_validate(bytes, size);
     copy_size = XKQ_L0_CONTENT_SIZE;
   } else {
-    why = xkq_core_snes_validate(bytes, size);
+    why = xkq_core_snes_validate_cart(bytes, size, m->cart_mapping, m->cart_sram_allowed);
     copy_size = size;
   }
   /* Validate borrowed content before any allocation or state change. */
@@ -129,7 +137,7 @@ xkq_status xkq_load(xkq_machine *m, const uint8_t *bytes, uint32_t size, uint64_
   if (copy == NULL) return XKQ_RESOURCE_EXHAUSTED;
   memcpy(copy, bytes, copy_size);
   if (m->kind == MACHINE_KIND_S0) {
-    why = xkq_core_snes_power_on(&m->core.s0, seed, copy, copy_size);
+    why = xkq_core_snes_power_on_cart(&m->core.s0, seed, copy, copy_size, m->cart_mapping, m->cart_sram_allowed);
     if (why != (const char *)0) {
       m->alloc.free(m->alloc.ctx, copy, copy_size);
       if (refusal_id != NULL) *refusal_id = why;
@@ -350,6 +358,7 @@ xkq_status xkq_snapshot(const xkq_machine *m, uint8_t *buf, uint32_t capacity, u
   if (buf == NULL && capacity > 0u) return XKQ_INVALID_ARGUMENT;
   if (m->kind != MACHINE_KIND_S0) return XKQ_UNSUPPORTED;
   if (m->content == NULL) return XKQ_BAD_STATE;
+  if (xkq_core_snes_snapshot_refusal(&m->core.s0) != (const char *)0) return XKQ_UNSUPPORTED; /* before any size query (B3) */
   if (m->core.s0.state.fault != XKQ_FAULT_NONE) return XKQ_UNSUPPORTED;
   if (buf == NULL || capacity < XKQ_SNAPSHOT_BYTES) {
     *needed = XKQ_SNAPSHOT_BYTES;
@@ -404,6 +413,11 @@ xkq_status xkq_restore(xkq_machine *m, const uint8_t *bytes, uint32_t size, cons
     return XKQ_UNSUPPORTED;
   }
   if (m->content == NULL) return XKQ_BAD_STATE;
+  why = xkq_core_snes_snapshot_refusal(&m->core.s0); /* before parsing (B3) */
+  if (why != (const char *)0) {
+    if (refusal_id != NULL) *refusal_id = why;
+    return XKQ_UNSUPPORTED;
+  }
   why = xkq_core_snes_snapshot_restore(&m->core.s0, bytes, size, &advanced, &last_audio_samples, &last_master_delta);
   if (why != (const char *)0) {
     if (refusal_id != NULL) *refusal_id = why;

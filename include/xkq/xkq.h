@@ -4,8 +4,9 @@
  * This header is experimental (EXPERIMENTAL). There is no ABI promise and no API version: names, signatures and
  * behaviour may change in any commit. Every identifier here derives from the
  * registered prefix in docs/identifiers.tsv. The available profiles are the
- * original toy `diag-l0` and experimental `s0-ntsc-lorom`; neither establishes a
- * hardware-accuracy or compatibility claim.
+ * original toy `diag-l0`, experimental `s0-ntsc-lorom` and experimental `s0-ntsc-hirom`
+ * (core and facade only, no profile record, not confirmed by the owner gate G4, no ABI
+ * promise); none establishes a hardware-accuracy or compatibility claim.
  *
  * BEHAVIOURAL CONTRACT (this comment block is the contract; tests assert it)
  *
@@ -50,7 +51,10 @@
  * The host serializes all calls on one instance; different instances are independent.
  *   xkq_create    validates the profile id, allocates, initialises. An unknown profile
  *                 is UNSUPPORTED with refusal "profile.unsupported" and `*out` is left
- *                 untouched. "diag-l0" and "s0-ntsc-lorom" are accepted.
+ *                 untouched. "diag-l0", "s0-ntsc-lorom" and "s0-ntsc-hirom" are accepted;
+ *                 the HiROM profile loads only a profile-bound HiROM image (map byte 0x21 or
+ *                 0x31, header at 0xFFC0, 64 KiB to 4 MiB, no cartridge RAM) and a HiROM machine
+ *                 has no snapshot.
  *   xkq_destroy   `xkq_destroy(NULL)` is INVALID_ARGUMENT; `xkq_destroy(&p)` with
  *                 `p == NULL` is an OK no-op; otherwise it frees and sets `*owned` to
  *                 NULL.
@@ -134,7 +138,8 @@
  * `capacity > 0` is INVALID_ARGUMENT. A `capacity` below the size is BUFFER_TOO_SMALL with only `*needed` written.
  * It is idempotent, never allocates and never calls an allocator hook. L0 is UNSUPPORTED; before load is BAD_STATE; a
  * machine that holds a core fault is UNSUPPORTED (the core refuses it as `snapshot.fault`; xkq_snapshot has no refusal_id
- * out-parameter, so the status is the whole answer). A snapshot is taken and restored at an advance boundary only. xkq_restore applies a snapshot to an `xkq_create`d and `xkq_load`ed
+ * out-parameter, so the status is the whole answer). A loaded `s0-ntsc-hirom` machine is UNSUPPORTED for xkq_snapshot
+ * (before any size query, `*needed` untouched) and for xkq_restore (`*refusal_id` is `snapshot.profile`). A snapshot is taken and restored at an advance boundary only. xkq_restore applies a snapshot to an `xkq_create`d and `xkq_load`ed
  * S0 machine that holds the SAME content (BAD_STATE before load, INVALID_ARGUMENT for a NULL argument, UNSUPPORTED with
  * `*refusal_id` set to a static `snapshot.*` string for L0 (`snapshot.profile`) or any refused snapshot). A refused
  * restore leaves the machine untouched. On success `*progress_out` carries ticks, frames, events_applied and
@@ -160,7 +165,7 @@
 extern "C" {
 #endif
 
-#define XKQ_SUPPORTED_PROFILES "diag-l0,s0-ntsc-lorom"
+#define XKQ_SUPPORTED_PROFILES "diag-l0,s0-ntsc-lorom,s0-ntsc-hirom"
 
 /* Provisional S0 facade limits and guest-authored report size. */
 #define XKQ_S0_MAX_ADVANCE 4194304u
