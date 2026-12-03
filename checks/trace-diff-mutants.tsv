@@ -1,0 +1,13 @@
+# checks/trace-diff-mutants.tsv - the tool-mutant table of checks/trace-diff.sh (plan 11-07). NOT rows of checks/mutants.tsv: that table
+# covers c/** only (ruling DEV2-M7). Columns, TAB separated: id, old text, new text, scenarios expected to fail (comma separated).
+# Each old text occurs exactly once in consumer/trace_diff.c (else the sweep stops with ENV, exit 2). Each mutant is a one-line edit
+# of a temp copy; the sweep requires it to fail EXACTLY the declared scenarios, no more and no fewer. Hand-derived from the tool
+# source and the scenario list BEFORE the first sweep (see the commit that added this file).
+ignore-step-column	col = 0u; col < 10u;	col = 1u; col < 10u;	digit-step
+rec-index-off-by-one	(unsigned)i, sub	(unsigned)i + 1u, sub	rec-addr,rec-value
+eof-reported-as-same	return td_report_eof(idx, ka, kb, fa, fb);	return td_same(idx);	eof-b,eof-a,eof-footer
+version-mismatch-accepted	strcmp(line, k_version) == 0	1	refuse-version
+section-lookup-inclusive-end	p < k_xkq_state_sections[i].offset + k_xkq_state_sections[i].length	p <= k_xkq_state_sections[i].offset + k_xkq_state_sections[i].length	bytes-vram
+length-check-removed	if (la != lb) {	if (la != la) {	bytes-length
+column-count-lax	n != TD_COLUMNS	n < TD_COLUMNS	refuse-cols-long
+hex-accepts-uppercase	(c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }	(c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }	refuse-hex-upper
