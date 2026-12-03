@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 12
 current_phase_name: Cartridge and Region Breadth
-current_plan: "6 of 8 (Phase 12: 12-05 complete)"
+current_plan: "7 of 8 (Phase 12: 12-05 complete)"
 status: executing
-stopped_at: Completed 12-05-PLAN.md
-last_updated: "2026-12-03T05:25:37.302Z"
+stopped_at: Completed 12-06-PLAN.md
+last_updated: "2026-12-03T05:36:10.079Z"
 last_activity: 2026-12-03
 last_activity_desc: Plan 12-03 executed (gen-cart generator, HiROM guest pass/fail twins, alias audit, ledger rows, core and facade guest cases; lane 132.36 s idle)
-state_head: 5006a89238a4fb99882989c261008f6264da5ab6
+state_head: a1fe4e728ff1f10d2d2ce370647af20e099874e3
 progress:
   total_phases: 12
   completed_phases: 11
   total_plans: 94
-  completed_plans: 87
+  completed_plans: 88
   percent: 92
 ---
 
@@ -33,7 +33,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 Earlier update (superseded): **Update 2026-12-02 (Phases 6-7 close):** Phase 6 COMPLETE (required lane 48/48 in 79 s and owner-local lane 2/2 on 9f21186, local). Phase 7 executed and lane-verified but NOT marked complete: independent verification (`.planning/phases/07-audio-subsystem/07-INDEPENDENT-VERIFICATION.md`) is gaps_found because the ROADMAP text "DSP quirks at sample level" is unmet (owner decision B1); APU-02..04 complete. Lane timing 79.28 s vs 150 s idle / 240 s loaded targets (reported, not enforced; load not recorded). Four earlier failing required runs (registry duplicate kind, two over-long claim statements, identity-validate order) were real defects, fixed. Audit: `.planning/m2-MILESTONE-AUDIT.md`. No tag, version or release. G6, G7, G10, G11 untouched.
 
 Phase: 12 (Cartridge and Region Breadth) in progress; Phase 11 (Save States and Trace Tooling) closed natively 2026-12-03 (`11-VERIFICATION.md` human_needed: native half delivered, WASI half pending owner window, not approved, not run); plans 11-01 to 11-08 executed locally (summaries on disk), 11-09 (verifier triage) executed with the WASM window ask left to the orchestrator. Phases 1-10 complete (Phase 10: `10-VERIFICATION.md` passed with declared warnings).
-Current Plan: 6 of 8 (Phase 12: 12-05 complete)
+Current Plan: 7 of 8 (Phase 12: 12-06 complete)
 Total Plans in Phase: 8
 Status: Phase 12 in progress, 12-04 next. Open owner item: WASM window ask on the final clean HEAD (STA-01 WASI half; any later commit invalidates it)
 Last activity: 2026-12-03 — Plan 12-03 executed (standalone gen-cart emitter, original HiROM guest with a fail twin and an alias audit, ledger rows, ensure_cart_fixtures, core and facade guest cases, required lane 52/52 in 132.36 s idle against B12m 132.26 s). Earlier: Plan 12-01 executed (DEV2-M8 first, registry rows, core-mutants --table/--expect/--id/--exclude-prefix, three-source cartridge record, B12m 132.26 s from three idle runs). Earlier: Plan 11-09 executed (verifier triage: W1 fixed, required lane 52/52 in 140.10 s idle, +37.3 s wall delta of 40; WASM window ask left to the orchestrator)
@@ -107,6 +107,7 @@ Progress: [█████████░] 92% (Phases 1-11 complete, Phase 11 n
 | Phase 12 P03 | about 50min | 4 tasks | 16 files |
 | Phase 12 P04 | multi-hour | 3 tasks | 16 files |
 | Phase 12 P05 | 70min | 3 tasks | 13 files |
+| Phase 12 P06 | 25min | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -203,6 +204,7 @@ Recent decisions affecting current work:
 - [Phase 12]: 12-02: HiROM under s0-ntsc-hirom (core and facade only); sizeof(xkq_core_snes) pinned per pointer width; (mapping 1, sram_allowed 1) is a permanent snes.sram-unsupported; $40-$7D mirror stays community-sourced
 - [Phase 12]: 12-04: SRAM window, blank-is-zero and no write protection are model conventions (weakly sourced); header size vs length checked length first
 - [Phase 12]: 12-05: SRAM guest numbers are spec literals; header size 4096 over a 2048 body is sram.size, a 4148-byte file is sram.length
+- [Phase 12]: 12-06: hirom-31-accept mutates the validator mode line, not the predicate (predicate only feeds the ambiguity test, no 31 decoy case, so it would survive); both mutant tables swept 8/8 exactly as declared, scheduled not required
 
 ### Pending Todos
 
@@ -273,8 +275,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T05:25:36.332Z
-Stopped at: Completed 12-05-PLAN.md
+Last session: 2026-12-03T05:36:09.127Z
+Stopped at: Completed 12-06-PLAN.md
 Resume file: None
 
 Next actor: Phase 11 is owner-approved and ready to plan (no gate pending); owner decisions still needed for release items. Phases 1-10 are complete (planning milestone 1 closed without a release; planning milestone 2 audited in `.planning/m2-MILESTONE-AUDIT.md`, scope extended to Phases 6-9). Owner decisions still needed: G6, G7 (LFU-04), G10, G11, a G3-class fixture decision before any DSP-accuracy phase, and the choice of the next phase (timing fidelity and profile breadth, or release readiness). A new WASM parity window is requested only when the next core change makes it worthwhile (`docs/decisions/phase9-half-colour-rule-2026-12-02.md`). Historical text about Phases 5-7 gates is superseded.
