@@ -396,7 +396,9 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) 
   return (const char *)0;
 }
 
-const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count) {
+/* The LoROM validator. allow_sram 0 is the confirmed s0-ntsc-lorom acceptance set, byte for byte (pin: cart.lorom-validate-pin);
+ * allow_sram 1 is the battery profile s0-ntsc-lorom-sram (core and facade only, not G4-confirmed). */
+static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, uint32_t allow_sram) {
   uint32_t size;
   uint32_t mode;
   uint32_t region;
@@ -422,8 +424,15 @@ const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count) {
     if (mode == 0x21u || mode == 0x25u || mode == 0x31u || mode == 0x35u) return "snes.mapping-unsupported";
     return "snes.header-missing";
   }
-  if (rom[0x7FD6u] != 0u) return "snes.cartridge-unsupported";
-  if (rom[0x7FD8u] != 0u) return "snes.sram-unsupported";
+  if (allow_sram == 0u) {
+    if (rom[0x7FD6u] != 0u) return "snes.cartridge-unsupported";
+    if (rom[0x7FD8u] != 0u) return "snes.sram-unsupported";
+  } else {
+    /* battery profile order: cartridge type, then the size range, then the type/size consistency */
+    if (rom[0x7FD6u] != 0x00u && rom[0x7FD6u] != 0x02u) return "snes.cartridge-unsupported";
+    if (rom[0x7FD8u] > 5u) return "snes.sram-unsupported";
+    if ((rom[0x7FD6u] == 0x00u) != (rom[0x7FD8u] == 0u)) return "snes.sram-type-mismatch";
+  }
   region = rom[0x7FD9u];
   if (region == 0xFFu) return "snes.region-ambiguous";
   /* Destination is accepted as explicit input policy; it does not identify the console's hardware region. */
@@ -441,10 +450,14 @@ const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count) {
   return (const char *)0;
 }
 
+const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count) {
+  return snes_validate_lorom(rom, byte_count, 0u);
+}
+
 const char *xkq_core_snes_validate_cart(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed) {
   const char *refusal;
   if (mapping == 0u && sram_allowed == 0u) return xkq_core_snes_validate(rom, byte_count);
-  if (mapping == 0u && sram_allowed == 1u) return "snes.sram-unsupported"; /* the battery profile arrives with a later plan */
+  if (mapping == 0u && sram_allowed == 1u) return snes_validate_lorom(rom, byte_count, 1u); /* battery profile */
   if (mapping != 1u || sram_allowed > 1u) return "snes.mapping-unsupported";
   refusal = snes_validate_hirom(rom, byte_count);
   if (refusal != (const char *)0) return refusal;
@@ -465,6 +478,7 @@ const char *xkq_core_snes_power_on_cart(xkq_core_snes *snes, uint64_t power_valu
   for (i = 0u; i < XKQ_SNES_SRAM_MAX_BYTES; i++) snes->cart.sram[i] = 0u; /* cart-sram-zero-fill */
   snes->cart.mapping = mapping;
   snes->cart.sram_size = 0u;
+  if (sram_allowed != 0u && rom[0x7FD8u] != 0u) snes->cart.sram_size = 1024u << rom[0x7FD8u]; /* cart-sram-size */
   snes->cart.sram_allowed = sram_allowed;
   snes->cart.reserved = 0u;
   snes->state.snes_enabled = 1u;
@@ -1352,6 +1366,7 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
   uint32_t row = bus_row(a);
   uint32_t dev = k_row_dev[row];
   uint32_t rom_offset;
+  uint32_t sram_index;
   uint32_t probe_off;
   sched_access_start(s, a, start);
   if (start > UINT64_MAX - cost) {
@@ -1359,6 +1374,11 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
     return;
   }
   snes_settle_events(s, start + (uint64_t)cost);
+  sram_index = bus_snes_sram_index(s, a);
+  if (sram_index != 0xFFFFFFFFu) { /* battery RAM window, before the ROM helper (R3) */
+    ((xkq_core_cart *)(void *)((uint8_t *)s + sizeof(xkq_core_sys) + sizeof(xkq_core_rom_view)))->sram[sram_index] = (uint8_t)data;
+    return;
+  }
   rom_offset = bus_snes_rom_offset(s, a);
   if (rom_offset != 0xFFFFFFFFu) return; /* cartridge ROM is immutable */
   probe_off = sched_probe_offset(s, a);
@@ -1574,7 +1594,10 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
 static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_t row) {
   uint32_t a = addr24 & 0xFFFFFFu;
   uint32_t reg = a & 0xFFFFu;
-  uint32_t rom_word = bus_snes_rom_word(s, a);
+  uint32_t sram_index = bus_snes_sram_index(s, a);
+  uint32_t rom_word;
+  if (sram_index != 0xFFFFFFFFu) return (uint32_t)bus_snes_cart(s)->sram[sram_index] | 0xFF00u; /* battery RAM first (R3) */
+  rom_word = bus_snes_rom_word(s, a);
   if ((rom_word & 0x10000u) != 0u) return rom_word & 0xFFFFu;
   if (row == 0u) return (uint32_t)s->wram[a & 0x1FFFu] | 0xFF00u;
   if (row == 10u) return (uint32_t)s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] | 0xFF00u;
