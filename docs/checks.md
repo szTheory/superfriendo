@@ -2007,3 +2007,61 @@ Why scheduled: a mutant costs one process per case, and the two tables hold 16 r
 and the measured standalone cost is 14 s, against a remaining required-lane reserve of about 1.0 s of the plan arithmetic (about 2.3 s of the +6.0 s target after plan 12-05): they cannot be required. The two scheduled rows are
 `core-mutants-hirom` and `core-mutants-sram` (timeout 30 s, about four times the measured 7 s, controls with id `mutants.survived`); neither is cited by any claim. No required row, command, case, fixture or check script changed in this
 plan, so no lane window was run (the required lane work is unchanged; the running total of attributed additions stays at about 3.7 s) and the whole scheduled lane was not run: only the two standalone sweeps and their controls.
+
+### Phase 12 final lane, cumulative accounting and budget verdict
+
+Plan 12-07 (CRT-01, CRT-02 stay Pending until the phase closes). Candidate X is `0b59018` (the commit that adds the `12-07  150  240` row of `checks/lane-budget.tsv`; it holds both claims, `cart-hirom-001` and
+`cart-sram-001`, committed in `5f173c9`). The tree was clean at the start of each run (`git status --porcelain` empty), `build/check` was moved aside to `build/check.pre-12-07-runN` (never deleted), and each run was
+started by a script that waits for the 1-minute load average to be at most 6 and for a pause of at least 150 s after the previous run ended, so no run inherited the tail of the one before. Each run is
+`scripts/lane-budget.sh --plan 12-07` (one at a time, never concurrently; the machine was in use by the owner throughout, so the load is never near zero).
+
+| Run | Candidate | Result | Real s | Runner mode | Load1 at start | Load1 at end (own load plus owner) | Slowest rows (s) |
+|-----|-----------|--------|-------:|-------------|---------------:|-----------------------------------:|------------------|
+| 1 | 0b59018 | `CHECK RESULT: PASS (52/52 required, 52 controls, lane=required)` | 126.76 | idle | 3.53 | 10.33 | core-mutants 72, check-rights 30, core-tests 25, trace-determinism 19, checker-selftest 13 |
+| 2 | 0b59018 | PASS 52/52, 52 controls | 128.15 | idle | 3.70 | 9.15 | core-mutants 72, check-rights 30, core-tests 25, trace-determinism 19, checker-selftest 13 |
+| 3 | 0b59018 | PASS 52/52, 52 controls | 126.36 | idle | 3.06 | 9.89 | core-mutants 71, check-rights 30, core-tests 25, trace-determinism 19, checker-selftest 13 |
+
+No run was discarded. The three `BUDGET` lines end `mode=idle ceiling=150 verdict=ok`. Every run reports both new claims as claim-checked in the same run (`claim-summary.txt`: `claim cart-hirom-001 rung=L0/diagnostic
+profile=diagnostic-only worktree=clean` and the same for `cart-sram-001`; `claim-check` PASS), and no run reports a mutant, fuzz or scheduled row as evidence of either claim.
+
+Median real seconds: **126.76 s**. B12m is 132.26 s, so the median minus B12m is **-5.50 s** against the phase target of +6.0 s (B12m + 6.0 = 138.26 s): the target is met with 11.5 s to spare, and every run is below the 150 s idle
+ceiling (margin 21.6 s for the slowest, 128.15 s). Reading the number honestly: the lane has a spread of 36 s for one candidate (Phase 12 baseline), so a median below the baseline does not show that the additions were free; the
+attributed costs below (about 3.7 s of added work) are the better estimate of what the phase added, and the median shows that the total stays inside the target on a quiet machine. Loaded behaviour was not measured (the loaded
+ceiling of 240 s is unchanged and every run here started at load below 6).
+
+Row seconds of the three runs (`timing.txt`; medians against the B12m medians in brackets): core-tests 25, 25, 25 -> 25 (26); core-mutants 72, 72, 71 -> 72 (76); s0-replay 11, 11, 11 -> 11 (10); check-ledger 7, 7, 7 -> 7 (7);
+s0-source 4, 4, 4 -> 4 (5); consumer-ctest 6, 7, 7 -> 7 (8). Critical path as in plans 12-03 to 12-05: core-tests (26 to 51 s) then core-mutants (51 to 123 s) then identity-validate and claim-check; `s0-replay` (55 to 66 s) and
+`check-ledger` (0 to 7 s) are off it. The only rows that moved against the baseline in the direction of cost are s0-replay (+1 s) and, below the 1 s granularity, check-ledger; the faster rows (core-mutants -4 s) are noise of the
+same size as the 36 s spread and are not an improvement from this phase.
+
+Cumulative accounting (attributed additions are standalone process times read in each plan, with process start included; the real-second deltas of the single-run windows were inside the spread and measured nothing):
+
+| Plan | Change to the required lane | Attributed addition (s) | Running total (s) | Plan cap (s) | Window real s (load1) |
+|------|-----------------------------|------------------------:|------------------:|-------------:|-----------------------|
+| 12-01 | harness arguments only (`excluded=0`), baseline | 0.0 | 0.0 | 0.0 | idle median B12m 132.26 |
+| 12-02 | eight `cart.*` core cases, `create-cart-profiles` and control | 0.6 | 0.6 | 1.0 | 129.90 (5.74) |
+| 12-03 | three core cases, four contract cases, two ledger rows | 0.7 | 1.3 | 0.5 (read as process time 0.7, inside it as measured in the lane) | 132.36 (3.54) |
+| 12-04 | ten `sram.*` cases, facade status smoke | 0.7 | 2.0 | 1.0 | 128.63 (4.38) |
+| 12-05 | three guest cases, eight contract cases and two controls, two ledger rows | 1.7 | 3.7 | 2.0 | 130.81 (2.83) |
+| 12-06 | none (two scheduled rows, tables only) | 0.0 | 3.7 | 0.0 | not run |
+| 12-07 | none (two claims, a lane-budget row, a scheduled-script fix) | 0.0 | 3.7 | 0.0 | three idle runs above, median 126.76 |
+
+Running total 3.7 s against the plan figure of 5.0 s of caps and the target of 6.0 s; the median measurement above (-5.50 s against B12m) agrees that nothing exceeded the target. Verdict against both ceilings: idle ceiling 150 s
+met by all three runs; loaded ceiling 240 s unchanged and not exercised. No ceiling, timeout or required row was edited in this plan; the miss rule (re-measure once, read the rows, cheapen, move named cases to scheduled and weaken
+the claim wording) was not triggered.
+
+Standalone runs on the final tree (local, one after another, logs under `build/standalone12-07/`, never the whole scheduled lane; the first sweep started at load 7.8, so these seconds are loaded and recorded as such):
+required sweep `core-mutants.sh --exclude-prefix cart.,sram.` 61 s, `core-mutants: 91 mutant(s) each detected by exactly its declared cases excluded=24` (24 equals `grep -c '^cart\.\|^sram\.' checks/core-tests.expected`: 11 `cart.`
+plus 13 `sram.`); `fuzz-parsers.sh` 18 s (`FUZZ-OK rec`, `header`, `facade` at seed 20261202, 300000, 60000 and 8000 inputs); `fuzz-parsers.sh --target snapshot` 23 s (`FUZZ-OK snap`, 2000 inputs);
+`fuzz-parsers.sh --control --target snapshot` 33 s (exit 1, last line `FAIL-REASON: fuzz.planted-oob`, the reach gate fired and the clean run passed). The declared-unreached reasons are live: the REACH lines of the runs read
+`snes.mapping-profile-mismatch 0` and `snes.sram-type-mismatch 0` for the header and facade targets and `snapshot.sram-unsupported 0` for the snapshot target, and the reach gate fails a declared id that is reached.
+Core-tests: 249 cases read from the binary list (`list.out` and `executed.names` both 249 lines; 225 at the Phase 11 close plus 24).
+
+Defect found by the final fuzz runs (Rule 1, fixed in commit `b49c094`): `fuzz-parsers.sh --control` (default target) exited 2 after 3 s with `ENV: plant text found 2 times in c/core/sys.c` because the HiROM validator of plan 12-02 repeats
+the minimum-size guard line that the header plant edits, and `plant` requires exactly one occurrence. The preflight did not catch it (it checks the allowlist and offsets, not the plant texts), and the row is scheduled, so no required run
+was affected. `plant_after` now anchors the first plant on the definition of `snes_validate_lorom` (the validator the fuzz driver reaches); the control then ends `FAIL-REASON: fuzz.planted-oob` (21 s, exit 1, both header and recording
+plants abort under AddressSanitizer). `git diff --name-only 0b59018..b49c094` lists `checks/fuzz-parsers.sh` only, which no required row runs; the lane windows above therefore stand for the final tree's required behaviour. A preflight
+check of the plant texts would catch the next drift earlier and is not added here.
+
+The two Phase 12 sweeps (`core-mutants.sh --table checks/mutants-hirom.tsv --expect 8 --id hirom-bank-shift` and the SRAM table with `--id sram-bank-bound`) were not rerun: `git diff --name-only 912ff01..HEAD -- c tests/core
+checks/core-mutants.sh checks/mutants-hirom.tsv checks/mutants-sram.tsv` lists nothing, so nothing they read changed after plan 12-06 (their 7 s runs of that plan stand). The two Phase 12 sweeps and all fuzz rows are scheduled and cited by no claim.
