@@ -4,7 +4,9 @@
 #   --root DIR     repository to check (default: this repository); must be a git work tree
 #   --ledger PATH  ledger file (default ROOT/fixtures/LEDGER.tsv)
 #   --control      builds a minimal temp Git repo containing the good recording and its one ledger
-#                  row, flips one byte and requires ledger.hash as the only finding
+#                  row, flips one byte and requires ledger.hash as the only finding; then, with
+#                  the project licence files added, flips one LICENSE byte and, separately, sets
+#                  the row's licence to unselected, each requiring ledger.licence as the only finding
 # Checks: header and 16 columns; enum values; duplicate id or path (an identical sha256 on two paths
 # is allowed and reported as a NOTE line); committed rows exist in the enforcement set and match bytes
 # and sha256; generated-build-only rows are built twice into a temp dir, must be identical, equal the
@@ -21,7 +23,11 @@
 # Output: one finding line per problem `PATH TOKEN DETAIL` sorted under LC_ALL=C, NOTE lines, a LEDGER
 # summary line, then `FAIL-REASON: TOKEN` (the first finding's token) and exit 1.
 # Exit 0 clean, 1 findings, 2 environment (a git failure never reads as clean or failed).
-# Tokens: ledger.schema ledger.duplicate ledger.hash ledger.nonrepro ledger.source-changed
+# Project licence (owner decision G10, 2026-12-03, docs/decisions/G10-licence.md): when ROOT is this repository
+# (or has a LICENSE file) LICENSE must be the verbatim Apache-2.0 text (pinned sha256), NOTICE must exist, and every
+# original ledger row must say license=Apache-2.0 (the old `unselected` literal is refused). Third-party rows keep
+# their own licence rule. The Apache-2.0 choice is provisional until the owner or counsel checks it before any public step.
+# Tokens: ledger.schema ledger.duplicate ledger.hash ledger.nonrepro ledger.source-changed ledger.licence
 # ledger.unlisted ledger.third-party-unapproved (detail `d27-failed=LIST binding=decision-missing|
 # decision-not-approved|fixture-unbound|sha-mismatch|rev-mismatch|ok`)
 set -u
@@ -61,10 +67,42 @@ if [ "$CONTROL" = 1 ]; then
   printf '%s' "$repl" | dd of="$C/fixtures/l0/good.xkqr" bs=1 seek=0 conv=notrunc 2>/dev/null
   /bin/bash "$SELF/checks/check-ledger.sh" --root "$C" > "$T/ctl.out" 2>&1
   rc=$?
-  cat "$T/ctl.out"
+  grep -v '^FAIL-REASON:' "$T/ctl.out"
   nf=$(grep -c -v -E '^(NOTE |LEDGER |FAIL-REASON:)' "$T/ctl.out")
-  if [ "$rc" = 1 ] && [ "$nf" = 1 ] && grep -q '^FAIL-REASON: ledger.hash' "$T/ctl.out"; then exit 1; fi
-  echo "FAIL-REASON: ledger.control-misfire expected exactly one ledger.hash finding, rc=$rc findings=$nf"
+  if [ "$rc" = 1 ] && [ "$nf" = 1 ] && grep -q '^FAIL-REASON: ledger.hash' "$T/ctl.out"; then :; else
+    echo "FAIL-REASON: ledger.control-misfire expected exactly one ledger.hash finding, rc=$rc findings=$nf"
+    exit 1
+  fi
+  # licence controls (G10): the clean copy passes, then each defect alone is the only finding
+  L="$T/lic"; mkdir -p "$L/fixtures/l0" || exit 2
+  cp -p "$SELF/fixtures/l0/good.xkqr" "$L/fixtures/l0/good.xkqr" || exit 2
+  cp -p "$SELF/LICENSE" "$SELF/NOTICE" "$L/" 2>/dev/null || { echo "FAIL-REASON: ledger.control-misfire LICENSE or NOTICE is missing from the repository"; exit 1; }
+  chmod u+w "$L/LICENSE" "$L/NOTICE" "$L/fixtures/l0/good.xkqr" || exit 2
+  cp "$C/fixtures/LEDGER.tsv" "$L/fixtures/LEDGER.tsv" || exit 2
+  git -C "$L" init -q && git -C "$L" add -A >/dev/null 2>&1 || exit 2
+  /bin/bash "$SELF/checks/check-ledger.sh" --root "$L" > "$T/lic0.out" 2>&1; rc0=$?
+  if [ "$rc0" != 0 ]; then grep -v '^FAIL-REASON:' "$T/lic0.out"; echo "FAIL-REASON: ledger.control-misfire the clean licence copy did not pass (rc=$rc0)"; exit 1; fi
+  printf 'x' | dd of="$L/LICENSE" bs=1 seek=0 conv=notrunc 2>/dev/null
+  git -C "$L" add -A >/dev/null 2>&1
+  /bin/bash "$SELF/checks/check-ledger.sh" --root "$L" > "$T/lic1.out" 2>&1; rc1=$?
+  grep -v '^FAIL-REASON:' "$T/lic1.out"
+  nf1=$(grep -c -v -E '^(NOTE |LEDGER |FAIL-REASON:)' "$T/lic1.out")
+  if [ "$rc1" = 1 ] && [ "$nf1" = 1 ] && grep -q '^FAIL-REASON: ledger.licence' "$T/lic1.out"; then :; else
+    echo "FAIL-REASON: ledger.control-misfire expected exactly one ledger.licence finding for a changed LICENSE, rc=$rc1 findings=$nf1"
+    exit 1
+  fi
+  cp -p "$SELF/LICENSE" "$L/LICENSE" || exit 2
+  chmod u+w "$L/LICENSE" || exit 2
+  sed 's/\tApache-2.0\trepo-internal\t/\tunselected\trepo-internal\t/' "$C/fixtures/LEDGER.tsv" > "$L/fixtures/LEDGER.tsv" || exit 2
+  git -C "$L" add -A >/dev/null 2>&1
+  /bin/bash "$SELF/checks/check-ledger.sh" --root "$L" > "$T/lic2.out" 2>&1; rc2=$?
+  grep -v '^FAIL-REASON:' "$T/lic2.out"
+  nf2=$(grep -c -v -E '^(NOTE |LEDGER |FAIL-REASON:)' "$T/lic2.out")
+  if [ "$rc2" = 1 ] && [ "$nf2" = 1 ] && grep -q '^FAIL-REASON: ledger.licence' "$T/lic2.out"; then
+    echo "FAIL-REASON: ledger.hash control caught a flipped byte, a changed LICENSE and an unselected original row, one finding each"
+    exit 1
+  fi
+  echo "FAIL-REASON: ledger.control-misfire expected exactly one ledger.licence finding for an unselected original row, rc=$rc2 findings=$nf2"
   exit 1
 fi
 
@@ -238,6 +276,21 @@ while IFS=$'\037' read -r id path bytes sha kind origin storage source source_re
     [ -z "$failed" ] || add "$P" ledger.third-party-unapproved "d27-failed=$failed binding=$binding (a matching hash is not permission)"
   fi
 done < "$ROWS"
+
+# Project licence (G10, owner decision 2026-12-03): verbatim Apache-2.0 text, a NOTICE, and no `unselected` original row.
+# Skipped for a foreign --root without a LICENSE (the synthetic roots of the detector and ledger controls).
+APACHE2_SHA256=cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+if [ "$ROOT" = "$SELF" ] || [ -e "$ROOT/LICENSE" ]; then
+  if [ ! -f "$ROOT/LICENSE" ] || [ -L "$ROOT/LICENSE" ]; then
+    add "LICENSE" ledger.licence "LICENSE is missing or a symlink"
+  elif [ "$(ledger_sha256 "$ROOT/LICENSE")" != "$APACHE2_SHA256" ]; then
+    add "LICENSE" ledger.licence "LICENSE is not the verbatim Apache-2.0 text (pinned sha256 differs)"
+  fi
+  if [ ! -s "$ROOT/NOTICE" ] || [ -L "$ROOT/NOTICE" ]; then
+    add "NOTICE" ledger.licence "NOTICE is missing, empty or a symlink"
+  fi
+  awk -F'\037' '$6 == "original" && $12 != "Apache-2.0" { print $2 "\tledger.licence\toriginal row says license=" $12 ", the project licence is Apache-2.0 (G10)" }' "$ROWS" >> "$F"
+fi
 
 # Enforcement, the other direction: every binary and every file under fixtures/ needs a row.
 awk -v lp="$LEDGER_PATHS" 'FILENAME == lp { l[$0] = 1; next } !($0 in l)' "$LEDGER_PATHS" "$T/set" > "$T/unrowed"

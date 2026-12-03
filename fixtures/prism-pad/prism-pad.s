@@ -3,7 +3,7 @@
 ; Provenance: written for this repository from the SNES hardware register documentation and the project's own
 ; stage rules (fixtures/prism-pad/consts.inc, authored in plan 09-04). It contains no third-party code, art,
 ; data or tables, implies no compatibility with any title, and does not use the working project name.
-; Licence: pending G10 (unselected).
+; Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any public step).
 ;
 ; What it exercises (so a replay can assert behaviour, not only a hash): BG window masking (window 1 and 2,
 ; XOR logic), colour math against the subscreen with a colour window, an HDMA per-line fixed-colour gradient,

@@ -4,7 +4,7 @@
  * Provenance: original to this repository, written from the documented header layout (complement at
  * $7FDC, checksum at $7FDE for a 32 KiB LoROM image, checksum = sum of all bytes modulo 65536 with the
  * complement field set to $FFFF and the checksum field to $0000, complement = checksum xor $FFFF).
- * Licence: pending G10 (unselected).
+ * Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any public step).
  *
  * Usage: sfc-header-fix FILE      (FILE is exactly 32768 bytes; anything else exits 1)
  * Prints `checksum=HHHH`. Deterministic; the same input gives the same output.

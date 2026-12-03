@@ -10,8 +10,8 @@ Evidence rung: local scratch comparison against the installed headless runner on
 
 The files under `docs/libfuturo-proof/adapter/` are newly authored for this repository. They use only the public
 `include/libfuturo/libfuturo.h` types and the public `include/xkq/xkq.h`; no libfuturo function, hunk or diff is copied or
-committed. libfuturo (Apache-2.0) was read for its public contract only; this repository has no license selected and none is
-imported. The driver builds libfuturo's own dispatcher source from the scratch clone unmodified (its public entry points renamed with
+committed. libfuturo (Apache-2.0) was read for its public contract only; this repository had no license selected when this proof was
+run and none was imported (the owner chose Apache-2.0 on its merits on 2026-12-03, `docs/decisions/G10-licence.md`). The driver builds libfuturo's own dispatcher source from the scratch clone unmodified (its public entry points renamed with
 `-D`), and edits no libfuturo file (`libfuturo_files_edited=0`, checked with `git status` of the clone).
 
 ## What was run

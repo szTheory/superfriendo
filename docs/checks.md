@@ -1812,7 +1812,7 @@ Nothing here is a hardware observation, a compatibility statement or a claim abo
 Plan 12-03 (CRT-01). `tools/gen-cart.c`, `scripts/gen-cart.sh` and `fixtures/s0/diag-cart.spec` are a separate generator for cartridge guest images: no assembler, no toolchain pin, no third-party byte.
 `tools/gen-s0.c`, `scripts/gen-s0.sh`, `fixtures/s0/diag-s0.spec`, `checks/s0-source.sh` and the five S0 ledger rows are byte-identical to `753297c` (`git diff --quiet 753297c -- ...` and a row diff by id), and `checks/s0-source.sh`
 still regenerates the five images byte-identically. The compile line is `clang -std=c17 -O0 -Wall -Wextra -Werror -pedantic` (the gen-s0 flags with optimisation off, a byte emitter of a few hundred lines gains nothing from it).
-The spec reader is strict: an unknown, duplicate, invalid or missing key is an error. Licence stays `unselected`, redistribution `repo-internal`, approval `n-a-original` (D-25 vocabulary); no licence was chosen.
+The spec reader is strict: an unknown, duplicate, invalid or missing key is an error. Licence was `unselected` when this plan landed; since the owner decision G10 (2026-12-03) original rows carry `Apache-2.0` (redistribution `repo-internal`, approval `n-a-original`, D-25 vocabulary), enforced by `checks/check-ledger.sh` (`ledger.licence`).
 
 Ledger rows: the committed spec row `cart-diag-source` and two `generated-build-only` rows, `cart-hirom-pass` and `cart-hirom-fail` (128 KiB each, source the spec, build command the script, toolchain as the S0 rows). The images are never
 committed. `scripts/gen-cart.sh` has a ledger mode (`GSD_LEDGER_FIXTURE_ID` and `GSD_LEDGER_FIXTURE_PATH`) that writes only the named row's image and rejects every other id/path pair (`gen-cart: unknown fixture-ledger identity`).

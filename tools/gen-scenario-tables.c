@@ -3,7 +3,7 @@
  *
  * Provenance: original to this repository; input is only the `coin` lines of fixtures/scenario/assets.spec
  * (authored here). No third-party data. Replaces the level-table half of the python tmx module in the
- * G8 audit. Licence: pending G10 (unselected).
+ * G8 audit. Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any public step).
  *
  * Usage: gen-scenario-tables SPEC OUTFILE
  * Writes OUTFILE: 64 bytes, byte COL = coin value (0 none, 1 silver, 2 gold) for tilemap column COL.

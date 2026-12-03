@@ -3,7 +3,7 @@
  *
  * Provenance: original to this repository, duplicated with a suffix from tools/gen-scenario-tables.c and not
  * generalised; input is only the `hdma` line of fixtures/prism-pad/assets.spec (authored here). No third-party
- * data. Licence: pending G10 (unselected).
+ * data. Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any public step).
  *
  * Usage: gen-prism-tables SPEC OUTFILE
  * `hdma LINES BANDS BASE` -> OUTFILE: for k = 0..BANDS-1 the bytes LINES and BASE + k, then 0x00

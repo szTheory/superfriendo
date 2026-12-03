@@ -77,6 +77,8 @@ approval_record_check() {
     reason=authority_scope_mismatch
     return 1
   fi
+  # NOTE (G10, 2026-12-03): project_license=unselected below is the FROZEN approval-time text of the owner-approved record, not the current licence
+  # (current: Apache-2.0, asserted by checks/check-ledger.sh; docs/decisions/G10-licence.md). The record is never rewritten to match.
   for line in \
     'format=phase4-second-target-proposal-v1' \
     'owner_reply_attribution=owner-direct' \
@@ -407,6 +409,7 @@ plan_check() {
   [ "$replay_count" = 1 ] || missing=1
   case "$replay_status" in not-executed|passed) ;; *) missing=1 ;; esac
   grep -Fq 'target_execution_authority=not-granted' "$SDK_RECORD" || missing=1
+  # frozen approval-time literal of the owner-approved SDK record (see the G10 note above)
   grep -Fq 'project_license=unselected' "$SDK_RECORD" || missing=1
   grep -Fq 'license_review_ack=' "$SDK_RECORD" || missing=1
   grep -Fq 'archive_notice_inspection=inspection-required-before-install' "$SDK_RECORD" || missing=1

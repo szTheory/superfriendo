@@ -3,7 +3,7 @@
  *
  * Provenance: original to this repository, duplicated with a suffix from the Frog Hop generator pattern
  * (tools/gen-scenario-art.c) and deliberately not generalised. Input is fixtures/prism-pad/assets.spec
- * (authored here); no third-party art, tool output, font or palette is read. Licence: pending G10 (unselected).
+ * (authored here); no third-party art, tool output, font or palette is read. Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any public step).
  *
  * Usage: gen-prism-art SPEC OUTDIR
  * Writes, in OUTDIR: pal.bin (32 B) bg_tiles.bin (5 tiles, 160 B) bg1_map.bin (2048 B) bg2_map.bin (2048 B)
