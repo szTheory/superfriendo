@@ -1718,6 +1718,8 @@ machine was in use throughout (a game and indexing were running), which is why t
 | 12-01 idle run 1 | 476e529 | PASS 52/52, 52 controls; over the idle ceiling by 18.75 s | 168.75 | idle (5.90 is below 9) | 5.90 | core-mutants 102, check-rights 37, core-tests 28 | 28 | 102 | 15 | 7 |
 | 12-01 idle run 2 | 476e529 | PASS 52/52, 52 controls | 132.26 | idle | 5.47 | core-mutants 76, check-rights 31, core-tests 24 | 24 | 76 | 10 | 7 |
 | 12-01 idle run 3 | 476e529 | PASS 52/52, 52 controls | 132.12 | idle | 5.71 | core-mutants 74, check-rights 32, core-tests 26 | 26 | 74 | 10 | 7 |
+| 12-02 run 1, loaded (load rose from 6.14 to 13.4 during the run), not a measurement | bb05be0 | PASS 52/52, 52 controls; over the idle ceiling by 13.19 s | 163.19 | idle (6.14 is just above the 6.0 cut, load 13.4 by the end) | 6.14 | core-mutants 94, check-rights 37, core-tests 30 | 30 | 94 | 12 | 8 |
+| 12-02 run 2 | bb05be0 | PASS 52/52, 52 controls | 129.90 | idle | 5.74 | core-mutants 73, check-rights 30, core-tests 25 | 25 | 73 | 10 | 7 |
 
 (`n/r`: not read for the discarded attempts 2 and 3.) The three idle runs were started one at a time after waiting for the 1-minute load average to fall below 6 (waits of 180 s, 210 s and
 120 s); the candidate `476e529` is the tree after the lane-budget row commit, clean at each start. The first three attempts were started back to back, so each inherited the previous
@@ -1733,3 +1735,44 @@ activity), so the cause read from the row timings is contention, not a row. No c
 additions against 132.26 s and their per-row medians.
 
 Standalone, loaded (load about 7 at start): `core-mutants.sh` default sweep 84 s, 91 mutants each detected by exactly its declared cases; `--control --exclude-prefix cart.,sram.` 9 s.
+
+Plan 12-02 (HiROM core, candidate `bb05be0`, clean tree, started one at a time after the 1-minute load fell): standalone first, the eight `cart.*` core cases cost 0.06 to 0.08 s each as separate processes
+(about 0.5 s together, process start included) and the contract case `create-cart-profiles` plus its control about 0.1 s, so the attributed addition is about 0.6 s against the plan cap of 1.0 s. Run 1 started
+at load 6.14 and the owner's machine rose to 13.4 during it (every slow row proportionally slower: core-mutants 94 s against the 73 to 76 s of the quiet runs, whose 91 declared sets are unchanged by
+construction), so it is recorded and not used. Run 2 (load 5.74 at start) gave 129.90 s against B12m 132.26 s; the per-row seconds against the B12m medians are core-tests 25 (26), core-mutants 73 (76),
+s0-replay 10 (10), check-ledger 7 (7): no row moved by more than run-to-run noise, and the real-seconds difference of -2.36 s is inside the 36 s spread of one candidate, so it is not an improvement. Running
+total of required additions after this plan: about 0.6 s of the +6.0 s phase target (reserve about 5.4 s); ceilings 150 s idle and 240 s loaded unchanged. The required sweep reports
+`core-mutants: 91 mutant(s) each detected by exactly its declared cases excluded=8` (8 equals `grep -c '^cart\.' checks/core-tests.expected`), and `--control --exclude-prefix cart.,sram.` exits 1 with
+`MUTANT none survived` and `FAIL-REASON: mutants.survived`.
+
+### Phase 12 HiROM core
+
+Plan 12-02 (CRT-01). Machine profile `s0-ntsc-hirom`: core and facade only (`xkq_create`, `xkq_load`, `XKQ_SUPPORTED_PROFILES`). It has no `profiles/*.profile` record, is not in `checks/s0-profile.sh`, the
+package or WASI lists, the runner (`consumer/replay.c` stays `s0-ntsc-lorom` only), recordings or snapshots, and it is not confirmed by the owner gate G4. The header is experimental and promises no ABI.
+Limits: HiROM map bytes `$21` and `$31` only (the speed bit is ignored; FastROM timing effects are not modelled), ROM 64 KiB to 4 MiB and a power of two, no cartridge RAM (a non-zero `$FFD8` is
+`snes.sram-unsupported`, and the core entry with `sram_allowed` 1 under HiROM is a permanent `snes.sram-unsupported`), no coprocessor, no copier header, ExHiROM (`$25`, `$35`) refused.
+
+Translation (one expression, `c/core/bus.inc`, selected by the cart mapping tag 1): `index = ((bank & 0x3F) << 16) | off16`, masked by size minus one. The existing guard is unchanged and evaluated first:
+no ROM below `$8000` in `$00-$3F` and `$80-$BF`, none in `$7E`/`$7F`. The LoROM formula and its acceptance set are untouched: `xkq_core_snes_validate` and `xkq_core_snes_power_on` are the (mapping 0,
+`sram_allowed` 0) wrappers, and the frozen pin `cart.lorom-validate-pin` (49 hand-patched images, committed and passing before any line of the validator changed) still passes.
+Cart block: `xkq_core_cart` after the ROM view in `xkq_core_snes` (mapping, `sram_size`, `sram_allowed`, one reserved word, `sram[32768]`), envelope storage that no snapshot serializes;
+`sizeof(xkq_core_sys)` 529744 and the snapshot size 528476 are unchanged; power-on zero-fills the whole array on every load.
+
+Table rows (cases `cart.hirom-peek-table`, `cart.hirom-peek-128k`, `cart.lorom-map-unchanged`; literal expected values, each row with an alias audit against a `<< 15` shift, a `0x1F` mask and the
+LoROM formula; rows and their source status from `docs/cart-map-sources.md`):
+`$C0-$FF` linear view (agree: manual, fullsnes, wiki); `$00-$3F` and `$80-$BF` at `$8000-$FFFF` show the upper half of bank `$C0+n` (agree); `$01:0100` is the WRAM mirror and `$7E:8100` is WRAM
+(agree); the mirror of `$C0-$FD` at `$40-$7D` (two-source: the manual's Mode 21 figure is silent, fullsnes and the wiki state it; recorded as a community-sourced convention, `not_tested`); masking the
+bank with `0x3F` (one-source: only the wiki gives the pin list; `not_tested`); mirroring of images smaller than 4 MiB by the size mask (two-source, power-of-two sizes only).
+The `$40-$7D` and bank-mask rows are the rows to label community-sourced in any later claim text; the primary-sourced rows are the `$C0-$FF` view and the `$00-$3F`/`$80-$BF` upper half.
+
+Refusal ids under the HiROM profile, in order: `snes.null-content`, `snes.size-too-small`, `snes.size-over-cap`, `snes.copier-prefix`, `snes.size-not-power-of-two`, `snes.header-truncated` (fewer than
+64 KiB), `snes.header-ambiguous` (a LoROM-looking header at `$7FC0` and a HiROM header at `$FFC0`), then the map byte at `$FFD5` (`$21`/`$31` accepted, `$25`/`$35` `snes.mapping-unsupported`,
+`$20`/`$30` or a LoROM-looking header at `$7FC0` `snes.mapping-profile-mismatch`, otherwise `snes.header-missing`), `snes.cartridge-unsupported`, `snes.sram-unsupported`, region
+(`snes.region-ambiguous`, `snes.region-not-ntsc`), `snes.reset-vector-invalid`, `snes.checksum-invalid`, `snes.declared-size-invalid`, `snes.declared-size-mismatch`. `snes.mapping-profile-mismatch`
+exists only under the HiROM profile; the fuzz driver creates only `s0-ntsc-lorom`, so the id carries a declared-unreached reason in HDR_IDS and FAC_IDS (`fuzz-parsers.sh --preflight`).
+
+Snapshots: a HiROM machine has none. `xkq_core_snes_snapshot_refusal` returns `snapshot.profile` for any mapping other than LoROM; the facade calls it before the size query in `xkq_snapshot` and before parsing
+in `xkq_restore`, and the core writer and restore call it again (cases `cart.snapshot-gate` and the contract case `create-cart-profiles`).
+
+Mutants of this code are not in the required table (`checks/mutants.tsv` stays 91 plus `none`); they live in the separate scheduled table of plan 12-06 (DEV2-M8). The required sweep excludes `cart.*` and `sram.*`.
+Nothing here is a hardware observation, a compatibility statement or a claim about real or commercial HiROM cartridges.
