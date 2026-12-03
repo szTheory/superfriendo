@@ -23,6 +23,53 @@
 #   Not killed: cart.hirom-validate-accept, cart.snapshot-gate, cart.hirom-twin-diff and cart.lorom-validate-pin (no HiROM bus read),
 #   the sram.* cases (HiROM or LoROM sram_size 0 never reads a HiROM index through them; sram.import-gate and sram.snapshot-predicate
 #   only power on a HiROM machine), every s0/cpu/ppu case (mapping 0).
+# hirom-bank-mask: the bank mask 0x3F becomes 0x1F. Only differs when bank bit 5 is set AND the image is large enough for bit 21 of
+#   the index to survive the byte_count - 1 mask: only a 4 MiB image (mask 0x3FFFFF). 64 KiB and 128 KiB images mask bit 21 away.
+#   Killed: cart.hirom-peek-table only ($FF:FFFF expects the tag at 0x3FFFFF, the mutant reads 0x1FFFFF; also $7D, $3F and $BF rows).
+#   Not killed (deliberate demonstration that the 4 MiB table is needed): cart.hirom-peek-128k, both guests (128 KiB), cart.hirom-tracer
+#   ($C1 has bit 5 clear), cart.power-on-cart-fields (64 KiB), cart.lorom-map-unchanged. The mask 0x3F -> 0x7F is NOT a row: equivalent
+#   for ROM up to 4 MiB (bank bit 6 shifts to bit 22, always masked away).
+# hirom-selector: the mapping tag test compares with 2 instead of 1, so a HiROM machine uses the LoROM formula
+#   ((bank & 0x7F) << 15) | (off & 0x7FFF).
+#   Killed: cart.hirom-tracer ($C1:0100 reads 0x208100 masked, the fill), cart.hirom-peek-table ($C0:8100 reads 0x200100, the fill),
+#   cart.hirom-peek-128k, cart.lorom-map-unchanged (row 5, mapping 1 poke, reads tag L instead of H), cart.power-on-cart-fields,
+#   cart.hirom-guest-pass and cart.hirom-guest-fail (the reset vector at $00:FFFC is read from file 0x7FFC, fill, so the CPU starts at
+#   $00:5555 where nothing is mapped and no verdict is ever written: guest.timeout or a failing report).
+#   Not killed: validate-only, file-only and sram.* cases (no HiROM bus read), mapping-0 cases.
+# hirom-header-offset: the HiROM header offset 0xFFC0 becomes 0x7FC0. Every HiROM image built with its header at 0xFFC0 now reads a
+#   fill header at 0x7FC0 (mode 0x55): header-missing instead of acceptance, and the ambiguity test compares one offset with itself.
+#   Killed: every case that validates or powers on an accepted HiROM image: cart.hirom-tracer, cart.hirom-peek-table,
+#   cart.hirom-peek-128k, cart.hirom-validate-accept, cart.power-on-cart-fields, cart.snapshot-gate, cart.hirom-guest-pass,
+#   cart.hirom-guest-fail, cart.hirom-twin-diff (validate of both images), and the three sram.* cases that build a HiROM machine and
+#   expect acceptance: sram.validate-pairs, sram.import-gate, sram.snapshot-predicate.
+#   Not killed: cart.lorom-validate-pin and cart.lorom-map-unchanged (LoROM validator and mapping 0 only), the other sram.* cases.
+# hirom-31-accept: the HiROM validator's mode test drops $31 (the line `if (mode != 0x21u && mode != 0x31u) {`). The plan text named the
+#   predicate snes_header_looks_hirom; that predicate only feeds the ambiguity test and no case has a $31 decoy, so a mutant there
+#   would survive: recorded as a not_tested line in docs/checks.md. The validator line is the mutation that matters for the $31 rows.
+#   Killed: cart.hirom-validate-accept only (the (mode $31, every size) acceptance rows and the {0xFFD5, 0x31} twin now answer
+#   snes.header-missing). Not killed: every other case (no other case builds mode $31 under HiROM).
+# exhirom-accept: the HiROM validator's refusal of the ExHiROM map byte $25 is removed (the line keeps $35), so $25 falls through to
+#   the mismatch and header-missing answers (here snes.header-missing: no LoROM header, mode is not $20/$30).
+#   Killed: cart.hirom-validate-accept only (the {0xFFD5, 0x25} twin expects snes.mapping-unsupported). Not killed: others (no other
+#   case uses $25 under HiROM; cart.lorom-validate-pin uses the LoROM validator).
+# ambiguity-drop: the HiROM validator's ambiguity guard compares the HiROM predicate with 7u so it is never true (a guard changed, no
+#   loop removed). The decoy image (valid HiROM header at 0xFFC0 plus a LoROM-looking copy at 0x7FC0) is then accepted.
+#   Killed: cart.hirom-validate-accept only (decoy expects snes.header-ambiguous). Not killed: the LoROM two-header case in
+#   cart.lorom-validate-pin uses the LoROM validator's own line.
+# profile-mismatch-drop: the HiROM validator's LoROM-looking-header branch is made never true (`!= 0u` becomes `== 7u` on that line).
+#   The mode bytes $20 and $30 still answer snes.mapping-profile-mismatch, but a LoROM 64 KiB image has fill at 0xFFD5 and now yields
+#   snes.header-missing.
+#   Killed: cart.hirom-validate-accept (LoROM image under HiROM expects mismatch) and cart.power-on-cart-fields (the refusal under the
+#   other profile expects snes.mapping-profile-mismatch). Not killed: others.
+# Sources: HiROM bank/offset formula and header offset are docs/cart-map-sources.md rows 8 to 13 (see 12-02); none of these rows is a
+#   hardware claim and a kill is detection of one substitution only.
 id	file	old	new	expect
 hirom-bank-shift	c/core/bus.inc	index = ((bank & 0x3Fu) << 16) | off;	index = ((bank & 0x3Fu) << 15) | off;	core=cart.hirom-guest-fail,cart.hirom-guest-pass,cart.hirom-peek-128k,cart.hirom-peek-table,cart.hirom-tracer,cart.lorom-map-unchanged,cart.power-on-cart-fields
+hirom-bank-mask	c/core/bus.inc	((bank & 0x3Fu) << 16)	((bank & 0x1Fu) << 16)	core=cart.hirom-peek-table
+hirom-selector	c/core/bus.inc	if (bus_snes_cart(s)->mapping == 1u) /* HiROM selector */	if (bus_snes_cart(s)->mapping == 2u) /* HiROM selector */	core=cart.hirom-guest-fail,cart.hirom-guest-pass,cart.hirom-peek-128k,cart.hirom-peek-table,cart.hirom-tracer,cart.lorom-map-unchanged,cart.power-on-cart-fields
+hirom-header-offset	c/core/sys.c	#define SNES_HIROM_HEADER 0xFFC0u	#define SNES_HIROM_HEADER 0x7FC0u	core=cart.hirom-guest-fail,cart.hirom-guest-pass,cart.hirom-peek-128k,cart.hirom-peek-table,cart.hirom-tracer,cart.hirom-twin-diff,cart.hirom-validate-accept,cart.power-on-cart-fields,cart.snapshot-gate,sram.import-gate,sram.snapshot-predicate,sram.validate-pairs
+hirom-31-accept	c/core/sys.c	if (mode != 0x21u && mode != 0x31u) {	if (mode != 0x21u) {	core=cart.hirom-validate-accept
+exhirom-accept	c/core/sys.c	if (mode == 0x25u || mode == 0x35u) return "snes.mapping-unsupported";	if (mode == 0x35u) return "snes.mapping-unsupported";	core=cart.hirom-validate-accept
+ambiguity-drop	c/core/sys.c	snes_header_looks_hirom(rom, byte_count, SNES_HIROM_HEADER) != 0u)	snes_header_looks_hirom(rom, byte_count, SNES_HIROM_HEADER) == 7u)	core=cart.hirom-validate-accept
+profile-mismatch-drop	c/core/sys.c	!= 0u || mode == 0x20u || mode == 0x30u)	== 7u || mode == 0x20u || mode == 0x30u)	core=cart.hirom-validate-accept,cart.power-on-cart-fields
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-
