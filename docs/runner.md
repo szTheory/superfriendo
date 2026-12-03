@@ -106,6 +106,12 @@ checks the core still refuses wrong content (`snapshot.content`) and every malfo
 (`snapshot.*`); a failed restore is printed as `REFUSED: <id>`. After the restore the
 runner cross-checks the stored values (`REFUSED: resume.accumulator NAME`).
 
+The sidecar is not integrity protected: anyone who can write the snapshot can write a matching sidecar. Of its values only
+`next_event` is derived exactly (from the serialized queue count); `chunk_index` (row numbering only, at least 1) and
+`audio_boundary_clock` (never above the restored clock, zero before the first frame) are only range checked at restore (a wrong boundary clock is later caught by the run loop's per-frame audio sample
+comparison; nothing checks `chunk_index` beyond the minimum, so an edit of it renumbers the resumed rows). The resume claim is about
+runner-produced pairs.
+
 Sidecar lines, in this order and no others: format id, `snapshot_sha256`, `content_sha256`,
 `recording_sha256`, `profile`, `chunk_index`, `next_event`, `audio_boundary_clock`. No timestamp,
 path or process id is written; the file is staged and renamed after the snapshot file.
@@ -123,7 +129,7 @@ restore at chunk `R`, and how it is cross-checked. `P` is the progress output of
 | `audio_samples` | DERIVED: `P.audio_samples_total` | the loop already requires `audio_samples == p.audio_samples_total` after every chunk |
 | `audio_bytes` | DERIVED: `4 * audio_samples` (S16LE stereo) | follows from the sample count |
 | `audio_chunks` and the progress row index | STORED: sidecar `chunk_index` (one audio chunk and one progress row per call) | must be at least 1; the first resumed row has index `chunk_index`, continuing the straight-through numbering |
-| `next_event` | STORED: sidecar `next_event` | `events_applied <= next_event <= events_applied + 16`, `next_event <= event_count`, and the last queued event has `at` at most `P.ticks + 1364 + 256` (else `resume.accumulator next_event`) |
+| `next_event` | STORED: sidecar `next_event`, then CROSS-CHECKED against the snapshot | `next_event == events_applied + snes_input_count` where the count is the serialized queue length read from the snapshot bytes (every event handed to the machine is applied or still queued, so a lowered or raised value is refused), and also `events_applied <= next_event <= events_applied + 16`, `next_event <= event_count`, and the last queued event has `at` at most `P.ticks + 1364 + 256` (else `resume.accumulator next_event`). Before plan 11-09 only the range held and a lowered sidecar value was accepted (the event would have been queued twice); the sidecar is still not integrity protected beyond the three SHA-256 equalities, which is why the value is derived |
 | `audio_boundary_clock` | STORED: sidecar `audio_boundary_clock` (sum of the `time_consumed` of the frames completed so far) | zero while `P.frames` is 0, never above `P.ticks` (else `resume.accumulator audio_boundary_clock`) |
 | `audio_boundary_samples` | DERIVED: the audio oracle at `audio_boundary_clock` | the loop recomputes the next boundary from it and compares the per-frame sample count |
 | `audio_observed_boundary_samples` | DERIVED: equal to `audio_boundary_samples` (the loop proves equality at every frame boundary before it assigns both) | same |

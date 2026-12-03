@@ -52,7 +52,7 @@ case "${1:-}" in
 esac
 
 # The declared control list; the preflight requires a function ctl_NAME for each (and no other).
-CONTROLS="omitted-field wrong-content flipped-bytes recording-mismatch capture-point-empty"
+CONTROLS="omitted-field wrong-content flipped-bytes recording-mismatch capture-point-empty next-event-tampered"
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
@@ -108,6 +108,10 @@ preflight() {
     [ -n "$want" ] && [ "$want" = "$off" ] || {
       echo "FAIL-REASON: snapshot.preflight offset of $1 is $off by layout, $want in snap.inc"; return 1; }
   done
+  want=$(sed -n 's/^#define SNAP_FILE_INPUT_COUNT_AT \([0-9]*\)u.*/\1/p' consumer/replay.c)
+  off=$(( $(snap_o snes_input_count) + 64 ))
+  [ -n "$want" ] && [ "$want" = "$off" ] || {
+    echo "FAIL-REASON: snapshot.preflight consumer/replay.c SNAP_FILE_INPUT_COUNT_AT is '$want', 64 + SNAP_O_snes_input_count is $off"; return 1; }
   hdr=$(sed -n 's/^#define XKQ_S0_SNAPSHOT_BYTES \([0-9]*\)u.*/\1/p' include/xkq/xkq.h)
   [ "$hdr" = 528476 ] || { echo "FAIL-REASON: snapshot.preflight snapshot size $hdr is not the derived 528476"; return 1; }
   for name in $CONTROLS; do
@@ -123,6 +127,9 @@ preflight() {
 # ---- helpers ----
 sec_off() {  # sec_off NAME : payload offset of a layout section
   grep -F "{\"$1\"," consumer/state_layout.h | sed 's/^[^,]*, *\([0-9]*\)u.*/\1/'
+}
+snap_o() {  # snap_o NAME : payload offset of a serialized word, read by NAME from the single source c/core/snap.inc (never typed here)
+  sed -n "s/^#define SNAP_O_$1 \([0-9]*\)u.*/\1/p" c/core/snap.inc
 }
 u32_at() {  # u32_at FILE OFFSET : little-endian word (decimal)
   od -An -tu1 -j "$2" -N4 "$1" | awk 'NR == 1 { print $1 + 256 * $2 + 65536 * $3 + 16777216 * $4 }'
@@ -194,20 +201,22 @@ capture_property() {
   local kind=$1 snap=$2 ao=$3 n=$4 d i hdr=64 v w
   case "$kind" in
     dma)
-      v=$(u32_at "$snap" $((hdr + $(sec_off dma_control) + 4)))
-      w=$(u32_at "$snap" $((hdr + $(sec_off dma_control))))
+      v=$(u32_at "$snap" $((hdr + $(snap_o snes_dma_active))))
+      w=$(u32_at "$snap" $((hdr + $(snap_o snes_dma_pending_mask))))
       [ "$v" = 1 ] && [ "$w" != 0 ] || { echo "capture-point $kind: snes_dma_active=$v pending_mask=$w"; return 1; } ;;
     midframe)
       v=$(row_field "$ao/progress.tsv" "$((n - 1))" 3)
       w=$(row_field "$ao/progress.tsv" "$((n - 2))" 3)
-      d=$(u32_at "$snap" $((hdr + $(sec_off ppu_registers))))
-      i=$(u32_at "$snap" $((hdr + $(sec_off dma_control) + 4)))
+      d=$(u32_at "$snap" $((hdr + $(snap_o snes_ppu_inidisp))))
+      i=$(u32_at "$snap" $((hdr + $(snap_o snes_dma_active))))
       [ "$v" = "$w" ] && [ "$d" = 15 ] && [ "$i" = 0 ] || {
         echo "capture-point $kind: frames=$v previous=$w inidisp=$d dma_active=$i"; return 1; } ;;
     queued)
-      v=$(u32_at "$snap" $((hdr + $(sec_off pad_input) + 8)))
+      # offsets are read BY NAME from c/core/snap.inc; the hand-derived value is exactly one queued event (the pad90 recording has
+      # one event, queued at the top of chunk 1 and not yet applied), so a read of a neighbouring word of another meaning fails
+      v=$(u32_at "$snap" $((hdr + $(snap_o snes_input_count))))
       w=$(row_field "$ao/progress.tsv" "$((n - 1))" 8)
-      [ "$v" -ge 1 ] && [ "$w" -ge 1 ] || { echo "capture-point $kind: snes_input_count=$v audio_samples_total=$w"; return 1; } ;;
+      [ "$v" = 1 ] && [ "$w" -ge 1 ] || { echo "capture-point $kind: snes_input_count=$v audio_samples_total=$w"; return 1; } ;;
     afterframe)
       v=$(row_field "$ao/progress.tsv" "$((n - 1))" 3)
       w=$(sed -n 's/^audio_boundary_clock=//p' "$snap.sidecar")
@@ -401,6 +410,32 @@ ctl_capture_point_empty() {
   capture_property queued "$A_N" "$A_OUT" 60 > /dev/null 2>&1 && control_passed "capture-point-empty (queued input on a mid-frame snapshot)"
   capture_property afterframe "$A_N" "$A_OUT" 60 > /dev/null 2>&1 && control_passed "capture-point-empty (after-frame on a mid-frame snapshot)"
   mark_control capture-point-empty "dma, queued-input and after-frame properties refused on a snapshot that lacks them"
+}
+
+# ctl_next_event_tampered: a lowered resume cursor (a self-consistent sidecar edit: the sidecar is not integrity protected beyond
+# the three SHA-256 equalities, so the runner must derive the cursor, not trust it). Hand derivation: pad90 holds ONE event at 1619,
+# queued at the top of chunk 1, so the chunk 1 snapshot has events_applied 0, snes_input_count 1 and the honest cursor 1; the
+# edited cursor 0 would queue the same event a second time (events_applied 2 at the end instead of 1). The untampered sidecar
+# resumes (exit 0), the tampered one must be REFUSED: resume.accumulator next_event with exit 2 and no output directory.
+ctl_next_event_tampered() {
+  local d="$WORK/ctl-nxt" out rc
+  straight "$REPLAY" pad90 pad "$d-a" "$d-a.log" --snapshot-at 1 --snapshot-out "$d-1.xkqs" ||
+    fail_run "straight-through (next-event control)" "$d-a.log"
+  capture_property queued "$d-1.xkqs" "$d-a" 1 > /dev/null || { echo "FAIL-REASON: snapshot.control-misapplied the pad90 chunk 1 snapshot has no queued event"; exit 1; }
+  grep -Fqx 'next_event=1' "$d-1.xkqs.sidecar" || { echo "FAIL-REASON: snapshot.control-misapplied the honest cursor is not 1"; exit 1; }
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS_IMG" --recording "$WORK/pad90.xkqr" --expect "$WORK/pad.expect" \
+    --profile-record "$PROFILE" --output-dir "$d-ok" --resume "$d-1.xkqs" 2>&1)
+  rc=$?
+  [ "$rc" = 0 ] || { echo "FAIL-REASON: snapshot.control-baseline the untampered pad90 resume exits $rc"; exit 1; }
+  cp "$d-1.xkqs" "$d-t.xkqs" || exit 2
+  sed 's/^next_event=1$/next_event=0/' "$d-1.xkqs.sidecar" > "$d-t.xkqs.sidecar" || exit 2
+  cmp -s "$d-1.xkqs.sidecar" "$d-t.xkqs.sidecar" && { echo "FAIL-REASON: snapshot.control-misapplied the tampered sidecar equals the original"; exit 1; }
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS_IMG" --recording "$WORK/pad90.xkqr" --expect "$WORK/pad.expect" \
+    --profile-record "$PROFILE" --output-dir "$d-t" --resume "$d-t.xkqs" 2>&1)
+  rc=$?
+  [ "$rc" = 2 ] && printf '%s\n' "$out" | grep -Fqx 'REFUSED: resume.accumulator next_event' || control_passed "next-event-tampered (rc $rc)"
+  [ ! -e "$d-t" ] || { echo "FAIL-REASON: snapshot.control-passed next-event-tampered: an output directory exists after the refusal"; exit 1; }
+  mark_control next-event-tampered "a lowered sidecar cursor (1 to 0) is refused: resume.accumulator next_event"
 }
 
 # ---- main ----
