@@ -1955,3 +1955,55 @@ Limits (`not_tested`): SRAM bytes are outside `write_state`, so the state digest
 placement, the mirrors, blank-is-zero and the absence of write protection are model conventions (rows 14 to 17 of `docs/cart-map-sources.md`: weakly sourced, community-sourced, not tested against hardware); the guest
 shows that the model is self-consistent with that convention and that a program can save and find its data through the exported file, not that any real cartridge or save file behaves this way. Reset, power-loss timing
 and RAM power-up content are not modelled. No runner flag `--sram-in` or `--sram-out` exists and `s0-ntsc-lorom-sram` stays a core and facade profile (not G4-confirmed, no profile record).
+
+### Phase 12 mutant tables
+
+Plan 12-06 (CRT-01, CRT-02). `DEV2-M8` (`docs/decisions/phase2-deviations.md`) is the ruling: the required table `checks/mutants.tsv` is byte-identical to the commit before Phase 12 (91 mutants plus `none`, `EXPECT_MUTANTS` 91);
+the new mutants live in `checks/mutants-hirom.tsv` and `checks/mutants-sram.tsv`, eight rows each plus a `none` control row (`core=-;mini=-;sample=-`), counted separately from the 91. Each row changes a value or a guard on
+one uniquely named line (each `old` text occurs exactly once; the preflight checks it), never deletes a loop, never creates an out-of-bounds index (every SRAM index is also masked by the 32768-byte array size) and skips equivalent
+mutants. Both tables sweep every case of the core test binary (no `--exclude-prefix`), so shared-code mutants are also killed by older cases and the declared sets say so. Every declared set was derived by hand from the committed case
+bodies and committed before the first sweep that includes the row (commits `364b39b` for the two tracer rows and `ab9df10` for the other fourteen, derivation in the commit messages and in the table header comments); no
+declared set was corrected after a sweep (observed equals declared for all sixteen rows on the first run). A kill proves only that the cases detect that single-line substitution: it is not coverage and not a hardware claim, the
+rows are scheduled and not required, and no claim cites either row (E2).
+
+HiROM table (`core-mutants-hirom`, `--expect 8 --id hirom-bank-shift`):
+
+| Row | Mutation | Killed by (exactly) | Cannot be killed by |
+|-----|----------|---------------------|---------------------|
+| `hirom-bank-shift` | bank shift 16 to 15 | `cart.hirom-tracer`, `-peek-table`, `-peek-128k`, `cart.lorom-map-unchanged` (row 5), `cart.power-on-cart-fields`, `cart.hirom-guest-pass`, `-guest-fail` | validate-only and file-only cases, `sram.*` |
+| `hirom-bank-mask` | bank mask `0x3F` to `0x1F` | `cart.hirom-peek-table` only | every 64 KiB and 128 KiB image (the guest masks bank bit 5 away): the deliberate demonstration that the 4 MiB table is needed |
+| `hirom-selector` | mapping tag test `== 1` to `== 2` (HiROM reads use the LoROM formula) | same seven cases as the bank shift (the guests also lose the reset vector at `$00:FFFC`) | validate-only cases |
+| `hirom-header-offset` | header offset `0xFFC0` to `0x7FC0` | twelve cases: nine `cart.*` (all but `lorom-validate-pin`, `lorom-map-unchanged`) and `sram.validate-pairs`, `sram.import-gate`, `sram.snapshot-predicate` | LoROM validator and mapping-0 cases |
+| `hirom-31-accept` | validator mode test drops `$31` | `cart.hirom-validate-accept` | all others (no other case builds `$31` under HiROM) |
+| `exhirom-accept` | refusal of `$25` removed | `cart.hirom-validate-accept` | all others |
+| `ambiguity-drop` | ambiguity guard never true | `cart.hirom-validate-accept` | all others |
+| `profile-mismatch-drop` | LoROM-looking-header branch never true | `cart.hirom-validate-accept`, `cart.power-on-cart-fields` | all others |
+
+SRAM table (`core-mutants-sram`, `--expect 8 --id sram-bank-bound`):
+
+| Row | Mutation | Killed by (exactly) | Cannot be killed by |
+|-----|----------|---------------------|---------------------|
+| `sram-bank-bound` | upper bank bound `0x7D` to `0x7E` ($7E joins the window) | `sram.window-map` and the three guests (the guest report at `$7E:1F00` lands inside its own SRAM cells) | `sram.window-tracer` (no `$7E` access), `sram.zero-fill-reload` |
+| `sram-index-mask` | `& (sram_size - 1)` to `& 0x7FFF` (no mirror on a 2 KiB cartridge) | `sram.window-tracer`, `sram.window-map` and the three guests | 32 KiB cases (masks agree), `sram.import-gate` (index 0 only) |
+| `sram-write-dropped` | SRAM store in `snes_write` stores 0 | `sram.window-tracer`, `-window-map`, `-zero-fill-reload`, `-import-gate` and the three guests | cases that set `cart.sram` directly (`export-import-identity`, `import-refusals`) |
+| `sram-f0-alias` | alias lower bound `0xF0` to `0xF1` | `sram.window-tracer`, `-window-map` and the three guests | cases that touch banks $70-$7D only |
+| `sram-size-shift` | `1024u <<` to `2048u <<` | ten cases: `window-tracer`, `validate-pairs`, `window-map`, `zero-fill-reload`, `export-import-identity`, `import-refusals`, `import-gate`, three guests | `no-sram-regression` (size byte 0), `snapshot-predicate` (depends on `sram_allowed` only) |
+| `sram-type-mismatch` | type/size consistency guard never true | `sram.validate-pairs` only | all others build consistent pairs |
+| `sram-import-size` | import length test `!=` to `<` | `sram.import-refusals` only (the 2101-byte row now fails the CRC test instead) | all others import only 2100-byte files |
+| `sram-zero-fill` | zero-fill bound to `0x4000` | `sram.zero-fill-reload` and `cart.power-on-cart-fields` (it sweeps every case, 12-01 finding) | `sram.guest-controls` (only indices below 2048 are dirty), cases on calloc or fresh memory |
+
+Equivalent and rejected mutants: `bank & 0x3F` to `bank & 0x7F` is equivalent for ROM up to 4 MiB (bank bit 6 shifts to index bit 22 and is masked away) and is not a row; the `0x1F` mask is killable only by the 4 MiB peek table. The plan
+listed the predicate `snes_header_looks_hirom` for the `$31` row; that predicate only feeds the ambiguity test and no case has a `$31` decoy, so a mutant there would survive. The row was moved to the validator line that decides `$31` acceptance.
+Source status: the HiROM bank and offset formula follow `docs/cart-map-sources.md` rows 8 to 13; the SRAM window placement, mirror, mask and bank range lines are model convention (weakly sourced, standing ruling), and their mutants are declared
+all the same.
+
+Standalone sweeps (local, clean tree, candidate `ab9df10`, `CHECK_OUT` under `build/mut12-full-*`, one after the other, `mode=idle`; load1 2.90 at the start of the HiROM sweep and 3.63 at the start of the SRAM sweep): HiROM 7 s wall
+(8 mutants, about 240 cases each, 1 s granularity) and SRAM 7 s wall, both ending `core-mutants: 8 mutant(s) each detected by exactly its declared cases`. The tracer sweeps of one row each (candidate `364b39b`, load1 3.42) took 6 s each.
+Controls: `--control` on each table reports `MUTANT none survived` with `FAIL-REASON: mutants.survived` (exit 1) and the forwarded preflight control rejects the corrupted row (`mutant-table preflight rejected a missing source
+replacement before builds`). The `ambiguity-drop` mutant also makes `cart.hirom-validate-accept` dereference the NULL answer of the decoy check (`strcmp` of a NULL id), so that case ends in a segmentation fault instead of a message: still
+a detection, recorded as a hygiene note for a later case edit (no case was changed in this plan).
+
+Why scheduled: a mutant costs one process per case, and the two tables hold 16 rows over about 240 cases. With the recorded marginal of at least 1.17 s per row (12-ADVERSARIAL B4) the sweeps cost at least 19 s of required-lane wall time
+and the measured standalone cost is 14 s, against a remaining required-lane reserve of about 1.0 s of the plan arithmetic (about 2.3 s of the +6.0 s target after plan 12-05): they cannot be required. The two scheduled rows are
+`core-mutants-hirom` and `core-mutants-sram` (timeout 30 s, about four times the measured 7 s, controls with id `mutants.survived`); neither is cited by any claim. No required row, command, case, fixture or check script changed in this
+plan, so no lane window was run (the required lane work is unchanged; the running total of attributed additions stays at about 3.7 s) and the whole scheduled lane was not run: only the two standalone sweeps and their controls.
