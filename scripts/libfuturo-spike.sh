@@ -49,7 +49,7 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
-LF=/Users/jon/projects/libfuturo
+LF=${LF:-$HOME/projects/libfuturo}
 IMPL="" ROUTE="" PREFIX="" TMO=2400
 usage() {
   echo "usage: libfuturo-spike.sh --impl c|rust --route imported|corrosion [--prefix MOVED_PREFIX] [--libfuturo PATH] [--timeout-s N]" >&2

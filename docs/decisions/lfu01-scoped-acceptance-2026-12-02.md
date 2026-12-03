@@ -1,14 +1,14 @@
 status: confirmed
 decision: accept-lfu01-as-scoped
 owner_reply_date: 2026-12-02
-owner_reply: holy shit follow ur recs goooo
-owner_reply_attribution: owner-direct
+owner_reply: owner reply, paraphrased: accepted the recommendation
+owner_reply_attribution: owner-direct (paraphrased; verbatim reply withheld at the owner's request for publication hygiene)
 scope: LFU-01 only
 
 # LFU-01 accepted as scoped (2026-12-02)
 
 The agent recommended accepting LFU-01 as "proven with documented gaps" and
-the owner replied with the words above. That is read as approval of that one
+the owner replied (paraphrased above; the verbatim reply is withheld at the owner's request for publication hygiene, 2026-12-03). That is read as approval of that one
 recommendation and of nothing else.
 
 Accepted scope: through `lf_*` only, raw audio is byte-identical; raw video is

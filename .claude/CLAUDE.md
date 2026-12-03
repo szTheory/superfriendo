@@ -285,7 +285,7 @@ observable.
 - GitHub repo metadata and language stats (2026-11-09) for bsnes-emu/bsnes, ares-emulator/ares, snes9xgit/snes9x, SourMesen/Mesen2, nesdev-org/MesenCE, takahirox/snes-rust; raw ares `CMakeLists.txt` and bsnes `GNUmakefile` (C++20 / C++17 flags). `[VERIFIED]`
 - snes-rust README, https://github.com/takahirox/snes-rust : workspace, `snes-run`, replays, Playwright, fixture policy. `[VERIFIED-1]`
 - libco design reference, https://github.com/higan-emu/libco and web search on WASM stack switching (no WASM port found; inference flagged). `[VERIFIED-1]`/`[HYPOTHESIS]`
-- Local files read: `/Users/jon/projects/libfuturo/{README.md,CMakeLists.txt,include/libfuturo/libfuturo.h,docs/contract.md,docs/development.md,docs/nesturbator-seams.md,src/libfuturo_internal.h,scripts/check.sh,docs/research/upstream-2026-10-31/02-contract-and-runtime.md}`; sibling repos `nesturbator` and `muhtari` (C + CMake, C17). `[LOCAL]`
+- Local files read: `~/projects/libfuturo/{README.md,CMakeLists.txt,include/libfuturo/libfuturo.h,docs/contract.md,docs/development.md,docs/nesturbator-seams.md,src/libfuturo_internal.h,scripts/check.sh,docs/research/upstream-2026-10-31/02-contract-and-runtime.md}`; sibling repos `nesturbator` and `muhtari` (C + CMake, C17). `[LOCAL]`
 - Local tool survey (2026-11-09): CMake 4.4.3, Ninja, Apple clang 21.0.0, Homebrew LLVM 21.1.8 (wasm32 target, no wasm-ld), Node 26.10.0; `rustc`, `cargo`, `zig`, `emcc`, `wasmtime` absent. `[LOCAL]`
 
 <!-- GSD:stack-end -->
