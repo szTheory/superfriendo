@@ -99,6 +99,22 @@ static const xkq_core_cart *bus_snes_cart(const xkq_core_sys *s) {
   return (const xkq_core_cart *)((const uint8_t *)s + sizeof(xkq_core_sys) + sizeof(xkq_core_rom_view));
 }
 
+/* Battery RAM window of the profile s0-ntsc-lorom-sram (convention, weakly sourced: docs/cart-map-sources.md rows 14, 15):
+ * banks $70-$7D and $F0-$FF, offsets $0000-$7FFF, the same bytes in every bank, no $8000-$FFFF copy, no write protection.
+ * The index masks by sram_size (a power of two, 2 KiB to 32 KiB) and again by the array size, so no value can leave the array.
+ * It is asked BEFORE the ROM helper in both device paths: for LoROM the ROM helper answers the same addresses with the low-half
+ * mirror. A machine with sram_size 0 answers 0xFFFFFFFF immediately. */
+static uint32_t bus_snes_sram_index(const xkq_core_sys *s, uint32_t addr24) {
+  const xkq_core_cart *cart = bus_snes_cart(s);
+  uint32_t bank = (addr24 >> 16) & 0xFFu;
+  uint32_t off = addr24 & 0xFFFFu;
+  if (s->snes_enabled == 0u || cart->sram_size == 0u) return 0xFFFFFFFFu;
+  if (bank < 0x70u) return 0xFFFFFFFFu;
+  if (bank > 0x7Du && bank < 0xF0u) return 0xFFFFFFFFu;
+  if (off >= 0x8000u) return 0xFFFFFFFFu;
+  return ((off & 0x7FFFu) & (cart->sram_size - 1u)) & (XKQ_SNES_SRAM_MAX_BYTES - 1u);
+}
+
 /* LoROM maps 32 KiB at $8000-$FFFF in each non-WRAM bank; power-of-two sizes mirror by mask. */
 static uint32_t bus_snes_rom_offset(const xkq_core_sys *s, uint32_t addr24) {
   const xkq_core_rom_view *view;

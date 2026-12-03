@@ -441,7 +441,8 @@ static void case_cart_hirom_validate_accept(void) {
   CHECK(strcmp(xkq_core_snes_validate_cart(img, 66048u, 1u, 0u), "snes.copier-prefix") == 0);
   /* the unreachable-by-facade combinations */
   cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
-  CHECK(strcmp(xkq_core_snes_validate_cart(img, 0x8000u, 0u, 1u), "snes.sram-unsupported") == 0);
+  /* plan 12-04 supersedes the 12-02 interim answer for (0, 1): the battery profile accepts a no-SRAM image (the (1, 1) rows above are unchanged) */
+  CHECK(xkq_core_snes_validate_cart(img, 0x8000u, 0u, 1u) == (const char *)0);
   CHECK(strcmp(xkq_core_snes_validate_cart(img, 0x8000u, 2u, 0u), "snes.mapping-unsupported") == 0);
   free(img);
 }
@@ -643,4 +644,57 @@ static void case_cart_hirom_twin_diff(void) {
   CHECK(xkq_core_snes_validate_cart(twin, fail_n, 1u, 0u) == (const char *)0);
   free(twin);
   free(pass);
+}
+
+/* ---- plan 12-04: battery SRAM under the profile s0-ntsc-lorom-sram (prefix sram.) ----
+ * Every expected number below is typed from the plan (window ranges, sizes 1024 << byte, file totals) and never computed from
+ * production macros. Window convention (docs/cart-map-sources.md rows 14, 15, 17) is weakly sourced: the cases pin the model
+ * convention, not hardware. */
+
+/* A 32 KiB LoROM image (header at 0x7FC0): `type` at $7FD6, RAM size byte at $7FD8, ROM bytes below the header set to `fill`. */
+static void build_sram_image(uint8_t *img, uint32_t type, uint32_t sram_byte, uint32_t fill) {
+  uint32_t i;
+  cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
+  for (i = 0u; i < 0x7FC0u; i++) img[i] = (uint8_t)fill;
+  img[0x7FD6u] = (uint8_t)type;
+  img[0x7FD8u] = (uint8_t)sram_byte;
+}
+
+static void sram_bus_write(xkq_core_snes *snes, uint32_t addr24, uint32_t value) {
+  xkq_core_bus_write(&snes->state, addr24, value, XKQ_PIN_VDA | XKQ_PIN_WR);
+}
+
+static uint32_t sram_bus_read(xkq_core_snes *snes, uint32_t addr24) {
+  return XKQ_BUS_BYTE(rd(&snes->state, addr24, XKQ_PIN_VDA));
+}
+
+/* Tracer. LoROM $70:0000 under the plain wrapper reads file 0 (the low-half mirror: (0x70 & 0x7F) << 15 | 0, masked by 0x7FFF
+ * for a 32 KiB image gives 0); file 0 holds the tag 0xC7. Under the battery profile with RAM size byte 1 (2048 bytes,
+ * mask 0x7FF) a write of 0x5A at $70:0000 is read back at $70:0000, $F0:0000 and $70:0800 (offset 2048 & 0x7FF = 0);
+ * $70:8000 still reads the ROM byte at file 0 (0xC7). */
+static void case_sram_window_tracer(void) {
+  uint8_t *img = (uint8_t *)malloc(0x8000u);
+  xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  CHECK(img != NULL && snes != NULL);
+  build_sram_image(img, 2u, 1u, 0x33u);
+  img[0] = 0xC7u;
+  CHECK(strcmp(xkq_core_snes_validate(img, 0x8000u), "snes.cartridge-unsupported") == 0);
+  CHECK(xkq_core_snes_validate_cart(img, 0x8000u, 0u, 1u) == (const char *)0);
+  CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, 0x8000u, 0u, 1u) == (const char *)0);
+  CHECK(snes->cart.sram_size == 2048u && snes->cart.sram_allowed == 1u && snes->cart.mapping == 0u);
+  sram_bus_write(snes, 0x700000u, 0x5Au);
+  CHECK(sram_bus_read(snes, 0x700000u) == 0x5Au);
+  CHECK(sram_bus_read(snes, 0xF00000u) == 0x5Au);
+  CHECK(sram_bus_read(snes, 0x700800u) == 0x5Au);
+  CHECK(sram_bus_read(snes, 0x708000u) == 0xC7u);
+  CHECK(snes->cart.sram[0] == 0x5Au);
+  /* twin: the plain wrapper (no SRAM) ignores the same write and reads the ROM mirror */
+  img[0x7FD6u] = 0u;
+  img[0x7FD8u] = 0u;
+  CHECK(xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, img, 0x8000u) == (const char *)0);
+  sram_bus_write(snes, 0x700000u, 0x5Au);
+  CHECK(sram_bus_read(snes, 0x700000u) == 0xC7u);
+  CHECK(snes->cart.sram[0] == 0u);
+  free(snes);
+  free(img);
 }

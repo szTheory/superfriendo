@@ -68,3 +68,4 @@ ppu.tm=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-
 ppu.read-pending=00	-	8	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
 ppu.vram=00	-	524288	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
 ppu.cgram=00	-	4096	K	s0-ppu-v1 explicit zero model default; not hardware evidence	s0-ppu-v1
+cart-sram=00	-	262144	K	cart-sram explicit zero model default: host-provided, not seed-derived, not hardware evidence	s0-ppu-v1

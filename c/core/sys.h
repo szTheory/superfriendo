@@ -406,7 +406,7 @@ typedef struct xkq_core_rom_view {
 
 typedef struct xkq_core_cart {
   uint32_t mapping;      /* 0 LoROM, 1 HiROM */
-  uint32_t sram_size;    /* 0 in this plan */
+  uint32_t sram_size;    /* 0, or 1024 << header byte (2..32 KiB) under the battery profile */
   uint32_t sram_allowed; /* 0 or 1 */
   uint32_t reserved;     /* zero */
   uint8_t sram[XKQ_SNES_SRAM_MAX_BYTES];
@@ -444,9 +444,12 @@ const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count);
 /* Initialize the full caller-owned envelope from a valid immutable LoROM view; refusal leaves it unchanged. */
 const char *xkq_core_snes_power_on(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count);
 /* Cartridge-profile entries (mapping 0 LoROM or 1 HiROM, sram_allowed 0 or 1). The two entries above are the (0, 0) wrappers.
- * Mapping 0 with sram_allowed 0 is the unchanged LoROM acceptance set; sram_allowed 1 is refused as snes.sram-unsupported for
- * both mappings in this plan (HiROM never gets cartridge RAM in Phase 12). HiROM validation is profile-bound (header read at
- * 0xFFC0 only, no scoring). Refusal leaves the envelope unchanged. */
+ * Mapping 0 with sram_allowed 0 is the unchanged confirmed LoROM acceptance set. Mapping 0 with sram_allowed 1 is the battery
+ * profile s0-ntsc-lorom-sram (core and facade only, not G4-confirmed): cartridge type $00 needs RAM size byte 0 and $02 needs
+ * 1..5 (1024 << byte bytes); any other type is snes.cartridge-unsupported, a size byte above 5 is snes.sram-unsupported, an
+ * inconsistent pair is snes.sram-type-mismatch (that precedence). Mapping 1 with sram_allowed 1 stays snes.sram-unsupported
+ * (HiROM never gets cartridge RAM in Phase 12). HiROM validation is profile-bound (header read at 0xFFC0 only, no scoring).
+ * Refusal leaves the envelope unchanged. */
 const char *xkq_core_snes_validate_cart(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed);
 const char *xkq_core_snes_power_on_cart(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count,
                                         uint32_t mapping, uint32_t sram_allowed);

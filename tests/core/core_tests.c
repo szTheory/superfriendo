@@ -5226,6 +5226,7 @@ static const case_entry g_cases[] = {
     {"cart.hirom-guest-pass", case_cart_hirom_guest_pass},
     {"cart.hirom-guest-fail", case_cart_hirom_guest_fail},
     {"cart.hirom-twin-diff", case_cart_hirom_twin_diff},
+    {"sram.window-tracer", case_sram_window_tracer},
     {"snap.crc32c-vector", case_snap_crc32c_vector},
     {"snap.roundtrip-tracer", case_snap_roundtrip_tracer},
     {"snap.write-read-write", case_snap_write_read_write},

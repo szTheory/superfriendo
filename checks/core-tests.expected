@@ -38,6 +38,7 @@ cart.snapshot-gate
 cart.hirom-guest-pass
 cart.hirom-guest-fail
 cart.hirom-twin-diff
+sram.window-tracer
 cpu.emulation-sh-forced
 cpu.hand-abs-x-bank-carry
 cpu.hand-adc-16bit-zero
