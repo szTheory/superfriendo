@@ -36,6 +36,8 @@ cart.hirom-validate-accept
 cart.power-on-cart-fields
 cart.snapshot-gate
 cart.hirom-guest-pass
+cart.hirom-guest-fail
+cart.hirom-twin-diff
 cpu.emulation-sh-forced
 cpu.hand-abs-x-bank-carry
 cpu.hand-adc-16bit-zero

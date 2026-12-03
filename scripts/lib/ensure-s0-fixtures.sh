@@ -69,7 +69,8 @@ ensure_cart_fixtures() {  # ensure_cart_fixtures CHECK_OUT REPOSITORY_ROOT
   . "$root/scripts/lib/ledger.sh" || return 1
 
   for spec in \
-    cart-hirom-pass:diag-hirom-pass.sfc; do
+    cart-hirom-pass:diag-hirom-pass.sfc \
+    cart-hirom-fail:diag-hirom-fail.sfc; do
     id=${spec%%:*}
     name=${spec#*:}
     expected=$(ledger_field "$id" sha256)
@@ -97,7 +98,8 @@ ensure_cart_fixtures() {  # ensure_cart_fixtures CHECK_OUT REPOSITORY_ROOT
   fi
 
   for spec in \
-    cart-hirom-pass:diag-hirom-pass.sfc; do
+    cart-hirom-pass:diag-hirom-pass.sfc \
+    cart-hirom-fail:diag-hirom-fail.sfc; do
     id=${spec%%:*}
     name=${spec#*:}
     expected=$(ledger_field "$id" sha256)
