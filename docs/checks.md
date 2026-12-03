@@ -435,6 +435,20 @@ contributor who prefers container-based WASI SDK setup; normal local development
 uses CMake, host Apple Clang, an explicit `PURITY_LLVM`, and the approved project-
 local WASI SDK.
 
+### Hosted-lane timing (not a local target)
+
+The hosted runner (5-CPU `macos-15`) is about 3.5 times slower than the owner's machine. The 150 s idle and 240 s loaded
+targets apply to local runs only; they are not hosted budgets. The hosted caps are the 20-minute lane step and 35-minute job
+(G5 seventh amendment, `docs/decisions/G5-hosting.md`), and the row timeouts for check-rights (300 s) and
+poison-differential (180 s) were raised for hosted speed under the same owner ruling. Rows keep their controls; nothing was
+skipped or weakened.
+
+First hosted run of the 52-row lane, run 47160460599 (push to `main`, 10 minutes, failure, under the old 10-minute step cap
+and the old row timeouts): 48 of 52 rows passed; check-rights hit its 120 s timeout (E_TIMEOUT; local 30 to 40 s);
+poison-differential passed but its control took 116 s against a 60 s limit (E_CONTROL_WRONG_EXIT); claim-check and
+identity-validate were blocked by check-rights; the lane step took 537 s of the 600 s cap, with core-mutants (316 s) on the
+critical path. Timings after the raise (rerun on `workflow_dispatch`): to be appended by the main session once that run ends.
+
 ## Phase 2 rows
 
 Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; later plans append their rows here).
