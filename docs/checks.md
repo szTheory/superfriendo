@@ -1672,3 +1672,33 @@ Cumulative phase accounting (wall-clock measure of the 11-08 ruling): 140.10 aga
 the budget measure. Plans after this one have 2.7 s of wall budget left and must measure first; the fallback stays the scheduled lane. Final-tree checks on `ca67711`: claim-lint, inventory-lint,
 bash32-compat, check-names, facade-imports, `claims-report --check` and `--control`, lane-accounting cases, `check-rights --history` (`RIGHTS clean files=690 blobs=1722`) all pass; the 91 mutants
 were each detected by exactly their declared cases in the standalone sweep after the case edits and in lane runs 1 to 3.
+
+## Phase 12 mutant harness (plan 12-01, DEV2-M8)
+
+The ruling `DEV2-M8` (`docs/decisions/phase2-deviations.md`) keeps the required table `checks/mutants.tsv` at 91 mutants plus `none` and puts the Phase 12 mutants in two
+separate tables of at most 8 rows each (`checks/mutants-hirom.tsv`, `checks/mutants-sram.tsv`, created by plan 12-06). `checks/core-mutants.sh` gained flags for that; every default is
+unchanged (no flag prints the same preflight line and the same `91 mutant(s) each detected by exactly its declared cases` result as before).
+
+| Flag or mode | Meaning | Refusal (exit 1 unless noted) |
+|--------------|---------|-------------------------------|
+| `--table PATH` | the table to sweep (default `checks/mutants.tsv`) | `ENV:` exit 2 when missing |
+| `--expect N` | the exact mutant count of that table (default 91, positive integer) | `mutants.count` (count differs), `mutants.control-missing` (not exactly one `none` row), usage exit 2 |
+| `--id NAME` | the row the `--control` preflight corrupts (default `bus-double-charge`) | `mutants.id-unknown` (exit 2); the control also requires the corrupted table to differ from the original |
+| `--exclude-prefix P1,P2` | cases whose name starts with a listed prefix are not run, by any mutant or by the survival control; `excluded=K` is printed in the preflight and final lines | `mutants.excluded-declared` (a row declares an excluded case); empty entry is a usage error (exit 2) |
+| `--param-control` | preflight-level scenarios on temp tables, no build (under a second): count mismatch, missing `none`, exclusion count against `grep -c '^apu\.' checks/core-tests.expected`, excluded-declared refusal, the forwarded preflight control with a real and with an absent `--id` | ends `core-mutants: param control ok`; a scenario that does not fail as declared ends `mutants.param-control NAME` |
+
+The forwarding change: the `--control` preflight child call now passes `--expect` (and `--exclude-prefix`), so the control of an 8-row table fails for its declared reason
+(`mutants.not-applied ROW source match count=0`) and not at the row-count rule. A table whose rows declare only `core=` sets used to die in the `none` survival control because the
+vector objects were not built; the control now builds them for the `none` row (`HAS_VECTOR_MUTANT` is set when the control runs).
+
+The required inventory row `core-mutants` passes `--exclude-prefix cart.,sram.` in both its command and its control, so cases named `cart.*` and `sram.*` added by plans 12-02 to 12-05
+(several with 4 MiB images) are never run by the 91-mutant sweep or the `none` survival control and the 91 declared sets cannot change. A kill proves only that the cases detect one
+single-line substitution, not coverage and not a hardware claim.
+
+`checks/fuzz-parsers.sh --preflight` runs the script-syntax check, the file-exists loop and the two consistency preflights (closed refusal allowlist, `ZO_` offsets) without a compile;
+`--preflight-control` drops every driver row of one id (`snes.header-ambiguous`) from a temp copy and requires `fuzz.allowlist-drift`. Plans that add refusal literals prove the
+allowlists with `--preflight` in the same change instead of a full fuzz build.
+
+Measured in plan 12-01 (standalone, load about 7 at start, so loaded, not idle): `core-mutants.sh --control --exclude-prefix cart.,sram.` 9 s (exit 1, `MUTANT none survived`,
+`FAIL-REASON: mutants.survived`, `excluded=0` because no `cart.*` or `sram.*` case exists yet); the unmodified default sweep 84 s, `91 mutant(s) each detected by exactly its declared
+cases`, load average 6.66 at start and 11.94 at the end (it was the only sweep and ran beside other activity of the machine).

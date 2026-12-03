@@ -40,6 +40,12 @@
 # `FAIL-REASON: fuzz.control-passed`; a plant that did not change its file: `FAIL-REASON: fuzz.control-misapplied`.
 # Exit 0 pass, 1 failure, 2 environment or usage (ENV: when clang is missing). bash 3.2 compatible.
 #
+# `--preflight` (plan 12-01): the script-syntax check, the file-exists loop and the two consistency preflights (closed refusal
+# allowlist, ZO_ offsets) alone, no compile and no corpus; later plans add refusal literals and prove the allowlists with it in the
+# same change. `--preflight-control` (no compile): copies the files the preflight reads into a mktemp tree, drops every driver row of
+# one id (snes.header-ambiguous, which has a row in HDR_IDS and in FAC_IDS) from the copy and requires the preflight to fail with
+# FAIL-REASON fuzz.allowlist-drift (the clean tree passes the same call); met: `fuzz-parsers: preflight control ok`, exit 0.
+#
 # `--target snapshot` (plan 11-05, row fuzz-snapshot-parser; run standalone, never with the default target set): the fourth driver
 # target `snap` fuzzes xkq_restore. Seeds are generated at run time from the S0 PASS image (post-load and three later points); the
 # mutators know the header and payload layout and a fix-up pass recomputes the trailer CRC-32C (probability 0.9). Per input: bounded
@@ -58,14 +64,18 @@ cd "$ROOT" || exit 2
 CHECK_OUT=${CHECK_OUT:-build/check/work}
 
 CONTROL=0
+PREFLIGHT=0
+PREFLIGHT_CONTROL=0
 TARGET=recording
 while [ $# -gt 0 ]; do
   case "$1" in
     --control) CONTROL=1; shift ;;
+    --preflight) PREFLIGHT=1; shift ;;
+    --preflight-control) PREFLIGHT_CONTROL=1; shift ;;
     --target)
-      [ "${2:-}" = snapshot ] || { echo "usage: fuzz-parsers.sh [--control] [--target snapshot]" >&2; exit 2; }
+      [ "${2:-}" = snapshot ] || { echo "usage: fuzz-parsers.sh [--control|--preflight|--preflight-control] [--target snapshot]" >&2; exit 2; }
       TARGET=snapshot; shift 2 ;;
-    *) echo "usage: fuzz-parsers.sh [--control] [--target snapshot]" >&2; exit 2 ;;
+    *) echo "usage: fuzz-parsers.sh [--control|--preflight|--preflight-control] [--target snapshot]" >&2; exit 2 ;;
   esac
 done
 
@@ -239,6 +249,26 @@ for f in tests/fuzz/xkq_fuzz.c consumer/tests/bad-recordings.sh scripts/gen-l0.s
 done
 preflight_allowlist || exit 1
 preflight_offsets || exit 1
+if [ "$PREFLIGHT" = 1 ]; then
+  echo "fuzz-parsers: preflight ok (allowlist and offsets)"
+  exit 0
+fi
+if [ "$PREFLIGHT_CONTROL" = 1 ]; then
+  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-fuzz-pre.XXXXXX") || exit 2
+  for f in c/core/sys.c c/core/l0_core.c consumer/recording.c c/core/snap.inc c/facade/facade.c tests/fuzz/xkq_fuzz.c; do
+    mkdir -p "$D/$(dirname "$f")" && cp "$f" "$D/$f" || exit 2
+  done
+  [ "$(grep -c '^    {"snes.header-ambiguous", NULL},$' "$D/tests/fuzz/xkq_fuzz.c")" -ge 1 ] || { echo "ENV: the driver row to drop is missing (the source drifted)" >&2; exit 2; }
+  grep -v '^    {"snes.header-ambiguous", NULL},$' "$D/tests/fuzz/xkq_fuzz.c" > "$D/drv.new" && mv "$D/drv.new" "$D/tests/fuzz/xkq_fuzz.c" || exit 2
+  out=$( cd "$D" && preflight_allowlist 2>&1 ); rc=$?
+  if [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q '^FAIL-REASON: fuzz.allowlist-drift '; then
+    echo "CONTROL preflight allowlist drift detected: $(printf '%s' "$out" | cut -c1-120)"
+    echo "fuzz-parsers: preflight control ok"
+    exit 0
+  fi
+  echo "FAIL-REASON: fuzz.control-passed the allowlist preflight did not fail on a driver without snes.header-ambiguous (exit $rc)"
+  exit 1
+fi
 
 if [ "$CONTROL" = 0 ] && [ "$TARGET" = snapshot ]; then
   START=$SECONDS
