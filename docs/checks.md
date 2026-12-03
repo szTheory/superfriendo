@@ -1450,9 +1450,9 @@ writer are guarded by controls and not by mutants). `docs/claims-report.md` was 
 
 Requirement status: STA-01 and DBG-01 stay Pending in `.planning/REQUIREMENTS.md` with evidence pointers; they flip only when Phase 11 closes after the independent verifier (plan 11-09).
 
-## Phase 11 WASI snapshot half (plan 11-08, STA-01): prepared, NOT run
+## Phase 11 WASI snapshot half (plan 11-08, STA-01): prepared by 11-08; RUN ONCE on 2026-12-03 (see the end of this section)
 
-The WASM window for this half is NOT approved and nothing WASM was run, built or invoked by plan 11-08. What exists is the harness mode, a native-only rehearsal of its logic, a plan
+As written in plan 11-08 (before the window): the WASM window for this half was NOT approved and nothing WASM was run, built or invoked by plan 11-08. What exists is the harness mode, a native-only rehearsal of its logic, a plan
 printout and the read-only printer of the owner ask.
 
 Mode `checks/wasm-replay.sh --snapshot-selftest` (modelled on `--scenario-selftest`: own `ROW_LIMIT` 150 s, own output directory `build/evidence/phase11-wasi-snapshot-replay`, a
@@ -2090,3 +2090,20 @@ Test-side effect of the verifier fixes (core-tests alone, load 2.8 to 4.3, run o
 Verifier response additions to the docs: the `sram.length` sentence now says the facade answers a NULL buffer with INVALID_ARGUMENT before the core is asked (F-A8); the cartridge RAM limit says the trace shows the value of each RAM cell the
 guest reads or writes (F-A3). F-A9, noted for readers: `core-tests` and `s0-replay` use the images that `check-ledger` pins in `build/check/work`, so an edit of a fixture spec changes nothing in those two rows until `check-ledger` runs
 and the images are regenerated; the ledger row is what ties spec to image (by design, not changed).
+
+### Phase 11 WASM window result (2026-12-03) and idle lane readings on 37678e6
+
+The window approved by the owner ("follow ur recs", `docs/decisions/phase11-wasm-window-2026-12-03.md`) ran ONCE on `37678e6` (tree sha256 `88561b30...5a8d`): `checks/wasm-replay.sh --snapshot-selftest --expect-tree <tree>`,
+19.79 s wall, exit 0, PASS; WASI snapshots and tail equal the native ones for ONE recording; four control kinds rejected, the flipped snapshot byte refused `resume.snapshot-sha256`. Digest and hashes:
+`docs/evidence/phase11-wasm-window-digest.md`. Determinism control only; no full-lane, throughput, hosted CI, browser or hardware-accuracy claim; fuel use was not recorded. The window is consumed.
+
+Required-lane readings on `37678e6` (docs-only commits since the last code change; the lane was not re-run for this record). All three are reported, none enforced:
+
+| Run (2026-12-03) | Result | Real s | Load1 at start | Notes |
+|------------------|--------|-------:|---------------:|-------|
+| 1 | not recorded here (rows stalled) | 2600 | heavy | a Virtualization.framework VM and heavy load were present; cheap unrelated rows stalled equally; environmental, not a defect reading |
+| 2 | not recorded here (rows stalled) | 1073 | heavy | same environment |
+| 3 | PASS 52/52 required, 52 controls | 155.03 | 4.7 | Spotlight indexing active (about 55% CPU), so not a quiet machine; core-mutants 81 s, check-rights 39 s |
+
+Against the 150 s idle target the third reading misses by about 5 s (the ceiling is unchanged and the row is a report, not a gate). The earlier idle Phase 12 reading on `ff96ed9` was 132.97 s at load 5.54, so run 3
+is about 22 s slower with similar load; the rows that grew are the two named above and the cause was not isolated (one reading, background indexing). No ceiling, timeout or required row was edited.
