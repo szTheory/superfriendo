@@ -494,6 +494,7 @@ if [ "$CONTROL" = 1 ]; then
   run_s0_expected_failure state-change-control s0.assertions "$FAIL" || exit 2
   run_s0_expected_failure allocation-create-skipped-control s0.assertions || exit 2
   run_s0_expected_failure allocation-load-skipped-control s0.assertions "$FAIL" || exit 2
+  run_s0_expected_failure create-cart-profiles-old-supported-control s0.assertions || exit 2
   OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-guest --content "$FAIL" --expect pass 2>&1)
   RC=$?
   printf '%s\n' "$OUT"
@@ -660,6 +661,7 @@ run_s0_case restore-wrong-content "$FAIL"
 run_s0_case instance-isolation "$FAIL"
 run_s0_case allocation-load "$FAIL"
 run_s0_case reload-success "$FAIL"
+run_s0_case create-cart-profiles ""
 
 ELAPSED_SECONDS=$((SECONDS - START_SECONDS))
 echo "s0-replay: moved-prefix consumer read guest-owned PASS/FAIL, isolated/repeated S0 state, all refusals and allocator twins; L0 smoke remains green elapsed=${ELAPSED_SECONDS}s"

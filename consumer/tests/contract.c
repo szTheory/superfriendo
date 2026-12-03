@@ -2252,6 +2252,95 @@ static void s0_case_snapshot_no_allocation(const uint8_t *good, uint32_t size) {
   s0_finish(&b, &hb);
 }
 
+/* A 64 KiB HiROM image built in memory: fill 0x55, header at 0xFFC0 (map 0x21, type 0, size code 6, SRAM 0, region 1,
+ * checksum 0x1234 with complement 0xEDCB, reset 0x8000). No file and no ledger row are involved. */
+static void s0_build_hirom64(uint8_t *img) {
+  uint32_t i;
+  for (i = 0u; i < 0x10000u; i++) img[i] = 0x55u;
+  img[0xFFD5u] = 0x21u;
+  img[0xFFD6u] = 0x00u;
+  img[0xFFD7u] = 0x06u;
+  img[0xFFD8u] = 0x00u;
+  img[0xFFD9u] = 0x01u;
+  img[0xFFDCu] = 0xCBu;
+  img[0xFFDDu] = 0xEDu;
+  img[0xFFDEu] = 0x34u;
+  img[0xFFDFu] = 0x12u;
+  img[0xFFFCu] = 0x00u;
+  img[0xFFFDu] = 0x80u;
+}
+
+static void s0_case_create_cart_profiles(const uint8_t *good, uint32_t good_size, int old_supported_control) {
+  hook hl;
+  hook hh;
+  xkq_machine *ml = NULL;
+  xkq_machine *mh = NULL;
+  xkq_allocator al;
+  xkq_status st;
+  const char *refusal = NULL;
+  uint8_t *hirom = (uint8_t *)malloc(0x10000u);
+  uint32_t needed = 0xDEADBEEFu;
+  uint8_t dummy[16];
+  xkq_progress pr;
+  const char *expected_list = old_supported_control ? "diag-l0,s0-ntsc-lorom" : "diag-l0,s0-ntsc-lorom,s0-ntsc-hirom";
+  if (hirom == NULL) fail_exit("s0.assertions", "buffer");
+  s0_build_hirom64(hirom);
+  memset(dummy, 0, sizeof dummy);
+  /* both profiles create with the same allocation count and a zero live-byte balance after destroy */
+  hook_init(&hl, HOOK_COUNTING);
+  hook_init(&hh, HOOK_COUNTING);
+  al = mk_alloc(&hl);
+  if (xkq_create("s0-ntsc-lorom", &al, &ml, &refusal) != XKQ_OK || ml == NULL)
+    fail_exit("s0.assertions", "create s0-ntsc-lorom failed");
+  al = mk_alloc(&hh);
+  if (xkq_create("s0-ntsc-hirom", &al, &mh, &refusal) != XKQ_OK || mh == NULL)
+    fail_exit("s0.assertions", "create s0-ntsc-hirom failed");
+  if (hl.allocs != hh.allocs || hl.calls != hh.calls || hl.live_bytes != hh.live_bytes || hl.allocs == 0u)
+    fail_exit("s0.assertions", "profiles differ in allocation count (%" PRIu64 " vs %" PRIu64 ")", hl.allocs, hh.allocs);
+  /* the supported list printed for an unknown id is the three-profile list */
+  {
+    hook hu;
+    xkq_machine *out = NULL;
+    hook_init(&hu, HOOK_COUNTING);
+    al = mk_alloc(&hu);
+    st = xkq_create("unknown-profile", &al, &out, &refusal);
+    if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "profile.unsupported") != 0 || out != NULL)
+      fail_exit("s0.assertions", "unknown profile was not refused as profile.unsupported");
+    printf("refused: %s requested=%s supported=%s\n", refusal, "unknown-profile", XKQ_SUPPORTED_PROFILES);
+    if (strcmp(XKQ_SUPPORTED_PROFILES, expected_list) != 0)
+      fail_exit("s0.assertions", "supported profiles are '%s', expected '%s'", XKQ_SUPPORTED_PROFILES, expected_list);
+  }
+  /* a HiROM image under the LoROM profile and the 32 KiB diagnostic image under the HiROM profile are refused, unloaded */
+  refusal = NULL;
+  st = xkq_load(ml, hirom, 0x10000u, SEED, &refusal);
+  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.header-missing") != 0)
+    fail_exit("s0.assertions", "HiROM image under s0-ntsc-lorom: %s '%s'", xkq_status_name(st), refusal != NULL ? refusal : "(null)");
+  if (xkq_snapshot(ml, NULL, 0u, &needed) != XKQ_BAD_STATE) fail_exit("s0.assertions", "refused load left the LoROM session loaded");
+  refusal = NULL;
+  st = xkq_load(mh, good, good_size, SEED, &refusal);
+  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.header-truncated") != 0)
+    fail_exit("s0.assertions", "diagnostic image under s0-ntsc-hirom: %s '%s'", xkq_status_name(st), refusal != NULL ? refusal : "(null)");
+  if (xkq_snapshot(mh, NULL, 0u, &needed) != XKQ_BAD_STATE) fail_exit("s0.assertions", "refused load left the HiROM session loaded");
+  /* loaded LoROM: the size query is OK; loaded HiROM: UNSUPPORTED before the size query, *needed untouched */
+  if (xkq_load(ml, good, good_size, SEED, &refusal) != XKQ_OK) fail_exit("s0.assertions", "LoROM load of the diagnostic image failed");
+  if (xkq_snapshot(ml, NULL, 0u, &needed) != XKQ_OK || needed != XKQ_S0_SNAPSHOT_BYTES)
+    fail_exit("s0.assertions", "LoROM snapshot size query did not answer OK with the format size");
+  needed = 0xDEADBEEFu;
+  if (xkq_load(mh, hirom, 0x10000u, SEED, &refusal) != XKQ_OK) fail_exit("s0.assertions", "HiROM load of the in-memory image failed");
+  if (xkq_snapshot(mh, NULL, 0u, &needed) != XKQ_UNSUPPORTED || needed != 0xDEADBEEFu)
+    fail_exit("s0.assertions", "HiROM snapshot size query was not UNSUPPORTED with *needed untouched");
+  /* restore is refused as snapshot.profile before any length check (a 16-byte buffer would be snapshot.length otherwise) */
+  refusal = NULL;
+  st = xkq_restore(mh, dummy, (uint32_t)sizeof dummy, &refusal, &pr);
+  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snapshot.profile") != 0)
+    fail_exit("s0.assertions", "HiROM restore: %s '%s'", xkq_status_name(st), refusal != NULL ? refusal : "(null)");
+  /* destroy balances for both */
+  if (xkq_destroy(&ml) != XKQ_OK || xkq_destroy(&mh) != XKQ_OK) fail_exit("s0.assertions", "destroy failed");
+  if (hl.live_bytes != 0u || hh.live_bytes != 0u || hl.allocs != hl.frees || hh.allocs != hh.frees)
+    fail_exit("s0.assertions", "profile sessions left live allocations");
+  free(hirom);
+}
+
 static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size, const uint8_t *other,
                             uint32_t other_size) {
   if (name == NULL || good == NULL || good_size != 32768u) {
@@ -2259,6 +2348,8 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
     return 2;
   }
   if (strcmp(name, "report-before-load") == 0) s0_case_report_before_load();
+  else if (strcmp(name, "create-cart-profiles") == 0) s0_case_create_cart_profiles(good, good_size, 0);
+  else if (strcmp(name, "create-cart-profiles-old-supported-control") == 0) s0_case_create_cart_profiles(good, good_size, 1);
   else if (strcmp(name, "report-size-query") == 0) s0_case_report_size_query(good, good_size);
   else if (strcmp(name, "report-null-capacity") == 0) s0_case_report_null_capacity(good, good_size);
   else if (strcmp(name, "snapshot-roundtrip") == 0) s0_case_snapshot_roundtrip(good, good_size);
