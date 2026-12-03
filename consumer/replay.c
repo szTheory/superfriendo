@@ -1539,6 +1539,10 @@ static int sha256_startup_selftest(const char *vectors, int announce) {
 #define SNAP_SIDECAR_MAX 4096u
 #define SNAP_SIDECAR_FORMAT "xkq-snapshot-sidecar-v1"
 #define SNAP_QUEUE_MAX 16u /* unapplied events the machine queue holds */
+/* Byte offset, in a snapshot file, of the serialized `snes_input_count` word (64-byte header + payload offset 131364 =
+ * SNAP_O_snes_input_count of c/core/snap.inc). The resume cursor is cross-checked against it (W1 of the Phase 11 verification);
+ * checks/snapshot-roundtrip.sh pins this number to the macro in its preflight. */
+#define SNAP_FILE_INPUT_COUNT_AT 131428u
 
 typedef struct snap_request {
   uint64_t at;      /* chunk number, 1-based; ignored when is_end */
@@ -1786,7 +1790,14 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       (void)xkq_destroy(&m);
       return 2;
     }
-    if (resume->next_event > rec->event_count || resume->next_event > UINT32_MAX ||
+    /* The cursor is derived, not trusted: every event handed to the machine is either applied or still queued, so the exact value is
+     * events_applied plus the snapshot's own queued count; a lowered sidecar value would queue an event twice and change the tail. */
+    if (resume->size < (size_t)SNAP_FILE_INPUT_COUNT_AT + 4u ||
+        resume->next_event != restored.events_applied + (uint64_t)(resume->bytes[SNAP_FILE_INPUT_COUNT_AT] |
+                                                                  ((uint32_t)resume->bytes[SNAP_FILE_INPUT_COUNT_AT + 1u] << 8) |
+                                                                  ((uint32_t)resume->bytes[SNAP_FILE_INPUT_COUNT_AT + 2u] << 16) |
+                                                                  ((uint32_t)resume->bytes[SNAP_FILE_INPUT_COUNT_AT + 3u] << 24)) ||
+        resume->next_event > rec->event_count || resume->next_event > UINT32_MAX ||
         resume->next_event < restored.events_applied ||
         resume->next_event - restored.events_applied > SNAP_QUEUE_MAX ||
         (resume->next_event > 0u && rec->events[resume->next_event - 1u].at >
