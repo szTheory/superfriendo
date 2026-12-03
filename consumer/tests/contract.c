@@ -2463,9 +2463,440 @@ static int s0_cart_contract_case(const char *name, const uint8_t *img, uint32_t 
   return 0;
 }
 
+/* ---- plan 12-05: the generated SRAM guest through the facade (battery profile s0-ntsc-lorom-sram) ----
+ * --content is the SRAM PASS image (32768 bytes); --other-content is the fail twin (sram-fail-twin) or the S0 diagnostic PASS image
+ * (sram-facade-status, sram-snapshot-refused). Every expected number is a hand-written literal: boot kind 1 (blank) or 2
+ * (written), sum 0xFC00 (eight 256-byte permutation blocks: 8 * 32640 = 261120 = 0x3FC00), verdict 0x600d or 0xdead, failure bits
+ * 0x0001 blank, 0x0002 sum, 0x0004 pattern, 0x0008 mirror, 0x0010 discriminator, file total 2100 (48 + 2048 + 4). The CRC-32C below
+ * is written here and shares nothing with the library. */
+#define SG_PROFILE "s0-ntsc-lorom-sram"
+#define SG_FILE 2100u
+#define SG_WATCHDOG (8u * 357368u) /* 8 frames of master clock */
+
+static int s0_is_sram_case(const char *name) {
+  static const char *const names[] = {"sram-power-cycle",
+                                      "sram-reload-same-machine",
+                                      "sram-no-import",
+                                      "sram-flipped-byte",
+                                      "sram-fail-twin",
+                                      "sram-wrong-size-files",
+                                      "sram-facade-status",
+                                      "sram-snapshot-refused",
+                                      "sram-power-cycle-wrong-expectation-control",
+                                      "sram-wrong-size-files-wrong-id-control"};
+  size_t i;
+  if (name == NULL) return 0;
+  for (i = 0u; i < sizeof names / sizeof names[0]; i++)
+    if (strcmp(name, names[i]) == 0) return 1;
+  return 0;
+}
+
+static uint32_t sg_crc(const uint8_t *p, uint32_t n) {
+  uint32_t crc = 0xFFFFFFFFu;
+  uint32_t i;
+  uint32_t k;
+  for (i = 0u; i < n; i++) {
+    crc ^= (uint32_t)p[i];
+    for (k = 0u; k < 8u; k++) crc = (crc & 1u) != 0u ? (crc >> 1) ^ 0x82F63B78u : crc >> 1;
+  }
+  return crc ^ 0xFFFFFFFFu;
+}
+
+static void sg_crc_selfcheck(void) {
+  static const uint8_t digits[9] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+  if (sg_crc(digits, 9u) != 0xE3069283u) fail_exit("s0.assertions", "independent CRC-32C of 123456789 is not 0xE3069283");
+}
+
+static void sg_put32(uint8_t *p, uint32_t at, uint32_t v) {
+  p[at] = (uint8_t)(v & 0xFFu);
+  p[at + 1u] = (uint8_t)((v >> 8) & 0xFFu);
+  p[at + 2u] = (uint8_t)((v >> 16) & 0xFFu);
+  p[at + 3u] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static uint32_t sg_get32(const uint8_t *p, uint32_t at) {
+  return (uint32_t)p[at] | ((uint32_t)p[at + 1u] << 8) | ((uint32_t)p[at + 2u] << 16) | ((uint32_t)p[at + 3u] << 24);
+}
+
+static void sg_reseal(uint8_t *file, uint32_t n) { sg_put32(file, n - 4u, sg_crc(file, n - 4u)); }
+
+static uint32_t sg_pat(uint32_t i) { return (i & 0xFFu) ^ 0xA5u; }
+
+typedef struct sg_rep {
+  uint32_t version, verdict, bits, kind, sum;
+} sg_rep;
+
+static xkq_machine *sg_create(hook *h, const char *profile) {
+  xkq_allocator al;
+  xkq_machine *m = NULL;
+  xkq_status st;
+  hook_init(h, HOOK_COUNTING);
+  al = mk_alloc(h);
+  st = xkq_create(profile, &al, &m, NULL);
+  if (st != XKQ_OK || m == NULL) fail_exit("s0.assertions", "create %s returned %s", profile, xkq_status_name(st));
+  return m;
+}
+
+static xkq_machine *sg_new(hook *h, const uint8_t *img, uint32_t size, uint64_t seed) {
+  xkq_machine *m = sg_create(h, SG_PROFILE);
+  const char *refusal = NULL;
+  xkq_status st = xkq_load(m, img, size, seed, &refusal);
+  if (st != XKQ_OK) fail_exit("s0.assertions", "SRAM guest load returned %s (%s)", xkq_status_name(st), refusal != NULL ? refusal : "no refusal");
+  return m;
+}
+
+/* Advances in 8192-clock chunks until the verdict word is final, with a watchdog of 8 frames; a run past it is guest.timeout. */
+static void sg_run(xkq_machine *m, sg_rep *r) {
+  uint64_t total = 0u;
+  uint8_t rp[XKQ_S0_REPORT_BYTES];
+  uint32_t verdict = 0u;
+  xkq_progress p;
+  while (total < SG_WATCHDOG) {
+    xkq_status st = xkq_advance(m, 8192u, &p);
+    if (st != XKQ_OK) fail_exit("s0.assertions", "SRAM guest advance returned %s", xkq_status_name(st));
+    total += p.time_consumed;
+    s0_read_report(m, rp);
+    verdict = (uint32_t)rp[1] | ((uint32_t)rp[2] << 8);
+    if ((verdict == 0x600Du || verdict == 0xDEADu) && rp[0] == 1u) break;
+    verdict = 0u;
+  }
+  if (verdict == 0u) fail_exit("s0.assertions", "guest.timeout: no verdict within 8 frames (%" PRIu64 " clocks)", total);
+  r->version = rp[0];
+  r->verdict = verdict;
+  r->bits = (uint32_t)rp[3] | ((uint32_t)rp[4] << 8);
+  r->kind = (uint32_t)rp[5] | ((uint32_t)rp[6] << 8);
+  r->sum = (uint32_t)rp[7] | ((uint32_t)rp[8] << 8);
+}
+
+static void sg_want(const sg_rep *r, const char *what, uint32_t verdict, uint32_t bits, uint32_t kind, uint32_t sum) {
+  if (r->version != 1u || r->verdict != verdict || r->bits != bits || r->kind != kind || r->sum != sum)
+    fail_exit("s0.assertions", "%s: version=%u verdict=%04x bits=%04x kind=%u sum=%04x, expected verdict %04x bits %04x kind %u sum %04x", what,
+              (unsigned)r->version, (unsigned)r->verdict, (unsigned)r->bits, (unsigned)r->kind, (unsigned)r->sum, (unsigned)verdict,
+              (unsigned)bits, (unsigned)kind, (unsigned)sum);
+}
+
+/* Size query, then the exact export; payload equals the independent pattern when `pattern` is set, trailer equals the independent CRC. */
+static void sg_export(const xkq_machine *m, uint8_t *out, int pattern, const char *where) {
+  uint32_t needed = 0xDEADBEEFu;
+  uint32_t i;
+  xkq_status st = xkq_sram_export(m, NULL, 0u, &needed);
+  if (st != XKQ_OK || needed != SG_FILE) fail_exit("s0.assertions", "%s: export size query %s needed=%u", where, xkq_status_name(st), (unsigned)needed);
+  needed = 0xDEADBEEFu;
+  st = xkq_sram_export(m, out, SG_FILE, &needed);
+  if (st != XKQ_OK || needed != SG_FILE) fail_exit("s0.assertions", "%s: export %s needed=%u", where, xkq_status_name(st), (unsigned)needed);
+  if (pattern)
+    for (i = 0u; i < 2048u; i++)
+      if (out[48u + i] != (uint8_t)sg_pat(i)) fail_exit("s0.assertions", "%s: exported payload byte %u is %02x, expected %02x", where, (unsigned)i, (unsigned)out[48u + i], (unsigned)sg_pat(i));
+  if (sg_get32(out, SG_FILE - 4u) != sg_crc(out, SG_FILE - 4u)) fail_exit("s0.assertions", "%s: export trailer differs from the independent CRC-32C", where);
+}
+
+static void sg_import_ok(xkq_machine *m, const uint8_t *file, uint32_t n, const char *where) {
+  const char *refusal = "untouched";
+  xkq_status st = xkq_sram_import(m, file, n, &refusal);
+  if (st != XKQ_OK || refusal != NULL) fail_exit("s0.assertions", "%s: import returned %s '%s'", where, xkq_status_name(st), refusal != NULL ? refusal : "(null)");
+}
+
+static void sg_check_image(const uint8_t *img, uint32_t size) {
+  if (img == NULL || size != 32768u) {
+    fprintf(stderr, "SRAM contract cases require the generated 32 KiB SRAM image\n");
+    exit(2);
+  }
+  sg_crc_selfcheck();
+}
+
+/* Boot 1 on a blank machine, export, destroy; boot 2 on a NEW machine (another seed) with the file imported before the first advance. */
+static void s0_sram_power_cycle(const uint8_t *img, uint32_t size, uint32_t want_sum) {
+  hook h1;
+  hook h2;
+  xkq_machine *m;
+  uint8_t file[SG_FILE];
+  sg_rep r;
+  m = sg_new(&h1, img, size, SEED);
+  sg_run(m, &r);
+  sg_want(&r, "boot 1", 0x600Du, 0u, 1u, want_sum);
+  sg_export(m, file, 1, "boot 1");
+  s0_finish(&m, &h1);
+  m = sg_new(&h2, img, size, 0x0FEDCBA987654321ull);
+  sg_import_ok(m, file, SG_FILE, "boot 2");
+  sg_run(m, &r);
+  sg_want(&r, "boot 2", 0x600Du, 0u, 2u, want_sum);
+  s0_finish(&m, &h2);
+}
+
+static void s0_sram_reload_same_machine(const uint8_t *img, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  uint8_t file[SG_FILE];
+  sg_rep r;
+  uint32_t i;
+  m = sg_new(&h, img, size, SEED);
+  sg_run(m, &r);
+  sg_want(&r, "boot 1", 0x600Du, 0u, 1u, 0xFC00u);
+  /* a reload of the SAME machine with a new seed and no import: the array is zero before the run (zero-fill proof) and the guest reads blank */
+  if (xkq_load(m, img, size, 0x0FEDCBA987654321ull, NULL) != XKQ_OK) fail_exit("s0.assertions", "reload failed");
+  sg_export(m, file, 0, "after reload");
+  for (i = 0u; i < 2048u; i++)
+    if (file[48u + i] != 0u) fail_exit("s0.assertions", "reload left cartridge RAM byte %u non-zero (%02x)", (unsigned)i, (unsigned)file[48u + i]);
+  sg_run(m, &r);
+  sg_want(&r, "reload", 0x600Du, 0u, 1u, 0xFC00u);
+  s0_finish(&m, &h);
+}
+
+static void s0_sram_no_import(const uint8_t *img, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  sg_rep r;
+  m = sg_new(&h, img, size, SEED);
+  sg_run(m, &r);
+  sg_want(&r, "boot 1", 0x600Du, 0u, 1u, 0xFC00u);
+  s0_finish(&m, &h);
+  m = sg_new(&h, img, size, 0x0FEDCBA987654321ull); /* boot 2 without the file: the power cycle lost the data */
+  sg_run(m, &r);
+  sg_want(&r, "boot 2 without import", 0x600Du, 0u, 1u, 0xFC00u);
+  s0_finish(&m, &h);
+}
+
+static void s0_sram_flipped_byte(const uint8_t *img, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  uint8_t file[SG_FILE];
+  sg_rep r;
+  m = sg_new(&h, img, size, SEED);
+  sg_run(m, &r);
+  sg_export(m, file, 1, "boot 1");
+  s0_finish(&m, &h);
+  /* p(100) = 100 xor 0xA5 = 0xC1; the changed file has a valid trailer, so the import accepts it and the guest judges it */
+  if (file[48u + 100u] != 0xC1u) fail_exit("s0.assertions", "payload byte 100 is %02x, expected c1", (unsigned)file[48u + 100u]);
+  file[48u + 100u] = 0xC0u;
+  sg_reseal(file, SG_FILE);
+  m = sg_new(&h, img, size, 0x0FEDCBA987654321ull);
+  sg_import_ok(m, file, SG_FILE, "flipped byte");
+  sg_run(m, &r);
+  sg_want(&r, "flipped byte", 0xDEADu, 0x0006u, 2u, 0xFBFFu);
+  s0_finish(&m, &h);
+}
+
+static void s0_sram_fail_twin(const uint8_t *twin, uint32_t twin_size) {
+  hook h;
+  xkq_machine *m;
+  sg_rep r;
+  m = sg_new(&h, twin, twin_size, SEED);
+  sg_run(m, &r);
+  sg_want(&r, "fail twin", 0xDEADu, 0x0002u, 1u, 0xFC00u);
+  s0_finish(&m, &h);
+}
+
+/* Refusal rows: `want_len_id` is the id expected for the length-0 file (sram.length; the control passes sram.size). */
+static void sg_refuse(xkq_machine *m, const uint8_t *bytes, uint32_t n, const char *id, const uint8_t *before, const char *row) {
+  const char *refusal = NULL;
+  uint8_t after[SG_FILE];
+  xkq_status st = xkq_sram_import(m, bytes, n, &refusal);
+  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, id) != 0)
+    fail_exit("s0.assertions", "%s: import returned %s '%s', expected UNSUPPORTED '%s'", row, xkq_status_name(st), refusal != NULL ? refusal : "(null)", id);
+  sg_export(m, after, 1, row);
+  if (memcmp(after, before, SG_FILE) != 0) fail_exit("s0.assertions", "%s: a refused import changed the machine", row);
+}
+
+static void s0_sram_wrong_size_files(const uint8_t *img, uint32_t size, const char *want_len_id) {
+  hook h1;
+  hook h2;
+  xkq_machine *m;
+  uint8_t good[SG_FILE];
+  uint8_t before[SG_FILE];
+  uint8_t work[4148];
+  static const uint32_t lengths[] = {51u, 52u, 2099u, 2101u};
+  sg_rep r;
+  uint32_t i;
+  const char *refusal = "untouched";
+  m = sg_new(&h1, img, size, SEED);
+  sg_run(m, &r);
+  sg_export(m, good, 1, "boot 1");
+  s0_finish(&m, &h1);
+  m = sg_new(&h2, img, size, 0x0FEDCBA987654321ull);
+  sg_import_ok(m, good, SG_FILE, "baseline import");
+  sg_export(m, before, 1, "baseline");
+  sg_refuse(m, good, 0u, want_len_id, before, "length 0 with a non-NULL pointer");
+  memset(work, 0, sizeof work);
+  memcpy(work, good, SG_FILE);
+  for (i = 0u; i < sizeof lengths / sizeof lengths[0]; i++) sg_refuse(m, work, lengths[i], "sram.length", before, "wrong length");
+  /* header claiming 4096 bytes of RAM over the 2048-byte body, trailer recomputed: the length matches the cartridge, the size does not */
+  memcpy(work, good, SG_FILE);
+  sg_put32(work, 36u, 4096u);
+  sg_reseal(work, SG_FILE);
+  sg_refuse(m, work, SG_FILE, "sram.size", before, "header size 4096 over a 2048 body");
+  memcpy(work, good, SG_FILE);
+  sg_put32(work, 36u, 3000u);
+  sg_reseal(work, SG_FILE);
+  sg_refuse(m, work, SG_FILE, "sram.size", before, "header size 3000");
+  /* a 4148-byte file (header and body of 4096) does not fit a 2 KiB cartridge: length first */
+  memset(work, 0, sizeof work);
+  memcpy(work, good, 48u);
+  sg_put32(work, 36u, 4096u);
+  sg_reseal(work, 4148u);
+  sg_refuse(m, work, 4148u, "sram.length", before, "4148-byte file on a 2 KiB cartridge");
+  /* one-byte flips without recomputing the trailer: header, payload, trailer */
+  memcpy(work, good, SG_FILE);
+  work[6] ^= 1u;
+  sg_refuse(m, work, SG_FILE, "sram.crc", before, "header flip");
+  memcpy(work, good, SG_FILE);
+  work[48u + 10u] ^= 1u;
+  sg_refuse(m, work, SG_FILE, "sram.crc", before, "payload flip");
+  memcpy(work, good, SG_FILE);
+  work[SG_FILE - 1u] ^= 1u;
+  sg_refuse(m, work, SG_FILE, "sram.crc", before, "trailer flip");
+  /* NULL bytes is an argument error, the refusal id is untouched */
+  if (xkq_sram_import(m, NULL, SG_FILE, &refusal) != XKQ_INVALID_ARGUMENT || strcmp(refusal, "untouched") != 0)
+    fail_exit("s0.assertions", "import with NULL bytes was not INVALID_ARGUMENT with the id untouched");
+  s0_finish(&m, &h2);
+}
+
+static void sg_expect_status(xkq_status got, xkq_status want, const char *row) {
+  if (got != want) fail_exit("s0.assertions", "%s: returned %s, expected %s", row, xkq_status_name(got), xkq_status_name(want));
+}
+
+/* The status table through the real facade. `diag` is the S0 diagnostic PASS image (no battery RAM). */
+static void s0_sram_facade_status(const uint8_t *img, uint32_t size, const uint8_t *diag, uint32_t diag_size) {
+  hook h;
+  xkq_machine *m;
+  uint32_t needed = 0xDEADBEEFu;
+  const char *refusal = "untouched";
+  uint8_t file[SG_FILE];
+  uint8_t second[SG_FILE];
+  uint8_t sentinel[SG_FILE];
+  xkq_progress p;
+  uint32_t i;
+  if (diag == NULL || diag_size != 32768u) {
+    fprintf(stderr, "sram-facade-status needs --other-content with the S0 diagnostic PASS image\n");
+    exit(2);
+  }
+  memset(file, 0x5A, sizeof file);
+  /* L0: both UNSUPPORTED, import names sram.unsupported */
+  m = sg_create(&h, "diag-l0");
+  sg_expect_status(xkq_sram_export(m, NULL, 0u, &needed), XKQ_UNSUPPORTED, "L0 export");
+  if (needed != 0xDEADBEEFu) fail_exit("s0.assertions", "L0 export touched *needed");
+  sg_expect_status(xkq_sram_import(m, file, SG_FILE, &refusal), XKQ_UNSUPPORTED, "L0 import");
+  if (refusal == NULL || strcmp(refusal, "sram.unsupported") != 0) fail_exit("s0.assertions", "L0 import refusal id");
+  s0_finish(&m, &h);
+  /* battery profile before load: both BAD_STATE, outputs untouched */
+  refusal = "untouched";
+  m = sg_create(&h, SG_PROFILE);
+  sg_expect_status(xkq_sram_export(m, NULL, 0u, &needed), XKQ_BAD_STATE, "export before load");
+  sg_expect_status(xkq_sram_import(m, file, SG_FILE, &refusal), XKQ_BAD_STATE, "import before load");
+  if (needed != 0xDEADBEEFu || strcmp(refusal, "untouched") != 0) fail_exit("s0.assertions", "before-load calls touched an output");
+  /* a loaded no-SRAM cartridge under the battery profile: both UNSUPPORTED */
+  if (xkq_load(m, diag, diag_size, SEED, NULL) != XKQ_OK) fail_exit("s0.assertions", "no-RAM cartridge load under the battery profile failed");
+  sg_expect_status(xkq_sram_export(m, NULL, 0u, &needed), XKQ_UNSUPPORTED, "no-RAM export");
+  refusal = NULL;
+  sg_expect_status(xkq_sram_import(m, file, SG_FILE, &refusal), XKQ_UNSUPPORTED, "no-RAM import");
+  if (refusal == NULL || strcmp(refusal, "sram.unsupported") != 0) fail_exit("s0.assertions", "no-RAM import refusal id");
+  s0_finish(&m, &h);
+  /* a loaded machine under the confirmed profile: both UNSUPPORTED */
+  m = new_s0_loaded(&h, diag, diag_size);
+  sg_expect_status(xkq_sram_export(m, NULL, 0u, &needed), XKQ_UNSUPPORTED, "confirmed-profile export");
+  refusal = NULL;
+  sg_expect_status(xkq_sram_import(m, file, SG_FILE, &refusal), XKQ_UNSUPPORTED, "confirmed-profile import");
+  if (refusal == NULL || strcmp(refusal, "sram.unsupported") != 0) fail_exit("s0.assertions", "confirmed-profile import refusal id");
+  s0_finish(&m, &h);
+  /* the SRAM cartridge */
+  m = sg_new(&h, img, size, SEED);
+  needed = 0xDEADBEEFu;
+  sg_expect_status(xkq_sram_export(m, NULL, 0u, NULL), XKQ_INVALID_ARGUMENT, "export with NULL needed");
+  sg_expect_status(xkq_sram_export(m, NULL, 5u, &needed), XKQ_INVALID_ARGUMENT, "export with a NULL buffer and capacity 5");
+  if (needed != 0xDEADBEEFu) fail_exit("s0.assertions", "invalid export touched *needed");
+  sg_expect_status(xkq_sram_export(m, NULL, 0u, &needed), XKQ_OK, "size query");
+  if (needed != SG_FILE) fail_exit("s0.assertions", "size query answered %u", (unsigned)needed);
+  memset(sentinel, 0x77, sizeof sentinel);
+  needed = 0xDEADBEEFu;
+  sg_expect_status(xkq_sram_export(m, sentinel, 2099u, &needed), XKQ_BUFFER_TOO_SMALL, "undersized buffer");
+  if (needed != SG_FILE) fail_exit("s0.assertions", "undersized export answered %u", (unsigned)needed);
+  for (i = 0u; i < SG_FILE; i++)
+    if (sentinel[i] != 0x77u) fail_exit("s0.assertions", "undersized export wrote byte %u", (unsigned)i);
+  sg_export(m, file, 0, "exact buffer");
+  sg_export(m, second, 0, "second export");
+  if (memcmp(file, second, SG_FILE) != 0) fail_exit("s0.assertions", "two exports differ");
+  sg_import_ok(m, file, SG_FILE, "import of its own export at clock 0");
+  if (xkq_advance(m, 8192u, &p) != XKQ_OK) fail_exit("s0.assertions", "advance failed");
+  refusal = "untouched";
+  sg_expect_status(xkq_sram_import(m, file, SG_FILE, &refusal), XKQ_BAD_STATE, "import after the first advance");
+  if (strcmp(refusal, "untouched") != 0) fail_exit("s0.assertions", "BAD_STATE import touched the refusal id");
+  s0_finish(&m, &h);
+}
+
+static void s0_sram_snapshot_refused(const uint8_t *img, uint32_t size, const uint8_t *diag, uint32_t diag_size) {
+  hook h1;
+  hook h2;
+  xkq_machine *m;
+  xkq_machine *ml;
+  uint8_t *snap;
+  uint8_t *foreign;
+  uint8_t before[SG_FILE];
+  uint8_t after[SG_FILE];
+  uint32_t needed = 0xDEADBEEFu;
+  uint32_t i;
+  const char *refusal = NULL;
+  xkq_progress p;
+  sg_rep r;
+  if (diag == NULL || diag_size != 32768u) {
+    fprintf(stderr, "sram-snapshot-refused needs --other-content with the S0 diagnostic PASS image\n");
+    exit(2);
+  }
+  snap = (uint8_t *)malloc(XKQ_S0_SNAPSHOT_BYTES);
+  foreign = (uint8_t *)malloc(XKQ_S0_SNAPSHOT_BYTES);
+  if (snap == NULL || foreign == NULL) fail_exit("s0.assertions", "buffer");
+  memset(snap, 0x77, XKQ_S0_SNAPSHOT_BYTES);
+  /* a snapshot of a loaded confirmed-profile machine: the foreign bytes a restore would receive */
+  hook_init(&h2, HOOK_COUNTING);
+  ml = new_s0_loaded(&h2, diag, diag_size);
+  needed = 0u;
+  sg_expect_status(xkq_snapshot(ml, foreign, XKQ_S0_SNAPSHOT_BYTES, &needed), XKQ_OK, "snapshot of the confirmed profile");
+  if (needed != XKQ_S0_SNAPSHOT_BYTES) fail_exit("s0.assertions", "snapshot size %u", (unsigned)needed);
+  s0_finish(&ml, &h2);
+  m = sg_new(&h1, img, size, SEED);
+  sg_run(m, &r);
+  sg_want(&r, "boot 1", 0x600Du, 0u, 1u, 0xFC00u);
+  sg_export(m, before, 1, "before");
+  needed = 0xDEADBEEFu;
+  sg_expect_status(xkq_snapshot(m, NULL, 0u, &needed), XKQ_UNSUPPORTED, "snapshot size query");
+  if (needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot size query touched *needed");
+  sg_expect_status(xkq_snapshot(m, snap, XKQ_S0_SNAPSHOT_BYTES, &needed), XKQ_UNSUPPORTED, "snapshot with a full buffer");
+  if (needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot touched *needed");
+  for (i = 0u; i < XKQ_S0_SNAPSHOT_BYTES; i++)
+    if (snap[i] != 0x77u) fail_exit("s0.assertions", "refused snapshot wrote byte %u", (unsigned)i);
+  sg_expect_status(xkq_restore(m, foreign, XKQ_S0_SNAPSHOT_BYTES, &refusal, &p), XKQ_UNSUPPORTED, "restore of a foreign snapshot");
+  if (refusal == NULL || strcmp(refusal, "snapshot.sram-unsupported") != 0)
+    fail_exit("s0.assertions", "restore refusal is '%s'", refusal != NULL ? refusal : "(null)");
+  sg_export(m, after, 1, "after");
+  if (memcmp(before, after, SG_FILE) != 0) fail_exit("s0.assertions", "a refused snapshot call changed the cartridge RAM");
+  s0_finish(&m, &h1);
+  free(foreign);
+  free(snap);
+}
+
+static int s0_sram_contract_case(const char *name, const uint8_t *img, uint32_t size, const uint8_t *other, uint32_t other_size) {
+  sg_check_image(img, size);
+  if (strcmp(name, "sram-power-cycle") == 0) s0_sram_power_cycle(img, size, 0xFC00u);
+  else if (strcmp(name, "sram-power-cycle-wrong-expectation-control") == 0) s0_sram_power_cycle(img, size, 0xFC01u);
+  else if (strcmp(name, "sram-reload-same-machine") == 0) s0_sram_reload_same_machine(img, size);
+  else if (strcmp(name, "sram-no-import") == 0) s0_sram_no_import(img, size);
+  else if (strcmp(name, "sram-flipped-byte") == 0) s0_sram_flipped_byte(img, size);
+  else if (strcmp(name, "sram-fail-twin") == 0) {
+    if (other == NULL || other_size != 32768u) {
+      fprintf(stderr, "sram-fail-twin needs --other-content with the SRAM fail twin\n");
+      return 2;
+    }
+    s0_sram_fail_twin(other, other_size);
+  } else if (strcmp(name, "sram-wrong-size-files") == 0) s0_sram_wrong_size_files(img, size, "sram.length");
+  else if (strcmp(name, "sram-wrong-size-files-wrong-id-control") == 0) s0_sram_wrong_size_files(img, size, "sram.size");
+  else if (strcmp(name, "sram-facade-status") == 0) s0_sram_facade_status(img, size, other, other_size);
+  else s0_sram_snapshot_refused(img, size, other, other_size);
+  printf("CASE s0-%s ok\n", name);
+  return 0;
+}
+
 static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size, const uint8_t *other,
                             uint32_t other_size) {
   if (s0_is_cart_case(name)) return s0_cart_contract_case(name, good, good_size); /* before the 32768-byte check */
+  if (s0_is_sram_case(name)) return s0_sram_contract_case(name, good, good_size, other, other_size);
   if (name == NULL || good == NULL || good_size != 32768u) {
     fprintf(stderr, "S0 contract cases require a generated 32 KiB PASS image\n");
     return 2;

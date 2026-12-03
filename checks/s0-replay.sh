@@ -78,6 +78,8 @@ fi
 ensure_cart_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: s0.cart-fixtures'; exit 2; }
 CART_DIR="$CHECK_OUT/fixtures/cart-source/run-a"
 [ -f "$CART_DIR/diag-hirom-pass.sfc" ] || { echo "ENV: $CART_DIR/diag-hirom-pass.sfc is missing" >&2; exit 2; }
+[ -f "$CART_DIR/diag-sram-pass.sfc" ] || { echo "ENV: $CART_DIR/diag-sram-pass.sfc is missing" >&2; exit 2; }
+[ -f "$CART_DIR/diag-sram-fail.sfc" ] || { echo "ENV: $CART_DIR/diag-sram-fail.sfc is missing" >&2; exit 2; }
 [ -f "$CART_DIR/diag-hirom-fail.sfc" ] || { echo "ENV: $CART_DIR/diag-hirom-fail.sfc is missing" >&2; exit 2; }
 [ -x "$BIN" ] || { echo "ENV: $BIN is missing; run checks/s0-replay.sh first" >&2; exit 2; }
 [ -x "$REPLAY" ] || { echo "ENV: $REPLAY is missing; run checks/s0-replay.sh first" >&2; exit 2; }
@@ -526,6 +528,8 @@ if [ "$CONTROL" = 1 ]; then
   run_s0_expected_failure allocation-load-skipped-control s0.assertions "$FAIL" || exit 2
   run_s0_expected_failure create-cart-profiles-old-supported-control s0.assertions || exit 2
   run_s0_cart_expected_failure hirom-guest-wrong-expectation-control s0.assertions "$CART_DIR/diag-hirom-fail.sfc" || exit 2
+  run_s0_cart_expected_failure sram-power-cycle-wrong-expectation-control s0.assertions "$CART_DIR/diag-sram-pass.sfc" || exit 2
+  run_s0_cart_expected_failure sram-wrong-size-files-wrong-id-control s0.assertions "$CART_DIR/diag-sram-pass.sfc" || exit 2
   OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-guest --content "$FAIL" --expect pass 2>&1)
   RC=$?
   printf '%s\n' "$OUT"
@@ -714,6 +718,15 @@ run_s0_cart_case() {
 run_s0_cart_case hirom-guest-pass "$CART_DIR/diag-hirom-pass.sfc"
 run_s0_cart_case hirom-guest-fail "$CART_DIR/diag-hirom-fail.sfc"
 run_s0_cart_case hirom-under-lorom "$CART_DIR/diag-hirom-pass.sfc"
+# plan 12-05: the SRAM guest, power cycle and file refusals through the facade (battery profile s0-ntsc-lorom-sram)
+run_s0_cart_case sram-power-cycle "$CART_DIR/diag-sram-pass.sfc"
+run_s0_cart_case sram-reload-same-machine "$CART_DIR/diag-sram-pass.sfc"
+run_s0_cart_case sram-no-import "$CART_DIR/diag-sram-pass.sfc"
+run_s0_cart_case sram-flipped-byte "$CART_DIR/diag-sram-pass.sfc"
+run_s0_cart_case sram-fail-twin "$CART_DIR/diag-sram-pass.sfc" "$CART_DIR/diag-sram-fail.sfc"
+run_s0_cart_case sram-wrong-size-files "$CART_DIR/diag-sram-pass.sfc"
+run_s0_cart_case sram-facade-status "$CART_DIR/diag-sram-pass.sfc" "$PASS"
+run_s0_cart_case sram-snapshot-refused "$CART_DIR/diag-sram-pass.sfc" "$PASS"
 
 ELAPSED_SECONDS=$((SECONDS - START_SECONDS))
 echo "s0-replay: moved-prefix consumer read guest-owned PASS/FAIL, isolated/repeated S0 state, all refusals and allocator twins; L0 smoke remains green elapsed=${ELAPSED_SECONDS}s"
