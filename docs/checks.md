@@ -1392,7 +1392,7 @@ guest and the hand-assembled DMA guest, mid-instruction state, L0, a faulted mac
 
 `xkq-trace-diff` (`consumer/trace_diff.c`, documented in `docs/runner.md` "Comparing two traces") is a build-tree tool of the consumer project: `add_executable` without `install()`, so
 `checks/check-names.sh` `names.package` and the installed file list are unchanged. Row `trace-diff` (`checks/trace-diff.sh`, control `--control`, token `trace.diff-misses`; required, L0, dag
-weight 1 with edges on `gen-l0-repro`, `build-relocate`, `s0-source` and `trace-determinism`; the lane reuses the moved sanitized runner and the tool built by `build-relocate`, a non-current
+weight 2 with edges on `gen-l0-repro`, `build-relocate`, `s0-source` and `trace-determinism`; the lane reuses the moved sanitized runner and the tool built by `build-relocate`, a non-current
 prerequisite is an `ENV:` exit). It builds its inputs from the lane's runner: two real traces of the PASS guest (recording of 400 master clocks, 16 steps, 20 lines), four shifted recordings,
 one `--snapshot-at 20` file of the normal 110000-clock run, and copies edited by the script. 33 scenarios, each with hand-written expected text and exit status (the arithmetic is in the
 script header):
@@ -1421,8 +1421,8 @@ Tool-mutant sweep (`checks/trace-diff-mutants.tsv`, default mode, after the scen
 EXACTLY its declared scenario set. They are NOT rows of `checks/mutants.tsv` (c/** only; DEV2-M7 ceiling stays 91). The table was committed before the sweep existed (commit 51b542f); the
 first sweep matched all eight declared sets. Mutants: `ignore-step-column` {digit-step}, `rec-index-off-by-one` {rec-addr, rec-value}, `eof-reported-as-same` {eof-a, eof-b, eof-footer},
 `version-mismatch-accepted` {refuse-version}, `section-lookup-inclusive-end` {bytes-vram}, `length-check-removed` {bytes-length}, `column-count-lax` {refuse-cols-long},
-`hex-accepts-uppercase` {refuse-hex-upper}. Control (`--control`): a clean baseline comparison first, then a tool whose column loop stops after the first column must fail `digit-clock`
-(it also fails `shift-diverge` and `shift-hashed`); the control ends with exactly `FAIL-REASON: trace.diff-misses`. A scratch copy with the plant changed to a harmless edit ended
+`hex-accepts-uppercase` {refuse-hex-upper}. Control (`--control`, builds only the two real traces and the planted-clock copy, about 0.7 s): the clean tool must pass `same` and `digit-clock` first, then a tool whose column loop stops after
+the first column must fail `digit-clock` (run over all scenarios it also fails `shift-diverge` and `shift-hashed`); the control ends with exactly `FAIL-REASON: trace.diff-misses`. A scratch copy with the plant changed to a harmless edit ended
 `trace.control-passed` (not committed). Wrong-expectation probes were run by hand on six scenarios (a flipped digit, count, id, offset or NOTE text each failed exactly that scenario).
 
 Declared limits: the diff tool compares text, it does not explain a difference; a step is one `xkq_advance(1)` call; the trace writer (`consumer/replay.c`, `consumer/trace.h`) is guarded by
