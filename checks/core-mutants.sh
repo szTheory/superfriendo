@@ -24,6 +24,11 @@
 # missing from its output (a failing case prints FAIL and no CASE line) must be exactly the declared set, and must not be empty.
 # `--control` runs only the `none` row (it changes a comment) as if a detection was required: it must print
 # `MUTANT none survived` and `FAIL-REASON: mutants.survived` and exit 1.
+# Phase 12 flags (DEV2-M8; defaults are byte-identical): `--table PATH` (default checks/mutants.tsv), `--expect N` (the exact mutant
+# count of that table, default 91), `--id NAME` (the row the --control preflight corrupts, default bus-double-charge),
+# `--exclude-prefix P1,P2` (cases whose name starts with a listed prefix are not run, by any mutant or by the survival control, and a
+# row whose declared core= set names such a case is refused: mutants.excluded-declared; the excluded count is printed as excluded=K).
+# `--param-control` runs preflight-level scenarios on temp tables (no build) and ends `core-mutants: param control ok`.
 # Exit 0 pass, 1 failure, 2 environment or usage (`ENV:` when clang is missing).
 set -u
 LC_ALL=C; export LC_ALL
@@ -68,11 +73,15 @@ while [ "$#" -gt 0 ]; do
 done
 command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
 [ -f "$TABLE" ] || { echo "ENV: $TABLE is missing" >&2; exit 2; }
-if [ "$CONTROL" = 1 ] || [ "$ID_EXPLICIT" = 1 ]; then
+# check_id_known: the --id row exists in the table (else FAIL-REASON: mutants.id-unknown; callers exit 2).
+check_id_known() {
   awk -F '\t' -v id="$ID_ARG" '$1 == id { f = 1 } END { exit !f }' "$TABLE" || {
     echo "FAIL-REASON: mutants.id-unknown $ID_ARG is not a row of $TABLE"
-    exit 2
+    return 1
   }
+}
+if [ "$PARAM_CONTROL" = 0 ] && { [ "$CONTROL" = 1 ] || [ "$ID_EXPLICIT" = 1 ]; }; then
+  check_id_known || exit 2
 fi
 RD=$(clang -print-resource-dir 2>/dev/null) || { echo "ENV: clang -print-resource-dir failed" >&2; exit 2; }
 
@@ -98,8 +107,15 @@ vector_expected() {
       if (tolower(substr(nm, 1, 2)) in want) print nm }' "$1" | sort
 }
 
+# excluded_filter: stdin case names to stdout, without those that start with a prefix of $EXCLUDE_PREFIXES (all when none is set).
+excluded_filter() {
+  awk -v pre="$EXCLUDE_PREFIXES" 'BEGIN { n = split(pre, a, ",") }
+    { for (i = 1; i <= n; i++) if (a[i] != "" && index($0, a[i]) == 1) next; print }'
+}
+
 REUSE_TEST_OBJECTS=1
 HAS_VECTOR_MUTANT=0
+EXCLUDED_COUNT=0
 EXPECT_MUTANTS=91
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
@@ -129,6 +145,10 @@ preflight_mutants() {
     "$ROOT/tests/core/core_tests.c") || return 1
   REUSE_TEST_OBJECTS=1
   HAS_VECTOR_MUTANT=0
+  EXCLUDED_COUNT=0
+  if [ -n "$EXCLUDE_PREFIXES" ]; then
+    EXCLUDED_COUNT=$(( $(printf '%s\n' "$case_names" | grep -c .) - $(printf '%s\n' "$case_names" | excluded_filter | grep -c .) ))
+  fi
   while IFS="$(printf '\t')" read -r id file old new expect; do
     case "$id" in ''|'#'*|id) continue ;; esac
     case "$file" in c/core/*.inc) ;; *) REUSE_TEST_OBJECTS=0 ;; esac
@@ -158,6 +178,10 @@ preflight_mutants() {
                 echo "FAIL-REASON: mutants.preflight-expectation $id unknown core case $case_name"
                 return 1
               }
+              if [ -n "$EXCLUDE_PREFIXES" ] && [ -z "$(printf '%s\n' "$case_name" | excluded_filter)" ]; then
+                echo "FAIL-REASON: mutants.excluded-declared $id declares $case_name, which --exclude-prefix removes from the run"
+                return 1
+              fi
             done
           fi
           ;;
@@ -243,7 +267,11 @@ preflight_mutants() {
     REUSE_TEST_OBJECTS=0
   fi
   [ "$rows" = "$EXPECT_ROWS" ] || return 1
-  echo "core-mutants preflight: $EXPECT_MUTANTS mutants, 1 survival control; source edits and expected cases verified"
+  if [ -n "$EXCLUDE_PREFIXES" ]; then
+    echo "core-mutants preflight: $EXPECT_MUTANTS mutants, 1 survival control; source edits and expected cases verified; excluded=$EXCLUDED_COUNT"
+  else
+    echo "core-mutants preflight: $EXPECT_MUTANTS mutants, 1 survival control; source edits and expected cases verified"
+  fi
 }
 
 SHARED_OBJECTS=
@@ -291,7 +319,8 @@ run_preflight_control() {
     echo "FAIL-REASON: mutants.preflight-control corruption of $ID_ARG changed nothing"
     return 1
   fi
-  output=$(/bin/bash "$ROOT/checks/core-mutants.sh" --preflight-table "$bad_table" --expect "$EXPECT_MUTANTS" 2>&1)
+  output=$(/bin/bash "$ROOT/checks/core-mutants.sh" --preflight-table "$bad_table" --expect "$EXPECT_MUTANTS" \
+    ${EXCLUDE_PREFIXES:+--exclude-prefix "$EXCLUDE_PREFIXES"} 2>&1)
   rc=$?
   [ "$rc" = 1 ] && printf '%s\n' "$output" | grep -Fqx \
     "FAIL-REASON: mutants.not-applied $ID_ARG source match count=0" || {
@@ -370,6 +399,7 @@ run_mutant() {
       fi
     fi
     cases=$("$bin" list) || { echo "FAIL-REASON: mutants.not-applied $id the list subcommand failed" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
+    if [ -n "$EXCLUDE_PREFIXES" ]; then cases=$(printf '%s\n' $cases | excluded_filter); fi
     for name in $cases; do
       "$bin" case "$name" --root "$w" > "$w/case.out" 2>&1 || observed="$observed $name"
     done
@@ -483,6 +513,55 @@ run_mutant() {
   fi
 }
 
+# run_param_control: preflight-level scenarios on temp tables; never a build (DEV2-M8 harness control).
+run_param_control() {
+  local P row hdr out rc want name self="$ROOT/checks/core-mutants.sh" saved_table saved_expect saved_id saved_ex
+  P=$(mktemp -d "${TMPDIR:-/tmp}/xkq-mutants-param.XXXXXX") || return 2
+  T=$P
+  trap 'rm -rf "$T"' EXIT
+  row=bus-alias-ppu1-cpu
+  hdr=$(awk -F '\t' '$1 == "id"' checks/mutants.tsv)
+  [ -n "$hdr" ] || { echo "FAIL-REASON: mutants.param-control header"; return 1; }
+  { printf '%s\n' "$hdr"; awk -F '\t' '$1 == "none"' checks/mutants.tsv; awk -F '\t' -v r="$row" '$1 == r' checks/mutants.tsv; } > "$P/one.tsv"
+  { printf '%s\n' "$hdr"; awk -F '\t' '$1 == r' r="$row" checks/mutants.tsv; } > "$P/nonone.tsv"
+  # 1. a mutant count different from --expect is refused
+  out=$(/bin/bash "$self" --preflight-table "$P/one.tsv" --expect 2 2>&1); rc=$?
+  [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q '^FAIL-REASON: mutants.count ' || { echo "FAIL-REASON: mutants.param-control count-mismatch"; return 1; }
+  echo "CONTROL count-mismatch detected"
+  # 2. a table without a none row is refused
+  out=$(/bin/bash "$self" --preflight-table "$P/nonone.tsv" --expect 1 2>&1); rc=$?
+  [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q '^FAIL-REASON: mutants.control-missing ' || { echo "FAIL-REASON: mutants.param-control none-missing"; return 1; }
+  echo "CONTROL none-missing detected"
+  # 3. the exclusion removes exactly the matching cases (counted independently from checks/core-tests.expected)
+  out=$(/bin/bash "$self" --preflight-table "$P/one.tsv" --expect 1 --exclude-prefix apu. 2>&1); rc=$?
+  want=$(grep -c '^apu\.' checks/core-tests.expected)
+  [ "$rc" = 0 ] && [ "$want" -gt 0 ] && printf '%s\n' "$out" | grep -q "; excluded=$want\$" || { echo "FAIL-REASON: mutants.param-control exclude-count"; return 1; }
+  echo "CONTROL exclude-count detected excluded=$want"
+  out=$(/bin/bash "$self" --preflight-table "$P/one.tsv" --expect 1 --exclude-prefix nosuchprefix. 2>&1); rc=$?
+  [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q '; excluded=0$' || { echo "FAIL-REASON: mutants.param-control exclude-zero"; return 1; }
+  echo "CONTROL exclude-zero detected"
+  # 4. a row declaring an excluded case is refused
+  out=$(/bin/bash "$self" --preflight-table "$P/one.tsv" --expect 1 --exclude-prefix bus. 2>&1); rc=$?
+  [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q '^FAIL-REASON: mutants.excluded-declared ' || { echo "FAIL-REASON: mutants.param-control excluded-declared"; return 1; }
+  echo "CONTROL excluded-declared detected"
+  # 5. the preflight control of a small table, in-process: a real --id passes, an --id absent from the table does not
+  saved_table=$TABLE; saved_expect=$EXPECT_MUTANTS; saved_id=$ID_ARG; saved_ex=$EXCLUDE_PREFIXES
+  TABLE=$P/one.tsv; EXPECT_MUTANTS=1; ID_ARG=$row; EXCLUDE_PREFIXES=""
+  out=$(run_preflight_control 2>&1) || { echo "FAIL-REASON: mutants.param-control control-forward"; printf '%s\n' "$out" | sed 's/^/  | /'; return 1; }
+  echo "CONTROL control-forward detected"
+  ID_ARG=nosuchrow
+  check_id_known > /dev/null 2>&1 && { echo "FAIL-REASON: mutants.param-control id-unknown"; return 1; }
+  out=$(run_preflight_control 2>&1) && { echo "FAIL-REASON: mutants.param-control id-unknown"; return 1; }
+  TABLE=$saved_table; EXPECT_MUTANTS=$saved_expect; ID_ARG=$saved_id; EXCLUDE_PREFIXES=$saved_ex
+  echo "CONTROL id-unknown detected"
+  rm -rf "$P"
+  echo "core-mutants: param control ok"
+}
+if [ "$PARAM_CONTROL" = 1 ]; then
+  run_param_control || exit $?
+  exit 0
+fi
+
 preflight_mutants || exit $?
 [ "$PREFLIGHT_ONLY" = 0 ] || exit 0
 
@@ -550,4 +629,8 @@ if [ "$MISMATCH" != 0 ]; then
   echo "FAIL-REASON: mutants.mismatch $MISMATCH mutant(s) were caught by a different set of cases than declared"
   exit 1
 fi
-echo "core-mutants: $IDX mutant(s) each detected by exactly its declared cases"
+if [ -n "$EXCLUDE_PREFIXES" ]; then
+  echo "core-mutants: $IDX mutant(s) each detected by exactly its declared cases excluded=$EXCLUDED_COUNT"
+else
+  echo "core-mutants: $IDX mutant(s) each detected by exactly its declared cases"
+fi
