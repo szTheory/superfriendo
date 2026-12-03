@@ -24,6 +24,49 @@
 #   bits 0x0002, kind 1, sum 0xFC00).
 #   Not killed: sram.window-tracer (no $7E access), sram.zero-fill-reload (no bus read of bank $7E), sram.no-sram-regression and every
 #   non-SRAM case (sram_size 0 returns early), the file cases (no bus access to bank $7E).
+# sram-index-mask: `& (sram_size - 1)` becomes `& 0x7FFF` (the mirror disappears for a 2 KiB cartridge; the array mask keeps the index
+#   in bounds; for a 32 KiB cartridge the two masks agree).
+#   Killed: sram.window-tracer ($70:0800 expects the mirror of index 0), sram.window-map ($70:0FFF, $F0:07FF, the six-bank and
+#   eight-mirror read-back), sram.guest-power-cycle, sram.guest-controls and sram.guest-fail (the guest compares $70:0800, $7D:0000,
+#   $F0:0000 and $FF:0000 plus k against cell k: failure bit 0x0008; the fail twin expects bits exactly 0x0002).
+#   Not killed: sram.zero-fill-reload (32 KiB mask equal, 4 KiB reload has no bus read), sram.import-gate (index 0 only),
+#   sram.no-sram-regression (sram_size 0), file and validation cases, every HiROM and non-SRAM case.
+# sram-write-dropped: the SRAM store in snes_write stores 0 instead of the data.
+#   Killed: sram.window-tracer, sram.window-map, sram.zero-fill-reload (sram[0x7FFF] == 0xE1 after a bus write), sram.import-gate
+#   (sram[0] == 0x01 after one bus write), and the three guests (cells never hold the pattern: pass expects 0x600d, the twin expects
+#   exactly 0x0002 with sum 0xFC00, the controls expect a pass on boot 1).
+#   Not killed: sram.export-import-identity, sram.import-refusals (they set cart.sram directly, never through the bus),
+#   sram.no-sram-regression, sram.validate-pairs, sram.snapshot-predicate, sram.crc-vector, HiROM and non-SRAM cases.
+# sram-f0-alias: the alias lower bound 0xF0 becomes 0xF1, so $F0:0000-7FFF is no longer the window; it reads the LoROM ROM mirror.
+#   Killed: sram.window-tracer ($F0:0000 expects the written byte, reads ROM byte 0xC7), sram.window-map ($F0:07FF, banks[3]), and
+#   the three guests (mirror base 3 is $F0:0000 + k, which reads guest code or fill, not the pattern: bit 0x0008).
+#   Not killed: the cases that touch banks $70-$7D only (zero-fill-reload, import-gate), file cases, no-SRAM cases.
+# sram-size-shift: `1024u <<` becomes `2048u <<`, so the derived size doubles (index stays in bounds through the array mask).
+#   Killed: sram.window-tracer (sram_size == 2048), sram.validate-pairs (sram_size == sizes[i]), sram.window-map (mirror period
+#   moves to 4 KiB: $707FFF now maps to 0xFFF and $7007FF reads index 0x7FF), sram.zero-fill-reload (sram_size == 4096 after the
+#   size-byte-2 reload), sram.export-import-identity (export size 2100), sram.import-refusals (export of the 2 KiB source answers 2100),
+#   sram.import-gate (export of 2100 bytes), sram.guest-power-cycle (sg_export_checked and the mirror bit), sram.guest-controls and
+#   sram.guest-fail (mirror bit 0x0008).
+#   Not killed: sram.no-sram-regression (size byte 0), sram.snapshot-predicate (refusal depends on sram_allowed only), sram.crc-vector.
+# sram-type-mismatch: the type/size consistency guard is made never true (`rom[0x7FD8] == 0` becomes `rom[0x7FD6] == 0` in the compare).
+#   Killed: sram.validate-pairs (rows 10 and 11: type 2 with size byte 0 and type 0 with size byte 1 expect snes.sram-type-mismatch).
+#   Not killed: every other case builds consistent type/size pairs.
+# sram-import-size: the import length test `size != 48 + n + 4` becomes `size <`, so longer files pass the length test.
+#   Killed: sram.import-refusals (the 2101-byte row now fails the trailer CRC test: sram.crc instead of sram.length; the other length
+#   rows are all shorter than 2100 and still refused). Not killed: every other case imports only 2100-byte files or none.
+# sram-zero-fill: the zero-fill bound XKQ_SNES_SRAM_MAX_BYTES becomes 0x4000, so array indices from 0x4000 keep what they held before
+#   the power-on. Killed only by cases that leave a non-zero byte at index 0x4000 or above before a power-on and then check the whole
+#   array: sram.zero-fill-reload (all 32768 set to 0xFF, then reloaded) and cart.power-on-cart-fields (envelope filled with 0xA5, then
+#   power-on and a check of all 32768 bytes; it sweeps every case like all others, 12-01 finding). Not killed: sram.guest-controls
+#   (c) (only indices below 2048 are dirty), sram.no-sram-regression (malloc, whole-array check but nothing dirties the array first, so
+#   it relies on fresh pages and is not claimed), every case on calloc or fresh memory.
 id	file	old	new	expect
 sram-bank-bound	c/core/bus.inc	bank > 0x7Du &&	bank > 0x7Eu &&	core=sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.window-map
+sram-index-mask	c/core/bus.inc	((off & 0x7FFFu) & (cart->sram_size - 1u))	((off & 0x7FFFu) & 0x7FFFu)	core=sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.window-map,sram.window-tracer
+sram-write-dropped	c/core/sys.c	->sram[sram_index] = (uint8_t)data;	->sram[sram_index] = 0u;	core=sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.import-gate,sram.window-map,sram.window-tracer,sram.zero-fill-reload
+sram-f0-alias	c/core/bus.inc	&& bank < 0xF0u)	&& bank < 0xF1u)	core=sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.window-map,sram.window-tracer
+sram-size-shift	c/core/sys.c	1024u << rom[0x7FD8u]	2048u << rom[0x7FD8u]	core=sram.export-import-identity,sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.import-gate,sram.import-refusals,sram.validate-pairs,sram.window-map,sram.window-tracer,sram.zero-fill-reload
+sram-type-mismatch	c/core/sys.c	(rom[0x7FD6u] == 0x00u) != (rom[0x7FD8u] == 0u)	(rom[0x7FD6u] == 0x00u) != (rom[0x7FD6u] == 0u)	core=sram.validate-pairs
+sram-import-size	c/core/sram.inc	size != SRAM_HEADER_BYTES + n + SRAM_TRAILER_BYTES	size < SRAM_HEADER_BYTES + n + SRAM_TRAILER_BYTES	core=sram.import-refusals
+sram-zero-fill	c/core/sys.c	i < XKQ_SNES_SRAM_MAX_BYTES; i++) snes->cart.sram[i] = 0u;	i < 0x4000u; i++) snes->cart.sram[i] = 0u;	core=cart.power-on-cart-fields,sram.zero-fill-reload
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-
