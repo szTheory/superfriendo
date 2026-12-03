@@ -1,8 +1,8 @@
 ---
 phase: 11-save-states-and-trace-tooling
 verified: 2026-12-03T02:00:00Z
-status: human_needed
-score: 2/3 must-haves verified (SC1 native half only; WASI half pending owner window)
+status: passed
+score: 3/3 must-haves verified (SC1 native, and under WASI for one recording only: determinism control, not portability)
 covered_files:
   - ".planning/phases/11-save-states-and-trace-tooling/11-01-PLAN.md"
   - ".planning/phases/11-save-states-and-trace-tooling/11-01-SUMMARY.md"
@@ -36,20 +36,20 @@ covered_files:
 covered_digest: "v4:sha256:c72d48a69628dd8b060f8d4a78614a96309cd3038a5fd1e832ec2d7a0d701bac"
 behavior_unverified: 0
 overrides_applied: 0
-human_verification:
-  - test: "Owner WASM window for the snapshot half: run scripts/wasm-window-ask.sh on the clean final HEAD, read the printed command (carries --expect-tree), approve with a one-line yes quoting the hash, then run /bin/bash checks/wasm-replay.sh --snapshot-selftest once"
-    expected: "Native and WASI snapshot-plus-resume digests equal; a failure is recorded as a finding, not retried"
-    why_human: "Any WASM or WASI run needs its own owner window with the exact hash (ROADMAP SC1, AGENTS.md). Not approved, not run. Never reproduced here."
 ---
 
 # Phase 11: Save States and Trace Tooling Verification Report
 
 **Phase Goal:** A deterministic, versioned snapshot and a trace/diff tool exist for the modelled machine, native and WASI.
 **Verified:** 2026-12-03 (tree at 0a4562a, clean, `git status --short` empty)
-**Status:** human_needed (native half delivered; WASI half stopped at the owner gate by design)
+**Status:** passed (updated 2026-12-03 after the owner WASM window; originally human_needed: native half delivered, WASI half stopped at the owner gate)
 **Re-verification:** No, initial verification (the earlier fresh-context verification in `11-INDEPENDENT-VERIFICATION.md` is an input, not this report)
 
-## Verdict
+## Update 2026-12-03: WASI window consumed, status passed
+
+The owner approved ("follow ur recs") and the window ran ONCE on `37678e6` (tree sha256 `88561b30...5a8d`): `checks/wasm-replay.sh --snapshot-selftest --expect-tree ...`, 19.79 s, exit 0, PASS. WASI chunk-60 and final snapshots equal the native bytes; the WASI resume from the native snapshot reproduces them; four control kinds were rejected as designed. Record: `docs/decisions/phase11-wasm-window-2026-12-03.md`; hashes and key lines: `docs/evidence/phase11-wasm-window-digest.md`. I read the run record in the main session summary and the committed digest; I did not re-run it (window consumed). Scope: a determinism control for ONE recording, not portability; a trace under WASM is not tested. The sections below are the original 2026-12-03 verification text, kept as written, with rows 1b and STA-01 superseded by this update.
+
+## Verdict (original)
 
 The native half of STA-01 and DBG-01 is delivered and I found no defect that falsifies it. The WASI half of the goal ("native and WASI") and of ROADMAP SC1 ("natively and under WASI") is NOT achieved and is not claimed: it is prepared and rehearsed natively only, and no WASM run exists. The ROADMAP text itself says "native done, WASI pending owner window", so the closure is honest, but the phase goal as worded is only half met until the owner window runs. No gap blocks closing the phase at the owner gate; the gap that blocks calling STA-01 plain Complete is the WASI window.
 
@@ -58,7 +58,7 @@ The native half of STA-01 and DBG-01 is delivered and I found no defect that fal
 | # | Truth (ROADMAP SC) | Status | Evidence |
 |---|--------------------|--------|----------|
 | 1a | Versioned snapshot round-trips natively: snapshot + replay of the remainder equals straight-through replay | VERIFIED | Ran `checks/snapshot-roundtrip.sh` here: four points (dma20, mid60, queued1, after100) each `ok ... final snapshot equal, idempotent`, ending `SNAPSHOT-ROUNDTRIP ok points=4 ... streams=progress,video,audio final-snapshot idempotence`. Snapshot API is in `include/xkq/xkq.h` (`xkq_snapshot`, `xkq_restore`, format id `xkq-save-v1`, no cross-version promise); `snap.inc` is the core implementation; `inventory.tsv` has required rows `snapshot-roundtrip` and `consumer-ctest` plus facade cases `snapshot-*` / `restore-*` in the s0-replay case list. |
-| 1b | Same, under WASI (needs its own owner window with the exact hash) | NOT RUN (owner gate) | `checks/wasm-replay.sh --snapshot-selftest` exists; its WASM path has never executed (no wasi-sdk or wasmtime run). Only `--plan-check` and `--native-rehearsal` ran, and the rehearsal says it is "not a WASM run and not portability evidence". Routed to human verification. This is a stop at an approval gate, not a defect. |
+| 1b | Same, under WASI (needs its own owner window with the exact hash) | VERIFIED for one recording (superseded 2026-12-03: window consumed on 37678e6, PASS; originally NOT RUN) | `checks/wasm-replay.sh --snapshot-selftest` exists; its WASM path has never executed (no wasi-sdk or wasmtime run). Only `--plan-check` and `--native-rehearsal` ran, and the rehearsal says it is "not a WASM run and not portability evidence". Routed to human verification. This is a stop at an approval gate, not a defect. |
 | 2 | Trace and diff tooling reports the first divergence between two runs with a negative control | VERIFIED | Ran `checks/trace-diff.sh` here: `scenarios=48`, 21 tool mutants each failing exactly their declared scenario set, `TRACE-DIFF ok scenarios=48 mutants=21`. `--control` ends `FAIL-REASON: trace.diff-misses` (planted first-column-only tool is caught by `digit-clock`). `trace-determinism` (required) covers the writer with planted writers; the `xkq_trace_read` entry is in the public header. Not run here: `trace-determinism.sh` itself (read from the 11-09 lane record). |
 | 3 | Claims state profile, rung and not_tested lines; no hardware claim | VERIFIED | Read both claims: `state-snapshot-001` and `debug-trace-001` are `profile=diagnostic-only`, `rung=L0`, each with an explicit "not a statement about any hardware" line, a no-native-vs-WASM line, and caveat-first limits. `claim-lint` clean; `claims-report --check`: `15 claim sections match`. The WASI half is not cited as evidence anywhere. |
 
@@ -93,7 +93,7 @@ The native half of STA-01 and DBG-01 is delivered and I found no defect that fal
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| STA-01 | NATIVE SATISFIED, WASI PENDING | SC1a verified; SC1b stopped at owner window. Recommend keeping "Pending: native done, WASI pending owner window"; do not mark plain Complete. |
+| STA-01 | SATISFIED, narrowed (native; WASI for one recording, determinism control; originally NATIVE SATISFIED, WASI PENDING) | SC1a verified; SC1b stopped at owner window. Recommend keeping "Pending: native done, WASI pending owner window"; do not mark plain Complete. |
 | DBG-01 | SATISFIED (native; narrowed scope) | SC2 and SC3 verified. The requirement text names no WASI half; the claim declares native-versus-WASM trace equality as not tested. Recommend marking native part done; whether to close DBG-01 outright is an orchestrator call because the phase goal says "native and WASI". |
 
 No orphaned requirements: ROADMAP lists exactly STA-01 and DBG-01.
@@ -119,6 +119,8 @@ Not proven: any WASM/WASI behaviour (including fuel use, which is hand-argued, u
 
 ## Human Verification Required
 
+COMPLETED 2026-12-03: the item below was approved and run once (see the update at the top). Kept as the original text.
+
 ### 1. Owner WASM window (snapshot half)
 
 **Test:** On the clean final HEAD run `/bin/bash scripts/wasm-window-ask.sh`, read the ask, give a one-line yes quoting the hash, then run the printed `checks/wasm-replay.sh --snapshot-selftest --expect-tree <hash>` once (wasi-sdk-27.0, wasmtime 50.0.1, about 30 to 40 s, no retry).
@@ -127,7 +129,7 @@ Not proven: any WASM/WASI behaviour (including fuel use, which is hand-argued, u
 
 ## Gaps Summary
 
-No blocker against the native deliverables. Single open item: the WASI half (owner window). Until it runs, SC1 and the phase goal are met natively only, and STA-01 must not be marked plain Complete.
+No open item. The single former open item (the WASI half) was closed by the consumed window of 2026-12-03; SC1 and the phase goal are met natively and under WASI for one recording, as a determinism control only.
 
 ---
 

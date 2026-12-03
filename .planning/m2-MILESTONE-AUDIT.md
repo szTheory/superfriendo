@@ -82,14 +82,14 @@ Gaps and warnings (recorded, none hidden)
 
 Phase 11 is recorded here in the same style as Phase 10; it is not a new planning milestone and no release, tag or version exists.
 
-Verdict: human_needed (`.planning/phases/11-save-states-and-trace-tooling/11-VERIFICATION.md`). Native half delivered (DBG-01 complete for the native part; STA-01 native half, row stays Pending). The WASI half of ROADMAP success criterion 1 is not done and not claimed.
+Verdict: human_needed at the time, now passed (`.planning/phases/11-save-states-and-trace-tooling/11-VERIFICATION.md`). Native half delivered (DBG-01 complete for the native part). Addendum 2026-12-03: the WASI half of ROADMAP success criterion 1 ran once on 37678e6 under an owner yes (PASS, 19.79 s, one recording, determinism control only, not portability; `docs/evidence/phase11-wasm-window-digest.md`), so STA-01 is Complete, narrowed.
 
 Evidence
 - Snapshot round trip at four capture points natively, six controls; 91 registered core mutants; scheduled seeded `fuzz-snapshot-parser` (not cited); trace determinism with seven planted writers; trace-diff 48 hand-derived scenarios and 21 tool mutants.
 - Fresh-context independent verification (`11-INDEPENDENT-VERIFICATION.md`, PASS WITH WARNINGS) with every finding dispositioned in `11-VERIFIER-RESPONSE.md`. Required lane 52/52 on the 11-09 run, 140.10 s idle.
 
 Open owner item
-1. WASM window ask on the final clean HEAD: run `scripts/wasm-window-ask.sh` on that HEAD, read the printed command (it carries `--expect-tree`), approve with a one-line yes quoting the hash, then one `checks/wasm-replay.sh --snapshot-selftest`. Any later commit invalidates the ask. Not approved, not run.
+1. WASM window ask on the final clean HEAD: run `scripts/wasm-window-ask.sh` on that HEAD, read the printed command (it carries `--expect-tree`), approve with a one-line yes quoting the hash, then one `checks/wasm-replay.sh --snapshot-selftest`. Any later commit invalidates the ask. CLOSED 2026-12-03: approved and run once on 37678e6, PASS (window consumed).
 
 Gaps and warnings (recorded, none hidden)
 1. Claims are L0 diagnostic-only; no hardware, accuracy or compatibility claim.
@@ -109,7 +109,7 @@ Evidence
 
 Open owner items (neither is a blocker)
 1. Optional: accept two cross-checked community sources for a diagnostic-only PAL model-assumption slice (default: PAL stays stopped).
-2. The Phase 11 WASM window ask stays open: regenerate it with `scripts/wasm-window-ask.sh` on a post-Phase-12 clean frozen hash; any earlier yes lapses. Not approved, not run.
+2. CLOSED 2026-12-03: the Phase 11 WASM window ran once on the post-Phase-12 frozen hash 37678e6, PASS; consumed.
 
 Gaps and warnings (recorded, none hidden)
 1. Claims are L0 diagnostic-only; no hardware, accuracy or compatibility claim; both profiles are candidates, not G4-confirmed.

@@ -32,7 +32,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 8: Hardening Slice** - Scheduled full-set spc700 core row with a control, a retained scheduled-lane log, Phase 6-7 lane-budget rows, native-vs-WASM scenario replay (the WASM run is a runtime window; stops for a one-line owner yes if it exceeds the standing local approval). Owner-approved 2026-12-02 (`docs/decisions/post-phase7-owner-batch-2026-12-02.md`); complete 2026-12-02, local, model-level: the one WASM window was granted by `docs/decisions/phase8-9-owner-batch-2026-12-02.md` and consumed on 3c063a6 (determinism control only; see `08-VERIFICATION.md`)
 - [x] **Phase 9: PPU Coverage Expansion** - Windows, colour math, mode 7 and line-boundary HDMA effects (sub-scanline timing not tested) driven by a second original-asset scenario built with the pinned cc65 and in-repo generators; model-level, no hardware claim. Owner-approved 2026-12-02 (same record); complete 2026-12-02 at model level (required lane 48/48, owner-local 4/4; two non-blocking warnings, see `09-VERIFICATION.md`)
 - [x] **Phase 10: Evidence Hardening** - scheduled parser fuzzing, generated claims report, Phase 8-9 mutants, independent verifier (owner-approved 2026-12-02)
-- [x] **Phase 11: Save States and Trace Tooling** - versioned snapshot with round-trip check, trace/diff tooling (owner-approved 2026-12-02); complete natively 2026-12-03, local, model-level (`11-VERIFICATION.md` human_needed). The WASI half of success criterion 1 is NOT done: it stays pending the owner window (not approved, not run); criterion 1 is met natively only
+- [x] **Phase 11: Save States and Trace Tooling** - versioned snapshot with round-trip check, trace/diff tooling (owner-approved 2026-12-02); complete 2026-12-03, local, model-level (`11-VERIFICATION.md` passed). Success criterion 1 is met natively and under WASI for one recording only (one window consumed on 37678e6, PASS, determinism control, not portability; `docs/evidence/phase11-wasm-window-digest.md`)
 - [x] **Phase 12: Cartridge and Region Breadth** - HiROM, battery SRAM, PAL only with a primary source (owner-approved 2026-12-02); complete for the native part 2026-12-03, local, model-level, L0 diagnostic-only, narrowed: HiROM `$21`/`$31` (ExHiROM refused) and LoROM battery SRAM (snapshots of SRAM carts refused) on core and facade profiles that are not G4-confirmed; no hardware observation, no runner, package, snapshot or WASI support; PAL stopped at the source gate (REG-01 stays v2, `docs/decisions/phase12-pal-source-gate-2026-12-02.md`); fresh-context verification PASS WITH WARNINGS, every finding dispositioned in `12-VERIFIER-RESPONSE.md`
 
 ## Phase Details
@@ -397,7 +397,7 @@ Plans:
 **Depends on**: Phase 10
 **Requirements**: STA-01, DBG-01
 **Success Criteria** (what must be TRUE):
-  1. A versioned snapshot format round-trips: snapshot + replay of the remainder equals straight-through replay, natively and under WASI (any WASM run needs its own owner window with the exact hash). Status: native done, WASI pending owner window (prepared and rehearsed natively, not run).
+  1. A versioned snapshot format round-trips: snapshot + replay of the remainder equals straight-through replay, natively and under WASI (any WASM run needs its own owner window with the exact hash). Status: native done; WASI done for ONE recording in one window consumed on 37678e6 (owner yes 2026-12-03, PASS, 19.79 s; determinism control, not portability; the window is consumed).
   2. Trace and diff tooling reports the first divergence between two runs with a negative control.
   3. Claims state profile, rung and not_tested lines; no hardware claim.
 **Plans:** 9/9 plans complete in `.planning/phases/11-save-states-and-trace-tooling/` (serial: shared bookkeeping files, one wave each)
@@ -475,7 +475,7 @@ None of these is resolved by this roadmap. "When" is the latest point the gate i
 | 8 | HRD-01 | 1 |
 | 9 | PPU-04 | 1 |
 | 10 | HRD-02, HRD-03, HRD-04, HRD-05 | 4 |
-| 11 | STA-01 (native done, WASI pending), DBG-01 | 2 |
+| 11 | STA-01 (complete; WASI for one recording), DBG-01 | 2 |
 | 12 | CRT-01, CRT-02 (complete for the native part, narrowed; REG-01 stays v2) | 2 |
 
 ## Progress
@@ -495,7 +495,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 (Phas
 | 8. Hardening Slice | 4/4 | Complete (local, model-level; WASM window consumed on 3c063a6, determinism control only; 08-VERIFICATION.md) | 2026-12-02 |
 | 9. PPU Coverage Expansion | 8/8 | Complete (model-level, PPU-04; two non-blocking warnings, see 09-VERIFICATION.md) | 2026-12-02 |
 | 10. Evidence Hardening | 5/5 | Complete (local, model-level; 10-VERIFICATION.md passed with declared warnings) | 2026-12-02 |
-| 11. Save States and Trace Tooling | 9/9 | Complete natively (local, model-level; WASI half pending owner window, not run; 11-VERIFICATION.md human_needed) | 2026-12-03 |
+| 11. Save States and Trace Tooling | 9/9 | Complete (local, model-level; WASI half done for one recording in one consumed window on 37678e6, determinism control; 11-VERIFICATION.md passed) | 2026-12-03 |
 | 12. Cartridge and Region Breadth | 8/8 | Complete for the native part (local, model-level, L0 diagnostic-only; HiROM and LoROM battery SRAM narrowed, ExHiROM refused, PAL stopped at the source gate; verifier PASS WITH WARNINGS, all dispositioned in 12-VERIFIER-RESPONSE.md) | 2026-12-03 |
 
 ---
