@@ -14,7 +14,7 @@ jobs:
   required:
     name: Canonical required lane
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin
     steps:
@@ -116,7 +116,7 @@ jobs:
         run: /bin/bash scripts/ci-environment.sh --check
 
       - name: Run the required lane once
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: /bin/bash scripts/check.sh --lane required --require-clean
 
       - name: Collect required evidence

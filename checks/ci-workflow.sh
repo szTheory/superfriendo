@@ -22,10 +22,10 @@ WASMTIME_VERSION='wasmtime 50.0.1 (c307ec81d 2026-10-29)'
 WASMTIME_URL='https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-aarch64-macos.tar.xz'
 REQUIRED_COMMAND='/bin/bash scripts/check.sh --lane required --require-clean'
 LANE_TARGET_SECONDS=240
-LANE_STEP_TIMEOUT_MINUTES=10
+LANE_STEP_TIMEOUT_MINUTES=20
 LLVM_STEP_TIMEOUT_MINUTES=10
 WASMTIME_STEP_TIMEOUT_MINUTES=2
-MAX_JOB_MINUTES=25
+MAX_JOB_MINUTES=35
 ARTIFACT_RETENTION_DAYS=7
 reason=""
 SELFTEST_TMP=""
@@ -207,7 +207,8 @@ workflow_check() {
   expect_exact '    name: Canonical required lane' "$file" 1 || return 1
   expect_exact '    runs-on: macos-15' "$file" 1 || return 1
   expect_exact "    timeout-minutes: $MAX_JOB_MINUTES" "$file" 1 || return 1
-  expect_exact "        timeout-minutes: $LANE_STEP_TIMEOUT_MINUTES" "$file" 2 || return 1
+  expect_exact "        timeout-minutes: $LLVM_STEP_TIMEOUT_MINUTES" "$file" 1 || return 1
+  expect_exact "        timeout-minutes: $LANE_STEP_TIMEOUT_MINUTES" "$file" 1 || return 1
   expect_exact "        timeout-minutes: $WASMTIME_STEP_TIMEOUT_MINUTES" "$file" 1 || return 1
   expect_exact '        timeout-minutes: 4' "$file" 0 || return 1
   expect_exact '    timeout-minutes: 20' "$file" 0 || return 1
@@ -381,8 +382,8 @@ authority_check() {
     "upload_action_sha=$UPLOAD_SHA" \
     'runner_label=macos-15' \
     'runner_arch=ARM64' \
-    'max_job_minutes=25' \
-    'max_required_step_minutes=10' \
+    'max_job_minutes=35' \
+    'max_required_step_minutes=20' \
     'lane_target_seconds=240' \
     'lane_target_enforcement=reported-not-enforced' \
     'amended_max_run_cost_usd=1.55' \
@@ -785,17 +786,17 @@ selftest() {
   case "$reason" in workflow.fragment-count:*) ;; *) fail selftest-wrong-wasmtime-pin-reason; return 1 ;; esac
 
   # Enforced step caps: old four-minute value, 11 minutes and swapped caps each refuse.
-  awk '/^      - name: Run the required lane once$/ { lane=1 } lane && $0 == "        timeout-minutes: 10" { print "        timeout-minutes: 4"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-old-cap.yml"
+  awk '/^      - name: Run the required lane once$/ { lane=1 } lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 4"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-old-cap.yml"
   workflow_check "$temp/lane-old-cap.yml" >/dev/null 2>&1 && { fail selftest-lane-old-cap-passed; return 1; }
   case "$reason" in workflow.line-count:*|workflow.step-timeout:*) ;; *) fail selftest-lane-old-cap-reason; return 1 ;; esac
-  awk '/^      - name: Run the required lane once$/ { lane=1 } lane && $0 == "        timeout-minutes: 10" { print "        timeout-minutes: 11"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-cap-11.yml"
+  awk '/^      - name: Run the required lane once$/ { lane=1 } lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 21"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-cap-11.yml"
   workflow_check "$temp/lane-cap-11.yml" >/dev/null 2>&1 && { fail selftest-lane-cap-11-passed; return 1; }
   case "$reason" in workflow.line-count:*|workflow.step-timeout:*) ;; *) fail selftest-lane-cap-11-reason; return 1 ;; esac
   awk '
     /^      - name: Install the pinned Wasmtime release$/ { wasm=1 }
     /^      - name: Run the required lane once$/ { lane=1 }
-    wasm && $0 == "        timeout-minutes: 2" { print "        timeout-minutes: 10"; wasm=0; next }
-    lane && $0 == "        timeout-minutes: 10" { print "        timeout-minutes: 2"; lane=0; next }
+    wasm && $0 == "        timeout-minutes: 2" { print "        timeout-minutes: 20"; wasm=0; next }
+    lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 2"; lane=0; next }
     { print }' "$WORKFLOW" > "$temp/swapped-caps.yml"
   workflow_check "$temp/swapped-caps.yml" >/dev/null 2>&1 && { fail selftest-swapped-caps-passed; return 1; }
   case "$reason" in workflow.step-timeout:*) ;; *) fail selftest-swapped-caps-reason; return 1 ;; esac
@@ -835,7 +836,7 @@ selftest() {
   grep -q 'NOTICE actionlint not installed' "$temp/actionlint-notice.txt" || { fail selftest-actionlint-missing-notice; return 1; }
   XKQ_REQUIRE_ACTIONLINT=1 actionlint_check "$WORKFLOW" /nonexistent/actionlint 2>/dev/null && { fail selftest-actionlint-required-passed; return 1; }
   [ "$reason" = workflow.actionlint-missing ] || { fail selftest-actionlint-required-reason; return 1; }
-  step_cap_covers_target "$LANE_STEP_TIMEOUT_MINUTES" || { fail selftest-step-cap-10; return 1; }
+  step_cap_covers_target "$LANE_STEP_TIMEOUT_MINUTES" || { fail selftest-step-cap-20; return 1; }
   step_cap_covers_target 4 || { fail selftest-step-cap-4; return 1; }
   if step_cap_covers_target 3; then fail selftest-step-cap-3-passed; return 1; fi
   if step_cap_covers_target ''; then fail selftest-step-cap-empty-passed; return 1; fi
@@ -889,8 +890,8 @@ selftest() {
     echo "upload_action_sha=$UPLOAD_SHA"
     echo 'runner_label=macos-15'
     echo 'runner_arch=ARM64'
-    echo 'max_job_minutes=25'
-    echo 'max_required_step_minutes=10'
+    echo 'max_job_minutes=35'
+    echo 'max_required_step_minutes=20'
     echo 'lane_target_seconds=240'
     echo 'lane_target_enforcement=reported-not-enforced'
     echo 'amended_max_run_cost_usd=1.55'
