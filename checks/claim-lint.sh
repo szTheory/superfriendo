@@ -96,6 +96,10 @@ BEGIN {
   addpat("plays-x", " plays? (all|every|most) ", 0)
   addpat("compatible-with-x", " compatible with (all|most|every) ", 0)
   addpat("hundred-percent", " 100% ", 0)
+  # plan 11-09 (verifier W9): three phrasings the first list missed; still a lexical tripwire, not a guard against every wording
+  addpat("matches-real-console", " matches (the |a )?(real|actual|original) (console|hardware|snes|super nintendo) ", 0)
+  addpat("faithful-to-console", " faithful to (the |a )?(real |actual |original )?(console|hardware|snes|super nintendo) ", 0)
+  addpat("restores-any", " restores? (any|every|all) (game|games|cartridge|cartridges|rom|roms|title|titles|save|saves|state|states) ", 0)
   # banned on statement lines only (D-40)
   addpat("works", " works? ", 1)
   addpat("working", " working ", 1)

@@ -25,3 +25,5 @@ statement=the loader refuses content the profile does not accept
 statement=the checker rejects a claim that cites a failed check
 statement=the output matches the expectation file
 statement=the control fails when the expectation is wrong
+statement=the restored state matches the straight-through state for one recording
+statement=the restore refuses a snapshot of another game
