@@ -184,3 +184,37 @@ static void case_cart_lorom_validate_pin(void) {
   free(snes);
   free(img);
 }
+
+/* ---- Task 1 tracer: one HiROM row end to end (cart block, tag, bus translation, peek) ---- */
+
+static uint32_t cart_peek_byte(xkq_core_snes *snes, uint32_t addr24) {
+  return XKQ_BUS_BYTE(xkq_core_bus_peek(&snes->state, addr24));
+}
+
+/* Hand-derived: HiROM $C1:0100 is bank 0xC1 & 0x3F = 1, offset 0x0100, file index (1 << 16) | 0x0100 = 0x010100. The tag
+ * sits at that literal file offset; the alias alternatives (bank << 15, mask 0x1F, the LoROM formula) read other bytes. */
+static void case_cart_hirom_tracer(void) {
+  const uint32_t count = 4194304u;
+  uint8_t *img = (uint8_t *)malloc(count);
+  xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
+  uint32_t i;
+  CHECK(img != NULL && snes != NULL);
+  cart_build(img, count, 0xFFC0u, 0x21u, 12u);
+  img[0x010100u] = 0xA1u;
+  img[0x010101u] = 0xB2u;
+  img[0x010102u] = 0xC3u;
+  img[0x010103u] = 0xD4u;
+  CHECK(xkq_core_snes_validate_cart(img, count, 1u, 0u) == (const char *)0);
+  CHECK(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, count, 1u, 0u) == (const char *)0);
+  CHECK(cart_peek_byte(snes, 0xC10100u) == 0xA1u);
+  CHECK(cart_peek_byte(snes, 0xC10101u) == 0xB2u);
+  CHECK(cart_peek_byte(snes, 0xC10102u) == 0xC3u);
+  CHECK(cart_peek_byte(snes, 0xC10103u) == 0xD4u);
+  CHECK(cart_peek_byte(snes, 0xC10104u) == CART_FILL);
+  /* twin: the same image has no LoROM header at 0x7FC0, so the LoROM validator refuses it */
+  memset(snes, 0xA5, sizeof(*snes));
+  CHECK(strcmp(xkq_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, count, 0u, 0u), "snes.header-missing") == 0);
+  for (i = 0u; i < (uint32_t)sizeof(*snes); i++) CHECK(((const uint8_t *)snes)[i] == 0xA5u);
+  free(snes);
+  free(img);
+}

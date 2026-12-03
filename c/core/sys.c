@@ -330,6 +330,72 @@ static uint32_t snes_header_looks_lorom(const uint8_t *rom, uint32_t byte_count,
   return 1u;
 }
 
+#define SNES_HIROM_HEADER 0xFFC0u /* the one header offset of the HiROM profile (profile-bound, no scoring) */
+
+/* New predicate for the HiROM profile (the LoROM predicate above is never edited): same field rules, mode 0x21 or 0x31. */
+static uint32_t snes_header_looks_hirom(const uint8_t *rom, uint32_t byte_count, uint32_t offset) {
+  uint32_t mode;
+  uint32_t reset;
+  uint32_t complement;
+  uint32_t checksum;
+  if (offset > byte_count || byte_count - offset < 0x40u) return 0u;
+  mode = rom[offset + 0x15u];
+  if (mode != 0x21u && mode != 0x31u) return 0u;
+  if (rom[offset + 0x16u] != 0u || rom[offset + 0x18u] != 0u || rom[offset + 0x17u] > 12u || rom[offset + 0x19u] > 1u)
+    return 0u;
+  reset = snes_word_le(rom, offset + 0x3Cu);
+  complement = snes_word_le(rom, offset + 0x1Cu);
+  checksum = snes_word_le(rom, offset + 0x1Eu);
+  if (reset < 0x8000u || (checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) return 0u;
+  return 1u;
+}
+
+/* HiROM validation order (profile-bound): null, size rules, truncated, ambiguity, mode, type, sram, region, reset, checksum,
+ * declared size. The header is read at 0xFFC0 only. */
+static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) {
+  uint32_t size;
+  uint32_t mode;
+  uint32_t region;
+  uint32_t rom_size;
+  uint32_t reset;
+  uint32_t complement;
+  uint32_t checksum;
+  uint64_t declared_bytes;
+  if (rom == (const uint8_t *)0) return "snes.null-content";
+  if (byte_count < XKQ_SNES_ROM_MIN_BYTES) return "snes.size-too-small";
+  if (byte_count > XKQ_SNES_ROM_MAX_BYTES) return "snes.size-over-cap";
+  for (size = XKQ_SNES_ROM_MIN_BYTES; size <= XKQ_SNES_ROM_MAX_BYTES; size <<= 1u) {
+    if (byte_count == size + 512u) return "snes.copier-prefix";
+  }
+  if ((byte_count & (byte_count - 1u)) != 0u) return "snes.size-not-power-of-two";
+  if (byte_count < 0x10000u) return "snes.header-truncated";
+  if (snes_header_looks_lorom(rom, byte_count, 0x7FC0u) != 0u &&
+      snes_header_looks_hirom(rom, byte_count, SNES_HIROM_HEADER) != 0u)
+    return "snes.header-ambiguous";
+  mode = rom[SNES_HIROM_HEADER + 0x15u];
+  if (mode != 0x21u && mode != 0x31u) {
+    if (mode == 0x25u || mode == 0x35u) return "snes.mapping-unsupported";
+    if (snes_header_looks_lorom(rom, byte_count, 0x7FC0u) != 0u || mode == 0x20u || mode == 0x30u)
+      return "snes.mapping-profile-mismatch";
+    return "snes.header-missing";
+  }
+  if (rom[SNES_HIROM_HEADER + 0x16u] != 0u) return "snes.cartridge-unsupported";
+  if (rom[SNES_HIROM_HEADER + 0x18u] != 0u) return "snes.sram-unsupported";
+  region = rom[SNES_HIROM_HEADER + 0x19u];
+  if (region == 0xFFu) return "snes.region-ambiguous";
+  if (region > 1u) return "snes.region-not-ntsc";
+  reset = snes_word_le(rom, SNES_HIROM_HEADER + 0x3Cu);
+  if (reset < 0x8000u) return "snes.reset-vector-invalid";
+  complement = snes_word_le(rom, SNES_HIROM_HEADER + 0x1Cu);
+  checksum = snes_word_le(rom, SNES_HIROM_HEADER + 0x1Eu);
+  if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) return "snes.checksum-invalid";
+  rom_size = rom[SNES_HIROM_HEADER + 0x17u];
+  if (rom_size > 12u) return "snes.declared-size-invalid";
+  declared_bytes = (uint64_t)1u << (rom_size + 10u);
+  if (declared_bytes != (uint64_t)byte_count) return "snes.declared-size-mismatch";
+  return (const char *)0;
+}
+
 const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count) {
   uint32_t size;
   uint32_t mode;
@@ -375,17 +441,39 @@ const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count) {
   return (const char *)0;
 }
 
-const char *xkq_core_snes_power_on(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count) {
+const char *xkq_core_snes_validate_cart(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed) {
   const char *refusal;
+  if (mapping == 0u && sram_allowed == 0u) return xkq_core_snes_validate(rom, byte_count);
+  if (mapping == 0u && sram_allowed == 1u) return "snes.sram-unsupported"; /* the battery profile arrives with a later plan */
+  if (mapping != 1u || sram_allowed > 1u) return "snes.mapping-unsupported";
+  refusal = snes_validate_hirom(rom, byte_count);
+  if (refusal != (const char *)0) return refusal;
+  if (sram_allowed != 0u) return "snes.sram-unsupported"; /* permanent: HiROM gets no cartridge RAM in this phase */
+  return (const char *)0;
+}
+
+const char *xkq_core_snes_power_on_cart(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count,
+                                        uint32_t mapping, uint32_t sram_allowed) {
+  const char *refusal;
+  uint32_t i;
   if (snes == (xkq_core_snes *)0) return "snes.null-envelope";
-  refusal = xkq_core_snes_validate(rom, byte_count);
+  refusal = xkq_core_snes_validate_cart(rom, byte_count, mapping, sram_allowed);
   if (refusal != (const char *)0) return refusal;
   xkq_core_sys_power_on(&snes->state, power_value);
   snes->rom.bytes = rom;
   snes->rom.byte_count = byte_count;
+  for (i = 0u; i < XKQ_SNES_SRAM_MAX_BYTES; i++) snes->cart.sram[i] = 0u; /* cart-sram-zero-fill */
+  snes->cart.mapping = mapping;
+  snes->cart.sram_size = 0u;
+  snes->cart.sram_allowed = sram_allowed;
+  snes->cart.reserved = 0u;
   snes->state.snes_enabled = 1u;
   snes_init_beam(&snes->state);
   return (const char *)0;
+}
+
+const char *xkq_core_snes_power_on(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count) {
+  return xkq_core_snes_power_on_cart(snes, power_value, rom, byte_count, 0u, 0u);
 }
 
 int32_t xkq_core_snes_queue_input(xkq_core_sys *s, uint32_t port, uint32_t state, uint64_t at) {
