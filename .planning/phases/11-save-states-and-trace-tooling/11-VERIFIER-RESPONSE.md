@@ -10,7 +10,7 @@ The plan text limits fixes to wording, claims, docs, checks and tests and says a
 
 ## Disposition table
 
-Classes: fixed (commit), limit (true, declared in a claim or docs with exact wording), accepted (with the reason), confirmed (the verifier and an earlier report agree; no action). Severity B blocker, W warning, I info. Commits: A=2b89695 (W1, W6), B=67effe7 (W2), C=97513df (W3), D=1f8549a (W5), E=67799fa (W7, I2), F=f5d7e57 (W9); the docs, claims and bookkeeping commit follows them (named in the SUMMARY).
+Classes: fixed (commit), limit (true, declared in a claim or docs with exact wording), accepted (with the reason), confirmed (the verifier and an earlier report agree; no action). Severity B blocker, W warning, I info. Commits: A=2b89695 (W1, W6), B=67effe7 (W2), C=97513df (W3), D=1f8549a (W5), E=67799fa (W7, I2), F=f5d7e57 (W9), G=1643801 (docs, claims, closure wording, lane row), H=ca67711 (cost fix of the trace rows after the first lane runs).
 
 | id | sev | disposition | evidence | note |
 |----|-----|-------------|----------|------|
@@ -78,6 +78,14 @@ None. The one consumer change (W1) was authorized by the orchestrator and is com
 
 ## Tree change and lane re-run
 
-The tree changed after the frozen candidate (a consumer source, checks, tests, claims, docs), so the required lane is re-run on the follow-up commit; see the lane record below and in `docs/checks.md` ("Phase 11 verifier response").
+The tree changed after the frozen candidate (a consumer source, checks, tests, claims, docs), so the required lane was re-run (budget row `11-09 150 240`, `scripts/lane-budget.sh --plan 11-09`, clean tree, `build/check` moved aside each time, logs `build/lane-budget/11-09.log` and `build/p11-09/lane*.out`, git-ignored):
+
+| run | candidate | result | real s | load at start | mode |
+|-----|-----------|--------|--------|---------------|------|
+| 1 | 1643801 | PASS 52/52, 52 controls (run 20261203T012825Z-1276), `verdict=ok` | 180.49 | 11.29 | loaded (240 s ceiling); not idle evidence |
+| 2 | 1643801 | PASS 52/52, 52 controls (run 20261203T013222Z-14774), `verdict=over` | 152.55 | 7.91 (rose during the run) | idle ceiling 150 s missed by 2.55 s |
+| 3 | ca67711 | PASS 52/52, 52 controls (run 20261203T013616Z-34757, tree b21470a46fe9b0e5), `BUDGET plan=11-09 real=140.10 load1=6.56 ncpu=18 mode=idle ceiling=150 verdict=ok` | 140.10 | 6.56 | idle |
+
+Miss rule (run 2): no ceiling, timeout or row was edited. The per-row times named the cause (`trace-determinism` 42 s, `trace-diff` 19 s against 11 s and 8 s: the four older plants also ran the two new boundary checks and the 21 tool mutants ran their scenarios serially); the fix (ca67711) keeps every check and declared set. Run 3 is inside the ceiling; wall delta against B0 (102.82 s) is +37.3 s of the +40 s idle budget (2.7 s left; was 7.4 s). Slowest rows of run 3: core-mutants 79, check-rights 31, core-tests 27, trace-determinism 21, poison-differential 16. Details and the final-tree check list: `docs/checks.md`, "Phase 11 local lane windows" and "Phase 11 verifier response". Not run: the scheduled lane, any WASM or WASI window, hosted, throughput, fetch, sibling repository.
 
 Owner item left to the orchestrator: the one WASM window ask. It is printed on demand by `/bin/bash scripts/wasm-window-ask.sh` on the clean final HEAD (the command now carries `--expect-tree`), never written into a tracked file; this plan does not run it.
