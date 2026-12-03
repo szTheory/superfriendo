@@ -23,10 +23,13 @@ Entertainment System / Super Famicom emulator. Name selection does not establish
 trademark clearance. The owner selected **C17 with CMake only** for portability.
 API/ABI and hardware profile remain undecided. Owner decisions of 2026-12-03
 (`docs/decisions/owner-packet-batch-2026-12-03.md`): the license is Apache-2.0, chosen on its
-merits and not inherited from libfuturo (local files only, nothing published, provisional until
-the owner or counsel checks it before any public step); the repository stays private (G7) and
-the name stays internal-only with clearance still open (G11). Do not import libfuturo's or any
-sibling's license by default; no public release is authorised.
+merits and not inherited from libfuturo (provisional until the owner or counsel confirms it).
+Update 2026-12-03 (owner-direct, `docs/decisions/public-state-2026-12-03.md`): the owner made the
+repository public themselves (G7) and chose the public repository name `szTheory/superfriendo`;
+trademark clearance (G11) is still open and the owner's register searches are not done; code
+identifiers stay `xkq` per ADR 0001. The owner authorised this edit to AGENTS.md ("u can update
+the agents it's public now"). Do not import libfuturo's or any sibling's license by default; no
+release, tag or binary distribution is authorised.
 
 ## Project and engineering direction
 
