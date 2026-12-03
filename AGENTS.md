@@ -21,7 +21,12 @@ evidence and working preferences; `$gsd-new-project` owns the formal
 The owner selected **Superfriendo** as the working name for a new Super Nintendo
 Entertainment System / Super Famicom emulator. Name selection does not establish
 trademark clearance. The owner selected **C17 with CMake only** for portability.
-API/ABI, hardware profile, release visibility and license remain undecided.
+API/ABI and hardware profile remain undecided. Owner decisions of 2026-12-03
+(`docs/decisions/owner-packet-batch-2026-12-03.md`): the license is Apache-2.0, chosen on its
+merits and not inherited from libfuturo (local files only, nothing published, provisional until
+the owner or counsel checks it before any public step); the repository stays private (G7) and
+the name stays internal-only with clearance still open (G11). Do not import libfuturo's or any
+sibling's license by default; no public release is authorised.
 
 ## Project and engineering direction
 

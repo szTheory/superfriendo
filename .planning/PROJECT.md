@@ -123,7 +123,7 @@ explicit owner decision.
 - **Verification**: Automated checks as early as they give trustworthy feedback; deterministic runs record input timing and machine profile; semantic guest assertions alongside hashes
 - **CI**: One local command matching the fast required CI path; add a CI job only for a distinct recurring failure class; inspect each run's critical path
 - **Authority**: Reversible implementation choices use autonomous defaults; material product/authority/risk choices and external or physical checks are `blocking-human`; never silently accept a new risk or lift an existing stop
-- **Licensing**: No license is selected; do not import libfuturo's Apache-2.0 or any sibling's license by default
+- **Licensing**: Apache-2.0 (owner decision G10, 2026-12-03; chosen on its merits, not inherited from libfuturo; local files only, nothing published; provisional until the owner or counsel checks it before any public step); do not import libfuturo's or any sibling's license by default
 
 ## Open Decisions
 
@@ -134,8 +134,8 @@ choice GSD may make with a recorded recommendation.
 
 | Decision | Status | Class |
 |----------|--------|-------|
-| License | Not selected | blocking-human |
-| Public vs. private repository / release visibility | Not selected | blocking-human |
+| License | **Decided 2026-12-03 (G10): Apache-2.0**, chosen on its merits, local files only, nothing published; provisional until the owner or counsel checks it before any public step (`docs/decisions/G10-licence.md`) | blocking-human (answered) |
+| Public vs. private repository / release visibility | **Decided 2026-12-03 (G7): stay private**; public only after the packet's named checklist plus a separate owner yes. Name (G11): internal-only, clearance still owner-owned and not done (`docs/decisions/owner-packet-batch-2026-12-03.md`) | blocking-human (answered; no public release authorised) |
 | Fixture and ROM rights (any third-party test ROM or game) | Per-fixture review | blocking-human |
 | Physical-hardware observation, if ever needed | None planned | blocking-human |
 | Initial hardware / region / cartridge-chip / controller profile | G4 confirmed 2026-11-11 for the exact bounded S0 NTSC/LoROM tested software model; hardware revision remains unqualified and no profile-scoped claim is active | blocking-human (answered for this bounded candidate only) |
