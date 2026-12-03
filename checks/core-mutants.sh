@@ -33,18 +33,47 @@ CHECK_OUT=${CHECK_OUT:-build/check/work}
 CONTROL=0
 PREFLIGHT_ONLY=0
 TABLE=checks/mutants.tsv
-case "${1:-}" in
-  "") ;;
-  --control) CONTROL=1 ;;
-  --preflight) PREFLIGHT_ONLY=1 ;;
-  --preflight-table)
-    PREFLIGHT_ONLY=1
-    [ "$#" = 2 ] || { echo "usage: core-mutants.sh [--control|--preflight|--preflight-table PATH]" >&2; exit 2; }
-    TABLE=$2 ;;
-  *) echo "usage: core-mutants.sh [--control|--preflight|--preflight-table PATH]" >&2; exit 2 ;;
-esac
+EXPECT_ARG=""
+ID_ARG=bus-double-charge
+ID_EXPLICIT=0
+EXCLUDE_PREFIXES=""
+PARAM_CONTROL=0
+USAGE="usage: core-mutants.sh [--control|--param-control|--preflight|--preflight-table PATH] [--table PATH] [--expect N] [--id NAME] [--exclude-prefix P1,P2]"
+usage_die() { echo "$USAGE" >&2; exit 2; }
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --control) CONTROL=1; shift ;;
+    --param-control) PARAM_CONTROL=1; shift ;;
+    --preflight) PREFLIGHT_ONLY=1; shift ;;
+    --preflight-table)
+      [ "$#" -ge 2 ] || usage_die
+      PREFLIGHT_ONLY=1; TABLE=$2; shift 2 ;;
+    --table)
+      [ "$#" -ge 2 ] || usage_die
+      TABLE=$2; shift 2 ;;
+    --expect)
+      [ "$#" -ge 2 ] || usage_die
+      case "$2" in ''|*[!0-9]*|0|0[0-9]*) usage_die ;; esac
+      EXPECT_ARG=$2; shift 2 ;;
+    --id)
+      [ "$#" -ge 2 ] || usage_die
+      [ -n "$2" ] || usage_die
+      ID_ARG=$2; ID_EXPLICIT=1; shift 2 ;;
+    --exclude-prefix)
+      [ "$#" -ge 2 ] || usage_die
+      EXCLUDE_PREFIXES=$2; shift 2
+      case "$EXCLUDE_PREFIXES" in ''|,*|*,|*,,*) usage_die ;; esac ;;
+    *) usage_die ;;
+  esac
+done
 command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
 [ -f "$TABLE" ] || { echo "ENV: $TABLE is missing" >&2; exit 2; }
+if [ "$CONTROL" = 1 ] || [ "$ID_EXPLICIT" = 1 ]; then
+  awk -F '\t' -v id="$ID_ARG" '$1 == id { f = 1 } END { exit !f }' "$TABLE" || {
+    echo "FAIL-REASON: mutants.id-unknown $ID_ARG is not a row of $TABLE"
+    exit 2
+  }
+fi
 RD=$(clang -print-resource-dir 2>/dev/null) || { echo "ENV: clang -print-resource-dir failed" >&2; exit 2; }
 
 # count_occurrences FILE OLD: number of occurrences of the exact single-line text OLD in FILE.
@@ -72,6 +101,7 @@ vector_expected() {
 REUSE_TEST_OBJECTS=1
 HAS_VECTOR_MUTANT=0
 EXPECT_MUTANTS=91
+[ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {
   local rows id file old new expect n spec suite value
@@ -84,12 +114,17 @@ preflight_mutants() {
     seen[$1]++ { bad = 1 }
     { rows++; if ($1 == "none") none++; else mutants++ }
     END {
-      if (header != 1 || rows != EXPECT_ROWS || none != 1 || mutants != EXPECT_MUTANTS || bad) exit 1
+      if (header != 1 || bad) exit 1
+      if (none != 1) exit 3
+      if (rows != EXPECT_ROWS || mutants != EXPECT_MUTANTS) exit 4
       print rows
-    }' "$TABLE") || {
-      echo 'FAIL-REASON: mutants.preflight-table malformed, duplicate, or unexpected row count'
-      return 1
-    }
+    }' "$TABLE")
+  case $? in
+    0) ;;
+    3) echo "FAIL-REASON: mutants.control-missing $TABLE needs exactly one none row"; return 1 ;;
+    4) echo "FAIL-REASON: mutants.count $TABLE does not hold exactly $EXPECT_MUTANTS mutants plus the none row"; return 1 ;;
+    *) echo 'FAIL-REASON: mutants.preflight-table malformed, duplicate, or unexpected row count'; return 1 ;;
+  esac
   case_names=$(awk -F '"' '/^[[:space:]]*\{"[^\"]+",[[:space:]]*case_/ { print $2 }' \
     "$ROOT/tests/core/core_tests.c") || return 1
   REUSE_TEST_OBJECTS=1
@@ -134,6 +169,8 @@ preflight_mutants() {
             [ "$seen_sample" = 0 ] || { echo "FAIL-REASON: mutants.preflight-expectation $id duplicate sample set"; return 1; }
             seen_sample=1; has_sample=1
           fi
+          # the survival control runs the none row, which builds the vector runner even for a table with no vector mutant
+          [ "$id" != none ] || [ "$CONTROL" != 1 ] || HAS_VECTOR_MUTANT=1
           if [ "$value" = "-" ]; then continue; fi
           case "$value" in ops:*) ops=${value#ops:} ;; *)
             echo "FAIL-REASON: mutants.preflight-expectation $id invalid $suite set"
@@ -248,12 +285,16 @@ prepare_shared_objects() {
 
 run_preflight_control() {
   local bad_table="$T/mutants-bad.tsv" output rc
-  awk -F '\t' -v OFS='\t' '$1 == "bus-double-charge" { $3 = "__missing_mutant_text__" } { print }' \
+  awk -F '\t' -v OFS='\t' -v id="$ID_ARG" '$1 == id { $3 = "__missing_mutant_text__" } { print }' \
     "$TABLE" > "$bad_table" || return 1
-  output=$(/bin/bash "$ROOT/checks/core-mutants.sh" --preflight-table "$bad_table" 2>&1)
+  if cmp -s "$TABLE" "$bad_table"; then
+    echo "FAIL-REASON: mutants.preflight-control corruption of $ID_ARG changed nothing"
+    return 1
+  fi
+  output=$(/bin/bash "$ROOT/checks/core-mutants.sh" --preflight-table "$bad_table" --expect "$EXPECT_MUTANTS" 2>&1)
   rc=$?
   [ "$rc" = 1 ] && printf '%s\n' "$output" | grep -Fqx \
-    'FAIL-REASON: mutants.not-applied bus-double-charge source match count=0' || {
+    "FAIL-REASON: mutants.not-applied $ID_ARG source match count=0" || {
       echo "FAIL-REASON: mutants.preflight-control rc=$rc"
       printf '%s\n' "$output" | sed 's/^/  | /'
       return 1
