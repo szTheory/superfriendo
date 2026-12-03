@@ -35,7 +35,7 @@ observable.
 - **Verification**: Automated checks as early as they give trustworthy feedback; deterministic runs record input timing and machine profile; semantic guest assertions alongside hashes
 - **CI**: One local command matching the fast required CI path; add a CI job only for a distinct recurring failure class; inspect each run's critical path
 - **Authority**: Reversible implementation choices use autonomous defaults; material product/authority/risk choices and external or physical checks are `blocking-human`; never silently accept a new risk or lift an existing stop
-- **Licensing**: No license is selected; do not import libfuturo's Apache-2.0 or any sibling's license by default
+- **Licensing**: Apache-2.0 (owner decision G10, 2026-12-03; chosen on its merits, not inherited from libfuturo; local files only, nothing published; provisional until the owner or counsel checks it before any public step); do not import libfuturo's or any sibling's license by default
 
 <!-- GSD:project-end -->
 
