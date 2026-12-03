@@ -1894,7 +1894,7 @@ Total 48 + N + 4 bytes: 2100 for N = 2048 and 32820 for N = 32768. CRC-32C is re
 
 Import gate (`xkq_core_snes_sram_gate`): 0 ready, 1 unsupported (machine disabled, not the battery profile, or RAM size 0), 2 not at power-on (the clock is not 0, so any advance closes it). The facade maps L0 and state 1 to UNSUPPORTED with
 `sram.unsupported`, before load and state 2 to BAD_STATE (the refusal id is left untouched); the core answers `sram.unsupported` for both unusable states. Refusal order after the gate: `sram.length` (size below 52, or not 48 + N + 4, or a
-NULL buffer), `sram.crc` (trailer), `sram.magic`, `sram.version`, `sram.header` (header length not 48), `sram.profile` (the 24 bytes differ from the profile id padded with NUL, so a non-zero byte after the first NUL is included),
+NULL buffer at the core; the facade answers a NULL buffer with INVALID_ARGUMENT before the core is asked, verifier F-A8), `sram.crc` (trailer), `sram.magic`, `sram.version`, `sram.header` (header length not 48), `sram.profile` (the 24 bytes differ from the profile id padded with NUL, so a non-zero byte after the first NUL is included),
 `sram.size` (the header size differs from the cartridge-derived size), `sram.content` (the content CRC differs from the loaded cartridge's), `sram.reserved` (bytes 5 to 7 or the reserved word not zero). Every field is validated against
 the buffer without assigning; only then is the payload copied by loop, so a refusal leaves the whole machine envelope unchanged (`sram.import-refusals` compares the envelope with a twin copy, with the trailer recomputed by the independent helper
 for every field case). Export is available at any boundary after load, is idempotent, and is UNSUPPORTED when the cartridge has no RAM.
@@ -1951,7 +1951,7 @@ query and full buffer, buffer untouched) and `xkq_restore` of a 528476-byte snap
 
 The existing `refusal-sram` and `refusal-unsupported-chip` cases (`dd`-built images under `s0-ntsc-lorom`) pass unchanged.
 
-Limits (`not_tested`): SRAM bytes are outside `write_state`, so the state digests, the trace/diff tool and the replay digests cannot see cartridge RAM; only the exported file and the guest report show it. The window
+Limits (`not_tested`): SRAM bytes are outside `write_state`, so the state digests, the replay digests and snapshots do not carry the cartridge RAM array; the trace shows the value of each RAM cell the guest reads or writes (verifier F-A3) but not the cells it never touches; the exported file and the guest report show the whole array. The window
 placement, the mirrors, blank-is-zero and the absence of write protection are model conventions (rows 14 to 17 of `docs/cart-map-sources.md`: weakly sourced, community-sourced, not tested against hardware); the guest
 shows that the model is self-consistent with that convention and that a program can save and find its data through the exported file, not that any real cartridge or save file behaves this way. Reset, power-loss timing
 and RAM power-up content are not modelled. No runner flag `--sram-in` or `--sram-out` exists and `s0-ntsc-lorom-sram` stays a core and facade profile (not G4-confirmed, no profile record).
