@@ -25,6 +25,10 @@ compatible with all cartridges
 compatible with every cartridge
 compatible with most cartridges
 reaches 100% on the suite
+the state matches real console save states
+the restore is faithful to the console
+it restores any game
+it restores every cartridge
 # --- statement-only banned ---
 statement=the harness reports that the core works
 statement=the harness reports that the core work
