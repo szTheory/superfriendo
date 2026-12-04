@@ -70,6 +70,7 @@ runner-output	4	gen-l0-repro,build-relocate,s0-source,s0-replay	current_row_pass
 audio-observer	4	build-relocate	current_row_pass build-relocate, consumer-build and prefix-moved (checks/audio-observer.sh:111-116); builds xkq-audio-observer INSIDE consumer-build in the normal path (:126) and re-runs gen-l0-repro and build-relocate in the fallback (:122-123), so weight 4 (exclusive) against every consumer-build reader and against consumer-ctest (checks/consumer-ctest.sh:155-161 only builds when not reusing); hard-sets level 4 (:95-96)
 throughput-math-selftest	1	-	arithmetic selftest, no shared writes
 claims-report	1	-	read-only: reads claims, owner-local claims and checks/inventory.tsv, writes nothing (checks/claims-report.sh); no edge on claim-check, a wildcard row, which would be E_CYCLE
+stream-export	1	build-relocate	reads the same-run build-tree consumer executable; check and control write only under their own TMPDIR fixture directory
 identity-validate	1	*	reads CHECK_OUT/s0-run-evidence.tsv written by s0-replay (checks/identity-validate.sh:181,237; checks/s0-replay.sh:729-730) and the run results (:111); depends on every other row; its private foreign consumer build (:272-274) runs last and alone, so weight 1 with the exported level 1 is correct (its logged 1s duration is the only affected figure)
 perf-throughput	4	-	lane not audited for parallel use; exclusive
 measure-tracer	4	-	lane not audited for parallel use; exclusive
@@ -96,4 +97,3 @@ prism-build	4	-	lane not audited for parallel use; exclusive; writes build/check
 prism-replay	4	scenario-replay	lane not audited for parallel use; exclusive; writes build/check/work/prism-replay and shares the consumer-build tree with scenario-replay through consumer_ensure (rebuild is build-relocate rm -rf of consumer-build), so the two rows must never overlap under --workers N above 1
 core-mutants-hirom	4	-	lane not audited for parallel use; scheduled; builds and runs only disposable temp copies; ensure_s0_fixtures and ensure_cart_fixtures write under CHECK_OUT
 core-mutants-sram	4	-	lane not audited for parallel use; scheduled; builds and runs only disposable temp copies; ensure_s0_fixtures and ensure_cart_fixtures write under CHECK_OUT
-stream-export	1	build-relocate	reads the same-run build-tree consumer executable; check and control write only under their own TMPDIR fixture directory

@@ -1,5 +1,5 @@
 #!/bin/bash
-# checks/inventory-lint.sh - schema and tombstone lint for checks/inventory.tsv (D-10, D-11).
+# checks/inventory-lint.sh - schema, tombstone and final identity-row lint for checks/inventory.tsv (D-10, D-11).
 # A removed id must stay in the file as a `retired` row (a tombstone); tombstones stay too.
 # The baseline that proves a removal does not move with the commit under test (WR-03). It is the
 # union of: the checked-in append-only id list checks/inventory.ids (every id the inventory has ever
@@ -12,7 +12,10 @@
 # --control. A baseline source that was asked for and cannot be read (--baseline, --base-ref, the id
 # list) is exit 2, never an empty baseline.
 # Every violation prints `FAIL-REASON: inventory.TOKEN DETAIL`; any violation exits 1.
-# Tokens: columns id duplicate lane rung timeout cmd control why removed-without-tombstone ids-unlisted
+# The default inventory, and any inventory containing a required identity-validate row, must end
+# with identity-validate. A later row (or no required rows) reports the stable reason
+# `inventory.identity-not-last FINAL_ID` (`missing` when no required row exists).
+# Tokens: columns id duplicate lane rung timeout cmd control why removed-without-tombstone ids-unlisted identity-not-last
 # and, from the dag table (scripts/lib/dag.awk): dag-columns dag-duplicate dag-unlisted dag-missing dag-weight
 # dag-edge dag-cycle (every runnable lane needs a weight 1..4 and a valid acyclic edge set in checks/dag.tsv).
 # `no-control: REASON` is accepted only in lanes scheduled, measured, owner-local, planned and retired (WR-04);
@@ -46,7 +49,8 @@ ids_of() {  # FILE : the ids in an inventory (first column) or an id list (one p
 }
 
 lint() {  # INVENTORY BASELINE_IDS LISTED_IDS(or empty = do not require) -> violations on stdout, exit 1 if any
-  awk -F'\t' -v base="$2" -v listed="$3" '
+  awk -F'\t' -v base="$2" -v listed="$3" \
+      -v default_inventory="$( [ "$1" = checks/inventory.tsv ] && echo 1 || echo 0 )" '
     function bad(tok, detail) { print "FAIL-REASON: inventory." tok " " detail; nbad++ }
     function blank(s) { return s ~ /^[ \t]*$/ }
     BEGIN {
@@ -70,6 +74,10 @@ lint() {  # INVENTORY BASELINE_IDS LISTED_IDS(or empty = do not require) -> viol
       if (id !~ /^[a-z0-9][a-z0-9-]*$/) bad("id", "line " FNR)
       if (id in seen) bad("duplicate", id)
       seen[id] = 1
+      if (id ~ /^[a-z0-9][a-z0-9-]*$/ && lane == "required") {
+        last_required_id = id
+        if (id == "identity-validate") identity_required = 1
+      }
       if (haveids && !(id in listedid)) bad("ids-unlisted", id " is not in checks/inventory.ids (append it)")
       if (index(lanes, " " lane " ") == 0 || lane == "") bad("lane", id)
       if ($3 !~ /^L[0-6]$/) bad("rung", id)
@@ -87,6 +95,10 @@ lint() {  # INVENTORY BASELINE_IDS LISTED_IDS(or empty = do not require) -> viol
     END {
       if (!hdr) bad("columns", "no header row")
       for (id in baseid) if (!(id in seen)) bad("removed-without-tombstone", id)
+      if ((default_inventory || identity_required) && last_required_id != "identity-validate") {
+        final_id = (last_required_id == "") ? "missing" : last_required_id
+        bad("identity-not-last", final_id)
+      }
       exit (nbad > 0)
     }' "$1"
 }
@@ -136,6 +148,51 @@ if [ "$CONTROL" = 1 ]; then
     awk -F'\t' -v OFS='\t' '$1 == "gen-l0-repro" { $3 = "no-such-row" } { print }' "$DAG" > "$T/dag-edge.tsv"
     if dag_lint "$INV" "$T/dag-edge.tsv" > "$T/dag-edge.out"; then echo "control: an unknown dag edge was not detected"; exit 0; fi
     grep -q 'inventory.dag-edge gen-l0-repro' "$T/dag-edge.out" || { echo "control: wrong report for an unknown dag edge"; exit 0; }
+  fi
+  # Move the intact stream-export required row after identity-validate. Focused inventory
+  # overrides keep the existing controls because they may intentionally omit the final row.
+  if [ "$INV" = checks/inventory.tsv ]; then
+    if ! awk -F'\t' -v row="$T/stream-export.row" '
+      /^#/ || /^[ \t]*$/ || ($1 == "id" && $2 == "lane") { print; next }
+      {
+        if ($1 == "stream-export" && $2 == "required") {
+          stream_count++
+          print $0 > row
+          next
+        }
+        if ($2 == "required" && $1 ~ /^[a-z0-9][a-z0-9-]*$/) last_required = $1
+        print
+      }
+      END { if (stream_count != 1 || last_required != "identity-validate") exit 1 }
+    ' "$INV" > "$T/identity-last.tsv"; then
+      echo "control: could not plant the identity-last ordering violation"
+      exit 0
+    fi
+    if ! cat "$T/stream-export.row" >> "$T/identity-last.tsv"; then
+      echo "control: could not finish the identity-last ordering plant"
+      exit 0
+    fi
+    ids_of "$INV" | sort > "$T/identity-last.original.ids"
+    ids_of "$T/identity-last.tsv" | sort > "$T/identity-last.planted.ids"
+    if ! cmp -s "$T/identity-last.original.ids" "$T/identity-last.planted.ids" \
+       || ! awk -F'\t' '$2 == "required" { last = $1 } END { exit !(last == "stream-export") }' "$T/identity-last.tsv"; then
+      echo "control: identity-last plant changed inventory membership or did not reorder the row"
+      exit 0
+    fi
+    if ! cp "$REALIDS" "$T/identity-last.baseline.ids"; then
+      echo "control: could not prepare the identity-last baseline"
+      exit 0
+    fi
+    if lint "$T/identity-last.tsv" "$T/identity-last.baseline.ids" "$REALIDS" > "$T/identity-last.out"; then
+      echo "control: stream-export after identity-validate was not detected"
+      exit 0
+    fi
+    if [ "$(wc -l < "$T/identity-last.out")" -ne 1 ] \
+       || ! grep -Fx 'FAIL-REASON: inventory.identity-not-last stream-export' "$T/identity-last.out" >/dev/null; then
+      echo "control: wrong report for a misplaced stream-export row"
+      exit 0
+    fi
+    echo "control identity-last: caught (inventory.identity-not-last)"
   fi
   # (b) delete the first non-selftest id from a copy of the real inventory. The ONLY baseline is the
   # checked-in id list (git is not consulted), as in a clean CI checkout where HEAD equals the tree.
