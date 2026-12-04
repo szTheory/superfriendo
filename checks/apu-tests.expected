@@ -9,6 +9,7 @@ timers
 timer-enable-edge
 rom-overlay
 dsp-register-passthrough
+dsp-source-register-access
 aram-map
 div-ya-x
 daa-das
