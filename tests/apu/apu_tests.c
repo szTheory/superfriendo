@@ -3,8 +3,9 @@
  * `CASE name` when all of its assertions hold and `FAIL name: detail` otherwise; checks/apu-tests.sh compares the
  * list of CASE lines with checks/apu-tests.expected (a missing, extra or renamed case fails the row).
  * Oracles are hand-derived from the documented behaviour (cycle counts of NOP, timer periods and targets, the
- * documented upload protocol); no output of another emulator is used. -DXKQ_APU_PLANT_FAILURE flips one oracle
- * (the negative control of checks/apu-tests.sh --control).
+ * documented upload protocol); no output of another emulator is used. `dsp-source-register-access` follows M-DSP-1
+ * in docs/apu/source-map.md; writable-byte readback is standalone model behavior. -DXKQ_APU_PLANT_FAILURE and
+ * -DXKQ_APU_PLANT_DSP_REGISTER_FAILURE flip isolated oracles for checks/apu-tests.sh --control.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -16,16 +17,29 @@
 static xkq_core_spc700 core;
 static int failed;
 static int case_failed;
+#ifdef XKQ_APU_TAP
+static unsigned tap_case;
+#endif
 
 static void check(const char *name, int cond, const char *what, long a, long b) {
   if (!cond) {
+#ifdef XKQ_APU_TAP
+    printf("# FAIL %s: %s (%ld vs %ld)\n", name, what, a, b);
+#else
     printf("FAIL %s: %s (%ld vs %ld)\n", name, what, a, b);
+#endif
     case_failed = 1;
   }
 }
 static void begin(void) { case_failed = 0; }
 static void end(const char *name) {
+#ifdef XKQ_APU_TAP
+  tap_case++;
+  if (case_failed) { failed = 1; printf("not ok %u - %s\n", tap_case, name); }
+  else printf("ok %u - %s\n", tap_case, name);
+#else
   if (case_failed) failed = 1; else printf("CASE %s\n", name);
+#endif
 }
 
 static void put(uint16_t addr, const uint8_t *code, uint32_t n) {
@@ -298,6 +312,67 @@ static void t_dsp_register_passthrough(void) {
   end("dsp-register-passthrough");
 }
 
+static void t_dsp_source_register_access(void) {
+  /* Each MOV to $F3 is preceded by a fresh MOV to $F2. $00 is voice 0 VOLL; $01 is a distinct writable model byte. */
+  static const uint8_t code[] = {
+    0xE8, 0x00, 0xC4, 0xF2, /* select $00 */
+    0xE8, 0x20, 0xC4, 0xF3, /* write $20 */
+    0xE8, 0x01, 0xC4, 0xF2, /* select $01 */
+    0xE8, 0xA5, 0xC4, 0xF3, /* write $A5 */
+    0xE8, 0x00, 0xC4, 0xF2, /* reselect $00 before read */
+    0xE4, 0xF3,             /* read $00 */
+    0xE8, 0x01, 0xC4, 0xF2, /* reselect $01 before read */
+    0xE4, 0xF3,             /* read $01 */
+    0xE8, 0x80, 0xC4, 0xF2, /* high-bit address */
+    0xE8, 0x99, 0xC4, 0xF3  /* ignored model write */
+  };
+  uint32_t i;
+  long expected_voll = 0x20;
+#ifdef XKQ_APU_PLANT_DSP_REGISTER_FAILURE
+  expected_voll = 0x21;
+#endif
+  begin();
+  xkq_core_spc700_init(&core);
+  put(0x0200, code, sizeof code);
+  core.pc = 0x0200;
+
+  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  check("dsp-source-register-access", core.dsp_addr == 0x00 && core.dsp_reg[0] == 0 && core.dsp_reg[1] == 0,
+        "selecting $00 changes no register byte", core.dsp_addr, 0x00);
+  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  check("dsp-source-register-access", core.dsp_reg[0] == 0x20 && core.dsp_reg[1] == 0,
+        "write $20 targets $00 and preserves $01", core.dsp_reg[0], 0x20);
+
+  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  check("dsp-source-register-access", core.dsp_addr == 0x01 && core.dsp_reg[0] == 0x20 && core.dsp_reg[1] == 0,
+        "selecting $01 preserves both register bytes", core.dsp_addr, 0x01);
+  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  check("dsp-source-register-access", core.dsp_reg[0] == 0x20 && core.dsp_reg[1] == 0xA5,
+        "write $A5 targets $01 and preserves $00", core.dsp_reg[1], 0xA5);
+
+  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  check("dsp-source-register-access", core.dsp_addr == 0x00 && core.dsp_reg[0] == 0x20 && core.dsp_reg[1] == 0xA5,
+        "reselecting $00 preserves both register bytes", core.dsp_addr, 0x00);
+  xkq_core_spc700_step(&core);
+  check("dsp-source-register-access", core.a == expected_voll,
+        "reselected $00 reads $20", core.a, expected_voll);
+
+  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  check("dsp-source-register-access", core.dsp_addr == 0x01 && core.dsp_reg[0] == 0x20 && core.dsp_reg[1] == 0xA5,
+        "reselecting $01 preserves both register bytes", core.dsp_addr, 0x01);
+  xkq_core_spc700_step(&core);
+  check("dsp-source-register-access", core.a == 0xA5, "reselected $01 reads $A5", core.a, 0xA5);
+
+  for (i = 0; i < 4u; i++) xkq_core_spc700_step(&core);
+  check("dsp-source-register-access", core.dsp_addr == 0x80, "high-bit $F2 selection is retained", core.dsp_addr, 0x80);
+  for (i = 0; i < 128u; i++) {
+    long expected = i == 0 ? 0x20 : (i == 1 ? 0xA5 : 0);
+    check("dsp-source-register-access", core.dsp_reg[i] == (uint8_t)expected,
+          "high-bit $F3 write changes no register", core.dsp_reg[i], expected);
+  }
+  end("dsp-source-register-access");
+}
+
 static void t_aram_map(void) {
   /* MOV A,#$77; MOV $F8,A; MOV $F9,A; MOV !$0100,A; MOV $F4,A */
   static const uint8_t code[] = { 0xE8, 0x77, 0xC4, 0xF8, 0xC4, 0xF9, 0xC5, 0x00, 0x01, 0xC4, 0xF4 };
@@ -384,6 +459,9 @@ static void t_daa_das(void) {
 }
 
 int main(void) {
+#ifdef XKQ_APU_TAP
+  puts("TAP version 13");
+#endif
   t_boot_signature();
   t_upload_and_execute();
   t_upload_two_blocks();
@@ -394,9 +472,15 @@ int main(void) {
   t_timer_enable_edge();
   t_rom_overlay();
   t_dsp_register_passthrough();
+  t_dsp_source_register_access();
   t_aram_map();
   t_div_ya_x();
   t_daa_das();
+#ifdef XKQ_APU_TAP
+  printf("1..%u\n", tap_case);
+  return failed ? 1 : 0;
+#else
   if (failed) { printf("FAIL-REASON: apu.test-failed\n"); return 1; }
+#endif
   return 0;
 }
