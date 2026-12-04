@@ -151,18 +151,20 @@
 #   dsp-attack-end-threshold (`>= 0x7E0` -> `>= 0x7E1`): only `adsr` runs attack and lands exactly on 0x7E0 (new check, 0x7C0 + 32).
 #   dsp-pmon-cap-value (`pitch = 0x3FFF` -> `0x3FFE` in the cap): the cap is reachable only through PMON; only `pitch-modulation`
 #     (new capped case: counters 16128, 32511, 65277) drives a modulated pitch over $3FFF.
-#   dsp-pmon-shift (`>> 10` -> `>> 9`): `pitch-modulation` only (the other cases set no PMON bit; `determinism` compares two runs of the same code).
+#   dsp-pmon-shift (PMON's second floor divisor 1024 -> 512): `pitch-modulation` and `signed-pitch-noise`; the latter observes
+#     both negative PMON stages (-1016 then -4065), while other cases set no PMON bit and `determinism` compares the same code.
 #   dsp-env-clamp (`0x7FF` -> `0x7FE`): only `adsr` reaches the 2048 -> 2047 clamp (attack at rate 31 from 1024).
 #   dsp-noise-tap (`<< 13` -> `<< 12`): only `noise` asserts LFSR states; every other case runs with FLG noise rate 0 (never fires).
-#   dsp-brr-filter3 (`brr_floor_div(-(p1 * 13), 64)` -> divisor `32`, the `>> 6` -> `>> 5` equivalents): only
+#   dsp-brr-filter3 (`dsp_floor_div(-(p1 * 13), 64)` -> divisor `32`): only
 #     `brr-filters` and `brr-source-filter-history` decode filter 3. With previous sample 8192, the term
 #     `-106496 / 64 = -1664` becomes `-106496 / 32 = -3328`, changing sample 1 from 14720 to 13056. With
 #     previous sample 4096, `-53248 / 64 = -832` becomes `-53248 / 32 = -1664`, changing sample 1 from 7360 to 6528.
-#   dsp-coef7-left-shift, dsp-evol-left-shift: the left echo path is asserted by `echo-fir` (unity tap) and `echo-feedback` (EVOL 64 gives out_l 64 and the
-#     fed-back word); no other case sets COEF7 or EVOL with echo data.
-#   dsp-echo-lowbit-clear (`& ~1` -> `& ~0`): only `echo-write` has an odd echo sum (1357 -> 1356).
-#   dsp-efb-right-shift, dsp-evol-right-shift: the right echo path is asserted only by the new right-channel checks of `echo-feedback` and `echo-fir`.
-#   dsp-mvol-right-shift (`sum_r * MVOL_R >> 7` -> `>> 6`): the three cases with a non-zero right output: `voice-output`, `master-flg` (clamps to 32767 not
+#   dsp-coef7-left-shift, dsp-evol-left-shift: the left echo path is asserted by `echo-fir` (unity tap), `echo-feedback` (EVOL 64 gives out_l 64 and the
+#     fed-back word), and `signed-echo` (negative history, coefficient and EVOL floors).
+#   dsp-echo-lowbit-clear (unsigned `& 0xFFFE` -> `& 0xFFFF`): `echo-write` has a positive odd echo sum; `signed-echo` has negative odd EFB output.
+#   dsp-efb-right-shift, dsp-evol-right-shift: the right echo path is asserted by the right-channel checks of `echo-feedback` and `echo-fir`,
+#     plus both negative right-channel FIR/feedback values in `signed-echo`.
+#   dsp-mvol-right-shift (right master-volume divisor 128 -> 64): the three cases with a non-zero right output: `voice-output`, `master-flg` (clamps to 32767 not
 #     32511) and the new right-alone check of `echo-fir` (4064).
 #   spc-div-v-compare (`y >= x` -> `y > x`): `div-ya-x` Y == X (V set). spc-div-overflow-branch (`y < 2x` -> `y <= 2x`): `div-ya-x` Y == 2X.
 #   spc-daa-high-limit, spc-daa-low-limit, spc-das-high-limit, spc-das-low-limit (`0x99` -> `0x9A`, `> 9` -> `> 10`): `daa-das` ($9A and $0A inputs).
@@ -228,16 +230,16 @@ sys-div-remainder	c/core/sys.c	        s->snes_rdmpy = s->snes_wrdiv % divisor;	
 sys-obj-vflip-bit	c/core/sys.c	    row_in = (attr & 0x80u) != 0u ? h - 1u - dy : dy;	    row_in = (attr & 0x40u) != 0u ? h - 1u - dy : dy;	core=ppu.obj
 dsp-attack-end-threshold	c/apu/dsp.c	env >= 0x7E0	env >= 0x7E1	dsp=adsr
 dsp-pmon-cap-value	c/apu/dsp.c	pitch = 0x3FFF;	pitch = 0x3FFE;	dsp=pitch-modulation
-dsp-pmon-shift	c/apu/dsp.c	((d->v_prev_out[v - 1u] >> 5) * pitch) >> 10	((d->v_prev_out[v - 1u] >> 5) * pitch) >> 9	dsp=pitch-modulation
+dsp-pmon-shift	c/apu/dsp.c	dsp_floor_div(dsp_floor_div(d->v_prev_out[v - 1u], 32) * pitch, 1024)	dsp_floor_div(dsp_floor_div(d->v_prev_out[v - 1u], 32) * pitch, 512)	dsp=pitch-modulation,signed-pitch-noise
 dsp-env-clamp	c/apu/dsp.c	if (env > 0x7FF) env = 0x7FF;	if (env > 0x7FE) env = 0x7FE;	dsp=adsr
 dsp-noise-tap	c/apu/dsp.c	((d->noise << 14) ^ (d->noise << 13))	((d->noise << 14) ^ (d->noise << 12))	dsp=noise
-dsp-brr-filter3	c/apu/dsp.c	brr_floor_div(-(p1 * 13), 64)	brr_floor_div(-(p1 * 13), 32)	dsp=brr-filters,brr-source-filter-history
-dsp-coef7-left-shift	c/apu/dsp.c	((d->fir_l[7] * s8(d->reg[0x7F])) >> 6)	((d->fir_l[7] * s8(d->reg[0x7F])) >> 5)	dsp=echo-fir,echo-feedback
-dsp-echo-lowbit-clear	c/apu/dsp.c	inl = clamp16(echo_l + ((firl * s8(d->reg[0x0D])) >> 7)) & ~1;	inl = clamp16(echo_l + ((firl * s8(d->reg[0x0D])) >> 7)) & ~0;	dsp=echo-write
-dsp-efb-right-shift	c/apu/dsp.c	echo_r + ((firr * s8(d->reg[0x0D])) >> 7)	echo_r + ((firr * s8(d->reg[0x0D])) >> 6)	dsp=echo-feedback
-dsp-evol-left-shift	c/apu/dsp.c	((firl * s8(d->reg[0x2C])) >> 7)	((firl * s8(d->reg[0x2C])) >> 6)	dsp=echo-fir,echo-feedback
-dsp-evol-right-shift	c/apu/dsp.c	((firr * s8(d->reg[0x3C])) >> 7)	((firr * s8(d->reg[0x3C])) >> 6)	dsp=echo-fir
-dsp-mvol-right-shift	c/apu/dsp.c	((sum_r * s8(d->reg[0x1C])) >> 7)	((sum_r * s8(d->reg[0x1C])) >> 6)	dsp=voice-output,echo-fir,master-flg
+dsp-brr-filter3	c/apu/dsp.c	dsp_floor_div(-(p1 * 13), 64)	dsp_floor_div(-(p1 * 13), 32)	dsp=brr-filters,brr-source-filter-history
+dsp-coef7-left-shift	c/apu/dsp.c	dsp_floor_div(d->fir_l[7] * s8(d->reg[0x7F]), 64)	dsp_floor_div(d->fir_l[7] * s8(d->reg[0x7F]), 32)	dsp=echo-fir,echo-feedback,signed-echo
+dsp-echo-lowbit-clear	c/apu/dsp.c	inl_word = (uint16_t)(inl_word & 0xFFFEu);	inl_word = (uint16_t)(inl_word & 0xFFFFu);	dsp=echo-write,signed-echo
+dsp-efb-right-shift	c/apu/dsp.c	inr_word = (uint16_t)clamp16(echo_r + dsp_floor_div(firr * s8(d->reg[0x0D]), 128));	inr_word = (uint16_t)clamp16(echo_r + dsp_floor_div(firr * s8(d->reg[0x0D]), 64));	dsp=echo-feedback,signed-echo
+dsp-evol-left-shift	c/apu/dsp.c	dsp_floor_div(firl * s8(d->reg[0x2C]), 128)	dsp_floor_div(firl * s8(d->reg[0x2C]), 64)	dsp=echo-fir,echo-feedback,signed-echo
+dsp-evol-right-shift	c/apu/dsp.c	dsp_floor_div(firr * s8(d->reg[0x3C]), 128)	dsp_floor_div(firr * s8(d->reg[0x3C]), 64)	dsp=echo-fir,signed-echo
+dsp-mvol-right-shift	c/apu/dsp.c	dsp_floor_div(sum_r * s8(d->reg[0x1C]), 128)	dsp_floor_div(sum_r * s8(d->reg[0x1C]), 64)	dsp=voice-output,echo-fir,master-flg
 spc-div-v-compare	c/apu/spc700.c	set_flag(s, F_V, s->y >= s->x);	set_flag(s, F_V, s->y > s->x);	apu=div-ya-x
 spc-div-overflow-branch	c/apu/spc700.c	if ((uint32_t)s->y < (w << 1)) {	if ((uint32_t)s->y <= (w << 1)) {	apu=div-ya-x
 spc-daa-high-limit	c/apu/spc700.c	s->a > 0x99u) { s->a = (uint8_t)(s->a + 0x60u)	s->a > 0x9Au) { s->a = (uint8_t)(s->a + 0x60u)	apu=daa-das

@@ -21,15 +21,21 @@ static int32_t clamp16(int32_t v) {
   return v;
 }
 
-/* Finite model arithmetic: denominator is positive and operands are bounded by decoded sample/history limits. */
-static int32_t brr_floor_div(int32_t numerator, int32_t denominator) {
+/* Fixed-point floor division uses positive power-of-two divisors from 2 through 2048.
+ * The reachable numerators stay in int32_t: decoded/history samples are 16-bit,
+ * envelope products combine those with an 11-bit value, PMON combines a 14-bit
+ * pitch with a sample divided by 32, and the eight bounded 16-bit FIR terms use
+ * signed 8-bit coefficients. */
+static int32_t dsp_floor_div(int32_t numerator, int32_t denominator) {
   int32_t quotient = numerator / denominator;
   int32_t remainder = numerator % denominator;
   if (remainder < 0) quotient -= 1;
   return quotient;
 }
 
-static int32_t s8(uint8_t v) { return (int32_t)(int8_t)v; }
+/* Decode two's-complement bit patterns by unsigned magnitude, not out-of-range signed casts. */
+static int32_t s8(uint8_t v) { return (v < 0x80u) ? (int32_t)v : (int32_t)v - 256; }
+static int32_t s16(uint16_t v) { return (v < 0x8000u) ? (int32_t)v : (int32_t)v - 65536; }
 
 static uint32_t rate_event(const xkq_core_dsp *d, uint32_t rate) {
   if (rate == 0) return 0;
@@ -99,14 +105,14 @@ static void decode_block(xkq_core_dsp *d, uint32_t v, const uint8_t *ram) {
     if (n >= 8) n -= 16;
     if (range <= 12u) {
       scale = (int32_t)(1u << range); /* range <= 12, so this unsigned factor fits int32_t */
-      s = brr_floor_div(n * scale, 2);
+      s = dsp_floor_div(n * scale, 2);
     }
     else s = (n < 0) ? -2048 : 0;
     p1 = (i >= 1u) ? d->v_buf[v][i - 1u] : d->v_hist[v][2];
     p2 = (i >= 2u) ? d->v_buf[v][i - 2u] : ((i == 1u) ? d->v_hist[v][2] : d->v_hist[v][1]);
-    if (filter == 1u) s += p1 + brr_floor_div(-p1, 16);
-    else if (filter == 2u) s += (p1 * 2) + brr_floor_div(-(p1 * 3), 32) - p2 + brr_floor_div(p2, 16);
-    else if (filter == 3u) s += (p1 * 2) + brr_floor_div(-(p1 * 13), 64) - p2 + brr_floor_div(p2 * 3, 16);
+    if (filter == 1u) s += p1 + dsp_floor_div(-p1, 16);
+    else if (filter == 2u) s += (p1 * 2) + dsp_floor_div(-(p1 * 3), 32) - p2 + dsp_floor_div(p2, 16);
+    else if (filter == 3u) s += (p1 * 2) + dsp_floor_div(-(p1 * 13), 64) - p2 + dsp_floor_div(p2 * 3, 16);
     s = clamp16(s);
     /* Explicit signed 15-bit wrap after int16 clamp; this adjustment remains representable in int32_t. */
     if (s > 16383) s -= 32768;
@@ -149,18 +155,18 @@ static void update_env(xkq_core_dsp *d, uint32_t v) {
       if (env >= 0x7E0) d->v_mode[v] = XKQ_DSP_MODE_DECAY;
     } else if (d->v_mode[v] == XKQ_DSP_MODE_DECAY) {
       rate = ((a1 >> 4) & 7u) * 2u + 16u;
-      if (rate_event(d, rate)) env -= ((env - 1) >> 8) + 1;
-      if ((env >> 8) <= (int32_t)(a2 >> 5)) d->v_mode[v] = XKQ_DSP_MODE_SUSTAIN;
+      if (rate_event(d, rate)) env -= dsp_floor_div(env - 1, 256) + 1;
+      if (dsp_floor_div(env, 256) <= (int32_t)(a2 >> 5)) d->v_mode[v] = XKQ_DSP_MODE_SUSTAIN;
     } else {
       rate = a2 & 0x1Fu;
-      if (rate_event(d, rate)) env -= ((env - 1) >> 8) + 1;
+      if (rate_event(d, rate)) env -= dsp_floor_div(env - 1, 256) + 1;
     }
   } else if (!(g & 0x80u)) {
     env = (int32_t)(g & 0x7Fu) << 4;
   } else if (rate_event(d, g & 0x1Fu)) {
     switch ((g >> 5) & 3u) {
       case 0: env -= 32; break;
-      case 1: env -= ((env - 1) >> 8) + 1; break;
+      case 1: env -= dsp_floor_div(env - 1, 256) + 1; break;
       case 2: env += 32; break;
       default: env += (env < 0x600) ? 32 : 8; break;
     }
@@ -207,12 +213,14 @@ void xkq_core_dsp_sample(xkq_core_dsp *d, uint8_t *ram) {
     }
 
     pitch = (int32_t)((((uint32_t)d->reg[vb + 3u] & 0x3Fu) << 8) | d->reg[vb + 2u]);
-    if ((d->reg[0x2D] & (1u << v)) && v > 0u) pitch += ((d->v_prev_out[v - 1u] >> 5) * pitch) >> 10;
+    if ((d->reg[0x2D] & (1u << v)) && v > 0u) {
+      pitch += dsp_floor_div(dsp_floor_div(d->v_prev_out[v - 1u], 32) * pitch, 1024);
+    }
     if (pitch > 0x3FFF) pitch = 0x3FFF;
     if (pitch < 0) pitch = 0;
 
     if (d->reg[0x3D] & (1u << v)) {
-      smp = (int32_t)((uint32_t)(d->noise << 1) << 16) >> 16;
+      smp = s16((uint16_t)(d->noise << 1));
     } else {
       pos = (int32_t)(d->v_counter[v] >> 12);
       f = (d->v_counter[v] >> 4) & 0xFFu;
@@ -224,20 +232,20 @@ void xkq_core_dsp_sample(xkq_core_dsp *d, uint8_t *ram) {
       w1 = xkq_core_dsp_kernel(f, 1);
       w2 = xkq_core_dsp_kernel(f, 2);
       w3 = xkq_core_dsp_kernel(f, 3);
-      smp = clamp16(((x0 * w0 + x1 * w1 + x2 * w2 + x3 * w3) >> 11) * 2);
+      smp = clamp16(dsp_floor_div(x0 * w0 + x1 * w1 + x2 * w2 + x3 * w3, 2048) * 2);
     }
 
     update_env(d, v);
-    out = (smp * d->v_env[v]) >> 11;
+    out = dsp_floor_div(smp * d->v_env[v], 2048);
     d->v_prev_out[v] = out;
-    d->reg[vb + 8u] = (uint8_t)(d->v_env[v] >> 4);
-    d->reg[vb + 9u] = (uint8_t)(out >> 8);
+    d->reg[vb + 8u] = (uint8_t)(d->v_env[v] / 16);
+    d->reg[vb + 9u] = (uint8_t)(dsp_floor_div(out, 256) % 256);
 
-    sum_l = clamp16(sum_l + ((out * s8(d->reg[vb])) >> 7));
-    sum_r = clamp16(sum_r + ((out * s8(d->reg[vb + 1u])) >> 7));
+    sum_l = clamp16(sum_l + dsp_floor_div(out * s8(d->reg[vb]), 128));
+    sum_r = clamp16(sum_r + dsp_floor_div(out * s8(d->reg[vb + 1u]), 128));
     if (d->reg[0x4D] & (1u << v)) {
-      echo_l = clamp16(echo_l + ((out * s8(d->reg[vb])) >> 7));
-      echo_r = clamp16(echo_r + ((out * s8(d->reg[vb + 1u])) >> 7));
+      echo_l = clamp16(echo_l + dsp_floor_div(out * s8(d->reg[vb]), 128));
+      echo_r = clamp16(echo_r + dsp_floor_div(out * s8(d->reg[vb + 1u]), 128));
     }
 
     /* advance the pitch counter; at the end of a block follow the end and loop flags */
@@ -270,34 +278,39 @@ void xkq_core_dsp_sample(xkq_core_dsp *d, uint8_t *ram) {
     uint32_t edl = d->reg[0x7D] & 0xFu;
     uint32_t len = edl ? edl * 2048u : 4u;
     uint32_t a = ((uint32_t)d->reg[0x6D] << 8) + d->echo_pos;
-    int32_t el = (int32_t)(int16_t)(uint16_t)(ram[a & 0xFFFFu] | ((uint32_t)ram[(a + 1u) & 0xFFFFu] << 8));
-    int32_t er = (int32_t)(int16_t)(uint16_t)(ram[(a + 2u) & 0xFFFFu] | ((uint32_t)ram[(a + 3u) & 0xFFFFu] << 8));
-    int32_t accl = 0, accr = 0, firl, firr, inl, inr;
+    int32_t el = s16((uint16_t)((uint32_t)ram[a & 0xFFFFu] | ((uint32_t)ram[(a + 1u) & 0xFFFFu] << 8)));
+    int32_t er = s16((uint16_t)((uint32_t)ram[(a + 2u) & 0xFFFFu] | ((uint32_t)ram[(a + 3u) & 0xFFFFu] << 8)));
+    int32_t accl = 0, accr = 0, firl, firr;
+    uint16_t inl_word, inr_word;
     for (i = 0; i < 7u; i++) { d->fir_l[i] = d->fir_l[i + 1u]; d->fir_r[i] = d->fir_r[i + 1u]; }
-    d->fir_l[7] = el >> 1;
-    d->fir_r[7] = er >> 1;
+    d->fir_l[7] = dsp_floor_div(el, 2);
+    d->fir_r[7] = dsp_floor_div(er, 2);
     for (i = 0; i < 7u; i++) {
       accl += d->fir_l[i] * s8(d->reg[(i << 4) + 0x0Fu]);
       accr += d->fir_r[i] * s8(d->reg[(i << 4) + 0x0Fu]);
     }
-    accl = clamp16(accl >> 6);
-    accr = clamp16(accr >> 6);
-    accl = clamp16(accl + ((d->fir_l[7] * s8(d->reg[0x7F])) >> 6));
-    accr = clamp16(accr + ((d->fir_r[7] * s8(d->reg[0x7F])) >> 6));
+    accl = clamp16(dsp_floor_div(accl, 64));
+    accr = clamp16(dsp_floor_div(accr, 64));
+    accl = clamp16(accl + dsp_floor_div(d->fir_l[7] * s8(d->reg[0x7F]), 64));
+    accr = clamp16(accr + dsp_floor_div(d->fir_r[7] * s8(d->reg[0x7F]), 64));
     firl = clamp16(accl * 2);
     firr = clamp16(accr * 2);
     if (!(flg & 0x20u)) {
-      inl = clamp16(echo_l + ((firl * s8(d->reg[0x0D])) >> 7)) & ~1;
-      inr = clamp16(echo_r + ((firr * s8(d->reg[0x0D])) >> 7)) & ~1;
-      ram[a & 0xFFFFu] = (uint8_t)(inl & 0xFF);
-      ram[(a + 1u) & 0xFFFFu] = (uint8_t)((inl >> 8) & 0xFF);
-      ram[(a + 2u) & 0xFFFFu] = (uint8_t)(inr & 0xFF);
-      ram[(a + 3u) & 0xFFFFu] = (uint8_t)((inr >> 8) & 0xFF);
+      inl_word = (uint16_t)clamp16(echo_l + dsp_floor_div(firl * s8(d->reg[0x0D]), 128));
+      inr_word = (uint16_t)clamp16(echo_r + dsp_floor_div(firr * s8(d->reg[0x0D]), 128));
+      inl_word = (uint16_t)(inl_word & 0xFFFEu);
+      inr_word = (uint16_t)(inr_word & 0xFFFEu);
+      ram[a & 0xFFFFu] = (uint8_t)(inl_word & 0x00FFu);
+      ram[(a + 1u) & 0xFFFFu] = (uint8_t)(inl_word >> 8);
+      ram[(a + 2u) & 0xFFFFu] = (uint8_t)(inr_word & 0x00FFu);
+      ram[(a + 3u) & 0xFFFFu] = (uint8_t)(inr_word >> 8);
     }
     d->echo_pos += 4u;
     if (d->echo_pos >= len) d->echo_pos = 0;
-    d->out_l = clamp16(((sum_l * s8(d->reg[0x0C])) >> 7) + ((firl * s8(d->reg[0x2C])) >> 7));
-    d->out_r = clamp16(((sum_r * s8(d->reg[0x1C])) >> 7) + ((firr * s8(d->reg[0x3C])) >> 7));
+    d->out_l = clamp16(dsp_floor_div(sum_l * s8(d->reg[0x0C]), 128) +
+                        dsp_floor_div(firl * s8(d->reg[0x2C]), 128));
+    d->out_r = clamp16(dsp_floor_div(sum_r * s8(d->reg[0x1C]), 128) +
+                        dsp_floor_div(firr * s8(d->reg[0x3C]), 128));
   }
   if (flg & 0x40u) { d->out_l = 0; d->out_r = 0; }
 }
