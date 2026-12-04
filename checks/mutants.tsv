@@ -154,7 +154,10 @@
 #   dsp-pmon-shift (`>> 10` -> `>> 9`): `pitch-modulation` only (the other cases set no PMON bit; `determinism` compares two runs of the same code).
 #   dsp-env-clamp (`0x7FF` -> `0x7FE`): only `adsr` reaches the 2048 -> 2047 clamp (attack at rate 31 from 1024).
 #   dsp-noise-tap (`<< 13` -> `<< 12`): only `noise` asserts LFSR states; every other case runs with FLG noise rate 0 (never fires).
-#   dsp-brr-filter3 (`>> 6` -> `>> 5` in filter 3): only `brr-filters` decodes a filter-3 block.
+#   dsp-brr-filter3 (`brr_floor_div(-(p1 * 13), 64)` -> divisor `32`, the `>> 6` -> `>> 5` equivalents): only
+#     `brr-filters` and `brr-source-filter-history` decode filter 3. With previous sample 8192, the term
+#     `-106496 / 64 = -1664` becomes `-106496 / 32 = -3328`, changing sample 1 from 14720 to 13056. With
+#     previous sample 4096, `-53248 / 64 = -832` becomes `-53248 / 32 = -1664`, changing sample 1 from 7360 to 6528.
 #   dsp-coef7-left-shift, dsp-evol-left-shift: the left echo path is asserted by `echo-fir` (unity tap) and `echo-feedback` (EVOL 64 gives out_l 64 and the
 #     fed-back word); no other case sets COEF7 or EVOL with echo data.
 #   dsp-echo-lowbit-clear (`& ~1` -> `& ~0`): only `echo-write` has an odd echo sum (1357 -> 1356).
@@ -228,7 +231,7 @@ dsp-pmon-cap-value	c/apu/dsp.c	pitch = 0x3FFF;	pitch = 0x3FFE;	dsp=pitch-modulat
 dsp-pmon-shift	c/apu/dsp.c	((d->v_prev_out[v - 1u] >> 5) * pitch) >> 10	((d->v_prev_out[v - 1u] >> 5) * pitch) >> 9	dsp=pitch-modulation
 dsp-env-clamp	c/apu/dsp.c	if (env > 0x7FF) env = 0x7FF;	if (env > 0x7FE) env = 0x7FE;	dsp=adsr
 dsp-noise-tap	c/apu/dsp.c	((d->noise << 14) ^ (d->noise << 13))	((d->noise << 14) ^ (d->noise << 12))	dsp=noise
-dsp-brr-filter3	c/apu/dsp.c	((-(p1 * 13)) >> 6)	((-(p1 * 13)) >> 5)	dsp=brr-filters
+dsp-brr-filter3	c/apu/dsp.c	brr_floor_div(-(p1 * 13), 64)	brr_floor_div(-(p1 * 13), 32)	dsp=brr-filters,brr-source-filter-history
 dsp-coef7-left-shift	c/apu/dsp.c	((d->fir_l[7] * s8(d->reg[0x7F])) >> 6)	((d->fir_l[7] * s8(d->reg[0x7F])) >> 5)	dsp=echo-fir,echo-feedback
 dsp-echo-lowbit-clear	c/apu/dsp.c	inl = clamp16(echo_l + ((firl * s8(d->reg[0x0D])) >> 7)) & ~1;	inl = clamp16(echo_l + ((firl * s8(d->reg[0x0D])) >> 7)) & ~0;	dsp=echo-write
 dsp-efb-right-shift	c/apu/dsp.c	echo_r + ((firr * s8(d->reg[0x0D])) >> 7)	echo_r + ((firr * s8(d->reg[0x0D])) >> 6)	dsp=echo-feedback
