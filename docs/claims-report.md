@@ -10,11 +10,11 @@ This report lists claims and does not validate their statements: the evidence of
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: the standalone S-DSP model produces native-rate stereo samples whose BRR decode, envelope, noise, pitch, echo and mix steps match hand-derived values, with no resampling pattern in the core sources
+- statement: the standalone S-DSP software model produces native-rate stereo samples; documented BRR recurrence and ADSR/GAIN single-event behavior are checked against input-derived expectations, older noise, pitch, echo and mix regressions remain hand-derived model checks, and a core-source scan finds no resampling pattern
 - evidence: dsp-tests (inventory rung L0), apu04-native-rate (inventory rung L0), audio-claim-ipl (inventory rung L0), apu-purity (inventory rung L0)
 - not tested (7):
   - IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
-  - hardware equivalence: the oracles are derived by hand from the formulas in docs/apu/dsp-model.md, which are the model's own text; no hardware measurement and no other emulator's output is used
+  - hardware equivalence: Phase 14's BRR and envelope expectations are independently calculated from docs/apu/source-map.md; older noise, pitch, echo and mix regressions are hand-derived from docs/apu/dsp-model.md, and no hardware measurement or other emulator output is used
   - the interpolation kernel is an original cubic B-spline, not the hardware gaussian table; band-limiting and level differ, so the model's output is not the hardware's output
   - 32 hardware time slots, register timing inside a sample, key-on and counter phase quirks and echo clamping order are not modelled
   - this claim is about the standalone unit; the machine integration is the separate claim apu-integrated-001
@@ -271,6 +271,19 @@ This report lists claims and does not validate their statements: the evidence of
   - resume sidecar and validator limits: the sidecar is not integrity protected beyond its three SHA-256 equalities (the claim is about runner-produced pairs); next_event is derived from the snapshot queue count, while chunk_index and audio_boundary_clock are only range checked; the default run of snapshot-roundtrip does not exercise the three identity gates (its --control does); the validator admits dsp_wr_flag 1, which a boundary never produces
   - mutant limits: consumer/replay.c (the runner capture and resume code) is guarded by the controls of snapshot-roundtrip, not by mutants; mutants prove single-line substitutions of c/** only
 
+### stream-export-001
+- status: current
+- profile: diagnostic-only
+- rung: L0 (diagnostic)
+- statement: the dependency-free stream exporter produces P6 PPM and PCM RIFF/WAVE files from one named S0 diagnostic runner output after validating streams.tsv descriptors
+- evidence: stream-export (inventory rung L0)
+- not tested (5):
+  - hardware behaviour, accuracy, playability or game compatibility
+  - audio waveform quality or audible output
+  - other recordings, profiles, pixel formats or audio formats
+  - other platforms and toolchains
+  - commercial or third-party game content
+
 ## Owner-local claims (citable only on their recorded run)
 
 ### scenario-frog-hop-001
@@ -306,7 +319,7 @@ This report lists claims and does not validate their statements: the evidence of
 
 ## Totals
 
-Claims: 17 (L0 x13, L1 x2, L4 x2)
+Claims: 18 (L0 x14, L1 x2, L4 x2)
 
 ## Not covered by this report
 

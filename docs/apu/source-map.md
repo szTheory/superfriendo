@@ -24,7 +24,7 @@ Evidence labels used below:
 
 For each data byte `b`, extract `uH = (b >> 4) & 15` before `uL = b & 15`; those are separate, successive sample positions. Convert either unsigned nibble `u` to its mathematical signed value as `d = u` for `u < 8`, otherwise `d = u - 16`. For the repeated byte `0x11`, range `r=12`, filter 1, and initial history `x₋₁=0, x₋₂=0`: high position `d=+1` gives `R=1/8` and `x₀=1/8`; update history to `(x₋₁,x₋₂)=(1/8,0)`, then low position `d=+1` gives `R=1/8` and `x₁=1/8 + (15/16)(1/8)=31/128`. Repetition does not collapse two positions or reuse stale history.
 
-**Checks —** current model case [`brr-filters`](../../tests/apu/dsp_tests.c#L103); planned Phase 14 source-derived BRR sequence and history assertions. The existing case is not an independent manual oracle.
+**Checks —** [`brr-source-range-edges`](../../tests/apu/dsp_tests.c#L119) covers high-before-low nibble order, signed endpoints, and the documented range domain. [`brr-source-filter-history`](../../tests/apu/dsp_tests.c#L167) supplies advancing history for filters 1–3. The older [`brr-filters`](../../tests/apu/dsp_tests.c#L214) case remains a separate model regression, not an independent manual oracle.
 
 ### M-BRR-2 — Normalized sample equation and documented domain
 
@@ -41,7 +41,9 @@ The documented range field is `0..12`; the manual calls 12 the maximum. A filter
 
 **Worked filter-1 expectation — Manual calculation:** input `d=+4`, `r=12`, `x₋₁=1/2`, `x₋₂=0`. Then `R=4×2^(12−15)=1/2`, and `x=1/2+(15/16)(1/2)+0=31/32`.
 
-**Model convention:** the repository's integer sample scale is `2^14`; therefore `(31/32)×16384=15872`. The manual gives the normalized recurrence, not this integer scale. Current model case [`brr-filters`](../../tests/apu/dsp_tests.c#L103) is a model check; planned Phase 14 coverage will add source-derived literal expectations.
+**Model convention:** the repository's integer sample scale is `2^14`; therefore `(31/32)×16384=15872`. The manual gives the normalized recurrence, not this integer scale.
+
+**Checks —** [`brr-source-range-edges`](../../tests/apu/dsp_tests.c#L119) compares literal expected values for ranges 0–12 after the separate `2^14` conversion. [`brr-source-filter-history`](../../tests/apu/dsp_tests.c#L167) checks the filter-1, filter-2, and filter-3 recurrences with explicit prior samples. The retained range-13 value is in [`brr-ranges`](../../tests/apu/dsp_tests.c#L71) and is model-only.
 
 **Boundary —** input range 12 is within the documented domain. Range 13 is the first value above it. The current model's [`brr-ranges`](../../tests/apu/dsp_tests.c#L71) case records its range-13 output (`d=−1` produces `−2048`) as model behavior only; hardware behavior for range 13 is **Unqualified**. The manual does not establish invalid-range handling.
 
@@ -50,6 +52,8 @@ The documented range field is `0..12`; the manual calls 12 the maximum. A filter
 **Manual print-level inconsistency —** §3-2, printed 3-2-2/PDF 158, visibly prints the 4-bit two's-complement interval `−7 ~ +8`. The bit encoding gives a different mathematical bound: `1000₂` is `8−16=−8`, while `0111₂=+7`. This is a mathematical reading of the manual's stated encoding, not a hardware observation; the printed interval remains recorded as printed.
 
 **Model convention —** do rational arithmetic before integer conversion. For example, `d=−1`, `r=0` gives `R=−1/32768`; with the repository's `2^14` scale the intermediate is `−1/2`. Truncation toward zero is `0`; floor is `−1`. Where matching the existing arithmetic-shift model convention means floor, define it with a positive denominator and bounded representable operands: `q=n/d`, `rem=n%d`, then decrement `q` when `rem<0`. Do not rely on a negative signed shift to choose rounding.
+
+**Checks —** [`brr-source-range-edges`](../../tests/apu/dsp_tests.c#L119) checks `$78` and `$F0` as successive signed nibble inputs, including scaled `−1/2` floor behavior. The retained [`brr-ranges`](../../tests/apu/dsp_tests.c#L71) range-13 output is explicitly model-only.
 
 The source does not specify the repository's integerization. The current decoder's clamp-to-signed-16-bit followed by 15-bit wrap is a **Model convention** ([decoder](../../c/apu/dsp.c#L97), [model description](dsp-model.md)); neither its order nor invalid-range behavior is sourced by the manual. Use bounded wide intermediates and positive denominators, with no negative signed shifts, out-of-range signed conversions, or signed overflow. The cited portable-arithmetic support is [WG14 N1570](https://www.open-std.org/JTC1/SC22/WG14/www/docs/n1570.pdf), the **2011 committee draft**, §§6.3.1.3, 6.5, 6.5.5, and 6.5.7; exact published C17 wording is not claimed here.
 
@@ -61,7 +65,7 @@ The source does not specify the repository's integerization. The current decoder
 
 **Input and ordered operation:** select `$00` by writing `$00` to `$F2`; write `$20` to `$F3`; select `$00` again by writing `$00` to `$F2`; read `$F3`. The register-map meaning makes the target voice 0 VOLL. The expected `$20` readback is a **Model convention** for this writable-register test input; the manual establishes the address/data access sequence, not a physical readback observation. Address selection precedes every transfer.
 
-**Checks —** current [`registers`](../../tests/apu/dsp_tests.c#L441) uses the direct DSP model helper, not the guest's `$F2/$F3` route. Current guest case [`apu.ipl-upload-note`](../../tests/core/core_tests.c#L4765) exercises the uploaded SPC program's `$F2/$F3` writes and checks model state; it does not establish a source-derived guest readback. Planned Phase 14 coverage: a standalone source-derived register assertion. Planned Phase 15 coverage: guest-path selection, write, and read assertions. These are model/test checks, not bus-timing observations on hardware.
+**Checks —** standalone [`dsp-source-register-access`](../../tests/apu/apu_tests.c#L315) runs SPC700 instructions that select `$00`, write `$20`, select a second byte `$01`, write `$A5`, and reselect before each read. It checks address selection without data mutation, addressed writes with the peer preserved, and both readbacks. Writable-byte readback is standalone model behavior. The older [`dsp-register-passthrough`](../../tests/apu/apu_tests.c#L297) case retains the bit-7 write-ignore model check. Current guest case [`apu.ipl-upload-note`](../../tests/core/core_tests.c#L4765) exercises the uploaded SPC program's `$F2/$F3` writes and checks model state; it does not establish source-derived guest readback. Phase 15 retains guest-path selection, write, and read assertions. These are model/test checks, not bus-timing observations on hardware.
 
 ## ADSR and GAIN
 
@@ -71,7 +75,7 @@ The source does not specify the repository's integerization. The current decoder
 
 **Worked attack — Manual calculation:** input normalized envelope `E=1/2`, exactly one attack update event. `E′=1/2+1/64=32/64+1/64=33/64`. **Model convention:** with the repository's 2048 envelope scale, `(33/64)×2048=1056`. The manual provides the rational step, not the 2048 scale, event scheduling, transition/clamp policy, or register conversion.
 
-**Checks —** current model case [`adsr`](../../tests/apu/dsp_tests.c#L163); planned Phase 14 source-derived ADSR assertion. The one-event example is not a timing claim.
+**Checks —** [`adsr-source-events`](../../tests/apu/dsp_tests.c#L326) checks independent one-event attack, decay, and sustain expectations. Its event selection and integer conversion are model conventions; the one-event example is not a timing claim.
 
 ### M-ENV-2 — GAIN modes and the printed table conflict
 
@@ -81,7 +85,7 @@ The source does not specify the repository's integerization. The current decoder
 
 **Printed conflict —** the rendered next page, §3-7 printed 3-7-5/PDF 172, labels Table 3-7-3's exponential-decrease column `0 → 1/10` and lists rounded durations. Both statements are present in the scanned print, not just its text layer. The heading conflicts with the preceding page's decrease formula as a direction/target description; the rounded duration and heading do not define an exact update schedule. Exact elapsed-sample cadence and a schedule inferred from that table are **Unqualified**.
 
-**Checks —** current model case [`gain-and-release`](../../tests/apu/dsp_tests.c#L205); planned Phase 14 source-derived single-event and mode coverage. Current case output identifies model behavior only.
+**Checks —** [`gain-source-events`](../../tests/apu/dsp_tests.c#L397) checks direct GAIN and one-event results for linear decrease, exponential decrease, linear increase, and bent increase on both sides of normalized `3/4`. The test labels the `0x600` integer threshold and event selection as model conventions; release remains a model-only result. The older [`gain-and-release`](../../tests/apu/dsp_tests.c#L205) case remains a model regression.
 
 ## ENVX
 
@@ -91,7 +95,7 @@ The source does not specify the repository's integerization. The current decoder
 
 **Worked conversion — Model convention:** take the independently calculated one-event attack envelope `1056` above. For this bounded, nonnegative model value, `floor(1056/16)=66`, which fits the seven-bit ENVX field. The seven-bit/current-value statement is from the manual; division by 16 and the resulting model readout are repository conventions, not a conversion specified on the cited page.
 
-**Checks —** current model cases [`voice-output`](../../tests/apu/dsp_tests.c#L139) and [`registers`](../../tests/apu/dsp_tests.c#L441); planned Phase 14 source-derived ENVX expectation. The manual's refresh period does not establish the repository's sample-call scheduling.
+**Checks —** [`adsr-source-events`](../../tests/apu/dsp_tests.c#L326) and [`gain-source-events`](../../tests/apu/dsp_tests.c#L397) assert ENVX readouts alongside the corresponding envelope state. Division by 16 and the resulting seven-bit model value are repository conversion conventions. The manual's refresh period does not establish the repository's sample-call scheduling.
 
 ## Raw sample output
 
@@ -109,7 +113,7 @@ APU-05 makes these entries a provenance and correction threshold, not an accurac
 
 | Topic | Evidence needed before proposing a downstream core correction |
 |---|---|
-| BRR formula, coefficients, signed nibble, and range | A legible, identity-matched page for the cited equation and coefficients. Resolve the printed `−7 ~ +8` error from the bit encoding or an independent clear source; do not treat range 13 or conversion details as manual behavior. Then make the independently calculated case and model conversion explicit in Phase 14. |
+| BRR formula, coefficients, signed nibble, and range | A legible, identity-matched page for the cited equation and coefficients. Resolve the printed `−7 ~ +8` error from the bit encoding or an independent clear source; do not treat range 13 or conversion details as manual behavior. Phase 14's named source cases record the independently calculated values and model conversion. |
 | `$F2/$F3` | The clear manual interface and register-map pages support the transaction and address meaning. Any guest-route correction also needs a guest-level test that identifies that route; a direct helper check is insufficient. |
 | ADSR and GAIN | Use the legible printed formula and a single explicit update input. To infer exact GAIN direction, duration, or cadence from the conflicting `0 → 1/10` table, first obtain an independent clear or corroborating source that resolves the conflict; the rounded table alone is insufficient. |
 | ENVX conversion | The manual supports the unsigned seven-bit present-value and refresh statements. A correction to the internal-to-ENVX mapping needs a clear or corroborated source for that mapping; the current model's shift cannot serve as its own oracle. |
