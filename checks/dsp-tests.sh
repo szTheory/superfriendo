@@ -5,7 +5,7 @@
 # independently from docs/apu/source-map.md; older model regressions use docs/apu/dsp-model.md. No other emulator
 # output is used. Builds c/apu/dsp.c sanitized (ASan + UBSan), checks exact CASE inventory, and classifies failures.
 # Usage: dsp-tests.sh [--control]. Exit 0 pass, 1 failure, 2 environment.
-#   --control  the isolated BRR assertion plant and dropped-case inventory control are checked separately.
+#   --control  isolated BRR and envelope assertion plants plus the dropped-case inventory control are checked separately.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -95,6 +95,9 @@ named_failure_control() {  # NAME CASE EXACT_FAILURE_LINE
 build "$D/brr-planted" -DXKQ_DSP_PLANT_BRR_SOURCE || exit 1
 run "$D/brr-planted" "$D/expected"
 named_failure_control brr-source-oracle brr-source-range-edges 'FAIL brr-source-range-edges: range 0 low $F: scaled -1/2 uses signed floor (-1 vs 0)'
+build "$D/envelope-planted" -DXKQ_DSP_PLANT_ENV_SOURCE || exit 1
+run "$D/envelope-planted" "$D/expected"
+named_failure_control envelope-source-oracle gain-source-events 'FAIL gain-source-events: bent increase at normalized 3/4 uses model equality branch (1544 vs 1545)'
 awk 'NR == 1 { next } { print }' "$D/expected" > "$D/short"
 run "$BIN" "$D/short"
 want dropped-case dsp.inventory
