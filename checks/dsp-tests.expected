@@ -1,6 +1,7 @@
 # checks/dsp-tests.expected - the exact CASE lines of tests/apu/dsp_tests.c in output order (plans 07-04, 07-05); an added, removed or renamed case must be edited here.
 silence
 brr-ranges
+brr-source-range-edges
 brr-filters
 kernel
 voice-output

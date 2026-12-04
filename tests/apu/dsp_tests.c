@@ -1,7 +1,8 @@
 /*
- * dsp_tests.c - sample-level tests of the standalone S-DSP model (plans 07-04, 07-05; APU-03). Every expected
- * number below is derived BY HAND in the comment beside it from the formulas of docs/apu/dsp-model.md; no output of
- * another emulator was used. The `CASE name` lines must equal checks/dsp-tests.expected (checks/dsp-tests.sh).
+ * dsp_tests.c - sample-level tests of the standalone S-DSP model (plans 07-04, 07-05; APU-03). The Phase 14 source
+ * cases cite docs/apu/source-map.md and show their rational input separately from model conversion; older model
+ * regressions are derived by hand from docs/apu/dsp-model.md. No other emulator output is used. `CASE name` lines
+ * must equal checks/dsp-tests.expected (checks/dsp-tests.sh).
  * -DXKQ_DSP_PLANT_FAILURE flips one oracle (the negative control of checks/dsp-tests.sh --control).
  *
  * Common setup ("steady voice"): sample directory at $0100 (DIR=$01), voice 0 SRCN 0 -> block at $0200, header
@@ -18,12 +19,30 @@
 static xkq_core_dsp dsp;
 static uint8_t ram[65536];
 static int failed, case_failed;
+#ifdef XKQ_DSP_TAP
+static unsigned tap_case;
+#endif
 
 static void check(const char *name, int cond, const char *what, long a, long b) {
-  if (!cond) { printf("FAIL %s: %s (%ld vs %ld)\n", name, what, a, b); case_failed = 1; }
+  if (!cond) {
+#ifdef XKQ_DSP_TAP
+    printf("# FAIL %s: %s (%ld vs %ld)\n", name, what, a, b);
+#else
+    printf("FAIL %s: %s (%ld vs %ld)\n", name, what, a, b);
+#endif
+    case_failed = 1;
+  }
 }
 static void begin(void) { case_failed = 0; }
-static void end(const char *name) { if (case_failed) failed = 1; else printf("CASE %s\n", name); }
+static void end(const char *name) {
+#ifdef XKQ_DSP_TAP
+  tap_case++;
+  if (case_failed) { failed = 1; printf("not ok %u - %s\n", tap_case, name); }
+  else printf("ok %u - %s\n", tap_case, name);
+#else
+  if (case_failed) failed = 1; else printf("CASE %s\n", name);
+#endif
+}
 
 static void w(uint32_t a, uint8_t v) { xkq_core_dsp_write(&dsp, a, v); }
 static void run(uint32_t n) { uint32_t i; for (i = 0; i < n; i++) xkq_core_dsp_sample(&dsp, ram); }
@@ -87,6 +106,30 @@ static void t_brr_ranges(void) {
   check("brr-ranges", dsp.v_buf[1][0] == 0 && dsp.v_buf[1][1] == -2048, "range 13 invalid", dsp.v_buf[1][1], -2048);
   check("brr-ranges", dsp.v_buf[2][0] == 3 && dsp.v_buf[2][1] == -1, "range 0 rounds toward minus infinity", dsp.v_buf[2][1], -1);
   end("brr-ranges");
+}
+
+static void t_brr_source_range_edges(void) {
+  int32_t expected_negative_half = -1;
+  begin();
+  fresh();
+  /* M-BRR-1/2/3: $78 means +7 then -8. At r=0, R is +7/32768 and -8/32768;
+     the model's 2^14 scale gives +7/2 and -4, then floor gives +3 and -4.
+     The following $F0 gives -1/32768 and 0, or scaled -1/2 and 0; floor gives -1 and 0. */
+  block(0x200, 0x00, 0x78, 0xF0);
+  dir_entry(0, 0x200, 0x200);
+  w(0x5D, 0x01);
+  voice(0, 0, 0x1000, 0, 0);
+  w(XKQ_DSP_KON, 1);
+  run(1);
+  check("brr-source-range-edges", dsp.v_buf[0][0] == 3, "range 0 high $7: scaled +7/2 floors to +3", dsp.v_buf[0][0], 3);
+  check("brr-source-range-edges", dsp.v_buf[0][1] == -4, "range 0 low $8: scaled -4 remains -4", dsp.v_buf[0][1], -4);
+#ifdef XKQ_DSP_PLANT_BRR_SOURCE
+  expected_negative_half = 0;
+#endif
+  check("brr-source-range-edges", dsp.v_buf[0][2] == expected_negative_half,
+        "range 0 low $F: scaled -1/2 uses signed floor", dsp.v_buf[0][2], expected_negative_half);
+  check("brr-source-range-edges", dsp.v_buf[0][3] == 0, "range 0 low $0 remains zero", dsp.v_buf[0][3], 0);
+  end("brr-source-range-edges");
 }
 
 static void filter_case(const char *name, uint8_t hdr, const int32_t *want, uint32_t n) {
@@ -472,8 +515,12 @@ static void t_determinism(void) {
 }
 
 int main(void) {
+#ifdef XKQ_DSP_TAP
+  puts("TAP version 13");
+#endif
   t_silence();
   t_brr_ranges();
+  t_brr_source_range_edges();
   t_brr_filters();
   t_kernel();
   t_voice_output();
@@ -489,6 +536,11 @@ int main(void) {
   t_master_flg();
   t_registers();
   t_determinism();
+#ifdef XKQ_DSP_TAP
+  printf("1..%u\n", tap_case);
+  return failed ? 1 : 0;
+#else
   if (failed) { printf("FAIL-REASON: dsp.test-failed\n"); return 1; }
   return 0;
+#endif
 }
