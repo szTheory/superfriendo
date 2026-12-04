@@ -55,7 +55,7 @@ The documented range field is `0..12`; the manual calls 12 the maximum. A filter
 
 **Checks —** [`brr-source-range-edges`](../../tests/apu/dsp_tests.c#L119) checks `$78` and `$F0` as successive signed nibble inputs, including scaled `−1/2` floor behavior. The retained [`brr-ranges`](../../tests/apu/dsp_tests.c#L98) range-13 output is explicitly model-only.
 
-The source does not specify the repository's integerization. The current decoder's clamp-to-signed-16-bit followed by 15-bit wrap is a **Model convention** ([decoder](../../c/apu/dsp.c#L110), [model description](dsp-model.md)); neither its order nor invalid-range behavior is sourced by the manual. Use bounded wide intermediates and positive denominators, with no negative signed shifts, out-of-range signed conversions, or signed overflow. The cited portable-arithmetic support is [WG14 N1570](https://www.open-std.org/JTC1/SC22/WG14/www/docs/n1570.pdf), the **2011 committee draft**, §§6.3.1.3, 6.5, 6.5.5, and 6.5.7; exact published C17 wording is not claimed here.
+The source does not specify the repository's integerization. The current decoder's clamp-to-signed-16-bit followed by 15-bit wrap is a **Model convention** ([decoder](../../c/apu/dsp.c#L116), [model description](dsp-model.md)); neither its order nor invalid-range behavior is sourced by the manual. Use bounded wide intermediates and positive denominators, with no negative signed shifts, out-of-range signed conversions, or signed overflow. The cited portable-arithmetic support is [WG14 N1570](https://www.open-std.org/JTC1/SC22/WG14/www/docs/n1570.pdf), the **2011 committee draft**, §§6.3.1.3, 6.5, 6.5.5, and 6.5.7; exact published C17 wording is not claimed here.
 
 ## DSP register access
 
@@ -106,6 +106,17 @@ The source does not specify the repository's integerization. The current decoder
 **Model convention / API evidence:** the repository emits one stereo signed-16-bit little-endian pair per model DSP sample call ([model description](dsp-model.md), [integration contract](integration.md)). The copy bytes are left sample low byte, left sample high byte, right sample low byte, right sample high byte, as shown by the ring write ([`c/core/sys.c`](../../c/core/sys.c#L565)) and the integration test's channel-byte decode ([`apu_sample`](../../tests/core/core_tests.c#L4738)). These are repository representation and scheduling conventions; neither byte order, channel-copy layout, frame count, interpolation, nor mix level follows from the cited manual pages.
 
 **Checks —** current guest/model case [`apu.ipl-upload-note`](../../tests/core/core_tests.c#L4773) exercises the uploaded diagnostic program and its expected model samples. Current [`apu.negative-controls`](../../tests/core/core_tests.c#L4821) covers tampered input and a stalled upload that never reaches the program; current [`apu.silent-without-traffic`](../../tests/core/core_tests.c#L4851) checks all-zero output when there is no APU traffic. Phase 15 also verifies the guest sample count and contiguous raw-byte representation through the model copy API. These checks establish behavior of this diagnostic model path, not hardware qualification.
+
+## Signed model regressions
+
+These are **Model regression** cases hand-derived from [`dsp-model.md`](dsp-model.md), not additional manual-derived expectations. They make the model's C17 signed arithmetic and output bytes explicit while retaining the source-derived/manual values and evidence classes above.
+
+- [`signed-voice-output`](../../tests/apu/dsp_tests.c#L698) checks a negative decoded voice sample, ENVX, OUTX, mixed stereo values, and the little-endian echo slot `FE FF 02 00`.
+- [`signed-envelope-zero`](../../tests/apu/dsp_tests.c#L729) checks decay entering sustain at zero, a sustain and exponential GAIN event at zero, and the `257 -> 255` boundary with ENVX 15.
+- [`signed-pitch-noise`](../../tests/apu/dsp_tests.c#L760) checks the `0x4001` noise bit pattern as `-32766`, post-envelope `-32511`, OUTX `0x81`, and two negative floored PMON stages ending at pitch counter 32.
+- [`signed-echo`](../../tests/apu/dsp_tests.c#L783) checks signed little-endian echo words, older/newest FIR terms, negative EVOL and EFB values, and output bytes `FC FF 04 C0`.
+
+These cases are excluded from manual-derived and hardware-accuracy claims. They establish the standalone model's literal behavior on the tested C17 toolchain; they do not establish output identity across independently configured C17 implementations.
 
 ## Evidence limits
 

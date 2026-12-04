@@ -27,23 +27,42 @@ and keeps the contract sentences in `dsp.h`; rate conversion, if any host wants 
   subtracts `32768` when the clamped value is above `16383`, or adds `32768` when it is below `-16384`. The range-above-12
   output (`n<0 ? -2048 : 0`) remains model-only because the manual domain ends at 12. Scale, floor, clamp, and wrap are
   repository model conventions, not manual claims.
-- **Pitch counter**: add `P = PL | (PH & 0x3F) << 8` per sample (pitch modulation: `P += ((prev_out >> 5) * P) >> 10`
+- **Pitch counter**: add `P = PL | (PH & 0x3F) << 8` per sample (pitch modulation: `P += floor(floor(prev_out/32) * P/1024)`
   for a voice whose PMON bit is set, using the previous voice's post-envelope output of the same sample; capped at
   `0x3FFF`). Bits 15..12 select the sample, bits 11..4 the interpolation phase. At `0x10000` the end flag sets ENDX;
   with the loop flag the voice continues at the loop address from DIR, without it the voice stops (env 0).
 - **Interpolation**: original cubic B-spline weights `w0..w3` for phase `f` (sum 2048, `xkq_core_dsp_kernel`), applied to
-  the newest four samples as `(sum >> 11) * 2`. NOT the hardware gaussian table.
-- **Noise** (NON bit): sample `= (int16)(lfsr << 1)`; LFSR `(l >> 1) | (((l << 14) ^ (l << 13)) & 0x4000)`, seed `0x4000`.
+  the newest four samples as `floor(sum/2048) * 2`. NOT the hardware gaussian table.
+- **Noise** (NON bit): form unsigned word `u = lfsr << 1`; sample is `u` below `0x8000`, otherwise `u - 65536`.
+  LFSR `(l >> 1) | (((l << 14) ^ (l << 13)) & 0x4000)`, seed `0x4000`.
 - **Envelope** (11-bit): ADSR (ADSR1 bit 7): attack rate `2*AR+1`, +32 (+1024 at rate 31) until `>= 0x7E0`, then decay;
-  decay rate `2*DR+16`, `env -= ((env-1) >> 8) + 1`, to sustain when `env >> 8 <= SL`; sustain rate `SR`, same decrease.
+  decay rate `2*DR+16`, `env -= floor((env-1)/256) + 1`, to sustain when `floor(env/256) <= SL`; sustain rate `SR`, same decrease.
   GAIN (ADSR1 bit 7 clear): direct `env = (g & 0x7F) * 16`; else rate `g & 0x1F`, mode `(g >> 5) & 3`: linear decrease
-  -32, exponential decrease, linear increase +32, bent increase +32 below `0x600` else +8. Clamp `0..0x7FF`.
-- **Voice out** `= (sample * env) >> 11`; ENVX `= env >> 4`; OUTX `= out >> 8`. Mix `L += (out * VOLL) >> 7` with a signed
-  8-bit volume, clamped to 16 bits after every add; EON voices also feed the echo sum.
-- **Echo** (EDL*2048 bytes, 4 for EDL 0, at ESA*256): read the pair at the position, 15-bit history `>> 1`, FIR
-  `sum(h[i]*COEFi) >> 6` over the seven older taps clamped, plus `(h[7]*COEF7) >> 6` clamped, then `* 2`; feedback
-  `in = echo_sum + (fir * EFB) >> 7`, clamped, low bit cleared, written unless FLG bit 5; the position advances by 4.
-- **Output**: `clamp((sum * MVOL) >> 7 + (fir * EVOL) >> 7)`; FLG bit 6 mutes the output only.
+  -32, exponential decrease `floor((env-1)/256) + 1`, linear increase +32, bent increase +32 below `0x600` else +8. Clamp
+  `0..0x7FF` after the update. ENVX is nonnegative `env/16` after that clamp.
+- **Voice out** `= floor(sample * env/2048)`; OUTX is the low byte of `floor(out/256)` after conversion modulo 256.
+  Decode an 8-bit signed volume `v` as `v` below `0x80`, otherwise `v-256`. Mix `L += floor(out * VOLL/128)`,
+  clamped to 16 bits after every add; EON voices also feed the echo sum.
+- **Echo** (EDL*2048 bytes, 4 for EDL 0, at ESA*256): assemble each word little-endian as unsigned, then decode `u` below
+  `0x8000` as `u`, otherwise as `u-65536`. The 15-bit history is `floor(echo_word/2)`. The seven older FIR terms are
+  accumulated before `floor(sum(h[i]*COEFi)/64)` and clamp; the newest term uses `floor(h[7]*COEF7/64)` and clamp,
+  then the result is multiplied by 2. Feedback is `clamp(echo_sum + floor(fir * EFB/128))`, low bit cleared in its
+  unsigned 16-bit word, and written unless FLG bit 5; the position advances by 4.
+- **Output**: `clamp(floor(sum * MVOL/128) + floor(fir * EVOL/128))`; FLG bit 6 mutes the output only.
+
+## Signed and fixed-point semantics
+
+Every signed fixed-point division in the model means mathematical floor for a positive power-of-two divisor. The C17
+helper uses C's truncating quotient and remainder, then subtracts one from the quotient when the remainder is negative.
+Its reachable numerators are bounded in `int32_t`: 16-bit sample/history values, an 11-bit envelope, a 14-bit pitch,
+signed 8-bit coefficients, and the bounded FIR accumulator. Register bytes and echo words are assembled as unsigned
+values and decoded at the `0x80` and `0x8000` sign thresholds; echo words use low byte then high byte. Converting a
+negative OUTX quotient to `uint8_t` is modulo 256. These are repository model rules that preserve its prior arithmetic
+on the tested toolchain; the cases do not establish cross-compiler identity or hardware behavior.
+
+The `signed-voice-output`, `signed-envelope-zero`, `signed-pitch-noise`, and `signed-echo` cases are hand-derived model
+regressions. They exercise negative samples, envelope zero, PMON, FIR, feedback, and byte conversion. They supplement
+the manual-derived cases without adding source claims.
 
 ## Limits (not claimed)
 
