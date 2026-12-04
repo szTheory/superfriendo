@@ -2,9 +2,9 @@
 # checks/language-record.sh - structural check of the language decision record and of the
 # pre-registration of its flip thresholds (FND-08; D-02, D-03; research A4; threat T-01-31).
 # It judges the SHAPE and the HISTORY of the record, never which language is better.
-#   (no flag)        check the real record
-#   --record PATH    check PATH instead (used by --control; the thresholds commit is still read
-#                    from git for the real record's repository path)
+#   (no flag)        check the archived current `.planning/milestones/m1-m3-phases/01-executable-foundations-and-language-tracer/LANGUAGE-DECISION.md`
+#   --record PATH    check PATH instead (used by --control; thresholds are always read from the
+#                    historical `.planning/phases/01-executable-foundations-and-language-tracer/LANGUAGE-DECISION.md` path)
 #   --control-verdict flip `recommended=` in a temp copy (override_reason= removed): the evaluator must report
 #                    record.verdict-inconsistent. Prints `CONTROL verdict-flip detected|undetected`; exits 1 with
 #                    FAIL-REASON: record.verdict-inconsistent when detected, record.control-undetected otherwise.
@@ -47,13 +47,14 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
-REL=".planning/phases/01-executable-foundations-and-language-tracer/LANGUAGE-DECISION.md"
-REC=$REL
+CURRENT_RECORD_PATH=".planning/milestones/m1-m3-phases/01-executable-foundations-and-language-tracer/LANGUAGE-DECISION.md"
+HISTORICAL_RECORD_PATH=".planning/phases/01-executable-foundations-and-language-tracer/LANGUAGE-DECISION.md"
+RECORD_PATH=$CURRENT_RECORD_PATH
 CONTROL=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --record) [ $# -ge 2 ] || { echo "usage: language-record.sh [--record PATH] [--control | --control-verdict]" >&2; exit 2; }
-              REC=$2; shift ;;
+              RECORD_PATH=$2; shift ;;
     --control) CONTROL=1 ;;
     --control-verdict) CONTROL=2 ;;
     *) echo "usage: language-record.sh [--record PATH] [--control | --control-verdict]" >&2; exit 2 ;;
@@ -187,7 +188,7 @@ check_thresholds() {
   if ! git merge-base --is-ancestor "$tc" HEAD 2>/dev/null; then
     find_fail record.thresholds-changed "thresholds_commit $tc is not reachable from HEAD"; return
   fi
-  if ! git show "$tc:$REL" > "$T/at-commit.md" 2>/dev/null; then
+  if ! git show "$tc:$HISTORICAL_RECORD_PATH" > "$T/at-commit.md" 2>/dev/null; then
     find_fail record.thresholds-changed "the record does not exist at thresholds_commit $tc"; return
   fi
   section "$T/at-commit.md" "## (e) " > "$T/e-old.txt"
@@ -341,20 +342,20 @@ check_record() {  # FILE : run every check, print the summary line
   return 0
 }
 
-[ -f "$REC" ] || { echo "ENV: record not found: $REC" >&2; exit 2; }
+[ -f "$RECORD_PATH" ] || { echo "ENV: record not found: $RECORD_PATH" >&2; exit 2; }
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "ENV: not a git repository" >&2; exit 2; }
 
 if [ "$CONTROL" = 0 ]; then
-  check_record "$REC" || exit 1
+  check_record "$RECORD_PATH" || exit 1
   exit 0
 fi
 
 # --control-verdict: flip recommended= in a temp copy; the evaluator must call the verdict inconsistent.
 if [ "$CONTROL" = 2 ]; then
-  cur=$(key_value "$REC" recommended); cur=${cur%% *}
+  cur=$(key_value "$RECORD_PATH" recommended); cur=${cur%% *}
   case "$cur" in C17) flip=Rust ;; *) flip=C17 ;; esac
   awk -v f="$flip" 'index($0, "recommended=") == 1 { print "recommended=" f; next } index($0, "override_reason=") == 1 { next } { print }' \
-    "$REC" > "$T/plant-verdict.md"
+    "$RECORD_PATH" > "$T/plant-verdict.md"
   /bin/bash "$0" --record "$T/plant-verdict.md" > "$T/plant-verdict.out" 2>&1
   rc=$?
   if [ "$rc" = 1 ] && grep -q '^FINDING record.verdict-inconsistent ' "$T/plant-verdict.out"; then
@@ -372,20 +373,20 @@ fi
 UNDETECTED=0
 plant() {  # NAME TOKEN SED-EXPR-ON-SECTION-TEXT : mutate a copy, run this script on it, require the token
   local name=$1 tok=$2 rc
-  cp "$REC" "$T/plant-$name.md"
+  cp "$RECORD_PATH" "$T/plant-$name.md"
   chmod u+w "$T/plant-$name.md" || exit 2
   case "$name" in
     threshold-number)   # one number in (e) moves: T6's 60 CMake lines becomes 61
       awk 'BEGIN { s = 0 } /^## / { s = (index($0, "## (e) ") == 1) } s && !d && index($0, "more than 60 CMake lines") { sub(/more than 60 CMake/, "more than 61 CMake"); d = 1 } { print }' \
-        "$REC" > "$T/plant-$name.md" ;;
+        "$RECORD_PATH" > "$T/plant-$name.md" ;;
     missing-section)
-      awk '/^## \(d\) Not proven/ { skip = 1; next } /^## / { skip = 0 } !skip { print }' "$REC" > "$T/plant-$name.md" ;;
+      awk '/^## \(d\) Not proven/ { skip = 1; next } /^## / { skip = 0 } !skip { print }' "$RECORD_PATH" > "$T/plant-$name.md" ;;
     criterion5-passed)
-      awk '/^\| 5[.]/ { sub(/deferred to Phase 4 per D-08/, "pass") } { print }' "$REC" > "$T/plant-$name.md" ;;
+      awk '/^\| 5[.]/ { sub(/deferred to Phase 4 per D-08/, "pass") } { print }' "$RECORD_PATH" > "$T/plant-$name.md" ;;
     bad-status)
-      awk 'index($0, "status=") == 1 { print "status=maybe"; next } { print }' "$REC" > "$T/plant-$name.md" ;;
+      awk 'index($0, "status=") == 1 { print "status=maybe"; next } { print }' "$RECORD_PATH" > "$T/plant-$name.md" ;;
   esac
-  cmp -s "$REC" "$T/plant-$name.md" && { echo "CONTROL $name undetected (the planted mutation changed nothing)"; UNDETECTED=1; return; }
+  cmp -s "$RECORD_PATH" "$T/plant-$name.md" && { echo "CONTROL $name undetected (the planted mutation changed nothing)"; UNDETECTED=1; return; }
   /bin/bash "$0" --record "$T/plant-$name.md" > "$T/plant-$name.out" 2>&1
   rc=$?
   if [ "$rc" = 1 ] && grep -q "^FINDING $tok " "$T/plant-$name.out"; then
@@ -403,7 +404,7 @@ plant bad-status record.status
 # A filled (c) cell at the thresholds commit is detected by the same function the real check uses.
 # The planted copy gets one filled cell in an otherwise pending row, whatever the real record holds now.
 awk 'BEGIN { s = 0 } /^## / { s = (index($0, "## (c) ") == 1) } s && index($0, "| skeleton LOC |") == 1 { print "| skeleton LOC | 123 | pending |"; next } { print }' \
-  "$REC" > "$T/plant-filled.md"
+  "$RECORD_PATH" > "$T/plant-filled.md"
 NFIND=0 FIRST=""
 if cells_pending "$T/plant-filled.md" >/dev/null; then
   echo "CONTROL measured-cell undetected (a filled (c) cell was accepted)"; UNDETECTED=1
