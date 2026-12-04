@@ -20,3 +20,7 @@ echo-feedback
 master-flg
 registers
 determinism
+signed-voice-output
+signed-envelope-zero
+signed-pitch-noise
+signed-echo

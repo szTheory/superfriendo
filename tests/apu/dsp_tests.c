@@ -695,6 +695,113 @@ static void t_determinism(void) {
   end("determinism");
 }
 
+static void t_signed_voice_output(void) {
+  int expected_outx = 255;
+#ifdef XKQ_DSP_PLANT_SIGNED_VOICE
+  expected_outx = 254;
+#endif
+  begin();
+  fresh();
+  /* Range 2 nibble F decodes to -2; at sample 7 phase zero the weighted sum is -684,
+     floor(-684/2048)*2 = -2. The envelope product floor(-2*2032/2048) stays -2.
+     Left voice/master floors are floor(-2*127/128) = -2 twice; right voice volume
+     -128 yields +2, while right master volume is zero. */
+  block(0x200, 0x20, 0xF0, 0x00);
+  dir_entry(0, 0x200, 0x200);
+  w(0x5D, 0x01); w(0x0C, 0x7F); w(0x1C, 0x00);
+  w(0x4D, 0x01); w(0x6D, 0x40); w(0x7D, 0x01); w(0x6C, 0x00);
+  voice(0, 0, 0x1000, 0x7F, 0x7F);
+  w(0x01, 0x80);
+  w(XKQ_DSP_KON, 1);
+  run(7);
+  check("signed-voice-output", xkq_core_dsp_read(&dsp, 0x00) == 0x7F, "left voice volume", xkq_core_dsp_read(&dsp, 0x00), 0x7F);
+  check("signed-voice-output", xkq_core_dsp_read(&dsp, 0x01) == 0x80, "right voice volume", xkq_core_dsp_read(&dsp, 0x01), 0x80);
+  check("signed-voice-output", dsp.v_prev_out[0] == -2, "post-envelope sample", dsp.v_prev_out[0], -2);
+  check("signed-voice-output", dsp.out_l == -2 && dsp.out_r == 0, "mixed stereo output", dsp.out_l, -2);
+  check("signed-voice-output", xkq_core_dsp_read(&dsp, 0x08) == 127, "ENVX at envelope 2032", xkq_core_dsp_read(&dsp, 0x08), 127);
+  check("signed-voice-output", xkq_core_dsp_read(&dsp, 0x09) == (uint8_t)expected_outx,
+        "negative OUTX byte", xkq_core_dsp_read(&dsp, 0x09), expected_outx);
+  check("signed-voice-output", ram[0x4018] == 0xFE && ram[0x4019] == 0xFF &&
+        ram[0x401A] == 0x02 && ram[0x401B] == 0x00, "negative echo slot is little-endian FE FF 02 00", ram[0x4018], 0xFE);
+  end("signed-voice-output");
+}
+
+static void t_signed_envelope_zero(void) {
+  uint8_t envx;
+  begin();
+  /* With E=0, floor((E-1)/256)+1 is zero; a clocked exponential decay must not
+     make the envelope negative. The first decay event also reaches SL=0 sustain. */
+  source_env_setup(0xF0, 0x1F, 0, XKQ_DSP_MODE_DECAY, 0);
+  run_counter(0);
+  check("signed-envelope-zero", dsp.v_env[0] == 0 && dsp.v_mode[0] == XKQ_DSP_MODE_SUSTAIN,
+        "decay at zero remains zero and enters sustain", dsp.v_env[0], 0);
+  check("signed-envelope-zero", xkq_core_dsp_read(&dsp, 0x08) == 0, "decay ENVX at zero", xkq_core_dsp_read(&dsp, 0x08), 0);
+
+  source_env_setup(0xF0, 0x1F, 0, XKQ_DSP_MODE_SUSTAIN, 0);
+  run_counter(0);
+  check("signed-envelope-zero", dsp.v_env[0] == 0 && dsp.v_mode[0] == XKQ_DSP_MODE_SUSTAIN,
+        "sustain exponential event at zero remains zero", dsp.v_env[0], 0);
+  check("signed-envelope-zero", xkq_core_dsp_read(&dsp, 0x08) == 0, "sustain ENVX at zero", xkq_core_dsp_read(&dsp, 0x08), 0);
+
+  source_env_setup(0, 0, 0xBF, XKQ_DSP_MODE_ATTACK, 0);
+  run_counter(0);
+  check("signed-envelope-zero", dsp.v_env[0] == 0, "exponential GAIN event at zero remains zero", dsp.v_env[0], 0);
+  envx = xkq_core_dsp_read(&dsp, 0x08);
+  check("signed-envelope-zero", envx == 0, "exponential GAIN ENVX at zero", envx, 0);
+
+  /* From 257, floor((257-1)/256)+1 = 2, leaving envelope 255 and ENVX 15. */
+  source_env_setup(0, 0, 0xBF, XKQ_DSP_MODE_ATTACK, 257);
+  run_counter(0);
+  check("signed-envelope-zero", dsp.v_env[0] == 255, "exponential GAIN crosses the 256 boundary", dsp.v_env[0], 255);
+  check("signed-envelope-zero", xkq_core_dsp_read(&dsp, 0x08) == 15, "ENVX at 255", xkq_core_dsp_read(&dsp, 0x08), 15);
+  end("signed-envelope-zero");
+}
+
+static void t_signed_pitch_noise(void) {
+  begin();
+  fresh();
+  block(0x200, 0x20, 0x00, 0x00);
+  dir_entry(0, 0x200, 0x200);
+  w(0x5D, 0x01);
+  voice(0, 0, 0x1000, 0, 0x7F);
+  voice(1, 0, 0x1001, 0, 0x7F);
+  w(0x3D, 0x01);                      /* voice 0 samples the held LFSR */
+  w(0x2D, 0x02);                      /* voice 1 pitch-modulates from voice 0 */
+  dsp.noise = 0x4001u;                /* rate zero holds 0x4001; doubled signed word is -32766 */
+  w(XKQ_DSP_KON, 0x03);
+  run(6);
+  /* floor(-32766*2032/2048) = -32511; OUTX is uint8(floor(-32511/256)) = 0x81.
+     PMON first floors -32511/32 to -1016, then floor(-1016*4097/1024) = -4065,
+     leaving pitch 32 for the first counter advance. */
+  check("signed-pitch-noise", dsp.v_prev_out[0] == -32511, "negative noise voice sample", dsp.v_prev_out[0], -32511);
+  check("signed-pitch-noise", xkq_core_dsp_read(&dsp, 0x09) == 0x81, "negative noise OUTX byte", xkq_core_dsp_read(&dsp, 0x09), 0x81);
+  check("signed-pitch-noise", dsp.v_counter[1] == 32u, "two floored negative PMON stages", dsp.v_counter[1], 32);
+  check("signed-pitch-noise", dsp.noise == 0x4001u, "zero noise rate holds the LFSR", dsp.noise, 0x4001);
+  end("signed-pitch-noise");
+}
+
+static void t_signed_echo(void) {
+  begin();
+  fresh();
+  w(0x6D, 0x40); w(0x7D, 0x01);      /* echo words at ESA=$4000 */
+  w(0x6F, 0xFF); w(0x7F, 0x3F);      /* COEF6=-1, COEF7=63 */
+  w(0x0D, 0x41);                     /* EFB=65 */
+  w(0x2C, 0x41); w(0x3C, 0x3F);      /* EVOLL=65, EVOLR=63 */
+  ram[0x4000] = 0xFF; ram[0x4001] = 0xFF; /* signed little-endian -1 */
+  ram[0x4002] = 0x00; ram[0x4003] = 0x80; /* signed little-endian -32768 */
+  dsp.fir_l[7] = 1; dsp.fir_r[7] = -1; /* become older tap 6 after the history shift */
+  run(1);
+  /* The newest history is floor(-1/2)=-1 and floor(-32768/2)=-16384. The older
+     tap and newest coefficient give FIR values -4 and -32256; EVOL floors to
+     -3 and -15876. EFB floors to -3 and -16380, then unsigned low-bit clearing
+     and byte extraction writes FC FF 04 C0. */
+  check("signed-echo", dsp.fir_l[7] == -1 && dsp.fir_r[7] == -16384, "signed newest FIR history", dsp.fir_l[7], -1);
+  check("signed-echo", dsp.out_l == -3 && dsp.out_r == -15876, "signed EVOL output", dsp.out_l, -3);
+  check("signed-echo", ram[0x4000] == 0xFC && ram[0x4001] == 0xFF &&
+        ram[0x4002] == 0x04 && ram[0x4003] == 0xC0, "signed feedback bytes FC FF 04 C0", ram[0x4000], 0xFC);
+  end("signed-echo");
+}
+
 int main(void) {
 #ifdef XKQ_DSP_TAP
   puts("TAP version 13");
@@ -720,6 +827,10 @@ int main(void) {
   t_master_flg();
   t_registers();
   t_determinism();
+  t_signed_voice_output();
+  t_signed_envelope_zero();
+  t_signed_pitch_noise();
+  t_signed_echo();
 #ifdef XKQ_DSP_TAP
   printf("1..%u\n", tap_case);
   return failed ? 1 : 0;
