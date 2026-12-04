@@ -75,7 +75,9 @@ expect_plant() {  # name binary expected-case exact-diagnostic
   run "$binary" "$D/expected"
   [ "$RC" = 1 ] || control_misfire "$name expected exit 1, observed $RC"
   [ "$reason" = apu.test-failed ] || control_misfire "$name expected apu.test-failed, observed ${reason:-pass}"
-  grep -Fqx "$expected_diagnostic" "$D/out" || control_misfire "$name did not report its exact assertion"
+  printf '%s\n' "$expected_diagnostic" > "$D/expected-failures"
+  grep '^FAIL ' "$D/out" > "$D/failures"
+  cmp -s "$D/expected-failures" "$D/failures" || control_misfire "$name emitted unexpected assertion failures"
   if grep -Eq 'AddressSanitizer|UndefinedBehaviorSanitizer|runtime error:' "$D/err"; then
     control_misfire "$name emitted a sanitizer diagnostic"
   fi
