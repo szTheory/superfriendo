@@ -24,7 +24,7 @@ Evidence labels used below:
 
 For each data byte `b`, extract `uH = (b >> 4) & 15` before `uL = b & 15`; those are separate, successive sample positions. Convert either unsigned nibble `u` to its mathematical signed value as `d = u` for `u < 8`, otherwise `d = u - 16`. For the repeated byte `0x11`, range `r=12`, filter 1, and initial history `x₋₁=0, x₋₂=0`: high position `d=+1` gives `R=1/8` and `x₀=1/8`; update history to `(x₋₁,x₋₂)=(1/8,0)`, then low position `d=+1` gives `R=1/8` and `x₁=1/8 + (15/16)(1/8)=31/128`. Repetition does not collapse two positions or reuse stale history.
 
-**Checks —** current model case [`brr-filters`](../../tests/apu/dsp_tests.c#L92); planned Phase 14 source-derived BRR sequence and history assertions. The existing case is not an independent manual oracle.
+**Checks —** current model case [`brr-filters`](../../tests/apu/dsp_tests.c#L103); planned Phase 14 source-derived BRR sequence and history assertions. The existing case is not an independent manual oracle.
 
 ### M-BRR-2 — Normalized sample equation and documented domain
 
@@ -41,7 +41,7 @@ The documented range field is `0..12`; the manual calls 12 the maximum. A filter
 
 **Worked filter-1 expectation — Manual calculation:** input `d=+4`, `r=12`, `x₋₁=1/2`, `x₋₂=0`. Then `R=4×2^(12−15)=1/2`, and `x=1/2+(15/16)(1/2)+0=31/32`.
 
-**Model convention:** the repository's integer sample scale is `2^14`; therefore `(31/32)×16384=15872`. The manual gives the normalized recurrence, not this integer scale. Current model case [`brr-filters`](../../tests/apu/dsp_tests.c#L92) is a model check; planned Phase 14 coverage will add source-derived literal expectations.
+**Model convention:** the repository's integer sample scale is `2^14`; therefore `(31/32)×16384=15872`. The manual gives the normalized recurrence, not this integer scale. Current model case [`brr-filters`](../../tests/apu/dsp_tests.c#L103) is a model check; planned Phase 14 coverage will add source-derived literal expectations.
 
 **Boundary —** input range 12 is within the documented domain. Range 13 is the first value above it. The current model's [`brr-ranges`](../../tests/apu/dsp_tests.c#L71) case records its range-13 output (`d=−1` produces `−2048`) as model behavior only; hardware behavior for range 13 is **Unqualified**. The manual does not establish invalid-range handling.
 
