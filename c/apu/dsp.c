@@ -1,6 +1,7 @@
 /*
- * dsp.c - the S-DSP model (plans 07-04, 07-05). Original implementation of the documented register behaviour; the
- * formulas are written out in docs/apu/dsp-model.md and the tests derive their expectations from that text.
+ * dsp.c - the S-DSP model (plans 07-04, 07-05). Source-mapped BRR and envelope equations are tracked in
+ * docs/apu/source-map.md; integer scale, floor, clamp, wrap and event scheduling remain repository model conventions
+ * where the source does not specify them. The Phase 14 literal expectations are independently derived from that map.
  */
 #include "dsp.h"
 
@@ -18,6 +19,14 @@ static int32_t clamp16(int32_t v) {
   if (v > 32767) return 32767;
   if (v < -32768) return -32768;
   return v;
+}
+
+/* Finite model arithmetic: denominator is positive and operands are bounded by decoded sample/history limits. */
+static int32_t brr_floor_div(int32_t numerator, int32_t denominator) {
+  int32_t quotient = numerator / denominator;
+  int32_t remainder = numerator % denominator;
+  if (remainder < 0) quotient -= 1;
+  return quotient;
 }
 
 static int32_t s8(uint8_t v) { return (int32_t)(int8_t)v; }
@@ -85,17 +94,23 @@ static void decode_block(xkq_core_dsp *d, uint32_t v, const uint8_t *ram) {
   int32_t n, s, p1, p2;
   for (i = 0; i < 16u; i++) {
     uint32_t byte = ram[(a + 1u + (i >> 1)) & 0xFFFFu];
+    int32_t scale;
     n = (int32_t)((i & 1u) ? (byte & 0xFu) : (byte >> 4));
     if (n >= 8) n -= 16;
-    if (range <= 12u) s = (n * (int32_t)(1u << range)) >> 1;
+    if (range <= 12u) {
+      scale = (int32_t)(1u << range); /* range <= 12, so this unsigned factor fits int32_t */
+      s = brr_floor_div(n * scale, 2);
+    }
     else s = (n < 0) ? -2048 : 0;
     p1 = (i >= 1u) ? d->v_buf[v][i - 1u] : d->v_hist[v][2];
     p2 = (i >= 2u) ? d->v_buf[v][i - 2u] : ((i == 1u) ? d->v_hist[v][2] : d->v_hist[v][1]);
-    if (filter == 1u) s += p1 + ((-p1) >> 4);
-    else if (filter == 2u) s += (p1 * 2) + ((-(p1 * 3)) >> 5) - p2 + (p2 >> 4);
-    else if (filter == 3u) s += (p1 * 2) + ((-(p1 * 13)) >> 6) - p2 + ((p2 * 3) >> 4);
+    if (filter == 1u) s += p1 + brr_floor_div(-p1, 16);
+    else if (filter == 2u) s += (p1 * 2) + brr_floor_div(-(p1 * 3), 32) - p2 + brr_floor_div(p2, 16);
+    else if (filter == 3u) s += (p1 * 2) + brr_floor_div(-(p1 * 13), 64) - p2 + brr_floor_div(p2 * 3, 16);
     s = clamp16(s);
-    s = (int32_t)((uint32_t)s << 17) >> 17; /* wrap to 15 bits */
+    /* Explicit signed 15-bit wrap after int16 clamp; this adjustment remains representable in int32_t. */
+    if (s > 16383) s -= 32768;
+    else if (s < -16384) s += 32768;
     d->v_buf[v][i] = s;
   }
 }
