@@ -100,7 +100,7 @@ static void t_brr_ranges(void) {
   fresh();
   /* range 12, filter 0: nibble 7 -> (7<<12)>>1 = 14336; nibble F (-1) -> (-4096)>>1 = -2048; nibble 8 (-8) -> -32768>>1 = -16384; 0 -> 0 */
   block(0x200, 0xC0, 0x7F, 0x00); ram[0x202] = 0x80;
-  /* range 13 (invalid): nibble 7 -> 0, nibble F -> -2048 */
+  /* Range 13 is outside the documented 0–12 domain; these retained outputs are model-only: nibble 7 -> 0, F -> -2048. */
   block(0x210, 0xD0, 0x7F, 0x00);
   /* range 0: nibble 7 -> (7*1)>>1 = 3; nibble F (-1) -> (-1)>>1 = -1 (arithmetic) */
   block(0x220, 0x00, 0x7F, 0x00);
