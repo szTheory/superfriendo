@@ -4746,6 +4746,12 @@ static int32_t apu_sample(const xkq_core_sys *s, uint64_t n, uint32_t channel) {
  * 1357, 6774, 8128. Left volume $40: (out * 64) >> 7 = 678, 3387, 4064 and master $40: 339, 1693, 2032. Right volume $20:
  * 339, 1693, 2032 then master $40: 169, 846, 1016. */
 static int apu_note_matches(const xkq_core_sys *s, uint64_t *first_out) {
+  static const uint8_t expected_s16le[] = {
+      0x53u, 0x01u, 0xA9u, 0x00u, 0x9Du, 0x06u, 0x4Eu, 0x03u, 0xF0u, 0x07u, 0xF8u, 0x03u,
+  };
+  uint8_t copied_s16le[sizeof(expected_s16le)];
+  const uint32_t frame_bytes = 4u;
+  const uint32_t expected_frames = (uint32_t)(sizeof(expected_s16le) / frame_bytes);
   uint64_t n = s->snes_apu_dsp_n;
   uint64_t m;
   uint64_t i;
@@ -4754,6 +4760,8 @@ static int apu_note_matches(const xkq_core_sys *s, uint64_t *first_out) {
   for (m = 0u; m < n && apu_sample(s, m, 0u) == 0 && apu_sample(s, m, 1u) == 0; m++) {}
   if (m < 6u || m + 40u >= n) return 0;
   *first_out = m;
+  if (xkq_core_snes_audio_copy(s, m, expected_frames, copied_s16le) == 0u) return 0;
+  if (memcmp(copied_s16le, expected_s16le, sizeof(expected_s16le)) != 0) ok = 0;
   if (apu_sample(s, m, 0u) != 339 || apu_sample(s, m, 1u) != 169) ok = 0;
   if (apu_sample(s, m + 1u, 0u) != 1693 || apu_sample(s, m + 1u, 1u) != 846) ok = 0;
   for (i = 2u; i < 40u; i++) {
