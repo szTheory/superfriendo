@@ -10,7 +10,7 @@ This report lists claims and does not validate their statements: the evidence of
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: the standalone S-DSP software model produces native-rate stereo samples; documented BRR recurrence and ADSR/GAIN single-event behavior are checked against input-derived expectations, older noise, pitch, echo and mix regressions remain hand-derived model checks, and a core-source scan finds no resampling pattern
+- statement: Standalone S-DSP model emits native-rate stereo. Checks: input-derived BRR recurrence and single ADSR/GAIN events; hand-derived noise/pitch/echo/mix. Core-source scan finds no resampling pattern.
 - evidence: dsp-tests (inventory rung L0), apu04-native-rate (inventory rung L0), audio-claim-ipl (inventory rung L0), apu-purity (inventory rung L0)
 - not tested (7):
   - IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
