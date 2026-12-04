@@ -77,6 +77,14 @@ static void steady_setup(void) {
   w(0x5D, 0x01); w(0x0C, 0x7F); w(0x1C, 0x7F); w(0x6C, 0x20);
   voice(0, 0, 0x1000, 0x40, 0x7F);
 }
+static void source_env_setup(uint8_t adsr1, uint8_t adsr2, uint8_t gain, uint8_t mode, int32_t env) {
+  steady_setup();
+  w(0x05, adsr1); w(0x06, adsr2); w(0x07, gain);
+  w(XKQ_DSP_KON, 1);
+  run(5); /* pass the model's key-on delay before seeding one-event state */
+  dsp.v_env[0] = env;
+  dsp.v_mode[0] = mode;
+}
 
 static void t_silence(void) {
   uint32_t i;
@@ -315,6 +323,45 @@ static void t_adsr(void) {
   end("adsr");
 }
 
+static void t_adsr_source_events(void) {
+  uint8_t envx;
+  begin();
+  /* M-ENV-1: E=1/2, then one attack event gives 1/2+1/64=33/64;
+     model scale 2048 converts this to 1056. */
+  source_env_setup(0x80, 0, 0, XKQ_DSP_MODE_ATTACK, 1024);
+  run_counter(2048);
+  check("adsr-source-events", dsp.v_env[0] == 1056 && dsp.v_mode[0] == XKQ_DSP_MODE_ATTACK,
+        "one attack event: 33/64 at model scale", dsp.v_env[0], 1056);
+  envx = xkq_core_dsp_read(&dsp, 0x08);
+  check("adsr-source-events", envx == 66 && (envx & 0x80u) == 0,
+        "ENVX model conversion floor(1056/16), D7 zero", envx, 66);
+
+  /* Counter 2049 does not fire rate 1; this selected no-event result is model scheduling only. */
+  source_env_setup(0x80, 0, 0, XKQ_DSP_MODE_ATTACK, 1024);
+  run_counter(2049);
+  check("adsr-source-events", dsp.v_env[0] == 1024, "model no-event leaves attack at 1024", dsp.v_env[0], 1024);
+
+  /* M-ENV-1: E=1/2 and one decay event gives (1/2)(255/256)=255/512;
+     the repository's 2048 scale yields 1020 and its SL=3 transition reaches sustain. */
+  source_env_setup(0xF0, 0x7F, 0, XKQ_DSP_MODE_DECAY, 1024);
+  run_counter(2048);
+  check("adsr-source-events", dsp.v_env[0] == 1020 && dsp.v_mode[0] == XKQ_DSP_MODE_SUSTAIN,
+        "one decay event: 255/512, model transition to sustain", dsp.v_env[0], 1020);
+  envx = xkq_core_dsp_read(&dsp, 0x08);
+  check("adsr-source-events", envx == 63 && (envx & 0x80u) == 0,
+        "ENVX model conversion floor(1020/16), D7 zero", envx, 63);
+
+  /* M-ENV-1: sustain E=3/8 gives (3/8)(255/256)=765/2048 after one update. */
+  source_env_setup(0x80, 0x7F, 0, XKQ_DSP_MODE_SUSTAIN, 768);
+  run_counter(0x1000);
+  check("adsr-source-events", dsp.v_env[0] == 765 && dsp.v_mode[0] == XKQ_DSP_MODE_SUSTAIN,
+        "one sustain event: 765/2048", dsp.v_env[0], 765);
+  envx = xkq_core_dsp_read(&dsp, 0x08);
+  check("adsr-source-events", envx == 47 && (envx & 0x80u) == 0,
+        "ENVX model conversion floor(765/16), D7 zero", envx, 47);
+  end("adsr-source-events");
+}
+
 static void t_gain_and_release(void) {
   uint32_t i;
   begin();
@@ -345,6 +392,70 @@ static void t_gain_and_release(void) {
   check("gain-and-release", dsp.v_env[0] == 0, "release clamps at 0", dsp.v_env[0], 0);
   for (i = 0; i < 3u; i++) { run(1); check("gain-and-release", dsp.out_l == 0, "silent after release", dsp.out_l, 0); }
   end("gain-and-release");
+}
+
+static void t_gain_source_events(void) {
+  uint8_t envx;
+  int32_t expected_at_threshold = 1544;
+#ifdef XKQ_DSP_PLANT_ENV_SOURCE
+  expected_at_threshold = 1545;
+#endif
+  begin();
+  /* M-ENV-2 direct GAIN selection; the model's 64×16 conversion is a convention. */
+  source_env_setup(0, 0, 0x40, XKQ_DSP_MODE_ATTACK, 0);
+  run_counter(0x1000);
+  check("gain-source-events", dsp.v_env[0] == 1024, "direct GAIN $40 uses model scale 64*16", dsp.v_env[0], 1024);
+  envx = xkq_core_dsp_read(&dsp, 0x08);
+  check("gain-source-events", envx == 64 && (envx & 0x80u) == 0, "direct GAIN ENVX 64 and D7 zero", envx, 64);
+
+  /* M-ENV-2 from E=1/2: 31/64×2048=992; (255/512)×2048=1020; 33/64×2048=1056. */
+  source_env_setup(0, 0, 0x9F, XKQ_DSP_MODE_ATTACK, 1024);
+  run_counter(0x1000);
+  check("gain-source-events", dsp.v_env[0] == 992, "one linear decrease event", dsp.v_env[0], 992);
+  envx = xkq_core_dsp_read(&dsp, 0x08);
+  check("gain-source-events", envx == 62 && (envx & 0x80u) == 0, "linear decrease ENVX 62 and D7 zero", envx, 62);
+
+  source_env_setup(0, 0, 0xBF, XKQ_DSP_MODE_ATTACK, 1024);
+  run_counter(0x1000);
+  check("gain-source-events", dsp.v_env[0] == 1020, "one exponential decrease event", dsp.v_env[0], 1020);
+  envx = xkq_core_dsp_read(&dsp, 0x08);
+  check("gain-source-events", envx == 63 && (envx & 0x80u) == 0, "exponential decrease ENVX 63 and D7 zero", envx, 63);
+
+  source_env_setup(0, 0, 0xDF, XKQ_DSP_MODE_ATTACK, 1024);
+  run_counter(0x1000);
+  check("gain-source-events", dsp.v_env[0] == 1056, "one linear increase event", dsp.v_env[0], 1056);
+  envx = xkq_core_dsp_read(&dsp, 0x08);
+  check("gain-source-events", envx == 66 && (envx & 0x80u) == 0, "linear increase ENVX 66 and D7 zero", envx, 66);
+
+  /* Bent increase: 1535/2048 is below 3/4, so +1/64 gives 1567/2048; ENVX is floor conversion. */
+  source_env_setup(0, 0, 0xFF, XKQ_DSP_MODE_ATTACK, 0x5FF);
+  run_counter(0x1000);
+  check("gain-source-events", dsp.v_env[0] == 1567, "bent increase below normalized 3/4", dsp.v_env[0], 1567);
+  envx = xkq_core_dsp_read(&dsp, 0x08);
+  check("gain-source-events", envx == 97 && (envx & 0x80u) == 0, "bent ENVX below 3/4 is 97 and D7 zero", envx, 97);
+
+  /* At exactly 3/4, the source formula's smaller +1/256 branch is observed through the repository's pre-event
+     integer comparison (env < 0x600); this equality choice is a model convention, not a cadence claim. */
+  source_env_setup(0, 0, 0xFF, XKQ_DSP_MODE_ATTACK, 0x600);
+  run_counter(0x1000);
+  check("gain-source-events", dsp.v_env[0] == expected_at_threshold,
+        "bent increase at normalized 3/4 uses model equality branch", dsp.v_env[0], expected_at_threshold);
+  envx = xkq_core_dsp_read(&dsp, 0x08);
+  check("gain-source-events", envx == 96 && (envx & 0x80u) == 0, "bent ENVX at 3/4 is 96 and D7 zero", envx, 96);
+
+  /* Release has no formula in the source map: retain these steps as repository model behavior only. */
+  source_env_setup(0, 0, 0x40, XKQ_DSP_MODE_ATTACK, 24);
+  w(XKQ_DSP_KOFF, 1);
+  run(1);
+  check("gain-source-events", dsp.v_env[0] == 16 && dsp.v_mode[0] == XKQ_DSP_MODE_RELEASE,
+        "model release first step from 24", dsp.v_env[0], 16);
+  check("gain-source-events", xkq_core_dsp_read(&dsp, 0x08) == 1, "model release ENVX at 16", xkq_core_dsp_read(&dsp, 0x08), 1);
+  run(1);
+  check("gain-source-events", dsp.v_env[0] == 8, "model release second step", dsp.v_env[0], 8);
+  run(1);
+  check("gain-source-events", dsp.v_env[0] == 0 && xkq_core_dsp_read(&dsp, 0x08) == 0,
+        "model release floor and ENVX at zero", dsp.v_env[0], 0);
+  end("gain-source-events");
 }
 
 static void t_endx_loop_end(void) {
@@ -596,7 +707,9 @@ int main(void) {
   t_kernel();
   t_voice_output();
   t_adsr();
+  t_adsr_source_events();
   t_gain_and_release();
+  t_gain_source_events();
   t_endx_loop_end();
   t_pitch();
   t_pitch_modulation();

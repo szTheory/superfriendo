@@ -7,7 +7,9 @@ brr-filters
 kernel
 voice-output
 adsr
+adsr-source-events
 gain-and-release
+gain-source-events
 endx-loop-end
 pitch
 pitch-modulation
