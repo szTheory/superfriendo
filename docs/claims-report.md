@@ -16,9 +16,9 @@ This report lists claims and does not validate their statements: the evidence of
   - IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
   - hardware equivalence: Phase 14's BRR and envelope expectations are independently calculated from docs/apu/source-map.md; older noise, pitch, echo and mix regressions are hand-derived from docs/apu/dsp-model.md, and no hardware measurement or other emulator output is used
   - the interpolation kernel is an original cubic B-spline, not the hardware gaussian table; band-limiting and level differ, so the model's output is not the hardware's output
-  - 32 hardware time slots, register timing inside a sample, key-on and counter phase quirks and echo clamping order are not modelled
-  - this claim is about the standalone unit; the machine integration is the separate claim apu-integrated-001
-  - the resampling scan is a pattern tripwire and cannot see a resampler written without those words
+  - 32 hardware time slots, register timing inside a sample, key-on and counter phase quirks, echo clamping order and physical bus timing are not modelled
+  - this claim is about the standalone unit; machine integration is the separate claim apu-integrated-001, whose positive and control cases are [apu.ipl-upload-note](../tests/core/core_tests.c#L4773), [apu.negative-controls](../tests/core/core_tests.c#L4821) and [apu.silent-without-traffic](../tests/core/core_tests.c#L4851)
+  - the resampling scan is a pattern tripwire and cannot see a resampler written without those words; no host playback or device path is tested here
   - any hardware behaviour; no hardware profile is confirmed
 
 ### apu-integrated-001
@@ -29,13 +29,13 @@ This report lists claims and does not validate their statements: the evidence of
 - evidence: core-tests (inventory rung L0), apu04-native-rate (inventory rung L0), audio-claim-ipl (inventory rung L0), dsp-tests (inventory rung L0), apu-tests (inventory rung L0), core-purity (inventory rung L0), wasm-core-object (inventory rung L0)
 - not tested (9):
   - IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
-  - hardware equivalence: the oracles are derived by hand from docs/apu/dsp-model.md, the model's own text; no hardware measurement and no other emulator's output is used
+  - hardware equivalence: the sample count, left/right decoded values and three copied S16LE frames (0x53 0x01 0xA9 0x00, 0x9D 0x06 0x4E 0x03, 0xF0 0x07 0xF8 0x03) are bounded L0 model observations, not hardware evidence; [apu.ipl-upload-note](../tests/core/core_tests.c#L4773), [apu.negative-controls](../tests/core/core_tests.c#L4821) and [apu.silent-without-traffic](../tests/core/core_tests.c#L4851)
   - the DSP interpolation is an original cubic B-spline, not the hardware gaussian table, so the output of a real program differs from hardware in band-limiting and level
   - SMP clock: 32 SMP cycles per 32 kHz sample, about 1.024 MHz from the master clock, is a model assumption (profile s0-ntsc-lorom smp_dsp_ratio), not a hardware measurement; the SMP runs instruction-atomically in catch-up and the DSP runs once per sample, not in 32 time slots
   - any commercial or third-party sound program, sound driver or ARAM image; the only upload tested is one original hand-assembled program
-  - timing of the upload against real hardware, the IPL's boot cycle count, and ARAM, DSP and SMP register power-on state (zero ARAM and DSP defaults except FLG $E0 are model choices)
+  - physical bus timing and timing of the upload against real hardware, the IPL's boot cycle count, and ARAM, DSP and SMP register power-on state (zero ARAM and DSP defaults except FLG $E0 are model choices)
   - audio quality, mixing level, clipping, and echo behaviour inside the machine run; echo is exercised only by the standalone dsp-tests
-  - the machine's resampling-free contract is a pattern tripwire (apu04-native-rate) plus the native-rate contract text; no host audio path, device or rate conversion exists or is tested
+  - the machine's resampling-free contract is a pattern tripwire (apu04-native-rate) plus native-rate contract text; host playback, audio devices and rate conversion are not tested
   - any hardware behaviour; no hardware profile is confirmed
 
 ### apu-map-001
