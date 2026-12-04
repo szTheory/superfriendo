@@ -24,7 +24,7 @@ Evidence labels used below:
 
 For each data byte `b`, extract `uH = (b >> 4) & 15` before `uL = b & 15`; those are separate, successive sample positions. Convert either unsigned nibble `u` to its mathematical signed value as `d = u` for `u < 8`, otherwise `d = u - 16`. For the repeated byte `0x11`, range `r=12`, filter 1, and initial history `x₋₁=0, x₋₂=0`: high position `d=+1` gives `R=1/8` and `x₀=1/8`; update history to `(x₋₁,x₋₂)=(1/8,0)`, then low position `d=+1` gives `R=1/8` and `x₁=1/8 + (15/16)(1/8)=31/128`. Repetition does not collapse two positions or reuse stale history.
 
-**Checks —** [`brr-source-range-edges`](../../tests/apu/dsp_tests.c#L119) covers high-before-low nibble order, signed endpoints, and the documented range domain. [`brr-source-filter-history`](../../tests/apu/dsp_tests.c#L167) supplies advancing history for filters 1–3. The older [`brr-filters`](../../tests/apu/dsp_tests.c#L214) case remains a separate model regression, not an independent manual oracle.
+**Checks —** [`brr-source-range-edges`](../../tests/apu/dsp_tests.c#L119) covers high-before-low nibble order, signed endpoints, and the documented range domain. [`brr-source-filter-history`](../../tests/apu/dsp_tests.c#L167) supplies advancing history for filters 1–3. The older [`brr-filters`](../../tests/apu/dsp_tests.c#L224) case remains a separate model regression, not an independent manual oracle.
 
 ### M-BRR-2 — Normalized sample equation and documented domain
 
@@ -43,9 +43,9 @@ The documented range field is `0..12`; the manual calls 12 the maximum. A filter
 
 **Model convention:** the repository's integer sample scale is `2^14`; therefore `(31/32)×16384=15872`. The manual gives the normalized recurrence, not this integer scale.
 
-**Checks —** [`brr-source-range-edges`](../../tests/apu/dsp_tests.c#L119) compares literal expected values for ranges 0–12 after the separate `2^14` conversion. [`brr-source-filter-history`](../../tests/apu/dsp_tests.c#L167) checks the filter-1, filter-2, and filter-3 recurrences with explicit prior samples. The retained range-13 value is in [`brr-ranges`](../../tests/apu/dsp_tests.c#L71) and is model-only.
+**Checks —** [`brr-source-range-edges`](../../tests/apu/dsp_tests.c#L119) compares literal expected values for ranges 0–12 after the separate `2^14` conversion. [`brr-source-filter-history`](../../tests/apu/dsp_tests.c#L167) checks the filter-1, filter-2, and filter-3 recurrences with explicit prior samples. The retained range-13 value is in [`brr-ranges`](../../tests/apu/dsp_tests.c#L98) and is model-only.
 
-**Boundary —** input range 12 is within the documented domain. Range 13 is the first value above it. The current model's [`brr-ranges`](../../tests/apu/dsp_tests.c#L71) case records its range-13 output (`d=−1` produces `−2048`) as model behavior only; hardware behavior for range 13 is **Unqualified**. The manual does not establish invalid-range handling.
+**Boundary —** input range 12 is within the documented domain. Range 13 is the first value above it. The current model's [`brr-ranges`](../../tests/apu/dsp_tests.c#L98) case records its range-13 output (`d=−1` produces `−2048`) as model behavior only; hardware behavior for range 13 is **Unqualified**. The manual does not establish invalid-range handling.
 
 ### M-BRR-3 — Signed nibble text and integer conversion
 
@@ -53,9 +53,9 @@ The documented range field is `0..12`; the manual calls 12 the maximum. A filter
 
 **Model convention —** do rational arithmetic before integer conversion. For example, `d=−1`, `r=0` gives `R=−1/32768`; with the repository's `2^14` scale the intermediate is `−1/2`. Truncation toward zero is `0`; floor is `−1`. Where matching the existing arithmetic-shift model convention means floor, define it with a positive denominator and bounded representable operands: `q=n/d`, `rem=n%d`, then decrement `q` when `rem<0`. Do not rely on a negative signed shift to choose rounding.
 
-**Checks —** [`brr-source-range-edges`](../../tests/apu/dsp_tests.c#L119) checks `$78` and `$F0` as successive signed nibble inputs, including scaled `−1/2` floor behavior. The retained [`brr-ranges`](../../tests/apu/dsp_tests.c#L71) range-13 output is explicitly model-only.
+**Checks —** [`brr-source-range-edges`](../../tests/apu/dsp_tests.c#L119) checks `$78` and `$F0` as successive signed nibble inputs, including scaled `−1/2` floor behavior. The retained [`brr-ranges`](../../tests/apu/dsp_tests.c#L98) range-13 output is explicitly model-only.
 
-The source does not specify the repository's integerization. The current decoder's clamp-to-signed-16-bit followed by 15-bit wrap is a **Model convention** ([decoder](../../c/apu/dsp.c#L97), [model description](dsp-model.md)); neither its order nor invalid-range behavior is sourced by the manual. Use bounded wide intermediates and positive denominators, with no negative signed shifts, out-of-range signed conversions, or signed overflow. The cited portable-arithmetic support is [WG14 N1570](https://www.open-std.org/JTC1/SC22/WG14/www/docs/n1570.pdf), the **2011 committee draft**, §§6.3.1.3, 6.5, 6.5.5, and 6.5.7; exact published C17 wording is not claimed here.
+The source does not specify the repository's integerization. The current decoder's clamp-to-signed-16-bit followed by 15-bit wrap is a **Model convention** ([decoder](../../c/apu/dsp.c#L110), [model description](dsp-model.md)); neither its order nor invalid-range behavior is sourced by the manual. Use bounded wide intermediates and positive denominators, with no negative signed shifts, out-of-range signed conversions, or signed overflow. The cited portable-arithmetic support is [WG14 N1570](https://www.open-std.org/JTC1/SC22/WG14/www/docs/n1570.pdf), the **2011 committee draft**, §§6.3.1.3, 6.5, 6.5.5, and 6.5.7; exact published C17 wording is not claimed here.
 
 ## DSP register access
 
@@ -85,7 +85,7 @@ The source does not specify the repository's integerization. The current decoder
 
 **Printed conflict —** the rendered next page, §3-7 printed 3-7-5/PDF 172, labels Table 3-7-3's exponential-decrease column `0 → 1/10` and lists rounded durations. Both statements are present in the scanned print, not just its text layer. The heading conflicts with the preceding page's decrease formula as a direction/target description; the rounded duration and heading do not define an exact update schedule. Exact elapsed-sample cadence and a schedule inferred from that table are **Unqualified**.
 
-**Checks —** [`gain-source-events`](../../tests/apu/dsp_tests.c#L397) checks direct GAIN and one-event results for linear decrease, exponential decrease, linear increase, and bent increase on both sides of normalized `3/4`. The test labels the `0x600` integer threshold and event selection as model conventions; release remains a model-only result. The older [`gain-and-release`](../../tests/apu/dsp_tests.c#L205) case remains a model regression.
+**Checks —** [`gain-source-events`](../../tests/apu/dsp_tests.c#L397) checks direct GAIN and one-event results for linear decrease, exponential decrease, linear increase, and bent increase on both sides of normalized `3/4`. The test labels the `0x600` integer threshold and event selection as model conventions; release remains a model-only result. The older [`gain-and-release`](../../tests/apu/dsp_tests.c#L365) case remains a model regression.
 
 ## ENVX
 
