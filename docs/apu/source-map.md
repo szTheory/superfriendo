@@ -52,3 +52,69 @@ The documented range field is `0..12`; the manual calls 12 the maximum. A filter
 **Model convention —** do rational arithmetic before integer conversion. For example, `d=−1`, `r=0` gives `R=−1/32768`; with the repository's `2^14` scale the intermediate is `−1/2`. Truncation toward zero is `0`; floor is `−1`. Where matching the existing arithmetic-shift model convention means floor, define it with a positive denominator and bounded representable operands: `q=n/d`, `rem=n%d`, then decrement `q` when `rem<0`. Do not rely on a negative signed shift to choose rounding.
 
 The source does not specify the repository's integerization. The current decoder's clamp-to-signed-16-bit followed by 15-bit wrap is a **Model convention** ([decoder](../../c/apu/dsp.c#L97), [model description](dsp-model.md)); neither its order nor invalid-range behavior is sourced by the manual. Use bounded wide intermediates and positive denominators, with no negative signed shifts, out-of-range signed conversions, or signed overflow. The cited portable-arithmetic support is [WG14 N1570](https://www.open-std.org/JTC1/SC22/WG14/www/docs/n1570.pdf), the **2011 committee draft**, §§6.3.1.3, 6.5, 6.5.5, and 6.5.7; exact published C17 wording is not claimed here.
+
+## DSP register access
+
+### M-DSP-1 — Select before each data transfer
+
+**Manual —** §3-6, printed 3-6-1/PDF 167: load a DSP register address through `$F2`; write or read the selected register's data through `$F3`. §3-7, printed 3-7-1/PDF 168, maps address `$00` to voice 0 left volume (VOLL).
+
+**Input and ordered operation:** select `$00` by writing `$00` to `$F2`; write `$20` to `$F3`; select `$00` again by writing `$00` to `$F2`; read `$F3`. The register-map meaning makes the target voice 0 VOLL. The expected `$20` readback is a **Model convention** for this writable-register test input; the manual establishes the address/data access sequence, not a physical readback observation. Address selection precedes every transfer.
+
+**Checks —** current [`registers`](../../tests/apu/dsp_tests.c#L441) uses the direct DSP model helper, not the guest's `$F2/$F3` route. Current guest case [`apu.ipl-upload-note`](../../tests/core/core_tests.c#L4765) exercises the uploaded SPC program's `$F2/$F3` writes and checks model state; it does not establish a source-derived guest readback. Planned Phase 14 coverage: a standalone source-derived register assertion. Planned Phase 15 coverage: guest-path selection, write, and read assertions. These are model/test checks, not bus-timing observations on hardware.
+
+## ADSR and GAIN
+
+### M-ENV-1 — ADSR attack and decay/sustain factors
+
+**Manual —** §3-7, printed 3-7-3/PDF 170. In ADSR mode, the attack rule adds `1/64`; the decay and sustain rule uses the factor `1−1/256 = 255/256`. The page's parameter table provides rounded durations, not a per-output-sample event schedule.
+
+**Worked attack — Manual calculation:** input normalized envelope `E=1/2`, exactly one attack update event. `E′=1/2+1/64=32/64+1/64=33/64`. **Model convention:** with the repository's 2048 envelope scale, `(33/64)×2048=1056`. The manual provides the rational step, not the 2048 scale, event scheduling, transition/clamp policy, or register conversion.
+
+**Checks —** current model case [`adsr`](../../tests/apu/dsp_tests.c#L163); planned Phase 14 source-derived ADSR assertion. The one-event example is not a timing claim.
+
+### M-ENV-2 — GAIN modes and the printed table conflict
+
+**Manual —** §3-7, printed 3-7-4/PDF 171. The rendered page describes five modes: direct designation from D0–D6; linear increase by `1/64`; bent increase by `1/64` through `0.75`, then `1/256` through `1`; linear decrease by `1/64`; and exponential decrease by multiplication by `1−1/256 = 255/256`. It says the present envelope value indicated by ENVX is the initial value.
+
+**Worked exponential step — Manual calculation:** input `E=1/2` and exactly one exponential-decrease update event. `E′=(1/2)×(255/256)=255/512`. **Model convention:** with the repository's 2048 envelope scale, `(255/512)×2048=1020`. This does not choose a per-sample cadence.
+
+**Printed conflict —** the rendered next page, §3-7 printed 3-7-5/PDF 172, labels Table 3-7-3's exponential-decrease column `0 → 1/10` and lists rounded durations. Both statements are present in the scanned print, not just its text layer. The heading conflicts with the preceding page's decrease formula as a direction/target description; the rounded duration and heading do not define an exact update schedule. Exact elapsed-sample cadence and a schedule inferred from that table are **Unqualified**.
+
+**Checks —** current model case [`gain-and-release`](../../tests/apu/dsp_tests.c#L205); planned Phase 14 source-derived single-event and mode coverage. Current case output identifies model behavior only.
+
+## ENVX
+
+### M-ENVX-1 — Present envelope readout
+
+**Manual —** §3-7, printed 3-7-6/PDF 173: ENVX is the present ADSR/GAIN envelope value, is rewritten each `Ts` of `31.25 μsec`, and has seven unsigned bits (D7 is zero).
+
+**Worked conversion — Model convention:** take the independently calculated one-event attack envelope `1056` above. For this bounded, nonnegative model value, `floor(1056/16)=66`, which fits the seven-bit ENVX field. The seven-bit/current-value statement is from the manual; division by 16 and the resulting model readout are repository conventions, not a conversion specified on the cited page.
+
+**Checks —** current model cases [`voice-output`](../../tests/apu/dsp_tests.c#L139) and [`registers`](../../tests/apu/dsp_tests.c#L441); planned Phase 14 source-derived ENVX expectation. The manual's refresh period does not establish the repository's sample-call scheduling.
+
+## Raw sample output
+
+### M-AUDIO-1 — Source rate and repository copy representation
+
+**Manual —** §3-7, printed 3-7-6/PDF 173, gives the ENVX refresh interval `Ts=31.25 μsec`; Chapter 3 §7-3, printed 3-7-12/PDF 179, says source sound is sampled at `32 kHz`. The reciprocal is `1/(31.25×10⁻⁶ seconds)=32,000 per second`, consistent with that separately printed source rate. This arithmetic relates the stated periods; it does not by itself establish the machine's hardware timing or a one-to-one host copy schedule.
+
+**Model convention / API evidence:** the repository emits one stereo signed-16-bit little-endian pair per model DSP sample call ([model description](dsp-model.md), [integration contract](integration.md)). The copy bytes are left sample low byte, left sample high byte, right sample low byte, right sample high byte, as shown by the ring write ([`c/core/sys.c`](../../c/core/sys.c#L565)) and the integration test's channel-byte decode ([`apu_sample`](../../tests/core/core_tests.c#L4738)). These are repository representation and scheduling conventions; neither byte order, channel-copy layout, frame count, interpolation, nor mix level follows from the cited manual pages.
+
+**Checks —** current guest/model case [`apu.ipl-upload-note`](../../tests/core/core_tests.c#L4765) exercises the uploaded diagnostic program and its expected model samples. Current [`apu.negative-controls`](../../tests/core/core_tests.c#L4813) covers tampered input and a stalled upload that never reaches the program; current [`apu.silent-without-traffic`](../../tests/core/core_tests.c#L4843) checks all-zero output when there is no APU traffic. These checks establish behavior of this model path. Planned Phase 15 coverage: guest route, sample count, and raw-byte expectations derived from the source map; none is hardware qualification.
+
+## Evidence limits
+
+APU-05 makes these entries a provenance and correction threshold, not an accuracy claim. The manual and the displayed arithmetic are the independent evidence for source-derived expectations. [`dsp-model.md`](dsp-model.md), [`dsp.c`](../../c/apu/dsp.c), and the linked tests identify repository conventions and current diagnostic behavior; they do not independently prove hardware behavior. Existing [standalone claim](../../claims/apu-dsp-001.claim) and [integrated claim](../../claims/apu-integrated-001.claim) remain diagnostic-only and retain their listed `not_tested` limits.
+
+| Topic | Evidence needed before proposing a downstream core correction |
+|---|---|
+| BRR formula, coefficients, signed nibble, and range | A legible, identity-matched page for the cited equation and coefficients. Resolve the printed `−7 ~ +8` error from the bit encoding or an independent clear source; do not treat range 13 or conversion details as manual behavior. Then make the independently calculated case and model conversion explicit in Phase 14. |
+| `$F2/$F3` | The clear manual interface and register-map pages support the transaction and address meaning. Any guest-route correction also needs a guest-level test that identifies that route; a direct helper check is insufficient. |
+| ADSR and GAIN | Use the legible printed formula and a single explicit update input. To infer exact GAIN direction, duration, or cadence from the conflicting `0 → 1/10` table, first obtain an independent clear or corroborating source that resolves the conflict; the rounded table alone is insufficient. |
+| ENVX conversion | The manual supports the unsigned seven-bit present-value and refresh statements. A correction to the internal-to-ENVX mapping needs a clear or corroborated source for that mapping; the current model's shift cannot serve as its own oracle. |
+| Raw samples and output bytes | Keep manual source rate separate from the repository copy API. A hardware scheduling or byte-format claim needs evidence that directly establishes that hardware behavior; repository tests only establish the repository's contract. |
+
+Unqualified here means the cited source and stated inputs do not support a hardware result. In particular, this ledger does not qualify invalid BRR ranges, exact envelope event cadence, physical DSP timing, audio bytes as hardware output, or any hardware profile. The G9 boundary remains: the machine uses an original clean-room boot routine implementing the documented upload protocol only; it is not byte-equivalent to the Nintendo IPL, and boot timing and post-boot state are not claimed equivalent ([`integration.md`](integration.md)).
+
+Three descriptor-free judgment constraints remain flagged-unverified by automated enforcement: the third-party mirror must not be described as Nintendo-hosted or substituted with a different scan; the PDF, rendered pages, and bulk transcriptions must not be redistributed or treated as rights-cleared by the digest; and manual agreement or model checks must not be promoted to physical-hardware qualification or Nintendo IPL equivalence. Their disclosure is retained here for review.
