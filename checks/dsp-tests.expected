@@ -2,6 +2,7 @@
 silence
 brr-ranges
 brr-source-range-edges
+brr-source-filter-history
 brr-filters
 kernel
 voice-output

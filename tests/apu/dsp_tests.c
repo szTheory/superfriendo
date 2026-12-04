@@ -109,6 +109,13 @@ static void t_brr_ranges(void) {
 }
 
 static void t_brr_source_range_edges(void) {
+  static const struct { uint8_t range; int32_t positive, negative; } range_cases[] = {
+    { 1, 7, -8 }, { 2, 14, -16 }, { 3, 28, -32 }, { 4, 56, -64 },
+    { 5, 112, -128 }, { 6, 224, -256 }, { 7, 448, -512 }, { 8, 896, -1024 },
+    { 9, 1792, -2048 }, { 10, 3584, -4096 }, { 11, 7168, -8192 }, { 12, 14336, -16384 }
+  };
+  char what[72];
+  uint32_t i;
   int32_t expected_negative_half = -1;
   begin();
   fresh();
@@ -129,7 +136,70 @@ static void t_brr_source_range_edges(void) {
   check("brr-source-range-edges", dsp.v_buf[0][2] == expected_negative_half,
         "range 0 low $F: scaled -1/2 uses signed floor", dsp.v_buf[0][2], expected_negative_half);
   check("brr-source-range-edges", dsp.v_buf[0][3] == 0, "range 0 low $0 remains zero", dsp.v_buf[0][3], 0);
+  /* M-BRR-2: for high +7 and low -8, R=d×2^(r-15); the separate 2^14 model scale
+     yields +7×2^(r-1) and -8×2^(r-1). Range 12 is within the documented 0–12 domain. */
+  for (i = 0; i < sizeof range_cases / sizeof range_cases[0]; i++) {
+    fresh();
+    block(0x200, (uint8_t)(range_cases[i].range << 4), 0x78, 0x00);
+    dir_entry(0, 0x200, 0x200);
+    w(0x5D, 0x01);
+    voice(0, 0, 0x1000, 0, 0);
+    w(XKQ_DSP_KON, 1);
+    run(1);
+    (void)snprintf(what, sizeof what, "range %u high $7 model value", range_cases[i].range);
+    check("brr-source-range-edges", dsp.v_buf[0][0] == range_cases[i].positive, what,
+          dsp.v_buf[0][0], range_cases[i].positive);
+    (void)snprintf(what, sizeof what, "range %u low $8 model value", range_cases[i].range);
+    check("brr-source-range-edges", dsp.v_buf[0][1] == range_cases[i].negative, what,
+          dsp.v_buf[0][1], range_cases[i].negative);
+  }
   end("brr-source-range-edges");
+}
+
+static void t_brr_source_filter_history(void) {
+  static const int32_t filter1[] = { 2048, 3968 };
+  static const int32_t filter2[] = { 1024, 1952, 2761 };
+  static const int32_t filter3[] = { 4096, 7360, 9897 };
+  begin();
+  /* M-BRR-1/2: filter 1, range 12, $11 supplies R=1/8 at both positions. The source recurrence
+     gives x0=1/8 and x1=1/8+(15/16)(1/8)=31/128; model scale 2^14 gives 2048 and 3968. */
+  fresh();
+  block(0x200, 0xC4, 0x11, 0x00);
+  dir_entry(0, 0x200, 0x200);
+  w(0x5D, 0x01);
+  voice(0, 0, 0x1000, 0, 0);
+  w(XKQ_DSP_KON, 1);
+  run(1);
+  check("brr-source-filter-history", dsp.v_buf[0][0] == filter1[0], "filter 1 sample 0 = 1/8", dsp.v_buf[0][0], filter1[0]);
+  check("brr-source-filter-history", dsp.v_buf[0][1] == filter1[1], "filter 1 sample 1 = 31/128", dsp.v_buf[0][1], filter1[1]);
+
+  /* Filter 2, range 9, $40 then $00: R0=1/16; x1=(61/32)x0=1952/16384;
+     x2=(61/32)(1952/16384)-(15/16)(1024/16384)=2761/16384. */
+  fresh();
+  block(0x200, 0x98, 0x40, 0x00);
+  dir_entry(0, 0x200, 0x200);
+  w(0x5D, 0x01);
+  voice(0, 0, 0x1000, 0, 0);
+  w(XKQ_DSP_KON, 1);
+  run(1);
+  check("brr-source-filter-history", dsp.v_buf[0][0] == filter2[0], "filter 2 range 9 sample 0 = 1/16", dsp.v_buf[0][0], filter2[0]);
+  check("brr-source-filter-history", dsp.v_buf[0][1] == filter2[1], "filter 2 range 9 sample 1 = 1952/16384", dsp.v_buf[0][1], filter2[1]);
+  check("brr-source-filter-history", dsp.v_buf[0][2] == filter2[2], "filter 2 range 9 sample 2 = 2761/16384", dsp.v_buf[0][2], filter2[2]);
+
+  /* Filter 3, range 11, $40 then $00: R0=1/4; x1=115/256 and
+     x2=(115/64)(7360/16384)-(13/16)(4096/16384)=9897/16384. All asserted scaled values stay
+     within signed 15-bit bounds, so the model clamp and wrap stages do not affect these values. */
+  fresh();
+  block(0x200, 0xBC, 0x40, 0x00);
+  dir_entry(0, 0x200, 0x200);
+  w(0x5D, 0x01);
+  voice(0, 0, 0x1000, 0, 0);
+  w(XKQ_DSP_KON, 1);
+  run(1);
+  check("brr-source-filter-history", dsp.v_buf[0][0] == filter3[0], "filter 3 range 11 sample 0 = 1/4", dsp.v_buf[0][0], filter3[0]);
+  check("brr-source-filter-history", dsp.v_buf[0][1] == filter3[1], "filter 3 range 11 sample 1 = 7360/16384", dsp.v_buf[0][1], filter3[1]);
+  check("brr-source-filter-history", dsp.v_buf[0][2] == filter3[2], "filter 3 range 11 sample 2 = 9897/16384", dsp.v_buf[0][2], filter3[2]);
+  end("brr-source-filter-history");
 }
 
 static void filter_case(const char *name, uint8_t hdr, const int32_t *want, uint32_t n) {
@@ -521,6 +591,7 @@ int main(void) {
   t_silence();
   t_brr_ranges();
   t_brr_source_range_edges();
+  t_brr_source_filter_history();
   t_brr_filters();
   t_kernel();
   t_voice_output();
