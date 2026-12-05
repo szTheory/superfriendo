@@ -6,6 +6,10 @@ imports `xkq::xkq` from an explicit relocated `XKQ_PREFIX`, uses the public
 facade, and exports the pinned 25 Libretro entry points. It has no RetroArch,
 `libretro-common`, or other runtime-library dependency.
 
+The Libretro system metadata reports the neutral library name `xkq` and version
+`experimental local core`, matching the module's technical identity and the
+exact-module mock contract.
+
 ## Build from the relocated package
 
 Run from the repository root on macOS arm64 with CMake and Apple Clang:
