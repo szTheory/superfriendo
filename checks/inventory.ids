@@ -84,3 +84,5 @@ trace-diff
 core-mutants-hirom
 core-mutants-sram
 stream-export
+libretro-link
+libretro-contract
