@@ -15,7 +15,8 @@
 #define XKQ_RETRO_XRGB_STRIDE (XKQ_RETRO_WIDTH * 4u)
 #define XKQ_RETRO_XRGB_PIXELS (XKQ_RETRO_WIDTH * XKQ_RETRO_HEIGHT)
 #define XKQ_RETRO_AUDIO_MAX_FRAMES 8192u
-#define XKQ_RETRO_AUDIO_QUEUE_FRAMES 8192u
+#define XKQ_RETRO_AUDIO_BACKLOG_FRAMES 8192u
+#define XKQ_RETRO_AUDIO_QUEUE_FRAMES (XKQ_RETRO_AUDIO_MAX_FRAMES + XKQ_RETRO_AUDIO_BACKLOG_FRAMES)
 #define XKQ_RETRO_RUN_CLOCKS UINT64_C(357368)
 #define XKQ_RETRO_POWER_SEED UINT64_C(0x0123456789abcdef)
 #define XKQ_RETRO_REPORT_BYTES 16u
@@ -59,6 +60,7 @@ typedef struct xkq_retro_test_allocator_state {
 } xkq_retro_test_allocator_state;
 
 static xkq_retro_test_allocator_state g_test_allocator;
+static uint32_t g_test_swap_channels;
 
 static void *xkq_retro_allocate(size_t bytes) {
   void *ptr;
@@ -166,7 +168,51 @@ static uint32_t xkq_retro_xrgb(uint16_t pixel) {
   uint32_t red = xkq_retro_scale5((uint32_t)pixel & 31u);
   uint32_t green = xkq_retro_scale5(((uint32_t)pixel >> 5u) & 31u);
   uint32_t blue = xkq_retro_scale5(((uint32_t)pixel >> 10u) & 31u);
+#if defined(XKQ_LIBRETRO_TESTING)
+  if (g_test_swap_channels != 0u) return (red) | (green << 8u) | (blue << 16u);
+#endif
   return (red << 16u) | (green << 8u) | blue;
+}
+
+enum xkq_retro_video_result {
+  XKQ_RETRO_VIDEO_OK = 0u,
+  XKQ_RETRO_VIDEO_DESCRIPTOR = 1u,
+  XKQ_RETRO_VIDEO_EXTENT = 2u,
+  XKQ_RETRO_VIDEO_OUTPUT_CAPACITY = 3u,
+  XKQ_RETRO_VIDEO_PIXEL = 4u
+};
+
+static uint32_t xkq_retro_convert_video(const xkq_video_desc *desc, const uint8_t *raw,
+                                        uint32_t raw_bytes, uint32_t *xrgb, uint32_t xrgb_pixels) {
+  uint64_t expected_bytes;
+  uint32_t x;
+  uint32_t y;
+  if (desc == NULL || desc->width != XKQ_RETRO_WIDTH || desc->height != XKQ_RETRO_HEIGHT ||
+      desc->format != XKQ_VIDEO_FORMAT_15BIT_LE || desc->stride != XKQ_RETRO_RAW_STRIDE)
+    return XKQ_RETRO_VIDEO_DESCRIPTOR;
+  if (desc->height == 0u || desc->stride > UINT32_MAX / desc->height)
+    return XKQ_RETRO_VIDEO_EXTENT;
+  expected_bytes = (uint64_t)desc->stride * (uint64_t)desc->height;
+  if (expected_bytes != (uint64_t)raw_bytes || expected_bytes != (uint64_t)XKQ_RETRO_RAW_BYTES || raw == NULL)
+    return XKQ_RETRO_VIDEO_EXTENT;
+  if (xrgb == NULL || xrgb_pixels < XKQ_RETRO_XRGB_PIXELS)
+    return XKQ_RETRO_VIDEO_OUTPUT_CAPACITY;
+  /* Validate the whole source before publishing any converted pixel. */
+  for (y = 0u; y < desc->height; ++y) {
+    for (x = 0u; x < desc->width; ++x) {
+      size_t raw_at = (size_t)y * (size_t)desc->stride + (size_t)x * 2u;
+      if ((xkq_retro_u16le(&raw[raw_at]) & UINT16_C(0x8000)) != 0u)
+        return XKQ_RETRO_VIDEO_PIXEL;
+    }
+  }
+  for (y = 0u; y < desc->height; ++y) {
+    for (x = 0u; x < desc->width; ++x) {
+      size_t raw_at = (size_t)y * (size_t)desc->stride + (size_t)x * 2u;
+      size_t pixel_at = (size_t)y * (size_t)desc->width + (size_t)x;
+      xrgb[pixel_at] = xkq_retro_xrgb(xkq_retro_u16le(&raw[raw_at]));
+    }
+  }
+  return XKQ_RETRO_VIDEO_OK;
 }
 
 static void xkq_retro_clear_transient(void) {
@@ -228,8 +274,7 @@ static uint32_t xkq_retro_read_video(xkq_video_desc *out_desc, uint32_t *out_byt
   xkq_video_desc desc = {0};
   uint32_t needed = 0u;
   uint64_t expected_bytes;
-  uint32_t x;
-  uint32_t y;
+  uint32_t conversion_result;
   xkq_status status = xkq_read_video(g_retro.machine, &desc, NULL, 0u, &needed);
   if (status != XKQ_OK || desc.width != XKQ_RETRO_WIDTH || desc.height != XKQ_RETRO_HEIGHT ||
       desc.format != XKQ_VIDEO_FORMAT_15BIT_LE || desc.stride != XKQ_RETRO_RAW_STRIDE ||
@@ -255,18 +300,12 @@ static uint32_t xkq_retro_read_video(xkq_video_desc *out_desc, uint32_t *out_byt
                   xkq_status_name(status), needed);
     return 0u;
   }
-  for (y = 0u; y < desc.height; ++y) {
-    for (x = 0u; x < desc.width; ++x) {
-      size_t raw_at = (size_t)y * (size_t)desc.stride + (size_t)x * 2u;
-      size_t pixel_at = (size_t)y * (size_t)desc.width + (size_t)x;
-      uint16_t pixel = xkq_retro_u16le(&g_retro.video_raw[raw_at]);
-      if ((pixel & UINT16_C(0x8000)) != 0u) {
-        xkq_retro_log(RETRO_LOG_ERROR,
-                      "xkq:error code=video-pixel-format x=%" PRIu32 " y=%" PRIu32 "\n", x, y);
-        return 0u;
-      }
-      g_retro.video_xrgb[pixel_at] = xkq_retro_xrgb(pixel);
-    }
+  conversion_result = xkq_retro_convert_video(&desc, g_retro.video_raw, needed,
+                                                g_retro.video_xrgb, XKQ_RETRO_XRGB_PIXELS);
+  if (conversion_result != XKQ_RETRO_VIDEO_OK) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=video-convert result=%" PRIu32 "\n",
+                  conversion_result);
+    return 0u;
   }
   *out_desc = desc;
   *out_bytes = needed;
@@ -305,42 +344,60 @@ static uint32_t xkq_retro_read_audio(xkq_audio_desc *out_desc, uint32_t *out_byt
   return 1u;
 }
 
-static void xkq_retro_deliver_audio(const xkq_audio_desc *desc, uint32_t byte_count) {
+static uint32_t xkq_retro_deliver_audio(const xkq_audio_desc *desc, const uint8_t *raw, uint32_t byte_count) {
   uint32_t frame;
-  uint32_t offered;
+  uint32_t offered = 0u;
   uint32_t contiguous;
-  size_t accepted;
+  size_t accepted = 0u;
   uint32_t capacity = XKQ_RETRO_AUDIO_QUEUE_FRAMES;
   uint32_t nonzero = 0u;
-  if (desc->samples > 0u && byte_count != desc->samples * 4u) {
-    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=audio-queue-input bytes=%" PRIu32 "\n", byte_count);
+  uint64_t expected_bytes;
+  if (desc == NULL || desc->format != XKQ_AUDIO_FORMAT_S16LE_STEREO || desc->channels != 2u ||
+      desc->rate != XKQ_S0_AUDIO_RATE_HZ || desc->samples > XKQ_RETRO_AUDIO_MAX_FRAMES) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=audio-descriptor\n");
     g_retro.audio_delivery_failed = 1u;
-    return;
+    return 0u;
+  }
+  expected_bytes = (uint64_t)desc->samples * UINT64_C(4);
+  if (expected_bytes > (uint64_t)sizeof g_retro.audio_raw || expected_bytes != (uint64_t)byte_count ||
+      (expected_bytes > 0u && raw == NULL)) {
+    xkq_retro_log(RETRO_LOG_ERROR,
+                  "xkq:error code=audio-extent bytes=%" PRIu32 " expected=%" PRIu64 "\n",
+                  byte_count, expected_bytes);
+    g_retro.audio_delivery_failed = 1u;
+    return 0u;
+  }
+  if (g_retro.audio_delivery_failed != 0u) return 0u;
+  if (g_retro.audio_head >= capacity || g_retro.audio_count > capacity) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=audio-queue-state head=%" PRIu32 " pending=%" PRIu32 "\n",
+                  g_retro.audio_head, g_retro.audio_count);
+    g_retro.audio_delivery_failed = 1u;
+    return 0u;
+  }
+  if (g_retro.audio_batch != NULL && desc->samples > capacity - g_retro.audio_count) {
+    xkq_retro_log(RETRO_LOG_ERROR,
+                  "xkq:error code=audio-queue-full pending=%" PRIu32 " new=%" PRIu32 " capacity=%" PRIu32 "\n",
+                  g_retro.audio_count, desc->samples, capacity);
+    g_retro.audio_delivery_failed = 1u;
+    return 0u;
   }
   for (frame = 0u; frame < desc->samples; ++frame) {
     uint32_t byte_at = frame * 4u;
-    uint16_t left_bits = xkq_retro_u16le(&g_retro.audio_raw[byte_at]);
-    uint16_t right_bits = xkq_retro_u16le(&g_retro.audio_raw[byte_at + 2u]);
+    uint16_t left_bits = xkq_retro_u16le(&raw[byte_at]);
+    uint16_t right_bits = xkq_retro_u16le(&raw[byte_at + 2u]);
     int32_t left_value = left_bits < UINT16_C(0x8000) ? (int32_t)left_bits : (int32_t)left_bits - 65536;
     int32_t right_value = right_bits < UINT16_C(0x8000) ? (int32_t)right_bits : (int32_t)right_bits - 65536;
     uint32_t queue_at;
     int16_t left = (int16_t)left_value;
     int16_t right = (int16_t)right_value;
     if (left != 0 || right != 0) nonzero++;
-    if (g_retro.audio_batch == NULL || g_retro.audio_delivery_failed != 0u) continue;
-    if (g_retro.audio_count >= capacity) {
-      xkq_retro_log(RETRO_LOG_ERROR,
-                    "xkq:error code=audio-queue-full pending=%" PRIu32 " new=%" PRIu32 " capacity=%" PRIu32 "\n",
-                    g_retro.audio_count, desc->samples, capacity);
-      g_retro.audio_delivery_failed = 1u;
-      return;
-    }
+    if (g_retro.audio_batch == NULL) continue;
     queue_at = (g_retro.audio_head + g_retro.audio_count) % capacity;
     g_retro.audio_queue[queue_at * 2u] = left;
     g_retro.audio_queue[queue_at * 2u + 1u] = right;
     g_retro.audio_count++;
   }
-  if (g_retro.audio_batch != NULL && g_retro.audio_delivery_failed == 0u && g_retro.audio_count > 0u) {
+  if (g_retro.audio_batch != NULL && g_retro.audio_count > 0u) {
     contiguous = capacity - g_retro.audio_head;
     if (contiguous > g_retro.audio_count) contiguous = g_retro.audio_count;
     offered = contiguous;
@@ -350,13 +407,10 @@ static void xkq_retro_deliver_audio(const xkq_audio_desc *desc, uint32_t byte_co
                     "xkq:error code=audio-overaccept offered=%" PRIu32 " accepted=%zu pending=%" PRIu32 "\n",
                     offered, accepted, g_retro.audio_count);
       g_retro.audio_delivery_failed = 1u;
-      accepted = 0u;
+      return 0u;
     }
     g_retro.audio_head = (g_retro.audio_head + (uint32_t)accepted) % capacity;
     g_retro.audio_count -= (uint32_t)accepted;
-  } else {
-    offered = 0u;
-    accepted = 0u;
   }
   xkq_retro_log(RETRO_LOG_INFO,
                 "xkq:audio run=%" PRIu64 " format=%" PRIu32 " channels=%" PRIu32
@@ -364,7 +418,42 @@ static void xkq_retro_deliver_audio(const xkq_audio_desc *desc, uint32_t byte_co
                 " offered=%" PRIu32 " accepted=%zu pending=%" PRIu32 " nonzero=%" PRIu32 "\n",
                 g_retro.run_count, desc->format, desc->channels, desc->rate, desc->samples,
                 byte_count, offered, accepted, g_retro.audio_count, nonzero);
+  return 1u;
 }
+
+#if defined(XKQ_LIBRETRO_TESTING)
+XKQ_RETRO_TEST_API void xkq_libretro_test_set_swap_channels(uint32_t enabled) {
+  g_test_swap_channels = enabled != 0u ? 1u : 0u;
+}
+
+XKQ_RETRO_TEST_API uint32_t xkq_libretro_test_convert_video(const xkq_video_desc *desc, const uint8_t *raw,
+                                                             uint32_t raw_bytes, uint32_t *xrgb,
+                                                             uint32_t xrgb_pixels) {
+  return xkq_retro_convert_video(desc, raw, raw_bytes, xrgb, xrgb_pixels);
+}
+
+XKQ_RETRO_TEST_API void xkq_libretro_test_reset_audio(void) {
+  g_retro.audio_head = 0u;
+  g_retro.audio_count = 0u;
+  g_retro.audio_delivery_failed = 0u;
+}
+
+XKQ_RETRO_TEST_API uint32_t xkq_libretro_test_submit_audio(const xkq_audio_desc *desc, const uint8_t *raw,
+                                                            uint32_t byte_count) {
+  return xkq_retro_deliver_audio(desc, raw, byte_count);
+}
+
+XKQ_RETRO_TEST_API void xkq_libretro_test_get_audio_state(uint32_t *head, uint32_t *pending,
+                                                           uint32_t *failed) {
+  if (head != NULL) *head = g_retro.audio_head;
+  if (pending != NULL) *pending = g_retro.audio_count;
+  if (failed != NULL) *failed = g_retro.audio_delivery_failed;
+}
+
+XKQ_RETRO_TEST_API uint32_t xkq_libretro_test_audio_capacity(void) {
+  return XKQ_RETRO_AUDIO_QUEUE_FRAMES;
+}
+#endif
 
 RETRO_API unsigned retro_api_version(void) {
   return RETRO_API_VERSION;
@@ -680,7 +769,7 @@ RETRO_API void retro_run(void) {
 
   if (!xkq_retro_read_report()) goto done;
   if (!xkq_retro_read_audio(&audio_desc, &audio_bytes)) goto done;
-  xkq_retro_deliver_audio(&audio_desc, audio_bytes);
+  (void)xkq_retro_deliver_audio(&audio_desc, g_retro.audio_raw, audio_bytes);
 done:
   xkq_retro_end_operation();
 }

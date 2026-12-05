@@ -27,6 +27,7 @@
 #define MOCK_RUN_CLOCKS UINT64_C(357368)
 #define MOCK_REPORT_BYTES 16u
 #define MOCK_LOG_BYTES 32768u
+#define MOCK_SYNTH_AUDIO_FRAMES (MOCK_AUDIO_MAX_FRAMES * 2u + 16u)
 
 typedef unsigned (*retro_api_version_fn)(void);
 typedef void (*retro_set_environment_fn)(retro_environment_t);
@@ -56,6 +57,12 @@ typedef size_t (*retro_get_memory_size_fn)(unsigned);
 typedef void (*test_reset_allocator_fn)(void);
 typedef void (*test_fail_allocation_at_fn)(uint64_t);
 typedef void (*test_get_allocator_fn)(uint64_t *, uint64_t *, uint64_t *, uint64_t *, uint64_t *, uint64_t *);
+typedef void (*test_set_swap_channels_fn)(uint32_t);
+typedef uint32_t (*test_convert_video_fn)(const xkq_video_desc *, const uint8_t *, uint32_t, uint32_t *, uint32_t);
+typedef void (*test_reset_audio_fn)(void);
+typedef uint32_t (*test_submit_audio_fn)(const xkq_audio_desc *, const uint8_t *, uint32_t);
+typedef void (*test_get_audio_state_fn)(uint32_t *, uint32_t *, uint32_t *);
+typedef uint32_t (*test_audio_capacity_fn)(void);
 
 typedef struct mock_api {
   retro_api_version_fn api_version;
@@ -90,6 +97,15 @@ typedef struct mock_fault_api {
   test_fail_allocation_at_fn fail_allocation_at;
   test_get_allocator_fn get_allocator;
 } mock_fault_api;
+
+typedef struct mock_output_api {
+  test_set_swap_channels_fn set_swap_channels;
+  test_convert_video_fn convert_video;
+  test_reset_audio_fn reset_audio;
+  test_submit_audio_fn submit_audio;
+  test_get_audio_state_fn get_audio_state;
+  test_audio_capacity_fn audio_capacity;
+} mock_output_api;
 
 typedef struct mock_frame {
   xkq_progress progress;
@@ -139,6 +155,25 @@ static retro_unload_game_fn g_reentry_unload;
 static retro_set_video_refresh_fn g_reentry_set_video;
 static uint64_t g_backpressure_offered_frames;
 static uint32_t g_backpressure_calls;
+static uint32_t g_backpressure_pending;
+static uint8_t g_synthetic_video_raw[MOCK_RAW_BYTES];
+static uint32_t g_synthetic_video_xrgb[MOCK_PIXELS];
+static uint8_t g_synthetic_audio_bytes[MOCK_AUDIO_MAX_FRAMES * 4u];
+static int16_t g_synthetic_audio_expected[MOCK_SYNTH_AUDIO_FRAMES * 2u];
+static size_t g_synthetic_audio_expected_frames;
+static size_t g_synthetic_audio_retired_frames;
+static uint64_t g_synthetic_audio_offered_frames;
+static uint64_t g_synthetic_audio_accepted_frames;
+static uint32_t g_synthetic_audio_calls;
+static uint32_t g_synthetic_audio_errors;
+static size_t g_synthetic_audio_accept_script[8];
+static uint32_t g_synthetic_audio_accept_script_length;
+static uint32_t g_synthetic_audio_accept_script_position;
+static uint32_t g_synthetic_audio_overaccept;
+static uint64_t g_variable_audio_offered_frames;
+static uint64_t g_variable_audio_accepted_frames;
+static uint32_t g_variable_audio_calls;
+static uint64_t g_allocation_failure_ordinals;
 
 static void *oracle_alloc(void *ctx, uint32_t bytes) {
   (void)ctx;
@@ -451,6 +486,25 @@ static int load_fault_api(void *module, mock_fault_api *api) {
   LOAD_TEST_API(fail_allocation_at, "xkq_libretro_test_fail_allocation_at");
   LOAD_TEST_API(get_allocator, "xkq_libretro_test_get_allocator");
 #undef LOAD_TEST_API
+  return 1;
+}
+
+static int load_output_api(void *module, mock_output_api *api) {
+#define LOAD_OUTPUT_API(field, symbol) do { \
+    void *resolved; \
+    (void)dlerror(); \
+    resolved = dlsym(module, symbol); \
+    if (dlerror() != NULL || resolved == NULL || sizeof api->field != sizeof resolved) return 0; \
+    memcpy(&api->field, &resolved, sizeof resolved); \
+  } while (0)
+  memset(api, 0, sizeof *api);
+  LOAD_OUTPUT_API(set_swap_channels, "xkq_libretro_test_set_swap_channels");
+  LOAD_OUTPUT_API(convert_video, "xkq_libretro_test_convert_video");
+  LOAD_OUTPUT_API(reset_audio, "xkq_libretro_test_reset_audio");
+  LOAD_OUTPUT_API(submit_audio, "xkq_libretro_test_submit_audio");
+  LOAD_OUTPUT_API(get_audio_state, "xkq_libretro_test_get_audio_state");
+  LOAD_OUTPUT_API(audio_capacity, "xkq_libretro_test_audio_capacity");
+#undef LOAD_OUTPUT_API
   return 1;
 }
 
@@ -874,6 +928,7 @@ static int test_allocation_failures(void *fault_module) {
                       &live_allocations, &live_bytes, &errors);
   if (successful_load_allocations == 0u || attempts != successful_load_allocations ||
       live_allocations != successful_load_allocations || live_bytes == 0u || errors != 0u) goto done;
+  g_allocation_failure_ordinals = successful_load_allocations;
   api.unload_game();
   if (!fault_state_clean(&fault)) goto done;
 
@@ -981,8 +1036,256 @@ output:
     printf("%s %zu - %s\n", results[i] != 0 ? "ok" : "not ok", i + 1u, names[i]);
     if (results[i] == 0) printf("  ---\n  details: lifecycle control did not satisfy the stated behavior\n  ...\n");
   }
+  if (results[2] != 0)
+    printf("CONTROL: unsupported-cartridge refusal reason=snes.cartridge-unsupported transactional-recovery=pass\n");
+  if (results[3] != 0)
+    printf("CONTROL: forced-allocation cleanup ordinals=%" PRIu64 " clean-recovery=pass\n",
+           g_allocation_failure_ordinals);
   for (i = 0u; i < sizeof names / sizeof names[0]; ++i) if (results[i] == 0) return 1;
   return 0;
+}
+
+static void synthetic_reset(void) {
+  g_synthetic_audio_expected_frames = 0u;
+  g_synthetic_audio_retired_frames = 0u;
+  g_synthetic_audio_offered_frames = 0u;
+  g_synthetic_audio_accepted_frames = 0u;
+  g_synthetic_audio_calls = 0u;
+  g_synthetic_audio_errors = 0u;
+  g_synthetic_audio_accept_script_length = 0u;
+  g_synthetic_audio_accept_script_position = 0u;
+  g_synthetic_audio_overaccept = 0u;
+}
+
+static int16_t synthetic_sample(size_t frame, uint32_t channel) {
+  if (frame == 0u) return channel == 0u ? INT16_MIN : INT16_MAX;
+  if (frame == 1u) return channel == 0u ? INT16_MAX : INT16_MIN;
+  if (frame == 2u) return channel == 0u ? (int16_t)-1 : (int16_t)1;
+  return channel == 0u ? (int16_t)((int32_t)(frame % 30001u) - 15000) :
+                         (int16_t)(15000 - (int32_t)(frame % 30001u));
+}
+
+static int synthetic_append(size_t frames) {
+  size_t frame;
+  size_t begin = g_synthetic_audio_expected_frames;
+  if (frames > MOCK_AUDIO_MAX_FRAMES || begin > MOCK_SYNTH_AUDIO_FRAMES - frames) return 0;
+  for (frame = 0u; frame < frames; ++frame) {
+    size_t at = begin + frame;
+    int16_t left = synthetic_sample(at, 0u);
+    int16_t right = synthetic_sample(at, 1u);
+    uint16_t left_bits = (uint16_t)left;
+    uint16_t right_bits = (uint16_t)right;
+    g_synthetic_audio_expected[at * 2u] = left;
+    g_synthetic_audio_expected[at * 2u + 1u] = right;
+    g_synthetic_audio_bytes[frame * 4u] = (uint8_t)(left_bits & UINT16_C(0xff));
+    g_synthetic_audio_bytes[frame * 4u + 1u] = (uint8_t)(left_bits >> 8u);
+    g_synthetic_audio_bytes[frame * 4u + 2u] = (uint8_t)(right_bits & UINT16_C(0xff));
+    g_synthetic_audio_bytes[frame * 4u + 3u] = (uint8_t)(right_bits >> 8u);
+  }
+  g_synthetic_audio_expected_frames += frames;
+  return 1;
+}
+
+static size_t mock_synthetic_audio_batch(const int16_t *data, size_t frames) {
+  size_t i;
+  size_t accepted;
+  if ((frames != 0u && data == NULL) || g_synthetic_audio_retired_frames > g_synthetic_audio_expected_frames ||
+      frames > g_synthetic_audio_expected_frames - g_synthetic_audio_retired_frames) {
+    g_synthetic_audio_errors++;
+    return 0u;
+  }
+  for (i = 0u; i < frames; ++i) {
+    size_t expected_at = (g_synthetic_audio_retired_frames + i) * 2u;
+    if (data[i * 2u] != g_synthetic_audio_expected[expected_at] ||
+        data[i * 2u + 1u] != g_synthetic_audio_expected[expected_at + 1u]) {
+      g_synthetic_audio_errors++;
+      break;
+    }
+  }
+  g_synthetic_audio_calls++;
+  g_synthetic_audio_offered_frames += (uint64_t)frames;
+  if (g_synthetic_audio_overaccept != 0u) return frames + 1u;
+  if (g_synthetic_audio_accept_script_position < g_synthetic_audio_accept_script_length) {
+    accepted = g_synthetic_audio_accept_script[g_synthetic_audio_accept_script_position++];
+  } else {
+    accepted = frames;
+  }
+  if (accepted > frames) return accepted;
+  g_synthetic_audio_retired_frames += accepted;
+  g_synthetic_audio_accepted_frames += (uint64_t)accepted;
+  return accepted;
+}
+
+static xkq_audio_desc synthetic_audio_desc(uint32_t samples) {
+  xkq_audio_desc desc = {0};
+  desc.rate = XKQ_S0_AUDIO_RATE_HZ;
+  desc.channels = 2u;
+  desc.format = XKQ_AUDIO_FORMAT_S16LE_STEREO;
+  desc.samples = samples;
+  return desc;
+}
+
+static int synthetic_video_vectors(mock_output_api *api) {
+  xkq_video_desc desc = {0};
+  uint32_t result;
+  uint32_t i;
+  desc.width = MOCK_WIDTH;
+  desc.height = MOCK_HEIGHT;
+  desc.format = XKQ_VIDEO_FORMAT_15BIT_LE;
+  desc.stride = MOCK_RAW_STRIDE;
+  memset(g_synthetic_video_raw, 0, sizeof g_synthetic_video_raw);
+  memset(g_synthetic_video_xrgb, 0xa5, sizeof g_synthetic_video_xrgb);
+  g_synthetic_video_raw[0] = 0x1fu;
+  g_synthetic_video_raw[2] = 0xe0u;
+  g_synthetic_video_raw[3] = 0x03u;
+  g_synthetic_video_raw[4] = 0x00u;
+  g_synthetic_video_raw[5] = 0x7cu;
+  g_synthetic_video_raw[6] = 0x91u;
+  g_synthetic_video_raw[7] = 0x2au;
+  result = api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
+                              g_synthetic_video_xrgb, MOCK_PIXELS);
+  if (result != 0u || g_synthetic_video_xrgb[0] != UINT32_C(0x00ff0000) ||
+      g_synthetic_video_xrgb[1] != UINT32_C(0x0000ff00) ||
+      g_synthetic_video_xrgb[2] != UINT32_C(0x000000ff) ||
+      g_synthetic_video_xrgb[3] != UINT32_C(0x008ca552)) return 0;
+  for (i = 0u; i < 4u; ++i) g_synthetic_video_xrgb[i] = UINT32_C(0xdeadbeef);
+  desc.stride -= 2u;
+  if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
+                         g_synthetic_video_xrgb, MOCK_PIXELS) != 1u ||
+      g_synthetic_video_xrgb[0] != UINT32_C(0xdeadbeef)) return 0;
+  desc.stride = MOCK_RAW_STRIDE;
+  desc.format = 99u;
+  if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
+                         g_synthetic_video_xrgb, MOCK_PIXELS) != 1u) return 0;
+  desc.format = XKQ_VIDEO_FORMAT_15BIT_LE;
+  if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES - 1u,
+                         g_synthetic_video_xrgb, MOCK_PIXELS) != 2u) return 0;
+  if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
+                         g_synthetic_video_xrgb, MOCK_PIXELS - 1u) != 3u) return 0;
+  g_synthetic_video_raw[8] = 0u;
+  g_synthetic_video_raw[9] = 0x80u;
+  if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
+                         g_synthetic_video_xrgb, MOCK_PIXELS) != 4u) return 0;
+  return 1;
+}
+
+static void synthetic_accept_script(const size_t *accepted, uint32_t count) {
+  uint32_t i;
+  g_synthetic_audio_accept_script_length = count;
+  g_synthetic_audio_accept_script_position = 0u;
+  for (i = 0u; i < count; ++i) g_synthetic_audio_accept_script[i] = accepted[i];
+}
+
+static int synthetic_submit(mock_output_api *output, uint32_t frames) {
+  xkq_audio_desc desc = synthetic_audio_desc(frames);
+  if (!synthetic_append(frames)) return 0;
+  return output->submit_audio(&desc, g_synthetic_audio_bytes, frames * 4u) != 0u;
+}
+
+static int synthetic_audio_variable_chunks(mock_output_api *output, mock_api *api) {
+  static const size_t accepted[] = {1u, 0u, 2u, 1u, 3u};
+  const uint32_t chunks[] = {3u, 2u, 0u, 2u, 0u};
+  uint32_t head = 0u;
+  uint32_t pending = 0u;
+  uint32_t failed = 0u;
+  uint32_t i;
+  synthetic_reset();
+  output->reset_audio();
+  api->set_audio_sample_batch(mock_synthetic_audio_batch);
+  synthetic_accept_script(accepted, (uint32_t)(sizeof accepted / sizeof accepted[0]));
+  for (i = 0u; i < sizeof chunks / sizeof chunks[0]; ++i) {
+    if (!synthetic_submit(output, chunks[i])) return 0;
+  }
+  output->get_audio_state(&head, &pending, &failed);
+  g_variable_audio_offered_frames = g_synthetic_audio_offered_frames;
+  g_variable_audio_accepted_frames = g_synthetic_audio_accepted_frames;
+  g_variable_audio_calls = g_synthetic_audio_calls;
+  return g_synthetic_audio_errors == 0u && g_synthetic_audio_calls == 5u &&
+         g_synthetic_audio_offered_frames == 18u && g_synthetic_audio_accepted_frames == 7u &&
+         g_synthetic_audio_retired_frames == 7u && pending == 0u && failed == 0u && head == 7u;
+}
+
+static int synthetic_audio_wrap_and_exhaustion(mock_output_api *output, mock_api *api) {
+  static const size_t accepted[] = {8192u, 8188u, 4u, 10u};
+  static const size_t none[] = {0u, 0u};
+  uint32_t head = 0u;
+  uint32_t pending = 0u;
+  uint32_t failed = 0u;
+  uint32_t capacity = output->audio_capacity();
+  synthetic_reset();
+  output->reset_audio();
+  api->set_audio_sample_batch(mock_synthetic_audio_batch);
+  synthetic_accept_script(accepted, (uint32_t)(sizeof accepted / sizeof accepted[0]));
+  if (!synthetic_submit(output, 8192u) || !synthetic_submit(output, 8192u) ||
+      !synthetic_submit(output, 10u) || !synthetic_submit(output, 0u)) return 0;
+  output->get_audio_state(&head, &pending, &failed);
+  if (capacity != 16384u || g_synthetic_audio_errors != 0u || g_synthetic_audio_calls != 4u ||
+      g_synthetic_audio_offered_frames != UINT64_C(16398) ||
+      g_synthetic_audio_accepted_frames != UINT64_C(16394) ||
+      g_synthetic_audio_retired_frames != 16394u || pending != 0u || failed != 0u || head != 10u)
+    return 0;
+
+  synthetic_reset();
+  output->reset_audio();
+  synthetic_accept_script(none, (uint32_t)(sizeof none / sizeof none[0]));
+  if (!synthetic_submit(output, 8192u) || !synthetic_submit(output, 8192u) || !synthetic_append(1u)) return 0;
+  {
+    xkq_audio_desc desc = synthetic_audio_desc(1u);
+    if (output->submit_audio(&desc, g_synthetic_audio_bytes, 4u) != 0u) return 0;
+  }
+  output->get_audio_state(&head, &pending, &failed);
+  return g_synthetic_audio_errors == 0u && g_synthetic_audio_calls == 2u &&
+         g_synthetic_audio_offered_frames == UINT64_C(24576) &&
+         g_synthetic_audio_accepted_frames == 0u && pending == capacity && failed == 1u && head == 0u;
+}
+
+static int synthetic_audio_malformed_and_overaccept(mock_output_api *output, mock_api *api) {
+  xkq_audio_desc desc;
+  uint32_t head = 0u;
+  uint32_t pending = 0u;
+  uint32_t failed = 0u;
+  synthetic_reset();
+  output->reset_audio();
+  api->set_audio_sample_batch(mock_synthetic_audio_batch);
+  if (!synthetic_append(3u)) return 0;
+  desc = synthetic_audio_desc(3u);
+  desc.rate = 44100u;
+  if (output->submit_audio(&desc, g_synthetic_audio_bytes, 12u) != 0u) return 0;
+  output->get_audio_state(&head, &pending, &failed);
+  if (pending != 0u || failed != 1u || head != 0u || g_synthetic_audio_calls != 0u) return 0;
+
+  synthetic_reset();
+  output->reset_audio();
+  g_synthetic_audio_overaccept = 1u;
+  if (!synthetic_append(4u)) return 0;
+  desc = synthetic_audio_desc(4u);
+  if (output->submit_audio(&desc, g_synthetic_audio_bytes, 16u) != 0u) return 0;
+  output->get_audio_state(&head, &pending, &failed);
+  return pending == 4u && failed == 1u && head == 0u && g_synthetic_audio_calls == 1u &&
+         g_synthetic_audio_offered_frames == 4u && g_synthetic_audio_accepted_frames == 0u;
+}
+
+static int run_synthetic_outputs(const char *fault_path, int *video_ok, int *variable_ok,
+                                 int *wrap_ok, int *malformed_ok) {
+  void *module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  mock_api api;
+  mock_output_api output;
+  int ok = 0;
+  *video_ok = 0;
+  *variable_ok = 0;
+  *wrap_ok = 0;
+  *malformed_ok = 0;
+  if (module == NULL || !load_api(module, &api) || !load_output_api(module, &output)) goto done;
+  *video_ok = synthetic_video_vectors(&output);
+  *variable_ok = synthetic_audio_variable_chunks(&output, &api);
+  *wrap_ok = synthetic_audio_wrap_and_exhaustion(&output, &api);
+  *malformed_ok = synthetic_audio_malformed_and_overaccept(&output, &api);
+  if (*video_ok) printf("CONTROL: wrong-format refusal result=descriptor output-unchanged=pass\n");
+  ok = *video_ok && *variable_ok && *wrap_ok && *malformed_ok;
+  api.set_audio_sample_batch(NULL);
+done:
+  if (module != NULL) (void)dlclose(module);
+  return ok;
 }
 
 static int run_outputs_backlog_case(const char *module_path, const char *fault_path, const char *content_path) {
@@ -992,11 +1295,16 @@ static int run_outputs_backlog_case(const char *module_path, const char *fault_p
   size_t content_size = 0u;
   uint32_t run;
   int pass = 0;
-  (void)fault_path;
+  int video_ok = 0;
+  int variable_ok = 0;
+  int wrap_ok = 0;
+  int malformed_ok = 0;
+  int synthetic_ok;
   g_case_mode = 1u;
   reset_mock_state(MOCK_INPUT_PASS);
   g_backpressure_offered_frames = 0u;
   g_backpressure_calls = 0u;
+  g_backpressure_pending = 0u;
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto done;
   g_content_size = content_size;
@@ -1012,8 +1320,19 @@ static int run_outputs_backlog_case(const char *module_path, const char *fault_p
   api.set_input_state(mock_input_state);
   api.set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
   for (run = 0u; run < 17u; ++run) api.run();
+  {
+    const char *cursor = g_mock.logs;
+    const char *pending_text;
+    while ((pending_text = strstr(cursor, "pending=")) != NULL) {
+      unsigned parsed = 0u;
+      if (sscanf(pending_text, "pending=%u", &parsed) == 1) g_backpressure_pending = (uint32_t)parsed;
+      cursor = pending_text + 8;
+    }
+  }
   pass = g_backpressure_calls == 17u && g_backpressure_offered_frames > UINT64_C(8192) &&
-         strstr(g_mock.logs, "code=audio-queue-full") == NULL && g_mock.callback_errors == 0u &&
+         g_backpressure_offered_frames == UINT64_C(74909) &&
+         strstr(g_mock.logs, "code=audio-queue-full") == NULL &&
+         g_backpressure_pending > 8192u && g_backpressure_pending <= 16384u && g_mock.callback_errors == 0u &&
          g_mock.log_overflow == 0u;
 done:
   if (module != NULL) {
@@ -1024,17 +1343,73 @@ done:
     }
     (void)dlclose(module);
   }
-  printf("TAP version 13\n1..1\n");
+  synthetic_ok = run_synthetic_outputs(fault_path, &video_ok, &variable_ok, &wrap_ok, &malformed_ok);
+  printf("TAP version 13\n1..5\n");
   if (pass) {
     printf("ok 1 - outputs.backlog_additional_allowance\n");
+    printf("# backlog callbacks=%" PRIu32 " offered=%" PRIu64 " accepted=0 pending=%" PRIu32 " capacity=16384\n",
+           g_backpressure_calls, g_backpressure_offered_frames, g_backpressure_pending);
+  } else {
+    printf("not ok 1 - outputs.backlog_additional_allowance\n");
+    printf("  ---\n  expected: 17 zero-acceptance runs retain an exact backlog above 8192 without overflow\n");
+    printf("  actual: offers=%" PRIu64 " calls=%" PRIu32 " queue-full=%u pending-observed=%u log-overflow=%" PRIu32 "\n",
+           g_backpressure_offered_frames, g_backpressure_calls,
+           strstr(g_mock.logs, "code=audio-queue-full") != NULL ? 1u : 0u,
+           g_backpressure_pending, g_mock.log_overflow);
+    printf("  ...\n");
+  }
+  printf("%s 2 - outputs.synthetic_video_vectors_and_refusals\n", video_ok ? "ok" : "not ok");
+  printf("%s 3 - outputs.variable_signed_audio_and_zero_flush\n", variable_ok ? "ok" : "not ok");
+  printf("# variable audio offered=%" PRIu64 " accepted=%" PRIu64 " calls=%" PRIu32 " pending=0\n",
+         g_variable_audio_offered_frames, g_variable_audio_accepted_frames, g_variable_audio_calls);
+  printf("%s 4 - outputs.audio_wrap_and_capacity_exhaustion\n", wrap_ok ? "ok" : "not ok");
+  printf("%s 5 - outputs.audio_descriptor_and_overaccept_guards\n", malformed_ok ? "ok" : "not ok");
+  if (video_ok && variable_ok && wrap_ok && malformed_ok && synthetic_ok && pass) return 0;
+  return 1;
+}
+
+static int run_output_control(const char *mode, const char *module_path) {
+  void *module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  mock_output_api output;
+  xkq_video_desc desc = {0};
+  uint32_t result;
+  int detected = 0;
+  if (module == NULL || !load_output_api(module, &output)) {
+    fprintf(stderr, "FAIL-REASON: libretro.control-setup\n");
+    if (module != NULL) (void)dlclose(module);
+    return 2;
+  }
+  desc.width = MOCK_WIDTH;
+  desc.height = MOCK_HEIGHT;
+  desc.format = XKQ_VIDEO_FORMAT_15BIT_LE;
+  desc.stride = MOCK_RAW_STRIDE;
+  memset(g_synthetic_video_raw, 0, sizeof g_synthetic_video_raw);
+  g_synthetic_video_raw[0] = 0x1fu;
+  if (strcmp(mode, "swapped-color") == 0) {
+    output.set_swap_channels(1u);
+    result = output.convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
+                                  g_synthetic_video_xrgb, MOCK_PIXELS);
+    detected = result == 0u && g_synthetic_video_xrgb[0] != UINT32_C(0x00ff0000);
+    if (detected)
+      printf("CONTROL: swapped-color expected=0x00ff0000 actual=0x%08" PRIx32 " named-red-assertion=failed\n",
+             g_synthetic_video_xrgb[0]);
+  } else if (strcmp(mode, "wrong-format") == 0) {
+    desc.format = 99u;
+    result = output.convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
+                                  g_synthetic_video_xrgb, MOCK_PIXELS);
+    detected = result == 1u;
+    if (detected) printf("CONTROL: wrong-format-refusal result=descriptor\n");
+  } else {
+    fprintf(stderr, "FAIL-REASON: libretro.control-mode\n");
+    (void)dlclose(module);
+    return 2;
+  }
+  (void)dlclose(module);
+  if (!detected) {
+    fprintf(stderr, "FAIL-REASON: libretro.control-not-detected mode=%s\n", mode);
     return 0;
   }
-  printf("not ok 1 - outputs.backlog_additional_allowance\n");
-  printf("  ---\n  expected: 17 zero-acceptance runs retain more than one advance of audio without overflow\n");
-  printf("  actual: offers=%" PRIu64 " calls=%" PRIu32 " queue-full=%u log-overflow=%" PRIu32 "\n",
-         g_backpressure_offered_frames, g_backpressure_calls,
-         strstr(g_mock.logs, "code=audio-queue-full") != NULL ? 1u : 0u, g_mock.log_overflow);
-  printf("  ...\n");
+  printf("FAIL-REASON: libretro.contract-control-detected\n");
   return 1;
 }
 
@@ -1051,9 +1426,11 @@ int main(int argc, char **argv) {
     return run_lifecycle_case(argv[3], argv[4], argv[5]);
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "outputs") == 0)
     return run_outputs_backlog_case(argv[3], argv[4], argv[5]);
+  if (argc == 4 && strcmp(argv[1], "--control") == 0)
+    return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle MODULE FAULT_MODULE CONTENT\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs MODULE FAULT_MODULE CONTENT | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;

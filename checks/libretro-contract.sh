@@ -205,7 +205,37 @@ if [ -z "$CASE" ] || [ "$CASE" = lifecycle ]; then
   }
 fi
 
+if [ -z "$CASE" ] || [ "$CASE" = outputs ]; then
+  echo 'libretro-contract: checking exact-module backlog and isolated video/audio vectors'
+  if OUTPUT_RESULT=$("$MOCK" --case outputs "$MODULE" "$FAULT_MODULE" "$CONTENT" 2>&1); then
+    printf '%s\n' "$OUTPUT_RESULT"
+  else
+    printf '%s\n' "$OUTPUT_RESULT" >&2
+    echo 'FAIL-REASON: libretro.contract-outputs' >&2
+    exit 1
+  fi
+  printf '%s\n' "$OUTPUT_RESULT" | grep -Fqx 'ok 1 - outputs.backlog_additional_allowance' &&
+  printf '%s\n' "$OUTPUT_RESULT" | grep -Fqx 'ok 2 - outputs.synthetic_video_vectors_and_refusals' &&
+  printf '%s\n' "$OUTPUT_RESULT" | grep -Fqx 'ok 3 - outputs.variable_signed_audio_and_zero_flush' &&
+  printf '%s\n' "$OUTPUT_RESULT" | grep -Fqx 'ok 4 - outputs.audio_wrap_and_capacity_exhaustion' &&
+  printf '%s\n' "$OUTPUT_RESULT" | grep -Fqx 'ok 5 - outputs.audio_descriptor_and_overaccept_guards' || {
+    echo 'FAIL-REASON: libretro.contract-outputs-evidence' >&2
+    exit 1
+  }
+fi
+
 if [ "$CONTROL" = 1 ]; then
+  printf '%s\n' "$LIFECYCLE_RESULT" | grep -Fq 'CONTROL: unsupported-cartridge refusal reason=snes.cartridge-unsupported transactional-recovery=pass' &&
+  printf '%s\n' "$LIFECYCLE_RESULT" | grep -Fq 'CONTROL: forced-allocation cleanup ordinals=' &&
+  printf '%s\n' "$LIFECYCLE_RESULT" | grep -Fq 'clean-recovery=pass' || {
+    echo 'FAIL-REASON: libretro.contract-control-lifecycle-evidence' >&2
+    exit 1
+  }
+  printf '%s\n' "$OUTPUT_RESULT" | grep -Fq 'CONTROL: wrong-format refusal result=descriptor output-unchanged=pass' || {
+    echo 'FAIL-REASON: libretro.contract-control-format-evidence' >&2
+    exit 1
+  }
+
   echo 'libretro-contract: running the wrong-mask guest assertion control'
   CONTROL_RESULT=$("$MOCK" "$MODULE" "$CONTENT" "$HEADLESS" "$MOCK_OUTPUT" --wrong-mask 2>&1)
   CONTROL_STATUS=$?
@@ -214,6 +244,28 @@ if [ "$CONTROL" = 1 ]; then
      ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx 'FAIL-REASON: libretro.contract-control-detected' ||
      ! printf '%s\n' "$CONTROL_RESULT" | grep -Fq 'CONTROL: wrong-mask reached guest input assertion and callbacks continued'; then
     echo 'FAIL-REASON: libretro.contract-control-not-detected' >&2
+    exit 1
+  fi
+
+  echo 'libretro-contract: running the swapped-channel named assertion control'
+  SWAP_RESULT=$("$MOCK" --control swapped-color "$FAULT_MODULE" 2>&1)
+  SWAP_STATUS=$?
+  printf '%s\n' "$SWAP_RESULT"
+  if [ "$SWAP_STATUS" -ne 1 ] ||
+     ! printf '%s\n' "$SWAP_RESULT" | grep -Fq 'CONTROL: swapped-color expected=0x00ff0000' ||
+     ! printf '%s\n' "$SWAP_RESULT" | grep -Fqx 'FAIL-REASON: libretro.contract-control-detected'; then
+    echo 'FAIL-REASON: libretro.contract-swapped-color-not-detected' >&2
+    exit 1
+  fi
+
+  echo 'libretro-contract: running the explicit wrong-format refusal control'
+  FORMAT_RESULT=$("$MOCK" --control wrong-format "$FAULT_MODULE" 2>&1)
+  FORMAT_STATUS=$?
+  printf '%s\n' "$FORMAT_RESULT"
+  if [ "$FORMAT_STATUS" -ne 1 ] ||
+     ! printf '%s\n' "$FORMAT_RESULT" | grep -Fq 'CONTROL: wrong-format-refusal result=descriptor' ||
+     ! printf '%s\n' "$FORMAT_RESULT" | grep -Fqx 'FAIL-REASON: libretro.contract-control-detected'; then
+    echo 'FAIL-REASON: libretro.contract-format-not-detected' >&2
     exit 1
   fi
   echo 'FAIL-REASON: libretro.contract-control-detected'
