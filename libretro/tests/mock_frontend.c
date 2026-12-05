@@ -53,6 +53,9 @@ typedef void (*retro_unload_game_fn)(void);
 typedef unsigned (*retro_get_region_fn)(void);
 typedef void *(*retro_get_memory_data_fn)(unsigned);
 typedef size_t (*retro_get_memory_size_fn)(unsigned);
+typedef void (*test_reset_allocator_fn)(void);
+typedef void (*test_fail_allocation_at_fn)(uint64_t);
+typedef void (*test_get_allocator_fn)(uint64_t *, uint64_t *, uint64_t *, uint64_t *, uint64_t *, uint64_t *);
 
 typedef struct mock_api {
   retro_api_version_fn api_version;
@@ -82,6 +85,12 @@ typedef struct mock_api {
   retro_get_memory_size_fn get_memory_size;
 } mock_api;
 
+typedef struct mock_fault_api {
+  test_reset_allocator_fn reset_allocator;
+  test_fail_allocation_at_fn fail_allocation_at;
+  test_get_allocator_fn get_allocator;
+} mock_fault_api;
+
 typedef struct mock_frame {
   xkq_progress progress;
   xkq_video_desc video_desc;
@@ -100,6 +109,7 @@ typedef struct mock_state {
   uint32_t input_state_calls;
   uint32_t pixel_format_calls;
   uint32_t pixel_format_ok;
+  uint32_t reject_pixel_format;
   uint32_t video_calls;
   uint32_t duplicate_video_calls;
   uint32_t callback_errors;
@@ -117,6 +127,7 @@ typedef struct mock_state {
 static mock_state g_mock;
 static mock_frame g_expected[MOCK_FRAMES];
 static uint8_t g_content[XKQ_S0_MAX_CONTENT_BYTES];
+static uint8_t g_control_content[XKQ_S0_MAX_CONTENT_BYTES];
 static size_t g_content_size;
 static uint8_t g_expected_audio[MOCK_AUDIO_MAX_FRAMES * 4u];
 static uint32_t g_expected_audio_bytes;
@@ -307,6 +318,7 @@ static bool mock_environment(unsigned command, void *data) {
   if (command == RETRO_ENVIRONMENT_SET_PIXEL_FORMAT) {
     enum retro_pixel_format *format = (enum retro_pixel_format *)data;
     g_mock.pixel_format_calls++;
+    if (g_mock.reject_pixel_format != 0u) return false;
     if (format == NULL || *format != RETRO_PIXEL_FORMAT_XRGB8888) return false;
     g_mock.pixel_format_ok = 1u;
     return true;
@@ -411,6 +423,22 @@ static int load_api(void *module, mock_api *api) {
   LOAD_API(get_memory_data, "retro_get_memory_data");
   LOAD_API(get_memory_size, "retro_get_memory_size");
 #undef LOAD_API
+  return 1;
+}
+
+static int load_fault_api(void *module, mock_fault_api *api) {
+#define LOAD_TEST_API(field, symbol) do { \
+    void *resolved; \
+    (void)dlerror(); \
+    resolved = dlsym(module, symbol); \
+    if (dlerror() != NULL || resolved == NULL || sizeof api->field != sizeof resolved) return 0; \
+    memcpy(&api->field, &resolved, sizeof resolved); \
+  } while (0)
+  memset(api, 0, sizeof *api);
+  LOAD_TEST_API(reset_allocator, "xkq_libretro_test_reset_allocator");
+  LOAD_TEST_API(fail_allocation_at, "xkq_libretro_test_fail_allocation_at");
+  LOAD_TEST_API(get_allocator, "xkq_libretro_test_get_allocator");
+#undef LOAD_TEST_API
   return 1;
 }
 
@@ -569,63 +597,380 @@ static int write_capture_files(const char *directory) {
          write_bytes(audio_path, g_mock.audio, g_mock.audio_captured_frames * 2u * sizeof(int16_t));
 }
 
-static int run_lifecycle_reentry_case(const char *module_path, const char *content_path) {
-  void *module = NULL;
-  mock_api api;
-  struct retro_game_info game = {0};
-  size_t content_size = 0u;
-  int pass = 0;
-
-  g_case_mode = 1u;
+static void reset_mock_state(uint32_t mask) {
   memset(&g_mock, 0, sizeof g_mock);
-  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
-      content_size > (size_t)UINT32_MAX) goto done;
-  g_content_size = content_size;
-  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
-  if (module == NULL || !load_api(module, &api) || api.api_version() != RETRO_API_VERSION) goto done;
+  g_mock.input_mask = mask;
+}
+
+static void register_mock_callbacks(mock_api *api) {
+  api->set_video_refresh(mock_video);
+  api->set_audio_sample_batch(mock_audio_batch);
+  api->set_input_poll(mock_input_poll);
+  api->set_input_state(mock_input_state);
+  api->set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
+}
+
+static int check_replay_capture(void) {
+  uint32_t frame;
+  if (!check_report(0u) || g_mock.video_calls != MOCK_FRAMES || g_mock.duplicate_video_calls != 0u ||
+      g_mock.input_poll_calls != MOCK_FRAMES || g_mock.input_state_calls != MOCK_FRAMES * 12u ||
+      g_mock.invalid_input_queries != 0u || g_mock.audio_batch_calls != MOCK_FRAMES ||
+      g_mock.audio_accepted_frames != g_expected_audio_frames ||
+      g_mock.audio_captured_frames != (size_t)g_expected_audio_frames || g_mock.callback_errors != 0u ||
+      memcmp(g_mock.audio, g_expected_audio, (size_t)g_expected_audio_bytes) != 0) return 0;
+  for (frame = 0u; frame < MOCK_FRAMES; ++frame) {
+    uint32_t y;
+    for (y = 0u; y < MOCK_HEIGHT; ++y) {
+      const uint8_t *raw_row = &g_expected[frame].video[(size_t)y * MOCK_RAW_STRIDE];
+      uint32_t x;
+      for (x = 0u; x < MOCK_WIDTH; ++x) {
+        uint16_t raw = read_u16le(&raw_row[(size_t)x * 2u]);
+        uint32_t converted = to_xrgb(raw);
+        if ((raw & UINT16_C(0x8000)) != 0u ||
+            g_mock.xrgb[frame][(size_t)y * MOCK_WIDTH + x] != converted) return 0;
+      }
+    }
+  }
+  return 1;
+}
+
+static int test_reentry(mock_api *api) {
+  struct retro_game_info game = {0};
+  int pass;
+  reset_mock_state(MOCK_INPUT_PASS);
+  g_reentry_attempted = 0u;
+  api->deinit();
+  api->set_environment(mock_environment);
+  api->init();
+  game.data = g_content;
+  game.size = g_content_size;
+  if (!api->load_game(&game)) return 0;
+  register_mock_callbacks(api);
+  g_reentry_unload = api->unload_game;
+  g_reentry_set_video = api->set_video_refresh;
+  g_reentry_enabled = 1u;
+  api->run();
+  api->run();
+  g_reentry_enabled = 0u;
+  pass = g_reentry_attempted == 1u && check_replay_capture();
+  api->unload_game();
+  api->run();
+  pass = pass && g_mock.video_calls == MOCK_FRAMES;
+  api->deinit();
+  return pass;
+}
+
+static int test_reset_reload_reinit(mock_api *api) {
+  struct retro_game_info game = {0};
+  uint8_t *source;
+  int pass = 1;
+  reset_mock_state(MOCK_INPUT_PASS);
+  api->deinit();
+  api->set_environment(mock_environment);
+  api->init();
+  source = (uint8_t *)malloc(g_content_size);
+  if (source == NULL) return 0;
+  memcpy(source, g_content, g_content_size);
+  game.data = source;
+  game.size = g_content_size;
+  if (!api->load_game(&game)) pass = 0;
+  memset(source, 0xa5, g_content_size);
+  free(source);
+  if (!pass) goto done;
+  register_mock_callbacks(api);
+  api->run();
+  api->run();
+  pass = check_replay_capture();
+  if (!pass) goto done;
+
+  api->reset();
+  reset_mock_state(MOCK_INPUT_PASS);
+  register_mock_callbacks(api);
+  api->run();
+  api->run();
+  pass = check_replay_capture() &&
+         strstr(g_mock.logs, "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") != NULL;
+  if (!pass) goto done;
+
+  api->unload_game();
+  reset_mock_state(MOCK_INPUT_PASS);
+  api->reset();
+  api->run();
+  pass = g_mock.video_calls == 0u && g_mock.input_poll_calls == 0u;
+  if (!pass) goto done;
+
+  game.data = g_content;
+  game.size = g_content_size;
+  if (!api->load_game(&game)) {
+    pass = 0;
+    goto done;
+  }
+  register_mock_callbacks(api);
+  api->run();
+  api->run();
+  pass = check_replay_capture();
+  if (!pass) goto done;
+
+  /* Deinit unloads the live session; init/load work again on the same dlopen handle. */
+  api->deinit();
+  api->init();
+  api->set_environment(mock_environment);
+  if (!api->load_game(&game)) {
+    pass = 0;
+    goto done;
+  }
+  reset_mock_state(MOCK_INPUT_PASS);
+  register_mock_callbacks(api);
+  api->run();
+  api->run();
+  pass = check_replay_capture();
+done:
+  api->deinit();
+  return pass;
+}
+
+static int refusal_reason(mock_api *api, const struct retro_game_info *game, const char *expected) {
+  return !api->load_game(game) && strstr(g_mock.logs, expected) != NULL &&
+         g_mock.video_calls == 0u && g_mock.input_poll_calls == 0u;
+}
+
+static int test_refusals(mock_api *api) {
+  struct retro_game_info game = {0};
+  struct retro_game_info bad = {0};
+  uint32_t pixel_calls_before;
+  int pass = 1;
+  reset_mock_state(MOCK_INPUT_PASS);
+  api->deinit();
+  api->set_environment(mock_environment);
+  api->init();
+  register_mock_callbacks(api);
+  game.data = g_content;
+  game.size = g_content_size;
+
+  g_mock.reject_pixel_format = 1u;
+  pass = refusal_reason(api, &game, "xkq:refused code=xrgb8888-negotiation\n");
+  g_mock.reject_pixel_format = 0u;
+  if (!pass) goto done;
+  pass = refusal_reason(api, NULL, "xkq:refused code=content-size\n");
+  bad = game;
+  bad.data = NULL;
+  pass = pass && refusal_reason(api, &bad, "xkq:refused code=content-size\n");
+  bad = game;
+  bad.size = 0u;
+  pass = pass && refusal_reason(api, &bad, "xkq:refused code=content-size\n");
+  bad = game;
+  bad.size = (size_t)XKQ_S0_MAX_CONTENT_BYTES + 1u;
+  pass = pass && refusal_reason(api, &bad, "xkq:refused code=content-size\n");
+  bad = game;
+  bad.size = 128u;
+  pass = pass && refusal_reason(api, &bad, "reason=snes.size-too-small\n");
+
+  memcpy(g_control_content, g_content, g_content_size);
+  g_control_content[0x7fd5u] = 0x21u;
+  bad.data = g_control_content;
+  bad.size = g_content_size;
+  pass = pass && refusal_reason(api, &bad, "reason=snes.mapping-unsupported\n");
+  memcpy(g_control_content, g_content, g_content_size);
+  g_control_content[0x7fd8u] = 1u;
+  pass = pass && refusal_reason(api, &bad, "reason=snes.sram-unsupported\n");
+  memcpy(g_control_content, g_content, g_content_size);
+  g_control_content[0x7fd6u] = 1u;
+  pass = pass && refusal_reason(api, &bad, "reason=snes.cartridge-unsupported\n");
+  if (!pass) goto done;
+
+  api->reset();
+  api->run();
+  pass = g_mock.video_calls == 0u && g_mock.input_poll_calls == 0u;
+  if (!pass || !api->load_game(&game)) {
+    pass = 0;
+    goto done;
+  }
+  g_mock.reject_pixel_format = 1u;
+  pixel_calls_before = g_mock.pixel_format_calls;
+  pass = refusal_reason(api, &game, "xkq:refused code=session-already-loaded\n") &&
+         g_mock.pixel_format_calls == pixel_calls_before;
+  g_mock.reject_pixel_format = 0u;
+  if (!pass) goto done;
+  register_mock_callbacks(api);
+  api->run();
+  api->run();
+  pass = check_replay_capture();
+  if (!pass) goto done;
+
+  api->unload_game();
+  reset_mock_state(MOCK_INPUT_PASS);
+  register_mock_callbacks(api);
+  g_mock.reject_pixel_format = 1u;
+  pass = refusal_reason(api, &game, "xkq:refused code=xrgb8888-negotiation\n");
+  g_mock.reject_pixel_format = 0u;
+  if (!pass || !api->load_game(&game)) {
+    pass = 0;
+    goto done;
+  }
+  register_mock_callbacks(api);
+  api->run();
+  api->run();
+  pass = check_replay_capture();
+done:
+  api->deinit();
+  return pass;
+}
+
+static void get_allocator_state(mock_fault_api *fault, uint64_t *attempts, uint64_t *allocations,
+                                uint64_t *frees, uint64_t *live_allocations, uint64_t *live_bytes,
+                                uint64_t *errors) {
+  fault->get_allocator(attempts, allocations, frees, live_allocations, live_bytes, errors);
+}
+
+static int fault_state_clean(mock_fault_api *fault) {
+  uint64_t attempts = 0u;
+  uint64_t allocations = 0u;
+  uint64_t frees = 0u;
+  uint64_t live_allocations = 0u;
+  uint64_t live_bytes = 0u;
+  uint64_t errors = 0u;
+  get_allocator_state(fault, &attempts, &allocations, &frees, &live_allocations, &live_bytes, &errors);
+  (void)attempts;
+  (void)allocations;
+  (void)frees;
+  return live_allocations == 0u && live_bytes == 0u && errors == 0u;
+}
+
+static int test_allocation_failures(void *fault_module) {
+  mock_api api;
+  mock_fault_api fault;
+  struct retro_game_info game = {0};
+  uint64_t attempts = 0u;
+  uint64_t allocations = 0u;
+  uint64_t frees = 0u;
+  uint64_t live_allocations = 0u;
+  uint64_t live_bytes = 0u;
+  uint64_t errors = 0u;
+  uint64_t successful_load_allocations;
+  uint64_t ordinal;
+  int pass = 0;
+  if (!load_api(fault_module, &api) || !load_fault_api(fault_module, &fault)) return 0;
+  api.deinit();
   api.set_environment(mock_environment);
   api.init();
   game.data = g_content;
   game.size = g_content_size;
+  fault.reset_allocator();
   if (!api.load_game(&game)) goto done;
-  api.set_video_refresh(mock_video);
-  api.set_audio_sample_batch(mock_audio_batch);
-  api.set_input_poll(mock_input_poll);
-  api.set_input_state(mock_input_state);
-  api.set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
-  g_reentry_unload = api.unload_game;
-  g_reentry_set_video = api.set_video_refresh;
-  g_reentry_enabled = 1u;
-  api.run();
-  api.run();
-  g_reentry_enabled = 0u;
-
-  pass = g_reentry_attempted == 1u && g_mock.video_calls == MOCK_FRAMES &&
-         g_mock.input_poll_calls == MOCK_FRAMES && g_mock.callback_errors == 0u;
+  successful_load_allocations = 0u;
+  get_allocator_state(&fault, &attempts, &successful_load_allocations, &frees,
+                      &live_allocations, &live_bytes, &errors);
+  if (successful_load_allocations == 0u || attempts != successful_load_allocations ||
+      live_allocations != successful_load_allocations || live_bytes == 0u || errors != 0u) goto done;
   api.unload_game();
+  if (!fault_state_clean(&fault)) goto done;
+
+  for (ordinal = 1u; ordinal <= successful_load_allocations; ++ordinal) {
+    reset_mock_state(MOCK_INPUT_PASS);
+    fault.reset_allocator();
+    fault.fail_allocation_at(ordinal);
+    if (api.load_game(&game)) {
+      api.unload_game();
+      goto done;
+    }
+    get_allocator_state(&fault, &attempts, &allocations, &frees, &live_allocations, &live_bytes, &errors);
+    if (attempts != ordinal || allocations + 1u != ordinal || frees != allocations ||
+        live_allocations != 0u || live_bytes != 0u || errors != 0u) goto done;
+    api.run();
+    if (g_mock.video_calls != 0u || g_mock.input_poll_calls != 0u) goto done;
+    fault.fail_allocation_at(0u);
+    if (!api.load_game(&game)) goto done;
+    register_mock_callbacks(&api);
+    api.run();
+    api.run();
+    if (!check_replay_capture()) goto done;
+    api.unload_game();
+    if (!fault_state_clean(&fault)) goto done;
+  }
+
+  reset_mock_state(MOCK_INPUT_PASS);
+  fault.reset_allocator();
+  if (!api.load_game(&game)) goto done;
+  register_mock_callbacks(&api);
   api.run();
-  pass = pass && g_mock.video_calls == MOCK_FRAMES;
+  get_allocator_state(&fault, NULL, &allocations, &frees, &live_allocations, &live_bytes, &errors);
+  if (live_allocations == 0u || live_bytes == 0u || errors != 0u) goto done;
+  {
+    uint64_t prior_live_allocations = live_allocations;
+    uint64_t prior_live_bytes = live_bytes;
+    fault.fail_allocation_at(1u);
+    api.reset();
+    get_allocator_state(&fault, &attempts, &allocations, &frees, &live_allocations, &live_bytes, &errors);
+    if (attempts != 1u || live_allocations != prior_live_allocations || live_bytes != prior_live_bytes || errors != 0u)
+      goto done;
+    fault.fail_allocation_at(0u);
+  }
+  api.run();
+  if (!check_replay_capture()) goto done;
+  api.unload_game();
+  if (!fault_state_clean(&fault)) goto done;
+
+  fault.reset_allocator();
+  if (!api.load_game(&game)) goto done;
   api.deinit();
-  (void)dlclose(module);
-  module = NULL;
+  if (!fault_state_clean(&fault)) goto done;
+  api.init();
+  api.set_environment(mock_environment);
+  reset_mock_state(MOCK_INPUT_PASS);
+  if (!api.load_game(&game)) goto done;
+  register_mock_callbacks(&api);
+  api.run();
+  api.run();
+  if (!check_replay_capture()) goto done;
+  api.deinit();
+  pass = fault_state_clean(&fault);
 done:
+  api.deinit();
+  if (pass == 0 && !fault_state_clean(&fault)) return 0;
+  return pass;
+}
+
+static int run_lifecycle_case(const char *module_path, const char *fault_path, const char *content_path) {
+  static const char *const names[] = {
+      "lifecycle.reentry_keeps_session",
+      "lifecycle.reset_reload_reinit",
+      "lifecycle.refusals_are_transactional",
+      "lifecycle.allocation_failures_recover"};
+  void *module = NULL;
+  void *fault_module = NULL;
+  mock_api api;
+  int results[sizeof names / sizeof names[0]] = {0};
+  size_t content_size = 0u;
+  size_t i;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto output;
+  g_content_size = content_size;
+  if (!load_expected(MOCK_INPUT_PASS)) goto output;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || fault_module == NULL || !load_api(module, &api) || api.api_version() != RETRO_API_VERSION) goto output;
+  results[0] = test_reentry(&api);
+  results[1] = test_reset_reload_reinit(&api);
+  results[2] = test_refusals(&api);
+  results[3] = test_allocation_failures(fault_module);
+  api.deinit();
+output:
   g_reentry_enabled = 0u;
   if (module != NULL) {
     mock_api cleanup_api;
     if (load_api(module, &cleanup_api)) cleanup_api.deinit();
     (void)dlclose(module);
   }
-  printf("TAP version 13\n1..1\n");
-  if (pass) {
-    printf("ok 1 - lifecycle.reentry_keeps_session\n");
-    return 0;
+  if (fault_module != NULL) (void)dlclose(fault_module);
+  printf("TAP version 13\n1..%zu\n", sizeof names / sizeof names[0]);
+  for (i = 0u; i < sizeof names / sizeof names[0]; ++i) {
+    printf("%s %zu - %s\n", results[i] != 0 ? "ok" : "not ok", i + 1u, names[i]);
+    if (results[i] == 0) printf("  ---\n  details: lifecycle control did not satisfy the stated behavior\n  ...\n");
   }
-  printf("not ok 1 - lifecycle.reentry_keeps_session\n");
-  printf("  ---\n  expected: nested unload and callback replacement leave both outer runs valid\n");
-  printf("  actual: reentry=%" PRIu32 " video-callbacks=%" PRIu32 " input-polls=%" PRIu32 " callback-errors=%" PRIu32 "\n",
-         g_reentry_attempted, g_mock.video_calls, g_mock.input_poll_calls, g_mock.callback_errors);
-  printf("  ...\n");
-  return 1;
+  for (i = 0u; i < sizeof names / sizeof names[0]; ++i) if (results[i] == 0) return 1;
+  return 0;
 }
 
 int main(int argc, char **argv) {
@@ -637,11 +982,11 @@ int main(int argc, char **argv) {
   uint32_t frame;
   size_t content_size = 0u;
   uint32_t expected_mask;
-  if (argc == 5 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "lifecycle") == 0)
-    return run_lifecycle_reentry_case(argv[3], argv[4]);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "lifecycle") == 0)
+    return run_lifecycle_case(argv[3], argv[4], argv[5]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask]\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle MODULE FAULT_MODULE CONTENT\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;

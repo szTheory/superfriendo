@@ -144,5 +144,20 @@ else()
     target_include_directories(xkq_libretro_mock PRIVATE third_party)
     target_link_libraries(xkq_libretro_mock PRIVATE xkq::xkq ${CMAKE_DL_LIBS})
     target_compile_options(xkq_libretro_mock PRIVATE -Wall -Wextra -Wconversion -Wshadow -fwrapv)
+
+    # Deliberately separate module with private allocator/test hooks. The product module above
+    # remains linked against its pinned 25-symbol export list and has no fault-control surface.
+    add_library(xkq_libretro_fault MODULE xkq_libretro.c)
+    target_include_directories(xkq_libretro_fault PRIVATE third_party)
+    target_compile_definitions(xkq_libretro_fault PRIVATE XKQ_LIBRETRO_TESTING=1)
+    target_link_libraries(xkq_libretro_fault PRIVATE xkq::xkq)
+    target_compile_options(xkq_libretro_fault PRIVATE -Wall -Wextra -Wconversion -Wshadow -fwrapv)
+    set_target_properties(xkq_libretro_fault PROPERTIES
+      OUTPUT_NAME xkq_libretro_fault
+      PREFIX ""
+      SUFFIX ".dylib"
+      C_VISIBILITY_PRESET hidden
+    )
+    add_dependencies(xkq_libretro_mock xkq_libretro_fault)
   endif()
 endif()

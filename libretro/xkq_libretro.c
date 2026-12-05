@@ -30,6 +30,7 @@ typedef struct xkq_retro_context {
   xkq_machine *machine;
   uint8_t *content;
   uint32_t content_size;
+  uint32_t operation_active;
   xkq_progress progress;
   uint64_t run_count;
   uint32_t first_run_logged;
@@ -46,15 +47,98 @@ typedef struct xkq_retro_context {
 
 static xkq_retro_context g_retro;
 
+#if defined(XKQ_LIBRETRO_TESTING)
+typedef struct xkq_retro_test_allocator_state {
+  uint64_t attempts;
+  uint64_t allocations;
+  uint64_t frees;
+  uint64_t live_allocations;
+  uint64_t live_bytes;
+  uint64_t accounting_errors;
+  uint64_t fail_at;
+} xkq_retro_test_allocator_state;
+
+static xkq_retro_test_allocator_state g_test_allocator;
+
+static void *xkq_retro_allocate(size_t bytes) {
+  void *ptr;
+  g_test_allocator.attempts++;
+  if (g_test_allocator.fail_at != 0u && g_test_allocator.attempts == g_test_allocator.fail_at) return NULL;
+  ptr = malloc(bytes);
+  if (ptr != NULL) {
+    g_test_allocator.allocations++;
+    g_test_allocator.live_allocations++;
+    g_test_allocator.live_bytes += (uint64_t)bytes;
+  }
+  return ptr;
+}
+
+static void xkq_retro_deallocate(void *ptr, size_t bytes) {
+  if (ptr == NULL) return;
+  g_test_allocator.frees++;
+  if (g_test_allocator.live_allocations == 0u || (uint64_t)bytes > g_test_allocator.live_bytes) {
+    g_test_allocator.accounting_errors++;
+  } else {
+    g_test_allocator.live_allocations--;
+    g_test_allocator.live_bytes -= (uint64_t)bytes;
+  }
+  free(ptr);
+}
+
+#define XKQ_RETRO_TEST_API __attribute__((visibility("default")))
+
+XKQ_RETRO_TEST_API void xkq_libretro_test_reset_allocator(void) {
+  if (g_test_allocator.live_allocations != 0u || g_test_allocator.live_bytes != 0u) {
+    g_test_allocator.accounting_errors++;
+    return;
+  }
+  memset(&g_test_allocator, 0, sizeof g_test_allocator);
+}
+
+XKQ_RETRO_TEST_API void xkq_libretro_test_fail_allocation_at(uint64_t ordinal) {
+  g_test_allocator.attempts = 0u;
+  g_test_allocator.fail_at = ordinal;
+}
+
+XKQ_RETRO_TEST_API void xkq_libretro_test_get_allocator(uint64_t *attempts, uint64_t *allocations,
+                                                        uint64_t *frees, uint64_t *live_allocations,
+                                                        uint64_t *live_bytes, uint64_t *errors) {
+  if (attempts != NULL) *attempts = g_test_allocator.attempts;
+  if (allocations != NULL) *allocations = g_test_allocator.allocations;
+  if (frees != NULL) *frees = g_test_allocator.frees;
+  if (live_allocations != NULL) *live_allocations = g_test_allocator.live_allocations;
+  if (live_bytes != NULL) *live_bytes = g_test_allocator.live_bytes;
+  if (errors != NULL) *errors = g_test_allocator.accounting_errors;
+}
+#else
+static void *xkq_retro_allocate(size_t bytes) {
+  return malloc(bytes);
+}
+
+static void xkq_retro_deallocate(void *ptr, size_t bytes) {
+  (void)bytes;
+  free(ptr);
+}
+#endif
+
+static uint32_t xkq_retro_begin_operation(void) {
+  if (g_retro.operation_active != 0u) return 0u;
+  g_retro.operation_active = 1u;
+  return 1u;
+}
+
+static void xkq_retro_end_operation(void) {
+  g_retro.operation_active = 0u;
+}
+
 static void *xkq_retro_alloc(void *ctx, uint32_t bytes) {
   (void)ctx;
-  return malloc((size_t)bytes);
+  return xkq_retro_allocate((size_t)bytes);
 }
 
 static void xkq_retro_free(void *ctx, void *ptr, uint32_t bytes) {
   (void)ctx;
-  (void)bytes;
-  free(ptr);
+  xkq_retro_deallocate(ptr, (size_t)bytes);
 }
 
 static void xkq_retro_log(enum retro_log_level level, const char *format, ...) {
@@ -96,7 +180,7 @@ static void xkq_retro_clear_transient(void) {
 
 static void xkq_retro_release_session(void) {
   if (g_retro.machine != NULL) (void)xkq_destroy(&g_retro.machine);
-  free(g_retro.content);
+  xkq_retro_deallocate(g_retro.content, (size_t)g_retro.content_size);
   g_retro.content = NULL;
   g_retro.content_size = 0u;
   g_retro.machine = NULL;
@@ -287,6 +371,7 @@ RETRO_API unsigned retro_api_version(void) {
 }
 
 RETRO_API void retro_set_environment(retro_environment_t cb) {
+  if (xkq_retro_begin_operation() == 0u) return;
   g_retro.environment = cb;
   g_retro.log = NULL;
   g_retro.can_dupe = 0u;
@@ -296,9 +381,11 @@ RETRO_API void retro_set_environment(retro_environment_t cb) {
     if (cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging)) g_retro.log = logging.log;
     if (cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &can_dupe)) g_retro.can_dupe = can_dupe ? 1u : 0u;
   }
+  xkq_retro_end_operation();
 }
 
 RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) {
+  if (g_retro.operation_active != 0u) return;
   g_retro.video = cb;
 }
 
@@ -307,24 +394,30 @@ RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) {
 }
 
 RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) {
+  if (g_retro.operation_active != 0u) return;
   g_retro.audio_batch = cb;
 }
 
 RETRO_API void retro_set_input_poll(retro_input_poll_t cb) {
+  if (g_retro.operation_active != 0u) return;
   g_retro.input_poll = cb;
 }
 
 RETRO_API void retro_set_input_state(retro_input_state_t cb) {
+  if (g_retro.operation_active != 0u) return;
   g_retro.input_state = cb;
 }
 
 RETRO_API void retro_init(void) {
+  if (xkq_retro_begin_operation() == 0u) return;
   if (g_retro.machine == NULL) xkq_retro_clear_transient();
   g_retro.controller_device = RETRO_DEVICE_JOYPAD;
+  xkq_retro_end_operation();
 }
 
 RETRO_API void retro_deinit(void) {
-  retro_unload_game();
+  if (xkq_retro_begin_operation() == 0u) return;
+  xkq_retro_release_session();
   memset(&g_retro, 0, sizeof g_retro);
 }
 
@@ -349,6 +442,7 @@ RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info) {
 }
 
 RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device) {
+  if (g_retro.operation_active != 0u) return;
   if (port != 0u) return;
   if (device == RETRO_DEVICE_JOYPAD || device == RETRO_DEVICE_NONE)
     g_retro.controller_device = device;
@@ -357,16 +451,22 @@ RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device) 
 RETRO_API void retro_reset(void) {
   const char *reason = NULL;
   xkq_status status;
-  if (g_retro.machine == NULL || g_retro.content == NULL || g_retro.content_size == 0u) return;
+  if (xkq_retro_begin_operation() == 0u) return;
+  if (g_retro.machine == NULL || g_retro.content == NULL || g_retro.content_size == 0u) {
+    xkq_retro_end_operation();
+    return;
+  }
   status = xkq_load(g_retro.machine, g_retro.content, g_retro.content_size,
                     XKQ_RETRO_POWER_SEED, &reason);
   if (status != XKQ_OK) {
     xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=reset status=%s reason=%s\n",
                   xkq_status_name(status), reason != NULL ? reason : "none");
+    xkq_retro_end_operation();
     return;
   }
   xkq_retro_clear_transient();
   xkq_retro_log(RETRO_LOG_INFO, "xkq:reset retained-content=1 seed=0123456789abcdef\n");
+  xkq_retro_end_operation();
 }
 
 RETRO_API bool retro_load_game(const struct retro_game_info *info) {
@@ -376,40 +476,46 @@ RETRO_API bool retro_load_game(const struct retro_game_info *info) {
   uint8_t *copy = NULL;
   const char *reason = NULL;
   xkq_status status;
+  bool loaded = false;
+  if (xkq_retro_begin_operation() == 0u) return false;
   if (info == NULL || info->data == NULL || info->size == 0u ||
       info->size > (size_t)XKQ_S0_MAX_CONTENT_BYTES || info->size > (size_t)UINT32_MAX) {
     xkq_retro_log(RETRO_LOG_WARN, "xkq:refused code=content-size\n");
-    return false;
-  }
-  if (g_retro.environment == NULL || !g_retro.environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
-    xkq_retro_log(RETRO_LOG_ERROR, "xkq:refused code=xrgb8888-negotiation\n");
-    return false;
+    goto done;
   }
   if (g_retro.machine != NULL || g_retro.content != NULL) {
     xkq_retro_log(RETRO_LOG_ERROR, "xkq:refused code=session-already-loaded\n");
-    return false;
+    goto done;
   }
-  copy = (uint8_t *)malloc(info->size);
+  if (g_retro.environment == NULL || !g_retro.environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:refused code=xrgb8888-negotiation\n");
+    goto done;
+  }
+  copy = (uint8_t *)xkq_retro_allocate(info->size);
   if (copy == NULL) {
     xkq_retro_log(RETRO_LOG_ERROR, "xkq:refused code=content-allocation\n");
-    return false;
+    goto done;
   }
   memcpy(copy, info->data, info->size);
   status = xkq_create("s0-ntsc-lorom", &allocator, &candidate, &reason);
   if (status != XKQ_OK || candidate == NULL) {
     xkq_retro_log(RETRO_LOG_WARN, "xkq:refused code=machine-create status=%s reason=%s\n",
                   xkq_status_name(status), reason != NULL ? reason : "none");
-    free(copy);
+    xkq_retro_deallocate(copy, info->size);
+    copy = NULL;
     if (candidate != NULL) (void)xkq_destroy(&candidate);
-    return false;
+    candidate = NULL;
+    goto done;
   }
   status = xkq_load(candidate, copy, (uint32_t)info->size, XKQ_RETRO_POWER_SEED, &reason);
   if (status != XKQ_OK) {
     xkq_retro_log(RETRO_LOG_WARN, "xkq:refused code=content-load status=%s reason=%s\n",
                   xkq_status_name(status), reason != NULL ? reason : "none");
     (void)xkq_destroy(&candidate);
-    free(copy);
-    return false;
+    candidate = NULL;
+    xkq_retro_deallocate(copy, info->size);
+    copy = NULL;
+    goto done;
   }
   g_retro.machine = candidate;
   g_retro.content = copy;
@@ -419,7 +525,14 @@ RETRO_API bool retro_load_game(const struct retro_game_info *info) {
                 "xkq:loaded profile=s0-ntsc-lorom region=NTSC content=in-memory size=%" PRIu32
                 " seed=0123456789abcdef geometry=256x224 aspect=4:3 model-clock=21477272/357368 audio-rate=%u\n",
                 g_retro.content_size, XKQ_S0_AUDIO_RATE_HZ);
-  return true;
+  candidate = NULL;
+  copy = NULL;
+  loaded = true;
+done:
+  if (candidate != NULL) (void)xkq_destroy(&candidate);
+  if (copy != NULL) xkq_retro_deallocate(copy, info != NULL ? info->size : 0u);
+  xkq_retro_end_operation();
+  return loaded;
 }
 
 RETRO_API bool retro_load_game_special(unsigned game_type, const struct retro_game_info *info, size_t num_info) {
@@ -430,7 +543,9 @@ RETRO_API bool retro_load_game_special(unsigned game_type, const struct retro_ga
 }
 
 RETRO_API void retro_unload_game(void) {
+  if (xkq_retro_begin_operation() == 0u) return;
   xkq_retro_release_session();
+  xkq_retro_end_operation();
 }
 
 RETRO_API unsigned retro_get_region(void) {
@@ -484,7 +599,11 @@ RETRO_API void retro_run(void) {
   uint64_t frame_delta;
   uint32_t point;
   xkq_status status;
-  if (g_retro.machine == NULL) return;
+  if (xkq_retro_begin_operation() == 0u) return;
+  if (g_retro.machine == NULL) {
+    xkq_retro_end_operation();
+    return;
+  }
   if (g_retro.first_run_logged == 0u) {
     xkq_retro_log(RETRO_LOG_INFO,
                   "xkq:readiness first-run video=%u input-poll=%u input-state=%u audio-batch=%u\n",
@@ -501,13 +620,13 @@ RETRO_API void retro_run(void) {
   if (status != XKQ_OK) {
     xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=input status=%s at=%" PRIu64 " mask=0x%04" PRIx32 "\n",
                   xkq_status_name(status), prior_ticks, pad);
-    return;
+    goto done;
   }
   status = xkq_advance(g_retro.machine, XKQ_RETRO_RUN_CLOCKS, &next);
   if (status != XKQ_OK) {
     xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=advance status=%s requested=%" PRIu64 "\n",
                   xkq_status_name(status), XKQ_RETRO_RUN_CLOCKS);
-    return;
+    goto done;
   }
   if (next.ticks < prior_ticks || next.time_consumed != next.ticks - prior_ticks ||
       next.frames < prior_frames || next.frames - prior_frames > 1u) {
@@ -516,7 +635,7 @@ RETRO_API void retro_run(void) {
                   " reported=%" PRIu64 " frames=%" PRIu64 " prior-frames=%" PRIu64 "\n",
                   next.ticks, prior_ticks, next.ticks >= prior_ticks ? next.ticks - prior_ticks : 0u,
                   next.time_consumed, next.frames, prior_frames);
-    return;
+    goto done;
   }
   frame_delta = next.frames - prior_frames;
   g_retro.progress = next;
@@ -537,7 +656,7 @@ RETRO_API void retro_run(void) {
                     g_retro.run_count);
     }
   } else if (!xkq_retro_read_video(&video_desc, &video_bytes)) {
-    return;
+    goto done;
   } else {
     if (g_retro.video != NULL)
       g_retro.video(g_retro.video_xrgb, video_desc.width, video_desc.height, XKQ_RETRO_XRGB_STRIDE);
@@ -559,7 +678,9 @@ RETRO_API void retro_run(void) {
     xkq_retro_log(RETRO_LOG_INFO, "\n");
   }
 
-  if (!xkq_retro_read_report()) return;
-  if (!xkq_retro_read_audio(&audio_desc, &audio_bytes)) return;
+  if (!xkq_retro_read_report()) goto done;
+  if (!xkq_retro_read_audio(&audio_desc, &audio_bytes)) goto done;
   xkq_retro_deliver_audio(&audio_desc, audio_bytes);
+done:
+  xkq_retro_end_operation();
 }

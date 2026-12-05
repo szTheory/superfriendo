@@ -5,11 +5,18 @@ LC_ALL=C
 export LC_ALL
 
 CONTROL=0
+CASE=
 if [ "${1:-}" = --control ]; then
   [ "$#" -eq 1 ] || { echo 'usage: libretro-contract.sh [--control]' >&2; exit 2; }
   CONTROL=1
+elif [ "${1:-}" = --case ]; then
+  [ "$#" -eq 2 ] || { echo 'usage: libretro-contract.sh [--case lifecycle|outputs]' >&2; exit 2; }
+  case "$2" in
+    lifecycle|outputs) CASE=$2 ;;
+    *) echo 'usage: libretro-contract.sh [--case lifecycle|outputs]' >&2; exit 2 ;;
+  esac
 elif [ "$#" -ne 0 ]; then
-  echo 'usage: libretro-contract.sh [--control]' >&2
+  echo 'usage: libretro-contract.sh [--control] | [--case lifecycle|outputs]' >&2
   exit 2
 fi
 
@@ -91,11 +98,12 @@ if ! CHECK_OUT="$WORK" /bin/bash "$ROOT/checks/libretro-link.sh" --prepare "$PRE
 fi
 PREFIX="$PREPARED/moved-prefix"
 MODULE="$PREPARED/module-build/xkq_libretro.dylib"
+FAULT_MODULE="$PREPARED/module-build/xkq_libretro_fault.dylib"
 MOCK="$PREPARED/module-build/xkq_libretro_mock"
 RUNNER="$PREFIX/bin/xkq-run"
 PROFILE="$PREFIX/share/xkq/profiles/s0-ntsc-lorom.profile"
 MANIFEST="$PREFIX/share/xkq/package.sha256"
-for prepared_file in "$MODULE" "$MOCK" "$RUNNER" "$PROFILE" "$MANIFEST"; do
+for prepared_file in "$MODULE" "$FAULT_MODULE" "$MOCK" "$RUNNER" "$PROFILE" "$MANIFEST"; do
   [ -f "$prepared_file" ] || { echo 'FAIL-REASON: libretro.contract-prepared-input-missing' >&2; exit 1; }
 done
 
@@ -178,6 +186,24 @@ MOCK_AUDIO_BYTES=$(wc -c <"$MOCK_OUTPUT/mock-audio.s16le" | tr -d '[:space:]')
   exit 1
 }
 echo "CAPTURE-EVIDENCE: converted-xrgb-bytes=$MOCK_VIDEO_BYTES accepted-audio-prefix-bytes=$MOCK_AUDIO_BYTES"
+
+if [ -z "$CASE" ] || [ "$CASE" = lifecycle ]; then
+  echo 'libretro-contract: checking transactional lifecycle and allocation recovery on exact and fault modules'
+  if LIFECYCLE_RESULT=$("$MOCK" --case lifecycle "$MODULE" "$FAULT_MODULE" "$CONTENT" 2>&1); then
+    printf '%s\n' "$LIFECYCLE_RESULT"
+  else
+    printf '%s\n' "$LIFECYCLE_RESULT" >&2
+    echo 'FAIL-REASON: libretro.contract-lifecycle' >&2
+    exit 1
+  fi
+  printf '%s\n' "$LIFECYCLE_RESULT" | grep -Fqx 'ok 1 - lifecycle.reentry_keeps_session' &&
+  printf '%s\n' "$LIFECYCLE_RESULT" | grep -Fqx 'ok 2 - lifecycle.reset_reload_reinit' &&
+  printf '%s\n' "$LIFECYCLE_RESULT" | grep -Fqx 'ok 3 - lifecycle.refusals_are_transactional' &&
+  printf '%s\n' "$LIFECYCLE_RESULT" | grep -Fqx 'ok 4 - lifecycle.allocation_failures_recover' || {
+    echo 'FAIL-REASON: libretro.contract-lifecycle-evidence' >&2
+    exit 1
+  }
+fi
 
 if [ "$CONTROL" = 1 ]; then
   echo 'libretro-contract: running the wrong-mask guest assertion control'
