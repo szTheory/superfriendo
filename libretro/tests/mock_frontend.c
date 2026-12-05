@@ -497,7 +497,7 @@ static int check_api_info(mock_api *api) {
   double expected_fps = 21477272.0 / (double)MOCK_RUN_CLOCKS;
   if (api->api_version() != RETRO_API_VERSION) return 0;
   api->get_system_info(&system);
-  if (system.library_name == NULL || strcmp(system.library_name, "Superfriendo") != 0 ||
+  if (system.library_name == NULL || strcmp(system.library_name, "xkq") != 0 ||
       system.library_version == NULL || strcmp(system.library_version, "experimental local core") != 0 ||
       system.valid_extensions == NULL || strcmp(system.valid_extensions, "sfc|smc") != 0 ||
       system.need_fullpath || system.block_extract) return 0;
@@ -603,7 +603,7 @@ int main(int argc, char **argv) {
     return 1;
   }
   api.get_system_info(&system);
-  if (system.library_name == NULL || strcmp(system.library_name, "Superfriendo") != 0 ||
+  if (system.library_name == NULL || strcmp(system.library_name, "xkq") != 0 ||
       system.library_version == NULL || strcmp(system.library_version, "experimental local core") != 0 ||
       system.valid_extensions == NULL || strcmp(system.valid_extensions, "sfc|smc") != 0 ||
       system.need_fullpath || system.block_extract) {

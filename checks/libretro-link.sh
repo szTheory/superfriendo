@@ -97,7 +97,7 @@ elif [ -n "${CHECK_OUT:-}" ]; then
 else
   TEMP_BASE=${TMPDIR:-/tmp}
   [ -d "$TEMP_BASE" ] || { echo 'ENV: libretro.link temporary base is unavailable' >&2; exit 2; }
-  WORK=$(mktemp -d "$TEMP_BASE/superfriendo-libretro-link.XXXXXX") || {
+  WORK=$(mktemp -d "$TEMP_BASE/xkq-libretro-link.XXXXXX") || {
     echo 'ENV: libretro.link could not create task-owned temporary directory' >&2
     exit 2
   }

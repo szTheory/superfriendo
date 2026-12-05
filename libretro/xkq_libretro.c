@@ -330,7 +330,7 @@ RETRO_API void retro_deinit(void) {
 
 RETRO_API void retro_get_system_info(struct retro_system_info *info) {
   if (info == NULL) return;
-  info->library_name = "Superfriendo";
+  info->library_name = "xkq";
   info->library_version = "experimental local core";
   info->valid_extensions = "sfc|smc";
   info->need_fullpath = false;

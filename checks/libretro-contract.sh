@@ -47,7 +47,7 @@ if [ -n "${CHECK_OUT:-}" ]; then
 else
   TEMP_BASE=${TMPDIR:-/tmp}
   [ -d "$TEMP_BASE" ] || { echo 'ENV: libretro.contract temporary base is unavailable' >&2; exit 2; }
-  WORK=$(mktemp -d "$TEMP_BASE/superfriendo-libretro-contract.XXXXXX") || {
+  WORK=$(mktemp -d "$TEMP_BASE/xkq-libretro-contract.XXXXXX") || {
     echo 'ENV: libretro.contract could not create task-owned temporary directory' >&2
     exit 2
   }
