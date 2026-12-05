@@ -1,0 +1,709 @@
+#define _POSIX_C_SOURCE 200809L
+#include "libretro.h"
+#include <xkq/xkq.h>
+
+#include <dlfcn.h>
+#include <errno.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#define MOCK_WIDTH 256u
+#define MOCK_HEIGHT 224u
+#define MOCK_RAW_STRIDE (MOCK_WIDTH * 2u)
+#define MOCK_RAW_BYTES (MOCK_RAW_STRIDE * MOCK_HEIGHT)
+#define MOCK_XRGB_STRIDE (MOCK_WIDTH * 4u)
+#define MOCK_PIXELS (MOCK_WIDTH * MOCK_HEIGHT)
+#define MOCK_FRAMES 2u
+#define MOCK_AUDIO_MAX_FRAMES 8192u
+#define MOCK_SEED UINT64_C(0x0123456789abcdef)
+#define MOCK_INPUT_PASS UINT32_C(0x0a52)
+#define MOCK_INPUT_WRONG UINT32_C(0x0a50)
+#define MOCK_RUN_CLOCKS UINT64_C(357368)
+#define MOCK_REPORT_BYTES 16u
+#define MOCK_LOG_BYTES 32768u
+
+typedef unsigned (*retro_api_version_fn)(void);
+typedef void (*retro_set_environment_fn)(retro_environment_t);
+typedef void (*retro_set_video_refresh_fn)(retro_video_refresh_t);
+typedef void (*retro_set_audio_sample_fn)(retro_audio_sample_t);
+typedef void (*retro_set_audio_sample_batch_fn)(retro_audio_sample_batch_t);
+typedef void (*retro_set_input_poll_fn)(retro_input_poll_t);
+typedef void (*retro_set_input_state_fn)(retro_input_state_t);
+typedef void (*retro_init_fn)(void);
+typedef void (*retro_deinit_fn)(void);
+typedef void (*retro_get_system_info_fn)(struct retro_system_info *);
+typedef void (*retro_get_system_av_info_fn)(struct retro_system_av_info *);
+typedef void (*retro_set_controller_port_device_fn)(unsigned, unsigned);
+typedef void (*retro_reset_fn)(void);
+typedef void (*retro_run_fn)(void);
+typedef size_t (*retro_serialize_size_fn)(void);
+typedef bool (*retro_serialize_fn)(void *, size_t);
+typedef bool (*retro_unserialize_fn)(const void *, size_t);
+typedef void (*retro_cheat_reset_fn)(void);
+typedef void (*retro_cheat_set_fn)(unsigned, bool, const char *);
+typedef bool (*retro_load_game_fn)(const struct retro_game_info *);
+typedef bool (*retro_load_game_special_fn)(unsigned, const struct retro_game_info *, size_t);
+typedef void (*retro_unload_game_fn)(void);
+typedef unsigned (*retro_get_region_fn)(void);
+typedef void *(*retro_get_memory_data_fn)(unsigned);
+typedef size_t (*retro_get_memory_size_fn)(unsigned);
+
+typedef struct mock_api {
+  retro_api_version_fn api_version;
+  retro_set_environment_fn set_environment;
+  retro_set_video_refresh_fn set_video_refresh;
+  retro_set_audio_sample_fn set_audio_sample;
+  retro_set_audio_sample_batch_fn set_audio_sample_batch;
+  retro_set_input_poll_fn set_input_poll;
+  retro_set_input_state_fn set_input_state;
+  retro_init_fn init;
+  retro_deinit_fn deinit;
+  retro_get_system_info_fn get_system_info;
+  retro_get_system_av_info_fn get_system_av_info;
+  retro_set_controller_port_device_fn set_controller_port_device;
+  retro_reset_fn reset;
+  retro_run_fn run;
+  retro_serialize_size_fn serialize_size;
+  retro_serialize_fn serialize;
+  retro_unserialize_fn unserialize;
+  retro_cheat_reset_fn cheat_reset;
+  retro_cheat_set_fn cheat_set;
+  retro_load_game_fn load_game;
+  retro_load_game_special_fn load_game_special;
+  retro_unload_game_fn unload_game;
+  retro_get_region_fn get_region;
+  retro_get_memory_data_fn get_memory_data;
+  retro_get_memory_size_fn get_memory_size;
+} mock_api;
+
+typedef struct mock_frame {
+  xkq_progress progress;
+  xkq_video_desc video_desc;
+  uint32_t video_bytes;
+  uint8_t video[MOCK_RAW_BYTES];
+  xkq_audio_desc audio_desc;
+  uint32_t audio_bytes;
+  uint8_t audio[MOCK_AUDIO_MAX_FRAMES * 4u];
+  uint8_t report[MOCK_REPORT_BYTES];
+} mock_frame;
+
+typedef struct mock_state {
+  uint32_t input_mask;
+  uint32_t invalid_input_queries;
+  uint32_t input_poll_calls;
+  uint32_t input_state_calls;
+  uint32_t pixel_format_calls;
+  uint32_t pixel_format_ok;
+  uint32_t video_calls;
+  uint32_t duplicate_video_calls;
+  uint32_t callback_errors;
+  uint32_t audio_batch_calls;
+  uint64_t audio_offered_frames;
+  uint64_t audio_accepted_frames;
+  size_t audio_captured_frames;
+  uint32_t xrgb[MOCK_FRAMES][MOCK_PIXELS];
+  int16_t audio[MOCK_AUDIO_MAX_FRAMES * 2u];
+  char logs[MOCK_LOG_BYTES];
+  size_t logs_used;
+  uint32_t log_overflow;
+} mock_state;
+
+static mock_state g_mock;
+static mock_frame g_expected[MOCK_FRAMES];
+static uint8_t g_content[XKQ_S0_MAX_CONTENT_BYTES];
+static size_t g_content_size;
+static uint8_t g_expected_audio[MOCK_AUDIO_MAX_FRAMES * 4u];
+static uint32_t g_expected_audio_bytes;
+static uint64_t g_expected_audio_frames;
+
+static void *oracle_alloc(void *ctx, uint32_t bytes) {
+  (void)ctx;
+  return malloc((size_t)bytes);
+}
+
+static void oracle_free(void *ctx, void *ptr, uint32_t bytes) {
+  (void)ctx;
+  (void)bytes;
+  free(ptr);
+}
+
+static uint16_t read_u16le(const uint8_t *bytes) {
+  return (uint16_t)((uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8u));
+}
+
+static uint8_t scale5(uint32_t channel) {
+  return (uint8_t)((channel << 3u) | (channel >> 2u));
+}
+
+static uint32_t to_xrgb(uint16_t pixel) {
+  return (uint32_t)scale5((uint32_t)pixel & 31u) << 16u |
+         (uint32_t)scale5(((uint32_t)pixel >> 5u) & 31u) << 8u |
+         (uint32_t)scale5(((uint32_t)pixel >> 10u) & 31u);
+}
+
+static int load_bytes(const char *path, uint8_t *buffer, size_t capacity, size_t *out_size) {
+  FILE *file = fopen(path, "rb");
+  long length;
+  size_t count;
+  if (file == NULL) return 0;
+  if (fseek(file, 0, SEEK_END) != 0 || (length = ftell(file)) < 0 ||
+      (uint64_t)length > (uint64_t)capacity || fseek(file, 0, SEEK_SET) != 0) {
+    (void)fclose(file);
+    return 0;
+  }
+  count = fread(buffer, 1u, (size_t)length, file);
+  if (fclose(file) != 0 || count != (size_t)length) return 0;
+  *out_size = count;
+  return 1;
+}
+
+static int write_bytes(const char *path, const void *bytes, size_t length) {
+  FILE *file = fopen(path, "wb");
+  int ok;
+  if (file == NULL) return 0;
+  ok = fwrite(bytes, 1u, length, file) == length && fclose(file) == 0;
+  return ok;
+}
+
+static int read_file_span(const char *path, uint64_t offset, uint8_t *buffer, size_t length) {
+  FILE *file;
+  int ok;
+  if (offset > (uint64_t)LONG_MAX) return 0;
+  file = fopen(path, "rb");
+  if (file == NULL) return 0;
+  ok = fseek(file, (long)offset, SEEK_SET) == 0 && fread(buffer, 1u, length, file) == length;
+  if (fclose(file) != 0) ok = 0;
+  return ok;
+}
+
+static int parse_u64(const char *text, uint64_t *out) {
+  char *end = NULL;
+  unsigned long long value;
+  if (text == NULL || *text == '\0' || *text == '-') return 0;
+  errno = 0;
+  value = strtoull(text, &end, 10);
+  if (errno != 0 || end == text || *end != '\0') return 0;
+  *out = (uint64_t)value;
+  return 1;
+}
+
+static int compare_headless(const char *directory) {
+  char streams_path[PATH_MAX];
+  char video_path[PATH_MAX];
+  char audio_path[PATH_MAX];
+  FILE *streams = NULL;
+  char line[2048];
+  uint32_t video_rows = 0u;
+  uint32_t audio_rows = 0u;
+  uint64_t audio_bytes_seen = 0u;
+  uint64_t audio_next_offset = 0u;
+  uint64_t video_next_offset = 0u;
+  static const char header[] =
+      "stream\tindex\toffset\tbytes\tmaster_clock\twidth\theight\tstride\tformat\tfield\tregion\t"
+      "rate\tchannels\tsamples\tprogress_frames\tevents_applied\tlatch_xor\tscratch_lo\tscratch_hi\t"
+      "audio_samples_total\ttime_consumed\n";
+  if (snprintf(streams_path, sizeof streams_path, "%s/streams.tsv", directory) >= (int)sizeof streams_path ||
+      snprintf(video_path, sizeof video_path, "%s/video.raw", directory) >= (int)sizeof video_path ||
+      snprintf(audio_path, sizeof audio_path, "%s/audio.s16le", directory) >= (int)sizeof audio_path)
+    return 0;
+  streams = fopen(streams_path, "r");
+  if (streams == NULL) return 0;
+  if (fgets(line, sizeof line, streams) == NULL || strcmp(line, header) != 0) {
+    (void)fclose(streams);
+    return 0;
+  }
+  while (fgets(line, sizeof line, streams) != NULL) {
+    char *fields[21];
+    char *save = NULL;
+    char *part;
+    uint32_t n = 0u;
+    uint64_t index, offset, bytes, master_clock, v0, v1, v2, v3, v4, v5;
+    part = strtok_r(line, "\t\r\n", &save);
+    while (part != NULL && n < 21u) {
+      fields[n++] = part;
+      part = strtok_r(NULL, "\t\r\n", &save);
+    }
+    if (n != 21u || part != NULL) {
+      (void)fclose(streams);
+      return 0;
+    }
+    if (strcmp(fields[0], "video") == 0) {
+      if (!parse_u64(fields[1], &index) || !parse_u64(fields[2], &offset) ||
+          !parse_u64(fields[3], &bytes) || !parse_u64(fields[4], &master_clock) ||
+          !parse_u64(fields[5], &v0) || !parse_u64(fields[6], &v1) ||
+          !parse_u64(fields[7], &v2) || !parse_u64(fields[8], &v3) ||
+          !parse_u64(fields[9], &v4) || !parse_u64(fields[10], &v5) ||
+          index != (uint64_t)video_rows || index >= MOCK_FRAMES || offset != video_next_offset ||
+          bytes != MOCK_RAW_BYTES || master_clock != g_expected[index].progress.ticks ||
+          v0 != MOCK_WIDTH || v1 != MOCK_HEIGHT || v2 != MOCK_RAW_STRIDE ||
+          v3 != XKQ_VIDEO_FORMAT_15BIT_LE || v4 != 0u || v5 != XKQ_VIDEO_REGION_NTSC ||
+          !read_file_span(video_path, offset, g_content, (size_t)bytes) ||
+          memcmp(g_content, g_expected[index].video, (size_t)bytes) != 0) {
+        (void)fclose(streams);
+        return 0;
+      }
+      video_next_offset += bytes;
+      video_rows++;
+    } else if (strcmp(fields[0], "audio") == 0) {
+      uint64_t format, rate, channels, samples;
+      if (!parse_u64(fields[1], &index) || !parse_u64(fields[2], &offset) ||
+          !parse_u64(fields[3], &bytes) || !parse_u64(fields[4], &master_clock) ||
+          !parse_u64(fields[8], &format) || !parse_u64(fields[11], &rate) ||
+          !parse_u64(fields[12], &channels) || !parse_u64(fields[13], &samples) ||
+          offset != audio_next_offset || bytes != samples * 4u ||
+          format != XKQ_AUDIO_FORMAT_S16LE_STEREO || rate != XKQ_S0_AUDIO_RATE_HZ || channels != 2u) {
+        (void)fclose(streams);
+        return 0;
+      }
+      audio_next_offset += bytes;
+      audio_bytes_seen += bytes;
+      audio_rows++;
+    }
+  }
+  if (fclose(streams) != 0 || video_rows != MOCK_FRAMES || audio_rows == 0u ||
+      audio_bytes_seen < (uint64_t)g_expected_audio_bytes ||
+      !read_file_span(audio_path, 0u, g_content, (size_t)g_expected_audio_bytes) ||
+      memcmp(g_content, g_expected_audio, (size_t)g_expected_audio_bytes) != 0) return 0;
+  printf("HEADLESS-MATCH frames=%" PRIu32 " first_ticks=%" PRIu64 " second_ticks=%" PRIu64
+         " audio_prefix_frames=%" PRIu64 " headless_audio_frames=%" PRIu64 "\n",
+         video_rows, g_expected[0].progress.ticks, g_expected[1].progress.ticks,
+         g_expected_audio_frames, audio_bytes_seen / 4u);
+  return 1;
+}
+
+static void mock_log(enum retro_log_level level, const char *format, ...) {
+  char message[1024];
+  va_list args;
+  int written;
+  size_t length;
+  (void)level;
+  va_start(args, format);
+  written = vsnprintf(message, sizeof message, format, args);
+  va_end(args);
+  if (written < 0) return;
+  message[sizeof message - 1u] = '\0';
+  length = strlen(message);
+  if (length > sizeof g_mock.logs - g_mock.logs_used - 1u) {
+    g_mock.log_overflow = 1u;
+    return;
+  }
+  memcpy(g_mock.logs + g_mock.logs_used, message, length + 1u);
+  g_mock.logs_used += length;
+  fputs(message, stdout);
+}
+
+static bool mock_environment(unsigned command, void *data) {
+  if (command == RETRO_ENVIRONMENT_SET_PIXEL_FORMAT) {
+    enum retro_pixel_format *format = (enum retro_pixel_format *)data;
+    g_mock.pixel_format_calls++;
+    if (format == NULL || *format != RETRO_PIXEL_FORMAT_XRGB8888) return false;
+    g_mock.pixel_format_ok = 1u;
+    return true;
+  }
+  if (command == RETRO_ENVIRONMENT_GET_LOG_INTERFACE) {
+    struct retro_log_callback *callback = (struct retro_log_callback *)data;
+    if (callback == NULL) return false;
+    callback->log = mock_log;
+    return true;
+  }
+  if (command == RETRO_ENVIRONMENT_GET_CAN_DUPE) {
+    bool *can_dupe = (bool *)data;
+    if (can_dupe == NULL) return false;
+    *can_dupe = false;
+    return true;
+  }
+  return false;
+}
+
+static void mock_video(const void *data, unsigned width, unsigned height, size_t pitch) {
+  uint32_t frame = g_mock.video_calls;
+  unsigned y;
+  if (data == NULL) {
+    g_mock.duplicate_video_calls++;
+    g_mock.callback_errors++;
+    return;
+  }
+  if (frame >= MOCK_FRAMES || width != MOCK_WIDTH || height != MOCK_HEIGHT || pitch != MOCK_XRGB_STRIDE) {
+    g_mock.callback_errors++;
+    return;
+  }
+  for (y = 0u; y < MOCK_HEIGHT; ++y) {
+    memcpy(&g_mock.xrgb[frame][(size_t)y * MOCK_WIDTH],
+           (const uint8_t *)data + (size_t)y * pitch, MOCK_XRGB_STRIDE);
+  }
+  g_mock.video_calls++;
+}
+
+static size_t mock_audio_batch(const int16_t *data, size_t frames) {
+  if ((frames > 0u && data == NULL) || frames > MOCK_AUDIO_MAX_FRAMES - g_mock.audio_captured_frames) {
+    g_mock.callback_errors++;
+    return 0u;
+  }
+  g_mock.audio_batch_calls++;
+  g_mock.audio_offered_frames += (uint64_t)frames;
+  memcpy(&g_mock.audio[g_mock.audio_captured_frames * 2u], data, frames * 2u * sizeof(int16_t));
+  g_mock.audio_captured_frames += frames;
+  g_mock.audio_accepted_frames += (uint64_t)frames;
+  return frames;
+}
+
+static void mock_input_poll(void) {
+  g_mock.input_poll_calls++;
+}
+
+static int16_t mock_input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
+  if (port != 0u || device != RETRO_DEVICE_JOYPAD || index != 0u || id >= 12u) {
+    g_mock.invalid_input_queries++;
+    return 0;
+  }
+  g_mock.input_state_calls++;
+  return (g_mock.input_mask & (UINT32_C(1) << id)) != 0u ? 1 : 0;
+}
+
+static int load_api(void *module, mock_api *api) {
+#define LOAD_API(field, symbol) do { \
+    void *resolved; \
+    (void)dlerror(); \
+    resolved = dlsym(module, symbol); \
+    if (dlerror() != NULL || resolved == NULL || sizeof api->field != sizeof resolved) return 0; \
+    memcpy(&api->field, &resolved, sizeof resolved); \
+  } while (0)
+  memset(api, 0, sizeof *api);
+  LOAD_API(api_version, "retro_api_version");
+  LOAD_API(set_environment, "retro_set_environment");
+  LOAD_API(set_video_refresh, "retro_set_video_refresh");
+  LOAD_API(set_audio_sample, "retro_set_audio_sample");
+  LOAD_API(set_audio_sample_batch, "retro_set_audio_sample_batch");
+  LOAD_API(set_input_poll, "retro_set_input_poll");
+  LOAD_API(set_input_state, "retro_set_input_state");
+  LOAD_API(init, "retro_init");
+  LOAD_API(deinit, "retro_deinit");
+  LOAD_API(get_system_info, "retro_get_system_info");
+  LOAD_API(get_system_av_info, "retro_get_system_av_info");
+  LOAD_API(set_controller_port_device, "retro_set_controller_port_device");
+  LOAD_API(reset, "retro_reset");
+  LOAD_API(run, "retro_run");
+  LOAD_API(serialize_size, "retro_serialize_size");
+  LOAD_API(serialize, "retro_serialize");
+  LOAD_API(unserialize, "retro_unserialize");
+  LOAD_API(cheat_reset, "retro_cheat_reset");
+  LOAD_API(cheat_set, "retro_cheat_set");
+  LOAD_API(load_game, "retro_load_game");
+  LOAD_API(load_game_special, "retro_load_game_special");
+  LOAD_API(unload_game, "retro_unload_game");
+  LOAD_API(get_region, "retro_get_region");
+  LOAD_API(get_memory_data, "retro_get_memory_data");
+  LOAD_API(get_memory_size, "retro_get_memory_size");
+#undef LOAD_API
+  return 1;
+}
+
+static int load_expected(uint32_t mask) {
+  xkq_allocator allocator = {NULL, oracle_alloc, oracle_free};
+  xkq_machine *machine = NULL;
+  const char *reason = NULL;
+  xkq_status status;
+  uint32_t frame;
+  g_expected_audio_bytes = 0u;
+  g_expected_audio_frames = 0u;
+  status = xkq_create("s0-ntsc-lorom", &allocator, &machine, &reason);
+  if (status != XKQ_OK || machine == NULL) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-oracle-create status=%s reason=%s\n",
+            xkq_status_name(status), reason != NULL ? reason : "none");
+    return 0;
+  }
+  status = xkq_load(machine, g_content, (uint32_t)g_content_size, MOCK_SEED, &reason);
+  if (status != XKQ_OK) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-oracle-load status=%s reason=%s\n",
+            xkq_status_name(status), reason != NULL ? reason : "none");
+    (void)xkq_destroy(&machine);
+    return 0;
+  }
+  for (frame = 0u; frame < MOCK_FRAMES; ++frame) {
+    uint32_t video_needed = 0u;
+    uint32_t audio_needed = 0u;
+    xkq_progress next = {0};
+    status = xkq_set_input(machine, 0u, mask, frame == 0u ? 0u : g_expected[frame - 1u].progress.ticks);
+    if (status != XKQ_OK) goto oracle_fail;
+    status = xkq_advance(machine, MOCK_RUN_CLOCKS, &next);
+    if (status != XKQ_OK || next.frames != (uint64_t)frame + 1u) goto oracle_fail;
+    g_expected[frame].progress = next;
+    status = xkq_read_video(machine, &g_expected[frame].video_desc, NULL, 0u, &video_needed);
+    if (status != XKQ_OK || video_needed != MOCK_RAW_BYTES ||
+        g_expected[frame].video_desc.width != MOCK_WIDTH ||
+        g_expected[frame].video_desc.height != MOCK_HEIGHT ||
+        g_expected[frame].video_desc.stride != MOCK_RAW_STRIDE ||
+        g_expected[frame].video_desc.format != XKQ_VIDEO_FORMAT_15BIT_LE ||
+        g_expected[frame].video_desc.time_consumed !=
+            (frame == 0u ? UINT64_C(98801) : MOCK_RUN_CLOCKS)) goto oracle_fail;
+    status = xkq_read_video(machine, &g_expected[frame].video_desc, g_expected[frame].video,
+                            sizeof g_expected[frame].video, &g_expected[frame].video_bytes);
+    if (status != XKQ_OK || g_expected[frame].video_bytes != MOCK_RAW_BYTES) goto oracle_fail;
+    status = xkq_read_audio(machine, &g_expected[frame].audio_desc, NULL, 0u, &audio_needed);
+    if (status != XKQ_OK || g_expected[frame].audio_desc.format != XKQ_AUDIO_FORMAT_S16LE_STEREO ||
+        g_expected[frame].audio_desc.channels != 2u ||
+        g_expected[frame].audio_desc.rate != XKQ_S0_AUDIO_RATE_HZ ||
+        audio_needed != g_expected[frame].audio_desc.samples * 4u ||
+        audio_needed > sizeof g_expected[frame].audio) goto oracle_fail;
+    status = xkq_read_audio(machine, &g_expected[frame].audio_desc, g_expected[frame].audio,
+                            sizeof g_expected[frame].audio, &g_expected[frame].audio_bytes);
+    if (status != XKQ_OK || g_expected[frame].audio_bytes != audio_needed ||
+        g_expected_audio_bytes > sizeof g_expected_audio - audio_needed) goto oracle_fail;
+    memcpy(&g_expected_audio[g_expected_audio_bytes], g_expected[frame].audio, audio_needed);
+    g_expected_audio_bytes += audio_needed;
+    g_expected_audio_frames += g_expected[frame].audio_desc.samples;
+    {
+      uint32_t report_needed = 0u;
+      status = xkq_read_report(machine, g_expected[frame].report, sizeof g_expected[frame].report,
+                               &report_needed);
+      if (status != XKQ_OK || report_needed != MOCK_REPORT_BYTES) goto oracle_fail;
+    }
+  }
+  (void)xkq_destroy(&machine);
+  return 1;
+
+oracle_fail:
+  fprintf(stderr, "FAIL-REASON: libretro.contract-oracle-replay frame=%" PRIu32 " status=%s\n",
+          frame, xkq_status_name(status));
+  if (machine != NULL) (void)xkq_destroy(&machine);
+  return 0;
+}
+
+static int check_report(uint32_t wrong_mask) {
+  const uint8_t *report = g_expected[MOCK_FRAMES - 1u].report;
+  uint16_t verdict = read_u16le(&report[1]);
+  uint16_t failures = read_u16le(&report[3]);
+  uint16_t manual = read_u16le(&report[5]);
+  uint16_t automatic = read_u16le(&report[7]);
+  if (report[0] != 1u || read_u16le(&report[9]) != 2u ||
+      read_u16le(&report[11]) != 1u || read_u16le(&report[13]) != 1u ||
+      (report[15] & 1u) != 1u) return 0;
+  if (wrong_mask == 0u)
+    return verdict == UINT16_C(0x600d) && failures == 0u &&
+           manual == MOCK_INPUT_PASS && automatic == MOCK_INPUT_PASS;
+  return verdict == UINT16_C(0xdead) && failures == 1u &&
+         manual == MOCK_INPUT_WRONG && automatic == MOCK_INPUT_WRONG;
+}
+
+static int check_api_info(mock_api *api) {
+  struct retro_system_info system = {0};
+  struct retro_system_av_info av = {0};
+  double expected_fps = 21477272.0 / (double)MOCK_RUN_CLOCKS;
+  if (api->api_version() != RETRO_API_VERSION) return 0;
+  api->get_system_info(&system);
+  if (system.library_name == NULL || strcmp(system.library_name, "Superfriendo") != 0 ||
+      system.library_version == NULL || strcmp(system.library_version, "experimental local core") != 0 ||
+      system.valid_extensions == NULL || strcmp(system.valid_extensions, "sfc|smc") != 0 ||
+      system.need_fullpath || system.block_extract) return 0;
+  api->get_system_av_info(&av);
+  if (av.geometry.base_width != MOCK_WIDTH || av.geometry.base_height != MOCK_HEIGHT ||
+      av.geometry.max_width != MOCK_WIDTH || av.geometry.max_height != MOCK_HEIGHT ||
+      av.geometry.aspect_ratio < 1.333332f || av.geometry.aspect_ratio > 1.333334f ||
+      av.timing.fps < expected_fps - 0.000001 || av.timing.fps > expected_fps + 0.000001 ||
+      av.timing.sample_rate != (double)XKQ_S0_AUDIO_RATE_HZ) return 0;
+  return 1;
+}
+
+static int check_logs(uint32_t mask) {
+  char expected[1024];
+  uint32_t frame;
+  if (g_mock.log_overflow != 0u || strstr(g_mock.logs,
+      "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") == NULL)
+    return 0;
+  for (frame = 0u; frame < MOCK_FRAMES; ++frame) {
+    uint64_t prior_ticks = frame == 0u ? 0u : g_expected[frame - 1u].progress.ticks;
+    uint64_t tick_delta = g_expected[frame].progress.ticks - prior_ticks;
+    int written = snprintf(expected, sizeof expected,
+      "xkq:input at=%" PRIu64 " mask=0x%04" PRIx32 "\n", prior_ticks, mask);
+    if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL) return 0;
+    written = snprintf(expected, sizeof expected,
+      "xkq:progress run=%" PRIu32 " ticks=%" PRIu64 " delta=%" PRIu64 " reported=%" PRIu64
+      " frames=%" PRIu64 " frame-delta=1 requested=%" PRIu64 " events=%" PRIu64 "\n",
+      frame + 1u, g_expected[frame].progress.ticks, tick_delta,
+      g_expected[frame].progress.time_consumed, g_expected[frame].progress.frames, MOCK_RUN_CLOCKS,
+      g_expected[frame].progress.events_applied);
+    if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL) return 0;
+    written = snprintf(expected, sizeof expected,
+      "xkq:guest run=%" PRIu32 " version=1 verdict=0x%04x failures=0x%04x manual=0x%04x auto=0x%04x",
+      frame + 1u, (unsigned)read_u16le(&g_expected[frame].report[1]),
+      (unsigned)read_u16le(&g_expected[frame].report[3]),
+      (unsigned)read_u16le(&g_expected[frame].report[5]),
+      (unsigned)read_u16le(&g_expected[frame].report[7]));
+    if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL) return 0;
+    written = snprintf(expected, sizeof expected,
+      "xkq:audio run=%" PRIu32 " format=1 channels=2 rate=%u samples=%" PRIu32
+      " bytes=%" PRIu32 " offered=%" PRIu32 " accepted=%" PRIu32,
+      frame + 1u, XKQ_S0_AUDIO_RATE_HZ, g_expected[frame].audio_desc.samples,
+      g_expected[frame].audio_bytes, g_expected[frame].audio_desc.samples,
+      g_expected[frame].audio_desc.samples);
+    if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL) return 0;
+    if (frame == 0u && g_expected[frame].video_desc.time_consumed != UINT64_C(98801)) return 0;
+    if (frame == 1u && g_expected[frame].video_desc.time_consumed != MOCK_RUN_CLOCKS) return 0;
+  }
+  return 1;
+}
+
+static int write_capture_files(const char *directory) {
+  char video_path[PATH_MAX];
+  char audio_path[PATH_MAX];
+  if (snprintf(video_path, sizeof video_path, "%s/mock-video.xrgb", directory) >= (int)sizeof video_path ||
+      snprintf(audio_path, sizeof audio_path, "%s/mock-audio.s16le", directory) >= (int)sizeof audio_path)
+    return 0;
+  return write_bytes(video_path, g_mock.xrgb, sizeof g_mock.xrgb) &&
+         write_bytes(audio_path, g_mock.audio, g_mock.audio_captured_frames * 2u * sizeof(int16_t));
+}
+
+int main(int argc, char **argv) {
+  void *module = NULL;
+  mock_api api;
+  struct retro_game_info game = {0};
+  struct retro_system_info system = {0};
+  uint32_t wrong_mask = 0u;
+  uint32_t frame;
+  size_t content_size = 0u;
+  uint32_t expected_mask;
+  if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
+  else if (argc != 5) {
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask]\n");
+    return 2;
+  }
+  expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
+  if (!load_bytes(argv[2], g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-content-read\n");
+    return 2;
+  }
+  g_content_size = content_size;
+  memset(&g_mock, 0, sizeof g_mock);
+  g_mock.input_mask = expected_mask;
+  if (!load_expected(expected_mask)) return 1;
+  if (!check_report(wrong_mask)) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-oracle-guest-report\n");
+    return 1;
+  }
+  module = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-module-load %s\n", dlerror());
+    return 1;
+  }
+  if (!load_api(module, &api)) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-module-symbol\n");
+    (void)dlclose(module);
+    return 1;
+  }
+  if (api.api_version() != RETRO_API_VERSION) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-api-version\n");
+    (void)dlclose(module);
+    return 1;
+  }
+  api.get_system_info(&system);
+  if (system.library_name == NULL || strcmp(system.library_name, "Superfriendo") != 0 ||
+      system.library_version == NULL || strcmp(system.library_version, "experimental local core") != 0 ||
+      system.valid_extensions == NULL || strcmp(system.valid_extensions, "sfc|smc") != 0 ||
+      system.need_fullpath || system.block_extract) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-system-info\n");
+    (void)dlclose(module);
+    return 1;
+  }
+  api.set_environment(mock_environment);
+  api.init();
+  game.path = NULL;
+  game.data = g_content;
+  game.size = g_content_size;
+  game.meta = NULL;
+  if (!api.load_game(&game) || g_mock.pixel_format_calls != 1u || g_mock.pixel_format_ok != 1u ||
+      api.get_region() != RETRO_REGION_NTSC || !check_api_info(&api)) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-load-or-av-info\n");
+    api.deinit();
+    (void)dlclose(module);
+    return 1;
+  }
+  /* Deliberately register callbacks after a successful load, before the first retro_run. */
+  api.set_video_refresh(mock_video);
+  api.set_audio_sample(NULL);
+  api.set_audio_sample_batch(mock_audio_batch);
+  api.set_input_poll(mock_input_poll);
+  api.set_input_state(mock_input_state);
+  api.set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
+  for (frame = 0u; frame < MOCK_FRAMES; ++frame) api.run();
+  if (g_mock.video_calls != MOCK_FRAMES || g_mock.duplicate_video_calls != 0u ||
+      g_mock.input_poll_calls != MOCK_FRAMES || g_mock.input_state_calls != MOCK_FRAMES * 12u ||
+      g_mock.invalid_input_queries != 0u || g_mock.audio_batch_calls != MOCK_FRAMES ||
+      g_mock.audio_offered_frames != g_expected_audio_frames ||
+      g_mock.audio_accepted_frames != g_expected_audio_frames ||
+      g_mock.audio_captured_frames != (size_t)g_expected_audio_frames || g_mock.callback_errors != 0u ||
+      memcmp(g_mock.audio, g_expected_audio, (size_t)g_expected_audio_bytes) != 0 ||
+      !check_logs(expected_mask)) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-callback-or-log callbacks=%" PRIu32
+                    " poll=%" PRIu32 " state=%" PRIu32 " audio=%" PRIu64 "/%" PRIu64 "\n",
+            g_mock.video_calls, g_mock.input_poll_calls, g_mock.input_state_calls,
+            g_mock.audio_accepted_frames, g_expected_audio_frames);
+    api.deinit();
+    (void)dlclose(module);
+    return 1;
+  }
+  for (frame = 0u; frame < MOCK_FRAMES; ++frame) {
+    uint32_t y;
+    for (y = 0u; y < MOCK_HEIGHT; ++y) {
+      const uint8_t *raw_row = &g_expected[frame].video[(size_t)y * MOCK_RAW_STRIDE];
+      uint32_t x;
+      for (x = 0u; x < MOCK_WIDTH; ++x) {
+        uint16_t raw = read_u16le(&raw_row[(size_t)x * 2u]);
+        uint32_t expected_xrgb = to_xrgb(raw);
+        if ((raw & UINT16_C(0x8000)) != 0u ||
+            g_mock.xrgb[frame][(size_t)y * MOCK_WIDTH + x] != expected_xrgb) {
+          fprintf(stderr, "FAIL-REASON: libretro.contract-xrgb frame=%" PRIu32 " x=%" PRIu32 " y=%" PRIu32 "\n",
+                  frame, x, y);
+          api.deinit();
+          (void)dlclose(module);
+          return 1;
+        }
+      }
+    }
+  }
+  if (wrong_mask == 0u && !compare_headless(argv[3])) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-headless-streams\n");
+    api.deinit();
+    (void)dlclose(module);
+    return 1;
+  }
+  if (!write_capture_files(argv[4])) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-capture-write\n");
+    api.deinit();
+    (void)dlclose(module);
+    return 1;
+  }
+  printf("MOCK-RESULT guest-version=%u guest-verdict=0x%04x guest-failures=0x%04x manual=0x%04x auto=0x%04x"
+         " frames=%" PRIu32 " video-callbacks=%" PRIu32 " audio-offered=%" PRIu64
+         " audio-accepted=%" PRIu64 " input-mask=0x%04" PRIx32 "\n",
+         (unsigned)g_expected[1].report[0], (unsigned)read_u16le(&g_expected[1].report[1]),
+         (unsigned)read_u16le(&g_expected[1].report[3]), (unsigned)read_u16le(&g_expected[1].report[5]),
+         (unsigned)read_u16le(&g_expected[1].report[7]), MOCK_FRAMES, g_mock.video_calls,
+         g_mock.audio_offered_frames, g_mock.audio_accepted_frames, expected_mask);
+  if (wrong_mask != 0u) {
+    printf("CONTROL: wrong-mask reached guest input assertion and callbacks continued\n");
+    printf("FAIL-REASON: libretro.contract-control-detected\n");
+    api.deinit();
+    (void)dlclose(module);
+    return 1;
+  }
+  if (!check_report(0u)) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-guest-verdict\n");
+    api.deinit();
+    (void)dlclose(module);
+    return 1;
+  }
+  printf("PASS: exact module matched the public facade and moved headless output\n");
+  api.deinit();
+  if (dlclose(module) != 0) {
+    fprintf(stderr, "FAIL-REASON: libretro.contract-module-close\n");
+    return 1;
+  }
+  return 0;
+}

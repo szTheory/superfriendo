@@ -7,17 +7,30 @@ export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
+MODE=full
 CONTROL=0
+PREPARE_DIR=
 case "${1:-}" in
+  "") [ "$#" -eq 0 ] || { echo 'usage: libretro-link.sh [--control] | --probe-only [--control] | --prepare DIRECTORY' >&2; exit 2; } ;;
+  --control)
+    [ "$#" -eq 1 ] || { echo 'usage: libretro-link.sh [--control] | --probe-only [--control] | --prepare DIRECTORY' >&2; exit 2; }
+    CONTROL=1
+    ;;
   --probe-only)
+    MODE=probe
     case "${2:-}" in
       "") ;;
       --control) CONTROL=1 ;;
-      *) echo 'usage: libretro-link.sh --probe-only [--control]' >&2; exit 2 ;;
+      *) echo 'usage: libretro-link.sh [--control] | --probe-only [--control] | --prepare DIRECTORY' >&2; exit 2 ;;
     esac
-    [ "$#" -le 2 ] || { echo 'usage: libretro-link.sh --probe-only [--control]' >&2; exit 2; }
+    [ "$#" -le 2 ] || { echo 'usage: libretro-link.sh [--control] | --probe-only [--control] | --prepare DIRECTORY' >&2; exit 2; }
     ;;
-  *) echo 'usage: libretro-link.sh --probe-only [--control]' >&2; exit 2 ;;
+  --prepare)
+    MODE=prepare
+    [ "$#" -eq 2 ] && [ -n "${2:-}" ] || { echo 'usage: libretro-link.sh --prepare DIRECTORY' >&2; exit 2; }
+    PREPARE_DIR=$2
+    ;;
+  *) echo 'usage: libretro-link.sh [--control] | --probe-only [--control] | --prepare DIRECTORY' >&2; exit 2 ;;
 esac
 
 HOST=$(uname -s 2>/dev/null || true)
@@ -62,7 +75,13 @@ if [ "$ACTUAL_PIN_SHA" != "$EXPECTED_PIN_SHA" ] ||
   exit 1
 fi
 
-if [ -n "${CHECK_OUT:-}" ]; then
+TASK_OWNED_WORK=1
+if [ "$MODE" = prepare ]; then
+  [ -d "$PREPARE_DIR" ] || { echo 'ENV: libretro.link --prepare requires an existing empty directory' >&2; exit 2; }
+  WORK=$(cd "$PREPARE_DIR" && pwd -P) || { echo 'ENV: libretro.link could not resolve prepare directory' >&2; exit 2; }
+  [ -z "$(ls -A "$WORK")" ] || { echo 'ENV: libretro.link --prepare directory must be empty' >&2; exit 2; }
+  TASK_OWNED_WORK=0
+elif [ -n "${CHECK_OUT:-}" ]; then
   mkdir -p "$CHECK_OUT" || { echo 'ENV: libretro.link could not create CHECK_OUT' >&2; exit 2; }
   CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || { echo 'ENV: libretro.link could not resolve CHECK_OUT' >&2; exit 2; }
   case "$CHECK_OUT" in
@@ -87,14 +106,16 @@ fi
 cleanup() {
   status=$?
   trap - EXIT
-  if [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
+  if [ "${TASK_OWNED_WORK:-0}" = 1 ] && [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
     rm -rf "$WORK" || status=2
   fi
-  if [ -n "${WORK:-}" ] && [ -e "$WORK" ]; then
+  if [ "${TASK_OWNED_WORK:-0}" = 1 ] && [ -n "${WORK:-}" ] && [ -e "$WORK" ]; then
     echo 'CLEANUP-ERROR: task-owned libretro link directory remains' >&2
     status=2
-  else
+  elif [ "${TASK_OWNED_WORK:-0}" = 1 ]; then
     echo 'CLEANUP: task-owned libretro link directory removed'
+  else
+    echo "PRESERVED: caller-owned prepared directory $WORK"
   fi
   exit "$status"
 }
@@ -108,6 +129,7 @@ ROOT_BUILD="$WORK/root-build"
 STAGED="$WORK/original-prefix"
 MOVED="$WORK/moved-prefix"
 PROBE_BUILD="$WORK/probe-build"
+MODULE_BUILD="$WORK/module-build"
 CONTROL_BUILD="$WORK/control-build"
 mkdir -p "$WORK" || { echo 'ENV: libretro.link workspace setup failed' >&2; exit 2; }
 
@@ -154,14 +176,27 @@ mv "$STAGED" "$MOVED" || { echo 'ENV: libretro.link could not relocate normal in
 }
 
 echo "libretro-link: pin revision=$EXPECTED_PIN_REV sha256=$ACTUAL_PIN_SHA"
-if ! run_logged probe-configure cmake -S "$ROOT/libretro" -B "$PROBE_BUILD" \
-    -DXKQ_PREFIX="$MOVED" -DXKQ_LIBRETRO_PROBE_ONLY=ON \
-    -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Uxkq_DIR; then
-  echo 'FAIL-REASON: libretro.link-probe-configure-failed' >&2
-  exit 1
+if [ "$MODE" = probe ]; then
+  CONSUMER_BUILD=$PROBE_BUILD
+  if ! run_logged probe-configure cmake -S "$ROOT/libretro" -B "$CONSUMER_BUILD" \
+      -DXKQ_PREFIX="$MOVED" -DXKQ_LIBRETRO_PROBE_ONLY=ON \
+      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Uxkq_DIR; then
+    echo 'FAIL-REASON: libretro.link-probe-configure-failed' >&2
+    exit 1
+  fi
+else
+  CONSUMER_BUILD=$MODULE_BUILD
+  MOCK_OPTION=OFF
+  [ "$MODE" = prepare ] && MOCK_OPTION=ON
+  if ! run_logged module-configure cmake -S "$ROOT/libretro" -B "$CONSUMER_BUILD" \
+      -DXKQ_PREFIX="$MOVED" -DXKQ_LIBRETRO_BUILD_TESTS="$MOCK_OPTION" \
+      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Uxkq_DIR; then
+    echo 'FAIL-REASON: libretro.link-product-configure-failed' >&2
+    exit 1
+  fi
 fi
 
-PACKAGE_EVIDENCE="$PROBE_BUILD/package-evidence.txt"
+PACKAGE_EVIDENCE="$CONSUMER_BUILD/package-evidence.txt"
 [ -s "$PACKAGE_EVIDENCE" ] || { echo 'FAIL-REASON: libretro.link-package-evidence-missing' >&2; exit 1; }
 CONFIG_PATH=$(sed -n 's/^config=//p' "$PACKAGE_EVIDENCE")
 ARCHIVE_PATH=$(sed -n 's/^archive=//p' "$PACKAGE_EVIDENCE")
@@ -183,21 +218,29 @@ echo "PACKAGE-IMPORT: config=$CONFIG_PATH"
 echo "PACKAGE-IMPORT: archive=$ARCHIVE_PATH"
 echo "PACKAGE-IMPORT: include=$INCLUDE_PATH"
 
-if ! cmake --build "$PROBE_BUILD" --target xkq_libretro_link_probe --verbose \
-    >"$WORK/probe-link.log" 2>&1; then
-  LINK_LINE=$(awk '/xkq_libretro_link_probe\.dylib/ && /libxkq\.a/ { line=$0 } END { print line }' "$WORK/probe-link.log")
-  echo 'LINK-PROBE-FAILED: normal installed archive was not changed; inspect this exact input before any package decision.' >&2
-  echo "BUILD-INPUT: cmake --build $PROBE_BUILD --target xkq_libretro_link_probe --verbose" >&2
+if [ "$MODE" = probe ]; then
+  MODULE_TARGET=xkq_libretro_link_probe
+  MODULE_NAME=xkq_libretro_link_probe.dylib
+else
+  MODULE_TARGET=xkq_libretro
+  MODULE_NAME=xkq_libretro.dylib
+fi
+LINK_LOG="$WORK/module-link.log"
+if ! cmake --build "$CONSUMER_BUILD" --target "$MODULE_TARGET" --verbose >"$LINK_LOG" 2>&1; then
+  LINK_LINE=$(awk -v module="$MODULE_NAME" '$0 ~ module && /libxkq\.a/ { line=$0 } END { print line }' "$LINK_LOG")
+  if [ "$MODE" = probe ]; then
+    echo 'LINK-PROBE-FAILED: normal installed archive was not changed; inspect this exact input before any package decision.' >&2
+  fi
+  echo "BUILD-INPUT: cmake --build $CONSUMER_BUILD --target $MODULE_TARGET --verbose" >&2
   [ -z "$LINK_LINE" ] || echo "LINK-COMMAND: $LINK_LINE" >&2
-  tail -n 60 "$WORK/probe-link.log" >&2
+  tail -n 60 "$LINK_LOG" >&2
   echo 'FAIL-REASON: libretro.link-module-link-failed' >&2
   exit 1
 fi
 
-MODULE="$PROBE_BUILD/xkq_libretro_link_probe.dylib"
-LOADER="$PROBE_BUILD/xkq_link_probe_loader"
+MODULE="$CONSUMER_BUILD/$MODULE_NAME"
 [ -s "$MODULE" ] || { echo 'FAIL-REASON: libretro.link-module-missing' >&2; exit 1; }
-LINK_LINE=$(awk '/xkq_libretro_link_probe\.dylib/ && /libxkq\.a/ { line=$0 } END { print line }' "$WORK/probe-link.log")
+LINK_LINE=$(awk -v module="$MODULE_NAME" '$0 ~ module && /libxkq\.a/ { line=$0 } END { print line }' "$LINK_LOG")
 [ -n "$LINK_LINE" ] || { echo 'FAIL-REASON: libretro.link-command-not-recorded' >&2; exit 1; }
 case "$LINK_LINE" in
   *"$MOVED/lib/libxkq.a"*) ;;
@@ -211,34 +254,90 @@ if ! lipo "$MODULE" -verify_arch arm64 >/dev/null 2>&1; then
 fi
 MODULE_ARCH=$(lipo "$MODULE" -info 2>&1) || { echo 'FAIL-REASON: libretro.link-lipo-failed' >&2; exit 1; }
 echo "MODULE-ARCH: $MODULE_ARCH"
-if ! nm -gU "$MODULE" >"$WORK/probe-symbols.txt" 2>&1 ||
-   ! grep -Eq '(^|[[:space:]])_xkq_libretro_link_probe$' "$WORK/probe-symbols.txt"; then
-  echo 'FAIL-REASON: libretro.link-probe-export-missing' >&2
-  cat "$WORK/probe-symbols.txt" >&2
-  exit 1
+if [ "$MODE" = probe ]; then
+  if ! nm -gU "$MODULE" >"$WORK/module-symbols.txt" 2>&1 ||
+     ! grep -Eq '(^|[[:space:]])_xkq_libretro_link_probe$' "$WORK/module-symbols.txt"; then
+    echo 'FAIL-REASON: libretro.link-probe-export-missing' >&2
+    cat "$WORK/module-symbols.txt" >&2
+    exit 1
+  fi
+  echo 'PROBE-EXPORT: _xkq_libretro_link_probe'
+else
+  printf '%s\n' \
+    _retro_api_version _retro_set_environment _retro_set_video_refresh \
+    _retro_set_audio_sample _retro_set_audio_sample_batch _retro_set_input_poll \
+    _retro_set_input_state _retro_init _retro_deinit _retro_get_system_info \
+    _retro_get_system_av_info _retro_set_controller_port_device _retro_reset \
+    _retro_run _retro_serialize_size _retro_serialize _retro_unserialize \
+    _retro_cheat_reset _retro_cheat_set _retro_load_game _retro_load_game_special \
+    _retro_unload_game _retro_get_region _retro_get_memory_data _retro_get_memory_size \
+    | sort >"$WORK/expected-exports.txt"
+  if ! nm -gU "$MODULE" >"$WORK/module-symbols.txt" 2>&1; then
+    echo 'FAIL-REASON: libretro.link-symbol-inspection-failed' >&2
+    exit 1
+  fi
+  awk '{print $NF}' "$WORK/module-symbols.txt" | sort >"$WORK/actual-exports.txt"
+  if ! diff -u "$WORK/expected-exports.txt" "$WORK/actual-exports.txt" >"$WORK/export-diff.txt"; then
+    echo 'FAIL-REASON: libretro.link-product-exports' >&2
+    cat "$WORK/export-diff.txt" >&2
+    exit 1
+  fi
+  if ! otool -L "$MODULE" >"$WORK/module-libraries.txt" 2>&1; then
+    echo 'FAIL-REASON: libretro.link-dependency-inspection-failed' >&2
+    exit 1
+  fi
+  BAD_DEPENDENCIES=$(sed '1d' "$WORK/module-libraries.txt" | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)' || true)
+  if [ -n "$BAD_DEPENDENCIES" ]; then
+    echo 'FAIL-REASON: libretro.link-product-nonsystem-dependency' >&2
+    echo "$BAD_DEPENDENCIES" >&2
+    exit 1
+  fi
+  echo 'PRODUCT-EXPORTS: exact 25 pinned retro_* symbols'
+  echo 'PRODUCT-DEPENDENCIES: system libraries only'
 fi
-echo 'PROBE-EXPORT: _xkq_libretro_link_probe'
-if ! nm -u "$MODULE" >"$WORK/probe-undefined.txt" 2>&1; then
+if ! nm -u "$MODULE" >"$WORK/module-undefined.txt" 2>&1; then
   echo 'FAIL-REASON: libretro.link-symbol-inspection-failed' >&2
   exit 1
 fi
-if grep -Eq '(^|[[:space:]])_xkq_' "$WORK/probe-undefined.txt"; then
+if grep -Eq '(^|[[:space:]])_xkq_' "$WORK/module-undefined.txt"; then
   echo 'FAIL-REASON: libretro.link-unresolved-xkq-symbol' >&2
-  cat "$WORK/probe-undefined.txt" >&2
+  cat "$WORK/module-undefined.txt" >&2
   exit 1
 fi
 
-if ! run_logged probe-loader-build cmake --build "$PROBE_BUILD" --target xkq_link_probe_loader; then
-  echo 'FAIL-REASON: libretro.link-loader-build-failed' >&2
-  exit 1
+if [ "$MODE" = probe ]; then
+  LOADER="$CONSUMER_BUILD/xkq_link_probe_loader"
+  if ! run_logged probe-loader-build cmake --build "$CONSUMER_BUILD" --target xkq_link_probe_loader; then
+    echo 'FAIL-REASON: libretro.link-loader-build-failed' >&2
+    exit 1
+  fi
+  [ -x "$LOADER" ] || { echo 'FAIL-REASON: libretro.link-loader-missing' >&2; exit 1; }
+  if ! "$LOADER" "$MODULE" >"$WORK/probe-load.log" 2>&1; then
+    cat "$WORK/probe-load.log" >&2
+    echo 'FAIL-REASON: libretro.link-module-load-or-facade-call-failed' >&2
+    exit 1
+  fi
+  cat "$WORK/probe-load.log"
+else
+  if ! "$MOVED/bin/xkq-run" --sha256-selftest-only >"$WORK/relocated-runner-start.log" 2>&1; then
+    cat "$WORK/relocated-runner-start.log" >&2
+    echo 'FAIL-REASON: libretro.link-relocated-runner-start' >&2
+    exit 1
+  fi
+  cat "$WORK/relocated-runner-start.log"
+  if [ "$MODE" = prepare ]; then
+    if ! run_logged mock-build cmake --build "$CONSUMER_BUILD" --target xkq_libretro_mock; then
+      echo 'FAIL-REASON: libretro.link-mock-build-failed' >&2
+      exit 1
+    fi
+    [ -x "$CONSUMER_BUILD/xkq_libretro_mock" ] || { echo 'FAIL-REASON: libretro.link-mock-missing' >&2; exit 1; }
+  fi
+  if [ "$MODE" = prepare ]; then
+    echo "PREPARED: prefix=$MOVED module=$MODULE mock=$CONSUMER_BUILD/xkq_libretro_mock"
+  else
+    echo 'PRODUCT: arm64 xkq_libretro.dylib linked from the relocated normal package'
+  fi
 fi
-[ -x "$LOADER" ] || { echo 'FAIL-REASON: libretro.link-loader-missing' >&2; exit 1; }
-if ! "$LOADER" "$MODULE" >"$WORK/probe-load.log" 2>&1; then
-  cat "$WORK/probe-load.log" >&2
-  echo 'FAIL-REASON: libretro.link-module-load-or-facade-call-failed' >&2
-  exit 1
-fi
-cat "$WORK/probe-load.log"
 
 if [ "$CONTROL" = 1 ]; then
   [ ! -e "$STAGED" ] || { echo 'ENV: libretro.link-control original prefix was not absent' >&2; exit 2; }
@@ -260,4 +359,8 @@ if [ "$CONTROL" = 1 ]; then
   exit 2
 fi
 
-echo 'PASS: normal arm64 installed archive linked and loaded from the relocated prefix'
+if [ "$MODE" = probe ]; then
+  echo 'PASS: normal arm64 installed archive linked and loaded from the relocated prefix'
+else
+  echo 'PASS: optional arm64 Libretro module linked from the relocated normal package'
+fi

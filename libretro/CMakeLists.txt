@@ -92,13 +92,57 @@ if(XKQ_LIBRETRO_PROBE_ONLY)
   target_compile_definitions(xkq_link_probe_loader PRIVATE XKQ_LINK_PROBE_LOADER=1)
   target_compile_options(xkq_link_probe_loader PRIVATE -Wall -Wextra -Wconversion -Wshadow -fwrapv)
 else()
+  option(XKQ_LIBRETRO_BUILD_TESTS "Build the dynamically loaded mock frontend" OFF)
+
+  set(_xkq_libretro_exports
+    _retro_api_version
+    _retro_set_environment
+    _retro_set_video_refresh
+    _retro_set_audio_sample
+    _retro_set_audio_sample_batch
+    _retro_set_input_poll
+    _retro_set_input_state
+    _retro_init
+    _retro_deinit
+    _retro_get_system_info
+    _retro_get_system_av_info
+    _retro_set_controller_port_device
+    _retro_reset
+    _retro_run
+    _retro_serialize_size
+    _retro_serialize
+    _retro_unserialize
+    _retro_cheat_reset
+    _retro_cheat_set
+    _retro_load_game
+    _retro_load_game_special
+    _retro_unload_game
+    _retro_get_region
+    _retro_get_memory_data
+    _retro_get_memory_size
+  )
+  set(_xkq_libretro_export_list "${CMAKE_CURRENT_BINARY_DIR}/xkq_libretro.exports")
+  file(WRITE "${_xkq_libretro_export_list}" "")
+  foreach(_xkq_export IN LISTS _xkq_libretro_exports)
+    file(APPEND "${_xkq_libretro_export_list}" "${_xkq_export}\n")
+  endforeach()
+
   add_library(xkq_libretro MODULE xkq_libretro.c)
   target_include_directories(xkq_libretro PRIVATE third_party)
   target_link_libraries(xkq_libretro PRIVATE xkq::xkq)
   target_compile_options(xkq_libretro PRIVATE -Wall -Wextra -Wconversion -Wshadow -fwrapv)
+  target_link_options(xkq_libretro PRIVATE "-Wl,-exported_symbols_list,${_xkq_libretro_export_list}")
   set_target_properties(xkq_libretro PROPERTIES
     OUTPUT_NAME xkq_libretro
     PREFIX ""
     SUFFIX ".dylib"
+    C_VISIBILITY_PRESET hidden
   )
+
+  if(XKQ_LIBRETRO_BUILD_TESTS)
+    add_executable(xkq_libretro_mock tests/mock_frontend.c)
+    target_include_directories(xkq_libretro_mock PRIVATE third_party)
+    target_link_libraries(xkq_libretro_mock PRIVATE xkq::xkq ${CMAKE_DL_LIBS})
+    target_compile_options(xkq_libretro_mock PRIVATE -Wall -Wextra -Wconversion -Wshadow -fwrapv)
+  endif()
 endif()
