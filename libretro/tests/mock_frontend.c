@@ -137,6 +137,8 @@ static uint32_t g_reentry_enabled;
 static uint32_t g_reentry_attempted;
 static retro_unload_game_fn g_reentry_unload;
 static retro_set_video_refresh_fn g_reentry_set_video;
+static uint64_t g_backpressure_offered_frames;
+static uint32_t g_backpressure_calls;
 
 static void *oracle_alloc(void *ctx, uint32_t bytes) {
   (void)ctx;
@@ -373,6 +375,16 @@ static size_t mock_audio_batch(const int16_t *data, size_t frames) {
   g_mock.audio_captured_frames += frames;
   g_mock.audio_accepted_frames += (uint64_t)frames;
   return frames;
+}
+
+static size_t mock_audio_zero_accept(const int16_t *data, size_t frames) {
+  if (frames > 0u && data == NULL) {
+    g_mock.callback_errors++;
+    return 0u;
+  }
+  g_backpressure_calls++;
+  g_backpressure_offered_frames += (uint64_t)frames;
+  return 0u;
 }
 
 static void mock_input_poll(void) {
@@ -973,6 +985,59 @@ output:
   return 0;
 }
 
+static int run_outputs_backlog_case(const char *module_path, const char *fault_path, const char *content_path) {
+  void *module = NULL;
+  mock_api api;
+  struct retro_game_info game = {0};
+  size_t content_size = 0u;
+  uint32_t run;
+  int pass = 0;
+  (void)fault_path;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  g_backpressure_offered_frames = 0u;
+  g_backpressure_calls = 0u;
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto done;
+  g_content_size = content_size;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || !load_api(module, &api) || api.api_version() != RETRO_API_VERSION) goto done;
+  api.set_environment(mock_environment);
+  api.init();
+  game.data = g_content;
+  game.size = g_content_size;
+  if (!api.load_game(&game)) goto done;
+  api.set_audio_sample_batch(mock_audio_zero_accept);
+  api.set_input_poll(mock_input_poll);
+  api.set_input_state(mock_input_state);
+  api.set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
+  for (run = 0u; run < 17u; ++run) api.run();
+  pass = g_backpressure_calls == 17u && g_backpressure_offered_frames > UINT64_C(8192) &&
+         strstr(g_mock.logs, "code=audio-queue-full") == NULL && g_mock.callback_errors == 0u &&
+         g_mock.log_overflow == 0u;
+done:
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) {
+      cleanup_api.unload_game();
+      cleanup_api.deinit();
+    }
+    (void)dlclose(module);
+  }
+  printf("TAP version 13\n1..1\n");
+  if (pass) {
+    printf("ok 1 - outputs.backlog_additional_allowance\n");
+    return 0;
+  }
+  printf("not ok 1 - outputs.backlog_additional_allowance\n");
+  printf("  ---\n  expected: 17 zero-acceptance runs retain more than one advance of audio without overflow\n");
+  printf("  actual: offers=%" PRIu64 " calls=%" PRIu32 " queue-full=%u log-overflow=%" PRIu32 "\n",
+         g_backpressure_offered_frames, g_backpressure_calls,
+         strstr(g_mock.logs, "code=audio-queue-full") != NULL ? 1u : 0u, g_mock.log_overflow);
+  printf("  ...\n");
+  return 1;
+}
+
 int main(int argc, char **argv) {
   void *module = NULL;
   mock_api api;
@@ -984,6 +1049,8 @@ int main(int argc, char **argv) {
   uint32_t expected_mask;
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "lifecycle") == 0)
     return run_lifecycle_case(argv[3], argv[4], argv[5]);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "outputs") == 0)
+    return run_outputs_backlog_case(argv[3], argv[4], argv[5]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
     fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle MODULE FAULT_MODULE CONTENT\n");
