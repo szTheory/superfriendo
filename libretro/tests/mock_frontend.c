@@ -121,6 +121,11 @@ static size_t g_content_size;
 static uint8_t g_expected_audio[MOCK_AUDIO_MAX_FRAMES * 4u];
 static uint32_t g_expected_audio_bytes;
 static uint64_t g_expected_audio_frames;
+static uint32_t g_case_mode;
+static uint32_t g_reentry_enabled;
+static uint32_t g_reentry_attempted;
+static retro_unload_game_fn g_reentry_unload;
+static retro_set_video_refresh_fn g_reentry_set_video;
 
 static void *oracle_alloc(void *ctx, uint32_t bytes) {
   (void)ctx;
@@ -295,7 +300,7 @@ static void mock_log(enum retro_log_level level, const char *format, ...) {
   }
   memcpy(g_mock.logs + g_mock.logs_used, message, length + 1u);
   g_mock.logs_used += length;
-  fputs(message, stdout);
+  if (g_case_mode == 0u) fputs(message, stdout);
 }
 
 static bool mock_environment(unsigned command, void *data) {
@@ -338,6 +343,11 @@ static void mock_video(const void *data, unsigned width, unsigned height, size_t
            (const uint8_t *)data + (size_t)y * pitch, MOCK_XRGB_STRIDE);
   }
   g_mock.video_calls++;
+  if (g_reentry_enabled != 0u && g_reentry_attempted == 0u) {
+    g_reentry_attempted = 1u;
+    g_reentry_unload();
+    g_reentry_set_video(NULL);
+  }
 }
 
 static size_t mock_audio_batch(const int16_t *data, size_t frames) {
@@ -559,6 +569,65 @@ static int write_capture_files(const char *directory) {
          write_bytes(audio_path, g_mock.audio, g_mock.audio_captured_frames * 2u * sizeof(int16_t));
 }
 
+static int run_lifecycle_reentry_case(const char *module_path, const char *content_path) {
+  void *module = NULL;
+  mock_api api;
+  struct retro_game_info game = {0};
+  size_t content_size = 0u;
+  int pass = 0;
+
+  g_case_mode = 1u;
+  memset(&g_mock, 0, sizeof g_mock);
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto done;
+  g_content_size = content_size;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || !load_api(module, &api) || api.api_version() != RETRO_API_VERSION) goto done;
+  api.set_environment(mock_environment);
+  api.init();
+  game.data = g_content;
+  game.size = g_content_size;
+  if (!api.load_game(&game)) goto done;
+  api.set_video_refresh(mock_video);
+  api.set_audio_sample_batch(mock_audio_batch);
+  api.set_input_poll(mock_input_poll);
+  api.set_input_state(mock_input_state);
+  api.set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
+  g_reentry_unload = api.unload_game;
+  g_reentry_set_video = api.set_video_refresh;
+  g_reentry_enabled = 1u;
+  api.run();
+  api.run();
+  g_reentry_enabled = 0u;
+
+  pass = g_reentry_attempted == 1u && g_mock.video_calls == MOCK_FRAMES &&
+         g_mock.input_poll_calls == MOCK_FRAMES && g_mock.callback_errors == 0u;
+  api.unload_game();
+  api.run();
+  pass = pass && g_mock.video_calls == MOCK_FRAMES;
+  api.deinit();
+  (void)dlclose(module);
+  module = NULL;
+done:
+  g_reentry_enabled = 0u;
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+    (void)dlclose(module);
+  }
+  printf("TAP version 13\n1..1\n");
+  if (pass) {
+    printf("ok 1 - lifecycle.reentry_keeps_session\n");
+    return 0;
+  }
+  printf("not ok 1 - lifecycle.reentry_keeps_session\n");
+  printf("  ---\n  expected: nested unload and callback replacement leave both outer runs valid\n");
+  printf("  actual: reentry=%" PRIu32 " video-callbacks=%" PRIu32 " input-polls=%" PRIu32 " callback-errors=%" PRIu32 "\n",
+         g_reentry_attempted, g_mock.video_calls, g_mock.input_poll_calls, g_mock.callback_errors);
+  printf("  ...\n");
+  return 1;
+}
+
 int main(int argc, char **argv) {
   void *module = NULL;
   mock_api api;
@@ -568,6 +637,8 @@ int main(int argc, char **argv) {
   uint32_t frame;
   size_t content_size = 0u;
   uint32_t expected_mask;
+  if (argc == 5 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "lifecycle") == 0)
+    return run_lifecycle_reentry_case(argv[3], argv[4]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
     fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask]\n");
