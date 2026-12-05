@@ -28,6 +28,7 @@
 #define MOCK_REPORT_BYTES 16u
 #define MOCK_LOG_BYTES 32768u
 #define MOCK_SYNTH_AUDIO_FRAMES (MOCK_AUDIO_MAX_FRAMES * 2u + 16u)
+#define MOCK_CALLBACK_TRACE_CAPACITY 1024u
 
 typedef unsigned (*retro_api_version_fn)(void);
 typedef void (*retro_set_environment_fn)(retro_environment_t);
@@ -91,6 +92,70 @@ typedef struct mock_api {
   retro_get_memory_data_fn get_memory_data;
   retro_get_memory_size_fn get_memory_size;
 } mock_api;
+
+typedef enum mock_callback_event {
+  MOCK_CALLBACK_INPUT_POLL = 1,
+  MOCK_CALLBACK_INPUT_STATE,
+  MOCK_CALLBACK_VIDEO,
+  MOCK_CALLBACK_AUDIO
+} mock_callback_event;
+
+typedef struct mock_callback_record {
+  uint32_t run;
+  mock_callback_event event;
+} mock_callback_record;
+
+/* This synchronous mock trace checks order; it makes no thread-safety claim. */
+static mock_callback_record g_callback_trace[MOCK_CALLBACK_TRACE_CAPACITY];
+static size_t g_callback_trace_count;
+static uint32_t g_callback_run;
+static uint32_t g_callback_trace_overflow;
+
+static void trace_callback(mock_callback_event event) {
+  if (g_callback_run == 0u || g_callback_trace_count >= MOCK_CALLBACK_TRACE_CAPACITY) {
+    g_callback_trace_overflow = 1u;
+    return;
+  }
+  g_callback_trace[g_callback_trace_count].run = g_callback_run;
+  g_callback_trace[g_callback_trace_count].event = event;
+  g_callback_trace_count++;
+}
+
+static void run_mock(mock_api *api) {
+  if (g_callback_run == UINT32_MAX) {
+    g_callback_trace_overflow = 1u;
+  } else {
+    g_callback_run++;
+  }
+  api->run();
+}
+
+static int check_callback_order(size_t expected_runs) {
+  size_t groups = 0u;
+  size_t position = 0u;
+  size_t i;
+  uint32_t current_run = 0u;
+  uint32_t previous_run = 0u;
+  for (i = 0u; i < g_callback_trace_count; ++i) {
+    const mock_callback_record *record = &g_callback_trace[i];
+    mock_callback_event expected;
+    if (record->run != current_run) {
+      if ((current_run != 0u && position != 15u) || record->run <= previous_run) return 0;
+      groups++;
+      previous_run = record->run;
+      current_run = record->run;
+      position = 0u;
+    }
+    if (position == 0u) expected = MOCK_CALLBACK_INPUT_POLL;
+    else if (position <= 12u) expected = MOCK_CALLBACK_INPUT_STATE;
+    else if (position == 13u) expected = MOCK_CALLBACK_VIDEO;
+    else if (position == 14u) expected = MOCK_CALLBACK_AUDIO;
+    else return 0;
+    if (record->event != expected) return 0;
+    position++;
+  }
+  return g_callback_trace_overflow == 0u && groups == expected_runs && position == 15u;
+}
 
 typedef struct mock_fault_api {
   test_reset_allocator_fn reset_allocator;
@@ -378,6 +443,7 @@ static bool mock_environment(unsigned command, void *data) {
 static void mock_video(const void *data, unsigned width, unsigned height, size_t pitch) {
   uint32_t frame = g_mock.video_calls;
   unsigned y;
+  trace_callback(MOCK_CALLBACK_VIDEO);
   if (data == NULL) {
     g_mock.duplicate_video_calls++;
     g_mock.callback_errors++;
@@ -400,6 +466,7 @@ static void mock_video(const void *data, unsigned width, unsigned height, size_t
 }
 
 static size_t mock_audio_batch(const int16_t *data, size_t frames) {
+  trace_callback(MOCK_CALLBACK_AUDIO);
   if ((frames > 0u && data == NULL) || frames > MOCK_AUDIO_MAX_FRAMES - g_mock.audio_captured_frames) {
     g_mock.callback_errors++;
     return 0u;
@@ -423,10 +490,12 @@ static size_t mock_audio_zero_accept(const int16_t *data, size_t frames) {
 }
 
 static void mock_input_poll(void) {
+  trace_callback(MOCK_CALLBACK_INPUT_POLL);
   g_mock.input_poll_calls++;
 }
 
 static int16_t mock_input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
+  trace_callback(MOCK_CALLBACK_INPUT_STATE);
   if (port != 0u || device != RETRO_DEVICE_JOYPAD || index != 0u || id >= 12u) {
     g_mock.invalid_input_queries++;
     return 0;
@@ -666,6 +735,9 @@ static int write_capture_files(const char *directory) {
 static void reset_mock_state(uint32_t mask) {
   memset(&g_mock, 0, sizeof g_mock);
   g_mock.input_mask = mask;
+  g_callback_trace_count = 0u;
+  g_callback_run = 0u;
+  g_callback_trace_overflow = 0u;
 }
 
 static void register_mock_callbacks(mock_api *api) {
@@ -681,6 +753,7 @@ static int check_replay_capture(void) {
   if (!check_report(0u) || g_mock.video_calls != MOCK_FRAMES || g_mock.duplicate_video_calls != 0u ||
       g_mock.input_poll_calls != MOCK_FRAMES || g_mock.input_state_calls != MOCK_FRAMES * 12u ||
       g_mock.invalid_input_queries != 0u || g_mock.audio_batch_calls != MOCK_FRAMES ||
+      !check_callback_order(MOCK_FRAMES) ||
       g_mock.audio_accepted_frames != g_expected_audio_frames ||
       g_mock.audio_captured_frames != (size_t)g_expected_audio_frames || g_mock.callback_errors != 0u ||
       memcmp(g_mock.audio, g_expected_audio, (size_t)g_expected_audio_bytes) != 0) return 0;
@@ -715,12 +788,12 @@ static int test_reentry(mock_api *api) {
   g_reentry_unload = api->unload_game;
   g_reentry_set_video = api->set_video_refresh;
   g_reentry_enabled = 1u;
-  api->run();
-  api->run();
+  run_mock(api);
+  run_mock(api);
   g_reentry_enabled = 0u;
   pass = g_reentry_attempted == 1u && check_replay_capture();
   api->unload_game();
-  api->run();
+  run_mock(api);
   pass = pass && g_mock.video_calls == MOCK_FRAMES;
   api->deinit();
   return pass;
@@ -744,16 +817,16 @@ static int test_reset_reload_reinit(mock_api *api) {
   free(source);
   if (!pass) goto done;
   register_mock_callbacks(api);
-  api->run();
-  api->run();
+  run_mock(api);
+  run_mock(api);
   pass = check_replay_capture();
   if (!pass) goto done;
 
   api->reset();
   reset_mock_state(MOCK_INPUT_PASS);
   register_mock_callbacks(api);
-  api->run();
-  api->run();
+  run_mock(api);
+  run_mock(api);
   pass = check_replay_capture() &&
          strstr(g_mock.logs, "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") != NULL;
   if (!pass) goto done;
@@ -761,7 +834,7 @@ static int test_reset_reload_reinit(mock_api *api) {
   api->unload_game();
   reset_mock_state(MOCK_INPUT_PASS);
   api->reset();
-  api->run();
+  run_mock(api);
   pass = g_mock.video_calls == 0u && g_mock.input_poll_calls == 0u;
   if (!pass) goto done;
 
@@ -772,8 +845,8 @@ static int test_reset_reload_reinit(mock_api *api) {
     goto done;
   }
   register_mock_callbacks(api);
-  api->run();
-  api->run();
+  run_mock(api);
+  run_mock(api);
   pass = check_replay_capture();
   if (!pass) goto done;
 
@@ -787,8 +860,8 @@ static int test_reset_reload_reinit(mock_api *api) {
   }
   reset_mock_state(MOCK_INPUT_PASS);
   register_mock_callbacks(api);
-  api->run();
-  api->run();
+  run_mock(api);
+  run_mock(api);
   pass = check_replay_capture();
 done:
   api->deinit();
@@ -845,7 +918,7 @@ static int test_refusals(mock_api *api) {
   if (!pass) goto done;
 
   api->reset();
-  api->run();
+  run_mock(api);
   pass = g_mock.video_calls == 0u && g_mock.input_poll_calls == 0u;
   if (!pass || !api->load_game(&game)) {
     pass = 0;
@@ -858,8 +931,8 @@ static int test_refusals(mock_api *api) {
   g_mock.reject_pixel_format = 0u;
   if (!pass) goto done;
   register_mock_callbacks(api);
-  api->run();
-  api->run();
+  run_mock(api);
+  run_mock(api);
   pass = check_replay_capture();
   if (!pass) goto done;
 
@@ -874,8 +947,8 @@ static int test_refusals(mock_api *api) {
     goto done;
   }
   register_mock_callbacks(api);
-  api->run();
-  api->run();
+  run_mock(api);
+  run_mock(api);
   pass = check_replay_capture();
 done:
   api->deinit();
@@ -943,13 +1016,13 @@ static int test_allocation_failures(void *fault_module) {
     get_allocator_state(&fault, &attempts, &allocations, &frees, &live_allocations, &live_bytes, &errors);
     if (attempts != ordinal || allocations + 1u != ordinal || frees != allocations ||
         live_allocations != 0u || live_bytes != 0u || errors != 0u) goto done;
-    api.run();
+    run_mock(&api);
     if (g_mock.video_calls != 0u || g_mock.input_poll_calls != 0u) goto done;
     fault.fail_allocation_at(0u);
     if (!api.load_game(&game)) goto done;
     register_mock_callbacks(&api);
-    api.run();
-    api.run();
+    run_mock(&api);
+    run_mock(&api);
     if (!check_replay_capture()) goto done;
     api.unload_game();
     if (!fault_state_clean(&fault)) goto done;
@@ -959,7 +1032,7 @@ static int test_allocation_failures(void *fault_module) {
   fault.reset_allocator();
   if (!api.load_game(&game)) goto done;
   register_mock_callbacks(&api);
-  api.run();
+  run_mock(&api);
   get_allocator_state(&fault, NULL, &allocations, &frees, &live_allocations, &live_bytes, &errors);
   if (live_allocations == 0u || live_bytes == 0u || errors != 0u) goto done;
   {
@@ -972,7 +1045,7 @@ static int test_allocation_failures(void *fault_module) {
       goto done;
     fault.fail_allocation_at(0u);
   }
-  api.run();
+  run_mock(&api);
   if (!check_replay_capture()) goto done;
   api.unload_game();
   if (!fault_state_clean(&fault)) goto done;
@@ -986,8 +1059,8 @@ static int test_allocation_failures(void *fault_module) {
   reset_mock_state(MOCK_INPUT_PASS);
   if (!api.load_game(&game)) goto done;
   register_mock_callbacks(&api);
-  api.run();
-  api.run();
+  run_mock(&api);
+  run_mock(&api);
   if (!check_replay_capture()) goto done;
   api.deinit();
   pass = fault_state_clean(&fault);
@@ -1125,10 +1198,22 @@ static xkq_audio_desc synthetic_audio_desc(uint32_t samples) {
   return desc;
 }
 
+static void synthetic_video_fill_sentinel(void) {
+  uint32_t i;
+  for (i = 0u; i < MOCK_PIXELS; ++i) g_synthetic_video_xrgb[i] = UINT32_C(0xdeadbeef);
+}
+
+static int synthetic_video_is_sentinel(void) {
+  uint32_t i;
+  for (i = 0u; i < MOCK_PIXELS; ++i) {
+    if (g_synthetic_video_xrgb[i] != UINT32_C(0xdeadbeef)) return 0;
+  }
+  return 1;
+}
+
 static int synthetic_video_vectors(mock_output_api *api) {
   xkq_video_desc desc = {0};
   uint32_t result;
-  uint32_t i;
   desc.width = MOCK_WIDTH;
   desc.height = MOCK_HEIGHT;
   desc.format = XKQ_VIDEO_FORMAT_15BIT_LE;
@@ -1148,24 +1233,27 @@ static int synthetic_video_vectors(mock_output_api *api) {
       g_synthetic_video_xrgb[1] != UINT32_C(0x0000ff00) ||
       g_synthetic_video_xrgb[2] != UINT32_C(0x000000ff) ||
       g_synthetic_video_xrgb[3] != UINT32_C(0x008ca552)) return 0;
-  for (i = 0u; i < 4u; ++i) g_synthetic_video_xrgb[i] = UINT32_C(0xdeadbeef);
+  synthetic_video_fill_sentinel();
   desc.stride -= 2u;
   if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
-                         g_synthetic_video_xrgb, MOCK_PIXELS) != 1u ||
-      g_synthetic_video_xrgb[0] != UINT32_C(0xdeadbeef)) return 0;
+                         g_synthetic_video_xrgb, MOCK_PIXELS) != 1u || !synthetic_video_is_sentinel()) return 0;
   desc.stride = MOCK_RAW_STRIDE;
   desc.format = 99u;
+  synthetic_video_fill_sentinel();
   if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
-                         g_synthetic_video_xrgb, MOCK_PIXELS) != 1u) return 0;
+                         g_synthetic_video_xrgb, MOCK_PIXELS) != 1u || !synthetic_video_is_sentinel()) return 0;
   desc.format = XKQ_VIDEO_FORMAT_15BIT_LE;
+  synthetic_video_fill_sentinel();
   if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES - 1u,
-                         g_synthetic_video_xrgb, MOCK_PIXELS) != 2u) return 0;
+                         g_synthetic_video_xrgb, MOCK_PIXELS) != 2u || !synthetic_video_is_sentinel()) return 0;
+  synthetic_video_fill_sentinel();
   if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
-                         g_synthetic_video_xrgb, MOCK_PIXELS - 1u) != 3u) return 0;
+                         g_synthetic_video_xrgb, MOCK_PIXELS - 1u) != 3u || !synthetic_video_is_sentinel()) return 0;
   g_synthetic_video_raw[8] = 0u;
   g_synthetic_video_raw[9] = 0x80u;
+  synthetic_video_fill_sentinel();
   if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
-                         g_synthetic_video_xrgb, MOCK_PIXELS) != 4u) return 0;
+                         g_synthetic_video_xrgb, MOCK_PIXELS) != 4u || !synthetic_video_is_sentinel()) return 0;
   return 1;
 }
 
@@ -1280,7 +1368,7 @@ static int run_synthetic_outputs(const char *fault_path, int *video_ok, int *var
   *variable_ok = synthetic_audio_variable_chunks(&output, &api);
   *wrap_ok = synthetic_audio_wrap_and_exhaustion(&output, &api);
   *malformed_ok = synthetic_audio_malformed_and_overaccept(&output, &api);
-  if (*video_ok) printf("CONTROL: wrong-format refusal result=descriptor output-unchanged=pass\n");
+  if (*video_ok) printf("CONTROL: invalid-video refusals output-unchanged=pass\n");
   ok = *video_ok && *variable_ok && *wrap_ok && *malformed_ok;
   api.set_audio_sample_batch(NULL);
 done:
@@ -1319,7 +1407,7 @@ static int run_outputs_backlog_case(const char *module_path, const char *fault_p
   api.set_input_poll(mock_input_poll);
   api.set_input_state(mock_input_state);
   api.set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
-  for (run = 0u; run < 17u; ++run) api.run();
+  for (run = 0u; run < 17u; ++run) run_mock(&api);
   {
     const char *cursor = g_mock.logs;
     const char *pending_text;
@@ -1440,8 +1528,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   g_content_size = content_size;
-  memset(&g_mock, 0, sizeof g_mock);
-  g_mock.input_mask = expected_mask;
+  reset_mock_state(expected_mask);
   if (!load_expected(expected_mask)) return 1;
   if (!check_report(wrong_mask)) {
     fprintf(stderr, "FAIL-REASON: libretro.contract-oracle-guest-report\n");
@@ -1491,10 +1578,11 @@ int main(int argc, char **argv) {
   api.set_input_poll(mock_input_poll);
   api.set_input_state(mock_input_state);
   api.set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
-  for (frame = 0u; frame < MOCK_FRAMES; ++frame) api.run();
+  for (frame = 0u; frame < MOCK_FRAMES; ++frame) run_mock(&api);
   if (g_mock.video_calls != MOCK_FRAMES || g_mock.duplicate_video_calls != 0u ||
       g_mock.input_poll_calls != MOCK_FRAMES || g_mock.input_state_calls != MOCK_FRAMES * 12u ||
       g_mock.invalid_input_queries != 0u || g_mock.audio_batch_calls != MOCK_FRAMES ||
+      !check_callback_order(MOCK_FRAMES) ||
       g_mock.audio_offered_frames != g_expected_audio_frames ||
       g_mock.audio_accepted_frames != g_expected_audio_frames ||
       g_mock.audio_captured_frames != (size_t)g_expected_audio_frames || g_mock.callback_errors != 0u ||

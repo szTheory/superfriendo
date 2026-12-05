@@ -236,7 +236,7 @@ if [ "$CONTROL" = 1 ]; then
     echo 'FAIL-REASON: libretro.contract-control-lifecycle-evidence' >&2
     exit 1
   }
-  printf '%s\n' "$OUTPUT_RESULT" | grep -Fq 'CONTROL: wrong-format refusal result=descriptor output-unchanged=pass' || {
+  printf '%s\n' "$OUTPUT_RESULT" | grep -Fq 'CONTROL: invalid-video refusals output-unchanged=pass' || {
     echo 'FAIL-REASON: libretro.contract-control-format-evidence' >&2
     exit 1
   }
