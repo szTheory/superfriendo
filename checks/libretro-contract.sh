@@ -106,6 +106,11 @@ MANIFEST="$PREFIX/share/xkq/package.sha256"
 for prepared_file in "$MODULE" "$FAULT_MODULE" "$MOCK" "$RUNNER" "$PROFILE" "$MANIFEST"; do
   [ -f "$prepared_file" ] || { echo 'FAIL-REASON: libretro.contract-prepared-input-missing' >&2; exit 1; }
 done
+MODULE_SHA=$(shasum -a 256 "$MODULE" | awk '{print $1}') || exit 2
+PACKAGE_MANIFEST_SHA=$(shasum -a 256 "$MANIFEST" | awk '{print $1}') || exit 2
+printf 'ARTIFACT-IDENTITY: module_sha256=%s package_manifest_sha256=%s fixture_sha256=%s fixture_bytes=%s header_revision=%s header_sha256=%s\n' \
+  "$MODULE_SHA" "$PACKAGE_MANIFEST_SHA" "$CONTENT_SHA" "$CONTENT_SIZE" \
+  'ae22debd425c33fe355ac2e51d9a140d7e8b3fa6' '469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da'
 
 RECORDING="$WORK/pass.xkqr"
 EXPECTATION="$WORK/pass.expect"
