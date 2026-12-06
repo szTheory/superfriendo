@@ -182,3 +182,78 @@ this format during planning so the mismatch cannot become a late owner handoff.
 ## Scratch evidence must be persisted in the repo (Phase 5)
 
 2026-12-02: the first scratch adapter proof lived only in a session scratchpad and was lost before it was recorded. Write scratch drivers, authored adapter sources and result records into the repo as they are produced. Keep scratch-only material under `docs/` so the naming and rights checks still cover it, apply edits to a scratch clone by appending authored text rather than committing upstream hunks, and report a stream that cannot be reproduced through a candidate contract as a classified negative result instead of routing around the contract.
+
+## Libretro observations begin at the frontend run boundary
+
+2026-12-04, local RetroArch smoke:
+
+- A frontend may install Libretro callbacks after `retro_load_game`; callback
+  availability logged there is not a reliable signal. Inspect readiness on the
+  first `retro_run` instead.
+- Track controller transitions, video output and audio output independently.
+  Here, two Start presses reached the core, video changed from partly nonblack
+  to all-black while audio continued, and separate bounded runs produced
+  all-black/silent output. These are exploratory observations, not proof of
+  guest response, playability or compatibility.
+- Use the source-built diagnostic's semantic assertions to establish guest
+  progress. An input log proves delivery to the core, not that the game
+  responded; a nonzero audio stream proves callback data, not listening
+  fidelity. Keep local game content and identifying data out of shared records.
+
+## Test ROMs should localize a demonstrated gap
+
+2026-12-05, SNES diagnostic-corpus survey:
+
+- There is no single established SNES test battery comparable to the
+  cross-project examples. AccuracyCoin is for NES; Mooneye is for Game Boy.
+  SNES coverage is split across CPU/APU instruction, PPU, DMA and controller
+  cases, with different result protocols and evidence limits.
+- Start with project-owned source-built fixtures and semantic assertions. Add
+  only the smallest diagnostic pair that distinguishes a demonstrated failure;
+  a large visual-only corpus can add maintenance without locating the fault.
+- Treat license, exact upstream/source identity, tested hardware profile,
+  machine-readable expected result and a negative control as per-ROM
+  requirements. A repository license or matching hash alone is not blanket
+  permission or accuracy evidence. See the
+  [test-ROM strategy](../.planning/research/milestone-selection-2026-12/TEST-ROM-STRATEGY.md).
+
+## Libretro frontend evidence must include a run
+
+2026-12-06, Phase 17:
+
+- A successful `retro_load_game`/`xkq:loaded` record proves the frontend attached
+  content, not that it called `retro_run`. Keep first-run readiness as a
+  separate predicate. If readiness is absent but the core log callback works,
+  inspect the frontend's pause/menu/focus/unload path before changing core code.
+- Record the exact effective frontend config and focus state. RetroArch can
+  pause on focus loss when `pause_nonactive` is enabled; a candidate config is
+  not evidence until the frontend actually loads it. Keep diagnostic configs
+  windowed and use `pause_nonactive=false` when the intended check must keep
+  running in the background.
+- A scripted Libretro frontend such as Emutest is useful for exact input masks,
+  guest assertions and captured framebuffer callbacks, with a wrong-input
+  control. Its headless output cannot establish a GUI viewport or replace the
+  named target frontend's integration evidence.
+- A desktop frontend launched from a shell may lack access to the macOS display
+  service even when it builds and loads the core. Verify GUI-session access
+  before treating its callback or viewport path as tested.
+- RetroArch BSV input is scoped to each frame; a missing button event reads as
+  released. Repeat the required individual Joypad IDs on every replay frame and
+  independently decode the file against the exact frontend version before
+  launch. Keep version-specific header padding local to a one-off fixture.
+- In the owner-run RetroArch smoke, the receipt counted markers in
+  `retroarch.log` but the helper redirected stdout/stderr to a separate
+  `console.log` and never searched it. The screenshot showed the guest's red
+  `FAIL` frame, proving a run and visible video despite zero counted runtime
+  markers. Do not treat a zero count from one sink as proof a callback never
+  ran. Search every captured sink, keep raw logs in private task scratch until
+  reviewed, and remove them after recording the sanitized result.
+
+- This host's one-time interactive-Terminal RetroArch run succeeded, while
+  direct and PTY agent launches and a null-driver CLI attempt exited 134 before
+  core load. Do not ask the owner to repeat a bounded run to overcome the same
+  tool boundary; use the retained result and automated headless/mock checks,
+  and retry only after the launch environment materially changes.
+- RetroArch saved the task-local config despite `config_save_on_exit=false`.
+  Treat that option as a preference, not a safety boundary; isolate all write
+  paths and confirm ordinary config remains untouched.

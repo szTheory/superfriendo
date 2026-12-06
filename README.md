@@ -18,9 +18,10 @@ section of [.planning/ROADMAP.md](.planning/ROADMAP.md). The license is Apache-2
 "Superfriendo" is not trademark-cleared (the owner chose it as the GitHub repository name; clearance is still open), and no release is authorised (see
 [docs/decisions/public-state-2026-12-03.md](docs/decisions/public-state-2026-12-03.md),
 [docs/decisions/owner-packet-batch-2026-12-03.md](docs/decisions/owner-packet-batch-2026-12-03.md) and
-[docs/decisions/public-readiness-batch-2026-12-03.md](docs/decisions/public-readiness-batch-2026-12-03.md)). Actions are enabled (owner, 2026-12-03): CI runs on push to main, pull requests and manual dispatch; hosted cost and limits are unverified ([docs/decisions/github-settings-and-actions-2026-12-03.md](docs/decisions/github-settings-and-actions-2026-12-03.md)). Outside contributions are not accepted yet (see [CONTRIBUTING.md](CONTRIBUTING.md); security reports: [SECURITY.md](SECURITY.md)). This project is not affiliated with or endorsed by Nintendo. Every current claim is diagnostic-only: it names
-its profile, its evidence rung and a list of what was not tested, and it cites checks
-that passed in the same run. The rungs and the citation rule are in
+[docs/decisions/public-readiness-batch-2026-12-03.md](docs/decisions/public-readiness-batch-2026-12-03.md)). Actions are enabled (owner, 2026-12-03): CI runs on push to main, pull requests and manual dispatch; hosted cost and limits are unverified ([docs/decisions/github-settings-and-actions-2026-12-03.md](docs/decisions/github-settings-and-actions-2026-12-03.md)). Outside contributions are not accepted yet (see [CONTRIBUTING.md](CONTRIBUTING.md); security reports: [SECURITY.md](SECURITY.md)). This project is not affiliated with or endorsed by Nintendo. Current claims are limited to software-model evidence: each names
+its profile and evidence rung, lists what was not tested, and cites checks
+that passed in the same run. None establishes hardware accuracy or broad game
+compatibility. The rungs and the citation rule are in
 [claims/RUNGS.md](claims/RUNGS.md); the claims are in `claims/`.
 
 ## The canonical command
