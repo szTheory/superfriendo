@@ -28,6 +28,7 @@ typedef struct xkq_retro_context {
   retro_input_poll_t input_poll;
   retro_input_state_t input_state;
   retro_log_printf_t log;
+  uint32_t log_to_stderr;
   xkq_machine *machine;
   uint8_t *content;
   uint32_t content_size;
@@ -147,13 +148,18 @@ static void xkq_retro_log(enum retro_log_level level, const char *format, ...) {
   char message[512];
   va_list args;
   int written;
-  if (g_retro.log == NULL || format == NULL) return;
+  if (format == NULL || (g_retro.log == NULL && g_retro.log_to_stderr == 0u)) return;
   va_start(args, format);
   written = vsnprintf(message, sizeof message, format, args);
   va_end(args);
   if (written < 0) return;
   message[sizeof message - 1u] = '\0';
-  g_retro.log(level, "%s", message);
+  if (g_retro.log != NULL) g_retro.log(level, "%s", message);
+  /* Opt-in mirror for bounded frontend diagnostics whose log callback is absent. */
+  if (g_retro.log_to_stderr != 0u) {
+    (void)fprintf(stderr, "[XKQ-STDERR] %s", message);
+    (void)fflush(stderr);
+  }
 }
 
 static uint16_t xkq_retro_u16le(const uint8_t *bytes) {
@@ -498,8 +504,10 @@ RETRO_API void retro_set_input_state(retro_input_state_t cb) {
 }
 
 RETRO_API void retro_init(void) {
+  const char *stderr_logging = getenv("XKQ_LIBRETRO_LOG_STDERR");
   if (xkq_retro_begin_operation() == 0u) return;
   if (g_retro.machine == NULL) xkq_retro_clear_transient();
+  g_retro.log_to_stderr = stderr_logging != NULL && strcmp(stderr_logging, "1") == 0 ? 1u : 0u;
   g_retro.controller_device = RETRO_DEVICE_JOYPAD;
   xkq_retro_end_operation();
 }
@@ -632,8 +640,16 @@ RETRO_API bool retro_load_game_special(unsigned game_type, const struct retro_ga
 }
 
 RETRO_API void retro_unload_game(void) {
+  uint64_t last_run;
+  uint32_t had_session;
   if (xkq_retro_begin_operation() == 0u) return;
+  last_run = g_retro.run_count;
+  had_session = (g_retro.machine != NULL && g_retro.content != NULL) ? 1u : 0u;
   xkq_retro_release_session();
+  xkq_retro_log(RETRO_LOG_INFO,
+                "xkq:unloaded run_count=%" PRIu64 " had-session=%" PRIu32 " remaining-session=%u\n",
+                last_run, had_session,
+                (unsigned)(g_retro.machine != NULL || g_retro.content != NULL));
   xkq_retro_end_operation();
 }
 
