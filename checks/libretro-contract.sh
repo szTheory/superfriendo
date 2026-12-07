@@ -83,6 +83,8 @@ cleanup() {
 }
 trap cleanup EXIT
 WORK=$(cd "$WORK" && pwd -P) || { echo 'ENV: libretro.contract could not canonicalize task-owned directory' >&2; exit 2; }
+TMPDIR="$WORK"
+export TMPDIR
 
 # Cheap source and fixture identity preparation precedes package builds.
 . "$ROOT/scripts/lib/ensure-s0-fixtures.sh"
@@ -441,4 +443,8 @@ if [ -z "$CASE" ] || [ "$CASE" = sram ]; then
     }
 fi
 
-echo 'PASS: moved headless runner and exact module independently reproduced the S0 diagnostic signals'
+if [ "$CASE" = sram ]; then
+  echo 'PASS: exact module SRAM contract cases completed'
+else
+  echo 'PASS: moved headless runner and exact module independently reproduced the S0 diagnostic signals'
+fi
