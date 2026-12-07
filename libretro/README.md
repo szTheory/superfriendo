@@ -78,13 +78,44 @@ signed endpoints, variable and zero-sized chunks, partial acceptance, ring
 wrap, over-acceptance and full-capacity refusal.
 
 The module requires XRGB8888 negotiation. It supports one joypad on the first
-controller only. It does not implement special multi-game loading, memory
-exposure, cheats, serialization, save states, SRAM, other cartridge hardware,
-PAL, or additional profiles. Unsupported memory reads return null/zero;
-serialization returns unavailable; special loads are refused; cheat calls
-are inert. Frontend lifecycle calls are serialized on one thread. Same-thread
-callback reentry into a state-changing operation is ignored while the outer
-operation is active.
+controller only. It does not implement special multi-game loading, cheats,
+serialization, save states, other cartridge hardware, PAL, or additional
+profiles. Serialization returns unavailable; special loads are refused; cheat
+calls are inert. Frontend lifecycle calls are serialized on one thread.
+Same-thread callback reentry into a state-changing operation is ignored while
+the outer operation is active.
+
+## Checked experimental SRAM behavior
+
+The module selects the experimental `s0-ntsc-lorom-sram` profile for an
+accepted LoROM cartridge header that declares cartridge type `0x02`. The
+original generated battery diagnostic used here declares a 2 KiB RAM span.
+For that loaded session, `RETRO_MEMORY_SAVE_RAM` returns the raw writable SRAM
+bytes and their exact extent. The address and extent remain stable across
+`retro_reset`, which restarts machine execution and restores the complete SRAM
+span. `retro_unload_game` and deinitialization make the memory ID unavailable
+again; a later battery session starts with its own blank span. ROM-only content
+and unsupported memory IDs return null/zero.
+
+The frontend owns save-file reads, writes, and size policy. The mock contract
+uses an exact-length restore rule and rejects short, long, and framed inputs
+without changing the exposed span; this describes that test host only. The
+Libretro region is raw SRAM. The facade's framed `xkq-sram-v1`
+`xkq_sram_import` and `xkq_sram_export` calls remain a separate API and are not
+used as the Libretro save-file representation.
+
+Run the focused package and exact-module contract with:
+
+```sh
+/bin/bash checks/libretro-contract.sh --case sram
+```
+
+The check uses the relocated installed package and original, generated SRAM
+pass/fail fixtures. It covers a 2 KiB raw span, capture and restore before the
+guest's first access, guest-written bytes, reset retention, later-session
+isolation, the original fail twin, host length controls, installed-facade
+borrow semantics, and reset allocation refusals. The battery profile is
+experimental and is not a confirmed hardware profile.
 
 ## Evidence and limits
 
@@ -94,7 +125,9 @@ The contract check loads the exact product module and separately compares:
 - machine progress and the initial partial field interval;
 - raw 15-bit pixels and converted XRGB8888 callback pixels;
 - input delivery and guest response;
-- audio descriptor values, offered frames and accepted callback frames.
+- audio descriptor values, offered frames and accepted callback frames;
+- SRAM capture/restore, reset, session isolation, the guest fail twin, host
+  length controls, installed borrow semantics and allocation failure recovery.
 
 The fixture is source-built from the original diagnostic specification. The
 contract output records its SHA-256 and byte length, the installed package

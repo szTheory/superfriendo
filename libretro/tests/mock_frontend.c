@@ -262,6 +262,8 @@ XKQ_SRAM_CASE(reset_guest);
 XKQ_SRAM_CASE(session_isolation);
 XKQ_SRAM_CASE(fail_twin);
 XKQ_SRAM_CASE(wrong_size);
+XKQ_SRAM_CASE(facade_view_contract);
+XKQ_SRAM_CASE(reset_allocation_refused);
 
 static void *oracle_alloc(void *ctx, uint32_t bytes) {
   (void)ctx;
@@ -273,6 +275,34 @@ static void oracle_free(void *ctx, void *ptr, uint32_t bytes) {
   (void)bytes;
   free(ptr);
 }
+
+typedef struct sram_facade_allocator_state {
+  uint32_t allocations;
+  uint32_t frees;
+  uint32_t live;
+} sram_facade_allocator_state;
+
+static void *sram_facade_alloc(void *ctx, uint32_t bytes) {
+  sram_facade_allocator_state *state = (sram_facade_allocator_state *)ctx;
+  void *ptr = malloc((size_t)bytes);
+  if (ptr != NULL) {
+    state->allocations++;
+    state->live++;
+  }
+  return ptr;
+}
+
+static void sram_facade_free(void *ctx, void *ptr, uint32_t bytes) {
+  sram_facade_allocator_state *state = (sram_facade_allocator_state *)ctx;
+  (void)bytes;
+  if (ptr != NULL) {
+    state->frees++;
+    if (state->live != 0u) state->live--;
+  }
+  free(ptr);
+}
+
+static int sram_all_bytes_equal(const uint8_t *bytes, size_t size, uint8_t expected);
 
 static uint16_t read_u16le(const uint8_t *bytes) {
   return (uint16_t)((uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8u));
@@ -989,74 +1019,145 @@ static int sram_copy_last_log_line(char *out, size_t capacity, const char *prefi
 
 static int sram_facade_view_contract(const uint8_t *sram_bytes, uint32_t sram_size,
                                      const uint8_t *rom_bytes, uint32_t rom_size) {
-  xkq_allocator allocator = {NULL, oracle_alloc, oracle_free};
+  static const char *const no_ram_profiles[] = {"s0-ntsc-lorom", "s0-ntsc-lorom-sram"};
+  sram_facade_allocator_state allocator_state = {0u, 0u, 0u};
+  xkq_allocator allocator = {&allocator_state, sram_facade_alloc, sram_facade_free};
   xkq_machine *machine = NULL;
-  xkq_machine *toy = NULL;
+  xkq_machine *roundtrip = NULL;
+  xkq_machine *control = NULL;
   uint8_t *view = (uint8_t *)(uintptr_t)1u;
-  uint32_t extent = UINT32_C(0x12345678);
+  uint8_t *roundtrip_view = NULL;
+  uint8_t bytes_before[2048];
+  uint8_t framed[2100];
   uint8_t invalid[1] = {0u};
+  uint32_t extent = UINT32_C(0x12345678);
+  uint32_t framed_size = UINT32_C(0x87654321);
+  uint32_t attempts_before_view;
+  uint32_t frees_before_view;
+  uint32_t i;
+  xkq_progress progress;
   const char *reason = NULL;
+  size_t profile_index;
 #define SRAM_VIEW_FAIL(message) do { \
     (void)snprintf(g_sram_failure, sizeof g_sram_failure, "facade view: %s", message); \
     goto fail; \
   } while (0)
   if (xkq_sram_view(NULL, &view, &extent) != XKQ_INVALID_ARGUMENT ||
       view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
-    SRAM_VIEW_FAIL("null machine did not preserve outputs");
+    SRAM_VIEW_FAIL("null machine did not preserve both outputs");
   if (xkq_create("s0-ntsc-lorom-sram", &allocator, &machine, &reason) != XKQ_OK || machine == NULL)
     SRAM_VIEW_FAIL("battery machine creation failed");
   if (xkq_sram_view(machine, &view, &extent) != XKQ_BAD_STATE ||
       view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
-    SRAM_VIEW_FAIL("pre-load status or outputs incorrect");
-  if (xkq_load(machine, sram_bytes, sram_size, MOCK_SEED, &reason) != XKQ_OK)
+    SRAM_VIEW_FAIL("unloaded battery machine status or outputs incorrect");
+  if (xkq_sram_view(machine, NULL, &extent) != XKQ_INVALID_ARGUMENT ||
+      extent != UINT32_C(0x12345678))
+    SRAM_VIEW_FAIL("null bytes output changed its sentinel");
+  if (xkq_sram_view(machine, &view, NULL) != XKQ_INVALID_ARGUMENT ||
+      view != (uint8_t *)(uintptr_t)1u)
+    SRAM_VIEW_FAIL("null size output changed its sentinel");
+  if (sram_size == 0u || xkq_load(machine, sram_bytes, sram_size, MOCK_SEED, &reason) != XKQ_OK)
     SRAM_VIEW_FAIL("battery fixture load failed");
-  if (xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL || extent != 2048u)
+  if (allocator_state.allocations != 2u || allocator_state.frees != 0u || allocator_state.live != 2u)
+    SRAM_VIEW_FAIL("unexpected allocator state after machine and content load");
+  if (xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL || extent != sizeof bytes_before)
     SRAM_VIEW_FAIL("eligible span status, address or size incorrect");
-  if (xkq_sram_view(machine, NULL, &extent) != XKQ_INVALID_ARGUMENT || extent != 2048u)
-    SRAM_VIEW_FAIL("null bytes output changed the size");
-  if (xkq_sram_view(machine, &view, NULL) != XKQ_INVALID_ARGUMENT || view == NULL || extent != 2048u)
-    SRAM_VIEW_FAIL("null size output changed the address");
+  memset(view, 0, extent);
+  view[17u] = 0x6bu;
+  memcpy(bytes_before, view, sizeof bytes_before);
+  attempts_before_view = allocator_state.allocations;
+  frees_before_view = allocator_state.frees;
+  if (xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL ||
+      extent != sizeof bytes_before || allocator_state.allocations != attempts_before_view ||
+      allocator_state.frees != frees_before_view)
+    SRAM_VIEW_FAIL("eligible view allocated or freed memory");
+  memcpy(bytes_before, view, sizeof bytes_before);
+  memset(&progress, 0, sizeof progress);
+  if (xkq_advance(machine, 1u, &progress) != XKQ_OK || progress.ticks == 0u ||
+      xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL ||
+      extent != sizeof bytes_before || memcmp(view, bytes_before, sizeof bytes_before) != 0 ||
+      allocator_state.allocations != attempts_before_view || allocator_state.frees != frees_before_view)
+    SRAM_VIEW_FAIL("view changed across direct write or normal advance");
+  memcpy(bytes_before, view, sizeof bytes_before);
   if (xkq_load(machine, invalid, (uint32_t)sizeof invalid, MOCK_SEED, &reason) != XKQ_UNSUPPORTED ||
-      xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL || extent != 2048u)
-    SRAM_VIEW_FAIL("refused load did not preserve the active span");
-  if (xkq_create("s0-ntsc-lorom", &allocator, &toy, &reason) != XKQ_OK || toy == NULL ||
-      xkq_load(toy, rom_bytes, rom_size, MOCK_SEED, &reason) != XKQ_OK)
-    SRAM_VIEW_FAIL("ROM-only machine load failed");
+      reason == NULL || strcmp(reason, "snes.size-too-small") != 0 ||
+      xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL ||
+      extent != sizeof bytes_before || memcmp(view, bytes_before, sizeof bytes_before) != 0)
+    SRAM_VIEW_FAIL("shared-validator refusal did not preserve the active span and bytes");
+  if (xkq_load(machine, sram_bytes, sram_size, MOCK_SEED, &reason) != XKQ_OK)
+    SRAM_VIEW_FAIL("successful same-machine reload failed");
+  /* A successful load ends the previous borrow; obtain and use only the new view. */
   view = (uint8_t *)(uintptr_t)1u;
   extent = UINT32_C(0x12345678);
-  if (xkq_sram_view(toy, &view, &extent) != XKQ_UNSUPPORTED ||
-      view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
-    SRAM_VIEW_FAIL("ROM-only cartridge status or outputs incorrect");
-  (void)xkq_destroy(&toy);
-  if (xkq_create("diag-l0", &allocator, &toy, &reason) != XKQ_OK || toy == NULL)
+  if (xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL ||
+      extent != sizeof bytes_before || !sram_all_bytes_equal(view, extent, 0u))
+    SRAM_VIEW_FAIL("successful reload did not expose a fresh blank span");
+  if (allocator_state.allocations != 3u || allocator_state.frees != 1u || allocator_state.live != 2u)
+    SRAM_VIEW_FAIL("successful reload allocator accounting was unexpected");
+  if (xkq_sram_export(machine, NULL, 0u, &framed_size) != XKQ_OK || framed_size != sizeof framed ||
+      framed_size != 2100u || framed_size == extent)
+    SRAM_VIEW_FAIL("framed export size did not remain 2100 distinct from raw extent");
+  for (i = 0u; i < extent; ++i) view[i] = (uint8_t)((i * 17u + 3u) & 0xffu);
+  if (xkq_sram_export(machine, framed, (uint32_t)sizeof framed, &framed_size) != XKQ_OK ||
+      framed_size != sizeof framed ||
+      xkq_create("s0-ntsc-lorom-sram", &allocator, &roundtrip, &reason) != XKQ_OK || roundtrip == NULL ||
+      xkq_load(roundtrip, sram_bytes, sram_size, MOCK_SEED, &reason) != XKQ_OK ||
+      xkq_sram_import(roundtrip, framed, framed_size, &reason) != XKQ_OK ||
+      xkq_sram_view(roundtrip, &roundtrip_view, &framed_size) != XKQ_OK ||
+      roundtrip_view == NULL || framed_size != extent || memcmp(roundtrip_view, view, extent) != 0)
+    SRAM_VIEW_FAIL("framed import/export round trip changed its independent contract");
+  (void)xkq_destroy(&roundtrip);
+  for (profile_index = 0u; profile_index < sizeof no_ram_profiles / sizeof no_ram_profiles[0];
+       ++profile_index) {
+    view = (uint8_t *)(uintptr_t)1u;
+    extent = UINT32_C(0x12345678);
+    if (xkq_create(no_ram_profiles[profile_index], &allocator, &control, &reason) != XKQ_OK ||
+        control == NULL || xkq_load(control, rom_bytes, rom_size, MOCK_SEED, &reason) != XKQ_OK ||
+        xkq_sram_view(control, &view, &extent) != XKQ_UNSUPPORTED ||
+        view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
+      SRAM_VIEW_FAIL("loaded no-RAM LoROM eligibility or untouched outputs incorrect");
+    (void)xkq_destroy(&control);
+    control = NULL;
+  }
+  if (xkq_create("diag-l0", &allocator, &control, &reason) != XKQ_OK || control == NULL)
     SRAM_VIEW_FAIL("non-S0 machine creation failed");
   view = (uint8_t *)(uintptr_t)1u;
   extent = UINT32_C(0x12345678);
-  if (xkq_sram_view(toy, &view, &extent) != XKQ_UNSUPPORTED ||
+  if (xkq_sram_view(control, &view, &extent) != XKQ_UNSUPPORTED ||
       view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
     SRAM_VIEW_FAIL("non-S0 status or outputs incorrect");
-  (void)xkq_destroy(&toy);
+  (void)xkq_destroy(&control);
   (void)xkq_destroy(&machine);
+  if (allocator_state.live != 0u || allocator_state.allocations != allocator_state.frees)
+    SRAM_VIEW_FAIL("installed facade allocator leaked after teardown");
 #undef SRAM_VIEW_FAIL
   return 1;
 fail:
-  if (toy != NULL) (void)xkq_destroy(&toy);
+  if (control != NULL) (void)xkq_destroy(&control);
+  if (roundtrip != NULL) (void)xkq_destroy(&roundtrip);
   if (machine != NULL) (void)xkq_destroy(&machine);
 #undef SRAM_VIEW_FAIL
   return 0;
 }
 
-static int test_sram_blank_guest_write(mock_api *api, const char *rom_only_path, const char *sram_path) {
-  uint8_t *bytes;
+static int test_sram_facade_view_contract(const char *sram_path, const char *rom_only_path) {
+  size_t sram_size = 0u;
   size_t rom_size = 0u;
-  size_t size;
-  size_t i;
-  if (!load_bytes(rom_only_path, g_control_content, sizeof g_control_content, &rom_size) || rom_size > UINT32_MAX) {
-    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "could not load ROM-only fixture");
+  if (!load_bytes(sram_path, g_content, sizeof g_content, &sram_size) ||
+      !load_bytes(rom_only_path, g_control_content, sizeof g_control_content, &rom_size) ||
+      sram_size > UINT32_MAX || rom_size > UINT32_MAX) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "could not load facade contract fixtures");
     return 0;
   }
-  if (!sram_facade_view_contract(g_content, (uint32_t)g_content_size,
-                                 g_control_content, (uint32_t)rom_size)) return 0;
+  return sram_facade_view_contract(g_content, (uint32_t)sram_size,
+                                   g_control_content, (uint32_t)rom_size);
+}
+
+static int test_sram_blank_guest_write(mock_api *api, const char *rom_only_path, const char *sram_path) {
+  uint8_t *bytes;
+  size_t size;
+  size_t i;
+  (void)rom_only_path;
   if (!sram_begin_session(api, sram_path)) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure, "battery session admission failed");
     return 0;
@@ -1670,6 +1771,154 @@ static int test_sram_active_load_refused(mock_api *api, const char *sram_path, c
   return 1;
 }
 
+typedef struct sram_fault_allocator_state {
+  uint64_t attempts;
+  uint64_t allocations;
+  uint64_t frees;
+  uint64_t live_allocations;
+  uint64_t live_bytes;
+  uint64_t errors;
+} sram_fault_allocator_state;
+
+static void get_sram_fault_allocator_state(mock_fault_api *fault, sram_fault_allocator_state *state) {
+  fault->get_allocator(&state->attempts, &state->allocations, &state->frees,
+                       &state->live_allocations, &state->live_bytes, &state->errors);
+}
+
+static int sram_fault_balance_matches(const sram_fault_allocator_state *actual,
+                                      const sram_fault_allocator_state *expected) {
+  return actual->allocations == expected->allocations && actual->frees == expected->frees &&
+         actual->live_allocations == expected->live_allocations &&
+         actual->live_bytes == expected->live_bytes && actual->errors == expected->errors;
+}
+
+static int sram_fault_live_state_matches(const sram_fault_allocator_state *actual,
+                                         const sram_fault_allocator_state *expected) {
+  return actual->live_allocations == expected->live_allocations &&
+         actual->live_bytes == expected->live_bytes && actual->errors == expected->errors;
+}
+
+static int test_sram_reset_allocation_refused(const char *fault_path, const char *content_path) {
+  void *module = NULL;
+  mock_api api;
+  mock_fault_api fault;
+  sram_fault_allocator_state baseline;
+  sram_fault_allocator_state observed;
+  uint8_t saved[2048];
+  uint8_t *bytes = NULL;
+  size_t size = 0u;
+  size_t log_position;
+  int api_ready = 0;
+  int session_ready = 0;
+  int pass = 0;
+  const char *backup_failure =
+      "xkq:error code=reset status=RESOURCE_EXHAUSTED reason=sram-backup-allocation\n";
+  const char *load_failure = "xkq:error code=reset status=RESOURCE_EXHAUSTED reason=none\n";
+  module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || !load_api(module, &api) || !load_fault_api(module, &fault) ||
+      api.api_version() != RETRO_API_VERSION) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "reset fault module or hooks unavailable");
+    goto done;
+  }
+  api_ready = 1;
+  fault.reset_allocator();
+  if (g_sram_capture_valid == 0u || g_sram_captured_size != sizeof saved ||
+      !sram_begin_session(&api, content_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "fault-module reset session setup failed");
+    goto done;
+  }
+  session_ready = 1;
+  bytes = (uint8_t *)api.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != sizeof saved ||
+      !sram_host_restore_exact(bytes, size, g_sram_captured_bytes, g_sram_captured_size)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "fault-module session did not accept the host capture");
+    goto done;
+  }
+  memcpy(saved, bytes, sizeof saved);
+  get_sram_fault_allocator_state(&fault, &baseline);
+  if (baseline.live_allocations == 0u || baseline.live_bytes == 0u || baseline.errors != 0u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "fault-module session allocator baseline was invalid");
+    goto done;
+  }
+
+  fault.fail_allocation_at(1u);
+  log_position = g_mock.logs_used;
+  api.reset();
+  get_sram_fault_allocator_state(&fault, &observed);
+  if (observed.attempts != 1u || !sram_fault_balance_matches(&observed, &baseline) ||
+      strstr(&g_mock.logs[log_position], backup_failure) == NULL ||
+      api.get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
+      api.get_memory_size(RETRO_MEMORY_SAVE_RAM) != size || memcmp(bytes, saved, sizeof saved) != 0) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "backup-allocation refusal changed the active SRAM session");
+    goto done;
+  }
+
+  fault.fail_allocation_at(2u);
+  log_position = g_mock.logs_used;
+  api.reset();
+  get_sram_fault_allocator_state(&fault, &observed);
+  if (observed.attempts != 2u || observed.allocations != baseline.allocations + 1u ||
+      observed.frees != baseline.frees + 1u ||
+      !sram_fault_live_state_matches(&observed, &baseline) ||
+      strstr(&g_mock.logs[log_position], load_failure) == NULL ||
+      api.get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
+      api.get_memory_size(RETRO_MEMORY_SAVE_RAM) != size || memcmp(bytes, saved, sizeof saved) != 0) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "content-allocation refusal did not free backup and preserve the active session");
+    goto done;
+  }
+
+  fault.fail_allocation_at(0u);
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_sram_capture();
+  api.reset();
+  get_sram_fault_allocator_state(&fault, &observed);
+  if (observed.attempts != 2u || observed.allocations != baseline.allocations + 3u ||
+      observed.frees != baseline.frees + 3u || !sram_fault_live_state_matches(&observed, &baseline) ||
+      api.get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
+      api.get_memory_size(RETRO_MEMORY_SAVE_RAM) != size || memcmp(bytes, saved, sizeof saved) != 0 ||
+      strstr(g_mock.logs, "xkq:reset retained-content=1 seed=0123456789abcdef\n") == NULL) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "reset recovery a=%" PRIu64 " A/F=%" PRIu64 "/%" PRIu64
+                   " base=%" PRIu64 "/%" PRIu64 " live=%" PRIu64 "/%" PRIu64
+                   " baseL=%" PRIu64 "/%" PRIu64 " log=%u span=%u",
+                   observed.attempts, observed.allocations, observed.frees,
+                   baseline.allocations, baseline.frees, observed.live_allocations,
+                   observed.live_bytes, baseline.live_allocations, baseline.live_bytes,
+                   strstr(g_mock.logs, "xkq:reset retained-content=1 seed=0123456789abcdef\n") != NULL,
+                   api.get_memory_data(RETRO_MEMORY_SAVE_RAM) == bytes &&
+                       api.get_memory_size(RETRO_MEMORY_SAVE_RAM) == size &&
+                       memcmp(bytes, saved, sizeof saved) == 0);
+    goto done;
+  }
+  if (!sram_run_to_report_values(&api, 0u, UINT16_C(0x600d), 0u, 2u, UINT16_C(0xfc00)))
+    goto done;
+  if (memcmp(bytes, saved, sizeof saved) != 0) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "recovered guest changed the restored SRAM payload");
+    goto done;
+  }
+  api.unload_game();
+  session_ready = 0;
+  api.deinit();
+  get_sram_fault_allocator_state(&fault, &observed);
+  pass = observed.live_allocations == 0u && observed.live_bytes == 0u && observed.errors == 0u &&
+         observed.allocations == observed.frees;
+  if (!pass)
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "fault-module allocator balance was not zero after teardown");
+done:
+  if (api_ready) {
+    fault.fail_allocation_at(0u);
+    if (session_ready) api.unload_game();
+    api.deinit();
+  }
+  if (module != NULL) (void)dlclose(module);
+  return pass;
+}
+
 static int run_sram_case(const char *module_path, const char *fault_path, const char *rom_only_path,
                          const char *sram_pass_path, const char *sram_fail_path) {
   static const char *const names[] = {
@@ -1683,7 +1932,9 @@ static int run_sram_case(const char *module_path, const char *fault_path, const 
       "sram.reset_guest",
       "sram.session_isolation",
       "sram.fail_twin",
-      "sram.wrong_size"};
+      "sram.wrong_size",
+      "sram.facade_view_contract",
+      "sram.reset_allocation_refused"};
   void *module = NULL;
   mock_api api;
   size_t content_size = 0u;
@@ -1691,8 +1942,6 @@ static int run_sram_case(const char *module_path, const char *fault_path, const 
   char failures[sizeof names / sizeof names[0]][sizeof g_sram_failure] = {{0}};
   size_t i;
   int status = 1;
-  (void)fault_path;
-  (void)sram_fail_path;
   g_case_mode = 1u;
   g_sram_capture_valid = 0u;
   g_sram_captured_size = 0u;
@@ -1736,7 +1985,13 @@ static int run_sram_case(const char *module_path, const char *fault_path, const 
   g_sram_failure[0] = '\0';
   results[10] = test_sram_wrong_size(&api, sram_pass_path);
   (void)snprintf(failures[10], sizeof failures[10], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
   api.deinit();
+  results[11] = test_sram_facade_view_contract(sram_pass_path, rom_only_path);
+  (void)snprintf(failures[11], sizeof failures[11], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
+  results[12] = test_sram_reset_allocation_refused(fault_path, sram_pass_path);
+  (void)snprintf(failures[12], sizeof failures[12], "%s", g_sram_failure);
   status = 0;
 output:
   if (module != NULL) {
@@ -1771,6 +2026,10 @@ output:
     printf("# fail-twin load=accepted guest-verdict=0xdead failure-bits=0x0002 actual-sum=0xfc00\n");
   if (results[10] != 0)
     printf("# wrong-size exact-host-policy short=2047 long=2049 framed=2100 rejected=pass exact=restored\n");
+  if (results[11] != 0)
+    printf("# facade-view null-and-eligibility-refusals=untouched reload=blank no-allocation=pass framed-export=2100 raw-view=2048\n");
+  if (results[12] != 0)
+    printf("# reset-allocation-refusals fault-module=only backup-and-content=transactional recovery=written-guest allocator-balance=zero\n");
   if (status != 0) return status;
   for (i = 0u; i < sizeof names / sizeof names[0]; ++i) if (results[i] == 0) return 1;
   return 0;
