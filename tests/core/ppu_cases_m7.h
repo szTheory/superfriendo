@@ -598,6 +598,54 @@ static void case_ppu_m7_floor_quarter(void) {
 }
 
 /*
+ * ppu.m7-row-1024 (Phase 18; PPU-06): with identity D=256, VOFS=801 and visible y=223, oy=801 and
+ * iy=1024, so py=1024. Mode 7 map word (py>>3)*128 = 16384 is seeded to tile 1; if that row were
+ * incorrectly treated as in-bounds, its (0,0) diagonal pixel would be WHITE. The model instead returns
+ * the transparent-outside backdrop. Changing only VOFS to 800 yields py=1023; row 127 / column 0 uses
+ * tile 3 and local pixel (0,7), which is BLUE.
+ */
+static void case_ppu_m7_row_1024(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = m7_machine(&image);
+  xkq_core_sys *s = &snes->state;
+  m7_cfg c = m7_cfg_new();
+  c.sel = 0x80u; c.vofs = 801u;
+  vram_put(s, 16384u, 1u, 0u); /* Map row 128, x 0: tile 1 makes an erroneous inclusive fetch visible. */
+  m7_apply(s, &c);
+  m7_at(s, 0u, 223u, 0u); /* py=1024 is outside, so the selected transparent mode shows backdrop 0x4000. */
+  c.vofs = 800u;
+  m7_apply(s, &c);
+  m7_at(s, 0u, 223u, 3u); /* py=1023: tile 3, pixel (0,7), BLUE. */
+  free(snes);
+  free(image);
+}
+
+/*
+ * ppu.m7-center-y-sign (Phase 18; PPU-07): CY=4, VOFS=0 gives oy=clip(-4)=-4, iy=-4, then
+ * Y=256*(-4)+4*256=0 and py=0. The opposite sign would give oy=4, Y=2048 and py=8. Seed row 0 / x 0
+ * to tile 1 (WHITE diagonal) and row 1 / x 0 to tile 2 (CYAN diagonal), breaking the default 16-row
+ * texture repetition. As the input control, VOFS=8 makes the current model select py=8 and CYAN.
+ */
+static void case_ppu_m7_center_y_sign(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = m7_machine(&image);
+  xkq_core_sys *s = &snes->state;
+  m7_cfg c = m7_cfg_new();
+  c.cy = 4u;
+  /* The Mode 7 map low byte and character pixel share each VRAM word; write only $2118 so tile 2's high byte survives. */
+  pw(s, 0x15u, 0x00u); /* increment after $2118 */
+  pw(s, 0x16u, 0u); pw(s, 0x17u, 0u); pw(s, 0x18u, 1u); /* row 0 / x 0 -> tile 1 */
+  pw(s, 0x16u, 128u); pw(s, 0x17u, 0u); pw(s, 0x18u, 2u); /* row 1 / x 0 -> tile 2 */
+  m7_apply(s, &c);
+  m7_at(s, 0u, 0u, 9u); /* iy=-4 and CY cancels it: py=0, tile 1 diagonal is WHITE. */
+  c.vofs = 8u;
+  m7_apply(s, &c);
+  m7_at(s, 0u, 0u, 10u); /* Changed VOFS: iy=4, py=8, row 1 tile 2 diagonal is CYAN. */
+  free(snes);
+  free(image);
+}
+
+/*
  * ppu.forceblank-bright (plan 10-01; HRD-04). Every other forced-blank write in the cases is INIDISP 0x80, whose brightness
  * is 0, so dropping the forced-blank test from the render condition would change no asserted pixel. A forced blank with a
  * non-zero brightness must still render black: backdrop-only mode 1 machine (TM 0), CGRAM[0] = COL_RED, probe (5,5).

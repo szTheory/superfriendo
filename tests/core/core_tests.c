@@ -5210,6 +5210,8 @@ static const case_entry g_cases[] = {
     {"ppu.m7-layer-gates", case_ppu_m7_layer_gates},
     {"ppu.m7-floor-neg", case_ppu_m7_floor_neg},
     {"ppu.m7-floor-quarter", case_ppu_m7_floor_quarter},
+    {"ppu.m7-center-y-sign", case_ppu_m7_center_y_sign},
+    {"ppu.m7-row-1024", case_ppu_m7_row_1024},
     {"ppu.forceblank-bright", case_ppu_forceblank_bright},
     {"ppu.obj", case_ppu_obj},
     {"ppu.obj-select", case_ppu_obj_select},
