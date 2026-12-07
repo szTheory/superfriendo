@@ -573,6 +573,31 @@ static void case_ppu_m7_floor_neg(void) {
 }
 
 /*
+ * ppu.m7-floor-quarter (Phase 18; PPU-05): a non-half negative fraction distinguishes floor from truncation.
+ * A = 0x0040 is +64 in 8.8, and M7HOFS = 0x1FFF is signed -1, so at (0,0) ix = clip(-1 - 0) = -1 and
+ * X = 64 * -1 = -64. floor(-64 / 256) is -1, outside transparent Mode 7 and therefore backdrop 0x4000;
+ * truncation toward zero gives px = 0, whose seeded P(0,0) pixel is WHITE. The changed-offset control sets
+ * M7HOFS to zero, making X = 0 and px = 0 (WHITE).
+ */
+static void case_ppu_m7_floor_quarter(void) {
+  m7_cfg c = m7_cfg_new();
+  c.a = 0x0040u; c.sel = 0x80u; c.hofs = 0x1FFFu;
+  {
+    M7_RUN(snes, image, s, c);
+    m7_at(s, 0u, 0u, 0u); /* X = -64: floor gives px -1 -> transparent backdrop; truncation gives WHITE. */
+    free(snes);
+    free(image);
+  }
+  c.hofs = 0u;
+  {
+    M7_RUN(snes, image, s, c);
+    m7_at(s, 0u, 0u, 9u); /* Changed offset: X = 0, px = 0 -> seeded P(0,0) WHITE. */
+    free(snes);
+    free(image);
+  }
+}
+
+/*
  * ppu.forceblank-bright (plan 10-01; HRD-04). Every other forced-blank write in the cases is INIDISP 0x80, whose brightness
  * is 0, so dropping the forced-blank test from the render condition would change no asserted pixel. A forced blank with a
  * non-zero brightness must still render black: backdrop-only mode 1 machine (TM 0), CGRAM[0] = COL_RED, probe (5,5).
