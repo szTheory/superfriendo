@@ -209,7 +209,7 @@ This report lists claims and does not validate their statements: the evidence of
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: the model PPU produces mode-1, OBJ, window, colour-math and mode-7 scenes, runs HDMA and multiply/divide, and matches the in-repo model's own hand-derived expectations for original guests
+- statement: the model PPU matches hand-derived rules in cases: ppu.m7-floor-quarter, ppu.m7-row-1024, ppu.m7-center-y-sign, ppu.math-bg3-enable, ppu.m7-tm-bit1, ppu.m7-tsw-gate
 - evidence: core-tests (inventory rung L0)
 - not tested (28):
   - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the alternative reading (no half step with a fixed-colour operand, see docs/decisions/phase9-half-colour-rule-2026-12-02.md) would change those pixels
@@ -233,10 +233,10 @@ This report lists claims and does not validate their statements: the evidence of
   - mode 7 position accumulator width and wrap beyond 32-bit signed arithmetic
   - mode 7 EXTBG and $2133, mode 7 BG2, and the multiply reads $2134-$2136
   - sub-scanline timing of the mode 7 registers: a write, including an HDMA write, is visible from the next line boundary by a stated model rule
-  - mode 7 position rounding for a negative fractional position: the floor rule is model rule R-M6; the case ppu.m7-floor-neg and the registered mutant sys-m7-floor-trunc distinguish floor from truncation only, at fractional parts 0 and one half; other rounding variants (round half away from zero, a different bias) survive the case set (independent verification W1); hardware rounding is not tested
-  - mode 7 upper row boundary: the plane edge test py > 1023 is pinned on the x side only (sys-m7-oob-boundary); a row position of exactly 1024 is not probed (independent verification W2)
-  - mode 7 offset sign with a non-zero centre: the plane texture repeats every 32 by 16 texels, so a shift that is a multiple of that period cannot show the sign of the vertical centre term (vofs - cy); not probed (independent verification W3)
-  - BG3 as a colour-math layer (CGADSUB bit 2), the main-screen enable mask that ignores TM bit 1 in mode 7 (BG2 is not modelled) and the TSW window gate on the mode 7 sub screen: modelled, but no case pins them (independent verification W4)
+  - mode 7 negative fractional rounding beyond the non-half floor case ppu.m7-floor-quarter: this case and sys-m7-floor-trunc distinguish floor from truncation only; other rounding variants survive the case set; hardware rounding is not tested
+  - mode 7 upper row boundary against hardware: ppu.m7-row-1024 pins model py=1024 as out of bounds and adjacent py=1023 as in bounds; hardware boundary behavior is not tested
+  - mode 7 vertical centre sign against hardware: ppu.m7-center-y-sign pins the model sign with non-periodic map rows; hardware sign behavior is not tested
+  - BG3 colour-math selection, the Mode 7 main-screen TM bit 1 gate, and the Mode 7 sub-screen TSW window gate: ppu.math-bg3-enable, ppu.m7-tm-bit1, and ppu.m7-tsw-gate pin the model rules separately; hardware behavior is not tested
   - mutant kills prove that the cases detect these single-line substitutions only; they are not coverage of every Phase 8-9 expression and not a hardware claim
   - any hardware behaviour, accuracy or timing of the PPU, HDMA or the 5A22 multiply/divide unit
   - any commercial or third-party content or game compatibility
