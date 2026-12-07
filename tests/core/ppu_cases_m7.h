@@ -646,6 +646,47 @@ static void case_ppu_m7_center_y_sign(void) {
 }
 
 /*
+ * ppu.m7-tm-bit1 (Phase 18; PPU-08): Mode 7 models BG1 only, so TM bit 1 alone leaves the backdrop.
+ * The control changes only TM to bit 0, selecting the seeded (0,0) WHITE pixel.
+ */
+static void case_ppu_m7_tm_bit1(void) {
+  m7_cfg c = m7_cfg_new();
+  c.tm = 0x02u;
+  M7_RUN(snes, image, s, c);
+  m7_at(s, 0u, 0u, 0u); /* TM bit 1 does not enable the modeled Mode 7 BG1 layer. */
+  c.tm = 0x01u;
+  m7_apply(s, &c);
+  m7_at(s, 0u, 0u, 9u); /* Control: TM bit 0 selects P(0,0), WHITE. */
+  free(snes);
+  free(image);
+}
+
+/*
+ * ppu.m7-tsw-gate (Phase 18; PPU-08): at (1,0), both Mode 7 screens select tile 1's non-diagonal
+ * index 1 RED pixel, (31,0,0). W1=[1,1] masks the BG1 sub pixel only when TSW bit 0 is set, so the
+ * subscreen operand is the fixed colour (5,3,2); subtracting gives (31-5, 0-3, 0-2) clamped to
+ * (26,0,0)=0x001A. Clearing only TSW exposes the red subscreen pixel, so 31-31=0 and the result is black.
+ */
+static void case_ppu_m7_tsw_gate(void) {
+  m7_cfg c = m7_cfg_new();
+  M7_RUN(snes, image, s, c);
+  pw(s, 0x2Du, 0x01u); /* TS: Mode 7 BG1 on the subscreen. */
+  pw(s, 0x30u, 0x02u); /* CGWSEL: use the subscreen operand. */
+  pw(s, 0x31u, 0x81u); /* BG1 enabled, subtract, no half. */
+  pw(s, 0x23u, 0x02u); /* BG1 W1 enabled, not inverted. */
+  pw(s, 0x26u, 1u); pw(s, 0x27u, 1u); /* W1 interval [1,1]. */
+  pw(s, 0x2Fu, 0x01u); /* TSW: mask the sub BG1 pixel inside W1. */
+  pw(s, 0x32u, 0x25u); pw(s, 0x32u, 0x43u); pw(s, 0x32u, 0x82u); /* fixed (5,3,2). */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 0u) == 0x001Au);
+  pw(s, 0x2Fu, 0x00u); /* Control changes only TSW: real sub RED is exposed and RED-RED is black. */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 0u) == 0x0000u);
+  free(snes);
+  free(image);
+}
+
+/*
  * ppu.forceblank-bright (plan 10-01; HRD-04). Every other forced-blank write in the cases is INIDISP 0x80, whose brightness
  * is 0, so dropping the forced-blank test from the render condition would change no asserted pixel. A forced blank with a
  * non-zero brightness must still render black: backdrop-only mode 1 machine (TM 0), CGRAM[0] = COL_RED, probe (5,5).

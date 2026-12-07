@@ -289,6 +289,23 @@ static void case_ppu_math_layers(void) {
   free(image);
 }
 
+/* BG3 uses CGADSUB bit 2; the window fixture supplies a solid BG3 pixel at x=18, y=4. */
+static void case_ppu_math_bg3_enable(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = window_machine(&image);
+  xkq_core_sys *s = &snes->state;
+  math_cfg c = math_cfg_new(0x04u, 0x00u, 0x00u, 0x04u);
+  cg_put(s, 3u, MATH_M);
+  math_apply(s, &c);
+  /* BG3 index 3 is MATH_M=(10,20,5); fixed (5,3,2) gives (15,23,7)=0x1EEF. */
+  CHECK(MATH_PIX(s, 18u) == 0x1EEFu);
+  c.cgadsub = 0x00u;
+  math_apply(s, &c);
+  CHECK(MATH_PIX(s, 18u) == MATH_M); /* Control: clear only BG3's color-math enable. */
+  free(snes);
+  free(image);
+}
+
 /* OBJ palettes 4-7 only: index 191 (palette 3 pixel 15) is not enabled, index 193 (palette 4 pixel 1) is. */
 static void case_ppu_math_obj_palette(void) {
   uint8_t *image;
