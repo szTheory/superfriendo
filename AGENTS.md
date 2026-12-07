@@ -145,6 +145,12 @@ release, tag or binary distribution is authorised.
   or authorize a new dependency, hosted workflow change, physical test, release
   or implementation. Ask only for approval/adjustment of the finished proposal
   or a material unresolved owner decision.
+- Owner correction recorded 2026-12-07: evaluate and choose the next milestone
+  inside `$gsd-new-milestone`, after its roadmap refresh and research. A
+  recommendation made before that workflow is an unscheduled candidate, not a
+  preselected scope. Do not ask for ad-hoc candidate approval before the
+  workflow; use its proposal review gate for the owner's selection/adjustment.
+  The current save-state idea is one candidate to compare there.
 - Once the owner supplies milestone goals or delegates selection, fan out
   upstream scoping across the relevant technical and stakeholder lenses.
   Consider product, design, security, architecture, build/operations and other
