@@ -257,3 +257,18 @@ this format during planning so the mismatch cannot become a late owner handoff.
 - RetroArch saved the task-local config despite `config_save_on_exit=false`.
   Treat that option as a preference, not a safety boundary; isolate all write
   paths and confirm ordinary config remains untouched.
+
+## Keep a rollback copy before replacing a user-local core
+
+2026-12-07, personal RetroArch install:
+
+- Replacing the installed Libretro module without retaining the prior binary
+  made an exact rollback unavailable when the owner reported that an SNES
+  title no longer launched. The current module's log showed a clean refusal
+  because the Libretro adapter still selected the ROM-only cartridge profile;
+  the local title requires the experimental battery SRAM route.
+- Before another app-local core replacement, copy the exact existing module
+  into task-owned private scratch and record size and SHA-256. Keep that copy
+  until the app launch check passes. If it fails, restore the exact copy and
+  verify its hash; do not substitute an unverified historical build. Do not
+  preserve local ROM paths, hashes, saves, or media in shared artifacts.

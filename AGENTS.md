@@ -85,6 +85,11 @@ release, tag or binary distribution is authorised.
   `retro_run`, since a frontend may register callbacks after game loading.
   Record controller input, video and audio as separate signals; a delivered
   input transition does not establish that the guest responded.
+- Before replacing a module in a personal RetroArch installation, copy the
+  exact current module into task-owned private scratch and record its size and
+  SHA-256. Keep it until the post-install launch check passes; if the check
+  fails, restore that exact copy and verify its hash before handoff. Never
+  guess a historical module as a rollback.
 - RetroArch BSV replay input is frame-scoped: absent button events read as
   released. Repeat the required individual button IDs on every replay frame,
   decode the replay independently, and pin any version-specific layout to the
