@@ -6,17 +6,21 @@ export LC_ALL
 
 CONTROL=0
 CASE=
+PREFLIGHT=
 if [ "${1:-}" = --control ]; then
   [ "$#" -eq 1 ] || { echo 'usage: libretro-contract.sh [--control]' >&2; exit 2; }
   CONTROL=1
 elif [ "${1:-}" = --case ]; then
-  [ "$#" -eq 2 ] || { echo 'usage: libretro-contract.sh [--case lifecycle|outputs]' >&2; exit 2; }
+  [ "$#" -eq 2 ] || { echo 'usage: libretro-contract.sh [--case lifecycle|outputs|sram]' >&2; exit 2; }
   case "$2" in
-    lifecycle|outputs) CASE=$2 ;;
-    *) echo 'usage: libretro-contract.sh [--case lifecycle|outputs]' >&2; exit 2 ;;
+    lifecycle|outputs|sram) CASE=$2 ;;
+    *) echo 'usage: libretro-contract.sh [--case lifecycle|outputs|sram]' >&2; exit 2 ;;
   esac
+elif [ "${1:-}" = --preflight-sram ]; then
+  [ "$#" -eq 1 ] || { echo 'usage: libretro-contract.sh [--preflight-sram]' >&2; exit 2; }
+  PREFLIGHT=sram
 elif [ "$#" -ne 0 ]; then
-  echo 'usage: libretro-contract.sh [--control] | [--case lifecycle|outputs]' >&2
+  echo 'usage: libretro-contract.sh [--control] | [--case lifecycle|outputs|sram] | [--preflight-sram]' >&2
   exit 2
 fi
 
@@ -88,6 +92,93 @@ CONTENT="$FIXTURE_ROOT/fixtures/s0-source/run-a/diag-s0-pass.sfc"
 [ -s "$CONTENT" ] || { echo 'FAIL-REASON: libretro.contract-pass-fixture-missing' >&2; exit 1; }
 CONTENT_SHA=$(shasum -a 256 "$CONTENT" | awk '{print $1}') || exit 2
 CONTENT_SIZE=$(wc -c < "$CONTENT" | tr -d '[:space:]')
+if ! ensure_cart_fixtures "$FIXTURE_ROOT" "$ROOT"; then
+  echo 'FAIL-REASON: libretro.contract-sram-fixture-generation' >&2
+  exit 1
+fi
+SRAM_FIXTURE_DIR="$FIXTURE_ROOT/fixtures/cart-source/run-a"
+SRAM_PASS="$SRAM_FIXTURE_DIR/diag-sram-pass.sfc"
+SRAM_FAIL="$SRAM_FIXTURE_DIR/diag-sram-fail.sfc"
+SRAM_CASES="$WORK/sram-cases.tsv"
+printf '%s\n' blank_guest_write reset_span >"$SRAM_CASES" || exit 2
+
+preflight_sram_cases() {
+  local case_source=$1 case_manifest=$2 case_name count total=0
+  [ -f "$case_source" ] && [ -f "$case_manifest" ] || {
+    echo 'FAIL-REASON: libretro.contract-sram-case-input-missing' >&2
+    return 1
+  }
+  while IFS= read -r case_name; do
+    [ -n "$case_name" ] || continue
+    count=$(grep -Fxc "XKQ_SRAM_CASE($case_name);" "$case_source" || true)
+    if [ "$count" != 1 ]; then
+      echo "FAIL-REASON: libretro.contract-sram-case-inventory case=$case_name declarations=$count" >&2
+      return 1
+    fi
+    total=$((total + 1))
+  done <"$case_manifest"
+  [ "$total" -eq 2 ] || {
+    echo "FAIL-REASON: libretro.contract-sram-case-manifest count=$total" >&2
+    return 1
+  }
+  echo "SRAM-CASE-PREFLIGHT: declarations=$total unique=pass"
+}
+
+preflight_sram_fixtures() {
+  local ledger=$1 fixture_dir=$2 spec=$3 generator=$4 fixture_id image_name row fields
+  local row_id path bytes sha kind origin storage source source_rev build_cmd toolchain license redistribution approval source_hash build_hash
+  local actual size spec_sha generator_sha
+  [ -f "$ledger" ] && [ -f "$spec" ] && [ -f "$generator" ] || {
+    echo 'FAIL-REASON: libretro.contract-sram-identity-input-missing' >&2
+    return 1
+  }
+  spec_sha=$(ledger_sha256 "$spec") || return 1
+  generator_sha=$(ledger_sha256 "$generator") || return 1
+  for fixture_id in cart-sram-pass cart-sram-fail; do
+    if [ "$fixture_id" = cart-sram-pass ]; then image_name=diag-sram-pass.sfc; else image_name=diag-sram-fail.sfc; fi
+    fields=$(awk -F '\t' -v id="$fixture_id" '$1 == id { count++; row=$0; columns=NF } END { if (count != 1 || columns != 16) exit 1; print row }' "$ledger") || {
+      echo "FAIL-REASON: libretro.contract-sram-ledger-unique id=$fixture_id" >&2
+      return 1
+    }
+    IFS=$'\t' read -r row_id path bytes sha kind origin storage source source_rev build_cmd toolchain license redistribution approval source_hash build_hash <<EOF_ROW
+$fields
+EOF_ROW
+    if [ "$row_id" != "$fixture_id" ] || [ "$path" != "generated:$image_name" ] || [ "$bytes" != 32768 ] ||
+       [ "$kind" != fixture ] || [ "$origin" != original ] || [ "$storage" != generated-build-only ] ||
+       [ "$source" != fixtures/s0/diag-cart.spec ] || [ "$source_rev" != - ] ||
+       [ "$build_cmd" != scripts/gen-cart.sh ] || [ "$toolchain" != apple-clang-2100.1.1.101 ] ||
+       [ "$license" != Apache-2.0 ] || [ "$redistribution" != repo-internal ] ||
+       [ "$approval" != n-a-original ] || [ "$source_hash" != "$spec_sha" ] ||
+       [ "$build_hash" != "$generator_sha" ]; then
+      echo "FAIL-REASON: libretro.contract-sram-ledger-identity id=$fixture_id" >&2
+      return 1
+    fi
+    [ -s "$fixture_dir/$image_name" ] || {
+      echo "FAIL-REASON: libretro.contract-sram-image-missing id=$fixture_id" >&2
+      return 1
+    }
+    size=$(wc -c <"$fixture_dir/$image_name" | tr -d '[:space:]')
+    actual=$(ledger_sha256 "$fixture_dir/$image_name") || return 1
+    if [ "$size" != "$bytes" ] || [ "$actual" != "$sha" ]; then
+      echo "FAIL-REASON: libretro.contract-sram-image-identity id=$fixture_id" >&2
+      return 1
+    fi
+    printf 'SRAM-FIXTURE-IDENTITY: id=%s bytes=%s sha256=%s source=%s source_sha256=%s generator=%s generator_sha256=%s\n' \
+      "$fixture_id" "$bytes" "$sha" "$source" "$source_hash" "$build_cmd" "$build_hash"
+  done
+}
+
+if ! preflight_sram_fixtures "$ROOT/fixtures/LEDGER.tsv" "$SRAM_FIXTURE_DIR" \
+    "$ROOT/fixtures/s0/diag-cart.spec" "$ROOT/scripts/gen-cart.sh"; then
+  exit 1
+fi
+if ! preflight_sram_cases "$ROOT/libretro/tests/mock_frontend.c" "$SRAM_CASES"; then
+  exit 1
+fi
+if [ "$PREFLIGHT" = sram ]; then
+  echo 'SRAM-PREFLIGHT: fixture-identity=pass case-declarations=pass package-preparation=not-entered'
+  exit 0
+fi
 PREPARED="$WORK/prepared"
 mkdir "$PREPARED" || { echo 'ENV: libretro.contract could not create package preparation directory' >&2; exit 2; }
 
@@ -112,6 +203,7 @@ printf 'ARTIFACT-IDENTITY: module_sha256=%s package_manifest_sha256=%s fixture_s
   "$MODULE_SHA" "$PACKAGE_MANIFEST_SHA" "$CONTENT_SHA" "$CONTENT_SIZE" \
   'ae22debd425c33fe355ac2e51d9a140d7e8b3fa6' '469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da'
 
+if [ "$CASE" != sram ]; then
 RECORDING="$WORK/pass.xkqr"
 EXPECTATION="$WORK/pass.expect"
 HEADLESS="$WORK/headless-output"
@@ -191,6 +283,7 @@ MOCK_AUDIO_BYTES=$(wc -c <"$MOCK_OUTPUT/mock-audio.s16le" | tr -d '[:space:]')
   exit 1
 }
 echo "CAPTURE-EVIDENCE: converted-xrgb-bytes=$MOCK_VIDEO_BYTES accepted-audio-prefix-bytes=$MOCK_AUDIO_BYTES"
+fi
 
 if [ -z "$CASE" ] || [ "$CASE" = lifecycle ]; then
   echo 'libretro-contract: checking transactional lifecycle and allocation recovery on exact and fault modules'
@@ -275,6 +368,34 @@ if [ "$CONTROL" = 1 ]; then
   fi
   echo 'FAIL-REASON: libretro.contract-control-detected'
   exit 1
+fi
+
+if [ -z "$CASE" ] || [ "$CASE" = sram ]; then
+  echo 'libretro-contract: checking raw SRAM through the relocated package and exact production module'
+  if SRAM_RESULT=$("$MOCK" --case sram "$MODULE" "$FAULT_MODULE" "$CONTENT" "$SRAM_PASS" "$SRAM_FAIL" 2>&1); then
+    printf '%s\n' "$SRAM_RESULT"
+  else
+    printf '%s\n' "$SRAM_RESULT" >&2
+    echo 'FAIL-REASON: libretro.contract-sram' >&2
+    exit 1
+  fi
+  expected_index=0
+  while IFS= read -r case_name; do
+    [ -n "$case_name" ] || continue
+    expected_index=$((expected_index + 1))
+    expected_line="ok $expected_index - sram.$case_name"
+    case_count=$(printf '%s\n' "$SRAM_RESULT" | grep -Ec "^(ok|not ok) $expected_index - sram\\.$case_name([[:space:]]|$)" || true)
+    [ "$case_count" -eq 1 ] && printf '%s\n' "$SRAM_RESULT" | grep -Fqx "$expected_line" || {
+      echo "FAIL-REASON: libretro.contract-sram-evidence case=$case_name count=$case_count" >&2
+      exit 1
+    }
+  done <"$SRAM_CASES"
+  case_count=$(printf '%s\n' "$SRAM_RESULT" | grep -Ec '^(ok|not ok) [0-9]+ - sram\.' || true)
+  [ "$case_count" -eq "$expected_index" ] &&
+    printf '%s\n' "$SRAM_RESULT" | grep -Fqx "1..$expected_index" || {
+      echo 'FAIL-REASON: libretro.contract-sram-case-count' >&2
+      exit 1
+    }
 fi
 
 echo 'PASS: moved headless runner and exact module independently reproduced the S0 diagnostic signals'

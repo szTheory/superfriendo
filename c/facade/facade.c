@@ -487,6 +487,17 @@ xkq_status xkq_sram_import(xkq_machine *m, const uint8_t *bytes, uint32_t size, 
   return XKQ_OK;
 }
 
+xkq_status xkq_sram_view(xkq_machine *m, uint8_t **bytes, uint32_t *size) {
+  if (m == NULL || bytes == NULL || size == NULL) return XKQ_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) return XKQ_UNSUPPORTED;
+  if (m->content == NULL) return XKQ_BAD_STATE;
+  if (m->core.s0.cart.sram_allowed != 1u || m->core.s0.cart.sram_size == 0u ||
+      m->core.s0.cart.sram_size > XKQ_SNES_SRAM_MAX_BYTES) return XKQ_UNSUPPORTED;
+  *bytes = m->core.s0.cart.sram;
+  *size = m->core.s0.cart.sram_size;
+  return XKQ_OK;
+}
+
 const char *xkq_status_name(xkq_status s) {
   switch (s) {
     case XKQ_OK: return "OK";

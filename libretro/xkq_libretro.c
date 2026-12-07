@@ -572,6 +572,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info *info) {
   xkq_machine *candidate = NULL;
   uint8_t *copy = NULL;
   const char *reason = NULL;
+  const char *profile = "s0-ntsc-lorom";
   xkq_status status;
   bool loaded = false;
   if (xkq_retro_begin_operation() == 0u) return false;
@@ -594,7 +595,9 @@ RETRO_API bool retro_load_game(const struct retro_game_info *info) {
     goto done;
   }
   memcpy(copy, info->data, info->size);
-  status = xkq_create("s0-ntsc-lorom", &allocator, &candidate, &reason);
+  if (info->size > (size_t)0x7fd6u && copy[0x7fd6u] == 0x02u)
+    profile = "s0-ntsc-lorom-sram";
+  status = xkq_create(profile, &allocator, &candidate, &reason);
   if (status != XKQ_OK || candidate == NULL) {
     xkq_retro_log(RETRO_LOG_WARN, "xkq:refused code=machine-create status=%s reason=%s\n",
                   xkq_status_name(status), reason != NULL ? reason : "none");
@@ -619,9 +622,9 @@ RETRO_API bool retro_load_game(const struct retro_game_info *info) {
   g_retro.content_size = (uint32_t)info->size;
   xkq_retro_clear_transient();
   xkq_retro_log(RETRO_LOG_INFO,
-                "xkq:loaded profile=s0-ntsc-lorom region=NTSC content=in-memory size=%" PRIu32
+                "xkq:loaded profile=%s region=NTSC content=in-memory size=%" PRIu32
                 " seed=0123456789abcdef geometry=256x224 aspect=4:3 model-clock=21477272/357368 audio-rate=%u\n",
-                g_retro.content_size, XKQ_S0_AUDIO_RATE_HZ);
+                profile, g_retro.content_size, XKQ_S0_AUDIO_RATE_HZ);
   candidate = NULL;
   copy = NULL;
   loaded = true;

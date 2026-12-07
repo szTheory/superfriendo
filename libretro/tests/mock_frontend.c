@@ -239,6 +239,16 @@ static uint64_t g_variable_audio_offered_frames;
 static uint64_t g_variable_audio_accepted_frames;
 static uint32_t g_variable_audio_calls;
 static uint64_t g_allocation_failure_ordinals;
+static char g_sram_failure[192];
+static uint32_t g_sram_video_calls;
+static uint32_t g_sram_audio_calls;
+static uint32_t g_sram_input_polls;
+static uint32_t g_sram_input_states;
+static uint32_t g_sram_callback_errors;
+
+#define XKQ_SRAM_CASE(name) enum { xkq_sram_case_##name = 1 }
+XKQ_SRAM_CASE(blank_guest_write);
+XKQ_SRAM_CASE(reset_span);
 
 static void *oracle_alloc(void *ctx, uint32_t bytes) {
   (void)ctx;
@@ -504,6 +514,34 @@ static int16_t mock_input_state(unsigned port, unsigned device, unsigned index, 
   return (g_mock.input_mask & (UINT32_C(1) << id)) != 0u ? 1 : 0;
 }
 
+static void mock_sram_video(const void *data, unsigned width, unsigned height, size_t pitch) {
+  g_sram_video_calls++;
+  if (data == NULL || width != MOCK_WIDTH || height != MOCK_HEIGHT || pitch != MOCK_XRGB_STRIDE)
+    g_sram_callback_errors++;
+}
+
+static size_t mock_sram_audio_batch(const int16_t *data, size_t frames) {
+  g_sram_audio_calls++;
+  if (frames != 0u && data == NULL) {
+    g_sram_callback_errors++;
+    return 0u;
+  }
+  return frames;
+}
+
+static void mock_sram_input_poll(void) {
+  g_sram_input_polls++;
+}
+
+static int16_t mock_sram_input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
+  if (port != 0u || device != RETRO_DEVICE_JOYPAD || index != 0u || id >= 12u) {
+    g_sram_callback_errors++;
+    return 0;
+  }
+  g_sram_input_states++;
+  return (g_mock.input_mask & (UINT32_C(1) << id)) != 0u ? 1 : 0;
+}
+
 static int load_api(void *module, mock_api *api) {
 #define LOAD_API(field, symbol) do { \
     void *resolved; \
@@ -740,12 +778,259 @@ static void reset_mock_state(uint32_t mask) {
   g_callback_trace_overflow = 0u;
 }
 
+static void reset_sram_capture(void) {
+  g_sram_video_calls = 0u;
+  g_sram_audio_calls = 0u;
+  g_sram_input_polls = 0u;
+  g_sram_input_states = 0u;
+  g_sram_callback_errors = 0u;
+}
+
 static void register_mock_callbacks(mock_api *api) {
   api->set_video_refresh(mock_video);
   api->set_audio_sample_batch(mock_audio_batch);
   api->set_input_poll(mock_input_poll);
   api->set_input_state(mock_input_state);
   api->set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
+}
+
+static int sram_begin_session(mock_api *api, const char *content_path) {
+  struct retro_game_info game = {0};
+  size_t content_size = 0u;
+  api->deinit();
+  reset_mock_state(MOCK_INPUT_PASS);
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) return 0;
+  g_content_size = content_size;
+  api->set_environment(mock_environment);
+  api->init();
+  game.data = g_content;
+  game.size = g_content_size;
+  if (!api->load_game(&game)) return 0;
+  reset_sram_capture();
+  api->set_video_refresh(mock_sram_video);
+  api->set_audio_sample_batch(mock_sram_audio_batch);
+  api->set_input_poll(mock_sram_input_poll);
+  api->set_input_state(mock_sram_input_state);
+  api->set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
+  return 1;
+}
+
+static int sram_guest_report(uint16_t kind) {
+  char expected[192];
+  int written = snprintf(expected, sizeof expected,
+                         "version=1 verdict=0x600d failures=0x0000 manual=0x%04x auto=0xfc00",
+                         (unsigned)kind);
+  return written > 0 && (size_t)written < sizeof expected &&
+         strstr(g_mock.logs, "xkq:guest run=") != NULL && strstr(g_mock.logs, expected) != NULL;
+}
+
+static int sram_run_to_report(mock_api *api, uint16_t kind) {
+  uint32_t run;
+  for (run = 0u; run < 8u && !sram_guest_report(kind); ++run) run_mock(api);
+  if (!sram_guest_report(kind)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "guest report kind=%u was absent after eight runs", (unsigned)kind);
+    return 0;
+  }
+  if (g_mock.log_overflow != 0u || g_sram_callback_errors != 0u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "callback/log failure overflow=%u callback-errors=%u",
+                   g_mock.log_overflow, g_sram_callback_errors);
+    return 0;
+  }
+  if (strstr(g_mock.logs, "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") == NULL ||
+      strstr(g_mock.logs, "xkq:progress run=") == NULL || strstr(g_mock.logs, "xkq:video run=") == NULL ||
+      strstr(g_mock.logs, "xkq:audio run=") == NULL ||
+      g_sram_video_calls == 0u || g_sram_audio_calls == 0u || g_sram_input_polls == 0u ||
+      g_sram_input_states == 0u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "signal missing readiness=%u progress=%u guest=1 video=%u audio=%u input=%u",
+                   strstr(g_mock.logs, "xkq:readiness first-run") != NULL ? 1u : 0u,
+                   strstr(g_mock.logs, "xkq:progress run=") != NULL ? 1u : 0u,
+                   g_sram_video_calls, g_sram_audio_calls, g_sram_input_polls);
+    return 0;
+  }
+  return 1;
+}
+
+static int sram_facade_view_contract(const uint8_t *sram_bytes, uint32_t sram_size,
+                                     const uint8_t *rom_bytes, uint32_t rom_size) {
+  xkq_allocator allocator = {NULL, oracle_alloc, oracle_free};
+  xkq_machine *machine = NULL;
+  xkq_machine *toy = NULL;
+  uint8_t *view = (uint8_t *)(uintptr_t)1u;
+  uint32_t extent = UINT32_C(0x12345678);
+  uint8_t invalid[1] = {0u};
+  const char *reason = NULL;
+#define SRAM_VIEW_FAIL(message) do { \
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "facade view: %s", message); \
+    goto fail; \
+  } while (0)
+  if (xkq_sram_view(NULL, &view, &extent) != XKQ_INVALID_ARGUMENT ||
+      view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
+    SRAM_VIEW_FAIL("null machine did not preserve outputs");
+  if (xkq_create("s0-ntsc-lorom-sram", &allocator, &machine, &reason) != XKQ_OK || machine == NULL)
+    SRAM_VIEW_FAIL("battery machine creation failed");
+  if (xkq_sram_view(machine, &view, &extent) != XKQ_BAD_STATE ||
+      view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
+    SRAM_VIEW_FAIL("pre-load status or outputs incorrect");
+  if (xkq_load(machine, sram_bytes, sram_size, MOCK_SEED, &reason) != XKQ_OK)
+    SRAM_VIEW_FAIL("battery fixture load failed");
+  if (xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL || extent != 2048u)
+    SRAM_VIEW_FAIL("eligible span status, address or size incorrect");
+  if (xkq_sram_view(machine, NULL, &extent) != XKQ_INVALID_ARGUMENT || extent != 2048u)
+    SRAM_VIEW_FAIL("null bytes output changed the size");
+  if (xkq_sram_view(machine, &view, NULL) != XKQ_INVALID_ARGUMENT || view == NULL || extent != 2048u)
+    SRAM_VIEW_FAIL("null size output changed the address");
+  if (xkq_load(machine, invalid, (uint32_t)sizeof invalid, MOCK_SEED, &reason) != XKQ_UNSUPPORTED ||
+      xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL || extent != 2048u)
+    SRAM_VIEW_FAIL("refused load did not preserve the active span");
+  if (xkq_create("s0-ntsc-lorom", &allocator, &toy, &reason) != XKQ_OK || toy == NULL ||
+      xkq_load(toy, rom_bytes, rom_size, MOCK_SEED, &reason) != XKQ_OK)
+    SRAM_VIEW_FAIL("ROM-only machine load failed");
+  view = (uint8_t *)(uintptr_t)1u;
+  extent = UINT32_C(0x12345678);
+  if (xkq_sram_view(toy, &view, &extent) != XKQ_UNSUPPORTED ||
+      view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
+    SRAM_VIEW_FAIL("ROM-only cartridge status or outputs incorrect");
+  (void)xkq_destroy(&toy);
+  if (xkq_create("diag-l0", &allocator, &toy, &reason) != XKQ_OK || toy == NULL)
+    SRAM_VIEW_FAIL("non-S0 machine creation failed");
+  view = (uint8_t *)(uintptr_t)1u;
+  extent = UINT32_C(0x12345678);
+  if (xkq_sram_view(toy, &view, &extent) != XKQ_UNSUPPORTED ||
+      view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
+    SRAM_VIEW_FAIL("non-S0 status or outputs incorrect");
+  (void)xkq_destroy(&toy);
+  (void)xkq_destroy(&machine);
+#undef SRAM_VIEW_FAIL
+  return 1;
+fail:
+  if (toy != NULL) (void)xkq_destroy(&toy);
+  if (machine != NULL) (void)xkq_destroy(&machine);
+#undef SRAM_VIEW_FAIL
+  return 0;
+}
+
+static int test_sram_blank_guest_write(mock_api *api, const char *rom_only_path, const char *sram_path) {
+  uint8_t *bytes;
+  size_t rom_size = 0u;
+  size_t size;
+  size_t i;
+  if (!load_bytes(rom_only_path, g_control_content, sizeof g_control_content, &rom_size) || rom_size > UINT32_MAX) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "could not load ROM-only fixture");
+    return 0;
+  }
+  if (!sram_facade_view_contract(g_content, (uint32_t)g_content_size,
+                                 g_control_content, (uint32_t)rom_size)) return 0;
+  if (!sram_begin_session(api, sram_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "battery session admission failed");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != 2048u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "before first run SAVE_RAM data=%s size=%zu expected=non-NULL/2048",
+                   bytes == NULL ? "NULL" : "present", size);
+    return 0;
+  }
+  for (i = 0u; i < size; ++i) if (bytes[i] != 0u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "initial SRAM span was not entirely zero");
+    return 0;
+  }
+  if (!sram_run_to_report(api, 1u)) return 0;
+  if (api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
+      api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != size) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "SAVE_RAM address or size changed after guest write");
+    return 0;
+  }
+  for (i = 0u; i < size; ++i) {
+    if (bytes[i] != (uint8_t)((i & 0xffu) ^ 0xa5u)) {
+      (void)snprintf(g_sram_failure, sizeof g_sram_failure, "guest SRAM byte pattern mismatch");
+      return 0;
+    }
+  }
+  api->unload_game();
+  return 1;
+}
+
+static int test_sram_reset_span(mock_api *api, const char *content_path) {
+  uint8_t saved[2048];
+  uint8_t *bytes;
+  uint8_t *after_reset;
+  size_t size;
+  if (!sram_begin_session(api, content_path)) return 0;
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != sizeof saved) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "before reset SAVE_RAM data=%s size=%zu expected=non-NULL/2048",
+                   bytes == NULL ? "NULL" : "present", size);
+    return 0;
+  }
+  if (!sram_run_to_report(api, 1u)) return 0;
+  memcpy(saved, bytes, sizeof saved);
+  api->reset();
+  after_reset = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  if (after_reset != bytes || api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != size ||
+      after_reset == NULL || memcmp(after_reset, saved, sizeof saved) != 0) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "reset changed SRAM address, extent, or captured bytes");
+    return 0;
+  }
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_sram_capture();
+  if (!sram_run_to_report(api, 2u)) return 0;
+  api->unload_game();
+  return 1;
+}
+
+static int run_sram_case(const char *module_path, const char *fault_path, const char *rom_only_path,
+                         const char *sram_pass_path, const char *sram_fail_path) {
+  static const char *const names[] = {
+      "sram.blank_guest_write",
+      "sram.reset_span"};
+  void *module = NULL;
+  mock_api api;
+  size_t content_size = 0u;
+  int results[sizeof names / sizeof names[0]] = {0};
+  char failures[sizeof names / sizeof names[0]][sizeof g_sram_failure] = {{0}};
+  size_t i;
+  int status = 1;
+  (void)fault_path;
+  (void)sram_fail_path;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  if (!load_bytes(sram_pass_path, g_content, sizeof g_content, &content_size) ||
+      content_size == 0u || content_size > (size_t)UINT32_MAX) goto output;
+  g_content_size = content_size;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || !load_api(module, &api) || api.api_version() != RETRO_API_VERSION) goto output;
+  g_sram_failure[0] = '\0';
+  results[0] = test_sram_blank_guest_write(&api, rom_only_path, sram_pass_path);
+  (void)snprintf(failures[0], sizeof failures[0], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
+  results[1] = test_sram_reset_span(&api, sram_pass_path);
+  (void)snprintf(failures[1], sizeof failures[1], "%s", g_sram_failure);
+  api.deinit();
+  status = 0;
+output:
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+    (void)dlclose(module);
+  }
+  printf("TAP version 13\n1..%zu\n", sizeof names / sizeof names[0]);
+  for (i = 0u; i < sizeof names / sizeof names[0]; ++i) {
+    printf("%s %zu - %s\n", results[i] != 0 ? "ok" : "not ok", i + 1u, names[i]);
+    if (results[i] == 0)
+      printf("  ---\n  details: %s\n  ...\n",
+             failures[i][0] != '\0' ? failures[i] :
+             "exact-module SRAM behavior did not satisfy the stated observation");
+  }
+  return status != 0 ? status : (results[0] != 0 && results[1] != 0 ? 0 : 1);
 }
 
 static int check_replay_capture(void) {
@@ -1514,11 +1799,13 @@ int main(int argc, char **argv) {
     return run_lifecycle_case(argv[3], argv[4], argv[5]);
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "outputs") == 0)
     return run_outputs_backlog_case(argv[3], argv[4], argv[5]);
+  if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
+    return run_sram_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 4 && strcmp(argv[1], "--control") == 0)
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs MODULE FAULT_MODULE CONTENT | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs MODULE FAULT_MODULE CONTENT | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
