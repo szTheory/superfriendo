@@ -239,6 +239,12 @@ static void xkq_retro_release_session(void) {
   xkq_retro_clear_transient();
 }
 
+static xkq_status xkq_retro_sram_view(uint8_t **bytes, uint32_t *size) {
+  if (bytes == NULL || size == NULL) return XKQ_INVALID_ARGUMENT;
+  if (g_retro.machine == NULL) return XKQ_BAD_STATE;
+  return xkq_sram_view(g_retro.machine, bytes, size);
+}
+
 static uint32_t xkq_retro_read_pad(void) {
   static const unsigned ids[12] = {
       RETRO_DEVICE_ID_JOYPAD_B, RETRO_DEVICE_ID_JOYPAD_Y,
@@ -547,19 +553,61 @@ RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device) 
 
 RETRO_API void retro_reset(void) {
   const char *reason = NULL;
+  uint8_t *sram_bytes = NULL;
+  uint8_t *sram_backup = NULL;
+  uint32_t sram_size = 0u;
+  uint32_t has_sram = 0u;
   xkq_status status;
   if (xkq_retro_begin_operation() == 0u) return;
   if (g_retro.machine == NULL || g_retro.content == NULL || g_retro.content_size == 0u) {
     xkq_retro_end_operation();
     return;
   }
+  status = xkq_retro_sram_view(&sram_bytes, &sram_size);
+  if (status == XKQ_OK) {
+    if (sram_bytes == NULL || sram_size == 0u) {
+      xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=reset status=%s reason=sram-span-invalid\n",
+                    xkq_status_name(XKQ_UNSUPPORTED));
+      xkq_retro_end_operation();
+      return;
+    }
+    sram_backup = (uint8_t *)xkq_retro_allocate((size_t)sram_size);
+    if (sram_backup == NULL) {
+      xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=reset status=%s reason=sram-backup-allocation\n",
+                    xkq_status_name(XKQ_RESOURCE_EXHAUSTED));
+      xkq_retro_end_operation();
+      return;
+    }
+    memcpy(sram_backup, sram_bytes, (size_t)sram_size);
+    has_sram = 1u;
+  } else if (status != XKQ_UNSUPPORTED) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=reset status=%s reason=sram-view\n",
+                  xkq_status_name(status));
+    xkq_retro_end_operation();
+    return;
+  }
   status = xkq_load(g_retro.machine, g_retro.content, g_retro.content_size,
                     XKQ_RETRO_POWER_SEED, &reason);
   if (status != XKQ_OK) {
+    if (sram_backup != NULL) xkq_retro_deallocate(sram_backup, (size_t)sram_size);
     xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=reset status=%s reason=%s\n",
                   xkq_status_name(status), reason != NULL ? reason : "none");
     xkq_retro_end_operation();
     return;
+  }
+  if (has_sram != 0u) {
+    uint8_t *reloaded_bytes = NULL;
+    uint32_t reloaded_size = 0u;
+    status = xkq_retro_sram_view(&reloaded_bytes, &reloaded_size);
+    if (status != XKQ_OK || reloaded_bytes != sram_bytes || reloaded_size != sram_size) {
+      xkq_retro_deallocate(sram_backup, (size_t)sram_size);
+      xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=reset status=%s reason=sram-span-changed\n",
+                    xkq_status_name(XKQ_BAD_STATE));
+      xkq_retro_end_operation();
+      return;
+    }
+    memcpy(reloaded_bytes, sram_backup, (size_t)sram_size);
+    xkq_retro_deallocate(sram_backup, (size_t)sram_size);
   }
   xkq_retro_clear_transient();
   xkq_retro_log(RETRO_LOG_INFO, "xkq:reset retained-content=1 seed=0123456789abcdef\n");
@@ -661,13 +709,17 @@ RETRO_API unsigned retro_get_region(void) {
 }
 
 RETRO_API void *retro_get_memory_data(unsigned id) {
-  (void)id;
-  return NULL;
+  uint8_t *bytes = NULL;
+  uint32_t size = 0u;
+  if (id != RETRO_MEMORY_SAVE_RAM || xkq_retro_sram_view(&bytes, &size) != XKQ_OK || size == 0u) return NULL;
+  return bytes;
 }
 
 RETRO_API size_t retro_get_memory_size(unsigned id) {
-  (void)id;
-  return 0u;
+  uint8_t *bytes = NULL;
+  uint32_t size = 0u;
+  if (id != RETRO_MEMORY_SAVE_RAM || xkq_retro_sram_view(&bytes, &size) != XKQ_OK || bytes == NULL) return 0u;
+  return (size_t)size;
 }
 
 RETRO_API size_t retro_serialize_size(void) {
