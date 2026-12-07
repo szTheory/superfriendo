@@ -315,6 +315,19 @@ sys-math-half-fixed-skipped	c/core/sys.c	half = (adsub >> 6) & 1u;	half = ((adsu
 #     (rotate90, signext and scale cases give exact multiples; shear and scale-half have non-negative X and Y). Probes: the new
 #     quarter case uses A=64, HOFS -1, x=0, X=-64: floor -1 (backdrop), truncation 0 (WHITE); prior HOFS -1 / -3 and VOFS -1
 #     probes use -128 and remain unchanged.
+# Plan 18-03 (DEV2-M9): exactly five more PPU substitutions, 96 mutants plus `none`. New sets are hand-derived from
+#   tests/core/ppu_cases_m7.h, tests/core/ppu_cases_math.h and the unique expressions in c/core/sys.c:
+#   sys-m7-row-1024: only ppu.m7-row-1024 asserts the transparent backdrop at py=1024 with a seeded visible map entry there.
+#   sys-m7-center-y-sign: only ppu.m7-center-y-sign distinguishes VOFS-CY from VOFS+CY using different seeded map rows;
+#     ppu.m7-rotate90 also sets CY but its changed X is +256, invisible in the 32-pixel repeating plane, and Y is independent of oy.
+#   sys-math-bg3-enable: only ppu.math-bg3-enable selects BG3 and enables bit 2; ppu.math-layers tests BG1/BG2, and the other
+#     math cases select BG1, BG2, OBJ or backdrop. The changed bit therefore alters only that case's asserted math result.
+#   sys-m7-tm-bit1: only ppu.m7-tm-bit1 sets main TM to 0x02; other Mode 7 cases set TM bit 0 or turn the layer off.
+#   sys-m7-tsw-bypass: only ppu.m7-tsw-gate uses a TSW-masked Mode 7 sub-screen operand at W1=[1,1]; ppu.m7-layer-gates
+#     checks the main TMW gate with TSW off. The new replacement bypasses the sub-screen window only and leaves main TMW intact.
+#   Existing-case re-derivation remains recorded above: floor-quarter has the six new-case kills on mask13, oob-mode3,
+#     latch-shared, s13-sign, clip-neg and oob-low in addition to floor-trunc; row-1024 adds to mask13, offset-clip and
+#     oob-mode3; tsw-gate adds to win-edge-left, win-edge-right, win-tmw-as-tsw and math-sub-wrap.
 sys-m7-sx16	c/core/sys.c	if ((raw & 0x8000u) != 0u) v -= 0x10000;	if ((raw & 0x8000u) != 0u) v -= 0;	core=ppu.m7-rotate90,ppu.m7-signext
 sys-m7-mask13	c/core/sys.c	return v & 0x1FFFu;	return v & 0xFFFFu;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-latch,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-row-1024,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
 sys-m7-offset-clip	c/core/sys.c	int32_t m = (int32_t)((uint32_t)n & 1023u);	int32_t m = (int32_t)((uint32_t)n & 511u);	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-row-1024,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent
@@ -324,6 +337,11 @@ sys-m7-hflip	c/core/sys.c	(s->snes_ppu_m7sel & 1u) != 0u ? 255u - x : x;	(s->sne
 sys-m7-vflip	c/core/sys.c	(s->snes_ppu_m7sel & 2u) != 0u ? 255u - y : y;	(s->snes_ppu_m7sel & 2u) != 0u ? 256u - y : y;	core=ppu.m7-flip
 sys-m7-latch-shared	c/core/sys.c	return (d << 8) | s->snes_ppu_m7_latch;	return (d << 8) | s->snes_ppu_ofs_latch;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-latch,ppu.m7-scale-half,ppu.m7-rotate90,ppu.m7-shear,ppu.m7-signext
 sys-m7-floor-trunc	c/core/sys.c	return v >= 0 ? v / 256 : -((-v + 255) / 256);	return v / 256;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter
+sys-m7-row-1024	c/core/sys.c	py > 1023	py > 1024	core=ppu.m7-row-1024
+sys-m7-center-y-sign	c/core/sys.c	snes_m7_clip(snes_m7_s13(s->snes_ppu_m7vofs) - cy)	snes_m7_clip(snes_m7_s13(s->snes_ppu_m7vofs) + cy)	core=ppu.m7-center-y-sign
+sys-m7-tm-bit1	c/core/sys.c	(enable & 1u) != 0u && snes_win_masked(s, x, 0u, screen) == 0u	(enable & 3u) != 0u && snes_win_masked(s, x, 0u, screen) == 0u	core=ppu.m7-tm-bit1
+sys-m7-tsw-bypass	c/core/sys.c	snes_win_masked(s, x, 0u, screen) == 0u	(screen == 1u || snes_win_masked(s, x, 0u, screen) == 0u)	core=ppu.m7-tsw-gate
+sys-math-bg3-enable	c/core/sys.c	(adsub >> layer) & 1u	(adsub >> (layer == 2u ? 1u : layer)) & 1u	core=ppu.math-bg3-enable
 # Plan 10-01, rows 2-12 (HRD-04; DEV2-M6: 77 mutants plus `none`, ceiling 80). Declared sets below were derived by hand from the case
 #   operands of tests/core/ppu_cases_m7.h, ppu_cases_hdma.h and ppu_cases_math.h and the mutated expressions of c/core/sys.c, and were
 #   committed BEFORE the sweep that first includes them. Facts used: VRAM is zeroed at power-on (unwritten bytes read 0); WRAM is the
