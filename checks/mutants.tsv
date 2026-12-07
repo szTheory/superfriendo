@@ -328,6 +328,10 @@ sys-math-half-fixed-skipped	c/core/sys.c	half = (adsub >> 6) & 1u;	half = ((adsu
 #   Existing-case re-derivation remains recorded above: floor-quarter has the six new-case kills on mask13, oob-mode3,
 #     latch-shared, s13-sign, clip-neg and oob-low in addition to floor-trunc; row-1024 adds to mask13, offset-clip and
 #     oob-mode3; tsw-gate adds to win-edge-left, win-edge-right, win-tmw-as-tsw and math-sub-wrap.
+# Phase 18 required-scope sweep: the primary table uses the same cart./sram. exclusions as the canonical required lane.
+#   Guest behavior remains covered by core-tests and s0-replay, while dedicated scheduled mutation tables cover HiROM/SRAM.
+#   The unfiltered exploratory sweeps exposed cross-suite failures for bus-double-charge, cpu-rep-operand-addr, and SRAM guest
+#   cases; those are outside this table's declared required-core scope and therefore are not added to the shared sets.
 sys-m7-sx16	c/core/sys.c	if ((raw & 0x8000u) != 0u) v -= 0x10000;	if ((raw & 0x8000u) != 0u) v -= 0;	core=ppu.m7-rotate90,ppu.m7-signext
 sys-m7-mask13	c/core/sys.c	return v & 0x1FFFu;	return v & 0xFFFFu;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-latch,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-row-1024,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
 sys-m7-offset-clip	c/core/sys.c	int32_t m = (int32_t)((uint32_t)n & 1023u);	int32_t m = (int32_t)((uint32_t)n & 511u);	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-row-1024,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent
