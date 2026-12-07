@@ -248,15 +248,15 @@ spc-das-high-limit	c/apu/spc700.c	s->a > 0x99u) { s->a = (uint8_t)(s->a - 0x60u)
 spc-das-low-limit	c/apu/spc700.c	(s->a & 0xFu) > 9u) s->a = (uint8_t)(s->a - 6u)	(s->a & 0xFu) > 10u) s->a = (uint8_t)(s->a - 6u)	apu=daa-das
 sys-apu-catchup-boundary	c/core/sys.c	    if (s->snes_apu_cycles < target) {	    if (s->snes_apu_cycles <= target) {	core=apu.catch-up-boundary
 
-sys-win-edge-left	c/core/sys.c	lo <= x	lo < x	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-edges
-sys-win-edge-right	c/core/sys.c	x <= hi	x < hi	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-edges
+sys-win-edge-left	c/core/sys.c	lo <= x	lo < x	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-edges,ppu.m7-tsw-gate
+sys-win-edge-right	c/core/sys.c	x <= hi	x < hi	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-edges,ppu.m7-tsw-gate
 sys-win-invert-dropped	c/core/sys.c	return snes_win_inside(s, k, x) ^ ((nibble >> (k * 2u)) & 1u);	return snes_win_inside(s, k, x);	core=ppu.window-invert,ppu.window-empty,ppu.window-noenable,ppu.window-logic
 sys-win-noenable-invert	c/core/sys.c	if (en1 == 0u && en2 == 0u) return 0u;	if (en1 == 0u && en2 == 0u) return (nibble & 5u) != 0u ? 1u : 0u;	core=ppu.window-noenable
 sys-win-or-as-and	c/core/sys.c	if (logic == 0u) return a | b;	if (logic == 0u) return a & b;	core=ppu.window-logic
 sys-win-xnor-as-xor	c/core/sys.c	return (a ^ b) ^ 1u;	return a ^ b;	core=ppu.window-logic
 sys-win-empty-swapped	c/core/sys.c	uint32_t hi = s->snes_ppu_wh[k * 2u + 1u];	uint32_t hi = s->snes_ppu_wh[k * 2u + 1u]; if (lo > hi) { uint32_t w = lo; lo = hi; hi = w; }	core=ppu.window-empty
-sys-win-tmw-as-tsw	c/core/sys.c	uint32_t gate = screen == 0u ? s->snes_ppu_tmw : s->snes_ppu_tsw;	uint32_t gate = s->snes_ppu_tsw;	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-noenable,ppu.window-logic,ppu.window-layers,ppu.window-edges,ppu.window-tm-tsw,ppu.m7-layer-gates
-sys-math-sub-wrap	c/core/sys.c	if (v < 0) v = 0;	if (v < 0) v = v & 31;	core=ppu.math-clamp
+sys-win-tmw-as-tsw	c/core/sys.c	uint32_t gate = screen == 0u ? s->snes_ppu_tmw : s->snes_ppu_tsw;	uint32_t gate = s->snes_ppu_tsw;	core=ppu.window-single,ppu.window-invert,ppu.window-empty,ppu.window-noenable,ppu.window-logic,ppu.window-layers,ppu.window-edges,ppu.window-tm-tsw,ppu.m7-layer-gates,ppu.m7-tsw-gate
+sys-math-sub-wrap	c/core/sys.c	if (v < 0) v = 0;	if (v < 0) v = v & 31;	core=ppu.math-clamp,ppu.m7-tsw-gate
 sys-math-add-clamp-32	c/core/sys.c	if (v > 31) v = 31;	if (v > 32) v = 31;	core=ppu.math-clamp
 sys-math-half-dropped	c/core/sys.c	if (half != 0u) v = v >> 1;	if (half != 0u) v = v >> 0;	core=ppu.math-half,ppu.math-half-fixed,ppu.math-window-subscreen,ppu.math-clip-black
 sys-math-half-transparent	c/core/sys.c	if (transparent != 0u) half = 0u;	if (transparent != 0u) half = half;	core=ppu.math-half-fixed,ppu.math-window-subscreen
@@ -316,10 +316,10 @@ sys-math-half-fixed-skipped	c/core/sys.c	half = (adsub >> 6) & 1u;	half = ((adsu
 #     quarter case uses A=64, HOFS -1, x=0, X=-64: floor -1 (backdrop), truncation 0 (WHITE); prior HOFS -1 / -3 and VOFS -1
 #     probes use -128 and remain unchanged.
 sys-m7-sx16	c/core/sys.c	if ((raw & 0x8000u) != 0u) v -= 0x10000;	if ((raw & 0x8000u) != 0u) v -= 0;	core=ppu.m7-rotate90,ppu.m7-signext
-sys-m7-mask13	c/core/sys.c	return v & 0x1FFFu;	return v & 0xFFFFu;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-latch,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
-sys-m7-offset-clip	c/core/sys.c	int32_t m = (int32_t)((uint32_t)n & 1023u);	int32_t m = (int32_t)((uint32_t)n & 511u);	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent
+sys-m7-mask13	c/core/sys.c	return v & 0x1FFFu;	return v & 0xFFFFu;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-latch,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-row-1024,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
+sys-m7-offset-clip	c/core/sys.c	int32_t m = (int32_t)((uint32_t)n & 1023u);	int32_t m = (int32_t)((uint32_t)n & 511u);	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-row-1024,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent
 sys-m7-oob-boundary	c/core/sys.c	px > 1023	px > 1024	core=ppu.m7-offset-clip
-sys-m7-oob-mode3	c/core/sys.c	(s->snes_ppu_m7sel >> 6) & 3u	(s->snes_ppu_m7sel >> 5) & 3u	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-offset-clip,ppu.m7-wrap,ppu.m7-transparent,ppu.m7-tile0
+sys-m7-oob-mode3	c/core/sys.c	(s->snes_ppu_m7sel >> 6) & 3u	(s->snes_ppu_m7sel >> 5) & 3u	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-offset-clip,ppu.m7-row-1024,ppu.m7-wrap,ppu.m7-transparent,ppu.m7-tile0
 sys-m7-hflip	c/core/sys.c	(s->snes_ppu_m7sel & 1u) != 0u ? 255u - x : x;	(s->snes_ppu_m7sel & 1u) != 0u ? 256u - x : x;	core=ppu.m7-flip
 sys-m7-vflip	c/core/sys.c	(s->snes_ppu_m7sel & 2u) != 0u ? 255u - y : y;	(s->snes_ppu_m7sel & 2u) != 0u ? 256u - y : y;	core=ppu.m7-flip
 sys-m7-latch-shared	c/core/sys.c	return (d << 8) | s->snes_ppu_m7_latch;	return (d << 8) | s->snes_ppu_ofs_latch;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-latch,ppu.m7-scale-half,ppu.m7-rotate90,ppu.m7-shear,ppu.m7-signext
