@@ -245,10 +245,14 @@ static uint32_t g_sram_audio_calls;
 static uint32_t g_sram_input_polls;
 static uint32_t g_sram_input_states;
 static uint32_t g_sram_callback_errors;
+static uint32_t g_sram_refusal_cases;
 
 #define XKQ_SRAM_CASE(name) enum { xkq_sram_case_##name = 1 }
 XKQ_SRAM_CASE(blank_guest_write);
 XKQ_SRAM_CASE(reset_span);
+XKQ_SRAM_CASE(admission_refusals);
+XKQ_SRAM_CASE(available_memory);
+XKQ_SRAM_CASE(active_load_refused);
 
 static void *oracle_alloc(void *ctx, uint32_t bytes) {
   (void)ctx;
@@ -794,17 +798,16 @@ static void register_mock_callbacks(mock_api *api) {
   api->set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
 }
 
-static int sram_begin_session(mock_api *api, const char *content_path) {
+static int sram_begin_bytes(mock_api *api, const uint8_t *content, size_t content_size) {
   struct retro_game_info game = {0};
-  size_t content_size = 0u;
+  if (content == NULL || content_size == 0u || content_size > sizeof g_content ||
+      content_size > (size_t)UINT32_MAX) return 0;
   api->deinit();
   reset_mock_state(MOCK_INPUT_PASS);
-  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
-      content_size > (size_t)UINT32_MAX) return 0;
   g_content_size = content_size;
   api->set_environment(mock_environment);
   api->init();
-  game.data = g_content;
+  game.data = content;
   game.size = g_content_size;
   if (!api->load_game(&game)) return 0;
   reset_sram_capture();
@@ -816,6 +819,12 @@ static int sram_begin_session(mock_api *api, const char *content_path) {
   return 1;
 }
 
+static int sram_begin_session(mock_api *api, const char *content_path) {
+  size_t content_size = 0u;
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size)) return 0;
+  return sram_begin_bytes(api, g_content, content_size);
+}
+
 static int sram_guest_report(uint16_t kind) {
   char expected[192];
   int written = snprintf(expected, sizeof expected,
@@ -825,14 +834,7 @@ static int sram_guest_report(uint16_t kind) {
          strstr(g_mock.logs, "xkq:guest run=") != NULL && strstr(g_mock.logs, expected) != NULL;
 }
 
-static int sram_run_to_report(mock_api *api, uint16_t kind) {
-  uint32_t run;
-  for (run = 0u; run < 8u && !sram_guest_report(kind); ++run) run_mock(api);
-  if (!sram_guest_report(kind)) {
-    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
-                   "guest report kind=%u was absent after eight runs", (unsigned)kind);
-    return 0;
-  }
+static int sram_signal_observations(void) {
   if (g_mock.log_overflow != 0u || g_sram_callback_errors != 0u) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "callback/log failure overflow=%u callback-errors=%u",
@@ -851,6 +853,61 @@ static int sram_run_to_report(mock_api *api, uint16_t kind) {
                    g_sram_video_calls, g_sram_audio_calls, g_sram_input_polls);
     return 0;
   }
+  return 1;
+}
+
+static int sram_run_to_report(mock_api *api, uint16_t kind) {
+  uint32_t run;
+  for (run = 0u; run < 8u && !sram_guest_report(kind); ++run) run_mock(api);
+  if (!sram_guest_report(kind)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "guest report kind=%u was absent after eight runs", (unsigned)kind);
+    return 0;
+  }
+  return sram_signal_observations();
+}
+
+static int sram_run_to_any_guest_report(mock_api *api) {
+  uint32_t run;
+  for (run = 0u; run < 8u && strstr(g_mock.logs, " version=1 verdict=0x") == NULL; ++run) run_mock(api);
+  if (strstr(g_mock.logs, " version=1 verdict=0x") == NULL) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "guest report was absent after eight runs");
+    return 0;
+  }
+  return sram_signal_observations();
+}
+
+static int sram_copy_log_line(char *out, size_t capacity, const char *prefix) {
+  const char *start = strstr(g_mock.logs, prefix);
+  const char *end;
+  size_t length;
+  if (start == NULL || capacity == 0u) return 0;
+  end = strchr(start, '\n');
+  if (end == NULL) return 0;
+  length = (size_t)(end - start);
+  if (length >= capacity) return 0;
+  memcpy(out, start, length);
+  out[length] = '\0';
+  return 1;
+}
+
+static int sram_copy_last_log_line(char *out, size_t capacity, const char *prefix) {
+  const char *cursor = g_mock.logs;
+  const char *start = NULL;
+  const char *found;
+  const char *end;
+  size_t length;
+  if (capacity == 0u) return 0;
+  while ((found = strstr(cursor, prefix)) != NULL) {
+    start = found;
+    cursor = found + 1;
+  }
+  if (start == NULL || (end = strchr(start, '\n')) == NULL) return 0;
+  length = (size_t)(end - start);
+  if (length >= capacity) return 0;
+  memcpy(out, start, length);
+  out[length] = '\0';
   return 1;
 }
 
@@ -987,11 +1044,291 @@ static int test_sram_reset_span(mock_api *api, const char *content_path) {
   return 1;
 }
 
+static int sram_expect_refusal_bytes(mock_api *api, const char *case_name, const uint8_t *content,
+                                    size_t content_size, const char *expected_reason) {
+  struct retro_game_info game = {0};
+  char expected[192];
+  uint8_t *bytes;
+  size_t size;
+  int written;
+  api->deinit();
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_sram_capture();
+  api->set_environment(mock_environment);
+  api->init();
+  game.data = content;
+  game.size = content_size;
+  if (api->load_game(&game)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "refusal case %s unexpectedly loaded", case_name);
+    return 0;
+  }
+  written = snprintf(expected, sizeof expected,
+                     "xkq:refused code=content-load status=UNSUPPORTED reason=%s\n", expected_reason);
+  if (written <= 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "refusal case %s missed shared validator reason %s", case_name, expected_reason);
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes != NULL || size != 0u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "refusal case %s published memory instead of NULL/0", case_name);
+    return 0;
+  }
+  g_sram_refusal_cases++;
+  api->unload_game();
+  return 1;
+}
+
+static int sram_expect_header_mutation(mock_api *api, const char *case_name, uint32_t offset,
+                                       uint8_t value, uint8_t xor_mask, const char *expected_reason) {
+  memcpy(g_control_content, g_content, g_content_size);
+  if (xor_mask != 0u) g_control_content[offset] ^= xor_mask;
+  else g_control_content[offset] = value;
+  return sram_expect_refusal_bytes(api, case_name, g_control_content, g_content_size, expected_reason);
+}
+
+static int sram_prepare_ambiguous_header(mock_api *api) {
+  size_t length = 65536u;
+  memset(g_control_content, 0, length);
+  memcpy(g_control_content, g_content, g_content_size);
+  /* Make the low header a valid ROM-only LoROM candidate for the ambiguity guard. */
+  g_control_content[0x7fd6u] = 0u;
+  g_control_content[0x7fd8u] = 0u;
+  /* Add a second valid-looking LoROM header at the 64 KiB boundary. */
+  g_control_content[0xffd5u] = 0x20u;
+  g_control_content[0xffd6u] = 0u;
+  g_control_content[0xffd7u] = 6u;
+  g_control_content[0xffd8u] = 0u;
+  g_control_content[0xffd9u] = 1u;
+  g_control_content[0xfffcu] = 0x00u;
+  g_control_content[0xfffdu] = 0x80u;
+  g_control_content[0xfffcu - 0x20u] = 0xcbu;
+  g_control_content[0xfffcu - 0x1fu] = 0xedu;
+  g_control_content[0xfffcu - 0x1eu] = 0x34u;
+  g_control_content[0xfffcu - 0x1du] = 0x12u;
+  return sram_expect_refusal_bytes(api, "ambiguous-header", g_control_content, length,
+                                   "snes.header-ambiguous");
+}
+
+static int test_sram_admission_refusals(mock_api *api) {
+  size_t invalid_size = 128u;
+  memcpy(g_control_content, g_content, g_content_size);
+  if (!sram_expect_refusal_bytes(api, "short-content", g_control_content, invalid_size, "snes.size-too-small"))
+    return 0;
+
+  memcpy(g_control_content, g_content, g_content_size);
+  g_control_content[g_content_size] = 0u;
+  if (!sram_expect_refusal_bytes(api, "non-power-of-two", g_control_content, g_content_size + 1u,
+                                 "snes.size-not-power-of-two")) return 0;
+  if (!sram_expect_header_mutation(api, "unsupported-map-mode", 0x7fd5u, 0x21u, 0u,
+                                   "snes.mapping-unsupported")) return 0;
+  if (!sram_expect_header_mutation(api, "unsupported-coprocessor-map", 0x7fd5u, 0x25u, 0u,
+                                   "snes.mapping-unsupported")) return 0;
+  if (!sram_expect_header_mutation(api, "unsupported-cartridge-type", 0x7fd6u, 0x05u, 0u,
+                                   "snes.cartridge-unsupported")) return 0;
+  if (!sram_expect_header_mutation(api, "missing-header", 0x7fd5u, 0x00u, 0u,
+                                   "snes.header-missing")) return 0;
+  if (!sram_prepare_ambiguous_header(api)) return 0;
+  if (!sram_expect_header_mutation(api, "incompatible-region", 0x7fd9u, 0x02u, 0u,
+                                   "snes.region-not-ntsc")) return 0;
+  if (!sram_expect_header_mutation(api, "ambiguous-region", 0x7fd9u, 0xffu, 0u,
+                                   "snes.region-ambiguous")) return 0;
+  if (!sram_expect_header_mutation(api, "zero-sram-declaration", 0x7fd8u, 0x00u, 0u,
+                                   "snes.sram-type-mismatch")) return 0;
+  if (!sram_expect_header_mutation(api, "oversized-sram-declaration", 0x7fd8u, 0x06u, 0u,
+                                   "snes.sram-unsupported")) return 0;
+  if (!sram_expect_header_mutation(api, "rom-size-mismatch", 0x7fd7u, 0x04u, 0u,
+                                   "snes.declared-size-mismatch")) return 0;
+  if (!sram_expect_header_mutation(api, "invalid-checksum-complement", 0x7fdcu, 0u, 0x01u,
+                                   "snes.checksum-invalid")) return 0;
+  if (!sram_expect_header_mutation(api, "invalid-reset-vector", 0x7ffdu, 0x00u, 0u,
+                                   "snes.reset-vector-invalid")) return 0;
+  if (g_sram_refusal_cases != 14u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "shared validator refusal count=%u expected=14", g_sram_refusal_cases);
+    return 0;
+  }
+  return 1;
+}
+
+static int sram_memory_id_is_unavailable(mock_api *api, unsigned id) {
+  return api->get_memory_data(id) == NULL && api->get_memory_size(id) == 0u;
+}
+
+static int sram_all_bytes_equal(const uint8_t *bytes, size_t size, uint8_t expected) {
+  size_t i;
+  for (i = 0u; i < size; ++i) if (bytes[i] != expected) return 0;
+  return 1;
+}
+
+static int test_sram_available_memory(mock_api *api, const char *rom_only_path, const char *sram_path) {
+  static const unsigned unavailable_ids[] = {
+      RETRO_MEMORY_RTC, RETRO_MEMORY_SYSTEM_RAM, RETRO_MEMORY_VIDEO_RAM, 999u};
+  uint8_t *bytes;
+  size_t size;
+  size_t rom_size = 0u;
+  size_t i;
+  if (!sram_begin_session(api, sram_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "battery available-memory session failed");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != 2048u || !sram_all_bytes_equal(bytes, size, 0u) ||
+      strstr(g_mock.logs, "xkq:loaded profile=s0-ntsc-lorom-sram ") == NULL) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "eligible SAVE_RAM did not expose its zero-filled 2048-byte cartridge span");
+    return 0;
+  }
+  for (i = 0u; i < sizeof unavailable_ids / sizeof unavailable_ids[0]; ++i) {
+    if (!sram_memory_id_is_unavailable(api, unavailable_ids[i])) {
+      (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                     "unsupported Libretro memory ID was not paired NULL/0 while SRAM was active");
+      return 0;
+    }
+  }
+  api->unload_game();
+
+  if (!load_bytes(rom_only_path, g_control_content, sizeof g_control_content, &rom_size) ||
+      !sram_begin_bytes(api, g_control_content, rom_size)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "ROM-only control session failed to load");
+    return 0;
+  }
+  if (!sram_memory_id_is_unavailable(api, RETRO_MEMORY_SAVE_RAM) ||
+      strstr(g_mock.logs, "xkq:loaded profile=s0-ntsc-lorom region=NTSC ") == NULL) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "ROM-only control lost its legacy profile or exposed SAVE_RAM");
+    return 0;
+  }
+  for (i = 0u; i < sizeof unavailable_ids / sizeof unavailable_ids[0]; ++i) {
+    if (!sram_memory_id_is_unavailable(api, unavailable_ids[i])) {
+      (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                     "unsupported Libretro memory ID was not paired NULL/0 for ROM-only content");
+      return 0;
+    }
+  }
+  api->unload_game();
+
+  memcpy(g_control_content, g_content, g_content_size);
+  g_control_content[0x7fd8u] = 5u;
+  if (!sram_begin_bytes(api, g_control_content, g_content_size)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "alternate SRAM declaration failed admission");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != 32768u || !sram_all_bytes_equal(bytes, size, 0u)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "alternate declaration did not expose 32768 zero-filled raw bytes");
+    return 0;
+  }
+  api->unload_game();
+  return 1;
+}
+
+static int sram_refusal_log_count(const char *needle) {
+  const char *cursor = g_mock.logs;
+  const char *found;
+  int count = 0;
+  while ((found = strstr(cursor, needle)) != NULL) {
+    count++;
+    cursor = found + strlen(needle);
+  }
+  return count;
+}
+
+static int test_sram_active_load_refused(mock_api *api, const char *sram_path, const char *sram_fail_path) {
+  uint8_t marked[2048];
+  uint8_t challenged_progress[512];
+  uint8_t challenged_guest[512];
+  uint8_t baseline_progress[512];
+  uint8_t baseline_guest[512];
+  struct retro_game_info replacement = {0};
+  uint8_t *bytes;
+  size_t fail_size = 0u;
+  size_t size;
+  if (!sram_begin_session(api, sram_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "active-load refusal session failed");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != sizeof marked) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "active-load refusal session lacked SAVE_RAM");
+    return 0;
+  }
+  bytes[1024u] = 0x63u;
+  memcpy(marked, bytes, sizeof marked);
+  if (!load_bytes(sram_fail_path, g_control_content, sizeof g_control_content, &fail_size) ||
+      fail_size != g_content_size) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "valid fail-twin replacement fixture could not be loaded");
+    return 0;
+  }
+  g_content[0x7fd5u] = 0u;
+  replacement.data = g_content;
+  replacement.size = g_content_size;
+  if (api->load_game(&replacement)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "malformed second load replaced the active session");
+    return 0;
+  }
+  if (api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
+      api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != size || memcmp(bytes, marked, sizeof marked) != 0) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "malformed second load changed the active SRAM address, size, or bytes");
+    return 0;
+  }
+  replacement.data = g_control_content;
+  replacement.size = fail_size;
+  if (api->load_game(&replacement)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "valid second load replaced the active session");
+    return 0;
+  }
+  if (api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
+      api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != size || memcmp(bytes, marked, sizeof marked) != 0 ||
+      sram_refusal_log_count("xkq:refused code=session-already-loaded\n") != 2) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "valid second load changed active state or missed the already-loaded refusal");
+    return 0;
+  }
+  if (!sram_run_to_any_guest_report(api) ||
+      !sram_copy_log_line((char *)challenged_progress, sizeof challenged_progress, "xkq:progress run=") ||
+      !sram_copy_last_log_line((char *)challenged_guest, sizeof challenged_guest, "xkq:guest run=")) return 0;
+  api->unload_game();
+
+  if (!sram_begin_session(api, sram_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "unchallenged comparison session failed");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != sizeof marked) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "unchallenged comparison session lacked SAVE_RAM");
+    return 0;
+  }
+  bytes[1024u] = 0x63u;
+  if (memcmp(bytes, marked, sizeof marked) != 0 || !sram_run_to_any_guest_report(api) ||
+      !sram_copy_log_line((char *)baseline_progress, sizeof baseline_progress, "xkq:progress run=") ||
+      !sram_copy_last_log_line((char *)baseline_guest, sizeof baseline_guest, "xkq:guest run=")) return 0;
+  if (strcmp((char *)challenged_progress, (char *)baseline_progress) != 0 ||
+      strcmp((char *)challenged_guest, (char *)baseline_guest) != 0) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "second-load refusal changed next guest progress or report versus the unchallenged run");
+    return 0;
+  }
+  api->unload_game();
+  return 1;
+}
+
 static int run_sram_case(const char *module_path, const char *fault_path, const char *rom_only_path,
                          const char *sram_pass_path, const char *sram_fail_path) {
   static const char *const names[] = {
       "sram.blank_guest_write",
-      "sram.reset_span"};
+      "sram.reset_span",
+      "sram.admission_refusals",
+      "sram.available_memory",
+      "sram.active_load_refused"};
   void *module = NULL;
   mock_api api;
   size_t content_size = 0u;
@@ -1014,6 +1351,16 @@ static int run_sram_case(const char *module_path, const char *fault_path, const 
   g_sram_failure[0] = '\0';
   results[1] = test_sram_reset_span(&api, sram_pass_path);
   (void)snprintf(failures[1], sizeof failures[1], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
+  g_sram_refusal_cases = 0u;
+  results[2] = test_sram_admission_refusals(&api);
+  (void)snprintf(failures[2], sizeof failures[2], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
+  results[3] = test_sram_available_memory(&api, rom_only_path, sram_pass_path);
+  (void)snprintf(failures[3], sizeof failures[3], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
+  results[4] = test_sram_active_load_refused(&api, sram_pass_path, sram_fail_path);
+  (void)snprintf(failures[4], sizeof failures[4], "%s", g_sram_failure);
   api.deinit();
   status = 0;
 output:
@@ -1030,7 +1377,15 @@ output:
              failures[i][0] != '\0' ? failures[i] :
              "exact-module SRAM behavior did not satisfy the stated observation");
   }
-  return status != 0 ? status : (results[0] != 0 && results[1] != 0 ? 0 : 1);
+  if (results[2] != 0)
+    printf("# admission-refusals=%" PRIu32 " shared-validator=pass unpublished-memory=NULL/0\n",
+           g_sram_refusal_cases);
+  if (results[3] != 0)
+    printf("# available-memory battery=2048 ROM-only=NULL/0 alternate-declaration=32768 zero-filled=pass\n");
+  if (results[4] != 0)
+    printf("# active-load-refusals malformed=pass valid-fail-twin=pass span=preserved progress-report=matched\n");
+  return status != 0 ? status :
+         (results[0] != 0 && results[1] != 0 && results[2] != 0 && results[3] != 0 && results[4] != 0 ? 0 : 1);
 }
 
 static int check_replay_capture(void) {

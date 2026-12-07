@@ -19,8 +19,11 @@ elif [ "${1:-}" = --case ]; then
 elif [ "${1:-}" = --preflight-sram ]; then
   [ "$#" -eq 1 ] || { echo 'usage: libretro-contract.sh [--preflight-sram]' >&2; exit 2; }
   PREFLIGHT=sram
+elif [ "${1:-}" = --preflight-sram-control ]; then
+  [ "$#" -eq 1 ] || { echo 'usage: libretro-contract.sh [--preflight-sram-control]' >&2; exit 2; }
+  PREFLIGHT=sram-control
 elif [ "$#" -ne 0 ]; then
-  echo 'usage: libretro-contract.sh [--control] | [--case lifecycle|outputs|sram] | [--preflight-sram]' >&2
+  echo 'usage: libretro-contract.sh [--control] | [--case lifecycle|outputs|sram] | [--preflight-sram|--preflight-sram-control]' >&2
   exit 2
 fi
 
@@ -100,10 +103,11 @@ SRAM_FIXTURE_DIR="$FIXTURE_ROOT/fixtures/cart-source/run-a"
 SRAM_PASS="$SRAM_FIXTURE_DIR/diag-sram-pass.sfc"
 SRAM_FAIL="$SRAM_FIXTURE_DIR/diag-sram-fail.sfc"
 SRAM_CASES="$WORK/sram-cases.tsv"
-printf '%s\n' blank_guest_write reset_span >"$SRAM_CASES" || exit 2
+printf '%s\n' blank_guest_write reset_span admission_refusals available_memory active_load_refused \
+  >"$SRAM_CASES" || exit 2
 
 preflight_sram_cases() {
-  local case_source=$1 case_manifest=$2 case_name count total=0
+  local case_source=$1 case_manifest=$2 case_name count total=0 declarations
   [ -f "$case_source" ] && [ -f "$case_manifest" ] || {
     echo 'FAIL-REASON: libretro.contract-sram-case-input-missing' >&2
     return 1
@@ -117,8 +121,13 @@ preflight_sram_cases() {
     fi
     total=$((total + 1))
   done <"$case_manifest"
-  [ "$total" -eq 2 ] || {
+  [ "$total" -eq 5 ] || {
     echo "FAIL-REASON: libretro.contract-sram-case-manifest count=$total" >&2
+    return 1
+  }
+  declarations=$(grep -Ec '^XKQ_SRAM_CASE\([^()]+\);$' "$case_source" || true)
+  [ "$declarations" -eq 5 ] || {
+    echo "FAIL-REASON: libretro.contract-sram-case-declarations count=$declarations" >&2
     return 1
   }
   echo "SRAM-CASE-PREFLIGHT: declarations=$total unique=pass"
@@ -177,6 +186,38 @@ if ! preflight_sram_cases "$ROOT/libretro/tests/mock_frontend.c" "$SRAM_CASES"; 
 fi
 if [ "$PREFLIGHT" = sram ]; then
   echo 'SRAM-PREFLIGHT: fixture-identity=pass case-declarations=pass package-preparation=not-entered'
+  exit 0
+fi
+if [ "$PREFLIGHT" = sram-control ]; then
+  CONTROL_CASE_SOURCE="$WORK/sram-missing-case.c"
+  CONTROL_CASE_MANIFEST="$WORK/sram-case-control.tsv"
+  CONTROL_LEDGER="$WORK/sram-ledger-control.tsv"
+  sed '/^XKQ_SRAM_CASE(active_load_refused);$/d' "$ROOT/libretro/tests/mock_frontend.c" \
+    >"$CONTROL_CASE_SOURCE" || exit 2
+  cp "$SRAM_CASES" "$CONTROL_CASE_MANIFEST" || exit 2
+  if reason=$(preflight_sram_cases "$CONTROL_CASE_SOURCE" "$CONTROL_CASE_MANIFEST" 2>&1); then
+    echo 'FAIL-REASON: libretro.contract-sram-control-missing-case-not-detected' >&2
+    exit 1
+  fi
+  case "$reason" in
+    *'FAIL-REASON: libretro.contract-sram-case-inventory case=active_load_refused declarations=0'*)
+      echo 'CONTROL: missing-required-case=detected case=active_load_refused' ;;
+    *) printf '%s\n' "$reason" >&2; echo 'FAIL-REASON: libretro.contract-sram-control-missing-case-wrong-reason' >&2; exit 1 ;;
+  esac
+  awk -F '\t' -v OFS='\t' '$1 == "cart-sram-pass" { $4="0000000000000000000000000000000000000000000000000000000000000000" } { print }' \
+    "$ROOT/fixtures/LEDGER.tsv" >"$CONTROL_LEDGER" || exit 2
+  if reason=$(preflight_sram_fixtures "$CONTROL_LEDGER" "$SRAM_FIXTURE_DIR" \
+      "$ROOT/fixtures/s0/diag-cart.spec" "$ROOT/scripts/gen-cart.sh" 2>&1); then
+    echo 'FAIL-REASON: libretro.contract-sram-control-wrong-identity-not-detected' >&2
+    exit 1
+  fi
+  case "$reason" in
+    *'FAIL-REASON: libretro.contract-sram-image-identity id=cart-sram-pass'*)
+      echo 'CONTROL: wrong-fixture-identity=detected id=cart-sram-pass' ;;
+    *) printf '%s\n' "$reason" >&2; echo 'FAIL-REASON: libretro.contract-sram-control-identity-wrong-reason' >&2; exit 1 ;;
+  esac
+  [ ! -e "$WORK/prepared" ] || { echo 'FAIL-REASON: libretro.contract-sram-control-package-preparation-entered' >&2; exit 1; }
+  echo 'SRAM-PREFLIGHT-CONTROL: missing-case=detected wrong-identity=detected package-preparation=not-entered'
   exit 0
 fi
 PREPARED="$WORK/prepared"
