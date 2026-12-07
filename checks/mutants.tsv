@@ -316,13 +316,13 @@ sys-math-half-fixed-skipped	c/core/sys.c	half = (adsub >> 6) & 1u;	half = ((adsu
 #     quarter case uses A=64, HOFS -1, x=0, X=-64: floor -1 (backdrop), truncation 0 (WHITE); prior HOFS -1 / -3 and VOFS -1
 #     probes use -128 and remain unchanged.
 sys-m7-sx16	c/core/sys.c	if ((raw & 0x8000u) != 0u) v -= 0x10000;	if ((raw & 0x8000u) != 0u) v -= 0;	core=ppu.m7-rotate90,ppu.m7-signext
-sys-m7-mask13	c/core/sys.c	return v & 0x1FFFu;	return v & 0xFFFFu;	core=ppu.m7-floor-neg,ppu.m7-latch,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
+sys-m7-mask13	c/core/sys.c	return v & 0x1FFFu;	return v & 0xFFFFu;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-latch,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
 sys-m7-offset-clip	c/core/sys.c	int32_t m = (int32_t)((uint32_t)n & 1023u);	int32_t m = (int32_t)((uint32_t)n & 511u);	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent
 sys-m7-oob-boundary	c/core/sys.c	px > 1023	px > 1024	core=ppu.m7-offset-clip
-sys-m7-oob-mode3	c/core/sys.c	(s->snes_ppu_m7sel >> 6) & 3u	(s->snes_ppu_m7sel >> 5) & 3u	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-wrap,ppu.m7-transparent,ppu.m7-tile0
+sys-m7-oob-mode3	c/core/sys.c	(s->snes_ppu_m7sel >> 6) & 3u	(s->snes_ppu_m7sel >> 5) & 3u	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-offset-clip,ppu.m7-wrap,ppu.m7-transparent,ppu.m7-tile0
 sys-m7-hflip	c/core/sys.c	(s->snes_ppu_m7sel & 1u) != 0u ? 255u - x : x;	(s->snes_ppu_m7sel & 1u) != 0u ? 256u - x : x;	core=ppu.m7-flip
 sys-m7-vflip	c/core/sys.c	(s->snes_ppu_m7sel & 2u) != 0u ? 255u - y : y;	(s->snes_ppu_m7sel & 2u) != 0u ? 256u - y : y;	core=ppu.m7-flip
-sys-m7-latch-shared	c/core/sys.c	return (d << 8) | s->snes_ppu_m7_latch;	return (d << 8) | s->snes_ppu_ofs_latch;	core=ppu.m7-floor-neg,ppu.m7-latch,ppu.m7-scale-half,ppu.m7-rotate90,ppu.m7-shear,ppu.m7-signext
+sys-m7-latch-shared	c/core/sys.c	return (d << 8) | s->snes_ppu_m7_latch;	return (d << 8) | s->snes_ppu_ofs_latch;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-latch,ppu.m7-scale-half,ppu.m7-rotate90,ppu.m7-shear,ppu.m7-signext
 sys-m7-floor-trunc	c/core/sys.c	return v >= 0 ? v / 256 : -((-v + 255) / 256);	return v / 256;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter
 # Plan 10-01, rows 2-12 (HRD-04; DEV2-M6: 77 mutants plus `none`, ceiling 80). Declared sets below were derived by hand from the case
 #   operands of tests/core/ppu_cases_m7.h, ppu_cases_hdma.h and ppu_cases_math.h and the mutated expressions of c/core/sys.c, and were
@@ -378,10 +378,10 @@ sys-m7-floor-trunc	c/core/sys.c	return v >= 0 ? v / 256 : -((-v + 255) / 256);	r
 #   corrected and no survivor or equivalent mutant remained, so no row was replaced.
 #   Dropped by decision (D-04): brightness divisor 15 to 16 (every full-brightness render changes: a huge kill set) and brightness 0
 #     (equivalent: red = green = blue = 0 and colour 0 either way).
-sys-m7-s13-sign	c/core/sys.c	if ((raw & 0x1000u) != 0u) v -= 0x2000;	if ((raw & 0x1000u) != 0u) v -= 0;	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
-sys-m7-clip-neg	c/core/sys.c	return n >= 0 ? m : m - 1024;	return m;	core=ppu.m7-floor-neg,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
+sys-m7-s13-sign	c/core/sys.c	if ((raw & 0x1000u) != 0u) v -= 0x2000;	if ((raw & 0x1000u) != 0u) v -= 0;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-offset-clip,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
+sys-m7-clip-neg	c/core/sys.c	return n >= 0 ? m : m - 1024;	return m;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
 sys-m7-fill-tile0	c/core/sys.c	if (over == 3u)	if (over == 1u)	core=ppu.m7-tile0,ppu.m7-wrap
-sys-m7-oob-low	c/core/sys.c	px < 0 ||	px < -1 ||	core=ppu.m7-floor-neg,ppu.m7-signext
+sys-m7-oob-low	c/core/sys.c	px < 0 ||	px < -1 ||	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-signext
 sys-hdma-repeat-bit	c/core/sys.c	(counter & 0x80u) != 0u ? 2u : 0u	(counter & 0x40u) != 0u ? 2u : 0u	core=ppu.hdma-counter,ppu.hdma-indirect,ppu.hdma-linecount
 sys-hdma-init-start	c/core/sys.c	s->snes_dma_regs[c][8] = s->snes_dma_regs[c][2];	s->snes_dma_regs[c][8] = s->snes_dma_regs[c][3];	core=ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,ppu.hdma-indirect,ppu.hdma-guest,ppu.math-hdma-bands,ppu.m7-hdma-lines
 sys-hdma-indirect-step	c/core/sys.c	at = (at + 2u) & 0xFFFFu;	at = (at + 1u) & 0xFFFFu;	core=ppu.hdma-indirect
