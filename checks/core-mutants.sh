@@ -25,7 +25,7 @@
 # `--control` runs only the `none` row (it changes a comment) as if a detection was required: it must print
 # `MUTANT none survived` and `FAIL-REASON: mutants.survived` and exit 1.
 # Phase 12 flags (DEV2-M8; defaults are byte-identical): `--table PATH` (default checks/mutants.tsv), `--expect N` (the exact mutant
-# count of that table, default 91), `--id NAME` (the row the --control preflight corrupts, default bus-double-charge),
+# count of that table, default 96), `--id NAME` (the row the --control preflight corrupts, default bus-double-charge),
 # `--exclude-prefix P1,P2` (cases whose name starts with a listed prefix are not run, by any mutant or by the survival control, and a
 # row whose declared core= set names such a case is refused: mutants.excluded-declared; the excluded count is printed as excluded=K).
 # `--param-control` runs preflight-level scenarios on temp tables (no build) and ends `core-mutants: param control ok`.
