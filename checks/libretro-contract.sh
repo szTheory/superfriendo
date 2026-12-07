@@ -104,6 +104,7 @@ SRAM_PASS="$SRAM_FIXTURE_DIR/diag-sram-pass.sfc"
 SRAM_FAIL="$SRAM_FIXTURE_DIR/diag-sram-fail.sfc"
 SRAM_CASES="$WORK/sram-cases.tsv"
 printf '%s\n' blank_guest_write reset_span admission_refusals available_memory active_load_refused \
+  host_capture fresh_restore reset_guest session_isolation fail_twin wrong_size \
   >"$SRAM_CASES" || exit 2
 
 preflight_sram_cases() {
@@ -121,12 +122,12 @@ preflight_sram_cases() {
     fi
     total=$((total + 1))
   done <"$case_manifest"
-  [ "$total" -eq 5 ] || {
+  [ "$total" -eq 11 ] || {
     echo "FAIL-REASON: libretro.contract-sram-case-manifest count=$total" >&2
     return 1
   }
   declarations=$(grep -Ec '^XKQ_SRAM_CASE\([^()]+\);$' "$case_source" || true)
-  [ "$declarations" -eq 5 ] || {
+  [ "$declarations" -eq 11 ] || {
     echo "FAIL-REASON: libretro.contract-sram-case-declarations count=$declarations" >&2
     return 1
   }

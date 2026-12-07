@@ -246,6 +246,9 @@ static uint32_t g_sram_input_polls;
 static uint32_t g_sram_input_states;
 static uint32_t g_sram_callback_errors;
 static uint32_t g_sram_refusal_cases;
+static uint8_t g_sram_captured_bytes[2048];
+static size_t g_sram_captured_size;
+static uint32_t g_sram_capture_valid;
 
 #define XKQ_SRAM_CASE(name) enum { xkq_sram_case_##name = 1 }
 XKQ_SRAM_CASE(blank_guest_write);
@@ -253,6 +256,12 @@ XKQ_SRAM_CASE(reset_span);
 XKQ_SRAM_CASE(admission_refusals);
 XKQ_SRAM_CASE(available_memory);
 XKQ_SRAM_CASE(active_load_refused);
+XKQ_SRAM_CASE(host_capture);
+XKQ_SRAM_CASE(fresh_restore);
+XKQ_SRAM_CASE(reset_guest);
+XKQ_SRAM_CASE(session_isolation);
+XKQ_SRAM_CASE(fail_twin);
+XKQ_SRAM_CASE(wrong_size);
 
 static void *oracle_alloc(void *ctx, uint32_t bytes) {
   (void)ctx;
@@ -834,6 +843,20 @@ static int sram_guest_report(uint16_t kind) {
          strstr(g_mock.logs, "xkq:guest run=") != NULL && strstr(g_mock.logs, expected) != NULL;
 }
 
+static int sram_guest_report_values(size_t log_position, uint16_t verdict, uint16_t failures,
+                                    uint16_t kind, uint16_t sum) {
+  char expected[192];
+  const char *logs;
+  int written;
+  if (log_position > g_mock.logs_used) return 0;
+  written = snprintf(expected, sizeof expected,
+                     "version=1 verdict=0x%04x failures=0x%04x manual=0x%04x auto=0x%04x",
+                     (unsigned)verdict, (unsigned)failures, (unsigned)kind, (unsigned)sum);
+  if (written <= 0 || (size_t)written >= sizeof expected) return 0;
+  logs = &g_mock.logs[log_position];
+  return strstr(logs, "xkq:guest run=") != NULL && strstr(logs, expected) != NULL;
+}
+
 static int sram_signal_observations(void) {
   if (g_mock.log_overflow != 0u || g_sram_callback_errors != 0u) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
@@ -856,6 +879,28 @@ static int sram_signal_observations(void) {
   return 1;
 }
 
+static int sram_signal_observations_since(size_t log_position) {
+  const char *logs;
+  if (log_position > g_mock.logs_used) return 0;
+  logs = &g_mock.logs[log_position];
+  if (g_mock.log_overflow != 0u || g_sram_callback_errors != 0u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "callback/log failure overflow=%u callback-errors=%u",
+                   g_mock.log_overflow, g_sram_callback_errors);
+    return 0;
+  }
+  if (strstr(logs, "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") == NULL ||
+      strstr(logs, "xkq:progress run=") == NULL || strstr(logs, "xkq:guest run=") == NULL ||
+      strstr(logs, "xkq:video run=") == NULL || strstr(logs, "xkq:audio run=") == NULL ||
+      g_sram_video_calls == 0u || g_sram_audio_calls == 0u || g_sram_input_polls == 0u ||
+      g_sram_input_states == 0u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "run segment missing readiness/progress/guest/video/audio/input evidence");
+    return 0;
+  }
+  return 1;
+}
+
 static int sram_run_to_report(mock_api *api, uint16_t kind) {
   uint32_t run;
   for (run = 0u; run < 8u && !sram_guest_report(kind); ++run) run_mock(api);
@@ -865,6 +910,37 @@ static int sram_run_to_report(mock_api *api, uint16_t kind) {
     return 0;
   }
   return sram_signal_observations();
+}
+
+static int sram_run_to_report_values(mock_api *api, size_t log_position, uint16_t verdict,
+                                     uint16_t failures, uint16_t kind, uint16_t sum) {
+  uint32_t run;
+  for (run = 0u; run < 8u &&
+       !sram_guest_report_values(log_position, verdict, failures, kind, sum); ++run) run_mock(api);
+  if (!sram_guest_report_values(log_position, verdict, failures, kind, sum)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "guest report verdict=0x%04x failures=0x%04x kind=%u sum=0x%04x absent after eight runs",
+                   (unsigned)verdict, (unsigned)failures, (unsigned)kind, (unsigned)sum);
+    return 0;
+  }
+  return sram_signal_observations_since(log_position);
+}
+
+static int sram_all_bytes_equal(const uint8_t *bytes, size_t size, uint8_t expected);
+
+static int sram_host_restore_exact(uint8_t *span, size_t span_size,
+                                   const uint8_t *save_bytes, size_t save_size) {
+  if (span == NULL || save_bytes == NULL || span_size == 0u || save_size != span_size) return 0;
+  memcpy(span, save_bytes, span_size);
+  return 1;
+}
+
+static int sram_matches_written_pattern(const uint8_t *bytes, size_t size) {
+  size_t i;
+  if (bytes == NULL || size != 2048u) return 0;
+  for (i = 0u; i < size; ++i)
+    if (bytes[i] != (uint8_t)((i & 0xffu) ^ 0xa5u)) return 0;
+  return 1;
 }
 
 static int sram_run_to_any_guest_report(mock_api *api) {
@@ -1040,6 +1116,279 @@ static int test_sram_reset_span(mock_api *api, const char *content_path) {
   reset_mock_state(MOCK_INPUT_PASS);
   reset_sram_capture();
   if (!sram_run_to_report(api, 2u)) return 0;
+  api->unload_game();
+  return 1;
+}
+
+static int test_sram_host_capture(mock_api *api, const char *content_path) {
+  uint8_t *bytes;
+  size_t size;
+  size_t log_position;
+  g_sram_capture_valid = 0u;
+  g_sram_captured_size = 0u;
+  if (!sram_begin_session(api, content_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "host-capture battery session failed");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != sizeof g_sram_captured_bytes ||
+      !sram_all_bytes_equal(bytes, size, 0u)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "host capture did not begin with a blank exact 2048-byte span");
+    return 0;
+  }
+  log_position = g_mock.logs_used;
+  if (!sram_run_to_report_values(api, log_position, UINT16_C(0x600d), 0u, 1u, UINT16_C(0xfc00)) ||
+      api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
+      api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != size ||
+      !sram_matches_written_pattern(bytes, size)) {
+    if (g_sram_failure[0] == '\0')
+      (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                     "blank guest capture did not produce the independently expected full pattern");
+    return 0;
+  }
+  memcpy(g_sram_captured_bytes, bytes, size);
+  g_sram_captured_size = size;
+  g_sram_capture_valid = 1u;
+  api->unload_game();
+  return api->get_memory_data(RETRO_MEMORY_SAVE_RAM) == NULL &&
+         api->get_memory_size(RETRO_MEMORY_SAVE_RAM) == 0u;
+}
+
+static int test_sram_fresh_restore(mock_api *api, const char *content_path) {
+  uint8_t *bytes;
+  size_t size;
+  size_t log_position;
+  if (g_sram_capture_valid == 0u || g_sram_captured_size != sizeof g_sram_captured_bytes) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "host capture is unavailable for restore");
+    return 0;
+  }
+  if (!sram_begin_session(api, content_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "fresh-restore battery session failed");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != g_sram_captured_size || !sram_all_bytes_equal(bytes, size, 0u) ||
+      !sram_host_restore_exact(bytes, size, g_sram_captured_bytes, g_sram_captured_size) ||
+      memcmp(bytes, g_sram_captured_bytes, size) != 0) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "fresh session did not accept the exact host capture before its first run");
+    return 0;
+  }
+  log_position = g_mock.logs_used;
+  if (!sram_run_to_report_values(api, log_position, UINT16_C(0x600d), 0u, 2u, UINT16_C(0xfc00)) ||
+      api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
+      api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != size ||
+      memcmp(bytes, g_sram_captured_bytes, size) != 0) {
+    if (g_sram_failure[0] == '\0')
+      (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                     "restored guest did not report written boot with unchanged bytes");
+    return 0;
+  }
+  api->unload_game();
+  return 1;
+}
+
+static int test_sram_reset_guest(mock_api *api, const char *content_path) {
+  uint8_t saved[2048];
+  uint8_t *bytes;
+  uint8_t *after_reset;
+  size_t size;
+  size_t log_position;
+  char first_progress[256];
+  char reset_progress[256];
+  if (g_sram_capture_valid == 0u || g_sram_captured_size != sizeof saved) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "host capture is unavailable for reset");
+    return 0;
+  }
+  if (!sram_begin_session(api, content_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "reset-guest battery session failed");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != sizeof saved || !sram_all_bytes_equal(bytes, size, 0u) ||
+      !sram_host_restore_exact(bytes, size, g_sram_captured_bytes, g_sram_captured_size)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "reset guest did not start from exact restored bytes");
+    return 0;
+  }
+  log_position = g_mock.logs_used;
+  if (!sram_run_to_report_values(api, log_position, UINT16_C(0x600d), 0u, 2u, UINT16_C(0xfc00)) ||
+      !sram_copy_log_line(first_progress, sizeof first_progress, "xkq:progress run=")) return 0;
+  memcpy(saved, bytes, sizeof saved);
+  api->reset();
+  after_reset = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  if (after_reset != bytes || api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != size ||
+      after_reset == NULL || memcmp(after_reset, saved, sizeof saved) != 0) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "reset changed the live address, extent, or complete saved payload");
+    return 0;
+  }
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_sram_capture();
+  log_position = g_mock.logs_used;
+  if (!sram_run_to_report_values(api, log_position, UINT16_C(0x600d), 0u, 2u, UINT16_C(0xfc00)) ||
+      !sram_copy_log_line(reset_progress, sizeof reset_progress, "xkq:progress run=") ||
+      strcmp(first_progress, reset_progress) != 0 ||
+      api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
+      api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != size || memcmp(bytes, saved, sizeof saved) != 0) {
+    if (g_sram_failure[0] == '\0')
+      (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                     "reset did not restart the same first-run progress and written guest path");
+    return 0;
+  }
+  api->unload_game();
+  return 1;
+}
+
+static int test_sram_session_isolation(mock_api *api, const char *rom_only_path,
+                                       const char *content_path) {
+  uint8_t *bytes;
+  size_t size;
+  size_t rom_size = 0u;
+  size_t log_position;
+  if (!sram_begin_session(api, content_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "first isolation battery session failed");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != sizeof g_sram_captured_bytes || !sram_all_bytes_equal(bytes, size, 0u)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "first isolation session was not blank");
+    return 0;
+  }
+  log_position = g_mock.logs_used;
+  if (!sram_run_to_report_values(api, log_position, UINT16_C(0x600d), 0u, 1u, UINT16_C(0xfc00)) ||
+      !sram_matches_written_pattern(bytes, size)) return 0;
+  api->unload_game();
+  if (api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != NULL ||
+      api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != 0u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "unload left SAVE_RAM available");
+    return 0;
+  }
+
+  if (!sram_begin_session(api, content_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "fresh isolation battery session failed");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != sizeof g_sram_captured_bytes || !sram_all_bytes_equal(bytes, size, 0u)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "fresh battery session inherited bytes from its prior session");
+    return 0;
+  }
+  log_position = g_mock.logs_used;
+  if (!sram_run_to_report_values(api, log_position, UINT16_C(0x600d), 0u, 1u, UINT16_C(0xfc00)) ||
+      !sram_matches_written_pattern(bytes, size)) return 0;
+  api->unload_game();
+  if (api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != NULL ||
+      api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != 0u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "second unload left SAVE_RAM available");
+    return 0;
+  }
+
+  if (!sram_begin_session(api, content_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "deinit isolation battery session failed");
+    return 0;
+  }
+  api->deinit();
+  if (api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != NULL ||
+      api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != 0u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "deinit left SAVE_RAM available");
+    return 0;
+  }
+  if (!load_bytes(rom_only_path, g_control_content, sizeof g_control_content, &rom_size) ||
+      !sram_begin_bytes(api, g_control_content, rom_size) ||
+      api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != NULL ||
+      api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != 0u ||
+      strstr(g_mock.logs, "xkq:loaded profile=s0-ntsc-lorom region=NTSC ") == NULL) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "later ROM-only session exposed SRAM or changed its legacy route");
+    return 0;
+  }
+  api->unload_game();
+  return 1;
+}
+
+static int test_sram_fail_twin(mock_api *api, const char *content_path) {
+  uint8_t *bytes;
+  size_t size;
+  size_t log_position;
+  if (!sram_begin_session(api, content_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "fail-twin fixture was refused at load");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != sizeof g_sram_captured_bytes || !sram_all_bytes_equal(bytes, size, 0u) ||
+      strstr(g_mock.logs, "xkq:loaded profile=s0-ntsc-lorom-sram ") == NULL) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "fail-twin did not load successfully with a blank raw span");
+    return 0;
+  }
+  log_position = g_mock.logs_used;
+  if (!sram_run_to_report_values(api, log_position, UINT16_C(0xdead), UINT16_C(0x0002),
+                                 1u, UINT16_C(0xfc00)) || !sram_matches_written_pattern(bytes, size)) {
+    if (g_sram_failure[0] == '\0')
+      (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                     "fail-twin guest did not author its sum-only failure and actual 0xfc00 sum");
+    return 0;
+  }
+  api->unload_game();
+  return 1;
+}
+
+static int test_sram_wrong_size(mock_api *api, const char *content_path) {
+  uint8_t original[2048];
+  uint8_t oversized[2100];
+  uint8_t *bytes;
+  size_t size;
+  size_t log_position;
+  if (g_sram_capture_valid == 0u || g_sram_captured_size != sizeof original) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "host capture is unavailable for size controls");
+    return 0;
+  }
+  if (!sram_begin_session(api, content_path)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "wrong-size battery session failed");
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size != sizeof original || !sram_all_bytes_equal(bytes, size, 0u)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure, "wrong-size session did not begin blank");
+    return 0;
+  }
+  memcpy(original, bytes, sizeof original);
+  memcpy(oversized, g_sram_captured_bytes, g_sram_captured_size);
+  memset(&oversized[g_sram_captured_size], 0x5au, sizeof oversized - g_sram_captured_size);
+  if (sram_host_restore_exact(bytes, size, g_sram_captured_bytes, g_sram_captured_size - 1u) ||
+      memcmp(bytes, original, sizeof original) != 0 ||
+      sram_host_restore_exact(bytes, size, oversized, size + 1u) ||
+      memcmp(bytes, original, sizeof original) != 0 ||
+      sram_host_restore_exact(bytes, size, oversized, sizeof oversized) ||
+      memcmp(bytes, original, sizeof original) != 0) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "short, long, or 2100-byte framed host input changed the available span");
+    return 0;
+  }
+  if (!sram_host_restore_exact(bytes, size, g_sram_captured_bytes, g_sram_captured_size) ||
+      memcmp(bytes, g_sram_captured_bytes, size) != 0) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "exact-size host input did not copy the complete raw capture");
+    return 0;
+  }
+  log_position = g_mock.logs_used;
+  if (!sram_run_to_report_values(api, log_position, UINT16_C(0x600d), 0u, 2u, UINT16_C(0xfc00)) ||
+      memcmp(bytes, g_sram_captured_bytes, size) != 0) {
+    if (g_sram_failure[0] == '\0')
+      (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                     "exact-length restore did not reach written guest outcome");
+    return 0;
+  }
   api->unload_game();
   return 1;
 }
@@ -1328,7 +1677,13 @@ static int run_sram_case(const char *module_path, const char *fault_path, const 
       "sram.reset_span",
       "sram.admission_refusals",
       "sram.available_memory",
-      "sram.active_load_refused"};
+      "sram.active_load_refused",
+      "sram.host_capture",
+      "sram.fresh_restore",
+      "sram.reset_guest",
+      "sram.session_isolation",
+      "sram.fail_twin",
+      "sram.wrong_size"};
   void *module = NULL;
   mock_api api;
   size_t content_size = 0u;
@@ -1339,6 +1694,8 @@ static int run_sram_case(const char *module_path, const char *fault_path, const 
   (void)fault_path;
   (void)sram_fail_path;
   g_case_mode = 1u;
+  g_sram_capture_valid = 0u;
+  g_sram_captured_size = 0u;
   reset_mock_state(MOCK_INPUT_PASS);
   if (!load_bytes(sram_pass_path, g_content, sizeof g_content, &content_size) ||
       content_size == 0u || content_size > (size_t)UINT32_MAX) goto output;
@@ -1361,6 +1718,24 @@ static int run_sram_case(const char *module_path, const char *fault_path, const 
   g_sram_failure[0] = '\0';
   results[4] = test_sram_active_load_refused(&api, sram_pass_path, sram_fail_path);
   (void)snprintf(failures[4], sizeof failures[4], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
+  results[5] = test_sram_host_capture(&api, sram_pass_path);
+  (void)snprintf(failures[5], sizeof failures[5], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
+  results[6] = test_sram_fresh_restore(&api, sram_pass_path);
+  (void)snprintf(failures[6], sizeof failures[6], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
+  results[7] = test_sram_reset_guest(&api, sram_pass_path);
+  (void)snprintf(failures[7], sizeof failures[7], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
+  results[8] = test_sram_session_isolation(&api, rom_only_path, sram_pass_path);
+  (void)snprintf(failures[8], sizeof failures[8], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
+  results[9] = test_sram_fail_twin(&api, sram_fail_path);
+  (void)snprintf(failures[9], sizeof failures[9], "%s", g_sram_failure);
+  g_sram_failure[0] = '\0';
+  results[10] = test_sram_wrong_size(&api, sram_pass_path);
+  (void)snprintf(failures[10], sizeof failures[10], "%s", g_sram_failure);
   api.deinit();
   status = 0;
 output:
@@ -1384,8 +1759,21 @@ output:
     printf("# available-memory battery=2048 ROM-only=NULL/0 alternate-declaration=32768 zero-filled=pass\n");
   if (results[4] != 0)
     printf("# active-load-refusals malformed=pass valid-fail-twin=pass span=preserved progress-report=matched\n");
-  return status != 0 ? status :
-         (results[0] != 0 && results[1] != 0 && results[2] != 0 && results[3] != 0 && results[4] != 0 ? 0 : 1);
+  if (results[5] != 0)
+    printf("# host-capture span=2048 blank-kind=1 full-pattern=verified save-bytes=omitted\n");
+  if (results[6] != 0)
+    printf("# fresh-restore span=2048 restored-before-first-run=pass written-kind=2 full-bytes=verified\n");
+  if (results[7] != 0)
+    printf("# reset-guest same-span=pass same-first-progress=pass written-kind=2\n");
+  if (results[8] != 0)
+    printf("# session-isolation unload=unavailable fresh-battery=blank deinit=unavailable ROM-only=unavailable\n");
+  if (results[9] != 0)
+    printf("# fail-twin load=accepted guest-verdict=0xdead failure-bits=0x0002 actual-sum=0xfc00\n");
+  if (results[10] != 0)
+    printf("# wrong-size exact-host-policy short=2047 long=2049 framed=2100 rejected=pass exact=restored\n");
+  if (status != 0) return status;
+  for (i = 0u; i < sizeof names / sizeof names[0]; ++i) if (results[i] == 0) return 1;
+  return 0;
 }
 
 static int check_replay_capture(void) {
