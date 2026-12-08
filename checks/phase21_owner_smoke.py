@@ -2350,6 +2350,34 @@ def _remove_cleanup_binding_file(
         return False
 
 
+def _remove_created_cleanup_binding_file(
+    parent_fd: int,
+    binding_name: str,
+    binding_fd: int,
+    binding_identity: tuple[int, int],
+) -> bool:
+    """Unlink a setup sidecar only while both its name and descriptor match."""
+    try:
+        entry = os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
+        pinned = os.fstat(binding_fd)
+        if (
+            not stat.S_ISREG(entry.st_mode)
+            or not stat.S_ISREG(pinned.st_mode)
+            or (entry.st_dev, entry.st_ino) != binding_identity
+            or (pinned.st_dev, pinned.st_ino) != binding_identity
+        ):
+            return False
+        os.unlink(binding_name, dir_fd=parent_fd)
+        os.fsync(parent_fd)
+        try:
+            os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
+            return False
+        except FileNotFoundError:
+            return True
+    except OSError:
+        return False
+
+
 def _assessment_has_unresolved_transaction_at(root_fd: int) -> bool:
     for name in (".phase21-journal.json", ".phase21-original-backup"):
         try:
@@ -2781,6 +2809,7 @@ def _safe_remove_root(
     binding_name = f".{name}.phase21-cleanup.json"
     binding_fd = -1
     binding_identity: tuple[int, int] | None = None
+    binding_record_durable = False
     record: dict[str, Any] | None = None
     marker_fd = -1
 
@@ -2826,18 +2855,6 @@ def _safe_remove_root(
         except (OSError, RuntimeError, ValueError, TypeError):
             return False
         return False
-
-    def discard_unpersisted_binding() -> None:
-        if binding_fd < 0 or binding_identity is None:
-            return
-        try:
-            entry = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-            pinned = os.fstat(root_fd)
-            if (entry.st_dev, entry.st_ino) != (pinned.st_dev, pinned.st_ino):
-                return
-            _remove_cleanup_binding_file(parent_fd, binding_name, binding_identity)
-        except OSError:
-            return
 
     try:
         if (
@@ -2896,29 +2913,47 @@ def _safe_remove_root(
             "marker_dev": marker_identity[0],
             "marker_ino": marker_identity[1],
         }
-        binding_fd = os.open(
-            binding_name,
-            os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
-            0o600,
-            dir_fd=parent_fd,
-        )
-        os.fchmod(binding_fd, 0o600)
-        fcntl.flock(binding_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        binding_info = os.fstat(binding_fd)
-        binding_identity = (binding_info.st_dev, binding_info.st_ino)
-        if not stat.S_ISREG(binding_info.st_mode) or binding_info.st_uid != os.getuid() or stat.S_IMODE(binding_info.st_mode) != 0o600 or binding_info.st_nlink != 1:
-            return False
-        if isinstance(binding, dict):
-            binding.update(
-                {
-                    "cleanup_binding_name": binding_name,
-                    "cleanup_binding_fd": binding_fd,
-                    "cleanup_binding_identity": binding_identity,
-                    "cleanup_record": record,
-                }
-            )
         with _blocked_sigint():
+            binding_fd = os.open(
+                binding_name,
+                os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                0o600,
+                dir_fd=parent_fd,
+            )
+            binding_info = os.fstat(binding_fd)
+            binding_identity = (binding_info.st_dev, binding_info.st_ino)
+            if isinstance(binding, dict):
+                binding.update(
+                    {
+                        "cleanup_binding_name": binding_name,
+                        "cleanup_binding_fd": binding_fd,
+                        "cleanup_binding_identity": binding_identity,
+                        "cleanup_record": record,
+                    }
+                )
+            if callable(boundary):
+                boundary("after-cleanup-sidecar-open")
+            os.fchmod(binding_fd, 0o600)
+            if callable(boundary):
+                boundary("after-cleanup-sidecar-fchmod")
+            fcntl.flock(binding_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if callable(boundary):
+                boundary("after-cleanup-sidecar-lock")
+            binding_info = os.fstat(binding_fd)
+            if (
+                not stat.S_ISREG(binding_info.st_mode)
+                or binding_info.st_uid != os.getuid()
+                or stat.S_IMODE(binding_info.st_mode) != 0o600
+                or binding_info.st_nlink != 1
+                or (binding_info.st_dev, binding_info.st_ino) != binding_identity
+            ):
+                raise OSError("cleanup sidecar identity changed during setup")
+            if callable(boundary):
+                boundary("after-cleanup-sidecar-fstat")
             _write_cleanup_binding(parent_fd, binding_name, binding_fd, binding_identity, record)
+            binding_record_durable = True
+            if callable(boundary):
+                boundary("after-cleanup-sidecar-initial-write")
         if callable(boundary):
             boundary("after-cleanup-binding-persisted")
             boundary("before-root-quarantine")
@@ -2937,15 +2972,45 @@ def _safe_remove_root(
             return True
         return False
     except BaseException:
-        if record is not None and record.get("phase") in {"prepared", "renamed", "restored"}:
+        if binding_fd >= 0 and binding_identity is None:
+            try:
+                binding_info = os.fstat(binding_fd)
+                binding_identity = (binding_info.st_dev, binding_info.st_ino)
+            except OSError:
+                pass
+        if binding_fd >= 0 and binding_identity is not None and record is not None and not binding_record_durable:
+            with _blocked_sigint():
+                try:
+                    _write_cleanup_binding(parent_fd, binding_name, binding_fd, binding_identity, record)
+                    binding_record_durable = True
+                except BaseException:
+                    _remove_created_cleanup_binding_file(
+                        parent_fd,
+                        binding_name,
+                        binding_fd,
+                        binding_identity,
+                    )
+        if binding_record_durable and record is not None and record.get("phase") in {"prepared", "renamed", "restored"}:
             restore_before_removal()
-        elif binding_identity is None:
-            discard_unpersisted_binding()
+        elif binding_fd >= 0 and binding_identity is not None and not binding_record_durable:
+            _remove_created_cleanup_binding_file(
+                parent_fd,
+                binding_name,
+                binding_fd,
+                binding_identity,
+            )
         return False
     finally:
         if marker_fd >= 0:
             try:
                 os.close(marker_fd)
+            except OSError:
+                pass
+        if binding_fd >= 0:
+            if isinstance(binding, dict) and binding.get("cleanup_binding_fd") == binding_fd:
+                binding["cleanup_binding_fd"] = -1
+            try:
+                os.close(binding_fd)
             except OSError:
                 pass
 

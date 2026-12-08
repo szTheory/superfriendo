@@ -2765,6 +2765,60 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 self.assertTrue(owner_module._safe_remove_root(recovered_root, binding=recovered_binding))
                 owner_module._close_root_binding(recovered_binding)
 
+    def test_cleanup_sidecar_setup_faults_leave_no_unreadable_binding(self) -> None:
+        boundaries = (
+            "after-cleanup-sidecar-open",
+            "after-cleanup-sidecar-fchmod",
+            "after-cleanup-sidecar-lock",
+            "after-cleanup-sidecar-fstat",
+            "after-cleanup-sidecar-initial-write",
+        )
+        for interrupted_at in boundaries:
+            for fault_kind in ("interrupt", "io"):
+                with self.subTest(boundary=interrupted_at, fault=fault_kind), tempfile.TemporaryDirectory(
+                    prefix="phase21-sidecar-setup-fault-"
+                ) as directory:
+                    parent = Path(directory).resolve(strict=True)
+                    root_binding: dict[str, object] = {}
+                    root = owner_module.create_private_root(parent, root_binding=root_binding)
+                    root_name = str(root_binding["name"])
+                    sidecar = parent / f".{root_name}.phase21-cleanup.json"
+                    opened_sidecars: list[int] = []
+
+                    def inject(boundary: str) -> None:
+                        if boundary == "after-cleanup-sidecar-open":
+                            opened_sidecars.append(int(root_binding["cleanup_binding_fd"]))
+                        if boundary != interrupted_at:
+                            return
+                        if fault_kind == "interrupt":
+                            raise KeyboardInterrupt
+                        raise OSError(getattr(os, "EIO", 5), "synthetic sidecar setup failure")
+
+                    self.assertFalse(
+                        owner_module._safe_remove_root(
+                            root,
+                            binding=root_binding,
+                            boundary=inject,
+                        )
+                    )
+
+                    self.assertTrue(root.exists(), "setup failure must not start root deletion")
+                    self.assertTrue(opened_sidecars, "the cleanup sidecar should have been created before injection")
+                    with self.assertRaises(OSError):
+                        os.fstat(opened_sidecars[0])
+                    if sidecar.exists():
+                        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+                        self.assertTrue(owner_module._valid_cleanup_binding(payload, root_name))
+
+                    recovered_binding: dict[str, object] = {}
+                    recovered_root = owner_module.create_private_root(parent, root_binding=recovered_binding)
+                    self.assertFalse(sidecar.exists(), "startup must remove any valid retained cleanup binding")
+                    if root.exists():
+                        self.assertTrue(owner_module._safe_remove_root(root, binding=root_binding))
+                    self.assertTrue(owner_module._safe_remove_root(recovered_root, binding=recovered_binding))
+                    owner_module._close_root_binding(root_binding)
+                    owner_module._close_root_binding(recovered_binding)
+
     def test_private_root_creation_refuses_a_cleanup_binding_locked_by_another_operation(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-root-cleanup-active-binding-") as directory:
             parent = Path(directory).resolve(strict=True)
