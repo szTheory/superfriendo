@@ -10,6 +10,7 @@ Private request bytes and process/window details stay in task-owned scratch.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import ctypes
 import fcntl
 import hashlib
@@ -199,6 +200,8 @@ def create_private_root(
     try:
         parent = Path(temp_parent or tempfile.gettempdir()).resolve(strict=True)
         parent_identity, parent_fd = _open_private_directory(parent)
+        if not _recover_pending_root_cleanups(parent, parent_identity, parent_fd):
+            raise PrivateInputError("runtime.root-invalid")
         name = f"superfriendo-phase21-owner-{os.getpid()}-{uuid.uuid4().hex}"
         root = parent / name
         _check_private_directory(parent, parent_identity, parent_fd)
@@ -2203,6 +2206,144 @@ def _rename_noreplace_at(directory_fd: int, source: str, destination: str) -> No
         raise OSError(error_number or getattr(os, "EIO", 5), "no-replace rename failed")
 
 
+@contextmanager
+def _blocked_sigint():
+    mask_signals = getattr(signal, "pthread_sigmask", None)
+    if not callable(mask_signals):
+        yield
+        return
+    prior = mask_signals(signal.SIG_BLOCK, {signal.SIGINT})
+    try:
+        yield
+    finally:
+        mask_signals(signal.SIG_SETMASK, prior)
+
+
+_ROOT_CLEANUP_SCHEMA = "phase21-root-cleanup-v1"
+_ROOT_CLEANUP_PHASES = {"prepared", "renamed", "restored", "removing", "contents-removed", "complete"}
+
+
+def _write_cleanup_binding(
+    parent_fd: int,
+    binding_name: str,
+    binding_fd: int,
+    binding_identity: tuple[int, int],
+    record: Mapping[str, Any],
+) -> None:
+    entry = os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
+    pinned = os.fstat(binding_fd)
+    if (
+        not stat.S_ISREG(entry.st_mode)
+        or stat.S_ISLNK(entry.st_mode)
+        or entry.st_uid != os.getuid()
+        or stat.S_IMODE(entry.st_mode) != 0o600
+        or entry.st_nlink != 1
+        or (entry.st_dev, entry.st_ino) != binding_identity
+        or (pinned.st_dev, pinned.st_ino) != binding_identity
+    ):
+        raise OSError("cleanup binding identity changed")
+    payload = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    if len(payload) > 4096:
+        raise OSError("cleanup binding exceeded its fixed size")
+    os.lseek(binding_fd, 0, os.SEEK_SET)
+    os.ftruncate(binding_fd, 0)
+    offset = 0
+    while offset < len(payload):
+        offset += os.write(binding_fd, payload[offset:])
+    os.fsync(binding_fd)
+    os.fsync(parent_fd)
+
+
+def _valid_cleanup_binding(record: Any, expected_root_name: str) -> bool:
+    keys = {
+        "schema", "root_name", "quarantine_name", "phase", "dev", "ino", "uid", "gid", "mode",
+        "acl_sha256", "marker_dev", "marker_ino",
+    }
+    return (
+        isinstance(record, dict)
+        and set(record) == keys
+        and record.get("schema") == _ROOT_CLEANUP_SCHEMA
+        and record.get("root_name") == expected_root_name
+        and isinstance(record.get("quarantine_name"), str)
+        and Path(record["quarantine_name"]).name == record["quarantine_name"]
+        and record["quarantine_name"].startswith(f".{expected_root_name}.cleanup-")
+        and re.fullmatch(r"[a-f0-9]{32}", record["quarantine_name"][len(f".{expected_root_name}.cleanup-"):]) is not None
+        and record.get("phase") in _ROOT_CLEANUP_PHASES
+        and all(type(record.get(key)) is int and record[key] >= 0 for key in ("dev", "ino", "uid", "gid", "mode", "marker_dev", "marker_ino"))
+        and record["uid"] == os.getuid()
+        and record["mode"] == 0o700
+        and isinstance(record.get("acl_sha256"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", record["acl_sha256"]) is not None
+    )
+
+
+def _cleanup_entry_state(
+    parent_fd: int,
+    entry_name: str,
+    record: Mapping[str, Any],
+) -> tuple[str, int]:
+    """Open and pin the expected cleanup root entry without following links."""
+    try:
+        entry = os.stat(entry_name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return "missing", -1
+    except OSError:
+        return "unsafe", -1
+    expected_identity = (record["dev"], record["ino"])
+    if (
+        not stat.S_ISDIR(entry.st_mode)
+        or stat.S_ISLNK(entry.st_mode)
+        or (entry.st_dev, entry.st_ino) != expected_identity
+        or entry.st_uid != record["uid"]
+        or entry.st_gid != record["gid"]
+        or stat.S_IMODE(entry.st_mode) != record["mode"]
+    ):
+        return "unsafe", -1
+    try:
+        fd = os.open(
+            entry_name,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=parent_fd,
+        )
+    except OSError:
+        return "unsafe", -1
+    try:
+        pinned = os.fstat(fd)
+        if (
+            (pinned.st_dev, pinned.st_ino) != expected_identity
+            or pinned.st_uid != record["uid"]
+            or pinned.st_gid != record["gid"]
+            or stat.S_IMODE(pinned.st_mode) != record["mode"]
+            or _directory_acl_fingerprint(fd) != record["acl_sha256"]
+        ):
+            os.close(fd)
+            return "unsafe", -1
+    except Exception:
+        os.close(fd)
+        return "unsafe", -1
+    return "match", fd
+
+
+def _remove_cleanup_binding_file(
+    parent_fd: int,
+    binding_name: str,
+    binding_identity: tuple[int, int],
+) -> bool:
+    try:
+        current = os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
+        if not stat.S_ISREG(current.st_mode) or (current.st_dev, current.st_ino) != binding_identity:
+            return False
+        os.unlink(binding_name, dir_fd=parent_fd)
+        os.fsync(parent_fd)
+        try:
+            os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
+            return False
+        except FileNotFoundError:
+            return True
+    except OSError:
+        return False
+
+
 def _assessment_has_unresolved_transaction_at(root_fd: int) -> bool:
     for name in (".phase21-journal.json", ".phase21-original-backup"):
         try:
@@ -2358,13 +2499,270 @@ def _remove_private_tree_contents(
         return False
 
 
+def _persisted_root_cleanup(
+    *,
+    parent: Path,
+    parent_identity: Mapping[str, Any],
+    parent_fd: int,
+    binding_name: str,
+    binding_fd: int,
+    binding_identity: tuple[int, int],
+    root_fd: int,
+    record: dict[str, Any],
+    boundary: Callable[[str], None] | None = None,
+) -> bool:
+    """Resume a parent-journaled cleanup only while its root inode is still pinned."""
+    root_identity = (record["dev"], record["ino"])
+    root_info = os.fstat(root_fd)
+    if (
+        (root_info.st_dev, root_info.st_ino) != root_identity
+        or root_info.st_uid != record["uid"]
+        or root_info.st_gid != record["gid"]
+        or stat.S_IMODE(root_info.st_mode) != record["mode"]
+        or _directory_acl_fingerprint(root_fd) != record["acl_sha256"]
+    ):
+        return False
+
+    root_name = record["root_name"]
+    quarantine = record["quarantine_name"]
+    phase = record["phase"]
+
+    def persist_phase(new_phase: str) -> None:
+        record["phase"] = new_phase
+        _write_cleanup_binding(parent_fd, binding_name, binding_fd, binding_identity, record)
+
+    def names_state() -> tuple[tuple[str, int], tuple[str, int]]:
+        original_state = _cleanup_entry_state(parent_fd, root_name, record)
+        quarantine_state = _cleanup_entry_state(parent_fd, quarantine, record)
+        return original_state, quarantine_state
+
+    try:
+        if phase == "complete":
+            original_state, quarantine_state = names_state()
+            if original_state[0] != "missing" or quarantine_state[0] != "missing":
+                for _state, fd in (original_state, quarantine_state):
+                    if fd >= 0:
+                        os.close(fd)
+                return False
+            return _remove_cleanup_binding_file(parent_fd, binding_name, binding_identity)
+
+        original_state, quarantine_state = names_state()
+        for state, fd in (original_state, quarantine_state):
+            if state[0] == "unsafe":
+                for _other_state, other_fd in (original_state, quarantine_state):
+                    if other_fd >= 0:
+                        os.close(other_fd)
+                return False
+        if original_state[0] == "match" and quarantine_state[0] == "match":
+            for _state, fd in (original_state, quarantine_state):
+                if fd >= 0:
+                    os.close(fd)
+            return False
+        if original_state[0] == "missing" and quarantine_state[0] == "missing":
+            return False
+
+        # A pre-removal interruption always restores the exact inode to its
+        # registered name. A later recovery invocation may then restart the
+        # quarantine sequence from that name.
+        if phase in {"prepared", "renamed", "restored"} and quarantine_state[0] == "match":
+            if original_state[0] != "missing":
+                os.close(quarantine_state[1])
+                return False
+            os.close(quarantine_state[1])
+            with _blocked_sigint():
+                _rename_noreplace_at(parent_fd, quarantine, root_name)
+                os.fsync(parent_fd)
+                persist_phase("restored")
+            if callable(boundary):
+                boundary("after-root-quarantine-restored")
+            original_state, quarantine_state = names_state()
+        for _state, fd in (original_state, quarantine_state):
+            if fd >= 0:
+                os.close(fd)
+
+        # Ensure active deletion always uses the registered quarantine name.
+        if quarantine_state[0] == "missing":
+            if original_state[0] != "match":
+                return False
+            with _blocked_sigint():
+                _rename_noreplace_at(parent_fd, root_name, quarantine)
+                os.fsync(parent_fd)
+                if callable(boundary):
+                    boundary("after-root-quarantine-rename")
+                persist_phase("renamed")
+            if callable(boundary):
+                boundary("after-root-quarantine-bookkeeping")
+                boundary("after-root-quarantine")
+        elif quarantine_state[0] != "match" or original_state[0] != "missing":
+            return False
+
+        if record["phase"] not in {"removing", "contents-removed"}:
+            with _blocked_sigint():
+                persist_phase("removing")
+            if callable(boundary):
+                boundary("after-root-removal-bookkeeping")
+        if record["phase"] == "removing":
+            current_state, current_fd = _cleanup_entry_state(parent_fd, quarantine, record)
+            if current_state != "match":
+                if current_fd >= 0:
+                    os.close(current_fd)
+                return False
+            os.close(current_fd)
+            if not _remove_private_tree_contents(root_fd, boundary=boundary):
+                return False
+            if os.listdir(root_fd):
+                return False
+            with _blocked_sigint():
+                persist_phase("contents-removed")
+        if record["phase"] != "contents-removed" or os.listdir(root_fd):
+            return False
+        if callable(boundary):
+            boundary("before-root-rmdir")
+        with _blocked_sigint():
+            final_state, final_fd = _cleanup_entry_state(parent_fd, quarantine, record)
+            if final_state != "match":
+                if final_fd >= 0:
+                    os.close(final_fd)
+                return False
+            os.close(final_fd)
+            final_pinned = os.fstat(root_fd)
+            final_entry = os.stat(quarantine, dir_fd=parent_fd, follow_symlinks=False)
+            if (final_entry.st_dev, final_entry.st_ino) != (final_pinned.st_dev, final_pinned.st_ino):
+                return False
+            os.rmdir(quarantine, dir_fd=parent_fd)
+            os.fsync(parent_fd)
+            persist_phase("complete")
+            if callable(boundary):
+                boundary("after-root-rmdir")
+            if not _remove_cleanup_binding_file(parent_fd, binding_name, binding_identity):
+                return False
+        _check_private_directory(parent, parent_identity, parent_fd)
+        try:
+            os.stat(root_name, dir_fd=parent_fd, follow_symlinks=False)
+            return False
+        except FileNotFoundError:
+            pass
+        try:
+            os.stat(quarantine, dir_fd=parent_fd, follow_symlinks=False)
+            return False
+        except FileNotFoundError:
+            pass
+        try:
+            os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
+            return False
+        except FileNotFoundError:
+            return True
+    except BaseException:
+        raise
+
+
+def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, Any], parent_fd: int) -> bool:
+    """Resume only recognizable, locked task-root cleanup bindings in this pinned temp parent."""
+    prefix = ".superfriendo-phase21-owner-"
+    suffix = ".phase21-cleanup.json"
+    try:
+        _check_private_directory(parent, parent_identity, parent_fd)
+        for binding_name in os.listdir(parent_fd):
+            if not binding_name.startswith(prefix) or not binding_name.endswith(suffix):
+                continue
+            root_name = binding_name[1 : -len(suffix)]
+            if re.fullmatch(r"superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}", root_name) is None:
+                return False
+            binding_fd = os.open(
+                binding_name,
+                os.O_RDWR | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                dir_fd=parent_fd,
+            )
+            try:
+                info = os.fstat(binding_fd)
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600
+                    or info.st_nlink != 1
+                    or info.st_size > 4096
+                ):
+                    return False
+                try:
+                    fcntl.flock(binding_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                payload = os.read(binding_fd, 4097)
+                try:
+                    record = json.loads(payload.decode("utf-8", errors="strict"))
+                except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+                    return False
+                if len(payload) > 4096 or not _valid_cleanup_binding(record, root_name):
+                    return False
+                binding_identity = (info.st_dev, info.st_ino)
+                candidates = []
+                for candidate in (record["root_name"], record["quarantine_name"]):
+                    state, candidate_fd = _cleanup_entry_state(parent_fd, candidate, record)
+                    if state == "unsafe":
+                        for _candidate, candidate_fd2 in candidates:
+                            os.close(candidate_fd2)
+                        return False
+                    if state == "match":
+                        candidates.append((candidate, candidate_fd))
+                if record["phase"] == "complete":
+                    if candidates:
+                        for _candidate, candidate_fd in candidates:
+                            os.close(candidate_fd)
+                        return False
+                    if not _remove_cleanup_binding_file(parent_fd, binding_name, binding_identity):
+                        return False
+                    continue
+                if len(candidates) != 1:
+                    for _candidate, candidate_fd in candidates:
+                        os.close(candidate_fd)
+                    return False
+                root_fd = candidates[0][1]
+                try:
+                    task_binding = {
+                        "root": parent / record["root_name"],
+                        "name": record["root_name"],
+                        "parent": parent,
+                        "parent_fd": parent_fd,
+                        "parent_identity": parent_identity,
+                        "root_fd": root_fd,
+                        "root_identity": {"components": [{
+                            "dev": record["dev"], "ino": record["ino"], "uid": record["uid"],
+                            "gid": record["gid"], "mode": record["mode"], "acl_sha256": record["acl_sha256"],
+                        }]},
+                        "marker_identity": (record["marker_dev"], record["marker_ino"]),
+                        "cleanup_binding_name": binding_name,
+                        "cleanup_binding_fd": binding_fd,
+                        "cleanup_binding_identity": binding_identity,
+                        "cleanup_record": record,
+                    }
+                    if not _persisted_root_cleanup(
+                        parent=parent,
+                        parent_identity=parent_identity,
+                        parent_fd=parent_fd,
+                        binding_name=binding_name,
+                        binding_fd=binding_fd,
+                        binding_identity=binding_identity,
+                        root_fd=root_fd,
+                        record=record,
+                    ):
+                        return False
+                finally:
+                    os.close(root_fd)
+            finally:
+                os.close(binding_fd)
+        _check_private_directory(parent, parent_identity, parent_fd)
+        return True
+    except Exception:
+        return False
+
+
 def _safe_remove_root(
     root: Path,
     *,
     binding: Mapping[str, Any] | None = None,
     boundary: Callable[[str], None] | None = None,
 ) -> bool:
-    """Remove only the exact assessment root pinned at creation, using a quarantine rename."""
+    """Remove the assessment root via a durable parent-side cleanup binding."""
     if not isinstance(binding, Mapping) or binding.get("root") != root:
         return False
     parent_fd = binding.get("parent_fd", -1)
@@ -2388,8 +2786,11 @@ def _safe_remove_root(
     ):
         return False
 
-    quarantine = f".{name}.cleanup-{uuid.uuid4().hex}"
-    quarantined = False
+    binding_name = f".{name}.phase21-cleanup.json"
+    binding_fd = -1
+    binding_identity: tuple[int, int] | None = None
+    record: dict[str, Any] | None = None
+    marker_fd = -1
 
     def root_fd_identity_ok() -> bool:
         try:
@@ -2403,19 +2804,49 @@ def _safe_remove_root(
         except (OSError, KeyError, IndexError, TypeError, RuntimeError, ValueError):
             return False
 
-    def restore_quarantine() -> bool:
-        try:
-            os.stat(quarantine, dir_fd=parent_fd, follow_symlinks=False)
-            # The quarantined name may be the replacement symlink/directory
-            # detected after the rename. Restore that entry without following
-            # it; never unlink it or traverse its target.
-            _rename_noreplace_at(parent_fd, quarantine, name)
-            os.fsync(parent_fd)
-            return True
-        except OSError:
+    def restore_before_removal() -> bool:
+        if record is None or binding_fd < 0 or binding_identity is None:
             return False
+        root_name = record["root_name"]
+        quarantine_name = record["quarantine_name"]
+        try:
+            original_state, original_fd = _cleanup_entry_state(parent_fd, root_name, record)
+            quarantine_state, quarantine_fd = _cleanup_entry_state(parent_fd, quarantine_name, record)
+            if original_fd >= 0:
+                os.close(original_fd)
+            if quarantine_state == "match" and quarantine_fd >= 0:
+                os.close(quarantine_fd)
+                if original_state != "missing":
+                    return False
+                with _blocked_sigint():
+                    _rename_noreplace_at(parent_fd, quarantine_name, root_name)
+                    os.fsync(parent_fd)
+                    record["phase"] = "restored"
+                    _write_cleanup_binding(parent_fd, binding_name, binding_fd, binding_identity, record)
+                return True
+            if quarantine_fd >= 0:
+                os.close(quarantine_fd)
+            if original_state == "match" and quarantine_state == "missing":
+                with _blocked_sigint():
+                    record["phase"] = "restored"
+                    _write_cleanup_binding(parent_fd, binding_name, binding_fd, binding_identity, record)
+                return True
+        except (OSError, RuntimeError, ValueError, TypeError):
+            return False
+        return False
 
-    marker_fd = -1
+    def discard_unpersisted_binding() -> None:
+        if binding_fd < 0 or binding_identity is None:
+            return
+        try:
+            entry = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            pinned = os.fstat(root_fd)
+            if (entry.st_dev, entry.st_ino) != (pinned.st_dev, pinned.st_ino):
+                return
+            _remove_cleanup_binding_file(parent_fd, binding_name, binding_identity)
+        except OSError:
+            return
+
     try:
         if (
             not getattr(os, "O_NOFOLLOW", 0)
@@ -2456,59 +2887,68 @@ def _safe_remove_root(
             or not _private_tree_owned_and_nofollow(root_fd)
         ):
             return False
-        if callable(boundary):
-            boundary("before-root-quarantine")
         _check_private_directory(parent, parent_identity, parent_fd)
-        _rename_noreplace_at(parent_fd, name, quarantine)
-        quarantined = True
+        quarantine_name = f".{name}.cleanup-{uuid.uuid4().hex}"
+        component = root_identity["components"][-1]
+        record = {
+            "schema": _ROOT_CLEANUP_SCHEMA,
+            "root_name": name,
+            "quarantine_name": quarantine_name,
+            "phase": "prepared",
+            "dev": component["dev"],
+            "ino": component["ino"],
+            "uid": component["uid"],
+            "gid": component["gid"],
+            "mode": component["mode"],
+            "acl_sha256": component["acl_sha256"],
+            "marker_dev": marker_identity[0],
+            "marker_ino": marker_identity[1],
+        }
+        binding_fd = os.open(
+            binding_name,
+            os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+            dir_fd=parent_fd,
+        )
+        os.fchmod(binding_fd, 0o600)
+        fcntl.flock(binding_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        binding_info = os.fstat(binding_fd)
+        binding_identity = (binding_info.st_dev, binding_info.st_ino)
+        if not stat.S_ISREG(binding_info.st_mode) or binding_info.st_uid != os.getuid() or stat.S_IMODE(binding_info.st_mode) != 0o600 or binding_info.st_nlink != 1:
+            return False
         if isinstance(binding, dict):
-            binding["quarantine_name"] = quarantine
-            binding["cleanup_phase"] = "renamed"
-        os.fsync(parent_fd)
-        moved = os.stat(quarantine, dir_fd=parent_fd, follow_symlinks=False)
-        pinned_root = os.fstat(root_fd)
-        if (
-            not stat.S_ISDIR(moved.st_mode)
-            or stat.S_ISLNK(moved.st_mode)
-            or (moved.st_dev, moved.st_ino) != (pinned_root.st_dev, pinned_root.st_ino)
-        ):
-            restore_quarantine()
-            return False
-        if (
-            not root_fd_identity_ok()
-            or _assessment_has_unresolved_transaction_at(root_fd)
-            or ".phase21-lease" in os.listdir(root_fd)
-            or not _private_tree_owned_and_nofollow(root_fd)
-        ):
-            restore_quarantine()
-            return False
+            binding.update(
+                {
+                    "cleanup_binding_name": binding_name,
+                    "cleanup_binding_fd": binding_fd,
+                    "cleanup_binding_identity": binding_identity,
+                    "cleanup_record": record,
+                }
+            )
+        with _blocked_sigint():
+            _write_cleanup_binding(parent_fd, binding_name, binding_fd, binding_identity, record)
         if callable(boundary):
-            boundary("after-root-quarantine")
-        if not _remove_private_tree_contents(root_fd, boundary=boundary):
-            return False
-        if os.listdir(root_fd):
-            return False
-        if callable(boundary):
-            boundary("before-root-rmdir")
-        final_entry = os.stat(quarantine, dir_fd=parent_fd, follow_symlinks=False)
-        pinned_root = os.fstat(root_fd)
-        if (
-            not stat.S_ISDIR(final_entry.st_mode)
-            or stat.S_ISLNK(final_entry.st_mode)
-            or (final_entry.st_dev, final_entry.st_ino) != (pinned_root.st_dev, pinned_root.st_ino)
-        ):
-            return False
-        os.rmdir(quarantine, dir_fd=parent_fd)
-        os.fsync(parent_fd)
-        _check_private_directory(parent, parent_identity, parent_fd)
-        try:
-            os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-            return False
-        except FileNotFoundError:
+            boundary("after-cleanup-binding-persisted")
+            boundary("before-root-quarantine")
+        outcome = _persisted_root_cleanup(
+            parent=parent,
+            parent_identity=parent_identity,
+            parent_fd=parent_fd,
+            binding_name=binding_name,
+            binding_fd=binding_fd,
+            binding_identity=binding_identity,
+            root_fd=root_fd,
+            record=record,
+            boundary=boundary,
+        )
+        if outcome:
             return True
+        return False
     except BaseException:
-        if quarantined:
-            restore_quarantine()
+        if record is not None and record.get("phase") in {"prepared", "renamed", "restored"}:
+            restore_before_removal()
+        elif binding_identity is None:
+            discard_unpersisted_binding()
         return False
     finally:
         if marker_fd >= 0:
@@ -2519,7 +2959,7 @@ def _safe_remove_root(
 
 
 def _close_root_binding(binding: dict[str, Any]) -> None:
-    for descriptor_name in ("root_fd", "parent_fd"):
+    for descriptor_name in ("root_fd", "parent_fd", "cleanup_binding_fd"):
         descriptor = binding.get(descriptor_name)
         if type(descriptor) is int and descriptor >= 0:
             try:

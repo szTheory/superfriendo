@@ -2663,7 +2663,8 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             def replace_quarantine(boundary: str) -> None:
                 if boundary != "after-root-quarantine":
                     return
-                quarantine = parent / str(first_binding["quarantine_name"])
+                cleanup_record = first_binding["cleanup_record"]
+                quarantine = parent / str(cleanup_record["quarantine_name"])
                 quarantine.rename(moved_original)
                 quarantine.symlink_to(second, target_is_directory=True)
 
@@ -2675,18 +2676,65 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                         boundary=replace_quarantine,
                     )
                 )
-                quarantine = parent / str(first_binding["quarantine_name"])
+                cleanup_record = first_binding["cleanup_record"]
+                quarantine = parent / str(cleanup_record["quarantine_name"])
                 self.assertTrue(quarantine.is_symlink())
                 self.assertEqual((second / "phase21-owner").read_bytes(), before["marker"])
                 self.assertEqual((lease / "owner").read_bytes(), before["lease"])
                 self.assertEqual(journal.read_bytes(), before["journal"])
                 self.assertEqual(backup.read_bytes(), before["backup"])
-                self.assertFalse((moved_original / "phase21-owner").exists())
+                self.assertTrue(
+                    (moved_original / "phase21-owner").exists(),
+                    "a renamed pinned root must be preserved when the quarantine entry is substituted",
+                )
             finally:
-                if moved_original.is_dir() and not moved_original.is_symlink():
-                    moved_original.rmdir()
                 owner_module._close_root_binding(first_binding)
                 owner_module._close_root_binding(second_binding)
+
+    def test_persisted_root_cleanup_recovers_interruptions_at_each_boundary(self) -> None:
+        for interrupted_at in (
+            "after-cleanup-binding-persisted",
+            "after-root-quarantine-rename",
+            "after-root-quarantine-bookkeeping",
+            "after-root-removal-bookkeeping",
+            "after-private-file-unlink",
+            "before-root-rmdir",
+            "after-root-rmdir",
+        ):
+            with self.subTest(boundary=interrupted_at), tempfile.TemporaryDirectory(
+                prefix="phase21-root-cleanup-recovery-"
+            ) as directory:
+                parent = Path(directory).resolve(strict=True)
+                root_binding: dict[str, object] = {}
+                root = owner_module.create_private_root(parent, root_binding=root_binding)
+                (root / "synthetic-payload.txt").write_text("task-owned", encoding="ascii")
+                (root / "synthetic-payload.txt").chmod(0o600)
+                binding_name = f".{root_binding['name']}.phase21-cleanup.json"
+
+                def interrupt(boundary: str) -> None:
+                    if boundary == interrupted_at:
+                        raise KeyboardInterrupt
+
+                self.assertFalse(
+                    owner_module._safe_remove_root(
+                        root,
+                        binding=root_binding,
+                        boundary=interrupt,
+                    )
+                )
+                self.assertTrue((parent / binding_name).is_file())
+                owner_module._close_root_binding(root_binding)
+
+                recovered_binding: dict[str, object] = {}
+                recovered_root = owner_module.create_private_root(parent, root_binding=recovered_binding)
+                self.assertFalse(root.exists(), "startup recovery must finish the interrupted task-owned cleanup")
+                self.assertFalse((parent / binding_name).exists(), "cleanup is not complete while its binding remains")
+                self.assertEqual(
+                    len([path for path in parent.iterdir() if path.name.startswith("superfriendo-phase21-owner-")]),
+                    1,
+                )
+                self.assertTrue(owner_module._safe_remove_root(recovered_root, binding=recovered_binding))
+                owner_module._close_root_binding(recovered_binding)
 
     def test_configured_core_symlink_loop_is_fixed_route_refusal(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-config-loop-") as directory:
