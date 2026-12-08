@@ -538,6 +538,7 @@ def make_transaction_from_root(
             "pid": process.pid,
             "start": "child-start-1",
             "parent_pid": os.getpid(),
+            "module": str(destination.resolve()),
             "process": process,
         }
 
@@ -569,10 +570,17 @@ def make_transaction_from_root(
     def task_route(_child) -> bool:
         return effects["spawn"] == 1 and validate_route(task_inventory, full_route_expected)["eligible"]
 
+    def installed_module(child) -> bool:
+        return (
+            child.get("module") == str(destination.resolve())
+            and identity(destination) == inputs["candidate_identity"]
+        )
+
     boundaries = {
         "inventory": lambda: inventory,
         "task_inventory": task_inventory,
         "task_route": task_route,
+        "installed_module": installed_module,
         "replace": replace,
         "restore": restore,
         "spawn": spawn,
@@ -607,6 +615,26 @@ class TransactionTracerTests(unittest.TestCase):
             self.assertEqual(effects, {"install": 1, "spawn": 1, "shutdown": 1, "restore": 0})
             self.assertEqual(destination.read_bytes(), candidate.read_bytes())
             self.assertEqual(result["signals"]["visible_screen"], "observed")
+
+    def test_installed_module_must_still_match_after_observation(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-installed-module-identity-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            checks = []
+
+            def changed_after_observation(_child):
+                checks.append(True)
+                return len(checks) == 1
+
+            boundaries["installed_module"] = changed_after_observation
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.identity-changed"))
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertTrue(result["rollback_verified"])
+            self.assertEqual(result["restore_calls"], 1)
+            self.assertEqual(len(checks), 2)
+            self.assertEqual(effects, {"install": 1, "spawn": 1, "shutdown": 1, "restore": 1})
 
     def test_unsubstantiated_fixture_never_installs_or_spawns(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-transaction-") as directory:
@@ -1364,7 +1392,13 @@ def _concurrent_transaction_worker(label: str, root_string: str, inputs: dict, b
         )
         child_processes.append(process)
         _append_synthetic_effect(effects_file, f"child:{process.pid}")
-        return {"pid": process.pid, "start": f"child-start-{process.pid}", "parent_pid": os.getpid(), "process": process}
+        return {
+            "pid": process.pid,
+            "start": f"child-start-{process.pid}",
+            "parent_pid": os.getpid(),
+            "module": str(Path(local_inputs["destination"]).resolve()),
+            "process": process,
+        }
 
     def child_identity(child) -> bool:
         process = child.get("process")
@@ -1400,6 +1434,10 @@ def _concurrent_transaction_worker(label: str, root_string: str, inputs: dict, b
     boundaries = {
         "inventory": lambda: inventory,
         "task_route": lambda _child: True,
+        "installed_module": lambda child: (
+            child.get("module") == str(Path(local_inputs["destination"]).resolve())
+            and identity(Path(local_inputs["destination"])) == local_inputs["candidate_identity"]
+        ),
         "lease_barrier": lease_barrier,
         "replace": replace,
         "restore": restore,
@@ -2051,6 +2089,51 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             self.assertEqual(argv[-1], str(content.resolve()))
             self.assertNotIn("--play-replay", argv)
             self.assertNotIn("--fullscreen", argv)
+
+    def test_child_invocation_and_installed_bytes_match_the_destination(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-installed-module-argv-") as directory:
+            root = Path(directory)
+            destination = root / "xkq_libretro.dylib"
+            destination.write_bytes(b"synthetic phase19 module identity")
+            executable = str(Path(sys.executable).resolve())
+            argv = [
+                executable,
+                "-B",
+                "-c",
+                "pass",
+                "-L",
+                str(destination.resolve()),
+                "synthetic-content.sfc",
+            ]
+            child = subprocess.Popen(
+                argv,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+            )
+            try:
+                self.assertTrue(
+                    owner_module.child_loaded_installed_module(
+                        child,
+                        executable=executable,
+                        destination=destination,
+                        candidate_identity=identity(destination),
+                    )
+                )
+                changed = dict(identity(destination), sha256="0" * 64)
+                self.assertFalse(
+                    owner_module.child_loaded_installed_module(
+                        child,
+                        executable=executable,
+                        destination=destination,
+                        candidate_identity=changed,
+                    )
+                )
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                child.wait(timeout=2)
 
     def test_adapter_markers_keep_machine_input_video_audio_and_perception_separate(self) -> None:
         markers = "\n".join(

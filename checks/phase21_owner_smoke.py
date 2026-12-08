@@ -594,6 +594,31 @@ def build_child_argv(executable: str | Path, config: str | Path, module: str | P
     ]
 
 
+def child_loaded_installed_module(
+    child: Any,
+    *,
+    executable: str | Path,
+    destination: str | Path,
+    candidate_identity: Mapping[str, Any],
+) -> bool:
+    """Require the direct child argv and current installed bytes to match the transaction."""
+    if not isinstance(child, subprocess.Popen) or not isinstance(child.args, (list, tuple)):
+        return False
+    argv = list(child.args)
+    module_args = [index for index, arg in enumerate(argv[:-1]) if arg == "-L"]
+    try:
+        expected_executable = str(Path(executable).resolve(strict=True))
+        expected_destination = str(Path(destination).resolve(strict=True))
+        if argv[0] != expected_executable or len(module_args) != 1:
+            return False
+        if argv[module_args[0] + 1] != expected_destination:
+            return False
+        installed = _handoff_target_identity(expected_destination, executable=False)
+    except (OSError, PrivateInputError, ValueError):
+        return False
+    return installed.get("size") == candidate_identity.get("size") and installed.get("sha256") == candidate_identity.get("sha256")
+
+
 def spawn_direct_child(argv: list[str], root: str | Path) -> subprocess.Popen[bytes]:
     """Start the specified direct child and retain bounded, parent-owned logs."""
     base = Path(root).resolve(strict=True)
@@ -1755,7 +1780,7 @@ def _assess(
                             }
                             candidate = root / "candidate-retention/candidate/xkq_libretro.dylib"
                             content = Path(str(snapshot["path"]))
-                            child_argv = build_child_argv(executable, task_config, candidate, content, root)
+                            child_argv = build_child_argv(executable, task_config, destination, content, root)
                             candidate_bytes = candidate.read_bytes()
                             destination_bytes = destination.read_bytes()
                             executable_bytes = executable.read_bytes()
@@ -1797,6 +1822,12 @@ def _assess(
                                     inventory_host(str(executable), helper),
                                     expected_route,
                                 ) is not None,
+                                "installed_module": lambda child: child_loaded_installed_module(
+                                    child,
+                                    executable=executable,
+                                    destination=destination,
+                                    candidate_identity=inputs["candidate_identity"],
+                                ),
                                 "replace": os.replace,
                                 "restore": os.replace,
                                 "spawn": lambda: spawn_direct_child(child_argv, root),

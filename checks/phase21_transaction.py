@@ -1612,6 +1612,13 @@ def run_transaction(
             route_verified = False
         if not route_verified:
             raise _TransactionFailure("runtime.route-unverified", installed=True, child=child)
+        installed_module = boundaries.get("installed_module")
+        try:
+            module_verified = callable(installed_module) and installed_module(child) is True
+        except Exception:
+            module_verified = False
+        if not module_verified:
+            raise _TransactionFailure("runtime.identity-changed", installed=True, child=child)
         observer = boundaries.get("observe")
         if not callable(observer):
             raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
@@ -1631,6 +1638,12 @@ def run_transaction(
             raise _TransactionFailure("runtime.deadline", installed=True, child=child)
         if not child_check(child):
             raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
+        try:
+            module_verified = callable(installed_module) and installed_module(child) is True
+        except Exception:
+            module_verified = False
+        if not module_verified:
+            raise _TransactionFailure("runtime.identity-changed", installed=True, child=child)
         shutdown = boundaries.get("shutdown")
         if not callable(shutdown):
             raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
