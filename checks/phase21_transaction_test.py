@@ -1922,6 +1922,11 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 os.close(read_fd)
 
         self.assertEqual(read_payload(request), request)
+        for non_integer_version in (True, 1.0):
+            malformed_version = dict(request, version=non_integer_version)
+            with self.assertRaises(owner_module.PrivateInputError) as version_refusal:
+                read_payload(malformed_version)
+            self.assertEqual(version_refusal.exception.reason, "runtime.request-missing")
         arbitrary_executable = json.loads(json.dumps(request))
         arbitrary_executable["runtime"]["executable"] = "/synthetic/unrelated-owner-binary"
         with self.assertRaises(owner_module.PrivateInputError) as executable_refusal:

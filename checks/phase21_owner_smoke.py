@@ -135,7 +135,7 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
     optional = {"evidence", "scene", "runtime"}
     if not isinstance(value, dict) or not required.issubset(value) or not set(value).issubset(required | optional):
         raise PrivateInputError("runtime.request-missing")
-    if value.get("version") != 1 or not isinstance(value.get("locator"), str) or not isinstance(
+    if type(value.get("version")) is not int or value["version"] != 1 or not isinstance(value.get("locator"), str) or not isinstance(
         value.get("image_revision"), str
     ):
         raise PrivateInputError("runtime.request-missing")
