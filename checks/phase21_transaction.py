@@ -512,9 +512,11 @@ def validate_owner_route(
         return {"eligible": False, "reason": "runtime.inventory-unavailable"}
     if set(inventory) != {"complete", "processes", "windows"}:
         return {"eligible": False, "reason": "runtime.route-unverified"}
-    if not isinstance(expected, Mapping) or set(expected) != {
-        "task_executable", "task_config", "owner_pid", "owner_start", "owner_config", "owner_window"
-    }:
+    base_expected = {"task_executable", "task_config", "owner_pid", "owner_start", "owner_config", "owner_window"}
+    if not isinstance(expected, Mapping) or set(expected) not in (base_expected, base_expected | {"owner_cdhash"}):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    owner_cdhash = expected.get("owner_cdhash")
+    if owner_cdhash is not None and (not isinstance(owner_cdhash, str) or re.fullmatch(r"[0-9a-f]{40}", owner_cdhash) is None):
         return {"eligible": False, "reason": "runtime.route-unverified"}
     processes, windows = inventory.get("processes"), inventory.get("windows")
     if not isinstance(processes, list) or not isinstance(windows, list):
@@ -530,12 +532,16 @@ def validate_owner_route(
     if any(not isinstance(row, Mapping) for row in processes + windows):
         return {"eligible": False, "reason": "runtime.route-unverified"}
     if any(
-        set(row) != {"pid", "start", "executable", "parent_pid", "config"}
+        set(row) not in (
+            {"pid", "start", "executable", "parent_pid", "config"},
+            {"pid", "start", "executable", "parent_pid", "config", "cdhash"},
+        )
         or type(row.get("pid")) is not int
         or row.get("pid") <= 0
         or type(row.get("parent_pid")) is not int
         or row.get("parent_pid") <= 0
         or any(not isinstance(row.get(key), str) or not row.get(key) or _CONTROL.search(row[key]) for key in ("start", "executable", "config"))
+        or "cdhash" in row and (not isinstance(row.get("cdhash"), str) or re.fullmatch(r"[0-9a-f]{40}", row["cdhash"]) is None)
         for row in processes
     ):
         return {"eligible": False, "reason": "runtime.route-unverified"}
@@ -560,6 +566,7 @@ def validate_owner_route(
         or owner[0]["start"] != expected["owner_start"]
         or owner[0]["executable"] != expected["task_executable"]
         or owner[0]["config"] != expected["owner_config"]
+        or owner_cdhash is not None and owner[0].get("cdhash") != owner_cdhash
         or len(owner_windows) != 1
         or owner_windows[0]["pid"] != owner_pid
         or task_absent and any(row["config"] == expected["task_config"] for row in processes)
@@ -611,12 +618,16 @@ def validate_route(inventory: Mapping[str, Any], expected: Mapping[str, Any]) ->
     if any(not isinstance(row, Mapping) for row in processes + windows):
         return {"eligible": False, "reason": "runtime.route-unverified"}
     if any(
-        set(row) != {"pid", "start", "executable", "parent_pid", "config"}
+        set(row) not in (
+            {"pid", "start", "executable", "parent_pid", "config"},
+            {"pid", "start", "executable", "parent_pid", "config", "cdhash"},
+        )
         or type(row.get("pid")) is not int
         or row.get("pid") <= 0
         or type(row.get("parent_pid")) is not int
         or row.get("parent_pid") <= 0
         or any(not isinstance(row.get(key), str) or not row.get(key) or _CONTROL.search(row[key]) for key in ("start", "executable", "config"))
+        or "cdhash" in row and (not isinstance(row.get("cdhash"), str) or re.fullmatch(r"[0-9a-f]{40}", row["cdhash"]) is None)
         for row in processes
     ):
         return {"eligible": False, "reason": "runtime.route-unverified"}

@@ -1635,6 +1635,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     "build": "synthetic",
                     "architectures": ["arm64"],
                     "team_identifier": "UK699V5ZS8",
+                    "cdhash": "a" * 40,
                 },
                 "executable_identity": owner_module._handoff_target_identity(str(executable), executable=True),
                 "owner_config_identity": owner_config_identity,
@@ -1680,7 +1681,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             write_info("com.libretro.RetroArch")
             command_results = [
                 (0, b"", b""),
-                (0, b"", b"Identifier=com.libretro.RetroArch\nTeamIdentifier=UK699V5ZS8\n"),
+                (0, b"", b"Identifier=com.libretro.RetroArch\nTeamIdentifier=UK699V5ZS8\nCDHash=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"),
                 (0, b"arm64 x86_64\n", b""),
             ]
             with (
@@ -1691,6 +1692,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 identity = owner_module._retroarch_bundle_identity(executable.resolve())
                 self.assertEqual(identity["bundle_identifier"], "com.libretro.RetroArch")
                 self.assertEqual(identity["architectures"], ["arm64", "x86_64"])
+                self.assertEqual(identity["cdhash"], "a" * 40)
                 write_info("com.example.Unrelated")
                 with self.assertRaises(owner_module.PrivateInputError):
                     owner_module._retroarch_bundle_identity(executable.resolve())
@@ -1720,6 +1722,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "build": "synthetic-build",
                 "architectures": ["arm64"],
                 "team_identifier": "UK699V5ZS8",
+                "cdhash": "a" * 40,
                 "info_plist_identity": {"path": str(info_path), "sha256": "a" * 64},
             }
             real_fstat = os.fstat
@@ -1791,6 +1794,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     "executable": str(executable.resolve()),
                     "parent_pid": 1,
                     "config": str(owner_config.resolve()),
+                    "cdhash": "a" * 40,
                 }],
                 "windows": [{"id": "owner-window", "pid": 4100}],
             }
@@ -1802,6 +1806,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "build": "synthetic-build",
                 "architectures": ["arm64"],
                 "team_identifier": "UK699V5ZS8",
+                "cdhash": "a" * 40,
             }
             with (
                 patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
@@ -1816,6 +1821,20 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             self.assertEqual(resolved["application"]["bundle_identifier"], "com.libretro.RetroArch")
             self.assertEqual(resolved["destination"], str(destination.resolve()))
             self.assertEqual(resolved["candidate_identity"]["sha256"], sha256(candidate_bytes))
+            for process_cdhash in ("b" * 40, None):
+                bad_inventory = dict(
+                    inventory,
+                    processes=[dict(inventory["processes"][0], cdhash=process_cdhash)],
+                )
+                with (
+                    patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
+                    patch.object(owner_module, "inventory_host", return_value=bad_inventory),
+                    patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
+                    patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate_bytes)),
+                    self.assertRaises(owner_module.PrivateInputError) as mismatch,
+                ):
+                    owner_module._resolve_retroarch_app(route_expected, Path(directory))
+                self.assertEqual(mismatch.exception.reason, "runtime.route-unverified")
             owner_config.write_text(
                 f'libretro_directory = "{Path(directory).resolve()}"\n', encoding="utf-8"
             )
@@ -2152,6 +2171,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                         "build": "synthetic-build",
                         "architectures": ["arm64"],
                         "team_identifier": "UK699V5ZS8",
+                        "cdhash": "a" * 40,
                     },
                     "executable": str(executable.resolve()),
                     "executable_identity": owner_module._handoff_target_identity(str(executable), executable=True),
@@ -2300,6 +2320,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "start": "Mon Dec 8 09:00:00 2026",
                 "executable": executable,
                 "argv": ["RetroArch", "--config", "/tmp/task.cfg"],
+                "cdhash": "a" * 40,
             },
             {
                 "pid": 4100,
@@ -2307,6 +2328,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "start": "Mon Dec 8 08:00:00 2026",
                 "executable": executable,
                 "argv": ["RetroArch", "--config", "/tmp/owner.cfg"],
+                "cdhash": "a" * 40,
             },
         ]
         inventory = parse_process_snapshot(process_records, executable)
@@ -2355,6 +2377,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             "start": "Mon Dec 8 08:00:00 2026",
             "executable": executable,
             "argv": ["RetroArch", "--config", "/tmp/owner config.cfg"],
+            "cdhash": "a" * 40,
         }
         calls: list[tuple[tuple[int, ...], str | None]] = []
 
@@ -2373,6 +2396,33 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
         self.assertTrue(inventory["complete"])
         self.assertEqual(inventory["processes"][0]["config"], os.path.realpath("/tmp/owner config.cfg"))
+
+    def test_process_source_binds_pid_to_injected_signer_and_refuses_missing_cdhash(self) -> None:
+        executable = "/Applications/RetroArch.app/Contents/MacOS/RetroArch"
+        signer_pids: list[int] = []
+
+        def signer(pid: int) -> str | None:
+            signer_pids.append(pid)
+            return "a" * 40
+
+        with (
+            patch.object(owner_module.sys, "platform", "darwin"),
+            patch.object(owner_module, "_run_bounded", return_value=(0, b"4100 1 Mon Dec 8 08:00:00 2026\n", b"")),
+            patch.object(owner_module, "_darwin_proc_pidpath", return_value=executable),
+            patch.object(
+                owner_module,
+                "_darwin_proc_pidargv",
+                return_value=(executable, ["RetroArch", "--config", "/tmp/owner.cfg"]),
+            ),
+        ):
+            records = owner_module._darwin_process_source((4100,), executable, process_signer=signer)
+            missing = owner_module._darwin_process_source((4100,), executable, process_signer=lambda _pid: None)
+        self.assertEqual(signer_pids, [4100])
+        self.assertEqual(records[0]["cdhash"], "a" * 40)
+        self.assertIsNone(missing)
+        self.assertTrue(owner_module._process_cdhash_matches(records[0], "a" * 40))
+        self.assertFalse(owner_module._process_cdhash_matches(records[0], "b" * 40))
+        self.assertFalse(owner_module._process_cdhash_matches({"pid": 4100}, "a" * 40))
 
     def test_child_identity_uses_injected_direct_pid_and_immutable_argv(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-child-process-source-") as directory:
@@ -2397,14 +2447,19 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                         "start": "synthetic-child-start",
                         "executable": executable,
                         "argv": list(child.args),
+                        "cdhash": "a" * 40,
                     }]
 
                 with patch.object(owner_module.sys, "platform", "darwin"):
                     self.assertTrue(owner_module.child_identity(
-                        child, executable, process_source=synthetic_source
+                        child, executable, process_source=synthetic_source, expected_cdhash="a" * 40
                     ))
                     self.assertFalse(owner_module.child_identity(
-                        child, executable, parent_pid=child.pid + 1, process_source=synthetic_source
+                        child,
+                        executable,
+                        parent_pid=child.pid + 1,
+                        process_source=synthetic_source,
+                        expected_cdhash="a" * 40,
                     ))
             finally:
                 if child.poll() is None:

@@ -312,10 +312,12 @@ def parse_process_snapshot(records: Any, expected_executable: str | None) -> dic
     seen: set[int] = set()
     try:
         for row in records:
-            if not isinstance(row, Mapping) or set(row) != {"pid", "parent_pid", "start", "executable", "argv"}:
+            if not isinstance(row, Mapping) or set(row) != {
+                "pid", "parent_pid", "start", "executable", "argv", "cdhash"
+            }:
                 return {"complete": False, "processes": [], "windows": []}
-            pid, parent, start, executable, argv = (
-                row["pid"], row["parent_pid"], row["start"], row["executable"], row["argv"]
+            pid, parent, start, executable, argv, cdhash = (
+                row["pid"], row["parent_pid"], row["start"], row["executable"], row["argv"], row["cdhash"]
             )
             if (
                 type(pid) is not int
@@ -335,6 +337,8 @@ def parse_process_snapshot(records: Any, expected_executable: str | None) -> dic
                 or len(argv) > 4096
                 or any(not isinstance(arg, str) for arg in argv)
                 or sum(len(arg.encode("utf-8", errors="surrogateescape")) for arg in argv) > MAX_PROCESS_BYTES
+                or not isinstance(cdhash, str)
+                or re.fullmatch(r"[0-9a-f]{40}", cdhash) is None
             ):
                 return {"complete": False, "processes": [], "windows": []}
             if wanted is not None and executable != wanted:
@@ -355,6 +359,7 @@ def parse_process_snapshot(records: Any, expected_executable: str | None) -> dic
                     "executable": executable,
                     "parent_pid": parent,
                     "config": canonical_config,
+                    "cdhash": cdhash,
                 }
             )
     except (ValueError, IndexError, UnicodeError):
@@ -448,10 +453,34 @@ def _darwin_proc_pidargv(pid: int) -> tuple[str, list[str]] | None:
         return None
 
 
+def _darwin_proc_cdhash(pid: int) -> str | None:
+    """Read the running PID's CodeDirectory hash through the PID-bound csops API."""
+    if sys.platform != "darwin" or type(pid) is not int or pid <= 0:
+        return None
+    try:
+        libsystem = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+        csops = libsystem.csops
+        csops.argtypes = (ctypes.c_int, ctypes.c_uint, ctypes.c_void_p, ctypes.c_size_t)
+        csops.restype = ctypes.c_int
+        digest = ctypes.create_string_buffer(20)
+        # CS_OPS_CDHASH returns the running process's 20-byte CodeDirectory hash.
+        if csops(pid, 5, digest, ctypes.sizeof(digest)) != 0:
+            return None
+        value = bytes(digest.raw)
+        if len(value) != 20 or not any(value):
+            return None
+        return value.hex()
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None
+
+
 def _darwin_process_source(
-    process_ids: Sequence[int], expected_executable: str | None
+    process_ids: Sequence[int],
+    expected_executable: str | None,
+    *,
+    process_signer: Callable[[int], str | None] | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Read only requested PIDs; path comes from libproc and argv from kern.procargs2."""
+    """Read only requested PIDs and bind each path/argv row to its running cdhash."""
     if sys.platform != "darwin" or not isinstance(process_ids, (list, tuple)) or not process_ids or len(process_ids) > 8:
         return None
     if any(type(pid) is not int or pid <= 0 for pid in process_ids) or len(set(process_ids)) != len(process_ids):
@@ -479,10 +508,14 @@ def _darwin_process_source(
         if set(starts) != set(process_ids):
             return None
         wanted = os.path.realpath(expected_executable) if expected_executable is not None else None
+        signer = process_signer or _darwin_proc_cdhash
         records: list[dict[str, Any]] = []
         for pid in process_ids:
             executable = _darwin_proc_pidpath(pid)
             if executable is None:
+                return None
+            cdhash = signer(pid)
+            if not isinstance(cdhash, str) or re.fullmatch(r"[0-9a-fA-F]{40}", cdhash) is None:
                 return None
             argv: list[str] | None = None
             if wanted is None or executable == wanted:
@@ -500,11 +533,21 @@ def _darwin_process_source(
                     "start": start,
                     "executable": executable,
                     "argv": argv,
+                    "cdhash": cdhash.lower(),
                 }
             )
         return records
     except (UnicodeDecodeError, ValueError, TypeError):
         return None
+
+
+def _process_cdhash_matches(process: Mapping[str, Any], expected_cdhash: Any) -> bool:
+    return (
+        isinstance(process, Mapping)
+        and isinstance(expected_cdhash, str)
+        and re.fullmatch(r"[0-9a-f]{40}", expected_cdhash) is not None
+        and process.get("cdhash") == expected_cdhash
+    )
 
 
 def parse_window_snapshot(text: str) -> list[dict[str, Any]] | None:
@@ -666,6 +709,7 @@ def inventory_host(
     *,
     process_ids: Sequence[int] | None = None,
     process_source: Callable[[Sequence[int], str | None], Any] | None = None,
+    process_signer: Callable[[int], str | None] | None = None,
     timeout: float = 3.0,
 ) -> dict[str, Any]:
     """Read only named process IDs through an injectable, structured process source."""
@@ -677,9 +721,13 @@ def inventory_host(
         or len(set(process_ids)) != len(process_ids)
     ):
         return {"complete": False, "processes": [], "windows": []}
-    source = process_source or _darwin_process_source
     try:
-        records = source(tuple(process_ids), expected_executable)
+        if process_source is None:
+            records = _darwin_process_source(
+                tuple(process_ids), expected_executable, process_signer=process_signer
+            )
+        else:
+            records = process_source(tuple(process_ids), expected_executable)
     except Exception:
         return {"complete": False, "processes": [], "windows": []}
     inventory = parse_process_snapshot(records, expected_executable)
@@ -1059,11 +1107,14 @@ def _derive_spawned_route(
     route_expected: Mapping[str, Any],
 ) -> tuple[dict[str, Any], str] | None:
     """Build the task half of the route from the already spawned owned child."""
-    if not child_identity(child, executable):
+    if not child_identity(child, executable, expected_cdhash=route_expected.get("owner_cdhash")):
         return None
     owner_route = {
         key: route_expected.get(key)
-        for key in ("task_executable", "task_config", "owner_pid", "owner_start", "owner_config", "owner_window")
+        for key in (
+            "task_executable", "task_config", "owner_pid", "owner_start", "owner_config", "owner_window", "owner_cdhash"
+        )
+        if key in route_expected or key != "owner_cdhash"
     }
     if validate_owner_route(inventory, owner_route, task_absent=False).get("eligible") is not True:
         return None
@@ -1077,6 +1128,8 @@ def _derive_spawned_route(
         or task[0].get("parent_pid") != os.getpid()
         or task[0].get("executable") != os.path.realpath(executable)
         or task[0].get("config") != route_expected.get("task_config")
+        or route_expected.get("owner_cdhash") is not None
+        and task[0].get("cdhash") != route_expected.get("owner_cdhash")
     ):
         return None
     full_route = {
@@ -1102,6 +1155,7 @@ def child_identity(
     parent_pid: int | None = None,
     *,
     process_source: Callable[[Sequence[int], str | None], Any] | None = None,
+    expected_cdhash: str | None = None,
 ) -> bool:
     if not isinstance(child, subprocess.Popen) or child.pid <= 0 or child.poll() is not None:
         return False
@@ -1122,6 +1176,7 @@ def child_identity(
             and row["parent_pid"] == (parent_pid or os.getpid())
             and row["executable"] == expected_executable
             and row["config"] == os.path.realpath(expected_config)
+            and (expected_cdhash is None or _process_cdhash_matches(row, expected_cdhash))
             for row in parsed["processes"]
         )
     except (OSError, UnicodeError, TypeError, ValueError):
@@ -1133,6 +1188,7 @@ def stop_owned_child(
     *,
     executable: str,
     parent_pid: int | None = None,
+    expected_cdhash: str | None = None,
     timeout: float = CHILD_STOP_SECONDS,
 ) -> bool:
     """Stop and reap only the supplied task-owned direct child, never a PID by name."""
@@ -1143,13 +1199,13 @@ def stop_owned_child(
         return True
     if timeout <= 0 or timeout > CHILD_STOP_SECONDS:
         return False
-    if not child_identity(child, executable, parent_pid):
+    if not child_identity(child, executable, parent_pid, expected_cdhash=expected_cdhash):
         return False
     try:
         child.send_signal(signal.SIGTERM)
         child.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        if not child_identity(child, executable, parent_pid):
+        if not child_identity(child, executable, parent_pid, expected_cdhash=expected_cdhash):
             return False
         try:
             child.send_signal(signal.SIGKILL)
@@ -1620,6 +1676,8 @@ def _trusted_retroarch_application(raw_path: str, application: Any) -> bool:
         or re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][A-Za-z0-9.-]+)?", application["version"]) is None
         or not isinstance(application.get("build"), str)
         or not application["build"]
+        or not isinstance(application.get("cdhash"), str)
+        or re.fullmatch(r"[0-9a-f]{40}", application["cdhash"]) is None
         or not isinstance(plist_identity, Mapping)
         or plist_identity.get("path") != str(bundle / "Contents" / "Info.plist")
         or not isinstance(plist_identity.get("sha256"), str)
@@ -1804,21 +1862,24 @@ def _retroarch_bundle_identity(executable: str | Path) -> dict[str, Any]:
         ["/usr/bin/codesign", "--verify", "--strict", str(bundle)], timeout=10, limit=64 * 1024
     )
     display_code, display_out, display_err = _run_bounded(
-        ["/usr/bin/codesign", "-dv", "--verbose=4", str(bundle)], timeout=10, limit=64 * 1024
+        ["/usr/bin/codesign", "--display", "--verbose=4", "--arch", "arm64", str(bundle)],
+        timeout=10,
+        limit=64 * 1024,
     )
     signature = (display_out + display_err).decode("utf-8", errors="strict")
     signature_fields: dict[str, str] = {}
     for line in signature.splitlines():
         key, separator, value = line.partition("=")
-        if separator and key in {"Identifier", "TeamIdentifier"}:
+        if separator and key in {"Identifier", "TeamIdentifier", "CDHash"}:
             if key in signature_fields:
                 raise PrivateInputError("runtime.route-unverified")
-            signature_fields[key] = value
+            signature_fields[key] = value.lower() if key == "CDHash" else value
     if (
         verify_code != 0
         or display_code != 0
         or signature_fields.get("Identifier") != bundle_id
         or signature_fields.get("TeamIdentifier") not in RETROARCH_TEAM_IDENTIFIERS
+        or re.fullmatch(r"[0-9a-f]{40}", signature_fields.get("CDHash", "")) is None
     ):
         raise PrivateInputError("runtime.route-unverified")
     arch_code, arch_out, arch_err = _run_bounded(
@@ -1839,6 +1900,7 @@ def _retroarch_bundle_identity(executable: str | Path) -> dict[str, Any]:
         "build": str(build),
         "architectures": architectures,
         "team_identifier": signature_fields["TeamIdentifier"],
+        "cdhash": signature_fields["CDHash"],
         "info_plist_identity": plist_identity,
     }
 
@@ -1925,10 +1987,13 @@ def _resolve_retroarch_app(route_expected: Mapping[str, Any], root: Path) -> dic
         raise PrivateInputError("runtime.route-unverified")
     owner = owner_rows[0]
     app = _retroarch_bundle_identity(owner.get("executable", ""))
+    if not _process_cdhash_matches(owner, app.get("cdhash")):
+        raise PrivateInputError("runtime.route-unverified")
     task_config = root / "retroarch-task.cfg"
     expected_route = {
         "task_executable": app["executable"],
         "task_config": str(task_config.resolve(strict=False)),
+        "owner_cdhash": app["cdhash"],
         **dict(route_expected),
     }
     route = validate_owner_route(inventory, expected_route)
@@ -2361,7 +2426,11 @@ def _assess(
                                 "replace": os.replace,
                                 "restore": os.replace,
                                 "spawn": lambda: spawn_direct_child(child_argv, root),
-                                "child_identity": lambda child: child_identity(child, str(executable)),
+                                "child_identity": lambda child: child_identity(
+                                    child,
+                                    str(executable),
+                                    expected_cdhash=expected_route.get("owner_cdhash"),
+                                ),
                                 "child_reaped": lambda child: isinstance(child, subprocess.Popen) and child.poll() is not None,
                                 "observe": lambda child: observe_attributed_child(
                                     child,
@@ -2369,7 +2438,11 @@ def _assess(
                                     helper=helper,
                                     route_expected=expected_route,
                                 ),
-                                "shutdown": lambda child: stop_owned_child(child, executable=str(executable)),
+                                "shutdown": lambda child: stop_owned_child(
+                                    child,
+                                    executable=str(executable),
+                                    expected_cdhash=expected_route.get("owner_cdhash"),
+                                ),
                             }
                             transaction = run_shared_transaction(root, inputs, boundaries)
                             status, reason = transaction["status"], transaction["reason"]
