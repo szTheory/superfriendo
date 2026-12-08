@@ -841,6 +841,26 @@ class TransactionRecoveryTests(unittest.TestCase):
 
 
 class RootAndLeaseControlTests(unittest.TestCase):
+    def test_exact_executable_outside_private_root_is_identity_bound(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-host-executable-") as directory:
+            parent = Path(directory)
+            root = parent / "task"
+            inputs, _boundaries, _effects, _destination, _candidate = make_transaction(root)
+            host_executable = parent / "RetroArch"
+            host_executable.write_bytes(b"synthetic host executable")
+            host_executable.chmod(0o700)
+            inputs["executable"] = str(host_executable.resolve())
+            inputs["executable_identity"] = identity(host_executable)
+            inputs["route_expected"]["task_executable"] = str(host_executable.resolve())
+
+            paths = transaction_module._validate_root_and_inputs(root, inputs)
+            self.assertEqual(paths["executable"][0], host_executable.resolve())
+
+            host_executable.write_bytes(b"replaced synthetic host executable")
+            with self.assertRaises(transaction_module._TransactionFailure) as changed:
+                transaction_module._validate_root_and_inputs(root, inputs)
+            self.assertEqual(changed.exception.reason, "runtime.identity-changed")
+
     def test_root_marker_mode_symlink_and_destination_symlink_refuse(self) -> None:
         cases = ("wrong-marker", "root-mode", "marker-mode", "root-symlink", "marker-symlink", "destination-symlink")
         for kind in cases:

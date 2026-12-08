@@ -1019,9 +1019,16 @@ def _validate_root_and_inputs(root: Path, inputs: Mapping[str, Any]) -> dict[str
         raise _TransactionFailure("runtime.candidate-invalid")
     if not paths["image_snapshot"][0].resolve(strict=True).is_relative_to(root.resolve(strict=True)):
         raise _TransactionFailure("runtime.identity-changed")
-    for name in ("task_config", "executable"):
-        if not paths[name][0].resolve(strict=True).is_relative_to(root.resolve(strict=True)):
-            raise _TransactionFailure("runtime.identity-changed")
+    if not paths["task_config"][0].resolve(strict=True).is_relative_to(root.resolve(strict=True)):
+        raise _TransactionFailure("runtime.identity-changed")
+    executable = paths["executable"][0]
+    executable_resolved = executable.resolve(strict=True)
+    if (
+        not executable.is_absolute()
+        or str(executable) != str(executable_resolved)
+        or not (paths["executable"][2]["mode"] & 0o111)
+    ):
+        raise _TransactionFailure("runtime.identity-changed")
     expected_dest = inputs.get("destination_identity")
     if paths["destination"][2]["uid"] != os.getuid():
         raise _TransactionFailure("runtime.identity-changed")
@@ -1036,13 +1043,18 @@ def _validate_root_and_inputs(root: Path, inputs: Mapping[str, Any]) -> dict[str
     if not isinstance(expected_route, Mapping):
         raise _TransactionFailure("runtime.route-unverified")
     try:
-        route_config = Path(expected_route.get("task_config", "")).resolve(strict=True)
-        route_executable = Path(expected_route.get("task_executable", "")).resolve(strict=True)
+        raw_route_config = expected_route.get("task_config", "")
+        raw_route_executable = expected_route.get("task_executable", "")
+        route_config = Path(raw_route_config).resolve(strict=True)
+        route_executable = Path(raw_route_executable).resolve(strict=True)
     except (OSError, ValueError):
         raise _TransactionFailure("runtime.identity-changed")
-    if route_config != paths["task_config"][0].resolve(strict=True) or route_executable != paths[
-        "executable"
-    ][0].resolve(strict=True):
+    if (
+        str(raw_route_config) != str(route_config)
+        or str(raw_route_executable) != str(route_executable)
+        or route_config != paths["task_config"][0].resolve(strict=True)
+        or route_executable != executable_resolved
+    ):
         raise _TransactionFailure("runtime.identity-changed")
     return paths
 
