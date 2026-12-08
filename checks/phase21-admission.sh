@@ -621,7 +621,7 @@ prepare_and_control() {
     echo 'FAIL-REASON: phase21.admission-retention-preflight' >&2
     return 1
   fi
-  grep -Fqx 'SRAM-PREFLIGHT-CONTROL: missing-case=detected wrong-identity=detected retention-path=refused package-preparation=not-entered' \
+  grep -Fqx 'SRAM-PREFLIGHT-CONTROL: missing-case=detected wrong-identity=detected nonempty-retention=refused acl-retention=refused package-preparation=not-entered' \
     "$CONTROL_WORK/retention-preflight.log" || return 1
   if ! CHECK_OUT="$CONTROL_WORK/standalone-preflight" /bin/bash "$ROOT/checks/libretro-contract.sh" --preflight-sram \
       >"$CONTROL_WORK/standalone-preflight.log" 2>&1; then
