@@ -191,6 +191,8 @@ def create_private_root(
     root_binding: dict[str, Any] | None = None,
 ) -> Path:
     """Create one private scratch root after registering its unique intended path."""
+    if root_binding is not None:
+        root_binding["pending_cleanup_result"] = "not-checked"
     if not getattr(os, "O_NOFOLLOW", 0) or not getattr(os, "O_DIRECTORY", 0):
         raise PrivateInputError("runtime.root-invalid")
     parent_fd = root_fd = marker_fd = -1
@@ -200,8 +202,12 @@ def create_private_root(
     try:
         parent = Path(temp_parent or tempfile.gettempdir()).resolve(strict=True)
         parent_identity, parent_fd = _open_private_directory(parent)
+        if root_binding is not None:
+            root_binding["pending_cleanup_result"] = "unresolved"
         if not _recover_pending_root_cleanups(parent, parent_identity, parent_fd):
             raise PrivateInputError("runtime.root-invalid")
+        if root_binding is not None:
+            root_binding["pending_cleanup_result"] = "resolved"
         name = f"superfriendo-phase21-owner-{os.getpid()}-{uuid.uuid4().hex}"
         root = parent / name
         _check_private_directory(parent, parent_identity, parent_fd)
@@ -2686,7 +2692,7 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
                 try:
                     fcntl.flock(binding_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
-                    continue
+                    return False
                 payload = os.read(binding_fd, 4097)
                 try:
                     record = json.loads(payload.decode("utf-8", errors="strict"))
@@ -2718,23 +2724,6 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
                     return False
                 root_fd = candidates[0][1]
                 try:
-                    task_binding = {
-                        "root": parent / record["root_name"],
-                        "name": record["root_name"],
-                        "parent": parent,
-                        "parent_fd": parent_fd,
-                        "parent_identity": parent_identity,
-                        "root_fd": root_fd,
-                        "root_identity": {"components": [{
-                            "dev": record["dev"], "ino": record["ino"], "uid": record["uid"],
-                            "gid": record["gid"], "mode": record["mode"], "acl_sha256": record["acl_sha256"],
-                        }]},
-                        "marker_identity": (record["marker_dev"], record["marker_ino"]),
-                        "cleanup_binding_name": binding_name,
-                        "cleanup_binding_fd": binding_fd,
-                        "cleanup_binding_identity": binding_identity,
-                        "cleanup_record": record,
-                    }
                     if not _persisted_root_cleanup(
                         parent=parent,
                         parent_identity=parent_identity,
@@ -2751,7 +2740,10 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
             finally:
                 os.close(binding_fd)
         _check_private_directory(parent, parent_identity, parent_fd)
-        return True
+        return not any(
+            name.startswith(prefix) and name.endswith(suffix)
+            for name in os.listdir(parent_fd)
+        )
     except Exception:
         return False
 
@@ -3775,7 +3767,7 @@ def _assess(
     cleanup = {"scratch_removed": True, "staging_removed": True, "child_reaped": True}
     preserve_root = False
     lease_release_failed = False
-    root_binding: dict[str, Any] = {}
+    root_binding: dict[str, Any] = {"pending_cleanup_result": "not-checked"}
 
     def preserve_unresolved_transaction() -> bool:
         nonlocal status, reason, preserve_root, attempt_state, attempt_count, rollback_verified, cleanup
@@ -4087,10 +4079,16 @@ def _assess(
                     preserve_after_lease_release_failure()
             except KeyboardInterrupt:
                 preserve_after_lease_release_failure()
+    pending_cleanup_result = root_binding.get("pending_cleanup_result")
     if preserve_root:
         cleanup_ok = False
     elif root is None:
-        cleanup_ok = True
+        cleanup_ok = pending_cleanup_result == "resolved"
+        if not cleanup_ok:
+            cleanup = {"scratch_removed": False, "staging_removed": False, "child_reaped": True}
+        if pending_cleanup_result == "unresolved":
+            preserve_root = True
+            status, reason = "rollback-blocked", "runtime.rollback-incomplete"
     else:
         try:
             root.lstat()
@@ -4103,7 +4101,7 @@ def _assess(
     if not preserve_root:
         cleanup = {"scratch_removed": cleanup_ok, "staging_removed": cleanup_ok, "child_reaped": True}
     if not cleanup_ok:
-        if not preserve_root:
+        if not preserve_root and root is not None:
             status, reason = "rollback-blocked", "runtime.rollback-incomplete"
     _close_root_binding(root_binding)
     record = build_observation_record(

@@ -1272,6 +1272,35 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertTrue((root / ".phase21-original-backup").exists())
             remove_root.assert_not_called()
 
+    def test_assessment_reports_unresolved_startup_root_cleanup_as_rollback_blocked(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-assess-pending-cleanup-") as directory:
+            temp_root = Path(directory)
+            root_name = f"superfriendo-phase21-owner-{os.getpid()}-{('a' * 32)}"
+            sidecar = temp_root / f".{root_name}.phase21-cleanup.json"
+            sidecar.write_bytes(b"not a cleanup record")
+            sidecar.chmod(0o600)
+            retained_runner = unittest.mock.Mock()
+
+            with (
+                patch.object(owner_module.tempfile, "gettempdir", return_value=str(temp_root)),
+                patch.object(owner_module, "run_retained_controls", retained_runner),
+            ):
+                record = owner_module._assess(None, stage="assess")
+
+            self.assertEqual(
+                (record["status"], record["decision_reason"]),
+                ("rollback-blocked", "runtime.rollback-incomplete"),
+            )
+            self.assertFalse(record["cleanup"]["scratch_removed"])
+            self.assertFalse(record["cleanup"]["staging_removed"])
+            self.assertEqual(sidecar.read_bytes(), b"not a cleanup record")
+            self.assertEqual(
+                [path.name for path in temp_root.iterdir()],
+                [sidecar.name],
+                "assessment must not register a new root or continue controls while prior cleanup is unresolved",
+            )
+            retained_runner.assert_not_called()
+
     def test_assessment_records_pre_effect_keyboard_interrupt_safely(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-assess-cancel-before-effect-") as directory:
             root = Path(directory) / "task"
@@ -2735,6 +2764,32 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 )
                 self.assertTrue(owner_module._safe_remove_root(recovered_root, binding=recovered_binding))
                 owner_module._close_root_binding(recovered_binding)
+
+    def test_private_root_creation_refuses_a_cleanup_binding_locked_by_another_operation(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-root-cleanup-active-binding-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            root_binding: dict[str, object] = {}
+            root = owner_module.create_private_root(parent, root_binding=root_binding)
+            checked = False
+
+            def attempt_nested_root(boundary: str) -> None:
+                nonlocal checked
+                if boundary != "after-cleanup-binding-persisted":
+                    return
+                checked = True
+                with self.assertRaises(owner_module.PrivateInputError):
+                    owner_module.create_private_root(parent)
+
+            self.assertTrue(
+                owner_module._safe_remove_root(
+                    root,
+                    binding=root_binding,
+                    boundary=attempt_nested_root,
+                )
+            )
+            self.assertTrue(checked)
+            self.assertFalse(root.exists())
+            owner_module._close_root_binding(root_binding)
 
     def test_configured_core_symlink_loop_is_fixed_route_refusal(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-config-loop-") as directory:
