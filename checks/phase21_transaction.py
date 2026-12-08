@@ -1074,7 +1074,7 @@ def _release_lease(lease: Path, owner: str) -> bool:
         marker.unlink()
         lease.rmdir()
         return True
-    except (OSError, UnicodeError):
+    except (KeyboardInterrupt, OSError, UnicodeError):
         return False
 
 
@@ -1757,7 +1757,7 @@ def _restore_backup(
             and len(restored_data) == entry["size"]
             and _digest(restored_data) == entry["sha256"]
         )
-    except (OSError, OverflowError, KeyError, TypeError, ValueError, _InvalidReceipt, _TransactionFailure):
+    except (KeyboardInterrupt, OSError, OverflowError, KeyError, TypeError, ValueError, _InvalidReceipt, _TransactionFailure):
         return False
     finally:
         if stage_fd >= 0:
@@ -1768,17 +1768,21 @@ def _restore_backup(
             os.close(destination_parent_fd)
 
 
-def _cleanup_journal(backup: Path, journal: Path) -> None:
-    for path in (backup, journal):
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
-    directory_fd = os.open(journal.parent, os.O_RDONLY)
+def _cleanup_journal(backup: Path, journal: Path) -> bool:
     try:
-        os.fsync(directory_fd)
-    finally:
-        os.close(directory_fd)
+        for path in (backup, journal):
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+        directory_fd = os.open(journal.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+        return True
+    except KeyboardInterrupt:
+        return False
 
 
 def _child_has_exited(child: Any, boundaries: Mapping[str, Any]) -> bool:
@@ -1787,7 +1791,7 @@ def _child_has_exited(child: Any, boundaries: Mapping[str, Any]) -> bool:
         return False
     try:
         return reaped(child) is True
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         return False
 
 
@@ -1802,11 +1806,11 @@ def _shutdown_and_reap(child: Any, boundaries: Mapping[str, Any]) -> tuple[bool,
     try:
         if not child_check(child):
             return False, 0
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         return False, 0
     try:
         shutdown_result = shutdown(child)
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         return False, 1
     if shutdown_result is not True:
         return False, 1
@@ -1832,16 +1836,23 @@ def run_transaction(
     if callable(lease_barrier):
         try:
             lease_barrier()
+        except KeyboardInterrupt:
+            return _record("blocked", "runtime.cancelled")
         except Exception:
             return _record("blocked", "runtime.concurrent-or-locked")
     try:
         lease.mkdir(mode=0o700)
+    except KeyboardInterrupt:
+        return _record("blocked", "runtime.cancelled")
     except FileExistsError:
         return _record("blocked", "runtime.concurrent-or-locked")
     except OSError:
         return _record("blocked", "runtime.root-invalid")
     try:
         _write_exclusive(lease / "owner", (owner + "\n").encode("ascii"))
+    except KeyboardInterrupt:
+        _release_lease(lease, owner)
+        return _record("blocked", "runtime.cancelled")
     except OSError:
         _release_lease(lease, owner)
         return _record("blocked", "runtime.concurrent-or-locked")
@@ -1952,7 +1963,8 @@ def run_transaction(
                     or completed_attempt.get("installed_sha256") != _digest(installed_data)
                 ):
                     return _record("rollback-blocked", "runtime.rollback-failed")
-                _cleanup_journal(backup_path, journal_path)
+                if not _cleanup_journal(backup_path, journal_path):
+                    return _record("rollback-blocked", "runtime.rollback-failed")
                 return _record("blocked", "runtime.attempt-consumed")
             if not _restore_backup(
                 backup_path,
@@ -1963,11 +1975,12 @@ def run_transaction(
                 expected_parent_identity=inputs["destination_parent_identity"],
             ):
                 return _record("rollback-blocked", "runtime.rollback-failed")
-            if attempt.exists():
+            try:
                 _atomic_json(attempt, {"state": "consumed", "version": 1})
-            else:
-                _atomic_json(attempt, {"state": "consumed", "version": 1})
-            _cleanup_journal(backup_path, journal_path)
+            except KeyboardInterrupt:
+                return _record("rollback-blocked", "runtime.rollback-failed")
+            if not _cleanup_journal(backup_path, journal_path):
+                return _record("rollback-blocked", "runtime.rollback-failed")
         if attempt.exists() or attempt.is_symlink():
             return _record("blocked", "runtime.attempt-consumed")
 
@@ -2256,7 +2269,14 @@ def run_transaction(
                 spawn_calls=spawn_calls,
                 shutdown_calls=shutdown_calls,
             )
-        _cleanup_journal(backup, journal)
+        if not _cleanup_journal(backup, journal):
+            return _record(
+                "rollback-blocked",
+                "runtime.rollback-failed",
+                install_calls=install_calls,
+                spawn_calls=spawn_calls,
+                shutdown_calls=shutdown_calls,
+            )
         result = _record(
             "eligible",
             "none",
@@ -2266,7 +2286,12 @@ def run_transaction(
             signals=observed,
         )
         return result if validate_record(result) else _record("blocked", "runtime.observation-failed")
-    except _TransactionFailure as failure:
+    except (_TransactionFailure, KeyboardInterrupt) as caught:
+        failure = (
+            _TransactionFailure("runtime.cancelled", installed=installed, child=child)
+            if isinstance(caught, KeyboardInterrupt)
+            else caught
+        )
         reason = failure.reason if failure.reason in REASONS else "runtime.observation-failed"
         child_cleanup_ok = True
         if failure.child is not None:
@@ -2298,7 +2323,7 @@ def run_transaction(
                         _atomic_json(attempt, {"state": "consumed", "version": 1})
                     else:
                         _atomic_json(attempt, {"state": "consumed", "version": 1})
-                except OSError:
+                except (OSError, KeyboardInterrupt):
                     return _record(
                         "rollback-blocked",
                         "runtime.rollback-failed",
@@ -2325,7 +2350,15 @@ def run_transaction(
                         shutdown_calls=shutdown_calls,
                         restore_calls=restore_calls,
                     )
-                _cleanup_journal(backup, journal)
+                if not _cleanup_journal(backup, journal):
+                    return _record(
+                        "rollback-blocked",
+                        "runtime.rollback-failed",
+                        install_calls=install_calls,
+                        spawn_calls=spawn_calls,
+                        shutdown_calls=shutdown_calls,
+                        restore_calls=restore_calls,
+                    )
                 result = _record(
                     "recovered",
                     reason,
@@ -2367,10 +2400,16 @@ def run_transaction(
                     and _digest(current_bytes) == journal_value["sha256"]
                     and current_bytes == original
                 )
-            except (OSError, OverflowError, KeyError, TypeError, ValueError, _InvalidReceipt, _TransactionFailure):
+            except (KeyboardInterrupt, OSError, OverflowError, KeyError, TypeError, ValueError, _InvalidReceipt, _TransactionFailure):
                 original_unchanged = False
             if original_unchanged:
-                _cleanup_journal(backup, journal)
+                if not _cleanup_journal(backup, journal):
+                    return _record(
+                        "rollback-blocked",
+                        "runtime.rollback-failed",
+                        install_calls=install_calls,
+                        spawn_calls=spawn_calls,
+                    )
             else:
                 return _record(
                     "rollback-blocked",
@@ -2401,7 +2440,7 @@ def run_transaction(
                         _atomic_json(attempt, {"state": "consumed", "version": 1})
                     else:
                         _atomic_json(attempt, {"state": "consumed", "version": 1})
-                except OSError:
+                except (OSError, KeyboardInterrupt):
                     return _record(
                         "rollback-blocked",
                         "runtime.rollback-failed",
@@ -2428,7 +2467,15 @@ def run_transaction(
                         shutdown_calls=shutdown_calls,
                         restore_calls=restore_calls,
                     )
-                _cleanup_journal(backup, journal)
+                if not _cleanup_journal(backup, journal):
+                    return _record(
+                        "rollback-blocked",
+                        "runtime.rollback-failed",
+                        install_calls=install_calls,
+                        spawn_calls=spawn_calls,
+                        shutdown_calls=shutdown_calls,
+                        restore_calls=restore_calls,
+                    )
                 return _record(
                     "recovered",
                     reason,
@@ -2460,5 +2507,5 @@ def _release_lease_check(lease: Path, owner: str) -> bool:
             and not stat.S_ISLNK(marker_info.st_mode)
             and marker.read_text(encoding="ascii") == owner + "\n"
         )
-    except (OSError, UnicodeError):
+    except (KeyboardInterrupt, OSError, UnicodeError):
         return False

@@ -863,6 +863,109 @@ class TransactionRecoveryTests(unittest.TestCase):
                 if label != "spawn":
                     self.assertEqual(effects["shutdown"], 1)
 
+    def test_keyboard_interrupt_after_install_restores_without_spawning(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-cancel-after-install-") as directory:
+            root = Path(directory) / "task"
+
+            def interrupt_install():
+                raise KeyboardInterrupt
+
+            inputs, boundaries, effects, destination, _candidate = make_transaction(
+                root, boundary_overrides={"after_install": interrupt_install}
+            )
+            original = destination.read_bytes()
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.cancelled"))
+            self.assert_original_restored(root, destination, original, result)
+            self.assertEqual(effects, {"install": 1, "spawn": 0, "shutdown": 0, "restore": 1})
+
+    def test_keyboard_interrupt_during_observation_reaps_child_and_restores(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-cancel-observer-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(
+                root, boundary_overrides={"observe": lambda _child: (_ for _ in ()).throw(KeyboardInterrupt())}
+            )
+            original = destination.read_bytes()
+            spawned = []
+            real_spawn = boundaries["spawn"]
+
+            def capture_spawn():
+                child = real_spawn()
+                spawned.append(child)
+                return child
+
+            boundaries["spawn"] = capture_spawn
+            try:
+                result = run_transaction(root, inputs, boundaries)
+                self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.cancelled"))
+                self.assert_original_restored(root, destination, original, result)
+                self.assertEqual(effects["shutdown"], 1)
+                self.assertTrue(all(child["process"].poll() is not None for child in spawned))
+            finally:
+                for child in spawned:
+                    process = child["process"]
+                    if process.poll() is None:
+                        process.kill()
+                    process.wait(timeout=2)
+
+    def test_keyboard_interrupt_with_failed_cleanup_or_restore_preserves_recovery(self) -> None:
+        for failure in ("shutdown", "restore"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory(prefix="phase21-cancel-blocked-") as directory:
+                root = Path(directory) / "task"
+                overrides: dict[str, object] = {
+                    "observe": lambda _child: (_ for _ in ()).throw(KeyboardInterrupt())
+                }
+                if failure == "shutdown":
+                    overrides["shutdown"] = lambda _child: False
+                else:
+                    def fail_restore(_stage, _destination):
+                        raise KeyboardInterrupt
+                    overrides["restore"] = fail_restore
+                inputs, boundaries, _effects, destination, _candidate = make_transaction(
+                    root, boundary_overrides=overrides
+                )
+                original = destination.read_bytes()
+                spawned = []
+                real_spawn = boundaries["spawn"]
+
+                def capture_spawn():
+                    child = real_spawn()
+                    spawned.append(child)
+                    return child
+
+                boundaries["spawn"] = capture_spawn
+                try:
+                    result = run_transaction(root, inputs, boundaries)
+                    self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+                    self.assertFalse(result["rollback_verified"])
+                    self.assertTrue((root / ".phase21-journal.json").is_file())
+                    self.assertTrue((root / ".phase21-original-backup").is_file())
+                    if failure == "shutdown":
+                        self.assertEqual(destination.read_bytes(), original)
+                    else:
+                        self.assertNotEqual(destination.read_bytes(), original)
+                finally:
+                    for child in spawned:
+                        process = child["process"]
+                        if process.poll() is None:
+                            process.kill()
+                        process.wait(timeout=2)
+
+    def test_keyboard_interrupt_before_effects_returns_fixed_refusal(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-cancel-before-effect-") as directory:
+            root = Path(directory) / "task"
+
+            def interrupt_barrier():
+                raise KeyboardInterrupt
+
+            inputs, boundaries, effects, _destination, _candidate = make_transaction(
+                root, boundary_overrides={"lease_barrier": interrupt_barrier}
+            )
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.cancelled"))
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+            self.assertFalse((root / ".phase21-original-backup").exists())
+
     def test_missing_first_screen_at_deadline_restores_exact_module_and_reaps_child(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-screen-deadline-") as directory:
             root = Path(directory) / "task"
@@ -935,6 +1038,29 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertTrue((root / ".phase21-journal.json").exists())
             self.assertTrue((root / ".phase21-original-backup").exists())
             remove_root.assert_not_called()
+
+    def test_assessment_records_pre_effect_keyboard_interrupt_safely(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-assess-cancel-before-effect-") as directory:
+            root = Path(directory) / "task"
+            root.mkdir(mode=0o700)
+            controls = {name: "passed" for name in (
+                "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
+            )}
+            timings = {name: 1 for name in controls}
+            with (
+                patch.object(owner_module, "create_private_root", return_value=root),
+                patch.object(owner_module, "acquire_task_lease", return_value="synthetic-lease"),
+                patch.object(owner_module, "release_task_lease", return_value=True),
+                patch.object(owner_module, "run_retained_controls", return_value=(controls, timings)),
+                patch.object(owner_module, "write_snapshot", side_effect=KeyboardInterrupt),
+                patch.object(owner_module, "_safe_remove_root", return_value=True) as remove_root,
+            ):
+                record = owner_module._assess({"synthetic": True}, stage="assess")
+
+            self.assertEqual((record["status"], record["decision_reason"]), ("blocked", "runtime.cancelled"))
+            self.assertEqual(record["effects"], {"install": 0, "launch": 0, "shutdown": 0, "restore": 0})
+            self.assertNotIn(str(root), json.dumps(record))
+            remove_root.assert_called_once_with(root)
 
     def test_spawn_deadline_is_one_absolute_value_across_transaction_steps(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-single-deadline-") as directory:
@@ -3254,6 +3380,23 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         ):
             self.assertFalse(owner_module.confirm_visible_screen("synthetic-window", deadline_at=110.0, clock=fake_clock))
         read.assert_not_called()
+
+    def test_keyboard_interrupt_in_screen_prompt_propagates_to_transaction_recovery(self) -> None:
+        class SyntheticInput:
+            def isatty(self):
+                return True
+
+            def fileno(self):
+                return 17
+
+        with (
+            patch.object(owner_module.sys, "stdin", SyntheticInput()),
+            patch.object(owner_module.select, "select", side_effect=KeyboardInterrupt),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                owner_module.confirm_visible_screen(
+                    "synthetic-window", deadline_at=130.0, clock=lambda: 100.0
+                )
 
     def test_continuously_open_child_pipes_leave_time_for_attribution_and_confirmation(self) -> None:
         class AdvancingClockSelector:

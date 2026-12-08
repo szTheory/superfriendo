@@ -2897,6 +2897,9 @@ def _assess(
                                     "staging_removed": False,
                                     "child_reaped": transaction["spawn_calls"] == 0,
                                 }
+                        except KeyboardInterrupt:
+                            if not preserve_unresolved_transaction():
+                                status, reason = "blocked", "runtime.cancelled"
                         except PrivateInputError as exc:
                             if not preserve_unresolved_transaction():
                                 status, reason = "blocked", exc.reason
@@ -2907,6 +2910,11 @@ def _assess(
                 status, reason = admission.get("decision", "invalid"), admission.get("reason", "scene-receipt-invalid")
         else:
             status, reason = "blocked", "runtime.request-missing"
+    except KeyboardInterrupt:
+        if not preserve_unresolved_transaction():
+            status, reason = "blocked", "runtime.cancelled"
+            if admission_status == "not-assessed":
+                admission_reason = scene_reason = reason
     except PrivateInputError as exc:
         if exc.reason == "snes.size-over-cap" and admission_status == "not-assessed":
             status, reason = "refused", "admission-refused"
@@ -2922,8 +2930,12 @@ def _assess(
             if admission_status == "not-assessed":
                 admission_reason = scene_reason = reason
     finally:
-        if lease_owner and not release_task_lease(root, lease_owner):
-            status, reason = "rollback-blocked", "runtime.rollback-incomplete"
+        try:
+            if lease_owner and not release_task_lease(root, lease_owner):
+                status, reason = "rollback-blocked", "runtime.rollback-incomplete"
+        except KeyboardInterrupt:
+            if not preserve_unresolved_transaction():
+                status, reason = "blocked", "runtime.cancelled"
     cleanup_ok = False if preserve_root else _safe_remove_root(root)
     if not preserve_root:
         cleanup = {"scratch_removed": cleanup_ok, "staging_removed": cleanup_ok, "child_reaped": True}
