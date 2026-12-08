@@ -1074,6 +1074,28 @@ class RootAndLeaseControlTests(unittest.TestCase):
             self.assertFalse((root / ".phase21-journal.json").exists())
             self.assertFalse((root / ".phase21-original-backup").exists())
 
+    def test_non_ascii_lease_owner_is_a_blocked_release_not_an_exception(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-nonascii-lease-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, candidate = make_transaction(root)
+
+            def corrupt_lease_owner():
+                owner = root / ".phase21-lease/owner"
+                owner.unlink()
+                owner.write_bytes(b"\xff\n")
+                owner.chmod(0o600)
+
+            boundaries["before_lease_release"] = corrupt_lease_owner
+            result = run_transaction(root, inputs, boundaries)
+
+            self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+            self.assertEqual(effects["spawn"], 1)
+            self.assertEqual(destination.read_bytes(), candidate.read_bytes())
+            self.assertTrue((root / ".phase21-attempt.json").is_file())
+            self.assertTrue((root / ".phase21-journal.json").is_file())
+            self.assertTrue((root / ".phase21-original-backup").is_file())
+            self.assertEqual((root / ".phase21-lease/owner").read_bytes(), b"\xff\n")
+
     def test_replaced_lease_is_preserved_when_transaction_loses_ownership(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-lease-replaced-") as directory:
             root = Path(directory) / "task"

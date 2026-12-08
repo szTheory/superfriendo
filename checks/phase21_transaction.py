@@ -698,7 +698,7 @@ def _release_lease(lease: Path, owner: str) -> bool:
         marker.unlink()
         lease.rmdir()
         return True
-    except OSError:
+    except (OSError, UnicodeError):
         return False
 
 
