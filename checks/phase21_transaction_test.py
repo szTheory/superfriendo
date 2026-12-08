@@ -1295,6 +1295,92 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertNotIn(str(root), json.dumps(record))
             remove_root.assert_called_once_with(root)
 
+    def test_assessment_preserves_root_when_lease_marker_ownership_changes(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-assess-lease-owner-change-") as directory:
+            temp_root = Path(directory)
+            observed_roots: list[Path] = []
+            controls = {name: "passed" for name in (
+                "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
+            )}
+            timings = {name: 1 for name in controls}
+
+            def capture_root(boundary: str) -> None:
+                if boundary == "after-root-mkdir":
+                    observed_roots.extend(temp_root.glob("superfriendo-phase21-owner-*"))
+
+            def alter_lease(_root: Path) -> tuple[dict[str, str], dict[str, int]]:
+                roots = list(temp_root.glob("superfriendo-phase21-owner-*"))
+                self.assertEqual(len(roots), 1)
+                (roots[0] / ".phase21-lease" / "owner").write_text("foreign-owner\n", encoding="ascii")
+                return controls, timings
+
+            with (
+                patch.object(owner_module.tempfile, "gettempdir", return_value=str(temp_root)),
+                patch.object(owner_module, "run_retained_controls", side_effect=alter_lease),
+                patch.object(owner_module, "_safe_remove_root", wraps=owner_module._safe_remove_root) as remove_root,
+            ):
+                record = owner_module._assess(None, stage="assess", setup_boundary=capture_root)
+
+            self.assertEqual((record["status"], record["decision_reason"]), ("rollback-blocked", "runtime.rollback-incomplete"))
+            self.assertFalse(record["cleanup"]["scratch_removed"])
+            self.assertFalse(record["cleanup"]["staging_removed"])
+            self.assertEqual(len(observed_roots), 1)
+            lease_marker = observed_roots[0] / ".phase21-lease" / "owner"
+            self.assertEqual(lease_marker.read_text(encoding="ascii"), "foreign-owner\n")
+            remove_root.assert_not_called()
+
+    def test_assessment_preserves_root_when_lease_rmdir_fails_after_marker_unlink(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-assess-lease-rmdir-fail-") as directory:
+            temp_root = Path(directory)
+            observed_roots: list[Path] = []
+            controls = {name: "passed" for name in (
+                "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
+            )}
+            timings = {name: 1 for name in controls}
+            real_rmdir = os.rmdir
+
+            def fail_lease_rmdir(path, *args, **kwargs):
+                if path == ".phase21-lease":
+                    lease_fd = os.open(
+                        path,
+                        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                        dir_fd=kwargs["dir_fd"],
+                    )
+                    try:
+                        extra_fd = os.open(
+                            "foreign-entry",
+                            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                            0o600,
+                            dir_fd=lease_fd,
+                        )
+                        try:
+                            os.write(extra_fd, b"preserve")
+                        finally:
+                            os.close(extra_fd)
+                    finally:
+                        os.close(lease_fd)
+                return real_rmdir(path, *args, **kwargs)
+
+            def capture_root(boundary: str) -> None:
+                if boundary == "after-root-mkdir":
+                    observed_roots.extend(temp_root.glob("superfriendo-phase21-owner-*"))
+
+            with (
+                patch.object(owner_module.tempfile, "gettempdir", return_value=str(temp_root)),
+                patch.object(owner_module.os, "rmdir", side_effect=fail_lease_rmdir),
+                patch.object(owner_module, "run_retained_controls", return_value=(controls, timings)),
+                patch.object(owner_module, "_safe_remove_root", wraps=owner_module._safe_remove_root) as remove_root,
+            ):
+                record = owner_module._assess(None, stage="assess", setup_boundary=capture_root)
+
+            self.assertEqual((record["status"], record["decision_reason"]), ("rollback-blocked", "runtime.rollback-incomplete"))
+            self.assertFalse(record["cleanup"]["scratch_removed"])
+            self.assertEqual(len(observed_roots), 1)
+            lease = observed_roots[0] / ".phase21-lease"
+            self.assertEqual((lease / "foreign-entry").read_bytes(), b"preserve")
+            self.assertTrue((lease / "owner").read_text(encoding="ascii").endswith("\n"))
+            remove_root.assert_not_called()
+
     def test_assessment_lease_acquisition_interrupt_removes_only_owned_partial_state(self) -> None:
         for interrupted_at in (
             "root-path-registered",

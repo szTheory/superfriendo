@@ -465,27 +465,102 @@ def acquire_task_lease(
 
 
 def release_task_lease(root: Path, owner: str) -> bool:
-    lease = root / ".phase21-lease"
+    root_fd = lease_fd = marker_fd = restore_fd = -1
+    marker_unlinked = False
+    lease_name = ".phase21-lease"
+
+    def entry_exists(directory_fd: int, name: str) -> bool:
+        try:
+            os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            return True
+        except FileNotFoundError:
+            return False
+
+    def restore_marker() -> None:
+        nonlocal restore_fd
+        restore_fd = os.open(
+            "owner",
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+            dir_fd=lease_fd,
+        )
+        os.fchmod(restore_fd, 0o600)
+        payload = (owner + "\n").encode("ascii")
+        offset = 0
+        while offset < len(payload):
+            offset += os.write(restore_fd, payload[offset:])
+        os.fsync(restore_fd)
+        os.fsync(lease_fd)
+
     try:
-        info = lease.lstat()
-        marker = lease / "owner"
-        marker_info = marker.lstat()
+        root_fd = os.open(
+            root,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+        )
+        root_info = os.fstat(root_fd)
+        lease_info = os.stat(lease_name, dir_fd=root_fd, follow_symlinks=False)
+        lease_fd = os.open(
+            lease_name,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=root_fd,
+        )
+        pinned_lease = os.fstat(lease_fd)
+        if (lease_info.st_dev, lease_info.st_ino) != (pinned_lease.st_dev, pinned_lease.st_ino):
+            return False
+        if set(os.listdir(lease_fd)) != {"owner"}:
+            return False
+        marker_fd = os.open(
+            "owner",
+            os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=lease_fd,
+        )
+        marker_info = os.fstat(marker_fd)
+        marker_text = os.read(marker_fd, 256).decode("ascii", errors="strict")
         if (
-            not stat.S_ISDIR(info.st_mode)
-            or stat.S_ISLNK(info.st_mode)
-            or stat.S_IMODE(info.st_mode) != 0o700
-            or info.st_uid != os.getuid()
+            not stat.S_ISDIR(root_info.st_mode)
+            or root_info.st_uid != os.getuid()
+            or stat.S_IMODE(root_info.st_mode) != 0o700
+            or not stat.S_ISDIR(lease_info.st_mode)
+            or stat.S_ISLNK(lease_info.st_mode)
+            or stat.S_IMODE(lease_info.st_mode) != 0o700
+            or lease_info.st_uid != os.getuid()
             or not stat.S_ISREG(marker_info.st_mode)
-            or stat.S_ISLNK(marker_info.st_mode)
             or marker_info.st_uid != os.getuid()
-            or marker.read_text(encoding="ascii") != owner + "\n"
+            or stat.S_IMODE(marker_info.st_mode) != 0o600
+            or marker_info.st_nlink != 1
+            or marker_text != owner + "\n"
         ):
             return False
-        marker.unlink()
-        lease.rmdir()
+        if set(os.listdir(lease_fd)) != {"owner"}:
+            return False
+        current_marker = os.stat("owner", dir_fd=lease_fd, follow_symlinks=False)
+        if (current_marker.st_dev, current_marker.st_ino) != (marker_info.st_dev, marker_info.st_ino):
+            return False
+        os.unlink("owner", dir_fd=lease_fd)
+        marker_unlinked = True
+        os.fsync(lease_fd)
+        os.rmdir(lease_name, dir_fd=root_fd)
+        os.fsync(root_fd)
         return True
-    except (OSError, UnicodeError):
-        return False
+    except BaseException as exc:
+        if marker_unlinked and lease_fd >= 0 and root_fd >= 0 and entry_exists(root_fd, lease_name):
+            try:
+                if not entry_exists(lease_fd, "owner"):
+                    restore_marker()
+            except (OSError, UnicodeError):
+                pass
+        if isinstance(exc, KeyboardInterrupt):
+            raise
+        if isinstance(exc, (OSError, UnicodeError)):
+            return False
+        raise
+    finally:
+        for descriptor in (restore_fd, marker_fd, lease_fd, root_fd):
+            if descriptor >= 0:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
 
 
 def write_snapshot(request: Mapping[str, Any], root: Path) -> dict[str, Any]:
@@ -2942,6 +3017,8 @@ def _assess(
     signals = {name: "not-observed" for name in SIGNALS}
     cleanup = {"scratch_removed": True, "staging_removed": True, "child_reaped": True}
     preserve_root = False
+    lease_release_failed = False
+    root_binding: dict[str, Any] = {}
 
     def preserve_unresolved_transaction() -> bool:
         nonlocal status, reason, preserve_root, attempt_state, attempt_count, rollback_verified, cleanup
@@ -2954,6 +3031,14 @@ def _assess(
         effects["install"] = max(effects["install"], 1)
         cleanup = {"scratch_removed": False, "staging_removed": False, "child_reaped": False}
         return True
+
+    def preserve_after_lease_release_failure() -> None:
+        nonlocal status, reason, preserve_root, cleanup, lease_release_failed, lease_owner
+        lease_release_failed = True
+        lease_owner = ""
+        preserve_root = True
+        status, reason = "rollback-blocked", "runtime.rollback-incomplete"
+        cleanup = {"scratch_removed": False, "staging_removed": False, "child_reaped": True}
 
     try:
         def register_root_path(intended_root: Path) -> None:
@@ -3067,7 +3152,13 @@ def _assess(
                                 "route_expected": expected_route,
                             }
                             # The shared transaction owns its own lease across effects and recovery.
-                            if not release_task_lease(root, lease_owner):
+                            try:
+                                released = release_task_lease(root, lease_owner)
+                            except KeyboardInterrupt:
+                                preserve_after_lease_release_failure()
+                                raise
+                            if not released:
+                                preserve_after_lease_release_failure()
                                 raise PrivateInputError("runtime.lease-lost")
                             lease_owner = ""
 
@@ -3192,10 +3283,10 @@ def _assess(
                                     "child_reaped": transaction["spawn_calls"] == 0,
                                 }
                         except KeyboardInterrupt:
-                            if not preserve_unresolved_transaction():
+                            if not preserve_unresolved_transaction() and not lease_release_failed:
                                 status, reason = "blocked", "runtime.cancelled"
                         except PrivateInputError as exc:
-                            if not preserve_unresolved_transaction():
+                            if not preserve_unresolved_transaction() and not lease_release_failed:
                                 status, reason = "blocked", exc.reason
                         except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
                             if not preserve_unresolved_transaction():
@@ -3232,12 +3323,12 @@ def _assess(
             if admission_status == "not-assessed":
                 admission_reason = scene_reason = reason
     finally:
-        try:
-            if root is not None and lease_owner and not release_task_lease(root, lease_owner):
-                status, reason = "rollback-blocked", "runtime.rollback-incomplete"
-        except KeyboardInterrupt:
-            if not preserve_unresolved_transaction():
-                status, reason = "blocked", "runtime.cancelled"
+        if root is not None and lease_owner and not lease_release_failed:
+            try:
+                if not release_task_lease(root, lease_owner):
+                    preserve_after_lease_release_failure()
+            except KeyboardInterrupt:
+                preserve_after_lease_release_failure()
     if preserve_root:
         cleanup_ok = False
     elif root is None:
