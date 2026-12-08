@@ -729,6 +729,7 @@ def build_observation_record(
     status: str,
     reason: str,
     controls: Mapping[str, str],
+    timings_ms: Mapping[str, int] | None = None,
     admission_status: str,
     admission_reason: str,
     scene_status: str,
@@ -749,6 +750,7 @@ def build_observation_record(
         "attempt_state": attempt_state,
         "attempt_count": attempt_count,
         "controls": dict(controls),
+        "timings_ms": dict(timings_ms or {key: 0 for key in controls}),
         "admission": {"status": admission_status, "reason": admission_reason},
         "scene": {"status": scene_status, "reason": scene_reason},
         "areas": dict(areas),
@@ -812,10 +814,11 @@ def write_observation_document(record: Mapping[str, Any], path: str | Path = OBS
         raise
 
 
-def _run_control(root: Path, name: str, argv: list[str], *, timeout: float) -> str:
+def _run_control(root: Path, name: str, argv: list[str], *, timeout: float) -> tuple[str, int]:
     log_dir = root / "logs"
     log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     stdout_path, stderr_path = log_dir / f"{name}.stdout", log_dir / f"{name}.stderr"
+    started = time.monotonic_ns()
     try:
         with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
             result = subprocess.run(
@@ -831,42 +834,45 @@ def _run_control(root: Path, name: str, argv: list[str], *, timeout: float) -> s
         os.chmod(stdout_path, 0o600)
         os.chmod(stderr_path, 0o600)
     except (OSError, subprocess.TimeoutExpired):
-        return "failed"
-    return "passed" if result.returncode == 0 else "failed"
+        return "failed", max(0, (time.monotonic_ns() - started) // 1_000_000)
+    return ("passed" if result.returncode == 0 else "failed"), max(
+        0, (time.monotonic_ns() - started) // 1_000_000
+    )
 
 
-def run_retained_controls(root: Path) -> dict[str, str]:
+def run_retained_controls(root: Path) -> tuple[dict[str, str], dict[str, int]]:
     controls = {"transaction": "not-run", "sram_preflight": "not-run", "sram_case": "not-run", "candidate_prepare": "not-run", "libretro_contract": "not-run"}
+    timings = {name: 0 for name in controls}
     checks = REPO_ROOT / "checks"
-    controls["transaction"] = _run_control(
+    controls["transaction"], timings["transaction"] = _run_control(
         root, "transaction-controls", ["/bin/bash", str(checks / "phase21-transaction-controls.sh")], timeout=90
     )
-    controls["sram_preflight"] = _run_control(
+    controls["sram_preflight"], timings["sram_preflight"] = _run_control(
         root,
         "sram-preflight",
         ["/bin/bash", str(checks / "libretro-contract.sh"), "--preflight-sram-control"],
         timeout=120,
     )
-    controls["sram_case"] = _run_control(
+    controls["sram_case"], timings["sram_case"] = _run_control(
         root,
         "sram-case",
         ["/bin/bash", str(checks / "libretro-contract.sh"), "--case", "sram"],
         timeout=180,
     )
     if controls["sram_preflight"] == "passed" and controls["sram_case"] == "passed":
-        controls["candidate_prepare"] = _run_control(
+        controls["candidate_prepare"], timings["candidate_prepare"] = _run_control(
             root,
             "candidate-prepare",
             ["/bin/bash", str(checks / "phase21-admission.sh"), "--prepare", str(root)],
             timeout=240,
         )
-    controls["libretro_contract"] = _run_control(
+    controls["libretro_contract"], timings["libretro_contract"] = _run_control(
         root,
         "libretro-contract",
         ["/bin/bash", str(checks / "libretro-contract.sh")],
         timeout=240,
     )
-    return controls
+    return controls, timings
 
 
 def _write_empty_scene(root: Path, request: Mapping[str, Any], snapshot: Mapping[str, Any], model_revision: str) -> dict[str, Any]:
@@ -984,12 +990,13 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str) -> dict[str, Any]:
     root = create_private_root()
     lease_owner = acquire_task_lease(root)
     controls: dict[str, str] = {"transaction": "not-run", "sram_preflight": "not-run", "sram_case": "not-run", "candidate_prepare": "not-run", "libretro_contract": "not-run"}
+    timings_ms = {name: 0 for name in controls}
     admission_status, admission_reason = "not-assessed", "runtime.request-missing"
     scene_status, scene_reason = "not-assessed", "runtime.request-missing"
     areas = {area: "not-assessed" for area in AREAS}
     status, reason = "blocked", "runtime.request-missing"
     try:
-        controls = run_retained_controls(root)
+        controls, timings_ms = run_retained_controls(root)
         if not _controls_passed(controls):
             status, reason = "blocked", "runtime.inspection-failed"
         elif request is not None:
@@ -1023,6 +1030,7 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str) -> dict[str, Any]:
         status=status,
         reason=reason,
         controls=controls,
+        timings_ms=timings_ms,
         admission_status=admission_status,
         admission_reason=admission_reason,
         scene_status=scene_status,

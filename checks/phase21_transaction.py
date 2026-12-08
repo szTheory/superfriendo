@@ -859,6 +859,7 @@ _OBSERVATION_KEYS = {
     "attempt_state",
     "attempt_count",
     "controls",
+    "timings_ms",
     "admission",
     "scene",
     "areas",
@@ -887,6 +888,11 @@ def validate_observation_record(record: Mapping[str, Any]) -> bool:
     controls = record.get("controls")
     if not isinstance(controls, Mapping) or set(controls) != _CONTROL_KEYS or any(
         status not in _CONTROL_STATUSES for status in controls.values()
+    ):
+        return False
+    timings = record.get("timings_ms")
+    if not isinstance(timings, Mapping) or set(timings) != _CONTROL_KEYS or any(
+        type(duration) is not int or duration < 0 or duration > 600_000 for duration in timings.values()
     ):
         return False
     admission, scene = record.get("admission"), record.get("scene")
@@ -952,6 +958,7 @@ def validate_observation_record(record: Mapping[str, Any]) -> bool:
             and record["decision_reason"] == "none"
             and (installs, launches, shutdowns, restores) == (1, 1, 1, 0)
             and not record["rollback_verified"]
+            and signals["visible_screen"] == "observed"
             and all(value is True for value in cleanup.values())
         )
     if status in {"refused", "unknown", "blocked", "invalid"}:
@@ -966,10 +973,10 @@ def validate_observation_record(record: Mapping[str, Any]) -> bool:
         )
     if status == "recovered":
         return (
-            attempt_state == "consumed"
-            and attempt_count == 1
+            (attempt_state == "consumed" if attempt_count == 1 else attempt_state == "not-started")
             and installs == 1
             and restores == 1
+            and attempt_count in {0, 1}
             and launches <= 1
             and shutdowns <= launches
             and record["rollback_verified"]

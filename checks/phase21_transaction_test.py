@@ -1293,6 +1293,13 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "candidate_prepare": "passed",
                 "libretro_contract": "passed",
             },
+            "timings_ms": {
+                "transaction": 1,
+                "sram_preflight": 1,
+                "sram_case": 1,
+                "candidate_prepare": 1,
+                "libretro_contract": 1,
+            },
             "admission": {"status": "not-assessed", "reason": "runtime.request-missing"},
             "scene": {"status": "not-assessed", "reason": "runtime.request-missing"},
             "areas": {area: "not-assessed" for area in AREAS},
@@ -1310,6 +1317,24 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         self.assertFalse(validator(private))
         contradictory = dict(record, effects=dict(record["effects"], install=1))
         self.assertFalse(validator(contradictory))
+        eligible = dict(record)
+        eligible.update(
+            {
+                "stage": "run",
+                "status": "eligible",
+                "decision_reason": "none",
+                "attempt_state": "consumed",
+                "attempt_count": 1,
+                "admission": {"status": "admitted", "reason": "none"},
+                "scene": {"status": "eligible", "reason": "none"},
+                "areas": {area: "supported" for area in AREAS},
+                "effects": {"install": 1, "launch": 1, "shutdown": 1, "restore": 0},
+                "signals": dict(record["signals"], visible_screen="observed"),
+            }
+        )
+        self.assertTrue(validator(eligible))
+        eligible["signals"] = dict(record["signals"])
+        self.assertFalse(validator(eligible))
 
     def test_shared_host_route_parser_requires_distinct_pid_owned_windows(self) -> None:
         executable = "/Applications/RetroArch"
@@ -1404,6 +1429,13 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "sram_case": "passed",
                 "candidate_prepare": "passed",
                 "libretro_contract": "passed",
+            },
+            "timings_ms": {
+                "transaction": 1,
+                "sram_preflight": 1,
+                "sram_case": 1,
+                "candidate_prepare": 1,
+                "libretro_contract": 1,
             },
             "admission": {"status": "not-assessed", "reason": "runtime.request-missing"},
             "scene": {"status": "not-assessed", "reason": "runtime.request-missing"},
