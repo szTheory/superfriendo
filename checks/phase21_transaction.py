@@ -129,11 +129,19 @@ class _StaleEvidence(Exception):
 
 
 class _TransactionFailure(Exception):
-    def __init__(self, reason: str, *, installed: bool = False, child: Any = None) -> None:
+    def __init__(
+        self,
+        reason: str,
+        *,
+        installed: bool = False,
+        child: Any = None,
+        signal_attempted: bool = False,
+    ) -> None:
         super().__init__(reason)
         self.reason = reason
         self.installed = installed
         self.child = child
+        self.signal_attempted = signal_attempted
 
 
 def _digest(data: bytes) -> str:
@@ -492,14 +500,45 @@ def validate_route(inventory: Mapping[str, Any], expected: Mapping[str, Any]) ->
     if set(expected) != required:
         return {"eligible": False, "reason": "runtime.route-unverified"}
     task_pid, owner_pid = expected["task_pid"], expected["owner_pid"]
-    if type(task_pid) is not int or type(owner_pid) is not int or task_pid == owner_pid:
+    if (
+        type(task_pid) is not int
+        or type(owner_pid) is not int
+        or task_pid <= 0
+        or owner_pid <= 0
+        or task_pid == owner_pid
+    ):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    for name in ("task_start", "task_executable", "task_config", "task_window", "owner_start", "owner_config", "owner_window"):
+        if not isinstance(expected[name], str) or not expected[name] or _CONTROL.search(expected[name]):
+            return {"eligible": False, "reason": "runtime.route-unverified"}
+    if type(expected["task_parent_pid"]) is not int or expected["task_parent_pid"] <= 0:
         return {"eligible": False, "reason": "runtime.route-unverified"}
     processes = inventory["processes"]
     windows = inventory["windows"]
     if any(not isinstance(row, Mapping) for row in processes + windows):
         return {"eligible": False, "reason": "runtime.route-unverified"}
-    pids = [row.get("pid") for row in processes]
-    window_ids = [row.get("id") for row in windows]
+    if any(
+        set(row) != {"pid", "start", "executable", "parent_pid", "config"}
+        or type(row.get("pid")) is not int
+        or row.get("pid") <= 0
+        or type(row.get("parent_pid")) is not int
+        or row.get("parent_pid") <= 0
+        or any(not isinstance(row.get(key), str) or not row.get(key) or _CONTROL.search(row[key]) for key in ("start", "executable", "config"))
+        for row in processes
+    ):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    if any(
+        set(row) != {"id", "pid"}
+        or not isinstance(row.get("id"), str)
+        or not row.get("id")
+        or _CONTROL.search(row["id"])
+        or type(row.get("pid")) is not int
+        or row.get("pid") <= 0
+        for row in windows
+    ):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    pids = [row["pid"] for row in processes]
+    window_ids = [row["id"] for row in windows]
     if len(pids) != len(set(pids)) or len(window_ids) != len(set(window_ids)):
         return {"eligible": False, "reason": "runtime.route-unverified"}
     task_rows = [row for row in processes if row.get("pid") == task_pid]
@@ -550,6 +589,10 @@ def _file_identity(path_value: Any, expected: Mapping[str, Any] | None = None) -
         "mode": stat.S_IMODE(info.st_mode),
         "uid": info.st_uid,
         "gid": info.st_gid,
+        "dev": info.st_dev,
+        "ino": info.st_ino,
+        "nlink": info.st_nlink,
+        "atime_ns": info.st_atime_ns,
         "mtime_ns": info.st_mtime_ns,
     }
 
@@ -608,9 +651,20 @@ def _atomic_json(path: Path, value: Mapping[str, Any]) -> None:
 
 def _release_lease(lease: Path, owner: str) -> bool:
     try:
+        lease_info = lease.lstat()
         marker = lease / "owner"
         info = marker.lstat()
-        if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or marker.read_text() != owner + "\n":
+        if (
+            not stat.S_ISDIR(lease_info.st_mode)
+            or stat.S_ISLNK(lease_info.st_mode)
+            or lease_info.st_uid != os.getuid()
+            or stat.S_IMODE(lease_info.st_mode) != 0o700
+            or not stat.S_ISREG(info.st_mode)
+            or stat.S_ISLNK(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or marker.read_text(encoding="ascii") != owner + "\n"
+        ):
             return False
         marker.unlink()
         lease.rmdir()
@@ -682,22 +736,71 @@ def validate_record(record: Mapping[str, Any]) -> bool:
             and not record["rollback_verified"]
         )
     if status in {"invalid", "refused", "unknown", "blocked"}:
-        return (
+        effects_clear = (
             record["install_calls"] == 0
             and record["spawn_calls"] == 0
             and record["shutdown_calls"] == 0
             and record["restore_calls"] == 0
             and not record["rollback_verified"]
         )
+        if not effects_clear:
+            return False
+        if status == "refused":
+            return record["reason"] in {"unsupported-feature", "admission-refused"}
+        if status == "unknown":
+            return record["reason"] in {"unknown-demand", "admission-unknown"}
+        if status == "invalid":
+            return record["reason"] in {
+                "scene-receipt-invalid",
+                "scene-evidence-stale",
+                "runtime.root-invalid",
+                "runtime.identity-changed",
+                "runtime.candidate-invalid",
+            }
+        return record["reason"] in {
+            "admission-blocked",
+            "analysis-blocked",
+            "runtime.concurrent-or-locked",
+            "runtime.attempt-consumed",
+            "runtime.route-unverified",
+            "runtime.inventory-unavailable",
+            "runtime.timeout",
+            "runtime.cancelled",
+            "runtime.install-failed",
+            "runtime.spawn-failed",
+            "runtime.observation-failed",
+            "runtime.child-identity-changed",
+            "runtime.identity-changed",
+            "runtime.lease-lost",
+        }
     if status == "recovered":
         return (
+            record["reason"] in {
+                "scene-receipt-invalid",
+                "scene-evidence-stale",
+                "runtime.install-failed",
+                "runtime.spawn-failed",
+                "runtime.child-identity-changed",
+                "runtime.observation-failed",
+                "runtime.timeout",
+                "runtime.cancelled",
+                "runtime.identity-changed",
+                "runtime.lease-lost",
+            }
+            and
             record["install_calls"] == 1
             and record["restore_calls"] == 1
             and record["rollback_verified"]
             and record["spawn_calls"] <= 1
             and record["shutdown_calls"] <= record["spawn_calls"]
         )
-    return record["status"] == "rollback-blocked" and record["install_calls"] == 1 and not record["rollback_verified"]
+    return (
+        record["status"] == "rollback-blocked"
+        and record["reason"] == "runtime.rollback-failed"
+        and record["install_calls"] in {0, 1}
+        and record["restore_calls"] in {0, 1}
+        and not record["rollback_verified"]
+    )
 
 
 def _receipt_status(result: Mapping[str, Any]) -> dict[str, Any]:
@@ -731,10 +834,26 @@ def _validate_root_and_inputs(root: Path, inputs: Mapping[str, Any]) -> dict[str
         if not paths[name][0].resolve(strict=True).is_relative_to(root.resolve(strict=True)):
             raise _TransactionFailure("runtime.identity-changed")
     expected_dest = inputs.get("destination_identity")
+    if paths["destination"][2]["uid"] != os.getuid():
+        raise _TransactionFailure("runtime.identity-changed")
+    if paths["destination"][2]["nlink"] != 1:
+        raise _TransactionFailure("runtime.identity-changed")
     if not isinstance(expected_dest, Mapping) or dict(expected_dest) != {
         "size": paths["destination"][2]["size"],
         "sha256": paths["destination"][2]["sha256"],
     }:
+        raise _TransactionFailure("runtime.identity-changed")
+    expected_route = inputs.get("route_expected")
+    if not isinstance(expected_route, Mapping):
+        raise _TransactionFailure("runtime.route-unverified")
+    try:
+        route_config = Path(expected_route.get("task_config", "")).resolve(strict=True)
+        route_executable = Path(expected_route.get("task_executable", "")).resolve(strict=True)
+    except (OSError, ValueError):
+        raise _TransactionFailure("runtime.identity-changed")
+    if route_config != paths["task_config"][0].resolve(strict=True) or route_executable != paths[
+        "executable"
+    ][0].resolve(strict=True):
         raise _TransactionFailure("runtime.identity-changed")
     return paths
 
@@ -757,7 +876,10 @@ def _guard(root: Path, inputs: Mapping[str, Any], boundaries: Mapping[str, Any],
         _file_identity(inputs[name], inputs[name + "_identity"])
     destination_path = Path(inputs["destination"])
     _, _, dest_identity = _file_identity(destination_path)
-    if dest_identity["size"] != initial_destination["size"] or dest_identity["sha256"] != initial_destination["sha256"]:
+    identity_fields = ("size", "sha256") + tuple(
+        key for key in ("mode", "uid", "gid", "mtime_ns", "dev", "ino") if key in initial_destination
+    )
+    if any(dest_identity.get(key) != initial_destination.get(key) for key in identity_fields):
         raise _TransactionFailure("runtime.identity-changed")
     return receipt
 
@@ -779,6 +901,7 @@ def _preserve_backup(root: Path, destination: Path, original: bytes, metadata: M
             "mode": metadata["mode"],
             "uid": metadata["uid"],
             "gid": metadata["gid"],
+            "atime_ns": metadata["atime_ns"],
             "mtime_ns": metadata["mtime_ns"],
         },
     )
@@ -793,7 +916,18 @@ def _restore_backup(
 ) -> bool:
     try:
         entry = _json_no_duplicates(_decode_utf8(journal))
-        expected_keys = {"version", "destination", "backup", "size", "sha256", "mode", "uid", "gid", "mtime_ns"}
+        expected_keys = {
+            "version",
+            "destination",
+            "backup",
+            "size",
+            "sha256",
+            "mode",
+            "uid",
+            "gid",
+            "atime_ns",
+            "mtime_ns",
+        }
         if not isinstance(entry, dict) or set(entry) != expected_keys:
             return False
         if entry["version"] != 1 or entry["destination"] != str(destination) or entry["backup"] != backup.name:
@@ -817,7 +951,7 @@ def _restore_backup(
         finally:
             if stage.exists():
                 stage.unlink()
-        os.utime(destination, ns=(entry["mtime_ns"], entry["mtime_ns"]))
+        os.utime(destination, ns=(entry["atime_ns"], entry["mtime_ns"]))
         info = destination.lstat()
         return (
             stat.S_ISREG(info.st_mode)
@@ -825,6 +959,7 @@ def _restore_backup(
             and info.st_uid == entry["uid"]
             and info.st_gid == entry["gid"]
             and stat.S_IMODE(info.st_mode) == entry["mode"]
+            and info.st_atime_ns == entry["atime_ns"]
             and info.st_mtime_ns == entry["mtime_ns"]
             and destination.stat().st_size == entry["size"]
             and _digest(destination.read_bytes()) == entry["sha256"]
@@ -856,6 +991,12 @@ def run_transaction(
 
     lease = task_root / ".phase21-lease"
     owner = uuid.uuid4().hex
+    lease_barrier = boundaries.get("lease_barrier")
+    if callable(lease_barrier):
+        try:
+            lease_barrier()
+        except Exception:
+            return _record("blocked", "runtime.concurrent-or-locked")
     try:
         lease.mkdir(mode=0o700)
     except FileExistsError:
@@ -884,10 +1025,26 @@ def run_transaction(
             try:
                 journal_value = _json_no_duplicates(_decode_utf8(journal_path))
                 prior_destination = Path(journal_value["destination"])
-            except (KeyError, TypeError, _InvalidReceipt):
+                requested_destination = Path(inputs.get("destination", ""))
+                requested_resolved = requested_destination.resolve(strict=True)
+                prior_resolved = prior_destination.resolve(strict=True)
+                prior_info = prior_destination.lstat()
+            except (KeyError, TypeError, OSError, _InvalidReceipt):
+                return _record("rollback-blocked", "runtime.rollback-failed")
+            if (
+                not requested_destination.is_absolute()
+                or requested_resolved != prior_resolved
+                or not stat.S_ISREG(prior_info.st_mode)
+                or stat.S_ISLNK(prior_info.st_mode)
+                or prior_info.st_uid != os.getuid()
+            ):
                 return _record("rollback-blocked", "runtime.rollback-failed")
             if not _restore_backup(backup_path, journal_path, prior_destination, boundaries):
                 return _record("rollback-blocked", "runtime.rollback-failed")
+            if attempt.exists():
+                _atomic_json(attempt, {"state": "consumed", "version": 1})
+            else:
+                _atomic_json(attempt, {"state": "consumed", "version": 1})
             _cleanup_journal(backup_path, journal_path)
         if attempt.exists() or attempt.is_symlink():
             return _record("blocked", "runtime.attempt-consumed")
@@ -900,11 +1057,21 @@ def run_transaction(
         if receipt.get("decision") != "eligible":
             return _receipt_status(receipt)
         initial_destination = paths["destination"][2]
-        route_result = _guard(task_root, inputs, boundaries, initial_destination)
+        _guard(task_root, inputs, boundaries, initial_destination)
         candidate_data = paths["candidate"][1]
         destination = paths["destination"][0]
         original_data = paths["destination"][1]
         backup, journal = _preserve_backup(task_root, destination, original_data, initial_destination)
+        after_backup = boundaries.get("after_backup")
+        if callable(after_backup):
+            try:
+                after_backup()
+            except TimeoutError as exc:
+                raise _TransactionFailure("runtime.timeout") from exc
+            except InterruptedError as exc:
+                raise _TransactionFailure("runtime.cancelled") from exc
+            except Exception as exc:
+                raise _TransactionFailure("runtime.install-failed") from exc
         stage_fd, stage_name = tempfile.mkstemp(prefix=".phase21-stage-", dir=destination.parent)
         stage = Path(stage_name)
         try:
@@ -915,13 +1082,42 @@ def run_transaction(
             os.chmod(stage, initial_destination["mode"])
             if not _release_lease_check(lease, owner):
                 raise _TransactionFailure("runtime.lease-lost")
+            before_install = boundaries.get("before_install")
+            if callable(before_install):
+                try:
+                    before_install()
+                except TimeoutError as exc:
+                    raise _TransactionFailure("runtime.timeout") from exc
+                except InterruptedError as exc:
+                    raise _TransactionFailure("runtime.cancelled") from exc
+                except Exception as exc:
+                    raise _TransactionFailure("runtime.install-failed") from exc
             _guard(task_root, inputs, boundaries, initial_destination)
+            if not _release_lease_check(lease, owner):
+                raise _TransactionFailure("runtime.lease-lost")
             installer = boundaries.get("replace", os.replace)
             install_calls += 1
             installed = True
-            installer(str(stage), str(destination))
+            try:
+                installer(str(stage), str(destination))
+            except TimeoutError as exc:
+                raise _TransactionFailure("runtime.timeout", installed=True) from exc
+            except InterruptedError as exc:
+                raise _TransactionFailure("runtime.cancelled", installed=True) from exc
+            except Exception as exc:
+                raise _TransactionFailure("runtime.install-failed", installed=True) from exc
             if stage.exists() or destination.read_bytes() != candidate_data:
                 raise _TransactionFailure("runtime.install-failed", installed=True)
+            after_install = boundaries.get("after_install")
+            if callable(after_install):
+                try:
+                    after_install()
+                except TimeoutError as exc:
+                    raise _TransactionFailure("runtime.timeout", installed=True) from exc
+                except InterruptedError as exc:
+                    raise _TransactionFailure("runtime.cancelled", installed=True) from exc
+                except Exception as exc:
+                    raise _TransactionFailure("runtime.install-failed", installed=True) from exc
         except BaseException:
             if stage.exists():
                 stage.unlink()
@@ -963,8 +1159,16 @@ def run_transaction(
         if not callable(shutdown):
             raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
         shutdown_calls += 1
-        if shutdown(child) is not True:
-            raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
+        try:
+            shutdown_result = shutdown(child)
+        except Exception as exc:
+            raise _TransactionFailure(
+                "runtime.observation-failed", installed=True, child=child, signal_attempted=True
+            ) from exc
+        if shutdown_result is not True:
+            raise _TransactionFailure(
+                "runtime.observation-failed", installed=True, child=child, signal_attempted=True
+            )
         _atomic_json(attempt, {"state": "consumed", "version": 1})
         _cleanup_journal(backup, journal)
         result = _record(
@@ -978,7 +1182,7 @@ def run_transaction(
         return result if validate_record(result) else _record("blocked", "runtime.observation-failed")
     except _TransactionFailure as failure:
         reason = failure.reason if failure.reason in REASONS else "runtime.observation-failed"
-        if failure.child is not None:
+        if failure.child is not None and not failure.signal_attempted:
             child_check = boundaries.get("child_identity")
             shutdown = boundaries.get("shutdown")
             if callable(child_check) and callable(shutdown):
@@ -991,8 +1195,21 @@ def run_transaction(
         if installed and backup is not None and journal is not None:
             restore_calls += 1
             if _restore_backup(backup, journal, Path(inputs["destination"]), boundaries):
+                try:
+                    if attempt.exists():
+                        _atomic_json(attempt, {"state": "consumed", "version": 1})
+                    else:
+                        _atomic_json(attempt, {"state": "consumed", "version": 1})
+                except OSError:
+                    return _record(
+                        "rollback-blocked",
+                        "runtime.rollback-failed",
+                        install_calls=install_calls,
+                        spawn_calls=spawn_calls,
+                        shutdown_calls=shutdown_calls,
+                        restore_calls=restore_calls,
+                    )
                 _cleanup_journal(backup, journal)
-                _atomic_json(attempt, {"state": "consumed", "version": 1})
                 result = _record(
                     "recovered",
                     reason,
@@ -1012,6 +1229,35 @@ def run_transaction(
                     restore_calls=restore_calls,
                 )
             return result
+        if not installed and backup is not None and journal is not None:
+            try:
+                current = Path(inputs["destination"])
+                current_bytes = current.read_bytes()
+                original = backup.read_bytes()
+                current_info = current.lstat()
+                journal_value = _json_no_duplicates(_decode_utf8(journal))
+                original_unchanged = (
+                    stat.S_ISREG(current_info.st_mode)
+                    and not stat.S_ISLNK(current_info.st_mode)
+                    and current_info.st_uid == journal_value["uid"]
+                    and current_info.st_gid == journal_value["gid"]
+                    and stat.S_IMODE(current_info.st_mode) == journal_value["mode"]
+                    and current_info.st_mtime_ns == journal_value["mtime_ns"]
+                    and len(current_bytes) == journal_value["size"]
+                    and _digest(current_bytes) == journal_value["sha256"]
+                    and current_bytes == original
+                )
+            except (OSError, KeyError, TypeError, _InvalidReceipt):
+                original_unchanged = False
+            if original_unchanged:
+                _cleanup_journal(backup, journal)
+            else:
+                return _record(
+                    "rollback-blocked",
+                    "runtime.rollback-failed",
+                    install_calls=install_calls,
+                    spawn_calls=spawn_calls,
+                )
         return _record("blocked", reason, install_calls=install_calls, spawn_calls=spawn_calls)
     except (OSError, ValueError, TypeError, KeyError) as failure:
         reason = "runtime.install-failed" if not installed else "runtime.rollback-failed"
@@ -1019,8 +1265,21 @@ def run_transaction(
             restore_calls += 1
             restored = _restore_backup(backup, journal, Path(inputs["destination"]), boundaries)
             if restored:
+                try:
+                    if attempt.exists():
+                        _atomic_json(attempt, {"state": "consumed", "version": 1})
+                    else:
+                        _atomic_json(attempt, {"state": "consumed", "version": 1})
+                except OSError:
+                    return _record(
+                        "rollback-blocked",
+                        "runtime.rollback-failed",
+                        install_calls=install_calls,
+                        spawn_calls=spawn_calls,
+                        shutdown_calls=shutdown_calls,
+                        restore_calls=restore_calls,
+                    )
                 _cleanup_journal(backup, journal)
-                _atomic_json(attempt, {"state": "consumed", "version": 1})
                 return _record(
                     "recovered",
                     reason,

@@ -6,6 +6,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -614,7 +615,7 @@ class TransactionRecoveryTests(unittest.TestCase):
                     self.assertEqual(effects["shutdown"], 1)
 
     def test_preinstall_scene_candidate_and_config_mutations_block_without_effects(self) -> None:
-        for target in ("scene", "candidate", "config"):
+        for target in ("scene", "candidate", "config", "image-snapshot", "executable"):
             with self.subTest(target=target), tempfile.TemporaryDirectory(prefix="phase21-preinstall-") as directory:
                 root = Path(directory) / "task"
                 inputs, boundaries, effects, destination, _candidate = make_transaction(root)
@@ -626,6 +627,10 @@ class TransactionRecoveryTests(unittest.TestCase):
                         scene.write_text(scene.read_text().replace("decision\teligible", "decision\tunknown"), encoding="utf-8")
                     elif target == "candidate":
                         Path(inputs["candidate"]).write_bytes(b"changed candidate before install\n")
+                    elif target == "image-snapshot":
+                        Path(inputs["image_snapshot"]).write_bytes(b"changed image before install\n")
+                    elif target == "executable":
+                        Path(inputs["executable"]).write_bytes(b"changed executable before install\n")
                     else:
                         Path(inputs["task_config"]).write_text("changed task config\n", encoding="utf-8")
 
@@ -640,7 +645,7 @@ class TransactionRecoveryTests(unittest.TestCase):
                 self.assertFalse((root / ".phase21-original-backup").exists())
 
     def test_postinstall_receipt_candidate_and_config_tampering_roll_back_before_spawn(self) -> None:
-        for target in ("scene", "candidate", "config"):
+        for target in ("scene", "candidate", "config", "image-snapshot", "executable", "destination"):
             with self.subTest(target=target), tempfile.TemporaryDirectory(prefix="phase21-postinstall-") as directory:
                 root = Path(directory) / "task"
                 inputs, boundaries, effects, destination, _candidate = make_transaction(root)
@@ -652,6 +657,12 @@ class TransactionRecoveryTests(unittest.TestCase):
                         scene.write_text(scene.read_text().replace("decision\teligible", "decision\tunknown"), encoding="utf-8")
                     elif target == "candidate":
                         Path(inputs["candidate"]).write_bytes(b"changed candidate before spawn\n")
+                    elif target == "image-snapshot":
+                        Path(inputs["image_snapshot"]).write_bytes(b"changed image before spawn\n")
+                    elif target == "executable":
+                        Path(inputs["executable"]).write_bytes(b"changed executable before spawn\n")
+                    elif target == "destination":
+                        destination.write_bytes(b"foreign replacement before spawn\n")
                     else:
                         Path(inputs["task_config"]).write_text("changed task config\n", encoding="utf-8")
 
@@ -693,6 +704,170 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertFalse((root / ".phase21-journal.json").exists())
             self.assertFalse((root / ".phase21-original-backup").exists())
             self.assertEqual(_effects_from_result(result), (0, 0))
+
+    def test_consumed_attempt_cannot_install_or_spawn_twice(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-attempt-once-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, _destination, _candidate = make_transaction(root)
+            first = run_transaction(root, inputs, boundaries)
+            self.assertEqual(first["status"], "eligible")
+            before = dict(effects)
+            second = run_transaction(root, inputs, boundaries)
+            self.assertEqual((second["status"], second["reason"]), ("blocked", "runtime.attempt-consumed"))
+            self.assertEqual(effects, before)
+            self.assertTrue(validate_record(second))
+
+    def test_stale_or_ambiguous_recovery_journal_preserves_private_recovery_material(self) -> None:
+        for kind in ("malformed", "missing-backup", "corrupt-backup", "wrong-destination"):
+            with self.subTest(journal=kind), tempfile.TemporaryDirectory(prefix="phase21-stale-journal-") as directory:
+                root = Path(directory) / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                original = destination.read_bytes()
+                prior = destination.stat()
+                backup = root / ".phase21-original-backup"
+                journal_path = root / ".phase21-journal.json"
+                backup.write_bytes(b"wrong backup" if kind == "corrupt-backup" else original)
+                backup.chmod(0o600)
+                journal_destination = destination
+                if kind == "wrong-destination":
+                    journal_destination = root / "other-destination"
+                    journal_destination.write_bytes(original)
+                journal = {
+                    "version": 1,
+                    "destination": str(journal_destination),
+                    "backup": backup.name,
+                    "size": len(original),
+                    "sha256": sha256(original),
+                    "mode": prior.st_mode & 0o777,
+                    "uid": prior.st_uid,
+                    "gid": prior.st_gid,
+                    "atime_ns": prior.st_atime_ns,
+                    "mtime_ns": prior.st_mtime_ns,
+                }
+                if kind == "malformed":
+                    journal_path.write_text("{invalid\n", encoding="utf-8")
+                else:
+                    journal_path.write_text(json.dumps(journal), encoding="utf-8")
+                    journal_path.chmod(0o600)
+                if kind == "missing-backup":
+                    backup.unlink()
+                result = run_transaction(root, inputs, boundaries)
+                self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+                self.assertEqual((result["install_calls"], result["spawn_calls"]), (0, 0))
+                self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+                self.assertTrue(journal_path.exists())
+                if kind != "missing-backup":
+                    self.assertTrue(backup.exists())
+                self.assertEqual(destination.read_bytes(), original)
+
+
+class RootAndLeaseControlTests(unittest.TestCase):
+    def test_root_marker_mode_symlink_and_destination_symlink_refuse(self) -> None:
+        cases = ("wrong-marker", "root-mode", "marker-mode", "root-symlink", "marker-symlink", "destination-symlink")
+        for kind in cases:
+            with self.subTest(root=kind), tempfile.TemporaryDirectory(prefix="phase21-root-guard-") as directory:
+                parent = Path(directory)
+                root = parent / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                original = destination.read_bytes()
+                root_argument = root
+                if kind == "wrong-marker":
+                    (root / "phase21-owner").write_text("different-checkout\n", encoding="utf-8")
+                    (root / "phase21-owner").chmod(0o600)
+                elif kind == "root-mode":
+                    root.chmod(0o755)
+                elif kind == "marker-mode":
+                    (root / "phase21-owner").chmod(0o644)
+                elif kind == "root-symlink":
+                    root_argument = parent / "linked-task"
+                    root_argument.symlink_to(root, target_is_directory=True)
+                elif kind == "marker-symlink":
+                    (root / "phase21-owner").unlink()
+                    (root / "phase21-owner").symlink_to(root / "candidate.module")
+                else:
+                    real_destination = root / "real-installed.module"
+                    destination.rename(real_destination)
+                    destination.symlink_to(real_destination)
+                result = run_transaction(root_argument, inputs, boundaries)
+                self.assertIn(result["status"], {"invalid", "blocked"})
+                self.assertEqual(result["install_calls"], 0)
+                self.assertEqual(result["spawn_calls"], 0)
+                self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+                if kind != "destination-symlink":
+                    self.assertEqual(destination.read_bytes(), original)
+                else:
+                    self.assertEqual((root / "real-installed.module").read_bytes(), original)
+
+    def test_existing_or_replaced_lease_is_never_removed_by_nonowner(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-lease-ownership-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            lease = root / ".phase21-lease"
+            lease.mkdir(mode=0o700)
+            owner = lease / "owner"
+            owner.write_text("not-this-transaction\n", encoding="ascii")
+            owner.chmod(0o600)
+            original = destination.read_bytes()
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.concurrent-or-locked"))
+            self.assertTrue(lease.exists())
+            self.assertEqual(owner.read_text(encoding="ascii"), "not-this-transaction\n")
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+            shutil.rmtree(lease)
+
+    def test_lease_loss_before_install_refuses_and_after_install_rolls_back(self) -> None:
+        for stage in ("before_install", "after_install"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory(prefix="phase21-lease-loss-") as directory:
+                root = Path(directory) / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                original = destination.read_bytes()
+
+                def lose_lease():
+                    lease = root / ".phase21-lease"
+                    (lease / "owner").unlink()
+                    lease.rmdir()
+
+                boundaries[stage] = lose_lease
+                result = run_transaction(root, inputs, boundaries)
+                self.assertEqual(result["reason"], "runtime.lease-lost")
+                self.assertEqual(result["spawn_calls"], 0)
+                self.assertEqual(destination.read_bytes(), original)
+                if stage == "before_install":
+                    self.assertEqual(result["install_calls"], 0)
+                    self.assertEqual(effects["install"], 0)
+                    self.assertEqual(effects["restore"], 0)
+                else:
+                    self.assertEqual(result["install_calls"], 1)
+                    self.assertEqual(effects["install"], 1)
+                    self.assertEqual(effects["restore"], 1)
+                    self.assertTrue(result["rollback_verified"])
+
+    def test_replaced_lease_is_preserved_when_transaction_loses_ownership(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-lease-replaced-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+
+            def replace_lease():
+                lease = root / ".phase21-lease"
+                (lease / "owner").unlink()
+                lease.rmdir()
+                lease.mkdir(mode=0o700)
+                (lease / "owner").write_text("another-owner\n", encoding="ascii")
+                (lease / "owner").chmod(0o600)
+
+            boundaries["before_install"] = replace_lease
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual(result["reason"], "runtime.lease-lost")
+            self.assertEqual(result["install_calls"], 0)
+            self.assertEqual(result["spawn_calls"], 0)
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+            self.assertTrue((root / ".phase21-lease").is_dir())
+            self.assertEqual((root / ".phase21-lease" / "owner").read_text(encoding="ascii"), "another-owner\n")
+            self.assertEqual(destination.read_bytes(), original)
+            shutil.rmtree(root / ".phase21-lease")
+
 
 
 class RouteControlTests(unittest.TestCase):
@@ -764,11 +939,32 @@ class RouteControlTests(unittest.TestCase):
             inputs, boundaries, effects, destination, _candidate = make_transaction(root)
             original = destination.read_bytes()
 
+            child_holder = {}
+
+            def short_lived_spawn():
+                effects["spawn"] += 1
+                process = subprocess.Popen(
+                    [sys.executable, "-B", "-c", "import time; time.sleep(0.3)"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                )
+                child = {
+                    "pid": process.pid,
+                    "start": "child-start-1",
+                    "parent_pid": os.getpid(),
+                    "process": process,
+                }
+                child_holder["child"] = child
+                return child
+
             def identity_changes_before_signal(child) -> bool:
                 state["checks"] += 1
                 return state["checks"] == 1
 
             boundaries["child_identity"] = identity_changes_before_signal
+            boundaries["spawn"] = short_lived_spawn
             result = run_transaction(root, inputs, boundaries)
             self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.child-identity-changed"))
             self.assertEqual(effects["shutdown"], 0)
@@ -776,6 +972,7 @@ class RouteControlTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), original)
             self.assertEqual(result["shutdown_calls"], 0)
             self.assertTrue(json.loads((root / ".phase21-attempt.json").read_text())["state"] == "consumed")
+            child_holder["child"]["process"].wait(timeout=2)
 
 
 def _effects_from_result(record) -> tuple[int, int]:
@@ -936,7 +1133,7 @@ class ConcurrencyControlTests(unittest.TestCase):
             self.assertEqual(effects.count("install"), 1)
             self.assertEqual(effects.count("spawn"), 1)
             self.assertEqual(effects.count("shutdown"), 1)
-            self.assertEqual(effects.count("reaped"), 1)
+            self.assertEqual(sum(line.startswith("reaped:") for line in effects), 1)
             results = [json.loads((root / f"result-{label}.json").read_text()) for label in ("a", "b")]
             self.assertEqual(sum(result["status"] == "eligible" for result in results), 1)
             self.assertEqual(
