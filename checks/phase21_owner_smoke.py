@@ -1319,6 +1319,7 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = Fa
                                 "restore": os.replace,
                                 "spawn": lambda: spawn_direct_child(child_argv, root),
                                 "child_identity": lambda child: child_identity(child, str(executable)),
+                                "child_reaped": lambda child: isinstance(child, subprocess.Popen) and child.poll() is not None,
                                 "observe": lambda child: observe_attributed_child(
                                     child,
                                     executable=str(executable),
@@ -1346,7 +1347,7 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = Fa
                                 cleanup = {
                                     "scratch_removed": False,
                                     "staging_removed": False,
-                                    "child_reaped": transaction["shutdown_calls"] == transaction["spawn_calls"],
+                                    "child_reaped": transaction["spawn_calls"] == 0,
                                 }
                         except PrivateInputError as exc:
                             status, reason = "blocked", exc.reason

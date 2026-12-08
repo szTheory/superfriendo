@@ -454,6 +454,7 @@ def make_transaction_from_root(
     config.write_text("synthetic task config\n", encoding="utf-8")
     executable = root / "frontend.bin"
     executable.write_bytes(b"synthetic executable identity\n")
+    executable.chmod(0o700)
     route_expected = {
         "task_pid": 4101,
         "task_start": "task-start-1",
@@ -498,7 +499,7 @@ def make_transaction_from_root(
         "image_snapshot_identity": identity(snapshot),
         "task_config": str(config),
         "task_config_identity": identity(config),
-        "executable": str(executable),
+        "executable": str(executable.resolve()),
         "executable_identity": identity(executable),
         "route_expected": route_expected,
     }
@@ -560,6 +561,9 @@ def make_transaction_from_root(
         "spawn": spawn,
         "observe": observe,
         "shutdown": shutdown,
+        "child_reaped": lambda child: isinstance(child, dict)
+        and isinstance(child.get("process"), subprocess.Popen)
+        and child["process"].poll() is not None,
         "child_identity": lambda child: isinstance(child, dict)
         and isinstance(child.get("process"), subprocess.Popen)
         and child.get("pid") == child["process"].pid
@@ -692,6 +696,41 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.deadline"))
             self.assert_original_restored(root, destination, original, result)
             self.assertEqual(effects["shutdown"], 1)
+
+    def test_failed_child_cleanup_blocks_recovery_and_preserves_backup(self) -> None:
+        for failure in ("identity", "shutdown"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory(prefix="phase21-child-cleanup-") as directory:
+                root = Path(directory) / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                original = destination.read_bytes()
+                spawned = []
+                real_spawn = boundaries["spawn"]
+
+                def capture_spawn():
+                    child = real_spawn()
+                    spawned.append(child)
+                    return child
+
+                boundaries["spawn"] = capture_spawn
+                if failure == "identity":
+                    boundaries["child_identity"] = lambda _child: False
+                else:
+                    boundaries["shutdown"] = lambda _child: False
+                try:
+                    result = run_transaction(root, inputs, boundaries)
+                    self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+                    self.assertFalse(result["rollback_verified"])
+                    self.assertEqual(destination.read_bytes(), original)
+                    self.assertTrue((root / ".phase21-journal.json").exists())
+                    self.assertTrue((root / ".phase21-original-backup").exists())
+                    self.assertEqual(result["shutdown_calls"], 0 if failure == "identity" else 1)
+                    self.assertEqual(effects["restore"], 1)
+                finally:
+                    for child in spawned:
+                        process = child["process"]
+                        if process.poll() is None:
+                            process.kill()
+                        process.wait(timeout=2)
 
     def test_preinstall_scene_candidate_and_config_mutations_block_without_effects(self) -> None:
         for target in ("scene", "candidate", "config", "image-snapshot", "executable"):
@@ -1065,11 +1104,14 @@ class RouteControlTests(unittest.TestCase):
             boundaries["child_identity"] = identity_changes_before_signal
             boundaries["spawn"] = short_lived_spawn
             result = run_transaction(root, inputs, boundaries)
-            self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.child-identity-changed"))
+            self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
             self.assertEqual(effects["shutdown"], 0)
             self.assertEqual(effects["restore"], 1)
             self.assertEqual(destination.read_bytes(), original)
             self.assertEqual(result["shutdown_calls"], 0)
+            self.assertFalse(result["rollback_verified"])
+            self.assertTrue((root / ".phase21-journal.json").exists())
+            self.assertTrue((root / ".phase21-original-backup").exists())
             self.assertTrue(json.loads((root / ".phase21-attempt.json").read_text())["state"] == "consumed")
             child_holder["child"]["process"].wait(timeout=2)
 
@@ -1192,6 +1234,7 @@ def _concurrent_transaction_worker(label: str, root_string: str, inputs: dict, b
         "spawn": spawn,
         "observe": observe,
         "shutdown": shutdown,
+        "child_reaped": lambda child: child["process"].poll() is not None,
         "child_identity": child_identity,
     }
     result = run_transaction(root, local_inputs, boundaries)

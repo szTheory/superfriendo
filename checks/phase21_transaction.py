@@ -1177,6 +1177,38 @@ def _cleanup_journal(backup: Path, journal: Path) -> None:
             pass
 
 
+def _child_has_exited(child: Any, boundaries: Mapping[str, Any]) -> bool:
+    reaped = boundaries.get("child_reaped")
+    if not callable(reaped):
+        return False
+    try:
+        return reaped(child) is True
+    except Exception:
+        return False
+
+
+def _shutdown_and_reap(child: Any, boundaries: Mapping[str, Any]) -> tuple[bool, int]:
+    """Stop only an attributable child and require the boundary to confirm it exited."""
+    if _child_has_exited(child, boundaries):
+        return True, 0
+    child_check = boundaries.get("child_identity")
+    shutdown = boundaries.get("shutdown")
+    if not callable(child_check) or not callable(shutdown):
+        return False, 0
+    try:
+        if not child_check(child):
+            return False, 0
+    except Exception:
+        return False, 0
+    try:
+        shutdown_result = shutdown(child)
+    except Exception:
+        return False, 1
+    if shutdown_result is not True:
+        return False, 1
+    return _child_has_exited(child, boundaries), 1
+
+
 def run_transaction(
     root: str | Path,
     inputs: Mapping[str, Any],
@@ -1372,6 +1404,10 @@ def run_transaction(
             raise _TransactionFailure(
                 "runtime.observation-failed", installed=True, child=child, signal_attempted=True
             )
+        if not _child_has_exited(child, boundaries):
+            raise _TransactionFailure(
+                "runtime.observation-failed", installed=True, child=child, signal_attempted=True
+            )
         _atomic_json(attempt, {"state": "consumed", "version": 1})
         _cleanup_journal(backup, journal)
         result = _record(
@@ -1385,16 +1421,13 @@ def run_transaction(
         return result if validate_record(result) else _record("blocked", "runtime.observation-failed")
     except _TransactionFailure as failure:
         reason = failure.reason if failure.reason in REASONS else "runtime.observation-failed"
-        if failure.child is not None and not failure.signal_attempted:
-            child_check = boundaries.get("child_identity")
-            shutdown = boundaries.get("shutdown")
-            if callable(child_check) and callable(shutdown):
-                try:
-                    if child_check(failure.child):
-                        shutdown_calls += 1
-                        shutdown(failure.child)
-                except Exception:
-                    pass
+        child_cleanup_ok = True
+        if failure.child is not None:
+            if failure.signal_attempted:
+                child_cleanup_ok = _child_has_exited(failure.child, boundaries)
+            else:
+                child_cleanup_ok, cleanup_shutdown_calls = _shutdown_and_reap(failure.child, boundaries)
+                shutdown_calls += cleanup_shutdown_calls
         if installed and backup is not None and journal is not None:
             restore_calls += 1
             if _restore_backup(backup, journal, Path(inputs["destination"]), boundaries):
@@ -1404,6 +1437,15 @@ def run_transaction(
                     else:
                         _atomic_json(attempt, {"state": "consumed", "version": 1})
                 except OSError:
+                    return _record(
+                        "rollback-blocked",
+                        "runtime.rollback-failed",
+                        install_calls=install_calls,
+                        spawn_calls=spawn_calls,
+                        shutdown_calls=shutdown_calls,
+                        restore_calls=restore_calls,
+                    )
+                if not child_cleanup_ok:
                     return _record(
                         "rollback-blocked",
                         "runtime.rollback-failed",
@@ -1464,6 +1506,10 @@ def run_transaction(
         return _record("blocked", reason, install_calls=install_calls, spawn_calls=spawn_calls)
     except (OSError, ValueError, TypeError, KeyError) as failure:
         reason = "runtime.install-failed" if not installed else "runtime.rollback-failed"
+        child_cleanup_ok = True
+        if child is not None:
+            child_cleanup_ok, cleanup_shutdown_calls = _shutdown_and_reap(child, boundaries)
+            shutdown_calls += cleanup_shutdown_calls
         if installed and backup is not None and journal is not None:
             restore_calls += 1
             restored = _restore_backup(backup, journal, Path(inputs["destination"]), boundaries)
@@ -1474,6 +1520,15 @@ def run_transaction(
                     else:
                         _atomic_json(attempt, {"state": "consumed", "version": 1})
                 except OSError:
+                    return _record(
+                        "rollback-blocked",
+                        "runtime.rollback-failed",
+                        install_calls=install_calls,
+                        spawn_calls=spawn_calls,
+                        shutdown_calls=shutdown_calls,
+                        restore_calls=restore_calls,
+                    )
+                if not child_cleanup_ok:
                     return _record(
                         "rollback-blocked",
                         "runtime.rollback-failed",
