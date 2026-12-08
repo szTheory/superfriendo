@@ -1034,6 +1034,41 @@ class RootAndLeaseControlTests(unittest.TestCase):
             finally:
                 parent.chmod(0o700)
 
+    def test_destination_directory_acl_policy_accepts_only_readable_absence(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-directory-acl-") as directory:
+            root = Path(directory).resolve(strict=True)
+            approved = root / "approved-cores"
+            approved.mkdir(mode=0o700)
+            clean_fingerprint = hashlib.sha256(b"phase21-no-extended-acl-v1").hexdigest()
+            with patch.object(transaction_module, "_native_directory_acl_present", return_value=False):
+                identity = transaction_module.trusted_directory_identity(approved)
+            self.assertTrue(all(component["acl_sha256"] == clean_fingerprint for component in identity["components"]))
+
+            with patch.object(transaction_module, "_native_directory_acl_present", return_value=True):
+                with self.assertRaises(transaction_module._TransactionFailure):
+                    transaction_module.trusted_directory_identity(approved)
+            with patch.object(
+                transaction_module,
+                "_native_directory_acl_present",
+                side_effect=OSError(getattr(os, "EIO", 5), "synthetic ACL read failure"),
+            ):
+                with self.assertRaises(transaction_module._TransactionFailure):
+                    transaction_module.trusted_directory_identity(approved)
+
+    def test_pinned_destination_directory_rechecks_acl_fingerprint(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-pinned-acl-") as directory:
+            approved = Path(directory).resolve(strict=True) / "approved-cores"
+            approved.mkdir(mode=0o700)
+            with patch.object(transaction_module, "_native_directory_acl_present", return_value=False):
+                identity = transaction_module.trusted_directory_identity(approved)
+                directory_fd = transaction_module._open_trusted_directory(approved, identity)
+            try:
+                with patch.object(transaction_module, "_native_directory_acl_present", return_value=True):
+                    with self.assertRaises(transaction_module._TransactionFailure):
+                        transaction_module._check_pinned_directory(approved, identity, directory_fd)
+            finally:
+                os.close(directory_fd)
+
     def test_world_writable_destination_ancestor_blocks_before_effects(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-writable-core-chain-") as directory:
             parent = Path(directory).resolve(strict=True)

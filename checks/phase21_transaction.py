@@ -9,10 +9,13 @@ with synthetic files and task-owned child processes.
 from __future__ import annotations
 
 import hashlib
+import ctypes
+import errno
 import json
 import os
 import re
 import stat
+import sys
 import tempfile
 import uuid
 from pathlib import Path
@@ -741,6 +744,53 @@ def _file_identity(
     }
 
 
+def _native_directory_acl_present(directory_fd: int) -> bool:
+    """Return ACL presence through the platform ACL interface for this pinned directory."""
+    if sys.platform == "darwin":
+        try:
+            library = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+            acl_get_fd = library.acl_get_fd_np
+            acl_get_fd.argtypes = (ctypes.c_int, ctypes.c_uint32)
+            acl_get_fd.restype = ctypes.c_void_p
+            acl_free = library.acl_free
+            acl_free.argtypes = (ctypes.c_void_p,)
+            acl_free.restype = ctypes.c_int
+            ctypes.set_errno(0)
+            acl = acl_get_fd(directory_fd, 0x00000100)  # ACL_TYPE_EXTENDED
+            error_number = ctypes.get_errno()
+            if acl:
+                try:
+                    if acl_free(acl) != 0:
+                        raise OSError(ctypes.get_errno() or errno.EIO, "could not release ACL handle")
+                finally:
+                    acl = None
+                return True
+            if error_number == errno.ENOENT and stat.S_ISDIR(os.fstat(directory_fd).st_mode):
+                # On macOS, a valid open descriptor returning ENOENT from the
+                # extended-ACL getter means the object has no extended ACL.
+                return False
+            raise OSError(error_number or errno.EIO, "could not read directory ACL")
+        except (AttributeError, OSError, TypeError, ValueError) as exc:
+            raise OSError(errno.EIO, "could not read directory ACL") from exc
+    if sys.platform.startswith("linux"):
+        # Linux exposes POSIX ACL state as system xattrs. Presence is enough to
+        # refuse under the same conservative policy used for macOS ACL entries.
+        names = os.listxattr(directory_fd)
+        return any(name in {"system.posix_acl_access", "system.posix_acl_default"} for name in names)
+    raise OSError(errno.ENOTSUP, "directory ACL inspection is unavailable")
+
+
+def _directory_acl_fingerprint(directory_fd: int) -> str:
+    """Fingerprint the only accepted ACL state: no extended ACL entries."""
+    try:
+        present = _native_directory_acl_present(directory_fd)
+    except OSError as exc:
+        raise _TransactionFailure("runtime.identity-changed") from exc
+    if type(present) is not bool or present:
+        raise _TransactionFailure("runtime.identity-changed")
+    return hashlib.sha256(b"phase21-no-extended-acl-v1").hexdigest()
+
+
 def trusted_directory_identity(path_value: Any) -> dict[str, Any]:
     """Return a no-symlink, non-group/world-writable identity for a trusted directory chain.
 
@@ -756,28 +806,47 @@ def trusted_directory_identity(path_value: Any) -> dict[str, Any]:
         if not path.is_absolute() or str(path) != str(resolved):
             raise _TransactionFailure("runtime.identity-changed")
         components: list[dict[str, Any]] = []
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_DIRECTORY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+        )
+        directory_fd = os.open("/", flags)
         current = Path("/")
-        for index, part in enumerate(path.parts):
-            if index:
-                current = current / part
-            info = current.lstat()
-            if (
-                not stat.S_ISDIR(info.st_mode)
-                or stat.S_ISLNK(info.st_mode)
-                or info.st_uid not in {0, os.getuid()}
-                or stat.S_IMODE(info.st_mode) & 0o022
-            ):
+        try:
+            for index, part in enumerate(path.parts):
+                if index:
+                    next_fd = os.open(part, flags, dir_fd=directory_fd)
+                    os.close(directory_fd)
+                    directory_fd = next_fd
+                    current = current / part
+                info = os.fstat(directory_fd)
+                path_info = current.lstat()
+                if (
+                    not stat.S_ISDIR(info.st_mode)
+                    or not stat.S_ISDIR(path_info.st_mode)
+                    or stat.S_ISLNK(path_info.st_mode)
+                    or (info.st_dev, info.st_ino) != (path_info.st_dev, path_info.st_ino)
+                    or info.st_uid not in {0, os.getuid()}
+                    or stat.S_IMODE(info.st_mode) & 0o022
+                ):
+                    raise _TransactionFailure("runtime.identity-changed")
+                components.append(
+                    {
+                        "path": str(current),
+                        "dev": info.st_dev,
+                        "ino": info.st_ino,
+                        "uid": info.st_uid,
+                        "gid": info.st_gid,
+                        "mode": stat.S_IMODE(info.st_mode),
+                        "acl_sha256": _directory_acl_fingerprint(directory_fd),
+                    }
+                )
+            if path.resolve(strict=True) != path:
                 raise _TransactionFailure("runtime.identity-changed")
-            components.append(
-                {
-                    "path": str(current),
-                    "dev": info.st_dev,
-                    "ino": info.st_ino,
-                    "uid": info.st_uid,
-                    "gid": info.st_gid,
-                    "mode": stat.S_IMODE(info.st_mode),
-                }
-            )
+        finally:
+            os.close(directory_fd)
         return {"path": str(path), "components": components}
     except (OSError, ValueError) as exc:
         raise _TransactionFailure("runtime.identity-changed") from exc
@@ -801,9 +870,11 @@ def _open_trusted_directory(path_value: Any, expected: Any) -> int:
             os.close(fd)
             fd = next_fd
             info = os.fstat(fd)
+            acl_sha256 = _directory_acl_fingerprint(fd)
             if (
                 (info.st_dev, info.st_ino, info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode))
                 != (component["dev"], component["ino"], component["uid"], component["gid"], component["mode"])
+                or acl_sha256 != component["acl_sha256"]
             ):
                 raise _TransactionFailure("runtime.identity-changed")
         if trusted_directory_identity(path_value) != current_identity:
@@ -820,6 +891,7 @@ def _check_pinned_directory(path_value: Any, expected: Mapping[str, Any], direct
     current = trusted_directory_identity(path_value)
     try:
         info = os.fstat(directory_fd)
+        acl_sha256 = _directory_acl_fingerprint(directory_fd)
     except OSError as exc:
         raise _TransactionFailure("runtime.identity-changed") from exc
     if (
@@ -827,6 +899,7 @@ def _check_pinned_directory(path_value: Any, expected: Mapping[str, Any], direct
         or not current["components"]
         or (info.st_dev, info.st_ino, info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode))
         != tuple(current["components"][-1][key] for key in ("dev", "ino", "uid", "gid", "mode"))
+        or acl_sha256 != current["components"][-1]["acl_sha256"]
     ):
         raise _TransactionFailure("runtime.identity-changed")
 
