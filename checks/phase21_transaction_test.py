@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import multiprocessing
 import os
@@ -1512,6 +1514,44 @@ class RecordTests(unittest.TestCase):
 
 
 class OwnerSmokeBridgeTests(unittest.TestCase):
+    def test_deeply_nested_request_returns_the_fixed_refusal_record(self) -> None:
+        controls = {name: "passed" for name in (
+            "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
+        )}
+        refusal = owner_module.build_observation_record(
+            stage="assess",
+            status="blocked",
+            reason="runtime.request-missing",
+            controls=controls,
+            admission_status="not-assessed",
+            admission_reason="runtime.request-missing",
+            scene_status="not-assessed",
+            scene_reason="runtime.request-missing",
+            areas={area: "not-assessed" for area in AREAS},
+        )
+        with tempfile.TemporaryDirectory(prefix="phase21-deep-request-") as directory:
+            with patch.object(owner_module.tempfile, "gettempdir", return_value=directory):
+                read_fd, write_fd = os.pipe()
+                os.write(write_fd, b"[" * 2000 + b"]" * 2000)
+                os.close(write_fd)
+                output = io.StringIO()
+                try:
+                    with (
+                        patch.object(
+                            owner_module.sys,
+                            "argv",
+                            ["phase21_owner_smoke.py", "--assess", "--request-fd", str(read_fd)],
+                        ),
+                        patch.object(owner_module, "_assess", return_value=refusal),
+                        patch.object(owner_module, "write_observation_document") as write_record,
+                        contextlib.redirect_stdout(output),
+                    ):
+                        self.assertEqual(owner_module._main(), 0)
+                    self.assertEqual(write_record.call_args.args[0]["decision_reason"], "runtime.request-missing")
+                    self.assertEqual(output.getvalue(), "PHASE21 ASSESS status=blocked reason=runtime.request-missing\n")
+                finally:
+                    os.close(read_fd)
+
     def test_assessment_binding_covers_request_evidence_and_runtime_targets(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-handoff-binding-") as directory:
             executable = Path(directory) / "synthetic-retroarch"

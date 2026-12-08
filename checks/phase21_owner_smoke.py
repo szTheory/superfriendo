@@ -123,7 +123,7 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
 
     try:
         value = json.loads(b"".join(chunks).decode("utf-8", errors="strict"), object_pairs_hook=no_duplicates)
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError) as exc:
         raise PrivateInputError("runtime.request-missing") from exc
     required = {"version", "locator", "image_revision"}
     optional = {"evidence", "scene", "runtime"}
