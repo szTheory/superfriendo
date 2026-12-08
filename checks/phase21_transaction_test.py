@@ -184,6 +184,27 @@ class ReceiptTracerTests(unittest.TestCase):
                     ("refused", "admission-refused", 1),
                 )
 
+    def test_admission_snapshot_identity_must_match_receipt_identities(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-admission-identity-") as directory:
+            root = Path(directory) / "task"
+            identities = make_receipts(root)
+            admission = (
+                "profile\ts0-ntsc-lorom-sram\n"
+                "sram-bytes\t8192\n"
+                "bus-records\t0\n"
+                "dma-bytes\t0\n"
+                "input-size\t32768\n"
+                f"input-sha256\t{IMAGE_ID}\n"
+                "decision\tadmitted\n"
+            )
+            (root / "admission.tsv").write_text(admission, encoding="utf-8")
+            result = evaluate_receipts(root, identities)
+            self.assertEqual((result["decision"], result["reason"]), ("eligible", "none"))
+
+            (root / "admission.tsv").write_text(admission.replace(IMAGE_ID, "c" * 64), encoding="utf-8")
+            stale = evaluate_receipts(root, identities)
+            self.assertEqual((stale["decision"], stale["reason"]), ("invalid", "scene-receipt-invalid"))
+
     def test_unsubstantiated_area_is_a_fixed_no_launch_result(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-receipt-") as directory:
             root = Path(directory) / "task"
