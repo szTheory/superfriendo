@@ -1175,7 +1175,13 @@ def _admission_status(
         raise PrivateInputError("runtime.inspection-failed")
     admission = _read_admission_summary(root / "admission.tsv")
     if admission["decision"] == "admitted":
-        request_identities = _request_scene_receipts(root, request, identities)
+        try:
+            request_identities = _request_scene_receipts(root, request, identities)
+        except PrivateInputError as exc:
+            if exc.reason not in {"scene-receipt-invalid", "scene-evidence-stale"}:
+                raise
+            invalid = {"decision": "invalid", "reason": exc.reason, "exit_code": 2, "areas": {}}
+            return invalid, {area: "not-assessed" for area in AREAS}, "admitted", "none", identities
         if request_identities is None:
             scene_lines = "".join(f"{area}\tunknown\t\t\n" for area in AREAS)
             scene_lines += "reason\tunknown-demand\ndecision\tunknown\n"
@@ -1250,6 +1256,7 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = Fa
         controls, timings_ms = run_retained_controls(root)
         if not _controls_passed(controls):
             status, reason = "blocked", "runtime.inspection-failed"
+            admission_reason = scene_reason = reason
         elif request is not None:
             snapshot = write_snapshot(request, root)
             admission, areas, admission_status, admission_reason, identities = _admission_status(root, request, snapshot)
@@ -1359,8 +1366,12 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = Fa
             status, reason = "blocked", "runtime.request-missing"
     except PrivateInputError as exc:
         status, reason = "blocked", exc.reason
+        if admission_status == "not-assessed":
+            admission_reason = scene_reason = exc.reason
     except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
         status, reason = "blocked", "runtime.inspection-failed"
+        if admission_status == "not-assessed":
+            admission_reason = scene_reason = reason
     finally:
         if lease_owner and not release_task_lease(root, lease_owner):
             status, reason = "rollback-blocked", "runtime.rollback-incomplete"
@@ -1417,9 +1428,10 @@ def _main() -> int:
             request = read_request_fd(args.request_fd)
         except PrivateInputError as exc:
             record = _assess(None, stage="assess" if args.assess else "run")
-            record["decision_reason"] = exc.reason
-            record["admission"]["reason"] = exc.reason
-            record["scene"]["reason"] = exc.reason
+            if record["status"] != "rollback-blocked":
+                record["decision_reason"] = exc.reason
+                record["admission"] = {"status": "not-assessed", "reason": exc.reason}
+                record["scene"] = {"status": "not-assessed", "reason": exc.reason}
             if not validate_observation_record(record):
                 return 2
             write_observation_document(record)

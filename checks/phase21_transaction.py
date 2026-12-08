@@ -934,6 +934,75 @@ def validate_observation_record(record: Mapping[str, Any]) -> bool:
     installs, launches, shutdowns, restores = (effects[key] for key in ("install", "launch", "shutdown", "restore"))
     positives = all(areas[area] in {"supported", "not-needed"} for area in AREAS)
     all_unobserved = all(value == "not-observed" for value in signals.values())
+
+    # Keep the public status, both gate summaries, and the six area rows as
+    # one coherent decision.  Individually well-typed fields are insufficient:
+    # otherwise callers could publish an `unknown` result while claiming an
+    # eligible scene and six supported areas.
+    not_assessed_areas = all(value == "not-assessed" for value in areas.values())
+    admission_status, admission_reason = admission["status"], admission["reason"]
+    scene_status, scene_reason = scene["status"], scene["reason"]
+    if admission_status == "not-assessed":
+        if (
+            scene_status != "not-assessed"
+            or scene_reason != admission_reason
+            or not not_assessed_areas
+            or admission_reason != record["decision_reason"]
+                and not (record["status"] == "rollback-blocked" and record["decision_reason"] == "runtime.rollback-incomplete")
+        ):
+            return False
+    elif admission_status in {"refused", "unknown", "blocked"}:
+        if (
+            _REASON_OUTCOME.get(admission_reason) != admission_status
+            or scene_status != admission_status
+            or scene_reason != f"admission-{admission_status}"
+            or record["status"] != admission_status
+            or record["decision_reason"] != scene_reason
+            or not not_assessed_areas
+        ):
+            return False
+    elif admission_status == "admitted":
+        if admission_reason != "none":
+            return False
+        if scene_status == "eligible":
+            if scene_reason != "none" or not positives:
+                return False
+            if record["status"] not in {"eligible", "blocked", "recovered", "rollback-blocked"}:
+                return False
+            if record["status"] == "eligible":
+                if record["decision_reason"] != "none":
+                    return False
+            elif not record["decision_reason"].startswith("runtime."):
+                return False
+        elif scene_status in {"refused", "unknown", "blocked"}:
+            expected_reason = {
+                "refused": "unsupported-feature",
+                "unknown": "unknown-demand",
+                "blocked": "analysis-blocked",
+            }[scene_status]
+            expected_status = "blocked" if any(value == "blocked" for value in areas.values()) else (
+                "refused" if any(value == "unsupported" for value in areas.values()) else "unknown"
+            )
+            if scene_reason != expected_reason or scene_status != expected_status:
+                return False
+            if record["status"] != scene_status or record["decision_reason"] != scene_reason:
+                return False
+        elif scene_status == "invalid":
+            if (
+                scene_reason not in {"scene-receipt-invalid", "scene-evidence-stale"}
+                or record["status"] != "invalid"
+                or record["decision_reason"] != scene_reason
+                or not not_assessed_areas
+            ):
+                return False
+        else:
+            return False
+    else:
+        return False
+
+    if record["status"] in {"eligible", "recovered"} and any(value != "passed" for value in controls.values()):
+        return False
+
     if record["stage"] == "assess":
         if attempt_state != "not-started" or attempt_count != 0 or any(effects.values()):
             return False
@@ -941,19 +1010,19 @@ def validate_observation_record(record: Mapping[str, Any]) -> bool:
             return False
         if status == "eligible":
             return (
-                admission["status"] == "admitted"
-                and scene["status"] == "eligible"
+                admission_status == "admitted"
+                and scene_status == "eligible"
                 and positives
                 and record["decision_reason"] == "none"
             )
-        return status in {"refused", "unknown", "blocked", "invalid"}
+        return status in {"refused", "unknown", "blocked", "invalid", "rollback-blocked"}
 
     if status == "eligible":
         return (
             attempt_state == "consumed"
             and attempt_count == 1
-            and admission["status"] == "admitted"
-            and scene["status"] == "eligible"
+            and admission_status == "admitted"
+            and scene_status == "eligible"
             and positives
             and record["decision_reason"] == "none"
             and (installs, launches, shutdowns, restores) == (1, 1, 1, 0)

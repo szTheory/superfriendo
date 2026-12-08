@@ -1686,6 +1686,33 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         eligible["signals"] = dict(record["signals"])
         self.assertFalse(validator(eligible))
 
+        contradictory = dict(eligible)
+        contradictory.update(
+            {
+                "status": "unknown",
+                "decision_reason": "unsupported-feature",
+                "attempt_state": "not-started",
+                "attempt_count": 0,
+                "effects": {"install": 0, "launch": 0, "shutdown": 0, "restore": 0},
+            }
+        )
+        self.assertFalse(validator(contradictory))
+
+        failed_control = dict(eligible)
+        failed_control["controls"] = dict(eligible["controls"], sram_case="failed")
+        self.assertFalse(validator(failed_control))
+
+        admission_refusal = dict(record)
+        admission_refusal.update(
+            {
+                "status": "refused",
+                "decision_reason": "admission-refused",
+                "admission": {"status": "refused", "reason": "snes.size-too-small"},
+                "scene": {"status": "refused", "reason": "admission-refused"},
+            }
+        )
+        self.assertTrue(validator(admission_refusal))
+
     def test_shared_host_route_parser_requires_distinct_pid_owned_windows(self) -> None:
         executable = "/Applications/RetroArch"
         process_output = (
