@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import io
 import json
@@ -2544,6 +2545,89 @@ class RecordTests(unittest.TestCase):
 
 
 class OwnerSmokeBridgeTests(unittest.TestCase):
+    def test_atomic_cleanup_journal_publication_preserves_a_valid_record_at_each_boundary(self) -> None:
+        events = (
+            "before-write",
+            "after-write",
+            "after-file-fsync",
+            "before-replace",
+            "after-replace",
+            "after-dir-fsync",
+        )
+        for event in events:
+            with self.subTest(boundary=event), tempfile.TemporaryDirectory(
+                prefix="phase21-atomic-cleanup-journal-"
+            ) as directory:
+                parent = Path(directory)
+                parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                binding_name = ".synthetic.phase21-cleanup.json"
+                prior_record = {"phase": "prior-valid"}
+                next_record = {"phase": "next-valid"}
+                binding_path = parent / binding_name
+                binding_path.write_text(json.dumps(prior_record), encoding="utf-8")
+                binding_path.chmod(0o600)
+                original_info = binding_path.stat(follow_symlinks=False)
+                identity: list[tuple[int, int] | None] = [(original_info.st_dev, original_info.st_ino)]
+                fcntl.flock(parent_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+                def inject(boundary: str) -> None:
+                    if boundary == f"cleanup-journal-next-valid-{event}":
+                        raise OSError(getattr(os, "EIO", 5), "synthetic journal publication failure")
+
+                try:
+                    with self.assertRaises(OSError):
+                        owner_module._write_cleanup_binding(
+                            parent_fd,
+                            binding_name,
+                            identity,
+                            next_record,
+                            boundary=inject,
+                        )
+                    persisted = json.loads(binding_path.read_text(encoding="utf-8"))
+                    expected = next_record if event in {"after-replace", "after-dir-fsync"} else prior_record
+                    self.assertEqual(persisted, expected)
+                    self.assertEqual(list(parent.iterdir()), [binding_path], "temporary journal names must not be mistaken for state")
+                    self.assertEqual(identity[0] == (original_info.st_dev, original_info.st_ino), event not in {"after-replace", "after-dir-fsync"})
+                finally:
+                    fcntl.flock(parent_fd, fcntl.LOCK_UN)
+                    os.close(parent_fd)
+
+    def test_atomic_journal_faults_remain_restartable_at_each_publish_boundary(self) -> None:
+        events = (
+            "before-write",
+            "after-write",
+            "after-file-fsync",
+            "before-replace",
+            "after-replace",
+            "after-dir-fsync",
+        )
+        for event in events:
+            with self.subTest(boundary=event), tempfile.TemporaryDirectory(
+                prefix="phase21-atomic-journal-restart-"
+            ) as directory:
+                parent = Path(directory).resolve(strict=True)
+                root_binding: dict[str, object] = {}
+                root = owner_module.create_private_root(parent, root_binding=root_binding)
+                root_name = str(root_binding["name"])
+                sidecar = parent / f".{root_name}.phase21-cleanup.json"
+
+                def interrupt(boundary: str) -> None:
+                    if boundary == f"cleanup-journal-renamed-{event}":
+                        raise OSError(getattr(os, "EIO", 5), "synthetic atomic journal fault")
+
+                self.assertFalse(owner_module._safe_remove_root(root, binding=root_binding, boundary=interrupt))
+                self.assertTrue(sidecar.is_file(), "the last cleanup record must remain discoverable")
+                persisted = json.loads(sidecar.read_text(encoding="utf-8"))
+                self.assertTrue(owner_module._valid_cleanup_binding(persisted, root_name))
+                owner_module._close_root_binding(root_binding)
+
+                recovered_binding: dict[str, object] = {}
+                recovered_root = owner_module.create_private_root(parent, root_binding=recovered_binding)
+                self.assertFalse(root.exists(), "startup recovery must finish the exact interrupted root cleanup")
+                self.assertFalse(sidecar.exists(), "startup recovery must remove the completed binding")
+                self.assertTrue(owner_module._safe_remove_root(recovered_root, binding=recovered_binding))
+                owner_module._close_root_binding(recovered_binding)
+
     def test_private_root_and_handoff_store_fail_closed_on_acl_changes(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-private-acl-") as directory:
             parent = Path(directory).resolve(strict=True)

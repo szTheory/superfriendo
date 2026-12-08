@@ -2232,32 +2232,118 @@ _ROOT_CLEANUP_PHASES = {"prepared", "renamed", "restored", "removing", "contents
 def _write_cleanup_binding(
     parent_fd: int,
     binding_name: str,
-    binding_fd: int,
-    binding_identity: tuple[int, int],
+    binding_identity: list[tuple[int, int] | None],
     record: Mapping[str, Any],
+    *,
+    boundary: Callable[[str], None] | None = None,
 ) -> None:
-    entry = os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
-    pinned = os.fstat(binding_fd)
-    if (
-        not stat.S_ISREG(entry.st_mode)
-        or stat.S_ISLNK(entry.st_mode)
-        or entry.st_uid != os.getuid()
-        or stat.S_IMODE(entry.st_mode) != 0o600
-        or entry.st_nlink != 1
-        or (entry.st_dev, entry.st_ino) != binding_identity
-        or (pinned.st_dev, pinned.st_ino) != binding_identity
-    ):
-        raise OSError("cleanup binding identity changed")
+    """Atomically publish a complete cleanup record while its parent is locked."""
     payload = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
     if len(payload) > 4096:
         raise OSError("cleanup binding exceeded its fixed size")
-    os.lseek(binding_fd, 0, os.SEEK_SET)
-    os.ftruncate(binding_fd, 0)
-    offset = 0
-    while offset < len(payload):
-        offset += os.write(binding_fd, payload[offset:])
-    os.fsync(binding_fd)
-    os.fsync(parent_fd)
+    expected_identity = binding_identity[0]
+    if expected_identity is None:
+        try:
+            os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise OSError("cleanup binding appeared before its initial publish")
+    else:
+        current = os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
+        if (
+            not stat.S_ISREG(current.st_mode)
+            or stat.S_ISLNK(current.st_mode)
+            or current.st_uid != os.getuid()
+            or stat.S_IMODE(current.st_mode) != 0o600
+            or current.st_nlink != 1
+            or (current.st_dev, current.st_ino) != expected_identity
+        ):
+            raise OSError("cleanup binding identity changed")
+
+    temporary_name = f".{binding_name}.tmp-{uuid.uuid4().hex}"
+    temporary_fd = -1
+    temporary_identity: tuple[int, int] | None = None
+    published = False
+    phase = str(record.get("phase", "unknown"))
+
+    def mark(boundary_name: str) -> None:
+        if callable(boundary):
+            boundary(f"cleanup-journal-{phase}-{boundary_name}")
+
+    try:
+        temporary_fd = os.open(
+            temporary_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+            dir_fd=parent_fd,
+        )
+        temporary_info = os.fstat(temporary_fd)
+        temporary_identity = (temporary_info.st_dev, temporary_info.st_ino)
+        if (
+            not stat.S_ISREG(temporary_info.st_mode)
+            or temporary_info.st_uid != os.getuid()
+            or stat.S_IMODE(temporary_info.st_mode) != 0o600
+            or temporary_info.st_nlink != 1
+        ):
+            raise OSError("temporary cleanup journal identity is unsafe")
+        mark("before-write")
+        offset = 0
+        while offset < len(payload):
+            written = os.write(temporary_fd, payload[offset:])
+            if written <= 0:
+                raise OSError("temporary cleanup journal write made no progress")
+            offset += written
+        mark("after-write")
+        os.fsync(temporary_fd)
+        mark("after-file-fsync")
+        if expected_identity is None:
+            try:
+                os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise OSError("cleanup binding appeared before atomic replace")
+        else:
+            current = os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
+            if (current.st_dev, current.st_ino) != expected_identity:
+                raise OSError("cleanup binding changed before atomic replace")
+        mark("before-replace")
+        with _blocked_sigint():
+            os.replace(
+                temporary_name,
+                binding_name,
+                src_dir_fd=parent_fd,
+                dst_dir_fd=parent_fd,
+            )
+            binding_identity[0] = temporary_identity
+            published = True
+            mark("after-replace")
+            os.fsync(parent_fd)
+            mark("after-dir-fsync")
+    except BaseException:
+        if not published and temporary_fd >= 0 and temporary_identity is not None:
+            try:
+                current = os.stat(temporary_name, dir_fd=parent_fd, follow_symlinks=False)
+                pinned = os.fstat(temporary_fd)
+                if (
+                    stat.S_ISREG(current.st_mode)
+                    and (current.st_dev, current.st_ino) == temporary_identity
+                    and (pinned.st_dev, pinned.st_ino) == temporary_identity
+                ):
+                    os.unlink(temporary_name, dir_fd=parent_fd)
+                    os.fsync(parent_fd)
+            except OSError:
+                # The recognizable temporary name is a deliberate blocker for
+                # the next recovery scan; never remove an inode we cannot pin.
+                pass
+        raise
+    finally:
+        if temporary_fd >= 0:
+            try:
+                os.close(temporary_fd)
+            except OSError:
+                pass
 
 
 def _valid_cleanup_binding(record: Any, expected_root_name: str) -> bool:
@@ -2333,11 +2419,19 @@ def _cleanup_entry_state(
 def _remove_cleanup_binding_file(
     parent_fd: int,
     binding_name: str,
-    binding_identity: tuple[int, int],
+    binding_identity: list[tuple[int, int] | None],
 ) -> bool:
     try:
         current = os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
-        if not stat.S_ISREG(current.st_mode) or (current.st_dev, current.st_ino) != binding_identity:
+        expected_identity = binding_identity[0]
+        if (
+            expected_identity is None
+            or not stat.S_ISREG(current.st_mode)
+            or current.st_uid != os.getuid()
+            or stat.S_IMODE(current.st_mode) != 0o600
+            or current.st_nlink != 1
+            or (current.st_dev, current.st_ino) != expected_identity
+        ):
             return False
         os.unlink(binding_name, dir_fd=parent_fd)
         os.fsync(parent_fd)
@@ -2540,7 +2634,7 @@ def _persisted_root_cleanup(
     parent_fd: int,
     binding_name: str,
     binding_fd: int,
-    binding_identity: tuple[int, int],
+    binding_identity: list[tuple[int, int] | None],
     root_fd: int,
     record: dict[str, Any],
     boundary: Callable[[str], None] | None = None,
@@ -2563,7 +2657,7 @@ def _persisted_root_cleanup(
 
     def persist_phase(new_phase: str) -> None:
         record["phase"] = new_phase
-        _write_cleanup_binding(parent_fd, binding_name, binding_fd, binding_identity, record)
+        _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
 
     def names_state() -> tuple[tuple[str, int], tuple[str, int]]:
         original_state = _cleanup_entry_state(parent_fd, root_name, record)
@@ -2701,7 +2795,13 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
     """Resume only recognizable, locked task-root cleanup bindings in this pinned temp parent."""
     prefix = ".superfriendo-phase21-owner-"
     suffix = ".phase21-cleanup.json"
+    parent_locked = False
     try:
+        # A directory inode is stable across atomic journal replacement. Locking
+        # it serializes recovery against cleanup writers without relying on a
+        # journal inode that is intentionally replaced at every update.
+        fcntl.flock(parent_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        parent_locked = True
         _check_private_directory(parent, parent_identity, parent_fd)
         for binding_name in os.listdir(parent_fd):
             if not binding_name.startswith(prefix) or not binding_name.endswith(suffix):
@@ -2724,10 +2824,6 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
                     or info.st_size > 4096
                 ):
                     return False
-                try:
-                    fcntl.flock(binding_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    return False
                 payload = os.read(binding_fd, 4097)
                 try:
                     record = json.loads(payload.decode("utf-8", errors="strict"))
@@ -2735,7 +2831,7 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
                     return False
                 if len(payload) > 4096 or not _valid_cleanup_binding(record, root_name):
                     return False
-                binding_identity = (info.st_dev, info.st_ino)
+                binding_identity: list[tuple[int, int] | None] = [(info.st_dev, info.st_ino)]
                 candidates = []
                 for candidate in (record["root_name"], record["quarantine_name"]):
                     state, candidate_fd = _cleanup_entry_state(parent_fd, candidate, record)
@@ -2762,7 +2858,6 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
                     _write_cleanup_binding(
                         parent_fd,
                         binding_name,
-                        binding_fd,
                         binding_identity,
                         record,
                     )
@@ -2797,6 +2892,12 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
         )
     except Exception:
         return False
+    finally:
+        if parent_locked:
+            try:
+                fcntl.flock(parent_fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
 
 
 def _safe_remove_root(
@@ -2831,10 +2932,11 @@ def _safe_remove_root(
 
     binding_name = f".{name}.phase21-cleanup.json"
     binding_fd = -1
-    binding_identity: tuple[int, int] | None = None
+    binding_identity: list[tuple[int, int] | None] = [None]
     binding_record_durable = False
     record: dict[str, Any] | None = None
     marker_fd = -1
+    parent_locked = False
 
     def root_fd_identity_ok() -> bool:
         try:
@@ -2849,7 +2951,7 @@ def _safe_remove_root(
             return False
 
     def restore_before_removal() -> bool:
-        if record is None or binding_fd < 0 or binding_identity is None:
+        if record is None or binding_fd < 0 or binding_identity[0] is None:
             return False
         root_name = record["root_name"]
         quarantine_name = record["quarantine_name"]
@@ -2866,20 +2968,22 @@ def _safe_remove_root(
                     _rename_noreplace_at(parent_fd, quarantine_name, root_name)
                     os.fsync(parent_fd)
                     record["phase"] = "restored"
-                    _write_cleanup_binding(parent_fd, binding_name, binding_fd, binding_identity, record)
+                    _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
                 return True
             if quarantine_fd >= 0:
                 os.close(quarantine_fd)
             if original_state == "match" and quarantine_state == "missing":
                 with _blocked_sigint():
                     record["phase"] = "restored"
-                    _write_cleanup_binding(parent_fd, binding_name, binding_fd, binding_identity, record)
+                    _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
                 return True
         except (OSError, RuntimeError, ValueError, TypeError):
             return False
         return False
 
     try:
+        fcntl.flock(parent_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        parent_locked = True
         if (
             not getattr(os, "O_NOFOLLOW", 0)
             or not getattr(os, "O_DIRECTORY", 0)
@@ -2944,13 +3048,13 @@ def _safe_remove_root(
                 dir_fd=parent_fd,
             )
             binding_info = os.fstat(binding_fd)
-            binding_identity = (binding_info.st_dev, binding_info.st_ino)
+            binding_identity[0] = (binding_info.st_dev, binding_info.st_ino)
             if isinstance(binding, dict):
                 binding.update(
                     {
                         "cleanup_binding_name": binding_name,
                         "cleanup_binding_fd": binding_fd,
-                        "cleanup_binding_identity": binding_identity,
+                        "cleanup_binding_identity": binding_identity[0],
                         "cleanup_record": record,
                     }
                 )
@@ -2968,13 +3072,15 @@ def _safe_remove_root(
                 or binding_info.st_uid != os.getuid()
                 or stat.S_IMODE(binding_info.st_mode) != 0o600
                 or binding_info.st_nlink != 1
-                or (binding_info.st_dev, binding_info.st_ino) != binding_identity
+                or (binding_info.st_dev, binding_info.st_ino) != binding_identity[0]
             ):
                 raise OSError("cleanup sidecar identity changed during setup")
             if callable(boundary):
                 boundary("after-cleanup-sidecar-fstat")
-            _write_cleanup_binding(parent_fd, binding_name, binding_fd, binding_identity, record)
+            _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
             binding_record_durable = True
+            if isinstance(binding, dict):
+                binding["cleanup_binding_identity"] = binding_identity[0]
             if callable(boundary):
                 boundary("after-cleanup-sidecar-initial-write")
         if callable(boundary):
@@ -2995,32 +3101,34 @@ def _safe_remove_root(
             return True
         return False
     except BaseException:
-        if binding_fd >= 0 and binding_identity is None:
+        if binding_fd >= 0 and binding_identity[0] is None:
             try:
                 binding_info = os.fstat(binding_fd)
-                binding_identity = (binding_info.st_dev, binding_info.st_ino)
+                binding_identity[0] = (binding_info.st_dev, binding_info.st_ino)
             except OSError:
                 pass
-        if binding_fd >= 0 and binding_identity is not None and record is not None and not binding_record_durable:
+        if binding_fd >= 0 and binding_identity[0] is not None and record is not None and not binding_record_durable:
             with _blocked_sigint():
                 try:
-                    _write_cleanup_binding(parent_fd, binding_name, binding_fd, binding_identity, record)
+                    _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
                     binding_record_durable = True
+                    if isinstance(binding, dict):
+                        binding["cleanup_binding_identity"] = binding_identity[0]
                 except BaseException:
                     _remove_created_cleanup_binding_file(
                         parent_fd,
                         binding_name,
                         binding_fd,
-                        binding_identity,
+                        binding_identity[0],
                     )
         if binding_record_durable and record is not None and record.get("phase") in {"prepared", "renamed", "restored"}:
             restore_before_removal()
-        elif binding_fd >= 0 and binding_identity is not None and not binding_record_durable:
+        elif binding_fd >= 0 and binding_identity[0] is not None and not binding_record_durable:
             _remove_created_cleanup_binding_file(
                 parent_fd,
                 binding_name,
                 binding_fd,
-                binding_identity,
+                binding_identity[0],
             )
         return False
     finally:
@@ -3034,6 +3142,11 @@ def _safe_remove_root(
                 binding["cleanup_binding_fd"] = -1
             try:
                 os.close(binding_fd)
+            except OSError:
+                pass
+        if parent_locked:
+            try:
+                fcntl.flock(parent_fd, fcntl.LOCK_UN)
             except OSError:
                 pass
 
