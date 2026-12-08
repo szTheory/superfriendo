@@ -1152,7 +1152,29 @@ def _restore_backup(
         finally:
             if stage.exists():
                 stage.unlink()
+        restored_data = destination.read_bytes()
+        restored_info = destination.lstat()
+        if (
+            not stat.S_ISREG(restored_info.st_mode)
+            or stat.S_ISLNK(restored_info.st_mode)
+            or restored_info.st_uid != entry["uid"]
+            or restored_info.st_gid != entry["gid"]
+            or stat.S_IMODE(restored_info.st_mode) != entry["mode"]
+            or len(restored_data) != entry["size"]
+            or _digest(restored_data) != entry["sha256"]
+        ):
+            return False
         os.utime(destination, ns=(entry["atime_ns"], entry["mtime_ns"]))
+        restored_fd = os.open(destination, os.O_RDONLY)
+        try:
+            os.fsync(restored_fd)
+        finally:
+            os.close(restored_fd)
+        destination_dir_fd = os.open(destination.parent, os.O_RDONLY)
+        try:
+            os.fsync(destination_dir_fd)
+        finally:
+            os.close(destination_dir_fd)
         info = destination.lstat()
         return (
             stat.S_ISREG(info.st_mode)
@@ -1162,19 +1184,25 @@ def _restore_backup(
             and stat.S_IMODE(info.st_mode) == entry["mode"]
             and info.st_atime_ns == entry["atime_ns"]
             and info.st_mtime_ns == entry["mtime_ns"]
-            and destination.stat().st_size == entry["size"]
-            and _digest(destination.read_bytes()) == entry["sha256"]
+            and info.st_size == entry["size"]
+            and len(restored_data) == entry["size"]
+            and _digest(restored_data) == entry["sha256"]
         )
     except (OSError, KeyError, TypeError, ValueError, _InvalidReceipt):
         return False
 
 
 def _cleanup_journal(backup: Path, journal: Path) -> None:
-    for path in (journal, backup):
+    for path in (backup, journal):
         try:
             path.unlink()
         except FileNotFoundError:
             pass
+    directory_fd = os.open(journal.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
 
 
 def _child_has_exited(child: Any, boundaries: Mapping[str, Any]) -> bool:

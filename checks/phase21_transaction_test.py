@@ -617,6 +617,42 @@ class TransactionRecoveryTests(unittest.TestCase):
         self.assertEqual(list(root.glob(".phase21-stage-*")), [])
         self.assertEqual(json.loads((root / ".phase21-attempt.json").read_text())["state"], "consumed")
 
+    def test_restore_and_recovery_file_removal_are_directory_durable(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-durable-rollback-") as directory:
+            parent = Path(directory)
+            root = parent / "task-root"
+            root.mkdir(mode=0o700)
+            destination = parent / "installed.module"
+            original = b"synthetic original module"
+            destination.write_bytes(original)
+            destination.chmod(0o600)
+            _path, _data, metadata = transaction_module._file_identity(destination)
+            backup, journal = transaction_module._preserve_backup(root, destination, original, metadata)
+            destination.write_bytes(b"synthetic failed candidate")
+            sync_events = []
+            real_fsync = os.fsync
+
+            def record_sync(fd):
+                sync_events.append(transaction_module.stat.S_ISDIR(os.fstat(fd).st_mode))
+                return real_fsync(fd)
+
+            with patch.object(transaction_module.os, "fsync", side_effect=record_sync):
+                self.assertTrue(transaction_module._restore_backup(backup, journal, destination, {}))
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertEqual(sync_events[-2:], [False, True], "restored file must be synced before its directory")
+
+            cleanup_events = []
+
+            def record_cleanup_sync(fd):
+                cleanup_events.append(
+                    (transaction_module.stat.S_ISDIR(os.fstat(fd).st_mode), backup.exists(), journal.exists())
+                )
+                return real_fsync(fd)
+
+            with patch.object(transaction_module.os, "fsync", side_effect=record_cleanup_sync):
+                transaction_module._cleanup_journal(backup, journal)
+            self.assertEqual(cleanup_events, [(True, False, False)])
+
     def test_cancellation_after_backup_has_no_install_and_cleans_journal(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-cancel-backup-") as directory:
             root = Path(directory) / "task"
