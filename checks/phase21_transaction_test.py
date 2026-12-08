@@ -154,6 +154,36 @@ class ReceiptTracerTests(unittest.TestCase):
             self.assertEqual(result["exit_code"], 0)
             self.assertEqual(tuple(result["areas"]), AREAS)
 
+    def test_battery_route_refusal_preserves_phase20_and_phase21_reasons(self) -> None:
+        for reason in ("phase20.battery-route-required", "phase21.battery-route-required"):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory(prefix="phase21-admission-") as directory:
+                root = Path(directory) / "task"
+                identities = make_receipts(root)
+                (root / "admission.tsv").write_text(
+                    f"reason\t{reason}\ndecision\trefused\n", encoding="utf-8"
+                )
+                (root / "evidence.json").write_text(
+                    json.dumps(
+                        {
+                            "image_revision": "image-rev-1",
+                            "image_identity": IMAGE_ID,
+                            "model_revision": "model-rev-7",
+                            "evidence": [],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                (root / "scene.tsv").write_text(
+                    "".join(f"{area}\tnot-assessed\t\t\n" for area in AREAS)
+                    + "reason\tadmission-refused\ndecision\trefused\n",
+                    encoding="utf-8",
+                )
+                result = evaluate_receipts(root, identities)
+                self.assertEqual(
+                    (result["decision"], result["reason"], result["exit_code"]),
+                    ("refused", "admission-refused", 1),
+                )
+
     def test_unsubstantiated_area_is_a_fixed_no_launch_result(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-receipt-") as directory:
             root = Path(directory) / "task"
