@@ -2431,15 +2431,17 @@ def run_transaction(
             raise _TransactionFailure("runtime.spawn-failed", installed=True)
         if not _release_lease_check(lease, owner):
             raise _TransactionFailure("runtime.lease-lost", installed=True)
-        spawn_calls += 1
+        try:
+            spawn_started_at = clock()
+        except Exception as exc:
+            raise _TransactionFailure("runtime.deadline", installed=True) from exc
         try:
             child = starter()
         except Exception as exc:
             raise _TransactionFailure("runtime.spawn-failed", installed=True) from exc
-        try:
-            deadline_at = clock() + CHILD_OBSERVATION_SECONDS
-        except Exception as exc:
-            raise _TransactionFailure("runtime.deadline", installed=True, child=child) from exc
+        finally:
+            spawn_calls += 1
+        deadline_at = spawn_started_at + CHILD_OBSERVATION_SECONDS
         ensure_child_deadline()
         try:
             _check_pinned_directory(

@@ -1258,6 +1258,54 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertEqual(effects["shutdown"], 1)
             self.assertEqual(result["shutdown_calls"], 1)
 
+    def test_slow_starter_consumes_the_spawn_time_deadline_and_restores(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-slow-starter-deadline-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, _effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            fake_now = [100.0]
+            clock_reads: list[float] = []
+            calls: list[str] = []
+            child = {"synthetic-child": 1}
+            child_state = {"exited": False}
+
+            def fake_clock():
+                clock_reads.append(fake_now[0])
+                return fake_now[0]
+
+            def slow_starter():
+                calls.append("spawn")
+                self.assertEqual(clock_reads[-1], 100.0)
+                fake_now[0] = 131.0
+                return child
+
+            def stop_synthetic_child(candidate_child):
+                self.assertIs(candidate_child, child)
+                calls.append("shutdown")
+                child_state["exited"] = True
+                return True
+
+            boundaries.update(
+                {
+                    "monotonic": fake_clock,
+                    "spawn": slow_starter,
+                    "child_identity": lambda candidate_child: candidate_child is child,
+                    "child_reaped": lambda candidate_child: (
+                        candidate_child is child and child_state["exited"]
+                    ),
+                    "shutdown": stop_synthetic_child,
+                    "observe": lambda _child: calls.append("observe"),
+                }
+            )
+
+            result = run_transaction(root, inputs, boundaries)
+
+            self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.deadline"))
+            self.assertEqual(clock_reads, [100.0, 131.0])
+            self.assertEqual(calls, ["spawn", "shutdown"])
+            self.assertEqual((result["spawn_calls"], result["shutdown_calls"], result["restore_calls"]), (1, 1, 1))
+            self.assert_original_restored(root, destination, original, result)
+
     def test_failed_child_cleanup_blocks_recovery_and_preserves_backup(self) -> None:
         for failure in ("identity", "shutdown"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory(prefix="phase21-child-cleanup-") as directory:
