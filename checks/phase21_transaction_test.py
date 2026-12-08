@@ -2837,6 +2837,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             self.assertEqual(argv[-1], str(content.resolve()))
             self.assertNotIn("--play-replay", argv)
             self.assertNotIn("--fullscreen", argv)
+            self.assertNotIn("--log-file", argv)
 
     def test_child_invocation_and_installed_bytes_match_the_destination(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-installed-module-argv-") as directory:

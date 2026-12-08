@@ -840,15 +840,12 @@ def build_task_config(root: str | Path) -> Path:
 
 def build_child_argv(executable: str | Path, config: str | Path, module: str | Path, content: str | Path, root: str | Path) -> list[str]:
     """Construct direct argv with no shell, activation, replay, or fullscreen option."""
-    base = Path(root).resolve(strict=True)
-    log = base / "output/log/retroarch.log"
+    Path(root).resolve(strict=True)
     return [
         str(Path(executable).resolve(strict=True)),
         "--config",
         str(Path(config).resolve(strict=True)),
         "--verbose",
-        "--log-file",
-        str(log),
         "-L",
         str(Path(module).resolve(strict=True)),
         str(Path(content).resolve(strict=True)),
