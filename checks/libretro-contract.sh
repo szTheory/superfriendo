@@ -43,7 +43,7 @@ fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 validate_retention_root() {
-  local path=$1 require_empty=${2:-1} resolved owner mode current_uid
+  local path=$1 require_empty=${2:-1} resolved owner mode current_uid acl_listing
   case "$path" in
     /*) ;;
     *) echo 'ENV: libretro.contract retention directory must be an absolute canonical path' >&2; return 1 ;;
@@ -87,6 +87,14 @@ validate_retention_root() {
     echo 'ENV: libretro.contract retention directory mode must be 0700' >&2
     return 1
   }
+  acl_listing=$(LC_ALL=C ls -lde "$resolved" 2>/dev/null) || {
+    echo 'ENV: libretro.contract cannot inspect retention directory ACL' >&2
+    return 1
+  }
+  if printf '%s\n' "$acl_listing" | LC_ALL=C awk 'NR > 1 && /^[[:space:]]*[0-9]+:/ { found = 1 } END { exit !found }'; then
+    echo 'ENV: libretro.contract retention directory must not have an extended ACL' >&2
+    return 1
+  fi
 }
 
 if [ "$RETAIN_TESTED" = 1 ]; then
@@ -381,8 +389,36 @@ if [ "$PREFLIGHT" = sram-control ]; then
     exit 1
   fi
   echo 'CONTROL: nonempty-retention-path=refused before package preparation and writes'
+  CONTROL_RETAIN_ACL_DIR="$WORK/retention-extended-acl"
+  mkdir -m 700 "$CONTROL_RETAIN_ACL_DIR" || exit 2
+  chmod +a 'everyone allow list,search' "$CONTROL_RETAIN_ACL_DIR" || {
+    echo 'FAIL-REASON: libretro.contract-sram-control-retention-acl-setup' >&2
+    exit 2
+  }
+  [ "$(stat -f '%Lp' "$CONTROL_RETAIN_ACL_DIR")" = 700 ] || {
+    echo 'FAIL-REASON: libretro.contract-sram-control-retention-acl-mode' >&2
+    exit 2
+  }
+  control_status=0
+  if reason=$(/bin/bash "$ROOT/checks/libretro-contract.sh" --case sram --retain-tested "$CONTROL_RETAIN_ACL_DIR" 2>&1); then
+    echo 'FAIL-REASON: libretro.contract-sram-control-retention-acl-accepted' >&2
+    exit 1
+  else
+    control_status=$?
+  fi
+  if [ "$control_status" -ne 2 ] ||
+     ! printf '%s\n' "$reason" | grep -Fq 'ENV: libretro.contract retention directory must not have an extended ACL' ||
+     printf '%s\n' "$reason" | grep -Fq 'preparing the normal relocated package' ||
+     [ -n "$(ls -A "$CONTROL_RETAIN_ACL_DIR")" ]; then
+    printf '%s\n' "$reason" >&2
+    echo 'FAIL-REASON: libretro.contract-sram-control-retention-acl-wrong-reason' >&2
+    exit 1
+  fi
+  echo 'CONTROL: extended-ACL retention path refused before package preparation and writes'
+  chmod -N "$CONTROL_RETAIN_ACL_DIR" || exit 2
+  rmdir "$CONTROL_RETAIN_ACL_DIR" || exit 2
   [ ! -e "$WORK/prepared" ] || { echo 'FAIL-REASON: libretro.contract-sram-control-package-preparation-entered' >&2; exit 1; }
-  echo 'SRAM-PREFLIGHT-CONTROL: missing-case=detected wrong-identity=detected retention-path=refused package-preparation=not-entered'
+  echo 'SRAM-PREFLIGHT-CONTROL: missing-case=detected wrong-identity=detected nonempty-retention=refused acl-retention=refused package-preparation=not-entered'
   exit 0
 fi
 
