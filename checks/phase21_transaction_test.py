@@ -1680,7 +1680,7 @@ class RootAndLeaseControlTests(unittest.TestCase):
                 result = run_transaction(root, inputs, _boundaries)
             finally:
                 parent.chmod(0o700)
-            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.identity-changed"))
+            self.assertEqual((result["status"], result["reason"]), ("invalid", "runtime.root-invalid"))
             self.assertEqual((result["install_calls"], result["spawn_calls"]), (0, 0))
             self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
             self.assertEqual(destination.read_bytes(), original)
