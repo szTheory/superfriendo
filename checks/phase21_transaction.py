@@ -1531,6 +1531,55 @@ def _preserve_backup(root: Path, destination: Path, original: bytes, metadata: M
     return backup, journal
 
 
+def _valid_recovery_journal(
+    entry: Any, backup: Path, destination: Path | None = None
+) -> bool:
+    """Validate untrusted recovery metadata before passing values to OS calls."""
+    expected_keys = {
+        "version",
+        "destination",
+        "backup",
+        "size",
+        "sha256",
+        "mode",
+        "uid",
+        "gid",
+        "atime_ns",
+        "mtime_ns",
+    }
+    uid_max = (1 << (ctypes.sizeof(ctypes.c_uint32) * 8)) - 2
+    gid_max = uid_max
+    signed_ns_min = -(1 << (ctypes.sizeof(ctypes.c_int64) * 8 - 1))
+    signed_ns_max = (1 << (ctypes.sizeof(ctypes.c_int64) * 8 - 1)) - 1
+    signed_file_size_max = signed_ns_max
+    if type(entry) is not dict or set(entry) != expected_keys:
+        return False
+    if (
+        type(entry["version"]) is not int
+        or entry["version"] != 1
+        or type(entry["destination"]) is not str
+        or destination is not None and entry["destination"] != str(destination)
+        or type(entry["backup"]) is not str
+        or entry["backup"] != backup.name
+        or type(entry["sha256"]) is not str
+        or re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]) is None
+        or type(entry["size"]) is not int
+        or not 0 <= entry["size"] <= signed_file_size_max
+        or type(entry["uid"]) is not int
+        or not 0 <= entry["uid"] <= uid_max
+        or type(entry["gid"]) is not int
+        or not 0 <= entry["gid"] <= gid_max
+        or type(entry["mode"]) is not int
+        or not 0 <= entry["mode"] <= 0o7777
+        or type(entry["atime_ns"]) is not int
+        or not signed_ns_min <= entry["atime_ns"] <= signed_ns_max
+        or type(entry["mtime_ns"]) is not int
+        or not signed_ns_min <= entry["mtime_ns"] <= signed_ns_max
+    ):
+        return False
+    return True
+
+
 def _restore_backup(
     backup: Path,
     journal: Path,
@@ -1552,21 +1601,7 @@ def _restore_backup(
             return False
         _check_pinned_directory(destination.parent, expected_parent_identity, destination_parent_fd)
         entry = _json_no_duplicates(_decode_utf8(journal))
-        expected_keys = {
-            "version",
-            "destination",
-            "backup",
-            "size",
-            "sha256",
-            "mode",
-            "uid",
-            "gid",
-            "atime_ns",
-            "mtime_ns",
-        }
-        if not isinstance(entry, dict) or set(entry) != expected_keys:
-            return False
-        if entry["version"] != 1 or entry["destination"] != str(destination) or entry["backup"] != backup.name:
+        if not _valid_recovery_journal(entry, backup, destination):
             return False
         backup_info = backup.lstat()
         if not stat.S_ISREG(backup_info.st_mode) or stat.S_ISLNK(backup_info.st_mode):
@@ -1640,7 +1675,7 @@ def _restore_backup(
             and len(restored_data) == entry["size"]
             and _digest(restored_data) == entry["sha256"]
         )
-    except (OSError, KeyError, TypeError, ValueError, _InvalidReceipt, _TransactionFailure):
+    except (OSError, OverflowError, KeyError, TypeError, ValueError, _InvalidReceipt, _TransactionFailure):
         return False
     finally:
         if stage_fd >= 0:
@@ -1758,6 +1793,8 @@ def run_transaction(
                 return _record("rollback-blocked", "runtime.rollback-failed")
             try:
                 journal_value = _json_no_duplicates(_decode_utf8(journal_path))
+                if not _valid_recovery_journal(journal_value, backup_path, destination_path):
+                    return _record("rollback-blocked", "runtime.rollback-failed")
                 prior_destination = Path(journal_value["destination"])
                 requested_destination = Path(inputs.get("destination", ""))
                 requested_resolved = requested_destination.resolve(strict=True)
@@ -1772,7 +1809,7 @@ def run_transaction(
                     dir_fd=destination_parent_fd,
                     follow_symlinks=False,
                 )
-            except (KeyError, TypeError, OSError, _InvalidReceipt):
+            except (KeyError, TypeError, ValueError, OverflowError, OSError, _InvalidReceipt):
                 return _record("rollback-blocked", "runtime.rollback-failed")
             if (
                 not requested_destination.is_absolute()
@@ -2184,6 +2221,8 @@ def run_transaction(
                 )
                 original = backup.read_bytes()
                 journal_value = _json_no_duplicates(_decode_utf8(journal))
+                if not _valid_recovery_journal(journal_value, backup, current):
+                    raise _TransactionFailure("runtime.rollback-failed")
                 original_unchanged = (
                     current_info["uid"] == journal_value["uid"]
                     and current_info["gid"] == journal_value["gid"]
@@ -2193,7 +2232,7 @@ def run_transaction(
                     and _digest(current_bytes) == journal_value["sha256"]
                     and current_bytes == original
                 )
-            except (OSError, KeyError, TypeError, ValueError, _InvalidReceipt, _TransactionFailure):
+            except (OSError, OverflowError, KeyError, TypeError, ValueError, _InvalidReceipt, _TransactionFailure):
                 original_unchanged = False
             if original_unchanged:
                 _cleanup_journal(backup, journal)
@@ -2205,7 +2244,7 @@ def run_transaction(
                     spawn_calls=spawn_calls,
                 )
         return _record("blocked", reason, install_calls=install_calls, spawn_calls=spawn_calls)
-    except (OSError, ValueError, TypeError, KeyError) as failure:
+    except (OSError, OverflowError, ValueError, TypeError, KeyError) as failure:
         reason = "runtime.install-failed" if not installed else "runtime.rollback-failed"
         child_cleanup_ok = True
         if child is not None:

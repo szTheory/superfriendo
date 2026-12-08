@@ -1014,6 +1014,112 @@ class TransactionRecoveryTests(unittest.TestCase):
                     self.assertTrue(backup.exists())
                 self.assertEqual(destination.read_bytes(), original)
 
+    def test_recovery_journal_numeric_metadata_refuses_before_ownership_syscalls(self) -> None:
+        invalid_values = (
+            ("uid", 1 << 100), ("uid", True), ("uid", -1),
+            ("gid", 1 << 100), ("gid", True), ("gid", -1),
+            ("mode", 1 << 16), ("mode", True), ("mode", -1),
+            ("size", 1 << 100), ("size", True), ("size", -1),
+            ("atime_ns", 1 << 100), ("mtime_ns", True), ("version", True),
+        )
+        for field, value in invalid_values:
+            with self.subTest(field=field, value=repr(value)), tempfile.TemporaryDirectory(
+                prefix="phase21-invalid-journal-number-"
+            ) as directory:
+                root = Path(directory) / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                original = destination.read_bytes()
+                prior = destination.stat()
+                backup = root / ".phase21-original-backup"
+                journal_path = root / ".phase21-journal.json"
+                backup.write_bytes(original)
+                backup.chmod(0o600)
+                journal = {
+                    "version": 1,
+                    "destination": str(destination),
+                    "backup": backup.name,
+                    "size": len(original),
+                    "sha256": sha256(original),
+                    "mode": prior.st_mode & 0o777,
+                    "uid": prior.st_uid,
+                    "gid": prior.st_gid,
+                    "atime_ns": prior.st_atime_ns,
+                    "mtime_ns": prior.st_mtime_ns,
+                }
+                journal[field] = value
+                journal_path.write_text(json.dumps(journal), encoding="utf-8")
+                journal_path.chmod(0o600)
+                with (
+                    patch.object(transaction_module.os, "fchown") as fchown,
+                    patch.object(transaction_module.os, "fchmod") as fchmod,
+                ):
+                    result = run_transaction(root, inputs, boundaries)
+                self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+                self.assertEqual((result["install_calls"], result["spawn_calls"]), (0, 0))
+                self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+                self.assertFalse(fchown.called)
+                self.assertFalse(fchmod.called)
+                self.assertEqual(destination.read_bytes(), original)
+                self.assertTrue(journal_path.exists())
+                self.assertTrue(backup.exists())
+
+    def test_recovery_journal_accepts_supported_numeric_boundaries(self) -> None:
+        uid_max = (1 << (transaction_module.ctypes.sizeof(transaction_module.ctypes.c_uint32) * 8)) - 2
+        signed_min = -(1 << (transaction_module.ctypes.sizeof(transaction_module.ctypes.c_int64) * 8 - 1))
+        signed_max = (1 << (transaction_module.ctypes.sizeof(transaction_module.ctypes.c_int64) * 8 - 1)) - 1
+        backup = Path(".phase21-original-backup")
+        destination = Path("/synthetic/approved/cores/module.dylib")
+        entry = {
+            "version": 1,
+            "destination": str(destination),
+            "backup": backup.name,
+            "size": signed_max,
+            "sha256": "a" * 64,
+            "mode": 0o7777,
+            "uid": uid_max,
+            "gid": uid_max,
+            "atime_ns": signed_min,
+            "mtime_ns": signed_max,
+        }
+        self.assertTrue(transaction_module._valid_recovery_journal(entry, backup, destination))
+
+    def test_restore_overflow_returns_blocked_and_preserves_recovery_files(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-restore-overflow-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            prior = destination.stat()
+            backup = root / ".phase21-original-backup"
+            journal_path = root / ".phase21-journal.json"
+            backup.write_bytes(original)
+            backup.chmod(0o600)
+            journal_path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "destination": str(destination),
+                        "backup": backup.name,
+                        "size": len(original),
+                        "sha256": sha256(original),
+                        "mode": prior.st_mode & 0o777,
+                        "uid": prior.st_uid,
+                        "gid": prior.st_gid,
+                        "atime_ns": prior.st_atime_ns,
+                        "mtime_ns": prior.st_mtime_ns,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            journal_path.chmod(0o600)
+            with patch.object(transaction_module.os, "fchown", side_effect=OverflowError("synthetic overflow")):
+                result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+            self.assertEqual((result["install_calls"], result["spawn_calls"]), (0, 0))
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertTrue(journal_path.exists())
+            self.assertTrue(backup.exists())
+
 
 class RootAndLeaseControlTests(unittest.TestCase):
     def test_destination_directory_chain_rejects_writable_ancestors_and_symlinks(self) -> None:
