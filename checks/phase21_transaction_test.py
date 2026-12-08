@@ -1057,6 +1057,27 @@ class TransactionRecoveryTests(unittest.TestCase):
                     self.assertTrue(backup.exists())
                 self.assertEqual(destination.read_bytes(), original)
 
+    def test_deeply_nested_recovery_journal_returns_rollback_blocked_and_preserves_backup(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-deep-journal-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            backup = root / ".phase21-original-backup"
+            journal = root / ".phase21-journal.json"
+            original = destination.read_bytes()
+            backup.write_bytes(original)
+            backup.chmod(0o600)
+            journal.write_bytes(b"[" * 2000 + b"]" * 2000)
+            journal.chmod(0o600)
+
+            result = run_transaction(root, inputs, boundaries)
+
+            self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+            self.assertEqual((result["install_calls"], result["spawn_calls"]), (0, 0))
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+            self.assertTrue(backup.exists())
+            self.assertTrue(journal.exists())
+            self.assertEqual(destination.read_bytes(), original)
+
     def test_recovery_journal_numeric_metadata_refuses_before_ownership_syscalls(self) -> None:
         invalid_values = (
             ("uid", 1 << 100), ("uid", True), ("uid", -1),
@@ -1902,6 +1923,16 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     self.assertEqual(output.getvalue(), "PHASE21 ASSESS status=blocked reason=runtime.request-missing\n")
                 finally:
                     os.close(read_fd)
+
+    def test_deeply_nested_observation_document_returns_fixed_invalid(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-deep-observation-") as directory:
+            path = Path(directory) / "observation.md"
+            nested = "[" * 2000 + "]" * 2000
+            path.write_text(
+                owner_module._JSON_PREFIX + nested + "\n" + owner_module._JSON_SUFFIX,
+                encoding="utf-8",
+            )
+            self.assertIsNone(owner_module.read_observation_document(path))
 
     def test_assessment_binding_covers_request_evidence_and_runtime_targets(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-handoff-binding-") as directory:

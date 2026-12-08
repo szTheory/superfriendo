@@ -189,7 +189,7 @@ def _json_no_duplicates(text: str) -> Any:
 
     try:
         return json.loads(text, object_pairs_hook=pairs)
-    except (json.JSONDecodeError, TypeError) as exc:
+    except (json.JSONDecodeError, TypeError, RecursionError) as exc:
         raise _InvalidReceipt from exc
 
 

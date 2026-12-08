@@ -1388,7 +1388,7 @@ def read_observation_document(path: str | Path = OBSERVATION_PATH) -> dict[str, 
         if not validate_observation_record(record) or render_observation_document(record) != text:
             return None
         return record
-    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError, RecursionError):
         return None
 
 
