@@ -1374,6 +1374,53 @@ class TransactionRecoveryTests(unittest.TestCase):
                 self.assertEqual(list(temp_root.iterdir()), [], "the failed marker open must not leave a root")
                 retained.assert_not_called()
 
+    def test_interrupt_at_pre_marker_cleanup_boundary_preserves_accurate_result(self) -> None:
+        cases = (
+            (
+                "after-pre-marker-root-removal",
+                ("rollback-blocked", "runtime.rollback-incomplete"),
+                False,
+            ),
+            (
+                "after-pre-marker-cleanup-resolved",
+                ("blocked", "runtime.cancelled"),
+                True,
+            ),
+        )
+        for target_boundary, expected_result, expected_cleanup in cases:
+            with self.subTest(boundary=target_boundary), tempfile.TemporaryDirectory(
+                prefix="phase21-pre-marker-interrupt-"
+            ) as directory:
+                temp_root = Path(directory).resolve(strict=True)
+                real_open = os.open
+
+                def fail_marker_open(path, *args, **kwargs):
+                    if path == "phase21-owner":
+                        raise OSError(getattr(os, "EIO", 5), "synthetic marker-open failure")
+                    return real_open(path, *args, **kwargs)
+
+                def interrupt_at_boundary(name: str) -> None:
+                    if name == target_boundary:
+                        raise KeyboardInterrupt
+
+                with (
+                    patch.object(owner_module.tempfile, "gettempdir", return_value=str(temp_root)),
+                    patch.object(owner_module.os, "open", side_effect=fail_marker_open),
+                ):
+                    record = owner_module._assess(
+                        None,
+                        stage="assess",
+                        setup_boundary=interrupt_at_boundary,
+                    )
+
+                self.assertEqual(
+                    (record["status"], record["decision_reason"]),
+                    expected_result,
+                )
+                self.assertEqual(record["cleanup"]["scratch_removed"], expected_cleanup)
+                self.assertEqual(record["cleanup"]["staging_removed"], expected_cleanup)
+                self.assertEqual(list(temp_root.iterdir()), [])
+
     def test_assessment_preserves_root_when_lease_marker_ownership_changes(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-assess-lease-owner-change-") as directory:
             temp_root = Path(directory)

@@ -199,7 +199,7 @@ def create_private_root(
         raise PrivateInputError("runtime.root-invalid")
     parent_fd = root_fd = marker_fd = cleanup_binding_fd = -1
     created = successful = marker_created = parent_locked = False
-    pre_marker_cleanup_complete = False
+    deferred_interrupt = False
     marker_identity: tuple[int, int] | None = None
     cleanup_binding_identity: list[tuple[int, int] | None] = [None]
     cleanup_binding_name: str | None = None
@@ -411,14 +411,29 @@ def create_private_root(
                 ):
                     raise OSError("private-root entry changed before cleanup")
                 _check_private_directory(parent, parent_identity, parent_fd)
-                os.rmdir(name, dir_fd=parent_fd)
-                os.fsync(parent_fd)
-                _check_private_directory(parent, parent_identity, parent_fd)
-                try:
-                    os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-                    raise OSError("pre-marker root remained after removal")
-                except FileNotFoundError:
-                    pre_marker_cleanup_complete = True
+                with _blocked_sigint():
+                    if callable(boundary):
+                        boundary("before-pre-marker-root-removal")
+                    os.rmdir(name, dir_fd=parent_fd)
+                    if callable(boundary):
+                        boundary("after-pre-marker-root-removal")
+                    os.fsync(parent_fd)
+                    if callable(boundary):
+                        boundary("after-pre-marker-parent-fsync")
+                    _check_private_directory(parent, parent_identity, parent_fd)
+                    try:
+                        os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                        raise OSError("pre-marker root remained after removal")
+                    except FileNotFoundError:
+                        root_binding["pending_cleanup_result"] = "resolved"
+                    if callable(boundary):
+                        boundary("after-pre-marker-cleanup-resolved")
+            except KeyboardInterrupt:
+                # Do not lose descriptor cleanup or the pinned parent lock if a
+                # deferred or injected interrupt arrives at this boundary.
+                # The pending result remains unresolved unless every durability
+                # check above completed and published the resolved state.
+                deferred_interrupt = True
             except Exception:
                 # The caller's final no-follow cleanup guard reports and
                 # preserves an ambiguous directory instead of claiming success.
@@ -429,8 +444,6 @@ def create_private_root(
                         os.close(cleanup_fd)
                     except OSError:
                         pass
-        if pre_marker_cleanup_complete:
-            root_binding["pending_cleanup_result"] = "resolved"
         if marker_fd >= 0:
             os.close(marker_fd)
         if cleanup_binding_fd >= 0 and not successful:
@@ -447,6 +460,8 @@ def create_private_root(
                 pass
         if parent_fd >= 0:
             os.close(parent_fd)
+        if deferred_interrupt:
+            raise KeyboardInterrupt
 
 
 class _LeaseAcquisitionInterrupted(KeyboardInterrupt):
