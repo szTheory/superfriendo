@@ -595,27 +595,46 @@ def build_child_argv(executable: str | Path, config: str | Path, module: str | P
 
 
 def spawn_direct_child(argv: list[str], root: str | Path) -> subprocess.Popen[bytes]:
-    """Start only the specified direct child and keep raw streams inside task scratch."""
+    """Start the specified direct child and retain bounded, parent-owned logs."""
     base = Path(root).resolve(strict=True)
     logs = base / "output/log"
     logs.mkdir(mode=0o700, parents=True, exist_ok=True)
-    stdout_file = (logs / "stdout.log").open("wb")
-    stderr_file = (logs / "stderr.log").open("wb")
+    paths = (logs / "stdout.log", logs / "stderr.log")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    if not getattr(os, "O_NOFOLLOW", 0):
+        raise OSError("no-follow log creation is unavailable")
+    log_fds: list[int] = []
     try:
+        for path in paths:
+            fd = os.open(path, flags, 0o600)
+            log_fds.append(fd)
+            info = os.fstat(fd)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) & 0o077
+                or info.st_nlink != 1
+            ):
+                raise OSError("unsafe task log file")
         child = subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
-            stdout=stdout_file,
-            stderr=stderr_file,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             close_fds=True,
             start_new_session=True,
         )
     except BaseException:
-        stdout_file.close()
-        stderr_file.close()
+        for fd in log_fds:
+            os.close(fd)
+        for path in paths[: len(log_fds)]:
+            try:
+                path.unlink()
+            except OSError:
+                pass
         raise
-    child._phase21_output_handles = (stdout_file, stderr_file)  # type: ignore[attr-defined]
-    child._phase21_log_paths = (logs / "stdout.log", logs / "stderr.log")  # type: ignore[attr-defined]
+    child._phase21_log_fds = tuple(log_fds)  # type: ignore[attr-defined]
+    child._phase21_log_paths = paths  # type: ignore[attr-defined]
     return child
 
 
@@ -685,36 +704,76 @@ def observe_child(
     deadline: float = CONTENT_DEADLINE_SECONDS,
     screen_confirmation: Any = None,
 ) -> dict[str, str]:
-    """Observe private logs for a bounded interval; human-perceived signals remain separate."""
+    """Drain both child pipes to a deadline, retaining at most the fixed log cap."""
     if deadline <= 0 or deadline > CONTENT_DEADLINE_SECONDS:
         raise ValueError("invalid fixed content deadline")
     paths = getattr(child, "_phase21_log_paths", ())
     if len(paths) != 2:
         raise RuntimeError("child output custody is missing")
-    log_path = paths[0]
+    log_fds = getattr(child, "_phase21_log_fds", ())
+    streams = (getattr(child, "stdout", None), getattr(child, "stderr", None))
     end = time.monotonic() + deadline
-    last_size = -1
-    while time.monotonic() < end:
-        if child.poll() is not None:
-            break
+    captured = [bytearray(), bytearray()]
+    overflowed = [False, False]
+    if all(stream is not None for stream in streams) and len(log_fds) == 2:
+        selector = selectors.DefaultSelector()
         try:
-            info = Path(log_path).stat()
-            if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or info.st_size > MAX_LOG_BYTES:
-                break
-            if info.st_size != last_size:
-                last_size = info.st_size
-        except OSError:
-            break
-        time.sleep(min(0.1, max(0.0, end - time.monotonic())))
-    streams: list[str] = []
-    for path in paths:
-        try:
-            data = Path(path).read_bytes()
-            if len(data) <= MAX_LOG_BYTES:
-                streams.append(data.decode("utf-8", errors="replace"))
-        except (OSError, ValueError):
-            continue
-    signals = parse_adapter_observations("\n".join(streams))
+            for index, stream in enumerate(streams):
+                fd = stream.fileno()
+                os.set_blocking(fd, False)
+                selector.register(fd, selectors.EVENT_READ, index)
+            while time.monotonic() < end:
+                if child.poll() is not None and not selector.get_map():
+                    break
+                timeout = min(0.1, max(0.0, end - time.monotonic()))
+                ready = selector.select(timeout) if selector.get_map() else ()
+                for key, _events in ready:
+                    index = key.data
+                    try:
+                        chunk = os.read(key.fd, 64 * 1024)
+                    except BlockingIOError:
+                        continue
+                    if not chunk:
+                        selector.unregister(key.fd)
+                        continue
+                    remaining = max(0, MAX_LOG_BYTES - len(captured[index]))
+                    if len(chunk) > remaining:
+                        overflowed[index] = True
+                    kept = chunk[:remaining]
+                    if kept:
+                        captured[index].extend(kept)
+                        info = os.fstat(log_fds[index])
+                        if (
+                            not stat.S_ISREG(info.st_mode)
+                            or info.st_uid != os.getuid()
+                            or info.st_nlink != 1
+                            or info.st_size + len(kept) > MAX_LOG_BYTES
+                        ):
+                            overflowed[index] = True
+                        else:
+                            view = memoryview(kept)
+                            while view:
+                                written = os.write(log_fds[index], view)
+                                view = view[written:]
+                if not selector.get_map() and child.poll() is None:
+                    time.sleep(min(0.05, max(0.0, end - time.monotonic())))
+        finally:
+            selector.close()
+    else:
+        # Synthetic callers may supply pre-existing log paths rather than live
+        # pipes. Keep that path bounded and reject symlinks for each stream.
+        for index, path in enumerate(paths):
+            data = _read_bounded_log(path)
+            if data is not None:
+                captured[index].extend(data)
+            else:
+                overflowed[index] = True
+    text_streams = [
+        captured[index].decode("utf-8", errors="replace")
+        for index in range(2)
+        if not overflowed[index]
+    ]
+    signals = parse_adapter_observations("\n".join(text_streams))
     if callable(screen_confirmation):
         try:
             if screen_confirmation(child) is True:
@@ -722,6 +781,48 @@ def observe_child(
         except Exception:
             pass
     return signals
+
+
+def _read_bounded_log(path: str | Path) -> bytes | None:
+    """Read one synthetic/pre-existing log without following links or exceeding its cap."""
+    target = Path(path)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if not nofollow:
+        return None
+    fd = -1
+    try:
+        fd = os.open(target, os.O_RDONLY | nofollow)
+        info = os.fstat(fd)
+        named = target.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) & 0o077
+            or info.st_nlink != 1
+            or (info.st_dev, info.st_ino) != (named.st_dev, named.st_ino)
+        ):
+            return None
+        chunks: list[bytes] = []
+        remaining = MAX_LOG_BYTES + 1
+        while remaining:
+            chunk = os.read(fd, min(64 * 1024, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        data = b"".join(chunks)
+        after = target.lstat()
+        if (
+            len(data) > MAX_LOG_BYTES
+            or (after.st_dev, after.st_ino) != (info.st_dev, info.st_ino)
+        ):
+            return None
+        return data
+    except OSError:
+        return None
+    finally:
+        if fd >= 0:
+            os.close(fd)
 
 
 def confirm_visible_screen(window_id: str, *, timeout: float = CONTENT_DEADLINE_SECONDS) -> bool:
@@ -837,8 +938,11 @@ def stop_owned_child(
     timeout: float = CHILD_STOP_SECONDS,
 ) -> bool:
     """Stop and reap only the supplied task-owned direct child, never a PID by name."""
-    if not isinstance(child, subprocess.Popen) or child.poll() is not None:
-        return isinstance(child, subprocess.Popen) and child.poll() is not None
+    if not isinstance(child, subprocess.Popen):
+        return False
+    if child.poll() is not None:
+        _close_child_outputs(child)
+        return True
     if timeout <= 0 or timeout > CHILD_STOP_SECONDS:
         return False
     if not child_identity(child, executable, parent_pid):
@@ -856,12 +960,23 @@ def stop_owned_child(
             return False
     except OSError:
         return False
-    for handle in getattr(child, "_phase21_output_handles", ()):
+    _close_child_outputs(child)
+    return child.poll() is not None
+
+
+def _close_child_outputs(child: subprocess.Popen[bytes]) -> None:
+    for handle in (getattr(child, "stdout", None), getattr(child, "stderr", None)):
         try:
-            handle.close()
+            if handle is not None:
+                handle.close()
+        except (OSError, ValueError):
+            pass
+    for fd in getattr(child, "_phase21_log_fds", ()):
+        try:
+            os.close(fd)
         except OSError:
             pass
-    return child.poll() is not None
+    child._phase21_log_fds = ()  # type: ignore[attr-defined]
 
 
 def build_observation_record(

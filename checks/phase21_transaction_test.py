@@ -1998,6 +1998,8 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             stderr = Path(directory) / "stderr.log"
             stdout.write_text("xkq:video run=1 mode=real width=256 height=224\n", encoding="utf-8")
             stderr.write_text("", encoding="utf-8")
+            stdout.chmod(0o600)
+            stderr.chmod(0o600)
             child = FinishedChild()
             child._phase21_log_paths = (stdout, stderr)
             expected = {
@@ -2055,6 +2057,54 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 )
             self.assertEqual(signals["visible_screen"], "not-observed")
             confirm.assert_not_called()
+
+    def test_synthetic_child_pipes_are_drained_with_a_cap_on_both_logs(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-bounded-child-logs-") as directory:
+            root = Path(directory) / "task"
+            root.mkdir(mode=0o700)
+            program = "import os; os.write(1, b'x' * 32768); os.write(2, b'y' * 32768)"
+            with patch.object(owner_module, "MAX_LOG_BYTES", 2048):
+                child = owner_module.spawn_direct_child([sys.executable, "-c", program], root)
+                try:
+                    signals = owner_module.observe_child(child, deadline=3)
+                    stdout, stderr = child._phase21_log_paths
+                    self.assertEqual((stdout.stat().st_size, stderr.stat().st_size), (2048, 2048))
+                    self.assertEqual(signals["callback_readiness"], "not-observed")
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait(timeout=2)
+                    owner_module.stop_owned_child(child, executable=sys.executable)
+
+    def test_child_log_creation_and_fallback_reads_refuse_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-no-follow-logs-") as directory:
+            base = Path(directory)
+            root = base / "task"
+            (root / "output/log").mkdir(mode=0o700, parents=True)
+            outside = base / "outside.log"
+            outside.write_text("xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n", encoding="utf-8")
+            outside.chmod(0o600)
+            (root / "output/log/stdout.log").symlink_to(outside)
+            with self.assertRaises(OSError):
+                owner_module.spawn_direct_child([sys.executable, "-c", "raise SystemExit(99)"], root)
+            self.assertEqual(outside.read_text(encoding="utf-8").startswith("xkq:readiness"), True)
+
+            stdout = base / "synthetic-stdout.log"
+            stderr = base / "synthetic-stderr.log"
+            stdout.write_text("", encoding="utf-8")
+            stdout.chmod(0o600)
+            stderr.symlink_to(outside)
+
+            class FinishedChild:
+                def poll(self):
+                    return 0
+
+            child = FinishedChild()
+            child._phase21_log_paths = (stdout, stderr)
+            signals = owner_module.observe_child(child, deadline=0.01)
+            self.assertEqual(signals["callback_readiness"], "not-observed")
+            self.assertEqual(signals["audio_samples"], "not-observed")
+            self.assertTrue(stderr.is_symlink())
 
     def test_observation_document_serializes_only_the_validated_allowlist(self) -> None:
         record = {
