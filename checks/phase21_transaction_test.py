@@ -1273,6 +1273,38 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertTrue((root / ".phase21-original-backup").exists())
             remove_root.assert_not_called()
 
+    def test_assessment_cleans_cmake_outputs_with_broad_default_modes(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="xkq-phase21-assess-modes-") as directory:
+            temp_root = Path(directory)
+            control_names: list[str] = []
+
+            def synthetic_control(root: Path, name: str, _argv: list[str], *, timeout: float) -> tuple[str, int]:
+                control_names.append(name)
+                if name == "candidate-prepare":
+                    for relative in (
+                        "screen/build/CMakeFiles/4.4.3/CMakeSystem.cmake",
+                        "candidate-retention/candidate/identity.tsv",
+                    ):
+                        output = root / relative
+                        output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                        output.write_text("generated private control output\n", encoding="utf-8")
+                        output.chmod(0o644)
+                return "passed", 1
+
+            with (
+                patch.object(owner_module.tempfile, "gettempdir", return_value=str(temp_root)),
+                patch.object(owner_module, "_run_control", side_effect=synthetic_control),
+            ):
+                record = owner_module._assess(None, stage="assess")
+
+            self.assertEqual(
+                control_names,
+                ["transaction-controls", "sram-preflight", "sram-case", "candidate-prepare", "libretro-contract"],
+            )
+            self.assertEqual((record["status"], record["decision_reason"]), ("blocked", "runtime.request-missing"))
+            self.assertEqual(record["cleanup"], {"scratch_removed": True, "staging_removed": True, "child_reaped": True})
+            self.assertEqual(list(temp_root.iterdir()), [], "assessment must remove its private CMake outputs")
+
     def test_assessment_reports_unresolved_startup_root_cleanup_as_rollback_blocked(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-assess-pending-cleanup-") as directory:
             temp_root = Path(directory)

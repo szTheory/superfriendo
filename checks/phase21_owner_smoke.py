@@ -2054,6 +2054,8 @@ def run_retained_controls(root: Path) -> tuple[dict[str, str], dict[str, int]]:
         ["/bin/bash", str(checks / "libretro-contract.sh")],
         timeout=240,
     )
+    if not _restrict_private_tree_permissions(root):
+        controls["candidate_prepare"] = "failed"
     return controls, timings
 
 
@@ -2742,6 +2744,97 @@ def _private_tree_owned_and_nofollow(directory_fd: int) -> bool:
         return True
     except (OSError, RuntimeError, ValueError):
         return False
+
+
+def _restrict_private_tree_permissions(root: Path) -> bool:
+    """Pin and restrict generated assessment scratch before the guarded root cleanup."""
+    root_fd = -1
+    try:
+        expected_identity, root_fd = _open_private_directory(root)
+        root_info = os.fstat(root_fd)
+        if (
+            root_info.st_uid != os.getuid()
+            or stat.S_IMODE(root_info.st_mode) != 0o700
+            or _directory_acl_fingerprint(root_fd) != hashlib.sha256(b"phase21-no-extended-acl-v1").hexdigest()
+        ):
+            return False
+
+        def restrict_directory(directory_fd: int) -> bool:
+            for name in os.listdir(directory_fd):
+                entry = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                if entry.st_uid != os.getuid():
+                    return False
+                if stat.S_ISDIR(entry.st_mode):
+                    child_fd = os.open(
+                        name,
+                        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                        dir_fd=directory_fd,
+                    )
+                    try:
+                        child_info = os.fstat(child_fd)
+                        if (
+                            (child_info.st_dev, child_info.st_ino) != (entry.st_dev, entry.st_ino)
+                            or child_info.st_uid != os.getuid()
+                            or _directory_acl_fingerprint(child_fd)
+                            != hashlib.sha256(b"phase21-no-extended-acl-v1").hexdigest()
+                        ):
+                            return False
+                        if stat.S_IMODE(child_info.st_mode) != 0o700:
+                            os.fchmod(child_fd, 0o700)
+                        current_entry = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                        if (current_entry.st_dev, current_entry.st_ino) != (child_info.st_dev, child_info.st_ino):
+                            return False
+                        if not restrict_directory(child_fd):
+                            return False
+                    finally:
+                        os.close(child_fd)
+                elif stat.S_ISREG(entry.st_mode) and entry.st_nlink == 1:
+                    child_fd = os.open(
+                        name,
+                        os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                        dir_fd=directory_fd,
+                    )
+                    try:
+                        child_info = os.fstat(child_fd)
+                        if (
+                            not stat.S_ISREG(child_info.st_mode)
+                            or child_info.st_uid != os.getuid()
+                            or child_info.st_nlink != 1
+                            or (child_info.st_dev, child_info.st_ino) != (entry.st_dev, entry.st_ino)
+                        ):
+                            return False
+                        private_mode = (stat.S_IMODE(child_info.st_mode) & 0o700) | 0o600
+                        if stat.S_IMODE(child_info.st_mode) != private_mode:
+                            os.fchmod(child_fd, private_mode)
+                        current_entry = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                        if (
+                            (current_entry.st_dev, current_entry.st_ino) != (child_info.st_dev, child_info.st_ino)
+                            or stat.S_IMODE(current_entry.st_mode) != private_mode
+                        ):
+                            return False
+                    finally:
+                        os.close(child_fd)
+                else:
+                    return False
+            return True
+
+        if not restrict_directory(root_fd) or not _private_tree_owned_and_nofollow(root_fd):
+            return False
+        current_identity = trusted_directory_identity(root, allow_sticky_shared=True)
+        current_root = os.fstat(root_fd)
+        return (
+            current_identity == expected_identity
+            and stat.S_IMODE(current_root.st_mode) == 0o700
+            and _directory_acl_fingerprint(root_fd) == hashlib.sha256(b"phase21-no-extended-acl-v1").hexdigest()
+        )
+    except Exception:
+        return False
+    finally:
+        if root_fd >= 0:
+            try:
+                os.close(root_fd)
+            except OSError:
+                pass
 
 
 def _remove_private_tree_contents(
