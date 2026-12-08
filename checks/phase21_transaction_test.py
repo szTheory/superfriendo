@@ -669,6 +669,57 @@ class TransactionRecoveryTests(unittest.TestCase):
                 transaction_module._cleanup_journal(backup, journal)
             self.assertEqual(cleanup_events, [(True, False, False)])
 
+    def test_restore_applies_saved_group_before_replacing_destination(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-restore-group-") as directory:
+            parent = Path(directory)
+            root = parent / "task-root"
+            root.mkdir(mode=0o700)
+            destination = parent / "installed.module"
+            original = b"synthetic original with saved group"
+            destination.write_bytes(original)
+            destination.chmod(0o640)
+            _path, _data, metadata = transaction_module._file_identity(destination)
+            backup, journal = transaction_module._preserve_backup(root, destination, original, metadata)
+            destination.write_bytes(b"synthetic candidate")
+            events = []
+            real_chown = os.chown
+
+            def record_chown(path, uid, gid):
+                events.append(("chown", uid, gid))
+                return real_chown(path, uid, gid)
+
+            def restore(stage, target):
+                stage_info = Path(stage).lstat()
+                events.append(("replace", stage_info.st_uid, stage_info.st_gid, stage_info.st_mode & 0o777))
+                os.replace(stage, target)
+
+            with patch.object(transaction_module.os, "chown", side_effect=record_chown):
+                self.assertTrue(transaction_module._restore_backup(backup, journal, destination, {"restore": restore}))
+            self.assertEqual(events[0], ("chown", metadata["uid"], metadata["gid"]))
+            self.assertEqual(events[1][0], "replace")
+            self.assertEqual(events[1][1:], (metadata["uid"], metadata["gid"], metadata["mode"]))
+            self.assertEqual(destination.read_bytes(), original)
+
+    def test_candidate_group_preflight_failure_keeps_destination_untouched(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-candidate-group-") as directory:
+            root = Path(directory) / "task-root"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            before = destination.lstat()
+            with patch.object(transaction_module.os, "chown", side_effect=PermissionError("synthetic group denial")):
+                result = run_transaction(root, inputs, boundaries)
+            after = destination.lstat()
+            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.identity-changed"))
+            self.assertEqual((result["install_calls"], result["spawn_calls"]), (0, 0))
+            self.assertEqual(effects["spawn"], 0)
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertEqual(
+                (after.st_uid, after.st_gid, after.st_mode, after.st_mtime_ns),
+                (before.st_uid, before.st_gid, before.st_mode, before.st_mtime_ns),
+            )
+            self.assertFalse((root / ".phase21-journal.json").exists())
+            self.assertFalse((root / ".phase21-original-backup").exists())
+
     def test_cancellation_after_backup_has_no_install_and_cleans_journal(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-cancel-backup-") as directory:
             root = Path(directory) / "task"

@@ -1279,7 +1279,18 @@ def _restore_backup(
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
+            # Ownership is applied to the private stage before replacement. If
+            # the saved group cannot be restored, leave the destination intact.
+            os.chown(stage, entry["uid"], entry["gid"])
             os.chmod(stage, entry["mode"])
+            stage_info = stage.lstat()
+            if (
+                not stat.S_ISREG(stage_info.st_mode)
+                or stage_info.st_uid != entry["uid"]
+                or stage_info.st_gid != entry["gid"]
+                or stat.S_IMODE(stage_info.st_mode) != entry["mode"]
+            ):
+                return False
             restore = boundaries.get("restore", os.replace)
             restore(str(stage), str(destination))
         finally:
@@ -1504,7 +1515,21 @@ def run_transaction(
                 stream.write(candidate_data)
                 stream.flush()
                 os.fsync(stream.fileno())
+            # Probe that the exact destination ownership can be preserved before
+            # installing the candidate; do not rely on the parent's inherited GID.
+            try:
+                os.chown(stage, initial_destination["uid"], initial_destination["gid"])
+            except OSError as exc:
+                raise _TransactionFailure("runtime.identity-changed") from exc
             os.chmod(stage, initial_destination["mode"])
+            stage_info = stage.lstat()
+            if (
+                not stat.S_ISREG(stage_info.st_mode)
+                or stage_info.st_uid != initial_destination["uid"]
+                or stage_info.st_gid != initial_destination["gid"]
+                or stat.S_IMODE(stage_info.st_mode) != initial_destination["mode"]
+            ):
+                raise _TransactionFailure("runtime.install-failed")
             if not _release_lease_check(lease, owner):
                 raise _TransactionFailure("runtime.lease-lost")
             before_install = boundaries.get("before_install")
@@ -1531,7 +1556,16 @@ def run_transaction(
                 raise _TransactionFailure("runtime.cancelled", installed=True) from exc
             except Exception as exc:
                 raise _TransactionFailure("runtime.install-failed", installed=True) from exc
-            if stage.exists() or destination.read_bytes() != candidate_data:
+            installed_info = destination.lstat()
+            if (
+                stage.exists()
+                or destination.read_bytes() != candidate_data
+                or not stat.S_ISREG(installed_info.st_mode)
+                or stat.S_ISLNK(installed_info.st_mode)
+                or installed_info.st_uid != initial_destination["uid"]
+                or installed_info.st_gid != initial_destination["gid"]
+                or stat.S_IMODE(installed_info.st_mode) != initial_destination["mode"]
+            ):
                 raise _TransactionFailure("runtime.install-failed", installed=True)
             after_install = boundaries.get("after_install")
             if callable(after_install):
