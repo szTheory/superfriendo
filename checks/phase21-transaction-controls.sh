@@ -59,7 +59,7 @@ case "$MODE" in
     "$PYTHON" -m unittest -v phase21_transaction_test.ReceiptTracerTests phase21_transaction_test.TransactionTracerTests
     ;;
   scene)
-    "$PYTHON" -m unittest -v phase21_transaction_test.ReceiptTracerTests
+    "$PYTHON" -m unittest -v phase21_transaction_test.SceneControlTests
     ;;
   transaction)
     "$PYTHON" -m unittest -v phase21_transaction_test.TransactionTracerTests
