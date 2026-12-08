@@ -11,10 +11,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from phase21_transaction import evaluate_receipts, run_transaction, validate_record, validate_route
 import phase21_transaction as transaction_module
+import phase21_owner_smoke as owner_module
 from phase21_owner_smoke import (
     build_child_argv,
     build_task_config,
@@ -1276,6 +1278,85 @@ class RecordTests(unittest.TestCase):
 
 
 class OwnerSmokeBridgeTests(unittest.TestCase):
+    def test_run_mode_revalidates_then_dispatches_to_shared_transaction(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-run-bridge-") as directory:
+            executable = Path(directory) / "synthetic-retroarch"
+            destination = Path(directory) / "synthetic-installed-core"
+            executable.write_bytes(b"synthetic executable")
+            executable.chmod(0o700)
+            destination.write_bytes(b"synthetic prior core")
+            expected_route = {
+                "task_pid": 4101,
+                "task_start": "task-start",
+                "task_executable": str(executable),
+                "task_parent_pid": os.getpid(),
+                "task_config": "unused-until-created",
+                "task_window": "task-window",
+                "owner_pid": 4100,
+                "owner_start": "owner-start",
+                "owner_config": "/synthetic/owner.cfg",
+                "owner_window": "owner-window",
+            }
+            request = {
+                "version": 1,
+                "locator": str(Path(directory) / "synthetic-image.sfc"),
+                "image_revision": "synthetic-image-rev",
+                "runtime": {
+                    "executable": str(executable),
+                    "destination": str(destination),
+                    "route_expected": expected_route,
+                },
+            }
+            request["locator"] = str(executable)
+            transaction_result = {
+                "status": "eligible",
+                "reason": "none",
+                "install_calls": 1,
+                "spawn_calls": 1,
+                "shutdown_calls": 1,
+                "restore_calls": 0,
+                "rollback_verified": False,
+                "signals": {name: "not-observed" for name in transaction_module.SIGNALS},
+            }
+            transaction_result["signals"]["visible_screen"] = "observed"
+
+            def controls(task_root: Path):
+                candidate = task_root / "candidate-retention/candidate/xkq_libretro.dylib"
+                candidate.parent.mkdir(mode=0o700, parents=True)
+                candidate.write_bytes(b"synthetic tested candidate")
+                return ({name: "passed" for name in (
+                    "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
+                )}, {name: 1 for name in (
+                    "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
+                )})
+
+            def snapshot(req, task_root: Path):
+                path = task_root / "screened/content.sfc"
+                path.parent.mkdir(mode=0o700)
+                path.write_bytes(b"synthetic image")
+                return {"path": str(path), "size": 15, "sha256": "a" * 64}
+
+            with (
+                patch.object(owner_module, "run_retained_controls", side_effect=controls),
+                patch.object(owner_module, "write_snapshot", side_effect=snapshot),
+                patch.object(owner_module, "_admission_status", return_value=(
+                    {"decision": "eligible", "reason": "none"},
+                    {area: "supported" for area in AREAS},
+                    "admitted",
+                    "none",
+                    {"checkout_marker": owner_module.OWNER_MARKER},
+                )),
+                patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "fake-helper"),
+                patch.object(owner_module, "run_shared_transaction", return_value=transaction_result) as run_shared,
+            ):
+                record = owner_module._assess(request, stage="run", execute=True)
+
+            self.assertEqual(record["status"], "eligible")
+            self.assertEqual(record["effects"], {"install": 1, "launch": 1, "shutdown": 1, "restore": 0})
+            self.assertEqual(run_shared.call_count, 1)
+            self.assertTrue(run_shared.call_args.args[0].name.startswith("superfriendo-phase21-owner-"))
+            self.assertTrue(transaction_module.validate_observation_record(record))
+
     def test_public_record_validator_enforces_sanitized_no_launch_contract(self) -> None:
         validator = getattr(transaction_module, "validate_observation_record", None)
         self.assertTrue(callable(validator), "the owner observation validator must be available")

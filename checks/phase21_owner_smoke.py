@@ -914,7 +914,7 @@ def _read_admission_summary(path: Path) -> dict[str, str]:
 
 def _admission_status(
     root: Path, request: Mapping[str, Any], snapshot: Mapping[str, Any]
-) -> tuple[dict[str, Any], dict[str, str], str, str]:
+) -> tuple[dict[str, Any], dict[str, str], str, str, dict[str, Any]]:
     model_revision = subprocess.run(
         ["git", "rev-parse", "--verify", "HEAD"], cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         stdin=subprocess.DEVNULL, close_fds=True, timeout=3, check=False,
@@ -952,7 +952,7 @@ def _admission_status(
     os.chmod(root / "scene.tsv", 0o600)
     result = evaluate_receipts(root, identities)
     areas = {area: result.get("areas", {}).get(area, "not-assessed") for area in AREAS}
-    return result, areas, admission_status, admission_reason
+    return result, areas, admission_status, admission_reason, identities
 
 
 def _safe_remove_root(root: Path) -> bool:
@@ -986,7 +986,7 @@ def _controls_passed(controls: Mapping[str, str]) -> bool:
     return all(value == "passed" for value in controls.values())
 
 
-def _assess(request: Mapping[str, Any] | None, *, stage: str) -> dict[str, Any]:
+def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = False) -> dict[str, Any]:
     root = create_private_root()
     lease_owner = acquire_task_lease(root)
     controls: dict[str, str] = {"transaction": "not-run", "sram_preflight": "not-run", "sram_case": "not-run", "candidate_prepare": "not-run", "libretro_contract": "not-run"}
@@ -995,21 +995,113 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str) -> dict[str, Any]:
     scene_status, scene_reason = "not-assessed", "runtime.request-missing"
     areas = {area: "not-assessed" for area in AREAS}
     status, reason = "blocked", "runtime.request-missing"
+    attempt_state, attempt_count = "not-started", 0
+    rollback_verified = False
+    effects = {"install": 0, "launch": 0, "shutdown": 0, "restore": 0}
+    signals = {name: "not-observed" for name in SIGNALS}
+    cleanup = {"scratch_removed": True, "staging_removed": True, "child_reaped": True}
+    preserve_root = False
     try:
         controls, timings_ms = run_retained_controls(root)
         if not _controls_passed(controls):
             status, reason = "blocked", "runtime.inspection-failed"
         elif request is not None:
             snapshot = write_snapshot(request, root)
-            admission, areas, admission_status, admission_reason = _admission_status(root, request, snapshot)
+            admission, areas, admission_status, admission_reason, identities = _admission_status(root, request, snapshot)
             scene_status = admission.get("decision", "invalid")
             scene_reason = admission.get("reason", "scene-receipt-invalid")
             if admission.get("decision") == "eligible":
-                # Positive private source evidence is intentionally not inferred from image bytes.
-                # Without six independently revision-matched findings, the shared gate remains no-launch.
-                status, reason = "unknown", "unknown-demand"
-                scene_status, scene_reason = "unknown", "unknown-demand"
-                areas = {area: "unknown" for area in AREAS}
+                status, reason = "eligible", "none"
+                if execute:
+                    runtime = request.get("runtime")
+                    if not isinstance(runtime, Mapping) or set(runtime) != {
+                        "executable", "destination", "route_expected"
+                    }:
+                        status, reason = "blocked", "runtime.route-unverified"
+                    else:
+                        try:
+                            executable = Path(str(runtime["executable"])).resolve(strict=True)
+                            destination = Path(str(runtime["destination"])).resolve(strict=True)
+                            executable_info = _safe_regular_file(executable)
+                            if not os.access(executable, os.X_OK) or executable_info.st_mode & 0o111 == 0:
+                                raise PrivateInputError("runtime.identity-changed")
+                            task_config = build_task_config(root)
+                            helper = compile_window_helper(root)
+                            if helper is None:
+                                raise PrivateInputError("runtime.route-unverified")
+                            expected_route = dict(runtime["route_expected"])
+                            expected_route["task_executable"] = str(executable)
+                            expected_route["task_config"] = str(task_config.resolve(strict=True))
+                            candidate = root / "candidate-retention/candidate/xkq_libretro.dylib"
+                            content = Path(str(snapshot["path"]))
+                            child_argv = build_child_argv(executable, task_config, candidate, content, root)
+                            candidate_bytes = candidate.read_bytes()
+                            destination_bytes = destination.read_bytes()
+                            executable_bytes = executable.read_bytes()
+                            config_bytes = task_config.read_bytes()
+                            snapshot_bytes = content.read_bytes()
+                            inputs = {
+                                "identities": dict(identities),
+                                "candidate": str(candidate),
+                                "candidate_identity": {
+                                    "size": len(candidate_bytes), "sha256": _sha256(candidate_bytes)
+                                },
+                                "destination": str(destination),
+                                "destination_identity": {
+                                    "size": len(destination_bytes), "sha256": _sha256(destination_bytes)
+                                },
+                                "image_snapshot": str(content),
+                                "image_snapshot_identity": {
+                                    "size": len(snapshot_bytes), "sha256": _sha256(snapshot_bytes)
+                                },
+                                "task_config": str(task_config),
+                                "task_config_identity": {
+                                    "size": len(config_bytes), "sha256": _sha256(config_bytes)
+                                },
+                                "executable": str(executable),
+                                "executable_identity": {
+                                    "size": len(executable_bytes), "sha256": _sha256(executable_bytes)
+                                },
+                                "route_expected": expected_route,
+                            }
+                            # The shared transaction owns its own lease across effects and recovery.
+                            if not release_task_lease(root, lease_owner):
+                                raise PrivateInputError("runtime.lease-lost")
+                            lease_owner = ""
+                            boundaries = {
+                                "inventory": lambda: inventory_host(str(executable), helper),
+                                "replace": os.replace,
+                                "restore": os.replace,
+                                "spawn": lambda: spawn_direct_child(child_argv, root),
+                                "child_identity": lambda child: child_identity(child, str(executable)),
+                                "observe": observe_child,
+                                "shutdown": lambda child: stop_owned_child(child, executable=str(executable)),
+                            }
+                            transaction = run_shared_transaction(root, inputs, boundaries)
+                            status, reason = transaction["status"], transaction["reason"]
+                            attempt_state = (
+                                "consumed" if transaction["spawn_calls"] or transaction["install_calls"] else "not-started"
+                            )
+                            attempt_count = 1 if attempt_state == "consumed" else 0
+                            rollback_verified = transaction["rollback_verified"]
+                            effects = {
+                                "install": transaction["install_calls"],
+                                "launch": transaction["spawn_calls"],
+                                "shutdown": transaction["shutdown_calls"],
+                                "restore": transaction["restore_calls"],
+                            }
+                            signals = dict(transaction["signals"])
+                            if status == "rollback-blocked":
+                                preserve_root = True
+                                cleanup = {
+                                    "scratch_removed": False,
+                                    "staging_removed": False,
+                                    "child_reaped": transaction["shutdown_calls"] == transaction["spawn_calls"],
+                                }
+                        except PrivateInputError as exc:
+                            status, reason = "blocked", exc.reason
+                        except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
+                            status, reason = "blocked", "runtime.identity-changed"
             else:
                 status, reason = admission.get("decision", "invalid"), admission.get("reason", "scene-receipt-invalid")
         else:
@@ -1019,12 +1111,14 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str) -> dict[str, Any]:
     except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
         status, reason = "blocked", "runtime.inspection-failed"
     finally:
-        if not release_task_lease(root, lease_owner):
+        if lease_owner and not release_task_lease(root, lease_owner):
             status, reason = "rollback-blocked", "runtime.rollback-incomplete"
-    cleanup_ok = _safe_remove_root(root)
-    cleanup = {"scratch_removed": cleanup_ok, "staging_removed": cleanup_ok, "child_reaped": True}
+    cleanup_ok = False if preserve_root else _safe_remove_root(root)
+    if not preserve_root:
+        cleanup = {"scratch_removed": cleanup_ok, "staging_removed": cleanup_ok, "child_reaped": True}
     if not cleanup_ok:
-        status, reason = "rollback-blocked", "runtime.rollback-incomplete"
+        if not preserve_root:
+            status, reason = "rollback-blocked", "runtime.rollback-incomplete"
     record = build_observation_record(
         stage=stage,
         status=status,
@@ -1036,7 +1130,12 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str) -> dict[str, Any]:
         scene_status=scene_status,
         scene_reason=scene_reason,
         areas=areas,
+        effects=effects,
+        attempt_state=attempt_state,
+        attempt_count=attempt_count,
+        rollback_verified=rollback_verified,
         cleanup=cleanup,
+        signals=signals,
     )
     return record
 
@@ -1080,7 +1179,7 @@ def _main() -> int:
         if prior is None or prior["stage"] != "assess" or prior["status"] != "eligible":
             print("PHASE21 RUN status=blocked reason=runtime.route-unverified")
             return 0
-    record = _assess(request, stage="assess" if args.assess else "run")
+    record = _assess(request, stage="assess" if args.assess else "run", execute=args.run)
     if not validate_observation_record(record):
         print("PHASE21 RECORD status=invalid reason=scene-receipt-invalid")
         return 2
