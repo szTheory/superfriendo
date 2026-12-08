@@ -2284,11 +2284,23 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
 
     def test_shared_host_route_parser_requires_distinct_pid_owned_windows(self) -> None:
         executable = "/Applications/RetroArch"
-        process_output = (
-            "4101 100 Mon Dec 8 09:00:00 2026 /Applications/RetroArch --config /tmp/task.cfg\n"
-            "4100 1 Mon Dec 8 08:00:00 2026 /Applications/RetroArch --config /tmp/owner.cfg\n"
-        )
-        inventory = parse_process_snapshot(process_output, executable)
+        process_records = [
+            {
+                "pid": 4101,
+                "parent_pid": 100,
+                "start": "Mon Dec 8 09:00:00 2026",
+                "executable": executable,
+                "argv": ["RetroArch", "--config", "/tmp/task.cfg"],
+            },
+            {
+                "pid": 4100,
+                "parent_pid": 1,
+                "start": "Mon Dec 8 08:00:00 2026",
+                "executable": executable,
+                "argv": ["RetroArch", "--config", "/tmp/owner.cfg"],
+            },
+        ]
+        inventory = parse_process_snapshot(process_records, executable)
         self.assertTrue(inventory["complete"])
         inventory["windows"] = parse_window_snapshot('[{"id":"task-window","pid":4101},{"id":"owner-window","pid":4100}]')
         expected = {
@@ -2308,6 +2320,87 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         crossed = dict(inventory, windows=[{"id": "task-window", "pid": 4100}, {"id": "owner-window", "pid": 4100}])
         self.assertFalse(validate_host_route(crossed, expected)["eligible"])
         self.assertIsNone(parse_window_snapshot('[{"id":"same","pid":4100},{"id":"same","pid":4101}]'))
+
+    def test_procargs2_preserves_argument_boundaries_independently_of_process_path(self) -> None:
+        executable = "/Applications/RetroArch.app/Contents/MacOS/RetroArch"
+        argv = [executable, "--config", "/tmp/owner config.cfg"]
+        payload = (
+            owner_module.struct.pack("=i", len(argv))
+            + executable.encode()
+            + b"\0\0"
+            + b"\0".join(arg.encode() for arg in argv)
+            + b"\0HOME=/synthetic\0"
+        )
+        self.assertEqual(owner_module._parse_procargs2(payload), (executable, argv))
+        legacy_comm_and_args = parse_process_snapshot(
+            "4100 1 Mon Dec 8 08:00:00 2026 RetroArch /Applications/RetroArch --config /tmp/owner.cfg",
+            executable,
+        )
+        self.assertFalse(legacy_comm_and_args["complete"])
+
+    def test_inventory_host_accepts_injected_process_source_without_ps_rows(self) -> None:
+        executable = "/Applications/RetroArch.app/Contents/MacOS/RetroArch"
+        row = {
+            "pid": 4100,
+            "parent_pid": 1,
+            "start": "Mon Dec 8 08:00:00 2026",
+            "executable": executable,
+            "argv": ["RetroArch", "--config", "/tmp/owner config.cfg"],
+        }
+        calls: list[tuple[tuple[int, ...], str | None]] = []
+
+        def synthetic_source(process_ids, expected_executable):
+            calls.append((tuple(process_ids), expected_executable))
+            return [row]
+
+        with patch.object(owner_module, "_run_bounded", return_value=(0, b"[]", b"")) as run:
+            inventory = owner_module.inventory_host(
+                executable,
+                "/synthetic/window-helper",
+                process_ids=(4100,),
+                process_source=synthetic_source,
+            )
+        self.assertEqual(calls, [((4100,), executable)])
+        self.assertEqual(run.call_count, 1)
+        self.assertTrue(inventory["complete"])
+        self.assertEqual(inventory["processes"][0]["config"], os.path.realpath("/tmp/owner config.cfg"))
+
+    def test_child_identity_uses_injected_direct_pid_and_immutable_argv(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-child-process-source-") as directory:
+            config = Path(directory) / "task config.cfg"
+            config.write_text("synthetic task config\n", encoding="utf-8")
+            child = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(10)", "--config", str(config.resolve())],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+            )
+            try:
+                executable = str(Path(sys.executable).resolve())
+
+                def synthetic_source(process_ids, expected_executable):
+                    self.assertEqual(tuple(process_ids), (child.pid,))
+                    self.assertEqual(expected_executable, executable)
+                    return [{
+                        "pid": child.pid,
+                        "parent_pid": os.getpid(),
+                        "start": "synthetic-child-start",
+                        "executable": executable,
+                        "argv": list(child.args),
+                    }]
+
+                with patch.object(owner_module.sys, "platform", "darwin"):
+                    self.assertTrue(owner_module.child_identity(
+                        child, executable, process_source=synthetic_source
+                    ))
+                    self.assertFalse(owner_module.child_identity(
+                        child, executable, parent_pid=child.pid + 1, process_source=synthetic_source
+                    ))
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                child.wait(timeout=2)
 
     def test_task_config_and_argv_route_only_to_task_owned_paths(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-owner-config-") as directory:

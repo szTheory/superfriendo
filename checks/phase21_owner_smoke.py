@@ -10,6 +10,7 @@ Private request bytes and process/window details stay in task-owned scratch.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import fcntl
 import hashlib
 import json
@@ -23,13 +24,14 @@ import shlex
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 from phase21_transaction import (
     AREAS,
@@ -284,60 +286,225 @@ def write_snapshot(request: Mapping[str, Any], root: Path) -> dict[str, Any]:
 
 def _parse_config_arg(argv: list[str]) -> str | None:
     found: list[str] = []
-    for index, arg in enumerate(argv[:-1]):
+    for index, arg in enumerate(argv):
         if arg == "--config":
+            if index + 1 >= len(argv):
+                return None
             found.append(argv[index + 1])
-    if len(found) != 1:
+        elif arg.startswith("--config="):
+            found.append(arg.partition("=")[2])
+    if (
+        len(found) != 1
+        or not found[0]
+        or not Path(found[0]).is_absolute()
+        or any(ord(char) < 0x20 or ord(char) == 0x7f for char in found[0])
+    ):
         return None
     return found[0]
 
 
-def parse_process_snapshot(text: str, expected_executable: str | None) -> dict[str, Any]:
-    """Parse bounded `ps -ww` rows, keeping only exact-executable process facts."""
-    if not isinstance(text, str) or not text or len(text.encode("utf-8", errors="ignore")) > MAX_PROCESS_BYTES:
-        return {"complete": False, "processes": [], "windows": []}
-    lines = text.splitlines()
-    if not lines or len(lines) > MAX_PROCESS_ROWS:
+def parse_process_snapshot(records: Any, expected_executable: str | None) -> dict[str, Any]:
+    """Validate structured process facts with executable and argv sourced independently."""
+    if not isinstance(records, (list, tuple)) or not records or len(records) > 8:
         return {"complete": False, "processes": [], "windows": []}
     wanted = os.path.realpath(expected_executable) if expected_executable is not None else None
     processes: list[dict[str, Any]] = []
     seen: set[int] = set()
     try:
-        for line in lines:
-            parts = line.strip().split(None, 7)
-            if not parts:
-                continue
-            if len(parts) != 8:
+        for row in records:
+            if not isinstance(row, Mapping) or set(row) != {"pid", "parent_pid", "start", "executable", "argv"}:
                 return {"complete": False, "processes": [], "windows": []}
-            pid, parent = int(parts[0]), int(parts[1])
-            start = " ".join(parts[2:7])
-            argv = shlex.split(parts[7], posix=True)
-            if pid <= 0 or parent <= 0 or not start or not argv:
+            pid, parent, start, executable, argv = (
+                row["pid"], row["parent_pid"], row["start"], row["executable"], row["argv"]
+            )
+            if (
+                type(pid) is not int
+                or pid <= 0
+                or type(parent) is not int
+                or parent <= 0
+                or not isinstance(start, str)
+                or not start
+                or len(start) > 128
+                or any(ord(char) < 0x20 or ord(char) == 0x7f for char in start)
+                or not isinstance(executable, str)
+                or not Path(executable).is_absolute()
+                or os.path.realpath(executable) != executable
+                or any(ord(char) < 0x20 or ord(char) == 0x7f for char in executable)
+                or not isinstance(argv, (list, tuple))
+                or not argv
+                or len(argv) > 4096
+                or any(not isinstance(arg, str) for arg in argv)
+                or sum(len(arg.encode("utf-8", errors="surrogateescape")) for arg in argv) > MAX_PROCESS_BYTES
+            ):
                 return {"complete": False, "processes": [], "windows": []}
-            executable = argv[0]
-            canonical_executable = os.path.realpath(executable)
-            if wanted is not None and canonical_executable != wanted:
-                continue
+            if wanted is not None and executable != wanted:
+                return {"complete": False, "processes": [], "windows": []}
             if pid in seen:
                 return {"complete": False, "processes": [], "windows": []}
             seen.add(pid)
-            config = _parse_config_arg(argv)
-            if config is None:
-                if wanted is None:
-                    continue
+            config_arg = _parse_config_arg(list(argv))
+            if config_arg is None:
+                return {"complete": False, "processes": [], "windows": []}
+            canonical_config = os.path.realpath(config_arg)
+            if not Path(canonical_config).is_absolute():
                 return {"complete": False, "processes": [], "windows": []}
             processes.append(
                 {
                     "pid": pid,
                     "start": start,
-                    "executable": canonical_executable,
+                    "executable": executable,
                     "parent_pid": parent,
-                    "config": os.path.realpath(config),
+                    "config": canonical_config,
                 }
             )
-    except (ValueError, IndexError):
+    except (ValueError, IndexError, UnicodeError):
         return {"complete": False, "processes": [], "windows": []}
     return {"complete": True, "processes": processes, "windows": []}
+
+
+def _parse_procargs2(data: bytes) -> tuple[str, list[str]] | None:
+    """Decode kern.procargs2's argc, executable path, and NUL-delimited argv."""
+    if not isinstance(data, bytes) or len(data) < 8 or len(data) > MAX_PROCESS_BYTES:
+        return None
+    try:
+        argc = struct.unpack_from("=i", data, 0)[0]
+    except struct.error:
+        return None
+    if argc <= 0 or argc > 4096:
+        return None
+    cursor = 4
+    executable_end = data.find(b"\0", cursor)
+    if executable_end <= cursor:
+        return None
+    executable = os.fsdecode(data[cursor:executable_end])
+    if not Path(executable).is_absolute():
+        return None
+    cursor = executable_end + 1
+    # kern.procargs2 may align argv after the executable path with extra NULs.
+    while cursor < len(data) and data[cursor] == 0:
+        cursor += 1
+    argv: list[str] = []
+    for _index in range(argc):
+        end = data.find(b"\0", cursor)
+        if end < 0:
+            return None
+        argv.append(os.fsdecode(data[cursor:end]))
+        cursor = end + 1
+    if not argv or any(len(arg) > MAX_PROCESS_BYTES for arg in argv):
+        return None
+    return executable, argv
+
+
+def _darwin_proc_pidpath(pid: int) -> str | None:
+    if sys.platform != "darwin" or type(pid) is not int or pid <= 0:
+        return None
+    try:
+        libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+        proc_pidpath = libproc.proc_pidpath
+        proc_pidpath.argtypes = (ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32)
+        proc_pidpath.restype = ctypes.c_int
+        buffer = ctypes.create_string_buffer(4096)
+        length = proc_pidpath(pid, buffer, ctypes.sizeof(buffer))
+        if length <= 0 or length >= ctypes.sizeof(buffer):
+            return None
+        raw = buffer.raw[:length].split(b"\0", 1)[0]
+        path = os.fsdecode(raw)
+        if not Path(path).is_absolute():
+            return None
+        return os.path.realpath(path)
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None
+
+
+def _darwin_proc_pidargv(pid: int) -> tuple[str, list[str]] | None:
+    if sys.platform != "darwin" or type(pid) is not int or pid <= 0:
+        return None
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        sysctl = libc.sysctl
+        sysctl.argtypes = (
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.c_uint,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_size_t),
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+        )
+        sysctl.restype = ctypes.c_int
+        mib = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2, pid
+        length = ctypes.c_size_t(0)
+        if sysctl(mib, 3, None, ctypes.byref(length), None, 0) != 0:
+            return None
+        if length.value < 8 or length.value > MAX_PROCESS_BYTES:
+            return None
+        buffer = ctypes.create_string_buffer(length.value)
+        actual_length = ctypes.c_size_t(length.value)
+        if sysctl(mib, 3, buffer, ctypes.byref(actual_length), None, 0) != 0:
+            return None
+        if actual_length.value > length.value:
+            return None
+        return _parse_procargs2(buffer.raw[:actual_length.value])
+    except (AttributeError, OSError, TypeError, ValueError, struct.error):
+        return None
+
+
+def _darwin_process_source(
+    process_ids: Sequence[int], expected_executable: str | None
+) -> list[dict[str, Any]] | None:
+    """Read only requested PIDs; path comes from libproc and argv from kern.procargs2."""
+    if sys.platform != "darwin" or not isinstance(process_ids, (list, tuple)) or not process_ids or len(process_ids) > 8:
+        return None
+    if any(type(pid) is not int or pid <= 0 for pid in process_ids) or len(set(process_ids)) != len(process_ids):
+        return None
+    code, output, _error = _run_bounded(
+        ["/bin/ps", "-p", ",".join(str(pid) for pid in process_ids), "-o", "pid=,ppid=,lstart="],
+        timeout=2,
+        limit=MAX_PROCESS_BYTES,
+    )
+    if code != 0:
+        return None
+    try:
+        lines = output.decode("utf-8", errors="strict").splitlines()
+        if len(lines) != len(process_ids):
+            return None
+        starts: dict[int, tuple[int, str]] = {}
+        for line in lines:
+            fields = line.strip().split(None, 2)
+            if len(fields) != 3:
+                return None
+            pid, parent = int(fields[0]), int(fields[1])
+            if pid <= 0 or parent <= 0 or not fields[2] or pid in starts:
+                return None
+            starts[pid] = (parent, fields[2])
+        if set(starts) != set(process_ids):
+            return None
+        wanted = os.path.realpath(expected_executable) if expected_executable is not None else None
+        records: list[dict[str, Any]] = []
+        for pid in process_ids:
+            executable = _darwin_proc_pidpath(pid)
+            if executable is None:
+                return None
+            argv: list[str] | None = None
+            if wanted is None or executable == wanted:
+                procargs = _darwin_proc_pidargv(pid)
+                if procargs is None:
+                    return None
+                procargs_executable, argv = procargs
+                if os.path.realpath(procargs_executable) != executable:
+                    return None
+            parent, start = starts[pid]
+            records.append(
+                {
+                    "pid": pid,
+                    "parent_pid": parent,
+                    "start": start,
+                    "executable": executable,
+                    "argv": argv,
+                }
+            )
+        return records
+    except (UnicodeDecodeError, ValueError, TypeError):
+        return None
 
 
 def parse_window_snapshot(text: str) -> list[dict[str, Any]] | None:
@@ -493,38 +660,30 @@ def compile_window_helper(root: Path) -> Path | None:
     return binary
 
 
-def inventory_host(expected_executable: str | None, helper: str | Path, *, timeout: float = 3.0) -> dict[str, Any]:
-    """Take a bounded positive-control process snapshot and independent window-PID inventory."""
-    own_pid = os.getpid()
-    check_code, check_out, _ = _run_bounded(
-        ["/bin/ps", "-p", str(own_pid), "-o", "pid=,ppid=,lstart=,comm=,args="],
-        timeout=timeout,
-        limit=64 * 1024,
-    )
-    if check_code != 0:
+def inventory_host(
+    expected_executable: str | None,
+    helper: str | Path,
+    *,
+    process_ids: Sequence[int] | None = None,
+    process_source: Callable[[Sequence[int], str | None], Any] | None = None,
+    timeout: float = 3.0,
+) -> dict[str, Any]:
+    """Read only named process IDs through an injectable, structured process source."""
+    if (
+        not isinstance(process_ids, (list, tuple))
+        or not process_ids
+        or len(process_ids) > 8
+        or any(type(pid) is not int or pid <= 0 for pid in process_ids)
+        or len(set(process_ids)) != len(process_ids)
+    ):
         return {"complete": False, "processes": [], "windows": []}
-    check_inventory = parse_process_snapshot(check_out.decode("utf-8", errors="replace"), sys.executable)
-    if not check_inventory["complete"] or not any(row["pid"] == own_pid for row in check_inventory["processes"]):
-        # The positive control only needs to prove that /bin/ps can see this process;
-        # the Python executable is the requested exact executable in this local check.
-        try:
-            lines = check_out.decode("utf-8", errors="strict").splitlines()
-            positive = any(int(line.strip().split(None, 1)[0]) == own_pid for line in lines if line.strip())
-        except (UnicodeDecodeError, ValueError, IndexError):
-            positive = False
-        if not positive:
-            return {"complete": False, "processes": [], "windows": []}
-    code, output, _ = _run_bounded(
-        ["/bin/ps", "-ww", "-axo", "pid=,ppid=,lstart=,comm=,args="], timeout=timeout
-    )
-    if code != 0:
-        return {"complete": False, "processes": [], "windows": []}
+    source = process_source or _darwin_process_source
     try:
-        text = output.decode("utf-8", errors="strict")
-    except UnicodeDecodeError:
+        records = source(tuple(process_ids), expected_executable)
+    except Exception:
         return {"complete": False, "processes": [], "windows": []}
-    inventory = parse_process_snapshot(text, expected_executable)
-    if not inventory["complete"]:
+    inventory = parse_process_snapshot(records, expected_executable)
+    if not inventory["complete"] or {row["pid"] for row in inventory["processes"]} != set(process_ids):
         return {"complete": False, "processes": [], "windows": []}
     window_code, window_out, _ = _run_bounded([str(helper)], timeout=timeout, limit=MAX_WINDOW_BYTES)
     if window_code != 0:
@@ -879,7 +1038,11 @@ def observe_attributed_child(
 ) -> dict[str, str]:
     """Keep callback signals separate and ask only after matching the child's on-screen window."""
     signals = observe_child(child)
-    inventory = inventory_host(executable, helper)
+    inventory = inventory_host(
+        executable,
+        helper,
+        process_ids=(child.pid, route_expected["owner_pid"]),
+    )
     attributed = _derive_spawned_route(child, executable, inventory, route_expected)
     if attributed is None:
         return signals
@@ -933,25 +1096,35 @@ def _derive_spawned_route(
     return full_route, task_windows[0]["id"]
 
 
-def child_identity(child: Any, executable: str, parent_pid: int | None = None) -> bool:
+def child_identity(
+    child: Any,
+    executable: str,
+    parent_pid: int | None = None,
+    *,
+    process_source: Callable[[Sequence[int], str | None], Any] | None = None,
+) -> bool:
     if not isinstance(child, subprocess.Popen) or child.pid <= 0 or child.poll() is not None:
         return False
     try:
-        if sys.platform == "darwin":
-            code, out, _ = _run_bounded(
-                ["/bin/ps", "-p", str(child.pid), "-o", "pid=,ppid=,lstart=,comm=,args="], timeout=2, limit=64 * 1024
-            )
-            if code != 0:
-                return False
-            parsed = parse_process_snapshot(out.decode("utf-8", errors="strict"), executable)
-            return parsed["complete"] and any(
-                row["pid"] == child.pid
-                and row["parent_pid"] == (parent_pid or os.getpid())
-                and row["executable"] == os.path.realpath(executable)
-                for row in parsed["processes"]
-            )
-        return False
-    except (OSError, UnicodeError):
+        if sys.platform != "darwin" or not isinstance(child.args, (list, tuple)):
+            return False
+        expected_executable = os.path.realpath(executable)
+        if not child.args or not isinstance(child.args[0], str) or os.path.realpath(child.args[0]) != expected_executable:
+            return False
+        expected_config = _parse_config_arg(list(child.args))
+        if expected_config is None:
+            return False
+        source = process_source or _darwin_process_source
+        records = source((child.pid,), expected_executable)
+        parsed = parse_process_snapshot(records, expected_executable)
+        return parsed["complete"] and any(
+            row["pid"] == child.pid
+            and row["parent_pid"] == (parent_pid or os.getpid())
+            and row["executable"] == expected_executable
+            and row["config"] == os.path.realpath(expected_config)
+            for row in parsed["processes"]
+        )
+    except (OSError, UnicodeError, TypeError, ValueError):
         return False
 
 
@@ -1740,7 +1913,7 @@ def _resolve_retroarch_app(route_expected: Mapping[str, Any], root: Path) -> dic
     helper = compile_window_helper(root)
     if helper is None:
         raise PrivateInputError("runtime.route-unverified")
-    inventory = inventory_host(None, helper)
+    inventory = inventory_host(None, helper, process_ids=(route_expected["owner_pid"],))
     owner_rows = [row for row in inventory.get("processes", []) if row.get("pid") == route_expected["owner_pid"]]
     if len(owner_rows) != 1:
         raise PrivateInputError("runtime.route-unverified")
@@ -2160,11 +2333,17 @@ def _assess(
                                 raise PrivateInputError("runtime.lease-lost")
                             lease_owner = ""
                             boundaries = {
-                                "inventory": lambda: inventory_host(str(executable), helper),
+                                "inventory": lambda: inventory_host(
+                                    str(executable), helper, process_ids=(expected_route["owner_pid"],)
+                                ),
                                 "task_route": lambda child: _derive_spawned_route(
                                     child,
                                     str(executable),
-                                    inventory_host(str(executable), helper),
+                                    inventory_host(
+                                        str(executable),
+                                        helper,
+                                        process_ids=(child.pid, expected_route["owner_pid"]),
+                                    ),
                                     expected_route,
                                 ) is not None,
                                 "installed_module": lambda child: child_loaded_installed_module(
