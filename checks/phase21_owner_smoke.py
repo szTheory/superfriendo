@@ -63,6 +63,7 @@ MAX_LOG_BYTES = 16 * 1024 * 1024
 HANDOFF_TTL_NS = 5 * 60 * 1_000_000_000
 MAX_HANDOFF_BYTES = 16 * 1024
 CONTENT_DEADLINE_SECONDS = 30.0
+LOG_DRAIN_CONFIRMATION_RESERVE_SECONDS = 15.0
 CHILD_STOP_SECONDS = 3.0
 RETROARCH_BUNDLE_IDENTIFIERS = {"com.libretro.RetroArch", "com.libretro.dist.RetroArch"}
 RETROARCH_TEAM_IDENTIFIERS = {"UK699V5ZS8"}
@@ -1239,7 +1240,18 @@ def observe_attributed_child(
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, str]:
     """Keep callback signals separate and ask only after matching the child's on-screen window."""
-    signals = observe_child(child, deadline_at=deadline_at, clock=clock)
+    started_at = clock()
+    remaining = deadline_at - started_at
+    if remaining <= 0:
+        return parse_adapter_observations("")
+    reserve = min(LOG_DRAIN_CONFIRMATION_RESERVE_SECONDS, remaining * 0.9)
+    drain_budget = remaining - reserve
+    drain_deadline = min(deadline_at, started_at + drain_budget)
+    signals = (
+        observe_child(child, deadline_at=drain_deadline, clock=clock)
+        if drain_budget > 0
+        else parse_adapter_observations("")
+    )
     if deadline_at - clock() <= 0:
         return signals
     inventory = inventory_host(

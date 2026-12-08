@@ -3200,7 +3200,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 )
             self.assertEqual(signals["visible_screen"], "observed")
             confirm.assert_called_once_with("task-window", deadline_at=absolute_deadline, clock=fake_clock)
-            drain.assert_called_once_with(child, deadline_at=absolute_deadline, clock=fake_clock)
+            drain.assert_called_once_with(child, deadline_at=115.0, clock=fake_clock)
             inventory_source.assert_called_once_with(
                 "/synthetic/RetroArch",
                 "/synthetic/window-helper",
@@ -3254,6 +3254,81 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         ):
             self.assertFalse(owner_module.confirm_visible_screen("synthetic-window", deadline_at=110.0, clock=fake_clock))
         read.assert_not_called()
+
+    def test_continuously_open_child_pipes_leave_time_for_attribution_and_confirmation(self) -> None:
+        class AdvancingClockSelector:
+            def __init__(self):
+                self.registered = {}
+
+            def register(self, fd, _events, data=None):
+                self.registered[fd] = data
+
+            def get_map(self):
+                return self.registered
+
+            def select(self, timeout):
+                fake_now[0] += timeout
+                return ()
+
+            def close(self):
+                return None
+
+        with tempfile.TemporaryDirectory(prefix="phase21-open-pipes-reserve-") as directory:
+            root = Path(directory)
+            log_paths = (root / "stdout.log", root / "stderr.log")
+            log_fds = tuple(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600) for path in log_paths)
+            pipe_pairs = (os.pipe(), os.pipe())
+            read_streams = tuple(os.fdopen(read_fd, "rb", buffering=0) for read_fd, _write_fd in pipe_pairs)
+            write_fds = tuple(write_fd for _read_fd, write_fd in pipe_pairs)
+            fake_now = [100.0]
+            fake_clock = lambda: fake_now[0]
+            child = SimpleNamespace(
+                pid=4101,
+                stdout=read_streams[0],
+                stderr=read_streams[1],
+                poll=lambda: None,
+                _phase21_log_fds=log_fds,
+                _phase21_log_paths=log_paths,
+            )
+            events: list[tuple[str, float]] = []
+
+            def inventory(*_args, **kwargs):
+                events.append(("inventory", fake_now[0]))
+                self.assertEqual(kwargs["deadline_at"], 130.0)
+                return {"complete": True, "processes": [], "windows": []}
+
+            def confirm(window_id, *, deadline_at, clock):
+                events.append(("confirm", clock()))
+                self.assertEqual(window_id, "task-window")
+                self.assertEqual(deadline_at, 130.0)
+                self.assertLess(clock(), deadline_at)
+                return True
+
+            try:
+                with patch.object(owner_module.selectors, "DefaultSelector", AdvancingClockSelector), patch.object(
+                    owner_module, "observe_child", wraps=owner_module.observe_child
+                ) as drain, patch.object(owner_module, "inventory_host", side_effect=inventory), patch.object(
+                    owner_module, "_derive_spawned_route", return_value=({}, "task-window")
+                ), patch.object(owner_module, "confirm_visible_screen", side_effect=confirm):
+                    signals = owner_module.observe_attributed_child(
+                        child,
+                        executable="/synthetic/RetroArch",
+                        helper="/synthetic/window-helper",
+                        route_expected={"owner_pid": 4100},
+                        deadline_at=130.0,
+                        clock=fake_clock,
+                    )
+                self.assertEqual(signals["visible_screen"], "observed")
+                self.assertEqual(events[0][0], "inventory")
+                self.assertEqual(events[1][0], "confirm")
+                self.assertGreaterEqual(events[0][1], 114.9)
+                self.assertLess(events[1][1], 130.0)
+                drain.assert_called_once_with(child, deadline_at=115.0, clock=fake_clock)
+            finally:
+                for stream in read_streams:
+                    stream.close()
+                for fd in (*write_fds, *log_fds):
+                    os.close(fd)
 
     def test_synthetic_child_pipes_are_drained_with_a_cap_on_both_logs(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-bounded-child-logs-") as directory:
