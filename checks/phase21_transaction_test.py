@@ -1461,6 +1461,108 @@ class RecordTests(unittest.TestCase):
 
 
 class OwnerSmokeBridgeTests(unittest.TestCase):
+    def test_assessment_binding_covers_request_evidence_and_runtime_targets(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-handoff-binding-") as directory:
+            executable = Path(directory) / "synthetic-retroarch"
+            destination = Path(directory) / "synthetic-core"
+            executable.write_bytes(b"synthetic executable")
+            executable.chmod(0o700)
+            destination.write_bytes(b"synthetic destination")
+            request = {
+                "version": 1,
+                "locator": "/synthetic/image.sfc",
+                "image_revision": "image-rev-a",
+                "scene": [{"area": "cpu-bus", "disposition": "supported"}],
+                "evidence": [{"id": "synthetic-evidence", "source_identity": "a" * 64}],
+                "runtime": {
+                    "executable": str(executable),
+                    "destination": str(destination),
+                    "route_expected": {
+                        "owner_pid": 4100,
+                        "owner_start": "owner-start",
+                        "owner_config": "/synthetic/owner.cfg",
+                        "owner_window": "owner-window",
+                    },
+                },
+            }
+            identities = {
+                "image_revision": "image-rev-a",
+                "image_identity": "b" * 64,
+                "image_size": 1024,
+                "model_revision": "model@" + "c" * 40,
+                "source_identities": {"synthetic-evidence": "a" * 64},
+            }
+            original = owner_module._assessment_binding(request, identities)
+            changed_request = dict(request, image_revision="image-rev-b")
+            self.assertNotEqual(original, owner_module._assessment_binding(changed_request, identities))
+            destination.write_bytes(b"changed synthetic destination")
+            self.assertNotEqual(original, owner_module._assessment_binding(request, identities))
+
+    def test_private_handoff_is_record_bound_and_consumed_once(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-handoff-store-") as directory:
+            with patch.object(owner_module.tempfile, "gettempdir", return_value=directory):
+                store, lock_fd = owner_module._acquire_handoff_lock()
+                try:
+                    record = {"schema": "synthetic-observation", "stage": "assess", "status": "eligible"}
+                    owner_module._publish_handoff_locked(store, "d" * 64, record)
+                    self.assertEqual(owner_module._consume_handoff_locked(store, record), "d" * 64)
+                    self.assertIsNone(owner_module._consume_handoff_locked(store, record))
+
+                    owner_module._publish_handoff_locked(store, "e" * 64, record)
+                    changed_record = dict(record, status="blocked")
+                    self.assertIsNone(owner_module._consume_handoff_locked(store, changed_record))
+                    self.assertIsNone(owner_module._consume_handoff_locked(store, record))
+                finally:
+                    owner_module._release_handoff_lock(lock_fd)
+
+    def test_run_cli_consumes_handoff_before_revalidating(self) -> None:
+        controls = {name: "passed" for name in (
+            "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
+        )}
+        prior = owner_module.build_observation_record(
+            stage="assess",
+            status="eligible",
+            reason="none",
+            controls=controls,
+            admission_status="admitted",
+            admission_reason="none",
+            scene_status="eligible",
+            scene_reason="none",
+            areas={area: "supported" for area in AREAS},
+        )
+        run_record = owner_module.build_observation_record(
+            stage="run",
+            status="blocked",
+            reason="runtime.request-missing",
+            controls=controls,
+            admission_status="not-assessed",
+            admission_reason="runtime.request-missing",
+            scene_status="not-assessed",
+            scene_reason="runtime.request-missing",
+            areas={area: "not-assessed" for area in AREAS},
+        )
+        with tempfile.TemporaryDirectory(prefix="phase21-main-handoff-") as directory:
+            with patch.object(owner_module.tempfile, "gettempdir", return_value=directory):
+                store, lock_fd = owner_module._acquire_handoff_lock()
+                try:
+                    owner_module._publish_handoff_locked(store, "f" * 64, prior)
+                finally:
+                    owner_module._release_handoff_lock(lock_fd)
+                with (
+                    patch.object(owner_module.sys, "argv", ["phase21_owner_smoke.py", "--run"]),
+                    patch.object(owner_module, "read_observation_document", return_value=prior),
+                    patch.object(owner_module, "_assess", return_value=run_record) as assess,
+                    patch.object(owner_module, "write_observation_document") as write_record,
+                ):
+                    self.assertEqual(owner_module._main(), 0)
+                self.assertEqual(assess.call_args.kwargs["expected_handoff_binding"], "f" * 64)
+                self.assertEqual(write_record.call_count, 1)
+                store, lock_fd = owner_module._acquire_handoff_lock()
+                try:
+                    self.assertIsNone(owner_module._consume_handoff_locked(store, prior))
+                finally:
+                    owner_module._release_handoff_lock(lock_fd)
+
     def test_run_request_names_only_the_existing_owner_route_before_spawn(self) -> None:
         request = {
             "version": 1,
@@ -1647,6 +1749,15 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 },
             }
             request["locator"] = str(executable)
+            identities = {
+                "checkout_marker": owner_module.OWNER_MARKER,
+                "image_revision": "synthetic-image-rev",
+                "image_identity": "a" * 64,
+                "image_size": 15,
+                "model_revision": "model@" + "b" * 40,
+                "source_identities": {},
+            }
+            binding = owner_module._assessment_binding(request, identities)
             transaction_result = {
                 "status": "eligible",
                 "reason": "none",
@@ -1683,18 +1794,31 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     {area: "supported" for area in AREAS},
                     "admitted",
                     "none",
-                    {"checkout_marker": owner_module.OWNER_MARKER},
+                    identities,
                 )),
                 patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "fake-helper"),
                 patch.object(owner_module, "run_shared_transaction", return_value=transaction_result) as run_shared,
             ):
-                record = owner_module._assess(request, stage="run", execute=True)
+                record = owner_module._assess(
+                    request,
+                    stage="run",
+                    execute=True,
+                    expected_handoff_binding=binding,
+                )
+                mismatched = owner_module._assess(
+                    request,
+                    stage="run",
+                    execute=True,
+                    expected_handoff_binding="0" * 64,
+                )
 
             self.assertEqual(record["status"], "eligible")
             self.assertEqual(record["effects"], {"install": 1, "launch": 1, "shutdown": 1, "restore": 0})
             self.assertEqual(run_shared.call_count, 1)
             self.assertTrue(run_shared.call_args.args[0].name.startswith("superfriendo-phase21-owner-"))
             self.assertTrue(transaction_module.validate_observation_record(record))
+            self.assertEqual((mismatched["status"], mismatched["decision_reason"]), ("blocked", "runtime.identity-changed"))
+            self.assertEqual(run_shared.call_count, 1)
 
     def test_public_record_validator_enforces_sanitized_no_launch_contract(self) -> None:
         validator = getattr(transaction_module, "validate_observation_record", None)

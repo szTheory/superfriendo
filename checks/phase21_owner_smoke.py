@@ -10,6 +10,7 @@ Private request bytes and process/window details stay in task-owned scratch.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -53,6 +54,8 @@ MAX_PROCESS_BYTES = 8 * 1024 * 1024
 MAX_PROCESS_ROWS = 100_000
 MAX_WINDOW_BYTES = 2 * 1024 * 1024
 MAX_LOG_BYTES = 16 * 1024 * 1024
+HANDOFF_TTL_NS = 5 * 60 * 1_000_000_000
+MAX_HANDOFF_BYTES = 16 * 1024
 CONTENT_DEADLINE_SECONDS = 30.0
 CHILD_STOP_SECONDS = 3.0
 _JSON_PREFIX = "# Phase 21 owner-local first-screen observation\n\nSanitized, allowlist-only machine record. Private image, source, module, process, window, and log identities are excluded.\n\n```json\n"
@@ -1279,7 +1282,303 @@ def _controls_passed(controls: Mapping[str, str]) -> bool:
     return all(value == "passed" for value in controls.values())
 
 
-def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = False) -> dict[str, Any]:
+def _record_fingerprint(record: Mapping[str, Any]) -> str:
+    payload = json.dumps(record, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _handoff_target_identity(raw_path: Any, *, executable: bool) -> dict[str, Any]:
+    if not isinstance(raw_path, str) or not Path(raw_path).is_absolute():
+        raise PrivateInputError("runtime.route-unverified")
+    path = Path(raw_path)
+    try:
+        resolved = path.resolve(strict=True)
+        raw_info = path.lstat()
+        if not stat.S_ISREG(raw_info.st_mode) or stat.S_ISLNK(raw_info.st_mode):
+            raise PrivateInputError("runtime.identity-changed")
+        fd = os.open(resolved, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except (OSError, ValueError) as exc:
+        raise PrivateInputError("runtime.identity-changed") from exc
+    try:
+        before = os.fstat(fd)
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or before.st_uid != os.getuid()
+            or before.st_nlink != 1 and not executable
+            or executable and before.st_mode & 0o111 == 0
+        ):
+            raise PrivateInputError("runtime.identity-changed")
+        digest = hashlib.sha256()
+        size = 0
+        while True:
+            block = os.read(fd, 1024 * 1024)
+            if not block:
+                break
+            digest.update(block)
+            size += len(block)
+        after = os.fstat(fd)
+        path_info = resolved.lstat()
+        identity_fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns", "st_uid", "st_gid", "st_mode", "st_nlink")
+        if (
+            any(getattr(before, name) != getattr(after, name) for name in identity_fields)
+            or not stat.S_ISREG(path_info.st_mode)
+            or stat.S_ISLNK(path_info.st_mode)
+            or (raw_info.st_dev, raw_info.st_ino) != (after.st_dev, after.st_ino)
+            or (path_info.st_dev, path_info.st_ino) != (after.st_dev, after.st_ino)
+            or size != after.st_size
+        ):
+            raise PrivateInputError("runtime.identity-changed")
+        return {
+            "path": str(resolved),
+            "dev": after.st_dev,
+            "ino": after.st_ino,
+            "size": size,
+            "sha256": digest.hexdigest(),
+            "mode": stat.S_IMODE(after.st_mode),
+            "uid": after.st_uid,
+            "gid": after.st_gid,
+            "nlink": after.st_nlink,
+            "mtime_ns": after.st_mtime_ns,
+            "ctime_ns": after.st_ctime_ns,
+        }
+    finally:
+        os.close(fd)
+
+
+def _assessment_binding(request: Mapping[str, Any], identities: Mapping[str, Any]) -> str:
+    runtime = request.get("runtime")
+    if not isinstance(runtime, Mapping) or set(runtime) != {"executable", "destination", "route_expected"}:
+        raise PrivateInputError("runtime.route-unverified")
+    route = runtime["route_expected"]
+    if not isinstance(route, Mapping) or set(route) != {"owner_pid", "owner_start", "owner_config", "owner_window"}:
+        raise PrivateInputError("runtime.route-unverified")
+    payload = {
+        "schema": "phase21-assessment-binding-v1",
+        "request": request,
+        "image": {
+            key: identities.get(key)
+            for key in ("image_revision", "image_identity", "image_size", "model_revision", "source_identities")
+        },
+        "targets": {
+            "executable": _handoff_target_identity(runtime["executable"], executable=True),
+            "destination": _handoff_target_identity(runtime["destination"], executable=False),
+        },
+    }
+    try:
+        encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise PrivateInputError("runtime.route-unverified") from exc
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _owner_handoff_store() -> Path:
+    base = Path(tempfile.gettempdir()).resolve(strict=True)
+    repo_id = hashlib.sha256(str(REPO_ROOT.resolve(strict=True)).encode("utf-8")).hexdigest()[:16]
+    store = base / f"superfriendo-phase21-handoff-{os.getuid()}-{repo_id}"
+    try:
+        store.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    info = store.lstat()
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or stat.S_ISLNK(info.st_mode)
+        or info.st_uid != os.getuid()
+        or stat.S_IMODE(info.st_mode) != 0o700
+        or not store.resolve(strict=True).is_relative_to(base)
+    ):
+        raise PrivateInputError("runtime.root-invalid")
+    marker = store / "phase21-owner-handoff"
+    try:
+        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except FileExistsError:
+        fd = -1
+    if fd >= 0:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write((OWNER_MARKER + "-handoff\n").encode("ascii"))
+            stream.flush()
+            os.fsync(stream.fileno())
+    try:
+        marker_info = marker.lstat()
+        if (
+            not stat.S_ISREG(marker_info.st_mode)
+            or stat.S_ISLNK(marker_info.st_mode)
+            or marker_info.st_uid != os.getuid()
+            or stat.S_IMODE(marker_info.st_mode) != 0o600
+            or marker.read_bytes() != (OWNER_MARKER + "-handoff\n").encode("ascii")
+        ):
+            raise PrivateInputError("runtime.root-invalid")
+    except OSError as exc:
+        raise PrivateInputError("runtime.root-invalid") from exc
+    return store
+
+
+def _acquire_handoff_lock() -> tuple[Path, int]:
+    store = _owner_handoff_store()
+    lock_path = store / "handoff.lock"
+    fd = -1
+    try:
+        fd = os.open(
+            lock_path,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        info = os.fstat(fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+        ):
+            os.close(fd)
+            raise PrivateInputError("runtime.root-invalid")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return store, fd
+    except BlockingIOError as exc:
+        if fd >= 0:
+            os.close(fd)
+        raise PrivateInputError("runtime.concurrent-or-locked") from exc
+    except OSError as exc:
+        if fd >= 0:
+            os.close(fd)
+        raise PrivateInputError("runtime.root-invalid") from exc
+
+
+def _release_handoff_lock(fd: int) -> None:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def _remove_handoff_locked(store: Path) -> None:
+    path = store / "handoff.json"
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or stat.S_ISLNK(info.st_mode)
+        or info.st_uid != os.getuid()
+        or stat.S_IMODE(info.st_mode) != 0o600
+        or info.st_nlink != 1
+    ):
+        raise PrivateInputError("runtime.root-invalid")
+    path.unlink()
+    directory_fd = os.open(store, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def _publish_handoff_locked(store: Path, binding: str, record: Mapping[str, Any]) -> None:
+    payload = {
+        "schema": "phase21-owner-handoff-v1",
+        "created_at_ns": time.time_ns(),
+        "binding_sha256": binding,
+        "record_sha256": _record_fingerprint(record),
+    }
+    encoded = (json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    if len(encoded) > MAX_HANDOFF_BYTES or not re.fullmatch(r"[0-9a-f]{64}", binding):
+        raise PrivateInputError("runtime.route-unverified")
+    temp = store / (".handoff-" + uuid.uuid4().hex)
+    path = store / "handoff.json"
+    try:
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, path)
+        directory_fd = os.open(store, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except OSError as exc:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise PrivateInputError("runtime.route-unverified") from exc
+
+
+def _consume_handoff_locked(store: Path, record: Mapping[str, Any]) -> str | None:
+    path = store / "handoff.json"
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return None
+    payload = b""
+    valid_file = False
+    try:
+        info = os.fstat(fd)
+        if (
+            stat.S_ISREG(info.st_mode)
+            and info.st_uid == os.getuid()
+            and stat.S_IMODE(info.st_mode) == 0o600
+            and info.st_nlink == 1
+            and info.st_size <= MAX_HANDOFF_BYTES
+        ):
+            payload = os.read(fd, MAX_HANDOFF_BYTES + 1)
+            valid_file = len(payload) <= MAX_HANDOFF_BYTES and len(payload) == info.st_size
+    finally:
+        os.close(fd)
+    try:
+        path_info = path.lstat()
+        valid_file = (
+            valid_file
+            and stat.S_ISREG(path_info.st_mode)
+            and not stat.S_ISLNK(path_info.st_mode)
+            and (path_info.st_dev, path_info.st_ino) == (info.st_dev, info.st_ino)
+        )
+    except OSError:
+        valid_file = False
+    if not valid_file:
+        _remove_handoff_locked(store)
+        return None
+
+    value: Any = None
+    try:
+        def no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, item in pairs:
+                if key in result:
+                    raise ValueError("duplicate handoff field")
+                result[key] = item
+            return result
+
+        value = json.loads(payload.decode("utf-8", errors="strict"), object_pairs_hook=no_duplicates)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError):
+        value = None
+    _remove_handoff_locked(store)
+    if not isinstance(value, dict) or set(value) != {"schema", "created_at_ns", "binding_sha256", "record_sha256"}:
+        return None
+    created = value.get("created_at_ns")
+    now = time.time_ns()
+    if (
+        value.get("schema") != "phase21-owner-handoff-v1"
+        or type(created) is not int
+        or created > now
+        or now - created > HANDOFF_TTL_NS
+        or not isinstance(value.get("binding_sha256"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", value["binding_sha256"])
+        or value.get("record_sha256") != _record_fingerprint(record)
+    ):
+        return None
+    return value["binding_sha256"]
+
+
+def _assess(
+    request: Mapping[str, Any] | None,
+    *,
+    stage: str,
+    execute: bool = False,
+    expected_handoff_binding: str | None = None,
+    binding_capture: dict[str, str] | None = None,
+) -> dict[str, Any]:
     root = create_private_root()
     lease_owner = acquire_task_lease(root)
     controls: dict[str, str] = {"transaction": "not-run", "sram_preflight": "not-run", "sram_case": "not-run", "candidate_prepare": "not-run", "libretro_contract": "not-run"}
@@ -1306,6 +1605,11 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = Fa
             scene_reason = admission.get("reason", "scene-receipt-invalid")
             if admission.get("decision") == "eligible":
                 status, reason = "eligible", "none"
+                if stage == "assess" and binding_capture is not None:
+                    try:
+                        binding_capture["binding_sha256"] = _assessment_binding(request, identities)
+                    except PrivateInputError as exc:
+                        status, reason = "blocked", exc.reason
                 if execute:
                     runtime = request.get("runtime")
                     if not isinstance(runtime, Mapping) or set(runtime) != {
@@ -1314,6 +1618,12 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = Fa
                         status, reason = "blocked", "runtime.route-unverified"
                     else:
                         try:
+                            current_binding = _assessment_binding(request, identities)
+                            if (
+                                expected_handoff_binding is None
+                                or current_binding != expected_handoff_binding
+                            ):
+                                raise PrivateInputError("runtime.identity-changed")
                             executable = Path(str(runtime["executable"])).resolve(strict=True)
                             destination = Path(str(runtime["destination"])).resolve(strict=True)
                             executable_info = _safe_regular_file(executable)
@@ -1477,33 +1787,72 @@ def _main() -> int:
             return 0
         print("RECORD INVALID")
         return 2
-    request = None
-    if args.request_fd is not None:
-        try:
-            request = read_request_fd(args.request_fd)
-        except PrivateInputError as exc:
-            record = _assess(None, stage="assess" if args.assess else "run")
-            if record["status"] != "rollback-blocked":
-                record["decision_reason"] = exc.reason
-                record["admission"] = {"status": "not-assessed", "reason": exc.reason}
-                record["scene"] = {"status": "not-assessed", "reason": exc.reason}
-            if not validate_observation_record(record):
-                return 2
-            write_observation_document(record)
-            print(f"PHASE21 {record['stage'].upper()} status={record['status']} reason={record['decision_reason']}")
-            return 0
-    if args.run:
-        prior = read_observation_document()
-        if prior is None or prior["stage"] != "assess" or prior["status"] != "eligible":
-            print("PHASE21 RUN status=blocked reason=runtime.route-unverified")
-            return 0
-    record = _assess(request, stage="assess" if args.assess else "run", execute=args.run)
-    if not validate_observation_record(record):
-        print("PHASE21 RECORD status=invalid reason=scene-receipt-invalid")
-        return 2
-    write_observation_document(record)
-    print(f"PHASE21 {record['stage'].upper()} status={record['status']} reason={record['decision_reason']}")
-    return 0
+    try:
+        handoff_store, handoff_lock = _acquire_handoff_lock()
+    except PrivateInputError:
+        print("PHASE21 RUN status=blocked reason=runtime.route-unverified")
+        return 0
+    try:
+        if args.assess:
+            _remove_handoff_locked(handoff_store)
+        expected_binding = None
+        if args.run:
+            prior = read_observation_document()
+            if prior is None or prior["stage"] != "assess" or prior["status"] != "eligible":
+                print("PHASE21 RUN status=blocked reason=runtime.route-unverified")
+                return 0
+            expected_binding = _consume_handoff_locked(handoff_store, prior)
+            if expected_binding is None:
+                print("PHASE21 RUN status=blocked reason=runtime.route-unverified")
+                return 0
+
+        request = None
+        if args.request_fd is not None:
+            try:
+                request = read_request_fd(args.request_fd)
+            except PrivateInputError as exc:
+                record = _assess(None, stage="assess" if args.assess else "run")
+                if record["status"] != "rollback-blocked":
+                    record["decision_reason"] = exc.reason
+                    record["admission"] = {"status": "not-assessed", "reason": exc.reason}
+                    record["scene"] = {"status": "not-assessed", "reason": exc.reason}
+                if not validate_observation_record(record):
+                    return 2
+                write_observation_document(record)
+                print(f"PHASE21 {record['stage'].upper()} status={record['status']} reason={record['decision_reason']}")
+                return 0
+
+        binding_capture: dict[str, str] = {}
+        record = _assess(
+            request,
+            stage="assess" if args.assess else "run",
+            execute=args.run,
+            expected_handoff_binding=expected_binding,
+            binding_capture=binding_capture if args.assess else None,
+        )
+        if args.assess and record["status"] == "eligible" and "binding_sha256" not in binding_capture:
+            record["status"] = "blocked"
+            record["decision_reason"] = "runtime.route-unverified"
+        if not validate_observation_record(record):
+            print("PHASE21 RECORD status=invalid reason=scene-receipt-invalid")
+            return 2
+        write_observation_document(record)
+        if args.assess and record["status"] == "eligible":
+            try:
+                _publish_handoff_locked(handoff_store, binding_capture["binding_sha256"], record)
+            except PrivateInputError:
+                _remove_handoff_locked(handoff_store)
+                record["status"] = "blocked"
+                record["decision_reason"] = "runtime.route-unverified"
+                write_observation_document(record)
+        print(f"PHASE21 {record['stage'].upper()} status={record['status']} reason={record['decision_reason']}")
+        return 0
+    except PrivateInputError as exc:
+        stage_name = "assess" if args.assess else "run"
+        print(f"PHASE21 {stage_name.upper()} status=blocked reason={exc.reason}")
+        return 0
+    finally:
+        _release_handoff_lock(handoff_lock)
 
 
 if __name__ == "__main__":
