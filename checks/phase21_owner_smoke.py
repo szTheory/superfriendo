@@ -44,7 +44,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 OBSERVATION_PATH = REPO_ROOT / ".planning/phases/21-close-owner-local-first-screen-evidence-debt/21-OBSERVATION.md"
 OWNER_MARKER = "phase21-owner-smoke-v1"
 MAX_REQUEST_BYTES = 64 * 1024
-MAX_IMAGE_BYTES = 64 * 1024 * 1024
+# Match phase21-admission.sh's private snapshot validator.  The extra byte is
+# admitted to the probe only so the SNES parser can emit its typed over-cap
+# refusal for the first byte beyond the 4 MiB profile limit.
+MAX_IMAGE_BYTES = 4 * 1024 * 1024 + 1
 MAX_PROCESS_BYTES = 8 * 1024 * 1024
 MAX_PROCESS_ROWS = 100_000
 MAX_WINDOW_BYTES = 2 * 1024 * 1024
@@ -221,7 +224,9 @@ def write_snapshot(request: Mapping[str, Any], root: Path) -> dict[str, Any]:
     """Copy only bounded bytes for identity and no-advance admission; never parse or execute them."""
     locator = Path(str(request.get("locator", "")))
     info = _safe_regular_file(locator)
-    if info.st_size <= 0 or info.st_size > MAX_IMAGE_BYTES:
+    if info.st_size > MAX_IMAGE_BYTES:
+        raise PrivateInputError("snes.size-over-cap")
+    if info.st_size <= 0:
         raise PrivateInputError("runtime.image-unresolved")
     screened = root / "screened"
     screened.mkdir(mode=0o700)
@@ -237,7 +242,7 @@ def write_snapshot(request: Mapping[str, Any], root: Path) -> dict[str, Any]:
                     break
                 size += len(block)
                 if size > MAX_IMAGE_BYTES:
-                    raise PrivateInputError("runtime.image-unresolved")
+                    raise PrivateInputError("runtime.evidence-changed")
                 digest.update(block)
                 output.write(block)
             output.flush()
@@ -1365,9 +1370,14 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = Fa
         else:
             status, reason = "blocked", "runtime.request-missing"
     except PrivateInputError as exc:
-        status, reason = "blocked", exc.reason
-        if admission_status == "not-assessed":
-            admission_reason = scene_reason = exc.reason
+        if exc.reason == "snes.size-over-cap" and admission_status == "not-assessed":
+            status, reason = "refused", "admission-refused"
+            admission_status, admission_reason = "refused", exc.reason
+            scene_status, scene_reason = "refused", "admission-refused"
+        else:
+            status, reason = "blocked", exc.reason
+            if admission_status == "not-assessed":
+                admission_reason = scene_reason = exc.reason
     except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
         status, reason = "blocked", "runtime.inspection-failed"
         if admission_status == "not-assessed":

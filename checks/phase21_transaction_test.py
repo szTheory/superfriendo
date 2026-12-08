@@ -1437,6 +1437,26 @@ class RecordTests(unittest.TestCase):
 
 
 class OwnerSmokeBridgeTests(unittest.TestCase):
+    def test_over_cap_synthetic_snapshot_returns_typed_admission_refusal(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-oversize-snapshot-") as directory:
+            image = Path(directory) / "synthetic-oversize.sfc"
+            image.write_bytes(b"S" * (owner_module.MAX_IMAGE_BYTES + 1))
+            controls = {
+                "transaction": "passed",
+                "sram_preflight": "passed",
+                "sram_case": "passed",
+                "candidate_prepare": "passed",
+                "libretro_contract": "passed",
+            }
+            with patch.object(owner_module, "run_retained_controls", return_value=(controls, {key: 1 for key in controls})):
+                record = owner_module._assess({"locator": str(image)}, stage="assess")
+
+        self.assertEqual((record["status"], record["decision_reason"]), ("refused", "admission-refused"))
+        self.assertEqual(record["admission"], {"status": "refused", "reason": "snes.size-over-cap"})
+        self.assertEqual(record["scene"], {"status": "refused", "reason": "admission-refused"})
+        self.assertTrue(all(value == "not-assessed" for value in record["areas"].values()))
+        self.assertTrue(transaction_module.validate_observation_record(record))
+
     def test_private_request_evidence_builds_a_revision_bound_six_area_receipt(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-request-evidence-") as directory:
             scratch = Path(directory) / "scratch"
