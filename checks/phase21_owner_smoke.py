@@ -34,6 +34,7 @@ from phase21_transaction import (
     SIGNALS,
     evaluate_receipts,
     run_transaction,
+    validate_owner_route,
     validate_observation_record,
     validate_record,
     validate_route,
@@ -155,11 +156,21 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
             ):
                 raise PrivateInputError("runtime.route-unverified")
         route = runtime["route_expected"]
-        route_keys = {
-            "task_pid", "task_start", "task_executable", "task_parent_pid", "task_config", "task_window",
-            "owner_pid", "owner_start", "owner_config", "owner_window",
-        }
-        if not isinstance(route, dict) or set(route) != route_keys:
+        route_keys = {"owner_pid", "owner_start", "owner_config", "owner_window"}
+        if (
+            not isinstance(route, dict)
+            or set(route) != route_keys
+            or type(route.get("owner_pid")) is not int
+            or route["owner_pid"] <= 0
+            or any(
+                not isinstance(route.get(key), str)
+                or not route[key]
+                or len(route[key]) > 2048
+                or any(ord(char) < 0x20 or ord(char) == 0x7f for char in route[key])
+                for key in ("owner_start", "owner_config", "owner_window")
+            )
+            or not Path(route["owner_config"]).is_absolute()
+        ):
             raise PrivateInputError("runtime.route-unverified")
     return value
 
@@ -739,32 +750,58 @@ def observe_attributed_child(
 ) -> dict[str, str]:
     """Keep callback signals separate and ask only after matching the child's on-screen window."""
     signals = observe_child(child)
-    if not child_identity(child, executable):
-        return signals
     inventory = inventory_host(executable, helper)
-    if not isinstance(inventory, Mapping) or inventory.get("complete") is not True:
+    attributed = _derive_spawned_route(child, executable, inventory, route_expected)
+    if attributed is None:
         return signals
-    owner_pid = route_expected.get("owner_pid")
-    owner = [row for row in inventory.get("processes", []) if row.get("pid") == owner_pid]
-    owner_windows = [row for row in inventory.get("windows", []) if row.get("id") == route_expected.get("owner_window")]
-    task = [row for row in inventory.get("processes", []) if row.get("pid") == child.pid]
-    task_windows = [row for row in inventory.get("windows", []) if row.get("pid") == child.pid]
+    _full_route, task_window = attributed
+    if confirm_visible_screen(task_window):
+        signals["visible_screen"] = "observed"
+    return signals
+
+
+def _derive_spawned_route(
+    child: Any,
+    executable: str,
+    inventory: Mapping[str, Any],
+    route_expected: Mapping[str, Any],
+) -> tuple[dict[str, Any], str] | None:
+    """Build the task half of the route from the already spawned owned child."""
+    if not child_identity(child, executable):
+        return None
+    owner_route = {
+        key: route_expected.get(key)
+        for key in ("task_executable", "task_config", "owner_pid", "owner_start", "owner_config", "owner_window")
+    }
+    if validate_owner_route(inventory, owner_route, task_absent=False).get("eligible") is not True:
+        return None
+    processes = inventory.get("processes", [])
+    windows = inventory.get("windows", [])
+    task = [row for row in processes if row.get("pid") == child.pid]
+    task_windows = [row for row in windows if row.get("pid") == child.pid]
     if (
-        len(owner) != 1
-        or owner[0].get("start") != route_expected.get("owner_start")
-        or owner[0].get("config") != route_expected.get("owner_config")
-        or len(owner_windows) != 1
-        or owner_windows[0].get("pid") != owner_pid
-        or len(task) != 1
+        len(task) != 1
+        or len(task_windows) != 1
         or task[0].get("parent_pid") != os.getpid()
         or task[0].get("executable") != os.path.realpath(executable)
         or task[0].get("config") != route_expected.get("task_config")
-        or len(task_windows) != 1
     ):
-        return signals
-    if confirm_visible_screen(task_windows[0]["id"]):
-        signals["visible_screen"] = "observed"
-    return signals
+        return None
+    full_route = {
+        "task_pid": child.pid,
+        "task_start": task[0]["start"],
+        "task_executable": os.path.realpath(executable),
+        "task_parent_pid": os.getpid(),
+        "task_config": route_expected["task_config"],
+        "task_window": task_windows[0]["id"],
+        "owner_pid": route_expected["owner_pid"],
+        "owner_start": route_expected["owner_start"],
+        "owner_config": route_expected["owner_config"],
+        "owner_window": route_expected["owner_window"],
+    }
+    if validate_route(inventory, full_route).get("eligible") is not True:
+        return None
+    return full_route, task_windows[0]["id"]
 
 
 def child_identity(child: Any, executable: str, parent_pid: int | None = None) -> bool:
@@ -1286,9 +1323,11 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = Fa
                             helper = compile_window_helper(root)
                             if helper is None:
                                 raise PrivateInputError("runtime.route-unverified")
-                            expected_route = dict(runtime["route_expected"])
-                            expected_route["task_executable"] = str(executable)
-                            expected_route["task_config"] = str(task_config.resolve(strict=True))
+                            expected_route = {
+                                "task_executable": str(executable),
+                                "task_config": str(task_config.resolve(strict=True)),
+                                **runtime["route_expected"],
+                            }
                             candidate = root / "candidate-retention/candidate/xkq_libretro.dylib"
                             content = Path(str(snapshot["path"]))
                             child_argv = build_child_argv(executable, task_config, candidate, content, root)
@@ -1327,6 +1366,12 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = Fa
                             lease_owner = ""
                             boundaries = {
                                 "inventory": lambda: inventory_host(str(executable), helper),
+                                "task_route": lambda child: _derive_spawned_route(
+                                    child,
+                                    str(executable),
+                                    inventory_host(str(executable), helper),
+                                    expected_route,
+                                ) is not None,
                                 "replace": os.replace,
                                 "restore": os.replace,
                                 "spawn": lambda: spawn_direct_child(child_argv, root),

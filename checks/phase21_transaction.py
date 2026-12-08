@@ -504,8 +504,71 @@ def evaluate_receipts(root: str | Path, identities: Mapping[str, Any]) -> dict[s
         return {"decision": "invalid", "reason": "scene-receipt-invalid", "exit_code": 2, "areas": {}}
 
 
+def validate_owner_route(
+    inventory: Mapping[str, Any], expected: Mapping[str, Any], *, task_absent: bool = True
+) -> dict[str, Any]:
+    """Validate the existing owner process and window without requiring a task child."""
+    if not isinstance(inventory, Mapping) or inventory.get("complete") is not True:
+        return {"eligible": False, "reason": "runtime.inventory-unavailable"}
+    if set(inventory) != {"complete", "processes", "windows"}:
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    if not isinstance(expected, Mapping) or set(expected) != {
+        "task_executable", "task_config", "owner_pid", "owner_start", "owner_config", "owner_window"
+    }:
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    processes, windows = inventory.get("processes"), inventory.get("windows")
+    if not isinstance(processes, list) or not isinstance(windows, list):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    owner_pid = expected.get("owner_pid")
+    if type(owner_pid) is not int or owner_pid <= 0:
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    for name in ("task_executable", "task_config", "owner_start", "owner_config", "owner_window"):
+        if not isinstance(expected.get(name), str) or not expected[name] or _CONTROL.search(expected[name]):
+            return {"eligible": False, "reason": "runtime.route-unverified"}
+    if expected["task_config"] == expected["owner_config"]:
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    if any(not isinstance(row, Mapping) for row in processes + windows):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    if any(
+        set(row) != {"pid", "start", "executable", "parent_pid", "config"}
+        or type(row.get("pid")) is not int
+        or row.get("pid") <= 0
+        or type(row.get("parent_pid")) is not int
+        or row.get("parent_pid") <= 0
+        or any(not isinstance(row.get(key), str) or not row.get(key) or _CONTROL.search(row[key]) for key in ("start", "executable", "config"))
+        for row in processes
+    ):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    if any(
+        set(row) != {"id", "pid"}
+        or not isinstance(row.get("id"), str)
+        or not row.get("id")
+        or _CONTROL.search(row["id"])
+        or type(row.get("pid")) is not int
+        or row.get("pid") <= 0
+        for row in windows
+    ):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    pids = [row["pid"] for row in processes]
+    window_ids = [row["id"] for row in windows]
+    if len(pids) != len(set(pids)) or len(window_ids) != len(set(window_ids)):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    owner = [row for row in processes if row["pid"] == owner_pid]
+    owner_windows = [row for row in windows if row["id"] == expected["owner_window"]]
+    if (
+        len(owner) != 1
+        or owner[0]["start"] != expected["owner_start"]
+        or owner[0]["config"] != expected["owner_config"]
+        or len(owner_windows) != 1
+        or owner_windows[0]["pid"] != owner_pid
+        or task_absent and any(row["config"] == expected["task_config"] for row in processes)
+    ):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    return {"eligible": True, "reason": "none"}
+
+
 def validate_route(inventory: Mapping[str, Any], expected: Mapping[str, Any]) -> dict[str, Any]:
-    """Prove the task process, task window, and task configuration are distinct."""
+    """Prove the spawned task process, task window, and owner window are distinct."""
     if not isinstance(inventory, Mapping) or inventory.get("complete") is not True:
         return {"eligible": False, "reason": "runtime.inventory-unavailable"}
     if set(inventory) != {"complete", "processes", "windows"}:
@@ -816,6 +879,7 @@ def validate_record(record: Mapping[str, Any]) -> bool:
                 "runtime.cancelled",
                 "runtime.identity-changed",
                 "runtime.lease-lost",
+                "runtime.route-unverified",
             }
             and
             record["install_calls"] == 1
@@ -1139,7 +1203,7 @@ def _guard(root: Path, inputs: Mapping[str, Any], boundaries: Mapping[str, Any],
         inventory = inventory_source()
     except Exception as exc:  # injected host boundary failures are refusals
         raise _TransactionFailure("runtime.inventory-unavailable") from exc
-    route = validate_route(inventory, inputs["route_expected"])
+    route = validate_owner_route(inventory, inputs["route_expected"])
     if not route["eligible"]:
         raise _TransactionFailure(route["reason"])
     for name in ("candidate", "image_snapshot", "task_config", "executable"):
@@ -1505,6 +1569,15 @@ def run_transaction(
         child_check = boundaries.get("child_identity")
         if not callable(child_check) or not child_check(child):
             raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
+        task_route = boundaries.get("task_route")
+        if not callable(task_route):
+            raise _TransactionFailure("runtime.route-unverified", installed=True, child=child)
+        try:
+            route_verified = task_route(child) is True
+        except Exception:
+            route_verified = False
+        if not route_verified:
+            raise _TransactionFailure("runtime.route-unverified", installed=True, child=child)
         observer = boundaries.get("observe")
         if not callable(observer):
             raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)

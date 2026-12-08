@@ -456,6 +456,14 @@ def make_transaction_from_root(
     executable.write_bytes(b"synthetic executable identity\n")
     executable.chmod(0o700)
     route_expected = {
+        "task_executable": str(executable.resolve()),
+        "task_config": str(config.resolve()),
+        "owner_pid": 4100,
+        "owner_start": "owner-start-1",
+        "owner_config": "/synthetic/owner/config",
+        "owner_window": "owner-window-1",
+    }
+    full_route_expected = {
         "task_pid": 4101,
         "task_start": "task-start-1",
         "task_executable": str(executable.resolve()),
@@ -483,11 +491,13 @@ def make_transaction_from_root(
     }
     inventory = {
         "complete": True,
+        "processes": [process_owner],
+        "windows": [{"id": "owner-window-1", "pid": 4100}],
+    }
+    task_inventory = {
+        "complete": True,
         "processes": [process_task, process_owner],
-        "windows": [
-            {"id": "task-window-1", "pid": 4101},
-            {"id": "owner-window-1", "pid": 4100},
-        ],
+        "windows": [{"id": "task-window-1", "pid": 4101}, {"id": "owner-window-1", "pid": 4100}],
     }
     inputs = {
         "identities": identities,
@@ -554,8 +564,13 @@ def make_transaction_from_root(
             process.wait(timeout=2)
         return process.poll() is not None
 
+    def task_route(_child) -> bool:
+        return effects["spawn"] == 1 and validate_route(task_inventory, full_route_expected)["eligible"]
+
     boundaries = {
         "inventory": lambda: inventory,
+        "task_inventory": task_inventory,
+        "task_route": task_route,
         "replace": replace,
         "restore": restore,
         "spawn": spawn,
@@ -581,6 +596,7 @@ class TransactionTracerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="phase21-transaction-") as directory:
             root = Path(directory) / "task"
             inputs, boundaries, effects, destination, candidate = make_transaction(root)
+            self.assertEqual([row["pid"] for row in boundaries["inventory"]()["processes"]], [4100])
             result = run_transaction(root, inputs, boundaries)
             self.assertEqual(result["status"], "eligible")
             self.assertEqual(result["install_calls"], 1)
@@ -1140,15 +1156,15 @@ class RouteControlTests(unittest.TestCase):
             with self.subTest(route=label), tempfile.TemporaryDirectory(prefix="phase21-route-") as directory:
                 root = Path(directory) / "task"
                 inputs, boundaries, effects, destination, _candidate = make_transaction(root)
-                inventory = boundaries["inventory"]()
+                inventory = boundaries["task_inventory"]
                 mutate(inventory)
-                boundaries["inventory"] = lambda inventory=inventory: inventory
                 original = destination.read_bytes()
                 result = run_transaction(root, inputs, boundaries)
                 self.assertNotEqual(result["status"], "eligible")
-                self.assertEqual(result["install_calls"], 0)
-                self.assertEqual(result["spawn_calls"], 0)
-                self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+                self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.route-unverified"))
+                self.assertEqual(result["install_calls"], 1)
+                self.assertEqual(result["spawn_calls"], 1)
+                self.assertEqual(effects, {"install": 1, "spawn": 1, "shutdown": 1, "restore": 1})
                 self.assertEqual(destination.read_bytes(), original)
 
     def test_failed_empty_and_ambiguous_inventory_have_fixed_refusals(self) -> None:
@@ -1174,11 +1190,11 @@ class RouteControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="phase21-config-crossing-") as directory:
             root = Path(directory) / "task"
             inputs, boundaries, effects, destination, _candidate = make_transaction(root)
-            inventory = boundaries["inventory"]()
+            inventory = boundaries["task_inventory"]
             alternate = str((root / "alternate.cfg").resolve())
             inventory["processes"][0]["config"] = alternate
             inputs["route_expected"]["task_config"] = alternate
-            boundaries["inventory"] = lambda: inventory
+            inputs["task_config_identity"] = identity(Path(inputs["task_config"]))
             original = destination.read_bytes()
             result = run_transaction(root, inputs, boundaries)
             self.assertEqual(result["reason"], "runtime.identity-changed")
@@ -1249,27 +1265,15 @@ def _concurrent_transaction_worker(label: str, root_string: str, inputs: dict, b
     root = Path(root_string)
     local_inputs = dict(inputs)
     expected = dict(local_inputs["route_expected"])
-    task_pid = os.getpid()
     owner_pid = os.getppid()
     expected.update(
         {
-            "task_pid": task_pid,
-            "task_start": f"worker-start-{label}",
-            "task_parent_pid": owner_pid,
-            "task_window": f"task-window-{label}",
             "owner_pid": owner_pid,
             "owner_start": "synthetic-owner-start",
             "owner_window": "owner-window",
         }
     )
     local_inputs["route_expected"] = expected
-    task_process = {
-        "pid": task_pid,
-        "start": expected["task_start"],
-        "executable": expected["task_executable"],
-        "parent_pid": owner_pid,
-        "config": expected["task_config"],
-    }
     owner_process = {
         "pid": owner_pid,
         "start": expected["owner_start"],
@@ -1279,11 +1283,8 @@ def _concurrent_transaction_worker(label: str, root_string: str, inputs: dict, b
     }
     inventory = {
         "complete": True,
-        "processes": [task_process, owner_process],
-        "windows": [
-            {"id": expected["task_window"], "pid": task_pid},
-            {"id": expected["owner_window"], "pid": owner_pid},
-        ],
+        "processes": [owner_process],
+        "windows": [{"id": expected["owner_window"], "pid": owner_pid}],
     }
     child_processes: list[subprocess.Popen] = []
 
@@ -1345,6 +1346,7 @@ def _concurrent_transaction_worker(label: str, root_string: str, inputs: dict, b
 
     boundaries = {
         "inventory": lambda: inventory,
+        "task_route": lambda _child: True,
         "lease_barrier": lease_barrier,
         "replace": replace,
         "restore": restore,
@@ -1459,6 +1461,38 @@ class RecordTests(unittest.TestCase):
 
 
 class OwnerSmokeBridgeTests(unittest.TestCase):
+    def test_run_request_names_only_the_existing_owner_route_before_spawn(self) -> None:
+        request = {
+            "version": 1,
+            "locator": "/synthetic/content.sfc",
+            "image_revision": "synthetic-revision",
+            "runtime": {
+                "executable": "/synthetic/RetroArch",
+                "destination": "/synthetic/installed-core",
+                "route_expected": {
+                    "owner_pid": 4100,
+                    "owner_start": "owner-start",
+                    "owner_config": "/synthetic/owner.cfg",
+                    "owner_window": "owner-window",
+                },
+            },
+        }
+
+        def read_payload(value):
+            read_fd, write_fd = os.pipe()
+            os.write(write_fd, json.dumps(value).encode("utf-8"))
+            os.close(write_fd)
+            try:
+                return owner_module.read_request_fd(read_fd)
+            finally:
+                os.close(read_fd)
+
+        self.assertEqual(read_payload(request), request)
+        request["runtime"]["route_expected"]["task_pid"] = 4101
+        with self.assertRaises(owner_module.PrivateInputError) as malformed:
+            read_payload(request)
+        self.assertEqual(malformed.exception.reason, "runtime.route-unverified")
+
     def test_over_cap_synthetic_snapshot_returns_typed_admission_refusal(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-oversize-snapshot-") as directory:
             image = Path(directory) / "synthetic-oversize.sfc"
@@ -1597,12 +1631,6 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             executable.chmod(0o700)
             destination.write_bytes(b"synthetic prior core")
             expected_route = {
-                "task_pid": 4101,
-                "task_start": "task-start",
-                "task_executable": str(executable),
-                "task_parent_pid": os.getpid(),
-                "task_config": "unused-until-created",
-                "task_window": "task-window",
                 "owner_pid": 4100,
                 "owner_start": "owner-start",
                 "owner_config": "/synthetic/owner.cfg",
@@ -1853,12 +1881,19 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "owner_start": "owner-start",
                 "owner_config": "/synthetic/owner.cfg",
                 "owner_window": "owner-window",
+                "task_executable": os.path.realpath("/synthetic/RetroArch"),
                 "task_config": "/synthetic/task.cfg",
             }
             inventory = {
                 "complete": True,
                 "processes": [
-                    {"pid": 4100, "start": "owner-start", "config": "/synthetic/owner.cfg"},
+                    {
+                        "pid": 4100,
+                        "start": "owner-start",
+                        "executable": os.path.realpath("/synthetic/RetroArch"),
+                        "parent_pid": 1,
+                        "config": "/synthetic/owner.cfg",
+                    },
                     {
                         "pid": 4101,
                         "start": "task-start",
