@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import plistlib
+import pwd
 import re
 import selectors
 import select
@@ -60,6 +61,9 @@ CONTENT_DEADLINE_SECONDS = 30.0
 CHILD_STOP_SECONDS = 3.0
 RETROARCH_BUNDLE_IDENTIFIERS = {"com.libretro.RetroArch", "com.libretro.dist.RetroArch"}
 RETROARCH_TEAM_IDENTIFIERS = {"UK699V5ZS8"}
+# The module identity recorded by Phase 19's successful SRAM contract.
+PHASE19_TESTED_MODULE_SHA256 = "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61"
+PHASE19_TESTED_MODULE_NAME = "xkq_libretro.dylib"
 _JSON_PREFIX = "# Phase 21 owner-local first-screen observation\n\nSanitized, allowlist-only machine record. Private image, source, module, process, window, and log identities are excluded.\n\n```json\n"
 _JSON_SUFFIX = "```\n"
 _READINESS = re.compile(
@@ -149,15 +153,7 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
         raise PrivateInputError("scene-receipt-invalid")
     if "runtime" in value:
         runtime = value["runtime"]
-        if not isinstance(runtime, dict) or set(runtime) != {"destination", "route_expected"}:
-            raise PrivateInputError("runtime.route-unverified")
-        path_value = runtime["destination"]
-        if (
-            not isinstance(path_value, str)
-            or not Path(path_value).is_absolute()
-            or len(path_value) > 2048
-            or any(ord(char) < 0x20 or ord(char) == 0x7f for char in path_value)
-        ):
+        if not isinstance(runtime, dict) or set(runtime) != {"route_expected"}:
             raise PrivateInputError("runtime.route-unverified")
         route = runtime["route_expected"]
         route_keys = {"owner_pid", "owner_start", "owner_config", "owner_window"}
@@ -1632,8 +1628,76 @@ def _retroarch_bundle_identity(executable: str | Path) -> dict[str, Any]:
     }
 
 
+def _configured_core_directory(owner_config: str | Path, application: Mapping[str, Any]) -> tuple[Path, dict[str, Any]]:
+    """Read the live app's config and accept only the two fixed RetroArch core mappings."""
+    config_path = Path(owner_config)
+    config_bytes, config_identity = _read_verified_regular_bytes(
+        config_path, limit=1024 * 1024, allowed_uids={os.getuid()}
+    )
+    try:
+        config_text = config_bytes.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise PrivateInputError("runtime.route-unverified") from exc
+    configured: list[str] = []
+    try:
+        for line in config_text.splitlines():
+            fields = shlex.split(line, comments=True, posix=True)
+            if not fields or fields[0] != "libretro_directory":
+                continue
+            if len(fields) != 3 or fields[1] != "=" or not fields[2]:
+                raise PrivateInputError("runtime.route-unverified")
+            configured.append(fields[2])
+    except ValueError as exc:
+        raise PrivateInputError("runtime.route-unverified") from exc
+    if len(configured) != 1 or not Path(configured[0]).is_absolute():
+        raise PrivateInputError("runtime.route-unverified")
+    try:
+        configured_path = Path(configured[0])
+        canonical = configured_path.resolve(strict=True)
+        info = canonical.lstat()
+    except OSError as exc:
+        raise PrivateInputError("runtime.route-unverified") from exc
+    if (
+        str(configured_path) != str(canonical)
+        or not stat.S_ISDIR(info.st_mode)
+        or stat.S_ISLNK(info.st_mode)
+    ):
+        raise PrivateInputError("runtime.route-unverified")
+
+    try:
+        home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
+        home_info = home.lstat()
+    except (KeyError, OSError) as exc:
+        raise PrivateInputError("runtime.route-unverified") from exc
+    if not stat.S_ISDIR(home_info.st_mode) or home_info.st_uid != os.getuid():
+        raise PrivateInputError("runtime.route-unverified")
+    bundle = Path(str(application.get("bundle_path", "")))
+    if not bundle.is_absolute() or str(bundle.resolve(strict=True)) != str(bundle):
+        raise PrivateInputError("runtime.route-unverified")
+    approved_candidates = (
+        bundle / "Contents" / "Resources" / "cores",
+        home / "Library" / "Application Support" / "RetroArch" / "cores",
+    )
+    approved: set[str] = set()
+    for candidate in approved_candidates:
+        try:
+            resolved = candidate.resolve(strict=True)
+            candidate_info = resolved.lstat()
+        except OSError:
+            continue
+        if (
+            str(candidate) == str(resolved)
+            and stat.S_ISDIR(candidate_info.st_mode)
+            and not stat.S_ISLNK(candidate_info.st_mode)
+        ):
+            approved.add(str(resolved))
+    if str(canonical) not in approved:
+        raise PrivateInputError("runtime.route-unverified")
+    return canonical, config_identity
+
+
 def _resolve_retroarch_app(route_expected: Mapping[str, Any], root: Path) -> dict[str, Any]:
-    """Derive and verify RetroArch from the requested live PID, never from a path field."""
+    """Resolve the verified owner app and its fixed, Phase 19 core destination."""
     required = {"owner_pid", "owner_start", "owner_config", "owner_window"}
     if not isinstance(route_expected, Mapping) or set(route_expected) != required:
         raise PrivateInputError("runtime.route-unverified")
@@ -1656,10 +1720,22 @@ def _resolve_retroarch_app(route_expected: Mapping[str, Any], root: Path) -> dic
     if route.get("eligible") is not True:
         raise PrivateInputError(str(route.get("reason", "runtime.route-unverified")))
     executable_identity = _handoff_target_identity(app["executable"], executable=True)
+    core_directory, config_identity = _configured_core_directory(route_expected["owner_config"], app)
+    destination = core_directory / PHASE19_TESTED_MODULE_NAME
+    destination_identity = _handoff_target_identity(str(destination), executable=False)
+    candidate = root / "candidate-retention" / "candidate" / PHASE19_TESTED_MODULE_NAME
+    candidate_identity = _handoff_target_identity(str(candidate), executable=False)
+    if candidate_identity["sha256"] != PHASE19_TESTED_MODULE_SHA256:
+        raise PrivateInputError("runtime.identity-changed")
     return {
         "application": app,
         "executable": app["executable"],
         "executable_identity": executable_identity,
+        "owner_config_identity": config_identity,
+        "core_directory": str(core_directory),
+        "destination": str(destination),
+        "destination_identity": destination_identity,
+        "candidate_identity": candidate_identity,
         "helper": helper,
         "inventory": inventory,
         "expected_route": expected_route,
@@ -1670,11 +1746,34 @@ def _assessment_binding(
     request: Mapping[str, Any], identities: Mapping[str, Any], app_runtime: Mapping[str, Any]
 ) -> str:
     runtime = request.get("runtime")
-    if not isinstance(runtime, Mapping) or set(runtime) != {"destination", "route_expected"}:
+    if not isinstance(runtime, Mapping) or set(runtime) != {"route_expected"}:
         raise PrivateInputError("runtime.route-unverified")
     route = runtime["route_expected"]
     if not isinstance(route, Mapping) or set(route) != {"owner_pid", "owner_start", "owner_config", "owner_window"}:
         raise PrivateInputError("runtime.route-unverified")
+    try:
+        executable_identity = _handoff_target_identity(app_runtime["executable_identity"]["path"], executable=True)
+        destination_identity = _handoff_target_identity(
+            app_runtime["destination_identity"]["path"], executable=False
+        )
+        candidate_identity = _handoff_target_identity(
+            app_runtime["candidate_identity"]["path"], executable=False
+        )
+        config_path = app_runtime["owner_config_identity"]["path"]
+        _config_bytes, owner_config_identity = _read_verified_regular_bytes(
+            Path(config_path), limit=1024 * 1024, allowed_uids={os.getuid()}
+        )
+    except (KeyError, TypeError, OSError) as exc:
+        raise PrivateInputError("runtime.identity-changed") from exc
+    if (
+        executable_identity != app_runtime["executable_identity"]
+        or destination_identity != app_runtime["destination_identity"]
+        or candidate_identity != app_runtime["candidate_identity"]
+        or candidate_identity["sha256"] != PHASE19_TESTED_MODULE_SHA256
+        or owner_config_identity != app_runtime["owner_config_identity"]
+        or config_path != route["owner_config"]
+    ):
+        raise PrivateInputError("runtime.identity-changed")
     payload = {
         "schema": "phase21-assessment-binding-v1",
         "request": request,
@@ -1684,8 +1783,11 @@ def _assessment_binding(
         },
         "targets": {
             "application": app_runtime.get("application"),
-            "executable": app_runtime.get("executable_identity"),
-            "destination": _handoff_target_identity(runtime["destination"], executable=False),
+            "executable": executable_identity,
+            "owner_config": owner_config_identity,
+            "core_directory": app_runtime.get("core_directory"),
+            "destination": destination_identity,
+            "candidate": candidate_identity,
         },
     }
     try:
@@ -1940,7 +2042,7 @@ def _assess(
                         status, reason = "blocked", exc.reason
                 if execute:
                     runtime = request.get("runtime")
-                    if not isinstance(runtime, Mapping) or set(runtime) != {"destination", "route_expected"}:
+                    if not isinstance(runtime, Mapping) or set(runtime) != {"route_expected"}:
                         status, reason = "blocked", "runtime.route-unverified"
                     else:
                         try:
@@ -1952,7 +2054,7 @@ def _assess(
                             ):
                                 raise PrivateInputError("runtime.identity-changed")
                             executable = Path(app_runtime["executable"]).resolve(strict=True)
-                            destination = Path(str(runtime["destination"])).resolve(strict=True)
+                            destination = Path(str(app_runtime["destination"])).resolve(strict=True)
                             if not os.access(executable, os.X_OK) or not app_runtime["executable_identity"]["mode"] & 0o111:
                                 raise PrivateInputError("runtime.identity-changed")
                             task_config = build_task_config(root)
@@ -1963,19 +2065,34 @@ def _assess(
                             content = Path(str(snapshot["path"]))
                             child_argv = build_child_argv(executable, task_config, destination, content, root)
                             candidate_bytes = candidate.read_bytes()
-                            destination_bytes = destination.read_bytes()
-                            executable_bytes = executable.read_bytes()
                             config_bytes = task_config.read_bytes()
                             snapshot_bytes = content.read_bytes()
+                            candidate_identity = {"size": len(candidate_bytes), "sha256": _sha256(candidate_bytes)}
+                            candidate_file_identity = _handoff_target_identity(str(candidate), executable=False)
+                            destination_identity = _handoff_target_identity(str(destination), executable=False)
+                            executable_identity = _handoff_target_identity(str(executable), executable=True)
+                            if (
+                                candidate_file_identity != app_runtime["candidate_identity"]
+                                or candidate_identity != {
+                                    "size": app_runtime["candidate_identity"]["size"],
+                                    "sha256": app_runtime["candidate_identity"]["sha256"],
+                                }
+                                or candidate_identity["sha256"] != PHASE19_TESTED_MODULE_SHA256
+                                or destination_identity != app_runtime["destination_identity"]
+                                or executable_identity != app_runtime["executable_identity"]
+                            ):
+                                raise PrivateInputError("runtime.identity-changed")
                             inputs = {
                                 "identities": dict(identities),
                                 "candidate": str(candidate),
-                                "candidate_identity": {
-                                    "size": len(candidate_bytes), "sha256": _sha256(candidate_bytes)
-                                },
+                                "candidate_identity": candidate_identity,
                                 "destination": str(destination),
                                 "destination_identity": {
-                                    "size": len(destination_bytes), "sha256": _sha256(destination_bytes)
+                                    "size": destination_identity["size"],
+                                    "sha256": destination_identity["sha256"],
+                                    "uid": destination_identity["uid"],
+                                    "gid": destination_identity["gid"],
+                                    "mode": destination_identity["mode"],
                                 },
                                 "image_snapshot": str(content),
                                 "image_snapshot_identity": {
@@ -1987,7 +2104,8 @@ def _assess(
                                 },
                                 "executable": str(executable),
                                 "executable_identity": {
-                                    "size": len(executable_bytes), "sha256": _sha256(executable_bytes)
+                                    "size": executable_identity["size"],
+                                    "sha256": executable_identity["sha256"],
                                 },
                                 "route_expected": expected_route,
                             }

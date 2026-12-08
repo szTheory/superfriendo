@@ -1598,6 +1598,13 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             executable.write_bytes(b"synthetic executable")
             executable.chmod(0o700)
             destination.write_bytes(b"synthetic destination")
+            candidate = Path(directory) / "synthetic-candidate"
+            candidate.write_bytes(b"synthetic tested candidate")
+            owner_config = Path(directory) / "synthetic-owner.cfg"
+            owner_config.write_text("libretro_directory = /synthetic/approved/cores\n", encoding="utf-8")
+            owner_config_identity = owner_module._read_verified_regular_bytes(
+                owner_config.resolve(), limit=1024 * 1024, allowed_uids={os.getuid()}
+            )[1]
             request = {
                 "version": 1,
                 "locator": "/synthetic/image.sfc",
@@ -1605,11 +1612,10 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "scene": [{"area": "cpu-bus", "disposition": "supported"}],
                 "evidence": [{"id": "synthetic-evidence", "source_identity": "a" * 64}],
                 "runtime": {
-                    "destination": str(destination),
                     "route_expected": {
                         "owner_pid": 4100,
                         "owner_start": "owner-start",
-                        "owner_config": "/synthetic/owner.cfg",
+                        "owner_config": str(owner_config.resolve()),
                         "owner_window": "owner-window",
                     },
                 },
@@ -1631,14 +1637,20 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     "team_identifier": "UK699V5ZS8",
                 },
                 "executable_identity": owner_module._handoff_target_identity(str(executable), executable=True),
+                "owner_config_identity": owner_config_identity,
+                "core_directory": "/synthetic/approved/cores",
+                "destination_identity": owner_module._handoff_target_identity(str(destination), executable=False),
+                "candidate_identity": owner_module._handoff_target_identity(str(candidate), executable=False),
             }
-            original = owner_module._assessment_binding(request, identities, app_runtime)
-            changed_request = dict(request, image_revision="image-rev-b")
-            self.assertNotEqual(original, owner_module._assessment_binding(changed_request, identities, app_runtime))
-            changed_app = dict(app_runtime, application=dict(app_runtime["application"], build="different"))
-            self.assertNotEqual(original, owner_module._assessment_binding(request, identities, changed_app))
-            destination.write_bytes(b"changed synthetic destination")
-            self.assertNotEqual(original, owner_module._assessment_binding(request, identities, app_runtime))
+            with patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate.read_bytes())):
+                original = owner_module._assessment_binding(request, identities, app_runtime)
+                changed_request = dict(request, image_revision="image-rev-b")
+                self.assertNotEqual(original, owner_module._assessment_binding(changed_request, identities, app_runtime))
+                changed_app = dict(app_runtime, application=dict(app_runtime["application"], build="different"))
+                self.assertNotEqual(original, owner_module._assessment_binding(request, identities, changed_app))
+                destination.write_bytes(b"changed synthetic destination")
+                with self.assertRaises(owner_module.PrivateInputError):
+                    owner_module._assessment_binding(request, identities, app_runtime)
 
     def test_retroarch_bundle_identity_requires_signed_product_and_architecture(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-retroarch-bundle-") as directory:
@@ -1689,10 +1701,21 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"synthetic executable")
             executable.chmod(0o700)
+            bundle = executable.resolve().parents[2]
+            core_directory = bundle / "Contents" / "Resources" / "cores"
+            core_directory.mkdir(parents=True)
+            destination = core_directory / owner_module.PHASE19_TESTED_MODULE_NAME
+            candidate = Path(directory) / "candidate-retention" / "candidate" / owner_module.PHASE19_TESTED_MODULE_NAME
+            candidate.parent.mkdir(parents=True)
+            candidate_bytes = b"synthetic Phase 19 module fixture"
+            destination.write_bytes(candidate_bytes)
+            candidate.write_bytes(candidate_bytes)
+            owner_config = Path(directory) / "synthetic-owner.cfg"
+            owner_config.write_text(f'libretro_directory = "{core_directory.resolve()}"\n', encoding="utf-8")
             route_expected = {
                 "owner_pid": 4100,
                 "owner_start": "owner-start",
-                "owner_config": "/synthetic/owner.cfg",
+                "owner_config": str(owner_config.resolve()),
                 "owner_window": "owner-window",
             }
             inventory = {
@@ -1702,13 +1725,13 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     "start": "owner-start",
                     "executable": str(executable.resolve()),
                     "parent_pid": 1,
-                    "config": "/synthetic/owner.cfg",
+                    "config": str(owner_config.resolve()),
                 }],
                 "windows": [{"id": "owner-window", "pid": 4100}],
             }
             application = {
                 "executable": str(executable.resolve()),
-                "bundle_path": str(executable.parents[2]),
+                "bundle_path": str(bundle),
                 "bundle_identifier": "com.libretro.RetroArch",
                 "version": "1.22.2",
                 "build": "synthetic-build",
@@ -1719,12 +1742,39 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
                 patch.object(owner_module, "inventory_host", return_value=inventory),
                 patch.object(owner_module, "_retroarch_bundle_identity", return_value=application) as verify_app,
+                patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate_bytes)),
             ):
                 resolved = owner_module._resolve_retroarch_app(route_expected, Path(directory))
             verify_app.assert_called_once_with(str(executable.resolve()),)
             self.assertEqual(resolved["executable"], str(executable.resolve()))
             self.assertEqual(resolved["expected_route"]["owner_pid"], 4100)
             self.assertEqual(resolved["application"]["bundle_identifier"], "com.libretro.RetroArch")
+            self.assertEqual(resolved["destination"], str(destination.resolve()))
+            self.assertEqual(resolved["candidate_identity"]["sha256"], sha256(candidate_bytes))
+            owner_config.write_text(
+                f'libretro_directory = "{Path(directory).resolve()}"\n', encoding="utf-8"
+            )
+            with (
+                patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
+                patch.object(owner_module, "inventory_host", return_value=inventory),
+                patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
+                patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate_bytes)),
+                self.assertRaises(owner_module.PrivateInputError),
+            ):
+                owner_module._resolve_retroarch_app(route_expected, Path(directory))
+            owner_config.write_text(
+                f'libretro_directory = "{core_directory.resolve()}"\n'
+                f'libretro_directory = "{core_directory.resolve()}"\n',
+                encoding="utf-8",
+            )
+            with (
+                patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
+                patch.object(owner_module, "inventory_host", return_value=inventory),
+                patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
+                patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate_bytes)),
+                self.assertRaises(owner_module.PrivateInputError),
+            ):
+                owner_module._resolve_retroarch_app(route_expected, Path(directory))
 
     def test_private_handoff_is_record_bound_and_consumed_once(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-handoff-store-") as directory:
@@ -1797,7 +1847,6 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             "locator": "/synthetic/content.sfc",
             "image_revision": "synthetic-revision",
             "runtime": {
-                "destination": "/synthetic/installed-core",
                 "route_expected": {
                     "owner_pid": 4100,
                     "owner_start": "owner-start",
@@ -1822,6 +1871,11 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         with self.assertRaises(owner_module.PrivateInputError) as executable_refusal:
             read_payload(arbitrary_executable)
         self.assertEqual(executable_refusal.exception.reason, "runtime.route-unverified")
+        arbitrary_destination = json.loads(json.dumps(request))
+        arbitrary_destination["runtime"]["destination"] = "/synthetic/arbitrary-owner-file"
+        with self.assertRaises(owner_module.PrivateInputError) as destination_refusal:
+            read_payload(arbitrary_destination)
+        self.assertEqual(destination_refusal.exception.reason, "runtime.route-unverified")
         request["runtime"]["route_expected"]["task_pid"] = 4101
         with self.assertRaises(owner_module.PrivateInputError) as malformed:
             read_payload(request)
@@ -1964,6 +2018,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             executable.write_bytes(b"synthetic executable")
             executable.chmod(0o700)
             destination.write_bytes(b"synthetic prior core")
+            candidate_bytes = b"synthetic tested candidate"
             expected_route = {
                 "owner_pid": 4100,
                 "owner_start": "owner-start",
@@ -1975,7 +2030,6 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "locator": str(Path(directory) / "synthetic-image.sfc"),
                 "image_revision": "synthetic-image-rev",
                 "runtime": {
-                    "destination": str(destination),
                     "route_expected": expected_route,
                 },
             }
@@ -1988,26 +2042,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "model_revision": "model@" + "b" * 40,
                 "source_identities": {},
             }
-            app_runtime = {
-                "application": {
-                    "executable": str(executable.resolve()),
-                    "bundle_path": str(Path(directory) / "RetroArch.app"),
-                    "bundle_identifier": "com.libretro.RetroArch",
-                    "version": "1.22.2",
-                    "build": "synthetic-build",
-                    "architectures": ["arm64"],
-                    "team_identifier": "UK699V5ZS8",
-                },
-                "executable": str(executable.resolve()),
-                "executable_identity": owner_module._handoff_target_identity(str(executable), executable=True),
-                "helper": Path(directory) / "fake-helper",
-                "expected_route": {
-                    "task_executable": str(executable.resolve()),
-                    "task_config": str(Path(directory) / "retroarch-task.cfg"),
-                    **expected_route,
-                },
-            }
-            binding = owner_module._assessment_binding(request, identities, app_runtime)
+            binding = "d" * 64
             transaction_result = {
                 "status": "eligible",
                 "reason": "none",
@@ -2022,8 +2057,8 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
 
             def controls(task_root: Path):
                 candidate = task_root / "candidate-retention/candidate/xkq_libretro.dylib"
-                candidate.parent.mkdir(mode=0o700, parents=True)
-                candidate.write_bytes(b"synthetic tested candidate")
+                candidate.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                candidate.write_bytes(candidate_bytes)
                 return ({name: "passed" for name in (
                     "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
                 )}, {name: 1 for name in (
@@ -2036,6 +2071,33 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 path.write_bytes(b"synthetic image")
                 return {"path": str(path), "size": 15, "sha256": "a" * 64}
 
+            def resolve_runtime(route, task_root: Path):
+                candidate = task_root / "candidate-retention/candidate/xkq_libretro.dylib"
+                return {
+                    "application": {
+                        "executable": str(executable.resolve()),
+                        "bundle_path": str(Path(directory).resolve() / "RetroArch.app"),
+                        "bundle_identifier": "com.libretro.RetroArch",
+                        "version": "1.22.2",
+                        "build": "synthetic-build",
+                        "architectures": ["arm64"],
+                        "team_identifier": "UK699V5ZS8",
+                    },
+                    "executable": str(executable.resolve()),
+                    "executable_identity": owner_module._handoff_target_identity(str(executable), executable=True),
+                    "owner_config_identity": {"path": route["owner_config"], "sha256": "c" * 64},
+                    "core_directory": str(Path(directory).resolve()),
+                    "destination": str(destination.resolve()),
+                    "destination_identity": owner_module._handoff_target_identity(str(destination), executable=False),
+                    "candidate_identity": owner_module._handoff_target_identity(str(candidate), executable=False),
+                    "helper": Path(directory) / "fake-helper",
+                    "expected_route": {
+                        "task_executable": str(executable.resolve()),
+                        "task_config": str(Path(directory) / "retroarch-task.cfg"),
+                        **expected_route,
+                    },
+                }
+
             with (
                 patch.object(owner_module, "run_retained_controls", side_effect=controls),
                 patch.object(owner_module, "write_snapshot", side_effect=snapshot),
@@ -2046,7 +2108,9 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     "none",
                     identities,
                 )),
-                patch.object(owner_module, "_resolve_retroarch_app", return_value=app_runtime),
+                patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate_bytes)),
+                patch.object(owner_module, "_resolve_retroarch_app", side_effect=resolve_runtime),
+                patch.object(owner_module, "_assessment_binding", return_value=binding),
                 patch.object(owner_module, "run_shared_transaction", return_value=transaction_result) as run_shared,
             ):
                 record = owner_module._assess(
