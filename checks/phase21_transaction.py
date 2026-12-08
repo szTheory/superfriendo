@@ -2426,7 +2426,7 @@ def run_transaction(
         _check_pinned_directory(
             destination.parent, inputs["destination_parent_identity"], destination_parent_fd
         )
-        starter = boundaries.get("spawn")
+        starter = boundaries.get("spawn_registered") or boundaries.get("spawn")
         if not callable(starter):
             raise _TransactionFailure("runtime.spawn-failed", installed=True)
         if not _release_lease_check(lease, owner):
@@ -2435,10 +2435,27 @@ def run_transaction(
             spawn_started_at = clock()
         except Exception as exc:
             raise _TransactionFailure("runtime.deadline", installed=True) from exc
+        def register_spawned_child(spawned_child: Any) -> None:
+            nonlocal child
+            if child is not None and child is not spawned_child:
+                raise _TransactionFailure("runtime.spawn-failed", installed=True, child=child)
+            child = spawned_child
+
         try:
-            child = starter()
+            if callable(boundaries.get("spawn_registered")):
+                returned_child = starter(register_spawned_child)
+                if child is None:
+                    child = returned_child
+                elif returned_child is not None and returned_child is not child:
+                    raise _TransactionFailure("runtime.spawn-failed", installed=True, child=child)
+            else:
+                child = starter()
         except Exception as exc:
-            raise _TransactionFailure("runtime.spawn-failed", installed=True) from exc
+            if child is None:
+                child = getattr(exc, "phase21_spawned_child", None)
+            if isinstance(exc, _TransactionFailure):
+                raise
+            raise _TransactionFailure("runtime.spawn-failed", installed=True, child=child) from exc
         finally:
             spawn_calls += 1
         deadline_at = spawn_started_at + CHILD_OBSERVATION_SECONDS
@@ -2573,6 +2590,8 @@ def run_transaction(
         )
         return result if validate_record(result) else _record("blocked", "runtime.observation-failed")
     except (_TransactionFailure, KeyboardInterrupt) as caught:
+        if child is None:
+            child = getattr(caught, "phase21_spawned_child", None)
         failure = (
             _TransactionFailure("runtime.cancelled", installed=installed, child=child)
             if isinstance(caught, KeyboardInterrupt)
@@ -2586,6 +2605,15 @@ def run_transaction(
             else:
                 child_cleanup_ok, cleanup_shutdown_calls = _shutdown_and_reap(failure.child, boundaries)
                 shutdown_calls += cleanup_shutdown_calls
+        if not child_cleanup_ok:
+            return _record(
+                "rollback-blocked",
+                "runtime.rollback-failed",
+                install_calls=install_calls,
+                spawn_calls=spawn_calls,
+                shutdown_calls=shutdown_calls,
+                restore_calls=restore_calls,
+            )
         if failure.reason == "runtime.lease-lost" and not _release_lease_check(lease, owner):
             return _record(
                 "rollback-blocked",
@@ -2610,15 +2638,6 @@ def run_transaction(
                     else:
                         _atomic_json(attempt, {"state": "consumed", "version": 1})
                 except (OSError, KeyboardInterrupt):
-                    return _record(
-                        "rollback-blocked",
-                        "runtime.rollback-failed",
-                        install_calls=install_calls,
-                        spawn_calls=spawn_calls,
-                        shutdown_calls=shutdown_calls,
-                        restore_calls=restore_calls,
-                    )
-                if not child_cleanup_ok:
                     return _record(
                         "rollback-blocked",
                         "runtime.rollback-failed",
@@ -2710,6 +2729,15 @@ def run_transaction(
         if child is not None:
             child_cleanup_ok, cleanup_shutdown_calls = _shutdown_and_reap(child, boundaries)
             shutdown_calls += cleanup_shutdown_calls
+        if not child_cleanup_ok:
+            return _record(
+                "rollback-blocked",
+                "runtime.rollback-failed",
+                install_calls=install_calls,
+                spawn_calls=spawn_calls,
+                shutdown_calls=shutdown_calls,
+                restore_calls=restore_calls,
+            )
         if installed and backup is not None and journal is not None:
             restore_calls += 1
             restored = _restore_backup(
@@ -2727,15 +2755,6 @@ def run_transaction(
                     else:
                         _atomic_json(attempt, {"state": "consumed", "version": 1})
                 except (OSError, KeyboardInterrupt):
-                    return _record(
-                        "rollback-blocked",
-                        "runtime.rollback-failed",
-                        install_calls=install_calls,
-                        spawn_calls=spawn_calls,
-                        shutdown_calls=shutdown_calls,
-                        restore_calls=restore_calls,
-                    )
-                if not child_cleanup_ok:
                     return _record(
                         "rollback-blocked",
                         "runtime.rollback-failed",

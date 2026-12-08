@@ -9,6 +9,7 @@ import json
 import multiprocessing
 import os
 import plistlib
+import signal
 import shutil
 import subprocess
 import sys
@@ -1042,6 +1043,144 @@ class TransactionRecoveryTests(unittest.TestCase):
                         if process.poll() is None:
                             process.kill()
                         process.wait(timeout=2)
+
+    def test_registered_direct_child_is_reaped_before_restore_at_every_startup_boundary(self) -> None:
+        boundaries_to_interrupt = (
+            "registration-callback",
+            "after-spawn-registration",
+            "after-log-fd-registration",
+            "after-log-path-registration",
+            "before-starter-return",
+        )
+        for interrupted_at in boundaries_to_interrupt:
+            with self.subTest(boundary=interrupted_at), tempfile.TemporaryDirectory(
+                prefix="phase21-child-registration-"
+            ) as directory:
+                root = Path(directory) / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                original = destination.read_bytes()
+                events: list[str] = []
+                children: list[subprocess.Popen[bytes]] = []
+
+                def interrupt(boundary_name: str) -> None:
+                    if boundary_name == interrupted_at:
+                        raise KeyboardInterrupt
+
+                def registered_starter(register_child):
+                    effects["spawn"] += 1
+
+                    def remember(child):
+                        children.append(child)
+                        if interrupted_at == "registration-callback":
+                            raise KeyboardInterrupt
+                        register_child(child)
+
+                    return owner_module.spawn_direct_child(
+                        [sys.executable, "-B", "-c", "import time; time.sleep(30)"],
+                        root,
+                        on_spawned=remember,
+                        boundary=interrupt,
+                    )
+
+                def child_identity(child):
+                    return isinstance(child, subprocess.Popen) and child.poll() is None
+
+                def child_reaped(child):
+                    reaped = isinstance(child, subprocess.Popen) and child.poll() is not None
+                    if reaped and "child-reaped" not in events:
+                        events.append("child-reaped")
+                    return reaped
+
+                def shutdown(child):
+                    effects["shutdown"] += 1
+                    if child.poll() is None:
+                        child.terminate()
+                    try:
+                        child.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        child.wait(timeout=2)
+                    return child.poll() is not None
+
+                restore = boundaries["restore"]
+
+                def record_restore(stage, target):
+                    events.append("restore")
+                    restore(stage, target)
+
+                boundaries.update({
+                    "spawn_registered": registered_starter,
+                    "child_identity": child_identity,
+                    "child_reaped": child_reaped,
+                    "shutdown": shutdown,
+                    "restore": record_restore,
+                    "task_route": lambda _child: True,
+                    "installed_module": lambda _child: True,
+                })
+                result = run_transaction(root, inputs, boundaries)
+
+                self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.cancelled"))
+                self.assert_original_restored(root, destination, original, result)
+                self.assertEqual(effects["spawn"], 1)
+                self.assertLess(events.index("child-reaped"), events.index("restore"))
+                self.assertTrue(children)
+                self.assertTrue(all(child.poll() is not None for child in children))
+
+    def test_unconfirmed_registered_child_blocks_restore_and_preserves_recovery(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-child-not-reaped-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, _effects, destination, candidate = make_transaction(root)
+            restore = boundaries["restore"]
+            restore_calls = []
+
+            def registered_starter(register_child):
+                child = {"synthetic-direct-child": True}
+                register_child(child)
+                raise KeyboardInterrupt
+
+            boundaries.update({
+                "spawn_registered": registered_starter,
+                "child_identity": lambda child: child == {"synthetic-direct-child": True},
+                "child_reaped": lambda _child: False,
+                "shutdown": lambda _child: False,
+                "restore": lambda *args: (restore_calls.append(args), restore(*args)),
+            })
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+            self.assertEqual(restore_calls, [])
+            self.assertEqual(destination.read_bytes(), candidate.read_bytes())
+            self.assertTrue((root / ".phase21-journal.json").is_file())
+            self.assertTrue((root / ".phase21-original-backup").is_file())
+
+    def test_spawn_masks_sigint_until_the_child_handle_is_registered(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-sigint-mask-order-") as directory:
+            root = Path(directory) / "task"
+            root.mkdir(mode=0o700)
+            events: list[str] = []
+            real_popen = subprocess.Popen
+
+            def signal_mask(how, mask):
+                events.append("block" if how == signal.SIG_BLOCK else "unblock")
+                return set()
+
+            def popen(*args, **kwargs):
+                events.append("popen")
+                return real_popen(*args, **kwargs)
+
+            def register(_child):
+                events.append("registered")
+
+            with patch.object(owner_module.signal, "pthread_sigmask", side_effect=signal_mask), patch.object(
+                subprocess, "Popen", side_effect=popen
+            ):
+                child = owner_module.spawn_direct_child(
+                    [sys.executable, "-B", "-c", "raise SystemExit(0)"],
+                    root,
+                    on_spawned=register,
+                )
+            self.assertEqual(events[:4], ["block", "popen", "registered", "unblock"])
+            self.assertEqual(child.wait(timeout=2), 0)
+            owner_module._close_child_outputs(child)
 
     def test_keyboard_interrupt_before_effects_returns_fixed_refusal(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-cancel-before-effect-") as directory:

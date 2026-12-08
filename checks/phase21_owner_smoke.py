@@ -1073,8 +1073,29 @@ def child_loaded_installed_module(
     return installed.get("size") == candidate_identity.get("size") and installed.get("sha256") == candidate_identity.get("sha256")
 
 
-def spawn_direct_child(argv: list[str], root: str | Path) -> subprocess.Popen[bytes]:
-    """Start the specified direct child and retain bounded, parent-owned logs."""
+def _stop_new_child(child: subprocess.Popen[bytes]) -> bool:
+    """Stop and reap the exact Popen returned by this starter before rollback."""
+    try:
+        if child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=CHILD_STOP_SECONDS)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=CHILD_STOP_SECONDS)
+        return child.poll() is not None
+    except BaseException:
+        return child.poll() is not None
+
+
+def spawn_direct_child(
+    argv: list[str],
+    root: str | Path,
+    *,
+    on_spawned: Callable[[subprocess.Popen[bytes]], None] | None = None,
+    boundary: Callable[[str], None] | None = None,
+) -> subprocess.Popen[bytes]:
+    """Start the specified direct child and register it before interruptible setup."""
     base = Path(root).resolve(strict=True)
     logs = base / "output/log"
     logs.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1083,6 +1104,9 @@ def spawn_direct_child(argv: list[str], root: str | Path) -> subprocess.Popen[by
     if not getattr(os, "O_NOFOLLOW", 0):
         raise OSError("no-follow log creation is unavailable")
     log_fds: list[int] = []
+    child: subprocess.Popen[bytes] | None = None
+    prior_signal_mask: set[signal.Signals] | None = None
+    signal_mask_active = False
     try:
         for path in paths:
             fd = os.open(path, flags, 0o600)
@@ -1095,25 +1119,81 @@ def spawn_direct_child(argv: list[str], root: str | Path) -> subprocess.Popen[by
                 or info.st_nlink != 1
             ):
                 raise OSError("unsafe task log file")
-        child = subprocess.Popen(
-            argv,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            close_fds=True,
-            start_new_session=True,
-        )
-    except BaseException:
-        for fd in log_fds:
-            os.close(fd)
-        for path in paths[: len(log_fds)]:
+        mask_signals = getattr(signal, "pthread_sigmask", None)
+        if callable(mask_signals):
+            prior_signal_mask = mask_signals(signal.SIG_BLOCK, {signal.SIGINT})
+            if not isinstance(prior_signal_mask, set):
+                raise OSError("could not confirm the prior SIGINT mask")
+            signal_mask_active = True
+        try:
+            child = subprocess.Popen(
+                argv,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                close_fds=True,
+                start_new_session=True,
+            )
+            # No callback or other setup occurs between Popen returning and
+            # publishing the exact handle to the transaction.
+            if callable(on_spawned):
+                on_spawned(child)
+        finally:
+            if signal_mask_active and prior_signal_mask is not None:
+                signal_mask_active = False
+                mask_signals(signal.SIG_SETMASK, prior_signal_mask)
+        if callable(boundary):
+            boundary("after-spawn-registration")
+        child._phase21_log_fds = tuple(log_fds)  # type: ignore[attr-defined]
+        if callable(boundary):
+            boundary("after-log-fd-registration")
+        child._phase21_log_paths = paths  # type: ignore[attr-defined]
+        if callable(boundary):
+            boundary("after-log-path-registration")
+        if callable(boundary):
+            boundary("before-starter-return")
+    except BaseException as caught:
+        if signal_mask_active and prior_signal_mask is not None:
+            signal_mask_active = False
             try:
-                path.unlink()
-            except OSError:
+                mask_signals(signal.SIG_SETMASK, prior_signal_mask)
+            except BaseException:
+                pass
+        child_reaped = child is None or _stop_new_child(child)
+        if child_reaped:
+            if child is not None:
+                _close_child_outputs(child)
+            for fd, path in zip(log_fds, paths):
+                try:
+                    pinned = os.fstat(fd)
+                    current = os.stat(path, follow_symlinks=False)
+                    if (
+                        stat.S_ISREG(current.st_mode)
+                        and (current.st_dev, current.st_ino) == (pinned.st_dev, pinned.st_ino)
+                        and current.st_uid == os.getuid()
+                        and stat.S_IMODE(current.st_mode) & 0o077 == 0
+                        and current.st_nlink == 1
+                    ):
+                        path.unlink()
+                except OSError:
+                    pass
+            for fd in log_fds:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        else:
+            # Keep descriptors and files as recovery evidence if this exact
+            # child could not be confirmed stopped and reaped.
+            if child is not None:
+                child._phase21_log_fds = tuple(log_fds)  # type: ignore[attr-defined]
+                child._phase21_log_paths = paths  # type: ignore[attr-defined]
+        if child is not None:
+            try:
+                caught.phase21_spawned_child = child  # type: ignore[attr-defined]
+            except Exception:
                 pass
         raise
-    child._phase21_log_fds = tuple(log_fds)  # type: ignore[attr-defined]
-    child._phase21_log_paths = paths  # type: ignore[attr-defined]
     return child
 
 
@@ -2985,7 +3065,9 @@ def _assess(
                                 "installed_module_deadline": installed_module_until,
                                 "replace": os.replace,
                                 "restore": os.replace,
-                                "spawn": lambda: spawn_direct_child(child_argv, root),
+                                "spawn_registered": lambda register_child: spawn_direct_child(
+                                    child_argv, root, on_spawned=register_child
+                                ),
                                 "child_identity": lambda child: child_identity(
                                     child,
                                     str(executable),
