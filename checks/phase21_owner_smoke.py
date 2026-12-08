@@ -16,6 +16,7 @@ import os
 import plistlib
 import re
 import selectors
+import select
 import shlex
 import shutil
 import signal
@@ -659,7 +660,12 @@ def parse_adapter_observations(text: str) -> dict[str, str]:
     return signals
 
 
-def observe_child(child: subprocess.Popen[bytes], *, deadline: float = CONTENT_DEADLINE_SECONDS) -> dict[str, str]:
+def observe_child(
+    child: subprocess.Popen[bytes],
+    *,
+    deadline: float = CONTENT_DEADLINE_SECONDS,
+    screen_confirmation: Any = None,
+) -> dict[str, str]:
     """Observe private logs for a bounded interval; human-perceived signals remain separate."""
     if deadline <= 0 or deadline > CONTENT_DEADLINE_SECONDS:
         raise ValueError("invalid fixed content deadline")
@@ -689,7 +695,71 @@ def observe_child(child: subprocess.Popen[bytes], *, deadline: float = CONTENT_D
                 streams.append(data.decode("utf-8", errors="replace"))
         except (OSError, ValueError):
             continue
-    return parse_adapter_observations("\n".join(streams))
+    signals = parse_adapter_observations("\n".join(streams))
+    if callable(screen_confirmation):
+        try:
+            if screen_confirmation(child) is True:
+                signals["visible_screen"] = "observed"
+        except Exception:
+            pass
+    return signals
+
+
+def confirm_visible_screen(window_id: str, *, timeout: float = CONTENT_DEADLINE_SECONDS) -> bool:
+    """Ask for a bounded human observation of the window already attributed to the task child."""
+    if timeout <= 0 or timeout > CONTENT_DEADLINE_SECONDS or not sys.stdin.isatty():
+        return False
+    print(
+        f"Look at the attributable task window {window_id}. Is a first screen visibly rendered? [y/N] ",
+        end="",
+        flush=True,
+    )
+    try:
+        input_fd = sys.stdin.fileno()
+        ready, _, _ = select.select([input_fd], [], [], timeout)
+        if not ready:
+            return False
+        response = os.read(input_fd, 16).decode("ascii", errors="strict")
+        return response.strip().lower() == "y"
+    except (OSError, UnicodeError, ValueError):
+        return False
+
+
+def observe_attributed_child(
+    child: subprocess.Popen[bytes],
+    *,
+    executable: str,
+    helper: str | Path,
+    route_expected: Mapping[str, Any],
+) -> dict[str, str]:
+    """Keep callback signals separate and ask only after matching the child's on-screen window."""
+    signals = observe_child(child)
+    if not child_identity(child, executable):
+        return signals
+    inventory = inventory_host(executable, helper)
+    if not isinstance(inventory, Mapping) or inventory.get("complete") is not True:
+        return signals
+    owner_pid = route_expected.get("owner_pid")
+    owner = [row for row in inventory.get("processes", []) if row.get("pid") == owner_pid]
+    owner_windows = [row for row in inventory.get("windows", []) if row.get("id") == route_expected.get("owner_window")]
+    task = [row for row in inventory.get("processes", []) if row.get("pid") == child.pid]
+    task_windows = [row for row in inventory.get("windows", []) if row.get("pid") == child.pid]
+    if (
+        len(owner) != 1
+        or owner[0].get("start") != route_expected.get("owner_start")
+        or owner[0].get("config") != route_expected.get("owner_config")
+        or len(owner_windows) != 1
+        or owner_windows[0].get("pid") != owner_pid
+        or len(task) != 1
+        or task[0].get("parent_pid") != os.getpid()
+        or task[0].get("executable") != os.path.realpath(executable)
+        or task[0].get("config") != route_expected.get("task_config")
+        or len(task_windows) != 1
+    ):
+        return signals
+    if confirm_visible_screen(task_windows[0]["id"]):
+        signals["visible_screen"] = "observed"
+    return signals
 
 
 def child_identity(child: Any, executable: str, parent_pid: int | None = None) -> bool:
@@ -1249,7 +1319,12 @@ def _assess(request: Mapping[str, Any] | None, *, stage: str, execute: bool = Fa
                                 "restore": os.replace,
                                 "spawn": lambda: spawn_direct_child(child_argv, root),
                                 "child_identity": lambda child: child_identity(child, str(executable)),
-                                "observe": observe_child,
+                                "observe": lambda child: observe_attributed_child(
+                                    child,
+                                    executable=str(executable),
+                                    helper=helper,
+                                    route_expected=expected_route,
+                                ),
                                 "shutdown": lambda child: stop_owned_child(child, executable=str(executable)),
                             }
                             transaction = run_shared_transaction(root, inputs, boundaries)

@@ -1607,6 +1607,69 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         self.assertEqual(unrelated["guest_progress"], "not-observed")
         self.assertEqual(unrelated["video"], "not-observed")
 
+    def test_visible_screen_requires_confirmation_for_the_child_owned_window(self) -> None:
+        class FinishedChild:
+            pid = 4101
+
+            def poll(self):
+                return 0
+
+        with tempfile.TemporaryDirectory(prefix="phase21-visible-confirmation-") as directory:
+            stdout = Path(directory) / "stdout.log"
+            stderr = Path(directory) / "stderr.log"
+            stdout.write_text("xkq:video run=1 mode=real width=256 height=224\n", encoding="utf-8")
+            stderr.write_text("", encoding="utf-8")
+            child = FinishedChild()
+            child._phase21_log_paths = (stdout, stderr)
+            expected = {
+                "owner_pid": 4100,
+                "owner_start": "owner-start",
+                "owner_config": "/synthetic/owner.cfg",
+                "owner_window": "owner-window",
+                "task_config": "/synthetic/task.cfg",
+            }
+            inventory = {
+                "complete": True,
+                "processes": [
+                    {"pid": 4100, "start": "owner-start", "config": "/synthetic/owner.cfg"},
+                    {
+                        "pid": 4101,
+                        "start": "task-start",
+                        "parent_pid": os.getpid(),
+                        "executable": os.path.realpath("/synthetic/RetroArch"),
+                        "config": "/synthetic/task.cfg",
+                    },
+                ],
+                "windows": [
+                    {"id": "owner-window", "pid": 4100},
+                    {"id": "task-window", "pid": 4101},
+                ],
+            }
+            with patch.object(owner_module, "child_identity", return_value=True), patch.object(
+                owner_module, "inventory_host", return_value=inventory
+            ), patch.object(owner_module, "confirm_visible_screen", return_value=True) as confirm:
+                signals = owner_module.observe_attributed_child(
+                    child,
+                    executable="/synthetic/RetroArch",
+                    helper="/synthetic/window-helper",
+                    route_expected=expected,
+                )
+            self.assertEqual(signals["visible_screen"], "observed")
+            confirm.assert_called_once_with("task-window")
+
+            wrong_window_inventory = dict(inventory, windows=[{"id": "owner-window", "pid": 4100}])
+            with patch.object(owner_module, "child_identity", return_value=True), patch.object(
+                owner_module, "inventory_host", return_value=wrong_window_inventory
+            ), patch.object(owner_module, "confirm_visible_screen", return_value=True) as confirm:
+                signals = owner_module.observe_attributed_child(
+                    child,
+                    executable="/synthetic/RetroArch",
+                    helper="/synthetic/window-helper",
+                    route_expected=expected,
+                )
+            self.assertEqual(signals["visible_screen"], "not-observed")
+            confirm.assert_not_called()
+
     def test_observation_document_serializes_only_the_validated_allowlist(self) -> None:
         record = {
             "schema": "phase21-owner-observation-v1",
