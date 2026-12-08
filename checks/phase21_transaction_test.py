@@ -1293,7 +1293,7 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertEqual((record["status"], record["decision_reason"]), ("blocked", "runtime.cancelled"))
             self.assertEqual(record["effects"], {"install": 0, "launch": 0, "shutdown": 0, "restore": 0})
             self.assertNotIn(str(root), json.dumps(record))
-            remove_root.assert_called_once_with(root)
+            remove_root.assert_called_once_with(root, binding={})
 
     def test_assessment_preserves_root_when_lease_marker_ownership_changes(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-assess-lease-owner-change-") as directory:
@@ -2519,12 +2519,14 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="phase21-private-acl-") as directory:
             parent = Path(directory).resolve(strict=True)
             with patch.object(transaction_module, "_native_directory_acl_present", return_value=False):
-                root = owner_module.create_private_root(parent)
+                root_binding: dict[str, object] = {}
+                root = owner_module.create_private_root(parent, root_binding=root_binding)
                 self.assertTrue((root / "phase21-owner").is_file())
                 with patch.object(transaction_module, "_native_directory_acl_present", return_value=True):
-                    self.assertFalse(owner_module._safe_remove_root(root))
+                    self.assertFalse(owner_module._safe_remove_root(root, binding=root_binding))
                     self.assertTrue(root.exists(), "ACL refusal must preserve private recovery data")
-                self.assertTrue(owner_module._safe_remove_root(root))
+                self.assertTrue(owner_module._safe_remove_root(root, binding=root_binding))
+                owner_module._close_root_binding(root_binding)
 
             for acl_source in (
                 patch.object(transaction_module, "_native_directory_acl_present", return_value=True),
@@ -2581,6 +2583,54 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                         owner_module._validate_handoff_directory(store)
             finally:
                 shutil.rmtree(store)
+
+    def test_root_cleanup_restores_replaced_symlink_without_touching_target_task_root(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-root-cleanup-symlink-race-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            first_binding: dict[str, object] = {}
+            second_binding: dict[str, object] = {}
+            first = owner_module.create_private_root(parent, root_binding=first_binding)
+            second = owner_module.create_private_root(parent, root_binding=second_binding)
+            lease = second / ".phase21-lease"
+            lease.mkdir(mode=0o700)
+            (lease / "owner").write_text("synthetic-live-lease\n", encoding="ascii")
+            (lease / "owner").chmod(0o600)
+            journal = second / ".phase21-journal.json"
+            journal.write_bytes(b"synthetic recovery journal")
+            journal.chmod(0o600)
+            backup = second / ".phase21-original-backup"
+            backup.write_bytes(b"synthetic exact backup")
+            backup.chmod(0o600)
+            before = {
+                "marker": (second / "phase21-owner").read_bytes(),
+                "lease": (lease / "owner").read_bytes(),
+                "journal": journal.read_bytes(),
+                "backup": backup.read_bytes(),
+            }
+
+            def replace_registered_root(boundary: str) -> None:
+                if boundary != "before-root-quarantine":
+                    return
+                (first / "phase21-owner").unlink()
+                first.rmdir()
+                first.symlink_to(second, target_is_directory=True)
+
+            try:
+                self.assertFalse(
+                    owner_module._safe_remove_root(
+                        first,
+                        binding=first_binding,
+                        boundary=replace_registered_root,
+                    )
+                )
+                self.assertTrue(first.is_symlink(), "the replacement entry must be restored without following it")
+                self.assertEqual((second / "phase21-owner").read_bytes(), before["marker"])
+                self.assertEqual((lease / "owner").read_bytes(), before["lease"])
+                self.assertEqual(journal.read_bytes(), before["journal"])
+                self.assertEqual(backup.read_bytes(), before["backup"])
+            finally:
+                owner_module._close_root_binding(first_binding)
+                owner_module._close_root_binding(second_binding)
 
     def test_configured_core_symlink_loop_is_fixed_route_refusal(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-config-loop-") as directory:

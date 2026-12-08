@@ -43,6 +43,7 @@ from phase21_transaction import (
     validate_record,
     validate_route,
     _check_private_directory,
+    _directory_acl_fingerprint,
     _open_private_directory,
     trusted_directory_identity,
 )
@@ -186,6 +187,7 @@ def create_private_root(
     *,
     on_register: Callable[[Path], None] | None = None,
     boundary: Callable[[str], None] | None = None,
+    root_binding: dict[str, Any] | None = None,
 ) -> Path:
     """Create one private scratch root after registering its unique intended path."""
     if not getattr(os, "O_NOFOLLOW", 0) or not getattr(os, "O_DIRECTORY", 0):
@@ -248,6 +250,25 @@ def create_private_root(
         _check_private_directory(parent, parent_identity, parent_fd)
         os.fsync(root_fd)
         os.fsync(parent_fd)
+        if root_binding is not None:
+            pinned_parent_fd = os.dup(parent_fd)
+            try:
+                pinned_root_fd = os.dup(root_fd)
+            except BaseException:
+                os.close(pinned_parent_fd)
+                raise
+            root_binding.update(
+                {
+                    "root": root,
+                    "name": name,
+                    "parent": parent,
+                    "parent_fd": pinned_parent_fd,
+                    "root_fd": pinned_root_fd,
+                    "parent_identity": parent_identity,
+                    "root_identity": root_identity,
+                    "marker_identity": marker_identity,
+                }
+            )
         successful = True
         return root
     except PrivateInputError:
@@ -2160,19 +2181,170 @@ def _admission_status(
         return result, areas, admission_status, admission_reason, identities
 
 
-def _safe_remove_root(root: Path) -> bool:
-    parent_fd = root_fd = marker_fd = -1
+def _rename_noreplace_at(directory_fd: int, source: str, destination: str) -> None:
+    """Atomically rename one directory entry without replacing an existing name."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        rename = getattr(libc, "renameatx_np", None)
+        flags = 0x00000004  # RENAME_EXCL
+    elif sys.platform.startswith("linux"):
+        rename = getattr(libc, "renameat2", None)
+        flags = 0x00000001  # RENAME_NOREPLACE
+    else:
+        rename = None
+        flags = 0
+    if rename is None:
+        raise OSError(getattr(os, "ENOTSUP", 95), "no-replace rename is unavailable")
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    result = rename(directory_fd, os.fsencode(source), directory_fd, os.fsencode(destination), flags)
+    if result != 0:
+        error_number = ctypes.get_errno()
+        raise OSError(error_number or getattr(os, "EIO", 5), "no-replace rename failed")
+
+
+def _assessment_has_unresolved_transaction_at(root_fd: int) -> bool:
+    for name in (".phase21-journal.json", ".phase21-original-backup"):
+        try:
+            os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+        return True
     try:
-        resolved = root.resolve(strict=True)
-        base = Path(tempfile.gettempdir()).resolve(strict=True)
-        if resolved == base or not resolved.is_relative_to(base):
+        fd = os.open(".phase21-attempt.json", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=root_fd)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    try:
+        info = os.fstat(fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) & 0o077
+            or info.st_size > 4096
+        ):
+            return True
+        payload = os.read(fd, 4097)
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+    if len(payload) > 4096:
+        return True
+    try:
+        value = json.loads(payload.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        return True
+    return not isinstance(value, dict) or value.get("state") not in {"completed", "consumed"}
+
+
+def _private_tree_owned_and_nofollow(directory_fd: int) -> bool:
+    """Require every cleanup entry to remain a private current-UID file or directory."""
+    try:
+        for name in os.listdir(directory_fd):
+            info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            if stat.S_ISLNK(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
+                return False
+            if stat.S_ISDIR(info.st_mode):
+                child_fd = os.open(
+                    name,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                    dir_fd=directory_fd,
+                )
+                try:
+                    child_info = os.fstat(child_fd)
+                    if (
+                        (child_info.st_dev, child_info.st_ino) != (info.st_dev, info.st_ino)
+                        or _directory_acl_fingerprint(child_fd)
+                        != hashlib.sha256(b"phase21-no-extended-acl-v1").hexdigest()
+                        or not _private_tree_owned_and_nofollow(child_fd)
+                    ):
+                        return False
+                finally:
+                    os.close(child_fd)
+            elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return False
+        return True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _safe_remove_root(
+    root: Path,
+    *,
+    binding: Mapping[str, Any] | None = None,
+    boundary: Callable[[str], None] | None = None,
+) -> bool:
+    """Remove only the exact assessment root pinned at creation, using a quarantine rename."""
+    if not isinstance(binding, Mapping) or binding.get("root") != root:
+        return False
+    parent_fd = binding.get("parent_fd", -1)
+    root_fd = binding.get("root_fd", -1)
+    parent = binding.get("parent")
+    name = binding.get("name")
+    parent_identity = binding.get("parent_identity")
+    root_identity = binding.get("root_identity")
+    marker_identity = binding.get("marker_identity")
+    if (
+        type(parent_fd) is not int
+        or type(root_fd) is not int
+        or parent_fd < 0
+        or root_fd < 0
+        or not isinstance(parent, Path)
+        or not isinstance(name, str)
+        or Path(name).name != name
+        or not isinstance(parent_identity, Mapping)
+        or not isinstance(root_identity, Mapping)
+        or not isinstance(marker_identity, tuple)
+    ):
+        return False
+
+    quarantine = f".{name}.cleanup-{uuid.uuid4().hex}"
+    quarantined = False
+    removal_started = False
+
+    def root_fd_identity_ok() -> bool:
+        try:
+            info = os.fstat(root_fd)
+            component = root_identity["components"][-1]
+            return (
+                (info.st_dev, info.st_ino, info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode))
+                == (component["dev"], component["ino"], component["uid"], component["gid"], component["mode"])
+                and _directory_acl_fingerprint(root_fd) == component["acl_sha256"]
+            )
+        except (OSError, KeyError, IndexError, TypeError, RuntimeError, ValueError):
             return False
-        parent = resolved.parent
-        parent_identity, parent_fd = _open_private_directory(parent)
-        root_identity, root_fd = _open_private_directory(resolved)
+
+    def restore_quarantine() -> bool:
+        try:
+            os.stat(quarantine, dir_fd=parent_fd, follow_symlinks=False)
+            # The quarantined name may be the replacement symlink/directory
+            # detected after the rename. Restore that entry without following
+            # it; never unlink it or traverse its target.
+            _rename_noreplace_at(parent_fd, quarantine, name)
+            os.fsync(parent_fd)
+            return True
+        except OSError:
+            return False
+
+    marker_fd = -1
+    try:
+        if not getattr(shutil.rmtree, "avoids_symlink_attacks", False):
+            return False
         _check_private_directory(parent, parent_identity, parent_fd)
-        _check_private_directory(resolved, root_identity, root_fd)
-        info = os.fstat(root_fd)
+        if not root_fd_identity_ok():
+            return False
+        entry = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        pinned_root = os.fstat(root_fd)
+        if (
+            not stat.S_ISDIR(entry.st_mode)
+            or stat.S_ISLNK(entry.st_mode)
+            or (entry.st_dev, entry.st_ino) != (pinned_root.st_dev, pinned_root.st_ino)
+        ):
+            return False
         marker_fd = os.open(
             "phase21-owner",
             os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
@@ -2181,35 +2353,72 @@ def _safe_remove_root(root: Path) -> bool:
         marker_info = os.fstat(marker_fd)
         marker_text = os.read(marker_fd, 256).decode("utf-8", errors="strict")
         if (
-            resolved == base
-            or not stat.S_ISDIR(info.st_mode)
-            or info.st_uid != os.getuid()
-            or stat.S_IMODE(info.st_mode) != 0o700
-            or not stat.S_ISREG(marker_info.st_mode)
+            not stat.S_ISREG(marker_info.st_mode)
             or marker_info.st_uid != os.getuid()
             or stat.S_IMODE(marker_info.st_mode) != 0o600
             or marker_info.st_nlink != 1
+            or (marker_info.st_dev, marker_info.st_ino) != marker_identity
             or marker_text != OWNER_MARKER + "\n"
+            or _assessment_has_unresolved_transaction_at(root_fd)
+            or ".phase21-lease" in os.listdir(root_fd)
+            or not _private_tree_owned_and_nofollow(root_fd)
         ):
             return False
+        if callable(boundary):
+            boundary("before-root-quarantine")
         _check_private_directory(parent, parent_identity, parent_fd)
-        _check_private_directory(resolved, root_identity, root_fd)
-        # dir_fd makes rmtree operate beneath the pinned temporary parent. Its
-        # fd-based traversal refuses symlink substitutions on supported POSIX
-        # platforms; the mode and ACL chain are checked immediately beforehand.
-        shutil.rmtree(resolved.name, dir_fd=parent_fd)
+        _rename_noreplace_at(parent_fd, name, quarantine)
+        quarantined = True
+        os.fsync(parent_fd)
+        moved = os.stat(quarantine, dir_fd=parent_fd, follow_symlinks=False)
+        pinned_root = os.fstat(root_fd)
+        if (
+            not stat.S_ISDIR(moved.st_mode)
+            or stat.S_ISLNK(moved.st_mode)
+            or (moved.st_dev, moved.st_ino) != (pinned_root.st_dev, pinned_root.st_ino)
+        ):
+            restore_quarantine()
+            return False
+        if (
+            not root_fd_identity_ok()
+            or _assessment_has_unresolved_transaction_at(root_fd)
+            or ".phase21-lease" in os.listdir(root_fd)
+            or not _private_tree_owned_and_nofollow(root_fd)
+        ):
+            restore_quarantine()
+            return False
+        if callable(boundary):
+            boundary("after-root-quarantine")
+        removal_started = True
+        shutil.rmtree(quarantine, dir_fd=parent_fd)
         os.fsync(parent_fd)
         _check_private_directory(parent, parent_identity, parent_fd)
-        return not resolved.exists()
-    except Exception:
+        try:
+            os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            return False
+        except FileNotFoundError:
+            return True
+    except BaseException:
+        if quarantined and not removal_started:
+            restore_quarantine()
         return False
     finally:
-        for descriptor in (marker_fd, root_fd, parent_fd):
-            if descriptor >= 0:
-                try:
-                    os.close(descriptor)
-                except OSError:
-                    pass
+        if marker_fd >= 0:
+            try:
+                os.close(marker_fd)
+            except OSError:
+                pass
+
+
+def _close_root_binding(binding: dict[str, Any]) -> None:
+    for descriptor_name in ("root_fd", "parent_fd"):
+        descriptor = binding.get(descriptor_name)
+        if type(descriptor) is int and descriptor >= 0:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+            binding[descriptor_name] = -1
 
 
 def _controls_passed(controls: Mapping[str, str]) -> bool:
@@ -3050,6 +3259,7 @@ def _assess(
         root = Path(create_private_root(
             on_register=register_root_path,
             boundary=setup_boundary,
+            root_binding=root_binding,
         ))
         lease_owner = acquire_task_lease(root, boundary=setup_boundary)
         controls, timings_ms = run_retained_controls(root)
@@ -3341,12 +3551,13 @@ def _assess(
             root_exists = False
         except OSError:
             root_exists = True
-        cleanup_ok = _safe_remove_root(root) if root_exists else True
+        cleanup_ok = _safe_remove_root(root, binding=root_binding) if root_exists else True
     if not preserve_root:
         cleanup = {"scratch_removed": cleanup_ok, "staging_removed": cleanup_ok, "child_reaped": True}
     if not cleanup_ok:
         if not preserve_root:
             status, reason = "rollback-blocked", "runtime.rollback-incomplete"
+    _close_root_binding(root_binding)
     record = build_observation_record(
         stage=stage,
         status=status,
