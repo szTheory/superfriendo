@@ -58,6 +58,8 @@ HANDOFF_TTL_NS = 5 * 60 * 1_000_000_000
 MAX_HANDOFF_BYTES = 16 * 1024
 CONTENT_DEADLINE_SECONDS = 30.0
 CHILD_STOP_SECONDS = 3.0
+RETROARCH_BUNDLE_IDENTIFIERS = {"com.libretro.RetroArch", "com.libretro.dist.RetroArch"}
+RETROARCH_TEAM_IDENTIFIERS = {"UK699V5ZS8"}
 _JSON_PREFIX = "# Phase 21 owner-local first-screen observation\n\nSanitized, allowlist-only machine record. Private image, source, module, process, window, and log identities are excluded.\n\n```json\n"
 _JSON_SUFFIX = "```\n"
 _READINESS = re.compile(
@@ -147,17 +149,16 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
         raise PrivateInputError("scene-receipt-invalid")
     if "runtime" in value:
         runtime = value["runtime"]
-        if not isinstance(runtime, dict) or set(runtime) != {"executable", "destination", "route_expected"}:
+        if not isinstance(runtime, dict) or set(runtime) != {"destination", "route_expected"}:
             raise PrivateInputError("runtime.route-unverified")
-        for key in ("executable", "destination"):
-            path_value = runtime[key]
-            if (
-                not isinstance(path_value, str)
-                or not Path(path_value).is_absolute()
-                or len(path_value) > 2048
-                or any(ord(char) < 0x20 or ord(char) == 0x7f for char in path_value)
-            ):
-                raise PrivateInputError("runtime.route-unverified")
+        path_value = runtime["destination"]
+        if (
+            not isinstance(path_value, str)
+            or not Path(path_value).is_absolute()
+            or len(path_value) > 2048
+            or any(ord(char) < 0x20 or ord(char) == 0x7f for char in path_value)
+        ):
+            raise PrivateInputError("runtime.route-unverified")
         route = runtime["route_expected"]
         route_keys = {"owner_pid", "owner_start", "owner_config", "owner_window"}
         if (
@@ -295,14 +296,14 @@ def _parse_config_arg(argv: list[str]) -> str | None:
     return found[0]
 
 
-def parse_process_snapshot(text: str, expected_executable: str) -> dict[str, Any]:
+def parse_process_snapshot(text: str, expected_executable: str | None) -> dict[str, Any]:
     """Parse bounded `ps -ww` rows, keeping only exact-executable process facts."""
     if not isinstance(text, str) or not text or len(text.encode("utf-8", errors="ignore")) > MAX_PROCESS_BYTES:
         return {"complete": False, "processes": [], "windows": []}
     lines = text.splitlines()
     if not lines or len(lines) > MAX_PROCESS_ROWS:
         return {"complete": False, "processes": [], "windows": []}
-    wanted = os.path.realpath(expected_executable)
+    wanted = os.path.realpath(expected_executable) if expected_executable is not None else None
     processes: list[dict[str, Any]] = []
     seen: set[int] = set()
     try:
@@ -318,19 +319,22 @@ def parse_process_snapshot(text: str, expected_executable: str) -> dict[str, Any
             if pid <= 0 or parent <= 0 or not start or not argv:
                 return {"complete": False, "processes": [], "windows": []}
             executable = argv[0]
-            if os.path.realpath(executable) != wanted:
+            canonical_executable = os.path.realpath(executable)
+            if wanted is not None and canonical_executable != wanted:
                 continue
             if pid in seen:
                 return {"complete": False, "processes": [], "windows": []}
             seen.add(pid)
             config = _parse_config_arg(argv)
             if config is None:
+                if wanted is None:
+                    continue
                 return {"complete": False, "processes": [], "windows": []}
             processes.append(
                 {
                     "pid": pid,
                     "start": start,
-                    "executable": wanted,
+                    "executable": canonical_executable,
                     "parent_pid": parent,
                     "config": os.path.realpath(config),
                 }
@@ -493,7 +497,7 @@ def compile_window_helper(root: Path) -> Path | None:
     return binary
 
 
-def inventory_host(expected_executable: str, helper: str | Path, *, timeout: float = 3.0) -> dict[str, Any]:
+def inventory_host(expected_executable: str | None, helper: str | Path, *, timeout: float = 3.0) -> dict[str, Any]:
     """Take a bounded positive-control process snapshot and independent window-PID inventory."""
     own_pid = os.getpid()
     check_code, check_out, _ = _run_bounded(
@@ -1485,9 +1489,188 @@ def _handoff_target_identity(raw_path: Any, *, executable: bool) -> dict[str, An
         os.close(fd)
 
 
-def _assessment_binding(request: Mapping[str, Any], identities: Mapping[str, Any]) -> str:
+def _read_verified_regular_bytes(path: Path, *, limit: int, allowed_uids: set[int]) -> tuple[bytes, dict[str, Any]]:
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if not nofollow:
+        raise PrivateInputError("runtime.identity-changed")
+    fd = -1
+    try:
+        resolved = path.resolve(strict=True)
+        if str(path) != str(resolved):
+            raise PrivateInputError("runtime.identity-changed")
+        path_info = path.lstat()
+        if not stat.S_ISREG(path_info.st_mode) or path_info.st_uid not in allowed_uids or path_info.st_nlink != 1:
+            raise PrivateInputError("runtime.identity-changed")
+        fd = os.open(resolved, os.O_RDONLY | nofollow)
+        before = os.fstat(fd)
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or before.st_uid not in allowed_uids
+            or before.st_nlink != 1
+            or (before.st_dev, before.st_ino) != (path_info.st_dev, path_info.st_ino)
+            or before.st_size > limit
+        ):
+            raise PrivateInputError("runtime.identity-changed")
+        chunks: list[bytes] = []
+        remaining = limit + 1
+        while remaining:
+            block = os.read(fd, min(64 * 1024, remaining))
+            if not block:
+                break
+            chunks.append(block)
+            remaining -= len(block)
+        data = b"".join(chunks)
+        after = os.fstat(fd)
+        final_path = resolved.lstat()
+        fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns", "st_uid", "st_gid", "st_mode", "st_nlink")
+        if (
+            len(data) > limit
+            or any(getattr(before, field) != getattr(after, field) for field in fields)
+            or (final_path.st_dev, final_path.st_ino) != (after.st_dev, after.st_ino)
+            or len(data) != after.st_size
+        ):
+            raise PrivateInputError("runtime.identity-changed")
+        return data, {
+            "path": str(resolved),
+            "dev": after.st_dev,
+            "ino": after.st_ino,
+            "size": after.st_size,
+            "sha256": _sha256(data),
+            "mode": stat.S_IMODE(after.st_mode),
+            "uid": after.st_uid,
+            "gid": after.st_gid,
+            "mtime_ns": after.st_mtime_ns,
+            "ctime_ns": after.st_ctime_ns,
+        }
+    except OSError as exc:
+        raise PrivateInputError("runtime.identity-changed") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _retroarch_bundle_identity(executable: str | Path) -> dict[str, Any]:
+    """Verify a canonical, signed RetroArch macOS app bundle and its arm64 build identity."""
+    if sys.platform != "darwin" or os.uname().machine.lower() not in {"arm64", "aarch64"}:
+        raise PrivateInputError("runtime.route-unverified")
+    path = Path(executable)
+    try:
+        resolved = path.resolve(strict=True)
+        if str(path) != str(resolved) or resolved.parent.name != "MacOS" or resolved.parent.parent.name != "Contents":
+            raise PrivateInputError("runtime.identity-changed")
+        bundle = resolved.parents[2]
+        if not bundle.name.startswith("RetroArch") or not bundle.name.endswith(".app"):
+            raise PrivateInputError("runtime.route-unverified")
+        if str(bundle.resolve(strict=True)) != str(bundle):
+            raise PrivateInputError("runtime.identity-changed")
+        plist_path = bundle / "Contents" / "Info.plist"
+        plist_bytes, plist_identity = _read_verified_regular_bytes(
+            plist_path, limit=256 * 1024, allowed_uids={0, os.getuid()}
+        )
+        info = plistlib.loads(plist_bytes)
+    except (OSError, ValueError, plistlib.InvalidFileException) as exc:
+        raise PrivateInputError("runtime.identity-changed") from exc
+    if not isinstance(info, dict):
+        raise PrivateInputError("runtime.route-unverified")
+    bundle_id = info.get("CFBundleIdentifier")
+    executable_name = info.get("CFBundleExecutable")
+    bundle_name = info.get("CFBundleName") or info.get("CFBundleDisplayName")
+    version = info.get("CFBundleShortVersionString")
+    build = info.get("CFBundleVersion")
+    if (
+        bundle_id not in RETROARCH_BUNDLE_IDENTIFIERS
+        or executable_name != resolved.name
+        or not isinstance(bundle_name, str)
+        or not bundle_name.startswith("RetroArch")
+        or info.get("CFBundlePackageType") != "APPL"
+        or not isinstance(version, str)
+        or not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][A-Za-z0-9.-]+)?", version)
+        or not isinstance(build, (str, int))
+        or not str(build)
+    ):
+        raise PrivateInputError("runtime.route-unverified")
+    verify_code, _verify_out, _verify_err = _run_bounded(
+        ["/usr/bin/codesign", "--verify", "--strict", str(bundle)], timeout=10, limit=64 * 1024
+    )
+    display_code, display_out, display_err = _run_bounded(
+        ["/usr/bin/codesign", "-dv", "--verbose=4", str(bundle)], timeout=10, limit=64 * 1024
+    )
+    signature = (display_out + display_err).decode("utf-8", errors="strict")
+    signature_fields: dict[str, str] = {}
+    for line in signature.splitlines():
+        key, separator, value = line.partition("=")
+        if separator and key in {"Identifier", "TeamIdentifier"}:
+            if key in signature_fields:
+                raise PrivateInputError("runtime.route-unverified")
+            signature_fields[key] = value
+    if (
+        verify_code != 0
+        or display_code != 0
+        or signature_fields.get("Identifier") != bundle_id
+        or signature_fields.get("TeamIdentifier") not in RETROARCH_TEAM_IDENTIFIERS
+    ):
+        raise PrivateInputError("runtime.route-unverified")
+    arch_code, arch_out, arch_err = _run_bounded(
+        ["/usr/bin/lipo", "-archs", str(resolved)], timeout=10, limit=64 * 1024
+    )
+    try:
+        arch_text = (arch_out + arch_err).decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise PrivateInputError("runtime.route-unverified") from exc
+    architectures = sorted(set(re.findall(r"\b(?:arm64|x86_64|i386|arm64e)\b", arch_text)))
+    if arch_code != 0 or "arm64" not in architectures:
+        raise PrivateInputError("runtime.route-unverified")
+    return {
+        "executable": str(resolved),
+        "bundle_path": str(bundle),
+        "bundle_identifier": bundle_id,
+        "version": version,
+        "build": str(build),
+        "architectures": architectures,
+        "team_identifier": signature_fields["TeamIdentifier"],
+        "info_plist_identity": plist_identity,
+    }
+
+
+def _resolve_retroarch_app(route_expected: Mapping[str, Any], root: Path) -> dict[str, Any]:
+    """Derive and verify RetroArch from the requested live PID, never from a path field."""
+    required = {"owner_pid", "owner_start", "owner_config", "owner_window"}
+    if not isinstance(route_expected, Mapping) or set(route_expected) != required:
+        raise PrivateInputError("runtime.route-unverified")
+    helper = compile_window_helper(root)
+    if helper is None:
+        raise PrivateInputError("runtime.route-unverified")
+    inventory = inventory_host(None, helper)
+    owner_rows = [row for row in inventory.get("processes", []) if row.get("pid") == route_expected["owner_pid"]]
+    if len(owner_rows) != 1:
+        raise PrivateInputError("runtime.route-unverified")
+    owner = owner_rows[0]
+    app = _retroarch_bundle_identity(owner.get("executable", ""))
+    task_config = root / "retroarch-task.cfg"
+    expected_route = {
+        "task_executable": app["executable"],
+        "task_config": str(task_config.resolve(strict=False)),
+        **dict(route_expected),
+    }
+    route = validate_owner_route(inventory, expected_route)
+    if route.get("eligible") is not True:
+        raise PrivateInputError(str(route.get("reason", "runtime.route-unverified")))
+    executable_identity = _handoff_target_identity(app["executable"], executable=True)
+    return {
+        "application": app,
+        "executable": app["executable"],
+        "executable_identity": executable_identity,
+        "helper": helper,
+        "inventory": inventory,
+        "expected_route": expected_route,
+    }
+
+
+def _assessment_binding(
+    request: Mapping[str, Any], identities: Mapping[str, Any], app_runtime: Mapping[str, Any]
+) -> str:
     runtime = request.get("runtime")
-    if not isinstance(runtime, Mapping) or set(runtime) != {"executable", "destination", "route_expected"}:
+    if not isinstance(runtime, Mapping) or set(runtime) != {"destination", "route_expected"}:
         raise PrivateInputError("runtime.route-unverified")
     route = runtime["route_expected"]
     if not isinstance(route, Mapping) or set(route) != {"owner_pid", "owner_start", "owner_config", "owner_window"}:
@@ -1500,7 +1683,8 @@ def _assessment_binding(request: Mapping[str, Any], identities: Mapping[str, Any
             for key in ("image_revision", "image_identity", "image_size", "model_revision", "source_identities")
         },
         "targets": {
-            "executable": _handoff_target_identity(runtime["executable"], executable=True),
+            "application": app_runtime.get("application"),
+            "executable": app_runtime.get("executable_identity"),
             "destination": _handoff_target_identity(runtime["destination"], executable=False),
         },
     }
@@ -1747,37 +1931,34 @@ def _assess(
                 status, reason = "eligible", "none"
                 if stage == "assess" and binding_capture is not None:
                     try:
-                        binding_capture["binding_sha256"] = _assessment_binding(request, identities)
+                        runtime = request.get("runtime")
+                        if not isinstance(runtime, Mapping):
+                            raise PrivateInputError("runtime.route-unverified")
+                        app_runtime = _resolve_retroarch_app(runtime.get("route_expected"), root)
+                        binding_capture["binding_sha256"] = _assessment_binding(request, identities, app_runtime)
                     except PrivateInputError as exc:
                         status, reason = "blocked", exc.reason
                 if execute:
                     runtime = request.get("runtime")
-                    if not isinstance(runtime, Mapping) or set(runtime) != {
-                        "executable", "destination", "route_expected"
-                    }:
+                    if not isinstance(runtime, Mapping) or set(runtime) != {"destination", "route_expected"}:
                         status, reason = "blocked", "runtime.route-unverified"
                     else:
                         try:
-                            current_binding = _assessment_binding(request, identities)
+                            app_runtime = _resolve_retroarch_app(runtime["route_expected"], root)
+                            current_binding = _assessment_binding(request, identities, app_runtime)
                             if (
                                 expected_handoff_binding is None
                                 or current_binding != expected_handoff_binding
                             ):
                                 raise PrivateInputError("runtime.identity-changed")
-                            executable = Path(str(runtime["executable"])).resolve(strict=True)
+                            executable = Path(app_runtime["executable"]).resolve(strict=True)
                             destination = Path(str(runtime["destination"])).resolve(strict=True)
-                            executable_info = _safe_regular_file(executable)
-                            if not os.access(executable, os.X_OK) or executable_info.st_mode & 0o111 == 0:
+                            if not os.access(executable, os.X_OK) or not app_runtime["executable_identity"]["mode"] & 0o111:
                                 raise PrivateInputError("runtime.identity-changed")
                             task_config = build_task_config(root)
-                            helper = compile_window_helper(root)
-                            if helper is None:
-                                raise PrivateInputError("runtime.route-unverified")
-                            expected_route = {
-                                "task_executable": str(executable),
-                                "task_config": str(task_config.resolve(strict=True)),
-                                **runtime["route_expected"],
-                            }
+                            helper = app_runtime["helper"]
+                            expected_route = dict(app_runtime["expected_route"])
+                            expected_route["task_config"] = str(task_config.resolve(strict=True))
                             candidate = root / "candidate-retention/candidate/xkq_libretro.dylib"
                             content = Path(str(snapshot["path"]))
                             child_argv = build_child_argv(executable, task_config, destination, content, root)

@@ -558,6 +558,7 @@ def validate_owner_route(
     if (
         len(owner) != 1
         or owner[0]["start"] != expected["owner_start"]
+        or owner[0]["executable"] != expected["task_executable"]
         or owner[0]["config"] != expected["owner_config"]
         or len(owner_windows) != 1
         or owner_windows[0]["pid"] != owner_pid
