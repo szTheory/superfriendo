@@ -1695,6 +1695,62 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 with self.assertRaises(owner_module.PrivateInputError):
                     owner_module._retroarch_bundle_identity(executable.resolve())
 
+    def test_system_owned_executable_requires_trusted_retroarch_identity(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-system-retroarch-") as directory:
+            executable = Path(directory) / "RetroArch.app" / "Contents" / "MacOS" / "RetroArch"
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b"synthetic system application binary")
+            executable.chmod(0o755)
+            bundle = executable.resolve().parents[2]
+            info_path = bundle / "Contents" / "Info.plist"
+            trusted_application = {
+                "executable": str(executable.resolve()),
+                "bundle_path": str(bundle),
+                "bundle_identifier": "com.libretro.RetroArch",
+                "version": "1.22.2",
+                "build": "synthetic-build",
+                "architectures": ["arm64"],
+                "team_identifier": "UK699V5ZS8",
+                "info_plist_identity": {"path": str(info_path), "sha256": "a" * 64},
+            }
+            real_fstat = os.fstat
+            executable_inode = executable.stat().st_ino
+
+            def report_system_owner(fd: int):
+                actual = real_fstat(fd)
+                if actual.st_ino != executable_inode:
+                    return actual
+                values = (
+                    actual.st_mode,
+                    actual.st_ino,
+                    actual.st_dev,
+                    actual.st_nlink,
+                    0,
+                    actual.st_gid,
+                    actual.st_size,
+                    actual.st_atime,
+                    actual.st_mtime,
+                    actual.st_ctime,
+                )
+                return os.stat_result(values)
+
+            with patch.object(owner_module.os, "fstat", side_effect=report_system_owner):
+                identity = owner_module._handoff_target_identity(
+                    str(executable.resolve()), executable=True, trusted_application=trusted_application
+                )
+                self.assertEqual(identity["uid"], 0)
+                with self.assertRaises(owner_module.PrivateInputError):
+                    owner_module._handoff_target_identity(str(executable.resolve()), executable=True)
+                with self.assertRaises(owner_module.PrivateInputError):
+                    owner_module._handoff_target_identity(
+                        str(executable.resolve()), executable=False, trusted_application=trusted_application
+                    )
+                untrusted = dict(trusted_application, team_identifier="com.example.untrusted")
+                with self.assertRaises(owner_module.PrivateInputError):
+                    owner_module._handoff_target_identity(
+                        str(executable.resolve()), executable=True, trusted_application=untrusted
+                    )
+
     def test_retroarch_resolution_uses_verified_owner_process_executable(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-retroarch-route-") as directory:
             executable = Path(directory) / "RetroArch.app" / "Contents" / "MacOS" / "RetroArch"

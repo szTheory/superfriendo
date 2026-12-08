@@ -1427,7 +1427,38 @@ def _record_fingerprint(record: Mapping[str, Any]) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _handoff_target_identity(raw_path: Any, *, executable: bool) -> dict[str, Any]:
+def _trusted_retroarch_application(raw_path: str, application: Any) -> bool:
+    if not isinstance(application, Mapping):
+        return False
+    executable = Path(raw_path)
+    bundle = Path(str(application.get("bundle_path", "")))
+    architectures = application.get("architectures")
+    plist_identity = application.get("info_plist_identity")
+    if (
+        application.get("executable") != raw_path
+        or not bundle.is_absolute()
+        or len(executable.parents) <= 2
+        or executable.parents[2] != bundle
+        or application.get("bundle_identifier") not in RETROARCH_BUNDLE_IDENTIFIERS
+        or application.get("team_identifier") not in RETROARCH_TEAM_IDENTIFIERS
+        or not isinstance(architectures, list)
+        or "arm64" not in architectures
+        or not isinstance(application.get("version"), str)
+        or re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][A-Za-z0-9.-]+)?", application["version"]) is None
+        or not isinstance(application.get("build"), str)
+        or not application["build"]
+        or not isinstance(plist_identity, Mapping)
+        or plist_identity.get("path") != str(bundle / "Contents" / "Info.plist")
+        or not isinstance(plist_identity.get("sha256"), str)
+        or re.fullmatch(r"[0-9a-f]{64}", plist_identity["sha256"]) is None
+    ):
+        return False
+    return True
+
+
+def _handoff_target_identity(
+    raw_path: Any, *, executable: bool, trusted_application: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     if not isinstance(raw_path, str) or not Path(raw_path).is_absolute():
         raise PrivateInputError("runtime.route-unverified")
     path = Path(raw_path)
@@ -1441,9 +1472,14 @@ def _handoff_target_identity(raw_path: Any, *, executable: bool) -> dict[str, An
         raise PrivateInputError("runtime.identity-changed") from exc
     try:
         before = os.fstat(fd)
+        trusted_system_executable = (
+            executable
+            and before.st_uid == 0
+            and _trusted_retroarch_application(str(resolved), trusted_application)
+        )
         if (
             not stat.S_ISREG(before.st_mode)
-            or before.st_uid != os.getuid()
+            or before.st_uid != os.getuid() and not trusted_system_executable
             or before.st_nlink != 1 and not executable
             or executable and before.st_mode & 0o111 == 0
         ):
@@ -1719,7 +1755,9 @@ def _resolve_retroarch_app(route_expected: Mapping[str, Any], root: Path) -> dic
     route = validate_owner_route(inventory, expected_route)
     if route.get("eligible") is not True:
         raise PrivateInputError(str(route.get("reason", "runtime.route-unverified")))
-    executable_identity = _handoff_target_identity(app["executable"], executable=True)
+    executable_identity = _handoff_target_identity(
+        app["executable"], executable=True, trusted_application=app
+    )
     core_directory, config_identity = _configured_core_directory(route_expected["owner_config"], app)
     destination = core_directory / PHASE19_TESTED_MODULE_NAME
     destination_identity = _handoff_target_identity(str(destination), executable=False)
@@ -1752,7 +1790,11 @@ def _assessment_binding(
     if not isinstance(route, Mapping) or set(route) != {"owner_pid", "owner_start", "owner_config", "owner_window"}:
         raise PrivateInputError("runtime.route-unverified")
     try:
-        executable_identity = _handoff_target_identity(app_runtime["executable_identity"]["path"], executable=True)
+        executable_identity = _handoff_target_identity(
+            app_runtime["executable_identity"]["path"],
+            executable=True,
+            trusted_application=app_runtime["application"],
+        )
         destination_identity = _handoff_target_identity(
             app_runtime["destination_identity"]["path"], executable=False
         )
@@ -2070,7 +2112,11 @@ def _assess(
                             candidate_identity = {"size": len(candidate_bytes), "sha256": _sha256(candidate_bytes)}
                             candidate_file_identity = _handoff_target_identity(str(candidate), executable=False)
                             destination_identity = _handoff_target_identity(str(destination), executable=False)
-                            executable_identity = _handoff_target_identity(str(executable), executable=True)
+                            executable_identity = _handoff_target_identity(
+                                str(executable),
+                                executable=True,
+                                trusted_application=app_runtime["application"],
+                            )
                             if (
                                 candidate_file_identity != app_runtime["candidate_identity"]
                                 or candidate_identity != {
