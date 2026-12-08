@@ -1295,7 +1295,9 @@ class TransactionRecoveryTests(unittest.TestCase):
 
     def test_assessment_lease_acquisition_interrupt_removes_only_owned_partial_state(self) -> None:
         for interrupted_at in (
-            "after-root-created",
+            "root-path-registered",
+            "before-root-mkdir",
+            "after-root-mkdir",
             "after-lease-directory",
             "after-lease-marker-created",
         ):
@@ -1324,13 +1326,39 @@ class TransactionRecoveryTests(unittest.TestCase):
                 self.assertEqual(list(temp_root.iterdir()), [])
                 retained.assert_not_called()
 
+    def test_interrupt_inside_mkdir_preserves_ambiguous_root_and_reports_cleanup_failure(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-root-mkdir-race-") as directory:
+            temp_root = Path(directory)
+            real_mkdir = os.mkdir
+
+            def mkdir_then_interrupt(path, *args, **kwargs):
+                result = real_mkdir(path, *args, **kwargs)
+                if isinstance(path, str) and path.startswith("superfriendo-phase21-owner-"):
+                    raise KeyboardInterrupt
+                return result
+
+            with (
+                patch.object(owner_module.tempfile, "gettempdir", return_value=str(temp_root)),
+                patch.object(owner_module.os, "mkdir", side_effect=mkdir_then_interrupt),
+            ):
+                record = owner_module._assess(None, stage="assess")
+
+            retained = list(temp_root.glob("superfriendo-phase21-owner-*"))
+            self.assertEqual((record["status"], record["decision_reason"]), ("rollback-blocked", "runtime.rollback-incomplete"))
+            self.assertFalse(record["cleanup"]["scratch_removed"])
+            self.assertEqual(len(retained), 1)
+            self.assertEqual(list(retained[0].iterdir()), [])
+
     def test_assessment_preserves_unowned_partial_lease_entry_on_interrupt(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-assess-lease-unowned-") as directory:
             temp_root = Path(directory)
             observed_root: list[Path] = []
 
             def interrupt(boundary):
-                if boundary == "after-root-created":
+                if boundary == "root-path-registered":
+                    roots = list(temp_root.glob("superfriendo-phase21-owner-*"))
+                    observed_root.extend(roots)
+                if boundary == "after-root-mkdir":
                     roots = list(temp_root.glob("superfriendo-phase21-owner-*"))
                     observed_root.extend(roots)
                 if boundary == "after-lease-directory":
@@ -2432,7 +2460,11 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 self.assertRaises(owner_module.PrivateInputError),
             ):
                 owner_module.create_private_root(parent)
-            self.assertFalse(any(path.name.startswith("superfriendo-phase21-owner-") for path in parent.iterdir()))
+            retained = [path for path in parent.iterdir() if path.name.startswith("superfriendo-phase21-owner-")]
+            self.assertEqual(len(retained), 1, "cleanup must preserve a root whose ACL state changed")
+            state["mutating"] = False
+            self.assertEqual(list(retained[0].iterdir()), [])
+            retained[0].rmdir()
 
             with patch.object(transaction_module, "_native_directory_acl_present", return_value=False):
                 store = owner_module._owner_handoff_store(parent)

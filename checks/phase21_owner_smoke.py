@@ -184,26 +184,49 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
 def create_private_root(
     temp_parent: str | Path | None = None,
     *,
-    on_create: Callable[[Path], None] | None = None,
+    on_register: Callable[[Path], None] | None = None,
+    boundary: Callable[[str], None] | None = None,
 ) -> Path:
-    """Create one owner-private, task-owned scratch root and its fixed marker."""
+    """Create one private scratch root after registering its unique intended path."""
     if not getattr(os, "O_NOFOLLOW", 0) or not getattr(os, "O_DIRECTORY", 0):
         raise PrivateInputError("runtime.root-invalid")
-    parent_fd = root_fd = -1
+    parent_fd = root_fd = marker_fd = -1
     created = successful = marker_created = False
+    marker_identity: tuple[int, int] | None = None
+    root: Path | None = None
     try:
         parent = Path(temp_parent or tempfile.gettempdir()).resolve(strict=True)
         parent_identity, parent_fd = _open_private_directory(parent)
         name = f"superfriendo-phase21-owner-{os.getpid()}-{uuid.uuid4().hex}"
         root = parent / name
         _check_private_directory(parent, parent_identity, parent_fd)
+        try:
+            os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise PrivateInputError("runtime.root-invalid")
+        if callable(on_register):
+            on_register(root)
+        if callable(boundary):
+            boundary("before-root-mkdir")
         os.mkdir(name, mode=0o700, dir_fd=parent_fd)
         created = True
-        if callable(on_create):
-            on_create(root)
         root_identity, root_fd = _open_private_directory(root)
+        entry_info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        root_info = os.fstat(root_fd)
+        if (
+            stat.S_ISLNK(entry_info.st_mode)
+            or not stat.S_ISDIR(entry_info.st_mode)
+            or (entry_info.st_dev, entry_info.st_ino) != (root_info.st_dev, root_info.st_ino)
+            or root_info.st_uid != os.getuid()
+            or stat.S_IMODE(root_info.st_mode) != 0o700
+        ):
+            raise PrivateInputError("runtime.root-invalid")
         _check_private_directory(root, root_identity, root_fd)
         _check_private_directory(parent, parent_identity, parent_fd)
+        if callable(boundary):
+            boundary("after-root-mkdir")
         marker_fd = os.open(
             "phase21-owner",
             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
@@ -211,15 +234,16 @@ def create_private_root(
             dir_fd=root_fd,
         )
         marker_created = True
-        try:
-            os.fchmod(marker_fd, 0o600)
-            marker_bytes = (OWNER_MARKER + "\n").encode("utf-8")
-            offset = 0
-            while offset < len(marker_bytes):
-                offset += os.write(marker_fd, marker_bytes[offset:])
-            os.fsync(marker_fd)
-        finally:
-            os.close(marker_fd)
+        os.fchmod(marker_fd, 0o600)
+        marker_info = os.fstat(marker_fd)
+        marker_identity = (marker_info.st_dev, marker_info.st_ino)
+        marker_bytes = (OWNER_MARKER + "\n").encode("utf-8")
+        offset = 0
+        while offset < len(marker_bytes):
+            offset += os.write(marker_fd, marker_bytes[offset:])
+        os.fsync(marker_fd)
+        os.close(marker_fd)
+        marker_fd = -1
         _check_private_directory(root, root_identity, root_fd)
         _check_private_directory(parent, parent_identity, parent_fd)
         os.fsync(root_fd)
@@ -231,21 +255,82 @@ def create_private_root(
     except Exception as exc:
         raise PrivateInputError("runtime.root-invalid") from exc
     finally:
-        if created and not successful:
-            if root_fd >= 0 and marker_created:
-                try:
-                    os.unlink("phase21-owner", dir_fd=root_fd)
-                except OSError:
-                    pass
-            if root_fd >= 0:
-                os.close(root_fd)
-                root_fd = -1
+        if created and not successful and root is not None and parent_fd >= 0:
+            cleanup_fd = -1
             try:
-                if parent_fd >= 0:
-                    os.rmdir(name, dir_fd=parent_fd)
-                    os.fsync(parent_fd)
-            except OSError:
+                _check_private_directory(parent, parent_identity, parent_fd)
+                if root_fd < 0:
+                    cleanup_fd = os.open(
+                        name,
+                        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                        dir_fd=parent_fd,
+                    )
+                    cleanup_identity = trusted_directory_identity(
+                        root, allow_sticky_shared=True
+                    )
+                    cleanup_fd_identity = cleanup_fd
+                else:
+                    cleanup_identity, cleanup_fd_identity = root_identity, root_fd
+                entry_info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                root_info = os.fstat(cleanup_fd_identity)
+                if (
+                    stat.S_ISLNK(entry_info.st_mode)
+                    or not stat.S_ISDIR(entry_info.st_mode)
+                    or (entry_info.st_dev, entry_info.st_ino) != (root_info.st_dev, root_info.st_ino)
+                    or root_info.st_uid != os.getuid()
+                    or stat.S_IMODE(root_info.st_mode) != 0o700
+                ):
+                    raise OSError("ambiguous private-root ownership")
+                _check_private_directory(root, cleanup_identity, cleanup_fd_identity)
+                names = set(os.listdir(cleanup_fd_identity))
+                if marker_created and marker_identity is not None and names == {"phase21-owner"}:
+                    marker_check_fd = os.open(
+                        "phase21-owner",
+                        os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                        dir_fd=cleanup_fd_identity,
+                    )
+                    try:
+                        marker_info = os.fstat(marker_check_fd)
+                        marker_text = os.read(marker_check_fd, 256).decode("utf-8", errors="strict")
+                    finally:
+                        os.close(marker_check_fd)
+                    if (
+                        (marker_info.st_dev, marker_info.st_ino) != marker_identity
+                        or not stat.S_ISREG(marker_info.st_mode)
+                        or marker_info.st_uid != os.getuid()
+                        or stat.S_IMODE(marker_info.st_mode) != 0o600
+                        or marker_info.st_nlink != 1
+                        or marker_text != OWNER_MARKER + "\n"
+                    ):
+                        raise OSError("ambiguous private-root marker")
+                    os.unlink("phase21-owner", dir_fd=cleanup_fd_identity)
+                elif names:
+                    raise OSError("unexpected private-root contents")
+                _check_private_directory(root, cleanup_identity, cleanup_fd_identity)
+                entry_info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                root_info = os.fstat(cleanup_fd_identity)
+                if (
+                    stat.S_ISLNK(entry_info.st_mode)
+                    or not stat.S_ISDIR(entry_info.st_mode)
+                    or (entry_info.st_dev, entry_info.st_ino) != (root_info.st_dev, root_info.st_ino)
+                ):
+                    raise OSError("private-root entry changed before cleanup")
+                _check_private_directory(parent, parent_identity, parent_fd)
+                os.rmdir(name, dir_fd=parent_fd)
+                os.fsync(parent_fd)
+                _check_private_directory(parent, parent_identity, parent_fd)
+            except Exception:
+                # The caller's final no-follow cleanup guard reports and
+                # preserves an ambiguous directory instead of claiming success.
                 pass
+            finally:
+                if cleanup_fd >= 0:
+                    try:
+                        os.close(cleanup_fd)
+                    except OSError:
+                        pass
+        if marker_fd >= 0:
+            os.close(marker_fd)
         if root_fd >= 0:
             os.close(root_fd)
         if parent_fd >= 0:
@@ -2871,13 +2956,16 @@ def _assess(
         return True
 
     try:
-        def remember_created_root(created_root: Path) -> None:
+        def register_root_path(intended_root: Path) -> None:
             nonlocal root
-            root = Path(created_root)
+            root = Path(intended_root)
             if callable(setup_boundary):
-                setup_boundary("after-root-created")
+                setup_boundary("root-path-registered")
 
-        root = Path(create_private_root(on_create=remember_created_root))
+        root = Path(create_private_root(
+            on_register=register_root_path,
+            boundary=setup_boundary,
+        ))
         lease_owner = acquire_task_lease(root, boundary=setup_boundary)
         controls, timings_ms = run_retained_controls(root)
         if not _controls_passed(controls):
