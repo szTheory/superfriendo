@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import multiprocessing
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from phase21_transaction import evaluate_receipts, run_transaction
+from phase21_transaction import evaluate_receipts, run_transaction, validate_record, validate_route
 
 
 AREAS = ("cpu-bus", "interrupts-dma", "ppu", "apu", "sram", "controller")
@@ -215,7 +218,7 @@ class SceneControlTests(unittest.TestCase):
                     self.assertEqual((transaction["status"], transaction["reason"]), (expected_status, expected_reason))
                     self.assertEqual(transaction["install_calls"], 0)
                     self.assertEqual(transaction["spawn_calls"], 0)
-                    self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0})
+                    self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
                     self.assertEqual(destination.read_bytes(), original)
 
     def test_positive_supported_and_not_needed_mix_has_bound_evidence(self) -> None:
@@ -358,12 +361,23 @@ def identity(path: Path) -> dict[str, object]:
     return {"size": len(data), "sha256": sha256(data)}
 
 
-def make_transaction(root: Path, *, unknown_area: str | None = None, dispositions: dict[str, str] | None = None):
+def make_transaction(
+    root: Path,
+    *,
+    unknown_area: str | None = None,
+    dispositions: dict[str, str] | None = None,
+    boundary_overrides: dict[str, object] | None = None,
+):
     identities = make_receipts(root, unknown_area=unknown_area, dispositions=dispositions)
-    return make_transaction_from_root(root, identities)
+    return make_transaction_from_root(root, identities, boundary_overrides=boundary_overrides)
 
 
-def make_transaction_from_root(root: Path, identities: dict[str, object]):
+def make_transaction_from_root(
+    root: Path,
+    identities: dict[str, object],
+    *,
+    boundary_overrides: dict[str, object] | None = None,
+):
     snapshot = root / "image.snapshot"
     snapshot.write_bytes(b"synthetic image snapshot\n")
     candidate = root / "candidate.module"
@@ -422,15 +436,31 @@ def make_transaction_from_root(root: Path, identities: dict[str, object]):
         "executable_identity": identity(executable),
         "route_expected": route_expected,
     }
-    effects = {"install": 0, "spawn": 0, "shutdown": 0}
+    effects = {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0}
 
     def replace(stage: str, target: str) -> None:
         effects["install"] += 1
         os.replace(stage, target)
 
+    def restore(stage: str, target: str) -> None:
+        effects["restore"] += 1
+        os.replace(stage, target)
+
     def spawn():
         effects["spawn"] += 1
-        return {"pid": 4102, "start": "child-start-1", "parent_pid": os.getpid()}
+        process = subprocess.Popen(
+            [sys.executable, "-B", "-c", "import time; time.sleep(30)"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+        return {
+            "pid": process.pid,
+            "start": "child-start-1",
+            "parent_pid": os.getpid(),
+            "process": process,
+        }
 
     def observe(child):
         return {
@@ -446,20 +476,32 @@ def make_transaction_from_root(root: Path, identities: dict[str, object]):
 
     def shutdown(child):
         effects["shutdown"] += 1
-        return True
+        process = child["process"]
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=2)
+        return process.poll() is not None
 
     boundaries = {
         "inventory": lambda: inventory,
         "replace": replace,
+        "restore": restore,
         "spawn": spawn,
         "observe": observe,
         "shutdown": shutdown,
-        "child_identity": lambda child: child == {
-            "pid": 4102,
-            "start": "child-start-1",
-            "parent_pid": os.getpid(),
-        },
+        "child_identity": lambda child: isinstance(child, dict)
+        and isinstance(child.get("process"), subprocess.Popen)
+        and child.get("pid") == child["process"].pid
+        and child.get("start") == "child-start-1"
+        and child.get("parent_pid") == os.getpid()
+        and child["process"].poll() is None,
     }
+    if boundary_overrides:
+        boundaries.update(boundary_overrides)
     return inputs, boundaries, effects, destination, candidate
 
 
@@ -473,7 +515,7 @@ class TransactionTracerTests(unittest.TestCase):
             self.assertEqual(result["install_calls"], 1)
             self.assertEqual(result["spawn_calls"], 1)
             self.assertEqual(result["shutdown_calls"], 1)
-            self.assertEqual(effects, {"install": 1, "spawn": 1, "shutdown": 1})
+            self.assertEqual(effects, {"install": 1, "spawn": 1, "shutdown": 1, "restore": 0})
             self.assertEqual(destination.read_bytes(), candidate.read_bytes())
             self.assertEqual(result["signals"]["visible_screen"], "observed")
 
@@ -489,8 +531,477 @@ class TransactionTracerTests(unittest.TestCase):
             self.assertEqual(result["reason"], "unknown-demand")
             self.assertEqual(result["install_calls"], 0)
             self.assertEqual(result["spawn_calls"], 0)
-            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0})
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
             self.assertEqual(destination.read_bytes(), original)
+
+
+class TransactionRecoveryTests(unittest.TestCase):
+    def assert_original_restored(self, root: Path, destination: Path, original: bytes, result) -> None:
+        self.assertEqual(destination.read_bytes(), original)
+        self.assertEqual(result["rollback_verified"], True)
+        self.assertEqual(result["restore_calls"], 1)
+        self.assertFalse((root / ".phase21-journal.json").exists())
+        self.assertFalse((root / ".phase21-original-backup").exists())
+        self.assertFalse((root / ".phase21-lease").exists())
+        self.assertEqual(list(root.glob(".phase21-stage-*")), [])
+        self.assertEqual(json.loads((root / ".phase21-attempt.json").read_text())["state"], "consumed")
+
+    def test_cancellation_after_backup_has_no_install_and_cleans_journal(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-cancel-backup-") as directory:
+            root = Path(directory) / "task"
+
+            def cancel():
+                raise InterruptedError("synthetic cancellation after backup")
+
+            inputs, boundaries, effects, destination, _candidate = make_transaction(
+                root, boundary_overrides={"after_backup": cancel}
+            )
+            original = destination.read_bytes()
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.cancelled"))
+            self.assertEqual((result["install_calls"], result["spawn_calls"], result["restore_calls"]), (0, 0, 0))
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertFalse((root / ".phase21-journal.json").exists())
+            self.assertFalse((root / ".phase21-original-backup").exists())
+
+    def test_install_cancellation_rolls_back_exact_bytes_metadata_and_consumes_attempt(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-cancel-install-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            before = destination.stat()
+            replace = boundaries["replace"]
+
+            def replace_then_cancel(stage: str, target: str) -> None:
+                replace(stage, target)
+                raise InterruptedError("synthetic interrupted replacement")
+
+            boundaries["replace"] = replace_then_cancel
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.cancelled"))
+            self.assert_original_restored(root, destination, original, result)
+            after = destination.stat()
+            self.assertEqual((after.st_mode, after.st_uid, after.st_gid, after.st_mtime_ns),
+                             (before.st_mode, before.st_uid, before.st_gid, before.st_mtime_ns))
+            self.assertEqual(effects, {"install": 1, "spawn": 0, "shutdown": 0, "restore": 1})
+
+    def test_startup_failure_child_failure_timeout_and_cancellation_restore(self) -> None:
+        failures = (
+            ("spawn", "runtime.spawn-failed", lambda _child: None, OSError("synthetic startup failure")),
+            ("child", "runtime.observation-failed", lambda _child: (_ for _ in ()).throw(RuntimeError("child failed")), None),
+            ("timeout", "runtime.timeout", lambda _child: (_ for _ in ()).throw(TimeoutError("bounded wait")), None),
+            ("cancel-child", "runtime.cancelled", lambda _child: (_ for _ in ()).throw(InterruptedError("cancelled")), None),
+        )
+        for label, reason, observer, spawn_failure in failures:
+            with self.subTest(failure=label), tempfile.TemporaryDirectory(prefix="phase21-failure-") as directory:
+                root = Path(directory) / "task"
+                overrides: dict[str, object] = {"observe": observer}
+                if spawn_failure is not None:
+                    def fail_spawn():
+                        raise spawn_failure
+                    overrides["spawn"] = fail_spawn
+                inputs, boundaries, effects, destination, _candidate = make_transaction(
+                    root, boundary_overrides=overrides
+                )
+                original = destination.read_bytes()
+                result = run_transaction(root, inputs, boundaries)
+                self.assertEqual((result["status"], result["reason"]), ("recovered", reason))
+                self.assert_original_restored(root, destination, original, result)
+                self.assertEqual(effects["install"], 1)
+                self.assertEqual(effects["restore"], 1)
+                if label != "spawn":
+                    self.assertEqual(effects["shutdown"], 1)
+
+    def test_preinstall_scene_candidate_and_config_mutations_block_without_effects(self) -> None:
+        for target in ("scene", "candidate", "config"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory(prefix="phase21-preinstall-") as directory:
+                root = Path(directory) / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                original = destination.read_bytes()
+
+                def change_before_install(target=target):
+                    if target == "scene":
+                        scene = root / "scene.tsv"
+                        scene.write_text(scene.read_text().replace("decision\teligible", "decision\tunknown"), encoding="utf-8")
+                    elif target == "candidate":
+                        Path(inputs["candidate"]).write_bytes(b"changed candidate before install\n")
+                    else:
+                        Path(inputs["task_config"]).write_text("changed task config\n", encoding="utf-8")
+
+                boundaries["before_install"] = change_before_install
+                result = run_transaction(root, inputs, boundaries)
+                self.assertNotEqual(result["status"], "eligible")
+                self.assertEqual(result["install_calls"], 0)
+                self.assertEqual(result["spawn_calls"], 0)
+                self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+                self.assertEqual(destination.read_bytes(), original)
+                self.assertFalse((root / ".phase21-journal.json").exists())
+                self.assertFalse((root / ".phase21-original-backup").exists())
+
+    def test_postinstall_receipt_candidate_and_config_tampering_roll_back_before_spawn(self) -> None:
+        for target in ("scene", "candidate", "config"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory(prefix="phase21-postinstall-") as directory:
+                root = Path(directory) / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                original = destination.read_bytes()
+
+                def change_after_install(target=target):
+                    if target == "scene":
+                        scene = root / "scene.tsv"
+                        scene.write_text(scene.read_text().replace("decision\teligible", "decision\tunknown"), encoding="utf-8")
+                    elif target == "candidate":
+                        Path(inputs["candidate"]).write_bytes(b"changed candidate before spawn\n")
+                    else:
+                        Path(inputs["task_config"]).write_text("changed task config\n", encoding="utf-8")
+
+                boundaries["after_install"] = change_after_install
+                result = run_transaction(root, inputs, boundaries)
+                self.assertNotEqual(result["status"], "eligible")
+                self.assertEqual(result["spawn_calls"], 0)
+                self.assert_original_restored(root, destination, original, result)
+                self.assertEqual(effects, {"install": 1, "spawn": 0, "shutdown": 0, "restore": 1})
+
+    def test_interrupted_journal_recovers_only_bound_destination_and_blocks_replay(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-journal-recovery-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, _effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            before = destination.stat()
+            (root / ".phase21-original-backup").write_bytes(original)
+            (root / ".phase21-original-backup").chmod(0o600)
+            current = b"interrupted synthetic install\n"
+            destination.write_bytes(current)
+            journal = {
+                "version": 1,
+                "destination": str(destination),
+                "backup": ".phase21-original-backup",
+                "size": len(original),
+                "sha256": sha256(original),
+                "mode": before.st_mode & 0o777,
+                "uid": before.st_uid,
+                "gid": before.st_gid,
+                "atime_ns": before.st_atime_ns,
+                "mtime_ns": before.st_mtime_ns,
+            }
+            (root / ".phase21-journal.json").write_text(json.dumps(journal), encoding="utf-8")
+            (root / ".phase21-journal.json").chmod(0o600)
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual(result["reason"], "runtime.attempt-consumed")
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertEqual(json.loads((root / ".phase21-attempt.json").read_text())["state"], "consumed")
+            self.assertFalse((root / ".phase21-journal.json").exists())
+            self.assertFalse((root / ".phase21-original-backup").exists())
+            self.assertEqual(_effects_from_result(result), (0, 0))
+
+
+class RouteControlTests(unittest.TestCase):
+    def test_process_start_parent_executable_window_and_config_mismatches_refuse(self) -> None:
+        mutations = (
+            ("start", lambda inventory: inventory["processes"][0].update(start="recycled-process")),
+            ("parent", lambda inventory: inventory["processes"][0].update(parent_pid=999999)),
+            ("executable", lambda inventory: inventory["processes"][0].update(executable="/synthetic/other")),
+            ("task-window-owner", lambda inventory: inventory["windows"][0].update(pid=4100)),
+            ("owner-window-owner", lambda inventory: inventory["windows"][1].update(pid=4101)),
+            ("duplicate-pid", lambda inventory: inventory["processes"].append(dict(inventory["processes"][0]))),
+            ("crossed-config", lambda inventory: inventory["processes"][0].update(config="/synthetic/task/alternate.cfg")),
+        )
+        for label, mutate in mutations:
+            with self.subTest(route=label), tempfile.TemporaryDirectory(prefix="phase21-route-") as directory:
+                root = Path(directory) / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                inventory = boundaries["inventory"]()
+                mutate(inventory)
+                boundaries["inventory"] = lambda inventory=inventory: inventory
+                original = destination.read_bytes()
+                result = run_transaction(root, inputs, boundaries)
+                self.assertNotEqual(result["status"], "eligible")
+                self.assertEqual(result["install_calls"], 0)
+                self.assertEqual(result["spawn_calls"], 0)
+                self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+                self.assertEqual(destination.read_bytes(), original)
+
+    def test_failed_empty_and_ambiguous_inventory_have_fixed_refusals(self) -> None:
+        cases = (
+            ("failure", lambda: (_ for _ in ()).throw(RuntimeError("synthetic inventory failure")), "runtime.inventory-unavailable"),
+            ("missing", lambda: None, "runtime.inventory-unavailable"),
+            ("empty", lambda: {"complete": True, "processes": [], "windows": []}, "runtime.route-unverified"),
+            ("incomplete", lambda: {"complete": False, "processes": [], "windows": []}, "runtime.inventory-unavailable"),
+        )
+        for label, inventory_source, reason in cases:
+            with self.subTest(inventory=label), tempfile.TemporaryDirectory(prefix="phase21-inventory-") as directory:
+                root = Path(directory) / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                boundaries["inventory"] = inventory_source
+                result = run_transaction(root, inputs, boundaries)
+                self.assertEqual((result["status"], result["reason"]), ("blocked", reason))
+                self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+                self.assertEqual(result["install_calls"], 0)
+                self.assertEqual(result["spawn_calls"], 0)
+                self.assertTrue(validate_record(result))
+
+    def test_config_identity_cannot_be_crossed_even_with_consistent_inventory(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-config-crossing-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            inventory = boundaries["inventory"]()
+            alternate = str((root / "alternate.cfg").resolve())
+            inventory["processes"][0]["config"] = alternate
+            inputs["route_expected"]["task_config"] = alternate
+            boundaries["inventory"] = lambda: inventory
+            original = destination.read_bytes()
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual(result["reason"], "runtime.identity-changed")
+            self.assertEqual(result["install_calls"], 0)
+            self.assertEqual(result["spawn_calls"], 0)
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+
+    def test_nonchild_or_recycled_pid_is_never_signaled(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-child-identity-") as directory:
+            root = Path(directory) / "task"
+            state = {"checks": 0}
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+
+            def identity_changes_before_signal(child) -> bool:
+                state["checks"] += 1
+                return state["checks"] == 1
+
+            boundaries["child_identity"] = identity_changes_before_signal
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.child-identity-changed"))
+            self.assertEqual(effects["shutdown"], 0)
+            self.assertEqual(effects["restore"], 1)
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertEqual(result["shutdown_calls"], 0)
+            self.assertTrue(json.loads((root / ".phase21-attempt.json").read_text())["state"] == "consumed")
+
+
+def _effects_from_result(record) -> tuple[int, int]:
+    return record["install_calls"], record["spawn_calls"]
+
+
+def _append_synthetic_effect(path: str, name: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        os.write(fd, (name + "\n").encode("ascii"))
+    finally:
+        os.close(fd)
+
+
+def _concurrent_transaction_worker(label: str, root_string: str, inputs: dict, barrier, effects_file: str) -> None:
+    root = Path(root_string)
+    local_inputs = dict(inputs)
+    expected = dict(local_inputs["route_expected"])
+    task_pid = os.getpid()
+    owner_pid = os.getppid()
+    expected.update(
+        {
+            "task_pid": task_pid,
+            "task_start": f"worker-start-{label}",
+            "task_parent_pid": owner_pid,
+            "task_window": f"task-window-{label}",
+            "owner_pid": owner_pid,
+            "owner_start": "synthetic-owner-start",
+            "owner_window": "owner-window",
+        }
+    )
+    local_inputs["route_expected"] = expected
+    task_process = {
+        "pid": task_pid,
+        "start": expected["task_start"],
+        "executable": expected["task_executable"],
+        "parent_pid": owner_pid,
+        "config": expected["task_config"],
+    }
+    owner_process = {
+        "pid": owner_pid,
+        "start": expected["owner_start"],
+        "executable": "/synthetic/owner/frontend",
+        "parent_pid": 1,
+        "config": expected["owner_config"],
+    }
+    inventory = {
+        "complete": True,
+        "processes": [task_process, owner_process],
+        "windows": [
+            {"id": expected["task_window"], "pid": task_pid},
+            {"id": expected["owner_window"], "pid": owner_pid},
+        ],
+    }
+    child_processes: list[subprocess.Popen] = []
+
+    def lease_barrier() -> None:
+        _append_synthetic_effect(effects_file, "barrier-enter")
+        barrier.wait(timeout=8)
+
+    def replace(stage: str, target: str) -> None:
+        _append_synthetic_effect(effects_file, "install")
+        os.replace(stage, target)
+
+    def restore(stage: str, target: str) -> None:
+        _append_synthetic_effect(effects_file, "restore")
+        os.replace(stage, target)
+
+    def spawn():
+        _append_synthetic_effect(effects_file, "spawn")
+        process = subprocess.Popen(
+            [sys.executable, "-B", "-c", "import time; time.sleep(30)"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+        child_processes.append(process)
+        _append_synthetic_effect(effects_file, f"child:{process.pid}")
+        return {"pid": process.pid, "start": f"child-start-{process.pid}", "parent_pid": os.getpid(), "process": process}
+
+    def child_identity(child) -> bool:
+        process = child.get("process")
+        return (
+            isinstance(process, subprocess.Popen)
+            and child.get("pid") == process.pid
+            and child.get("parent_pid") == os.getpid()
+            and child.get("start") == f"child-start-{process.pid}"
+            and process.poll() is None
+        )
+
+    def observe(_child):
+        return {signal: "not-observed" for signal in (
+            "callback_readiness", "guest_progress", "title_progress", "input",
+            "video", "visible_screen", "audio_samples", "audible_output"
+        )}
+
+    def shutdown(child) -> bool:
+        _append_synthetic_effect(effects_file, "shutdown")
+        process = child["process"]
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=2)
+        _append_synthetic_effect(effects_file, f"reaped:{process.pid}")
+        return process.poll() is not None
+
+    boundaries = {
+        "inventory": lambda: inventory,
+        "lease_barrier": lease_barrier,
+        "replace": replace,
+        "restore": restore,
+        "spawn": spawn,
+        "observe": observe,
+        "shutdown": shutdown,
+        "child_identity": child_identity,
+    }
+    result = run_transaction(root, local_inputs, boundaries)
+    result_path = root / f"result-{label}.json"
+    result_path.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
+    for process in child_processes:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=2)
+
+
+class ConcurrencyControlTests(unittest.TestCase):
+    def test_two_contenders_share_one_barrier_one_lease_and_one_spawn(self) -> None:
+        context = multiprocessing.get_context("fork")
+        with tempfile.TemporaryDirectory(prefix="phase21-concurrency-") as directory:
+            root = Path(directory) / "task"
+            inputs, _boundaries, _effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            effects_path = root / "effects.txt"
+            barrier = context.Barrier(2)
+            workers = [
+                context.Process(
+                    target=_concurrent_transaction_worker,
+                    args=(label, str(root), inputs, barrier, str(effects_path)),
+                )
+                for label in ("a", "b")
+            ]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(timeout=12)
+            for worker in workers:
+                if worker.is_alive():
+                    worker.terminate()
+                    worker.join(timeout=2)
+            self.assertTrue(all(not worker.is_alive() for worker in workers))
+            self.assertEqual([worker.exitcode for worker in workers], [0, 0])
+            effects = effects_path.read_text(encoding="ascii").splitlines()
+            self.assertEqual(effects.count("barrier-enter"), 2)
+            self.assertEqual(effects.count("install"), 1)
+            self.assertEqual(effects.count("spawn"), 1)
+            self.assertEqual(effects.count("shutdown"), 1)
+            self.assertEqual(effects.count("reaped"), 1)
+            results = [json.loads((root / f"result-{label}.json").read_text()) for label in ("a", "b")]
+            self.assertEqual(sum(result["status"] == "eligible" for result in results), 1)
+            self.assertEqual(
+                sum(result["reason"] in {"runtime.concurrent-or-locked", "runtime.attempt-consumed"} for result in results),
+                1,
+            )
+            self.assertFalse((root / ".phase21-lease").exists())
+            self.assertFalse((root / ".phase21-journal.json").exists())
+            self.assertFalse((root / ".phase21-original-backup").exists())
+            self.assertEqual(list(root.glob(".phase21-stage-*")), [])
+            self.assertEqual(destination.read_bytes() != original, True)
+
+
+class RecordTests(unittest.TestCase):
+    def valid_record(self) -> dict[str, object]:
+        return {
+            "status": "unknown",
+            "reason": "unknown-demand",
+            "install_calls": 0,
+            "spawn_calls": 0,
+            "shutdown_calls": 0,
+            "restore_calls": 0,
+            "rollback_verified": False,
+            "signals": {signal: "not-observed" for signal in (
+                "callback_readiness", "guest_progress", "title_progress", "input",
+                "video", "visible_screen", "audio_samples", "audible_output"
+            )},
+        }
+
+    def test_fixed_schema_accepts_sanitized_result(self) -> None:
+        self.assertTrue(validate_record(self.valid_record()))
+
+    def test_fixed_schema_rejects_private_fields_missing_signals_and_contradictions(self) -> None:
+        invalid = []
+        path = self.valid_record()
+        path["private_path"] = "/private/task"
+        invalid.append(path)
+        digest = self.valid_record()
+        digest["module_sha256"] = "a" * 64
+        invalid.append(digest)
+        raw = self.valid_record()
+        raw["raw_log"] = "private output"
+        invalid.append(raw)
+        missing = self.valid_record()
+        del missing["signals"]["audio_samples"]
+        invalid.append(missing)
+        extra_signal = self.valid_record()
+        extra_signal["signals"]["raw_video"] = "observed"
+        invalid.append(extra_signal)
+        path_signal = self.valid_record()
+        path_signal["signals"]["visible_screen"] = "/tmp/frame.png"
+        invalid.append(path_signal)
+        contradiction = self.valid_record()
+        contradiction["reason"] = "unsupported-feature"
+        invalid.append(contradiction)
+        contradictory_effect = self.valid_record()
+        contradictory_effect["install_calls"] = 1
+        invalid.append(contradictory_effect)
+        for index, record in enumerate(invalid):
+            with self.subTest(record=index):
+                self.assertFalse(validate_record(record))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
 
 
 if __name__ == "__main__":
