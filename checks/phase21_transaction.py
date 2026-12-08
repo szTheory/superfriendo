@@ -1521,6 +1521,31 @@ def _guard(
 ) -> dict[str, Any]:
     if not _root_is_safe(root, str(inputs.get("identities", {}).get("checkout_marker", ""))):
         raise _TransactionFailure("runtime.root-invalid")
+    owner_config_fields = (
+        "owner_config_path",
+        "owner_config_identity",
+        "owner_core_directory",
+    )
+    owner_config_values = [inputs.get(key) for key in owner_config_fields]
+    if any(value is not None for value in owner_config_values):
+        config_path, config_identity, core_directory = owner_config_values
+        config_guard = boundaries.get("owner_config_guard")
+        if (
+            not isinstance(config_path, str)
+            or not Path(config_path).is_absolute()
+            or not isinstance(config_identity, Mapping)
+            or config_identity.get("path") != config_path
+            or not isinstance(core_directory, str)
+            or not Path(core_directory).is_absolute()
+            or not callable(config_guard)
+        ):
+            raise _TransactionFailure("runtime.identity-changed")
+        try:
+            config_unchanged = config_guard(config_path, config_identity, core_directory) is True
+        except Exception:
+            config_unchanged = False
+        if not config_unchanged:
+            raise _TransactionFailure("runtime.identity-changed")
     receipt = evaluate_receipts(root, inputs["identities"])
     if receipt.get("decision") != "eligible":
         raise _TransactionFailure(str(receipt.get("reason", "scene-receipt-invalid")))
@@ -2140,6 +2165,13 @@ def run_transaction(
             raise _TransactionFailure(
                 "runtime.observation-failed", installed=True, child=child, signal_attempted=True
             )
+        _guard(
+            task_root,
+            inputs,
+            boundaries,
+            {"size": len(candidate_data), "sha256": _digest(candidate_data)},
+            destination_parent_fd,
+        )
         before_lease_release = boundaries.get("before_lease_release")
         if callable(before_lease_release):
             try:

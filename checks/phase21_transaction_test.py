@@ -619,6 +619,49 @@ class TransactionTracerTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), candidate.read_bytes())
             self.assertEqual(result["signals"]["visible_screen"], "observed")
 
+    def test_owner_config_change_between_guards_blocks_install_before_spawn(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-owner-config-guard-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            bundle = root / "SyntheticRetroArch.app"
+            core_directory = bundle / "Contents" / "Resources" / "cores"
+            core_directory.mkdir(parents=True)
+            unapproved = root / "unapproved-cores"
+            owner_config = root / "owner.cfg"
+            owner_config.write_text(f'libretro_directory = "{core_directory.resolve()}"\n', encoding="utf-8")
+            approved_core, owner_config_identity = owner_module._configured_core_directory(
+                owner_config.resolve(), {"bundle_path": str(bundle.resolve())}
+            )
+            inputs.update(
+                {
+                    "owner_config_path": str(owner_config.resolve()),
+                    "owner_config_identity": owner_config_identity,
+                    "owner_core_directory": str(approved_core),
+                }
+            )
+
+            def config_guard(config_path, expected_identity, expected_core):
+                try:
+                    current_core, current_identity = owner_module._configured_core_directory(
+                        config_path, {"bundle_path": str(bundle.resolve())}
+                    )
+                except owner_module.PrivateInputError:
+                    return False
+                return current_identity == expected_identity and str(current_core) == expected_core
+
+            def mutate_before_install():
+                owner_config.write_text(f'libretro_directory = "{unapproved}"\n', encoding="utf-8")
+
+            boundaries["owner_config_guard"] = config_guard
+            boundaries["before_install"] = mutate_before_install
+            original = destination.read_bytes()
+            result = run_transaction(root, inputs, boundaries)
+
+            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.identity-changed"))
+            self.assertEqual((result["install_calls"], result["spawn_calls"]), (0, 0))
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+            self.assertEqual(destination.read_bytes(), original)
+
     def test_installed_module_must_still_match_after_observation(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-installed-module-identity-") as directory:
             root = Path(directory) / "task"

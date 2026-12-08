@@ -2556,6 +2556,9 @@ def _assess(
                                     "mode": destination_identity["mode"],
                                 },
                                 "destination_parent_identity": destination_parent_identity,
+                                "owner_config_path": str(expected_route["owner_config"]),
+                                "owner_config_identity": dict(app_runtime["owner_config_identity"]),
+                                "owner_core_directory": str(app_runtime["core_directory"]),
                                 "image_snapshot": str(content),
                                 "image_snapshot_identity": {
                                     "size": len(snapshot_bytes), "sha256": _sha256(snapshot_bytes)
@@ -2578,6 +2581,21 @@ def _assess(
                             boundaries = {
                                 "inventory": lambda: inventory_host(
                                     str(executable), helper, process_ids=(expected_route["owner_pid"],)
+                                ),
+                                "owner_config_guard": lambda config_path, config_identity, core_directory: (
+                                    config_path == expected_route["owner_config"]
+                                    and dict(config_identity) == app_runtime["owner_config_identity"]
+                                    and core_directory == app_runtime["core_directory"]
+                                    and _configured_core_directory(
+                                        config_path, app_runtime["application"]
+                                    )
+                                    == (
+                                        Path(app_runtime["core_directory"]),
+                                        app_runtime["owner_config_identity"],
+                                    )
+                                    and Path(app_runtime["destination"]).parent
+                                    == Path(app_runtime["core_directory"])
+                                    and Path(app_runtime["destination"]).name == PHASE19_TESTED_MODULE_NAME
                                 ),
                                 "task_route": lambda child: _derive_spawned_route(
                                     child,
