@@ -1840,14 +1840,21 @@ class RootAndLeaseControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="phase21-writable-core-chain-") as directory:
             parent = Path(directory).resolve(strict=True)
             root = parent / "task"
-            inputs, _boundaries, effects, destination, _candidate = make_transaction(root)
+            inputs, boundaries, effects, _task_destination, _candidate = make_transaction(root)
+            destination_parent = parent / "approved-cores"
+            destination_parent.mkdir(mode=0o700)
+            destination = destination_parent / "installed.module"
+            destination.write_bytes(b"synthetic destination under approved mapping")
+            inputs["destination"] = str(destination)
+            inputs["destination_identity"] = identity(destination)
+            inputs["destination_parent_identity"] = transaction_module.trusted_directory_identity(destination_parent)
             original = destination.read_bytes()
-            parent.chmod(0o777)
+            destination_parent.chmod(0o777)
             try:
-                result = run_transaction(root, inputs, _boundaries)
+                result = run_transaction(root, inputs, boundaries)
             finally:
-                parent.chmod(0o700)
-            self.assertEqual((result["status"], result["reason"]), ("invalid", "runtime.root-invalid"))
+                destination_parent.chmod(0o700)
+            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.identity-changed"))
             self.assertEqual((result["install_calls"], result["spawn_calls"]), (0, 0))
             self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
             self.assertEqual(destination.read_bytes(), original)
