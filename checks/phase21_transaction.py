@@ -791,7 +791,9 @@ def _directory_acl_fingerprint(directory_fd: int) -> str:
     return hashlib.sha256(b"phase21-no-extended-acl-v1").hexdigest()
 
 
-def trusted_directory_identity(path_value: Any) -> dict[str, Any]:
+def trusted_directory_identity(
+    path_value: Any, *, allow_sticky_shared: bool = False
+) -> dict[str, Any]:
     """Return a no-symlink, non-group/world-writable identity for a trusted directory chain.
 
     The trust boundary is root and the current UID. Advisory transaction leases
@@ -823,13 +825,18 @@ def trusted_directory_identity(path_value: Any) -> dict[str, Any]:
                     current = current / part
                 info = os.fstat(directory_fd)
                 path_info = current.lstat()
+                shared_sticky_temp = (
+                    allow_sticky_shared
+                    and info.st_uid == 0
+                    and bool(stat.S_IMODE(info.st_mode) & stat.S_ISVTX)
+                )
                 if (
                     not stat.S_ISDIR(info.st_mode)
                     or not stat.S_ISDIR(path_info.st_mode)
                     or stat.S_ISLNK(path_info.st_mode)
                     or (info.st_dev, info.st_ino) != (path_info.st_dev, path_info.st_ino)
                     or info.st_uid not in {0, os.getuid()}
-                    or stat.S_IMODE(info.st_mode) & 0o022
+                    or (stat.S_IMODE(info.st_mode) & 0o022 and not shared_sticky_temp)
                 ):
                     raise _TransactionFailure("runtime.identity-changed")
                 components.append(
@@ -852,9 +859,11 @@ def trusted_directory_identity(path_value: Any) -> dict[str, Any]:
         raise _TransactionFailure("runtime.identity-changed") from exc
 
 
-def _open_trusted_directory(path_value: Any, expected: Any) -> int:
+def _open_trusted_directory(
+    path_value: Any, expected: Any, *, allow_sticky_shared: bool = False
+) -> int:
     """Open and pin the exact approved directory after comparing its full chain."""
-    current_identity = trusted_directory_identity(path_value)
+    current_identity = trusted_directory_identity(path_value, allow_sticky_shared=allow_sticky_shared)
     if not isinstance(expected, Mapping) or dict(expected) != current_identity:
         raise _TransactionFailure("runtime.identity-changed")
     components = current_identity["components"]
@@ -875,9 +884,17 @@ def _open_trusted_directory(path_value: Any, expected: Any) -> int:
                 (info.st_dev, info.st_ino, info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode))
                 != (component["dev"], component["ino"], component["uid"], component["gid"], component["mode"])
                 or acl_sha256 != component["acl_sha256"]
+                or (
+                    stat.S_IMODE(info.st_mode) & 0o022
+                    and not (
+                        allow_sticky_shared
+                        and info.st_uid == 0
+                        and bool(stat.S_IMODE(info.st_mode) & stat.S_ISVTX)
+                    )
+                )
             ):
                 raise _TransactionFailure("runtime.identity-changed")
-        if trusted_directory_identity(path_value) != current_identity:
+        if trusted_directory_identity(path_value, allow_sticky_shared=allow_sticky_shared) != current_identity:
             raise _TransactionFailure("runtime.identity-changed")
         return fd
     except BaseException:
@@ -886,9 +903,15 @@ def _open_trusted_directory(path_value: Any, expected: Any) -> int:
         raise
 
 
-def _check_pinned_directory(path_value: Any, expected: Mapping[str, Any], directory_fd: int) -> None:
+def _check_pinned_directory(
+    path_value: Any,
+    expected: Mapping[str, Any],
+    directory_fd: int,
+    *,
+    allow_sticky_shared: bool = False,
+) -> None:
     """Recheck path-chain ownership and pinned inode before each transaction edge."""
-    current = trusted_directory_identity(path_value)
+    current = trusted_directory_identity(path_value, allow_sticky_shared=allow_sticky_shared)
     try:
         info = os.fstat(directory_fd)
         acl_sha256 = _directory_acl_fingerprint(directory_fd)
@@ -902,6 +925,21 @@ def _check_pinned_directory(path_value: Any, expected: Mapping[str, Any], direct
         or acl_sha256 != current["components"][-1]["acl_sha256"]
     ):
         raise _TransactionFailure("runtime.identity-changed")
+
+
+def _open_private_directory(path_value: Any) -> tuple[dict[str, Any], int]:
+    """Pin a private-scratch directory chain, permitting only root-owned sticky temp ancestors."""
+    identity = trusted_directory_identity(path_value, allow_sticky_shared=True)
+    return identity, _open_trusted_directory(path_value, identity, allow_sticky_shared=True)
+
+
+def _check_private_directory(
+    path_value: Any, expected: Mapping[str, Any], directory_fd: int
+) -> None:
+    """Recheck a pinned private-scratch chain and its ACL state."""
+    _check_pinned_directory(
+        path_value, expected, directory_fd, allow_sticky_shared=True
+    )
 
 
 def _create_stage_file(directory_fd: int, prefix: str) -> tuple[int, str]:
@@ -952,13 +990,15 @@ def _root_is_safe(root: Path, marker: str) -> bool:
         info = root.lstat()
         resolved = root.resolve(strict=True)
         temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
+        directory_identity = trusted_directory_identity(resolved, allow_sticky_shared=True)
         if (
             not stat.S_ISDIR(info.st_mode)
             or stat.S_ISLNK(info.st_mode)
             or info.st_uid != os.getuid()
             or stat.S_IMODE(info.st_mode) != 0o700
             or resolved == temp_root
-            or not resolved.is_relative_to(temp_root)
+            or resolved.parent != temp_root
+            or directory_identity["path"] != str(resolved)
         ):
             return False
         marker_path = root / "phase21-owner"
@@ -972,7 +1012,7 @@ def _root_is_safe(root: Path, marker: str) -> bool:
             return False
         marker_text = marker_path.read_text(encoding="utf-8", errors="strict")
         return marker_text == marker + "\n"
-    except (OSError, UnicodeError, ValueError):
+    except (OSError, UnicodeError, ValueError, _TransactionFailure):
         return False
 
 
@@ -1479,6 +1519,8 @@ def _guard(
     initial_destination: Mapping[str, Any],
     destination_parent_fd: int,
 ) -> dict[str, Any]:
+    if not _root_is_safe(root, str(inputs.get("identities", {}).get("checkout_marker", ""))):
+        raise _TransactionFailure("runtime.root-invalid")
     receipt = evaluate_receipts(root, inputs["identities"])
     if receipt.get("decision") != "eligible":
         raise _TransactionFailure(str(receipt.get("reason", "scene-receipt-invalid")))

@@ -1759,6 +1759,69 @@ class RecordTests(unittest.TestCase):
 
 
 class OwnerSmokeBridgeTests(unittest.TestCase):
+    def test_private_root_and_handoff_store_fail_closed_on_acl_changes(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-private-acl-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            with patch.object(transaction_module, "_native_directory_acl_present", return_value=False):
+                root = owner_module.create_private_root(parent)
+                self.assertTrue((root / "phase21-owner").is_file())
+                with patch.object(transaction_module, "_native_directory_acl_present", return_value=True):
+                    self.assertFalse(owner_module._safe_remove_root(root))
+                    self.assertTrue(root.exists(), "ACL refusal must preserve private recovery data")
+                self.assertTrue(owner_module._safe_remove_root(root))
+
+            for acl_source in (
+                patch.object(transaction_module, "_native_directory_acl_present", return_value=True),
+                patch.object(
+                    transaction_module,
+                    "_native_directory_acl_present",
+                    side_effect=OSError(getattr(os, "EIO", 5), "synthetic ACL unreadable"),
+                ),
+            ):
+                with acl_source, self.assertRaises(owner_module.PrivateInputError):
+                    owner_module.create_private_root(parent)
+                self.assertFalse(any(path.name.startswith("superfriendo-phase21-owner-") for path in parent.iterdir()))
+
+            state = {"mutating": False}
+            check_private = owner_module._check_private_directory
+
+            def dynamic_acl(_fd: int) -> bool:
+                return state["mutating"]
+
+            def mutate_after_root_pin(path_value, identity, fd):
+                check_private(path_value, identity, fd)
+                if Path(path_value).name.startswith("superfriendo-phase21-owner-"):
+                    state["mutating"] = True
+
+            with (
+                patch.object(transaction_module, "_native_directory_acl_present", side_effect=dynamic_acl),
+                patch.object(owner_module, "_check_private_directory", side_effect=mutate_after_root_pin),
+                self.assertRaises(owner_module.PrivateInputError),
+            ):
+                owner_module.create_private_root(parent)
+            self.assertFalse(any(path.name.startswith("superfriendo-phase21-owner-") for path in parent.iterdir()))
+
+            with patch.object(transaction_module, "_native_directory_acl_present", return_value=False):
+                store = owner_module._owner_handoff_store(parent)
+                identity, store_fd = owner_module._validate_handoff_directory(store)
+                try:
+                    owner_module._check_private_directory(store, identity, store_fd)
+                finally:
+                    os.close(store_fd)
+            try:
+                for acl_source in (
+                    patch.object(transaction_module, "_native_directory_acl_present", return_value=True),
+                    patch.object(
+                        transaction_module,
+                        "_native_directory_acl_present",
+                        side_effect=OSError(getattr(os, "EIO", 5), "synthetic ACL unreadable"),
+                    ),
+                ):
+                    with acl_source, self.assertRaises(owner_module.PrivateInputError):
+                        owner_module._validate_handoff_directory(store)
+            finally:
+                shutil.rmtree(store)
+
     def test_deeply_nested_request_returns_the_fixed_refusal_record(self) -> None:
         controls = {name: "passed" for name in (
             "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"

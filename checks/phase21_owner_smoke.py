@@ -42,6 +42,8 @@ from phase21_transaction import (
     validate_observation_record,
     validate_record,
     validate_route,
+    _check_private_directory,
+    _open_private_directory,
     trusted_directory_identity,
 )
 
@@ -180,16 +182,67 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
 
 def create_private_root(temp_parent: str | Path | None = None) -> Path:
     """Create one owner-private, task-owned scratch root and its fixed marker."""
-    parent = Path(temp_parent or tempfile.gettempdir()).resolve(strict=True)
-    root = Path(tempfile.mkdtemp(prefix="superfriendo-phase21-owner-", dir=parent))
-    os.chmod(root, 0o700)
-    marker = root / "phase21-owner"
-    fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as stream:
-        stream.write(OWNER_MARKER + "\n")
-        stream.flush()
-        os.fsync(stream.fileno())
-    return root.resolve(strict=True)
+    if not getattr(os, "O_NOFOLLOW", 0) or not getattr(os, "O_DIRECTORY", 0):
+        raise PrivateInputError("runtime.root-invalid")
+    parent_fd = root_fd = -1
+    created = successful = marker_created = False
+    try:
+        parent = Path(temp_parent or tempfile.gettempdir()).resolve(strict=True)
+        parent_identity, parent_fd = _open_private_directory(parent)
+        name = f"superfriendo-phase21-owner-{os.getpid()}-{uuid.uuid4().hex}"
+        root = parent / name
+        _check_private_directory(parent, parent_identity, parent_fd)
+        os.mkdir(name, mode=0o700, dir_fd=parent_fd)
+        created = True
+        root_identity, root_fd = _open_private_directory(root)
+        _check_private_directory(root, root_identity, root_fd)
+        _check_private_directory(parent, parent_identity, parent_fd)
+        marker_fd = os.open(
+            "phase21-owner",
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+            dir_fd=root_fd,
+        )
+        marker_created = True
+        try:
+            os.fchmod(marker_fd, 0o600)
+            marker_bytes = (OWNER_MARKER + "\n").encode("utf-8")
+            offset = 0
+            while offset < len(marker_bytes):
+                offset += os.write(marker_fd, marker_bytes[offset:])
+            os.fsync(marker_fd)
+        finally:
+            os.close(marker_fd)
+        _check_private_directory(root, root_identity, root_fd)
+        _check_private_directory(parent, parent_identity, parent_fd)
+        os.fsync(root_fd)
+        os.fsync(parent_fd)
+        successful = True
+        return root
+    except PrivateInputError:
+        raise
+    except Exception as exc:
+        raise PrivateInputError("runtime.root-invalid") from exc
+    finally:
+        if created and not successful:
+            if root_fd >= 0 and marker_created:
+                try:
+                    os.unlink("phase21-owner", dir_fd=root_fd)
+                except OSError:
+                    pass
+            if root_fd >= 0:
+                os.close(root_fd)
+                root_fd = -1
+            try:
+                if parent_fd >= 0:
+                    os.rmdir(name, dir_fd=parent_fd)
+                    os.fsync(parent_fd)
+            except OSError:
+                pass
+        if root_fd >= 0:
+            os.close(root_fd)
+        if parent_fd >= 0:
+            os.close(parent_fd)
 
 
 def acquire_task_lease(root: Path) -> str:
@@ -1622,30 +1675,55 @@ def _admission_status(
 
 
 def _safe_remove_root(root: Path) -> bool:
+    parent_fd = root_fd = marker_fd = -1
     try:
         resolved = root.resolve(strict=True)
         base = Path(tempfile.gettempdir()).resolve(strict=True)
-        info = root.lstat()
-        marker = root / "phase21-owner"
-        marker_info = marker.lstat()
+        if resolved == base or not resolved.is_relative_to(base):
+            return False
+        parent = resolved.parent
+        parent_identity, parent_fd = _open_private_directory(parent)
+        root_identity, root_fd = _open_private_directory(resolved)
+        _check_private_directory(parent, parent_identity, parent_fd)
+        _check_private_directory(resolved, root_identity, root_fd)
+        info = os.fstat(root_fd)
+        marker_fd = os.open(
+            "phase21-owner",
+            os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=root_fd,
+        )
+        marker_info = os.fstat(marker_fd)
+        marker_text = os.read(marker_fd, 256).decode("utf-8", errors="strict")
         if (
-            not resolved.is_relative_to(base)
-            or resolved == base
+            resolved == base
             or not stat.S_ISDIR(info.st_mode)
-            or stat.S_ISLNK(info.st_mode)
             or info.st_uid != os.getuid()
             or stat.S_IMODE(info.st_mode) != 0o700
             or not stat.S_ISREG(marker_info.st_mode)
-            or stat.S_ISLNK(marker_info.st_mode)
             or marker_info.st_uid != os.getuid()
             or stat.S_IMODE(marker_info.st_mode) != 0o600
-            or marker.read_text(encoding="utf-8") != OWNER_MARKER + "\n"
+            or marker_info.st_nlink != 1
+            or marker_text != OWNER_MARKER + "\n"
         ):
             return False
-        shutil.rmtree(resolved)
+        _check_private_directory(parent, parent_identity, parent_fd)
+        _check_private_directory(resolved, root_identity, root_fd)
+        # dir_fd makes rmtree operate beneath the pinned temporary parent. Its
+        # fd-based traversal refuses symlink substitutions on supported POSIX
+        # platforms; the mode and ACL chain are checked immediately beforehand.
+        shutil.rmtree(resolved.name, dir_fd=parent_fd)
+        os.fsync(parent_fd)
+        _check_private_directory(parent, parent_identity, parent_fd)
         return not resolved.exists()
-    except (OSError, UnicodeError, ValueError):
+    except Exception:
         return False
+    finally:
+        for descriptor in (marker_fd, root_fd, parent_fd):
+            if descriptor >= 0:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
 
 
 def _controls_passed(controls: Mapping[str, str]) -> bool:
@@ -2100,57 +2178,125 @@ def _assessment_binding(
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _owner_handoff_store() -> Path:
-    base = Path(tempfile.gettempdir()).resolve(strict=True)
-    repo_id = hashlib.sha256(str(REPO_ROOT.resolve(strict=True)).encode("utf-8")).hexdigest()[:16]
-    store = base / f"superfriendo-phase21-handoff-{os.getuid()}-{repo_id}"
+def _validate_handoff_directory(store: Path) -> tuple[dict[str, Any], int]:
+    store_fd = -1
     try:
-        store.mkdir(mode=0o700)
-    except FileExistsError:
-        pass
-    info = store.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or stat.S_ISLNK(info.st_mode)
-        or info.st_uid != os.getuid()
-        or stat.S_IMODE(info.st_mode) != 0o700
-        or not store.resolve(strict=True).is_relative_to(base)
-    ):
-        raise PrivateInputError("runtime.root-invalid")
-    marker = store / "phase21-owner-handoff"
-    try:
-        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    except FileExistsError:
-        fd = -1
-    if fd >= 0:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write((OWNER_MARKER + "-handoff\n").encode("ascii"))
-            stream.flush()
-            os.fsync(stream.fileno())
-    try:
-        marker_info = marker.lstat()
+        identity, store_fd = _open_private_directory(store)
+        info = os.fstat(store_fd)
+        _check_private_directory(store, identity, store_fd)
+        marker_fd = os.open(
+            "phase21-owner-handoff",
+            os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=store_fd,
+        )
+        try:
+            marker_info = os.fstat(marker_fd)
+            marker = os.read(marker_fd, 256)
+        finally:
+            os.close(marker_fd)
         if (
-            not stat.S_ISREG(marker_info.st_mode)
-            or stat.S_ISLNK(marker_info.st_mode)
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700
+            or not stat.S_ISREG(marker_info.st_mode)
             or marker_info.st_uid != os.getuid()
             or stat.S_IMODE(marker_info.st_mode) != 0o600
-            or marker.read_bytes() != (OWNER_MARKER + "-handoff\n").encode("ascii")
+            or marker_info.st_nlink != 1
+            or marker != (OWNER_MARKER + "-handoff\n").encode("ascii")
         ):
             raise PrivateInputError("runtime.root-invalid")
-    except OSError as exc:
+        _check_private_directory(store, identity, store_fd)
+        return identity, store_fd
+    except PrivateInputError:
+        if store_fd >= 0:
+            os.close(store_fd)
+        raise
+    except Exception as exc:
+        if store_fd >= 0:
+            os.close(store_fd)
         raise PrivateInputError("runtime.root-invalid") from exc
-    return store
+
+
+def _owner_handoff_store(temp_parent: str | Path | None = None) -> Path:
+    base = Path(temp_parent or tempfile.gettempdir()).resolve(strict=True)
+    repo_id = hashlib.sha256(str(REPO_ROOT.resolve(strict=True)).encode("utf-8")).hexdigest()[:16]
+    name = f"superfriendo-phase21-handoff-{os.getuid()}-{repo_id}"
+    store = base / name
+    parent_identity, parent_fd = _open_private_directory(base)
+    store_fd = -1
+    created = False
+    successful = False
+    try:
+        _check_private_directory(base, parent_identity, parent_fd)
+        try:
+            os.mkdir(name, mode=0o700, dir_fd=parent_fd)
+            created = True
+        except FileExistsError:
+            pass
+        store_identity, store_fd = _open_private_directory(store)
+        _check_private_directory(base, parent_identity, parent_fd)
+        info = os.fstat(store_fd)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise PrivateInputError("runtime.root-invalid")
+        marker_bytes = (OWNER_MARKER + "-handoff\n").encode("ascii")
+        try:
+            marker_fd = os.open(
+                "phase21-owner-handoff",
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                0o600,
+                dir_fd=store_fd,
+            )
+        except FileExistsError:
+            marker_fd = -1
+        if marker_fd >= 0:
+            try:
+                os.fchmod(marker_fd, 0o600)
+                offset = 0
+                while offset < len(marker_bytes):
+                    offset += os.write(marker_fd, marker_bytes[offset:])
+                os.fsync(marker_fd)
+            finally:
+                os.close(marker_fd)
+        _check_private_directory(store, store_identity, store_fd)
+        os.fsync(store_fd)
+        checked_identity, checked_fd = _validate_handoff_directory(store)
+        try:
+            _check_private_directory(store, checked_identity, checked_fd)
+        finally:
+            os.close(checked_fd)
+        successful = True
+        return store
+    except PrivateInputError:
+        raise
+    except Exception as exc:
+        raise PrivateInputError("runtime.root-invalid") from exc
+    finally:
+        if created and not successful:
+            if store_fd >= 0:
+                try:
+                    os.unlink("phase21-owner-handoff", dir_fd=store_fd)
+                except OSError:
+                    pass
+            try:
+                os.rmdir(name, dir_fd=parent_fd)
+                os.fsync(parent_fd)
+            except OSError:
+                pass
+        if store_fd >= 0:
+            os.close(store_fd)
+        os.close(parent_fd)
 
 
 def _acquire_handoff_lock() -> tuple[Path, int]:
     store = _owner_handoff_store()
-    lock_path = store / "handoff.lock"
     fd = -1
+    store_identity, store_fd = _validate_handoff_directory(store)
     try:
         fd = os.open(
-            lock_path,
-            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+            "handoff.lock",
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
             0o600,
+            dir_fd=store_fd,
         )
         info = os.fstat(fd)
         if (
@@ -2162,6 +2308,7 @@ def _acquire_handoff_lock() -> tuple[Path, int]:
             os.close(fd)
             raise PrivateInputError("runtime.root-invalid")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _check_private_directory(store, store_identity, store_fd)
         return store, fd
     except BlockingIOError as exc:
         if fd >= 0:
@@ -2171,6 +2318,8 @@ def _acquire_handoff_lock() -> tuple[Path, int]:
         if fd >= 0:
             os.close(fd)
         raise PrivateInputError("runtime.root-invalid") from exc
+    finally:
+        os.close(store_fd)
 
 
 def _release_handoff_lock(fd: int) -> None:
@@ -2181,25 +2330,25 @@ def _release_handoff_lock(fd: int) -> None:
 
 
 def _remove_handoff_locked(store: Path) -> None:
-    path = store / "handoff.json"
+    identity, store_fd = _validate_handoff_directory(store)
     try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or stat.S_ISLNK(info.st_mode)
-        or info.st_uid != os.getuid()
-        or stat.S_IMODE(info.st_mode) != 0o600
-        or info.st_nlink != 1
-    ):
-        raise PrivateInputError("runtime.root-invalid")
-    path.unlink()
-    directory_fd = os.open(store, os.O_RDONLY)
-    try:
-        os.fsync(directory_fd)
+        try:
+            info = os.stat("handoff.json", dir_fd=store_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+        ):
+            raise PrivateInputError("runtime.root-invalid")
+        _check_private_directory(store, identity, store_fd)
+        os.unlink("handoff.json", dir_fd=store_fd)
+        os.fsync(store_fd)
+        _check_private_directory(store, identity, store_fd)
     finally:
-        os.close(directory_fd)
+        os.close(store_fd)
 
 
 def _publish_handoff_locked(store: Path, binding: str, record: Mapping[str, Any]) -> None:
@@ -2212,33 +2361,34 @@ def _publish_handoff_locked(store: Path, binding: str, record: Mapping[str, Any]
     encoded = (json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
     if len(encoded) > MAX_HANDOFF_BYTES or not re.fullmatch(r"[0-9a-f]{64}", binding):
         raise PrivateInputError("runtime.route-unverified")
-    temp = store / (".handoff-" + uuid.uuid4().hex)
-    path = store / "handoff.json"
+    temp = ".handoff-" + uuid.uuid4().hex
+    identity, store_fd = _validate_handoff_directory(store)
     try:
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=store_fd)
         with os.fdopen(fd, "wb") as stream:
             stream.write(encoded)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temp, path)
-        directory_fd = os.open(store, os.O_RDONLY)
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        _check_private_directory(store, identity, store_fd)
+        os.replace(temp, "handoff.json", src_dir_fd=store_fd, dst_dir_fd=store_fd)
+        os.fsync(store_fd)
+        _check_private_directory(store, identity, store_fd)
     except OSError as exc:
         try:
-            temp.unlink(missing_ok=True)
+            os.unlink(temp, dir_fd=store_fd)
         except OSError:
             pass
         raise PrivateInputError("runtime.route-unverified") from exc
+    finally:
+        os.close(store_fd)
 
 
 def _consume_handoff_locked(store: Path, record: Mapping[str, Any]) -> str | None:
-    path = store / "handoff.json"
+    identity, store_fd = _validate_handoff_directory(store)
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        fd = os.open("handoff.json", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=store_fd)
     except OSError:
+        os.close(store_fd)
         return None
     payload = b""
     valid_file = False
@@ -2256,7 +2406,7 @@ def _consume_handoff_locked(store: Path, record: Mapping[str, Any]) -> str | Non
     finally:
         os.close(fd)
     try:
-        path_info = path.lstat()
+        path_info = os.stat("handoff.json", dir_fd=store_fd, follow_symlinks=False)
         valid_file = (
             valid_file
             and stat.S_ISREG(path_info.st_mode)
@@ -2265,6 +2415,8 @@ def _consume_handoff_locked(store: Path, record: Mapping[str, Any]) -> str | Non
         )
     except OSError:
         valid_file = False
+    _check_private_directory(store, identity, store_fd)
+    os.close(store_fd)
     if not valid_file:
         _remove_handoff_locked(store)
         return None
