@@ -2664,8 +2664,15 @@ def _persisted_root_cleanup(
             if (final_entry.st_dev, final_entry.st_ino) != (final_pinned.st_dev, final_pinned.st_ino):
                 return False
             os.rmdir(quarantine, dir_fd=parent_fd)
+            if callable(boundary):
+                boundary("after-root-rmdir-before-parent-fsync")
             os.fsync(parent_fd)
+            if callable(boundary):
+                boundary("after-root-parent-fsync")
+                boundary("before-root-complete-record-write")
             persist_phase("complete")
+            if callable(boundary):
+                boundary("after-root-complete-record-write")
             if callable(boundary):
                 boundary("after-root-rmdir")
             if not _remove_cleanup_binding_file(parent_fd, binding_name, binding_identity):
@@ -2743,6 +2750,22 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
                         for _candidate, candidate_fd in candidates:
                             os.close(candidate_fd)
                         return False
+                    if not _remove_cleanup_binding_file(parent_fd, binding_name, binding_identity):
+                        return False
+                    continue
+                if record["phase"] == "contents-removed" and not candidates:
+                    # The root was removed after the contents-removed state
+                    # became durable. Finish the terminal record only after
+                    # validating both names are absent under the pinned parent.
+                    _check_private_directory(parent, parent_identity, parent_fd)
+                    record["phase"] = "complete"
+                    _write_cleanup_binding(
+                        parent_fd,
+                        binding_name,
+                        binding_fd,
+                        binding_identity,
+                        record,
+                    )
                     if not _remove_cleanup_binding_file(parent_fd, binding_name, binding_identity):
                         return False
                     continue

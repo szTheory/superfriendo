@@ -2819,6 +2819,43 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     owner_module._close_root_binding(root_binding)
                     owner_module._close_root_binding(recovered_binding)
 
+    def test_contents_removed_cleanup_recovers_when_final_root_name_is_absent(self) -> None:
+        fault_cases = (
+            "after-root-rmdir-before-parent-fsync",
+            "after-root-parent-fsync",
+            "before-root-complete-record-write",
+            "after-root-complete-record-write",
+            "after-root-rmdir",
+        )
+        for interrupted_at in fault_cases:
+            with self.subTest(boundary=interrupted_at), tempfile.TemporaryDirectory(
+                prefix="phase21-terminal-root-cleanup-"
+            ) as directory:
+                parent = Path(directory).resolve(strict=True)
+                root_binding: dict[str, object] = {}
+                root = owner_module.create_private_root(parent, root_binding=root_binding)
+                root_name = str(root_binding["name"])
+                sidecar = parent / f".{root_name}.phase21-cleanup.json"
+
+                def interrupt(boundary: str) -> None:
+                    if boundary == interrupted_at:
+                        raise OSError(getattr(os, "EIO", 5), "synthetic final-cleanup boundary")
+
+                self.assertFalse(
+                    owner_module._safe_remove_root(root, binding=root_binding, boundary=interrupt)
+                )
+                self.assertFalse(root.exists())
+                self.assertTrue(sidecar.is_file())
+                record = json.loads(sidecar.read_text(encoding="utf-8"))
+                self.assertIn(record["phase"], {"contents-removed", "complete"})
+                owner_module._close_root_binding(root_binding)
+
+                recovered_binding: dict[str, object] = {}
+                recovered_root = owner_module.create_private_root(parent, root_binding=recovered_binding)
+                self.assertFalse(sidecar.exists(), "restart must finish terminal cleanup and remove its sidecar")
+                self.assertTrue(owner_module._safe_remove_root(recovered_root, binding=recovered_binding))
+                owner_module._close_root_binding(recovered_binding)
+
     def test_private_root_creation_refuses_a_cleanup_binding_locked_by_another_operation(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-root-cleanup-active-binding-") as directory:
             parent = Path(directory).resolve(strict=True)
