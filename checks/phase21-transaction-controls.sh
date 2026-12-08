@@ -8,7 +8,7 @@ umask 077
 
 MODE=all
 if [ "$#" -gt 1 ]; then
-  echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--transaction-controls|--record-controls]' >&2
+  echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--transaction-controls|--record-controls|--verify-record]' >&2
   exit 2
 fi
 if [ "$#" -eq 1 ]; then
@@ -17,13 +17,17 @@ if [ "$#" -eq 1 ]; then
     --scene-controls) MODE=scene ;;
     --transaction-controls) MODE=transaction ;;
     --record-controls) MODE=record ;;
-    *) echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--transaction-controls|--record-controls]' >&2; exit 2 ;;
+    --verify-record) MODE=verify ;;
+    *) echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--transaction-controls|--record-controls|--verify-record]' >&2; exit 2 ;;
   esac
 fi
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 PYTHON=${PYTHON:-python3}
 command -v "$PYTHON" >/dev/null 2>&1 || { echo 'ENV: phase21 controls require Python 3' >&2; exit 2; }
+if [ "$MODE" = verify ]; then
+  exec "$PYTHON" -B "$ROOT/checks/phase21_owner_smoke.py" --verify-record
+fi
 TEMP_BASE=${TMPDIR:-/tmp}
 [ -d "$TEMP_BASE" ] || { echo 'ENV: phase21 controls temporary base unavailable' >&2; exit 2; }
 WORK=$(mktemp -d "$TEMP_BASE/superfriendo-phase21-controls.XXXXXX") || {

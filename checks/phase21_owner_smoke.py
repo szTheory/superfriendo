@@ -1,0 +1,1085 @@
+#!/usr/bin/env python3
+"""Guarded owner-local Phase 21 assessment and host-boundary helpers.
+
+Only ``--run`` can reach the shared transaction. ``--assess`` is a read-only
+content admission path; ``--verify-record`` reads the fixed tracked observation
+and never starts an app, inventories the host, or touches an installed core.
+Private request bytes and process/window details stay in task-owned scratch.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import plistlib
+import re
+import selectors
+import shlex
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Mapping
+
+from phase21_transaction import (
+    AREAS,
+    SIGNALS,
+    evaluate_receipts,
+    run_transaction,
+    validate_observation_record,
+    validate_record,
+    validate_route,
+)
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+OBSERVATION_PATH = REPO_ROOT / ".planning/phases/21-close-owner-local-first-screen-evidence-debt/21-OBSERVATION.md"
+OWNER_MARKER = "phase21-owner-smoke-v1"
+MAX_REQUEST_BYTES = 64 * 1024
+MAX_IMAGE_BYTES = 64 * 1024 * 1024
+MAX_PROCESS_BYTES = 8 * 1024 * 1024
+MAX_PROCESS_ROWS = 100_000
+MAX_WINDOW_BYTES = 2 * 1024 * 1024
+MAX_LOG_BYTES = 16 * 1024 * 1024
+CONTENT_DEADLINE_SECONDS = 30.0
+CHILD_STOP_SECONDS = 3.0
+_JSON_PREFIX = "# Phase 21 owner-local first-screen observation\n\nSanitized, allowlist-only machine record. Private image, source, module, process, window, and log identities are excluded.\n\n```json\n"
+_JSON_SUFFIX = "```\n"
+_READINESS = re.compile(
+    r"^xkq:readiness first-run video=([01]) input-poll=([01]) input-state=([01]) audio-batch=([01])$"
+)
+_PROGRESS = re.compile(
+    r"^xkq:progress run=(\d+) ticks=(\d+) delta=(\d+) reported=(\d+) frames=(\d+) frame-delta=(\d+) requested=(\d+) events=(\d+)$"
+)
+_INPUT = re.compile(r"^xkq:input at=(\d+) mask=0x([0-9a-fA-F]{4,8})$")
+_VIDEO = re.compile(r"^xkq:video run=(\d+) mode=real width=(\d+) height=(\d+)\b")
+_AUDIO = re.compile(
+    r"^xkq:audio run=(\d+) format=(\d+) channels=(\d+) rate=(\d+) samples=(\d+) bytes=(\d+) offered=(\d+) accepted=(\d+)\b"
+)
+_TITLE_PROGRESS = re.compile(r"^xkq:title-progress (?:id|state)=[A-Za-z0-9._-]+$")
+
+
+class PrivateInputError(Exception):
+    """A fixed-reason refusal for an unsafe or unresolved private request."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _safe_regular_file(path: Path, *, owner_only: bool = False) -> os.stat_result:
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        raise PrivateInputError("runtime.image-unresolved") from exc
+    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or info.st_uid != os.getuid():
+        raise PrivateInputError("runtime.image-unresolved")
+    if owner_only and stat.S_IMODE(info.st_mode) & 0o077:
+        raise PrivateInputError("runtime.root-invalid")
+    return info
+
+
+def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
+    """Read a bounded JSON request from an already-open descriptor, never a path argument."""
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        while total <= limit:
+            piece = os.read(fd, min(8192, limit + 1 - total))
+            if not piece:
+                break
+            chunks.append(piece)
+            total += len(piece)
+    except OSError as exc:
+        raise PrivateInputError("runtime.request-missing") from exc
+    if total == 0 or total > limit:
+        raise PrivateInputError("runtime.request-missing")
+    def no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        value: dict[str, Any] = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError("duplicate request key")
+            value[key] = item
+        return value
+
+    try:
+        value = json.loads(b"".join(chunks).decode("utf-8", errors="strict"), object_pairs_hook=no_duplicates)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise PrivateInputError("runtime.request-missing") from exc
+    if not isinstance(value, dict) or set(value) != {"version", "locator", "image_revision"}:
+        raise PrivateInputError("runtime.request-missing")
+    if value.get("version") != 1 or not isinstance(value.get("locator"), str) or not isinstance(
+        value.get("image_revision"), str
+    ):
+        raise PrivateInputError("runtime.request-missing")
+    if (
+        not value["locator"]
+        or not Path(value["locator"]).is_absolute()
+        or not value["image_revision"]
+        or len(value["image_revision"]) > 160
+        or any(ord(char) < 0x20 or ord(char) == 0x7f for char in value["image_revision"])
+    ):
+        raise PrivateInputError("runtime.image-unresolved")
+    return value
+
+
+def create_private_root(temp_parent: str | Path | None = None) -> Path:
+    """Create one owner-private, task-owned scratch root and its fixed marker."""
+    parent = Path(temp_parent or tempfile.gettempdir()).resolve(strict=True)
+    root = Path(tempfile.mkdtemp(prefix="superfriendo-phase21-owner-", dir=parent))
+    os.chmod(root, 0o700)
+    marker = root / "phase21-owner"
+    fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(OWNER_MARKER + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    return root.resolve(strict=True)
+
+
+def acquire_task_lease(root: Path) -> str:
+    """Acquire the task root's exclusive lease and return its opaque owner token."""
+    lease = root / ".phase21-lease"
+    owner = uuid.uuid4().hex
+    try:
+        lease.mkdir(mode=0o700)
+        fd = os.open(lease / "owner", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as stream:
+            stream.write(owner + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+    except FileExistsError as exc:
+        raise PrivateInputError("runtime.concurrent-or-locked") from exc
+    except OSError as exc:
+        raise PrivateInputError("runtime.root-invalid") from exc
+    return owner
+
+
+def release_task_lease(root: Path, owner: str) -> bool:
+    lease = root / ".phase21-lease"
+    try:
+        info = lease.lstat()
+        marker = lease / "owner"
+        marker_info = marker.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or stat.S_ISLNK(info.st_mode)
+            or stat.S_IMODE(info.st_mode) != 0o700
+            or info.st_uid != os.getuid()
+            or not stat.S_ISREG(marker_info.st_mode)
+            or stat.S_ISLNK(marker_info.st_mode)
+            or marker_info.st_uid != os.getuid()
+            or marker.read_text(encoding="ascii") != owner + "\n"
+        ):
+            return False
+        marker.unlink()
+        lease.rmdir()
+        return True
+    except (OSError, UnicodeError):
+        return False
+
+
+def write_snapshot(request: Mapping[str, Any], root: Path) -> dict[str, Any]:
+    """Copy only bounded bytes for identity and no-advance admission; never parse or execute them."""
+    locator = Path(str(request.get("locator", "")))
+    info = _safe_regular_file(locator)
+    if info.st_size <= 0 or info.st_size > MAX_IMAGE_BYTES:
+        raise PrivateInputError("runtime.image-unresolved")
+    screened = root / "screened"
+    screened.mkdir(mode=0o700)
+    destination = screened / "content.sfc"
+    digest = hashlib.sha256()
+    size = 0
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with locator.open("rb") as source, os.fdopen(fd, "wb") as output:
+            while True:
+                block = source.read(1024 * 1024)
+                if not block:
+                    break
+                size += len(block)
+                if size > MAX_IMAGE_BYTES:
+                    raise PrivateInputError("runtime.image-unresolved")
+                digest.update(block)
+                output.write(block)
+            output.flush()
+            os.fsync(output.fileno())
+    except BaseException:
+        try:
+            destination.unlink()
+        except OSError:
+            pass
+        raise
+    after = _safe_regular_file(locator)
+    if (
+        size != info.st_size
+        or (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+        != (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    ):
+        destination.unlink(missing_ok=True)
+        raise PrivateInputError("runtime.evidence-changed")
+    identity = digest.hexdigest()
+    sidecar = screened / "content.identity.tsv"
+    sidecar.write_text(
+        "xkq-admission-image-v1\nsize\t" + str(size) + "\nsha256\t" + identity + "\n",
+        encoding="ascii",
+    )
+    os.chmod(sidecar, 0o600)
+    return {"path": destination, "size": size, "sha256": identity}
+
+
+def _parse_config_arg(argv: list[str]) -> str | None:
+    found: list[str] = []
+    for index, arg in enumerate(argv[:-1]):
+        if arg == "--config":
+            found.append(argv[index + 1])
+    if len(found) != 1:
+        return None
+    return found[0]
+
+
+def parse_process_snapshot(text: str, expected_executable: str) -> dict[str, Any]:
+    """Parse bounded `ps -ww` rows, keeping only exact-executable process facts."""
+    if not isinstance(text, str) or not text or len(text.encode("utf-8", errors="ignore")) > MAX_PROCESS_BYTES:
+        return {"complete": False, "processes": [], "windows": []}
+    lines = text.splitlines()
+    if not lines or len(lines) > MAX_PROCESS_ROWS:
+        return {"complete": False, "processes": [], "windows": []}
+    wanted = os.path.realpath(expected_executable)
+    processes: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    try:
+        for line in lines:
+            parts = line.strip().split(None, 7)
+            if not parts:
+                continue
+            if len(parts) != 8:
+                return {"complete": False, "processes": [], "windows": []}
+            pid, parent = int(parts[0]), int(parts[1])
+            start = " ".join(parts[2:7])
+            argv = shlex.split(parts[7], posix=True)
+            if pid <= 0 or parent <= 0 or not start or not argv:
+                return {"complete": False, "processes": [], "windows": []}
+            executable = argv[0]
+            if os.path.realpath(executable) != wanted:
+                continue
+            if pid in seen:
+                return {"complete": False, "processes": [], "windows": []}
+            seen.add(pid)
+            config = _parse_config_arg(argv)
+            if config is None:
+                return {"complete": False, "processes": [], "windows": []}
+            processes.append(
+                {
+                    "pid": pid,
+                    "start": start,
+                    "executable": wanted,
+                    "parent_pid": parent,
+                    "config": os.path.realpath(config),
+                }
+            )
+    except (ValueError, IndexError):
+        return {"complete": False, "processes": [], "windows": []}
+    return {"complete": True, "processes": processes, "windows": []}
+
+
+def parse_window_snapshot(text: str) -> list[dict[str, Any]] | None:
+    """Parse a private CoreGraphics helper result without retaining window names or titles."""
+    if not isinstance(text, str) or len(text.encode("utf-8", errors="ignore")) > MAX_WINDOW_BYTES:
+        return None
+    try:
+        values = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(values, list) or len(values) > 100_000:
+        return None
+    windows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for value in values:
+        if not isinstance(value, dict) or set(value) != {"id", "pid"}:
+            return None
+        window_id, pid = value["id"], value["pid"]
+        if not isinstance(window_id, str) or not window_id or type(pid) is not int or pid <= 0 or window_id in seen:
+            return None
+        seen.add(window_id)
+        windows.append({"id": window_id, "pid": pid})
+    return windows
+
+
+def validate_host_route(inventory: Mapping[str, Any], expected: Mapping[str, Any]) -> dict[str, Any]:
+    """Use the shared process/window/config attribution predicate for host receipts."""
+    return validate_route(inventory, expected)
+
+
+def run_shared_transaction(root: str | Path, inputs: Mapping[str, Any], boundaries: Mapping[str, Any]) -> dict[str, Any]:
+    """Route the real entry point through the same custody and recovery state machine as controls."""
+    result = run_transaction(root, inputs, boundaries)
+    if not validate_record(result):
+        return {
+            "status": "blocked",
+            "reason": "runtime.observation-failed",
+            "install_calls": 0,
+            "spawn_calls": 0,
+            "shutdown_calls": 0,
+            "restore_calls": 0,
+            "rollback_verified": False,
+            "signals": {signal_name: "not-observed" for signal_name in SIGNALS},
+        }
+    return result
+
+
+def _run_bounded(argv: list[str], *, timeout: float, limit: int = MAX_PROCESS_BYTES) -> tuple[int, bytes, bytes]:
+    """Run a fixed argv with no shell, bound elapsed time and captured output."""
+    process: subprocess.Popen[bytes] | None = None
+    selector = selectors.DefaultSelector()
+    captured: dict[int, bytearray] = {1: bytearray(), 2: bytearray()}
+    try:
+        process = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            close_fds=True,
+        )
+        assert process.stdout is not None and process.stderr is not None
+        selector.register(process.stdout, selectors.EVENT_READ, 1)
+        selector.register(process.stderr, selectors.EVENT_READ, 2)
+        until = time.monotonic() + timeout
+        while selector.get_map():
+            remaining = until - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            for key, _ in selector.select(min(remaining, 0.1)):
+                stream_id = key.data
+                remaining_bytes = limit + 1 - len(captured[stream_id])
+                if remaining_bytes <= 0:
+                    raise OverflowError
+                piece = os.read(key.fd, min(64 * 1024, remaining_bytes))
+                if piece:
+                    captured[stream_id].extend(piece)
+                    if len(captured[stream_id]) > limit:
+                        raise OverflowError
+                else:
+                    selector.unregister(key.fileobj)
+        return_code = process.wait(timeout=max(0.05, until - time.monotonic()))
+    except (OSError, TimeoutError, OverflowError, subprocess.TimeoutExpired):
+        if process is not None and process.poll() is None:
+            process.kill()
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
+        return 127, b"", b""
+    finally:
+        selector.close()
+        if process is not None:
+            for stream in (process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()
+    return return_code, bytes(captured[1]), bytes(captured[2])
+
+
+def _window_helper_source() -> str:
+    return r'''#include <ApplicationServices/ApplicationServices.h>
+#include <CoreGraphics/CoreGraphics.h>
+#include <stdio.h>
+
+int main(void) {
+  CFArrayRef rows = CGWindowListCopyWindowInfo(
+      kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+      kCGNullWindowID);
+  if (rows == NULL) return 2;
+  printf("[");
+  CFIndex count = CFArrayGetCount(rows);
+  for (CFIndex i = 0; i < count; ++i) {
+    CFDictionaryRef row = (CFDictionaryRef)CFArrayGetValueAtIndex(rows, i);
+    CFNumberRef number = (CFNumberRef)CFDictionaryGetValue(row, kCGWindowNumber);
+    CFNumberRef owner = (CFNumberRef)CFDictionaryGetValue(row, kCGWindowOwnerPID);
+    int window_id = 0;
+    int pid = 0;
+    if (number == NULL || owner == NULL ||
+        !CFNumberGetValue(number, kCFNumberIntType, &window_id) ||
+        !CFNumberGetValue(owner, kCFNumberIntType, &pid) || window_id <= 0 || pid <= 0) {
+      CFRelease(rows);
+      return 3;
+    }
+    if (i != 0) printf(",");
+    printf("{\"id\":\"%d\",\"pid\":%d}", window_id, pid);
+  }
+  printf("]\n");
+  CFRelease(rows);
+  return 0;
+}
+'''
+
+
+def compile_window_helper(root: Path) -> Path | None:
+    """Build the task-private PID/window inventory helper using the macOS SDK."""
+    if sys.platform != "darwin":
+        return None
+    source = root / "window-inventory.c"
+    binary = root / "window-inventory"
+    source.write_text(_window_helper_source(), encoding="utf-8")
+    os.chmod(source, 0o600)
+    result = subprocess.run(
+        ["/usr/bin/clang", str(source), "-framework", "CoreGraphics", "-framework", "ApplicationServices", "-o", str(binary)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        timeout=15,
+        check=False,
+    )
+    if result.returncode != 0 or not binary.is_file():
+        return None
+    os.chmod(binary, 0o700)
+    return binary
+
+
+def inventory_host(expected_executable: str, helper: str | Path, *, timeout: float = 3.0) -> dict[str, Any]:
+    """Take a bounded positive-control process snapshot and independent window-PID inventory."""
+    own_pid = os.getpid()
+    check_code, check_out, _ = _run_bounded(
+        ["/bin/ps", "-p", str(own_pid), "-o", "pid=,ppid=,lstart=,comm=,args="],
+        timeout=timeout,
+        limit=64 * 1024,
+    )
+    if check_code != 0:
+        return {"complete": False, "processes": [], "windows": []}
+    check_inventory = parse_process_snapshot(check_out.decode("utf-8", errors="replace"), sys.executable)
+    if not check_inventory["complete"] or not any(row["pid"] == own_pid for row in check_inventory["processes"]):
+        # The positive control only needs to prove that /bin/ps can see this process;
+        # the Python executable is the requested exact executable in this local check.
+        try:
+            lines = check_out.decode("utf-8", errors="strict").splitlines()
+            positive = any(int(line.strip().split(None, 1)[0]) == own_pid for line in lines if line.strip())
+        except (UnicodeDecodeError, ValueError, IndexError):
+            positive = False
+        if not positive:
+            return {"complete": False, "processes": [], "windows": []}
+    code, output, _ = _run_bounded(
+        ["/bin/ps", "-ww", "-axo", "pid=,ppid=,lstart=,comm=,args="], timeout=timeout
+    )
+    if code != 0:
+        return {"complete": False, "processes": [], "windows": []}
+    try:
+        text = output.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return {"complete": False, "processes": [], "windows": []}
+    inventory = parse_process_snapshot(text, expected_executable)
+    if not inventory["complete"]:
+        return {"complete": False, "processes": [], "windows": []}
+    window_code, window_out, _ = _run_bounded([str(helper)], timeout=timeout, limit=MAX_WINDOW_BYTES)
+    if window_code != 0:
+        return {"complete": False, "processes": [], "windows": []}
+    try:
+        windows = parse_window_snapshot(window_out.decode("utf-8", errors="strict"))
+    except UnicodeDecodeError:
+        windows = None
+    if windows is None:
+        return {"complete": False, "processes": [], "windows": []}
+    inventory["windows"] = windows
+    return inventory
+
+
+def build_task_config(root: str | Path) -> Path:
+    """Write a fresh windowed config routing all mutable paths under the private root."""
+    base = Path(root).resolve(strict=True)
+    dirs = {
+        name: base / "output" / name
+        for name in ("save", "state", "system", "replay", "log", "capture", "recording", "history", "playlist")
+    }
+    for directory in dirs.values():
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(directory, 0o700)
+    values = {
+        "config_save_on_exit": "false",
+        "video_fullscreen": "false",
+        "video_windowed_fullscreen": "false",
+        "input_driver": "null",
+        "input_autodetect_enable": "false",
+        "auto_save_state": "false",
+        "auto_load_state": "false",
+        "replay_auto_index": "false",
+        "savefile_directory": str(dirs["save"]),
+        "savestate_directory": str(dirs["state"]),
+        "system_directory": str(dirs["system"]),
+        "replay_cache_directory": str(dirs["replay"]),
+        "recording_output_directory": str(dirs["recording"]),
+        "screenshot_directory": str(dirs["capture"]),
+        "content_history_dir": str(dirs["history"]),
+        "playlist_directory": str(dirs["playlist"]),
+    }
+    content = "".join(f"{key} = {json.dumps(value)}\n" for key, value in values.items())
+    config = base / "retroarch-task.cfg"
+    fd = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return config
+
+
+def build_child_argv(executable: str | Path, config: str | Path, module: str | Path, content: str | Path, root: str | Path) -> list[str]:
+    """Construct direct argv with no shell, activation, replay, or fullscreen option."""
+    base = Path(root).resolve(strict=True)
+    log = base / "output/log/retroarch.log"
+    return [
+        str(Path(executable).resolve(strict=True)),
+        "--config",
+        str(Path(config).resolve(strict=True)),
+        "--verbose",
+        "--log-file",
+        str(log),
+        "-L",
+        str(Path(module).resolve(strict=True)),
+        str(Path(content).resolve(strict=True)),
+    ]
+
+
+def spawn_direct_child(argv: list[str], root: str | Path) -> subprocess.Popen[bytes]:
+    """Start only the specified direct child and keep raw streams inside task scratch."""
+    base = Path(root).resolve(strict=True)
+    logs = base / "output/log"
+    logs.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stdout_file = (logs / "stdout.log").open("wb")
+    stderr_file = (logs / "stderr.log").open("wb")
+    try:
+        child = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=stdout_file,
+            stderr=stderr_file,
+            close_fds=True,
+            start_new_session=True,
+        )
+    except BaseException:
+        stdout_file.close()
+        stderr_file.close()
+        raise
+    child._phase21_output_handles = (stdout_file, stderr_file)  # type: ignore[attr-defined]
+    child._phase21_log_paths = (logs / "stdout.log", logs / "stderr.log")  # type: ignore[attr-defined]
+    return child
+
+
+def parse_adapter_observations(text: str) -> dict[str, str]:
+    """Extract only attributable adapter marker families into separate signals."""
+    if not isinstance(text, str) or len(text.encode("utf-8", errors="ignore")) > MAX_LOG_BYTES:
+        return {signal_name: "not-observed" for signal_name in SIGNALS}
+    readiness: set[tuple[str, str, str, str]] = set()
+    progress: list[tuple[int, int]] = []
+    input_masks: list[int] = []
+    video_real = False
+    audio_accepted = 0
+    title_progress = False
+    for line in text.splitlines():
+        match = _READINESS.fullmatch(line)
+        if match:
+            readiness.add(match.groups())
+            continue
+        match = _PROGRESS.fullmatch(line)
+        if match:
+            progress.append((int(match.group(2)), int(match.group(5))))
+            continue
+        match = _INPUT.fullmatch(line)
+        if match:
+            input_masks.append(int(match.group(2), 16))
+            continue
+        match = _VIDEO.match(line)
+        if match and int(match.group(2)) > 0 and int(match.group(3)) > 0:
+            video_real = True
+            continue
+        match = _AUDIO.match(line)
+        if match:
+            offered, accepted = int(match.group(7)), int(match.group(8))
+            if accepted <= offered:
+                audio_accepted += accepted
+            continue
+        if _TITLE_PROGRESS.fullmatch(line):
+            title_progress = True
+
+    signals = {signal_name: "not-observed" for signal_name in SIGNALS}
+    if len(readiness) == 1:
+        values = next(iter(readiness))
+        signals["callback_readiness"] = "observed" if all(value == "1" for value in values) else "not-established"
+    elif readiness:
+        signals["callback_readiness"] = "not-established"
+    if any(ticks > 0 or frames > 0 for ticks, frames in progress):
+        signals["guest_progress"] = "observed"
+    signals["title_progress"] = "observed" if title_progress else "not-established"
+    if len(input_masks) >= 2 and any(left != right for left, right in zip(input_masks, input_masks[1:])):
+        signals["input"] = "observed"
+    else:
+        signals["input"] = "not-established"
+    if readiness and all(row[0] == "1" for row in readiness) and video_real:
+        signals["video"] = "observed"
+    if readiness and all(row[3] == "1" for row in readiness) and audio_accepted > 0:
+        signals["audio_samples"] = "observed"
+    # Neither guest response nor a visible/audible result can be inferred from callback logs.
+    signals["guest_response"] = "not-established"
+    signals["visible_screen"] = "not-observed"
+    signals["audible_output"] = "not-observed"
+    return signals
+
+
+def observe_child(child: subprocess.Popen[bytes], *, deadline: float = CONTENT_DEADLINE_SECONDS) -> dict[str, str]:
+    """Observe private logs for a bounded interval; human-perceived signals remain separate."""
+    if deadline <= 0 or deadline > CONTENT_DEADLINE_SECONDS:
+        raise ValueError("invalid fixed content deadline")
+    paths = getattr(child, "_phase21_log_paths", ())
+    if len(paths) != 2:
+        raise RuntimeError("child output custody is missing")
+    log_path = paths[0]
+    end = time.monotonic() + deadline
+    last_size = -1
+    while time.monotonic() < end:
+        if child.poll() is not None:
+            break
+        try:
+            info = Path(log_path).stat()
+            if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or info.st_size > MAX_LOG_BYTES:
+                break
+            if info.st_size != last_size:
+                last_size = info.st_size
+        except OSError:
+            break
+        time.sleep(min(0.1, max(0.0, end - time.monotonic())))
+    streams: list[str] = []
+    for path in paths:
+        try:
+            data = Path(path).read_bytes()
+            if len(data) <= MAX_LOG_BYTES:
+                streams.append(data.decode("utf-8", errors="replace"))
+        except (OSError, ValueError):
+            continue
+    return parse_adapter_observations("\n".join(streams))
+
+
+def child_identity(child: Any, executable: str, parent_pid: int | None = None) -> bool:
+    if not isinstance(child, subprocess.Popen) or child.pid <= 0 or child.poll() is not None:
+        return False
+    try:
+        if sys.platform == "darwin":
+            code, out, _ = _run_bounded(
+                ["/bin/ps", "-p", str(child.pid), "-o", "pid=,ppid=,lstart=,comm=,args="], timeout=2, limit=64 * 1024
+            )
+            if code != 0:
+                return False
+            parsed = parse_process_snapshot(out.decode("utf-8", errors="strict"), executable)
+            return parsed["complete"] and any(
+                row["pid"] == child.pid
+                and row["parent_pid"] == (parent_pid or os.getpid())
+                and row["executable"] == os.path.realpath(executable)
+                for row in parsed["processes"]
+            )
+        return False
+    except (OSError, UnicodeError):
+        return False
+
+
+def stop_owned_child(
+    child: Any,
+    *,
+    executable: str,
+    parent_pid: int | None = None,
+    timeout: float = CHILD_STOP_SECONDS,
+) -> bool:
+    """Stop and reap only the supplied task-owned direct child, never a PID by name."""
+    if not isinstance(child, subprocess.Popen) or child.poll() is not None:
+        return isinstance(child, subprocess.Popen) and child.poll() is not None
+    if timeout <= 0 or timeout > CHILD_STOP_SECONDS:
+        return False
+    if not child_identity(child, executable, parent_pid):
+        return False
+    try:
+        child.send_signal(signal.SIGTERM)
+        child.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if not child_identity(child, executable, parent_pid):
+            return False
+        try:
+            child.send_signal(signal.SIGKILL)
+            child.wait(timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    except OSError:
+        return False
+    for handle in getattr(child, "_phase21_output_handles", ()):
+        try:
+            handle.close()
+        except OSError:
+            pass
+    return child.poll() is not None
+
+
+def build_observation_record(
+    *,
+    stage: str,
+    status: str,
+    reason: str,
+    controls: Mapping[str, str],
+    admission_status: str,
+    admission_reason: str,
+    scene_status: str,
+    scene_reason: str,
+    areas: Mapping[str, str],
+    effects: Mapping[str, int] | None = None,
+    attempt_state: str = "not-started",
+    attempt_count: int = 0,
+    rollback_verified: bool = False,
+    cleanup: Mapping[str, bool] | None = None,
+    signals: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    record = {
+        "schema": "phase21-owner-observation-v1",
+        "stage": stage,
+        "status": status,
+        "decision_reason": reason,
+        "attempt_state": attempt_state,
+        "attempt_count": attempt_count,
+        "controls": dict(controls),
+        "admission": {"status": admission_status, "reason": admission_reason},
+        "scene": {"status": scene_status, "reason": scene_reason},
+        "areas": dict(areas),
+        "effects": dict(effects or {"install": 0, "launch": 0, "shutdown": 0, "restore": 0}),
+        "rollback_verified": rollback_verified,
+        "cleanup": dict(cleanup or {"scratch_removed": True, "staging_removed": True, "child_reaped": True}),
+        "signals": dict(signals or {name: "not-observed" for name in SIGNALS}),
+    }
+    return record
+
+
+def render_observation_document(record: Mapping[str, Any]) -> str:
+    if not validate_observation_record(record):
+        raise ValueError("observation record violates the fixed schema")
+    encoded = json.dumps(record, ensure_ascii=True, sort_keys=True, indent=2)
+    return _JSON_PREFIX + encoded + "\n" + _JSON_SUFFIX
+
+
+def read_observation_document(path: str | Path = OBSERVATION_PATH) -> dict[str, Any] | None:
+    target = Path(path)
+    try:
+        info = target.lstat()
+        if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or info.st_size > 128 * 1024:
+            return None
+        text = target.read_text(encoding="utf-8", errors="strict")
+        if not text.startswith(_JSON_PREFIX) or not text.endswith(_JSON_SUFFIX):
+            return None
+        encoded = text[len(_JSON_PREFIX) : -len(_JSON_SUFFIX)]
+        if not encoded.endswith("\n"):
+            return None
+        record = json.loads(encoded)
+        if not validate_observation_record(record) or render_observation_document(record) != text:
+            return None
+        return record
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+        return None
+
+
+def write_observation_document(record: Mapping[str, Any], path: str | Path = OBSERVATION_PATH) -> None:
+    target = Path(path)
+    target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    data = render_observation_document(record).encode("utf-8")
+    temp = target.with_name(target.name + f".tmp-{os.getpid()}")
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, target)
+        parent_fd = os.open(target.parent, os.O_RDONLY)
+        try:
+            os.fsync(parent_fd)
+        finally:
+            os.close(parent_fd)
+    except BaseException:
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _run_control(root: Path, name: str, argv: list[str], *, timeout: float) -> str:
+    log_dir = root / "logs"
+    log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stdout_path, stderr_path = log_dir / f"{name}.stdout", log_dir / f"{name}.stderr"
+    try:
+        with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
+            result = subprocess.run(
+                argv,
+                cwd=REPO_ROOT,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout,
+                stderr=stderr,
+                close_fds=True,
+                timeout=timeout,
+                check=False,
+            )
+        os.chmod(stdout_path, 0o600)
+        os.chmod(stderr_path, 0o600)
+    except (OSError, subprocess.TimeoutExpired):
+        return "failed"
+    return "passed" if result.returncode == 0 else "failed"
+
+
+def run_retained_controls(root: Path) -> dict[str, str]:
+    controls = {"transaction": "not-run", "sram_preflight": "not-run", "sram_case": "not-run", "candidate_prepare": "not-run", "libretro_contract": "not-run"}
+    checks = REPO_ROOT / "checks"
+    controls["transaction"] = _run_control(
+        root, "transaction-controls", ["/bin/bash", str(checks / "phase21-transaction-controls.sh")], timeout=90
+    )
+    controls["sram_preflight"] = _run_control(
+        root,
+        "sram-preflight",
+        ["/bin/bash", str(checks / "libretro-contract.sh"), "--preflight-sram-control"],
+        timeout=120,
+    )
+    controls["sram_case"] = _run_control(
+        root,
+        "sram-case",
+        ["/bin/bash", str(checks / "libretro-contract.sh"), "--case", "sram"],
+        timeout=180,
+    )
+    if controls["sram_preflight"] == "passed" and controls["sram_case"] == "passed":
+        controls["candidate_prepare"] = _run_control(
+            root,
+            "candidate-prepare",
+            ["/bin/bash", str(checks / "phase21-admission.sh"), "--prepare", str(root)],
+            timeout=240,
+        )
+    controls["libretro_contract"] = _run_control(
+        root,
+        "libretro-contract",
+        ["/bin/bash", str(checks / "libretro-contract.sh")],
+        timeout=240,
+    )
+    return controls
+
+
+def _write_empty_scene(root: Path, request: Mapping[str, Any], snapshot: Mapping[str, Any], model_revision: str) -> dict[str, Any]:
+    image_revision = str(request.get("image_revision", "unresolved"))
+    identities = {
+        "image_revision": image_revision,
+        "image_identity": snapshot["sha256"],
+        "image_size": snapshot["size"],
+        "model_revision": model_revision,
+        "source_identities": {},
+        "checkout_marker": OWNER_MARKER,
+    }
+    manifest = {
+        "image_revision": image_revision,
+        "image_identity": snapshot["sha256"],
+        "model_revision": model_revision,
+        "evidence": [],
+    }
+    (root / "evidence.json").write_text(json.dumps(manifest, sort_keys=True) + "\n", encoding="utf-8")
+    os.chmod(root / "evidence.json", 0o600)
+    return identities
+
+
+def _read_admission_summary(path: Path) -> dict[str, str]:
+    _safe_regular_file(path, owner_only=True)
+    text = path.read_text(encoding="utf-8", errors="strict")
+    if len(text.encode("utf-8")) > 16 * 1024 or not text.endswith("\n"):
+        raise PrivateInputError("runtime.inspection-failed")
+    rows: dict[str, str] = {}
+    for line in text[:-1].split("\n"):
+        fields = line.split("\t")
+        if len(fields) != 2 or not fields[0] or not fields[1] or fields[0] in rows:
+            raise PrivateInputError("runtime.inspection-failed")
+        rows[fields[0]] = fields[1]
+    if rows.get("decision") not in {"admitted", "refused", "unknown", "blocked"}:
+        raise PrivateInputError("runtime.inspection-failed")
+    return rows
+
+
+def _admission_status(
+    root: Path, request: Mapping[str, Any], snapshot: Mapping[str, Any]
+) -> tuple[dict[str, Any], dict[str, str], str, str]:
+    model_revision = subprocess.run(
+        ["git", "rev-parse", "--verify", "HEAD"], cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL, close_fds=True, timeout=3, check=False,
+    )
+    if model_revision.returncode != 0:
+        raise PrivateInputError("runtime.inspection-failed")
+    try:
+        revision = model_revision.stdout.decode("ascii", errors="strict").strip()
+    except UnicodeDecodeError as exc:
+        raise PrivateInputError("runtime.inspection-failed") from exc
+    identities = _write_empty_scene(root, request, snapshot, "model@" + revision)
+    with (root / "logs/admission.stdout").open("wb") as stdout, (root / "logs/admission.stderr").open("wb") as stderr:
+        probe = subprocess.run(
+            ["/bin/bash", str(REPO_ROOT / "checks/phase21-admission.sh"), "--probe", str(root), str(snapshot["path"])],
+            cwd=REPO_ROOT,
+            stdin=subprocess.DEVNULL,
+            stdout=stdout,
+            stderr=stderr,
+            close_fds=True,
+            timeout=60,
+            check=False,
+        )
+    if probe.returncode not in {0, 1}:
+        raise PrivateInputError("runtime.inspection-failed")
+    admission = _read_admission_summary(root / "admission.tsv")
+    if admission["decision"] == "admitted":
+        scene_lines = "".join(f"{area}\tunknown\t\t\n" for area in AREAS)
+        scene_lines += "reason\tunknown-demand\ndecision\tunknown\n"
+        admission_status, admission_reason = "admitted", "none"
+    else:
+        scene_lines = "".join(f"{area}\tnot-assessed\t\t\n" for area in AREAS)
+        scene_lines += f"reason\tadmission-{admission['decision']}\ndecision\t{admission['decision']}\n"
+        admission_status, admission_reason = admission["decision"], admission.get("reason", "runtime.inspection-failed")
+    (root / "scene.tsv").write_text(scene_lines, encoding="utf-8")
+    os.chmod(root / "scene.tsv", 0o600)
+    result = evaluate_receipts(root, identities)
+    areas = {area: result.get("areas", {}).get(area, "not-assessed") for area in AREAS}
+    return result, areas, admission_status, admission_reason
+
+
+def _safe_remove_root(root: Path) -> bool:
+    try:
+        resolved = root.resolve(strict=True)
+        base = Path(tempfile.gettempdir()).resolve(strict=True)
+        info = root.lstat()
+        marker = root / "phase21-owner"
+        marker_info = marker.lstat()
+        if (
+            not resolved.is_relative_to(base)
+            or resolved == base
+            or not stat.S_ISDIR(info.st_mode)
+            or stat.S_ISLNK(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700
+            or not stat.S_ISREG(marker_info.st_mode)
+            or stat.S_ISLNK(marker_info.st_mode)
+            or marker_info.st_uid != os.getuid()
+            or stat.S_IMODE(marker_info.st_mode) != 0o600
+            or marker.read_text(encoding="utf-8") != OWNER_MARKER + "\n"
+        ):
+            return False
+        shutil.rmtree(resolved)
+        return not resolved.exists()
+    except (OSError, UnicodeError, ValueError):
+        return False
+
+
+def _controls_passed(controls: Mapping[str, str]) -> bool:
+    return all(value == "passed" for value in controls.values())
+
+
+def _assess(request: Mapping[str, Any] | None, *, stage: str) -> dict[str, Any]:
+    root = create_private_root()
+    lease_owner = acquire_task_lease(root)
+    controls: dict[str, str] = {"transaction": "not-run", "sram_preflight": "not-run", "sram_case": "not-run", "candidate_prepare": "not-run", "libretro_contract": "not-run"}
+    admission_status, admission_reason = "not-assessed", "runtime.request-missing"
+    scene_status, scene_reason = "not-assessed", "runtime.request-missing"
+    areas = {area: "not-assessed" for area in AREAS}
+    status, reason = "blocked", "runtime.request-missing"
+    try:
+        controls = run_retained_controls(root)
+        if not _controls_passed(controls):
+            status, reason = "blocked", "runtime.inspection-failed"
+        elif request is not None:
+            snapshot = write_snapshot(request, root)
+            admission, areas, admission_status, admission_reason = _admission_status(root, request, snapshot)
+            scene_status = admission.get("decision", "invalid")
+            scene_reason = admission.get("reason", "scene-receipt-invalid")
+            if admission.get("decision") == "eligible":
+                # Positive private source evidence is intentionally not inferred from image bytes.
+                # Without six independently revision-matched findings, the shared gate remains no-launch.
+                status, reason = "unknown", "unknown-demand"
+                scene_status, scene_reason = "unknown", "unknown-demand"
+                areas = {area: "unknown" for area in AREAS}
+            else:
+                status, reason = admission.get("decision", "invalid"), admission.get("reason", "scene-receipt-invalid")
+        else:
+            status, reason = "blocked", "runtime.request-missing"
+    except PrivateInputError as exc:
+        status, reason = "blocked", exc.reason
+    except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
+        status, reason = "blocked", "runtime.inspection-failed"
+    finally:
+        if not release_task_lease(root, lease_owner):
+            status, reason = "rollback-blocked", "runtime.rollback-incomplete"
+    cleanup_ok = _safe_remove_root(root)
+    cleanup = {"scratch_removed": cleanup_ok, "staging_removed": cleanup_ok, "child_reaped": True}
+    if not cleanup_ok:
+        status, reason = "rollback-blocked", "runtime.rollback-incomplete"
+    record = build_observation_record(
+        stage=stage,
+        status=status,
+        reason=reason,
+        controls=controls,
+        admission_status=admission_status,
+        admission_reason=admission_reason,
+        scene_status=scene_status,
+        scene_reason=scene_reason,
+        areas=areas,
+        cleanup=cleanup,
+    )
+    return record
+
+
+def _read_only_verify() -> bool:
+    return read_observation_document() is not None
+
+
+def _main() -> int:
+    parser = argparse.ArgumentParser(add_help=True)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--assess", action="store_true")
+    modes.add_argument("--run", action="store_true")
+    modes.add_argument("--verify-record", action="store_true")
+    parser.add_argument("--request-fd", type=int)
+    args = parser.parse_args()
+    if args.verify_record:
+        if args.request_fd is not None:
+            return 2
+        if _read_only_verify():
+            print("RECORD OK")
+            return 0
+        print("RECORD INVALID")
+        return 2
+    request = None
+    if args.request_fd is not None:
+        try:
+            request = read_request_fd(args.request_fd)
+        except PrivateInputError as exc:
+            record = _assess(None, stage="assess" if args.assess else "run")
+            record["decision_reason"] = exc.reason
+            record["admission"]["reason"] = exc.reason
+            record["scene"]["reason"] = exc.reason
+            if not validate_observation_record(record):
+                return 2
+            write_observation_document(record)
+            print(f"PHASE21 {record['stage'].upper()} status={record['status']} reason={record['decision_reason']}")
+            return 0
+    if args.run:
+        prior = read_observation_document()
+        if prior is None or prior["stage"] != "assess" or prior["status"] != "eligible":
+            print("PHASE21 RUN status=blocked reason=runtime.route-unverified")
+            return 0
+    record = _assess(request, stage="assess" if args.assess else "run")
+    if not validate_observation_record(record):
+        print("PHASE21 RECORD status=invalid reason=scene-receipt-invalid")
+        return 2
+    write_observation_document(record)
+    print(f"PHASE21 {record['stage'].upper()} status={record['status']} reason={record['decision_reason']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

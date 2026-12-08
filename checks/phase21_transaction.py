@@ -26,12 +26,13 @@ SIGNALS = (
     "guest_progress",
     "title_progress",
     "input",
+    "guest_response",
     "video",
     "visible_screen",
     "audio_samples",
     "audible_output",
 )
-SIGNAL_VALUES = {"observed", "not-observed", "not-applicable"}
+SIGNAL_VALUES = {"observed", "not-observed", "not-established", "not-applicable"}
 STATUSES = {"eligible", "refused", "unknown", "blocked", "invalid", "recovered", "rollback-blocked"}
 REASONS = {
     "none",
@@ -55,6 +56,7 @@ REASONS = {
     "runtime.child-identity-changed",
     "runtime.observation-failed",
     "runtime.timeout",
+    "runtime.deadline",
     "runtime.cancelled",
     "runtime.rollback-failed",
     "runtime.lease-lost",
@@ -810,6 +812,7 @@ def validate_record(record: Mapping[str, Any]) -> bool:
                 "runtime.child-identity-changed",
                 "runtime.observation-failed",
                 "runtime.timeout",
+                "runtime.deadline",
                 "runtime.cancelled",
                 "runtime.identity-changed",
                 "runtime.lease-lost",
@@ -826,6 +829,158 @@ def validate_record(record: Mapping[str, Any]) -> bool:
         and record["reason"] == "runtime.rollback-failed"
         and record["install_calls"] in {0, 1}
         and record["restore_calls"] in {0, 1}
+        and not record["rollback_verified"]
+    )
+
+
+_OBSERVATION_REASONS = REASONS | {
+    "runtime.app-startup-failed",
+    "runtime.inspection-failed",
+    "runtime.ambiguous-attribution",
+    "runtime.deadline",
+    "runtime.evidence-changed",
+    "runtime.observation-missing",
+    "runtime.escalation-denied",
+    "runtime.rollback-incomplete",
+    "runtime.image-unresolved",
+    "runtime.request-missing",
+} | set(_ADMISSION_REFUSALS) | set(_REASON_OUTCOME)
+_OBSERVATION_STATUSES = STATUSES
+_CONTROL_KEYS = {"transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"}
+_CONTROL_STATUSES = {"passed", "failed", "not-run"}
+_OBSERVATION_GATE_STATUSES = {
+    "admitted", "refused", "unknown", "blocked", "invalid", "not-assessed", "eligible"
+}
+_OBSERVATION_KEYS = {
+    "schema",
+    "stage",
+    "status",
+    "decision_reason",
+    "attempt_state",
+    "attempt_count",
+    "controls",
+    "admission",
+    "scene",
+    "areas",
+    "effects",
+    "rollback_verified",
+    "cleanup",
+    "signals",
+}
+
+
+def validate_observation_record(record: Mapping[str, Any]) -> bool:
+    """Validate the sanitized, allowlist-only owner-local observation contract."""
+    if not isinstance(record, Mapping) or set(record) != _OBSERVATION_KEYS:
+        return False
+    if (
+        record.get("schema") != "phase21-owner-observation-v1"
+        or record.get("stage") not in {"assess", "run"}
+        or record.get("status") not in _OBSERVATION_STATUSES
+        or record.get("decision_reason") not in _OBSERVATION_REASONS
+        or record.get("attempt_state") not in {"not-started", "started", "consumed"}
+        or type(record.get("attempt_count")) is not int
+        or record["attempt_count"] not in {0, 1}
+        or type(record.get("rollback_verified")) is not bool
+    ):
+        return False
+    controls = record.get("controls")
+    if not isinstance(controls, Mapping) or set(controls) != _CONTROL_KEYS or any(
+        status not in _CONTROL_STATUSES for status in controls.values()
+    ):
+        return False
+    admission, scene = record.get("admission"), record.get("scene")
+    gate_keys = {"status", "reason"}
+    if any(
+        not isinstance(gate, Mapping)
+        or set(gate) != gate_keys
+        or gate.get("status") not in _OBSERVATION_GATE_STATUSES
+        or gate.get("reason") not in _OBSERVATION_REASONS
+        for gate in (admission, scene)
+    ):
+        return False
+    areas = record.get("areas")
+    if not isinstance(areas, Mapping) or set(areas) != set(AREAS) or any(
+        disposition not in DISPOSITIONS for disposition in areas.values()
+    ):
+        return False
+    effects = record.get("effects")
+    effect_keys = {"install", "launch", "shutdown", "restore"}
+    if not isinstance(effects, Mapping) or set(effects) != effect_keys or any(
+        type(count) is not int or count < 0 or count > 1 for count in effects.values()
+    ):
+        return False
+    cleanup = record.get("cleanup")
+    cleanup_keys = {"scratch_removed", "staging_removed", "child_reaped"}
+    if not isinstance(cleanup, Mapping) or set(cleanup) != cleanup_keys or any(
+        type(value) is not bool for value in cleanup.values()
+    ):
+        return False
+    signals = record.get("signals")
+    if not isinstance(signals, Mapping) or set(signals) != set(SIGNALS) or any(
+        value not in SIGNAL_VALUES for value in signals.values()
+    ):
+        return False
+
+    status = record["status"]
+    attempt_state = record["attempt_state"]
+    attempt_count = record["attempt_count"]
+    installs, launches, shutdowns, restores = (effects[key] for key in ("install", "launch", "shutdown", "restore"))
+    positives = all(areas[area] in {"supported", "not-needed"} for area in AREAS)
+    all_unobserved = all(value == "not-observed" for value in signals.values())
+    if record["stage"] == "assess":
+        if attempt_state != "not-started" or attempt_count != 0 or any(effects.values()):
+            return False
+        if record["rollback_verified"] or not all_unobserved:
+            return False
+        if status == "eligible":
+            return (
+                admission["status"] == "admitted"
+                and scene["status"] == "eligible"
+                and positives
+                and record["decision_reason"] == "none"
+            )
+        return status in {"refused", "unknown", "blocked", "invalid"}
+
+    if status == "eligible":
+        return (
+            attempt_state == "consumed"
+            and attempt_count == 1
+            and admission["status"] == "admitted"
+            and scene["status"] == "eligible"
+            and positives
+            and record["decision_reason"] == "none"
+            and (installs, launches, shutdowns, restores) == (1, 1, 1, 0)
+            and not record["rollback_verified"]
+            and all(value is True for value in cleanup.values())
+        )
+    if status in {"refused", "unknown", "blocked", "invalid"}:
+        no_effects = (installs, launches, shutdowns, restores) == (0, 0, 0, 0)
+        return (
+            attempt_state == "not-started"
+            and attempt_count == 0
+            and no_effects
+            and not record["rollback_verified"]
+            and all_unobserved
+            and all(value is True for value in cleanup.values())
+        )
+    if status == "recovered":
+        return (
+            attempt_state == "consumed"
+            and attempt_count == 1
+            and installs == 1
+            and restores == 1
+            and launches <= 1
+            and shutdowns <= launches
+            and record["rollback_verified"]
+            and all(value is True for value in cleanup.values())
+        )
+    return (
+        status == "rollback-blocked"
+        and record["decision_reason"] in {"runtime.rollback-failed", "runtime.rollback-incomplete"}
+        and attempt_state in {"started", "consumed", "not-started"}
+        and installs in {0, 1}
+        and restores in {0, 1}
         and not record["rollback_verified"]
     )
 
@@ -1180,6 +1335,8 @@ def run_transaction(
             raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
         if any(value not in SIGNAL_VALUES for value in observed.values()):
             raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
+        if observed["visible_screen"] != "observed":
+            raise _TransactionFailure("runtime.deadline", installed=True, child=child)
         if not child_check(child):
             raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
         shutdown = boundaries.get("shutdown")

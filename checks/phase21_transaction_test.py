@@ -15,6 +15,16 @@ from pathlib import Path
 
 from phase21_transaction import evaluate_receipts, run_transaction, validate_record, validate_route
 import phase21_transaction as transaction_module
+from phase21_owner_smoke import (
+    build_child_argv,
+    build_task_config,
+    parse_adapter_observations,
+    parse_process_snapshot,
+    parse_window_snapshot,
+    render_observation_document,
+    run_shared_transaction,
+    validate_host_route,
+)
 
 
 AREAS = ("cpu-bus", "interrupts-dma", "ppu", "apu", "sram", "controller")
@@ -521,6 +531,7 @@ def make_transaction_from_root(
             "guest_progress": "observed",
             "title_progress": "observed",
             "input": "not-observed",
+            "guest_response": "not-established",
             "video": "observed",
             "visible_screen": "observed",
             "audio_samples": "observed",
@@ -665,6 +676,19 @@ class TransactionRecoveryTests(unittest.TestCase):
                 self.assertEqual(effects["restore"], 1)
                 if label != "spawn":
                     self.assertEqual(effects["shutdown"], 1)
+
+    def test_missing_first_screen_at_deadline_restores_exact_module_and_reaps_child(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-screen-deadline-") as directory:
+            root = Path(directory) / "task"
+            no_screen = {signal: "not-observed" for signal in transaction_module.SIGNALS}
+            inputs, boundaries, effects, destination, _candidate = make_transaction(
+                root, boundary_overrides={"observe": lambda _child: no_screen}
+            )
+            original = destination.read_bytes()
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.deadline"))
+            self.assert_original_restored(root, destination, original, result)
+            self.assertEqual(effects["shutdown"], 1)
 
     def test_preinstall_scene_candidate_and_config_mutations_block_without_effects(self) -> None:
         for target in ("scene", "candidate", "config", "image-snapshot", "executable"):
@@ -1117,10 +1141,12 @@ def _concurrent_transaction_worker(label: str, root_string: str, inputs: dict, b
         )
 
     def observe(_child):
-        return {signal: "not-observed" for signal in (
+        signals = {signal: "not-observed" for signal in (
             "callback_readiness", "guest_progress", "title_progress", "input",
-            "video", "visible_screen", "audio_samples", "audible_output"
+            "guest_response", "video", "visible_screen", "audio_samples", "audible_output"
         )}
+        signals["visible_screen"] = "observed"
+        return signals
 
     def shutdown(child) -> bool:
         _append_synthetic_effect(effects_file, "shutdown")
@@ -1211,7 +1237,7 @@ class RecordTests(unittest.TestCase):
             "rollback_verified": False,
             "signals": {signal: "not-observed" for signal in (
                 "callback_readiness", "guest_progress", "title_progress", "input",
-                "video", "visible_screen", "audio_samples", "audible_output"
+                "guest_response", "video", "visible_screen", "audio_samples", "audible_output"
             )},
         }
 
@@ -1255,6 +1281,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         self.assertTrue(callable(validator), "the owner observation validator must be available")
         record = {
             "schema": "phase21-owner-observation-v1",
+            "stage": "assess",
             "status": "blocked",
             "decision_reason": "runtime.request-missing",
             "attempt_state": "not-started",
@@ -1263,6 +1290,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "transaction": "passed",
                 "sram_preflight": "passed",
                 "sram_case": "passed",
+                "candidate_prepare": "passed",
                 "libretro_contract": "passed",
             },
             "admission": {"status": "not-assessed", "reason": "runtime.request-missing"},
@@ -1282,6 +1310,128 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         self.assertFalse(validator(private))
         contradictory = dict(record, effects=dict(record["effects"], install=1))
         self.assertFalse(validator(contradictory))
+
+    def test_shared_host_route_parser_requires_distinct_pid_owned_windows(self) -> None:
+        executable = "/Applications/RetroArch"
+        process_output = (
+            "4101 100 Mon Dec 8 09:00:00 2026 /Applications/RetroArch --config /tmp/task.cfg\n"
+            "4100 1 Mon Dec 8 08:00:00 2026 /Applications/RetroArch --config /tmp/owner.cfg\n"
+        )
+        inventory = parse_process_snapshot(process_output, executable)
+        self.assertTrue(inventory["complete"])
+        inventory["windows"] = parse_window_snapshot('[{"id":"task-window","pid":4101},{"id":"owner-window","pid":4100}]')
+        expected = {
+            "task_pid": 4101,
+            "task_start": "Mon Dec 8 09:00:00 2026",
+            "task_executable": executable,
+            "task_parent_pid": 100,
+            "task_config": os.path.realpath("/tmp/task.cfg"),
+            "task_window": "task-window",
+            "owner_pid": 4100,
+            "owner_start": "Mon Dec 8 08:00:00 2026",
+            "owner_config": os.path.realpath("/tmp/owner.cfg"),
+            "owner_window": "owner-window",
+        }
+        self.assertEqual(validate_host_route(inventory, expected), {"eligible": True, "reason": "none"})
+
+        crossed = dict(inventory, windows=[{"id": "task-window", "pid": 4100}, {"id": "owner-window", "pid": 4100}])
+        self.assertFalse(validate_host_route(crossed, expected)["eligible"])
+        self.assertIsNone(parse_window_snapshot('[{"id":"same","pid":4100},{"id":"same","pid":4101}]'))
+
+    def test_task_config_and_argv_route_only_to_task_owned_paths(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-owner-config-") as directory:
+            root = Path(directory) / "task"
+            root.mkdir(mode=0o700)
+            config = build_task_config(root)
+            config_text = config.read_text(encoding="utf-8")
+            self.assertIn('video_fullscreen = "false"', config_text)
+            self.assertIn('config_save_on_exit = "false"', config_text)
+            self.assertIn('input_driver = "null"', config_text)
+            self.assertIn('auto_load_state = "false"', config_text)
+            self.assertIn('replay_auto_index = "false"', config_text)
+            for path in (root / "output").rglob("*"):
+                if path.is_dir():
+                    self.assertTrue(path.resolve().is_relative_to(root.resolve()))
+            executable = root / "RetroArch"
+            module = root / "candidate.dylib"
+            content = root / "content.sfc"
+            for path in (executable, module, content):
+                path.write_bytes(b"synthetic")
+            argv = build_child_argv(executable, config, module, content, root)
+            self.assertEqual(argv[0], str(executable.resolve()))
+            self.assertEqual(argv[1:3], ["--config", str(config.resolve())])
+            self.assertEqual(argv[argv.index("-L") + 1], str(module.resolve()))
+            self.assertEqual(argv[-1], str(content.resolve()))
+            self.assertNotIn("--play-replay", argv)
+            self.assertNotIn("--fullscreen", argv)
+
+    def test_adapter_markers_keep_machine_input_video_audio_and_perception_separate(self) -> None:
+        markers = "\n".join(
+            [
+                "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1",
+                "xkq:input at=0 mask=0x0000",
+                "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0",
+                "xkq:input at=100 mask=0x0001",
+                "xkq:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688",
+                "xkq:audio run=1 format=1 channels=2 rate=32000 samples=4 bytes=16 offered=4 accepted=4 pending=0 nonzero=1",
+            ]
+        )
+        signals = parse_adapter_observations(markers)
+        self.assertEqual(signals["callback_readiness"], "observed")
+        self.assertEqual(signals["guest_progress"], "observed")
+        self.assertEqual(signals["title_progress"], "not-established")
+        self.assertEqual(signals["input"], "observed")
+        self.assertEqual(signals["guest_response"], "not-established")
+        self.assertEqual(signals["video"], "observed")
+        self.assertEqual(signals["audio_samples"], "observed")
+        self.assertEqual(signals["visible_screen"], "not-observed")
+        self.assertEqual(signals["audible_output"], "not-observed")
+        unrelated = parse_adapter_observations("other:progress run=1 ticks=100 frames=1\nother:video run=1 mode=real")
+        self.assertEqual(unrelated["guest_progress"], "not-observed")
+        self.assertEqual(unrelated["video"], "not-observed")
+
+    def test_observation_document_serializes_only_the_validated_allowlist(self) -> None:
+        record = {
+            "schema": "phase21-owner-observation-v1",
+            "stage": "assess",
+            "status": "blocked",
+            "decision_reason": "runtime.request-missing",
+            "attempt_state": "not-started",
+            "attempt_count": 0,
+            "controls": {
+                "transaction": "passed",
+                "sram_preflight": "passed",
+                "sram_case": "passed",
+                "candidate_prepare": "passed",
+                "libretro_contract": "passed",
+            },
+            "admission": {"status": "not-assessed", "reason": "runtime.request-missing"},
+            "scene": {"status": "not-assessed", "reason": "runtime.request-missing"},
+            "areas": {area: "not-assessed" for area in AREAS},
+            "effects": {"install": 0, "launch": 0, "shutdown": 0, "restore": 0},
+            "rollback_verified": False,
+            "cleanup": {"scratch_removed": True, "staging_removed": True, "child_reaped": True},
+            "signals": {signal: "not-observed" for signal in transaction_module.SIGNALS},
+        }
+        document = render_observation_document(record)
+        self.assertIn('"decision_reason": "runtime.request-missing"', document)
+        self.assertNotIn("owner_path", document)
+        self.assertNotIn("module_sha256", document)
+        with self.assertRaises(ValueError):
+            render_observation_document(dict(record, private_path="/private/owner/content"))
+
+    def test_shared_transaction_bridge_exercises_the_retained_custody_path(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-owner-bridge-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            result = run_shared_transaction(root, inputs, boundaries)
+            self.assertEqual(result["status"], "eligible")
+            self.assertEqual((result["install_calls"], result["spawn_calls"], result["shutdown_calls"]), (1, 1, 1))
+            self.assertEqual(effects["install"], 1)
+            self.assertEqual(effects["spawn"], 1)
+            self.assertEqual(destination.read_bytes(), _candidate.read_bytes())
+            self.assertNotEqual(destination.read_bytes(), original)
 
 
 if __name__ == "__main__":
