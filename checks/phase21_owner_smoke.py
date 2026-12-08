@@ -2272,6 +2272,92 @@ def _private_tree_owned_and_nofollow(directory_fd: int) -> bool:
         return False
 
 
+def _remove_private_tree_contents(
+    directory_fd: int,
+    *,
+    boundary: Callable[[str], None] | None = None,
+) -> bool:
+    """Remove children through pinned directory descriptors, checking each inode edge."""
+    try:
+        for name in os.listdir(directory_fd):
+            entry = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            if stat.S_ISLNK(entry.st_mode) or entry.st_uid != os.getuid() or stat.S_IMODE(entry.st_mode) & 0o077:
+                return False
+            if stat.S_ISDIR(entry.st_mode):
+                child_fd = os.open(
+                    name,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                    dir_fd=directory_fd,
+                )
+                try:
+                    child = os.fstat(child_fd)
+                    if (
+                        (child.st_dev, child.st_ino) != (entry.st_dev, entry.st_ino)
+                        or not stat.S_ISDIR(child.st_mode)
+                        or child.st_uid != os.getuid()
+                        or stat.S_IMODE(child.st_mode) & 0o077
+                        or _directory_acl_fingerprint(child_fd)
+                        != hashlib.sha256(b"phase21-no-extended-acl-v1").hexdigest()
+                    ):
+                        return False
+                    if not _remove_private_tree_contents(child_fd, boundary=boundary):
+                        return False
+                    if callable(boundary):
+                        boundary("before-private-directory-rmdir")
+                    current = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                    pinned = os.fstat(child_fd)
+                    if (
+                        not stat.S_ISDIR(current.st_mode)
+                        or (current.st_dev, current.st_ino) != (entry.st_dev, entry.st_ino)
+                        or (pinned.st_dev, pinned.st_ino) != (entry.st_dev, entry.st_ino)
+                    ):
+                        return False
+                    os.rmdir(name, dir_fd=directory_fd)
+                    try:
+                        os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                        return False
+                    except FileNotFoundError:
+                        pass
+                finally:
+                    os.close(child_fd)
+            elif stat.S_ISREG(entry.st_mode) and entry.st_nlink == 1:
+                file_fd = os.open(
+                    name,
+                    os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                    dir_fd=directory_fd,
+                )
+                try:
+                    pinned = os.fstat(file_fd)
+                    if (
+                        not stat.S_ISREG(pinned.st_mode)
+                        or pinned.st_uid != os.getuid()
+                        or stat.S_IMODE(pinned.st_mode) & 0o077
+                        or pinned.st_nlink != 1
+                        or (pinned.st_dev, pinned.st_ino) != (entry.st_dev, entry.st_ino)
+                    ):
+                        return False
+                    if callable(boundary):
+                        boundary("before-private-file-unlink")
+                    current = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                    pinned = os.fstat(file_fd)
+                    if (
+                        not stat.S_ISREG(current.st_mode)
+                        or (current.st_dev, current.st_ino) != (entry.st_dev, entry.st_ino)
+                        or (pinned.st_dev, pinned.st_ino) != (entry.st_dev, entry.st_ino)
+                    ):
+                        return False
+                    os.unlink(name, dir_fd=directory_fd)
+                    if callable(boundary):
+                        boundary("after-private-file-unlink")
+                finally:
+                    os.close(file_fd)
+            else:
+                return False
+        return not os.listdir(directory_fd)
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def _safe_remove_root(
     root: Path,
     *,
@@ -2304,7 +2390,6 @@ def _safe_remove_root(
 
     quarantine = f".{name}.cleanup-{uuid.uuid4().hex}"
     quarantined = False
-    removal_started = False
 
     def root_fd_identity_ok() -> bool:
         try:
@@ -2332,7 +2417,14 @@ def _safe_remove_root(
 
     marker_fd = -1
     try:
-        if not getattr(shutil.rmtree, "avoids_symlink_attacks", False):
+        if (
+            not getattr(os, "O_NOFOLLOW", 0)
+            or not getattr(os, "O_DIRECTORY", 0)
+            or os.stat not in os.supports_dir_fd
+            or os.open not in os.supports_dir_fd
+            or os.unlink not in os.supports_dir_fd
+            or os.rmdir not in os.supports_dir_fd
+        ):
             return False
         _check_private_directory(parent, parent_identity, parent_fd)
         if not root_fd_identity_ok():
@@ -2369,6 +2461,9 @@ def _safe_remove_root(
         _check_private_directory(parent, parent_identity, parent_fd)
         _rename_noreplace_at(parent_fd, name, quarantine)
         quarantined = True
+        if isinstance(binding, dict):
+            binding["quarantine_name"] = quarantine
+            binding["cleanup_phase"] = "renamed"
         os.fsync(parent_fd)
         moved = os.stat(quarantine, dir_fd=parent_fd, follow_symlinks=False)
         pinned_root = os.fstat(root_fd)
@@ -2389,8 +2484,21 @@ def _safe_remove_root(
             return False
         if callable(boundary):
             boundary("after-root-quarantine")
-        removal_started = True
-        shutil.rmtree(quarantine, dir_fd=parent_fd)
+        if not _remove_private_tree_contents(root_fd, boundary=boundary):
+            return False
+        if os.listdir(root_fd):
+            return False
+        if callable(boundary):
+            boundary("before-root-rmdir")
+        final_entry = os.stat(quarantine, dir_fd=parent_fd, follow_symlinks=False)
+        pinned_root = os.fstat(root_fd)
+        if (
+            not stat.S_ISDIR(final_entry.st_mode)
+            or stat.S_ISLNK(final_entry.st_mode)
+            or (final_entry.st_dev, final_entry.st_ino) != (pinned_root.st_dev, pinned_root.st_ino)
+        ):
+            return False
+        os.rmdir(quarantine, dir_fd=parent_fd)
         os.fsync(parent_fd)
         _check_private_directory(parent, parent_identity, parent_fd)
         try:
@@ -2399,7 +2507,7 @@ def _safe_remove_root(
         except FileNotFoundError:
             return True
     except BaseException:
-        if quarantined and not removal_started:
+        if quarantined:
             restore_quarantine()
         return False
     finally:

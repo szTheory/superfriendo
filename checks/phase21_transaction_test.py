@@ -2632,6 +2632,62 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 owner_module._close_root_binding(first_binding)
                 owner_module._close_root_binding(second_binding)
 
+    def test_quarantine_swap_does_not_traverse_replacement_task_root(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-quarantine-swap-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            first_binding: dict[str, object] = {}
+            second_binding: dict[str, object] = {}
+            first = owner_module.create_private_root(parent, root_binding=first_binding)
+            second = owner_module.create_private_root(parent, root_binding=second_binding)
+            first_payload = first / "task-owned.txt"
+            first_payload.write_text("task-owned", encoding="ascii")
+            first_payload.chmod(0o600)
+            lease = second / ".phase21-lease"
+            lease.mkdir(mode=0o700)
+            (lease / "owner").write_text("synthetic-live-lease\n", encoding="ascii")
+            (lease / "owner").chmod(0o600)
+            journal = second / ".phase21-journal.json"
+            journal.write_bytes(b"synthetic journal")
+            journal.chmod(0o600)
+            backup = second / ".phase21-original-backup"
+            backup.write_bytes(b"synthetic backup")
+            backup.chmod(0o600)
+            before = {
+                "marker": (second / "phase21-owner").read_bytes(),
+                "lease": (lease / "owner").read_bytes(),
+                "journal": journal.read_bytes(),
+                "backup": backup.read_bytes(),
+            }
+            moved_original = parent / "synthetic-original-root"
+
+            def replace_quarantine(boundary: str) -> None:
+                if boundary != "after-root-quarantine":
+                    return
+                quarantine = parent / str(first_binding["quarantine_name"])
+                quarantine.rename(moved_original)
+                quarantine.symlink_to(second, target_is_directory=True)
+
+            try:
+                self.assertFalse(
+                    owner_module._safe_remove_root(
+                        first,
+                        binding=first_binding,
+                        boundary=replace_quarantine,
+                    )
+                )
+                quarantine = parent / str(first_binding["quarantine_name"])
+                self.assertTrue(quarantine.is_symlink())
+                self.assertEqual((second / "phase21-owner").read_bytes(), before["marker"])
+                self.assertEqual((lease / "owner").read_bytes(), before["lease"])
+                self.assertEqual(journal.read_bytes(), before["journal"])
+                self.assertEqual(backup.read_bytes(), before["backup"])
+                self.assertFalse((moved_original / "phase21-owner").exists())
+            finally:
+                if moved_original.is_dir() and not moved_original.is_symlink():
+                    moved_original.rmdir()
+                owner_module._close_root_binding(first_binding)
+                owner_module._close_root_binding(second_binding)
+
     def test_configured_core_symlink_loop_is_fixed_route_refusal(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-config-loop-") as directory:
             root = Path(directory)
