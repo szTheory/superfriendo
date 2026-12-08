@@ -674,15 +674,55 @@ def validate_route(inventory: Mapping[str, Any], expected: Mapping[str, Any]) ->
     return {"eligible": True, "reason": "none"}
 
 
-def _file_identity(path_value: Any, expected: Mapping[str, Any] | None = None) -> tuple[Path, bytes, dict[str, Any]]:
+def _file_identity(
+    path_value: Any,
+    expected: Mapping[str, Any] | None = None,
+    *,
+    directory_fd: int | None = None,
+) -> tuple[Path, bytes, dict[str, Any]]:
     if not isinstance(path_value, (str, Path)):
         raise _TransactionFailure("runtime.identity-changed")
     path = Path(path_value)
     try:
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
-            raise _TransactionFailure("runtime.identity-changed")
-        data = path.read_bytes()
+        if directory_fd is None:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                raise _TransactionFailure("runtime.identity-changed")
+            data = path.read_bytes()
+        else:
+            if path.name in {"", ".", ".."}:
+                raise _TransactionFailure("runtime.identity-changed")
+            info = os.stat(path.name, dir_fd=directory_fd, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode):
+                raise _TransactionFailure("runtime.identity-changed")
+            file_fd = os.open(
+                path.name,
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+                dir_fd=directory_fd,
+            )
+            try:
+                before = os.fstat(file_fd)
+                if (before.st_dev, before.st_ino) != (info.st_dev, info.st_ino):
+                    raise _TransactionFailure("runtime.identity-changed")
+                chunks: list[bytes] = []
+                while True:
+                    block = os.read(file_fd, 1024 * 1024)
+                    if not block:
+                        break
+                    chunks.append(block)
+                data = b"".join(chunks)
+                after = os.fstat(file_fd)
+                if (
+                    (after.st_dev, after.st_ino) != (before.st_dev, before.st_ino)
+                    or after.st_size != before.st_size
+                    or after.st_mtime_ns != before.st_mtime_ns
+                    or after.st_ctime_ns != before.st_ctime_ns
+                    or len(data) != after.st_size
+                ):
+                    raise _TransactionFailure("runtime.identity-changed")
+                info = after
+            finally:
+                os.close(file_fd)
     except OSError as exc:
         raise _TransactionFailure("runtime.identity-changed") from exc
     actual = {"size": len(data), "sha256": _digest(data)}
@@ -699,6 +739,139 @@ def _file_identity(path_value: Any, expected: Mapping[str, Any] | None = None) -
         "atime_ns": info.st_atime_ns,
         "mtime_ns": info.st_mtime_ns,
     }
+
+
+def trusted_directory_identity(path_value: Any) -> dict[str, Any]:
+    """Return a no-symlink, non-group/world-writable identity for a trusted directory chain.
+
+    The trust boundary is root and the current UID. Advisory transaction leases
+    coordinate cooperating invocations only; they do not defend against root or
+    another process running as the trusted current UID.
+    """
+    if not isinstance(path_value, (str, Path)):
+        raise _TransactionFailure("runtime.identity-changed")
+    path = Path(path_value)
+    try:
+        resolved = path.resolve(strict=True)
+        if not path.is_absolute() or str(path) != str(resolved):
+            raise _TransactionFailure("runtime.identity-changed")
+        components: list[dict[str, Any]] = []
+        current = Path("/")
+        for index, part in enumerate(path.parts):
+            if index:
+                current = current / part
+            info = current.lstat()
+            if (
+                not stat.S_ISDIR(info.st_mode)
+                or stat.S_ISLNK(info.st_mode)
+                or info.st_uid not in {0, os.getuid()}
+                or stat.S_IMODE(info.st_mode) & 0o022
+            ):
+                raise _TransactionFailure("runtime.identity-changed")
+            components.append(
+                {
+                    "path": str(current),
+                    "dev": info.st_dev,
+                    "ino": info.st_ino,
+                    "uid": info.st_uid,
+                    "gid": info.st_gid,
+                    "mode": stat.S_IMODE(info.st_mode),
+                }
+            )
+        return {"path": str(path), "components": components}
+    except (OSError, ValueError) as exc:
+        raise _TransactionFailure("runtime.identity-changed") from exc
+
+
+def _open_trusted_directory(path_value: Any, expected: Any) -> int:
+    """Open and pin the exact approved directory after comparing its full chain."""
+    current_identity = trusted_directory_identity(path_value)
+    if not isinstance(expected, Mapping) or dict(expected) != current_identity:
+        raise _TransactionFailure("runtime.identity-changed")
+    components = current_identity["components"]
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = -1
+    try:
+        fd = os.open("/", flags)
+        root_info = os.fstat(fd)
+        if (root_info.st_dev, root_info.st_ino) != (components[0]["dev"], components[0]["ino"]):
+            raise _TransactionFailure("runtime.identity-changed")
+        for component in components[1:]:
+            next_fd = os.open(Path(component["path"]).name, flags, dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+            info = os.fstat(fd)
+            if (
+                (info.st_dev, info.st_ino, info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode))
+                != (component["dev"], component["ino"], component["uid"], component["gid"], component["mode"])
+            ):
+                raise _TransactionFailure("runtime.identity-changed")
+        if trusted_directory_identity(path_value) != current_identity:
+            raise _TransactionFailure("runtime.identity-changed")
+        return fd
+    except BaseException:
+        if fd >= 0:
+            os.close(fd)
+        raise
+
+
+def _check_pinned_directory(path_value: Any, expected: Mapping[str, Any], directory_fd: int) -> None:
+    """Recheck path-chain ownership and pinned inode before each transaction edge."""
+    current = trusted_directory_identity(path_value)
+    try:
+        info = os.fstat(directory_fd)
+    except OSError as exc:
+        raise _TransactionFailure("runtime.identity-changed") from exc
+    if (
+        current != dict(expected)
+        or not current["components"]
+        or (info.st_dev, info.st_ino, info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode))
+        != tuple(current["components"][-1][key] for key in ("dev", "ino", "uid", "gid", "mode"))
+    ):
+        raise _TransactionFailure("runtime.identity-changed")
+
+
+def _create_stage_file(directory_fd: int, prefix: str) -> tuple[int, str]:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    for _attempt in range(32):
+        name = prefix + uuid.uuid4().hex
+        try:
+            return os.open(name, flags, 0o600, dir_fd=directory_fd), name
+        except FileExistsError:
+            continue
+    raise _TransactionFailure("runtime.install-failed")
+
+
+def _entry_exists(directory_fd: int, name: str) -> bool:
+    try:
+        os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def _unlink_entry(directory_fd: int, name: str) -> None:
+    try:
+        os.unlink(name, dir_fd=directory_fd)
+    except FileNotFoundError:
+        pass
+
+
+def _replace_in_pinned_directory(
+    stage_name: str,
+    destination_name: str,
+    directory_fd: int,
+    stage_path: Path,
+    destination_path: Path,
+    operation: Any,
+) -> None:
+    if operation is os.replace:
+        os.replace(stage_name, destination_name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+    elif callable(operation):
+        # Test hooks stay injectable, while live operation uses descriptor-relative rename.
+        operation(str(stage_path), str(destination_path))
+    else:
+        raise _TransactionFailure("runtime.install-failed")
 
 
 def _root_is_safe(root: Path, marker: str) -> bool:
@@ -1150,14 +1323,36 @@ def _receipt_status(result: Mapping[str, Any]) -> dict[str, Any]:
     return _record(status, str(result.get("reason", "scene-receipt-invalid")))
 
 
-def _validate_root_and_inputs(root: Path, inputs: Mapping[str, Any]) -> dict[str, Any]:
+def _validate_root_and_inputs(
+    root: Path,
+    inputs: Mapping[str, Any],
+    *,
+    destination_parent_fd: int | None = None,
+) -> dict[str, Any]:
     identities = inputs.get("identities")
     if not isinstance(identities, Mapping) or not _root_is_safe(root, str(identities.get("checkout_marker", ""))):
         raise _TransactionFailure("runtime.root-invalid")
+    destination_value = inputs.get("destination")
+    expected_parent = inputs.get("destination_parent_identity")
+    try:
+        destination_path = Path(destination_value)
+        if not destination_path.is_absolute() or destination_path.name in {"", ".", ".."}:
+            raise _TransactionFailure("runtime.identity-changed")
+        parent_identity = trusted_directory_identity(destination_path.parent)
+        if not isinstance(expected_parent, Mapping) or dict(expected_parent) != parent_identity:
+            raise _TransactionFailure("runtime.identity-changed")
+        if destination_parent_fd is not None:
+            _check_pinned_directory(destination_path.parent, expected_parent, destination_parent_fd)
+    except (OSError, TypeError, ValueError) as exc:
+        raise _TransactionFailure("runtime.identity-changed") from exc
     paths: dict[str, tuple[Path, bytes, dict[str, Any]]] = {}
     for name in ("candidate", "destination", "image_snapshot", "task_config", "executable"):
         expected = inputs.get(name + "_identity")
-        paths[name] = _file_identity(inputs.get(name), expected if name != "destination" else None)
+        paths[name] = _file_identity(
+            inputs.get(name),
+            expected if name != "destination" else None,
+            directory_fd=destination_parent_fd if name == "destination" else None,
+        )
     destination = paths["destination"][0]
     candidate = paths["candidate"][0]
     if candidate == destination or not candidate.resolve(strict=True).is_relative_to(root.resolve(strict=True)):
@@ -1204,7 +1399,13 @@ def _validate_root_and_inputs(root: Path, inputs: Mapping[str, Any]) -> dict[str
     return paths
 
 
-def _guard(root: Path, inputs: Mapping[str, Any], boundaries: Mapping[str, Any], initial_destination: Mapping[str, Any]) -> dict[str, Any]:
+def _guard(
+    root: Path,
+    inputs: Mapping[str, Any],
+    boundaries: Mapping[str, Any],
+    initial_destination: Mapping[str, Any],
+    destination_parent_fd: int,
+) -> dict[str, Any]:
     receipt = evaluate_receipts(root, inputs["identities"])
     if receipt.get("decision") != "eligible":
         raise _TransactionFailure(str(receipt.get("reason", "scene-receipt-invalid")))
@@ -1221,7 +1422,10 @@ def _guard(root: Path, inputs: Mapping[str, Any], boundaries: Mapping[str, Any],
     for name in ("candidate", "image_snapshot", "task_config", "executable"):
         _file_identity(inputs[name], inputs[name + "_identity"])
     destination_path = Path(inputs["destination"])
-    _, _, dest_identity = _file_identity(destination_path)
+    _check_pinned_directory(
+        destination_path.parent, inputs["destination_parent_identity"], destination_parent_fd
+    )
+    _, _, dest_identity = _file_identity(destination_path, directory_fd=destination_parent_fd)
     identity_fields = ("size", "sha256") + tuple(
         key for key in ("mode", "uid", "gid", "mtime_ns", "dev", "ino") if key in initial_destination
     )
@@ -1259,8 +1463,21 @@ def _restore_backup(
     journal: Path,
     destination: Path,
     boundaries: Mapping[str, Any],
+    *,
+    destination_parent_fd: int | None = None,
+    expected_parent_identity: Mapping[str, Any] | None = None,
 ) -> bool:
+    own_parent_fd = destination_parent_fd is None
+    stage_fd = -1
+    stage_name = ""
     try:
+        if destination_parent_fd is None:
+            identity = trusted_directory_identity(destination.parent)
+            destination_parent_fd = _open_trusted_directory(destination.parent, identity)
+            expected_parent_identity = identity
+        if expected_parent_identity is None:
+            return False
+        _check_pinned_directory(destination.parent, expected_parent_identity, destination_parent_fd)
         entry = _json_no_duplicates(_decode_utf8(journal))
         expected_keys = {
             "version",
@@ -1284,18 +1501,18 @@ def _restore_backup(
         data = backup.read_bytes()
         if len(data) != entry["size"] or _digest(data) != entry["sha256"]:
             return False
-        fd, stage_name = tempfile.mkstemp(prefix=".phase21-restore-", dir=destination.parent)
-        stage = Path(stage_name)
+        stage_fd, stage_name = _create_stage_file(destination_parent_fd, ".phase21-restore-")
+        stage = destination.parent / stage_name
         try:
-            with os.fdopen(fd, "wb") as stream:
+            with os.fdopen(stage_fd, "wb", closefd=False) as stream:
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
             # Ownership is applied to the private stage before replacement. If
             # the saved group cannot be restored, leave the destination intact.
-            os.chown(stage, entry["uid"], entry["gid"])
-            os.chmod(stage, entry["mode"])
-            stage_info = stage.lstat()
+            os.fchown(stage_fd, entry["uid"], entry["gid"])
+            os.fchmod(stage_fd, entry["mode"])
+            stage_info = os.fstat(stage_fd)
             if (
                 not stat.S_ISREG(stage_info.st_mode)
                 or stage_info.st_uid != entry["uid"]
@@ -1304,37 +1521,43 @@ def _restore_backup(
             ):
                 return False
             restore = boundaries.get("restore", os.replace)
-            restore(str(stage), str(destination))
+            _check_pinned_directory(destination.parent, expected_parent_identity, destination_parent_fd)
+            _replace_in_pinned_directory(
+                stage_name, destination.name, destination_parent_fd, stage, destination, restore
+            )
+            _check_pinned_directory(destination.parent, expected_parent_identity, destination_parent_fd)
         finally:
-            if stage.exists():
-                stage.unlink()
-        restored_data = destination.read_bytes()
-        restored_info = destination.lstat()
+            if stage_fd >= 0:
+                closing_fd = stage_fd
+                stage_fd = -1
+                os.close(closing_fd)
+            _unlink_entry(destination_parent_fd, stage_name)
+        _restored_path, restored_data, restored_info = _file_identity(
+            destination, directory_fd=destination_parent_fd
+        )
         if (
-            not stat.S_ISREG(restored_info.st_mode)
-            or stat.S_ISLNK(restored_info.st_mode)
-            or restored_info.st_uid != entry["uid"]
-            or restored_info.st_gid != entry["gid"]
-            or stat.S_IMODE(restored_info.st_mode) != entry["mode"]
+            restored_info["uid"] != entry["uid"]
+            or restored_info["gid"] != entry["gid"]
+            or restored_info["mode"] != entry["mode"]
             or len(restored_data) != entry["size"]
             or _digest(restored_data) != entry["sha256"]
         ):
             return False
-        os.utime(destination, ns=(entry["atime_ns"], entry["mtime_ns"]))
-        restored_fd = os.open(destination, os.O_RDONLY)
+        os.utime(destination.name, ns=(entry["atime_ns"], entry["mtime_ns"]), dir_fd=destination_parent_fd, follow_symlinks=False)
+        restored_fd = os.open(
+            destination.name,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=destination_parent_fd,
+        )
         try:
             os.fsync(restored_fd)
         finally:
             os.close(restored_fd)
-        destination_dir_fd = os.open(destination.parent, os.O_RDONLY)
-        try:
-            os.fsync(destination_dir_fd)
-        finally:
-            os.close(destination_dir_fd)
-        info = destination.lstat()
+        os.fsync(destination_parent_fd)
+        _check_pinned_directory(destination.parent, expected_parent_identity, destination_parent_fd)
+        info = os.stat(destination.name, dir_fd=destination_parent_fd, follow_symlinks=False)
         return (
             stat.S_ISREG(info.st_mode)
-            and not stat.S_ISLNK(info.st_mode)
             and info.st_uid == entry["uid"]
             and info.st_gid == entry["gid"]
             and stat.S_IMODE(info.st_mode) == entry["mode"]
@@ -1344,8 +1567,15 @@ def _restore_backup(
             and len(restored_data) == entry["size"]
             and _digest(restored_data) == entry["sha256"]
         )
-    except (OSError, KeyError, TypeError, ValueError, _InvalidReceipt):
+    except (OSError, KeyError, TypeError, ValueError, _InvalidReceipt, _TransactionFailure):
         return False
+    finally:
+        if stage_fd >= 0:
+            closing_fd = stage_fd
+            stage_fd = -1
+            os.close(closing_fd)
+        if own_parent_fd and destination_parent_fd is not None:
+            os.close(destination_parent_fd)
 
 
 def _cleanup_journal(backup: Path, journal: Path) -> None:
@@ -1440,8 +1670,13 @@ def run_transaction(
     backup: Path | None = None
     journal: Path | None = None
     installed = False
+    destination_parent_fd = -1
     attempt = task_root / ".phase21-attempt.json"
     try:
+        destination_path = Path(inputs.get("destination", ""))
+        destination_parent_fd = _open_trusted_directory(
+            destination_path.parent, inputs.get("destination_parent_identity")
+        )
         # Recover an interrupted install before refusing a repeated attempt.
         journal_path = task_root / ".phase21-journal.json"
         backup_path = task_root / ".phase21-original-backup"
@@ -1454,7 +1689,16 @@ def run_transaction(
                 requested_destination = Path(inputs.get("destination", ""))
                 requested_resolved = requested_destination.resolve(strict=True)
                 prior_resolved = prior_destination.resolve(strict=True)
-                prior_info = prior_destination.lstat()
+                _check_pinned_directory(
+                    requested_destination.parent,
+                    inputs["destination_parent_identity"],
+                    destination_parent_fd,
+                )
+                prior_info = os.stat(
+                    prior_destination.name,
+                    dir_fd=destination_parent_fd,
+                    follow_symlinks=False,
+                )
             except (KeyError, TypeError, OSError, _InvalidReceipt):
                 return _record("rollback-blocked", "runtime.rollback-failed")
             if (
@@ -1475,7 +1719,9 @@ def run_transaction(
                 if set(completed_attempt) != {"state", "version", "installed_size", "installed_sha256"}:
                     return _record("rollback-blocked", "runtime.rollback-failed")
                 try:
-                    installed_data = prior_destination.read_bytes()
+                    _path, installed_data, _identity = _file_identity(
+                        prior_destination, directory_fd=destination_parent_fd
+                    )
                 except OSError:
                     return _record("rollback-blocked", "runtime.rollback-failed")
                 if (
@@ -1487,7 +1733,14 @@ def run_transaction(
                     return _record("rollback-blocked", "runtime.rollback-failed")
                 _cleanup_journal(backup_path, journal_path)
                 return _record("blocked", "runtime.attempt-consumed")
-            if not _restore_backup(backup_path, journal_path, prior_destination, boundaries):
+            if not _restore_backup(
+                backup_path,
+                journal_path,
+                prior_destination,
+                boundaries,
+                destination_parent_fd=destination_parent_fd,
+                expected_parent_identity=inputs["destination_parent_identity"],
+            ):
                 return _record("rollback-blocked", "runtime.rollback-failed")
             if attempt.exists():
                 _atomic_json(attempt, {"state": "consumed", "version": 1})
@@ -1498,14 +1751,16 @@ def run_transaction(
             return _record("blocked", "runtime.attempt-consumed")
 
         try:
-            paths = _validate_root_and_inputs(task_root, inputs)
+            paths = _validate_root_and_inputs(
+                task_root, inputs, destination_parent_fd=destination_parent_fd
+            )
         except _TransactionFailure as failure:
             return _record("invalid", failure.reason)
         receipt = evaluate_receipts(task_root, identities)
         if receipt.get("decision") != "eligible":
             return _receipt_status(receipt)
         initial_destination = paths["destination"][2]
-        _guard(task_root, inputs, boundaries, initial_destination)
+        _guard(task_root, inputs, boundaries, initial_destination, destination_parent_fd)
         candidate_data = paths["candidate"][1]
         destination = paths["destination"][0]
         original_data = paths["destination"][1]
@@ -1520,21 +1775,24 @@ def run_transaction(
                 raise _TransactionFailure("runtime.cancelled") from exc
             except Exception as exc:
                 raise _TransactionFailure("runtime.install-failed") from exc
-        stage_fd, stage_name = tempfile.mkstemp(prefix=".phase21-stage-", dir=destination.parent)
-        stage = Path(stage_name)
+        _check_pinned_directory(
+            destination.parent, inputs["destination_parent_identity"], destination_parent_fd
+        )
+        stage_fd, stage_name = _create_stage_file(destination_parent_fd, ".phase21-stage-")
+        stage = destination.parent / stage_name
         try:
-            with os.fdopen(stage_fd, "wb") as stream:
+            with os.fdopen(stage_fd, "wb", closefd=False) as stream:
                 stream.write(candidate_data)
                 stream.flush()
                 os.fsync(stream.fileno())
             # Probe that the exact destination ownership can be preserved before
             # installing the candidate; do not rely on the parent's inherited GID.
             try:
-                os.chown(stage, initial_destination["uid"], initial_destination["gid"])
+                os.fchown(stage_fd, initial_destination["uid"], initial_destination["gid"])
             except OSError as exc:
                 raise _TransactionFailure("runtime.identity-changed") from exc
-            os.chmod(stage, initial_destination["mode"])
-            stage_info = stage.lstat()
+            os.fchmod(stage_fd, initial_destination["mode"])
+            stage_info = os.fstat(stage_fd)
             if (
                 not stat.S_ISREG(stage_info.st_mode)
                 or stage_info.st_uid != initial_destination["uid"]
@@ -1554,24 +1812,41 @@ def run_transaction(
                     raise _TransactionFailure("runtime.cancelled") from exc
                 except Exception as exc:
                     raise _TransactionFailure("runtime.install-failed") from exc
-            _guard(task_root, inputs, boundaries, initial_destination)
+            _guard(task_root, inputs, boundaries, initial_destination, destination_parent_fd)
             if not _release_lease_check(lease, owner):
                 raise _TransactionFailure("runtime.lease-lost")
             installer = boundaries.get("replace", os.replace)
             install_calls += 1
             installed = True
             try:
-                installer(str(stage), str(destination))
+                _check_pinned_directory(
+                    destination.parent, inputs["destination_parent_identity"], destination_parent_fd
+                )
+                _replace_in_pinned_directory(
+                    stage_name,
+                    destination.name,
+                    destination_parent_fd,
+                    stage,
+                    destination,
+                    installer,
+                )
             except TimeoutError as exc:
                 raise _TransactionFailure("runtime.timeout", installed=True) from exc
             except InterruptedError as exc:
                 raise _TransactionFailure("runtime.cancelled", installed=True) from exc
             except Exception as exc:
                 raise _TransactionFailure("runtime.install-failed", installed=True) from exc
-            installed_info = destination.lstat()
+            installed_info = os.stat(
+                destination.name,
+                dir_fd=destination_parent_fd,
+                follow_symlinks=False,
+            )
+            _installed_path, installed_data, _installed_identity = _file_identity(
+                destination, directory_fd=destination_parent_fd
+            )
             if (
-                stage.exists()
-                or destination.read_bytes() != candidate_data
+                _entry_exists(destination_parent_fd, stage_name)
+                or installed_data != candidate_data
                 or not stat.S_ISREG(installed_info.st_mode)
                 or stat.S_ISLNK(installed_info.st_mode)
                 or installed_info.st_uid != initial_destination["uid"]
@@ -1579,6 +1854,10 @@ def run_transaction(
                 or stat.S_IMODE(installed_info.st_mode) != initial_destination["mode"]
             ):
                 raise _TransactionFailure("runtime.install-failed", installed=True)
+            os.fsync(destination_parent_fd)
+            _check_pinned_directory(
+                destination.parent, inputs["destination_parent_identity"], destination_parent_fd
+            )
             after_install = boundaries.get("after_install")
             if callable(after_install):
                 try:
@@ -1590,18 +1869,47 @@ def run_transaction(
                 except Exception as exc:
                     raise _TransactionFailure("runtime.install-failed", installed=True) from exc
         except BaseException:
-            if stage.exists():
-                stage.unlink()
+            _unlink_entry(destination_parent_fd, stage_name)
             raise
+        finally:
+            os.close(stage_fd)
         if not _release_lease_check(lease, owner):
             raise _TransactionFailure("runtime.lease-lost", installed=True)
-        _guard(task_root, inputs, boundaries, {"size": len(candidate_data), "sha256": _digest(candidate_data)})
+        _guard(
+            task_root,
+            inputs,
+            boundaries,
+            {"size": len(candidate_data), "sha256": _digest(candidate_data)},
+            destination_parent_fd,
+        )
         if not _release_lease_check(lease, owner):
             raise _TransactionFailure("runtime.lease-lost", installed=True)
         # The started marker is durable before any child can be spawned.
         _write_exclusive(attempt, b"started\n")
         if not _release_lease_check(lease, owner):
             raise _TransactionFailure("runtime.lease-lost", installed=True)
+        before_spawn = boundaries.get("before_spawn")
+        if callable(before_spawn):
+            try:
+                before_spawn()
+            except TimeoutError as exc:
+                raise _TransactionFailure("runtime.timeout", installed=True) from exc
+            except InterruptedError as exc:
+                raise _TransactionFailure("runtime.cancelled", installed=True) from exc
+            except Exception as exc:
+                raise _TransactionFailure("runtime.install-failed", installed=True) from exc
+        _guard(
+            task_root,
+            inputs,
+            boundaries,
+            {"size": len(candidate_data), "sha256": _digest(candidate_data)},
+            destination_parent_fd,
+        )
+        if not _release_lease_check(lease, owner):
+            raise _TransactionFailure("runtime.lease-lost", installed=True)
+        _check_pinned_directory(
+            destination.parent, inputs["destination_parent_identity"], destination_parent_fd
+        )
         starter = boundaries.get("spawn")
         if not callable(starter):
             raise _TransactionFailure("runtime.spawn-failed", installed=True)
@@ -1612,6 +1920,12 @@ def run_transaction(
             child = starter()
         except Exception as exc:
             raise _TransactionFailure("runtime.spawn-failed", installed=True) from exc
+        try:
+            _check_pinned_directory(
+                destination.parent, inputs["destination_parent_identity"], destination_parent_fd
+            )
+        except _TransactionFailure as exc:
+            raise _TransactionFailure("runtime.identity-changed", installed=True, child=child) from exc
         child_check = boundaries.get("child_identity")
         if not callable(child_check) or not child_check(child):
             raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
@@ -1726,7 +2040,14 @@ def run_transaction(
             )
         if installed and backup is not None and journal is not None:
             restore_calls += 1
-            if _restore_backup(backup, journal, Path(inputs["destination"]), boundaries):
+            if _restore_backup(
+                backup,
+                journal,
+                Path(inputs["destination"]),
+                boundaries,
+                destination_parent_fd=destination_parent_fd,
+                expected_parent_identity=inputs["destination_parent_identity"],
+            ):
                 try:
                     if attempt.exists():
                         _atomic_json(attempt, {"state": "consumed", "version": 1})
@@ -1782,22 +2103,24 @@ def run_transaction(
         if not installed and backup is not None and journal is not None:
             try:
                 current = Path(inputs["destination"])
-                current_bytes = current.read_bytes()
+                _check_pinned_directory(
+                    current.parent, inputs["destination_parent_identity"], destination_parent_fd
+                )
+                _current_path, current_bytes, current_info = _file_identity(
+                    current, directory_fd=destination_parent_fd
+                )
                 original = backup.read_bytes()
-                current_info = current.lstat()
                 journal_value = _json_no_duplicates(_decode_utf8(journal))
                 original_unchanged = (
-                    stat.S_ISREG(current_info.st_mode)
-                    and not stat.S_ISLNK(current_info.st_mode)
-                    and current_info.st_uid == journal_value["uid"]
-                    and current_info.st_gid == journal_value["gid"]
-                    and stat.S_IMODE(current_info.st_mode) == journal_value["mode"]
-                    and current_info.st_mtime_ns == journal_value["mtime_ns"]
+                    current_info["uid"] == journal_value["uid"]
+                    and current_info["gid"] == journal_value["gid"]
+                    and current_info["mode"] == journal_value["mode"]
+                    and current_info["mtime_ns"] == journal_value["mtime_ns"]
                     and len(current_bytes) == journal_value["size"]
                     and _digest(current_bytes) == journal_value["sha256"]
                     and current_bytes == original
                 )
-            except (OSError, KeyError, TypeError, _InvalidReceipt):
+            except (OSError, KeyError, TypeError, ValueError, _InvalidReceipt, _TransactionFailure):
                 original_unchanged = False
             if original_unchanged:
                 _cleanup_journal(backup, journal)
@@ -1817,7 +2140,14 @@ def run_transaction(
             shutdown_calls += cleanup_shutdown_calls
         if installed and backup is not None and journal is not None:
             restore_calls += 1
-            restored = _restore_backup(backup, journal, Path(inputs["destination"]), boundaries)
+            restored = _restore_backup(
+                backup,
+                journal,
+                Path(inputs["destination"]),
+                boundaries,
+                destination_parent_fd=destination_parent_fd,
+                expected_parent_identity=inputs["destination_parent_identity"],
+            )
             if restored:
                 try:
                     if attempt.exists():
@@ -1863,6 +2193,8 @@ def run_transaction(
                 )
         return _record("rollback-blocked" if installed else "blocked", reason, install_calls=install_calls, spawn_calls=spawn_calls, restore_calls=restore_calls)
     finally:
+        if destination_parent_fd >= 0:
+            os.close(destination_parent_fd)
         if not lease_released:
             _release_lease(lease, owner)
 

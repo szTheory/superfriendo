@@ -42,6 +42,7 @@ from phase21_transaction import (
     validate_observation_record,
     validate_record,
     validate_route,
+    trusted_directory_identity,
 )
 
 
@@ -2005,6 +2006,10 @@ def _resolve_retroarch_app(route_expected: Mapping[str, Any], root: Path) -> dic
     core_directory, config_identity = _configured_core_directory(route_expected["owner_config"], app)
     destination = core_directory / PHASE19_TESTED_MODULE_NAME
     destination_identity = _handoff_target_identity(str(destination), executable=False)
+    try:
+        destination_parent_identity = trusted_directory_identity(core_directory)
+    except Exception as exc:
+        raise PrivateInputError("runtime.route-unverified") from exc
     candidate = root / "candidate-retention" / "candidate" / PHASE19_TESTED_MODULE_NAME
     candidate_identity = _handoff_target_identity(str(candidate), executable=False)
     if candidate_identity["sha256"] != PHASE19_TESTED_MODULE_SHA256:
@@ -2017,6 +2022,7 @@ def _resolve_retroarch_app(route_expected: Mapping[str, Any], root: Path) -> dic
         "core_directory": str(core_directory),
         "destination": str(destination),
         "destination_identity": destination_identity,
+        "destination_parent_identity": destination_parent_identity,
         "candidate_identity": candidate_identity,
         "helper": helper,
         "inventory": inventory,
@@ -2042,6 +2048,9 @@ def _assessment_binding(
         destination_identity = _handoff_target_identity(
             app_runtime["destination_identity"]["path"], executable=False
         )
+        destination_parent_identity = trusted_directory_identity(
+            Path(app_runtime["destination_identity"]["path"]).parent
+        )
         candidate_identity = _handoff_target_identity(
             app_runtime["candidate_identity"]["path"], executable=False
         )
@@ -2049,11 +2058,12 @@ def _assessment_binding(
         _config_bytes, owner_config_identity = _read_verified_regular_bytes(
             Path(config_path), limit=1024 * 1024, allowed_uids={os.getuid()}
         )
-    except (KeyError, TypeError, OSError) as exc:
+    except Exception as exc:
         raise PrivateInputError("runtime.identity-changed") from exc
     if (
         executable_identity != app_runtime["executable_identity"]
         or destination_identity != app_runtime["destination_identity"]
+        or destination_parent_identity != app_runtime["destination_parent_identity"]
         or candidate_identity != app_runtime["candidate_identity"]
         or candidate_identity["sha256"] != PHASE19_TESTED_MODULE_SHA256
         or owner_config_identity != app_runtime["owner_config_identity"]
@@ -2073,6 +2083,7 @@ def _assessment_binding(
             "owner_config": owner_config_identity,
             "core_directory": app_runtime.get("core_directory"),
             "destination": destination_identity,
+            "destination_parent": destination_parent_identity,
             "candidate": candidate_identity,
         },
     }
@@ -2356,6 +2367,7 @@ def _assess(
                             candidate_identity = {"size": len(candidate_bytes), "sha256": _sha256(candidate_bytes)}
                             candidate_file_identity = _handoff_target_identity(str(candidate), executable=False)
                             destination_identity = _handoff_target_identity(str(destination), executable=False)
+                            destination_parent_identity = trusted_directory_identity(destination.parent)
                             executable_identity = _handoff_target_identity(
                                 str(executable),
                                 executable=True,
@@ -2369,6 +2381,7 @@ def _assess(
                                 }
                                 or candidate_identity["sha256"] != PHASE19_TESTED_MODULE_SHA256
                                 or destination_identity != app_runtime["destination_identity"]
+                                or destination_parent_identity != app_runtime["destination_parent_identity"]
                                 or executable_identity != app_runtime["executable_identity"]
                             ):
                                 raise PrivateInputError("runtime.identity-changed")
@@ -2384,6 +2397,7 @@ def _assess(
                                     "gid": destination_identity["gid"],
                                     "mode": destination_identity["mode"],
                                 },
+                                "destination_parent_identity": destination_parent_identity,
                                 "image_snapshot": str(content),
                                 "image_snapshot_identity": {
                                     "size": len(snapshot_bytes), "sha256": _sha256(snapshot_bytes)

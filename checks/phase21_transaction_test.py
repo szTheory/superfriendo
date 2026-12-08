@@ -453,6 +453,7 @@ def make_transaction_from_root(
     candidate.write_bytes(b"synthetic tested module bytes\n")
     destination = root / "installed.module"
     destination.write_bytes(b"original synthetic module bytes\n")
+    destination = destination.resolve(strict=True)
     config = root / "task.cfg"
     config.write_text("synthetic task config\n", encoding="utf-8")
     executable = root / "frontend.bin"
@@ -508,6 +509,7 @@ def make_transaction_from_root(
         "candidate_identity": identity(candidate),
         "destination": str(destination),
         "destination_identity": identity(destination),
+        "destination_parent_identity": transaction_module.trusted_directory_identity(destination.parent),
         "image_snapshot": str(snapshot),
         "image_snapshot_identity": identity(snapshot),
         "task_config": str(config),
@@ -666,7 +668,7 @@ class TransactionRecoveryTests(unittest.TestCase):
 
     def test_restore_and_recovery_file_removal_are_directory_durable(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-durable-rollback-") as directory:
-            parent = Path(directory)
+            parent = Path(directory).resolve(strict=True)
             root = parent / "task-root"
             root.mkdir(mode=0o700)
             destination = parent / "installed.module"
@@ -702,7 +704,7 @@ class TransactionRecoveryTests(unittest.TestCase):
 
     def test_restore_applies_saved_group_before_replacing_destination(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-restore-group-") as directory:
-            parent = Path(directory)
+            parent = Path(directory).resolve(strict=True)
             root = parent / "task-root"
             root.mkdir(mode=0o700)
             destination = parent / "installed.module"
@@ -713,18 +715,18 @@ class TransactionRecoveryTests(unittest.TestCase):
             backup, journal = transaction_module._preserve_backup(root, destination, original, metadata)
             destination.write_bytes(b"synthetic candidate")
             events = []
-            real_chown = os.chown
+            real_chown = os.fchown
 
-            def record_chown(path, uid, gid):
+            def record_chown(fd, uid, gid):
                 events.append(("chown", uid, gid))
-                return real_chown(path, uid, gid)
+                return real_chown(fd, uid, gid)
 
             def restore(stage, target):
                 stage_info = Path(stage).lstat()
                 events.append(("replace", stage_info.st_uid, stage_info.st_gid, stage_info.st_mode & 0o777))
                 os.replace(stage, target)
 
-            with patch.object(transaction_module.os, "chown", side_effect=record_chown):
+            with patch.object(transaction_module.os, "fchown", side_effect=record_chown):
                 self.assertTrue(transaction_module._restore_backup(backup, journal, destination, {"restore": restore}))
             self.assertEqual(events[0], ("chown", metadata["uid"], metadata["gid"]))
             self.assertEqual(events[1][0], "replace")
@@ -737,7 +739,7 @@ class TransactionRecoveryTests(unittest.TestCase):
             inputs, boundaries, effects, destination, _candidate = make_transaction(root)
             original = destination.read_bytes()
             before = destination.lstat()
-            with patch.object(transaction_module.os, "chown", side_effect=PermissionError("synthetic group denial")):
+            with patch.object(transaction_module.os, "fchown", side_effect=PermissionError("synthetic group denial")):
                 result = run_transaction(root, inputs, boundaries)
             after = destination.lstat()
             self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.identity-changed"))
@@ -1014,6 +1016,69 @@ class TransactionRecoveryTests(unittest.TestCase):
 
 
 class RootAndLeaseControlTests(unittest.TestCase):
+    def test_destination_directory_chain_rejects_writable_ancestors_and_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-directory-chain-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            core_dir = parent / "approved-cores"
+            core_dir.mkdir(mode=0o700)
+            safe_identity = transaction_module.trusted_directory_identity(core_dir)
+            self.assertEqual(safe_identity["path"], str(core_dir))
+            (parent / "core-alias").symlink_to(core_dir, target_is_directory=True)
+            with self.assertRaises(transaction_module._TransactionFailure):
+                transaction_module.trusted_directory_identity(parent / "core-alias")
+
+            parent.chmod(0o777)
+            try:
+                with self.assertRaises(transaction_module._TransactionFailure):
+                    transaction_module.trusted_directory_identity(core_dir)
+            finally:
+                parent.chmod(0o700)
+
+    def test_world_writable_destination_ancestor_blocks_before_effects(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-writable-core-chain-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            root = parent / "task"
+            inputs, _boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            parent.chmod(0o777)
+            try:
+                result = run_transaction(root, inputs, _boundaries)
+            finally:
+                parent.chmod(0o700)
+            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.identity-changed"))
+            self.assertEqual((result["install_calls"], result["spawn_calls"]), (0, 0))
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+            self.assertEqual(destination.read_bytes(), original)
+
+    def test_replaced_destination_directory_is_pinned_and_blocks_spawn_and_restore(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-replaced-core-chain-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            root = parent / "task"
+            inputs, boundaries, effects, _in_root_destination, _candidate = make_transaction(root)
+            core_dir = parent / "approved-cores"
+            core_dir.mkdir(mode=0o700)
+            destination = core_dir / "installed.module"
+            destination.write_bytes(b"synthetic original core")
+            inputs["destination"] = str(destination)
+            inputs["destination_identity"] = identity(destination)
+            inputs["destination_parent_identity"] = transaction_module.trusted_directory_identity(core_dir)
+            replacement_bytes = b"replacement path must remain untouched"
+            moved = parent / "approved-cores-pinned"
+
+            def replace_directory_before_spawn() -> None:
+                os.rename(core_dir, moved)
+                core_dir.mkdir(mode=0o700)
+                (core_dir / destination.name).write_bytes(replacement_bytes)
+
+            boundaries["before_spawn"] = replace_directory_before_spawn
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+            self.assertEqual((result["install_calls"], result["spawn_calls"]), (1, 0))
+            self.assertEqual(effects["spawn"], 0)
+            self.assertEqual((core_dir / destination.name).read_bytes(), replacement_bytes)
+            self.assertTrue((root / ".phase21-original-backup").exists())
+            self.assertTrue((root / ".phase21-journal.json").exists())
+
     def test_exact_executable_outside_private_root_is_identity_bound(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-host-executable-") as directory:
             parent = Path(directory)
@@ -1641,6 +1706,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "owner_config_identity": owner_config_identity,
                 "core_directory": "/synthetic/approved/cores",
                 "destination_identity": owner_module._handoff_target_identity(str(destination), executable=False),
+                "destination_parent_identity": transaction_module.trusted_directory_identity(destination.resolve().parent),
                 "candidate_identity": owner_module._handoff_target_identity(str(candidate), executable=False),
             }
             with patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate.read_bytes())):
@@ -2179,6 +2245,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     "core_directory": str(Path(directory).resolve()),
                     "destination": str(destination.resolve()),
                     "destination_identity": owner_module._handoff_target_identity(str(destination), executable=False),
+                    "destination_parent_identity": transaction_module.trusted_directory_identity(destination.resolve().parent),
                     "candidate_identity": owner_module._handoff_target_identity(str(candidate), executable=False),
                     "helper": Path(directory) / "fake-helper",
                     "expected_route": {
