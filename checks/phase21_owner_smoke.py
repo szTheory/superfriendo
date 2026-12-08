@@ -528,71 +528,113 @@ def _darwin_proc_cdhash(pid: int) -> str | None:
         return None
 
 
+def _darwin_process_identity(pid: int) -> dict[str, Any] | None:
+    """Read PID, parent and kernel start timestamp together through libproc."""
+    if sys.platform != "darwin" or type(pid) is not int or pid <= 0:
+        return None
+
+    class ProcBsdInfo(ctypes.Structure):
+        _fields_ = [
+            ("pbi_flags", ctypes.c_uint32), ("pbi_status", ctypes.c_uint32),
+            ("pbi_xstatus", ctypes.c_uint32), ("pbi_pid", ctypes.c_uint32),
+            ("pbi_ppid", ctypes.c_uint32), ("pbi_uid", ctypes.c_uint32),
+            ("pbi_gid", ctypes.c_uint32), ("pbi_ruid", ctypes.c_uint32),
+            ("pbi_rgid", ctypes.c_uint32), ("pbi_svuid", ctypes.c_uint32),
+            ("pbi_svgid", ctypes.c_uint32), ("rfu_1", ctypes.c_uint32),
+            ("pbi_comm", ctypes.c_char * 16), ("pbi_name", ctypes.c_char * 32),
+            ("pbi_nfiles", ctypes.c_uint32), ("pbi_pgid", ctypes.c_uint32),
+            ("pbi_pjobc", ctypes.c_uint32), ("e_tdev", ctypes.c_uint32),
+            ("e_tpgid", ctypes.c_uint32), ("pbi_nice", ctypes.c_int32),
+            ("pbi_start_tvsec", ctypes.c_uint64), ("pbi_start_tvusec", ctypes.c_uint64),
+        ]
+
+    try:
+        libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+        proc_pidinfo = libproc.proc_pidinfo
+        proc_pidinfo.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int)
+        proc_pidinfo.restype = ctypes.c_int
+        info = ProcBsdInfo()
+        size = ctypes.sizeof(info)
+        received = proc_pidinfo(pid, 3, 0, ctypes.byref(info), size)  # PROC_PIDTBSDINFO
+        if received != size or info.pbi_pid != pid or not info.pbi_start_tvsec:
+            return None
+        return {
+            "pid": int(info.pbi_pid),
+            "parent_pid": int(info.pbi_ppid),
+            "start": f"{int(info.pbi_start_tvsec)}.{int(info.pbi_start_tvusec):06d}",
+        }
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None
+
+
 def _darwin_process_source(
     process_ids: Sequence[int],
     expected_executable: str | None,
     *,
     process_signer: Callable[[int], str | None] | None = None,
+    process_identity: Callable[[int], Mapping[str, Any] | None] | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Read only requested PIDs and bind each path/argv row to its running cdhash."""
+    """Read requested PIDs and reject facts collected across a PID-reuse boundary."""
     if sys.platform != "darwin" or not isinstance(process_ids, (list, tuple)) or not process_ids or len(process_ids) > 8:
         return None
     if any(type(pid) is not int or pid <= 0 for pid in process_ids) or len(set(process_ids)) != len(process_ids):
         return None
-    code, output, _error = _run_bounded(
-        ["/bin/ps", "-p", ",".join(str(pid) for pid in process_ids), "-o", "pid=,ppid=,lstart="],
-        timeout=2,
-        limit=MAX_PROCESS_BYTES,
-    )
-    if code != 0:
-        return None
-    try:
-        lines = output.decode("utf-8", errors="strict").splitlines()
-        if len(lines) != len(process_ids):
+    wanted = os.path.realpath(expected_executable) if expected_executable is not None else None
+    signer = process_signer or _darwin_proc_cdhash
+    identity_source = process_identity or _darwin_process_identity
+    records: list[dict[str, Any]] = []
+    for pid in process_ids:
+        before = identity_source(pid)
+        if (
+            not isinstance(before, Mapping)
+            or set(before) != {"pid", "parent_pid", "start"}
+            or type(before.get("pid")) is not int
+            or before["pid"] != pid
+            or type(before.get("parent_pid")) is not int
+            or before["parent_pid"] < 0
+            or not isinstance(before.get("start"), str)
+            or not before["start"]
+        ):
             return None
-        starts: dict[int, tuple[int, str]] = {}
-        for line in lines:
-            fields = line.strip().split(None, 2)
-            if len(fields) != 3:
-                return None
-            pid, parent = int(fields[0]), int(fields[1])
-            if pid <= 0 or parent <= 0 or not fields[2] or pid in starts:
-                return None
-            starts[pid] = (parent, fields[2])
-        if set(starts) != set(process_ids):
+        executable = _darwin_proc_pidpath(pid)
+        if executable is None:
             return None
-        wanted = os.path.realpath(expected_executable) if expected_executable is not None else None
-        signer = process_signer or _darwin_proc_cdhash
-        records: list[dict[str, Any]] = []
-        for pid in process_ids:
-            executable = _darwin_proc_pidpath(pid)
-            if executable is None:
+        cdhash = signer(pid)
+        if not isinstance(cdhash, str) or re.fullmatch(r"[0-9a-fA-F]{40}", cdhash) is None:
+            return None
+        argv: list[str] | None = None
+        if wanted is None or executable == wanted:
+            procargs = _darwin_proc_pidargv(pid)
+            if procargs is None:
                 return None
-            cdhash = signer(pid)
-            if not isinstance(cdhash, str) or re.fullmatch(r"[0-9a-fA-F]{40}", cdhash) is None:
+            procargs_executable, argv = procargs
+            if os.path.realpath(procargs_executable) != executable:
                 return None
-            argv: list[str] | None = None
-            if wanted is None or executable == wanted:
-                procargs = _darwin_proc_pidargv(pid)
-                if procargs is None:
-                    return None
-                procargs_executable, argv = procargs
-                if os.path.realpath(procargs_executable) != executable:
-                    return None
-            parent, start = starts[pid]
-            records.append(
-                {
-                    "pid": pid,
-                    "parent_pid": parent,
-                    "start": start,
-                    "executable": executable,
-                    "argv": argv,
-                    "cdhash": cdhash.lower(),
-                }
-            )
-        return records
-    except (UnicodeDecodeError, ValueError, TypeError):
-        return None
+        after = identity_source(pid)
+        if (
+            not isinstance(after, Mapping)
+            or set(after) != {"pid", "parent_pid", "start"}
+            or type(after.get("pid")) is not int
+            or after["pid"] != pid
+            or type(after.get("parent_pid")) is not int
+            or after["parent_pid"] < 0
+            or not isinstance(after.get("start"), str)
+            or not after["start"]
+            or (after.get("pid"), after.get("parent_pid"), after.get("start"))
+            != (before["pid"], before["parent_pid"], before["start"])
+        ):
+            return None
+        records.append(
+            {
+                "pid": pid,
+                "parent_pid": before["parent_pid"],
+                "start": before["start"],
+                "executable": executable,
+                "argv": argv,
+                "cdhash": cdhash.lower(),
+            }
+        )
+    return records
 
 
 def _process_cdhash_matches(process: Mapping[str, Any], expected_cdhash: Any) -> bool:

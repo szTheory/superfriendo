@@ -2745,6 +2745,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_process_source_binds_pid_to_injected_signer_and_refuses_missing_cdhash(self) -> None:
         executable = "/Applications/RetroArch.app/Contents/MacOS/RetroArch"
         signer_pids: list[int] = []
+        identity = {"pid": 4100, "parent_pid": 1, "start": "kernel-start-1"}
 
         def signer(pid: int) -> str | None:
             signer_pids.append(pid)
@@ -2752,7 +2753,6 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
 
         with (
             patch.object(owner_module.sys, "platform", "darwin"),
-            patch.object(owner_module, "_run_bounded", return_value=(0, b"4100 1 Mon Dec 8 08:00:00 2026\n", b"")),
             patch.object(owner_module, "_darwin_proc_pidpath", return_value=executable),
             patch.object(
                 owner_module,
@@ -2760,14 +2760,42 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 return_value=(executable, ["RetroArch", "--config", "/tmp/owner.cfg"]),
             ),
         ):
-            records = owner_module._darwin_process_source((4100,), executable, process_signer=signer)
-            missing = owner_module._darwin_process_source((4100,), executable, process_signer=lambda _pid: None)
+            records = owner_module._darwin_process_source(
+                (4100,), executable, process_signer=signer,
+                process_identity=lambda _pid: dict(identity),
+            )
+            missing = owner_module._darwin_process_source(
+                (4100,), executable, process_signer=lambda _pid: None,
+                process_identity=lambda _pid: dict(identity),
+            )
         self.assertEqual(signer_pids, [4100])
         self.assertEqual(records[0]["cdhash"], "a" * 40)
         self.assertIsNone(missing)
         self.assertTrue(owner_module._process_cdhash_matches(records[0], "a" * 40))
         self.assertFalse(owner_module._process_cdhash_matches(records[0], "b" * 40))
         self.assertFalse(owner_module._process_cdhash_matches({"pid": 4100}, "a" * 40))
+
+    def test_process_source_refuses_pid_reuse_during_fact_collection(self) -> None:
+        executable = "/Applications/RetroArch.app/Contents/MacOS/RetroArch"
+        identities = iter((
+            {"pid": 4100, "parent_pid": 1, "start": "kernel-start-old"},
+            {"pid": 4100, "parent_pid": 1, "start": "kernel-start-new"},
+        ))
+        with (
+            patch.object(owner_module.sys, "platform", "darwin"),
+            patch.object(owner_module, "_darwin_proc_pidpath", return_value=executable),
+            patch.object(
+                owner_module,
+                "_darwin_proc_pidargv",
+                return_value=(executable, ["RetroArch", "--config", "/tmp/owner.cfg"]),
+            ),
+        ):
+            records = owner_module._darwin_process_source(
+                (4100,), executable,
+                process_signer=lambda _pid: "a" * 40,
+                process_identity=lambda _pid: next(identities),
+            )
+        self.assertIsNone(records)
 
     def test_child_identity_uses_injected_direct_pid_and_immutable_argv(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-child-process-source-") as directory:
