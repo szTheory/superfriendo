@@ -997,7 +997,7 @@ def _root_is_safe(root: Path, marker: str) -> bool:
             or info.st_uid != os.getuid()
             or stat.S_IMODE(info.st_mode) != 0o700
             or resolved == temp_root
-            or resolved.parent != temp_root
+            or not resolved.is_relative_to(temp_root)
             or directory_identity["path"] != str(resolved)
         ):
             return False
