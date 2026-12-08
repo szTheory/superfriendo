@@ -990,7 +990,7 @@ class RootAndLeaseControlTests(unittest.TestCase):
             self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
             shutil.rmtree(lease)
 
-    def test_lease_loss_before_install_refuses_and_after_install_rolls_back(self) -> None:
+    def test_lease_loss_blocks_and_preserves_recovery_material(self) -> None:
         for stage in ("before_install", "after_install"):
             with self.subTest(stage=stage), tempfile.TemporaryDirectory(prefix="phase21-lease-loss-") as directory:
                 root = Path(directory) / "task"
@@ -1004,9 +1004,10 @@ class RootAndLeaseControlTests(unittest.TestCase):
 
                 boundaries[stage] = lose_lease
                 result = run_transaction(root, inputs, boundaries)
-                self.assertEqual(result["reason"], "runtime.lease-lost")
+                self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
                 self.assertEqual(result["spawn_calls"], 0)
-                self.assertEqual(destination.read_bytes(), original)
+                self.assertTrue((root / ".phase21-journal.json").exists())
+                self.assertTrue((root / ".phase21-original-backup").exists())
                 if stage == "before_install":
                     self.assertEqual(result["install_calls"], 0)
                     self.assertEqual(effects["install"], 0)
@@ -1014,8 +1015,64 @@ class RootAndLeaseControlTests(unittest.TestCase):
                 else:
                     self.assertEqual(result["install_calls"], 1)
                     self.assertEqual(effects["install"], 1)
-                    self.assertEqual(effects["restore"], 1)
-                    self.assertTrue(result["rollback_verified"])
+                    self.assertEqual(effects["restore"], 0)
+                    self.assertFalse(result["rollback_verified"])
+
+    def test_lease_loss_during_final_guard_blocks_before_started_marker_and_spawn(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-final-guard-lease-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            inventory = boundaries["inventory"]
+            checks = {"count": 0}
+
+            def lose_lease_during_final_guard():
+                checks["count"] += 1
+                result = inventory()
+                if checks["count"] == 3:
+                    lease = root / ".phase21-lease"
+                    (lease / "owner").unlink()
+                    lease.rmdir()
+                return result
+
+            boundaries["inventory"] = lose_lease_during_final_guard
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+            self.assertEqual((result["install_calls"], result["spawn_calls"], result["restore_calls"]), (1, 0, 0))
+            self.assertEqual(effects["spawn"], 0)
+            self.assertNotEqual(destination.read_bytes(), original)
+            self.assertFalse((root / ".phase21-attempt.json").exists())
+            self.assertTrue((root / ".phase21-journal.json").exists())
+            self.assertTrue((root / ".phase21-original-backup").exists())
+
+    def test_failed_final_lease_release_is_blocked_and_completed_attempt_recovers_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-final-release-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, candidate = make_transaction(root)
+
+            def replace_lease_owner():
+                lease = root / ".phase21-lease"
+                (lease / "owner").unlink()
+                owner = lease / "owner"
+                owner.write_text("synthetic competing owner\n", encoding="ascii")
+                owner.chmod(0o600)
+
+            boundaries["before_lease_release"] = replace_lease_owner
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+            self.assertEqual(effects["spawn"], 1)
+            self.assertEqual(effects["shutdown"], 1)
+            self.assertEqual(destination.read_bytes(), candidate.read_bytes())
+            self.assertEqual(json.loads((root / ".phase21-attempt.json").read_text())["state"], "completed")
+            self.assertTrue((root / ".phase21-journal.json").exists())
+            self.assertTrue((root / ".phase21-original-backup").exists())
+
+            shutil.rmtree(root / ".phase21-lease")
+            recovery = run_transaction(root, inputs, boundaries)
+            self.assertEqual((recovery["status"], recovery["reason"]), ("blocked", "runtime.attempt-consumed"))
+            self.assertEqual(destination.read_bytes(), candidate.read_bytes())
+            self.assertFalse((root / ".phase21-journal.json").exists())
+            self.assertFalse((root / ".phase21-original-backup").exists())
 
     def test_replaced_lease_is_preserved_when_transaction_loses_ownership(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-lease-replaced-") as directory:
@@ -1033,10 +1090,12 @@ class RootAndLeaseControlTests(unittest.TestCase):
 
             boundaries["before_install"] = replace_lease
             result = run_transaction(root, inputs, boundaries)
-            self.assertEqual(result["reason"], "runtime.lease-lost")
+            self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
             self.assertEqual(result["install_calls"], 0)
             self.assertEqual(result["spawn_calls"], 0)
             self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+            self.assertTrue((root / ".phase21-journal.json").exists())
+            self.assertTrue((root / ".phase21-original-backup").exists())
             self.assertTrue((root / ".phase21-lease").is_dir())
             self.assertEqual((root / ".phase21-lease" / "owner").read_text(encoding="ascii"), "another-owner\n")
             self.assertEqual(destination.read_bytes(), original)

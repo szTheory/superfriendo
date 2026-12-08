@@ -1270,6 +1270,15 @@ def run_transaction(
         _release_lease(lease, owner)
         return _record("blocked", "runtime.concurrent-or-locked")
 
+    lease_released = False
+
+    def release_owned_lease() -> bool:
+        nonlocal lease_released
+        if _release_lease(lease, owner):
+            lease_released = True
+            return True
+        return False
+
     install_calls = spawn_calls = shutdown_calls = restore_calls = 0
     child: Any = None
     backup: Path | None = None
@@ -1300,6 +1309,28 @@ def run_transaction(
                 or prior_info.st_uid != os.getuid()
             ):
                 return _record("rollback-blocked", "runtime.rollback-failed")
+            completed_attempt = None
+            if attempt.exists():
+                try:
+                    completed_attempt = _json_no_duplicates(_decode_utf8(attempt))
+                except (OSError, _InvalidReceipt):
+                    completed_attempt = None
+            if isinstance(completed_attempt, dict) and completed_attempt.get("state") == "completed":
+                if set(completed_attempt) != {"state", "version", "installed_size", "installed_sha256"}:
+                    return _record("rollback-blocked", "runtime.rollback-failed")
+                try:
+                    installed_data = prior_destination.read_bytes()
+                except OSError:
+                    return _record("rollback-blocked", "runtime.rollback-failed")
+                if (
+                    completed_attempt.get("version") != 1
+                    or type(completed_attempt.get("installed_size")) is not int
+                    or completed_attempt["installed_size"] != len(installed_data)
+                    or completed_attempt.get("installed_sha256") != _digest(installed_data)
+                ):
+                    return _record("rollback-blocked", "runtime.rollback-failed")
+                _cleanup_journal(backup_path, journal_path)
+                return _record("blocked", "runtime.attempt-consumed")
             if not _restore_backup(backup_path, journal_path, prior_destination, boundaries):
                 return _record("rollback-blocked", "runtime.rollback-failed")
             if attempt.exists():
@@ -1386,11 +1417,17 @@ def run_transaction(
         if not _release_lease_check(lease, owner):
             raise _TransactionFailure("runtime.lease-lost", installed=True)
         _guard(task_root, inputs, boundaries, {"size": len(candidate_data), "sha256": _digest(candidate_data)})
-        # The consumed marker is durable before any child can be spawned.
+        if not _release_lease_check(lease, owner):
+            raise _TransactionFailure("runtime.lease-lost", installed=True)
+        # The started marker is durable before any child can be spawned.
         _write_exclusive(attempt, b"started\n")
+        if not _release_lease_check(lease, owner):
+            raise _TransactionFailure("runtime.lease-lost", installed=True)
         starter = boundaries.get("spawn")
         if not callable(starter):
             raise _TransactionFailure("runtime.spawn-failed", installed=True)
+        if not _release_lease_check(lease, owner):
+            raise _TransactionFailure("runtime.lease-lost", installed=True)
         spawn_calls += 1
         try:
             child = starter()
@@ -1436,7 +1473,29 @@ def run_transaction(
             raise _TransactionFailure(
                 "runtime.observation-failed", installed=True, child=child, signal_attempted=True
             )
-        _atomic_json(attempt, {"state": "consumed", "version": 1})
+        before_lease_release = boundaries.get("before_lease_release")
+        if callable(before_lease_release):
+            try:
+                before_lease_release()
+            except Exception as exc:
+                raise _TransactionFailure("runtime.lease-lost", installed=True, child=child) from exc
+        _atomic_json(
+            attempt,
+            {
+                "state": "completed",
+                "version": 1,
+                "installed_size": len(candidate_data),
+                "installed_sha256": _digest(candidate_data),
+            },
+        )
+        if not release_owned_lease():
+            return _record(
+                "rollback-blocked",
+                "runtime.rollback-failed",
+                install_calls=install_calls,
+                spawn_calls=spawn_calls,
+                shutdown_calls=shutdown_calls,
+            )
         _cleanup_journal(backup, journal)
         result = _record(
             "eligible",
@@ -1456,6 +1515,14 @@ def run_transaction(
             else:
                 child_cleanup_ok, cleanup_shutdown_calls = _shutdown_and_reap(failure.child, boundaries)
                 shutdown_calls += cleanup_shutdown_calls
+        if failure.reason == "runtime.lease-lost" and not _release_lease_check(lease, owner):
+            return _record(
+                "rollback-blocked",
+                "runtime.rollback-failed",
+                install_calls=install_calls,
+                spawn_calls=spawn_calls,
+                shutdown_calls=shutdown_calls,
+            )
         if installed and backup is not None and journal is not None:
             restore_calls += 1
             if _restore_backup(backup, journal, Path(inputs["destination"]), boundaries):
@@ -1474,6 +1541,15 @@ def run_transaction(
                         restore_calls=restore_calls,
                     )
                 if not child_cleanup_ok:
+                    return _record(
+                        "rollback-blocked",
+                        "runtime.rollback-failed",
+                        install_calls=install_calls,
+                        spawn_calls=spawn_calls,
+                        shutdown_calls=shutdown_calls,
+                        restore_calls=restore_calls,
+                    )
+                if not release_owned_lease():
                     return _record(
                         "rollback-blocked",
                         "runtime.rollback-failed",
@@ -1565,6 +1641,15 @@ def run_transaction(
                         shutdown_calls=shutdown_calls,
                         restore_calls=restore_calls,
                     )
+                if not release_owned_lease():
+                    return _record(
+                        "rollback-blocked",
+                        "runtime.rollback-failed",
+                        install_calls=install_calls,
+                        spawn_calls=spawn_calls,
+                        shutdown_calls=shutdown_calls,
+                        restore_calls=restore_calls,
+                    )
                 _cleanup_journal(backup, journal)
                 return _record(
                     "recovered",
@@ -1577,7 +1662,8 @@ def run_transaction(
                 )
         return _record("rollback-blocked" if installed else "blocked", reason, install_calls=install_calls, spawn_calls=spawn_calls, restore_calls=restore_calls)
     finally:
-        _release_lease(lease, owner)
+        if not lease_released:
+            _release_lease(lease, owner)
 
 
 def _release_lease_check(lease: Path, owner: str) -> bool:
