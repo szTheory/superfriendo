@@ -2806,7 +2806,7 @@ def _persisted_root_cleanup(
             with _blocked_sigint():
                 _rename_noreplace_at(parent_fd, quarantine, root_name)
                 os.fsync(parent_fd)
-                persist_phase("restored")
+            persist_phase("restored")
             if callable(boundary):
                 boundary("after-root-quarantine-restored")
             original_state, quarantine_state = names_state()
@@ -2821,9 +2821,9 @@ def _persisted_root_cleanup(
             with _blocked_sigint():
                 _rename_noreplace_at(parent_fd, root_name, quarantine)
                 os.fsync(parent_fd)
-                if callable(boundary):
-                    boundary("after-root-quarantine-rename")
-                persist_phase("renamed")
+            if callable(boundary):
+                boundary("after-root-quarantine-rename")
+            persist_phase("renamed")
             if callable(boundary):
                 boundary("after-root-quarantine-bookkeeping")
                 boundary("after-root-quarantine")
@@ -2831,8 +2831,7 @@ def _persisted_root_cleanup(
             return False
 
         if record["phase"] not in {"removing", "contents-removed"}:
-            with _blocked_sigint():
-                persist_phase("removing")
+            persist_phase("removing")
             if callable(boundary):
                 boundary("after-root-removal-bookkeeping")
         if record["phase"] == "removing":
@@ -2846,8 +2845,7 @@ def _persisted_root_cleanup(
                 return False
             if os.listdir(root_fd):
                 return False
-            with _blocked_sigint():
-                persist_phase("contents-removed")
+            persist_phase("contents-removed")
         if record["phase"] != "contents-removed" or os.listdir(root_fd):
             return False
         if callable(boundary):
@@ -2867,16 +2865,15 @@ def _persisted_root_cleanup(
             if callable(boundary):
                 boundary("after-root-rmdir-before-parent-fsync")
             os.fsync(parent_fd)
-            if callable(boundary):
-                boundary("after-root-parent-fsync")
-                boundary("before-root-complete-record-write")
-            persist_phase("complete")
-            if callable(boundary):
-                boundary("after-root-complete-record-write")
-            if callable(boundary):
-                boundary("after-root-rmdir")
-            if not _remove_cleanup_binding_file(parent_fd, binding_name, binding_identity):
-                return False
+        if callable(boundary):
+            boundary("after-root-parent-fsync")
+            boundary("before-root-complete-record-write")
+        persist_phase("complete")
+        if callable(boundary):
+            boundary("after-root-complete-record-write")
+            boundary("after-root-rmdir")
+        if not _remove_cleanup_binding_file(parent_fd, binding_name, binding_identity):
+            return False
         _check_private_directory(parent, parent_identity, parent_fd)
         try:
             os.stat(root_name, dir_fd=parent_fd, follow_symlinks=False)
@@ -3133,15 +3130,14 @@ def _safe_remove_root(
                 with _blocked_sigint():
                     _rename_noreplace_at(parent_fd, quarantine_name, root_name)
                     os.fsync(parent_fd)
-                    record["phase"] = "restored"
-                    _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
+                record["phase"] = "restored"
+                _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
                 return True
             if quarantine_fd >= 0:
                 os.close(quarantine_fd)
             if original_state == "match" and quarantine_state == "missing":
-                with _blocked_sigint():
-                    record["phase"] = "restored"
-                    _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
+                record["phase"] = "restored"
+                _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
                 return True
         except (OSError, RuntimeError, ValueError, TypeError):
             return False
