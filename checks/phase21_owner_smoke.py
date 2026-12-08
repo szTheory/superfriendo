@@ -2498,6 +2498,55 @@ def _consume_handoff_locked(store: Path, record: Mapping[str, Any]) -> str | Non
     return value["binding_sha256"]
 
 
+def _assessment_has_unresolved_transaction(root: Path) -> bool:
+    """Detect task-owned recovery material before assessment cleanup can remove it."""
+    for name in (".phase21-journal.json", ".phase21-original-backup"):
+        path = root / name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or stat.S_ISLNK(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) & 0o077
+        ):
+            return True
+        return True
+
+    attempt = root / ".phase21-attempt.json"
+    try:
+        fd = os.open(attempt, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    try:
+        info = os.fstat(fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) & 0o077
+            or info.st_size > 4096
+        ):
+            return True
+        payload = os.read(fd, 4097)
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+    if len(payload) > 4096:
+        return True
+    try:
+        value = json.loads(payload.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        return True
+    return not isinstance(value, dict) or value.get("state") not in {"completed", "consumed"}
+
+
 def _assess(
     request: Mapping[str, Any] | None,
     *,
@@ -2520,6 +2569,19 @@ def _assess(
     signals = {name: "not-observed" for name in SIGNALS}
     cleanup = {"scratch_removed": True, "staging_removed": True, "child_reaped": True}
     preserve_root = False
+
+    def preserve_unresolved_transaction() -> bool:
+        nonlocal status, reason, preserve_root, attempt_state, attempt_count, rollback_verified, cleanup
+        if not _assessment_has_unresolved_transaction(root):
+            return False
+        status, reason = "rollback-blocked", "runtime.rollback-incomplete"
+        preserve_root = True
+        attempt_state, attempt_count = "consumed", 1
+        rollback_verified = False
+        effects["install"] = max(effects["install"], 1)
+        cleanup = {"scratch_removed": False, "staging_removed": False, "child_reaped": False}
+        return True
+
     try:
         controls, timings_ms = run_retained_controls(root)
         if not _controls_passed(controls):
@@ -2702,9 +2764,11 @@ def _assess(
                                     "child_reaped": transaction["spawn_calls"] == 0,
                                 }
                         except PrivateInputError as exc:
-                            status, reason = "blocked", exc.reason
+                            if not preserve_unresolved_transaction():
+                                status, reason = "blocked", exc.reason
                         except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
-                            status, reason = "blocked", "runtime.identity-changed"
+                            if not preserve_unresolved_transaction():
+                                status, reason = "blocked", "runtime.identity-changed"
             else:
                 status, reason = admission.get("decision", "invalid"), admission.get("reason", "scene-receipt-invalid")
         else:
@@ -2719,9 +2783,10 @@ def _assess(
             if admission_status == "not-assessed":
                 admission_reason = scene_reason = exc.reason
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
-        status, reason = "blocked", "runtime.inspection-failed"
-        if admission_status == "not-assessed":
-            admission_reason = scene_reason = reason
+        if not preserve_unresolved_transaction():
+            status, reason = "blocked", "runtime.inspection-failed"
+            if admission_status == "not-assessed":
+                admission_reason = scene_reason = reason
     finally:
         if lease_owner and not release_task_lease(root, lease_owner):
             status, reason = "rollback-blocked", "runtime.rollback-incomplete"

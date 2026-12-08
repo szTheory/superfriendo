@@ -876,6 +876,66 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assert_original_restored(root, destination, original, result)
             self.assertEqual(effects["shutdown"], 1)
 
+    def test_post_replace_path_loop_restores_once_or_preserves_recovery(self) -> None:
+        for persistent in (False, True):
+            with self.subTest(persistent=persistent), tempfile.TemporaryDirectory(prefix="phase21-post-replace-loop-") as directory:
+                root = Path(directory) / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                original = destination.read_bytes()
+                real_resolve = Path.resolve
+                loop_seen = False
+
+                def injected_resolve(path, *args, **kwargs):
+                    nonlocal loop_seen
+                    if path == destination.parent and effects["install"]:
+                        if persistent or not loop_seen:
+                            loop_seen = True
+                            raise RuntimeError("synthetic symlink loop after replacement")
+                    return real_resolve(path, *args, **kwargs)
+
+                with patch.object(transaction_module.Path, "resolve", injected_resolve):
+                    result = run_transaction(root, inputs, boundaries)
+                self.assertTrue(loop_seen)
+                if persistent:
+                    self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+                    self.assertFalse(result["rollback_verified"])
+                    self.assertTrue((root / ".phase21-journal.json").is_file())
+                    self.assertTrue((root / ".phase21-original-backup").is_file())
+                else:
+                    self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.identity-changed"))
+                    self.assertTrue(result["rollback_verified"])
+                    self.assertEqual(destination.read_bytes(), original)
+                    self.assertFalse((root / ".phase21-journal.json").exists())
+                    self.assertFalse((root / ".phase21-original-backup").exists())
+
+    def test_assessment_preserves_recovery_material_after_unexpected_transaction_error(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-assess-recovery-") as directory:
+            root = Path(directory) / "task"
+            root.mkdir(mode=0o700)
+
+            def fail_after_effect(_root):
+                (root / ".phase21-journal.json").write_text("synthetic journal\n", encoding="utf-8")
+                (root / ".phase21-journal.json").chmod(0o600)
+                (root / ".phase21-original-backup").write_bytes(b"synthetic exact backup")
+                (root / ".phase21-original-backup").chmod(0o600)
+                raise RuntimeError("synthetic post-install path loop")
+
+            with (
+                patch.object(owner_module, "create_private_root", return_value=root),
+                patch.object(owner_module, "acquire_task_lease", return_value="synthetic-lease"),
+                patch.object(owner_module, "release_task_lease", return_value=True),
+                patch.object(owner_module, "run_retained_controls", side_effect=fail_after_effect),
+                patch.object(owner_module, "_safe_remove_root") as remove_root,
+            ):
+                record = owner_module._assess(None, stage="assess")
+
+            self.assertEqual((record["status"], record["decision_reason"]), ("rollback-blocked", "runtime.rollback-incomplete"))
+            self.assertEqual(record["effects"]["install"], 1)
+            self.assertEqual(record["cleanup"], {"scratch_removed": False, "staging_removed": False, "child_reaped": False})
+            self.assertTrue((root / ".phase21-journal.json").exists())
+            self.assertTrue((root / ".phase21-original-backup").exists())
+            remove_root.assert_not_called()
+
     def test_failed_child_cleanup_blocks_recovery_and_preserves_backup(self) -> None:
         for failure in ("identity", "shutdown"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory(prefix="phase21-child-cleanup-") as directory:

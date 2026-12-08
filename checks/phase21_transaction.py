@@ -150,6 +150,14 @@ class _TransactionFailure(Exception):
         self.signal_attempted = signal_attempted
 
 
+def _resolve_trusted_path(path: str | Path) -> Path:
+    """Resolve a transaction path or convert path-loop errors to fixed refusal."""
+    try:
+        return Path(path).resolve(strict=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise _TransactionFailure("runtime.identity-changed") from exc
+
+
 def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -342,7 +350,12 @@ def _parse_manifest(path: Path, identities: Mapping[str, Any]) -> dict[str, dict
             source_path = entry.get("source_path")
             if source_path is not None:
                 source = Path(_clean_text(source_path, limit=2048))
-                if not source.is_absolute() or not source.resolve(strict=True).is_relative_to(path.parent.resolve()):
+                try:
+                    resolved_source = source.resolve(strict=True)
+                    resolved_parent = path.parent.resolve()
+                except (OSError, RuntimeError, ValueError) as exc:
+                    raise _InvalidReceipt from exc
+                if not source.is_absolute() or not resolved_source.is_relative_to(resolved_parent):
                     raise _InvalidReceipt
                 try:
                     info = source.lstat()
@@ -804,7 +817,7 @@ def trusted_directory_identity(
         raise _TransactionFailure("runtime.identity-changed")
     path = Path(path_value)
     try:
-        resolved = path.resolve(strict=True)
+        resolved = _resolve_trusted_path(path)
         if not path.is_absolute() or str(path) != str(resolved):
             raise _TransactionFailure("runtime.identity-changed")
         components: list[dict[str, Any]] = []
@@ -850,12 +863,12 @@ def trusted_directory_identity(
                         "acl_sha256": _directory_acl_fingerprint(directory_fd),
                     }
                 )
-            if path.resolve(strict=True) != path:
+            if _resolve_trusted_path(path) != path:
                 raise _TransactionFailure("runtime.identity-changed")
         finally:
             os.close(directory_fd)
         return {"path": str(path), "components": components}
-    except (OSError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         raise _TransactionFailure("runtime.identity-changed") from exc
 
 
@@ -988,8 +1001,8 @@ def _replace_in_pinned_directory(
 def _root_is_safe(root: Path, marker: str) -> bool:
     try:
         info = root.lstat()
-        resolved = root.resolve(strict=True)
-        temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
+        resolved = _resolve_trusted_path(root)
+        temp_root = _resolve_trusted_path(tempfile.gettempdir())
         directory_identity = trusted_directory_identity(resolved, allow_sticky_shared=True)
         if (
             not stat.S_ISDIR(info.st_mode)
@@ -1012,7 +1025,7 @@ def _root_is_safe(root: Path, marker: str) -> bool:
             return False
         marker_text = marker_path.read_text(encoding="utf-8", errors="strict")
         return marker_text == marker + "\n"
-    except (OSError, UnicodeError, ValueError, _TransactionFailure):
+    except (OSError, RuntimeError, UnicodeError, ValueError, _TransactionFailure):
         return False
 
 
@@ -1468,14 +1481,14 @@ def _validate_root_and_inputs(
         )
     destination = paths["destination"][0]
     candidate = paths["candidate"][0]
-    if candidate == destination or not candidate.resolve(strict=True).is_relative_to(root.resolve(strict=True)):
+    if candidate == destination or not _resolve_trusted_path(candidate).is_relative_to(_resolve_trusted_path(root)):
         raise _TransactionFailure("runtime.candidate-invalid")
-    if not paths["image_snapshot"][0].resolve(strict=True).is_relative_to(root.resolve(strict=True)):
+    if not _resolve_trusted_path(paths["image_snapshot"][0]).is_relative_to(_resolve_trusted_path(root)):
         raise _TransactionFailure("runtime.identity-changed")
-    if not paths["task_config"][0].resolve(strict=True).is_relative_to(root.resolve(strict=True)):
+    if not _resolve_trusted_path(paths["task_config"][0]).is_relative_to(_resolve_trusted_path(root)):
         raise _TransactionFailure("runtime.identity-changed")
     executable = paths["executable"][0]
-    executable_resolved = executable.resolve(strict=True)
+    executable_resolved = _resolve_trusted_path(executable)
     if (
         not executable.is_absolute()
         or str(executable) != str(executable_resolved)
@@ -1498,14 +1511,14 @@ def _validate_root_and_inputs(
     try:
         raw_route_config = expected_route.get("task_config", "")
         raw_route_executable = expected_route.get("task_executable", "")
-        route_config = Path(raw_route_config).resolve(strict=True)
-        route_executable = Path(raw_route_executable).resolve(strict=True)
-    except (OSError, ValueError):
+        route_config = _resolve_trusted_path(raw_route_config)
+        route_executable = _resolve_trusted_path(raw_route_executable)
+    except (OSError, RuntimeError, ValueError, _TransactionFailure):
         raise _TransactionFailure("runtime.identity-changed")
     if (
         str(raw_route_config) != str(route_config)
         or str(raw_route_executable) != str(route_executable)
-        or route_config != paths["task_config"][0].resolve(strict=True)
+        or route_config != _resolve_trusted_path(paths["task_config"][0])
         or route_executable != executable_resolved
     ):
         raise _TransactionFailure("runtime.identity-changed")
@@ -1864,8 +1877,8 @@ def run_transaction(
                     return _record("rollback-blocked", "runtime.rollback-failed")
                 prior_destination = Path(journal_value["destination"])
                 requested_destination = Path(inputs.get("destination", ""))
-                requested_resolved = requested_destination.resolve(strict=True)
-                prior_resolved = prior_destination.resolve(strict=True)
+                requested_resolved = _resolve_trusted_path(requested_destination)
+                prior_resolved = _resolve_trusted_path(prior_destination)
                 _check_pinned_directory(
                     requested_destination.parent,
                     inputs["destination_parent_identity"],
@@ -1876,7 +1889,7 @@ def run_transaction(
                     dir_fd=destination_parent_fd,
                     follow_symlinks=False,
                 )
-            except (KeyError, TypeError, ValueError, OverflowError, OSError, _InvalidReceipt):
+            except (KeyError, TypeError, ValueError, OverflowError, OSError, RuntimeError, _InvalidReceipt, _TransactionFailure):
                 return _record("rollback-blocked", "runtime.rollback-failed")
             if (
                 not requested_destination.is_absolute()
@@ -2318,7 +2331,7 @@ def run_transaction(
                     spawn_calls=spawn_calls,
                 )
         return _record("blocked", reason, install_calls=install_calls, spawn_calls=spawn_calls)
-    except (OSError, OverflowError, ValueError, TypeError, KeyError) as failure:
+    except (OSError, OverflowError, RuntimeError, ValueError, TypeError, KeyError) as failure:
         reason = "runtime.install-failed" if not installed else "runtime.rollback-failed"
         child_cleanup_ok = True
         if child is not None:
