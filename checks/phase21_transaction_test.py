@@ -3108,6 +3108,51 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             self.assertTrue(owner_module._safe_remove_root(root, binding=root_binding))
             owner_module._close_root_binding(root_binding)
 
+    def test_startup_orphan_interrupt_preserves_accurate_cleanup_result(self) -> None:
+        cases = (
+            (
+                "after-startup-orphan-root-rmdir-before-parent-fsync",
+                ("rollback-blocked", "runtime.rollback-incomplete"),
+                False,
+            ),
+            (
+                "after-startup-cleanup-resolved",
+                ("blocked", "runtime.cancelled"),
+                True,
+            ),
+        )
+        for target_boundary, expected_result, expected_cleanup in cases:
+            with self.subTest(boundary=target_boundary), tempfile.TemporaryDirectory(
+                prefix="phase21-startup-orphan-interrupt-"
+            ) as directory:
+                parent = Path(directory).resolve(strict=True)
+                orphan = parent / f"superfriendo-phase21-owner-{os.getpid()}-{'f' * 32}"
+                orphan.mkdir(mode=0o700)
+                retained_runner = unittest.mock.Mock()
+
+                def interrupt_at_boundary(name: str) -> None:
+                    if name == target_boundary:
+                        raise KeyboardInterrupt
+
+                with (
+                    patch.object(owner_module.tempfile, "gettempdir", return_value=str(parent)),
+                    patch.object(owner_module, "run_retained_controls", retained_runner),
+                ):
+                    record = owner_module._assess(
+                        None,
+                        stage="assess",
+                        setup_boundary=interrupt_at_boundary,
+                    )
+
+                self.assertEqual(
+                    (record["status"], record["decision_reason"]),
+                    expected_result,
+                )
+                self.assertEqual(record["cleanup"]["scratch_removed"], expected_cleanup)
+                self.assertEqual(record["cleanup"]["staging_removed"], expected_cleanup)
+                self.assertEqual(list(parent.iterdir()), [])
+                retained_runner.assert_not_called()
+
     def test_unbound_nonempty_fixed_prefix_root_without_marker_is_preserved(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-nonempty-orphan-root-") as directory:
             parent = Path(directory).resolve(strict=True)

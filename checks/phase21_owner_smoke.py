@@ -212,10 +212,15 @@ def create_private_root(
             root_binding["pending_cleanup_result"] = "unresolved"
         fcntl.flock(parent_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         parent_locked = True
-        if not _recover_pending_root_cleanups(parent, parent_identity, parent_fd, parent_lock_held=True):
+        if not _recover_pending_root_cleanups(
+            parent,
+            parent_identity,
+            parent_fd,
+            parent_lock_held=True,
+            root_binding=root_binding,
+            boundary=boundary,
+        ):
             raise PrivateInputError("runtime.root-invalid")
-        if root_binding is not None:
-            root_binding["pending_cleanup_result"] = "resolved"
         name = f"superfriendo-phase21-owner-{os.getpid()}-{uuid.uuid4().hex}"
         root = parent / name
         _check_private_directory(parent, parent_identity, parent_fd)
@@ -2606,6 +2611,8 @@ def _remove_unbound_empty_root(
     parent_identity: Mapping[str, Any],
     parent_fd: int,
     root_name: str,
+    *,
+    boundary: Callable[[str], None] | None = None,
 ) -> bool:
     """Remove only a pinned, private, demonstrably empty pre-marker root."""
     root_fd = -1
@@ -2644,13 +2651,19 @@ def _remove_unbound_empty_root(
             or os.listdir(root_fd)
         ):
             return False
+        if callable(boundary):
+            boundary("before-startup-orphan-root-rmdir")
         os.rmdir(root_name, dir_fd=parent_fd)
+        if callable(boundary):
+            boundary("after-startup-orphan-root-rmdir-before-parent-fsync")
         os.fsync(parent_fd)
         _check_private_directory(parent, parent_identity, parent_fd)
         try:
             os.stat(root_name, dir_fd=parent_fd, follow_symlinks=False)
             return False
         except FileNotFoundError:
+            if callable(boundary):
+                boundary("after-startup-orphan-root-absence-check")
             return True
     except Exception:
         return False
@@ -2984,6 +2997,8 @@ def _recover_pending_root_cleanups(
     parent_fd: int,
     *,
     parent_lock_held: bool = False,
+    root_binding: dict[str, Any] | None = None,
+    boundary: Callable[[str], None] | None = None,
 ) -> bool:
     """Resume only recognizable, locked task-root cleanup bindings in this pinned temp parent."""
     prefix = ".superfriendo-phase21-owner-"
@@ -2999,7 +3014,6 @@ def _recover_pending_root_cleanups(
         _check_private_directory(parent, parent_identity, parent_fd)
         entries = set(os.listdir(parent_fd))
         root_pattern = re.compile(r"superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}")
-        binding_roots: set[str] = set()
         for entry_name in entries:
             if re.fullmatch(r"\.\.superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}", entry_name):
                 return False
@@ -3007,16 +3021,6 @@ def _recover_pending_root_cleanups(
                 candidate_root = entry_name[1 : -len(suffix)]
                 if root_pattern.fullmatch(candidate_root) is None:
                     return False
-                binding_roots.add(candidate_root)
-        for entry_name in entries:
-            if root_pattern.fullmatch(entry_name) is None or entry_name in binding_roots:
-                continue
-            if not _remove_unbound_empty_root(parent, parent_identity, parent_fd, entry_name):
-                # A canonical root without a binding is unresolved unless it
-                # is an empty pre-marker directory with verified pinned
-                # metadata. Never remove an entry with unknown contents.
-                return False
-
         for binding_name in sorted(entries):
             if not binding_name.startswith(prefix) or not binding_name.endswith(suffix):
                 continue
@@ -3120,16 +3124,52 @@ def _recover_pending_root_cleanups(
                     os.close(root_fd)
             finally:
                 os.close(binding_fd)
-        _check_private_directory(parent, parent_identity, parent_fd)
-        remaining = set(os.listdir(parent_fd))
-        if any(name.startswith(prefix) and name.endswith(suffix) for name in remaining):
-            return False
-        for entry_name in remaining:
-            if root_pattern.fullmatch(entry_name) is None:
-                continue
-            if not _remove_unbound_empty_root(parent, parent_identity, parent_fd, entry_name):
+        # Keep startup unresolved until the last no-binding roots have been
+        # removed and the complete parent scan is verified. Mask SIGINT only
+        # across this final cleanup/publication transition so a pending cancel
+        # cannot turn durable cleanup into a false rollback-blocked result.
+        with _blocked_sigint():
+            if callable(boundary):
+                boundary("before-startup-cleanup-final-scan")
+            _check_private_directory(parent, parent_identity, parent_fd)
+            remaining = set(os.listdir(parent_fd))
+            if any(
+                name.startswith(prefix) and name.endswith(suffix)
+                or re.fullmatch(
+                    r"\.\.superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}",
+                    name,
+                )
+                for name in remaining
+            ):
                 return False
-        return True
+            for entry_name in sorted(remaining):
+                if root_pattern.fullmatch(entry_name) is None:
+                    continue
+                if not _remove_unbound_empty_root(
+                    parent,
+                    parent_identity,
+                    parent_fd,
+                    entry_name,
+                    boundary=boundary,
+                ):
+                    return False
+            _check_private_directory(parent, parent_identity, parent_fd)
+            final_entries = set(os.listdir(parent_fd))
+            if any(
+                name.startswith(prefix) and name.endswith(suffix)
+                or re.fullmatch(
+                    r"\.\.superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}",
+                    name,
+                )
+                or root_pattern.fullmatch(name) is not None
+                for name in final_entries
+            ):
+                return False
+            if root_binding is not None:
+                root_binding["pending_cleanup_result"] = "resolved"
+            if callable(boundary):
+                boundary("after-startup-cleanup-resolved")
+            return True
     except Exception:
         return False
     finally:
