@@ -2578,6 +2578,67 @@ def _root_has_exact_owner_marker(parent_fd: int, root_name: str) -> bool:
         os.close(root_fd)
 
 
+def _remove_unbound_empty_root(
+    parent: Path,
+    parent_identity: Mapping[str, Any],
+    parent_fd: int,
+    root_name: str,
+) -> bool:
+    """Remove only a pinned, private, demonstrably empty pre-marker root."""
+    root_fd = -1
+    try:
+        _check_private_directory(parent, parent_identity, parent_fd)
+        try:
+            entry = os.stat(root_name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return True
+        if (
+            not stat.S_ISDIR(entry.st_mode)
+            or stat.S_ISLNK(entry.st_mode)
+            or entry.st_uid != os.getuid()
+            or stat.S_IMODE(entry.st_mode) != 0o700
+        ):
+            return False
+        root = parent / root_name
+        identity, root_fd = _open_private_directory(root)
+        pinned = os.fstat(root_fd)
+        if (
+            (pinned.st_dev, pinned.st_ino, pinned.st_uid, pinned.st_gid, stat.S_IMODE(pinned.st_mode))
+            != (entry.st_dev, entry.st_ino, os.getuid(), entry.st_gid, 0o700)
+        ):
+            return False
+        _check_private_directory(root, identity, root_fd)
+        if os.listdir(root_fd):
+            return False
+        _check_private_directory(parent, parent_identity, parent_fd)
+        _check_private_directory(root, identity, root_fd)
+        current = os.stat(root_name, dir_fd=parent_fd, follow_symlinks=False)
+        pinned = os.fstat(root_fd)
+        if (
+            not stat.S_ISDIR(current.st_mode)
+            or stat.S_ISLNK(current.st_mode)
+            or (current.st_dev, current.st_ino) != (pinned.st_dev, pinned.st_ino)
+            or os.listdir(root_fd)
+        ):
+            return False
+        os.rmdir(root_name, dir_fd=parent_fd)
+        os.fsync(parent_fd)
+        _check_private_directory(parent, parent_identity, parent_fd)
+        try:
+            os.stat(root_name, dir_fd=parent_fd, follow_symlinks=False)
+            return False
+        except FileNotFoundError:
+            return True
+    except Exception:
+        return False
+    finally:
+        if root_fd >= 0:
+            try:
+                os.close(root_fd)
+            except OSError:
+                pass
+
+
 def _assessment_has_unresolved_transaction_at(root_fd: int) -> bool:
     for name in (".phase21-journal.json", ".phase21-original-backup"):
         try:
@@ -2927,10 +2988,10 @@ def _recover_pending_root_cleanups(
         for entry_name in entries:
             if root_pattern.fullmatch(entry_name) is None or entry_name in binding_roots:
                 continue
-            if _root_has_exact_owner_marker(parent_fd, entry_name):
-                # A valid-looking task marker without a journal may be the
-                # residue of an interrupted initial publish. Do not treat the
-                # private parent as clean and do not guess at its ownership.
+            if not _remove_unbound_empty_root(parent, parent_identity, parent_fd, entry_name):
+                # A canonical root without a binding is unresolved unless it
+                # is an empty pre-marker directory with verified pinned
+                # metadata. Never remove an entry with unknown contents.
                 return False
 
         for binding_name in sorted(entries):
@@ -3037,10 +3098,15 @@ def _recover_pending_root_cleanups(
             finally:
                 os.close(binding_fd)
         _check_private_directory(parent, parent_identity, parent_fd)
-        return not any(
-            name.startswith(prefix) and name.endswith(suffix)
-            for name in os.listdir(parent_fd)
-        )
+        remaining = set(os.listdir(parent_fd))
+        if any(name.startswith(prefix) and name.endswith(suffix) for name in remaining):
+            return False
+        for entry_name in remaining:
+            if root_pattern.fullmatch(entry_name) is None:
+                continue
+            if not _remove_unbound_empty_root(parent, parent_identity, parent_fd, entry_name):
+                return False
+        return True
     except Exception:
         return False
     finally:

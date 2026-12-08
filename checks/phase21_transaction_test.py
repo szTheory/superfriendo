@@ -2998,6 +2998,34 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             self.assertEqual([entry.name for entry in parent.iterdir()], [root.name])
             retained_runner.assert_not_called()
 
+    def test_startup_recovers_empty_fixed_prefix_root_left_before_marker_creation(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-empty-orphan-recovery-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            orphan = parent / f"superfriendo-phase21-owner-{os.getpid()}-{'d' * 32}"
+            orphan.mkdir(mode=0o700)
+
+            root_binding: dict[str, object] = {}
+            root = owner_module.create_private_root(parent, root_binding=root_binding)
+
+            self.assertFalse(orphan.exists(), "restart must remove only the verified empty pre-marker root")
+            self.assertTrue((root / "phase21-owner").is_file())
+            self.assertTrue(owner_module._safe_remove_root(root, binding=root_binding))
+            owner_module._close_root_binding(root_binding)
+
+    def test_unbound_nonempty_fixed_prefix_root_without_marker_is_preserved(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-nonempty-orphan-root-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            orphan = parent / f"superfriendo-phase21-owner-{os.getpid()}-{'e' * 32}"
+            orphan.mkdir(mode=0o700)
+            payload = orphan / "synthetic-payload"
+            payload.write_text("task-owned recovery content", encoding="ascii")
+            payload.chmod(0o600)
+
+            with self.assertRaises(owner_module.PrivateInputError):
+                owner_module.create_private_root(parent, root_binding={})
+
+            self.assertEqual(payload.read_text(encoding="ascii"), "task-owned recovery content")
+
     def test_active_root_recovery_preserves_transaction_recovery_material(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-active-root-recovery-") as directory:
             parent = Path(directory).resolve(strict=True)
