@@ -2650,7 +2650,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 ),
             ):
                 with acl_source, self.assertRaises(owner_module.PrivateInputError):
-                    owner_module.create_private_root(parent)
+                    owner_module.create_private_root(parent, root_binding={})
                 self.assertFalse(any(path.name.startswith("superfriendo-phase21-owner-") for path in parent.iterdir()))
 
             state = {"mutating": False}
@@ -2669,7 +2669,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 patch.object(owner_module, "_check_private_directory", side_effect=mutate_after_root_pin),
                 self.assertRaises(owner_module.PrivateInputError),
             ):
-                owner_module.create_private_root(parent)
+                owner_module.create_private_root(parent, root_binding={})
             retained = [path for path in parent.iterdir() if path.name.startswith("superfriendo-phase21-owner-")]
             self.assertEqual(len(retained), 1, "cleanup must preserve a root whose ACL state changed")
             state["mutating"] = False
@@ -2700,10 +2700,14 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_root_cleanup_restores_replaced_symlink_without_touching_target_task_root(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-root-cleanup-symlink-race-") as directory:
             parent = Path(directory).resolve(strict=True)
+            first_parent = parent / "first"
+            second_parent = parent / "second"
+            first_parent.mkdir(mode=0o700)
+            second_parent.mkdir(mode=0o700)
             first_binding: dict[str, object] = {}
             second_binding: dict[str, object] = {}
-            first = owner_module.create_private_root(parent, root_binding=first_binding)
-            second = owner_module.create_private_root(parent, root_binding=second_binding)
+            first = owner_module.create_private_root(first_parent, root_binding=first_binding)
+            second = owner_module.create_private_root(second_parent, root_binding=second_binding)
             lease = second / ".phase21-lease"
             lease.mkdir(mode=0o700)
             (lease / "owner").write_text("synthetic-live-lease\n", encoding="ascii")
@@ -2748,10 +2752,14 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_quarantine_swap_does_not_traverse_replacement_task_root(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-quarantine-swap-") as directory:
             parent = Path(directory).resolve(strict=True)
+            first_parent = parent / "first"
+            second_parent = parent / "second"
+            first_parent.mkdir(mode=0o700)
+            second_parent.mkdir(mode=0o700)
             first_binding: dict[str, object] = {}
             second_binding: dict[str, object] = {}
-            first = owner_module.create_private_root(parent, root_binding=first_binding)
-            second = owner_module.create_private_root(parent, root_binding=second_binding)
+            first = owner_module.create_private_root(first_parent, root_binding=first_binding)
+            second = owner_module.create_private_root(second_parent, root_binding=second_binding)
             first_payload = first / "task-owned.txt"
             first_payload.write_text("task-owned", encoding="ascii")
             first_payload.chmod(0o600)
@@ -2771,13 +2779,13 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "journal": journal.read_bytes(),
                 "backup": backup.read_bytes(),
             }
-            moved_original = parent / "synthetic-original-root"
+            moved_original = first_parent / "synthetic-original-root"
 
             def replace_quarantine(boundary: str) -> None:
                 if boundary != "after-root-quarantine":
                     return
                 cleanup_record = first_binding["cleanup_record"]
-                quarantine = parent / str(cleanup_record["quarantine_name"])
+                quarantine = first_parent / str(cleanup_record["quarantine_name"])
                 quarantine.rename(moved_original)
                 quarantine.symlink_to(second, target_is_directory=True)
 
@@ -2790,7 +2798,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     )
                 )
                 cleanup_record = first_binding["cleanup_record"]
-                quarantine = parent / str(cleanup_record["quarantine_name"])
+                quarantine = first_parent / str(cleanup_record["quarantine_name"])
                 self.assertTrue(quarantine.is_symlink())
                 self.assertEqual((second / "phase21-owner").read_bytes(), before["marker"])
                 self.assertEqual((lease / "owner").read_bytes(), before["lease"])
@@ -2849,13 +2857,18 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 self.assertTrue(owner_module._safe_remove_root(recovered_root, binding=recovered_binding))
                 owner_module._close_root_binding(recovered_binding)
 
-    def test_cleanup_sidecar_setup_faults_leave_no_unreadable_binding(self) -> None:
+    def test_initial_journal_faults_keep_roots_discoverable_and_block_or_recover(self) -> None:
         boundaries = (
+            "cleanup-journal-active-before-write",
+            "cleanup-journal-active-after-write",
+            "cleanup-journal-active-after-file-fsync",
+            "cleanup-journal-active-before-replace",
+            "cleanup-journal-active-after-replace",
+            "cleanup-journal-active-after-dir-fsync",
+            "after-cleanup-sidecar-initial-write",
             "after-cleanup-sidecar-open",
-            "after-cleanup-sidecar-fchmod",
             "after-cleanup-sidecar-lock",
             "after-cleanup-sidecar-fstat",
-            "after-cleanup-sidecar-initial-write",
         )
         for interrupted_at in boundaries:
             for fault_kind in ("interrupt", "io"):
@@ -2864,44 +2877,146 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 ) as directory:
                     parent = Path(directory).resolve(strict=True)
                     root_binding: dict[str, object] = {}
-                    root = owner_module.create_private_root(parent, root_binding=root_binding)
-                    root_name = str(root_binding["name"])
-                    sidecar = parent / f".{root_name}.phase21-cleanup.json"
-                    opened_sidecars: list[int] = []
+                    intended_roots: list[Path] = []
+
+                    def register(path: Path) -> None:
+                        intended_roots.append(path)
 
                     def inject(boundary: str) -> None:
-                        if boundary == "after-cleanup-sidecar-open":
-                            opened_sidecars.append(int(root_binding["cleanup_binding_fd"]))
                         if boundary != interrupted_at:
                             return
                         if fault_kind == "interrupt":
                             raise KeyboardInterrupt
-                        raise OSError(getattr(os, "EIO", 5), "synthetic sidecar setup failure")
+                        raise OSError(getattr(os, "EIO", 5), "synthetic initial journal failure")
 
-                    self.assertFalse(
-                        owner_module._safe_remove_root(
-                            root,
-                            binding=root_binding,
+                    try:
+                        owner_module.create_private_root(
+                            parent,
+                            on_register=register,
                             boundary=inject,
+                            root_binding=root_binding,
                         )
-                    )
+                        self.fail("injected initial-journal failure did not interrupt root creation")
+                    except KeyboardInterrupt:
+                        if fault_kind != "interrupt":
+                            raise
+                    except owner_module.PrivateInputError:
+                        if fault_kind != "io":
+                            raise
 
-                    self.assertTrue(root.exists(), "setup failure must not start root deletion")
-                    self.assertTrue(opened_sidecars, "the cleanup sidecar should have been created before injection")
-                    with self.assertRaises(OSError):
-                        os.fstat(opened_sidecars[0])
+                    self.assertEqual(len(intended_roots), 1)
+                    root = intended_roots[0]
+                    root_name = root.name
+                    sidecar = parent / f".{root_name}.phase21-cleanup.json"
+                    self.assertTrue(root.exists(), "failed binding setup must preserve its registered private root")
+                    self.assertEqual(
+                        (root / "phase21-owner").read_bytes(),
+                        (owner_module.OWNER_MARKER + "\n").encode("utf-8"),
+                    )
                     if sidecar.exists():
                         payload = json.loads(sidecar.read_text(encoding="utf-8"))
                         self.assertTrue(owner_module._valid_cleanup_binding(payload, root_name))
 
-                    recovered_binding: dict[str, object] = {}
-                    recovered_root = owner_module.create_private_root(parent, root_binding=recovered_binding)
-                    self.assertFalse(sidecar.exists(), "startup must remove any valid retained cleanup binding")
-                    if root.exists():
-                        self.assertTrue(owner_module._safe_remove_root(root, binding=root_binding))
-                    self.assertTrue(owner_module._safe_remove_root(recovered_root, binding=recovered_binding))
-                    owner_module._close_root_binding(root_binding)
-                    owner_module._close_root_binding(recovered_binding)
+                    if interrupted_at in {
+                        "cleanup-journal-active-after-replace",
+                        "cleanup-journal-active-after-dir-fsync",
+                        "after-cleanup-sidecar-initial-write",
+                        "after-cleanup-sidecar-open",
+                        "after-cleanup-sidecar-lock",
+                        "after-cleanup-sidecar-fstat",
+                    }:
+                        recovered_binding: dict[str, object] = {}
+                        recovered_root = owner_module.create_private_root(parent, root_binding=recovered_binding)
+                        self.assertFalse(root.exists(), "a fully published active journal is restartable")
+                        self.assertFalse(sidecar.exists(), "startup recovery must durably finish the stale root cleanup")
+                        self.assertTrue(owner_module._safe_remove_root(recovered_root, binding=recovered_binding))
+                        owner_module._close_root_binding(recovered_binding)
+                    else:
+                        with self.assertRaises(owner_module.PrivateInputError):
+                            owner_module.create_private_root(parent, root_binding={})
+                        self.assertTrue(root.exists(), "an unbound marker root remains a visible blocker")
+
+    def test_failed_temporary_journal_removal_leaves_a_visible_blocker(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-journal-temp-blocker-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            intended_roots: list[Path] = []
+            real_unlink = os.unlink
+
+            def fail_temp_unlink(path, *args, **kwargs):
+                if isinstance(path, str) and ".phase21-cleanup.json.tmp-" in path:
+                    raise OSError(getattr(os, "EIO", 5), "synthetic temp removal failure")
+                return real_unlink(path, *args, **kwargs)
+
+            def interrupt(boundary: str) -> None:
+                if boundary == "cleanup-journal-active-after-write":
+                    raise OSError(getattr(os, "EIO", 5), "synthetic initial write failure")
+
+            try:
+                with patch.object(owner_module.os, "unlink", side_effect=fail_temp_unlink):
+                    with self.assertRaises(owner_module.PrivateInputError):
+                        owner_module.create_private_root(
+                            parent,
+                            on_register=intended_roots.append,
+                            boundary=interrupt,
+                            root_binding={},
+                        )
+            finally:
+                # TemporaryDirectory owns these synthetic paths; unpatch before its teardown.
+                pass
+            self.assertEqual(len(intended_roots), 1)
+            root = intended_roots[0]
+            self.assertTrue(root.exists())
+            self.assertTrue((root / "phase21-owner").is_file())
+            self.assertTrue(any(".phase21-cleanup.json.tmp-" in entry.name for entry in parent.iterdir()))
+            with self.assertRaises(owner_module.PrivateInputError):
+                owner_module.create_private_root(parent, root_binding={})
+            self.assertTrue(root.exists(), "startup must preserve the exact root behind the blocking temp name")
+
+    def test_assessment_blocks_on_an_unbound_exact_owner_marker(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-unbound-marker-assessment-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            root = parent / f"superfriendo-phase21-owner-{os.getpid()}-{'c' * 32}"
+            root.mkdir(mode=0o700)
+            marker = root / "phase21-owner"
+            marker.write_text(owner_module.OWNER_MARKER + "\n", encoding="utf-8")
+            marker.chmod(0o600)
+            retained_runner = unittest.mock.Mock()
+
+            with (
+                patch.object(owner_module.tempfile, "gettempdir", return_value=str(parent)),
+                patch.object(owner_module, "run_retained_controls", retained_runner),
+            ):
+                record = owner_module._assess(None, stage="assess")
+
+            self.assertEqual(
+                (record["status"], record["decision_reason"]),
+                ("rollback-blocked", "runtime.rollback-incomplete"),
+            )
+            self.assertFalse(record["cleanup"]["scratch_removed"])
+            self.assertFalse(record["cleanup"]["staging_removed"])
+            self.assertEqual(marker.read_text(encoding="utf-8"), owner_module.OWNER_MARKER + "\n")
+            self.assertEqual([entry.name for entry in parent.iterdir()], [root.name])
+            retained_runner.assert_not_called()
+
+    def test_active_root_recovery_preserves_transaction_recovery_material(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-active-root-recovery-") as directory:
+            parent = Path(directory).resolve(strict=True)
+            root_binding: dict[str, object] = {}
+            root = owner_module.create_private_root(parent, root_binding=root_binding)
+            journal = root / ".phase21-journal.json"
+            backup = root / ".phase21-original-backup"
+            journal.write_bytes(b"synthetic journal")
+            journal.chmod(0o600)
+            backup.write_bytes(b"synthetic exact backup")
+            backup.chmod(0o600)
+            owner_module._close_root_binding(root_binding)
+
+            with self.assertRaises(owner_module.PrivateInputError):
+                owner_module.create_private_root(parent, root_binding={})
+
+            self.assertEqual(journal.read_bytes(), b"synthetic journal")
+            self.assertEqual(backup.read_bytes(), b"synthetic exact backup")
+            self.assertEqual((root / "phase21-owner").read_text(encoding="utf-8"), owner_module.OWNER_MARKER + "\n")
 
     def test_contents_removed_cleanup_recovers_when_final_root_name_is_absent(self) -> None:
         fault_cases = (
@@ -2945,6 +3060,9 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             parent = Path(directory).resolve(strict=True)
             root_binding: dict[str, object] = {}
             root = owner_module.create_private_root(parent, root_binding=root_binding)
+            with self.assertRaises(owner_module.PrivateInputError):
+                owner_module.create_private_root(parent, root_binding={})
+            self.assertTrue(root.exists(), "a live active binding must block startup recovery without removing the root")
             checked = False
 
             def attempt_nested_root(boundary: str) -> None:
@@ -2953,7 +3071,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     return
                 checked = True
                 with self.assertRaises(owner_module.PrivateInputError):
-                    owner_module.create_private_root(parent)
+                    owner_module.create_private_root(parent, root_binding={})
 
             self.assertTrue(
                 owner_module._safe_remove_root(

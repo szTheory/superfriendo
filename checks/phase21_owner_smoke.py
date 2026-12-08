@@ -191,20 +191,27 @@ def create_private_root(
     root_binding: dict[str, Any] | None = None,
 ) -> Path:
     """Create one private scratch root after registering its unique intended path."""
+    if root_binding is None:
+        raise PrivateInputError("runtime.root-invalid")
     if root_binding is not None:
         root_binding["pending_cleanup_result"] = "not-checked"
     if not getattr(os, "O_NOFOLLOW", 0) or not getattr(os, "O_DIRECTORY", 0):
         raise PrivateInputError("runtime.root-invalid")
-    parent_fd = root_fd = marker_fd = -1
-    created = successful = marker_created = False
+    parent_fd = root_fd = marker_fd = cleanup_binding_fd = -1
+    created = successful = marker_created = parent_locked = False
     marker_identity: tuple[int, int] | None = None
+    cleanup_binding_identity: list[tuple[int, int] | None] = [None]
+    cleanup_binding_name: str | None = None
+    cleanup_record: dict[str, Any] | None = None
     root: Path | None = None
     try:
         parent = Path(temp_parent or tempfile.gettempdir()).resolve(strict=True)
         parent_identity, parent_fd = _open_private_directory(parent)
         if root_binding is not None:
             root_binding["pending_cleanup_result"] = "unresolved"
-        if not _recover_pending_root_cleanups(parent, parent_identity, parent_fd):
+        fcntl.flock(parent_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        parent_locked = True
+        if not _recover_pending_root_cleanups(parent, parent_identity, parent_fd, parent_lock_held=True):
             raise PrivateInputError("runtime.root-invalid")
         if root_binding is not None:
             root_binding["pending_cleanup_result"] = "resolved"
@@ -238,6 +245,8 @@ def create_private_root(
         _check_private_directory(parent, parent_identity, parent_fd)
         if callable(boundary):
             boundary("after-root-mkdir")
+        if root_binding is not None:
+            root_binding["pending_cleanup_result"] = "unresolved"
         marker_fd = os.open(
             "phase21-owner",
             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
@@ -259,6 +268,55 @@ def create_private_root(
         _check_private_directory(parent, parent_identity, parent_fd)
         os.fsync(root_fd)
         os.fsync(parent_fd)
+        cleanup_binding_name = f".{name}.phase21-cleanup.json"
+        component = root_identity["components"][-1]
+        cleanup_record = {
+            "schema": _ROOT_CLEANUP_SCHEMA,
+            "root_name": name,
+            "quarantine_name": f".{name}.cleanup-{uuid.uuid4().hex}",
+            "phase": "active",
+            "dev": component["dev"],
+            "ino": component["ino"],
+            "uid": component["uid"],
+            "gid": component["gid"],
+            "mode": component["mode"],
+            "acl_sha256": component["acl_sha256"],
+            "marker_dev": marker_identity[0],
+            "marker_ino": marker_identity[1],
+        }
+        _write_cleanup_binding(
+            parent_fd,
+            cleanup_binding_name,
+            cleanup_binding_identity,
+            cleanup_record,
+            boundary=boundary,
+        )
+        if callable(boundary):
+            boundary("after-cleanup-sidecar-initial-write")
+        cleanup_binding_fd = os.open(
+            cleanup_binding_name,
+            os.O_RDWR | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=parent_fd,
+        )
+        if callable(boundary):
+            boundary("after-cleanup-sidecar-open")
+        cleanup_info = os.fstat(cleanup_binding_fd)
+        if (
+            not stat.S_ISREG(cleanup_info.st_mode)
+            or cleanup_info.st_uid != os.getuid()
+            or stat.S_IMODE(cleanup_info.st_mode) != 0o600
+            or cleanup_info.st_nlink != 1
+            or (cleanup_info.st_dev, cleanup_info.st_ino) != cleanup_binding_identity[0]
+        ):
+            raise OSError("initial cleanup binding identity changed")
+        fcntl.flock(cleanup_binding_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if callable(boundary):
+            boundary("after-cleanup-sidecar-lock")
+        cleanup_info = os.fstat(cleanup_binding_fd)
+        if (cleanup_info.st_dev, cleanup_info.st_ino) != cleanup_binding_identity[0]:
+            raise OSError("initial cleanup binding changed while locking")
+        if callable(boundary):
+            boundary("after-cleanup-sidecar-fstat")
         if root_binding is not None:
             pinned_parent_fd = os.dup(parent_fd)
             try:
@@ -276,8 +334,14 @@ def create_private_root(
                     "parent_identity": parent_identity,
                     "root_identity": root_identity,
                     "marker_identity": marker_identity,
+                    "cleanup_binding_name": cleanup_binding_name,
+                    "cleanup_binding_fd": cleanup_binding_fd,
+                    "cleanup_binding_identity": cleanup_binding_identity[0],
+                    "cleanup_binding_identity_state": cleanup_binding_identity,
+                    "cleanup_record": cleanup_record,
                 }
             )
+            root_binding["pending_cleanup_result"] = "resolved"
         successful = True
         return root
     except PrivateInputError:
@@ -285,7 +349,7 @@ def create_private_root(
     except Exception as exc:
         raise PrivateInputError("runtime.root-invalid") from exc
     finally:
-        if created and not successful and root is not None and parent_fd >= 0:
+        if created and not successful and root is not None and parent_fd >= 0 and not marker_created:
             cleanup_fd = -1
             try:
                 _check_private_directory(parent, parent_identity, parent_fd)
@@ -361,8 +425,18 @@ def create_private_root(
                         pass
         if marker_fd >= 0:
             os.close(marker_fd)
+        if cleanup_binding_fd >= 0 and not successful:
+            try:
+                os.close(cleanup_binding_fd)
+            except OSError:
+                pass
         if root_fd >= 0:
             os.close(root_fd)
+        if parent_locked and parent_fd >= 0:
+            try:
+                fcntl.flock(parent_fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
         if parent_fd >= 0:
             os.close(parent_fd)
 
@@ -2226,7 +2300,7 @@ def _blocked_sigint():
 
 
 _ROOT_CLEANUP_SCHEMA = "phase21-root-cleanup-v1"
-_ROOT_CLEANUP_PHASES = {"prepared", "renamed", "restored", "removing", "contents-removed", "complete"}
+_ROOT_CLEANUP_PHASES = {"active", "prepared", "renamed", "restored", "removing", "contents-removed", "complete"}
 
 
 def _write_cleanup_binding(
@@ -2444,32 +2518,64 @@ def _remove_cleanup_binding_file(
         return False
 
 
-def _remove_created_cleanup_binding_file(
-    parent_fd: int,
-    binding_name: str,
-    binding_fd: int,
-    binding_identity: tuple[int, int],
-) -> bool:
-    """Unlink a setup sidecar only while both its name and descriptor match."""
+def _root_has_exact_owner_marker(parent_fd: int, root_name: str) -> bool:
+    """Return true only for a pinned task root with the exact private marker."""
     try:
-        entry = os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
-        pinned = os.fstat(binding_fd)
-        if (
-            not stat.S_ISREG(entry.st_mode)
-            or not stat.S_ISREG(pinned.st_mode)
-            or (entry.st_dev, entry.st_ino) != binding_identity
-            or (pinned.st_dev, pinned.st_ino) != binding_identity
-        ):
-            return False
-        os.unlink(binding_name, dir_fd=parent_fd)
-        os.fsync(parent_fd)
-        try:
-            os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
-            return False
-        except FileNotFoundError:
-            return True
-    except OSError:
+        entry = os.stat(root_name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
         return False
+    if (
+        not stat.S_ISDIR(entry.st_mode)
+        or stat.S_ISLNK(entry.st_mode)
+        or entry.st_uid != os.getuid()
+        or stat.S_IMODE(entry.st_mode) != 0o700
+    ):
+        raise OSError("ambiguous fixed-prefix root entry")
+    root_fd = os.open(
+        root_name,
+        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+        dir_fd=parent_fd,
+    )
+    try:
+        pinned_root = os.fstat(root_fd)
+        if (pinned_root.st_dev, pinned_root.st_ino) != (entry.st_dev, entry.st_ino):
+            raise OSError("fixed-prefix root changed while opening")
+        _directory_acl_fingerprint(root_fd)
+        try:
+            marker_entry = os.stat("phase21-owner", dir_fd=root_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        if (
+            not stat.S_ISREG(marker_entry.st_mode)
+            or stat.S_ISLNK(marker_entry.st_mode)
+            or marker_entry.st_uid != os.getuid()
+            or stat.S_IMODE(marker_entry.st_mode) != 0o600
+            or marker_entry.st_nlink != 1
+        ):
+            raise OSError("ambiguous fixed-prefix owner marker")
+        marker_fd = os.open(
+            "phase21-owner",
+            os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=root_fd,
+        )
+        try:
+            pinned_marker = os.fstat(marker_fd)
+            if (
+                (pinned_marker.st_dev, pinned_marker.st_ino) != (marker_entry.st_dev, marker_entry.st_ino)
+                or not stat.S_ISREG(pinned_marker.st_mode)
+                or pinned_marker.st_uid != os.getuid()
+                or stat.S_IMODE(pinned_marker.st_mode) != 0o600
+                or pinned_marker.st_nlink != 1
+            ):
+                raise OSError("fixed-prefix owner marker changed while opening")
+            marker_bytes = os.read(marker_fd, 257)
+            if marker_bytes != (OWNER_MARKER + "\n").encode("utf-8"):
+                raise OSError("fixed-prefix owner marker is malformed")
+        finally:
+            os.close(marker_fd)
+        return True
+    finally:
+        os.close(root_fd)
 
 
 def _assessment_has_unresolved_transaction_at(root_fd: int) -> bool:
@@ -2692,7 +2798,7 @@ def _persisted_root_cleanup(
         # A pre-removal interruption always restores the exact inode to its
         # registered name. A later recovery invocation may then restart the
         # quarantine sequence from that name.
-        if phase in {"prepared", "renamed", "restored"} and quarantine_state[0] == "match":
+        if phase in {"active", "prepared", "renamed", "restored"} and quarantine_state[0] == "match":
             if original_state[0] != "missing":
                 os.close(quarantine_state[1])
                 return False
@@ -2791,7 +2897,13 @@ def _persisted_root_cleanup(
         raise
 
 
-def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, Any], parent_fd: int) -> bool:
+def _recover_pending_root_cleanups(
+    parent: Path,
+    parent_identity: Mapping[str, Any],
+    parent_fd: int,
+    *,
+    parent_lock_held: bool = False,
+) -> bool:
     """Resume only recognizable, locked task-root cleanup bindings in this pinned temp parent."""
     prefix = ".superfriendo-phase21-owner-"
     suffix = ".phase21-cleanup.json"
@@ -2800,10 +2912,31 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
         # A directory inode is stable across atomic journal replacement. Locking
         # it serializes recovery against cleanup writers without relying on a
         # journal inode that is intentionally replaced at every update.
-        fcntl.flock(parent_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        parent_locked = True
+        if not parent_lock_held:
+            fcntl.flock(parent_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            parent_locked = True
         _check_private_directory(parent, parent_identity, parent_fd)
-        for binding_name in os.listdir(parent_fd):
+        entries = set(os.listdir(parent_fd))
+        root_pattern = re.compile(r"superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}")
+        binding_roots: set[str] = set()
+        for entry_name in entries:
+            if re.fullmatch(r"\.\.superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}", entry_name):
+                return False
+            if entry_name.startswith(prefix) and entry_name.endswith(suffix):
+                candidate_root = entry_name[1 : -len(suffix)]
+                if root_pattern.fullmatch(candidate_root) is None:
+                    return False
+                binding_roots.add(candidate_root)
+        for entry_name in entries:
+            if root_pattern.fullmatch(entry_name) is None or entry_name in binding_roots:
+                continue
+            if _root_has_exact_owner_marker(parent_fd, entry_name):
+                # A valid-looking task marker without a journal may be the
+                # residue of an interrupted initial publish. Do not treat the
+                # private parent as clean and do not guess at its ownership.
+                return False
+
+        for binding_name in sorted(entries):
             if not binding_name.startswith(prefix) or not binding_name.endswith(suffix):
                 continue
             root_name = binding_name[1 : -len(suffix)]
@@ -2823,6 +2956,11 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
                     or info.st_nlink != 1
                     or info.st_size > 4096
                 ):
+                    return False
+                try:
+                    fcntl.flock(binding_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    # A live assessment holds this exact active binding open.
                     return False
                 payload = os.read(binding_fd, 4097)
                 try:
@@ -2870,6 +3008,22 @@ def _recover_pending_root_cleanups(parent: Path, parent_identity: Mapping[str, A
                     return False
                 root_fd = candidates[0][1]
                 try:
+                    if record["phase"] == "active":
+                        # An active assessment may have written recovery data
+                        # before it crashed. Startup only auto-removes the
+                        # freshly registered marker-only root; any lease,
+                        # transaction journal, backup, or other payload stays
+                        # preserved for explicit recovery.
+                        names = os.listdir(root_fd)
+                        marker_info = os.stat("phase21-owner", dir_fd=root_fd, follow_symlinks=False)
+                        if (
+                            candidates[0][0] != record["root_name"]
+                            or names != ["phase21-owner"]
+                            or (marker_info.st_dev, marker_info.st_ino)
+                            != (record["marker_dev"], record["marker_ino"])
+                            or not _root_has_exact_owner_marker(parent_fd, record["root_name"])
+                        ):
+                            return False
                     if not _persisted_root_cleanup(
                         parent=parent,
                         parent_identity=parent_identity,
@@ -2930,11 +3084,23 @@ def _safe_remove_root(
     ):
         return False
 
-    binding_name = f".{name}.phase21-cleanup.json"
-    binding_fd = -1
-    binding_identity: list[tuple[int, int] | None] = [None]
-    binding_record_durable = False
-    record: dict[str, Any] | None = None
+    binding_name = binding.get("cleanup_binding_name")
+    binding_fd = binding.get("cleanup_binding_fd", -1)
+    binding_identity = binding.get("cleanup_binding_identity_state")
+    record_value = binding.get("cleanup_record")
+    if (
+        not isinstance(binding_name, str)
+        or binding_name != f".{name}.phase21-cleanup.json"
+        or type(binding_fd) is not int
+        or binding_fd < 0
+        or not isinstance(binding_identity, list)
+        or len(binding_identity) != 1
+        or binding_identity[0] is None
+        or not isinstance(record_value, dict)
+    ):
+        return False
+    record: dict[str, Any] = record_value
+    binding_record_durable = True
     marker_fd = -1
     parent_locked = False
 
@@ -2996,6 +3162,19 @@ def _safe_remove_root(
         _check_private_directory(parent, parent_identity, parent_fd)
         if not root_fd_identity_ok():
             return False
+        if not _valid_cleanup_binding(record, name) or record.get("phase") != "active":
+            return False
+        cleanup_entry = os.stat(binding_name, dir_fd=parent_fd, follow_symlinks=False)
+        cleanup_pinned = os.fstat(binding_fd)
+        if (
+            not stat.S_ISREG(cleanup_entry.st_mode)
+            or cleanup_entry.st_uid != os.getuid()
+            or stat.S_IMODE(cleanup_entry.st_mode) != 0o600
+            or cleanup_entry.st_nlink != 1
+            or (cleanup_entry.st_dev, cleanup_entry.st_ino) != binding_identity[0]
+            or (cleanup_pinned.st_dev, cleanup_pinned.st_ino) != binding_identity[0]
+        ):
+            return False
         entry = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
         pinned_root = os.fstat(root_fd)
         if (
@@ -3024,65 +3203,10 @@ def _safe_remove_root(
         ):
             return False
         _check_private_directory(parent, parent_identity, parent_fd)
-        quarantine_name = f".{name}.cleanup-{uuid.uuid4().hex}"
-        component = root_identity["components"][-1]
-        record = {
-            "schema": _ROOT_CLEANUP_SCHEMA,
-            "root_name": name,
-            "quarantine_name": quarantine_name,
-            "phase": "prepared",
-            "dev": component["dev"],
-            "ino": component["ino"],
-            "uid": component["uid"],
-            "gid": component["gid"],
-            "mode": component["mode"],
-            "acl_sha256": component["acl_sha256"],
-            "marker_dev": marker_identity[0],
-            "marker_ino": marker_identity[1],
-        }
-        with _blocked_sigint():
-            binding_fd = os.open(
-                binding_name,
-                os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
-                0o600,
-                dir_fd=parent_fd,
-            )
-            binding_info = os.fstat(binding_fd)
-            binding_identity[0] = (binding_info.st_dev, binding_info.st_ino)
-            if isinstance(binding, dict):
-                binding.update(
-                    {
-                        "cleanup_binding_name": binding_name,
-                        "cleanup_binding_fd": binding_fd,
-                        "cleanup_binding_identity": binding_identity[0],
-                        "cleanup_record": record,
-                    }
-                )
-            if callable(boundary):
-                boundary("after-cleanup-sidecar-open")
-            os.fchmod(binding_fd, 0o600)
-            if callable(boundary):
-                boundary("after-cleanup-sidecar-fchmod")
-            fcntl.flock(binding_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if callable(boundary):
-                boundary("after-cleanup-sidecar-lock")
-            binding_info = os.fstat(binding_fd)
-            if (
-                not stat.S_ISREG(binding_info.st_mode)
-                or binding_info.st_uid != os.getuid()
-                or stat.S_IMODE(binding_info.st_mode) != 0o600
-                or binding_info.st_nlink != 1
-                or (binding_info.st_dev, binding_info.st_ino) != binding_identity[0]
-            ):
-                raise OSError("cleanup sidecar identity changed during setup")
-            if callable(boundary):
-                boundary("after-cleanup-sidecar-fstat")
-            _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
-            binding_record_durable = True
-            if isinstance(binding, dict):
-                binding["cleanup_binding_identity"] = binding_identity[0]
-            if callable(boundary):
-                boundary("after-cleanup-sidecar-initial-write")
+        record["phase"] = "prepared"
+        _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
+        if isinstance(binding, dict):
+            binding["cleanup_binding_identity"] = binding_identity[0]
         if callable(boundary):
             boundary("after-cleanup-binding-persisted")
             boundary("before-root-quarantine")
@@ -3101,47 +3225,13 @@ def _safe_remove_root(
             return True
         return False
     except BaseException:
-        if binding_fd >= 0 and binding_identity[0] is None:
-            try:
-                binding_info = os.fstat(binding_fd)
-                binding_identity[0] = (binding_info.st_dev, binding_info.st_ino)
-            except OSError:
-                pass
-        if binding_fd >= 0 and binding_identity[0] is not None and record is not None and not binding_record_durable:
-            with _blocked_sigint():
-                try:
-                    _write_cleanup_binding(parent_fd, binding_name, binding_identity, record, boundary=boundary)
-                    binding_record_durable = True
-                    if isinstance(binding, dict):
-                        binding["cleanup_binding_identity"] = binding_identity[0]
-                except BaseException:
-                    _remove_created_cleanup_binding_file(
-                        parent_fd,
-                        binding_name,
-                        binding_fd,
-                        binding_identity[0],
-                    )
-        if binding_record_durable and record is not None and record.get("phase") in {"prepared", "renamed", "restored"}:
+        if binding_record_durable and record.get("phase") in {"active", "prepared", "renamed", "restored"}:
             restore_before_removal()
-        elif binding_fd >= 0 and binding_identity[0] is not None and not binding_record_durable:
-            _remove_created_cleanup_binding_file(
-                parent_fd,
-                binding_name,
-                binding_fd,
-                binding_identity[0],
-            )
         return False
     finally:
         if marker_fd >= 0:
             try:
                 os.close(marker_fd)
-            except OSError:
-                pass
-        if binding_fd >= 0:
-            if isinstance(binding, dict) and binding.get("cleanup_binding_fd") == binding_fd:
-                binding["cleanup_binding_fd"] = -1
-            try:
-                os.close(binding_fd)
             except OSError:
                 pass
         if parent_locked:
@@ -4281,15 +4371,17 @@ def _assess(
             except KeyboardInterrupt:
                 preserve_after_lease_release_failure()
     pending_cleanup_result = root_binding.get("pending_cleanup_result")
-    if preserve_root:
+    if pending_cleanup_result == "unresolved":
+        preserve_root = True
+        cleanup_ok = False
+        status, reason = "rollback-blocked", "runtime.rollback-incomplete"
+        cleanup = {"scratch_removed": False, "staging_removed": False, "child_reaped": True}
+    elif preserve_root:
         cleanup_ok = False
     elif root is None:
         cleanup_ok = pending_cleanup_result == "resolved"
         if not cleanup_ok:
             cleanup = {"scratch_removed": False, "staging_removed": False, "child_reaped": True}
-        if pending_cleanup_result == "unresolved":
-            preserve_root = True
-            status, reason = "rollback-blocked", "runtime.rollback-incomplete"
     else:
         try:
             root.lstat()
