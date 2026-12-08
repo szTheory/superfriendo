@@ -573,6 +573,8 @@ def _darwin_process_source(
     *,
     process_signer: Callable[[int], str | None] | None = None,
     process_identity: Callable[[int], Mapping[str, Any] | None] | None = None,
+    deadline_at: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> list[dict[str, Any]] | None:
     """Read requested PIDs and reject facts collected across a PID-reuse boundary."""
     if sys.platform != "darwin" or not isinstance(process_ids, (list, tuple)) or not process_ids or len(process_ids) > 8:
@@ -584,6 +586,8 @@ def _darwin_process_source(
     identity_source = process_identity or _darwin_process_identity
     records: list[dict[str, Any]] = []
     for pid in process_ids:
+        if deadline_at is not None and deadline_at - clock() <= 0:
+            return None
         before = identity_source(pid)
         if (
             not isinstance(before, Mapping)
@@ -596,11 +600,17 @@ def _darwin_process_source(
             or not before["start"]
         ):
             return None
+        if deadline_at is not None and deadline_at - clock() <= 0:
+            return None
         executable = _darwin_proc_pidpath(pid)
         if executable is None:
             return None
+        if deadline_at is not None and deadline_at - clock() <= 0:
+            return None
         cdhash = signer(pid)
         if not isinstance(cdhash, str) or re.fullmatch(r"[0-9a-fA-F]{40}", cdhash) is None:
+            return None
+        if deadline_at is not None and deadline_at - clock() <= 0:
             return None
         argv: list[str] | None = None
         if wanted is None or executable == wanted:
@@ -609,6 +619,8 @@ def _darwin_process_source(
                 return None
             procargs_executable, argv = procargs
             if os.path.realpath(procargs_executable) != executable:
+                return None
+            if deadline_at is not None and deadline_at - clock() <= 0:
                 return None
         after = identity_source(pid)
         if (
@@ -623,6 +635,8 @@ def _darwin_process_source(
             or (after.get("pid"), after.get("parent_pid"), after.get("start"))
             != (before["pid"], before["parent_pid"], before["start"])
         ):
+            return None
+        if deadline_at is not None and deadline_at - clock() <= 0:
             return None
         records.append(
             {
@@ -691,12 +705,22 @@ def run_shared_transaction(root: str | Path, inputs: Mapping[str, Any], boundari
     return result
 
 
-def _run_bounded(argv: list[str], *, timeout: float, limit: int = MAX_PROCESS_BYTES) -> tuple[int, bytes, bytes]:
+def _run_bounded(
+    argv: list[str],
+    *,
+    timeout: float | None = None,
+    deadline_at: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    limit: int = MAX_PROCESS_BYTES,
+) -> tuple[int, bytes, bytes]:
     """Run a fixed argv with no shell, bound elapsed time and captured output."""
     process: subprocess.Popen[bytes] | None = None
     selector = selectors.DefaultSelector()
     captured: dict[int, bytearray] = {1: bytearray(), 2: bytearray()}
     try:
+        until = deadline_at if deadline_at is not None else clock() + (timeout or 0.0)
+        if until - clock() <= 0:
+            raise TimeoutError
         process = subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
@@ -707,9 +731,8 @@ def _run_bounded(argv: list[str], *, timeout: float, limit: int = MAX_PROCESS_BY
         assert process.stdout is not None and process.stderr is not None
         selector.register(process.stdout, selectors.EVENT_READ, 1)
         selector.register(process.stderr, selectors.EVENT_READ, 2)
-        until = time.monotonic() + timeout
         while selector.get_map():
-            remaining = until - time.monotonic()
+            remaining = until - clock()
             if remaining <= 0:
                 raise TimeoutError
             for key, _ in selector.select(min(remaining, 0.1)):
@@ -724,7 +747,10 @@ def _run_bounded(argv: list[str], *, timeout: float, limit: int = MAX_PROCESS_BY
                         raise OverflowError
                 else:
                     selector.unregister(key.fileobj)
-        return_code = process.wait(timeout=max(0.05, until - time.monotonic()))
+        remaining = until - clock()
+        if remaining <= 0:
+            raise TimeoutError
+        return_code = process.wait(timeout=remaining)
     except (OSError, TimeoutError, OverflowError, subprocess.TimeoutExpired):
         if process is not None and process.poll() is None:
             process.kill()
@@ -807,6 +833,8 @@ def inventory_host(
     process_source: Callable[[Sequence[int], str | None], Any] | None = None,
     process_signer: Callable[[int], str | None] | None = None,
     timeout: float = 3.0,
+    deadline_at: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
     """Read only named process IDs through an injectable, structured process source."""
     if (
@@ -817,19 +845,29 @@ def inventory_host(
         or len(set(process_ids)) != len(process_ids)
     ):
         return {"complete": False, "processes": [], "windows": []}
+    if deadline_at is not None and deadline_at - clock() <= 0:
+        return {"complete": False, "processes": [], "windows": []}
     try:
         if process_source is None:
             records = _darwin_process_source(
-                tuple(process_ids), expected_executable, process_signer=process_signer
+                tuple(process_ids),
+                expected_executable,
+                process_signer=process_signer,
+                deadline_at=deadline_at,
+                clock=clock,
             )
         else:
             records = process_source(tuple(process_ids), expected_executable)
     except Exception:
         return {"complete": False, "processes": [], "windows": []}
+    if deadline_at is not None and deadline_at - clock() <= 0:
+        return {"complete": False, "processes": [], "windows": []}
     inventory = parse_process_snapshot(records, expected_executable)
     if not inventory["complete"] or {row["pid"] for row in inventory["processes"]} != set(process_ids):
         return {"complete": False, "processes": [], "windows": []}
-    window_code, window_out, _ = _run_bounded([str(helper)], timeout=timeout, limit=MAX_WINDOW_BYTES)
+    window_code, window_out, _ = _run_bounded(
+        [str(helper)], timeout=timeout, deadline_at=deadline_at, clock=clock, limit=MAX_WINDOW_BYTES
+    )
     if window_code != 0:
         return {"complete": False, "processes": [], "windows": []}
     try:
@@ -1026,18 +1064,30 @@ def parse_adapter_observations(text: str) -> dict[str, str]:
 def observe_child(
     child: subprocess.Popen[bytes],
     *,
-    deadline: float = CONTENT_DEADLINE_SECONDS,
-    screen_confirmation: Any = None,
+    deadline: float | None = None,
+    deadline_at: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, str]:
     """Drain both child pipes to a deadline, retaining at most the fixed log cap."""
-    if deadline <= 0 or deadline > CONTENT_DEADLINE_SECONDS:
+    if deadline is not None and deadline_at is not None:
+        raise ValueError("pass one absolute child deadline")
+    now = clock()
+    if deadline_at is None:
+        duration = CONTENT_DEADLINE_SECONDS if deadline is None else deadline
+        if duration <= 0 or duration > CONTENT_DEADLINE_SECONDS:
+            raise ValueError("invalid fixed content deadline")
+        end = now + duration
+    else:
+        end = deadline_at
+        if end - now <= 0 or end - now > CONTENT_DEADLINE_SECONDS:
+            raise ValueError("invalid absolute content deadline")
+    if end - now <= 0:
         raise ValueError("invalid fixed content deadline")
     paths = getattr(child, "_phase21_log_paths", ())
     if len(paths) != 2:
         raise RuntimeError("child output custody is missing")
     log_fds = getattr(child, "_phase21_log_fds", ())
     streams = (getattr(child, "stdout", None), getattr(child, "stderr", None))
-    end = time.monotonic() + deadline
     captured = [bytearray(), bytearray()]
     overflowed = [False, False]
     if all(stream is not None for stream in streams) and len(log_fds) == 2:
@@ -1047,10 +1097,10 @@ def observe_child(
                 fd = stream.fileno()
                 os.set_blocking(fd, False)
                 selector.register(fd, selectors.EVENT_READ, index)
-            while time.monotonic() < end:
+            while clock() < end:
                 if child.poll() is not None and not selector.get_map():
                     break
-                timeout = min(0.1, max(0.0, end - time.monotonic()))
+                timeout = min(0.1, max(0.0, end - clock()))
                 ready = selector.select(timeout) if selector.get_map() else ()
                 for key, _events in ready:
                     index = key.data
@@ -1081,14 +1131,14 @@ def observe_child(
                                 written = os.write(log_fds[index], view)
                                 view = view[written:]
                 if not selector.get_map() and child.poll() is None:
-                    time.sleep(min(0.05, max(0.0, end - time.monotonic())))
+                    time.sleep(min(0.05, max(0.0, end - clock())))
         finally:
             selector.close()
     else:
         # Synthetic callers may supply pre-existing log paths rather than live
         # pipes. Keep that path bounded and reject symlinks for each stream.
         for index, path in enumerate(paths):
-            data = _read_bounded_log(path)
+            data = _read_bounded_log(path, deadline_at=end, clock=clock)
             if data is not None:
                 captured[index].extend(data)
             else:
@@ -1099,16 +1149,15 @@ def observe_child(
         if not overflowed[index]
     ]
     signals = parse_adapter_observations("\n".join(text_streams))
-    if callable(screen_confirmation):
-        try:
-            if screen_confirmation(child) is True:
-                signals["visible_screen"] = "observed"
-        except Exception:
-            pass
     return signals
 
 
-def _read_bounded_log(path: str | Path) -> bytes | None:
+def _read_bounded_log(
+    path: str | Path,
+    *,
+    deadline_at: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> bytes | None:
     """Read one synthetic/pre-existing log without following links or exceeding its cap."""
     target = Path(path)
     nofollow = getattr(os, "O_NOFOLLOW", 0)
@@ -1130,6 +1179,8 @@ def _read_bounded_log(path: str | Path) -> bytes | None:
         chunks: list[bytes] = []
         remaining = MAX_LOG_BYTES + 1
         while remaining:
+            if deadline_at is not None and deadline_at - clock() <= 0:
+                return None
             chunk = os.read(fd, min(64 * 1024, remaining))
             if not chunk:
                 break
@@ -1150,9 +1201,15 @@ def _read_bounded_log(path: str | Path) -> bytes | None:
             os.close(fd)
 
 
-def confirm_visible_screen(window_id: str, *, timeout: float = CONTENT_DEADLINE_SECONDS) -> bool:
+def confirm_visible_screen(
+    window_id: str,
+    *,
+    deadline_at: float,
+    clock: Callable[[], float] = time.monotonic,
+) -> bool:
     """Ask for a bounded human observation of the window already attributed to the task child."""
-    if timeout <= 0 or timeout > CONTENT_DEADLINE_SECONDS or not sys.stdin.isatty():
+    remaining = deadline_at - clock()
+    if remaining <= 0 or remaining > CONTENT_DEADLINE_SECONDS or not sys.stdin.isatty():
         return False
     print(
         f"Look at the attributable task window {window_id}. Is a first screen visibly rendered? [y/N] ",
@@ -1161,11 +1218,13 @@ def confirm_visible_screen(window_id: str, *, timeout: float = CONTENT_DEADLINE_
     )
     try:
         input_fd = sys.stdin.fileno()
-        ready, _, _ = select.select([input_fd], [], [], timeout)
+        ready, _, _ = select.select([input_fd], [], [], remaining)
         if not ready:
             return False
+        if deadline_at - clock() <= 0:
+            return False
         response = os.read(input_fd, 16).decode("ascii", errors="strict")
-        return response.strip().lower() == "y"
+        return deadline_at - clock() > 0 and response.strip().lower() == "y"
     except (OSError, UnicodeError, ValueError):
         return False
 
@@ -1176,19 +1235,29 @@ def observe_attributed_child(
     executable: str,
     helper: str | Path,
     route_expected: Mapping[str, Any],
+    deadline_at: float,
+    clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, str]:
     """Keep callback signals separate and ask only after matching the child's on-screen window."""
-    signals = observe_child(child)
+    signals = observe_child(child, deadline_at=deadline_at, clock=clock)
+    if deadline_at - clock() <= 0:
+        return signals
     inventory = inventory_host(
         executable,
         helper,
         process_ids=(child.pid, route_expected["owner_pid"]),
+        deadline_at=deadline_at,
+        clock=clock,
     )
-    attributed = _derive_spawned_route(child, executable, inventory, route_expected)
+    if deadline_at - clock() <= 0:
+        return signals
+    attributed = _derive_spawned_route(child, executable, inventory, route_expected, deadline_at=deadline_at, clock=clock)
     if attributed is None:
         return signals
     _full_route, task_window = attributed
-    if confirm_visible_screen(task_window):
+    if deadline_at - clock() <= 0:
+        return signals
+    if confirm_visible_screen(task_window, deadline_at=deadline_at, clock=clock):
         signals["visible_screen"] = "observed"
     return signals
 
@@ -1198,9 +1267,16 @@ def _derive_spawned_route(
     executable: str,
     inventory: Mapping[str, Any],
     route_expected: Mapping[str, Any],
+    *,
+    deadline_at: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> tuple[dict[str, Any], str] | None:
     """Build the task half of the route from the already spawned owned child."""
+    if deadline_at is not None and deadline_at - clock() <= 0:
+        return None
     if not child_identity(child, executable, expected_cdhash=route_expected.get("owner_cdhash")):
+        return None
+    if deadline_at is not None and deadline_at - clock() <= 0:
         return None
     owner_route = {
         key: route_expected.get(key)
@@ -1210,6 +1286,8 @@ def _derive_spawned_route(
         if key in route_expected or key != "owner_cdhash"
     }
     if validate_owner_route(inventory, owner_route, task_absent=False).get("eligible") is not True:
+        return None
+    if deadline_at is not None and deadline_at - clock() <= 0:
         return None
     processes = inventory.get("processes", [])
     windows = inventory.get("windows", [])
@@ -1238,6 +1316,8 @@ def _derive_spawned_route(
         "owner_window": route_expected["owner_window"],
     }
     if validate_route(inventory, full_route).get("eligible") is not True:
+        return None
+    if deadline_at is not None and deadline_at - clock() <= 0:
         return None
     return full_route, task_windows[0]["id"]
 
@@ -2686,6 +2766,50 @@ def _assess(
                             if not release_task_lease(root, lease_owner):
                                 raise PrivateInputError("runtime.lease-lost")
                             lease_owner = ""
+
+                            def task_route_until(child: subprocess.Popen[bytes], deadline_at: float) -> bool:
+                                if time.monotonic() >= deadline_at:
+                                    return False
+                                inventory = inventory_host(
+                                    str(executable),
+                                    helper,
+                                    process_ids=(child.pid, expected_route["owner_pid"]),
+                                    deadline_at=deadline_at,
+                                )
+                                if time.monotonic() >= deadline_at:
+                                    return False
+                                return _derive_spawned_route(
+                                    child,
+                                    str(executable),
+                                    inventory,
+                                    expected_route,
+                                    deadline_at=deadline_at,
+                                ) is not None and time.monotonic() < deadline_at
+
+                            def child_identity_until(child: subprocess.Popen[bytes], deadline_at: float) -> bool:
+                                return time.monotonic() < deadline_at and child_identity(
+                                    child,
+                                    str(executable),
+                                    expected_cdhash=expected_route.get("owner_cdhash"),
+                                ) and time.monotonic() < deadline_at
+
+                            def installed_module_until(child: subprocess.Popen[bytes], deadline_at: float) -> bool:
+                                return time.monotonic() < deadline_at and child_loaded_installed_module(
+                                    child,
+                                    executable=executable,
+                                    destination=destination,
+                                    candidate_identity=inputs["candidate_identity"],
+                                ) and time.monotonic() < deadline_at
+
+                            def observe_until(child: subprocess.Popen[bytes], deadline_at: float) -> dict[str, str]:
+                                return observe_attributed_child(
+                                    child,
+                                    executable=str(executable),
+                                    helper=helper,
+                                    route_expected=expected_route,
+                                    deadline_at=deadline_at,
+                                )
+
                             boundaries = {
                                 "inventory": lambda: inventory_host(
                                     str(executable), helper, process_ids=(expected_route["owner_pid"],)
@@ -2715,12 +2839,14 @@ def _assess(
                                     ),
                                     expected_route,
                                 ) is not None,
+                                "task_route_deadline": task_route_until,
                                 "installed_module": lambda child: child_loaded_installed_module(
                                     child,
                                     executable=executable,
                                     destination=destination,
                                     candidate_identity=inputs["candidate_identity"],
                                 ),
+                                "installed_module_deadline": installed_module_until,
                                 "replace": os.replace,
                                 "restore": os.replace,
                                 "spawn": lambda: spawn_direct_child(child_argv, root),
@@ -2729,13 +2855,9 @@ def _assess(
                                     str(executable),
                                     expected_cdhash=expected_route.get("owner_cdhash"),
                                 ),
+                                "child_identity_deadline": child_identity_until,
                                 "child_reaped": lambda child: isinstance(child, subprocess.Popen) and child.poll() is not None,
-                                "observe": lambda child: observe_attributed_child(
-                                    child,
-                                    executable=str(executable),
-                                    helper=helper,
-                                    route_expected=expected_route,
-                                ),
+                                "observe_deadline": observe_until,
                                 "shutdown": lambda child: stop_owned_child(
                                     child,
                                     executable=str(executable),

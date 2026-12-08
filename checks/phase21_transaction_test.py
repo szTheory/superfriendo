@@ -936,6 +936,53 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertTrue((root / ".phase21-original-backup").exists())
             remove_root.assert_not_called()
 
+    def test_spawn_deadline_is_one_absolute_value_across_transaction_steps(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-single-deadline-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, _effects, _destination, _candidate = make_transaction(root)
+            fake_now = [100.0]
+            seen: list[tuple[str, float]] = []
+            boundaries["monotonic"] = lambda: fake_now[0]
+
+            for name in ("child_identity", "task_route", "installed_module", "observe"):
+                original = boundaries[name]
+
+                def timed(child, deadline_at, *, _name=name, _original=original):
+                    seen.append((_name, deadline_at))
+                    return _original(child)
+
+                boundaries[name + "_deadline"] = timed
+
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual(result["status"], "eligible")
+            self.assertEqual(
+                [name for name, _deadline in seen],
+                ["child_identity", "task_route", "installed_module", "observe", "child_identity", "installed_module"],
+            )
+            self.assertEqual({deadline for _name, deadline in seen}, {130.0})
+
+    def test_fake_clock_expiry_stops_child_and_restores_exact_module(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-fake-deadline-expiry-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            fake_now = [500.0]
+            boundaries["monotonic"] = lambda: fake_now[0]
+            observed_deadline: list[float] = []
+
+            def expire_route(_child, deadline_at):
+                observed_deadline.append(deadline_at)
+                fake_now[0] = deadline_at
+                return True
+
+            boundaries["task_route_deadline"] = expire_route
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.deadline"))
+            self.assertEqual(observed_deadline, [530.0])
+            self.assert_original_restored(root, destination, original, result)
+            self.assertEqual(effects["shutdown"], 1)
+            self.assertEqual(result["shutdown_calls"], 1)
+
     def test_failed_child_cleanup_blocks_recovery_and_preserves_backup(self) -> None:
         for failure in ("identity", "shutdown"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory(prefix="phase21-child-cleanup-") as directory:
@@ -2847,15 +2894,25 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             calls.append((tuple(process_ids), expected_executable))
             return [row]
 
+        fake_clock = lambda: 100.0
         with patch.object(owner_module, "_run_bounded", return_value=(0, b"[]", b"")) as run:
             inventory = owner_module.inventory_host(
                 executable,
                 "/synthetic/window-helper",
                 process_ids=(4100,),
                 process_source=synthetic_source,
+                deadline_at=107.0,
+                clock=fake_clock,
             )
         self.assertEqual(calls, [((4100,), executable)])
         self.assertEqual(run.call_count, 1)
+        run.assert_called_once_with(
+            ["/synthetic/window-helper"],
+            timeout=3.0,
+            deadline_at=107.0,
+            clock=fake_clock,
+            limit=owner_module.MAX_WINDOW_BYTES,
+        )
         self.assertTrue(inventory["complete"])
         self.assertEqual(inventory["processes"][0]["config"], os.path.realpath("/tmp/owner config.cfg"))
 
@@ -2913,6 +2970,31 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 process_identity=lambda _pid: next(identities),
             )
         self.assertIsNone(records)
+
+    def test_process_source_stops_collecting_at_the_shared_deadline(self) -> None:
+        executable = "/Applications/RetroArch.app/Contents/MacOS/RetroArch"
+        fake_now = [100.0]
+        identity = {"pid": 4100, "parent_pid": 1, "start": "kernel-start-1"}
+
+        def signer(_pid):
+            fake_now[0] = 110.0
+            return "a" * 40
+
+        with (
+            patch.object(owner_module.sys, "platform", "darwin"),
+            patch.object(owner_module, "_darwin_proc_pidpath", return_value=executable),
+            patch.object(owner_module, "_darwin_proc_pidargv") as argv,
+        ):
+            records = owner_module._darwin_process_source(
+                (4100,),
+                executable,
+                process_signer=signer,
+                process_identity=lambda _pid: dict(identity),
+                deadline_at=110.0,
+                clock=lambda: fake_now[0],
+            )
+        self.assertIsNone(records)
+        argv.assert_not_called()
 
     def test_child_identity_uses_injected_direct_pid_and_immutable_argv(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-child-process-source-") as directory:
@@ -3101,17 +3183,31 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     {"id": "task-window", "pid": 4101},
                 ],
             }
+            fake_clock = lambda: 100.0
+            absolute_deadline = 130.0
             with patch.object(owner_module, "child_identity", return_value=True), patch.object(
-                owner_module, "inventory_host", return_value=inventory
-            ), patch.object(owner_module, "confirm_visible_screen", return_value=True) as confirm:
+                owner_module, "observe_child", wraps=owner_module.observe_child
+            ) as drain, patch.object(owner_module, "inventory_host", return_value=inventory) as inventory_source, patch.object(
+                owner_module, "confirm_visible_screen", return_value=True
+            ) as confirm:
                 signals = owner_module.observe_attributed_child(
                     child,
                     executable="/synthetic/RetroArch",
                     helper="/synthetic/window-helper",
                     route_expected=expected,
+                    deadline_at=absolute_deadline,
+                    clock=fake_clock,
                 )
             self.assertEqual(signals["visible_screen"], "observed")
-            confirm.assert_called_once_with("task-window")
+            confirm.assert_called_once_with("task-window", deadline_at=absolute_deadline, clock=fake_clock)
+            drain.assert_called_once_with(child, deadline_at=absolute_deadline, clock=fake_clock)
+            inventory_source.assert_called_once_with(
+                "/synthetic/RetroArch",
+                "/synthetic/window-helper",
+                process_ids=(child.pid, expected["owner_pid"]),
+                deadline_at=absolute_deadline,
+                clock=fake_clock,
+            )
 
             wrong_window_inventory = dict(inventory, windows=[{"id": "owner-window", "pid": 4100}])
             with patch.object(owner_module, "child_identity", return_value=True), patch.object(
@@ -3122,9 +3218,42 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     executable="/synthetic/RetroArch",
                     helper="/synthetic/window-helper",
                     route_expected=expected,
+                    deadline_at=absolute_deadline,
+                    clock=fake_clock,
                 )
             self.assertEqual(signals["visible_screen"], "not-observed")
             confirm.assert_not_called()
+
+    def test_visible_screen_confirmation_uses_only_remaining_absolute_time(self) -> None:
+        class SyntheticInput:
+            def isatty(self):
+                return True
+
+            def fileno(self):
+                return 17
+
+        clock_value = [105.0]
+        fake_clock = lambda: clock_value[0]
+        with (
+            patch.object(owner_module.sys, "stdin", SyntheticInput()),
+            patch.object(owner_module.select, "select", return_value=([17], [], [])) as wait,
+            patch.object(owner_module.os, "read", return_value=b"y"),
+        ):
+            self.assertTrue(owner_module.confirm_visible_screen("synthetic-window", deadline_at=110.0, clock=fake_clock))
+        self.assertEqual(wait.call_args.args[3], 5.0)
+
+        def expire_during_wait(_read, _write, _exceptional, _timeout):
+            clock_value[0] = 110.0
+            return [17], [], []
+
+        clock_value[0] = 105.0
+        with (
+            patch.object(owner_module.sys, "stdin", SyntheticInput()),
+            patch.object(owner_module.select, "select", side_effect=expire_during_wait),
+            patch.object(owner_module.os, "read") as read,
+        ):
+            self.assertFalse(owner_module.confirm_visible_screen("synthetic-window", deadline_at=110.0, clock=fake_clock))
+        read.assert_not_called()
 
     def test_synthetic_child_pipes_are_drained_with_a_cap_on_both_logs(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-bounded-child-logs-") as directory:

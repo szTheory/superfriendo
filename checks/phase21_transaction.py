@@ -17,6 +17,7 @@ import re
 import stat
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Mapping
@@ -35,6 +36,7 @@ SIGNALS = (
     "audio_samples",
     "audible_output",
 )
+CHILD_OBSERVATION_SECONDS = 30.0
 SIGNAL_VALUES = {"observed", "not-observed", "not-established", "not-applicable"}
 STATUSES = {"eligible", "refused", "unknown", "blocked", "invalid", "recovered", "rollback-blocked"}
 REASONS = {
@@ -1860,6 +1862,35 @@ def run_transaction(
     installed = False
     destination_parent_fd = -1
     attempt = task_root / ".phase21-attempt.json"
+    deadline_at: float | None = None
+    clock = boundaries.get("monotonic", time.monotonic)
+
+    def ensure_child_deadline() -> None:
+        if deadline_at is None:
+            return
+        try:
+            remaining = deadline_at - clock()
+        except Exception as exc:
+            raise _TransactionFailure("runtime.deadline", installed=True, child=child) from exc
+        if remaining <= 0:
+            raise _TransactionFailure("runtime.deadline", installed=True, child=child)
+
+    def invoke_child_boundary(name: str, callback: Any) -> Any:
+        ensure_child_deadline()
+        deadline_callback = boundaries.get(name + "_deadline")
+        try:
+            if callable(deadline_callback):
+                result = deadline_callback(child, deadline_at)
+            else:
+                result = callback(child)
+        except _TransactionFailure:
+            raise
+        except Exception:
+            ensure_child_deadline()
+            raise
+        ensure_child_deadline()
+        return result
+
     try:
         destination_path = Path(inputs.get("destination", ""))
         destination_parent_fd = _open_trusted_directory(
@@ -2111,35 +2142,49 @@ def run_transaction(
         except Exception as exc:
             raise _TransactionFailure("runtime.spawn-failed", installed=True) from exc
         try:
+            deadline_at = clock() + CHILD_OBSERVATION_SECONDS
+        except Exception as exc:
+            raise _TransactionFailure("runtime.deadline", installed=True, child=child) from exc
+        ensure_child_deadline()
+        try:
             _check_pinned_directory(
                 destination.parent, inputs["destination_parent_identity"], destination_parent_fd
             )
+            ensure_child_deadline()
         except _TransactionFailure as exc:
+            if exc.reason == "runtime.deadline":
+                raise
             raise _TransactionFailure("runtime.identity-changed", installed=True, child=child) from exc
-        child_check = boundaries.get("child_identity")
-        if not callable(child_check) or not child_check(child):
+        child_check = boundaries.get("child_identity_deadline") or boundaries.get("child_identity")
+        if not callable(child_check) or invoke_child_boundary("child_identity", child_check) is not True:
             raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
-        task_route = boundaries.get("task_route")
+        task_route = boundaries.get("task_route_deadline") or boundaries.get("task_route")
         if not callable(task_route):
             raise _TransactionFailure("runtime.route-unverified", installed=True, child=child)
         try:
-            route_verified = task_route(child) is True
+            route_verified = invoke_child_boundary("task_route", task_route) is True
+        except _TransactionFailure:
+            raise
         except Exception:
             route_verified = False
         if not route_verified:
             raise _TransactionFailure("runtime.route-unverified", installed=True, child=child)
-        installed_module = boundaries.get("installed_module")
+        installed_module = boundaries.get("installed_module_deadline") or boundaries.get("installed_module")
         try:
-            module_verified = callable(installed_module) and installed_module(child) is True
+            module_verified = callable(installed_module) and invoke_child_boundary("installed_module", installed_module) is True
+        except _TransactionFailure:
+            raise
         except Exception:
             module_verified = False
         if not module_verified:
             raise _TransactionFailure("runtime.identity-changed", installed=True, child=child)
-        observer = boundaries.get("observe")
+        observer = boundaries.get("observe_deadline") or boundaries.get("observe")
         if not callable(observer):
             raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
         try:
-            observed = observer(child)
+            observed = invoke_child_boundary("observe", observer)
+        except _TransactionFailure:
+            raise
         except TimeoutError as exc:
             raise _TransactionFailure("runtime.timeout", installed=True, child=child) from exc
         except InterruptedError as exc:
@@ -2152,10 +2197,12 @@ def run_transaction(
             raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
         if observed["visible_screen"] != "observed":
             raise _TransactionFailure("runtime.deadline", installed=True, child=child)
-        if not child_check(child):
+        if invoke_child_boundary("child_identity", child_check) is not True:
             raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
         try:
-            module_verified = callable(installed_module) and installed_module(child) is True
+            module_verified = callable(installed_module) and invoke_child_boundary("installed_module", installed_module) is True
+        except _TransactionFailure:
+            raise
         except Exception:
             module_verified = False
         if not module_verified:
@@ -2178,6 +2225,7 @@ def run_transaction(
             raise _TransactionFailure(
                 "runtime.observation-failed", installed=True, child=child, signal_attempted=True
             )
+        ensure_child_deadline()
         _guard(
             task_root,
             inputs,
