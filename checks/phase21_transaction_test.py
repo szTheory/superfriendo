@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 from phase21_transaction import evaluate_receipts, run_transaction, validate_record, validate_route
+import phase21_transaction as transaction_module
 
 
 AREAS = ("cpu-bus", "interrupts-dma", "ppu", "apu", "sram", "controller")
@@ -1246,6 +1247,41 @@ class RecordTests(unittest.TestCase):
         for index, record in enumerate(invalid):
             with self.subTest(record=index):
                 self.assertFalse(validate_record(record))
+
+
+class OwnerSmokeBridgeTests(unittest.TestCase):
+    def test_public_record_validator_enforces_sanitized_no_launch_contract(self) -> None:
+        validator = getattr(transaction_module, "validate_observation_record", None)
+        self.assertTrue(callable(validator), "the owner observation validator must be available")
+        record = {
+            "schema": "phase21-owner-observation-v1",
+            "status": "blocked",
+            "decision_reason": "runtime.request-missing",
+            "attempt_state": "not-started",
+            "attempt_count": 0,
+            "controls": {
+                "transaction": "passed",
+                "sram_preflight": "passed",
+                "sram_case": "passed",
+                "libretro_contract": "passed",
+            },
+            "admission": {"status": "not-assessed", "reason": "runtime.request-missing"},
+            "scene": {"status": "not-assessed", "reason": "runtime.request-missing"},
+            "areas": {area: "not-assessed" for area in AREAS},
+            "effects": {"install": 0, "launch": 0, "shutdown": 0, "restore": 0},
+            "rollback_verified": False,
+            "cleanup": {"scratch_removed": True, "staging_removed": True, "child_reaped": True},
+            "signals": {signal: "not-observed" for signal in (
+                "callback_readiness", "guest_progress", "title_progress", "input",
+                "guest_response", "video", "visible_screen", "audio_samples", "audible_output"
+            )},
+        }
+        self.assertTrue(validator(record))
+
+        private = dict(record, owner_path="/private/owner/content")
+        self.assertFalse(validator(private))
+        contradictory = dict(record, effects=dict(record["effects"], install=1))
+        self.assertFalse(validator(contradictory))
 
 
 if __name__ == "__main__":
