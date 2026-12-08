@@ -742,8 +742,100 @@ class TransactionRecoveryTests(unittest.TestCase):
                 return real_fsync(fd)
 
             with patch.object(transaction_module.os, "fsync", side_effect=record_cleanup_sync):
-                transaction_module._cleanup_journal(backup, journal)
-            self.assertEqual(cleanup_events, [(True, False, False)])
+                self.assertTrue(
+                    transaction_module._cleanup_journal(
+                        backup,
+                        journal,
+                        destination,
+                        terminal_state="restored-original",
+                        expected_parent_identity=transaction_module.trusted_directory_identity(destination.parent),
+                        expected_destination={"size": len(original), "sha256": sha256(original)},
+                    )
+                )
+            self.assertEqual(
+                [event for event in cleanup_events if event[0]],
+                [(True, True, True), (True, False, True), (True, False, False)],
+            )
+
+    def test_journal_cleanup_resumes_after_every_durable_boundary(self) -> None:
+        boundaries = (
+            "after-terminal-persist",
+            "after-backup-unlink",
+            "after-backup-fsync",
+            "after-journal-unlink",
+            "after-journal-fsync",
+        )
+        for interrupted_at in boundaries:
+            with self.subTest(boundary=interrupted_at), tempfile.TemporaryDirectory(
+                prefix="phase21-cleanup-resume-"
+            ) as directory:
+                root = Path(directory) / "task"
+                inputs, callbacks, effects, destination, candidate = make_transaction(root)
+                fired = False
+
+                def interrupt_cleanup(name):
+                    nonlocal fired
+                    if name == interrupted_at and not fired:
+                        fired = True
+                        raise KeyboardInterrupt
+
+                callbacks["cleanup_boundary"] = interrupt_cleanup
+                result = run_transaction(root, inputs, callbacks)
+                self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+                self.assertTrue(fired)
+                self.assertEqual(destination.read_bytes(), candidate.read_bytes())
+                journal = root / ".phase21-journal.json"
+                backup = root / ".phase21-original-backup"
+                if interrupted_at in {"after-journal-unlink", "after-journal-fsync"}:
+                    self.assertFalse(journal.exists())
+                    self.assertFalse(backup.exists())
+                else:
+                    self.assertTrue(journal.exists())
+                    if interrupted_at == "after-terminal-persist":
+                        self.assertTrue(backup.exists())
+                        self.assertEqual(
+                            json.loads(journal.read_text(encoding="utf-8"))["terminal"]["state"],
+                            "installed-candidate",
+                        )
+                    else:
+                        self.assertFalse(backup.exists())
+                        self.assertEqual(
+                            json.loads(journal.read_text(encoding="utf-8"))["terminal"]["state"],
+                            "installed-candidate",
+                        )
+                callbacks.pop("cleanup_boundary")
+                recovery = run_transaction(root, inputs, callbacks)
+                self.assertEqual((recovery["status"], recovery["reason"]), ("blocked", "runtime.attempt-consumed"))
+                self.assertEqual(destination.read_bytes(), candidate.read_bytes())
+                self.assertFalse(journal.exists())
+                self.assertFalse(backup.exists())
+                self.assertEqual((effects["install"], effects["spawn"]), (1, 1))
+
+    def test_terminal_cleanup_preserves_journal_when_destination_changes(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-cleanup-destination-change-") as directory:
+            root = Path(directory) / "task"
+            inputs, callbacks, _effects, destination, candidate = make_transaction(root)
+            interrupt_once = {"pending": True}
+
+            def interrupt_after_backup_unlink(name):
+                if name == "after-backup-unlink" and interrupt_once["pending"]:
+                    interrupt_once["pending"] = False
+                    raise KeyboardInterrupt
+
+            callbacks["cleanup_boundary"] = interrupt_after_backup_unlink
+            result = run_transaction(root, inputs, callbacks)
+            self.assertEqual(result["status"], "rollback-blocked")
+            journal = root / ".phase21-journal.json"
+            backup = root / ".phase21-original-backup"
+            self.assertTrue(journal.exists())
+            self.assertFalse(backup.exists())
+            destination.write_bytes(b"different synthetic destination")
+            callbacks.pop("cleanup_boundary")
+            recovery = run_transaction(root, inputs, callbacks)
+            self.assertEqual((recovery["status"], recovery["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+            self.assertTrue(journal.exists())
+            self.assertFalse(backup.exists())
+            self.assertEqual(destination.read_bytes(), b"different synthetic destination")
 
     def test_restore_applies_saved_group_before_replacing_destination(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-restore-group-") as directory:

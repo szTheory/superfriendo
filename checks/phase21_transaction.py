@@ -1629,13 +1629,13 @@ def _valid_recovery_journal(
         "atime_ns",
         "mtime_ns",
     }
+    if type(entry) is not dict or set(entry) not in (expected_keys, expected_keys | {"terminal"}):
+        return False
     uid_max = (1 << (ctypes.sizeof(ctypes.c_uint32) * 8)) - 2
     gid_max = uid_max
     signed_ns_min = -(1 << (ctypes.sizeof(ctypes.c_int64) * 8 - 1))
     signed_ns_max = (1 << (ctypes.sizeof(ctypes.c_int64) * 8 - 1)) - 1
     signed_file_size_max = signed_ns_max
-    if type(entry) is not dict or set(entry) != expected_keys:
-        return False
     if (
         type(entry["version"]) is not int
         or entry["version"] != 1
@@ -1659,7 +1659,77 @@ def _valid_recovery_journal(
         or not signed_ns_min <= entry["mtime_ns"] <= signed_ns_max
     ):
         return False
+    if "terminal" in entry and entry["terminal"] is not None and not _valid_terminal_identity(entry["terminal"]):
+        return False
     return True
+
+
+def _valid_terminal_identity(value: Any) -> bool:
+    """Validate the durable identity that authorizes finishing journal cleanup."""
+    keys = {"state", "size", "sha256", "uid", "gid", "mode", "mtime_ns", "dev", "ino"}
+    uid_max = (1 << (ctypes.sizeof(ctypes.c_uint32) * 8)) - 2
+    signed_ns_min = -(1 << (ctypes.sizeof(ctypes.c_int64) * 8 - 1))
+    signed_ns_max = (1 << (ctypes.sizeof(ctypes.c_int64) * 8 - 1)) - 1
+    if type(value) is not dict or set(value) != keys:
+        return False
+    return (
+        type(value["state"]) is str
+        and value["state"] in {"restored-original", "installed-candidate"}
+        and type(value["size"]) is int
+        and 0 <= value["size"] <= signed_ns_max
+        and type(value["sha256"]) is str
+        and re.fullmatch(r"[0-9a-f]{64}", value["sha256"]) is not None
+        and type(value["uid"]) is int
+        and 0 <= value["uid"] <= uid_max
+        and type(value["gid"]) is int
+        and 0 <= value["gid"] <= uid_max
+        and type(value["mode"]) is int
+        and 0 <= value["mode"] <= 0o7777
+        and type(value["mtime_ns"]) is int
+        and signed_ns_min <= value["mtime_ns"] <= signed_ns_max
+        and type(value["dev"]) is int
+        and 0 <= value["dev"] <= signed_ns_max
+        and type(value["ino"]) is int
+        and 0 <= value["ino"] <= signed_ns_max
+    )
+
+
+def _terminal_identity(
+    state: str,
+    destination: Path,
+    destination_parent_fd: int,
+) -> dict[str, Any]:
+    if state not in {"restored-original", "installed-candidate"}:
+        raise _TransactionFailure("runtime.rollback-failed")
+    _path, _data, actual = _file_identity(destination, directory_fd=destination_parent_fd)
+    terminal = {
+        "state": state,
+        "size": actual["size"],
+        "sha256": actual["sha256"],
+        "uid": actual["uid"],
+        "gid": actual["gid"],
+        "mode": actual["mode"],
+        "mtime_ns": actual["mtime_ns"],
+        "dev": actual["dev"],
+        "ino": actual["ino"],
+    }
+    if not _valid_terminal_identity(terminal):
+        raise _TransactionFailure("runtime.rollback-failed")
+    return terminal
+
+
+def _terminal_matches_destination(
+    terminal: Any,
+    destination: Path,
+    destination_parent_fd: int,
+) -> bool:
+    if not _valid_terminal_identity(terminal):
+        return False
+    try:
+        actual = _terminal_identity(str(terminal["state"]), destination, destination_parent_fd)
+    except (OSError, OverflowError, TypeError, ValueError, _TransactionFailure):
+        return False
+    return actual == terminal
 
 
 def _restore_backup(
@@ -1768,21 +1838,157 @@ def _restore_backup(
             os.close(destination_parent_fd)
 
 
-def _cleanup_journal(backup: Path, journal: Path) -> bool:
+def _cleanup_journal(
+    backup: Path,
+    journal: Path,
+    destination: Path,
+    *,
+    terminal_state: str | None,
+    destination_parent_fd: int | None = None,
+    expected_parent_identity: Mapping[str, Any] | None = None,
+    expected_destination: Mapping[str, Any] | None = None,
+    boundary: Any = None,
+) -> bool:
+    """Durably mark a verified destination before restartable recovery deletion."""
+    own_destination_fd = destination_parent_fd is None
+    transaction_directory_fd = -1
     try:
-        for path in (backup, journal):
-            try:
-                path.unlink()
-            except FileNotFoundError:
-                pass
-        directory_fd = os.open(journal.parent, os.O_RDONLY)
+        if backup.parent != journal.parent or destination.name in {"", ".", ".."}:
+            return False
+        if destination_parent_fd is None:
+            expected_parent_identity = trusted_directory_identity(destination.parent)
+            destination_parent_fd = _open_trusted_directory(destination.parent, expected_parent_identity)
+        if expected_parent_identity is None:
+            return False
+        _check_pinned_directory(destination.parent, expected_parent_identity, destination_parent_fd)
+        transaction_directory_fd = os.open(
+            journal.parent,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+        )
+        transaction_dir = os.fstat(transaction_directory_fd)
+        if (
+            not stat.S_ISDIR(transaction_dir.st_mode)
+            or transaction_dir.st_uid != os.getuid()
+            or stat.S_IMODE(transaction_dir.st_mode) & 0o077
+        ):
+            return False
+
+        journal_fd = os.open(
+            journal.name,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=transaction_directory_fd,
+        )
         try:
-            os.fsync(directory_fd)
+            journal_info = os.fstat(journal_fd)
+            if (
+                not stat.S_ISREG(journal_info.st_mode)
+                or journal_info.st_uid != os.getuid()
+                or stat.S_IMODE(journal_info.st_mode) & 0o077
+                or journal_info.st_size > _MAX_RECEIPT_BYTES
+            ):
+                return False
+            journal_bytes = bytearray()
+            while len(journal_bytes) <= _MAX_RECEIPT_BYTES:
+                block = os.read(journal_fd, min(65536, _MAX_RECEIPT_BYTES + 1 - len(journal_bytes)))
+                if not block:
+                    break
+                journal_bytes.extend(block)
+            if len(journal_bytes) > _MAX_RECEIPT_BYTES:
+                return False
+            entry = _json_no_duplicates(bytes(journal_bytes).decode("utf-8", errors="strict"))
         finally:
-            os.close(directory_fd)
+            os.close(journal_fd)
+
+        if not _valid_recovery_journal(entry, backup, destination):
+            return False
+        prior_terminal = entry.get("terminal")
+        if prior_terminal is not None and not _terminal_matches_destination(
+            prior_terminal, destination, destination_parent_fd
+        ):
+            return False
+        try:
+            backup_info = os.stat(
+                backup.name, dir_fd=transaction_directory_fd, follow_symlinks=False
+            )
+        except FileNotFoundError:
+            backup_info = None
+        if backup_info is not None:
+            if (
+                not stat.S_ISREG(backup_info.st_mode)
+                or backup_info.st_uid != os.getuid()
+                or stat.S_IMODE(backup_info.st_mode) & 0o077
+            ):
+                return False
+            _backup_path, backup_data, _backup_identity = _file_identity(
+                backup, directory_fd=transaction_directory_fd
+            )
+            if len(backup_data) != entry["size"] or _digest(backup_data) != entry["sha256"]:
+                return False
+        if terminal_state is not None:
+            if prior_terminal is not None and prior_terminal["state"] != terminal_state:
+                return False
+            if prior_terminal is None:
+                if backup_info is None:
+                    return False
+                terminal = _terminal_identity(terminal_state, destination, destination_parent_fd)
+                if expected_destination is not None and any(
+                    terminal.get(key) != expected_destination.get(key) for key in ("size", "sha256")
+                ):
+                    return False
+                if terminal_state == "restored-original" and any(
+                    terminal.get(key) != entry.get(key)
+                    for key in ("size", "sha256", "uid", "gid", "mode", "mtime_ns")
+                ):
+                    return False
+                entry = dict(entry)
+                entry["terminal"] = terminal
+                _atomic_json(journal, entry)
+                if callable(boundary):
+                    boundary("after-terminal-persist")
+                prior_terminal = terminal
+        if not _valid_terminal_identity(prior_terminal):
+            return False
+        if terminal_state is not None and prior_terminal["state"] != terminal_state:
+            return False
+        if expected_destination is not None and any(
+            prior_terminal.get(key) != expected_destination.get(key) for key in ("size", "sha256")
+        ):
+            return False
+        if prior_terminal["state"] == "restored-original" and any(
+            prior_terminal.get(key) != entry.get(key)
+            for key in ("size", "sha256", "uid", "gid", "mode", "mtime_ns")
+        ):
+            return False
+        _check_pinned_directory(destination.parent, expected_parent_identity, destination_parent_fd)
+        if not _terminal_matches_destination(prior_terminal, destination, destination_parent_fd):
+            return False
+
+        if backup_info is not None:
+            os.unlink(backup.name, dir_fd=transaction_directory_fd)
+            if callable(boundary):
+                boundary("after-backup-unlink")
+            os.fsync(transaction_directory_fd)
+            if callable(boundary):
+                boundary("after-backup-fsync")
+        try:
+            os.unlink(journal.name, dir_fd=transaction_directory_fd)
+        except FileNotFoundError:
+            pass
+        if callable(boundary):
+            boundary("after-journal-unlink")
+        os.fsync(transaction_directory_fd)
+        if callable(boundary):
+            boundary("after-journal-fsync")
         return True
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, OSError, OverflowError, TypeError, ValueError, UnicodeError, _InvalidReceipt, _TransactionFailure):
         return False
+    except Exception:
+        return False
+    finally:
+        if transaction_directory_fd >= 0:
+            os.close(transaction_directory_fd)
+        if own_destination_fd and destination_parent_fd is not None:
+            os.close(destination_parent_fd)
 
 
 def _child_has_exited(child: Any, boundaries: Mapping[str, Any]) -> bool:
@@ -1886,6 +2092,23 @@ def run_transaction(
         if remaining <= 0:
             raise _TransactionFailure("runtime.deadline", installed=True, child=child)
 
+    def cleanup_journal(
+        terminal_state: str | None = None,
+        expected_destination: Mapping[str, Any] | None = None,
+    ) -> bool:
+        if backup is None or journal is None:
+            return False
+        return _cleanup_journal(
+            backup,
+            journal,
+            Path(inputs.get("destination", "")),
+            terminal_state=terminal_state,
+            destination_parent_fd=destination_parent_fd if destination_parent_fd >= 0 else None,
+            expected_parent_identity=inputs.get("destination_parent_identity"),
+            expected_destination=expected_destination,
+            boundary=boundaries.get("cleanup_boundary"),
+        )
+
     def invoke_child_boundary(name: str, callback: Any) -> Any:
         ensure_child_deadline()
         deadline_callback = boundaries.get(name + "_deadline")
@@ -1910,8 +2133,12 @@ def run_transaction(
         # Recover an interrupted install before refusing a repeated attempt.
         journal_path = task_root / ".phase21-journal.json"
         backup_path = task_root / ".phase21-original-backup"
-        if journal_path.exists() or backup_path.exists():
-            if not (journal_path.exists() and backup_path.exists()):
+        journal = journal_path
+        backup = backup_path
+        journal_present = journal_path.exists() or journal_path.is_symlink()
+        backup_present = backup_path.exists() or backup_path.is_symlink()
+        if journal_present or backup_present:
+            if not journal_present:
                 return _record("rollback-blocked", "runtime.rollback-failed")
             try:
                 journal_value = _json_no_duplicates(_decode_utf8(journal_path))
@@ -1942,31 +2169,85 @@ def run_transaction(
             ):
                 return _record("rollback-blocked", "runtime.rollback-failed")
             completed_attempt = None
-            if attempt.exists():
+            attempt_present = attempt.exists() or attempt.is_symlink()
+            if attempt_present:
                 try:
-                    completed_attempt = _json_no_duplicates(_decode_utf8(attempt))
-                except (OSError, _InvalidReceipt):
-                    completed_attempt = None
-            if isinstance(completed_attempt, dict) and completed_attempt.get("state") == "completed":
-                if set(completed_attempt) != {"state", "version", "installed_size", "installed_sha256"}:
+                    attempt_bytes = _read_bounded(attempt, 4096)
+                    if attempt_bytes != b"started\n":
+                        completed_attempt = _json_no_duplicates(attempt_bytes.decode("utf-8", errors="strict"))
+                except (OSError, UnicodeError, _InvalidReceipt):
+                    return _record("rollback-blocked", "runtime.rollback-failed")
+            if completed_attempt is not None and (
+                type(completed_attempt) is not dict
+                or set(completed_attempt) not in (
+                    {"state", "version", "installed_size", "installed_sha256"},
+                    {"state", "version"},
+                )
+            ):
+                return _record("rollback-blocked", "runtime.rollback-failed")
+            terminal = journal_value.get("terminal")
+            terminal_cleanup_finished = False
+            if terminal is not None:
+                if not _terminal_matches_destination(terminal, prior_destination, destination_parent_fd):
+                    return _record("rollback-blocked", "runtime.rollback-failed")
+                if terminal["state"] == "installed-candidate":
+                    if (
+                        not isinstance(completed_attempt, dict)
+                        or completed_attempt.get("state") != "completed"
+                        or type(completed_attempt.get("version")) is not int
+                        or completed_attempt["version"] != 1
+                        or type(completed_attempt.get("installed_size")) is not int
+                        or completed_attempt["installed_size"] != terminal["size"]
+                        or completed_attempt.get("installed_sha256") != terminal["sha256"]
+                    ):
+                        return _record("rollback-blocked", "runtime.rollback-failed")
+                    expected_terminal = {
+                        "size": completed_attempt["installed_size"],
+                        "sha256": completed_attempt["installed_sha256"],
+                    }
+                    if not cleanup_journal(expected_destination=expected_terminal):
+                        return _record("rollback-blocked", "runtime.rollback-failed")
+                    return _record("blocked", "runtime.attempt-consumed")
+                if isinstance(completed_attempt, dict) and completed_attempt.get("state") == "completed":
+                    return _record("rollback-blocked", "runtime.rollback-failed")
+                if attempt_present:
+                    try:
+                        _atomic_json(attempt, {"state": "consumed", "version": 1})
+                    except (KeyboardInterrupt, OSError):
+                        return _record("rollback-blocked", "runtime.rollback-failed")
+                if not cleanup_journal():
+                    return _record("rollback-blocked", "runtime.rollback-failed")
+                if attempt_present:
+                    return _record("blocked", "runtime.attempt-consumed")
+                terminal_cleanup_finished = True
+            elif not backup_present:
+                return _record("rollback-blocked", "runtime.rollback-failed")
+            if not terminal_cleanup_finished and isinstance(completed_attempt, dict) and completed_attempt.get("state") == "completed":
+                if (
+                    set(completed_attempt) != {"state", "version", "installed_size", "installed_sha256"}
+                    or type(completed_attempt.get("version")) is not int
+                    or completed_attempt["version"] != 1
+                    or type(completed_attempt.get("installed_size")) is not int
+                ):
                     return _record("rollback-blocked", "runtime.rollback-failed")
                 try:
-                    _path, installed_data, _identity = _file_identity(
+                    _path, installed_data, _installed_identity = _file_identity(
                         prior_destination, directory_fd=destination_parent_fd
                     )
-                except OSError:
+                except (OSError, _TransactionFailure):
                     return _record("rollback-blocked", "runtime.rollback-failed")
                 if (
-                    completed_attempt.get("version") != 1
-                    or type(completed_attempt.get("installed_size")) is not int
-                    or completed_attempt["installed_size"] != len(installed_data)
+                    completed_attempt["installed_size"] != len(installed_data)
                     or completed_attempt.get("installed_sha256") != _digest(installed_data)
                 ):
                     return _record("rollback-blocked", "runtime.rollback-failed")
-                if not _cleanup_journal(backup_path, journal_path):
+                if not cleanup_journal(
+                    "installed-candidate",
+                    {"size": completed_attempt["installed_size"], "sha256": completed_attempt["installed_sha256"]},
+                ):
                     return _record("rollback-blocked", "runtime.rollback-failed")
                 return _record("blocked", "runtime.attempt-consumed")
-            if not _restore_backup(
+            if not terminal_cleanup_finished and not _restore_backup(
                 backup_path,
                 journal_path,
                 prior_destination,
@@ -1975,12 +2256,13 @@ def run_transaction(
                 expected_parent_identity=inputs["destination_parent_identity"],
             ):
                 return _record("rollback-blocked", "runtime.rollback-failed")
-            try:
-                _atomic_json(attempt, {"state": "consumed", "version": 1})
-            except KeyboardInterrupt:
-                return _record("rollback-blocked", "runtime.rollback-failed")
-            if not _cleanup_journal(backup_path, journal_path):
-                return _record("rollback-blocked", "runtime.rollback-failed")
+            if not terminal_cleanup_finished:
+                try:
+                    _atomic_json(attempt, {"state": "consumed", "version": 1})
+                except (KeyboardInterrupt, OSError):
+                    return _record("rollback-blocked", "runtime.rollback-failed")
+                if not cleanup_journal("restored-original"):
+                    return _record("rollback-blocked", "runtime.rollback-failed")
         if attempt.exists() or attempt.is_symlink():
             return _record("blocked", "runtime.attempt-consumed")
 
@@ -2269,7 +2551,9 @@ def run_transaction(
                 spawn_calls=spawn_calls,
                 shutdown_calls=shutdown_calls,
             )
-        if not _cleanup_journal(backup, journal):
+        if not cleanup_journal(
+            "installed-candidate", {"size": len(candidate_data), "sha256": _digest(candidate_data)}
+        ):
             return _record(
                 "rollback-blocked",
                 "runtime.rollback-failed",
@@ -2350,7 +2634,7 @@ def run_transaction(
                         shutdown_calls=shutdown_calls,
                         restore_calls=restore_calls,
                     )
-                if not _cleanup_journal(backup, journal):
+                if not cleanup_journal("restored-original"):
                     return _record(
                         "rollback-blocked",
                         "runtime.rollback-failed",
@@ -2403,7 +2687,7 @@ def run_transaction(
             except (KeyboardInterrupt, OSError, OverflowError, KeyError, TypeError, ValueError, _InvalidReceipt, _TransactionFailure):
                 original_unchanged = False
             if original_unchanged:
-                if not _cleanup_journal(backup, journal):
+                if not cleanup_journal("restored-original"):
                     return _record(
                         "rollback-blocked",
                         "runtime.rollback-failed",
@@ -2467,7 +2751,7 @@ def run_transaction(
                         shutdown_calls=shutdown_calls,
                         restore_calls=restore_calls,
                     )
-                if not _cleanup_journal(backup, journal):
+                if not cleanup_journal("restored-original"):
                     return _record(
                         "rollback-blocked",
                         "runtime.rollback-failed",
