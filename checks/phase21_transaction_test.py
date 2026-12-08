@@ -1014,7 +1014,7 @@ class TransactionRecoveryTests(unittest.TestCase):
                     def fail_restore(_stage, _destination):
                         raise KeyboardInterrupt
                     overrides["restore"] = fail_restore
-                inputs, boundaries, _effects, destination, _candidate = make_transaction(
+                inputs, boundaries, _effects, destination, candidate = make_transaction(
                     root, boundary_overrides=overrides
                 )
                 original = destination.read_bytes()
@@ -1034,9 +1034,11 @@ class TransactionRecoveryTests(unittest.TestCase):
                     self.assertTrue((root / ".phase21-journal.json").is_file())
                     self.assertTrue((root / ".phase21-original-backup").is_file())
                     if failure == "shutdown":
-                        self.assertEqual(destination.read_bytes(), original)
+                        self.assertEqual(destination.read_bytes(), candidate.read_bytes())
+                        self.assertEqual(result["restore_calls"], 0)
                     else:
                         self.assertNotEqual(destination.read_bytes(), original)
+                        self.assertEqual(result["restore_calls"], 1)
                 finally:
                     for child in spawned:
                         process = child["process"]
@@ -1477,7 +1479,7 @@ class TransactionRecoveryTests(unittest.TestCase):
         for failure in ("identity", "shutdown"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory(prefix="phase21-child-cleanup-") as directory:
                 root = Path(directory) / "task"
-                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                inputs, boundaries, effects, destination, candidate = make_transaction(root)
                 original = destination.read_bytes()
                 spawned = []
                 real_spawn = boundaries["spawn"]
@@ -1496,11 +1498,11 @@ class TransactionRecoveryTests(unittest.TestCase):
                     result = run_transaction(root, inputs, boundaries)
                     self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
                     self.assertFalse(result["rollback_verified"])
-                    self.assertEqual(destination.read_bytes(), original)
+                    self.assertEqual(destination.read_bytes(), candidate.read_bytes())
                     self.assertTrue((root / ".phase21-journal.json").exists())
                     self.assertTrue((root / ".phase21-original-backup").exists())
                     self.assertEqual(result["shutdown_calls"], 0 if failure == "identity" else 1)
-                    self.assertEqual(effects["restore"], 1)
+                    self.assertEqual(effects["restore"], 0)
                 finally:
                     for child in spawned:
                         process = child["process"]
@@ -2163,7 +2165,7 @@ class RouteControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="phase21-child-identity-") as directory:
             root = Path(directory) / "task"
             state = {"checks": 0}
-            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            inputs, boundaries, effects, destination, candidate = make_transaction(root)
             original = destination.read_bytes()
 
             child_holder = {}
@@ -2195,13 +2197,13 @@ class RouteControlTests(unittest.TestCase):
             result = run_transaction(root, inputs, boundaries)
             self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
             self.assertEqual(effects["shutdown"], 0)
-            self.assertEqual(effects["restore"], 1)
-            self.assertEqual(destination.read_bytes(), original)
+            self.assertEqual(effects["restore"], 0)
+            self.assertEqual(destination.read_bytes(), candidate.read_bytes())
             self.assertEqual(result["shutdown_calls"], 0)
             self.assertFalse(result["rollback_verified"])
             self.assertTrue((root / ".phase21-journal.json").exists())
             self.assertTrue((root / ".phase21-original-backup").exists())
-            self.assertTrue(json.loads((root / ".phase21-attempt.json").read_text())["state"] == "consumed")
+            self.assertEqual((root / ".phase21-attempt.json").read_text(), "started\n")
             child_holder["child"]["process"].wait(timeout=2)
 
 
