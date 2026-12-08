@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
 
@@ -1278,6 +1279,116 @@ class RecordTests(unittest.TestCase):
 
 
 class OwnerSmokeBridgeTests(unittest.TestCase):
+    def test_private_request_evidence_builds_a_revision_bound_six_area_receipt(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-request-evidence-") as directory:
+            scratch = Path(directory) / "scratch"
+            scratch.mkdir(mode=0o700)
+            model_root = Path(directory) / "model"
+            source = model_root / "synthetic/model.md"
+            source.parent.mkdir(parents=True)
+            source_bytes = b"synthetic model evidence source\nsecond synthetic line\n"
+            source.write_bytes(source_bytes)
+            source_identity = hashlib.sha256(source_bytes).hexdigest()
+            image_identity = "a" * 64
+            image_revision = "synthetic-image-revision"
+            model_revision = "model@" + "c" * 40
+            evidence = []
+            scene = []
+            for area in AREAS:
+                demand_id = f"demand-{area}"
+                model_id = f"model-{area}"
+                demand_finding = f"synthetic image demand for {area}"
+                model_finding = f"synthetic model support for {area}"
+                evidence.extend(
+                    [
+                        {
+                            "id": demand_id,
+                            "area": area,
+                            "role": "demand",
+                            "revision": image_revision,
+                            "source_kind": "image",
+                            "locator": "image@10-20",
+                            "start": 16,
+                            "end": 32,
+                            "source_identity": image_identity,
+                            "finding": demand_finding,
+                        },
+                        {
+                            "id": model_id,
+                            "area": area,
+                            "role": "model",
+                            "revision": model_revision,
+                            "source_kind": "repository",
+                            "locator": "model@synthetic/model.md:1-2",
+                            "start": 1,
+                            "end": 2,
+                            "source_identity": source_identity,
+                            "source_path": "synthetic/model.md",
+                            "finding": model_finding,
+                        },
+                    ]
+                )
+                scene.append(
+                    {
+                        "area": area,
+                        "disposition": "supported",
+                        "demand": f"{demand_id} | {demand_finding}",
+                        "support": f"{model_id} | {model_finding}",
+                    }
+                )
+            request = {
+                "version": 1,
+                "locator": str(Path(directory) / "synthetic-image.sfc"),
+                "image_revision": image_revision,
+                "evidence": evidence,
+                "scene": scene,
+            }
+            read_fd, write_fd = os.pipe()
+            os.write(write_fd, json.dumps(request).encode("utf-8"))
+            os.close(write_fd)
+            try:
+                parsed_request = owner_module.read_request_fd(read_fd)
+            finally:
+                os.close(read_fd)
+            self.assertEqual(parsed_request, request)
+
+            def git_run(argv, **_kwargs):
+                if argv[:2] == ["git", "ls-files"]:
+                    return SimpleNamespace(returncode=0, stdout=b"synthetic/model.md\n")
+                if argv[:2] == ["git", "show"]:
+                    return SimpleNamespace(returncode=0, stdout=source_bytes)
+                raise AssertionError(f"unexpected synthetic git request: {argv!r}")
+
+            identities = {
+                "image_revision": image_revision,
+                "image_identity": image_identity,
+                "image_size": 32768,
+                "model_revision": model_revision,
+                "source_identities": {},
+                "checkout_marker": owner_module.OWNER_MARKER,
+            }
+            with patch.object(owner_module, "REPO_ROOT", model_root), patch.object(
+                owner_module.subprocess, "run", side_effect=git_run
+            ):
+                updated = owner_module._request_scene_receipts(scratch, request, identities)
+            self.assertIsNotNone(updated)
+            (scratch / "admission.tsv").write_text(
+                "profile\ts0-ntsc-lorom-sram\nsram-bytes\t8192\nbus-records\t0\ndma-bytes\t0\ndecision\tadmitted\n",
+                encoding="utf-8",
+            )
+            result = evaluate_receipts(scratch, updated)
+            self.assertEqual((result["decision"], result["reason"]), ("eligible", "none"))
+            self.assertEqual(set(updated["source_identities"]), {f"model-{area}" for area in AREAS})
+
+            source.write_bytes(source_bytes + b"changed after request\n")
+            stale_scratch = Path(directory) / "stale-scratch"
+            stale_scratch.mkdir(mode=0o700)
+            with patch.object(owner_module, "REPO_ROOT", model_root), patch.object(
+                owner_module.subprocess, "run", side_effect=git_run
+            ), self.assertRaises(owner_module.PrivateInputError) as stale:
+                owner_module._request_scene_receipts(stale_scratch, request, identities)
+            self.assertEqual(stale.exception.reason, "scene-evidence-stale")
+
     def test_run_mode_revalidates_then_dispatches_to_shared_transaction(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-run-bridge-") as directory:
             executable = Path(directory) / "synthetic-retroarch"

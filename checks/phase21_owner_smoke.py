@@ -117,7 +117,9 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
         value = json.loads(b"".join(chunks).decode("utf-8", errors="strict"), object_pairs_hook=no_duplicates)
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise PrivateInputError("runtime.request-missing") from exc
-    if not isinstance(value, dict) or set(value) != {"version", "locator", "image_revision"}:
+    required = {"version", "locator", "image_revision"}
+    optional = {"evidence", "scene", "runtime"}
+    if not isinstance(value, dict) or not required.issubset(value) or not set(value).issubset(required | optional):
         raise PrivateInputError("runtime.request-missing")
     if value.get("version") != 1 or not isinstance(value.get("locator"), str) or not isinstance(
         value.get("image_revision"), str
@@ -131,6 +133,30 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
         or any(ord(char) < 0x20 or ord(char) == 0x7f for char in value["image_revision"])
     ):
         raise PrivateInputError("runtime.image-unresolved")
+    if "evidence" in value and (not isinstance(value["evidence"], list) or len(value["evidence"]) > 64):
+        raise PrivateInputError("scene-receipt-invalid")
+    if "scene" in value and (not isinstance(value["scene"], list) or len(value["scene"]) != len(AREAS)):
+        raise PrivateInputError("scene-receipt-invalid")
+    if "runtime" in value:
+        runtime = value["runtime"]
+        if not isinstance(runtime, dict) or set(runtime) != {"executable", "destination", "route_expected"}:
+            raise PrivateInputError("runtime.route-unverified")
+        for key in ("executable", "destination"):
+            path_value = runtime[key]
+            if (
+                not isinstance(path_value, str)
+                or not Path(path_value).is_absolute()
+                or len(path_value) > 2048
+                or any(ord(char) < 0x20 or ord(char) == 0x7f for char in path_value)
+            ):
+                raise PrivateInputError("runtime.route-unverified")
+        route = runtime["route_expected"]
+        route_keys = {
+            "task_pid", "task_start", "task_executable", "task_parent_pid", "task_config", "task_window",
+            "owner_pid", "owner_start", "owner_config", "owner_window",
+        }
+        if not isinstance(route, dict) or set(route) != route_keys:
+            raise PrivateInputError("runtime.route-unverified")
     return value
 
 
@@ -896,6 +922,144 @@ def _write_empty_scene(root: Path, request: Mapping[str, Any], snapshot: Mapping
     return identities
 
 
+def _request_scene_receipts(
+    root: Path,
+    request: Mapping[str, Any],
+    identities: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Copy bounded, revision-matched request evidence into private task scratch."""
+    evidence_rows = request.get("evidence")
+    scene_rows = request.get("scene")
+    if evidence_rows is None and scene_rows is None:
+        return None
+    if not isinstance(evidence_rows, list) or not isinstance(scene_rows, list) or len(scene_rows) != len(AREAS):
+        raise PrivateInputError("scene-receipt-invalid")
+    source_root = REPO_ROOT.resolve(strict=True)
+    source_identities: dict[str, str] = {}
+    manifest_entries: list[dict[str, Any]] = []
+    sources_dir = root / "evidence-sources"
+    sources_dir.mkdir(mode=0o700)
+    for raw in evidence_rows:
+        if not isinstance(raw, dict):
+            raise PrivateInputError("scene-receipt-invalid")
+        entry = dict(raw)
+        role = entry.get("role")
+        if role in {"model", "absence"}:
+            requested_path = entry.get("source_path")
+            if not isinstance(requested_path, str) or not requested_path or Path(requested_path).is_absolute():
+                raise PrivateInputError("scene-receipt-invalid")
+            source_relative = Path(requested_path)
+            if any(part in {"", ".", ".."} for part in source_relative.parts):
+                raise PrivateInputError("scene-receipt-invalid")
+            try:
+                source = (source_root / source_relative).resolve(strict=True)
+                if not source.is_relative_to(source_root):
+                    raise PrivateInputError("scene-receipt-invalid")
+                source_info = source.lstat()
+                if not stat.S_ISREG(source_info.st_mode) or stat.S_ISLNK(source_info.st_mode):
+                    raise PrivateInputError("scene-receipt-invalid")
+                relative = source.relative_to(source_root).as_posix()
+                tracked = subprocess.run(
+                    ["git", "ls-files", "--error-unmatch", "--", relative],
+                    cwd=source_root,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                    timeout=3,
+                    check=False,
+                )
+                committed = subprocess.run(
+                    ["git", "show", f"HEAD:{relative}"],
+                    cwd=source_root,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                    timeout=3,
+                    check=False,
+                )
+                current_bytes = source.read_bytes()
+                if tracked.returncode != 0 or committed.returncode != 0 or current_bytes != committed.stdout:
+                    raise PrivateInputError("scene-evidence-stale")
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise PrivateInputError("scene-evidence-stale") from exc
+            source_identity = _sha256(current_bytes)
+            if entry.get("source_identity") != source_identity:
+                raise PrivateInputError("scene-evidence-stale")
+            try:
+                lines = current_bytes.decode("utf-8", errors="strict").splitlines()
+                start, end = entry.get("start"), entry.get("end")
+                if type(start) is not int or type(end) is not int or start < 1 or end < start or end > len(lines):
+                    raise PrivateInputError("scene-receipt-invalid")
+                locator = entry.get("locator")
+                locator_start = f"model@{relative}:{start}"
+                locator_range = f"{locator_start}-{end}"
+                if locator not in {locator_start, locator_range}:
+                    raise PrivateInputError("scene-receipt-invalid")
+            except UnicodeDecodeError as exc:
+                raise PrivateInputError("scene-receipt-invalid") from exc
+            evidence_id = entry.get("id")
+            if not isinstance(evidence_id, str) or evidence_id in source_identities:
+                raise PrivateInputError("scene-receipt-invalid")
+            copied_path = sources_dir / f"source-{len(source_identities)}.txt"
+            fd = os.open(copied_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(current_bytes)
+                stream.flush()
+                os.fsync(stream.fileno())
+            entry["source_path"] = str(copied_path)
+            source_identities[evidence_id] = source_identity
+        elif role == "demand":
+            if "source_path" in entry:
+                raise PrivateInputError("scene-receipt-invalid")
+        else:
+            raise PrivateInputError("scene-receipt-invalid")
+        manifest_entries.append(entry)
+
+    normalized_rows: list[str] = []
+    dispositions: list[str] = []
+    for expected_area, raw in zip(AREAS, scene_rows, strict=True):
+        if not isinstance(raw, dict) or set(raw) != {"area", "disposition", "demand", "support"}:
+            raise PrivateInputError("scene-receipt-invalid")
+        area, disposition = raw["area"], raw["disposition"]
+        demand, support = raw["demand"], raw["support"]
+        if area != expected_area or not isinstance(disposition, str):
+            raise PrivateInputError("scene-receipt-invalid")
+        if any(not isinstance(item, str) or len(item) > 1200 or any(ord(c) < 0x20 or ord(c) == 0x7f for c in item) for item in (demand, support)):
+            raise PrivateInputError("scene-receipt-invalid")
+        normalized_rows.append(f"{area}\t{disposition}\t{demand}\t{support}")
+        dispositions.append(disposition)
+    if not evidence_rows:
+        raise PrivateInputError("scene-receipt-invalid")
+    if "blocked" in dispositions:
+        decision, reason = "blocked", "analysis-blocked"
+    elif "unsupported" in dispositions:
+        decision, reason = "refused", "unsupported-feature"
+    elif "unknown" in dispositions:
+        decision, reason = "unknown", "unknown-demand"
+    elif all(value in {"supported", "not-needed"} for value in dispositions):
+        decision, reason = "eligible", "none"
+    else:
+        raise PrivateInputError("scene-receipt-invalid")
+    if reason != "none":
+        normalized_rows.append(f"reason\t{reason}")
+    normalized_rows.append(f"decision\t{decision}")
+    manifest = {
+        "image_revision": identities["image_revision"],
+        "image_identity": identities["image_identity"],
+        "model_revision": identities["model_revision"],
+        "evidence": manifest_entries,
+    }
+    evidence_path = root / "evidence.json"
+    evidence_path.write_text(json.dumps(manifest, sort_keys=True) + "\n", encoding="utf-8")
+    os.chmod(evidence_path, 0o600)
+    scene_path = root / "scene.tsv"
+    scene_path.write_text("\n".join(normalized_rows) + "\n", encoding="utf-8")
+    os.chmod(scene_path, 0o600)
+    return dict(identities, source_identities=source_identities)
+
+
 def _read_admission_summary(path: Path) -> dict[str, str]:
     _safe_regular_file(path, owner_only=True)
     text = path.read_text(encoding="utf-8", errors="strict")
@@ -941,18 +1105,29 @@ def _admission_status(
         raise PrivateInputError("runtime.inspection-failed")
     admission = _read_admission_summary(root / "admission.tsv")
     if admission["decision"] == "admitted":
-        scene_lines = "".join(f"{area}\tunknown\t\t\n" for area in AREAS)
-        scene_lines += "reason\tunknown-demand\ndecision\tunknown\n"
+        request_identities = _request_scene_receipts(root, request, identities)
+        if request_identities is None:
+            scene_lines = "".join(f"{area}\tunknown\t\t\n" for area in AREAS)
+            scene_lines += "reason\tunknown-demand\ndecision\tunknown\n"
+            (root / "scene.tsv").write_text(scene_lines, encoding="utf-8")
+            os.chmod(root / "scene.tsv", 0o600)
+            result = evaluate_receipts(root, identities)
+            areas = {area: result.get("areas", {}).get(area, "not-assessed") for area in AREAS}
+            return result, areas, "admitted", "none", identities
+        identities = request_identities
         admission_status, admission_reason = "admitted", "none"
+        result = evaluate_receipts(root, identities)
+        areas = {area: result.get("areas", {}).get(area, "not-assessed") for area in AREAS}
+        return result, areas, admission_status, admission_reason, identities
     else:
         scene_lines = "".join(f"{area}\tnot-assessed\t\t\n" for area in AREAS)
         scene_lines += f"reason\tadmission-{admission['decision']}\ndecision\t{admission['decision']}\n"
         admission_status, admission_reason = admission["decision"], admission.get("reason", "runtime.inspection-failed")
-    (root / "scene.tsv").write_text(scene_lines, encoding="utf-8")
-    os.chmod(root / "scene.tsv", 0o600)
-    result = evaluate_receipts(root, identities)
-    areas = {area: result.get("areas", {}).get(area, "not-assessed") for area in AREAS}
-    return result, areas, admission_status, admission_reason, identities
+        (root / "scene.tsv").write_text(scene_lines, encoding="utf-8")
+        os.chmod(root / "scene.tsv", 0o600)
+        result = evaluate_receipts(root, identities)
+        areas = {area: result.get("areas", {}).get(area, "not-assessed") for area in AREAS}
+        return result, areas, admission_status, admission_reason, identities
 
 
 def _safe_remove_root(root: Path) -> bool:
