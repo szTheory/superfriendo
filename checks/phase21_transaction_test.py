@@ -1323,7 +1323,56 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertEqual((record["status"], record["decision_reason"]), ("blocked", "runtime.cancelled"))
             self.assertEqual(record["effects"], {"install": 0, "launch": 0, "shutdown": 0, "restore": 0})
             self.assertNotIn(str(root), json.dumps(record))
-            remove_root.assert_called_once_with(root, binding={})
+            remove_root.assert_called_once_with(root, binding={"pending_cleanup_result": "not-checked"})
+
+    def test_marker_open_failure_reports_accurate_pre_marker_cleanup(self) -> None:
+        for fail_parent_fsync in (False, True):
+            with self.subTest(parent_fsync_fails=fail_parent_fsync), tempfile.TemporaryDirectory(
+                prefix="phase21-marker-open-failure-"
+            ) as directory:
+                temp_root = Path(directory).resolve(strict=True)
+                real_open = os.open
+                real_fsync = os.fsync
+
+                def fail_marker_open(path, *args, **kwargs):
+                    if path == "phase21-owner":
+                        raise OSError(getattr(os, "EIO", 5), "synthetic marker-open failure")
+                    return real_open(path, *args, **kwargs)
+
+                def maybe_fail_fsync(fd: int) -> None:
+                    if fail_parent_fsync:
+                        raise OSError(getattr(os, "EIO", 5), "synthetic parent-fsync failure")
+                    real_fsync(fd)
+
+                retained = unittest.mock.Mock()
+                patchers = [
+                    patch.object(owner_module.tempfile, "gettempdir", return_value=str(temp_root)),
+                    patch.object(owner_module.os, "open", side_effect=fail_marker_open),
+                    patch.object(owner_module, "run_retained_controls", retained),
+                ]
+                if fail_parent_fsync:
+                    patchers.append(patch.object(owner_module.os, "fsync", side_effect=maybe_fail_fsync))
+                with contextlib.ExitStack() as stack:
+                    for patcher in patchers:
+                        stack.enter_context(patcher)
+                    record = owner_module._assess(None, stage="assess")
+
+                if fail_parent_fsync:
+                    self.assertEqual(
+                        (record["status"], record["decision_reason"]),
+                        ("rollback-blocked", "runtime.rollback-incomplete"),
+                    )
+                    self.assertFalse(record["cleanup"]["scratch_removed"])
+                    self.assertFalse(record["cleanup"]["staging_removed"])
+                else:
+                    self.assertEqual(
+                        (record["status"], record["decision_reason"]),
+                        ("blocked", "runtime.root-invalid"),
+                    )
+                    self.assertTrue(record["cleanup"]["scratch_removed"])
+                    self.assertTrue(record["cleanup"]["staging_removed"])
+                self.assertEqual(list(temp_root.iterdir()), [], "the failed marker open must not leave a root")
+                retained.assert_not_called()
 
     def test_assessment_preserves_root_when_lease_marker_ownership_changes(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-assess-lease-owner-change-") as directory:

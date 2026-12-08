@@ -199,6 +199,7 @@ def create_private_root(
         raise PrivateInputError("runtime.root-invalid")
     parent_fd = root_fd = marker_fd = cleanup_binding_fd = -1
     created = successful = marker_created = parent_locked = False
+    pre_marker_cleanup_complete = False
     marker_identity: tuple[int, int] | None = None
     cleanup_binding_identity: list[tuple[int, int] | None] = [None]
     cleanup_binding_name: str | None = None
@@ -413,6 +414,11 @@ def create_private_root(
                 os.rmdir(name, dir_fd=parent_fd)
                 os.fsync(parent_fd)
                 _check_private_directory(parent, parent_identity, parent_fd)
+                try:
+                    os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                    raise OSError("pre-marker root remained after removal")
+                except FileNotFoundError:
+                    pre_marker_cleanup_complete = True
             except Exception:
                 # The caller's final no-follow cleanup guard reports and
                 # preserves an ambiguous directory instead of claiming success.
@@ -423,6 +429,8 @@ def create_private_root(
                         os.close(cleanup_fd)
                     except OSError:
                         pass
+        if pre_marker_cleanup_complete:
+            root_binding["pending_cleanup_result"] = "resolved"
         if marker_fd >= 0:
             os.close(marker_fd)
         if cleanup_binding_fd >= 0 and not successful:
