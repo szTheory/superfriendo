@@ -24,7 +24,9 @@ def sha256(data: bytes) -> str:
 def make_receipts(root: Path, *, unknown_area: str | None = None) -> dict[str, object]:
     """Create a complete private receipt set from synthetic facts only."""
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    (root / "phase21-owner").write_text("synthetic-checkout\n", encoding="utf-8")
+    owner_marker = root / "phase21-owner"
+    owner_marker.write_text("synthetic-checkout\n", encoding="utf-8")
+    owner_marker.chmod(0o600)
     (root / "admission.tsv").write_text(
         "profile\ts0-ntsc-lorom-sram\n"
         "sram-bytes\t8192\n"
@@ -45,41 +47,42 @@ def make_receipts(root: Path, *, unknown_area: str | None = None) -> dict[str, o
         source_path.write_bytes(source)
         source_sha = sha256(source)
         source_identities[model_id] = source_sha
-        evidence.extend(
-            [
-                {
-                    "id": demand_id,
-                    "area": area,
-                    "role": "demand",
-                    "revision": "image-rev-1",
-                    "source_kind": "image",
-                    "locator": "image@10-20",
-                    "start": 16,
-                    "end": 32,
-                    "source_identity": IMAGE_ID,
-                    "finding": f"synthetic reset demand for {area}",
-                },
-                {
-                    "id": model_id,
-                    "area": area,
-                    "role": "model",
-                    "revision": "model-rev-7",
-                    "source_kind": "repository",
-                    "locator": f"model@src/{area}.c:10-12",
-                    "start": 10,
-                    "end": 12,
-                    "source_identity": source_sha,
-                    "source_path": str(source_path),
-                    "finding": f"synthetic implementation support for {area}",
-                },
-            ]
-        )
+        if area != unknown_area:
+            evidence.extend(
+                [
+                    {
+                        "id": demand_id,
+                        "area": area,
+                        "role": "demand",
+                        "revision": "image-rev-1",
+                        "source_kind": "image",
+                        "locator": "image@10-20",
+                        "start": 16,
+                        "end": 32,
+                        "source_identity": IMAGE_ID,
+                        "finding": f"synthetic reset demand for {area}",
+                    },
+                    {
+                        "id": model_id,
+                        "area": area,
+                        "role": "model",
+                        "revision": "model-rev-7",
+                        "source_kind": "repository",
+                        "locator": f"model@src/{area}.c:10-12",
+                        "start": 10,
+                        "end": 12,
+                        "source_identity": source_sha,
+                        "source_path": str(source_path),
+                        "finding": f"synthetic implementation support for {area}",
+                    },
+                ]
+            )
         if area == unknown_area:
             rows.append(f"{area}\tunknown\t\t")
         else:
             rows.append(
-                f"{area}\tsupported\t{demand_id} | reset path uses {area}"
-                f"\t{model_id} | current model supports {area}"
+                f"{area}\tsupported\t{demand_id} | synthetic reset demand for {area}"
+                f"\t{model_id} | synthetic implementation support for {area}"
             )
     (root / "evidence.json").write_text(
         json.dumps(
@@ -94,9 +97,9 @@ def make_receipts(root: Path, *, unknown_area: str | None = None) -> dict[str, o
         encoding="utf-8",
     )
     decision = "unknown" if unknown_area else "eligible"
-    rows.extend([f"decision\t{decision}"])
     if unknown_area:
         rows.append("reason\tunknown-demand")
+    rows.append(f"decision\t{decision}")
     (root / "scene.tsv").write_text("\n".join(rows) + "\n", encoding="utf-8")
     return {
         "image_revision": "image-rev-1",

@@ -1,0 +1,1053 @@
+"""Fail-closed receipt and transaction primitives for Phase 21.
+
+The module owns receipt decisions, the exclusive attempt lease, replacement,
+and verified recovery. Host-specific process/window observations are injected
+through ``boundaries`` so the retained controls can exercise this same code
+with synthetic files and task-owned child processes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any, Mapping
+
+
+AREAS = ("cpu-bus", "interrupts-dma", "ppu", "apu", "sram", "controller")
+DISPOSITIONS = {"supported", "not-needed", "unsupported", "unknown", "blocked", "not-assessed"}
+SIGNALS = (
+    "callback_readiness",
+    "guest_progress",
+    "title_progress",
+    "input",
+    "video",
+    "visible_screen",
+    "audio_samples",
+    "audible_output",
+)
+SIGNAL_VALUES = {"observed", "not-observed", "not-applicable"}
+STATUSES = {"eligible", "refused", "unknown", "blocked", "invalid", "recovered", "rollback-blocked"}
+REASONS = {
+    "none",
+    "admission-refused",
+    "admission-unknown",
+    "admission-blocked",
+    "analysis-blocked",
+    "unsupported-feature",
+    "unknown-demand",
+    "scene-receipt-invalid",
+    "scene-evidence-stale",
+    "runtime.root-invalid",
+    "runtime.concurrent-or-locked",
+    "runtime.attempt-consumed",
+    "runtime.route-unverified",
+    "runtime.inventory-unavailable",
+    "runtime.identity-changed",
+    "runtime.candidate-invalid",
+    "runtime.install-failed",
+    "runtime.spawn-failed",
+    "runtime.child-identity-changed",
+    "runtime.observation-failed",
+    "runtime.timeout",
+    "runtime.cancelled",
+    "runtime.rollback-failed",
+    "runtime.lease-lost",
+}
+
+_ADMISSION_REFUSALS = {
+    "snes.size-too-small",
+    "snes.size-over-cap",
+    "snes.copier-prefix",
+    "snes.size-not-power-of-two",
+    "snes.header-truncated",
+    "snes.header-ambiguous",
+    "snes.mapping-unsupported",
+    "snes.header-missing",
+    "snes.cartridge-unsupported",
+    "snes.sram-unsupported",
+    "snes.sram-type-mismatch",
+    "snes.region-ambiguous",
+    "snes.region-not-ntsc",
+    "snes.reset-vector-invalid",
+    "snes.checksum-invalid",
+    "snes.declared-size-invalid",
+    "snes.declared-size-mismatch",
+    "phase20.battery-route-required",
+}
+_ADMISSION_OUTCOMES = {
+    "admitted": "admitted",
+    "refused": "refused",
+    "unknown": "unknown",
+    "blocked": "blocked",
+}
+_REASON_OUTCOME = {reason: "refused" for reason in _ADMISSION_REFUSALS}
+_REASON_OUTCOME.update(
+    {
+        "phase20.image-unresolved": "unknown",
+        "phase20.snapshot-failed": "blocked",
+        "phase20.probe-failed": "blocked",
+        "phase20.no-advance-unverified": "blocked",
+    }
+)
+_PLACEHOLDERS = {
+    "",
+    "none",
+    "n/a",
+    "na",
+    "unknown",
+    "unsupported",
+    "blocked",
+    "not assessed",
+    "not-assessed",
+    "unavailable",
+    "tbd",
+    "todo",
+    "placeholder",
+}
+_HEX = re.compile(r"^[0-9a-f]{64}$")
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
+_IMAGE_LOCATOR = re.compile(r"^image@([0-9A-Fa-f]+)(?:-([0-9A-Fa-f]+))?$")
+_MODEL_LOCATOR = re.compile(r"^model@([A-Za-z0-9_./-]+):([1-9][0-9]*)(?:-([1-9][0-9]*))?$")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_MAX_RECEIPT_BYTES = 256 * 1024
+_MAX_EVIDENCE = 64
+_MAX_FINDING = 1000
+
+
+class _InvalidReceipt(Exception):
+    pass
+
+
+class _StaleEvidence(Exception):
+    pass
+
+
+class _TransactionFailure(Exception):
+    def __init__(self, reason: str, *, installed: bool = False, child: Any = None) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.installed = installed
+        self.child = child
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _read_bounded(path: Path, limit: int = _MAX_RECEIPT_BYTES) -> bytes:
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or info.st_size > limit:
+            raise _InvalidReceipt
+        with path.open("rb") as stream:
+            data = stream.read(limit + 1)
+        if len(data) > limit:
+            raise _InvalidReceipt
+        return data
+    except (OSError, ValueError) as exc:
+        raise _InvalidReceipt from exc
+
+
+def _decode_utf8(path: Path, limit: int = _MAX_RECEIPT_BYTES) -> str:
+    try:
+        value = _read_bounded(path, limit).decode("utf-8", errors="strict")
+    except (UnicodeDecodeError, _InvalidReceipt) as exc:
+        raise _InvalidReceipt from exc
+    if value.startswith("\ufeff") or "\x00" in value:
+        raise _InvalidReceipt
+    return value
+
+
+def _json_no_duplicates(text: str) -> Any:
+    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in items:
+            if key in result:
+                raise _InvalidReceipt
+            result[key] = value
+        return result
+
+    try:
+        return json.loads(text, object_pairs_hook=pairs)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise _InvalidReceipt from exc
+
+
+def _clean_text(value: Any, *, limit: int = _MAX_FINDING) -> str:
+    if not isinstance(value, str) or len(value) > limit or _CONTROL.search(value):
+        raise _InvalidReceipt
+    if value != value.strip():
+        raise _InvalidReceipt
+    return value
+
+
+def _finding(value: Any) -> str:
+    text = _clean_text(value)
+    if text.casefold() in _PLACEHOLDERS or not re.search(r"[A-Za-z0-9]", text):
+        raise _InvalidReceipt
+    return text
+
+
+def _parse_tsv(path: Path, expected_columns: int | None) -> list[list[str]]:
+    text = _decode_utf8(path)
+    if not text.endswith("\n"):
+        raise _InvalidReceipt
+    rows: list[list[str]] = []
+    for line in text[:-1].split("\n"):
+        if not line:
+            raise _InvalidReceipt
+        fields = line.split("\t")
+        if (expected_columns is not None and len(fields) != expected_columns) or any(
+            _CONTROL.search(field) for field in fields
+        ):
+            raise _InvalidReceipt
+        rows.append(fields)
+    return rows
+
+
+def _parse_admission(path: Path) -> dict[str, str]:
+    rows = _parse_tsv(path, 2)
+    allowed = {"decision", "reason", "profile", "sram-bytes", "bus-records", "dma-bytes"}
+    values: dict[str, str] = {}
+    decision_index = -1
+    for index, (key, value) in enumerate(rows):
+        if key not in allowed or key in values or not value or len(value) > 160:
+            raise _InvalidReceipt
+        values[key] = value
+        if key == "decision":
+            decision_index = index
+    if decision_index != len(rows) - 1 or values.get("decision") not in _ADMISSION_OUTCOMES:
+        raise _InvalidReceipt
+    return values
+
+
+def _parse_manifest(path: Path, identities: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    text = _decode_utf8(path)
+    root = _json_no_duplicates(text)
+    if not isinstance(root, dict) or set(root) != {
+        "image_revision",
+        "image_identity",
+        "model_revision",
+        "evidence",
+    }:
+        raise _InvalidReceipt
+    if (
+        root["image_revision"] != identities.get("image_revision")
+        or root["image_identity"] != identities.get("image_identity")
+        or root["model_revision"] != identities.get("model_revision")
+    ):
+        raise _StaleEvidence
+    if not isinstance(root["evidence"], list) or len(root["evidence"]) > _MAX_EVIDENCE:
+        raise _InvalidReceipt
+    result: dict[str, dict[str, Any]] = {}
+    expected_sources = identities.get("source_identities")
+    if not isinstance(expected_sources, Mapping):
+        expected_sources = {}
+    for entry in root["evidence"]:
+        if not isinstance(entry, dict):
+            raise _InvalidReceipt
+        keys = {
+            "id",
+            "area",
+            "role",
+            "revision",
+            "source_kind",
+            "locator",
+            "start",
+            "end",
+            "source_identity",
+            "finding",
+        }
+        if "source_path" in entry:
+            keys.add("source_path")
+        if set(entry) != keys:
+            raise _InvalidReceipt
+        evidence_id = _clean_text(entry["id"], limit=96)
+        area = _clean_text(entry["area"], limit=32)
+        role = _clean_text(entry["role"], limit=16)
+        revision = _clean_text(entry["revision"], limit=128)
+        source_kind = _clean_text(entry["source_kind"], limit=24)
+        locator = _clean_text(entry["locator"], limit=240)
+        source_identity = _clean_text(entry["source_identity"], limit=64)
+        finding = _finding(entry["finding"])
+        if not _ID.fullmatch(evidence_id) or evidence_id in result or area not in AREAS:
+            raise _InvalidReceipt
+        if role not in {"demand", "model", "absence"} or len(finding) > _MAX_FINDING:
+            raise _InvalidReceipt
+        start, end = entry["start"], entry["end"]
+        if type(start) is not int or type(end) is not int or start < 1 or end < start:
+            raise _InvalidReceipt
+        if role == "demand":
+            match = _IMAGE_LOCATOR.fullmatch(locator)
+            if source_kind != "image" or revision != identities.get("image_revision"):
+                raise _StaleEvidence
+            if source_identity != identities.get("image_identity"):
+                raise _StaleEvidence
+            if match is None:
+                raise _InvalidReceipt
+            located_start = int(match.group(1), 16)
+            located_end = int(match.group(2), 16) if match.group(2) else located_start
+            image_size = identities.get("image_size")
+            if type(image_size) is not int or located_start != start or located_end != end or end >= image_size:
+                raise _InvalidReceipt
+        else:
+            match = _MODEL_LOCATOR.fullmatch(locator)
+            if source_kind != "repository" or revision != identities.get("model_revision"):
+                raise _StaleEvidence
+            if match is None or int(match.group(2)) != start or int(match.group(3) or match.group(2)) != end:
+                raise _InvalidReceipt
+            if end > 1_000_000:
+                raise _InvalidReceipt
+            if not _HEX.fullmatch(source_identity):
+                raise _InvalidReceipt
+            if expected_sources.get(evidence_id) != source_identity:
+                raise _StaleEvidence
+            source_path = entry.get("source_path")
+            if source_path is not None:
+                source = Path(_clean_text(source_path, limit=2048))
+                if not source.is_absolute() or not source.resolve(strict=True).is_relative_to(path.parent.resolve()):
+                    raise _InvalidReceipt
+                try:
+                    info = source.lstat()
+                    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                        raise _InvalidReceipt
+                    actual = _digest(source.read_bytes())
+                except OSError as exc:
+                    raise _StaleEvidence from exc
+                if actual != source_identity:
+                    raise _StaleEvidence
+        result[evidence_id] = dict(entry)
+    return result
+
+
+def _parse_ref(value: str, evidence: Mapping[str, Mapping[str, Any]]) -> tuple[str, str]:
+    if value.count(" | ") != 1:
+        raise _InvalidReceipt
+    reference, finding = value.split(" | ", 1)
+    reference = _clean_text(reference, limit=96)
+    finding = _finding(finding)
+    if not _ID.fullmatch(reference) or reference not in evidence:
+        raise _InvalidReceipt
+    if evidence[reference].get("finding") != finding:
+        raise _InvalidReceipt
+    return reference, finding
+
+
+def _scene_result(
+    rows: list[list[str]],
+    admission: Mapping[str, str],
+    evidence: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any]:
+    dispositions: dict[str, str] = {}
+    final: dict[str, str] = {}
+    used_evidence: set[str] = set()
+    meta_started = False
+    decision_seen = False
+    for fields in rows:
+        if fields[0] in {"decision", "reason"}:
+            meta_started = True
+            key, value = fields
+            if key in final or (key == "decision" and decision_seen):
+                raise _InvalidReceipt
+            if key == "decision":
+                decision_seen = True
+                if len(fields) != 2 or value not in {"eligible", "refused", "unknown", "blocked"}:
+                    raise _InvalidReceipt
+            final[key] = value
+            continue
+        if meta_started:
+            raise _InvalidReceipt
+        if len(fields) != 4:
+            raise _InvalidReceipt
+        area, disposition, first, second = fields
+        if area not in AREAS or area in dispositions or disposition not in DISPOSITIONS:
+            raise _InvalidReceipt
+        dispositions[area] = disposition
+        if disposition in {"supported", "not-needed"}:
+            first_id, _ = _parse_ref(first, evidence)
+            second_id, _ = _parse_ref(second, evidence)
+            used_evidence.update((first_id, second_id))
+            demand = evidence[first_id]
+            support = evidence[second_id]
+            if demand.get("area") != area or demand.get("role") != "demand":
+                raise _InvalidReceipt
+            expected_role = "model" if disposition == "supported" else "absence"
+            if support.get("area") != area or support.get("role") != expected_role:
+                raise _InvalidReceipt
+        elif first or second:
+            raise _InvalidReceipt
+    if (
+        set(dispositions) != set(AREAS)
+        or "decision" not in final
+        or rows[-1][0] != "decision"
+        or used_evidence != set(evidence)
+    ):
+        raise _InvalidReceipt
+
+    admission_decision = admission["decision"]
+    if admission_decision == "admitted":
+        if "reason" in admission:
+            raise _InvalidReceipt
+        if (
+            admission.get("profile") != "s0-ntsc-lorom-sram"
+            or admission.get("sram-bytes") not in {"2048", "4096", "8192", "16384", "32768"}
+            or admission.get("bus-records") != "0"
+            or admission.get("dma-bytes") != "0"
+        ):
+            raise _InvalidReceipt
+        if any(value == "not-assessed" for value in dispositions.values()):
+            raise _InvalidReceipt
+        if any(value == "blocked" for value in dispositions.values()):
+            expected_decision, expected_reason = "blocked", "analysis-blocked"
+        elif any(value == "unsupported" for value in dispositions.values()):
+            expected_decision, expected_reason = "refused", "unsupported-feature"
+        elif any(value == "unknown" for value in dispositions.values()):
+            expected_decision, expected_reason = "unknown", "unknown-demand"
+        elif all(value in {"supported", "not-needed"} for value in dispositions.values()):
+            expected_decision, expected_reason = "eligible", "none"
+        else:
+            raise _InvalidReceipt
+    else:
+        refusal = admission.get("reason", "")
+        if (
+            _REASON_OUTCOME.get(refusal) != admission_decision
+            or set(admission).intersection({"profile", "sram-bytes", "bus-records", "dma-bytes"})
+            or any(value != "not-assessed" for value in dispositions.values())
+        ):
+            raise _InvalidReceipt
+        expected_decision = admission_decision
+        expected_reason = f"admission-{admission_decision}"
+        if evidence:
+            # Refusal receipts cannot smuggle unrelated evidence into the gate.
+            raise _InvalidReceipt
+    if final.get("decision") != expected_decision:
+        raise _InvalidReceipt
+    if expected_reason == "none":
+        if "reason" in final:
+            raise _InvalidReceipt
+    elif final.get("reason") != expected_reason:
+        raise _InvalidReceipt
+    return {
+        "decision": expected_decision,
+        "reason": expected_reason,
+        "exit_code": 0 if expected_decision == "eligible" else 1,
+        "areas": {area: dispositions[area] for area in AREAS},
+    }
+
+
+def evaluate_receipts(root: str | Path, identities: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate bounded admission, scene, and per-area evidence receipts."""
+    base = Path(root)
+    try:
+        if not isinstance(identities, Mapping):
+            raise _InvalidReceipt
+        admission = _parse_admission(base / "admission.tsv")
+        evidence_path = base / "evidence.json"
+        evidence = _parse_manifest(evidence_path, identities) if evidence_path.exists() else {}
+        scene = _parse_tsv(base / "scene.tsv", None)
+        # Metadata rows contain two fields; the parser preserves their exact shape.
+        normalized: list[list[str]] = []
+        for fields in scene:
+            if fields[0] in {"decision", "reason"}:
+                if any(fields[2:]):
+                    raise _InvalidReceipt
+                normalized.append(fields[:2])
+            else:
+                normalized.append(fields)
+        return _scene_result(normalized, admission, evidence)
+    except _StaleEvidence:
+        return {"decision": "invalid", "reason": "scene-evidence-stale", "exit_code": 2, "areas": {}}
+    except (_InvalidReceipt, OSError, KeyError, TypeError, ValueError):
+        return {"decision": "invalid", "reason": "scene-receipt-invalid", "exit_code": 2, "areas": {}}
+
+
+def validate_route(inventory: Mapping[str, Any], expected: Mapping[str, Any]) -> dict[str, Any]:
+    """Prove the task process, task window, and task configuration are distinct."""
+    if not isinstance(inventory, Mapping) or inventory.get("complete") is not True:
+        return {"eligible": False, "reason": "runtime.inventory-unavailable"}
+    if set(inventory) != {"complete", "processes", "windows"}:
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    if not isinstance(expected, Mapping) or not isinstance(inventory.get("processes"), list) or not isinstance(
+        inventory.get("windows"), list
+    ):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    required = {
+        "task_pid",
+        "task_start",
+        "task_executable",
+        "task_parent_pid",
+        "task_config",
+        "task_window",
+        "owner_pid",
+        "owner_start",
+        "owner_config",
+        "owner_window",
+    }
+    if set(expected) != required:
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    task_pid, owner_pid = expected["task_pid"], expected["owner_pid"]
+    if type(task_pid) is not int or type(owner_pid) is not int or task_pid == owner_pid:
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    processes = inventory["processes"]
+    windows = inventory["windows"]
+    if any(not isinstance(row, Mapping) for row in processes + windows):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    pids = [row.get("pid") for row in processes]
+    window_ids = [row.get("id") for row in windows]
+    if len(pids) != len(set(pids)) or len(window_ids) != len(set(window_ids)):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    task_rows = [row for row in processes if row.get("pid") == task_pid]
+    owner_rows = [row for row in processes if row.get("pid") == owner_pid]
+    if len(task_rows) != 1 or len(owner_rows) != 1:
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    task = task_rows[0]
+    owner = owner_rows[0]
+    task_ok = (
+        task.get("start") == expected["task_start"]
+        and task.get("executable") == expected["task_executable"]
+        and task.get("parent_pid") == expected["task_parent_pid"]
+        and task.get("config") == expected["task_config"]
+    )
+    owner_ok = owner.get("start") == expected["owner_start"] and owner.get("config") == expected["owner_config"]
+    task_windows = [row for row in windows if row.get("id") == expected["task_window"]]
+    owner_windows = [row for row in windows if row.get("id") == expected["owner_window"]]
+    if (
+        not task_ok
+        or not owner_ok
+        or expected["task_config"] == expected["owner_config"]
+        or expected["task_window"] == expected["owner_window"]
+        or len(task_windows) != 1
+        or len(owner_windows) != 1
+        or task_windows[0].get("pid") != task_pid
+        or owner_windows[0].get("pid") != owner_pid
+    ):
+        return {"eligible": False, "reason": "runtime.route-unverified"}
+    return {"eligible": True, "reason": "none"}
+
+
+def _file_identity(path_value: Any, expected: Mapping[str, Any] | None = None) -> tuple[Path, bytes, dict[str, Any]]:
+    if not isinstance(path_value, (str, Path)):
+        raise _TransactionFailure("runtime.identity-changed")
+    path = Path(path_value)
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+            raise _TransactionFailure("runtime.identity-changed")
+        data = path.read_bytes()
+    except OSError as exc:
+        raise _TransactionFailure("runtime.identity-changed") from exc
+    actual = {"size": len(data), "sha256": _digest(data)}
+    if expected is not None and (not isinstance(expected, Mapping) or dict(expected) != actual):
+        raise _TransactionFailure("runtime.identity-changed")
+    return path, data, {
+        **actual,
+        "mode": stat.S_IMODE(info.st_mode),
+        "uid": info.st_uid,
+        "gid": info.st_gid,
+        "mtime_ns": info.st_mtime_ns,
+    }
+
+
+def _root_is_safe(root: Path, marker: str) -> bool:
+    try:
+        info = root.lstat()
+        resolved = root.resolve(strict=True)
+        temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or stat.S_ISLNK(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700
+            or resolved == temp_root
+            or not resolved.is_relative_to(temp_root)
+        ):
+            return False
+        marker_path = root / "phase21-owner"
+        marker_info = marker_path.lstat()
+        if (
+            not stat.S_ISREG(marker_info.st_mode)
+            or stat.S_ISLNK(marker_info.st_mode)
+            or marker_info.st_uid != os.getuid()
+            or stat.S_IMODE(marker_info.st_mode) != 0o600
+        ):
+            return False
+        marker_text = marker_path.read_text(encoding="utf-8", errors="strict")
+        return marker_text == marker + "\n"
+    except (OSError, UnicodeError, ValueError):
+        return False
+
+
+def _write_exclusive(path: Path, data: bytes, mode: int = 0o600) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    finally:
+        os.close(fd)
+
+
+def _atomic_json(path: Path, value: Mapping[str, Any]) -> None:
+    payload = (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    temp = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex)
+    _write_exclusive(temp, payload)
+    os.replace(temp, path)
+    directory_fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def _release_lease(lease: Path, owner: str) -> bool:
+    try:
+        marker = lease / "owner"
+        info = marker.lstat()
+        if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or marker.read_text() != owner + "\n":
+            return False
+        marker.unlink()
+        lease.rmdir()
+        return True
+    except OSError:
+        return False
+
+
+def _record(
+    status: str,
+    reason: str,
+    *,
+    install_calls: int = 0,
+    spawn_calls: int = 0,
+    shutdown_calls: int = 0,
+    restore_calls: int = 0,
+    rollback_verified: bool = False,
+    signals: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    default_signals = {key: "not-observed" for key in SIGNALS}
+    if signals is not None:
+        default_signals.update(signals)
+    return {
+        "status": status,
+        "reason": reason,
+        "install_calls": install_calls,
+        "spawn_calls": spawn_calls,
+        "shutdown_calls": shutdown_calls,
+        "restore_calls": restore_calls,
+        "rollback_verified": rollback_verified,
+        "signals": default_signals,
+    }
+
+
+def validate_record(record: Mapping[str, Any]) -> bool:
+    """Validate a fixed-schema result containing only allowlisted facts."""
+    keys = {
+        "status",
+        "reason",
+        "install_calls",
+        "spawn_calls",
+        "shutdown_calls",
+        "restore_calls",
+        "rollback_verified",
+        "signals",
+    }
+    if not isinstance(record, Mapping) or set(record) != keys:
+        return False
+    if record.get("status") not in STATUSES or record.get("reason") not in REASONS:
+        return False
+    for key in ("install_calls", "spawn_calls", "shutdown_calls", "restore_calls"):
+        if type(record.get(key)) is not int or record[key] < 0 or record[key] > 2:
+            return False
+    if type(record.get("rollback_verified")) is not bool:
+        return False
+    signals = record.get("signals")
+    if not isinstance(signals, Mapping) or set(signals) != set(SIGNALS):
+        return False
+    if any(value not in SIGNAL_VALUES for value in signals.values()):
+        return False
+    status = record["status"]
+    if status == "eligible":
+        return (
+            record["reason"] == "none"
+            and record["install_calls"] == 1
+            and record["spawn_calls"] == 1
+            and record["shutdown_calls"] == 1
+            and record["restore_calls"] == 0
+            and not record["rollback_verified"]
+        )
+    if status in {"invalid", "refused", "unknown", "blocked"}:
+        return (
+            record["install_calls"] == 0
+            and record["spawn_calls"] == 0
+            and record["shutdown_calls"] == 0
+            and record["restore_calls"] == 0
+            and not record["rollback_verified"]
+        )
+    if status == "recovered":
+        return (
+            record["install_calls"] == 1
+            and record["restore_calls"] == 1
+            and record["rollback_verified"]
+            and record["spawn_calls"] <= 1
+            and record["shutdown_calls"] <= record["spawn_calls"]
+        )
+    return record["status"] == "rollback-blocked" and record["install_calls"] == 1 and not record["rollback_verified"]
+
+
+def _receipt_status(result: Mapping[str, Any]) -> dict[str, Any]:
+    decision = result.get("decision")
+    if decision == "refused":
+        status = "refused"
+    elif decision == "unknown":
+        status = "unknown"
+    elif decision == "blocked":
+        status = "blocked"
+    else:
+        status = "invalid"
+    return _record(status, str(result.get("reason", "scene-receipt-invalid")))
+
+
+def _validate_root_and_inputs(root: Path, inputs: Mapping[str, Any]) -> dict[str, Any]:
+    identities = inputs.get("identities")
+    if not isinstance(identities, Mapping) or not _root_is_safe(root, str(identities.get("checkout_marker", ""))):
+        raise _TransactionFailure("runtime.root-invalid")
+    paths: dict[str, tuple[Path, bytes, dict[str, Any]]] = {}
+    for name in ("candidate", "destination", "image_snapshot", "task_config", "executable"):
+        expected = inputs.get(name + "_identity")
+        paths[name] = _file_identity(inputs.get(name), expected if name != "destination" else None)
+    destination = paths["destination"][0]
+    candidate = paths["candidate"][0]
+    if candidate == destination or not candidate.resolve(strict=True).is_relative_to(root.resolve(strict=True)):
+        raise _TransactionFailure("runtime.candidate-invalid")
+    if not paths["image_snapshot"][0].resolve(strict=True).is_relative_to(root.resolve(strict=True)):
+        raise _TransactionFailure("runtime.identity-changed")
+    for name in ("task_config", "executable"):
+        if not paths[name][0].resolve(strict=True).is_relative_to(root.resolve(strict=True)):
+            raise _TransactionFailure("runtime.identity-changed")
+    expected_dest = inputs.get("destination_identity")
+    if not isinstance(expected_dest, Mapping) or dict(expected_dest) != {
+        "size": paths["destination"][2]["size"],
+        "sha256": paths["destination"][2]["sha256"],
+    }:
+        raise _TransactionFailure("runtime.identity-changed")
+    return paths
+
+
+def _guard(root: Path, inputs: Mapping[str, Any], boundaries: Mapping[str, Any], initial_destination: Mapping[str, Any]) -> dict[str, Any]:
+    receipt = evaluate_receipts(root, inputs["identities"])
+    if receipt.get("decision") != "eligible":
+        raise _TransactionFailure(str(receipt.get("reason", "scene-receipt-invalid")))
+    inventory_source = boundaries.get("inventory")
+    if not callable(inventory_source):
+        raise _TransactionFailure("runtime.inventory-unavailable")
+    try:
+        inventory = inventory_source()
+    except Exception as exc:  # injected host boundary failures are refusals
+        raise _TransactionFailure("runtime.inventory-unavailable") from exc
+    route = validate_route(inventory, inputs["route_expected"])
+    if not route["eligible"]:
+        raise _TransactionFailure(route["reason"])
+    for name in ("candidate", "image_snapshot", "task_config", "executable"):
+        _file_identity(inputs[name], inputs[name + "_identity"])
+    destination_path = Path(inputs["destination"])
+    _, _, dest_identity = _file_identity(destination_path)
+    if dest_identity["size"] != initial_destination["size"] or dest_identity["sha256"] != initial_destination["sha256"]:
+        raise _TransactionFailure("runtime.identity-changed")
+    return receipt
+
+
+def _preserve_backup(root: Path, destination: Path, original: bytes, metadata: Mapping[str, Any]) -> tuple[Path, Path]:
+    backup = root / ".phase21-original-backup"
+    journal = root / ".phase21-journal.json"
+    _write_exclusive(backup, original)
+    if backup.read_bytes() != original or _digest(backup.read_bytes()) != metadata["sha256"]:
+        raise _TransactionFailure("runtime.rollback-failed")
+    _atomic_json(
+        journal,
+        {
+            "version": 1,
+            "destination": str(destination),
+            "backup": backup.name,
+            "size": metadata["size"],
+            "sha256": metadata["sha256"],
+            "mode": metadata["mode"],
+            "uid": metadata["uid"],
+            "gid": metadata["gid"],
+            "mtime_ns": metadata["mtime_ns"],
+        },
+    )
+    return backup, journal
+
+
+def _restore_backup(
+    backup: Path,
+    journal: Path,
+    destination: Path,
+    boundaries: Mapping[str, Any],
+) -> bool:
+    try:
+        entry = _json_no_duplicates(_decode_utf8(journal))
+        expected_keys = {"version", "destination", "backup", "size", "sha256", "mode", "uid", "gid", "mtime_ns"}
+        if not isinstance(entry, dict) or set(entry) != expected_keys:
+            return False
+        if entry["version"] != 1 or entry["destination"] != str(destination) or entry["backup"] != backup.name:
+            return False
+        backup_info = backup.lstat()
+        if not stat.S_ISREG(backup_info.st_mode) or stat.S_ISLNK(backup_info.st_mode):
+            return False
+        data = backup.read_bytes()
+        if len(data) != entry["size"] or _digest(data) != entry["sha256"]:
+            return False
+        fd, stage_name = tempfile.mkstemp(prefix=".phase21-restore-", dir=destination.parent)
+        stage = Path(stage_name)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(stage, entry["mode"])
+            restore = boundaries.get("restore", os.replace)
+            restore(str(stage), str(destination))
+        finally:
+            if stage.exists():
+                stage.unlink()
+        os.utime(destination, ns=(entry["mtime_ns"], entry["mtime_ns"]))
+        info = destination.lstat()
+        return (
+            stat.S_ISREG(info.st_mode)
+            and not stat.S_ISLNK(info.st_mode)
+            and info.st_uid == entry["uid"]
+            and info.st_gid == entry["gid"]
+            and stat.S_IMODE(info.st_mode) == entry["mode"]
+            and info.st_mtime_ns == entry["mtime_ns"]
+            and destination.stat().st_size == entry["size"]
+            and _digest(destination.read_bytes()) == entry["sha256"]
+        )
+    except (OSError, KeyError, TypeError, ValueError, _InvalidReceipt):
+        return False
+
+
+def _cleanup_journal(backup: Path, journal: Path) -> None:
+    for path in (journal, backup):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def run_transaction(
+    root: str | Path,
+    inputs: Mapping[str, Any],
+    boundaries: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Run one guarded replacement and observation with exact fake/live recovery."""
+    task_root = Path(root)
+    if not isinstance(inputs, Mapping) or not isinstance(boundaries, Mapping):
+        return _record("invalid", "runtime.root-invalid")
+    identities = inputs.get("identities")
+    if not isinstance(identities, Mapping) or not _root_is_safe(task_root, str(identities.get("checkout_marker", ""))):
+        return _record("invalid", "runtime.root-invalid")
+
+    lease = task_root / ".phase21-lease"
+    owner = uuid.uuid4().hex
+    try:
+        lease.mkdir(mode=0o700)
+    except FileExistsError:
+        return _record("blocked", "runtime.concurrent-or-locked")
+    except OSError:
+        return _record("blocked", "runtime.root-invalid")
+    try:
+        _write_exclusive(lease / "owner", (owner + "\n").encode("ascii"))
+    except OSError:
+        _release_lease(lease, owner)
+        return _record("blocked", "runtime.concurrent-or-locked")
+
+    install_calls = spawn_calls = shutdown_calls = restore_calls = 0
+    child: Any = None
+    backup: Path | None = None
+    journal: Path | None = None
+    installed = False
+    attempt = task_root / ".phase21-attempt.json"
+    try:
+        # Recover an interrupted install before refusing a repeated attempt.
+        journal_path = task_root / ".phase21-journal.json"
+        backup_path = task_root / ".phase21-original-backup"
+        if journal_path.exists() or backup_path.exists():
+            if not (journal_path.exists() and backup_path.exists()):
+                return _record("rollback-blocked", "runtime.rollback-failed")
+            try:
+                journal_value = _json_no_duplicates(_decode_utf8(journal_path))
+                prior_destination = Path(journal_value["destination"])
+            except (KeyError, TypeError, _InvalidReceipt):
+                return _record("rollback-blocked", "runtime.rollback-failed")
+            if not _restore_backup(backup_path, journal_path, prior_destination, boundaries):
+                return _record("rollback-blocked", "runtime.rollback-failed")
+            _cleanup_journal(backup_path, journal_path)
+        if attempt.exists() or attempt.is_symlink():
+            return _record("blocked", "runtime.attempt-consumed")
+
+        try:
+            paths = _validate_root_and_inputs(task_root, inputs)
+        except _TransactionFailure as failure:
+            return _record("invalid", failure.reason)
+        receipt = evaluate_receipts(task_root, identities)
+        if receipt.get("decision") != "eligible":
+            return _receipt_status(receipt)
+        initial_destination = paths["destination"][2]
+        route_result = _guard(task_root, inputs, boundaries, initial_destination)
+        candidate_data = paths["candidate"][1]
+        destination = paths["destination"][0]
+        original_data = paths["destination"][1]
+        backup, journal = _preserve_backup(task_root, destination, original_data, initial_destination)
+        stage_fd, stage_name = tempfile.mkstemp(prefix=".phase21-stage-", dir=destination.parent)
+        stage = Path(stage_name)
+        try:
+            with os.fdopen(stage_fd, "wb") as stream:
+                stream.write(candidate_data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(stage, initial_destination["mode"])
+            if not _release_lease_check(lease, owner):
+                raise _TransactionFailure("runtime.lease-lost")
+            _guard(task_root, inputs, boundaries, initial_destination)
+            installer = boundaries.get("replace", os.replace)
+            install_calls += 1
+            installed = True
+            installer(str(stage), str(destination))
+            if stage.exists() or destination.read_bytes() != candidate_data:
+                raise _TransactionFailure("runtime.install-failed", installed=True)
+        except BaseException:
+            if stage.exists():
+                stage.unlink()
+            raise
+        if not _release_lease_check(lease, owner):
+            raise _TransactionFailure("runtime.lease-lost", installed=True)
+        _guard(task_root, inputs, boundaries, {"size": len(candidate_data), "sha256": _digest(candidate_data)})
+        # The consumed marker is durable before any child can be spawned.
+        _write_exclusive(attempt, b"started\n")
+        starter = boundaries.get("spawn")
+        if not callable(starter):
+            raise _TransactionFailure("runtime.spawn-failed", installed=True)
+        spawn_calls += 1
+        try:
+            child = starter()
+        except Exception as exc:
+            raise _TransactionFailure("runtime.spawn-failed", installed=True) from exc
+        child_check = boundaries.get("child_identity")
+        if not callable(child_check) or not child_check(child):
+            raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
+        observer = boundaries.get("observe")
+        if not callable(observer):
+            raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
+        try:
+            observed = observer(child)
+        except TimeoutError as exc:
+            raise _TransactionFailure("runtime.timeout", installed=True, child=child) from exc
+        except InterruptedError as exc:
+            raise _TransactionFailure("runtime.cancelled", installed=True, child=child) from exc
+        except Exception as exc:
+            raise _TransactionFailure("runtime.observation-failed", installed=True, child=child) from exc
+        if not isinstance(observed, Mapping) or set(observed) != set(SIGNALS):
+            raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
+        if any(value not in SIGNAL_VALUES for value in observed.values()):
+            raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
+        if not child_check(child):
+            raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
+        shutdown = boundaries.get("shutdown")
+        if not callable(shutdown):
+            raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
+        shutdown_calls += 1
+        if shutdown(child) is not True:
+            raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
+        _atomic_json(attempt, {"state": "consumed", "version": 1})
+        _cleanup_journal(backup, journal)
+        result = _record(
+            "eligible",
+            "none",
+            install_calls=install_calls,
+            spawn_calls=spawn_calls,
+            shutdown_calls=shutdown_calls,
+            signals=observed,
+        )
+        return result if validate_record(result) else _record("blocked", "runtime.observation-failed")
+    except _TransactionFailure as failure:
+        reason = failure.reason if failure.reason in REASONS else "runtime.observation-failed"
+        if failure.child is not None:
+            child_check = boundaries.get("child_identity")
+            shutdown = boundaries.get("shutdown")
+            if callable(child_check) and callable(shutdown):
+                try:
+                    if child_check(failure.child):
+                        shutdown_calls += 1
+                        shutdown(failure.child)
+                except Exception:
+                    pass
+        if installed and backup is not None and journal is not None:
+            restore_calls += 1
+            if _restore_backup(backup, journal, Path(inputs["destination"]), boundaries):
+                _cleanup_journal(backup, journal)
+                _atomic_json(attempt, {"state": "consumed", "version": 1})
+                result = _record(
+                    "recovered",
+                    reason,
+                    install_calls=install_calls,
+                    spawn_calls=spawn_calls,
+                    shutdown_calls=shutdown_calls,
+                    restore_calls=restore_calls,
+                    rollback_verified=True,
+                )
+            else:
+                result = _record(
+                    "rollback-blocked",
+                    "runtime.rollback-failed",
+                    install_calls=install_calls,
+                    spawn_calls=spawn_calls,
+                    shutdown_calls=shutdown_calls,
+                    restore_calls=restore_calls,
+                )
+            return result
+        return _record("blocked", reason, install_calls=install_calls, spawn_calls=spawn_calls)
+    except (OSError, ValueError, TypeError, KeyError) as failure:
+        reason = "runtime.install-failed" if not installed else "runtime.rollback-failed"
+        if installed and backup is not None and journal is not None:
+            restore_calls += 1
+            restored = _restore_backup(backup, journal, Path(inputs["destination"]), boundaries)
+            if restored:
+                _cleanup_journal(backup, journal)
+                _atomic_json(attempt, {"state": "consumed", "version": 1})
+                return _record(
+                    "recovered",
+                    reason,
+                    install_calls=install_calls,
+                    spawn_calls=spawn_calls,
+                    shutdown_calls=shutdown_calls,
+                    restore_calls=restore_calls,
+                    rollback_verified=True,
+                )
+        return _record("rollback-blocked" if installed else "blocked", reason, install_calls=install_calls, spawn_calls=spawn_calls, restore_calls=restore_calls)
+    finally:
+        _release_lease(lease, owner)
+
+
+def _release_lease_check(lease: Path, owner: str) -> bool:
+    try:
+        info = lease.lstat()
+        marker = lease / "owner"
+        marker_info = marker.lstat()
+        return (
+            stat.S_ISDIR(info.st_mode)
+            and not stat.S_ISLNK(info.st_mode)
+            and info.st_uid == os.getuid()
+            and stat.S_IMODE(info.st_mode) == 0o700
+            and stat.S_ISREG(marker_info.st_mode)
+            and not stat.S_ISLNK(marker_info.st_mode)
+            and marker.read_text(encoding="ascii") == owner + "\n"
+        )
+    except (OSError, UnicodeError):
+        return False
