@@ -2133,13 +2133,13 @@ def run_transaction(
         # Recover an interrupted install before refusing a repeated attempt.
         journal_path = task_root / ".phase21-journal.json"
         backup_path = task_root / ".phase21-original-backup"
-        journal = journal_path
-        backup = backup_path
         journal_present = journal_path.exists() or journal_path.is_symlink()
         backup_present = backup_path.exists() or backup_path.is_symlink()
         if journal_present or backup_present:
             if not journal_present:
                 return _record("rollback-blocked", "runtime.rollback-failed")
+            journal = journal_path
+            backup = backup_path
             try:
                 journal_value = _json_no_duplicates(_decode_utf8(journal_path))
                 if not _valid_recovery_journal(journal_value, backup_path, destination_path):
