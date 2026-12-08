@@ -2032,9 +2032,12 @@ def _retroarch_bundle_identity(executable: str | Path) -> dict[str, Any]:
 def _configured_core_directory(owner_config: str | Path, application: Mapping[str, Any]) -> tuple[Path, dict[str, Any]]:
     """Read the live app's config and accept only the two fixed RetroArch core mappings."""
     config_path = Path(owner_config)
-    config_bytes, config_identity = _read_verified_regular_bytes(
-        config_path, limit=1024 * 1024, allowed_uids={os.getuid()}
-    )
+    try:
+        config_bytes, config_identity = _read_verified_regular_bytes(
+            config_path, limit=1024 * 1024, allowed_uids={os.getuid()}
+        )
+    except RuntimeError as exc:
+        raise PrivateInputError("runtime.route-unverified") from exc
     try:
         config_text = config_bytes.decode("utf-8", errors="strict")
     except UnicodeDecodeError as exc:
@@ -2056,7 +2059,7 @@ def _configured_core_directory(owner_config: str | Path, application: Mapping[st
         configured_path = Path(configured[0])
         canonical = configured_path.resolve(strict=True)
         info = canonical.lstat()
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         raise PrivateInputError("runtime.route-unverified") from exc
     if (
         str(configured_path) != str(canonical)
@@ -2068,12 +2071,16 @@ def _configured_core_directory(owner_config: str | Path, application: Mapping[st
     try:
         home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
         home_info = home.lstat()
-    except (KeyError, OSError) as exc:
+    except (KeyError, OSError, RuntimeError) as exc:
         raise PrivateInputError("runtime.route-unverified") from exc
     if not stat.S_ISDIR(home_info.st_mode) or home_info.st_uid != os.getuid():
         raise PrivateInputError("runtime.route-unverified")
     bundle = Path(str(application.get("bundle_path", "")))
-    if not bundle.is_absolute() or str(bundle.resolve(strict=True)) != str(bundle):
+    try:
+        canonical_bundle = bundle.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise PrivateInputError("runtime.route-unverified") from exc
+    if not bundle.is_absolute() or str(canonical_bundle) != str(bundle):
         raise PrivateInputError("runtime.route-unverified")
     approved_candidates = (
         bundle / "Contents" / "Resources" / "cores",
@@ -2084,7 +2091,7 @@ def _configured_core_directory(owner_config: str | Path, application: Mapping[st
         try:
             resolved = candidate.resolve(strict=True)
             candidate_info = resolved.lstat()
-        except OSError:
+        except (OSError, RuntimeError):
             continue
         if (
             str(candidate) == str(resolved)
@@ -2696,7 +2703,7 @@ def _assess(
                                 }
                         except PrivateInputError as exc:
                             status, reason = "blocked", exc.reason
-                        except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
+                        except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
                             status, reason = "blocked", "runtime.identity-changed"
             else:
                 status, reason = admission.get("decision", "invalid"), admission.get("reason", "scene-receipt-invalid")
@@ -2711,7 +2718,7 @@ def _assess(
             status, reason = "blocked", exc.reason
             if admission_status == "not-assessed":
                 admission_reason = scene_reason = exc.reason
-    except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
         status, reason = "blocked", "runtime.inspection-failed"
         if admission_status == "not-assessed":
             admission_reason = scene_reason = reason

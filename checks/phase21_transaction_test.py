@@ -1886,6 +1886,32 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             finally:
                 shutil.rmtree(store)
 
+    def test_configured_core_symlink_loop_is_fixed_route_refusal(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-config-loop-") as directory:
+            root = Path(directory)
+            bundle = root / "RetroArch.app"
+            cores = bundle / "Contents" / "Resources" / "cores"
+            cores.mkdir(parents=True)
+            loop = root / "core-loop"
+            loop.symlink_to(loop)
+            config = root / "owner.cfg"
+            config.write_text(f'libretro_directory = "{loop}"\n', encoding="utf-8")
+            original_resolve = Path.resolve
+
+            def injected_loop(path, *args, **kwargs):
+                if path == loop:
+                    raise RuntimeError("synthetic symlink loop")
+                return original_resolve(path, *args, **kwargs)
+
+            with (
+                patch.object(owner_module.Path, "resolve", injected_loop),
+                self.assertRaises(owner_module.PrivateInputError) as refused,
+            ):
+                owner_module._configured_core_directory(
+                    config.resolve(), {"bundle_path": str(bundle.resolve())}
+                )
+            self.assertEqual(refused.exception.reason, "runtime.route-unverified")
+
     def test_deeply_nested_request_returns_the_fixed_refusal_record(self) -> None:
         controls = {name: "passed" for name in (
             "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
