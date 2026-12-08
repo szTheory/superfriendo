@@ -1871,7 +1871,11 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             executable.chmod(0o700)
             info_path = contents / "Info.plist"
 
-            def write_info(bundle_identifier: object, build_value: object = "1.22.2") -> None:
+            def write_info(
+                bundle_identifier: object,
+                build_value: object = "1.22.2",
+                version_value: object = "1.22.2",
+            ) -> None:
                 with info_path.open("wb") as stream:
                     plistlib.dump(
                         {
@@ -1879,7 +1883,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                             "CFBundleExecutable": "RetroArch",
                             "CFBundleName": "RetroArch",
                             "CFBundlePackageType": "APPL",
-                            "CFBundleShortVersionString": "1.22.2",
+                            "CFBundleShortVersionString": version_value,
                             "CFBundleVersion": build_value,
                         },
                         stream,
@@ -1898,6 +1902,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             ):
                 identity = owner_module._retroarch_bundle_identity(executable.resolve())
                 self.assertEqual(identity["bundle_identifier"], "com.libretro.RetroArch")
+                self.assertEqual(identity["version"], "1.22.2")
                 self.assertEqual(identity["architectures"], ["arm64", "x86_64"])
                 self.assertEqual(identity["cdhash"], "a" * 40)
                 write_info("com.example.Unrelated")
@@ -1919,6 +1924,12 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     self.assertEqual(invalid_build.exception.reason, "runtime.route-unverified")
                 for valid_build in ("1", "1.22", "1.22.2"):
                     self.assertTrue(owner_module._valid_cf_bundle_version(valid_build))
+                for malformed_version in (True, 1, "1.22", "1.22.2-beta", "1.22.2.3", "1..2", "1.22."):
+                    write_info("com.libretro.RetroArch", version_value=malformed_version)
+                    with self.assertRaises(owner_module.PrivateInputError) as invalid_version:
+                        owner_module._retroarch_bundle_identity(executable.resolve())
+                    self.assertEqual(invalid_version.exception.reason, "runtime.route-unverified")
+                self.assertTrue(owner_module._valid_cf_bundle_short_version("1.22.2"))
 
     def test_system_owned_executable_requires_trusted_retroarch_identity(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-system-retroarch-") as directory:
@@ -1946,6 +1957,12 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 self.assertFalse(
                     owner_module._trusted_retroarch_application(
                         str(executable.resolve()), dict(trusted_application, build=malformed_build)
+                    )
+                )
+            for malformed_version in (True, 1, "1.22", "1.22.2-beta", "1.22.2.3"):
+                self.assertFalse(
+                    owner_module._trusted_retroarch_application(
+                        str(executable.resolve()), dict(trusted_application, version=malformed_version)
                     )
                 )
 

@@ -1662,6 +1662,11 @@ def _valid_cf_bundle_version(value: Any) -> bool:
     return type(value) is str and re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", value) is not None
 
 
+def _valid_cf_bundle_short_version(value: Any) -> bool:
+    """Accept exactly three numeric components for CFBundleShortVersionString."""
+    return type(value) is str and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) is not None
+
+
 def _trusted_retroarch_application(raw_path: str, application: Any) -> bool:
     if not isinstance(application, Mapping):
         return False
@@ -1678,8 +1683,7 @@ def _trusted_retroarch_application(raw_path: str, application: Any) -> bool:
         or application.get("team_identifier") not in RETROARCH_TEAM_IDENTIFIERS
         or not isinstance(architectures, list)
         or "arm64" not in architectures
-        or not isinstance(application.get("version"), str)
-        or re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][A-Za-z0-9.-]+)?", application["version"]) is None
+        or not _valid_cf_bundle_short_version(application.get("version"))
         or not _valid_cf_bundle_version(application.get("build"))
         or not isinstance(application.get("cdhash"), str)
         or re.fullmatch(r"[0-9a-f]{40}", application["cdhash"]) is None
@@ -1857,8 +1861,7 @@ def _retroarch_bundle_identity(executable: str | Path) -> dict[str, Any]:
         or not isinstance(bundle_name, str)
         or not bundle_name.startswith("RetroArch")
         or info.get("CFBundlePackageType") != "APPL"
-        or not isinstance(version, str)
-        or not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][A-Za-z0-9.-]+)?", version)
+        or not _valid_cf_bundle_short_version(version)
         or not _valid_cf_bundle_version(build)
     ):
         raise PrivateInputError("runtime.route-unverified")
