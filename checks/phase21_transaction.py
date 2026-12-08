@@ -79,6 +79,7 @@ _ADMISSION_REFUSALS = {
     "snes.declared-size-invalid",
     "snes.declared-size-mismatch",
     "phase20.battery-route-required",
+    "phase21.battery-route-required",
 }
 _ADMISSION_OUTCOMES = {
     "admitted": "admitted",
@@ -221,7 +222,16 @@ def _parse_tsv(path: Path, expected_columns: int | None) -> list[list[str]]:
 
 def _parse_admission(path: Path) -> dict[str, str]:
     rows = _parse_tsv(path, 2)
-    allowed = {"decision", "reason", "profile", "sram-bytes", "bus-records", "dma-bytes"}
+    allowed = {
+        "decision",
+        "reason",
+        "profile",
+        "sram-bytes",
+        "bus-records",
+        "dma-bytes",
+        "input-size",
+        "input-sha256",
+    }
     values: dict[str, str] = {}
     decision_index = -1
     for index, (key, value) in enumerate(rows):
@@ -232,6 +242,14 @@ def _parse_admission(path: Path) -> dict[str, str]:
             decision_index = index
     if decision_index != len(rows) - 1 or values.get("decision") not in _ADMISSION_OUTCOMES:
         raise _InvalidReceipt
+    identity_keys = {"input-size", "input-sha256"}
+    if set(values).intersection(identity_keys):
+        if set(values).intersection(identity_keys) != identity_keys:
+            raise _InvalidReceipt
+        if not re.fullmatch(r"(?:0|[1-9][0-9]*)", values["input-size"]) or not _HEX.fullmatch(
+            values["input-sha256"]
+        ):
+            raise _InvalidReceipt
     return values
 
 
@@ -351,6 +369,7 @@ def _scene_result(
     rows: list[list[str]],
     admission: Mapping[str, str],
     evidence: Mapping[str, Mapping[str, Any]],
+    identities: Mapping[str, Any],
 ) -> dict[str, Any]:
     dispositions: dict[str, str] = {}
     final: dict[str, str] = {}
@@ -402,6 +421,12 @@ def _scene_result(
     if admission_decision == "admitted":
         if "reason" in admission:
             raise _InvalidReceipt
+        if "input-size" in admission and (
+            type(identities.get("image_size")) is not int
+            or int(admission["input-size"]) != identities.get("image_size")
+            or admission["input-sha256"] != identities.get("image_identity")
+        ):
+            raise _StaleEvidence
         if (
             admission.get("profile") != "s0-ntsc-lorom-sram"
             or admission.get("sram-bytes") not in {"2048", "4096", "8192", "16384", "32768"}
@@ -425,7 +450,9 @@ def _scene_result(
         refusal = admission.get("reason", "")
         if (
             _REASON_OUTCOME.get(refusal) != admission_decision
-            or set(admission).intersection({"profile", "sram-bytes", "bus-records", "dma-bytes"})
+            or set(admission).intersection(
+                {"profile", "sram-bytes", "bus-records", "dma-bytes", "input-size", "input-sha256"}
+            )
             or any(value != "not-assessed" for value in dispositions.values())
         ):
             raise _InvalidReceipt
@@ -468,7 +495,7 @@ def evaluate_receipts(root: str | Path, identities: Mapping[str, Any]) -> dict[s
                 normalized.append(fields[:2])
             else:
                 normalized.append(fields)
-        return _scene_result(normalized, admission, evidence)
+        return _scene_result(normalized, admission, evidence, identities)
     except _StaleEvidence:
         return {"decision": "invalid", "reason": "scene-evidence-stale", "exit_code": 2, "areas": {}}
     except (_InvalidReceipt, OSError, KeyError, TypeError, ValueError):
