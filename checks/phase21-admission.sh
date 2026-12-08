@@ -50,7 +50,7 @@ TASK_OWNED_ROOT=0
 TASK_ROOT=
 FAILURE_STAGE=argument-validation
 if [ "$MODE" = controls ]; then
-  TASK_ROOT=$(mktemp -d "$TEMP_BASE/superfriendo-phase21-admission.XXXXXX") || {
+  TASK_ROOT=$(mktemp -d "$TEMP_BASE/xkq-phase21-admission.XXXXXX") || {
     echo 'ENV: phase21 admission cannot create task-owned scratch' >&2
     exit 2
   }

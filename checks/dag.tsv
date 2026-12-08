@@ -97,5 +97,7 @@ prism-build	4	-	lane not audited for parallel use; exclusive; writes build/check
 prism-replay	4	scenario-replay	lane not audited for parallel use; exclusive; writes build/check/work/prism-replay and shares the consumer-build tree with scenario-replay through consumer_ensure (rebuild is build-relocate rm -rf of consumer-build), so the two rows must never overlap under --workers N above 1
 core-mutants-hirom	4	-	lane not audited for parallel use; scheduled; builds and runs only disposable temp copies; ensure_s0_fixtures and ensure_cart_fixtures write under CHECK_OUT
 core-mutants-sram	4	-	lane not audited for parallel use; scheduled; builds and runs only disposable temp copies; ensure_s0_fixtures and ensure_cart_fixtures write under CHECK_OUT
+phase21-transaction-controls	1	-	self-contained synthetic transaction controls use invocation-owned temporary roots and fake child processes
+phase21-admission	4	-	generated admission fixtures and relocated package/probe outputs stay in invocation-owned task scratch
 libretro-link	4	-	owner-local; normal package/module build uses at most four CMake jobs and an invocation-owned relocated prefix and scratch directory
 libretro-contract	4	-	owner-local; source fixture generation, relocated package/module/mock build and headless/mock outputs stay under the invocation-owned scratch directory

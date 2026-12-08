@@ -221,7 +221,7 @@ def create_private_root(
             boundary=boundary,
         ):
             raise PrivateInputError("runtime.root-invalid")
-        name = f"superfriendo-phase21-owner-{os.getpid()}-{uuid.uuid4().hex}"
+        name = f"xkq-phase21-owner-{os.getpid()}-{uuid.uuid4().hex}"
         root = parent / name
         _check_private_directory(parent, parent_identity, parent_fd)
         try:
@@ -3001,7 +3001,7 @@ def _recover_pending_root_cleanups(
     boundary: Callable[[str], None] | None = None,
 ) -> bool:
     """Resume only recognizable, locked task-root cleanup bindings in this pinned temp parent."""
-    prefix = ".superfriendo-phase21-owner-"
+    prefix = ".xkq-phase21-owner-"
     suffix = ".phase21-cleanup.json"
     parent_locked = False
     try:
@@ -3013,9 +3013,9 @@ def _recover_pending_root_cleanups(
             parent_locked = True
         _check_private_directory(parent, parent_identity, parent_fd)
         entries = set(os.listdir(parent_fd))
-        root_pattern = re.compile(r"superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}")
+        root_pattern = re.compile(r"xkq-phase21-owner-[0-9]+-[a-f0-9]{32}")
         for entry_name in entries:
-            if re.fullmatch(r"\.\.superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}", entry_name):
+            if re.fullmatch(r"\.\.xkq-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}", entry_name):
                 return False
             if entry_name.startswith(prefix) and entry_name.endswith(suffix):
                 candidate_root = entry_name[1 : -len(suffix)]
@@ -3025,7 +3025,7 @@ def _recover_pending_root_cleanups(
             if not binding_name.startswith(prefix) or not binding_name.endswith(suffix):
                 continue
             root_name = binding_name[1 : -len(suffix)]
-            if re.fullmatch(r"superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}", root_name) is None:
+            if re.fullmatch(r"xkq-phase21-owner-[0-9]+-[a-f0-9]{32}", root_name) is None:
                 return False
             binding_fd = os.open(
                 binding_name,
@@ -3136,7 +3136,7 @@ def _recover_pending_root_cleanups(
             if any(
                 name.startswith(prefix) and name.endswith(suffix)
                 or re.fullmatch(
-                    r"\.\.superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}",
+                    r"\.\.xkq-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}",
                     name,
                 )
                 for name in remaining
@@ -3158,7 +3158,7 @@ def _recover_pending_root_cleanups(
             if any(
                 name.startswith(prefix) and name.endswith(suffix)
                 or re.fullmatch(
-                    r"\.\.superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}",
+                    r"\.\.xkq-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}",
                     name,
                 )
                 or root_pattern.fullmatch(name) is not None
@@ -3878,7 +3878,7 @@ def _validate_handoff_directory(store: Path) -> tuple[dict[str, Any], int]:
 def _owner_handoff_store(temp_parent: str | Path | None = None) -> Path:
     base = Path(temp_parent or tempfile.gettempdir()).resolve(strict=True)
     repo_id = hashlib.sha256(str(REPO_ROOT.resolve(strict=True)).encode("utf-8")).hexdigest()[:16]
-    name = f"superfriendo-phase21-handoff-{os.getuid()}-{repo_id}"
+    name = f"xkq-phase21-handoff-{os.getuid()}-{repo_id}"
     store = base / name
     parent_identity, parent_fd = _open_private_directory(base)
     store_fd = -1
