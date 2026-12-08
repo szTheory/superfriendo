@@ -7,15 +7,28 @@ export LC_ALL
 CONTROL=0
 CASE=
 PREFLIGHT=
+RETAIN_TESTED=0
+RETAIN_DIR=
 if [ "${1:-}" = --control ]; then
   [ "$#" -eq 1 ] || { echo 'usage: libretro-contract.sh [--control]' >&2; exit 2; }
   CONTROL=1
 elif [ "${1:-}" = --case ]; then
-  [ "$#" -eq 2 ] || { echo 'usage: libretro-contract.sh [--case lifecycle|outputs|sram]' >&2; exit 2; }
+  { [ "$#" -eq 2 ] || [ "$#" -eq 4 ]; } || {
+    echo 'usage: libretro-contract.sh [--case lifecycle|outputs|sram [--retain-tested PRIVATE_DIR]]' >&2
+    exit 2
+  }
   case "$2" in
     lifecycle|outputs|sram) CASE=$2 ;;
-    *) echo 'usage: libretro-contract.sh [--case lifecycle|outputs|sram]' >&2; exit 2 ;;
+    *) echo 'usage: libretro-contract.sh [--case lifecycle|outputs|sram [--retain-tested PRIVATE_DIR]]' >&2; exit 2 ;;
   esac
+  if [ "$#" -eq 4 ]; then
+    [ "$CASE" = sram ] && [ "$3" = --retain-tested ] && [ -n "$4" ] || {
+      echo 'usage: libretro-contract.sh [--case lifecycle|outputs|sram [--retain-tested PRIVATE_DIR]]' >&2
+      exit 2
+    }
+    RETAIN_TESTED=1
+    RETAIN_DIR=$4
+  fi
 elif [ "${1:-}" = --preflight-sram ]; then
   [ "$#" -eq 1 ] || { echo 'usage: libretro-contract.sh [--preflight-sram]' >&2; exit 2; }
   PREFLIGHT=sram
@@ -23,12 +36,104 @@ elif [ "${1:-}" = --preflight-sram-control ]; then
   [ "$#" -eq 1 ] || { echo 'usage: libretro-contract.sh [--preflight-sram-control]' >&2; exit 2; }
   PREFLIGHT=sram-control
 elif [ "$#" -ne 0 ]; then
-  echo 'usage: libretro-contract.sh [--control] | [--case lifecycle|outputs|sram] | [--preflight-sram|--preflight-sram-control]' >&2
+  echo 'usage: libretro-contract.sh [--control] | [--case lifecycle|outputs|sram [--retain-tested PRIVATE_DIR]] | [--preflight-sram|--preflight-sram-control]' >&2
   exit 2
 fi
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
+validate_retention_root() {
+  local path=$1 require_empty=${2:-1} resolved owner mode current_uid
+  case "$path" in
+    /*) ;;
+    *) echo 'ENV: libretro.contract retention directory must be an absolute canonical path' >&2; return 1 ;;
+  esac
+  [ -d "$path" ] && [ ! -L "$path" ] || {
+    echo 'ENV: libretro.contract retention directory must be an existing nonsymlink directory' >&2
+    return 1
+  }
+  resolved=$(cd "$path" 2>/dev/null && pwd -P) || {
+    echo 'ENV: libretro.contract retention directory could not be resolved' >&2
+    return 1
+  }
+  [ "$resolved" = "$path" ] || {
+    echo 'ENV: libretro.contract retention directory path is not canonical' >&2
+    return 1
+  }
+  [ "$resolved" != / ] || { echo 'ENV: libretro.contract retention directory cannot be a filesystem root' >&2; return 1; }
+  case "$resolved/" in
+    "$ROOT/"*) echo 'ENV: libretro.contract retention directory must be outside the source tree' >&2; return 1 ;;
+  esac
+  if [ "$require_empty" = 1 ]; then
+    [ -z "$(ls -A "$resolved" 2>/dev/null)" ] || {
+      echo 'ENV: libretro.contract retention directory must be empty' >&2
+      return 1
+    }
+  fi
+  owner=$(stat -f '%u' "$resolved" 2>/dev/null) || {
+    echo 'ENV: libretro.contract cannot inspect retention directory owner' >&2
+    return 1
+  }
+  mode=$(stat -f '%Lp' "$resolved" 2>/dev/null) || {
+    echo 'ENV: libretro.contract cannot inspect retention directory mode' >&2
+    return 1
+  }
+  current_uid=$(id -u) || return 1
+  [ "$owner" = "$current_uid" ] || {
+    echo 'ENV: libretro.contract retention directory must be owned by the invoking user' >&2
+    return 1
+  }
+  [ "$mode" = 700 ] || {
+    echo 'ENV: libretro.contract retention directory mode must be 0700' >&2
+    return 1
+  }
+}
+
+if [ "$RETAIN_TESTED" = 1 ]; then
+  command -v stat >/dev/null 2>&1 || { echo 'ENV: libretro.contract retention requires stat' >&2; exit 2; }
+  validate_retention_root "$RETAIN_DIR" || exit 2
+fi
+
+RETAIN_SOURCE_REVISION=
+RETAIN_SOURCE_BASELINE=e66d9ca4ebf95808e2e89a3fad45c90f599243c6
+verify_retention_provenance() {
+  local current_revision dirty_paths ignored_paths ignored_build_inputs
+  local source_paths=(CMakeLists.txt cmake c include libretro profiles)
+  git cat-file -e "$RETAIN_SOURCE_BASELINE^{commit}" 2>/dev/null || {
+    echo 'FAIL-REASON: libretro.contract-retention-baseline-missing' >&2
+    return 1
+  }
+  if ! git diff --quiet "$RETAIN_SOURCE_BASELINE" HEAD -- "${source_paths[@]}"; then
+    echo 'FAIL-REASON: libretro.contract-retention-source-closure-changed' >&2
+    return 1
+  fi
+  dirty_paths=$(git status --porcelain --untracked-files=all -- "${source_paths[@]}") || {
+    echo 'FAIL-REASON: libretro.contract-retention-source-status' >&2
+    return 1
+  }
+  [ -z "$dirty_paths" ] || {
+    echo 'FAIL-REASON: libretro.contract-retention-source-dirty' >&2
+    return 1
+  }
+  ignored_paths=$(git ls-files --others --ignored --exclude-standard -- "${source_paths[@]}") || {
+    echo 'FAIL-REASON: libretro.contract-retention-source-inventory' >&2
+    return 1
+  }
+  ignored_build_inputs=$(printf '%s\n' "$ignored_paths" | grep -Ev '(^|/)\.DS_Store$' || true)
+  [ -z "$ignored_build_inputs" ] || {
+    echo 'FAIL-REASON: libretro.contract-retention-ignored-source-input' >&2
+    return 1
+  }
+  current_revision=$(git rev-parse --verify HEAD) || {
+    echo 'FAIL-REASON: libretro.contract-retention-source-revision' >&2
+    return 1
+  }
+  RETAIN_SOURCE_REVISION=$current_revision
+}
+if [ "$RETAIN_TESTED" = 1 ]; then
+  verify_retention_provenance || exit 2
+fi
+
 for command_name in cmake clang lipo nm otool awk grep sed sort diff mktemp shasum; do
   command -v "$command_name" >/dev/null 2>&1 || {
     echo "ENV: libretro.contract requires '$command_name'" >&2
@@ -45,6 +150,9 @@ done
 }
 
 TASK_OWNED_WORK=1
+TASK_STAGING=
+TASK_STAGING_INODE=
+OUTPUT_CAPTURE_ACTIVE=0
 if [ -n "${CHECK_OUT:-}" ]; then
   mkdir -p "$CHECK_OUT" || { echo 'ENV: libretro.contract could not create CHECK_OUT' >&2; exit 2; }
   CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || { echo 'ENV: libretro.contract could not resolve CHECK_OUT' >&2; exit 2; }
@@ -70,12 +178,40 @@ fi
 cleanup() {
   status=$?
   trap - EXIT
+  if [ "${OUTPUT_CAPTURE_ACTIVE:-0}" = 1 ]; then
+    exec 1>&3 2>&4
+    OUTPUT_CAPTURE_ACTIVE=0
+  fi
+  if [ -n "${TASK_STAGING:-}" ] && [ -e "$TASK_STAGING" ]; then
+    staging_owner=$(stat -f '%u' "$TASK_STAGING" 2>/dev/null || true)
+    staging_mode=$(stat -f '%Lp' "$TASK_STAGING" 2>/dev/null || true)
+    staging_inode=$(stat -f '%i' "$TASK_STAGING" 2>/dev/null || true)
+    if validate_retention_root "$RETAIN_DIR" 0 >/dev/null 2>&1 &&
+       [ "$TASK_STAGING" = "$RETAIN_DIR/.candidate-staging.$$" ] &&
+       [ -d "$TASK_STAGING" ] && [ ! -L "$TASK_STAGING" ] &&
+       [ "$staging_owner" = "$(id -u)" ] && [ "$staging_mode" = 700 ] &&
+       [ -n "$TASK_STAGING_INODE" ] && [ "$staging_inode" = "$TASK_STAGING_INODE" ]; then
+      rm -rf "$TASK_STAGING" || status=2
+    else
+      echo 'CLEANUP-ERROR: retained candidate staging custody changed; staging preserved' >&2
+      status=2
+    fi
+  fi
   if [ "${TASK_OWNED_WORK:-0}" = 1 ] && [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
     rm -rf "$WORK" || status=2
   fi
-  if [ -n "${WORK:-}" ] && [ -e "$WORK" ]; then
+  if [ -n "${TASK_STAGING:-}" ] && [ -e "$TASK_STAGING" ]; then
+    echo 'CLEANUP-ERROR: retained candidate staging directory remains' >&2
+    status=2
+  elif [ -n "${WORK:-}" ] && [ -e "$WORK" ]; then
     echo 'CLEANUP-ERROR: task-owned libretro contract directory remains' >&2
     status=2
+  elif [ "${RETAIN_TESTED:-0}" = 1 ]; then
+    if [ "$status" -eq 0 ]; then
+      echo 'CLEANUP: task-owned libretro contract directory removed'
+    else
+      echo 'FAIL: retained SRAM contract failed; unpublished staging and private diagnostics were cleaned' >&2
+    fi
   else
     echo 'CLEANUP: task-owned libretro contract directory removed'
   fi
@@ -83,6 +219,12 @@ cleanup() {
 }
 trap cleanup EXIT
 WORK=$(cd "$WORK" && pwd -P) || { echo 'ENV: libretro.contract could not canonicalize task-owned directory' >&2; exit 2; }
+if [ "$RETAIN_TESTED" = 1 ]; then
+  chmod 700 "$WORK" || { echo 'ENV: libretro.contract could not secure task-owned retention diagnostics' >&2; exit 2; }
+  exec 3>&1 4>&2
+  exec >"$WORK/contract-output.log" 2>&1 || { echo 'ENV: libretro.contract could not secure private contract output' >&2; exit 2; }
+  OUTPUT_CAPTURE_ACTIVE=1
+fi
 TMPDIR="$WORK"
 export TMPDIR
 
@@ -220,10 +362,118 @@ if [ "$PREFLIGHT" = sram-control ]; then
       echo 'CONTROL: wrong-fixture-identity=detected id=cart-sram-pass' ;;
     *) printf '%s\n' "$reason" >&2; echo 'FAIL-REASON: libretro.contract-sram-control-identity-wrong-reason' >&2; exit 1 ;;
   esac
+  CONTROL_RETAIN_DIR="$WORK/retention-not-empty"
+  mkdir -m 700 "$CONTROL_RETAIN_DIR" || exit 2
+  printf '%s\n' 'synthetic-retention-guard' >"$CONTROL_RETAIN_DIR/marker" || exit 2
+  control_status=0
+  if reason=$(/bin/bash "$ROOT/checks/libretro-contract.sh" --case sram --retain-tested "$CONTROL_RETAIN_DIR" 2>&1); then
+    echo 'FAIL-REASON: libretro.contract-sram-control-retention-path-accepted' >&2
+    exit 1
+  else
+    control_status=$?
+  fi
+  if [ "$control_status" -ne 2 ] ||
+     ! printf '%s\n' "$reason" | grep -Fq 'ENV: libretro.contract retention directory must be empty' ||
+     printf '%s\n' "$reason" | grep -Fq 'preparing the normal relocated package' ||
+     [ "$(ls -A "$CONTROL_RETAIN_DIR")" != marker ]; then
+    printf '%s\n' "$reason" >&2
+    echo 'FAIL-REASON: libretro.contract-sram-control-retention-path-wrong-reason' >&2
+    exit 1
+  fi
+  echo 'CONTROL: nonempty-retention-path=refused before package preparation and writes'
   [ ! -e "$WORK/prepared" ] || { echo 'FAIL-REASON: libretro.contract-sram-control-package-preparation-entered' >&2; exit 1; }
-  echo 'SRAM-PREFLIGHT-CONTROL: missing-case=detected wrong-identity=detected package-preparation=not-entered'
+  echo 'SRAM-PREFLIGHT-CONTROL: missing-case=detected wrong-identity=detected retention-path=refused package-preparation=not-entered'
   exit 0
 fi
+
+publish_retained_candidate() {
+  local module_sha_after module_size_after manifest_sha_after staged_module_sha staged_module_size
+  local staged_manifest_sha fixture_pass_sha fixture_fail_sha fixture_pass_size fixture_fail_size
+  verify_retention_provenance || return 1
+  validate_retention_root "$RETAIN_DIR" || return 1
+  module_sha_after=$(shasum -a 256 "$MODULE" | awk '{print $1}') || return 1
+  module_size_after=$(wc -c <"$MODULE" | tr -d '[:space:]') || return 1
+  if [ "$module_sha_after" != "$MODULE_SHA" ] || [ "$module_size_after" != "$MODULE_SIZE" ]; then
+    echo 'FAIL-REASON: libretro.contract-retention-module-changed-before-copy' >&2
+    return 1
+  fi
+  manifest_sha_after=$(shasum -a 256 "$MANIFEST" | awk '{print $1}') || return 1
+  if [ "$manifest_sha_after" != "$PACKAGE_MANIFEST_SHA" ]; then
+    echo 'FAIL-REASON: libretro.contract-retention-manifest-changed-before-copy' >&2
+    return 1
+  fi
+  fixture_pass_sha=$(shasum -a 256 "$SRAM_PASS" | awk '{print $1}') || return 1
+  fixture_fail_sha=$(shasum -a 256 "$SRAM_FAIL" | awk '{print $1}') || return 1
+  fixture_pass_size=$(wc -c <"$SRAM_PASS" | tr -d '[:space:]') || return 1
+  fixture_fail_size=$(wc -c <"$SRAM_FAIL" | tr -d '[:space:]') || return 1
+  [ "$fixture_pass_size" = 32768 ] && [ "$fixture_fail_size" = 32768 ] || {
+    echo 'FAIL-REASON: libretro.contract-retention-fixture-size-changed' >&2
+    return 1
+  }
+  TASK_STAGING="$RETAIN_DIR/.candidate-staging.$$"
+  [ ! -e "$TASK_STAGING" ] || {
+    echo 'FAIL-REASON: libretro.contract-retention-staging-exists' >&2
+    TASK_STAGING=
+    return 1
+  }
+  mkdir -m 700 "$TASK_STAGING" || {
+    echo 'FAIL-REASON: libretro.contract-retention-staging-create' >&2
+    TASK_STAGING=
+    return 1
+  }
+  TASK_STAGING_INODE=$(stat -f '%i' "$TASK_STAGING") || return 1
+  cp -p "$MODULE" "$TASK_STAGING/xkq_libretro.dylib" || return 1
+  cp -R "$PREFIX" "$TASK_STAGING/moved-prefix" || return 1
+  staged_module_sha=$(shasum -a 256 "$TASK_STAGING/xkq_libretro.dylib" | awk '{print $1}') || return 1
+  staged_module_size=$(wc -c <"$TASK_STAGING/xkq_libretro.dylib" | tr -d '[:space:]') || return 1
+  staged_manifest_sha=$(shasum -a 256 "$TASK_STAGING/moved-prefix/share/xkq/package.sha256" | awk '{print $1}') || return 1
+  if [ "$staged_module_sha" != "$MODULE_SHA" ] || [ "$staged_module_size" != "$MODULE_SIZE" ] ||
+     [ "$staged_manifest_sha" != "$PACKAGE_MANIFEST_SHA" ]; then
+    echo 'FAIL-REASON: libretro.contract-retention-staged-identity' >&2
+    return 1
+  fi
+  {
+    printf 'format\t%s\n' 'xkq-retained-sram-candidate-v1'
+    printf 'contract\t%s\n' 'checks/libretro-contract.sh --case sram'
+    printf 'contract_result\t%s\n' PASS
+    printf 'sram_contract_case_count\t%s\n' "$expected_index"
+    printf 'module_size\t%s\n' "$MODULE_SIZE"
+    printf 'module_sha256\t%s\n' "$MODULE_SHA"
+    printf 'package_manifest_sha256\t%s\n' "$PACKAGE_MANIFEST_SHA"
+    printf 'source_revision\t%s\n' "$RETAIN_SOURCE_REVISION"
+    printf 'phase19_verified_revision\t%s\n' "$RETAIN_SOURCE_BASELINE"
+    printf 'source_closure\t%s\n' 'CMakeLists.txt,cmake,c,include,libretro,profiles'
+    printf 'source_closure_result\t%s\n' 'clean-and-matches-phase19'
+    printf 'fixture_cart_sram_pass_size\t%s\n' "$fixture_pass_size"
+    printf 'fixture_cart_sram_pass_sha256\t%s\n' "$fixture_pass_sha"
+    printf 'fixture_cart_sram_fail_size\t%s\n' "$fixture_fail_size"
+    printf 'fixture_cart_sram_fail_sha256\t%s\n' "$fixture_fail_sha"
+  } >"$TASK_STAGING/identity.tsv" || return 1
+  chmod 600 "$TASK_STAGING/identity.tsv" || return 1
+  [ -s "$TASK_STAGING/xkq_libretro.dylib" ] &&
+    [ -f "$TASK_STAGING/moved-prefix/lib/libxkq.a" ] &&
+    [ -f "$TASK_STAGING/moved-prefix/lib/cmake/xkq/xkqConfig.cmake" ] &&
+    [ -s "$TASK_STAGING/identity.tsv" ] || {
+      echo 'FAIL-REASON: libretro.contract-retention-staged-package-incomplete' >&2
+      return 1
+    }
+  [ ! -e "$RETAIN_DIR/candidate" ] || {
+    echo 'FAIL-REASON: libretro.contract-retention-destination-appeared' >&2
+    return 1
+  }
+  mv -n "$TASK_STAGING" "$RETAIN_DIR/candidate" || {
+    echo 'FAIL-REASON: libretro.contract-retention-publish' >&2
+    return 1
+  }
+  [ ! -e "$TASK_STAGING" ] || {
+    echo 'FAIL-REASON: libretro.contract-retention-publish-destination-exists' >&2
+    return 1
+  }
+  TASK_STAGING=
+  TASK_STAGING_INODE=
+  echo 'RETAINED: tested SRAM candidate and relocated package atomically published'
+}
+
 PREPARED="$WORK/prepared"
 mkdir "$PREPARED" || { echo 'ENV: libretro.contract could not create package preparation directory' >&2; exit 2; }
 
@@ -243,6 +493,7 @@ for prepared_file in "$MODULE" "$FAULT_MODULE" "$MOCK" "$RUNNER" "$PROFILE" "$MA
   [ -f "$prepared_file" ] || { echo 'FAIL-REASON: libretro.contract-prepared-input-missing' >&2; exit 1; }
 done
 MODULE_SHA=$(shasum -a 256 "$MODULE" | awk '{print $1}') || exit 2
+MODULE_SIZE=$(wc -c <"$MODULE" | tr -d '[:space:]') || exit 2
 PACKAGE_MANIFEST_SHA=$(shasum -a 256 "$MANIFEST" | awk '{print $1}') || exit 2
 printf 'ARTIFACT-IDENTITY: module_sha256=%s package_manifest_sha256=%s fixture_sha256=%s fixture_bytes=%s header_revision=%s header_sha256=%s\n' \
   "$MODULE_SHA" "$PACKAGE_MANIFEST_SHA" "$CONTENT_SHA" "$CONTENT_SIZE" \
@@ -441,10 +692,22 @@ if [ -z "$CASE" ] || [ "$CASE" = sram ]; then
       echo 'FAIL-REASON: libretro.contract-sram-case-count' >&2
       exit 1
     }
+  MODULE_SHA_AFTER=$(shasum -a 256 "$MODULE" | awk '{print $1}') || exit 2
+  MODULE_SIZE_AFTER=$(wc -c <"$MODULE" | tr -d '[:space:]') || exit 2
+  if [ "$MODULE_SHA_AFTER" != "$MODULE_SHA" ] || [ "$MODULE_SIZE_AFTER" != "$MODULE_SIZE" ]; then
+    echo 'FAIL-REASON: libretro.contract-sram-tested-module-changed' >&2
+    exit 1
+  fi
+  echo 'SRAM-MODULE-IDENTITY: unchanged-before-and-after-contract=pass'
 fi
 
 if [ "$CASE" = sram ]; then
-  echo 'PASS: exact module SRAM contract cases completed'
+  if [ "$RETAIN_TESTED" = 1 ]; then
+    publish_retained_candidate || exit 1
+    printf '%s\n' 'PASS: exact module SRAM contract cases completed' >&3
+  else
+    echo 'PASS: exact module SRAM contract cases completed'
+  fi
 else
   echo 'PASS: moved headless runner and exact module independently reproduced the S0 diagnostic signals'
 fi
