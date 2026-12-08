@@ -1657,6 +1657,11 @@ def _record_fingerprint(record: Mapping[str, Any]) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def _valid_cf_bundle_version(value: Any) -> bool:
+    """Accept Apple's machine-readable one-to-three-integer build version format."""
+    return type(value) is str and re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", value) is not None
+
+
 def _trusted_retroarch_application(raw_path: str, application: Any) -> bool:
     if not isinstance(application, Mapping):
         return False
@@ -1675,8 +1680,7 @@ def _trusted_retroarch_application(raw_path: str, application: Any) -> bool:
         or "arm64" not in architectures
         or not isinstance(application.get("version"), str)
         or re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][A-Za-z0-9.-]+)?", application["version"]) is None
-        or not isinstance(application.get("build"), str)
-        or not application["build"]
+        or not _valid_cf_bundle_version(application.get("build"))
         or not isinstance(application.get("cdhash"), str)
         or re.fullmatch(r"[0-9a-f]{40}", application["cdhash"]) is None
         or not isinstance(plist_identity, Mapping)
@@ -1855,8 +1859,7 @@ def _retroarch_bundle_identity(executable: str | Path) -> dict[str, Any]:
         or info.get("CFBundlePackageType") != "APPL"
         or not isinstance(version, str)
         or not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][A-Za-z0-9.-]+)?", version)
-        or not isinstance(build, (str, int))
-        or not str(build)
+        or not _valid_cf_bundle_version(build)
     ):
         raise PrivateInputError("runtime.route-unverified")
     verify_code, _verify_out, _verify_err = _run_bounded(
@@ -1898,7 +1901,7 @@ def _retroarch_bundle_identity(executable: str | Path) -> dict[str, Any]:
         "bundle_path": str(bundle),
         "bundle_identifier": bundle_id,
         "version": version,
-        "build": str(build),
+        "build": build,
         "architectures": architectures,
         "team_identifier": signature_fields["TeamIdentifier"],
         "cdhash": signature_fields["CDHash"],

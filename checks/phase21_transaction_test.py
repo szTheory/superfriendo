@@ -1697,7 +1697,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     "executable": str(executable.resolve()),
                     "bundle_identifier": "com.libretro.RetroArch",
                     "version": "1.22.2",
-                    "build": "synthetic",
+                    "build": "1.22.2",
                     "architectures": ["arm64"],
                     "team_identifier": "UK699V5ZS8",
                     "cdhash": "a" * 40,
@@ -1730,7 +1730,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             executable.chmod(0o700)
             info_path = contents / "Info.plist"
 
-            def write_info(bundle_identifier: object) -> None:
+            def write_info(bundle_identifier: object, build_value: object = "1.22.2") -> None:
                 with info_path.open("wb") as stream:
                     plistlib.dump(
                         {
@@ -1739,7 +1739,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                             "CFBundleName": "RetroArch",
                             "CFBundlePackageType": "APPL",
                             "CFBundleShortVersionString": "1.22.2",
-                            "CFBundleVersion": "synthetic-build",
+                            "CFBundleVersion": build_value,
                         },
                         stream,
                     )
@@ -1771,6 +1771,13 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     with self.assertRaises(owner_module.PrivateInputError) as nested_plist:
                         owner_module._retroarch_bundle_identity(executable.resolve())
                 self.assertEqual(nested_plist.exception.reason, "runtime.route-unverified")
+                for malformed_build in (True, 1, "", "synthetic-build", "1.2.3.4", "1..2"):
+                    write_info("com.libretro.RetroArch", malformed_build)
+                    with self.assertRaises(owner_module.PrivateInputError) as invalid_build:
+                        owner_module._retroarch_bundle_identity(executable.resolve())
+                    self.assertEqual(invalid_build.exception.reason, "runtime.route-unverified")
+                for valid_build in ("1", "1.22", "1.22.2"):
+                    self.assertTrue(owner_module._valid_cf_bundle_version(valid_build))
 
     def test_system_owned_executable_requires_trusted_retroarch_identity(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-system-retroarch-") as directory:
@@ -1785,7 +1792,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "bundle_path": str(bundle),
                 "bundle_identifier": "com.libretro.RetroArch",
                 "version": "1.22.2",
-                "build": "synthetic-build",
+                "build": "1.22.2",
                 "architectures": ["arm64"],
                 "team_identifier": "UK699V5ZS8",
                 "cdhash": "a" * 40,
@@ -1793,6 +1800,13 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             }
             real_fstat = os.fstat
             executable_inode = executable.stat().st_ino
+
+            for malformed_build in (True, 1, "", "synthetic-build", "1.2.3.4"):
+                self.assertFalse(
+                    owner_module._trusted_retroarch_application(
+                        str(executable.resolve()), dict(trusted_application, build=malformed_build)
+                    )
+                )
 
             def report_system_owner(fd: int):
                 actual = real_fstat(fd)
@@ -1869,7 +1883,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "bundle_path": str(bundle),
                 "bundle_identifier": "com.libretro.RetroArch",
                 "version": "1.22.2",
-                "build": "synthetic-build",
+                "build": "1.22.2",
                 "architectures": ["arm64"],
                 "team_identifier": "UK699V5ZS8",
                 "cdhash": "a" * 40,
@@ -2234,7 +2248,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                         "bundle_path": str(Path(directory).resolve() / "RetroArch.app"),
                         "bundle_identifier": "com.libretro.RetroArch",
                         "version": "1.22.2",
-                        "build": "synthetic-build",
+                        "build": "1.22.2",
                         "architectures": ["arm64"],
                         "team_identifier": "UK699V5ZS8",
                         "cdhash": "a" * 40,
