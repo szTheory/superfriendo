@@ -1772,9 +1772,14 @@ def _retroarch_bundle_identity(executable: str | Path) -> dict[str, Any]:
         plist_bytes, plist_identity = _read_verified_regular_bytes(
             plist_path, limit=256 * 1024, allowed_uids={0, os.getuid()}
         )
-        info = plistlib.loads(plist_bytes)
-    except (OSError, ValueError, plistlib.InvalidFileException) as exc:
+    except (OSError, ValueError) as exc:
         raise PrivateInputError("runtime.identity-changed") from exc
+    try:
+        info = plistlib.loads(plist_bytes)
+    except Exception as exc:
+        # The plist is external application metadata. Parser failures, including
+        # malformed nested values, must be a fixed refusal rather than a traceback.
+        raise PrivateInputError("runtime.route-unverified") from exc
     if not isinstance(info, dict):
         raise PrivateInputError("runtime.route-unverified")
     bundle_id = info.get("CFBundleIdentifier")
@@ -1783,7 +1788,8 @@ def _retroarch_bundle_identity(executable: str | Path) -> dict[str, Any]:
     version = info.get("CFBundleShortVersionString")
     build = info.get("CFBundleVersion")
     if (
-        bundle_id not in RETROARCH_BUNDLE_IDENTIFIERS
+        not isinstance(bundle_id, str)
+        or bundle_id not in RETROARCH_BUNDLE_IDENTIFIERS
         or executable_name != resolved.name
         or not isinstance(bundle_name, str)
         or not bundle_name.startswith("RetroArch")

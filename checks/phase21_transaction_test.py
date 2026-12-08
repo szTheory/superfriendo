@@ -1663,7 +1663,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             executable.chmod(0o700)
             info_path = contents / "Info.plist"
 
-            def write_info(bundle_identifier: str) -> None:
+            def write_info(bundle_identifier: object) -> None:
                 with info_path.open("wb") as stream:
                     plistlib.dump(
                         {
@@ -1694,6 +1694,15 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 write_info("com.example.Unrelated")
                 with self.assertRaises(owner_module.PrivateInputError):
                     owner_module._retroarch_bundle_identity(executable.resolve())
+                write_info(["com.libretro.RetroArch"])
+                with self.assertRaises(owner_module.PrivateInputError) as malformed_id:
+                    owner_module._retroarch_bundle_identity(executable.resolve())
+                self.assertEqual(malformed_id.exception.reason, "runtime.route-unverified")
+                write_info("com.libretro.RetroArch")
+                with patch.object(owner_module.plistlib, "loads", side_effect=RecursionError("synthetic nesting")):
+                    with self.assertRaises(owner_module.PrivateInputError) as nested_plist:
+                        owner_module._retroarch_bundle_identity(executable.resolve())
+                self.assertEqual(nested_plist.exception.reason, "runtime.route-unverified")
 
     def test_system_owned_executable_requires_trusted_retroarch_identity(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-system-retroarch-") as directory:
