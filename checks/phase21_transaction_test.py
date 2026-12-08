@@ -1154,6 +1154,63 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertNotIn(str(root), json.dumps(record))
             remove_root.assert_called_once_with(root)
 
+    def test_assessment_lease_acquisition_interrupt_removes_only_owned_partial_state(self) -> None:
+        for interrupted_at in (
+            "after-root-created",
+            "after-lease-directory",
+            "after-lease-marker-created",
+        ):
+            with self.subTest(boundary=interrupted_at), tempfile.TemporaryDirectory(
+                prefix="phase21-assess-lease-cancel-"
+            ) as directory:
+                temp_root = Path(directory)
+
+                def interrupt(boundary):
+                    if boundary == interrupted_at:
+                        raise KeyboardInterrupt
+
+                with (
+                    patch.object(owner_module.tempfile, "gettempdir", return_value=str(temp_root)),
+                    patch.object(owner_module, "run_retained_controls") as retained,
+                ):
+                    record = owner_module._assess(
+                        None,
+                        stage="assess",
+                        setup_boundary=interrupt,
+                    )
+
+                self.assertEqual((record["status"], record["decision_reason"]), ("blocked", "runtime.cancelled"))
+                self.assertEqual(record["effects"], {"install": 0, "launch": 0, "shutdown": 0, "restore": 0})
+                self.assertTrue(record["cleanup"]["scratch_removed"])
+                self.assertEqual(list(temp_root.iterdir()), [])
+                retained.assert_not_called()
+
+    def test_assessment_preserves_unowned_partial_lease_entry_on_interrupt(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-assess-lease-unowned-") as directory:
+            temp_root = Path(directory)
+            observed_root: list[Path] = []
+
+            def interrupt(boundary):
+                if boundary == "after-root-created":
+                    roots = list(temp_root.glob("superfriendo-phase21-owner-*"))
+                    observed_root.extend(roots)
+                if boundary == "after-lease-directory":
+                    lease_dirs = list(temp_root.glob("superfriendo-phase21-owner-*/.phase21-lease"))
+                    (lease_dirs[0] / "unowned-synthetic-entry").write_text("keep", encoding="ascii")
+                    raise KeyboardInterrupt
+
+            with patch.object(owner_module.tempfile, "gettempdir", return_value=str(temp_root)):
+                record = owner_module._assess(None, stage="assess", setup_boundary=interrupt)
+
+            self.assertEqual((record["status"], record["decision_reason"]), ("blocked", "runtime.cancelled"))
+            self.assertFalse(record["cleanup"]["scratch_removed"])
+            self.assertEqual(len(observed_root), 1)
+            self.assertEqual(
+                (observed_root[0] / ".phase21-lease" / "unowned-synthetic-entry").read_text(encoding="ascii"),
+                "keep",
+            )
+            self.assertNotIn(str(observed_root[0]), json.dumps(record))
+
     def test_spawn_deadline_is_one_absolute_value_across_transaction_steps(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-single-deadline-") as directory:
             root = Path(directory) / "task"

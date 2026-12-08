@@ -181,7 +181,11 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
     return value
 
 
-def create_private_root(temp_parent: str | Path | None = None) -> Path:
+def create_private_root(
+    temp_parent: str | Path | None = None,
+    *,
+    on_create: Callable[[Path], None] | None = None,
+) -> Path:
     """Create one owner-private, task-owned scratch root and its fixed marker."""
     if not getattr(os, "O_NOFOLLOW", 0) or not getattr(os, "O_DIRECTORY", 0):
         raise PrivateInputError("runtime.root-invalid")
@@ -195,6 +199,8 @@ def create_private_root(temp_parent: str | Path | None = None) -> Path:
         _check_private_directory(parent, parent_identity, parent_fd)
         os.mkdir(name, mode=0o700, dir_fd=parent_fd)
         created = True
+        if callable(on_create):
+            on_create(root)
         root_identity, root_fd = _open_private_directory(root)
         _check_private_directory(root, root_identity, root_fd)
         _check_private_directory(parent, parent_identity, parent_fd)
@@ -246,22 +252,131 @@ def create_private_root(temp_parent: str | Path | None = None) -> Path:
             os.close(parent_fd)
 
 
-def acquire_task_lease(root: Path) -> str:
-    """Acquire the task root's exclusive lease and return its opaque owner token."""
-    lease = root / ".phase21-lease"
+class _LeaseAcquisitionInterrupted(KeyboardInterrupt):
+    def __init__(self, *, cleanup_complete: bool) -> None:
+        super().__init__()
+        self.cleanup_complete = cleanup_complete
+
+
+def acquire_task_lease(
+    root: Path,
+    *,
+    boundary: Callable[[str], None] | None = None,
+) -> str:
+    """Acquire a pinned lease and remove only this call's partial entries on failure."""
+    lease_name = ".phase21-lease"
     owner = uuid.uuid4().hex
+    root_fd = lease_fd = marker_fd = -1
+    root_identity: tuple[int, int] | None = None
+    lease_identity: tuple[int, int] | None = None
+    marker_identity: tuple[int, int] | None = None
+    lease_created = marker_created = successful = interrupted = False
+    cleanup_complete = True
+
+    def cleanup_partial_lease() -> bool:
+        if not lease_created or root_fd < 0 or root_identity is None or lease_identity is None or lease_fd < 0:
+            return not lease_created
+        try:
+            current_root = os.fstat(root_fd)
+            current_lease = os.stat(lease_name, dir_fd=root_fd, follow_symlinks=False)
+            pinned_lease = os.fstat(lease_fd)
+            if (
+                (current_root.st_dev, current_root.st_ino) != root_identity
+                or not stat.S_ISDIR(current_lease.st_mode)
+                or stat.S_ISLNK(current_lease.st_mode)
+                or (current_lease.st_dev, current_lease.st_ino) != lease_identity
+                or (pinned_lease.st_dev, pinned_lease.st_ino) != lease_identity
+                or current_lease.st_uid != os.getuid()
+                or stat.S_IMODE(current_lease.st_mode) != 0o700
+            ):
+                return False
+            if marker_created:
+                if marker_fd < 0 or marker_identity is None:
+                    return False
+                marker_info = os.stat("owner", dir_fd=lease_fd, follow_symlinks=False)
+                pinned_marker = os.fstat(marker_fd)
+                if (
+                    not stat.S_ISREG(marker_info.st_mode)
+                    or stat.S_ISLNK(marker_info.st_mode)
+                    or marker_info.st_uid != os.getuid()
+                    or (marker_info.st_dev, marker_info.st_ino) != marker_identity
+                    or (pinned_marker.st_dev, pinned_marker.st_ino) != marker_identity
+                ):
+                    return False
+                os.unlink("owner", dir_fd=lease_fd)
+            if os.listdir(lease_fd):
+                return False
+            os.rmdir(lease_name, dir_fd=root_fd)
+            os.fsync(root_fd)
+            return True
+        except OSError:
+            return False
+
     try:
-        lease.mkdir(mode=0o700)
-        fd = os.open(lease / "owner", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="ascii") as stream:
-            stream.write(owner + "\n")
-            stream.flush()
-            os.fsync(stream.fileno())
+        root_fd = os.open(
+            root,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+        )
+        root_info = os.fstat(root_fd)
+        if not stat.S_ISDIR(root_info.st_mode) or root_info.st_uid != os.getuid() or stat.S_IMODE(root_info.st_mode) != 0o700:
+            raise PrivateInputError("runtime.root-invalid")
+        root_identity = (root_info.st_dev, root_info.st_ino)
+        os.mkdir(lease_name, mode=0o700, dir_fd=root_fd)
+        lease_created = True
+        lease_fd = os.open(
+            lease_name,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=root_fd,
+        )
+        os.fchmod(lease_fd, 0o700)
+        lease_info = os.fstat(lease_fd)
+        if not stat.S_ISDIR(lease_info.st_mode) or lease_info.st_uid != os.getuid() or stat.S_IMODE(lease_info.st_mode) != 0o700:
+            raise PrivateInputError("runtime.root-invalid")
+        lease_identity = (lease_info.st_dev, lease_info.st_ino)
+        if callable(boundary):
+            boundary("after-lease-directory")
+        marker_fd = os.open(
+            "owner",
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+            dir_fd=lease_fd,
+        )
+        marker_created = True
+        os.fchmod(marker_fd, 0o600)
+        marker_info = os.fstat(marker_fd)
+        if not stat.S_ISREG(marker_info.st_mode) or marker_info.st_uid != os.getuid() or stat.S_IMODE(marker_info.st_mode) != 0o600:
+            raise PrivateInputError("runtime.root-invalid")
+        marker_identity = (marker_info.st_dev, marker_info.st_ino)
+        if callable(boundary):
+            boundary("after-lease-marker-created")
+        marker_bytes = (owner + "\n").encode("ascii")
+        offset = 0
+        while offset < len(marker_bytes):
+            offset += os.write(marker_fd, marker_bytes[offset:])
+        os.fsync(marker_fd)
+        os.fsync(lease_fd)
+        if callable(boundary):
+            boundary("after-lease-marker-durable")
+        successful = True
+        return owner
+    except KeyboardInterrupt as exc:
+        interrupted = True
+        raise
     except FileExistsError as exc:
         raise PrivateInputError("runtime.concurrent-or-locked") from exc
     except OSError as exc:
         raise PrivateInputError("runtime.root-invalid") from exc
-    return owner
+    finally:
+        if lease_created and not successful:
+            cleanup_complete = cleanup_partial_lease()
+        for descriptor in (marker_fd, lease_fd, root_fd):
+            if descriptor >= 0:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+        if interrupted and not cleanup_complete:
+            raise _LeaseAcquisitionInterrupted(cleanup_complete=False) from None
 
 
 def release_task_lease(root: Path, owner: str) -> bool:
@@ -2646,9 +2761,10 @@ def _assess(
     execute: bool = False,
     expected_handoff_binding: str | None = None,
     binding_capture: dict[str, str] | None = None,
+    setup_boundary: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
-    root = create_private_root()
-    lease_owner = acquire_task_lease(root)
+    root: Path | None = None
+    lease_owner = ""
     controls: dict[str, str] = {"transaction": "not-run", "sram_preflight": "not-run", "sram_case": "not-run", "candidate_prepare": "not-run", "libretro_contract": "not-run"}
     timings_ms = {name: 0 for name in controls}
     admission_status, admission_reason = "not-assessed", "runtime.request-missing"
@@ -2664,7 +2780,7 @@ def _assess(
 
     def preserve_unresolved_transaction() -> bool:
         nonlocal status, reason, preserve_root, attempt_state, attempt_count, rollback_verified, cleanup
-        if not _assessment_has_unresolved_transaction(root):
+        if root is None or not _assessment_has_unresolved_transaction(root):
             return False
         status, reason = "rollback-blocked", "runtime.rollback-incomplete"
         preserve_root = True
@@ -2675,6 +2791,14 @@ def _assess(
         return True
 
     try:
+        def remember_created_root(created_root: Path) -> None:
+            nonlocal root
+            root = Path(created_root)
+            if callable(setup_boundary):
+                setup_boundary("after-root-created")
+
+        root = Path(create_private_root(on_create=remember_created_root))
+        lease_owner = acquire_task_lease(root, boundary=setup_boundary)
         controls, timings_ms = run_retained_controls(root)
         if not _controls_passed(controls):
             status, reason = "blocked", "runtime.inspection-failed"
@@ -2910,6 +3034,14 @@ def _assess(
                 status, reason = admission.get("decision", "invalid"), admission.get("reason", "scene-receipt-invalid")
         else:
             status, reason = "blocked", "runtime.request-missing"
+    except _LeaseAcquisitionInterrupted as exc:
+        if not preserve_unresolved_transaction():
+            status, reason = "blocked", "runtime.cancelled"
+            if admission_status == "not-assessed":
+                admission_reason = scene_reason = reason
+            if not exc.cleanup_complete:
+                preserve_root = True
+                cleanup = {"scratch_removed": False, "staging_removed": False, "child_reaped": True}
     except KeyboardInterrupt:
         if not preserve_unresolved_transaction():
             status, reason = "blocked", "runtime.cancelled"
@@ -2931,12 +3063,24 @@ def _assess(
                 admission_reason = scene_reason = reason
     finally:
         try:
-            if lease_owner and not release_task_lease(root, lease_owner):
+            if root is not None and lease_owner and not release_task_lease(root, lease_owner):
                 status, reason = "rollback-blocked", "runtime.rollback-incomplete"
         except KeyboardInterrupt:
             if not preserve_unresolved_transaction():
                 status, reason = "blocked", "runtime.cancelled"
-    cleanup_ok = False if preserve_root else _safe_remove_root(root)
+    if preserve_root:
+        cleanup_ok = False
+    elif root is None:
+        cleanup_ok = True
+    else:
+        try:
+            root.lstat()
+            root_exists = True
+        except FileNotFoundError:
+            root_exists = False
+        except OSError:
+            root_exists = True
+        cleanup_ok = _safe_remove_root(root) if root_exists else True
     if not preserve_root:
         cleanup = {"scratch_removed": cleanup_ok, "staging_removed": cleanup_ok, "child_reaped": True}
     if not cleanup_ok:
