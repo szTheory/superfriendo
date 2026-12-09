@@ -52,12 +52,14 @@ static int hexval(int c) {
   return -1;
 }
 
-static void row_chars(const char *s, unsigned n, uint8_t *dst, unsigned line) {
+static void row_chars(const char *s, unsigned n, uint8_t *dst, unsigned line, unsigned bpp) {
   unsigned i;
+  unsigned max = 1u << bpp;
   if (strlen(s) != n) die(line, "pixel row has the wrong length");
   for (i = 0; i < n; i++) {
     int v = hexval((unsigned char)s[i]);
     if (v < 0) die(line, "pixel row has a character outside [0-9a-f.]");
+    if ((unsigned)v >= max) die(line, "pixel value exceeds the tile bit depth");
     dst[i] = (uint8_t)v;
   }
 }
@@ -137,7 +139,7 @@ int main(int argc, char **argv) {
         n = strlen(buf);
         if (n == 0 || buf[n - 1] != '\n') die(line, "line too long or missing LF");
         buf[n - 1] = '\0';
-        row_chars(buf, 8, bg3_pix[a][r], line);
+        row_chars(buf, 8, bg3_pix[a][r], line, 2);
       }
       bg3_seen[a] = 1;
     } else if (sscanf(buf, "tile bg %u", &a) == 1 && strncmp(buf, "tile bg", 7) == 0) {
@@ -148,7 +150,7 @@ int main(int argc, char **argv) {
         n = strlen(buf);
         if (n == 0 || buf[n - 1] != '\n') die(line, "line too long or missing LF");
         buf[n - 1] = '\0';
-        row_chars(buf, 8, bg_pix[a][r], line);
+        row_chars(buf, 8, bg_pix[a][r], line, 4);
       }
       bg_seen[a] = 1;
     } else if (sscanf(buf, "sprite16 %u %15s", &a, kind) == 2 && strncmp(buf, "sprite16", 8) == 0) {
@@ -161,7 +163,7 @@ int main(int argc, char **argv) {
         n = strlen(buf);
         if (n == 0 || buf[n - 1] != '\n') die(line, "line too long or missing LF");
         buf[n - 1] = '\0';
-        row_chars(buf, 8, half, line);
+        row_chars(buf, 8, half, line, 4);
         for (c = 0; c < 8; c++) {
           spr_pix[idx][r][c] = half[c];
           spr_pix[idx][r][15u - c] = half[c];
@@ -192,7 +194,9 @@ int main(int argc, char **argv) {
       oam_seen = 1;
     } else if (sscanf(buf, "hdma %u %u %u", &a, &b, &cc) == 3 && strncmp(buf, "hdma", 4) == 0) {
       unsigned k;
-      if (hdma_seen || a < 1u || a > 127u || b < 1u || b > HDMA_MAX_BANDS || a * b > 224u || cc > 0xFFu)
+      /* the last table byte written is cc + (b - 1); reject a base whose final increment would wrap a byte */
+      if (hdma_seen || a < 1u || a > 127u || b < 1u || b > HDMA_MAX_BANDS || a * b > 224u || cc > 0xFFu ||
+          cc + b > 0x100u)
         die(line, "bad hdma line");
       for (k = 0; k < b; k++) {
         hdma[k * 2u] = (uint8_t)a;
