@@ -2204,3 +2204,73 @@ Evidence boundary. This row is L4 diagnostic and model-level evidence: it proves
 signals through the consumer boundary, and does not claim commercial compatibility, hardware accuracy, audio fidelity, or that
 a game boots. The L4 claim record is `claims/owner-local/libretro-boot-envelope-001.claim`, citable only on its recorded
 owner-local run.
+
+## Phase 25 request-intake and record controls
+
+`checks/phase21-transaction-controls.sh` stays one scheduled L0 row
+(`phase21-transaction-controls`, 120 s, `no-control: ...`) and gains a
+`--request-controls` mode. `--record-controls` is extended. Both modes run
+inside the existing row command, so `checks/inventory.tsv` and `checks/dag.tsv`
+are unchanged and no new row is registered.
+
+| mode | runs | what it covers |
+|------|------|----------------|
+| `--request-controls` | `phase21_transaction_test.RequestIntakeTests` | bounded owner request, separate evidence manifest, owner-originated confirmation, and the agent-synthesized-request refusal |
+| `--record-controls` | `phase21_transaction_test.RecordTests` | the v2 observation record, every perceptual invariant, the consumed-attempt zero-effect record and the no-retry rejection, and both archive and synthetic verification |
+| `--verify-record` | `phase21_owner_smoke.py --verify-record` | the archived Phase 21 v1 record, by default, or a task-owned v2 record when a path argument is given |
+
+### Owner-originated request
+
+The request is a bounded (64 KiB) JSON object read from an already-open
+descriptor, never a path argument. Its accepted keys are exactly `version` (the
+integer `1`), `locator`, `image_revision` and the optional `runtime`. Duplicate
+keys, unknown keys (including any evidence, scene or confirmation key) and
+wrong-typed values refuse with `runtime.request-missing`; a bad locator refuses
+with `runtime.image-unresolved`; a bad route refuses with
+`runtime.route-unverified`.
+
+A well-formed request is not sufficient by itself. Before private admission or
+host inspection the harness opens the controlling terminal, generates a fresh
+nonce, prints the exact challenge phrase and requires the exact phrase back
+within a bounded deadline. A missing terminal, missing line, timeout or mismatch
+refuses with `runtime.request-missing` and writes a zero-effect record before
+any admission, install or spawn. The request fd and the terminal confirmation
+are two independent inputs; neither alone authorizes the run. The only synthetic
+confirmation seam is a keyword-only `confirmation_source` parameter on
+`read_owner_confirmation`; the production `_main` path never supplies it, and no
+CLI flag, environment variable or request key can reach it. The negative control
+feeds a well-formed request with no confirmation and proves refusal before
+admission, install or spawn; a synthetic confirmation is control evidence only
+and is never recorded as a real owner run.
+
+Evidence and scene rows are no longer part of the request. They arrive in a
+separate owner-supplied manifest read from a second already-open descriptor,
+bounded at 256 KiB, with duplicate and unknown keys rejected. Manifest
+validation errors report only `scene-receipt-invalid` or
+`scene-evidence-stale`.
+
+### v2 observation record
+
+The live builder emits `phase25-owner-observation-v2`: the v1 allowlist plus a
+`perceptual` object with exactly `owner_confirmed` (boolean) and `screen_kind`
+(one of `game-authored`, `blank`, `backdrop`, `not-established`, `unknown`).
+`owner_confirmed=true` requires `visible_screen=observed` and
+`screen_kind=game-authored`; `screen_kind=game-authored` requires
+`visible_screen=observed`; and a blocked, refused, unknown or invalid no-launch
+record must carry `owner_confirmed=false` and `screen_kind=not-established`.
+Private image, source, module, process, window and log values are rejected by
+the same exact-key allowlist.
+
+The archived Phase 21 record is read from
+`.planning/milestones/v1.3-phases/21-close-owner-local-first-screen-evidence-debt/21-OBSERVATION.md`
+with the retained read-only v1 validator, so `--verify-record` prints
+`RECORD OK` without rewriting it. `OBSERVATION_PATH` remains the live write path
+and is never pointed at the archive. A path argument to `--verify-record`
+validates a task-owned synthetic v2 record with the v2 validator; `--record-controls`
+exercises both. `runtime.attempt-consumed` is a fixed observation reason: a
+consumed attempt refused before any effect is representable with zero effects and
+cannot be retried, and a record that pairs a consumed attempt with a second
+install or spawn is invalid.
+
+All of these controls are synthetic. They do not run the owner's image, do not
+qualify a first screen, and make no compatibility, hardware or release claim.
