@@ -99,3 +99,14 @@ the existing claims, not from hardware. Each row names the claim or case that ca
   envelope's rung.
 - The supported and unsupported rows describe the model's rules. They do not upgrade any
   owner-local observation to required-lane evidence.
+
+## Deferred guarded trial (v1.5)
+
+The guarded trial was deferred because no owner version-2 guarded request and no
+revision-matched six-area evidence were supplied. No owner image was read, installed or
+launched; the recorded outcome is a validated no-launch with zero effects, kept as an L5
+owner-local observation and not cited here as evidence. This document records the deferral
+only: it does not change any feature status, does not present the no-launch as support or
+failure of any first-screen feature, and creates no new profile. The trial reopens only with
+the owner version-2 guarded request naming the battery profile plus revision-matched
+six-area evidence.
