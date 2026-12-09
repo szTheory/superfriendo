@@ -14,9 +14,10 @@
 # code, no cartridge RAM, region 0/1, complement xor checksum = 0xFFFF and equals the byte sum, reset vector
 # >= $8000), the same predicates as xkq_core_snes_validate in c/core/sys.c; (5) the identity record names the
 # pinned binaries and the recording names this ROM's hash. NOT a run of the emulator.
-# --control mutates an expectation, the ROM pin, the header and the toolchain identity; each must fail with
-# its own reason. Reasons: boot.expected-stale boot.nonrepro boot.rom-hash boot.header boot.identity
-#   cc65.binary-mismatch; the control ends with boot.control-detected (exit 1).
+# --control mutates an expectation, the ROM pin, the header and a temporary copy of the toolchain identity;
+# each must fail with its own reason. The live pinned prefix is never written. Reasons: boot.expected-stale
+# boot.nonrepro boot.rom-hash boot.header boot.identity cc65.binary-mismatch; the control ends with
+# boot.control-detected (exit 1).
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -141,13 +142,20 @@ BOOT_DIR="$W/stale" /bin/bash "$ROOT/scripts/boot-expected.sh" --check > "$W/ctl
 # (4) a non-pinned assembler named by the environment
 fake="$W/not-the-pin/ca65"; mkdir -p "$W/not-the-pin" && cp "$(/bin/bash "$ROOT/scripts/cc65-toolchain.sh" --print-bin ca65)" "$fake" || exit 2
 CA65="$fake" /bin/bash "$ROOT/scripts/build-boot.sh" --out "$W/c" > "$W/ctl.out" 2>&1; want_reason foreign-assembler cc65.binary-mismatch
-# (5) a pinned binary that no longer matches its identity record
-pfx=$(dirname "$(/bin/bash "$ROOT/scripts/cc65-toolchain.sh" --print-bin ca65)")/..
-cp "$pfx/identity.tsv" "$W/identity.keep" || exit 2
-trap 'cp "$W/identity.keep" "$pfx/identity.tsv" 2>/dev/null' EXIT
-awk -F'\t' -v OFS='\t' '$1 == "ca65_sha256" { $2 = "0000000000000000000000000000000000000000000000000000000000000000" } { print }' "$W/identity.keep" > "$pfx/identity.tsv" || exit 2
-/bin/bash "$ROOT/scripts/build-boot.sh" --out "$W/d" > "$W/ctl.out" 2>&1
-cp "$W/identity.keep" "$pfx/identity.tsv" || exit 2
+# (5) a pinned binary that no longer matches its identity record: run the same verification against a
+# temporary copy of the pinned prefix, never the live .tools prefix, so an interrupted control cannot
+# corrupt the owner's toolchain. The copied pin file is byte-identical, so only the ca65 hash differs.
+live=$(/bin/bash "$ROOT/scripts/cc65-toolchain.sh" --print-bin ca65) || exit 2
+pfx=$(cd "$(dirname "$live")/.." && pwd -P) || exit 2
+rel=${pfx#"$ROOT"/}
+tr="$W/toolchain-copy"
+rm -rf "$tr" && mkdir -p "$tr/scripts" "$tr/docs/decisions" "$tr/$(dirname "$rel")" || exit 2
+cp "$ROOT/scripts/cc65-toolchain.sh" "$tr/scripts/" || exit 2
+cp "$ROOT/docs/decisions/cc65-pin.tsv" "$tr/docs/decisions/" || exit 2
+cp -R "$pfx" "$tr/$rel" || exit 2
+awk -F'\t' -v OFS='\t' '$1 == "ca65_sha256" { $2 = "0000000000000000000000000000000000000000000000000000000000000000" } { print }' \
+  "$tr/$rel/identity.tsv" > "$tr/$rel/identity.tsv.tmp" && mv "$tr/$rel/identity.tsv.tmp" "$tr/$rel/identity.tsv" || exit 2
+/bin/bash "$tr/scripts/cc65-toolchain.sh" --verify > "$W/ctl.out" 2>&1
 want_reason identity-record-mismatch cc65.binary-mismatch
 echo "FAIL-REASON: boot.control-detected five mutations (ROM pin, header, expectation, foreign assembler, identity record) were each rejected with their own reason"
 exit 1
