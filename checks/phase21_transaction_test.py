@@ -156,6 +156,7 @@ def make_receipts(
     rows.append(f"decision\t{decision}")
     (root / "scene.tsv").write_text("\n".join(rows) + "\n", encoding="utf-8")
     return {
+        "profile": "s0-ntsc-lorom-sram",
         "image_revision": "image-rev-1",
         "image_identity": IMAGE_ID,
         "image_size": 32768,
@@ -3132,9 +3133,10 @@ class RecordTests(unittest.TestCase):
 class RequestIntakeTests(unittest.TestCase):
     def owner_request(self) -> dict[str, object]:
         return {
-            "version": 1,
+            "version": 2,
             "locator": "/synthetic/owner-content.sfc",
             "image_revision": "owner-rev-1",
+            "profile": "s0-ntsc-lorom-sram",
         }
 
     def pipe(self, value) -> int:
@@ -3163,8 +3165,9 @@ class RequestIntakeTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assert_request_refused(dict(request, **{key: []}), "runtime.request-missing")
         duplicate = (
-            '{"version":1,"locator":"/synthetic/owner-content.sfc",'
-            '"image_revision":"owner-rev-1","locator":"/synthetic/other.sfc"}'
+            '{"version":2,"locator":"/synthetic/owner-content.sfc",'
+            '"image_revision":"owner-rev-1","profile":"s0-ntsc-lorom-sram",'
+            '"locator":"/synthetic/other.sfc"}'
         )
         read_fd, write_fd = os.pipe()
         os.write(write_fd, duplicate.encode("utf-8"))
@@ -3180,6 +3183,83 @@ class RequestIntakeTests(unittest.TestCase):
             dict(request, runtime={"route_expected": {"owner_pid": 0}}),
             "runtime.route-unverified",
         )
+
+    def test_profile_is_a_required_battery_input_and_version_is_exactly_two(self) -> None:
+        request = self.owner_request()
+        fd = self.pipe(request)
+        try:
+            self.assertEqual(owner_module.read_request_fd(fd), request)
+        finally:
+            os.close(fd)
+        # A missing profile is a fixed profile refusal, not a malformed request.
+        without_profile = {key: value for key, value in request.items() if key != "profile"}
+        self.assert_request_refused(without_profile, "runtime.profile-unsupported")
+        for bad_profile in ("s0-pal-lorom-sram", "", "s0-ntsc-hirom", 2, None):
+            with self.subTest(profile=bad_profile):
+                self.assert_request_refused(dict(request, profile=bad_profile), "runtime.profile-unsupported")
+        # Any version other than the integer 2 refuses as a malformed request,
+        # even when the profile is the battery value.
+        for bad_version in (1, 3, True, 2.0, "2"):
+            with self.subTest(version=bad_version):
+                self.assert_request_refused(dict(request, version=bad_version), "runtime.request-missing")
+
+    def test_non_battery_profile_refuses_before_handoff_and_records_zero_effects(self) -> None:
+        request = dict(self.owner_request(), profile="s0-pal-lorom-sram")
+        read_fd = self.pipe(request)
+        output = io.StringIO()
+        try:
+            with tempfile.TemporaryDirectory(prefix="phase26-profile-intake-") as directory:
+                with (
+                    patch.object(owner_module.tempfile, "gettempdir", return_value=directory),
+                    patch.object(
+                        owner_module, "_acquire_handoff_lock", side_effect=AssertionError("handoff reached")
+                    ) as handoff,
+                    patch.object(
+                        owner_module, "_admission_status", side_effect=AssertionError("admission reached")
+                    ),
+                    patch.object(
+                        owner_module, "read_owner_confirmation", side_effect=AssertionError("confirmation reached")
+                    ),
+                    patch.object(
+                        owner_module, "run_shared_transaction", side_effect=AssertionError("transaction reached")
+                    ),
+                    patch.object(
+                        owner_module, "spawn_direct_child", side_effect=AssertionError("spawn reached")
+                    ),
+                    patch.object(owner_module, "write_observation_document") as write_record,
+                    patch.object(
+                        owner_module.sys,
+                        "argv",
+                        ["phase21_owner_smoke.py", "--run", "--request-fd", str(read_fd)],
+                    ),
+                    contextlib.redirect_stdout(output),
+                ):
+                    self.assertEqual(owner_module._main(), 0)
+        finally:
+            os.close(read_fd)
+        handoff.assert_not_called()
+        record = write_record.call_args.args[0]
+        self.assertTrue(transaction_module.validate_observation_record(record))
+        self.assertEqual((record["status"], record["decision_reason"]), ("blocked", "runtime.profile-unsupported"))
+        self.assertEqual(record["effects"], {"install": 0, "launch": 0, "shutdown": 0, "restore": 0})
+        self.assertEqual((record["attempt_state"], record["attempt_count"]), ("not-started", 0))
+        self.assertEqual(output.getvalue(), "PHASE21 RUN status=blocked reason=runtime.profile-unsupported\n")
+
+    def test_admission_profile_is_compared_with_the_request_profile_not_coerced(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase26-profile-binding-") as directory:
+            root = Path(directory) / "task"
+            identities = make_receipts(root)
+            # A request-bound identity without the profile can never be admitted.
+            missing = {key: value for key, value in identities.items() if key != "profile"}
+            self.assertEqual(evaluate_receipts(root, missing)["reason"], "scene-receipt-invalid")
+            # A non-battery admission profile is a mismatch, not a coercion into
+            # the request profile.
+            (root / "admission.tsv").write_text(
+                "profile\ts0-pal-lorom\nsram-bytes\t8192\nbus-records\t0\ndma-bytes\t0\ndecision\tadmitted\n",
+                encoding="utf-8",
+            )
+            result = evaluate_receipts(root, identities)
+            self.assertEqual((result["decision"], result["reason"]), ("invalid", "scene-receipt-invalid"))
 
     def test_agent_synthesized_request_without_confirmation_is_refused_before_effects(self) -> None:
         request = self.owner_request()
@@ -4235,9 +4315,10 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 owner_config.resolve(), limit=1024 * 1024, allowed_uids={os.getuid()}
             )[1]
             request = {
-                "version": 1,
+                "version": 2,
                 "locator": "/synthetic/image.sfc",
                 "image_revision": "image-rev-a",
+                "profile": "s0-ntsc-lorom-sram",
                 "runtime": {
                     "route_expected": {
                         "owner_pid": 4100,
@@ -4252,6 +4333,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "evidence": [{"id": "synthetic-evidence", "source_identity": "a" * 64}],
             }
             identities = {
+                "profile": "s0-ntsc-lorom-sram",
                 "image_revision": "image-rev-a",
                 "image_identity": "b" * 64,
                 "image_size": 1024,
@@ -4621,9 +4703,10 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                         owner_module,
                         "read_request_fd",
                         return_value={
-                            "version": 1,
+                            "version": 2,
                             "locator": "/synthetic/content.sfc",
                             "image_revision": "synthetic-revision",
+                            "profile": "s0-ntsc-lorom-sram",
                         },
                     ),
                     patch.object(owner_module, "read_owner_confirmation", return_value=True),
@@ -4641,9 +4724,10 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
 
     def test_run_request_names_only_the_existing_owner_route_before_spawn(self) -> None:
         request = {
-            "version": 1,
+            "version": 2,
             "locator": "/synthetic/content.sfc",
             "image_revision": "synthetic-revision",
+            "profile": "s0-ntsc-lorom-sram",
             "runtime": {
                 "route_expected": {
                     "owner_pid": 4100,
@@ -4762,9 +4846,10 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     }
                 )
             request = {
-                "version": 1,
+                "version": 2,
                 "locator": str(Path(directory) / "synthetic-image.sfc"),
                 "image_revision": image_revision,
+                "profile": "s0-ntsc-lorom-sram",
             }
             manifest = {"evidence": evidence, "scene": scene}
             read_fd, write_fd = os.pipe()
@@ -4792,6 +4877,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 raise AssertionError(f"unexpected synthetic git request: {argv!r}")
 
             identities = {
+                "profile": "s0-ntsc-lorom-sram",
                 "image_revision": image_revision,
                 "image_identity": image_identity,
                 "image_size": 32768,
@@ -4836,9 +4922,10 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "owner_window": "owner-window",
             }
             request = {
-                "version": 1,
+                "version": 2,
                 "locator": str(Path(directory) / "synthetic-image.sfc"),
                 "image_revision": "synthetic-image-rev",
+                "profile": "s0-ntsc-lorom-sram",
                 "runtime": {
                     "route_expected": expected_route,
                 },
@@ -4846,6 +4933,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             request["locator"] = str(executable)
             identities = {
                 "checkout_marker": owner_module.OWNER_MARKER,
+                "profile": "s0-ntsc-lorom-sram",
                 "image_revision": "synthetic-image-rev",
                 "image_identity": "a" * 64,
                 "image_size": 15,

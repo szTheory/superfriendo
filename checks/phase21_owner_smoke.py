@@ -166,16 +166,24 @@ def _read_bounded_json_fd(fd: int, limit: int, reason: str) -> Any:
 
 
 def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
-    """Read the bounded owner request: version, locator, image_revision and optional runtime."""
+    """Read the bounded owner request: version 2, locator, image_revision, profile and optional runtime.
+
+    The profile is an owner-supplied input, never inferred. Only the battery
+    profile ``s0-ntsc-lorom-sram`` is accepted; any other value, a wrong-typed
+    value or a missing profile refuses with ``runtime.profile-unsupported``
+    before admission so it is never coerced into the battery profile.
+    """
     value = _read_bounded_json_fd(fd, limit, "runtime.request-missing")
     required = {"version", "locator", "image_revision"}
-    optional = {"runtime"}
+    optional = {"runtime", "profile"}
     if not isinstance(value, dict) or not required.issubset(value) or not set(value).issubset(required | optional):
         raise PrivateInputError("runtime.request-missing")
-    if type(value.get("version")) is not int or value["version"] != 1 or not isinstance(value.get("locator"), str) or not isinstance(
+    if type(value.get("version")) is not int or value["version"] != 2 or not isinstance(value.get("locator"), str) or not isinstance(
         value.get("image_revision"), str
     ):
         raise PrivateInputError("runtime.request-missing")
+    if value.get("profile") != "s0-ntsc-lorom-sram":
+        raise PrivateInputError("runtime.profile-unsupported")
     if (
         not value["locator"]
         or not Path(value["locator"]).is_absolute()
@@ -2294,6 +2302,7 @@ def run_retained_controls(root: Path) -> tuple[dict[str, str], dict[str, int]]:
 def _write_empty_scene(root: Path, request: Mapping[str, Any], snapshot: Mapping[str, Any], model_revision: str) -> dict[str, Any]:
     image_revision = str(request.get("image_revision", "unresolved"))
     identities = {
+        "profile": request.get("profile"),
         "image_revision": image_revision,
         "image_identity": snapshot["sha256"],
         "image_size": snapshot["size"],
@@ -4150,7 +4159,7 @@ def _assessment_binding(
         "evidence": evidence,
         "image": {
             key: identities.get(key)
-            for key in ("image_revision", "image_identity", "image_size", "model_revision", "source_identities")
+            for key in ("profile", "image_revision", "image_identity", "image_size", "model_revision", "source_identities")
         },
         "targets": {
             "application": app_runtime.get("application"),
@@ -4935,6 +4944,20 @@ def _main() -> int:
             return 2
         print(f"PHASE21 {record['stage'].upper()} status={record['status']} reason={record['decision_reason']}")
         return 0
+    request = None
+    if args.request_fd is not None:
+        # Owner intake runs before the handoff lock, private root, admission,
+        # owner-route resolution, install or spawn. A version-2 request whose
+        # profile is not the battery profile fails closed here with zero effects.
+        try:
+            request = read_request_fd(args.request_fd)
+        except PrivateInputError as exc:
+            record = _zero_effect_record("assess" if args.assess else "run", exc.reason)
+            if not validate_observation_record(record):
+                return 2
+            write_observation_document(record, write_path)
+            print(f"PHASE21 {record['stage'].upper()} status={record['status']} reason={record['decision_reason']}")
+            return 0
     try:
         handoff_store, handoff_lock = _acquire_handoff_lock()
     except PrivateInputError:
@@ -4954,11 +4977,9 @@ def _main() -> int:
                 print("PHASE21 RUN status=blocked reason=runtime.route-unverified")
                 return 0
 
-        request = None
         evidence = None
         if args.request_fd is not None:
             try:
-                request = read_request_fd(args.request_fd)
                 if args.evidence_fd is not None:
                     evidence = read_evidence_fd(args.evidence_fd)
                 # The request JSON alone cannot authorize the run: a fresh

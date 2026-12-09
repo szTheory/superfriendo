@@ -2223,11 +2223,27 @@ are unchanged and no new row is registered.
 
 The request is a bounded (64 KiB) JSON object read from an already-open
 descriptor, never a path argument. Its accepted keys are exactly `version` (the
-integer `1`), `locator`, `image_revision` and the optional `runtime`. Duplicate
-keys, unknown keys (including any evidence, scene or confirmation key) and
-wrong-typed values refuse with `runtime.request-missing`; a bad locator refuses
-with `runtime.image-unresolved`; a bad route refuses with
-`runtime.route-unverified`.
+integer `2`), `locator`, `image_revision`, `profile` and the optional `runtime`.
+Duplicate keys, unknown keys (including any evidence, scene or confirmation key)
+and wrong-typed `version`/`locator`/`image_revision` values refuse with
+`runtime.request-missing`; a version other than `2` (including a historical
+version-1 request) also refuses with `runtime.request-missing`.
+
+`profile` is an owner-supplied input, never inferred from the image. It must be
+exactly the battery profile `s0-ntsc-lorom-sram`; a missing, wrong-typed or
+non-battery profile refuses with the fixed reason
+`runtime.profile-unsupported`. That refusal is recorded as a zero-effect
+observation before the handoff lock, private root, admission, owner-route
+resolution, install or spawn, so a non-battery request is never coerced into the
+battery profile. The admission receipt's `profile` is compared with the
+request-bound profile; a mismatch or missing value is `scene-receipt-invalid`,
+never a coercion. A bad locator refuses with `runtime.image-unresolved`; a bad
+route refuses with `runtime.route-unverified`.
+
+Historical version-1 text: the request previously carried `version=1`,
+`locator`, `image_revision` and optional `runtime` with no profile. That shape is
+retained here as history; the tracked `TRIAL-01` requirement records the same
+version-2 supersession.
 
 A well-formed request is not sufficient by itself. Before private admission or
 host inspection the harness opens the controlling terminal, generates a fresh

@@ -49,6 +49,7 @@ REASONS = {
     "unknown-demand",
     "scene-receipt-invalid",
     "scene-evidence-stale",
+    "runtime.profile-unsupported",
     "runtime.root-invalid",
     "runtime.concurrent-or-locked",
     "runtime.attempt-consumed",
@@ -448,7 +449,7 @@ def _scene_result(
         ):
             raise _StaleEvidence
         if (
-            admission.get("profile") != "s0-ntsc-lorom-sram"
+            admission.get("profile") != identities.get("profile")
             or admission.get("sram-bytes") not in {"2048", "4096", "8192", "16384", "32768"}
             or admission.get("bus-records") != "0"
             or admission.get("dma-bytes") != "0"
