@@ -227,7 +227,8 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_ppu_m7vofs = 0u;
   s->snes_ppu_m7_latch = 0u;
   s->snes_ppu_math_pad[0] = 0u;
-  for (i = 0u; i < 3u; i++) s->snes_ppu2_reserved[i] = 0u;
+  s->snes_ppu_mosaic = 0u;
+  for (i = 0u; i < 2u; i++) s->snes_ppu2_reserved[i] = 0u;
   s->snes_hdma_enable = 0u;
   for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) s->snes_hdma_state[i] = 0u;
   for (i = 0u; i < 3u; i++) s->snes_hdma_reserved[i] = 0u;
@@ -803,6 +804,7 @@ static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data) {
   else if (reg == 0x210Cu) s->snes_ppu_bg34nba = d;
   else if (reg == 0x2100u) s->snes_ppu_inidisp = d & 0x8Fu;
   else if (reg == 0x2105u) s->snes_ppu_bgmode = d;
+  else if (reg == 0x2106u) s->snes_ppu_mosaic = d;
   else if (reg == 0x2107u) s->snes_ppu_bg1sc = d;
   else if (reg == 0x210Bu) s->snes_ppu_bg12nba = d;
   else if (reg == 0x2115u) s->snes_ppu_vmain = d;
@@ -1877,7 +1879,8 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put32(dst, at, s->snes_ppu_m7hofs);
   at = sched_put32(dst, at, s->snes_ppu_m7vofs);
   at = sched_put32(dst, at, s->snes_ppu_m7_latch);
-  for (i = 0u; i < 3u; i++) at = sched_put32(dst, at, s->snes_ppu2_reserved[i]);
+  at = sched_put32(dst, at, s->snes_ppu_mosaic);
+  for (i = 0u; i < 2u; i++) at = sched_put32(dst, at, s->snes_ppu2_reserved[i]);
   at = sched_put32(dst, at, s->snes_hdma_enable);
   for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_hdma_state[i]);
   for (i = 0u; i < 3u; i++) at = sched_put32(dst, at, s->snes_hdma_reserved[i]);

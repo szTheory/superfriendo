@@ -366,7 +366,8 @@ typedef struct xkq_core_sys {
   uint32_t snes_ppu_m7vofs;      /* M7VOFS, also fed by $210E: raw 13 bits */
   uint32_t snes_ppu_m7_latch;    /* last byte written to $211B-$2120, $210D or $210E; independent of the BG latches */
   uint32_t snes_ppu_math_pad[1]; /* keeps sizeof a multiple of 16 (D-04); always 0, not serialized */
-  uint32_t snes_ppu2_reserved[3];
+  uint32_t snes_ppu_mosaic;      /* $2106: bits 7-4 size-1, bits 3-0 BG1-BG4 enable; raw masked byte */
+  uint32_t snes_ppu2_reserved[2];
   /* Plan 06-04 (D6-04): HDMA channel enable and per-channel state (bit 0 active, bit 1 transfer on this line). */
   uint32_t snes_hdma_enable;
   uint32_t snes_hdma_state[XKQ_SNES_DMA_CHANNELS];

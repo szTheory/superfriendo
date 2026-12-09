@@ -455,7 +455,8 @@ static const snap_anchor k_snap_anchors[] = {
     SNAP_A("ppu_write_log", 508u, 4u, snes_ppu_log[63][1]),
     SNAP_A("ppu_window_math_m7", 0u, 4u, snes_ppu_w12sel),
     SNAP_A("ppu_window_math_m7", 104u, 4u, snes_ppu_m7_latch),
-    SNAP_A("ppu2_reserved", 8u, 4u, snes_ppu2_reserved[2]),
+    SNAP_A("ppu2_reserved", 0u, 4u, snes_ppu_mosaic),
+    SNAP_A("ppu2_reserved", 8u, 4u, snes_ppu2_reserved[1]),
     SNAP_A("hdma_enable_state", 0u, 4u, snes_hdma_enable),
     SNAP_A("hdma_enable_state", 32u, 4u, snes_hdma_state[7]),
     SNAP_A("hdma_reserved", 8u, 4u, snes_hdma_reserved[2]),
@@ -862,6 +863,7 @@ static const snap_row k_snap_rows[] = {
     SNAP_R("snes_ppu_m7hofs", snes_ppu_m7hofs, 4u, 1u, 0, 0x1FFF, SNAP_FIELD, 1u, 1u),
     SNAP_R("snes_ppu_m7vofs", snes_ppu_m7vofs, 4u, 1u, 0, 0x1FFF, SNAP_FIELD, 1u, 1u),
     SNAP_R("snes_ppu_m7_latch", snes_ppu_m7_latch, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_ppu_mosaic", snes_ppu_mosaic, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
     SNAP_R("snes_wrmpya", snes_wrmpya, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
     SNAP_R("snes_wrdiv", snes_wrdiv, 4u, 1u, 0, 0xFFFF, SNAP_FIELD, 1u, 1u),
     SNAP_R("snes_rddiv", snes_rddiv, 4u, 1u, 0, 0xFFFF, SNAP_FIELD, 1u, 1u),
@@ -903,7 +905,7 @@ static const snap_row k_snap_rows[] = {
     SNAP_R("input_reserved1", snes_input_reserved1, 8u, 1u, 0, 0, SNAP_RESV, 0u, 1u),
     SNAP_R("dma_reserved", snes_dma_reserved0, 4u, 2u, 0, 0, SNAP_RESV, 0u, 1u),
     SNAP_R("audio_reserved", snes_audio_reserved, 4u, 1u, 0, 0, SNAP_RESV, 1u, 1u),
-    SNAP_R("ppu2_reserved", snes_ppu2_reserved, 4u, 3u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("ppu2_reserved", snes_ppu2_reserved, 4u, 2u, 0, 0, SNAP_RESV, 0u, 1u),
     SNAP_R("hdma_reserved", snes_hdma_reserved, 4u, 3u, 0, 0, SNAP_RESV, 0u, 1u),
     SNAP_R("spc_pad0", snes_spc.pad0, 1u, 3u, 0, 0, SNAP_RESV, 0u, 1u),
     SNAP_R("dsp_pad0", snes_dsp.pad0, 1u, 8u, 0, 0, SNAP_RESV, 0u, 1u),
@@ -1262,8 +1264,8 @@ static void case_snap_field_ranges(void) {
   uint32_t ran = 0u;
   snap_run_rows(SNAP_FIELD, &ran);
   snap_run_scns(&ran, 0u);
-  /* the table has 96 field rows and 34 scenario rows at plan 11-02; a dropped row would lower the count */
-  CHECK(ran == 96u + 34u);
+  /* the table has 97 field rows and 34 scenario rows at plan 22-02; a dropped row would lower the count */
+  CHECK(ran == 97u + 34u);
 }
 
 /* Case snap.reserved-words: every zero-validated word set to 1 in its last element is refused as snapshot.reserved and the zero

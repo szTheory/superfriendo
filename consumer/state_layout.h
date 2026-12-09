@@ -10,7 +10,7 @@
  *   extension = enable word 4, beam and IRQ words 48, event cursor 8, pad/input words 44, input times 32, input queue
  *   times 128, input queue states 64, input reserved 20, frame clocks 40, framebuffer 114688, PPU registers 48, VRAM 65536,
  *   CGRAM 512, DMA registers 352, DMA remaining 32, DMA control 24, DMA totals 24, audio model 48, multiply/divide 16, PPU2
- *   block 700 (registers 68, write log 512, window/colour/mode 7 words 108, reserved 12), HDMA 48 (enable and states 36,
+ *   block 700 (registers 68, write log 512, window/colour/mode 7 words 108, mosaic word 4 + reserved 8), HDMA 48 (enable and states 36,
  *   reserved 12), OAM 544, work frame 114688, SPC700 (core 48, DSP register file 128, ARAM 65536), S-DSP 968 (registers 128,
  *   scalars 20, FIR 64, voice arrays 752, noise 4), APU counters 16, audio ring 32768.
  *   flags: 1 = a byte data array (the case writes sentinels into its first and last byte).
@@ -55,7 +55,7 @@ static const xkq_state_section k_xkq_state_sections[] = {
     {"ppu2_registers", 312964u, 68u, 0u},
     {"ppu_write_log", 313032u, 512u, 0u},
     {"ppu_window_math_m7", 313544u, 108u, 0u},
-    {"ppu2_reserved", 313652u, 12u, 0u},
+    {"ppu2_reserved", 313652u, 12u, 0u}, /* first word snes_ppu_mosaic at 313652, remaining 8 bytes reserved */
     {"hdma_enable_state", 313664u, 36u, 0u},
     {"hdma_reserved", 313700u, 12u, 0u},
     {"oam", 313712u, 544u, 1u},
