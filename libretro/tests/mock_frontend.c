@@ -20,6 +20,11 @@
 #define MOCK_XRGB_STRIDE (MOCK_WIDTH * 4u)
 #define MOCK_PIXELS (MOCK_WIDTH * MOCK_HEIGHT)
 #define MOCK_FRAMES 2u
+/* Boot-envelope case (BOOT-05): the model trace fixes frames=7, last_frame=6, so the positive case
+ * asserts seven callbacks and frame index 6. The refused-load sub-test adds two runs (frames 7 and 8),
+ * so the capture buffers hold BOOT_MAX_FRAMES = 9. Never reuse MOCK_FRAMES (2) for the boot. */
+#define BOOT_FRAMES 7u
+#define BOOT_MAX_FRAMES 9u
 #define MOCK_AUDIO_MAX_FRAMES 8192u
 #define MOCK_SEED UINT64_C(0x0123456789abcdef)
 #define MOCK_INPUT_PASS UINT32_C(0x0a52)
@@ -207,6 +212,20 @@ typedef struct mock_state {
 
 static mock_state g_mock;
 static mock_frame g_expected[MOCK_FRAMES];
+/* Boot-specific capture: the module's video/audio callbacks write here so the boot case never reuses
+ * the two-frame S0 buffer. g_mock.video_calls is the shared frame index (the boot callbacks store into
+ * g_boot.xrgb[g_mock.video_calls]); the audio counters and stream are boot-local. */
+typedef struct boot_state {
+  uint32_t audio_batch_calls;
+  uint64_t audio_offered_frames;
+  uint64_t audio_accepted_frames;
+  size_t audio_captured_frames;
+  uint32_t callback_errors;
+  uint32_t xrgb[BOOT_MAX_FRAMES][MOCK_PIXELS];
+  int16_t audio[MOCK_AUDIO_MAX_FRAMES * 2u];
+} boot_state;
+static boot_state g_boot;
+static mock_frame g_boot_expected[BOOT_MAX_FRAMES];
 static uint8_t g_content[XKQ_S0_MAX_CONTENT_BYTES];
 static uint8_t g_control_content[XKQ_S0_MAX_CONTENT_BYTES];
 static size_t g_content_size;
@@ -532,6 +551,45 @@ static size_t mock_audio_batch(const int16_t *data, size_t frames) {
   return frames;
 }
 
+/* Boot video capture: frame index is the shared g_mock.video_calls. An index at or above
+ * BOOT_MAX_FRAMES is a capture-overflow failure rather than a silent drop. */
+static void mock_boot_video(const void *data, unsigned width, unsigned height, size_t pitch) {
+  uint32_t frame = g_mock.video_calls;
+  unsigned y;
+  trace_callback(MOCK_CALLBACK_VIDEO);
+  if (data == NULL) {
+    g_mock.duplicate_video_calls++;
+    g_boot.callback_errors++;
+    return;
+  }
+  if (frame >= BOOT_MAX_FRAMES || width != MOCK_WIDTH || height != MOCK_HEIGHT ||
+      pitch != MOCK_XRGB_STRIDE) {
+    g_boot.callback_errors++;
+    return;
+  }
+  for (y = 0u; y < MOCK_HEIGHT; ++y)
+    memcpy(&g_boot.xrgb[frame][(size_t)y * MOCK_WIDTH],
+           (const uint8_t *)data + (size_t)y * pitch, MOCK_XRGB_STRIDE);
+  g_mock.video_calls++;
+}
+
+/* Boot audio capture sized for the nine-run stream; accepts every offered frame so the per-run
+ * accepted count equals the direct-core descriptor sample count. */
+static size_t mock_boot_audio_batch(const int16_t *data, size_t frames) {
+  trace_callback(MOCK_CALLBACK_AUDIO);
+  if ((frames > 0u && data == NULL) || g_boot.audio_captured_frames > MOCK_AUDIO_MAX_FRAMES ||
+      frames > MOCK_AUDIO_MAX_FRAMES - g_boot.audio_captured_frames) {
+    g_boot.callback_errors++;
+    return 0u;
+  }
+  g_boot.audio_batch_calls++;
+  g_boot.audio_offered_frames += (uint64_t)frames;
+  memcpy(&g_boot.audio[g_boot.audio_captured_frames * 2u], data, frames * 2u * sizeof(int16_t));
+  g_boot.audio_captured_frames += frames;
+  g_boot.audio_accepted_frames += (uint64_t)frames;
+  return frames;
+}
+
 static size_t mock_audio_zero_accept(const int16_t *data, size_t frames) {
   if (frames > 0u && data == NULL) {
     g_mock.callback_errors++;
@@ -821,6 +879,10 @@ static void reset_mock_state(uint32_t mask) {
   g_callback_trace_overflow = 0u;
 }
 
+static void reset_boot_capture(void) {
+  memset(&g_boot, 0, sizeof g_boot);
+}
+
 static void reset_sram_capture(void) {
   g_sram_video_calls = 0u;
   g_sram_audio_calls = 0u;
@@ -832,6 +894,15 @@ static void reset_sram_capture(void) {
 static void register_mock_callbacks(mock_api *api) {
   api->set_video_refresh(mock_video);
   api->set_audio_sample_batch(mock_audio_batch);
+  api->set_input_poll(mock_input_poll);
+  api->set_input_state(mock_input_state);
+  api->set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
+}
+
+/* Boot callbacks: video and audio are boot-local buffers; input reuses the shared poll/state counters. */
+static void register_boot_callbacks(mock_api *api) {
+  api->set_video_refresh(mock_boot_video);
+  api->set_audio_sample_batch(mock_boot_audio_batch);
   api->set_input_poll(mock_input_poll);
   api->set_input_state(mock_input_state);
   api->set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
@@ -2405,11 +2476,35 @@ output:
   return 0;
 }
 
-/* Plan 24-01 tracer: the exact module loads the pinned boot-envelope ROM through the relocated package and
- * logs the guest report. The direct-core expected builder, the frame/input/audio/progress signals, the
- * refused-load property and the per-signal controls expand in plan 24-05. The expected report line is the
- * Phase 23 model/hand evidence (fixtures/boot/consts.inc:142-159, expected-boot.expect:3-9): version 1,
- * verdict 0x600d, no failure or guest input/event counters, and the DMA-backed PPU result bit set. */
+/* Boot-envelope delivery case (BOOT-05): the exact module loads the pinned Phase 23 boot ROM through the
+ * relocated package and delivers five separate observations — the guest report, machine progress, the video
+ * frame, the input mask and the audio stream — each with its own assertion. Expected values come from the
+ * direct core (xkq_*), except the eleven hand-derived named pixels, which come from
+ * fixtures/boot/expected-boot-pixels.expect:22-42 and are never taken from the model output. The refused-load
+ * property and the per-signal controls expand in plan 24-05 task 2. */
+
+typedef enum boot_signal {
+  BOOT_SIGNAL_NONE = 0,
+  BOOT_SIGNAL_GUEST = 1,
+  BOOT_SIGNAL_STATUS = 2,
+  BOOT_SIGNAL_VIDEO = 3,
+  BOOT_SIGNAL_INPUT = 4,
+  BOOT_SIGNAL_AUDIO = 5,
+  BOOT_SIGNAL_REFUSED_LOAD = 6
+} boot_signal;
+
+static const char *boot_signal_name(boot_signal signal) {
+  switch (signal) {
+    case BOOT_SIGNAL_GUEST: return "libretro.boot-guest";
+    case BOOT_SIGNAL_STATUS: return "libretro.boot-status";
+    case BOOT_SIGNAL_VIDEO: return "libretro.boot-video";
+    case BOOT_SIGNAL_INPUT: return "libretro.boot-input";
+    case BOOT_SIGNAL_AUDIO: return "libretro.boot-audio";
+    case BOOT_SIGNAL_REFUSED_LOAD: return "libretro.boot-refused-load";
+    default: return "libretro.boot-none";
+  }
+}
+
 static int boot_last_log_line(char *out, size_t capacity, const char *prefix) {
   const char *cursor = g_mock.logs;
   const char *start = NULL;
@@ -2429,40 +2524,247 @@ static int boot_last_log_line(char *out, size_t capacity, const char *prefix) {
   return 1;
 }
 
+/* Build the boot expected values from the direct core: seven advances of MOCK_RUN_CLOCKS, reading video,
+ * audio and the guest report each iteration. The model trace fixes frames=7 and last_frame=6; the first
+ * advance stops at the frame-0 boundary (time_consumed 98801), later advances consume the full run. */
+static int load_boot_expected(uint32_t mask) {
+  xkq_allocator allocator = {NULL, oracle_alloc, oracle_free};
+  xkq_machine *machine = NULL;
+  const char *reason = NULL;
+  xkq_status status = XKQ_OK;
+  uint32_t frame = 0u;
+  status = xkq_create("s0-ntsc-lorom", &allocator, &machine, &reason);
+  if (status != XKQ_OK || machine == NULL) goto oracle_fail;
+  status = xkq_load(machine, g_content, (uint32_t)g_content_size, MOCK_SEED, &reason);
+  if (status != XKQ_OK) goto oracle_fail;
+  for (frame = 0u; frame < BOOT_FRAMES; ++frame) {
+    uint32_t video_needed = 0u;
+    uint32_t audio_needed = 0u;
+    uint32_t report_needed = 0u;
+    xkq_progress next = {0};
+    status = xkq_set_input(machine, 0u, mask, frame == 0u ? 0u : g_boot_expected[frame - 1u].progress.ticks);
+    if (status != XKQ_OK) goto oracle_fail;
+    status = xkq_advance(machine, MOCK_RUN_CLOCKS, &next);
+    if (status != XKQ_OK || next.frames != (uint64_t)frame + 1u) goto oracle_fail;
+    g_boot_expected[frame].progress = next;
+    status = xkq_read_video(machine, &g_boot_expected[frame].video_desc, NULL, 0u, &video_needed);
+    if (status != XKQ_OK || video_needed != MOCK_RAW_BYTES ||
+        g_boot_expected[frame].video_desc.width != MOCK_WIDTH ||
+        g_boot_expected[frame].video_desc.height != MOCK_HEIGHT ||
+        g_boot_expected[frame].video_desc.stride != MOCK_RAW_STRIDE ||
+        g_boot_expected[frame].video_desc.format != XKQ_VIDEO_FORMAT_15BIT_LE ||
+        g_boot_expected[frame].video_desc.time_consumed !=
+            (frame == 0u ? UINT64_C(98801) : MOCK_RUN_CLOCKS)) goto oracle_fail;
+    status = xkq_read_video(machine, &g_boot_expected[frame].video_desc, g_boot_expected[frame].video,
+                            sizeof g_boot_expected[frame].video, &g_boot_expected[frame].video_bytes);
+    if (status != XKQ_OK || g_boot_expected[frame].video_bytes != MOCK_RAW_BYTES) goto oracle_fail;
+    status = xkq_read_audio(machine, &g_boot_expected[frame].audio_desc, NULL, 0u, &audio_needed);
+    if (status != XKQ_OK || g_boot_expected[frame].audio_desc.format != XKQ_AUDIO_FORMAT_S16LE_STEREO ||
+        g_boot_expected[frame].audio_desc.channels != 2u ||
+        g_boot_expected[frame].audio_desc.rate != XKQ_S0_AUDIO_RATE_HZ ||
+        audio_needed != g_boot_expected[frame].audio_desc.samples * 4u ||
+        audio_needed > sizeof g_boot_expected[frame].audio) goto oracle_fail;
+    status = xkq_read_audio(machine, &g_boot_expected[frame].audio_desc, g_boot_expected[frame].audio,
+                            sizeof g_boot_expected[frame].audio, &g_boot_expected[frame].audio_bytes);
+    if (status != XKQ_OK || g_boot_expected[frame].audio_bytes != audio_needed) goto oracle_fail;
+    status = xkq_read_report(machine, g_boot_expected[frame].report, sizeof g_boot_expected[frame].report,
+                             &report_needed);
+    if (status != XKQ_OK || report_needed != MOCK_REPORT_BYTES) goto oracle_fail;
+  }
+  (void)xkq_destroy(&machine);
+  return 1;
+oracle_fail:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-oracle frame=%" PRIu32 " status=%s reason=%s\n",
+          frame, xkq_status_name(status), reason != NULL ? reason : "none");
+  if (machine != NULL) (void)xkq_destroy(&machine);
+  return 0;
+}
+
+/* Guest report: the last xkq:guest line after seven runs must be the Phase 23 model/hand report
+ * (fixtures/boot/consts.inc:142-159, expected-boot.expect:3-9). The guest mutation expects 0x600e. */
+static int check_boot_guest(boot_signal mutation) {
+  char expected[512];
+  char observed[512];
+  unsigned verdict = mutation == BOOT_SIGNAL_GUEST ? 0x600eu : 0x600du;
+  int written;
+  if (g_mock.log_overflow != 0u ||
+      !boot_last_log_line(observed, sizeof observed, "xkq:guest run=")) return 0;
+  written = snprintf(expected, sizeof expected,
+                     "xkq:guest run=%u version=1 verdict=0x%04x failures=0x0000 manual=0x0000"
+                     " auto=0x0000 flags=0x0000 nmi=0 irq=0 dma=1",
+                     BOOT_FRAMES, verdict);
+  if (written < 0 || (size_t)written >= sizeof expected) return 0;
+  return strcmp(observed, expected) == 0;
+}
+
+/* Status: every xkq:progress run=1..7 line (ticks, delta, reported, frames, frame-delta=1,
+ * requested=MOCK_RUN_CLOCKS, events) equals the direct-core expected. The status mutation expects the
+ * last run's ticks plus one. */
+static int check_boot_status(boot_signal mutation) {
+  char expected[512];
+  uint32_t frame;
+  if (g_mock.log_overflow != 0u) return 0;
+  for (frame = 0u; frame < BOOT_FRAMES; ++frame) {
+    uint64_t prior_ticks = frame == 0u ? 0u : g_boot_expected[frame - 1u].progress.ticks;
+    uint64_t ticks = g_boot_expected[frame].progress.ticks;
+    uint64_t delta = ticks - prior_ticks;
+    int written;
+    if (mutation == BOOT_SIGNAL_STATUS && frame == BOOT_FRAMES - 1u) ticks += 1u;
+    written = snprintf(expected, sizeof expected,
+      "xkq:progress run=%" PRIu32 " ticks=%" PRIu64 " delta=%" PRIu64 " reported=%" PRIu64
+      " frames=%" PRIu64 " frame-delta=1 requested=%" PRIu64 " events=%" PRIu64 "\n",
+      frame + 1u, ticks, delta, g_boot_expected[frame].progress.time_consumed,
+      g_boot_expected[frame].progress.frames, MOCK_RUN_CLOCKS,
+      g_boot_expected[frame].progress.events_applied);
+    if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL)
+      return 0;
+  }
+  return 1;
+}
+
+/* Video: seven callbacks; frame 6 (the last asserted frame) equals the direct-core raw frame under to_xrgb,
+ * and the eleven hand-derived named coordinates match their authored constants. The video mutation expects
+ * (80,40) = 0x168b instead of 0x168a. */
+static int check_boot_video(boot_signal mutation) {
+  static const struct {
+    uint32_t x;
+    uint32_t y;
+    uint32_t pixel;
+  } named[] = {
+    {80u, 40u, UINT32_C(0x168a)},   /* boot-bg1 */
+    {128u, 112u, UINT32_C(0x20c4)}, /* boot-bg2 */
+    {192u, 112u, UINT32_C(0x03ff)}, /* boot-bg3 */
+    {232u, 72u, UINT32_C(0x7c1f)},  /* boot-obj */
+    {248u, 112u, UINT32_C(0x6208)}, /* boot-backdrop */
+    {32u, 0u, UINT32_C(0x168a)},    /* boot-hdma-start */
+    {32u, 112u, UINT32_C(0x328a)},  /* boot-hdma-mid */
+    {32u, 207u, UINT32_C(0x468a)},  /* boot-hdma-end */
+    {32u, 223u, UINT32_C(0x468a)},  /* boot-hdma-held */
+    {16u, 48u, UINT32_C(0x228a)},   /* boot-math-inside */
+    {80u, 48u, UINT32_C(0x168a)}    /* boot-math-outside */
+  };
+  const uint32_t last = BOOT_FRAMES - 1u;
+  uint32_t i;
+  if (g_mock.video_calls != BOOT_FRAMES || g_boot.callback_errors != 0u ||
+      g_mock.duplicate_video_calls != 0u) return 0;
+  for (i = 0u; i < (uint32_t)(sizeof named / sizeof named[0]); ++i) {
+    uint32_t pixel = named[i].pixel;
+    uint32_t at = named[i].y * MOCK_WIDTH + named[i].x;
+    if (mutation == BOOT_SIGNAL_VIDEO && named[i].x == 80u && named[i].y == 40u)
+      pixel = UINT32_C(0x168b);
+    if (g_boot.xrgb[last][at] != to_xrgb((uint16_t)pixel)) return 0;
+  }
+  for (i = 0u; i < MOCK_PIXELS; ++i) {
+    uint16_t raw = read_u16le(&g_boot_expected[last].video[(size_t)i * 2u]);
+    if ((raw & UINT16_C(0x8000)) != 0u || g_boot.xrgb[last][i] != to_xrgb(raw)) return 0;
+  }
+  return 1;
+}
+
+/* Input: seven polls and 84 state reads, with the exact xkq:input at=<prior ticks> mask=0x0a52 line per run.
+ * The input control supplies MOCK_INPUT_WRONG through g_mock.input_mask while this assertion keeps
+ * expecting MOCK_INPUT_PASS, so the delivered mask changes without the report/frame/audio changing. */
+static int check_boot_input(boot_signal mutation) {
+  char expected[256];
+  uint32_t frame;
+  (void)mutation;
+  if (g_mock.input_poll_calls != BOOT_FRAMES ||
+      g_mock.input_state_calls != BOOT_FRAMES * 12u ||
+      g_mock.invalid_input_queries != 0u) return 0;
+  for (frame = 0u; frame < BOOT_FRAMES; ++frame) {
+    uint64_t prior_ticks = frame == 0u ? 0u : g_boot_expected[frame - 1u].progress.ticks;
+    int written = snprintf(expected, sizeof expected,
+      "xkq:input at=%" PRIu64 " mask=0x%04" PRIx32 "\n", prior_ticks, MOCK_INPUT_PASS);
+    if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL)
+      return 0;
+  }
+  return 1;
+}
+
+/* Audio: seven batch callbacks; the accepted sample count per run equals the direct-core descriptor samples,
+ * nonzero=0, and the captured stream is all zero. The audio mutation expects one extra accepted sample on
+ * the last run. If the DSP ever emits nonzero, this fails and the task stops to record the observed stream
+ * instead of weakening the assertion. */
+static int check_boot_audio(boot_signal mutation) {
+  char expected[512];
+  uint32_t frame;
+  size_t i;
+  uint64_t total = 0u;
+  if (g_boot.audio_batch_calls != BOOT_FRAMES || g_boot.callback_errors != 0u) return 0;
+  for (frame = 0u; frame < BOOT_FRAMES; ++frame) {
+    uint32_t samples = g_boot_expected[frame].audio_desc.samples;
+    size_t accepted = (size_t)samples;
+    int written;
+    if (mutation == BOOT_SIGNAL_AUDIO && frame == BOOT_FRAMES - 1u) accepted += 1u;
+    written = snprintf(expected, sizeof expected,
+      "xkq:audio run=%" PRIu32 " format=1 channels=2 rate=%u samples=%" PRIu32
+      " bytes=%" PRIu32 " offered=%" PRIu32 " accepted=%zu pending=0 nonzero=0\n",
+      frame + 1u, XKQ_S0_AUDIO_RATE_HZ, samples,
+      g_boot_expected[frame].audio_bytes, samples, accepted);
+    if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL)
+      return 0;
+    total += samples;
+  }
+  if (g_boot.audio_accepted_frames != total || g_boot.audio_captured_frames != (size_t)total) return 0;
+  for (i = 0u; i < g_boot.audio_captured_frames * 2u; ++i)
+    if (g_boot.audio[i] != 0) return 0;
+  return 1;
+}
+
+/* Run the positive checks in a fixed order, printing one TAP line per signal. Returns the first failed
+ * signal (and prints its FAIL-REASON) or BOOT_SIGNAL_NONE. */
+static boot_signal run_boot_checks(boot_signal mutation) {
+  boot_signal signal;
+  for (signal = BOOT_SIGNAL_GUEST; signal <= BOOT_SIGNAL_AUDIO; signal = (boot_signal)(signal + 1)) {
+    int ok = 0;
+    switch (signal) {
+      case BOOT_SIGNAL_GUEST: ok = check_boot_guest(mutation); break;
+      case BOOT_SIGNAL_STATUS: ok = check_boot_status(mutation); break;
+      case BOOT_SIGNAL_VIDEO: ok = check_boot_video(mutation); break;
+      case BOOT_SIGNAL_INPUT: ok = check_boot_input(mutation); break;
+      case BOOT_SIGNAL_AUDIO: ok = check_boot_audio(mutation); break;
+      default: break;
+    }
+    if (ok == 0) {
+      printf("not ok %d - %s\n", (int)signal, boot_signal_name(signal));
+      fprintf(stderr, "FAIL-REASON: %s\n", boot_signal_name(signal));
+      return signal;
+    }
+    printf("ok %d - %s\n", (int)signal, boot_signal_name(signal));
+  }
+  return BOOT_SIGNAL_NONE;
+}
+
 static int run_boot_case(const char *module_path, const char *fault_path, const char *content_path) {
-  static const char expected_report[] =
-      "xkq:guest run=7 version=1 verdict=0x600d failures=0x0000 manual=0x0000 auto=0x0000"
-      " flags=0x0000 nmi=0 irq=0 dma=1";
   void *module = NULL;
   void *fault_module = NULL;
   mock_api api;
   struct retro_game_info game = {0};
-  char observed_report[512];
   size_t content_size = 0u;
   uint32_t run;
-  int pass = 0;
+  boot_signal failed = BOOT_SIGNAL_NONE;
   g_case_mode = 1u;
   reset_mock_state(MOCK_INPUT_PASS);
-  observed_report[0] = '\0';
+  reset_boot_capture();
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto output;
   g_content_size = content_size;
+  if (!load_boot_expected(MOCK_INPUT_PASS)) goto output;
   module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
       api.api_version() != RETRO_API_VERSION) goto output;
   api.deinit();
   reset_mock_state(MOCK_INPUT_PASS);
+  reset_boot_capture();
   api.set_environment(mock_environment);
   api.init();
   game.data = g_content;
   game.size = g_content_size;
   if (!api.load_game(&game)) goto output;
-  register_mock_callbacks(&api);
-  for (run = 0u; run < 7u; ++run) run_mock(&api);
-  if (g_mock.log_overflow != 0u ||
-      !boot_last_log_line(observed_report, sizeof observed_report, "xkq:guest run=")) goto output;
-  pass = strcmp(observed_report, expected_report) == 0;
+  register_boot_callbacks(&api);
+  for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  failed = run_boot_checks(BOOT_SIGNAL_NONE);
 output:
   if (module != NULL) {
     mock_api cleanup_api;
@@ -2470,13 +2772,12 @@ output:
     (void)dlclose(module);
   }
   if (fault_module != NULL) (void)dlclose(fault_module);
-  if (pass != 0) {
-    printf("ok 1 - libretro.boot-guest\n");
-    return 0;
+  if (failed == BOOT_SIGNAL_NONE && module != NULL) return 0;
+  if (failed == BOOT_SIGNAL_NONE) {
+    /* setup failed before any check ran: report the guest signal as the earliest missing observation */
+    fprintf(stderr, "FAIL-REASON: libretro.boot-guest\n");
+    printf("not ok 1 - libretro.boot-guest\n");
   }
-  printf("not ok 1 - libretro.boot-guest\n");
-  fprintf(stderr, "FAIL-REASON: libretro.boot-guest expected [%s] observed [%s]\n",
-          expected_report, observed_report[0] != '\0' ? observed_report : "none");
   return 1;
 }
 

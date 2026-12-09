@@ -1,15 +1,17 @@
 #!/bin/bash
 # checks/libretro-boot.sh - the exact Libretro module loads the original boot-envelope guest through the
-# relocated package and reports the guest result as a separate observation (BOOT-05 tracer, plan 24-01).
+# relocated package and delivers the guest report, machine progress, video frame, input mask and audio
+# stream as separate observations (BOOT-05, plan 24-05 task 1). The refused-load live-session property and
+# the six changed-input controls expand in task 2.
 # Usage: libretro-boot.sh
-# Lane: owner-local (rung L4). This tracer asserts only the guest report; the frame, input, audio and
-# progress signals, the refused-load property and the per-signal controls expand in plan 24-05.
+# Lane: owner-local (rung L4).
 # Prerequisites: the pinned cc65 prefix (scripts/cc65-toolchain.sh --verify; absent -> exit 2 with the
 # install command, never a skip), CMake, and a C17 compiler. The prepared package, module, fault module and
 # mock live under a mktemp directory outside the repository; libretro-link.sh refuses a source-tree prefix.
 # Reasons: libretro.boot-rom-build libretro.boot-rom-hash libretro.boot-package-preparation
 #          libretro.boot-prepared-input-missing libretro.boot-mock-positive libretro.boot-guest-evidence
-#          libretro.boot-tested-module-changed
+#          libretro.boot-status-evidence libretro.boot-video-evidence libretro.boot-input-evidence
+#          libretro.boot-audio-evidence libretro.boot-tested-module-changed
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -76,7 +78,7 @@ done
 MODULE_SHA=$(shasum -a 256 "$MODULE" | awk '{print $1}') || exit 2
 MODULE_SIZE=$(wc -c <"$MODULE" | tr -d '[:space:]') || exit 2
 
-# ---- run the exact module over the boot ROM and require the guest-report marker
+# ---- run the exact module over the boot ROM and require all five signal markers
 if MOCK_RESULT=$("$MOCK" --case boot "$MODULE" "$FAULT_MODULE" "$ROM" 2>&1); then
   printf '%s\n' "$MOCK_RESULT"
 else
@@ -84,10 +86,14 @@ else
   echo 'FAIL-REASON: libretro.boot-mock-positive' >&2
   exit 1
 fi
-printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-guest' || {
-  echo 'FAIL-REASON: libretro.boot-guest-evidence' >&2
-  exit 1
-}
+boot_index=1
+for boot_signal in guest status video input audio; do
+  printf '%s\n' "$MOCK_RESULT" | grep -Fqx "ok $boot_index - libretro.boot-$boot_signal" || {
+    echo "FAIL-REASON: libretro.boot-$boot_signal-evidence" >&2
+    exit 1
+  }
+  boot_index=$((boot_index + 1))
+done
 
 # ---- the tested module identity is unchanged by the case
 MODULE_SHA_AFTER=$(shasum -a 256 "$MODULE" | awk '{print $1}') || exit 2
@@ -96,5 +102,5 @@ if [ "$MODULE_SHA_AFTER" != "$MODULE_SHA" ] || [ "$MODULE_SIZE_AFTER" != "$MODUL
   echo 'FAIL-REASON: libretro.boot-tested-module-changed' >&2
   exit 1
 fi
-echo "PASS: exact module delivered the boot-envelope guest report from the relocated package (module sha256=$MODULE_SHA bytes=$MODULE_SIZE)"
+echo "PASS: exact module delivered the boot-envelope guest report, progress, frame, input and audio from the relocated package (module sha256=$MODULE_SHA bytes=$MODULE_SIZE)"
 exit 0
