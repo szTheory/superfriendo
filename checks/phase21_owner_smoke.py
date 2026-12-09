@@ -102,6 +102,7 @@ _PROGRESS = re.compile(
 )
 _INPUT = re.compile(r"^xkq:input at=(\d+) mask=0x([0-9a-fA-F]{4,8})$")
 _VIDEO = re.compile(r"^xkq:video run=(\d+) mode=real width=(\d+) height=(\d+)\b")
+_VIDEO_BYTES = re.compile(r"\bbytes=(\d+)\b")
 _AUDIO = re.compile(
     r"^xkq:audio run=(\d+) format=(\d+) channels=(\d+) rate=(\d+) samples=(\d+) bytes=(\d+) offered=(\d+) accepted=(\d+)\b"
 )
@@ -1451,6 +1452,11 @@ def child_loaded_installed_module(
     if not isinstance(child, subprocess.Popen) or not isinstance(child.args, (list, tuple)):
         return False
     argv = list(child.args)
+    # No gameplay input may reach the task child: a replay, input, record or
+    # appendconfig option injected into the argv is refused outright.
+    forbidden_options = ("--replay", "--play-replay", "--appendconfig", "--input", "--bsv", "--record")
+    if any(arg.startswith(prefix) for arg in argv for prefix in forbidden_options):
+        return False
     module_args = [index for index, arg in enumerate(argv[:-1]) if arg == "-L"]
     try:
         expected_executable = str(Path(executable).resolve(strict=True))
@@ -1613,8 +1619,18 @@ def parse_adapter_observations(text: str) -> dict[str, str]:
             input_masks.append(int(match.group(2), 16))
             continue
         match = _VIDEO.match(line)
-        if match and int(match.group(2)) > 0 and int(match.group(3)) > 0:
-            video_real = True
+        if match:
+            # Only a real-mode 256x224 frame with positive byte length counts as
+            # video. A 512x448, short, non-real-mode, missing-`bytes` or
+            # `bytes=0` line must not set the signal.
+            bytes_match = _VIDEO_BYTES.search(line)
+            if (
+                int(match.group(2)) == 256
+                and int(match.group(3)) == 224
+                and bytes_match is not None
+                and int(bytes_match.group(1)) > 0
+            ):
+                video_real = True
             continue
         match = _AUDIO.match(line)
         if match:
@@ -1922,8 +1938,13 @@ def observe_attributed_child(
     )
     if deadline_at - clock() <= 0:
         return signals
+    if screen_frame is None:
+        # A visible window alone can never observe a first screen: without a
+        # model-frame provider the requirement fails closed and we do not prompt.
+        signals["visible_screen"] = "not-observed"
+        return signals
     screen_classification = _classify_screen_frame(screen_frame)
-    if screen_classification is not None and screen_classification != "game-authored":
+    if screen_classification != "game-authored":
         # A blank, backdrop or malformed frame cannot support a visible screen.
         signals["visible_screen"] = "not-observed"
         return signals
@@ -2114,18 +2135,24 @@ def build_observation_record(
 ) -> dict[str, Any]:
     signal_values = dict(signals or {name: "not-observed" for name in SIGNALS})
     if perceptual is None:
-        if screen_classification is None:
-            screen_kind = (
-                "game-authored" if signal_values.get("visible_screen") == "observed" else "not-established"
-            )
-        elif screen_classification in FIRST_SCREEN_SCREEN_KINDS:
+        if screen_classification is not None:
+            if screen_classification not in FIRST_SCREEN_SCREEN_KINDS:
+                raise ValueError("unknown first-screen classification")
             screen_kind = screen_classification
+        elif status == "eligible" and signal_values.get("visible_screen") == "observed":
+            # The tightened observer observes a visible screen only after a
+            # game-authored model frame and a positive owner confirmation, so a
+            # validated eligible transaction result implies both.
+            screen_kind = "game-authored"
         else:
-            raise ValueError("unknown first-screen classification")
+            screen_kind = "not-established"
         if screen_kind != "game-authored":
             # Only a game-authored frame may support a visible first screen.
             signal_values["visible_screen"] = "not-observed"
-        perceptual = {"owner_confirmed": False, "screen_kind": screen_kind}
+        perceptual = {
+            "owner_confirmed": status == "eligible" and screen_kind == "game-authored",
+            "screen_kind": screen_kind,
+        }
     record = {
         "schema": "phase25-owner-observation-v2",
         "stage": stage,
@@ -4719,6 +4746,9 @@ def _assess(
                                     helper=helper,
                                     route_expected=expected_route,
                                     deadline_at=deadline_at,
+                                    # No production model-frame producer exists yet;
+                                    # a missing provider fails closed (not-observed).
+                                    screen_frame=inputs.get("screen_frame"),
                                 )
 
                             boundaries = {

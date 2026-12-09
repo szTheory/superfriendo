@@ -1146,6 +1146,9 @@ def validate_record(record: Mapping[str, Any]) -> bool:
             and record["shutdown_calls"] == 1
             and record["restore_calls"] == 0
             and not record["rollback_verified"]
+            and signals["video"] == "observed"
+            and signals["guest_progress"] == "observed"
+            and signals["visible_screen"] == "observed"
         )
     if status in {"invalid", "refused", "unknown", "blocked"}:
         effects_clear = (
@@ -1427,6 +1430,8 @@ def _validate_observation_body(
             and (installs, launches, shutdowns, restores) == (1, 1, 1, 0)
             and not record["rollback_verified"]
             and signals["visible_screen"] == "observed"
+            and signals["video"] == "observed"
+            and signals["guest_progress"] == "observed"
             and all(value is True for value in cleanup.values())
         )
     if status in {"refused", "unknown", "blocked", "invalid"}:
@@ -1516,6 +1521,12 @@ def validate_observation_record_v2(record: Mapping[str, Any]) -> bool:
         return False
     if record["status"] in {"blocked", "refused", "unknown", "invalid"} and (
         perceptual["owner_confirmed"] is not False or screen_kind != "not-established"
+    ):
+        return False
+    # A run-stage success requires the owner-confirmed, game-authored frame; a
+    # visible screen without that confirmation cannot be an eligible record.
+    if record["stage"] == "run" and record["status"] == "eligible" and (
+        perceptual["owner_confirmed"] is not True or screen_kind != "game-authored"
     ):
         return False
     return True
@@ -2632,6 +2643,10 @@ def run_transaction(
             raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
         if observed["visible_screen"] != "observed":
             raise _TransactionFailure("runtime.deadline", installed=True, child=child)
+        if observed["video"] != "observed" or observed["guest_progress"] != "observed":
+            # A visible screen alone is not success: the machine must have made
+            # progress and emitted a real-mode positive-byte video frame.
+            raise _TransactionFailure("runtime.observation-failed", installed=True, child=child)
         if invoke_child_boundary("child_identity", child_check) is not True:
             raise _TransactionFailure("runtime.child-identity-changed", installed=True, child=child)
         try:

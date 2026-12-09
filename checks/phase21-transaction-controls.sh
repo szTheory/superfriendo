@@ -8,7 +8,7 @@ umask 077
 
 MODE=all
 if [ "$#" -gt 1 ]; then
-  echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--assessment-controls|--request-controls|--transaction-controls|--record-controls|--no-launch|--verify-record]' >&2
+  echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--assessment-controls|--request-controls|--transaction-controls|--attempt-controls|--record-controls|--no-launch|--verify-record]' >&2
   exit 2
 fi
 if [ "$#" -eq 1 ]; then
@@ -18,10 +18,11 @@ if [ "$#" -eq 1 ]; then
     --assessment-controls) MODE=assessment ;;
     --request-controls) MODE=request ;;
     --transaction-controls) MODE=transaction ;;
+    --attempt-controls) MODE=attempt ;;
     --record-controls) MODE=record ;;
     --no-launch) MODE=nolaunch ;;
     --verify-record) MODE=verify ;;
-    *) echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--assessment-controls|--request-controls|--transaction-controls|--record-controls|--no-launch|--verify-record]' >&2; exit 2 ;;
+    *) echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--assessment-controls|--request-controls|--transaction-controls|--attempt-controls|--record-controls|--no-launch|--verify-record]' >&2; exit 2 ;;
   esac
 fi
 
@@ -76,6 +77,9 @@ case "$MODE" in
     ;;
   transaction)
     "$PYTHON" -m unittest -v phase21_transaction_test.TransactionTracerTests phase21_transaction_test.TransactionRecoveryTests phase21_transaction_test.RootAndLeaseControlTests phase21_transaction_test.RouteControlTests phase21_transaction_test.ConcurrencyControlTests
+    ;;
+  attempt)
+    "$PYTHON" -m unittest -v phase21_transaction_test.AttemptGateTests
     ;;
   record)
     "$PYTHON" -m unittest -v phase21_transaction_test.RecordTests

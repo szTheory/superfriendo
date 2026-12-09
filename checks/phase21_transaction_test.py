@@ -439,7 +439,7 @@ class SceneControlTests(unittest.TestCase):
 
         stdout = directory / "stdout.log"
         stderr = directory / "stderr.log"
-        stdout.write_text("xkq:video run=1 mode=real width=256 height=224\n", encoding="utf-8")
+        stdout.write_text("xkq:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688\n", encoding="utf-8")
         stderr.write_text("", encoding="utf-8")
         stdout.chmod(0o600)
         stderr.chmod(0o600)
@@ -601,7 +601,7 @@ class SceneControlTests(unittest.TestCase):
                 "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1",
                 "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0",
                 "xkq:input at=0 mask=0x0000",
-                "xkq:video run=1 mode=real width=256 height=224",
+                "xkq:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688",
                 "xkq:audio run=1 format=1 channels=2 rate=32000 samples=4 bytes=16 offered=4 accepted=4",
             ]
         )
@@ -616,6 +616,25 @@ class SceneControlTests(unittest.TestCase):
 def identity(path: Path) -> dict[str, object]:
     data = path.read_bytes()
     return {"size": len(data), "sha256": sha256(data)}
+
+
+def game_authored_screen_frame() -> dict[str, object]:
+    """A synthetic non-vacuous rgb565 model frame that classifies game-authored."""
+    width, height = 4, 2
+    backdrop = 0x0421
+    forced_blank = (0).to_bytes(2, "little") * (width * height)
+    model = b"".join(
+        value.to_bytes(2, "little")
+        for value in (0x001F, 0x03E0, 0x7C00, 0x7FFF, 0x1234, 0x5678, 0x0F0F, 0x0FF0)
+    )
+    return {
+        "width": width,
+        "height": height,
+        "pixel_format": "rgb565",
+        "frame": model,
+        "backdrop": backdrop,
+        "forced_blank": forced_blank,
+    }
 
 
 def make_transaction(
@@ -3035,6 +3054,8 @@ def _concurrent_transaction_worker(label: str, root_string: str, inputs: dict, b
             "guest_response", "video", "visible_screen", "audio_samples", "audible_output"
         )}
         signals["visible_screen"] = "observed"
+        signals["video"] = "observed"
+        signals["guest_progress"] = "observed"
         return signals
 
     def shutdown(child) -> bool:
@@ -3175,6 +3196,8 @@ class RecordTests(unittest.TestCase):
         )}
         signals = {signal: "not-observed" for signal in transaction_module.SIGNALS}
         signals["visible_screen"] = "observed"
+        signals["video"] = "observed"
+        signals["guest_progress"] = "observed"
         values = dict(
             stage="run",
             status="eligible",
@@ -5108,6 +5131,8 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "signals": {name: "not-observed" for name in transaction_module.SIGNALS},
             }
             transaction_result["signals"]["visible_screen"] = "observed"
+            transaction_result["signals"]["video"] = "observed"
+            transaction_result["signals"]["guest_progress"] = "observed"
 
             def controls(task_root: Path):
                 candidate = task_root / "candidate-retention/candidate/xkq_libretro.dylib"
@@ -5258,10 +5283,23 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "scene": {"status": "eligible", "reason": "none"},
                 "areas": {area: "supported" for area in AREAS},
                 "effects": {"install": 1, "launch": 1, "shutdown": 1, "restore": 0},
-                "signals": dict(record["signals"], visible_screen="observed"),
+                "signals": dict(
+                    record["signals"],
+                    visible_screen="observed",
+                    video="observed",
+                    guest_progress="observed",
+                ),
             }
         )
         self.assertTrue(validator(eligible))
+        # A success gate requires the machine-progress and video signals; dropping
+        # either one makes the otherwise eligible record invalid.
+        no_video = dict(eligible, signals=dict(eligible["signals"], video="not-observed"))
+        self.assertFalse(validator(no_video))
+        no_progress = dict(
+            eligible, signals=dict(eligible["signals"], guest_progress="not-observed")
+        )
+        self.assertFalse(validator(no_progress))
         eligible["signals"] = dict(record["signals"])
         self.assertFalse(validator(eligible))
 
@@ -5618,7 +5656,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="phase21-visible-confirmation-") as directory:
             stdout = Path(directory) / "stdout.log"
             stderr = Path(directory) / "stderr.log"
-            stdout.write_text("xkq:video run=1 mode=real width=256 height=224\n", encoding="utf-8")
+            stdout.write_text("xkq:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688\n", encoding="utf-8")
             stderr.write_text("", encoding="utf-8")
             stdout.chmod(0o600)
             stderr.chmod(0o600)
@@ -5669,6 +5707,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     route_expected=expected,
                     deadline_at=absolute_deadline,
                     clock=fake_clock,
+                    screen_frame=game_authored_screen_frame(),
                 )
             self.assertEqual(signals["visible_screen"], "observed")
             confirm.assert_called_once_with("task-window", deadline_at=absolute_deadline, clock=fake_clock)
@@ -5806,6 +5845,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                         route_expected={"owner_pid": 4100},
                         deadline_at=130.0,
                         clock=fake_clock,
+                        screen_frame=game_authored_screen_frame(),
                     )
                 self.assertEqual(signals["visible_screen"], "observed")
                 self.assertEqual(events[0][0], "inventory")
@@ -5923,7 +5963,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1",
                 "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0",
                 "xkq:input at=0 mask=0x0000",
-                "xkq:video run=1 mode=real width=256 height=224",
+                "xkq:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688",
                 "xkq:audio run=1 format=1 channels=2 rate=32000 samples=4 bytes=16 offered=4 accepted=4",
             ]
         )
@@ -5964,6 +6004,274 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             assert_neutral_is_not_established(mutated_input_parser)
         with self.assertRaises(AssertionError):
             assert_wrong_readiness_is_not_established(mutated_readiness_parser)
+
+
+class AttemptGateTests(unittest.TestCase):
+    """One guarded launch, the tightened success gate and explicit proxy negatives."""
+
+    CONTROL_NAMES = (
+        "transaction",
+        "sram_preflight",
+        "sram_case",
+        "candidate_prepare",
+        "libretro_contract",
+    )
+
+    def _signals(self) -> dict[str, str]:
+        return {signal: "not-observed" for signal in transaction_module.SIGNALS}
+
+    def _success_signals(self) -> dict[str, str]:
+        signals = self._signals()
+        signals["visible_screen"] = "observed"
+        signals["video"] = "observed"
+        signals["guest_progress"] = "observed"
+        return signals
+
+    def _record(self, signals, *, perceptual=None, **overrides):
+        controls = {name: "passed" for name in self.CONTROL_NAMES}
+        values = dict(
+            stage="run",
+            status="eligible",
+            reason="none",
+            controls=controls,
+            admission_status="admitted",
+            admission_reason="none",
+            scene_status="eligible",
+            scene_reason="none",
+            areas={area: "supported" for area in AREAS},
+            effects={"install": 1, "launch": 1, "shutdown": 1, "restore": 0},
+            attempt_state="consumed",
+            attempt_count=1,
+            signals=signals,
+            perceptual=perceptual
+            or {"owner_confirmed": True, "screen_kind": "game-authored"},
+        )
+        values.update(overrides)
+        return owner_module.build_observation_record(**values)
+
+    def test_complete_eligible_record_is_the_non_vacuous_positive_control(self) -> None:
+        record = self._record(self._success_signals())
+        self.assertTrue(transaction_module.validate_observation_record_v2(record))
+        self.assertEqual(
+            record["perceptual"], {"owner_confirmed": True, "screen_kind": "game-authored"}
+        )
+
+    def test_eligible_fixture_launches_once_with_no_gameplay_input(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-attempt-once-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, candidate = make_transaction(root)
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual(result["status"], "eligible")
+            self.assertEqual(
+                (result["install_calls"], result["spawn_calls"], result["shutdown_calls"]),
+                (1, 1, 1),
+            )
+            self.assertEqual(effects, {"install": 1, "spawn": 1, "shutdown": 1, "restore": 0})
+            self.assertTrue(validate_record(result))
+            self.assertEqual(destination.read_bytes(), candidate.read_bytes())
+            # A second attempt after the consumed attempt is refused, not retried.
+            before = dict(effects)
+            second = run_transaction(root, inputs, boundaries)
+            self.assertEqual((second["status"], second["reason"]), ("blocked", "runtime.attempt-consumed"))
+            self.assertEqual(effects, before)
+
+    def test_child_argv_refuses_injected_replay_or_input_and_uses_devnull_stdin(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-attempt-input-") as directory:
+            root = Path(directory)
+            root.mkdir(mode=0o700, exist_ok=True)
+            executable = root / "RetroArch"
+            config = root / "retroarch.cfg"
+            module = root / "xkq_libretro.dylib"
+            content = root / "content.sfc"
+            for path in (executable, config, module, content):
+                path.write_bytes(b"synthetic")
+            argv = build_child_argv(executable, config, module, content, root)
+            for forbidden in ("--replay", "--appendconfig", "--input", "--bsv", "--record"):
+                self.assertFalse(any(arg.startswith(forbidden) for arg in argv))
+            # A direct child never receives gameplay input on stdin.
+            direct = owner_module.spawn_direct_child([sys.executable, "-B", "-c", "pass"], root)
+            try:
+                self.assertIsNone(direct.stdin)
+            finally:
+                direct.wait(timeout=5)
+            # An injected replay/appendconfig option is refused by the argv check.
+            injected = subprocess.Popen(
+                [
+                    str(Path(sys.executable).resolve()),
+                    "--appendconfig=/tmp/synthetic.cfg",
+                    "-L",
+                    str(module.resolve()),
+                    str(content.resolve()),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+            )
+            try:
+                self.assertFalse(
+                    owner_module.child_loaded_installed_module(
+                        injected,
+                        executable=str(Path(sys.executable).resolve()),
+                        destination=module,
+                        candidate_identity=identity(module),
+                    )
+                )
+            finally:
+                injected.terminate()
+                injected.wait(timeout=5)
+
+    def test_missing_model_frame_provider_cannot_succeed_or_prompt(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-attempt-no-frame-") as directory:
+            root = Path(directory)
+            stdout = root / "stdout.log"
+            stderr = root / "stderr.log"
+            stdout.write_text(
+                "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
+                "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0\n"
+                "xkq:video run=1 mode=real width=256 height=224 bytes=114688\n",
+                encoding="utf-8",
+            )
+            stderr.write_text("", encoding="utf-8")
+            for path in (stdout, stderr):
+                path.chmod(0o600)
+
+            class FinishedChild:
+                pid = 4101
+
+                def poll(self):
+                    return 0
+
+            child = FinishedChild()
+            child._phase21_log_paths = (stdout, stderr)
+            with patch.object(owner_module, "inventory_host", side_effect=AssertionError("observed")), patch.object(
+                owner_module, "confirm_visible_screen", side_effect=AssertionError("prompted")
+            ):
+                signals = owner_module.observe_attributed_child(
+                    child,
+                    executable="/synthetic/RetroArch",
+                    helper="/synthetic/window-helper",
+                    route_expected={"owner_pid": 4100},
+                    deadline_at=130.0,
+                    clock=lambda: 100.0,
+                )
+            self.assertEqual(signals["visible_screen"], "not-observed")
+
+    def test_deadline_stop_restores_the_exact_backup_and_reaps_the_child(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-attempt-deadline-") as directory:
+            root = Path(directory) / "task"
+            no_screen = self._signals()
+            no_screen["video"] = "observed"
+            no_screen["guest_progress"] = "observed"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(
+                root, boundary_overrides={"observe": lambda _child: no_screen}
+            )
+            original = destination.read_bytes()
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.deadline"))
+            self.assertTrue(result["rollback_verified"])
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertEqual(effects["shutdown"], 1)
+
+    def test_success_requires_video_and_machine_progress(self) -> None:
+        # A visible screen with confirmation but without video progress is invalid.
+        signals = self._signals()
+        signals["visible_screen"] = "observed"
+        record = self._record(signals)
+        self.assertFalse(transaction_module.validate_observation_record_v2(record))
+        # Likewise a visible screen without machine progress is invalid.
+        signals = self._signals()
+        signals["visible_screen"] = "observed"
+        signals["video"] = "observed"
+        self.assertFalse(
+            transaction_module.validate_observation_record_v2(self._record(signals))
+        )
+        # And an eligible run without an owner-confirmed game-authored frame fails.
+        self.assertFalse(
+            transaction_module.validate_observation_record_v2(
+                self._record(
+                    self._success_signals(),
+                    perceptual={"owner_confirmed": False, "screen_kind": "game-authored"},
+                )
+            )
+        )
+        self.assertFalse(
+            transaction_module.validate_observation_record_v2(
+                self._record(
+                    self._success_signals(),
+                    perceptual={"owner_confirmed": True, "screen_kind": "blank"},
+                )
+            )
+        )
+
+    def test_each_proxy_alone_is_not_success(self) -> None:
+        proxies = {
+            "callback_readiness": "observed",
+            "guest_progress": "observed",
+            "title_progress": "observed",
+            "input": "observed",
+            "guest_response": "observed",
+            "video": "observed",
+            "visible_screen": "observed",
+            "audio_samples": "observed",
+            "audible_output": "observed",
+        }
+        for signal, value in proxies.items():
+            with self.subTest(proxy=signal):
+                signals = self._signals()
+                signals[signal] = value
+                record = self._record(
+                    signals, perceptual={"owner_confirmed": False, "screen_kind": "not-established"}
+                )
+                self.assertFalse(transaction_module.validate_observation_record_v2(record))
+
+    def test_exit_marker_hash_and_screenshot_alone_are_not_signals(self) -> None:
+        # A clean exit or load marker parses to no observed success signal.
+        signals = parse_adapter_observations("loaded ok\n")
+        self.assertEqual(signals["visible_screen"], "not-observed")
+        self.assertEqual(signals["video"], "not-observed")
+        self.assertEqual(signals["guest_progress"], "not-observed")
+        # A frame hash or screenshot is not a tracked field and cannot be success.
+        base = self._record(self._success_signals())
+        for extra in (
+            {"frame_sha256": "a" * 64},
+            {"screenshot": "/tmp/frame.png"},
+            {"frame_bytes": "00" * 16},
+            {"raw_log": "private output"},
+        ):
+            with self.subTest(extra=extra):
+                self.assertFalse(transaction_module.validate_observation_record_v2(dict(base, **extra)))
+
+    def test_video_requires_real_mode_256x224_and_positive_bytes(self) -> None:
+        readiness = "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
+        accepted = readiness + "xkq:video run=1 mode=real width=256 height=224 bytes=114688\n"
+        self.assertEqual(parse_adapter_observations(accepted)["video"], "observed")
+        rejected = {
+            "512x448": readiness + "xkq:video run=1 mode=real width=512 height=448 bytes=114688\n",
+            "zero-width": readiness + "xkq:video run=1 mode=real width=0 height=224 bytes=114688\n",
+            "non-real": readiness + "xkq:video run=1 mode=dupe width=256 height=224 bytes=114688\n",
+            "missing-bytes": readiness + "xkq:video run=1 mode=real width=256 height=224\n",
+            "zero-bytes": readiness + "xkq:video run=1 mode=real width=256 height=224 bytes=0\n",
+        }
+        for label, text in rejected.items():
+            with self.subTest(case=label):
+                self.assertEqual(parse_adapter_observations(text)["video"], "not-observed")
+
+    def test_all_nine_signals_are_required_and_separate(self) -> None:
+        base = self._record(self._success_signals())
+        self.assertTrue(transaction_module.validate_observation_record_v2(base))
+        for signal in transaction_module.SIGNALS:
+            with self.subTest(missing=signal):
+                signals = dict(base["signals"])
+                del signals[signal]
+                self.assertFalse(
+                    transaction_module.validate_observation_record_v2(dict(base, signals=signals))
+                )
+        self.assertFalse(
+            transaction_module.validate_observation_record_v2(
+                dict(base, signals=dict(base["signals"], unknown="observed"))
+            )
+        )
 
 
 if __name__ == "__main__":
