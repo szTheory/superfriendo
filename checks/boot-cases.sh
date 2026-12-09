@@ -130,7 +130,9 @@ expect_fail() {  # NAME VAR VALUE : run NAME with VAR overridden; it must fail w
     "XKQ_BOOT_FRAME_CONTROL=$FC" "XKQ_BOOT_WRONG_REGISTER=$WR" \
     ASAN_OPTIONS=abort_on_error=1 "$var=$val" "$BIN" case "$name" --root "$ROOT" > "$W/ctl.out" 2>&1
   local rc=$?
-  cat "$W/ctl.out"
+  # Prefix the nested case output so its own FAIL-REASON lines cannot be read as this control's
+  # token (the runner takes the first FAIL-REASON line as the control's reason).
+  awk '{ print "  | " $0 }' "$W/ctl.out"
   if [ "$rc" -ne 0 ] && grep -q '^FAIL-REASON: ' "$W/ctl.out"; then
     echo "BOOT-CASE-CONTROL $name with $var=$val ok"
   else

@@ -288,6 +288,20 @@ This report lists claims and does not validate their statements: the evidence of
 
 ## Owner-local claims (citable only on their recorded run)
 
+### boot-envelope-001
+- status: current
+- profile: s0-ntsc-lorom
+- rung: L4 (replay)
+- statement: original boot-envelope guest: the pinned ROM completes the documented SPC700 upload handshake and matches model-derived report fields and hand-derived pixels on the s0-ntsc-lorom model
+- evidence: boot-replay (inventory rung L4), boot-cases (inventory rung L0)
+- not tested (6):
+  - any console hardware, hardware revision, boot timing, post-boot register state or hardware qualification: the handshake timing and the frame are the model rules of c/core/sys.c and c/apu, not a hardware comparison
+  - IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
+  - any audio output, DSP voices or audio fidelity: the uploaded SPC700 program is a silent acknowledgement program and this claim makes no audio claim
+  - any commercial or third-party content, game compatibility, or any other cartridge, recording or input script
+  - other regions, mappings, SRAM, enhancement chips, peripherals, hosts, toolchains, packages or release qualification
+  - a rebuild with any ca65 or ld65 other than the pinned cc65 V2.19 prefix, and any run outside the owner-local lane (citable only with boot-replay and boot-cases passed in the same owner-local run)
+
 ### scenario-frog-hop-001
 - status: current
 - profile: s0-ntsc-lorom
@@ -321,7 +335,7 @@ This report lists claims and does not validate their statements: the evidence of
 
 ## Totals
 
-Claims: 18 (L0 x14, L1 x2, L4 x2)
+Claims: 19 (L0 x14, L1 x2, L4 x3)
 
 ## Not covered by this report
 
