@@ -139,6 +139,11 @@ ppu.mode1-bg16-wrap
 ppu.mosaic-origin
 ppu.mosaic-size
 ppu.mosaic-enable
+ppu.mosaic-priority
+ppu.mosaic-window
+ppu.mosaic-obj
+ppu.mosaic-flip
+ppu.mosaic-disabled-identity
 ppu.oam-port
 ppu.obj
 ppu.obj-limit
@@ -258,6 +263,7 @@ snap.facade-fields
 snap.refusal-leaves-state
 snap.differential-preflight
 snap.restore-then-advance
+snap.mosaic-restore-advance
 snap.used-machine-poison
 trace.overflow-burst
 trace.read-first-instruction

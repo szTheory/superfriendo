@@ -1594,6 +1594,73 @@ static void case_snap_restore_then_advance(void) {
   snap_bench_close(&b);
 }
 
+/* Case snap.mosaic-restore-advance: the $2106 mosaic word round-trips through the payload reader and keeps two machines in
+ * lockstep. Machine A (the audio base) carries mosaic 0x52 (nibble 5 -> size 6, bit 1 -> BG2 enabled; assigned directly
+ * because the register arm is pinned by ppu.mosaic-enable) and advances one chunk; the payload restores into B, which then
+ * holds mosaic 0x52. A and B advance 32 chunks of 1364 clocks; after every chunk the 528408 serialized bytes and the 114688
+ * framebuffer bytes are equal. Controls: a work machine with mosaic 0 serializes a payload that restores mosaic 0 and the
+ * same frame; mosaic 0x100 is refused snapshot.field; a nonzero snes_ppu2_reserved[0] is refused snapshot.reserved; every
+ * refusal leaves the destination's serialization unchanged. */
+static void case_snap_mosaic_restore_advance(void) {
+  snap_bench b;
+  uint8_t *sa = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *sb = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *before = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *after = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  xkq_core_snes *a;
+  xkq_core_snes *bb;
+  const char *got;
+  uint32_t k;
+  CHECK(sa != NULL && sb != NULL && before != NULL && after != NULL);
+  snap_bench_open(&b);
+  a = b.base[0];
+  bb = b.dst[0];
+  a->state.snes_ppu_mosaic = 0x52u;
+  snap_chunk(&a->state, 1364u);
+  CHECK(a->state.snes_ppu_mosaic == 0x52u);
+  snap_write_payload(&a->state, sa);
+  CHECK(xkq_core_sys_read_state(&bb->state, sa, XKQ_SNES_STATE_BYTES) == NULL);
+  CHECK(bb->state.snes_ppu_mosaic == 0x52u);
+  for (k = 1u; k <= 32u; k++) {
+    snap_chunk(&a->state, 1364u);
+    snap_chunk(&bb->state, 1364u);
+    snap_write_payload(&a->state, sa);
+    snap_write_payload(&bb->state, sb);
+    if (memcmp(sa, sb, XKQ_SNES_STATE_BYTES) != 0) case_failf("state bytes differ after chunk %u", (unsigned)k);
+    CHECK(memcmp(a->state.snes_framebuffer, bb->state.snes_framebuffer, XKQ_SNES_FRAME_BYTES) == 0);
+  }
+  /* control: mosaic 0 restores as 0 and the frame matches the work machine's */
+  snap_work(&b, 0u);
+  b.work->state.snes_ppu_mosaic = 0u;
+  snap_write_payload(&b.work->state, sa);
+  CHECK(xkq_core_sys_read_state(&bb->state, sa, XKQ_SNES_STATE_BYTES) == NULL);
+  CHECK(bb->state.snes_ppu_mosaic == 0u);
+  CHECK(memcmp(bb->state.snes_framebuffer, b.work->state.snes_framebuffer, XKQ_SNES_FRAME_BYTES) == 0);
+  /* mosaic 0x100 is out of range: snapshot.field, destination unchanged */
+  snap_work(&b, 0u);
+  b.work->state.snes_ppu_mosaic = 0x100u;
+  snap_write_payload(&b.work->state, sa);
+  snap_write_payload(&bb->state, before);
+  got = xkq_core_sys_read_state(&bb->state, sa, XKQ_SNES_STATE_BYTES);
+  snap_expect_refusal("mosaic=0x100", got, SNAP_FIELD);
+  snap_write_payload(&bb->state, after);
+  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
+  /* a nonzero reserved byte is refused snapshot.reserved, destination unchanged */
+  snap_work(&b, 0u);
+  b.work->state.snes_ppu2_reserved[0] = 1u;
+  snap_write_payload(&b.work->state, sa);
+  snap_write_payload(&bb->state, before);
+  got = xkq_core_sys_read_state(&bb->state, sa, XKQ_SNES_STATE_BYTES);
+  snap_expect_refusal("ppu2_reserved=1", got, SNAP_RESV);
+  snap_write_payload(&bb->state, after);
+  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
+  free(sa);
+  free(sb);
+  free(before);
+  free(after);
+  snap_bench_close(&b);
+}
+
 /* Case snap.used-machine-poison: two destinations restore the same snapshot; one is a power-on machine, the other has EVERY
  * excluded field filled with a non-zero poison first: trace ring words 0xA5A5A5A5A5A5A5A5, trace_count 0x5555, trace_mark 0x3333,
  * trace_fold 0x7777, trace_overflow 1, sync_policy 1, both line scratch arrays 0xA5, math_pad 0xA5A5A5A5, snes_reserved0 and
