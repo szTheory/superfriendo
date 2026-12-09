@@ -136,6 +136,9 @@ ppu.mode1-bg16-palette-priority
 ppu.mode1-bg16-quadrants
 ppu.mode1-bg16-scroll-mapsize
 ppu.mode1-bg16-wrap
+ppu.mosaic-origin
+ppu.mosaic-size
+ppu.mosaic-enable
 ppu.oam-port
 ppu.obj
 ppu.obj-limit

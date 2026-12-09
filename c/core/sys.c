@@ -1068,13 +1068,20 @@ static uint32_t snes_win_masked(const xkq_core_sys *s, uint32_t x, uint32_t laye
   return snes_win_area(s, x, nibble, logic);
 }
 
+/* The mosaic block origin on one axis: the grid is anchored at screen 0, and every pixel in a block
+ * shows the pixel at the block's top-left corner. size is always 1..16, so the modulo is safe. */
+static uint32_t snes_mosaic_origin(uint32_t v, uint32_t size) { return v - (v % size); }
+
 /* Mode-1 compose: the winning CGRAM index for screen (0 main from TM and TMW, 1 sub from TS and TSW) at x, y.
  * The result is the CGRAM index in bits 7:0 and the source in bits 10:8: 0..2 BG1-BG3, 4 OBJ, 5 backdrop (no address-taken
  * locals: the core object must not need a WASM stack pointer). Windows remove a layer pixel before the priority
- * comparison. */
+ * comparison. Mosaic is a model rule: for an enabled layer the BG fetch (scroll, map wrap, tile, flip, palette and
+ * the tile-priority bit) is evaluated at the block origin, while the window and the priority comparison stay at the
+ * actual pixel; OBJ is never mosaicked. */
 static uint32_t snes_m1_compose(const xkq_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t prio3 = (s->snes_ppu_bgmode >> 3) & 1u;
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
+  uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;
   uint32_t best_rank = 0u;
   uint32_t best_index = 0u;
   uint32_t best_layer = 5u;
@@ -1084,9 +1091,15 @@ static uint32_t snes_m1_compose(const xkq_core_sys *s, uint32_t x, uint32_t y, u
    * bit 7 has no Mode 1 effect (BG4 is not drawn). This compositor is reached only for mode 1. */
   for (bg = 0u; bg < 3u; bg++) {
     uint32_t p;
+    uint32_t fx = x;
+    uint32_t fy = y;
     if ((enable & (1u << bg)) == 0u) continue;
-    p = (s->snes_ppu_bgmode & (0x10u << bg)) != 0u ? snes_m1_bg_pixel16(s, bg, x, y)
-                                                   : snes_m1_bg_pixel(s, bg, x, y);
+    if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {
+      fx = snes_mosaic_origin(x, msize);
+      fy = snes_mosaic_origin(y, msize);
+    }
+    p = (s->snes_ppu_bgmode & (0x10u << bg)) != 0u ? snes_m1_bg_pixel16(s, bg, fx, fy)
+                                                   : snes_m1_bg_pixel(s, bg, fx, fy);
     if (p == 0u || snes_win_masked(s, x, bg, screen) != 0u) continue;
     rank = k_m1_rank[prio3][4u + bg * 2u + (p >> 8)];
     if (rank > best_rank) {
