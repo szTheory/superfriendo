@@ -19,4 +19,5 @@ not_tested=physical bus timing and timing of the upload against real hardware, t
 not_tested=audio quality, mixing level, clipping, and echo behaviour inside the machine run; echo is exercised only by the standalone dsp-tests
 not_tested=the machine's resampling-free contract is a pattern tripwire (apu04-native-rate) plus native-rate contract text; host playback, audio devices and rate conversion are not tested
 not_tested=any hardware behaviour; no hardware profile is confirmed
+not_tested=the boot guest's SPC700 handshake is exercised by the owner-local boot-cases, boot-replay and libretro-boot rows and is not cited by this required-lane claim; no new hardware, audio or IPL evidence follows
 reviewed=2026-12-02

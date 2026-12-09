@@ -34,4 +34,5 @@ not_tested=BG3 colour-math selection, the Mode 7 main-screen TM bit 1 gate, and 
 not_tested=mutant kills prove that the cases detect these single-line substitutions only; they are not coverage of every Phase 8-9 expression and not a hardware claim
 not_tested=any hardware behaviour, accuracy or timing of the PPU, HDMA or the 5A22 multiply/divide unit
 not_tested=any commercial or third-party content or game compatibility
+not_tested=the capability envelope docs/capability-envelope.md and the deferred PPU status/beam/multiply reads $2134-$2136, $2137 and $213C-$213F; reads return open-bus zero, the boot guest does not read them, and they reopen only for a named title profile or a boot-envelope need that reads PPU status, beam or multiply registers
 reviewed=2026-12-09

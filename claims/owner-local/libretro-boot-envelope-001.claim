@@ -1,0 +1,12 @@
+id=libretro-boot-envelope-001
+status=current
+profile=s0-ntsc-lorom
+rung=L4
+statement=the exact Libretro module reports the boot-envelope guest's result, frame, input, audio and progress as separate signals and rejects a second load without disturbing the live session
+evidence=libretro-boot
+not_tested=any console hardware, hardware revision, hardware qualification, or timing against hardware: the exact module runs the in-repo boot fixture on the s0-ntsc-lorom model, not on a console
+not_tested=any commercial or third-party content, game compatibility, or any other cartridge, recording or input script
+not_tested=any audio fidelity, DSP voice behaviour or audio quality: the delivered audio stream is counted as a separate signal, not compared to hardware
+not_tested=any release, tag or binary distribution: the exact module is built locally from the current source for this owner-local run only
+not_tested=citable only on the recorded owner-local run with libretro-boot passed; a different run, a rebuild with another toolchain, or a required-lane invocation does not carry this claim
+reviewed=2026-12-09
