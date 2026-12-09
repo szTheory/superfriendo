@@ -2405,6 +2405,81 @@ output:
   return 0;
 }
 
+/* Plan 24-01 tracer: the exact module loads the pinned boot-envelope ROM through the relocated package and
+ * logs the guest report. The direct-core expected builder, the frame/input/audio/progress signals, the
+ * refused-load property and the per-signal controls expand in plan 24-05. The expected report line is the
+ * Phase 23 model/hand evidence (fixtures/boot/consts.inc:142-159, expected-boot.expect:3-9): version 1,
+ * verdict 0x600d, no failure or guest input/event counters, and the DMA-backed PPU result bit set. */
+static int boot_last_log_line(char *out, size_t capacity, const char *prefix) {
+  const char *cursor = g_mock.logs;
+  const char *start = NULL;
+  const char *found;
+  const char *end;
+  size_t length;
+  if (capacity == 0u) return 0;
+  while ((found = strstr(cursor, prefix)) != NULL) {
+    start = found;
+    cursor = found + 1;
+  }
+  if (start == NULL || (end = strchr(start, '\n')) == NULL) return 0;
+  length = (size_t)(end - start);
+  if (length >= capacity) return 0;
+  memcpy(out, start, length);
+  out[length] = '\0';
+  return 1;
+}
+
+static int run_boot_case(const char *module_path, const char *fault_path, const char *content_path) {
+  static const char expected_report[] =
+      "xkq:guest run=7 version=1 verdict=0x600d failures=0x0000 manual=0x0000 auto=0x0000"
+      " flags=0x0000 nmi=0 irq=0 dma=1";
+  void *module = NULL;
+  void *fault_module = NULL;
+  mock_api api;
+  struct retro_game_info game = {0};
+  char observed_report[512];
+  size_t content_size = 0u;
+  uint32_t run;
+  int pass = 0;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  observed_report[0] = '\0';
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto output;
+  g_content_size = content_size;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
+      api.api_version() != RETRO_API_VERSION) goto output;
+  api.deinit();
+  reset_mock_state(MOCK_INPUT_PASS);
+  api.set_environment(mock_environment);
+  api.init();
+  game.data = g_content;
+  game.size = g_content_size;
+  if (!api.load_game(&game)) goto output;
+  register_mock_callbacks(&api);
+  for (run = 0u; run < 7u; ++run) run_mock(&api);
+  if (g_mock.log_overflow != 0u ||
+      !boot_last_log_line(observed_report, sizeof observed_report, "xkq:guest run=")) goto output;
+  pass = strcmp(observed_report, expected_report) == 0;
+output:
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+    (void)dlclose(module);
+  }
+  if (fault_module != NULL) (void)dlclose(fault_module);
+  if (pass != 0) {
+    printf("ok 1 - libretro.boot-guest\n");
+    return 0;
+  }
+  printf("not ok 1 - libretro.boot-guest\n");
+  fprintf(stderr, "FAIL-REASON: libretro.boot-guest expected [%s] observed [%s]\n",
+          expected_report, observed_report[0] != '\0' ? observed_report : "none");
+  return 1;
+}
+
 static void synthetic_reset(void) {
   g_synthetic_audio_expected_frames = 0u;
   g_synthetic_audio_retired_frames = 0u;
@@ -2801,13 +2876,15 @@ int main(int argc, char **argv) {
     return run_lifecycle_case(argv[3], argv[4], argv[5]);
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "outputs") == 0)
     return run_outputs_backlog_case(argv[3], argv[4], argv[5]);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot") == 0)
+    return run_boot_case(argv[3], argv[4], argv[5]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
     return run_sram_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 4 && strcmp(argv[1], "--control") == 0)
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs MODULE FAULT_MODULE CONTENT | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot MODULE FAULT_MODULE CONTENT | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
