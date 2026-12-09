@@ -226,6 +226,19 @@ typedef struct boot_state {
 } boot_state;
 static boot_state g_boot;
 static mock_frame g_boot_expected[BOOT_MAX_FRAMES];
+/* Five-observation snapshot used to compare a refused-load live session against a fresh unchallenged one
+ * over the same nine-run window (last progress/guest lines, frame-8 XRGB, nine input lines, audio stream). */
+typedef struct boot_observation {
+  char progress[512];
+  char guest[512];
+  uint32_t frame[MOCK_PIXELS];
+  char input_lines[2048];
+  uint64_t audio_frames;
+  size_t audio_captured;
+  int16_t audio[MOCK_AUDIO_MAX_FRAMES * 2u];
+} boot_observation;
+static boot_observation g_boot_obs_a;
+static boot_observation g_boot_obs_b;
 static uint8_t g_content[XKQ_S0_MAX_CONTENT_BYTES];
 static uint8_t g_control_content[XKQ_S0_MAX_CONTENT_BYTES];
 static size_t g_content_size;
@@ -2524,9 +2537,60 @@ static int boot_last_log_line(char *out, size_t capacity, const char *prefix) {
   return 1;
 }
 
-/* Build the boot expected values from the direct core: seven advances of MOCK_RUN_CLOCKS, reading video,
- * audio and the guest report each iteration. The model trace fixes frames=7 and last_frame=6; the first
- * advance stops at the frame-0 boundary (time_consumed 98801), later advances consume the full run. */
+/* Concatenate every log line that begins with prefix (each line including its newline). Used to capture the
+ * nine xkq:input lines for the refused-load comparison without copying the refusal lines. */
+static int boot_collect_lines(char *out, size_t capacity, const char *prefix) {
+  const char *cursor = g_mock.logs;
+  const char *found;
+  size_t used = 0u;
+  if (capacity == 0u) return 0;
+  out[0] = '\0';
+  while ((found = strstr(cursor, prefix)) != NULL) {
+    const char *end = strchr(found, '\n');
+    size_t length;
+    if (end == NULL) return 0;
+    length = (size_t)(end - found) + 1u;
+    if (length > capacity - used - 1u) return 0;
+    memcpy(out + used, found, length);
+    used += length;
+    out[used] = '\0';
+    cursor = end + 1;
+  }
+  return used > 0u;
+}
+
+static size_t boot_count_lines(const char *text) {
+  size_t count = 0u;
+  for (; *text != '\0'; ++text)
+    if (*text == '\n') count++;
+  return count;
+}
+
+/* Capture the five observations of a completed nine-run boot session. */
+static int boot_capture_observation(boot_observation *obs) {
+  uint32_t last_frame;
+  if (g_mock.log_overflow != 0u || g_boot.callback_errors != 0u ||
+      g_mock.video_calls != BOOT_MAX_FRAMES) return 0;
+  last_frame = g_mock.video_calls - 1u;
+  if (!boot_last_log_line(obs->progress, sizeof obs->progress, "xkq:progress run=") ||
+      !boot_last_log_line(obs->guest, sizeof obs->guest, "xkq:guest run=") ||
+      !boot_collect_lines(obs->input_lines, sizeof obs->input_lines, "xkq:input at=")) return 0;
+  memcpy(obs->frame, g_boot.xrgb[last_frame], sizeof obs->frame);
+  obs->audio_frames = g_boot.audio_accepted_frames;
+  obs->audio_captured = g_boot.audio_captured_frames;
+  if (obs->audio_captured > MOCK_AUDIO_MAX_FRAMES) return 0;
+  memcpy(obs->audio, g_boot.audio, obs->audio_captured * 2u * sizeof(int16_t));
+  return 1;
+}
+
+static int boot_compare_observations(const boot_observation *a, const boot_observation *b) {
+  if (strcmp(a->progress, b->progress) != 0 || strcmp(a->guest, b->guest) != 0) return 0;
+  if (memcmp(a->frame, b->frame, sizeof a->frame) != 0) return 0;
+  if (strcmp(a->input_lines, b->input_lines) != 0) return 0;
+  if (a->audio_frames != b->audio_frames || a->audio_captured != b->audio_captured) return 0;
+  return memcmp(a->audio, b->audio, a->audio_captured * 2u * sizeof(int16_t)) == 0;
+}
+
 static int load_boot_expected(uint32_t mask) {
   xkq_allocator allocator = {NULL, oracle_alloc, oracle_free};
   xkq_machine *machine = NULL;
@@ -2735,16 +2799,71 @@ static boot_signal run_boot_checks(boot_signal mutation) {
   return BOOT_SIGNAL_NONE;
 }
 
-static int run_boot_case(const char *module_path, const char *fault_path, const char *content_path) {
+/* Begin a fresh boot session: deinit the prior session, reset capture, set the environment, init, load the
+ * boot ROM and register the boot callbacks. */
+static int boot_begin_session(mock_api *api, struct retro_game_info *game, uint32_t mask) {
+  api->deinit();
+  reset_mock_state(mask);
+  reset_boot_capture();
+  api->set_environment(mock_environment);
+  api->init();
+  game->data = g_content;
+  game->size = g_content_size;
+  if (!api->load_game(game)) return 0;
+  register_boot_callbacks(api);
+  return 1;
+}
+
+/* Refused-load live-session property (T-24-09): while the boot session is live, a NULL, zero-size and valid
+ * second load must all be refused (content-size before the session guard; session-already-loaded for a valid
+ * second load) and the live session must then deliver five observations identical to a fresh unchallenged
+ * session over the same nine-run window. The refused-load control mutates only the expected refusal code for
+ * the NULL load. */
+static boot_signal run_boot_refused_load(mock_api *api, boot_signal mutation,
+                                         struct retro_game_info *game) {
+  struct retro_game_info zero = {0};
+  uint32_t run;
+  int expect_content_size = mutation == BOOT_SIGNAL_REFUSED_LOAD ? 1 : 2;
+  int expect_already_loaded = mutation == BOOT_SIGNAL_REFUSED_LOAD ? 2 : 1;
+  if (api->load_game(NULL)) goto fail;
+  zero.data = g_content;
+  zero.size = 0u;
+  if (api->load_game(&zero)) goto fail;
+  if (api->load_game(game)) goto fail;
+  if (sram_refusal_log_count("xkq:refused code=content-size\n") != expect_content_size ||
+      sram_refusal_log_count("xkq:refused code=session-already-loaded\n") != expect_already_loaded)
+    goto fail;
+  for (run = 0u; run < BOOT_MAX_FRAMES - BOOT_FRAMES; ++run) run_mock(api);
+  if (!boot_capture_observation(&g_boot_obs_a)) goto fail;
+  api->unload_game();
+  if (!boot_begin_session(api, game, MOCK_INPUT_PASS)) goto fail;
+  for (run = 0u; run < BOOT_MAX_FRAMES; ++run) run_mock(api);
+  if (!boot_capture_observation(&g_boot_obs_b)) goto fail;
+  if (!boot_compare_observations(&g_boot_obs_a, &g_boot_obs_b) ||
+      boot_count_lines(g_boot_obs_a.input_lines) != BOOT_MAX_FRAMES ||
+      boot_count_lines(g_boot_obs_b.input_lines) != BOOT_MAX_FRAMES) goto fail;
+  printf("ok %d - %s\n", (int)BOOT_SIGNAL_REFUSED_LOAD, boot_signal_name(BOOT_SIGNAL_REFUSED_LOAD));
+  return BOOT_SIGNAL_NONE;
+fail:
+  printf("not ok %d - %s\n", (int)BOOT_SIGNAL_REFUSED_LOAD, boot_signal_name(BOOT_SIGNAL_REFUSED_LOAD));
+  fprintf(stderr, "FAIL-REASON: %s\n", boot_signal_name(BOOT_SIGNAL_REFUSED_LOAD));
+  return BOOT_SIGNAL_REFUSED_LOAD;
+}
+
+static int run_boot_case_impl(const char *module_path, const char *fault_path,
+                              const char *content_path, boot_signal mutation,
+                              boot_signal *failed_out) {
   void *module = NULL;
   void *fault_module = NULL;
   mock_api api;
   struct retro_game_info game = {0};
   size_t content_size = 0u;
   uint32_t run;
+  uint32_t module_mask = mutation == BOOT_SIGNAL_INPUT ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
   boot_signal failed = BOOT_SIGNAL_NONE;
+  *failed_out = BOOT_SIGNAL_NONE;
   g_case_mode = 1u;
-  reset_mock_state(MOCK_INPUT_PASS);
+  reset_mock_state(module_mask);
   reset_boot_capture();
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto output;
@@ -2754,17 +2873,11 @@ static int run_boot_case(const char *module_path, const char *fault_path, const 
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
       api.api_version() != RETRO_API_VERSION) goto output;
-  api.deinit();
-  reset_mock_state(MOCK_INPUT_PASS);
-  reset_boot_capture();
-  api.set_environment(mock_environment);
-  api.init();
-  game.data = g_content;
-  game.size = g_content_size;
-  if (!api.load_game(&game)) goto output;
-  register_boot_callbacks(&api);
+  if (!boot_begin_session(&api, &game, module_mask)) goto output;
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
-  failed = run_boot_checks(BOOT_SIGNAL_NONE);
+  failed = run_boot_checks(mutation);
+  if (failed == BOOT_SIGNAL_NONE)
+    failed = run_boot_refused_load(&api, mutation, &game);
 output:
   if (module != NULL) {
     mock_api cleanup_api;
@@ -2772,13 +2885,43 @@ output:
     (void)dlclose(module);
   }
   if (fault_module != NULL) (void)dlclose(fault_module);
+  *failed_out = failed;
   if (failed == BOOT_SIGNAL_NONE && module != NULL) return 0;
   if (failed == BOOT_SIGNAL_NONE) {
     /* setup failed before any check ran: report the guest signal as the earliest missing observation */
     fprintf(stderr, "FAIL-REASON: libretro.boot-guest\n");
     printf("not ok 1 - libretro.boot-guest\n");
+    *failed_out = BOOT_SIGNAL_GUEST;
   }
   return 1;
+}
+
+static int run_boot_case(const char *module_path, const char *fault_path, const char *content_path) {
+  boot_signal failed = BOOT_SIGNAL_NONE;
+  return run_boot_case_impl(module_path, fault_path, content_path, BOOT_SIGNAL_NONE, &failed);
+}
+
+/* --case boot-control: run the positive machinery with one deliberate mutation. A detected mutation prints
+ * its own FAIL-REASON: libretro.boot-<signal> and exits 1; a missed mutation prints
+ * FAIL-REASON: libretro.boot-control-missed SIGNAL and exits 2. */
+static int run_boot_control(const char *module_path, const char *fault_path,
+                            const char *content_path, const char *signal_name) {
+  boot_signal mutation;
+  boot_signal failed = BOOT_SIGNAL_NONE;
+  if (strcmp(signal_name, "guest") == 0) mutation = BOOT_SIGNAL_GUEST;
+  else if (strcmp(signal_name, "status") == 0) mutation = BOOT_SIGNAL_STATUS;
+  else if (strcmp(signal_name, "video") == 0) mutation = BOOT_SIGNAL_VIDEO;
+  else if (strcmp(signal_name, "input") == 0) mutation = BOOT_SIGNAL_INPUT;
+  else if (strcmp(signal_name, "audio") == 0) mutation = BOOT_SIGNAL_AUDIO;
+  else if (strcmp(signal_name, "refused-load") == 0) mutation = BOOT_SIGNAL_REFUSED_LOAD;
+  else {
+    fprintf(stderr, "FAIL-REASON: libretro.boot-control-mode\n");
+    return 2;
+  }
+  (void)run_boot_case_impl(module_path, fault_path, content_path, mutation, &failed);
+  if (failed == mutation) return 1;
+  fprintf(stderr, "FAIL-REASON: libretro.boot-control-missed %s\n", signal_name);
+  return 2;
 }
 
 static void synthetic_reset(void) {
@@ -3179,13 +3322,15 @@ int main(int argc, char **argv) {
     return run_outputs_backlog_case(argv[3], argv[4], argv[5]);
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot") == 0)
     return run_boot_case(argv[3], argv[4], argv[5]);
+  if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-control") == 0)
+    return run_boot_control(argv[3], argv[4], argv[5], argv[6]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
     return run_sram_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 4 && strcmp(argv[1], "--control") == 0)
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot MODULE FAULT_MODULE CONTENT | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;

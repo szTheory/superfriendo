@@ -1,9 +1,9 @@
 #!/bin/bash
 # checks/libretro-boot.sh - the exact Libretro module loads the original boot-envelope guest through the
 # relocated package and delivers the guest report, machine progress, video frame, input mask and audio
-# stream as separate observations (BOOT-05, plan 24-05 task 1). The refused-load live-session property and
-# the six changed-input controls expand in task 2.
-# Usage: libretro-boot.sh
+# stream as separate observations, with a refused load leaving a live session intact and a per-signal
+# changed-input control (BOOT-05, plan 24-05).
+# Usage: libretro-boot.sh [--control]
 # Lane: owner-local (rung L4).
 # Prerequisites: the pinned cc65 prefix (scripts/cc65-toolchain.sh --verify; absent -> exit 2 with the
 # install command, never a skip), CMake, and a C17 compiler. The prepared package, module, fault module and
@@ -11,12 +11,19 @@
 # Reasons: libretro.boot-rom-build libretro.boot-rom-hash libretro.boot-package-preparation
 #          libretro.boot-prepared-input-missing libretro.boot-mock-positive libretro.boot-guest-evidence
 #          libretro.boot-status-evidence libretro.boot-video-evidence libretro.boot-input-evidence
-#          libretro.boot-audio-evidence libretro.boot-tested-module-changed
+#          libretro.boot-audio-evidence libretro.boot-refused-load-evidence libretro.boot-tested-module-changed
+#          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 BD="$ROOT/fixtures/boot"
+CONTROL=0
+case "${1:-}" in
+  "") ;;
+  --control) CONTROL=1 ;;
+  *) echo "usage: libretro-boot.sh [--control]" >&2; exit 2 ;;
+esac
 
 TEMP_BASE=${TMPDIR:-/tmp}
 [ -d "$TEMP_BASE" ] || { echo 'ENV: libretro.boot temporary base is unavailable' >&2; exit 2; }
@@ -33,8 +40,11 @@ cleanup() {
   if [ -n "${W:-}" ] && [ -e "$W" ]; then
     echo 'CLEANUP-ERROR: task-owned libretro boot directory remains' >&2
     status=2
-  else
+  elif [ "${CONTROL_DETECTED:-0}" != 1 ]; then
     echo 'CLEANUP: task-owned libretro boot directory removed'
+  fi
+  if [ "${CONTROL_DETECTED:-0}" = 1 ]; then
+    echo 'FAIL-REASON: libretro.boot-control-detected all six signal assertions failed for their intended reasons'
   fi
   exit "$status"
 }
@@ -78,7 +88,7 @@ done
 MODULE_SHA=$(shasum -a 256 "$MODULE" | awk '{print $1}') || exit 2
 MODULE_SIZE=$(wc -c <"$MODULE" | tr -d '[:space:]') || exit 2
 
-# ---- run the exact module over the boot ROM and require all five signal markers
+# ---- run the exact module over the boot ROM and require all six signal markers
 if MOCK_RESULT=$("$MOCK" --case boot "$MODULE" "$FAULT_MODULE" "$ROM" 2>&1); then
   printf '%s\n' "$MOCK_RESULT"
 else
@@ -87,7 +97,7 @@ else
   exit 1
 fi
 boot_index=1
-for boot_signal in guest status video input audio; do
+for boot_signal in guest status video input audio refused-load; do
   printf '%s\n' "$MOCK_RESULT" | grep -Fqx "ok $boot_index - libretro.boot-$boot_signal" || {
     echo "FAIL-REASON: libretro.boot-$boot_signal-evidence" >&2
     exit 1
@@ -102,5 +112,23 @@ if [ "$MODULE_SHA_AFTER" != "$MODULE_SHA" ] || [ "$MODULE_SIZE_AFTER" != "$MODUL
   echo 'FAIL-REASON: libretro.boot-tested-module-changed' >&2
   exit 1
 fi
-echo "PASS: exact module delivered the boot-envelope guest report, progress, frame, input and audio from the relocated package (module sha256=$MODULE_SHA bytes=$MODULE_SIZE)"
+
+# ---- control mode: each signal must fail for its own reason, proving the assertion is not vacuous
+if [ "$CONTROL" = 1 ]; then
+  for boot_signal in guest status video input audio refused-load; do
+    echo "libretro-boot: running the $boot_signal changed-expectation control"
+    CONTROL_RESULT=$("$MOCK" --case boot-control "$MODULE" "$FAULT_MODULE" "$ROM" "$boot_signal" 2>&1)
+    CONTROL_STATUS=$?
+    printf '%s\n' "$CONTROL_RESULT"
+    if [ "$CONTROL_STATUS" -ne 1 ] ||
+       ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx "FAIL-REASON: libretro.boot-$boot_signal"; then
+      echo "FAIL-REASON: libretro.boot-control-not-detected signal=$boot_signal" >&2
+      exit 1
+    fi
+  done
+  CONTROL_DETECTED=1
+  exit 1
+fi
+
+echo "PASS: exact module delivered the boot-envelope guest report, progress, frame, input, audio and refused-load property from the relocated package (module sha256=$MODULE_SHA bytes=$MODULE_SIZE)"
 exit 0
