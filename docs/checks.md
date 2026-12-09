@@ -2217,6 +2217,7 @@ are unchanged and no new row is registered.
 |------|------|----------------|
 | `--request-controls` | `phase21_transaction_test.RequestIntakeTests` | bounded owner request, separate evidence manifest, owner-originated confirmation, the version-2 battery profile contract and the agent-synthesized-request refusal |
 | `--assessment-controls` | `phase21_transaction_test.AssessmentTests` | six-area dispositions, all-six eligibility, each ineligible disposition with zero effects, unbound/wrong-role invalidity, and the evidence-only no-execution spy |
+| `--attempt-controls` | `phase21_transaction_test.AttemptGateTests` | one guarded launch, the no-input direct child, hash-verified deadline rollback, the tightened success gate, nine separate signals and every proxy negative |
 | `--record-controls` | `phase21_transaction_test.RecordTests` | the v2 observation record, every perceptual invariant, the consumed-attempt zero-effect record and the no-retry rejection, and both archive and synthetic verification |
 | `--verify-record` | `phase21_owner_smoke.py --verify-record` | the archived Phase 21 v1 record, by default, or a task-owned v2 record when a path argument is given |
 
@@ -2300,6 +2301,11 @@ The live builder emits `phase25-owner-observation-v2`: the v1 allowlist plus a
 `screen_kind=game-authored`; `screen_kind=game-authored` requires
 `visible_screen=observed`; and a blocked, refused, unknown or invalid no-launch
 record must carry `owner_confirmed=false` and `screen_kind=not-established`.
+A run-stage `eligible` record additionally requires `owner_confirmed=true` and
+`screen_kind=game-authored`, and its `video` and `guest_progress` signals must
+be `observed`. The builder derives `owner_confirmed`/`game-authored` from a
+validated `eligible` result rather than from any single proxy; a
+non-`game-authored` classification forces `visible_screen=not-observed`.
 Private image, source, module, process, window and log values are rejected by
 the same exact-key allowlist.
 
@@ -2361,8 +2367,58 @@ remains deferred until the owner supplies the guarded request and
 revision-matched six-area evidence. `checks/inventory.tsv`, `checks/inventory.ids`
 and `checks/dag.tsv` are unchanged: the existing scheduled
 `phase21-transaction-controls` row runs the whole retained module (so
-`NoLaunchTests` run there), and `--no-launch` is a targeted mode inside the same
-command. The required lane count is unchanged.
+`NoLaunchTests` and `AttemptGateTests` run there), and `--no-launch` and
+`--attempt-controls` are targeted modes inside the same command. The required
+lane count is unchanged.
+
+## Phase 26 conditional-attempt success gate
+
+When the assessment is eligible, exactly one task-owned windowed launch of the
+exact module and exact image runs, stops at the first visible screen or the
+bounded deadline, and sends no gameplay input. `build_child_argv` carries no
+replay, appendconfig or input option, the direct child is spawned with
+`stdin=subprocess.DEVNULL`, and the installed-module check refuses any argv that
+contains a replay, appendconfig, input, record or BSV option. Install, launch,
+shutdown and restore are counted; an eligible record requires exactly
+`install=1, launch=1, shutdown=1, restore=0`, and a second attempt after a
+consumed attempt refuses with `runtime.attempt-consumed` and does not retry.
+
+Success is machine-checkable and honest. A run is `eligible` only when all six
+areas are eligible and all of the following hold:
+
+- `visible_screen=observed`, which the tightened observer sets only after a
+  non-vacuous `game-authored` model frame and a positive owner confirmation of
+  the task child's verified window;
+- `video=observed`, which requires a `mode=real` `256x224` line with a parsed
+  `bytes=` value greater than 0 (a 512x448, zero-dimension, non-real-mode,
+  missing-`bytes` or `bytes=0` line does not set it);
+- `guest_progress=observed`, which requires a positive machine ticks or frames
+  delta.
+
+The observer fails closed when no model-frame provider is supplied: without a
+`screen_frame` payload it records `visible_screen=not-observed` and never
+prompts, so a visible window alone can never succeed. No production model-frame
+producer exists yet, so an eligible run without a provider records
+`visible_screen` not-observed and success is reachable only through the
+synthetic fixture; it is never reported as an owner run.
+
+The nine signals are recorded separately and never inferred from one another:
+`callback_readiness`, `guest_progress`, `title_progress`, `input`,
+`guest_response`, `video`, `visible_screen`, `audio_samples` and
+`audible_output`. A record must carry exactly these nine keys. Each of the
+following is explicitly not success: exit 0; load success or a marker;
+`callback_readiness` with all readiness values 1; pixels alone; a frame hash (not
+a tracked field); a screenshot; a visible window alone; an audio callback or
+nonzero `audio_samples`; and inferred `title_progress`. `--attempt-controls`
+proves each proxy yields a non-success status and never sets
+`perceptual.owner_confirmed` true, and that a missing model frame, a 512x448
+video line or a missing progress signal cannot record success.
+
+A failure or bounded-deadline stop stops only the task-owned child, restores the
+exact pre-install backup atomically and verifies the restore by hash. The
+controls prove the destination is byte-identical after a deadline-only stop and
+that the child is reaped. All of these controls are synthetic: they do not run
+the owner image and make no compatibility, hardware or release claim.
 
 ## Phase 25 decoy rehearsal
 
