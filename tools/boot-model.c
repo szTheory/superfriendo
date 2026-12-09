@@ -157,6 +157,45 @@ static unsigned load_backdrop(const char *path) {
   return word;
 }
 
+/* ---- assets.spec: the authored HDMA COLDATA gradient (LINES BANDS BASE) ---- */
+static long hdma_lines, hdma_bands, hdma_base;
+static int hdma_seen;
+
+static void load_hdma(const char *path) {
+  FILE *f = fopen(path, "r");
+  char line[256];
+  long a, b, c;
+  if (f == NULL) {
+    fprintf(stderr, "boot-model: cannot read %s\n", path);
+    exit(2);
+  }
+  while (fgets(line, sizeof line, f) != NULL) {
+    if (line[0] == '#') continue;
+    if (sscanf(line, "hdma %ld %ld %ld", &a, &b, &c) == 3) {
+      if (hdma_seen || a < 1 || a > 127 || b < 1 || b > 112 || a * b > 224 || c < 0 || c > 255) {
+        fprintf(stderr, "boot-model: bad hdma line: %s", line);
+        exit(1);
+      }
+      hdma_lines = a;
+      hdma_bands = b;
+      hdma_base = c;
+      hdma_seen = 1;
+    }
+  }
+  fclose(f);
+  if (!hdma_seen) {
+    fprintf(stderr, "boot-model: the hdma line is missing from %s\n", path);
+    exit(1);
+  }
+}
+
+/* The COLDATA blue value on visible line y: band = y / LINES, held at the last band after the table ends. */
+static long hdma_blue(long y) {
+  long band = y / hdma_lines;
+  if (band >= hdma_bands) band = hdma_bands - 1;
+  return (hdma_base + band) & 0x1F;
+}
+
 /* ---- the payload bytes as declared: SPC_PAYLOAD_0 .. SPC_PAYLOAD_(LEN-1) ---- */
 static void load_payload(uint8_t *dst, int len) {
   int i;
@@ -221,12 +260,65 @@ static void derive_variant(const char *variant, const uint8_t ack[4], int len, e
   e->verdict = e->failure == 0u ? (unsigned)(con("VERDICT_PASS") & 0xFFFF) : (unsigned)(con("VERDICT_FAIL") & 0xFFFF);
 }
 
+/* ---- scene shadows at $1F50: the guest writes each register value it wrote; the model re-derives the
+ * same value from the authored constant. The wrong-register control changes CGWSEL/CGADSUB only. ---- */
+typedef struct {
+  const char *label;
+  const char *shadow;
+  const char *value;
+  int width;
+} shadow_def;
+
+static const shadow_def k_shadows[] = {
+    {"scene-bgmode", "EXT_BGMODE", "BGMODE_VAL", 1},
+    {"scene-bg1sc", "EXT_BG1SC", "BG1SC_VAL", 1},
+    {"scene-bg2sc", "EXT_BG2SC", "BG2SC_VAL", 1},
+    {"scene-bg3sc", "EXT_BG3SC", "BG3SC_VAL", 1},
+    {"scene-bg12nba", "EXT_BG12NBA", "BG12NBA_VAL", 1},
+    {"scene-bg34nba", "EXT_BG34NBA", "BG34NBA_VAL", 1},
+    {"scene-obsel", "EXT_OBSEL", "OBSEL_VAL", 1},
+    {"scene-bg1hofs", "EXT_BG1HOFS", "BG1HOFS_VAL", 2},
+    {"scene-bg1vofs", "EXT_BG1VOFS", "BG1VOFS_VAL", 2},
+    {"scene-bg2hofs", "EXT_BG2HOFS", "BG2HOFS_VAL", 2},
+    {"scene-bg2vofs", "EXT_BG2VOFS", "BG2VOFS_VAL", 2},
+    {"scene-bg3hofs", "EXT_BG3HOFS", "BG3HOFS_VAL", 2},
+    {"scene-bg3vofs", "EXT_BG3VOFS", "BG3VOFS_VAL", 2},
+    {"scene-cgwsel", "EXT_CGWSEL", "CGWSEL_VAL", 1},
+    {"scene-cgadsub", "EXT_CGADSUB", "CGADSUB_VAL", 1},
+    {"scene-w12sel", "EXT_W12SEL", "W12SEL_VAL", 1},
+    {"scene-w34sel", "EXT_W34SEL", "W34SEL_VAL", 1},
+    {"scene-wobjsel", "EXT_WOBJSEL", "WOBJSEL_VAL", 1},
+    {"scene-wh0", "EXT_WH0", "WH0_VAL", 1},
+    {"scene-wh1", "EXT_WH1", "WH1_VAL", 1},
+    {"scene-wh2", "EXT_WH2", "WH2_VAL", 1},
+    {"scene-wh3", "EXT_WH3", "WH3_VAL", 1},
+    {"scene-wbglog", "EXT_WBGLOG", "WBGLOG_VAL", 1},
+    {"scene-wobjlog", "EXT_WOBJLOG", "WOBJLOG_VAL", 1},
+    {"scene-tm", "EXT_TM", "TM_VAL", 1},
+    {"scene-ts", "EXT_TS", "TS_VAL", 1},
+    {"scene-tmw", "EXT_TMW", "TMW_VAL", 1},
+    {"scene-tsw", "EXT_TSW", "TSW_VAL", 1},
+    {"scene-inidisp", "EXT_INIDISP", "INIDISP_VAL", 1},
+    {"scene-hdmaen", "EXT_HDMAEN", "HDMAEN_VAL", 1},
+};
+
+/* The wrong-register variant writes the authored no-math pair; every other variant writes the normal pair. */
+static unsigned shadow_value(const char *value_name, int wrong_register) {
+  if (wrong_register != 0) {
+    if (!strcmp(value_name, "CGWSEL_VAL")) return (unsigned)(con("CGWSEL_WRONG") & 0xFFFF);
+    if (!strcmp(value_name, "CGADSUB_VAL")) return (unsigned)(con("CGADSUB_WRONG") & 0xFFFF);
+  }
+  return (unsigned)(con(value_name) & 0xFFFF);
+}
+
+
 int main(int argc, char **argv) {
   uint8_t payload[MAXPAY];
   uint8_t ack[4];
   expect_state st;
   const char *variant, *mode;
   int len;
+  int wrong_register;
   unsigned scene;
   long frames, last;
   if (argc != 6) {
@@ -238,6 +330,8 @@ int main(int argc, char **argv) {
   load_consts(argv[1]);
   load_inputs(argv[2], "boot");
   scene = load_backdrop(argv[3]);
+  load_hdma(argv[3]);
+  wrong_register = !strcmp(variant, "boot-wrong-register");
   len = (int)con("SPC_PAYLOAD_LEN");
   if (len < 1 || len > MAXPAY) {
     fprintf(stderr, "boot-model: SPC_PAYLOAD_LEN out of range\n");
@@ -265,6 +359,16 @@ int main(int argc, char **argv) {
     printf("failure_bits=%04x\n", st.failure);
     printf("ppu_tile_result=%u\n", st.ppu);
     printf("scene=%04x\n", scene);
+    printf("bgmode=%02x\n", shadow_value("BGMODE_VAL", wrong_register) & 0xFFu);
+    printf("tm=%02x\n", shadow_value("TM_VAL", wrong_register) & 0xFFu);
+    printf("cgwsel=%02x\n", shadow_value("CGWSEL_VAL", wrong_register) & 0xFFu);
+    printf("cgadsub=%02x\n", shadow_value("CGADSUB_VAL", wrong_register) & 0xFFu);
+    printf("hdma_lines=%ld\n", hdma_lines);
+    printf("hdma_bands=%ld\n", hdma_bands);
+    printf("hdma_base=%ld\n", hdma_base);
+    printf("hdma_blue_0=%ld\n", hdma_blue(0));
+    printf("hdma_blue_112=%ld\n", hdma_blue(112));
+    printf("hdma_blue_223=%ld\n", hdma_blue(223));
     printf("end=%ld\n", run_end);
     printf("frames=%ld\n", frames);
     printf("last_frame=%ld\n", last);
@@ -290,6 +394,12 @@ int main(int argc, char **argv) {
         {"end=2371177"},
         {"frames=7"},
         {"last_frame=6"},
+        {"bgmode=01"},
+        {"tm=17"},
+        {"cgwsel=10"},
+        {"cgadsub=01"},
+        {"hdma_bands=13"},
+        {"hdma_lines=16"},
     };
     size_t i;
     /* the probes above are the boot variant; re-derive them so the constants stay the single source */
@@ -305,10 +415,23 @@ int main(int argc, char **argv) {
     if (strcmp(want, probes[10].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[10].line, want); bad = 1; }
     snprintf(want, sizeof want, "frames=%ld", frames_for(run_end));
     if (strcmp(want, probes[11].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[11].line, want); bad = 1; }
+    snprintf(want, sizeof want, "bgmode=%02x", shadow_value("BGMODE_VAL", wrong_register) & 0xFFu);
+    if (strcmp(want, probes[13].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[13].line, want); bad = 1; }
+    snprintf(want, sizeof want, "tm=%02x", shadow_value("TM_VAL", wrong_register) & 0xFFu);
+    if (strcmp(want, probes[14].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[14].line, want); bad = 1; }
+    snprintf(want, sizeof want, "cgwsel=%02x", shadow_value("CGWSEL_VAL", wrong_register) & 0xFFu);
+    if (strcmp(want, probes[15].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[15].line, want); bad = 1; }
+    snprintf(want, sizeof want, "cgadsub=%02x", shadow_value("CGADSUB_VAL", wrong_register) & 0xFFu);
+    if (strcmp(want, probes[16].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[16].line, want); bad = 1; }
+    snprintf(want, sizeof want, "hdma_bands=%ld", hdma_bands);
+    if (strcmp(want, probes[17].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[17].line, want); bad = 1; }
+    snprintf(want, sizeof want, "hdma_lines=%ld", hdma_lines);
+    if (strcmp(want, probes[18].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[18].line, want); bad = 1; }
     for (i = 0; i < sizeof probes / sizeof probes[0]; i++) printf("%s\n", probes[i].line);
     return bad;
   }
   if (!strcmp(mode, "expect")) {
+    size_t si;
     printf("# Derived by tools/boot-model.c from consts.inc + inputs.spec + assets.spec; never from an emulator run.\n");
     printf("# variant=%s; recording end=%ld; video.frames=%ld (last frame %ld).\n", variant, run_end, frames, last);
     printf("assert report-version guest.report.version == %u\n", (unsigned)(con("RPT_VERSION_VAL") & 0xFF));
@@ -330,6 +453,14 @@ int main(int argc, char **argv) {
     printf("assert ext-scene guest.wram.%04lx.2 == 0x%04x\n", con("EXT_SCENE"), scene);
     printf("assert ext-frame guest.wram.%04lx.1 == %u\n", con("EXT_FRAME"), st.ext_frame);
     printf("assert ext-failure guest.wram.%04lx.2 == 0x%04x\n", con("EXT_FAILURE"), st.failure);
+    printf("# Scene shadows at $7E:1F50 (the values the guest wrote; the wrong-register variant changes CGWSEL/CGADSUB).\n");
+    for (si = 0; si < sizeof k_shadows / sizeof k_shadows[0]; si++) {
+      unsigned v = shadow_value(k_shadows[si].value, wrong_register);
+      if (k_shadows[si].width == 2)
+        printf("assert %s guest.wram.%04lx.2 == 0x%04x\n", k_shadows[si].label, con(k_shadows[si].shadow), v);
+      else
+        printf("assert %s guest.wram.%04lx.1 == 0x%02x\n", k_shadows[si].label, con(k_shadows[si].shadow), v & 0xFFu);
+    }
     return 0;
   }
   fprintf(stderr, "boot-model: unknown mode %s\n", mode);

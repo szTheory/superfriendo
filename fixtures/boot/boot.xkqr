@@ -1,7 +1,7 @@
 XKQR 1
 profile=s0-ntsc-lorom
 time_unit=master-clock
-content_sha256=ca8f99adc0358f0f6ccb20a18543f5e96b45e9fd3adbaf28c7ef464a38cd434c
+content_sha256=ce177d378771f4bc16f3107356ab1e2b53c97e07e6abd9e2c6ca6dfdfbbe64c7
 content_size=32768
 seed=0123456789abcdef
 end=2371177
