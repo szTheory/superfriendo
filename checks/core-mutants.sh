@@ -16,7 +16,7 @@
 #   MUTANT ID mismatch declared=.. observed=..   a different set failed: FAIL-REASON: mutants.mismatch
 #   a row whose old text is not found exactly once, that changes nothing, or whose copy does not build:
 #                                                                         FAIL-REASON: mutants.not-applied
-# Mutants are built and run concurrently (bounded job count min(8, hw.ncpu), each in its own temp root); their
+# Mutants are built and run concurrently (bounded job count min(12, hw.ncpu), each in its own temp root); their
 # results are printed afterwards in checks/mutants.tsv order, so the output is deterministic.
 # Suites `dsp` and `apu` (Phase 7 gap closure W1, DEV-M4): SPEC is a comma list of CASE names of tests/apu/dsp_tests.c or
 # tests/apu/apu_tests.c (the names of checks/dsp-tests.expected and checks/apu-tests.expected). The standalone APU test is built
@@ -579,7 +579,7 @@ ensure_cart_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.cart-f
 
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null)
 case "$JOBS" in ''|*[!0-9]*) JOBS=1 ;; esac
-[ "$JOBS" -gt 8 ] && JOBS=8
+[ "$JOBS" -gt 12 ] && JOBS=12
 [ "$JOBS" -lt 1 ] && JOBS=1
 
 if [ "$REUSE_TEST_OBJECTS" = 1 ]; then
