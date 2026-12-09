@@ -3349,6 +3349,87 @@ class RequestIntakeTests(unittest.TestCase):
             self.assertEqual(stale.exception.reason, "scene-evidence-stale")
 
 
+class NoLaunchTests(unittest.TestCase):
+    """Controls for the fail-closed ``runtime.request-missing`` no-launch path."""
+
+    def test_run_no_launch_writes_zero_effect_request_missing_record(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase26-no-launch-") as directory:
+            path = Path(directory) / "26-OBSERVATION.md"
+            record = owner_module.run_no_launch("assess", path)
+            self.assertTrue(transaction_module.validate_observation_record_v2(record))
+            self.assertEqual(record["schema"], "phase25-owner-observation-v2")
+            self.assertEqual(record["decision_reason"], "runtime.request-missing")
+            self.assertEqual(record["effects"], {"install": 0, "launch": 0, "shutdown": 0, "restore": 0})
+            self.assertEqual((record["attempt_state"], record["attempt_count"]), ("not-started", 0))
+            self.assertTrue(all(value == "not-run" for value in record["controls"].values()))
+            self.assertTrue(all(value == 0 for value in record["timings_ms"].values()))
+            self.assertTrue(all(record["cleanup"].values()))
+            self.assertTrue(all(value == "not-observed" for value in record["signals"].values()))
+            self.assertEqual(
+                record["perceptual"], {"owner_confirmed": False, "screen_kind": "not-established"}
+            )
+            # The record path is the only file the no-launch write creates.
+            self.assertEqual([entry.name for entry in Path(directory).iterdir()], [path.name])
+            self.assertTrue(owner_module._read_only_verify(str(path)))
+
+    def test_no_request_cli_short_circuits_before_any_owner_effect(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase26-no-request-cli-") as directory:
+            path = Path(directory) / "26-OBSERVATION.md"
+            output = io.StringIO()
+            with (
+                patch.object(owner_module, "_acquire_handoff_lock", side_effect=AssertionError("handoff reached")),
+                patch.object(owner_module, "create_private_root", side_effect=AssertionError("private root reached")),
+                patch.object(owner_module, "_admission_status", side_effect=AssertionError("admission reached")),
+                patch.object(owner_module, "run_shared_transaction", side_effect=AssertionError("transaction reached")),
+                patch.object(owner_module, "read_owner_confirmation", side_effect=AssertionError("confirmation reached")),
+                patch.object(owner_module, "_assess", side_effect=AssertionError("assess reached")),
+                patch.object(
+                    owner_module.sys,
+                    "argv",
+                    ["phase21_owner_smoke.py", "--assess", "--record-path", str(path)],
+                ),
+                contextlib.redirect_stdout(output),
+            ):
+                self.assertEqual(owner_module._main(), 0)
+            self.assertEqual(
+                output.getvalue(), "PHASE21 ASSESS status=blocked reason=runtime.request-missing\n"
+            )
+            self.assertTrue(path.is_file())
+            self.assertEqual([entry.name for entry in Path(directory).iterdir()], [path.name])
+
+    def test_no_request_run_short_circuits_before_handoff(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase26-no-request-run-") as directory:
+            path = Path(directory) / "26-OBSERVATION.md"
+            output = io.StringIO()
+            with (
+                patch.object(owner_module, "_acquire_handoff_lock", side_effect=AssertionError("handoff reached")),
+                patch.object(owner_module, "run_shared_transaction", side_effect=AssertionError("transaction reached")),
+                patch.object(owner_module, "read_owner_confirmation", side_effect=AssertionError("confirmation reached")),
+                patch.object(owner_module, "_assess", side_effect=AssertionError("assess reached")),
+                patch.object(
+                    owner_module.sys,
+                    "argv",
+                    ["phase21_owner_smoke.py", "--run", "--record-path", str(path)],
+                ),
+                contextlib.redirect_stdout(output),
+            ):
+                self.assertEqual(owner_module._main(), 0)
+            self.assertEqual(
+                output.getvalue(), "PHASE21 RUN status=blocked reason=runtime.request-missing\n"
+            )
+            self.assertTrue(path.is_file())
+
+    def test_record_path_is_rejected_with_verify_record(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase26-record-path-verify-") as directory:
+            path = Path(directory) / "26-OBSERVATION.md"
+            with patch.object(
+                owner_module.sys,
+                "argv",
+                ["phase21_owner_smoke.py", "--verify-record", "--record-path", str(path)],
+            ):
+                self.assertEqual(owner_module._main(), 2)
+
+
 class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_atomic_cleanup_journal_publication_preserves_a_valid_record_at_each_boundary(self) -> None:
         events = (
@@ -4427,8 +4508,22 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 finally:
                     owner_module._release_handoff_lock(lock_fd)
                 with (
-                    patch.object(owner_module.sys, "argv", ["phase21_owner_smoke.py", "--run"]),
+                    patch.object(
+                        owner_module.sys,
+                        "argv",
+                        ["phase21_owner_smoke.py", "--run", "--request-fd", "0"],
+                    ),
                     patch.object(owner_module, "read_observation_document", return_value=prior),
+                    patch.object(
+                        owner_module,
+                        "read_request_fd",
+                        return_value={
+                            "version": 1,
+                            "locator": "/synthetic/content.sfc",
+                            "image_revision": "synthetic-revision",
+                        },
+                    ),
+                    patch.object(owner_module, "read_owner_confirmation", return_value=True),
                     patch.object(owner_module, "_assess", return_value=run_record) as assess,
                     patch.object(owner_module, "write_observation_document") as write_record,
                 ):

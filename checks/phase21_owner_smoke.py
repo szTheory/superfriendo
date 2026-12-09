@@ -53,7 +53,7 @@ from phase21_transaction import (
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-OBSERVATION_PATH = REPO_ROOT / ".planning/phases/21-close-owner-local-first-screen-evidence-debt/21-OBSERVATION.md"
+OBSERVATION_PATH = REPO_ROOT / ".planning/phases/26-assessment-and-conditional-attempt/26-OBSERVATION.md"
 ARCHIVED_OBSERVATION_PATH = REPO_ROOT / ".planning/milestones/v1.3-phases/21-close-owner-local-first-screen-evidence-debt/21-OBSERVATION.md"
 OWNER_MARKER = "phase21-owner-smoke-v1"
 MAX_REQUEST_BYTES = 64 * 1024
@@ -2153,6 +2153,22 @@ def _zero_effect_record(stage: str, reason: str) -> dict[str, Any]:
         scene_reason=reason,
         areas={area: "not-assessed" for area in AREAS},
     )
+
+
+def run_no_launch(stage: str, record_path: str | Path | None = None) -> dict[str, Any]:
+    """Build, validate and write the zero-effect ``runtime.request-missing`` record.
+
+    This is the expected Phase 26 outcome when no owner guarded request is
+    staged. It short-circuits before any private root, retained control, owner
+    route, admission, install, spawn or confirmation, so an absent request has
+    no owner effect. The record is validated before it is written; an invalid
+    record raises rather than reaching the tracked path.
+    """
+    record = _zero_effect_record(stage, "runtime.request-missing")
+    if not validate_observation_record(record):
+        raise ValueError("observation record violates the fixed schema")
+    write_observation_document(record, record_path or OBSERVATION_PATH)
+    return record
 
 
 def render_observation_document(record: Mapping[str, Any]) -> str:
@@ -4890,10 +4906,14 @@ def _main() -> int:
     modes.add_argument("--verify-record", action="store_true")
     parser.add_argument("--request-fd", type=int)
     parser.add_argument("--evidence-fd", type=int)
+    # ``--record-path`` keeps its own destination (``write_path``) so it can never
+    # share the positional ``record_path`` attribute: a shared default would let
+    # the positional silently overwrite the option value.
+    parser.add_argument("--record-path", dest="write_path", default=None)
     parser.add_argument("record_path", nargs="?")
     args = parser.parse_args()
     if args.verify_record:
-        if args.request_fd is not None or args.evidence_fd is not None:
+        if args.request_fd is not None or args.evidence_fd is not None or args.write_path is not None:
             return 2
         if _read_only_verify(args.record_path):
             print("RECORD OK")
@@ -4902,6 +4922,19 @@ def _main() -> int:
         return 2
     if args.record_path is not None:
         return 2
+    write_path = args.write_path or OBSERVATION_PATH
+    if args.request_fd is None:
+        # Fail closed before any owner effect: no private root, retained control,
+        # owner route, admission, transaction or confirmation runs when no owner
+        # guarded request is staged.
+        stage_name = "assess" if args.assess else "run"
+        try:
+            record = run_no_launch(stage_name, write_path)
+        except ValueError:
+            print("PHASE21 RECORD status=invalid reason=scene-receipt-invalid")
+            return 2
+        print(f"PHASE21 {record['stage'].upper()} status={record['status']} reason={record['decision_reason']}")
+        return 0
     try:
         handoff_store, handoff_lock = _acquire_handoff_lock()
     except PrivateInputError:
@@ -4936,7 +4969,7 @@ def _main() -> int:
                 record = _zero_effect_record("assess" if args.assess else "run", exc.reason)
                 if not validate_observation_record(record):
                     return 2
-                write_observation_document(record)
+                write_observation_document(record, write_path)
                 print(f"PHASE21 {record['stage'].upper()} status={record['status']} reason={record['decision_reason']}")
                 return 0
 
@@ -4955,7 +4988,7 @@ def _main() -> int:
         if not validate_observation_record(record):
             print("PHASE21 RECORD status=invalid reason=scene-receipt-invalid")
             return 2
-        write_observation_document(record)
+        write_observation_document(record, write_path)
         if args.assess and record["status"] == "eligible":
             try:
                 _publish_handoff_locked(handoff_store, binding_capture["binding_sha256"], record)
@@ -4963,7 +4996,7 @@ def _main() -> int:
                 _remove_handoff_locked(handoff_store)
                 record["status"] = "blocked"
                 record["decision_reason"] = "runtime.route-unverified"
-                write_observation_document(record)
+                write_observation_document(record, write_path)
         print(f"PHASE21 {record['stage'].upper()} status={record['status']} reason={record['decision_reason']}")
         return 0
     except PrivateInputError as exc:
