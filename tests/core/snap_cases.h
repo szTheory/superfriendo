@@ -748,7 +748,8 @@ static void snap_zero_section(uint8_t *p, const char *name, uint32_t delta, uint
  *   ppu      inidisp 0..0x8F | bgmode bg1sc bg12nba vmain 0..0xFF | vram_addr 0..0x7FFF | cgram_addr 0..0xFF | cgram_latch 0..0xFF |
  *            cgram_write_high, cgram_read_high 0..1 | tm 0..0xFF | read_pending 0..5 | obsel 0..0xFF | oam_addr 0..0x3FF | oam_latch,
  *            ofs_latch, hofs_latch, bg2sc, bg3sc, bg34nba 0..0xFF | hofs[4], vofs[4] 0..0x3FF | window and colour words 0..0xFF |
- *            fixed[3] 0..31 | m7sel 0..0xFF | m7[4] 0..0xFFFF | m7x m7y m7hofs m7vofs 0..0x1FFF | m7_latch 0..0xFF | multiply and
+ *            fixed[3] 0..31 | m7sel 0..0xFF | m7[4] 0..0xFFFF | m7x m7y m7hofs m7vofs 0..0x1FFF | m7_latch 0..0xFF |
+ *            snes_ppu_mosaic 0..0xFF | multiply and
  *            divide words 0xFF, 0xFFFF, 0xFFFF, 0xFFFF   (pf for every row that S:537-555 lists)
  *   dma      regs (88 words) 0..0xFF | remaining[8] 0..65536 | pending_mask 0..0xFF | active 0..1 | channel 0..8 | pattern_index 0..3 |
  *            active-transfer relations (scenario rows)   hdma  enable 0..0xFF, state[8] 0..3 (pf)
@@ -756,7 +757,7 @@ static void snap_zero_section(uint8_t *p, const char *name, uint32_t delta, uint
  *   s-dsp    v_counter[8] 0..65535 (D:202-204; 16 << 12 = 65536 is the first hostile value) | echo_pos 0..30719 (D:257; 15 * 2048 =
  *            30720 first hostile) | counter 0..0x77FF (D:166) | noise 0..0x7FFF | kon_latch 0..0xFF | v_mode 0..3 | v_on 0..1 |
  *            v_kon_delay 0..5 | v_env 0..0x7FF | v_buf, v_hist, fir_l, fir_r -16384..16383 | v_prev_out, out_l, out_r -32768..32767
- *   reserved words and pads: input_reserved0/1, input_reserved, dma_reserved0/1, audio_reserved, ppu2_reserved[3], hdma_reserved[3],
+ *   reserved words and pads: input_reserved0/1, input_reserved, dma_reserved0/1, audio_reserved, ppu2_reserved[2], hdma_reserved[3],
  *            pad1..pad7, spc pad0[3], dsp pad0[8] zero (snapshot.reserved); pad0 0 or 4
  *   relations (scenario rows): event_cursor <= clock; audio epoch <= audio_clock <= clock; remainder < 2684659; frame_origin_total <=
  *            total; snes_apu_dsp_n == total; total <= clock; apu_cycles >= total * 32 + remainder * 32 / 2684659; input queue order
