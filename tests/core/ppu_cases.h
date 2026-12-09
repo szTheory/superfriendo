@@ -391,6 +391,242 @@ static void case_ppu_mode1_bg16_quadrants(void) {
   free(image2);
 }
 
+/* Quadrant tile indices wrap modulo 0x400: base 0x3FF yields 0x3FF/0x000/0x00F/0x010. */
+static void case_ppu_mode1_bg16_wrap(void) {
+  uint8_t *image;
+  uint8_t *image2;
+  xkq_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image);
+  xkq_core_snes *control = ppu_mode1_bg16_machine(0x11u, 0x01u, &image2);
+  xkq_core_sys *s = &snes->state;
+  xkq_core_sys *c = &control->state;
+  cg_put(s, 1u, COL_RED);
+  cg_put(s, 2u, COL_GREEN);
+  cg_put(s, 3u, COL_BLUE);
+  cg_put(s, 4u, COL_YELLOW);
+  cg_put(s, 5u, COL_MAGENTA);
+  cg_put(s, 6u, COL_CYAN);
+  /* Base 0x3FF: TL 0x3FF (C1), TR (0x3FF+1)&0x3FF = 0x000 (C2), BL (0x3FF+16)&0x3FF = 0x00F (C3),
+   * BR (0x3FF+17)&0x3FF = 0x010 (C4). */
+  tile_solid(s, 0x4000u, 0x3FFu, 4u, 1u);
+  tile_solid(s, 0x4000u, 0x000u, 4u, 2u);
+  tile_solid(s, 0x4000u, 0x00Fu, 4u, 3u);
+  tile_solid(s, 0x4000u, 0x010u, 4u, 4u);
+  vram_put(s, 0x0000u, 0xFFu, 0x03u); /* map word 0: tile 0x3FF */
+  ppu_mode1_bg16_finish(snes);
+  CHECK(ppu_pixel(s, 2u, 2u) == COL_RED);      /* 0x3FF */
+  CHECK(ppu_pixel(s, 10u, 2u) == COL_GREEN);   /* 0x000: the +1 wrapped past 0x3FF */
+  CHECK(ppu_pixel(s, 2u, 10u) == COL_BLUE);    /* 0x00F: the +16 wrapped */
+  CHECK(ppu_pixel(s, 10u, 10u) == COL_YELLOW); /* 0x010: the +17 wrapped */
+  /* Control base 0x3FE: quadrants 0x3FE/0x3FF/0x00E/0x00F with different colours. */
+  cg_put(c, 1u, COL_RED);
+  cg_put(c, 2u, COL_GREEN);
+  cg_put(c, 3u, COL_BLUE);
+  cg_put(c, 4u, COL_YELLOW);
+  cg_put(c, 5u, COL_MAGENTA);
+  cg_put(c, 6u, COL_CYAN);
+  tile_solid(c, 0x4000u, 0x3FFu, 4u, 1u);
+  tile_solid(c, 0x4000u, 0x000u, 4u, 2u);
+  tile_solid(c, 0x4000u, 0x00Fu, 4u, 3u);
+  tile_solid(c, 0x4000u, 0x010u, 4u, 4u);
+  tile_solid(c, 0x4000u, 0x3FEu, 4u, 5u);
+  tile_solid(c, 0x4000u, 0x00Eu, 4u, 6u);
+  vram_put(c, 0x0000u, 0xFEu, 0x03u); /* map word 0: tile 0x3FE */
+  ppu_mode1_bg16_finish(control);
+  CHECK(ppu_pixel(c, 2u, 2u) == COL_MAGENTA); /* 0x3FE */
+  CHECK(ppu_pixel(c, 10u, 2u) == COL_RED);    /* 0x3FF */
+  CHECK(ppu_pixel(c, 2u, 10u) == COL_CYAN);   /* 0x00E */
+  CHECK(ppu_pixel(c, 10u, 10u) == COL_BLUE);  /* 0x00F */
+  CHECK(ppu_pixel(c, 2u, 2u) != COL_RED);     /* the changed base tile changes the asserted pixel */
+  free(snes);
+  free(control);
+  free(image);
+  free(image2);
+}
+
+/* Whole-cell H/V flip: swap the quadrant, then mirror inside the 8x8. */
+static void case_ppu_mode1_bg16_flip(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image);
+  xkq_core_sys *s = &snes->state;
+  cg_put(s, 1u, COL_RED);
+  cg_put(s, 2u, COL_GREEN);
+  cg_put(s, 3u, COL_BLUE);
+  cg_put(s, 4u, COL_YELLOW);
+  /* Four corner-only tiles: TL 0x10 (C1), TR 0x11 (C2), BL 0x20 (C3), BR 0x21 (C4). */
+  tile_corner(s, 0x4000u, 0x10u, 4u, 1u);
+  tile_corner(s, 0x4000u, 0x11u, 4u, 2u);
+  tile_corner(s, 0x4000u, 0x20u, 4u, 3u);
+  tile_corner(s, 0x4000u, 0x21u, 4u, 4u);
+  vram_put(s, 0x0000u, 0x10u, 0x00u); /* no flip */
+  ppu_mode1_bg16_finish(snes);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED);    /* TL corner at local (0,0) */
+  CHECK(ppu_pixel(s, 8u, 0u) == COL_GREEN);  /* TR corner */
+  CHECK(ppu_pixel(s, 0u, 8u) == COL_BLUE);   /* BL corner */
+  CHECK(ppu_pixel(s, 8u, 8u) == COL_YELLOW); /* BR corner */
+  CHECK(ppu_pixel(s, 7u, 0u) == 0x4000u);    /* no flip: TL cell col 7 is empty */
+  /* H flip (0x4000): qx ^= 1 and cell_col = 7 - cell_col, so (7,0) samples the TR corner. */
+  vram_put(s, 0x0000u, 0x10u, 0x40u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 7u, 0u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 0u, 0u) == 0x4000u); /* the mirrored local col 7 is empty */
+  /* V flip (0x8000): qy ^= 1 and cell_row = 7 - cell_row, so (0,7) samples the BL corner. */
+  vram_put(s, 0x0000u, 0x10u, 0x80u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 7u) == COL_BLUE);
+  CHECK(ppu_pixel(s, 0u, 0u) == 0x4000u);
+  /* HV flip (0xC000): (7,7) samples the BR corner. */
+  vram_put(s, 0x0000u, 0x10u, 0xC0u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 7u, 7u) == COL_YELLOW);
+  CHECK(ppu_pixel(s, 0u, 0u) == 0x4000u);
+  free(snes);
+  free(image);
+}
+
+/* 16x16 doubles each map screen to 512x512 pixels; bit 9 of the masked coordinate selects the screen. */
+static void case_ppu_mode1_bg16_scroll_mapsize(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image);
+  xkq_core_sys *s = &snes->state;
+  cg_put(s, 1u, COL_RED);
+  cg_put(s, 2u, COL_GREEN);
+  cg_put(s, 3u, COL_BLUE);
+  tile_solid(s, 0x4000u, 0x10u, 4u, 1u);
+  tile_solid(s, 0x4000u, 0x11u, 4u, 2u);
+  tile_solid(s, 0x4000u, 0x12u, 4u, 3u);
+  pw(s, 0x07u, 0x01u); /* BG1 map at word 0, 64x32 */
+  vram_put(s, 0x0000u, 0x10u, 0x00u); /* screen 0, word 0: tile 0x10 */
+  vram_put(s, 0x0400u, 0x11u, 0x00u); /* screen 1, word 0x400: tile 0x11 */
+  ppu_mode1_bg16_finish(snes);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED); /* HOFS 0 -> screen 0 */
+  /* HOFS = 512 (0x0200): xx = 512, bit 9 = 1 selects screen 1 (word 0x400). */
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x02u);
+  CHECK(s->snes_ppu_hofs[0] == 512u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_GREEN);
+  /* Control: BG1SC 0x03 (64x64), HOFS = VOFS = 512 -> screen 3 (word 0xC00) entry C3. */
+  pw(s, 0x07u, 0x03u);
+  vram_put(s, 0xC00u, 0x12u, 0x00u);
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Eu, 0x02u);
+  CHECK(s->snes_ppu_vofs[0] == 512u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_BLUE);
+  CHECK(ppu_pixel(s, 0u, 0u) != COL_GREEN); /* the larger map and scroll select a different screen */
+  free(snes);
+  free(image);
+}
+
+/* 4bpp BG1 (palette 3 -> CGRAM 50) vs 8x8 BG2 and 2bpp BG3 (palette 3 -> CGRAM 14), with priority. */
+static void case_ppu_mode1_bg16_palette_priority(void) {
+  uint8_t *image;
+  xkq_core_snes *snes = ppu_mode1_bg16_machine(0x51u, 0x07u, &image); /* BG1 16x16, BG2 8x8, BG3 16x16 */
+  xkq_core_sys *s = &snes->state;
+  cg_put(s, 2u, COL_GREEN); /* BG2 palette 0 pixel 2 */
+  cg_put(s, 14u, COL_BLUE); /* BG3 palette 3 pixel 2: 3*4+2 = 14 */
+  cg_put(s, 50u, COL_RED);  /* BG1 palette 3 pixel 2: 3*16+2 = 50 */
+  /* BG1 16x16 entry palette 3 (bits 12:10) priority 1 (bit 13): 0x40 | 0xC00 | 0x2000 = 0x2C40.
+   * Base tile 0x40 keeps the written tiles clear of the 0/1/16/17 quadrants an empty entry resolves to. */
+  tile_solid(s, 0x4000u, 0x40u, 4u, 2u);
+  vram_put(s, 0x0000u, 0x40u, 0x2Cu);
+  /* BG2 8x8 entry tile 0x60 priority 1: 0x60 | 0x2000 = 0x2060. */
+  tile_solid(s, 0x6000u, 0x60u, 4u, 2u);
+  vram_put(s, 0x0400u, 0x60u, 0x20u);
+  /* BG3 16x16 cell at map word 0x801 (x 16..31), palette 3, tile 0x70: 0x70 | 0xC00 = 0x0C70. */
+  tile_solid(s, 0x8000u, 0x70u, 2u, 2u);
+  tile_solid(s, 0x8000u, 0x71u, 2u, 2u);
+  tile_solid(s, 0x8000u, 0x80u, 2u, 2u);
+  tile_solid(s, 0x8000u, 0x81u, 2u, 2u);
+  vram_put(s, 0x0801u, 0x70u, 0x0Cu);
+  ppu_mode1_bg16_finish(snes);
+  /* At (0,0) BG1 priority 1 (rank 9) beats BG2 priority 1 (rank 8). */
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED);
+  /* Control: clear the BG1 entry priority bit (0x0C40) -> BG1 low (rank 6) loses to BG2 high (rank 8). */
+  vram_put(s, 0x0000u, 0x40u, 0x0Cu);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 0u, 0u) != COL_RED);
+  /* BG3 2bpp palette 3 pixel 2 = CGRAM 14 across all four 16x16 quadrants. */
+  CHECK(ppu_pixel(s, 18u, 2u) == COL_BLUE);  /* TL 0x70 */
+  CHECK(ppu_pixel(s, 26u, 2u) == COL_BLUE);  /* TR 0x71 */
+  CHECK(ppu_pixel(s, 18u, 10u) == COL_BLUE); /* BL 0x80 */
+  CHECK(ppu_pixel(s, 26u, 10u) == COL_BLUE); /* BR 0x81 */
+  free(snes);
+  free(image);
+}
+
+/* Mixed per-layer size bits: bit 4/5/6 choose BG1/BG2/BG3; bit 7 has no Mode 1 effect. */
+static xkq_core_snes *ppu_mixed_scene(uint32_t bgmode, uint8_t **image) {
+  xkq_core_snes *snes = ppu_mode1_bg16_machine(bgmode, 0x07u, image);
+  xkq_core_sys *s = &snes->state;
+  cg_put(s, 1u, COL_RED);
+  cg_put(s, 2u, COL_GREEN);
+  cg_put(s, 3u, COL_BLUE);
+  cg_put(s, 4u, COL_YELLOW);
+  cg_put(s, 5u, COL_MAGENTA);
+  cg_put(s, 6u, COL_CYAN);
+  /* BG1 16x16 cell at (0,0): TL 0x10 -> C1, TR 0x11 -> C2. */
+  tile_solid(s, 0x4000u, 0x10u, 4u, 1u);
+  tile_solid(s, 0x4000u, 0x11u, 4u, 2u);
+  vram_put(s, 0x0000u, 0x10u, 0x00u);
+  /* BG2 cell at y=32: base 0x30 -> C3, TR 0x31 -> C4. */
+  tile_solid(s, 0x6000u, 0x30u, 4u, 3u);
+  tile_solid(s, 0x6000u, 0x31u, 4u, 4u);
+  /* BG3 cell at y=64: base 0x50 -> C5, TR 0x51 -> C6 (2bpp, so palette 1 with pixels 1/2). */
+  tile_solid(s, 0x8000u, 0x50u, 2u, 1u);
+  tile_solid(s, 0x8000u, 0x51u, 2u, 2u);
+  return snes;
+}
+
+static void case_ppu_mode1_bg16_mixed(void) {
+  uint8_t *image;
+  uint8_t *image2;
+  uint8_t *image3;
+  /* 0x51: BG1 16x16, BG2 8x8, BG3 16x16. */
+  xkq_core_snes *snes = ppu_mixed_scene(0x51u, &image);
+  /* 0x91: bit 7 set, BG1 16x16, BG2/BG3 8x8. */
+  xkq_core_snes *bit7 = ppu_mixed_scene(0x91u, &image2);
+  /* 0x71: control toggles bit 5 so BG2 becomes 16x16. */
+  xkq_core_snes *control = ppu_mixed_scene(0x71u, &image3);
+  xkq_core_sys *s = &snes->state;
+  xkq_core_sys *b = &bit7->state;
+  xkq_core_sys *c = &control->state;
+  /* BG2 8x8 row (y>>3 = 4) and BG3 16x16 row (y>>4 = 4); BG3 entry palette 1 (0x400) -> CGRAM 4+1..2. */
+  vram_put(s, 0x0480u, 0x30u, 0x00u);
+  vram_put(s, 0x0880u, 0x50u, 0x04u);
+  ppu_mode1_bg16_finish(snes);
+  CHECK(ppu_pixel(s, 2u, 2u) == COL_RED);     /* BG1 16x16 TL */
+  CHECK(ppu_pixel(s, 10u, 2u) == COL_GREEN);  /* BG1 16x16 TR */
+  CHECK(ppu_pixel(s, 2u, 34u) == COL_BLUE);   /* BG2 8x8 base */
+  CHECK(ppu_pixel(s, 10u, 34u) == 0x4000u);   /* BG2 8x8: x 8..15 reads empty word 0x481 */
+  CHECK(ppu_pixel(s, 2u, 66u) == COL_MAGENTA);/* BG3 16x16 TL */
+  CHECK(ppu_pixel(s, 10u, 66u) == COL_CYAN);  /* BG3 16x16 TR */
+  /* 0x91: BG1 stays 16x16; bit 7 set does not make BG2/BG3 16x16. */
+  vram_put(b, 0x0480u, 0x30u, 0x00u); /* BG2 8x8 row */
+  vram_put(b, 0x0900u, 0x50u, 0x04u); /* BG3 8x8 row (y>>3 = 8) */
+  ppu_mode1_bg16_finish(bit7);
+  CHECK(ppu_pixel(b, 2u, 2u) == COL_RED);
+  CHECK(ppu_pixel(b, 10u, 2u) == COL_GREEN);
+  CHECK(ppu_pixel(b, 2u, 34u) == COL_BLUE);
+  CHECK(ppu_pixel(b, 10u, 34u) == 0x4000u);
+  CHECK(ppu_pixel(b, 2u, 66u) == COL_MAGENTA);
+  CHECK(ppu_pixel(b, 10u, 66u) == 0x4000u); /* BG3 still 8x8 despite bit 7 */
+  /* Control 0x71: bit 5 set makes BG2 16x16, so (10,34) becomes the TR quadrant tile 0x31. */
+  vram_put(c, 0x0440u, 0x30u, 0x00u); /* BG2 16x16 row (y>>4 = 2) */
+  vram_put(c, 0x0880u, 0x50u, 0x04u);
+  ppu_mode1_bg16_finish(control);
+  CHECK(ppu_pixel(c, 2u, 34u) == COL_BLUE);
+  CHECK(ppu_pixel(c, 10u, 34u) == COL_YELLOW); /* toggling bit 5 changes the asserted pixel */
+  CHECK(ppu_pixel(c, 10u, 34u) != 0x4000u);
+  free(snes);
+  free(bit7);
+  free(control);
+  free(image);
+  free(image2);
+  free(image3);
+}
+
 /* Scroll registers: write-twice latch through the renderer, the low-three-bit quirk and the 64x32 screen. */
 static void case_ppu_scroll(void) {
   uint8_t *image;
