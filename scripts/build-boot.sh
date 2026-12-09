@@ -47,7 +47,7 @@ command -v "$CC" >/dev/null 2>&1 || { echo "build-boot: C17 compiler is unavaila
 
 mkdir -p "$OUT" || exit 2
 OUT=$(cd "$OUT" && pwd -P) || exit 2
-rm -f "$OUT/boot-guest.sfc" "$OUT/boot-guest.o" "$OUT/identity.txt"
+rm -f "$OUT/boot-guest.sfc" "$OUT/boot-guest.o" "$OUT/boot.xkqr" "$OUT/identity.txt"
 
 /bin/bash "$ROOT/scripts/gen-boot-assets.sh" "$OUT/boot-assets.bin" || exit 1
 "$CC" -std=c17 -O2 -Wall -Wextra -Werror -pedantic -o "$OUT/sfc-header-fix" "$ROOT/tools/sfc-header-fix.c" || exit 2
@@ -62,6 +62,17 @@ rm -f "$OUT/sfc-header-fix"
 
 ROM_SHA=$(sha256_of "$OUT/boot-guest.sfc")
 ROM_SIZE=32768
+
+# ---- recording in the repo replay format (consumer/recording.h): profile s0-ntsc-lorom, master-clock units.
+# The default boot variant has no input events; the model derives the end. Control variants build a ROM and
+# identity record but write no recording.
+RECORDING_SHA=""
+if [ "$VARIANT" = boot ]; then
+  END=$(/bin/bash "$ROOT/scripts/boot-expected.sh" --end boot) || exit 1
+  printf 'XKQR 1\nprofile=s0-ntsc-lorom\ntime_unit=master-clock\ncontent_sha256=%s\ncontent_size=%s\nseed=0123456789abcdef\nend=%s\n---\n' \
+    "$ROM_SHA" "$ROM_SIZE" "$END" > "$OUT/boot.xkqr" || exit 2
+  RECORDING_SHA=$(sha256_of "$OUT/boot.xkqr")
+fi
 
 {
   printf 'rom_sha256\t%s\n' "$ROM_SHA"
@@ -80,6 +91,7 @@ ROM_SIZE=32768
   printf 'assets_blob_sha256\t%s\n' "$(sha256_of "$OUT/boot-assets.bin")"
   printf 'assets_spec_sha256\t%s\n' "$(sha256_of "$SC/assets.spec")"
   printf 'inputs_spec_sha256\t%s\n' "$(sha256_of "$SC/inputs.spec")"
+  [ -n "$RECORDING_SHA" ] && printf 'recording_sha256\t%s\n' "$RECORDING_SHA"
 } > "$OUT/identity.txt" || exit 2
 echo "boot ROM: $OUT/boot-guest.sfc variant=$VARIANT sha256=$ROM_SHA"
 exit 0

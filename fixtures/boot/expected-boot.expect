@@ -1,0 +1,21 @@
+# Derived by tools/boot-model.c from consts.inc + inputs.spec + assets.spec; never from an emulator run.
+# variant=boot; recording end=2371177; video.frames=7 (last frame 6).
+assert report-version guest.report.version == 1
+assert report-verdict guest.report.verdict == 0x600d
+assert report-failure guest.report.failure_bits == 0x0000
+assert report-ppu guest.report.ppu_tile_result == 1
+assert report-nmi guest.report.nmi_count == 0
+assert video-frames video.frames == 7
+assert requested-progress progress.ticks >= 2371177
+# Extended boot block at $7E:1F40 (guest.wram.ADDR.WIDTH, little-endian).
+assert ext-magic guest.wram.1f40.2 == 0x424f
+assert ext-signature guest.wram.1f42.2 == 0xbbaa
+assert ext-command guest.wram.1f44.1 == 0xcc
+assert ext-index guest.wram.1f45.1 == 18
+assert ext-ack0 guest.wram.1f46.1 == 0x5a
+assert ext-ack1 guest.wram.1f47.1 == 0xa5
+assert ext-ack2 guest.wram.1f48.1 == 0xc3
+assert ext-ack3 guest.wram.1f49.1 == 0x3c
+assert ext-scene guest.wram.1f4a.2 == 0x6208
+assert ext-frame guest.wram.1f4c.1 == 1
+assert ext-failure guest.wram.1f4d.2 == 0x0000
