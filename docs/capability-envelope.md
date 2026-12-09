@@ -1,0 +1,99 @@
+# Capability Envelope — s0-ntsc-lorom at L0 diagnostic/model
+
+This document states what the software model supports and does not support on the first
+screen for the `s0-ntsc-lorom` profile at the **L0 diagnostic/model** evidence rung. It is
+model-not-qualified hardware: no console, revision, cartridge, peripheral, host or timing is
+observed here. It makes no commercial compatibility claim and no audio-fidelity claim. The
+standing repository boundary applies: a green model case, a repeatable hash or another
+program's output does not establish hardware behaviour.
+
+The feature facts below come from the implemented core (`c/core/sys.c`, `c/apu/`) and from
+the existing claims, not from hardware. Each row names the claim or case that carries it.
+
+## Evidence and citation rules
+
+- Required-lane evidence is cited by its claim id and case name: `ppu-model-001`
+  (`core-tests`) and `apu-integrated-001` (`core-tests`, `apu-tests`, `dsp-tests`,
+  `audio-claim-ipl`).
+- Owner-local evidence is cited only as owner-local: `boot-envelope-001` (`boot-cases`,
+  `boot-replay`) and the Phase 24 `libretro-boot` exact-module row. These need the pinned
+  cc65 and the built module, and are citable only on their recorded owner-local run.
+- Owner-local evidence is never presented here as required-lane evidence, and this document
+  creates no new profile, dependency or required-lane row.
+
+## Supported first-screen features
+
+| Feature | Status | Evidence or reason |
+|---------|--------|--------------------|
+| Mode 1 BG1 4bpp | supported | `ppu-model-001` (`core-tests`); model rule in `snes_m1_bg_pixel` |
+| Mode 1 BG2 4bpp | supported | `ppu-model-001` (`core-tests`); model rule in `snes_m1_bg_pixel` |
+| Mode 1 BG3 2bpp | supported | `ppu-model-001` (`core-tests`); model rule in `snes_m1_bg_pixel` (16-byte tile rows) |
+| 8x8 tiles | supported | `ppu-model-001` (`core-tests`); selected per layer when the BGMODE size bit is clear |
+| 16x16 tiles | supported | `ppu-model-001` (`core-tests`: `ppu.mode1-bg16-*`); model rule in `snes_m1_bg_pixel16` |
+| +1 / +16 / +17 quadrants | supported | `ppu-model-001` (`core-tests`: `ppu.mode1-bg16-*`); top-left entry plus +1, +16, +17 tile-index offsets, wrap modulo 0x400 |
+| `$2106` mosaic 1x1-16x16, per-layer enable, screen-anchored | supported | `ppu-model-001` (`core-tests`: `ppu.mosaic-*`); block grid anchored at screen 0, block origin fetch, OBJ never mosaicked |
+| OBJ in Mode 1 | supported | `ppu-model-001` (`core-tests`); `boot-envelope-001` (`boot-replay` named OBJ pixel 0x7c1f); `snes_obj_line` runs only in Mode 1 |
+| HDMA patterns 0-4 | supported | `ppu-model-001` (`core-tests`); `boot-replay` HDMA gradient pixels; model rule in `snes_hdma_line` (patterns 5-7 and B-to-A refused) |
+| Colour math and windows | supported | `ppu-model-001` (`core-tests`: `ppu.math-bg3-enable`, `ppu.m7-tm-bit1`, `ppu.m7-tsw-gate`); `boot-replay` blended/plain colour-math band |
+| Forced blank and brightness | supported | `ppu-model-001` (`core-tests`); `snes_render_line` forced-blank bit and floor-scaled 5-bit brightness model rule |
+| Documented SPC700 upload handshake | supported | `apu-integrated-001` (required-lane `core-tests`: `apu.ipl-upload-note`); `boot-envelope-001` (owner-local `boot-cases`: `boot.handshake`) |
+
+## Unsupported first-screen features
+
+| Feature | Status | Reason or existing refusal/model rule |
+|---------|--------|----------------------------------------|
+| Mode 0 BG2-BG4 | unsupported | only one 32x32, 8x8-tile, 2bpp Mode 0 BG1 is modelled; BG2-BG4 are not drawn |
+| Modes 2-6 | unsupported | the line renderer composes only Mode 0 BG1, Mode 1 and Mode 7 BG1; Modes 2-6 show the backdrop |
+| Hires / interlace | unsupported | the model frame is fixed 256x224; hi-res and interlace modes are not modelled |
+| Offset-per-tile | unsupported | not modelled |
+| Direct color / EXTBG | unsupported | `ppu-model-001`: CGWSEL bit 0 and `$2133` are stored or ignored, never acted on |
+| Mode 7 OBJ | unsupported | `ppu-model-001`: a transparent or masked Mode 7 BG1 pixel shows the backdrop; no sprite is composed |
+| OBJ 34-tile / time-over limit | unsupported | `ppu-model-001`: only a 32-sprite range limit is modelled; the per-line tile limit and time-over flags are not |
+| Coprocessors | unsupported | no enhancement chip is modelled |
+| PAL | unsupported | only the `s0-ntsc-lorom` profile exists; PAL region and timing are not modelled |
+
+## Boundary and empty behavior
+
+- **8x8 vs 16x16:** selected per layer on BGMODE bits 4-6. An unset bit leaves that layer at
+  8x8; bit 7 has no Mode 1 effect because BG4 is not drawn.
+- **Mosaic size:** `$2106` low nibble selects 1x1-16x16; 1x1 is the identity. Enable is
+  per-layer (low bits), the block grid is anchored at screen 0, and OBJ is never mosaicked.
+- **Mode 1 bit depth:** BG3 is 2bpp while BG1 and BG2 are 4bpp. BG3 uses 16-byte tile rows and
+  a `palette*4` index; BG1/BG2 use 32-byte rows and `palette*16`.
+- **Empty 16x16 map entries:** resolve to tile 0 with quadrants 0, 1, 16 and 17, and wrap
+  modulo 0x400.
+- **Empty input:** with no OBJ, mosaic disabled, or zero enabled layers, the pixel resolves to
+  the backdrop (CGRAM 0) or to the defined model output for the mode; nothing is invented.
+
+## Ordering and interaction
+
+- **BG priority:** the Mode 1 rank table orders OBJ priority 0-3 and the BG1/BG2/BG3 low/high
+  ranks; BGMODE bit 3 selects the rank row. A higher rank wins.
+- **Window evaluation before colour math:** a window removes a layer pixel before the priority
+  comparison; colour math is applied after composition, so a masked pixel never contributes.
+- **Mosaic before layer composition:** the BG fetch (scroll, map wrap, tile, flip, palette,
+  priority bit) is evaluated at the block origin, while the window and the priority comparison
+  stay at the actual pixel.
+- **Mode 1 BG3 2bpp vs 4bpp boundary:** the depth changes the tile stride and the palette base,
+  as above; the compositor reads each layer at its own depth.
+- **Colour-math / window overlap:** the colour window W1 gates math outside it (CGWSEL `$10`);
+  a pixel inside the window is blended and the same row outside the window is plain.
+
+## PPU status, beam and multiply reads (BOOT-07)
+
+- `$2134-$2136` (multiply result), `$2137` (latch) and `$213C-$213F` (beam) are `not_tested`.
+- Reads return open-bus zero in the model; these registers are not modelled.
+- The boot guest reads only `$213B` (CGRAM readback) at `fixtures/boot/boot-guest.s:387,389`;
+  it never reads `$2134-$2136`, `$2137` or `$213C-$213F`.
+- Exact reopening condition: a **named title profile** or a boot-envelope need that reads PPU
+  status, beam or multiply registers. Until then these reads stay deferred at `not_tested`.
+
+## Evidence boundary
+
+- Every hardware and commercial line is `not_tested`. No console, revision, cartridge,
+  peripheral, host, timing or audio device is qualified.
+- This envelope is not a compatibility or accuracy claim and does not assert that a game boots.
+- No new profile is created: the only profile named here is `s0-ntsc-lorom`, and the only rung
+  is L0 diagnostic/model.
+- The supported and unsupported rows describe the model's rules. They do not upgrade any
+  owner-local observation to required-lane evidence.
