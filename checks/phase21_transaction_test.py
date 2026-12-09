@@ -3430,6 +3430,109 @@ class NoLaunchTests(unittest.TestCase):
                 self.assertEqual(owner_module._main(), 2)
 
 
+    def test_mutations_with_any_effect_or_confirmation_are_rejected(self) -> None:
+        base = owner_module._zero_effect_record("assess", "runtime.request-missing")
+        self.assertTrue(transaction_module.validate_observation_record_v2(base))
+        mutations = (
+            {"effects": dict(base["effects"], install=1)},
+            {"effects": dict(base["effects"], launch=1)},
+            {"effects": dict(base["effects"], restore=1)},
+            {"attempt_count": 1},
+            {"perceptual": {"owner_confirmed": True, "screen_kind": "game-authored"}},
+            {"perceptual": {"owner_confirmed": False, "screen_kind": "game-authored"}},
+            {"admission": {"status": "admitted", "reason": "none"}},
+            {"scene": {"status": "eligible", "reason": "none"}},
+        )
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                self.assertFalse(
+                    transaction_module.validate_observation_record_v2(dict(base, **mutation))
+                )
+
+    def test_record_rejects_private_keys_and_signal_set_changes(self) -> None:
+        base = owner_module._zero_effect_record("assess", "runtime.request-missing")
+        for extra in (
+            {"image_sha256": "a" * 64},
+            {"image_path": "/private/content.sfc"},
+            {"backup_name": "module.bak"},
+        ):
+            with self.subTest(extra=extra):
+                self.assertFalse(
+                    transaction_module.validate_observation_record_v2(dict(base, **extra))
+                )
+        missing_signal = dict(
+            base, signals={key: value for key, value in base["signals"].items() if key != "video"}
+        )
+        self.assertFalse(transaction_module.validate_observation_record_v2(missing_signal))
+        extra_signal = dict(base, signals=dict(base["signals"], unknown="not-observed"))
+        self.assertFalse(transaction_module.validate_observation_record_v2(extra_signal))
+
+    def test_no_launch_opens_only_the_task_owned_record_path(self) -> None:
+        opened: list[str] = []
+        active = {"on": False}
+
+        def audit(event: str, args: tuple[object, ...]) -> None:
+            if not active["on"] or event not in {"open", "os.open"} or not args:
+                return
+            value = args[0]
+            if isinstance(value, bytes):
+                try:
+                    value = value.decode("utf-8", errors="strict")
+                except UnicodeDecodeError:
+                    return
+            if not isinstance(value, str):
+                return
+            try:
+                opened.append(os.path.realpath(value))
+            except (OSError, RuntimeError):
+                return
+
+        sys.addaudithook(audit)
+        with tempfile.TemporaryDirectory(prefix="phase26-no-launch-audit-") as directory:
+            root = os.path.realpath(directory)
+            path = Path(directory) / "26-OBSERVATION.md"
+            active["on"] = True
+            try:
+                owner_module.run_no_launch("assess", path)
+            finally:
+                active["on"] = False
+            self.assertTrue(opened, "the audit did not observe any open")
+            for candidate in opened:
+                with self.subTest(candidate=candidate):
+                    self.assertTrue(
+                        candidate == root or candidate.startswith(root + os.sep),
+                        f"no-launch opened a path outside task scratch: {candidate}",
+                    )
+
+    def test_tracked_record_carries_no_forbidden_value_class(self) -> None:
+        text = owner_module.OBSERVATION_PATH.read_text(encoding="utf-8", errors="strict")
+        self.assertIsNone(re.search(r"[0-9a-fA-F]{64}", text), "a 64-hex identity value leaked")
+        record = owner_module.read_observation_document(owner_module.OBSERVATION_PATH)
+        self.assertIsNotNone(record)
+        allowed = {
+            "schema",
+            "stage",
+            "status",
+            "decision_reason",
+            "attempt_state",
+            "attempt_count",
+            "controls",
+            "timings_ms",
+            "admission",
+            "scene",
+            "areas",
+            "effects",
+            "rollback_verified",
+            "cleanup",
+            "signals",
+            "perceptual",
+        }
+        self.assertEqual(set(record), allowed)
+        for key, value in record.items():
+            if isinstance(value, str):
+                self.assertFalse(value.startswith("/"), f"{key} carries an absolute path")
+
+
 class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_atomic_cleanup_journal_publication_preserves_a_valid_record_at_each_boundary(self) -> None:
         events = (
