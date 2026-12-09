@@ -1,4 +1,4 @@
-; fixtures/boot/consts.inc - authored constants of the original boot-envelope guest (23-01).
+; fixtures/boot/consts.inc - authored constants of the original boot-envelope guest (23-01/23-02).
 ; Original to this repository. This file is the authored specification: fixtures/boot/boot-guest.s uses
 ; it as ca65 source, and tools/boot-model.c reads the same `NAME = value` lines to derive the expected
 ; semantic values from the authored files. Format: `NAME = decimal|$hex` at line start, then optional
@@ -52,11 +52,78 @@ SPC_ACK_2        = $C3
 SPC_ACK_3        = $3C
 
 ; ---- asset blob layout (scripts/gen-boot-assets.sh -> boot-assets.bin)
-ASSET_BG_PAL     = 0       ; 32-byte CGRAM palette, entry 0 is the backdrop
-ASSET_SIZE       = 32
+; sum check: 32 + 32 + 256 + 64 + 128 + 128 + 2048 + 2048 + 2048 + 544 + 27 = 7355
+ASSET_BG_PAL         = 0
+ASSET_BG_PAL_SIZE    = 32
+ASSET_OBJ_PAL        = 32
+ASSET_OBJ_PAL_SIZE   = 32
+ASSET_BG_TILES       = 64
+ASSET_BG_TILES_SIZE  = 256
+ASSET_BG3_TILES      = 320
+ASSET_BG3_TILES_SIZE = 64
+ASSET_OBJ_ROW0       = 384
+ASSET_OBJ_ROW0_SIZE  = 128
+ASSET_OBJ_ROW1       = 512
+ASSET_OBJ_ROW1_SIZE  = 128
+ASSET_MAP1           = 640
+ASSET_MAP1_SIZE      = 2048
+ASSET_MAP2           = 2688
+ASSET_MAP2_SIZE      = 2048
+ASSET_MAP3           = 4736
+ASSET_MAP3_SIZE      = 2048
+ASSET_OAM            = 6784
+ASSET_OAM_SIZE       = 544
+ASSET_HDMA           = 7328
+ASSET_HDMA_SIZE      = 27
+ASSET_SIZE           = 7355
 
 ; ---- backdrop colour: 15-bit BGR entry 0 = R | G<<5 | B<<10 (R=8 G=16 B=24 -> $6208)
 SCENE_BACKDROP   = $6208
+
+; ---- PPU scene registers (Mode 1, 8x8 BG tiles; three vertical colour bars plus one 16x16 OBJ)
+; The three bars are disjoint: BG1 at x 0..95, BG2 at x 96..159, BG3 at x 160..223, OBJ at x 224..239,
+; backdrop at x 240..255. BG1 is colour-math enabled; the HDMA COLDATA gradient is its add operand.
+BGMODE_VAL       = $01     ; mode 1, all BG 8x8, priority bit 3 clear
+BG1SC_VAL        = $00     ; BG1 map word $0000, 32x32
+BG2SC_VAL        = $04     ; BG2 map word $0400, 32x32
+BG3SC_VAL        = $08     ; BG3 map word $0800, 32x32
+BG12NBA_VAL      = $32     ; BG1 characters byte $4000, BG2 characters byte $6000
+BG34NBA_VAL      = $04     ; BG3 characters byte $8000
+OBSEL_VAL        = $03     ; 8x8/16x16 objects, name base byte $C000
+BG1HOFS_VAL      = 0
+BG1VOFS_VAL      = 0
+BG2HOFS_VAL      = 0
+BG2VOFS_VAL      = 0
+BG3HOFS_VAL      = 0
+BG3VOFS_VAL      = 0
+CGWSEL_VAL       = $10     ; colour math prevented outside the colour window (math inside only)
+CGADSUB_VAL      = $01     ; add, BG1 enabled, no half
+W12SEL_VAL       = $00
+W34SEL_VAL       = $00
+WOBJSEL_VAL      = $20     ; colour window: W1 enabled, not inverted
+WH0_VAL          = 0       ; W1 left edge = 0
+WH1_VAL          = 63      ; W1 right edge = 63 (inclusive)
+WH2_VAL          = 0
+WH3_VAL          = 0
+WBGLOG_VAL       = $00
+WOBJLOG_VAL      = $00
+TM_VAL           = $17     ; BG1, BG2, BG3 and OBJ on the main screen
+TS_VAL           = $00
+TMW_VAL          = $00
+TSW_VAL          = $00
+INIDISP_VAL      = $0F     ; display on, full brightness
+HDMAEN_VAL       = $01     ; channel 0 enabled
+; wrong-register control: no colour math at all, so the normally blended band pixel is plain
+CGWSEL_WRONG     = $00
+CGADSUB_WRONG    = $00
+; frame-control: TM with the BG2 (bit 1) and OBJ (bit 4) layers removed ($17 & $ED = $05)
+TM_FRAME_CONTROL = $05
+
+; ---- HDMA gradient (COLDATA blue channel): 13 bands of 16 lines = 208 lines, then the last value holds
+HDMA_LINES       = 16
+HDMA_BANDS       = 13
+HDMA_BASE        = $80     ; blue enable bit + value 0; band k writes $80 + k (blue = k, 0..12)
+HDMA_LAST_BLUE   = 12      ; last band (lines 192..207) and the held lines 208..223
 
 ; ---- failure bits (bit 0 signature, bit 1 command echo, bit 2 index echo, bit 3 execute echo,
 ;      bit 4 program ack, bit 5 PPU readback)
@@ -90,6 +157,37 @@ EXT_ACK          = $1F46   ; 4 bytes = $5A $A5 $C3 $3C (observed program ack)
 EXT_SCENE        = $1F4A   ; u16 = SCENE_BACKDROP (scene shadow)
 EXT_FRAME        = $1F4C   ; u8  = 1 once display is on
 EXT_FAILURE      = $1F4D   ; u16 = failure bits (mirror)
+; scene shadows at $1F50 (the values the guest wrote; the model re-derives each from this file)
+EXT_BGMODE       = $1F50   ; u8
+EXT_BG1SC        = $1F51   ; u8
+EXT_BG2SC        = $1F52   ; u8
+EXT_BG3SC        = $1F53   ; u8
+EXT_BG12NBA      = $1F54   ; u8
+EXT_BG34NBA      = $1F55   ; u8
+EXT_OBSEL        = $1F56   ; u8
+EXT_BG1HOFS      = $1F58   ; u16
+EXT_BG1VOFS      = $1F5A   ; u16
+EXT_BG2HOFS      = $1F5C   ; u16
+EXT_BG2VOFS      = $1F5E   ; u16
+EXT_BG3HOFS      = $1F60   ; u16
+EXT_BG3VOFS      = $1F62   ; u16
+EXT_CGWSEL       = $1F64   ; u8
+EXT_CGADSUB      = $1F65   ; u8
+EXT_W12SEL       = $1F66   ; u8
+EXT_W34SEL       = $1F67   ; u8
+EXT_WOBJSEL      = $1F68   ; u8
+EXT_WH0          = $1F69   ; u8
+EXT_WH1          = $1F6A   ; u8
+EXT_WH2          = $1F6B   ; u8
+EXT_WH3          = $1F6C   ; u8
+EXT_WBGLOG       = $1F6D   ; u8
+EXT_WOBJLOG      = $1F6E   ; u8
+EXT_TM           = $1F6F   ; u8
+EXT_TS           = $1F70   ; u8
+EXT_TMW          = $1F71   ; u8
+EXT_TSW          = $1F72   ; u8
+EXT_INIDISP      = $1F73   ; u8
+EXT_HDMAEN       = $1F74   ; u8
 
 ; ---- report values
 RPT_VERSION_VAL  = 1

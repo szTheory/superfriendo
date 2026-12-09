@@ -31,7 +31,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAXC 128
+#define MAXC 256
 #define MAXPAY 64
 #define PHASE0 258567L /* seed 0123456789abcdef first-boundary phase, checks/s0-replay.sh:125 */
 

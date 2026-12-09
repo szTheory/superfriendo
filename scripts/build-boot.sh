@@ -1,7 +1,7 @@
 #!/bin/bash
 # scripts/build-boot.sh - build the original boot-envelope guest ROM with the PINNED cc65.
 # Usage: build-boot.sh [--out DIR] [--variant NAME]
-#   NAME one of boot | boot-wrong-handshake | boot-wrong-upload (23-02 extends the list).
+#   NAME one of boot | boot-wrong-handshake | boot-wrong-upload | boot-frame-control | boot-wrong-register.
 #   (default build/boot, variant boot)
 # Needs the pinned prefix from scripts/cc65-toolchain.sh --install (exit 2 with the install command when
 # absent: never a skip). The assembler and linker are taken ONLY from the pinned prefix; a CA65/LD65
@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --out) [ $# -ge 2 ] || exit 2; OUT=$2; shift 2 ;;
     --variant) [ $# -ge 2 ] || exit 2; VARIANT=$2; shift 2 ;;
-    *) echo "usage: build-boot.sh [--out DIR] [--variant boot|boot-wrong-handshake|boot-wrong-upload]" >&2; exit 2 ;;
+    *) echo "usage: build-boot.sh [--out DIR] [--variant boot|boot-wrong-handshake|boot-wrong-upload|boot-frame-control|boot-wrong-register]" >&2; exit 2 ;;
   esac
 done
 
@@ -30,7 +30,9 @@ case "$VARIANT" in
   boot) ;;
   boot-wrong-handshake) DEFINE="-D VARIANT_WRONG_HANDSHAKE" ;;
   boot-wrong-upload) DEFINE="-D VARIANT_WRONG_UPLOAD" ;;
-  *) echo "build-boot.sh: unknown variant: $VARIANT (boot|boot-wrong-handshake|boot-wrong-upload)" >&2; exit 2 ;;
+  boot-frame-control) DEFINE="-D VARIANT_FRAME_CONTROL" ;;
+  boot-wrong-register) DEFINE="-D VARIANT_WRONG_REGISTER" ;;
+  *) echo "build-boot.sh: unknown variant: $VARIANT (boot|boot-wrong-handshake|boot-wrong-upload|boot-frame-control|boot-wrong-register)" >&2; exit 2 ;;
 esac
 
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }

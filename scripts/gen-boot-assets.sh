@@ -1,8 +1,9 @@
 #!/bin/bash
-# scripts/gen-boot-assets.sh - build the original boot-envelope backdrop palette blob with the repo C17 toolchain.
+# scripts/gen-boot-assets.sh - build the original boot-envelope scene blob with the repo C17 toolchain.
 # Usage: gen-boot-assets.sh OUTFILE
-# Writes one blob, boot-assets.bin: the 32-byte CGRAM palette (entry 0 is the backdrop), see
-# fixtures/boot/consts.inc (ASSET_BG_PAL = 0, ASSET_SIZE = 32).
+# Writes one blob, boot-assets.bin, concatenating the generator parts in the fixed order declared by
+# fixtures/boot/consts.inc (ASSET_*): bg_pal, obj_pal, bg_tiles, bg3_tiles, obj_row0, obj_row1,
+# map1, map2, map3, oam, hdma. ASSET_SIZE = 7355 bytes.
 # Fixture-ledger mode (GSD_LEDGER_FIXTURE_ID / GSD_LEDGER_FIXTURE_PATH set) accepts only the one known identity.
 # Needs only the C compiler; no cc65.
 set -u
@@ -10,6 +11,7 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 SPEC="$ROOT/fixtures/boot/assets.spec"
 CC=${CC:-clang}
+EXPECTED=7355
 
 if [ "${GSD_LEDGER_FIXTURE_ID+x}" = x ] || [ "${GSD_LEDGER_FIXTURE_PATH+x}" = x ]; then
   case "${GSD_LEDGER_FIXTURE_ID:-}|${GSD_LEDGER_FIXTURE_PATH:-}" in
@@ -27,6 +29,8 @@ mkdir "$TMP/art" || exit 2
 "$CC" -std=c17 -O2 -Wall -Wextra -Werror -pedantic -o "$TMP/art-gen" "$ROOT/tools/gen-boot-assets.c" || exit 2
 "$TMP/art-gen" "$SPEC" "$TMP/art" || exit 1
 mkdir -p "$(dirname "$1")" || exit 2
-cat "$TMP/art/bg_pal.bin" > "$1" || exit 2
-[ "$(wc -c < "$1" | tr -d '[:space:]')" = 32 ] || { echo "gen-boot-assets: unexpected blob size" >&2; exit 1; }
+cat "$TMP/art/bg_pal.bin" "$TMP/art/obj_pal.bin" "$TMP/art/bg_tiles.bin" "$TMP/art/bg3_tiles.bin" \
+    "$TMP/art/obj_row0.bin" "$TMP/art/obj_row1.bin" "$TMP/art/map1.bin" "$TMP/art/map2.bin" \
+    "$TMP/art/map3.bin" "$TMP/art/oam.bin" "$TMP/art/hdma.bin" > "$1" || exit 2
+[ "$(wc -c < "$1" | tr -d '[:space:]')" = "$EXPECTED" ] || { echo "gen-boot-assets: unexpected blob size (want $EXPECTED)" >&2; exit 1; }
 exit 0

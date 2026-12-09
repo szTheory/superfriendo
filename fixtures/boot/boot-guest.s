@@ -1,17 +1,21 @@
-; fixtures/boot/boot-guest.s - original boot-envelope guest (23-01): SPC700 upload handshake + backdrop frame.
+; fixtures/boot/boot-guest.s - original boot-envelope guest (23-01/23-02): SPC700 upload handshake and
+; the full first-screen-shaped Mode 1 frame.
 ;
 ; Provenance: written for this repository from the documented clean-room upload protocol
 ; (docs/apu/ipl-clean-room.md) and the SNES hardware register documentation, plus the project's own
-; constants (fixtures/boot/consts.inc). It contains no third-party code, art, data or tables. It is not
-; derived from any commercial title and implies no compatibility with one. Licence: Apache-2.0 (see
-; LICENSE; G10, provisional until checked before any public step).
+; constants (fixtures/boot/consts.inc) and generated scene (fixtures/boot/assets.spec). It contains no
+; third-party code, art, data or tables. It is not derived from any commercial title and implies no
+; compatibility with one. Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any
+; public step).
 ;
 ; What it exercises (so a case can assert behaviour, not only a hash): the main-CPU side of the
 ; documented SPC700 upload protocol through $2140-$2143 (ready signature, destination, first command
-; $CC, per-byte index echo, execute at destination, program ack), a CGRAM palette upload through
-; general DMA mode 0, a CGRAM readback oracle through $213B, forced blank cleared during vblank, and a
-; semantic pass/fail report in WRAM. It touches no NMI, no IRQ, no HDMA, no cartridge RAM and no DSP
-; voice: the uploaded SPC700 program only writes the four output ports (silent, no audio claim).
+; $CC, per-byte index echo, execute at destination, program ack); forced blank; a CGRAM palette upload,
+; VRAM map/tile uploads and an OAM upload through general DMA; Mode 1 BG1/BG2 4bpp, BG3 2bpp and one
+; 16x16 OBJ; a per-line HDMA COLDATA gradient used as the BG1 colour-math add operand; a colour window
+; that confines the math to the left of the BG1 bar; INIDISP brightness; and a semantic pass/fail report
+; in WRAM. It touches no NMI, no IRQ, no cartridge RAM and no DSP voice: the uploaded SPC700 program only
+; writes the four output ports (silent, no audio claim).
 ;
 ; Model timing (stated, not claimed as hardware): the CPU polls the ports; the core runs the SPC700
 ; instruction-atomically in catch-up to the cumulative sample clock. Boot cycle counts and post-boot
@@ -21,6 +25,8 @@
 ; Variant controls (selected by a ca65 -D define, so a second ROM is built from this same source):
 ;   VARIANT_WRONG_HANDSHAKE  expect signature byte $AB instead of $AA -> signature poll times out (bit 0)
 ;   VARIANT_WRONG_UPLOAD     write running index + 1 -> the index-echo poll never matches (bit 2)
+;   VARIANT_FRAME_CONTROL    write TM with the BG2 and OBJ bits cleared -> those pixels become the backdrop
+;   VARIANT_WRONG_REGISTER   write CGWSEL/CGADSUB = 0 -> the normally blended band pixel is plain
 
 .p816
 .smart -
@@ -28,9 +34,45 @@
 
 ; ---- hardware registers
 INIDISP  = $2100
+OBSEL    = $2101
+OAMADDL  = $2102
+OAMADDH  = $2103
+OAMDATA  = $2104
+BGMODE   = $2105
+BG1SC    = $2107
+BG2SC    = $2108
+BG3SC    = $2109
+BG12NBA  = $210B
+BG34NBA  = $210C
+BG1HOFS  = $210D
+BG1VOFS  = $210E
+BG2HOFS  = $210F
+BG2VOFS  = $2110
+BG3HOFS  = $2111
+BG3VOFS  = $2112
+VMAIN    = $2115
+VMADDL   = $2116
+VMADDH   = $2117
+VMDATAL  = $2118
+VMDATAH  = $2119
 CGADD    = $2121
 CGDATA   = $2122
+W12SEL   = $2123
+W34SEL   = $2124
+WOBJSEL  = $2125
+WH0      = $2126
+WH1      = $2127
+WH2      = $2128
+WH3      = $2129
+WBGLOG   = $212A
+WOBJLOG  = $212B
 TM       = $212C
+TS       = $212D
+TMW      = $212E
+TSW      = $212F
+CGWSEL   = $2130
+CGADSUB  = $2131
+COLDATA  = $2132
 NMITIMEN = $4200
 MDMAEN   = $420B
 HDMAEN   = $420C
@@ -68,6 +110,12 @@ FAIL     = $00
   stx DAS0L
   lda #$01
   sta MDMAEN
+.endmacro
+
+; write an 8-bit scene shadow
+.macro SHADOW8 dst, val
+  lda #val
+  sta dst
 .endmacro
 
 .segment "CODE"
@@ -252,10 +300,87 @@ Reset:
   sta EXT_ACK+3
 @hs_done:
 
-  ; ============================ backdrop frame (BOOT-04 slice) ============================
-  ; palette upload: 32-byte CGRAM palette via general DMA mode 0 (entry 0 is the backdrop)
+  ; ============================ full Mode 1 scene setup (BOOT-04) ============================
+  ; PPU registers under forced blank: Mode 1, 8x8 BG tiles, three disjoint bars plus one 16x16 OBJ
+  lda #BGMODE_VAL
+  sta BGMODE
+  lda #BG1SC_VAL
+  sta BG1SC
+  lda #BG2SC_VAL
+  sta BG2SC
+  lda #BG3SC_VAL
+  sta BG3SC
+  lda #BG12NBA_VAL
+  sta BG12NBA
+  lda #BG34NBA_VAL
+  sta BG34NBA
+  lda #OBSEL_VAL
+  sta OBSEL
+  ; all scrolls are zero (write twice: low byte, then high byte)
+  stz BG1HOFS
+  stz BG1HOFS
+  stz BG1VOFS
+  stz BG1VOFS
+  stz BG2HOFS
+  stz BG2HOFS
+  stz BG2VOFS
+  stz BG2VOFS
+  stz BG3HOFS
+  stz BG3HOFS
+  stz BG3VOFS
+  stz BG3VOFS
+  ; windows and colour math (the wrong-register control writes an authored no-math pair)
+  lda #W12SEL_VAL
+  sta W12SEL
+  lda #W34SEL_VAL
+  sta W34SEL
+  lda #WOBJSEL_VAL
+  sta WOBJSEL
+  lda #WH0_VAL
+  sta WH0
+  lda #WH1_VAL
+  sta WH1
+  lda #WH2_VAL
+  sta WH2
+  lda #WH3_VAL
+  sta WH3
+  lda #WBGLOG_VAL
+  sta WBGLOG
+  lda #WOBJLOG_VAL
+  sta WOBJLOG
+.ifdef VARIANT_WRONG_REGISTER
+  lda #CGWSEL_WRONG
+  sta CGWSEL
+  lda #CGADSUB_WRONG
+  sta CGADSUB
+.else
+  lda #CGWSEL_VAL
+  sta CGWSEL
+  lda #CGADSUB_VAL
+  sta CGADSUB
+.endif
+  lda #TS_VAL
+  sta TS
+  lda #TMW_VAL
+  sta TMW
+  lda #TSW_VAL
+  sta TSW
+.ifdef VARIANT_FRAME_CONTROL
+  lda #TM_FRAME_CONTROL     ; frame control: BG2 (bit 1) and OBJ (bit 4) removed from the main screen
+.else
+  lda #TM_VAL
+.endif
+  sta TM
+  lda #$80
+  sta VMAIN                 ; word increments after the high byte
+
+  ; palettes: BG palette at CGRAM 0, OBJ palette at CGRAM 128 (general DMA mode 0)
   stz CGADD
-  DMA0 $00, $22, Assets+ASSET_BG_PAL, ASSET_SIZE
+  DMA0 $00, $22, Assets+ASSET_BG_PAL, ASSET_BG_PAL_SIZE
+  lda #128
+  sta CGADD
+  DMA0 $00, $22, Assets+ASSET_OBJ_PAL, ASSET_OBJ_PAL_SIZE
+
   ; CGRAM readback oracle: read entry 0 through $213B (low, then high 7 bits) and compare
   stz CGADD
   lda $213B
@@ -273,12 +398,59 @@ Reset:
   bra @ppu_done
 @ppu_bad:
   ACC16
-  lda FAIL
+  lda $00
   ora #FAIL_PPU
-  sta FAIL
+  sta $00
   ACC8
   stz RPT_PPU
 @ppu_done:
+
+  ; BG maps at word $0000/$0400/$0800 (2048 bytes each; general DMA mode 1)
+  ldx #$0000
+  stx VMADDL
+  DMA0 $01, $18, Assets+ASSET_MAP1, ASSET_MAP1_SIZE
+  ldx #$0400
+  stx VMADDL
+  DMA0 $01, $18, Assets+ASSET_MAP2, ASSET_MAP2_SIZE
+  ldx #$0800
+  stx VMADDL
+  DMA0 $01, $18, Assets+ASSET_MAP3, ASSET_MAP3_SIZE
+
+  ; BG1/BG2 4bpp characters at byte $4000/$6000 (word $2000/$3000)
+  ldx #$2000
+  stx VMADDL
+  DMA0 $01, $18, Assets+ASSET_BG_TILES, ASSET_BG_TILES_SIZE
+  ldx #$3000
+  stx VMADDL
+  DMA0 $01, $18, Assets+ASSET_BG_TILES, ASSET_BG_TILES_SIZE
+  ; BG3 2bpp characters at byte $8000 (word $4000)
+  ldx #$4000
+  stx VMADDL
+  DMA0 $01, $18, Assets+ASSET_BG3_TILES, ASSET_BG3_TILES_SIZE
+  ; OBJ characters at byte $C000 (word $6000); the bottom row is 16 tiles later (word $6100)
+  ldx #$6000
+  stx VMADDL
+  DMA0 $01, $18, Assets+ASSET_OBJ_ROW0, ASSET_OBJ_ROW0_SIZE
+  ldx #$6100
+  stx VMADDL
+  DMA0 $01, $18, Assets+ASSET_OBJ_ROW1, ASSET_OBJ_ROW1_SIZE
+
+  ; OAM from the authored shadow (544 bytes; general DMA mode 0 to $2104)
+  stz OAMADDL
+  stz OAMADDH
+  DMA0 $00, $04, Assets+ASSET_OAM, ASSET_OAM_SIZE
+
+  ; HDMA channel 0: direct, one byte per line to COLDATA ($2132), table in the ROM bank
+  stz DMAP0
+  lda #$32
+  sta BBAD0
+  ldx #.loword(Assets+ASSET_HDMA)
+  stx A1T0L
+  lda #.bankbyte(Assets+ASSET_HDMA)
+  sta A1B0
+  lda #HDMAEN_VAL
+  sta HDMAEN
+
   ; clear forced blank during vblank: poll $4212 bit 7, then INIDISP = $0F (display on, full brightness)
   ldy #POLL_TIMEOUT
 @wvbl:
@@ -288,10 +460,59 @@ Reset:
   dey
   bne @wvbl
 @vbl_ok:
-  lda #$0F
+  lda #INIDISP_VAL
   sta INIDISP
   lda #FRAME_READY
   sta EXT_FRAME
+
+  ; ---- scene shadows at $1F50 (the values the guest wrote; the model re-derives each from consts.inc)
+  SHADOW8 EXT_BGMODE, BGMODE_VAL
+  SHADOW8 EXT_BG1SC, BG1SC_VAL
+  SHADOW8 EXT_BG2SC, BG2SC_VAL
+  SHADOW8 EXT_BG3SC, BG3SC_VAL
+  SHADOW8 EXT_BG12NBA, BG12NBA_VAL
+  SHADOW8 EXT_BG34NBA, BG34NBA_VAL
+  SHADOW8 EXT_OBSEL, OBSEL_VAL
+  ACC16
+  lda #BG1HOFS_VAL
+  sta EXT_BG1HOFS
+  lda #BG1VOFS_VAL
+  sta EXT_BG1VOFS
+  lda #BG2HOFS_VAL
+  sta EXT_BG2HOFS
+  lda #BG2VOFS_VAL
+  sta EXT_BG2VOFS
+  lda #BG3HOFS_VAL
+  sta EXT_BG3HOFS
+  lda #BG3VOFS_VAL
+  sta EXT_BG3VOFS
+  ACC8
+.ifdef VARIANT_WRONG_REGISTER
+  SHADOW8 EXT_CGWSEL, CGWSEL_WRONG
+  SHADOW8 EXT_CGADSUB, CGADSUB_WRONG
+.else
+  SHADOW8 EXT_CGWSEL, CGWSEL_VAL
+  SHADOW8 EXT_CGADSUB, CGADSUB_VAL
+.endif
+  SHADOW8 EXT_W12SEL, W12SEL_VAL
+  SHADOW8 EXT_W34SEL, W34SEL_VAL
+  SHADOW8 EXT_WOBJSEL, WOBJSEL_VAL
+  SHADOW8 EXT_WH0, WH0_VAL
+  SHADOW8 EXT_WH1, WH1_VAL
+  SHADOW8 EXT_WH2, WH2_VAL
+  SHADOW8 EXT_WH3, WH3_VAL
+  SHADOW8 EXT_WBGLOG, WBGLOG_VAL
+  SHADOW8 EXT_WOBJLOG, WOBJLOG_VAL
+.ifdef VARIANT_FRAME_CONTROL
+  SHADOW8 EXT_TM, TM_FRAME_CONTROL
+.else
+  SHADOW8 EXT_TM, TM_VAL
+.endif
+  SHADOW8 EXT_TS, TS_VAL
+  SHADOW8 EXT_TMW, TMW_VAL
+  SHADOW8 EXT_TSW, TSW_VAL
+  SHADOW8 EXT_INIDISP, INIDISP_VAL
+  SHADOW8 EXT_HDMAEN, HDMAEN_VAL
 
   ; ============================ semantic report ============================
   ACC16
@@ -315,7 +536,7 @@ Reset:
   lda #RPT_VERSION_VAL
   sta RPT_VERSION
 
-  ; idle: the PPU renders every frame from the static register/CGRAM state
+  ; idle: the PPU renders every frame from the static register/VRAM/CGRAM/OAM state
 @idle:
   bra @idle
 
