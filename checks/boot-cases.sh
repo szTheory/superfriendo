@@ -1,16 +1,17 @@
 #!/bin/bash
-# checks/boot-cases.sh - the owner-local boot-envelope core cases run completely (plan 23-01; BOOT-03).
-# Builds the normal, wrong-handshake and wrong-upload ROMs with the PINNED cc65, builds the xkq-boot-cases
-# binary sanitized (ASan+UBSan) with -DXKQ_BOOT_CASES, lists its boot.* cases, diffs the sorted names
-# against checks/boot-cases.expected (no auto-bless), and runs every boot case with ASAN_OPTIONS=abort_on_error=1
-# and the XKQ_BOOT_ROM / XKQ_BOOT_WRONG_HANDSHAKE / XKQ_BOOT_WRONG_UPLOAD paths exported. The required
+# checks/boot-cases.sh - the owner-local boot-envelope core cases run completely (plan 23-02; BOOT-03/04).
+# Builds the normal, wrong-handshake, wrong-upload, frame-control and wrong-register ROMs with the PINNED
+# cc65, builds the xkq-boot-cases binary sanitized (ASan+UBSan) with -DXKQ_BOOT_CASES, lists its boot.*
+# cases, diffs the sorted names against checks/boot-cases.expected (no auto-bless), and runs every boot
+# case with ASAN_OPTIONS=abort_on_error=1 and the XKQ_BOOT_ROM / XKQ_BOOT_WRONG_HANDSHAKE /
+# XKQ_BOOT_WRONG_UPLOAD / XKQ_BOOT_FRAME_CONTROL / XKQ_BOOT_WRONG_REGISTER paths exported. The required
 # xkq-core-tests target and checks/core-tests.expected are NOT touched: the boot ROM needs the owner-local
 # pinned cc65, which the install-free required lane must not require.
 # Lane: owner-local. When the pinned prefix is absent this exits 2 with the install command: it never passes
-# and never skips quietly. --control requires the normal case to FAIL on each variant ROM and each control
-# case to FAIL on the normal ROM (the assertions are not vacuous), then ends with
-# boot.cases-control-detected (exit 1). Reasons: boot.cases-inventory boot.cases-failed boot.cases-build
-#   boot.cases-control-detected boot.cases-control-missed.
+# and never skips quietly. --control requires every case to FAIL when its intended ROM is swapped for
+# another (the assertions are not vacuous), then ends with boot.cases-control-detected (exit 1). Reasons:
+#   boot.cases-inventory boot.cases-failed boot.cases-build boot.cases-control-detected
+#   boot.cases-control-missed
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -41,10 +42,10 @@ if [ "$vrc" != 0 ]; then
   exit 2
 fi
 
-# ---- build the three ROMs with the pinned cc65
+# ---- build the five ROMs with the pinned cc65
 build_roms() {
   local v
-  for v in boot boot-wrong-handshake boot-wrong-upload; do
+  for v in boot boot-wrong-handshake boot-wrong-upload boot-frame-control boot-wrong-register; do
     /bin/bash "$ROOT/scripts/build-boot.sh" --out "$ROMS/$v" --variant "$v" > "$W/build-$v.log" 2>&1 || {
       cat "$W/build-$v.log"
       echo "FAIL-REASON: boot.cases-build the $v ROM failed to build" >&2
@@ -54,7 +55,9 @@ build_roms() {
   NORMAL="$ROMS/boot/boot-guest.sfc"
   WH="$ROMS/boot-wrong-handshake/boot-guest.sfc"
   WU="$ROMS/boot-wrong-upload/boot-guest.sfc"
-  for v in "$NORMAL" "$WH" "$WU"; do
+  FC="$ROMS/boot-frame-control/boot-guest.sfc"
+  WR="$ROMS/boot-wrong-register/boot-guest.sfc"
+  for v in "$NORMAL" "$WH" "$WU" "$FC" "$WR"; do
     [ -f "$v" ] || { echo "FAIL-REASON: boot.cases-build missing ROM $v" >&2; return 1; }
   done
 }
@@ -80,7 +83,8 @@ build_cases_bin() {
 
 # ---- run one case with the ROM paths exported; prints its output and returns its exit code
 run_case() {  # NAME
-  ASAN_OPTIONS=abort_on_error=1 XKQ_BOOT_ROM="$NORMAL" XKQ_BOOT_WRONG_HANDSHAKE="$WH" XKQ_BOOT_WRONG_UPLOAD="$WU" \
+  ASAN_OPTIONS=abort_on_error=1 XKQ_BOOT_ROM="$NORMAL" XKQ_BOOT_WRONG_HANDSHAKE="$WH" \
+    XKQ_BOOT_WRONG_UPLOAD="$WU" XKQ_BOOT_FRAME_CONTROL="$FC" XKQ_BOOT_WRONG_REGISTER="$WR" \
     "$BIN" case "$1" --root "$ROOT" > "$W/case.out" 2>&1
   local rc=$?
   cat "$W/case.out"
@@ -115,14 +119,15 @@ if [ "$CONTROL" = 0 ]; then
   exit 0
 fi
 
-# ---- --control: baseline passes, then every swapped ROM pairing must fail
-for name in boot.handshake boot.handshake-control boot.upload-control; do
+# ---- --control: every baseline passes, then every swapped ROM pairing must fail
+for name in boot.handshake boot.handshake-control boot.upload-control boot.frame boot.frame-control boot.wrong-register; do
   run_case "$name" >/dev/null 2>&1 || { echo "FAIL-REASON: boot.cases-control-baseline $name does not pass on its intended ROM"; exit 2; }
 done
 
 expect_fail() {  # NAME VAR VALUE : run NAME with VAR overridden; it must fail with a FAIL-REASON line
   local name=$1 var=$2 val=$3
   env "XKQ_BOOT_ROM=$NORMAL" "XKQ_BOOT_WRONG_HANDSHAKE=$WH" "XKQ_BOOT_WRONG_UPLOAD=$WU" \
+    "XKQ_BOOT_FRAME_CONTROL=$FC" "XKQ_BOOT_WRONG_REGISTER=$WR" \
     ASAN_OPTIONS=abort_on_error=1 "$var=$val" "$BIN" case "$name" --root "$ROOT" > "$W/ctl.out" 2>&1
   local rc=$?
   cat "$W/ctl.out"
@@ -133,9 +138,16 @@ expect_fail() {  # NAME VAR VALUE : run NAME with VAR overridden; it must fail w
     exit 2
   fi
 }
+# BOOT-03 handshake controls
 expect_fail boot.handshake XKQ_BOOT_ROM "$WH"
 expect_fail boot.handshake XKQ_BOOT_ROM "$WU"
 expect_fail boot.handshake-control XKQ_BOOT_WRONG_HANDSHAKE "$NORMAL"
 expect_fail boot.upload-control XKQ_BOOT_WRONG_UPLOAD "$NORMAL"
-echo "FAIL-REASON: boot.cases-control-detected the normal case fails on each variant ROM and each control case fails on the normal ROM"
+# BOOT-04 frame controls: the normal frame case must fail on each wrong scene, and each control case must
+# fail on the normal scene (so a wrong layer, wrong register or wrong TM really changes the asserted pixel).
+expect_fail boot.frame XKQ_BOOT_ROM "$FC"
+expect_fail boot.frame XKQ_BOOT_ROM "$WR"
+expect_fail boot.frame-control XKQ_BOOT_FRAME_CONTROL "$NORMAL"
+expect_fail boot.wrong-register XKQ_BOOT_WRONG_REGISTER "$NORMAL"
+echo "FAIL-REASON: boot.cases-control-detected every case fails when its intended ROM is swapped for another"
 exit 1

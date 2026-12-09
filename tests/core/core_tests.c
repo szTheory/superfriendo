@@ -5300,6 +5300,9 @@ static const case_entry g_cases[] = {
     {"boot.handshake", case_boot_handshake},
     {"boot.handshake-control", case_boot_handshake_control},
     {"boot.upload-control", case_boot_upload_control},
+    {"boot.frame", case_boot_frame},
+    {"boot.frame-control", case_boot_frame_control},
+    {"boot.wrong-register", case_boot_wrong_register},
 #endif
 };
 

@@ -137,3 +137,109 @@ static void case_boot_upload_control(void) {
   free(snes);
   free(img);
 }
+
+/* Run the guest to the model-derived last static frame: video.frames = 7 (frame indices 0..6), so the
+ * machine must publish its 7th frame (snes_frame_id 7). The scene is static after setup, so this frame
+ * is the asserted one; an early frame would be timing-dependent. */
+static void boot_run_to_last_frame(xkq_core_snes *snes) {
+  uint32_t target = 7u;
+  if (snes->state.snes_frame_id > target) case_failf("boot.frame already past frame %u", target);
+  ppu_run_frames(&snes->state, target - snes->state.snes_frame_id);
+  if (snes->state.snes_frame_id != target) case_failf("boot.frame stopped at frame %u", snes->state.snes_frame_id);
+}
+
+/* Normal ROM: the full Mode 1 scene on the last static frame. Hand-derived (fixtures/boot/assets.spec and
+ * consts.inc), never the core's output:
+ *   BG1 tile 1 palette 0 -> CGRAM 1 = (10,20,5) = 10 + 640 + 5120 = 5770 = 0x168a.
+ *   BG2 tile 2 palette 0 -> CGRAM 2 = (4,6,8)   = 4 + 192 + 8192 = 8388 = 0x20c4.
+ *   BG3 tile 1 palette 1 -> CGRAM 5 = (31,31,0) = 31 + 992 + 0   = 1023 = 0x03ff.
+ *   OBJ pixel 1 palette 0 -> CGRAM 129 = (31,0,31) = 31 + 0 + 31744 = 31775 = 0x7c1f.
+ *   backdrop CGRAM 0 = (8,16,24) = 8 + 512 + 24576 = 25096 = 0x6208.
+ * Colour math adds the fixed colour (0,0,k) to BG1 only; CGWSEL $10 prevents math outside the colour
+ * window W1 = [0,63]. The HDMA COLDATA gradient writes blue k = y/16 (bands 0..12), then holds 12:
+ *   x=32 (inside), y=112 (k=7):  (10,20,12) = 10 + 640 + 12288 = 12938 = 0x328a
+ *   x=80 (outside), y=112:        plain BG1 = 0x168a
+ *   x=32, y=16  (k=1):           (10,20,6)  = 10 + 640 + 6144  = 6794  = 0x1a8a
+ *   x=32, y=207 (k=12):          (10,20,17) = 10 + 640 + 17408 = 18058 = 0x468a
+ *   x=32, y=223 (held k=12):     0x468a */
+static void case_boot_frame(void) {
+  xkq_core_snes *snes;
+  uint8_t *img;
+  boot_run_to_verdict("XKQ_BOOT_ROM", &snes, &img);
+  boot_run_to_last_frame(snes);
+  /* semantic report (fixtures/boot/consts.inc) */
+  CHECK(boot_peek8(snes, 0x1F00u) == 1u);
+  CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
+  CHECK(boot_peek16(snes, 0x1F03u) == 0x0000u);
+  CHECK((boot_peek8(snes, 0x1F0Fu) & 1u) == 1u);
+  CHECK(boot_peek8(snes, 0x1F4Cu) == 1u);
+  /* scene shadows at $1F50 */
+  CHECK(boot_peek8(snes, 0x1F50u) == 0x01u); /* BGMODE */
+  CHECK(boot_peek8(snes, 0x1F51u) == 0x00u); /* BG1SC */
+  CHECK(boot_peek8(snes, 0x1F52u) == 0x04u); /* BG2SC */
+  CHECK(boot_peek8(snes, 0x1F53u) == 0x08u); /* BG3SC */
+  CHECK(boot_peek8(snes, 0x1F54u) == 0x32u); /* BG12NBA */
+  CHECK(boot_peek8(snes, 0x1F55u) == 0x04u); /* BG34NBA */
+  CHECK(boot_peek8(snes, 0x1F56u) == 0x03u); /* OBSEL */
+  CHECK(boot_peek16(snes, 0x1F58u) == 0u);   /* BG1HOFS */
+  CHECK(boot_peek16(snes, 0x1F62u) == 0u);   /* BG3VOFS */
+  CHECK(boot_peek8(snes, 0x1F64u) == 0x10u); /* CGWSEL */
+  CHECK(boot_peek8(snes, 0x1F65u) == 0x01u); /* CGADSUB */
+  CHECK(boot_peek8(snes, 0x1F68u) == 0x20u); /* WOBJSEL: colour window W1 */
+  CHECK(boot_peek8(snes, 0x1F69u) == 0x00u); /* WH0 = 0 */
+  CHECK(boot_peek8(snes, 0x1F6Au) == 63u);   /* WH1 = 63 */
+  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x17u); /* TM = BG1|BG2|BG3|OBJ */
+  CHECK(boot_peek8(snes, 0x1F73u) == 0x0Fu); /* INIDISP */
+  CHECK(boot_peek8(snes, 0x1F74u) == 0x01u); /* HDMAEN */
+  /* named pixels on the last static frame */
+  CHECK(ppu_pixel(&snes->state, 32u, 112u) == 0x328Au);  /* BG1 + blue 7, inside the window */
+  CHECK(ppu_pixel(&snes->state, 80u, 112u) == 0x168Au);  /* BG1 plain, outside the window */
+  CHECK(ppu_pixel(&snes->state, 32u, 16u) == 0x1A8Au);   /* gradient band 1 */
+  CHECK(ppu_pixel(&snes->state, 32u, 207u) == 0x468Au);  /* gradient band 12 */
+  CHECK(ppu_pixel(&snes->state, 32u, 223u) == 0x468Au);  /* held last gradient value */
+  CHECK(ppu_pixel(&snes->state, 128u, 112u) == 0x20C4u); /* BG2 */
+  CHECK(ppu_pixel(&snes->state, 192u, 112u) == 0x03FFu); /* BG3 */
+  CHECK(ppu_pixel(&snes->state, 232u, 72u) == 0x7C1Fu);  /* OBJ */
+  CHECK(ppu_pixel(&snes->state, 248u, 112u) == 0x6208u); /* backdrop */
+  CHECK(ppu_pixel(&snes->state, 32u, 112u) != ppu_pixel(&snes->state, 32u, 0u)); /* the gradient is real */
+  free(snes);
+  free(img);
+}
+
+/* Frame control: TM clears the BG2 (bit 1) and OBJ (bit 4) bits ($17 & $ED = $05), so those pixels fall
+ * through to the backdrop. BG1 and BG3 are unchanged, so exactly the intended layers changed. */
+static void case_boot_frame_control(void) {
+  xkq_core_snes *snes;
+  uint8_t *img;
+  boot_run_to_verdict("XKQ_BOOT_FRAME_CONTROL", &snes, &img);
+  boot_run_to_last_frame(snes);
+  CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
+  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x05u); /* TM without BG2 and OBJ */
+  CHECK(ppu_pixel(&snes->state, 128u, 112u) == 0x6208u); /* BG2 -> backdrop */
+  CHECK(ppu_pixel(&snes->state, 232u, 72u) == 0x6208u);  /* OBJ -> backdrop */
+  CHECK(ppu_pixel(&snes->state, 80u, 112u) == 0x168Au);  /* BG1 outside the window unchanged */
+  CHECK(ppu_pixel(&snes->state, 32u, 112u) == 0x328Au);  /* BG1 math unchanged */
+  CHECK(ppu_pixel(&snes->state, 192u, 112u) == 0x03FFu); /* BG3 unchanged */
+  CHECK(ppu_pixel(&snes->state, 128u, 112u) != 0x20C4u);
+  CHECK(ppu_pixel(&snes->state, 232u, 72u) != 0x7C1Fu);
+  free(snes);
+  free(img);
+}
+
+/* Wrong register: the control writes CGWSEL = 0 and CGADSUB = 0, so no colour math runs. The normally
+ * blended band pixel is now plain BG1; the other layers are unchanged and the guest still reports pass. */
+static void case_boot_wrong_register(void) {
+  xkq_core_snes *snes;
+  uint8_t *img;
+  boot_run_to_verdict("XKQ_BOOT_WRONG_REGISTER", &snes, &img);
+  boot_run_to_last_frame(snes);
+  CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
+  CHECK(boot_peek8(snes, 0x1F64u) == 0x00u); /* CGWSEL */
+  CHECK(boot_peek8(snes, 0x1F65u) == 0x00u); /* CGADSUB */
+  CHECK(ppu_pixel(&snes->state, 32u, 112u) == 0x168Au);  /* band pixel unblended */
+  CHECK(ppu_pixel(&snes->state, 80u, 112u) == 0x168Au);  /* outside pixel unchanged */
+  CHECK(ppu_pixel(&snes->state, 128u, 112u) == 0x20C4u); /* BG2 unchanged */
+  CHECK(ppu_pixel(&snes->state, 32u, 112u) != 0x328Au);
+  free(snes);
+  free(img);
+}
