@@ -2215,7 +2215,8 @@ are unchanged and no new row is registered.
 
 | mode | runs | what it covers |
 |------|------|----------------|
-| `--request-controls` | `phase21_transaction_test.RequestIntakeTests` | bounded owner request, separate evidence manifest, owner-originated confirmation, and the agent-synthesized-request refusal |
+| `--request-controls` | `phase21_transaction_test.RequestIntakeTests` | bounded owner request, separate evidence manifest, owner-originated confirmation, the version-2 battery profile contract and the agent-synthesized-request refusal |
+| `--assessment-controls` | `phase21_transaction_test.AssessmentTests` | six-area dispositions, all-six eligibility, each ineligible disposition with zero effects, unbound/wrong-role invalidity, and the evidence-only no-execution spy |
 | `--record-controls` | `phase21_transaction_test.RecordTests` | the v2 observation record, every perceptual invariant, the consumed-attempt zero-effect record and the no-retry rejection, and both archive and synthetic verification |
 | `--verify-record` | `phase21_owner_smoke.py --verify-record` | the archived Phase 21 v1 record, by default, or a task-owned v2 record when a path argument is given |
 
@@ -2264,6 +2265,31 @@ separate owner-supplied manifest read from a second already-open descriptor,
 bounded at 256 KiB, with duplicate and unknown keys rejected. Manifest
 validation errors report only `scene-receipt-invalid` or
 `scene-evidence-stale`.
+
+### Six-area assessment
+
+The assessment disposes exactly six areas independently: `cpu-bus`,
+`interrupts-dma`, `ppu`, `apu`, `sram` and `controller`. Each area receives one
+of `supported`, `not-needed`, `unsupported`, `unknown`, `blocked` or
+`not-assessed`. Eligibility requires all six areas to be `supported` or
+`not-needed`; a single `not-assessed` area is structurally invalid and can never
+be eligible.
+
+Precedence is fixed: any `blocked` area yields `analysis-blocked`; otherwise any
+`unsupported` yields `unsupported-feature`; otherwise any `unknown` yields
+`unknown-demand`; otherwise all-`supported`/`not-needed` is eligible with reason
+`none`. A `supported` area requires a bound `demand` evidence row plus a bound
+`model` evidence row; a `not-needed` area requires a bound `demand` row plus a
+bound `absence` row. A missing, duplicate, extra or unbound area — or a support
+row whose role does not match the disposition — is `scene-receipt-invalid`.
+Evidence is revision-matched to the image and model revisions and to its
+`source_identity`; stale rows are `scene-evidence-stale`.
+
+The assessment is evidence-only. It consumes the owner-supplied manifest copied
+into task scratch and tracked evidence read through `git`; the only image read
+is the existing bounded `checks/phase21-admission.sh --probe` header/validator
+probe. The assessment never executes, disassembles or replays the owner image,
+and it never enters the shared transaction or spawns a child.
 
 ### v2 observation record
 

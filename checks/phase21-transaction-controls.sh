@@ -8,19 +8,20 @@ umask 077
 
 MODE=all
 if [ "$#" -gt 1 ]; then
-  echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--request-controls|--transaction-controls|--record-controls|--no-launch|--verify-record]' >&2
+  echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--assessment-controls|--request-controls|--transaction-controls|--record-controls|--no-launch|--verify-record]' >&2
   exit 2
 fi
 if [ "$#" -eq 1 ]; then
   case "$1" in
     --tracer) MODE=tracer ;;
     --scene-controls) MODE=scene ;;
+    --assessment-controls) MODE=assessment ;;
     --request-controls) MODE=request ;;
     --transaction-controls) MODE=transaction ;;
     --record-controls) MODE=record ;;
     --no-launch) MODE=nolaunch ;;
     --verify-record) MODE=verify ;;
-    *) echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--request-controls|--transaction-controls|--record-controls|--no-launch|--verify-record]' >&2; exit 2 ;;
+    *) echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--assessment-controls|--request-controls|--transaction-controls|--record-controls|--no-launch|--verify-record]' >&2; exit 2 ;;
   esac
 fi
 
@@ -66,6 +67,9 @@ case "$MODE" in
     ;;
   scene)
     "$PYTHON" -m unittest -v phase21_transaction_test.SceneControlTests
+    ;;
+  assessment)
+    "$PYTHON" -m unittest -v phase21_transaction_test.AssessmentTests
     ;;
   request)
     "$PYTHON" -m unittest -v phase21_transaction_test.RequestIntakeTests
