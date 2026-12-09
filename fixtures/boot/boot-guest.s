@@ -516,6 +516,11 @@ Reset:
   SHADOW8 EXT_HDMAEN, HDMAEN_VAL
 
   ; ============================ semantic report ============================
+  ; Write every report field before the verdict: boot_run_to_verdict() stops as soon as RPT_VERDICT
+  ; becomes visible, so the verdict must be the last write for the observed report to be complete.
+  ACC8
+  lda #RPT_VERSION_VAL
+  sta RPT_VERSION
   ACC16
   lda #EXT_MAGIC_VAL
   sta EXT_MAGIC
@@ -534,8 +539,6 @@ Reset:
 @sv:
   sta RPT_VERDICT
   ACC8
-  lda #RPT_VERSION_VAL
-  sta RPT_VERSION
 
   ; idle: the PPU renders every frame from the static register/VRAM/CGRAM/OAM state
 @idle:
