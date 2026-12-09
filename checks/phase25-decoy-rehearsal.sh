@@ -106,24 +106,36 @@ chmod -R a-w "$APP_COPY" || { echo 'FAIL-REASON: phase25.rehearsal-app-readonly'
 echo "REHEARSAL: app-copy=$APP_COPY"
 echo 'REHEARSAL: launches the task-owned copy, never the installed bundle'
 
-CASE=normal
-[ "$MODE" = control ] && CASE=rollback-mutation
-TMPDIR="$WORK" PYTHONPATH="$ROOT/checks" PYTHONDONTWRITEBYTECODE=1 \
-  python3 -B "$ROOT/checks/phase25_decoy_rehearsal.py" \
-  --module "$MODULE" --app "$APP_COPY" --root "$WORK/rehearsal-root" --case "$CASE"
-status=$?
-
 if [ "$MODE" = control ]; then
-  if [ "$status" -eq 0 ]; then
-    echo 'REHEARSAL: rollback-mutation=detected'
-    echo 'FAIL-REASON: phase25.decoy-rehearsal-control-detected' >&2
-    exit 1
-  elif [ "$status" -eq 3 ]; then
+  control_status=0
+  for case_name in rollback-mutation install-permission rollback-blocked; do
+    TMPDIR="$WORK" PYTHONPATH="$ROOT/checks" PYTHONDONTWRITEBYTECODE=1 \
+      python3 -B "$ROOT/checks/phase25_decoy_rehearsal.py" \
+      --module "$MODULE" --app "$APP_COPY" --root "$WORK/rehearsal-root-$case_name" \
+      --case "$case_name"
+    status=$?
+    if [ "$status" -eq 3 ]; then
+      echo "REHEARSAL: control=$case_name not-detected" >&2
+      control_status=3
+    elif [ "$status" -ne 0 ]; then
+      echo "REHEARSAL: control=$case_name driver-failed status=$status" >&2
+      control_status=1
+    fi
+  done
+  if [ "$control_status" -eq 3 ]; then
     echo 'FAIL-REASON: phase25.decoy-rehearsal-control-not-detected' >&2
     exit 2
+  elif [ "$control_status" -ne 0 ]; then
+    exit 1
   fi
-  exit "$status"
+  echo 'FAIL-REASON: phase25.decoy-rehearsal-control-detected' >&2
+  exit 1
 fi
+
+TMPDIR="$WORK" PYTHONPATH="$ROOT/checks" PYTHONDONTWRITEBYTECODE=1 \
+  python3 -B "$ROOT/checks/phase25_decoy_rehearsal.py" \
+  --module "$MODULE" --app "$APP_COPY" --root "$WORK/rehearsal-root" --case normal
+status=$?
 
 if [ "$status" -ne 0 ]; then
   echo "FAIL-REASON: phase25.rehearsal-driver status=$status" >&2

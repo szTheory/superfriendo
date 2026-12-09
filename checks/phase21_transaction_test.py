@@ -881,7 +881,7 @@ class TransactionRecoveryTests(unittest.TestCase):
             with patch.object(transaction_module.os, "fchown", side_effect=PermissionError("synthetic group denial")):
                 result = run_transaction(root, inputs, boundaries)
             after = destination.lstat()
-            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.identity-changed"))
+            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.install-failed"))
             self.assertEqual((result["install_calls"], result["spawn_calls"]), (0, 0))
             self.assertEqual(effects["spawn"], 0)
             self.assertEqual(destination.read_bytes(), original)
@@ -1858,6 +1858,111 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertEqual((second["status"], second["reason"]), ("blocked", "runtime.attempt-consumed"))
             self.assertEqual(effects, before)
             self.assertTrue(validate_record(second))
+
+    def test_consumed_attempt_refuses_before_transaction_entry(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-attempt-entry-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            attempt = root / ".phase21-attempt.json"
+            attempt.write_text('{"state": "consumed", "version": 1}\n', encoding="utf-8")
+            attempt.chmod(0o600)
+            original = destination.read_bytes()
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.attempt-consumed"))
+            self.assertEqual(
+                (result["install_calls"], result["spawn_calls"], result["restore_calls"]), (0, 0, 0)
+            )
+            self.assertFalse(result["rollback_verified"])
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertTrue(validate_record(result))
+
+    def test_owner_absent_mid_run_consumes_attempt_and_never_retries(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-owner-absent-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            owner_present = {"value": True}
+            base_inventory = boundaries["inventory"]
+
+            def inventory_after_install():
+                if owner_present["value"]:
+                    return base_inventory()
+                return {"complete": True, "processes": [], "windows": []}
+
+            def owner_disappears_after_install() -> None:
+                owner_present["value"] = False
+
+            boundaries["inventory"] = inventory_after_install
+            boundaries["after_install"] = owner_disappears_after_install
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("recovered", "runtime.attempt-consumed"))
+            self.assertEqual((result["install_calls"], result["spawn_calls"], result["restore_calls"]), (1, 0, 1))
+            self.assertTrue(result["rollback_verified"])
+            self.assertTrue(validate_record(result))
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertFalse((root / ".phase21-journal.json").exists())
+            self.assertFalse((root / ".phase21-original-backup").exists())
+            self.assertEqual(json.loads((root / ".phase21-attempt.json").read_text())["state"], "consumed")
+            before = dict(effects)
+            second = run_transaction(root, inputs, boundaries)
+            self.assertEqual((second["status"], second["reason"]), ("blocked", "runtime.attempt-consumed"))
+            self.assertEqual(effects, before)
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertTrue(validate_record(second))
+
+    def test_install_permission_failure_leaves_destination_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-install-permission-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+            original = destination.read_bytes()
+            before = destination.lstat()
+            with patch.object(transaction_module.os, "fchown", side_effect=PermissionError("synthetic denial")):
+                result = run_transaction(root, inputs, boundaries)
+            after = destination.lstat()
+            self.assertEqual((result["status"], result["reason"]), ("blocked", "runtime.install-failed"))
+            self.assertEqual(
+                (result["install_calls"], result["spawn_calls"], result["restore_calls"]), (0, 0, 0)
+            )
+            self.assertFalse(result["rollback_verified"])
+            self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertEqual(
+                (after.st_uid, after.st_gid, after.st_mode, after.st_mtime_ns),
+                (before.st_uid, before.st_gid, before.st_mode, before.st_mtime_ns),
+            )
+            self.assertFalse((root / ".phase21-journal.json").exists())
+            self.assertFalse((root / ".phase21-original-backup").exists())
+            self.assertTrue(validate_record(result))
+
+    def test_rollback_blocked_retains_exact_recovery_material(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-rollback-blocked-") as directory:
+            root = Path(directory) / "task"
+            inputs, boundaries, effects, destination, candidate = make_transaction(root)
+            original = destination.read_bytes()
+
+            def skip_restore(_stage: str, _target: str) -> None:
+                return None
+
+            def unobserved_screen(child):
+                signals = dict(boundaries["observe"](child))
+                signals["visible_screen"] = "not-established"
+                return signals
+
+            boundaries["observe"] = unobserved_screen
+            boundaries["restore"] = skip_restore
+            result = run_transaction(root, inputs, boundaries)
+            self.assertEqual((result["status"], result["reason"]), ("rollback-blocked", "runtime.rollback-failed"))
+            self.assertFalse(result["rollback_verified"])
+            self.assertEqual(result["install_calls"], 1)
+            self.assertEqual(destination.read_bytes(), candidate.read_bytes())
+            self.assertNotEqual(destination.read_bytes(), original)
+            self.assertTrue((root / ".phase21-journal.json").exists())
+            self.assertTrue((root / ".phase21-original-backup").exists())
+            self.assertEqual((root / ".phase21-original-backup").read_bytes(), original)
+            self.assertEqual((root / ".phase21-attempt.json").read_text(encoding="utf-8"), "started\n")
+            self.assertTrue(validate_record(result))
+            self.assertEqual(effects["install"], 1)
 
     def test_stale_or_ambiguous_recovery_journal_preserves_private_recovery_material(self) -> None:
         for kind in ("malformed", "missing-backup", "corrupt-backup", "wrong-destination"):

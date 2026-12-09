@@ -1193,6 +1193,7 @@ def validate_record(record: Mapping[str, Any]) -> bool:
                 "runtime.identity-changed",
                 "runtime.lease-lost",
                 "runtime.route-unverified",
+                "runtime.attempt-consumed",
             }
             and
             record["install_calls"] == 1
@@ -1610,12 +1611,27 @@ def _validate_root_and_inputs(
     return paths
 
 
+def _owner_process_absent(inventory: Mapping[str, Any], expected: Mapping[str, Any]) -> bool:
+    """True only when the inventory is well-formed and the owner pid is gone."""
+    if not isinstance(inventory, Mapping) or not isinstance(expected, Mapping):
+        return False
+    processes = inventory.get("processes")
+    owner_pid = expected.get("owner_pid")
+    if not isinstance(processes, list) or type(owner_pid) is not int or owner_pid <= 0:
+        return False
+    return not any(
+        isinstance(row, Mapping) and row.get("pid") == owner_pid for row in processes
+    )
+
+
 def _guard(
     root: Path,
     inputs: Mapping[str, Any],
     boundaries: Mapping[str, Any],
     initial_destination: Mapping[str, Any],
     destination_parent_fd: int,
+    *,
+    attempt_started: bool = False,
 ) -> dict[str, Any]:
     if not _root_is_safe(root, str(inputs.get("identities", {}).get("checkout_marker", ""))):
         raise _TransactionFailure("runtime.root-invalid")
@@ -1656,6 +1672,15 @@ def _guard(
         raise _TransactionFailure("runtime.inventory-unavailable") from exc
     route = validate_owner_route(inventory, inputs["route_expected"])
     if not route["eligible"]:
+        # An owner that disappears after the attempt started consumes the
+        # attempt instead of surfacing a generic route failure.  It is never
+        # retried, and the rollback path still restores the exact backup.
+        if (
+            attempt_started
+            and route.get("reason") == "runtime.route-unverified"
+            and _owner_process_absent(inventory, inputs.get("route_expected"))
+        ):
+            raise _TransactionFailure("runtime.attempt-consumed")
         raise _TransactionFailure(route["reason"])
     for name in ("candidate", "image_snapshot", "task_config", "executable"):
         _file_identity(inputs[name], inputs[name + "_identity"])
@@ -2389,7 +2414,7 @@ def run_transaction(
             try:
                 os.fchown(stage_fd, initial_destination["uid"], initial_destination["gid"])
             except OSError as exc:
-                raise _TransactionFailure("runtime.identity-changed") from exc
+                raise _TransactionFailure("runtime.install-failed") from exc
             os.fchmod(stage_fd, initial_destination["mode"])
             stage_info = os.fstat(stage_fd)
             if (
@@ -2480,6 +2505,7 @@ def run_transaction(
             boundaries,
             {"size": len(candidate_data), "sha256": _digest(candidate_data)},
             destination_parent_fd,
+            attempt_started=True,
         )
         if not _release_lease_check(lease, owner):
             raise _TransactionFailure("runtime.lease-lost", installed=True)
@@ -2503,6 +2529,7 @@ def run_transaction(
             boundaries,
             {"size": len(candidate_data), "sha256": _digest(candidate_data)},
             destination_parent_fd,
+            attempt_started=True,
         )
         if not _release_lease_check(lease, owner):
             raise _TransactionFailure("runtime.lease-lost", installed=True)
@@ -2629,6 +2656,7 @@ def run_transaction(
             boundaries,
             {"size": len(candidate_data), "sha256": _digest(candidate_data)},
             destination_parent_fd,
+            attempt_started=True,
         )
         before_lease_release = boundaries.get("before_lease_release")
         if callable(before_lease_release):

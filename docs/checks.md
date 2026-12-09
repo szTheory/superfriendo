@@ -2319,11 +2319,21 @@ directory is hashed before and after.
 
 ### Control
 
-`--control` mutates the rollback (a skipped restore) and requires the
-transaction to return `rollback-blocked` with `runtime.rollback-failed`, retain
-the exact backup and journal, and leave the candidate in place. When that
-mutation is detected the rehearsal prints
-`FAIL-REASON: phase25.decoy-rehearsal-control-detected` and exits 1; if the
+`--control` runs three injected cases under the same task-owned root layout:
+
+- `rollback-mutation` skips the restore and requires `rollback-blocked` with
+  `runtime.rollback-failed`, the exact backup and journal retained, and the
+  candidate left in place.
+- `install-permission` forces the stage ownership probe to fail and requires
+  `blocked` with `runtime.install-failed`, zero install, launch and restore
+  effects, the destination byte- and metadata-unchanged, and no journal or
+  backup left behind.
+- `rollback-blocked` skips the restore and requires the exact backup, journal
+  and `started` attempt state to be retained while the result stays
+  `rollback-blocked` and never claims a clean restore.
+
+When all three mutations are detected the rehearsal prints
+`FAIL-REASON: phase25.decoy-rehearsal-control-detected` and exits 1; if any
 mutation is not detected it prints a `control-not-detected` failure and exits 2.
 The rehearsal labels its injected synthetic owner confirmation and never claims
 a real owner run.

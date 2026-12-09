@@ -29,6 +29,7 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable, Mapping
+from unittest.mock import patch
 
 CHECKS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = CHECKS_DIR.parent
@@ -415,6 +416,44 @@ def _run_rollback_mutation(rehearsal: Rehearsal) -> dict[str, Any]:
     return {"detected": True, "result": result}
 
 
+def _run_install_permission(rehearsal: Rehearsal) -> dict[str, Any]:
+    inputs = rehearsal.inputs()
+    rehearsal.assert_transaction_paths(inputs)
+    with patch.object(
+        transaction_module.os, "fchown", side_effect=PermissionError("synthetic denial")
+    ):
+        result = transaction_module.run_transaction(
+            rehearsal.root, inputs, rehearsal.boundaries()
+        )
+    detected = (
+        (result["status"], result["reason"]) == ("blocked", "runtime.install-failed")
+        and (result["install_calls"], result["spawn_calls"], result["restore_calls"]) == (0, 0, 0)
+        and not result["rollback_verified"]
+        and rehearsal.destination.read_bytes() == rehearsal.original
+        and not (rehearsal.root / ".phase21-journal.json").exists()
+        and not (rehearsal.root / ".phase21-original-backup").exists()
+    )
+    return {"detected": detected, "result": result}
+
+
+def _run_rollback_blocked(rehearsal: Rehearsal) -> dict[str, Any]:
+    inputs = rehearsal.inputs()
+    rehearsal.assert_transaction_paths(inputs)
+    result = transaction_module.run_transaction(
+        rehearsal.root, inputs, rehearsal.boundaries(skip_restore=True)
+    )
+    detected = (
+        (result["status"], result["reason"]) == ("rollback-blocked", "runtime.rollback-failed")
+        and not result["rollback_verified"]
+        and rehearsal.destination.read_bytes() == rehearsal.module_bytes
+        and (rehearsal.root / ".phase21-journal.json").exists()
+        and (rehearsal.root / ".phase21-original-backup").exists()
+        and (rehearsal.root / ".phase21-original-backup").read_bytes() == rehearsal.original
+        and (rehearsal.root / ".phase21-attempt.json").read_text(encoding="utf-8") == "started\n"
+    )
+    return {"detected": detected, "result": result}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--module", required=True)
@@ -422,7 +461,7 @@ def main() -> int:
     parser.add_argument("--root", required=True)
     parser.add_argument(
         "--case",
-        choices=("normal", "rollback-mutation"),
+        choices=("normal", "rollback-mutation", "install-permission", "rollback-blocked"),
         default="normal",
     )
     args = parser.parse_args()
@@ -448,10 +487,15 @@ def main() -> int:
             print(f"REHEARSAL: outcome=recovered reason={result['reason']} rollback-verified=true")
             print(f"REHEARSAL: install={result['install_calls']} launch={result['spawn_calls']} restore={result['restore_calls']}")
         else:
-            outcome = _run_rollback_mutation(rehearsal)
+            runner = {
+                "rollback-mutation": _run_rollback_mutation,
+                "install-permission": _run_install_permission,
+                "rollback-blocked": _run_rollback_blocked,
+            }[args.case]
+            outcome = runner(rehearsal)
             result = outcome["result"]
             print(
-                "REHEARSAL: control=rollback-mutation "
+                f"REHEARSAL: control={args.case} "
                 f"detected={'true' if outcome['detected'] else 'false'} "
                 f"status={result['status']} reason={result['reason']}"
             )
