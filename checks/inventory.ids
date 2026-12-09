@@ -88,3 +88,7 @@ libretro-link
 libretro-contract
 phase21-transaction-controls
 phase21-admission
+boot-expected
+boot-build
+boot-cases
+boot-replay

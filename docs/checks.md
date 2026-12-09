@@ -2135,3 +2135,30 @@ is about 22 s slower with similar load; the rows that grew are the two named abo
 ## D7 stream export helper
 
 `xkq-stream-export` (`consumer/stream_export.c`) is a dependency-free build-tree consumer tool and is not installed. It reads the exact 21-column `streams.tsv` header, checks contiguous frame/sample indices and byte offsets, supported raw formats, descriptor-derived sizes and exact raw-file lengths before creating an output. `ppm RUN_DIR FRAME_INDEX OUTPUT.ppm` converts one little-endian 15-bit frame to P6 RGB; `wav RUN_DIR OUTPUT.wav` wraps signed S16LE stereo samples as PCM RIFF/WAVE. Row `stream-export` is required, L0, weight 1 after `build-relocate`; its synthetic test covers a selected frame, primary colors, PCM passthrough, the WAV header and a wrong-header refusal control. The tool does not display images or play audio. Its only recorded sample run is rendered L0 diagnostic output and proves no hardware, accuracy, playability or compatibility behavior.
+
+## Phase 23 boot-envelope rows
+
+The original boot-envelope guest (`fixtures/boot/`, plans 23-01 to 23-03) is registered as four rows: one scheduled and three owner-local.
+None is in the required lane, so the install-free required lane count and `checks/core-tests.expected` are unchanged. Each row has a
+control that ends with its own reason and exit 1.
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| `boot-expected` | scheduled | L0 | 60 | `boot.expected-stale` | the committed model-derived boot expectations (`fixtures/boot/expected-boot.expect`, `expected-boot-pixels.expect`) or the recording's header binding stop equalling what the authored guest spec and `tools/boot-model.c` derive; no cc65 is needed, and the control mutates one expectation and requires `boot.expected-stale` |
+| `boot-build` | owner-local | L0 | 300 | `boot.control-detected` | the guest stops building reproducibly with the pinned cc65 (`boot.nonrepro`), to the pinned ROM hash (`boot.rom-hash`), with a valid LoROM header (`boot.header`), or with an identity record naming the pinned binaries and the recording's ROM (`boot.identity`, `cc65.binary-mismatch`); five controls (ROM pin, header checksum byte, expectation, foreign assembler, edited identity record) |
+| `boot-cases` | owner-local | L0 | 300 | `boot.cases-control-detected` | the owner-local `boot.handshake`, `boot.handshake-control`, `boot.upload-control`, `boot.frame`, `boot.frame-control` and `boot.wrong-register` cases stop running, are skipped or renamed, or a case does not fail when its intended ROM is swapped for another; the names are listed in `checks/boot-cases.expected` and are deliberately absent from `checks/core-tests.expected` |
+| `boot-replay` | owner-local | L4 | 300 | `boot.replay-control-detected` | the guest stops replaying through the integrated core with its model-derived report fields and hand-derived pixels on the model-derived last static frame, or the oracle stops failing on a wrong pixel, a missing semantic assertion, a bad `guest.wram` field or a changed ROM; four controls (`boot.pixel-wrong`, `boot.verdict-guard`, `boot.expect-refused`, `boot.content`) |
+
+Pinned cc65. The three owner-local rows build generated ROMs, so they need the git-ignored pinned prefix from
+`/bin/bash scripts/cc65-toolchain.sh --install` (the only networked step, never run by a check). When the prefix is absent each row exits 2
+with that install command: it never passes and never skips quietly. A Homebrew or `PATH` `ca65` is never used. The scheduled
+`boot-expected` row needs no cc65 and runs offline.
+
+Shared consumer build. `boot-replay` uses `consumer_ensure` (`scripts/lib/consumer-stamp.sh`), the same `consumer-build` tree as
+`scenario-replay` and `prism-replay`. The rebuild is build-relocate's `rm -rf` of `consumer-build`, so `checks/dag.tsv` orders
+`boot-replay` after `prism-replay` and the rows never overlap under `--workers N` above 1.
+
+Evidence boundary. All four rows are L0/L4 diagnostic and model-level evidence. No row claims commercial compatibility, hardware
+accuracy, audio fidelity, or that a game boots; the `boot-replay` digests are a repeatability observation only. The L4 claim record is
+`claims/owner-local/boot-envelope-001.claim`, citable only on its recorded owner-local run, and its SPC700 line carries the exact IPL
+fidelity `not_tested` line required by `checks/audio-claim-ipl.sh`.
