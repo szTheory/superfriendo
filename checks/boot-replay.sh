@@ -8,8 +8,9 @@
 # scripts/lib/consumer-stamp.sh and shared with checks/scenario-replay.sh and checks/prism-replay.sh):
 #   the committed fixtures/boot/boot.xkqr recording with expected-boot.expect concatenated with
 #   expected-boot-pixels.expect (model-derived report fields plus hand-derived pixels on the model-derived last
-#   static frame); every assert line must produce ASSERT-OK and no ASSERT-FAIL; a second run must have the same
-#   three digest.* lines (repeatability only, never accuracy).
+#   static frame); every assert line must produce ASSERT-OK and no ASSERT-FAIL; the pixel file must assert only
+#   the model-derived last frame (frames-1); a second run must reproduce the report fields and named pixels and
+#   have the same three digest.* lines (repeatability only, never accuracy).
 # Every expected value comes from tools/boot-model.c or by-hand arithmetic, never from an emulator run.
 # --control mutates one thing at a time; each must be caught with its own reason: boot.pixel-wrong (a wrong
 # hand-derived pixel), boot.verdict-guard (an expectation with no semantic guest assertion), boot.expect-refused
@@ -64,7 +65,7 @@ replay() {
 count_asserts() { grep -c '^assert ' "$1"; }
 
 core_checks() {
-  local n ok first
+  local n ok trace frames last pixframes first_report first_asserts first_digest
   replay "$ROM" "$BD/boot.xkqr" "$W/boot-all.expect"
   n=$(count_asserts "$W/boot-all.expect"); ok=$(printf '%s\n' "$OUT" | grep -c '^ASSERT-OK ')
   if [ "$RC" != 0 ] || [ "$ok" != "$n" ] || printf '%s\n' "$OUT" | grep -q '^ASSERT-FAIL'; then
@@ -72,13 +73,33 @@ core_checks() {
     echo "FAIL-REASON: boot.report-wrong the boot recording: $ok of $n assertions held (exit $RC)"; return 1
   fi
   echo "BOOT-REPLAY report and pixels $ok/$n assertions held"
-  first=$(printf '%s\n' "$OUT" | grep '^digest\.')
-  [ -n "$first" ] || { echo "FAIL-REASON: boot.digest-unstable the first run emitted no digest lines"; return 1; }
+  # The pixel file must assert only the model-derived last static frame, never an early frame: frames and
+  # last_frame come from the model trace (tools/boot-model.c), not from the run.
+  trace=$(/bin/bash "$ROOT/scripts/boot-expected.sh" --trace boot) || return 1
+  frames=$(printf '%s\n' "$trace" | sed -n 's/^frames=//p')
+  last=$(printf '%s\n' "$trace" | sed -n 's/^last_frame=//p')
+  [ -n "$frames" ] && [ -n "$last" ] || { echo "FAIL-REASON: boot.frame-model the model did not report frames and last_frame"; return 1; }
+  [ "$last" = "$((frames - 1))" ] || { echo "FAIL-REASON: boot.frame-model last_frame $last is not frames-1 ($frames)"; return 1; }
+  pixframes=$(sed -n 's/^assert [^ ]* video\.f\([0-9][0-9]*\)\.px(.*/\1/p' "$BD/expected-boot-pixels.expect" | sort -u | tr '\n' ' ')
+  [ "$pixframes" = "$last " ] || { echo "FAIL-REASON: boot.frame-model pixel file asserts frame(s) '$pixframes', the model's last frame is $last"; return 1; }
+  echo "BOOT-REPLAY pixel file asserts only the model-derived last frame $last of $frames"
+  # Idempotency: a second run must reproduce the report fields, the named pixels and the digests.
+  first_report=$(printf '%s\n' "$OUT" | grep -E '^(guest\.report\.|progress\.|video\.frames=)')
+  first_asserts=$(printf '%s\n' "$OUT" | grep '^ASSERT-OK ')
+  first_digest=$(printf '%s\n' "$OUT" | grep '^digest\.')
+  [ -n "$first_digest" ] || { echo "FAIL-REASON: boot.digest-unstable the first run emitted no digest lines"; return 1; }
   replay "$ROM" "$BD/boot.xkqr" "$W/boot-all.expect"
-  if [ "$RC" != 0 ] || [ "$(printf '%s\n' "$OUT" | grep '^digest\.')" != "$first" ]; then
-    echo "FAIL-REASON: boot.digest-unstable a second boot run changed a digest"; return 1
+  if [ "$RC" != 0 ]; then
+    printf '%s\n' "$OUT" | grep -E '^(ASSERT-FAIL|assert-detail|FAIL-REASON|REFUSED)'
+    echo "FAIL-REASON: boot.idempotency a second run exited $RC"; return 1
   fi
-  echo "BOOT-REPLAY digests equal on a second run (repeatability observation only)"
+  [ "$(printf '%s\n' "$OUT" | grep -E '^(guest\.report\.|progress\.|video\.frames=)')" = "$first_report" ] \
+    || { echo "FAIL-REASON: boot.idempotency a second run changed a report field"; return 1; }
+  [ "$(printf '%s\n' "$OUT" | grep '^ASSERT-OK ')" = "$first_asserts" ] \
+    || { echo "FAIL-REASON: boot.idempotency a second run changed an assertion or named pixel"; return 1; }
+  [ "$(printf '%s\n' "$OUT" | grep '^digest\.')" = "$first_digest" ] \
+    || { echo "FAIL-REASON: boot.digest-unstable a second boot run changed a digest"; return 1; }
+  echo "BOOT-REPLAY second run reproduces the report fields and named pixels; digests equal (repeatability observation only)"
   return 0
 }
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # scripts/boot-expected.sh - derive (or verify) the committed expected values of the boot-envelope guest.
-# Usage: boot-expected.sh --write [VARIANT] | --check | --selftest | --end [VARIANT]
+# Usage: boot-expected.sh --write [VARIANT] | --check | --selftest | --end [VARIANT] | --trace [VARIANT]
 # The values come only from tools/boot-model.c (the authored constants, recording parameters and palette)
 # applied to fixtures/boot/{consts.inc,inputs.spec,assets.spec}. No emulator, ROM or cc65 is involved, so
 # this runs anywhere the C17 compiler does. --check fails (exit 1, FAIL-REASON: boot.expected-stale) when a
@@ -8,6 +8,7 @@
 # hand-derived expected-boot-pixels.expect shape and the concatenation limits (boot.pixels-malformed,
 # boot.expect-too-large), and verifies that the committed fixtures/boot/boot.xkqr header binds to the
 # fixtures/boot/rom.sha256 pin, the 32768-byte ROM and the model end (FAIL-REASON: boot.recording-binding).
+# --trace prints the model's hand-checkable trace for a variant; --selftest checks hand-derived probes over it.
 # BOOT_DIR is a test seam for the controls (default fixtures/boot).
 set -u
 LC_ALL=C; export LC_ALL
@@ -83,6 +84,36 @@ check_recording() {
   return "$bad"
 }
 
+# selftest: hand-derived probes (23-03 Task 2), written from docs/apu/ipl-clean-room.md and consts.inc before
+# the model's trace was trusted. They pin the documented signature $AA/$BB, the $CC first command, the 18-byte
+# payload and its execute command 19, the four ack immediates, the pass verdict and the 7-frame/6-last-frame
+# timing model, plus the wrong-handshake (bit 0) and wrong-upload (bit 2) variant verdicts and failure bits.
+# A differing line prints FAIL-REASON: boot.selftest-mismatch naming the probe.
+selftest() {
+  local bad=0
+  want() { # VARIANT LINE
+    if ! model "$1" trace | grep -Fxq -- "$2"; then
+      echo "FAIL-REASON: boot.selftest-mismatch $1: $2" >&2
+      bad=1
+    fi
+  }
+  want boot "variant=boot"
+  want boot "signature=bbaa"          # SIG1<<8 | SIG0 = $BBAA
+  want boot "command=cc"              # CMD_FIRST = $CC
+  want boot "index_count=18"          # SPC_PAYLOAD_LEN
+  want boot "exec_command=19"         # SPC_EXEC_CMD = last index + 2 = 18 + 1
+  want boot "ack=5aa5c33c"            # the four MOV A,#imm immediates of the payload
+  want boot "verdict=600d"            # VERDICT_PASS
+  want boot "failure_bits=0000"
+  want boot "frames=7"                # 1 + (end - 98801) / 357368 at end=2371177
+  want boot "last_frame=6"            # frames - 1
+  want boot-wrong-handshake "verdict=dead"
+  want boot-wrong-handshake "failure_bits=0001"   # FAIL_SIG
+  want boot-wrong-upload "verdict=dead"
+  want boot-wrong-upload "failure_bits=0004"      # FAIL_INDEX
+  [ "$bad" = 0 ] || exit 1
+}
+
 case "${1:-}" in
   --write)
     [ $# -le 2 ] || exit 2
@@ -101,11 +132,15 @@ case "${1:-}" in
     check_recording || bad=1
     [ "$bad" = 0 ] || exit 1 ;;
   --selftest)
-    model boot selftest || exit 1 ;;
+    selftest ;;
+  --trace)
+    [ $# -le 2 ] || exit 2
+    [ $# -eq 2 ] && VARIANT=$2
+    model "$VARIANT" trace || exit 1 ;;
   --end)
     [ $# -le 2 ] || exit 2
     [ $# -eq 2 ] && VARIANT=$2
     model "$VARIANT" end || exit 1 ;;
-  *) echo "usage: boot-expected.sh --write [VARIANT]|--check|--selftest|--end [VARIANT]" >&2; exit 2 ;;
+  *) echo "usage: boot-expected.sh --write [VARIANT]|--check|--selftest|--trace [VARIANT]|--end [VARIANT]" >&2; exit 2 ;;
 esac
 exit 0
