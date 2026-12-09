@@ -22,7 +22,9 @@ section of [.planning/ROADMAP.md](.planning/ROADMAP.md). The license is Apache-2
 its profile and evidence rung, lists what was not tested, and cites checks
 that passed in the same run. None establishes hardware accuracy or broad game
 compatibility. The rungs and the citation rule are in
-[claims/RUNGS.md](claims/RUNGS.md); the claims are in `claims/`.
+[claims/RUNGS.md](claims/RUNGS.md); the claims are in `claims/`. The supported
+and unsupported first-screen features at the `s0-ntsc-lorom` L0 profile are
+listed in [docs/capability-envelope.md](docs/capability-envelope.md).
 
 ## The canonical command
 
