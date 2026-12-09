@@ -92,3 +92,4 @@ boot-expected
 boot-build
 boot-cases
 boot-replay
+libretro-boot

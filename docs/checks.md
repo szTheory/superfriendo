@@ -2162,3 +2162,43 @@ Evidence boundary. All four rows are L0/L4 diagnostic and model-level evidence. 
 accuracy, audio fidelity, or that a game boots; the `boot-replay` digests are a repeatability observation only. The L4 claim record is
 `claims/owner-local/boot-envelope-001.claim`, citable only on its recorded owner-local run, and its SPC700 line carries the exact IPL
 fidelity `not_tested` line required by `checks/audio-claim-ipl.sh`.
+
+## Phase 24 exact-module delivery row
+
+The exact Libretro module built from the current source and linked against the relocated package delivers the Phase 23
+boot-envelope guest as five separately asserted observations (plan 24-05). It is registered as one owner-local row. It is not
+in the required lane, so the install-free required lane stays at 53 rows and neither `checks/core-tests.expected` nor
+`checks/lane-budget.tsv` changes.
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| `libretro-boot` | owner-local | L4 | 300 | `libretro.boot-control-detected` | the exact optional module stops delivering the boot-envelope guest's report, progress, frame, input and audio as separate signals, a refused load changes a live session, or a signal control stops failing for its intended reason; the tested module's SHA-256 or byte size changes during the case |
+
+Five separate signals. `libretro.boot-guest` asserts the run=7 `xkq:guest` report; `libretro.boot-status` asserts the
+`xkq:progress` ticks/delta/reported/frames/events line for each run; `libretro.boot-video` asserts the frame-6 XRGB frame
+against the direct core plus eleven hand-derived named pixels; `libretro.boot-input` asserts the seven input polls and the
+`xkq:input ... mask=0x0a52` lines; `libretro.boot-audio` asserts the seven audio batches, the per-run accepted sample counts
+and a zero (`nonzero=0`) stream. `libretro.boot-refused-load` starts a live session, attempts NULL, zero-size and valid-size
+second loads (refused as `content-size` twice, then `session-already-loaded`) and requires the five observations to stay
+byte-identical to a fresh unchallenged session over the same nine-run window. Each signal has its own changed-expectation
+control under `--control`; each must fail with its own `FAIL-REASON: libretro.boot-<signal>`, and the run ends with
+`FAIL-REASON: libretro.boot-control-detected` and exit 1.
+
+Pinned cc65. The row builds a generated boot ROM, so it needs the git-ignored pinned prefix from
+`/bin/bash scripts/cc65-toolchain.sh --install` (the only networked step, never run by a check). When the prefix is absent the
+row exits 2 with that install command: it never passes and never skips quietly, and a Homebrew or `PATH` `ca65` is never used.
+
+Out-of-repo scratch. The row prepares the relocated package, exact module, fault module and mock with
+`checks/libretro-link.sh --prepare` under an invocation-owned `mktemp` directory outside the repository. `libretro-link.sh`
+refuses a prepared prefix under the source tree (`libretro.link-source-tree-import`), so the scratch must not be the default
+in-repo output root. The prepared ROM stays in the same invocation-owned directory; `fixtures/LEDGER.tsv` is unchanged and no
+generated ROM is committed.
+
+Module identity. The row records the tested module's SHA-256 and byte size before and after the case and fails
+(`libretro.boot-tested-module-changed`) if either moves, so the claim is about the exact artifact, not a re-implementation or a
+source-tree import.
+
+Evidence boundary. This row is L4 diagnostic and model-level evidence: it proves the model delivers the boot-envelope guest's
+signals through the consumer boundary, and does not claim commercial compatibility, hardware accuracy, audio fidelity, or that
+a game boots. The L4 claim record is `claims/owner-local/libretro-boot-envelope-001.claim`, citable only on its recorded
+owner-local run.
