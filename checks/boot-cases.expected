@@ -1,0 +1,7 @@
+# checks/boot-cases.expected - the owner-local boot-envelope core cases (plan 23-01).
+# One case name per line; '#' comments and blank lines are ignored; the runner sorted-diffs the boot
+# names the binary lists against this file. These names are NOT in checks/core-tests.expected: the boot
+# ROM needs the pinned cc65, which the install-free required lane must not require.
+boot.handshake
+boot.handshake-control
+boot.upload-control

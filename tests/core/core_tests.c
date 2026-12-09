@@ -5016,6 +5016,9 @@ static void case_s0_timeline_overflow(void) {
 #include "ppu_cases_mosaic.h"
 #include "snap_cases.h"
 #include "cart_cases.h"
+#ifdef XKQ_BOOT_CASES
+#include "boot_cases.h"
+#endif
 
 typedef struct case_entry {
   const char *name;
@@ -5293,6 +5296,11 @@ static const case_entry g_cases[] = {
     {"trace.overflow-burst", case_trace_overflow_burst},
     {"trace.step-equivalence", case_trace_step_equivalence},
     {"trace.kind-relation", case_trace_kind_relation},
+#ifdef XKQ_BOOT_CASES
+    {"boot.handshake", case_boot_handshake},
+    {"boot.handshake-control", case_boot_handshake_control},
+    {"boot.upload-control", case_boot_upload_control},
+#endif
 };
 
 static int run_case(const char *name) {

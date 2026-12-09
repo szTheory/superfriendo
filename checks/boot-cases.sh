@@ -1,0 +1,141 @@
+#!/bin/bash
+# checks/boot-cases.sh - the owner-local boot-envelope core cases run completely (plan 23-01; BOOT-03).
+# Builds the normal, wrong-handshake and wrong-upload ROMs with the PINNED cc65, builds the xkq-boot-cases
+# binary sanitized (ASan+UBSan) with -DXKQ_BOOT_CASES, lists its boot.* cases, diffs the sorted names
+# against checks/boot-cases.expected (no auto-bless), and runs every boot case with ASAN_OPTIONS=abort_on_error=1
+# and the XKQ_BOOT_ROM / XKQ_BOOT_WRONG_HANDSHAKE / XKQ_BOOT_WRONG_UPLOAD paths exported. The required
+# xkq-core-tests target and checks/core-tests.expected are NOT touched: the boot ROM needs the owner-local
+# pinned cc65, which the install-free required lane must not require.
+# Lane: owner-local. When the pinned prefix is absent this exits 2 with the install command: it never passes
+# and never skips quietly. --control requires the normal case to FAIL on each variant ROM and each control
+# case to FAIL on the normal ROM (the assertions are not vacuous), then ends with
+# boot.cases-control-detected (exit 1). Reasons: boot.cases-inventory boot.cases-failed boot.cases-build
+#   boot.cases-control-detected boot.cases-control-missed.
+set -u
+LC_ALL=C; export LC_ALL
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+cd "$ROOT" || exit 2
+CHECK_OUT=${CHECK_OUT:-build/check/work}
+mkdir -p "$CHECK_OUT" || exit 2
+CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
+W="$CHECK_OUT/boot-cases"
+ROMS="$W/roms"
+EXPECTED=checks/boot-cases.expected
+
+CONTROL=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --control) CONTROL=1; shift ;;
+    *) echo "usage: boot-cases.sh [--control]" >&2; exit 2 ;;
+  esac
+done
+[ -f "$EXPECTED" ] || { echo "ENV: $EXPECTED is missing" >&2; exit 2; }
+mkdir -p "$W" "$ROMS" || exit 2
+
+# ---- pinned cc65 gate: absent means exit 2 with the install command, never a skip
+/bin/bash "$ROOT/scripts/cc65-toolchain.sh" --verify >/dev/null 2>"$W/cc65-verify.err"
+vrc=$?
+if [ "$vrc" != 0 ]; then
+  cat "$W/cc65-verify.err" >&2
+  echo "ENV: the pinned cc65 is not usable (exit $vrc); install it with: /bin/bash scripts/cc65-toolchain.sh --install" >&2
+  exit 2
+fi
+
+# ---- build the three ROMs with the pinned cc65
+build_roms() {
+  local v
+  for v in boot boot-wrong-handshake boot-wrong-upload; do
+    /bin/bash "$ROOT/scripts/build-boot.sh" --out "$ROMS/$v" --variant "$v" > "$W/build-$v.log" 2>&1 || {
+      cat "$W/build-$v.log"
+      echo "FAIL-REASON: boot.cases-build the $v ROM failed to build" >&2
+      return 1
+    }
+  done
+  NORMAL="$ROMS/boot/boot-guest.sfc"
+  WH="$ROMS/boot-wrong-handshake/boot-guest.sfc"
+  WU="$ROMS/boot-wrong-upload/boot-guest.sfc"
+  for v in "$NORMAL" "$WH" "$WU"; do
+    [ -f "$v" ] || { echo "FAIL-REASON: boot.cases-build missing ROM $v" >&2; return 1; }
+  done
+}
+
+# ---- build the sanitized xkq-boot-cases binary into its own build dir
+build_cases_bin() {
+  local b="$CHECK_OUT/boot-cases-build"
+  command -v cmake >/dev/null 2>&1 || { echo "ENV: cmake not found; install CMake 3.25 or newer" >&2; return 2; }
+  cmake -S "$ROOT" -B "$b" -DXKQ_BUILD_TESTS=ON -DXKQ_SANITIZE=ON \
+    -DCMAKE_C_FLAGS="-ffile-prefix-map=$CHECK_OUT=check-out" > "$W/cmake.log" 2>&1 || {
+    tail -n 15 "$W/cmake.log" >&2
+    echo "FAIL-REASON: boot.cases-build cmake configure failed" >&2
+    return 1
+  }
+  cmake --build "$b" --target xkq-boot-cases >> "$W/cmake.log" 2>&1 || {
+    tail -n 15 "$W/cmake.log" >&2
+    echo "FAIL-REASON: boot.cases-build cmake build failed" >&2
+    return 1
+  }
+  BIN="$b/tests/core/xkq-boot-cases"
+  [ -x "$BIN" ] || { echo "FAIL-REASON: boot.cases-build xkq-boot-cases was not produced" >&2; return 1; }
+}
+
+# ---- run one case with the ROM paths exported; prints its output and returns its exit code
+run_case() {  # NAME
+  ASAN_OPTIONS=abort_on_error=1 XKQ_BOOT_ROM="$NORMAL" XKQ_BOOT_WRONG_HANDSHAKE="$WH" XKQ_BOOT_WRONG_UPLOAD="$WU" \
+    "$BIN" case "$1" --root "$ROOT" > "$W/case.out" 2>&1
+  local rc=$?
+  cat "$W/case.out"
+  return "$rc"
+}
+
+build_roms || exit 1
+build_cases_bin || exit $?
+
+"$BIN" list > "$W/list.out" 2> "$W/list.err" || { cat "$W/list.err"; echo "FAIL-REASON: boot.cases-list the list subcommand failed"; exit 1; }
+grep '^boot[.]' "$W/list.out" | sort > "$W/actual.names"
+grep -v -e '^#' -e '^[[:space:]]*$' "$EXPECTED" | sort > "$W/expected.names"
+if ! diff "$W/expected.names" "$W/actual.names" > "$W/inventory.diff"; then
+  echo "inventory diff (< expected, > executed):"
+  cat "$W/inventory.diff"
+  echo "FAIL-REASON: boot.cases-inventory the boot case names differ from $EXPECTED"
+  exit 1
+fi
+
+if [ "$CONTROL" = 0 ]; then
+  N=0
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    if ! run_case "$name"; then
+      grep -q '^FAIL-REASON: ' "$W/case.out" || echo "FAIL-REASON: boot.cases-failed $name crashed"
+      exit 1
+    fi
+    grep -q "^CASE $name ok\$" "$W/case.out" || { echo "FAIL-REASON: boot.cases-failed $name did not report ok"; exit 1; }
+    N=$((N + 1))
+  done < "$W/actual.names"
+  echo "boot-cases: $N cases match $EXPECTED; none skipped"
+  exit 0
+fi
+
+# ---- --control: baseline passes, then every swapped ROM pairing must fail
+for name in boot.handshake boot.handshake-control boot.upload-control; do
+  run_case "$name" >/dev/null 2>&1 || { echo "FAIL-REASON: boot.cases-control-baseline $name does not pass on its intended ROM"; exit 2; }
+done
+
+expect_fail() {  # NAME VAR VALUE : run NAME with VAR overridden; it must fail with a FAIL-REASON line
+  local name=$1 var=$2 val=$3
+  env "XKQ_BOOT_ROM=$NORMAL" "XKQ_BOOT_WRONG_HANDSHAKE=$WH" "XKQ_BOOT_WRONG_UPLOAD=$WU" \
+    ASAN_OPTIONS=abort_on_error=1 "$var=$val" "$BIN" case "$name" --root "$ROOT" > "$W/ctl.out" 2>&1
+  local rc=$?
+  cat "$W/ctl.out"
+  if [ "$rc" -ne 0 ] && grep -q '^FAIL-REASON: ' "$W/ctl.out"; then
+    echo "BOOT-CASE-CONTROL $name with $var=$val ok"
+  else
+    echo "FAIL-REASON: boot.cases-control-missed $name with $var=$val did not fail"
+    exit 2
+  fi
+}
+expect_fail boot.handshake XKQ_BOOT_ROM "$WH"
+expect_fail boot.handshake XKQ_BOOT_ROM "$WU"
+expect_fail boot.handshake-control XKQ_BOOT_WRONG_HANDSHAKE "$NORMAL"
+expect_fail boot.upload-control XKQ_BOOT_WRONG_UPLOAD "$NORMAL"
+echo "FAIL-REASON: boot.cases-control-detected the normal case fails on each variant ROM and each control case fails on the normal ROM"
+exit 1

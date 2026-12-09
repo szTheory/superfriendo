@@ -91,7 +91,7 @@ fi
   printf 'assets_blob_sha256\t%s\n' "$(sha256_of "$OUT/boot-assets.bin")"
   printf 'assets_spec_sha256\t%s\n' "$(sha256_of "$SC/assets.spec")"
   printf 'inputs_spec_sha256\t%s\n' "$(sha256_of "$SC/inputs.spec")"
-  [ -n "$RECORDING_SHA" ] && printf 'recording_sha256\t%s\n' "$RECORDING_SHA"
+  if [ -n "$RECORDING_SHA" ]; then printf 'recording_sha256\t%s\n' "$RECORDING_SHA"; fi
 } > "$OUT/identity.txt" || exit 2
 echo "boot ROM: $OUT/boot-guest.sfc variant=$VARIANT sha256=$ROM_SHA"
 exit 0
