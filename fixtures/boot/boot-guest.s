@@ -248,14 +248,15 @@ Reset:
   lda #SPC_EXEC_CMD
   sta APU_PORT0
   ; poll $2140 for the execute echo; the uploaded program may already have overwritten port 0 with the
-  ; first ack byte, so either value proves the execute was accepted
+  ; first ack byte, so on $5A fall through to the full four-port ack poll, never to a constants-only
+  ; success: the program ack reported in WRAM must be observed, not assumed
   ldy #POLL_TIMEOUT
 @wexec:
   lda APU_PORT0
   cmp #SPC_EXEC_CMD
   beq @exec_ok
   cmp #SPC_ACK_0
-  beq @ack_ok
+  beq @wack
   dey
   bne @wexec
   ACC16
