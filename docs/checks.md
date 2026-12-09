@@ -2274,3 +2274,60 @@ install or spawn is invalid.
 
 All of these controls are synthetic. They do not run the owner's image, do not
 qualify a first screen, and make no compatibility, hardware or release claim.
+
+## Phase 25 decoy rehearsal
+
+`checks/phase25-decoy-rehearsal.sh` is one owner-local L4 row. It is not in the
+required lane, so the install-free required lane count is unchanged.
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| `phase25-decoy-rehearsal` | owner-local | L4 | 600 | `phase25.decoy-rehearsal-control-detected` | the task-owned decoy rehearsal stops proving zero owner effects or hash-verified rollback, or the rollback mutation is not detected (needs macOS arm64 and the installed `/Applications/RetroArch.app`; exits 2, never skips, when absent) |
+
+The rehearsal runs the Plan 25-01 agent-synthesized-request negative control
+first: a well-formed request with no owner confirmation must refuse with
+`runtime.request-missing` and zero effects before any install path. It then
+builds the exact module from the current source with
+`checks/libretro-link.sh --prepare`, copies `/Applications/RetroArch.app` into
+task-owned scratch as a read-only source, asserts the copied executable, and
+launches that copy rather than the installed bundle. An absent bundle exits 2;
+no stand-in is accepted as a pass.
+
+The shared transaction receives only task-owned paths: the fake core directory,
+the fake candidate, the task config, the synthetic image snapshot, the task
+config and the copied app executable. It spawns a task-owned fake owner process
+and a task-owned child. The transaction installs the exact module over the fake
+installed module, launches the copied app, then rolls back; the fake core
+directory must be byte-identical to its pre-run fingerprint and the backup must
+be verified by hash.
+
+### Zero owner effects
+
+The owner's real core, config and save paths are only stat'ed. The proof is a
+metadata-only fingerprint (size, mtime, inode, mode, uid, gid) taken before and
+after, a read-only process snapshot of any owner RetroArch process, and an
+open-path audit that records every `open` the transaction performs and requires
+that none resolves under an owner path. The transaction never reads an owner
+file's contents.
+
+This is the chosen resolution of the CONTEXT "never read" versus "byte-identical"
+tension: the harness never reads owner file contents, so a byte-level comparison
+of the owner's real paths is neither possible nor needed; the metadata
+fingerprint plus the open-path audit proves no owner effect, while byte-level
+identity is proven on the task-owned stand-in tree, where the fake core
+directory is hashed before and after.
+
+### Control
+
+`--control` mutates the rollback (a skipped restore) and requires the
+transaction to return `rollback-blocked` with `runtime.rollback-failed`, retain
+the exact backup and journal, and leave the candidate in place. When that
+mutation is detected the rehearsal prints
+`FAIL-REASON: phase25.decoy-rehearsal-control-detected` and exits 1; if the
+mutation is not detected it prints a `control-not-detected` failure and exits 2.
+The rehearsal labels its injected synthetic owner confirmation and never claims
+a real owner run.
+
+Evidence boundary. The row is L4 synthetic, task-owned evidence. It does not run
+the owner's image, does not install into the owner's cores, does not launch the
+installed bundle, and makes no compatibility, hardware or release claim.
