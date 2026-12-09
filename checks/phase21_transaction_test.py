@@ -2318,6 +2318,57 @@ class TransactionRecoveryTests(unittest.TestCase):
             self.assertTrue(backup.exists())
 
 
+    def test_empty_and_refused_content_yield_zero_effects_and_no_signal(self) -> None:
+        cases = (
+            ("empty-image", "phase20.image-unresolved", "unknown"),
+            ("refused-admission", "snes.size-too-small", "refused"),
+        )
+        for label, admission_reason, decision in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory(
+                prefix="phase21-zero-content-"
+            ) as directory:
+                root = Path(directory) / "task"
+                inputs, boundaries, effects, destination, _candidate = make_transaction(root)
+                (root / "evidence.json").unlink()
+                (root / "admission.tsv").write_text(
+                    f"reason\t{admission_reason}\ndecision\t{decision}\n", encoding="utf-8"
+                )
+                scene_lines = [f"{area}\tnot-assessed\t\t" for area in AREAS]
+                scene_lines.extend([f"reason\tadmission-{decision}", f"decision\t{decision}"])
+                (root / "scene.tsv").write_text("\n".join(scene_lines) + "\n", encoding="utf-8")
+                original = destination.read_bytes()
+                result = run_transaction(root, inputs, boundaries)
+                self.assertEqual(
+                    (result["status"], result["reason"]), (decision, f"admission-{decision}")
+                )
+                self.assertEqual(result["install_calls"], 0)
+                self.assertEqual(result["spawn_calls"], 0)
+                self.assertEqual(result["shutdown_calls"], 0)
+                self.assertEqual(result["restore_calls"], 0)
+                self.assertFalse(result["rollback_verified"])
+                self.assertEqual(set(result["signals"].values()), {"not-observed"})
+                self.assertEqual(effects, {"install": 0, "spawn": 0, "shutdown": 0, "restore": 0})
+                self.assertEqual(destination.read_bytes(), original)
+                for name in (
+                    ".phase21-attempt.json",
+                    ".phase21-journal.json",
+                    ".phase21-original-backup",
+                    ".phase21-lease",
+                ):
+                    self.assertFalse((root / name).exists(), name)
+
+        # A literally empty image is refused before any admission effect.
+        with tempfile.TemporaryDirectory(prefix="phase21-empty-image-") as directory:
+            root = Path(directory) / "task"
+            root.mkdir(mode=0o700)
+            empty = root / "empty.sfc"
+            empty.write_bytes(b"")
+            with self.assertRaises(owner_module.PrivateInputError) as caught:
+                owner_module.write_snapshot({"locator": str(empty)}, root)
+            self.assertEqual(caught.exception.reason, "runtime.image-unresolved")
+            self.assertEqual(list(root.iterdir()), [empty])
+
+
 class RootAndLeaseControlTests(unittest.TestCase):
     def test_destination_directory_chain_rejects_writable_ancestors_and_symlinks(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-directory-chain-") as directory:
@@ -5423,6 +5474,54 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             self.assertEqual(effects["spawn"], 1)
             self.assertEqual(destination.read_bytes(), _candidate.read_bytes())
             self.assertNotEqual(destination.read_bytes(), original)
+
+    def test_neutral_input_parser_keeps_input_and_guest_response_not_established(self) -> None:
+        neutral = "\n".join(
+            [
+                "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1",
+                "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0",
+                "xkq:input at=0 mask=0x0000",
+                "xkq:video run=1 mode=real width=256 height=224",
+                "xkq:audio run=1 format=1 channels=2 rate=32000 samples=4 bytes=16 offered=4 accepted=4",
+            ]
+        )
+        signals = parse_adapter_observations(neutral)
+        self.assertEqual(signals["input"], "not-established")
+        self.assertEqual(signals["guest_response"], "not-established")
+        repeated = neutral + "\nxkq:input at=100 mask=0x0000"
+        self.assertEqual(parse_adapter_observations(repeated)["input"], "not-established")
+
+    def test_parser_mutation_control_fails_its_intended_assertion(self) -> None:
+        neutral = "xkq:input at=0 mask=0x0000\n"
+        wrong_readiness = "xkq:readiness first-run video=1 input-poll=0 input-state=0 audio-batch=0\n"
+
+        def mutated_input_parser(text):
+            signals = parse_adapter_observations(text)
+            if any(line.startswith("xkq:input ") for line in text.splitlines()):
+                signals["input"] = "observed"
+            return signals
+
+        def mutated_readiness_parser(text):
+            signals = parse_adapter_observations(text)
+            signals["callback_readiness"] = "observed"
+            return signals
+
+        def assert_neutral_is_not_established(parser):
+            signals = parser(neutral)
+            self.assertEqual(signals["input"], "not-established")
+            self.assertEqual(signals["guest_response"], "not-established")
+
+        def assert_wrong_readiness_is_not_established(parser):
+            self.assertEqual(parser(wrong_readiness)["callback_readiness"], "not-established")
+
+        # The real parser satisfies both controls; each task-owned mutation makes
+        # the same control fail, so the control is non-vacuous.
+        assert_neutral_is_not_established(parse_adapter_observations)
+        assert_wrong_readiness_is_not_established(parse_adapter_observations)
+        with self.assertRaises(AssertionError):
+            assert_neutral_is_not_established(mutated_input_parser)
+        with self.assertRaises(AssertionError):
+            assert_wrong_readiness_is_not_established(mutated_readiness_parser)
 
 
 if __name__ == "__main__":
