@@ -1,0 +1,42 @@
+# Hand-derived pixel assertions for the original boot-envelope guest (BOOT-04), asserted on the model-derived
+# last static frame (video.f6, the 7th frame read at end=2371177). Derived by hand from fixtures/boot/assets.spec,
+# fixtures/boot/consts.inc and fixtures/boot/inputs.spec, never from the model output (tools/boot-model.c) and
+# never from an emulator run. Concatenated after expected-boot.expect by checks/boot-replay.sh.
+#
+# Colour: SNES 15-bit BGR = R + 32*G + 1024*B at full brightness (INIDISP $0F), so no scaling. CGRAM bases:
+#   BG1/BG2 4bpp  palette*16 + pixel   BG3 2bpp  palette*4 + pixel   OBJ  128 + palette*16 + pixel
+# From assets.spec:
+#   BG1 tile 1 palette 0 -> CGRAM 1   = (10,20,5) = 10 + 640 + 5120   = 5770  = 0x168a
+#   BG2 tile 2 palette 0 -> CGRAM 2   = (4,6,8)   = 4 + 192 + 8192    = 8388  = 0x20c4
+#   BG3 tile 1 palette 1 -> CGRAM 5   = (31,31,0) = 31 + 992 + 0      = 1023  = 0x03ff
+#   OBJ pixel 1 palette 0 -> CGRAM 129 = (31,0,31) = 31 + 0 + 31744   = 31775 = 0x7c1f
+#   backdrop CGRAM 0       = (8,16,24) = 8 + 512 + 24576             = 25096 = 0x6208
+# Scene layout (assets.spec): BG1 x0..95, BG2 x96..159, BG3 x160..223, OBJ x224..239 y64..79, backdrop x240..255.
+# Colour math: CGADSUB $01 adds the fixed COLDATA colour to BG1 only; CGWSEL $10 prevents math outside the
+# colour window W1 = [0,63], so x=32 is blended and x=80 is plain in the same BG1 bar. The HDMA table writes
+# COLDATA blue k = y/16 (13 bands of 16 lines, k 0..12), then holds k=12 over lines 208..223.
+#   blended BG1 value at blue k: 10 + 640 + (5+k)*1024 = 5770 + 1024k
+#     k=0 -> 5770 = 0x168a   k=3 -> 8842 = 0x228a   k=7 -> 12938 = 0x328a   k=12 -> 18058 = 0x468a
+#
+# BG1 layer at x=80 (outside the colour window), y=40: plain tile 1 -> 0x168a.
+assert boot-bg1 video.f6.px(80,40) == 0x168a
+# BG2 layer at x=128 (BG2 bar), y=112: tile 2 -> 0x20c4.
+assert boot-bg2 video.f6.px(128,112) == 0x20c4
+# BG3 2bpp layer at x=192 (BG3 bar), y=112: tile 1 palette 1 -> CGRAM 4+1 -> 0x03ff.
+assert boot-bg3 video.f6.px(192,112) == 0x03ff
+# OBJ at x=232, y=72 (inside the 16x16 sprite at x224..239, y64..79): pixel 1 -> 0x7c1f.
+assert boot-obj video.f6.px(232,72) == 0x7c1f
+# Backdrop at x=248 (past the OBJ), y=112: CGRAM 0 -> 0x6208.
+assert boot-backdrop video.f6.px(248,112) == 0x6208
+# HDMA gradient start: y=0, k=0 -> 0x168a (x=32 is inside the window, so the blue add applies).
+assert boot-hdma-start video.f6.px(32,0) == 0x168a
+# HDMA gradient mid: y=112, k=112/16=7 -> 5770 + 7168 = 12938 = 0x328a.
+assert boot-hdma-mid video.f6.px(32,112) == 0x328a
+# HDMA gradient end: y=207, k=207/16=12 -> 5770 + 12288 = 18058 = 0x468a.
+assert boot-hdma-end video.f6.px(32,207) == 0x468a
+# HDMA held last value: y=223 (past the 13-band table), holds k=12 -> 0x468a.
+assert boot-hdma-held video.f6.px(32,223) == 0x468a
+# Colour-math band inside the window: x=16, y=48, k=48/16=3 -> 5770 + 3072 = 8842 = 0x228a.
+assert boot-math-inside video.f6.px(16,48) == 0x228a
+# Same row outside the window: x=80, y=48 -> plain BG1, no math -> 0x168a.
+assert boot-math-outside video.f6.px(80,48) == 0x168a
