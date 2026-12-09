@@ -124,7 +124,7 @@ for name in boot.handshake boot.handshake-control boot.upload-control boot.frame
   run_case "$name" >/dev/null 2>&1 || { echo "FAIL-REASON: boot.cases-control-baseline $name does not pass on its intended ROM"; exit 2; }
 done
 
-expect_fail() {  # NAME VAR VALUE : run NAME with VAR overridden; it must fail with a FAIL-REASON line
+expect_fail() {  # NAME VAR VALUE : run NAME with VAR overridden; it must fail with its own reason
   local name=$1 var=$2 val=$3
   env "XKQ_BOOT_ROM=$NORMAL" "XKQ_BOOT_WRONG_HANDSHAKE=$WH" "XKQ_BOOT_WRONG_UPLOAD=$WU" \
     "XKQ_BOOT_FRAME_CONTROL=$FC" "XKQ_BOOT_WRONG_REGISTER=$WR" \
@@ -133,7 +133,10 @@ expect_fail() {  # NAME VAR VALUE : run NAME with VAR overridden; it must fail w
   # Prefix the nested case output so its own FAIL-REASON lines cannot be read as this control's
   # token (the runner takes the first FAIL-REASON line as the control's reason).
   awk '{ print "  | " $0 }' "$W/ctl.out"
-  if [ "$rc" -ne 0 ] && grep -q '^FAIL-REASON: ' "$W/ctl.out"; then
+  # Require the failure to be the intended case's own assertion (the runner prefixes every case
+  # failure with `coretest.<case>`); any other FAIL-REASON (load/refusal, a different case) does
+  # not prove the swapped-ROM assertion is non-vacuous.
+  if [ "$rc" -ne 0 ] && grep -q "^FAIL-REASON: coretest\\.$name " "$W/ctl.out"; then
     echo "BOOT-CASE-CONTROL $name with $var=$val ok"
   else
     echo "FAIL-REASON: boot.cases-control-missed $name with $var=$val did not fail"
