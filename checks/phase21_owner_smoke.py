@@ -41,6 +41,8 @@ from phase21_transaction import (
     run_transaction,
     validate_owner_route,
     validate_observation_record,
+    validate_observation_record_v1,
+    validate_observation_record_v2,
     validate_record,
     validate_route,
     _check_private_directory,
@@ -52,8 +54,12 @@ from phase21_transaction import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OBSERVATION_PATH = REPO_ROOT / ".planning/phases/21-close-owner-local-first-screen-evidence-debt/21-OBSERVATION.md"
+ARCHIVED_OBSERVATION_PATH = REPO_ROOT / ".planning/milestones/v1.3-phases/21-close-owner-local-first-screen-evidence-debt/21-OBSERVATION.md"
 OWNER_MARKER = "phase21-owner-smoke-v1"
 MAX_REQUEST_BYTES = 64 * 1024
+MAX_EVIDENCE_BYTES = 256 * 1024
+CONFIRMATION_DEADLINE_SECONDS = 30.0
+CONFIRMATION_PHRASE_TEMPLATE = "CONFIRM phase25-owner-trial {nonce}"
 # Match phase21-admission.sh's private snapshot validator.  The extra byte is
 # admitted to the probe only so the SNES parser can emit its typed over-cap
 # refusal for the first byte beyond the 4 MiB profile limit.
@@ -112,8 +118,8 @@ def _safe_regular_file(path: Path, *, owner_only: bool = False) -> os.stat_resul
     return info
 
 
-def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
-    """Read a bounded JSON request from an already-open descriptor, never a path argument."""
+def _read_bounded_json_fd(fd: int, limit: int, reason: str) -> Any:
+    """Read one bounded JSON value from an already-open descriptor, never a path argument."""
     chunks: list[bytes] = []
     total = 0
     try:
@@ -124,23 +130,32 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
             chunks.append(piece)
             total += len(piece)
     except OSError as exc:
-        raise PrivateInputError("runtime.request-missing") from exc
+        raise PrivateInputError(reason) from exc
     if total == 0 or total > limit:
-        raise PrivateInputError("runtime.request-missing")
+        raise PrivateInputError(reason)
+
     def no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         value: dict[str, Any] = {}
         for key, item in pairs:
             if key in value:
-                raise ValueError("duplicate request key")
+                raise ValueError("duplicate key")
             value[key] = item
         return value
 
     try:
-        value = json.loads(b"".join(chunks).decode("utf-8", errors="strict"), object_pairs_hook=no_duplicates)
+        return json.loads(
+            b"".join(chunks).decode("utf-8", errors="strict"),
+            object_pairs_hook=no_duplicates,
+        )
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError) as exc:
-        raise PrivateInputError("runtime.request-missing") from exc
+        raise PrivateInputError(reason) from exc
+
+
+def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
+    """Read the bounded owner request: version, locator, image_revision and optional runtime."""
+    value = _read_bounded_json_fd(fd, limit, "runtime.request-missing")
     required = {"version", "locator", "image_revision"}
-    optional = {"evidence", "scene", "runtime"}
+    optional = {"runtime"}
     if not isinstance(value, dict) or not required.issubset(value) or not set(value).issubset(required | optional):
         raise PrivateInputError("runtime.request-missing")
     if type(value.get("version")) is not int or value["version"] != 1 or not isinstance(value.get("locator"), str) or not isinstance(
@@ -155,10 +170,6 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
         or any(ord(char) < 0x20 or ord(char) == 0x7f for char in value["image_revision"])
     ):
         raise PrivateInputError("runtime.image-unresolved")
-    if "evidence" in value and (not isinstance(value["evidence"], list) or len(value["evidence"]) > 64):
-        raise PrivateInputError("scene-receipt-invalid")
-    if "scene" in value and (not isinstance(value["scene"], list) or len(value["scene"]) != len(AREAS)):
-        raise PrivateInputError("scene-receipt-invalid")
     if "runtime" in value:
         runtime = value["runtime"]
         if not isinstance(runtime, dict) or set(runtime) != {"route_expected"}:
@@ -181,6 +192,73 @@ def read_request_fd(fd: int, limit: int = MAX_REQUEST_BYTES) -> dict[str, Any]:
         ):
             raise PrivateInputError("runtime.route-unverified")
     return value
+
+
+def read_evidence_fd(fd: int, limit: int = MAX_EVIDENCE_BYTES) -> dict[str, Any]:
+    """Read the separate owner-supplied evidence manifest from an already-open descriptor."""
+    value = _read_bounded_json_fd(fd, limit, "scene-receipt-invalid")
+    if not isinstance(value, dict) or set(value) != {"evidence", "scene"}:
+        raise PrivateInputError("scene-receipt-invalid")
+    if not isinstance(value["evidence"], list) or len(value["evidence"]) > 64:
+        raise PrivateInputError("scene-receipt-invalid")
+    if not isinstance(value["scene"], list) or len(value["scene"]) != len(AREAS):
+        raise PrivateInputError("scene-receipt-invalid")
+    return value
+
+
+def _open_controlling_terminal() -> int:
+    """Open the controlling terminal; a missing terminal is a fixed request refusal."""
+    try:
+        return os.open("/dev/tty", os.O_RDWR | getattr(os, "O_NOCTTY", 0))
+    except OSError as exc:
+        raise PrivateInputError("runtime.request-missing") from exc
+
+
+def read_owner_confirmation(
+    *,
+    deadline_seconds: float = CONFIRMATION_DEADLINE_SECONDS,
+    confirmation_source: Callable[[str], str | None] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> bool:
+    """Require a fresh owner-originated challenge-response on the controlling terminal.
+
+    ``confirmation_source`` is a test-only keyword-only seam. The production
+    ``_main`` path never supplies it, and no CLI flag, environment variable or
+    request key can reach it.
+    """
+    if deadline_seconds <= 0 or deadline_seconds > CONFIRMATION_DEADLINE_SECONDS:
+        raise PrivateInputError("runtime.request-missing")
+    nonce = uuid.uuid4().hex
+    phrase = CONFIRMATION_PHRASE_TEMPLATE.format(nonce=nonce)
+    if confirmation_source is not None:
+        line = confirmation_source(phrase)
+        if not isinstance(line, str) or line.strip() != phrase:
+            raise PrivateInputError("runtime.request-missing")
+        return True
+    terminal_fd = _open_controlling_terminal()
+    deadline_at = clock() + deadline_seconds
+    try:
+        os.write(terminal_fd, (phrase + "\n> ").encode("ascii"))
+        remaining = deadline_at - clock()
+        if remaining <= 0:
+            raise PrivateInputError("runtime.request-missing")
+        ready, _, _ = select.select([terminal_fd], [], [], remaining)
+        if not ready or deadline_at - clock() <= 0:
+            raise PrivateInputError("runtime.request-missing")
+        data = os.read(terminal_fd, 256)
+        if not data:
+            raise PrivateInputError("runtime.request-missing")
+        line = data.decode("ascii", errors="strict").split("\n", 1)[0].strip()
+        if line != phrase:
+            raise PrivateInputError("runtime.request-missing")
+        return True
+    except (OSError, UnicodeError) as exc:
+        raise PrivateInputError("runtime.request-missing") from exc
+    finally:
+        try:
+            os.close(terminal_fd)
+        except OSError:
+            pass
 
 
 def create_private_root(
@@ -1923,9 +2001,17 @@ def build_observation_record(
     rollback_verified: bool = False,
     cleanup: Mapping[str, bool] | None = None,
     signals: Mapping[str, str] | None = None,
+    perceptual: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    signal_values = dict(signals or {name: "not-observed" for name in SIGNALS})
+    if perceptual is None:
+        visible = signal_values.get("visible_screen") == "observed"
+        perceptual = {
+            "owner_confirmed": False,
+            "screen_kind": "game-authored" if visible else "not-established",
+        }
     record = {
-        "schema": "phase21-owner-observation-v1",
+        "schema": "phase25-owner-observation-v2",
         "stage": stage,
         "status": status,
         "decision_reason": reason,
@@ -1939,9 +2025,26 @@ def build_observation_record(
         "effects": dict(effects or {"install": 0, "launch": 0, "shutdown": 0, "restore": 0}),
         "rollback_verified": rollback_verified,
         "cleanup": dict(cleanup or {"scratch_removed": True, "staging_removed": True, "child_reaped": True}),
-        "signals": dict(signals or {name: "not-observed" for name in SIGNALS}),
+        "signals": signal_values,
+        "perceptual": dict(perceptual),
     }
     return record
+
+
+def _zero_effect_record(stage: str, reason: str) -> dict[str, Any]:
+    """Build a valid zero-effect refusal record for a rejected intake input."""
+    controls = {name: "not-run" for name in ("transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract")}
+    return build_observation_record(
+        stage=stage,
+        status="blocked",
+        reason=reason,
+        controls=controls,
+        admission_status="not-assessed",
+        admission_reason=reason,
+        scene_status="not-assessed",
+        scene_reason=reason,
+        areas={area: "not-assessed" for area in AREAS},
+    )
 
 
 def render_observation_document(record: Mapping[str, Any]) -> str:
@@ -1951,8 +2054,13 @@ def render_observation_document(record: Mapping[str, Any]) -> str:
     return _JSON_PREFIX + encoded + "\n" + _JSON_SUFFIX
 
 
-def read_observation_document(path: str | Path = OBSERVATION_PATH) -> dict[str, Any] | None:
+def read_observation_document(
+    path: str | Path = OBSERVATION_PATH,
+    *,
+    validator: Callable[[Mapping[str, Any]], bool] | None = None,
+) -> dict[str, Any] | None:
     target = Path(path)
+    check = validator or validate_observation_record
     try:
         info = target.lstat()
         if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or info.st_size > 128 * 1024:
@@ -1964,7 +2072,7 @@ def read_observation_document(path: str | Path = OBSERVATION_PATH) -> dict[str, 
         if not encoded.endswith("\n"):
             return None
         record = json.loads(encoded)
-        if not validate_observation_record(record) or render_observation_document(record) != text:
+        if not check(record) or render_observation_document(record) != text:
             return None
         return record
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError, RecursionError):
@@ -2082,14 +2190,12 @@ def _write_empty_scene(root: Path, request: Mapping[str, Any], snapshot: Mapping
 
 def _request_scene_receipts(
     root: Path,
-    request: Mapping[str, Any],
+    manifest: Mapping[str, Any],
     identities: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    """Copy bounded, revision-matched request evidence into private task scratch."""
-    evidence_rows = request.get("evidence")
-    scene_rows = request.get("scene")
-    if evidence_rows is None and scene_rows is None:
-        return None
+) -> dict[str, Any]:
+    """Copy bounded, revision-matched owner evidence into private task scratch."""
+    evidence_rows = manifest.get("evidence")
+    scene_rows = manifest.get("scene")
     if not isinstance(evidence_rows, list) or not isinstance(scene_rows, list) or len(scene_rows) != len(AREAS):
         raise PrivateInputError("scene-receipt-invalid")
     source_root = REPO_ROOT.resolve(strict=True)
@@ -2235,7 +2341,10 @@ def _read_admission_summary(path: Path) -> dict[str, str]:
 
 
 def _admission_status(
-    root: Path, request: Mapping[str, Any], snapshot: Mapping[str, Any]
+    root: Path,
+    request: Mapping[str, Any],
+    snapshot: Mapping[str, Any],
+    evidence: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, str], str, str, dict[str, Any]]:
     model_revision = subprocess.run(
         ["git", "rev-parse", "--verify", "HEAD"], cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -2263,14 +2372,7 @@ def _admission_status(
         raise PrivateInputError("runtime.inspection-failed")
     admission = _read_admission_summary(root / "admission.tsv")
     if admission["decision"] == "admitted":
-        try:
-            request_identities = _request_scene_receipts(root, request, identities)
-        except PrivateInputError as exc:
-            if exc.reason not in {"scene-receipt-invalid", "scene-evidence-stale"}:
-                raise
-            invalid = {"decision": "invalid", "reason": exc.reason, "exit_code": 2, "areas": {}}
-            return invalid, {area: "not-assessed" for area in AREAS}, "admitted", "none", identities
-        if request_identities is None:
+        if evidence is None:
             scene_lines = "".join(f"{area}\tunknown\t\t\n" for area in AREAS)
             scene_lines += "reason\tunknown-demand\ndecision\tunknown\n"
             (root / "scene.tsv").write_text(scene_lines, encoding="utf-8")
@@ -2278,6 +2380,13 @@ def _admission_status(
             result = evaluate_receipts(root, identities)
             areas = {area: result.get("areas", {}).get(area, "not-assessed") for area in AREAS}
             return result, areas, "admitted", "none", identities
+        try:
+            request_identities = _request_scene_receipts(root, evidence, identities)
+        except PrivateInputError as exc:
+            if exc.reason not in {"scene-receipt-invalid", "scene-evidence-stale"}:
+                raise
+            invalid = {"decision": "invalid", "reason": exc.reason, "exit_code": 2, "areas": {}}
+            return invalid, {area: "not-assessed" for area in AREAS}, "admitted", "none", identities
         identities = request_identities
         admission_status, admission_reason = "admitted", "none"
         result = evaluate_receipts(root, identities)
@@ -3866,7 +3975,10 @@ def _resolve_retroarch_app(route_expected: Mapping[str, Any], root: Path) -> dic
 
 
 def _assessment_binding(
-    request: Mapping[str, Any], identities: Mapping[str, Any], app_runtime: Mapping[str, Any]
+    request: Mapping[str, Any],
+    evidence: Mapping[str, Any] | None,
+    identities: Mapping[str, Any],
+    app_runtime: Mapping[str, Any],
 ) -> str:
     runtime = request.get("runtime")
     if not isinstance(runtime, Mapping) or set(runtime) != {"route_expected"}:
@@ -3908,6 +4020,7 @@ def _assessment_binding(
     payload = {
         "schema": "phase21-assessment-binding-v1",
         "request": request,
+        "evidence": evidence,
         "image": {
             key: identities.get(key)
             for key in ("image_revision", "image_identity", "image_size", "model_revision", "source_identities")
@@ -4257,6 +4370,7 @@ def _assess(
     *,
     stage: str,
     execute: bool = False,
+    evidence: Mapping[str, Any] | None = None,
     expected_handoff_binding: str | None = None,
     binding_capture: dict[str, str] | None = None,
     setup_boundary: Callable[[str], None] | None = None,
@@ -4317,7 +4431,9 @@ def _assess(
             admission_reason = scene_reason = reason
         elif request is not None:
             snapshot = write_snapshot(request, root)
-            admission, areas, admission_status, admission_reason, identities = _admission_status(root, request, snapshot)
+            admission, areas, admission_status, admission_reason, identities = _admission_status(
+                root, request, snapshot, evidence
+            )
             scene_status = admission.get("decision", "invalid")
             scene_reason = admission.get("reason", "scene-receipt-invalid")
             if admission.get("decision") == "eligible":
@@ -4328,7 +4444,9 @@ def _assess(
                         if not isinstance(runtime, Mapping):
                             raise PrivateInputError("runtime.route-unverified")
                         app_runtime = _resolve_retroarch_app(runtime.get("route_expected"), root)
-                        binding_capture["binding_sha256"] = _assessment_binding(request, identities, app_runtime)
+                        binding_capture["binding_sha256"] = _assessment_binding(
+                            request, evidence, identities, app_runtime
+                        )
                     except PrivateInputError as exc:
                         status, reason = "blocked", exc.reason
                 if execute:
@@ -4338,7 +4456,9 @@ def _assess(
                     else:
                         try:
                             app_runtime = _resolve_retroarch_app(runtime["route_expected"], root)
-                            current_binding = _assessment_binding(request, identities, app_runtime)
+                            current_binding = _assessment_binding(
+                                request, evidence, identities, app_runtime
+                            )
                             if (
                                 expected_handoff_binding is None
                                 or current_binding != expected_handoff_binding
@@ -4636,8 +4756,18 @@ def _assess(
     return record
 
 
-def _read_only_verify() -> bool:
-    return read_observation_document() is not None
+def _read_only_verify(path: str | None = None) -> bool:
+    """Verify the archived v1 record by default, or a task-owned v2 record by path."""
+    if path is None:
+        return (
+            read_observation_document(
+                ARCHIVED_OBSERVATION_PATH, validator=validate_observation_record_v1
+            )
+            is not None
+        )
+    return (
+        read_observation_document(path, validator=validate_observation_record_v2) is not None
+    )
 
 
 def _main() -> int:
@@ -4647,14 +4777,18 @@ def _main() -> int:
     modes.add_argument("--run", action="store_true")
     modes.add_argument("--verify-record", action="store_true")
     parser.add_argument("--request-fd", type=int)
+    parser.add_argument("--evidence-fd", type=int)
+    parser.add_argument("record_path", nargs="?")
     args = parser.parse_args()
     if args.verify_record:
-        if args.request_fd is not None:
+        if args.request_fd is not None or args.evidence_fd is not None:
             return 2
-        if _read_only_verify():
+        if _read_only_verify(args.record_path):
             print("RECORD OK")
             return 0
         print("RECORD INVALID")
+        return 2
+    if args.record_path is not None:
         return 2
     try:
         handoff_store, handoff_lock = _acquire_handoff_lock()
@@ -4676,15 +4810,18 @@ def _main() -> int:
                 return 0
 
         request = None
+        evidence = None
         if args.request_fd is not None:
             try:
                 request = read_request_fd(args.request_fd)
+                if args.evidence_fd is not None:
+                    evidence = read_evidence_fd(args.evidence_fd)
+                # The request JSON alone cannot authorize the run: a fresh
+                # owner-originated terminal confirmation is a second, independent
+                # input. The production path never supplies the test-only seam.
+                read_owner_confirmation()
             except PrivateInputError as exc:
-                record = _assess(None, stage="assess" if args.assess else "run")
-                if record["status"] != "rollback-blocked":
-                    record["decision_reason"] = exc.reason
-                    record["admission"] = {"status": "not-assessed", "reason": exc.reason}
-                    record["scene"] = {"status": "not-assessed", "reason": exc.reason}
+                record = _zero_effect_record("assess" if args.assess else "run", exc.reason)
                 if not validate_observation_record(record):
                     return 2
                 write_observation_document(record)
@@ -4696,6 +4833,7 @@ def _main() -> int:
             request,
             stage="assess" if args.assess else "run",
             execute=args.run,
+            evidence=evidence,
             expected_handoff_binding=expected_binding,
             binding_capture=binding_capture if args.assess else None,
         )

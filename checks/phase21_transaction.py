@@ -1228,6 +1228,15 @@ _CONTROL_STATUSES = {"passed", "failed", "not-run"}
 _OBSERVATION_GATE_STATUSES = {
     "admitted", "refused", "unknown", "blocked", "invalid", "not-assessed", "eligible"
 }
+_OBSERVATION_SCHEMA_V1 = "phase21-owner-observation-v1"
+_OBSERVATION_SCHEMA_V2 = "phase25-owner-observation-v2"
+_PERCEPTUAL_SCREEN_KINDS = {
+    "game-authored",
+    "blank",
+    "backdrop",
+    "not-established",
+    "unknown",
+}
 _OBSERVATION_KEYS = {
     "schema",
     "stage",
@@ -1245,15 +1254,20 @@ _OBSERVATION_KEYS = {
     "cleanup",
     "signals",
 }
+_OBSERVATION_KEYS_V2 = _OBSERVATION_KEYS | {"perceptual"}
 
 
-def validate_observation_record(record: Mapping[str, Any]) -> bool:
-    """Validate the sanitized, allowlist-only owner-local observation contract."""
-    if not isinstance(record, Mapping) or set(record) != _OBSERVATION_KEYS:
+def _validate_observation_body(
+    record: Mapping[str, Any],
+    *,
+    keys: set[str],
+    allow_consumed_no_effect: bool,
+) -> bool:
+    """Validate the shared allowlisted observation body for one schema version."""
+    if not isinstance(record, Mapping) or set(record) != keys:
         return False
     if (
-        record.get("schema") != "phase21-owner-observation-v1"
-        or record.get("stage") not in {"assess", "run"}
+        record.get("stage") not in {"assess", "run"}
         or record.get("status") not in _OBSERVATION_STATUSES
         or record.get("decision_reason") not in _OBSERVATION_REASONS
         or record.get("attempt_state") not in {"not-started", "started", "consumed"}
@@ -1409,6 +1423,17 @@ def validate_observation_record(record: Mapping[str, Any]) -> bool:
         )
     if status in {"refused", "unknown", "blocked", "invalid"}:
         no_effects = (installs, launches, shutdowns, restores) == (0, 0, 0, 0)
+        if allow_consumed_no_effect and record["decision_reason"] == "runtime.attempt-consumed":
+            # A consumed attempt refused before any effect is representable, and
+            # cannot be retried: exactly one attempt and zero effects.
+            return (
+                attempt_state == "consumed"
+                and attempt_count == 1
+                and no_effects
+                and not record["rollback_verified"]
+                and all_unobserved
+                and all(value is True for value in cleanup.values())
+            )
         return (
             attempt_state == "not-started"
             and attempt_count == 0
@@ -1436,6 +1461,64 @@ def validate_observation_record(record: Mapping[str, Any]) -> bool:
         and restores in {0, 1}
         and not record["rollback_verified"]
     )
+
+
+def validate_observation_record_v1(record: Mapping[str, Any]) -> bool:
+    """Retained read-only validator for the archived Phase 21 v1 record."""
+    return (
+        isinstance(record, Mapping)
+        and record.get("schema") == _OBSERVATION_SCHEMA_V1
+        and _validate_observation_body(
+            record, keys=_OBSERVATION_KEYS, allow_consumed_no_effect=False
+        )
+    )
+
+
+def validate_observation_record_v2(record: Mapping[str, Any]) -> bool:
+    """Validate the Phase 25 v2 record: v1 body plus the perceptual allowlist."""
+    if not (
+        isinstance(record, Mapping)
+        and record.get("schema") == _OBSERVATION_SCHEMA_V2
+        and _validate_observation_body(
+            record, keys=_OBSERVATION_KEYS_V2, allow_consumed_no_effect=True
+        )
+    ):
+        return False
+    perceptual = record.get("perceptual")
+    if not isinstance(perceptual, Mapping) or set(perceptual) != {
+        "owner_confirmed",
+        "screen_kind",
+    }:
+        return False
+    if type(perceptual.get("owner_confirmed")) is not bool:
+        return False
+    screen_kind = perceptual.get("screen_kind")
+    if screen_kind not in _PERCEPTUAL_SCREEN_KINDS:
+        return False
+    visible_screen = record["signals"]["visible_screen"]
+    if perceptual["owner_confirmed"] and (
+        visible_screen != "observed" or screen_kind != "game-authored"
+    ):
+        return False
+    if screen_kind == "game-authored" and visible_screen != "observed":
+        return False
+    if record["status"] in {"blocked", "refused", "unknown", "invalid"} and (
+        perceptual["owner_confirmed"] is not False or screen_kind != "not-established"
+    ):
+        return False
+    return True
+
+
+def validate_observation_record(record: Mapping[str, Any]) -> bool:
+    """Dispatch to the validator named by the record's own schema version."""
+    if not isinstance(record, Mapping):
+        return False
+    schema = record.get("schema")
+    if schema == _OBSERVATION_SCHEMA_V1:
+        return validate_observation_record_v1(record)
+    if schema == _OBSERVATION_SCHEMA_V2:
+        return validate_observation_record_v2(record)
+    return False
 
 
 def _receipt_status(result: Mapping[str, Any]) -> dict[str, Any]:

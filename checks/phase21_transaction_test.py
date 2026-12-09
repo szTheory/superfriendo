@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import hashlib
+import inspect
 import io
 import json
 import multiprocessing
@@ -2671,6 +2672,342 @@ class RecordTests(unittest.TestCase):
             with self.subTest(record=index):
                 self.assertFalse(validate_record(record))
 
+    def v2_eligible(self, **overrides) -> dict[str, object]:
+        controls = {name: "passed" for name in (
+            "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
+        )}
+        signals = {signal: "not-observed" for signal in transaction_module.SIGNALS}
+        signals["visible_screen"] = "observed"
+        values = dict(
+            stage="run",
+            status="eligible",
+            reason="none",
+            controls=controls,
+            admission_status="admitted",
+            admission_reason="none",
+            scene_status="eligible",
+            scene_reason="none",
+            areas={area: "supported" for area in AREAS},
+            effects={"install": 1, "launch": 1, "shutdown": 1, "restore": 0},
+            attempt_state="consumed",
+            attempt_count=1,
+            signals=signals,
+            perceptual={"owner_confirmed": True, "screen_kind": "game-authored"},
+        )
+        values.update(overrides)
+        return owner_module.build_observation_record(**values)
+
+    def test_v2_record_accepts_a_valid_perceptual_object(self) -> None:
+        record = self.v2_eligible()
+        self.assertEqual(record["schema"], "phase25-owner-observation-v2")
+        self.assertEqual(record["perceptual"], {"owner_confirmed": True, "screen_kind": "game-authored"})
+        self.assertTrue(transaction_module.validate_observation_record_v2(record))
+        self.assertTrue(transaction_module.validate_observation_record(record))
+        self.assertFalse(transaction_module.validate_observation_record_v1(record))
+
+    def test_v2_record_rejects_each_perceptual_invariant_violation(self) -> None:
+        invisible = {signal: "not-observed" for signal in transaction_module.SIGNALS}
+        invalid = []
+        # owner_confirmed=true requires an observed visible screen and a game-authored screen.
+        invalid.append(self.v2_eligible(signals=invisible))
+        invalid.append(
+            self.v2_eligible(perceptual={"owner_confirmed": True, "screen_kind": "blank"})
+        )
+        # screen_kind=game-authored requires an observed visible screen.
+        invalid.append(
+            self.v2_eligible(
+                signals=invisible,
+                perceptual={"owner_confirmed": False, "screen_kind": "game-authored"},
+            )
+        )
+        # A no-launch record must be owner_confirmed=false / not-established.
+        no_launch = owner_module._zero_effect_record("assess", "runtime.request-missing")
+        invalid.append(dict(no_launch, perceptual={"owner_confirmed": True, "screen_kind": "not-established"}))
+        invalid.append(dict(no_launch, perceptual={"owner_confirmed": False, "screen_kind": "blank"}))
+        # Private or malformed perceptual values are refused by the same allowlist.
+        invalid.append(dict(self.v2_eligible(), perceptual={"owner_confirmed": True, "screen_kind": "game-authored", "image": "/private"}))
+        invalid.append(dict(self.v2_eligible(), perceptual={"owner_confirmed": "yes", "screen_kind": "game-authored"}))
+        invalid.append(dict(self.v2_eligible(), perceptual={"owner_confirmed": True, "screen_kind": "visible"}))
+        for index, record in enumerate(invalid):
+            with self.subTest(record=index):
+                self.assertFalse(transaction_module.validate_observation_record_v2(record))
+                self.assertFalse(transaction_module.validate_observation_record(record))
+
+    def test_consumed_attempt_zero_effect_record_is_representable_and_retry_is_rejected(self) -> None:
+        controls = {name: "not-run" for name in (
+            "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
+        )}
+        consumed = owner_module.build_observation_record(
+            stage="run",
+            status="blocked",
+            reason="runtime.attempt-consumed",
+            controls=controls,
+            admission_status="not-assessed",
+            admission_reason="runtime.attempt-consumed",
+            scene_status="not-assessed",
+            scene_reason="runtime.attempt-consumed",
+            areas={area: "not-assessed" for area in AREAS},
+            attempt_state="consumed",
+            attempt_count=1,
+        )
+        self.assertTrue(transaction_module.validate_observation_record_v2(consumed))
+        self.assertEqual(consumed["effects"], {"install": 0, "launch": 0, "shutdown": 0, "restore": 0})
+        # A consumed attempt paired with an install or spawn is a retry and is invalid.
+        for effects in (
+            {"install": 1, "launch": 0, "shutdown": 0, "restore": 0},
+            {"install": 0, "launch": 1, "shutdown": 0, "restore": 0},
+            {"install": 1, "launch": 1, "shutdown": 1, "restore": 0},
+            {"install": 2, "launch": 0, "shutdown": 0, "restore": 0},
+        ):
+            with self.subTest(effects=effects):
+                self.assertFalse(
+                    transaction_module.validate_observation_record_v2(dict(consumed, effects=effects))
+                )
+        # A second attempt count is not representable.
+        self.assertFalse(
+            transaction_module.validate_observation_record_v2(dict(consumed, attempt_count=2))
+        )
+
+    def test_archived_v1_record_verifies_unchanged_and_synthetic_v2_verifies(self) -> None:
+        archive = owner_module.ARCHIVED_OBSERVATION_PATH
+        before = archive.read_bytes()
+        self.assertTrue(owner_module._read_only_verify())
+        self.assertEqual(archive.read_bytes(), before)
+        record = self.v2_eligible()
+        with tempfile.TemporaryDirectory(prefix="phase25-v2-record-") as directory:
+            path = Path(directory) / "25-OBSERVATION.md"
+            path.write_text(owner_module.render_observation_document(record), encoding="utf-8")
+            self.assertTrue(owner_module._read_only_verify(str(path)))
+            invalid = dict(record, perceptual={"owner_confirmed": True, "screen_kind": "blank"})
+            path.write_text(
+                owner_module._JSON_PREFIX
+                + json.dumps(invalid, ensure_ascii=True, sort_keys=True, indent=2)
+                + "\n"
+                + owner_module._JSON_SUFFIX,
+                encoding="utf-8",
+            )
+            self.assertFalse(owner_module._read_only_verify(str(path)))
+
+
+class RequestIntakeTests(unittest.TestCase):
+    def owner_request(self) -> dict[str, object]:
+        return {
+            "version": 1,
+            "locator": "/synthetic/owner-content.sfc",
+            "image_revision": "owner-rev-1",
+        }
+
+    def pipe(self, value) -> int:
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, json.dumps(value).encode("utf-8"))
+        os.close(write_fd)
+        return read_fd
+
+    def assert_request_refused(self, value, reason: str) -> None:
+        fd = self.pipe(value)
+        try:
+            with self.assertRaises(owner_module.PrivateInputError) as refused:
+                owner_module.read_request_fd(fd)
+        finally:
+            os.close(fd)
+        self.assertEqual(refused.exception.reason, reason)
+
+    def test_request_fd_accepts_only_owner_request_keys(self) -> None:
+        request = self.owner_request()
+        fd = self.pipe(request)
+        try:
+            self.assertEqual(owner_module.read_request_fd(fd), request)
+        finally:
+            os.close(fd)
+        for key in ("evidence", "scene", "confirmation", "owner_confirmation", "confirm", "nonce"):
+            with self.subTest(key=key):
+                self.assert_request_refused(dict(request, **{key: []}), "runtime.request-missing")
+        duplicate = (
+            '{"version":1,"locator":"/synthetic/owner-content.sfc",'
+            '"image_revision":"owner-rev-1","locator":"/synthetic/other.sfc"}'
+        )
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, duplicate.encode("utf-8"))
+        os.close(write_fd)
+        try:
+            with self.assertRaises(owner_module.PrivateInputError) as refused:
+                owner_module.read_request_fd(read_fd)
+        finally:
+            os.close(read_fd)
+        self.assertEqual(refused.exception.reason, "runtime.request-missing")
+        self.assert_request_refused(dict(request, locator="relative/path.sfc"), "runtime.image-unresolved")
+        self.assert_request_refused(
+            dict(request, runtime={"route_expected": {"owner_pid": 0}}),
+            "runtime.route-unverified",
+        )
+
+    def test_agent_synthesized_request_without_confirmation_is_refused_before_effects(self) -> None:
+        request = self.owner_request()
+        read_fd = self.pipe(request)
+        output = io.StringIO()
+        try:
+            with tempfile.TemporaryDirectory(prefix="phase25-request-intake-") as directory:
+                with (
+                    patch.object(owner_module.tempfile, "gettempdir", return_value=directory),
+                    patch.object(
+                        owner_module,
+                        "read_owner_confirmation",
+                        side_effect=owner_module.PrivateInputError("runtime.request-missing"),
+                    ) as confirmation,
+                    patch.object(
+                        owner_module, "_assess", side_effect=AssertionError("admission reached")
+                    ) as assess,
+                    patch.object(
+                        owner_module, "spawn_direct_child", side_effect=AssertionError("spawn reached")
+                    ) as spawn,
+                    patch.object(
+                        owner_module.os, "replace", side_effect=AssertionError("install reached")
+                    ) as replace,
+                    patch.object(owner_module, "write_observation_document") as write_record,
+                    patch.object(
+                        owner_module.sys,
+                        "argv",
+                        ["phase21_owner_smoke.py", "--assess", "--request-fd", str(read_fd)],
+                    ),
+                    contextlib.redirect_stdout(output),
+                ):
+                    self.assertEqual(owner_module._main(), 0)
+        finally:
+            os.close(read_fd)
+        record = write_record.call_args.args[0]
+        self.assertEqual(record["schema"], "phase25-owner-observation-v2")
+        self.assertEqual((record["status"], record["decision_reason"]), ("blocked", "runtime.request-missing"))
+        self.assertEqual(record["effects"], {"install": 0, "launch": 0, "shutdown": 0, "restore": 0})
+        self.assertEqual(record["attempt_count"], 0)
+        self.assertEqual(record["perceptual"], {"owner_confirmed": False, "screen_kind": "not-established"})
+        self.assertEqual(confirmation.call_args.kwargs, {})
+        assess.assert_not_called()
+        spawn.assert_not_called()
+        replace.assert_not_called()
+        self.assertEqual(output.getvalue(), "PHASE21 ASSESS status=blocked reason=runtime.request-missing\n")
+
+    def test_synthetic_owner_confirmation_is_a_test_only_seam_and_reaches_admission(self) -> None:
+        request = self.owner_request()
+        read_fd = self.pipe(request)
+        sentinel = owner_module._zero_effect_record("assess", "runtime.request-missing")
+        real_reader = owner_module.read_owner_confirmation
+
+        def synthetic_confirmation(**kwargs):
+            self.assertEqual(kwargs, {})
+            return real_reader(confirmation_source=lambda phrase: phrase)
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="phase25-request-confirmed-") as directory:
+                with (
+                    patch.object(owner_module.tempfile, "gettempdir", return_value=directory),
+                    patch.object(
+                        owner_module, "read_owner_confirmation", side_effect=synthetic_confirmation
+                    ) as confirmation,
+                    patch.object(owner_module, "_assess", return_value=sentinel) as assess,
+                    patch.object(owner_module, "write_observation_document") as write_record,
+                    patch.object(
+                        owner_module.sys,
+                        "argv",
+                        ["phase21_owner_smoke.py", "--assess", "--request-fd", str(read_fd)],
+                    ),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(owner_module._main(), 0)
+        finally:
+            os.close(read_fd)
+        self.assertEqual(confirmation.call_count, 1)
+        self.assertEqual(assess.call_count, 1)
+        self.assertEqual(assess.call_args.args[0], request)
+        self.assertIsNone(assess.call_args.kwargs["evidence"])
+        self.assertEqual(write_record.call_args.args[0], sentinel)
+
+    def test_production_path_and_request_fd_reject_confirmation_material(self) -> None:
+        source = inspect.getsource(owner_module._main)
+        self.assertNotIn("confirmation_source", source)
+        self.assertNotIn("environ", source)
+        with patch.object(
+            owner_module,
+            "_open_controlling_terminal",
+            side_effect=owner_module.PrivateInputError("runtime.request-missing"),
+        ):
+            with self.assertRaises(owner_module.PrivateInputError) as missing:
+                owner_module.read_owner_confirmation()
+        self.assertEqual(missing.exception.reason, "runtime.request-missing")
+        with self.assertRaises(owner_module.PrivateInputError) as mismatched:
+            owner_module.read_owner_confirmation(confirmation_source=lambda phrase: "not-the-phrase")
+        self.assertEqual(mismatched.exception.reason, "runtime.request-missing")
+        self.assertTrue(owner_module.read_owner_confirmation(confirmation_source=lambda phrase: phrase))
+
+    def test_bad_evidence_manifest_emits_only_the_fixed_reasons(self) -> None:
+        scene = [
+            {"area": area, "disposition": "supported", "demand": "d", "support": "s"}
+            for area in AREAS
+        ]
+        for value in (
+            {"evidence": [], "scene": scene, "unknown": True},
+            {"evidence": []},
+            {"evidence": [], "scene": []},
+            {"evidence": "not-a-list", "scene": scene},
+        ):
+            fd = self.pipe(value)
+            try:
+                with self.assertRaises(owner_module.PrivateInputError) as refused:
+                    owner_module.read_evidence_fd(fd)
+            finally:
+                os.close(fd)
+            self.assertEqual(refused.exception.reason, "scene-receipt-invalid")
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, b'{"evidence":[],"scene":[],"evidence":[]}')
+        os.close(write_fd)
+        try:
+            with self.assertRaises(owner_module.PrivateInputError) as duplicate:
+                owner_module.read_evidence_fd(read_fd)
+        finally:
+            os.close(read_fd)
+        self.assertEqual(duplicate.exception.reason, "scene-receipt-invalid")
+
+        with tempfile.TemporaryDirectory(prefix="phase25-stale-evidence-") as directory:
+            model_root = Path(directory) / "model"
+            (model_root / "synthetic").mkdir(parents=True)
+            source = model_root / "synthetic/model.md"
+            source.write_bytes(b"line1\nline2\n")
+            scratch = Path(directory) / "scratch"
+            scratch.mkdir(mode=0o700)
+            manifest = {
+                "evidence": [
+                    {
+                        "id": "model-1",
+                        "role": "model",
+                        "source_path": "synthetic/model.md",
+                        "source_identity": "0" * 64,
+                        "start": 1,
+                        "end": 2,
+                        "locator": "model@synthetic/model.md:1-2",
+                    }
+                ],
+                "scene": scene,
+            }
+            identities = {
+                "image_revision": "owner-rev-1",
+                "image_identity": "a" * 64,
+                "model_revision": "model@" + "c" * 40,
+            }
+
+            def git_run(argv, **_kwargs):
+                if argv[:2] == ["git", "ls-files"]:
+                    return SimpleNamespace(returncode=0, stdout=b"synthetic/model.md\n")
+                if argv[:2] == ["git", "show"]:
+                    return SimpleNamespace(returncode=0, stdout=b"line1\nline2\n")
+                raise AssertionError(f"unexpected synthetic git request: {argv!r}")
+
+            with (
+                patch.object(owner_module, "REPO_ROOT", model_root),
+                patch.object(owner_module.subprocess, "run", side_effect=git_run),
+            ):
+                with self.assertRaises(owner_module.PrivateInputError) as stale:
+                    owner_module._request_scene_receipts(scratch, manifest, identities)
+            self.assertEqual(stale.exception.reason, "scene-evidence-stale")
+
 
 class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_atomic_cleanup_journal_publication_preserves_a_valid_record_at_each_boundary(self) -> None:
@@ -3377,8 +3714,6 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "version": 1,
                 "locator": "/synthetic/image.sfc",
                 "image_revision": "image-rev-a",
-                "scene": [{"area": "cpu-bus", "disposition": "supported"}],
-                "evidence": [{"id": "synthetic-evidence", "source_identity": "a" * 64}],
                 "runtime": {
                     "route_expected": {
                         "owner_pid": 4100,
@@ -3387,6 +3722,10 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                         "owner_window": "owner-window",
                     },
                 },
+            }
+            evidence = {
+                "scene": [{"area": "cpu-bus", "disposition": "supported"}],
+                "evidence": [{"id": "synthetic-evidence", "source_identity": "a" * 64}],
             }
             identities = {
                 "image_revision": "image-rev-a",
@@ -3413,14 +3752,25 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "candidate_identity": owner_module._handoff_target_identity(str(candidate), executable=False),
             }
             with patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate.read_bytes())):
-                original = owner_module._assessment_binding(request, identities, app_runtime)
+                original = owner_module._assessment_binding(request, evidence, identities, app_runtime)
                 changed_request = dict(request, image_revision="image-rev-b")
-                self.assertNotEqual(original, owner_module._assessment_binding(changed_request, identities, app_runtime))
+                self.assertNotEqual(
+                    original,
+                    owner_module._assessment_binding(changed_request, evidence, identities, app_runtime),
+                )
+                changed_evidence = dict(evidence, evidence=[{"id": "synthetic-evidence", "source_identity": "d" * 64}])
+                self.assertNotEqual(
+                    original,
+                    owner_module._assessment_binding(request, changed_evidence, identities, app_runtime),
+                )
                 changed_app = dict(app_runtime, application=dict(app_runtime["application"], build="different"))
-                self.assertNotEqual(original, owner_module._assessment_binding(request, identities, changed_app))
+                self.assertNotEqual(
+                    original,
+                    owner_module._assessment_binding(request, evidence, identities, changed_app),
+                )
                 destination.write_bytes(b"changed synthetic destination")
                 with self.assertRaises(owner_module.PrivateInputError):
-                    owner_module._assessment_binding(request, identities, app_runtime)
+                    owner_module._assessment_binding(request, evidence, identities, app_runtime)
 
     def test_retroarch_bundle_identity_requires_signed_product_and_architecture(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-retroarch-bundle-") as directory:
@@ -3851,9 +4201,8 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "version": 1,
                 "locator": str(Path(directory) / "synthetic-image.sfc"),
                 "image_revision": image_revision,
-                "evidence": evidence,
-                "scene": scene,
             }
+            manifest = {"evidence": evidence, "scene": scene}
             read_fd, write_fd = os.pipe()
             os.write(write_fd, json.dumps(request).encode("utf-8"))
             os.close(write_fd)
@@ -3862,6 +4211,14 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             finally:
                 os.close(read_fd)
             self.assertEqual(parsed_request, request)
+            evidence_fd, evidence_write_fd = os.pipe()
+            os.write(evidence_write_fd, json.dumps(manifest).encode("utf-8"))
+            os.close(evidence_write_fd)
+            try:
+                parsed_manifest = owner_module.read_evidence_fd(evidence_fd)
+            finally:
+                os.close(evidence_fd)
+            self.assertEqual(parsed_manifest, manifest)
 
             def git_run(argv, **_kwargs):
                 if argv[:2] == ["git", "ls-files"]:
@@ -3881,7 +4238,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             with patch.object(owner_module, "REPO_ROOT", model_root), patch.object(
                 owner_module.subprocess, "run", side_effect=git_run
             ):
-                updated = owner_module._request_scene_receipts(scratch, request, identities)
+                updated = owner_module._request_scene_receipts(scratch, manifest, identities)
             self.assertIsNotNone(updated)
             (scratch / "admission.tsv").write_text(
                 "profile\ts0-ntsc-lorom-sram\nsram-bytes\t8192\nbus-records\t0\ndma-bytes\t0\ndecision\tadmitted\n",
@@ -3897,7 +4254,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             with patch.object(owner_module, "REPO_ROOT", model_root), patch.object(
                 owner_module.subprocess, "run", side_effect=git_run
             ), self.assertRaises(owner_module.PrivateInputError) as stale:
-                owner_module._request_scene_receipts(stale_scratch, request, identities)
+                owner_module._request_scene_receipts(stale_scratch, manifest, identities)
             self.assertEqual(stale.exception.reason, "scene-evidence-stale")
 
     def test_run_mode_revalidates_then_dispatches_to_shared_transaction(self) -> None:

@@ -8,17 +8,18 @@ umask 077
 
 MODE=all
 if [ "$#" -gt 1 ]; then
-  echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--transaction-controls|--record-controls|--verify-record]' >&2
+  echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--request-controls|--transaction-controls|--record-controls|--verify-record]' >&2
   exit 2
 fi
 if [ "$#" -eq 1 ]; then
   case "$1" in
     --tracer) MODE=tracer ;;
     --scene-controls) MODE=scene ;;
+    --request-controls) MODE=request ;;
     --transaction-controls) MODE=transaction ;;
     --record-controls) MODE=record ;;
     --verify-record) MODE=verify ;;
-    *) echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--transaction-controls|--record-controls|--verify-record]' >&2; exit 2 ;;
+    *) echo 'usage: phase21-transaction-controls.sh [--tracer|--scene-controls|--request-controls|--transaction-controls|--record-controls|--verify-record]' >&2; exit 2 ;;
   esac
 fi
 
@@ -64,6 +65,9 @@ case "$MODE" in
     ;;
   scene)
     "$PYTHON" -m unittest -v phase21_transaction_test.SceneControlTests
+    ;;
+  request)
+    "$PYTHON" -m unittest -v phase21_transaction_test.RequestIntakeTests
     ;;
   transaction)
     "$PYTHON" -m unittest -v phase21_transaction_test.TransactionTracerTests phase21_transaction_test.TransactionRecoveryTests phase21_transaction_test.RootAndLeaseControlTests phase21_transaction_test.RouteControlTests phase21_transaction_test.ConcurrencyControlTests
