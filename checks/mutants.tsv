@@ -215,7 +215,7 @@ bus-hold-changes-latch	c/core/bus.inc	    s->hold_owner = owner;	    s->hold_own
 sched-skip-pre-write-sync	c/core/bus.inc	    sched_access_start(s, a, start);	    if (s->sync_policy != 0u) sched_access_start(s, a, start);	core=sched.equiv-p2
 poweron-skip-wram-byte	c/core/power_on.inc	  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {	  for (i = 0u; i < XKQ_WRAM_BYTES - 1u; i++) {	core=power.ref-crosscheck
 bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-abs-x-bank-carry,cpu.hand-branch-taken-px-e1,cpu.hand-cop-vectors,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,cpu.hand-irq-entry-emulation,cpu.hand-irq-entry-native,cpu.hand-jsl-e1,cpu.hand-nmi-entry-emulation,cpu.hand-nmi-entry-native,cpu.hand-pins-pre-instruction,cpu.hand-regress-ab-plb-page,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-rmw-e1-dummy-write,cpu.hand-stack-new-style-below-page,cpu.hand-stack-old-style-wrap,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot,trace.read-first-instruction
-cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snapshot(s);  return status;	core=bus.trace-record,cpu.hand-reset-registers,snap.capture-dma,snap.capture-midframe,snap.capture-queued-audible,snap.differential-preflight,snap.facade-fields,snap.fault-refused,snap.field-ranges,snap.header-canonical,snap.refusal-leaves-state,snap.reserved-words,snap.restore-then-advance,snap.restore-used-machine,snap.roundtrip-tracer,snap.used-machine-poison,snap.write-read-write
+cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snapshot(s);  return status;	core=bus.trace-record,cpu.hand-reset-registers,snap.capture-dma,snap.capture-midframe,snap.capture-queued-audible,snap.differential-preflight,snap.facade-fields,snap.fault-refused,snap.field-ranges,snap.header-canonical,snap.mosaic-restore-advance,snap.refusal-leaves-state,snap.reserved-words,snap.restore-then-advance,snap.restore-used-machine,snap.roundtrip-tracer,snap.used-machine-poison,snap.write-read-write
 cpu-invariant-silent	c/core/cpu_exec.inc	  if (r != 0u) s->fault = XKQ_FAULT_INVARIANT;	  if (r != 0u) s->fault = XKQ_FAULT_NONE;	core=cpu.fault-sticky,cpu.invariants
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-
 cpu-sec-flag-invert	c/core/cpu_exec.inc	      case XKQ_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;	      case XKQ_MN_SEC: cpu_op_flags(s, 0x01u, 0u); break;	core=cpu.hand-flag-ops;mini=ops:38;sample=ops:38
@@ -224,7 +224,7 @@ cpu-rep-operand-addr	c/core/cpu_exec.inc	  uint32_t imm = xkq_core_bus_read(s, c
 cpu-abs-operand-order	c/core/cpu_modes.inc	  lo = cpu_fetch_byte(s, 1u);	  hi = cpu_fetch_byte(s, 2u); lo = cpu_fetch_byte(s, 1u); if (0u)	core=bus.cpu-open-bus-lda,cpu.hand-abs-x-bank-carry,cpu.hand-index-io-cycle;sample=ops:0c,0d,0e,0f,19,1c,1d,1e,1f,2c,2d,2e,2f,39,3c,3d,3e,3f,4d,4e,4f,59,5d,5e,5f,6d,6e,6f,79,7d,7e,7f,8c,8d,8e,8f,99,9c,9d,9e,9f,ac,ad,ae,af,b9,bc,bd,be,bf,cc,cd,ce,cf,d9,dd,de,df,ec,ed,ee,ef,f9,fd,fe,ff
 sys-hdma-linecount-mask	c/core/sys.c	    left = (counter - 1u) & 0x7Fu;	    left = (counter - 1u) & 0x3Fu;	core=ppu.hdma-linecount
 sys-m1-bg3-high-rank	c/core/sys.c	                                         {2u, 3u, 6u, 9u, 5u, 8u, 4u, 7u, 1u, 10u}};	                                         {2u, 3u, 6u, 9u, 5u, 8u, 4u, 7u, 1u, 0u}};	core=ppu.mode1-bg
-sys-scroll-vofs-mask	c/core/sys.c	    s->snes_ppu_vofs[bg] = ((d << 8) | s->snes_ppu_ofs_latch) & 0x3FFu;	    s->snes_ppu_vofs[bg] = ((d << 8) | s->snes_ppu_ofs_latch) & 0x1FFu;	core=ppu.scroll
+sys-scroll-vofs-mask	c/core/sys.c	    s->snes_ppu_vofs[bg] = ((d << 8) | s->snes_ppu_ofs_latch) & 0x3FFu;	    s->snes_ppu_vofs[bg] = ((d << 8) | s->snes_ppu_ofs_latch) & 0x1FFu;	core=ppu.mode1-bg16-scroll-mapsize,ppu.scroll
 sys-mul-operand-mask	c/core/sys.c	      s->snes_rdmpy = (s->snes_wrmpya * (data & 0xFFu)) & 0xFFFFu;	      s->snes_rdmpy = (s->snes_wrmpya * (data & 0x7Fu)) & 0xFFFFu;	core=ppu.muldiv-guest
 sys-div-remainder	c/core/sys.c	        s->snes_rdmpy = s->snes_wrdiv % divisor;	        s->snes_rdmpy = s->snes_wrdiv / divisor;	core=ppu.muldiv-bus,ppu.muldiv-guest
 sys-obj-vflip-bit	c/core/sys.c	    row_in = (attr & 0x80u) != 0u ? h - 1u - dy : dy;	    row_in = (attr & 0x40u) != 0u ? h - 1u - dy : dy;	core=ppu.obj
@@ -521,3 +521,41 @@ snap-write-fault-refusal-removed	c/core/snap.inc	snes->state.fault != XKQ_FAULT_
 #   Equivalence argument: neither row is equivalent, each has a declared failing case; the sweep result is recorded below after it ran.
 trace-read-window-lower-bound	c/core/sys.c	ordinal < first ||	ordinal + 1u < first ||	core=trace.overflow-burst,trace.read-window
 trace-read-slot-mask	c/core/sys.c	ordinal & (uint64_t)(XKQ_TRACE_RECORDS - 1u)	ordinal % (uint64_t)(XKQ_TRACE_RECORDS - 1u)	core=trace.overflow-burst,trace.read-window
+#
+# Phase 22 plan 22-03 exact-count ruling (D-05): the required inventory is 101 mutants (54 ppu) after five rows for the
+#   Mode 1 16x16 and $2106 mosaic behaviors; the previous ruling was 96 (49 ppu). The layer-bit map (BGMODE bits 4-6),
+#   screen bit 9 of the 16x16 coverage, the 0x400 tile-index wrap, the 2bpp BG3 byte size, window-at-origin and OBJ
+#   handling stay covered by the mandatory changed-input controls in the cases, not by additional mutants; that split
+#   is explicit and a future ruling may add rows. Kill sets below are hand-derived from the case definitions:
+#   sys-m1-bg16-quadrant (`qy * 16u` -> `qy * 1u`): every bottom quadrant (qy=1) samples +1 instead of +16. quadrants
+#     asserts BL/BR colours; wrap asserts the wrapped BL/BR tiles; flip asserts the V- and HV-flipped corners, which
+#     swap into a bottom quadrant. The quadrant/flip coupling is declared here (flip is in this set) and in the flip
+#     row (which lists the other flip-dependent case, ppu.mosaic-flip). palette-priority is narrowed to its top
+#     quadrants so it is not killed here: its bottom-quadrant colours are pinned by quadrants/wrap instead.
+#   sys-m1-bg16-flip (`cell_col = 7u - cell_col;` -> `(8u - cell_col) & 7u`): the in-8x8 mirror is off by one. flip
+#     samples the H-flipped corner at local col 7 and the HV corner; mosaic-flip samples the H-flipped origin pixels.
+#     The substitution stays in range and masks before the bit index, so only these two cases see it.
+#   sys-mosaic-origin (`fx = snes_mosaic_origin(x, msize);` -> origin of `(x + hofs) & 0x3FF`): the grid becomes
+#     scroll-anchored and the fetch adds hofs a second time. Only ppu.mosaic-origin has nonzero scroll with mosaic on
+#     (HOFS=7, size 6); its x=0 probe reads column 0 at the screen-anchored origin and column 1 under the mutant.
+#     Every other mosaic case uses zero scroll, where the substitution is the identity.
+#   sys-mosaic-size (`& 0xFu` -> `& 0x7u`): the size nibble loses bit 7, so nibbles 8-15 become size 1-8.
+#     ppu.mosaic-size uses nibble 9 (size 10) and its (8,0) probe moves from origin 0 to origin 8; the origin,
+#     enable, priority, window, OBJ and flip cases use nibbles 4/5 and are unchanged, and the identity case's 0x70/0xF0
+#     writes enable no layer.
+#   sys-mosaic-enable (`((mosaic >> bg) & 1u)` -> `(mosaic & 1u)`): bit 0 enables every layer. ppu.mosaic-enable sets
+#     only bit 1 (0x42) and asserts the mosaicked BG2 pixel, which becomes unmosaicked. Every other mosaic case sets
+#     bit 0, where the substitution selects the same BG1-only set; ppu.mosaic-priority's BG2 is a uniform tile-0 map,
+#     so mosaicking it there changes no asserted pixel.
+#   Reconciled existing rows (derived by hand from the case definitions, not pasted from a run):
+#     sys-scroll-vofs-mask gains ppu.mode1-bg16-scroll-mapsize, which writes VOFS=512 and asserts snes_ppu_vofs[0]==512,
+#     so the 0x1FF mask (512 -> 0) fails that case as well as ppu.scroll. sys-m1-bg16-flip is new and declares
+#     ppu.mosaic-flip. cpu-emx-leak gains snap.mosaic-restore-advance: the parity case captures at a step boundary, where
+#     the leaked pins_emx is serialized, and the restore clears pins_emx; the next chunk's out-of-step trace pin (and so
+#     the serialized trace fold) differs. The existing snap.* cases in that row's set detect the same leak by
+#     capture/restore/serialize, and no other existing row's code path is exercised by a new case.
+sys-m1-bg16-quadrant	c/core/sys.c	  tile = ((entry & 0x03FFu) + qx + qy * 16u) & 0x3FFu;	  tile = ((entry & 0x03FFu) + qx + qy * 1u) & 0x3FFu;	core=ppu.mode1-bg16-flip,ppu.mode1-bg16-quadrants,ppu.mode1-bg16-wrap
+sys-m1-bg16-flip	c/core/sys.c	cell_col = 7u - cell_col;	cell_col = (8u - cell_col) & 7u;	core=ppu.mode1-bg16-flip,ppu.mosaic-flip
+sys-mosaic-origin	c/core/sys.c	fx = snes_mosaic_origin(x, msize);	fx = snes_mosaic_origin((x + s->snes_ppu_hofs[bg]) & 0x3FFu, msize);	core=ppu.mosaic-origin
+sys-mosaic-size	c/core/sys.c	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0x7u) + 1u;	core=ppu.mosaic-size
+sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if ((s->snes_ppu_mosaic & 1u) != 0u) {	core=ppu.mosaic-enable

@@ -110,11 +110,13 @@ static void mosaic_map_column(xkq_core_sys *s, uint32_t base, uint32_t col, uint
 }
 
 /* ppu.mosaic-origin: the grid is anchored at screen (0,0), so a nonzero scroll moves the sampled pixel, not the
- * block boundary. BG1 map: column 0 tile 0 (CGRAM 1 = COL_RED), columns 1..31 tile 1 (CGRAM 2 = COL_YELLOW).
- * HOFS = VOFS = 7, $2106 = 0x51 (nibble 5 -> size 6, bit 0 -> BG1).
+ * block boundary. BG1 map: column 0 and columns 2..31 tile 0 (CGRAM 1 = COL_RED), column 1 tile 1 (CGRAM 2 =
+ * COL_YELLOW). HOFS = VOFS = 7, $2106 = 0x51 (nibble 5 -> size 6, bit 0 -> BG1).
  *   (5,5): origin = (5 - 5 % 6, 5 - 5 % 6) = (0,0); the fetch at (0,0) adds the scroll -> map (0,0) -> tile 0 -> COL_RED.
- *   control $2106 = 0x00: the fetch at (5,5) adds the scroll -> (12,12) -> map column 1 -> tile 1 -> COL_YELLOW.
- * A scroll-anchored (wrong) origin would sample (7,7) -> column 0 -> COL_RED, so the control is the discriminator. */
+ *   (0,5): origin = (0,0); the fetch adds the scroll -> map (7,7) -> column 0 -> tile 0 -> COL_RED. A
+ *          scroll-anchored origin (origin(x + hofs) = 6) fetches (6,0), whose scroll -> (13,7) is column 1 ->
+ *          tile 1 -> COL_YELLOW, so this probe is the discriminator for the sys-mosaic-origin substitution.
+ *   control $2106 = 0x00: the fetch at (5,5) adds the scroll -> (12,12) -> map column 1 -> tile 1 -> COL_YELLOW. */
 static void case_ppu_mosaic_origin(void) {
   uint8_t *image;
   xkq_core_snes *snes = mosaic_machine(0x01u, 0x01u, &image);
@@ -128,6 +130,7 @@ static void case_ppu_mosaic_origin(void) {
   c.vofs = 7u;
   mosaic_apply(s, &c);
   CHECK(s->snes_ppu_mosaic == 0x51u);
+  CHECK(MOSAIC_PIX(s, 0u, 5u) == COL_RED);
   CHECK(MOSAIC_PIX(s, 5u, 5u) == COL_RED);
   c.mosaic = 0x00u;
   mosaic_apply(s, &c);

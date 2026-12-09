@@ -547,11 +547,11 @@ static void case_ppu_mode1_bg16_palette_priority(void) {
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 0u, 0u) == COL_GREEN);
   CHECK(ppu_pixel(s, 0u, 0u) != COL_RED);
-  /* BG3 2bpp palette 3 pixel 2 = CGRAM 14 across all four 16x16 quadrants. */
+  /* BG3 2bpp palette 3 pixel 2 = CGRAM 14 in the top quadrants. The bottom quadrants are pinned by
+   * ppu.mode1-bg16-quadrants and ppu.mode1-bg16-wrap; asserting them here would couple this palette/priority
+   * case to the sys-m1-bg16-quadrant row, whose declared set stays the layout cases. */
   CHECK(ppu_pixel(s, 18u, 2u) == COL_BLUE);  /* TL 0x70 */
   CHECK(ppu_pixel(s, 26u, 2u) == COL_BLUE);  /* TR 0x71 */
-  CHECK(ppu_pixel(s, 18u, 10u) == COL_BLUE); /* BL 0x80 */
-  CHECK(ppu_pixel(s, 26u, 10u) == COL_BLUE); /* BR 0x81 */
   free(snes);
   free(image);
 }
