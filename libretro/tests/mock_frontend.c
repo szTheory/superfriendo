@@ -2503,7 +2503,10 @@ typedef enum boot_signal {
   BOOT_SIGNAL_VIDEO = 3,
   BOOT_SIGNAL_INPUT = 4,
   BOOT_SIGNAL_AUDIO = 5,
-  BOOT_SIGNAL_REFUSED_LOAD = 6
+  BOOT_SIGNAL_REFUSED_LOAD = 6,
+  /* Second refused-load control: keep the correct refusal codes and corrupt one captured observation, so the
+   * live-session comparison itself must fail. Reports the libretro.boot-refused-load token. */
+  BOOT_SIGNAL_REFUSED_LOAD_SESSION = 7
 } boot_signal;
 
 static const char *boot_signal_name(boot_signal signal) {
@@ -2514,6 +2517,7 @@ static const char *boot_signal_name(boot_signal signal) {
     case BOOT_SIGNAL_INPUT: return "libretro.boot-input";
     case BOOT_SIGNAL_AUDIO: return "libretro.boot-audio";
     case BOOT_SIGNAL_REFUSED_LOAD: return "libretro.boot-refused-load";
+    case BOOT_SIGNAL_REFUSED_LOAD_SESSION: return "libretro.boot-refused-load";
     default: return "libretro.boot-none";
   }
 }
@@ -2817,8 +2821,9 @@ static int boot_begin_session(mock_api *api, struct retro_game_info *game, uint3
 /* Refused-load live-session property (T-24-09): while the boot session is live, a NULL, zero-size and valid
  * second load must all be refused (content-size before the session guard; session-already-loaded for a valid
  * second load) and the live session must then deliver five observations identical to a fresh unchallenged
- * session over the same nine-run window. The refused-load control mutates only the expected refusal code for
- * the NULL load. */
+ * session over the same nine-run window. Two controls prove the two halves are not vacuous: the
+ * `refused-load` mutation flips only the expected refusal codes, and the `refused-load-session` mutation
+ * keeps the correct codes but corrupts one captured observation so boot_compare_observations must fail. */
 static boot_signal run_boot_refused_load(mock_api *api, boot_signal mutation,
                                          struct retro_game_info *game) {
   struct retro_game_info zero = {0};
@@ -2839,6 +2844,9 @@ static boot_signal run_boot_refused_load(mock_api *api, boot_signal mutation,
   if (!boot_begin_session(api, game, MOCK_INPUT_PASS)) goto fail;
   for (run = 0u; run < BOOT_MAX_FRAMES; ++run) run_mock(api);
   if (!boot_capture_observation(&g_boot_obs_b)) goto fail;
+  /* Keep the refusal codes correct but break the session comparison: a vacuous boot_compare_observations
+   * (for example comparing a buffer with itself) would let this control pass undetected. */
+  if (mutation == BOOT_SIGNAL_REFUSED_LOAD_SESSION) g_boot_obs_b.progress[0] ^= 1;
   if (!boot_compare_observations(&g_boot_obs_a, &g_boot_obs_b) ||
       boot_count_lines(g_boot_obs_a.input_lines) != BOOT_MAX_FRAMES ||
       boot_count_lines(g_boot_obs_b.input_lines) != BOOT_MAX_FRAMES) goto fail;
@@ -2847,12 +2855,15 @@ static boot_signal run_boot_refused_load(mock_api *api, boot_signal mutation,
 fail:
   printf("not ok %d - %s\n", (int)BOOT_SIGNAL_REFUSED_LOAD, boot_signal_name(BOOT_SIGNAL_REFUSED_LOAD));
   fprintf(stderr, "FAIL-REASON: %s\n", boot_signal_name(BOOT_SIGNAL_REFUSED_LOAD));
-  return BOOT_SIGNAL_REFUSED_LOAD;
+  /* Report the mutation so --case boot-control detects it, but always print the refused-load signal token. */
+  return mutation == BOOT_SIGNAL_REFUSED_LOAD || mutation == BOOT_SIGNAL_REFUSED_LOAD_SESSION
+             ? mutation
+             : BOOT_SIGNAL_REFUSED_LOAD;
 }
 
 static int run_boot_case_impl(const char *module_path, const char *fault_path,
                               const char *content_path, boot_signal mutation,
-                              boot_signal *failed_out) {
+                              boot_signal *failed_out, int *checks_ran_out) {
   void *module = NULL;
   void *fault_module = NULL;
   mock_api api;
@@ -2861,7 +2872,9 @@ static int run_boot_case_impl(const char *module_path, const char *fault_path,
   uint32_t run;
   uint32_t module_mask = mutation == BOOT_SIGNAL_INPUT ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
   boot_signal failed = BOOT_SIGNAL_NONE;
+  int checks_ran = 0;
   *failed_out = BOOT_SIGNAL_NONE;
+  *checks_ran_out = 0;
   g_case_mode = 1u;
   reset_mock_state(module_mask);
   reset_boot_capture();
@@ -2875,6 +2888,7 @@ static int run_boot_case_impl(const char *module_path, const char *fault_path,
       api.api_version() != RETRO_API_VERSION) goto output;
   if (!boot_begin_session(&api, &game, module_mask)) goto output;
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  checks_ran = 1;
   failed = run_boot_checks(mutation);
   if (failed == BOOT_SIGNAL_NONE)
     failed = run_boot_refused_load(&api, mutation, &game);
@@ -2886,40 +2900,50 @@ output:
   }
   if (fault_module != NULL) (void)dlclose(fault_module);
   *failed_out = failed;
-  if (failed == BOOT_SIGNAL_NONE && module != NULL) return 0;
-  if (failed == BOOT_SIGNAL_NONE) {
-    /* setup failed before any check ran: report the guest signal as the earliest missing observation */
+  *checks_ran_out = checks_ran;
+  if (failed != BOOT_SIGNAL_NONE) return 1;
+  if (checks_ran == 0) {
+    /* Setup failed after the module loaded but before any check ran (for example a missing fault module, a
+     * load_api or API-version failure, or a refused boot load). A direct invocation must not exit 0 with no
+     * TAP output, so report the guest signal as the earliest missing observation. */
     fprintf(stderr, "FAIL-REASON: libretro.boot-guest\n");
     printf("not ok 1 - libretro.boot-guest\n");
     *failed_out = BOOT_SIGNAL_GUEST;
+    return 1;
   }
-  return 1;
+  return 0;
 }
 
 static int run_boot_case(const char *module_path, const char *fault_path, const char *content_path) {
   boot_signal failed = BOOT_SIGNAL_NONE;
-  return run_boot_case_impl(module_path, fault_path, content_path, BOOT_SIGNAL_NONE, &failed);
+  int checks_ran = 0;
+  return run_boot_case_impl(module_path, fault_path, content_path, BOOT_SIGNAL_NONE, &failed,
+                            &checks_ran);
 }
 
 /* --case boot-control: run the positive machinery with one deliberate mutation. A detected mutation prints
  * its own FAIL-REASON: libretro.boot-<signal> and exits 1; a missed mutation prints
- * FAIL-REASON: libretro.boot-control-missed SIGNAL and exits 2. */
+ * FAIL-REASON: libretro.boot-control-missed SIGNAL and exits 2. A setup failure reports the guest signal but
+ * must not satisfy a control: detection also requires that at least one check actually ran. */
 static int run_boot_control(const char *module_path, const char *fault_path,
                             const char *content_path, const char *signal_name) {
   boot_signal mutation;
   boot_signal failed = BOOT_SIGNAL_NONE;
+  int checks_ran = 0;
   if (strcmp(signal_name, "guest") == 0) mutation = BOOT_SIGNAL_GUEST;
   else if (strcmp(signal_name, "status") == 0) mutation = BOOT_SIGNAL_STATUS;
   else if (strcmp(signal_name, "video") == 0) mutation = BOOT_SIGNAL_VIDEO;
   else if (strcmp(signal_name, "input") == 0) mutation = BOOT_SIGNAL_INPUT;
   else if (strcmp(signal_name, "audio") == 0) mutation = BOOT_SIGNAL_AUDIO;
   else if (strcmp(signal_name, "refused-load") == 0) mutation = BOOT_SIGNAL_REFUSED_LOAD;
+  else if (strcmp(signal_name, "refused-load-session") == 0)
+    mutation = BOOT_SIGNAL_REFUSED_LOAD_SESSION;
   else {
     fprintf(stderr, "FAIL-REASON: libretro.boot-control-mode\n");
     return 2;
   }
-  (void)run_boot_case_impl(module_path, fault_path, content_path, mutation, &failed);
-  if (failed == mutation) return 1;
+  (void)run_boot_case_impl(module_path, fault_path, content_path, mutation, &failed, &checks_ran);
+  if (checks_ran != 0 && failed == mutation) return 1;
   fprintf(stderr, "FAIL-REASON: libretro.boot-control-missed %s\n", signal_name);
   return 2;
 }
@@ -3330,7 +3354,7 @@ int main(int argc, char **argv) {
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;

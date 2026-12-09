@@ -80,6 +80,9 @@ if [ "$MODE" = prepare ]; then
   [ -d "$PREPARE_DIR" ] || { echo 'ENV: libretro.link --prepare requires an existing empty directory' >&2; exit 2; }
   WORK=$(cd "$PREPARE_DIR" && pwd -P) || { echo 'ENV: libretro.link could not resolve prepare directory' >&2; exit 2; }
   [ -z "$(ls -A "$WORK")" ] || { echo 'ENV: libretro.link --prepare directory must be empty' >&2; exit 2; }
+  case "$WORK/" in
+    "$ROOT/"*) echo 'ENV: libretro.link --prepare directory must be outside the source tree' >&2; exit 2 ;;
+  esac
   TASK_OWNED_WORK=0
 elif [ -n "${CHECK_OUT:-}" ]; then
   mkdir -p "$CHECK_OUT" || { echo 'ENV: libretro.link could not create CHECK_OUT' >&2; exit 2; }

@@ -7,7 +7,8 @@
 # Lane: owner-local (rung L4).
 # Prerequisites: the pinned cc65 prefix (scripts/cc65-toolchain.sh --verify; absent -> exit 2 with the
 # install command, never a skip), CMake, and a C17 compiler. The prepared package, module, fault module and
-# mock live under a mktemp directory outside the repository; libretro-link.sh refuses a source-tree prefix.
+# mock live under a mktemp directory outside the repository; an in-repo scratch directory is refused with
+# exit 2, and libretro-link.sh --prepare refuses a source-tree prepare directory.
 # Reasons: libretro.boot-rom-build libretro.boot-rom-hash libretro.boot-package-preparation
 #          libretro.boot-prepared-input-missing libretro.boot-mock-positive libretro.boot-guest-evidence
 #          libretro.boot-status-evidence libretro.boot-video-evidence libretro.boot-input-evidence
@@ -50,6 +51,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# ---- the scratch directory must be outside the repository (the row prepares and builds there)
+W_REAL=$(cd "$W" && pwd -P) || { echo 'ENV: libretro.boot could not resolve its scratch directory' >&2; exit 2; }
+case "$W_REAL/" in
+  "$ROOT/"*) echo 'ENV: libretro.boot scratch must be outside the repository' >&2; exit 2 ;;
+esac
+W=$W_REAL
+
 # ---- pinned cc65 gate: absent means exit 2 with the install command, never a skip
 /bin/bash "$ROOT/scripts/cc65-toolchain.sh" --verify >/dev/null 2>"$W/cc65-verify.err"
 vrc=$?
@@ -60,8 +68,14 @@ if [ "$vrc" != 0 ]; then
 fi
 
 # ---- build the pinned ROM and verify its identity and the committed expectations
-if ! /bin/bash "$ROOT/scripts/build-boot.sh" --out "$W/a" >"$W/build.log" 2>&1; then
+/bin/bash "$ROOT/scripts/build-boot.sh" --out "$W/a" >"$W/build.log" 2>&1
+build_rc=$?
+if [ "$build_rc" -ne 0 ]; then
   cat "$W/build.log" >&2
+  if [ "$build_rc" -eq 2 ]; then
+    echo 'ENV: libretro.boot ROM build could not run (missing C17 compiler or pinned cc65)' >&2
+    exit 2
+  fi
   echo 'FAIL-REASON: libretro.boot-rom-build' >&2
   exit 1
 fi
@@ -69,13 +83,25 @@ ROM="$W/a/boot-guest.sfc"
 want=$(cut -d' ' -f1 "$BD/rom.sha256")
 got=$(shasum -a 256 "$ROM" | cut -d' ' -f1)
 [ "$want" = "$got" ] || { echo "FAIL-REASON: libretro.boot-rom-hash built $got, pinned $want" >&2; exit 1; }
-/bin/bash "$ROOT/scripts/boot-expected.sh" --check || exit 1
+/bin/bash "$ROOT/scripts/boot-expected.sh" --check
+expected_rc=$?
+if [ "$expected_rc" -eq 2 ]; then
+  echo 'ENV: libretro.boot expected-data check could not run (missing C17 compiler)' >&2
+  exit 2
+fi
+[ "$expected_rc" -eq 0 ] || exit 1
 
 # ---- prepare the relocated package, exact module and mock outside the source tree
 PREPARED="$W/prepared"
 mkdir -p "$PREPARED" || { echo 'ENV: libretro.boot could not create the preparation directory' >&2; exit 2; }
 echo 'libretro-boot: preparing the relocated package and exact optional module'
-if ! CHECK_OUT="$W" /bin/bash "$ROOT/checks/libretro-link.sh" --prepare "$PREPARED"; then
+CHECK_OUT="$W" /bin/bash "$ROOT/checks/libretro-link.sh" --prepare "$PREPARED"
+link_rc=$?
+if [ "$link_rc" -eq 2 ]; then
+  echo 'ENV: libretro.boot package preparation could not run (missing tool or non-arm64 host)' >&2
+  exit 2
+fi
+if [ "$link_rc" -ne 0 ]; then
   echo 'FAIL-REASON: libretro.boot-package-preparation' >&2
   exit 1
 fi
@@ -113,19 +139,25 @@ if [ "$MODULE_SHA_AFTER" != "$MODULE_SHA" ] || [ "$MODULE_SIZE_AFTER" != "$MODUL
   exit 1
 fi
 
-# ---- control mode: each signal must fail for its own reason, proving the assertion is not vacuous
+# ---- control mode: each signal must fail for its own reason, proving the assertion is not vacuous.
+# `refused-load` flips the expected refusal codes; `refused-load-session` keeps them correct and corrupts one
+# captured observation, so the live-session comparison itself must fail (both report libretro.boot-refused-load).
 if [ "$CONTROL" = 1 ]; then
-  for boot_signal in guest status video input audio refused-load; do
-    echo "libretro-boot: running the $boot_signal changed-expectation control"
-    CONTROL_RESULT=$("$MOCK" --case boot-control "$MODULE" "$FAULT_MODULE" "$ROM" "$boot_signal" 2>&1)
+  for control_name in guest status video input audio refused-load refused-load-session; do
+    case "$control_name" in
+      refused-load-session) expect_reason=libretro.boot-refused-load ;;
+      *) expect_reason=libretro.boot-$control_name ;;
+    esac
+    echo "libretro-boot: running the $control_name changed-expectation control"
+    CONTROL_RESULT=$("$MOCK" --case boot-control "$MODULE" "$FAULT_MODULE" "$ROM" "$control_name" 2>&1)
     CONTROL_STATUS=$?
     # Print the per-signal evidence as CONTROL lines: the runner takes the first FAIL-REASON token from
     # the control log, so the only FAIL-REASON line must be the final control-detected token (the
     # libretro-contract convention). The raw mock output is still grepped below.
     printf '%s\n' "$CONTROL_RESULT" | sed 's/^FAIL-REASON: /CONTROL: /'
     if [ "$CONTROL_STATUS" -ne 1 ] ||
-       ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx "FAIL-REASON: libretro.boot-$boot_signal"; then
-      echo "FAIL-REASON: libretro.boot-control-not-detected signal=$boot_signal" >&2
+       ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx "FAIL-REASON: $expect_reason"; then
+      echo "FAIL-REASON: libretro.boot-control-not-detected signal=$control_name" >&2
       exit 1
     fi
   done

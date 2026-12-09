@@ -2190,10 +2190,11 @@ Pinned cc65. The row builds a generated boot ROM, so it needs the git-ignored pi
 row exits 2 with that install command: it never passes and never skips quietly, and a Homebrew or `PATH` `ca65` is never used.
 
 Out-of-repo scratch. The row prepares the relocated package, exact module, fault module and mock with
-`checks/libretro-link.sh --prepare` under an invocation-owned `mktemp` directory outside the repository. `libretro-link.sh`
-refuses a prepared prefix under the source tree (`libretro.link-source-tree-import`), so the scratch must not be the default
-in-repo output root. The prepared ROM stays in the same invocation-owned directory; `fixtures/LEDGER.tsv` is unchanged and no
-generated ROM is committed.
+`checks/libretro-link.sh --prepare` under an invocation-owned `mktemp` directory outside the repository. The guard is
+enforced at both ends: `checks/libretro-boot.sh` refuses a scratch directory under the repository root, and
+`checks/libretro-link.sh --prepare` refuses a prepared directory under the source tree, each with exit 2. A resolved
+package path under the source tree is also refused (`libretro.link-source-tree-import`). The prepared ROM stays in the
+same invocation-owned directory; `fixtures/LEDGER.tsv` is unchanged and no generated ROM is committed.
 
 Module identity. The row records the tested module's SHA-256 and byte size before and after the case and fails
 (`libretro.boot-tested-module-changed`) if either moves, so the claim is about the exact artifact, not a re-implementation or a
