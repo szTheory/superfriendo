@@ -119,7 +119,10 @@ if [ "$CONTROL" = 1 ]; then
     echo "libretro-boot: running the $boot_signal changed-expectation control"
     CONTROL_RESULT=$("$MOCK" --case boot-control "$MODULE" "$FAULT_MODULE" "$ROM" "$boot_signal" 2>&1)
     CONTROL_STATUS=$?
-    printf '%s\n' "$CONTROL_RESULT"
+    # Print the per-signal evidence as CONTROL lines: the runner takes the first FAIL-REASON token from
+    # the control log, so the only FAIL-REASON line must be the final control-detected token (the
+    # libretro-contract convention). The raw mock output is still grepped below.
+    printf '%s\n' "$CONTROL_RESULT" | sed 's/^FAIL-REASON: /CONTROL: /'
     if [ "$CONTROL_STATUS" -ne 1 ] ||
        ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx "FAIL-REASON: libretro.boot-$boot_signal"; then
       echo "FAIL-REASON: libretro.boot-control-not-detected signal=$boot_signal" >&2

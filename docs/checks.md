@@ -2181,7 +2181,8 @@ against the direct core plus eleven hand-derived named pixels; `libretro.boot-in
 and a zero (`nonzero=0`) stream. `libretro.boot-refused-load` starts a live session, attempts NULL, zero-size and valid-size
 second loads (refused as `content-size` twice, then `session-already-loaded`) and requires the five observations to stay
 byte-identical to a fresh unchallenged session over the same nine-run window. Each signal has its own changed-expectation
-control under `--control`; each must fail with its own `FAIL-REASON: libretro.boot-<signal>`, and the run ends with
+control under `--control`; each must fail for its own signal reason (`libretro.boot-<signal>`, printed as a `CONTROL:`
+line so the control log's only `FAIL-REASON` line is the token), and the run ends with
 `FAIL-REASON: libretro.boot-control-detected` and exit 1.
 
 Pinned cc65. The row builds a generated boot ROM, so it needs the git-ignored pinned prefix from
