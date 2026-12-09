@@ -1,0 +1,23 @@
+# fixtures/boot/inputs.spec - the authored recording parameters of the boot-envelope guest (23-01).
+# Original to this repository. Consumed by tools/boot-model.c (recording end, frame count) and
+# scripts/build-boot.sh (the committed replay recording in the repo replay format, XKQR 1,
+# profile s0-ntsc-lorom). The boot recording has NO input events: the guest is self-contained.
+#
+# Timing model (master clocks, seed 0123456789abcdef; taken from checks/s0-replay.sh and c/core/sys.h,
+# not from a run):
+#   V0        first vblank (checks/s0-replay.sh S0_VBLANK_CLOCK)
+#   FRAME     262 lines * 1364 clocks
+#   EVOFF     mid-frame offset (unused for events here; part of the shared grammar)
+#   CAPTURE   auto-joypad capture offset after vblank start
+#   FIRST_NMI the first vblank the guest's setup is assumed to finish after
+# `run NAME NMIS END` : counts NMIS vblanks starting at FIRST_NMI; END is the recording's end clock,
+#   or 0 for V_(last)+EVOFF (the model derives it).
+
+set V0 46969
+set FRAME 357368
+set EVOFF 180000
+set CAPTURE 384
+set FIRST_NMI 1
+
+# boot: six vblanks (the guest completes the handshake and displays well within the first two); no events.
+run boot 6 0
