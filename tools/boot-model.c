@@ -23,7 +23,9 @@
  *   vblank m starts at V0 + m*FRAME (V0 = 46969, FRAME = 262*1364 = 357368); a `run` line with END 0 ends at
  *   V_(FIRST_NMI+NMIS-1) + EVOFF. The first frame boundary after power-on is FRAME - phase0 = 98801 for seed
  *   0123456789abcdef (phase0 = 258567); frame k >= 0 publishes at 98801 + k*FRAME, so the replay reads
- *   frames = 0 if end < 98801 else 1 + (end - 98801)/FRAME.
+ *   frames = 0 if end < 98801 else 1 + (end - 98801)/FRAME. The recording's seed= line is pinned to this seed
+ *   by scripts/boot-expected.sh --check (check_recording), so a seed change fails the scheduled row rather than
+ *   silently invalidating this transcribed phase0.
  */
 #include <ctype.h>
 #include <stdint.h>

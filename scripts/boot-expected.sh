@@ -7,7 +7,8 @@
 # committed fixtures/boot/expected-boot.expect differs from what the model derives now; it also enforces the
 # hand-derived expected-boot-pixels.expect shape and the concatenation limits (boot.pixels-malformed,
 # boot.expect-too-large), and verifies that the committed fixtures/boot/boot.xkqr header binds to the
-# fixtures/boot/rom.sha256 pin, the 32768-byte ROM and the model end (FAIL-REASON: boot.recording-binding).
+# fixtures/boot/rom.sha256 pin, the 32768-byte ROM, the canonical seed/profile/time_unit and the model end
+# (FAIL-REASON: boot.recording-binding).
 # --trace prints the model's hand-checkable trace for a variant; --selftest checks hand-derived probes over it.
 # BOOT_DIR is a test seam for the controls (default fixtures/boot).
 set -u
@@ -69,7 +70,10 @@ check_pixels() {
   return "$bad"
 }
 
-# check_recording: the committed recording's header binds to the ROM pin, size and model end.
+# check_recording: the committed recording's header binds to the ROM pin, size and model end, and its
+# timing parameters are the canonical ones the model's PHASE0/frame arithmetic is transcribed for. A seed
+# change would invalidate the frame count, so the seed, profile and time unit are pinned here: the scheduled
+# row then rejects a recording the model was not derived for.
 check_recording() {
   local rec="$BD/boot.xkqr" pin="$BD/rom.sha256" want end bad=0 line
   if [ ! -f "$rec" ]; then echo "FAIL-REASON: boot.recording-binding boot.xkqr is missing" >&2; return 1; fi
@@ -80,6 +84,9 @@ check_recording() {
   [ "$line" = "XKQR 1" ] || { echo "FAIL-REASON: boot.recording-binding line 1 is not 'XKQR 1'" >&2; bad=1; }
   grep -Fxq "content_sha256=$want" "$rec" || { echo "FAIL-REASON: boot.recording-binding content_sha256 does not name the ROM pin" >&2; bad=1; }
   grep -Fxq "content_size=32768" "$rec" || { echo "FAIL-REASON: boot.recording-binding content_size is not 32768" >&2; bad=1; }
+  grep -Fxq "seed=0123456789abcdef" "$rec" || { echo "FAIL-REASON: boot.recording-binding seed is not the canonical 0123456789abcdef" >&2; bad=1; }
+  grep -Fxq "profile=s0-ntsc-lorom" "$rec" || { echo "FAIL-REASON: boot.recording-binding profile is not s0-ntsc-lorom" >&2; bad=1; }
+  grep -Fxq "time_unit=master-clock" "$rec" || { echo "FAIL-REASON: boot.recording-binding time_unit is not master-clock" >&2; bad=1; }
   grep -Fxq "end=$end" "$rec" || { echo "FAIL-REASON: boot.recording-binding end is not the model end $end" >&2; bad=1; }
   return "$bad"
 }
