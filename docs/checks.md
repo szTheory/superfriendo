@@ -2275,6 +2275,53 @@ install or spawn is invalid.
 All of these controls are synthetic. They do not run the owner's image, do not
 qualify a first screen, and make no compatibility, hardware or release claim.
 
+## Phase 26 no-launch outcome
+
+No owner guarded request or six-area evidence was staged for Phase 26. The
+expected and passing outcome is the fail-closed no-launch path: the harness
+records a validated `runtime.request-missing` with zero install, launch,
+restore and shutdown effects, and the trial is deferred. This is an L5
+owner-local observation, never a claim, and it is never cited by tracked docs or
+CI as compatibility evidence.
+
+`checks/phase21_owner_smoke.py` adds a request-absent short-circuit in `_main`:
+when `--request-fd` is absent for `--assess` or `--run`, `run_no_launch` builds,
+validates and writes the zero-effect record and returns 0 before acquiring the
+handoff lock, creating a private root, running retained controls, resolving the
+owner route, running admission, or entering the transaction. The record carries
+every control `not-run`, every timing 0, admission and scene `not-assessed` with
+reason `runtime.request-missing`, all six areas `not-assessed`, all four effects
+0, `attempt_state` `not-started`, `attempt_count` 0, all cleanup booleans true,
+all nine signals `not-observed`, and perceptual `owner_confirmed` false with
+`screen_kind` `not-established`.
+
+The live write path is the tracked Phase 26 record,
+`.planning/phases/26-assessment-and-conditional-attempt/26-OBSERVATION.md`.
+`--record-path` is a write option with its own `write_path` argparse destination
+so it never collides with the read-only `--verify-record` positional
+`record_path`; `--record-path` is rejected with `--verify-record`. The archived
+Phase 21 v1 record under
+`.planning/milestones/v1.3-phases/21-close-owner-local-first-screen-evidence-debt/21-OBSERVATION.md`
+stays byte-unchanged and is only ever read.
+
+`checks/phase21-transaction-controls.sh` gains a `--no-launch` mode that runs
+only `phase21_transaction_test.NoLaunchTests`. Those controls prove the record
+validates as `phase25-owner-observation-v2`, every effect is 0, the attempt is
+not started or consumed, controls are `not-run`, cleanup is all true, and the
+private-root, admission, transaction and confirmation boundaries are never
+reached on the no-request path. Negative mutations reject any effect, a consumed
+attempt, a confirmed screen, a private key, or a changed signal set; an
+open-path audit shows only the task-owned record path is touched; and a tracked
+record check rejects any 64-hex identity, absolute private path or extra key.
+
+This is the expected Phase 26 result, not a failure. The actual owner trial
+remains deferred until the owner supplies the guarded request and
+revision-matched six-area evidence. `checks/inventory.tsv`, `checks/inventory.ids`
+and `checks/dag.tsv` are unchanged: the existing scheduled
+`phase21-transaction-controls` row runs the whole retained module (so
+`NoLaunchTests` run there), and `--no-launch` is a targeted mode inside the same
+command. The required lane count is unchanged.
+
 ## Phase 25 decoy rehearsal
 
 `checks/phase25-decoy-rehearsal.sh` is one owner-local L4 row. It is not in the
