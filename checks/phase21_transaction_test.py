@@ -6273,6 +6273,39 @@ class AttemptGateTests(unittest.TestCase):
             )
         )
 
+    def test_readiness_all_ones_alone_is_not_success(self) -> None:
+        readiness = "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
+        signals = parse_adapter_observations(readiness)
+        self.assertEqual(signals["callback_readiness"], "observed")
+        for signal in ("video", "guest_progress", "visible_screen"):
+            self.assertEqual(signals[signal], "not-observed")
+        record = self._record(
+            dict(signals), perceptual={"owner_confirmed": False, "screen_kind": "not-established"}
+        )
+        self.assertFalse(transaction_module.validate_observation_record_v2(record))
+
+    def test_signals_are_not_inferred_from_each_other(self) -> None:
+        readiness = "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
+        progress = (
+            "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1"
+            " requested=100 events=0\n"
+        )
+        video = "xkq:video run=1 mode=real width=256 height=224 bytes=114688\n"
+        full = parse_adapter_observations(readiness + progress + video)
+        self.assertEqual(full["video"], "observed")
+        self.assertEqual(full["guest_progress"], "observed")
+        # Dropping the video line removes only video; progress stays observed.
+        without_video = parse_adapter_observations(readiness + progress)
+        self.assertEqual(without_video["video"], "not-observed")
+        self.assertEqual(without_video["guest_progress"], "observed")
+        # Dropping the progress line removes only progress; video stays observed.
+        without_progress = parse_adapter_observations(readiness + video)
+        self.assertEqual(without_progress["guest_progress"], "not-observed")
+        self.assertEqual(without_progress["video"], "observed")
+        # A visible screen and guest response are never inferred from callbacks.
+        self.assertEqual(full["visible_screen"], "not-observed")
+        self.assertEqual(full["guest_response"], "not-established")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
