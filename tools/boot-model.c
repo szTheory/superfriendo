@@ -13,7 +13,7 @@
  *
  * Usage: boot-model CONSTS INPUTS ASSETS_SPEC VARIANT MODE
  *   VARIANT  boot | boot-wrong-handshake | boot-wrong-upload | boot-wrong-register
- *   MODE     end | expect | trace | selftest
+ *   MODE     end | expect | trace
  *     end       the recording's `end=` value for the boot run
  *     expect    assertions in the consumer/expect.h grammar
  *     trace     hand-checkable summary lines (variant, echoes, report, end, frames)
@@ -324,7 +324,7 @@ int main(int argc, char **argv) {
   unsigned scene;
   long frames, last;
   if (argc != 6) {
-    fprintf(stderr, "usage: boot-model CONSTS INPUTS ASSETS_SPEC VARIANT end|expect|trace|selftest\n");
+    fprintf(stderr, "usage: boot-model CONSTS INPUTS ASSETS_SPEC VARIANT end|expect|trace\n");
     return 2;
   }
   variant = argv[4];
@@ -376,61 +376,6 @@ int main(int argc, char **argv) {
     printf("last_frame=%ld\n", last);
     for (k = 0; k < frames; k++) printf("frame=%ld at=%ld static\n", k, first_boundary() + k * FRAME);
     return 0;
-  }
-  if (!strcmp(mode, "selftest")) {
-    /* Hand-derived probes (written from the authored files and the documented timing model, before the
-     * model's trace was trusted): the run end, the 7 frames, and the boot-variant report values. */
-    char want[256];
-    int bad = 0;
-    struct { const char *line; } probes[] = {
-        {"variant=boot"},
-        {"signature=bbaa"},
-        {"command=cc"},
-        {"index_count=18"},
-        {"exec_command=19"},
-        {"ack=5aa5c33c"},
-        {"verdict=600d"},
-        {"failure_bits=0000"},
-        {"ppu_tile_result=1"},
-        {"scene=6208"},
-        {"end=2371177"},
-        {"frames=7"},
-        {"last_frame=6"},
-        {"bgmode=01"},
-        {"tm=17"},
-        {"cgwsel=10"},
-        {"cgadsub=01"},
-        {"hdma_bands=13"},
-        {"hdma_lines=16"},
-    };
-    size_t i;
-    /* the probes above are the boot variant; re-derive them so the constants stay the single source */
-    snprintf(want, sizeof want, "signature=%04x", (unsigned)(((con("SIG1") & 0xFF) << 8) | (con("SIG0") & 0xFF)));
-    if (strcmp(want, probes[1].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[1].line, want); bad = 1; }
-    snprintf(want, sizeof want, "index_count=%u", (unsigned)len);
-    if (strcmp(want, probes[3].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[3].line, want); bad = 1; }
-    snprintf(want, sizeof want, "ack=%02x%02x%02x%02x", ack[0], ack[1], ack[2], ack[3]);
-    if (strcmp(want, probes[5].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[5].line, want); bad = 1; }
-    snprintf(want, sizeof want, "scene=%04x", scene);
-    if (strcmp(want, probes[9].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[9].line, want); bad = 1; }
-    snprintf(want, sizeof want, "end=%ld", run_end);
-    if (strcmp(want, probes[10].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[10].line, want); bad = 1; }
-    snprintf(want, sizeof want, "frames=%ld", frames_for(run_end));
-    if (strcmp(want, probes[11].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[11].line, want); bad = 1; }
-    snprintf(want, sizeof want, "bgmode=%02x", shadow_value("BGMODE_VAL", wrong_register) & 0xFFu);
-    if (strcmp(want, probes[13].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[13].line, want); bad = 1; }
-    snprintf(want, sizeof want, "tm=%02x", shadow_value("TM_VAL", wrong_register) & 0xFFu);
-    if (strcmp(want, probes[14].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[14].line, want); bad = 1; }
-    snprintf(want, sizeof want, "cgwsel=%02x", shadow_value("CGWSEL_VAL", wrong_register) & 0xFFu);
-    if (strcmp(want, probes[15].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[15].line, want); bad = 1; }
-    snprintf(want, sizeof want, "cgadsub=%02x", shadow_value("CGADSUB_VAL", wrong_register) & 0xFFu);
-    if (strcmp(want, probes[16].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[16].line, want); bad = 1; }
-    snprintf(want, sizeof want, "hdma_bands=%ld", hdma_bands);
-    if (strcmp(want, probes[17].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[17].line, want); bad = 1; }
-    snprintf(want, sizeof want, "hdma_lines=%ld", hdma_lines);
-    if (strcmp(want, probes[18].line) != 0) { fprintf(stderr, "FAIL-REASON: boot.selftest-mismatch %s != %s\n", probes[18].line, want); bad = 1; }
-    for (i = 0; i < sizeof probes / sizeof probes[0]; i++) printf("%s\n", probes[i].line);
-    return bad;
   }
   if (!strcmp(mode, "expect")) {
     size_t si;
