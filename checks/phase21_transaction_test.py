@@ -14,6 +14,7 @@ import plistlib
 import re
 import signal
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -427,6 +428,188 @@ class SceneControlTests(unittest.TestCase):
                 result = evaluate_receipts(root, identities)
                 # Scene metadata is consistently typed; non-eligible admissions exit 1.
                 self.assertEqual((result["decision"], result["reason"], result["exit_code"]), (outcome, scene_reason, 1))
+
+    def _screen_child(self, directory: Path):
+        class FinishedChild:
+            pid = 4101
+
+            def poll(self):
+                return 0
+
+        stdout = directory / "stdout.log"
+        stderr = directory / "stderr.log"
+        stdout.write_text("xkq:video run=1 mode=real width=256 height=224\n", encoding="utf-8")
+        stderr.write_text("", encoding="utf-8")
+        stdout.chmod(0o600)
+        stderr.chmod(0o600)
+        child = FinishedChild()
+        child._phase21_log_paths = (stdout, stderr)
+        return child
+
+    def _screen_route(self) -> dict[str, object]:
+        return {
+            "owner_pid": 4100,
+            "owner_start": "owner-start",
+            "owner_config": "/synthetic/owner.cfg",
+            "owner_window": "owner-window",
+            "task_executable": os.path.realpath("/synthetic/RetroArch"),
+            "task_config": "/synthetic/task.cfg",
+        }
+
+    def _screen_inventory(self, windows: list[dict[str, object]]) -> dict[str, object]:
+        return {
+            "complete": True,
+            "processes": [
+                {
+                    "pid": 4100,
+                    "start": "owner-start",
+                    "executable": os.path.realpath("/synthetic/RetroArch"),
+                    "parent_pid": 1,
+                    "config": "/synthetic/owner.cfg",
+                },
+                {
+                    "pid": 4101,
+                    "start": "task-start",
+                    "parent_pid": os.getpid(),
+                    "executable": os.path.realpath("/synthetic/RetroArch"),
+                    "config": "/synthetic/task.cfg",
+                },
+            ],
+            "windows": windows,
+        }
+
+    def test_first_screen_predicate_rejects_vacuous_frames_and_accepts_model_frame(self) -> None:
+        width, height = 4, 2
+        backdrop = 0x0421
+        forced_blank = (0).to_bytes(2, "little") * (width * height)
+        all_backdrop = backdrop.to_bytes(2, "little") * (width * height)
+        flat = (0x001F).to_bytes(2, "little") * (width * height)
+        model = b"".join(
+            value.to_bytes(2, "little")
+            for value in (0x001F, 0x03E0, 0x7C00, 0x7FFF, 0x1234, 0x5678, 0x0F0F, 0x0FF0)
+        )
+        common = dict(
+            width=width,
+            height=height,
+            pixel_format="rgb565",
+            backdrop=backdrop,
+            forced_blank=forced_blank,
+        )
+        self.assertEqual(owner_module.classify_first_screen(frame=forced_blank, **common), "blank")
+        self.assertEqual(owner_module.classify_first_screen(frame=all_backdrop, **common), "backdrop")
+        self.assertEqual(owner_module.classify_first_screen(frame=b"", **common), "not-established")
+        self.assertEqual(owner_module.classify_first_screen(frame=model[:-1], **common), "not-established")
+        self.assertEqual(owner_module.classify_first_screen(frame=flat, **common), "blank")
+        self.assertEqual(owner_module.classify_first_screen(frame=model, **common), "game-authored")
+        # A success-shaped record built from a blank classification cannot observe
+        # a screen, so the success gate refuses it.
+        controls = {name: "passed" for name in (
+            "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
+        )}
+        signals = {name: "not-observed" for name in transaction_module.SIGNALS}
+        signals["visible_screen"] = "observed"
+        record = owner_module.build_observation_record(
+            stage="run",
+            status="eligible",
+            reason="none",
+            controls=controls,
+            admission_status="admitted",
+            admission_reason="none",
+            scene_status="eligible",
+            scene_reason="none",
+            areas={area: "supported" for area in AREAS},
+            effects={"install": 1, "launch": 1, "shutdown": 1, "restore": 0},
+            attempt_state="consumed",
+            attempt_count=1,
+            signals=signals,
+            screen_classification="blank",
+        )
+        self.assertEqual(record["signals"]["visible_screen"], "not-observed")
+        self.assertEqual(record["perceptual"], {"owner_confirmed": False, "screen_kind": "blank"})
+        self.assertFalse(transaction_module.validate_observation_record_v2(record))
+
+    def test_owner_window_decoy_never_yields_visible_screen(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-owner-window-decoy-") as directory:
+            child = self._screen_child(Path(directory))
+            inventory = self._screen_inventory([{"id": "owner-window", "pid": 4100}])
+            with patch.object(owner_module, "child_identity", return_value=True), patch.object(
+                owner_module, "inventory_host", return_value=inventory
+            ), patch.object(owner_module, "confirm_visible_screen", return_value=True) as confirm:
+                signals = owner_module.observe_attributed_child(
+                    child,
+                    executable="/synthetic/RetroArch",
+                    helper="/synthetic/window-helper",
+                    route_expected=self._screen_route(),
+                    deadline_at=130.0,
+                    clock=lambda: 100.0,
+                )
+            self.assertEqual(signals["visible_screen"], "not-observed")
+            confirm.assert_not_called()
+
+    def test_blank_or_backdrop_frame_cannot_reach_visible_screen(self) -> None:
+        width, height = 4, 2
+        backdrop = 0x0421
+        forced_blank = (0).to_bytes(2, "little") * (width * height)
+        model = b"".join(
+            value.to_bytes(2, "little")
+            for value in (0x001F, 0x03E0, 0x7C00, 0x7FFF, 0x1234, 0x5678, 0x0F0F, 0x0FF0)
+        )
+        frames = {
+            "forced-blank": (forced_blank, False),
+            "backdrop": (backdrop.to_bytes(2, "little") * (width * height), False),
+            "model": (model, True),
+        }
+        for label, (frame, visible) in frames.items():
+            with self.subTest(frame=label), tempfile.TemporaryDirectory(
+                prefix="phase21-screen-frame-"
+            ) as directory:
+                child = self._screen_child(Path(directory))
+                payload = {
+                    "width": width,
+                    "height": height,
+                    "pixel_format": "rgb565",
+                    "frame": frame,
+                    "backdrop": backdrop,
+                    "forced_blank": forced_blank,
+                }
+                inventory = self._screen_inventory(
+                    [{"id": "owner-window", "pid": 4100}, {"id": "task-window", "pid": 4101}]
+                )
+                with patch.object(owner_module, "child_identity", return_value=True), patch.object(
+                    owner_module, "inventory_host", return_value=inventory
+                ), patch.object(owner_module, "confirm_visible_screen", return_value=True) as confirm:
+                    signals = owner_module.observe_attributed_child(
+                        child,
+                        executable="/synthetic/RetroArch",
+                        helper="/synthetic/window-helper",
+                        route_expected=self._screen_route(),
+                        deadline_at=130.0,
+                        clock=lambda: 100.0,
+                        screen_frame=payload,
+                    )
+                if visible:
+                    self.assertEqual(signals["visible_screen"], "observed")
+                    confirm.assert_called_once()
+                else:
+                    self.assertEqual(signals["visible_screen"], "not-observed")
+                    confirm.assert_not_called()
+
+    def test_neutral_input_keeps_input_and_guest_response_not_established(self) -> None:
+        neutral = "\n".join(
+            [
+                "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1",
+                "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0",
+                "xkq:input at=0 mask=0x0000",
+                "xkq:video run=1 mode=real width=256 height=224",
+                "xkq:audio run=1 format=1 channels=2 rate=32000 samples=4 bytes=16 offered=4 accepted=4",
+            ]
+        )
+        signals = owner_module.parse_adapter_observations(neutral)
+        self.assertEqual(signals["input"], "not-established")
+        self.assertEqual(signals["guest_response"], "not-established")
+        self.assertEqual(signals["visible_screen"], "not-observed")
+        unchanged = neutral + "\nxkq:input at=100 mask=0x0000"
+        self.assertEqual(owner_module.parse_adapter_observations(unchanged)["input"], "not-established")
 
 
 def identity(path: Path) -> dict[str, object]:

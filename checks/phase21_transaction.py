@@ -1503,6 +1503,10 @@ def validate_observation_record_v2(record: Mapping[str, Any]) -> bool:
         return False
     if screen_kind == "game-authored" and visible_screen != "observed":
         return False
+    # The success gate cannot accept a blank, backdrop, not-established or
+    # unknown frame as a visible first screen: only game-authored may observe it.
+    if screen_kind != "game-authored" and visible_screen == "observed":
+        return False
     if record["status"] in {"blocked", "refused", "unknown", "invalid"} and (
         perceptual["owner_confirmed"] is not False or screen_kind != "not-established"
     ):

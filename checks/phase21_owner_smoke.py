@@ -82,6 +82,16 @@ RETROARCH_TEAM_IDENTIFIERS = {"UK699V5ZS8"}
 # owner effect.
 TESTED_MODULE_SHA256 = "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221"
 TESTED_MODULE_NAME = "xkq_libretro.dylib"
+# First-screen predicate. The model renders raw little-endian RGB565 (2 bytes
+# per pixel, 256x224, stride width*2) and the backdrop source is CGRAM colour 0
+# (c/core/sys.c selects the backdrop when no BG/OBJ pixel wins). A frame is
+# non-vacuous only when it carries at least FIRST_SCREEN_MIN_DISTINCT_PIXELS
+# distinct non-backdrop pixel values and differs byte-for-byte from the supplied
+# forced-blank control. An all-backdrop frame, a forced-blank frame, an empty or
+# short frame and a flat fill all fail.
+FIRST_SCREEN_PIXEL_FORMATS = {"rgb565": 2}
+FIRST_SCREEN_MIN_DISTINCT_PIXELS = 8
+FIRST_SCREEN_SCREEN_KINDS = frozenset({"game-authored", "blank", "backdrop", "not-established"})
 _JSON_PREFIX = "# Phase 21 owner-local first-screen observation\n\nSanitized, allowlist-only machine record. Private image, source, module, process, window, and log identities are excluded.\n\n```json\n"
 _JSON_SUFFIX = "```\n"
 _READINESS = re.compile(
@@ -1771,6 +1781,80 @@ def _read_bounded_log(
             os.close(fd)
 
 
+def classify_first_screen(
+    *,
+    width: int,
+    height: int,
+    pixel_format: str,
+    frame: bytes,
+    backdrop: int,
+    forced_blank: bytes | None = None,
+    minimum_distinct: int = FIRST_SCREEN_MIN_DISTINCT_PIXELS,
+) -> str:
+    """Classify one model-rendered frame as ``game-authored`` or vacuous.
+
+    The documented format is ``rgb565``: little-endian 16-bit RGB565, 2 bytes
+    per pixel, matching the model's 256x224 stride (width*2). The backdrop source
+    is CGRAM colour 0; ``c/core/sys.c`` selects the backdrop when no BG/OBJ pixel
+    wins. The frame is non-vacuous only when it carries at least
+    ``minimum_distinct`` (default 8) distinct non-backdrop pixel values and is
+    not byte-equal to the supplied forced-blank control. An all-backdrop frame
+    returns ``backdrop``; a forced-blank, flat or under-threshold frame returns
+    ``blank``; an empty, short or malformed frame returns ``not-established``.
+    Only ``game-authored`` may support a visible first screen.
+    """
+    if (
+        type(width) is not int
+        or type(height) is not int
+        or width <= 0
+        or height <= 0
+        or width > 4096
+        or height > 4096
+        or pixel_format not in FIRST_SCREEN_PIXEL_FORMATS
+        or type(backdrop) is not int
+        or not 0 <= backdrop <= 0xFFFF
+        or type(minimum_distinct) is not int
+        or minimum_distinct < 1
+        or not isinstance(frame, bytes)
+    ):
+        return "not-established"
+    expected = width * height * FIRST_SCREEN_PIXEL_FORMATS[pixel_format]
+    if len(frame) < expected:
+        return "not-established"
+    pixels = frame[:expected]
+    distinct = {value for (value,) in struct.iter_unpack("<H", pixels)}
+    if distinct == {backdrop}:
+        return "backdrop"
+    if forced_blank is not None:
+        if not isinstance(forced_blank, bytes) or len(forced_blank) < expected:
+            return "not-established"
+        if pixels == forced_blank[:expected]:
+            return "blank"
+    if len(distinct - {backdrop}) < minimum_distinct:
+        return "blank"
+    return "game-authored"
+
+
+def _classify_screen_frame(source: Any) -> str | None:
+    """Evaluate a task-supplied frame payload without letting a bad payload pass."""
+    if source is None:
+        return None
+    try:
+        payload = source() if callable(source) else source
+        if not isinstance(payload, Mapping):
+            return "not-established"
+        return classify_first_screen(
+            width=payload.get("width"),
+            height=payload.get("height"),
+            pixel_format=payload.get("pixel_format"),
+            frame=payload.get("frame"),
+            backdrop=payload.get("backdrop"),
+            forced_blank=payload.get("forced_blank"),
+        )
+    except Exception:
+        return "not-established"
+
+
 def confirm_visible_screen(
     window_id: str,
     *,
@@ -1807,8 +1891,15 @@ def observe_attributed_child(
     route_expected: Mapping[str, Any],
     deadline_at: float,
     clock: Callable[[], float] = time.monotonic,
+    screen_frame: Mapping[str, Any] | Callable[[], Mapping[str, Any] | None] | None = None,
 ) -> dict[str, str]:
-    """Keep callback signals separate and ask only after matching the child's on-screen window."""
+    """Keep callback signals separate and ask only after matching the child's on-screen window.
+
+    ``screen_frame`` is optional model-frame evidence. When supplied, the
+    first-screen predicate must classify it ``game-authored`` before the
+    confirmation prompt is reached; a blank or backdrop frame leaves
+    ``visible_screen`` not-observed and never prompts.
+    """
     started_at = clock()
     remaining = deadline_at - started_at
     if remaining <= 0:
@@ -1822,6 +1913,11 @@ def observe_attributed_child(
         else parse_adapter_observations("")
     )
     if deadline_at - clock() <= 0:
+        return signals
+    screen_classification = _classify_screen_frame(screen_frame)
+    if screen_classification is not None and screen_classification != "game-authored":
+        # A blank, backdrop or malformed frame cannot support a visible screen.
+        signals["visible_screen"] = "not-observed"
         return signals
     inventory = inventory_host(
         executable,
@@ -2006,14 +2102,22 @@ def build_observation_record(
     cleanup: Mapping[str, bool] | None = None,
     signals: Mapping[str, str] | None = None,
     perceptual: Mapping[str, Any] | None = None,
+    screen_classification: str | None = None,
 ) -> dict[str, Any]:
     signal_values = dict(signals or {name: "not-observed" for name in SIGNALS})
     if perceptual is None:
-        visible = signal_values.get("visible_screen") == "observed"
-        perceptual = {
-            "owner_confirmed": False,
-            "screen_kind": "game-authored" if visible else "not-established",
-        }
+        if screen_classification is None:
+            screen_kind = (
+                "game-authored" if signal_values.get("visible_screen") == "observed" else "not-established"
+            )
+        elif screen_classification in FIRST_SCREEN_SCREEN_KINDS:
+            screen_kind = screen_classification
+        else:
+            raise ValueError("unknown first-screen classification")
+        if screen_kind != "game-authored":
+            # Only a game-authored frame may support a visible first screen.
+            signal_values["visible_screen"] = "not-observed"
+        perceptual = {"owner_confirmed": False, "screen_kind": screen_kind}
     record = {
         "schema": "phase25-owner-observation-v2",
         "stage": stage,
