@@ -93,7 +93,9 @@ the existing claims, not from hardware. Each row names the claim or case that ca
 - Every hardware and commercial line is `not_tested`. No console, revision, cartridge,
   peripheral, host, timing or audio device is qualified.
 - This envelope is not a compatibility or accuracy claim and does not assert that a game boots.
-- No new profile is created: the only profile named here is `s0-ntsc-lorom`, and the only rung
-  is L0 diagnostic/model.
+- No new profile is created: the only profile named here is `s0-ntsc-lorom`. The feature rows are
+  L0 diagnostic/model statements; the owner-local rows (`boot-envelope-001` and the Phase 24
+  `libretro-boot` delivery) are cited only as owner-local L4 evidence and do not raise the
+  envelope's rung.
 - The supported and unsupported rows describe the model's rules. They do not upgrade any
   owner-local observation to required-lane evidence.
