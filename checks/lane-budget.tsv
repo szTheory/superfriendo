@@ -57,3 +57,7 @@ plan	idle_s	loaded_s
 12-05	150	240
 12-07	150	240
 12-08	150	240
+# Phase 22 (Mode 1 rendering completeness): required lane 150 s idle / 240 s loaded (22-CONTEXT D-06); if the measured row is
+# over, the pre-authorized mitigation is the mutant job cap min(8,ncpu) -> min(12,ncpu); the ceiling is not raised and no
+# control is dropped.
+22-01	150	240

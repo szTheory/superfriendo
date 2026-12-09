@@ -209,16 +209,18 @@ This report lists claims and does not validate their statements: the evidence of
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: the model PPU matches hand-derived rules in cases: ppu.m7-floor-quarter, ppu.m7-row-1024, ppu.m7-center-y-sign, ppu.math-bg3-enable, ppu.m7-tm-bit1, ppu.m7-tsw-gate
+- statement: the model PPU matches hand-derived rules in cases: ppu.m7-floor-quarter, ppu.m7-row-1024, ppu.m7-center-y-sign, ppu.math-bg3-enable, ppu.m7-tm-bit1, ppu.m7-tsw-gate, ppu.mode1-bg16-* and ppu.mosaic-*
 - evidence: core-tests (inventory rung L0)
-- not tested (28):
+- not tested (30):
   - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the alternative reading (no half step with a fixed-colour operand, see docs/decisions/phase9-half-colour-rule-2026-12-02.md) would change those pixels
   - mid-scanline effects inside one line: a register write is visible from the next line boundary by a stated model rule, not a hardware claim
   - HDMA timing against the CPU or general DMA, HDMA while a general DMA is active, enabling a channel after the frame-start initialisation, B-to-A direction, and patterns 5-7 (refused)
   - hardware latency of the multiply (8 machine cycles) and divide (16 machine cycles) and reads of the result while the unit is busy
   - power-on values of $4202, $4204-$4205 and $4214-$4217 (model defaults are zero)
   - interrupt latency to the clock: the IRQ diagnostic asserts the line the handler's writes land in, not a cycle count
-  - mosaic, hires and interlace modes, offset-per-tile, 16x16 BG tiles and BG modes other than 0, 1 and 7
+  - hires and interlace modes, offset-per-tile, 16x16 tiles and mosaic in modes 0 and 2-6, mosaic on OBJ, and BG modes other than 0, 1 and 7
+  - 16x16 whole-cell flip, the 0x400 tile-index wrap, sampling the tile-priority bit at the mosaic block origin, and the fixed y=0 mosaic grid are stated model rules with hand-derived controls; hardware behavior is not tested
+  - mid-frame mosaic size changes, the hardware starting-scanline reset, finishing the current block with the old size, blanking-only writability, modes 5-6 mosaic doubling, and Mode 7 EXTBG mosaic bits
   - the BG4 window nibble (stored, BG4 is not drawn in mode 1) and window masking in modes 0 and 2-6
   - direct colour (CGWSEL bit 0) and EXTBG/$2133: stored or ignored, never acted on
   - OBJ in mode 7: a transparent or masked mode 7 BG1 pixel shows the backdrop, no sprite is composed
