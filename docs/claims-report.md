@@ -360,5 +360,5 @@ Claims: 20 (L0 x14, L1 x2, L4 x4)
 - Owner-local claims are citable only on their recorded run.
 - No entry here is a hardware claim.
 - Mutant kills prove single-line substitutions only (DEV2-M6, `checks/mutants.tsv`).
-- `consumer/replay.c` (2483 lines, ten touched in Phase 8) and `checks/wasm-replay.sh` are guarded by their own controls, not by mutants.
+- `consumer/replay.c` (2891 lines, ten touched in Phase 8) and `checks/wasm-replay.sh` are guarded by their own controls, not by mutants.
 - The snapshot parser is fuzzed in the scheduled seeded row `fuzz-snapshot-parser`, which no claim cites (not coverage guided; S0 only).

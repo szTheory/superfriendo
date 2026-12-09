@@ -134,7 +134,15 @@ EOF
 - Owner-local claims are citable only on their recorded run.
 - No entry here is a hardware claim.
 - Mutant kills prove single-line substitutions only (DEV2-M6, `checks/mutants.tsv`).
-- `consumer/replay.c` (2483 lines, ten touched in Phase 8) and `checks/wasm-replay.sh` are guarded by their own controls, not by mutants.
+EOF
+  # Derive the line count so the report never states a stale number.
+  if [ -f consumer/replay.c ]; then
+    replay_lines=$(wc -l < consumer/replay.c | tr -d '[:space:]')
+    echo "- \`consumer/replay.c\` ($replay_lines lines, ten touched in Phase 8) and \`checks/wasm-replay.sh\` are guarded by their own controls, not by mutants."
+  else
+    echo '- `consumer/replay.c` (ten lines touched in Phase 8) and `checks/wasm-replay.sh` are guarded by their own controls, not by mutants.'
+  fi
+  cat <<'EOF'
 - The snapshot parser is fuzzed in the scheduled seeded row `fuzz-snapshot-parser`, which no claim cites (not coverage guided; S0 only).
 EOF
 }
@@ -143,7 +151,7 @@ EOF
 coverage() {
   local rep=$1 bad=0 f id d s rung profile statement line sec ids cid
   sec=$(mktemp "${TMPDIR:-/tmp}/xkq-claimsec.XXXXXX") || return 2
-  ids=$(mktemp "${TMPDIR:-/tmp}/xkq-claimids.XXXXXX") || return 2
+  ids=$(mktemp "${TMPDIR:-/tmp}/xkq-claimids.XXXXXX") || { rm -f "$sec"; return 2; }
   for d in "$CLAIMS_DIR" "$CLAIMS_DIR/owner-local"; do
     for f in $(list_claims "$d"); do
       id=$(sed -n 's/^id=//p' "$f" | head -n 1)
@@ -188,6 +196,10 @@ check() {
     fi
   fi
   out=$(coverage "$REPORT"); rc=$?
+  if [ "$rc" = 2 ]; then
+    echo "ENV: claims-report coverage pass could not create a temporary file" >&2
+    rm -rf "$tmp"; return 2
+  fi
   if [ "$rc" != 0 ]; then
     printf '%s\n' "$out"
     echo "FAIL-REASON: claims.report-uncovered $(printf '%s\n' "$out" | head -n 1 | cut -d' ' -f2)"
