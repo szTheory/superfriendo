@@ -792,6 +792,162 @@ def make_transaction_from_root(
     return inputs, boundaries, effects, destination, candidate
 
 
+class AssessmentTests(unittest.TestCase):
+    """Six-area dispositions, all-six eligibility and the evidence-only boundary."""
+
+    def test_all_six_supported_or_not_needed_is_eligible(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase26-assess-eligible-") as directory:
+            root = Path(directory) / "task"
+            identities = make_receipts(root, dispositions={"apu": "not-needed", "sram": "not-needed"})
+            result = evaluate_receipts(root, identities)
+            self.assertEqual(
+                (result["decision"], result["reason"], result["exit_code"]), ("eligible", "none", 0)
+            )
+            self.assertEqual(set(result["areas"]), set(AREAS))
+            self.assertEqual(result["areas"]["apu"], "not-needed")
+
+    def test_each_ineligible_disposition_is_fixed_with_zero_effects(self) -> None:
+        expected = {
+            "unsupported": ("refused", "unsupported-feature"),
+            "unknown": ("unknown", "unknown-demand"),
+            "blocked": ("blocked", "analysis-blocked"),
+            "not-assessed": ("invalid", "scene-receipt-invalid"),
+        }
+        for disposition, (status, reason) in expected.items():
+            with self.subTest(disposition=disposition), tempfile.TemporaryDirectory(
+                prefix="phase26-assess-negative-"
+            ) as directory:
+                root = Path(directory) / "task"
+                identities = make_receipts(root, dispositions={"ppu": disposition})
+                result = evaluate_receipts(root, identities)
+                self.assertEqual((result["decision"], result["reason"]), (status, reason))
+                inputs, boundaries, _declared, destination, _candidate = make_transaction_from_root(
+                    root, identities
+                )
+                original = destination.read_bytes()
+                transaction = run_transaction(root, inputs, boundaries)
+                self.assertEqual((transaction["status"], transaction["reason"]), (status, reason))
+                self.assertEqual(transaction["install_calls"], 0)
+                self.assertEqual(transaction["spawn_calls"], 0)
+                self.assertEqual(transaction["restore_calls"], 0)
+                self.assertEqual(transaction["shutdown_calls"], 0)
+                self.assertEqual(destination.read_bytes(), original)
+
+    def test_unbound_area_and_wrong_support_role_are_invalid(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase26-assess-unbound-") as directory:
+            root = Path(directory) / "task"
+            identities = make_receipts(root)
+            lines = [
+                "cpu-bus\tsupported\t\t" if line.startswith("cpu-bus\t") else line
+                for line in (root / "scene.tsv").read_text(encoding="utf-8").splitlines()
+            ]
+            (root / "scene.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            self.assertEqual(evaluate_receipts(root, identities)["reason"], "scene-receipt-invalid")
+        with tempfile.TemporaryDirectory(prefix="phase26-assess-role-") as directory:
+            root = Path(directory) / "task"
+            identities = make_receipts(root, dispositions={"apu": "not-needed"})
+            manifest_path = root / "evidence.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for entry in manifest["evidence"]:
+                if entry["id"] == "model-apu":
+                    entry["role"] = "model"
+            manifest_path.write_text(json.dumps(manifest, sort_keys=True), encoding="utf-8")
+            self.assertEqual(evaluate_receipts(root, identities)["reason"], "scene-receipt-invalid")
+
+    def test_assessment_reads_evidence_without_executing_or_replaying_the_image(self) -> None:
+        # The assessment reads tracked evidence through git and (in production)
+        # the bounded `phase21-admission.sh --probe`. It never executes,
+        # disassembles or replays the owner image, and never enters the shared
+        # transaction or spawns a child. Only git reads are permitted here.
+        with tempfile.TemporaryDirectory(prefix="phase26-assess-spy-") as directory:
+            scratch = Path(directory) / "scratch"
+            scratch.mkdir(mode=0o700)
+            model_root = Path(directory) / "model"
+            source = model_root / "synthetic/model.md"
+            source.parent.mkdir(parents=True)
+            source_bytes = b"synthetic model evidence\nsecond line\n"
+            source.write_bytes(source_bytes)
+            source_identity = hashlib.sha256(source_bytes).hexdigest()
+            image_identity = "a" * 64
+            image_revision = "image-rev-1"
+            model_revision = "model@" + "c" * 40
+            evidence = []
+            scene = []
+            for area in AREAS:
+                demand_id, model_id = f"demand-{area}", f"model-{area}"
+                demand_finding = f"synthetic image demand for {area}"
+                model_finding = f"synthetic model support for {area}"
+                evidence.extend(
+                    [
+                        {
+                            "id": demand_id, "area": area, "role": "demand",
+                            "revision": image_revision, "source_kind": "image",
+                            "locator": "image@10-20", "start": 16, "end": 32,
+                            "source_identity": image_identity, "finding": demand_finding,
+                        },
+                        {
+                            "id": model_id, "area": area, "role": "model",
+                            "revision": model_revision, "source_kind": "repository",
+                            "locator": "model@synthetic/model.md:1-2", "start": 1, "end": 2,
+                            "source_identity": source_identity,
+                            "source_path": "synthetic/model.md", "finding": model_finding,
+                        },
+                    ]
+                )
+                scene.append(
+                    {
+                        "area": area, "disposition": "supported",
+                        "demand": f"{demand_id} | {demand_finding}",
+                        "support": f"{model_id} | {model_finding}",
+                    }
+                )
+            manifest = {"evidence": evidence, "scene": scene}
+            identities = {
+                "profile": "s0-ntsc-lorom-sram",
+                "image_revision": image_revision,
+                "image_identity": image_identity,
+                "image_size": 32768,
+                "model_revision": model_revision,
+                "source_identities": {},
+                "checkout_marker": owner_module.OWNER_MARKER,
+            }
+            calls: list[list[str]] = []
+
+            def reading_run(argv, **_kwargs):
+                calls.append(list(argv))
+                if argv[:2] == ["git", "ls-files"]:
+                    return SimpleNamespace(returncode=0, stdout=b"synthetic/model.md\n")
+                if argv[:2] == ["git", "show"]:
+                    return SimpleNamespace(returncode=0, stdout=source_bytes)
+                raise AssertionError(f"assessment executed an unexpected process: {argv!r}")
+
+            with (
+                patch.object(owner_module, "REPO_ROOT", model_root),
+                patch.object(owner_module.subprocess, "run", side_effect=reading_run),
+                patch.object(
+                    owner_module, "run_shared_transaction", side_effect=AssertionError("transaction reached")
+                ),
+                patch.object(
+                    owner_module, "spawn_direct_child", side_effect=AssertionError("spawn reached")
+                ),
+            ):
+                updated = owner_module._request_scene_receipts(scratch, manifest, identities)
+                (scratch / "admission.tsv").write_text(
+                    "profile\ts0-ntsc-lorom-sram\nsram-bytes\t8192\nbus-records\t0\n"
+                    "dma-bytes\t0\ndecision\tadmitted\n",
+                    encoding="utf-8",
+                )
+                result = evaluate_receipts(scratch, updated)
+            self.assertEqual((result["decision"], result["reason"]), ("eligible", "none"))
+            self.assertTrue(calls)
+            for argv in calls:
+                joined = " ".join(argv)
+                self.assertEqual(argv[0], "git")
+                self.assertNotIn("advance", joined)
+                self.assertNotIn("replay", joined)
+                self.assertNotIn("retroarch", joined.lower())
+
+
 class TransactionTracerTests(unittest.TestCase):
     def test_eligible_fixture_replaces_once_and_observes_one_owned_child(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-transaction-") as directory:

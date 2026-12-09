@@ -498,7 +498,13 @@ def _scene_result(
 
 
 def evaluate_receipts(root: str | Path, identities: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate bounded admission, scene, and per-area evidence receipts."""
+    """Validate bounded admission, scene, and per-area evidence receipts.
+
+    This is a pure decision over the copied receipts and the request-bound
+    identities. It never executes, disassembles or replays the owner image: the
+    only image read is the bounded header/validator admission probe that
+    produced ``admission.tsv``.
+    """
     base = Path(root)
     try:
         if not isinstance(identities, Mapping):
