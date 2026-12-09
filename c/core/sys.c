@@ -936,6 +936,48 @@ static uint32_t snes_m1_bg_pixel(const xkq_core_sys *s, uint32_t bg, uint32_t x,
   return (bg == 2u ? palette * 4u + pixel : palette * 16u + pixel) | (((entry >> 13) & 1u) << 8);
 }
 
+/* One mode-1 16x16 BG pixel: CGRAM index (0 = transparent) in bits 7:0, the tile priority bit in bit 8.
+ * The stored map entry is the top-left 8x8 quadrant; the other quadrants follow +1 (top-right), +16
+ * (bottom-left) and +17 (bottom-right) in tile-index space and wrap modulo 0x400. Whole-cell H/V flip
+ * swaps the quadrant, then mirrors inside the 8x8; all quadrants inherit the entry's palette/priority/flip.
+ * Each 32x32-entry map screen covers 512x512 pixels, so bit 9 of the masked coordinate selects the screen
+ * (index hbit + vbit*hs, order TL/TR/BL/BR); a 64x64 map is 1024x1024 pixels. The whole-cell flip, the
+ * 0x400 wrap and this doubled-coverage arithmetic are stated model rules, not a hardware measurement. */
+static uint32_t snes_m1_bg_pixel16(const xkq_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
+  uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : (bg == 1u ? s->snes_ppu_bg2sc : s->snes_ppu_bg3sc);
+  uint32_t nba = bg == 0u ? s->snes_ppu_bg12nba : (bg == 1u ? (s->snes_ppu_bg12nba >> 4) : s->snes_ppu_bg34nba);
+  uint32_t hs = (sc & 1u) != 0u ? 2u : 1u;
+  uint32_t vs = (sc & 2u) != 0u ? 2u : 1u;
+  uint32_t xx = (x + s->snes_ppu_hofs[bg]) & (hs * 512u - 1u);
+  uint32_t yy = (y + s->snes_ppu_vofs[bg]) & (vs * 512u - 1u);
+  uint32_t screen = ((xx >> 9) & 1u) + (((yy >> 9) & 1u) != 0u ? hs : 0u);
+  uint32_t map_word = ((sc & 0xFCu) << 8) + screen * 0x400u + ((yy >> 4) & 31u) * 32u + ((xx >> 4) & 31u);
+  uint32_t map_byte = (map_word << 1) & (XKQ_SNES_PPU_VRAM_BYTES - 1u);
+  uint32_t entry = (uint32_t)s->snes_vram[map_byte] |
+                   ((uint32_t)s->snes_vram[(map_byte + 1u) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] << 8);
+  uint32_t cell_row = yy & 7u;
+  uint32_t cell_col = xx & 7u;
+  uint32_t qx = (xx >> 3) & 1u;
+  uint32_t qy = (yy >> 3) & 1u;
+  uint32_t palette = (entry >> 10) & 7u;
+  uint32_t tile;
+  uint32_t addr;
+  uint32_t bit;
+  uint32_t pixel;
+  if ((entry & 0x4000u) != 0u) { qx ^= 1u; cell_col = 7u - cell_col; }
+  if ((entry & 0x8000u) != 0u) { qy ^= 1u; cell_row = 7u - cell_row; }
+  tile = ((entry & 0x03FFu) + qx + qy * 16u) & 0x3FFu;
+  addr = ((nba & 0x0Fu) << 13) + tile * (bg == 2u ? 16u : 32u) + cell_row * 2u;
+  bit = 7u - cell_col;
+  pixel = ((s->snes_vram[addr & 0xFFFFu] >> bit) & 1u) |
+          (((s->snes_vram[(addr + 1u) & 0xFFFFu] >> bit) & 1u) << 1);
+  if (bg != 2u)
+    pixel |= (((s->snes_vram[(addr + 16u) & 0xFFFFu] >> bit) & 1u) << 2) |
+             (((s->snes_vram[(addr + 17u) & 0xFFFFu] >> bit) & 1u) << 3);
+  if (pixel == 0u) return 0u;
+  return (bg == 2u ? palette * 4u + pixel : palette * 16u + pixel) | (((entry >> 13) & 1u) << 8);
+}
+
 /* Fill the per-line OBJ scratch for line y: the first 32 sprites in OAM order that cover the line (the range-over
  * limit is a model rule; the tile limit and OAM priority rotation are not modelled). A lower OAM index wins. */
 static void snes_obj_line(xkq_core_sys *s, uint32_t y) {
@@ -1036,19 +1078,19 @@ static uint32_t snes_m1_compose(const xkq_core_sys *s, uint32_t x, uint32_t y, u
   uint32_t best_layer = 5u;
   uint32_t bg;
   uint32_t rank;
-  /* Tile-size bits are outside the model: the BG layers are then not drawn (OBJ still is). */
-  if ((s->snes_ppu_bgmode & 0xF0u) == 0u) {
-    for (bg = 0u; bg < 3u; bg++) {
-      uint32_t p;
-      if ((enable & (1u << bg)) == 0u) continue;
-      p = snes_m1_bg_pixel(s, bg, x, y);
-      if (p == 0u || snes_win_masked(s, x, bg, screen) != 0u) continue;
-      rank = k_m1_rank[prio3][4u + bg * 2u + (p >> 8)];
-      if (rank > best_rank) {
-        best_rank = rank;
-        best_index = p & 0xFFu;
-        best_layer = bg;
-      }
+  /* BGMODE bits 4-6 independently select 16x16 for BG1-BG3; an unset bit leaves that layer at 8x8 and
+   * bit 7 has no Mode 1 effect (BG4 is not drawn). This compositor is reached only for mode 1. */
+  for (bg = 0u; bg < 3u; bg++) {
+    uint32_t p;
+    if ((enable & (1u << bg)) == 0u) continue;
+    p = (s->snes_ppu_bgmode & (0x10u << bg)) != 0u ? snes_m1_bg_pixel16(s, bg, x, y)
+                                                   : snes_m1_bg_pixel(s, bg, x, y);
+    if (p == 0u || snes_win_masked(s, x, bg, screen) != 0u) continue;
+    rank = k_m1_rank[prio3][4u + bg * 2u + (p >> 8)];
+    if (rank > best_rank) {
+      best_rank = rank;
+      best_index = p & 0xFFu;
+      best_layer = bg;
     }
   }
   if ((enable & 0x10u) != 0u && s->snes_line_obj_color[x] != 0u && snes_win_masked(s, x, 4u, screen) == 0u) {

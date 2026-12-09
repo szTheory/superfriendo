@@ -5169,6 +5169,7 @@ static const case_entry g_cases[] = {
     {"ppu.muldiv-guest", case_ppu_muldiv_guest},
     {"ppu.muldiv-bus", case_ppu_muldiv_bus},
     {"ppu.mode1-bg", case_ppu_mode1_bg},
+    {"ppu.mode1-bg16-quadrants", case_ppu_mode1_bg16_quadrants},
     {"ppu.scroll", case_ppu_scroll},
     {"ppu.window-single", case_ppu_window_single},
     {"ppu.window-invert", case_ppu_window_invert},

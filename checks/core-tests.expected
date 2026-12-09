@@ -130,6 +130,7 @@ ppu.hdma-indirect
 ppu.hdma-linecount
 ppu.hdma-patterns
 ppu.mode1-bg
+ppu.mode1-bg16-quadrants
 ppu.oam-port
 ppu.obj
 ppu.obj-limit

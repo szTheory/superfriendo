@@ -323,6 +323,74 @@ static void case_ppu_mode1_bg(void) {
   free(image2);
 }
 
+/* ---- plan 22-01: Mode 1 16x16 BG tiles (BOOT-01) ----
+ * BGMODE bits 4-6 select 16x16 per BG1-BG3 (bit 7 has no Mode 1 effect). The stored map entry is the
+ * top-left 8x8 quadrant; the other quadrants follow +1/+16/+17 in tile-index space, wrapping mod 0x400.
+ * Whole-cell H/V flip swaps the quadrant then mirrors inside the 8x8. A map screen covers 512x512 pixels
+ * and bit 9 of the masked coordinate selects the screen. These are stated model rules, not hardware facts. */
+
+/* Mode-1 machine with BG1/BG2/BG3 maps at words $0000/$0400/$0800 and characters at $4000/$6000/$8000. */
+static xkq_core_snes *ppu_mode1_bg16_machine(uint32_t bgmode, uint32_t tm, uint8_t **image) {
+  xkq_core_snes *snes = ppu_boot_stopped(image);
+  xkq_core_sys *s = &snes->state;
+  ppu_basic_regs(s, bgmode, tm);
+  pw(s, 0x07u, 0x00u); /* BG1 map at word 0 */
+  pw(s, 0x08u, 0x04u); /* BG2 map at word $0400 */
+  pw(s, 0x09u, 0x08u); /* BG3 map at word $0800 */
+  pw(s, 0x0Bu, 0x32u); /* BG1 characters at byte $4000, BG2 at $6000 */
+  pw(s, 0x0Cu, 0x04u); /* BG3 characters at byte $8000 */
+  cg_put(s, 0u, 0x4000u); /* backdrop */
+  return snes;
+}
+
+/* End forced blank and render the scene. */
+static void ppu_mode1_bg16_finish(xkq_core_snes *snes) {
+  pw(&snes->state, 0x00u, 0x0Fu);
+  ppu_run_frames(&snes->state, 3u);
+}
+
+/* A 16x16 cell renders the four quadrants from one stored top-left entry and the 7/8 boundary pixels. */
+static void case_ppu_mode1_bg16_quadrants(void) {
+  uint8_t *image;
+  uint8_t *image2;
+  xkq_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image); /* mode 1 + BG1 16x16 */
+  xkq_core_snes *control = ppu_mode1_bg16_machine(0x01u, 0x01u, &image2); /* BG1 8x8 control */
+  xkq_core_sys *s = &snes->state;
+  xkq_core_sys *c = &control->state;
+  cg_put(s, 1u, COL_RED);
+  cg_put(s, 2u, COL_GREEN);
+  cg_put(s, 3u, COL_BLUE);
+  cg_put(s, 4u, COL_YELLOW);
+  /* Stored entry tile 0x10 is the top-left quadrant; +1 = 0x11 top-right, +16 = 0x20 bottom-left,
+   * +17 = 0x21 bottom-right. Solid 4bpp tiles at CGRAM pixels 1/2/3/4. */
+  tile_solid(s, 0x4000u, 0x10u, 4u, 1u);
+  tile_solid(s, 0x4000u, 0x11u, 4u, 2u);
+  tile_solid(s, 0x4000u, 0x20u, 4u, 3u);
+  tile_solid(s, 0x4000u, 0x21u, 4u, 4u);
+  vram_put(s, 0x0000u, 0x10u, 0x00u); /* map word 0: tile 0x10, palette 0, no priority */
+  ppu_mode1_bg16_finish(snes);
+  /* Entry ((x)>>4 & 31, (y)>>4 & 31) = (0,0); quadrant ((x>>3)&1, (y>>3)&1). */
+  CHECK(ppu_pixel(s, 2u, 2u) == COL_RED);      /* TL: qx=0,qy=0 -> tile 0x10 */
+  CHECK(ppu_pixel(s, 10u, 2u) == COL_GREEN);   /* TR: qx=1,qy=0 -> tile 0x11 */
+  CHECK(ppu_pixel(s, 2u, 10u) == COL_BLUE);    /* BL: qx=0,qy=1 -> tile 0x20 */
+  CHECK(ppu_pixel(s, 10u, 10u) == COL_YELLOW); /* BR: qx=1,qy=1 -> tile 0x21 */
+  /* Cell boundaries at local 7/8: the quadrant changes exactly between x/y 7 and 8. */
+  CHECK(ppu_pixel(s, 7u, 7u) == COL_RED && ppu_pixel(s, 8u, 7u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 7u, 8u) == COL_BLUE && ppu_pixel(s, 8u, 8u) == COL_YELLOW);
+  /* Changed-input control: BGMODE 0x01 leaves BG1 at 8x8, so x=10 reads map word 1 (empty) -> backdrop. */
+  cg_put(c, 1u, COL_RED);
+  tile_solid(c, 0x4000u, 0x10u, 4u, 1u);
+  vram_put(c, 0x0000u, 0x10u, 0x00u);
+  ppu_mode1_bg16_finish(control);
+  CHECK(ppu_pixel(c, 2u, 2u) == COL_RED);  /* x 0..7 still reads map word 0 */
+  CHECK(ppu_pixel(c, 10u, 2u) == 0x4000u); /* x 8..15 reads map word 1: no entry -> backdrop */
+  CHECK(ppu_pixel(c, 10u, 2u) != COL_GREEN);
+  free(snes);
+  free(control);
+  free(image);
+  free(image2);
+}
+
 /* Scroll registers: write-twice latch through the renderer, the low-three-bit quirk and the 64x32 screen. */
 static void case_ppu_scroll(void) {
   uint8_t *image;
