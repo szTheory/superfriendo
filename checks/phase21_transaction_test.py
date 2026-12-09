@@ -11,6 +11,7 @@ import json
 import multiprocessing
 import os
 import plistlib
+import re
 import signal
 import shutil
 import subprocess
@@ -3751,7 +3752,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 "destination_parent_identity": transaction_module.trusted_directory_identity(destination.resolve().parent),
                 "candidate_identity": owner_module._handoff_target_identity(str(candidate), executable=False),
             }
-            with patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate.read_bytes())):
+            with patch.object(owner_module, "TESTED_MODULE_SHA256", sha256(candidate.read_bytes())):
                 original = owner_module._assessment_binding(request, evidence, identities, app_runtime)
                 changed_request = dict(request, image_revision="image-rev-b")
                 self.assertNotEqual(
@@ -3922,10 +3923,10 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             bundle = executable.resolve().parents[2]
             core_directory = bundle / "Contents" / "Resources" / "cores"
             core_directory.mkdir(parents=True)
-            destination = core_directory / owner_module.PHASE19_TESTED_MODULE_NAME
-            candidate = Path(directory) / "candidate-retention" / "candidate" / owner_module.PHASE19_TESTED_MODULE_NAME
+            destination = core_directory / owner_module.TESTED_MODULE_NAME
+            candidate = Path(directory) / "candidate-retention" / "candidate" / owner_module.TESTED_MODULE_NAME
             candidate.parent.mkdir(parents=True)
-            candidate_bytes = b"synthetic Phase 19 module fixture"
+            candidate_bytes = b"synthetic Phase 25 module fixture"
             destination.write_bytes(candidate_bytes)
             candidate.write_bytes(candidate_bytes)
             owner_config = Path(directory) / "synthetic-owner.cfg"
@@ -3962,7 +3963,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
                 patch.object(owner_module, "inventory_host", return_value=inventory),
                 patch.object(owner_module, "_retroarch_bundle_identity", return_value=application) as verify_app,
-                patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate_bytes)),
+                patch.object(owner_module, "TESTED_MODULE_SHA256", sha256(candidate_bytes)),
             ):
                 resolved = owner_module._resolve_retroarch_app(route_expected, Path(directory))
             verify_app.assert_called_once_with(str(executable.resolve()),)
@@ -3971,6 +3972,17 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             self.assertEqual(resolved["application"]["bundle_identifier"], "com.libretro.RetroArch")
             self.assertEqual(resolved["destination"], str(destination.resolve()))
             self.assertEqual(resolved["candidate_identity"]["sha256"], sha256(candidate_bytes))
+            stale_phase19 = "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61"
+            self.assertNotEqual(sha256(candidate_bytes), stale_phase19)
+            with (
+                patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
+                patch.object(owner_module, "inventory_host", return_value=inventory),
+                patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
+                patch.object(owner_module, "TESTED_MODULE_SHA256", stale_phase19),
+                self.assertRaises(owner_module.PrivateInputError) as stale_candidate,
+            ):
+                owner_module._resolve_retroarch_app(route_expected, Path(directory))
+            self.assertEqual(stale_candidate.exception.reason, "runtime.candidate-invalid")
             for process_cdhash in ("b" * 40, None):
                 bad_inventory = dict(
                     inventory,
@@ -3980,7 +3992,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
                     patch.object(owner_module, "inventory_host", return_value=bad_inventory),
                     patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
-                    patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate_bytes)),
+                    patch.object(owner_module, "TESTED_MODULE_SHA256", sha256(candidate_bytes)),
                     self.assertRaises(owner_module.PrivateInputError) as mismatch,
                 ):
                     owner_module._resolve_retroarch_app(route_expected, Path(directory))
@@ -3992,7 +4004,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
                 patch.object(owner_module, "inventory_host", return_value=inventory),
                 patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
-                patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate_bytes)),
+                patch.object(owner_module, "TESTED_MODULE_SHA256", sha256(candidate_bytes)),
                 self.assertRaises(owner_module.PrivateInputError),
             ):
                 owner_module._resolve_retroarch_app(route_expected, Path(directory))
@@ -4005,10 +4017,25 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
                 patch.object(owner_module, "inventory_host", return_value=inventory),
                 patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
-                patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate_bytes)),
+                patch.object(owner_module, "TESTED_MODULE_SHA256", sha256(candidate_bytes)),
                 self.assertRaises(owner_module.PrivateInputError),
             ):
                 owner_module._resolve_retroarch_app(route_expected, Path(directory))
+
+    def test_phase25_module_repin_provenance_matches_the_pin(self) -> None:
+        document = (
+            owner_module.REPO_ROOT / "docs/evidence/phase25-module-repin.md"
+        ).read_text(encoding="utf-8")
+        commit = re.search(r"^- source commit: `([0-9a-f]{40})`$", document, re.MULTILINE)
+        self.assertIsNotNone(commit, "provenance must record the exact source commit")
+        self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
+        self.assertIn(owner_module.TESTED_MODULE_SHA256, document)
+        self.assertIn("package_manifest_sha256", document)
+        self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
+        self.assertNotEqual(
+            owner_module.TESTED_MODULE_SHA256,
+            "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61",
+        )
 
     def test_private_handoff_is_record_bound_and_consumed_once(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-handoff-store-") as directory:
@@ -4356,7 +4383,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     "none",
                     identities,
                 )),
-                patch.object(owner_module, "PHASE19_TESTED_MODULE_SHA256", sha256(candidate_bytes)),
+                patch.object(owner_module, "TESTED_MODULE_SHA256", sha256(candidate_bytes)),
                 patch.object(owner_module, "_resolve_retroarch_app", side_effect=resolve_runtime),
                 patch.object(owner_module, "_assessment_binding", return_value=binding),
                 patch.object(owner_module, "run_shared_transaction", return_value=transaction_result) as run_shared,
@@ -4373,6 +4400,13 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                     execute=True,
                     expected_handoff_binding="0" * 64,
                 )
+                with patch.object(owner_module, "TESTED_MODULE_SHA256", "f" * 64):
+                    wrong_candidate = owner_module._assess(
+                        request,
+                        stage="run",
+                        execute=True,
+                        expected_handoff_binding=binding,
+                    )
 
             self.assertEqual(record["status"], "eligible")
             self.assertEqual(record["effects"], {"install": 1, "launch": 1, "shutdown": 1, "restore": 0})
@@ -4380,6 +4414,14 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             self.assertTrue(run_shared.call_args.args[0].name.startswith("xkq-phase21-owner-"))
             self.assertTrue(transaction_module.validate_observation_record(record))
             self.assertEqual((mismatched["status"], mismatched["decision_reason"]), ("blocked", "runtime.identity-changed"))
+            self.assertEqual(
+                (wrong_candidate["status"], wrong_candidate["decision_reason"]),
+                ("blocked", "runtime.candidate-invalid"),
+            )
+            self.assertEqual(
+                wrong_candidate["effects"], {"install": 0, "launch": 0, "shutdown": 0, "restore": 0}
+            )
+            self.assertEqual(wrong_candidate["attempt_count"], 0)
             self.assertEqual(run_shared.call_count, 1)
 
     def test_public_record_validator_enforces_sanitized_no_launch_contract(self) -> None:

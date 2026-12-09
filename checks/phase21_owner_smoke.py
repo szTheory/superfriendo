@@ -75,9 +75,13 @@ LOG_DRAIN_CONFIRMATION_RESERVE_SECONDS = 15.0
 CHILD_STOP_SECONDS = 3.0
 RETROARCH_BUNDLE_IDENTIFIERS = {"com.libretro.RetroArch", "com.libretro.dist.RetroArch"}
 RETROARCH_TEAM_IDENTIFIERS = {"UK699V5ZS8"}
-# The module identity recorded by Phase 19's successful SRAM contract.
-PHASE19_TESTED_MODULE_SHA256 = "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61"
-PHASE19_TESTED_MODULE_NAME = "xkq_libretro.dylib"
+# The exact module identity recorded by the Phase 25 re-pin. Provenance (source
+# commit, build command, module and fixture hashes) is in
+# docs/evidence/phase25-module-repin.md. A candidate that does not carry this
+# hash refuses with runtime.candidate-invalid before install, spawn or any
+# owner effect.
+TESTED_MODULE_SHA256 = "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221"
+TESTED_MODULE_NAME = "xkq_libretro.dylib"
 _JSON_PREFIX = "# Phase 21 owner-local first-screen observation\n\nSanitized, allowlist-only machine record. Private image, source, module, process, window, and log identities are excluded.\n\n```json\n"
 _JSON_SUFFIX = "```\n"
 _READINESS = re.compile(
@@ -3948,16 +3952,16 @@ def _resolve_retroarch_app(route_expected: Mapping[str, Any], root: Path) -> dic
         app["executable"], executable=True, trusted_application=app
     )
     core_directory, config_identity = _configured_core_directory(route_expected["owner_config"], app)
-    destination = core_directory / PHASE19_TESTED_MODULE_NAME
+    destination = core_directory / TESTED_MODULE_NAME
     destination_identity = _handoff_target_identity(str(destination), executable=False)
     try:
         destination_parent_identity = trusted_directory_identity(core_directory)
     except Exception as exc:
         raise PrivateInputError("runtime.route-unverified") from exc
-    candidate = root / "candidate-retention" / "candidate" / PHASE19_TESTED_MODULE_NAME
+    candidate = root / "candidate-retention" / "candidate" / TESTED_MODULE_NAME
     candidate_identity = _handoff_target_identity(str(candidate), executable=False)
-    if candidate_identity["sha256"] != PHASE19_TESTED_MODULE_SHA256:
-        raise PrivateInputError("runtime.identity-changed")
+    if candidate_identity["sha256"] != TESTED_MODULE_SHA256:
+        raise PrivateInputError("runtime.candidate-invalid")
     return {
         "application": app,
         "executable": app["executable"],
@@ -4005,14 +4009,17 @@ def _assessment_binding(
         _config_bytes, owner_config_identity = _read_verified_regular_bytes(
             Path(config_path), limit=1024 * 1024, allowed_uids={os.getuid()}
         )
+    except PrivateInputError:
+        raise
     except Exception as exc:
         raise PrivateInputError("runtime.identity-changed") from exc
+    if candidate_identity["sha256"] != TESTED_MODULE_SHA256:
+        raise PrivateInputError("runtime.candidate-invalid")
     if (
         executable_identity != app_runtime["executable_identity"]
         or destination_identity != app_runtime["destination_identity"]
         or destination_parent_identity != app_runtime["destination_parent_identity"]
         or candidate_identity != app_runtime["candidate_identity"]
-        or candidate_identity["sha256"] != PHASE19_TESTED_MODULE_SHA256
         or owner_config_identity != app_runtime["owner_config_identity"]
         or config_path != route["owner_config"]
     ):
@@ -4487,13 +4494,14 @@ def _assess(
                                 executable=True,
                                 trusted_application=app_runtime["application"],
                             )
+                            if candidate_identity["sha256"] != TESTED_MODULE_SHA256:
+                                raise PrivateInputError("runtime.candidate-invalid")
                             if (
                                 candidate_file_identity != app_runtime["candidate_identity"]
                                 or candidate_identity != {
                                     "size": app_runtime["candidate_identity"]["size"],
                                     "sha256": app_runtime["candidate_identity"]["sha256"],
                                 }
-                                or candidate_identity["sha256"] != PHASE19_TESTED_MODULE_SHA256
                                 or destination_identity != app_runtime["destination_identity"]
                                 or destination_parent_identity != app_runtime["destination_parent_identity"]
                                 or executable_identity != app_runtime["executable_identity"]
@@ -4601,7 +4609,7 @@ def _assess(
                                     )
                                     and Path(app_runtime["destination"]).parent
                                     == Path(app_runtime["core_directory"])
-                                    and Path(app_runtime["destination"]).name == PHASE19_TESTED_MODULE_NAME
+                                    and Path(app_runtime["destination"]).name == TESTED_MODULE_NAME
                                 ),
                                 "task_route": lambda child: _derive_spawned_route(
                                     child,
