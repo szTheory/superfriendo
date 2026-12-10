@@ -73,3 +73,37 @@ The prior Phase 25 pin
 `168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221` is no
 longer accepted: a candidate carrying that hash refuses with
 `runtime.candidate-invalid` before install, spawn or any owner effect.
+
+## Re-run on the re-pinned module
+
+Date: 2026-12-10 (UTC). Host: macOS arm64. Every command ran on the clean
+commit `421049d` (Task 1 committed, `git status --porcelain` empty) against the
+module SHA-256
+`fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26`, equal to
+`TESTED_MODULE_SHA256`. Each contract invocation prints the same
+`module_sha256`; the `package_manifest_sha256` below is the run-specific build
+product and is not a gate.
+
+| # | command | exit | result |
+|---|---------|------|--------|
+| 1 | `bash checks/libretro-contract.sh --case sram` | 0 | `1..13`, no `not ok`; `PASS: exact module SRAM contract cases completed`; `SRAM-MODULE-IDENTITY: unchanged-before-and-after-contract=pass` |
+| 2 | `bash checks/libretro-contract.sh --case lifecycle` | 0 | `1..4`, no `not ok`; `PASS: moved headless runner and exact module independently reproduced the S0 diagnostic signals` |
+| 3 | `bash checks/libretro-contract.sh --case outputs` | 0 | `1..5`, no `not ok`; `PASS: optional arm64 Libretro module linked from the relocated normal package`, `PASS: exact module matched the public facade and moved headless output`, `PASS: moved headless runner and exact module independently reproduced the S0 diagnostic signals` |
+| 4 | `bash checks/libretro-contract.sh --preflight-sram` | 0 | `SRAM-PREFLIGHT: fixture-identity=pass case-declarations=pass package-preparation=not-entered` |
+| 5 | `bash checks/libretro-contract.sh --preflight-sram-control` | 0 | `SRAM-PREFLIGHT-CONTROL: missing-case=detected wrong-identity=detected nonempty-retention=refused acl-retention=refused package-preparation=not-entered` |
+| 6 | `bash checks/libretro-boot.sh` | 0 | `ok 1..6` guest/status/video/input/audio/refused-load for base, boot-tile16 and boot-mosaic; `ok 1 - libretro.boot-frame-export`; `PASS: exact module delivered the boot-envelope guest report, progress, frame, input, audio and refused-load property from the relocated package (module sha256=fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26 bytes=158832)` |
+| 7 | `bash checks/libretro-boot.sh --control` | 1 (expected) | five export controls each failed for their own reason: `libretro.boot-frame-export-missing`, `-short`, `-format`, `-vacuous`, `-refused`; final `FAIL-REASON: libretro.boot-control-detected all six signal assertions and the five frame-export assertions failed for their intended reasons` |
+| 8 | `bash checks/core-mutants.sh --preflight` | 0 | `core-mutants preflight: 101 mutants, 1 survival control; source edits and expected cases verified` |
+| 9 | `bash scripts/check.sh --lane required --require-clean` | 0 | `check run=20261210T044850Z-14221 lane=required tree=97967cf6ce9515a8 worktree=clean`; `CHECK RESULT: PASS (53/53 required, 53 controls, lane=required) run=20261210T044850Z-14221` |
+| 10 | `cd checks && PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v phase21_transaction_test.OwnerSmokeBridgeTests phase21_transaction_test.TransactionRecoveryTests` | 0 | `Ran 97 tests`, `OK` |
+
+The re-run `ARTIFACT-IDENTITY` line from command 1 (module identity equal to the
+pin; the package manifest is specific to this rebuild):
+
+```
+ARTIFACT-IDENTITY: module_sha256=fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26 package_manifest_sha256=43eedd324b42de95e92e4b823403146a13ad80745fe73a7d0fde1ce07e0f7b9a fixture_sha256=a8f3e9eb6a3a43ad4e0f36f4b9c359509afb3f15a91e4c8cf939e7ab1bb4478a fixture_bytes=32768 header_revision=ae22debd425c33fe355ac2e51d9a140d7e8b3fa6 header_sha256=469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da
+```
+
+The export path used by the boot case lives only in the check's task-owned
+temporary directory; no frame bytes, exported file or private path is recorded
+here.
