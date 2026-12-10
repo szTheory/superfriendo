@@ -195,6 +195,20 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - comparison limits: two traces without a footer line that are equal report SAME (a truncated pair is not detected), and two traces of different recordings that agree on every step column print a NOTE identity line and then SAME with exit 0, so a caller must read the NOTE and not only the exit status
   - any native-versus-WASM trace equality: the one WASI window (37678e6) compared snapshots only, not traces
 
+### fault-provenance-001
+- status: current
+- profile: diagnostic-only
+- rung: L0 (diagnostic)
+- statement: the model machine reports the first fault's stage, PC, PBR, opcode and clock via the facade read; cpu-invariant, sched/time-range and cpu-unimplemented stages are exercised; digests are unchanged
+- evidence: fault-provenance (inventory rung L0), core-tests (inventory rung L0), consumer-ctest (inventory rung L0), trace-determinism (inventory rung L0)
+- not tested (6):
+  - the decode stage and the bus stage are defensive: no real opcode reaches the decode default and the two bus time-range sites are guarded by the scheduler, so neither stage is exercised by a real opcode or bus fault
+  - the real-opcode unimplemented path is untested because all 256 opcodes are implemented; the cpu-unimplemented stage is exercised only through a direct xkq_core_fault_set call in a core test, not by a guest opcode
+  - the event and dma stages are routed through the capture helper but are not directly asserted by a fault case; only the scheduler time-range, cpu-invariant and direct-helper cpu-unimplemented stages are exercised
+  - no end-to-end guest-forced fault exists: the public facade cannot raise a core fault and no test-only injection is in the production API (FAULT-F01 deferred), so the runner fault path is proven through a forced record at the read seam, not a real guest fault
+  - this is a model statement (L0) about the diagnostic-only model machine: no hardware, console revision, timing, audio fidelity, commercial compatibility or other profile is claimed or tested
+  - the record is not serialized: a faulted machine is refused by snapshot and no provenance field is part of xkq-save-v1, so a snapshot or replay cannot carry the first-fault record
+
 ### l0-harness-001
 - status: current
 - profile: diagnostic-only
@@ -357,7 +371,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 
 ## Totals
 
-Claims: 20 (L0 x14, L1 x2, L4 x4)
+Claims: 21 (L0 x15, L1 x2, L4 x4)
 
 ## Not covered by this report
 
@@ -365,5 +379,5 @@ Claims: 20 (L0 x14, L1 x2, L4 x4)
 - Owner-local claims are citable only on their recorded run.
 - No entry here is a hardware claim.
 - Mutant kills prove single-line substitutions only (DEV2-M6, `checks/mutants.tsv`).
-- `consumer/replay.c` (2891 lines, ten touched in Phase 8) and `checks/wasm-replay.sh` are guarded by their own controls, not by mutants.
+- `consumer/replay.c` (3200 lines, ten touched in Phase 8) and `checks/wasm-replay.sh` are guarded by their own controls, not by mutants.
 - The snapshot parser is fuzzed in the scheduled seeded row `fuzz-snapshot-parser`, which no claim cites (not coverage guided; S0 only).

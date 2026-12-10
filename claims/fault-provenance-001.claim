@@ -1,0 +1,16 @@
+id=fault-provenance-001
+status=current
+profile=diagnostic-only
+rung=L0
+statement=the model machine reports the first fault's stage, PC, PBR, opcode and clock via the facade read; cpu-invariant, sched/time-range and cpu-unimplemented stages are exercised; digests are unchanged
+evidence=fault-provenance
+evidence=core-tests
+evidence=consumer-ctest
+evidence=trace-determinism
+not_tested=the decode stage and the bus stage are defensive: no real opcode reaches the decode default and the two bus time-range sites are guarded by the scheduler, so neither stage is exercised by a real opcode or bus fault
+not_tested=the real-opcode unimplemented path is untested because all 256 opcodes are implemented; the cpu-unimplemented stage is exercised only through a direct xkq_core_fault_set call in a core test, not by a guest opcode
+not_tested=the event and dma stages are routed through the capture helper but are not directly asserted by a fault case; only the scheduler time-range, cpu-invariant and direct-helper cpu-unimplemented stages are exercised
+not_tested=no end-to-end guest-forced fault exists: the public facade cannot raise a core fault and no test-only injection is in the production API (FAULT-F01 deferred), so the runner fault path is proven through a forced record at the read seam, not a real guest fault
+not_tested=this is a model statement (L0) about the diagnostic-only model machine: no hardware, console revision, timing, audio fidelity, commercial compatibility or other profile is claimed or tested
+not_tested=the record is not serialized: a faulted machine is refused by snapshot and no provenance field is part of xkq-save-v1, so a snapshot or replay cannot carry the first-fault record
+reviewed=2026-12-10
