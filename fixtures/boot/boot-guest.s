@@ -27,6 +27,10 @@
 ;   VARIANT_WRONG_UPLOAD     write running index + 1 -> the index-echo poll never matches (bit 2)
 ;   VARIANT_FRAME_CONTROL    write TM with the BG2 and OBJ bits cleared -> those pixels become the backdrop
 ;   VARIANT_WRONG_REGISTER   write CGWSEL/CGADSUB = 0 -> the normally blended band pixel is plain
+;   VARIANT_LIVE             keep the base scene but move one 16x16 OBJ through a bounded $4212 frame loop
+;                            and step CGRAM 129 through four colours; write the 24-byte shadow at $1F40 and
+;                            suppress the base extended block/scene shadows (they share that region)
+;   VARIANT_LIVE_CONTROL     same scene, static and muted: the loop waits on $4212 but writes nothing
 
 .p816
 .smart -
@@ -85,8 +89,13 @@ A1T0L    = $4302
 A1B0     = $4304
 DAS0L    = $4305
 
-; direct-page scratch (D = $0000): $00/$01 failure bits, $02/$03 CGRAM readback
+; direct-page scratch (D = $0000): $00/$01 failure bits, $02/$03 CGRAM readback,
+; $10-$13 live 32-bit frame counter, $14-$18 live loop scratch
 FAIL     = $00
+LIVE_XVAL      = $14     ; live loop: current object x (u8)
+LIVE_PHASEVAL  = $15     ; live loop: current palette phase (u16 at $15/$16)
+LIVE_CGLO      = $17     ; live loop: selected colour low/high byte
+LIVE_CGHI      = $18
 
 .macro ACC8
   sep #$20
@@ -117,6 +126,54 @@ FAIL     = $00
 .macro SHADOW8 dst, val
   lda #val
   sta dst
+.endmacro
+
+; write the live shadow's sound fields (FLG/DIR/MVOL/pitch/note/KON/KOFF). The control keeps the muted
+; LIVE_CONTROL_* values; Plan 04 replaces the live LIVE_* values with the DSP program values.
+.macro LIVE_SOUND_FIELDS
+.ifdef VARIANT_LIVE_CONTROL
+  lda #LIVE_CONTROL_FLG
+  sta LIVE_SH_FLG
+  lda #LIVE_CONTROL_DIR
+  sta LIVE_SH_DIR
+  lda #LIVE_CONTROL_MVOL
+  sta LIVE_SH_MVOL
+  lda #<LIVE_CONTROL_PITCH
+  sta LIVE_SH_PITCH
+  lda #>LIVE_CONTROL_PITCH
+  sta LIVE_SH_PITCH+1
+  lda #LIVE_CONTROL_NOTE
+  sta LIVE_SH_NOTE
+  lda #<LIVE_CONTROL_KON_COUNT
+  sta LIVE_SH_KON
+  lda #>LIVE_CONTROL_KON_COUNT
+  sta LIVE_SH_KON+1
+  lda #<LIVE_CONTROL_KOFF_COUNT
+  sta LIVE_SH_KOFF
+  lda #>LIVE_CONTROL_KOFF_COUNT
+  sta LIVE_SH_KOFF+1
+.else
+  lda #LIVE_FLG
+  sta LIVE_SH_FLG
+  lda #LIVE_DIR
+  sta LIVE_SH_DIR
+  lda #LIVE_MVOL
+  sta LIVE_SH_MVOL
+  lda #<LIVE_PITCH
+  sta LIVE_SH_PITCH
+  lda #>LIVE_PITCH
+  sta LIVE_SH_PITCH+1
+  lda #LIVE_NOTE
+  sta LIVE_SH_NOTE
+  lda #<LIVE_KON_COUNT
+  sta LIVE_SH_KON
+  lda #>LIVE_KON_COUNT
+  sta LIVE_SH_KON+1
+  lda #<LIVE_KOFF_COUNT
+  sta LIVE_SH_KOFF
+  lda #>LIVE_KOFF_COUNT
+  sta LIVE_SH_KOFF+1
+.endif
 .endmacro
 
 .segment "CODE"
@@ -583,9 +640,53 @@ Reset:
 @vbl_ok:
   lda #INIDISP_VAL
   sta INIDISP
+.ifndef VARIANT_LIVE
   lda #FRAME_READY
   sta EXT_FRAME
+.else
+  ; ============================ live variant setup (GUEST-01/02/04) ============================
+  ; The base extended block and scene shadows are suppressed for this variant: the 24-byte live shadow
+  ; at $1F40 overlaps them (EXT_FRAME at $1F4C is the shadow's MVOL byte). Only the 16-byte $1F00
+  ; report is shared. Start OAM slot 0 at x 0 with colour 0, zero the guest frame counter and write the
+  ; initial shadow (frame 0, x 0, phase 0) so the first displayed frame is the loop's frame 0.
+  stz OAMADDL
+  stz OAMADDH
+  stz OAMDATA               ; x
+  lda #LIVE_OBJ_Y
+  sta OAMDATA               ; y (top - 1)
+  lda #LIVE_OBJ_TILE
+  sta OAMDATA               ; tile
+  lda #LIVE_OBJ_ATTR
+  sta OAMDATA               ; attr: priority 3, palette 0
+  lda #LIVE_CG_INDEX
+  sta CGADD
+  lda #<LIVE_COLOUR_0
+  sta CGDATA
+  lda #>LIVE_COLOUR_0
+  sta CGDATA
+  stz LIVE_FRAME_LO
+  stz LIVE_FRAME_LO+1
+  stz LIVE_FRAME_HI
+  stz LIVE_FRAME_HI+1
+  stz LIVE_SH_FRAME
+  stz LIVE_SH_FRAME+1
+  stz LIVE_SH_FRAME+2
+  stz LIVE_SH_FRAME+3
+  stz LIVE_SH_X
+  stz LIVE_SH_X+1
+  lda #LIVE_OBJ_Y
+  sta LIVE_SH_Y
+  stz LIVE_SH_Y+1
+  stz LIVE_SH_PHASE
+  stz LIVE_SH_PHASE+1
+  LIVE_SOUND_FIELDS
+  stz LIVE_SH_PAD
+  stz LIVE_SH_PAD+1
+  stz LIVE_SH_PAD+2
+  stz LIVE_SH_PAD+3
+.endif
 
+.ifndef VARIANT_LIVE
   ; ---- scene shadows at $1F50 (the values the guest wrote; the model re-derives each from consts.inc)
   SHADOW8 EXT_BGMODE, BGMODE_VAL
   SHADOW8 EXT_BG1SC, BG1SC_VAL
@@ -666,6 +767,7 @@ Reset:
   SHADOW8 EXT_CGADSUB, CGADSUB_OFF
   SHADOW8 EXT_HDMAEN, HDMAEN_OFF
 .endif
+.endif                          ; VARIANT_LIVE: no base scene shadows
 
   ; ============================ semantic report ============================
   ; Write every report field before the verdict: boot_run_to_verdict() stops as soon as RPT_VERDICT
@@ -673,14 +775,20 @@ Reset:
   ACC8
   lda #RPT_VERSION_VAL
   sta RPT_VERSION
+.ifndef VARIANT_LIVE
   ACC16
   lda #EXT_MAGIC_VAL
   sta EXT_MAGIC
   lda #SCENE_BACKDROP
   sta EXT_SCENE            ; scene shadow: the authored backdrop colour
+.else
+  ACC16
+.endif
   lda FAIL
   sta RPT_FAILURE
+.ifndef VARIANT_LIVE
   sta EXT_FAILURE
+.endif
   ; verdict: PASS ($600D) iff no failure bit was set
   lda FAIL
   bne @fail_v
@@ -692,9 +800,101 @@ Reset:
   sta RPT_VERDICT
   ACC8
 
+.ifndef VARIANT_LIVE
   ; idle: the PPU renders every frame from the static register/VRAM/CGRAM/OAM state
 @idle:
   bra @idle
+.else
+  ; ============================ live frame loop (GUEST-02/04) ============================
+  ; One bounded work block per $4212 clear->set vblank edge, driven by the guest frame counter only
+  ; (never host time). The control variant waits on the same edge but writes nothing, so its initial
+  ; shadow (frame 0, x 0, phase 0, muted) is the final state.
+  jmp @live_loop
+@live_loop:
+@lwait_clear:
+  lda HVBJOY
+  and #$80
+  bne @lwait_clear
+@lwait_set:
+  lda HVBJOY
+  and #$80
+  beq @lwait_set
+  ; increment the 32-bit guest frame counter (direct page $10-$13)
+  inc LIVE_FRAME_LO
+  bne @lcnt_done
+  inc LIVE_FRAME_LO+1
+  bne @lcnt_done
+  inc LIVE_FRAME_HI
+  bne @lcnt_done
+  inc LIVE_FRAME_HI+1
+@lcnt_done:
+  ; x = (frame_low & LIVE_X_MASK) << 2
+  lda LIVE_FRAME_LO
+  and #LIVE_X_MASK
+  asl
+  asl
+  sta LIVE_XVAL
+  ; phase = frame >> LIVE_PHASE_SHIFT (16-bit low word; the bounded run stays below 65536)
+  ACC16
+  lda LIVE_FRAME_LO
+  .repeat LIVE_PHASE_SHIFT
+  lsr
+  .endrepeat
+  sta LIVE_PHASEVAL
+  ACC8
+  ; colour = LiveColours[(phase & 3) * 2]
+  lda LIVE_PHASEVAL
+  and #$03
+  asl
+  tax
+  lda LiveColours,x
+  sta LIVE_CGLO
+  lda LiveColours+1,x
+  sta LIVE_CGHI
+  ; OAM slot 0: rewrite x, y, tile, attr only (the high table and the 16x16 size bit stay as authored)
+  stz OAMADDL
+  stz OAMADDH
+  lda LIVE_XVAL
+  sta OAMDATA
+  lda #LIVE_OBJ_Y
+  sta OAMDATA
+  lda #LIVE_OBJ_TILE
+  sta OAMDATA
+  lda #LIVE_OBJ_ATTR
+  sta OAMDATA
+  ; CGRAM 129 low/high
+  lda #LIVE_CG_INDEX
+  sta CGADD
+  lda LIVE_CGLO
+  sta CGDATA
+  lda LIVE_CGHI
+  sta CGDATA
+  ; rewrite the 24-byte shadow: frame, x, y, phase, pre-sound fields, zero pad
+  lda LIVE_FRAME_LO
+  sta LIVE_SH_FRAME
+  lda LIVE_FRAME_LO+1
+  sta LIVE_SH_FRAME+1
+  lda LIVE_FRAME_HI
+  sta LIVE_SH_FRAME+2
+  lda LIVE_FRAME_HI+1
+  sta LIVE_SH_FRAME+3
+  lda LIVE_XVAL
+  sta LIVE_SH_X
+  stz LIVE_SH_X+1
+  lda #LIVE_OBJ_Y
+  sta LIVE_SH_Y
+  stz LIVE_SH_Y+1
+  lda LIVE_PHASEVAL
+  sta LIVE_SH_PHASE
+  lda LIVE_PHASEVAL+1
+  sta LIVE_SH_PHASE+1
+  LIVE_SOUND_FIELDS
+  stz LIVE_SH_PAD
+  stz LIVE_SH_PAD+1
+  stz LIVE_SH_PAD+2
+  stz LIVE_SH_PAD+3
+  jmp @live_loop
+.endif
 
 Stub:
   rti
@@ -706,6 +906,12 @@ SpcPayload:
   .byte SPC_PAYLOAD_12, SPC_PAYLOAD_13, SPC_PAYLOAD_14, SPC_PAYLOAD_15, SPC_PAYLOAD_16, SPC_PAYLOAD_17
 Assets:
   .incbin "boot-assets.bin"
+
+.ifdef VARIANT_LIVE
+; ---- live variant colour table (original, authored here; four 15-bit BGR words, little-endian) ----
+LiveColours:
+  .word LIVE_COLOUR_0, LIVE_COLOUR_1, LIVE_COLOUR_2, LIVE_COLOUR_3
+.endif
 
 .ifdef VARIANT_TILE16
 ; ---- 16x16 variant art (original, authored here; never part of the shared assets blob) ----

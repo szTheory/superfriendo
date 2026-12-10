@@ -5077,6 +5077,7 @@ static void case_s0_timeline_overflow(void) {
 #include "cart_cases.h"
 #ifdef XKQ_BOOT_CASES
 #include "boot_cases.h"
+#include "boot_live_cases.h"
 #endif
 
 typedef struct case_entry {
@@ -5360,6 +5361,8 @@ static const case_entry g_cases[] = {
 #ifdef XKQ_BOOT_CASES
     {"boot.handshake", case_boot_handshake},
     {"boot.handshake-control", case_boot_handshake_control},
+    {"boot.live-frame", case_boot_live_frame},
+    {"boot.live-report", case_boot_live_report},
     {"boot.upload-control", case_boot_upload_control},
     {"boot.frame", case_boot_frame},
     {"boot.frame-control", case_boot_frame_control},

@@ -4,6 +4,8 @@
 # ROM needs the pinned cc65, which the install-free required lane must not require.
 boot.handshake
 boot.handshake-control
+boot.live-frame
+boot.live-report
 boot.upload-control
 boot.frame
 boot.frame-control

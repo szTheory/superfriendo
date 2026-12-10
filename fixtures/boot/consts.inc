@@ -164,6 +164,55 @@ HDMA_BANDS       = 13
 HDMA_BASE        = $80     ; blue enable bit + value 0; band k writes $80 + k (blue = k, 0..12)
 HDMA_LAST_BLUE   = 12      ; last band (lines 192..207) and the held lines 208..223
 
+; ---- boot-live variant (GUEST-01/02/04): a bounded $4212 clear->set frame loop with one moving 16x16
+; OBJ, a four-entry CGRAM-129 colour cycle and a 24-byte semantic shadow at $7E:1F40. Additive only:
+; the base/tile16/mosaic builds assemble none of this, so their ROMs stay byte-identical.
+LIVE_FRAME_LO    = $10     ; 32-bit guest frame counter, direct page bytes $10-$13
+LIVE_FRAME_HI    = $12
+LIVE_X_MASK      = 63      ; x = (frame & 63) * 4 -> a 64-frame horizontal period with wraparound
+LIVE_PIXEL_STEP  = 4
+LIVE_PHASE_SHIFT = 4       ; palette phase = frame >> 4
+LIVE_PERIOD      = 64      ; four colours x 16 frames
+LIVE_OBJ_Y       = 63      ; OAM y byte (top - 1); the 16x16 OBJ covers lines 64..79
+LIVE_OBJ_TILE    = 0
+LIVE_OBJ_ATTR    = $30     ; priority 3, palette 0 (the rank the mosaic variant already proves)
+LIVE_CG_INDEX    = 129     ; OBJ palette 0, pixel 1
+LIVE_COLOUR_0    = $7c1f   ; 15-bit BGR magenta (31,0,31)
+LIVE_COLOUR_1    = $7fe0   ; cyan (0,31,31)
+LIVE_COLOUR_2    = $7fff   ; white (31,31,31)
+LIVE_COLOUR_3    = $001f   ; red (31,0,0)
+; live shadow at $7E:1F40 (24 bytes, little-endian). The base extended block and scene shadows are
+; suppressed for VARIANT_LIVE because this record overlaps $1F40-$1F57; only the $1F00 report is shared.
+LIVE_SH_FRAME    = $1F40   ; u32 guest frame index
+LIVE_SH_X        = $1F44   ; u16 object x
+LIVE_SH_Y        = $1F46   ; u16 OAM y byte
+LIVE_SH_PHASE    = $1F48   ; u16 palette phase (frame >> 4)
+LIVE_SH_FLG      = $1F4A   ; u8
+LIVE_SH_DIR      = $1F4B   ; u8
+LIVE_SH_MVOL     = $1F4C   ; u8
+LIVE_SH_PITCH    = $1F4D   ; u16
+LIVE_SH_NOTE     = $1F4F   ; u8
+LIVE_SH_KON      = $1F50   ; u16 key-on count
+LIVE_SH_KOFF     = $1F52   ; u16 key-off count
+LIVE_SH_PAD      = $1F54   ; u32 explicit zero pad
+LIVE_SHADOW_SIZE = 24
+; pre-sound shadow values. Plan 04 replaces the live values with the DSP program values; the control
+; keeps the muted LIVE_CONTROL_* values so its shadow never moves.
+LIVE_FLG         = $E0
+LIVE_DIR         = 0
+LIVE_MVOL        = 0
+LIVE_PITCH       = 0
+LIVE_NOTE        = 0
+LIVE_KON_COUNT   = 0
+LIVE_KOFF_COUNT  = 0
+LIVE_CONTROL_FLG         = $E0
+LIVE_CONTROL_DIR         = 0
+LIVE_CONTROL_MVOL        = 0
+LIVE_CONTROL_PITCH       = 0
+LIVE_CONTROL_NOTE        = 0
+LIVE_CONTROL_KON_COUNT   = 0
+LIVE_CONTROL_KOFF_COUNT  = 0
+
 ; ---- failure bits (bit 0 signature, bit 1 command echo, bit 2 index echo, bit 3 execute echo,
 ;      bit 4 program ack, bit 5 PPU readback)
 FAIL_SIG         = $0001

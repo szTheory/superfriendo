@@ -90,8 +90,17 @@ static void load_consts(const char *path) {
 
 /* ---- inputs.spec: the shared `set`/`run` grammar; the boot run has no events ---- */
 static long V0, FRAME, EVOFF, FIRST_NMI, CAPTURE;
+static long live_first_video_frame;
 static long run_nmis, run_end;
 static int run_found;
+
+/* The run line a variant records: boot-live and boot-live-control are their own runs; every existing
+ * variant keeps the base `boot` run, so the base trace and expect output are unchanged. */
+static const char *run_for_variant(const char *variant) {
+  if (strcmp(variant, "boot-live") == 0) return "boot-live";
+  if (strcmp(variant, "boot-live-control") == 0) return "boot-live-control";
+  return "boot";
+}
 
 static void load_inputs(const char *path, const char *run) {
   FILE *f = fopen(path, "r");
@@ -109,6 +118,7 @@ static void load_inputs(const char *path, const char *run) {
       else if (!strcmp(nm, "EVOFF")) EVOFF = a;
       else if (!strcmp(nm, "FIRST_NMI")) FIRST_NMI = a;
       else if (!strcmp(nm, "CAPTURE")) CAPTURE = a;
+      else if (!strcmp(nm, "LIVE_FIRST_VIDEO_FRAME")) live_first_video_frame = a;
       else { fprintf(stderr, "boot-model: unknown set %s\n", nm); exit(1); }
     } else if (strncmp(line, "run ", 4) == 0 && sscanf(line, "run %31s %ld %ld", rn, &a, &b) == 3) {
       if (!strcmp(rn, run)) { run_nmis = a; run_end = b; run_found = 1; }
@@ -240,7 +250,7 @@ static void derive_variant(const char *variant, const uint8_t ack[4], int len, e
   e->ext_frame = 1;
   memset(e->ext_ack, 0, 4);
   if (!strcmp(variant, "boot") || !strcmp(variant, "boot-wrong-register") || !strcmp(variant, "boot-tile16") ||
-      !strcmp(variant, "boot-mosaic")) {
+      !strcmp(variant, "boot-mosaic") || !strcmp(variant, "boot-live") || !strcmp(variant, "boot-live-control")) {
     e->failure = 0;
     e->ext_sig = sig;
     e->ext_cmd = cmd;
@@ -371,7 +381,7 @@ int main(int argc, char **argv) {
   variant = argv[4];
   mode = argv[5];
   load_consts(argv[1]);
-  load_inputs(argv[2], "boot");
+  load_inputs(argv[2], run_for_variant(variant));
   scene = load_backdrop(argv[3]);
   load_hdma(argv[3]);
   len = (int)con("SPC_PAYLOAD_LEN");
@@ -414,6 +424,8 @@ int main(int argc, char **argv) {
     printf("end=%ld\n", run_end);
     printf("frames=%ld\n", frames);
     printf("last_frame=%ld\n", last);
+    if (!strcmp(variant, "boot-live") || !strcmp(variant, "boot-live-control"))
+      printf("live_first_video_frame=%ld\n", live_first_video_frame);
     for (k = 0; k < frames; k++) printf("frame=%ld at=%ld static\n", k, first_boundary() + k * FRAME);
     return 0;
   }
