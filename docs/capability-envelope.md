@@ -148,3 +148,18 @@ hardware behavior.
 The model composes one line at a time. A register write is visible from the next line
 boundary by a stated model rule. Mid-line and mid-scanline effects are not modelled. The
 model frame is a 256x224 model frame, not a per-dot hardware raster.
+
+### libfuturo adapter proof provenance
+
+The libfuturo adapter proof is historical evidence pinned at
+`4177a43e67312e2db88ab21cba13aa7350063105`. The local libfuturo sibling repository now
+reports API 8, and the corrected seven-row gap list stands. LFU-04 is an authority gate, not a licence gate, because the G10 licence decision resolved Apache-2.0 on 2026-12-03.
+Re-pinning or re-running the proof is a separate owner decision; this section does not
+re-pin, re-run or alter the gap rows or identity values.
+
+### Not tested (v1.6)
+
+- 16x16/mosaic hardware behavior: the Phase 28 owner-local cases exercise the model's per-layer selection, quadrants, mosaic grid, origin fetch and actual-pixel window on s0-ntsc-lorom; they are owner-local L4 evidence not cited by this required-lane claim; console tile selection, mosaic timing, origin fetch and revision behavior are not tested.
+- owner-title feature use: no commercial or third-party title, and no title using 16x16 tiles, mosaic, HDMA, colour math or windows, is tested.
+- owner-image use of the observation path: the producer, custody reader and classifier are proven only with the in-repo boot fixture and synthetic exports; no owner image, live RetroArch child or host display is tested; a non-boot frame fails closed as not-observed.
+- The milestone remains L0/L4 model-level only, with no owner image, commercial compatibility, hardware accuracy, timing, audio fidelity, release, tag or binary distribution; the guarded trial stays deferred behind the owner's version-2 request and revision-matched six-area evidence, and no owner image was read, installed or launched.
