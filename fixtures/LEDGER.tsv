@@ -62,7 +62,7 @@ prism-pad-s	fixtures/prism-pad/prism-pad.s	10730	e427d30a787ae738a01da8fa82b10d1
 prism-link-cfg	fixtures/prism-pad/link.cfg	500	2beee94aefd1d1e81c8a34135057a4dd7dcc7e7951b77a0947304452db434b66	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 prism-rom-sha256	fixtures/prism-pad/rom.sha256	80	443ed9350efbb994f5c4611cd101c3fc4de6a2b90cc95e8124cc30ed592d7a19	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 boot-guest-s	fixtures/boot/boot-guest.s	29881	44ca4ad5af11b20a879965ce201c1edcd0c508a1764c1562e8a0bd7e96deee14	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
-boot-consts-inc	fixtures/boot/consts.inc	13477	6890c8f422eb67151541389ccc4abe40f9f5e5aa7e2ad03a2cf0d089c4221ffe	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
+boot-consts-inc	fixtures/boot/consts.inc	13835	d1b726e2514263392e04b364bbb8688b0ada275a1c272ea9100f9e7b2896d3b7	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 boot-link-cfg	fixtures/boot/link.cfg	494	ba8d777578ebae544f0b79b08a02e42db60d12a5ea8e35cef2e7f1820078dcb6	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 boot-assets-spec	fixtures/boot/assets.spec	4610	fa237da66ea99a63f6ce87ee5e1ce15b239b80f60c4bd3f63bdcbbdf2e9fb5c8	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 boot-inputs-spec	fixtures/boot/inputs.spec	1883	7dcfca1fb78e2bd5195a10ba75b16d5980237aeb0a2ae926afe0e94b753971dc	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-

@@ -173,6 +173,12 @@ LIVE_X_MASK      = 63      ; x = (frame & 63) * 4 -> a 64-frame horizontal perio
 LIVE_PIXEL_STEP  = 4
 LIVE_PHASE_SHIFT = 4       ; palette phase = frame >> 4
 LIVE_PERIOD      = 64      ; four colours x 16 frames
+; observation formats of the --output-dir capture the dense analysis tool reads (plan 32-03):
+; video.raw is 15-bit LE, one word per pixel (XKQ_VIDEO_FORMAT_15BIT_LE); audio.s16le is signed 16-bit
+; little-endian interleaved stereo (XKQ_AUDIO_FORMAT_S16LE_STEREO) at LIVE_AUDIO_RATE.
+LIVE_VIDEO_WIDTH  = 256
+LIVE_VIDEO_HEIGHT = 224
+LIVE_AUDIO_RATE   = 32000
 LIVE_OBJ_Y       = 63      ; OAM y byte (top - 1); the 16x16 OBJ covers lines 64..79
 LIVE_OBJ_TILE    = 0
 LIVE_OBJ_ATTR    = $30     ; priority 3, palette 0 (the rank the mosaic variant already proves)
