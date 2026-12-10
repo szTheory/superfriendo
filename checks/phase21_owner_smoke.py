@@ -84,12 +84,20 @@ RETROARCH_TEAM_IDENTIFIERS = {"UK699V5ZS8"}
 TESTED_MODULE_SHA256 = "fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26"
 TESTED_MODULE_NAME = "xkq_libretro.dylib"
 # First-screen predicate. The model renders raw little-endian RGB565 (2 bytes
-# per pixel, 256x224, stride width*2) and the backdrop source is CGRAM colour 0
-# (c/core/sys.c selects the backdrop when no BG/OBJ pixel wins). A frame is
-# non-vacuous only when it carries at least FIRST_SCREEN_MIN_DISTINCT_PIXELS
-# distinct non-backdrop pixel values and differs byte-for-byte from the supplied
-# forced-blank control. An all-backdrop frame, a forced-blank frame, an empty or
-# short frame and a flat fill all fail.
+# per pixel, 256x224, stride width*2). The backdrop is the guest WRAM shadow
+# $7E:1F4A that the Phase 29 producer reads through xkq_read_wram and carries in
+# the export header; the classifier only compares against that supplied value.
+# A frame is non-vacuous when it carries at least FIRST_SCREEN_MIN_DISTINCT_PIXELS
+# distinct non-backdrop pixel values. A supplied forced-blank control that the
+# frame matches also fails, but the production export path passes
+# forced_blank=None, so that comparison does not run there. An all-backdrop
+# frame, an empty or short frame and a flat fill all fail. A missing $7E:1F4A
+# shadow surfaces as not-established because the producer refuses the export and
+# the reader finds no valid file, not because the classifier detects it. The
+# predicate proves the frame is non-vacuous relative to the supplied backdrop,
+# not that an owner image authored it: a generic image that does not author
+# $7E:1F4A can still classify game-authored when it carries enough distinct
+# values (the 29-01 plan's OBS-04 limitation).
 FIRST_SCREEN_PIXEL_FORMATS = {"rgb565": 2}
 FIRST_SCREEN_MIN_DISTINCT_PIXELS = 8
 FIRST_SCREEN_SCREEN_KINDS = frozenset({"game-authored", "blank", "backdrop", "not-established"})
@@ -1862,14 +1870,18 @@ def classify_first_screen(
     """Classify one model-rendered frame as ``game-authored`` or vacuous.
 
     The documented format is ``rgb565``: little-endian 16-bit RGB565, 2 bytes
-    per pixel, matching the model's 256x224 stride (width*2). The backdrop source
-    is CGRAM colour 0; ``c/core/sys.c`` selects the backdrop when no BG/OBJ pixel
-    wins. The frame is non-vacuous only when it carries at least
-    ``minimum_distinct`` (default 8) distinct non-backdrop pixel values and is
-    not byte-equal to the supplied forced-blank control. An all-backdrop frame
-    returns ``backdrop``; a forced-blank, flat or under-threshold frame returns
-    ``blank``; an empty, short or malformed frame returns ``not-established``.
-    Only ``game-authored`` may support a visible first screen.
+    per pixel, matching the model's 256x224 stride (width*2). ``backdrop`` is the
+    guest WRAM shadow ``$7E:1F4A`` supplied by the producer's export header; the
+    classifier only compares against it. The frame is non-vacuous when it carries
+    at least ``minimum_distinct`` (default 8) distinct non-backdrop pixel values.
+    When a ``forced_blank`` control is supplied, a frame byte-equal to it is also
+    vacuous; the production export path passes ``forced_blank=None``. An
+    all-backdrop frame returns ``backdrop``; a forced-blank, flat or
+    under-threshold frame returns ``blank``; an empty, short or malformed frame
+    returns ``not-established``. Only ``game-authored`` may support a visible
+    first screen, and it proves the frame is non-vacuous relative to the supplied
+    backdrop, not that an owner image authored it (a generic image that does not
+    author ``$7E:1F4A`` can still qualify; the 29-01 OBS-04 limitation).
     """
     if (
         type(width) is not int
