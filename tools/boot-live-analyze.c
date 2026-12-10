@@ -423,16 +423,15 @@ typedef struct audio_stats {
   double mag_f0, mag_lo, mag_hi;
 } audio_stats;
 
-static void measure_audio(const uint8_t *data, size_t size, audio_stats *st) {
+static void measure_audio(const uint8_t *data, size_t size, audio_stats *st, char *detail, size_t dsz) {
   uint64_t start, n, i;
   double rate = g_audio_rate;
   double sum = 0.0;
   double tol;
   int16_t *pcm;
-  char scratch[64];
   memset(st, 0, sizeof *st);
   st->first_nonzero = -1;
-  if (check_audio_size(size, &st->samples, scratch, sizeof scratch) != AR_OK) {
+  if (check_audio_size(size, &st->samples, detail, dsz) != AR_OK) {
     st->samples = 0u;
     return;
   }
@@ -513,7 +512,7 @@ static enum areason check_audio_assert(const uint8_t *data, size_t size, audio_s
   for (i = 0u; i < sizeof needed / sizeof needed[0]; i++)
     if (!have(needed[i])) return AR_DEFERRED;
   if (check_audio_size(size, &st->samples, detail, dsz) != AR_OK) return AR_SIZE;
-  measure_audio(data, size, st);
+  measure_audio(data, size, st, detail, dsz);
   t.first_nonzero_max = con("LIVE_AUDIO_FIRST_NONZERO_MAX");
   t.nonzero_min = con("LIVE_AUDIO_NONZERO_MIN");
   t.rms_floor = con("LIVE_AUDIO_RMS_FLOOR");
@@ -713,7 +712,7 @@ static int selftest_main(void) {
   st_case(ar == AR_SIZE, "audio.size refused", areason_name(ar));
   memset(audio, 0, sizeof audio);
   audio[4] = 0x10; /* sample frame 1, left channel */
-  measure_audio(audio, sizeof audio, &st);
+  measure_audio(audio, sizeof audio, &st, detail, sizeof detail);
   st_case(st.samples == 16u && st.first_nonzero == 1, "audio.measure first_nonzero", "wrong");
 
   /* audio.assert: synthetic 16384-frame buffers exercise every threshold refusal (Plan 04). */
@@ -735,24 +734,24 @@ static int selftest_main(void) {
     g_audio_tol = 5.0;
 
     fill_sine(buf, n, 440.0, 10000.0);
-    measure_audio(buf, (size_t)n * 4u, &st);
+    measure_audio(buf, (size_t)n * 4u, &st, detail, sizeof detail);
     ar = assert_audio_stats(&st, &t, detail, sizeof detail);
     st_case(ar == AR_OK, "audio.assert positive", areason_name(ar));
 
     fill_sine(buf, n, 880.0, 10000.0); /* the Goertzel peak is at the wrong frequency */
-    measure_audio(buf, (size_t)n * 4u, &st);
+    measure_audio(buf, (size_t)n * 4u, &st, detail, sizeof detail);
     ar = assert_audio_stats(&st, &t, detail, sizeof detail);
     st_case(ar == AR_TONE, "audio.tone refused", areason_name(ar));
 
     fill_sine(buf, n, 440.0, 100.0); /* a tone below the derived RMS floor */
-    measure_audio(buf, (size_t)n * 4u, &st);
+    measure_audio(buf, (size_t)n * 4u, &st, detail, sizeof detail);
     ar = assert_audio_stats(&st, &t, detail, sizeof detail);
     st_case(ar == AR_RMS, "audio.rms refused", areason_name(ar));
 
     memset(buf, 0, (size_t)n * 4u); /* one non-zero sample: present but far below the non-zero count */
     buf[0] = 0x10;
     buf[1] = 0x27;
-    measure_audio(buf, (size_t)n * 4u, &st);
+    measure_audio(buf, (size_t)n * 4u, &st, detail, sizeof detail);
     ar = assert_audio_stats(&st, &t, detail, sizeof detail);
     st_case(ar == AR_NONZERO, "audio.nonzero refused", areason_name(ar));
     free(buf);
@@ -849,7 +848,7 @@ static int cmd_audio(int argc, char **argv) {
   }
   if (strcmp(mode, "measure") == 0) {
     audio_stats st;
-    measure_audio(data, size, &st);
+    measure_audio(data, size, &st, detail, sizeof detail);
     free(data);
     if (st.samples == 0u) {
       printf("FAIL-REASON: %s %s\n", areason_name(AR_SIZE), detail);
