@@ -1,6 +1,7 @@
 #!/bin/bash
 # scripts/boot-expected.sh - derive (or verify) the committed expected values of the boot-envelope guest.
-# Usage: boot-expected.sh --write [VARIANT] | --check | --selftest | --end [VARIANT] | --trace [VARIANT]
+# Usage: boot-expected.sh --write [VARIANT] | --check | --check-recording VARIANT | --selftest |
+#        --end [VARIANT] | --trace [VARIANT]
 # The values come only from tools/boot-model.c (the authored constants, recording parameters and palette)
 # applied to fixtures/boot/{consts.inc,inputs.spec,assets.spec}. No emulator, ROM or cc65 is involved, so
 # this runs anywhere the C17 compiler does. --check fails (exit 1, FAIL-REASON: boot.expected-stale) when a
@@ -194,6 +195,12 @@ case "${1:-}" in
       for v in $VARIANTS; do check_variant "$v" || bad=1; done
     fi
     [ "$bad" = 0 ] || exit 1 ;;
+  --check-recording)
+    # the recording half of --check, for a variant with no committed expected-<v>.expect (the muted
+    # boot-live-control): bind the COMMITTED recording's content hash, size, seed, profile, time unit
+    # and end to the pin and the model without requiring an expectation file.
+    [ $# -eq 2 ] || exit 2
+    check_recording "$2" || exit 1 ;;
   --selftest)
     selftest ;;
   --trace)
@@ -204,6 +211,6 @@ case "${1:-}" in
     [ $# -le 2 ] || exit 2
     [ $# -eq 2 ] && VARIANT=$2
     model "$VARIANT" end || exit 1 ;;
-  *) echo "usage: boot-expected.sh --write [VARIANT]|--check [VARIANT]|--selftest|--trace [VARIANT]|--end [VARIANT]" >&2; exit 2 ;;
+  *) echo "usage: boot-expected.sh --write [VARIANT]|--check [VARIANT]|--check-recording VARIANT|--selftest|--trace [VARIANT]|--end [VARIANT]" >&2; exit 2 ;;
 esac
 exit 0

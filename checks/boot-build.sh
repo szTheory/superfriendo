@@ -16,10 +16,10 @@
 # pinned binaries and the recording names this ROM's hash. The same chain then runs for the boot-tile16,
 # boot-mosaic and boot-live positive variants (each its own pin, recording and identity), and for the
 # boot-live-control ROM (its own pin and recording; no model-derived expectation by design). NOT a run of the emulator.
-# --control mutates an expectation, the ROM pin, the header and a temporary copy of the toolchain identity;
-# each must fail with its own reason. The live pinned prefix is never written. Reasons: boot.expected-stale
-# boot.nonrepro boot.rom-hash boot.header boot.identity cc65.binary-mismatch; the control ends with
-# boot.control-detected (exit 1).
+# --control mutates an expectation, the ROM pin, the header, a temporary copy of the toolchain identity and
+# the committed control recording; each must fail with its own reason. The live pinned prefix is never
+# written. Reasons: boot.expected-stale boot.nonrepro boot.rom-hash boot.header boot.identity
+# boot.recording-binding cc65.binary-mismatch; the control ends with boot.control-detected (exit 1).
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -92,11 +92,16 @@ core_checks() {  # ROMPIN_FILE : the full chain; returns 0/1 and prints a reason
 # variant_checks VARIANT PINFILE [SKIP_EXPECTED]: the same chain for a positive variant (build twice,
 # byte-compare the ROM, its recording and the assets blob, verify the pin, header predicates, pinned ca65
 # and the variant identity). SKIP_EXPECTED=1 skips the model-derived expectation check for a variant that
-# has no committed expected-<v>.expect by design (the muted boot-live-control); the build-twice/pin/header/
-# identity/recording-binding chain still runs.
+# has no committed expected-<v>.expect by design (the muted boot-live-control); its committed recording is
+# still bound statically to the pin and model (content hash, size, seed, profile, time unit, end) through
+# boot-expected.sh --check-recording, and the build-twice/pin/header/identity chain still runs.
 variant_checks() {  # VARIANT PINFILE [SKIP_EXPECTED]
   local v=$1 pin=$2 skip=${3:-0} a="$W/v-$1-a" b="$W/v-$1-b" want got f ca rc
-  [ "$skip" = 1 ] || { /bin/bash "$ROOT/scripts/boot-expected.sh" --check "$v" || return 1; }
+  if [ "$skip" = 1 ]; then
+    /bin/bash "$ROOT/scripts/boot-expected.sh" --check-recording "$v" || return 1
+  else
+    /bin/bash "$ROOT/scripts/boot-expected.sh" --check "$v" || return 1
+  fi
   rm -rf "$a" "$b"; mkdir -p "$W" || return 2
   build_into "$a" "$v"; rc=$?
   if [ "$rc" != 0 ]; then cat "$a.log"; return "$rc"; fi
@@ -194,5 +199,14 @@ awk -F'\t' -v OFS='\t' '$1 == "ca65_sha256" { $2 = "0000000000000000000000000000
   "$tr/$rel/identity.tsv" > "$tr/$rel/identity.tsv.tmp" && mv "$tr/$rel/identity.tsv.tmp" "$tr/$rel/identity.tsv" || exit 2
 /bin/bash "$tr/scripts/cc65-toolchain.sh" --verify > "$W/ctl.out" 2>&1
 want_reason identity-record-mismatch cc65.binary-mismatch
-echo "FAIL-REASON: boot.control-detected five mutations (ROM pin, header, expectation, foreign assembler, identity record) were each rejected with their own reason"
+# (6) a mutated committed control recording must fail its static binding to the pin and model end
+/bin/bash "$ROOT/scripts/boot-expected.sh" --check-recording boot-live-control > "$W/ctl.out" 2>&1 \
+  || { cat "$W/ctl.out"; echo "FAIL-REASON: boot.control-baseline the unmutated control recording does not bind"; exit 2; }
+rm -rf "$W/rec"; mkdir -p "$W/rec" && cp "$BD"/* "$W/rec/" || exit 2
+sed 's/^end=[0-9][0-9]*$/end=1/' "$BD/boot-live-control.xkqr" > "$W/rec/boot-live-control.xkqr" || exit 2
+cmp -s "$BD/boot-live-control.xkqr" "$W/rec/boot-live-control.xkqr" \
+  && { echo "FAIL-REASON: boot.control-baseline control-recording mutation changed nothing"; exit 2; }
+BOOT_DIR="$W/rec" /bin/bash "$ROOT/scripts/boot-expected.sh" --check-recording boot-live-control > "$W/ctl.out" 2>&1
+want_reason control-recording-binding boot.recording-binding
+echo "FAIL-REASON: boot.control-detected six mutations (ROM pin, header, expectation, foreign assembler, identity record, control recording binding) were each rejected with their own reason"
 exit 1
