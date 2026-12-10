@@ -513,10 +513,14 @@ int main(int argc, char **argv) {
       printf("assert live-kon guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_KON"), ls.kon);
       printf("assert live-koff guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_KOFF"), ls.koff);
       printf("assert live-pad guest.wram.%04lx.4 == 0x%08lx\n", con("LIVE_SH_PAD"), ls.pad);
-      printf("# Headless audio (GUEST-05): the tone's sample count and non-zero count; the analysis tool's\n");
-      printf("# live.audio-nonzero, RMS and Goertzel checks are the independent dense evidence.\n");
-      printf("assert live-audio-samples audio.samples_total >= 1\n");
-      printf("assert live-audio-nonzero audio.nonzero_total >= %ld\n", con("LIVE_AUDIO_NONZERO_MIN"));
+      /* The muted control uploads the base silent payload, so it must never carry a sounding expectation:
+       * emit the non-zero-audio assertions only for the sounding live variant. */
+      if (strcmp(variant, "boot-live-control") != 0) {
+        printf("# Headless audio (GUEST-05): the tone's sample count and non-zero count; the analysis tool's\n");
+        printf("# live.audio-nonzero, RMS and Goertzel checks are the independent dense evidence.\n");
+        printf("assert live-audio-samples audio.samples_total >= 1\n");
+        printf("assert live-audio-nonzero audio.nonzero_total >= %ld\n", con("LIVE_AUDIO_NONZERO_MIN"));
+      }
       return 0;
     }
     printf("assert requested-progress progress.ticks >= %ld\n", run_end);
