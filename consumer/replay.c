@@ -1073,10 +1073,10 @@ static const char *fault_stage_name(uint32_t stage) {
   return stage < 8u ? names[stage] : "unknown";
 }
 
-/* fault.tsv: a fixed header plus one value row. Only the known fields of a zeroed record are
- * written; the record is never copied as a struct. */
+/* fault.tsv: the in-band format-id line, a fixed header, then one value row. Only the known fields
+ * of a zeroed record are written; the record is never copied as a struct. */
 static int fault_build(const xkq_fault_info *fi, char *buf, size_t cap) {
-  static const char header[] = "code\tstage\tpc\tpbr\topcode\tclock\n";
+  static const char header[] = "xkq-fault-v0\ncode\tstage\tpc\tpbr\topcode\tclock\n";
   int n;
   if (cap <= sizeof header - 1u) return 0;
   memcpy(buf, header, sizeof header - 1u);
@@ -1087,11 +1087,11 @@ static int fault_build(const xkq_fault_info *fi, char *buf, size_t cap) {
   return n >= 0 && (size_t)n < cap - (sizeof header - 1u);
 }
 
-/* fault-trace.tsv: a fixed header plus the retained 32-record ring, read before the machine is
- * destroyed. A NULL machine or a failed count read leaves only the header, so the failed-advance
- * exit path is never aborted by this. */
+/* fault-trace.tsv: the in-band format-id line, a fixed header, then the retained 32-record ring,
+ * read before the machine is destroyed. A NULL machine or a failed count read leaves only the two
+ * header lines, so the failed-advance exit path is never aborted by this. */
 static size_t fault_trace_build(const xkq_machine *m, char *buf, size_t cap) {
-  static const char header[] = "ordinal\tt_start\tw0\tw1\tcost\tstall\n";
+  static const char header[] = "xkq-fault-trace-v0\nordinal\tt_start\tw0\tw1\tcost\tstall\n";
   uint64_t count = 0u;
   uint64_t dma = 0u;
   uint64_t first;

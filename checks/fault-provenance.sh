@@ -92,7 +92,11 @@ if [ "$CONTROL" = 0 ]; then
     [ -s "$OUT/$f" ] || { echo "FAIL-REASON: fault.provenance-missing $f is absent"; exit 1; }
   done
   [ ! -e "$OUT/run.manifest" ] || { echo 'FAIL-REASON: fault.provenance-missing a failed advance published run.manifest'; exit 1; }
-  head -n 1 "$OUT/fault.tsv" | grep -Fqx "$(printf 'code\tstage\tpc\tpbr\topcode\tclock')" || {
+  [ "$(sed -n '1p' "$OUT/fault.tsv")" = 'xkq-fault-v0' ] || {
+    echo 'FAIL-REASON: fault.provenance-missing fault.tsv format id is wrong'
+    exit 1
+  }
+  [ "$(sed -n '2p' "$OUT/fault.tsv")" = "$(printf 'code\tstage\tpc\tpbr\topcode\tclock')" ] || {
     echo 'FAIL-REASON: fault.provenance-missing fault.tsv header is wrong'
     exit 1
   }
@@ -102,7 +106,11 @@ if [ "$CONTROL" = 0 ]; then
     echo 'FAIL-REASON: fault.provenance-missing fault.tsv value row is wrong'
     exit 1
   }
-  head -n 1 "$OUT/fault-trace.tsv" | grep -Fqx "$(printf 'ordinal\tt_start\tw0\tw1\tcost\tstall')" || {
+  [ "$(sed -n '1p' "$OUT/fault-trace.tsv")" = 'xkq-fault-trace-v0' ] || {
+    echo 'FAIL-REASON: fault.provenance-missing fault-trace.tsv format id is wrong'
+    exit 1
+  }
+  [ "$(sed -n '2p' "$OUT/fault-trace.tsv")" = "$(printf 'ordinal\tt_start\tw0\tw1\tcost\tstall')" ] || {
     echo 'FAIL-REASON: fault.provenance-missing fault-trace.tsv header is wrong'
     exit 1
   }

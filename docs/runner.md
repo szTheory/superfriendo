@@ -72,8 +72,8 @@ completion marker:
 
 | File | Contents |
 |------|----------|
-| `fault.tsv` | Header `code stage pc pbr opcode clock` plus one value row: the first-fault code (`xkq-fault-v0`), subsystem stage name, program counter, program bank, last fetched opcode and master clock. |
-| `fault-trace.tsv` | Header `ordinal t_start w0 w1 cost stall` plus the retained 32-record trace ring (`xkq-fault-trace-v0`), read before the machine is destroyed; it may contain only the header before the first advance. |
+| `fault.tsv` | Line 1 is the in-band format id `xkq-fault-v0`; line 2 is the header `code stage pc pbr opcode clock`; then one value row: the first-fault code, subsystem stage name, program counter, program bank, last fetched opcode and master clock. |
+| `fault-trace.tsv` | Line 1 is the in-band format id `xkq-fault-trace-v0`; line 2 is the header `ordinal t_start w0 w1 cost stall`; then the retained 32-record trace ring, read before the machine is destroyed; it may contain only the two header lines before the first advance. |
 
 The two fault formats are experimental with no cross-version promise. The exit
 status for a failed advance is unchanged, `run.manifest` is never published, and

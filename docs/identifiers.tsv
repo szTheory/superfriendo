@@ -29,8 +29,8 @@ digest_domain_state	digest_domain_state	xkq-state-v0\0	domain-separation prefix 
 snapshot_sidecar_format	snapshot_sidecar_format	xkq-snapshot-sidecar-v1	completion and identity record of one snapshot file written beside it by xkq-run (hashes and counters only)	active
 trace_format	trace_format	xkq-trace-v0	text TSV trace of one S0 run with one line per advance(1) step, written by xkq-run --trace (experimental, no cross-version promise)	active
 trace_diff_binary	trace_diff_binary	xkq-trace-diff	non-installed check tool: first-divergence diff of two xkq-trace-v0 files	active
-fault_format	fault_format	xkq-fault-v0	first-fault record written by xkq-run/xkq-replay on a failed advance (header code/stage/pc/pbr/opcode/clock plus one value row; experimental, no cross-version promise)	active
-fault_trace_format	fault_trace_format	xkq-fault-trace-v0	retained 32-record trace ring written beside fault.tsv on a failed advance (experimental, no cross-version promise)	active
+fault_format	fault_format	xkq-fault-v0	line 1 of fault.tsv, the first-fault record written by xkq-run/xkq-replay on a failed advance (header code/stage/pc/pbr/opcode/clock plus one value row; experimental, no cross-version promise)	active
+fault_trace_format	fault_trace_format	xkq-fault-trace-v0	line 1 of fault-trace.tsv, the retained 32-record trace ring written beside fault.tsv on a failed advance (experimental, no cross-version promise)	active
 s0_hirom_machine_profile_id	s0_hirom_machine_profile_id	s0-ntsc-hirom	core and facade machine profile for a HiROM cartridge without cartridge RAM; not a G4-confirmed profile	active
 s0_sram_machine_profile_id	s0_sram_machine_profile_id	s0-ntsc-lorom-sram	core and facade machine profile for a LoROM cartridge with battery RAM; not a G4-confirmed profile	active
 sram_magic	sram_magic	584b5142	first four bytes of the battery file (X K Q B), then version byte 01 and three zero bytes	active
