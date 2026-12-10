@@ -18,6 +18,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -479,6 +480,62 @@ class SceneControlTests(unittest.TestCase):
             "windows": windows,
         }
 
+    def _screen_export_payload(self) -> bytes:
+        """A 256x224 little-endian RGB565 payload that classifies game-authored.
+
+        Sixteen hand-derived values (the backdrop plus fifteen authored bands)
+        repeat to fill 114,688 bytes, so the distinct-count floor is met.
+        """
+        width = owner_module.SCREEN_FRAME_EXPORT_WIDTH
+        height = owner_module.SCREEN_FRAME_EXPORT_HEIGHT
+        values = (
+            0x5525, 0x2188, 0xFFE0, 0xF81F, 0x4438, 0x552C, 0x5531, 0x5528,
+            0x5526, 0x5527, 0x5529, 0x552A, 0x552B, 0x552D, 0x552E, 0x552F,
+        )
+        repeats = (width * height) // len(values)
+        return b"".join(value.to_bytes(2, "little") for value in values) * repeats
+
+    def _screen_export_header(self, **overrides: object) -> bytes:
+        fields = {
+            "magic": owner_module.SCREEN_FRAME_EXPORT_MAGIC,
+            "version": owner_module.SCREEN_FRAME_EXPORT_VERSION,
+            "width": owner_module.SCREEN_FRAME_EXPORT_WIDTH,
+            "height": owner_module.SCREEN_FRAME_EXPORT_HEIGHT,
+            "stride": owner_module.SCREEN_FRAME_EXPORT_STRIDE,
+            "format": owner_module.SCREEN_FRAME_EXPORT_FORMAT,
+            "backdrop": 0x4438,
+        }
+        fields.update(overrides)
+        return struct.pack(
+            "<8s6I",
+            fields["magic"],
+            fields["version"],
+            fields["width"],
+            fields["height"],
+            fields["stride"],
+            fields["format"],
+            fields["backdrop"],
+        )
+
+    def _write_screen_export(
+        self,
+        root: Path,
+        *,
+        payload: bytes | None = None,
+        header: bytes | None = None,
+        mode: int = 0o600,
+    ) -> Path:
+        output = Path(root) / "output"
+        output.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = output / "screen-frame.rgb565"
+        if header is None:
+            header = self._screen_export_header()
+        if payload is None:
+            payload = self._screen_export_payload()
+        path.write_bytes(header + payload)
+        path.chmod(mode)
+        return path
+
     def test_first_screen_predicate_rejects_vacuous_frames_and_accepts_model_frame(self) -> None:
         width, height = 4, 2
         backdrop = 0x0421
@@ -651,6 +708,147 @@ class SceneControlTests(unittest.TestCase):
                 else:
                     self.assertEqual(signals["visible_screen"], "not-observed")
                     confirm.assert_not_called()
+
+    def test_read_screen_frame_accepts_a_valid_task_owned_export(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-export-valid-") as directory:
+            root = Path(directory).resolve()
+            path = self._write_screen_export(root)
+            payload = owner_module._read_screen_frame(
+                path, root=root, deadline_at=time.monotonic() + 5.0
+            )
+            self.assertIsNotNone(payload)
+            assert payload is not None
+            self.assertEqual(payload["width"], 256)
+            self.assertEqual(payload["height"], 224)
+            self.assertEqual(payload["pixel_format"], "rgb565")
+            self.assertEqual(len(payload["frame"]), 114688)
+            self.assertEqual(payload["backdrop"], 0x4438)
+            self.assertIsNone(payload["forced_blank"])
+            self.assertEqual(owner_module.classify_first_screen(**payload), "game-authored")
+
+    def test_read_screen_frame_rejects_size_and_header_defects(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-export-defects-") as directory:
+            root = Path(directory).resolve()
+            deadline = time.monotonic() + 5.0
+            missing = root / "output" / "missing.rgb565"
+            self.assertIsNone(
+                owner_module._read_screen_frame(missing, root=root, deadline_at=deadline)
+            )
+            base_payload = self._screen_export_payload()
+            self.assertEqual(len(base_payload), 114688)
+            cases = {
+                "one-byte-short": (self._screen_export_header(), base_payload[:-1]),
+                "one-byte-long": (self._screen_export_header(), base_payload + b"\x00"),
+                "bad-magic": (self._screen_export_header(magic=b"BADMAGIC"), base_payload),
+                "version-2": (self._screen_export_header(version=2), base_payload),
+                "width-255": (self._screen_export_header(width=255), base_payload),
+                "height-225": (self._screen_export_header(height=225), base_payload),
+                "stride-510": (self._screen_export_header(stride=510), base_payload),
+                "format-2": (self._screen_export_header(format=2), base_payload),
+            }
+            for label, (header, payload) in cases.items():
+                with self.subTest(case=label):
+                    path = self._write_screen_export(root, header=header, payload=payload)
+                    self.assertIsNone(
+                        owner_module._read_screen_frame(path, root=root, deadline_at=deadline)
+                    )
+
+    def test_read_screen_frame_rejects_symlink_loose_mode_and_multi_link(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-export-custody-") as directory:
+            root = Path(directory).resolve()
+            deadline = time.monotonic() + 5.0
+            valid = self._write_screen_export(root)
+            valid.chmod(0o644)
+            self.assertIsNone(
+                owner_module._read_screen_frame(valid, root=root, deadline_at=deadline)
+            )
+            valid.chmod(0o600)
+            hardlink = valid.with_name("screen-frame.hardlink")
+            os.link(valid, hardlink)
+            try:
+                self.assertIsNone(
+                    owner_module._read_screen_frame(valid, root=root, deadline_at=deadline)
+                )
+            finally:
+                os.unlink(hardlink)
+            symlink = root / "output" / "screen-frame-symlink.rgb565"
+            os.symlink(valid, symlink)
+            self.assertIsNone(
+                owner_module._read_screen_frame(symlink, root=root, deadline_at=deadline)
+            )
+
+    def test_read_screen_frame_rejects_paths_outside_the_task_root(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-export-root-") as directory:
+            root = Path(directory).resolve() / "task"
+            root.mkdir(mode=0o700)
+            deadline = time.monotonic() + 5.0
+            with tempfile.TemporaryDirectory(prefix="phase21-export-outside-") as outside:
+                outside_path = self._write_screen_export(Path(outside).resolve())
+                self.assertIsNone(
+                    owner_module._read_screen_frame(outside_path, root=root, deadline_at=deadline)
+                )
+            # A valid export inside the repository is still outside the task root.
+            # The context manager owns removal; never write directly under REPO_ROOT.
+            with tempfile.TemporaryDirectory(
+                dir=owner_module.REPO_ROOT, prefix="phase21-export-repo-"
+            ) as repo_dir:
+                repo_path = self._write_screen_export(Path(repo_dir).resolve())
+                self.assertIsNone(
+                    owner_module._read_screen_frame(repo_path, root=root, deadline_at=deadline)
+                )
+
+    def test_read_screen_frame_rejects_a_non_owned_export(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-export-owner-") as directory:
+            root = Path(directory).resolve()
+            path = self._write_screen_export(root)
+            with patch.object(owner_module.os, "getuid", return_value=os.getuid() + 1):
+                self.assertIsNone(
+                    owner_module._read_screen_frame(
+                        path, root=root, deadline_at=time.monotonic() + 5.0
+                    )
+                )
+
+    def test_spawn_direct_child_passes_the_export_only_through_the_child_environment(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-child-env-") as directory:
+            base = Path(directory).resolve()
+            explicit_root = base / "explicit"
+            explicit_root.mkdir(mode=0o700)
+            default_root = base / "default"
+            default_root.mkdir(mode=0o700)
+            export = explicit_root / "output" / "screen-frame.rgb565"
+            program = (
+                "import os; "
+                "print(os.environ.get('XKQ_LIBRETRO_FRAME_EXPORT_RGB565', '<unset>'))"
+            )
+            child = owner_module.spawn_direct_child(
+                [sys.executable, "-c", program],
+                explicit_root,
+                extra_env={owner_module.SCREEN_FRAME_EXPORT_ENV: str(export)},
+            )
+            try:
+                owner_module.observe_child(child, deadline=3)
+                stdout, _stderr = child._phase21_log_paths
+                self.assertIn(str(export), stdout.read_text(encoding="utf-8"))
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=2)
+                owner_module.stop_owned_child(child, executable=sys.executable)
+            self.assertNotIn(owner_module.SCREEN_FRAME_EXPORT_ENV, os.environ)
+            default_child = owner_module.spawn_direct_child(
+                [sys.executable, "-c", program], default_root
+            )
+            try:
+                owner_module.observe_child(default_child, deadline=3)
+                default_stdout, _default_stderr = default_child._phase21_log_paths
+                self.assertIn("<unset>", default_stdout.read_text(encoding="utf-8"))
+            finally:
+                if default_child.poll() is None:
+                    default_child.kill()
+                    default_child.wait(timeout=2)
+                owner_module.stop_owned_child(default_child, executable=sys.executable)
 
     def test_neutral_input_keeps_input_and_guest_response_not_established(self) -> None:
         neutral = "\n".join(
