@@ -20,8 +20,8 @@
  *          zero; --mode measure reports samples, first_nonzero, nonzero, RMS and the Goertzel
  *          magnitudes at the expected tone and its neighbours (LIVE_AUDIO_TOLERANCE_HZ away);
  *          --mode assert applies the authored LIVE_AUDIO_* thresholds (first non-zero, non-zero
- *          count, RMS floor, tone magnitude and neighbour ratio) and refuses live.audio-nonzero,
- *          live.audio-rms and live.audio-tone for their own reasons.
+ *          count, RMS floor, tone magnitude and neighbour ratio) and refuses live.audio-missing,
+ *          live.audio-nonzero, live.audio-rms and live.audio-tone for their own reasons.
  *   selftest  synthetic in-memory buffers exercise every positive rule and every refusal reason.
  *
  * The video format is 15-bit colour, one uint16_t per pixel, little-endian (XKQ_VIDEO_FORMAT_15BIT_LE),
@@ -337,7 +337,7 @@ enum areason {
   AR_NONZERO,
   AR_RMS,
   AR_TONE,
-  AR_DEFERRED
+  AR_MISSING
 };
 
 static const char *areason_name(enum areason r) {
@@ -348,6 +348,7 @@ static const char *areason_name(enum areason r) {
     case AR_NONZERO: return "live.audio-nonzero";
     case AR_RMS: return "live.audio-rms";
     case AR_TONE: return "live.audio-tone";
+    case AR_MISSING: return "live.audio-missing";
     default: return "live.audio-ok";
   }
 }
@@ -514,7 +515,8 @@ static enum areason assert_audio_stats(const audio_stats *st, const audio_thresh
   return AR_OK;
 }
 
-/* check_audio_assert: apply the Plan 04 thresholds; deferred until they all exist. */
+/* check_audio_assert: apply the Plan 04 thresholds; a missing authored threshold is a refusal, never a
+ * silent pass, so skipped evidence stays visible. */
 static enum areason check_audio_assert(const uint8_t *data, size_t size, audio_stats *st, char *detail, size_t dsz) {
   static const char *needed[] = {"LIVE_AUDIO_EXPECTED_HZ", "LIVE_AUDIO_WINDOW_START", "LIVE_AUDIO_WINDOW_SAMPLES",
                                  "LIVE_AUDIO_FIRST_NONZERO_MAX", "LIVE_AUDIO_NONZERO_MIN", "LIVE_AUDIO_RMS_FLOOR",
@@ -522,7 +524,10 @@ static enum areason check_audio_assert(const uint8_t *data, size_t size, audio_s
   size_t i;
   audio_thresholds t;
   for (i = 0u; i < sizeof needed / sizeof needed[0]; i++)
-    if (!have(needed[i])) return AR_DEFERRED;
+    if (!have(needed[i])) {
+      snprintf(detail, dsz, "required threshold %s is missing from consts.inc", needed[i]);
+      return AR_MISSING;
+    }
   if (check_audio_size(size, &st->samples, detail, dsz) != AR_OK) return AR_SIZE;
   measure_audio(data, size, st, detail, dsz);
   t.first_nonzero_max = con("LIVE_AUDIO_FIRST_NONZERO_MAX");
@@ -896,10 +901,6 @@ static int cmd_audio(int argc, char **argv) {
     memset(&st, 0, sizeof st);
     r = check_audio_assert(data, size, &st, detail, sizeof detail);
     free(data);
-    if (r == AR_DEFERRED) {
-      printf("audio.assert=deferred\n");
-      return 0;
-    }
     if (r != AR_OK) {
       printf("FAIL-REASON: %s %s\n", areason_name(r), detail);
       return 1;

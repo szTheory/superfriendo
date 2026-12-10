@@ -18,8 +18,9 @@
 # authorized --allow-nonsilent-audio opt-in), the live expectation on the static/muted control ROM
 # (ASSERT-FAIL of the shadow), a reduced-end recording (ASSERT-FAIL video-frames), a perturbed measured
 # LIVE_GUEST_ORIGIN (live.video-motion), a truncated video.raw (live.video-size), a truncated audio.s16le
-# (live.audio-size) and one flipped byte of the silent audio (live.audio-silent). The control ends with
-# live.control-detected (exit 1); a missed mutation is live.control-missed (exit 2).
+# (live.audio-size), one flipped byte of the silent audio (live.audio-silent) and a removed authored audio
+# threshold (live.audio-missing). The control ends with live.control-detected (exit 1); a missed mutation
+# is live.control-missed (exit 2).
 #
 # --offline (Plan 02, required lane, no cc65): the committed live expectation and pixel file equal the
 # model's derivation, the two live ROM pins are well-formed, the live recording binds to its pin, the
@@ -266,13 +267,18 @@ analyze() {
     echo "FAIL-REASON: live.video-analysis the live video.raw failed the dense per-frame rules"; return 1
   fi
   echo "BOOT-LIVE $OUT"
-  # the live capture must carry the authored tone: sample count, non-zero count, RMS floor and Goertzel
+  # the live capture must carry the authored tone: sample count, non-zero count, RMS floor and Goertzel.
+  # Require the positive result, not merely exit 0: a missing authored threshold is a refusal
+  # (live.audio-missing), never a deferred pass, so skipped evidence stays visible.
   OUT=$("$TOOL" audio "$BD/consts.inc" "$W/out-boot-live/audio.s16le" --mode assert 2>&1)
   RC=$?
-  if [ "$RC" != 0 ]; then
-    printf '%s\n' "$OUT"
-    echo "FAIL-REASON: live.audio-assert the live capture failed the authored LIVE_AUDIO_* thresholds"; return 1
-  fi
+  case "$OUT" in
+    audio.assert=ok*) ;;
+    *)
+      printf '%s\n' "$OUT"
+      echo "FAIL-REASON: live.audio-assert the live capture did not run the authored LIVE_AUDIO_* thresholds (exit $RC)"
+      return 1 ;;
+  esac
   echo "BOOT-LIVE live audio: $OUT"
   for v in boot boot-live-control; do
     OUT=$("$TOOL" audio "$BD/consts.inc" "$W/out-$v/audio.s16le" --mode silent 2>&1)
@@ -410,5 +416,18 @@ else
   missed flipped-audio live.audio-silent
 fi
 
-echo "FAIL-REASON: live.control-detected the strict default audio refusal, the static control ROM, a reduced-end recording, a perturbed measured origin, and truncated/mutated video and audio were each rejected with their own reason"
+# (7) a missing authored audio threshold must be refused (live.audio-missing), never a deferred pass
+rm -rf "$T/miss"; mkdir -p "$T/miss" || exit 2
+sed '/^LIVE_AUDIO_RMS_FLOOR[[:space:]]*=/d' "$BD/consts.inc" > "$T/miss/consts.inc" || exit 2
+cmp -s "$BD/consts.inc" "$T/miss/consts.inc" \
+  && { echo "FAIL-REASON: live.control-baseline missing-threshold mutation changed nothing"; exit 2; }
+OUT=$("$TOOL" audio "$T/miss/consts.inc" "$W/out-boot-live/audio.s16le" --mode assert 2>&1)
+RC=$?
+if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: live.audio-missing'; then
+  caught missing-threshold live.audio-missing
+else
+  missed missing-threshold live.audio-missing
+fi
+
+echo "FAIL-REASON: live.control-detected the strict default audio refusal, the static control ROM, a reduced-end recording, a perturbed measured origin, truncated/mutated video and audio, and a missing authored audio threshold were each rejected with their own reason"
 exit 1
