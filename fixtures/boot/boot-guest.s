@@ -819,6 +819,7 @@ Reset:
   lda HVBJOY
   and #$80
   beq @lwait_set
+.ifndef VARIANT_LIVE_CONTROL
   ; increment the 32-bit guest frame counter (direct page $10-$13)
   inc LIVE_FRAME_LO
   bne @lcnt_done
@@ -893,6 +894,7 @@ Reset:
   stz LIVE_SH_PAD+1
   stz LIVE_SH_PAD+2
   stz LIVE_SH_PAD+3
+.endif
   jmp @live_loop
 .endif
 

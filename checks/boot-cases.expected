@@ -5,6 +5,7 @@
 boot.handshake
 boot.handshake-control
 boot.live-frame
+boot.live-frame-control
 boot.live-report
 boot.upload-control
 boot.frame

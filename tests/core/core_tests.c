@@ -5362,6 +5362,7 @@ static const case_entry g_cases[] = {
     {"boot.handshake", case_boot_handshake},
     {"boot.handshake-control", case_boot_handshake_control},
     {"boot.live-frame", case_boot_live_frame},
+    {"boot.live-frame-control", case_boot_live_frame_control},
     {"boot.live-report", case_boot_live_report},
     {"boot.upload-control", case_boot_upload_control},
     {"boot.frame", case_boot_frame},

@@ -122,3 +122,58 @@ static void case_boot_live_frame(void) {
   free(snes);
   free(img);
 }
+
+/* boot-live-control: the same scene static and muted. The initial shadow (frame 0, x 0, phase 0, the muted
+ * LIVE_CONTROL_* sound values, pad 0) is the final state, and two consecutive video frames are byte-identical
+ * over the 16x16 object band (rows 64..79, columns 0..15). The shadow asserts LIVE_CONTROL_*, not LIVE_*, so
+ * Plan 04 can change the live DSP values without breaking this case. */
+static void case_boot_live_frame_control(void) {
+  xkq_core_snes *snes;
+  uint8_t *img;
+  uint8_t band[16][32];
+  uint32_t r, c;
+  boot_run_to_verdict("XKQ_BOOT_LIVE_CONTROL", &snes, &img);
+  boot_run_to_frame(snes, BOOT_LIVE_FIRST_VIDEO_FRAME + 9u);
+  /* the object is rendered (colour 0) and the band is captured at the first of two frames */
+  CHECK(ppu_pixel(&snes->state, 8u, 72u) == 0x7C1Fu);
+  for (r = 0u; r < 16u; r++) {
+    for (c = 0u; c < 16u; c++) {
+      uint32_t p = ppu_pixel(&snes->state, c, 64u + r);
+      band[r][c * 2u] = (uint8_t)(p & 0xFFu);
+      band[r][c * 2u + 1u] = (uint8_t)(p >> 8);
+    }
+  }
+  boot_run_to_frame(snes, BOOT_LIVE_FIRST_VIDEO_FRAME + 10u);
+  for (r = 0u; r < 16u; r++) {
+    uint8_t row[32];
+    for (c = 0u; c < 16u; c++) {
+      uint32_t p = ppu_pixel(&snes->state, c, 64u + r);
+      row[c * 2u] = (uint8_t)(p & 0xFFu);
+      row[c * 2u + 1u] = (uint8_t)(p >> 8);
+    }
+    CHECK(memcmp(band[r], row, sizeof row) == 0);
+  }
+  /* the shared report is still all-pass */
+  CHECK(boot_peek8(snes, 0x1F00u) == 1u);
+  CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
+  CHECK(boot_peek16(snes, 0x1F03u) == 0x0000u);
+  /* shadow $1F40: static frame 0, x 0, y 63, phase 0, muted control sound values, zero pad */
+  CHECK(boot_peek8(snes, 0x1F40u) == 0u);
+  CHECK(boot_peek8(snes, 0x1F41u) == 0u);
+  CHECK(boot_peek8(snes, 0x1F42u) == 0u);
+  CHECK(boot_peek8(snes, 0x1F43u) == 0u);
+  CHECK(boot_peek16(snes, 0x1F44u) == 0u);
+  CHECK(boot_peek16(snes, 0x1F46u) == 63u);
+  CHECK(boot_peek16(snes, 0x1F48u) == 0u);
+  CHECK(boot_peek8(snes, 0x1F4Au) == 0xE0u);       /* LIVE_CONTROL_FLG */
+  CHECK(boot_peek8(snes, 0x1F4Bu) == 0x00u);       /* LIVE_CONTROL_DIR */
+  CHECK(boot_peek8(snes, 0x1F4Cu) == 0x00u);       /* LIVE_CONTROL_MVOL */
+  CHECK(boot_peek16(snes, 0x1F4Du) == 0u);         /* LIVE_CONTROL_PITCH */
+  CHECK(boot_peek8(snes, 0x1F4Fu) == 0x00u);       /* LIVE_CONTROL_NOTE */
+  CHECK(boot_peek16(snes, 0x1F50u) == 0u);         /* LIVE_CONTROL_KON_COUNT */
+  CHECK(boot_peek16(snes, 0x1F52u) == 0u);         /* LIVE_CONTROL_KOFF_COUNT */
+  CHECK(boot_peek16(snes, 0x1F54u) == 0u);         /* pad */
+  CHECK(boot_peek16(snes, 0x1F56u) == 0u);
+  free(snes);
+  free(img);
+}

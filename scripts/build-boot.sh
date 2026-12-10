@@ -2,7 +2,7 @@
 # scripts/build-boot.sh - build the original boot-envelope guest ROM with the PINNED cc65.
 # Usage: build-boot.sh [--out DIR] [--variant NAME]
 #   NAME one of boot | boot-wrong-handshake | boot-wrong-upload | boot-frame-control | boot-wrong-register
-#   | boot-tile16 | boot-tile16-control | boot-mosaic | boot-mosaic-control | boot-live.
+#   | boot-tile16 | boot-tile16-control | boot-mosaic | boot-mosaic-control | boot-live | boot-live-control.
 #   (default build/boot, variant boot)
 # Needs the pinned prefix from scripts/cc65-toolchain.sh --install (exit 2 with the install command when
 # absent: never a skip). The assembler and linker are taken ONLY from the pinned prefix; a CA65/LD65
@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --out) [ $# -ge 2 ] || exit 2; OUT=$2; shift 2 ;;
     --variant) [ $# -ge 2 ] || exit 2; VARIANT=$2; shift 2 ;;
-    *) echo "usage: build-boot.sh [--out DIR] [--variant boot|boot-wrong-handshake|boot-wrong-upload|boot-frame-control|boot-wrong-register|boot-tile16|boot-tile16-control|boot-mosaic|boot-mosaic-control|boot-live]" >&2; exit 2 ;;
+    *) echo "usage: build-boot.sh [--out DIR] [--variant boot|boot-wrong-handshake|boot-wrong-upload|boot-frame-control|boot-wrong-register|boot-tile16|boot-tile16-control|boot-mosaic|boot-mosaic-control|boot-live|boot-live-control]" >&2; exit 2 ;;
   esac
 done
 
@@ -38,7 +38,8 @@ case "$VARIANT" in
   boot-mosaic) DEFINE="-D VARIANT_MOSAIC" ;;
   boot-mosaic-control) DEFINE="-D VARIANT_MOSAIC -D VARIANT_MOSAIC_CONTROL" ;;
   boot-live) DEFINE="-D VARIANT_LIVE" ;;
-  *) echo "build-boot.sh: unknown variant: $VARIANT (boot|boot-wrong-handshake|boot-wrong-upload|boot-frame-control|boot-wrong-register|boot-tile16|boot-tile16-control|boot-mosaic|boot-mosaic-control|boot-live)" >&2; exit 2 ;;
+  boot-live-control) DEFINE="-D VARIANT_LIVE -D VARIANT_LIVE_CONTROL" ;;
+  *) echo "build-boot.sh: unknown variant: $VARIANT (boot|boot-wrong-handshake|boot-wrong-upload|boot-frame-control|boot-wrong-register|boot-tile16|boot-tile16-control|boot-mosaic|boot-mosaic-control|boot-live|boot-live-control)" >&2; exit 2 ;;
 esac
 
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
@@ -72,12 +73,12 @@ ROM_SHA=$(sha256_of "$OUT/boot-guest.sfc")
 ROM_SIZE=32768
 
 # ---- recording in the repo replay format (consumer/recording.h): profile s0-ntsc-lorom, master-clock units.
-# The positive variants (boot, boot-tile16, boot-mosaic, boot-live) have no input events;
+# The positive variants (boot, boot-tile16, boot-mosaic, boot-live, boot-live-control) have no input events;
 # the model derives the end. Control variants (wrong-handshake, etc.) build a ROM and identity record but
 # write no recording.
 RECORDING_SHA=""
 case "$VARIANT" in
-  boot|boot-tile16|boot-mosaic|boot-live)
+  boot|boot-tile16|boot-mosaic|boot-live|boot-live-control)
     END=$(/bin/bash "$ROOT/scripts/boot-expected.sh" --end "$VARIANT") || exit 1
     printf 'XKQR 1\nprofile=s0-ntsc-lorom\ntime_unit=master-clock\ncontent_sha256=%s\ncontent_size=%s\nseed=0123456789abcdef\nend=%s\n---\n' \
       "$ROM_SHA" "$ROM_SIZE" "$END" > "$OUT/$VARIANT.xkqr" || exit 2

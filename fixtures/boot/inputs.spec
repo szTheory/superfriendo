@@ -22,9 +22,10 @@ set FIRST_NMI 1
 # boot: six vblanks (the guest completes the handshake and displays well within the first two); no events.
 run boot 6 0
 
-# boot-live (GUEST-02/04): 121 vblanks (run 120 from FIRST_NMI 1). The guest frame loop runs one work
-# block per $4212 clear->set edge, so the recording ends after 121 video frames; no events.
+# boot-live / boot-live-control (GUEST-02/04): 121 vblanks (run 120 from FIRST_NMI 1). The guest frame loop
+# runs one work block per $4212 clear->set edge, so the recording ends after 121 video frames; no events.
 run boot-live 120 0
+run boot-live-control 120 0
 
 # The live setup (handshake + scene DMA + display enable) runs inside the initial partial field, so the
 # guest's frame 0 is the first completed field the core publishes (snes_frame_id 1; the replay's 0-based
