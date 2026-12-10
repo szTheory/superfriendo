@@ -58,6 +58,21 @@ Each pre-release carries:
   request and revision-matched six-area evidence.
 - No stable API/ABI promise. The facade remains experimental.
 
+## Cadence (owner clarification, 2026-12-10)
+
+The owner wants a **consistent cadence**: one public pre-release at the **end of every
+milestone**, from a clean, verified tree — not mid-milestone.
+
+Implications:
+
+- A milestone-close release is cut only after the milestone audit, phase verification and
+  cleanup have passed.
+- Publishing a release also requires the milestone's source commits to be public. As of
+  2026-12-10 `origin/main` is 638 commits behind local `main`; the milestone-close release
+  therefore includes an explicit owner-authorized push of `main` and the release tag.
+- A mid-milestone build may be prepared and verified for owner-local testing, but it is not
+  published under this decision.
+
 ## Evidence of owner intent
 
 - Direct owner message, 2026-12-10: "I want Superfriendo to start publishing early,
