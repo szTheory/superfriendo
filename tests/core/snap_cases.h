@@ -390,12 +390,12 @@ static void case_snap_header_canonical(void) {
 }
 
 /* Case snap.size-pin: sizeof(xkq_core_sys) is pinned next to the exclusion list in sys.h (a _Static_assert stops the build,
- * this case stops the inventory). The pinned value 529744 was read from the compiler for the struct at plan 11-01. Any
- * change needs a format-version decision and a write_state/read_state edit. The serialized and snapshot sizes are pinned
- * to the hand-derived 528408 and 528476. */
+ * this case stops the inventory). The pinned value 529792 was read from the compiler for the struct at plan 31-01 (the +48
+ * first-fault provenance block is non-serialized). Any change needs a format-version decision and a write_state/read_state
+ * edit. The serialized and snapshot sizes are pinned to the hand-derived 528408 and 528476. */
 static void case_snap_size_pin(void) {
-  if (sizeof(xkq_core_sys) != 529744u)
-    case_failf("sizeof(xkq_core_sys) = %zu, pinned 529744: a snapshot format-version decision and a write_state/read_state "
+  if (sizeof(xkq_core_sys) != 529792u)
+    case_failf("sizeof(xkq_core_sys) = %zu, pinned 529792: a snapshot format-version decision and a write_state/read_state "
                "edit are required", sizeof(xkq_core_sys));
   CHECK(XKQ_SNES_STATE_BYTES == 528408u && XKQ_SNAPSHOT_BYTES == 528476u);
   CHECK(XKQ_SNAPSHOT_HEADER_BYTES == 64u && XKQ_SNAPSHOT_TRAILER_BYTES == 4u);

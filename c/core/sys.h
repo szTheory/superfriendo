@@ -172,6 +172,16 @@
 #define XKQ_FAULT_INVARIANT 2u
 #define XKQ_FAULT_TIME_RANGE 3u /* clock, stall, accounting or trace counter cannot advance safely */
 
+/* Values of the first-fault provenance stage (which subsystem raised the first fault; 0 = none). */
+#define XKQ_FAULT_STAGE_NONE 0u
+#define XKQ_FAULT_STAGE_CPU_DECODE 1u
+#define XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED 2u
+#define XKQ_FAULT_STAGE_CPU_INVARIANT 3u
+#define XKQ_FAULT_STAGE_SCHED 4u
+#define XKQ_FAULT_STAGE_BUS 5u
+#define XKQ_FAULT_STAGE_EVENT 6u
+#define XKQ_FAULT_STAGE_DMA 7u
+
 /* One trace record (D-12, 24 bytes):
  *   w0 = addr24 | pins8 << 24, pins8 in the vector letter order: bit0 d (VDA), bit1 p (VPA), bit2 v (VPB),
  *        bit3 write (1) or read (0), bit4 e, bit5 m, bit6 x, bit7 l (MLB); an idle cycle without an
@@ -387,6 +397,17 @@ typedef struct xkq_core_sys {
   xkq_core_dsp snes_dsp;
   uint8_t snes_audio_ring[XKQ_SNES_APU_RING_SAMPLES * 4u];
   uint8_t snes_apu_pad[8];
+  /* First-fault provenance (Phase 31): observation only, never serialized, zeroed by init/recovery/restore.
+   * The sticky s->fault keeps the last assignment; this block freezes the FIRST NONE -> fault transition.
+   * cpu_opcode is live scratch: the last fetched opcode byte (0 when no instruction is in flight). */
+  uint32_t fault_code;   /* first fault's XKQ_FAULT_* */
+  uint32_t fault_stage;  /* XKQ_FAULT_STAGE_* */
+  uint32_t fault_pc;     /* live pc at assignment */
+  uint32_t fault_pbr;    /* live pbr at assignment */
+  uint32_t fault_opcode; /* last fetched opcode at assignment */
+  uint32_t cpu_opcode;   /* live, non-serialized */
+  uint64_t fault_clock;  /* s->clock at assignment */
+  uint32_t fault_pad[4]; /* zero; keeps the block 48 bytes with no implicit padding */
 } xkq_core_sys;
 
 _Static_assert(_Alignof(xkq_core_sys) <= 16, "state alignment must be at most 16 (D-04)");
@@ -426,10 +447,10 @@ _Static_assert(offsetof(xkq_core_snes, cart) == sizeof(xkq_core_sys) + sizeof(xk
 _Static_assert(offsetof(xkq_core_cart, mapping) == 0u && offsetof(xkq_core_cart, sram_size) == 4u &&
                    offsetof(xkq_core_cart, sram_allowed) == 8u && offsetof(xkq_core_cart, reserved) == 12u &&
                    offsetof(xkq_core_cart, sram) == 16u, "cartridge block field offsets");
-/* The cart block is 16 + 32768 = 32784 bytes on every target; the envelope is 529744 (state) + the ROM view (16 with 8-byte
- * pointers, 8 on wasm32) + 32784 = 562544 native (562536 wasm32). The SRAM array is state-free envelope storage, never serialized. */
+/* The cart block is 16 + 32768 = 32784 bytes on every target; the envelope is 529792 (state) + the ROM view (16 with 8-byte
+ * pointers, 8 on wasm32) + 32784 = 562592 native (562584 wasm32). The SRAM array is state-free envelope storage, never serialized. */
 _Static_assert(sizeof(xkq_core_cart) == 32784u, "cartridge block size");
-_Static_assert(sizeof(xkq_core_snes) == (sizeof(void *) == 8u ? 562544u : 562536u), "SNES envelope size");
+_Static_assert(sizeof(xkq_core_snes) == (sizeof(void *) == 8u ? 562592u : 562584u), "SNES envelope size");
 
 /* Write every field of the state (a powered-down machine, flat mode off, no hold, empty trace). */
 void xkq_core_sys_init(xkq_core_sys *s);
@@ -501,7 +522,9 @@ uint32_t xkq_core_sys_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t 
  * Fields NOT serialized (excluded by design, reset to their xkq_core_sys_init value by every restore): the trace ring
  * (trace[]), trace_count, trace_mark, trace_fold, trace_overflow (observation only), sync_policy (test-only), the per-line
  * scratch snes_line_obj_color and snes_line_obj_prio (rewritten before use), snes_ppu_math_pad, snes_reserved0,
- * snes_reserved and snes_apu_pad (always zero). The facade-only scalars travel in the header. The immutable cartridge view
+ * snes_reserved and snes_apu_pad (always zero), and the first-fault provenance block (fault_code, fault_stage, fault_pc,
+ * fault_pbr, fault_opcode, fault_clock, cpu_opcode, fault_pad: observation only). The facade-only scalars travel in the
+ * header. The immutable cartridge view
  * (rom) is not state. Any change to the struct needs a format-version decision and a write_state/read_state edit; the size
  * pin below fails first.
  *
@@ -515,7 +538,7 @@ uint32_t xkq_core_sys_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t 
 #define XKQ_SNAPSHOT_TRAILER_BYTES 4u
 #define XKQ_SNAPSHOT_PROFILE_BYTES 24u
 #define XKQ_SNAPSHOT_BYTES (XKQ_SNAPSHOT_HEADER_BYTES + XKQ_SNES_STATE_BYTES + XKQ_SNAPSHOT_TRAILER_BYTES)
-_Static_assert(sizeof(xkq_core_sys) == 529744u,
+_Static_assert(sizeof(xkq_core_sys) == 529792u,
                "sizeof(xkq_core_sys) changed: a snapshot format-version decision and a write_state/read_state edit are required (plan 11-01)");
 
 /* CRC-32C (Castagnoli, reflected polynomial 0x82F63B78, initial value and final xor all ones); the CRC of the ASCII bytes
@@ -586,6 +609,10 @@ uint32_t xkq_core_cpu_read_state(xkq_core_sys *s, const uint8_t *src, uint32_t l
 
 /* Debug API (D-03): declared here only, never in xkq.h, never used by the facade, all off in the
  * all-zero state. */
+/* Raise a fault at a raise site: on the first NONE -> fault transition it freezes stage, pc, pbr, the
+ * last fetched opcode and the clock in the provenance block, then always assigns the sticky code (last
+ * assignment wins, as before). One call site per fault; never called on a successful advance. */
+void xkq_core_fault_set(xkq_core_sys *s, uint32_t code, uint32_t stage);
 /* Enable flat mode. Returns 1 and changes nothing when tail_bytes < 16 MiB or a bus cycle already
  * happened; else enables it and returns 0. */
 uint32_t xkq_core_debug_set_flat(xkq_core_sys *s, uint32_t tail_bytes);
@@ -595,7 +622,8 @@ void xkq_core_debug_set_latch(xkq_core_sys *s, uint32_t owner, uint32_t value);
 void xkq_core_debug_trace_mark(xkq_core_sys *s);
 /* Set the architectural registers exactly as given (no mode normalisation, so a vector's initial state is
  * reproduced). Returns 1 and changes nothing when a value is out of range (pc, sp, a, x, y, d at most 65535;
- * p, dbr, pbr at most 255; e 0 or 1); else stores them, clears halt, pend, fault and pins_emx and returns 0. */
+ * p, dbr, pbr at most 255; e 0 or 1); else stores them, clears halt, pend, fault, the first-fault provenance
+ * record and pins_emx and returns 0. */
 uint32_t xkq_core_debug_set_regs(xkq_core_sys *s, uint32_t pc, uint32_t sp, uint32_t p, uint32_t a, uint32_t x,
                                  uint32_t y, uint32_t dbr, uint32_t d, uint32_t pbr, uint32_t e);
 /* One-shot injector and interrupt-line hooks; reachable only through the test/debug core header. */

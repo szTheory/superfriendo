@@ -37,6 +37,38 @@ static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t fram
 static void snes_apu_catch_up(xkq_core_sys *s);
 static void snes_apu_reset(xkq_core_sys *s);
 
+/* First-fault provenance (Phase 31, D-04..D-06). Capture only on the first NONE -> fault transition; the
+ * sticky code keeps the last assignment exactly as before. Defined before the .inc parts so every raise
+ * site and the lifecycle resets see it. */
+void xkq_core_fault_set(xkq_core_sys *s, uint32_t code, uint32_t stage) {
+  if (s->fault == XKQ_FAULT_NONE) {
+    s->fault_code = code;
+    s->fault_stage = stage;
+    s->fault_pc = s->pc;
+    s->fault_pbr = s->pbr;
+    s->fault_opcode = s->cpu_opcode;
+    s->fault_clock = s->clock;
+  }
+  s->fault = code; /* sticky: last assignment wins, as today */
+}
+
+/* Zero the provenance block and the live opcode, then reset the sticky code. Covers every byte including
+ * fault_pad, so xkq_core_sys_init stays byte-identical for case init.writes-every-byte. */
+static void xkq_core_fault_clear(xkq_core_sys *s) {
+  s->fault_code = 0u;
+  s->fault_stage = 0u;
+  s->fault_pc = 0u;
+  s->fault_pbr = 0u;
+  s->fault_opcode = 0u;
+  s->fault_clock = 0u;
+  s->cpu_opcode = 0u;
+  s->fault_pad[0] = 0u;
+  s->fault_pad[1] = 0u;
+  s->fault_pad[2] = 0u;
+  s->fault_pad[3] = 0u;
+  s->fault = XKQ_FAULT_NONE;
+}
+
 #include "sched.inc"
 
 #include "bus.inc"
@@ -123,7 +155,7 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->halt = 0u;
   s->pend = 0u;
   s->pins_emx = 0u;
-  s->fault = 0u;
+  xkq_core_fault_clear(s);
   s->sync_policy = 0u;
   s->probe_enabled = 0u;
   s->probe_base = 0u;

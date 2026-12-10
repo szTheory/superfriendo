@@ -863,11 +863,17 @@ static void case_power_clock_zero(void) {
 
 static void case_cpu_fault_sticky(void) {
   xkq_core_sys *s = new_flat();
+  uint64_t clock_at_fault;
   /* Invalid E/M/X state raises invariant fault 2 before any bus access. */
   CHECK(xkq_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
   CHECK(s->e == 1u && s->p == 0u);
+  clock_at_fault = s->clock;
   CHECK((xkq_core_cpu_invariants(s) & 1u) != 0u);
   CHECK(s->fault == 2u);
+  /* The first NONE -> fault transition froze the stage and the live registers at assignment. */
+  CHECK(s->fault_code == XKQ_FAULT_INVARIANT && s->fault_stage == XKQ_FAULT_STAGE_CPU_INVARIANT);
+  CHECK(s->fault_pc == 0x1000u && s->fault_pbr == 0u);
+  CHECK(s->fault_opcode == 0u && s->fault_clock == clock_at_fault);
   CHECK(xkq_core_cpu_step(s) == XKQ_STEP_FAULT);
   CHECK(s->fault == 2u && s->trace_count == 0u);
   CHECK(xkq_core_cpu_step(s) == XKQ_STEP_FAULT);

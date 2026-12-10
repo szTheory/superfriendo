@@ -575,7 +575,7 @@ uint32_t xkq_core_cpu_invariants(xkq_core_sys *s) {
   if (s->e == 1u && ((s->s >> 8) & 0xFFu) != 1u) r |= 2u;
   if ((s->p & 0x10u) != 0u && (((s->x >> 8) & 0xFFu) != 0u || ((s->y >> 8) & 0xFFu) != 0u)) r |= 4u;
   if (cpu_regs_in_range(s) == 0u) r |= 8u;
-  if (r != 0u) s->fault = XKQ_FAULT_INVARIANT;
+  if (r != 0u) xkq_core_fault_set(s, XKQ_FAULT_INVARIANT, XKQ_FAULT_STAGE_CPU_INVARIANT);
   return r;
 }
 
@@ -596,7 +596,7 @@ uint32_t xkq_core_debug_set_regs(xkq_core_sys *s, uint32_t pc, uint32_t sp, uint
   s->pad0 = p & 0x04u;
   s->halt = 0u;
   s->pend = 0u;
-  s->fault = 0u;
+  xkq_core_fault_clear(s);
   s->pins_emx = 0u;
   return 0u;
 }
