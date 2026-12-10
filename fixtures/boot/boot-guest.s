@@ -452,6 +452,81 @@ Reset:
   lda #HDMAEN_VAL
   sta HDMAEN
 
+.ifdef VARIANT_TILE16
+  ; ============================ 16x16 BG1-BG3 sparse quadrant-probe scene (BOOT-01) ============================
+  ; Purely additive: the base build assembles none of this block. Mode 1 with BG1/BG2/BG3 16x16, fresh map
+  ; and character bases, colour math and HDMA off. Every non-probe map cell stays entry 0 -> tile 0 (blank)
+  ; -> transparent, so each layer shows exactly one probe cell: BG1 at (0,0), BG2 at (0,2), BG3 at (0,4).
+  lda #BGMODE_TILE16_VAL
+  sta BGMODE
+  lda #BG1SC_TILE16_VAL
+  sta BG1SC
+  lda #BG2SC_TILE16_VAL
+  sta BG2SC
+  lda #BG3SC_TILE16_VAL
+  sta BG3SC
+  lda #BG12NBA_TILE16_VAL
+  sta BG12NBA
+  lda #BG34NBA_TILE16_VAL
+  sta BG34NBA
+  lda #OBSEL_VAL
+  sta OBSEL
+  ; all scrolls zero (write twice: low byte, then high byte)
+  stz BG1HOFS
+  stz BG1HOFS
+  stz BG1VOFS
+  stz BG1VOFS
+  stz BG2HOFS
+  stz BG2HOFS
+  stz BG2VOFS
+  stz BG2VOFS
+  stz BG3HOFS
+  stz BG3HOFS
+  stz BG3VOFS
+  stz BG3VOFS
+  ; no colour math and no HDMA, so the quadrants are plain CGRAM colours
+  lda #CGWSEL_OFF
+  sta CGWSEL
+  lda #CGADSUB_OFF
+  sta CGADSUB
+  lda #TM_TILE16_VAL
+  sta TM
+  lda #HDMAEN_OFF
+  sta HDMAEN
+  ; BG1/BG2 4bpp characters at byte $A000/$C000 (word $5000/$6000): tiles 0..19
+  ldx #$5000
+  stx VMADDL
+  DMA0 $01, $18, Tile16Bg12, TILE16_BG12_SIZE
+  ldx #$6000
+  stx VMADDL
+  DMA0 $01, $18, Tile16Bg12, TILE16_BG12_SIZE
+  ; BG3 2bpp characters at byte $E000 (word $7000): tiles 0..19
+  ldx #$7000
+  stx VMADDL
+  DMA0 $01, $18, Tile16Bg3, TILE16_BG3_SIZE
+  ; one probe map cell per layer: entry 1 | palette<<10 (BG1 palette 0, BG2 palette 1, BG3 palette 2)
+  ldx #$1000
+  stx VMADDL
+  DMA0 $01, $18, Tile16MapBg1, 2
+  ldx #$1402
+  stx VMADDL
+  DMA0 $01, $18, Tile16MapBg2, 2
+  ldx #$1804
+  stx VMADDL
+  DMA0 $01, $18, Tile16MapBg3, 2
+  ; CGRAM entries the base palette does not author: BG1 palette 0 entries 1..4, BG3 palette 2 entries
+  ; 9..11 (a 2bpp tile has only indices 0..3, so entry 12/pixel 4 cannot exist), BG2 palette 1 entries 17..20
+  lda #$01
+  sta CGADD
+  DMA0 $00, $22, Tile16CgBg1, 8
+  lda #$09
+  sta CGADD
+  DMA0 $00, $22, Tile16CgBg3, 6
+  lda #$11
+  sta CGADD
+  DMA0 $00, $22, Tile16CgBg2, 8
+.endif
+
   ; clear forced blank during vblank: poll $4212 bit 7, then INIDISP = $0F (display on, full brightness)
   ldy #POLL_TIMEOUT
 @wvbl:
@@ -514,6 +589,20 @@ Reset:
   SHADOW8 EXT_TSW, TSW_VAL
   SHADOW8 EXT_INIDISP, INIDISP_VAL
   SHADOW8 EXT_HDMAEN, HDMAEN_VAL
+.ifdef VARIANT_TILE16
+  ; the 16x16 variant overwrites the base scene shadows it changed (OBSEL, scrolls, windows, TS/TMW/TSW
+  ; and INIDISP keep their base values)
+  SHADOW8 EXT_BGMODE, BGMODE_TILE16_VAL
+  SHADOW8 EXT_BG1SC, BG1SC_TILE16_VAL
+  SHADOW8 EXT_BG2SC, BG2SC_TILE16_VAL
+  SHADOW8 EXT_BG3SC, BG3SC_TILE16_VAL
+  SHADOW8 EXT_BG12NBA, BG12NBA_TILE16_VAL
+  SHADOW8 EXT_BG34NBA, BG34NBA_TILE16_VAL
+  SHADOW8 EXT_TM, TM_TILE16_VAL
+  SHADOW8 EXT_CGWSEL, CGWSEL_OFF
+  SHADOW8 EXT_CGADSUB, CGADSUB_OFF
+  SHADOW8 EXT_HDMAEN, HDMAEN_OFF
+.endif
 
   ; ============================ semantic report ============================
   ; Write every report field before the verdict: boot_run_to_verdict() stops as soon as RPT_VERDICT
@@ -554,6 +643,71 @@ SpcPayload:
   .byte SPC_PAYLOAD_12, SPC_PAYLOAD_13, SPC_PAYLOAD_14, SPC_PAYLOAD_15, SPC_PAYLOAD_16, SPC_PAYLOAD_17
 Assets:
   .incbin "boot-assets.bin"
+
+.ifdef VARIANT_TILE16
+; ---- 16x16 variant art (original, authored here; never part of the shared assets blob) ----
+; 4bpp tile layout: bytes 0..15 are planes 0/1 for rows 0..7, bytes 16..31 are planes 2/3.
+; A blank map cell (entry 0) fetches tiles 0/1/16/17 (the +qx/+qy*16 rule), so those four are blank;
+; the probe base is T=2: tiles 2/3/18/19 are solid indices 1/2/3/4. Solid index v sets bit v of each
+; pixel: plane0=bit0, plane1=bit1, plane2=bit2, plane3=bit3 (a set plane is $FF across all columns).
+Tile16Bg12:
+  ; tile 0: blank (fetched by a blank cell's TL quadrant)
+  .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+  .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+  ; tile 1: blank (fetched by a blank cell's TR quadrant)
+  .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+  .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+  ; tile 2: solid index 1 (plane 0 set) - probe TL
+  .byte $FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00
+  .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+  ; tile 3: solid index 2 (plane 1 set) - probe TR
+  .byte $00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF
+  .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+  ; tiles 4..17: blank (14 tiles * 32 bytes; includes 16/17, fetched by a blank cell's bottom row)
+  .repeat 448
+  .byte $00
+  .endrepeat
+  ; tile 18: solid index 3 (planes 0 and 1 set) - probe BL
+  .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
+  .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+  ; tile 19: solid index 4 (plane 2 set) - probe BR
+  .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+  .byte $FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00
+; 2bpp tile layout: bytes 0..15 are planes 0/1 for rows 0..7. Tiles 0/1/16/17 blank (blank-cell
+; quadrants); tiles 2/3/18 solid indices 1/2/3; tile 19 blank (index 0, the +17 quadrant falls through
+; to the backdrop because a 2bpp tile has no index 4).
+Tile16Bg3:
+  ; tile 0: blank
+  .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+  ; tile 1: blank
+  .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+  ; tile 2: solid index 1 (plane 0 set) - probe TL
+  .byte $FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00
+  ; tile 3: solid index 2 (plane 1 set) - probe TR
+  .byte $00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF,$00,$FF
+  ; tiles 4..17: blank (14 tiles * 16 bytes)
+  .repeat 224
+  .byte $00
+  .endrepeat
+  ; tile 18: solid index 3 (planes 0 and 1 set) - probe BL
+  .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
+  ; tile 19: blank (index 0 -> transparent -> backdrop)
+  .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+; one probe map entry per layer (little-endian word: low byte then high byte)
+Tile16MapBg1:
+  .word $0002                       ; tile 2, palette 0
+Tile16MapBg2:
+  .word $0402                       ; tile 2, palette 1
+Tile16MapBg3:
+  .word $0802                       ; tile 2, palette 2
+; CGRAM entries as 15-bit BGR (low byte, then high byte): R + 32*G + 1024*B
+Tile16CgBg1:
+  .byte $1f,$00,$e0,$03,$00,$7c,$ff,$03   ; entries 1..4: 0x001f 0x03e0 0x7c00 0x03ff
+Tile16CgBg3:
+  .byte $18,$00,$00,$03,$00,$60           ; entries 9..11: 0x0018 0x0300 0x6000
+Tile16CgBg2:
+  .byte $10,$01,$00,$22,$08,$40,$10,$42   ; entries 17..20: 0x0110 0x2200 0x4008 0x4210
+.endif
 
 .segment "HEADER"
   .byte "ORIGINAL BOOT DIAGNST"    ; 21 bytes, neutral title (no working name)

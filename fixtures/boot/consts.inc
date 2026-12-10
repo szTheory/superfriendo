@@ -119,6 +119,25 @@ CGADSUB_WRONG    = $00
 ; frame-control: TM with the BG2 (bit 1) and OBJ (bit 4) layers removed ($17 & $ED = $05)
 TM_FRAME_CONTROL = $05
 
+; ---- 16x16 BG1-BG3 variant (BOOT-01): mode 1 with all three BG layers 16x16, fresh map and
+; character bases, and colour math and HDMA off so each quadrant is a plain CGRAM colour. Additive
+; only: the base variant assembles none of this, so the base ROM stays byte-identical.
+BGMODE_TILE16_VAL  = $71     ; mode 1 | BG1 bit 4 | BG2 bit 5 | BG3 bit 6 (BG1/BG2/BG3 all 16x16)
+BG1SC_TILE16_VAL   = $10     ; BG1 map word $1000, 32x32
+BG2SC_TILE16_VAL   = $14     ; BG2 map word $1400, 32x32
+BG3SC_TILE16_VAL   = $18     ; BG3 map word $1800, 32x32
+BG12NBA_TILE16_VAL = $65     ; BG1 characters byte $A000 (nibble 5), BG2 byte $C000 (nibble 6)
+BG34NBA_TILE16_VAL = $07     ; BG3 characters byte $E000 (nibble 7)
+TM_TILE16_VAL      = $07     ; BG1, BG2, BG3 on the main screen (no OBJ)
+CGWSEL_OFF         = $00     ; colour math applies everywhere (nothing is clipped)
+CGADSUB_OFF        = $00     ; no layer is enabled for colour math, so no math runs
+HDMAEN_OFF         = $00     ; no HDMA channel
+; inline variant art sizes (boot-guest.s): 20 tiles of 32 bytes (4bpp) and 20 of 16 bytes (2bpp).
+; The probe base is T=2: a blank map cell (entry 0) fetches tiles 0/1/16/17, so those four must stay
+; blank; the probe tiles are 2/3/18/19.
+TILE16_BG12_SIZE   = 640     ; 20 * 32
+TILE16_BG3_SIZE    = 320     ; 20 * 16
+
 ; ---- HDMA gradient (COLDATA blue channel): 13 bands of 16 lines = 208 lines, then the last value holds
 HDMA_LINES       = 16
 HDMA_BANDS       = 13
