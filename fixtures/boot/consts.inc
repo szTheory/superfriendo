@@ -123,6 +123,9 @@ TM_FRAME_CONTROL = $05
 ; character bases, and colour math and HDMA off so each quadrant is a plain CGRAM colour. Additive
 ; only: the base variant assembles none of this, so the base ROM stays byte-identical.
 BGMODE_TILE16_VAL  = $71     ; mode 1 | BG1 bit 4 | BG2 bit 5 | BG3 bit 6 (BG1/BG2/BG3 all 16x16)
+; tile16 changed-register control: clear BG2's BGMODE bit 5 ($71 & ~$20 = $51), so BG2 falls back to 8x8
+; while BG1 (bit 4) and BG3 (bit 6) stay 16x16. Additive only; the positive variant keeps $71.
+BGMODE_TILE16_CONTROL_VAL = $51
 BG1SC_TILE16_VAL   = $10     ; BG1 map word $1000, 32x32
 BG2SC_TILE16_VAL   = $14     ; BG2 map word $1400, 32x32
 BG3SC_TILE16_VAL   = $18     ; BG3 map word $1800, 32x32
@@ -143,6 +146,9 @@ TILE16_BG3_SIZE    = 320     ; 20 * 16
 ; the actual pixel. Additive only: the base variant assembles none of this, so the base ROM stays
 ; byte-identical. $51 = nibble 5 (size 6) | bit 0 (BG1 mosaicked; BG2/BG3 unmosaicked).
 MOSAIC_VAL         = $51     ; $2106: size nibble 5 -> 6x6; enable bit 0 -> BG1 only
+; mosaic changed-register control: $2106 = $00 (size nibble 0 -> 1x1 identity, no enable bit), so every BG
+; pixel reads the actual-pixel stripe colour instead of the block origin. Additive only.
+MOSAIC_CONTROL_VAL = $00
 BG1HOFS_MOSAIC_VAL = 3       ; nonzero BG1 horizontal scroll (the origin fetch moves, the block boundary does not)
 BG1VOFS_MOSAIC_VAL = 2       ; nonzero BG1 vertical scroll (the shadow must not stay zero)
 MOSAIC_TILE_SIZE   = 32      ; one 4bpp tile (the overwritten BG1 tile 1)

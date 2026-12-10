@@ -464,7 +464,11 @@ Reset:
   sta BG1VOFS
   stz BG1VOFS
   ; 6x6 block, BG1 enabled only (BG2/BG3 stay unmosaicked on the main screen)
+.ifdef VARIANT_MOSAIC_CONTROL
+  lda #MOSAIC_CONTROL_VAL          ; control: $00 = 1x1 identity, no layer enabled -> no mosaicking
+.else
   lda #MOSAIC_VAL
+.endif
   sta MOSAIC
   ; move the 16x16 OBJ over the mosaicked BG1 bar: OAM slot 0 = x, y, tile, attr (priority 3, palette 0)
   stz OAMADDL
@@ -494,7 +498,11 @@ Reset:
   ; Purely additive: the base build assembles none of this block. Mode 1 with BG1/BG2/BG3 16x16, fresh map
   ; and character bases, colour math and HDMA off. Every non-probe map cell stays entry 0 -> tile 0 (blank)
   ; -> transparent, so each layer shows exactly one probe cell: BG1 at (0,0), BG2 at (0,2), BG3 at (0,4).
+.ifdef VARIANT_TILE16_CONTROL
+  lda #BGMODE_TILE16_CONTROL_VAL   ; control: clear BG2's 16x16 bit ($71 -> $51); BG1/BG3 stay 16x16
+.else
   lda #BGMODE_TILE16_VAL
+.endif
   sta BGMODE
   lda #BG1SC_TILE16_VAL
   sta BG1SC
@@ -634,12 +642,20 @@ Reset:
   lda #BG1VOFS_MOSAIC_VAL
   sta EXT_BG1VOFS
   ACC8
+.ifdef VARIANT_MOSAIC_CONTROL
+  SHADOW8 EXT_MOSAIC, MOSAIC_CONTROL_VAL   ; control: the shadow is the value the guest wrote ($00)
+.else
   SHADOW8 EXT_MOSAIC, MOSAIC_VAL
+.endif
 .endif
 .ifdef VARIANT_TILE16
   ; the 16x16 variant overwrites the base scene shadows it changed (OBSEL, scrolls, windows, TS/TMW/TSW
   ; and INIDISP keep their base values)
+.ifdef VARIANT_TILE16_CONTROL
+  SHADOW8 EXT_BGMODE, BGMODE_TILE16_CONTROL_VAL   ; control: the shadow is the value the guest wrote ($51)
+.else
   SHADOW8 EXT_BGMODE, BGMODE_TILE16_VAL
+.endif
   SHADOW8 EXT_BG1SC, BG1SC_TILE16_VAL
   SHADOW8 EXT_BG2SC, BG2SC_TILE16_VAL
   SHADOW8 EXT_BG3SC, BG3SC_TILE16_VAL
