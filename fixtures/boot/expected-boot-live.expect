@@ -6,16 +6,20 @@ assert report-failure guest.report.failure_bits == 0x0000
 assert report-ppu guest.report.ppu_tile_result == 1
 assert report-nmi guest.report.nmi_count == 0
 assert video-frames video.frames == 121
-# Live shadow at $7E:1F40 (24 bytes, little-endian; pre-sound values until Plan 04).
+# Live shadow at $7E:1F40 (24 bytes, little-endian; the original DSP driver's register values).
 assert live-frame guest.wram.1f40.4 == 0x00000078
 assert live-x guest.wram.1f44.2 == 0x00e0
 assert live-y guest.wram.1f46.2 == 0x003f
 assert live-phase guest.wram.1f48.2 == 0x0007
-assert live-flg guest.wram.1f4a.1 == 0xe0
-assert live-dir guest.wram.1f4b.1 == 0x00
-assert live-mvol guest.wram.1f4c.1 == 0x00
-assert live-pitch guest.wram.1f4d.2 == 0x0000
-assert live-note guest.wram.1f4f.1 == 0x00
-assert live-kon guest.wram.1f50.2 == 0x0000
+assert live-flg guest.wram.1f4a.1 == 0x20
+assert live-dir guest.wram.1f4b.1 == 0x02
+assert live-mvol guest.wram.1f4c.1 == 0x40
+assert live-pitch guest.wram.1f4d.2 == 0x0385
+assert live-note guest.wram.1f4f.1 == 0x45
+assert live-kon guest.wram.1f50.2 == 0x0001
 assert live-koff guest.wram.1f52.2 == 0x0000
 assert live-pad guest.wram.1f54.4 == 0x00000000
+# Headless audio (GUEST-05): the tone's sample count and non-zero count; the analysis tool's
+# live.audio-nonzero, RMS and Goertzel checks are the independent dense evidence.
+assert live-audio-samples audio.samples_total >= 1
+assert live-audio-nonzero audio.nonzero_total >= 60000
