@@ -4,7 +4,8 @@
  * inventory are unchanged (the guest ROM needs the owner-local pinned cc65, which the install-free
  * required lane must not require). The guest ROMs are the generated boot fixture built by
  * checks/boot-cases.sh and passed through the XKQ_BOOT_ROM / XKQ_BOOT_WRONG_HANDSHAKE /
- * XKQ_BOOT_WRONG_UPLOAD / XKQ_BOOT_FRAME_CONTROL / XKQ_BOOT_WRONG_REGISTER / XKQ_BOOT_TILE16 environment variables.
+ * XKQ_BOOT_WRONG_UPLOAD / XKQ_BOOT_FRAME_CONTROL / XKQ_BOOT_WRONG_REGISTER / XKQ_BOOT_TILE16 /
+ * XKQ_BOOT_MOSAIC environment variables.
  * Every expected value is a hand-derived constant (the arithmetic is in the comments) and mirrors
  * tools/boot-model.c; it is never the core's own output. Every case carries a negative control: the
  * normal case fails on each variant ROM, and each control case fails on the normal ROM
@@ -289,6 +290,47 @@ static void case_boot_frame_tile16(void) {
   CHECK(ppu_pixel(&snes->state, 72u, 0u) == 0x0300u); /* BG3 TR: tile 3, CGRAM 10 */
   CHECK(ppu_pixel(&snes->state, 64u, 8u) == 0x6000u); /* BG3 BL: tile 18, CGRAM 11 */
   CHECK(ppu_pixel(&snes->state, 72u, 8u) == 0x6208u); /* BG3 BR: tile 19 blank -> backdrop */
+  free(snes);
+  free(img);
+}
+
+/* boot-mosaic (BOOT-02): the $2106 6x6 mosaic over the scrolled BG1 stripe, on the last static frame.
+ * Hand-derived from fixtures/boot/consts.inc and the inline art in fixtures/boot/boot-guest.s, never the
+ * core's output. $2106 = $51 (nibble 5 -> size 6; bit 0 -> BG1 only); BG1 scroll HOFS = 3, VOFS = 2; the base
+ * window W1 = [0,63] and colour math (CGWSEL $10, CGADSUB $01 add BG1, HDMA blue k = y/16) are kept; TM $17.
+ * BG1 tile 1 is a vertical stripe: column c -> index [1,2,5][c % 3] -> CGRAM 1 (0x168a), 2 (0x20c4), 5 (0x03ff).
+ * The grid is screen-anchored (origin = v - v % 6); the fetch is at the origin, the window/math at the actual
+ * pixel; OBJ is never mosaicked. One 16x16 OBJ (priority 3, palette 0) sits at x 62..77, y 96..111. */
+static void case_boot_frame_mosaic(void) {
+  xkq_core_snes *snes;
+  uint8_t *img;
+  boot_run_to_verdict("XKQ_BOOT_MOSAIC", &snes, &img);
+  boot_run_to_last_frame(snes);
+  /* semantic report (fixtures/boot/consts.inc) */
+  CHECK(boot_peek8(snes, 0x1F00u) == 1u);
+  CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
+  CHECK(boot_peek16(snes, 0x1F03u) == 0x0000u);
+  CHECK((boot_peek8(snes, 0x1F0Fu) & 1u) == 1u);
+  CHECK(boot_peek8(snes, 0x1F4Cu) == 1u);
+  /* variant scene shadows at $1F50: base registers unchanged, the nonzero scroll and the raw $2106 */
+  CHECK(boot_peek8(snes, 0x1F50u) == 0x01u); /* BGMODE: base mode 1, all 8x8 */
+  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x17u); /* TM: BG1|BG2|BG3|OBJ (unchanged base main screen) */
+  CHECK(boot_peek16(snes, 0x1F58u) == 0x0003u); /* BG1HOFS = BG1HOFS_MOSAIC_VAL */
+  CHECK(boot_peek16(snes, 0x1F5Au) == 0x0002u); /* BG1VOFS = BG1VOFS_MOSAIC_VAL */
+  CHECK(boot_peek8(snes, 0x1F75u) == 0x51u);    /* EXT_MOSAIC = MOSAIC_VAL */
+  /* (1) screen-anchored origin: origin(7,0) = (6,0); fetch (9,2) -> column 1 -> stripe index 2 -> 0x20c4.
+   * y=0 band 0 adds no blue. A scroll-anchored origin would fetch column 6 -> stripe index 1 -> 0x168a. */
+  CHECK(ppu_pixel(&snes->state, 7u, 0u) == 0x20C4u);
+  /* (2) actual-pixel window/math: origin(63)=origin(64)=60; fetch (63,110) -> stripe index 2 -> CGRAM 2.
+   * x=63 inside W1 with y=112 band 7 -> (4,6,15) = 0x3cc4; x=64 outside W1 -> no math -> 0x20c4. */
+  CHECK(ppu_pixel(&snes->state, 63u, 112u) == 0x3CC4u);
+  CHECK(ppu_pixel(&snes->state, 64u, 112u) == 0x20C4u);
+  /* (3) OBJ is never mosaicked: (63,100) is inside the sprite -> CGRAM 129 = 0x7c1f, priority 3 beats BG1.
+   * The BG1 origin (60,96) is outside the sprite, so a mosaicked OBJ would show the BG origin 0x38c4. */
+  CHECK(ppu_pixel(&snes->state, 63u, 100u) == 0x7C1Fu);
+  /* (4) asymmetric enable: BG2 unmosaicked at x=160 (column 20 entry 0), so BG3 (column 20 tile 1 palette 1)
+   * shows CGRAM 5 = 0x03ff; a mosaicked BG2 would fetch origin 156 -> column 19 -> CGRAM 2 = 0x20c4. */
+  CHECK(ppu_pixel(&snes->state, 160u, 112u) == 0x03FFu);
   free(snes);
   free(img);
 }
