@@ -302,12 +302,20 @@ static enum vreason check_period(const livecfg *c, const uint8_t *data, long fra
 
 static enum vreason check_video(const livecfg *c, const uint8_t *data, size_t size, long frames, char *detail,
                                 size_t dsz) {
-  uint64_t want = (uint64_t)frames * (uint64_t)c->width * (uint64_t)c->height * 2u;
+  size_t fb = frame_bytes(c);
+  uint64_t want;
   enum vreason r;
   if (frames <= c->first) {
     snprintf(detail, dsz, "--frames %ld leaves no live frame at or after index %ld", frames, c->first);
     return VR_FRAMES;
   }
+  /* Bound the frame count before multiplying: a crafted --frames must not wrap the byte count and slip
+   * past the size gate into an out-of-bounds read. */
+  if (fb == 0u || (uint64_t)frames > (uint64_t)size / (uint64_t)fb) {
+    snprintf(detail, dsz, "--frames %ld needs more than the %" PRIu64 " bytes present", frames, (uint64_t)size);
+    return VR_SIZE;
+  }
+  want = (uint64_t)frames * (uint64_t)fb; /* cannot overflow after the guard */
   if ((uint64_t)size != want) {
     snprintf(detail, dsz, "file is %" PRIu64 " bytes, %ld frames of %ldx%ld need %" PRIu64, (uint64_t)size, frames,
              c->width, c->height, want);
@@ -644,6 +652,13 @@ static int selftest_main(void) {
 
   vr = check_video(&c, good, (size_t)frames * fb - 1u, frames, detail, sizeof detail);
   st_case(vr == VR_SIZE, "video.size refused", vreason_name(vr));
+
+  /* a crafted frame count must be refused before it can wrap the byte count into a one-frame size */
+  {
+    const long huge = 1125899906842625L; /* 2^50 + 1: huge * 114688 wraps to exactly one frame */
+    vr = check_video(&c, good, fb, huge, detail, sizeof detail);
+    st_case(vr == VR_SIZE, "video.size overflow refused", vreason_name(vr));
+  }
 
   vr = check_video(&c, good, (size_t)frames * fb, c.first, detail, sizeof detail);
   st_case(vr == VR_FRAMES, "video.frames refused", vreason_name(vr));
