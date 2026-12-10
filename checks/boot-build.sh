@@ -14,7 +14,8 @@
 # code, no cartridge RAM, region 0/1, complement xor checksum = 0xFFFF and equals the byte sum, reset vector
 # >= $8000), the same predicates as xkq_core_snes_validate in c/core/sys.c; (5) the identity record names the
 # pinned binaries and the recording names this ROM's hash. The same chain then runs for the boot-tile16,
-# boot-mosaic and boot-live positive variants (each its own pin, recording and identity). NOT a run of the emulator.
+# boot-mosaic and boot-live positive variants (each its own pin, recording and identity), and for the
+# boot-live-control ROM (its own pin and recording; no model-derived expectation by design). NOT a run of the emulator.
 # --control mutates an expectation, the ROM pin, the header and a temporary copy of the toolchain identity;
 # each must fail with its own reason. The live pinned prefix is never written. Reasons: boot.expected-stale
 # boot.nonrepro boot.rom-hash boot.header boot.identity cc65.binary-mismatch; the control ends with
@@ -88,11 +89,14 @@ core_checks() {  # ROMPIN_FILE : the full chain; returns 0/1 and prints a reason
   return 0
 }
 
-# variant_checks VARIANT PINFILE: the same chain for a positive variant (build twice, byte-compare the ROM,
-# its recording and the assets blob, verify the pin, header predicates, pinned ca65 and the variant identity).
-variant_checks() {  # VARIANT PINFILE
-  local v=$1 pin=$2 a="$W/v-$1-a" b="$W/v-$1-b" want got f ca rc
-  /bin/bash "$ROOT/scripts/boot-expected.sh" --check "$v" || return 1
+# variant_checks VARIANT PINFILE [SKIP_EXPECTED]: the same chain for a positive variant (build twice,
+# byte-compare the ROM, its recording and the assets blob, verify the pin, header predicates, pinned ca65
+# and the variant identity). SKIP_EXPECTED=1 skips the model-derived expectation check for a variant that
+# has no committed expected-<v>.expect by design (the muted boot-live-control); the build-twice/pin/header/
+# identity/recording-binding chain still runs.
+variant_checks() {  # VARIANT PINFILE [SKIP_EXPECTED]
+  local v=$1 pin=$2 skip=${3:-0} a="$W/v-$1-a" b="$W/v-$1-b" want got f ca rc
+  [ "$skip" = 1 ] || { /bin/bash "$ROOT/scripts/boot-expected.sh" --check "$v" || return 1; }
   rm -rf "$a" "$b"; mkdir -p "$W" || return 2
   build_into "$a" "$v"; rc=$?
   if [ "$rc" != 0 ]; then cat "$a.log"; return "$rc"; fi
@@ -148,7 +152,9 @@ if [ "$CONTROL" = 0 ]; then
   [ "$rc" = 0 ] || exit "$rc"
   variant_checks boot-live "$BD/rom-live.sha256"; rc=$?
   [ "$rc" = 0 ] || exit "$rc"
-  echo "boot-build: reproducible ROMs boot $(cut -d' ' -f1 "$BD/rom.sha256"), boot-tile16 $(cut -d' ' -f1 "$BD/rom-tile16.sha256"), boot-mosaic $(cut -d' ' -f1 "$BD/rom-mosaic.sha256") and boot-live $(cut -d' ' -f1 "$BD/rom-live.sha256") (32768 bytes each), header predicates hold, expected values match the model"
+  variant_checks boot-live-control "$BD/rom-live-control.sha256" 1; rc=$?
+  [ "$rc" = 0 ] || exit "$rc"
+  echo "boot-build: reproducible ROMs boot $(cut -d' ' -f1 "$BD/rom.sha256"), boot-tile16 $(cut -d' ' -f1 "$BD/rom-tile16.sha256"), boot-mosaic $(cut -d' ' -f1 "$BD/rom-mosaic.sha256"), boot-live $(cut -d' ' -f1 "$BD/rom-live.sha256") and boot-live-control $(cut -d' ' -f1 "$BD/rom-live-control.sha256") (32768 bytes each), header predicates hold, expected values match the model"
   exit 0
 fi
 
