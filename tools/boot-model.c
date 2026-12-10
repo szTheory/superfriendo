@@ -450,11 +450,16 @@ int main(int argc, char **argv) {
   if (!strcmp(mode, "trace")) {
     long k;
     printf("variant=%s\n", variant);
-    printf("signature=%04x\n", st.ext_sig);
-    printf("command=%02x\n", st.ext_cmd);
-    printf("index_count=%u\n", st.ext_index);
+    /* The live variants no longer write the base handshake echoes, so report only what they do write:
+     * the payload length is a model input, not an observed WRAM value. */
+    if (!is_live) {
+      printf("signature=%04x\n", st.ext_sig);
+      printf("command=%02x\n", st.ext_cmd);
+      printf("index_count=%u\n", st.ext_index);
+    }
+    printf("payload_len=%d\n", len);
     printf("exec_command=%u\n", (unsigned)(con(is_live ? "SPC_EXEC_CMD_LIVE" : "SPC_EXEC_CMD") & 0xFFFF));
-    printf("ack=%02x%02x%02x%02x\n", ack[0], ack[1], ack[2], ack[3]);
+    if (!is_live) printf("ack=%02x%02x%02x%02x\n", ack[0], ack[1], ack[2], ack[3]);
     printf("verdict=%04x\n", st.verdict);
     printf("failure_bits=%04x\n", st.failure);
     printf("ppu_tile_result=%u\n", st.ppu);

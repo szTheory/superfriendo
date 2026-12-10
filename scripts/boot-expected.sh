@@ -137,6 +137,7 @@ selftest() {
   want boot "signature=bbaa"          # SIG1<<8 | SIG0 = $BBAA
   want boot "command=cc"              # CMD_FIRST = $CC
   want boot "index_count=18"          # SPC_PAYLOAD_LEN
+  want boot "payload_len=18"          # the model input; the base guest writes EXT_INDEX = 18
   want boot "exec_command=19"         # SPC_EXEC_CMD = last index + 2 = 18 + 1
   want boot "ack=5aa5c33c"            # the four MOV A,#imm immediates of the payload
   want boot "verdict=600d"            # VERDICT_PASS
@@ -154,7 +155,7 @@ selftest() {
   want boot-live "variant=boot-live"
   want boot-live "verdict=600d"
   want boot-live "failure_bits=0000"
-  want boot-live "index_count=137"
+  want boot-live "payload_len=137"    # the 137-byte DSP driver (the live guest no longer echoes EXT_INDEX)
   want boot-live "exec_command=138"
   want boot-live "frames=121"
   want boot-live "last_frame=120"
