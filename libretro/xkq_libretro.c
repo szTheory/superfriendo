@@ -1,12 +1,16 @@
 #include "libretro.h"
 #include <xkq/xkq.h>
 
+#include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define XKQ_RETRO_WIDTH 256u
 #define XKQ_RETRO_HEIGHT 224u
@@ -29,6 +33,9 @@ typedef struct xkq_retro_context {
   retro_input_state_t input_state;
   retro_log_printf_t log;
   uint32_t log_to_stderr;
+  char frame_export_path[1024];
+  uint32_t frame_export_enabled;
+  uint32_t video_real_count;
   xkq_machine *machine;
   uint8_t *content;
   uint32_t content_size;
@@ -228,6 +235,7 @@ static void xkq_retro_clear_transient(void) {
   g_retro.audio_head = 0u;
   g_retro.audio_count = 0u;
   g_retro.audio_delivery_failed = 0u;
+  g_retro.video_real_count = 0u;
 }
 
 static void xkq_retro_release_session(void) {
@@ -511,9 +519,20 @@ RETRO_API void retro_set_input_state(retro_input_state_t cb) {
 
 RETRO_API void retro_init(void) {
   const char *stderr_logging = getenv("XKQ_LIBRETRO_LOG_STDERR");
+  const char *frame_export = getenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+  size_t frame_export_length;
   if (xkq_retro_begin_operation() == 0u) return;
   if (g_retro.machine == NULL) xkq_retro_clear_transient();
   g_retro.log_to_stderr = stderr_logging != NULL && strcmp(stderr_logging, "1") == 0 ? 1u : 0u;
+  g_retro.frame_export_path[0] = '\0';
+  g_retro.frame_export_enabled = 0u;
+  if (frame_export != NULL) {
+    frame_export_length = strlen(frame_export);
+    if (frame_export_length > 0u && frame_export_length < sizeof g_retro.frame_export_path) {
+      memcpy(g_retro.frame_export_path, frame_export, frame_export_length + 1u);
+      g_retro.frame_export_enabled = 1u;
+    }
+  }
   g_retro.controller_device = RETRO_DEVICE_JOYPAD;
   xkq_retro_end_operation();
 }
@@ -746,6 +765,160 @@ RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char *code) {
   (void)code;
 }
 
+static uint16_t xkq_retro_rgb565(uint32_t x) {
+  /* The adapter's XRGB word already carries 8-bit channels replicated from 5 bits by scale5, so the
+   * RGB565 channels are exact integer slices of that word: r5=(x>>19)&31, g6=(x>>10)&63,
+   * b5=(x>>3)&31. Green is the replicated 6-bit value, not g5 << 1. */
+  return (uint16_t)((((x >> 19u) & 31u) << 11u) | (((x >> 10u) & 63u) << 5u) | ((x >> 3u) & 31u));
+}
+
+static void xkq_retro_put_u32le(uint8_t *out, uint32_t value) {
+  out[0] = (uint8_t)(value & UINT32_C(0xff));
+  out[1] = (uint8_t)((value >> 8u) & UINT32_C(0xff));
+  out[2] = (uint8_t)((value >> 16u) & UINT32_C(0xff));
+  out[3] = (uint8_t)((value >> 24u) & UINT32_C(0xff));
+}
+
+/* Returns the fixed refusal reason for an unsafe target path, or NULL when the path may be created.
+ * Every check runs before any create, truncate or unlink. */
+static const char *xkq_retro_export_refusal(const char *path) {
+  char parent[sizeof g_retro.frame_export_path];
+  char probe[sizeof g_retro.frame_export_path + 6u];
+  size_t length = strlen(path);
+  size_t slash;
+  size_t at;
+  struct stat info;
+  if (length == 0u) return "empty";
+  if (path[0] != '/') return "not-absolute";
+  if (length >= sizeof g_retro.frame_export_path) return "too-long";
+  if (path[length - 1u] == '/') return "trailing-slash";
+  slash = length;
+  while (slash > 0u && path[slash - 1u] != '/') slash--;
+  if (slash == 1u) {
+    parent[0] = '/';
+    parent[1] = '\0';
+  } else {
+    memcpy(parent, path, slash - 1u);
+    parent[slash - 1u] = '\0';
+  }
+  if (stat(parent, &info) != 0) return "parent-missing";
+  if (!S_ISDIR(info.st_mode)) return "parent-not-directory";
+  if (lstat(path, &info) == 0) {
+    if (S_ISLNK(info.st_mode)) return "target-symlink";
+    if (S_ISDIR(info.st_mode)) return "target-directory";
+  } else if (errno != ENOENT) {
+    return "target-unreadable";
+  }
+  /* Refuse a target inside a git work tree: any ancestor with a .git directory or file (a worktree
+   * uses a .git file) disqualifies the path. */
+  for (at = 1u; at <= strlen(parent); ++at) {
+    int written;
+    if (at != strlen(parent) && parent[at] != '/') continue;
+    memcpy(probe, parent, at);
+    probe[at] = '\0';
+    written = snprintf(probe + at, sizeof probe - at, "/.git");
+    if (written < 0 || (size_t)written >= sizeof probe - at) return "repo-path";
+    if (lstat(probe, &info) == 0) return "repo-path";
+  }
+  return NULL;
+}
+
+static int xkq_retro_write_all(int fd, const uint8_t *bytes, size_t length) {
+  size_t done = 0u;
+  while (done < length) {
+    ssize_t count = write(fd, bytes + done, length - done);
+    if (count < 0) {
+      if (errno == EINTR) continue;
+      return -1;
+    }
+    if (count == 0) return -1;
+    done += (size_t)count;
+  }
+  return 0;
+}
+
+/* Writes the published frame as a 32-byte header plus 256x224 little-endian RGB565 bytes through a
+ * <path>.tmp.<pid> file (O_EXCL|O_NOFOLLOW, 0600, fsync, atomic rename). No allocation: the header
+ * and the 512-byte row buffer are stack objects. A failure logs one fixed token, removes the temp
+ * file and leaves video/audio delivery untouched. */
+static void xkq_retro_export_frame(void) {
+  static const uint8_t magic[8] = {'X', 'K', 'Q', 'F', 'R', 'M', '1', 0u};
+  const char *path = g_retro.frame_export_path;
+  const char *reason;
+  char temp_path[sizeof g_retro.frame_export_path + 16u];
+  uint8_t header[32];
+  uint8_t row[XKQ_RETRO_RAW_STRIDE];
+  uint8_t shadow[2];
+  uint32_t backdrop;
+  uint32_t y;
+  uint32_t x;
+  int written;
+  int fd;
+  reason = xkq_retro_export_refusal(path);
+  if (reason != NULL) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=%s\n", reason);
+    return;
+  }
+  if (xkq_read_wram(g_retro.machine, 0x1F4Au, shadow, 2u) != XKQ_OK) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=shadow-unavailable\n");
+    return;
+  }
+  backdrop = xkq_retro_rgb565(xkq_retro_xrgb(xkq_retro_u16le(shadow)));
+  memset(header, 0, sizeof header);
+  memcpy(header, magic, sizeof magic);
+  xkq_retro_put_u32le(&header[8], 1u);   /* version */
+  xkq_retro_put_u32le(&header[12], XKQ_RETRO_WIDTH);
+  xkq_retro_put_u32le(&header[16], XKQ_RETRO_HEIGHT);
+  xkq_retro_put_u32le(&header[20], XKQ_RETRO_RAW_STRIDE);
+  xkq_retro_put_u32le(&header[24], 1u);  /* format: RGB565 little-endian */
+  xkq_retro_put_u32le(&header[28], backdrop);
+  written = snprintf(temp_path, sizeof temp_path, "%s.tmp.%ld", path, (long)getpid());
+  if (written < 0 || (size_t)written >= sizeof temp_path) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=temp-path\n");
+    return;
+  }
+  fd = open(temp_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+  if (fd < 0) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=open-failed\n");
+    return;
+  }
+  if (xkq_retro_write_all(fd, header, sizeof header) != 0) {
+    (void)close(fd);
+    (void)unlink(temp_path);
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=write-failed\n");
+    return;
+  }
+  for (y = 0u; y < XKQ_RETRO_HEIGHT; ++y) {
+    for (x = 0u; x < XKQ_RETRO_WIDTH; ++x) {
+      uint16_t value = xkq_retro_rgb565(g_retro.video_xrgb[(size_t)y * XKQ_RETRO_WIDTH + x]);
+      row[(size_t)x * 2u] = (uint8_t)(value & UINT16_C(0x00ff));
+      row[(size_t)x * 2u + 1u] = (uint8_t)(value >> 8u);
+    }
+    if (xkq_retro_write_all(fd, row, sizeof row) != 0) {
+      (void)close(fd);
+      (void)unlink(temp_path);
+      xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=write-failed\n");
+      return;
+    }
+  }
+  if (fsync(fd) != 0) {
+    (void)close(fd);
+    (void)unlink(temp_path);
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=fsync-failed\n");
+    return;
+  }
+  if (close(fd) != 0) {
+    (void)unlink(temp_path);
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=write-failed\n");
+    return;
+  }
+  if (rename(temp_path, path) != 0) {
+    (void)unlink(temp_path);
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=rename-failed\n");
+    return;
+  }
+}
+
 RETRO_API void retro_run(void) {
   static const unsigned raw_sample_points[5][2] = {{0u, 0u}, {3u, 0u}, {9u, 1u}, {18u, 0u}, {33u, 0u}};
   xkq_progress next = {0};
@@ -818,6 +991,10 @@ RETRO_API void retro_run(void) {
   } else if (!xkq_retro_read_video(&video_desc, &video_bytes)) {
     goto done;
   } else {
+    if (g_retro.frame_export_enabled != 0u) {
+      g_retro.video_real_count++;
+      if (g_retro.video_real_count == 7u) xkq_retro_export_frame();
+    }
     if (g_retro.video != NULL)
       g_retro.video(g_retro.video_xrgb, video_desc.width, video_desc.height, XKQ_RETRO_XRGB_STRIDE);
     xkq_retro_log(RETRO_LOG_INFO,

@@ -13,11 +13,14 @@
 #          libretro.boot-prepared-input-missing libretro.boot-mock-positive libretro.boot-guest-evidence
 #          libretro.boot-status-evidence libretro.boot-video-evidence libretro.boot-input-evidence
 #          libretro.boot-audio-evidence libretro.boot-refused-load-evidence libretro.boot-tested-module-changed
+#          libretro.boot-frame-export-evidence
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
+# Ambient frame-export values must never write files during this check; only the export case sets it.
+unset XKQ_LIBRETRO_FRAME_EXPORT_RGB565
 BD="$ROOT/fixtures/boot"
 CONTROL=0
 case "${1:-}" in
@@ -145,6 +148,23 @@ for v in $VARIANTS; do
     boot_index=$((boot_index + 1))
   done
 done
+
+# ---- frame export (OBS-01/OBS-02): the exact module writes frame 6 as a header plus 114,688 RGB565
+# bytes into task-owned scratch; the mock validates the file, header, named pixels and both conversion
+# paths. $ROM is the already-pinned base variant ROM built above.
+mkdir -p "$W/export" || { echo 'ENV: libretro.boot could not create the export directory' >&2; exit 2; }
+if MOCK_RESULT=$("$MOCK" --case boot-export "$MODULE" "$FAULT_MODULE" "$ROM" \
+    "$W/export/frame.rgb565" "$W/refused/frame.rgb565" 2>&1); then
+  printf '%s\n' "$MOCK_RESULT"
+else
+  printf '%s\n' "$MOCK_RESULT" >&2
+  echo 'FAIL-REASON: libretro.boot-frame-export-evidence' >&2
+  exit 1
+fi
+printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-frame-export' || {
+  echo 'FAIL-REASON: libretro.boot-frame-export-evidence' >&2
+  exit 1
+}
 
 # ---- the tested module identity is unchanged by the case
 MODULE_SHA_AFTER=$(shasum -a 256 "$MODULE" | awk '{print $1}') || exit 2

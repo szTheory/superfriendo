@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define MOCK_WIDTH 256u
 #define MOCK_HEIGHT 224u
@@ -226,6 +227,11 @@ typedef struct boot_state {
 } boot_state;
 static boot_state g_boot;
 static mock_frame g_boot_expected[BOOT_MAX_FRAMES];
+/* Independent guest-shadow read captured by load_boot_expected after the seventh advance: the authored
+ * backdrop word at $7E:1F4A (raw 0x6208) converted to RGB565 0x4438. */
+static uint16_t g_boot_shadow_raw;
+/* Frame-export payload read back from the sidecar (header stripped) for the boot-export case. */
+static uint8_t g_boot_export_payload[MOCK_RAW_BYTES];
 /* Five-observation snapshot used to compare a refused-load live session against a fresh unchallenged one
  * over the same nine-run window (last progress/guest lines, frame-8 XRGB, nine input lines, audio stream). */
 typedef struct boot_observation {
@@ -340,6 +346,11 @@ static uint16_t read_u16le(const uint8_t *bytes) {
   return (uint16_t)((uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8u));
 }
 
+static uint32_t read_u32le(const uint8_t *bytes) {
+  return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8u) | ((uint32_t)bytes[2] << 16u) |
+         ((uint32_t)bytes[3] << 24u);
+}
+
 static uint8_t scale5(uint32_t channel) {
   return (uint8_t)((channel << 3u) | (channel >> 2u));
 }
@@ -348,6 +359,18 @@ static uint32_t to_xrgb(uint16_t pixel) {
   return (uint32_t)scale5((uint32_t)pixel & 31u) << 16u |
          (uint32_t)scale5(((uint32_t)pixel >> 5u) & 31u) << 8u |
          (uint32_t)scale5(((uint32_t)pixel >> 10u) & 31u);
+}
+
+/* RGB565 packing, hand-derived from the adapter's XRGB word: the 8-bit channels were replicated from
+ * 5 bits by scale5, so r5=(x>>19)&31, g6=(x>>10)&63, b5=(x>>3)&31 and the word is
+ * (r5<<11)|(g6<<5)|b5. Green is the replicated 6-bit value, not g5<<1. */
+static uint16_t rgb565_from_xrgb(uint32_t x) {
+  return (uint16_t)((((x >> 19u) & 31u) << 11u) | (((x >> 10u) & 63u) << 5u) | ((x >> 3u) & 31u));
+}
+
+/* Independent path: pack the direct-core raw 15-bit word through this harness's own to_xrgb. */
+static uint16_t rgb565_from_raw(uint16_t raw) {
+  return rgb565_from_xrgb(to_xrgb(raw));
 }
 
 static int load_bytes(const char *path, uint8_t *buffer, size_t capacity, size_t *out_size) {
@@ -2639,6 +2662,11 @@ static int load_boot_expected(uint32_t mask) {
                              &report_needed);
     if (status != XKQ_OK || report_needed != MOCK_REPORT_BYTES) goto oracle_fail;
   }
+  {
+    uint8_t shadow[2];
+    if (xkq_read_wram(machine, 0x1F4Au, shadow, 2u) != XKQ_OK) goto oracle_fail;
+    g_boot_shadow_raw = read_u16le(shadow);
+  }
   (void)xkq_destroy(&machine);
   return 1;
 oracle_fail:
@@ -2975,6 +3003,115 @@ static int run_boot_case(const char *module_path, const char *fault_path, const 
   int checks_ran = 0;
   return run_boot_case_impl(module_path, fault_path, content_path, variant, BOOT_SIGNAL_NONE, &failed,
                             &checks_ran);
+}
+
+/* --case boot-export: the exact module writes the model-rendered frame 6 as a 32-byte header plus
+ * 256x224 little-endian RGB565 into task-owned scratch. The case validates the file, the header, the
+ * seven hand-derived pixels, the distinct-value floor and both independent conversion paths. */
+static int run_boot_export_case(const char *module_path, const char *fault_path, const char *content_path,
+                                const char *export_path, const char *refused_path) {
+  static const boot_named_pixel export_named[] = {
+    {80u, 40u, UINT32_C(0x5525)},   /* BG1 raw 0x168a: r5=10 g6=41 b5=5 */
+    {128u, 112u, UINT32_C(0x2188)}, /* BG2 raw 0x20c4: r5=4 g6=12 b5=8 */
+    {192u, 112u, UINT32_C(0xFFE0)}, /* BG3 raw 0x03ff: r5=31 g6=63 b5=0 */
+    {232u, 72u, UINT32_C(0xF81F)},  /* OBJ raw 0x7c1f: r5=31 g6=0 b5=31 */
+    {248u, 112u, UINT32_C(0x4438)}, /* backdrop raw 0x6208: r5=8 g6=33 b5=24 */
+    {32u, 112u, UINT32_C(0x552C)},  /* gradient mid raw 0x328a: r5=10 g6=41 b5=12 */
+    {32u, 207u, UINT32_C(0x5531)}   /* gradient end raw 0x468a: r5=10 g6=41 b5=17 */
+  };
+  static uint8_t seen[65536];
+  void *module = NULL;
+  void *fault_module = NULL;
+  mock_api api;
+  struct retro_game_info game = {0};
+  size_t content_size = 0u;
+  uint32_t run;
+  uint32_t i;
+  uint32_t distinct = 0u;
+  uint8_t header[32];
+  struct stat info;
+  FILE *file = NULL;
+  int result = 1;
+  const uint32_t last = BOOT_FRAMES - 1u;
+  (void)refused_path;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_boot_capture();
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto setup;
+  g_content_size = content_size;
+  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
+      api.api_version() != RETRO_API_VERSION) goto setup;
+  if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565", export_path, 1) != 0) goto setup;
+  if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
+    (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+    goto setup;
+  }
+  for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+  if (lstat(export_path, &info) != 0 || !S_ISREG(info.st_mode) || S_ISLNK(info.st_mode) ||
+      info.st_uid != getuid() || info.st_nlink != 1 ||
+      (info.st_mode & (mode_t)0777) != (mode_t)0600 ||
+      info.st_size != (off_t)(32 + MOCK_RAW_BYTES)) goto evidence;
+  file = fopen(export_path, "rb");
+  if (file == NULL) goto evidence;
+  if (fread(header, 1u, sizeof header, file) != sizeof header) goto evidence;
+  if (fread(g_boot_export_payload, 1u, sizeof g_boot_export_payload, file) != sizeof g_boot_export_payload)
+    goto evidence;
+  if (fgetc(file) != EOF) goto evidence;
+  if (fclose(file) != 0) {
+    file = NULL;
+    goto evidence;
+  }
+  file = NULL;
+  if (memcmp(header, "XKQFRM1", 7u) != 0 || header[7] != 0u ||
+      read_u32le(&header[8]) != 1u || read_u32le(&header[12]) != MOCK_WIDTH ||
+      read_u32le(&header[16]) != MOCK_HEIGHT || read_u32le(&header[20]) != MOCK_RAW_STRIDE ||
+      read_u32le(&header[24]) != 1u) goto evidence;
+  if (read_u32le(&header[28]) != (uint32_t)rgb565_from_raw(g_boot_shadow_raw) ||
+      read_u32le(&header[28]) != UINT32_C(0x4438)) goto evidence;
+  for (i = 0u; i < (uint32_t)(sizeof export_named / sizeof export_named[0]); ++i) {
+    uint32_t at = export_named[i].y * MOCK_WIDTH + export_named[i].x;
+    if (read_u16le(&g_boot_export_payload[(size_t)at * 2u]) != (uint16_t)export_named[i].pixel)
+      goto evidence;
+  }
+  memset(seen, 0, sizeof seen);
+  for (i = 0u; i < MOCK_PIXELS; ++i) {
+    uint16_t exported = read_u16le(&g_boot_export_payload[(size_t)i * 2u]);
+    uint16_t raw = read_u16le(&g_boot_expected[last].video[(size_t)i * 2u]);
+    if (exported != rgb565_from_xrgb(g_boot.xrgb[last][i]) || exported != rgb565_from_raw(raw))
+      goto evidence;
+    if ((raw & UINT16_C(0x8000)) != 0u || g_boot.xrgb[last][i] != to_xrgb(raw)) goto evidence;
+    if (exported != (uint16_t)0x4438 && seen[exported] == 0u) {
+      seen[exported] = 1u;
+      distinct++;
+    }
+  }
+  if (distinct < 8u) goto evidence;
+  if (g_mock.video_calls != BOOT_FRAMES || g_boot.callback_errors != 0u ||
+      g_mock.duplicate_video_calls != 0u) goto evidence;
+  printf("ok 1 - libretro.boot-frame-export\n");
+  result = 0;
+  goto cleanup;
+evidence:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-frame-export-evidence\n");
+  result = 1;
+  goto cleanup;
+setup:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-frame-export-setup\n");
+  result = 2;
+cleanup:
+  if (file != NULL) (void)fclose(file);
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+    (void)dlclose(module);
+  }
+  if (fault_module != NULL) (void)dlclose(fault_module);
+  return result;
 }
 
 /* --case boot-control: run the positive machinery with one deliberate mutation. A detected mutation prints
@@ -3409,13 +3546,15 @@ int main(int argc, char **argv) {
     return run_boot_case(argv[3], argv[4], argv[5], BOOT_VARIANT_MOSAIC);
   if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-control") == 0)
     return run_boot_control(argv[3], argv[4], argv[5], argv[6]);
+  if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-export") == 0)
+    return run_boot_export_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
     return run_sram_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 4 && strcmp(argv[1], "--control") == 0)
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
