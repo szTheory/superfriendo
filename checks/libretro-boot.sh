@@ -14,6 +14,9 @@
 #          libretro.boot-status-evidence libretro.boot-video-evidence libretro.boot-input-evidence
 #          libretro.boot-audio-evidence libretro.boot-refused-load-evidence libretro.boot-tested-module-changed
 #          libretro.boot-frame-export-evidence
+#          libretro.boot-frame-export-missing libretro.boot-frame-export-short
+#          libretro.boot-frame-export-format libretro.boot-frame-export-vacuous
+#          libretro.boot-frame-export-refused libretro.boot-frame-export-control-missed
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
@@ -48,7 +51,7 @@ cleanup() {
     echo 'CLEANUP: task-owned libretro boot directory removed'
   fi
   if [ "${CONTROL_DETECTED:-0}" = 1 ]; then
-    echo 'FAIL-REASON: libretro.boot-control-detected all six signal assertions failed for their intended reasons'
+    echo 'FAIL-REASON: libretro.boot-control-detected all six signal assertions and the five frame-export assertions failed for their intended reasons'
   fi
   exit "$status"
 }
@@ -193,6 +196,25 @@ if [ "$CONTROL" = 1 ]; then
     if [ "$CONTROL_STATUS" -ne 1 ] ||
        ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx "FAIL-REASON: $expect_reason"; then
       echo "FAIL-REASON: libretro.boot-control-not-detected signal=$control_name" >&2
+      exit 1
+    fi
+  done
+  # Frame-export controls (OBS-02): each mutation runs in its own directory, so the positive case's
+  # $W/export/frame.rgb565 is never visible and the missing control's absence assertion is unambiguous.
+  for export_control in missing short format vacuous refused; do
+    echo "libretro-boot: running the $export_control frame-export control"
+    mkdir -p "$W/export-controls/$export_control" || {
+      echo 'ENV: libretro.boot could not create an export-control directory' >&2
+      exit 2
+    }
+    CONTROL_RESULT=$("$MOCK" --case boot-export-control "$MODULE" "$FAULT_MODULE" "$ROM" \
+      "$W/export-controls/$export_control/frame.rgb565" "$export_control" 2>&1)
+    CONTROL_STATUS=$?
+    printf '%s\n' "$CONTROL_RESULT" | sed 's/^FAIL-REASON: /CONTROL: /'
+    if [ "$CONTROL_STATUS" -ne 1 ] ||
+       ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx \
+         "FAIL-REASON: libretro.boot-frame-export-$export_control"; then
+      echo "FAIL-REASON: libretro.boot-control-not-detected signal=frame-export-$export_control" >&2
       exit 1
     fi
   done
