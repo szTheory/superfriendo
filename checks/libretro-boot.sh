@@ -67,22 +67,35 @@ if [ "$vrc" != 0 ]; then
   exit 2
 fi
 
-# ---- build the pinned ROM and verify its identity and the committed expectations
-/bin/bash "$ROOT/scripts/build-boot.sh" --out "$W/a" >"$W/build.log" 2>&1
-build_rc=$?
-if [ "$build_rc" -ne 0 ]; then
-  cat "$W/build.log" >&2
-  if [ "$build_rc" -eq 2 ]; then
-    echo 'ENV: libretro.boot ROM build could not run (missing C17 compiler or pinned cc65)' >&2
-    exit 2
+# ---- build the pinned variant ROMs and verify their identity and the committed expectations
+# The positive variants boot, boot-tile16 and boot-mosaic each have their own ROM pin; the exact module must
+# deliver every one of them. Controls stay ROM-only (boot-cases.sh).
+VARIANTS="boot boot-tile16 boot-mosaic"
+pin_for() {
+  case "$1" in
+    boot) echo rom.sha256 ;;
+    boot-tile16) echo rom-tile16.sha256 ;;
+    boot-mosaic) echo rom-mosaic.sha256 ;;
+  esac
+}
+for v in $VARIANTS; do
+  /bin/bash "$ROOT/scripts/build-boot.sh" --out "$W/$v" --variant "$v" >"$W/$v-build.log" 2>&1
+  build_rc=$?
+  if [ "$build_rc" -ne 0 ]; then
+    cat "$W/$v-build.log" >&2
+    if [ "$build_rc" -eq 2 ]; then
+      echo 'ENV: libretro.boot ROM build could not run (missing C17 compiler or pinned cc65)' >&2
+      exit 2
+    fi
+    echo "FAIL-REASON: libretro.boot-rom-build variant=$v" >&2
+    exit 1
   fi
-  echo 'FAIL-REASON: libretro.boot-rom-build' >&2
-  exit 1
-fi
-ROM="$W/a/boot-guest.sfc"
-want=$(cut -d' ' -f1 "$BD/rom.sha256")
-got=$(shasum -a 256 "$ROM" | cut -d' ' -f1)
-[ "$want" = "$got" ] || { echo "FAIL-REASON: libretro.boot-rom-hash built $got, pinned $want" >&2; exit 1; }
+  vrom="$W/$v/boot-guest.sfc"
+  want=$(cut -d' ' -f1 "$BD/$(pin_for "$v")")
+  got=$(shasum -a 256 "$vrom" | cut -d' ' -f1)
+  [ "$want" = "$got" ] || { echo "FAIL-REASON: libretro.boot-rom-hash $v built $got, pinned $want" >&2; exit 1; }
+done
+ROM="$W/boot/boot-guest.sfc"
 /bin/bash "$ROOT/scripts/boot-expected.sh" --check
 expected_rc=$?
 if [ "$expected_rc" -eq 2 ]; then
@@ -114,21 +127,23 @@ done
 MODULE_SHA=$(shasum -a 256 "$MODULE" | awk '{print $1}') || exit 2
 MODULE_SIZE=$(wc -c <"$MODULE" | tr -d '[:space:]') || exit 2
 
-# ---- run the exact module over the boot ROM and require all six signal markers
-if MOCK_RESULT=$("$MOCK" --case boot "$MODULE" "$FAULT_MODULE" "$ROM" 2>&1); then
-  printf '%s\n' "$MOCK_RESULT"
-else
-  printf '%s\n' "$MOCK_RESULT" >&2
-  echo 'FAIL-REASON: libretro.boot-mock-positive' >&2
-  exit 1
-fi
-boot_index=1
-for boot_signal in guest status video input audio refused-load; do
-  printf '%s\n' "$MOCK_RESULT" | grep -Fqx "ok $boot_index - libretro.boot-$boot_signal" || {
-    echo "FAIL-REASON: libretro.boot-$boot_signal-evidence" >&2
+# ---- run the exact module over each positive variant and require all six signal markers per variant
+for v in $VARIANTS; do
+  if MOCK_RESULT=$("$MOCK" --case "$v" "$MODULE" "$FAULT_MODULE" "$W/$v/boot-guest.sfc" 2>&1); then
+    printf '%s\n' "$MOCK_RESULT"
+  else
+    printf '%s\n' "$MOCK_RESULT" >&2
+    echo "FAIL-REASON: libretro.boot-mock-positive variant=$v" >&2
     exit 1
-  }
-  boot_index=$((boot_index + 1))
+  fi
+  boot_index=1
+  for boot_signal in guest status video input audio refused-load; do
+    printf '%s\n' "$MOCK_RESULT" | grep -Fqx "ok $boot_index - libretro.boot-$boot_signal" || {
+      echo "FAIL-REASON: libretro.boot-$boot_signal-evidence variant=$v" >&2
+      exit 1
+    }
+    boot_index=$((boot_index + 1))
+  done
 done
 
 # ---- the tested module identity is unchanged by the case

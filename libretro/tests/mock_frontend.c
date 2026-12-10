@@ -2690,15 +2690,26 @@ static int check_boot_status(boot_signal mutation) {
   return 1;
 }
 
+/* Which positive boot variant a case runs. The base scene is unchanged; tile16/mosaic select their own
+ * hand-derived named-pixel table while the whole-frame comparison stays the direct-core oracle built from the
+ * loaded content (load_boot_expected). */
+typedef enum boot_variant {
+  BOOT_VARIANT_BASE = 0,
+  BOOT_VARIANT_TILE16 = 1,
+  BOOT_VARIANT_MOSAIC = 2
+} boot_variant;
+
+typedef struct boot_named_pixel {
+  uint32_t x;
+  uint32_t y;
+  uint32_t pixel;
+} boot_named_pixel;
+
 /* Video: seven callbacks; frame 6 (the last asserted frame) equals the direct-core raw frame under to_xrgb,
- * and the eleven hand-derived named coordinates match their authored constants. The video mutation expects
- * (80,40) = 0x168b instead of 0x168a. */
-static int check_boot_video(boot_signal mutation) {
-  static const struct {
-    uint32_t x;
-    uint32_t y;
-    uint32_t pixel;
-  } named[] = {
+ * and the hand-derived named coordinates match their authored constants for the selected variant. The video
+ * mutation flips the first named pixel (base: (80,40) = 0x168b instead of 0x168a). */
+static int check_boot_video(boot_signal mutation, boot_variant variant) {
+  static const boot_named_pixel base_named[] = {
     {80u, 40u, UINT32_C(0x168a)},   /* boot-bg1 */
     {128u, 112u, UINT32_C(0x20c4)}, /* boot-bg2 */
     {192u, 112u, UINT32_C(0x03ff)}, /* boot-bg3 */
@@ -2711,15 +2722,47 @@ static int check_boot_video(boot_signal mutation) {
     {16u, 48u, UINT32_C(0x228a)},   /* boot-math-inside */
     {80u, 48u, UINT32_C(0x168a)}    /* boot-math-outside */
   };
+  /* fixtures/boot/expected-boot-tile16-pixels.expect: 12 quadrants on video.f6 (BG1/BG2/BG3 top-left + +1/+16/+17). */
+  static const boot_named_pixel tile16_named[] = {
+    {0u, 0u, UINT32_C(0x001f)},     /* tile16-bg1-tl */
+    {8u, 0u, UINT32_C(0x03e0)},     /* tile16-bg1-tr */
+    {0u, 8u, UINT32_C(0x7c00)},     /* tile16-bg1-bl */
+    {8u, 8u, UINT32_C(0x03ff)},     /* tile16-bg1-br */
+    {32u, 0u, UINT32_C(0x0110)},    /* tile16-bg2-tl */
+    {40u, 0u, UINT32_C(0x2200)},    /* tile16-bg2-tr */
+    {32u, 8u, UINT32_C(0x4008)},    /* tile16-bg2-bl */
+    {40u, 8u, UINT32_C(0x4210)},    /* tile16-bg2-br */
+    {64u, 0u, UINT32_C(0x0018)},    /* tile16-bg3-tl */
+    {72u, 0u, UINT32_C(0x0300)},    /* tile16-bg3-tr */
+    {64u, 8u, UINT32_C(0x6000)},    /* tile16-bg3-bl */
+    {72u, 8u, UINT32_C(0x6208)}     /* tile16-bg3-br (transparent +17 -> backdrop) */
+  };
+  /* fixtures/boot/expected-boot-mosaic-pixels.expect: origin, actual-pixel window in/out, OBJ, asymmetric enable. */
+  static const boot_named_pixel mosaic_named[] = {
+    {7u, 0u, UINT32_C(0x20c4)},     /* mosaic-origin */
+    {63u, 112u, UINT32_C(0x3cc4)},  /* mosaic-window-inside */
+    {64u, 112u, UINT32_C(0x20c4)},  /* mosaic-window-outside */
+    {63u, 100u, UINT32_C(0x7c1f)},  /* mosaic-obj */
+    {160u, 112u, UINT32_C(0x03ff)}  /* mosaic-asym-bg3 */
+  };
+  const boot_named_pixel *named;
+  uint32_t named_count;
   const uint32_t last = BOOT_FRAMES - 1u;
   uint32_t i;
+  switch (variant) {
+    case BOOT_VARIANT_TILE16:
+      named = tile16_named; named_count = (uint32_t)(sizeof tile16_named / sizeof tile16_named[0]); break;
+    case BOOT_VARIANT_MOSAIC:
+      named = mosaic_named; named_count = (uint32_t)(sizeof mosaic_named / sizeof mosaic_named[0]); break;
+    default:
+      named = base_named; named_count = (uint32_t)(sizeof base_named / sizeof base_named[0]); break;
+  }
   if (g_mock.video_calls != BOOT_FRAMES || g_boot.callback_errors != 0u ||
       g_mock.duplicate_video_calls != 0u) return 0;
-  for (i = 0u; i < (uint32_t)(sizeof named / sizeof named[0]); ++i) {
+  for (i = 0u; i < named_count; ++i) {
     uint32_t pixel = named[i].pixel;
     uint32_t at = named[i].y * MOCK_WIDTH + named[i].x;
-    if (mutation == BOOT_SIGNAL_VIDEO && named[i].x == 80u && named[i].y == 40u)
-      pixel = UINT32_C(0x168b);
+    if (mutation == BOOT_SIGNAL_VIDEO && i == 0u) pixel ^= 1u;
     if (g_boot.xrgb[last][at] != to_xrgb((uint16_t)pixel)) return 0;
   }
   for (i = 0u; i < MOCK_PIXELS; ++i) {
@@ -2781,14 +2824,14 @@ static int check_boot_audio(boot_signal mutation) {
 
 /* Run the positive checks in a fixed order, printing one TAP line per signal. Returns the first failed
  * signal (and prints its FAIL-REASON) or BOOT_SIGNAL_NONE. */
-static boot_signal run_boot_checks(boot_signal mutation) {
+static boot_signal run_boot_checks(boot_signal mutation, boot_variant variant) {
   boot_signal signal;
   for (signal = BOOT_SIGNAL_GUEST; signal <= BOOT_SIGNAL_AUDIO; signal = (boot_signal)(signal + 1)) {
     int ok = 0;
     switch (signal) {
       case BOOT_SIGNAL_GUEST: ok = check_boot_guest(mutation); break;
       case BOOT_SIGNAL_STATUS: ok = check_boot_status(mutation); break;
-      case BOOT_SIGNAL_VIDEO: ok = check_boot_video(mutation); break;
+      case BOOT_SIGNAL_VIDEO: ok = check_boot_video(mutation, variant); break;
       case BOOT_SIGNAL_INPUT: ok = check_boot_input(mutation); break;
       case BOOT_SIGNAL_AUDIO: ok = check_boot_audio(mutation); break;
       default: break;
@@ -2862,7 +2905,7 @@ fail:
 }
 
 static int run_boot_case_impl(const char *module_path, const char *fault_path,
-                              const char *content_path, boot_signal mutation,
+                              const char *content_path, boot_variant variant, boot_signal mutation,
                               boot_signal *failed_out, int *checks_ran_out) {
   void *module = NULL;
   void *fault_module = NULL;
@@ -2889,7 +2932,7 @@ static int run_boot_case_impl(const char *module_path, const char *fault_path,
   if (!boot_begin_session(&api, &game, module_mask)) goto output;
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
   checks_ran = 1;
-  failed = run_boot_checks(mutation);
+  failed = run_boot_checks(mutation, variant);
   if (failed == BOOT_SIGNAL_NONE)
     failed = run_boot_refused_load(&api, mutation, &game);
 output:
@@ -2914,10 +2957,11 @@ output:
   return 0;
 }
 
-static int run_boot_case(const char *module_path, const char *fault_path, const char *content_path) {
+static int run_boot_case(const char *module_path, const char *fault_path, const char *content_path,
+                         boot_variant variant) {
   boot_signal failed = BOOT_SIGNAL_NONE;
   int checks_ran = 0;
-  return run_boot_case_impl(module_path, fault_path, content_path, BOOT_SIGNAL_NONE, &failed,
+  return run_boot_case_impl(module_path, fault_path, content_path, variant, BOOT_SIGNAL_NONE, &failed,
                             &checks_ran);
 }
 
@@ -2942,7 +2986,8 @@ static int run_boot_control(const char *module_path, const char *fault_path,
     fprintf(stderr, "FAIL-REASON: libretro.boot-control-mode\n");
     return 2;
   }
-  (void)run_boot_case_impl(module_path, fault_path, content_path, mutation, &failed, &checks_ran);
+  (void)run_boot_case_impl(module_path, fault_path, content_path, BOOT_VARIANT_BASE, mutation, &failed,
+                           &checks_ran);
   if (checks_ran != 0 && failed == mutation) return 1;
   fprintf(stderr, "FAIL-REASON: libretro.boot-control-missed %s\n", signal_name);
   return 2;
@@ -3345,7 +3390,11 @@ int main(int argc, char **argv) {
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "outputs") == 0)
     return run_outputs_backlog_case(argv[3], argv[4], argv[5]);
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot") == 0)
-    return run_boot_case(argv[3], argv[4], argv[5]);
+    return run_boot_case(argv[3], argv[4], argv[5], BOOT_VARIANT_BASE);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-tile16") == 0)
+    return run_boot_case(argv[3], argv[4], argv[5], BOOT_VARIANT_TILE16);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-mosaic") == 0)
+    return run_boot_case(argv[3], argv[4], argv[5], BOOT_VARIANT_MOSAIC);
   if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-control") == 0)
     return run_boot_control(argv[3], argv[4], argv[5], argv[6]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
@@ -3354,7 +3403,7 @@ int main(int argc, char **argv) {
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
