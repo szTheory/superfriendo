@@ -13,8 +13,8 @@
 # fixtures/boot/rom.sha256; (4) static header sanity (32 KiB, LoROM map mode 0x20, ROM-only, 32 KiB size
 # code, no cartridge RAM, region 0/1, complement xor checksum = 0xFFFF and equals the byte sum, reset vector
 # >= $8000), the same predicates as xkq_core_snes_validate in c/core/sys.c; (5) the identity record names the
-# pinned binaries and the recording names this ROM's hash. The same chain then runs for the boot-tile16 and
-# boot-mosaic positive variants (each its own pin, recording and identity). NOT a run of the emulator.
+# pinned binaries and the recording names this ROM's hash. The same chain then runs for the boot-tile16,
+# boot-mosaic and boot-live positive variants (each its own pin, recording and identity). NOT a run of the emulator.
 # --control mutates an expectation, the ROM pin, the header and a temporary copy of the toolchain identity;
 # each must fail with its own reason. The live pinned prefix is never written. Reasons: boot.expected-stale
 # boot.nonrepro boot.rom-hash boot.header boot.identity cc65.binary-mismatch; the control ends with
@@ -146,7 +146,9 @@ if [ "$CONTROL" = 0 ]; then
   [ "$rc" = 0 ] || exit "$rc"
   variant_checks boot-mosaic "$BD/rom-mosaic.sha256"; rc=$?
   [ "$rc" = 0 ] || exit "$rc"
-  echo "boot-build: reproducible ROMs boot $(cut -d' ' -f1 "$BD/rom.sha256"), boot-tile16 $(cut -d' ' -f1 "$BD/rom-tile16.sha256") and boot-mosaic $(cut -d' ' -f1 "$BD/rom-mosaic.sha256") (32768 bytes each), header predicates hold, expected values match the model"
+  variant_checks boot-live "$BD/rom-live.sha256"; rc=$?
+  [ "$rc" = 0 ] || exit "$rc"
+  echo "boot-build: reproducible ROMs boot $(cut -d' ' -f1 "$BD/rom.sha256"), boot-tile16 $(cut -d' ' -f1 "$BD/rom-tile16.sha256"), boot-mosaic $(cut -d' ' -f1 "$BD/rom-mosaic.sha256") and boot-live $(cut -d' ' -f1 "$BD/rom-live.sha256") (32768 bytes each), header predicates hold, expected values match the model"
   exit 0
 fi
 

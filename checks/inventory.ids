@@ -95,3 +95,4 @@ boot-replay
 libretro-boot
 phase25-decoy-rehearsal
 fault-provenance
+boot-live-expected

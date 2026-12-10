@@ -2504,3 +2504,33 @@ a real owner run.
 Evidence boundary. The row is L4 synthetic, task-owned evidence. It does not run
 the owner's image, does not install into the owner's cores, does not launch the
 installed bundle, and makes no compatibility, hardware or release claim.
+
+## Phase 32 live guest rows
+
+The additive live-guest variant (`fixtures/boot/`, plan 32-02; GUEST-01/04/05) is proven headless through a
+model-derived live expectation and an install-free preflight. `boot-live` and `boot-live-control` are new
+`-D VARIANT_LIVE` / `-D VARIANT_LIVE_CONTROL` arms of the existing boot guest; the base, `boot-tile16` and
+`boot-mosaic` ROMs stay byte-identical and their pins are unchanged. The required lane gains one row; the
+owner-local build/replay/dense-analysis row arrives in Plan 03.
+
+| id | lane | rung | timeout_s | control reason | what it catches |
+|----|------|------|-----------|----------------|-----------------|
+| `boot-live-expected` | required | L0 | 120 | `live.expected-stale` | the committed live report, 24-byte `$7E:1F40` shadow and 121-frame count stop equalling what `tools/boot-model.c` derives from `consts.inc`, `inputs.spec` and the measured `LIVE_FIRST_VIDEO_FRAME`; a live ROM pin or recording binding drifts; one of the three base pins changes; or the shared `boot-assets` blob stops regenerating byte-identically to its ledger row. No cc65 is needed; the control mutates one live expectation and requires `live.expected-stale` |
+
+Install-free. `checks/boot-live.sh --offline` compiles only the C17 model and the boot-assets generator, so it
+runs in the required lane without the pinned cc65. It runs `scripts/boot-expected.sh --check boot-live` (model
+derivation, hand-derived pixels and recording binding), checks both live pin files are 81-byte
+`<64-hex>  boot-guest.sfc` lines, requires `git diff` and `git diff --cached` to be empty for the three base
+pins, and regenerates `boot-assets.bin` twice into a temporary directory to compare it with the `boot-assets`
+ledger hash. It never builds a ROM, runs the emulator or reads an emulator output.
+
+Model independence. `expected-boot-live.expect` is emitted by `tools/boot-model.c` from the authored files and
+the measured frame mapping (frames 121, `LIVE_FIRST_VIDEO_FRAME` 1, last guest frame 120, shadow x 224, phase 7,
+pre-sound `LIVE_*` values until Plan 04). `expected-boot-live-pixels.expect` is hand-derived from the same
+constants and the published-frame lag (at `video.fN` the pixels reflect guest frame `N-1`): the colour step
+`video.f16`/`video.f17`, the end-of-run motion `video.f119`/`video.f120`, the final `LIVE_COLOUR_3`, and one
+unchanged BG3/backdrop pixel. Neither file is transcribed from a run.
+
+Evidence boundary. This row is L0 diagnostic and model-level evidence. It does not claim commercial
+compatibility, hardware accuracy, audio fidelity, or that a game boots. The sound fields in the shadow are the
+documented pre-sound values; Plan 04 owns the DSP program and its audio assertions.
