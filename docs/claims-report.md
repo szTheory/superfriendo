@@ -214,7 +214,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - rung: L0 (diagnostic)
 - statement: the model PPU matches hand-derived rules in cases: ppu.m7-floor-quarter, ppu.m7-row-1024, ppu.m7-center-y-sign, ppu.math-bg3-enable, ppu.m7-tm-bit1, ppu.m7-tsw-gate, ppu.mode1-bg16-* and ppu.mosaic-*
 - evidence: core-tests (inventory rung L0)
-- not tested (31):
+- not tested (32):
   - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the alternative reading (no half step with a fixed-colour operand, see docs/decisions/phase9-half-colour-rule-2026-12-02.md) would change those pixels
   - mid-scanline effects inside one line: a register write is visible from the next line boundary by a stated model rule, not a hardware claim
   - HDMA timing against the CPU or general DMA, HDMA while a general DMA is active, enabling a channel after the frame-start initialisation, B-to-A direction, and patterns 5-7 (refused)
@@ -246,6 +246,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - any hardware behaviour, accuracy or timing of the PPU, HDMA or the 5A22 multiply/divide unit
   - any commercial or third-party content or game compatibility
   - the capability envelope docs/capability-envelope.md and the deferred PPU status/beam/multiply reads $2134-$2136, $2137 and $213C-$213F; reads return open-bus zero, the boot guest does not read them, and they reopen only for a named title profile or a boot-envelope need that reads PPU status, beam or multiply registers
+  - 16x16/mosaic hardware behavior: the Phase 28 owner-local cases exercise the model's per-layer selection, quadrants, mosaic grid, origin fetch and actual-pixel window on s0-ntsc-lorom; they are owner-local L4 evidence not cited by this required-lane claim; console tile selection, mosaic timing, origin fetch and revision behavior are not tested.
 
 ### s0-diagnostic-001
 - status: current
