@@ -5153,6 +5153,17 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             ):
                 owner_module._resolve_retroarch_app(route_expected, Path(directory))
             self.assertEqual(stale_candidate.exception.reason, "runtime.candidate-invalid")
+            stale_phase25 = "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221"
+            self.assertNotEqual(sha256(candidate_bytes), stale_phase25)
+            with (
+                patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
+                patch.object(owner_module, "inventory_host", return_value=inventory),
+                patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
+                patch.object(owner_module, "TESTED_MODULE_SHA256", stale_phase25),
+                self.assertRaises(owner_module.PrivateInputError) as stale_candidate_phase25,
+            ):
+                owner_module._resolve_retroarch_app(route_expected, Path(directory))
+            self.assertEqual(stale_candidate_phase25.exception.reason, "runtime.candidate-invalid")
             for process_cdhash in ("b" * 40, None):
                 bad_inventory = dict(
                     inventory,
@@ -5199,9 +5210,32 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         commit = re.search(r"^- source commit: `([0-9a-f]{40})`$", document, re.MULTILINE)
         self.assertIsNotNone(commit, "provenance must record the exact source commit")
         self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
+        # The Phase 25 document is frozen at its own recorded module. After the
+        # Phase 29 re-pin the live TESTED_MODULE_SHA256 is the new Phase 29 hash,
+        # which is absent from this document; the Phase 29 pin is asserted only
+        # by test_phase29_module_repin_provenance_matches_the_pin.
+        self.assertIn("168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221", document)
+        self.assertIn("package_manifest_sha256", document)
+        self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
+        self.assertNotEqual(
+            owner_module.TESTED_MODULE_SHA256,
+            "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61",
+        )
+
+    def test_phase29_module_repin_provenance_matches_the_pin(self) -> None:
+        document = (
+            owner_module.REPO_ROOT / "docs/evidence/phase29-module-repin.md"
+        ).read_text(encoding="utf-8")
+        commit = re.search(r"^- source commit: `([0-9a-f]{40})`$", document, re.MULTILINE)
+        self.assertIsNotNone(commit, "provenance must record the exact source commit")
+        self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
         self.assertIn(owner_module.TESTED_MODULE_SHA256, document)
         self.assertIn("package_manifest_sha256", document)
         self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
+        self.assertNotEqual(
+            owner_module.TESTED_MODULE_SHA256,
+            "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221",
+        )
         self.assertNotEqual(
             owner_module.TESTED_MODULE_SHA256,
             "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61",
