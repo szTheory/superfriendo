@@ -77,6 +77,22 @@ retained 8,666 frames within that capacity. Synthetic cases also exercise
 signed endpoints, variable and zero-sized chunks, partial acceptance, ring
 wrap, over-acceptance and full-capacity refusal.
 
+The optional `XKQ_LIBRETRO_FRAME_EXPORT_RGB565` environment variable names an
+absolute path outside any git work tree; unset, the adapter is unchanged. When
+set, the adapter writes the 7th published real frame (`video.f6`, zero-based
+index 6, `snes_frame_id 7`) once, in `retro_run`'s real-frame branch before the
+frontend `video()` call, as a 32-byte header followed by 256 by 224
+little-endian RGB565 pixels: 512 bytes per row and exactly 114,688 payload
+bytes. The writer is allocation-free: it creates `<path>.tmp.<pid>` with
+`O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW` at mode 0600, writes rows from a stack
+buffer, `fsync`s and atomically renames. A non-absolute path, a missing parent,
+a symlink target or any path inside a git work tree is refused before any
+create, truncate or unlink. A refused or failed write logs one fixed
+`xkq:error code=frame-export` token, removes the temporary file and leaves
+video and audio delivery intact. With the variable unset, XRGB8888 negotiation,
+`video()` arguments, the dupe path, the log stream, allocation ordinals and the
+25-symbol export set are byte-identical to the module without the feature.
+
 The module requires XRGB8888 negotiation. It supports one joypad on the first
 controller only. It does not implement special multi-game loading, cheats,
 serialization, save states, other cartridge hardware, PAL, or additional

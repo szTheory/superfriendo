@@ -566,3 +566,9 @@ sys-m1-bg16-flip	c/core/sys.c	cell_col = 7u - cell_col;	cell_col = (8u - cell_co
 sys-mosaic-origin	c/core/sys.c	fx = snes_mosaic_origin(x, msize);	fx = snes_mosaic_origin((x + s->snes_ppu_hofs[bg]) & 0x3FFu, msize);	core=ppu.mosaic-origin
 sys-mosaic-size	c/core/sys.c	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0x7u) + 1u;	core=ppu.mosaic-size
 sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if ((s->snes_ppu_mosaic & 1u) != 0u) {	core=ppu.mosaic-enable
+#
+# Phase 29 plan 29-05 zero-new-mutant ruling: Phase 29 adds no core logic. The RGB565 export is adapter
+#   code (libretro/xkq_libretro.c), the mock case and harness reader are test code, and the classifier and
+#   guest-shadow backdrop path already exist; the frame bytes are covered by the mandatory direct-core
+#   oracle and the mock's independent conversion cross-check, not by additional mutants. EXPECT_MUTANTS
+#   stays 101 and no row changes.
