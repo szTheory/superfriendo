@@ -61,7 +61,7 @@ prism-expected-m7-pixels-expect	fixtures/prism-pad/expected-m7-pixels.expect	402
 prism-pad-s	fixtures/prism-pad/prism-pad.s	10730	e427d30a787ae738a01da8fa82b10d18d2a0180b2b3ca82e6e73471d76321ca3	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 prism-link-cfg	fixtures/prism-pad/link.cfg	500	2beee94aefd1d1e81c8a34135057a4dd7dcc7e7951b77a0947304452db434b66	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 prism-rom-sha256	fixtures/prism-pad/rom.sha256	80	443ed9350efbb994f5c4611cd101c3fc4de6a2b90cc95e8124cc30ed592d7a19	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
-boot-guest-s	fixtures/boot/boot-guest.s	31650	67c27ddecb1206e002abd1dfabd9304819c17607106eb6e75fbf77f446bebdf1	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
+boot-guest-s	fixtures/boot/boot-guest.s	31762	904cbbca98f7ca1b3cd86d8079e2f46cc14fed3b41c126c8a0ec103032ada0dc	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 boot-consts-inc	fixtures/boot/consts.inc	20106	d47fffac64913db26274d5428cbebe0d0499acf444bc2b614b9b567bfd7614c3	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 boot-link-cfg	fixtures/boot/link.cfg	494	ba8d777578ebae544f0b79b08a02e42db60d12a5ea8e35cef2e7f1820078dcb6	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 boot-assets-spec	fixtures/boot/assets.spec	5269	2cc1d5609f0c747f50e86d4df97667f8eb31b7361a25eef37ff2bd006af49d6d	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
@@ -81,9 +81,9 @@ boot-rom-mosaic-sha256	fixtures/boot/rom-mosaic.sha256	81	7809e3591ea0decf206c76
 boot-tile16-xkqr	fixtures/boot/boot-tile16.xkqr	189	0ecaa9f81b1cc39e95b6e1657d697d107bc5a8362a887017296b71c5e5890ce9	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 boot-mosaic-xkqr	fixtures/boot/boot-mosaic.xkqr	189	406a33a1161f9fe0f3735bdc653a682a96fb79fe59b2c895d19d99f5c58e2bf3	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 # Phase 32 (boot-live / boot-live-control end-to-end evidence): ROM pins and recordings. Original, committed.
-boot-rom-live-sha256	fixtures/boot/rom-live.sha256	81	a863860428069e0504c22c84a6114bfc48fcb91654b5e4b0afb6aabcbe1506a1	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
-boot-rom-live-control-sha256	fixtures/boot/rom-live-control.sha256	81	6fe6fc314a9cb77097b291438b7f0a11d6b17e9b53a867cc44483ac5ec6b61ff	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
-boot-live-xkqr	fixtures/boot/boot-live.xkqr	190	82b7dc1397d5f91d51b7e537e3bec6c4e3357e06c5be2d79e33434100f612cdd	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
-boot-live-control-xkqr	fixtures/boot/boot-live-control.xkqr	190	9f234e81ba9666e33b1befeb555dc5c2d9750266fd978a050acda7efeea57246	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
+boot-rom-live-sha256	fixtures/boot/rom-live.sha256	81	ba728d506f2921fc2a65b38a5c1184723ed0a36bf15dc1ab8bf9ff8fa1e63235	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
+boot-rom-live-control-sha256	fixtures/boot/rom-live-control.sha256	81	3a38fa141f8aaaede96283b8d2dc2895934c543e418952d542c2a41a974a37c0	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
+boot-live-xkqr	fixtures/boot/boot-live.xkqr	190	642f45646a947a29006586aa9aed1cd3d29d938caf34f1570f967b28b86948a0	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
+boot-live-control-xkqr	fixtures/boot/boot-live-control.xkqr	190	4cd5d4c219050b38b85c2d1546ba22c5af6e3fc50244f769300b88324dacdffe	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 boot-live-expected-expect	fixtures/boot/expected-boot-live.expect	1392	691f4a50086c25f200dbfd30804cce6af039cc02844cb3ee8059fb19a6dae26f	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-
 boot-live-pixels-expect	fixtures/boot/expected-boot-live-pixels.expect	2701	e33cee0a6e03c76fbac8a8d3dfcad191536e12889cefc977840e0291b3c7a73a	fixture	original	committed	in-repo-original	-	-	-	Apache-2.0	repo-internal	n-a-original	-	-

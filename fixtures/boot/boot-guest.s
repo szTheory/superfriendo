@@ -245,10 +245,12 @@ Reset:
   jmp @hs_done
 @sig_ok:
   ; header: destination $0200 to ports 2/3, transfer selector 1 to port 1, first command $CC to port 0
+.ifndef VARIANT_LIVE
   ACC16
   lda #$BBAA
   sta EXT_SIGNATURE         ; observed signature $BBAA (low $AA, high $BB)
   ACC8
+.endif
   lda #(SPC_DEST & $FF)
   sta APU_PORT2
   lda #(SPC_DEST >> 8)
@@ -272,8 +274,10 @@ Reset:
   ACC8
   jmp @hs_done
 @cmd_ok:
+.ifndef VARIANT_LIVE
   lda #CMD_FIRST
   sta EXT_CMD              ; observed first command echo
+.endif
   ; per byte: data byte to $2141, running index to $2140, poll $2140 for the echoed index
   ldx #0
 @byte:
@@ -310,12 +314,14 @@ Reset:
   cpx #SPC_PAYLOAD_LEN
 .endif
   bne @byte
+.ifndef VARIANT_LIVE
 .ifdef LIVE_SOUND
   lda #SPC_PAYLOAD_LEN_LIVE
 .else
   lda #SPC_PAYLOAD_LEN
 .endif
   sta EXT_INDEX            ; 18 bytes (base) or 137 bytes (live DSP driver)
+.endif
   ; execute: destination again, selector 0 (execute at destination), command = last index + 2
   lda #(SPC_DEST & $FF)
   sta APU_PORT2
@@ -372,6 +378,7 @@ Reset:
   ACC8
   jmp @hs_done
 @ack_ok:
+.ifndef VARIANT_LIVE
   lda #SPC_ACK_0
   sta EXT_ACK
   lda #SPC_ACK_1
@@ -380,6 +387,7 @@ Reset:
   sta EXT_ACK+2
   lda #SPC_ACK_3
   sta EXT_ACK+3
+.endif
 @hs_done:
 
   ; ============================ full Mode 1 scene setup (BOOT-04) ============================
