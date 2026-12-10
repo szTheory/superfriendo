@@ -1,0 +1,21 @@
+# Derived by tools/boot-model.c from consts.inc + inputs.spec + assets.spec; never from an emulator run.
+# variant=boot-live; recording end=43111129; video.frames=121 (last frame 120).
+assert report-version guest.report.version == 1
+assert report-verdict guest.report.verdict == 0x600d
+assert report-failure guest.report.failure_bits == 0x0000
+assert report-ppu guest.report.ppu_tile_result == 1
+assert report-nmi guest.report.nmi_count == 0
+assert video-frames video.frames == 121
+# Live shadow at $7E:1F40 (24 bytes, little-endian; pre-sound values until Plan 04).
+assert live-frame guest.wram.1f40.4 == 0x00000078
+assert live-x guest.wram.1f44.2 == 0x00e0
+assert live-y guest.wram.1f46.2 == 0x003f
+assert live-phase guest.wram.1f48.2 == 0x0007
+assert live-flg guest.wram.1f4a.1 == 0xe0
+assert live-dir guest.wram.1f4b.1 == 0x00
+assert live-mvol guest.wram.1f4c.1 == 0x00
+assert live-pitch guest.wram.1f4d.2 == 0x0000
+assert live-note guest.wram.1f4f.1 == 0x00
+assert live-kon guest.wram.1f50.2 == 0x0000
+assert live-koff guest.wram.1f52.2 == 0x0000
+assert live-pad guest.wram.1f54.4 == 0x00000000

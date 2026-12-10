@@ -25,6 +25,8 @@ pin_for() {
     boot) echo rom.sha256 ;;
     boot-tile16) echo rom-tile16.sha256 ;;
     boot-mosaic) echo rom-mosaic.sha256 ;;
+    boot-live) echo rom-live.sha256 ;;
+    boot-live-control) echo rom-live-control.sha256 ;;
     *) echo "rom-$1.sha256" ;;
   esac
 }
@@ -145,6 +147,19 @@ selftest() {
   want boot-wrong-handshake "failure_bits=0001"   # FAIL_SIG
   want boot-wrong-upload "verdict=dead"
   want boot-wrong-upload "failure_bits=0004"      # FAIL_INDEX
+  # Plan 02 live probes: hand-derived from LIVE_FIRST_VIDEO_FRAME=1 and the measured mapping. frames 121,
+  # last video frame 120, last guest frame = frames - LIVE_FIRST_VIDEO_FRAME = 120; x = (120 & 63) * 4 = 224;
+  # phase = 120 >> 4 = 7; the pre-sound shadow keeps LIVE_FLG = $E0. Payload-length probes are Plan 04.
+  want boot-live "variant=boot-live"
+  want boot-live "verdict=600d"
+  want boot-live "failure_bits=0000"
+  want boot-live "frames=121"
+  want boot-live "last_frame=120"
+  want boot-live "live_last_guest=120"
+  want boot-live "live_shadow_x=224"
+  want boot-live "live_shadow_y=63"
+  want boot-live "live_shadow_phase=7"
+  want boot-live "live_shadow_flg=e0"
   [ "$bad" = 0 ] || exit 1
 }
 

@@ -1,0 +1,32 @@
+# Hand-derived pixel assertions for the original live-guest variant (GUEST-02), asserted on named 0-based
+# video frames (video.fN). Derived by hand from fixtures/boot/consts.inc and fixtures/boot/boot-guest.s, never
+# from tools/boot-model.c output and never from an emulator run; verified against a built ROM only to confirm
+# the arithmetic. Concatenated after expected-boot-live.expect by checks/boot-expected.sh --check boot-live.
+#
+# Object: one 16x16 OBJ at OAM x = (guest & 63) * 4, y byte 63, so it covers lines 64..79 and columns
+# [x, x+15]. CGRAM 129 cycles through LiveColours[(guest >> 4) & 3]:
+#   0 0x7c1f  1 0x7fe0  2 0x7fff  3 0x001f
+# Published-frame lag: at video.fN the WRAM shadow shows guest frame N, but the pixels reflect guest frame
+# N-1 (a vblank OAM/CGRAM write lands after the field it interrupts has already rendered). So the visible
+# object at video.fN is at x = ((N-1) & 63) * 4 with colour LiveColours[((N-1) >> 4) & 3]. Scene coverage:
+# BG1 x0..95, BG2 x96..159, BG3 x160..223 (CGRAM 5 = 0x03ff), OBJ, backdrop x240..255 (CGRAM 0 = 0x6208).
+#
+# Colour step at guest frame 16 (phase 0 -> 1). video.f16 shows guest 15 (x=60, spans 60..75, colour 0) and
+# video.f17 shows guest 16 (x=64, spans 64..79, colour 1); pixel (72,72) is inside both spans.
+assert live-colour-before video.f16.px(72,72) == 0x7c1f
+assert live-colour-after video.f17.px(72,72) == 0x7fe0
+#
+# Motion at the end of the recording. video.f119 shows guest 118 (x=216, spans 216..231, colour 3) and
+# video.f120 shows guest 119 (x=220, spans 220..235, colour 3). Pixel (218,72) is object then BG3; pixel
+# (234,72) is backdrop then object; pixel (228,72) is object in both.
+assert live-motion-left-leaves video.f119.px(218,72) == 0x001f
+assert live-motion-left-gone video.f120.px(218,72) == 0x03ff
+assert live-motion-right-before video.f119.px(234,72) == 0x6208
+assert live-motion-right-arrives video.f120.px(234,72) == 0x001f
+assert live-final-colour video.f120.px(228,72) == 0x001f
+#
+# One unchanged background pixel: the BG3 bar reads its CGRAM colour at both ends of the motion window, and
+# the backdrop past the object is unchanged at the final frame.
+assert live-bg3-unchanged-start video.f119.px(192,112) == 0x03ff
+assert live-bg3-unchanged-end video.f120.px(192,112) == 0x03ff
+assert live-backdrop-unchanged video.f120.px(248,112) == 0x6208

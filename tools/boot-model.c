@@ -12,7 +12,8 @@
  * Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any public step).
  *
  * Usage: boot-model CONSTS INPUTS ASSETS_SPEC VARIANT MODE
- *   VARIANT  boot | boot-wrong-handshake | boot-wrong-upload | boot-wrong-register | boot-tile16
+ *   VARIANT  boot | boot-wrong-handshake | boot-wrong-upload | boot-wrong-register | boot-tile16 | boot-mosaic
+ *            | boot-live | boot-live-control
  *   MODE     end | expect | trace
  *     end       the recording's `end=` value for the boot run
  *     expect    assertions in the consumer/expect.h grammar
@@ -218,13 +219,24 @@ static void load_payload(uint8_t *dst, int len) {
   }
 }
 
-/* The four ack immediates: each `MOV A,#imm` is E8 <imm>; the program writes $F4..$F7 in order. */
+/* The four ack immediates: each `MOV A,#imm` is E8 <imm> and is followed by `MOV $F4+off,A` (C4 F4..F7).
+ * A pattern search keeps the base payload's four bytes unchanged while a larger future payload (the Plan 04
+ * live DSP program) can carry other E8 immediates for its register writes without shifting the ack. */
 static void derive_ack(const uint8_t *payload, int len, uint8_t ack[4]) {
   int i, k = 0;
-  for (i = 0; i + 1 < len && k < 4; i++)
-    if (payload[i] == 0xE8) ack[k++] = payload[i + 1];
+  int seen[4] = {0, 0, 0, 0};
+  for (i = 0; i + 3 < len; i++) {
+    if (payload[i] == 0xE8 && payload[i + 2] == 0xC4 && payload[i + 3] >= 0xF4 && payload[i + 3] <= 0xF7) {
+      int slot = payload[i + 3] - 0xF4;
+      if (!seen[slot]) {
+        ack[slot] = payload[i + 1];
+        seen[slot] = 1;
+        k++;
+      }
+    }
+  }
   if (k != 4) {
-    fprintf(stderr, "boot-model: the payload does not carry four MOV A,#imm ack bytes\n");
+    fprintf(stderr, "boot-model: the payload does not carry four MOV A,#imm / MOV $F4..$F7 ack pairs\n");
     exit(1);
   }
 }
@@ -234,6 +246,37 @@ static long first_boundary(void) { return FRAME - PHASE0; }
 static long frames_for(long end) {
   if (end < first_boundary()) return 0;
   return 1 + (end - first_boundary()) / FRAME;
+}
+
+/* ---- live variant: the 24-byte shadow at $7E:1F40 (GUEST-04), derived from the authored constants and the
+ * measured guest-frame -> published-frame mapping. The guest increments its frame counter once per $4212
+ * clear->set edge after display enable, and the first completed field the core publishes is
+ * LIVE_FIRST_VIDEO_FRAME; the replay samples `frames` 0-based video frames, so the last sampled guest frame is
+ * frames - LIVE_FIRST_VIDEO_FRAME (verified against the built ROM: frames 121, LIVE_FIRST_VIDEO_FRAME 1 -> 120).
+ * The control loop writes nothing, so its initial shadow (frame 0, x 0, phase 0) is final. The sound fields are
+ * the documented pre-sound LIVE_* / LIVE_CONTROL_* values until Plan 04 fills the DSP program values. */
+typedef struct {
+  long frame, x, y, phase;
+  unsigned flg, dir, mvol, pitch, note, kon, koff;
+  unsigned long pad;
+} live_shadow;
+
+static void derive_live_shadow(const char *variant, long frames, live_shadow *ls) {
+  int control = strcmp(variant, "boot-live-control") == 0;
+  long guest = control ? 0 : frames - live_first_video_frame;
+  if (guest < 0) guest = 0;
+  ls->frame = guest;
+  ls->x = (guest & con("LIVE_X_MASK")) * con("LIVE_PIXEL_STEP");
+  ls->y = con("LIVE_OBJ_Y");
+  ls->phase = guest >> con("LIVE_PHASE_SHIFT");
+  ls->flg = (unsigned)(con(control ? "LIVE_CONTROL_FLG" : "LIVE_FLG") & 0xFF);
+  ls->dir = (unsigned)(con(control ? "LIVE_CONTROL_DIR" : "LIVE_DIR") & 0xFF);
+  ls->mvol = (unsigned)(con(control ? "LIVE_CONTROL_MVOL" : "LIVE_MVOL") & 0xFF);
+  ls->pitch = (unsigned)(con(control ? "LIVE_CONTROL_PITCH" : "LIVE_PITCH") & 0xFFFF);
+  ls->note = (unsigned)(con(control ? "LIVE_CONTROL_NOTE" : "LIVE_NOTE") & 0xFF);
+  ls->kon = (unsigned)(con(control ? "LIVE_CONTROL_KON_COUNT" : "LIVE_KON_COUNT") & 0xFFFF);
+  ls->koff = (unsigned)(con(control ? "LIVE_CONTROL_KOFF_COUNT" : "LIVE_KOFF_COUNT") & 0xFFFF);
+  ls->pad = 0;
 }
 
 /* ---- variant -> expected report and extended-block values ---- */
@@ -374,6 +417,8 @@ int main(int argc, char **argv) {
   int len;
   unsigned scene;
   long frames, last;
+  int is_live;
+  live_shadow ls;
   if (argc != 6) {
     fprintf(stderr, "usage: boot-model CONSTS INPUTS ASSETS_SPEC VARIANT end|expect|trace\n");
     return 2;
@@ -394,6 +439,8 @@ int main(int argc, char **argv) {
   derive_variant(variant, ack, len, &st);
   frames = frames_for(run_end);
   last = frames > 0 ? frames - 1 : 0;
+  is_live = !strcmp(variant, "boot-live") || !strcmp(variant, "boot-live-control");
+  if (is_live) derive_live_shadow(variant, frames, &ls);
 
   if (!strcmp(mode, "end")) {
     printf("%ld\n", run_end);
@@ -424,8 +471,14 @@ int main(int argc, char **argv) {
     printf("end=%ld\n", run_end);
     printf("frames=%ld\n", frames);
     printf("last_frame=%ld\n", last);
-    if (!strcmp(variant, "boot-live") || !strcmp(variant, "boot-live-control"))
+    if (is_live) {
       printf("live_first_video_frame=%ld\n", live_first_video_frame);
+      printf("live_last_guest=%ld\n", ls.frame);
+      printf("live_shadow_x=%ld\n", ls.x);
+      printf("live_shadow_y=%ld\n", ls.y);
+      printf("live_shadow_phase=%ld\n", ls.phase);
+      printf("live_shadow_flg=%02x\n", ls.flg);
+    }
     for (k = 0; k < frames; k++) printf("frame=%ld at=%ld static\n", k, first_boundary() + k * FRAME);
     return 0;
   }
@@ -439,6 +492,22 @@ int main(int argc, char **argv) {
     printf("assert report-ppu guest.report.ppu_tile_result == %u\n", st.ppu);
     printf("assert report-nmi guest.report.nmi_count == 0\n");
     printf("assert video-frames video.frames == %ld\n", frames);
+    if (is_live) {
+      printf("# Live shadow at $7E:1F40 (24 bytes, little-endian; pre-sound values until Plan 04).\n");
+      printf("assert live-frame guest.wram.%04lx.4 == 0x%08lx\n", con("LIVE_SH_FRAME"), (unsigned long)ls.frame);
+      printf("assert live-x guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_X"), (unsigned)(ls.x & 0xFFFF));
+      printf("assert live-y guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_Y"), (unsigned)(ls.y & 0xFFFF));
+      printf("assert live-phase guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_PHASE"), (unsigned)(ls.phase & 0xFFFF));
+      printf("assert live-flg guest.wram.%04lx.1 == 0x%02x\n", con("LIVE_SH_FLG"), ls.flg);
+      printf("assert live-dir guest.wram.%04lx.1 == 0x%02x\n", con("LIVE_SH_DIR"), ls.dir);
+      printf("assert live-mvol guest.wram.%04lx.1 == 0x%02x\n", con("LIVE_SH_MVOL"), ls.mvol);
+      printf("assert live-pitch guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_PITCH"), ls.pitch);
+      printf("assert live-note guest.wram.%04lx.1 == 0x%02x\n", con("LIVE_SH_NOTE"), ls.note);
+      printf("assert live-kon guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_KON"), ls.kon);
+      printf("assert live-koff guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_KOFF"), ls.koff);
+      printf("assert live-pad guest.wram.%04lx.4 == 0x%08lx\n", con("LIVE_SH_PAD"), ls.pad);
+      return 0;
+    }
     printf("assert requested-progress progress.ticks >= %ld\n", run_end);
     printf("# Extended boot block at $7E:1F40 (guest.wram.ADDR.WIDTH, little-endian).\n");
     printf("assert ext-magic guest.wram.%04lx.2 == 0x%04x\n", con("EXT_MAGIC"), (unsigned)(con("EXT_MAGIC_VAL") & 0xFFFF));
