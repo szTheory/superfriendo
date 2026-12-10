@@ -76,11 +76,12 @@ longer accepted: a candidate carrying that hash refuses with
 
 ## Re-run on the re-pinned module
 
-Date: 2026-12-10 (UTC). Host: macOS arm64. Every command ran on the clean
+Date: 2026-12-10 (UTC). Host: macOS arm64. Commands 1-10 ran on the clean
 commit `421049d` (Task 1 committed, `git status --porcelain` empty) against the
 module SHA-256
 `fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26`, equal to
-`TESTED_MODULE_SHA256`. Each contract invocation prints the same
+`TESTED_MODULE_SHA256`; commands 11-13 ran on the clean commit `9f22c62` after
+the evidence and validation edits. Each contract invocation prints the same
 `module_sha256`; the `package_manifest_sha256` below is the run-specific build
 product and is not a gate.
 
@@ -96,6 +97,17 @@ product and is not a gate.
 | 8 | `bash checks/core-mutants.sh --preflight` | 0 | `core-mutants preflight: 101 mutants, 1 survival control; source edits and expected cases verified` |
 | 9 | `bash scripts/check.sh --lane required --require-clean` | 0 | `check run=20261210T044850Z-14221 lane=required tree=97967cf6ce9515a8 worktree=clean`; `CHECK RESULT: PASS (53/53 required, 53 controls, lane=required) run=20261210T044850Z-14221` |
 | 10 | `cd checks && PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v phase21_transaction_test.OwnerSmokeBridgeTests phase21_transaction_test.TransactionRecoveryTests` | 0 | `Ran 97 tests`, `OK` |
+| 11 | `bash checks/libretro-link.sh` | 0 | `PRODUCT-EXPORTS: exact 25 pinned retro_* symbols`; `PASS: optional arm64 Libretro module linked from the relocated normal package` |
+| 12 | `bash checks/phase21-transaction-controls.sh --record-controls` | 0 | `Ran 6 tests`, `OK` |
+| 13 | `bash scripts/check.sh --lane required` (after the Task 2 edits) | 0 | `check run=20261210T045413Z-48712 lane=required tree=ed0e90a161950475 worktree=clean`; `CHECK RESULT: PASS (53/53 required, 53 controls, lane=required) run=20261210T045413Z-48712` |
+
+The no-arg `bash checks/phase21-transaction-controls.sh` (`all`) exits 1 with
+one pre-existing error, `NoLaunchTests.test_tracked_record_carries_no_forbidden_value_class`,
+because its `OBSERVATION_PATH` still names the un-archived Phase 26 directory.
+It is unrelated to this phase, reproduces on the pre-Phase-29 baseline, and is
+recorded in the phase `deferred-items.md`; the plan gate runs the specific
+`OwnerSmokeBridgeTests` and `TransactionRecoveryTests` classes (command 10),
+which pass.
 
 The re-run `ARTIFACT-IDENTITY` line from command 1 (module identity equal to the
 pin; the package manifest is specific to this rebuild):
