@@ -64,6 +64,22 @@ actual files. `replay_digest.progress`, `replay_digest.video` and
 `replay_digest.audio` are separately labelled repeatability observations; they
 are not a claim of hardware accuracy.
 
+A failed advance that carries a core fault is reported separately from any other
+bad state. The runner prints one deterministic line,
+`FAULT: code=... stage=... pc=... pbr=... opcode=... clock=...`, with no host
+time, and writes two files into the same output directory instead of a
+completion marker:
+
+| File | Contents |
+|------|----------|
+| `fault.tsv` | Header `code stage pc pbr opcode clock` plus one value row: the first-fault code (`xkq-fault-v0`), subsystem stage name, program counter, program bank, last fetched opcode and master clock. |
+| `fault-trace.tsv` | Header `ordinal t_start w0 w1 cost stall` plus the retained 32-record trace ring (`xkq-fault-trace-v0`), read before the machine is destroyed; it may contain only the header before the first advance. |
+
+The two fault formats are experimental with no cross-version promise. The exit
+status for a failed advance is unchanged, `run.manifest` is never published, and
+the runner preserves the directory so the fault record survives abort. A
+successful run writes neither file and prints no `FAULT:` line.
+
 The current profile reports `hardware_accuracy=model-not-qualified`,
 `audio=dsp-model-native-32khz`, and `ipl=clean-room-original`. The audio payload is the
 raw S16LE stereo stream of the integrated S-DSP model at its native 32 kHz rate, never
@@ -282,10 +298,11 @@ own it: one creates the directory and the other receives the refusal.
 
 Output is written to private staging files and renamed into place before the
 completion manifest. Semantic failure, write/flush/close failure, size or offset
-overflow, and interruption do not publish `run.manifest` or success digests. The
-runner cleans only files in the directory it created; if cleanup itself fails it
-reports that failure and may leave a private staging file, still without a
-completion marker.
+overflow, and interruption do not publish `run.manifest` or success digests. A
+failed advance that carries a core fault additionally writes `fault.tsv` and
+`fault-trace.tsv` and keeps its output directory. The runner cleans only files in
+the directory it created; if cleanup itself fails it reports that failure and may
+leave a private staging file, still without a completion marker.
 
 Exit status is `0` for semantic PASS and complete output, `1` for replay,
 assertion or output failure, and `2` for invalid usage, refusal or an unavailable

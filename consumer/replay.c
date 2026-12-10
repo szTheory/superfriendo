@@ -187,6 +187,8 @@ typedef struct output_context {
   uint64_t seed;
   int stage_created[5];
   int published[4];
+  int fault_published;          /* a fault artifact was published: output_abort keeps the directory */
+  int fault_stage_created[2];   /* fault.tsv.stage / fault-trace.tsv.stage exist and need unlinking */
   int resumed;                  /* resume mode: the manifest carries the resume keys (docs/runner.md) */
   char resume_snapshot_sha256[65];
   uint64_t resume_chunk_index;
@@ -1007,6 +1009,7 @@ static void output_abort(output_context *out) {
     ".streams.tsv.stage", ".run.manifest.stage"
   };
   static const char *final_names[4] = {"progress.tsv", "video.raw", "audio.s16le", "streams.tsv"};
+  static const char *fault_stage_names[2] = {"fault.tsv.stage", "fault-trace.tsv.stage"};
   unsigned i;
   int cleanup_failed = 0;
   if (out->begun != 0 && out->dirfd >= 0) {
@@ -1018,10 +1021,17 @@ static void output_abort(output_context *out) {
       if (out->published[i] != 0 && g_output_io.unlink_file(out->dirfd, final_names[i]) != 0)
         cleanup_failed = 1;
     }
+    for (i = 0u; i < 2u; i++) {
+      if (out->fault_stage_created[i] != 0 && g_output_io.unlink_file(out->dirfd, fault_stage_names[i]) != 0)
+        cleanup_failed = 1;
+    }
     (void)close(out->dirfd);
     out->dirfd = -1;
-    if (cleanup_failed == 0 && rmdir(out->directory) != 0 && errno != ENOENT) cleanup_failed = 1;
-  } else if (out->begun != 0 && rmdir(out->directory) != 0 && errno != ENOENT) {
+    /* A published fault artifact is the evidence a failed advance leaves behind: keep the
+     * directory and report no cleanup failure (plan 31-03). */
+    if (out->fault_published == 0 && cleanup_failed == 0 && rmdir(out->directory) != 0 && errno != ENOENT)
+      cleanup_failed = 1;
+  } else if (out->fault_published == 0 && out->begun != 0 && rmdir(out->directory) != 0 && errno != ENOENT) {
     cleanup_failed = 1;
   }
   free(out->progress.data);
@@ -1049,6 +1059,122 @@ static void output_dispose(output_context *out) {
   out->audio.data = NULL;
   out->streams.data = NULL;
   out->begun = 0;
+}
+
+/* ---- first-fault artifacts (plan 31-03, FAULT-04) -----------------------------------------
+ * On a failed advance that carries a core fault the runner prints one deterministic FAULT line
+ * and writes two fixed-name files into its own output directory. Names are literals opened
+ * through g_output_io with O_EXCL|O_NOFOLLOW; only the caller-supplied directory varies. Stage
+ * text comes from a bounded static table with an unknown default. */
+
+static const char *fault_stage_name(uint32_t stage) {
+  static const char *names[8] = {"none", "cpu-decode", "cpu-unimplemented", "cpu-invariant",
+                                 "sched", "bus", "event", "dma"};
+  return stage < 8u ? names[stage] : "unknown";
+}
+
+/* fault.tsv: a fixed header plus one value row. Only the known fields of a zeroed record are
+ * written; the record is never copied as a struct. */
+static int fault_build(const xkq_fault_info *fi, char *buf, size_t cap) {
+  static const char header[] = "code\tstage\tpc\tpbr\topcode\tclock\n";
+  int n;
+  if (cap <= sizeof header - 1u) return 0;
+  memcpy(buf, header, sizeof header - 1u);
+  n = snprintf(buf + sizeof header - 1u, cap - (sizeof header - 1u),
+               "%u\t%s\t%u\t%u\t%u\t%" PRIu64 "\n", (unsigned)fi->code,
+               fault_stage_name(fi->stage), (unsigned)fi->pc, (unsigned)fi->pbr,
+               (unsigned)fi->opcode, fi->clock);
+  return n >= 0 && (size_t)n < cap - (sizeof header - 1u);
+}
+
+/* fault-trace.tsv: a fixed header plus the retained 32-record ring, read before the machine is
+ * destroyed. A NULL machine or a failed count read leaves only the header, so the failed-advance
+ * exit path is never aborted by this. */
+static size_t fault_trace_build(const xkq_machine *m, char *buf, size_t cap) {
+  static const char header[] = "ordinal\tt_start\tw0\tw1\tcost\tstall\n";
+  uint64_t count = 0u;
+  uint64_t dma = 0u;
+  uint64_t first;
+  uint64_t k;
+  size_t used = sizeof header - 1u;
+  if (cap < sizeof header) return 0u;
+  memcpy(buf, header, sizeof header - 1u);
+  if (m == NULL || xkq_trace_count(m, &count, &dma) != XKQ_OK) return used;
+  first = count > 32u ? count - 32u : 0u;
+  for (k = first; k < count; k++) {
+    xkq_trace_record tr;
+    int n;
+    if (xkq_trace_read(m, k, &tr) != XKQ_OK) break;
+    n = snprintf(buf + used, cap - used,
+                 "%" PRIu64 "\t%" PRIu64 "\t%08" PRIx32 "\t%08" PRIx32 "\t%" PRIu32 "\t%" PRIu32 "\n",
+                 k, tr.t_start, tr.w0, tr.w1, tr.cost, tr.stall);
+    if (n < 0 || (size_t)n >= cap - used) break;
+    used += (size_t)n;
+  }
+  return used;
+}
+
+static int fault_write_file(output_context *out, unsigned index, const char *stage_name,
+                            const char *final_name, const char *bytes, size_t length) {
+  int fd = g_output_io.open_file(out->dirfd, stage_name,
+      O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, (mode_t)0600);
+  FILE *file;
+  int ok = 1;
+  if (fd < 0) return 0;
+  out->fault_stage_created[index] = 1;
+  file = fdopen(fd, "wb");
+  if (file == NULL) {
+    (void)close(fd);
+    return 0;
+  }
+  if (length > 0u && g_output_io.write_file(file, bytes, length) != length) ok = 0;
+  if (ferror(file)) ok = 0;
+  if (g_output_io.flush_file(file) != 0 || ferror(file)) ok = 0;
+  if (g_output_io.close_file(file) != 0) ok = 0;
+  if (ok == 0) return 0;
+  if (g_output_io.rename_file(out->dirfd, stage_name, out->dirfd, final_name) != 0) return 0;
+  out->fault_stage_created[index] = 0;
+  return 1;
+}
+
+/* Publish both fault artifacts. A partial publish still marks the directory as fault-bearing so
+ * output_abort preserves it and never prints a spurious output.cleanup line. */
+static int fault_write_output(output_context *out, const xkq_machine *m, const xkq_fault_info *fi) {
+  char fault_bytes[256];
+  char trace_bytes[4096];
+  size_t trace_length;
+  int ok = 1;
+  if (out == NULL || out->dirfd < 0) return 0;
+  if (!fault_build(fi, fault_bytes, sizeof fault_bytes)) return 0;
+  trace_length = fault_trace_build(m, trace_bytes, sizeof trace_bytes);
+  if (fault_write_file(out, 0u, "fault.tsv.stage", "fault.tsv", fault_bytes, strlen(fault_bytes)))
+    out->fault_published = 1;
+  else
+    ok = 0;
+  if (fault_write_file(out, 1u, "fault-trace.tsv.stage", "fault-trace.tsv", trace_bytes, trace_length))
+    out->fault_published = 1;
+  else
+    ok = 0;
+  return ok;
+}
+
+#ifdef XKQ_REPLAY_TESTS
+static char g_test_last_fault_line[192]; /* the exact FAULT line, without the newline */
+#endif
+
+/* One deterministic FAULT line on stdout (no host time), then the artifacts when output is on. */
+static void fault_emit(output_context *out, const xkq_machine *m, const xkq_fault_info *fi) {
+  char line[192];
+  int n = snprintf(line, sizeof line,
+                   "FAULT: code=%u stage=%s pc=%u pbr=%u opcode=%u clock=%" PRIu64,
+                   (unsigned)fi->code, fault_stage_name(fi->stage), (unsigned)fi->pc,
+                   (unsigned)fi->pbr, (unsigned)fi->opcode, fi->clock);
+#ifdef XKQ_REPLAY_TESTS
+  if (n >= 0 && (size_t)n < sizeof line) memcpy(g_test_last_fault_line, line, (size_t)n + 1u);
+  else g_test_last_fault_line[0] = '\0';
+#endif
+  if (n >= 0 && (size_t)n < sizeof line) printf("%s\n", line);
+  if (out != NULL && out->enabled != 0 && out->begun != 0) (void)fault_write_output(out, m, fi);
 }
 
 static int output_begin(output_context *out, const char *directory) {
@@ -1189,6 +1315,25 @@ static int wram_read_cb(void *ctx, uint32_t offset, uint8_t *dst, uint32_t lengt
 static int facade_fail(const char *what, xkq_status st) {
   printf("FAIL-REASON: facade.%s %s\n", xkq_status_name(st), what);
   return 1;
+}
+
+/* The one advance-failure path. It reads the first-fault record before destroying the machine
+ * (the forced record stands in at the same seam for the test-only self-test), emits the FAULT
+ * line and artifacts only for a real fault, and keeps the existing exit code unchanged. */
+static int runner_advance_failure(xkq_machine *m, output_context *out, xkq_status st,
+                                  const xkq_fault_info *forced) {
+  xkq_fault_info fi;
+  int have = 0;
+  memset(&fi, 0, sizeof fi);
+  if (forced != NULL) {
+    fi = *forced;
+    have = 1;
+  } else if (m != NULL && xkq_read_fault(m, &fi) == XKQ_OK) {
+    have = 1;
+  }
+  if (have != 0 && fi.code != 0u) fault_emit(out, m, &fi);
+  (void)xkq_destroy(&m);
+  return facade_fail("advance", st);
 }
 
 static int refuse(const char *id, const char *want) {
@@ -1874,10 +2019,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       next_event += 1u;
     }
     st = xkq_advance(m, units, &p);
-    if (st != XKQ_OK) {
-      (void)xkq_destroy(&m);
-      return facade_fail("advance", st);
-    }
+    if (st != XKQ_OK) return runner_advance_failure(m, output, st, NULL);
     if (s0 != 0 &&
         (p.ticks < current || p.ticks - current != p.time_consumed || p.frames < prev_frames ||
          p.frames - prev_frames > 1u || p.ticks > requested_target + (uint64_t)S0_INPUT_LOOKAHEAD)) {
@@ -2389,6 +2531,161 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
 
 #include "trace.h"
 
+#ifdef XKQ_REPLAY_TESTS
+/* --fault-selftest: drive the production advance-failure function with a forced first-fault
+ * record. The public facade cannot raise a real core fault (all 256 opcodes are implemented and
+ * no clock setter exists), so FAULT-F01 is deferred and the forced record stands in at the same
+ * read seam. It loads a real S0 machine, begins the output directory, calls
+ * runner_advance_failure, asserts the exact FAULT line and both files, then proves output_abort
+ * preserves the directory without an output.cleanup line. The control removes one file and
+ * requires the missing-file assertion to fire with runner.fault-missing. */
+static int fault_selftest_main(const char *content_path, const char *rec_path, const char *output_dir,
+                               int control) {
+  counting cnt = {0u, 0u, 0u, -1};
+  xkq_allocator alloc;
+  xkq_machine *m = NULL;
+  const char *refusal = NULL;
+  xkq_status st;
+  xkq_fault_info forced;
+  output_context out;
+  uint8_t *rec_bytes = NULL;
+  uint8_t *content = NULL;
+  size_t rec_len = 0u;
+  size_t content_len = 0u;
+  const char *err;
+  char want_line[192];
+  char want_fault[256];
+  char want_trace[4096];
+  char path[PATH_MAX + 32];
+  char got[4096];
+  FILE *fp;
+  struct stat sb;
+  size_t want_fault_len;
+  size_t want_trace_len;
+  int fail = 0;
+
+  if (content_path == NULL || rec_path == NULL || output_dir == NULL) return usage();
+
+  rec_bytes = read_file(rec_path, REC_MAX_FILE, &rec_len);
+  if (rec_bytes == NULL) {
+    printf("FAIL-REASON: runner.fault-recording\n");
+    return 1;
+  }
+  err = rec_parse(rec_bytes, rec_len, &g_rec);
+  free(rec_bytes);
+  if (err != NULL) {
+    printf("FAIL-REASON: runner.fault-recording %s\n", err);
+    return 1;
+  }
+  if (!is_s0_recording(&g_rec)) {
+    printf("FAIL-REASON: runner.fault-profile\n");
+    return 1;
+  }
+  content = read_file(content_path, (size_t)XKQ_S0_MAX_CONTENT_BYTES, &content_len);
+  if (content == NULL) {
+    printf("FAIL-REASON: runner.fault-content\n");
+    return 1;
+  }
+
+  cnt.fill = -1;
+  alloc.ctx = &cnt;
+  alloc.alloc = count_alloc;
+  alloc.free = count_free;
+  st = xkq_create(g_rec.profile, &alloc, &m, &refusal);
+  if (st != XKQ_OK) {
+    free(content);
+    return facade_fail("create", st);
+  }
+  st = xkq_load(m, content, (uint32_t)content_len, g_rec.seed, &refusal);
+  free(content);
+  if (st != XKQ_OK) {
+    (void)xkq_destroy(&m);
+    return facade_fail("load", st);
+  }
+
+  memset(&out, 0, sizeof out);
+  out.dirfd = -1;
+  if (output_begin(&out, output_dir) != 0) {
+    if (out.begun != 0) output_abort(&out);
+    (void)xkq_destroy(&m);
+    return 1;
+  }
+
+  memset(&forced, 0, sizeof forced);
+  forced.code = XKQ_FAULT_INVARIANT;
+  forced.stage = XKQ_FAULT_STAGE_CPU_INVARIANT;
+  forced.pc = 0x1234u;
+  forced.pbr = 0x00u;
+  forced.opcode = 0xa9u;
+  forced.clock = 0x0000000000010000u;
+
+  if (!fault_build(&forced, want_fault, sizeof want_fault)) {
+    printf("FAIL-REASON: runner.fault-build\n");
+    (void)xkq_destroy(&m);
+    output_abort(&out);
+    return 1;
+  }
+  want_fault_len = strlen(want_fault);
+  want_trace_len = fault_trace_build(m, want_trace, sizeof want_trace);
+  snprintf(want_line, sizeof want_line,
+           "FAULT: code=%u stage=%s pc=%u pbr=%u opcode=%u clock=%" PRIu64,
+           (unsigned)forced.code, fault_stage_name(forced.stage), (unsigned)forced.pc,
+           (unsigned)forced.pbr, (unsigned)forced.opcode, forced.clock);
+  g_test_last_fault_line[0] = '\0';
+
+  (void)runner_advance_failure(m, &out, XKQ_BAD_STATE, &forced); /* destroys m, prints FAULT */
+
+  if (strcmp(g_test_last_fault_line, want_line) != 0) {
+    printf("FAIL-REASON: runner.fault-line got '%s'\n", g_test_last_fault_line);
+    fail = 1;
+  }
+
+  if (control != 0) {
+    snprintf(path, sizeof path, "%s/fault-trace.tsv", output_dir);
+    (void)unlink(path);
+  }
+
+  snprintf(path, sizeof path, "%s/fault.tsv", output_dir);
+  fp = fopen(path, "rb");
+  if (fp == NULL) {
+    printf("FAIL-REASON: runner.fault-missing fault.tsv\n");
+    fail = 1;
+  } else {
+    size_t n = fread(got, 1u, sizeof got, fp);
+    fclose(fp);
+    if (n != want_fault_len || memcmp(got, want_fault, want_fault_len) != 0) {
+      printf("FAIL-REASON: runner.fault-tsv\n");
+      fail = 1;
+    }
+  }
+  snprintf(path, sizeof path, "%s/fault-trace.tsv", output_dir);
+  fp = fopen(path, "rb");
+  if (fp == NULL) {
+    printf("FAIL-REASON: runner.fault-missing fault-trace.tsv\n");
+    fail = 1;
+  } else {
+    size_t n = fread(got, 1u, sizeof got, fp);
+    fclose(fp);
+    if (n != want_trace_len || memcmp(got, want_trace, want_trace_len) != 0) {
+      printf("FAIL-REASON: runner.fault-trace-tsv\n");
+      fail = 1;
+    }
+  }
+
+  output_abort(&out);
+  if (stat(output_dir, &sb) != 0 || !S_ISDIR(sb.st_mode)) {
+    printf("FAIL-REASON: runner.fault-directory\n");
+    fail = 1;
+  }
+
+  if (control != 0) {
+    if (fail == 0) printf("FAIL-REASON: runner.fault-control-missed\n");
+    return 1;
+  }
+  return fail != 0 ? 1 : 0;
+}
+#endif
+
 int main(int argc, char **argv) {
   const char *content_path = NULL;
   const char *rec_path = NULL;
@@ -2431,6 +2728,8 @@ int main(int argc, char **argv) {
   int test_output_failure = OUTPUT_TEST_NONE;
   const char *test_output_wait_path = NULL;
   int test_zero_audio_append = 0;
+  int fault_selftest = 0;
+  int fault_selftest_control = 0;
 #endif
 
   memset(&output, 0, sizeof output);
@@ -2464,6 +2763,11 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[i], "--test-output-zero-length-audio") == 0) {
       test_zero_audio_append = 1;
+      continue;
+    }
+    if (strcmp(argv[i], "--fault-selftest") == 0 || strcmp(argv[i], "--fault-selftest-control") == 0) {
+      fault_selftest = 1;
+      fault_selftest_control = strcmp(argv[i], "--fault-selftest-control") == 0 ? 1 : 0;
       continue;
     }
 #endif
@@ -2565,6 +2869,11 @@ int main(int argc, char **argv) {
     }
     i += 1;
   }
+
+#ifdef XKQ_REPLAY_TESTS
+  if (fault_selftest != 0)
+    return fault_selftest_main(content_path, rec_path, output_directory, fault_selftest_control);
+#endif
 
   trace_active = trace_opt.path != NULL;
   if (trace_active != 0 && snap_opt.resume_path != NULL) {
