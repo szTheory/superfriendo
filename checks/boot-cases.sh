@@ -131,7 +131,7 @@ if [ "$CONTROL" = 0 ]; then
 fi
 
 # ---- --control: every baseline passes, then every swapped ROM pairing must fail
-for name in boot.handshake boot.handshake-control boot.upload-control boot.frame boot.frame-control boot.wrong-register boot.frame-tile16 boot.frame-tile16-control boot.frame-mosaic boot.frame-mosaic-control boot.live-report boot.live-frame boot.live-frame-control; do
+for name in boot.handshake boot.handshake-control boot.upload-control boot.frame boot.frame-control boot.wrong-register boot.frame-tile16 boot.frame-tile16-control boot.frame-mosaic boot.frame-mosaic-control boot.live-audio boot.live-report boot.live-frame boot.live-frame-control; do
   run_case "$name" >/dev/null 2>&1 || { echo "FAIL-REASON: boot.cases-control-baseline $name does not pass on its intended ROM"; exit 2; }
 done
 
@@ -183,5 +183,9 @@ expect_fail boot.live-frame XKQ_BOOT_LIVE "$NORMAL"
 expect_fail boot.live-report XKQ_BOOT_LIVE "$LC"
 expect_fail boot.live-report XKQ_BOOT_LIVE "$NORMAL"
 expect_fail boot.live-frame-control XKQ_BOOT_LIVE_CONTROL "$LIVE"
+# GUEST-03/05 live audio: the DSP driver's register state must fail on the muted control ROM and on the
+# base ROM (whose shadow is the base extended block), so the audio assertions are non-vacuous.
+expect_fail boot.live-audio XKQ_BOOT_LIVE "$LC"
+expect_fail boot.live-audio XKQ_BOOT_LIVE "$NORMAL"
 echo "FAIL-REASON: boot.cases-control-detected every case fails when its intended ROM is swapped for another"
 exit 1

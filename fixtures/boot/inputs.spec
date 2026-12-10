@@ -27,8 +27,9 @@ run boot 6 0
 run boot-live 120 0
 run boot-live-control 120 0
 
-# The live setup (handshake + scene DMA + display enable) runs inside the initial partial field, so the
-# guest's frame 0 is the first completed field the core publishes (snes_frame_id 1; the replay's 0-based
-# video.f index is this value minus 1). This is measured from a headless run and pinned here; boot.live-frame
-# proves N-1 has no table colour and N has colour 0. Changing the setup timing shifts N.
-set LIVE_FIRST_VIDEO_FRAME 1
+# The live setup (handshake + scene DMA + display enable) runs inside the initial partial fields. Plan 01
+# measured the first table-colour field at snes_frame_id 1 on the 18-byte silent payload; Plan 04's 137-byte
+# DSP-driver upload adds ~119 handshake bytes, moving it to snes_frame_id 3 (re-measured on the built ROM).
+# The replay's 0-based video.f index is this value minus 1. boot.live-frame proves N-1 has no table colour and
+# N has colour 0. Changing the setup timing shifts N.
+set LIVE_FIRST_VIDEO_FRAME 3

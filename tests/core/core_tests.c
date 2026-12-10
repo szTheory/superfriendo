@@ -5361,6 +5361,7 @@ static const case_entry g_cases[] = {
 #ifdef XKQ_BOOT_CASES
     {"boot.handshake", case_boot_handshake},
     {"boot.handshake-control", case_boot_handshake_control},
+    {"boot.live-audio", case_boot_live_audio},
     {"boot.live-frame", case_boot_live_frame},
     {"boot.live-frame-control", case_boot_live_frame_control},
     {"boot.live-report", case_boot_live_report},

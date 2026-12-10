@@ -51,6 +51,152 @@ SPC_ACK_1        = $A5
 SPC_ACK_2        = $C3
 SPC_ACK_3        = $3C
 
+; ---- original 137-byte SPC700 DSP driver (plan 32-04): 13 register writes through $F2 (address) and $F3
+; (data), each `MOV A,#imm ; MOV $F2,A ; MOV A,#imm ; MOV $F3,A`; the four ack bytes to $F4-$F7; `BRA self`;
+; two pad bytes; the voice-0 DIR entry ($0280, twice); then the 9-byte looped BRR block from boot-brr.bin.
+; Register order: FLG $20 (mute and soft reset clear), DIR $02 ($0200), MVOL L/R $40, VOLL/VORL $7F,
+; SRCN $1F (DIR entry $0200 + 4*$1F = $027C), pitch $0385 (901), ADSR1 $FF, ADSR2 $E0, GAIN $00, KON $01.
+; Total 137 bytes: 104 register writes + 16 ack + 2 BRA + 2 pad + 4 DIR entry + 9 BRR.
+SPC_PAYLOAD_LIVE_0   = $E8
+SPC_PAYLOAD_LIVE_1   = $6C
+SPC_PAYLOAD_LIVE_2   = $C4
+SPC_PAYLOAD_LIVE_3   = $F2
+SPC_PAYLOAD_LIVE_4   = $E8
+SPC_PAYLOAD_LIVE_5   = $20
+SPC_PAYLOAD_LIVE_6   = $C4
+SPC_PAYLOAD_LIVE_7   = $F3
+SPC_PAYLOAD_LIVE_8   = $E8
+SPC_PAYLOAD_LIVE_9   = $5D
+SPC_PAYLOAD_LIVE_10  = $C4
+SPC_PAYLOAD_LIVE_11  = $F2
+SPC_PAYLOAD_LIVE_12  = $E8
+SPC_PAYLOAD_LIVE_13  = $02
+SPC_PAYLOAD_LIVE_14  = $C4
+SPC_PAYLOAD_LIVE_15  = $F3
+SPC_PAYLOAD_LIVE_16  = $E8
+SPC_PAYLOAD_LIVE_17  = $0C
+SPC_PAYLOAD_LIVE_18  = $C4
+SPC_PAYLOAD_LIVE_19  = $F2
+SPC_PAYLOAD_LIVE_20  = $E8
+SPC_PAYLOAD_LIVE_21  = $40
+SPC_PAYLOAD_LIVE_22  = $C4
+SPC_PAYLOAD_LIVE_23  = $F3
+SPC_PAYLOAD_LIVE_24  = $E8
+SPC_PAYLOAD_LIVE_25  = $1C
+SPC_PAYLOAD_LIVE_26  = $C4
+SPC_PAYLOAD_LIVE_27  = $F2
+SPC_PAYLOAD_LIVE_28  = $E8
+SPC_PAYLOAD_LIVE_29  = $40
+SPC_PAYLOAD_LIVE_30  = $C4
+SPC_PAYLOAD_LIVE_31  = $F3
+SPC_PAYLOAD_LIVE_32  = $E8
+SPC_PAYLOAD_LIVE_33  = $00
+SPC_PAYLOAD_LIVE_34  = $C4
+SPC_PAYLOAD_LIVE_35  = $F2
+SPC_PAYLOAD_LIVE_36  = $E8
+SPC_PAYLOAD_LIVE_37  = $7F
+SPC_PAYLOAD_LIVE_38  = $C4
+SPC_PAYLOAD_LIVE_39  = $F3
+SPC_PAYLOAD_LIVE_40  = $E8
+SPC_PAYLOAD_LIVE_41  = $01
+SPC_PAYLOAD_LIVE_42  = $C4
+SPC_PAYLOAD_LIVE_43  = $F2
+SPC_PAYLOAD_LIVE_44  = $E8
+SPC_PAYLOAD_LIVE_45  = $7F
+SPC_PAYLOAD_LIVE_46  = $C4
+SPC_PAYLOAD_LIVE_47  = $F3
+SPC_PAYLOAD_LIVE_48  = $E8
+SPC_PAYLOAD_LIVE_49  = $04
+SPC_PAYLOAD_LIVE_50  = $C4
+SPC_PAYLOAD_LIVE_51  = $F2
+SPC_PAYLOAD_LIVE_52  = $E8
+SPC_PAYLOAD_LIVE_53  = $1F
+SPC_PAYLOAD_LIVE_54  = $C4
+SPC_PAYLOAD_LIVE_55  = $F3
+SPC_PAYLOAD_LIVE_56  = $E8
+SPC_PAYLOAD_LIVE_57  = $02
+SPC_PAYLOAD_LIVE_58  = $C4
+SPC_PAYLOAD_LIVE_59  = $F2
+SPC_PAYLOAD_LIVE_60  = $E8
+SPC_PAYLOAD_LIVE_61  = $85
+SPC_PAYLOAD_LIVE_62  = $C4
+SPC_PAYLOAD_LIVE_63  = $F3
+SPC_PAYLOAD_LIVE_64  = $E8
+SPC_PAYLOAD_LIVE_65  = $03
+SPC_PAYLOAD_LIVE_66  = $C4
+SPC_PAYLOAD_LIVE_67  = $F2
+SPC_PAYLOAD_LIVE_68  = $E8
+SPC_PAYLOAD_LIVE_69  = $03
+SPC_PAYLOAD_LIVE_70  = $C4
+SPC_PAYLOAD_LIVE_71  = $F3
+SPC_PAYLOAD_LIVE_72  = $E8
+SPC_PAYLOAD_LIVE_73  = $05
+SPC_PAYLOAD_LIVE_74  = $C4
+SPC_PAYLOAD_LIVE_75  = $F2
+SPC_PAYLOAD_LIVE_76  = $E8
+SPC_PAYLOAD_LIVE_77  = $FF
+SPC_PAYLOAD_LIVE_78  = $C4
+SPC_PAYLOAD_LIVE_79  = $F3
+SPC_PAYLOAD_LIVE_80  = $E8
+SPC_PAYLOAD_LIVE_81  = $06
+SPC_PAYLOAD_LIVE_82  = $C4
+SPC_PAYLOAD_LIVE_83  = $F2
+SPC_PAYLOAD_LIVE_84  = $E8
+SPC_PAYLOAD_LIVE_85  = $E0
+SPC_PAYLOAD_LIVE_86  = $C4
+SPC_PAYLOAD_LIVE_87  = $F3
+SPC_PAYLOAD_LIVE_88  = $E8
+SPC_PAYLOAD_LIVE_89  = $07
+SPC_PAYLOAD_LIVE_90  = $C4
+SPC_PAYLOAD_LIVE_91  = $F2
+SPC_PAYLOAD_LIVE_92  = $E8
+SPC_PAYLOAD_LIVE_93  = $00
+SPC_PAYLOAD_LIVE_94  = $C4
+SPC_PAYLOAD_LIVE_95  = $F3
+SPC_PAYLOAD_LIVE_96  = $E8
+SPC_PAYLOAD_LIVE_97  = $4C
+SPC_PAYLOAD_LIVE_98  = $C4
+SPC_PAYLOAD_LIVE_99  = $F2
+SPC_PAYLOAD_LIVE_100 = $E8
+SPC_PAYLOAD_LIVE_101 = $01
+SPC_PAYLOAD_LIVE_102 = $C4
+SPC_PAYLOAD_LIVE_103 = $F3
+SPC_PAYLOAD_LIVE_104 = $E8
+SPC_PAYLOAD_LIVE_105 = $5A
+SPC_PAYLOAD_LIVE_106 = $C4
+SPC_PAYLOAD_LIVE_107 = $F4
+SPC_PAYLOAD_LIVE_108 = $E8
+SPC_PAYLOAD_LIVE_109 = $A5
+SPC_PAYLOAD_LIVE_110 = $C4
+SPC_PAYLOAD_LIVE_111 = $F5
+SPC_PAYLOAD_LIVE_112 = $E8
+SPC_PAYLOAD_LIVE_113 = $C3
+SPC_PAYLOAD_LIVE_114 = $C4
+SPC_PAYLOAD_LIVE_115 = $F6
+SPC_PAYLOAD_LIVE_116 = $E8
+SPC_PAYLOAD_LIVE_117 = $3C
+SPC_PAYLOAD_LIVE_118 = $C4
+SPC_PAYLOAD_LIVE_119 = $F7
+SPC_PAYLOAD_LIVE_120 = $2F
+SPC_PAYLOAD_LIVE_121 = $FE
+SPC_PAYLOAD_LIVE_122 = $00
+SPC_PAYLOAD_LIVE_123 = $00
+SPC_PAYLOAD_LIVE_124 = $80
+SPC_PAYLOAD_LIVE_125 = $02
+SPC_PAYLOAD_LIVE_126 = $80
+SPC_PAYLOAD_LIVE_127 = $02
+SPC_PAYLOAD_LIVE_128 = $C3
+SPC_PAYLOAD_LIVE_129 = $77
+SPC_PAYLOAD_LIVE_130 = $77
+SPC_PAYLOAD_LIVE_131 = $77
+SPC_PAYLOAD_LIVE_132 = $77
+SPC_PAYLOAD_LIVE_133 = $99
+SPC_PAYLOAD_LIVE_134 = $99
+SPC_PAYLOAD_LIVE_135 = $99
+SPC_PAYLOAD_LIVE_136 = $99
+SPC_PAYLOAD_LEN_LIVE = 137   ; bytes uploaded for the live DSP driver
+SPC_EXEC_CMD_LIVE    = 138   ; execute command = last index + 2 = 136 + 2 (neither 137 nor the last echo 136)
+
 ; ---- asset blob layout (scripts/gen-boot-assets.sh -> boot-assets.bin)
 ; sum check: 32 + 32 + 256 + 64 + 128 + 128 + 2048 + 2048 + 2048 + 544 + 27 = 7355
 ASSET_BG_PAL         = 0
@@ -173,12 +319,32 @@ LIVE_X_MASK      = 63      ; x = (frame & 63) * 4 -> a 64-frame horizontal perio
 LIVE_PIXEL_STEP  = 4
 LIVE_PHASE_SHIFT = 4       ; palette phase = frame >> 4
 LIVE_PERIOD      = 64      ; four colours x 16 frames
+; The guest frame counter is 0 at snes_frame_id LIVE_GUEST_ORIGIN: the measured shadow at snes_frame_id N is
+; N - LIVE_GUEST_ORIGIN. This is independent of LIVE_FIRST_VIDEO_FRAME (the first field whose pixels show an
+; object), which the 137-byte Plan 04 handshake moved to snes_frame_id 3 while the counter still starts at 1.
+LIVE_GUEST_ORIGIN = 1
 ; observation formats of the --output-dir capture the dense analysis tool reads (plan 32-03):
 ; video.raw is 15-bit LE, one word per pixel (XKQ_VIDEO_FORMAT_15BIT_LE); audio.s16le is signed 16-bit
 ; little-endian interleaved stereo (XKQ_AUDIO_FORMAT_S16LE_STEREO) at LIVE_AUDIO_RATE.
 LIVE_VIDEO_WIDTH  = 256
 LIVE_VIDEO_HEIGHT = 224
 LIVE_AUDIO_RATE   = 32000
+; audio assertion window and fixed design bounds (plan 32-04). The derived thresholds
+; LIVE_AUDIO_NONZERO_MIN, LIVE_AUDIO_RMS_FLOOR, LIVE_AUDIO_GOERTZEL_MIN and LIVE_AUDIO_GOERTZEL_RATIO are
+; set from the spike's own capture with a stated margin (see the comment beside each).
+LIVE_AUDIO_WINDOW_START      = 4096
+LIVE_AUDIO_WINDOW_SAMPLES    = 16384
+LIVE_AUDIO_EXPECTED_HZ       = 440
+LIVE_AUDIO_TOLERANCE_HZ      = 5
+LIVE_AUDIO_FIRST_NONZERO_MAX = 4096
+; Derived from the spike's own generated samples (the built ROM's DSP stream, 65639 frames; window
+; 4096..20479): nonzero=65407, rms=13114.8, mag_f0=8828.5, mag_lo(435)=1108.9, mag_hi(445)=1043.0
+; (ratio 7.96). Each threshold is set below the measured value with a stated margin so a good run passes and
+; a silent or wrong-tone buffer still fails.
+LIVE_AUDIO_NONZERO_MIN       = 60000   ; measured 65407 (8% margin)
+LIVE_AUDIO_RMS_FLOOR         = 10000   ; measured 13114.8 (24% margin)
+LIVE_AUDIO_GOERTZEL_MIN      = 6000    ; measured mag_f0 8828.5 (32% margin)
+LIVE_AUDIO_GOERTZEL_RATIO    = 5       ; measured fundamental/neighbour ratio 7.96 (37% margin)
 LIVE_OBJ_Y       = 63      ; OAM y byte (top - 1); the 16x16 OBJ covers lines 64..79
 LIVE_OBJ_TILE    = 0
 LIVE_OBJ_ATTR    = $30     ; priority 3, palette 0 (the rank the mosaic variant already proves)
@@ -202,14 +368,14 @@ LIVE_SH_KON      = $1F50   ; u16 key-on count
 LIVE_SH_KOFF     = $1F52   ; u16 key-off count
 LIVE_SH_PAD      = $1F54   ; u32 explicit zero pad
 LIVE_SHADOW_SIZE = 24
-; pre-sound shadow values. Plan 04 replaces the live values with the DSP program values; the control
-; keeps the muted LIVE_CONTROL_* values so its shadow never moves.
-LIVE_FLG         = $E0
-LIVE_DIR         = 0
-LIVE_MVOL        = 0
-LIVE_PITCH       = 0
-LIVE_NOTE        = 0
-LIVE_KON_COUNT   = 0
+; live shadow sound fields (plan 32-04): the values the original SPC700 DSP driver writes. The control keeps
+; the muted LIVE_CONTROL_* values so its shadow never moves.
+LIVE_FLG         = $20     ; FLG: mute (bit 6) and soft reset (bit 7) clear, echo write disabled (bit 5)
+LIVE_DIR         = $02     ; DIR page $0200 (the payload's own DIR entry sits at $027C)
+LIVE_MVOL        = $40     ; master volume L/R (half)
+LIVE_PITCH       = 901     ; $0385 -> 32000 * 901 / 4096 = 7039 Hz BRR rate -> 439.94 Hz per 16-sample loop
+LIVE_NOTE        = 69      ; MIDI A4
+LIVE_KON_COUNT   = 1       ; one key-on
 LIVE_KOFF_COUNT  = 0
 LIVE_CONTROL_FLG         = $E0
 LIVE_CONTROL_DIR         = 0

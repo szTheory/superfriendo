@@ -10,6 +10,7 @@
  *   bg_pal.bin (32 B) obj_pal.bin (32 B) bg_tiles.bin (8 x 32 B = 256 B, 4bpp)
  *   bg3_tiles.bin (4 x 16 B = 64 B, 2bpp) obj_row0.bin (4 x 32 B = 128 B) obj_row1.bin (128 B)
  *   map1.bin map2.bin map3.bin (each 32x32 words = 2048 B) oam.bin (544 B) hdma.bin (2*BANDS+1 B)
+ *   brr.bin (one 9-byte looped BRR block, plan 32-04)
  * Formats: 4bpp SNES tiles (bitplanes 0/1 interleaved by row, then 2/3), 2bpp tiles (planes 0/1),
  * 15-bit BGR little-endian colours, map words = tile | palette<<10, OAM 128 sprites x 4 bytes plus the
  * 32-byte high table. Output is a pure function of the spec: no clock, locale or random input.
@@ -37,8 +38,9 @@ static uint16_t map[3][MAP_ROWS][MAP_COLS];
 static uint8_t oam[OAM_BYTES];
 static uint8_t hdma[HDMA_BYTES_MAX];
 static unsigned hdma_bytes;
+static uint8_t brr_block[9];
 static int bg_seen[BG_TILES], bg3_seen[BG3_TILES], spr_seen[2];
-static int hdma_seen, oam_seen;
+static int hdma_seen, oam_seen, brr_seen;
 
 static void die(unsigned line, const char *msg) {
   fprintf(stderr, "gen-boot-assets: spec line %u: %s\n", line, msg);
@@ -119,12 +121,27 @@ int main(int argc, char **argv) {
   while (fgets(buf, sizeof buf, in) != NULL) {
     char kind[16], which[16];
     unsigned a, b, cc, d;
+    unsigned bv[9];
+    int used = 0;
     size_t n = strlen(buf);
     line++;
     if (n == 0 || buf[n - 1] != '\n') die(line, "line too long or missing LF");
     buf[--n] = '\0';
     if (n == 0 || buf[0] == '#') continue;
-    if (sscanf(buf, "pal %15s %u %u %u %u", which, &a, &b, &cc, &d) == 5) {
+    if (strncmp(buf, "brr", 3) == 0 && (buf[3] == ' ' || buf[3] == '\0')) {
+      int got;
+      if (brr_seen) die(line, "repeated brr line");
+      got = sscanf(buf, "brr %x %x %x %x %x %x %x %x %x %n", &bv[0], &bv[1], &bv[2], &bv[3], &bv[4], &bv[5],
+                   &bv[6], &bv[7], &bv[8], &used);
+      if (got != 9) die(line, "brr line needs exactly nine hex bytes");
+      while (buf[used] == ' ') used++;
+      if (buf[used] != '\0') die(line, "brr line has extra tokens");
+      for (i = 0u; i < 9u; i++)
+        if (bv[i] > 0xFFu) die(line, "brr byte is out of range (0..255)");
+      if ((bv[0] >> 4) > 12u) die(line, "brr header range exceeds 12");
+      for (i = 0u; i < 9u; i++) brr_block[i] = (uint8_t)bv[i];
+      brr_seen = 1;
+    } else if (sscanf(buf, "pal %15s %u %u %u %u", which, &a, &b, &cc, &d) == 5) {
       uint8_t *pal = strcmp(which, "bg") == 0 ? bg_pal : strcmp(which, "obj") == 0 ? obj_pal : NULL;
       uint16_t w;
       if (pal == NULL || a > 15u || b > 31u || cc > 31u || d > 31u) die(line, "bad pal line");
@@ -232,6 +249,11 @@ int main(int argc, char **argv) {
     fprintf(stderr, "gen-boot-assets: oam line is missing\n");
     return 1;
   }
+  if (!brr_seen) {
+    fprintf(stderr, "gen-boot-assets: brr line is missing\n");
+    return 1;
+  }
+  if (!write_file(argv[2], "brr.bin", brr_block, sizeof brr_block)) return 2;
   if (!write_file(argv[2], "bg_pal.bin", bg_pal, sizeof bg_pal) ||
       !write_file(argv[2], "obj_pal.bin", obj_pal, sizeof obj_pal))
     return 2;

@@ -147,19 +147,28 @@ selftest() {
   want boot-wrong-handshake "failure_bits=0001"   # FAIL_SIG
   want boot-wrong-upload "verdict=dead"
   want boot-wrong-upload "failure_bits=0004"      # FAIL_INDEX
-  # Plan 02 live probes: hand-derived from LIVE_FIRST_VIDEO_FRAME=1 and the measured mapping. frames 121,
-  # last video frame 120, last guest frame = frames - LIVE_FIRST_VIDEO_FRAME = 120; x = (120 & 63) * 4 = 224;
-  # phase = 120 >> 4 = 7; the pre-sound shadow keeps LIVE_FLG = $E0. Payload-length probes are Plan 04.
+  # Plan 02/04 live probes: hand-derived from the measured mapping. frames 121, last video frame 120, and the
+  # shadow at snes_frame_id N is N - LIVE_GUEST_ORIGIN (1), so the last sampled guest frame (N = 121) is 120;
+  # x = (120 & 63) * 4 = 224; phase = 120 >> 4 = 7. Plan 04 adds the 137-byte DSP driver (execute command 138)
+  # and its shadow values: FLG $20, DIR $02, MVOL $40, pitch 901, note 69, one key-on and no key-off.
   want boot-live "variant=boot-live"
   want boot-live "verdict=600d"
   want boot-live "failure_bits=0000"
+  want boot-live "index_count=137"
+  want boot-live "exec_command=138"
   want boot-live "frames=121"
   want boot-live "last_frame=120"
   want boot-live "live_last_guest=120"
   want boot-live "live_shadow_x=224"
   want boot-live "live_shadow_y=63"
   want boot-live "live_shadow_phase=7"
-  want boot-live "live_shadow_flg=e0"
+  want boot-live "live_shadow_flg=20"
+  want boot-live "live_shadow_dir=02"
+  want boot-live "live_shadow_mvol=40"
+  want boot-live "live_shadow_pitch=901"
+  want boot-live "live_shadow_note=69"
+  want boot-live "live_shadow_kon=1"
+  want boot-live "live_shadow_koff=0"
   [ "$bad" = 0 ] || exit 1
 }
 

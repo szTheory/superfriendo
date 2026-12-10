@@ -15,9 +15,11 @@
  *          colour appears outside the object rectangle, consecutive live frames differ, and frames
  *          LIVE_PERIOD apart are byte-identical.
  *   audio  size/sample-count validation before indexing; --mode silent requires every S16 sample
- *          zero; --mode measure reports samples, first_nonzero, RMS and the Goertzel magnitudes at
- *          the expected tone and its neighbours; --mode assert applies the LIVE_AUDIO_* thresholds
- *          (deferred with a printed note until Plan 04 authors them after the sound spike).
+ *          zero; --mode measure reports samples, first_nonzero, nonzero, RMS and the Goertzel
+ *          magnitudes at the expected tone and its neighbours (LIVE_AUDIO_TOLERANCE_HZ away);
+ *          --mode assert applies the authored LIVE_AUDIO_* thresholds (first non-zero, non-zero
+ *          count, RMS floor, tone magnitude and neighbour ratio) and refuses live.audio-nonzero,
+ *          live.audio-rms and live.audio-tone for their own reasons.
  *   selftest  synthetic in-memory buffers exercise every positive rule and every refusal reason.
  *
  * The video format is 15-bit colour, one uint16_t per pixel, little-endian (XKQ_VIDEO_FORMAT_15BIT_LE),
@@ -40,7 +42,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAXC 256
+#define MAXC 512
 #define MAXNAME 40
 #define LIVE_TABLE 4
 #define OBJ_SIZE 16
@@ -318,6 +320,7 @@ enum areason {
   AR_SIZE,
   AR_SILENT,
   AR_FIRST,
+  AR_NONZERO,
   AR_RMS,
   AR_TONE,
   AR_DEFERRED
@@ -328,6 +331,7 @@ static const char *areason_name(enum areason r) {
     case AR_SIZE: return "live.audio-size";
     case AR_SILENT: return "live.audio-silent";
     case AR_FIRST: return "live.audio-first";
+    case AR_NONZERO: return "live.audio-nonzero";
     case AR_RMS: return "live.audio-rms";
     case AR_TONE: return "live.audio-tone";
     default: return "live.audio-ok";
@@ -382,6 +386,7 @@ static enum areason check_audio_silent(const uint8_t *data, size_t size, char *d
 
 /* goertzel_left: magnitude of `freq` over n left-channel samples, normalised by n. */
 static double g_audio_rate = 32000.0; /* set from LIVE_AUDIO_RATE by cmd_audio; the selftest uses the authored value */
+static double g_audio_tol = 0.0;      /* neighbour offset in Hz; 0 means the hz/16 diagnostic default */
 
 static double goertzel_left(const int16_t *pcm, uint64_t start, uint64_t n, double rate, double freq) {
   double w = 2.0 * PI * freq / rate;
@@ -399,6 +404,7 @@ static double goertzel_left(const int16_t *pcm, uint64_t start, uint64_t n, doub
 
 typedef struct audio_stats {
   uint64_t samples;
+  uint64_t nonzero;     /* sample frames whose left or right value is not 0 (matches audio.nonzero_total) */
   int64_t first_nonzero; /* sample frame index, or -1 */
   double rms;
   double hz;
@@ -409,6 +415,7 @@ static void measure_audio(const uint8_t *data, size_t size, audio_stats *st) {
   uint64_t start, n, i;
   double rate = g_audio_rate;
   double sum = 0.0;
+  double tol;
   int16_t *pcm;
   char scratch[64];
   memset(st, 0, sizeof *st);
@@ -421,8 +428,8 @@ static void measure_audio(const uint8_t *data, size_t size, audio_stats *st) {
     int16_t l = s16le(data + (size_t)i * 4u);
     int16_t r = s16le(data + (size_t)i * 4u + 2u);
     if (l != 0 || r != 0) {
-      st->first_nonzero = (int64_t)i;
-      break;
+      if (st->first_nonzero < 0) st->first_nonzero = (int64_t)i;
+      st->nonzero++;
     }
   }
   audio_window(&start, &n);
@@ -446,38 +453,61 @@ static void measure_audio(const uint8_t *data, size_t size, audio_stats *st) {
   }
   st->rms = n == 0u ? 0.0 : sqrt(sum / (double)(n * 2u));
   st->hz = have("LIVE_AUDIO_EXPECTED_HZ") ? (double)con("LIVE_AUDIO_EXPECTED_HZ") : 440.0;
+  tol = g_audio_tol > 0.0 ? g_audio_tol : st->hz / 16.0;
   st->mag_f0 = goertzel_left(pcm, start, n, rate, st->hz);
-  st->mag_lo = goertzel_left(pcm, start, n, rate, st->hz * 15.0 / 16.0);
-  st->mag_hi = goertzel_left(pcm, start, n, rate, st->hz * 17.0 / 16.0);
+  st->mag_lo = goertzel_left(pcm, start, n, rate, st->hz - tol);
+  st->mag_hi = goertzel_left(pcm, start, n, rate, st->hz + tol);
   free(pcm);
 }
 
-/* check_audio_assert: apply the Plan 04 thresholds; deferred until they exist. */
-static enum areason check_audio_assert(const uint8_t *data, size_t size, audio_stats *st, char *detail, size_t dsz) {
-  static const char *needed[] = {"LIVE_AUDIO_EXPECTED_HZ", "LIVE_AUDIO_WINDOW_START", "LIVE_AUDIO_WINDOW_SAMPLES",
-                                 "LIVE_AUDIO_FIRST_NONZERO_MAX", "LIVE_AUDIO_RMS_FLOOR", "LIVE_AUDIO_GOERTZEL_MIN",
-                                 "LIVE_AUDIO_GOERTZEL_RATIO"};
-  size_t i;
+/* The authored thresholds applied to a measured buffer (pure, so the selftest can exercise every refusal). */
+typedef struct audio_thresholds {
+  long first_nonzero_max;
+  long nonzero_min;
+  long rms_floor;
+  double goertzel_min;
+  double goertzel_ratio;
+} audio_thresholds;
+
+static enum areason assert_audio_stats(const audio_stats *st, const audio_thresholds *t, char *detail, size_t dsz) {
   double ratio;
-  for (i = 0u; i < sizeof needed / sizeof needed[0]; i++)
-    if (!have(needed[i])) return AR_DEFERRED;
-  if (check_audio_size(size, &st->samples, detail, dsz) != AR_OK) return AR_SIZE;
-  measure_audio(data, size, st);
-  if (st->first_nonzero < 0 || (uint64_t)st->first_nonzero > (uint64_t)con("LIVE_AUDIO_FIRST_NONZERO_MAX")) {
-    snprintf(detail, dsz, "first_nonzero=%" PRId64 " exceeds %ld", st->first_nonzero,
-             con("LIVE_AUDIO_FIRST_NONZERO_MAX"));
+  if (st->first_nonzero < 0 || (uint64_t)st->first_nonzero > (uint64_t)t->first_nonzero_max) {
+    snprintf(detail, dsz, "first_nonzero=%" PRId64 " exceeds %ld", st->first_nonzero, t->first_nonzero_max);
     return AR_FIRST;
   }
-  if (st->rms < (double)con("LIVE_AUDIO_RMS_FLOOR")) {
-    snprintf(detail, dsz, "rms=%.6f below %ld", st->rms, con("LIVE_AUDIO_RMS_FLOOR"));
+  if (st->nonzero < (uint64_t)t->nonzero_min) {
+    snprintf(detail, dsz, "nonzero=%" PRIu64 " below %ld", st->nonzero, t->nonzero_min);
+    return AR_NONZERO;
+  }
+  if (st->rms < (double)t->rms_floor) {
+    snprintf(detail, dsz, "rms=%.6f below %ld", st->rms, t->rms_floor);
     return AR_RMS;
   }
   ratio = st->mag_f0 / (st->mag_lo > st->mag_hi ? st->mag_lo : st->mag_hi);
-  if (st->mag_f0 < (double)con("LIVE_AUDIO_GOERTZEL_MIN") || ratio < (double)con("LIVE_AUDIO_GOERTZEL_RATIO")) {
+  if (st->mag_f0 < t->goertzel_min || ratio < t->goertzel_ratio) {
     snprintf(detail, dsz, "mag_f0=%.6f ratio=%.3f below the authored tone thresholds", st->mag_f0, ratio);
     return AR_TONE;
   }
   return AR_OK;
+}
+
+/* check_audio_assert: apply the Plan 04 thresholds; deferred until they all exist. */
+static enum areason check_audio_assert(const uint8_t *data, size_t size, audio_stats *st, char *detail, size_t dsz) {
+  static const char *needed[] = {"LIVE_AUDIO_EXPECTED_HZ", "LIVE_AUDIO_WINDOW_START", "LIVE_AUDIO_WINDOW_SAMPLES",
+                                 "LIVE_AUDIO_FIRST_NONZERO_MAX", "LIVE_AUDIO_NONZERO_MIN", "LIVE_AUDIO_RMS_FLOOR",
+                                 "LIVE_AUDIO_GOERTZEL_MIN", "LIVE_AUDIO_GOERTZEL_RATIO", "LIVE_AUDIO_TOLERANCE_HZ"};
+  size_t i;
+  audio_thresholds t;
+  for (i = 0u; i < sizeof needed / sizeof needed[0]; i++)
+    if (!have(needed[i])) return AR_DEFERRED;
+  if (check_audio_size(size, &st->samples, detail, dsz) != AR_OK) return AR_SIZE;
+  measure_audio(data, size, st);
+  t.first_nonzero_max = con("LIVE_AUDIO_FIRST_NONZERO_MAX");
+  t.nonzero_min = con("LIVE_AUDIO_NONZERO_MIN");
+  t.rms_floor = con("LIVE_AUDIO_RMS_FLOOR");
+  t.goertzel_min = (double)con("LIVE_AUDIO_GOERTZEL_MIN");
+  t.goertzel_ratio = (double)con("LIVE_AUDIO_GOERTZEL_RATIO");
+  return assert_audio_stats(st, &t, detail, dsz);
 }
 
 /* ---- file I/O ---- */
@@ -560,6 +590,18 @@ static uint8_t *build_good(const livecfg *c, long frames) {
     if (f >= c->first) draw_object(frame, c, f - c->first, 0);
   }
   return data;
+}
+
+/* fill_sine: a stereo sine buffer (left = right) at `hz`, amplitude `amp`, `samples` frames. */
+static void fill_sine(uint8_t *buf, uint64_t samples, double hz, double amp) {
+  uint64_t i;
+  for (i = 0u; i < samples; i++) {
+    int16_t v = (int16_t)(amp * sin(2.0 * PI * hz * (double)i / g_audio_rate));
+    buf[i * 4u] = (uint8_t)((uint16_t)v & 0xFFu);
+    buf[i * 4u + 1u] = (uint8_t)(((uint16_t)v >> 8) & 0xFFu);
+    buf[i * 4u + 2u] = buf[i * 4u];
+    buf[i * 4u + 3u] = buf[i * 4u + 1u];
+  }
 }
 
 static int selftest_main(void) {
@@ -647,10 +689,52 @@ static int selftest_main(void) {
   measure_audio(audio, sizeof audio, &st);
   st_case(st.samples == 16u && st.first_nonzero == 1, "audio.measure first_nonzero", "wrong");
 
+  /* audio.assert: synthetic 16384-frame buffers exercise every threshold refusal (Plan 04). */
+  {
+    const uint64_t n = 16384u;
+    audio_thresholds t;
+    uint8_t *buf = (uint8_t *)malloc((size_t)n * 4u);
+    if (buf == NULL) {
+      free(mut);
+      free(good);
+      printf("FAIL-REASON: live.selftest out of memory\n");
+      return 1;
+    }
+    t.first_nonzero_max = 10;
+    t.nonzero_min = 10000;
+    t.rms_floor = 1000;
+    t.goertzel_min = 100.0;
+    t.goertzel_ratio = 4.0;
+    g_audio_tol = 5.0;
+
+    fill_sine(buf, n, 440.0, 10000.0);
+    measure_audio(buf, (size_t)n * 4u, &st);
+    ar = assert_audio_stats(&st, &t, detail, sizeof detail);
+    st_case(ar == AR_OK, "audio.assert positive", areason_name(ar));
+
+    fill_sine(buf, n, 880.0, 10000.0); /* the Goertzel peak is at the wrong frequency */
+    measure_audio(buf, (size_t)n * 4u, &st);
+    ar = assert_audio_stats(&st, &t, detail, sizeof detail);
+    st_case(ar == AR_TONE, "audio.tone refused", areason_name(ar));
+
+    fill_sine(buf, n, 440.0, 100.0); /* a tone below the derived RMS floor */
+    measure_audio(buf, (size_t)n * 4u, &st);
+    ar = assert_audio_stats(&st, &t, detail, sizeof detail);
+    st_case(ar == AR_RMS, "audio.rms refused", areason_name(ar));
+
+    memset(buf, 0, (size_t)n * 4u); /* one non-zero sample: present but far below the non-zero count */
+    buf[0] = 0x10;
+    buf[1] = 0x27;
+    measure_audio(buf, (size_t)n * 4u, &st);
+    ar = assert_audio_stats(&st, &t, detail, sizeof detail);
+    st_case(ar == AR_NONZERO, "audio.nonzero refused", areason_name(ar));
+    free(buf);
+  }
+
   if (have("LIVE_AUDIO_EXPECTED_HZ")) {
     printf("selftest: audio.assert live thresholds present (Plan 04)\n");
   } else {
-    printf("selftest: audio.assert deferred (LIVE_AUDIO_* thresholds arrive in Plan 04)\n");
+    printf("selftest: audio.assert thresholds exercised synthetically (selftest loads no consts)\n");
   }
 
   free(mut);
@@ -720,6 +804,7 @@ static int cmd_audio(int argc, char **argv) {
     return 2;
   }
   g_audio_rate = (double)con("LIVE_AUDIO_RATE");
+  g_audio_tol = have("LIVE_AUDIO_TOLERANCE_HZ") ? (double)con("LIVE_AUDIO_TOLERANCE_HZ") : 0.0;
   data = read_file(argv[3], &size);
   if (data == NULL) {
     printf("FAIL-REASON: live.audio-open cannot read %s\n", argv[3]);
@@ -743,8 +828,9 @@ static int cmd_audio(int argc, char **argv) {
       printf("FAIL-REASON: %s %s\n", areason_name(AR_SIZE), detail);
       return 1;
     }
-    printf("samples=%" PRIu64 "\nfirst_nonzero=%" PRId64 "\nrms=%.6f\nhz=%.1f\nmag_f0=%.6f\nmag_lo=%.6f\nmag_hi=%.6f\n",
-           st.samples, st.first_nonzero, st.rms, st.hz, st.mag_f0, st.mag_lo, st.mag_hi);
+    printf("samples=%" PRIu64 "\nfirst_nonzero=%" PRId64 "\nnonzero=%" PRIu64
+           "\nrms=%.6f\nhz=%.1f\nmag_f0=%.6f\nmag_lo=%.6f\nmag_hi=%.6f\n",
+           st.samples, st.first_nonzero, st.nonzero, st.rms, st.hz, st.mag_f0, st.mag_lo, st.mag_hi);
     return 0;
   }
   if (strcmp(mode, "assert") == 0) {
@@ -760,8 +846,8 @@ static int cmd_audio(int argc, char **argv) {
       printf("FAIL-REASON: %s %s\n", areason_name(r), detail);
       return 1;
     }
-    printf("audio.assert=ok samples=%" PRIu64 " first_nonzero=%" PRId64 " rms=%.6f mag_f0=%.6f\n", st.samples,
-           st.first_nonzero, st.rms, st.mag_f0);
+    printf("audio.assert=ok samples=%" PRIu64 " first_nonzero=%" PRId64 " nonzero=%" PRIu64 " rms=%.6f mag_f0=%.6f\n",
+           st.samples, st.first_nonzero, st.nonzero, st.rms, st.mag_f0);
     return 0;
   }
   free(data);

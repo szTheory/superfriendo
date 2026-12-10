@@ -10,7 +10,8 @@
 # recording twice through the sanitized installed consumer (every assert ASSERT-OK, no ASSERT-FAIL,
 # identical report fields/named pixels/digests), captures video.raw/audio.s16le for the live, base and
 # control runs through --output-dir, and runs tools/boot-live-analyze: every live frame's motion,
-# colour, consecutive difference and 64-frame period, plus silent audio for the base and control runs.
+# colour, consecutive difference and 64-frame period, the live audio's authored thresholds (first non-zero,
+# non-zero count, RMS floor, Goertzel fundamental), and silent audio for the base and control runs.
 #
 # --control mutates one thing at a time; each must be caught with its own reason: the live expectation
 # on the static/muted control ROM (ASSERT-FAIL of the shadow), a reduced-end recording (ASSERT-FAIL
@@ -103,6 +104,16 @@ if [ "$OFFLINE" = 1 ]; then
     got=$(shasum -a 256 "$T/a/boot-assets.bin" | cut -d' ' -f1)
     [ "$got" = "$ledger_sha" ] \
       || { echo "FAIL-REASON: live.assets-hash boot-assets sha256 $got differs from the ledger $ledger_sha" >&2; bad=1; }
+  fi
+  # (5) the separate 9-byte BRR block regenerates byte-identically and is never appended to boot-assets.bin
+  if [ -f "$T/a/boot-brr.bin" ] && [ -f "$T/b/boot-brr.bin" ]; then
+    cmp -s "$T/a/boot-brr.bin" "$T/b/boot-brr.bin" \
+      || { echo "FAIL-REASON: live.brr-nonrepro two boot-brr.bin builds differ" >&2; bad=1; }
+    [ "$(wc -c < "$T/a/boot-brr.bin" | tr -d '[:space:]')" = 9 ] \
+      || { echo "FAIL-REASON: live.brr-size boot-brr.bin is not 9 bytes" >&2; bad=1; }
+  else
+    echo "FAIL-REASON: live.brr-missing the generator wrote no boot-brr.bin" >&2
+    bad=1
   fi
 
   [ "$bad" = 0 ] || exit 1
@@ -241,6 +252,14 @@ analyze() {
     echo "FAIL-REASON: live.video-analysis the live video.raw failed the dense per-frame rules"; return 1
   fi
   echo "BOOT-LIVE $OUT"
+  # the live capture must carry the authored tone: sample count, non-zero count, RMS floor and Goertzel
+  OUT=$("$TOOL" audio "$BD/consts.inc" "$W/out-boot-live/audio.s16le" --mode assert 2>&1)
+  RC=$?
+  if [ "$RC" != 0 ]; then
+    printf '%s\n' "$OUT"
+    echo "FAIL-REASON: live.audio-assert the live capture failed the authored LIVE_AUDIO_* thresholds"; return 1
+  fi
+  echo "BOOT-LIVE live audio: $OUT"
   for v in boot boot-live-control; do
     OUT=$("$TOOL" audio "$BD/consts.inc" "$W/out-$v/audio.s16le" --mode silent 2>&1)
     RC=$?

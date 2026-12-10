@@ -17,6 +17,9 @@
 #   oam SLOT X Y TILE ATTR LARGE  place one OAM sprite (LARGE 1 = 16x16); every other sprite is parked
 #   hdma LINES BANDS BASE         HDMA table for $2132: BANDS bands of LINES lines, data BASE + k (k 0..BANDS-1),
 #                                 then 0x00. BANDS*LINES must not exceed 224 visible lines.
+#   brr H0 H1 H2 H3 H4 H5 H6 H7 H8  one 9-byte BRR block (plan 32-04): header H0 (range nibble 0..12, filter
+#                                 bits 2..3, loop bit 1, end bit 0) then eight data bytes, high nibble first.
+#                                 Emitted as brr.bin / boot-brr.bin, never appended to boot-assets.bin.
 #
 # Scene layout: three disjoint vertical colour bars, one 16x16 object and a backdrop strip:
 #   BG1 x 0..95 (map columns 0..11), BG2 x 96..159 (columns 12..19), BG3 x 160..223 (columns 20..27),
@@ -202,3 +205,8 @@ oam 0 224 63 0 0 1
 
 # ---- per-line COLDATA blue gradient: 13 bands of 16 lines (208 lines), then the last value holds to line 223
 hdma 16 13 128
+
+# ---- one original looped BRR block (plan 32-04; authored here, no third-party sample): header $C3 =
+# range 12 (scale 2^12), filter 0, loop and end set; eight data bytes $77/$99 = signed nibbles +7/-7. The
+# 16-sample block loops at 440 Hz with voice 0 pitch 901 (32000 * 901 / 4096 / 16 = 439.94 Hz).
+brr C3 77 77 77 77 99 99 99 99

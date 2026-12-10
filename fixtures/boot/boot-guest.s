@@ -36,6 +36,13 @@
 .smart -
 .include "consts.inc"
 
+; The live variant uploads the 137-byte DSP driver; the live control keeps the base silent payload.
+.ifdef VARIANT_LIVE
+.ifndef VARIANT_LIVE_CONTROL
+LIVE_SOUND = 1
+.endif
+.endif
+
 ; ---- hardware registers
 INIDISP  = $2100
 OBSEL    = $2101
@@ -270,7 +277,11 @@ Reset:
   ; per byte: data byte to $2141, running index to $2140, poll $2140 for the echoed index
   ldx #0
 @byte:
+.ifdef LIVE_SOUND
+  lda SpcPayloadLive,x
+.else
   lda SpcPayload,x
+.endif
   sta APU_PORT1
   txa
 .ifdef VARIANT_WRONG_UPLOAD
@@ -293,17 +304,29 @@ Reset:
   jmp @hs_done
 @idx_ok:
   inx
+.ifdef LIVE_SOUND
+  cpx #SPC_PAYLOAD_LEN_LIVE
+.else
   cpx #SPC_PAYLOAD_LEN
+.endif
   bne @byte
+.ifdef LIVE_SOUND
+  lda #SPC_PAYLOAD_LEN_LIVE
+.else
   lda #SPC_PAYLOAD_LEN
-  sta EXT_INDEX            ; 18 bytes uploaded
+.endif
+  sta EXT_INDEX            ; 18 bytes (base) or 137 bytes (live DSP driver)
   ; execute: destination again, selector 0 (execute at destination), command = last index + 2
   lda #(SPC_DEST & $FF)
   sta APU_PORT2
   lda #(SPC_DEST >> 8)
   sta APU_PORT3
   stz APU_PORT1
+.ifdef LIVE_SOUND
+  lda #SPC_EXEC_CMD_LIVE
+.else
   lda #SPC_EXEC_CMD
+.endif
   sta APU_PORT0
   ; poll $2140 for the execute echo; the uploaded program may already have overwritten port 0 with the
   ; first ack byte, so on $5A fall through to the full four-port ack poll, never to a constants-only
@@ -908,6 +931,32 @@ SpcPayload:
   .byte SPC_PAYLOAD_12, SPC_PAYLOAD_13, SPC_PAYLOAD_14, SPC_PAYLOAD_15, SPC_PAYLOAD_16, SPC_PAYLOAD_17
 Assets:
   .incbin "boot-assets.bin"
+
+.ifdef VARIANT_LIVE
+; ---- live DSP driver payload (original, authored here; plan 32-04): 137 bytes = 128 explicit + boot-brr.bin.
+; 13 S-DSP register writes through $F2/$F3 (FLG $20, DIR $02, MVOL L/R $40, VOLL/VORL $7F, SRCN $1F,
+; pitch $0385, ADSR1 $FF, ADSR2 $E0, GAIN $00, KON $01), the four ack bytes to $F4-$F7, BRA self, two pad
+; bytes, the voice-0 DIR entry ($0280 twice), then the 9-byte looped BRR block generated from assets.spec.
+; The live control uploads the base silent SpcPayload instead, so its DSP stays muted.
+SpcPayloadLive:
+  .byte $E8, $6C, $C4, $F2, $E8, $20, $C4, $F3
+  .byte $E8, $5D, $C4, $F2, $E8, $02, $C4, $F3
+  .byte $E8, $0C, $C4, $F2, $E8, $40, $C4, $F3
+  .byte $E8, $1C, $C4, $F2, $E8, $40, $C4, $F3
+  .byte $E8, $00, $C4, $F2, $E8, $7F, $C4, $F3
+  .byte $E8, $01, $C4, $F2, $E8, $7F, $C4, $F3
+  .byte $E8, $04, $C4, $F2, $E8, $1F, $C4, $F3
+  .byte $E8, $02, $C4, $F2, $E8, $85, $C4, $F3
+  .byte $E8, $03, $C4, $F2, $E8, $03, $C4, $F3
+  .byte $E8, $05, $C4, $F2, $E8, $FF, $C4, $F3
+  .byte $E8, $06, $C4, $F2, $E8, $E0, $C4, $F3
+  .byte $E8, $07, $C4, $F2, $E8, $00, $C4, $F3
+  .byte $E8, $4C, $C4, $F2, $E8, $01, $C4, $F3
+  .byte $E8, $5A, $C4, $F4, $E8, $A5, $C4, $F5
+  .byte $E8, $C3, $C4, $F6, $E8, $3C, $C4, $F7
+  .byte $2F, $FE, $00, $00, $80, $02, $80, $02
+  .incbin "boot-brr.bin"
+.endif
 
 .ifdef VARIANT_LIVE
 ; ---- live variant colour table (original, authored here; four 15-bit BGR words, little-endian) ----

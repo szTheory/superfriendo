@@ -34,8 +34,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAXC 256
-#define MAXPAY 64
+#define MAXC 512
+#define MAXPAY 160
 #define PHASE0 258567L /* seed 0123456789abcdef first-boundary phase, checks/s0-replay.sh:125 */
 
 static char cname[MAXC][32];
@@ -209,12 +209,12 @@ static long hdma_blue(long y) {
   return (hdma_base + band) & 0x1F;
 }
 
-/* ---- the payload bytes as declared: SPC_PAYLOAD_0 .. SPC_PAYLOAD_(LEN-1) ---- */
-static void load_payload(uint8_t *dst, int len) {
+/* ---- the payload bytes as declared: <prefix>0 .. <prefix>(len-1) (the live driver uses SPC_PAYLOAD_LIVE_) ---- */
+static void load_payload(uint8_t *dst, int len, const char *prefix) {
   int i;
   char name[32];
   for (i = 0; i < len; i++) {
-    snprintf(name, sizeof name, "SPC_PAYLOAD_%d", i);
+    snprintf(name, sizeof name, "%s%d", prefix, i);
     dst[i] = (uint8_t)(con(name) & 0xFF);
   }
 }
@@ -250,11 +250,12 @@ static long frames_for(long end) {
 
 /* ---- live variant: the 24-byte shadow at $7E:1F40 (GUEST-04), derived from the authored constants and the
  * measured guest-frame -> published-frame mapping. The guest increments its frame counter once per $4212
- * clear->set edge after display enable, and the first completed field the core publishes is
- * LIVE_FIRST_VIDEO_FRAME; the replay samples `frames` 0-based video frames, so the last sampled guest frame is
- * frames - LIVE_FIRST_VIDEO_FRAME (verified against the built ROM: frames 121, LIVE_FIRST_VIDEO_FRAME 1 -> 120).
- * The control loop writes nothing, so its initial shadow (frame 0, x 0, phase 0) is final. The sound fields are
- * the documented pre-sound LIVE_* / LIVE_CONTROL_* values until Plan 04 fills the DSP program values. */
+ * clear->set edge after display enable; the measured shadow at snes_frame_id N is N - LIVE_GUEST_ORIGIN (the
+ * counter starts at 1), so the last sampled guest frame (the replay samples `frames` video frames, the last
+ * at snes_frame_id `frames`) is frames - LIVE_GUEST_ORIGIN. LIVE_FIRST_VIDEO_FRAME is a separate quantity:
+ * the first field whose pixels show an object (Plan 04's longer handshake moved it to 3). The control loop
+ * writes nothing, so its initial shadow (frame 0, x 0, phase 0) is final. The sound fields are the DSP
+ * program's authored LIVE_* / LIVE_CONTROL_* values. */
 typedef struct {
   long frame, x, y, phase;
   unsigned flg, dir, mvol, pitch, note, kon, koff;
@@ -263,7 +264,7 @@ typedef struct {
 
 static void derive_live_shadow(const char *variant, long frames, live_shadow *ls) {
   int control = strcmp(variant, "boot-live-control") == 0;
-  long guest = control ? 0 : frames - live_first_video_frame;
+  long guest = control ? 0 : frames - con("LIVE_GUEST_ORIGIN");
   if (guest < 0) guest = 0;
   ls->frame = guest;
   ls->x = (guest & con("LIVE_X_MASK")) * con("LIVE_PIXEL_STEP");
@@ -425,21 +426,21 @@ int main(int argc, char **argv) {
   }
   variant = argv[4];
   mode = argv[5];
+  is_live = !strcmp(variant, "boot-live") || !strcmp(variant, "boot-live-control");
   load_consts(argv[1]);
   load_inputs(argv[2], run_for_variant(variant));
   scene = load_backdrop(argv[3]);
   load_hdma(argv[3]);
-  len = (int)con("SPC_PAYLOAD_LEN");
+  len = (int)con(is_live ? "SPC_PAYLOAD_LEN_LIVE" : "SPC_PAYLOAD_LEN");
   if (len < 1 || len > MAXPAY) {
-    fprintf(stderr, "boot-model: SPC_PAYLOAD_LEN out of range\n");
+    fprintf(stderr, "boot-model: payload length out of range\n");
     return 1;
   }
-  load_payload(payload, len);
+  load_payload(payload, len, is_live ? "SPC_PAYLOAD_LIVE_" : "SPC_PAYLOAD_");
   derive_ack(payload, len, ack);
   derive_variant(variant, ack, len, &st);
   frames = frames_for(run_end);
   last = frames > 0 ? frames - 1 : 0;
-  is_live = !strcmp(variant, "boot-live") || !strcmp(variant, "boot-live-control");
   if (is_live) derive_live_shadow(variant, frames, &ls);
 
   if (!strcmp(mode, "end")) {
@@ -452,7 +453,7 @@ int main(int argc, char **argv) {
     printf("signature=%04x\n", st.ext_sig);
     printf("command=%02x\n", st.ext_cmd);
     printf("index_count=%u\n", st.ext_index);
-    printf("exec_command=%u\n", (unsigned)(con("SPC_EXEC_CMD") & 0xFFFF));
+    printf("exec_command=%u\n", (unsigned)(con(is_live ? "SPC_EXEC_CMD_LIVE" : "SPC_EXEC_CMD") & 0xFFFF));
     printf("ack=%02x%02x%02x%02x\n", ack[0], ack[1], ack[2], ack[3]);
     printf("verdict=%04x\n", st.verdict);
     printf("failure_bits=%04x\n", st.failure);
@@ -478,6 +479,12 @@ int main(int argc, char **argv) {
       printf("live_shadow_y=%ld\n", ls.y);
       printf("live_shadow_phase=%ld\n", ls.phase);
       printf("live_shadow_flg=%02x\n", ls.flg);
+      printf("live_shadow_dir=%02x\n", ls.dir);
+      printf("live_shadow_mvol=%02x\n", ls.mvol);
+      printf("live_shadow_pitch=%u\n", ls.pitch);
+      printf("live_shadow_note=%u\n", ls.note);
+      printf("live_shadow_kon=%u\n", ls.kon);
+      printf("live_shadow_koff=%u\n", ls.koff);
     }
     for (k = 0; k < frames; k++) printf("frame=%ld at=%ld static\n", k, first_boundary() + k * FRAME);
     return 0;
@@ -493,7 +500,7 @@ int main(int argc, char **argv) {
     printf("assert report-nmi guest.report.nmi_count == 0\n");
     printf("assert video-frames video.frames == %ld\n", frames);
     if (is_live) {
-      printf("# Live shadow at $7E:1F40 (24 bytes, little-endian; pre-sound values until Plan 04).\n");
+      printf("# Live shadow at $7E:1F40 (24 bytes, little-endian; the original DSP driver's register values).\n");
       printf("assert live-frame guest.wram.%04lx.4 == 0x%08lx\n", con("LIVE_SH_FRAME"), (unsigned long)ls.frame);
       printf("assert live-x guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_X"), (unsigned)(ls.x & 0xFFFF));
       printf("assert live-y guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_Y"), (unsigned)(ls.y & 0xFFFF));
@@ -506,6 +513,10 @@ int main(int argc, char **argv) {
       printf("assert live-kon guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_KON"), ls.kon);
       printf("assert live-koff guest.wram.%04lx.2 == 0x%04x\n", con("LIVE_SH_KOFF"), ls.koff);
       printf("assert live-pad guest.wram.%04lx.4 == 0x%08lx\n", con("LIVE_SH_PAD"), ls.pad);
+      printf("# Headless audio (GUEST-05): the tone's sample count and non-zero count; the analysis tool's\n");
+      printf("# live.audio-nonzero, RMS and Goertzel checks are the independent dense evidence.\n");
+      printf("assert live-audio-samples audio.samples_total >= 1\n");
+      printf("assert live-audio-nonzero audio.nonzero_total >= %ld\n", con("LIVE_AUDIO_NONZERO_MIN"));
       return 0;
     }
     printf("assert requested-progress progress.ticks >= %ld\n", run_end);
