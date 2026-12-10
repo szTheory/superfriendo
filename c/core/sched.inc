@@ -76,8 +76,8 @@ static uint32_t sched_before_access(xkq_core_sys *s, uint32_t cost) {
 
 /* DMA shares the device, latch, trace and counter path but owns its own bus slots. It must not
  * re-enter CPU hold/injector handling; only the first aligned subaccess may have a start floor. */
-static uint32_t sched_before_dma_access(xkq_core_sys *s, uint32_t cost, uint64_t start_floor,
-                                       uint64_t *start_out) {
+static inline uint32_t sched_before_dma_access(xkq_core_sys *s, uint32_t cost, uint64_t start_floor,
+                                               uint64_t *start_out) {
   uint64_t start = s->clock;
   uint64_t stall;
   if (s->fault != XKQ_FAULT_NONE) return 0u;
