@@ -110,3 +110,41 @@ only: it does not change any feature status, does not present the no-launch as s
 failure of any first-screen feature, and creates no new profile. The trial reopens only with
 the owner version-2 guarded request naming the battery profile plus revision-matched
 six-area evidence.
+
+## End-to-end evidence and claim close-out (v1.6)
+
+This section is additive. It records the Phase 28-29 evidence and restates the milestone
+boundary; it changes no supported or unsupported row above, raises no rung, creates no
+profile, and makes no hardware, compatibility, timing or audio claim.
+
+### End-to-end evidence (Phases 28-29)
+
+| Evidence | What it shows | Rung |
+|----------|---------------|------|
+| `boot-tile16` and `boot-tile16-control` (Phase 28) | render 16x16 BG1-BG3 tiles; the hand-derived frame shows the stored top-left entry plus its +1/+16/+17 quadrants, and the control differs for its own reason | L4 owner-local |
+| `boot-mosaic` and `boot-mosaic-control` (Phase 28) | render `$2106` screen-anchored mosaic blocks decided at the actual pixel, and the control differs for its own reason | L4 owner-local |
+| base boot variant | is the unchanged 8x8/no-mosaic control | L4 owner-local |
+| `boot-frame-export` (Phase 29) | writes frame 6 (`video.f6`, `snes_frame_id` 7) as a 32-byte header plus 114,688 little-endian RGB565 bytes to task-owned scratch via `XKQ_LIBRETRO_FRAME_EXPORT_RGB565`; the tracked observation record holds no frame bytes | L4 owner-local |
+| Phase 29 module re-pin | SHA-256 `4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f`, superseding `fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26`, recorded in `docs/evidence/phase29-module-repin.md` | L4 owner-local |
+
+### Per-seam external oracle presence
+
+This table is evidence provenance. It changes no rung and no row above. Agreement with an
+external oracle shows only agreement with that oracle's model on the stated cases, not
+hardware behavior.
+
+| Seam | External oracle | Stated cases |
+|------|-----------------|--------------|
+| CPU (65C816) | present | the 3,060 pinned SingleStepTests 65816 sample in the required lane; the full 5,080,400-vector set is scheduled-only and not cited |
+| APU (SPC700) | partial | a 2,048-test pinned SingleStepTests SPC700 sample; no external oracle for the DSP or machine integration |
+| Bus / DMA | absent | repo-authored model-contract tests only |
+| Interrupts | absent | hand-derived model cases only |
+| PPU | absent | no separate PPU model; pixels are hand-derived and asserted against the emulator implementation |
+| Cartridge | absent | hand-derived map tables and original guests only |
+| Exact module / observation path | absent | model self-consistency only |
+
+### Per-line and mid-line model limitation
+
+The model composes one line at a time. A register write is visible from the next line
+boundary by a stated model rule. Mid-line and mid-scanline effects are not modelled. The
+model frame is a 256x224 model frame, not a per-dot hardware raster.
