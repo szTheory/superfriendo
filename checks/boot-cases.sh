@@ -1,10 +1,10 @@
 #!/bin/bash
 # checks/boot-cases.sh - the owner-local boot-envelope core cases run completely (plan 23-02; BOOT-03/04).
-# Builds the normal, wrong-handshake, wrong-upload, frame-control and wrong-register ROMs with the PINNED
-# cc65, builds the xkq-boot-cases binary sanitized (ASan+UBSan) with -DXKQ_BOOT_CASES, lists its boot.*
+# Builds the normal, wrong-handshake, wrong-upload, frame-control, wrong-register and tile16 ROMs with the
+# PINNED cc65, builds the xkq-boot-cases binary sanitized (ASan+UBSan) with -DXKQ_BOOT_CASES, lists its boot.*
 # cases, diffs the sorted names against checks/boot-cases.expected (no auto-bless), and runs every boot
 # case with ASAN_OPTIONS=abort_on_error=1 and the XKQ_BOOT_ROM / XKQ_BOOT_WRONG_HANDSHAKE /
-# XKQ_BOOT_WRONG_UPLOAD / XKQ_BOOT_FRAME_CONTROL / XKQ_BOOT_WRONG_REGISTER paths exported. The required
+# XKQ_BOOT_WRONG_UPLOAD / XKQ_BOOT_FRAME_CONTROL / XKQ_BOOT_WRONG_REGISTER / XKQ_BOOT_TILE16 paths exported. The required
 # xkq-core-tests target and checks/core-tests.expected are NOT touched: the boot ROM needs the owner-local
 # pinned cc65, which the install-free required lane must not require.
 # Lane: owner-local. When the pinned prefix is absent this exits 2 with the install command: it never passes
@@ -45,7 +45,7 @@ fi
 # ---- build the five ROMs with the pinned cc65
 build_roms() {
   local v
-  for v in boot boot-wrong-handshake boot-wrong-upload boot-frame-control boot-wrong-register; do
+  for v in boot boot-wrong-handshake boot-wrong-upload boot-frame-control boot-wrong-register boot-tile16; do
     /bin/bash "$ROOT/scripts/build-boot.sh" --out "$ROMS/$v" --variant "$v" > "$W/build-$v.log" 2>&1 || {
       cat "$W/build-$v.log"
       echo "FAIL-REASON: boot.cases-build the $v ROM failed to build" >&2
@@ -57,7 +57,8 @@ build_roms() {
   WU="$ROMS/boot-wrong-upload/boot-guest.sfc"
   FC="$ROMS/boot-frame-control/boot-guest.sfc"
   WR="$ROMS/boot-wrong-register/boot-guest.sfc"
-  for v in "$NORMAL" "$WH" "$WU" "$FC" "$WR"; do
+  TL="$ROMS/boot-tile16/boot-guest.sfc"
+  for v in "$NORMAL" "$WH" "$WU" "$FC" "$WR" "$TL"; do
     [ -f "$v" ] || { echo "FAIL-REASON: boot.cases-build missing ROM $v" >&2; return 1; }
   done
 }
@@ -85,6 +86,7 @@ build_cases_bin() {
 run_case() {  # NAME
   ASAN_OPTIONS=abort_on_error=1 XKQ_BOOT_ROM="$NORMAL" XKQ_BOOT_WRONG_HANDSHAKE="$WH" \
     XKQ_BOOT_WRONG_UPLOAD="$WU" XKQ_BOOT_FRAME_CONTROL="$FC" XKQ_BOOT_WRONG_REGISTER="$WR" \
+    XKQ_BOOT_TILE16="$TL" \
     "$BIN" case "$1" --root "$ROOT" > "$W/case.out" 2>&1
   local rc=$?
   cat "$W/case.out"
@@ -120,14 +122,14 @@ if [ "$CONTROL" = 0 ]; then
 fi
 
 # ---- --control: every baseline passes, then every swapped ROM pairing must fail
-for name in boot.handshake boot.handshake-control boot.upload-control boot.frame boot.frame-control boot.wrong-register; do
+for name in boot.handshake boot.handshake-control boot.upload-control boot.frame boot.frame-control boot.wrong-register boot.frame-tile16; do
   run_case "$name" >/dev/null 2>&1 || { echo "FAIL-REASON: boot.cases-control-baseline $name does not pass on its intended ROM"; exit 2; }
 done
 
 expect_fail() {  # NAME VAR VALUE : run NAME with VAR overridden; it must fail with its own reason
   local name=$1 var=$2 val=$3
   env "XKQ_BOOT_ROM=$NORMAL" "XKQ_BOOT_WRONG_HANDSHAKE=$WH" "XKQ_BOOT_WRONG_UPLOAD=$WU" \
-    "XKQ_BOOT_FRAME_CONTROL=$FC" "XKQ_BOOT_WRONG_REGISTER=$WR" \
+    "XKQ_BOOT_FRAME_CONTROL=$FC" "XKQ_BOOT_WRONG_REGISTER=$WR" "XKQ_BOOT_TILE16=$TL" \
     ASAN_OPTIONS=abort_on_error=1 "$var=$val" "$BIN" case "$name" --root "$ROOT" > "$W/ctl.out" 2>&1
   local rc=$?
   # Prefix the nested case output so its own FAIL-REASON lines cannot be read as this control's

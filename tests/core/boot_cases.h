@@ -4,7 +4,7 @@
  * inventory are unchanged (the guest ROM needs the owner-local pinned cc65, which the install-free
  * required lane must not require). The guest ROMs are the generated boot fixture built by
  * checks/boot-cases.sh and passed through the XKQ_BOOT_ROM / XKQ_BOOT_WRONG_HANDSHAKE /
- * XKQ_BOOT_WRONG_UPLOAD environment variables.
+ * XKQ_BOOT_WRONG_UPLOAD / XKQ_BOOT_FRAME_CONTROL / XKQ_BOOT_WRONG_REGISTER / XKQ_BOOT_TILE16 environment variables.
  * Every expected value is a hand-derived constant (the arithmetic is in the comments) and mirrors
  * tools/boot-model.c; it is never the core's own output. Every case carries a negative control: the
  * normal case fails on each variant ROM, and each control case fails on the normal ROM
@@ -240,6 +240,55 @@ static void case_boot_wrong_register(void) {
   CHECK(ppu_pixel(&snes->state, 80u, 112u) == 0x168Au);  /* outside pixel unchanged */
   CHECK(ppu_pixel(&snes->state, 128u, 112u) == 0x20C4u); /* BG2 unchanged */
   CHECK(ppu_pixel(&snes->state, 32u, 112u) != 0x328Au);
+  free(snes);
+  free(img);
+}
+
+/* boot-tile16 (BOOT-01): the 16x16 BG1-BG3 sparse quadrant-probe scene on the last static frame.
+ * Hand-derived from fixtures/boot/consts.inc and the inline art in fixtures/boot/boot-guest.s, never the
+ * core's output. BGMODE $71 (mode 1 + BG1 bit 4 + BG2 bit 5 + BG3 bit 6); BG1SC $10, BG2SC $14, BG3SC $18;
+ * BG12NBA $65 (BG1 chars $A000, BG2 $C000), BG34NBA $07 (BG3 chars $E000); TM $07; CGWSEL/CGADSUB/HDMAEN 0.
+ * The probe base is T=2 because a blank map cell (entry 0) fetches tiles 0/1/16/17, which stay blank; the
+ * probe tiles 2/3/18/19 are solid indices 1/2/3/4, so each quadrant is a plain CGRAM colour:
+ *   BG1 palette 0 (4bpp): CGRAM 1..4 = 0x001f 0x03e0 0x7c00 0x03ff.
+ *   BG2 palette 1 (4bpp): CGRAM 17..20 = 0x0110 0x2200 0x4008 0x4210.
+ *   BG3 palette 2 (2bpp): CGRAM 9..11 = 0x0018 0x0300 0x6000; tile 19 is blank (a 2bpp tile has no index 4),
+ *   so the +17 quadrant falls through to the backdrop CGRAM 0 = 0x6208. */
+static void case_boot_frame_tile16(void) {
+  xkq_core_snes *snes;
+  uint8_t *img;
+  boot_run_to_verdict("XKQ_BOOT_TILE16", &snes, &img);
+  boot_run_to_last_frame(snes);
+  /* semantic report (fixtures/boot/consts.inc) */
+  CHECK(boot_peek8(snes, 0x1F00u) == 1u);
+  CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
+  CHECK(boot_peek16(snes, 0x1F03u) == 0x0000u);
+  CHECK((boot_peek8(snes, 0x1F0Fu) & 1u) == 1u);
+  CHECK(boot_peek8(snes, 0x1F4Cu) == 1u);
+  /* variant scene shadows at $1F50 */
+  CHECK(boot_peek8(snes, 0x1F50u) == 0x71u); /* BGMODE: BG1/BG2/BG3 all 16x16 */
+  CHECK(boot_peek8(snes, 0x1F51u) == 0x10u); /* BG1SC */
+  CHECK(boot_peek8(snes, 0x1F52u) == 0x14u); /* BG2SC */
+  CHECK(boot_peek8(snes, 0x1F53u) == 0x18u); /* BG3SC */
+  CHECK(boot_peek8(snes, 0x1F54u) == 0x65u); /* BG12NBA */
+  CHECK(boot_peek8(snes, 0x1F55u) == 0x07u); /* BG34NBA */
+  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x07u); /* TM: BG1|BG2|BG3 */
+  CHECK(boot_peek8(snes, 0x1F64u) == 0x00u); /* CGWSEL */
+  CHECK(boot_peek8(snes, 0x1F65u) == 0x00u); /* CGADSUB */
+  CHECK(boot_peek8(snes, 0x1F74u) == 0x00u); /* HDMAEN */
+  /* 12 hand-derived quadrant pixels: stored top-left, +1, +16, +17 per layer */
+  CHECK(ppu_pixel(&snes->state, 0u, 0u) == 0x001Fu);  /* BG1 TL: tile 2, CGRAM 1 */
+  CHECK(ppu_pixel(&snes->state, 8u, 0u) == 0x03E0u);  /* BG1 TR: tile 3, CGRAM 2 */
+  CHECK(ppu_pixel(&snes->state, 0u, 8u) == 0x7C00u);  /* BG1 BL: tile 18, CGRAM 3 */
+  CHECK(ppu_pixel(&snes->state, 8u, 8u) == 0x03FFu);  /* BG1 BR: tile 19, CGRAM 4 */
+  CHECK(ppu_pixel(&snes->state, 32u, 0u) == 0x0110u); /* BG2 TL: tile 2, CGRAM 17 */
+  CHECK(ppu_pixel(&snes->state, 40u, 0u) == 0x2200u); /* BG2 TR: tile 3, CGRAM 18 */
+  CHECK(ppu_pixel(&snes->state, 32u, 8u) == 0x4008u); /* BG2 BL: tile 18, CGRAM 19 */
+  CHECK(ppu_pixel(&snes->state, 40u, 8u) == 0x4210u); /* BG2 BR: tile 19, CGRAM 20 */
+  CHECK(ppu_pixel(&snes->state, 64u, 0u) == 0x0018u); /* BG3 TL: tile 2, CGRAM 9 */
+  CHECK(ppu_pixel(&snes->state, 72u, 0u) == 0x0300u); /* BG3 TR: tile 3, CGRAM 10 */
+  CHECK(ppu_pixel(&snes->state, 64u, 8u) == 0x6000u); /* BG3 BL: tile 18, CGRAM 11 */
+  CHECK(ppu_pixel(&snes->state, 72u, 8u) == 0x6208u); /* BG3 BR: tile 19 blank -> backdrop */
   free(snes);
   free(img);
 }

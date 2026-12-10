@@ -8,3 +8,4 @@ boot.upload-control
 boot.frame
 boot.frame-control
 boot.wrong-register
+boot.frame-tile16
