@@ -481,7 +481,7 @@ typedef struct audio_thresholds {
 } audio_thresholds;
 
 static enum areason assert_audio_stats(const audio_stats *st, const audio_thresholds *t, char *detail, size_t dsz) {
-  double ratio;
+  double ratio, denom;
   if (st->first_nonzero < 0 || (uint64_t)st->first_nonzero > (uint64_t)t->first_nonzero_max) {
     snprintf(detail, dsz, "first_nonzero=%" PRId64 " exceeds %ld", st->first_nonzero, t->first_nonzero_max);
     return AR_FIRST;
@@ -494,7 +494,11 @@ static enum areason assert_audio_stats(const audio_stats *st, const audio_thresh
     snprintf(detail, dsz, "rms=%.6f below %ld", st->rms, t->rms_floor);
     return AR_RMS;
   }
-  ratio = st->mag_f0 / (st->mag_lo > st->mag_hi ? st->mag_lo : st->mag_hi);
+  /* Guard the ratio denominator: a zero neighbour magnitude must fail the ratio gate, not produce
+   * +inf and pass it. A silent/wrong-tone buffer still fails on the absolute mag_f0 floor, but the
+   * ratio test must remain a real non-vacuity guard in that degenerate case. */
+  denom = st->mag_lo > st->mag_hi ? st->mag_lo : st->mag_hi;
+  ratio = denom > 0.0 ? st->mag_f0 / denom : 0.0;
   if (st->mag_f0 < t->goertzel_min || ratio < t->goertzel_ratio) {
     snprintf(detail, dsz, "mag_f0=%.6f ratio=%.3f below the authored tone thresholds", st->mag_f0, ratio);
     return AR_TONE;
@@ -754,6 +758,21 @@ static int selftest_main(void) {
     measure_audio(buf, (size_t)n * 4u, &st, detail, sizeof detail);
     ar = assert_audio_stats(&st, &t, detail, sizeof detail);
     st_case(ar == AR_NONZERO, "audio.nonzero refused", areason_name(ar));
+
+    /* a zero neighbour magnitude must fail the ratio gate, not pass it as +inf: mag_f0 is above the
+     * absolute floor but the guarded ratio is 0.0, below the authored threshold */
+    {
+      audio_stats z;
+      memset(&z, 0, sizeof z);
+      z.first_nonzero = 0;
+      z.nonzero = 20000u;
+      z.rms = 5000.0;
+      z.mag_f0 = 1000.0;
+      z.mag_lo = 0.0;
+      z.mag_hi = 0.0;
+      ar = assert_audio_stats(&z, &t, detail, sizeof detail);
+      st_case(ar == AR_TONE, "audio.tone zero-denominator refused", areason_name(ar));
+    }
     free(buf);
   }
 
