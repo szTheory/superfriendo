@@ -110,6 +110,8 @@ cpu.recipe-shape
 cpu.set-regs-range
 cpu.state-roundtrip
 cpu.fault-sticky
+fault.first-only
+fault.unimplemented-stage
 debug.hooks-off
 power.clock-zero
 power.diff-seed-differ

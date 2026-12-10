@@ -270,7 +270,8 @@ static void case_snap_write_read_write(void) {
  * snes_reserved0 = 1, snes_reserved = 2. After restoring a snapshot of A each excluded field holds its xkq_core_sys_init
  * value, listed by hand from sys.c: trace records all zero, trace_count 0, trace_mark 0, trace_fold = the FNV-1a 64-bit
  * offset basis 0xcbf29ce484222325 (the standard constant), trace_overflow 0, sync_policy 0, both line scratch arrays
- * zero, math_pad 0, apu_pad zero, reserved words zero. A never-dirtied machine C restored from the same snapshot and B then
+ * zero, math_pad 0, apu_pad zero, reserved words zero, and the first-fault provenance block (fault_code, stage, pc,
+ * pbr, opcode, clock), cpu_opcode and fault_pad zero. A never-dirtied machine C restored from the same snapshot and B then
  * run 3 chunks of 1364 clocks give equal state bytes after every chunk and equal trace_count and trace_fold. Negative
  * control: before the restore the dirtied values are really there (the assertions would pass vacuously otherwise). */
 static void case_snap_restore_used_machine(void) {
@@ -300,7 +301,19 @@ static void case_snap_restore_used_machine(void) {
   b->state.snes_apu_pad[2] = 7u;
   b->state.snes_reserved0 = 1u;
   b->state.snes_reserved = 2u;
+  b->state.fault_code = 11u;
+  b->state.fault_stage = 12u;
+  b->state.fault_pc = 13u;
+  b->state.fault_pbr = 14u;
+  b->state.fault_opcode = 15u;
+  b->state.fault_clock = 16u;
+  b->state.cpu_opcode = 17u;
+  b->state.fault_pad[0] = 18u;
+  b->state.fault_pad[1] = 19u;
+  b->state.fault_pad[2] = 20u;
+  b->state.fault_pad[3] = 21u;
   CHECK(b->state.trace_count == 777u && b->state.sync_policy == 1u && b->state.snes_line_obj_color[3] == 9u);
+  CHECK(b->state.fault_code == 11u && b->state.cpu_opcode == 17u && b->state.fault_pad[3] == 21u);
   CHECK(snap_restore_core(b, snap) == NULL);
   CHECK(snap_restore_core(c, snap) == NULL);
   for (i = 0u; i < XKQ_TRACE_RECORDS; i++) {
@@ -312,6 +325,10 @@ static void case_snap_restore_used_machine(void) {
   CHECK(b->state.snes_reserved0 == 0u && b->state.snes_reserved == 0u);
   for (i = 0u; i < 256u; i++) CHECK(b->state.snes_line_obj_color[i] == 0u && b->state.snes_line_obj_prio[i] == 0u);
   for (i = 0u; i < 8u; i++) CHECK(b->state.snes_apu_pad[i] == 0u);
+  CHECK(b->state.fault_code == 0u && b->state.fault_stage == 0u && b->state.fault_pc == 0u && b->state.fault_pbr == 0u);
+  CHECK(b->state.fault_opcode == 0u && b->state.fault_clock == 0u && b->state.cpu_opcode == 0u);
+  CHECK(b->state.fault_pad[0] == 0u && b->state.fault_pad[1] == 0u && b->state.fault_pad[2] == 0u &&
+        b->state.fault_pad[3] == 0u);
   for (i = 0u; i < 3u; i++) {
     snap_chunk(&b->state, 1364u);
     snap_chunk(&c->state, 1364u);

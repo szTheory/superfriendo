@@ -881,6 +881,55 @@ static void case_cpu_fault_sticky(void) {
   /* An accepted register load recovers the faulted CPU. */
   CHECK(xkq_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
   CHECK(s->fault == 0u);
+  /* Recovery zeroes the whole record, the live opcode and every captured field. */
+  CHECK(s->fault_code == 0u && s->fault_stage == 0u && s->fault_pc == 0u && s->fault_pbr == 0u);
+  CHECK(s->fault_opcode == 0u && s->fault_clock == 0u && s->cpu_opcode == 0u);
+  free(s);
+}
+
+/* Case fault.first-only: the provenance record freezes the FIRST NONE -> fault transition while the sticky
+ * s->fault keeps the LAST assignment. A scheduler time-range fault is raised first through the bus; a direct
+ * xkq_core_cpu_invariants call (not gated on an existing fault, unlike the scheduler) then raises an
+ * invariant. The sticky code changes; the frozen stage, clock, opcode and registers do not. */
+static void case_fault_first_only(void) {
+  xkq_core_sys *s = new_sys();
+  uint64_t clock_at_fault;
+  uint32_t pc_at_fault;
+  uint32_t pbr_at_fault;
+  s->clock = UINT64_MAX - 3u;
+  s->wram[0] = 0xA5u;
+  clock_at_fault = s->clock;
+  xkq_core_bus_write(s, 0u, 0x5Au, XKQ_PIN_VDA); /* SCHED: the clock cannot advance to cover the access */
+  CHECK(s->fault == XKQ_FAULT_TIME_RANGE);
+  CHECK(s->fault_code == XKQ_FAULT_TIME_RANGE && s->fault_stage == XKQ_FAULT_STAGE_SCHED);
+  CHECK(s->fault_clock == clock_at_fault && s->fault_opcode == 0u);
+  pc_at_fault = s->fault_pc;
+  pbr_at_fault = s->fault_pbr;
+  /* A second fault must not overwrite the frozen first record. */
+  s->pc = 0x10000u; /* out of range, written directly: the setter refuses it */
+  CHECK((xkq_core_cpu_invariants(s) & 8u) != 0u);
+  CHECK(s->fault == XKQ_FAULT_INVARIANT);       /* sticky: last assignment wins */
+  CHECK(s->fault_code == XKQ_FAULT_TIME_RANGE); /* first transition frozen */
+  CHECK(s->fault_stage == XKQ_FAULT_STAGE_SCHED);
+  CHECK(s->fault_clock == clock_at_fault && s->fault_opcode == 0u);
+  CHECK(s->fault_pc == pc_at_fault && s->fault_pbr == pbr_at_fault);
+  free(s);
+}
+
+/* Case fault.unimplemented-stage: xkq_core_fault_set is the seam under test, called directly because no real
+ * opcode reaches XKQ_FAULT_UNIMPLEMENTED. checks/cpu-implemented.txt lists all 256 opcodes and pins
+ * unimplemented=0, so this stage is exercised through the helper rather than a fabricated opcode. */
+static void case_fault_unimplemented_stage(void) {
+  xkq_core_sys *s = new_sys();
+  s->pc = 0x1234u;
+  s->pbr = 0x05u;
+  s->clock = 0xABCDEFu;
+  s->cpu_opcode = 0xEAu;
+  xkq_core_fault_set(s, XKQ_FAULT_UNIMPLEMENTED, XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED);
+  CHECK(s->fault == XKQ_FAULT_UNIMPLEMENTED);
+  CHECK(s->fault_code == XKQ_FAULT_UNIMPLEMENTED && s->fault_stage == XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED);
+  CHECK(s->fault_pc == 0x1234u && s->fault_pbr == 0x05u);
+  CHECK(s->fault_opcode == 0xEAu && s->fault_clock == 0xABCDEFu);
   free(s);
 }
 
@@ -2555,6 +2604,8 @@ static void case_bus_clock_refusal(void) {
   trace_fold = s->trace_fold;
   xkq_core_bus_write(s, 0u, 0x5Au, XKQ_PIN_VDA);
   CHECK(s->fault != 0u);
+  CHECK(s->fault == XKQ_FAULT_TIME_RANGE && s->fault_stage == XKQ_FAULT_STAGE_SCHED);
+  CHECK(s->fault_clock == clock && s->fault_opcode == 0u);
   CHECK(s->clock == clock && s->accesses == accesses && s->stall_total == stall_total);
   CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE);
   CHECK(s->wram[0] == 0xA5u && s->latch_cpu == 0u);
@@ -2589,6 +2640,8 @@ static void case_sched_inject_time_refusal(void) {
   trace_fold = s->trace_fold;
   xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
   CHECK(s->fault != 0u);
+  CHECK(s->fault == XKQ_FAULT_TIME_RANGE && s->fault_stage == XKQ_FAULT_STAGE_SCHED);
+  CHECK(s->fault_clock == clock && s->fault_opcode == 0u);
   CHECK(s->clock == clock && s->accesses == accesses && s->stall_total == stall_total);
   CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE && s->inj_len == 8u);
   CHECK(s->trace_count == trace_count && s->trace_fold == trace_fold);
@@ -5065,6 +5118,8 @@ static const case_entry g_cases[] = {
     {"power.clock-zero", case_power_clock_zero},
     {"cpu.opinfo-matches-tsv", case_cpu_opinfo_matches_tsv},
     {"cpu.fault-sticky", case_cpu_fault_sticky},
+    {"fault.first-only", case_fault_first_only},
+    {"fault.unimplemented-stage", case_fault_unimplemented_stage},
     {"cpu.pins-snapshot", case_cpu_pins_snapshot},
     {"cpu.recipe-shape", case_cpu_recipe_shape},
     {"cpu.emulation-sh-forced", case_cpu_emulation_sh_forced},
