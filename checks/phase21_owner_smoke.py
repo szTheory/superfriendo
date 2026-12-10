@@ -81,7 +81,7 @@ RETROARCH_TEAM_IDENTIFIERS = {"UK699V5ZS8"}
 # hash refuses with runtime.candidate-invalid before install, spawn or any
 # owner effect. The prior Phase 25 pin (168e189c...) is now a stale-hash
 # refusal control in checks/phase21_transaction_test.py.
-TESTED_MODULE_SHA256 = "fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26"
+TESTED_MODULE_SHA256 = "4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f"
 TESTED_MODULE_NAME = "xkq_libretro.dylib"
 # First-screen predicate. The model renders raw little-endian RGB565 (2 bytes
 # per pixel, 256x224, stride width*2). The backdrop is the guest WRAM shadow

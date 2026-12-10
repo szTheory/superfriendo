@@ -12,10 +12,10 @@ browser target or a release.
 
 ## Source
 
-- source commit: `d260b8f89af6951ab6da90a4d2ecfb2789ecdf0a`
+- source commit: `ebcab32aedbe9a7d966bfef9e5dd85f913d85f66`
 - command: `/bin/bash checks/libretro-contract.sh --case sram`
 - host: macOS arm64
-- date: 2026-12-09
+- date: 2026-12-10
 
 The contract builds the relocated package and the exact module from the current
 source, runs the 13-case SRAM contract against that module, and prints one
@@ -30,7 +30,7 @@ same source and the recorded command.
 
 | field | value |
 |-------|-------|
-| `module_sha256` | `fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26` |
+| `module_sha256` | `4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f` |
 | `fixture_sha256` (S0 PASS content) | `a8f3e9eb6a3a43ad4e0f36f4b9c359509afb3f15a91e4c8cf939e7ab1bb4478a` |
 | `fixture_bytes` | `32768` |
 | `header_revision` | `ae22debd425c33fe355ac2e51d9a140d7e8b3fa6` |
@@ -44,7 +44,7 @@ module against the relocated package that produced it.
 
 | field | value |
 |-------|-------|
-| `package_manifest_sha256` | `0b9dc1dcff3b4a19246e41ba3b5b5a4eb2841df6e26a10330d9aa6f50058879e` |
+| `package_manifest_sha256` | `b4d41c4ddf1923d822e074dc385c04645dc223e77529715b19872cf63e120bb1` |
 
 ## Fixture identities
 
@@ -59,7 +59,7 @@ SRAM-FIXTURE-IDENTITY: id=cart-sram-fail bytes=32768 sha256=b25894554f148b808f00
 ## ARTIFACT-IDENTITY line (verbatim)
 
 ```
-ARTIFACT-IDENTITY: module_sha256=fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26 package_manifest_sha256=0b9dc1dcff3b4a19246e41ba3b5b5a4eb2841df6e26a10330d9aa6f50058879e fixture_sha256=a8f3e9eb6a3a43ad4e0f36f4b9c359509afb3f15a91e4c8cf939e7ab1bb4478a fixture_bytes=32768 header_revision=ae22debd425c33fe355ac2e51d9a140d7e8b3fa6 header_sha256=469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da
+ARTIFACT-IDENTITY: module_sha256=4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f package_manifest_sha256=b4d41c4ddf1923d822e074dc385c04645dc223e77529715b19872cf63e120bb1 fixture_sha256=a8f3e9eb6a3a43ad4e0f36f4b9c359509afb3f15a91e4c8cf939e7ab1bb4478a fixture_bytes=32768 header_revision=ae22debd425c33fe355ac2e51d9a140d7e8b3fa6 header_sha256=469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da
 ```
 
 ## Contract result
@@ -79,11 +79,13 @@ longer accepted: a candidate carrying that hash refuses with
 Date: 2026-12-10 (UTC). Host: macOS arm64. Commands 1-10 ran on the clean
 commit `421049d` (Task 1 committed, `git status --porcelain` empty) against the
 module SHA-256
-`fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26`, equal to
-`TESTED_MODULE_SHA256`; commands 11-13 ran on the clean commit `9f22c62` after
-the evidence and validation edits. Each contract invocation prints the same
-`module_sha256`; the `package_manifest_sha256` below is the run-specific build
-product and is not a gate.
+`fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26`, the
+pre-code-review-fix value; commands 11-13 ran on the clean commit `9f22c62`
+after the evidence and validation edits. The final post-fix re-pin is the
+`4ad83cf6...` identity recorded above and in the final re-pin section below.
+Each contract invocation prints the same `module_sha256` for the source it
+built; the `package_manifest_sha256` below is the run-specific build product and
+is not a gate.
 
 | # | command | exit | result |
 |---|---------|------|--------|
@@ -115,7 +117,7 @@ The re-run `ARTIFACT-IDENTITY` line from command 1 (module identity equal to the
 pin; the package manifest is specific to this rebuild):
 
 ```
-ARTIFACT-IDENTITY: module_sha256=fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26 package_manifest_sha256=43eedd324b42de95e92e4b823403146a13ad80745fe73a7d0fde1ce07e0f7b9a fixture_sha256=a8f3e9eb6a3a43ad4e0f36f4b9c359509afb3f15a91e4c8cf939e7ab1bb4478a fixture_bytes=32768 header_revision=ae22debd425c33fe355ac2e51d9a140d7e8b3fa6 header_sha256=469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da
+ARTIFACT-IDENTITY: module_sha256=4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f package_manifest_sha256=b4d41c4ddf1923d822e074dc385c04645dc223e77529715b19872cf63e120bb1 fixture_sha256=a8f3e9eb6a3a43ad4e0f36f4b9c359509afb3f15a91e4c8cf939e7ab1bb4478a fixture_bytes=32768 header_revision=ae22debd425c33fe355ac2e51d9a140d7e8b3fa6 header_sha256=469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da
 ```
 
 The export path used by the boot case lives only in the check's task-owned
@@ -131,12 +133,13 @@ producer-supplied `$7E:1F4A` backdrop and the `forced_blank=None` production
 path (WR-03). This section records the re-run of the two affected checks
 (WR-02): the previously unrecorded `SceneControlTests` and the boot check.
 
-The WR-01 source edit changes the built module identity. The `module_sha256`
-pinned above (`fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26`)
-is the Phase 29 re-pin of the pre-fix source and is left unchanged by this fix
-pass; the post-fix build below carries a new identity and is **not** re-pinned.
-A fresh `bash checks/libretro-contract.sh --case sram` run is required before
-the post-fix module can serve as the candidate-identity gate.
+The WR-01 source edit changed the built module identity. The final post-fix
+re-pin is recorded above: source commit `ebcab32`, module SHA-256
+`4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f`, built by
+`/bin/bash checks/libretro-contract.sh --case sram` on a clean tree. It
+supersedes the pre-fix `fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26`
+value, which is retained only as history. `TESTED_MODULE_SHA256` now carries the
+post-fix hash, and the boot re-run below built that exact module (bytes 158880).
 
 | # | command | exit | result |
 |---|---------|------|--------|
