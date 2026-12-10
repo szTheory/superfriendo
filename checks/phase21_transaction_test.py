@@ -5193,8 +5193,13 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
 
             def controls(task_root: Path):
                 candidate = task_root / "candidate-retention/candidate/xkq_libretro.dylib"
-                candidate.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                # Create every level explicitly at 0700 so the private-tree cleanup
+                # invariant does not depend on the ambient umask (the real
+                # run_retained_controls restricts the tree; this mock must match).
+                candidate.parent.parent.mkdir(mode=0o700, exist_ok=True)
+                candidate.parent.mkdir(mode=0o700, exist_ok=True)
                 candidate.write_bytes(candidate_bytes)
+                candidate.chmod(0o600)
                 return ({name: "passed" for name in (
                     "transaction", "sram_preflight", "sram_case", "candidate_prepare", "libretro_contract"
                 )}, {name: 1 for name in (
@@ -5205,6 +5210,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 path = task_root / "screened/content.sfc"
                 path.parent.mkdir(mode=0o700)
                 path.write_bytes(b"synthetic image")
+                path.chmod(0o600)
                 return {"path": str(path), "size": 15, "sha256": "a" * 64}
 
             def resolve_runtime(route, task_root: Path):

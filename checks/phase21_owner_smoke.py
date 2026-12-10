@@ -92,6 +92,22 @@ TESTED_MODULE_NAME = "xkq_libretro.dylib"
 FIRST_SCREEN_PIXEL_FORMATS = {"rgb565": 2}
 FIRST_SCREEN_MIN_DISTINCT_PIXELS = 8
 FIRST_SCREEN_SCREEN_KINDS = frozenset({"game-authored", "blank", "backdrop", "not-established"})
+# Task-owned frame export produced by the exact module (Phase 29). The file is a
+# 32-byte header (8-byte magic plus six little-endian uint32 fields: version,
+# width, height, stride, format, backdrop) followed by 256x224 little-endian
+# RGB565 bytes, 512-byte stride. The total is 32 + 114688 = 114720 bytes. The
+# harness creates the path under its private root, passes it to the child through
+# an explicit environment copy, and reads it back through a strict custody reader.
+SCREEN_FRAME_EXPORT_ENV = "XKQ_LIBRETRO_FRAME_EXPORT_RGB565"
+SCREEN_FRAME_EXPORT_HEADER_BYTES = 32
+SCREEN_FRAME_EXPORT_WIDTH = 256
+SCREEN_FRAME_EXPORT_HEIGHT = 224
+SCREEN_FRAME_EXPORT_STRIDE = 512
+SCREEN_FRAME_EXPORT_FORMAT = 1
+SCREEN_FRAME_EXPORT_MAGIC = b"XKQFRM1\x00"
+SCREEN_FRAME_EXPORT_VERSION = 1
+SCREEN_FRAME_EXPORT_PAYLOAD_BYTES = SCREEN_FRAME_EXPORT_WIDTH * SCREEN_FRAME_EXPORT_HEIGHT * 2
+SCREEN_FRAME_EXPORT_TOTAL_BYTES = SCREEN_FRAME_EXPORT_HEADER_BYTES + SCREEN_FRAME_EXPORT_PAYLOAD_BYTES
 _JSON_PREFIX = "# Phase 21 owner-local first-screen observation\n\nSanitized, allowlist-only machine record. Private image, source, module, process, window, and log identities are excluded.\n\n```json\n"
 _JSON_SUFFIX = "```\n"
 _READINESS = re.compile(
@@ -574,6 +590,20 @@ class _LeaseAcquisitionInterrupted(KeyboardInterrupt):
     def __init__(self, *, cleanup_complete: bool) -> None:
         super().__init__()
         self.cleanup_complete = cleanup_complete
+
+
+def create_screen_export(root: str | Path) -> Path:
+    """Return the task-owned export path and ensure its parent exists at 0700.
+
+    The file itself must not exist before the child writes it: the module's
+    ``O_EXCL`` create depends on that. ``root`` is the private task root, so the
+    export stays inside task-owned scratch.
+    """
+    output = Path(root) / "output"
+    output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(output, 0o700)
+    return output / "screen-frame.rgb565"
+
 
 
 def acquire_task_lease(
@@ -1399,6 +1429,9 @@ def build_task_config(root: str | Path) -> Path:
     for directory in dirs.values():
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(directory, 0o700)
+    # ``parents=True`` creates the ``output`` parent at the ambient umask; pin it
+    # to 0700 so the private-tree cleanup invariant never depends on umask.
+    os.chmod(base / "output", 0o700)
     values = {
         "config_save_on_exit": "false",
         "video_fullscreen": "false",
@@ -1492,8 +1525,14 @@ def spawn_direct_child(
     *,
     on_spawned: Callable[[subprocess.Popen[bytes]], None] | None = None,
     boundary: Callable[[str], None] | None = None,
+    extra_env: Mapping[str, str] | None = None,
 ) -> subprocess.Popen[bytes]:
-    """Start the specified direct child and register it before interruptible setup."""
+    """Start the specified direct child and register it before interruptible setup.
+
+    ``extra_env`` crosses into the child only through an explicit copy of the
+    current environment; the process-wide ``os.environ`` is never mutated. When
+    it is absent the ``Popen`` call shape is unchanged.
+    """
     base = Path(root).resolve(strict=True)
     logs = base / "output/log"
     logs.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1524,14 +1563,18 @@ def spawn_direct_child(
                 raise OSError("could not confirm the prior SIGINT mask")
             signal_mask_active = True
         try:
-            child = subprocess.Popen(
-                argv,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                close_fds=True,
-                start_new_session=True,
-            )
+            popen_kwargs: dict[str, Any] = {
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.PIPE,
+                "close_fds": True,
+                "start_new_session": True,
+            }
+            if extra_env is not None:
+                child_env = dict(os.environ)
+                child_env.update(extra_env)
+                popen_kwargs["env"] = child_env
+            child = subprocess.Popen(argv, **popen_kwargs)
             # No callback or other setup occurs between Popen returning and
             # publishing the exact handle to the transaction.
             if callable(on_spawned):
@@ -3912,6 +3955,111 @@ def _read_verified_regular_bytes(path: Path, *, limit: int, allowed_uids: set[in
             os.close(fd)
 
 
+def _read_screen_frame(
+    path: str | Path,
+    *,
+    root: str | Path,
+    deadline_at: float,
+) -> dict[str, Any] | None:
+    """Read the task-owned RGB565 export through a strict custody check.
+
+    The reader returns a classifier payload on success and ``None`` for every
+    defect, so the callable never raises into ``_classify_screen_frame`` and a
+    missing, short, malformed, symlinked, loose-mode, multi-link, non-owned or
+    out-of-root export becomes ``not-established`` (and therefore never reaches
+    the confirmation prompt).
+    """
+    try:
+        if time.monotonic() > deadline_at:
+            return None
+        candidate = Path(path)
+        resolved_root = Path(root).resolve(strict=True)
+        info = candidate.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+        ):
+            return None
+        resolved = candidate.resolve(strict=True)
+        if str(candidate) != str(resolved):
+            return None
+        try:
+            resolved.relative_to(resolved_root)
+        except ValueError:
+            return None
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        if not nofollow:
+            return None
+        fd = os.open(resolved, os.O_RDONLY | nofollow)
+        try:
+            before = os.fstat(fd)
+            if (
+                not stat.S_ISREG(before.st_mode)
+                or before.st_uid != os.getuid()
+                or stat.S_IMODE(before.st_mode) != 0o600
+                or before.st_nlink != 1
+                or (before.st_dev, before.st_ino) != (info.st_dev, info.st_ino)
+                or before.st_size != SCREEN_FRAME_EXPORT_TOTAL_BYTES
+            ):
+                return None
+            chunks: list[bytes] = []
+            remaining = SCREEN_FRAME_EXPORT_TOTAL_BYTES
+            while remaining:
+                block = os.read(fd, min(64 * 1024, remaining))
+                if not block:
+                    break
+                chunks.append(block)
+                remaining -= len(block)
+            data = b"".join(chunks)
+            after = os.fstat(fd)
+            fields = (
+                "st_dev",
+                "st_ino",
+                "st_size",
+                "st_mtime_ns",
+                "st_ctime_ns",
+                "st_uid",
+                "st_gid",
+                "st_mode",
+                "st_nlink",
+            )
+            if len(data) != SCREEN_FRAME_EXPORT_TOTAL_BYTES or any(
+                getattr(before, field) != getattr(after, field) for field in fields
+            ):
+                return None
+        finally:
+            os.close(fd)
+        if len(data) != SCREEN_FRAME_EXPORT_TOTAL_BYTES:
+            return None
+        magic, version, width, height, stride, pixel_format, backdrop = struct.unpack(
+            "<8s6I", data[:SCREEN_FRAME_EXPORT_HEADER_BYTES]
+        )
+        payload = data[SCREEN_FRAME_EXPORT_HEADER_BYTES:]
+        if (
+            magic != SCREEN_FRAME_EXPORT_MAGIC
+            or version != SCREEN_FRAME_EXPORT_VERSION
+            or width != SCREEN_FRAME_EXPORT_WIDTH
+            or height != SCREEN_FRAME_EXPORT_HEIGHT
+            or stride != SCREEN_FRAME_EXPORT_STRIDE
+            or pixel_format != SCREEN_FRAME_EXPORT_FORMAT
+            or not 0 <= backdrop <= 0xFFFF
+            or len(payload) != SCREEN_FRAME_EXPORT_PAYLOAD_BYTES
+        ):
+            return None
+        return {
+            "width": width,
+            "height": height,
+            "pixel_format": "rgb565",
+            "frame": payload,
+            "backdrop": backdrop,
+            "forced_blank": None,
+        }
+    except Exception:
+        return None
+
+
 def _retroarch_bundle_identity(executable: str | Path) -> dict[str, Any]:
     """Verify a canonical, signed RetroArch macOS app bundle and its arm64 build identity."""
     if sys.platform != "darwin" or os.uname().machine.lower() not in {"arm64", "aarch64"}:
@@ -4746,11 +4894,13 @@ def _assess(
                                     helper=helper,
                                     route_expected=expected_route,
                                     deadline_at=deadline_at,
-                                    # No production model-frame producer exists yet;
-                                    # a missing provider fails closed (not-observed).
-                                    screen_frame=inputs.get("screen_frame"),
+                                    # The task-owned export is the only producer;
+                                    # a missing or defective file fails closed
+                                    # (not-observed) and never prompts.
+                                    screen_frame=lambda: _read_screen_frame(export, root=root, deadline_at=deadline_at),
                                 )
 
+                            export = create_screen_export(root)
                             boundaries = {
                                 "inventory": lambda: inventory_host(
                                     str(executable), helper, process_ids=(expected_route["owner_pid"],)
@@ -4791,7 +4941,10 @@ def _assess(
                                 "replace": os.replace,
                                 "restore": os.replace,
                                 "spawn_registered": lambda register_child: spawn_direct_child(
-                                    child_argv, root, on_spawned=register_child
+                                    child_argv,
+                                    root,
+                                    on_spawned=register_child,
+                                    extra_env={SCREEN_FRAME_EXPORT_ENV: str(export)},
                                 ),
                                 "child_identity": lambda child: child_identity(
                                     child,
