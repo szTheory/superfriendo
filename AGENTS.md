@@ -49,8 +49,12 @@ Update 2026-12-03 (owner-direct, `docs/decisions/public-state-2026-12-03.md`): t
 repository public themselves (G7) and chose the public repository name `szTheory/superfriendo`;
 trademark clearance (G11) is still open and the owner's register searches are not done; code
 identifiers stay `xkq` per ADR 0001. The owner authorised this edit to AGENTS.md ("u can update
-the agents it's public now"). Do not import libfuturo's or any sibling's license by default; no
-release, tag or binary distribution is authorised.
+the agents it's public now"). Do not import libfuturo's or any sibling's license by default.
+Public GitHub **pre-releases** of preview builds are authorised by the owner decision of
+2026-12-10 (`docs/decisions/public-previews-2026-12-10.md`): preview artifacts only, labelled
+experimental, with no compatibility, accuracy, timing or audio-fidelity claim; the Apache-2.0
+license remains provisional and the name remains uncleared. Any release beyond a preview, any
+stable API/ABI promise, and any compatibility claim remain unauthorised.
 
 ## Project and engineering direction
 
