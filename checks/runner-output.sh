@@ -225,6 +225,9 @@ if [ -n "$missing" ]; then
   exit 1
 fi
 is_complete_output "$OUT" || fail 'the clean twin failed its completion-marker check'
+printf '%s\n' "$run_out" | grep -q '^FAULT:' && fail 'a successful run printed a FAULT line'
+[ ! -e "$OUT/fault.tsv" ] && [ ! -e "$OUT/fault-trace.tsv" ] || \
+  fail 'a successful run wrote a fault artifact'
 
 [ -x "$RUNNER" ] || fail 'the positive result did not invoke installed bin/xkq-run'
 [ ! -e "$CHECK_OUT/p1" ] || fail 'the positive result used the original package prefix instead of the moved prefix'

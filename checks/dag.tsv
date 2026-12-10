@@ -71,6 +71,7 @@ audio-observer	4	build-relocate	current_row_pass build-relocate, consumer-build 
 throughput-math-selftest	1	-	arithmetic selftest, no shared writes
 claims-report	1	-	read-only: reads claims, owner-local claims and checks/inventory.tsv, writes nothing (checks/claims-report.sh); no edge on claim-check, a wildcard row, which would be E_CYCLE
 stream-export	1	build-relocate	reads the same-run build-tree consumer executable; check and control write only under their own TMPDIR fixture directory
+fault-provenance	4	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0-repro, build-relocate, s0-source; consumer-build/xkq-replay and the S0 pass image are read only; the not-reuse fallback re-runs gen-l0-repro, gen-s0 and build-relocate, so weight 4 (exclusive) and it hard-sets level 4; writes only CHECK_OUT/fault-provenance
 identity-validate	1	*	reads CHECK_OUT/s0-run-evidence.tsv written by s0-replay (checks/identity-validate.sh:181,237; checks/s0-replay.sh:729-730) and the run results (:111); depends on every other row; its private foreign consumer build (:272-274) runs last and alone, so weight 1 with the exported level 1 is correct (its logged 1s duration is the only affected figure)
 perf-throughput	4	-	lane not audited for parallel use; exclusive
 measure-tracer	4	-	lane not audited for parallel use; exclusive

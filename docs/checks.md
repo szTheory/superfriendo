@@ -99,6 +99,21 @@ same run; standalone feedback prepares its own prerequisites. Its
 then removes the completion manifest from a copied output and requires the
 completion check to fail with `runner.output`. See [runner CLI and output files](runner.md).
 
+The required `fault-provenance` row runs `/bin/bash checks/fault-provenance.sh`
+with a 120-second timeout. The uninstalled `XKQ_REPLAY_TESTS` consumer runs
+`--fault-selftest`: it loads a real S0 machine and drives the production
+advance-failure function (`runner_advance_failure`) with a forced first-fault
+record, then asserts exactly one deterministic
+`FAULT: code=... stage=... pc=... pbr=... opcode=... clock=...` line,
+`fault.tsv` and `fault-trace.tsv`, no `run.manifest`, and that the fault
+directory survives `output_abort` without an `output.cleanup` line. The forced
+record stands in at the read seam because the public facade cannot raise a real
+core fault (all 256 opcodes are implemented and no clock setter exists; FAULT-F01
+is deferred). A successful run prints no `FAULT:` line and writes neither file;
+`runner-output` asserts that. Its `/bin/bash checks/fault-provenance.sh --control`
+removes one fault file and requires the missing-file assertion, then fails with
+`fault.provenance-missing`. See [runner CLI and output files](runner.md).
+
 The required `audio-observer` row runs
 `/bin/bash checks/audio-observer.sh --selftest` with a 60-second timeout. It builds a noninstalled consumer test
 against the moved package and feeds original alternating stereo samples through
