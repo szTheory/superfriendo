@@ -11,6 +11,6 @@ not_tested=any audio output, DSP voices or audio fidelity: the uploaded SPC700 p
 not_tested=any commercial or third-party content, game compatibility, or any other cartridge, recording or input script
 not_tested=other regions, mappings, SRAM, enhancement chips, peripherals, hosts, toolchains, packages or release qualification
 not_tested=a rebuild with any ca65 or ld65 other than the pinned cc65 V2.19 prefix, and any run outside the owner-local lane (citable only with boot-replay and boot-cases passed in the same owner-local run)
-not_tested=the Phase 28 variants boot-tile16, boot-tile16-control, boot-mosaic and boot-mosaic-control and their cases are citable only with boot-replay and boot-cases in the same owner-local run; they compare the model's 16x16/mosaic rules with hand-derived pixels; hardware behavior is not tested; the base ROM, recording and expected files remain the unchanged control.
+not_tested=the Phase 28 variants boot-tile16, boot-tile16-control, boot-mosaic and boot-mosaic-control and their cases are citable only with boot-replay and boot-cases in the same owner-local run; the positive variants compare the model's 16x16/mosaic rules with hand-derived pixels, while the control variants are changed-register negative controls; hardware behavior is not tested; the base ROM, recording and expected files remain the unchanged control.
 not_tested=owner-title feature use: no commercial or third-party title, and no title using 16x16 tiles, mosaic, HDMA, colour math or windows, is tested.
 reviewed=2026-12-10

@@ -122,7 +122,7 @@ profile, and makes no hardware, compatibility, timing or audio claim.
 | Evidence | What it shows | Rung |
 |----------|---------------|------|
 | `boot-tile16` and `boot-tile16-control` (Phase 28) | render 16x16 BG1-BG3 tiles; the hand-derived frame shows the stored top-left entry plus its +1/+16/+17 quadrants, and the control differs for its own reason | L4 owner-local |
-| `boot-mosaic` and `boot-mosaic-control` (Phase 28) | render `$2106` screen-anchored mosaic blocks decided at the actual pixel, and the control differs for its own reason | L4 owner-local |
+| `boot-mosaic` and `boot-mosaic-control` (Phase 28) | render `$2106` screen-anchored mosaic blocks whose fetch is evaluated at the block origin and whose window/priority decision is at the actual pixel; the control differs for its own reason | L4 owner-local |
 | base boot variant | is the unchanged 8x8/no-mosaic control | L4 owner-local |
 | `boot-frame-export` (Phase 29) | writes frame 6 (`video.f6`, `snes_frame_id` 7) as a 32-byte header plus 114,688 little-endian RGB565 bytes to task-owned scratch via `XKQ_LIBRETRO_FRAME_EXPORT_RGB565`; the tracked observation record holds no frame bytes | L4 owner-local |
 | Phase 29 module re-pin | SHA-256 `4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f`, superseding `fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26`, recorded in `docs/evidence/phase29-module-repin.md` | L4 owner-local |
@@ -159,7 +159,7 @@ re-pin, re-run or alter the gap rows or identity values.
 
 ### Not tested (v1.6)
 
-- 16x16/mosaic hardware behavior: the Phase 28 owner-local cases exercise the model's per-layer selection, quadrants, mosaic grid, origin fetch and actual-pixel window on s0-ntsc-lorom; they are owner-local L4 evidence not cited by this required-lane claim; console tile selection, mosaic timing, origin fetch and revision behavior are not tested.
+- 16x16/mosaic hardware behavior: the Phase 28 owner-local cases exercise the model's per-layer selection, quadrants, mosaic grid, origin fetch and actual-pixel window on s0-ntsc-lorom; they are owner-local L4 evidence not cited by the required-lane `ppu-model-001` claim; console tile selection, mosaic timing, origin fetch and revision behavior are not tested.
 - owner-title feature use: no commercial or third-party title, and no title using 16x16 tiles, mosaic, HDMA, colour math or windows, is tested.
 - owner-image use of the observation path: the producer, custody reader and classifier are proven only with the in-repo boot fixture and synthetic exports; no owner image, live RetroArch child or host display is tested; a non-boot frame fails closed as not-observed.
 - The milestone remains L0/L4 model-level only, with no owner image, commercial compatibility, hardware accuracy, timing, audio fidelity, release, tag or binary distribution; the guarded trial stays deferred behind the owner's version-2 request and revision-matched six-area evidence, and no owner image was read, installed or launched.

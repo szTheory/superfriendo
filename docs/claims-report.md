@@ -306,7 +306,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - any commercial or third-party content, game compatibility, or any other cartridge, recording or input script
   - other regions, mappings, SRAM, enhancement chips, peripherals, hosts, toolchains, packages or release qualification
   - a rebuild with any ca65 or ld65 other than the pinned cc65 V2.19 prefix, and any run outside the owner-local lane (citable only with boot-replay and boot-cases passed in the same owner-local run)
-  - the Phase 28 variants boot-tile16, boot-tile16-control, boot-mosaic and boot-mosaic-control and their cases are citable only with boot-replay and boot-cases in the same owner-local run; they compare the model's 16x16/mosaic rules with hand-derived pixels; hardware behavior is not tested; the base ROM, recording and expected files remain the unchanged control.
+  - the Phase 28 variants boot-tile16, boot-tile16-control, boot-mosaic and boot-mosaic-control and their cases are citable only with boot-replay and boot-cases in the same owner-local run; the positive variants compare the model's 16x16/mosaic rules with hand-derived pixels, while the control variants are changed-register negative controls; hardware behavior is not tested; the base ROM, recording and expected files remain the unchanged control.
   - owner-title feature use: no commercial or third-party title, and no title using 16x16 tiles, mosaic, HDMA, colour math or windows, is tested.
 
 ### libretro-boot-envelope-001
@@ -321,7 +321,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - any audio fidelity, DSP voice behaviour or audio quality: the delivered audio stream is counted as a separate signal, not compared to hardware
   - any release, tag or binary distribution: the exact module is built locally from the current source for this owner-local run only
   - citable only on the recorded owner-local run with libretro-boot passed; a different run, a rebuild with another toolchain, or a required-lane invocation does not carry this claim
-  - the exact module also delivers the tile16 and mosaic signals, and the boot-frame-export case writes frame 6's 32-byte header plus 114,688 little-endian RGB565 bytes to task-owned scratch; this is model-level only; the module identity is the Phase 29 re-pin 4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f in docs/evidence/phase29-module-repin.md.
+  - the exact module also delivers the same five signal kinds for the tile16 and mosaic variants, and the boot-frame-export case writes frame 6's 32-byte header plus 114,688 little-endian RGB565 bytes to task-owned scratch; this is model-level only; the module identity is the Phase 29 re-pin 4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f in docs/evidence/phase29-module-repin.md.
   - owner-image use of the observation path: the producer, custody reader and classifier are proven only with the in-repo boot fixture and synthetic exports; no owner image, live RetroArch child or host display is tested; a non-boot frame fails closed as not-observed.
 
 ### scenario-frog-hop-001
