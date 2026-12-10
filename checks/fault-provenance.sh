@@ -7,7 +7,9 @@
 # directory with no output.cleanup line. A missing line, file, directory or a published run.manifest
 # fails with fault.provenance-missing. `--control` runs --fault-selftest-control, which removes one
 # fault file and requires the missing-file assertion (runner.fault-missing), then exits 1 with
-# fault.provenance-missing. Exit 0 pass, 1 failure, 2 environment or usage.
+# fault.provenance-missing; if the control does not detect the removed file it exits 1 with the
+# distinct fault.provenance-control-missed so scripts/check.sh records a wrong-reason failure.
+# Exit 0 pass, 1 failure, 2 environment or usage.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -108,7 +110,7 @@ run_rc=$?
 # The control must exit 1 and its own log must show the missing-file assertion fired. The runner's
 # FAIL-REASON lines stay in the log so this script's token is the only one the runner sees.
 if [ "$run_rc" != 1 ] || ! grep -q '^FAIL-REASON: runner.fault-missing' "$LOG"; then
-  echo "FAIL-REASON: fault.provenance-missing the control did not detect the removed fault file (exit $run_rc, see $LOG)"
+  echo "FAIL-REASON: fault.provenance-control-missed the control did not detect the removed fault file (exit $run_rc, see $LOG)"
   exit 1
 fi
 echo 'FAIL-REASON: fault.provenance-missing'
