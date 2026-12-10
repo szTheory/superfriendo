@@ -5,7 +5,7 @@
  * required lane must not require). The guest ROMs are the generated boot fixture built by
  * checks/boot-cases.sh and passed through the XKQ_BOOT_ROM / XKQ_BOOT_WRONG_HANDSHAKE /
  * XKQ_BOOT_WRONG_UPLOAD / XKQ_BOOT_FRAME_CONTROL / XKQ_BOOT_WRONG_REGISTER / XKQ_BOOT_TILE16 /
- * XKQ_BOOT_MOSAIC environment variables.
+ * XKQ_BOOT_TILE16_CONTROL / XKQ_BOOT_MOSAIC / XKQ_BOOT_MOSAIC_CONTROL environment variables.
  * Every expected value is a hand-derived constant (the arithmetic is in the comments) and mirrors
  * tools/boot-model.c; it is never the core's own output. Every case carries a negative control: the
  * normal case fails on each variant ROM, and each control case fails on the normal ROM
@@ -330,6 +330,93 @@ static void case_boot_frame_mosaic(void) {
   CHECK(ppu_pixel(&snes->state, 63u, 100u) == 0x7C1Fu);
   /* (4) asymmetric enable: BG2 unmosaicked at x=160 (column 20 entry 0), so BG3 (column 20 tile 1 palette 1)
    * shows CGRAM 5 = 0x03ff; a mosaicked BG2 would fetch origin 156 -> column 19 -> CGRAM 2 = 0x20c4. */
+  CHECK(ppu_pixel(&snes->state, 160u, 112u) == 0x03FFu);
+  free(snes);
+  free(img);
+}
+
+/* boot-tile16-control (BOOT-03): the same sparse quadrant-probe scene with BG2's BGMODE bit 5 cleared
+ * ($71 -> $51), so BG2 falls back to 8x8 while BG1 (bit 4) and BG3 (bit 6) stay 16x16. Hand-derived from
+ * fixtures/boot/consts.inc and the inline art, never the core's output.
+ * In 8x8 mode BG2 maps by x>>3, y>>3: the probe entry written at map (row 0, col 2) now renders at screen
+ * x 16..23 (8x8 column 2), so the 16x16 probe coordinates 32..47 read unwritten map cells (entry 0 -> tile 0
+ * blank -> transparent -> backdrop). BG1 and BG3 quadrants are unchanged.
+ *   BG1 palette 0 (4bpp): 0x001f 0x03e0 0x7c00 0x03ff.
+ *   BG3 palette 2 (2bpp): 0x0018 0x0300 0x6000; the +17 tile is blank -> backdrop 0x6208.
+ *   BG2 probe coordinates 32/40 x 0/8: 8x8 map columns 4/5, rows 0/1, all entry 0 -> backdrop 0x6208. */
+static void case_boot_frame_tile16_control(void) {
+  xkq_core_snes *snes;
+  uint8_t *img;
+  boot_run_to_verdict("XKQ_BOOT_TILE16_CONTROL", &snes, &img);
+  boot_run_to_last_frame(snes);
+  /* semantic report (fixtures/boot/consts.inc) */
+  CHECK(boot_peek8(snes, 0x1F00u) == 1u);
+  CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
+  CHECK(boot_peek16(snes, 0x1F03u) == 0x0000u);
+  CHECK(boot_peek8(snes, 0x1F4Cu) == 1u);
+  /* variant scene shadows: BGMODE $51 (BG2 8x8), the rest as the positive tile16 variant */
+  CHECK(boot_peek8(snes, 0x1F50u) == 0x51u); /* BGMODE: BG2 bit 5 cleared */
+  CHECK(boot_peek8(snes, 0x1F51u) == 0x10u); /* BG1SC */
+  CHECK(boot_peek8(snes, 0x1F52u) == 0x14u); /* BG2SC */
+  CHECK(boot_peek8(snes, 0x1F53u) == 0x18u); /* BG3SC */
+  CHECK(boot_peek8(snes, 0x1F54u) == 0x65u); /* BG12NBA */
+  CHECK(boot_peek8(snes, 0x1F55u) == 0x07u); /* BG34NBA */
+  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x07u); /* TM: BG1|BG2|BG3 */
+  CHECK(boot_peek8(snes, 0x1F74u) == 0x00u); /* HDMAEN */
+  /* the BG2 probe coordinates fall to the backdrop: BG2 is 8x8, so x 32..47 reads map columns 4/5 */
+  CHECK(ppu_pixel(&snes->state, 32u, 0u) == 0x6208u); /* BG2 stored TL quadrant -> backdrop */
+  CHECK(ppu_pixel(&snes->state, 40u, 0u) == 0x6208u); /* BG2 +1 quadrant -> backdrop */
+  CHECK(ppu_pixel(&snes->state, 32u, 8u) == 0x6208u); /* BG2 +16 quadrant -> backdrop */
+  CHECK(ppu_pixel(&snes->state, 40u, 8u) == 0x6208u); /* BG2 +17 quadrant -> backdrop */
+  /* BG1 and BG3 quadrants are unchanged (their 16x16 bits stay set) */
+  CHECK(ppu_pixel(&snes->state, 0u, 0u) == 0x001Fu);  /* BG1 TL */
+  CHECK(ppu_pixel(&snes->state, 8u, 0u) == 0x03E0u);  /* BG1 TR */
+  CHECK(ppu_pixel(&snes->state, 0u, 8u) == 0x7C00u);  /* BG1 BL */
+  CHECK(ppu_pixel(&snes->state, 8u, 8u) == 0x03FFu);  /* BG1 BR */
+  CHECK(ppu_pixel(&snes->state, 64u, 0u) == 0x0018u); /* BG3 TL */
+  CHECK(ppu_pixel(&snes->state, 72u, 0u) == 0x0300u); /* BG3 TR */
+  CHECK(ppu_pixel(&snes->state, 64u, 8u) == 0x6000u); /* BG3 BL */
+  CHECK(ppu_pixel(&snes->state, 72u, 8u) == 0x6208u); /* BG3 BR: blank -> backdrop */
+  free(snes);
+  free(img);
+}
+
+/* boot-mosaic-control (BOOT-03): the same scrolled stripe scene with $2106 cleared to $00 (size nibble 0 ->
+ * 1x1 identity, no layer enabled), so every BG1 pixel reads the actual-pixel stripe colour instead of the
+ * block origin. Hand-derived from fixtures/boot/consts.inc and the inline art, never the core's output.
+ * BG1 scroll HOFS = 3, VOFS = 2; the base window W1 = [0,63] and colour math (CGWSEL $10, CGADSUB $01 add
+ * BG1, HDMA blue k = y/16) are kept; TM $17. The stripe column c -> index [1,2,5][c % 3] -> CGRAM 1 (0x168a),
+ * 2 (0x20c4), 5 (0x03ff).
+ *   (7,0):   actual pixel x 7 -> xx 10 -> column 2 -> index 5 -> 0x03ff (the origin fetch reads 0x20c4).
+ *   (63,112): actual pixel x 63 -> xx 66 -> column 2 -> index 5 -> 0x03ff; inside W1 at band 7 adds blue 7
+ *             -> (31,31,7) = 31 + 992 + 7168 = 8191 = 0x1fff.
+ *   (64,112): actual pixel x 64 -> xx 67 -> column 3 -> index 1 -> 0x168a; outside W1 -> no math.
+ *   (63,100): the 16x16 OBJ is never mosaicked -> CGRAM 129 = 0x7c1f (unchanged).
+ *   (160,112): BG2/BG3 are unmosaicked -> BG3 CGRAM 5 = 0x03ff (unchanged). */
+static void case_boot_frame_mosaic_control(void) {
+  xkq_core_snes *snes;
+  uint8_t *img;
+  boot_run_to_verdict("XKQ_BOOT_MOSAIC_CONTROL", &snes, &img);
+  boot_run_to_last_frame(snes);
+  /* semantic report (fixtures/boot/consts.inc) */
+  CHECK(boot_peek8(snes, 0x1F00u) == 1u);
+  CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
+  CHECK(boot_peek16(snes, 0x1F03u) == 0x0000u);
+  CHECK(boot_peek8(snes, 0x1F4Cu) == 1u);
+  /* variant scene shadows: base registers, the nonzero scroll, and the cleared raw $2106 */
+  CHECK(boot_peek8(snes, 0x1F50u) == 0x01u);     /* BGMODE: base mode 1, all 8x8 */
+  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x17u);     /* TM: BG1|BG2|BG3|OBJ */
+  CHECK(boot_peek16(snes, 0x1F58u) == 0x0003u);  /* BG1HOFS = BG1HOFS_MOSAIC_VAL */
+  CHECK(boot_peek16(snes, 0x1F5Au) == 0x0002u);  /* BG1VOFS = BG1VOFS_MOSAIC_VAL */
+  CHECK(boot_peek8(snes, 0x1F75u) == 0x00u);     /* EXT_MOSAIC = MOSAIC_CONTROL_VAL */
+  /* the BG1 origin probe now reads the actual-pixel stripe colour, not the origin colour */
+  CHECK(ppu_pixel(&snes->state, 7u, 0u) == 0x03FFu);
+  CHECK(ppu_pixel(&snes->state, 7u, 0u) != 0x20C4u);
+  /* the window/math decision is still evaluated at the actual pixel */
+  CHECK(ppu_pixel(&snes->state, 63u, 112u) == 0x1FFFu);
+  CHECK(ppu_pixel(&snes->state, 64u, 112u) == 0x168Au);
+  /* the OBJ and the unmosaicked BG3 probe are unchanged */
+  CHECK(ppu_pixel(&snes->state, 63u, 100u) == 0x7C1Fu);
   CHECK(ppu_pixel(&snes->state, 160u, 112u) == 0x03FFu);
   free(snes);
   free(img);

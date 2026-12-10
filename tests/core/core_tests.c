@@ -5304,7 +5304,9 @@ static const case_entry g_cases[] = {
     {"boot.frame-control", case_boot_frame_control},
     {"boot.wrong-register", case_boot_wrong_register},
     {"boot.frame-tile16", case_boot_frame_tile16},
+    {"boot.frame-tile16-control", case_boot_frame_tile16_control},
     {"boot.frame-mosaic", case_boot_frame_mosaic},
+    {"boot.frame-mosaic-control", case_boot_frame_mosaic_control},
 #endif
 };
 
