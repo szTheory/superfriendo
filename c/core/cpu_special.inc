@@ -303,6 +303,7 @@ static void cpu_reset_sequence(xkq_core_sys *s) {
   cpu_apply_mode(s);
   s->s = 0x0100u | (s->s & 0xFFu);
   s->halt = XKQ_HALT_RUN;
+  xkq_core_fault_clear(s);
   s->pins_emx = cpu_pins_snapshot(s);
   sl = s->s & 0xFFu;
   (void)xkq_core_bus_read(s, cpu_prog_addr(s, 0u), XKQ_PIN_VDA | XKQ_PIN_VPA);

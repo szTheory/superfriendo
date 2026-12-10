@@ -26,7 +26,7 @@ static uint32_t cpu_prog_addr(const xkq_core_sys *s, uint32_t off);
 
 /* An opcode form that is not implemented yet: the step faults closed (never a silent NOP) and reports it. */
 static uint32_t cpu_fault_unimplemented(xkq_core_sys *s) {
-  s->fault = XKQ_FAULT_UNIMPLEMENTED;
+  xkq_core_fault_set(s, XKQ_FAULT_UNIMPLEMENTED, XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED);
   return XKQ_STEP_FAULT;
 }
 

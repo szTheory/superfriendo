@@ -39,7 +39,7 @@ static uint32_t sched_before_access(xkq_core_sys *s, uint32_t cost) {
   /* A CPU quantum cannot issue a bus cycle while the DMA initiator owns the bus. */
   if (s->snes_enabled != 0u && s->snes_dma_active != 0u) return 0u;
   if (cost > XKQ_ACCESS_MAX || s->clock > XKQ_CLOCK_MAX - cost) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_SCHED);
     return 0u;
   }
   if (s->hold_until > start) start = s->hold_until;
@@ -47,7 +47,7 @@ static uint32_t sched_before_access(xkq_core_sys *s, uint32_t cost) {
     injection_fires = 1u;
     if (s->inj_len > XKQ_STALL_MAX || s->clock > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX ||
         s->inj_len > XKQ_CLOCK_MAX - XKQ_ACCESS_MAX - s->clock) {
-      s->fault = XKQ_FAULT_TIME_RANGE;
+      xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_SCHED);
       return 0u;
     }
     injected_until = s->clock + s->inj_len;
@@ -59,15 +59,15 @@ static uint32_t sched_before_access(xkq_core_sys *s, uint32_t cost) {
   stall = start - s->clock;
   if (start > XKQ_CLOCK_MAX - cost || stall > XKQ_STALL_MAX || s->stall_total > UINT64_MAX - stall ||
       s->accesses == UINT64_MAX || s->trace_count == UINT64_MAX) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_SCHED);
     return 0u;
   }
   if (s->snes_enabled != 0u && snes_events_preflight(s, start + (uint64_t)cost) == 0u) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_SCHED);
     return 0u;
   }
   if (injection_grows != 0u && xkq_core_bus_hold(s, XKQ_HOLD_EXT0, injected_until) != XKQ_REQUEST_OK) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_SCHED);
     return 0u;
   }
   if (injection_fires != 0u) s->inj_len = 0u;
@@ -82,18 +82,18 @@ static uint32_t sched_before_dma_access(xkq_core_sys *s, uint32_t cost, uint64_t
   uint64_t stall;
   if (s->fault != XKQ_FAULT_NONE) return 0u;
   if (cost == 0u || cost > XKQ_ACCESS_MAX || s->clock > XKQ_CLOCK_MAX - cost) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_SCHED);
     return 0u;
   }
   if (start_floor > start) start = start_floor;
   stall = start - s->clock;
   if (start > XKQ_CLOCK_MAX - cost || stall > XKQ_STALL_MAX ||
       s->stall_total > UINT64_MAX - stall || s->accesses == UINT64_MAX || s->trace_count == UINT64_MAX) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_SCHED);
     return 0u;
   }
   if (s->snes_enabled == 0u || snes_events_preflight(s, start + (uint64_t)cost) == 0u) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_SCHED);
     return 0u;
   }
   *start_out = start;
@@ -180,7 +180,7 @@ uint32_t xkq_core_sys_run(xkq_core_sys *s, uint64_t target) {
       if (s->snes_enabled != 0u) {
         uint64_t frame_clock;
         if (snes_next_frame_clock(s, &frame_clock) == 0u || frame_clock < s->clock) {
-          s->fault = XKQ_FAULT_TIME_RANGE;
+          xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_SCHED);
           return XKQ_RUN_FAULT;
         }
         s->clock = frame_clock <= target ? frame_clock : target;

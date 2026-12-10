@@ -649,6 +649,17 @@ static void snap_commit(xkq_core_sys *s, const uint8_t *src) {
     s->snes_line_obj_prio[i] = 0u;
   }
   for (i = 0u; i < 8u; i++) s->snes_apu_pad[i] = 0u;
+  s->fault_code = 0u;
+  s->fault_stage = 0u;
+  s->fault_pc = 0u;
+  s->fault_pbr = 0u;
+  s->fault_opcode = 0u;
+  s->fault_clock = 0u;
+  s->cpu_opcode = 0u;
+  s->fault_pad[0] = 0u;
+  s->fault_pad[1] = 0u;
+  s->fault_pad[2] = 0u;
+  s->fault_pad[3] = 0u;
 }
 
 const char *xkq_core_sys_read_state(xkq_core_sys *s, const uint8_t *src, uint32_t len) {

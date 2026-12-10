@@ -1407,7 +1407,7 @@ static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start, u
   /* Apply candidate beam events through t_eff before the addressed device effect is observed. */
   sched_access_start(s, addr24, start);
   if (start > UINT64_MAX - cost) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_BUS);
     return;
   }
   snes_settle_events(s, start + (uint64_t)cost);
@@ -1459,7 +1459,7 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
   uint32_t probe_off;
   sched_access_start(s, a, start);
   if (start > UINT64_MAX - cost) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_BUS);
     return;
   }
   snes_settle_events(s, start + (uint64_t)cost);
@@ -1570,7 +1570,7 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
   uint32_t h1;
   if (s->fault != XKQ_FAULT_NONE) return;
   if (snes_events_preflight(s, t) == 0u) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_EVENT);
     return;
   }
   for (;;) {
@@ -1594,7 +1594,7 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
 
     /* Advance the sample phase at the real event timestamp before publishing frame deltas. */
     if (snes_audio_advance(s, event_clock) == 0u) {
-      s->fault = XKQ_FAULT_TIME_RANGE;
+      xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_EVENT);
       return;
     }
 
@@ -1641,7 +1641,7 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
       if (next_line == 0u) {
         /* Stable tie order at wrap: advance the line, clear V-Blank, then publish frame metadata. */
         if (s->snes_audio_samples_total < s->snes_audio_frame_origin_total) {
-          s->fault = XKQ_FAULT_INVARIANT;
+          xkq_core_fault_set(s, XKQ_FAULT_INVARIANT, XKQ_FAULT_STAGE_EVENT);
           return;
         }
         s->snes_audio_frame_samples = s->snes_audio_samples_total - s->snes_audio_frame_origin_total;
@@ -1665,7 +1665,7 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
   {
     uint64_t timer_event = 0u;
     if (snes_audio_advance(s, t) == 0u) {
-      s->fault = XKQ_FAULT_TIME_RANGE;
+      xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_EVENT);
       return;
     }
     if (snes_timer_next(s, timer_cursor, &timer_event) != 0u && timer_event <= t) {
@@ -1968,19 +1968,19 @@ static uint32_t snes_dma_activate(xkq_core_sys *s) {
   if (total == 0u || total > (uint64_t)XKQ_SNES_DMA_CHANNELS * 65536u ||
       s->clock > UINT64_MAX - 7u || s->accesses > UINT64_MAX - total * 2u ||
       s->trace_count > UINT64_MAX - total * 2u || s->snes_dma_bytes_total > UINT64_MAX - total) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_DMA);
     return 0u;
   }
   start = (s->clock + 7u) & ~(uint64_t)7u;
   if (total > (UINT64_MAX - start) / 8u) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_DMA);
     return 0u;
   }
   end = start + total * 8u;
   if (end > UINT64_MAX - XKQ_ACCESS_MAX || end < s->clock || end - s->clock > XKQ_STALL_MAX ||
       s->stall_total > UINT64_MAX - (end - s->clock) || snes_dma_preflight_unit(s, start) == 0u ||
       xkq_core_bus_hold(s, XKQ_HOLD_DMA, end) != XKQ_REQUEST_OK) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_DMA);
     return 0u;
   }
   for (channel = 0u; channel < XKQ_SNES_DMA_CHANNELS; channel++) {
@@ -2009,7 +2009,7 @@ static uint32_t snes_dma_preflight_unit(xkq_core_sys *s, uint64_t start_floor) {
       s->stall_total > UINT64_MAX - stall || s->stall_total + stall > UINT64_MAX - 8u ||
       s->accesses > UINT64_MAX - 2u || s->trace_count > UINT64_MAX - 2u ||
       s->snes_dma_bytes_total == UINT64_MAX || snes_events_preflight(s, start + 8u) == 0u) {
-    s->fault = XKQ_FAULT_TIME_RANGE;
+    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_DMA);
     return 0u;
   }
   return 1u;
@@ -2038,7 +2038,7 @@ static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t fram
     }
     if (channel >= XKQ_SNES_DMA_CHANNELS || s->snes_dma_remaining[channel] == 0u ||
         (s->snes_dma_pending_mask & (1u << channel)) == 0u) {
-      s->fault = XKQ_FAULT_INVARIANT;
+      xkq_core_fault_set(s, XKQ_FAULT_INVARIANT, XKQ_FAULT_STAGE_DMA);
       return 0u;
     }
     if (snes_dma_preflight_unit(s, s->snes_dma_last_start) == 0u) return 0u;
@@ -2060,7 +2060,7 @@ static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t fram
     }
     if (s->fault != XKQ_FAULT_NONE) return 0u;
     if (s->stall_total > UINT64_MAX - 8u) {
-      s->fault = XKQ_FAULT_TIME_RANGE;
+      xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_DMA);
       return 0u;
     }
     s->stall_total += 8u; /* one CPU wait charge for the byte, independent of its two bus records */

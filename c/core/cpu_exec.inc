@@ -396,6 +396,9 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
   uint32_t status;
   uint32_t sample_new_i = 0u;
   uint32_t old_i = s->p & 0x04u;
+  /* Live opcode scratch: 0 until an opcode is fetched, so a fault between steps (scheduler, event, DMA)
+   * captures 0 while a fault during an instruction captures the in-flight opcode. */
+  s->cpu_opcode = 0u;
   if (s->fault != 0u) return XKQ_STEP_FAULT;
   cpu_force_sh(s);
   if (s->halt == XKQ_HALT_STP && (s->pend & XKQ_PEND_RESET) == 0u) return XKQ_STEP_HALTED;
@@ -424,6 +427,7 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
     }
     s->pins_emx = cpu_pins_snapshot(s);
     op = xkq_core_bus_read(s, cpu_prog_addr(s, 0u), XKQ_PIN_VDA | XKQ_PIN_VPA) & 0xFFu;
+    s->cpu_opcode = op;
     mn = (uint32_t)k_op_mnemonic[op];
     status = XKQ_STEP_DONE;
     switch (mn) {
@@ -543,13 +547,14 @@ uint32_t xkq_core_cpu_step(xkq_core_sys *s) {
         cpu_op_rmw(s, op, mn);
         break;
       default:
-        s->fault = XKQ_FAULT_UNIMPLEMENTED;
+        xkq_core_fault_set(s, XKQ_FAULT_UNIMPLEMENTED, XKQ_FAULT_STAGE_CPU_DECODE);
         status = XKQ_STEP_FAULT;
         break;
     }
     if (mn == XKQ_MN_RTI) sample_new_i = 1u;
   }
 step_finish:
+  s->cpu_opcode = 0u;
   if (s->fault != XKQ_FAULT_NONE) {
     s->pins_emx = 0u;
     return XKQ_STEP_FAULT;
