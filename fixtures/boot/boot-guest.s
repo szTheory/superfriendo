@@ -315,12 +315,8 @@ Reset:
 .endif
   bne @byte
 .ifndef VARIANT_LIVE
-.ifdef LIVE_SOUND
-  lda #SPC_PAYLOAD_LEN_LIVE
-.else
   lda #SPC_PAYLOAD_LEN
-.endif
-  sta EXT_INDEX            ; 18 bytes (base) or 137 bytes (live DSP driver)
+  sta EXT_INDEX            ; 18 bytes; the live variant no longer writes this handshake echo
 .endif
   ; execute: destination again, selector 0 (execute at destination), command = last index + 2
   lda #(SPC_DEST & $FF)
