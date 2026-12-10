@@ -39,6 +39,7 @@ OAMADDL  = $2102
 OAMADDH  = $2103
 OAMDATA  = $2104
 BGMODE   = $2105
+MOSAIC   = $2106
 BG1SC    = $2107
 BG2SC    = $2108
 BG3SC    = $2109
@@ -527,6 +528,40 @@ Reset:
   DMA0 $00, $22, Tile16CgBg2, 8
 .endif
 
+.ifdef VARIANT_MOSAIC
+  ; ============================ $2106 mosaic scene (BOOT-02) ============================
+  ; Purely additive: the base build assembles none of this block. BG1 keeps the base map/character bases
+  ; and the base bar; only its tile 1 is overwritten with a vertical stripe pattern so the screen-anchored
+  ; block origin fetch is visible. A nonzero BG1 scroll moves the fetched pixel without moving the block
+  ; boundary. $2106 = $51 (6x6, BG1 only). The base colour window [0,63]/colour math (CGWSEL $10, CGADSUB
+  ; $01, HDMA blue add) is kept, so the fetch is at the block origin while the window/math decision is at
+  ; the actual pixel. TM stays the base $17 (BG1-BG3 + OBJ).
+  ; overwrite BG1 tile 1 (char base byte $4000 -> word $2000; tile 1 = byte $4020 = word $2010)
+  ldx #$2010
+  stx VMADDL
+  DMA0 $01, $18, MosaicTile1, MOSAIC_TILE_SIZE
+  ; nonzero BG1 scroll (write-twice latch: low byte then high byte)
+  lda #BG1HOFS_MOSAIC_VAL
+  sta BG1HOFS
+  stz BG1HOFS
+  lda #BG1VOFS_MOSAIC_VAL
+  sta BG1VOFS
+  stz BG1VOFS
+  ; 6x6 block, BG1 enabled only (BG2/BG3 stay unmosaicked on the main screen)
+  lda #MOSAIC_VAL
+  sta MOSAIC
+  ; move the 16x16 OBJ over the mosaicked BG1 bar: OAM slot 0 = x, y, tile, attr (priority 3, palette 0)
+  stz OAMADDL
+  stz OAMADDH
+  lda #OBJ_MOSAIC_X
+  sta OAMDATA
+  lda #OBJ_MOSAIC_Y
+  sta OAMDATA
+  stz OAMDATA
+  lda #OBJ_MOSAIC_ATTR
+  sta OAMDATA
+.endif
+
   ; clear forced blank during vblank: poll $4212 bit 7, then INIDISP = $0F (display on, full brightness)
   ldy #POLL_TIMEOUT
 @wvbl:
@@ -589,6 +624,16 @@ Reset:
   SHADOW8 EXT_TSW, TSW_VAL
   SHADOW8 EXT_INIDISP, INIDISP_VAL
   SHADOW8 EXT_HDMAEN, HDMAEN_VAL
+.ifdef VARIANT_MOSAIC
+  ; the mosaic variant overwrites the base scene shadows it changed: the nonzero BG1 scroll and the raw $2106
+  ACC16
+  lda #BG1HOFS_MOSAIC_VAL
+  sta EXT_BG1HOFS
+  lda #BG1VOFS_MOSAIC_VAL
+  sta EXT_BG1VOFS
+  ACC8
+  SHADOW8 EXT_MOSAIC, MOSAIC_VAL
+.endif
 .ifdef VARIANT_TILE16
   ; the 16x16 variant overwrites the base scene shadows it changed (OBSEL, scrolls, windows, TS/TMW/TSW
   ; and INIDISP keep their base values)
@@ -707,6 +752,20 @@ Tile16CgBg3:
   .byte $18,$00,$00,$03,$00,$60           ; entries 9..11: 0x0018 0x0300 0x6000
 Tile16CgBg2:
   .byte $10,$01,$00,$22,$08,$40,$10,$42   ; entries 17..20: 0x0110 0x2200 0x4008 0x4210
+.endif
+
+.ifdef VARIANT_MOSAIC
+; ---- mosaic variant art (original, authored here; never part of the shared assets blob) ----
+; BG1 tile 1 overwritten with a vertical stripe pattern: column c -> pixel index [1,2,5][c % 3]
+;   index 1 -> CGRAM 1 = 0x168a, index 2 -> CGRAM 2 = 0x20c4, index 5 -> CGRAM 5 = 0x03ff.
+; 4bpp layout: bytes 0..15 are planes 0/1 for rows 0..7, bytes 16..31 are planes 2/3. Per row:
+;   plane0 (index bit 0, columns 0/2/3/5/6) = $b6
+;   plane1 (index bit 1, columns 1/4/7)     = $49
+;   plane2 (index bit 2, columns 2/5)       = $24
+;   plane3 (index bit 3, no column)         = $00
+MosaicTile1:
+  .byte $b6,$49,$b6,$49,$b6,$49,$b6,$49,$b6,$49,$b6,$49,$b6,$49,$b6,$49
+  .byte $24,$00,$24,$00,$24,$00,$24,$00,$24,$00,$24,$00,$24,$00,$24,$00
 .endif
 
 .segment "HEADER"

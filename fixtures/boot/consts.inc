@@ -138,6 +138,20 @@ HDMAEN_OFF         = $00     ; no HDMA channel
 TILE16_BG12_SIZE   = 640     ; 20 * 32
 TILE16_BG3_SIZE    = 320     ; 20 * 16
 
+; ---- $2106 mosaic variant (BOOT-02): a non-power-of-two 6x6 block over a scrolled BG1 stripe, with the
+; base colour window/math kept so the fetch is at the block origin while the window/math decision is at
+; the actual pixel. Additive only: the base variant assembles none of this, so the base ROM stays
+; byte-identical. $51 = nibble 5 (size 6) | bit 0 (BG1 mosaicked; BG2/BG3 unmosaicked).
+MOSAIC_VAL         = $51     ; $2106: size nibble 5 -> 6x6; enable bit 0 -> BG1 only
+BG1HOFS_MOSAIC_VAL = 3       ; nonzero BG1 horizontal scroll (the origin fetch moves, the block boundary does not)
+BG1VOFS_MOSAIC_VAL = 2       ; nonzero BG1 vertical scroll (the shadow must not stay zero)
+MOSAIC_TILE_SIZE   = 32      ; one 4bpp tile (the overwritten BG1 tile 1)
+; variant OAM: one 16x16 OBJ over the mosaicked BG1 bar (slot 0). attr $30 = priority 3 (rank 10 beats
+; BG1 low rank 6), palette 0 (pixel 1 -> CGRAM 129 = 0x7c1f). OAM y is top - 1, so it covers lines 96..111.
+OBJ_MOSAIC_X       = 62
+OBJ_MOSAIC_Y       = 95
+OBJ_MOSAIC_ATTR    = $30
+
 ; ---- HDMA gradient (COLDATA blue channel): 13 bands of 16 lines = 208 lines, then the last value holds
 HDMA_LINES       = 16
 HDMA_BANDS       = 13
@@ -207,6 +221,7 @@ EXT_TMW          = $1F71   ; u8
 EXT_TSW          = $1F72   ; u8
 EXT_INIDISP      = $1F73   ; u8
 EXT_HDMAEN       = $1F74   ; u8
+EXT_MOSAIC       = $1F75   ; u8  (mosaic variant only: the raw $2106 value)
 
 ; ---- report values
 RPT_VERSION_VAL  = 1
