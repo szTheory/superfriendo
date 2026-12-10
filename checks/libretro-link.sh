@@ -6,6 +6,8 @@ export LC_ALL
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
+# Ambient frame-export values must never write files during the export-set audit.
+unset XKQ_LIBRETRO_FRAME_EXPORT_RGB565
 
 MODE=full
 CONTROL=0

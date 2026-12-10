@@ -42,6 +42,8 @@ fi
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
+# Ambient frame-export values must never write files during the SRAM contract or lifecycle cases.
+unset XKQ_LIBRETRO_FRAME_EXPORT_RGB565
 validate_retention_root() {
   local path=$1 require_empty=${2:-1} resolved owner mode current_uid acl_listing
   case "$path" in

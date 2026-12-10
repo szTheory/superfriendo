@@ -3008,6 +3008,26 @@ static int run_boot_case(const char *module_path, const char *fault_path, const 
 /* --case boot-export: the exact module writes the model-rendered frame 6 as a 32-byte header plus
  * 256x224 little-endian RGB565 into task-owned scratch. The case validates the file, the header, the
  * seven hand-derived pixels, the distinct-value floor and both independent conversion paths. */
+static int boot_export_prepare_repo_path(const char *refused_path) {
+  /* Create the target's parent plus a .git child so the adapter's git-work-tree refusal is exercised
+   * without touching the repository. The path is task-owned scratch. */
+  char parent[4096];
+  char dotgit[4096 + 5u];
+  size_t length = strlen(refused_path);
+  size_t slash = length;
+  int written;
+  while (slash > 0u && refused_path[slash - 1u] != '/') slash--;
+  if (slash == 0u || slash > sizeof parent - 1u) return 0;
+  memcpy(parent, refused_path, slash - 1u);
+  parent[slash - 1u] = '\0';
+  if (parent[0] == '\0') return 0;
+  if (mkdir(parent, (mode_t)0700) != 0 && errno != EEXIST) return 0;
+  written = snprintf(dotgit, sizeof dotgit, "%s/.git", parent);
+  if (written < 0 || (size_t)written >= sizeof dotgit) return 0;
+  if (mkdir(dotgit, (mode_t)0700) != 0 && errno != EEXIST) return 0;
+  return 1;
+}
+
 static int run_boot_export_case(const char *module_path, const char *fault_path, const char *content_path,
                                 const char *export_path, const char *refused_path) {
   static const boot_named_pixel export_named[] = {
@@ -3033,7 +3053,6 @@ static int run_boot_export_case(const char *module_path, const char *fault_path,
   FILE *file = NULL;
   int result = 1;
   const uint32_t last = BOOT_FRAMES - 1u;
-  (void)refused_path;
   g_case_mode = 1u;
   reset_mock_state(MOCK_INPUT_PASS);
   reset_boot_capture();
@@ -3093,6 +3112,24 @@ static int run_boot_export_case(const char *module_path, const char *fault_path,
   if (distinct < 8u) goto evidence;
   if (g_mock.video_calls != BOOT_FRAMES || g_boot.callback_errors != 0u ||
       g_mock.duplicate_video_calls != 0u) goto evidence;
+  /* Second seven-frame session: the export path sits under a directory with a .git child, so the
+   * adapter must refuse before creating anything and still deliver every frame. */
+  if (!boot_export_prepare_repo_path(refused_path)) goto setup;
+  if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565", refused_path, 1) != 0) goto setup;
+  if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
+    (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+    goto setup;
+  }
+  for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+  if (lstat(refused_path, &info) == 0 || errno != ENOENT) goto evidence;
+  if (sram_refusal_log_count("xkq:error code=frame-export reason=repo-path\n") != 1) goto evidence;
+  if (g_mock.video_calls != BOOT_FRAMES || g_boot.callback_errors != 0u ||
+      g_mock.duplicate_video_calls != 0u) goto evidence;
+  for (i = 0u; i < MOCK_PIXELS; ++i) {
+    uint16_t raw = read_u16le(&g_boot_expected[last].video[(size_t)i * 2u]);
+    if ((raw & UINT16_C(0x8000)) != 0u || g_boot.xrgb[last][i] != to_xrgb(raw)) goto evidence;
+  }
   printf("ok 1 - libretro.boot-frame-export\n");
   result = 0;
   goto cleanup;
@@ -3101,7 +3138,7 @@ evidence:
   result = 1;
   goto cleanup;
 setup:
-  fprintf(stderr, "FAIL-REASON: libretro.boot-frame-export-setup\n");
+  fprintf(stderr, "FAIL-REASON: libretro.boot-frame-export-evidence\n");
   result = 2;
 cleanup:
   if (file != NULL) (void)fclose(file);
