@@ -529,6 +529,63 @@ class SceneControlTests(unittest.TestCase):
         self.assertEqual(record["perceptual"], {"owner_confirmed": False, "screen_kind": "blank"})
         self.assertFalse(transaction_module.validate_observation_record_v2(record))
 
+    def test_boot_frame_classifies_game_authored_with_boundaries(self) -> None:
+        # The boot envelope is 256x224 little-endian RGB565: 256*224*2 = 114688 bytes.
+        width, height = 256, 224
+        frame_bytes = width * height * 2
+        self.assertEqual(frame_bytes, 114688)
+        self.assertEqual(owner_module.FIRST_SCREEN_MIN_DISTINCT_PIXELS, 8)
+        # Backdrop raw shadow $7E:1F4A = 0x6208 -> RGB565 0x4438:
+        # r5 = (0x6208 >> 0) & 31 = 8; g6 = (0x6208 >> 5) & 63 = 33; b5 = (0x6208 >> 10) & 31 = 24;
+        # word = (8 << 11) | (33 << 5) | 24 = 0x4438.
+        backdrop = 0x4438
+        forced_blank = b"\x00" * frame_bytes
+        # Hand-derived RGB565 values from the authored 15-bit scene, word = (r5 << 11) | (g6 << 5) | b5:
+        # 0x5525 BG1 (raw 0x168a), 0x2188 BG2 (raw 0x20c4), 0xFFE0 BG3 (raw 0x03ff),
+        # 0xF81F OBJ (raw 0x7c1f), 0x4438 backdrop (raw 0x6208), 0x552C gradient mid (raw 0x328a),
+        # 0x5531 gradient end (raw 0x468a), 0x5528 and 0x5526 authored bands.
+        hand_derived = (0x5525, 0x2188, 0xFFE0, 0xF81F, backdrop, 0x552C, 0x5531, 0x5528, 0x5526)
+        # The base frame carries 16 distinct values: eight hand-derived non-backdrop values plus
+        # seven more authored bands, and the backdrop.
+        extra = (0x5527, 0x5529, 0x552A, 0x552B, 0x552D, 0x552E, 0x552F)
+        model_values = hand_derived + extra
+        self.assertEqual(len(model_values), 16)
+        repeats = (width * height) // len(model_values)
+        model = b"".join(value.to_bytes(2, "little") for value in model_values) * repeats
+        self.assertEqual(len(model), frame_bytes)
+        # Exactly eight distinct non-backdrop values plus the backdrop passes the floor; seven does not.
+        eight = (0x5525, 0x2188, 0xFFE0, 0xF81F, 0x552C, 0x5531, 0x5528, 0x5526)
+        threshold = bytearray(backdrop.to_bytes(2, "little") * (width * height))
+        for index, value in enumerate(eight):
+            threshold[index * 2 : index * 2 + 2] = value.to_bytes(2, "little")
+        below = bytearray(backdrop.to_bytes(2, "little") * (width * height))
+        for index, value in enumerate(eight[:7]):
+            below[index * 2 : index * 2 + 2] = value.to_bytes(2, "little")
+        all_backdrop = backdrop.to_bytes(2, "little") * (width * height)
+        flat = (0x001F).to_bytes(2, "little") * (width * height)
+        common = dict(
+            width=width,
+            height=height,
+            pixel_format="rgb565",
+            backdrop=backdrop,
+            forced_blank=forced_blank,
+        )
+        with self.subTest(case="boot-envelope-16-distinct"):
+            self.assertEqual(owner_module.classify_first_screen(frame=model, **common), "game-authored")
+        with self.subTest(case="eight-distinct-passes-floor"):
+            self.assertEqual(owner_module.classify_first_screen(frame=bytes(threshold), **common), "game-authored")
+        with self.subTest(case="seven-distinct-is-blank"):
+            self.assertEqual(owner_module.classify_first_screen(frame=bytes(below), **common), "blank")
+        with self.subTest(case="all-backdrop"):
+            self.assertEqual(owner_module.classify_first_screen(frame=all_backdrop, **common), "backdrop")
+        with self.subTest(case="uniform-non-backdrop"):
+            self.assertEqual(owner_module.classify_first_screen(frame=flat, **common), "blank")
+        with self.subTest(case="forced-blank"):
+            self.assertEqual(owner_module.classify_first_screen(frame=forced_blank, **common), "blank")
+        with self.subTest(case="one-byte-short"):
+            self.assertEqual(len(model[:-1]), 114687)
+            self.assertEqual(owner_module.classify_first_screen(frame=model[:-1], **common), "not-established")
+
     def test_owner_window_decoy_never_yields_visible_screen(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-owner-window-decoy-") as directory:
             child = self._screen_child(Path(directory))
