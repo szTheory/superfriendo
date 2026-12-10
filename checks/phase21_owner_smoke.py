@@ -75,12 +75,13 @@ LOG_DRAIN_CONFIRMATION_RESERVE_SECONDS = 15.0
 CHILD_STOP_SECONDS = 3.0
 RETROARCH_BUNDLE_IDENTIFIERS = {"com.libretro.RetroArch", "com.libretro.dist.RetroArch"}
 RETROARCH_TEAM_IDENTIFIERS = {"UK699V5ZS8"}
-# The exact module identity recorded by the Phase 25 re-pin. Provenance (source
+# The exact module identity recorded by the Phase 29 re-pin. Provenance (source
 # commit, build command, module and fixture hashes) is in
-# docs/evidence/phase25-module-repin.md. A candidate that does not carry this
+# docs/evidence/phase29-module-repin.md. A candidate that does not carry this
 # hash refuses with runtime.candidate-invalid before install, spawn or any
-# owner effect.
-TESTED_MODULE_SHA256 = "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221"
+# owner effect. The prior Phase 25 pin (168e189c...) is now a stale-hash
+# refusal control in checks/phase21_transaction_test.py.
+TESTED_MODULE_SHA256 = "fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26"
 TESTED_MODULE_NAME = "xkq_libretro.dylib"
 # First-screen predicate. The model renders raw little-endian RGB565 (2 bytes
 # per pixel, 256x224, stride width*2) and the backdrop source is CGRAM colour 0
