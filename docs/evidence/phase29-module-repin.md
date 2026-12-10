@@ -107,7 +107,9 @@ because its `OBSERVATION_PATH` still names the un-archived Phase 26 directory.
 It is unrelated to this phase, reproduces on the pre-Phase-29 baseline, and is
 recorded in the phase `deferred-items.md`; the plan gate runs the specific
 `OwnerSmokeBridgeTests` and `TransactionRecoveryTests` classes (command 10),
-which pass.
+which pass. The Phase 29 `SceneControlTests` — the reader, producer-custody,
+child-environment handoff, observer and v2-record tests — run as command 14 in
+the code-review fix section below and pass.
 
 The re-run `ARTIFACT-IDENTITY` line from command 1 (module identity equal to the
 pin; the package manifest is specific to this rebuild):
@@ -119,3 +121,27 @@ ARTIFACT-IDENTITY: module_sha256=fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c
 The export path used by the boot case lives only in the check's task-owned
 temporary directory; no frame bytes, exported file or private path is recorded
 here.
+
+## Code-review fix pass (2026-12-10)
+
+The Phase 29 code review raised three warnings. `libretro/xkq_libretro.c` now
+pins the sidecar mode with `fchmod(fd, 0600)` after create (WR-01), and
+`checks/phase21_owner_smoke.py`'s first-screen comments now describe the
+producer-supplied `$7E:1F4A` backdrop and the `forced_blank=None` production
+path (WR-03). This section records the re-run of the two affected checks
+(WR-02): the previously unrecorded `SceneControlTests` and the boot check.
+
+The WR-01 source edit changes the built module identity. The `module_sha256`
+pinned above (`fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26`)
+is the Phase 29 re-pin of the pre-fix source and is left unchanged by this fix
+pass; the post-fix build below carries a new identity and is **not** re-pinned.
+A fresh `bash checks/libretro-contract.sh --case sram` run is required before
+the post-fix module can serve as the candidate-identity gate.
+
+| # | command | exit | result |
+|---|---------|------|--------|
+| 14 | `cd checks && PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v phase21_transaction_test.SceneControlTests` | 0 | `Ran 19 tests`, `OK` |
+| 15 | `bash checks/libretro-boot.sh` | 0 | `ok 1..6` for base, boot-tile16 and boot-mosaic; `ok 1 - libretro.boot-frame-export`; `PASS: exact module delivered the boot-envelope guest report, progress, frame, input, audio and refused-load property from the relocated package (module sha256=4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f bytes=158880)` |
+
+Both commands ran on the clean fix commit `c00eabb` (WR-01 and WR-03 committed,
+`git status --porcelain` empty) on macOS arm64.
