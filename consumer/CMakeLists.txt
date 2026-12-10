@@ -144,7 +144,8 @@ if(XKQ_CONTENT)
               wram-before-load wram-bounds unloaded-lifecycle advance-null-output video-copy-boundaries audio-copy-boundaries
               audio-zero-length-null refusal-truncated allocation-create
               snapshot-size-query snapshot-too-small snapshot-null-rules snapshot-l0-unsupported snapshot-before-load restore-before-load restore-flip-regions restore-refusal-twin snapshot-no-allocation
-              trace-read-before-load trace-read-window)
+              trace-read-before-load trace-read-window
+              fault-before-load fault-null-rules fault-zero fault-l0-unsupported fault-no-allocation fault-restore-zero)
       add_test(NAME contract_s0_${c}
         COMMAND xkq-contract s0-case ${c} --content ${XKQ_S0_CONTENT})
       list(APPEND XKQ_TEST_NAMES contract_s0_${c})

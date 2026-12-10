@@ -2026,6 +2026,116 @@ static void s0_case_trace_read_window(const uint8_t *good, uint32_t size) {
   s0_finish(&m, &h);
 }
 
+/* First-fault provenance (Phase 31). Before load the read is BAD_STATE with the output untouched. */
+static void s0_case_fault_before_load(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  xkq_fault_info fi;
+  (void)good;
+  (void)size;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_machine(&h);
+  memset(&fi, 0xAB, sizeof fi);
+  if (xkq_read_fault(m, &fi) != XKQ_BAD_STATE || !is_filled(&fi, sizeof fi, 0xABu))
+    fail_exit("s0.assertions", "fault read before load");
+  s0_finish(&m, &h);
+}
+
+/* NULL machine or output is INVALID_ARGUMENT with nothing written. */
+static void s0_case_fault_null_rules(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  xkq_fault_info fi;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_loaded(&h, good, size);
+  memset(&fi, 0xAB, sizeof fi);
+  if (xkq_read_fault(NULL, &fi) != XKQ_INVALID_ARGUMENT || !is_filled(&fi, sizeof fi, 0xABu))
+    fail_exit("s0.assertions", "fault read NULL machine");
+  if (xkq_read_fault(m, NULL) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "fault read NULL output");
+  s0_finish(&m, &h);
+}
+
+/* A loaded machine that has not faulted reports OK and an all-zero record. */
+static void s0_case_fault_zero(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  xkq_fault_info fi;
+  xkq_progress p;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_loaded(&h, good, size);
+  if (xkq_advance(m, 1364u, &p) != XKQ_OK) fail_exit("s0.assertions", "fault-zero advance");
+  memset(&fi, 0xAB, sizeof fi);
+  if (xkq_read_fault(m, &fi) != XKQ_OK) fail_exit("s0.assertions", "fault read on a clean machine");
+  if (fi.code != 0u || fi.stage != 0u || fi.pc != 0u || fi.pbr != 0u || fi.opcode != 0u || fi.clock != 0u)
+    fail_exit("s0.assertions", "a clean machine reported a non-zero fault record");
+  s0_finish(&m, &h);
+}
+
+/* L0 is UNSUPPORTED with the output untouched. */
+static void s0_case_fault_l0_unsupported(const uint8_t *good, uint32_t size) {
+  hook h0;
+  xkq_machine *l0 = NULL;
+  xkq_allocator al;
+  xkq_fault_info fi;
+  (void)good;
+  (void)size;
+  hook_init(&h0, HOOK_COUNTING);
+  al = mk_alloc(&h0);
+  if (xkq_create("diag-l0", &al, &l0, NULL) != XKQ_OK) fail_exit("s0.assertions", "L0 create");
+  memset(&fi, 0xAB, sizeof fi);
+  if (xkq_read_fault(l0, &fi) != XKQ_UNSUPPORTED || !is_filled(&fi, sizeof fi, 0xABu))
+    fail_exit("s0.assertions", "fault read on L0");
+  if (xkq_destroy(&l0) != XKQ_OK) fail_exit("s0.assertions", "L0 destroy");
+}
+
+/* The read allocates nothing: the counting hook records no call across successful and refused reads. */
+static void s0_case_fault_no_allocation(const uint8_t *good, uint32_t size) {
+  hook h;
+  xkq_machine *m;
+  xkq_fault_info fi;
+  uint64_t calls;
+  uint64_t allocs;
+  uint64_t frees;
+  hook_init(&h, HOOK_COUNTING);
+  m = s0_snap_machine(&h, good, size, 1u, 3u);
+  calls = h.calls;
+  allocs = h.allocs;
+  frees = h.frees;
+  if (xkq_read_fault(m, &fi) != XKQ_OK) fail_exit("s0.assertions", "fault read for the allocation check");
+  (void)xkq_read_fault(NULL, &fi);
+  (void)xkq_read_fault(m, NULL);
+  if (h.calls != calls || h.allocs != allocs || h.frees != frees)
+    fail_exit("s0.assertions", "xkq_read_fault called an allocator hook (calls %" PRIu64 " allocs %" PRIu64 " frees %" PRIu64 ")",
+              h.calls - calls, h.allocs - allocs, h.frees - frees);
+  s0_finish(&m, &h);
+}
+
+/* After a snapshot/restore the record is all zero (it is never serialized). */
+static void s0_case_fault_restore_zero(const uint8_t *good, uint32_t size) {
+  hook ha;
+  hook hb;
+  xkq_machine *a;
+  xkq_machine *b;
+  uint8_t *snap;
+  xkq_progress pr;
+  const char *refusal = NULL;
+  xkq_fault_info fi;
+  hook_init(&ha, HOOK_COUNTING);
+  hook_init(&hb, HOOK_COUNTING);
+  a = s0_snap_machine(&ha, good, size, 1u, 3u);
+  b = s0_snap_machine(&hb, good, size, 2u, 5u);
+  snap = s0_snap_take(a);
+  if (xkq_restore(b, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_OK)
+    fail_exit("s0.assertions", "fault-restore-zero restore");
+  memset(&fi, 0xAB, sizeof fi);
+  if (xkq_read_fault(b, &fi) != XKQ_OK) fail_exit("s0.assertions", "fault read after restore");
+  if (fi.code != 0u || fi.stage != 0u || fi.pc != 0u || fi.pbr != 0u || fi.opcode != 0u || fi.clock != 0u)
+    fail_exit("s0.assertions", "a restored machine reported a non-zero fault record");
+  free(snap);
+  s0_finish(&a, &ha);
+  s0_finish(&b, &hb);
+}
+
 /* Before load: snapshot (size query and full) and restore are BAD_STATE and write no output. */
 static void s0_case_snapshot_before_load(const uint8_t *good, uint32_t size) {
   hook h;
@@ -2914,6 +3024,12 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
   else if (strcmp(name, "snapshot-before-load") == 0) s0_case_snapshot_before_load(good, good_size);
   else if (strcmp(name, "trace-read-before-load") == 0) s0_case_trace_read_before_load(good, good_size);
   else if (strcmp(name, "trace-read-window") == 0) s0_case_trace_read_window(good, good_size);
+  else if (strcmp(name, "fault-before-load") == 0) s0_case_fault_before_load(good, good_size);
+  else if (strcmp(name, "fault-null-rules") == 0) s0_case_fault_null_rules(good, good_size);
+  else if (strcmp(name, "fault-zero") == 0) s0_case_fault_zero(good, good_size);
+  else if (strcmp(name, "fault-l0-unsupported") == 0) s0_case_fault_l0_unsupported(good, good_size);
+  else if (strcmp(name, "fault-no-allocation") == 0) s0_case_fault_no_allocation(good, good_size);
+  else if (strcmp(name, "fault-restore-zero") == 0) s0_case_fault_restore_zero(good, good_size);
   else if (strcmp(name, "restore-before-load") == 0) s0_case_restore_before_load(good, good_size);
   else if (strcmp(name, "restore-wrong-content") == 0 && other != NULL)
     s0_case_restore_wrong_content(good, good_size, other, other_size);

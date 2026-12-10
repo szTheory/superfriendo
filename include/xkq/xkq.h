@@ -311,6 +311,36 @@ typedef struct xkq_trace_record {
 
 xkq_status xkq_trace_count(const xkq_machine *m, uint64_t *records, uint64_t *dma_bytes);
 xkq_status xkq_trace_read(const xkq_machine *m, uint64_t ordinal, xkq_trace_record *out);
+/* First-fault provenance (experimental, Phase 31). A core fault is sticky and keeps its last assignment; this read
+ * reports the FIRST transition from no fault (XKQ_FAULT_NONE) so the first fault can be explained. `code` is that first
+ * fault's code (XKQ_FAULT_*); `stage` is the subsystem that raised it (XKQ_FAULT_STAGE_*); `pc` and `pbr` are the live CPU
+ * registers at assignment; `opcode` is the last fetched opcode byte (0 when no instruction was in flight); `clock` is the
+ * master clock at assignment. When no fault has occurred the record is all zero. `out` must be non-NULL (INVALID_ARGUMENT,
+ * nothing written); L0 is UNSUPPORTED; before load is BAD_STATE. The call changes no state, allocates nothing and calls no
+ * allocator hook. The record is never serialized: it is not part of a snapshot and is zeroed by init, by register recovery
+ * and by xkq_restore. It is a property of the model, not a hardware measurement. */
+#define XKQ_FAULT_NONE 0u
+#define XKQ_FAULT_UNIMPLEMENTED 1u
+#define XKQ_FAULT_INVARIANT 2u
+#define XKQ_FAULT_TIME_RANGE 3u
+#define XKQ_FAULT_STAGE_NONE 0u
+#define XKQ_FAULT_STAGE_CPU_DECODE 1u
+#define XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED 2u
+#define XKQ_FAULT_STAGE_CPU_INVARIANT 3u
+#define XKQ_FAULT_STAGE_SCHED 4u
+#define XKQ_FAULT_STAGE_BUS 5u
+#define XKQ_FAULT_STAGE_EVENT 6u
+#define XKQ_FAULT_STAGE_DMA 7u
+typedef struct xkq_fault_info {
+  uint32_t code;   /* XKQ_FAULT_* of the first fault */
+  uint32_t stage;  /* XKQ_FAULT_STAGE_* of the first fault */
+  uint32_t pc;     /* program counter at assignment */
+  uint32_t pbr;    /* program bank at assignment */
+  uint32_t opcode; /* last fetched opcode byte, 0 when none was in flight */
+  uint64_t clock;  /* master clock at assignment */
+} xkq_fault_info;
+
+xkq_status xkq_read_fault(const xkq_machine *m, xkq_fault_info *out);
 const char *xkq_status_name(xkq_status s);
 
 #ifdef __cplusplus

@@ -15,6 +15,12 @@ contract_s0_allocation-create
 contract_s0_allocation-load
 contract_s0_audio-copy-boundaries
 contract_s0_audio-zero-length-null
+contract_s0_fault-before-load
+contract_s0_fault-l0-unsupported
+contract_s0_fault-no-allocation
+contract_s0_fault-null-rules
+contract_s0_fault-restore-zero
+contract_s0_fault-zero
 contract_s0_refusal-truncated
 contract_s0_report-before-load
 contract_s0_report-idempotent

@@ -11,6 +11,25 @@
 
 #include "../core/l0_core.h"
 #include "../core/sys.h"
+
+/* Capture the core's fault code and stage values before the public header is included, so the public
+ * constants below can be tied to them with a distinct identifier (a public/core divergence fails the
+ * build instead of comparing a macro to itself). */
+enum {
+  XKQ_CORE_FAULT_NONE = XKQ_FAULT_NONE,
+  XKQ_CORE_FAULT_UNIMPLEMENTED = XKQ_FAULT_UNIMPLEMENTED,
+  XKQ_CORE_FAULT_INVARIANT = XKQ_FAULT_INVARIANT,
+  XKQ_CORE_FAULT_TIME_RANGE = XKQ_FAULT_TIME_RANGE,
+  XKQ_CORE_STAGE_NONE = XKQ_FAULT_STAGE_NONE,
+  XKQ_CORE_STAGE_CPU_DECODE = XKQ_FAULT_STAGE_CPU_DECODE,
+  XKQ_CORE_STAGE_CPU_UNIMPLEMENTED = XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED,
+  XKQ_CORE_STAGE_CPU_INVARIANT = XKQ_FAULT_STAGE_CPU_INVARIANT,
+  XKQ_CORE_STAGE_SCHED = XKQ_FAULT_STAGE_SCHED,
+  XKQ_CORE_STAGE_BUS = XKQ_FAULT_STAGE_BUS,
+  XKQ_CORE_STAGE_EVENT = XKQ_FAULT_STAGE_EVENT,
+  XKQ_CORE_STAGE_DMA = XKQ_FAULT_STAGE_DMA,
+};
+
 #include "xkq/xkq.h"
 
 enum { MACHINE_KIND_L0 = 1u, MACHINE_KIND_S0 = 2u };
@@ -383,6 +402,35 @@ _Static_assert(offsetof(xkq_trace_record, t_start) == offsetof(xkq_core_trace, t
                    offsetof(xkq_trace_record, stall) == offsetof(xkq_core_trace, stall),
                "public trace record layout must equal the core record layout");
 
+/* The public fault codes and stages must equal the core values captured above. */
+_Static_assert(XKQ_FAULT_NONE == XKQ_CORE_FAULT_NONE && XKQ_FAULT_UNIMPLEMENTED == XKQ_CORE_FAULT_UNIMPLEMENTED &&
+                   XKQ_FAULT_INVARIANT == XKQ_CORE_FAULT_INVARIANT && XKQ_FAULT_TIME_RANGE == XKQ_CORE_FAULT_TIME_RANGE,
+               "public fault codes must equal the core fault codes");
+_Static_assert(XKQ_FAULT_STAGE_NONE == XKQ_CORE_STAGE_NONE && XKQ_FAULT_STAGE_CPU_DECODE == XKQ_CORE_STAGE_CPU_DECODE &&
+                   XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED == XKQ_CORE_STAGE_CPU_UNIMPLEMENTED &&
+                   XKQ_FAULT_STAGE_CPU_INVARIANT == XKQ_CORE_STAGE_CPU_INVARIANT &&
+                   XKQ_FAULT_STAGE_SCHED == XKQ_CORE_STAGE_SCHED && XKQ_FAULT_STAGE_BUS == XKQ_CORE_STAGE_BUS &&
+                   XKQ_FAULT_STAGE_EVENT == XKQ_CORE_STAGE_EVENT && XKQ_FAULT_STAGE_DMA == XKQ_CORE_STAGE_DMA,
+               "public fault stages must equal the core fault stages");
+/* The public record mirrors the core block field for field. The core block sits at the tail of xkq_core_sys
+ * (absolute offsets near 529744), while the public record starts at 0, so compare block-relative deltas. */
+_Static_assert(offsetof(xkq_fault_info, code) == 0u, "public fault record must start at code");
+_Static_assert(offsetof(xkq_core_sys, fault_stage) - offsetof(xkq_core_sys, fault_code) ==
+                   offsetof(xkq_fault_info, stage) - offsetof(xkq_fault_info, code),
+               "public fault record stage delta must match the core block");
+_Static_assert(offsetof(xkq_core_sys, fault_pc) - offsetof(xkq_core_sys, fault_code) ==
+                   offsetof(xkq_fault_info, pc) - offsetof(xkq_fault_info, code),
+               "public fault record pc delta must match the core block");
+_Static_assert(offsetof(xkq_core_sys, fault_pbr) - offsetof(xkq_core_sys, fault_code) ==
+                   offsetof(xkq_fault_info, pbr) - offsetof(xkq_fault_info, code),
+               "public fault record pbr delta must match the core block");
+_Static_assert(offsetof(xkq_core_sys, fault_opcode) - offsetof(xkq_core_sys, fault_code) ==
+                   offsetof(xkq_fault_info, opcode) - offsetof(xkq_fault_info, code),
+               "public fault record opcode delta must match the core block");
+_Static_assert(offsetof(xkq_core_sys, fault_clock) - offsetof(xkq_core_sys, fault_code) ==
+                   offsetof(xkq_fault_info, clock) - offsetof(xkq_fault_info, code),
+               "public fault record clock delta must match the core block");
+
 xkq_status xkq_trace_count(const xkq_machine *m, uint64_t *records, uint64_t *dma_bytes) {
   if (m == NULL || records == NULL || dma_bytes == NULL) return XKQ_INVALID_ARGUMENT;
   if (m->kind != MACHINE_KIND_S0) return XKQ_UNSUPPORTED;
@@ -402,6 +450,20 @@ xkq_status xkq_trace_read(const xkq_machine *m, uint64_t ordinal, xkq_trace_reco
   out->w1 = rec.w1;
   out->cost = rec.cost;
   out->stall = rec.stall;
+  return XKQ_OK;
+}
+
+xkq_status xkq_read_fault(const xkq_machine *m, xkq_fault_info *out) {
+  if (m == NULL || out == NULL) return XKQ_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) return XKQ_UNSUPPORTED;
+  if (m->content == NULL) return XKQ_BAD_STATE;
+  memset(out, 0, sizeof *out);
+  out->code = m->core.s0.state.fault_code;
+  out->stage = m->core.s0.state.fault_stage;
+  out->pc = m->core.s0.state.fault_pc;
+  out->pbr = m->core.s0.state.fault_pbr;
+  out->opcode = m->core.s0.state.fault_opcode;
+  out->clock = m->core.s0.state.fault_clock;
   return XKQ_OK;
 }
 
