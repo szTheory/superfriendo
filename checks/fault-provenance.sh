@@ -96,6 +96,12 @@ if [ "$CONTROL" = 0 ]; then
     echo 'FAIL-REASON: fault.provenance-missing fault.tsv header is wrong'
     exit 1
   }
+  # Pin the forced record's value row independently of fault_build, so a field-order or value
+  # regression (for example pc/pbr swapped) cannot pass by matching the same builder's output.
+  grep -Fqx "$(printf '2\tcpu-invariant\t4660\t0\t169\t65536')" "$OUT/fault.tsv" || {
+    echo 'FAIL-REASON: fault.provenance-missing fault.tsv value row is wrong'
+    exit 1
+  }
   head -n 1 "$OUT/fault-trace.tsv" | grep -Fqx "$(printf 'ordinal\tt_start\tw0\tw1\tcost\tstall')" || {
     echo 'FAIL-REASON: fault.provenance-missing fault-trace.tsv header is wrong'
     exit 1
