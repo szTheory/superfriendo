@@ -17,6 +17,16 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 BD=${BOOT_DIR:-$ROOT/fixtures/boot}
 CC=${CC:-clang}
 VARIANT=boot
+VARIANTS="boot boot-tile16"
+
+# pin_for VARIANT: the committed ROM-pin filename of a variant (base rom.sha256, others rom-<short>.sha256)
+pin_for() {
+  case "$1" in
+    boot) echo rom.sha256 ;;
+    boot-tile16) echo rom-tile16.sha256 ;;
+    *) echo "rom-$1.sha256" ;;
+  esac
+}
 
 command -v "$CC" >/dev/null 2>&1 || { echo "boot-expected: C17 compiler is unavailable: $CC" >&2; exit 2; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-boot-expected.XXXXXX") || exit 2
@@ -36,14 +46,15 @@ check_limits() {
   return "$bad"
 }
 
-# check_pixels: the hand-derived pixel file has the exact consumer/expect.h pixel grammar (every non-comment
-# line is `assert NAME video.fN.px(X,Y) == 0xhhhh`, lowercase hex only), with unique names and unique
-# frame/pixel pairs; and the expected-boot.expect + pixel-file concatenation stays within the replay limits
-# (64 asserts, 16384 bytes, 256 characters per line). Returns 1 and prints a FAIL-REASON on any violation.
+# check_pixels VARIANT: the hand-derived pixel file has the exact consumer/expect.h pixel grammar (every
+# non-comment line is `assert NAME video.fN.px(X,Y) == 0xhhhh`, lowercase hex only), with unique names and
+# unique frame/pixel pairs; and the expected-<variant>.expect + pixel-file concatenation stays within the
+# replay limits (64 asserts, 16384 bytes, 256 characters per line). Returns 1 and prints a FAIL-REASON on
+# any violation.
 check_pixels() {
-  local pf="$BD/expected-boot-pixels.expect" catf="$T/boot.cat" bad=0 n bytes long sc pc
+  local v=$1 pf="$BD/expected-$1-pixels.expect" catf="$T/$1.cat" bad=0 n bytes long sc pc
   if [ ! -f "$pf" ]; then
-    echo "FAIL-REASON: boot.pixels-missing expected-boot-pixels.expect is missing" >&2
+    echo "FAIL-REASON: boot.pixels-missing expected-$v-pixels.expect is missing" >&2
     return 1
   fi
   if ! awk '
@@ -54,40 +65,55 @@ check_pixels() {
       next }
     { print "bad line " NR ": " $0; bad = 1 }
     END { exit bad }' "$pf" >&2; then
-    echo "FAIL-REASON: boot.pixels-malformed expected-boot-pixels.expect" >&2
+    echo "FAIL-REASON: boot.pixels-malformed expected-$v-pixels.expect" >&2
     bad=1
   fi
-  cat "$BD/expected-boot.expect" "$pf" > "$catf" || return 1
-  sc=$(grep -c '^assert ' "$BD/expected-boot.expect")
+  cat "$BD/expected-$v.expect" "$pf" > "$catf" || return 1
+  sc=$(grep -c '^assert ' "$BD/expected-$v.expect")
   pc=$(grep -c '^assert ' "$pf")
   n=$(grep -c '^assert ' "$catf")
   bytes=$(wc -c < "$catf" | tr -d ' ')
   long=$(awk 'length > 256' "$catf" | wc -l | tr -d ' ')
-  [ "$n" -le 64 ] || { echo "FAIL-REASON: boot.expect-too-large concatenation has $n asserts, above the 64 limit" >&2; bad=1; }
-  [ "$bytes" -le 16384 ] || { echo "FAIL-REASON: boot.expect-too-large concatenation is $bytes bytes, above 16384" >&2; bad=1; }
-  [ "$long" = 0 ] || { echo "FAIL-REASON: boot.expect-too-large concatenation has $long lines above 256 characters" >&2; bad=1; }
-  [ "$bad" = 0 ] && echo "boot-expected: boot asserts state=$sc pixels=$pc total=$n (limit 64)"
+  [ "$n" -le 64 ] || { echo "FAIL-REASON: boot.expect-too-large $v concatenation has $n asserts, above the 64 limit" >&2; bad=1; }
+  [ "$bytes" -le 16384 ] || { echo "FAIL-REASON: boot.expect-too-large $v concatenation is $bytes bytes, above 16384" >&2; bad=1; }
+  [ "$long" = 0 ] || { echo "FAIL-REASON: boot.expect-too-large $v concatenation has $long lines above 256 characters" >&2; bad=1; }
+  [ "$bad" = 0 ] && echo "boot-expected: $v asserts state=$sc pixels=$pc total=$n (limit 64)"
   return "$bad"
 }
 
-# check_recording: the committed recording's header binds to the ROM pin, size and model end, and its
-# timing parameters are the canonical ones the model's PHASE0/frame arithmetic is transcribed for. A seed
-# change would invalidate the frame count, so the seed, profile and time unit are pinned here: the scheduled
-# row then rejects a recording the model was not derived for.
+# check_recording VARIANT: the committed recording's header binds to the variant ROM pin, size and model
+# end, and its timing parameters are the canonical ones the model's PHASE0/frame arithmetic is transcribed
+# for. A seed change would invalidate the frame count, so the seed, profile and time unit are pinned here:
+# the scheduled row then rejects a recording the model was not derived for.
 check_recording() {
-  local rec="$BD/boot.xkqr" pin="$BD/rom.sha256" want end bad=0 line
-  if [ ! -f "$rec" ]; then echo "FAIL-REASON: boot.recording-binding boot.xkqr is missing" >&2; return 1; fi
-  if [ ! -f "$pin" ]; then echo "FAIL-REASON: boot.recording-binding rom.sha256 is missing" >&2; return 1; fi
+  local v=$1 rec="$BD/$1.xkqr" pin="$BD/$(pin_for "$1")" want end bad=0 line
+  if [ ! -f "$rec" ]; then echo "FAIL-REASON: boot.recording-binding $v.xkqr is missing" >&2; return 1; fi
+  if [ ! -f "$pin" ]; then echo "FAIL-REASON: boot.recording-binding $(pin_for "$v") is missing" >&2; return 1; fi
   want=$(cut -d' ' -f1 "$pin")
-  end=$(model "$VARIANT" end) || return 1
+  end=$(model "$v" end) || return 1
   line=$(sed -n '1p' "$rec")
-  [ "$line" = "XKQR 1" ] || { echo "FAIL-REASON: boot.recording-binding line 1 is not 'XKQR 1'" >&2; bad=1; }
-  grep -Fxq "content_sha256=$want" "$rec" || { echo "FAIL-REASON: boot.recording-binding content_sha256 does not name the ROM pin" >&2; bad=1; }
-  grep -Fxq "content_size=32768" "$rec" || { echo "FAIL-REASON: boot.recording-binding content_size is not 32768" >&2; bad=1; }
-  grep -Fxq "seed=0123456789abcdef" "$rec" || { echo "FAIL-REASON: boot.recording-binding seed is not the canonical 0123456789abcdef" >&2; bad=1; }
-  grep -Fxq "profile=s0-ntsc-lorom" "$rec" || { echo "FAIL-REASON: boot.recording-binding profile is not s0-ntsc-lorom" >&2; bad=1; }
-  grep -Fxq "time_unit=master-clock" "$rec" || { echo "FAIL-REASON: boot.recording-binding time_unit is not master-clock" >&2; bad=1; }
-  grep -Fxq "end=$end" "$rec" || { echo "FAIL-REASON: boot.recording-binding end is not the model end $end" >&2; bad=1; }
+  [ "$line" = "XKQR 1" ] || { echo "FAIL-REASON: boot.recording-binding $v line 1 is not 'XKQR 1'" >&2; bad=1; }
+  grep -Fxq "content_sha256=$want" "$rec" || { echo "FAIL-REASON: boot.recording-binding $v content_sha256 does not name the ROM pin" >&2; bad=1; }
+  grep -Fxq "content_size=32768" "$rec" || { echo "FAIL-REASON: boot.recording-binding $v content_size is not 32768" >&2; bad=1; }
+  grep -Fxq "seed=0123456789abcdef" "$rec" || { echo "FAIL-REASON: boot.recording-binding $v seed is not the canonical 0123456789abcdef" >&2; bad=1; }
+  grep -Fxq "profile=s0-ntsc-lorom" "$rec" || { echo "FAIL-REASON: boot.recording-binding $v profile is not s0-ntsc-lorom" >&2; bad=1; }
+  grep -Fxq "time_unit=master-clock" "$rec" || { echo "FAIL-REASON: boot.recording-binding $v time_unit is not master-clock" >&2; bad=1; }
+  grep -Fxq "end=$end" "$rec" || { echo "FAIL-REASON: boot.recording-binding $v end is not the model end $end" >&2; bad=1; }
+  return "$bad"
+}
+
+# check_variant VARIANT: the committed expected-<variant>.expect equals the model's derivation, and the
+# limits, pixel grammar and recording binding hold for that variant.
+check_variant() {
+  local v=$1 bad=0
+  model "$v" expect > "$T/$v.expect" || exit 1
+  if ! cmp -s "$T/$v.expect" "$BD/expected-$v.expect"; then
+    echo "FAIL-REASON: boot.expected-stale expected-$v.expect differs from the model's derivation" >&2
+    bad=1
+  fi
+  check_limits "$BD/expected-$v.expect" || bad=1
+  check_pixels "$v" || bad=1
+  check_recording "$v" || bad=1
   return "$bad"
 }
 
@@ -124,19 +150,23 @@ selftest() {
 case "${1:-}" in
   --write)
     [ $# -le 2 ] || exit 2
-    [ $# -eq 2 ] && VARIANT=$2
-    model "$VARIANT" expect > "$BD/expected-boot.expect" || exit 1
-    check_limits "$BD/expected-boot.expect" || exit 1 ;;
+    if [ $# -eq 2 ]; then
+      VARIANT=$2
+      model "$VARIANT" expect > "$BD/expected-$VARIANT.expect" || exit 1
+      check_limits "$BD/expected-$VARIANT.expect" || exit 1
+    else
+      for v in $VARIANTS; do
+        model "$v" expect > "$BD/expected-$v.expect" || exit 1
+        check_limits "$BD/expected-$v.expect" || exit 1
+      done
+    fi ;;
   --check)
     bad=0
-    model "$VARIANT" expect > "$T/boot.expect" || exit 1
-    if ! cmp -s "$T/boot.expect" "$BD/expected-boot.expect"; then
-      echo "FAIL-REASON: boot.expected-stale expected-boot.expect differs from the model's derivation" >&2
-      bad=1
+    if [ $# -eq 2 ]; then
+      check_variant "$2" || bad=1
+    else
+      for v in $VARIANTS; do check_variant "$v" || bad=1; done
     fi
-    check_limits "$BD/expected-boot.expect" || bad=1
-    check_pixels || bad=1
-    check_recording || bad=1
     [ "$bad" = 0 ] || exit 1 ;;
   --selftest)
     selftest ;;
@@ -148,6 +178,6 @@ case "${1:-}" in
     [ $# -le 2 ] || exit 2
     [ $# -eq 2 ] && VARIANT=$2
     model "$VARIANT" end || exit 1 ;;
-  *) echo "usage: boot-expected.sh --write [VARIANT]|--check|--selftest|--trace [VARIANT]|--end [VARIANT]" >&2; exit 2 ;;
+  *) echo "usage: boot-expected.sh --write [VARIANT]|--check [VARIANT]|--selftest|--trace [VARIANT]|--end [VARIANT]" >&2; exit 2 ;;
 esac
 exit 0

@@ -1,0 +1,46 @@
+# Hand-derived pixel assertions for the boot-tile16 16x16 BG1-BG3 scene (BOOT-01), asserted on the
+# model-derived last static frame (video.f6, the 7th frame read at end=2371177). Derived by hand from
+# fixtures/boot/consts.inc and the inline art in fixtures/boot/boot-guest.s, never from the model output
+# (tools/boot-model.c) and never from an emulator run.
+#
+# Colour: SNES 15-bit BGR = R + 32*G + 1024*B at full brightness (INIDISP $0F), so no scaling. CGRAM bases:
+#   BG1/BG2 4bpp  palette*16 + pixel   BG3 2bpp  palette*4 + pixel   backdrop CGRAM 0 = 0x6208
+# Variant CGRAM entries (uploaded by the guest; 15-bit BGR built as R + 32*G + 1024*B):
+#   BG1 palette 0 (4bpp) entries 1..4:
+#     1 = (31,0,0)  = 31              = 0x001f
+#     2 = (0,31,0)  = 31*32  = 992    = 0x03e0
+#     3 = (0,0,31)  = 31*1024 = 31744 = 0x7c00
+#     4 = (31,31,0) = 31+992  = 1023  = 0x03ff
+#   BG2 palette 1 (4bpp) entries 17..20:
+#     17 = (16,8,0)  = 16 + 8*32   = 16+256   = 272   = 0x0110
+#     18 = (0,16,8)  = 16*32 + 8*1024 = 512+8192 = 8704 = 0x2200
+#     19 = (8,0,16)  = 8 + 16*1024 = 8+16384  = 16392 = 0x4008
+#     20 = (16,16,16)= 16+16*32+16*1024 = 16+512+16384 = 16912 = 0x4210
+#   BG3 palette 2 (2bpp) entries 9..11 (a 2bpp tile has only indices 0..3, so pixel 4 cannot exist):
+#     9  = (24,0,0)  = 24             = 0x0018
+#     10 = (0,24,0)  = 24*32  = 768   = 0x0300
+#     11 = (0,0,24)  = 24*1024 = 24576 = 0x6000
+#
+# Scene (fixtures/boot/consts.inc + boot-guest.s): BGMODE $71 makes BG1/BG2/BG3 16x16. Each layer has one
+# probe map cell (entry tile 2 | palette<<10) and the rest of its map is entry 0. The probe base is T=2
+# because a blank cell (entry 0) fetches tiles 0/1/16/17 for its quadrants, so those four tiles are blank
+# and the probe tiles 2/3/18/19 are solid indices 1/2/3/4. The stored entry is the top-left quadrant; the
+# other quadrants are +1 (top-right), +16 (bottom-left), +17 (bottom-right).
+#   BG1 cell (0,0) -> screen x 0..15, y 0..15; BG2 cell (0,2) -> x 32..47; BG3 cell (0,4) -> x 64..79.
+#
+# BG1 (palette 0, 4bpp): tile 2 -> CGRAM 1, tile 3 -> CGRAM 2, tile 18 -> CGRAM 3, tile 19 -> CGRAM 4.
+assert tile16-bg1-tl video.f6.px(0,0) == 0x001f
+assert tile16-bg1-tr video.f6.px(8,0) == 0x03e0
+assert tile16-bg1-bl video.f6.px(0,8) == 0x7c00
+assert tile16-bg1-br video.f6.px(8,8) == 0x03ff
+# BG2 (palette 1, 4bpp): tile 2 -> CGRAM 17, tile 3 -> CGRAM 18, tile 18 -> CGRAM 19, tile 19 -> CGRAM 20.
+assert tile16-bg2-tl video.f6.px(32,0) == 0x0110
+assert tile16-bg2-tr video.f6.px(40,0) == 0x2200
+assert tile16-bg2-bl video.f6.px(32,8) == 0x4008
+assert tile16-bg2-br video.f6.px(40,8) == 0x4210
+# BG3 (palette 2, 2bpp): tile 2 -> CGRAM 9, tile 3 -> CGRAM 10, tile 18 -> CGRAM 11; tile 19 is blank
+# (index 0), so the +17 quadrant is transparent and falls through to the backdrop CGRAM 0 = 0x6208.
+assert tile16-bg3-tl video.f6.px(64,0) == 0x0018
+assert tile16-bg3-tr video.f6.px(72,0) == 0x0300
+assert tile16-bg3-bl video.f6.px(64,8) == 0x6000
+assert tile16-bg3-br video.f6.px(72,8) == 0x6208

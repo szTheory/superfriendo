@@ -12,7 +12,7 @@
  * Licence: Apache-2.0 (see LICENSE; G10, provisional until checked before any public step).
  *
  * Usage: boot-model CONSTS INPUTS ASSETS_SPEC VARIANT MODE
- *   VARIANT  boot | boot-wrong-handshake | boot-wrong-upload | boot-wrong-register
+ *   VARIANT  boot | boot-wrong-handshake | boot-wrong-upload | boot-wrong-register | boot-tile16
  *   MODE     end | expect | trace
  *     end       the recording's `end=` value for the boot run
  *     expect    assertions in the consumer/expect.h grammar
@@ -239,7 +239,7 @@ static void derive_variant(const char *variant, const uint8_t ack[4], int len, e
   e->ppu = 1; /* the CGRAM readback matches the authored backdrop in every variant */
   e->ext_frame = 1;
   memset(e->ext_ack, 0, 4);
-  if (!strcmp(variant, "boot") || !strcmp(variant, "boot-wrong-register")) {
+  if (!strcmp(variant, "boot") || !strcmp(variant, "boot-wrong-register") || !strcmp(variant, "boot-tile16")) {
     e->failure = 0;
     e->ext_sig = sig;
     e->ext_cmd = cmd;
@@ -263,7 +263,7 @@ static void derive_variant(const char *variant, const uint8_t ack[4], int len, e
 }
 
 /* ---- scene shadows at $1F50: the guest writes each register value it wrote; the model re-derives the
- * same value from the authored constant. The wrong-register control changes CGWSEL/CGADSUB only. ---- */
+ * same value from the authored constant. A variant maps the constants it changed (see k_variant_shadows). ---- */
 typedef struct {
   const char *label;
   const char *shadow;
@@ -304,11 +304,45 @@ static const shadow_def k_shadows[] = {
     {"scene-hdmaen", "EXT_HDMAEN", "HDMAEN_VAL", 1},
 };
 
-/* The wrong-register variant writes the authored no-math pair; every other variant writes the normal pair. */
-static unsigned shadow_value(const char *value_name, int wrong_register) {
-  if (wrong_register != 0) {
-    if (!strcmp(value_name, "CGWSEL_VAL")) return (unsigned)(con("CGWSEL_WRONG") & 0xFFFF);
-    if (!strcmp(value_name, "CGADSUB_VAL")) return (unsigned)(con("CGADSUB_WRONG") & 0xFFFF);
+/* ---- variant -> scene-shadow source constants. Each entry maps a base shadow constant name to the
+ * constant the variant's guest writes instead; an unmapped name keeps its base constant. A table keeps
+ * the base descriptor's names and order exactly as written, so the base expect output is unchanged. */
+typedef struct {
+  const char *from;
+  const char *to;
+} shadow_map;
+
+typedef struct {
+  const char *variant;
+  shadow_map map[12];
+  int count;
+} variant_shadow;
+
+static const variant_shadow k_variant_shadows[] = {
+    {"boot-wrong-register",
+     {{"CGWSEL_VAL", "CGWSEL_WRONG"}, {"CGADSUB_VAL", "CGADSUB_WRONG"}},
+     2},
+    {"boot-tile16",
+     {{"BGMODE_VAL", "BGMODE_TILE16_VAL"},
+      {"BG1SC_VAL", "BG1SC_TILE16_VAL"},
+      {"BG2SC_VAL", "BG2SC_TILE16_VAL"},
+      {"BG3SC_VAL", "BG3SC_TILE16_VAL"},
+      {"BG12NBA_VAL", "BG12NBA_TILE16_VAL"},
+      {"BG34NBA_VAL", "BG34NBA_TILE16_VAL"},
+      {"TM_VAL", "TM_TILE16_VAL"},
+      {"CGWSEL_VAL", "CGWSEL_OFF"},
+      {"CGADSUB_VAL", "CGADSUB_OFF"},
+      {"HDMAEN_VAL", "HDMAEN_OFF"}},
+     10},
+};
+
+static unsigned shadow_value(const char *variant, const char *value_name) {
+  size_t i, j;
+  for (i = 0; i < sizeof k_variant_shadows / sizeof k_variant_shadows[0]; i++) {
+    if (strcmp(k_variant_shadows[i].variant, variant) != 0) continue;
+    for (j = 0; j < (size_t)k_variant_shadows[i].count; j++)
+      if (strcmp(k_variant_shadows[i].map[j].from, value_name) == 0)
+        return (unsigned)(con(k_variant_shadows[i].map[j].to) & 0xFFFF);
   }
   return (unsigned)(con(value_name) & 0xFFFF);
 }
@@ -320,7 +354,6 @@ int main(int argc, char **argv) {
   expect_state st;
   const char *variant, *mode;
   int len;
-  int wrong_register;
   unsigned scene;
   long frames, last;
   if (argc != 6) {
@@ -333,7 +366,6 @@ int main(int argc, char **argv) {
   load_inputs(argv[2], "boot");
   scene = load_backdrop(argv[3]);
   load_hdma(argv[3]);
-  wrong_register = !strcmp(variant, "boot-wrong-register");
   len = (int)con("SPC_PAYLOAD_LEN");
   if (len < 1 || len > MAXPAY) {
     fprintf(stderr, "boot-model: SPC_PAYLOAD_LEN out of range\n");
@@ -361,10 +393,10 @@ int main(int argc, char **argv) {
     printf("failure_bits=%04x\n", st.failure);
     printf("ppu_tile_result=%u\n", st.ppu);
     printf("scene=%04x\n", scene);
-    printf("bgmode=%02x\n", shadow_value("BGMODE_VAL", wrong_register) & 0xFFu);
-    printf("tm=%02x\n", shadow_value("TM_VAL", wrong_register) & 0xFFu);
-    printf("cgwsel=%02x\n", shadow_value("CGWSEL_VAL", wrong_register) & 0xFFu);
-    printf("cgadsub=%02x\n", shadow_value("CGADSUB_VAL", wrong_register) & 0xFFu);
+    printf("bgmode=%02x\n", shadow_value(variant, "BGMODE_VAL") & 0xFFu);
+    printf("tm=%02x\n", shadow_value(variant, "TM_VAL") & 0xFFu);
+    printf("cgwsel=%02x\n", shadow_value(variant, "CGWSEL_VAL") & 0xFFu);
+    printf("cgadsub=%02x\n", shadow_value(variant, "CGADSUB_VAL") & 0xFFu);
     printf("hdma_lines=%ld\n", hdma_lines);
     printf("hdma_bands=%ld\n", hdma_bands);
     printf("hdma_base=%ld\n", hdma_base);
@@ -402,7 +434,7 @@ int main(int argc, char **argv) {
     printf("assert ext-failure guest.wram.%04lx.2 == 0x%04x\n", con("EXT_FAILURE"), st.failure);
     printf("# Scene shadows at $7E:1F50 (the values the guest wrote; the wrong-register variant changes CGWSEL/CGADSUB).\n");
     for (si = 0; si < sizeof k_shadows / sizeof k_shadows[0]; si++) {
-      unsigned v = shadow_value(k_shadows[si].value, wrong_register);
+      unsigned v = shadow_value(variant, k_shadows[si].value);
       if (k_shadows[si].width == 2)
         printf("assert %s guest.wram.%04lx.2 == 0x%04x\n", k_shadows[si].label, con(k_shadows[si].shadow), v);
       else

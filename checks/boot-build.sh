@@ -13,7 +13,8 @@
 # fixtures/boot/rom.sha256; (4) static header sanity (32 KiB, LoROM map mode 0x20, ROM-only, 32 KiB size
 # code, no cartridge RAM, region 0/1, complement xor checksum = 0xFFFF and equals the byte sum, reset vector
 # >= $8000), the same predicates as xkq_core_snes_validate in c/core/sys.c; (5) the identity record names the
-# pinned binaries and the recording names this ROM's hash. NOT a run of the emulator.
+# pinned binaries and the recording names this ROM's hash. The same chain then runs for the boot-tile16
+# positive variant (its own pin, recording and identity). NOT a run of the emulator.
 # --control mutates an expectation, the ROM pin, the header and a temporary copy of the toolchain identity;
 # each must fail with its own reason. The live pinned prefix is never written. Reasons: boot.expected-stale
 # boot.nonrepro boot.rom-hash boot.header boot.identity cc65.binary-mismatch; the control ends with
@@ -61,17 +62,17 @@ header_check() {  # ROMFILE : static predicates; prints FAIL-REASON on the first
   return 0
 }
 
-build_into() {  # DIR : build the default boot variant into DIR
-  /bin/bash "$ROOT/scripts/build-boot.sh" --out "$1" >"$1.log" 2>&1
+build_into() {  # DIR VARIANT : build a variant into DIR
+  /bin/bash "$ROOT/scripts/build-boot.sh" --out "$1" --variant "$2" >"$1.log" 2>&1
 }
 
 core_checks() {  # ROMPIN_FILE : the full chain; returns 0/1 and prints a reason line on failure
   local pin=$1 a="$W/a" b="$W/b" want got f
   /bin/bash "$ROOT/scripts/boot-expected.sh" --check || return 1
   rm -rf "$a" "$b"; mkdir -p "$W" || return 2
-  build_into "$a"; local rc=$?
+  build_into "$a" boot; local rc=$?
   if [ "$rc" != 0 ]; then cat "$a.log"; return "$rc"; fi
-  build_into "$b"; rc=$?
+  build_into "$b" boot; rc=$?
   if [ "$rc" != 0 ]; then cat "$b.log"; return "$rc"; fi
   for f in boot-guest.sfc boot.xkqr boot-assets.bin; do
     cmp -s "$a/$f" "$b/$f" || { echo "FAIL-REASON: boot.nonrepro $f differs between two builds"; return 1; }
@@ -84,6 +85,30 @@ core_checks() {  # ROMPIN_FILE : the full chain; returns 0/1 and prints a reason
   local ca; ca=$(/bin/bash "$ROOT/scripts/cc65-toolchain.sh" --print-bin ca65) || return 2
   grep -Fq "ca65_path	$ca" "$a/identity.txt" || { echo "FAIL-REASON: boot.identity ca65 is not the pinned binary"; return 1; }
   grep -Fxq "content_sha256=$got" "$a/boot.xkqr" || { echo "FAIL-REASON: boot.identity recording does not name this ROM"; return 1; }
+  return 0
+}
+
+# variant_checks VARIANT PINFILE: the same chain for a positive variant (build twice, byte-compare the ROM,
+# its recording and the assets blob, verify the pin, header predicates, pinned ca65 and the variant identity).
+variant_checks() {  # VARIANT PINFILE
+  local v=$1 pin=$2 a="$W/v-$1-a" b="$W/v-$1-b" want got f ca rc
+  /bin/bash "$ROOT/scripts/boot-expected.sh" --check "$v" || return 1
+  rm -rf "$a" "$b"; mkdir -p "$W" || return 2
+  build_into "$a" "$v"; rc=$?
+  if [ "$rc" != 0 ]; then cat "$a.log"; return "$rc"; fi
+  build_into "$b" "$v"; rc=$?
+  if [ "$rc" != 0 ]; then cat "$b.log"; return "$rc"; fi
+  for f in boot-guest.sfc "$v.xkqr" boot-assets.bin; do
+    cmp -s "$a/$f" "$b/$f" || { echo "FAIL-REASON: boot.nonrepro $f differs between two builds"; return 1; }
+  done
+  want=$(cut -d' ' -f1 "$pin")
+  got=$(sha256_of "$a/boot-guest.sfc")
+  [ "$want" = "$got" ] || { echo "FAIL-REASON: boot.rom-hash $v built $got, pinned $want"; return 1; }
+  header_check "$a/boot-guest.sfc" || return 1
+  ca=$(/bin/bash "$ROOT/scripts/cc65-toolchain.sh" --print-bin ca65) || return 2
+  grep -Fq "ca65_path	$ca" "$a/identity.txt" || { echo "FAIL-REASON: boot.identity ca65 is not the pinned binary"; return 1; }
+  grep -Fxq "variant	$v" "$a/identity.txt" || { echo "FAIL-REASON: boot.identity variant is not $v"; return 1; }
+  grep -Fxq "content_sha256=$got" "$a/$v.xkqr" || { echo "FAIL-REASON: boot.identity recording does not name this ROM"; return 1; }
   return 0
 }
 
@@ -117,7 +142,9 @@ fi
 if [ "$CONTROL" = 0 ]; then
   core_checks "$BD/rom.sha256"; rc=$?
   [ "$rc" = 0 ] || exit "$rc"
-  echo "boot-build: reproducible ROM $(cut -d' ' -f1 "$BD/rom.sha256") (32768 bytes), header predicates hold, expected values match the model"
+  variant_checks boot-tile16 "$BD/rom-tile16.sha256"; rc=$?
+  [ "$rc" = 0 ] || exit "$rc"
+  echo "boot-build: reproducible ROMs boot $(cut -d' ' -f1 "$BD/rom.sha256") and boot-tile16 $(cut -d' ' -f1 "$BD/rom-tile16.sha256") (32768 bytes each), header predicates hold, expected values match the model"
   exit 0
 fi
 
