@@ -266,18 +266,8 @@ static void case_boot_frame_tile16(void) {
   CHECK(boot_peek16(snes, 0x1F03u) == 0x0000u);
   CHECK((boot_peek8(snes, 0x1F0Fu) & 1u) == 1u);
   CHECK(boot_peek8(snes, 0x1F4Cu) == 1u);
-  /* variant scene shadows at $1F50 */
-  CHECK(boot_peek8(snes, 0x1F50u) == 0x71u); /* BGMODE: BG1/BG2/BG3 all 16x16 */
-  CHECK(boot_peek8(snes, 0x1F51u) == 0x10u); /* BG1SC */
-  CHECK(boot_peek8(snes, 0x1F52u) == 0x14u); /* BG2SC */
-  CHECK(boot_peek8(snes, 0x1F53u) == 0x18u); /* BG3SC */
-  CHECK(boot_peek8(snes, 0x1F54u) == 0x65u); /* BG12NBA */
-  CHECK(boot_peek8(snes, 0x1F55u) == 0x07u); /* BG34NBA */
-  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x07u); /* TM: BG1|BG2|BG3 */
-  CHECK(boot_peek8(snes, 0x1F64u) == 0x00u); /* CGWSEL */
-  CHECK(boot_peek8(snes, 0x1F65u) == 0x00u); /* CGADSUB */
-  CHECK(boot_peek8(snes, 0x1F74u) == 0x00u); /* HDMAEN */
-  /* 12 hand-derived quadrant pixels: stored top-left, +1, +16, +17 per layer */
+  /* 12 hand-derived quadrant pixels: stored top-left, +1, +16, +17 per layer. Checked before the
+   * scene shadows so a swapped ROM fails on a pixel assertion, proving the pixels are non-vacuous. */
   CHECK(ppu_pixel(&snes->state, 0u, 0u) == 0x001Fu);  /* BG1 TL: tile 2, CGRAM 1 */
   CHECK(ppu_pixel(&snes->state, 8u, 0u) == 0x03E0u);  /* BG1 TR: tile 3, CGRAM 2 */
   CHECK(ppu_pixel(&snes->state, 0u, 8u) == 0x7C00u);  /* BG1 BL: tile 18, CGRAM 3 */
@@ -290,6 +280,17 @@ static void case_boot_frame_tile16(void) {
   CHECK(ppu_pixel(&snes->state, 72u, 0u) == 0x0300u); /* BG3 TR: tile 3, CGRAM 10 */
   CHECK(ppu_pixel(&snes->state, 64u, 8u) == 0x6000u); /* BG3 BL: tile 18, CGRAM 11 */
   CHECK(ppu_pixel(&snes->state, 72u, 8u) == 0x6208u); /* BG3 BR: tile 19 blank -> backdrop */
+  /* variant scene shadows at $1F50 */
+  CHECK(boot_peek8(snes, 0x1F50u) == 0x71u); /* BGMODE: BG1/BG2/BG3 all 16x16 */
+  CHECK(boot_peek8(snes, 0x1F51u) == 0x10u); /* BG1SC */
+  CHECK(boot_peek8(snes, 0x1F52u) == 0x14u); /* BG2SC */
+  CHECK(boot_peek8(snes, 0x1F53u) == 0x18u); /* BG3SC */
+  CHECK(boot_peek8(snes, 0x1F54u) == 0x65u); /* BG12NBA */
+  CHECK(boot_peek8(snes, 0x1F55u) == 0x07u); /* BG34NBA */
+  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x07u); /* TM: BG1|BG2|BG3 */
+  CHECK(boot_peek8(snes, 0x1F64u) == 0x00u); /* CGWSEL */
+  CHECK(boot_peek8(snes, 0x1F65u) == 0x00u); /* CGADSUB */
+  CHECK(boot_peek8(snes, 0x1F74u) == 0x00u); /* HDMAEN */
   free(snes);
   free(img);
 }
@@ -312,14 +313,9 @@ static void case_boot_frame_mosaic(void) {
   CHECK(boot_peek16(snes, 0x1F03u) == 0x0000u);
   CHECK((boot_peek8(snes, 0x1F0Fu) & 1u) == 1u);
   CHECK(boot_peek8(snes, 0x1F4Cu) == 1u);
-  /* variant scene shadows at $1F50: base registers unchanged, the nonzero scroll and the raw $2106 */
-  CHECK(boot_peek8(snes, 0x1F50u) == 0x01u); /* BGMODE: base mode 1, all 8x8 */
-  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x17u); /* TM: BG1|BG2|BG3|OBJ (unchanged base main screen) */
-  CHECK(boot_peek16(snes, 0x1F58u) == 0x0003u); /* BG1HOFS = BG1HOFS_MOSAIC_VAL */
-  CHECK(boot_peek16(snes, 0x1F5Au) == 0x0002u); /* BG1VOFS = BG1VOFS_MOSAIC_VAL */
-  CHECK(boot_peek8(snes, 0x1F75u) == 0x51u);    /* EXT_MOSAIC = MOSAIC_VAL */
   /* (1) screen-anchored origin: origin(7,0) = (6,0); fetch (9,2) -> column 1 -> stripe index 2 -> 0x20c4.
-   * y=0 band 0 adds no blue. A scroll-anchored origin would fetch column 6 -> stripe index 1 -> 0x168a. */
+   * y=0 band 0 adds no blue. A scroll-anchored origin would fetch column 6 -> stripe index 1 -> 0x168a.
+   * Checked before the scene shadows so a swapped ROM fails on a pixel assertion. */
   CHECK(ppu_pixel(&snes->state, 7u, 0u) == 0x20C4u);
   /* (2) actual-pixel window/math: origin(63)=origin(64)=60; fetch (63,110) -> stripe index 2 -> CGRAM 2.
    * x=63 inside W1 with y=112 band 7 -> (4,6,15) = 0x3cc4; x=64 outside W1 -> no math -> 0x20c4. */
@@ -331,6 +327,12 @@ static void case_boot_frame_mosaic(void) {
   /* (4) asymmetric enable: BG2 unmosaicked at x=160 (column 20 entry 0), so BG3 (column 20 tile 1 palette 1)
    * shows CGRAM 5 = 0x03ff; a mosaicked BG2 would fetch origin 156 -> column 19 -> CGRAM 2 = 0x20c4. */
   CHECK(ppu_pixel(&snes->state, 160u, 112u) == 0x03FFu);
+  /* variant scene shadows at $1F50: base registers unchanged, the nonzero scroll and the raw $2106 */
+  CHECK(boot_peek8(snes, 0x1F50u) == 0x01u); /* BGMODE: base mode 1, all 8x8 */
+  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x17u); /* TM: BG1|BG2|BG3|OBJ (unchanged base main screen) */
+  CHECK(boot_peek16(snes, 0x1F58u) == 0x0003u); /* BG1HOFS = BG1HOFS_MOSAIC_VAL */
+  CHECK(boot_peek16(snes, 0x1F5Au) == 0x0002u); /* BG1VOFS = BG1VOFS_MOSAIC_VAL */
+  CHECK(boot_peek8(snes, 0x1F75u) == 0x51u);    /* EXT_MOSAIC = MOSAIC_VAL */
   free(snes);
   free(img);
 }
@@ -354,16 +356,8 @@ static void case_boot_frame_tile16_control(void) {
   CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
   CHECK(boot_peek16(snes, 0x1F03u) == 0x0000u);
   CHECK(boot_peek8(snes, 0x1F4Cu) == 1u);
-  /* variant scene shadows: BGMODE $51 (BG2 8x8), the rest as the positive tile16 variant */
-  CHECK(boot_peek8(snes, 0x1F50u) == 0x51u); /* BGMODE: BG2 bit 5 cleared */
-  CHECK(boot_peek8(snes, 0x1F51u) == 0x10u); /* BG1SC */
-  CHECK(boot_peek8(snes, 0x1F52u) == 0x14u); /* BG2SC */
-  CHECK(boot_peek8(snes, 0x1F53u) == 0x18u); /* BG3SC */
-  CHECK(boot_peek8(snes, 0x1F54u) == 0x65u); /* BG12NBA */
-  CHECK(boot_peek8(snes, 0x1F55u) == 0x07u); /* BG34NBA */
-  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x07u); /* TM: BG1|BG2|BG3 */
-  CHECK(boot_peek8(snes, 0x1F74u) == 0x00u); /* HDMAEN */
-  /* the BG2 probe coordinates fall to the backdrop: BG2 is 8x8, so x 32..47 reads map columns 4/5 */
+  /* the BG2 probe coordinates fall to the backdrop: BG2 is 8x8, so x 32..47 reads map columns 4/5.
+   * Checked before the scene shadows so a swapped ROM fails on a pixel assertion. */
   CHECK(ppu_pixel(&snes->state, 32u, 0u) == 0x6208u); /* BG2 stored TL quadrant -> backdrop */
   CHECK(ppu_pixel(&snes->state, 40u, 0u) == 0x6208u); /* BG2 +1 quadrant -> backdrop */
   CHECK(ppu_pixel(&snes->state, 32u, 8u) == 0x6208u); /* BG2 +16 quadrant -> backdrop */
@@ -377,6 +371,15 @@ static void case_boot_frame_tile16_control(void) {
   CHECK(ppu_pixel(&snes->state, 72u, 0u) == 0x0300u); /* BG3 TR */
   CHECK(ppu_pixel(&snes->state, 64u, 8u) == 0x6000u); /* BG3 BL */
   CHECK(ppu_pixel(&snes->state, 72u, 8u) == 0x6208u); /* BG3 BR: blank -> backdrop */
+  /* variant scene shadows: BGMODE $51 (BG2 8x8), the rest as the positive tile16 variant */
+  CHECK(boot_peek8(snes, 0x1F50u) == 0x51u); /* BGMODE: BG2 bit 5 cleared */
+  CHECK(boot_peek8(snes, 0x1F51u) == 0x10u); /* BG1SC */
+  CHECK(boot_peek8(snes, 0x1F52u) == 0x14u); /* BG2SC */
+  CHECK(boot_peek8(snes, 0x1F53u) == 0x18u); /* BG3SC */
+  CHECK(boot_peek8(snes, 0x1F54u) == 0x65u); /* BG12NBA */
+  CHECK(boot_peek8(snes, 0x1F55u) == 0x07u); /* BG34NBA */
+  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x07u); /* TM: BG1|BG2|BG3 */
+  CHECK(boot_peek8(snes, 0x1F74u) == 0x00u); /* HDMAEN */
   free(snes);
   free(img);
 }
@@ -403,13 +406,8 @@ static void case_boot_frame_mosaic_control(void) {
   CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
   CHECK(boot_peek16(snes, 0x1F03u) == 0x0000u);
   CHECK(boot_peek8(snes, 0x1F4Cu) == 1u);
-  /* variant scene shadows: base registers, the nonzero scroll, and the cleared raw $2106 */
-  CHECK(boot_peek8(snes, 0x1F50u) == 0x01u);     /* BGMODE: base mode 1, all 8x8 */
-  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x17u);     /* TM: BG1|BG2|BG3|OBJ */
-  CHECK(boot_peek16(snes, 0x1F58u) == 0x0003u);  /* BG1HOFS = BG1HOFS_MOSAIC_VAL */
-  CHECK(boot_peek16(snes, 0x1F5Au) == 0x0002u);  /* BG1VOFS = BG1VOFS_MOSAIC_VAL */
-  CHECK(boot_peek8(snes, 0x1F75u) == 0x00u);     /* EXT_MOSAIC = MOSAIC_CONTROL_VAL */
-  /* the BG1 origin probe now reads the actual-pixel stripe colour, not the origin colour */
+  /* the BG1 origin probe now reads the actual-pixel stripe colour, not the origin colour. Checked
+   * before the scene shadows so a swapped ROM fails on a pixel assertion. */
   CHECK(ppu_pixel(&snes->state, 7u, 0u) == 0x03FFu);
   CHECK(ppu_pixel(&snes->state, 7u, 0u) != 0x20C4u);
   /* the window/math decision is still evaluated at the actual pixel */
@@ -418,6 +416,12 @@ static void case_boot_frame_mosaic_control(void) {
   /* the OBJ and the unmosaicked BG3 probe are unchanged */
   CHECK(ppu_pixel(&snes->state, 63u, 100u) == 0x7C1Fu);
   CHECK(ppu_pixel(&snes->state, 160u, 112u) == 0x03FFu);
+  /* variant scene shadows: base registers, the nonzero scroll, and the cleared raw $2106 */
+  CHECK(boot_peek8(snes, 0x1F50u) == 0x01u);     /* BGMODE: base mode 1, all 8x8 */
+  CHECK(boot_peek8(snes, 0x1F6Fu) == 0x17u);     /* TM: BG1|BG2|BG3|OBJ */
+  CHECK(boot_peek16(snes, 0x1F58u) == 0x0003u);  /* BG1HOFS = BG1HOFS_MOSAIC_VAL */
+  CHECK(boot_peek16(snes, 0x1F5Au) == 0x0002u);  /* BG1VOFS = BG1VOFS_MOSAIC_VAL */
+  CHECK(boot_peek8(snes, 0x1F75u) == 0x00u);     /* EXT_MOSAIC = MOSAIC_CONTROL_VAL */
   free(snes);
   free(img);
 }

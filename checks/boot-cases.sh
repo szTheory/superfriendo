@@ -162,7 +162,8 @@ expect_fail boot.frame XKQ_BOOT_ROM "$WR"
 expect_fail boot.frame-control XKQ_BOOT_FRAME_CONTROL "$NORMAL"
 expect_fail boot.wrong-register XKQ_BOOT_WRONG_REGISTER "$NORMAL"
 # BOOT-01/02/03 variant controls: each positive variant case must fail on its changed-register control and the
-# base scene, and each control case must fail on the positive variant (so the asserted pixels are non-vacuous).
+# base scene, and each control case must fail on the positive variant. Each variant case checks its pixels
+# before its scene shadows, so every swap fails on a pixel assertion and so proves the pixels are non-vacuous.
 expect_fail boot.frame-tile16 XKQ_BOOT_TILE16 "$TLC"
 expect_fail boot.frame-tile16 XKQ_BOOT_TILE16 "$NORMAL"
 expect_fail boot.frame-tile16-control XKQ_BOOT_TILE16_CONTROL "$TL"
