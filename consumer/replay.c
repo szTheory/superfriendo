@@ -2,7 +2,7 @@
  * xkq-replay - replays an input recording through the installed xkq facade (plan 01-05, RUN-02).
  *
  *   xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]
- *              [--expect PATH] [--alloc-fill HEX]
+ *              [--expect PATH] [--alloc-fill HEX] [--allow-nonsilent-audio]
  *   xkq-replay [--vectors PATH] --sha256-selftest-only
  *
  * At startup the SHA-256 helper is proven against the vectors file (default: sha256.vectors next
@@ -22,6 +22,12 @@
  * byte before returning it (plan 01-07, D-37b allocator-poison differential). Run lines printed before
  * the progress lines: seed=HEX16 and seed_source=recording; L0 keeps its original power-on label,
  * while S0 prints the candidate power-on/model, IPL, silent-audio and APU-port assumptions.
+ *
+ * --allow-nonsilent-audio (owner authorization, option A, 2026-12-10) skips ONLY the per-byte S0
+ * silence assertion (`s0.audio-nonsilent`) for a guest that is deliberately authored to sound. Every
+ * S0 count, format and time check and every other refusal is unchanged, and the default stays strict:
+ * without the flag a non-zero S0 sample byte is still refused. It relaxes one observation check for a
+ * named diagnostic guest; it is not a hardware, audio-fidelity or compatibility claim.
  *
  * The recording is parsed HERE (consumer/recording.c); the core only receives (port, state, at).
  * Each replay is create -> load(seed from the recording) -> run -> destroy with no carried state.
@@ -1528,7 +1534,7 @@ static int throughput_clock_now(struct timespec *out) {
 
 static const char *s0_audio_chunk_error(const xkq_audio_desc *desc, uint64_t expected_samples,
                                         uint64_t expected_time, const uint8_t *bytes,
-                                        uint32_t byte_count, int present) {
+                                        uint32_t byte_count, int present, int allow_nonsilent) {
   uint64_t expected_bytes;
   uint32_t i;
   if (present == 0) return "s0.audio-missing";
@@ -1542,8 +1548,10 @@ static const char *s0_audio_chunk_error(const xkq_audio_desc *desc, uint64_t exp
   if (desc->rate != XKQ_S0_AUDIO_RATE_HZ || desc->channels != 2u ||
       desc->format != XKQ_AUDIO_FORMAT_S16LE_STEREO) return "s0.audio-format";
   if (desc->time_consumed != expected_time) return "s0.audio-time";
-  for (i = 0u; i < byte_count; i++) {
-    if (bytes[i] != 0u) return "s0.audio-nonsilent";
+  if (allow_nonsilent == 0) {
+    for (i = 0u; i < byte_count; i++) {
+      if (bytes[i] != 0u) return "s0.audio-nonsilent";
+    }
   }
   return NULL;
 }
@@ -1653,7 +1661,7 @@ static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc,
 static int usage(void) {
   fprintf(stderr,
           "usage: xkq-run|xkq-replay --content PATH --recording PATH [--profile ID] [--expect PATH]\n"
-          "                       [--expect-refusal ID] [--vectors PATH]\n"
+          "                       [--expect-refusal ID] [--vectors PATH] [--allow-nonsilent-audio]\n"
           "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH]]\n"
           "                       [--measure-throughput --package-manifest PATH]\n"
           "                       [--snapshot-at N|end --snapshot-out FILE]... [--resume FILE]\n"
@@ -1868,9 +1876,9 @@ static int snap_hook(const xkq_machine *m, snap_options *opt, uint64_t chunk_ind
 }
 
 static int run(const rec_recording *rec, const uint8_t *content, uint32_t content_size, expect *ex,
-               int judge, int audio_mutation, output_context *output, int measure_throughput,
-               replay_metrics *metrics, uint64_t *elapsed_ns, char replay_digests[3][65],
-               snap_options *snap, const snap_resume *resume) {
+               int judge, int audio_mutation, int allow_nonsilent_audio, output_context *output,
+               int measure_throughput, replay_metrics *metrics, uint64_t *elapsed_ns,
+               char replay_digests[3][65], snap_options *snap, const snap_resume *resume) {
   counting cnt = {0u, 0u, 0u, -1};
   xkq_allocator alloc;
   xkq_machine *m = NULL;
@@ -2218,7 +2226,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       }
       if (s0 != 0) {
         audio_error = s0_audio_chunk_error(&ad, expected_audio_chunk, p.time_consumed,
-                                           buf, observed_bytes, audio_present);
+                                           buf, observed_bytes, audio_present, allow_nonsilent_audio);
         if (audio_error != NULL) {
           printf("FAIL-REASON: %s\n", audio_error);
           printf("audio-detail chunk=%" PRIu64 " samples=%u expected-samples=%" PRIu64
@@ -2718,6 +2726,7 @@ int main(int argc, char **argv) {
   int rc;
   int s0 = 0;
   int audio_mutation = AUDIO_MUTATION_NONE;
+  int allow_nonsilent_audio = 0;
   snap_options snap_opt;
   snap_resume resume_state;
   trace_options trace_opt;
@@ -2773,6 +2782,10 @@ int main(int argc, char **argv) {
 #endif
     if (strcmp(argv[i], "--measure-throughput") == 0) {
       measure_throughput = 1;
+      continue;
+    }
+    if (strcmp(argv[i], "--allow-nonsilent-audio") == 0) {
+      allow_nonsilent_audio = 1;
       continue;
     }
     if (i + 1 >= argc) return usage();
@@ -2884,7 +2897,7 @@ int main(int argc, char **argv) {
   if (trace_active != 0 &&
       (expect_path != NULL || output_directory != NULL || profile_record_path != NULL || package_manifest_path != NULL ||
        workload_content_sha256 != NULL || measure_throughput != 0 || want_refusal != NULL || snap_opt.count != 0u ||
-       audio_mutation != AUDIO_MUTATION_NONE)) return usage();
+       audio_mutation != AUDIO_MUTATION_NONE || allow_nonsilent_audio != 0)) return usage();
   if (workload_content_sha256 != NULL &&
       (output_directory == NULL || package_manifest_path == NULL || !hex_value_string(workload_content_sha256, 64u)))
     return usage();
@@ -3132,7 +3145,7 @@ int main(int argc, char **argv) {
   }
 
   rc = run(&g_rec, content, (uint32_t)content_len, &g_exp, expect_path != NULL, audio_mutation,
-           &output, measure_throughput, &metrics, &elapsed_ns, replay_digests,
+           allow_nonsilent_audio, &output, measure_throughput, &metrics, &elapsed_ns, replay_digests,
            snap_active != 0 ? &snap_opt : NULL, resume_active != 0 ? &resume_state : NULL);
   free(content);
   free(resume_state.bytes);

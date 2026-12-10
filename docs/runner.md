@@ -89,6 +89,25 @@ interpolation is an original B-spline, not the hardware gaussian table. A matchi
 proves artifact identity only; it does not prove content permission, hardware
 accuracy or game compatibility.
 
+## Non-silent diagnostic audio (S0 only, opt-in)
+
+By default an S0 run requires every published audio byte to be zero and refuses a non-zero
+byte with `FAIL-REASON: s0.audio-nonsilent` (exit 1). That default is unchanged.
+
+`--allow-nonsilent-audio` (owner authorization, option A, 2026-12-10) skips **only** that
+per-byte silence assertion, for a named diagnostic guest that is deliberately authored to
+sound (the original `boot-live` S-DSP driver). Every other S0 audio check is still enforced:
+missing audio (`s0.audio-missing`), sample count and byte length (`s0.audio-count`,
+`s0.audio-truncated`, `s0.audio-range`), format/rate/channels (`s0.audio-format`) and
+consumed time (`s0.audio-time`). The flag changes no recording, expectation, digest or
+other refusal, and it is rejected together with trace mode.
+
+The flag relaxes one observation check for a deliberately sounding guest. It is not a
+hardware, audio-fidelity or compatibility claim: the audio is still the model's stream
+under `hardware_accuracy=model-not-qualified`. A run that passes with the flag has proved
+that the model produced non-zero samples of the expected size and timing, not that any
+sound is correct or audible on hardware.
+
 ## Snapshot capture and resume (S0 only, experimental)
 
 `--snapshot-at N --snapshot-out FILE` (repeatable pairs, at most four) writes the
@@ -288,8 +307,9 @@ creation.
 
 The moved-package consumer runs these rules against the installed header for S0, including
 report/progress/video/audio boundaries, zero-sample null audio, pre-load lifecycle status,
-allocation failures and refused reloads compared with a fresh peer. S0 audio remains a counted
-silence model; these contracts say nothing about waveform generation.
+allocation failures and refused reloads compared with a fresh peer. S0 audio remains a
+counted silence model by default; `--allow-nonsilent-audio` is an opt-in observation
+relaxation for the named diagnostic guest above, not a waveform-fidelity contract.
 
 The runner exclusively creates the requested output directory with restrictive
 permissions. It refuses an existing directory or symlink destination and leaves
