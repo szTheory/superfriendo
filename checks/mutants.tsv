@@ -554,6 +554,13 @@ trace-read-slot-mask	c/core/sys.c	ordinal & (uint64_t)(XKQ_TRACE_RECORDS - 1u)	o
 #     the leaked pins_emx is serialized, and the restore clears pins_emx; the next chunk's out-of-step trace pin (and so
 #     the serialized trace fold) differs. The existing snap.* cases in that row's set detect the same leak by
 #     capture/restore/serialize, and no other existing row's code path is exercised by a new case.
+#
+# Phase 28 plan 28-04 zero-new-mutant ruling (D-07): Phase 28 adds no core logic. The Mode 1 16x16 quadrant, flip,
+#   $2106 mosaic origin, size and enable rules already exist and are killed by the five Phase 22 rows below
+#   (sys-m1-bg16-quadrant, sys-m1-bg16-flip, sys-mosaic-origin, sys-mosaic-size, sys-mosaic-enable). The new
+#   boot-tile16/boot-mosaic end-to-end wiring and the two changed-register controls (boot-tile16-control,
+#   boot-mosaic-control) are covered by the mandatory direct-core cases and their swapped-ROM pairings, not by
+#   additional mutants. EXPECT_MUTANTS stays 101 and the five rows below are unchanged.
 sys-m1-bg16-quadrant	c/core/sys.c	  tile = ((entry & 0x03FFu) + qx + qy * 16u) & 0x3FFu;	  tile = ((entry & 0x03FFu) + qx + qy * 1u) & 0x3FFu;	core=ppu.mode1-bg16-flip,ppu.mode1-bg16-quadrants,ppu.mode1-bg16-wrap
 sys-m1-bg16-flip	c/core/sys.c	cell_col = 7u - cell_col;	cell_col = (8u - cell_col) & 7u;	core=ppu.mode1-bg16-flip,ppu.mosaic-flip
 sys-mosaic-origin	c/core/sys.c	fx = snes_mosaic_origin(x, msize);	fx = snes_mosaic_origin((x + s->snes_ppu_hofs[bg]) & 0x3FFu, msize);	core=ppu.mosaic-origin
