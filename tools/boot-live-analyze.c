@@ -34,7 +34,7 @@
  *
  * Usage:
  *   boot-live-analyze video CONSTS INPUTS VIDEO_RAW --frames N
- *   boot-live-analyze audio CONSTS AUDIO_S16LE --mode measure|assert|silent [--hz FREQ]
+ *   boot-live-analyze audio CONSTS AUDIO_S16LE --mode measure|assert|silent
  *   boot-live-analyze selftest
  */
 #include <inttypes.h>
@@ -773,7 +773,7 @@ static int selftest_main(void) {
 static int usage(void) {
   fprintf(stderr,
           "usage: boot-live-analyze video CONSTS INPUTS VIDEO_RAW --frames N\n"
-          "       boot-live-analyze audio CONSTS AUDIO_S16LE --mode measure|assert|silent [--hz FREQ]\n"
+          "       boot-live-analyze audio CONSTS AUDIO_S16LE --mode measure|assert|silent\n"
           "       boot-live-analyze selftest\n");
   return 2;
 }
@@ -817,8 +817,6 @@ static int cmd_audio(int argc, char **argv) {
   for (i = 4; i < argc; i++) {
     if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) {
       mode = argv[++i];
-    } else if (strcmp(argv[i], "--hz") == 0 && i + 1 < argc) {
-      i++; /* accepted for a future pinned measurement; measure already prints the frequency it used */
     } else {
       return usage();
     }
