@@ -2648,19 +2648,31 @@ oracle_fail:
   return 0;
 }
 
-/* Guest report: the last xkq:guest line after seven runs must be the Phase 23 model/hand report
- * (fixtures/boot/consts.inc:142-159, expected-boot.expect:3-9). The guest mutation expects 0x600e. */
+/* Guest report: the last xkq:guest line after seven runs must equal the direct-core report bytes built by
+ * load_boot_expected for the loaded content (fixtures/boot/expected-<variant>.expect: report-version 1,
+ * verdict 0x600d, failures 0, ppu_tile 1). The expected line is derived field-by-field from
+ * g_boot_expected[last].report[] rather than hardcoded, so a drift in the module's field order or source
+ * shows up here. The guest mutation flips one derived field (verdict) so the control fails for its own reason. */
 static int check_boot_guest(boot_signal mutation) {
   char expected[512];
   char observed[512];
-  unsigned verdict = mutation == BOOT_SIGNAL_GUEST ? 0x600eu : 0x600du;
+  const uint8_t *r = g_boot_expected[BOOT_FRAMES - 1u].report;
+  unsigned verdict = (unsigned)(r[1] | ((unsigned)r[2] << 8));
   int written;
   if (g_mock.log_overflow != 0u ||
       !boot_last_log_line(observed, sizeof observed, "xkq:guest run=")) return 0;
+  if (mutation == BOOT_SIGNAL_GUEST) verdict ^= 1u; /* one derived field, for its own reason */
   written = snprintf(expected, sizeof expected,
-                     "xkq:guest run=%u version=1 verdict=0x%04x failures=0x0000 manual=0x0000"
-                     " auto=0x0000 flags=0x0000 nmi=0 irq=0 dma=1",
-                     BOOT_FRAMES, verdict);
+                     "xkq:guest run=%u version=%u verdict=0x%04x failures=0x%04x manual=0x%04x"
+                     " auto=0x%04x flags=0x%04x nmi=%u irq=%u ppu_tile=%u",
+                     BOOT_FRAMES, (unsigned)r[0], verdict,
+                     (unsigned)(r[3] | ((unsigned)r[4] << 8)),
+                     (unsigned)(r[5] | ((unsigned)r[6] << 8)),
+                     (unsigned)(r[7] | ((unsigned)r[8] << 8)),
+                     (unsigned)(r[9] | ((unsigned)r[10] << 8)),
+                     (unsigned)(r[11] | ((unsigned)r[12] << 8)),
+                     (unsigned)(r[13] | ((unsigned)r[14] << 8)),
+                     (unsigned)(r[15] & 1u));
   if (written < 0 || (size_t)written >= sizeof expected) return 0;
   return strcmp(observed, expected) == 0;
 }

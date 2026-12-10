@@ -273,7 +273,7 @@ static uint32_t xkq_retro_read_report(void) {
     return 0u;
   }
   xkq_retro_log(RETRO_LOG_INFO,
-                "xkq:guest run=%" PRIu64 " version=%u verdict=0x%04x failures=0x%04x manual=0x%04x auto=0x%04x flags=0x%04x nmi=%u irq=%u dma=%u\n",
+                "xkq:guest run=%" PRIu64 " version=%u verdict=0x%04x failures=0x%04x manual=0x%04x auto=0x%04x flags=0x%04x nmi=%u irq=%u ppu_tile=%u\n",
                 g_retro.run_count, (unsigned)report[0], (unsigned)xkq_retro_u16le(&report[1]),
                 (unsigned)xkq_retro_u16le(&report[3]), (unsigned)xkq_retro_u16le(&report[5]),
                 (unsigned)xkq_retro_u16le(&report[7]), (unsigned)xkq_retro_u16le(&report[9]),
