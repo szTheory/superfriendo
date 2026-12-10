@@ -850,6 +850,137 @@ class SceneControlTests(unittest.TestCase):
                     default_child.wait(timeout=2)
                 owner_module.stop_owned_child(default_child, executable=sys.executable)
 
+    def test_valid_export_reaches_observed_with_one_confirmation(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-export-observe-") as directory:
+            root = Path(directory).resolve()
+            export = self._write_screen_export(root)
+            inventory = self._screen_inventory(
+                [{"id": "owner-window", "pid": 4100}, {"id": "task-window", "pid": 4101}]
+            )
+            child = self._screen_child(root)
+            with patch.object(owner_module, "child_identity", return_value=True), patch.object(
+                owner_module, "inventory_host", return_value=inventory
+            ), patch.object(owner_module, "confirm_visible_screen", return_value=True) as confirm:
+                signals = owner_module.observe_attributed_child(
+                    child,
+                    executable="/synthetic/RetroArch",
+                    helper="/synthetic/window-helper",
+                    route_expected=self._screen_route(),
+                    deadline_at=130.0,
+                    clock=lambda: 100.0,
+                    screen_frame=lambda: owner_module._read_screen_frame(
+                        export, root=root, deadline_at=time.monotonic() + 5.0
+                    ),
+                )
+            self.assertEqual(signals["visible_screen"], "observed")
+            confirm.assert_called_once()
+
+    def test_missing_or_defective_export_stays_not_observed_without_prompt(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="phase21-export-failclosed-") as directory:
+            root = Path(directory).resolve()
+            malformed = self._write_screen_export(
+                root, header=self._screen_export_header(width=255)
+            )
+            inventory = self._screen_inventory(
+                [{"id": "owner-window", "pid": 4100}, {"id": "task-window", "pid": 4101}]
+            )
+            providers = {
+                "missing": lambda: None,
+                "malformed-mapping": lambda: {
+                    "width": 256,
+                    "height": 224,
+                    "pixel_format": "bgr565",
+                    "frame": self._screen_export_payload(),
+                    "backdrop": 0x4438,
+                    "forced_blank": None,
+                },
+                "short-payload": lambda: {
+                    "width": 256,
+                    "height": 224,
+                    "pixel_format": "rgb565",
+                    "frame": b"",
+                    "backdrop": 0x4438,
+                    "forced_blank": None,
+                },
+                "reader-defect": lambda: owner_module._read_screen_frame(
+                    malformed, root=root, deadline_at=time.monotonic() + 5.0
+                ),
+            }
+            for label, provider in providers.items():
+                with self.subTest(case=label), patch.object(
+                    owner_module, "child_identity", return_value=True
+                ), patch.object(
+                    owner_module, "inventory_host", return_value=inventory
+                ), patch.object(
+                    owner_module, "confirm_visible_screen", return_value=True
+                ) as confirm:
+                    child = self._screen_child(root)
+                    signals = owner_module.observe_attributed_child(
+                        child,
+                        executable="/synthetic/RetroArch",
+                        helper="/synthetic/window-helper",
+                        route_expected=self._screen_route(),
+                        deadline_at=130.0,
+                        clock=lambda: 100.0,
+                        screen_frame=provider,
+                    )
+                self.assertEqual(signals["visible_screen"], "not-observed")
+                confirm.assert_not_called()
+
+    def test_v2_observation_record_carries_no_frame_bytes(self) -> None:
+        controls = {
+            name: "passed"
+            for name in (
+                "transaction",
+                "sram_preflight",
+                "sram_case",
+                "candidate_prepare",
+                "libretro_contract",
+            )
+        }
+        signals = {name: "not-observed" for name in transaction_module.SIGNALS}
+        signals["visible_screen"] = "observed"
+        signals["video"] = "observed"
+        signals["guest_progress"] = "observed"
+        record = owner_module.build_observation_record(
+            stage="run",
+            status="eligible",
+            reason="none",
+            controls=controls,
+            admission_status="admitted",
+            admission_reason="none",
+            scene_status="eligible",
+            scene_reason="none",
+            areas={area: "supported" for area in AREAS},
+            effects={"install": 1, "launch": 1, "shutdown": 1, "restore": 0},
+            attempt_state="consumed",
+            attempt_count=1,
+            signals=signals,
+            screen_classification="game-authored",
+        )
+        self.assertTrue(transaction_module.validate_observation_record_v2(record))
+        self.assertEqual(set(record), transaction_module._OBSERVATION_KEYS_V2)
+        self.assertEqual(
+            record["perceptual"],
+            {"owner_confirmed": True, "screen_kind": "game-authored"},
+        )
+        for extra in ("frame", "frame_sha256"):
+            with self.subTest(extra=extra):
+                mutated = dict(record)
+                mutated[extra] = b"\x00" * 8 if extra == "frame" else "0" * 64
+                self.assertFalse(
+                    transaction_module.validate_observation_record_v2(mutated)
+                )
+
+    def test_production_source_uses_the_export_callable_and_not_the_former_provider(
+        self,
+    ) -> None:
+        source = inspect.getsource(owner_module)
+        self.assertIn("screen_frame=lambda: _read_screen_frame(export", source)
+        self.assertNotIn('screen_frame=inputs.get("screen_frame")', source)
+        self.assertNotIn("os.environ[", source)
+        self.assertNotIn("os.environ.update(", source)
+
     def test_neutral_input_keeps_input_and_guest_response_not_established(self) -> None:
         neutral = "\n".join(
             [
