@@ -239,7 +239,8 @@ static void derive_variant(const char *variant, const uint8_t ack[4], int len, e
   e->ppu = 1; /* the CGRAM readback matches the authored backdrop in every variant */
   e->ext_frame = 1;
   memset(e->ext_ack, 0, 4);
-  if (!strcmp(variant, "boot") || !strcmp(variant, "boot-wrong-register") || !strcmp(variant, "boot-tile16")) {
+  if (!strcmp(variant, "boot") || !strcmp(variant, "boot-wrong-register") || !strcmp(variant, "boot-tile16") ||
+      !strcmp(variant, "boot-mosaic")) {
     e->failure = 0;
     e->ext_sig = sig;
     e->ext_cmd = cmd;
@@ -316,12 +317,16 @@ typedef struct {
   const char *variant;
   shadow_map map[12];
   int count;
+  /* optional single extra shadow emitted after the base block (the mosaic variant's EXT_MOSAIC); NULL = none */
+  const char *extra_label;
+  const char *extra_shadow;
+  const char *extra_value;
 } variant_shadow;
 
 static const variant_shadow k_variant_shadows[] = {
     {"boot-wrong-register",
      {{"CGWSEL_VAL", "CGWSEL_WRONG"}, {"CGADSUB_VAL", "CGADSUB_WRONG"}},
-     2},
+     2, NULL, NULL, NULL},
     {"boot-tile16",
      {{"BGMODE_VAL", "BGMODE_TILE16_VAL"},
       {"BG1SC_VAL", "BG1SC_TILE16_VAL"},
@@ -333,7 +338,10 @@ static const variant_shadow k_variant_shadows[] = {
       {"CGWSEL_VAL", "CGWSEL_OFF"},
       {"CGADSUB_VAL", "CGADSUB_OFF"},
       {"HDMAEN_VAL", "HDMAEN_OFF"}},
-     10},
+     10, NULL, NULL, NULL},
+    {"boot-mosaic",
+     {{"BG1HOFS_VAL", "BG1HOFS_MOSAIC_VAL"}, {"BG1VOFS_VAL", "BG1VOFS_MOSAIC_VAL"}},
+     2, "scene-mosaic", "EXT_MOSAIC", "MOSAIC_VAL"},
 };
 
 static unsigned shadow_value(const char *variant, const char *value_name) {
@@ -439,6 +447,14 @@ int main(int argc, char **argv) {
         printf("assert %s guest.wram.%04lx.2 == 0x%04x\n", k_shadows[si].label, con(k_shadows[si].shadow), v);
       else
         printf("assert %s guest.wram.%04lx.1 == 0x%02x\n", k_shadows[si].label, con(k_shadows[si].shadow), v & 0xFFu);
+    }
+    /* optional per-variant extra shadow (the mosaic variant's raw $2106 byte), emitted only when declared */
+    for (si = 0; si < sizeof k_variant_shadows / sizeof k_variant_shadows[0]; si++) {
+      if (strcmp(k_variant_shadows[si].variant, variant) != 0) continue;
+      if (k_variant_shadows[si].extra_label != NULL)
+        printf("assert %s guest.wram.%04lx.1 == 0x%02x\n", k_variant_shadows[si].extra_label,
+               con(k_variant_shadows[si].extra_shadow),
+               (unsigned)(con(k_variant_shadows[si].extra_value) & 0xFFu));
     }
     return 0;
   }

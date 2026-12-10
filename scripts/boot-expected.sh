@@ -17,13 +17,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 BD=${BOOT_DIR:-$ROOT/fixtures/boot}
 CC=${CC:-clang}
 VARIANT=boot
-VARIANTS="boot boot-tile16"
+VARIANTS="boot boot-tile16 boot-mosaic"
 
 # pin_for VARIANT: the committed ROM-pin filename of a variant (base rom.sha256, others rom-<short>.sha256)
 pin_for() {
   case "$1" in
     boot) echo rom.sha256 ;;
     boot-tile16) echo rom-tile16.sha256 ;;
+    boot-mosaic) echo rom-mosaic.sha256 ;;
     *) echo "rom-$1.sha256" ;;
   esac
 }

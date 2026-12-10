@@ -1,0 +1,49 @@
+# Hand-derived pixel assertions for the boot-mosaic $2106 scene (BOOT-02), asserted on the model-derived
+# last static frame (video.f6, the 7th frame read at end=2371177). Derived by hand from fixtures/boot/consts.inc
+# and the inline art in fixtures/boot/boot-guest.s, never from the model output (tools/boot-model.c) and never
+# from an emulator run.
+#
+# Model rules (c/core/sys.c:1071-1117, tests/core/ppu_cases_mosaic.h):
+#   $2106 = $51: nibble 5 -> block size 6, bit 0 -> BG1 mosaicked only (BG2/BG3 unmosaicked, all on the main
+#   screen via the unchanged base TM $17). The grid is screen-anchored: origin(v) = v - v % 6. For an enabled
+#   layer the BG fetch (scroll, map, tile, palette, tile-priority) is evaluated at the block origin, while the
+#   window and the priority comparison are evaluated at the actual pixel. OBJ is never mosaicked.
+#
+# Colour: SNES 15-bit BGR = R + 32*G + 1024*B at full brightness (INIDISP $0F), so no scaling.
+#   CGRAM 1 = 0x168a (10,20,5), CGRAM 2 = 0x20c4 (4,6,8), CGRAM 5 = 0x03ff (31,31,0), CGRAM 129 = 0x7c1f.
+#
+# Scene (consts.inc + boot-guest.s): BG1 keeps the base bar (map columns 0..11 = screen x 0..95, tile 1,
+# palette 0) but tile 1 is overwritten with a vertical stripe: column c -> index [1,2,5][c % 3], so the stripe
+# colours are 1 -> CGRAM 1, 2 -> CGRAM 2, 5 -> CGRAM 5. BG1 scroll HOFS = BG1HOFS_MOSAIC_VAL = 3,
+# VOFS = BG1VOFS_MOSAIC_VAL = 2. The base colour window W1 = [0,63] and colour math (CGWSEL $10 prevent outside
+# W1, CGADSUB $01 add BG1, HDMA COLDATA blue k = min(y/16, 12)) are kept, so the fetch is at the origin but the
+# window/math decision is at the actual pixel. One 16x16 OBJ (priority 3, palette 0) is moved to x 62..77,
+# y 96..111 over the BG1 bar. BG2 map columns 12..19 (x 96..159) = tile 2 palette 0; BG3 map columns 20..27
+# (x 160..223) = tile 1 palette 1 (CGRAM 5); every other map cell is entry 0 (transparent).
+#
+# (1) screen-anchored block origin: a nonzero scroll moves the fetched pixel, not the block boundary.
+#   (7,0): origin = (7 - 7%6, 0) = (6,0); fetch adds scroll -> (6+3, 0+2) = (9,2): map column 1 (tile 1),
+#   within-tile column 9&7 = 1 -> stripe index 2 -> CGRAM 2 = 0x20c4. y=0 -> band 0 -> blue 0, x=7 inside W1,
+#   so the math adds nothing: 0x20c4. A scroll-anchored origin would compute ((7+3)-((7+3)%6))-3 = 3 and fetch
+#   column 6 -> stripe index 1 -> 0x168a; an unmosaicked fetch at x=7 would read column 2 -> stripe index 5.
+assert mosaic-origin video.f6.px(7,0) == 0x20c4
+# (2) actual-pixel window/colour-math decision: a block crossing the window boundary W1 = [0,63].
+#   origin(63) = origin(64) = 60. (63,112): origin = (60, 112-112%6) = (60,108); fetch -> (63,110): map column 7
+#   (tile 1), within-tile column 7 -> stripe index 2 -> CGRAM 2 (4,6,8). x=63 inside W1, y=112 -> band 7 ->
+#   blue 7 -> (4,6,15) = 4 + 6*32 + 15*1024 = 15556 = 0x3cc4. (64,112): same origin fetch -> CGRAM 2, but x=64
+#   is outside W1, so the math is prevented -> 0x20c4. A window evaluated at the origin (60) would keep both
+#   inside and give 0x3cc4 at (64,112).
+assert mosaic-window-inside video.f6.px(63,112) == 0x3cc4
+assert mosaic-window-outside video.f6.px(64,112) == 0x20c4
+# (3) OBJ is never mosaicked. The 16x16 OBJ covers x 62..77, y 96..111; (63,100) is inside it (dy = 4,
+#   column 1 -> tile 0 solid index 1 -> CGRAM 128 + 0*16 + 1 = 129 = 0x7c1f), priority 3 (rank 10) beats the
+#   BG1 low rank 6. The BG1 block origin for (63,100) is (60,96), which is outside the sprite (x < 62): a
+#   mosaicked OBJ would sample transparent at x=60 and the BG1 origin colour would show instead. That BG1
+#   colour is CGRAM 2 (4,6,8) with y=100 -> band 6 -> blue 6 -> (4,6,14) = 14532 = 0x38c4.
+assert mosaic-obj video.f6.px(63,100) == 0x7c1f
+# (4) asymmetric per-layer enable: BG1 mosaicked (bit 0), BG2 unmosaicked (bit 1 clear), both on the main
+#   screen. (160,112): BG2 map column 160>>3 = 20 is entry 0 (transparent), so the unmosaicked BG3 (column 20,
+#   tile 1 palette 1 -> CGRAM 5 = 0x03ff) shows; x=160 is outside W1 and BG3 is not colour-math enabled.
+#   If BG2 were mosaicked, origin(160) = 156 -> BG2 column 19 -> tile 2 palette 0 -> CGRAM 2 = 0x20c4, whose
+#   BG2 low rank 5 beats the BG3 low rank 1, so the pixel would be 0x20c4. Probes (1)/(2) show BG1 is mosaicked.
+assert mosaic-asym-bg3 video.f6.px(160,112) == 0x03ff

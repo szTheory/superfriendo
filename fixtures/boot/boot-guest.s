@@ -442,6 +442,42 @@ Reset:
   stz OAMADDH
   DMA0 $00, $04, Assets+ASSET_OAM, ASSET_OAM_SIZE
 
+.ifdef VARIANT_MOSAIC
+  ; ============================ $2106 mosaic scene (BOOT-02) ============================
+  ; Purely additive: the base build assembles none of this block. BG1 keeps the base map/character bases
+  ; and the base bar; only its tile 1 is overwritten with a vertical stripe pattern so the screen-anchored
+  ; block origin fetch is visible. A nonzero BG1 scroll moves the fetched pixel without moving the block
+  ; boundary. $2106 = $51 (6x6, BG1 only). The base colour window [0,63]/colour math (CGWSEL $10, CGADSUB
+  ; $01, HDMA blue add) is kept, so the fetch is at the block origin while the window/math decision is at
+  ; the actual pixel. TM stays the base $17 (BG1-BG3 + OBJ). This block sits before the base HDMA channel-0
+  ; setup: its channel-0 DMA uploads reuse DMAP0/BBAD0/A1T0L/A1B0, and the base setup that follows
+  ; re-initialises channel 0 for the COLDATA gradient (otherwise the HDMA table would be clobbered).
+  ; overwrite BG1 tile 1 (char base byte $4000 -> word $2000; tile 1 = byte $4020 = word $2010)
+  ldx #$2010
+  stx VMADDL
+  DMA0 $01, $18, MosaicTile1, MOSAIC_TILE_SIZE
+  ; nonzero BG1 scroll (write-twice latch: low byte then high byte)
+  lda #BG1HOFS_MOSAIC_VAL
+  sta BG1HOFS
+  stz BG1HOFS
+  lda #BG1VOFS_MOSAIC_VAL
+  sta BG1VOFS
+  stz BG1VOFS
+  ; 6x6 block, BG1 enabled only (BG2/BG3 stay unmosaicked on the main screen)
+  lda #MOSAIC_VAL
+  sta MOSAIC
+  ; move the 16x16 OBJ over the mosaicked BG1 bar: OAM slot 0 = x, y, tile, attr (priority 3, palette 0)
+  stz OAMADDL
+  stz OAMADDH
+  lda #OBJ_MOSAIC_X
+  sta OAMDATA
+  lda #OBJ_MOSAIC_Y
+  sta OAMDATA
+  stz OAMDATA
+  lda #OBJ_MOSAIC_ATTR
+  sta OAMDATA
+.endif
+
   ; HDMA channel 0: direct, one byte per line to COLDATA ($2132), table in the ROM bank
   stz DMAP0
   lda #$32
@@ -526,40 +562,6 @@ Reset:
   lda #$11
   sta CGADD
   DMA0 $00, $22, Tile16CgBg2, 8
-.endif
-
-.ifdef VARIANT_MOSAIC
-  ; ============================ $2106 mosaic scene (BOOT-02) ============================
-  ; Purely additive: the base build assembles none of this block. BG1 keeps the base map/character bases
-  ; and the base bar; only its tile 1 is overwritten with a vertical stripe pattern so the screen-anchored
-  ; block origin fetch is visible. A nonzero BG1 scroll moves the fetched pixel without moving the block
-  ; boundary. $2106 = $51 (6x6, BG1 only). The base colour window [0,63]/colour math (CGWSEL $10, CGADSUB
-  ; $01, HDMA blue add) is kept, so the fetch is at the block origin while the window/math decision is at
-  ; the actual pixel. TM stays the base $17 (BG1-BG3 + OBJ).
-  ; overwrite BG1 tile 1 (char base byte $4000 -> word $2000; tile 1 = byte $4020 = word $2010)
-  ldx #$2010
-  stx VMADDL
-  DMA0 $01, $18, MosaicTile1, MOSAIC_TILE_SIZE
-  ; nonzero BG1 scroll (write-twice latch: low byte then high byte)
-  lda #BG1HOFS_MOSAIC_VAL
-  sta BG1HOFS
-  stz BG1HOFS
-  lda #BG1VOFS_MOSAIC_VAL
-  sta BG1VOFS
-  stz BG1VOFS
-  ; 6x6 block, BG1 enabled only (BG2/BG3 stay unmosaicked on the main screen)
-  lda #MOSAIC_VAL
-  sta MOSAIC
-  ; move the 16x16 OBJ over the mosaicked BG1 bar: OAM slot 0 = x, y, tile, attr (priority 3, palette 0)
-  stz OAMADDL
-  stz OAMADDH
-  lda #OBJ_MOSAIC_X
-  sta OAMDATA
-  lda #OBJ_MOSAIC_Y
-  sta OAMDATA
-  stz OAMDATA
-  lda #OBJ_MOSAIC_ATTR
-  sta OAMDATA
 .endif
 
   ; clear forced blank during vblank: poll $4212 bit 7, then INIDISP = $0F (display on, full brightness)

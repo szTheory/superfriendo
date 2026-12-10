@@ -69,11 +69,11 @@ ROM_SHA=$(sha256_of "$OUT/boot-guest.sfc")
 ROM_SIZE=32768
 
 # ---- recording in the repo replay format (consumer/recording.h): profile s0-ntsc-lorom, master-clock units.
-# The positive variants (boot, boot-tile16) have no input events; the model derives the end. Control variants
-# build a ROM and identity record but write no recording.
+# The positive variants (boot, boot-tile16, boot-mosaic) have no input events; the model derives the end. Control
+# variants build a ROM and identity record but write no recording.
 RECORDING_SHA=""
 case "$VARIANT" in
-  boot|boot-tile16)
+  boot|boot-tile16|boot-mosaic)
     END=$(/bin/bash "$ROOT/scripts/boot-expected.sh" --end "$VARIANT") || exit 1
     printf 'XKQR 1\nprofile=s0-ntsc-lorom\ntime_unit=master-clock\ncontent_sha256=%s\ncontent_size=%s\nseed=0123456789abcdef\nend=%s\n---\n' \
       "$ROM_SHA" "$ROM_SIZE" "$END" > "$OUT/$VARIANT.xkqr" || exit 2

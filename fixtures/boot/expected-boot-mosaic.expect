@@ -1,0 +1,53 @@
+# Derived by tools/boot-model.c from consts.inc + inputs.spec + assets.spec; never from an emulator run.
+# variant=boot-mosaic; recording end=2371177; video.frames=7 (last frame 6).
+assert report-version guest.report.version == 1
+assert report-verdict guest.report.verdict == 0x600d
+assert report-failure guest.report.failure_bits == 0x0000
+assert report-ppu guest.report.ppu_tile_result == 1
+assert report-nmi guest.report.nmi_count == 0
+assert video-frames video.frames == 7
+assert requested-progress progress.ticks >= 2371177
+# Extended boot block at $7E:1F40 (guest.wram.ADDR.WIDTH, little-endian).
+assert ext-magic guest.wram.1f40.2 == 0x424f
+assert ext-signature guest.wram.1f42.2 == 0xbbaa
+assert ext-command guest.wram.1f44.1 == 0xcc
+assert ext-index guest.wram.1f45.1 == 18
+assert ext-ack0 guest.wram.1f46.1 == 0x5a
+assert ext-ack1 guest.wram.1f47.1 == 0xa5
+assert ext-ack2 guest.wram.1f48.1 == 0xc3
+assert ext-ack3 guest.wram.1f49.1 == 0x3c
+assert ext-scene guest.wram.1f4a.2 == 0x6208
+assert ext-frame guest.wram.1f4c.1 == 1
+assert ext-failure guest.wram.1f4d.2 == 0x0000
+# Scene shadows at $7E:1F50 (the values the guest wrote; the wrong-register variant changes CGWSEL/CGADSUB).
+assert scene-bgmode guest.wram.1f50.1 == 0x01
+assert scene-bg1sc guest.wram.1f51.1 == 0x00
+assert scene-bg2sc guest.wram.1f52.1 == 0x04
+assert scene-bg3sc guest.wram.1f53.1 == 0x08
+assert scene-bg12nba guest.wram.1f54.1 == 0x32
+assert scene-bg34nba guest.wram.1f55.1 == 0x04
+assert scene-obsel guest.wram.1f56.1 == 0x03
+assert scene-bg1hofs guest.wram.1f58.2 == 0x0003
+assert scene-bg1vofs guest.wram.1f5a.2 == 0x0002
+assert scene-bg2hofs guest.wram.1f5c.2 == 0x0000
+assert scene-bg2vofs guest.wram.1f5e.2 == 0x0000
+assert scene-bg3hofs guest.wram.1f60.2 == 0x0000
+assert scene-bg3vofs guest.wram.1f62.2 == 0x0000
+assert scene-cgwsel guest.wram.1f64.1 == 0x10
+assert scene-cgadsub guest.wram.1f65.1 == 0x01
+assert scene-w12sel guest.wram.1f66.1 == 0x00
+assert scene-w34sel guest.wram.1f67.1 == 0x00
+assert scene-wobjsel guest.wram.1f68.1 == 0x20
+assert scene-wh0 guest.wram.1f69.1 == 0x00
+assert scene-wh1 guest.wram.1f6a.1 == 0x3f
+assert scene-wh2 guest.wram.1f6b.1 == 0x00
+assert scene-wh3 guest.wram.1f6c.1 == 0x00
+assert scene-wbglog guest.wram.1f6d.1 == 0x00
+assert scene-wobjlog guest.wram.1f6e.1 == 0x00
+assert scene-tm guest.wram.1f6f.1 == 0x17
+assert scene-ts guest.wram.1f70.1 == 0x00
+assert scene-tmw guest.wram.1f71.1 == 0x00
+assert scene-tsw guest.wram.1f72.1 == 0x00
+assert scene-inidisp guest.wram.1f73.1 == 0x0f
+assert scene-hdmaen guest.wram.1f74.1 == 0x01
+assert scene-mosaic guest.wram.1f75.1 == 0x51
