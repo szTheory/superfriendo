@@ -3028,18 +3028,318 @@ static int boot_export_prepare_repo_path(const char *refused_path) {
   return 1;
 }
 
+/* --case boot-export-control: failed-assertion bits returned by check_boot_export. The positive case
+ * requires zero; each control requires its own intended bit, so a mutation that fails to set that bit is a
+ * missed control rather than a pass. */
+enum {
+  BOOT_EXPORT_CHECK_PRESENCE = 1u << 0,
+  BOOT_EXPORT_CHECK_SIZE = 1u << 1,
+  BOOT_EXPORT_CHECK_HEADER = 1u << 2,
+  BOOT_EXPORT_CHECK_NAMED = 1u << 3,
+  BOOT_EXPORT_CHECK_PIXELS = 1u << 4,
+  BOOT_EXPORT_CHECK_DISTINCT = 1u << 5,
+  BOOT_EXPORT_CHECK_DELIVERY = 1u << 6
+};
+
+typedef enum boot_export_control {
+  BOOT_EXPORT_CONTROL_MISSING = 0,
+  BOOT_EXPORT_CONTROL_SHORT = 1,
+  BOOT_EXPORT_CONTROL_FORMAT = 2,
+  BOOT_EXPORT_CONTROL_VACUOUS = 3,
+  BOOT_EXPORT_CONTROL_REFUSED = 4
+} boot_export_control;
+
+/* The seven hand-derived RGB565 values, converted from the authored 15-bit pixels by rgb565_from_raw:
+ * BG1 raw 0x168a -> 0x5525, BG2 raw 0x20c4 -> 0x2188, BG3 raw 0x03ff -> 0xFFE0, OBJ raw 0x7c1f -> 0xF81F,
+ * backdrop raw 0x6208 -> 0x4438, gradient mid raw 0x328a -> 0x552C, gradient end raw 0x468a -> 0x5531. */
+static const boot_named_pixel boot_export_named[] = {
+  {80u, 40u, UINT32_C(0x5525)},
+  {128u, 112u, UINT32_C(0x2188)},
+  {192u, 112u, UINT32_C(0xFFE0)},
+  {232u, 72u, UINT32_C(0xF81F)},
+  {248u, 112u, UINT32_C(0x4438)},
+  {32u, 112u, UINT32_C(0x552C)},
+  {32u, 207u, UINT32_C(0x5531)}
+};
+
+/* Validate the sidecar at presence_path and the seven-frame delivery. Returns the set of failed assertion
+ * bits (zero means every assertion passed). The presence assertion is the lstat: when no file exists the
+ * content assertions are skipped, so the missing and refused controls fail for the presence reason alone. */
+static uint32_t check_boot_export(const char *presence_path, int *assertions_ran) {
+  uint32_t bits = 0u;
+  struct stat info;
+  FILE *file = NULL;
+  uint8_t header[32];
+  static uint8_t seen[65536];
+  uint32_t i;
+  uint32_t distinct = 0u;
+  const uint32_t last = BOOT_FRAMES - 1u;
+  *assertions_ran = 1;
+  if (lstat(presence_path, &info) != 0) {
+    bits |= BOOT_EXPORT_CHECK_PRESENCE;
+    goto delivery;
+  }
+  if (!S_ISREG(info.st_mode) || S_ISLNK(info.st_mode) || info.st_uid != getuid() ||
+      info.st_nlink != 1 || (info.st_mode & (mode_t)0777) != (mode_t)0600) {
+    bits |= BOOT_EXPORT_CHECK_PRESENCE;
+    goto delivery;
+  }
+  if (info.st_size != (off_t)(32 + MOCK_RAW_BYTES)) bits |= BOOT_EXPORT_CHECK_SIZE;
+  file = fopen(presence_path, "rb");
+  if (file == NULL) {
+    bits |= BOOT_EXPORT_CHECK_SIZE;
+    goto delivery;
+  }
+  if (fread(header, 1u, sizeof header, file) != sizeof header ||
+      fread(g_boot_export_payload, 1u, sizeof g_boot_export_payload, file) !=
+          sizeof g_boot_export_payload) {
+    bits |= BOOT_EXPORT_CHECK_SIZE;
+    goto close_delivery;
+  }
+  if (fgetc(file) != EOF) bits |= BOOT_EXPORT_CHECK_SIZE;
+  if (memcmp(header, "XKQFRM1", 7u) != 0 || header[7] != 0u ||
+      read_u32le(&header[8]) != 1u || read_u32le(&header[12]) != MOCK_WIDTH ||
+      read_u32le(&header[16]) != MOCK_HEIGHT || read_u32le(&header[20]) != MOCK_RAW_STRIDE ||
+      read_u32le(&header[24]) != 1u ||
+      read_u32le(&header[28]) != (uint32_t)rgb565_from_raw(g_boot_shadow_raw) ||
+      read_u32le(&header[28]) != UINT32_C(0x4438))
+    bits |= BOOT_EXPORT_CHECK_HEADER;
+  for (i = 0u; i < (uint32_t)(sizeof boot_export_named / sizeof boot_export_named[0]); ++i) {
+    uint32_t at = boot_export_named[i].y * MOCK_WIDTH + boot_export_named[i].x;
+    if (read_u16le(&g_boot_export_payload[(size_t)at * 2u]) != (uint16_t)boot_export_named[i].pixel)
+      bits |= BOOT_EXPORT_CHECK_NAMED;
+  }
+  memset(seen, 0, sizeof seen);
+  for (i = 0u; i < MOCK_PIXELS; ++i) {
+    uint16_t exported = read_u16le(&g_boot_export_payload[(size_t)i * 2u]);
+    uint16_t raw = read_u16le(&g_boot_expected[last].video[(size_t)i * 2u]);
+    if (exported != rgb565_from_xrgb(g_boot.xrgb[last][i]) || exported != rgb565_from_raw(raw))
+      bits |= BOOT_EXPORT_CHECK_PIXELS;
+    if ((raw & UINT16_C(0x8000)) != 0u || g_boot.xrgb[last][i] != to_xrgb(raw))
+      bits |= BOOT_EXPORT_CHECK_PIXELS;
+    if (exported != (uint16_t)0x4438 && seen[exported] == 0u) {
+      seen[exported] = 1u;
+      distinct++;
+    }
+  }
+  if (distinct < 8u) bits |= BOOT_EXPORT_CHECK_DISTINCT;
+close_delivery:
+  if (file != NULL && fclose(file) != 0) bits |= BOOT_EXPORT_CHECK_SIZE;
+delivery:
+  if (g_mock.video_calls != BOOT_FRAMES || g_boot.callback_errors != 0u ||
+      g_mock.duplicate_video_calls != 0u)
+    bits |= BOOT_EXPORT_CHECK_DELIVERY;
+  return bits;
+}
+
+/* Create the per-control parent directory (0700) if needed and unconditionally unlink the target, so no
+ * file left by the positive case or an earlier control can satisfy the presence assertion. */
+static int boot_export_prepare_path(const char *export_path) {
+  char parent[4096];
+  size_t length = strlen(export_path);
+  size_t slash = length;
+  while (slash > 0u && export_path[slash - 1u] != '/') slash--;
+  if (slash == 0u || slash > sizeof parent - 1u) return 0;
+  memcpy(parent, export_path, slash - 1u);
+  parent[slash - 1u] = '\0';
+  if (parent[0] == '\0') return 0;
+  if (mkdir(parent, (mode_t)0700) != 0 && errno != EEXIST) return 0;
+  if (unlink(export_path) != 0 && errno != ENOENT) return 0;
+  return 1;
+}
+
+/* Derive the refused control's repo target: <export_path parent>/repo/frame.rgb565. */
+static int boot_export_repo_target(const char *export_path, char *out, size_t capacity) {
+  char parent[4096];
+  size_t length = strlen(export_path);
+  size_t slash = length;
+  int written;
+  while (slash > 0u && export_path[slash - 1u] != '/') slash--;
+  if (slash == 0u || slash > sizeof parent - 1u) return 0;
+  memcpy(parent, export_path, slash - 1u);
+  parent[slash - 1u] = '\0';
+  if (parent[0] == '\0') return 0;
+  written = snprintf(out, capacity, "%s/repo/frame.rgb565", parent);
+  return written >= 0 && (size_t)written < capacity;
+}
+
+/* Swap the two bytes of pixel 0 in the payload: a byte-order defect the pixel-equality assertion must catch. */
+static int boot_export_swap_pixel0(const char *path) {
+  uint8_t pixel[2];
+  uint8_t swap;
+  FILE *file = fopen(path, "r+b");
+  if (file == NULL) return 0;
+  if (fseek(file, 32L, SEEK_SET) != 0 || fread(pixel, 1u, 2u, file) != 2u ||
+      fseek(file, 32L, SEEK_SET) != 0) {
+    (void)fclose(file);
+    return 0;
+  }
+  swap = pixel[0];
+  pixel[0] = pixel[1];
+  pixel[1] = swap;
+  if (fwrite(pixel, 1u, 2u, file) != 2u) {
+    (void)fclose(file);
+    return 0;
+  }
+  return fclose(file) == 0;
+}
+
+/* Overwrite the payload with the backdrop value repeated: a vacuous frame the distinct-count assertion must
+ * catch. 0x4438 is stored little-endian as 0x38, 0x44. */
+static int boot_export_fill_backdrop(const char *path) {
+  uint8_t row[MOCK_RAW_STRIDE];
+  FILE *file;
+  uint32_t i;
+  size_t written = 0u;
+  for (i = 0u; i < MOCK_RAW_STRIDE; i += 2u) {
+    row[i] = 0x38u;
+    row[i + 1u] = 0x44u;
+  }
+  file = fopen(path, "r+b");
+  if (file == NULL) return 0;
+  if (fseek(file, 32L, SEEK_SET) != 0) {
+    (void)fclose(file);
+    return 0;
+  }
+  while (written < (size_t)MOCK_RAW_BYTES) {
+    size_t chunk = sizeof row;
+    if ((size_t)MOCK_RAW_BYTES - written < chunk) chunk = (size_t)MOCK_RAW_BYTES - written;
+    if (fwrite(row, 1u, chunk, file) != chunk) {
+      (void)fclose(file);
+      return 0;
+    }
+    written += chunk;
+  }
+  return fclose(file) == 0;
+}
+
+static int parse_boot_export_control(const char *name, boot_export_control *out) {
+  if (strcmp(name, "missing") == 0) *out = BOOT_EXPORT_CONTROL_MISSING;
+  else if (strcmp(name, "short") == 0) *out = BOOT_EXPORT_CONTROL_SHORT;
+  else if (strcmp(name, "format") == 0) *out = BOOT_EXPORT_CONTROL_FORMAT;
+  else if (strcmp(name, "vacuous") == 0) *out = BOOT_EXPORT_CONTROL_VACUOUS;
+  else if (strcmp(name, "refused") == 0) *out = BOOT_EXPORT_CONTROL_REFUSED;
+  else return 0;
+  return 1;
+}
+
+/* --case boot-export-control: run the same seven-frame session, apply exactly one mutation, then require the
+ * factored assertion to fail for that mutation's own bit. A detected mutation prints
+ * FAIL-REASON: libretro.boot-frame-export-<control> and exits 1; a missed mutation prints
+ * libretro.boot-frame-export-control-missed <control> and exits 2; a setup failure exits 2 with its own
+ * setup token. The refused control only touches a task-scratch fake .git, never the real repository. */
+static int run_boot_export_control(const char *module_path, const char *fault_path,
+                                   const char *content_path, const char *export_path,
+                                   const char *control_name) {
+  boot_export_control control;
+  uint32_t intended;
+  uint32_t bits = 0u;
+  const char *presence = export_path;
+  const char *export_value = export_path;
+  char repo_path[4096];
+  void *module = NULL;
+  void *fault_module = NULL;
+  mock_api api;
+  struct retro_game_info game = {0};
+  size_t content_size = 0u;
+  uint32_t run;
+  int assertions_ran = 0;
+  int session_ran = 0;
+  int result;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_boot_capture();
+  if (!parse_boot_export_control(control_name, &control)) {
+    fprintf(stderr, "FAIL-REASON: libretro.boot-frame-export-control-mode %s\n", control_name);
+    return 2;
+  }
+  if (!boot_export_prepare_path(export_path)) goto setup;
+  if (control == BOOT_EXPORT_CONTROL_REFUSED) {
+    if (!boot_export_repo_target(export_path, repo_path, sizeof repo_path)) goto setup;
+    if (!boot_export_prepare_repo_path(repo_path)) goto setup;
+    if (unlink(repo_path) != 0 && errno != ENOENT) goto setup;
+    presence = repo_path;
+    export_value = repo_path;
+  }
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto setup;
+  g_content_size = content_size;
+  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
+      api.api_version() != RETRO_API_VERSION) goto setup;
+  if (control != BOOT_EXPORT_CONTROL_MISSING) {
+    if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565", export_value, 1) != 0) goto setup;
+  }
+  if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
+    (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+    goto setup;
+  }
+  for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+  session_ran = 1;
+  switch (control) {
+    case BOOT_EXPORT_CONTROL_MISSING:
+      break; /* the env var was unset, so no file was written */
+    case BOOT_EXPORT_CONTROL_SHORT:
+      if (truncate(export_path, (off_t)(32 + MOCK_RAW_BYTES - 1u)) != 0) goto setup;
+      break;
+    case BOOT_EXPORT_CONTROL_FORMAT:
+      if (!boot_export_swap_pixel0(export_path)) goto setup;
+      break;
+    case BOOT_EXPORT_CONTROL_VACUOUS:
+      if (!boot_export_fill_backdrop(export_path)) goto setup;
+      break;
+    case BOOT_EXPORT_CONTROL_REFUSED:
+      if (sram_refusal_log_count("xkq:error code=frame-export reason=repo-path\n") != 1) goto missed;
+      break;
+    default:
+      goto setup;
+  }
+  switch (control) {
+    case BOOT_EXPORT_CONTROL_MISSING:
+    case BOOT_EXPORT_CONTROL_REFUSED:
+      intended = BOOT_EXPORT_CHECK_PRESENCE;
+      break;
+    case BOOT_EXPORT_CONTROL_SHORT:
+      intended = BOOT_EXPORT_CHECK_SIZE;
+      break;
+    case BOOT_EXPORT_CONTROL_FORMAT:
+      intended = BOOT_EXPORT_CHECK_PIXELS;
+      break;
+    case BOOT_EXPORT_CONTROL_VACUOUS:
+      intended = BOOT_EXPORT_CHECK_DISTINCT;
+      break;
+    default:
+      intended = 0u;
+      break;
+  }
+  bits = check_boot_export(presence, &assertions_ran);
+  if (session_ran != 0 && assertions_ran != 0 && (bits & intended) != 0u) {
+    fprintf(stderr, "FAIL-REASON: libretro.boot-frame-export-%s\n", control_name);
+    result = 1;
+    goto cleanup;
+  }
+missed:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-frame-export-control-missed %s\n", control_name);
+  result = 2;
+  goto cleanup;
+setup:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-frame-export-control-setup %s\n", control_name);
+  result = 2;
+cleanup:
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+    (void)dlclose(module);
+  }
+  if (fault_module != NULL) (void)dlclose(fault_module);
+  return result;
+}
+
 static int run_boot_export_case(const char *module_path, const char *fault_path, const char *content_path,
                                 const char *export_path, const char *refused_path) {
-  static const boot_named_pixel export_named[] = {
-    {80u, 40u, UINT32_C(0x5525)},   /* BG1 raw 0x168a: r5=10 g6=41 b5=5 */
-    {128u, 112u, UINT32_C(0x2188)}, /* BG2 raw 0x20c4: r5=4 g6=12 b5=8 */
-    {192u, 112u, UINT32_C(0xFFE0)}, /* BG3 raw 0x03ff: r5=31 g6=63 b5=0 */
-    {232u, 72u, UINT32_C(0xF81F)},  /* OBJ raw 0x7c1f: r5=31 g6=0 b5=31 */
-    {248u, 112u, UINT32_C(0x4438)}, /* backdrop raw 0x6208: r5=8 g6=33 b5=24 */
-    {32u, 112u, UINT32_C(0x552C)},  /* gradient mid raw 0x328a: r5=10 g6=41 b5=12 */
-    {32u, 207u, UINT32_C(0x5531)}   /* gradient end raw 0x468a: r5=10 g6=41 b5=17 */
-  };
-  static uint8_t seen[65536];
   void *module = NULL;
   void *fault_module = NULL;
   mock_api api;
@@ -3047,10 +3347,9 @@ static int run_boot_export_case(const char *module_path, const char *fault_path,
   size_t content_size = 0u;
   uint32_t run;
   uint32_t i;
-  uint32_t distinct = 0u;
-  uint8_t header[32];
   struct stat info;
-  FILE *file = NULL;
+  int assertions_ran = 0;
+  uint32_t bits;
   int result = 1;
   const uint32_t last = BOOT_FRAMES - 1u;
   g_case_mode = 1u;
@@ -3071,47 +3370,8 @@ static int run_boot_export_case(const char *module_path, const char *fault_path,
   }
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
   (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
-  if (lstat(export_path, &info) != 0 || !S_ISREG(info.st_mode) || S_ISLNK(info.st_mode) ||
-      info.st_uid != getuid() || info.st_nlink != 1 ||
-      (info.st_mode & (mode_t)0777) != (mode_t)0600 ||
-      info.st_size != (off_t)(32 + MOCK_RAW_BYTES)) goto evidence;
-  file = fopen(export_path, "rb");
-  if (file == NULL) goto evidence;
-  if (fread(header, 1u, sizeof header, file) != sizeof header) goto evidence;
-  if (fread(g_boot_export_payload, 1u, sizeof g_boot_export_payload, file) != sizeof g_boot_export_payload)
-    goto evidence;
-  if (fgetc(file) != EOF) goto evidence;
-  if (fclose(file) != 0) {
-    file = NULL;
-    goto evidence;
-  }
-  file = NULL;
-  if (memcmp(header, "XKQFRM1", 7u) != 0 || header[7] != 0u ||
-      read_u32le(&header[8]) != 1u || read_u32le(&header[12]) != MOCK_WIDTH ||
-      read_u32le(&header[16]) != MOCK_HEIGHT || read_u32le(&header[20]) != MOCK_RAW_STRIDE ||
-      read_u32le(&header[24]) != 1u) goto evidence;
-  if (read_u32le(&header[28]) != (uint32_t)rgb565_from_raw(g_boot_shadow_raw) ||
-      read_u32le(&header[28]) != UINT32_C(0x4438)) goto evidence;
-  for (i = 0u; i < (uint32_t)(sizeof export_named / sizeof export_named[0]); ++i) {
-    uint32_t at = export_named[i].y * MOCK_WIDTH + export_named[i].x;
-    if (read_u16le(&g_boot_export_payload[(size_t)at * 2u]) != (uint16_t)export_named[i].pixel)
-      goto evidence;
-  }
-  memset(seen, 0, sizeof seen);
-  for (i = 0u; i < MOCK_PIXELS; ++i) {
-    uint16_t exported = read_u16le(&g_boot_export_payload[(size_t)i * 2u]);
-    uint16_t raw = read_u16le(&g_boot_expected[last].video[(size_t)i * 2u]);
-    if (exported != rgb565_from_xrgb(g_boot.xrgb[last][i]) || exported != rgb565_from_raw(raw))
-      goto evidence;
-    if ((raw & UINT16_C(0x8000)) != 0u || g_boot.xrgb[last][i] != to_xrgb(raw)) goto evidence;
-    if (exported != (uint16_t)0x4438 && seen[exported] == 0u) {
-      seen[exported] = 1u;
-      distinct++;
-    }
-  }
-  if (distinct < 8u) goto evidence;
-  if (g_mock.video_calls != BOOT_FRAMES || g_boot.callback_errors != 0u ||
-      g_mock.duplicate_video_calls != 0u) goto evidence;
+  bits = check_boot_export(export_path, &assertions_ran);
+  if (bits != 0u || assertions_ran == 0) goto evidence;
   /* Second seven-frame session: the export path sits under a directory with a .git child, so the
    * adapter must refuse before creating anything and still deliver every frame. */
   if (!boot_export_prepare_repo_path(refused_path)) goto setup;
@@ -3141,7 +3401,6 @@ setup:
   fprintf(stderr, "FAIL-REASON: libretro.boot-frame-export-evidence\n");
   result = 2;
 cleanup:
-  if (file != NULL) (void)fclose(file);
   if (module != NULL) {
     mock_api cleanup_api;
     if (load_api(module, &cleanup_api)) cleanup_api.deinit();
@@ -3585,13 +3844,15 @@ int main(int argc, char **argv) {
     return run_boot_control(argv[3], argv[4], argv[5], argv[6]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-export") == 0)
     return run_boot_export_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
+  if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-export-control") == 0)
+    return run_boot_export_control(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
     return run_sram_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 4 && strcmp(argv[1], "--control") == 0)
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
