@@ -1128,8 +1128,9 @@ two facade entries `xkq_snapshot` and `xkq_restore` that only loop and map statu
   `snapshot.reserved`, `snapshot.field`, `snapshot.fault` (zero words, `pad0` in {0,4}, CPU ranges; the complete per-field range table is plan 11-02) and `snapshot.facade`
   (plan 11-02). Check order: size, trailer CRC, header fields, payload validation, commit; a refusal changes nothing.
 - Excluded from the payload by design and reset by every restore to their `xkq_core_sys_init` values: trace ring, `trace_count`, `trace_mark`, `trace_fold`,
-  `trace_overflow`, `sync_policy`, `snes_line_obj_color`, `snes_line_obj_prio`, `snes_ppu_math_pad`, `snes_reserved0`, `snes_reserved`, `snes_apu_pad`. `sizeof(xkq_core_sys)` is
-  pinned at 529744 by a `_Static_assert` in `c/core/sys.h` and by case `snap.size-pin`: a struct change needs a format-version decision and a write_state/read_state edit.
+  `trace_overflow`, `sync_policy`, `snes_line_obj_color`, `snes_line_obj_prio`, `snes_ppu_math_pad`, `snes_reserved0`, `snes_reserved`, `snes_apu_pad`, and the
+  Phase 31 first-fault provenance block `fault_code`, `fault_stage`, `fault_pc`, `fault_pbr`, `fault_opcode`, `fault_clock`, `cpu_opcode`, `fault_pad`. `sizeof(xkq_core_sys)` is
+  pinned at 529792 by a `_Static_assert` in `c/core/sys.h` and by case `snap.size-pin`: a struct change needs a format-version decision and a write_state/read_state edit.
 - Binding: CRC-32C detects accidental damage only and is trivially forgeable; the content CRC in the header is not a binding to the cartridge. Identity is the runner's
   SHA-256 sidecar (plan 11-03).
 - Cases (all in `checks/core-tests.expected`): `snap.crc32c-vector`, `snap.roundtrip-tracer`, `snap.write-read-write`, `snap.read-write-identity` (random payload round trip for
@@ -1825,7 +1826,7 @@ Translation (one expression, `c/core/bus.inc`, selected by the cart mapping tag 
 no ROM below `$8000` in `$00-$3F` and `$80-$BF`, none in `$7E`/`$7F`. The LoROM formula and its acceptance set are untouched: `xkq_core_snes_validate` and `xkq_core_snes_power_on` are the (mapping 0,
 `sram_allowed` 0) wrappers, and the frozen pin `cart.lorom-validate-pin` (49 hand-patched images, committed and passing before any line of the validator changed) still passes.
 Cart block: `xkq_core_cart` after the ROM view in `xkq_core_snes` (mapping, `sram_size`, `sram_allowed`, one reserved word, `sram[32768]`), envelope storage that no snapshot serializes;
-`sizeof(xkq_core_sys)` 529744 and the snapshot size 528476 are unchanged; power-on zero-fills the whole array on every load.
+`sizeof(xkq_core_sys)` 529792 and the snapshot size 528476 are unchanged; power-on zero-fills the whole array on every load.
 
 Table rows (cases `cart.hirom-peek-table`, `cart.hirom-peek-128k`, `cart.lorom-map-unchanged`; literal expected values, each row with an alias audit against a `<< 15` shift, a `0x1F` mask and the
 LoROM formula; rows and their source status from `docs/cart-map-sources.md`):
