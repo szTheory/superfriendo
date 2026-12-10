@@ -838,9 +838,10 @@ static int xkq_retro_write_all(int fd, const uint8_t *bytes, size_t length) {
 }
 
 /* Writes the published frame as a 32-byte header plus 256x224 little-endian RGB565 bytes through a
- * <path>.tmp.<pid> file (O_EXCL|O_NOFOLLOW, 0600, fsync, atomic rename). No allocation: the header
- * and the 512-byte row buffer are stack objects. A failure logs one fixed token, removes the temp
- * file and leaves video/audio delivery untouched. */
+ * <path>.tmp.<pid> file (O_EXCL|O_NOFOLLOW, fchmod 0600, fsync, atomic rename). The mode is pinned
+ * with fchmod rather than left to open's 0600 & ~umask because the harness reader and the mock both
+ * require exactly 0600. No allocation: the header and the 512-byte row buffer are stack objects. A
+ * failure logs one fixed token, removes the temp file and leaves video/audio delivery untouched. */
 static void xkq_retro_export_frame(void) {
   static const uint8_t magic[8] = {'X', 'K', 'Q', 'F', 'R', 'M', '1', 0u};
   const char *path = g_retro.frame_export_path;
@@ -880,6 +881,12 @@ static void xkq_retro_export_frame(void) {
   fd = open(temp_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
   if (fd < 0) {
     xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=open-failed\n");
+    return;
+  }
+  if (fchmod(fd, 0600) != 0) {
+    (void)close(fd);
+    (void)unlink(temp_path);
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=mode-failed\n");
     return;
   }
   if (xkq_retro_write_all(fd, header, sizeof header) != 0) {
