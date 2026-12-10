@@ -9,11 +9,13 @@
  * The sparse expect file proves named pixels; this tool proves the rule across every live frame and
  * the whole audio window without exceeding the consumer's 64-assert expectation limit:
  *
- *   video  every published frame f in [LIVE_FIRST_VIDEO_FRAME, frames-1] shows exactly one 16x16
- *          object at x = ((f - LIVE_FIRST_VIDEO_FRAME) & LIVE_X_MASK) * LIVE_PIXEL_STEP, every object
- *          pixel equals LiveColours[((f - LIVE_FIRST_VIDEO_FRAME) >> LIVE_PHASE_SHIFT) & 3], no table
+ *   video  every published frame f in [LIVE_FIRST_VIDEO_FRAME - 1, frames-1] shows exactly one 16x16
+ *          object at x = ((f - LIVE_GUEST_ORIGIN) & LIVE_X_MASK) * LIVE_PIXEL_STEP, every object
+ *          pixel equals LiveColours[((f - LIVE_GUEST_ORIGIN) >> LIVE_PHASE_SHIFT) & 3], no table
  *          colour appears outside the object rectangle, consecutive live frames differ, and frames
- *          LIVE_PERIOD apart are byte-identical.
+ *          LIVE_PERIOD apart are byte-identical. The two quantities are separate: LIVE_GUEST_ORIGIN
+ *          maps the 0-based video index to the guest frame it publishes, and LIVE_FIRST_VIDEO_FRAME - 1
+ *          is the first 0-based video index that carries an object.
  *   audio  size/sample-count validation before indexing; --mode silent requires every S16 sample
  *          zero; --mode measure reports samples, first_nonzero, nonzero, RMS and the Goertzel
  *          magnitudes at the expected tone and its neighbours (LIVE_AUDIO_TOLERANCE_HZ away);
@@ -149,7 +151,8 @@ static long input_value(const char *path, const char *want, int *found) {
 /* ---- the live model ---- */
 typedef struct livecfg {
   long width, height;
-  long first; /* LIVE_FIRST_VIDEO_FRAME: the first 0-based video index that carries guest frame 0 */
+  long first;  /* first analysed 0-based video index: LIVE_FIRST_VIDEO_FRAME - 1 (video.fN is snes_frame_id N+1) */
+  long origin; /* LIVE_GUEST_ORIGIN: the guest frame published at video.fN is N - origin */
   long xmask, step, shift, period, obj_y;
   unsigned colours[LIVE_TABLE];
 } livecfg;
@@ -173,9 +176,12 @@ static void load_cfg(const char *consts, const char *inputs, livecfg *c) {
     fprintf(stderr, "boot-live-analyze: LIVE_FIRST_VIDEO_FRAME not found in %s\n", inputs);
     exit(2);
   }
+  c->first -= 1; /* the 0-based video index of the first published object frame */
+  c->origin = con("LIVE_GUEST_ORIGIN");
   if (c->width <= 0 || c->height <= 0 || c->xmask <= 0 || c->step <= 0 || c->shift < 0 || c->period <= 0 ||
-      c->obj_y < 0 || c->obj_y + OBJ_SIZE > c->height) {
-    fprintf(stderr, "boot-live-analyze: implausible LIVE_* geometry in %s\n", consts);
+      c->obj_y < 0 || c->obj_y + OBJ_SIZE > c->height || c->first < 0 || c->origin < 0 ||
+      c->first < c->origin) {
+    fprintf(stderr, "boot-live-analyze: implausible LIVE_* geometry in %s or %s\n", consts, inputs);
     exit(2);
   }
 }
@@ -221,11 +227,11 @@ static enum vreason check_frames(const livecfg *c, const uint8_t *data, long fra
   long f;
   size_t stride = (size_t)c->width * 2u;
   if (frames <= c->first) {
-    snprintf(detail, dsz, "--frames %ld leaves no live frame after LIVE_FIRST_VIDEO_FRAME %ld", frames, c->first);
+    snprintf(detail, dsz, "--frames %ld leaves no live frame at or after index %ld", frames, c->first);
     return VR_FRAMES;
   }
   for (f = c->first; f < frames; f++) {
-    long guest = f - c->first;
+    long guest = f - c->origin;
     long x = (guest & c->xmask) * c->step;
     long cols, y, xp;
     unsigned colour = c->colours[(unsigned)((guest >> c->shift) & 3)];
@@ -299,7 +305,7 @@ static enum vreason check_video(const livecfg *c, const uint8_t *data, size_t si
   uint64_t want = (uint64_t)frames * (uint64_t)c->width * (uint64_t)c->height * 2u;
   enum vreason r;
   if (frames <= c->first) {
-    snprintf(detail, dsz, "--frames %ld leaves no live frame after LIVE_FIRST_VIDEO_FRAME %ld", frames, c->first);
+    snprintf(detail, dsz, "--frames %ld leaves no live frame at or after index %ld", frames, c->first);
     return VR_FRAMES;
   }
   if ((uint64_t)size != want) {
@@ -351,11 +357,9 @@ static void audio_window(uint64_t *start, uint64_t *n) {
   }
 }
 
-/* check_audio_size: validate size and sample count before indexing. */
-static enum areason check_audio_size(size_t size, uint64_t *samples_out, char *detail, size_t dsz) {
+/* check_audio_size_plain: alignment and non-emptiness only (the silent proof has no tone window). */
+static enum areason check_audio_size_plain(size_t size, uint64_t *samples_out, char *detail, size_t dsz) {
   uint64_t samples = (uint64_t)size / 4u;
-  uint64_t start, n;
-  audio_window(&start, &n);
   if ((size % 4u) != 0u) {
     snprintf(detail, dsz, "file is %" PRIu64 " bytes, not a whole number of 4-byte stereo samples", (uint64_t)size);
     return AR_SIZE;
@@ -364,17 +368,25 @@ static enum areason check_audio_size(size_t size, uint64_t *samples_out, char *d
     snprintf(detail, dsz, "file holds no samples");
     return AR_SIZE;
   }
-  if (n != 0u && samples < start + n) {
-    snprintf(detail, dsz, "file holds %" PRIu64 " samples, the window needs %" PRIu64, samples, start + n);
+  *samples_out = samples;
+  return AR_OK;
+}
+
+/* check_audio_size: validate size and sample count before indexing, and require the authored tone window. */
+static enum areason check_audio_size(size_t size, uint64_t *samples_out, char *detail, size_t dsz) {
+  uint64_t start, n;
+  audio_window(&start, &n);
+  if (check_audio_size_plain(size, samples_out, detail, dsz) != AR_OK) return AR_SIZE;
+  if (n != 0u && *samples_out < start + n) {
+    snprintf(detail, dsz, "file holds %" PRIu64 " samples, the window needs %" PRIu64, *samples_out, start + n);
     return AR_SIZE;
   }
-  *samples_out = samples;
   return AR_OK;
 }
 
 static enum areason check_audio_silent(const uint8_t *data, size_t size, char *detail, size_t dsz) {
   uint64_t samples, i;
-  if (check_audio_size(size, &samples, detail, dsz) != AR_OK) return AR_SIZE;
+  if (check_audio_size_plain(size, &samples, detail, dsz) != AR_OK) return AR_SIZE;
   for (i = 0u; i < samples * 2u; i++) {
     if (s16le(data + (size_t)i * 2u) != 0) {
       snprintf(detail, dsz, "sample %" PRIu64 " is %d, expected silence", i / 2u, (int)s16le(data + (size_t)i * 2u));
@@ -551,7 +563,8 @@ static void st_case(int ok, const char *name, const char *got) {
 static void st_cfg(livecfg *c) {
   c->width = 256;
   c->height = 224;
-  c->first = 1;
+  c->first = 2;  /* LIVE_FIRST_VIDEO_FRAME (3) - 1: the first 0-based video index with an object */
+  c->origin = 1; /* LIVE_GUEST_ORIGIN: video.fN publishes guest N - 1 */
   c->xmask = 63;
   c->step = 4;
   c->shift = 4;
@@ -587,7 +600,7 @@ static uint8_t *build_good(const livecfg *c, long frames) {
   for (f = 0; f < frames; f++) {
     uint8_t *frame = data + (size_t)f * fb;
     for (i = 0; i < (long)(fb / 2u); i++) put_px(frame, c, i % c->width, i / c->width, 0x6208u);
-    if (f >= c->first) draw_object(frame, c, f - c->first, 0);
+    if (f >= c->first) draw_object(frame, c, f - c->origin, 0);
   }
   return data;
 }
@@ -606,7 +619,7 @@ static void fill_sine(uint8_t *buf, uint64_t samples, double hz, double amp) {
 
 static int selftest_main(void) {
   livecfg c;
-  const long frames = 66; /* LIVE_PERIOD + LIVE_FIRST_VIDEO_FRAME + 1: one period pair and one diff pair */
+  const long frames = 67; /* first (2) + LIVE_PERIOD (64) + 1: one period pair and one diff pair */
   size_t fb;
   char detail[256];
   uint8_t *good, *mut;
@@ -639,22 +652,36 @@ static int selftest_main(void) {
     return 1;
   }
   memcpy(mut, good, (size_t)frames * fb);
-  /* motion: frame 1's object one pixel step to the right of where the model says it is */
+  /* motion: the first analysed frame's object one pixel step to the right of where the model says it is */
   {
     uint8_t *frame = mut + (size_t)c.first * fb;
+    long g0 = c.first - c.origin;
+    long x0 = (g0 & c.xmask) * c.step;
     long y, xp;
     for (y = c.obj_y + 1; y <= c.obj_y + OBJ_SIZE; y++)
-      for (xp = 0; xp < OBJ_SIZE; xp++) put_px(frame, &c, xp, y, 0x6208u);
-    draw_object(frame, &c, 0, c.step);
+      for (xp = x0; xp < x0 + OBJ_SIZE && xp < c.width; xp++) put_px(frame, &c, xp, y, 0x6208u);
+    draw_object(frame, &c, g0, c.step);
   }
   vr = check_video(&c, mut, (size_t)frames * fb, frames, detail, sizeof detail);
   st_case(vr == VR_MOTION, "video.motion refused", vreason_name(vr));
 
-  /* colour: one object pixel of frame 1 is off the palette */
+  /* colour: one object pixel of the first analysed frame is off the palette */
   memcpy(mut, good, (size_t)frames * fb);
-  put_px(mut + (size_t)c.first * fb, &c, 0, c.obj_y + 1, 0x1234u);
+  {
+    long g0 = c.first - c.origin;
+    long x0 = (g0 & c.xmask) * c.step;
+    put_px(mut + (size_t)c.first * fb, &c, x0, c.obj_y + 1, 0x1234u);
+  }
   vr = check_video(&c, mut, (size_t)frames * fb, frames, detail, sizeof detail);
   st_case(vr == VR_COLOUR, "video.colour refused", vreason_name(vr));
+
+  /* origin: a LIVE_GUEST_ORIGIN one too high shifts every expected guest frame by one */
+  {
+    livecfg off = c;
+    off.origin = c.origin + 1;
+    vr = check_video(&off, good, (size_t)frames * fb, frames, detail, sizeof detail);
+    st_case(vr == VR_MOTION || vr == VR_COLOUR, "video.origin refused", vreason_name(vr));
+  }
 
   /* diff: two identical consecutive frames (the model-independent non-vacuity rule) */
   vr = check_diff(&c, good, frames, detail, sizeof detail);

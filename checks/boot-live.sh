@@ -13,12 +13,13 @@
 # colour, consecutive difference and 64-frame period, the live audio's authored thresholds (first non-zero,
 # non-zero count, RMS floor, Goertzel fundamental), and silent audio for the base and control runs.
 #
-# --control mutates one thing at a time; each must be caught with its own reason: the live expectation
-# on the static/muted control ROM (ASSERT-FAIL of the shadow), a reduced-end recording (ASSERT-FAIL
-# video-frames), a perturbed measured LIVE_FIRST_VIDEO_FRAME (live.video-motion), a truncated video.raw
-# (live.video-size), a truncated audio.s16le (live.audio-size) and one flipped byte of the silent audio
-# (live.audio-silent). The control ends with live.control-detected (exit 1); a missed mutation is
-# live.control-missed (exit 2).
+# --control mutates one thing at a time; each must be caught with its own reason: the default audio
+# contract still refusing the sounding guest (s0.audio-nonsilent, the negative control for the owner-
+# authorized --allow-nonsilent-audio opt-in), the live expectation on the static/muted control ROM
+# (ASSERT-FAIL of the shadow), a reduced-end recording (ASSERT-FAIL video-frames), a perturbed measured
+# LIVE_GUEST_ORIGIN (live.video-motion), a truncated video.raw (live.video-size), a truncated audio.s16le
+# (live.audio-size) and one flipped byte of the silent audio (live.audio-silent). The control ends with
+# live.control-detected (exit 1); a missed mutation is live.control-missed (exit 2).
 #
 # --offline (Plan 02, required lane, no cc65): the committed live expectation and pixel file equal the
 # model's derivation, the two live ROM pins are well-formed, the live recording binds to its pin, the
@@ -185,7 +186,8 @@ replay() {
   RC=$?
 }
 
-# live_core: build the three variants, check the live expectation, replay the live recording twice and
+# live_core: build the three variants, check the live expectation, prove the default audio contract still
+# refuses the sounding guest, then replay the live recording twice with the owner-authorized opt-in and
 # prove every assertion holds and a second run reproduces the report fields, named pixels and digests.
 live_core() {
   local v n ok catf first_report first_asserts first_digest
@@ -193,7 +195,17 @@ live_core() {
   /bin/bash "$ROOT/scripts/boot-expected.sh" --check boot-live || return 1
   catf="$W/live-all.expect"
   cat "$BD/expected-boot-live.expect" "$BD/expected-boot-live-pixels.expect" > "$catf" || return 1
+  # Negative control for the opt-in: the default is still strict, so the deliberately sounding live guest
+  # is refused with s0.audio-nonsilent. The flag below is the only relaxation, and it skips only that check.
   replay "$W/boot-live/boot-guest.sfc" "$BD/boot-live.xkqr" "$catf"
+  if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: s0.audio-nonsilent'; then
+    echo "BOOT-LIVE strict default refuses the sounding guest: s0.audio-nonsilent"
+  else
+    printf '%s\n' "$OUT" | grep -E '^(ASSERT-FAIL|assert-detail|FAIL-REASON|REFUSED)'
+    echo "FAIL-REASON: live.audio-default-not-strict the sounding guest was not refused with s0.audio-nonsilent (exit $RC)"
+    return 1
+  fi
+  replay "$W/boot-live/boot-guest.sfc" "$BD/boot-live.xkqr" "$catf" --allow-nonsilent-audio
   n=$(grep -c '^assert ' "$catf"); ok=$(printf '%s\n' "$OUT" | grep -c '^ASSERT-OK ')
   if [ "$RC" != 0 ] || [ "$ok" != "$n" ] || printf '%s\n' "$OUT" | grep -q '^ASSERT-FAIL'; then
     printf '%s\n' "$OUT" | grep -E '^(ASSERT-FAIL|assert-detail|FAIL-REASON|REFUSED)'
@@ -204,7 +216,7 @@ live_core() {
   first_asserts=$(printf '%s\n' "$OUT" | grep '^ASSERT-OK ')
   first_digest=$(printf '%s\n' "$OUT" | grep '^digest\.')
   [ -n "$first_digest" ] || { echo "FAIL-REASON: live.digest-unstable the first live run emitted no digest lines"; return 1; }
-  replay "$W/boot-live/boot-guest.sfc" "$BD/boot-live.xkqr" "$catf"
+  replay "$W/boot-live/boot-guest.sfc" "$BD/boot-live.xkqr" "$catf" --allow-nonsilent-audio
   if [ "$RC" != 0 ]; then
     printf '%s\n' "$OUT" | grep -E '^(ASSERT-FAIL|assert-detail|FAIL-REASON|REFUSED)'
     echo "FAIL-REASON: live.idempotency a second live run exited $RC"; return 1
@@ -219,14 +231,16 @@ live_core() {
   return 0
 }
 
-# capture VARIANT RECORDING EXPECT: run the sanitized consumer with --output-dir and require it passes.
-# An S0 recording always needs a passing --expect, so the live expectation, the committed base pair and
-# a minimal control expectation are supplied; a failing expectation would abort the output directory.
+# capture VARIANT RECORDING EXPECT [EXTRA...]: run the sanitized consumer with --output-dir and require it
+# passes. An S0 recording always needs a passing --expect, so the live expectation, the committed base pair
+# and a minimal control expectation are supplied; a failing expectation would abort the output directory.
+# The live capture passes --allow-nonsilent-audio (owner option A); the silent base and control do not.
 capture() {
   local v=$1 rec=$2 exp=$3 out="$W/out-$1"
+  shift 3
   OUT=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$W/$v/boot-guest.sfc" --recording "$rec" \
     --profile s0-ntsc-lorom --expect "$exp" --profile-record profiles/s0-ntsc-lorom.profile \
-    --output-dir "$out" 2>&1)
+    --output-dir "$out" "$@" 2>&1)
   RC=$?
   if [ "$RC" != 0 ]; then
     printf '%s\n' "$OUT" | grep -E '^(ASSERT-FAIL|assert-detail|FAIL-REASON|REFUSED)'
@@ -238,8 +252,8 @@ capture() {
   return 0
 }
 
-# analyze: the dense per-frame video rules on the live capture and the silence rules on the base and
-# control captures. The live audio assertion is added by Plan 04 after the sound spike.
+# analyze: the dense per-frame video rules on the live capture, the authored LIVE_AUDIO_* tone assertion on
+# the live capture, and the silence rules on the base and control captures.
 analyze() {
   local trace frames
   trace=$(/bin/bash "$ROOT/scripts/boot-expected.sh" --trace boot-live) || return 1
@@ -290,11 +304,11 @@ full_row() {
   live_core || return 1
   write_control_expect || return 1
   cat "$BD/expected-boot.expect" "$BD/expected-boot-pixels.expect" > "$W/base-all.expect" || return 1
-  capture boot-live "$BD/boot-live.xkqr" "$W/live-all.expect" || return 1
+  capture boot-live "$BD/boot-live.xkqr" "$W/live-all.expect" --allow-nonsilent-audio || return 1
   capture boot "$BD/boot.xkqr" "$W/base-all.expect" || return 1
   capture boot-live-control "$BD/boot-live-control.xkqr" "$W/control.expect" || return 1
   analyze || return 1
-  echo "boot-live: the live guest replays through the integrated core with model-derived report/shadow and hand-derived pixels, is idempotent, and every published frame satisfies the motion, colour, difference and 64-frame period rules; the base and control captures are silent. Model-level evidence only; no hardware, accuracy or compatibility claim"
+  echo "boot-live: the live guest replays through the integrated core with model-derived report/shadow and hand-derived pixels, is idempotent, every published frame satisfies the motion, colour, difference and 64-frame period rules, the live audio carries the authored tone under the owner-authorized opt-in, and the base and control captures are silent. Model-level evidence only; no hardware, accuracy or compatibility claim"
   return 0
 }
 
@@ -309,6 +323,14 @@ full_row > "$W/full.out" 2>&1 \
   || { cat "$W/full.out"; echo "FAIL-REASON: live.control-baseline the unmutated full row does not pass"; exit 2; }
 caught() { echo "BOOT-LIVE-CONTROL $1 ok reason=$2"; }
 missed() { printf '%s\n' "$OUT"; echo "FAIL-REASON: live.control-missed $1 was not detected as $2"; exit 2; }
+
+# (0) the default audio contract must still refuse the sounding guest; the opt-in flag is opt-in only
+replay "$W/boot-live/boot-guest.sfc" "$BD/boot-live.xkqr" "$W/live-all.expect"
+if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: s0.audio-nonsilent'; then
+  caught default-audio-strict s0.audio-nonsilent
+else
+  missed default-audio-strict s0.audio-nonsilent
+fi
 
 # (1) the live expectation must fail on the static/muted control ROM (its shadow never advances)
 replay "$W/boot-live-control/boot-guest.sfc" "$BD/boot-live-control.xkqr" "$W/live-all.expect"
@@ -325,23 +347,26 @@ short_end=$((end - 357368))
 sed "s/^end=[0-9][0-9]*\$/end=$short_end/" "$BD/boot-live.xkqr" > "$W/short.xkqr" || exit 2
 cmp -s "$BD/boot-live.xkqr" "$W/short.xkqr" \
   && { echo "FAIL-REASON: live.control-baseline reduced-end mutation changed nothing"; exit 2; }
-replay "$W/boot-live/boot-guest.sfc" "$W/short.xkqr" "$W/live-all.expect"
+replay "$W/boot-live/boot-guest.sfc" "$W/short.xkqr" "$W/live-all.expect" --allow-nonsilent-audio
 if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -q '^ASSERT-FAIL video-frames'; then
   caught reduced-end-recording live.frame-count
 else
   missed reduced-end-recording live.frame-count
 fi
 
-# (3) a perturbed measured guest->video offset must fail the per-frame video mapping. This changes the
-# measured constant itself (LIVE_FIRST_VIDEO_FRAME = frames-1), which a shortened recording cannot.
+# (3) a perturbed measured guest->video offset must fail the per-frame video mapping. LIVE_GUEST_ORIGIN
+# is the quantity that maps a 0-based video index to the guest frame it publishes (LIVE_FIRST_VIDEO_FRAME
+# only chooses the first analysed index), so raising it by one shifts every expected frame.
 frames=$(/bin/bash "$ROOT/scripts/boot-expected.sh" --trace boot-live | sed -n 's/^frames=//p')
 [ -n "$frames" ] || { echo "FAIL-REASON: live.frame-model the model did not report frames"; exit 2; }
 rm -rf "$T/pert"; mkdir -p "$T/pert" || exit 2
 cp "$BD/consts.inc" "$BD/inputs.spec" "$T/pert/" || exit 2
-sed "s/^set LIVE_FIRST_VIDEO_FRAME [0-9][0-9]*\$/set LIVE_FIRST_VIDEO_FRAME $((frames - 1))/" \
-  "$BD/inputs.spec" > "$T/pert/inputs.spec" || exit 2
-cmp -s "$BD/inputs.spec" "$T/pert/inputs.spec" \
-  && { echo "FAIL-REASON: live.control-baseline perturbed-offset mutation changed nothing"; exit 2; }
+origin=$(sed -n 's/^LIVE_GUEST_ORIGIN = \([0-9][0-9]*\)$/\1/p' "$BD/consts.inc")
+[ -n "$origin" ] || { echo "FAIL-REASON: live.frame-model LIVE_GUEST_ORIGIN is missing from consts.inc"; exit 2; }
+sed "s/^LIVE_GUEST_ORIGIN = [0-9][0-9]*\$/LIVE_GUEST_ORIGIN = $((origin + 1))/" \
+  "$BD/consts.inc" > "$T/pert/consts.inc" || exit 2
+cmp -s "$BD/consts.inc" "$T/pert/consts.inc" \
+  && { echo "FAIL-REASON: live.control-baseline perturbed-origin mutation changed nothing"; exit 2; }
 OUT=$("$TOOL" video "$T/pert/consts.inc" "$T/pert/inputs.spec" "$W/out-boot-live/video.raw" --frames "$frames" 2>&1)
 RC=$?
 if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -Eq '^FAIL-REASON: live\.video-(motion|colour)'; then
@@ -385,5 +410,5 @@ else
   missed flipped-audio live.audio-silent
 fi
 
-echo "FAIL-REASON: live.control-detected the static control ROM, a reduced-end recording, a perturbed measured offset, and truncated/mutated video and audio were each rejected with their own reason"
+echo "FAIL-REASON: live.control-detected the strict default audio refusal, the static control ROM, a reduced-end recording, a perturbed measured origin, and truncated/mutated video and audio were each rejected with their own reason"
 exit 1

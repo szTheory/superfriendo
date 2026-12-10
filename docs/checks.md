@@ -2515,8 +2515,8 @@ required lane gains one row; the owner-local build/replay/dense-analysis row is 
 
 | id | lane | rung | timeout_s | control reason | what it catches |
 |----|------|------|-----------|----------------|-----------------|
-| `boot-live-expected` | required | L0 | 120 | `live.expected-stale` | the committed live report, 24-byte `$7E:1F40` shadow and 121-frame count stop equalling what `tools/boot-model.c` derives from `consts.inc`, `inputs.spec` and the measured `LIVE_FIRST_VIDEO_FRAME`; a live ROM pin or recording binding drifts; one of the three base pins changes; or the shared `boot-assets` blob stops regenerating byte-identically to its ledger row. No cc65 is needed; the control mutates one live expectation and requires `live.expected-stale` |
-| `boot-live` | owner-local | L4 | 300 | `live.control-detected` | the live guest stops replaying with its model-derived report/shadow and hand-derived pixels, the dense per-frame video analysis (motion, colour, difference, 64-frame period) or the base/control silence proof fails, or the control stops rejecting the static control ROM, a reduced-end recording, a perturbed measured offset, truncated video/audio or a flipped silent sample (needs the local pinned cc65 prefix; exits 2, never skips, when absent) |
+| `boot-live-expected` | required | L0 | 120 | `live.expected-stale` | the committed live report, 24-byte `$7E:1F40` shadow and 121-frame count stop equalling what `tools/boot-model.c` derives from `consts.inc`, `inputs.spec` and the measured `LIVE_FIRST_VIDEO_FRAME`/`LIVE_GUEST_ORIGIN`; a live ROM pin or recording binding drifts; one of the three base pins changes; or the shared `boot-assets` blob stops regenerating byte-identically to its ledger row. No cc65 is needed; the control mutates one live expectation and requires `live.expected-stale` |
+| `boot-live` | owner-local | L4 | 300 | `live.control-detected` | the live guest stops replaying with its model-derived report/shadow and hand-derived pixels, the strict default stops refusing the sounding guest with `s0.audio-nonsilent`, the dense per-frame video analysis (motion, colour, difference, 64-frame period) or the live audio assertion (non-zero count, RMS, Goertzel) fails, or the control stops rejecting the static control ROM, a reduced-end recording, a perturbed measured origin, truncated video/audio or a flipped silent sample (needs the local pinned cc65 prefix; exits 2, never skips, when absent) |
 
 Install-free. `checks/boot-live.sh --offline` compiles only the C17 model and the boot-assets generator, so it
 runs in the required lane without the pinned cc65. It runs `scripts/boot-expected.sh --check boot-live` (model
@@ -2526,33 +2526,39 @@ pins, and regenerates `boot-assets.bin` twice into a temporary directory to comp
 ledger hash. It never builds a ROM, runs the emulator or reads an emulator output.
 
 Model independence. `expected-boot-live.expect` is emitted by `tools/boot-model.c` from the authored files and
-the measured frame mapping (frames 121, `LIVE_FIRST_VIDEO_FRAME` 1, last guest frame 120, shadow x 224, phase 7,
-pre-sound `LIVE_*` values until Plan 04). `expected-boot-live-pixels.expect` is hand-derived from the same
-constants and the published-frame lag (at `video.fN` the pixels reflect guest frame `N-1`): the colour step
-`video.f16`/`video.f17`, the end-of-run motion `video.f119`/`video.f120`, the final `LIVE_COLOUR_3`, and one
-unchanged BG3/backdrop pixel. Neither file is transcribed from a run.
+the measured frame mapping (frames 121, `LIVE_FIRST_VIDEO_FRAME` 3, `LIVE_GUEST_ORIGIN` 1, last guest frame 120,
+shadow x 224, phase 7, the original DSP program's `LIVE_*` values, and the two headless-audio count asserts).
+`expected-boot-live-pixels.expect` is hand-derived from the same constants and the published-frame lag (at
+`video.fN` the pixels reflect guest frame `N - LIVE_GUEST_ORIGIN`): the colour step `video.f16`/`video.f17`, the
+end-of-run motion `video.f119`/`video.f120`, the final `LIVE_COLOUR_3`, and one unchanged BG3/backdrop pixel.
+Neither file is transcribed from a run.
 
 Dense per-frame analysis (owner-local). `tools/boot-live-analyze.c` is dependency-free C17 and never links the
-core. `checks/boot-live.sh` builds `boot`, `boot-live` and `boot-live-control` with the pinned cc65, replays the
-live recording twice through the sanitized installed consumer (28/28 model-derived and hand-derived assertions,
-identical report fields, named pixels and digests), then captures `video.raw` (15-bit LE, 256x224, 114,688 B per
-frame) and `audio.s16le` (S16LE stereo, 32,000 Hz) through `--output-dir` for the live, base and control runs.
-The tool validates each file's size, frame count and sample count before indexing, then proves for every live
-frame `f` in `[LIVE_FIRST_VIDEO_FRAME, frames-1]`: exactly one 16x16 object at
-`x = ((f - LIVE_FIRST_VIDEO_FRAME) & 63) * 4`, every object pixel equal to
-`LiveColours[((f - LIVE_FIRST_VIDEO_FRAME) >> 4) & 3]`, no table colour outside the object rectangle,
-consecutive live frames differ, and frames 64 apart are byte-identical. Base and control audio are proved silent
-by the same tool. A malformed or truncated file is refused with a stable `live.*` reason; the tool's `selftest`
-fires every refusal reason with a deliberately wrong synthetic buffer.
+core. `checks/boot-live.sh` builds `boot`, `boot-live` and `boot-live-control` with the pinned cc65, proves the
+strict default still refuses the sounding live guest with `s0.audio-nonsilent`, replays the live recording twice
+through the sanitized installed consumer with the owner-authorized `--allow-nonsilent-audio` opt-in (30/30
+model-derived and hand-derived assertions, identical report fields, named pixels and digests), then captures
+`video.raw` (15-bit LE, 256x224, 114,688 B per frame) and `audio.s16le` (S16LE stereo, 32,000 Hz) through
+`--output-dir` for the live, base and control runs. The tool validates each file's size, frame count and sample
+count before indexing, then proves for every live frame `f` in `[LIVE_FIRST_VIDEO_FRAME - 1, frames-1]`: exactly
+one 16x16 object at `x = ((f - LIVE_GUEST_ORIGIN) & 63) * 4`, every object pixel equal to
+`LiveColours[((f - LIVE_GUEST_ORIGIN) >> 4) & 3]`, no table colour outside the object rectangle, consecutive live
+frames differ, and frames 64 apart are byte-identical. Live audio must carry at least `LIVE_AUDIO_NONZERO_MIN`
+non-zero sample frames, an RMS at or above the authored floor and a Goertzel peak at `LIVE_AUDIO_EXPECTED_HZ`
+within `LIVE_AUDIO_TOLERANCE_HZ` and above its neighbours; base and control audio are proved silent by the same
+tool. A malformed or truncated file is refused with a stable `live.*` reason; the tool's `selftest` fires every
+refusal reason with a deliberately wrong synthetic buffer, including the tone, RMS and non-zero audio cases.
 
 Controls. `--control` runs the unmutated row first, then mutates one thing at a time and requires each own
-reason: the live expectation on the static/muted control ROM (`ASSERT-FAIL live-frame`, the shadow never
-advances), a reduced-end recording (`ASSERT-FAIL video-frames`), a perturbed measured `LIVE_FIRST_VIDEO_FRAME`
+reason: the strict default refusing the sounding guest (`s0.audio-nonsilent`, the negative control for the
+opt-in flag), the live expectation on the static/muted control ROM (`ASSERT-FAIL live-frame`, the shadow never
+advances), a reduced-end recording (`ASSERT-FAIL video-frames`), a perturbed measured `LIVE_GUEST_ORIGIN`
 (`live.video-motion`, which a shortened recording cannot catch), a truncated `video.raw` (`live.video-size`), a
 truncated `audio.s16le` (`live.audio-size`) and one flipped byte of the silent base audio (`live.audio-silent`).
 The control ends with `live.control-detected` (exit 1); a missed mutation is `live.control-missed` (exit 2).
 
 Evidence boundary. This row is L4 diagnostic, model-level evidence. It does not claim commercial compatibility,
-hardware accuracy, audio fidelity, or that a game boots. The sound fields in the shadow are the documented
-pre-sound values and the live audio is currently silent; Plan 04 owns the DSP program and its audio assertions.
-The live row is owner-local and is not a required-lane row or a phase pass condition.
+hardware accuracy, audio fidelity, or that a game boots. The live audio is the S-DSP model's own stream for an
+original tone; `--allow-nonsilent-audio` relaxes only the per-byte silence observation for that named diagnostic
+guest, and every other S0 audio count, format and time check stays enforced. The live row is owner-local and is
+not a required-lane row or a phase pass condition.

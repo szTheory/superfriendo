@@ -6,10 +6,14 @@
 # Object: one 16x16 OBJ at OAM x = (guest & 63) * 4, y byte 63, so it covers lines 64..79 and columns
 # [x, x+15]. CGRAM 129 cycles through LiveColours[(guest >> 4) & 3]:
 #   0 0x7c1f  1 0x7fe0  2 0x7fff  3 0x001f
-# Published-frame lag: at video.fN the WRAM shadow shows guest frame N, but the pixels reflect guest frame
-# N-1 (a vblank OAM/CGRAM write lands after the field it interrupts has already rendered). So the visible
-# object at video.fN is at x = ((N-1) & 63) * 4 with colour LiveColours[((N-1) >> 4) & 3]. Scene coverage:
-# BG1 x0..95, BG2 x96..159, BG3 x160..223 (CGRAM 5 = 0x03ff), OBJ, backdrop x240..255 (CGRAM 0 = 0x6208).
+# Published-frame lag: video.fN is snes_frame_id N+1. The WRAM shadow is snes_frame_id - LIVE_GUEST_ORIGIN,
+# so at video.fN the shadow shows guest frame N; the pixels reflect guest frame N - LIVE_GUEST_ORIGIN (a
+# vblank OAM/CGRAM write lands after the field it interrupts has already rendered). So the visible object at
+# video.fN is at x = ((N - LIVE_GUEST_ORIGIN) & 63) * 4 with colour LiveColours[((N - LIVE_GUEST_ORIGIN) >> 4)
+# & 3]. Re-derived for Plan 04's measured LIVE_FIRST_VIDEO_FRAME = 3 and LIVE_GUEST_ORIGIN = 1: the first
+# analysed index is 2 and the absolute indices below are unchanged from Plan 02 because guest = f - 1 either
+# way. Scene coverage: BG1 x0..95, BG2 x96..159, BG3 x160..223 (CGRAM 5 = 0x03ff), OBJ, backdrop x240..255
+# (CGRAM 0 = 0x6208).
 #
 # Colour step at guest frame 16 (phase 0 -> 1). video.f16 shows guest 15 (x=60, spans 60..75, colour 0) and
 # video.f17 shows guest 16 (x=64, spans 64..79, colour 1); pixel (72,72) is inside both spans.
