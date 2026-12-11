@@ -4150,9 +4150,14 @@ class NoLaunchTests(unittest.TestCase):
                     )
 
     def test_tracked_record_carries_no_forbidden_value_class(self) -> None:
-        text = owner_module.OBSERVATION_PATH.read_text(encoding="utf-8", errors="strict")
+        # The v1.5 milestone archive moved the tracked Phase 26 record; read the archived copy when the
+        # unarchived write default is absent (mirrors the v1.3 ARCHIVED_OBSERVATION_PATH handling).
+        path = owner_module.OBSERVATION_PATH
+        if not path.exists():
+            path = owner_module.ARCHIVED_PHASE26_OBSERVATION_PATH
+        text = path.read_text(encoding="utf-8", errors="strict")
         self.assertIsNone(re.search(r"[0-9a-fA-F]{64}", text), "a 64-hex identity value leaked")
-        record = owner_module.read_observation_document(owner_module.OBSERVATION_PATH)
+        record = owner_module.read_observation_document(path)
         self.assertIsNotNone(record)
         allowed = {
             "schema",

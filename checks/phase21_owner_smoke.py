@@ -54,6 +54,9 @@ from phase21_transaction import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OBSERVATION_PATH = REPO_ROOT / ".planning/phases/26-assessment-and-conditional-attempt/26-OBSERVATION.md"
+# The v1.5 milestone archive moved the tracked Phase 26 observation record; the read-only regression
+# test resolves this archived path when the unarchived write default is absent (mirrors ARCHIVED_OBSERVATION_PATH).
+ARCHIVED_PHASE26_OBSERVATION_PATH = REPO_ROOT / ".planning/milestones/v1.5-phases/26-assessment-and-conditional-attempt/26-OBSERVATION.md"
 ARCHIVED_OBSERVATION_PATH = REPO_ROOT / ".planning/milestones/v1.3-phases/21-close-owner-local-first-screen-evidence-debt/21-OBSERVATION.md"
 OWNER_MARKER = "phase21-owner-smoke-v1"
 MAX_REQUEST_BYTES = 64 * 1024
