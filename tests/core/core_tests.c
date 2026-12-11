@@ -3806,13 +3806,16 @@ static void case_s0_ppu_increments(void) {
                  (unsigned)SUPERFRIENDO_BUS_BYTE(pack));
   }
 
-  /* Remapping selectors are outside this path: data reads are open bus and writes do not alter VRAM. */
+  /* A remap-mode write now applies the documented address translation instead of being dropped: at word
+   * 0x0500 the RR=1 (VMAIN=$04) remap is identity because the low eight address bits are zero, so the $2118
+   * write lands at snes_vram[0x0A00]. The $2139 read path stays open-bus under a remap mode (unchanged). */
   superfriendo_core_bus_write(s, 0x002115u, 0x00u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   s0_ppu_set_vram_addr(s, 0x0500u);
   superfriendo_core_bus_write(s, 0x002118u, 0x5Au, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   superfriendo_core_bus_write(s, 0x002115u, 0x04u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   s0_ppu_set_vram_addr(s, 0x0500u);
   superfriendo_core_bus_write(s, 0x002118u, 0xEEu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  CHECK(s->snes_vram[0x0A00u] == 0xEEu); /* RR=1 at word 0x0500 is identity */
   superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPU, 0xA6u);
   pack = superfriendo_core_bus_peek(s, 0x002139u);
   CHECK(SUPERFRIENDO_BUS_DRIVEN(pack) == 0u && SUPERFRIENDO_BUS_BYTE(pack) == 0xA6u);
@@ -3821,7 +3824,7 @@ static void case_s0_ppu_increments(void) {
   superfriendo_core_bus_write(s, 0x002115u, 0x00u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   s0_ppu_set_vram_addr(s, 0x0500u);
   pack = rd(s, 0x002139u, SUPERFRIENDO_PIN_VDA);
-  CHECK(SUPERFRIENDO_BUS_DRIVEN(pack) == 0xFFu && SUPERFRIENDO_BUS_BYTE(pack) == 0x5Au);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(pack) == 0xFFu && SUPERFRIENDO_BUS_BYTE(pack) == 0xEEu);
   free(snes);
   free(image);
 }

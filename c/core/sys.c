@@ -760,8 +760,9 @@ static uint32_t snes_events_preflight(const superfriendo_core_sys *s, uint64_t t
   return 1u;
 }
 
+/* The $2139/$213A read path keeps this narrow model limit: reads under a VMAIN address-remap mode remain
+ * open-bus. Writes apply the documented remap in the $2118/$2119 branch. */
 static uint32_t snes_ppu_vram_supported(const superfriendo_core_sys *s) {
-  /* VMAIN address-remapping modes are deliberately outside this narrow mode-0 model. */
   return (s->snes_ppu_vmain & 0x0Cu) == 0u ? 1u : 0u;
 }
 
@@ -769,6 +770,19 @@ static void snes_ppu_increment_vram(superfriendo_core_sys *s) {
   uint32_t selector = s->snes_ppu_vmain & 3u;
   uint32_t step = selector == 0u ? 1u : (selector == 1u ? 32u : 128u);
   s->snes_ppu_vram_addr = (s->snes_ppu_vram_addr + step) & 0x7FFFu;
+}
+
+/* VMAIN address translation (bits 2-3): the documented thrice-left-rotate of the low 8, 9 or 10 bits of the
+ * 15-bit word address (fullsnes: "8bit rotate", "9bit rotate", "10bit rotate"). In the 8-bit case the low
+ * field is the 5-bit group column, the 3-bit tile pixel row and the tile plane index permuted; the 9/10-bit
+ * modes add the plane bits. This is an address translation, not a hardware-timing claim. */
+static uint32_t snes_ppu_vram_remap_word(const superfriendo_core_sys *s) {
+  uint32_t a = s->snes_ppu_vram_addr & 0x7FFFu;
+  uint32_t rr = (s->snes_ppu_vmain >> 2) & 3u;
+  if (rr == 0u) return a;
+  if (rr == 1u) return ((a & 0x7F00u) | ((a & 0x001Fu) << 3) | ((a >> 5) & 0x0007u)) & 0x7FFFu;
+  if (rr == 2u) return ((a & 0x7E00u) | ((a & 0x003Fu) << 3) | ((a >> 6) & 0x0007u)) & 0x7FFFu;
+  return ((a & 0x7C00u) | ((a & 0x007Fu) << 3) | ((a >> 7) & 0x0007u)) & 0x7FFFu;
 }
 
 /* D6-01: every PPU register write is appended to a bounded ring with the beam position at its effect
@@ -843,14 +857,15 @@ static void snes_ppu_write(superfriendo_core_sys *s, uint32_t reg, uint32_t data
   else if (reg == 0x2116u) s->snes_ppu_vram_addr = (s->snes_ppu_vram_addr & 0x7F00u) | d;
   else if (reg == 0x2117u) s->snes_ppu_vram_addr = ((d & 0x7Fu) << 8) | (s->snes_ppu_vram_addr & 0xFFu);
   else if (reg == 0x2118u || reg == 0x2119u) {
-    if (snes_ppu_vram_supported(s) != 0u) {
-      uint32_t byte_addr = ((s->snes_ppu_vram_addr << 1) | (reg == 0x2119u ? 1u : 0u)) &
-                           (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
-      s->snes_vram[byte_addr] = (uint8_t)d;
-      if (((s->snes_ppu_vmain & 0x80u) == 0u && reg == 0x2118u) ||
-          ((s->snes_ppu_vmain & 0x80u) != 0u && reg == 0x2119u))
-        snes_ppu_increment_vram(s);
-    }
+    /* Both CPU and DMA writes reach this branch. The documented VMAIN remap translates the 15-bit word
+     * address; the byte address is masked so a remapped write always stays inside snes_vram. */
+    uint32_t word = snes_ppu_vram_remap_word(s);
+    uint32_t byte_addr = ((word << 1) | (reg == 0x2119u ? 1u : 0u)) &
+                         (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
+    s->snes_vram[byte_addr] = (uint8_t)d;
+    if (((s->snes_ppu_vmain & 0x80u) == 0u && reg == 0x2118u) ||
+        ((s->snes_ppu_vmain & 0x80u) != 0u && reg == 0x2119u))
+      snes_ppu_increment_vram(s);
   } else if (reg == 0x2121u) {
     s->snes_ppu_cgram_addr = d;
     s->snes_ppu_cgram_latch = 0u;
