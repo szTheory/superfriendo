@@ -71,6 +71,8 @@ typedef void (*test_reset_audio_fn)(void);
 typedef uint32_t (*test_submit_audio_fn)(const xkq_audio_desc *, const uint8_t *, uint32_t);
 typedef void (*test_get_audio_state_fn)(uint32_t *, uint32_t *, uint32_t *);
 typedef uint32_t (*test_audio_capacity_fn)(void);
+typedef uint32_t (*test_format_fault_fn)(const xkq_fault_info *, char *, uint32_t);
+typedef uint32_t (*test_log_fault_record_fn)(const xkq_fault_info *);
 
 typedef struct mock_api {
   retro_api_version_fn api_version;
@@ -168,6 +170,8 @@ typedef struct mock_fault_api {
   test_reset_allocator_fn reset_allocator;
   test_fail_allocation_at_fn fail_allocation_at;
   test_get_allocator_fn get_allocator;
+  test_format_fault_fn format_fault;
+  test_log_fault_record_fn log_fault_record;
 } mock_fault_api;
 
 typedef struct mock_output_api {
@@ -743,6 +747,8 @@ static int load_fault_api(void *module, mock_fault_api *api) {
   LOAD_TEST_API(reset_allocator, "xkq_libretro_test_reset_allocator");
   LOAD_TEST_API(fail_allocation_at, "xkq_libretro_test_fail_allocation_at");
   LOAD_TEST_API(get_allocator, "xkq_libretro_test_get_allocator");
+  LOAD_TEST_API(format_fault, "xkq_libretro_test_format_fault");
+  LOAD_TEST_API(log_fault_record, "xkq_libretro_test_log_fault_record");
 #undef LOAD_TEST_API
   return 1;
 }
@@ -4513,6 +4519,172 @@ static int run_output_control(const char *mode, const char *module_path) {
   return 1;
 }
 
+/* --case boot-fault-line MODULE FAULT_MODULE CONTENT: drive the session through the fault module so the
+ * test-only formatter/record hooks and the session share one g_retro instance. Proves the two exact strings,
+ * the too-small-capacity return, the shared record guard (emits once, silent for XKQ_FAULT_NONE), and the
+ * reset-vs-load re-arm boundary. The real retro_run fault branch is not reachable without a guest fault, so
+ * it stays not_tested; this hook exercises the same guard/format/emit helper it calls. */
+static int run_boot_fault_line_case(const char *module_path, const char *fault_path,
+                                    const char *content_path) {
+  static const char expected_first[] =
+      "xkq:fault code=1 stage=2 pc=008123 pbr=00 opcode=169 clock=123456789\n";
+  static const char expected_second[] =
+      "xkq:fault code=2 stage=4 pc=000000 pbr=7e opcode=0 clock=0\n";
+  void *module = NULL;
+  void *fault_module = NULL;
+  mock_api api;
+  mock_fault_api fault;
+  struct retro_game_info game = {0};
+  xkq_fault_info info;
+  xkq_fault_info none;
+  size_t content_size = 0u;
+  size_t logs_before;
+  char out[256];
+  char small[8];
+  uint32_t run;
+  int result = 1;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_boot_capture();
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto setup;
+  g_content_size = content_size;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || fault_module == NULL) goto setup;
+  /* Drive the session through the fault module so the hooks and g_retro share one instance. */
+  if (!load_api(fault_module, &api) || !load_fault_api(fault_module, &fault) ||
+      api.api_version() != RETRO_API_VERSION) goto setup;
+  if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) goto setup;
+
+  /* Pure formatter: two exact strings, zero-padded, newline-terminated. */
+  memset(&info, 0, sizeof info);
+  info.code = XKQ_FAULT_UNIMPLEMENTED;
+  info.stage = XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED;
+  info.pc = 0x008123u;
+  info.pbr = 0x00u;
+  info.opcode = 0xa9u;
+  info.clock = UINT64_C(123456789);
+  memset(out, 0xAA, sizeof out);
+  if (fault.format_fault(&info, out, (uint32_t)sizeof out) != 1u) goto evidence;
+  if (strcmp(out, expected_first) != 0) goto evidence;
+  memset(&info, 0, sizeof info);
+  info.code = XKQ_FAULT_INVARIANT;
+  info.stage = XKQ_FAULT_STAGE_SCHED;
+  info.pc = 0u;
+  info.pbr = 0x7eu;
+  info.opcode = 0u;
+  info.clock = 0u;
+  memset(out, 0xAA, sizeof out);
+  if (fault.format_fault(&info, out, (uint32_t)sizeof out) != 1u) goto evidence;
+  if (strcmp(out, expected_second) != 0) goto evidence;
+  /* Too small for the line plus its NUL: returns 0 and leaves the buffer empty. */
+  memset(&info, 0, sizeof info);
+  info.code = XKQ_FAULT_UNIMPLEMENTED;
+  info.stage = XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED;
+  info.pc = 0x008123u;
+  info.opcode = 0xa9u;
+  info.clock = UINT64_C(123456789);
+  memset(small, 0xAA, sizeof small);
+  if (fault.format_fault(&info, small, (uint32_t)sizeof small) != 0u) goto evidence;
+  if (small[0] != '\0') goto evidence;
+
+  /* Shared record guard: one emit, then silent; silent for XKQ_FAULT_NONE. */
+  logs_before = g_mock.logs_used;
+  if (fault.log_fault_record(&info) != 1u) goto evidence;
+  if (strstr(&g_mock.logs[logs_before], expected_first) == NULL) goto evidence;
+  logs_before = g_mock.logs_used;
+  if (fault.log_fault_record(&info) != 0u) goto evidence;
+  if (g_mock.logs_used != logs_before) goto evidence;
+  memset(&none, 0, sizeof none);
+  none.code = XKQ_FAULT_NONE;
+  logs_before = g_mock.logs_used;
+  if (fault.log_fault_record(&none) != 0u) goto evidence;
+  if (g_mock.logs_used != logs_before) goto evidence;
+
+  /* Reset-vs-load boundary: a new load re-arms the guard, a retro_reset inside the session does not. */
+  if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) goto setup;
+  for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  memset(&info, 0, sizeof info);
+  info.code = XKQ_FAULT_INVARIANT;
+  info.stage = XKQ_FAULT_STAGE_SCHED;
+  if (fault.log_fault_record(&info) != 1u) goto evidence;
+  api.reset();
+  logs_before = g_mock.logs_used;
+  if (fault.log_fault_record(&info) != 0u) goto evidence;
+  if (g_mock.logs_used != logs_before) goto evidence;
+  if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) goto setup;
+  if (fault.log_fault_record(&info) != 1u) goto evidence;
+
+  printf("ok 1 - libretro.boot-fault-line\n");
+  result = 0;
+  goto cleanup;
+evidence:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-fault-line\n");
+  result = 1;
+  goto cleanup;
+setup:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-fault-line-setup\n");
+  result = 2;
+cleanup:
+  if (fault_module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(fault_module, &cleanup_api)) cleanup_api.deinit();
+  }
+  if (module != NULL) (void)dlclose(module);
+  if (fault_module != NULL) (void)dlclose(fault_module);
+  return result;
+}
+
+/* --case boot-fault-absence MODULE FAULT_MODULE CONTENT: a clean run with every capture variable unset must
+ * emit no xkq:fault line. This is the negative assertion beside the positive boot-fault-line case. */
+static int run_boot_fault_absence_case(const char *module_path, const char *fault_path,
+                                       const char *content_path) {
+  void *module = NULL;
+  void *fault_module = NULL;
+  mock_api api;
+  struct retro_game_info game = {0};
+  size_t content_size = 0u;
+  uint32_t run;
+  int result = 1;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_boot_capture();
+  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
+  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
+  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto setup;
+  g_content_size = content_size;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
+      api.api_version() != RETRO_API_VERSION) goto setup;
+  if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) goto setup;
+  for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  api.unload_game();
+  if (strstr(g_mock.logs, "xkq:fault ") != NULL) goto evidence;
+  printf("ok 1 - libretro.boot-fault-absence\n");
+  result = 0;
+  goto cleanup;
+evidence:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-fault-absence\n");
+  result = 1;
+  goto cleanup;
+setup:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-fault-absence-setup\n");
+  result = 2;
+cleanup:
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+    (void)dlclose(module);
+  }
+  if (fault_module != NULL) (void)dlclose(fault_module);
+  return result;
+}
+
 int main(int argc, char **argv) {
   void *module = NULL;
   mock_api api;
@@ -4546,13 +4718,17 @@ int main(int argc, char **argv) {
     return run_boot_audio_export_case(argv[3], argv[4], argv[5], argv[6]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-audio-export-control") == 0)
     return run_boot_audio_export_control(argv[3], argv[4], argv[5], argv[6], argv[7]);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-fault-line") == 0)
+    return run_boot_fault_line_case(argv[3], argv[4], argv[5]);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-fault-absence") == 0)
+    return run_boot_fault_absence_case(argv[3], argv[4], argv[5]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
     return run_sram_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 4 && strcmp(argv[1], "--control") == 0)
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;

@@ -26,6 +26,7 @@
 #          libretro.boot-audio-export-missing libretro.boot-audio-export-short
 #          libretro.boot-audio-export-format libretro.boot-audio-export-refused
 #          libretro.boot-audio-export-cap libretro.boot-audio-export-reject
+#          libretro.boot-fault-line
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
@@ -213,6 +214,22 @@ else
 fi
 printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-audio-export' || {
   echo 'FAIL-REASON: libretro.boot-audio-export' >&2
+  exit 1
+}
+
+# ---- fault line (CAP-03): the exact module emits one deterministic xkq:fault line on the first fault
+# through the shared record guard, and the pure formatter produces the exact bytes. The real advance-failure
+# branch is not reachable without a guest fault, so the case drives the same guard/format/emit helper through
+# the fault module's test-only hook.
+if MOCK_RESULT=$("$MOCK" --case boot-fault-line "$MODULE" "$FAULT_MODULE" "$ROM" 2>&1); then
+  printf '%s\n' "$MOCK_RESULT"
+else
+  printf '%s\n' "$MOCK_RESULT" >&2
+  echo 'FAIL-REASON: libretro.boot-fault-line' >&2
+  exit 1
+fi
+printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-fault-line' || {
+  echo 'FAIL-REASON: libretro.boot-fault-line' >&2
   exit 1
 }
 

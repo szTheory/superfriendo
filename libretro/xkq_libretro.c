@@ -65,6 +65,7 @@ typedef struct xkq_retro_context {
   xkq_progress progress;
   uint64_t run_count;
   uint32_t first_run_logged;
+  uint32_t fault_logged;
   uint32_t controller_device;
   uint32_t can_dupe;
   uint32_t audio_head;
@@ -265,6 +266,49 @@ static void xkq_retro_clear_transient(void) {
   g_retro.audio_count = 0u;
   g_retro.audio_delivery_failed = 0u;
   g_retro.video_real_count = 0u;
+  /* fault_logged is deliberately NOT reset here: retro_reset also calls this helper, and a reset inside one
+   * load-to-unload session must not re-arm the one-shot fault line. It is reset in retro_init and
+   * retro_load_game (session start) instead. */
+}
+
+/* Pure formatter for the first-fault line: numeric fields only, no host time, path, pointer or environment
+ * data, so the line is deterministic. Returns 1 when the whole line plus its NUL fits in `capacity` and 0
+ * otherwise, leaving the buffer empty on failure (a truncated prefix is never published). */
+static uint32_t xkq_retro_format_fault(const xkq_fault_info *info, char *out, size_t capacity) {
+  int written;
+  if (info == NULL || out == NULL || capacity == 0u) return 0u;
+  out[0] = '\0';
+  written = snprintf(out, capacity,
+                     "xkq:fault code=%u stage=%u pc=%06x pbr=%02x opcode=%u clock=%" PRIu64 "\n",
+                     info->code, info->stage, info->pc, info->pbr, info->opcode, info->clock);
+  if (written < 0 || (size_t)written >= capacity) {
+    out[0] = '\0';
+    return 0u;
+  }
+  return 1u;
+}
+
+/* Shared guard + format + emit used by the real advance-failure branch and the test-only hook. Returns 1
+ * only when it emitted the line. One-shot per load-to-unload session via g_retro.fault_logged; silent for
+ * XKQ_FAULT_NONE. Emits through xkq_retro_log so the opt-in XKQ_LIBRETRO_LOG_STDERR mirror applies. */
+static uint32_t xkq_retro_log_fault_record(const xkq_fault_info *info) {
+  char line[160];
+  if (g_retro.fault_logged != 0u) return 0u;
+  if (info == NULL || info->code == XKQ_FAULT_NONE) return 0u;
+  if (xkq_retro_format_fault(info, line, sizeof line) == 0u) return 0u;
+  g_retro.fault_logged = 1u;
+  xkq_retro_log(RETRO_LOG_ERROR, "%s", line);
+  return 1u;
+}
+
+/* Real advance-failure site: read the first-fault record through the facade and delegate to the shared
+ * record helper. Only the record acquisition differs from the test hook. */
+static void xkq_retro_log_fault_once(void) {
+  xkq_fault_info info;
+  if (g_retro.fault_logged != 0u) return;
+  if (g_retro.machine == NULL) return;
+  if (xkq_read_fault(g_retro.machine, &info) != XKQ_OK) return;
+  (void)xkq_retro_log_fault_record(&info);
 }
 
 static void xkq_retro_release_session(void) {
@@ -502,6 +546,15 @@ XKQ_RETRO_TEST_API void xkq_libretro_test_get_audio_state(uint32_t *head, uint32
 XKQ_RETRO_TEST_API uint32_t xkq_libretro_test_audio_capacity(void) {
   return XKQ_RETRO_AUDIO_QUEUE_FRAMES;
 }
+
+XKQ_RETRO_TEST_API uint32_t xkq_libretro_test_format_fault(const xkq_fault_info *info, char *out,
+                                                            uint32_t capacity) {
+  return xkq_retro_format_fault(info, out, (size_t)capacity);
+}
+
+XKQ_RETRO_TEST_API uint32_t xkq_libretro_test_log_fault_record(const xkq_fault_info *info) {
+  return xkq_retro_log_fault_record(info);
+}
 #endif
 
 RETRO_API unsigned retro_api_version(void) {
@@ -639,6 +692,7 @@ RETRO_API void retro_init(void) {
   g_retro.log_to_stderr = stderr_logging != NULL && strcmp(stderr_logging, "1") == 0 ? 1u : 0u;
   g_retro.frame_export_path[0] = '\0';
   g_retro.frame_export_enabled = 0u;
+  g_retro.fault_logged = 0u;
   if (frame_export != NULL) {
     frame_export_length = strlen(frame_export);
     if (frame_export_length > 0u && frame_export_length < sizeof g_retro.frame_export_path) {
@@ -820,6 +874,8 @@ RETRO_API bool retro_load_game(const struct retro_game_info *info) {
   g_retro.content = copy;
   g_retro.content_size = (uint32_t)info->size;
   xkq_retro_clear_transient();
+  /* A new load starts a fresh load-to-unload session, so the one-shot fault line re-arms here. */
+  g_retro.fault_logged = 0u;
   xkq_retro_log(RETRO_LOG_INFO,
                 "xkq:loaded profile=%s region=NTSC content=in-memory size=%" PRIu32
                 " seed=0123456789abcdef geometry=256x224 aspect=4:3 model-clock=21477272/357368 audio-rate=%u\n",
@@ -1195,6 +1251,7 @@ RETRO_API void retro_run(void) {
   if (status != XKQ_OK) {
     xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=advance status=%s requested=%" PRIu64 "\n",
                   xkq_status_name(status), XKQ_RETRO_RUN_CLOCKS);
+    xkq_retro_log_fault_once();
     goto done;
   }
   if (next.ticks < prior_ticks || next.time_consumed != next.ticks - prior_ticks ||
