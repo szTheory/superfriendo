@@ -30,6 +30,10 @@
 #define XKQ_RETRO_EXPORT_PATH_MAX 1040u
 #define XKQ_RETRO_FRAME_AT_ORDINALS 16u
 #define XKQ_RETRO_FRAME_AT_MAX_ORDINAL 1000000u
+/* Audio-export cap unit is one audio delivery run (one retro_run that produced audio), not one sample
+ * frame. The default 600 runs is about ten seconds at 32 kHz on the boot workload (~532 frames/run). */
+#define XKQ_RETRO_AUDIO_EXPORT_DEFAULT_RUNS 600u
+#define XKQ_RETRO_AUDIO_EXPORT_MAX_RUNS 100000u
 
 typedef struct xkq_retro_context {
   retro_environment_t environment;
@@ -45,6 +49,14 @@ typedef struct xkq_retro_context {
   uint32_t frame_at_enabled;
   uint32_t frame_at_ordinals[XKQ_RETRO_FRAME_AT_ORDINALS];
   uint32_t frame_at_count;
+  char audio_export_path[1024];
+  uint32_t audio_export_enabled;
+  uint32_t audio_run_cap;
+  uint32_t audio_runs_written;
+  uint32_t audio_capped;
+  uint32_t audio_failed;
+  int audio_fd;
+  char audio_temp_path[1040];
   uint32_t video_real_count;
   xkq_machine *machine;
   uint8_t *content;
@@ -64,7 +76,14 @@ typedef struct xkq_retro_context {
   uint8_t audio_raw[XKQ_RETRO_AUDIO_MAX_FRAMES * 4u];
 } xkq_retro_context;
 
+/* The finaliser's audio_export_enabled guard keeps a context that never opened a stream inert, including
+ * the retro_deinit a frontend issues before the first retro_init. The context stays zero-initialised so its
+ * ~446 KB of frame/audio buffers remain in __bss; a designated .audio_fd = -1 initialiser would promote the
+ * whole context into file-backed __data and quadruple the module size for no behavioural gain. */
 static xkq_retro_context g_retro;
+
+static void xkq_retro_audio_export_append(const uint8_t *bytes, uint32_t length);
+static void xkq_retro_audio_export_finalise(void);
 
 #if defined(XKQ_LIBRETRO_TESTING)
 typedef struct xkq_retro_test_allocator_state {
@@ -590,11 +609,31 @@ static void xkq_retro_parse_frame_at(const char *value) {
   g_retro.frame_at_enabled = 1u;
 }
 
+/* Parses XKQ_LIBRETRO_AUDIO_EXPORT_RUNS: a full-consumption decimal (no sign, no trailing garbage).
+ * Absent or malformed keeps the default 600; a numeric value outside 1..100000 is clamped into range so a
+ * typo can never make the writer unbounded. */
+static uint32_t xkq_retro_parse_audio_runs(const char *value) {
+  char *end = NULL;
+  unsigned long parsed;
+  if (value == NULL || value[0] < '0' || value[0] > '9')
+    return XKQ_RETRO_AUDIO_EXPORT_DEFAULT_RUNS;
+  errno = 0;
+  parsed = strtoul(value, &end, 10);
+  if (errno != 0 || end == value || *end != '\0') return XKQ_RETRO_AUDIO_EXPORT_DEFAULT_RUNS;
+  if (parsed < 1ul) return 1u;
+  if (parsed > (unsigned long)XKQ_RETRO_AUDIO_EXPORT_MAX_RUNS)
+    return XKQ_RETRO_AUDIO_EXPORT_MAX_RUNS;
+  return (uint32_t)parsed;
+}
+
 RETRO_API void retro_init(void) {
   const char *stderr_logging = getenv("XKQ_LIBRETRO_LOG_STDERR");
   const char *frame_export = getenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
   const char *frame_at = getenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
+  const char *audio_export = getenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
+  const char *audio_runs = getenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
   size_t frame_export_length;
+  size_t audio_export_length;
   if (xkq_retro_begin_operation() == 0u) return;
   if (g_retro.machine == NULL) xkq_retro_clear_transient();
   g_retro.log_to_stderr = stderr_logging != NULL && strcmp(stderr_logging, "1") == 0 ? 1u : 0u;
@@ -608,12 +647,30 @@ RETRO_API void retro_init(void) {
     }
   }
   xkq_retro_parse_frame_at(frame_at);
+  /* The audio counters are reset here rather than relying on the post-deinit memset, so a fresh init after
+   * a deinit always starts with an inert, uncapped writer. */
+  g_retro.audio_export_path[0] = '\0';
+  g_retro.audio_export_enabled = 0u;
+  g_retro.audio_run_cap = xkq_retro_parse_audio_runs(audio_runs);
+  g_retro.audio_runs_written = 0u;
+  g_retro.audio_capped = 0u;
+  g_retro.audio_failed = 0u;
+  g_retro.audio_fd = -1;
+  g_retro.audio_temp_path[0] = '\0';
+  if (audio_export != NULL) {
+    audio_export_length = strlen(audio_export);
+    if (audio_export_length > 0u && audio_export_length < sizeof g_retro.audio_export_path) {
+      memcpy(g_retro.audio_export_path, audio_export, audio_export_length + 1u);
+      g_retro.audio_export_enabled = 1u;
+    }
+  }
   g_retro.controller_device = RETRO_DEVICE_JOYPAD;
   xkq_retro_end_operation();
 }
 
 RETRO_API void retro_deinit(void) {
   if (xkq_retro_begin_operation() == 0u) return;
+  xkq_retro_audio_export_finalise();
   xkq_retro_release_session();
   memset(&g_retro, 0, sizeof g_retro);
 }
@@ -788,6 +845,7 @@ RETRO_API void retro_unload_game(void) {
   uint64_t last_run;
   uint32_t had_session;
   if (xkq_retro_begin_operation() == 0u) return;
+  xkq_retro_audio_export_finalise();
   last_run = g_retro.run_count;
   had_session = (g_retro.machine != NULL && g_retro.content != NULL) ? 1u : 0u;
   xkq_retro_release_session();
@@ -1014,6 +1072,89 @@ static void xkq_retro_export_frame_ordinal(uint32_t ordinal) {
   xkq_retro_export_frame_to(path, sizeof path);
 }
 
+/* Appends one run's raw S16LE stereo bytes to the bounded audio sidecar. The path is validated with the
+ * shared validator before any create, the file is opened lazily as <path>.tmp.<pid> with
+ * O_EXCL|O_NOFOLLOW and pinned to 0600, and the bytes are the core's raw audio_raw span, so a frontend
+ * that rejects or backpressures audio cannot change the captured stream. The cap counts audio delivery
+ * runs; reaching it logs one fixed token and keeps the valid bounded file for finalisation. No
+ * allocation. */
+static void xkq_retro_audio_export_append(const uint8_t *bytes, uint32_t length) {
+  const char *reason;
+  int written;
+  if (g_retro.audio_export_enabled == 0u || g_retro.audio_capped != 0u || g_retro.audio_failed != 0u)
+    return;
+  if (g_retro.audio_fd < 0) {
+    reason = xkq_retro_export_refusal(g_retro.audio_export_path, sizeof g_retro.audio_export_path);
+    if (reason != NULL) {
+      xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=audio-export reason=%s\n", reason);
+      g_retro.audio_failed = 1u;
+      return;
+    }
+    written = snprintf(g_retro.audio_temp_path, sizeof g_retro.audio_temp_path, "%s.tmp.%ld",
+                       g_retro.audio_export_path, (long)getpid());
+    if (written < 0 || (size_t)written >= sizeof g_retro.audio_temp_path) {
+      xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=audio-export reason=temp-path\n");
+      g_retro.audio_failed = 1u;
+      return;
+    }
+    g_retro.audio_fd = open(g_retro.audio_temp_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    if (g_retro.audio_fd < 0) {
+      xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=audio-export reason=open-failed\n");
+      g_retro.audio_failed = 1u;
+      return;
+    }
+    if (fchmod(g_retro.audio_fd, 0600) != 0) {
+      (void)close(g_retro.audio_fd);
+      (void)unlink(g_retro.audio_temp_path);
+      g_retro.audio_fd = -1;
+      xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=audio-export reason=mode-failed\n");
+      g_retro.audio_failed = 1u;
+      return;
+    }
+  }
+  if (length > 0u && xkq_retro_write_all(g_retro.audio_fd, bytes, (size_t)length) != 0) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=audio-export reason=write-failed\n");
+    g_retro.audio_failed = 1u;
+    return;
+  }
+  g_retro.audio_runs_written++;
+  if (g_retro.audio_runs_written >= g_retro.audio_run_cap) {
+    g_retro.audio_capped = 1u;
+    xkq_retro_log(RETRO_LOG_INFO, "xkq:audio-export capped runs=%" PRIu32 "\n", g_retro.audio_run_cap);
+  }
+}
+
+/* Finalises the audio sidecar before the session is released or the context is zeroed: fsync, close and
+ * atomically rename the temp file into place on success; on any earlier or finalisation failure remove
+ * the temp file so no partial stream is published. Inert unless an export stream was actually opened. */
+static void xkq_retro_audio_export_finalise(void) {
+  if (g_retro.audio_export_enabled == 0u || g_retro.audio_fd < 0) return;
+  if (g_retro.audio_failed != 0u) {
+    (void)close(g_retro.audio_fd);
+    (void)unlink(g_retro.audio_temp_path);
+    g_retro.audio_fd = -1;
+    return;
+  }
+  if (fsync(g_retro.audio_fd) != 0) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=audio-export reason=finalise-failed\n");
+    (void)close(g_retro.audio_fd);
+    (void)unlink(g_retro.audio_temp_path);
+    g_retro.audio_fd = -1;
+    return;
+  }
+  if (close(g_retro.audio_fd) != 0) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=audio-export reason=finalise-failed\n");
+    (void)unlink(g_retro.audio_temp_path);
+    g_retro.audio_fd = -1;
+    return;
+  }
+  g_retro.audio_fd = -1;
+  if (rename(g_retro.audio_temp_path, g_retro.audio_export_path) != 0) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=audio-export reason=finalise-failed\n");
+    (void)unlink(g_retro.audio_temp_path);
+  }
+}
+
 RETRO_API void retro_run(void) {
   static const unsigned raw_sample_points[5][2] = {{0u, 0u}, {3u, 0u}, {9u, 1u}, {18u, 0u}, {33u, 0u}};
   xkq_progress next = {0};
@@ -1122,6 +1263,9 @@ RETRO_API void retro_run(void) {
 
   if (!xkq_retro_read_report()) goto done;
   if (!xkq_retro_read_audio(&audio_desc, &audio_bytes)) goto done;
+  /* Append the core's raw bytes before delivery so the sidecar is independent of frontend acceptance. */
+  if (g_retro.audio_export_enabled != 0u)
+    xkq_retro_audio_export_append(g_retro.audio_raw, audio_bytes);
   (void)xkq_retro_deliver_audio(&audio_desc, g_retro.audio_raw, audio_bytes);
 done:
   xkq_retro_end_operation();

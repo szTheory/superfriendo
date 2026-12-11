@@ -22,6 +22,7 @@
 #          libretro.boot-export-at-malformed libretro.boot-export-at-refused-relative
 #          libretro.boot-export-at-refused-repo libretro.boot-export-at-refused-symlink
 #          libretro.boot-export-at-short libretro.boot-export-at-format
+#          libretro.boot-audio-export
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
@@ -30,6 +31,9 @@ cd "$ROOT" || exit 2
 # Ambient frame-export values must never write files during this check; only the export cases set them.
 unset XKQ_LIBRETRO_FRAME_EXPORT_RGB565
 unset XKQ_LIBRETRO_FRAME_EXPORT_AT
+# Ambient audio-export values must never write a stream during this check either.
+unset XKQ_LIBRETRO_AUDIO_EXPORT_S16LE
+unset XKQ_LIBRETRO_AUDIO_EXPORT_RUNS
 BD="$ROOT/fixtures/boot"
 CONTROL=0
 case "${1:-}" in
@@ -189,6 +193,23 @@ else
 fi
 printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-export-at' || {
   echo 'FAIL-REASON: libretro.boot-export-at' >&2
+  exit 1
+}
+
+# ---- audio export (CAP-02): the exact module appends one bounded raw S16LE stereo stream, capped at seven
+# delivery runs, into task-owned scratch and finalises it on unload. The mock validates the file shape,
+# the exact bytes of all seven frames, the cap line and unchanged delivery.
+mkdir -p "$W/audio-export" || { echo 'ENV: libretro.boot could not create the audio-export directory' >&2; exit 2; }
+if MOCK_RESULT=$("$MOCK" --case boot-audio-export "$MODULE" "$FAULT_MODULE" "$ROM" \
+    "$W/audio-export/audio.s16le" 2>&1); then
+  printf '%s\n' "$MOCK_RESULT"
+else
+  printf '%s\n' "$MOCK_RESULT" >&2
+  echo 'FAIL-REASON: libretro.boot-audio-export' >&2
+  exit 1
+fi
+printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-audio-export' || {
+  echo 'FAIL-REASON: libretro.boot-audio-export' >&2
   exit 1
 }
 
