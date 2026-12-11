@@ -874,8 +874,15 @@ RETRO_API bool retro_load_game(const struct retro_game_info *info) {
   g_retro.content = copy;
   g_retro.content_size = (uint32_t)info->size;
   xkq_retro_clear_transient();
-  /* A new load starts a fresh load-to-unload session, so the one-shot fault line re-arms here. */
+  /* A new load starts a fresh load-to-unload session, so the one-shot fault line re-arms here and the
+   * bounded audio sidecar restarts its per-session run counter, cap and failure state. Without this, a
+   * frontend that calls retro_init once and loads a second content in the same process (the normal
+   * RetroArch lifecycle) would inherit the first session's run count and could cap the second stream after
+   * one run. audio_fd is already -1: the prior unload's finaliser closed it. */
   g_retro.fault_logged = 0u;
+  g_retro.audio_runs_written = 0u;
+  g_retro.audio_capped = 0u;
+  g_retro.audio_failed = 0u;
   xkq_retro_log(RETRO_LOG_INFO,
                 "xkq:loaded profile=%s region=NTSC content=in-memory size=%" PRIu32
                 " seed=0123456789abcdef geometry=256x224 aspect=4:3 model-clock=21477272/357368 audio-rate=%u\n",
