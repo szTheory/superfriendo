@@ -4685,6 +4685,135 @@ cleanup:
   return result;
 }
 
+/* Scan `dir` for a regular file whose name begins with `prefix` ("" matches any). Returns 1 when one is
+ * found, 0 when none is, and -1 when the directory cannot be read (a setup failure, never a silent pass). */
+static int dir_has_regular_file(const char *dir, const char *prefix) {
+  DIR *handle;
+  struct dirent *entry;
+  size_t prefix_length = strlen(prefix);
+  int found = 0;
+  handle = opendir(dir);
+  if (handle == NULL) return -1;
+  while ((entry = readdir(handle)) != NULL) {
+    char path[4096];
+    struct stat info;
+    int written;
+    if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+    if (prefix_length != 0u && strncmp(entry->d_name, prefix, prefix_length) != 0) continue;
+    written = snprintf(path, sizeof path, "%s/%s", dir, entry->d_name);
+    if (written < 0 || (size_t)written >= sizeof path) continue;
+    if (stat(path, &info) == 0 && S_ISREG(info.st_mode)) {
+      found = 1;
+      break;
+    }
+  }
+  (void)closedir(handle);
+  return found;
+}
+
+/* --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR: with every capture variable unset a
+ * boot session writes no file, emits no capture or fault line, and delivers the standard video/audio/log
+ * sequence; a second session whose frame-at target is refused by the git-work-tree rule makes the same
+ * nonzero number of allocation attempts. Both sessions run through the fault module so the allocator hooks
+ * measure the instance that executed them. Identity is behavioural: no .dylib hash is compared. */
+static int run_boot_unset_identity_case(const char *module_path, const char *fault_path,
+                                        const char *content_path, const char *scratch_dir) {
+  void *fault_module = NULL;
+  mock_api api;
+  mock_fault_api fault;
+  struct retro_game_info game = {0};
+  size_t content_size = 0u;
+  uint32_t run;
+  uint64_t attempts_a = 0u;
+  uint64_t attempts_b = 0u;
+  uint64_t expected_audio_frames = 0u;
+  uint64_t allocations = 0u;
+  uint64_t frees = 0u;
+  uint64_t live_allocations = 0u;
+  uint64_t live_bytes = 0u;
+  uint64_t errors = 0u;
+  char refused_target[4096];
+  char refused_env[4096 + 8u];
+  int written;
+  int result = 1;
+  (void)module_path;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_boot_capture();
+  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
+  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
+  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
+  (void)unsetenv("XKQ_LIBRETRO_LOG_STDERR");
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto setup;
+  g_content_size = content_size;
+  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  /* The standard boot audio total is the sum of the direct-core per-run sample counts; the boot capture
+   * keeps its counters in g_boot, so derive the expected total from the same g_boot_expected table. */
+  for (run = 0u; run < BOOT_FRAMES; ++run) expected_audio_frames += g_boot_expected[run].audio_desc.samples;
+  /* The product module exports no allocator hooks, so a product-module session would compare 0 == 0.
+   * Both sessions run through the fault module (the test_sram_reset_allocation_refused precedent). */
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (fault_module == NULL || !load_api(fault_module, &api) || !load_fault_api(fault_module, &fault) ||
+      api.api_version() != RETRO_API_VERSION) goto setup;
+
+  /* Session A: every capture variable unset. */
+  fault.reset_allocator();
+  if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) goto setup;
+  for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  api.unload_game();
+  get_allocator_state(&fault, &attempts_a, &allocations, &frees, &live_allocations, &live_bytes, &errors);
+  if (attempts_a == 0u || live_allocations != 0u || live_bytes != 0u || errors != 0u) goto evidence;
+  if (dir_has_regular_file(scratch_dir, "") != 0) goto evidence;
+  if (strstr(g_mock.logs, "xkq:fault ") != NULL) goto evidence;
+  if (strstr(g_mock.logs, "xkq:audio-export") != NULL) goto evidence;
+  if (strstr(g_mock.logs, "xkq:error code=frame-export") != NULL) goto evidence;
+  if (strstr(g_mock.logs, "xkq:error code=audio-export") != NULL) goto evidence;
+  if (g_mock.video_calls != BOOT_FRAMES || g_mock.duplicate_video_calls != 0u) goto evidence;
+  if (g_boot.audio_offered_frames != expected_audio_frames ||
+      g_boot.audio_accepted_frames != expected_audio_frames) goto evidence;
+  if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto evidence;
+  if (run_boot_checks(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE) != BOOT_SIGNAL_NONE) goto evidence;
+
+  /* Session B: the same session with a frame-at target refused by the git-work-tree rule. The .git must
+   * live in the target's parent (SCRATCH_DIR), an ancestor of the target; a .git under the prefix
+   * directory is not an ancestor and would not trigger repo-path. */
+  written = snprintf(refused_target, sizeof refused_target, "%s/refused.3.rgb565", scratch_dir);
+  if (written < 0 || (size_t)written >= sizeof refused_target) goto setup;
+  if (!boot_export_prepare_repo_path(refused_target)) goto setup;
+  written = snprintf(refused_env, sizeof refused_env, "%s/refused@3", scratch_dir);
+  if (written < 0 || (size_t)written >= sizeof refused_env) goto setup;
+  if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_AT", refused_env, 1) != 0) goto setup;
+  fault.reset_allocator();
+  if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) goto setup;
+  for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  api.unload_game();
+  get_allocator_state(&fault, &attempts_b, &allocations, &frees, &live_allocations, &live_bytes, &errors);
+  if (attempts_a != attempts_b || errors != 0u) goto evidence;
+  if (sram_refusal_log_count("xkq:error code=frame-export reason=repo-path\n") != 1) goto evidence;
+  if (dir_has_regular_file(scratch_dir, "refused") != 0) goto evidence;
+  if (g_mock.video_calls != BOOT_FRAMES || g_mock.duplicate_video_calls != 0u) goto evidence;
+
+  printf("ok 1 - libretro.boot-unset-identity\n");
+  result = 0;
+  goto cleanup;
+evidence:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-unset-identity\n");
+  result = 1;
+  goto cleanup;
+setup:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-unset-identity-setup\n");
+  result = 2;
+cleanup:
+  if (fault_module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(fault_module, &cleanup_api)) cleanup_api.deinit();
+  }
+  if (fault_module != NULL) (void)dlclose(fault_module);
+  return result;
+}
+
 int main(int argc, char **argv) {
   void *module = NULL;
   mock_api api;
@@ -4722,13 +4851,15 @@ int main(int argc, char **argv) {
     return run_boot_fault_line_case(argv[3], argv[4], argv[5]);
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-fault-absence") == 0)
     return run_boot_fault_absence_case(argv[3], argv[4], argv[5]);
+  if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-unset-identity") == 0)
+    return run_boot_unset_identity_case(argv[3], argv[4], argv[5], argv[6]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
     return run_sram_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 4 && strcmp(argv[1], "--control") == 0)
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;

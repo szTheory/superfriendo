@@ -28,6 +28,7 @@
 #          libretro.boot-audio-export-cap libretro.boot-audio-export-reject
 #          libretro.boot-fault-line
 #          libretro.boot-fault-absence
+#          libretro.boot-unset-identity
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
@@ -245,6 +246,23 @@ else
 fi
 printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-fault-absence' || {
   echo 'FAIL-REASON: libretro.boot-fault-absence' >&2
+  exit 1
+}
+
+# ---- unset identity (CAP-04): with every capture variable unset, a boot session writes no file, emits no
+# capture or fault line, and delivers the standard video/audio/log sequence. A second session whose frame-at
+# target is refused makes the same nonzero number of allocation attempts, proving the capture surface adds no
+# allocation when unset. Identity is behavioural; no .dylib hash is compared.
+mkdir -p "$W/unset-identity" || { echo 'ENV: libretro.boot could not create the unset-identity directory' >&2; exit 2; }
+if MOCK_RESULT=$("$MOCK" --case boot-unset-identity "$MODULE" "$FAULT_MODULE" "$ROM" "$W/unset-identity" 2>&1); then
+  printf '%s\n' "$MOCK_RESULT"
+else
+  printf '%s\n' "$MOCK_RESULT" >&2
+  echo 'FAIL-REASON: libretro.boot-unset-identity' >&2
+  exit 1
+fi
+printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-unset-identity' || {
+  echo 'FAIL-REASON: libretro.boot-unset-identity' >&2
   exit 1
 }
 
