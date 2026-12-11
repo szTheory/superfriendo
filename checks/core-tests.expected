@@ -138,6 +138,7 @@ ppu.mode1-bg16-palette-priority
 ppu.mode1-bg16-quadrants
 ppu.mode1-bg16-scroll-mapsize
 ppu.mode1-bg16-wrap
+ppu.vmain-remap
 ppu.mosaic-origin
 ppu.mosaic-size
 ppu.mosaic-enable
