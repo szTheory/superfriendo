@@ -5229,15 +5229,24 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         commit = re.search(r"^- source commit: `([0-9a-f]{40})`$", document, re.MULTILINE)
         self.assertIsNotNone(commit, "provenance must record the exact source commit")
         self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
-        self.assertIn(owner_module.TESTED_MODULE_SHA256, document)
+        # The Phase 29 document is frozen at its own recorded module. After the
+        # Phase 33 re-pin the live TESTED_MODULE_SHA256 is the new Phase 33 hash,
+        # which is absent from this document; the live pin is asserted only by the
+        # Phase 33 provenance test (added in 33-06). This mirrors the Phase 25 fix.
+        self.assertIn(
+            "4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f",
+            document,
+        )
         self.assertIn("package_manifest_sha256", document)
         self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
+        # The frozen Phase 29 literal supersedes the stale Phase 25 and Phase 19
+        # hashes; these non-equality checks record the supersession chain.
         self.assertNotEqual(
-            owner_module.TESTED_MODULE_SHA256,
+            "4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f",
             "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221",
         )
         self.assertNotEqual(
-            owner_module.TESTED_MODULE_SHA256,
+            "4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f",
             "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61",
         )
 
