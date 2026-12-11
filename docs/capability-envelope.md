@@ -163,3 +163,13 @@ re-pin, re-run or alter the gap rows or identity values.
 - owner-title feature use: no commercial or third-party title, and no title using 16x16 tiles, mosaic, HDMA, colour math or windows, is tested.
 - owner-image use of the observation path: the producer, custody reader and classifier are proven only with the in-repo boot fixture and synthetic exports; no owner image, live RetroArch child or host display is tested; a non-boot frame fails closed as not-observed.
 - The milestone remains L0/L4 model-level only, with no owner image, commercial compatibility, hardware accuracy, timing, audio fidelity, release, tag or binary distribution; the guarded trial stays deferred behind the owner's version-2 request and revision-matched six-area evidence, and no owner image was read, installed or launched.
+
+### Not tested (v1.7)
+
+- motion hardware behaviour: the Phase 32 `boot-live` guest's object motion and palette cycle are model pixels driven by the machine clock; no console sprite motion, OAM evaluation timing, scanline scheduling or revision behaviour is tested.
+- audio hardware behaviour: the Phase 32 BRR tone is the B-spline DSP model's output; no console BRR decode, envelope timing, mixing, DAC or analog audio path is tested.
+- audio fidelity: the tone's RMS and Goertzel fundamental are model-derived assertions, not audibility or fidelity; no listening test, reference recording or hardware comparison exists.
+- timing: no vblank write window, DMA budget, sub-frame input timing or raster timing is tested; the model accepts VRAM/CGRAM/OAM writes at any time.
+- host playback: the Phase 34 live run is an owner-local L5 observation of the original guest in the owner's RetroArch 1.22.2; it is not a host qualification, and the missing `xkq:unloaded` marker on RetroArch's quit path is recorded as an accepted override.
+- compatibility: no commercial or third-party title is tested; no compatibility list exists; the Phase 34 run used only the original `boot-live` fixture.
+- The milestone remains an owner-local L4/L5 observation and L0 model evidence, with no compatibility, hardware accuracy, timing, audio fidelity, release, tag or binary distribution.

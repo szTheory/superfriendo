@@ -61,3 +61,4 @@ plan	idle_s	loaded_s
 # over, the pre-authorized mitigation is the mutant job cap min(8,ncpu) -> min(12,ncpu); the ceiling is not raised and no
 # control is dropped.
 22-01	150	240
+35-01	150	240
