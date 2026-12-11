@@ -5164,6 +5164,17 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             ):
                 owner_module._resolve_retroarch_app(route_expected, Path(directory))
             self.assertEqual(stale_candidate_phase25.exception.reason, "runtime.candidate-invalid")
+            stale_phase29 = "4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f"
+            self.assertNotEqual(sha256(candidate_bytes), stale_phase29)
+            with (
+                patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
+                patch.object(owner_module, "inventory_host", return_value=inventory),
+                patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
+                patch.object(owner_module, "TESTED_MODULE_SHA256", stale_phase29),
+                self.assertRaises(owner_module.PrivateInputError) as stale_candidate_phase29,
+            ):
+                owner_module._resolve_retroarch_app(route_expected, Path(directory))
+            self.assertEqual(stale_candidate_phase29.exception.reason, "runtime.candidate-invalid")
             for process_cdhash in ("b" * 40, None):
                 bad_inventory = dict(
                     inventory,
@@ -5247,6 +5258,33 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         )
         self.assertNotEqual(
             "4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f",
+            "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61",
+        )
+
+    def test_phase33_module_repin_provenance_matches_the_pin(self) -> None:
+        document = (
+            owner_module.REPO_ROOT / "docs/evidence/phase33-module-repin.md"
+        ).read_text(encoding="utf-8")
+        commit = re.search(r"^- source commit: `([0-9a-f]{40})`$", document, re.MULTILINE)
+        self.assertIsNotNone(commit, "provenance must record the exact source commit")
+        self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
+        # The Phase 33 record carries the live pin; this is the only provenance
+        # test that reads TESTED_MODULE_SHA256. The Phase 29 test stays frozen to
+        # its own literal, so a later re-pin cannot fail it.
+        self.assertIn(owner_module.TESTED_MODULE_SHA256, document)
+        self.assertIn("package_manifest_sha256", document)
+        self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
+        # The Phase 33 pin supersedes the Phase 29, Phase 25 and Phase 19 hashes.
+        self.assertNotEqual(
+            owner_module.TESTED_MODULE_SHA256,
+            "4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f",
+        )
+        self.assertNotEqual(
+            owner_module.TESTED_MODULE_SHA256,
+            "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221",
+        )
+        self.assertNotEqual(
+            owner_module.TESTED_MODULE_SHA256,
             "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61",
         )
 
