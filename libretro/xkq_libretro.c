@@ -937,20 +937,79 @@ RETRO_API size_t retro_get_memory_size(unsigned id) {
   return (size_t)size;
 }
 
+/* Save-state surface: the adapter owns no format of its own. A snapshot is the facade's xkq-save-v1
+ * bytes (xkq_snapshot / xkq_restore); the facade validates the buffer, length, trailer CRC, header,
+ * content and every indexed field before committing. The size query never logs and never allocates. A
+ * snapshot is taken and restored at an advance boundary only: retro_run advances once per call, so a
+ * frontend call between runs is a boundary and a reentrant call is refused by the operation guard. */
 RETRO_API size_t retro_serialize_size(void) {
-  return 0u;
+  uint32_t needed = 0u;
+  size_t result = 0u;
+  if (xkq_retro_begin_operation() == 0u) return 0u;
+  if (g_retro.machine != NULL && xkq_snapshot(g_retro.machine, NULL, 0u, &needed) == XKQ_OK)
+    result = (size_t)needed;
+  xkq_retro_end_operation();
+  return result;
 }
 
 RETRO_API bool retro_serialize(void *data, size_t len) {
-  (void)data;
-  (void)len;
-  return false;
+  uint32_t needed = 0u;
+  xkq_status status;
+  bool ok = false;
+  if (data == NULL || len > (size_t)UINT32_MAX) return false;
+  if (xkq_retro_begin_operation() == 0u) return false;
+  if (g_retro.machine == NULL) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=serialize reason=no-session\n");
+    goto done;
+  }
+  status = xkq_snapshot(g_retro.machine, NULL, 0u, &needed);
+  if (status != XKQ_OK) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=serialize status=%s reason=refused\n",
+                  xkq_status_name(status));
+    goto done;
+  }
+  if (len < (size_t)needed) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=serialize reason=short-buffer\n");
+    goto done;
+  }
+  /* The facade writes exactly `needed` bytes and leaves any tail untouched. */
+  status = xkq_snapshot(g_retro.machine, (uint8_t *)data, (uint32_t)len, &needed);
+  if (status != XKQ_OK) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=serialize status=%s reason=refused\n",
+                  xkq_status_name(status));
+    goto done;
+  }
+  ok = true;
+done:
+  xkq_retro_end_operation();
+  return ok;
 }
 
 RETRO_API bool retro_unserialize(const void *data, size_t len) {
-  (void)data;
-  (void)len;
-  return false;
+  const char *reason = NULL;
+  xkq_progress progress = {0};
+  xkq_status status;
+  bool ok = false;
+  if (data == NULL || len > (size_t)UINT32_MAX) return false;
+  if (xkq_retro_begin_operation() == 0u) return false;
+  if (g_retro.machine == NULL) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=unserialize reason=no-session\n");
+    goto done;
+  }
+  status = xkq_restore(g_retro.machine, (const uint8_t *)data, (uint32_t)len, &reason, &progress);
+  if (status != XKQ_OK) {
+    xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=unserialize status=%s reason=%s\n",
+                  xkq_status_name(status), reason != NULL ? reason : "none");
+    goto done;
+  }
+  g_retro.progress = progress;
+  /* Undelivered pre-restore samples must never reach the frontend after a restore. */
+  g_retro.audio_head = 0u;
+  g_retro.audio_count = 0u;
+  ok = true;
+done:
+  xkq_retro_end_operation();
+  return ok;
 }
 
 RETRO_API void retro_cheat_reset(void) {}
