@@ -3,6 +3,7 @@
 #include <xkq/xkq.h>
 
 #include <dlfcn.h>
+#include <dirent.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <limits.h>
@@ -3064,8 +3065,11 @@ static const boot_named_pixel boot_export_named[] = {
 
 /* Validate the sidecar at presence_path and the seven-frame delivery. Returns the set of failed assertion
  * bits (zero means every assertion passed). The presence assertion is the lstat: when no file exists the
- * content assertions are skipped, so the missing and refused controls fail for the presence reason alone. */
-static uint32_t check_boot_export(const char *presence_path, int *assertions_ran) {
+ * content assertions are skipped, so the missing and refused controls fail for the presence reason alone.
+ * frame_index selects which real frame's bytes and delivered XRGB the file must match: ordinal N is the
+ * run where video_real_count == N, so its bytes are g_boot_expected[N - 1]. */
+static uint32_t check_boot_export_frame(const char *presence_path, uint32_t frame_index,
+                                        int *assertions_ran) {
   uint32_t bits = 0u;
   struct stat info;
   FILE *file = NULL;
@@ -3073,8 +3077,11 @@ static uint32_t check_boot_export(const char *presence_path, int *assertions_ran
   static uint8_t seen[65536];
   uint32_t i;
   uint32_t distinct = 0u;
-  const uint32_t last = BOOT_FRAMES - 1u;
   *assertions_ran = 1;
+  if (frame_index >= BOOT_FRAMES) {
+    bits |= BOOT_EXPORT_CHECK_PRESENCE;
+    goto delivery;
+  }
   if (lstat(presence_path, &info) != 0) {
     bits |= BOOT_EXPORT_CHECK_PRESENCE;
     goto delivery;
@@ -3112,10 +3119,10 @@ static uint32_t check_boot_export(const char *presence_path, int *assertions_ran
   memset(seen, 0, sizeof seen);
   for (i = 0u; i < MOCK_PIXELS; ++i) {
     uint16_t exported = read_u16le(&g_boot_export_payload[(size_t)i * 2u]);
-    uint16_t raw = read_u16le(&g_boot_expected[last].video[(size_t)i * 2u]);
-    if (exported != rgb565_from_xrgb(g_boot.xrgb[last][i]) || exported != rgb565_from_raw(raw))
+    uint16_t raw = read_u16le(&g_boot_expected[frame_index].video[(size_t)i * 2u]);
+    if (exported != rgb565_from_xrgb(g_boot.xrgb[frame_index][i]) || exported != rgb565_from_raw(raw))
       bits |= BOOT_EXPORT_CHECK_PIXELS;
-    if ((raw & UINT16_C(0x8000)) != 0u || g_boot.xrgb[last][i] != to_xrgb(raw))
+    if ((raw & UINT16_C(0x8000)) != 0u || g_boot.xrgb[frame_index][i] != to_xrgb(raw))
       bits |= BOOT_EXPORT_CHECK_PIXELS;
     if (exported != (uint16_t)0x4438 && seen[exported] == 0u) {
       seen[exported] = 1u;
@@ -3130,6 +3137,11 @@ delivery:
       g_mock.duplicate_video_calls != 0u)
     bits |= BOOT_EXPORT_CHECK_DELIVERY;
   return bits;
+}
+
+/* The legacy frame-7 export validates frame index BOOT_FRAMES - 1 (real-frame ordinal 7). */
+static uint32_t check_boot_export(const char *presence_path, int *assertions_ran) {
+  return check_boot_export_frame(presence_path, BOOT_FRAMES - 1u, assertions_ran);
 }
 
 /* Create the per-control parent directory (0700) if needed and unconditionally unlink the target, so no
@@ -3399,6 +3411,113 @@ evidence:
   goto cleanup;
 setup:
   fprintf(stderr, "FAIL-REASON: libretro.boot-frame-export-evidence\n");
+  result = 2;
+cleanup:
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+    (void)dlclose(module);
+  }
+  if (fault_module != NULL) (void)dlclose(fault_module);
+  return result;
+}
+
+/* List the "<prefix>.<ordinal>.rgb565" files present in the prefix's parent directory. Returns 1 on a
+ * completed scan (ordinals and count filled) and 0 on a scan failure or more than 16 matches. */
+static int boot_export_at_scan(const char *prefix, uint32_t *ordinals, uint32_t *count) {
+  char dir[4096];
+  const char *base;
+  size_t base_length;
+  size_t length = strlen(prefix);
+  size_t slash = length;
+  DIR *stream;
+  struct dirent *entry;
+  while (slash > 0u && prefix[slash - 1u] != '/') slash--;
+  if (slash == 0u || slash >= sizeof dir) return 0;
+  memcpy(dir, prefix, slash - 1u);
+  dir[slash - 1u] = '\0';
+  if (dir[0] == '\0') return 0;
+  base = prefix + slash;
+  base_length = length - slash;
+  stream = opendir(dir);
+  if (stream == NULL) return 0;
+  *count = 0u;
+  while ((entry = readdir(stream)) != NULL) {
+    const char *rest;
+    char *end = NULL;
+    unsigned long value;
+    if (strncmp(entry->d_name, base, base_length) != 0) continue;
+    if (entry->d_name[base_length] != '.') continue;
+    rest = entry->d_name + base_length + 1u;
+    if (rest[0] < '0' || rest[0] > '9') continue;
+    errno = 0;
+    value = strtoul(rest, &end, 10);
+    if (errno != 0 || end == rest || strcmp(end, ".rgb565") != 0) continue;
+    if (*count >= 16u) {
+      (void)closedir(stream);
+      return 0;
+    }
+    ordinals[(*count)++] = (uint32_t)value;
+  }
+  (void)closedir(stream);
+  return 1;
+}
+
+/* --case boot-export-at: set XKQ_LIBRETRO_FRAME_EXPORT_AT=<prefix>@7, run the seven-frame session, and
+ * require exactly one <prefix>.7.rgb565 whose bytes equal g_boot_expected[6], no other ordinal file,
+ * and unchanged delivery. */
+static int run_boot_export_at_case(const char *module_path, const char *fault_path,
+                                   const char *content_path, const char *export_prefix) {
+  void *module = NULL;
+  void *fault_module = NULL;
+  mock_api api;
+  struct retro_game_info game = {0};
+  size_t content_size = 0u;
+  char file_path[4096];
+  char env_value[4096];
+  uint32_t found[16];
+  uint32_t found_count = 0u;
+  uint32_t run;
+  int assertions_ran = 0;
+  int written;
+  uint32_t bits;
+  int result = 1;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_boot_capture();
+  written = snprintf(file_path, sizeof file_path, "%s.%u.rgb565", export_prefix, 7u);
+  if (written < 0 || (size_t)written >= sizeof file_path) goto setup;
+  written = snprintf(env_value, sizeof env_value, "%s@7", export_prefix);
+  if (written < 0 || (size_t)written >= sizeof env_value) goto setup;
+  if (!boot_export_prepare_path(file_path)) goto setup;
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto setup;
+  g_content_size = content_size;
+  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
+      api.api_version() != RETRO_API_VERSION) goto setup;
+  if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
+  if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
+    (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
+    goto setup;
+  }
+  for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
+  if (!boot_export_at_scan(export_prefix, found, &found_count)) goto evidence;
+  if (found_count != 1u || found[0] != 7u) goto evidence;
+  bits = check_boot_export_frame(file_path, 6u, &assertions_ran);
+  if (bits != 0u || assertions_ran == 0) goto evidence;
+  printf("ok 1 - libretro.boot-export-at\n");
+  result = 0;
+  goto cleanup;
+evidence:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-export-at\n");
+  result = 1;
+  goto cleanup;
+setup:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-export-at-setup\n");
   result = 2;
 cleanup:
   if (module != NULL) {
@@ -3846,13 +3965,15 @@ int main(int argc, char **argv) {
     return run_boot_export_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-export-control") == 0)
     return run_boot_export_control(argv[3], argv[4], argv[5], argv[6], argv[7]);
+  if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-export-at") == 0)
+    return run_boot_export_at_case(argv[3], argv[4], argv[5], argv[6]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
     return run_sram_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 4 && strcmp(argv[1], "--control") == 0)
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;

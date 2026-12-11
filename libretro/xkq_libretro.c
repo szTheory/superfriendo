@@ -24,6 +24,12 @@
 #define XKQ_RETRO_RUN_CLOCKS UINT64_C(357368)
 #define XKQ_RETRO_POWER_SEED UINT64_C(0x0123456789abcdef)
 #define XKQ_RETRO_REPORT_BYTES 16u
+/* Largest path buffer the shared validator accepts (capacity, so the longest accepted path is one
+ * byte shorter). The frame-at stack path is frame_at_prefix[1024] plus ".<ordinal>.rgb565" (16 bytes),
+ * so 1040 covers every caller and keeps the validator's fixed parent/probe buffers exact. */
+#define XKQ_RETRO_EXPORT_PATH_MAX 1040u
+#define XKQ_RETRO_FRAME_AT_ORDINALS 16u
+#define XKQ_RETRO_FRAME_AT_MAX_ORDINAL 1000000u
 
 typedef struct xkq_retro_context {
   retro_environment_t environment;
@@ -35,6 +41,10 @@ typedef struct xkq_retro_context {
   uint32_t log_to_stderr;
   char frame_export_path[1024];
   uint32_t frame_export_enabled;
+  char frame_at_prefix[1024];
+  uint32_t frame_at_enabled;
+  uint32_t frame_at_ordinals[XKQ_RETRO_FRAME_AT_ORDINALS];
+  uint32_t frame_at_count;
   uint32_t video_real_count;
   xkq_machine *machine;
   uint8_t *content;
@@ -517,9 +527,52 @@ RETRO_API void retro_set_input_state(retro_input_state_t cb) {
   g_retro.input_state = cb;
 }
 
+/* Strict full-consumption decimal parse of one ordinal element. Rejects an empty span, a non-digit
+ * first character (so no sign or whitespace), any trailing garbage, and any value outside
+ * 1..XKQ_RETRO_FRAME_AT_MAX_ORDINAL. */
+static int xkq_retro_parse_ordinal(const char *text, size_t length, uint32_t *out) {
+  char digits[16];
+  char *end = NULL;
+  unsigned long value;
+  if (length == 0u || length >= sizeof digits) return 0;
+  memcpy(digits, text, length);
+  digits[length] = '\0';
+  if (digits[0] < '0' || digits[0] > '9') return 0;
+  errno = 0;
+  value = strtoul(digits, &end, 10);
+  if (errno != 0 || end == digits || *end != '\0') return 0;
+  if (value == 0ul || value > (unsigned long)XKQ_RETRO_FRAME_AT_MAX_ORDINAL) return 0;
+  *out = (uint32_t)value;
+  return 1;
+}
+
+/* Grammar: <abs-prefix>@<ordinal>. Split at the LAST '@' so the prefix may contain one. Any malformed
+ * value (missing '@', empty prefix, empty or out-of-range ordinal) leaves the mode disabled and emits
+ * no log line, so a typo can never write a file or change the log stream. */
+static void xkq_retro_parse_frame_at(const char *value) {
+  const char *at;
+  size_t prefix_length;
+  uint32_t ordinal;
+  g_retro.frame_at_prefix[0] = '\0';
+  g_retro.frame_at_enabled = 0u;
+  g_retro.frame_at_count = 0u;
+  if (value == NULL) return;
+  at = strrchr(value, '@');
+  if (at == NULL) return;
+  prefix_length = (size_t)(at - value);
+  if (prefix_length == 0u || prefix_length >= sizeof g_retro.frame_at_prefix) return;
+  if (!xkq_retro_parse_ordinal(at + 1, strlen(at + 1), &ordinal)) return;
+  memcpy(g_retro.frame_at_prefix, value, prefix_length);
+  g_retro.frame_at_prefix[prefix_length] = '\0';
+  g_retro.frame_at_ordinals[0] = ordinal;
+  g_retro.frame_at_count = 1u;
+  g_retro.frame_at_enabled = 1u;
+}
+
 RETRO_API void retro_init(void) {
   const char *stderr_logging = getenv("XKQ_LIBRETRO_LOG_STDERR");
   const char *frame_export = getenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+  const char *frame_at = getenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
   size_t frame_export_length;
   if (xkq_retro_begin_operation() == 0u) return;
   if (g_retro.machine == NULL) xkq_retro_clear_transient();
@@ -533,6 +586,7 @@ RETRO_API void retro_init(void) {
       g_retro.frame_export_enabled = 1u;
     }
   }
+  xkq_retro_parse_frame_at(frame_at);
   g_retro.controller_device = RETRO_DEVICE_JOYPAD;
   xkq_retro_end_operation();
 }
@@ -780,17 +834,20 @@ static void xkq_retro_put_u32le(uint8_t *out, uint32_t value) {
 }
 
 /* Returns the fixed refusal reason for an unsafe target path, or NULL when the path may be created.
- * Every check runs before any create, truncate or unlink. */
-static const char *xkq_retro_export_refusal(const char *path) {
-  char parent[sizeof g_retro.frame_export_path];
-  char probe[sizeof g_retro.frame_export_path + 6u];
+ * `capacity` is the size of the buffer holding `path`; every check runs before any create, truncate or
+ * unlink. The reason strings and their order are part of the contract asserted by the frame-export
+ * controls. */
+static const char *xkq_retro_export_refusal(const char *path, size_t capacity) {
+  char parent[XKQ_RETRO_EXPORT_PATH_MAX];
+  char probe[XKQ_RETRO_EXPORT_PATH_MAX + 6u];
   size_t length = strlen(path);
+  size_t parent_length;
   size_t slash;
   size_t at;
   struct stat info;
   if (length == 0u) return "empty";
   if (path[0] != '/') return "not-absolute";
-  if (length >= sizeof g_retro.frame_export_path) return "too-long";
+  if (length >= capacity || length >= sizeof parent) return "too-long";
   if (path[length - 1u] == '/') return "trailing-slash";
   slash = length;
   while (slash > 0u && path[slash - 1u] != '/') slash--;
@@ -801,6 +858,7 @@ static const char *xkq_retro_export_refusal(const char *path) {
     memcpy(parent, path, slash - 1u);
     parent[slash - 1u] = '\0';
   }
+  parent_length = strlen(parent);
   if (stat(parent, &info) != 0) return "parent-missing";
   if (!S_ISDIR(info.st_mode)) return "parent-not-directory";
   if (lstat(path, &info) == 0) {
@@ -811,9 +869,9 @@ static const char *xkq_retro_export_refusal(const char *path) {
   }
   /* Refuse a target inside a git work tree: any ancestor with a .git directory or file (a worktree
    * uses a .git file) disqualifies the path. */
-  for (at = 1u; at <= strlen(parent); ++at) {
+  for (at = 1u; at <= parent_length; ++at) {
     int written;
-    if (at != strlen(parent) && parent[at] != '/') continue;
+    if (at != parent_length && parent[at] != '/') continue;
     memcpy(probe, parent, at);
     probe[at] = '\0';
     written = snprintf(probe + at, sizeof probe - at, "/.git");
@@ -842,11 +900,10 @@ static int xkq_retro_write_all(int fd, const uint8_t *bytes, size_t length) {
  * with fchmod rather than left to open's 0600 & ~umask because the harness reader and the mock both
  * require exactly 0600. No allocation: the header and the 512-byte row buffer are stack objects. A
  * failure logs one fixed token, removes the temp file and leaves video/audio delivery untouched. */
-static void xkq_retro_export_frame(void) {
+static void xkq_retro_export_frame_to(const char *path, size_t capacity) {
   static const uint8_t magic[8] = {'X', 'K', 'Q', 'F', 'R', 'M', '1', 0u};
-  const char *path = g_retro.frame_export_path;
   const char *reason;
-  char temp_path[sizeof g_retro.frame_export_path + 16u];
+  char temp_path[XKQ_RETRO_EXPORT_PATH_MAX + 16u];
   uint8_t header[32];
   uint8_t row[XKQ_RETRO_RAW_STRIDE];
   uint8_t shadow[2];
@@ -855,7 +912,7 @@ static void xkq_retro_export_frame(void) {
   uint32_t x;
   int written;
   int fd;
-  reason = xkq_retro_export_refusal(path);
+  reason = xkq_retro_export_refusal(path, capacity);
   if (reason != NULL) {
     xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=%s\n", reason);
     return;
@@ -924,6 +981,16 @@ static void xkq_retro_export_frame(void) {
     xkq_retro_log(RETRO_LOG_ERROR, "xkq:error code=frame-export reason=rename-failed\n");
     return;
   }
+}
+
+/* Exports one listed real-frame ordinal to "<prefix>.<ordinal>.rgb565". The path buffer is sized for
+ * the largest prefix the parser accepts plus ".<7 digits>.rgb565" (16 bytes), so the format can never
+ * truncate a validated prefix. No allocation. */
+static void xkq_retro_export_frame_ordinal(uint32_t ordinal) {
+  char path[sizeof g_retro.frame_at_prefix + 16u];
+  int written = snprintf(path, sizeof path, "%s.%" PRIu32 ".rgb565", g_retro.frame_at_prefix, ordinal);
+  if (written < 0 || (size_t)written >= sizeof path) return;
+  xkq_retro_export_frame_to(path, sizeof path);
 }
 
 RETRO_API void retro_run(void) {
@@ -998,9 +1065,19 @@ RETRO_API void retro_run(void) {
   } else if (!xkq_retro_read_video(&video_desc, &video_bytes)) {
     goto done;
   } else {
-    if (g_retro.frame_export_enabled != 0u) {
+    if (g_retro.frame_export_enabled != 0u || g_retro.frame_at_enabled != 0u) {
       g_retro.video_real_count++;
-      if (g_retro.video_real_count == 7u) xkq_retro_export_frame();
+      if (g_retro.frame_export_enabled != 0u && g_retro.video_real_count == 7u)
+        xkq_retro_export_frame_to(g_retro.frame_export_path, sizeof g_retro.frame_export_path);
+      if (g_retro.frame_at_enabled != 0u) {
+        uint32_t ordinal_index;
+        for (ordinal_index = 0u; ordinal_index < g_retro.frame_at_count; ++ordinal_index) {
+          if (g_retro.frame_at_ordinals[ordinal_index] == g_retro.video_real_count) {
+            xkq_retro_export_frame_ordinal(g_retro.frame_at_ordinals[ordinal_index]);
+            break;
+          }
+        }
+      }
     }
     if (g_retro.video != NULL)
       g_retro.video(g_retro.video_xrgb, video_desc.width, video_desc.height, XKQ_RETRO_XRGB_STRIDE);

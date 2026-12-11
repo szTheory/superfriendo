@@ -17,13 +17,15 @@
 #          libretro.boot-frame-export-missing libretro.boot-frame-export-short
 #          libretro.boot-frame-export-format libretro.boot-frame-export-vacuous
 #          libretro.boot-frame-export-refused libretro.boot-frame-export-control-missed
+#          libretro.boot-export-at
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
-# Ambient frame-export values must never write files during this check; only the export case sets it.
+# Ambient frame-export values must never write files during this check; only the export cases set them.
 unset XKQ_LIBRETRO_FRAME_EXPORT_RGB565
+unset XKQ_LIBRETRO_FRAME_EXPORT_AT
 BD="$ROOT/fixtures/boot"
 CONTROL=0
 case "${1:-}" in
@@ -166,6 +168,22 @@ else
 fi
 printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-frame-export' || {
   echo 'FAIL-REASON: libretro.boot-frame-export-evidence' >&2
+  exit 1
+}
+
+# ---- frame-at export (CAP-01): the exact module writes the listed real-frame ordinal(s) as the same
+# 32-byte-header RGB565 file the legacy writer produces, and no file for an unlisted ordinal.
+mkdir -p "$W/export-at" || { echo 'ENV: libretro.boot could not create the export-at directory' >&2; exit 2; }
+if MOCK_RESULT=$("$MOCK" --case boot-export-at "$MODULE" "$FAULT_MODULE" "$ROM" \
+    "$W/export-at/frame" 2>&1); then
+  printf '%s\n' "$MOCK_RESULT"
+else
+  printf '%s\n' "$MOCK_RESULT" >&2
+  echo 'FAIL-REASON: libretro.boot-export-at' >&2
+  exit 1
+fi
+printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-export-at' || {
+  echo 'FAIL-REASON: libretro.boot-export-at' >&2
   exit 1
 }
 
