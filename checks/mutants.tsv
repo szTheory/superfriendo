@@ -561,11 +561,22 @@ trace-read-slot-mask	c/core/sys.c	ordinal & (uint64_t)(SUPERFRIENDO_TRACE_RECORD
 #   boot-tile16/boot-mosaic end-to-end wiring and the two changed-register controls (boot-tile16-control,
 #   boot-mosaic-control) are covered by the mandatory direct-core cases and their swapped-ROM pairings, not by
 #   additional mutants. EXPECT_MUTANTS stays 101 and the five rows below are unchanged.
-sys-m1-bg16-quadrant	c/core/sys.c	  tile = ((entry & 0x03FFu) + qx + qy * 16u) & 0x3FFu;	  tile = ((entry & 0x03FFu) + qx + qy * 1u) & 0x3FFu;	core=ppu.mode1-bg16-flip,ppu.mode1-bg16-quadrants,ppu.mode1-bg16-wrap
-sys-m1-bg16-flip	c/core/sys.c	cell_col = 7u - cell_col;	cell_col = (8u - cell_col) & 7u;	core=ppu.mode1-bg16-flip,ppu.mosaic-flip
+sys-m1-bg16-quadrant	c/core/sys.c	  tile = ((entry & 0x03FFu) + qx + qy * 16u) & 0x3FFu;	  tile = ((entry & 0x03FFu) + qx + qy * 1u) & 0x3FFu;	core=ppu.mode1-bg16-flip,ppu.mode1-bg16-flip-wrap,ppu.mode1-bg16-quadrants,ppu.mode1-bg16-wrap
+sys-m1-bg16-flip	c/core/sys.c	cell_col = 7u - cell_col;	cell_col = (8u - cell_col) & 7u;	core=ppu.mode1-bg16-flip,ppu.mode1-bg16-flip-wrap,ppu.mosaic-flip
 sys-mosaic-origin	c/core/sys.c	fx = snes_mosaic_origin(x, msize);	fx = snes_mosaic_origin((x + s->snes_ppu_hofs[bg]) & 0x3FFu, msize);	core=ppu.mosaic-origin
 sys-mosaic-size	c/core/sys.c	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0x7u) + 1u;	core=ppu.mosaic-size
 sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if ((s->snes_ppu_mosaic & 1u) != 0u) {	core=ppu.mosaic-enable
+#
+# Phase 42 plan 42-01 zero-new-mutant ruling: Phase 42 adds the combined 16x16 flip/wrap case
+#   ppu.mode1-bg16-flip-wrap and the direct-colour gate, with no new mutant row (EXPECT_MUTANTS stays 101).
+#   The new case is declared in the two Phase 22 bg16 rows above: sys-m1-bg16-quadrant breaks its BL/BR
+#   quadrants (qy=1 samples +1 instead of +16) and sys-m1-bg16-flip breaks its H/HV corner pixels (the
+#   off-by-one mirror). The base-0x3FE HV control is the mandatory changed-input control that covers the
+#   0x3FF tile-index wrap and the V mirror under the Phase 22 control-covered ruling; the H mirror and the
+#   +16 quadrant are mutant-covered. Direct colour is gated on mode 7 and CGWSEL bit 0 with fixed masks and
+#   no indexing; the Mode 7 guest's discriminating pixel (0x0084 versus the CGWSEL=$00 CGRAM 0x7FFF), the
+#   CGRAM-change control and the sub-operand add (0x0108) are the non-vacuity evidence, following the Phase
+#   41 precedent of a pre-fix RED and explicit controls instead of a mutant row.
 #
 # Phase 29 plan 29-05 zero-new-mutant ruling: Phase 29 adds no core logic. The RGB565 export is adapter
 #   code (libretro/superfriendo_libretro.c), the mock case and harness reader are test code, and the classifier and

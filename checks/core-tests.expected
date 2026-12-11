@@ -133,6 +133,7 @@ ppu.hdma-linecount
 ppu.hdma-patterns
 ppu.mode1-bg
 ppu.mode1-bg16-flip
+ppu.mode1-bg16-flip-wrap
 ppu.mode1-bg16-mixed
 ppu.mode1-bg16-palette-priority
 ppu.mode1-bg16-quadrants
