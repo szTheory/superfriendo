@@ -89,3 +89,44 @@ accepted: it refuses with `runtime.candidate-invalid` before install, spawn or
 any owner effect. The live pin is asserted by
 `test_phase33_module_repin_provenance_matches_the_pin`; the Phase 29 provenance
 test stays frozen to its own literal.
+
+## Re-run on the re-pinned module
+
+Date: 2026-12-11 (UTC). Host: macOS arm64. Every command ran on the clean
+post-pin commit `ea10064` (`git status --porcelain` empty) against the module
+SHA-256
+`5f4db6c1cc763a4ddf89bb4d92228d770619f54ef3b5a35611597473f79809a1`. Each
+contract invocation prints the same `module_sha256` for the source it built; the
+`package_manifest_sha256` below is the run-specific build product and is not a
+gate.
+
+The printed `module_sha256` from the re-run `--case sram` equals
+`TESTED_MODULE_SHA256`:
+
+- `TESTED_MODULE_SHA256` (recorded pin): `5f4db6c1cc763a4ddf89bb4d92228d770619f54ef3b5a35611597473f79809a1`
+- `--case sram` printed `module_sha256`: `5f4db6c1cc763a4ddf89bb4d92228d770619f54ef3b5a35611597473f79809a1`
+- compared pair: equal (`PIN == RUN`)
+
+| # | command | exit | result |
+|---|---------|------|--------|
+| 1 | `bash checks/libretro-boot.sh` | 0 | `ok 1..6` guest/status/video/input/audio/refused-load; `ok 1 - libretro.boot-frame-export`, `boot-export-at`, `boot-audio-export`, `boot-fault-line`, `boot-fault-absence`, `boot-unset-identity`; `PASS: exact module delivered the boot-envelope guest report, progress, frame, input, audio and refused-load property from the relocated package (module sha256=5f4db6c1cc763a4ddf89bb4d92228d770619f54ef3b5a35611597473f79809a1 bytes=159568)` |
+| 2 | `bash checks/libretro-boot.sh --control` | 1 (expected) | every boot signal, frame-export, frame-at and audio-export control failed for its intended reason; final `FAIL-REASON: libretro.boot-control-detected every boot signal, frame-export, frame-at and audio-export control failed for its intended reason` |
+| 3 | `bash checks/libretro-contract.sh --case lifecycle` | 0 | `1..4`, no `not ok`; `ok 1 - lifecycle.reentry_keeps_session` … `ok 4 - lifecycle.allocation_failures_recover`; `PASS: moved headless runner and exact module independently reproduced the S0 diagnostic signals` |
+| 4 | `bash checks/libretro-contract.sh --case sram` | 0 | `1..13`, no `not ok`; `SRAM-MODULE-IDENTITY: unchanged-before-and-after-contract=pass`; `PASS: exact module SRAM contract cases completed`; printed `module_sha256=5f4db6c1...` equals the pin |
+| 5 | `bash checks/libretro-link.sh` | 0 | `PRODUCT-EXPORTS: exact 25 pinned retro_* symbols`; `PRODUCT-DEPENDENCIES: system libraries only`; `PASS: optional arm64 Libretro module linked from the relocated normal package` |
+| 6 | `cd checks && PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest phase21_transaction_test.OwnerSmokeBridgeTests phase21_transaction_test.TransactionRecoveryTests` | 0 | `Ran 98 tests`, `OK` |
+| 7 | `/bin/bash scripts/check.sh --lane required --require-clean` | 0 | `check run=20261211T020916Z-43337 lane=required tree=9131d0b03ea64dbd worktree=clean`; `CHECK RESULT: PASS (55/55 required, 55 controls, lane=required) run=20261211T020916Z-43337` |
+
+The re-run `ARTIFACT-IDENTITY` line from command 4 (module identity equal to the
+pin; the package manifest is specific to this rebuild):
+
+```
+ARTIFACT-IDENTITY: module_sha256=5f4db6c1cc763a4ddf89bb4d92228d770619f54ef3b5a35611597473f79809a1 package_manifest_sha256=ee85d6d7bc9eac7dd82a1afdffad11214e5f27e0f925a1c2f0f5332939829797 fixture_sha256=a8f3e9eb6a3a43ad4e0f36f4b9c359509afb3f15a91e4c8cf939e7ab1bb4478a fixture_bytes=32768 header_revision=ae22debd425c33fe355ac2e51d9a140d7e8b3fa6 header_sha256=469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da
+```
+
+No source change was made during or after this re-run: the only edits in this
+plan after the pin are the evidence record and the `checks/` provenance test, so
+the tree stays clean and the recorded pin remains valid for the Phase 34 live
+run. The export path used by the boot case lives only in the check's task-owned
+temporary directory; no frame bytes, exported file or private path is recorded
+here.
