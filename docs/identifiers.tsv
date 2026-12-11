@@ -1,38 +1,38 @@
 kind	id	value	used_by	status
-prefix	prefix	xkq	every exported symbol, macro, package and file name (ADR 0001)	active
-macro_prefix	macro_prefix	XKQ_	public header macros	active
-header_path	header_path	include/xkq/xkq.h	C ABI header (plan 01-04)	active
-lib_name	lib_name	libxkq.a	static library of the facade	active
-cmake_package	cmake_package	xkq	installed CMake package consumed by the C test consumer	active
-consumer_binary	consumer_binary	xkq-replay	C test consumer that replays recordings from an installed prefix	active
-runner_binary	runner_binary	xkq-run	headless runner (Phase 4)	active
-content_magic	content_magic	584b514c30000000	first 8 bytes of toy-machine content: X K Q L 0 NUL NUL NUL	active
-recording_magic_line	recording_magic_line	XKQR 1	line 1 of every input recording	active
-recording_ext	recording_ext	.xkqr	input recording file extension	active
-save_magic	save_magic	584b5153	X K Q S, followed by a version byte 0x01 and three zero bytes (header of the xkq-save-v1 snapshot; CRC-32C trailer)	active
-save_ext	save_ext	.xkqs	snapshot file extension (file bytes are the xkq-save-v1 snapshot)	active
-digest_domain_progress	digest_domain_progress	xkq-progress-v0\0	domain-separation prefix of the progress digest	active
-digest_domain_video	digest_domain_video	xkq-video-v0\0	domain-separation prefix of the video digest	active
-digest_domain_audio	digest_domain_audio	xkq-audio-v0\0	domain-separation prefix of the audio digest	active
-identity_format	identity_format	xkq-run-identity-v1	format id of the run identity record	active
-package_manifest_format	package_manifest_format	xkq-package-manifest-v1	complete installed payload SHA-256 manifest	active
-run_manifest_format	run_manifest_format	xkq-run-manifest-v1	completion record for one headless replay run	active
-unbound_run_manifest_format	unbound_run_manifest_format	xkq-unbound-run-manifest-v1	legacy source-tree output record without installed package binding	active
+prefix	prefix	superfriendo	every exported symbol, macro, package and file name (ADR 0002 supersedes ADR 0001; the superseding record lands in Phase 37)	active
+macro_prefix	macro_prefix	SUPERFRIENDO_	public header macros	active
+header_path	header_path	include/superfriendo/superfriendo.h	C ABI header (plan 01-04)	active
+lib_name	lib_name	libsuperfriendo.a	static library of the facade	active
+cmake_package	cmake_package	superfriendo	installed CMake package consumed by the C test consumer	active
+consumer_binary	consumer_binary	superfriendo-replay	C test consumer that replays recordings from an installed prefix	active
+runner_binary	runner_binary	superfriendo-run	headless runner (Phase 4)	active
+content_magic	content_magic	584b514c30000000	frozen 8-byte magic of the toy-machine content (committed format; never renamed)	active
+recording_magic_line	recording_magic_line	XKQR 1	frozen line 1 of every input recording (locked decision, 36-CONTEXT)	active
+recording_ext	recording_ext	.xkqr	frozen input recording file extension	active
+save_magic	save_magic	584b5153	frozen magic of the committed snapshot header, followed by a version byte 0x01 and three zero bytes (header of the superfriendo-save-v1 snapshot; CRC-32C trailer)	active
+save_ext	save_ext	.xkqs	frozen snapshot file extension (file bytes are the superfriendo-save-v1 snapshot)	active
+digest_domain_progress	digest_domain_progress	superfriendo-progress-v0\0	domain-separation prefix of the progress digest	active
+digest_domain_video	digest_domain_video	superfriendo-video-v0\0	domain-separation prefix of the video digest	active
+digest_domain_audio	digest_domain_audio	superfriendo-audio-v0\0	domain-separation prefix of the audio digest	active
+identity_format	identity_format	superfriendo-run-identity-v1	format id of the run identity record	active
+package_manifest_format	package_manifest_format	superfriendo-package-manifest-v1	complete installed payload SHA-256 manifest	active
+run_manifest_format	run_manifest_format	superfriendo-run-manifest-v1	completion record for one headless replay run	active
+unbound_run_manifest_format	unbound_run_manifest_format	superfriendo-unbound-run-manifest-v1	legacy source-tree output record without installed package binding	active
 machine_profile_id	machine_profile_id	diag-l0	machine profile of the original diagnostic toy machine	active
 claim_profile_id	claim_profile_id	diagnostic-only	claim profile for diagnostic-level claims	active
 component_profile_id	component_profile_id	cpu-65816-flat	claim profile of the component-only 65C816 claim on a flat bus (no console, region or cartridge)	active
 s0_machine_profile_id	s0_machine_profile_id	s0-ntsc-lorom	candidate machine profile consumed by the Phase 3 cartridge loader and guest runner	active
-guest_report_format_id	guest_report_format_id	xkq-guest-report-v1	versioned guest-written report consumed by the installed diagnostic consumer	active
+guest_report_format_id	guest_report_format_id	superfriendo-guest-report-v1	versioned guest-written report consumed by the installed diagnostic consumer	active
 spc700_component_profile_id	spc700_component_profile_id	apu-spc700-flat	claim profile of the component-only SPC700 instruction-core claim on flat 64 KB RAM (no console, region, cartridge or DSP)	active
-snapshot_format	snapshot_format	xkq-save-v1	format id of the versioned S0 machine snapshot written by xkq_snapshot (experimental, no cross-version promise)	active
-digest_domain_state	digest_domain_state	xkq-state-v0\0	domain-separation prefix of the machine-state digest over the snapshot payload	active
-snapshot_sidecar_format	snapshot_sidecar_format	xkq-snapshot-sidecar-v1	completion and identity record of one snapshot file written beside it by xkq-run (hashes and counters only)	active
-trace_format	trace_format	xkq-trace-v0	text TSV trace of one S0 run with one line per advance(1) step, written by xkq-run --trace (experimental, no cross-version promise)	active
-trace_diff_binary	trace_diff_binary	xkq-trace-diff	non-installed check tool: first-divergence diff of two xkq-trace-v0 files	active
-fault_format	fault_format	xkq-fault-v0	line 1 of fault.tsv, the first-fault record written by xkq-run/xkq-replay on a failed advance (header code/stage/pc/pbr/opcode/clock plus one value row; experimental, no cross-version promise)	active
-fault_trace_format	fault_trace_format	xkq-fault-trace-v0	line 1 of fault-trace.tsv, the retained 32-record trace ring written beside fault.tsv on a failed advance (experimental, no cross-version promise)	active
+snapshot_format	snapshot_format	superfriendo-save-v1	format id of the versioned S0 machine snapshot written by superfriendo_snapshot (experimental, no cross-version promise)	active
+digest_domain_state	digest_domain_state	superfriendo-state-v0\0	domain-separation prefix of the machine-state digest over the snapshot payload	active
+snapshot_sidecar_format	snapshot_sidecar_format	superfriendo-snapshot-sidecar-v1	completion and identity record of one snapshot file written beside it by superfriendo-run (hashes and counters only)	active
+trace_format	trace_format	superfriendo-trace-v0	text TSV trace of one S0 run with one line per advance(1) step, written by superfriendo-run --trace (experimental, no cross-version promise)	active
+trace_diff_binary	trace_diff_binary	superfriendo-trace-diff	non-installed check tool: first-divergence diff of two superfriendo-trace-v0 files	active
+fault_format	fault_format	superfriendo-fault-v0	line 1 of fault.tsv, the first-fault record written by superfriendo-run/superfriendo-replay on a failed advance (header code/stage/pc/pbr/opcode/clock plus one value row; experimental, no cross-version promise)	active
+fault_trace_format	fault_trace_format	superfriendo-fault-trace-v0	line 1 of fault-trace.tsv, the retained 32-record trace ring written beside fault.tsv on a failed advance (experimental, no cross-version promise)	active
 s0_hirom_machine_profile_id	s0_hirom_machine_profile_id	s0-ntsc-hirom	core and facade machine profile for a HiROM cartridge without cartridge RAM; not a G4-confirmed profile	active
 s0_sram_machine_profile_id	s0_sram_machine_profile_id	s0-ntsc-lorom-sram	core and facade machine profile for a LoROM cartridge with battery RAM; not a G4-confirmed profile	active
-sram_magic	sram_magic	584b5142	first four bytes of the battery file (X K Q B), then version byte 01 and three zero bytes	active
-sram_ext	sram_ext	.xkqb	file extension of the battery file written by the S0 machine export	active
-sram_format	sram_format	xkq-sram-v1	battery file format of the S0 machine (experimental, no cross-version promise)	active
+sram_magic	sram_magic	584b5142	frozen first four bytes of the battery file (SRAM magic), then version byte 01 and three zero bytes	active
+sram_ext	sram_ext	.xkqb	frozen file extension of the battery file written by the S0 machine export	active
+sram_format	sram_format	superfriendo-sram-v1	battery file format of the S0 machine (experimental, no cross-version promise)	active

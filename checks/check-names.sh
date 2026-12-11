@@ -1,24 +1,26 @@
 #!/bin/bash
-# checks/check-names.sh - the neutral prefix is enforced and the working name stays out of identifiers
-# (FND-07, D-28, D-42). Read-only: it writes nothing but its own temp dir, and two runs over one tree
-# print identical output.
+# checks/check-names.sh - the public identifiers carry the superfriendo prefix and the retired codename
+# stays confined to history files and frozen wire/artifact constants (RENAME-04; supersedes FND-07, D-28,
+# D-42 and the names.brand-leak rule). Read-only: it writes nothing but its own temp dir, and two runs
+# over one tree print identical output.
 # Usage: check-names.sh [--lib PATH] [--root DIR] [--control]
 #   --lib PATH   archive to scan for defined globals (default CHECK_OUT/prefix-plain/lib/LIBNAME)
 #   --root DIR   repository to check (default: this repository; must be a git work tree)
-#   --control    scans a temp archive that defines one unprefixed global function; must fail with names.symbol
+#   --control    runs the retired-token scan control, then scans a temp archive that defines one
+#                unprefixed global function; must fail with names.symbol as the only token
 # Expected values come from docs/identifiers.tsv (never a second copy in this script):
-#   names.symbol     a defined global in the plain library that does not start with _PREFIX_ (or PREFIX_ on
-#                    platforms with no symbol underscore)
-#   names.header     a function, typedef, struct tag or macro in the public header without PREFIX_ / PREFIX__
-#   names.package    a file under CHECK_OUT/prefix-plain outside the exact runner/vector binaries,
-#                    lib/libPREFIX.a, include/PREFIX/, lib/cmake/PREFIX/ and share/PREFIX/, or required path missing
-#   names.registry   a registry kind missing or duplicated, not five columns, a value that departs from the
-#                    ADR derivation rule, or a platform or working-name token in the registry
-#   names.magic      a committed recording whose line 1 is not recording_magic_line, none committed, or
-#                    CHECK_OUT/fixtures/diag-l0.bin not starting with content_magic
-#   names.brand-leak the working name in a tracked path or file outside .planning/, .claude/, AGENTS.md,
-#                    docs/ and README.md (README.md joins the allowed prose paths, D-42)
-#   names.adr-missing an exported symbol exists and docs/adr/0001-neutral-identifier-prefix.md does not
+#   names.symbol         a defined global in the plain library that does not start with _PREFIX_ (or PREFIX_ on
+#                        platforms with no symbol underscore)
+#   names.header         a function, typedef, struct tag or macro in the public header without PREFIX_ / PREFIX__
+#   names.package        a file under CHECK_OUT/prefix-plain outside the exact runner/vector binaries,
+#                        lib/libPREFIX.a, include/PREFIX/, lib/cmake/PREFIX/ and share/PREFIX/, or required path missing
+#   names.registry       the registry prefix is not superfriendo, a kind is missing or duplicated, a row does not
+#                        have five columns, a value departs from the derivation rule, or a platform token appears
+#   names.magic          a committed recording whose line 1 is not recording_magic_line, none committed, or
+#                        CHECK_OUT/fixtures/diag-l0.bin not starting with content_magic
+#   names.retired-token  the retired codename appears in a tracked text file outside the history paths after the
+#                        frozen wire/artifact literals and the historical repository form are stripped
+#   names.adr-missing    an exported symbol exists and docs/adr/0001-neutral-identifier-prefix.md does not
 # Output: findings `PATH TOKEN DETAIL` sorted under LC_ALL=C, then `NAMES ok symbols=N header_ids=M`, or
 # `NAMES findings=K symbols=N header_ids=M` and `FAIL-REASON: TOKEN` (the first sorted finding's token).
 # Exit 0 clean, 1 findings, 2 environment (the plain library, the generated content or git is missing).
@@ -37,64 +39,64 @@ while [ $# -gt 0 ]; do
 done
 CHECK_OUT=${CHECK_OUT:-$SELF/build/check/work}
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-names.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-names.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
-# ---------------------------------------------------------------- brand leak scan (names.brand-leak)
-# brand_scan ROOT SETFILE : prints one `PATH<TAB>names.brand-leak<TAB>DETAIL` line per leaking tracked file.
-# The working name is assembled from two fragments so this script does not match itself.
-# G5 approved the exact private workflow display title; allow only that presentation line, not other content or paths.
-# The owner renamed the private GitHub repository to szTheory/<working name> on 2026-12-03 and chose that public name
-# deliberately; the ONE other allowance is that exact repository-name form (owner/repo, bounded on both sides), so
-# `szTheory/<name>` is not a leak but `<name>`, `szTheory/<name>-x` or any other occurrence still is.
-brand_scan() {
-  local root=$1 set=$2 f NAME_A=super NAME_B=friend TERM NAME_FIRST NAME_REST APPROVED_WORKFLOW_TITLE REPO_FORM
-  TERM="${NAME_A}${NAME_B}"
-  NAME_FIRST=$(printf "%.1s" "$NAME_A" | tr "[:lower:]" "[:upper:]")
-  NAME_REST=${NAME_A#?}
-  APPROVED_WORKFLOW_TITLE="name: ${NAME_FIRST}${NAME_REST}${NAME_B}o required checks"
-  REPO_FORM="szTheory/${NAME_A}${NAME_B}o"
+# The retired codename, assembled from fragments so this guard never contains it literally and its own
+# retired-token scan does not match itself.
+RET_L="x""k""q"
+RET_U="X""K""Q"
+
+# ---------------------------------------------------------------- retired-token scan (names.retired-token)
+# retired_scan ROOT SETFILE : prints one `PATH<TAB>names.retired-token<TAB>DETAIL` line per leaking tracked file.
+# The frozen wire and artifact literals are stripped before the search: the content/recording/save/SRAM magics,
+# their file extensions, the ROM-title constants embedded in the generated diagnostic ROMs, and the historical
+# repository form. The history paths below are provenance and stay as written.
+retired_scan() {
+  local root=$1 set=$2 f
   while IFS= read -r f; do
-    case "$f" in .planning/*|.claude/*|AGENTS.md|docs/*|README.md) continue ;; esac
+    case "$f" in
+      .planning/*|docs/adr/0001-neutral-identifier-prefix.md|docs/adr/0001-prefix-probe.txt) continue ;;
+      docs/decisions/*|docs/evidence/*|docs/milestone-1-close.md|docs/lessons.md|docs/libfuturo-proof/*) continue ;;
+    esac
     [ -n "$f" ] || continue
-    if printf "%s" "$f" | grep -q -i -e "$TERM"; then printf "%s\tnames.brand-leak\tthe working name appears in the path\n" "$f"; continue; fi
     [ -f "$root/$f" ] || continue
-    if [ "$f" = .github/workflows/required.yml ]; then
-      if grep -q -I -i -e "$TERM" "$root/$f" 2>/dev/null && \
-         ! grep -Fqx "$APPROVED_WORKFLOW_TITLE" "$root/$f"; then
-        printf "%s\tnames.brand-leak\tthe working name appears outside the exact approved private workflow title\n" "$f"
-      elif grep -v -F -x "$APPROVED_WORKFLOW_TITLE" "$root/$f" | grep -q -I -i -e "$TERM"; then
-        printf "%s\tnames.brand-leak\tthe working name appears outside the exact approved private workflow title\n" "$f"
-      fi
-    elif sed -E "s#(^|[^A-Za-z0-9_-])${REPO_FORM}(\$|[^A-Za-z0-9_-])#\\1\\2#g" "$root/$f" 2>/dev/null | grep -q -I -i -e "$TERM"; then
-      printf "%s\tnames.brand-leak\tthe working name appears in the file\n" "$f"
+    if sed -E \
+        -e "s/${RET_U}L0//g" \
+        -e "s/${RET_U}R//g" \
+        -e "s/${RET_U}S//g" \
+        -e "s/${RET_U}B//g" \
+        -e "s/\\.${RET_L}r//g" \
+        -e "s/\\.${RET_L}s//g" \
+        -e "s/\\.${RET_L}b//g" \
+        -e "s#szTheory/${RET_L}# #g" \
+        -e "s/${RET_U} S0 DIAGNOSTIC//g" \
+        -e "s/${RET_U} CART HIROM DIAG//g" \
+        -e "s/${RET_U} CART SRAM DIAG//g" \
+        "$root/$f" 2>/dev/null | grep -q -I -e "${RET_L}" -e "${RET_U}"; then
+      printf '%s\tnames.retired-token\tthe retired codename appears in the file\n' "$f"
     fi
   done < "$set"
 }
 
-# ---------------------------------------------------------------- brand control
-# Proves the repository-name allowance is exact: a bounded szTheory/<name> passes, every other form still leaks.
-brand_control() {
-  local d=$T/brand n
+# ---------------------------------------------------------------- retired control
+# Proves the strip is exact: a file holding only the retired token is flagged, a file holding only the frozen
+# wire/artifact literals is not.
+retired_control() {
+  local d=$T/retired
   mkdir -p "$d" || return 1
-  local A=super B=friend
-  local N="$A$B" R="szTheory/${A}${B}o"
-  printf "origin %s\nsee https://github.com/%s.\n" "$R" "$R" > "$d/ok-exact.txt"
-  printf "the %so emulator\n" "$N" > "$d/leak-bare.txt"
-  printf "%s-fork\n" "$R" > "$d/leak-suffix.txt"
-  printf "x%s\n" "$R" > "$d/leak-prefix.txt"
-  printf "%s\n%so\n" "$R" "$N" > "$d/leak-mixed.txt"
-  printf "other/%so\n" "$N" > "$d/leak-otherowner.txt"
-  ls "$d" > "$T/brand.set" || return 1
-  brand_scan "$d" "$T/brand.set" | awk -F"\t" "{ print \$1 }" | sort | tr "\n" " " > "$T/brand.got"
-  n="leak-bare.txt leak-mixed.txt leak-otherowner.txt leak-prefix.txt leak-suffix.txt "
-  [ "$(cat "$T/brand.got")" = "$n" ] || { echo "FAIL-REASON: names.control-misfire brand control flagged: $(cat "$T/brand.got")"; return 1; }
+  printf 'the %s codename\n' "${RET_L}" > "$d/retired.txt"
+  printf '%sR 1\n.%sr\n.%ss\n.%sb\n%sL0\n%s S0 DIAGNOSTIC\n' \
+    "${RET_U}" "${RET_L}" "${RET_L}" "${RET_L}" "${RET_U}" "${RET_U}" > "$d/frozen.txt"
+  ls "$d" > "$T/retired.set" || return 1
+  retired_scan "$d" "$T/retired.set" | awk -F'\t' '{ print $1 }' | sort | tr '\n' ' ' > "$T/retired.got"
+  [ "$(cat "$T/retired.got")" = "retired.txt " ] || { echo "FAIL-REASON: names.control-misfire retired control flagged: $(cat "$T/retired.got")"; return 1; }
   return 0
 }
 
 # ---------------------------------------------------------------- control
 if [ "$CONTROL" = 1 ]; then
-  brand_control || exit 1
+  retired_control || exit 1
   command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
   command -v ar >/dev/null 2>&1 || { echo "ENV: ar not found" >&2; exit 2; }
   printf 'int unprefixed_global_function(void) { return 1; }\n' > "$T/planted.c"
@@ -127,19 +129,18 @@ hex_of() {  # STRING -> lower-case hex of its bytes
 
 # ---------------------------------------------------------------- registry (names.registry)
 P=$(reg prefix)
-case "$P" in
-  [a-z][a-z][a-z]|[a-z][a-z][a-z][a-z]) ;;
-  *) add docs/identifiers.tsv names.registry "prefix '$P' is not 3 or 4 lower-case ASCII letters"; P="" ;;
-esac
-KINDS="prefix macro_prefix header_path lib_name cmake_package consumer_binary runner_binary content_magic recording_magic_line recording_ext save_magic save_ext digest_domain_progress digest_domain_video digest_domain_audio identity_format machine_profile_id claim_profile_id component_profile_id"
+if [ "$P" != "superfriendo" ]; then
+  add docs/identifiers.tsv names.registry "prefix '$P' is not 'superfriendo'"
+fi
+KINDS="prefix macro_prefix header_path lib_name cmake_package consumer_binary runner_binary content_magic recording_magic_line recording_ext save_magic save_ext sram_magic sram_ext digest_domain_progress digest_domain_video digest_domain_audio digest_domain_state identity_format machine_profile_id claim_profile_id component_profile_id"
 for k in $KINDS; do
   n=$(awk -F'\t' -v k="$k" '$1 == k' "$REG" | wc -l | tr -d ' ')
   [ "$n" = 1 ] || add docs/identifiers.tsv names.registry "kind $k appears $n times, expected once"
 done
 bad_cols=$(awk -F'\t' '/^#/ || NF == 0 { next } NF != 5 { c++ } END { print c + 0 }' "$REG")
 [ "$bad_cols" = 0 ] || add docs/identifiers.tsv names.registry "$bad_cols row(s) do not have five columns"
-if grep -q -i -E 'super|snes|sfc|famicom|nintendo|friend' "$REG"; then
-  add docs/identifiers.tsv names.registry "a platform or working-name token appears in the registry"
+if grep -q -i -E 'snes|sfc|famicom|nintendo' "$REG"; then
+  add docs/identifiers.tsv names.registry "a platform token appears in the registry"
 fi
 if [ ! -f "$ADR" ] || ! grep -q 'Derivation rule' "$ADR"; then
   add docs/adr/0001-neutral-identifier-prefix.md names.registry "the ADR with its Derivation rule section is missing"
@@ -151,7 +152,7 @@ if [ -n "$P" ]; then
     got=$(reg "$1")
     [ -z "$got" ] || [ "$got" = "$2" ] || add docs/identifiers.tsv names.registry "$1 is '$got', the derivation rule gives '$2'"
   }
-  cm=$(hex_of "${U}L0")
+  cm=$(hex_of "${RET_U}L0")
   while [ ${#cm} -lt 16 ]; do cm="${cm}00"; done
   expect macro_prefix "${U}_"
   expect header_path "include/$P/$P.h"
@@ -159,14 +160,18 @@ if [ -n "$P" ]; then
   expect cmake_package "$P"
   expect consumer_binary "$P-replay"
   expect runner_binary "$P-run"
+  # The frozen wire values derive from the retired codename, not the new prefix: they are the committed format.
   expect content_magic "$cm"
-  expect recording_magic_line "${U}R 1"
-  expect recording_ext ".${P}r"
-  expect save_magic "$(hex_of "${U}S")"
-  expect save_ext ".${P}s"
+  expect recording_magic_line "${RET_U}R 1"
+  expect recording_ext ".${RET_L}r"
+  expect save_magic "$(hex_of "${RET_U}S")"
+  expect save_ext ".${RET_L}s"
+  expect sram_magic "$(hex_of "${RET_U}B")"
+  expect sram_ext ".${RET_L}b"
   expect digest_domain_progress "$P-progress-v0"'\0'
   expect digest_domain_video "$P-video-v0"'\0'
   expect digest_domain_audio "$P-audio-v0"'\0'
+  expect digest_domain_state "$P-state-v0"'\0'
   expect identity_format "$P-run-identity-v1"
   expect machine_profile_id "diag-l0"
   expect claim_profile_id "diagnostic-only"
@@ -312,8 +317,8 @@ GEN=$CHECK_OUT/fixtures/diag-l0.bin
 got=$(head -c 8 "$GEN" | od -An -tx1 | tr -d ' \n')
 [ "$got" = "$CONTENT_MAGIC" ] || add "fixtures/diag-l0.bin" names.magic "first 8 bytes are not the registered content magic"
 
-# ---------------------------------------------------------------- brand leak (names.brand-leak)
-brand_scan "$ROOT" "$T/set" >> "$F"
+# ---------------------------------------------------------------- retired token (names.retired-token)
+retired_scan "$ROOT" "$T/set" >> "$F"
 
 # ---------------------------------------------------------------- ADR (names.adr-missing)
 if [ "$NSYM" -gt 0 ] && [ ! -f "$ADR" ]; then

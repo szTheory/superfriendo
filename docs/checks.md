@@ -566,6 +566,14 @@ does not establish a hardware profile. The scheduled evidence and Phase 2 succes
 Phase 4 backlog (D-35): the registry check does not yet report `names.unregistered` when a consumed identifier lacks
 a registry entry; keep that enforcement gap visible and add the cross-reference check in Phase 4.
 
+`check-names` (`checks/check-names.sh`) enforces that every public identifier, macro, installed path, package file and
+format id carries the `superfriendo` prefix (`names.symbol`, `names.header`, `names.package`, `names.registry`,
+`names.magic`). Its `names.retired-token` rule confines the retired codename to the history paths (`docs/adr/0001-*`,
+`docs/decisions/`, `docs/evidence/`, the milestone close, `docs/lessons.md`, `docs/libfuturo-proof/`, `.planning/`) and to
+the frozen wire/artifact literals: the content, recording, save and SRAM magics and their extensions, the ROM-title
+constants embedded in the generated diagnostic ROMs, and the historical repository form. The control plants one
+unprefixed global and must fail with `names.symbol` as the only token.
+
 - `core-tests` (`checks/core-tests.sh`) builds `superfriendo-core-tests` sanitized through `scripts/lib/coretests.sh`, runs
   every listed case on its own, and diffs the executed names with `checks/core-tests.expected` (no auto-bless). Its
   control plants one violation of each structural rule below in temp copies of `tests/core`, then appends one extra
