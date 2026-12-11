@@ -104,9 +104,9 @@ static void case_ppu_mode1_bg16_flip_wrap(void) {
 }
 
 /* ---- PPU-03: Mode 7 BG1 direct colour (CGWSEL bit 0) ----
- * Documented encoding (fullsnes "Direct Color Mode"): 256-colour BGs (BG1 in Modes 3,4,7) with CGWSEL
- * bit 0 set interpret the 8-bit pixel as BBGGGRRR and the BG Map palette number as bgr LSBs, forming a
- * 15-bit color whose explicit bit table is:
+ * Documented encoding (fullsnes "Direct Color Mode"; implemented by snes_direct_color): 256-colour BGs
+ * (BG1 in Modes 3,4,7) with CGWSEL bit 0 set interpret the 8-bit pixel as BBGGGRRR and the BG Map palette
+ * number as bgr LSBs, forming a 15-bit color whose explicit bit table is:
  *   Color Bit7-6 -> Blue Bit4-3 ; Palette Bit2 -> Blue Bit2 ; Blue Bit1-0 = 0
  *   Color Bit5-3 -> Green Bit4-2 ; Palette Bit1 -> Green Bit1 ; Green Bit0 = 0
  *   Color Bit2-0 -> Red Bit4-2 ; Palette Bit0 -> Red Bit1 ; Red Bit0 = 0
