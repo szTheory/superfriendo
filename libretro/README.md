@@ -47,6 +47,32 @@ The vendored declarations come from `libretro-common` commit
 Only the upstream MIT-licensed declaration header is copied; the module does
 not link that project or its implementation.
 
+## Linux x86_64 preview build
+
+The same sources also build a Linux x86_64 module. macOS arm64 remains the
+qualified host; the Linux module is smoke-qualified only and is not a hardware,
+compatibility or accuracy claim.
+
+On a non-Apple host the CMake project sets the module suffix to `.so`, defines
+`_GNU_SOURCE` so strict `-std=c17` exposes `O_NOFOLLOW`, `lstat`, `fchmod` and
+`realpath`, and exports the same pinned 25-symbol list through a GNU ld version
+script (the Mach-O `_retro_*` spelling is stripped to the ELF spelling).
+
+```sh
+TASK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/xkq-libretro-linux.XXXXXX")
+cmake -S . -B "$TASK_DIR/root-build" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$TASK_DIR/root-build" --target xkq-run
+cmake --install "$TASK_DIR/root-build" --prefix "$TASK_DIR/original-prefix"
+mv "$TASK_DIR/original-prefix" "$TASK_DIR/moved-prefix"
+cmake -S libretro -B "$TASK_DIR/module-build" -DXKQ_PREFIX="$TASK_DIR/moved-prefix"
+cmake --build "$TASK_DIR/module-build" --target xkq_libretro
+file "$TASK_DIR/module-build/xkq_libretro.so"
+```
+
+The owner-authorized preview artifacts are built this way in a `linux/amd64`
+container; see `docs/decisions/public-previews-2026-12-10.md` for the release
+cadence and claim boundary.
+
 ## Checked adapter behavior
 
 The exercised machine profile is `s0-ntsc-lorom`, loaded from the original,

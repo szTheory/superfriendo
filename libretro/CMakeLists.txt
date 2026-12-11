@@ -5,11 +5,20 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-if(NOT APPLE)
-  message(FATAL_ERROR "xkq_libretro is currently scoped to macOS arm64 only")
+# macOS arm64 remains the qualified host. A Linux x86_64 preview build is also supported:
+# the same sources, the same pinned 25-symbol export list (via a GNU ld version script),
+# and the same installed-package consumer. The Linux module is smoke-qualified only; it is
+# not a hardware, compatibility or accuracy claim.
+if(APPLE AND NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+  message(FATAL_ERROR "xkq_libretro requires CMAKE_OSX_ARCHITECTURES=arm64 on macOS")
 endif()
-if(NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
-  message(FATAL_ERROR "xkq_libretro requires CMAKE_OSX_ARCHITECTURES=arm64")
+if(APPLE)
+  set(XKQ_LIBRETRO_SUFFIX ".dylib")
+else()
+  set(XKQ_LIBRETRO_SUFFIX ".so")
+  # glibc in strict -std=c17 hides O_NOFOLLOW, lstat, fchmod and realpath, which macOS
+  # exposes by default. _GNU_SOURCE enables the declarations without changing the standard.
+  add_compile_definitions(_GNU_SOURCE)
 endif()
 if(NOT DEFINED XKQ_PREFIX OR XKQ_PREFIX STREQUAL "")
   message(FATAL_ERROR "Set XKQ_PREFIX to a relocated xkq install prefix")
@@ -82,7 +91,7 @@ if(XKQ_LIBRETRO_PROBE_ONLY)
   set_target_properties(xkq_libretro_link_probe PROPERTIES
     OUTPUT_NAME xkq_libretro_link_probe
     PREFIX ""
-    SUFFIX ".dylib"
+    SUFFIX "${XKQ_LIBRETRO_SUFFIX}"
   )
 
   # This loader deliberately has no xkq::xkq dependency. It loads the MODULE with RTLD_NOW and
@@ -131,11 +140,24 @@ else()
   target_include_directories(xkq_libretro PRIVATE third_party)
   target_link_libraries(xkq_libretro PRIVATE xkq::xkq)
   target_compile_options(xkq_libretro PRIVATE -Wall -Wextra -Wconversion -Wshadow -fwrapv)
-  target_link_options(xkq_libretro PRIVATE "-Wl,-exported_symbols_list,${_xkq_libretro_export_list}")
+  if(APPLE)
+    target_link_options(xkq_libretro PRIVATE "-Wl,-exported_symbols_list,${_xkq_libretro_export_list}")
+  else()
+    # GNU ld version script generated from the same pinned list. The list is Mach-O
+    # spelling (_retro_api_version); ELF has no leading underscore.
+    set(_xkq_libretro_version_script "${CMAKE_CURRENT_BINARY_DIR}/xkq_libretro.map")
+    file(WRITE "${_xkq_libretro_version_script}" "{ global:\n")
+    foreach(_xkq_export IN LISTS _xkq_libretro_exports)
+      string(REGEX REPLACE "^_" "" _xkq_elf_export "${_xkq_export}")
+      file(APPEND "${_xkq_libretro_version_script}" "  ${_xkq_elf_export};\n")
+    endforeach()
+    file(APPEND "${_xkq_libretro_version_script}" "local: *; };\n")
+    target_link_options(xkq_libretro PRIVATE "-Wl,--version-script,${_xkq_libretro_version_script}")
+  endif()
   set_target_properties(xkq_libretro PROPERTIES
     OUTPUT_NAME xkq_libretro
     PREFIX ""
-    SUFFIX ".dylib"
+    SUFFIX "${XKQ_LIBRETRO_SUFFIX}"
     C_VISIBILITY_PRESET hidden
   )
 
@@ -155,7 +177,7 @@ else()
     set_target_properties(xkq_libretro_fault PROPERTIES
       OUTPUT_NAME xkq_libretro_fault
       PREFIX ""
-      SUFFIX ".dylib"
+      SUFFIX "${XKQ_LIBRETRO_SUFFIX}"
       C_VISIBILITY_PRESET hidden
     )
     add_dependencies(xkq_libretro_mock xkq_libretro_fault)

@@ -3,6 +3,12 @@
 cmake_minimum_required(VERSION 3.25)
 project(xkq C)
 
+# glibc in strict -std=c17 hides POSIX declarations (realpath, lstat, fchmod) that macOS
+# exposes by default. Enable them on non-Apple hosts without changing the language standard.
+if(NOT APPLE)
+  add_compile_definitions(_GNU_SOURCE)
+endif()
+
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
