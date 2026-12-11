@@ -17,8 +17,10 @@
 # A matched secret's value is never printed: findings carry file, line and pattern id only.
 # Exact history-only false-positive dispositions cover static refusal ids in immutable source blobs:
 # two checks/s0-profile.sh revisions and two checks/s0-replay.sh revisions assigned them to a variable
-# named `token`. Each blob, path, line, detector and exact source literal is bound below; no file, path,
-# or future blob is exempted.
+# named `token`. Five further dispositions cover the Phase 34 owner-observed capture binaries, which
+# were committed in 0c6eef8 and removed from the tree in 8629ffa under the L5 no-retention rule; they
+# are owner-local captures of an original 32 KiB LoROM diagnostic, never distributable content. Each
+# blob, path, detector and exact size detail is bound below; no file, path, or future blob is exempted.
 # Output: findings `FILE TOKEN DETAIL` sorted (LC_ALL=C), summary line, `FAIL-REASON: TOKEN`, exit 1.
 # Clean: `RIGHTS clean files=N blobs=M`, exit 0. Exit 2: environment (not a git work tree, git failure).
 set -u
@@ -335,6 +337,14 @@ if [ "$HISTORY" = 1 ]; then
       if ($2 == "rights.secret" && kind[$1] == "h" && path[$1] == "checks/s0-replay.sh") {
         if (blob[$1] == "820052d0db9d9ca2122ef3b2d17f3e6c829626fa" && $3 == "line=222 pattern=assign" && r222 == "1") drop = 1
         if (blob[$1] == "f32e65cf9e9dfd0979f72fb2d81ea953d6580373" && $3 == "line=233 pattern=assign" && r233 == "1") drop = 1
+      }
+      # Phase 34 owner-observed capture binaries: blob + path + detector + exact size detail.
+      if ($2 == "rights.suspicious-size" && kind[$1] == "h" && path[$1] ~ /^\.planning\/phases\/34-owner-observed-live-run\/evidence\//) {
+        if (blob[$1] == "781f4b307f341123baa33fc3c016da1f7fddabf5" && path[$1] == ".planning/phases/34-owner-observed-live-run/evidence/audio.s16le" && $3 == "unledgered binary of 1276360 bytes") drop = 1
+        if (blob[$1] == "e635ef713a0ee036d25c95243e8ddc69e5c9b270" && path[$1] == ".planning/phases/34-owner-observed-live-run/evidence/frame.30.rgb565" && $3 == "unledgered binary of 114720 bytes") drop = 1
+        if (blob[$1] == "8ef21d47089f6ee479a81ad94740bc2c8e477e41" && path[$1] == ".planning/phases/34-owner-observed-live-run/evidence/frame.60.rgb565" && $3 == "unledgered binary of 114720 bytes") drop = 1
+        if (blob[$1] == "0d35dc80d7298999274a68f13feff6613485f011" && path[$1] == ".planning/phases/34-owner-observed-live-run/evidence/frame.7.rgb565" && $3 == "unledgered binary of 114720 bytes") drop = 1
+        if (blob[$1] == "2560157fde1af7b0323a7d6ce99b5979d2eb72ce" && path[$1] == ".planning/phases/34-owner-observed-live-run/evidence/xkq_libretro.dylib" && $3 == "unledgered binary of 159568 bytes") drop = 1
       }
       if (drop) reviewed++; else print
     }
