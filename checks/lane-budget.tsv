@@ -68,3 +68,7 @@ plan	idle_s	loaded_s
 # Phase 41 (VMAIN address remap): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised);
 # the required-lane cost is the two new core cases ppu.vmain-remap and ppu.class-a-remap.
 41-01	150	240
+# Phase 42 (16x16 flip/wrap and direct colour): required lane 150 s idle / 240 s loaded (the unchanged phase
+# budget, not raised); the required-lane cost is the three new core cases ppu.mode1-bg16-flip-wrap,
+# ppu.m7-direct-color and ppu.mode1-direct-color-scope.
+42-01	150	240
