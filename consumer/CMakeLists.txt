@@ -24,6 +24,14 @@ target_compile_definitions(superfriendo-contract PRIVATE SUPERFRIENDO_BUILD_ID="
 target_compile_options(superfriendo-contract PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
+# The build-tree admission diagnostic (Phase 43; ADMIT-01, ADMIT-02): one machine-readable
+# class/reason/stage line per load. Not installed (checks/check-names.sh pins the installed file list).
+add_executable(superfriendo-admit admission.c)
+target_link_libraries(superfriendo-admit PRIVATE superfriendo::superfriendo)
+target_compile_definitions(superfriendo-admit PRIVATE SUPERFRIENDO_BUILD_ID="${SUPERFRIENDO_BUILD_ID}")
+target_compile_options(superfriendo-admit PRIVATE -Wall -Wextra -fwrapv
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+
 # The recording parser lives here in the harness, never in the core or the facade (COR-01, D-18).
 # sha256.c is the one SHA-256 helper (plan 01-06): content identity and the three digests.
 add_executable(superfriendo-replay replay.c recording.c sha256.c expect.c)

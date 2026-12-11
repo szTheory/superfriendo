@@ -183,7 +183,7 @@ case "$LOC" in
      exit 1 ;;
 esac
 step consumer-build relocate.build cmake --build "$W/consumer-build"
-for source in tests/contract.c replay.c stream_export.c; do
+for source in tests/contract.c replay.c stream_export.c admission.c; do
   if ! sanitized_translation_unit "$W/consumer-build/compile_commands.json" "$SRC/consumer/$source"; then
     echo "FAIL-REASON: relocate.sanitizer-consumer $source was not compiled with non-recovering ASan+UBSan"
     exit 1

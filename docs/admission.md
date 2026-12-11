@@ -1,0 +1,68 @@
+# Load admission diagnostics
+
+`superfriendo-admit` is a build-tree consumer tool (Phase 43; ADMIT-01, ADMIT-02) that classifies one
+content file's load admission. It prints exactly one machine-readable line per run:
+
+```
+ADMIT profile=<id> class=<class> reason=<reason> stage=<stage>
+```
+
+It reports the model's admission outcome, not a compatibility, accuracy or timing result.
+
+## Classes
+
+Every content-refusal id returned by the two validators in `c/core/sys.c` maps to exactly one class.
+`snes.null-envelope` is excluded: it is a null argument to `superfriendo_core_snes_power_on_cart`, not a
+content admission result. The required check diffs this table against the core in both directions, so a new
+core id that is not classified, or a stale table row, fails.
+
+| class | reason ids |
+|-------|------------|
+| `region` | `snes.region-ambiguous`, `snes.region-not-ntsc` |
+| `size` | `snes.size-not-power-of-two` |
+| `header` | `snes.header-missing`, `snes.header-truncated`, `snes.header-ambiguous`, `snes.mapping-unsupported`, `snes.mapping-profile-mismatch`, `snes.reset-vector-invalid`, `snes.checksum-invalid` |
+| `cartridge` | `snes.cartridge-unsupported`, `snes.sram-unsupported`, `snes.sram-type-mismatch` |
+| `content-size` | `snes.null-content`, `snes.size-too-small`, `snes.size-over-cap`, `snes.copier-prefix`, `snes.declared-size-invalid`, `snes.declared-size-mismatch` |
+
+The class is coarser than the reason on purpose: two different region reasons
+(`snes.region-ambiguous` and `snes.region-not-ntsc`) share the `region` class, which proves the class is not
+the reason. An accepted load prints `class=none reason=none`.
+
+## Stages
+
+`stage` is the farthest stage actually observed, in this order:
+
+| stage | definition |
+|-------|------------|
+| `refused-at-load` | `superfriendo_load` returned `SUPERFRIENDO_UNSUPPORTED`; the machine was never advanced. |
+| `loaded` | `superfriendo_load` returned `SUPERFRIENDO_OK` and no advance was made (`--advance 0`). |
+| `rendered` | an advance completed at least one frame (`progress.frames > 0`). |
+
+The stage control changes only the advance: the same accepted image prints `loaded` with `--advance 0` and
+`rendered` with the default advance.
+
+## Running it
+
+```
+superfriendo-admit --content PATH [--profile ID] [--advance N]
+```
+
+`--advance N` makes up to `N` calls of 1364 master clocks (one candidate scanline); the default is 1024 and
+`0` means no advance. The tool exits 0 when it printed a report, 1 on an unclassified refusal or a facade
+failure, and 2 on usage or a read failure.
+
+Without `--profile`, the tool mirrors the adapter rule in `libretro/superfriendo_libretro.c` without changing
+it: the battery profile `s0-ntsc-lorom-sram` is chosen only when the input is longer than `0x7FD6` and byte
+`0x7FD6` is `0x02`; every other input uses `s0-ntsc-lorom`.
+
+The required check runs it over the ledger-pinned generated images under
+`fixtures/s0-source/run-a` and three one-byte mutations of the pass image, all in a task-owned `mktemp`
+directory: `0x7FD5 = 0x00` (header missing), `0x7FD6 = 0x01` (unsupported cartridge) and `0x7FD9 = 0x02`
+(region not NTSC).
+
+## Privacy
+
+The tool reads only the file named by `--content`, keeps a bounded copy, prints no path and writes nothing.
+The repository check never reads an owner ROM, save, path or capture; the same tool can be pointed at a
+private collection by the owner without the repository storing anything. This row is model-level admission
+evidence only.

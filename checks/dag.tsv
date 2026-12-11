@@ -73,6 +73,7 @@ claims-report	1	-	read-only: reads claims, owner-local claims and checks/invento
 stream-export	1	build-relocate	reads the same-run build-tree consumer executable; check and control write only under their own TMPDIR fixture directory
 fault-provenance	4	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0-repro, build-relocate, s0-source; consumer-build/superfriendo-replay and the S0 pass image are read only; the not-reuse fallback re-runs gen-l0-repro, gen-s0 and build-relocate, so weight 4 (exclusive) and it hard-sets level 4; writes only CHECK_OUT/fault-provenance
 boot-live-expected	4	-	lane not audited for parallel use; exclusive; compiles the model and regenerates the boot-assets blob twice into a temp dir, read-only on the repo
+admission-sweep	1	build-relocate,s0-source	reads the consumer-build/superfriendo-admit binary and the S0 images under fixtures/s0-source (checks/admission-sweep.sh); read-only on the repo, writes only an invocation-owned mktemp directory; the tool prints no path and writes nothing
 identity-validate	1	*	reads CHECK_OUT/s0-run-evidence.tsv written by s0-replay (checks/identity-validate.sh:181,237; checks/s0-replay.sh:729-730) and the run results (:111); depends on every other row; its private foreign consumer build (:272-274) runs last and alone, so weight 1 with the exported level 1 is correct (its logged 1s duration is the only affected figure)
 perf-throughput	4	-	lane not audited for parallel use; exclusive
 measure-tracer	4	-	lane not audited for parallel use; exclusive

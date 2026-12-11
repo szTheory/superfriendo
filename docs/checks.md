@@ -2595,3 +2595,30 @@ hardware accuracy, audio fidelity, or that a game boots. The live audio is the S
 original tone; `--allow-nonsilent-audio` relaxes only the per-byte silence observation for that named diagnostic
 guest, and every other S0 audio count, format and time check stays enforced. The live row is owner-local and is
 not a required-lane row or a phase pass condition.
+
+## Phase 43 admission taxonomy row
+
+`admission-sweep` is a required row (Phase 43; ADMIT-01, ADMIT-02) that classifies load admission from the
+outcome only: the facade status, the core's static refusal id and whether a frame was published. The
+build-tree tool `superfriendo-admit` (`consumer/admission.c`, built by `checks/build-relocate.sh` from the
+moved sanitized prefix, not installed) prints one line:
+
+```
+ADMIT profile=<id> class=<class> reason=<reason> stage=<stage>
+```
+
+The five classes are `region`, `size`, `header`, `cartridge` and `content-size`; every content-refusal id of
+`c/core/sys.c` maps to exactly one, and `snes.null-envelope` (a null argument, not a content result) is
+excluded. The three stages are `refused-at-load`, `loaded` (accepted, no advance) and `rendered` (an advance
+completed a frame). The check runs the tool over the ledger-pinned generated images under
+`fixtures/s0-source/run-a` and three one-byte mutations of the pass image in a task-owned `mktemp` directory,
+compares the exact line for eight cases (including the stage control `--advance 0` and a same-class,
+different-reason pair), diffs the tool table against every `return "snes...."` literal of `c/core/sys.c` in
+both directions (`admission.completeness`), and requires every class and stage name in `docs/admission.md`
+(`admission.doc`). `--control` alters the non-power-of-two expected class to `region` and requires the
+comparison to fail with `admission.taxonomy-control`.
+
+Privacy. The tool reads only the file named by `--content`, prints no path and writes nothing; the check never
+reads an owner ROM, save, path or capture. This is model-level admission evidence, not a compatibility,
+accuracy or timing result. The row adds one required-lane invocation (60 s timeout) and depends on
+`build-relocate` and `s0-source`.

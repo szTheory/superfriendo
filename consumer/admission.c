@@ -1,0 +1,234 @@
+/*
+ * superfriendo-admit - build-tree admission diagnostic (Phase 43; ADMIT-01, ADMIT-02).
+ *
+ * Classifies one content file's load admission into a machine-readable line:
+ *
+ *   ADMIT profile=<id> class=<class> reason=<reason> stage=<stage>
+ *
+ * class is one of none, region, size, header, cartridge, content-size (or unclassified when the
+ * core returns a refusal id outside the table). reason is the core's static refusal id, or none on
+ * an accepted load. stage is the farthest stage actually observed, ordered:
+ *   refused-at-load  the facade refused the content
+ *   loaded           the facade accepted it and no advance was made
+ *   rendered         an advance completed at least one frame
+ *
+ * The table maps every content-refusal id returned by the two validators in c/core/sys.c to exactly
+ * one class. snes.null-envelope is excluded: it is a null argument to power_on_cart, not a content
+ * admission result. The completeness diff in checks/admission-sweep.sh compares this table with the
+ * core in both directions.
+ *
+ * Privacy: the tool reads only the file named by --content, prints no path and writes nothing. The
+ * repository check runs it on ledger-pinned generated images and one-byte mutations in a task-owned
+ * temporary directory; it never reads an owner ROM, save or capture. This is admission evidence,
+ * not a compatibility, accuracy or timing claim.
+ *
+ * Usage: superfriendo-admit --content PATH [--profile ID] [--advance N]
+ *   --profile ID  optional; without it the adapter rule is mirrored (see below).
+ *   --advance N   number of 1364-clock advance calls to make; default 1024, 0 means no advance.
+ * Exit: 0 a report line was printed; 1 an unclassified refusal or a facade failure; 2 usage or a
+ * read failure. Error detail goes to stderr and never names a path.
+ */
+#include <errno.h>
+#include <inttypes.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "superfriendo/superfriendo.h"
+
+#ifndef SUPERFRIENDO_BUILD_ID
+#error "SUPERFRIENDO_BUILD_ID must be defined (consumer/CMakeLists.txt requires it non-empty)"
+#endif
+
+/* The candidate scanline in clocks: one advance call cannot complete more than one field. */
+#define ADMIT_ADVANCE_UNITS 1364u
+#define ADMIT_DEFAULT_ADVANCE_CALLS 1024ul
+#define ADMIT_MAX_ADVANCE_CALLS 1000000ul
+#define ADMIT_SEED 0x0123456789abcdefull
+
+typedef struct admission_row {
+  const char *reason;
+  const char *class_name;
+} admission_row;
+
+/* One row per content-refusal id of c/core/sys.c, minus the null-argument snes.null-envelope. */
+static const admission_row k_admission[] = {
+    {"snes.region-ambiguous", "region"},
+    {"snes.region-not-ntsc", "region"},
+    {"snes.size-not-power-of-two", "size"},
+    {"snes.header-missing", "header"},
+    {"snes.header-truncated", "header"},
+    {"snes.header-ambiguous", "header"},
+    {"snes.mapping-unsupported", "header"},
+    {"snes.mapping-profile-mismatch", "header"},
+    {"snes.reset-vector-invalid", "header"},
+    {"snes.checksum-invalid", "header"},
+    {"snes.cartridge-unsupported", "cartridge"},
+    {"snes.sram-unsupported", "cartridge"},
+    {"snes.sram-type-mismatch", "cartridge"},
+    {"snes.null-content", "content-size"},
+    {"snes.size-too-small", "content-size"},
+    {"snes.size-over-cap", "content-size"},
+    {"snes.copier-prefix", "content-size"},
+    {"snes.declared-size-invalid", "content-size"},
+    {"snes.declared-size-mismatch", "content-size"},
+};
+
+static const char *admission_class(const char *reason) {
+  size_t i;
+  if (reason == NULL) return NULL;
+  for (i = 0u; i < sizeof k_admission / sizeof k_admission[0]; i++) {
+    if (strcmp(k_admission[i].reason, reason) == 0) return k_admission[i].class_name;
+  }
+  return NULL;
+}
+
+static void *admit_alloc(void *ctx, uint32_t bytes) {
+  (void)ctx;
+  return malloc((size_t)bytes);
+}
+
+static void admit_free(void *ctx, void *ptr, uint32_t bytes) {
+  (void)ctx;
+  (void)bytes;
+  free(ptr);
+}
+
+static int usage(const char *message) {
+  fprintf(stderr, "superfriendo-admit: %s\n", message);
+  fprintf(stderr, "usage: superfriendo-admit --content PATH [--profile ID] [--advance N]\n");
+  return 2;
+}
+
+/* Reads the whole content file into a malloc buffer, bounded by the facade's content cap. */
+static int read_content(const char *path, uint8_t **out, uint32_t *size_out) {
+  FILE *fp;
+  long length;
+  uint8_t *buf;
+  size_t bytes;
+  fp = fopen(path, "rb");
+  if (fp == NULL) return 0;
+  if (fseek(fp, 0L, SEEK_END) != 0) {
+    fclose(fp);
+    return 0;
+  }
+  length = ftell(fp);
+  if (length < 0 || (unsigned long)length > (unsigned long)SUPERFRIENDO_S0_MAX_CONTENT_BYTES) {
+    fclose(fp);
+    return 0;
+  }
+  if (fseek(fp, 0L, SEEK_SET) != 0) {
+    fclose(fp);
+    return 0;
+  }
+  bytes = (size_t)length;
+  buf = (uint8_t *)malloc(bytes > 0u ? bytes : 1u);
+  if (buf == NULL) {
+    fclose(fp);
+    return 0;
+  }
+  if (bytes > 0u && fread(buf, 1u, bytes, fp) != bytes) {
+    free(buf);
+    fclose(fp);
+    return 0;
+  }
+  fclose(fp);
+  *out = buf;
+  *size_out = (uint32_t)bytes;
+  return 1;
+}
+
+/* Parses a strict non-negative decimal count; returns 0 on any non-digit, sign or overflow. */
+static int parse_count(const char *text, unsigned long *out) {
+  char *end = NULL;
+  unsigned long value;
+  if (text == NULL || text[0] == '\0') return 0;
+  if (text[0] == '-' || text[0] == '+') return 0;
+  errno = 0;
+  value = strtoul(text, &end, 10);
+  if (errno != 0 || end == text || *end != '\0') return 0;
+  if (value > ADMIT_MAX_ADVANCE_CALLS) return 0;
+  *out = value;
+  return 1;
+}
+
+int main(int argc, char **argv) {
+  const char *content = NULL;
+  const char *profile = NULL;
+  unsigned long advance_calls = ADMIT_DEFAULT_ADVANCE_CALLS;
+  uint8_t *bytes = NULL;
+  uint32_t size = 0u;
+  superfriendo_allocator alloc = {NULL, admit_alloc, admit_free};
+  superfriendo_machine *machine = NULL;
+  const char *refusal = NULL;
+  superfriendo_status status;
+  superfriendo_progress progress;
+  unsigned long call;
+  int i;
+
+  for (i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--content") == 0) {
+      if (i + 1 >= argc) return usage("--content needs a path");
+      content = argv[++i];
+    } else if (strcmp(argv[i], "--profile") == 0) {
+      if (i + 1 >= argc) return usage("--profile needs an id");
+      profile = argv[++i];
+    } else if (strcmp(argv[i], "--advance") == 0) {
+      if (i + 1 >= argc || !parse_count(argv[++i], &advance_calls)) return usage("--advance needs a count in 0..1000000");
+    } else {
+      return usage("unknown argument");
+    }
+  }
+  if (content == NULL) return usage("--content is required");
+  if (!read_content(content, &bytes, &size)) return usage("cannot read the content file or it exceeds the content cap");
+
+  /* Mirror the adapter rule at libretro/superfriendo_libretro.c without changing it. */
+  if (profile == NULL) {
+    profile = (size > 0x7FD6u && bytes[0x7FD6u] == 0x02u) ? "s0-ntsc-lorom-sram" : "s0-ntsc-lorom";
+  }
+
+  status = superfriendo_create(profile, &alloc, &machine, &refusal);
+  if (status != SUPERFRIENDO_OK || machine == NULL) {
+    fprintf(stderr, "superfriendo-admit: create failed status=%s reason=%s\n",
+            superfriendo_status_name(status), refusal != NULL ? refusal : "none");
+    free(bytes);
+    return 1;
+  }
+
+  status = superfriendo_load(machine, bytes, size, ADMIT_SEED, &refusal);
+  free(bytes);
+  bytes = NULL;
+  if (status == SUPERFRIENDO_UNSUPPORTED) {
+    const char *reason = refusal != NULL ? refusal : "none";
+    const char *class_name = admission_class(reason);
+    if (class_name == NULL) {
+      printf("ADMIT profile=%s class=unclassified reason=%s stage=refused-at-load\n", profile, reason);
+      (void)superfriendo_destroy(&machine);
+      return 1;
+    }
+    printf("ADMIT profile=%s class=%s reason=%s stage=refused-at-load\n", profile, class_name, reason);
+    (void)superfriendo_destroy(&machine);
+    return 0;
+  }
+  if (status != SUPERFRIENDO_OK) {
+    fprintf(stderr, "superfriendo-admit: load failed status=%s\n", superfriendo_status_name(status));
+    (void)superfriendo_destroy(&machine);
+    return 1;
+  }
+
+  memset(&progress, 0, sizeof progress);
+  for (call = 0u; call < advance_calls; call++) {
+    status = superfriendo_advance(machine, ADMIT_ADVANCE_UNITS, &progress);
+    if (status != SUPERFRIENDO_OK) {
+      fprintf(stderr, "superfriendo-admit: advance failed status=%s\n", superfriendo_status_name(status));
+      (void)superfriendo_destroy(&machine);
+      return 1;
+    }
+    if (progress.frames > 0u) break;
+  }
+  printf("ADMIT profile=%s class=none reason=none stage=%s\n", profile,
+         progress.frames > 0u ? "rendered" : "loaded");
+  (void)superfriendo_destroy(&machine);
+  return 0;
+}
