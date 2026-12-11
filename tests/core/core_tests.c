@@ -5246,6 +5246,7 @@ static const case_entry g_cases[] = {
     {"ppu.mode1-bg16-palette-priority", case_ppu_mode1_bg16_palette_priority},
     {"ppu.mode1-bg16-mixed", case_ppu_mode1_bg16_mixed},
     {"ppu.vmain-remap", case_ppu_vmain_remap},
+    {"ppu.class-a-remap", case_ppu_class_a_remap},
     {"ppu.mosaic-origin", case_ppu_mosaic_origin},
     {"ppu.mosaic-size", case_ppu_mosaic_size},
     {"ppu.mosaic-enable", case_ppu_mosaic_enable},
