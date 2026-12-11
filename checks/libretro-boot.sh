@@ -18,6 +18,8 @@
 #          libretro.boot-frame-export-format libretro.boot-frame-export-vacuous
 #          libretro.boot-frame-export-refused libretro.boot-frame-export-control-missed
 #          libretro.boot-export-at
+#          libretro.boot-export-at-missing libretro.boot-export-at-unreached
+#          libretro.boot-export-at-malformed
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
@@ -171,11 +173,12 @@ printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-frame-export' || 
   exit 1
 }
 
-# ---- frame-at export (CAP-01): the exact module writes the listed real-frame ordinal(s) as the same
-# 32-byte-header RGB565 file the legacy writer produces, and no file for an unlisted ordinal.
+# ---- frame-at export (CAP-01): the exact module writes each listed real-frame ordinal as the same
+# 32-byte-header RGB565 file the legacy writer produces (3 -> frame 2, 7 -> frame 6), and no file for an
+# unlisted ordinal.
 mkdir -p "$W/export-at" || { echo 'ENV: libretro.boot could not create the export-at directory' >&2; exit 2; }
 if MOCK_RESULT=$("$MOCK" --case boot-export-at "$MODULE" "$FAULT_MODULE" "$ROM" \
-    "$W/export-at/frame" 2>&1); then
+    "$W/export-at/frame" "3,7" 2>&1); then
   printf '%s\n' "$MOCK_RESULT"
 else
   printf '%s\n' "$MOCK_RESULT" >&2
@@ -233,6 +236,25 @@ if [ "$CONTROL" = 1 ]; then
        ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx \
          "FAIL-REASON: libretro.boot-frame-export-$export_control"; then
       echo "FAIL-REASON: libretro.boot-control-not-detected signal=frame-export-$export_control" >&2
+      exit 1
+    fi
+  done
+  # Frame-at controls (CAP-01): each bad request runs in its own directory. missing/unreached/malformed
+  # must leave no file; malformed must also add no capture log line (the mode is disabled, not refused).
+  for export_at_control in missing unreached malformed; do
+    echo "libretro-boot: running the $export_at_control frame-at export control"
+    mkdir -p "$W/export-at-controls/$export_at_control" || {
+      echo 'ENV: libretro.boot could not create a frame-at control directory' >&2
+      exit 2
+    }
+    CONTROL_RESULT=$("$MOCK" --case boot-export-at-control "$MODULE" "$FAULT_MODULE" "$ROM" \
+      "$W/export-at-controls/$export_at_control/frame" "$export_at_control" 2>&1)
+    CONTROL_STATUS=$?
+    printf '%s\n' "$CONTROL_RESULT" | sed 's/^FAIL-REASON: /CONTROL: /'
+    if [ "$CONTROL_STATUS" -ne 1 ] ||
+       ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx \
+         "FAIL-REASON: libretro.boot-export-at-$export_at_control"; then
+      echo "FAIL-REASON: libretro.boot-control-not-detected signal=export-at-$export_at_control" >&2
       exit 1
     fi
   done

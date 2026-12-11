@@ -546,13 +546,36 @@ static int xkq_retro_parse_ordinal(const char *text, size_t length, uint32_t *ou
   return 1;
 }
 
-/* Grammar: <abs-prefix>@<ordinal>. Split at the LAST '@' so the prefix may contain one. Any malformed
- * value (missing '@', empty prefix, empty or out-of-range ordinal) leaves the mode disabled and emits
- * no log line, so a typo can never write a file or change the log stream. */
+/* Parses a comma-separated ordinal list (up to XKQ_RETRO_FRAME_AT_ORDINALS elements) into the context.
+ * All-or-nothing: any empty element, trailing comma, non-numeric element, zero, out-of-range value or
+ * over-long list returns 0 without writing the context, so the mode stays disabled. */
+static int xkq_retro_parse_frame_at_list(const char *text) {
+  uint32_t ordinals[XKQ_RETRO_FRAME_AT_ORDINALS];
+  uint32_t count = 0u;
+  const char *cursor = text;
+  for (;;) {
+    const char *comma = strchr(cursor, ',');
+    size_t element_length = comma != NULL ? (size_t)(comma - cursor) : strlen(cursor);
+    uint32_t ordinal;
+    if (count >= XKQ_RETRO_FRAME_AT_ORDINALS) return 0;
+    if (!xkq_retro_parse_ordinal(cursor, element_length, &ordinal)) return 0;
+    ordinals[count++] = ordinal;
+    if (comma == NULL) break;
+    cursor = comma + 1;
+  }
+  if (count == 0u) return 0;
+  memcpy(g_retro.frame_at_ordinals, ordinals, (size_t)count * sizeof ordinals[0]);
+  g_retro.frame_at_count = count;
+  return 1;
+}
+
+/* Grammar: <abs-prefix>@<ord1,ord2,...>. Split at the LAST '@' so the prefix may contain one. Any
+ * malformed value (missing '@', empty prefix, empty or out-of-range ordinal, trailing comma, more than
+ * 16 ordinals) leaves the mode disabled and emits no log line, so a typo can never write a file or
+ * change the log stream. */
 static void xkq_retro_parse_frame_at(const char *value) {
   const char *at;
   size_t prefix_length;
-  uint32_t ordinal;
   g_retro.frame_at_prefix[0] = '\0';
   g_retro.frame_at_enabled = 0u;
   g_retro.frame_at_count = 0u;
@@ -561,11 +584,9 @@ static void xkq_retro_parse_frame_at(const char *value) {
   if (at == NULL) return;
   prefix_length = (size_t)(at - value);
   if (prefix_length == 0u || prefix_length >= sizeof g_retro.frame_at_prefix) return;
-  if (!xkq_retro_parse_ordinal(at + 1, strlen(at + 1), &ordinal)) return;
+  if (!xkq_retro_parse_frame_at_list(at + 1)) return;
   memcpy(g_retro.frame_at_prefix, value, prefix_length);
   g_retro.frame_at_prefix[prefix_length] = '\0';
-  g_retro.frame_at_ordinals[0] = ordinal;
-  g_retro.frame_at_count = 1u;
   g_retro.frame_at_enabled = 1u;
 }
 
