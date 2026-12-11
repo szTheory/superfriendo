@@ -182,6 +182,19 @@ check_thresholds() {
   if ! printf '%s\n' "$tc" | grep -Eq '^[0-9a-f]{40}$'; then
     find_fail record.thresholds-changed "thresholds_commit='$tc' is not a 40-hex commit; the thresholds are not pre-registered"; return
   fi
+  # The 2026-12-11 public history rewrite removed .planning from every commit, so
+  # the pre-rewrite thresholds_commit no longer exists. When the stored copy of
+  # the pre-registered section is present, compare against it instead.
+  local stored="$ROOT/docs/language-decision-thresholds-at-commit.md"
+  if [ -f "$stored" ]; then
+    section "$stored" "## (e) " > "$T/e-old.txt"
+    section "$f" "## (e) " > "$T/e-new.txt"
+    if [ ! -s "$T/e-old.txt" ] || ! cmp -s "$T/e-old.txt" "$T/e-new.txt"; then
+      find_fail record.thresholds-changed "section (e) differs from the stored pre-registered text"
+    fi
+    cells_pending "$stored"
+    return
+  fi
   if ! git cat-file -e "$tc^{commit}" 2>/dev/null; then
     find_fail record.thresholds-changed "thresholds_commit $tc is not a commit in this repository"; return
   fi
