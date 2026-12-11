@@ -92,14 +92,16 @@ if [ "$vrc" != 0 ]; then
 fi
 
 # ---- build the pinned variant ROMs and verify their identity and the committed expectations
-# The positive variants boot, boot-tile16 and boot-mosaic each have their own ROM pin; the exact module must
-# deliver every one of them. Controls stay ROM-only (boot-cases.sh).
-VARIANTS="boot boot-tile16 boot-mosaic"
+# The positive variants boot, boot-tile16, boot-mosaic and boot-live each have their own ROM pin; the exact
+# module must deliver every one of them. The live guest (W-1) runs 121 frames; the base variants run 7.
+# Controls stay ROM-only (boot-cases.sh).
+VARIANTS="boot boot-tile16 boot-mosaic boot-live"
 pin_for() {
   case "$1" in
     boot) echo rom.sha256 ;;
     boot-tile16) echo rom-tile16.sha256 ;;
     boot-mosaic) echo rom-mosaic.sha256 ;;
+    boot-live) echo rom-live.sha256 ;;
   esac
 }
 for v in $VARIANTS; do
@@ -127,6 +129,14 @@ if [ "$expected_rc" -eq 2 ]; then
   exit 2
 fi
 [ "$expected_rc" -eq 0 ] || exit 1
+# The live expectation, pixel file and recording binding gate the 121-frame live run (W-1).
+/bin/bash "$ROOT/scripts/boot-expected.sh" --check boot-live
+live_expected_rc=$?
+if [ "$live_expected_rc" -eq 2 ]; then
+  echo 'ENV: libretro.boot live expected-data check could not run (missing C17 compiler)' >&2
+  exit 2
+fi
+[ "$live_expected_rc" -eq 0 ] || exit 1
 
 # ---- prepare the relocated package, exact module and mock outside the source tree
 PREPARED="$W/prepared"
@@ -153,6 +163,7 @@ MODULE_SIZE=$(wc -c <"$MODULE" | tr -d '[:space:]') || exit 2
 
 # ---- run the exact module over each positive variant and require all six signal markers per variant
 for v in $VARIANTS; do
+  echo "libretro-boot: variant=$v"
   if MOCK_RESULT=$("$MOCK" --case "$v" "$MODULE" "$FAULT_MODULE" "$W/$v/boot-guest.sfc" 2>&1); then
     printf '%s\n' "$MOCK_RESULT"
   else

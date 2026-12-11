@@ -22,18 +22,26 @@
 #define MOCK_XRGB_STRIDE (MOCK_WIDTH * 4u)
 #define MOCK_PIXELS (MOCK_WIDTH * MOCK_HEIGHT)
 #define MOCK_FRAMES 2u
-/* Boot-envelope case (BOOT-05): the model trace fixes frames=7, last_frame=6, so the positive case
- * asserts seven callbacks and frame index 6. The refused-load sub-test adds two runs (frames 7 and 8),
- * so the capture buffers hold BOOT_MAX_FRAMES = 9. Never reuse MOCK_FRAMES (2) for the boot. */
+/* Boot-envelope case (BOOT-05): the model trace fixes the base frames=7, last_frame=6, so the positive
+ * case asserts seven callbacks and frame index 6. The live guest (W-1) runs 121 frames. The refused-load
+ * sub-test always adds two runs, so the capture buffers hold BOOT_CAPTURE_FRAMES = the longest positive
+ * run (121) plus two (123). Never reuse MOCK_FRAMES (2) for the boot. */
 #define BOOT_FRAMES 7u
-#define BOOT_MAX_FRAMES 9u
+#define BOOT_LIVE_FRAMES 121u
+#define BOOT_CAPTURE_FRAMES 123u
+/* Aggregate boot audio: 121 runs at 32 kHz / 60 fps is about 64.5k stereo frames; 131072 gives headroom
+ * for the refused-load window. The per-frame mock_frame stream keeps MOCK_AUDIO_MAX_FRAMES (8192). */
+#define BOOT_AUDIO_MAX_FRAMES 131072u
+/* The exact module's audio ring buffer (SUPERFRIENDO_RETRO_AUDIO_QUEUE_FRAMES = MAX_FRAMES + BACKLOG).
+ * The boot audio assertion models it so the per-run offered/accepted/pending fields match over 121 runs. */
+#define BOOT_AUDIO_QUEUE_FRAMES 16384u
 #define MOCK_AUDIO_MAX_FRAMES 8192u
 #define MOCK_SEED UINT64_C(0x0123456789abcdef)
 #define MOCK_INPUT_PASS UINT32_C(0x0a52)
 #define MOCK_INPUT_WRONG UINT32_C(0x0a50)
 #define MOCK_RUN_CLOCKS UINT64_C(357368)
 #define MOCK_REPORT_BYTES 16u
-#define MOCK_LOG_BYTES 32768u
+#define MOCK_LOG_BYTES 131072u
 #define MOCK_SYNTH_AUDIO_FRAMES (MOCK_AUDIO_MAX_FRAMES * 2u + 16u)
 #define MOCK_CALLBACK_TRACE_CAPACITY 1024u
 /* Save-state parity case: the superfriendo-save-v1 size and header field offsets (c/core/snap.inc), four
@@ -237,11 +245,11 @@ typedef struct boot_state {
   uint64_t audio_accepted_frames;
   size_t audio_captured_frames;
   uint32_t callback_errors;
-  uint32_t xrgb[BOOT_MAX_FRAMES][MOCK_PIXELS];
-  int16_t audio[MOCK_AUDIO_MAX_FRAMES * 2u];
+  uint32_t xrgb[BOOT_CAPTURE_FRAMES][MOCK_PIXELS];
+  int16_t audio[BOOT_AUDIO_MAX_FRAMES * 2u];
 } boot_state;
 static boot_state g_boot;
-static mock_frame g_boot_expected[BOOT_MAX_FRAMES];
+static mock_frame g_boot_expected[BOOT_CAPTURE_FRAMES];
 /* Independent guest-shadow read captured by load_boot_expected after the seventh advance: the authored
  * backdrop word at $7E:1F4A (raw 0x6208) converted to RGB565 0x4438. */
 static uint16_t g_boot_shadow_raw;
@@ -253,10 +261,10 @@ typedef struct boot_observation {
   char progress[512];
   char guest[512];
   uint32_t frame[MOCK_PIXELS];
-  char input_lines[2048];
+  char input_lines[8192];
   uint64_t audio_frames;
   size_t audio_captured;
-  int16_t audio[MOCK_AUDIO_MAX_FRAMES * 2u];
+  int16_t audio[BOOT_AUDIO_MAX_FRAMES * 2u];
 } boot_observation;
 static boot_observation g_boot_obs_a;
 static boot_observation g_boot_obs_b;
@@ -603,7 +611,7 @@ static size_t mock_audio_batch(const int16_t *data, size_t frames) {
 }
 
 /* Boot video capture: frame index is the shared g_mock.video_calls. An index at or above
- * BOOT_MAX_FRAMES is a capture-overflow failure rather than a silent drop. */
+ * BOOT_CAPTURE_FRAMES is a capture-overflow failure rather than a silent drop. */
 static void mock_boot_video(const void *data, unsigned width, unsigned height, size_t pitch) {
   uint32_t frame = g_mock.video_calls;
   unsigned y;
@@ -613,7 +621,7 @@ static void mock_boot_video(const void *data, unsigned width, unsigned height, s
     g_boot.callback_errors++;
     return;
   }
-  if (frame >= BOOT_MAX_FRAMES || width != MOCK_WIDTH || height != MOCK_HEIGHT ||
+  if (frame >= BOOT_CAPTURE_FRAMES || width != MOCK_WIDTH || height != MOCK_HEIGHT ||
       pitch != MOCK_XRGB_STRIDE) {
     g_boot.callback_errors++;
     return;
@@ -624,12 +632,12 @@ static void mock_boot_video(const void *data, unsigned width, unsigned height, s
   g_mock.video_calls++;
 }
 
-/* Boot audio capture sized for the nine-run stream; accepts every offered frame so the per-run
- * accepted count equals the direct-core descriptor sample count. */
+/* Boot audio capture sized for the aggregate stream (BOOT_AUDIO_MAX_FRAMES stereo frames); accepts every
+ * offered frame so the per-run accepted count equals the module's offered count. */
 static size_t mock_boot_audio_batch(const int16_t *data, size_t frames) {
   trace_callback(MOCK_CALLBACK_AUDIO);
-  if ((frames > 0u && data == NULL) || g_boot.audio_captured_frames > MOCK_AUDIO_MAX_FRAMES ||
-      frames > MOCK_AUDIO_MAX_FRAMES - g_boot.audio_captured_frames) {
+  if ((frames > 0u && data == NULL) || g_boot.audio_captured_frames > BOOT_AUDIO_MAX_FRAMES ||
+      frames > BOOT_AUDIO_MAX_FRAMES - g_boot.audio_captured_frames) {
     g_boot.callback_errors++;
     return 0u;
   }
@@ -2575,6 +2583,20 @@ static const char *boot_signal_name(boot_signal signal) {
   }
 }
 
+/* Which positive boot variant a case runs. The base scene is unchanged; tile16/mosaic/live select their
+ * own hand-derived named-pixel table while the whole-frame comparison stays the direct-core oracle built
+ * from the loaded content (load_boot_expected). The live guest (W-1) runs BOOT_LIVE_FRAMES frames. */
+typedef enum boot_variant {
+  BOOT_VARIANT_BASE = 0,
+  BOOT_VARIANT_TILE16 = 1,
+  BOOT_VARIANT_MOSAIC = 2,
+  BOOT_VARIANT_LIVE = 3
+} boot_variant;
+
+static uint32_t boot_variant_frames(boot_variant variant) {
+  return variant == BOOT_VARIANT_LIVE ? BOOT_LIVE_FRAMES : BOOT_FRAMES;
+}
+
 static int boot_last_log_line(char *out, size_t capacity, const char *prefix) {
   const char *cursor = g_mock.logs;
   const char *start = NULL;
@@ -2623,11 +2645,12 @@ static size_t boot_count_lines(const char *text) {
   return count;
 }
 
-/* Capture the five observations of a completed nine-run boot session. */
-static int boot_capture_observation(boot_observation *obs) {
+/* Capture the five observations of a completed boot session (frames + the two refused-load runs). */
+static int boot_capture_observation(boot_observation *obs, boot_variant variant) {
   uint32_t last_frame;
+  uint32_t expected_frames = boot_variant_frames(variant) + 2u;
   if (g_mock.log_overflow != 0u || g_boot.callback_errors != 0u ||
-      g_mock.video_calls != BOOT_MAX_FRAMES) return 0;
+      g_mock.video_calls != expected_frames) return 0;
   last_frame = g_mock.video_calls - 1u;
   if (!boot_last_log_line(obs->progress, sizeof obs->progress, "superfriendo:progress run=") ||
       !boot_last_log_line(obs->guest, sizeof obs->guest, "superfriendo:guest run=") ||
@@ -2635,7 +2658,7 @@ static int boot_capture_observation(boot_observation *obs) {
   memcpy(obs->frame, g_boot.xrgb[last_frame], sizeof obs->frame);
   obs->audio_frames = g_boot.audio_accepted_frames;
   obs->audio_captured = g_boot.audio_captured_frames;
-  if (obs->audio_captured > MOCK_AUDIO_MAX_FRAMES) return 0;
+  if (obs->audio_captured > BOOT_AUDIO_MAX_FRAMES) return 0;
   memcpy(obs->audio, g_boot.audio, obs->audio_captured * 2u * sizeof(int16_t));
   return 1;
 }
@@ -2648,17 +2671,18 @@ static int boot_compare_observations(const boot_observation *a, const boot_obser
   return memcmp(a->audio, b->audio, a->audio_captured * 2u * sizeof(int16_t)) == 0;
 }
 
-static int load_boot_expected(uint32_t mask) {
+static int load_boot_expected(uint32_t mask, boot_variant variant) {
   superfriendo_allocator allocator = {NULL, oracle_alloc, oracle_free};
   superfriendo_machine *machine = NULL;
   const char *reason = NULL;
   superfriendo_status status = SUPERFRIENDO_OK;
   uint32_t frame = 0u;
+  uint32_t frames = boot_variant_frames(variant);
   status = superfriendo_create("s0-ntsc-lorom", &allocator, &machine, &reason);
   if (status != SUPERFRIENDO_OK || machine == NULL) goto oracle_fail;
   status = superfriendo_load(machine, g_content, (uint32_t)g_content_size, MOCK_SEED, &reason);
   if (status != SUPERFRIENDO_OK) goto oracle_fail;
-  for (frame = 0u; frame < BOOT_FRAMES; ++frame) {
+  for (frame = 0u; frame < frames; ++frame) {
     uint32_t video_needed = 0u;
     uint32_t audio_needed = 0u;
     uint32_t report_needed = 0u;
@@ -2706,15 +2730,17 @@ oracle_fail:
   return 0;
 }
 
-/* Guest report: the last superfriendo:guest line after seven runs must equal the direct-core report bytes built by
- * load_boot_expected for the loaded content (fixtures/boot/expected-<variant>.expect: report-version 1,
- * verdict 0x600d, failures 0, ppu_tile 1). The expected line is derived field-by-field from
- * g_boot_expected[last].report[] rather than hardcoded, so a drift in the module's field order or source
- * shows up here. The guest mutation flips one derived field (verdict) so the control fails for its own reason. */
-static int check_boot_guest(boot_signal mutation) {
+/* Guest report: the last superfriendo:guest line after the variant's runs must equal the direct-core report
+ * bytes built by load_boot_expected for the loaded content (fixtures/boot/expected-<variant>.expect:
+ * report-version 1, verdict 0x600d, failures 0, ppu_tile 1). The expected line is derived field-by-field
+ * from g_boot_expected[last].report[] rather than hardcoded, so a drift in the module's field order or
+ * source shows up here. The guest mutation flips one derived field (verdict) so the control fails for its
+ * own reason. */
+static int check_boot_guest(boot_signal mutation, boot_variant variant) {
   char expected[512];
   char observed[512];
-  const uint8_t *r = g_boot_expected[BOOT_FRAMES - 1u].report;
+  uint32_t frames = boot_variant_frames(variant);
+  const uint8_t *r = g_boot_expected[frames - 1u].report;
   unsigned verdict = (unsigned)(r[1] | ((unsigned)r[2] << 8));
   int written;
   if (g_mock.log_overflow != 0u ||
@@ -2723,7 +2749,7 @@ static int check_boot_guest(boot_signal mutation) {
   written = snprintf(expected, sizeof expected,
                      "superfriendo:guest run=%u version=%u verdict=0x%04x failures=0x%04x manual=0x%04x"
                      " auto=0x%04x flags=0x%04x nmi=%u irq=%u ppu_tile=%u",
-                     BOOT_FRAMES, (unsigned)r[0], verdict,
+                     frames, (unsigned)r[0], verdict,
                      (unsigned)(r[3] | ((unsigned)r[4] << 8)),
                      (unsigned)(r[5] | ((unsigned)r[6] << 8)),
                      (unsigned)(r[7] | ((unsigned)r[8] << 8)),
@@ -2735,19 +2761,20 @@ static int check_boot_guest(boot_signal mutation) {
   return strcmp(observed, expected) == 0;
 }
 
-/* Status: every superfriendo:progress run=1..7 line (ticks, delta, reported, frames, frame-delta=1,
+/* Status: every superfriendo:progress run=1..frames line (ticks, delta, reported, frames, frame-delta=1,
  * requested=MOCK_RUN_CLOCKS, events) equals the direct-core expected. The status mutation expects the
  * last run's ticks plus one. */
-static int check_boot_status(boot_signal mutation) {
+static int check_boot_status(boot_signal mutation, boot_variant variant) {
   char expected[512];
   uint32_t frame;
+  uint32_t frames = boot_variant_frames(variant);
   if (g_mock.log_overflow != 0u) return 0;
-  for (frame = 0u; frame < BOOT_FRAMES; ++frame) {
+  for (frame = 0u; frame < frames; ++frame) {
     uint64_t prior_ticks = frame == 0u ? 0u : g_boot_expected[frame - 1u].progress.ticks;
     uint64_t ticks = g_boot_expected[frame].progress.ticks;
     uint64_t delta = ticks - prior_ticks;
     int written;
-    if (mutation == BOOT_SIGNAL_STATUS && frame == BOOT_FRAMES - 1u) ticks += 1u;
+    if (mutation == BOOT_SIGNAL_STATUS && frame == frames - 1u) ticks += 1u;
     written = snprintf(expected, sizeof expected,
       "superfriendo:progress run=%" PRIu32 " ticks=%" PRIu64 " delta=%" PRIu64 " reported=%" PRIu64
       " frames=%" PRIu64 " frame-delta=1 requested=%" PRIu64 " events=%" PRIu64 "\n",
@@ -2760,24 +2787,17 @@ static int check_boot_status(boot_signal mutation) {
   return 1;
 }
 
-/* Which positive boot variant a case runs. The base scene is unchanged; tile16/mosaic select their own
- * hand-derived named-pixel table while the whole-frame comparison stays the direct-core oracle built from the
- * loaded content (load_boot_expected). */
-typedef enum boot_variant {
-  BOOT_VARIANT_BASE = 0,
-  BOOT_VARIANT_TILE16 = 1,
-  BOOT_VARIANT_MOSAIC = 2
-} boot_variant;
-
 typedef struct boot_named_pixel {
   uint32_t x;
   uint32_t y;
   uint32_t pixel;
 } boot_named_pixel;
 
-/* Video: seven callbacks; frame 6 (the last asserted frame) equals the direct-core raw frame under to_xrgb,
+/* Video: the variant's callbacks; the last asserted frame equals the direct-core raw frame under to_xrgb,
  * and the hand-derived named coordinates match their authored constants for the selected variant. The video
- * mutation flips the first named pixel (base: (80,40) = 0x168b instead of 0x168a). */
+ * mutation flips the first named pixel (base: (80,40) = 0x168b instead of 0x168a). The live guest's
+ * hand-derived motion/colour pixels are added in Task 2; until then it asserts only the whole-frame
+ * direct-core oracle. */
 static int check_boot_video(boot_signal mutation, boot_variant variant) {
   static const boot_named_pixel base_named[] = {
     {80u, 40u, UINT32_C(0x168a)},   /* boot-bg1 */
@@ -2817,17 +2837,19 @@ static int check_boot_video(boot_signal mutation, boot_variant variant) {
   };
   const boot_named_pixel *named;
   uint32_t named_count;
-  const uint32_t last = BOOT_FRAMES - 1u;
+  const uint32_t last = boot_variant_frames(variant) - 1u;
   uint32_t i;
   switch (variant) {
     case BOOT_VARIANT_TILE16:
       named = tile16_named; named_count = (uint32_t)(sizeof tile16_named / sizeof tile16_named[0]); break;
     case BOOT_VARIANT_MOSAIC:
       named = mosaic_named; named_count = (uint32_t)(sizeof mosaic_named / sizeof mosaic_named[0]); break;
+    case BOOT_VARIANT_LIVE:
+      named = NULL; named_count = 0u; break; /* Task 2 adds the live hand-derived table. */
     default:
       named = base_named; named_count = (uint32_t)(sizeof base_named / sizeof base_named[0]); break;
   }
-  if (g_mock.video_calls != BOOT_FRAMES || g_boot.callback_errors != 0u ||
+  if (g_mock.video_calls != boot_variant_frames(variant) || g_boot.callback_errors != 0u ||
       g_mock.duplicate_video_calls != 0u) return 0;
   for (i = 0u; i < named_count; ++i) {
     uint32_t pixel = named[i].pixel;
@@ -2842,17 +2864,19 @@ static int check_boot_video(boot_signal mutation, boot_variant variant) {
   return 1;
 }
 
-/* Input: seven polls and 84 state reads, with the exact superfriendo:input at=<prior ticks> mask=0x0a52 line per run.
- * The input control supplies MOCK_INPUT_WRONG through g_mock.input_mask while this assertion keeps
- * expecting MOCK_INPUT_PASS, so the delivered mask changes without the report/frame/audio changing. */
-static int check_boot_input(boot_signal mutation) {
+/* Input: frames polls and frames*12 state reads, with the exact superfriendo:input at=<prior ticks>
+ * mask=0x0a52 line per run. The input control supplies MOCK_INPUT_WRONG through g_mock.input_mask while
+ * this assertion keeps expecting MOCK_INPUT_PASS, so the delivered mask changes without the
+ * report/frame/audio changing. */
+static int check_boot_input(boot_signal mutation, boot_variant variant) {
   char expected[256];
   uint32_t frame;
+  uint32_t frames = boot_variant_frames(variant);
   (void)mutation;
-  if (g_mock.input_poll_calls != BOOT_FRAMES ||
-      g_mock.input_state_calls != BOOT_FRAMES * 12u ||
+  if (g_mock.input_poll_calls != frames ||
+      g_mock.input_state_calls != frames * 12u ||
       g_mock.invalid_input_queries != 0u) return 0;
-  for (frame = 0u; frame < BOOT_FRAMES; ++frame) {
+  for (frame = 0u; frame < frames; ++frame) {
     uint64_t prior_ticks = frame == 0u ? 0u : g_boot_expected[frame - 1u].progress.ticks;
     int written = snprintf(expected, sizeof expected,
       "superfriendo:input at=%" PRIu64 " mask=0x%04" PRIx32 "\n", prior_ticks, MOCK_INPUT_PASS);
@@ -2862,34 +2886,65 @@ static int check_boot_input(boot_signal mutation) {
   return 1;
 }
 
-/* Audio: seven batch callbacks; the accepted sample count per run equals the direct-core descriptor samples,
- * nonzero=0, and the captured stream is all zero. The audio mutation expects one extra accepted sample on
- * the last run. If the DSP ever emits nonzero, this fails and the task stops to record the observed stream
- * instead of weakening the assertion. */
-static int check_boot_audio(boot_signal mutation) {
+/* Count the stereo frames with a nonzero channel in a direct-core audio byte buffer. */
+static uint32_t boot_audio_nonzero(const uint8_t *bytes, uint32_t samples) {
+  uint32_t nonzero = 0u;
+  uint32_t frame;
+  for (frame = 0u; frame < samples; ++frame) {
+    if (read_u16le(&bytes[(size_t)frame * 4u]) != 0u ||
+        read_u16le(&bytes[(size_t)frame * 4u + 2u]) != 0u)
+      nonzero++;
+  }
+  return nonzero;
+}
+
+/* Audio: one batch callback per run. The exact module owns an audio ring buffer (BOOT_AUDIO_QUEUE_FRAMES);
+ * it appends the run's samples, offers the contiguous span and the mock accepts all of it, so offered,
+ * accepted and pending depend on the ring position and the per-run samples, not just the descriptor. This
+ * models that ring exactly and derives the per-run nonzero= field from the direct-core audio, so the base
+ * variants stay all-zero (nonzero=0) and the live guest's tone is asserted without a live-specific branch.
+ * The audio mutation expects one extra accepted frame on the last run. */
+static int check_boot_audio(boot_signal mutation, boot_variant variant) {
   char expected[512];
   uint32_t frame;
   size_t i;
+  uint32_t frames = boot_variant_frames(variant);
+  uint32_t head = 0u;
+  uint32_t pending = 0u;
   uint64_t total = 0u;
-  if (g_boot.audio_batch_calls != BOOT_FRAMES || g_boot.callback_errors != 0u) return 0;
-  for (frame = 0u; frame < BOOT_FRAMES; ++frame) {
+  uint64_t expected_nonzero_total = 0u;
+  uint64_t captured_nonzero_total = 0u;
+  if (g_boot.audio_batch_calls != frames || g_boot.callback_errors != 0u) return 0;
+  for (frame = 0u; frame < frames; ++frame) {
     uint32_t samples = g_boot_expected[frame].audio_desc.samples;
-    size_t accepted = (size_t)samples;
+    uint32_t nonzero = boot_audio_nonzero(g_boot_expected[frame].audio, samples);
+    uint32_t offered;
+    uint32_t accepted;
     int written;
-    if (mutation == BOOT_SIGNAL_AUDIO && frame == BOOT_FRAMES - 1u) accepted += 1u;
+    /* The module refuses a run whose samples exceed the free queue space. */
+    if (samples > BOOT_AUDIO_QUEUE_FRAMES - pending) return 0;
+    pending += samples;
+    offered = BOOT_AUDIO_QUEUE_FRAMES - head;
+    if (offered > pending) offered = pending;
+    accepted = offered; /* the mock accepts every offered frame */
+    head = (head + accepted) % BOOT_AUDIO_QUEUE_FRAMES;
+    pending -= accepted;
+    if (mutation == BOOT_SIGNAL_AUDIO && frame == frames - 1u) accepted += 1u;
     written = snprintf(expected, sizeof expected,
       "superfriendo:audio run=%" PRIu32 " format=1 channels=2 rate=%u samples=%" PRIu32
-      " bytes=%" PRIu32 " offered=%" PRIu32 " accepted=%zu pending=0 nonzero=0\n",
+      " bytes=%" PRIu32 " offered=%" PRIu32 " accepted=%" PRIu32 " pending=%" PRIu32
+      " nonzero=%" PRIu32 "\n",
       frame + 1u, SUPERFRIENDO_S0_AUDIO_RATE_HZ, samples,
-      g_boot_expected[frame].audio_bytes, samples, accepted);
+      g_boot_expected[frame].audio_bytes, offered, accepted, pending, nonzero);
     if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL)
       return 0;
     total += samples;
+    expected_nonzero_total += nonzero;
   }
   if (g_boot.audio_accepted_frames != total || g_boot.audio_captured_frames != (size_t)total) return 0;
-  for (i = 0u; i < g_boot.audio_captured_frames * 2u; ++i)
-    if (g_boot.audio[i] != 0) return 0;
-  return 1;
+  for (i = 0u; i < g_boot.audio_captured_frames; ++i)
+    if (g_boot.audio[i * 2u] != 0 || g_boot.audio[i * 2u + 1u] != 0) captured_nonzero_total++;
+  return captured_nonzero_total == expected_nonzero_total;
 }
 
 /* Run the positive checks in a fixed order, printing one TAP line per signal. Returns the first failed
@@ -2899,11 +2954,11 @@ static boot_signal run_boot_checks(boot_signal mutation, boot_variant variant) {
   for (signal = BOOT_SIGNAL_GUEST; signal <= BOOT_SIGNAL_AUDIO; signal = (boot_signal)(signal + 1)) {
     int ok = 0;
     switch (signal) {
-      case BOOT_SIGNAL_GUEST: ok = check_boot_guest(mutation); break;
-      case BOOT_SIGNAL_STATUS: ok = check_boot_status(mutation); break;
+      case BOOT_SIGNAL_GUEST: ok = check_boot_guest(mutation, variant); break;
+      case BOOT_SIGNAL_STATUS: ok = check_boot_status(mutation, variant); break;
       case BOOT_SIGNAL_VIDEO: ok = check_boot_video(mutation, variant); break;
-      case BOOT_SIGNAL_INPUT: ok = check_boot_input(mutation); break;
-      case BOOT_SIGNAL_AUDIO: ok = check_boot_audio(mutation); break;
+      case BOOT_SIGNAL_INPUT: ok = check_boot_input(mutation, variant); break;
+      case BOOT_SIGNAL_AUDIO: ok = check_boot_audio(mutation, variant); break;
       default: break;
     }
     if (ok == 0) {
@@ -2934,13 +2989,14 @@ static int boot_begin_session(mock_api *api, struct retro_game_info *game, uint3
 /* Refused-load live-session property (T-24-09): while the boot session is live, a NULL, zero-size and valid
  * second load must all be refused (content-size before the session guard; session-already-loaded for a valid
  * second load) and the live session must then deliver five observations identical to a fresh unchallenged
- * session over the same nine-run window. Two controls prove the two halves are not vacuous: the
+ * session over the same (frames + 2)-run window. Two controls prove the two halves are not vacuous: the
  * `refused-load` mutation flips only the expected refusal codes, and the `refused-load-session` mutation
  * keeps the correct codes but corrupts one captured observation so boot_compare_observations must fail. */
 static boot_signal run_boot_refused_load(mock_api *api, boot_signal mutation,
-                                         struct retro_game_info *game) {
+                                         struct retro_game_info *game, boot_variant variant) {
   struct retro_game_info zero = {0};
   uint32_t run;
+  uint32_t frames = boot_variant_frames(variant);
   int expect_content_size = mutation == BOOT_SIGNAL_REFUSED_LOAD ? 1 : 2;
   int expect_already_loaded = mutation == BOOT_SIGNAL_REFUSED_LOAD ? 2 : 1;
   if (api->load_game(NULL)) goto fail;
@@ -2951,18 +3007,18 @@ static boot_signal run_boot_refused_load(mock_api *api, boot_signal mutation,
   if (sram_refusal_log_count("superfriendo:refused code=content-size\n") != expect_content_size ||
       sram_refusal_log_count("superfriendo:refused code=session-already-loaded\n") != expect_already_loaded)
     goto fail;
-  for (run = 0u; run < BOOT_MAX_FRAMES - BOOT_FRAMES; ++run) run_mock(api);
-  if (!boot_capture_observation(&g_boot_obs_a)) goto fail;
+  for (run = 0u; run < 2u; ++run) run_mock(api);
+  if (!boot_capture_observation(&g_boot_obs_a, variant)) goto fail;
   api->unload_game();
   if (!boot_begin_session(api, game, MOCK_INPUT_PASS)) goto fail;
-  for (run = 0u; run < BOOT_MAX_FRAMES; ++run) run_mock(api);
-  if (!boot_capture_observation(&g_boot_obs_b)) goto fail;
+  for (run = 0u; run < frames + 2u; ++run) run_mock(api);
+  if (!boot_capture_observation(&g_boot_obs_b, variant)) goto fail;
   /* Keep the refusal codes correct but break the session comparison: a vacuous boot_compare_observations
    * (for example comparing a buffer with itself) would let this control pass undetected. */
   if (mutation == BOOT_SIGNAL_REFUSED_LOAD_SESSION) g_boot_obs_b.progress[0] ^= 1;
   if (!boot_compare_observations(&g_boot_obs_a, &g_boot_obs_b) ||
-      boot_count_lines(g_boot_obs_a.input_lines) != BOOT_MAX_FRAMES ||
-      boot_count_lines(g_boot_obs_b.input_lines) != BOOT_MAX_FRAMES) goto fail;
+      boot_count_lines(g_boot_obs_a.input_lines) != frames + 2u ||
+      boot_count_lines(g_boot_obs_b.input_lines) != frames + 2u) goto fail;
   printf("ok %d - %s\n", (int)BOOT_SIGNAL_REFUSED_LOAD, boot_signal_name(BOOT_SIGNAL_REFUSED_LOAD));
   return BOOT_SIGNAL_NONE;
 fail:
@@ -2983,6 +3039,7 @@ static int run_boot_case_impl(const char *module_path, const char *fault_path,
   struct retro_game_info game = {0};
   size_t content_size = 0u;
   uint32_t run;
+  uint32_t frames = boot_variant_frames(variant);
   uint32_t module_mask = mutation == BOOT_SIGNAL_INPUT ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
   boot_signal failed = BOOT_SIGNAL_NONE;
   int checks_ran = 0;
@@ -2994,17 +3051,17 @@ static int run_boot_case_impl(const char *module_path, const char *fault_path,
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto output;
   g_content_size = content_size;
-  if (!load_boot_expected(MOCK_INPUT_PASS)) goto output;
+  if (!load_boot_expected(MOCK_INPUT_PASS, variant)) goto output;
   module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
       api.api_version() != RETRO_API_VERSION) goto output;
   if (!boot_begin_session(&api, &game, module_mask)) goto output;
-  for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  for (run = 0u; run < frames; ++run) run_mock(&api);
   checks_ran = 1;
   failed = run_boot_checks(mutation, variant);
   if (failed == BOOT_SIGNAL_NONE)
-    failed = run_boot_refused_load(&api, mutation, &game);
+    failed = run_boot_refused_load(&api, mutation, &game, variant);
 output:
   if (module != NULL) {
     mock_api cleanup_api;
@@ -3305,7 +3362,7 @@ static int run_boot_export_control(const char *module_path, const char *fault_pa
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto setup;
   g_content_size = content_size;
-  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  if (!load_boot_expected(MOCK_INPUT_PASS, BOOT_VARIANT_BASE)) goto setup;
   module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
@@ -3399,7 +3456,7 @@ static int run_boot_export_case(const char *module_path, const char *fault_path,
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto setup;
   g_content_size = content_size;
-  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  if (!load_boot_expected(MOCK_INPUT_PASS, BOOT_VARIANT_BASE)) goto setup;
   module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
@@ -3573,7 +3630,7 @@ static int run_boot_export_at_case(const char *module_path, const char *fault_pa
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto setup;
   g_content_size = content_size;
-  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  if (!load_boot_expected(MOCK_INPUT_PASS, BOOT_VARIANT_BASE)) goto setup;
   module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
@@ -3697,7 +3754,7 @@ static int run_boot_export_at_control(const char *module_path, const char *fault
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto setup;
   g_content_size = content_size;
-  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  if (!load_boot_expected(MOCK_INPUT_PASS, BOOT_VARIANT_BASE)) goto setup;
   module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
@@ -3890,7 +3947,7 @@ static int run_boot_audio_export_case(const char *module_path, const char *fault
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto setup;
   g_content_size = content_size;
-  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  if (!load_boot_expected(MOCK_INPUT_PASS, BOOT_VARIANT_BASE)) goto setup;
   module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
@@ -3908,7 +3965,7 @@ static int run_boot_audio_export_case(const char *module_path, const char *fault
   api.unload_game();
   bits = check_boot_audio_export(audio_path, BOOT_FRAMES, &assertions_ran);
   if (bits != 0u || assertions_ran == 0) goto evidence;
-  if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto evidence;
+  if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto evidence;
   if (sram_refusal_log_count("superfriendo:audio-export capped runs=7\n") != 1) goto evidence;
   if (sram_refusal_log_count("superfriendo:error code=audio-export") != 0) goto evidence;
   printf("ok 1 - libretro.boot-audio-export\n");
@@ -4031,7 +4088,7 @@ static int run_boot_audio_export_control(const char *module_path, const char *fa
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto setup;
   g_content_size = content_size;
-  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  if (!load_boot_expected(MOCK_INPUT_PASS, BOOT_VARIANT_BASE)) goto setup;
   module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
@@ -4055,7 +4112,7 @@ static int run_boot_audio_export_control(const char *module_path, const char *fa
       if (lstat(audio_path, &info) == 0 || errno != ENOENT) goto missed;
       if (sram_refusal_log_count("superfriendo:error code=audio-export") != 0) goto missed;
       if (sram_refusal_log_count("superfriendo:audio-export") != 0) goto missed;
-      if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_SHORT:
       if (lstat(audio_path, &info) != 0) goto missed;
@@ -4067,7 +4124,7 @@ static int run_boot_audio_export_control(const char *module_path, const char *fa
       if ((bits & BOOT_AUDIO_EXPORT_CHECK_SIZE) == 0u ||
           (bits & BOOT_AUDIO_EXPORT_CHECK_DELIVERY) != 0u || assertions_ran == 0)
         goto missed;
-      if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_FORMAT:
       if (lstat(audio_path, &info) != 0) goto missed;
@@ -4076,19 +4133,19 @@ static int run_boot_audio_export_control(const char *module_path, const char *fa
       if ((bits & BOOT_AUDIO_EXPORT_CHECK_BYTES) == 0u ||
           (bits & BOOT_AUDIO_EXPORT_CHECK_DELIVERY) != 0u || assertions_ran == 0)
         goto missed;
-      if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_REFUSED:
       if (sram_refusal_log_count("superfriendo:error code=audio-export reason=repo-path\n") != 1) goto missed;
       if (lstat(repo_path, &info) == 0 || errno != ENOENT) goto missed;
-      if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_CAP:
       if (lstat(audio_path, &info) != 0) goto missed;
       bits = check_boot_audio_export(audio_path, expected_runs, &assertions_ran);
       if (bits != 0u || assertions_ran == 0) goto missed;
       if (sram_refusal_log_count("superfriendo:audio-export capped runs=2\n") != 1) goto missed;
-      if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_REJECT:
       bits = check_boot_audio_export(audio_path, BOOT_FRAMES, &assertions_ran);
@@ -4758,7 +4815,7 @@ static int run_boot_unset_identity_case(const char *module_path, const char *fau
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto setup;
   g_content_size = content_size;
-  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  if (!load_boot_expected(MOCK_INPUT_PASS, BOOT_VARIANT_BASE)) goto setup;
   /* The standard boot audio total is the sum of the direct-core per-run sample counts; the boot capture
    * keeps its counters in g_boot, so derive the expected total from the same g_boot_expected table. */
   for (run = 0u; run < BOOT_FRAMES; ++run) expected_audio_frames += g_boot_expected[run].audio_desc.samples;
@@ -4783,7 +4840,7 @@ static int run_boot_unset_identity_case(const char *module_path, const char *fau
   if (g_mock.video_calls != BOOT_FRAMES || g_mock.duplicate_video_calls != 0u) goto evidence;
   if (g_boot.audio_offered_frames != expected_audio_frames ||
       g_boot.audio_accepted_frames != expected_audio_frames) goto evidence;
-  if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto evidence;
+  if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto evidence;
   if (run_boot_checks(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE) != BOOT_SIGNAL_NONE) goto evidence;
 
   /* Session B: the same session with a frame-at target refused by the git-work-tree rule. The .git must
@@ -5140,6 +5197,8 @@ int main(int argc, char **argv) {
     return run_boot_case(argv[3], argv[4], argv[5], BOOT_VARIANT_TILE16);
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-mosaic") == 0)
     return run_boot_case(argv[3], argv[4], argv[5], BOOT_VARIANT_MOSAIC);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-live") == 0)
+    return run_boot_case(argv[3], argv[4], argv[5], BOOT_VARIANT_LIVE);
   if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-control") == 0)
     return run_boot_control(argv[3], argv[4], argv[5], argv[6]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-export") == 0)
@@ -5170,7 +5229,7 @@ int main(int argc, char **argv) {
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: superfriendo_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-save-state MODULE FAULT_MODULE CONTENT | --case boot-save-state-control MODULE FAULT_MODULE CONTENT size|roundtrip|battery|refusal|no-session | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: superfriendo_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic|boot-live MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-save-state MODULE FAULT_MODULE CONTENT | --case boot-save-state-control MODULE FAULT_MODULE CONTENT size|roundtrip|battery|refusal|no-session | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
