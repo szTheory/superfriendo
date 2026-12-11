@@ -62,3 +62,6 @@ plan	idle_s	loaded_s
 # control is dropped.
 22-01	150	240
 35-01	150	240
+# Phase 39 (release hygiene): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised); 39-01
+# bounds the check-rights --history cost with a per-blob cache (W-5) so the lane stays under the same ceiling.
+39-01	150	240
