@@ -42,8 +42,11 @@ fi
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
-# Ambient frame-export values must never write files during the SRAM contract or lifecycle cases.
+# Ambient capture values must never write files or perturb the SRAM/lifecycle/outputs cases.
 unset XKQ_LIBRETRO_FRAME_EXPORT_RGB565
+unset XKQ_LIBRETRO_FRAME_EXPORT_AT
+unset XKQ_LIBRETRO_AUDIO_EXPORT_S16LE
+unset XKQ_LIBRETRO_AUDIO_EXPORT_RUNS
 validate_retention_root() {
   local path=$1 require_empty=${2:-1} resolved owner mode current_uid acl_listing
   case "$path" in

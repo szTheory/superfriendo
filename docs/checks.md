@@ -2190,7 +2190,7 @@ in the required lane, so the install-free required lane stays at 53 rows and nei
 
 | id | lane | rung | timeout_s | control token | what it catches |
 |----|------|------|-----------|---------------|-----------------|
-| `libretro-boot` | owner-local | L4 | 300 | `libretro.boot-control-detected` | the exact optional module stops delivering the boot-envelope guest's report, progress, frame, input and audio as separate signals, a refused load changes a live session, a signal control stops failing for its intended reason, the frame-at/audio-export capture cases or the fault-line/fault-absence assertions stop proving their contract; the tested module's SHA-256 or byte size changes during the case |
+| `libretro-boot` | owner-local | L4 | 300 | `libretro.boot-control-detected` | the exact optional module stops delivering the boot-envelope guest's report, progress, frame, input and audio as separate signals, a refused load changes a live session, a signal control stops failing for its intended reason, the frame-at/audio-export capture cases, the fault-line/fault-absence assertions or the all-unset behavioural identity (no capture file, log line or allocation, unchanged delivery) stop proving their contract; the tested module's SHA-256 or byte size changes during the case |
 
 Five separate signals. `libretro.boot-guest` asserts the run=7 `xkq:guest` report; `libretro.boot-status` asserts the
 `xkq:progress` ticks/delta/reported/frames/events line for each run; `libretro.boot-video` asserts the frame-6 XRGB frame
