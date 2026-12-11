@@ -102,3 +102,65 @@ static void case_ppu_mode1_bg16_flip_wrap(void) {
   free(image);
   free(image2);
 }
+
+/* ---- PPU-03: Mode 7 BG1 direct colour (CGWSEL bit 0) ----
+ * Documented encoding (fullsnes "Direct Color Mode"): 256-colour BGs (BG1 in Modes 3,4,7) with CGWSEL
+ * bit 0 set interpret the 8-bit pixel as BBGGGRRR and the BG Map palette number as bgr LSBs, forming a
+ * 15-bit color whose explicit bit table is:
+ *   Color Bit7-6 -> Blue Bit4-3 ; Palette Bit2 -> Blue Bit2 ; Blue Bit1-0 = 0
+ *   Color Bit5-3 -> Green Bit4-2 ; Palette Bit1 -> Green Bit1 ; Green Bit0 = 0
+ *   Color Bit2-0 -> Red Bit4-2 ; Palette Bit0 -> Red Bit1 ; Red Bit0 = 0
+ * i.e. word = (pixel<<7 & 0x6000) | (group<<10 & 0x1000) | (pixel<<4 & 0x0380)
+ *           | (group<<5 & 0x0040) | (pixel<<2 & 0x001C) | (group<<1 & 0x0002).
+ * Mode 7 has no palette attributes in the BG Map, so the group is 0; Modes 3-4 are not rendered by this
+ * model. Hand-derived: index 9 = BBGGGRRR 00 001 001 with bgr 000 -> Blue 0, Green 4, Red 4 = 0x0084.
+ *
+ * m7_machine leaves the matrix registers zero, so every screen pixel reads plane tile 1 at (0,0), which it
+ * authors as index 9 (the diagonal pixel, CGRAM 9 = COL_WHITE 0x7FFF).
+ */
+static void case_ppu_m7_direct_color(void) {
+  uint8_t *image;
+  /* A: CGWSEL=$01 -> direct colour. (0,0) is index 9 -> 0x0084, not the CGRAM entry. */
+  superfriendo_core_snes *snes = m7_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
+  pw(s, 0x30u, 0x01u); /* CGWSEL bit 0: direct colour */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == 0x0084u);
+  free(snes);
+  free(image);
+  /* B: CGWSEL=$00 control -> the same pixel is CGRAM 9 = COL_WHITE 0x7FFF. This is also the pre-fix RED. */
+  snes = m7_machine(&image);
+  s = &snes->state;
+  pw(s, 0x30u, 0x00u); /* CGWSEL bit 0 clear: palette */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_WHITE);
+  CHECK(ppu_pixel(s, 0u, 0u) != 0x0084u);
+  free(snes);
+  free(image);
+  /* C: CGWSEL=$01 with CGRAM 9 changed to COL_GREEN. Direct colour bypasses CGRAM, so (0,0) stays 0x0084. */
+  snes = m7_machine(&image);
+  s = &snes->state;
+  cg_put(s, 9u, COL_GREEN);
+  pw(s, 0x30u, 0x01u);
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == 0x0084u);
+  CHECK(ppu_pixel(s, 0u, 0u) != COL_GREEN);
+  free(snes);
+  free(image);
+  /* D: CGWSEL=$03 (direct + sub-screen enable), TS=$01 (BG1 on sub), CGADSUB=$01 (add BG1). The sub operand
+   * is the same direct pixel 0x0084, so main+sub = Red 4+4=8, Green 4+4=8, Blue 0 = 0x0108. A CGRAM-based
+   * sub operand would add 0x7FFF (31,31,31) and clamp to white, so 0x0108 proves the sub path is direct. */
+  snes = m7_machine(&image);
+  s = &snes->state;
+  pw(s, 0x2Du, 0x01u); /* TS: BG1 on the subscreen */
+  pw(s, 0x30u, 0x03u); /* CGWSEL: direct colour + sub-screen operand */
+  pw(s, 0x31u, 0x01u); /* CGADSUB: add, BG1, no half */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == 0x0108u);
+  free(snes);
+  free(image);
+}

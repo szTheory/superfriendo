@@ -5303,6 +5303,7 @@ static const case_entry g_cases[] = {
     {"ppu.m7-floor-quarter", case_ppu_m7_floor_quarter},
     {"ppu.m7-center-y-sign", case_ppu_m7_center_y_sign},
     {"ppu.m7-row-1024", case_ppu_m7_row_1024},
+    {"ppu.m7-direct-color", case_ppu_m7_direct_color},
     {"ppu.forceblank-bright", case_ppu_forceblank_bright},
     {"ppu.obj", case_ppu_obj},
     {"ppu.obj-select", case_ppu_obj_select},

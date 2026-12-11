@@ -952,6 +952,21 @@ static uint32_t snes_cgram_color(const superfriendo_core_sys *s, uint32_t index)
   return (uint32_t)s->snes_cgram[o] | ((uint32_t)(s->snes_cgram[o + 1u] & 0x7Fu) << 8);
 }
 
+/* Direct colour (CGWSEL bit 0) for a 256-colour BG pixel. fullsnes "Direct Color Mode": the 8-bit pixel is
+ * BBGGGRRR and the BG Map palette number supplies bgr LSBs; the 15-bit color is
+ *   Color Bit7-6 -> Blue Bit4-3, Palette Bit2 -> Blue Bit2, Blue Bit1-0 = 0
+ *   Color Bit5-3 -> Green Bit4-2, Palette Bit1 -> Green Bit1, Green Bit0 = 0
+ *   Color Bit2-0 -> Red Bit4-2, Palette Bit0 -> Red Bit1, Red Bit0 = 0
+ * i.e. (pixel<<7 & 0x6000) | (group<<10 & 0x1000) | (pixel<<4 & 0x0380) |
+ *      (group<<5 & 0x0040) | (pixel<<2 & 0x001C) | (group<<1 & 0x0002).
+ * Documented scope: 256-colour BG1 in modes 3, 4 and 7. This model renders only mode 7, where the map has no
+ * palette attributes so the group is 0; modes 3-4 are not rendered. Pure bit assembly (fixed masks, no
+ * indexing), so a wrong shift or mask fails the required-lane direct-colour guest. */
+static uint32_t snes_direct_color(uint32_t pixel, uint32_t group) {
+  return ((pixel << 7) & 0x6000u) | ((group << 10) & 0x1000u) | ((pixel << 4) & 0x0380u) |
+         ((group << 5) & 0x0040u) | ((pixel << 2) & 0x001Cu) | ((group << 1) & 0x0002u);
+}
+
 /* One mode-1 BG pixel: CGRAM index (0 = transparent) in bits 7:0, the tile priority bit in bit 8.
  * 8x8 tiles; BG1/BG2 4bpp, BG3 2bpp; screen sizes 32x32, 64x32, 32x64 and 64x64. */
 static uint32_t snes_m1_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
@@ -1257,13 +1272,16 @@ static uint32_t snes_cm_chan(uint32_t m, uint32_t o, uint32_t sub, uint32_t half
   return (uint32_t)v;
 }
 
-/* Main-screen pixel with colour math applied (brightness is applied later by the caller, R-C6). */
+/* Main-screen pixel with colour math applied (brightness is applied later by the caller, R-C6). Direct colour
+ * (CGWSEL bit 0) is a pixel-to-RGB conversion applied before math, scoped to 256-colour BG1 in mode 7 here. */
 static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
   uint32_t packed = snes_compose(s, x, y, 0u);
   uint32_t layer = packed >> 8;
   uint32_t idx = packed & 0xFFu;
-  uint32_t main_rgb = snes_cgram_color(s, idx);
   uint32_t cgwsel = s->snes_ppu_cgwsel;
+  uint32_t mode = s->snes_ppu_bgmode & 7u;
+  uint32_t direct = (mode == 7u && (cgwsel & 1u) != 0u) ? 1u : 0u;
+  uint32_t main_rgb = (direct != 0u && layer == 0u) ? snes_direct_color(idx, 0u) : snes_cgram_color(s, idx);
   uint32_t adsub = s->snes_ppu_cgadsub;
   uint32_t inside = snes_win_area(s, x, (s->snes_ppu_wobjsel >> 4) & 0x0Fu, (s->snes_ppu_wobjlog >> 2) & 3u);
   uint32_t clip = snes_cm_region((cgwsel >> 6) & 3u, inside);
@@ -1282,7 +1300,8 @@ static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32
   if ((cgwsel & 2u) != 0u) {
     uint32_t sub = snes_compose(s, x, y, 1u);
     if ((sub >> 8) == 5u) transparent = 1u;
-    else operand = snes_cgram_color(s, sub & 0xFFu);
+    else operand = (direct != 0u && (sub >> 8) == 0u) ? snes_direct_color(sub & 0xFFu, 0u)
+                                                      : snes_cgram_color(s, sub & 0xFFu);
   }
   half = (adsub >> 6) & 1u;
   if (clip != 0u) half = 0u;

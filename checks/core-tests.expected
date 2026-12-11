@@ -257,6 +257,7 @@ ppu.m7-layer-gates
 ppu.m7-floor-neg
 ppu.m7-floor-quarter
 ppu.m7-center-y-sign
+ppu.m7-direct-color
 ppu.m7-row-1024
 ppu.m7-tm-bit1
 ppu.m7-tsw-gate
