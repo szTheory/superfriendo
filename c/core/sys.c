@@ -1077,7 +1077,10 @@ static void snes_obj_line(superfriendo_core_sys *s, uint32_t y) {
     for (col = 0u; col < w; col++) {
       uint32_t cx = (attr & 0x40u) != 0u ? w - 1u - col : col;
       uint32_t px = (sx + col) & 0x1FFu;
-      uint32_t n = ((tile + (row_in >> 3) * 16u) & 0xF0u) | ((tile + (cx >> 3)) & 0x0Fu);
+      /* The column increment of a multi-tile OBJ name must carry into the high nibble: the name is the
+       * 8-bit tile byte base + (row_in>>3)*16 + (cx>>3), wrapping modulo 0x100 inside the selected name
+       * table. The pre-fix low-nibble mask dropped the carry for a base tile whose low nibble is 0xF. */
+      uint32_t n = (tile + (row_in >> 3) * 16u + (cx >> 3)) & 0xFFu;
       uint32_t addr = base + n * 32u + (row_in & 7u) * 2u;
       uint32_t bit = 7u - (cx & 7u);
       uint32_t pixel;

@@ -133,6 +133,65 @@ static void case_ppu_obj_select(void) {
   free(image);
 }
 
+/* OBJ multi-tile tile-name column carry (PPU-04, Phase 43): the name of a 16x16/32x32 sprite is
+ * base + qx + qy*16 with an 8-bit tile byte that wraps modulo 0x100 inside the selected name table
+ * (fullsnes: OBJ tiles are numbered per 16x16 cell, the tile-number increment carries through the
+ * processing; a 16x16 cell uses N, N+1, N+0x10, N+0x11, a 32x32 cell uses N + row*16 + col).
+ * The pre-fix `snes_obj_line` masked the column carry into the low nibble, so a base tile whose low
+ * nibble is 0xF read the wrong quadrant. This case pins the documented model rule, not hardware.
+ *
+ * OBSEL 0x60: size pair 3 (16x16 at large=0, 32x32 at large=1), name base 0; TM=OBJ; CGRAM[0]=0x4000.
+ * obj_palette gives palette 0 pixel 1..6 = RED, GREEN, BLUE, YELLOW, MAGENTA, CYAN.
+ * Tiles at byte base 0 (tile n at n*32): 0x0F pixel 1, 0x10 pixel 2, 0x1F pixel 3, 0x20 pixel 4,
+ * 0x12 pixel 5, 0x3F pixel 6, 0x42 pixel 1, 0x0E pixel 5, 0x1E pixel 6. No obj_tiles: its tile 0x00
+ * and tile 0x02 would make the pre-fix wrong reads look written. */
+static void case_ppu_obj_name_carry(void) {
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
+  uint8_t *image;
+  superfriendo_core_snes *snes = ppu_boot_stopped(&image);
+  superfriendo_core_sys *s = &snes->state;
+  oam_init(oam);
+  oam_sprite(oam, 0u, 16u, 9u, 0x0Fu, 0x00u, 0u);  /* 16x16, lines 10..25, base 0x0F, no flip */
+  oam_sprite(oam, 1u, 100u, 49u, 0x0Fu, 0x00u, 1u); /* 32x32, lines 50..81, base 0x0F, no flip */
+  oam_sprite(oam, 2u, 160u, 9u, 0x0Eu, 0x00u, 0u);  /* 16x16 control, base 0x0E */
+  ppu_basic_regs(s, 0x01u, 0x10u);                   /* mode 1, TM = OBJ */
+  pw(s, 0x01u, 0x60u);                               /* OBSEL: size pair 3, name base 0 */
+  obj_palette(s);
+  tile_solid(s, 0u, 0x0Fu, 4u, 1u); /* RED */
+  tile_solid(s, 0u, 0x10u, 4u, 2u); /* GREEN */
+  tile_solid(s, 0u, 0x1Fu, 4u, 3u); /* BLUE */
+  tile_solid(s, 0u, 0x20u, 4u, 4u); /* YELLOW */
+  tile_solid(s, 0u, 0x12u, 4u, 5u); /* MAGENTA */
+  tile_solid(s, 0u, 0x3Fu, 4u, 6u); /* CYAN */
+  tile_solid(s, 0u, 0x42u, 4u, 1u); /* RED */
+  tile_solid(s, 0u, 0x0Eu, 4u, 5u); /* MAGENTA */
+  tile_solid(s, 0u, 0x1Eu, 4u, 6u); /* CYAN */
+  oam_load(s, oam);
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  /* 16x16 quadrants are base + qx + qy*16 = 0x0F, 0x10, 0x1F, 0x20. */
+  CHECK(ppu_pixel(s, 16u, 10u) == COL_RED);     /* tile 0x0F pixel 1 */
+  CHECK(ppu_pixel(s, 24u, 10u) == COL_GREEN);   /* tile 0x10 pixel 2: the column carry */
+  CHECK(ppu_pixel(s, 16u, 18u) == COL_BLUE);    /* tile 0x1F pixel 3 */
+  CHECK(ppu_pixel(s, 24u, 18u) == COL_YELLOW);  /* tile 0x20 pixel 4: carry reaches the high nibble */
+  /* 32x32 quadrant is base + (row_in>>3)*16 + (cx>>3): 0x0F, 0x12, 0x3F, 0x42. */
+  CHECK(ppu_pixel(s, 100u, 50u) == COL_RED);    /* tile 0x0F pixel 1 */
+  CHECK(ppu_pixel(s, 124u, 50u) == COL_MAGENTA);/* tile 0x12 pixel 5: cx>>3 = 3 */
+  CHECK(ppu_pixel(s, 100u, 74u) == COL_CYAN);   /* tile 0x3F pixel 6: row_in>>3 = 3 */
+  CHECK(ppu_pixel(s, 124u, 74u) == COL_RED);    /* tile 0x42 pixel 1: carry past 0x3F */
+  /* Base-0x0E control: its own quadrants 0x0E, 0x0F, 0x1E, 0x1F; it passes on the pre-fix tree too. */
+  CHECK(ppu_pixel(s, 160u, 10u) == COL_MAGENTA);/* tile 0x0E pixel 5 */
+  CHECK(ppu_pixel(s, 168u, 10u) == COL_RED);    /* tile 0x0F pixel 1 */
+  CHECK(ppu_pixel(s, 160u, 18u) == COL_CYAN);   /* tile 0x1E pixel 6 */
+  CHECK(ppu_pixel(s, 168u, 18u) == COL_BLUE);   /* tile 0x1F pixel 3 */
+  /* Backdrop outside every sprite: the carry never bleeds outside the cell. */
+  CHECK(ppu_pixel(s, 32u, 10u) == 0x4000u);
+  /* Negative control: the base-0x0F and base-0x0E quadrants differ where the carry is exercised. */
+  CHECK(ppu_pixel(s, 24u, 10u) != ppu_pixel(s, 168u, 10u));
+  free(snes);
+  free(image);
+}
+
 /* OBJ against BG1 in mode 1: OBJ priority 0 and 2 lose to BG1 (low and high), priority 3 wins. */
 static void case_ppu_obj_priority(void) {
   uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];

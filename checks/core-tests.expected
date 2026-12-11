@@ -153,6 +153,7 @@ ppu.mosaic-disabled-identity
 ppu.oam-port
 ppu.obj
 ppu.obj-limit
+ppu.obj-name-carry
 ppu.obj-priority
 ppu.obj-select
 ppu.scroll

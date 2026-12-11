@@ -5310,6 +5310,7 @@ static const case_entry g_cases[] = {
     {"ppu.obj-select", case_ppu_obj_select},
     {"ppu.obj-priority", case_ppu_obj_priority},
     {"ppu.obj-limit", case_ppu_obj_limit},
+    {"ppu.obj-name-carry", case_ppu_obj_name_carry},
     {"ppu.oam-port", case_ppu_oam_port},
     {"ppu.write-log", case_ppu_write_log},
     {"ppu.irq-raster", case_ppu_irq_raster},
