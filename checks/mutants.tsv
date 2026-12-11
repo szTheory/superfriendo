@@ -200,7 +200,9 @@
 #     and 62 clamped = 31, the same pixel, so it pins the half-before-clamp order only and no mutant covers that order.
 #   sys-math-half-transparent (half also on a transparent operand): ppu.math-half-fixed (b) and ppu.math-window-subscreen (x = 15).
 #   sys-math-half-under-clip (half also under clip): only ppu.math-clip-black (CGWSEL 0xC0 with CGADSUB 0x41).
-#   sys-math-objpal-low and sys-math-objpal-high (OBJ palette threshold 176 and 208): only ppu.math-obj-palette (indexes 191 and 193).
+#   sys-math-obj-enable (OBJ colour math forced off) and sys-math-obj-bit (OBJ enable read from the wrong
+#     CGADSUB bit): only ppu.math-obj-palette, the only case whose main colour-math layer is OBJ; the
+#     subscreen case has BG1 as the main layer and is not affected.
 #   sys-math-obj-gate-ts (OBJ line gate loses TS): only ppu.math-obj-subscreen (the only case with OBJ on TS but not TM).
 #   sys-math-region-swap (regions 1 and 2 swapped): only ppu.math-color-window (the only case with CGWSEL fields 1 or 2).
 #   sys-math-half-fixed-skipped (pins MR-C1: half also needs CGWSEL bit 1, the 09-CONTEXT reading): ppu.math-half (both sub-cases),
@@ -261,8 +263,8 @@ sys-math-add-clamp-32	c/core/sys.c	if (v > 31) v = 31;	if (v > 32) v = 31;	core=
 sys-math-half-dropped	c/core/sys.c	if (half != 0u) v = v >> 1;	if (half != 0u) v = v >> 0;	core=ppu.math-half,ppu.math-half-fixed,ppu.math-window-subscreen,ppu.math-clip-black
 sys-math-half-transparent	c/core/sys.c	if (transparent != 0u) half = 0u;	if (transparent != 0u) half = half;	core=ppu.math-half-fixed,ppu.math-window-subscreen
 sys-math-half-under-clip	c/core/sys.c	if (clip != 0u) half = 0u;	if (clip != 0u) half = half;	core=ppu.math-clip-black
-sys-math-objpal-low	c/core/sys.c	idx >= 192u	idx >= 176u	core=ppu.math-obj-palette
-sys-math-objpal-high	c/core/sys.c	idx >= 192u	idx >= 208u	core=ppu.math-obj-palette
+sys-math-obj-enable	c/core/sys.c	if (layer == 4u) en = (adsub >> 4) & 1u;	if (layer == 4u) en = 0u;	core=ppu.math-obj-palette
+sys-math-obj-bit	c/core/sys.c	if (layer == 4u) en = (adsub >> 4) & 1u;	if (layer == 4u) en = (adsub >> 3) & 1u;	core=ppu.math-obj-palette
 sys-math-obj-gate-ts	c/core/sys.c	(s->snes_ppu_tm | s->snes_ppu_ts)	(s->snes_ppu_tm)	core=ppu.math-obj-subscreen
 sys-math-region-swap	c/core/sys.c	field == 1u ? inside ^ 1u : (field == 2u ? inside :	field == 2u ? inside ^ 1u : (field == 1u ? inside :	core=ppu.math-color-window
 sys-math-half-fixed-skipped	c/core/sys.c	half = (adsub >> 6) & 1u;	half = ((adsub >> 6) & (cgwsel >> 1)) & 1u;	core=ppu.math-half,ppu.math-half-fixed,ppu.math-clip-black

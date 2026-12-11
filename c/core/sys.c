@@ -1295,7 +1295,9 @@ static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32
   uint32_t half;
   uint32_t out = 0u;
   uint32_t c;
-  if (layer == 4u) en = idx >= 192u ? (adsub >> 4) & 1u : 0u;
+  /* The OBJ colour-math enable is CGADSUB bit 4 for every sprite palette; the removed `idx >= 192`
+   * threshold disabled palettes 0-3. */
+  if (layer == 4u) en = (adsub >> 4) & 1u;
   if (layer == 5u) en = (adsub >> 5) & 1u;
   if (clip != 0u) main_rgb = 0u;
   if (en == 0u || prevent != 0u) return main_rgb;

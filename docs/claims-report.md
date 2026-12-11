@@ -226,9 +226,9 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: the model PPU matches hand-derived rules in cases: ppu.m7-*, ppu.math-bg3-enable, ppu.mode1-bg16-*, ppu.mode1-direct-color-scope and ppu.mosaic-*
+- statement: the model PPU matches hand-derived rules in cases: ppu.m7-*, ppu.math-bg3-enable, ppu.math-obj-palette, ppu.mode1-bg16-*, ppu.mode1-direct-color-scope, ppu.mosaic-* and ppu.obj-*
 - evidence: core-tests (inventory rung L0)
-- not tested (32):
+- not tested (33):
   - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the alternative reading (no half step with a fixed-colour operand, see docs/decisions/phase9-half-colour-rule-2026-12-02.md) would change those pixels
   - mid-scanline effects inside one line: a register write is visible from the next line boundary by a stated model rule, not a hardware claim
   - HDMA timing against the CPU or general DMA, HDMA while a general DMA is active, enabling a channel after the frame-start initialisation, B-to-A direction, and patterns 5-7 (refused)
@@ -261,6 +261,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - any commercial or third-party content or game compatibility
   - the capability envelope docs/capability-envelope.md and the deferred PPU status/beam/multiply reads $2134-$2136, $2137 and $213C-$213F; reads return open-bus zero, the boot guest does not read them, and they reopen only for a named title profile or a boot-envelope need that reads PPU status, beam or multiply registers
   - 16x16/mosaic hardware behavior: the Phase 28 owner-local cases exercise the model's per-layer selection, quadrants, mosaic grid, origin fetch and actual-pixel window on s0-ntsc-lorom; they are owner-local L4 evidence not cited by this required-lane claim; console tile selection, mosaic timing, origin fetch and revision behavior are not tested.
+  - the OBJ multi-tile tile-name carry and OBJ colour math for palettes 0-3 are model rules pinned by ppu.obj-name-carry and ppu.math-obj-palette; hardware behaviour is not tested
 
 ### s0-diagnostic-001
 - status: current

@@ -7,8 +7,9 @@
  * Rule table (model level; colours are 15-bit BGR = R + 32*G + 1024*B):
  *   fixed colour   $2132: bit 7 blue, 6 green, 5 red enable, bits 4-0 the value; power-on (0,0,0) is a model default.
  *   main pixel     highest layer of TM (windows by TMW) else backdrop CGRAM[0]. CGWSEL bits 7-6 clip it to black.
- *   enabled        CGADSUB bit of the source layer: BG1-3 bits 0-2, OBJ bit 4 only for colour index >= 192,
- *                  backdrop bit 5. Math needs enabled and not prevented (CGWSEL bits 5-4).
+ *   enabled        CGADSUB bit of the source layer: BG1-3 bits 0-2, OBJ bit 4 for every OBJ pixel (there
+ *                  is no colour-index threshold; the pre-fix `idx >= 192` gate was a model bug), backdrop
+ *                  bit 5. Math needs enabled and not prevented (CGWSEL bits 5-4).
  *   operand        CGWSEL bit 1 clear: fixed colour. Set: the subscreen pixel (TS, TSW); no pixel -> the fixed
  *                  colour and the operand counts as transparent.
  *   per channel    main -/+ operand, then half (arithmetic >> 1) only when CGADSUB bit 6 AND not clipped AND the
@@ -306,23 +307,43 @@ static void case_ppu_math_bg3_enable(void) {
   free(image);
 }
 
-/* OBJ palettes 4-7 only: index 191 (palette 3 pixel 15) is not enabled, index 193 (palette 4 pixel 1) is. */
+/* OBJ colour math applies to every sprite palette 0-7: CGADSUB bit 4 is the OBJ enable with no
+ * colour-index threshold (fullsnes gives the OBJ colour-math enable as the OBJ bit of CGADSUB).
+ * The pre-fix `idx >= 192` gate disabled palettes 0-3; hardware behaviour is not tested. */
 static void case_ppu_math_obj_palette(void) {
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
   uint8_t *image;
   superfriendo_core_snes *snes = math_machine(&image, 0u);
   superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x10u, 0x00u, 0x00u, 0x10u);
-  cg_put(s, 191u, MATH_M);
-  cg_put(s, 193u, MATH_M);
-  math_sprites(s, 8u, 3u, 0x06u, 40u, 1u, 0x08u); /* palette 3 tile 3 (pixel 15) and palette 4 tile 1 (pixel 1) */
+  cg_put(s, 143u, MATH_M);
+  cg_put(s, 159u, MATH_S);
+  cg_put(s, 175u, MATH_N);
+  cg_put(s, 191u, MATH_O);
+  cg_put(s, 207u, MATH_M);
+  oam_init(oam);
+  oam_sprite(oam, 0u, 8u, 0u, 3u, 0x00u, 0u);   /* palette 0, index 128 + 0*16 + 15 = 143 */
+  oam_sprite(oam, 1u, 40u, 0u, 3u, 0x02u, 0u);  /* palette 1, index 159 */
+  oam_sprite(oam, 2u, 72u, 0u, 3u, 0x04u, 0u);  /* palette 2, index 175 */
+  oam_sprite(oam, 3u, 104u, 0u, 3u, 0x06u, 0u); /* palette 3, index 191 */
+  oam_sprite(oam, 4u, 136u, 0u, 3u, 0x08u, 0u); /* palette 4, index 207 */
+  oam_load(s, oam);
   math_apply(s, &c);
-  /* x = 8: index 128 + 3*16 + 15 = 191, below 192: stays M. x = 40: 128 + 4*16 + 1 = 193: M + f = 0x1EEF. */
-  CHECK(MATH_PIX(s, 10u) == MATH_M);
-  CHECK(MATH_PIX(s, 42u) == 0x1EEFu);
-  /* Control: CGADSUB 0 leaves both plain. */
+  /* Add the fixed colour f = (5,3,2). M=(10,20,5)+f=(15,23,7)=0x1EEF; S=(4,6,8)+f=(9,9,10)=0x2929;
+   * N=(20,10,2)+f=(25,13,4)=0x11B9; O=(6,9,12)+f=(11,12,14)=0x398B; palette 4 M+f=0x1EEF. */
+  CHECK(MATH_PIX(s, 10u) == 0x1EEFu);
+  CHECK(MATH_PIX(s, 42u) == 0x2929u);
+  CHECK(MATH_PIX(s, 74u) == 0x11B9u);
+  CHECK(MATH_PIX(s, 106u) == 0x398Bu);
+  CHECK(MATH_PIX(s, 138u) == 0x1EEFu); /* palette 4 already got math on the pre-fix tree */
+  /* Control: CGADSUB 0 restores each CGRAM entry. */
   c.cgadsub = 0x00u;
   math_apply(s, &c);
-  CHECK(MATH_PIX(s, 10u) == MATH_M && MATH_PIX(s, 42u) == MATH_M);
+  CHECK(MATH_PIX(s, 10u) == MATH_M);
+  CHECK(MATH_PIX(s, 42u) == MATH_S);
+  CHECK(MATH_PIX(s, 74u) == MATH_N);
+  CHECK(MATH_PIX(s, 106u) == MATH_O);
+  CHECK(MATH_PIX(s, 138u) == MATH_M);
   free(snes);
   free(image);
 }
