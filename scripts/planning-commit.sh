@@ -35,7 +35,7 @@ else
   echo "planning-commit: no planning changes to commit"
 fi
 
-if ! git -C .planning push origin HEAD >/dev/null 2>&1; then
+if ! git -C .planning push origin HEAD:main >/dev/null 2>&1; then
   echo "planning-commit: warning: could not push the private planning repo (local history is kept)" >&2
 fi
 

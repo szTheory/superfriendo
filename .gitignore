@@ -20,11 +20,9 @@ build/
 .tools/.wasi-sdk-27.0-stage-*/
 .tools/.wasi-sdk-27.0-review-pending/
 rs/target/
-.planning/research/.cache/
 .DS_Store
 .tools/cc65-2.19/
 .tools/.cc65-stage.*/
 build/scenario/
 .claude/worktrees/
 .gsd/
-.planning/sessions/
