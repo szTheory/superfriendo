@@ -173,3 +173,12 @@ re-pin, re-run or alter the gap rows or identity values.
 - host playback: the Phase 34 live run is an owner-local L5 observation of the original guest in the owner's RetroArch 1.22.2; it is not a host qualification, and the missing `superfriendo:unloaded` marker on RetroArch's quit path is recorded as an accepted override.
 - compatibility: no commercial or third-party title is tested; no compatibility list exists; the Phase 34 run used only the original `boot-live` fixture.
 - The milestone remains an owner-local L4/L5 observation and L0 model evidence, with no compatibility, hardware accuracy, timing, audio fidelity, release, tag or binary distribution.
+
+### v1.8 identity and release hygiene (2026-12-11)
+
+- The public surface was renamed from the `xkq` codename to `Superfriendo` (ADR 0002, superseding ADR 0001; the full old → new map is in `docs/rename-map.md`). The frozen wire formats and the 25 `retro_*` exports intentionally retain the old spelling; they are format and ABI facts, not the project name.
+- The exact Libretro module was re-pinned once to `3ab718b8…` on the renamed tree, folding in ROM-only save-state parity (`superfriendo-save-v1`) and the `boot-live` module case that closes the v1.7 audit's W-1.
+- Save-state parity is owner-local mock evidence through the exact module: a loaded ROM-only LoROM reports a 528,476-byte state, and a serialize/unserialize round trip reproduces the following four frames' video and audio digests. The battery SRAM profile, HiROM and a faulted machine are refused by the facade; there is no cross-version snapshot promise, and no frontend save-state compatibility is tested.
+- The v1.7 statement that no release or binary distribution was created is superseded by the owner-authorised public preview cadence (2026-12-10); `v0.1.0-preview.1` was published under the old name and the v1.8 preview follows under the new name. No compatibility, hardware-accuracy, timing or audio-fidelity claim is made.
+- Release hygiene: the `check-rights --history` cost is bounded by a per-blob cache (warm ~23–26 s vs ~57–62 s) with detector coverage unchanged; the missing Phase 34/35 VALIDATION/SECURITY audits are dispositioned in `docs/evidence/v1.7-audit-dispositions.md`.
+- The milestone adds no emulation capability. The model remains L0/L4 evidence plus the v1.7 L5 owner-local observation.
