@@ -29,6 +29,8 @@
 #          libretro.boot-fault-line
 #          libretro.boot-fault-absence
 #          libretro.boot-unset-identity
+#          libretro.boot-save-state
+#          libretro.boot-save-state-setup
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
@@ -67,7 +69,7 @@ cleanup() {
     echo 'CLEANUP: task-owned libretro boot directory removed'
   fi
   if [ "${CONTROL_DETECTED:-0}" = 1 ]; then
-    echo 'FAIL-REASON: libretro.boot-control-detected every boot signal, frame-export, frame-at and audio-export control failed for its intended reason'
+    echo 'FAIL-REASON: libretro.boot-control-detected every boot signal, frame-export, frame-at, audio-export and save-state control failed for its intended reason'
   fi
   exit "$status"
 }
@@ -167,6 +169,22 @@ for v in $VARIANTS; do
     boot_index=$((boot_index + 1))
   done
 done
+
+# ---- save-state parity (VHA): the exact module returns 528476 for a loaded ROM-only LoROM machine,
+# serializes the xkq-save-v1 header, refuses every reachable bad save state without changing the machine,
+# and a serialize/unserialize round trip at an advance boundary reproduces four following frames' video
+# and audio digests exactly. The battery profile keeps its raw SAVE_RAM route and is refused a snapshot.
+if MOCK_RESULT=$("$MOCK" --case boot-save-state "$MODULE" "$FAULT_MODULE" "$ROM" 2>&1); then
+  printf '%s\n' "$MOCK_RESULT"
+else
+  printf '%s\n' "$MOCK_RESULT" >&2
+  echo 'FAIL-REASON: libretro.boot-save-state' >&2
+  exit 1
+fi
+printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-save-state' || {
+  echo 'FAIL-REASON: libretro.boot-save-state' >&2
+  exit 1
+}
 
 # ---- frame export (OBS-01/OBS-02): the exact module writes frame 6 as a header plus 114,688 RGB565
 # bytes into task-owned scratch; the mock validates the file, header, named pixels and both conversion
@@ -356,9 +374,24 @@ if [ "$CONTROL" = 1 ]; then
       exit 1
     fi
   done
+  # Save-state controls (VHA): each mode flips exactly one expected value so the case must fail for its
+  # own reason. A control that breaks setup exits 2, so it is never counted as detected.
+  for save_state_control in size roundtrip battery refusal no-session; do
+    echo "libretro-boot: running the $save_state_control save-state control"
+    CONTROL_RESULT=$("$MOCK" --case boot-save-state-control "$MODULE" "$FAULT_MODULE" "$ROM" \
+      "$save_state_control" 2>&1)
+    CONTROL_STATUS=$?
+    printf '%s\n' "$CONTROL_RESULT" | sed 's/^FAIL-REASON: /CONTROL: /'
+    if [ "$CONTROL_STATUS" -ne 1 ] ||
+       ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx \
+         "FAIL-REASON: libretro.boot-save-state-$save_state_control"; then
+      echo "FAIL-REASON: libretro.boot-control-not-detected signal=save-state-$save_state_control" >&2
+      exit 1
+    fi
+  done
   CONTROL_DETECTED=1
   exit 1
 fi
 
-echo "PASS: exact module delivered the boot-envelope guest report, progress, frame, input, audio and refused-load property from the relocated package (module sha256=$MODULE_SHA bytes=$MODULE_SIZE)"
+echo "PASS: exact module delivered the boot-envelope guest report, progress, frame, input, audio, refused-load property and ROM-only LoROM save-state round-trip parity and refusals from the relocated package (module sha256=$MODULE_SHA bytes=$MODULE_SIZE)"
 exit 0

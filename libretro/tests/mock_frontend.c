@@ -36,6 +36,16 @@
 #define MOCK_LOG_BYTES 32768u
 #define MOCK_SYNTH_AUDIO_FRAMES (MOCK_AUDIO_MAX_FRAMES * 2u + 16u)
 #define MOCK_CALLBACK_TRACE_CAPACITY 1024u
+/* Save-state parity case: the xkq-save-v1 size and header field offsets (c/core/snap.inc), four
+ * continuation runs, and an FNV-1a 64 digest over each run's XRGB frame and accepted audio bytes. */
+#define SAVE_STATE_BYTES 528476u
+#define SAVE_STATE_HEADER_BYTES 64u
+#define SAVE_STATE_PAYLOAD_BYTES 528408u
+#define SAVE_STATE_PROFILE_BYTES 24u
+#define SAVE_STATE_TAIL_BYTES 16u
+#define SAVE_STATE_CONTINUATION 4u
+#define SAVE_STATE_FNV_OFFSET UINT64_C(0xcbf29ce484222325)
+#define SAVE_STATE_FNV_PRIME UINT64_C(0x100000001b3)
 
 typedef unsigned (*retro_api_version_fn)(void);
 typedef void (*retro_set_environment_fn)(retro_environment_t);
@@ -4814,6 +4824,303 @@ cleanup:
   return result;
 }
 
+/* --case boot-save-state MODULE FAULT_MODULE CONTENT: the exact module returns 528476 for a loaded
+ * ROM-only LoROM machine, serializes the xkq-save-v1 header, refuses every reachable bad save state
+ * without changing the machine, and a serialize/unserialize round trip at an advance boundary
+ * reproduces the following four frames' XRGB and audio digests exactly. --case
+ * boot-save-state-control MODULE FAULT_MODULE CONTENT MODE runs the same case with exactly one expected
+ * value flipped so it fails for its own reason (size|roundtrip|battery|refusal|no-session). */
+typedef struct save_state_capture {
+  uint32_t run;
+  uint32_t errors;
+  uint64_t video[SAVE_STATE_CONTINUATION];
+  uint64_t audio[SAVE_STATE_CONTINUATION];
+} save_state_capture;
+
+static save_state_capture g_save_state;
+static uint8_t g_save_state_snapshot[SAVE_STATE_BYTES];
+static uint8_t g_save_state_corrupt[SAVE_STATE_BYTES];
+static uint8_t g_save_state_tail[SAVE_STATE_BYTES + SAVE_STATE_TAIL_BYTES];
+static uint64_t g_save_state_reference_video[SAVE_STATE_CONTINUATION];
+static uint64_t g_save_state_reference_audio[SAVE_STATE_CONTINUATION];
+
+static uint64_t save_state_fnv1a(const void *data, size_t bytes, uint64_t hash) {
+  const uint8_t *cursor = (const uint8_t *)data;
+  size_t i;
+  for (i = 0u; i < bytes; ++i) {
+    hash ^= (uint64_t)cursor[i];
+    hash *= SAVE_STATE_FNV_PRIME;
+  }
+  return hash;
+}
+
+static void reset_save_state_capture(void) {
+  uint32_t i;
+  memset(&g_save_state, 0, sizeof g_save_state);
+  for (i = 0u; i < SAVE_STATE_CONTINUATION; ++i) {
+    g_save_state.video[i] = SAVE_STATE_FNV_OFFSET;
+    g_save_state.audio[i] = SAVE_STATE_FNV_OFFSET;
+  }
+}
+
+static void save_state_run(mock_api *api) {
+  api->run();
+  g_save_state.run++;
+}
+
+static void mock_save_state_video(const void *data, unsigned width, unsigned height, size_t pitch) {
+  uint32_t run = g_save_state.run;
+  if (data == NULL || width != MOCK_WIDTH || height != MOCK_HEIGHT || pitch != MOCK_XRGB_STRIDE ||
+      run >= SAVE_STATE_CONTINUATION) {
+    g_save_state.errors++;
+    return;
+  }
+  g_save_state.video[run] = save_state_fnv1a(data, (size_t)MOCK_HEIGHT * pitch, SAVE_STATE_FNV_OFFSET);
+}
+
+static size_t mock_save_state_audio_batch(const int16_t *data, size_t frames) {
+  uint32_t run = g_save_state.run;
+  if ((frames > 0u && data == NULL) || run >= SAVE_STATE_CONTINUATION) {
+    g_save_state.errors++;
+    return 0u;
+  }
+  g_save_state.audio[run] =
+      save_state_fnv1a(data, frames * 2u * sizeof(int16_t), g_save_state.audio[run]);
+  return frames;
+}
+
+/* Header fields asserted from c/core/snap.inc: magic "XKQS", version 1, three zero bytes, header length
+ * 64, the NUL-padded profile id, the loaded content size, and the payload length. */
+static int save_state_header_ok(const uint8_t *bytes) {
+  static const uint8_t magic[4] = {0x58u, 0x4Bu, 0x51u, 0x53u};
+  static const char profile[] = "s0-ntsc-lorom";
+  uint32_t i;
+  if (memcmp(bytes, magic, sizeof magic) != 0) return 0;
+  if (bytes[4] != 1u || bytes[5] != 0u || bytes[6] != 0u || bytes[7] != 0u) return 0;
+  if (read_u32le(&bytes[8]) != SAVE_STATE_HEADER_BYTES) return 0;
+  for (i = 0u; i < SAVE_STATE_PROFILE_BYTES; ++i) {
+    uint8_t want = i < (uint32_t)(sizeof profile - 1u) ? (uint8_t)profile[i] : 0u;
+    if (bytes[12u + i] != want) return 0;
+  }
+  if (read_u32le(&bytes[36]) != (uint32_t)g_content_size) return 0;
+  if (read_u32le(&bytes[60]) != SAVE_STATE_PAYLOAD_BYTES) return 0;
+  return 1;
+}
+
+static void save_state_report_failure(const char *mode) {
+  if (mode != NULL)
+    fprintf(stderr, "FAIL-REASON: libretro.boot-save-state-%s\n", mode);
+  else
+    fprintf(stderr, "FAIL-REASON: libretro.boot-save-state\n");
+}
+
+static int run_boot_save_state_case(const char *module_path, const char *fault_path,
+                                    const char *content_path, const char *mode) {
+  void *module = NULL;
+  void *fault_module = NULL;
+  mock_api api;
+  mock_api fault_api;
+  mock_fault_api fault;
+  struct retro_game_info game = {0};
+  size_t content_size = 0u;
+  size_t log_position;
+  uint32_t run;
+  uint32_t i;
+  uint64_t attempts_before = 0u;
+  uint64_t attempts_after = 0u;
+  uint64_t allocations = 0u;
+  uint64_t frees = 0u;
+  uint64_t live_allocations = 0u;
+  uint64_t live_bytes = 0u;
+  uint64_t errors = 0u;
+  int control_size = mode != NULL && strcmp(mode, "size") == 0;
+  int control_roundtrip = mode != NULL && strcmp(mode, "roundtrip") == 0;
+  int control_battery = mode != NULL && strcmp(mode, "battery") == 0;
+  int control_refusal = mode != NULL && strcmp(mode, "refusal") == 0;
+  int control_no_session = mode != NULL && strcmp(mode, "no-session") == 0;
+  int result = 1;
+  if (mode != NULL && !control_size && !control_roundtrip && !control_battery && !control_refusal &&
+      !control_no_session) {
+    fprintf(stderr, "FAIL-REASON: libretro.boot-save-state-mode\n");
+    return 2;
+  }
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_boot_capture();
+  reset_save_state_capture();
+  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
+  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
+  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
+  (void)unsetenv("XKQ_LIBRETRO_LOG_STDERR");
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto setup;
+  g_content_size = content_size;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
+      api.api_version() != RETRO_API_VERSION) goto setup;
+
+  /* (a) Before load every save-state entry point reports unavailable and changes nothing. */
+  api.set_environment(mock_environment);
+  api.init();
+  if (api.serialize_size() != 0u) goto evidence;
+  {
+    bool pre_serialize = api.serialize(g_save_state_snapshot, SAVE_STATE_BYTES);
+    bool expect_pre_serialize = control_no_session ? true : false;
+    if (pre_serialize != expect_pre_serialize) goto evidence;
+  }
+  if (api.unserialize(g_save_state_snapshot, SAVE_STATE_BYTES) != false) goto evidence;
+
+  /* (b) Load the base boot ROM and run three frames. */
+  game.data = g_content;
+  game.size = g_content_size;
+  if (!api.load_game(&game)) goto setup;
+  api.set_video_refresh(mock_save_state_video);
+  api.set_audio_sample_batch(mock_save_state_audio_batch);
+  api.set_input_poll(mock_input_poll);
+  api.set_input_state(mock_input_state);
+  api.set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
+  for (run = 0u; run < 3u; ++run) save_state_run(&api);
+  if (g_save_state.errors != 0u) goto evidence;
+
+  /* (c) The size query is exactly XKQ_S0_SNAPSHOT_BYTES for a loaded ROM-only LoROM machine. */
+  {
+    size_t size = api.serialize_size();
+    size_t expect_size = control_size ? 0u : (size_t)SAVE_STATE_BYTES;
+    if (size != expect_size) goto evidence;
+  }
+
+  /* (d) Serialize the snapshot and pin the xkq-save-v1 header fields. */
+  if (!api.serialize(g_save_state_snapshot, SAVE_STATE_BYTES)) goto evidence;
+  if (!save_state_header_ok(g_save_state_snapshot)) goto evidence;
+
+  /* Task 2 refusals, all before the successful restore so the reference digests prove a refused call
+   * left the machine at the snapshot boundary. Accept a larger buffer and leave its tail untouched. */
+  memset(g_save_state_tail, 0xA5, sizeof g_save_state_tail);
+  if (!api.serialize(g_save_state_tail, (size_t)sizeof g_save_state_tail)) goto evidence;
+  for (i = 0u; i < SAVE_STATE_TAIL_BYTES; ++i)
+    if (g_save_state_tail[SAVE_STATE_BYTES + i] != 0xA5u) goto evidence;
+  if (api.unserialize(g_save_state_snapshot, SAVE_STATE_BYTES - 1u) != false) goto evidence;
+  if (api.unserialize(g_save_state_tail, SAVE_STATE_BYTES + 1u) != false) goto evidence;
+  memcpy(g_save_state_corrupt, g_save_state_snapshot, SAVE_STATE_BYTES);
+  g_save_state_corrupt[SAVE_STATE_BYTES - 1u] ^= 0xFFu; /* trailer CRC byte */
+  {
+    bool corrupt_restore = api.unserialize(g_save_state_corrupt, SAVE_STATE_BYTES);
+    bool expect_corrupt_restore = control_refusal ? true : false;
+    if (corrupt_restore != expect_corrupt_restore) goto evidence;
+  }
+
+  /* (e) Record four post-snapshot runs as the reference continuation. */
+  reset_save_state_capture();
+  for (run = 0u; run < SAVE_STATE_CONTINUATION; ++run) save_state_run(&api);
+  if (g_save_state.errors != 0u) goto evidence;
+  for (i = 0u; i < SAVE_STATE_CONTINUATION; ++i) {
+    g_save_state_reference_video[i] = g_save_state.video[i];
+    g_save_state_reference_audio[i] = g_save_state.audio[i];
+  }
+  if (control_roundtrip) g_save_state_reference_video[0] ^= 1u;
+
+  /* (f) Restore the snapshot, run the same four frames, and require exact per-run digests. */
+  if (!api.unserialize(g_save_state_snapshot, SAVE_STATE_BYTES)) goto evidence;
+  reset_save_state_capture();
+  for (run = 0u; run < SAVE_STATE_CONTINUATION; ++run) save_state_run(&api);
+  if (g_save_state.errors != 0u) goto evidence;
+  for (i = 0u; i < SAVE_STATE_CONTINUATION; ++i) {
+    if (g_save_state.video[i] != g_save_state_reference_video[i] ||
+        g_save_state.audio[i] != g_save_state_reference_audio[i]) goto evidence;
+  }
+  api.unload_game();
+
+  /* Different content: the original snapshot must be refused as snapshot.content. */
+  memcpy(g_control_content, g_content, g_content_size);
+  g_control_content[0x200u] ^= 0x5Au;
+  game.data = g_control_content;
+  game.size = g_content_size;
+  log_position = g_mock.logs_used;
+  if (!api.load_game(&game)) goto setup;
+  if (api.unserialize(g_save_state_snapshot, SAVE_STATE_BYTES) != false) goto evidence;
+  if (strstr(&g_mock.logs[log_position],
+             "xkq:error code=unserialize status=UNSUPPORTED reason=snapshot.content\n") == NULL)
+    goto evidence;
+  api.unload_game();
+
+  /* Battery profile: the raw SAVE_RAM boundary stays its persistence route and a snapshot is refused. */
+  memcpy(g_control_content, g_content, g_content_size);
+  g_control_content[0x7fd6u] = 0x02u;
+  g_control_content[0x7fd8u] = 0x01u;
+  game.data = g_control_content;
+  game.size = g_content_size;
+  log_position = g_mock.logs_used;
+  if (!api.load_game(&game)) goto setup;
+  if (api.get_memory_size(RETRO_MEMORY_SAVE_RAM) != 2048u) goto evidence;
+  {
+    size_t size = api.serialize_size();
+    size_t expect_size = control_battery ? (size_t)SAVE_STATE_BYTES : 0u;
+    if (size != expect_size) goto evidence;
+  }
+  if (api.serialize(g_save_state_tail, SAVE_STATE_BYTES) != false) goto evidence;
+  if (api.unserialize(g_save_state_snapshot, SAVE_STATE_BYTES) != false) goto evidence;
+  if (strstr(&g_mock.logs[log_position],
+             "xkq:error code=unserialize status=UNSUPPORTED reason=snapshot.sram-unsupported\n") == NULL)
+    goto evidence;
+  api.unload_game();
+
+  /* (g) After unload every save-state entry point reports unavailable again. */
+  if (api.serialize_size() != 0u) goto evidence;
+  if (api.serialize(g_save_state_snapshot, SAVE_STATE_BYTES) != false) goto evidence;
+  if (api.unserialize(g_save_state_snapshot, SAVE_STATE_BYTES) != false) goto evidence;
+
+  /* Allocation-free assertion through the fault module (the only module exporting the hooks): the
+   * size query, serialize and unserialize cycle must add no allocation attempt. Never reset the
+   * allocator while a session is loaded; capture the cumulative attempt count around the cycle. */
+  if (!load_api(fault_module, &fault_api) || !load_fault_api(fault_module, &fault)) goto setup;
+  fault.reset_allocator();
+  fault_api.set_environment(mock_environment);
+  fault_api.init();
+  game.data = g_content;
+  game.size = g_content_size;
+  if (!fault_api.load_game(&game)) goto setup;
+  fault_api.set_input_poll(mock_input_poll);
+  fault_api.set_input_state(mock_input_state);
+  fault_api.set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
+  reset_save_state_capture();
+  save_state_run(&fault_api);
+  get_allocator_state(&fault, &attempts_before, &allocations, &frees, &live_allocations, &live_bytes,
+                      &errors);
+  if (errors != 0u) goto evidence;
+  if (fault_api.serialize_size() != (size_t)SAVE_STATE_BYTES) goto evidence;
+  if (!fault_api.serialize(g_save_state_corrupt, SAVE_STATE_BYTES)) goto evidence;
+  if (!fault_api.unserialize(g_save_state_snapshot, SAVE_STATE_BYTES)) goto evidence;
+  get_allocator_state(&fault, &attempts_after, &allocations, &frees, &live_allocations, &live_bytes,
+                      &errors);
+  if (errors != 0u || attempts_after != attempts_before) goto evidence;
+  fault_api.unload_game();
+
+  printf("ok 1 - libretro.boot-save-state\n");
+  result = 0;
+  goto cleanup;
+evidence:
+  save_state_report_failure(mode);
+  result = 1;
+  goto cleanup;
+setup:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-save-state-setup\n");
+  result = 2;
+cleanup:
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+  }
+  if (fault_module != NULL) {
+    mock_api cleanup_fault_api;
+    if (load_api(fault_module, &cleanup_fault_api)) cleanup_fault_api.deinit();
+  }
+  if (module != NULL) (void)dlclose(module);
+  if (fault_module != NULL) (void)dlclose(fault_module);
+  return result;
+}
+
 int main(int argc, char **argv) {
   void *module = NULL;
   mock_api api;
@@ -4853,13 +5160,17 @@ int main(int argc, char **argv) {
     return run_boot_fault_absence_case(argv[3], argv[4], argv[5]);
   if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-unset-identity") == 0)
     return run_boot_unset_identity_case(argv[3], argv[4], argv[5], argv[6]);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-save-state") == 0)
+    return run_boot_save_state_case(argv[3], argv[4], argv[5], NULL);
+  if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-save-state-control") == 0)
+    return run_boot_save_state_case(argv[3], argv[4], argv[5], argv[6]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
     return run_sram_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 4 && strcmp(argv[1], "--control") == 0)
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-save-state MODULE FAULT_MODULE CONTENT | --case boot-save-state-control MODULE FAULT_MODULE CONTENT size|roundtrip|battery|refusal|no-session | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
