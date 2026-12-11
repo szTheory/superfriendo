@@ -569,7 +569,8 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
 `check-names` (`checks/check-names.sh`) enforces that every public identifier, macro, installed path, package file and
 format id carries the `superfriendo` prefix (`names.symbol`, `names.header`, `names.package`, `names.registry`,
 `names.magic`). Its `names.retired-token` rule confines the retired codename to the history paths (`docs/adr/0001-*`,
-`docs/decisions/`, `docs/evidence/`, the milestone close, `docs/lessons.md`, `docs/libfuturo-proof/`, `.planning/`) and to
+`docs/adr/0002-superfriendo-identity.md`, `docs/rename-map.md`, `README.md`, `docs/decisions/`, `docs/evidence/`, the
+milestone close, `docs/lessons.md`, `docs/libfuturo-proof/`, `.planning/`) and to
 the frozen wire/artifact literals: the content, recording, save and SRAM magics and their extensions, the ROM-title
 constants embedded in the generated diagnostic ROMs, and the historical repository form. The control plants one
 unprefixed global and must fail with `names.symbol` as the only token.
