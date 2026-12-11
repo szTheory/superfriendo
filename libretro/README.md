@@ -120,12 +120,50 @@ video and audio delivery intact. With the variable unset, XRGB8888 negotiation,
 25-symbol export set are byte-identical to the module without the feature.
 
 The module requires XRGB8888 negotiation. It supports one joypad on the first
-controller only. It does not implement special multi-game loading, cheats,
-serialization, save states, other cartridge hardware, PAL, or additional
-profiles. Serialization returns unavailable; special loads are refused; cheat
-calls are inert. Frontend lifecycle calls are serialized on one thread.
-Same-thread callback reentry into a state-changing operation is ignored while
-the outer operation is active.
+controller only. It does not implement special multi-game loading, cheats, other
+cartridge hardware, PAL, or additional profiles. Special loads are refused;
+cheat calls are inert. Save states are implemented for the ROM-only LoROM
+profile only, as described below; the battery profile is refused. Frontend
+lifecycle calls are serialized on one thread. Same-thread callback reentry into
+a state-changing operation is ignored while the outer operation is active.
+
+## Checked experimental save-state behavior (ROM-only LoROM)
+
+For a loaded `s0-ntsc-lorom` machine the adapter delegates
+`retro_serialize_size`, `retro_serialize` and `retro_unserialize` to the
+facade's `xkq_snapshot` / `xkq_restore` pair. It adds no format of its own: the
+bytes are the experimental `xkq-save-v1` snapshot, 528,476 bytes total (a
+64-byte header, a 528,408-byte payload and a 4-byte CRC-32C trailer). The size
+query returns 528,476 for a loaded ROM-only LoROM machine and 0 before load,
+after unload and for a battery-profile machine. Serialization writes exactly
+528,476 bytes into a buffer of at least that size and leaves any tail untouched;
+a short buffer, a different content, a short, long or corrupted snapshot, and a
+refusal from the facade all return false and leave the machine untouched.
+
+A snapshot is taken and restored only at an advance boundary. `retro_run`
+advances the machine once per call, so a frontend call between runs is a
+boundary; a reentrant call is refused by the adapter's operation guard. The
+snapshot path allocates nothing and calls no allocator hook. A successful
+restore also discards undelivered pre-restore audio samples, so the frontend
+never receives audio from the state being replaced. The exact-module case takes
+a snapshot after three frames, records four following runs' XRGB-frame and
+accepted-audio FNV-1a digests, restores the snapshot and requires the same four
+runs to reproduce those digests exactly.
+
+The battery profile (`s0-ntsc-lorom-sram`) is refused a snapshot because a
+snapshot would omit cartridge RAM: `xkq_snapshot` returns unsupported before any
+size query and `xkq_restore` refuses with `snapshot.sram-unsupported`. The raw
+`RETRO_MEMORY_SAVE_RAM` span remains the battery persistence route. HiROM
+(`snapshot.profile`) and a faulted machine (`snapshot.fault`) are delegated
+facade refusals recorded `not_tested` at the adapter, because the adapter loads
+neither; the facade evidence is the core case `cart.snapshot-gate` and the
+`s0-replay-cases` snapshot rows. The CRC-32C detects accidental damage only and
+is not an identity or integrity guarantee.
+
+The module pin `TESTED_MODULE_SHA256` in `checks/phase21_owner_smoke.py`
+describes the last released candidate. This save-state source change makes that
+pin stale; the re-pin is deferred to the next release and the pin is not edited
+by this change.
 
 ## Checked experimental SRAM behavior
 
