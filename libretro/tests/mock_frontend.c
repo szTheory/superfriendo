@@ -627,6 +627,19 @@ static size_t mock_boot_audio_batch(const int16_t *data, size_t frames) {
   return frames;
 }
 
+/* Boot audio capture that deliberately rejects every offered batch while still tracing and counting the
+ * call, so the independence control can prove the exported bytes do not depend on acceptance. */
+static size_t mock_boot_audio_reject(const int16_t *data, size_t frames) {
+  trace_callback(MOCK_CALLBACK_AUDIO);
+  if (frames > 0u && data == NULL) {
+    g_boot.callback_errors++;
+    return 0u;
+  }
+  g_boot.audio_batch_calls++;
+  g_boot.audio_offered_frames += (uint64_t)frames;
+  return 0u;
+}
+
 static size_t mock_audio_zero_accept(const int16_t *data, size_t frames) {
   if (frames > 0u && data == NULL) {
     g_mock.callback_errors++;
@@ -3902,6 +3915,193 @@ cleanup:
   return result;
 }
 
+typedef enum boot_audio_export_control {
+  BOOT_AUDIO_EXPORT_MISSING = 0,
+  BOOT_AUDIO_EXPORT_SHORT = 1,
+  BOOT_AUDIO_EXPORT_FORMAT = 2,
+  BOOT_AUDIO_EXPORT_REFUSED = 3,
+  BOOT_AUDIO_EXPORT_CAP = 4,
+  BOOT_AUDIO_EXPORT_REJECT = 5
+} boot_audio_export_control;
+
+static int parse_boot_audio_export_control(const char *name, boot_audio_export_control *out) {
+  if (strcmp(name, "missing") == 0) *out = BOOT_AUDIO_EXPORT_MISSING;
+  else if (strcmp(name, "short") == 0) *out = BOOT_AUDIO_EXPORT_SHORT;
+  else if (strcmp(name, "format") == 0) *out = BOOT_AUDIO_EXPORT_FORMAT;
+  else if (strcmp(name, "refused") == 0) *out = BOOT_AUDIO_EXPORT_REFUSED;
+  else if (strcmp(name, "cap") == 0) *out = BOOT_AUDIO_EXPORT_CAP;
+  else if (strcmp(name, "reject") == 0) *out = BOOT_AUDIO_EXPORT_REJECT;
+  else return 0;
+  return 1;
+}
+
+/* Derive the refused control's repo target: <audio_path parent>/repo/audio.s16le. */
+static int boot_audio_export_repo_target(const char *audio_path, char *out, size_t capacity) {
+  char parent[4096];
+  size_t length = strlen(audio_path);
+  size_t slash = length;
+  int written;
+  while (slash > 0u && audio_path[slash - 1u] != '/') slash--;
+  if (slash == 0u || slash > sizeof parent - 1u) return 0;
+  memcpy(parent, audio_path, slash - 1u);
+  parent[slash - 1u] = '\0';
+  if (parent[0] == '\0') return 0;
+  written = snprintf(out, capacity, "%s/repo/audio.s16le", parent);
+  return written >= 0 && (size_t)written < capacity;
+}
+
+/* Flip the first payload byte. The boot audio stream is all zero, so a two-byte swap would be a no-op;
+ * a single nonzero byte is a byte-format defect the byte-equality assertion must catch. */
+static int boot_audio_export_perturb_first_byte(const char *path) {
+  uint8_t byte;
+  FILE *file = fopen(path, "r+b");
+  if (file == NULL) return 0;
+  if (fseek(file, 0L, SEEK_SET) != 0 || fread(&byte, 1u, 1u, file) != 1u ||
+      fseek(file, 0L, SEEK_SET) != 0) {
+    (void)fclose(file);
+    return 0;
+  }
+  byte ^= 0x01u;
+  if (fwrite(&byte, 1u, 1u, file) != 1u) {
+    (void)fclose(file);
+    return 0;
+  }
+  return fclose(file) == 0;
+}
+
+/* --case boot-audio-export-control: run the same seven-frame session with one deliberately bad request or
+ * mutation. missing leaves the variables unset (no file, no audio-export log line); short truncates the
+ * finalised file by four bytes; format flips one payload byte; refused targets a task-scratch .git parent;
+ * cap sets RUNS=2 and requires exactly the first two runs' bytes and one cap line; reject installs a
+ * rejecting audio batch and requires the raw bytes despite zero acceptance. A detected control prints
+ * FAIL-REASON: libretro.boot-audio-export-<control> and exits 1; a missed control prints
+ * libretro.boot-audio-export-control-missed <control> and exits 2; a setup failure exits 2 with its own
+ * setup token. Only task-owned scratch is touched, never the repository. */
+static int run_boot_audio_export_control(const char *module_path, const char *fault_path,
+                                         const char *content_path, const char *audio_path,
+                                         const char *control_name) {
+  boot_audio_export_control control;
+  void *module = NULL;
+  void *fault_module = NULL;
+  mock_api api;
+  struct retro_game_info game = {0};
+  struct stat info;
+  size_t content_size = 0u;
+  char repo_path[4096];
+  const char *target = audio_path;
+  const char *runs_value = "7";
+  uint32_t expected_runs = BOOT_FRAMES;
+  uint32_t run;
+  uint32_t bits = 0u;
+  int assertions_ran = 0;
+  int result;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_boot_capture();
+  if (!parse_boot_audio_export_control(control_name, &control)) {
+    fprintf(stderr, "FAIL-REASON: libretro.boot-audio-export-control-mode %s\n", control_name);
+    return 2;
+  }
+  if (!boot_export_prepare_path(audio_path)) goto setup;
+  if (control == BOOT_AUDIO_EXPORT_REFUSED) {
+    if (!boot_audio_export_repo_target(audio_path, repo_path, sizeof repo_path)) goto setup;
+    if (!boot_export_prepare_repo_path(repo_path)) goto setup;
+    if (unlink(repo_path) != 0 && errno != ENOENT) goto setup;
+    target = repo_path;
+  } else if (control == BOOT_AUDIO_EXPORT_CAP) {
+    runs_value = "2";
+    expected_runs = 2u;
+  }
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto setup;
+  g_content_size = content_size;
+  if (!load_boot_expected(MOCK_INPUT_PASS)) goto setup;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
+      api.api_version() != RETRO_API_VERSION) goto setup;
+  if (control != BOOT_AUDIO_EXPORT_MISSING) {
+    if (setenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE", target, 1) != 0 ||
+        setenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS", runs_value, 1) != 0) goto setup;
+  }
+  if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
+    (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
+    (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
+    goto setup;
+  }
+  if (control == BOOT_AUDIO_EXPORT_REJECT) api.set_audio_sample_batch(mock_boot_audio_reject);
+  for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
+  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
+  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
+  api.unload_game();
+  switch (control) {
+    case BOOT_AUDIO_EXPORT_MISSING:
+      if (lstat(audio_path, &info) == 0 || errno != ENOENT) goto missed;
+      if (sram_refusal_log_count("xkq:error code=audio-export") != 0) goto missed;
+      if (sram_refusal_log_count("xkq:audio-export") != 0) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
+      break;
+    case BOOT_AUDIO_EXPORT_SHORT:
+      if (lstat(audio_path, &info) != 0) goto missed;
+      {
+        size_t expected = boot_audio_export_expected_bytes(BOOT_FRAMES);
+        if (expected < 4u || truncate(audio_path, (off_t)(expected - 4u)) != 0) goto setup;
+      }
+      bits = check_boot_audio_export(audio_path, BOOT_FRAMES, &assertions_ran);
+      if ((bits & BOOT_AUDIO_EXPORT_CHECK_SIZE) == 0u ||
+          (bits & BOOT_AUDIO_EXPORT_CHECK_DELIVERY) != 0u || assertions_ran == 0)
+        goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
+      break;
+    case BOOT_AUDIO_EXPORT_FORMAT:
+      if (lstat(audio_path, &info) != 0) goto missed;
+      if (!boot_audio_export_perturb_first_byte(audio_path)) goto setup;
+      bits = check_boot_audio_export(audio_path, BOOT_FRAMES, &assertions_ran);
+      if ((bits & BOOT_AUDIO_EXPORT_CHECK_BYTES) == 0u ||
+          (bits & BOOT_AUDIO_EXPORT_CHECK_DELIVERY) != 0u || assertions_ran == 0)
+        goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
+      break;
+    case BOOT_AUDIO_EXPORT_REFUSED:
+      if (sram_refusal_log_count("xkq:error code=audio-export reason=repo-path\n") != 1) goto missed;
+      if (lstat(repo_path, &info) == 0 || errno != ENOENT) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
+      break;
+    case BOOT_AUDIO_EXPORT_CAP:
+      if (lstat(audio_path, &info) != 0) goto missed;
+      bits = check_boot_audio_export(audio_path, expected_runs, &assertions_ran);
+      if (bits != 0u || assertions_ran == 0) goto missed;
+      if (sram_refusal_log_count("xkq:audio-export capped runs=2\n") != 1) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
+      break;
+    case BOOT_AUDIO_EXPORT_REJECT:
+      bits = check_boot_audio_export(audio_path, BOOT_FRAMES, &assertions_ran);
+      if (bits != 0u || assertions_ran == 0) goto missed;
+      if (g_boot.audio_accepted_frames != 0u || g_boot.audio_batch_calls != BOOT_FRAMES) goto missed;
+      break;
+    default:
+      goto setup;
+  }
+  fprintf(stderr, "FAIL-REASON: libretro.boot-audio-export-%s\n", control_name);
+  result = 1;
+  goto cleanup;
+missed:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-audio-export-control-missed %s\n", control_name);
+  result = 2;
+  goto cleanup;
+setup:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-audio-export-control-setup %s\n", control_name);
+  result = 2;
+cleanup:
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+    (void)dlclose(module);
+  }
+  if (fault_module != NULL) (void)dlclose(fault_module);
+  return result;
+}
+
 /* --case boot-control: run the positive machinery with one deliberate mutation. A detected mutation prints
  * its own FAIL-REASON: libretro.boot-<signal> and exits 1; a missed mutation prints
  * FAIL-REASON: libretro.boot-control-missed SIGNAL and exits 2. A setup failure reports the guest signal but
@@ -4344,13 +4544,15 @@ int main(int argc, char **argv) {
     return run_boot_export_at_control(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-audio-export") == 0)
     return run_boot_audio_export_case(argv[3], argv[4], argv[5], argv[6]);
+  if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-audio-export-control") == 0)
+    return run_boot_audio_export_control(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
     return run_sram_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 4 && strcmp(argv[1], "--control") == 0)
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;

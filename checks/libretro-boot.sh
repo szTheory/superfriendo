@@ -23,6 +23,9 @@
 #          libretro.boot-export-at-refused-repo libretro.boot-export-at-refused-symlink
 #          libretro.boot-export-at-short libretro.boot-export-at-format
 #          libretro.boot-audio-export
+#          libretro.boot-audio-export-missing libretro.boot-audio-export-short
+#          libretro.boot-audio-export-format libretro.boot-audio-export-refused
+#          libretro.boot-audio-export-cap libretro.boot-audio-export-reject
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
@@ -61,7 +64,7 @@ cleanup() {
     echo 'CLEANUP: task-owned libretro boot directory removed'
   fi
   if [ "${CONTROL_DETECTED:-0}" = 1 ]; then
-    echo 'FAIL-REASON: libretro.boot-control-detected all six signal assertions and the five frame-export assertions failed for their intended reasons'
+    echo 'FAIL-REASON: libretro.boot-control-detected every boot signal, frame-export, frame-at and audio-export control failed for its intended reason'
   fi
   exit "$status"
 }
@@ -279,6 +282,27 @@ if [ "$CONTROL" = 1 ]; then
        ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx \
          "FAIL-REASON: libretro.boot-export-at-$export_at_control"; then
       echo "FAIL-REASON: libretro.boot-control-not-detected signal=export-at-$export_at_control" >&2
+      exit 1
+    fi
+  done
+  # Audio-export controls (CAP-02): each control runs in its own directory. missing must leave no file and
+  # no audio-export log line; short/format must fail the size/byte assertions; refused must be refused
+  # before any create with delivery unchanged; cap must keep and finalise exactly the first two runs;
+  # reject must keep the raw bytes although the frontend accepted nothing.
+  for audio_control in missing short format refused cap reject; do
+    echo "libretro-boot: running the $audio_control audio-export control"
+    mkdir -p "$W/audio-export-controls/$audio_control" || {
+      echo 'ENV: libretro.boot could not create an audio-export control directory' >&2
+      exit 2
+    }
+    CONTROL_RESULT=$("$MOCK" --case boot-audio-export-control "$MODULE" "$FAULT_MODULE" "$ROM" \
+      "$W/audio-export-controls/$audio_control/audio.s16le" "$audio_control" 2>&1)
+    CONTROL_STATUS=$?
+    printf '%s\n' "$CONTROL_RESULT" | sed 's/^FAIL-REASON: /CONTROL: /'
+    if [ "$CONTROL_STATUS" -ne 1 ] ||
+       ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx \
+         "FAIL-REASON: libretro.boot-audio-export-$audio_control"; then
+      echo "FAIL-REASON: libretro.boot-control-not-detected signal=audio-export-$audio_control" >&2
       exit 1
     fi
   done
