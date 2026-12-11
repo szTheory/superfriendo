@@ -164,3 +164,39 @@ static void case_ppu_m7_direct_color(void) {
   free(snes);
   free(image);
 }
+
+/* ---- PPU-03: documented direct-colour scope (Mode 1 16-colour BG1 is unaffected) ----
+ * fullsnes scopes direct colour to 256-colour BGs (BG1 in Modes 3,4,7); snes9x sets DirectColourMode only
+ * for depth 8. Mode 1's BG1 is 4bpp (16 colours), so CGWSEL bit 0 does not change the pixel. ppu_mode1_bg_machine
+ * (BGMODE 0x01, TM=BG1|BG2|BG3) places BG1 tile 1 (solid pixel 1) at map word 0 and CGRAM 1 = COL_RED.
+ * Hand-derived index: palette 0 * 16 + pixel 1 = 1 -> CGRAM 1. The CGRAM-change control proves the pixel is
+ * palette-resolved, so the non-application assertion is not vacuous.
+ */
+static void case_ppu_mode1_direct_color_scope(void) {
+  uint8_t *image;
+  uint8_t *image2;
+  superfriendo_core_snes *snes = ppu_mode1_bg_machine(0x01u, &image);
+  superfriendo_core_snes *control = ppu_mode1_bg_machine(0x01u, &image2);
+  superfriendo_core_sys *s = &snes->state;
+  superfriendo_core_sys *c = &control->state;
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED); /* baseline: CGRAM 1 */
+  /* CGWSEL=$01 (bit 0 set): Mode 1 BG1 is 16-colour, so the documented behaviour is no change. */
+  pw(s, 0x30u, 0x01u);
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED);
+  /* CGRAM-change control: the same pixel follows CGRAM 1 to GREEN, so the assertion is palette-resolved. */
+  cg_put(s, 1u, COL_GREEN);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 0u, 0u) != COL_RED);
+  /* CGWSEL=$00 control: both CGWSEL values agree for the documented reason (16-colour BG1 is not direct). */
+  pw(c, 0x30u, 0x00u);
+  pw(c, 0x00u, 0x0Fu);
+  ppu_run_frames(c, 2u);
+  CHECK(ppu_pixel(c, 0u, 0u) == COL_RED);
+  free(snes);
+  free(control);
+  free(image);
+  free(image2);
+}

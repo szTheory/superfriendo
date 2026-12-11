@@ -226,7 +226,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: the model PPU matches hand-derived rules in cases: ppu.m7-floor-quarter, ppu.m7-row-1024, ppu.m7-center-y-sign, ppu.math-bg3-enable, ppu.m7-tm-bit1, ppu.m7-tsw-gate, ppu.mode1-bg16-* and ppu.mosaic-*
+- statement: the model PPU matches hand-derived rules in cases: ppu.m7-*, ppu.math-bg3-enable, ppu.mode1-bg16-*, ppu.mode1-direct-color-scope and ppu.mosaic-*
 - evidence: core-tests (inventory rung L0)
 - not tested (32):
   - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the alternative reading (no half step with a fixed-colour operand, see docs/decisions/phase9-half-colour-rule-2026-12-02.md) would change those pixels
@@ -239,7 +239,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - 16x16 whole-cell flip, the 0x400 tile-index wrap, sampling the tile-priority bit at the mosaic block origin, and the fixed y=0 mosaic grid are stated model rules with hand-derived controls; hardware behavior is not tested
   - mid-frame mosaic size changes, the hardware starting-scanline reset, finishing the current block with the old size, blanking-only writability, modes 5-6 mosaic doubling, and Mode 7 EXTBG mosaic bits
   - the BG4 window nibble (stored, BG4 is not drawn in mode 1) and window masking in modes 0 and 2-6
-  - direct colour (CGWSEL bit 0) and EXTBG/$2133: stored or ignored, never acted on
+  - direct colour (CGWSEL bit 0) is applied only to Mode 7 BG1 because the documented scope is 256-colour BG1 in modes 3, 4 and 7 (Fullsnes; ares dac.cpp; snes9x depth-8 gate), modes 3-4 are not rendered, Mode 1's 16-colour BG1 is unaffected, hardware behaviour is not tested, and EXTBG/$2133 remain stored or ignored
   - OBJ in mode 7: a transparent or masked mode 7 BG1 pixel shows the backdrop, no sprite is composed
   - windows and colour math in modes 0 and 2-6: only mode 1 and mode 7 BG1 apply them
   - mid-line timing of the colour-math registers: a write is visible from the next line boundary by a stated model rule

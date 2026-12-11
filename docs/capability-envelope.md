@@ -46,7 +46,7 @@ the existing claims, not from hardware. Each row names the claim or case that ca
 | Modes 2-6 | unsupported | the line renderer composes only Mode 0 BG1, Mode 1 and Mode 7 BG1; Modes 2-6 show the backdrop |
 | Hires / interlace | unsupported | the model frame is fixed 256x224; hi-res and interlace modes are not modelled |
 | Offset-per-tile | unsupported | not modelled |
-| Direct color / EXTBG | unsupported | `ppu-model-001`: CGWSEL bit 0 and `$2133` are stored or ignored, never acted on |
+| Direct color / EXTBG | unsupported | `ppu-model-001`: Mode 1's 16-colour BG1 ignores CGWSEL bit 0 (`ppu.mode1-direct-color-scope`); direct colour is applied only to Mode 7 BG1 (`ppu.m7-direct-color`), which is not the Mode 1 first screen; `$2133` is stored or ignored |
 | Mode 7 OBJ | unsupported | `ppu-model-001`: a transparent or masked Mode 7 BG1 pixel shows the backdrop; no sprite is composed |
 | OBJ 34-tile / time-over limit | unsupported | `ppu-model-001`: only a 32-sprite range limit is modelled; the per-line tile limit and time-over flags are not |
 | Coprocessors | unsupported | no enhancement chip is modelled |

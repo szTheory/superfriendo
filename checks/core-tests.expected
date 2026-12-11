@@ -139,6 +139,7 @@ ppu.mode1-bg16-palette-priority
 ppu.mode1-bg16-quadrants
 ppu.mode1-bg16-scroll-mapsize
 ppu.mode1-bg16-wrap
+ppu.mode1-direct-color-scope
 ppu.vmain-remap
 ppu.class-a-remap
 ppu.mosaic-origin
