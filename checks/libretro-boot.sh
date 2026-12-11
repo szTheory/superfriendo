@@ -27,6 +27,7 @@
 #          libretro.boot-audio-export-format libretro.boot-audio-export-refused
 #          libretro.boot-audio-export-cap libretro.boot-audio-export-reject
 #          libretro.boot-fault-line
+#          libretro.boot-fault-absence
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
@@ -230,6 +231,20 @@ else
 fi
 printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-fault-line' || {
   echo 'FAIL-REASON: libretro.boot-fault-line' >&2
+  exit 1
+}
+
+# ---- fault absence (CAP-03): a clean run with every capture variable unset emits no xkq:fault line. This is
+# the negative assertion beside the positive fault-line case.
+if MOCK_RESULT=$("$MOCK" --case boot-fault-absence "$MODULE" "$FAULT_MODULE" "$ROM" 2>&1); then
+  printf '%s\n' "$MOCK_RESULT"
+else
+  printf '%s\n' "$MOCK_RESULT" >&2
+  echo 'FAIL-REASON: libretro.boot-fault-absence' >&2
+  exit 1
+fi
+printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-fault-absence' || {
+  echo 'FAIL-REASON: libretro.boot-fault-absence' >&2
   exit 1
 }
 
