@@ -19,7 +19,9 @@
 #          libretro.boot-frame-export-refused libretro.boot-frame-export-control-missed
 #          libretro.boot-export-at
 #          libretro.boot-export-at-missing libretro.boot-export-at-unreached
-#          libretro.boot-export-at-malformed
+#          libretro.boot-export-at-malformed libretro.boot-export-at-refused-relative
+#          libretro.boot-export-at-refused-repo libretro.boot-export-at-refused-symlink
+#          libretro.boot-export-at-short libretro.boot-export-at-format
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
@@ -240,8 +242,9 @@ if [ "$CONTROL" = 1 ]; then
     fi
   done
   # Frame-at controls (CAP-01): each bad request runs in its own directory. missing/unreached/malformed
-  # must leave no file; malformed must also add no capture log line (the mode is disabled, not refused).
-  for export_at_control in missing unreached malformed; do
+  # must leave no file (malformed adds no capture log line); refused-relative/-repo/-symlink must be
+  # refused before any create with delivery unchanged; short/format must fail the size/pixel assertions.
+  for export_at_control in missing unreached malformed refused-relative refused-repo refused-symlink short format; do
     echo "libretro-boot: running the $export_at_control frame-at export control"
     mkdir -p "$W/export-at-controls/$export_at_control" || {
       echo 'ENV: libretro.boot could not create a frame-at control directory' >&2

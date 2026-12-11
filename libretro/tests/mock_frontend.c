@@ -3587,22 +3587,34 @@ cleanup:
 typedef enum boot_export_at_control {
   BOOT_EXPORT_AT_MISSING = 0,
   BOOT_EXPORT_AT_UNREACHED = 1,
-  BOOT_EXPORT_AT_MALFORMED = 2
+  BOOT_EXPORT_AT_MALFORMED = 2,
+  BOOT_EXPORT_AT_REFUSED_RELATIVE = 3,
+  BOOT_EXPORT_AT_REFUSED_REPO = 4,
+  BOOT_EXPORT_AT_REFUSED_SYMLINK = 5,
+  BOOT_EXPORT_AT_SHORT = 6,
+  BOOT_EXPORT_AT_FORMAT = 7
 } boot_export_at_control;
 
 static int parse_boot_export_at_control(const char *name, boot_export_at_control *out) {
   if (strcmp(name, "missing") == 0) *out = BOOT_EXPORT_AT_MISSING;
   else if (strcmp(name, "unreached") == 0) *out = BOOT_EXPORT_AT_UNREACHED;
   else if (strcmp(name, "malformed") == 0) *out = BOOT_EXPORT_AT_MALFORMED;
+  else if (strcmp(name, "refused-relative") == 0) *out = BOOT_EXPORT_AT_REFUSED_RELATIVE;
+  else if (strcmp(name, "refused-repo") == 0) *out = BOOT_EXPORT_AT_REFUSED_REPO;
+  else if (strcmp(name, "refused-symlink") == 0) *out = BOOT_EXPORT_AT_REFUSED_SYMLINK;
+  else if (strcmp(name, "short") == 0) *out = BOOT_EXPORT_AT_SHORT;
+  else if (strcmp(name, "format") == 0) *out = BOOT_EXPORT_AT_FORMAT;
   else return 0;
   return 1;
 }
 
-/* --case boot-export-at-control: run the same seven-frame session with one deliberately bad request and
- * require no file (and, for malformed, no capture log line). A detected control prints
+/* --case boot-export-at-control: run the same seven-frame session with one deliberately bad request.
+ * missing/unreached/malformed require no file (malformed also requires no capture log line); the three
+ * refused-* controls require one fixed refusal line, no created file and unchanged delivery; short and
+ * format require the size and pixel assertions to fail. A detected control prints
  * FAIL-REASON: libretro.boot-export-at-<control> and exits 1; a missed control prints
  * libretro.boot-export-at-control-missed <control> and exits 2; a setup failure exits 2 with its own
- * setup token. */
+ * setup token. The refused controls only touch task-owned scratch, never the repository. */
 static int run_boot_export_at_control(const char *module_path, const char *fault_path,
                                       const char *content_path, const char *export_prefix,
                                       const char *control_name) {
@@ -3611,13 +3623,19 @@ static int run_boot_export_at_control(const char *module_path, const char *fault
   void *fault_module = NULL;
   mock_api api;
   struct retro_game_info game = {0};
+  struct stat info;
   size_t content_size = 0u;
   char file_path[4096];
   char env_value[4096];
+  char relative_prefix[256];
+  char relative_target[300];
+  const char *env_prefix;
   uint32_t found[16];
   uint32_t found_count = 0u;
   uint32_t run;
+  int assertions_ran = 0;
   int written;
+  uint32_t bits;
   int result;
   g_case_mode = 1u;
   reset_mock_state(MOCK_INPUT_PASS);
@@ -3628,7 +3646,25 @@ static int run_boot_export_at_control(const char *module_path, const char *fault
   }
   written = snprintf(file_path, sizeof file_path, "%s.7.rgb565", export_prefix);
   if (written < 0 || (size_t)written >= sizeof file_path) goto setup;
-  if (!boot_export_prepare_path(file_path)) goto setup;
+  env_prefix = export_prefix;
+  if (control == BOOT_EXPORT_AT_REFUSED_RELATIVE) {
+    /* A relative prefix must be refused before any create. Never prepare its parent: that would make a
+     * directory in the working tree. A stale target would mask the refusal, so refuse to run. */
+    written = snprintf(relative_prefix, sizeof relative_prefix, "xkq-relative-frame-at-%ld/frame",
+                       (long)getpid());
+    if (written < 0 || (size_t)written >= sizeof relative_prefix) goto setup;
+    written = snprintf(relative_target, sizeof relative_target, "%s.7.rgb565", relative_prefix);
+    if (written < 0 || (size_t)written >= sizeof relative_target) goto setup;
+    if (lstat(relative_target, &info) == 0 || errno != ENOENT) goto setup;
+    env_prefix = relative_prefix;
+  } else {
+    if (!boot_export_prepare_path(file_path)) goto setup;
+    if (control == BOOT_EXPORT_AT_REFUSED_REPO) {
+      if (!boot_export_prepare_repo_path(file_path)) goto setup;
+    } else if (control == BOOT_EXPORT_AT_REFUSED_SYMLINK) {
+      if (symlink("/dev/null", file_path) != 0) goto setup;
+    }
+  }
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto setup;
   g_content_size = content_size;
@@ -3641,12 +3677,21 @@ static int run_boot_export_at_control(const char *module_path, const char *fault
     case BOOT_EXPORT_AT_MISSING:
       break;
     case BOOT_EXPORT_AT_UNREACHED:
-      written = snprintf(env_value, sizeof env_value, "%s@8", export_prefix);
+      written = snprintf(env_value, sizeof env_value, "%s@8", env_prefix);
       if (written < 0 || (size_t)written >= sizeof env_value) goto setup;
       if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
       break;
     case BOOT_EXPORT_AT_MALFORMED:
-      written = snprintf(env_value, sizeof env_value, "%s@0", export_prefix);
+      written = snprintf(env_value, sizeof env_value, "%s@0", env_prefix);
+      if (written < 0 || (size_t)written >= sizeof env_value) goto setup;
+      if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
+      break;
+    case BOOT_EXPORT_AT_REFUSED_RELATIVE:
+    case BOOT_EXPORT_AT_REFUSED_REPO:
+    case BOOT_EXPORT_AT_REFUSED_SYMLINK:
+    case BOOT_EXPORT_AT_SHORT:
+    case BOOT_EXPORT_AT_FORMAT:
+      written = snprintf(env_value, sizeof env_value, "%s@7", env_prefix);
       if (written < 0 || (size_t)written >= sizeof env_value) goto setup;
       if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
       break;
@@ -3659,11 +3704,48 @@ static int run_boot_export_at_control(const char *module_path, const char *fault
   }
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
   (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
-  if (!boot_export_at_scan(export_prefix, found, &found_count)) goto missed;
-  if (found_count != 0u) goto missed;
-  if (control == BOOT_EXPORT_AT_MALFORMED &&
-      sram_refusal_log_count("xkq:error code=frame-export") != 0)
-    goto missed;
+  switch (control) {
+    case BOOT_EXPORT_AT_MISSING:
+    case BOOT_EXPORT_AT_UNREACHED:
+      if (!boot_export_at_scan(export_prefix, found, &found_count)) goto missed;
+      if (found_count != 0u) goto missed;
+      break;
+    case BOOT_EXPORT_AT_MALFORMED:
+      if (!boot_export_at_scan(export_prefix, found, &found_count)) goto missed;
+      if (found_count != 0u) goto missed;
+      if (sram_refusal_log_count("xkq:error code=frame-export") != 0) goto missed;
+      break;
+    case BOOT_EXPORT_AT_REFUSED_RELATIVE:
+      if (sram_refusal_log_count("xkq:error code=frame-export reason=not-absolute\n") != 1) goto missed;
+      if (lstat(relative_target, &info) == 0 || errno != ENOENT) goto missed;
+      break;
+    case BOOT_EXPORT_AT_REFUSED_REPO:
+      if (sram_refusal_log_count("xkq:error code=frame-export reason=repo-path\n") != 1) goto missed;
+      if (lstat(file_path, &info) == 0 || errno != ENOENT) goto missed;
+      break;
+    case BOOT_EXPORT_AT_REFUSED_SYMLINK:
+      if (sram_refusal_log_count("xkq:error code=frame-export reason=target-symlink\n") != 1) goto missed;
+      if (lstat(file_path, &info) != 0 || !S_ISLNK(info.st_mode)) goto missed;
+      break;
+    case BOOT_EXPORT_AT_SHORT:
+      if (lstat(file_path, &info) != 0) goto missed;
+      if (truncate(file_path, (off_t)(32 + MOCK_RAW_BYTES - 1u)) != 0) goto setup;
+      bits = check_boot_export_frame(file_path, BOOT_FRAMES - 1u, &assertions_ran);
+      if ((bits & BOOT_EXPORT_CHECK_SIZE) == 0u || (bits & BOOT_EXPORT_CHECK_DELIVERY) != 0u ||
+          assertions_ran == 0)
+        goto missed;
+      break;
+    case BOOT_EXPORT_AT_FORMAT:
+      if (lstat(file_path, &info) != 0) goto missed;
+      if (!boot_export_swap_pixel0(file_path)) goto setup;
+      bits = check_boot_export_frame(file_path, BOOT_FRAMES - 1u, &assertions_ran);
+      if ((bits & BOOT_EXPORT_CHECK_PIXELS) == 0u || (bits & BOOT_EXPORT_CHECK_DELIVERY) != 0u ||
+          assertions_ran == 0)
+        goto missed;
+      break;
+    default:
+      goto setup;
+  }
   if (g_mock.video_calls != BOOT_FRAMES || g_mock.duplicate_video_calls != 0u) goto missed;
   fprintf(stderr, "FAIL-REASON: libretro.boot-export-at-%s\n", control_name);
   result = 1;
@@ -4131,7 +4213,7 @@ int main(int argc, char **argv) {
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
