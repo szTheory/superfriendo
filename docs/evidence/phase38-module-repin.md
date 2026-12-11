@@ -117,11 +117,14 @@ is frozen to its own literal.
 
 ## Re-run on the re-pinned module
 
-Date: 2026-12-11 (UTC). Host: macOS arm64. Every command runs on the clean
-post-pin commit against the module SHA-256
-`3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867`. Each contract
-invocation prints the same `module_sha256` for the source it built; the
-`package_manifest_sha256` is the run-specific build product and is not a gate.
+Date: 2026-12-11 (UTC). Host: macOS arm64. Every command ran on the clean
+post-pin commit `fc01aea1de260f45e2bb053b564fb6f3bed39abb` (`git status --porcelain`
+empty) against the module SHA-256
+`3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867`. The module
+source commit is `80a7085a6a4078f03e3baf4e68becd2fd3ce97a2`; the later re-run commit
+changes only `checks/`, not the module source, so the module identity is unchanged.
+Each contract invocation prints the same `module_sha256` for the source it built;
+the `package_manifest_sha256` is the run-specific build product and is not a gate.
 
 The printed `module_sha256` from the re-run `--case sram` equals
 `TESTED_MODULE_SHA256`:
@@ -132,16 +135,24 @@ The printed `module_sha256` from the re-run `--case sram` equals
 
 | # | command | exit | result |
 |---|---------|------|--------|
-| 1 | `bash checks/libretro-boot.sh` | 0 | pending Task 4 |
-| 2 | `bash checks/libretro-boot.sh --control` | 1 (expected) | pending Task 4 |
-| 3 | `bash checks/libretro-contract.sh --case lifecycle` | 0 | pending Task 4 |
-| 4 | `bash checks/libretro-contract.sh --case sram` | 0 | pending Task 4 |
-| 5 | `bash checks/libretro-link.sh` | 0 | pending Task 4 |
-| 6 | `bash checks/phase21-transaction-controls.sh` | 0 | pending Task 4 |
-| 7 | `bash scripts/check.sh --lane owner-local --out <out-of-tree>` | 0 | pending Task 4 |
-| 8 | `bash scripts/check.sh --lane required --require-clean --out <out-of-tree>` | 0 | pending Task 4 |
-| 9 | `cd checks && python3 -B -m unittest phase21_transaction_test.OwnerSmokeBridgeTests phase21_transaction_test.TransactionRecoveryTests` | 0 | pending Task 4 |
+| 1 | `bash checks/libretro-boot.sh` | 0 | base, tile16, mosaic and live variants `ok 1..6`; `case=boot-live-control` `ok 1 - libretro.boot-live-control`; save-state, frame-export/at, audio-export, fault-line/absence and unset-identity cases pass; `PASS: exact module delivered ... the 121-frame live guest's motion, colour and non-silent audio, the static/muted live control and ROM-only LoROM save-state round-trip parity ... (module sha256=3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867 bytes=160648)` |
+| 2 | `bash checks/libretro-boot.sh --control` | 1 (expected) | every boot signal, frame-export, frame-at, audio-export, save-state and live control failed for its intended reason; final `FAIL-REASON: libretro.boot-control-detected ...` |
+| 3 | `bash checks/libretro-contract.sh --case lifecycle` | 0 | `1..4`, no `not ok`; `ok 1 - lifecycle.reentry_keeps_session` … `ok 4 - lifecycle.allocation_failures_recover`; `PASS: moved headless runner and exact module independently reproduced the S0 diagnostic signals` |
+| 4 | `bash checks/libretro-contract.sh --case sram` | 0 | `1..13`, no `not ok`; `SRAM-MODULE-IDENTITY: unchanged-before-and-after-contract=pass`; `PASS: exact module SRAM contract cases completed`; printed `module_sha256=3ab718b8...` equals the pin |
+| 5 | `bash checks/libretro-link.sh` | 0 | `PRODUCT-EXPORTS: exact 25 pinned retro_* symbols`; `PRODUCT-DEPENDENCIES: system libraries only`; `PASS: optional arm64 Libretro module linked from the relocated normal package` |
+| 6 | `bash checks/phase21-transaction-controls.sh` | 0 | `Ran 182 tests`, `OK`; the Phase 38 provenance and Phase 33 stale-candidate tests pass; `CLEANUP: phase21 synthetic scratch removed` |
+| 7 | `bash scripts/check.sh --lane owner-local --out <out-of-tree>` | 0 | `CHECK RESULT: PASS (12/12 required, 12 controls, lane=owner-local) run=20261211T055320Z-46118` |
+| 8 | `bash scripts/check.sh --lane required --require-clean --out <out-of-tree>` | 0 | `check run=20261211T055514Z-78286 lane=required tree=2ac10435a2940de7 worktree=clean`; `CHECK RESULT: PASS (55/55 required, 55 controls, lane=required) run=20261211T055514Z-78286` |
+| 9 | `cd checks && python3 -B -m unittest phase21_transaction_test.OwnerSmokeBridgeTests phase21_transaction_test.TransactionRecoveryTests` | 0 | `Ran 99 tests`, `OK` |
 
-No source change is made during or after this re-run: the only edits after the pin
-are the evidence record and the `checks/` provenance test, so the tree stays clean
-and the recorded pin remains valid for the owner-local and required lanes.
+The re-run `ARTIFACT-IDENTITY` line from command 4 (module identity equal to the
+pin; the package manifest is specific to this rebuild):
+
+```
+ARTIFACT-IDENTITY: module_sha256=3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867 package_manifest_sha256=04db4d68640eb9d7bffb992cdd2aee3c3faa5e8dd04f61ccc3278f97ab80787e fixture_sha256=a8f3e9eb6a3a43ad4e0f36f4b9c359509afb3f15a91e4c8cf939e7ab1bb4478a fixture_bytes=32768 header_revision=ae22debd425c33fe355ac2e51d9a140d7e8b3fa6 header_sha256=469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da
+```
+
+No module source change is made during or after this re-run: the only edits after
+the pin are the evidence record and `checks/` (the provenance test and a
+pre-existing archive-path fix in `phase21_owner_smoke.py`/`phase21_transaction_test.py`),
+so the module identity stays `3ab718b8...` and the tree is clean.
