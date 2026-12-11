@@ -2199,7 +2199,7 @@ in the required lane, so the install-free required lane stays at 53 rows and nei
 
 | id | lane | rung | timeout_s | control token | what it catches |
 |----|------|------|-----------|---------------|-----------------|
-| `libretro-boot` | owner-local | L4 | 300 | `libretro.boot-control-detected` | the exact optional module stops delivering the boot-envelope guest's report, progress, frame, input and audio as separate signals, a refused load changes a live session, a signal control stops failing for its intended reason, the frame-at/audio-export capture cases, the fault-line/fault-absence assertions or the all-unset behavioural identity (no capture file, log line or allocation, unchanged delivery) stop proving their contract, or the save-state case stops proving ROM-only LoROM round-trip parity (size 528476, the superfriendo-save-v1 header, four following frames' video and audio digests), the battery-profile refusal, the wrong-length/corrupt-CRC/different-content refusals or the five save-state controls; the tested module's SHA-256 or byte size changes during the case |
+| `libretro-boot` | owner-local | L4 | 300 | `libretro.boot-control-detected` | the exact optional module stops delivering the boot-envelope guest's report, progress, frame, input and audio as separate signals, stops delivering the 121-frame `boot-live` guest's report, motion, colour and non-silent audio or its static/muted `boot-live-control` through the exact module, a refused load changes a live session, a signal control stops failing for its intended reason, the frame-at/audio-export capture cases, the fault-line/fault-absence assertions or the all-unset behavioural identity (no capture file, log line or allocation, unchanged delivery) stop proving their contract, or the save-state case stops proving ROM-only LoROM round-trip parity (size 528476, the superfriendo-save-v1 header, four following frames' video and audio digests), the battery-profile refusal, the wrong-length/corrupt-CRC/different-content refusals or the five save-state controls, or a `live-colour`/`live-motion`/`live-tone` mutation or the `boot-live-control-control` case stops failing for its intended reason; the tested module's SHA-256 or byte size changes during the case |
 
 Five separate signals. `libretro.boot-guest` asserts the run=7 `superfriendo:guest` report; `libretro.boot-status` asserts the
 `superfriendo:progress` ticks/delta/reported/frames/events line for each run; `libretro.boot-video` asserts the frame-6 XRGB frame
@@ -2211,6 +2211,18 @@ byte-identical to a fresh unchallenged session over the same nine-run window. Ea
 control under `--control`; each must fail for its own signal reason (`libretro.boot-<signal>`, printed as a `CONTROL:`
 line so the control log's only `FAIL-REASON` line is the token), and the run ends with
 `FAIL-REASON: libretro.boot-control-detected` and exit 1.
+
+Live guest (W-1). `libretro.boot-live` runs the extended `boot-live` guest for 121 frames through the exact
+module and asserts the direct-core report/progress/input/audio-count signals, the whole last frame, the
+per-run `superfriendo:audio` ring bookkeeping with the direct-core `nonzero=` counts, the hand-derived colour
+step at `video.f16`/`f17`, the motion at `video.f119`/`f120` and the unchanged BG3/backdrop pixels, and at least
+60,000 non-silent audio frames. `libretro.boot-live-control` runs the static/muted `boot-live-control` ROM for
+the same 121 frames and requires the same direct-core signals and whole frame, silence (`nonzero=0`) and no
+colour step or motion (the static OBJ pixel at `(8,72)` is equal at `f16`/`f17` and `f119`/`f120`). Under
+`--control`, `live-colour`, `live-motion` and `live-tone` each flip exactly one live expectation (they must fail
+as `libretro.boot-live-<name>`), and `boot-live-control-control` runs the control ROM with one equality inverted
+(exit 1 as `libretro.boot-live-control`), so neither live case is vacuous. This closes the v1.7 audit W-1: the
+extended guest is proven through the exact module, not only through the owner-observed run or the installed consumer.
 
 Save-state parity. `libretro.boot-save-state` loads the same base boot ROM, runs three frames, requires
 `retro_serialize_size` = 528476, serializes the experimental `superfriendo-save-v1` snapshot (magic `XKQS`, version 1,

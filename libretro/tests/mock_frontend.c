@@ -2590,12 +2590,24 @@ typedef enum boot_variant {
   BOOT_VARIANT_BASE = 0,
   BOOT_VARIANT_TILE16 = 1,
   BOOT_VARIANT_MOSAIC = 2,
-  BOOT_VARIANT_LIVE = 3
+  BOOT_VARIANT_LIVE = 3,
+  /* The static/muted control for the live guest: same 121-frame session, no motion, no colour step, silence. */
+  BOOT_VARIANT_LIVE_CONTROL = 4
 } boot_variant;
 
 static uint32_t boot_variant_frames(boot_variant variant) {
-  return variant == BOOT_VARIANT_LIVE ? BOOT_LIVE_FRAMES : BOOT_FRAMES;
+  return (variant == BOOT_VARIANT_LIVE || variant == BOOT_VARIANT_LIVE_CONTROL) ? BOOT_LIVE_FRAMES
+                                                                                : BOOT_FRAMES;
 }
+
+/* Live-specific expectation flips for the boot-control case (W-1): each flips exactly one live expectation
+ * so the exact module's live run must fail for its own named reason. */
+typedef enum boot_live_mutation {
+  BOOT_LIVE_NONE = 0,
+  BOOT_LIVE_COLOUR, /* flip the f17 colour-after pixel */
+  BOOT_LIVE_MOTION, /* flip the f120 motion-right-arrives pixel */
+  BOOT_LIVE_TONE    /* invert the non-silent-audio threshold */
+} boot_live_mutation;
 
 static int boot_last_log_line(char *out, size_t capacity, const char *prefix) {
   const char *cursor = g_mock.logs;
@@ -2788,52 +2800,66 @@ static int check_boot_status(boot_signal mutation, boot_variant variant) {
 }
 
 typedef struct boot_named_pixel {
+  uint32_t frame; /* the 0-based video frame index (video.fN) the pixel is asserted on */
   uint32_t x;
   uint32_t y;
   uint32_t pixel;
 } boot_named_pixel;
 
-/* Video: the variant's callbacks; the last asserted frame equals the direct-core raw frame under to_xrgb,
- * and the hand-derived named coordinates match their authored constants for the selected variant. The video
- * mutation flips the first named pixel (base: (80,40) = 0x168b instead of 0x168a). The live guest's
- * hand-derived motion/colour pixels are added in Task 2; until then it asserts only the whole-frame
- * direct-core oracle. */
-static int check_boot_video(boot_signal mutation, boot_variant variant) {
+/* Video: the variant's callbacks; each named pixel is read from its own frame, and the last frame equals the
+ * direct-core raw frame under to_xrgb. The generic video mutation flips the first named pixel (base:
+ * (80,40) = 0x168b instead of 0x168a); the live-colour and live-motion mutations flip exactly one live
+ * expectation. The live table is fixtures/boot/expected-boot-live-pixels.expect verbatim (hand-derived). */
+static int check_boot_video(boot_signal mutation, boot_variant variant, boot_live_mutation live) {
   static const boot_named_pixel base_named[] = {
-    {80u, 40u, UINT32_C(0x168a)},   /* boot-bg1 */
-    {128u, 112u, UINT32_C(0x20c4)}, /* boot-bg2 */
-    {192u, 112u, UINT32_C(0x03ff)}, /* boot-bg3 */
-    {232u, 72u, UINT32_C(0x7c1f)},  /* boot-obj */
-    {248u, 112u, UINT32_C(0x6208)}, /* boot-backdrop */
-    {32u, 0u, UINT32_C(0x168a)},    /* boot-hdma-start */
-    {32u, 112u, UINT32_C(0x328a)},  /* boot-hdma-mid */
-    {32u, 207u, UINT32_C(0x468a)},  /* boot-hdma-end */
-    {32u, 223u, UINT32_C(0x468a)},  /* boot-hdma-held */
-    {16u, 48u, UINT32_C(0x228a)},   /* boot-math-inside */
-    {80u, 48u, UINT32_C(0x168a)}    /* boot-math-outside */
+    {6u, 80u, 40u, UINT32_C(0x168a)},   /* boot-bg1 */
+    {6u, 128u, 112u, UINT32_C(0x20c4)}, /* boot-bg2 */
+    {6u, 192u, 112u, UINT32_C(0x03ff)}, /* boot-bg3 */
+    {6u, 232u, 72u, UINT32_C(0x7c1f)},  /* boot-obj */
+    {6u, 248u, 112u, UINT32_C(0x6208)}, /* boot-backdrop */
+    {6u, 32u, 0u, UINT32_C(0x168a)},    /* boot-hdma-start */
+    {6u, 32u, 112u, UINT32_C(0x328a)},  /* boot-hdma-mid */
+    {6u, 32u, 207u, UINT32_C(0x468a)},  /* boot-hdma-end */
+    {6u, 32u, 223u, UINT32_C(0x468a)},  /* boot-hdma-held */
+    {6u, 16u, 48u, UINT32_C(0x228a)},   /* boot-math-inside */
+    {6u, 80u, 48u, UINT32_C(0x168a)}    /* boot-math-outside */
   };
   /* fixtures/boot/expected-boot-tile16-pixels.expect: 12 quadrants on video.f6 (BG1/BG2/BG3 top-left + +1/+16/+17). */
   static const boot_named_pixel tile16_named[] = {
-    {0u, 0u, UINT32_C(0x001f)},     /* tile16-bg1-tl */
-    {8u, 0u, UINT32_C(0x03e0)},     /* tile16-bg1-tr */
-    {0u, 8u, UINT32_C(0x7c00)},     /* tile16-bg1-bl */
-    {8u, 8u, UINT32_C(0x03ff)},     /* tile16-bg1-br */
-    {32u, 0u, UINT32_C(0x0110)},    /* tile16-bg2-tl */
-    {40u, 0u, UINT32_C(0x2200)},    /* tile16-bg2-tr */
-    {32u, 8u, UINT32_C(0x4008)},    /* tile16-bg2-bl */
-    {40u, 8u, UINT32_C(0x4210)},    /* tile16-bg2-br */
-    {64u, 0u, UINT32_C(0x0018)},    /* tile16-bg3-tl */
-    {72u, 0u, UINT32_C(0x0300)},    /* tile16-bg3-tr */
-    {64u, 8u, UINT32_C(0x6000)},    /* tile16-bg3-bl */
-    {72u, 8u, UINT32_C(0x6208)}     /* tile16-bg3-br (transparent +17 -> backdrop) */
+    {6u, 0u, 0u, UINT32_C(0x001f)},     /* tile16-bg1-tl */
+    {6u, 8u, 0u, UINT32_C(0x03e0)},     /* tile16-bg1-tr */
+    {6u, 0u, 8u, UINT32_C(0x7c00)},     /* tile16-bg1-bl */
+    {6u, 8u, 8u, UINT32_C(0x03ff)},     /* tile16-bg1-br */
+    {6u, 32u, 0u, UINT32_C(0x0110)},    /* tile16-bg2-tl */
+    {6u, 40u, 0u, UINT32_C(0x2200)},    /* tile16-bg2-tr */
+    {6u, 32u, 8u, UINT32_C(0x4008)},    /* tile16-bg2-bl */
+    {6u, 40u, 8u, UINT32_C(0x4210)},    /* tile16-bg2-br */
+    {6u, 64u, 0u, UINT32_C(0x0018)},    /* tile16-bg3-tl */
+    {6u, 72u, 0u, UINT32_C(0x0300)},    /* tile16-bg3-tr */
+    {6u, 64u, 8u, UINT32_C(0x6000)},    /* tile16-bg3-bl */
+    {6u, 72u, 8u, UINT32_C(0x6208)}     /* tile16-bg3-br (transparent +17 -> backdrop) */
   };
   /* fixtures/boot/expected-boot-mosaic-pixels.expect: origin, actual-pixel window in/out, OBJ, asymmetric enable. */
   static const boot_named_pixel mosaic_named[] = {
-    {7u, 0u, UINT32_C(0x20c4)},     /* mosaic-origin */
-    {63u, 112u, UINT32_C(0x3cc4)},  /* mosaic-window-inside */
-    {64u, 112u, UINT32_C(0x20c4)},  /* mosaic-window-outside */
-    {63u, 100u, UINT32_C(0x7c1f)},  /* mosaic-obj */
-    {160u, 112u, UINT32_C(0x03ff)}  /* mosaic-asym-bg3 */
+    {6u, 7u, 0u, UINT32_C(0x20c4)},     /* mosaic-origin */
+    {6u, 63u, 112u, UINT32_C(0x3cc4)},  /* mosaic-window-inside */
+    {6u, 64u, 112u, UINT32_C(0x20c4)},  /* mosaic-window-outside */
+    {6u, 63u, 100u, UINT32_C(0x7c1f)},  /* mosaic-obj */
+    {6u, 160u, 112u, UINT32_C(0x03ff)}  /* mosaic-asym-bg3 */
+  };
+  /* fixtures/boot/expected-boot-live-pixels.expect verbatim: colour step at f16/f17, motion at f119/f120,
+   * and unchanged BG3/backdrop pixels. Index 1 is the colour-after pixel; index 5 the motion-right-arrives. */
+  static const boot_named_pixel live_named[] = {
+    {16u, 72u, 72u, UINT32_C(0x7c1f)},   /* live-colour-before */
+    {17u, 72u, 72u, UINT32_C(0x7fe0)},   /* live-colour-after */
+    {119u, 218u, 72u, UINT32_C(0x001f)}, /* live-motion-left-leaves */
+    {120u, 218u, 72u, UINT32_C(0x03ff)}, /* live-motion-left-gone */
+    {119u, 234u, 72u, UINT32_C(0x6208)}, /* live-motion-right-before */
+    {120u, 234u, 72u, UINT32_C(0x001f)}, /* live-motion-right-arrives */
+    {120u, 228u, 72u, UINT32_C(0x001f)}, /* live-final-colour */
+    {119u, 192u, 112u, UINT32_C(0x03ff)},/* live-bg3-unchanged-start */
+    {120u, 192u, 112u, UINT32_C(0x03ff)},/* live-bg3-unchanged-end */
+    {120u, 248u, 112u, UINT32_C(0x6208)} /* live-backdrop-unchanged */
   };
   const boot_named_pixel *named;
   uint32_t named_count;
@@ -2845,7 +2871,9 @@ static int check_boot_video(boot_signal mutation, boot_variant variant) {
     case BOOT_VARIANT_MOSAIC:
       named = mosaic_named; named_count = (uint32_t)(sizeof mosaic_named / sizeof mosaic_named[0]); break;
     case BOOT_VARIANT_LIVE:
-      named = NULL; named_count = 0u; break; /* Task 2 adds the live hand-derived table. */
+      named = live_named; named_count = (uint32_t)(sizeof live_named / sizeof live_named[0]); break;
+    case BOOT_VARIANT_LIVE_CONTROL:
+      named = NULL; named_count = 0u; break; /* static: only the whole-frame oracle, no motion pixels */
     default:
       named = base_named; named_count = (uint32_t)(sizeof base_named / sizeof base_named[0]); break;
   }
@@ -2854,8 +2882,11 @@ static int check_boot_video(boot_signal mutation, boot_variant variant) {
   for (i = 0u; i < named_count; ++i) {
     uint32_t pixel = named[i].pixel;
     uint32_t at = named[i].y * MOCK_WIDTH + named[i].x;
-    if (mutation == BOOT_SIGNAL_VIDEO && i == 0u) pixel ^= 1u;
-    if (g_boot.xrgb[last][at] != to_xrgb((uint16_t)pixel)) return 0;
+    if ((mutation == BOOT_SIGNAL_VIDEO && i == 0u) ||
+        (live == BOOT_LIVE_COLOUR && i == 1u) ||
+        (live == BOOT_LIVE_MOTION && i == 5u))
+      pixel ^= 1u;
+    if (g_boot.xrgb[named[i].frame][at] != to_xrgb((uint16_t)pixel)) return 0;
   }
   for (i = 0u; i < MOCK_PIXELS; ++i) {
     uint16_t raw = read_u16le(&g_boot_expected[last].video[(size_t)i * 2u]);
@@ -2902,9 +2933,10 @@ static uint32_t boot_audio_nonzero(const uint8_t *bytes, uint32_t samples) {
  * it appends the run's samples, offers the contiguous span and the mock accepts all of it, so offered,
  * accepted and pending depend on the ring position and the per-run samples, not just the descriptor. This
  * models that ring exactly and derives the per-run nonzero= field from the direct-core audio, so the base
- * variants stay all-zero (nonzero=0) and the live guest's tone is asserted without a live-specific branch.
- * The audio mutation expects one extra accepted frame on the last run. */
-static int check_boot_audio(boot_signal mutation, boot_variant variant) {
+ * and static/muted variants stay all-zero (nonzero=0) and the live guest's tone is asserted without a
+ * live-specific branch. The audio mutation expects one extra accepted frame on the last run; the live-tone
+ * mutation inverts the non-silent-audio threshold. */
+static int check_boot_audio(boot_signal mutation, boot_variant variant, boot_live_mutation live) {
   char expected[512];
   uint32_t frame;
   size_t i;
@@ -2912,7 +2944,6 @@ static int check_boot_audio(boot_signal mutation, boot_variant variant) {
   uint32_t head = 0u;
   uint32_t pending = 0u;
   uint64_t total = 0u;
-  uint64_t expected_nonzero_total = 0u;
   uint64_t captured_nonzero_total = 0u;
   if (g_boot.audio_batch_calls != frames || g_boot.callback_errors != 0u) return 0;
   for (frame = 0u; frame < frames; ++frame) {
@@ -2939,12 +2970,16 @@ static int check_boot_audio(boot_signal mutation, boot_variant variant) {
     if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL)
       return 0;
     total += samples;
-    expected_nonzero_total += nonzero;
   }
   if (g_boot.audio_accepted_frames != total || g_boot.audio_captured_frames != (size_t)total) return 0;
   for (i = 0u; i < g_boot.audio_captured_frames; ++i)
     if (g_boot.audio[i * 2u] != 0 || g_boot.audio[i * 2u + 1u] != 0) captured_nonzero_total++;
-  return captured_nonzero_total == expected_nonzero_total;
+  if (variant == BOOT_VARIANT_LIVE) {
+    /* The authored live-audio-nonzero threshold (expected-boot-live.expect); live-tone inverts it. */
+    if (live == BOOT_LIVE_TONE) return captured_nonzero_total == 0u;
+    return captured_nonzero_total >= 60000u;
+  }
+  return captured_nonzero_total == 0u; /* base/tile16/mosaic/static control: silence */
 }
 
 /* Run the positive checks in a fixed order, printing one TAP line per signal. Returns the first failed
@@ -2956,9 +2991,9 @@ static boot_signal run_boot_checks(boot_signal mutation, boot_variant variant) {
     switch (signal) {
       case BOOT_SIGNAL_GUEST: ok = check_boot_guest(mutation, variant); break;
       case BOOT_SIGNAL_STATUS: ok = check_boot_status(mutation, variant); break;
-      case BOOT_SIGNAL_VIDEO: ok = check_boot_video(mutation, variant); break;
+      case BOOT_SIGNAL_VIDEO: ok = check_boot_video(mutation, variant, BOOT_LIVE_NONE); break;
       case BOOT_SIGNAL_INPUT: ok = check_boot_input(mutation, variant); break;
-      case BOOT_SIGNAL_AUDIO: ok = check_boot_audio(mutation, variant); break;
+      case BOOT_SIGNAL_AUDIO: ok = check_boot_audio(mutation, variant, BOOT_LIVE_NONE); break;
       default: break;
     }
     if (ok == 0) {
@@ -3140,13 +3175,13 @@ typedef enum boot_export_control {
  * BG1 raw 0x168a -> 0x5525, BG2 raw 0x20c4 -> 0x2188, BG3 raw 0x03ff -> 0xFFE0, OBJ raw 0x7c1f -> 0xF81F,
  * backdrop raw 0x6208 -> 0x4438, gradient mid raw 0x328a -> 0x552C, gradient end raw 0x468a -> 0x5531. */
 static const boot_named_pixel boot_export_named[] = {
-  {80u, 40u, UINT32_C(0x5525)},
-  {128u, 112u, UINT32_C(0x2188)},
-  {192u, 112u, UINT32_C(0xFFE0)},
-  {232u, 72u, UINT32_C(0xF81F)},
-  {248u, 112u, UINT32_C(0x4438)},
-  {32u, 112u, UINT32_C(0x552C)},
-  {32u, 207u, UINT32_C(0x5531)}
+  {0u, 80u, 40u, UINT32_C(0x5525)},
+  {0u, 128u, 112u, UINT32_C(0x2188)},
+  {0u, 192u, 112u, UINT32_C(0xFFE0)},
+  {0u, 232u, 72u, UINT32_C(0xF81F)},
+  {0u, 248u, 112u, UINT32_C(0x4438)},
+  {0u, 32u, 112u, UINT32_C(0x552C)},
+  {0u, 32u, 207u, UINT32_C(0x5531)}
 };
 
 /* Validate the sidecar at presence_path and the seven-frame delivery. Returns the set of failed assertion
@@ -3965,7 +4000,7 @@ static int run_boot_audio_export_case(const char *module_path, const char *fault
   api.unload_game();
   bits = check_boot_audio_export(audio_path, BOOT_FRAMES, &assertions_ran);
   if (bits != 0u || assertions_ran == 0) goto evidence;
-  if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto evidence;
+  if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE, BOOT_LIVE_NONE)) goto evidence;
   if (sram_refusal_log_count("superfriendo:audio-export capped runs=7\n") != 1) goto evidence;
   if (sram_refusal_log_count("superfriendo:error code=audio-export") != 0) goto evidence;
   printf("ok 1 - libretro.boot-audio-export\n");
@@ -4112,7 +4147,7 @@ static int run_boot_audio_export_control(const char *module_path, const char *fa
       if (lstat(audio_path, &info) == 0 || errno != ENOENT) goto missed;
       if (sram_refusal_log_count("superfriendo:error code=audio-export") != 0) goto missed;
       if (sram_refusal_log_count("superfriendo:audio-export") != 0) goto missed;
-      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE, BOOT_LIVE_NONE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_SHORT:
       if (lstat(audio_path, &info) != 0) goto missed;
@@ -4124,7 +4159,7 @@ static int run_boot_audio_export_control(const char *module_path, const char *fa
       if ((bits & BOOT_AUDIO_EXPORT_CHECK_SIZE) == 0u ||
           (bits & BOOT_AUDIO_EXPORT_CHECK_DELIVERY) != 0u || assertions_ran == 0)
         goto missed;
-      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE, BOOT_LIVE_NONE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_FORMAT:
       if (lstat(audio_path, &info) != 0) goto missed;
@@ -4133,19 +4168,19 @@ static int run_boot_audio_export_control(const char *module_path, const char *fa
       if ((bits & BOOT_AUDIO_EXPORT_CHECK_BYTES) == 0u ||
           (bits & BOOT_AUDIO_EXPORT_CHECK_DELIVERY) != 0u || assertions_ran == 0)
         goto missed;
-      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE, BOOT_LIVE_NONE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_REFUSED:
       if (sram_refusal_log_count("superfriendo:error code=audio-export reason=repo-path\n") != 1) goto missed;
       if (lstat(repo_path, &info) == 0 || errno != ENOENT) goto missed;
-      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE, BOOT_LIVE_NONE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_CAP:
       if (lstat(audio_path, &info) != 0) goto missed;
       bits = check_boot_audio_export(audio_path, expected_runs, &assertions_ran);
       if (bits != 0u || assertions_ran == 0) goto missed;
       if (sram_refusal_log_count("superfriendo:audio-export capped runs=2\n") != 1) goto missed;
-      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto missed;
+      if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE, BOOT_LIVE_NONE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_REJECT:
       bits = check_boot_audio_export(audio_path, BOOT_FRAMES, &assertions_ran);
@@ -4179,11 +4214,139 @@ cleanup:
  * its own FAIL-REASON: libretro.boot-<signal> and exits 1; a missed mutation prints
  * FAIL-REASON: libretro.boot-control-missed SIGNAL and exits 2. A setup failure reports the guest signal but
  * must not satisfy a control: detection also requires that at least one check actually ran. */
+static void boot_close_modules(void *module, void *fault_module) {
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+    (void)dlclose(module);
+  }
+  if (fault_module != NULL) (void)dlclose(fault_module);
+}
+
+/* Open a live/static-control session: read the content, build the direct-core expectation for the 121-frame
+ * variant, load the exact module and fault module, and run the positive session to completion. The caller
+ * then evaluates the checks against g_mock/g_boot and finally calls boot_close_modules. Returns 1 on a
+ * completed session, 0 on any setup failure. */
+static int boot_live_open(const char *module_path, const char *fault_path, const char *content_path,
+                          boot_variant variant, mock_api *api, struct retro_game_info *game,
+                          void **module_out, void **fault_module_out) {
+  size_t content_size = 0u;
+  void *module = NULL;
+  void *fault_module = NULL;
+  uint32_t run;
+  uint32_t frames = boot_variant_frames(variant);
+  *module_out = NULL;
+  *fault_module_out = NULL;
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_boot_capture();
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto fail;
+  g_content_size = content_size;
+  if (!load_boot_expected(MOCK_INPUT_PASS, variant)) goto fail;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || fault_module == NULL || !load_api(module, api) ||
+      api->api_version() != RETRO_API_VERSION) goto fail;
+  if (!boot_begin_session(api, game, MOCK_INPUT_PASS)) goto fail;
+  for (run = 0u; run < frames; ++run) run_mock(api);
+  *module_out = module;
+  *fault_module_out = fault_module;
+  return 1;
+fail:
+  boot_close_modules(module, fault_module);
+  return 0;
+}
+
+/* --case boot-live-control: the static/muted control ROM runs the same 121-frame session through the exact
+ * module. It must reproduce the direct-core report/progress/input/audio-count and whole last frame, deliver
+ * silence, and show no colour step or motion: the static 16x16 OBJ pixel at (8,72) is unchanged across the
+ * f16/f17 and f119/f120 pairs. `inverted` flips one equality so the case must fail; --case
+ * boot-live-control-control proves the control is not vacuous. */
+static int run_boot_live_control_case(const char *module_path, const char *fault_path,
+                                      const char *content_path, int inverted) {
+  mock_api api;
+  struct retro_game_info game = {0};
+  void *module = NULL;
+  void *fault_module = NULL;
+  uint32_t at = 72u * MOCK_WIDTH + 8u; /* inside the static OBJ at x 0, lines 64..79 */
+  uint32_t c16, c17, c119, c120;
+  int ok = 0;
+  if (!boot_live_open(module_path, fault_path, content_path, BOOT_VARIANT_LIVE_CONTROL, &api, &game,
+                      &module, &fault_module))
+    return 2;
+  if (check_boot_guest(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE_CONTROL) &&
+      check_boot_status(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE_CONTROL) &&
+      check_boot_video(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE_CONTROL, BOOT_LIVE_NONE) &&
+      check_boot_input(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE_CONTROL) &&
+      check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE_CONTROL, BOOT_LIVE_NONE)) {
+    c16 = g_boot.xrgb[16u][at];
+    c17 = g_boot.xrgb[17u][at];
+    c119 = g_boot.xrgb[119u][at];
+    c120 = g_boot.xrgb[120u][at];
+    if (inverted)
+      ok = c16 != c17; /* one equality inverted: the static pixel does not step, so this must fail */
+    else
+      ok = c16 == c17 && c119 == c120 && c16 == to_xrgb(UINT16_C(0x7c1f));
+  }
+  boot_close_modules(module, fault_module);
+  if (ok) {
+    printf("ok 1 - libretro.boot-live-control\n");
+    return 0;
+  }
+  printf("not ok 1 - libretro.boot-live-control\n");
+  fprintf(stderr, "FAIL-REASON: libretro.boot-live-control\n");
+  return 1;
+}
+
+/* --case boot-control live-colour|live-motion|live-tone: run the positive live ROM, confirm every live
+ * signal holds, then flip exactly one live expectation. The case must fail for its own named reason; a
+ * mutation that is not detected prints boot-control-missed and exits 2. */
+static int run_boot_live_mutation_control(const char *module_path, const char *fault_path,
+                                          const char *content_path, const char *name,
+                                          boot_live_mutation live) {
+  mock_api api;
+  struct retro_game_info game = {0};
+  void *module = NULL;
+  void *fault_module = NULL;
+  int detected = 0;
+  if (!boot_live_open(module_path, fault_path, content_path, BOOT_VARIANT_LIVE, &api, &game,
+                      &module, &fault_module))
+    return 2;
+  if (check_boot_guest(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE) &&
+      check_boot_status(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE) &&
+      check_boot_video(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE, BOOT_LIVE_NONE) &&
+      check_boot_input(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE) &&
+      check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE, BOOT_LIVE_NONE)) {
+    if (live == BOOT_LIVE_TONE)
+      detected = !check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE, BOOT_LIVE_TONE);
+    else
+      detected = !check_boot_video(BOOT_SIGNAL_NONE, BOOT_VARIANT_LIVE, live);
+  }
+  boot_close_modules(module, fault_module);
+  if (detected) {
+    printf("not ok 1 - libretro.boot-%s\n", name);
+    fprintf(stderr, "FAIL-REASON: libretro.boot-%s\n", name);
+    return 1;
+  }
+  fprintf(stderr, "FAIL-REASON: libretro.boot-control-missed %s\n", name);
+  return 2;
+}
+
 static int run_boot_control(const char *module_path, const char *fault_path,
                             const char *content_path, const char *signal_name) {
   boot_signal mutation;
   boot_signal failed = BOOT_SIGNAL_NONE;
   int checks_ran = 0;
+  if (strcmp(signal_name, "live-colour") == 0)
+    return run_boot_live_mutation_control(module_path, fault_path, content_path, signal_name,
+                                          BOOT_LIVE_COLOUR);
+  if (strcmp(signal_name, "live-motion") == 0)
+    return run_boot_live_mutation_control(module_path, fault_path, content_path, signal_name,
+                                          BOOT_LIVE_MOTION);
+  if (strcmp(signal_name, "live-tone") == 0)
+    return run_boot_live_mutation_control(module_path, fault_path, content_path, signal_name,
+                                          BOOT_LIVE_TONE);
   if (strcmp(signal_name, "guest") == 0) mutation = BOOT_SIGNAL_GUEST;
   else if (strcmp(signal_name, "status") == 0) mutation = BOOT_SIGNAL_STATUS;
   else if (strcmp(signal_name, "video") == 0) mutation = BOOT_SIGNAL_VIDEO;
@@ -4840,7 +5003,7 @@ static int run_boot_unset_identity_case(const char *module_path, const char *fau
   if (g_mock.video_calls != BOOT_FRAMES || g_mock.duplicate_video_calls != 0u) goto evidence;
   if (g_boot.audio_offered_frames != expected_audio_frames ||
       g_boot.audio_accepted_frames != expected_audio_frames) goto evidence;
-  if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE)) goto evidence;
+  if (!check_boot_audio(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE, BOOT_LIVE_NONE)) goto evidence;
   if (run_boot_checks(BOOT_SIGNAL_NONE, BOOT_VARIANT_BASE) != BOOT_SIGNAL_NONE) goto evidence;
 
   /* Session B: the same session with a frame-at target refused by the git-work-tree rule. The .git must
@@ -5199,6 +5362,10 @@ int main(int argc, char **argv) {
     return run_boot_case(argv[3], argv[4], argv[5], BOOT_VARIANT_MOSAIC);
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-live") == 0)
     return run_boot_case(argv[3], argv[4], argv[5], BOOT_VARIANT_LIVE);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-live-control") == 0)
+    return run_boot_live_control_case(argv[3], argv[4], argv[5], 0);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-live-control-control") == 0)
+    return run_boot_live_control_case(argv[3], argv[4], argv[5], 1);
   if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-control") == 0)
     return run_boot_control(argv[3], argv[4], argv[5], argv[6]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-export") == 0)
@@ -5229,7 +5396,7 @@ int main(int argc, char **argv) {
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: superfriendo_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic|boot-live MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-save-state MODULE FAULT_MODULE CONTENT | --case boot-save-state-control MODULE FAULT_MODULE CONTENT size|roundtrip|battery|refusal|no-session | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: superfriendo_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic|boot-live|boot-live-control|boot-live-control-control MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session|live-colour|live-motion|live-tone | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-save-state MODULE FAULT_MODULE CONTENT | --case boot-save-state-control MODULE FAULT_MODULE CONTENT size|roundtrip|battery|refusal|no-session | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;

@@ -2,7 +2,8 @@
 # checks/libretro-boot.sh - the exact Libretro module loads the original boot-envelope guest through the
 # relocated package and delivers the guest report, machine progress, video frame, input mask and audio
 # stream as separate observations, with a refused load leaving a live session intact and a per-signal
-# changed-input control (BOOT-05, plan 24-05).
+# changed-input control (BOOT-05, plan 24-05). The 121-frame boot-live guest (motion, colour, non-silent
+# audio) and its static/muted boot-live-control are proven through the same exact module (W-1, plan 38-01).
 # Usage: libretro-boot.sh [--control]
 # Lane: owner-local (rung L4).
 # Prerequisites: the pinned cc65 prefix (scripts/cc65-toolchain.sh --verify; absent -> exit 2 with the
@@ -31,6 +32,8 @@
 #          libretro.boot-unset-identity
 #          libretro.boot-save-state
 #          libretro.boot-save-state-setup
+#          libretro.boot-live-control
+#          libretro.boot-live-colour libretro.boot-live-motion libretro.boot-live-tone
 #          libretro.boot-control-not-detected libretro.boot-control-detected
 set -u
 LC_ALL=C; export LC_ALL
@@ -69,7 +72,7 @@ cleanup() {
     echo 'CLEANUP: task-owned libretro boot directory removed'
   fi
   if [ "${CONTROL_DETECTED:-0}" = 1 ]; then
-    echo 'FAIL-REASON: libretro.boot-control-detected every boot signal, frame-export, frame-at, audio-export and save-state control failed for its intended reason'
+    echo 'FAIL-REASON: libretro.boot-control-detected every boot signal, frame-export, frame-at, audio-export, save-state and live control failed for its intended reason'
   fi
   exit "$status"
 }
@@ -93,18 +96,21 @@ fi
 
 # ---- build the pinned variant ROMs and verify their identity and the committed expectations
 # The positive variants boot, boot-tile16, boot-mosaic and boot-live each have their own ROM pin; the exact
-# module must deliver every one of them. The live guest (W-1) runs 121 frames; the base variants run 7.
+# module must deliver every one of them. The live guest (W-1) runs 121 frames; the base variants run 7. The
+# static/muted boot-live-control ROM is built too (it has a recording but no expected-<v>.expect file).
 # Controls stay ROM-only (boot-cases.sh).
 VARIANTS="boot boot-tile16 boot-mosaic boot-live"
+BUILD_VARIANTS="$VARIANTS boot-live-control"
 pin_for() {
   case "$1" in
     boot) echo rom.sha256 ;;
     boot-tile16) echo rom-tile16.sha256 ;;
     boot-mosaic) echo rom-mosaic.sha256 ;;
     boot-live) echo rom-live.sha256 ;;
+    boot-live-control) echo rom-live-control.sha256 ;;
   esac
 }
-for v in $VARIANTS; do
+for v in $BUILD_VARIANTS; do
   /bin/bash "$ROOT/scripts/build-boot.sh" --out "$W/$v" --variant "$v" >"$W/$v-build.log" 2>&1
   build_rc=$?
   if [ "$build_rc" -ne 0 ]; then
@@ -137,6 +143,14 @@ if [ "$live_expected_rc" -eq 2 ]; then
   exit 2
 fi
 [ "$live_expected_rc" -eq 0 ] || exit 1
+# The muted control has no expected-<v>.expect file; its committed recording still binds to the pin and model.
+/bin/bash "$ROOT/scripts/boot-expected.sh" --check-recording boot-live-control
+control_rec_rc=$?
+if [ "$control_rec_rc" -eq 2 ]; then
+  echo 'ENV: libretro.boot control recording check could not run (missing C17 compiler)' >&2
+  exit 2
+fi
+[ "$control_rec_rc" -eq 0 ] || exit 1
 
 # ---- prepare the relocated package, exact module and mock outside the source tree
 PREPARED="$W/prepared"
@@ -180,6 +194,22 @@ for v in $VARIANTS; do
     boot_index=$((boot_index + 1))
   done
 done
+
+# ---- static/muted control (W-1): the control ROM runs the same 121-frame session through the exact module.
+# It must reproduce the direct-core report/progress/input/audio-count and whole last frame, deliver silence,
+# and show no colour step or motion (the static OBJ pixel is unchanged across the frame pairs).
+echo "libretro-boot: case=boot-live-control"
+if MOCK_RESULT=$("$MOCK" --case boot-live-control "$MODULE" "$FAULT_MODULE" "$W/boot-live-control/boot-guest.sfc" 2>&1); then
+  printf '%s\n' "$MOCK_RESULT"
+else
+  printf '%s\n' "$MOCK_RESULT" >&2
+  echo 'FAIL-REASON: libretro.boot-live-control' >&2
+  exit 1
+fi
+printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-live-control' || {
+  echo 'FAIL-REASON: libretro.boot-live-control' >&2
+  exit 1
+}
 
 # ---- save-state parity (VHA): the exact module returns 528476 for a loaded ROM-only LoROM machine,
 # serializes the superfriendo-save-v1 header, refuses every reachable bad save state without changing the machine,
@@ -400,9 +430,34 @@ if [ "$CONTROL" = 1 ]; then
       exit 1
     fi
   done
+  # Live controls (W-1): against the live ROM, each of live-colour/live-motion/live-tone flips exactly one
+  # live expectation so the case must fail for its own named reason. The boot-live-control-control case runs
+  # the static/muted control ROM with one equality inverted, so it must fail as libretro.boot-live-control.
+  for live_control in live-colour live-motion live-tone; do
+    echo "libretro-boot: running the $live_control live control"
+    CONTROL_RESULT=$("$MOCK" --case boot-control "$MODULE" "$FAULT_MODULE" \
+      "$W/boot-live/boot-guest.sfc" "$live_control" 2>&1)
+    CONTROL_STATUS=$?
+    printf '%s\n' "$CONTROL_RESULT" | sed 's/^FAIL-REASON: /CONTROL: /'
+    if [ "$CONTROL_STATUS" -ne 1 ] ||
+       ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx "FAIL-REASON: libretro.boot-$live_control"; then
+      echo "FAIL-REASON: libretro.boot-control-not-detected signal=$live_control" >&2
+      exit 1
+    fi
+  done
+  echo "libretro-boot: running the boot-live-control-control"
+  CONTROL_RESULT=$("$MOCK" --case boot-live-control-control "$MODULE" "$FAULT_MODULE" \
+    "$W/boot-live-control/boot-guest.sfc" 2>&1)
+  CONTROL_STATUS=$?
+  printf '%s\n' "$CONTROL_RESULT" | sed 's/^FAIL-REASON: /CONTROL: /'
+  if [ "$CONTROL_STATUS" -ne 1 ] ||
+     ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx "FAIL-REASON: libretro.boot-live-control"; then
+    echo 'FAIL-REASON: libretro.boot-control-not-detected signal=boot-live-control-control' >&2
+    exit 1
+  fi
   CONTROL_DETECTED=1
   exit 1
 fi
 
-echo "PASS: exact module delivered the boot-envelope guest report, progress, frame, input, audio, refused-load property and ROM-only LoROM save-state round-trip parity and refusals from the relocated package (module sha256=$MODULE_SHA bytes=$MODULE_SIZE)"
+echo "PASS: exact module delivered the boot-envelope guest report, progress, frame, input, audio, refused-load property, the 121-frame live guest's motion, colour and non-silent audio, the static/muted live control and ROM-only LoROM save-state round-trip parity and refusals from the relocated package (module sha256=$MODULE_SHA bytes=$MODULE_SIZE)"
 exit 0
