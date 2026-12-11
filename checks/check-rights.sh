@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-rights.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-rights.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 if [ "$CONTROL" = 1 ]; then
@@ -344,7 +344,7 @@ if [ "$HISTORY" = 1 ]; then
         if (blob[$1] == "e635ef713a0ee036d25c95243e8ddc69e5c9b270" && path[$1] == ".planning/phases/34-owner-observed-live-run/evidence/frame.30.rgb565" && $3 == "unledgered binary of 114720 bytes") drop = 1
         if (blob[$1] == "8ef21d47089f6ee479a81ad94740bc2c8e477e41" && path[$1] == ".planning/phases/34-owner-observed-live-run/evidence/frame.60.rgb565" && $3 == "unledgered binary of 114720 bytes") drop = 1
         if (blob[$1] == "0d35dc80d7298999274a68f13feff6613485f011" && path[$1] == ".planning/phases/34-owner-observed-live-run/evidence/frame.7.rgb565" && $3 == "unledgered binary of 114720 bytes") drop = 1
-        if (blob[$1] == "2560157fde1af7b0323a7d6ce99b5979d2eb72ce" && path[$1] == ".planning/phases/34-owner-observed-live-run/evidence/xkq_libretro.dylib" && $3 == "unledgered binary of 159568 bytes") drop = 1
+        if (blob[$1] == "2560157fde1af7b0323a7d6ce99b5979d2eb72ce" && path[$1] == ".planning/phases/34-owner-observed-live-run/evidence/superfriendo_libretro.dylib" && $3 == "unledgered binary of 159568 bytes") drop = 1
       }
       if (drop) reviewed++; else print
     }

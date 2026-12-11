@@ -44,7 +44,7 @@ PURITY_SSE_FLOAT='^(add|sub|mul|div|sqrt|min|max|mov|cmp|comi|ucomi)s[sd]$|^cvt'
 # purity_source_seed CORE_DIR
 # The one source-text purity rule (D-27, plan 02-14): the identifier `seed` (whole word) may appear in the
 # core only in power_on.inc, l0_core.c and l0_core.h (the Phase 1 L0 core owns its own seed) and on a line
-# naming the power-on entry point `xkq_core_sys_power_on(`. Lines whose first non-blank characters open a
+# naming the power-on entry point `superfriendo_core_sys_power_on(`. Lines whose first non-blank characters open a
 # comment or continue a block comment (a leading `*`) are ignored. A match is a stored seed:
 # FINDING purity.seed-stored FILE:LINE.
 purity_source_seed() {
@@ -55,7 +55,7 @@ purity_source_seed() {
     case "$base" in power_on.inc|l0_core.c|l0_core.h) continue ;; esac
     hit=$(awk '
       $0 ~ /^[ \t]*(\/\*|\/\/|\*)/ { next }
-      $0 ~ /xkq_core_sys_power_on[(]/ { next }
+      $0 ~ /superfriendo_core_sys_power_on[(]/ { next }
       $0 ~ /(^|[^A-Za-z0-9_])seed([^A-Za-z0-9_]|$)/ { print FNR; exit }
     ' "$f")
     if [ -n "$hit" ]; then

@@ -25,7 +25,7 @@ fi
 [ -f "$SPEC" ] || { echo "gen-boot-assets: spec is missing" >&2; exit 2; }
 command -v "$CC" >/dev/null 2>&1 || { echo "gen-boot-assets: C17 compiler is unavailable: $CC" >&2; exit 2; }
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/xkq-gen-boot.XXXXXX") || exit 2
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-gen-boot.XXXXXX") || exit 2
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/art" || exit 2
 "$CC" -std=c17 -O2 -Wall -Wextra -Werror -pedantic -o "$TMP/art-gen" "$ROOT/tools/gen-boot-assets.c" || exit 2

@@ -18,7 +18,7 @@ if ! command -v "$CC" >/dev/null 2>&1; then
   exit 2
 fi
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/xkq-gen-s0.XXXXXX") || exit 2
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-gen-s0.XXXXXX") || exit 2
 trap 'rm -rf "$TMP"' EXIT
 printf 'compiler: ' >&2
 "$CC" --version 2>/dev/null | sed -n '1p' >&2

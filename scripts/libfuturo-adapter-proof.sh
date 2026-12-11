@@ -41,7 +41,7 @@ HEAD_BEFORE=$(fp_head)
 STATUS_BEFORE=$(fp_status)
 [ -n "$HEAD_BEFORE" ] && [ -n "$STATUS_BEFORE" ] || { echo "ENV: cannot fingerprint $LF" >&2; exit 2; }
 
-TMPW=$(mktemp -d "${TMPDIR:-/tmp}/xkq-lfproof.XXXXXX") || exit 2
+TMPW=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-lfproof.XXXXXX") || exit 2
 mkdir -p "$OUTD" || exit 2
 OUTD=$(cd "$OUTD" && pwd -P) || exit 2
 RES="$OUTD/results.txt"
@@ -58,13 +58,13 @@ finalize() {
   status_after=$(fp_status)
   [ "$head_after" = "$HEAD_BEFORE" ] && [ "$status_after" = "$STATUS_BEFORE" ] || unchanged=no
   {
-    echo "label=NON-QUALIFYING scratch adapter proof; profile xkq-s0-ntsc-lorom-v0 over s0-ntsc-lorom; hardware_accuracy=model-not-qualified"
+    echo "label=NON-QUALIFYING scratch adapter proof; profile superfriendo-s0-ntsc-lorom-v0 over s0-ntsc-lorom; hardware_accuracy=model-not-qualified"
     printf 'owner_head_before=%s\nowner_status_sha256_before=%s\n' "$HEAD_BEFORE" "$STATUS_BEFORE"
     cat "$KVF"
     printf 'owner_head_after=%s\nowner_status_sha256_after=%s\nowner_checkout_unchanged=%s\n' "$head_after" "$status_after" "$unchanged"
     printf 'exit=%s\n' "$EXIT_RC"
   } > "$RES"
-  case "$TMPW" in "${TMPDIR:-/tmp}"/xkq-lfproof.*) rm -rf "$TMPW" ;; esac
+  case "$TMPW" in "${TMPDIR:-/tmp}"/superfriendo-lfproof.*) rm -rf "$TMPW" ;; esac
   if [ "$unchanged" = no ]; then
     echo "FAIL-REASON: proof.owner-checkout-changed the owner's libfuturo checkout HEAD or status differs from the start of the run"
     exit 1
@@ -77,8 +77,8 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 # ---- identities ------------------------------------------------------------------------------------------------
-kv xkq_commit "$(git rev-parse HEAD)"
-kv xkq_worktree "$([ -z "$(git status --porcelain 2>/dev/null)" ] && echo clean || echo dirty)"
+kv superfriendo_commit "$(git rev-parse HEAD)"
+kv superfriendo_worktree "$([ -z "$(git status --porcelain 2>/dev/null)" ] && echo clean || echo dirty)"
 kv libfuturo_head "$HEAD_BEFORE"
 kv libfuturo_owner_worktree_dirty_files "$(git -C "$LF" --no-optional-locks status --porcelain | wc -l | tr -d ' ')"
 kv libfuturo_clone_source "git clone --local of HEAD only (uncommitted owner changes are not in the clone)"
@@ -92,21 +92,21 @@ SCRATCH="$TMPW/libfuturo"
 git clone --local --quiet "$LF" "$SCRATCH" > "$TMPW/clone.log" 2>&1 || { tail -n 5 "$TMPW/clone.log" >&2; echo "ENV: git clone --local failed" >&2; exit 2; }
 kv scratch_head "$(git -C "$SCRATCH" rev-parse HEAD)"
 
-# ---- build the xkq package from this checkout and move it -------------------------------------------------------------
-BUILD="$TMPW/xkq-build"
+# ---- build the superfriendo package from this checkout and move it -------------------------------------------------------------
+BUILD="$TMPW/superfriendo-build"
 if ! { cmake -S "$ROOT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release && cmake --build "$BUILD" &&
        cmake --install "$BUILD" --prefix "$TMPW/prefix-staged"; } > "$TMPW/pkg.log" 2>&1; then
   tail -n 15 "$TMPW/pkg.log" >&2
-  echo "FAIL-REASON: proof.package the xkq package could not be built" >&2
+  echo "FAIL-REASON: proof.package the superfriendo package could not be built" >&2
   exit 2
 fi
 cp -R "$TMPW/prefix-staged" "$TMPW/prefix" || exit 2
 rm -rf "$TMPW/prefix-staged"
 PKG="$TMPW/prefix"
-kv package_manifest_sha256 "$(sha_of "$PKG/share/xkq/package.sha256")"
-kv package_header_sha256 "$(sha_of "$PKG/include/xkq/xkq.h")"
-kv package_library_sha256 "$(sha_of "$PKG/lib/libxkq.a")"
-kv package_runner_sha256 "$(sha_of "$PKG/bin/xkq-run")"
+kv package_manifest_sha256 "$(sha_of "$PKG/share/superfriendo/package.sha256")"
+kv package_header_sha256 "$(sha_of "$PKG/include/superfriendo/superfriendo.h")"
+kv package_library_sha256 "$(sha_of "$PKG/lib/libsuperfriendo.a")"
+kv package_runner_sha256 "$(sha_of "$PKG/bin/superfriendo-run")"
 kv package_note "fresh Release build of the current checkout, installed then copied to a second prefix; not the retained candidate package"
 
 # ---- workload: original generated content, recording, expectation -------------------------------------------------------------
@@ -132,8 +132,8 @@ if [ "$(sha_of "$CONTENT")" != "$WANT_CONTENT" ] || [ "$(sha_of "$WORK/frame-red
 fi
 
 # ---- reference: the installed headless runner ---------------------------------------------------------------------------------
-"$PKG/bin/xkq-run" --content "$CONTENT" --recording "$WORK/frame-red.xkqr" --expect "$WORK/frame-red.expect" \
-  --profile-record "$PKG/share/xkq/profiles/s0-ntsc-lorom.profile" --package-manifest "$PKG/share/xkq/package.sha256" \
+"$PKG/bin/superfriendo-run" --content "$CONTENT" --recording "$WORK/frame-red.xkqr" --expect "$WORK/frame-red.expect" \
+  --profile-record "$PKG/share/superfriendo/profiles/s0-ntsc-lorom.profile" --package-manifest "$PKG/share/superfriendo/package.sha256" \
   --output-dir "$TMPW/ref" > "$TMPW/ref.log" 2>&1
 REF_RC=$?
 kv reference_runner_exit "$REF_RC"
@@ -152,7 +152,7 @@ kv reference_digest_audio "$REF_DA"
 
 # ---- build the adapter proof beside the unmodified libfuturo source ----------------------------------------------------------------
 ADAPTER="$ROOT/docs/libfuturo-proof/adapter"
-if ! { cmake -S "$ADAPTER" -B "$TMPW/pbuild" -DLF_SRC="$SCRATCH" -DXKQ_PREFIX="$PKG" -DXKQ_CONSUMER_SRC="$ROOT/consumer" &&
+if ! { cmake -S "$ADAPTER" -B "$TMPW/pbuild" -DLF_SRC="$SCRATCH" -DSUPERFRIENDO_PREFIX="$PKG" -DSUPERFRIENDO_CONSUMER_SRC="$ROOT/consumer" &&
        cmake --build "$TMPW/pbuild"; } > "$TMPW/pbuild.log" 2>&1; then
   tail -n 15 "$TMPW/pbuild.log" >&2
   echo "FAIL-REASON: proof.build the adapter proof did not build" >&2
@@ -160,8 +160,8 @@ if ! { cmake -S "$ADAPTER" -B "$TMPW/pbuild" -DLF_SRC="$SCRATCH" -DXKQ_PREFIX="$
 fi
 [ -z "$(git -C "$SCRATCH" status --porcelain)" ] || { echo "FAIL-REASON: proof.scratch-edited the scratch libfuturo clone was edited" >&2; exit 1; }
 kv libfuturo_files_edited 0
-kv adapter_source_sha256 "$(cat "$ADAPTER"/xkq_adapter.c "$ADAPTER"/xkq_adapter.h "$ADAPTER"/xkq_dispatch.c "$ADAPTER"/xkq_adapter_proof.c "$ADAPTER"/CMakeLists.txt | $SHA | cut -d' ' -f1)"
-PROOF="$TMPW/pbuild/xkq_adapter_proof"
+kv adapter_source_sha256 "$(cat "$ADAPTER"/superfriendo_adapter.c "$ADAPTER"/superfriendo_adapter.h "$ADAPTER"/superfriendo_dispatch.c "$ADAPTER"/superfriendo_adapter_proof.c "$ADAPTER"/CMakeLists.txt | $SHA | cut -d' ' -f1)"
+PROOF="$TMPW/pbuild/superfriendo_adapter_proof"
 
 # ---- LFU-01: run through lf_* only and compare --------------------------------------------------------------------------------------
 "$PROOF" run "$CONTENT" "$SEED" 100000 47352 0a52 "$TMPW/lfout" > "$TMPW/lfrun.log" 2>&1

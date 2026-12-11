@@ -4,7 +4,7 @@
 #
 # Fetches the pinned SingleStepTests spc700 set (commit 67d15f49..., 2024-05-10) from codeload.github.com into
 # a fresh temp dir, verifies it, and only then moves the unpacked tree to the destination
-# (default ${XKQ_SSTS_SPC700_DIR:-build/third-party/ssts-spc700}, git-ignored, about 84 MB unpacked). The archive
+# (default ${SUPERFRIENDO_SSTS_SPC700_DIR:-build/third-party/ssts-spc700}, git-ignored, about 84 MB unpacked). The archive
 # is never extracted into the repository tree and no archive is kept. The upstream v1/ folder also holds a
 # helper script (simple_py_serve.py); it is data here and is never executed or vendored.
 #
@@ -52,7 +52,7 @@ if [ -x /sbin/sha256sum ]; then SHA=/sbin/sha256sum; elif command -v shasum >/de
 else echo "ENV: no sha256 tool (need shasum or sha256sum)" >&2; exit 2; fi
 sha256_of() { $SHA "$1" | awk '{ print $1 }'; }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ssts-spc-fetch.XXXXXX") || { echo "ENV: mktemp failed" >&2; exit 2; }
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ssts-spc-fetch.XXXXXX") || { echo "ENV: mktemp failed" >&2; exit 2; }
 trap 'rm -rf "$T"' EXIT
 
 list_checks() {
@@ -88,7 +88,7 @@ if [ -n "$CHECK_ARCHIVE" ]; then
   exit 1
 fi
 
-DEST=${DEST:-${XKQ_SSTS_SPC700_DIR:-$ROOT/build/third-party/ssts-spc700}}
+DEST=${DEST:-${SUPERFRIENDO_SSTS_SPC700_DIR:-$ROOT/build/third-party/ssts-spc700}}
 if [ -z "$WRITE_MANIFEST" ] && [ ! -f "$COMMITTED_MANIFEST" ]; then
   echo "ENV: $COMMITTED_MANIFEST is missing; run with --write-manifest PATH first" >&2; exit 2
 fi

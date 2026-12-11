@@ -55,7 +55,7 @@ EOF
 
 selftest() {
   local out status ok hash tree_line want reason
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ask-selftest.XXXXXX") || exit 2
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ask-selftest.XXXXXX") || exit 2
   trap 'rm -rf "$tmp"' EXIT
   mkdir -p "$tmp/scripts" || exit 2
   cp "$ROOT/scripts/wasm-window-ask.sh" "$ROOT/scripts/tree-hash.sh" "$tmp/scripts/" || exit 2

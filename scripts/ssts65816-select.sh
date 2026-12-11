@@ -22,7 +22,7 @@ SRC=$1; OUT=$2
 [ -d "$SRC/v1" ] || { echo "ENV: $SRC/v1 not found; run scripts/ssts65816-fetch.sh" >&2; exit 2; }
 command -v awk >/dev/null 2>&1 || { echo "ENV: awk not found" >&2; exit 2; }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ssts-select.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ssts-select.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 cat > "$T/select.awk" <<'AWK'

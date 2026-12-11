@@ -47,13 +47,13 @@ manifest_value() {
     END { if (n == 1) print value; else exit 1 }' "$1"
 }
 require_installed_runner() {
-  [ -x "$1/bin/xkq-run" ] || {
-    echo 'FAIL-REASON: installed.runner-missing moved package has no executable bin/xkq-run'
+  [ -x "$1/bin/superfriendo-run" ] || {
+    echo 'FAIL-REASON: installed.runner-missing moved package has no executable bin/superfriendo-run'
     return 1
   }
 }
 require_runner_path() {
-  [ "$1" = "$MOVED/bin/xkq-run" ] || {
+  [ "$1" = "$MOVED/bin/superfriendo-run" ] || {
     echo "FAIL-REASON: installed.runner-path expected the moved runner, got '$1'"
     return 1
   }
@@ -132,10 +132,10 @@ CONTENT="$BASE/diag-s0-pass.sfc"
 RECORDING="$BASE/frame-red.xkqr"
 EXPECTATION="$BASE/frame-red.expect"
 MOVED="$CHECK_OUT/prefix-moved"
-RUNNER="$MOVED/bin/xkq-run"
-CONSUMER="$CHECK_OUT/consumer-build/xkq-replay"
-PROFILE="$MOVED/share/xkq/profiles/s0-ntsc-lorom.profile"
-PACKAGE_MANIFEST="$MOVED/share/xkq/package.sha256"
+RUNNER="$MOVED/bin/superfriendo-run"
+CONSUMER="$CHECK_OUT/consumer-build/superfriendo-replay"
+PROFILE="$MOVED/share/superfriendo/profiles/s0-ntsc-lorom.profile"
+PACKAGE_MANIFEST="$MOVED/share/superfriendo/package.sha256"
 INSTALLED_PRODUCER_OUT="$CURRENT_RUN/happy-output"
 [ -x "$RUNNER" ] && [ -x "$CONSUMER" ] && [ ! -e "$CHECK_OUT/p1" ] || \
   fail 'the old prefix remains or the moved runner/independent consumer is missing'
@@ -168,8 +168,8 @@ ASAN_OPTIONS=abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$CONSUMER" \
     cat "$CONSUMER_LOG" >&2
     fail 'the separately configured sanitized consumer did not complete the original S0 replay'
   }
-assert_run installed "$INSTALLED_OUT" "$INSTALLED_LOG" xkq-run-manifest-v1
-assert_run consumer "$CONSUMER_OUT" "$CONSUMER_LOG" xkq-unbound-run-manifest-v1
+assert_run installed "$INSTALLED_OUT" "$INSTALLED_LOG" superfriendo-run-manifest-v1
+assert_run consumer "$CONSUMER_OUT" "$CONSUMER_LOG" superfriendo-unbound-run-manifest-v1
 
 for file in progress.tsv video.raw audio.s16le streams.tsv; do
   cmp -s "$INSTALLED_OUT/$file" "$CONSUMER_OUT/$file" || fail "installed runner and consumer differ in $file"
@@ -198,7 +198,7 @@ cat "$WORK/identity.log"
 
 # Preserve the copy/original-prefix control from build-relocate.sh while reusing this exact fresh
 # package rather than paying for another sanitized package build.
-XKQ_CONTROL_SOURCE_PREFIX="$MOVED" CHECK_OUT="$CHECK_OUT" CHECK_BUILD_ID="$CHECK_BUILD_ID" \
+SUPERFRIENDO_CONTROL_SOURCE_PREFIX="$MOVED" CHECK_OUT="$CHECK_OUT" CHECK_BUILD_ID="$CHECK_BUILD_ID" \
   /bin/bash checks/build-relocate.sh --control > "$WORK/copy-prefix.log" 2>&1
 rc=$?
 [ "$rc" = 1 ] && grep -q '^FAIL-REASON: relocate.not-under-prefix copied prefix remains at original path' \
@@ -210,7 +210,7 @@ echo 'CONTROL copied/original prefix rejected at relocate.not-under-prefix'
 
 # A source-built executable may be byte-identical to the installed runner; the qualification seam
 # is its path. The clean path passes above, and this real source path must be refused before replay.
-SOURCE_RUNNER="$CHECK_OUT/lib-san/xkq-run"
+SOURCE_RUNNER="$CHECK_OUT/lib-san/superfriendo-run"
 [ -x "$SOURCE_RUNNER" ] || fail 'the source-built runner needed for the substitution control is absent'
 source_out=$(require_runner_path "$SOURCE_RUNNER" 2>&1)
 source_rc=$?
@@ -220,7 +220,7 @@ echo 'CONTROL source-runner substitution rejected by path assertion'
 
 MISSING="$WORK/missing-runner"
 cp -R "$MOVED" "$MISSING" || fail 'could not create the missing-runner control copy'
-rm "$MISSING/bin/xkq-run" || fail 'could not plant the missing-runner control'
+rm "$MISSING/bin/superfriendo-run" || fail 'could not plant the missing-runner control'
 missing_out=$(require_installed_runner "$MISSING" 2>&1)
 missing_rc=$?
 [ "$missing_rc" != 0 ] && printf '%s\n' "$missing_out" | grep -q '^FAIL-REASON: installed.runner-missing ' || \
@@ -230,15 +230,15 @@ echo 'CONTROL missing runner rejected before invocation'
 TAMPERED="$WORK/tampered-manifest"
 cp -R "$MOVED" "$TAMPERED" || fail 'could not create the tampered-manifest control copy'
 sed -E '2s/^[0-9a-f]{64}/0000000000000000000000000000000000000000000000000000000000000000/' \
-  "$TAMPERED/share/xkq/package.sha256" > "$TAMPERED/share/xkq/package.sha256.new" || fail 'could not tamper package manifest'
-mv "$TAMPERED/share/xkq/package.sha256.new" "$TAMPERED/share/xkq/package.sha256" || fail 'could not install tampered manifest'
-expect_package_refusal tampered-manifest "$TAMPERED/bin/xkq-run" "$TAMPERED/share/xkq/package.sha256" \
+  "$TAMPERED/share/superfriendo/package.sha256" > "$TAMPERED/share/superfriendo/package.sha256.new" || fail 'could not tamper package manifest'
+mv "$TAMPERED/share/superfriendo/package.sha256.new" "$TAMPERED/share/superfriendo/package.sha256" || fail 'could not install tampered manifest'
+expect_package_refusal tampered-manifest "$TAMPERED/bin/superfriendo-run" "$TAMPERED/share/superfriendo/package.sha256" \
   "$WORK/tampered-output"
 
 CORRUPT="$WORK/corrupt-payload"
 cp -R "$MOVED" "$CORRUPT" || fail 'could not create the corrupt-payload control copy'
-printf 'x' >> "$CORRUPT/lib/libxkq.a" || fail 'could not corrupt the installed library payload'
-expect_package_refusal corrupt-payload "$CORRUPT/bin/xkq-run" "$CORRUPT/share/xkq/package.sha256" \
+printf 'x' >> "$CORRUPT/lib/libsuperfriendo.a" || fail 'could not corrupt the installed library payload'
+expect_package_refusal corrupt-payload "$CORRUPT/bin/superfriendo-run" "$CORRUPT/share/superfriendo/package.sha256" \
   "$WORK/corrupt-output"
 
 echo 'installed-runner: moved ASan+UBSan runner and independent sanitized consumer matched semantic S0 assertions, three replay digests, raw output bytes, and package/run manifests'

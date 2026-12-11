@@ -1,6 +1,6 @@
 #!/bin/bash
 # checks/core-tests.sh - the white-box core test cases run completely (plan 02-01; D-05, COR-06).
-# Builds xkq-core-tests sanitized through scripts/lib/coretests.sh, lists its cases, runs every listed
+# Builds superfriendo-core-tests sanitized through scripts/lib/coretests.sh, lists its cases, runs every listed
 # case on its own with ASAN_OPTIONS=abort_on_error=1 (never detect_leaks), stops at the first failing
 # case and passes its `FAIL-REASON: coretest.CASE detail` through, then diffs the sorted executed case
 # names against the checked-in checks/core-tests.expected (no auto-bless): a case that silently stops
@@ -38,7 +38,7 @@ mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 W="$CHECK_OUT/core-tests"
 mkdir -p "$W" || exit 2
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-coretests.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-coretests.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 if [ "$CONTROL" = 0 ]; then
@@ -71,7 +71,7 @@ rule_unchecked() {
   hit=$(awk '
     FNR == 1 { inrd = 0 }
     /checked-read helper/ { inrd = 1 }
-    !inrd && /xkq_core_bus_read[(]/ && $0 !~ /^[ \t]*(\/\/|\/\*|\*)/ { print FILENAME ":" FNR; exit }
+    !inrd && /superfriendo_core_bus_read[(]/ && $0 !~ /^[ \t]*(\/\/|\/\*|\*)/ { print FILENAME ":" FNR; exit }
     inrd && /^}/ { inrd = 0 }
   ' "$dir"/*.c "$dir"/*.h 2>/dev/null | head -n 1)
   if [ -n "$hit" ]; then
@@ -109,7 +109,7 @@ BIN=$CORETESTS_BIN
 if [ "$CONTROL" = 1 ]; then
   cp -R tests/core "$D/plant-a" || exit 2
   chmod -R u+w "$D/plant-a" || exit 2
-  printf '%s\n' 'add_executable(xkq-plant core_tests.c ${CMAKE_SOURCE_DIR}/c/core/sys.c)' >> "$D/plant-a/CMakeLists.txt"
+  printf '%s\n' 'add_executable(superfriendo-plant core_tests.c ${CMAKE_SOURCE_DIR}/c/core/sys.c)' >> "$D/plant-a/CMakeLists.txt"
   rule_recompiled "$D/plant-a" > "$D/plant-a.out"
   if [ $? -eq 0 ] || ! grep -q 'FAIL-REASON: coretest.core-recompiled' "$D/plant-a.out"; then
     echo "FAIL-REASON: coretest.plant-undetected core-recompiled"
@@ -117,7 +117,7 @@ if [ "$CONTROL" = 1 ]; then
   fi
   cp -R tests/core "$D/plant-b" || exit 2
   chmod -R u+w "$D/plant-b" || exit 2
-  printf '%s\n' 'static void plant(xkq_core_sys *s) { (void)xkq_core_bus_read(s, 0u, 1u); }' >> "$D/plant-b/core_tests.c"
+  printf '%s\n' 'static void plant(superfriendo_core_sys *s) { (void)superfriendo_core_bus_read(s, 0u, 1u); }' >> "$D/plant-b/core_tests.c"
   rule_unchecked "$D/plant-b" > "$D/plant-b.out"
   if [ $? -eq 0 ] || ! grep -q 'FAIL-REASON: coretest.unchecked-read' "$D/plant-b.out"; then
     echo "FAIL-REASON: coretest.plant-undetected unchecked-read"

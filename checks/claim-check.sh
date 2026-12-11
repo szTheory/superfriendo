@@ -68,7 +68,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-claim.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-claim.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 cat > "$T/check.awk" <<'AWK'

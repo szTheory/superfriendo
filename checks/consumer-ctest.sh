@@ -51,7 +51,7 @@ S0_OTHER_CONTENT="$S0_BASE/diag-s0-fail.sfc"
 W="$CHECK_OUT/consumer-ctest"
 mkdir -p "$W" || exit 2
 if [ "$CONTROL" = 1 ]; then
-  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ctest.XXXXXX") || exit 2
+  D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ctest.XXXXXX") || exit 2
   trap 'rm -rf "$D"' EXIT
   { cat "$EXPECTED"; echo recording_refuse_missing_case; } | sort > "$D/expected" || exit 2
   EXPECTED="$D/expected"
@@ -95,15 +95,15 @@ validate_same_run_producer() {
     value=$(awk -F= -v prefix="$key:" 'index($1, prefix) == 1 { print substr($0, index($0, "=") + 1); exit }' "$cache")
     [ "$value" = "$expected" ]
   }
-  cache_matches XKQ_PREFIX "$CHECK_OUT/prefix-moved" && \
-    cache_matches XKQ_BUILD_ID "$CHECK_BUILD_ID" && \
-    cache_matches XKQ_CONTENT "$FIX" && \
-    cache_matches XKQ_S0_CONTENT "$S0_CONTENT" && \
-    cache_matches XKQ_S0_OTHER_CONTENT "$S0_OTHER_CONTENT" || {
+  cache_matches SUPERFRIENDO_PREFIX "$CHECK_OUT/prefix-moved" && \
+    cache_matches SUPERFRIENDO_BUILD_ID "$CHECK_BUILD_ID" && \
+    cache_matches SUPERFRIENDO_CONTENT "$FIX" && \
+    cache_matches SUPERFRIENDO_S0_CONTENT "$S0_CONTENT" && \
+    cache_matches SUPERFRIENDO_S0_OTHER_CONTENT "$S0_OTHER_CONTENT" || {
       echo 'FAIL-REASON: ctest.producer relocated consumer cache does not bind the expected prefix, build, L0 and S0 inputs'
       return 1
     }
-  [ -x "$DIR/xkq-contract" ] && [ -x "$DIR/xkq-replay" ] && \
+  [ -x "$DIR/superfriendo-contract" ] && [ -x "$DIR/superfriendo-replay" ] && \
     [ -s "$DIR/compile_commands.json" ] && [ -s "$DIR/imported-location.txt" ] || {
       echo 'FAIL-REASON: ctest.producer relocated consumer build outputs are incomplete'
       return 1
@@ -117,7 +117,7 @@ validate_same_run_producer() {
 
 REUSE_RELOCATED_BUILD=0
 if [ -n "${CHECK_RUN_ID:-}" ] || [ -n "${CHECK_TREE_SHA256:-}" ]; then
-  if ! validate_same_run_producer "$CHECK_OUT/.xkq-relocate-receipt" > "$W/producer.log" 2>&1; then
+  if ! validate_same_run_producer "$CHECK_OUT/.superfriendo-relocate-receipt" > "$W/producer.log" 2>&1; then
     cat "$W/producer.log" >&2
     exit 1
   fi
@@ -135,9 +135,9 @@ if [ -n "${CHECK_RUN_ID:-}" ] || [ -n "${CHECK_TREE_SHA256:-}" ]; then
     }
     echo 'CONTROL ctest.producer-control rejected a stale relocation receipt'
     awk -F= -v wrong="$W/stale-s0-content.sfc" \
-      '$1 == "XKQ_S0_CONTENT:FILEPATH" { print $1 "=" wrong; next } { print }' \
+      '$1 == "SUPERFRIENDO_S0_CONTENT:FILEPATH" { print $1 "=" wrong; next } { print }' \
       "$DIR/CMakeCache.txt" > "$W/stale-consumer-cache.txt" || exit 2
-    if validate_same_run_producer "$CHECK_OUT/.xkq-relocate-receipt" "$W/stale-consumer-cache.txt" \
+    if validate_same_run_producer "$CHECK_OUT/.superfriendo-relocate-receipt" "$W/stale-consumer-cache.txt" \
       > "$W/stale-cache-control.out" 2>&1; then
       echo 'FAIL-REASON: ctest.producer-control stale consumer cache was accepted'
       exit 1
@@ -152,8 +152,8 @@ if [ -n "${CHECK_RUN_ID:-}" ] || [ -n "${CHECK_TREE_SHA256:-}" ]; then
 fi
 
 if [ "$REUSE_RELOCATED_BUILD" = 0 ]; then
-  if ! cmake -S "$ROOT/consumer" -B "$DIR" -DXKQ_CONTENT="$FIX" \
-      -DXKQ_S0_CONTENT="$S0_CONTENT" -DXKQ_S0_OTHER_CONTENT="$S0_OTHER_CONTENT" > "$W/configure.log" 2>&1; then
+  if ! cmake -S "$ROOT/consumer" -B "$DIR" -DSUPERFRIENDO_CONTENT="$FIX" \
+      -DSUPERFRIENDO_S0_CONTENT="$S0_CONTENT" -DSUPERFRIENDO_S0_OTHER_CONTENT="$S0_OTHER_CONTENT" > "$W/configure.log" 2>&1; then
     tail -n 15 "$W/configure.log" >&2
     echo "FAIL-REASON: ctest.failed reconfigure failed, log $W/configure.log"
     exit 1
@@ -191,7 +191,7 @@ fi
 
 # Applied state-change control: load the distinct generated FAIL image into one already-active
 # peer, then require the installed-header observer comparison to reject the real divergence.
-ASAN_OPTIONS=abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$DIR/xkq-contract" s0-case state-change-control \
+ASAN_OPTIONS=abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$DIR/superfriendo-contract" s0-case state-change-control \
   --content "$S0_CONTENT" --other-content "$S0_OTHER_CONTENT" > "$W/state-change-control.out" 2>&1
 RC=$?
 if [ "$RC" = 0 ] || [ ! -f "$W/state-change-control.out" ] || \
@@ -224,7 +224,7 @@ echo 'CONTROL ctest.skip-control detected the applied CTest skip'
 BAD="$DIR/bad"
 for f in "$BAD"/*.xkqr; do
   id=$(basename "$f" .xkqr); id=${id%%.*}   # ID.SUFFIX.xkqr is a second case for refusal ID
-  ASAN_OPTIONS=abort_on_error=1 "$DIR/xkq-replay" --content "$FIX" --recording "$f" > "$W/refusal.out" 2>&1
+  ASAN_OPTIONS=abort_on_error=1 "$DIR/superfriendo-replay" --content "$FIX" --recording "$f" > "$W/refusal.out" 2>&1
   RC=$?
   if [ "$RC" != 2 ] || [ "$(cat "$W/refusal.out")" != "REFUSED: recording.$id" ]; then
     echo "FAIL-REASON: ctest.refusal-exit $id exited $RC with '$(head -n 3 "$W/refusal.out" | tr '\n' '|')'"

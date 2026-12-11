@@ -21,7 +21,7 @@ if ! command -v "$CC" >/dev/null 2>&1; then
   exit 2
 fi
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/xkq-gen-cart.XXXXXX") || exit 2
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-gen-cart.XXXXXX") || exit 2
 trap 'rm -rf "$TMP"' EXIT
 "$CC" -std=c17 -O0 -Wall -Wextra -Werror -pedantic \
   -o "$TMP/gen-cart" "$ROOT/tools/gen-cart.c" || exit 2

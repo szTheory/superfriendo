@@ -48,10 +48,10 @@ static win_cfg win_cfg_new(uint32_t tm, uint32_t tmw) {
  * BG3: whole map at word $0800 = tile 5 2bpp (index 3 = COL_WHITE), characters at byte $8000.
  * OBJ: characters at byte $4000 (tile 0, pixel 1 = CGRAM 129 = COL_RED); sprite 0 covers x 0..7 and sprite 1
  * covers x 12..19, both on lines 1..8. Backdrop CGRAM[0] = $4000. Forced blank is lifted at the end. */
-static xkq_core_snes *window_machine(uint8_t **image) {
-  uint8_t oam[XKQ_SNES_OAM_BYTES];
-  xkq_core_snes *snes = ppu_boot_stopped(image);
-  xkq_core_sys *s = &snes->state;
+static superfriendo_core_snes *window_machine(uint8_t **image) {
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t w;
   ppu_basic_regs(s, 0x01u, 0x00u);
   pw(s, 0x01u, 0x01u);
@@ -85,7 +85,7 @@ static xkq_core_snes *window_machine(uint8_t **image) {
 
 /* Program the screen and window registers from cfg and run two frame boundaries (a register write is
  * visible from the next line boundary, the existing model rule). */
-static void window_apply(xkq_core_sys *s, const win_cfg *c) {
+static void window_apply(superfriendo_core_sys *s, const win_cfg *c) {
   pw(s, 0x2Cu, c->tm);
   pw(s, 0x2Eu, c->tmw);
   pw(s, 0x2Fu, c->tsw);
@@ -106,8 +106,8 @@ static void window_apply(xkq_core_sys *s, const win_cfg *c) {
 /* Single window, BG1: x = 10..20 are masked; TMW off and a one-column window are the controls. */
 static void case_ppu_window_single(void) {
   uint8_t *image;
-  xkq_core_snes *snes = window_machine(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = window_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
   win_cfg c = win_cfg_new(0x01u, 0x01u);
   c.w12 = 0x02u; /* W1 enabled, not inverted */
   c.wh[0] = 10u;
@@ -137,8 +137,8 @@ static void case_ppu_window_single(void) {
 /* Invert: outside pixels are masked, inside pixels stay; clearing the invert bit flips every probe. */
 static void case_ppu_window_invert(void) {
   uint8_t *image;
-  xkq_core_snes *snes = window_machine(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = window_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
   win_cfg c = win_cfg_new(0x01u, 0x01u);
   c.w12 = 0x03u; /* W1 enabled and inverted */
   c.wh[0] = 10u;
@@ -161,8 +161,8 @@ static void case_ppu_window_invert(void) {
 /* Empty window (left > right) masks nothing; inverted it masks everything; [0,255], [255,0] and [5,5]. */
 static void case_ppu_window_empty(void) {
   uint8_t *image;
-  xkq_core_snes *snes = window_machine(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = window_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
   win_cfg c = win_cfg_new(0x01u, 0x01u);
   c.w12 = 0x02u;
   c.wh[0] = 20u;
@@ -198,8 +198,8 @@ static void case_ppu_window_empty(void) {
 static void case_ppu_window_noenable(void) {
   static const uint32_t nibbles[3] = {0x01u, 0x04u, 0x05u};
   uint8_t *image;
-  xkq_core_snes *snes = window_machine(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = window_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
   win_cfg c = win_cfg_new(0x01u, 0x01u);
   uint32_t i;
   c.wh[0] = 10u; /* W1 [10,20] */
@@ -228,8 +228,8 @@ static void case_ppu_window_logic(void) {
   static const uint32_t masked[4][4] = {{1u, 1u, 1u, 0u}, {0u, 1u, 0u, 0u}, {1u, 0u, 1u, 0u}, {0u, 1u, 0u, 1u}};
   static const uint32_t probe[4] = {12u, 17u, 25u, 40u};
   uint8_t *image;
-  xkq_core_snes *snes = window_machine(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = window_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
   win_cfg c = win_cfg_new(0x01u, 0x01u);
   uint32_t logic;
   uint32_t p;
@@ -269,8 +269,8 @@ static void case_ppu_window_logic(void) {
 /* Each layer reads only its own nibble: BG1, BG2 (W12SEL), BG3 (W34SEL) and OBJ (WOBJSEL). */
 static void case_ppu_window_layers(void) {
   uint8_t *image;
-  xkq_core_snes *snes = window_machine(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = window_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
   win_cfg c;
   /* BG1: nibble 0x02 on the BG1 side masks inside [10,20]; x = 5 is outside. */
   c = win_cfg_new(0x01u, 0x01u);
@@ -319,8 +319,8 @@ static void case_ppu_window_layers(void) {
 /* Edges of the visible range. */
 static void case_ppu_window_edges(void) {
   uint8_t *image;
-  xkq_core_snes *snes = window_machine(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = window_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
   win_cfg c = win_cfg_new(0x01u, 0x01u);
   c.w12 = 0x02u;
   c.wh[0] = 0u;
@@ -345,8 +345,8 @@ static void case_ppu_window_edges(void) {
 /* The main screen uses TMW only; the registers land in their fields; every 8-bit value is accepted. */
 static void case_ppu_window_tm_tsw(void) {
   uint8_t *image;
-  xkq_core_snes *snes = window_machine(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = window_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
   win_cfg c = win_cfg_new(0x01u, 0x00u);
   uint32_t v;
   c.tsw = 0x01u;
@@ -372,7 +372,7 @@ static void case_ppu_window_tm_tsw(void) {
     pw(s, 0x2Fu, v);
   }
   ppu_run_frames(s, 1u);
-  CHECK(s->fault == XKQ_FAULT_NONE && s->snes_ppu_wh[3] == 0xFFu && s->snes_ppu_wobjlog == 0xFFu);
+  CHECK(s->fault == SUPERFRIENDO_FAULT_NONE && s->snes_ppu_wh[3] == 0xFFu && s->snes_ppu_wobjlog == 0xFFu);
   free(snes);
   free(image);
 }

@@ -1,16 +1,16 @@
 /*
- * xkq-cpu-vectors - the CPU vector runner (plan 02-04; CPU-02, D-19, D-21).
+ * superfriendo-cpu-vectors - the CPU vector runner (plan 02-04; CPU-02, D-19, D-21).
  *
- *   xkq-cpu-vectors --vectors FILE --implemented FILE --pins FILE --set NAME [--max-fail N] [--report-failing]
+ *   superfriendo-cpu-vectors --vectors FILE --implemented FILE --pins FILE --set NAME [--max-fail N] [--report-failing]
  *                   [--waivers FILE] [--no-pins]
  *
  * Runs every test of a vector file (one JSON test per line, grammar in vecjson.h) through the shipped core step
  * in flat mode and compares the registers, the RAM, every bus cycle and the elapsed clock. The oracle is the
  * file: this runner never reads the core's opcode tables or address arithmetic (no self-referential
- * expectations), it only drives xkq_core_cpu_step and reads the trace the bus boundary produces.
+ * expectations), it only drives superfriendo_core_cpu_step and reads the trace the bus boundary produces.
  *
  * Per test: write initial.ram into the flat tail, set the registers exactly as given, run the instruction
- * (xkq_core_cpu_step in a loop while it returns CONTINUE, draining the trace ring into a host array after every
+ * (superfriendo_core_cpu_step in a loop while it returns CONTINUE, draining the trace ring into a host array after every
  * step), then compare, in this fixed order, and report the FIRST difference as
  *   FAIL name="<test name>" field=<field>
  * with field one of: fault (a listed test whose step returned FAULT), cycles.count, cycle[i].addr,
@@ -58,14 +58,14 @@
 
 static vec_test g_test;
 static uint8_t g_line[VEC_MAX_LINE + 2u];
-static xkq_core_trace g_host[MAX_CYCLES_HOST];
+static superfriendo_core_trace g_host[MAX_CYCLES_HOST];
 static uint32_t g_touch[MAX_TOUCH];
 static uint8_t g_listed[256];
 static uint32_t g_touch_n;
 
 static int usage(void) {
   fprintf(stderr,
-          "usage: xkq-cpu-vectors --vectors FILE --implemented FILE --pins FILE --set NAME [--max-fail N] "
+          "usage: superfriendo-cpu-vectors --vectors FILE --implemented FILE --pins FILE --set NAME [--max-fail N] "
           "[--report-failing] [--waivers FILE] [--no-pins]\n");
   return 2;
 }
@@ -266,7 +266,7 @@ static void fail_line(counters *c, const char *name, const char *field, const ch
   } while (0)
 
 /* Returns 0 pass, 1 fail (the first difference printed), 2 runaway. `sh` receives the drained records of a pass. */
-static int run_test(xkq_core_sys *s, const vec_test *t, counters *c, uint32_t *host_n_out) {
+static int run_test(superfriendo_core_sys *s, const vec_test *t, counters *c, uint32_t *host_n_out) {
   uint8_t *mem = (uint8_t *)(s + 1);
   uint32_t i;
   uint32_t op;
@@ -286,7 +286,7 @@ static int run_test(xkq_core_sys *s, const vec_test *t, counters *c, uint32_t *h
     mem[t->initial.ram_addr[i]] = t->initial.ram_val[i];
     touch(t->initial.ram_addr[i]);
   }
-  if (xkq_core_debug_set_regs(s, t->initial.pc, t->initial.s, t->initial.p, t->initial.a, t->initial.x, t->initial.y,
+  if (superfriendo_core_debug_set_regs(s, t->initial.pc, t->initial.s, t->initial.p, t->initial.a, t->initial.x, t->initial.y,
                               t->initial.dbr, t->initial.d, t->initial.pbr, t->initial.e) != 0u) {
     fail_line(c, t->name, "initial", NULL, 0u, 0u);
     return 1;
@@ -294,21 +294,21 @@ static int run_test(xkq_core_sys *s, const vec_test *t, counters *c, uint32_t *h
   op = (uint32_t)mem[((t->initial.pbr & 0xFFu) << 16) | (t->initial.pc & 0xFFFFu)];
   listed = g_listed[op] != 0u;
   clock_start = s->clock;
-  xkq_core_debug_trace_mark(s);
+  superfriendo_core_debug_trace_mark(s);
   do {
     uint64_t cnt;
     uint64_t k;
-    st = xkq_core_cpu_step(s);
+    st = superfriendo_core_cpu_step(s);
     steps++;
     cnt = s->trace_count - s->trace_mark;
     if (s->trace_overflow != 0u) return 2;
     if ((uint64_t)n + cnt > (uint64_t)MAX_CYCLES_HOST) return 2;
-    for (k = 0u; k < cnt; k++) g_host[n + (uint32_t)k] = s->trace[(s->trace_mark + k) & (XKQ_TRACE_RECORDS - 1u)];
+    for (k = 0u; k < cnt; k++) g_host[n + (uint32_t)k] = s->trace[(s->trace_mark + k) & (SUPERFRIENDO_TRACE_RECORDS - 1u)];
     n += (uint32_t)cnt;
-    xkq_core_debug_trace_mark(s);
+    superfriendo_core_debug_trace_mark(s);
     if (n > VEC_MAX_CYCLES) return 2;
     if (!listed) break;
-  } while (st == XKQ_STEP_CONTINUE);
+  } while (st == SUPERFRIENDO_STEP_CONTINUE);
   *host_n_out = n;
   for (i = 0u; i < n; i++) touch(g_host[i].w0 & 0xFFFFFFu);
   for (i = 0u; i < t->final.ram_count; i++) touch(t->final.ram_addr[i]);
@@ -316,13 +316,13 @@ static int run_test(xkq_core_sys *s, const vec_test *t, counters *c, uint32_t *h
 
   if (!listed) {
     /* the ratchet: the opcode fetch happened, then the step faulted */
-    if (st != XKQ_STEP_FAULT || s->fault != XKQ_FAULT_UNIMPLEMENTED) {
+    if (st != SUPERFRIENDO_STEP_FAULT || s->fault != SUPERFRIENDO_FAULT_UNIMPLEMENTED) {
       fail_line(c, t->name, "ratchet", NULL, 0u, 0u);
       return 3;
     }
     return 4;
   }
-  if (st == XKQ_STEP_FAULT) {
+  if (st == SUPERFRIENDO_STEP_FAULT) {
     fail_line(c, t->name, "fault", NULL, 0u, 0u);
     return 1;
   }
@@ -388,14 +388,14 @@ static int run_test(xkq_core_sys *s, const vec_test *t, counters *c, uint32_t *h
     fail_line(c, t->name, "clock.delta", "", 6u * nulls + 8u * valued, s->clock - clock_start);
     return 1;
   }
-  if (xkq_core_cpu_invariants(s) != 0u) {
+  if (superfriendo_core_cpu_invariants(s) != 0u) {
     fail_line(c, t->name, "invariants", NULL, 0u, 0u);
     return 1;
   }
   return 0;
 }
 
-static void restore_touched(xkq_core_sys *s) {
+static void restore_touched(superfriendo_core_sys *s) {
   uint8_t *mem = (uint8_t *)(s + 1);
   uint32_t i;
   for (i = 0u; i < g_touch_n; i++) mem[g_touch[i]] = 0u;
@@ -439,7 +439,7 @@ int main(int argc, char **argv) {
   counters c;
   ratchet_ctx rc;
   pins_ctx pc;
-  xkq_core_sys *s;
+  superfriendo_core_sys *s;
   sha256_ctx sha;
   uint8_t digest[32];
   char hex[65];
@@ -520,14 +520,14 @@ int main(int argc, char **argv) {
     fprintf(stderr, "ENV: cannot read %s\n", vectors);
     return 2;
   }
-  s = (xkq_core_sys *)calloc(1u, sizeof(xkq_core_sys) + (size_t)XKQ_FLAT_BYTES);
+  s = (superfriendo_core_sys *)calloc(1u, sizeof(superfriendo_core_sys) + (size_t)SUPERFRIENDO_FLAT_BYTES);
   if (s == NULL) {
     fclose(fp);
     fprintf(stderr, "ENV: cannot allocate the flat block\n");
     return 2;
   }
-  xkq_core_sys_init(s);
-  if (xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) != 0u) {
+  superfriendo_core_sys_init(s);
+  if (superfriendo_core_debug_set_flat(s, SUPERFRIENDO_FLAT_BYTES) != 0u) {
     fprintf(stderr, "ENV: flat mode refused\n");
     return 2;
   }

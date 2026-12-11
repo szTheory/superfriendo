@@ -27,7 +27,7 @@ case "${1:-}" in
 esac
 [ $# -le 1 ] || { echo "usage: spc700-vectors-full.sh [--control]" >&2; exit 2; }
 
-CACHE=${XKQ_SSTS_SPC700_DIR:-build/third-party/ssts-spc700}
+CACHE=${SUPERFRIENDO_SSTS_SPC700_DIR:-build/third-party/ssts-spc700}
 SAMPLE=fixtures/third-party/ssts-spc700/sample.jsonl
 RATCHET=checks/spc700-ratchet.txt
 WAIVERS=checks/spc700-waivers.tsv
@@ -38,7 +38,7 @@ done
 command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-spc700-full.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-spc700-full.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 NRATCHET=$(awk '/^op=[0-9A-F][0-9A-F]$/ { n++ } END { print n + 0 }' "$RATCHET")

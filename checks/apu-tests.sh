@@ -26,7 +26,7 @@ done
 command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
 mkdir -p "$CHECK_OUT/apu-tests" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-apu-tests.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-apu-tests.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 # build OUT [extra flags]: every c/apu/*.c is one translation unit of the test binary
@@ -85,12 +85,12 @@ expect_plant() {  # name binary expected-case exact-diagnostic
   cmp -s "$D/cases" "$D/expected-minus-case" || control_misfire "$name changed the inventory by more than its failing case"
   echo "control $name: caught (apu.test-failed)"
 }
-if ! build "$D/planted-timer" -DXKQ_APU_PLANT_FAILURE > "$D/timer-build-control.log" 2>&1; then
+if ! build "$D/planted-timer" -DSUPERFRIENDO_APU_PLANT_FAILURE > "$D/timer-build-control.log" 2>&1; then
   cat "$D/timer-build-control.log" >&2
   control_misfire timer-plant-build
 fi
 expect_plant timer-oracle "$D/planted-timer" timers 'FAIL timers: planted wrong oracle (1 vs 2)'
-if ! build "$D/planted-register" -DXKQ_APU_PLANT_DSP_REGISTER_FAILURE > "$D/register-build-control.log" 2>&1; then
+if ! build "$D/planted-register" -DSUPERFRIENDO_APU_PLANT_DSP_REGISTER_FAILURE > "$D/register-build-control.log" 2>&1; then
   cat "$D/register-build-control.log" >&2
   control_misfire dsp-register-plant-build
 fi

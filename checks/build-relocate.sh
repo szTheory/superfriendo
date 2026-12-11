@@ -1,14 +1,14 @@
 #!/bin/bash
 # checks/build-relocate.sh - relocated-prefix proof (D-01, research Pitfall 7).
 # Builds and installs the plain library (CHECK_OUT/prefix-plain) and the sanitized library
-# (CHECK_OUT/p1), MOVES p1 to CHECK_OUT/prefix-moved, builds the C consumer xkq-contract from the
+# (CHECK_OUT/p1), MOVES p1 to CHECK_OUT/prefix-moved, builds the C consumer superfriendo-contract from the
 # moved prefix only (find_package NO_DEFAULT_PATH), requires the imported library to lie under
 # the moved prefix (relocate.not-under-prefix) and runs its smoke subcommand under ASan+UBSan
 # (relocate.smoke). `--control` COPIES p1 instead of moving it and points the consumer at the
 # original p1, so the under-prefix assertion must fail with relocate.not-under-prefix.
-# Env (plan 01-07, used only by checks/poison-differential.sh): XKQ_POISON_PROBE=ON builds the poison probe
+# Env (plan 01-07, used only by checks/poison-differential.sh): SUPERFRIENDO_POISON_PROBE=ON builds the poison probe
 # variant (the facade skips its block zeroing, D-37b; the plain identity build is skipped), default OFF
-# (production, D-07); XKQ_SRC_ROOT names the source tree to build from (default: the repo root).
+# (production, D-07); SUPERFRIENDO_SRC_ROOT names the source tree to build from (default: the repo root).
 # Needs CHECK_OUT/fixtures/diag-l0.bin from checks/gen-l0-repro.sh. Never sets detect_leaks=1
 # (LeakSanitizer is unsupported on macOS; the counting allocator is the leak oracle).
 set -u
@@ -23,19 +23,19 @@ if [ -z "${CHECK_BUILD_ID:-}" ]; then      # standalone default: first 16 hex of
   CHECK_BUILD_ID=$(printf '%s' "${TH%% *}" | cut -c1-16)
 fi
 
-PROBE=${XKQ_POISON_PROBE:-OFF}
+PROBE=${SUPERFRIENDO_POISON_PROBE:-OFF}
 case "$PROBE" in
   ON|OFF) ;;
-  *) echo "XKQ_POISON_PROBE must be ON or OFF, got '$PROBE'" >&2; exit 2 ;;
+  *) echo "SUPERFRIENDO_POISON_PROBE must be ON or OFF, got '$PROBE'" >&2; exit 2 ;;
 esac
-IMPL=${XKQ_CORE_IMPL:-c}
+IMPL=${SUPERFRIENDO_CORE_IMPL:-c}
 case "$IMPL" in
   c) ;;
-  *) echo "XKQ_CORE_IMPL must be c (C17 with CMake), got '$IMPL'" >&2; exit 2 ;;
+  *) echo "SUPERFRIENDO_CORE_IMPL must be c (C17 with CMake), got '$IMPL'" >&2; exit 2 ;;
 esac
-SRC=${XKQ_SRC_ROOT:-$ROOT}
-[ -f "$SRC/CMakeLists.txt" ] && [ -f "$SRC/consumer/CMakeLists.txt" ] || { echo "ENV: XKQ_SRC_ROOT '$SRC' holds no xkq source tree" >&2; exit 2; }
-SRC=$(cd "$SRC" && pwd -P) || { echo "ENV: XKQ_SRC_ROOT '$SRC' cannot be resolved" >&2; exit 2; }
+SRC=${SUPERFRIENDO_SRC_ROOT:-$ROOT}
+[ -f "$SRC/CMakeLists.txt" ] && [ -f "$SRC/consumer/CMakeLists.txt" ] || { echo "ENV: SUPERFRIENDO_SRC_ROOT '$SRC' holds no superfriendo source tree" >&2; exit 2; }
+SRC=$(cd "$SRC" && pwd -P) || { echo "ENV: SUPERFRIENDO_SRC_ROOT '$SRC' cannot be resolved" >&2; exit 2; }
 
 CONTROL=0
 case "${1:-}" in
@@ -56,7 +56,7 @@ if [ "$CONTROL" = 1 ]; then W="$CHECK_OUT/relocate-control"; else W="$CHECK_OUT"
 mkdir -p "$W" || exit 2
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
 # Output-directory independence (D-24): map the work dir out of every object and give archive
-# members no mtime, so the plain libxkq.a is byte-identical across two output directories.
+# members no mtime, so the plain libsuperfriendo.a is byte-identical across two output directories.
 PMFLAGS="-ffile-prefix-map=$CHECK_OUT=check-out"
 ZERO_AR_DATE=1; export ZERO_AR_DATE
 
@@ -92,13 +92,13 @@ sanitized_translation_unit() {
 # installed-runner.sh supplies this exact moved package for its copy/original-prefix control,
 # avoiding a second sanitized package build. Direct --control calls without it retain the
 # independent build-and-copy path below.
-if [ "$CONTROL" = 1 ] && [ -n "${XKQ_CONTROL_SOURCE_PREFIX:-}" ]; then
-  CONTROL_SOURCE=$(cd "$XKQ_CONTROL_SOURCE_PREFIX" 2>/dev/null && pwd -P) || {
-    echo "FAIL-REASON: relocate.not-under-prefix missing same-run source package '$XKQ_CONTROL_SOURCE_PREFIX'"
+if [ "$CONTROL" = 1 ] && [ -n "${SUPERFRIENDO_CONTROL_SOURCE_PREFIX:-}" ]; then
+  CONTROL_SOURCE=$(cd "$SUPERFRIENDO_CONTROL_SOURCE_PREFIX" 2>/dev/null && pwd -P) || {
+    echo "FAIL-REASON: relocate.not-under-prefix missing same-run source package '$SUPERFRIENDO_CONTROL_SOURCE_PREFIX'"
     exit 1
   }
-  [ "$CONTROL_SOURCE" = "$CHECK_OUT/prefix-moved" ] && [ -x "$CONTROL_SOURCE/bin/xkq-run" ] && \
-    [ -s "$CONTROL_SOURCE/share/xkq/package.sha256" ] || {
+  [ "$CONTROL_SOURCE" = "$CHECK_OUT/prefix-moved" ] && [ -x "$CONTROL_SOURCE/bin/superfriendo-run" ] && \
+    [ -s "$CONTROL_SOURCE/share/superfriendo/package.sha256" ] || {
       echo 'FAIL-REASON: relocate.not-under-prefix source package is not the current moved install'
       exit 1
     }
@@ -106,7 +106,7 @@ if [ "$CONTROL" = 1 ] && [ -n "${XKQ_CONTROL_SOURCE_PREFIX:-}" ]; then
   cp -R "$CONTROL_SOURCE" "$W/p1" || exit 2
   cp -R "$W/p1" "$W/prefix-moved" || exit 2
   step control-consumer-configure relocate.build cmake -S "$SRC/consumer" -B "$W/consumer-build" \
-    -DXKQ_PREFIX="$W/p1" -DXKQ_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DSUPERFRIENDO_PREFIX="$W/p1" -DSUPERFRIENDO_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DCMAKE_C_FLAGS="$SAN $PMFLAGS"
   LOC=$(cat "$W/consumer-build/imported-location.txt" 2>/dev/null)
   case "$LOC" in
@@ -123,7 +123,7 @@ fi
 # still exercises the copy/wrong-prefix refusal. Never reuse across runs/trees or
 # for alternate sources, poison probes, or standalone feedback checks.
 SAN_BUILD="$W/lib-san"
-RECEIPT="$CHECK_OUT/.xkq-relocate-receipt"
+RECEIPT="$CHECK_OUT/.superfriendo-relocate-receipt"
 WANT_RECEIPT="${CHECK_RUN_ID:-} ${CHECK_TREE_SHA256:-}"
 if [ "$CONTROL" = 1 ] && [ "$PROBE" = OFF ] && [ "$SRC" = "$ROOT" ] && [ "$IMPL" = c ] &&
    [ -n "${CHECK_RUN_ID:-}" ] && [ -n "${CHECK_TREE_SHA256:-}" ] &&
@@ -135,12 +135,12 @@ fi
 [ "$CONTROL" != 0 ] || rm -f "$RECEIPT"
 rm -rf "$W/lib-plain" "$W/lib-san" "$W/consumer-build" "$W/p1" "$W/prefix-moved" "$W/prefix-plain"
 if [ "$CONTROL" = 0 ] && [ "$PROBE" = OFF ]; then
-  step plain-configure relocate.build cmake -S "$SRC" -B "$W/lib-plain" -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE=OFF -DXKQ_CORE_IMPL="$IMPL" -DXKQ_BUILD_ID="$CHECK_BUILD_ID"
+  step plain-configure relocate.build cmake -S "$SRC" -B "$W/lib-plain" -DCMAKE_C_FLAGS="$PMFLAGS" -DSUPERFRIENDO_POISON_PROBE=OFF -DSUPERFRIENDO_CORE_IMPL="$IMPL" -DSUPERFRIENDO_BUILD_ID="$CHECK_BUILD_ID"
   step plain-build relocate.build cmake --build "$W/lib-plain"
   step plain-install relocate.build cmake --install "$W/lib-plain" --prefix "$W/prefix-plain"
 fi
-echo "build-relocate: library configure XKQ_SANITIZE=ON -DXKQ_POISON_PROBE=$PROBE XKQ_CORE_IMPL=$IMPL"
-step san-configure relocate.build cmake -S "$SRC" -B "$SAN_BUILD" -DXKQ_SANITIZE=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DXKQ_POISON_PROBE="$PROBE" -DXKQ_CORE_IMPL="$IMPL" -DXKQ_BUILD_ID="$CHECK_BUILD_ID"
+echo "build-relocate: library configure SUPERFRIENDO_SANITIZE=ON -DSUPERFRIENDO_POISON_PROBE=$PROBE SUPERFRIENDO_CORE_IMPL=$IMPL"
+step san-configure relocate.build cmake -S "$SRC" -B "$SAN_BUILD" -DSUPERFRIENDO_SANITIZE=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DSUPERFRIENDO_POISON_PROBE="$PROBE" -DSUPERFRIENDO_CORE_IMPL="$IMPL" -DSUPERFRIENDO_BUILD_ID="$CHECK_BUILD_ID"
 step san-build relocate.build cmake --build "$SAN_BUILD"
 for source in replay.c recording.c sha256.c expect.c; do
   if ! sanitized_translation_unit "$SAN_BUILD/compile_commands.json" "$SRC/consumer/$source"; then
@@ -167,13 +167,13 @@ if [ "$CONTROL" = 0 ] && [ "$PROBE" = OFF ] && [ "$SRC" = "$ROOT" ] && [ "$IMPL"
     exit 1
   }
   step consumer-configure relocate.build cmake -S "$SRC/consumer" -B "$W/consumer-build" \
-    -DXKQ_PREFIX="$CONSUMER_PREFIX" -DXKQ_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-    -DCMAKE_C_FLAGS="$SAN $PMFLAGS" -DXKQ_CONTENT="$FIX" \
-    -DXKQ_S0_CONTENT="$S0_BASE/diag-s0-pass.sfc" \
-    -DXKQ_S0_OTHER_CONTENT="$S0_BASE/diag-s0-fail.sfc"
+    -DSUPERFRIENDO_PREFIX="$CONSUMER_PREFIX" -DSUPERFRIENDO_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DCMAKE_C_FLAGS="$SAN $PMFLAGS" -DSUPERFRIENDO_CONTENT="$FIX" \
+    -DSUPERFRIENDO_S0_CONTENT="$S0_BASE/diag-s0-pass.sfc" \
+    -DSUPERFRIENDO_S0_OTHER_CONTENT="$S0_BASE/diag-s0-fail.sfc"
 else
   step consumer-configure relocate.build cmake -S "$SRC/consumer" -B "$W/consumer-build" \
-    -DXKQ_PREFIX="$CONSUMER_PREFIX" -DXKQ_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DSUPERFRIENDO_PREFIX="$CONSUMER_PREFIX" -DSUPERFRIENDO_BUILD_ID="$CHECK_BUILD_ID" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DCMAKE_C_FLAGS="$SAN $PMFLAGS"
 fi
 LOC=$(cat "$W/consumer-build/imported-location.txt" 2>/dev/null)
@@ -190,7 +190,7 @@ for source in tests/contract.c replay.c stream_export.c; do
   fi
 done
 
-ASAN_OPTIONS=abort_on_error=1 "$W/consumer-build/xkq-contract" smoke --content "$FIX" > "$W/smoke.out" 2>&1
+ASAN_OPTIONS=abort_on_error=1 "$W/consumer-build/superfriendo-contract" smoke --content "$FIX" > "$W/smoke.out" 2>&1
 RC=$?
 cat "$W/smoke.out"
 if [ "$RC" != 0 ] || ! grep -qx 'SMOKE ticks=64 frames=16 events=0 video_frames=16 live_bytes=0' "$W/smoke.out"; then

@@ -1,23 +1,23 @@
 /*
- * xkq-core-tests - white-box cases for the machine core (plan 02-01; later plans add cases).
+ * superfriendo-core-tests - white-box cases for the machine core (plan 02-01; later plans add cases).
  * The oracle is hand-derived data and independent predicates written in this file, never the
  * core's own output (tests/bus/unmapped.expect carries its arithmetic in comments).
  *
- *   xkq-core-tests list                     print every case name, one per line
- *   xkq-core-tests case NAME [--root DIR]   run one case, print "CASE NAME ok"; DIR is the repository
+ *   superfriendo-core-tests list                     print every case name, one per line
+ *   superfriendo-core-tests case NAME [--root DIR]   run one case, print "CASE NAME ok"; DIR is the repository
  *                                           root that holds tests/bus/unmapped.expect (default ".")
- *   xkq-core-tests power-dump --seed HEX16  power the core on with the 64-bit value and print the derived
+ *   superfriendo-core-tests power-dump --seed HEX16  power the core on with the 64-bit value and print the derived
  *                                           state as `field=value` lines (checks/power-on-golden.sh compares
  *                                           them with fixtures/seed/golden-v1.tsv); the folds are computed
  *                                           here from the state, not by the core
- *   xkq-core-tests record [--seed HEX16] [--fill HH]
+ *   superfriendo-core-tests record [--seed HEX16] [--fill HH]
  *                                           the run record (D-28): power on with the canonical seed
  *                                           0123456789abcdef (seed_source=fixed) or the given one
  *                                           (cli); --fill is a test-only override applied here to WRAM
  *                                           after power-on, never by the core (power_on_override=fill:hh)
- *   xkq-core-tests sweep --seed HEX16 [--fill HH] [--plant uninit-read]
+ *   superfriendo-core-tests sweep --seed HEX16 [--fill HH] [--plant uninit-read]
  *                                           execute the deterministic seed-sweep diagnostic program
- *   xkq-core-tests sweep --generate N        print the first N splitmix64 outputs of seed 0
+ *   superfriendo-core-tests sweep --generate N        print the first N splitmix64 outputs of seed 0
  *
  * Exit: 0 pass; 1 an assertion failed (prints FAIL-REASON: coretest.CASE detail on stdout);
  * 2 usage or an unknown case.
@@ -64,28 +64,28 @@ static _Noreturn void case_fail(const char *what, int line) {
 
 /* ---- state blocks ---- */
 
-static xkq_core_sys *new_sys(void) {
-  xkq_core_sys *s = (xkq_core_sys *)calloc(1u, sizeof(xkq_core_sys));
+static superfriendo_core_sys *new_sys(void) {
+  superfriendo_core_sys *s = (superfriendo_core_sys *)calloc(1u, sizeof(superfriendo_core_sys));
   if (s == NULL) case_failf("allocation failed");
-  xkq_core_sys_init(s);
+  superfriendo_core_sys_init(s);
   return s;
 }
 
 /* A block with the 16 MiB flat tail the caller must provide (flat-mode caller promise). */
-static xkq_core_sys *new_flat_block(void) {
-  xkq_core_sys *s = (xkq_core_sys *)calloc(1u, sizeof(xkq_core_sys) + (size_t)XKQ_FLAT_BYTES);
+static superfriendo_core_sys *new_flat_block(void) {
+  superfriendo_core_sys *s = (superfriendo_core_sys *)calloc(1u, sizeof(superfriendo_core_sys) + (size_t)SUPERFRIENDO_FLAT_BYTES);
   if (s == NULL) case_failf("allocation failed");
-  xkq_core_sys_init(s);
+  superfriendo_core_sys_init(s);
   return s;
 }
 
-static xkq_core_sys *new_flat(void) {
-  xkq_core_sys *s = new_flat_block();
-  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) == 0u);
+static superfriendo_core_sys *new_flat(void) {
+  superfriendo_core_sys *s = new_flat_block();
+  CHECK(superfriendo_core_debug_set_flat(s, SUPERFRIENDO_FLAT_BYTES) == 0u);
   return s;
 }
 
-static uint8_t *flat_mem(xkq_core_sys *s) {
+static uint8_t *flat_mem(superfriendo_core_sys *s) {
   return (uint8_t *)(s + 1);
 }
 
@@ -96,10 +96,10 @@ static const uint64_t g_power_seeds[POWER_SEEDS] = {
     0x0000000000000000ull, 0x0123456789abcdefull, 0xffffffffffffffffull, 0x0000000000000001ull,
     0x8000000000000000ull};
 
-static xkq_core_sys *new_powered(uint64_t seed) {
-  xkq_core_sys *s = (xkq_core_sys *)calloc(1u, sizeof(xkq_core_sys));
+static superfriendo_core_sys *new_powered(uint64_t seed) {
+  superfriendo_core_sys *s = (superfriendo_core_sys *)calloc(1u, sizeof(superfriendo_core_sys));
   if (s == NULL) case_failf("allocation failed");
-  xkq_core_sys_power_on(s, seed);
+  superfriendo_core_sys_power_on(s, seed);
   return s;
 }
 
@@ -156,12 +156,12 @@ static uint32_t pack_check(uint32_t pack, uint32_t l_cpu, uint32_t l_ppu1, uint3
   return 0u;
 }
 
-static uint32_t rd(xkq_core_sys *s, uint32_t addr24, uint32_t pins) { /* checked-read helper */
+static uint32_t rd(superfriendo_core_sys *s, uint32_t addr24, uint32_t pins) { /* checked-read helper */
   uint32_t l_cpu = s->latch_cpu;
   uint32_t l_ppu1 = s->latch_ppu1;
   uint32_t l_ppu2 = s->latch_ppu2;
   uint32_t l_cpuint = s->latch_cpuint;
-  uint32_t pack = xkq_core_bus_read(s, addr24, pins);
+  uint32_t pack = superfriendo_core_bus_read(s, addr24, pins);
   uint32_t reason = pack_check(pack, l_cpu, l_ppu1, l_ppu2, l_cpuint);
   if (reason != 0u) case_failf("pack-invariant addr=%06x pack=%08x reason=%u", (unsigned)addr24, (unsigned)pack, (unsigned)reason);
   return pack;
@@ -177,13 +177,13 @@ static uint32_t lcg_next(uint32_t *x) {
 /* ====================================================================== cases ==== */
 
 static void case_unmapped_read(void) {
-  xkq_core_sys *s = new_sys();
-  uint32_t r = rd(s, 0x003000u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == s->latch_cpu);
-  CHECK(XKQ_BUS_BYTE(r) == 0u);
-  CHECK(XKQ_BUS_DRIVEN(r) == 0u);
-  CHECK(XKQ_BUS_SRC(r) == XKQ_SRC_CPU);
-  CHECK((r & XKQ_BUS_NOMEM) == 0u);
+  superfriendo_core_sys *s = new_sys();
+  uint32_t r = rd(s, 0x003000u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == s->latch_cpu);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(r) == 0u);
+  CHECK(SUPERFRIENDO_BUS_SRC(r) == SUPERFRIENDO_SRC_CPU);
+  CHECK((r & SUPERFRIENDO_BUS_NOMEM) == 0u);
   CHECK(s->clock == 6u);
   CHECK(s->accesses == 1u);
   CHECK(s->latch_cpu == 0u);
@@ -197,21 +197,21 @@ static void case_unmapped_read(void) {
 }
 
 static void case_pack_invariant(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint32_t x = 12345u;
   uint32_t i;
   uint32_t pins;
   uint32_t addr;
   uint32_t r;
   for (i = 0u; i < 4096u; i++) {
-    xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, lcg_next(&x) >> 24);
-    xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, lcg_next(&x) >> 24);
-    xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, lcg_next(&x) >> 24);
-    xkq_core_debug_set_latch(s, XKQ_LATCH_CPUINT, lcg_next(&x) >> 24);
+    superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPU, lcg_next(&x) >> 24);
+    superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU1, lcg_next(&x) >> 24);
+    superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU2, lcg_next(&x) >> 24);
+    superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPUINT, lcg_next(&x) >> 24);
     addr = lcg_next(&x) >> 8;
     pins = (lcg_next(&x) >> 20) & 7u; /* 0..7: includes the NOMEM case */
     r = rd(s, addr, pins);
-    CHECK((r & XKQ_BUS_NOMEM) == 0u || pins == 0u);
+    CHECK((r & SUPERFRIENDO_BUS_NOMEM) == 0u || pins == 0u);
     CHECK((r >> 20) == 0u);
   }
   free(s);
@@ -251,7 +251,7 @@ static void case_unmapped_table(void) {
   size_t n;
   uint32_t rows = 0u;
   int lineno = 0;
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   snprintf(path, sizeof path, "%s/tests/bus/unmapped.expect", g_root);
   fp = fopen(path, "rb");
   if (fp == NULL) case_failf("cannot open %s", path);
@@ -281,14 +281,14 @@ static void case_unmapped_table(void) {
     latch = (uint32_t)parse_num(fields[7], 16, lineno);
     clock0 = s->clock;
     if (fields[0][0] == 'r') {
-      uint32_t r = rd(s, addr, XKQ_PIN_VDA);
-      if (XKQ_BUS_BYTE(r) != (uint32_t)parse_num(fields[3], 16, lineno)) case_failf("line %d: byte %02x", lineno, (unsigned)XKQ_BUS_BYTE(r));
-      if (XKQ_BUS_DRIVEN(r) != (uint32_t)parse_num(fields[4], 16, lineno)) case_failf("line %d: driven %02x", lineno, (unsigned)XKQ_BUS_DRIVEN(r));
-      if (XKQ_BUS_SRC(r) != (uint32_t)parse_num(fields[5], 10, lineno)) case_failf("line %d: src %u", lineno, (unsigned)XKQ_BUS_SRC(r));
+      uint32_t r = rd(s, addr, SUPERFRIENDO_PIN_VDA);
+      if (SUPERFRIENDO_BUS_BYTE(r) != (uint32_t)parse_num(fields[3], 16, lineno)) case_failf("line %d: byte %02x", lineno, (unsigned)SUPERFRIENDO_BUS_BYTE(r));
+      if (SUPERFRIENDO_BUS_DRIVEN(r) != (uint32_t)parse_num(fields[4], 16, lineno)) case_failf("line %d: driven %02x", lineno, (unsigned)SUPERFRIENDO_BUS_DRIVEN(r));
+      if (SUPERFRIENDO_BUS_SRC(r) != (uint32_t)parse_num(fields[5], 10, lineno)) case_failf("line %d: src %u", lineno, (unsigned)SUPERFRIENDO_BUS_SRC(r));
     } else if (fields[0][0] == 'w') {
-      xkq_core_bus_write(s, addr, (uint32_t)parse_num(fields[2], 16, lineno), 0u);
+      superfriendo_core_bus_write(s, addr, (uint32_t)parse_num(fields[2], 16, lineno), 0u);
     } else if (fields[0][0] == 'i') {
-      xkq_core_bus_idle(s, addr);
+      superfriendo_core_bus_idle(s, addr);
     } else {
       case_failf("unmapped.expect line %d: unknown op '%s'", lineno, fields[0]);
     }
@@ -302,47 +302,47 @@ static void case_unmapped_table(void) {
 }
 
 static void case_latch_owners(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint32_t r;
-  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0x5Au);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0x11u);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, 0x22u);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_CPUINT, 0x33u);
-  xkq_core_bus_write(s, 0x7E0000u, 0x77u, 0u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPU, 0x5Au);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU1, 0x11u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU2, 0x22u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPUINT, 0x33u);
+  superfriendo_core_bus_write(s, 0x7E0000u, 0x77u, 0u);
   CHECK(s->latch_cpu == 0x77u);
   CHECK(s->latch_ppu1 == 0x11u);
   CHECK(s->latch_ppu2 == 0x22u);
   CHECK(s->latch_cpuint == 0x33u);
-  r = rd(s, 0x003000u, XKQ_PIN_VDA); /* an unmapped read returns the CPU latch, driven 0, source CPU */
-  CHECK(XKQ_BUS_BYTE(r) == 0x77u && XKQ_BUS_DRIVEN(r) == 0u && XKQ_BUS_SRC(r) == XKQ_SRC_CPU);
-  xkq_core_bus_idle(s, 0x000000u);
+  r = rd(s, 0x003000u, SUPERFRIENDO_PIN_VDA); /* an unmapped read returns the CPU latch, driven 0, source CPU */
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x77u && SUPERFRIENDO_BUS_DRIVEN(r) == 0u && SUPERFRIENDO_BUS_SRC(r) == SUPERFRIENDO_SRC_CPU);
+  superfriendo_core_bus_idle(s, 0x000000u);
   CHECK(s->latch_cpu == 0x77u && s->latch_ppu1 == 0x11u && s->latch_ppu2 == 0x22u && s->latch_cpuint == 0x33u);
   free(s);
 }
 
 static void case_merge(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint32_t r;
-  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0x11u);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, 0x66u);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0x3Cu);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU1, 0x11u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU2, 0x66u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPU, 0x3Cu);
   /* value 00, driven EF, undriven bit 4 from ppu1 11: 11 & 10 = 10 */
-  r = xkq_core_bus_merge(s, 0x00u | (0xEFu << 8), XKQ_SRC_PPU1);
-  CHECK(XKQ_BUS_BYTE(r) == 0x10u && XKQ_BUS_DRIVEN(r) == 0xEFu && XKQ_BUS_SRC(r) == XKQ_SRC_PPU1);
+  r = superfriendo_core_bus_merge(s, 0x00u | (0xEFu << 8), SUPERFRIENDO_SRC_PPU1);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x10u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xEFu && SUPERFRIENDO_BUS_SRC(r) == SUPERFRIENDO_SRC_PPU1);
   /* value A5, driven 0F, undriven F0 from cpu 3C: (A5 & 0F) | (3C & F0) = 05 | 30 = 35 */
-  r = xkq_core_bus_merge(s, 0xA5u | (0x0Fu << 8), XKQ_SRC_CPU);
-  CHECK(XKQ_BUS_BYTE(r) == 0x35u && XKQ_BUS_DRIVEN(r) == 0x0Fu && XKQ_BUS_SRC(r) == XKQ_SRC_CPU);
+  r = superfriendo_core_bus_merge(s, 0xA5u | (0x0Fu << 8), SUPERFRIENDO_SRC_CPU);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x35u && SUPERFRIENDO_BUS_DRIVEN(r) == 0x0Fu && SUPERFRIENDO_BUS_SRC(r) == SUPERFRIENDO_SRC_CPU);
   /* value 00, driven 00: ppu1 supplies all 8 bits, 11 (the CPU latch 3C must not show) */
-  r = xkq_core_bus_merge(s, 0x00u, XKQ_SRC_PPU1);
-  CHECK(XKQ_BUS_BYTE(r) == 0x11u && XKQ_BUS_SRC(r) == XKQ_SRC_PPU1);
-  r = xkq_core_bus_merge(s, 0x00u, XKQ_SRC_PPU2); /* fully undriven: ppu2 supplies all 8 bits */
-  CHECK(XKQ_BUS_BYTE(r) == 0x66u && XKQ_BUS_SRC(r) == XKQ_SRC_PPU2);
-  r = xkq_core_bus_merge(s, 0x00u, XKQ_SRC_ONES);
-  CHECK(XKQ_BUS_BYTE(r) == 0xFFu);
-  r = xkq_core_bus_merge(s, 0xFFu, XKQ_SRC_ZERO); /* value FF, driven 00: zero supplies everything */
-  CHECK(XKQ_BUS_BYTE(r) == 0x00u);
-  r = xkq_core_bus_merge(s, 0x80u | (0xFFu << 8), XKQ_SRC_CPU); /* fully driven: the latch is ignored */
-  CHECK(XKQ_BUS_BYTE(r) == 0x80u);
+  r = superfriendo_core_bus_merge(s, 0x00u, SUPERFRIENDO_SRC_PPU1);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x11u && SUPERFRIENDO_BUS_SRC(r) == SUPERFRIENDO_SRC_PPU1);
+  r = superfriendo_core_bus_merge(s, 0x00u, SUPERFRIENDO_SRC_PPU2); /* fully undriven: ppu2 supplies all 8 bits */
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x66u && SUPERFRIENDO_BUS_SRC(r) == SUPERFRIENDO_SRC_PPU2);
+  r = superfriendo_core_bus_merge(s, 0x00u, SUPERFRIENDO_SRC_ONES);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xFFu);
+  r = superfriendo_core_bus_merge(s, 0xFFu, SUPERFRIENDO_SRC_ZERO); /* value FF, driven 00: zero supplies everything */
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x00u);
+  r = superfriendo_core_bus_merge(s, 0x80u | (0xFFu << 8), SUPERFRIENDO_SRC_CPU); /* fully driven: the latch is ignored */
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x80u);
   free(s);
 }
 
@@ -364,7 +364,7 @@ static uint32_t oracle_cost(uint32_t bank, uint32_t off, uint32_t memsel) {
 }
 
 static void case_speed_oracle(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint32_t bank;
   uint32_t page;
   uint32_t m;
@@ -377,9 +377,9 @@ static void case_speed_oracle(void) {
           uint32_t off = (page << 8) | (k == 0u ? 0x00u : 0xFFu);
           uint32_t addr = (bank << 16) | off;
           uint32_t want = oracle_cost(bank, off, m);
-          if (xkq_core_bus_cost(s, addr, XKQ_PIN_VDA) != want) case_failf("read cost at %06x memsel %u", (unsigned)addr, (unsigned)m);
-          if (xkq_core_bus_cost(s, addr, XKQ_PIN_WR) != want) case_failf("write cost at %06x memsel %u", (unsigned)addr, (unsigned)m);
-          if (xkq_core_bus_cost(s, addr, 0u) != 6u) case_failf("idle cost at %06x", (unsigned)addr);
+          if (superfriendo_core_bus_cost(s, addr, SUPERFRIENDO_PIN_VDA) != want) case_failf("read cost at %06x memsel %u", (unsigned)addr, (unsigned)m);
+          if (superfriendo_core_bus_cost(s, addr, SUPERFRIENDO_PIN_WR) != want) case_failf("write cost at %06x memsel %u", (unsigned)addr, (unsigned)m);
+          if (superfriendo_core_bus_cost(s, addr, 0u) != 6u) case_failf("idle cost at %06x", (unsigned)addr);
         }
       }
     }
@@ -388,103 +388,103 @@ static void case_speed_oracle(void) {
 }
 
 static void case_memsel(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint32_t r;
-  CHECK(xkq_core_bus_cost(s, 0x808000u, XKQ_PIN_VDA) == 8u);
-  xkq_core_bus_write(s, 0x00420Du, 0x01u, 0u);
+  CHECK(superfriendo_core_bus_cost(s, 0x808000u, SUPERFRIENDO_PIN_VDA) == 8u);
+  superfriendo_core_bus_write(s, 0x00420Du, 0x01u, 0u);
   CHECK(s->memsel == 1u);
-  CHECK(xkq_core_bus_cost(s, 0x808000u, XKQ_PIN_VDA) == 6u);
-  CHECK(xkq_core_bus_cost(s, 0xC00000u, XKQ_PIN_VDA) == 6u);
-  CHECK(xkq_core_bus_cost(s, 0x008000u, XKQ_PIN_VDA) == 8u);
-  CHECK(xkq_core_bus_cost(s, 0x400000u, XKQ_PIN_VDA) == 8u);
-  r = rd(s, 0x00420Du, XKQ_PIN_VDA); /* write-only: undriven, the CPU latch shows */
-  CHECK(XKQ_BUS_DRIVEN(r) == 0u && XKQ_BUS_BYTE(r) == 0x01u);
-  xkq_core_bus_write(s, 0x80420Du, 0x02u, 0u); /* bit 0 only: 02 clears MEMSEL (mirror in bank 80) */
+  CHECK(superfriendo_core_bus_cost(s, 0x808000u, SUPERFRIENDO_PIN_VDA) == 6u);
+  CHECK(superfriendo_core_bus_cost(s, 0xC00000u, SUPERFRIENDO_PIN_VDA) == 6u);
+  CHECK(superfriendo_core_bus_cost(s, 0x008000u, SUPERFRIENDO_PIN_VDA) == 8u);
+  CHECK(superfriendo_core_bus_cost(s, 0x400000u, SUPERFRIENDO_PIN_VDA) == 8u);
+  r = rd(s, 0x00420Du, SUPERFRIENDO_PIN_VDA); /* write-only: undriven, the CPU latch shows */
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(r) == 0u && SUPERFRIENDO_BUS_BYTE(r) == 0x01u);
+  superfriendo_core_bus_write(s, 0x80420Du, 0x02u, 0u); /* bit 0 only: 02 clears MEMSEL (mirror in bank 80) */
   CHECK(s->memsel == 0u);
-  CHECK(xkq_core_bus_cost(s, 0xC00000u, XKQ_PIN_VDA) == 8u);
+  CHECK(superfriendo_core_bus_cost(s, 0xC00000u, SUPERFRIENDO_PIN_VDA) == 8u);
   free(s);
 }
 
 static void case_idle_nomem(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint32_t r;
-  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0x5Au);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0x11u);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, 0x22u);
-  xkq_core_bus_idle(s, 0x7E0000u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPU, 0x5Au);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU1, 0x11u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU2, 0x22u);
+  superfriendo_core_bus_idle(s, 0x7E0000u);
   CHECK(s->clock == 6u && s->accesses == 1u);
   CHECK(s->trace[0].cost == 6u && (s->trace[0].w1 & 0x100u) == 0u && s->trace[0].w0 == 0x7E0000u);
   CHECK(s->latch_cpu == 0x5Au && s->latch_ppu1 == 0x11u && s->latch_ppu2 == 0x22u);
-  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
+  superfriendo_core_bus_idle(s, SUPERFRIENDO_BUS_NO_ADDR);
   CHECK(s->trace[1].w0 == 0x00FFFFFFu && s->trace[1].cost == 6u);
   r = rd(s, 0x7E0000u, 0u); /* a read with none of VDA, VPA, VPB touches no memory */
-  CHECK((r & XKQ_BUS_NOMEM) != 0u && XKQ_BUS_BYTE(r) == 0x5Au && XKQ_BUS_DRIVEN(r) == 0u);
+  CHECK((r & SUPERFRIENDO_BUS_NOMEM) != 0u && SUPERFRIENDO_BUS_BYTE(r) == 0x5Au && SUPERFRIENDO_BUS_DRIVEN(r) == 0u);
   CHECK(s->clock == 18u && (s->trace[2].w1 & 0x100u) == 0u);
   CHECK(s->latch_cpu == 0x5Au);
   free(s);
 }
 
 static void case_peek_no_effect(void) {
-  xkq_core_sys *s = new_sys();
-  xkq_core_sys *snap = (xkq_core_sys *)malloc(sizeof(xkq_core_sys));
+  superfriendo_core_sys *s = new_sys();
+  superfriendo_core_sys *snap = (superfriendo_core_sys *)malloc(sizeof(superfriendo_core_sys));
   uint32_t r;
   if (snap == NULL) case_failf("allocation failed");
-  xkq_core_bus_write(s, 0x7E0020u, 0x99u, 0u);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0x11u);
-  memcpy(snap, s, sizeof(xkq_core_sys));
-  r = xkq_core_bus_peek(s, 0x7E0020u);
-  CHECK(XKQ_BUS_BYTE(r) == 0x99u && XKQ_BUS_DRIVEN(r) == 0xFFu);
-  r = xkq_core_bus_peek(s, 0x003000u);
-  CHECK(XKQ_BUS_BYTE(r) == 0x99u && XKQ_BUS_DRIVEN(r) == 0u); /* the CPU latch, from the earlier write */
-  CHECK(memcmp(snap, s, sizeof(xkq_core_sys)) == 0);
+  superfriendo_core_bus_write(s, 0x7E0020u, 0x99u, 0u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU1, 0x11u);
+  memcpy(snap, s, sizeof(superfriendo_core_sys));
+  r = superfriendo_core_bus_peek(s, 0x7E0020u);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x99u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+  r = superfriendo_core_bus_peek(s, 0x003000u);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x99u && SUPERFRIENDO_BUS_DRIVEN(r) == 0u); /* the CPU latch, from the earlier write */
+  CHECK(memcmp(snap, s, sizeof(superfriendo_core_sys)) == 0);
   free(snap);
   free(s);
 }
 
 static void case_hold_basic(void) {
-  xkq_core_sys *s = new_sys();
-  xkq_core_bus_hold(s, XKQ_HOLD_EXT0, 100u);
-  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  superfriendo_core_sys *s = new_sys();
+  superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_EXT0, 100u);
+  (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->trace[0].t_start == 100u && s->trace[0].stall == 100u);
-  CHECK(s->clock == 108u && s->stall_total == 100u && s->hold_owner == XKQ_HOLD_EXT0);
-  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA); /* the hold is spent: no further stall */
+  CHECK(s->clock == 108u && s->stall_total == 100u && s->hold_owner == SUPERFRIENDO_HOLD_EXT0);
+  (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA); /* the hold is spent: no further stall */
   CHECK(s->trace[1].t_start == 108u && s->trace[1].stall == 0u && s->stall_total == 100u);
   free(s);
 }
 
 static void case_hold_monotone(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint32_t i;
-  xkq_core_bus_hold(s, XKQ_HOLD_EXT0, 200u);
-  xkq_core_bus_hold(s, XKQ_HOLD_EXT1, 150u);
-  CHECK(s->hold_until == 200u && s->hold_owner == XKQ_HOLD_EXT0);
-  xkq_core_bus_hold(s, XKQ_HOLD_DMA, 300u);
-  CHECK(s->hold_until == 300u && s->hold_owner == XKQ_HOLD_DMA);
+  superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_EXT0, 200u);
+  superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_EXT1, 150u);
+  CHECK(s->hold_until == 200u && s->hold_owner == SUPERFRIENDO_HOLD_EXT0);
+  superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_DMA, 300u);
+  CHECK(s->hold_until == 300u && s->hold_owner == SUPERFRIENDO_HOLD_DMA);
   free(s);
   s = new_sys();
-  for (i = 0u; i < 3u; i++) (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  for (i = 0u; i < 3u; i++) (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->clock == 24u);
-  xkq_core_bus_hold(s, XKQ_HOLD_REFRESH, 10u); /* earlier than the clock: a no-op */
-  xkq_core_bus_hold(s, XKQ_HOLD_REFRESH, 24u); /* equal to the clock: a no-op */
-  CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE);
-  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_REFRESH, 10u); /* earlier than the clock: a no-op */
+  superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_REFRESH, 24u); /* equal to the clock: a no-op */
+  CHECK(s->hold_until == 0u && s->hold_owner == SUPERFRIENDO_HOLD_NONE);
+  (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->trace[3].t_start == 24u && s->trace[3].stall == 0u && s->stall_total == 0u);
   free(s);
 }
 
-static void run_sequence(xkq_core_sys *s, uint32_t with_hold) {
-  if (with_hold != 0u) xkq_core_bus_hold(s, XKQ_HOLD_EXT0, 500u);
-  xkq_core_bus_write(s, 0x7E0001u, 0x11u, 0u);
-  (void)rd(s, 0x003000u, XKQ_PIN_VDA);
-  if (with_hold != 0u) xkq_core_bus_hold(s, XKQ_HOLD_DMA, s->clock + 77u);
-  (void)rd(s, 0x003000u, XKQ_PIN_VDA); /* shows the CPU latch the hold left behind (a hold must not touch it) */
-  xkq_core_bus_idle(s, 0x000100u);
-  (void)rd(s, 0x7E0001u, XKQ_PIN_VDA);
+static void run_sequence(superfriendo_core_sys *s, uint32_t with_hold) {
+  if (with_hold != 0u) superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_EXT0, 500u);
+  superfriendo_core_bus_write(s, 0x7E0001u, 0x11u, 0u);
+  (void)rd(s, 0x003000u, SUPERFRIENDO_PIN_VDA);
+  if (with_hold != 0u) superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_DMA, s->clock + 77u);
+  (void)rd(s, 0x003000u, SUPERFRIENDO_PIN_VDA); /* shows the CPU latch the hold left behind (a hold must not touch it) */
+  superfriendo_core_bus_idle(s, 0x000100u);
+  (void)rd(s, 0x7E0001u, SUPERFRIENDO_PIN_VDA);
 }
 
 static void case_hold_no_latch_effect(void) {
-  xkq_core_sys *a = new_sys();
-  xkq_core_sys *b = new_sys();
+  superfriendo_core_sys *a = new_sys();
+  superfriendo_core_sys *b = new_sys();
   uint32_t i;
   run_sequence(a, 0u);
   run_sequence(b, 1u);
@@ -504,17 +504,17 @@ static void case_hold_no_latch_effect(void) {
 }
 
 static void case_trace_record(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   /* pins8 in the vector letter order: d bit 0, p bit 1, v bit 2, write bit 3, l bit 7 */
-  xkq_core_bus_write(s, 0x7E0100u, 0xABu, XKQ_PIN_WR | XKQ_PIN_MLB);
+  superfriendo_core_bus_write(s, 0x7E0100u, 0xABu, SUPERFRIENDO_PIN_WR | SUPERFRIENDO_PIN_MLB);
   CHECK(s->trace[0].t_start == 0u && s->trace[0].cost == 8u && s->trace[0].stall == 0u);
   CHECK(s->trace[0].w0 == 0x887E0100u); /* write bit 3 + l bit 7 = 88 */
   CHECK(s->trace[0].w1 == 0x00FF01ABu); /* value AB, has_value 1, driven FF, src 0 */
-  (void)rd(s, 0x7E0100u, XKQ_PIN_VPA | XKQ_PIN_VPB);
+  (void)rd(s, 0x7E0100u, SUPERFRIENDO_PIN_VPA | SUPERFRIENDO_PIN_VPB);
   CHECK(s->trace[1].t_start == 8u && s->trace[1].w0 == 0x067E0100u && s->trace[1].w1 == 0x00FF01ABu);
-  (void)rd(s, 0x7E0100u, XKQ_PIN_VDA | XKQ_PIN_MLB);
+  (void)rd(s, 0x7E0100u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_MLB);
   CHECK(s->trace[2].w0 == 0x817E0100u);
-  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
+  superfriendo_core_bus_idle(s, SUPERFRIENDO_BUS_NO_ADDR);
   CHECK(s->trace[3].t_start == 24u && s->trace[3].w0 == 0x00FFFFFFu && s->trace[3].w1 == 0u && s->trace[3].cost == 6u);
   CHECK(s->trace_count == 4u && s->clock == 30u && s->accesses == 4u);
   free(s);
@@ -522,94 +522,94 @@ static void case_trace_record(void) {
    * 0 for every access made outside a CPU step; bits 0-3 and 7 come exactly from the pins passed */
   s = new_flat();
   CHECK(s->pins_emx == 0u);
-  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->trace[0].w0 >> 24 == 0x01u); /* d */
-  xkq_core_bus_write(s, 0x7E0000u, 0x5Au, XKQ_PIN_WR | XKQ_PIN_MLB);
+  superfriendo_core_bus_write(s, 0x7E0000u, 0x5Au, SUPERFRIENDO_PIN_WR | SUPERFRIENDO_PIN_MLB);
   CHECK(s->trace[1].w0 >> 24 == 0x88u); /* write + l */
-  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
+  superfriendo_core_bus_idle(s, SUPERFRIENDO_BUS_NO_ADDR);
   CHECK(s->trace[2].w0 >> 24 == 0x00u);
   /* a NOP step in emulation mode: both records carry e, m and x ($70) */
-  CHECK(xkq_core_debug_set_regs(s, 0x2000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x2000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
   flat_mem(s)[0x2000] = 0xEAu;
-  xkq_core_debug_trace_mark(s);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  superfriendo_core_debug_trace_mark(s);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->trace_count - s->trace_mark == 2u);
   CHECK(s->trace[3].w0 >> 24 == 0x73u); /* d p + e m x */
   CHECK(s->trace[4].w0 >> 24 == 0x70u); /* the internal cycle: no d, no p, read, + e m x */
   CHECK(s->pins_emx == 0u);             /* cleared when the step returned */
-  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->trace[5].w0 >> 24 == 0x01u); /* bits 4-6 are 0 again */
   /* native, M = 0 and X = 1: only x */
-  CHECK(xkq_core_debug_set_regs(s, 0x2000u, 0x1FFFu, 0x10u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x2000u, 0x1FFFu, 0x10u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->trace[6].w0 >> 24 == 0x43u && s->trace[7].w0 >> 24 == 0x40u);
   free(s);
 }
 
 static void case_trace_overflow_sticky(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint32_t i;
-  for (i = 0u; i < 32u; i++) (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  for (i = 0u; i < 32u; i++) (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->trace_overflow == 0u && s->trace_count == 32u);
-  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA); /* the 33rd record since the mark */
+  (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA); /* the 33rd record since the mark */
   CHECK(s->trace_overflow == 1u && s->trace_count == 33u);
   CHECK(s->trace[0].t_start == 32u * 8u); /* record 32 wrapped onto slot 0 */
-  xkq_core_debug_trace_mark(s);
+  superfriendo_core_debug_trace_mark(s);
   CHECK(s->trace_mark == 33u && s->trace_overflow == 1u);
-  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->trace_overflow == 1u);
   free(s);
   s = new_sys();
-  for (i = 0u; i < 20u; i++) (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
-  xkq_core_debug_trace_mark(s);
-  for (i = 0u; i < 32u; i++) (void)rd(s, 0x7E0000u, XKQ_PIN_VDA); /* exactly 32 past the mark */
+  for (i = 0u; i < 20u; i++) (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA);
+  superfriendo_core_debug_trace_mark(s);
+  for (i = 0u; i < 32u; i++) (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA); /* exactly 32 past the mark */
   CHECK(s->trace_overflow == 0u);
-  (void)rd(s, 0x7E0000u, XKQ_PIN_VDA);
+  (void)rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->trace_overflow == 1u);
   free(s);
 }
 
 static void case_flat_refuse_small_tail(void) {
-  xkq_core_sys *s = new_sys();
-  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES - 1u) == 1u);
+  superfriendo_core_sys *s = new_sys();
+  CHECK(superfriendo_core_debug_set_flat(s, SUPERFRIENDO_FLAT_BYTES - 1u) == 1u);
   CHECK(s->flat_mode == 0u && s->flat_bytes == 0u);
-  CHECK(xkq_core_debug_set_flat(s, 0u) == 1u && s->flat_mode == 0u);
+  CHECK(superfriendo_core_debug_set_flat(s, 0u) == 1u && s->flat_mode == 0u);
   free(s);
   s = new_flat_block();
-  (void)rd(s, 0x000000u, XKQ_PIN_VDA);
-  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) == 1u); /* after the first access */
+  (void)rd(s, 0x000000u, SUPERFRIENDO_PIN_VDA);
+  CHECK(superfriendo_core_debug_set_flat(s, SUPERFRIENDO_FLAT_BYTES) == 1u); /* after the first access */
   CHECK(s->flat_mode == 0u && s->flat_bytes == 0u);
   free(s);
   s = new_flat_block();
-  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) == 0u);
-  CHECK(s->flat_mode == 1u && s->flat_bytes == XKQ_FLAT_BYTES);
+  CHECK(superfriendo_core_debug_set_flat(s, SUPERFRIENDO_FLAT_BYTES) == 0u);
+  CHECK(s->flat_mode == 1u && s->flat_bytes == SUPERFRIENDO_FLAT_BYTES);
   free(s);
 }
 
 static void case_flat_costs(void) {
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   uint32_t r;
-  r = rd(s, 0x003000u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0u && XKQ_BUS_DRIVEN(r) == 0xFFu && XKQ_BUS_SRC(r) == XKQ_SRC_CPU && s->clock == 8u);
-  (void)rd(s, 0x003001u, XKQ_PIN_VPA);
+  r = rd(s, 0x003000u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu && SUPERFRIENDO_BUS_SRC(r) == SUPERFRIENDO_SRC_CPU && s->clock == 8u);
+  (void)rd(s, 0x003001u, SUPERFRIENDO_PIN_VPA);
   CHECK(s->clock == 16u);
-  (void)rd(s, 0x003002u, XKQ_PIN_VPB);
+  (void)rd(s, 0x003002u, SUPERFRIENDO_PIN_VPB);
   CHECK(s->clock == 24u);
-  xkq_core_bus_write(s, 0xFFFFFFu, 0x5Cu, 0u);
+  superfriendo_core_bus_write(s, 0xFFFFFFu, 0x5Cu, 0u);
   CHECK(s->clock == 32u && flat_mem(s)[0xFFFFFFu] == 0x5Cu);
-  xkq_core_bus_write(s, 0x1000005u, 0x6Du, 0u); /* the address is masked to 24 bits */
+  superfriendo_core_bus_write(s, 0x1000005u, 0x6Du, 0u); /* the address is masked to 24 bits */
   CHECK(flat_mem(s)[5] == 0x6Du && s->clock == 40u);
-  r = rd(s, 0xFFFFFFu, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x5Cu && s->latch_cpu == 0x5Cu);
-  xkq_core_bus_idle(s, 0x003000u);
+  r = rd(s, 0xFFFFFFu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x5Cu && s->latch_cpu == 0x5Cu);
+  superfriendo_core_bus_idle(s, 0x003000u);
   CHECK(s->clock == 54u);
   free(s);
 }
 
 static void case_flat_rmw_dummy_write(void) {
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   flat_mem(s)[0x1234] = 0x10u;
-  xkq_core_bus_write(s, 0x001234u, 0x20u, XKQ_PIN_WR | XKQ_PIN_MLB); /* WR and MLB only: no VDA, VPA or VPB */
+  superfriendo_core_bus_write(s, 0x001234u, 0x20u, SUPERFRIENDO_PIN_WR | SUPERFRIENDO_PIN_MLB); /* WR and MLB only: no VDA, VPA or VPB */
   CHECK(flat_mem(s)[0x1234] == 0x20u);
   CHECK(s->clock == 8u && s->trace[0].cost == 8u);
   CHECK((s->trace[0].w1 & 0x100u) != 0u && (s->trace[0].w1 & 0xFFu) == 0x20u);
@@ -619,45 +619,45 @@ static void case_flat_rmw_dummy_write(void) {
 }
 
 static void case_flat_nomem_read(void) {
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   uint32_t r;
   flat_mem(s)[0x40] = 0x77u;
-  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0x5Au);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPU, 0x5Au);
   r = rd(s, 0x000040u, 0u);
-  CHECK((r & XKQ_BUS_NOMEM) != 0u && XKQ_BUS_BYTE(r) == 0x5Au && XKQ_BUS_DRIVEN(r) == 0u);
+  CHECK((r & SUPERFRIENDO_BUS_NOMEM) != 0u && SUPERFRIENDO_BUS_BYTE(r) == 0x5Au && SUPERFRIENDO_BUS_DRIVEN(r) == 0u);
   CHECK(s->clock == 6u && s->trace[0].cost == 6u && (s->trace[0].w1 & 0x100u) == 0u);
   CHECK(flat_mem(s)[0x40] == 0x77u && s->latch_cpu == 0x5Au);
-  r = rd(s, 0x000040u, XKQ_PIN_VDA);
-  CHECK((r & XKQ_BUS_NOMEM) == 0u && XKQ_BUS_BYTE(r) == 0x77u && s->latch_cpu == 0x77u && s->clock == 14u);
+  r = rd(s, 0x000040u, SUPERFRIENDO_PIN_VDA);
+  CHECK((r & SUPERFRIENDO_BUS_NOMEM) == 0u && SUPERFRIENDO_BUS_BYTE(r) == 0x77u && s->latch_cpu == 0x77u && s->clock == 14u);
   free(s);
 }
 
 static void case_init_writes_every_byte(void) {
-  xkq_core_sys *a = (xkq_core_sys *)malloc(sizeof(xkq_core_sys));
-  xkq_core_sys *b = (xkq_core_sys *)malloc(sizeof(xkq_core_sys));
+  superfriendo_core_sys *a = (superfriendo_core_sys *)malloc(sizeof(superfriendo_core_sys));
+  superfriendo_core_sys *b = (superfriendo_core_sys *)malloc(sizeof(superfriendo_core_sys));
   if (a == NULL || b == NULL) case_failf("allocation failed");
-  memset(a, 0x00, sizeof(xkq_core_sys));
-  memset(b, 0xA5, sizeof(xkq_core_sys));
-  xkq_core_sys_init(a);
-  xkq_core_sys_init(b);
-  CHECK(memcmp(a, b, sizeof(xkq_core_sys)) == 0);
+  memset(a, 0x00, sizeof(superfriendo_core_sys));
+  memset(b, 0xA5, sizeof(superfriendo_core_sys));
+  superfriendo_core_sys_init(a);
+  superfriendo_core_sys_init(b);
+  CHECK(memcmp(a, b, sizeof(superfriendo_core_sys)) == 0);
   free(a);
   free(b);
 }
 
 static void case_size_align(void) {
-  xkq_core_sys *s = new_sys();
-  CHECK(sizeof(xkq_core_sys) % 16u == 0u);
-  CHECK(_Alignof(xkq_core_sys) <= 16u);
+  superfriendo_core_sys *s = new_sys();
+  CHECK(sizeof(superfriendo_core_sys) % 16u == 0u);
+  CHECK(_Alignof(superfriendo_core_sys) <= 16u);
   CHECK(((uintptr_t)(s + 1)) % 16u == 0u); /* the flat tail starts 16-byte aligned */
   free(s);
 }
 
 static void case_hooks_off(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   CHECK(s->flat_mode == 0u && s->flat_bytes == 0u);
   CHECK(s->trace_mark == 0u && s->trace_count == 0u && s->trace_overflow == 0u);
-  CHECK(s->hold_owner == XKQ_HOLD_NONE && s->hold_until == 0u);
+  CHECK(s->hold_owner == SUPERFRIENDO_HOLD_NONE && s->hold_until == 0u);
   CHECK(s->latch_cpu == 0u && s->latch_ppu1 == 0u && s->latch_ppu2 == 0u && s->latch_cpuint == 0u);
   CHECK(s->memsel == 0u && s->clock == 0u && s->accesses == 0u && s->stall_total == 0u);
   CHECK(s->inj_ordinal == 0u && s->inj_len == 0u && s->sync_policy == 0u);
@@ -673,7 +673,7 @@ static void case_hooks_off(void) {
       s = new_powered(g_power_seeds[n]);
       CHECK(s->flat_mode == 0u && s->flat_bytes == 0u);
       CHECK(s->trace_mark == 0u && s->trace_count == 0u && s->trace_overflow == 0u);
-      CHECK(s->hold_owner == XKQ_HOLD_NONE && s->hold_until == 0u);
+      CHECK(s->hold_owner == SUPERFRIENDO_HOLD_NONE && s->hold_until == 0u);
       CHECK(s->inj_ordinal == 0u && s->inj_len == 0u && s->sync_policy == 0u);
       CHECK(s->probe_enabled == 0u && s->probe_base == 0u && s->probe_clock == 0u);
       CHECK(s->probe_lfsr == 0xACE1u && s->probe_div == 1u);
@@ -682,7 +682,7 @@ static void case_hooks_off(void) {
       CHECK(s->halt == 0u && s->pend == 1u && s->pins_emx == 0u && s->fault == 0u);
       CHECK(s->nmi_edge_at == ~(uint64_t)0u && s->irq_assert_at == ~(uint64_t)0u);
       /* the register setter drops the request, so a vector never runs a reset */
-      CHECK(xkq_core_debug_set_regs(s, 0u, 0x01FFu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+      CHECK(superfriendo_core_debug_set_regs(s, 0u, 0x01FFu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
       CHECK(s->pend == 0u);
       free(s);
     }
@@ -692,18 +692,18 @@ static void case_hooks_off(void) {
 /* ---- power-on (plan 02-02): no case here reads the bus ---- */
 
 /* The two folds of the golden file, computed here from the state. */
-static void wram_folds(const xkq_core_sys *s, uint64_t *fold_xor, uint64_t *fold_sum) {
+static void wram_folds(const superfriendo_core_sys *s, uint64_t *fold_xor, uint64_t *fold_sum) {
   uint64_t fx = 0u;
   uint64_t fs = 0u;
   uint32_t i;
   uint32_t k;
-  for (k = 0u; k < XKQ_WRAM_BYTES / 8u; k++) {
+  for (k = 0u; k < SUPERFRIENDO_WRAM_BYTES / 8u; k++) {
     uint64_t w = 0u;
     uint32_t b;
     for (b = 0u; b < 8u; b++) w |= (uint64_t)s->wram[8u * k + b] << (8u * b);
     fx ^= w;
   }
-  for (i = 0u; i < XKQ_WRAM_BYTES; i++) fs += (uint64_t)(i + 1u) * (uint64_t)s->wram[i];
+  for (i = 0u; i < SUPERFRIENDO_WRAM_BYTES; i++) fs += (uint64_t)(i + 1u) * (uint64_t)s->wram[i];
   *fold_xor = fx;
   *fold_sum = fs;
 }
@@ -723,11 +723,11 @@ static void case_power_ref_crosscheck(void) {
   uint32_t n;
   for (n = 0u; n < POWER_SEEDS; n++) {
     uint64_t seed = g_power_seeds[n];
-    xkq_core_sys *s = new_powered(seed);
+    superfriendo_core_sys *s = new_powered(seed);
     ref_cpu_regs r;
     uint32_t i;
-    for (i = 0u; i < XKQ_WRAM_BYTES; i++) {
-      if ((uint32_t)s->wram[i] != ref_region_byte(seed, 1u, XKQ_WRAM_BYTES, i)) {
+    for (i = 0u; i < SUPERFRIENDO_WRAM_BYTES; i++) {
+      if ((uint32_t)s->wram[i] != ref_region_byte(seed, 1u, SUPERFRIENDO_WRAM_BYTES, i)) {
         case_failf("wram byte %u differs for seed %016llx", (unsigned)i, (unsigned long long)seed);
       }
     }
@@ -747,7 +747,7 @@ static void case_power_region_coupling(void) {
   uint32_t n;
   for (n = 0u; n < 3u; n++) {
     uint64_t seed = g_power_seeds[n];
-    xkq_core_sys *s = new_powered(seed);
+    superfriendo_core_sys *s = new_powered(seed);
     uint64_t before[4][16];
     uint32_t tag;
     uint32_t j;
@@ -778,28 +778,28 @@ static void case_power_region_coupling(void) {
 }
 
 static void case_power_wram_not_zero_seed0(void) {
-  xkq_core_sys *s = new_powered(0u);
+  superfriendo_core_sys *s = new_powered(0u);
   uint32_t i;
   uint32_t nonzero = 0u;
-  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {
+  for (i = 0u; i < SUPERFRIENDO_WRAM_BYTES; i++) {
     if (s->wram[i] != 0u) nonzero++;
   }
   CHECK(nonzero != 0u);
-  CHECK(nonzero > XKQ_WRAM_BYTES / 2u); /* a uniform stream: about 255/256 of the bytes are non-zero */
+  CHECK(nonzero > SUPERFRIENDO_WRAM_BYTES / 2u); /* a uniform stream: about 255/256 of the bytes are non-zero */
   free(s);
 }
 
 static void case_power_same_seed_equal(void) {
-  xkq_core_sys *a = new_powered(0x0123456789abcdefull);
-  xkq_core_sys *b = new_powered(0x0123456789abcdefull);
-  CHECK(memcmp(a, b, sizeof(xkq_core_sys)) == 0);
+  superfriendo_core_sys *a = new_powered(0x0123456789abcdefull);
+  superfriendo_core_sys *b = new_powered(0x0123456789abcdefull);
+  CHECK(memcmp(a, b, sizeof(superfriendo_core_sys)) == 0);
   free(a);
   free(b);
 }
 
 static void case_power_diff_seed_differ(void) {
-  xkq_core_sys *a = new_powered(0x0123456789abcdefull);
-  xkq_core_sys *b = new_powered(0x0123456789abcdeeull);
+  superfriendo_core_sys *a = new_powered(0x0123456789abcdefull);
+  superfriendo_core_sys *b = new_powered(0x0123456789abcdeeull);
   uint64_t ax;
   uint64_t as;
   uint64_t bx;
@@ -808,7 +808,7 @@ static void case_power_diff_seed_differ(void) {
   wram_folds(b, &bx, &bs);
   CHECK(ax != bx);
   CHECK(as != bs);
-  CHECK(memcmp(a->wram, b->wram, XKQ_WRAM_BYTES) != 0);
+  CHECK(memcmp(a->wram, b->wram, SUPERFRIENDO_WRAM_BYTES) != 0);
   CHECK(a->phase0 != b->phase0);
   CHECK(a->c != b->c || a->x != b->x || a->y != b->y || a->s != b->s || a->p != b->p);
   free(a);
@@ -817,14 +817,14 @@ static void case_power_diff_seed_differ(void) {
 
 static void case_power_poison_fill(void) {
   static const uint8_t fills[6] = {0x00u, 0xFFu, 0x55u, 0xAAu, 0xA5u, 0x5Au};
-  xkq_core_sys *want = new_powered(0x0123456789abcdefull);
-  xkq_core_sys *s = (xkq_core_sys *)malloc(sizeof(xkq_core_sys));
+  superfriendo_core_sys *want = new_powered(0x0123456789abcdefull);
+  superfriendo_core_sys *s = (superfriendo_core_sys *)malloc(sizeof(superfriendo_core_sys));
   uint32_t n;
   if (s == NULL) case_failf("allocation failed");
   for (n = 0u; n < 6u; n++) {
-    memset(s, fills[n], sizeof(xkq_core_sys));
-    xkq_core_sys_power_on(s, 0x0123456789abcdefull);
-    if (memcmp(s, want, sizeof(xkq_core_sys)) != 0) case_failf("fill %02x leaks into the powered-on state", (unsigned)fills[n]);
+    memset(s, fills[n], sizeof(superfriendo_core_sys));
+    superfriendo_core_sys_power_on(s, 0x0123456789abcdefull);
+    if (memcmp(s, want, sizeof(superfriendo_core_sys)) != 0) case_failf("fill %02x leaks into the powered-on state", (unsigned)fills[n]);
   }
   free(s);
   free(want);
@@ -833,7 +833,7 @@ static void case_power_poison_fill(void) {
 static void case_power_known_values(void) {
   uint32_t n;
   for (n = 0u; n < POWER_SEEDS; n++) {
-    xkq_core_sys *s = new_powered(g_power_seeds[n]);
+    superfriendo_core_sys *s = new_powered(g_power_seeds[n]);
     CHECK(s->d == 0u && s->dbr == 0u && s->pbr == 0u && s->pc == 0u);
     CHECK((s->s >> 8) == 0x01u && s->s <= 0x01FFu);
     CHECK(s->x <= 0xFFu && s->y <= 0xFFu); /* XH = YH = 0 */
@@ -851,7 +851,7 @@ static void case_power_known_values(void) {
 static void case_power_clock_zero(void) {
   uint32_t n;
   for (n = 0u; n < POWER_SEEDS; n++) {
-    xkq_core_sys *s = new_powered(g_power_seeds[n]);
+    superfriendo_core_sys *s = new_powered(g_power_seeds[n]);
     CHECK(s->clock == 0u && s->accesses == 0u && s->hold_until == 0u && s->stall_total == 0u);
     free(s);
   }
@@ -862,24 +862,24 @@ static void case_power_clock_zero(void) {
 /* ---- the CPU skeleton (plan 02-04) ---- */
 
 static void case_cpu_fault_sticky(void) {
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   uint64_t clock_at_fault;
   /* Invalid E/M/X state raises invariant fault 2 before any bus access. */
-  CHECK(xkq_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
   CHECK(s->e == 1u && s->p == 0u);
   clock_at_fault = s->clock;
-  CHECK((xkq_core_cpu_invariants(s) & 1u) != 0u);
+  CHECK((superfriendo_core_cpu_invariants(s) & 1u) != 0u);
   CHECK(s->fault == 2u);
   /* The first NONE -> fault transition froze the stage and the live registers at assignment. */
-  CHECK(s->fault_code == XKQ_FAULT_INVARIANT && s->fault_stage == XKQ_FAULT_STAGE_CPU_INVARIANT);
+  CHECK(s->fault_code == SUPERFRIENDO_FAULT_INVARIANT && s->fault_stage == SUPERFRIENDO_FAULT_STAGE_CPU_INVARIANT);
   CHECK(s->fault_pc == 0x1000u && s->fault_pbr == 0u);
   CHECK(s->fault_opcode == 0u && s->fault_clock == clock_at_fault);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_FAULT);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_FAULT);
   CHECK(s->fault == 2u && s->trace_count == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_FAULT);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_FAULT);
   CHECK(s->trace_count == 0u && s->fault == 2u);
   /* An accepted register load recovers the faulted CPU. */
-  CHECK(xkq_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
   CHECK(s->fault == 0u);
   /* Recovery zeroes the whole record, the live opcode and every captured field. */
   CHECK(s->fault_code == 0u && s->fault_stage == 0u && s->fault_pc == 0u && s->fault_pbr == 0u);
@@ -889,137 +889,137 @@ static void case_cpu_fault_sticky(void) {
 
 /* Case fault.first-only: the provenance record freezes the FIRST NONE -> fault transition while the sticky
  * s->fault keeps the LAST assignment. A scheduler time-range fault is raised first through the bus; a direct
- * xkq_core_cpu_invariants call (not gated on an existing fault, unlike the scheduler) then raises an
+ * superfriendo_core_cpu_invariants call (not gated on an existing fault, unlike the scheduler) then raises an
  * invariant. The sticky code changes; the frozen stage, clock, opcode and registers do not. */
 static void case_fault_first_only(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint64_t clock_at_fault;
   uint32_t pc_at_fault;
   uint32_t pbr_at_fault;
   s->clock = UINT64_MAX - 3u;
   s->wram[0] = 0xA5u;
   clock_at_fault = s->clock;
-  xkq_core_bus_write(s, 0u, 0x5Au, XKQ_PIN_VDA); /* SCHED: the clock cannot advance to cover the access */
-  CHECK(s->fault == XKQ_FAULT_TIME_RANGE);
-  CHECK(s->fault_code == XKQ_FAULT_TIME_RANGE && s->fault_stage == XKQ_FAULT_STAGE_SCHED);
+  superfriendo_core_bus_write(s, 0u, 0x5Au, SUPERFRIENDO_PIN_VDA); /* SCHED: the clock cannot advance to cover the access */
+  CHECK(s->fault == SUPERFRIENDO_FAULT_TIME_RANGE);
+  CHECK(s->fault_code == SUPERFRIENDO_FAULT_TIME_RANGE && s->fault_stage == SUPERFRIENDO_FAULT_STAGE_SCHED);
   CHECK(s->fault_clock == clock_at_fault && s->fault_opcode == 0u);
   pc_at_fault = s->fault_pc;
   pbr_at_fault = s->fault_pbr;
   /* A second fault must not overwrite the frozen first record. */
   s->pc = 0x10000u; /* out of range, written directly: the setter refuses it */
-  CHECK((xkq_core_cpu_invariants(s) & 8u) != 0u);
-  CHECK(s->fault == XKQ_FAULT_INVARIANT);       /* sticky: last assignment wins */
-  CHECK(s->fault_code == XKQ_FAULT_TIME_RANGE); /* first transition frozen */
-  CHECK(s->fault_stage == XKQ_FAULT_STAGE_SCHED);
+  CHECK((superfriendo_core_cpu_invariants(s) & 8u) != 0u);
+  CHECK(s->fault == SUPERFRIENDO_FAULT_INVARIANT);       /* sticky: last assignment wins */
+  CHECK(s->fault_code == SUPERFRIENDO_FAULT_TIME_RANGE); /* first transition frozen */
+  CHECK(s->fault_stage == SUPERFRIENDO_FAULT_STAGE_SCHED);
   CHECK(s->fault_clock == clock_at_fault && s->fault_opcode == 0u);
   CHECK(s->fault_pc == pc_at_fault && s->fault_pbr == pbr_at_fault);
   free(s);
 }
 
-/* Case fault.unimplemented-stage: xkq_core_fault_set is the seam under test, called directly because no real
- * opcode reaches XKQ_FAULT_UNIMPLEMENTED. checks/cpu-implemented.txt lists all 256 opcodes and pins
+/* Case fault.unimplemented-stage: superfriendo_core_fault_set is the seam under test, called directly because no real
+ * opcode reaches SUPERFRIENDO_FAULT_UNIMPLEMENTED. checks/cpu-implemented.txt lists all 256 opcodes and pins
  * unimplemented=0, so this stage is exercised through the helper rather than a fabricated opcode. */
 static void case_fault_unimplemented_stage(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   s->pc = 0x1234u;
   s->pbr = 0x05u;
   s->clock = 0xABCDEFu;
   s->cpu_opcode = 0xEAu;
-  xkq_core_fault_set(s, XKQ_FAULT_UNIMPLEMENTED, XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED);
-  CHECK(s->fault == XKQ_FAULT_UNIMPLEMENTED);
-  CHECK(s->fault_code == XKQ_FAULT_UNIMPLEMENTED && s->fault_stage == XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED);
+  superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_UNIMPLEMENTED, SUPERFRIENDO_FAULT_STAGE_CPU_UNIMPLEMENTED);
+  CHECK(s->fault == SUPERFRIENDO_FAULT_UNIMPLEMENTED);
+  CHECK(s->fault_code == SUPERFRIENDO_FAULT_UNIMPLEMENTED && s->fault_stage == SUPERFRIENDO_FAULT_STAGE_CPU_UNIMPLEMENTED);
   CHECK(s->fault_pc == 0x1234u && s->fault_pbr == 0x05u);
   CHECK(s->fault_opcode == 0xEAu && s->fault_clock == 0xABCDEFu);
   free(s);
 }
 
 static void case_cpu_pins_snapshot(void) {
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   flat_mem(s)[0x3000] = 0xEAu;
   /* emulation mode: e, m and x set in both records */
-  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x3000u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->trace_count == 2u);
   CHECK((s->trace[0].w0 >> 28) == 0x7u && (s->trace[1].w0 >> 28) == 0x7u);
   /* native M = X = 0: all three clear */
-  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK((s->trace[2].w0 >> 28) == 0x0u && (s->trace[3].w0 >> 28) == 0x0u);
   /* native M = 1, X = 0: m only */
-  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x20u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x20u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK((s->trace[4].w0 >> 28) == 0x2u && (s->trace[5].w0 >> 28) == 0x2u);
   free(s);
 }
 
 static void case_cpu_emulation_sh_forced(void) {
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   flat_mem(s)[0x3000] = 0xEAu;
   /* e = 1: a stale high byte of S becomes $01 and the low byte is kept (SingleStepTests 65816 "ea e" shape) */
-  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0xE6B2u, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x3000u, 0xE6B2u, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->s == 0x01B2u);
   /* e = 0: S is never touched by a NOP */
-  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0xE6B2u, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x3000u, 0xE6B2u, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->s == 0xE6B2u);
   free(s);
 }
 
 static void case_cpu_set_regs_range(void) {
-  xkq_core_sys *s = new_flat();
-  CHECK(xkq_core_debug_set_regs(s, 0x1234u, 0x01F0u, 0x35u, 0xABCDu, 0x12u, 0x34u, 0x05u, 0x0200u, 0x03u, 1u) == 0u);
+  superfriendo_core_sys *s = new_flat();
+  CHECK(superfriendo_core_debug_set_regs(s, 0x1234u, 0x01F0u, 0x35u, 0xABCDu, 0x12u, 0x34u, 0x05u, 0x0200u, 0x03u, 1u) == 0u);
   CHECK(s->pc == 0x1234u && s->s == 0x01F0u && s->p == 0x35u && s->c == 0xABCDu && s->x == 0x12u && s->y == 0x34u);
   CHECK(s->dbr == 0x05u && s->d == 0x0200u && s->pbr == 0x03u && s->e == 1u);
   s->halt = 2u;
   s->pend = 7u;
   s->fault = 1u;
-  CHECK(xkq_core_debug_set_regs(s, 0x0100u, 0x0200u, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x0100u, 0x0200u, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
   CHECK(s->halt == 0u && s->pend == 0u && s->fault == 0u);
   /* out-of-range arguments are refused and change nothing */
   s->halt = 1u;
-  CHECK(xkq_core_debug_set_regs(s, 65536u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 1u);
-  CHECK(xkq_core_debug_set_regs(s, 0u, 0u, 256u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 1u);
-  CHECK(xkq_core_debug_set_regs(s, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 2u) == 1u);
-  CHECK(xkq_core_debug_set_regs(s, 0u, 0u, 0u, 0u, 0u, 0u, 256u, 0u, 0u, 0u) == 1u);
+  CHECK(superfriendo_core_debug_set_regs(s, 65536u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 1u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0u, 0u, 256u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 1u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 2u) == 1u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0u, 0u, 0u, 0u, 0u, 0u, 256u, 0u, 0u, 0u) == 1u);
   CHECK(s->pc == 0x0100u && s->s == 0x0200u && s->p == 0u && s->e == 0u && s->halt == 1u);
   free(s);
 }
 
 static void case_cpu_invariants(void) {
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   /* a consistent emulation state and a consistent native state */
-  CHECK(xkq_core_debug_set_regs(s, 0u, 0x01FFu, 0x34u, 0u, 0x12u, 0x34u, 0u, 0u, 0u, 1u) == 0u);
-  CHECK(xkq_core_cpu_invariants(s) == 0u && s->fault == 0u);
-  CHECK(xkq_core_debug_set_regs(s, 0u, 0x0555u, 0x00u, 0u, 0x1234u, 0x5678u, 0u, 0u, 0u, 0u) == 0u);
-  CHECK(xkq_core_cpu_invariants(s) == 0u && s->fault == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0u, 0x01FFu, 0x34u, 0u, 0x12u, 0x34u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_cpu_invariants(s) == 0u && s->fault == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0u, 0x0555u, 0x00u, 0u, 0x1234u, 0x5678u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(superfriendo_core_cpu_invariants(s) == 0u && s->fault == 0u);
   /* E = 1 with M clear: bit 1, and the fault is set */
-  CHECK(xkq_core_debug_set_regs(s, 0u, 0x01FFu, 0x14u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
-  CHECK(xkq_core_cpu_invariants(s) == 1u && s->fault == XKQ_FAULT_INVARIANT);
+  CHECK(superfriendo_core_debug_set_regs(s, 0u, 0x01FFu, 0x14u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_cpu_invariants(s) == 1u && s->fault == SUPERFRIENDO_FAULT_INVARIANT);
   /* E = 1 with X clear */
-  CHECK(xkq_core_debug_set_regs(s, 0u, 0x01FFu, 0x24u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
-  CHECK(xkq_core_cpu_invariants(s) == 1u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0u, 0x01FFu, 0x24u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_cpu_invariants(s) == 1u);
   /* E = 1 with the stack page not 1: bit 2 */
-  CHECK(xkq_core_debug_set_regs(s, 0u, 0x0200u, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
-  CHECK(xkq_core_cpu_invariants(s) == 2u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0u, 0x0200u, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_cpu_invariants(s) == 2u);
   /* native with the X flag set and a non-zero index high byte: bit 4 */
-  CHECK(xkq_core_debug_set_regs(s, 0u, 0x0200u, 0x10u, 0u, 0x0100u, 0u, 0u, 0u, 0u, 0u) == 0u);
-  CHECK(xkq_core_cpu_invariants(s) == 4u);
-  CHECK(xkq_core_debug_set_regs(s, 0u, 0x0200u, 0x10u, 0u, 0u, 0x0100u, 0u, 0u, 0u, 0u) == 0u);
-  CHECK(xkq_core_cpu_invariants(s) == 4u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0u, 0x0200u, 0x10u, 0u, 0x0100u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(superfriendo_core_cpu_invariants(s) == 4u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0u, 0x0200u, 0x10u, 0u, 0u, 0x0100u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(superfriendo_core_cpu_invariants(s) == 4u);
   /* a register out of range (written directly, the setter refuses it): bit 8 */
-  CHECK(xkq_core_debug_set_regs(s, 0u, 0x0200u, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0u, 0x0200u, 0x00u, 0u, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
   s->pc = 0x10000u;
-  CHECK(xkq_core_cpu_invariants(s) == 8u && s->fault == XKQ_FAULT_INVARIANT);
+  CHECK(superfriendo_core_cpu_invariants(s) == 8u && s->fault == SUPERFRIENDO_FAULT_INVARIANT);
   free(s);
 }
 
 static void case_cpu_state_roundtrip(void) {
-  uint8_t buf[XKQ_CPU_STATE_BYTES + 8u];
-  xkq_core_sys *a = new_flat();
-  xkq_core_sys *b = new_flat();
+  uint8_t buf[SUPERFRIENDO_CPU_STATE_BYTES + 8u];
+  superfriendo_core_sys *a = new_flat();
+  superfriendo_core_sys *b = new_flat();
   uint32_t i;
-  CHECK(xkq_core_debug_set_regs(a, 0x1234u, 0x01F0u, 0x35u, 0xABCDu, 0x12u, 0x34u, 0x05u, 0x0200u, 0x03u, 1u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(a, 0x1234u, 0x01F0u, 0x35u, 0xABCDu, 0x12u, 0x34u, 0x05u, 0x0200u, 0x03u, 1u) == 0u);
   a->halt = 1u;
   a->pend = 5u;
   a->pins_emx = 0x50u;
@@ -1027,32 +1027,32 @@ static void case_cpu_state_roundtrip(void) {
   a->poll_clock = 0x0102030405060708ull;
   a->nmi_edge_at = 0x1112131415161718ull;
   a->irq_assert_at = ~(uint64_t)0u;
-  CHECK(XKQ_CPU_STATE_BYTES == 80u);
-  CHECK(xkq_core_cpu_write_state(a, buf, XKQ_CPU_STATE_BYTES - 1u) == 0u); /* too small a buffer */
-  CHECK(xkq_core_cpu_write_state(a, buf, sizeof buf) == XKQ_CPU_STATE_BYTES);
+  CHECK(SUPERFRIENDO_CPU_STATE_BYTES == 80u);
+  CHECK(superfriendo_core_cpu_write_state(a, buf, SUPERFRIENDO_CPU_STATE_BYTES - 1u) == 0u); /* too small a buffer */
+  CHECK(superfriendo_core_cpu_write_state(a, buf, sizeof buf) == SUPERFRIENDO_CPU_STATE_BYTES);
   CHECK(buf[0] == 0xCDu && buf[1] == 0xABu && buf[2] == 0u && buf[3] == 0u); /* little endian: A = $ABCD first */
-  CHECK(xkq_core_cpu_read_state(b, buf, XKQ_CPU_STATE_BYTES) == 0u);
+  CHECK(superfriendo_core_cpu_read_state(b, buf, SUPERFRIENDO_CPU_STATE_BYTES) == 0u);
   CHECK(b->c == a->c && b->x == a->x && b->y == a->y && b->s == a->s && b->d == a->d && b->pc == a->pc);
   CHECK(b->dbr == a->dbr && b->pbr == a->pbr && b->p == a->p && b->e == a->e);
   CHECK(b->halt == 1u && b->pend == 5u && b->pins_emx == 0x50u && b->fault == 2u);
   CHECK(b->poll_clock == a->poll_clock && b->nmi_edge_at == a->nmi_edge_at && b->irq_assert_at == a->irq_assert_at);
   /* a refused buffer changes nothing: e = 2 (offset 36), a wrong length, a high byte of S out of range */
   {
-    xkq_core_sys *c = new_flat();
-    CHECK(xkq_core_debug_set_regs(c, 0x0001u, 0x0002u, 0x03u, 0x0004u, 0x0005u, 0x0006u, 0x07u, 0x0008u, 0x09u, 0u) == 0u);
+    superfriendo_core_sys *c = new_flat();
+    CHECK(superfriendo_core_debug_set_regs(c, 0x0001u, 0x0002u, 0x03u, 0x0004u, 0x0005u, 0x0006u, 0x07u, 0x0008u, 0x09u, 0u) == 0u);
     buf[36] = 2u;
-    CHECK(xkq_core_cpu_read_state(c, buf, XKQ_CPU_STATE_BYTES) == 1u);
+    CHECK(superfriendo_core_cpu_read_state(c, buf, SUPERFRIENDO_CPU_STATE_BYTES) == 1u);
     CHECK(c->pc == 0x0001u && c->s == 0x0002u && c->p == 0x03u && c->e == 0u && c->fault == 0u);
     buf[36] = 1u;
-    CHECK(xkq_core_cpu_read_state(c, buf, XKQ_CPU_STATE_BYTES - 1u) == 1u);
-    CHECK(xkq_core_cpu_read_state(c, buf, XKQ_CPU_STATE_BYTES + 1u) == 1u);
+    CHECK(superfriendo_core_cpu_read_state(c, buf, SUPERFRIENDO_CPU_STATE_BYTES - 1u) == 1u);
+    CHECK(superfriendo_core_cpu_read_state(c, buf, SUPERFRIENDO_CPU_STATE_BYTES + 1u) == 1u);
     buf[14] = 1u; /* S = $01_01F0 + ... : byte 2 of S (offset 12 + 2) makes S exceed 16 bits */
-    CHECK(xkq_core_cpu_read_state(c, buf, XKQ_CPU_STATE_BYTES) == 1u);
+    CHECK(superfriendo_core_cpu_read_state(c, buf, SUPERFRIENDO_CPU_STATE_BYTES) == 1u);
     CHECK(c->s == 0x0002u);
     free(c);
   }
   for (i = 0u; i < sizeof buf; i++) buf[i] = 0u;
-  CHECK(xkq_core_cpu_read_state(b, buf, XKQ_CPU_STATE_BYTES) == 0u && b->pc == 0u && b->fault == 0u && b->nmi_edge_at == 0u);
+  CHECK(superfriendo_core_cpu_read_state(b, buf, SUPERFRIENDO_CPU_STATE_BYTES) == 0u && b->pc == 0u && b->fault == 0u && b->nmi_edge_at == 0u);
   free(a);
   free(b);
 }
@@ -1104,11 +1104,11 @@ static void case_cpu_opinfo_matches_tsv(void) {
     op = (uint32_t)strtoul(fields[0], NULL, 16);
     CHECK(op < 256u && seen[op] == 0u);
     seen[op] = 1u;
-    info = xkq_core_cpu_opinfo(op);
-    if (strcmp(xkq_core_cpu_mnemonic_name(info & 0xFFu), fields[1]) != 0)
-      case_failf("opcode %s: mnemonic table '%s', document '%s'", fields[0], xkq_core_cpu_mnemonic_name(info & 0xFFu), fields[1]);
-    if (strcmp(xkq_core_cpu_mode_name((info >> 8) & 0xFFu), fields[2]) != 0)
-      case_failf("opcode %s: mode table '%s', document '%s'", fields[0], xkq_core_cpu_mode_name((info >> 8) & 0xFFu), fields[2]);
+    info = superfriendo_core_cpu_opinfo(op);
+    if (strcmp(superfriendo_core_cpu_mnemonic_name(info & 0xFFu), fields[1]) != 0)
+      case_failf("opcode %s: mnemonic table '%s', document '%s'", fields[0], superfriendo_core_cpu_mnemonic_name(info & 0xFFu), fields[1]);
+    if (strcmp(superfriendo_core_cpu_mode_name((info >> 8) & 0xFFu), fields[2]) != 0)
+      case_failf("opcode %s: mode table '%s', document '%s'", fields[0], superfriendo_core_cpu_mode_name((info >> 8) & 0xFFu), fields[2]);
     if (((info >> 16) & 0xFu) != (uint32_t)strtoul(fields[4], NULL, 10))
       case_failf("opcode %s: bytes table %u, document %s", fields[0], (unsigned)((info >> 16) & 0xFu), fields[4]);
     if (((info >> 20) & 0x1Fu) != (uint32_t)strtoul(fields[5], NULL, 10))
@@ -1127,8 +1127,8 @@ static void case_cpu_opinfo_matches_tsv(void) {
     rows++;
   }
   CHECK(rows == 256u);
-  CHECK(xkq_core_cpu_mnemonic_name(92u)[0] == '\0' && xkq_core_cpu_mode_name(24u)[0] == '\0');
-  CHECK(xkq_core_cpu_opinfo(0x1A4u) == xkq_core_cpu_opinfo(0xA4u)); /* the opcode is masked to 8 bits */
+  CHECK(superfriendo_core_cpu_mnemonic_name(92u)[0] == '\0' && superfriendo_core_cpu_mode_name(24u)[0] == '\0');
+  CHECK(superfriendo_core_cpu_opinfo(0x1A4u) == superfriendo_core_cpu_opinfo(0xA4u)); /* the opcode is masked to 8 bits */
 }
 
 /* ---- reset sequence and mode/flag instructions (plan 02-12; CPU-01 group (i), D-20) ---- */
@@ -1136,23 +1136,23 @@ static void case_cpu_opinfo_matches_tsv(void) {
 #define CPU_W0_WRITE_BIT (1u << 27) /* pins8 bit 3 of the trace word w0 */
 
 /* A powered flat machine: power_on first (it runs init and so clears the flat flag), then flat mode. */
-static xkq_core_sys *new_powered_flat(uint64_t seed) {
-  xkq_core_sys *s = new_flat_block();
-  xkq_core_sys_power_on(s, seed);
-  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) == 0u);
+static superfriendo_core_sys *new_powered_flat(uint64_t seed) {
+  superfriendo_core_sys *s = new_flat_block();
+  superfriendo_core_sys_power_on(s, seed);
+  CHECK(superfriendo_core_debug_set_flat(s, SUPERFRIENDO_FLAT_BYTES) == 0u);
   return s;
 }
 
 static void case_cpu_hand_reset_reads_not_writes(void) {
-  xkq_core_sys *s = new_powered(0x0123456789abcdefull);
+  superfriendo_core_sys *s = new_powered(0x0123456789abcdefull);
   uint64_t fx0;
   uint64_t fs0;
   uint64_t fx1;
   uint64_t fs1;
   uint32_t i;
   wram_folds(s, &fx0, &fs0);
-  CHECK(s->pend == XKQ_PEND_RESET);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->pend == SUPERFRIENDO_PEND_RESET);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->trace_count == 7u);
   for (i = 0u; i < 7u; i++) CHECK((s->trace[i].w0 & CPU_W0_WRITE_BIT) == 0u);
   wram_folds(s, &fx1, &fs1);
@@ -1165,11 +1165,11 @@ static void case_cpu_hand_reset_reads_not_writes(void) {
 }
 
 static void case_cpu_hand_reset_vector(void) {
-  xkq_core_sys *s = new_powered_flat(0x0123456789abcdefull);
+  superfriendo_core_sys *s = new_powered_flat(0x0123456789abcdefull);
   uint32_t sl = s->s & 0xFFu;
   flat_mem(s)[0xFFFC] = 0x34u;
   flat_mem(s)[0xFFFD] = 0x12u;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->pc == 0x1234u && s->pbr == 0u);
   CHECK(s->trace_count == 7u);
   /* cycle 1: d p at PBR:PC (PC is 0 after power-on); cycle 2: no pins, same address; E, M and X are 1 throughout */
@@ -1188,7 +1188,7 @@ static void case_cpu_hand_reset_vector(void) {
 
 static void case_cpu_hand_reset_registers(void) {
   uint32_t n;
-  xkq_core_sys *s;
+  superfriendo_core_sys *s;
   for (n = 0u; n < POWER_SEEDS; n++) {
     uint32_t sl;
     uint32_t c0;
@@ -1199,7 +1199,7 @@ static void case_cpu_hand_reset_registers(void) {
     c0 = s->c;
     p0 = s->p;
     b = s->wram[0x0100u | ((sl - 2u) & 0xFFu)]; /* the last stack byte read, which stays on the bus (open bus) */
-    CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+    CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
     /* both vector bytes come from the undriven $00FFFC/$00FFFD rows, so each is the CPU latch: the byte just read */
     CHECK(s->pc == (b | (b << 8)));
     CHECK(s->s == (0x0100u | ((sl - 3u) & 0xFFu)));
@@ -1213,28 +1213,28 @@ static void case_cpu_hand_reset_registers(void) {
   /* S wraps inside page 1: SL = 1 ends at $01FE; reset also clears WAI/STP and only its own request bit */
   s = new_powered(0u);
   s->s = 0x0101u;
-  s->halt = XKQ_HALT_STP;
-  s->pend = XKQ_PEND_RESET | XKQ_PEND_NMI;
+  s->halt = SUPERFRIENDO_HALT_STP;
+  s->pend = SUPERFRIENDO_PEND_RESET | SUPERFRIENDO_PEND_NMI;
   s->d = 0x1234u;
   s->dbr = 7u;
   s->pbr = 5u;
   s->e = 0u;
   s->p = 0xCBu;
   s->x = 0x1234u;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(s->s == 0x01FEu && s->halt == 0u && s->pend == XKQ_PEND_NMI);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK(s->s == 0x01FEu && s->halt == 0u && s->pend == SUPERFRIENDO_PEND_NMI);
   CHECK(s->d == 0u && s->dbr == 0u && s->pbr == 0u && s->e == 1u && s->x == 0x34u);
   CHECK(s->p == 0xC3u + 0x34u);
   free(s);
 }
 
 /* Run one instruction from the given state with the code bytes at $00:3000; returns the machine (flat, E/M/X as given). */
-static xkq_core_sys *run_one(uint32_t b0, uint32_t b1, uint32_t p, uint32_t e, uint32_t sp, uint32_t x, uint32_t y) {
-  xkq_core_sys *s = new_flat();
+static superfriendo_core_sys *run_one(uint32_t b0, uint32_t b1, uint32_t p, uint32_t e, uint32_t sp, uint32_t x, uint32_t y) {
+  superfriendo_core_sys *s = new_flat();
   flat_mem(s)[0x3000] = (uint8_t)b0;
   flat_mem(s)[0x3001] = (uint8_t)b1;
-  CHECK(xkq_core_debug_set_regs(s, 0x3000u, sp, p, 0xABCDu, x, y, 0x12u, 0x0200u, 0x00u, e) == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x3000u, sp, p, 0xABCDu, x, y, 0x12u, 0x0200u, 0x00u, e) == 0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   return s;
 }
 
@@ -1246,7 +1246,7 @@ static void case_cpu_hand_flag_ops(void) {
   for (i = 0u; i < 7u; i++) {
     uint32_t from = is_set[i] != 0u ? 0x00u : 0xFFu;
     uint32_t want = is_set[i] != 0u ? (uint32_t)bits[i] : (0xFFu & ~(uint32_t)bits[i]);
-    xkq_core_sys *s = run_one(ops[i], 0u, from, 0u, 0x1FFFu, 0u, 0u);
+    superfriendo_core_sys *s = run_one(ops[i], 0u, from, 0u, 0x1FFFu, 0u, 0u);
     CHECK(s->p == want); /* exactly its own bit changed */
     CHECK(s->pc == 0x3001u && s->trace_count == 2u && s->e == 0u);
     CHECK(s->c == 0xABCDu && s->s == 0x1FFFu && s->d == 0x0200u && s->dbr == 0x12u);
@@ -1262,7 +1262,7 @@ static void case_cpu_hand_flag_ops(void) {
 
 static void case_cpu_hand_xce_to_emulation(void) {
   /* native, carry 1, M = X = 0: XCE enters emulation; carry takes the old E (0) */
-  xkq_core_sys *s = run_one(0xFBu, 0u, 0x01u, 0u, 0x1FFFu, 0x1234u, 0x5678u);
+  superfriendo_core_sys *s = run_one(0xFBu, 0u, 0x01u, 0u, 0x1FFFu, 0x1234u, 0x5678u);
   CHECK(s->e == 1u);
   CHECK((s->p & 0x01u) == 0u);
   CHECK((s->p & 0x30u) == 0x30u);
@@ -1281,7 +1281,7 @@ static void case_cpu_hand_xce_to_emulation(void) {
 
 static void case_cpu_hand_xce_to_native(void) {
   /* emulation, carry 0: XCE enters native; carry takes the old E (1); M = X = 1 stay */
-  xkq_core_sys *s = run_one(0xFBu, 0u, 0x34u, 1u, 0x01FFu, 0x12u, 0x34u);
+  superfriendo_core_sys *s = run_one(0xFBu, 0u, 0x34u, 1u, 0x01FFu, 0x12u, 0x34u);
   CHECK(s->e == 0u);
   CHECK(s->p == 0x35u);
   CHECK(s->s == 0x01FFu && s->x == 0x12u && s->y == 0x34u && s->pc == 0x3001u);
@@ -1300,12 +1300,12 @@ static void case_cpu_hand_xce_to_native(void) {
 
 static void case_cpu_hand_sep_x_clears_high(void) {
   /* native M = X = 0: SEP #$10 sets X and zeroes both index high bytes; SEP #$20 leaves them */
-  xkq_core_sys *s = run_one(0xE2u, 0x10u, 0x00u, 0u, 0x1FFFu, 0x1234u, 0x5678u);
+  superfriendo_core_sys *s = run_one(0xE2u, 0x10u, 0x00u, 0u, 0x1FFFu, 0x1234u, 0x5678u);
   CHECK(s->p == 0x10u && s->x == 0x34u && s->y == 0x78u && s->pc == 0x3002u && s->trace_count == 3u);
   /* a later REP #$10 clears the flag and does not restore the high bytes */
   flat_mem(s)[0x3002] = 0xC2u;
   flat_mem(s)[0x3003] = 0x10u;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->p == 0x00u && s->x == 0x34u && s->y == 0x78u && s->pc == 0x3004u);
   free(s);
   s = run_one(0xE2u, 0x20u, 0x00u, 0u, 0x1FFFu, 0x1234u, 0x5678u);
@@ -1314,7 +1314,7 @@ static void case_cpu_hand_sep_x_clears_high(void) {
 }
 
 static void case_cpu_hand_rep_emulation_mx_stay(void) {
-  xkq_core_sys *s = run_one(0xC2u, 0x30u, 0x37u, 1u, 0x01FFu, 0x12u, 0x34u);
+  superfriendo_core_sys *s = run_one(0xC2u, 0x30u, 0x37u, 1u, 0x01FFu, 0x12u, 0x34u);
   CHECK(s->e == 1u && s->p == 0x37u); /* M and X stay 1 in emulation mode */
   free(s);
   s = run_one(0xC2u, 0xFFu, 0xFFu, 1u, 0x01FFu, 0x12u, 0x34u);
@@ -1329,7 +1329,7 @@ static void case_cpu_hand_rep_emulation_mx_stay(void) {
 static void case_cpu_hand_pins_pre_instruction(void) {
   /* native, P = $FF (M = X = 1, X and Y below 256): REP #$DA clears X among others; every cycle still shows the
    * pre-instruction m and x (bits 5 and 6 of the pin byte), while P changes only after the last cycle */
-  xkq_core_sys *s = run_one(0xC2u, 0xDAu, 0xFFu, 0u, 0x1FFFu, 0x12u, 0x34u);
+  superfriendo_core_sys *s = run_one(0xC2u, 0xDAu, 0xFFu, 0u, 0x1FFFu, 0x12u, 0x34u);
   CHECK(s->p == 0x25u);
   CHECK(s->trace_count == 3u);
   CHECK(s->trace[0].w0 == (0x63000000u | 0x003000u)); /* d p m x */
@@ -1454,7 +1454,7 @@ static void case_cpu_recipe_shape(void) {
   char *next;
   char *f[11];
   int lineno;
-  xkq_core_sys *s;
+  superfriendo_core_sys *s;
 
   /* the implemented list: `op=XX` lines (two uppercase hex digits), everything else is a comment or a pin count */
   rs_read("checks/cpu-implemented.txt", ibuf, sizeof ibuf);
@@ -1588,16 +1588,16 @@ static void case_cpu_recipe_shape(void) {
       for (k = 0u; k < 0x10000u; k++) flat_mem(s)[k] = 0u; /* bank 0 zero: every direct pointer reads as 0 */
       flat_mem(s)[0x3000] = (uint8_t)op;
       flat_mem(s)[0x3001] = (uint8_t)(lcg >> 56);
-      CHECK(xkq_core_debug_set_regs(s, 0x3000u, sp, p, 0xABCDu, xr, yr, 0x12u, d, 0x00u, e) == 0u);
-      xkq_core_debug_trace_mark(s);
+      CHECK(superfriendo_core_debug_set_regs(s, 0x3000u, sp, p, 0xABCDu, xr, yr, 0x12u, d, 0x00u, e) == 0u);
+      superfriendo_core_debug_trace_mark(s);
       mark = (uint32_t)s->trace_mark;
-      CHECK(xkq_core_cpu_step(s) == ((op == 0x44u || op == 0x54u) ? XKQ_STEP_CONTINUE : XKQ_STEP_DONE));
+      CHECK(superfriendo_core_cpu_step(s) == ((op == 0x44u || op == 0x54u) ? SUPERFRIENDO_STEP_CONTINUE : SUPERFRIENDO_STEP_DONE));
       got_n = (uint32_t)(s->trace_count - s->trace_mark);
       if (got_n != want_n)
         case_failf("opcode %02X state %u: %u cycles traced, the recipe group %s has %u", (unsigned)op, (unsigned)t, (unsigned)got_n, g,
                    (unsigned)want_n);
       for (k = 0u; k < want_n; k++) {
-        uint32_t got = (s->trace[(mark + k) & (XKQ_TRACE_RECORDS - 1u)].w0 >> 24) & 0x8Fu;
+        uint32_t got = (s->trace[(mark + k) & (SUPERFRIENDO_TRACE_RECORDS - 1u)].w0 >> 24) & 0x8Fu;
         if (got != want[k])
           case_failf("opcode %02X state %u cycle %u: pin bits %02X, the recipe says %02X", (unsigned)op, (unsigned)t, (unsigned)(k + 1u),
                      (unsigned)got, (unsigned)want[k]);
@@ -1616,17 +1616,17 @@ static void case_cpu_recipe_shape(void) {
  * native M = 0 X = 1 gives 40. The program starts at $00:3000; A starts as $ABCD, so an 8-bit load shows $AB in the
  * high byte afterwards. Decoy bytes sit where a wrong wrap would read. */
 
-static xkq_core_sys *g1_new(const uint8_t *code, uint32_t n, uint32_t p, uint32_t e, uint32_t sp, uint32_t x, uint32_t y,
+static superfriendo_core_sys *g1_new(const uint8_t *code, uint32_t n, uint32_t p, uint32_t e, uint32_t sp, uint32_t x, uint32_t y,
                             uint32_t dbr, uint32_t d) {
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   uint32_t i;
   for (i = 0u; i < n; i++) flat_mem(s)[0x3000u + i] = code[i];
-  CHECK(xkq_core_debug_set_regs(s, 0x3000u, sp, p, 0xABCDu, x, y, dbr, d, 0x00u, e) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x3000u, sp, p, 0xABCDu, x, y, dbr, d, 0x00u, e) == 0u);
   return s;
 }
 
-static void g1_step(xkq_core_sys *s) {
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+static void g1_step(superfriendo_core_sys *s) {
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
 }
 
 /* The k-th cycle of the instruction touched `addr` with the pin byte `pins` (the top byte of w0). */
@@ -1645,14 +1645,14 @@ static void hand_interrupt_entry(uint32_t nmi, uint32_t e) {
   uint32_t mode = e != 0u ? 0x70u : 0x20u;
   uint32_t cycles = e != 0u ? 7u : 8u;
   uint32_t mark;
-  xkq_core_sys *s = g1_new(code, 2u, p, e, sp, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 2u, p, e, sp, 0u, 0u, 0u, 0u);
   flat_mem(s)[vector] = 0x78u;
   flat_mem(s)[vector + 1u] = 0x56u;
   g1_step(s);
-  if (nmi != 0u) xkq_core_sched_nmi(s, s->poll_clock);
-  else xkq_core_sched_irq(s, s->poll_clock);
+  if (nmi != 0u) superfriendo_core_sched_nmi(s, s->poll_clock);
+  else superfriendo_core_sched_irq(s, s->poll_clock);
   mark = (uint32_t)s->trace_count;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->trace_count == (uint64_t)mark + cycles);
   CHECK(s->pc == 0x5678u && s->pbr == 0u);
   CHECK((s->p & 0x0Cu) == 0x04u);
@@ -1698,7 +1698,7 @@ static void case_cpu_hand_cop_vectors(void) {
   for (e = 0u; e <= 1u; e++) {
     uint32_t vector = e != 0u ? 0xFFF4u : 0xFFE4u;
     uint32_t mode = e != 0u ? 0x70u : 0x20u;
-    xkq_core_sys *s = g1_new(code, 2u, e != 0u ? 0x34u : 0x20u, e, e != 0u ? 0x01FDu : 0x1000u, 0u, 0u, 0u, 0u);
+    superfriendo_core_sys *s = g1_new(code, 2u, e != 0u ? 0x34u : 0x20u, e, e != 0u ? 0x01FDu : 0x1000u, 0u, 0u, 0u, 0u);
     flat_mem(s)[vector] = (uint8_t)(0x40u + e);
     flat_mem(s)[vector + 1u] = 0x56u;
     g1_step(s);
@@ -1712,13 +1712,13 @@ static void case_cpu_hand_cop_vectors(void) {
 /* ADR 0003 S13: NMI has priority over an IRQ sampled at the same poll. */
 static void case_cpu_hand_nmi_beats_irq(void) {
   static const uint8_t code[2] = {0xEAu, 0xEAu};
-  xkq_core_sys *s = g1_new(code, 2u, 0x20u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x20u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
   flat_mem(s)[0xFFEAu] = 0x34u; flat_mem(s)[0xFFEBu] = 0x12u;
   flat_mem(s)[0xFFEEu] = 0x78u; flat_mem(s)[0xFFEFu] = 0x56u;
   g1_step(s);
-  xkq_core_sched_irq(s, s->poll_clock);
-  xkq_core_sched_nmi(s, s->poll_clock);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  superfriendo_core_sched_irq(s, s->poll_clock);
+  superfriendo_core_sched_nmi(s, s->poll_clock);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->pc == 0x1234u && s->fault == 0u);
   free(s);
 }
@@ -1726,14 +1726,14 @@ static void case_cpu_hand_nmi_beats_irq(void) {
 /* ADR 0003 S13: I at the CLI poll is its old value; the IRQ follows the next instruction. */
 static void case_cpu_hand_irq_masked(void) {
   static const uint8_t code[3] = {0x58u, 0xEAu, 0xEAu};
-  xkq_core_sys *s = g1_new(code, 3u, 0x24u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 3u, 0x24u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
   flat_mem(s)[0xFFEEu] = 0x78u; flat_mem(s)[0xFFEFu] = 0x56u;
   g1_step(s);
   CHECK((s->p & 0x04u) == 0u && s->pc == 0x3001u);
-  xkq_core_sched_irq(s, s->poll_clock);
+  superfriendo_core_sched_irq(s, s->poll_clock);
   g1_step(s);
-  CHECK(s->pc == 0x3002u && (s->pend & XKQ_PEND_IRQ) == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(s->pc == 0x3002u && (s->pend & SUPERFRIENDO_PEND_IRQ) == 0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->pc == 0x5678u && s->fault == 0u);
   free(s);
 }
@@ -1741,14 +1741,14 @@ static void case_cpu_hand_irq_masked(void) {
 /* ADR 0003 S13: RTI's restored I value is visible to the next poll. */
 static void case_cpu_hand_rti_new_i(void) {
   static const uint8_t code[1] = {0x40u};
-  xkq_core_sys *s = g1_new(code, 1u, 0x24u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 1u, 0x24u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
   flat_mem(s)[0x1001u] = 0x20u; flat_mem(s)[0x1002u] = 0x01u;
   flat_mem(s)[0x1003u] = 0x30u; flat_mem(s)[0x1004u] = 0x00u;
   flat_mem(s)[0xFFEEu] = 0x78u; flat_mem(s)[0xFFEFu] = 0x56u;
-  xkq_core_sched_irq(s, 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  superfriendo_core_sched_irq(s, 0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->pc == 0x3001u && (s->p & 0x04u) == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->pc == 0x5678u && s->fault == 0u);
   free(s);
 }
@@ -1756,49 +1756,49 @@ static void case_cpu_hand_rti_new_i(void) {
 /* ADR 0003 S14 and S13: WAI wakes and vectors an unmasked IRQ asserted at idle-step start. */
 static void case_cpu_hand_wai_wake_i0(void) {
   static const uint8_t code[2] = {0xCBu, 0xEAu};
-  xkq_core_sys *s = g1_new(code, 2u, 0x20u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x20u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
   flat_mem(s)[0xFFEEu] = 0x78u; flat_mem(s)[0xFFEFu] = 0x56u;
   g1_step(s);
-  CHECK(s->halt == XKQ_HALT_WAI);
-  xkq_core_sched_irq(s, s->clock);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(s->halt == XKQ_HALT_RUN && s->pc == 0x5678u && s->fault == 0u);
+  CHECK(s->halt == SUPERFRIENDO_HALT_WAI);
+  superfriendo_core_sched_irq(s, s->clock);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK(s->halt == SUPERFRIENDO_HALT_RUN && s->pc == 0x5678u && s->fault == 0u);
   free(s);
 }
 
 /* ADR 0003 S14: STP remains halted until power_on starts the reset sequence. */
 static void case_cpu_hand_stp_until_reset(void) {
   static const uint8_t code[1] = {0xDBu};
-  xkq_core_sys *s = g1_new(code, 1u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 1u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0u, 0u);
   g1_step(s);
-  CHECK(s->halt == XKQ_HALT_STP);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_HALTED);
-  xkq_core_sys_power_on(s, 0x0123456789abcdefull);
-  CHECK(xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) == 0u);
+  CHECK(s->halt == SUPERFRIENDO_HALT_STP);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_HALTED);
+  superfriendo_core_sys_power_on(s, 0x0123456789abcdefull);
+  CHECK(superfriendo_core_debug_set_flat(s, SUPERFRIENDO_FLAT_BYTES) == 0u);
   flat_mem(s)[0xFFFCu] = 0x78u; flat_mem(s)[0xFFFDu] = 0x56u;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(s->halt == XKQ_HALT_RUN && s->pc == 0x5678u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK(s->halt == SUPERFRIENDO_HALT_RUN && s->pc == 0x5678u);
   free(s);
 }
 
 /* Table 5-7 group 22h / ADR 0003 S13: IRQ between MVN iterations pushes the opcode PC; RTI resumes it. */
 static void case_cpu_hand_mvn_interrupt_between(void) {
   static const uint8_t code[3] = {0x54u, 0x7Fu, 0x7Eu};
-  xkq_core_sys *s = g1_new(code, 3u, 0x20u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 3u, 0x20u, 0u, 0x1000u, 0u, 0u, 0u, 0u);
   flat_mem(s)[0x7E0000u] = 0xA5u; flat_mem(s)[0x7E0001u] = 0x5Au;
   flat_mem(s)[0xFFEEu] = 0x00u; flat_mem(s)[0xFFEFu] = 0x40u;
   flat_mem(s)[0x4000u] = 0x40u;
   s->c = 1u;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_CONTINUE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_CONTINUE);
   CHECK(s->pc == 0x3000u && s->c == 0u && flat_mem(s)[0x7F0000u] == 0xA5u);
-  xkq_core_sched_irq(s, s->poll_clock);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  superfriendo_core_sched_irq(s, s->poll_clock);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->pc == 0x4000u && flat_mem(s)[0x1000u] == 0x00u && flat_mem(s)[0x0FFFu] == 0x30u);
   CHECK(flat_mem(s)[0x0FFEu] == 0x00u && flat_mem(s)[0x0FFDu] == 0x20u);
-  xkq_core_sched_irq(s, ~(uint64_t)0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  superfriendo_core_sched_irq(s, ~(uint64_t)0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->pc == 0x3000u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->pc == 0x3003u && s->c == 0xFFFFu && flat_mem(s)[0x7F0001u] == 0x5Au);
   free(s);
 }
@@ -1806,12 +1806,12 @@ static void case_cpu_hand_mvn_interrupt_between(void) {
 /* Table 5-7 group 22h: MVN uses X width for both indexes but full 16-bit C for termination. */
 static void case_cpu_hand_mvn_x1_wrap(void) {
   static const uint8_t code[3] = {0x54u, 0x7Fu, 0x7Eu};
-  xkq_core_sys *s = g1_new(code, 3u, 0x30u, 0u, 0x1000u, 0x00FFu, 0x00FFu, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 3u, 0x30u, 0u, 0x1000u, 0x00FFu, 0x00FFu, 0u, 0u);
   flat_mem(s)[0x7E00FFu] = 0xA5u; flat_mem(s)[0x7E0000u] = 0x5Au;
   s->c = 1u;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_CONTINUE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_CONTINUE);
   CHECK(s->x == 0u && s->y == 0u && s->c == 0u && flat_mem(s)[0x7F00FFu] == 0xA5u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->x == 1u && s->y == 1u && s->c == 0xFFFFu && s->pc == 0x3003u);
   CHECK(flat_mem(s)[0x7F0000u] == 0x5Au);
   free(s);
@@ -1822,7 +1822,7 @@ static void case_cpu_hand_mvn_x1_wrap(void) {
 
 static void case_cpu_hand_stack_old_style_wrap(void) {
   static const uint8_t code[1] = {0x48u}; /* PHA */
-  xkq_core_sys *s = g1_new(code, 1u, 0x34u, 1u, 0x0100u, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 1u, 0x34u, 1u, 0x0100u, 0u, 0u, 0u, 0u);
   g1_step(s);
   /* Old-style E=1 push addresses page 1 at $0100, then wraps S to $01FF. */
   CHECK(s->s == 0x01FFu && flat_mem(s)[0x0100u] == 0xCDu);
@@ -1833,7 +1833,7 @@ static void case_cpu_hand_stack_old_style_wrap(void) {
 
 static void case_cpu_hand_regress_ab_plb_page(void) {
   static const uint8_t code[1] = {0xABu}; /* PLB */
-  xkq_core_sys *s = g1_new(code, 1u, 0x34u, 1u, 0x01FFu, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 1u, 0x34u, 1u, 0x01FFu, 0u, 0u, 0u, 0u);
   flat_mem(s)[0x0100u] = 0x13u;
   flat_mem(s)[0x0200u] = 0x5Au;
   g1_step(s);
@@ -1851,7 +1851,7 @@ static void case_cpu_hand_regress_ab_plb_page(void) {
 static void case_cpu_hand_stack_new_style_below_page(void) {
   static const uint8_t pea[3] = {0xF4u, 0x34u, 0x12u};
   static const uint8_t phd[1] = {0x0Bu};
-  xkq_core_sys *s = g1_new(pea, 3u, 0x34u, 1u, 0x0100u, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(pea, 3u, 0x34u, 1u, 0x0100u, 0u, 0u, 0u, 0u);
   g1_step(s);
   /* New-style PEA uses S=$0100 then $00FF; S=$00FE is restored to $01FE at the E=1 boundary. */
   CHECK(s->s == 0x01FEu && flat_mem(s)[0x0100u] == 0x12u && flat_mem(s)[0x00FFu] == 0x34u);
@@ -1872,12 +1872,12 @@ static void case_cpu_hand_stack_new_style_below_page(void) {
 
 static void case_cpu_hand_jsl_e1(void) {
   static const uint8_t code[4] = {0x22u, 0xCDu, 0xABu, 0x55u};
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   flat_mem(s)[0x021234u] = code[0];
   flat_mem(s)[0x021235u] = code[1];
   flat_mem(s)[0x021236u] = code[2];
   flat_mem(s)[0x021237u] = code[3];
-  CHECK(xkq_core_debug_set_regs(s, 0x1234u, 0x0101u, 0x34u, 0xABCDu, 0u, 0u, 0u, 0u, 0x02u, 1u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x1234u, 0x0101u, 0x34u, 0xABCDu, 0u, 0u, 0u, 0u, 0x02u, 1u) == 0u);
   g1_step(s);
   /* JSL pushes PBR=$02, then PC+3=$1237 high-first across $0100->$00FF. */
   CHECK(s->pbr == 0x55u && s->pc == 0xABCDu && s->s == 0x01FEu);
@@ -1893,10 +1893,10 @@ static void case_cpu_hand_jsl_e1(void) {
 
 static void case_cpu_hand_branch_taken_px_e1(void) {
   static const uint8_t code[2] = {0xD0u, 0xFEu}; /* BNE -2 */
-  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0u, 0u);
   flat_mem(s)[0x30FEu] = code[0];
   flat_mem(s)[0x30FFu] = code[1];
-  CHECK(xkq_core_debug_set_regs(s, 0x30FEu, 0x01FDu, 0x34u, 0xABCDu, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x30FEu, 0x01FDu, 0x34u, 0xABCDu, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
   g1_step(s);
   /* From $30FE, PC+2=$3100 and displacement -2 returns to $30FE: E=1 page cross is 4 cycles. */
   CHECK(s->pc == 0x30FEu && s->trace_count == 4u);
@@ -1907,7 +1907,7 @@ static void case_cpu_hand_branch_taken_px_e1(void) {
   s = g1_new(code, 2u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
   flat_mem(s)[0x30FEu] = code[0];
   flat_mem(s)[0x30FFu] = code[1];
-  CHECK(xkq_core_debug_set_regs(s, 0x30FEu, 0x1FFFu, 0x00u, 0xABCDu, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x30FEu, 0x1FFFu, 0x00u, 0xABCDu, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
   g1_step(s);
   /* Native mode has no emulation page-cross cycle: taken branch is 3 cycles. */
   CHECK(s->pc == 0x30FEu && s->trace_count == 3u);
@@ -1916,7 +1916,7 @@ static void case_cpu_hand_branch_taken_px_e1(void) {
   s = g1_new(code, 2u, 0x02u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
   flat_mem(s)[0x30FEu] = code[0];
   flat_mem(s)[0x30FFu] = code[1];
-  CHECK(xkq_core_debug_set_regs(s, 0x30FEu, 0x1FFFu, 0x02u, 0xABCDu, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x30FEu, 0x1FFFu, 0x02u, 0xABCDu, 0u, 0u, 0u, 0u, 0u, 0u) == 0u);
   g1_step(s);
   /* Z=1 makes BNE not taken: it stops at PC+2 with only opcode and offset cycles. */
   CHECK(s->pc == 0x3100u && s->trace_count == 2u);
@@ -1925,7 +1925,7 @@ static void case_cpu_hand_branch_taken_px_e1(void) {
 
 static void case_cpu_hand_jmp_ind_bank0(void) {
   static const uint8_t code[3] = {0x6Cu, 0x34u, 0x12u}; /* JMP ($1234) */
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   flat_mem(s)[0x123000u] = code[0];
   flat_mem(s)[0x123001u] = code[1];
   flat_mem(s)[0x123002u] = code[2];
@@ -1933,7 +1933,7 @@ static void case_cpu_hand_jmp_ind_bank0(void) {
   flat_mem(s)[0x001235u] = 0x56u;
   flat_mem(s)[0x121234u] = 0xAAu; /* decoys prove the pointer is read from bank 0 */
   flat_mem(s)[0x121235u] = 0xBBu;
-  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x00u, 0xABCDu, 0u, 0u, 0u, 0u, 0x12u, 0u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x00u, 0xABCDu, 0u, 0u, 0u, 0u, 0x12u, 0u) == 0u);
   g1_step(s);
   CHECK(s->pc == 0x5678u && s->pbr == 0x12u && s->trace_count == 5u);
   G1C(s, 3u, 0x001234u, 0x01u);
@@ -1943,7 +1943,7 @@ static void case_cpu_hand_jmp_ind_bank0(void) {
 
 static void case_cpu_hand_jmp_ind_x_pbr(void) {
   static const uint8_t code[3] = {0x7Cu, 0x34u, 0x12u}; /* JMP ($1234,X) */
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   flat_mem(s)[0x123000u] = code[0];
   flat_mem(s)[0x123001u] = code[1];
   flat_mem(s)[0x123002u] = code[2];
@@ -1951,7 +1951,7 @@ static void case_cpu_hand_jmp_ind_x_pbr(void) {
   flat_mem(s)[0x121237u] = 0x9Au;
   flat_mem(s)[0x001236u] = 0xAAu; /* decoys prove the indexed pointer stays in PBR */
   flat_mem(s)[0x001237u] = 0xBBu;
-  CHECK(xkq_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x00u, 0xABCDu, 0x0002u, 0u, 0u, 0u, 0x12u, 0u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x3000u, 0x1FFFu, 0x00u, 0xABCDu, 0x0002u, 0u, 0u, 0u, 0x12u, 0u) == 0u);
   g1_step(s);
   CHECK(s->pc == 0x9ABCu && s->pbr == 0x12u && s->trace_count == 6u);
   G1C(s, 3u, 0x123002u, 0x00u);
@@ -1961,9 +1961,9 @@ static void case_cpu_hand_jmp_ind_x_pbr(void) {
 }
 
 static void case_cpu_hand_pc_wraps_in_bank(void) {
-  xkq_core_sys *s = new_flat();
+  superfriendo_core_sys *s = new_flat();
   flat_mem(s)[0x12FFFFu] = 0xEAu;
-  CHECK(xkq_core_debug_set_regs(s, 0xFFFFu, 0x1FFFu, 0x00u, 0xABCDu, 0u, 0u, 0u, 0u, 0x12u, 0u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0xFFFFu, 0x1FFFu, 0x00u, 0xABCDu, 0u, 0u, 0u, 0u, 0x12u, 0u) == 0u);
   g1_step(s);
   /* The opcode fetch wraps PC within bank $12; the following internal cycle is at $12:0000. */
   CHECK(s->pc == 0x0000u && s->pbr == 0x12u && s->trace_count == 2u);
@@ -1974,7 +1974,7 @@ static void case_cpu_hand_pc_wraps_in_bank(void) {
 
 static void case_cpu_hand_plp_x1_clears_high(void) {
   static const uint8_t code[1] = {0x28u}; /* PLP */
-  xkq_core_sys *s = g1_new(code, 1u, 0x00u, 0u, 0x1FFEu, 0x1234u, 0x5678u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 1u, 0x00u, 0u, 0x1FFEu, 0x1234u, 0x5678u, 0u, 0u);
   flat_mem(s)[0x1FFFu] = 0x10u; /* pulled P sets X */
   g1_step(s);
   /* PLP's X=1 clears the index high bytes; it does not restore their former high bytes later. */
@@ -1987,7 +1987,7 @@ static void case_cpu_hand_xba_nz_low(void) {
   uint32_t m;
   uint32_t input;
   uint32_t want_p;
-  xkq_core_sys *s;
+  superfriendo_core_sys *s;
   for (m = 0u; m <= 1u; m++) {
     for (input = 0u; input <= 1u; input++) {
       uint32_t p = m != 0u ? 0x20u : 0x00u;
@@ -2008,9 +2008,9 @@ static void case_cpu_hand_adc_decimal_valid(void) {
   static const uint8_t code_red[2] = {0x69u, 0x27u};
   static const uint8_t code_8[2] = {0x69u, 0x01u};
   static const uint8_t code_16[3] = {0x69u, 0x01u, 0x00u};
-  xkq_core_sys *s = g1_new(code_red, 2u, 0x28u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code_red, 2u, 0x28u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
   s->c = 0x1238u;
-  (void)xkq_core_cpu_step(s);
+  (void)superfriendo_core_cpu_step(s);
   /* D = 1, C = 0: low 8 + 7 = 15, corrected to 5 with carry; high 3 + 2 + 1 = 6. */
   if (s->c != 0x1265u || s->pc != 0x3002u || s->p != 0x28u)
     case_failf("expected A=$1265 PC=$3002 P=$28, got A=$%04X PC=$%04X P=$%02X", (unsigned)s->c, (unsigned)s->pc, (unsigned)s->p);
@@ -2033,7 +2033,7 @@ static void case_cpu_hand_adc_decimal_valid(void) {
 
 static void case_cpu_hand_adc_decimal_invalid(void) {
   static const uint8_t code[2] = {0x69u, 0x01u};
-  xkq_core_sys *s = g1_new(code, 2u, 0x28u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x28u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
   s->c = 0x000Fu;
   g1_step(s);
   /* Invalid low digit F + 1 = 16, corrected by the per-digit rule to 6 with carry; high digit becomes 1. */
@@ -2043,7 +2043,7 @@ static void case_cpu_hand_adc_decimal_invalid(void) {
 
 static void case_cpu_hand_sbc_decimal(void) {
   static const uint8_t code[2] = {0xE9u, 0x01u};
-  xkq_core_sys *s = g1_new(code, 2u, 0x29u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x29u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
   s->c = 0x0020u;
   g1_step(s);
   /* D = 1, C = 1: $20 - $01 = $19; binary subtraction keeps C set and V clear. */
@@ -2053,7 +2053,7 @@ static void case_cpu_hand_sbc_decimal(void) {
 
 static void case_cpu_hand_adc_16bit_zero(void) {
   static const uint8_t code[3] = {0x69u, 0x01u, 0x00u};
-  xkq_core_sys *s = g1_new(code, 3u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 3u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
   s->c = 0xFFFFu;
   g1_step(s);
   /* Binary 16-bit $FFFF + 1 = $0000 sets C and Z, clears N and V. */
@@ -2063,7 +2063,7 @@ static void case_cpu_hand_adc_16bit_zero(void) {
 
 static void case_cpu_hand_bit_imm_z_only(void) {
   static const uint8_t code[2] = {0x89u, 0xC0u};
-  xkq_core_sys *s = g1_new(code, 2u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
   s->c = 0xAB00u;
   g1_step(s);
   /* Immediate BIT uses A & operand only for Z; the operand's N/V bits do not copy into P. */
@@ -2074,7 +2074,7 @@ static void case_cpu_hand_bit_imm_z_only(void) {
 static void case_cpu_hand_tsb_trb_z(void) {
   static const uint8_t tsb[2] = {0x04u, 0x40u};
   static const uint8_t trb[2] = {0x14u, 0x40u};
-  xkq_core_sys *s = g1_new(tsb, 2u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0u, 0x0200u);
+  superfriendo_core_sys *s = g1_new(tsb, 2u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0u, 0x0200u);
   s->c = 0xAB0Fu;
   flat_mem(s)[0x0240u] = 0xF0u;
   g1_step(s);
@@ -2093,7 +2093,7 @@ static void case_cpu_hand_tsb_trb_z(void) {
 
 static void case_cpu_hand_rmw_e1_dummy_write(void) {
   static const uint8_t code[3] = {0x0Eu, 0x00u, 0x20u};
-  xkq_core_sys *s = g1_new(code, 3u, 0x35u, 1u, 0x01FDu, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 3u, 0x35u, 1u, 0x01FDu, 0u, 0u, 0u, 0u);
   flat_mem(s)[0x2000u] = 0x40u;
   g1_step(s);
   CHECK(s->trace_count == 6u);
@@ -2106,7 +2106,7 @@ static void case_cpu_hand_rmw_e1_dummy_write(void) {
 
 static void case_cpu_hand_rmw_16bit_high_first(void) {
   static const uint8_t code[3] = {0xEEu, 0x00u, 0x20u};
-  xkq_core_sys *s = g1_new(code, 3u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
+  superfriendo_core_sys *s = g1_new(code, 3u, 0x00u, 0u, 0x1FFFu, 0u, 0u, 0u, 0u);
   flat_mem(s)[0x2000u] = 0xFFu;
   flat_mem(s)[0x2001u] = 0x00u;
   g1_step(s);
@@ -2124,7 +2124,7 @@ static void case_cpu_hand_dp_wrap_ind(void) {
    * wraps inside the direct page to $0200 (not $0300, the decoy $99). Pointer $1234 -> data at $05:1234 = $A5
    * (decoy at $05:9934 = $77). 5 cycles x 8 = 40 clocks. A = $ABCD -> $ABA5; N = 1: P $34 -> $B4. PC + 2. */
   static const uint8_t code[2] = {0xB2u, 0xFFu};
-  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0x05u, 0x0200u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0x05u, 0x0200u);
   flat_mem(s)[0x02FF] = 0x34u;
   flat_mem(s)[0x0200] = 0x12u;
   flat_mem(s)[0x0300] = 0x99u;
@@ -2147,7 +2147,7 @@ static void case_cpu_hand_dp_wrap_ind_y(void) {
    * at the uncorrected address $07:3008 (high byte $30, low byte ($E8 + $20) AND $FF = $08), then the data at
    * $07:3108 = $5C. 6 cycles: 5 x 8 + 6 = 46 clocks. A -> $AB5C; N = 0, Z = 0: P stays $34. */
   static const uint8_t code[2] = {0xB1u, 0xFFu};
-  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0x20u, 0x07u, 0x0400u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0x20u, 0x07u, 0x0400u);
   flat_mem(s)[0x04FF] = 0xE8u;
   flat_mem(s)[0x0400] = 0x30u;
   flat_mem(s)[0x0500] = 0x99u;
@@ -2169,7 +2169,7 @@ static void case_cpu_hand_dp_wrap_x_ind(void) {
    * $11 and the high byte at ($FF + 1) AND $FF = $00 -> $0500 = $22 (decoy $0600 = $99). Pointer $2211 -> data at
    * $08:2211 = $3C. Cycles: opcode, offset, internal at PC+1, low, high, data = 6: 5 x 8 + 6 = 46 clocks. A -> $AB3C. */
   static const uint8_t code[2] = {0xA1u, 0xE0u};
-  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0x1Fu, 0u, 0x08u, 0x0500u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0x1Fu, 0u, 0x08u, 0x0500u);
   flat_mem(s)[0x05FF] = 0x11u;
   flat_mem(s)[0x0500] = 0x22u;
   flat_mem(s)[0x0600] = 0x99u;
@@ -2191,7 +2191,7 @@ static void case_cpu_hand_dp_nowrap_long(void) {
    * (datasheet 7.2; decoys $0500 and $0501 stay 0): $00, $C0, $03 -> pointer $03:C000, data $6D. 6 cycles x 8 = 48
    * clocks. A -> $AB6D; N = 0: P stays $34. */
   static const uint8_t code[2] = {0xA7u, 0xFFu};
-  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0x00u, 0x0500u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0u, 0x00u, 0x0500u);
   flat_mem(s)[0x05FF] = 0x00u;
   flat_mem(s)[0x0600] = 0xC0u;
   flat_mem(s)[0x0601] = 0x03u;
@@ -2211,7 +2211,7 @@ static void case_cpu_hand_dp_nowrap_long_y(void) {
    * Y = $04:2120 (a long pointer plus index has no internal cycle in group 14), data $81. 6 cycles x 8 = 48 clocks.
    * A -> $AB81; N = 1: P $34 -> $B4. */
   static const uint8_t code[2] = {0xB7u, 0xFFu};
-  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0x30u, 0x00u, 0x0700u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0u, 0x30u, 0x00u, 0x0700u);
   flat_mem(s)[0x07FF] = 0xF0u;
   flat_mem(s)[0x0800] = 0x20u;
   flat_mem(s)[0x0801] = 0x04u;
@@ -2231,7 +2231,7 @@ static void case_cpu_hand_dp_x_page_wrap(void) {
    * address $0610 = $31 (decoy $0710 = $99); cycles opcode, offset, internal at PC+1, data = 4: three accesses x 8 +
    * one internal cycle x 6 = 30 clocks. A -> $AB31. */
   static const uint8_t code[2] = {0xB5u, 0xF0u};
-  xkq_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0x20u, 0u, 0x00u, 0x0600u);
+  superfriendo_core_sys *s = g1_new(code, 2u, 0x34u, 1u, 0x01FDu, 0x20u, 0u, 0x00u, 0x0600u);
   flat_mem(s)[0x0610] = 0x31u;
   flat_mem(s)[0x0710] = 0x99u;
   g1_step(s);
@@ -2260,7 +2260,7 @@ static void case_cpu_hand_abs_x_bank_carry(void) {
    * internal (X = 0, always) at the uncorrected address $FF:FF10 (high byte $FF, low ($F0 + $20) AND $FF = $10), data =
    * 5: 4 x 8 + 6 = 38 clocks. Pin byte: m only = $20. A -> $AB5E. */
   static const uint8_t code[3] = {0xBDu, 0xF0u, 0xFFu};
-  xkq_core_sys *s = g1_new(code, 3u, 0x20u, 0u, 0x1FFFu, 0x0020u, 0u, 0xFFu, 0u);
+  superfriendo_core_sys *s = g1_new(code, 3u, 0x20u, 0u, 0x1FFFu, 0x0020u, 0u, 0xFFu, 0u);
   flat_mem(s)[0x000010] = 0x5Eu;
   flat_mem(s)[0xFF0010] = 0x99u;
   g1_step(s);
@@ -2278,7 +2278,7 @@ static void case_cpu_hand_index_io_cycle(void) {
   static const uint8_t lda_a[3] = {0xBDu, 0x00u, 0x20u};
   static const uint8_t lda_b[3] = {0xBDu, 0x90u, 0x20u};
   static const uint8_t sta_a[3] = {0x9Du, 0x00u, 0x20u};
-  xkq_core_sys *s;
+  superfriendo_core_sys *s;
   /* (a) LDA $2000,X with E = 1, X = $10: no page crossing, X is 8 bit, so no indexing cycle: 4 accesses = 32 clocks;
    * data at $2010 = $66. */
   s = g1_new(lda_a, 3u, 0x34u, 1u, 0x01FDu, 0x10u, 0u, 0x00u, 0u);
@@ -2331,7 +2331,7 @@ static void case_cpu_hand_index_io_cycle(void) {
 static void case_cpu_hand_dl_extra_cycle(void) {
   static const uint8_t lda_d[2] = {0xA5u, 0x10u};
   static const uint8_t lda_d16[2] = {0xA5u, 0xFFu};
-  xkq_core_sys *s;
+  superfriendo_core_sys *s;
   /* LDA $10, native M = 1, D = $0200: 3 accesses = 24 clocks, data at $0210 = $42. */
   s = g1_new(lda_d, 2u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0x00u, 0x0200u);
   flat_mem(s)[0x0210] = 0x42u;
@@ -2365,7 +2365,7 @@ static void case_cpu_hand_dl_extra_cycle(void) {
 static void case_cpu_hand_txs_emulation(void) {
   static const uint8_t txs[1] = {0x9Au};
   static const uint8_t tcs[1] = {0x1Bu};
-  xkq_core_sys *s;
+  superfriendo_core_sys *s;
   /* TXS, E = 1, X = $00: only the low byte of S is written and the high byte stays $01: S = $0100 (not $0000); no flag
    * is touched (P $34 would become $36 if Z were set from X = 0). 2 cycles, PC + 1. */
   s = g1_new(txs, 1u, 0x34u, 1u, 0x01FDu, 0x00u, 0u, 0x00u, 0u);
@@ -2397,7 +2397,7 @@ static void case_cpu_hand_tcd_16bit(void) {
   static const uint8_t tcd[1] = {0x5Bu};
   static const uint8_t tdc[1] = {0x7Bu};
   static const uint8_t tsc[1] = {0x3Bu};
-  xkq_core_sys *s;
+  superfriendo_core_sys *s;
   /* TCD with M = 1 still moves all 16 bits: C = $ABCD -> D = $ABCD; N is bit 15 of the 16-bit result = 1, Z = 0:
    * P $20 -> $A0 (an 8-bit reading of $CD would also give N = 1, so the Z test below separates the widths). */
   s = g1_new(tcd, 1u, 0x20u, 0u, 0x1FFFu, 0u, 0u, 0x00u, 0x0200u);
@@ -2427,7 +2427,7 @@ static void case_cpu_hand_x1_transfer_zero_high(void) {
   static const uint8_t txa[1] = {0x8Au};
   static const uint8_t tsx[1] = {0xBAu};
   static const uint8_t txy[1] = {0x9Bu};
-  xkq_core_sys *s;
+  superfriendo_core_sys *s;
   /* native X = 1 (P $10, M = 0): TAX takes only the low byte of C ($AB80 -> $80), N from bit 7 = 1, Z = 0 */
   s = g1_new(tax, 1u, 0x10u, 0u, 0x1FFFu, 0x34u, 0u, 0x00u, 0u);
   s->c = 0xAB80u;
@@ -2475,22 +2475,22 @@ static void case_cpu_hand_x1_transfer_zero_high(void) {
  * 8-clock row) and loads from bank 0. Costs: three accesses of 8 = 24, plus the data access: $3000 is in the 6-clock
  * row (total 30), $4100 in the 12-clock row (total 36). */
 static void bus_open_bus_run(uint32_t addr, uint32_t want_a_low, uint32_t want_clocks) {
-  xkq_core_sys *s = new_powered(0x0123456789abcdefull);
+  superfriendo_core_sys *s = new_powered(0x0123456789abcdefull);
   uint64_t t0;
   uint32_t mark;
   s->wram[0x1000] = 0xADu; /* LDA absolute */
   s->wram[0x1001] = (uint8_t)(addr & 0xFFu);
   s->wram[0x1002] = (uint8_t)((addr >> 8) & 0xFFu);
-  CHECK(xkq_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x34u, 0x1100u, 0u, 0u, 0x00u, 0u, 0x7Eu, 1u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x1000u, 0x01FDu, 0x34u, 0x1100u, 0u, 0u, 0x00u, 0u, 0x7Eu, 1u) == 0u);
   t0 = s->clock;
   mark = (uint32_t)s->trace_count;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK((uint32_t)(s->trace_count - mark) == 4u);
   CHECK(s->clock - t0 == (uint64_t)want_clocks);
   CHECK((s->c & 0xFFu) == want_a_low && (s->c >> 8) == 0x11u);
   /* the data cycle (the fourth record) drives no bits (bits 16-23 of w1 are the driven mask) */
-  CHECK(((s->trace[(mark + 3u) & (XKQ_TRACE_RECORDS - 1u)].w1 >> 16) & 0xFFu) == 0u);
-  CHECK((s->trace[(mark + 3u) & (XKQ_TRACE_RECORDS - 1u)].w0 & 0xFFFFFFu) == addr);
+  CHECK(((s->trace[(mark + 3u) & (SUPERFRIENDO_TRACE_RECORDS - 1u)].w1 >> 16) & 0xFFu) == 0u);
+  CHECK((s->trace[(mark + 3u) & (SUPERFRIENDO_TRACE_RECORDS - 1u)].w0 & 0xFFFFFFu) == addr);
   free(s);
 }
 
@@ -2501,25 +2501,25 @@ static void case_bus_cpu_open_bus_lda(void) {
 
 /* ---- scheduler tracer cases (plan 02-05; D-11, D-13..D-17) ---- */
 
-static xkq_core_sys *sched_new(const uint8_t *code, uint32_t n) {
-  xkq_core_sys *s = new_sys();
+static superfriendo_core_sys *sched_new(const uint8_t *code, uint32_t n) {
+  superfriendo_core_sys *s = new_sys();
   uint32_t i;
-  xkq_core_sys_power_on(s, 0x0123456789abcdefull);
+  superfriendo_core_sys_power_on(s, 0x0123456789abcdefull);
   for (i = 0u; i < n; i++) s->wram[0x0100u + i] = code[i];
-  CHECK(xkq_core_debug_set_regs(s, 0x0100u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x0100u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
   return s;
 }
 
-static void sched_three_nops(xkq_core_sys *s) {
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+static void sched_three_nops(superfriendo_core_sys *s) {
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
 }
 
 static void case_sched_stall_baseline(void) {
   static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
   static const uint32_t addr[6] = {0x000100u, 0x000101u, 0x000101u, 0x000102u, 0x000102u, 0x000103u};
-  xkq_core_sys *s = sched_new(code, 3u);
+  superfriendo_core_sys *s = sched_new(code, 3u);
   uint32_t i;
   sched_three_nops(s);
   CHECK(s->clock == 42u && s->stall_total == 0u && s->trace_count == 6u);
@@ -2530,11 +2530,11 @@ static void case_sched_stall_baseline(void) {
 
 static void case_sched_stall_a(void) {
   static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
-  xkq_core_sys *base = sched_new(code, 3u);
-  xkq_core_sys *held = sched_new(code, 3u);
+  superfriendo_core_sys *base = sched_new(code, 3u);
+  superfriendo_core_sys *held = sched_new(code, 3u);
   uint32_t i;
   sched_three_nops(base);
-  xkq_core_bus_hold(held, XKQ_HOLD_EXT0, 100u);
+  superfriendo_core_bus_hold(held, SUPERFRIENDO_HOLD_EXT0, 100u);
   sched_three_nops(held);
   CHECK(base->clock == 42u && held->clock == 142u && held->stall_total == 100u);
   CHECK(held->trace[0].t_start == 100u);
@@ -2548,39 +2548,39 @@ static void case_sched_stall_a(void) {
 
 static void case_sched_stall_b(void) {
   static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
-  xkq_core_sys *s = sched_new(code, 3u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  superfriendo_core_sys *s = sched_new(code, 3u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->clock == 14u);
-  xkq_core_bus_hold(s, XKQ_HOLD_EXT0, 64u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_EXT0, 64u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->trace[2].t_start == 64u && s->trace[2].stall == 50u);
   CHECK(s->clock == 78u && s->stall_total == 50u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->clock == 92u);
   free(s);
 }
 
 static void case_sched_stall_c(void) {
   static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
-  xkq_core_sys *s = sched_new(code, 3u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  xkq_core_bus_hold(s, XKQ_HOLD_EXT0, 10u); /* elapsed clock 14 is already beyond the requested hold */
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  superfriendo_core_sys *s = sched_new(code, 3u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_EXT0, 10u); /* elapsed clock 14 is already beyond the requested hold */
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   CHECK(s->clock == 42u && s->stall_total == 0u);
   free(s);
 }
 
 static void case_bus_stall_width(void) {
-  xkq_core_sys *s = new_sys();
-  CHECK(xkq_core_bus_hold(s, XKQ_HOLD_EXT0, (uint64_t)UINT32_MAX + 1u) == XKQ_REQUEST_REFUSED);
-  CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE);
+  superfriendo_core_sys *s = new_sys();
+  CHECK(superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_EXT0, (uint64_t)UINT32_MAX + 1u) == SUPERFRIENDO_REQUEST_REFUSED);
+  CHECK(s->hold_until == 0u && s->hold_owner == SUPERFRIENDO_HOLD_NONE);
   CHECK(s->fault == 0u);
-  CHECK(xkq_core_debug_arm_stall(s, 0u, (uint64_t)UINT32_MAX + 1u) == XKQ_REQUEST_REFUSED);
+  CHECK(superfriendo_core_debug_arm_stall(s, 0u, (uint64_t)UINT32_MAX + 1u) == SUPERFRIENDO_REQUEST_REFUSED);
   CHECK(s->inj_ordinal == 0u && s->inj_len == 0u);
-  CHECK(xkq_core_bus_hold(s, XKQ_HOLD_EXT0, (uint64_t)UINT32_MAX) == XKQ_REQUEST_OK);
-  CHECK(s->hold_until == (uint64_t)UINT32_MAX && s->hold_owner == XKQ_HOLD_EXT0);
-  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
+  CHECK(superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_EXT0, (uint64_t)UINT32_MAX) == SUPERFRIENDO_REQUEST_OK);
+  CHECK(s->hold_until == (uint64_t)UINT32_MAX && s->hold_owner == SUPERFRIENDO_HOLD_EXT0);
+  superfriendo_core_bus_idle(s, SUPERFRIENDO_BUS_NO_ADDR);
   CHECK(s->clock == (uint64_t)UINT32_MAX + 6u);
   CHECK(s->stall_total == (uint64_t)UINT32_MAX);
   CHECK(s->trace_count == 1u && s->trace[0].stall == UINT32_MAX);
@@ -2589,7 +2589,7 @@ static void case_bus_stall_width(void) {
 }
 
 static void case_bus_clock_refusal(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint64_t clock;
   uint64_t accesses;
   uint64_t stall_total;
@@ -2602,22 +2602,22 @@ static void case_bus_clock_refusal(void) {
   stall_total = s->stall_total;
   trace_count = s->trace_count;
   trace_fold = s->trace_fold;
-  xkq_core_bus_write(s, 0u, 0x5Au, XKQ_PIN_VDA);
+  superfriendo_core_bus_write(s, 0u, 0x5Au, SUPERFRIENDO_PIN_VDA);
   CHECK(s->fault != 0u);
-  CHECK(s->fault == XKQ_FAULT_TIME_RANGE && s->fault_stage == XKQ_FAULT_STAGE_SCHED);
+  CHECK(s->fault == SUPERFRIENDO_FAULT_TIME_RANGE && s->fault_stage == SUPERFRIENDO_FAULT_STAGE_SCHED);
   CHECK(s->fault_clock == clock && s->fault_opcode == 0u);
   CHECK(s->clock == clock && s->accesses == accesses && s->stall_total == stall_total);
-  CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE);
+  CHECK(s->hold_until == 0u && s->hold_owner == SUPERFRIENDO_HOLD_NONE);
   CHECK(s->wram[0] == 0xA5u && s->latch_cpu == 0u);
   CHECK(s->trace_count == trace_count && s->trace_fold == trace_fold);
-  CHECK(xkq_core_sys_run(s, XKQ_RUN_TARGET_MAX) == XKQ_RUN_FAULT);
+  CHECK(superfriendo_core_sys_run(s, SUPERFRIENDO_RUN_TARGET_MAX) == SUPERFRIENDO_RUN_FAULT);
   free(s);
 }
 
 static void case_sched_inject_mid_instruction(void) {
   static const uint8_t code[3] = {0xEAu, 0xEAu, 0xEAu};
-  xkq_core_sys *s = sched_new(code, 3u);
-  xkq_core_debug_arm_stall(s, 1u, 10u); /* access ordinal 1 is NOP's second, internal cycle */
+  superfriendo_core_sys *s = sched_new(code, 3u);
+  superfriendo_core_debug_arm_stall(s, 1u, 10u); /* access ordinal 1 is NOP's second, internal cycle */
   sched_three_nops(s);
   CHECK(s->trace[1].t_start == 18u && s->trace[1].stall == 10u);
   CHECK(s->clock == 52u && s->stall_total == 10u && s->inj_len == 0u);
@@ -2625,39 +2625,39 @@ static void case_sched_inject_mid_instruction(void) {
 }
 
 static void case_sched_inject_time_refusal(void) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint64_t clock;
   uint64_t accesses;
   uint64_t stall_total;
   uint64_t trace_count;
   uint64_t trace_fold;
-  CHECK(xkq_core_debug_arm_stall(s, 0u, 8u) == XKQ_REQUEST_OK);
+  CHECK(superfriendo_core_debug_arm_stall(s, 0u, 8u) == SUPERFRIENDO_REQUEST_OK);
   s->clock = UINT64_MAX - 3u;
   clock = s->clock;
   accesses = s->accesses;
   stall_total = s->stall_total;
   trace_count = s->trace_count;
   trace_fold = s->trace_fold;
-  xkq_core_bus_idle(s, XKQ_BUS_NO_ADDR);
+  superfriendo_core_bus_idle(s, SUPERFRIENDO_BUS_NO_ADDR);
   CHECK(s->fault != 0u);
-  CHECK(s->fault == XKQ_FAULT_TIME_RANGE && s->fault_stage == XKQ_FAULT_STAGE_SCHED);
+  CHECK(s->fault == SUPERFRIENDO_FAULT_TIME_RANGE && s->fault_stage == SUPERFRIENDO_FAULT_STAGE_SCHED);
   CHECK(s->fault_clock == clock && s->fault_opcode == 0u);
   CHECK(s->clock == clock && s->accesses == accesses && s->stall_total == stall_total);
-  CHECK(s->hold_until == 0u && s->hold_owner == XKQ_HOLD_NONE && s->inj_len == 8u);
+  CHECK(s->hold_until == 0u && s->hold_owner == SUPERFRIENDO_HOLD_NONE && s->inj_len == 8u);
   CHECK(s->trace_count == trace_count && s->trace_fold == trace_fold);
   free(s);
 }
 
 static void case_sched_wai_idle(void) {
   static const uint8_t code[2] = {0xCBu, 0xEAu};
-  xkq_core_sys *s = sched_new(code, 2u);
+  superfriendo_core_sys *s = sched_new(code, 2u);
   uint64_t mark;
   uint32_t i;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(s->halt == XKQ_HALT_WAI && s->clock == 20u && s->pc == 0x0101u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK(s->halt == SUPERFRIENDO_HALT_WAI && s->clock == 20u && s->pc == 0x0101u);
   mark = s->trace_count;
-  CHECK(xkq_core_sys_run(s, s->clock + 60u) == XKQ_RUN_TARGET);
-  CHECK(s->halt == XKQ_HALT_WAI && s->trace_count - mark == 10u && s->clock == 80u);
+  CHECK(superfriendo_core_sys_run(s, s->clock + 60u) == SUPERFRIENDO_RUN_TARGET);
+  CHECK(s->halt == SUPERFRIENDO_HALT_WAI && s->trace_count - mark == 10u && s->clock == 80u);
   for (i = (uint32_t)mark; i < s->trace_count; i++) {
     CHECK(s->trace[i].cost == 6u && s->trace[i].w1 == 0u);
     CHECK((s->trace[i].w0 & 0xFFFFFFu) == 0xFFFFFFu);
@@ -2667,73 +2667,73 @@ static void case_sched_wai_idle(void) {
 
 static void case_sched_hold_during_wai(void) {
   static const uint8_t code[2] = {0xCBu, 0xEAu};
-  xkq_core_sys *s = sched_new(code, 2u);
+  superfriendo_core_sys *s = sched_new(code, 2u);
   uint64_t target;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
   target = s->clock + 60u;
-  xkq_core_bus_hold(s, XKQ_HOLD_EXT0, s->clock + 50u);
-  CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+  superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_EXT0, s->clock + 50u);
+  CHECK(superfriendo_core_sys_run(s, target) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->trace_count == 5u && s->trace[3].stall == 50u);
   free(s);
 }
 
 static void case_sched_wai_wake_i1(void) {
   static const uint8_t code[2] = {0xCBu, 0xEAu};
-  xkq_core_sys *s = sched_new(code, 2u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  xkq_core_sched_irq(s, s->clock);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(s->halt == XKQ_HALT_RUN && s->pc == 0x0102u && s->fault == 0u);
+  superfriendo_core_sys *s = sched_new(code, 2u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  superfriendo_core_sched_irq(s, s->clock);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK(s->halt == SUPERFRIENDO_HALT_RUN && s->pc == 0x0102u && s->fault == 0u);
   free(s);
 }
 
 static void case_sched_stp_halt(void) {
   static const uint8_t code[1] = {0xDBu};
-  xkq_core_sys *s = sched_new(code, 1u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(s->halt == XKQ_HALT_STP && s->clock == 20u && s->trace_count == 3u);
-  CHECK(xkq_core_sys_run(s, 1000u) == XKQ_RUN_TARGET);
+  superfriendo_core_sys *s = sched_new(code, 1u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK(s->halt == SUPERFRIENDO_HALT_STP && s->clock == 20u && s->trace_count == 3u);
+  CHECK(superfriendo_core_sys_run(s, 1000u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == 1000u && s->trace_count == 3u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_HALTED);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_HALTED);
   free(s);
 }
 
 static void case_sched_time_guard(void) {
   static const uint8_t code[1] = {0xDBu};
-  xkq_core_sys *s = sched_new(code, 1u);
-  uint8_t *before = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
-  uint8_t *after = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  superfriendo_core_sys *s = sched_new(code, 1u);
+  uint8_t *before = (uint8_t *)malloc(SUPERFRIENDO_SYS_STATE_BYTES);
+  uint8_t *after = (uint8_t *)malloc(SUPERFRIENDO_SYS_STATE_BYTES);
   if (before == NULL || after == NULL) case_failf("allocation failed");
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(xkq_core_sys_write_state(s, before, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
-  CHECK(xkq_core_sys_run(s, ((uint64_t)1u << 62) + 1u) == XKQ_RUN_REFUSED);
-  CHECK(xkq_core_sys_write_state(s, after, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
-  CHECK(memcmp(before, after, XKQ_SYS_STATE_BYTES) == 0);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK(superfriendo_core_sys_write_state(s, before, SUPERFRIENDO_SYS_STATE_BYTES) == SUPERFRIENDO_SYS_STATE_BYTES);
+  CHECK(superfriendo_core_sys_run(s, ((uint64_t)1u << 62) + 1u) == SUPERFRIENDO_RUN_REFUSED);
+  CHECK(superfriendo_core_sys_write_state(s, after, SUPERFRIENDO_SYS_STATE_BYTES) == SUPERFRIENDO_SYS_STATE_BYTES);
+  CHECK(memcmp(before, after, SUPERFRIENDO_SYS_STATE_BYTES) == 0);
   free(before);
   free(after);
   free(s);
 }
 
-static xkq_core_sys *sched_equiv_new(const uint8_t *code, uint32_t n, uint32_t with_probe) {
-  xkq_core_sys *s = new_sys();
+static superfriendo_core_sys *sched_equiv_new(const uint8_t *code, uint32_t n, uint32_t with_probe) {
+  superfriendo_core_sys *s = new_sys();
   uint32_t i;
-  xkq_core_sys_power_on(s, 0x0123456789abcdefull);
+  superfriendo_core_sys_power_on(s, 0x0123456789abcdefull);
   for (i = 0u; i < n; i++) s->wram[0x0200u + i] = code[i];
-  CHECK(xkq_core_debug_set_regs(s, 0x0200u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
-  if (with_probe != 0u) xkq_core_debug_enable_probe(s, 0x005F00u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x0200u, 0x01FDu, 0x34u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  if (with_probe != 0u) superfriendo_core_debug_enable_probe(s, 0x005F00u);
   return s;
 }
 
-static void sched_run_chunks(xkq_core_sys *s, uint32_t chunk) {
+static void sched_run_chunks(superfriendo_core_sys *s, uint32_t chunk) {
   uint64_t target = 0u;
   if (chunk == 0u) {
-    CHECK(xkq_core_sys_run(s, 20000u) == XKQ_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(s, 20000u) == SUPERFRIENDO_RUN_TARGET);
     return;
   }
   while (target < 20000u) {
     if (20000u - target < (uint64_t)chunk) target = 20000u;
     else target += (uint64_t)chunk;
-    CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(s, target) == SUPERFRIENDO_RUN_TARGET);
   }
 }
 
@@ -2747,8 +2747,8 @@ static void case_sched_equivalence(uint32_t which) {
   static const char *chunk_names[4] = {"whole", "1", "7", "1364"};
   const uint8_t *code = which == 2u ? p2 : p1;
   uint32_t n = which == 2u ? (uint32_t)sizeof p2 : (uint32_t)sizeof p1;
-  uint8_t *reference = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
-  uint8_t *state = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  uint8_t *reference = (uint8_t *)malloc(SUPERFRIENDO_SYS_STATE_BYTES);
+  uint8_t *state = (uint8_t *)malloc(SUPERFRIENDO_SYS_STATE_BYTES);
   uint8_t reference_digest[32];
   uint8_t digest[32];
   uint64_t reference_trace_count = 0u;
@@ -2759,27 +2759,27 @@ static void case_sched_equivalence(uint32_t which) {
   if (reference == NULL || state == NULL) case_failf("allocation failed");
   for (policy = 0u; policy <= 1u; policy++) {
     for (c = 0u; c < 4u; c++) {
-      xkq_core_sys *s = sched_equiv_new(code, n, which == 2u ? 1u : 0u);
+      superfriendo_core_sys *s = sched_equiv_new(code, n, which == 2u ? 1u : 0u);
       char hex[65];
-      CHECK(xkq_core_debug_set_sync_policy(s, policy) == 0u);
+      CHECK(superfriendo_core_debug_set_sync_policy(s, policy) == 0u);
       if (which == 3u) {
-        CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-        CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-        xkq_core_debug_arm_stall(s, s->accesses + 1u, 25u);
+        CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+        CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+        superfriendo_core_debug_arm_stall(s, s->accesses + 1u, 25u);
       }
       sched_run_chunks(s, chunks[c]);
       CHECK(s->clock == 20000u);
-      CHECK(xkq_core_sys_write_state(s, state, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
-      sha256_oneshot(state, XKQ_SYS_STATE_BYTES, digest);
+      CHECK(superfriendo_core_sys_write_state(s, state, SUPERFRIENDO_SYS_STATE_BYTES) == SUPERFRIENDO_SYS_STATE_BYTES);
+      sha256_oneshot(state, SUPERFRIENDO_SYS_STATE_BYTES, digest);
       sha256_hex(digest, hex);
       if (have_reference == 0u) {
-        memcpy(reference, state, XKQ_SYS_STATE_BYTES);
+        memcpy(reference, state, SUPERFRIENDO_SYS_STATE_BYTES);
         memcpy(reference_digest, digest, 32u);
         reference_trace_count = s->trace_count;
         reference_trace_fold = s->trace_fold;
         have_reference = 1u;
       } else {
-        CHECK(memcmp(reference, state, XKQ_SYS_STATE_BYTES) == 0);
+        CHECK(memcmp(reference, state, SUPERFRIENDO_SYS_STATE_BYTES) == 0);
         CHECK(memcmp(reference_digest, digest, 32u) == 0);
         CHECK(reference_trace_count == s->trace_count && reference_trace_fold == s->trace_fold);
       }
@@ -2799,51 +2799,51 @@ static void case_sched_equiv_p3(void) { case_sched_equivalence(3u); }
 
 static void case_sched_settle_end_of_run(void) {
   static const uint8_t code[1] = {0xDBu};
-  xkq_core_sys *s = sched_equiv_new(code, 1u, 1u);
-  CHECK(xkq_core_debug_set_sync_policy(s, 0u) == 0u);
-  CHECK(xkq_core_sys_run(s, 100u) == XKQ_RUN_TARGET);
+  superfriendo_core_sys *s = sched_equiv_new(code, 1u, 1u);
+  CHECK(superfriendo_core_debug_set_sync_policy(s, 0u) == 0u);
+  CHECK(superfriendo_core_sys_run(s, 100u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->probe_clock + (uint64_t)s->probe_div * 8u > s->clock);
   free(s);
 }
 
 static void case_sched_policy_refused_after_run(void) {
   static const uint8_t code[1] = {0xEAu};
-  xkq_core_sys *s = sched_new(code, 1u);
-  CHECK(xkq_core_debug_set_sync_policy(s, 2u) == 1u && s->sync_policy == 0u);
-  CHECK(xkq_core_debug_set_sync_policy(s, 1u) == 0u && s->sync_policy == 1u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK(xkq_core_debug_set_sync_policy(s, 0u) == 1u && s->sync_policy == 1u);
+  superfriendo_core_sys *s = sched_new(code, 1u);
+  CHECK(superfriendo_core_debug_set_sync_policy(s, 2u) == 1u && s->sync_policy == 0u);
+  CHECK(superfriendo_core_debug_set_sync_policy(s, 1u) == 0u && s->sync_policy == 1u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK(superfriendo_core_debug_set_sync_policy(s, 0u) == 1u && s->sync_policy == 1u);
   free(s);
 }
 
 static void case_sched_poll_sample(void) {
   static const uint8_t code[2] = {0xEAu, 0xEAu};
-  xkq_core_sys *s = sched_new(code, 2u);
+  superfriendo_core_sys *s = sched_new(code, 2u);
   uint64_t mark;
-  CHECK(xkq_core_debug_set_regs(s, 0x0100u, 0x01FDu, 0x30u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  xkq_core_sched_irq(s, s->poll_clock);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x0100u, 0x01FDu, 0x30u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  superfriendo_core_sched_irq(s, s->poll_clock);
   mark = s->trace_count;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK((s->pend & XKQ_PEND_IRQ) == 0u && s->fault == 0u && s->trace_count == mark + 7u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK((s->pend & SUPERFRIENDO_PEND_IRQ) == 0u && s->fault == 0u && s->trace_count == mark + 7u);
   free(s);
   s = sched_new(code, 2u);
-  CHECK(xkq_core_debug_set_regs(s, 0x0100u, 0x01FDu, 0x30u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  xkq_core_sched_irq(s, s->poll_clock + 1u);
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK((s->pend & XKQ_PEND_IRQ) == 0u && s->fault == 0u && s->pc == 0x0102u);
+  CHECK(superfriendo_core_debug_set_regs(s, 0x0100u, 0x01FDu, 0x30u, 0u, 0u, 0u, 0u, 0u, 0u, 1u) == 0u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  superfriendo_core_sched_irq(s, s->poll_clock + 1u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK((s->pend & SUPERFRIENDO_PEND_IRQ) == 0u && s->fault == 0u && s->pc == 0x0102u);
   mark = s->trace_count;
-  CHECK(xkq_core_cpu_step(s) == XKQ_STEP_DONE);
-  CHECK((s->pend & XKQ_PEND_IRQ) == 0u && s->fault == 0u && s->trace_count == mark + 7u);
+  CHECK(superfriendo_core_cpu_step(s) == SUPERFRIENDO_STEP_DONE);
+  CHECK((s->pend & SUPERFRIENDO_PEND_IRQ) == 0u && s->fault == 0u && s->trace_count == mark + 7u);
   free(s);
 }
 
 static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_t expected_failure_bits) {
   uint32_t image_bytes = 0u;
   uint8_t *image = load_s0_image(name, &image_bytes);
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
-  xkq_core_sys *s;
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
+  superfriendo_core_sys *s;
   const char *refusal;
   uint32_t run_status;
   uint32_t version;
@@ -2853,11 +2853,11 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
   uint64_t frame_clock = 0u;
   if (snes == NULL) case_failf("allocation failed for SNES envelope");
   CHECK(image_bytes == 32768u);
-  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
+  refusal = superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
   if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
   s = &snes->state;
   CHECK(s->snes_enabled == 1u && snes->rom.bytes == image && snes->rom.byte_count == image_bytes);
-  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0A52u, 0u) == XKQ_SNES_INPUT_OK);
+  CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x0A52u, 0u) == SUPERFRIENDO_SNES_INPUT_OK);
   if (expected_verdict == 0x600Du) {
     const uint64_t line_clocks = 1364u;
     const uint64_t field_clocks = 1364u * 262u;
@@ -2867,9 +2867,9 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
     vblank_clock = line_clocks - (s->phase0 % line_clocks) +
                     (uint64_t)(lines_to_vblank - 1u) * line_clocks;
     frame_clock = field_clocks - s->phase0;
-    CHECK(vblank_clock < frame_clock && frame_clock < XKQ_RUN_TARGET_MAX - 100u);
-    run_status = xkq_core_sys_run(s, vblank_clock);
-    CHECK(run_status == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
+    CHECK(vblank_clock < frame_clock && frame_clock < SUPERFRIENDO_RUN_TARGET_MAX - 100u);
+    run_status = superfriendo_core_sys_run(s, vblank_clock);
+    CHECK(run_status == SUPERFRIENDO_RUN_TARGET && s->fault == SUPERFRIENDO_FAULT_NONE);
     if (s->snes_line != 224u || s->snes_vblank != 1u || s->snes_frame_id != 0u)
       case_failf("after guest DMA yield expected vblank line=224/frame=0, got line=%u vblank=%u frame=%llu clock=%llu edge=%llu",
                  (unsigned)s->snes_line, (unsigned)s->snes_vblank, (unsigned long long)s->snes_frame_id,
@@ -2878,23 +2878,23 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
            name, (unsigned long long)vblank_clock, (unsigned long long)s->clock,
            (unsigned long long)s->snes_frame_id, (unsigned)s->snes_vblank);
   }
-  run_status = xkq_core_sys_run(s, 90000u);
-  if (run_status != XKQ_RUN_TARGET || s->fault != XKQ_FAULT_NONE)
+  run_status = superfriendo_core_sys_run(s, 90000u);
+  if (run_status != SUPERFRIENDO_RUN_TARGET || s->fault != SUPERFRIENDO_FAULT_NONE)
     case_failf("guest run status=%u fault=%u halt=%u clock=%llu pc=%04x pbr=%02x accesses=%llu",
                (unsigned)run_status, (unsigned)s->fault, (unsigned)s->halt, (unsigned long long)s->clock,
                (unsigned)s->pc, (unsigned)s->pbr, (unsigned long long)s->accesses);
   CHECK(s->accesses > 7u && s->trace_count == s->accesses);
-  version = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F00u));
-  verdict = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F01u)) |
-            (XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F02u)) << 8);
-  failure_bits = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F03u)) |
-                 (XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F04u)) << 8);
+  version = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F00u));
+  verdict = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F01u)) |
+            (SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F02u)) << 8);
+  failure_bits = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F03u)) |
+                 (SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F04u)) << 8);
   CHECK(version == 1u && verdict == expected_verdict && failure_bits == expected_failure_bits);
   printf("S0-GUEST image=%s seed=0123456789abcdef target=90000 clock=%llu accesses=%llu verdict=%04x failure_bits=%04x bounded-run=complete\n",
          name, (unsigned long long)s->clock, (unsigned long long)s->accesses, (unsigned)verdict, (unsigned)failure_bits);
   if (expected_verdict == 0x600Du) {
-    run_status = xkq_core_sys_run(s, frame_clock + 100u);
-    CHECK(run_status == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
+    run_status = superfriendo_core_sys_run(s, frame_clock + 100u);
+    CHECK(run_status == SUPERFRIENDO_RUN_TARGET && s->fault == SUPERFRIENDO_FAULT_NONE);
     CHECK(s->snes_frame_id == 1u && s->snes_frame_clock == frame_clock && s->snes_frame_time == frame_clock);
     CHECK(s->clock >= frame_clock && s->clock - frame_clock <= 24u);
     printf("S0-SOURCE image=%s event=frame-wrap line=0 expected_clock=%llu observed_clock=%llu frame_id=%llu frame_time=%llu\n",
@@ -2908,12 +2908,12 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
 static void case_s0_guest_pass(void) { s0_expect_guest("diag-s0-pass.sfc", 0x600Du, 0u); }
 static void case_s0_guest_fail(void) { s0_expect_guest("diag-s0-fail.sfc", 0xDEADu, 1u); }
 
-static void s0_expect_loader_refusal(xkq_core_snes *snes, const uint8_t *before, const uint8_t *rom,
+static void s0_expect_loader_refusal(superfriendo_core_snes *snes, const uint8_t *before, const uint8_t *rom,
                                      uint32_t byte_count, const char *expected) {
-  const char *actual = xkq_core_snes_validate(rom, byte_count);
+  const char *actual = superfriendo_core_snes_validate(rom, byte_count);
   if (actual == (const char *)0 || strcmp(actual, expected) != 0)
     case_failf("validate expected %s, got %s", expected, actual == (const char *)0 ? "accepted" : actual);
-  actual = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, rom, byte_count);
+  actual = superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, rom, byte_count);
   if (actual == (const char *)0 || strcmp(actual, expected) != 0)
     case_failf("power_on expected %s, got %s", expected, actual == (const char *)0 ? "accepted" : actual);
   CHECK(memcmp(snes, before, sizeof(*snes)) == 0);
@@ -2929,12 +2929,12 @@ static void case_s0_loader_refusals(void) {
   uint8_t *copier = load_s0_image("diag-s0-copier.sfc", &copier_bytes);
   uint8_t *nonpow2 = load_s0_image("diag-s0-nonpow2.sfc", &nonpow2_bytes);
   uint8_t *region = load_s0_image("diag-s0-region-ambiguous.sfc", &region_bytes);
-  uint8_t *bad_reset = (uint8_t *)malloc(XKQ_SNES_ROM_MIN_BYTES);
+  uint8_t *bad_reset = (uint8_t *)malloc(SUPERFRIENDO_SNES_ROM_MIN_BYTES);
   uint8_t *dual_header = (uint8_t *)calloc(1u, 65536u);
-  uint8_t *over_cap = (uint8_t *)calloc(1u, XKQ_SNES_ROM_MAX_BYTES + 1u);
-  xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(xkq_core_snes));
-  uint8_t *before = (uint8_t *)malloc(sizeof(xkq_core_snes));
-  CHECK(pass_bytes == XKQ_SNES_ROM_MIN_BYTES && copier_bytes == pass_bytes + 512u);
+  uint8_t *over_cap = (uint8_t *)calloc(1u, SUPERFRIENDO_SNES_ROM_MAX_BYTES + 1u);
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)malloc(sizeof(superfriendo_core_snes));
+  uint8_t *before = (uint8_t *)malloc(sizeof(superfriendo_core_snes));
+  CHECK(pass_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES && copier_bytes == pass_bytes + 512u);
   CHECK(nonpow2_bytes == pass_bytes + 1u && region_bytes == pass_bytes);
   CHECK(bad_reset != NULL && dual_header != NULL && over_cap != NULL && snes != NULL && before != NULL);
   memcpy(bad_reset, pass, pass_bytes);
@@ -2952,7 +2952,7 @@ static void case_s0_loader_refusals(void) {
   s0_expect_loader_refusal(snes, before, pass, pass_bytes - 1u, "snes.size-too-small");
   s0_expect_loader_refusal(snes, before, bad_reset, pass_bytes, "snes.reset-vector-invalid");
   s0_expect_loader_refusal(snes, before, dual_header, 65536u, "snes.header-ambiguous");
-  s0_expect_loader_refusal(snes, before, over_cap, XKQ_SNES_ROM_MAX_BYTES + 1u, "snes.size-over-cap");
+  s0_expect_loader_refusal(snes, before, over_cap, SUPERFRIENDO_SNES_ROM_MAX_BYTES + 1u, "snes.size-over-cap");
   for (i = 0u; i < sizeof(*snes); i++) CHECK(((const uint8_t *)snes)[i] == 0xA5u);
   free(before);
   free(snes);
@@ -2969,43 +2969,43 @@ static void case_s0_rom_boundaries(void) {
   uint32_t image_bytes = 0u;
   uint32_t i;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
-  uint8_t *rom = (uint8_t *)malloc(XKQ_SNES_ROM_MAX_BYTES);
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
-  xkq_core_sys *s;
+  uint8_t *rom = (uint8_t *)malloc(SUPERFRIENDO_SNES_ROM_MAX_BYTES);
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
+  superfriendo_core_sys *s;
   const char *refusal;
   uint32_t r;
-  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && rom != NULL && snes != NULL);
-  for (i = 0u; i < XKQ_SNES_ROM_MAX_BYTES; i++) rom[i] = (uint8_t)(i * 29u + 17u);
+  CHECK(image_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES && rom != NULL && snes != NULL);
+  for (i = 0u; i < SUPERFRIENDO_SNES_ROM_MAX_BYTES; i++) rom[i] = (uint8_t)(i * 29u + 17u);
   memcpy(rom, image, image_bytes);
   for (i = 0u; i < 0x40u; i++) rom[0xFFC0u + i] = 0u;
   rom[0x7FD7u] = 12u;
   rom[0] = 0xA5u;
   rom[0x200000u] = 0xD3u;
   rom[0x3EFFFFu] = 0xE7u;
-  rom[XKQ_SNES_ROM_MAX_BYTES - 1u] = 0x5Au;
-  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, rom, XKQ_SNES_ROM_MAX_BYTES);
+  rom[SUPERFRIENDO_SNES_ROM_MAX_BYTES - 1u] = 0x5Au;
+  refusal = superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, rom, SUPERFRIENDO_SNES_ROM_MAX_BYTES);
   if (refusal != (const char *)0) case_failf("4 MiB boundary fixture refused: %s", refusal);
   s = &snes->state;
-  r = rd(s, 0x008000u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0xA5u && XKQ_BUS_DRIVEN(r) == 0xFFu);
-  r = rd(s, 0x808000u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0xA5u && XKQ_BUS_DRIVEN(r) == 0xFFu);
-  r = rd(s, 0x7DFFFFu, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0xE7u && XKQ_BUS_DRIVEN(r) == 0xFFu);
-  r = rd(s, 0xFFFFFFu, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x5Au && XKQ_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0x008000u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xA5u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0x808000u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xA5u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0x7DFFFFu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xE7u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0xFFFFFFu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x5Au && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
   s->wram[0] = 0x77u;
-  r = rd(s, 0x7E0000u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x77u && XKQ_BUS_DRIVEN(r) == 0xFFu);
-  r = rd(s, 0x400000u, XKQ_PIN_VDA);
-  if (XKQ_BUS_BYTE(r) != 0xD3u || XKQ_BUS_DRIVEN(r) != 0xFFu)
-    case_failf("LoROM 40:0000 expected d3/ff, got %02x/%02x", (unsigned)XKQ_BUS_BYTE(r), (unsigned)XKQ_BUS_DRIVEN(r));
-  r = rd(s, 0xC00000u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0xD3u && XKQ_BUS_DRIVEN(r) == 0xFFu);
-  xkq_core_bus_write(s, 0xC00000u, 0x19u, XKQ_PIN_WR);
+  r = rd(s, 0x7E0000u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x77u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0x400000u, SUPERFRIENDO_PIN_VDA);
+  if (SUPERFRIENDO_BUS_BYTE(r) != 0xD3u || SUPERFRIENDO_BUS_DRIVEN(r) != 0xFFu)
+    case_failf("LoROM 40:0000 expected d3/ff, got %02x/%02x", (unsigned)SUPERFRIENDO_BUS_BYTE(r), (unsigned)SUPERFRIENDO_BUS_DRIVEN(r));
+  r = rd(s, 0xC00000u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xD3u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+  superfriendo_core_bus_write(s, 0xC00000u, 0x19u, SUPERFRIENDO_PIN_WR);
   CHECK(rom[0x200000u] == 0xD3u);
-  r = rd(s, 0xC00000u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0xD3u && XKQ_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0xC00000u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xD3u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
   free(snes);
   free(rom);
   free(image);
@@ -3016,56 +3016,56 @@ static void case_s0_view_state(void) {
   uint32_t copy_bytes = 0u;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
   uint8_t *copy = load_s0_image("diag-s0-fail.sfc", &copy_bytes);
-  uint8_t *a_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
-  uint8_t *b_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
-  uint8_t *bare_state = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
-  xkq_core_snes *a = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
-  xkq_core_snes *b = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
-  xkq_core_sys *bare = new_powered(0x0123456789ABCDEFULL);
+  uint8_t *a_state = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
+  uint8_t *b_state = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
+  uint8_t *bare_state = (uint8_t *)malloc(SUPERFRIENDO_SYS_STATE_BYTES);
+  superfriendo_core_snes *a = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
+  superfriendo_core_snes *b = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
+  superfriendo_core_sys *bare = new_powered(0x0123456789ABCDEFULL);
   uint32_t i;
   uint32_t r;
   const char *refusal;
   CHECK(a_state != NULL && b_state != NULL && bare_state != NULL && a != NULL && b != NULL);
-  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && copy_bytes == image_bytes && memcmp(image, copy, image_bytes) != 0);
-  refusal = xkq_core_snes_power_on(a, 0x0123456789ABCDEFULL, image, image_bytes);
+  CHECK(image_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES && copy_bytes == image_bytes && memcmp(image, copy, image_bytes) != 0);
+  refusal = superfriendo_core_snes_power_on(a, 0x0123456789ABCDEFULL, image, image_bytes);
   if (refusal != (const char *)0) case_failf("first view refused: %s", refusal);
-  refusal = xkq_core_snes_power_on(b, 0x0123456789ABCDEFULL, copy, image_bytes);
+  refusal = superfriendo_core_snes_power_on(b, 0x0123456789ABCDEFULL, copy, image_bytes);
   if (refusal != (const char *)0) case_failf("second view refused: %s", refusal);
   CHECK(a->rom.bytes == image && b->rom.bytes == copy && a->rom.bytes != b->rom.bytes);
-  CHECK(xkq_core_snes_queue_input(&a->state, 0u, 0x0A52u, 0u) == XKQ_SNES_INPUT_OK);
-  CHECK(xkq_core_snes_queue_input(&b->state, 0u, 0x0A52u, 0u) == XKQ_SNES_INPUT_OK);
-  memset(a_state, 0x5Cu, XKQ_SNES_STATE_BYTES);
-  CHECK(xkq_core_sys_write_state(&a->state, a_state, XKQ_SNES_STATE_BYTES - 1u) == 0u);
-  CHECK(xkq_core_sys_write_state(&a->state, a_state, XKQ_SYS_STATE_BYTES) == 0u);
-  for (i = 0u; i < XKQ_SNES_STATE_BYTES; i++) CHECK(a_state[i] == 0x5Cu);
-  CHECK(xkq_core_sys_write_state(&a->state, a_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(xkq_core_sys_write_state(&b->state, b_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(xkq_core_sys_write_state(bare, bare_state, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
-  CHECK(memcmp(a_state, b_state, XKQ_SNES_STATE_BYTES) == 0);
-  CHECK(memcmp(a_state, bare_state, XKQ_SYS_STATE_BYTES) == 0);
-  CHECK(a_state[XKQ_SYS_STATE_BYTES] == 1u);
-  for (i = 1u; i < 4u; i++) CHECK(a_state[XKQ_SYS_STATE_BYTES + i] == 0u);
+  CHECK(superfriendo_core_snes_queue_input(&a->state, 0u, 0x0A52u, 0u) == SUPERFRIENDO_SNES_INPUT_OK);
+  CHECK(superfriendo_core_snes_queue_input(&b->state, 0u, 0x0A52u, 0u) == SUPERFRIENDO_SNES_INPUT_OK);
+  memset(a_state, 0x5Cu, SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(superfriendo_core_sys_write_state(&a->state, a_state, SUPERFRIENDO_SNES_STATE_BYTES - 1u) == 0u);
+  CHECK(superfriendo_core_sys_write_state(&a->state, a_state, SUPERFRIENDO_SYS_STATE_BYTES) == 0u);
+  for (i = 0u; i < SUPERFRIENDO_SNES_STATE_BYTES; i++) CHECK(a_state[i] == 0x5Cu);
+  CHECK(superfriendo_core_sys_write_state(&a->state, a_state, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(superfriendo_core_sys_write_state(&b->state, b_state, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(superfriendo_core_sys_write_state(bare, bare_state, SUPERFRIENDO_SYS_STATE_BYTES) == SUPERFRIENDO_SYS_STATE_BYTES);
+  CHECK(memcmp(a_state, b_state, SUPERFRIENDO_SNES_STATE_BYTES) == 0);
+  CHECK(memcmp(a_state, bare_state, SUPERFRIENDO_SYS_STATE_BYTES) == 0);
+  CHECK(a_state[SUPERFRIENDO_SYS_STATE_BYTES] == 1u);
+  for (i = 1u; i < 4u; i++) CHECK(a_state[SUPERFRIENDO_SYS_STATE_BYTES + i] == 0u);
   /* This view-state run now crosses the long guest DMA and reaches its
      independently asserted completion/report checkpoint before comparing the
      two cartridge views. */
   for (i = 1000u; i <= 90000u; i += 1000u) {
-    CHECK(xkq_core_sys_run(&a->state, i) == XKQ_RUN_TARGET);
-    CHECK(xkq_core_sys_run(&b->state, i) == XKQ_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(&a->state, i) == SUPERFRIENDO_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(&b->state, i) == SUPERFRIENDO_RUN_TARGET);
   }
-  CHECK(a->state.fault == XKQ_FAULT_NONE && b->state.fault == XKQ_FAULT_NONE);
-  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(&a->state, 0x7E1F01u)) == 0x0Du);
-  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(&a->state, 0x7E1F02u)) == 0x60u);
-  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(&b->state, 0x7E1F01u)) == 0xADu);
-  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(&b->state, 0x7E1F02u)) == 0xDEu);
-  CHECK((XKQ_BUS_BYTE(xkq_core_bus_peek(&a->state, 0x7E1F0Fu)) & 1u) == 1u);
-  CHECK((XKQ_BUS_BYTE(xkq_core_bus_peek(&b->state, 0x7E1F0Fu)) & 1u) == 1u);
+  CHECK(a->state.fault == SUPERFRIENDO_FAULT_NONE && b->state.fault == SUPERFRIENDO_FAULT_NONE);
+  CHECK(SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(&a->state, 0x7E1F01u)) == 0x0Du);
+  CHECK(SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(&a->state, 0x7E1F02u)) == 0x60u);
+  CHECK(SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(&b->state, 0x7E1F01u)) == 0xADu);
+  CHECK(SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(&b->state, 0x7E1F02u)) == 0xDEu);
+  CHECK((SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(&a->state, 0x7E1F0Fu)) & 1u) == 1u);
+  CHECK((SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(&b->state, 0x7E1F0Fu)) & 1u) == 1u);
   CHECK(&a->state != &b->state && a->rom.bytes != b->rom.bytes);
-  CHECK(xkq_core_debug_set_flat(&a->state, XKQ_FLAT_BYTES) == 1u);
+  CHECK(superfriendo_core_debug_set_flat(&a->state, SUPERFRIENDO_FLAT_BYTES) == 1u);
   CHECK(a->state.snes_enabled == 1u && a->state.flat_mode == 0u);
-  xkq_core_sys_init(&a->state);
+  superfriendo_core_sys_init(&a->state);
   CHECK(a->state.snes_enabled == 0u && a->rom.bytes == image);
-  r = xkq_core_bus_peek(&a->state, 0x008000u);
-  CHECK(XKQ_BUS_BYTE(r) == 0u && XKQ_BUS_DRIVEN(r) == 0u && XKQ_BUS_SRC(r) == XKQ_SRC_CPU);
+  r = superfriendo_core_bus_peek(&a->state, 0x008000u);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0u && SUPERFRIENDO_BUS_DRIVEN(r) == 0u && SUPERFRIENDO_BUS_SRC(r) == SUPERFRIENDO_SRC_CPU);
   free(bare);
   free(b);
   free(a);
@@ -3088,30 +3088,30 @@ static void case_s0_seed_regions(void) {
   const uint64_t expected_trace_fold = 0xcbf29ce484222325ull;
   uint32_t image_bytes = 0u;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
-  uint8_t *actual = (uint8_t *)malloc((size_t)XKQ_SNES_STATE_BYTES + 1u);
-  uint8_t *clean_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
-  uint8_t *expected = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
+  uint8_t *actual = (uint8_t *)malloc((size_t)SUPERFRIENDO_SNES_STATE_BYTES + 1u);
+  uint8_t *clean_state = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
+  uint8_t *expected = (uint8_t *)malloc(SUPERFRIENDO_SYS_STATE_BYTES);
   uint32_t seed_index;
-  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && actual != NULL && clean_state != NULL && expected != NULL);
-  CHECK(XKQ_SYS_STATE_BYTES == 131296u);
-  CHECK(XKQ_SNES_STATE_EXTENSION_BYTES == 181668u + XKQ_SNES_PPU2_STATE_BYTES + XKQ_SNES_HDMA_STATE_BYTES + XKQ_SNES_APU_STATE_BYTES);
-  CHECK(XKQ_SNES_STATE_BYTES == 312964u + XKQ_SNES_PPU2_STATE_BYTES + XKQ_SNES_HDMA_STATE_BYTES + XKQ_SNES_APU_STATE_BYTES);
+  CHECK(image_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES && actual != NULL && clean_state != NULL && expected != NULL);
+  CHECK(SUPERFRIENDO_SYS_STATE_BYTES == 131296u);
+  CHECK(SUPERFRIENDO_SNES_STATE_EXTENSION_BYTES == 181668u + SUPERFRIENDO_SNES_PPU2_STATE_BYTES + SUPERFRIENDO_SNES_HDMA_STATE_BYTES + SUPERFRIENDO_SNES_APU_STATE_BYTES);
+  CHECK(SUPERFRIENDO_SNES_STATE_BYTES == 312964u + SUPERFRIENDO_SNES_PPU2_STATE_BYTES + SUPERFRIENDO_SNES_HDMA_STATE_BYTES + SUPERFRIENDO_SNES_APU_STATE_BYTES);
 
   for (seed_index = 0u; seed_index < POWER_SEEDS; seed_index++) {
     const uint64_t seed = g_power_seeds[seed_index];
-    xkq_core_sys *reference = new_powered(seed);
-    xkq_core_snes *clean = (xkq_core_snes *)calloc(1u, sizeof(*clean));
-    xkq_core_snes *snes = (xkq_core_snes *)malloc(sizeof(*snes));
+    superfriendo_core_sys *reference = new_powered(seed);
+    superfriendo_core_snes *clean = (superfriendo_core_snes *)calloc(1u, sizeof(*clean));
+    superfriendo_core_snes *snes = (superfriendo_core_snes *)malloc(sizeof(*snes));
     const char *refusal;
     uint32_t i;
     CHECK(clean != NULL && snes != NULL);
-    refusal = xkq_core_snes_power_on(clean, seed, image, image_bytes);
+    refusal = superfriendo_core_snes_power_on(clean, seed, image, image_bytes);
     if (refusal != (const char *)0) case_failf("zeroed S0 envelope refused: %s", refusal);
     memset(snes, 0xA5, sizeof(*snes));
-    refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+    refusal = superfriendo_core_snes_power_on(snes, seed, image, image_bytes);
     if (refusal != (const char *)0) case_failf("poisoned S0 envelope refused: %s", refusal);
     CHECK(snes->rom.bytes == image && snes->rom.byte_count == image_bytes);
-    CHECK(snes->state.snes_enabled == 1u && snes->state.snes_region == XKQ_SNES_REGION_NTSC);
+    CHECK(snes->state.snes_enabled == 1u && snes->state.snes_region == SUPERFRIENDO_SNES_REGION_NTSC);
     CHECK(snes->state.trace_count == 0u && snes->state.trace_mark == 0u &&
           snes->state.trace_fold == expected_trace_fold && snes->state.trace_overflow == 0u);
     CHECK(snes->state.snes_input_count == 0u && snes->state.snes_input_head == 0u &&
@@ -3127,18 +3127,18 @@ static void case_s0_seed_regions(void) {
     CHECK(s0_bytes_are_zero((const uint8_t *)snes->state.snes_dma_regs, sizeof(snes->state.snes_dma_regs)) != 0u);
     CHECK(s0_bytes_are_zero((const uint8_t *)snes->state.snes_dma_remaining, sizeof(snes->state.snes_dma_remaining)) != 0u);
     CHECK(s0_bytes_are_zero((const uint8_t *)snes->state.trace, sizeof(snes->state.trace)) != 0u);
-    CHECK(xkq_core_sys_write_state(reference, expected, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
-    CHECK(xkq_core_sys_write_state(&clean->state, clean_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-    memset(actual, 0x5Cu, (size_t)XKQ_SNES_STATE_BYTES + 1u);
-    CHECK(xkq_core_sys_write_state(&snes->state, actual, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-    CHECK(memcmp(actual, clean_state, XKQ_SNES_STATE_BYTES) == 0);
-    CHECK(memcmp(actual, expected, XKQ_SYS_STATE_BYTES) == 0);
-    CHECK(actual[XKQ_SNES_STATE_BYTES] == 0x5Cu);
-    for (i = 0u; i < XKQ_SNES_PPU_VRAM_BYTES; i++) CHECK(snes->state.snes_vram[i] == 0u);
+    CHECK(superfriendo_core_sys_write_state(reference, expected, SUPERFRIENDO_SYS_STATE_BYTES) == SUPERFRIENDO_SYS_STATE_BYTES);
+    CHECK(superfriendo_core_sys_write_state(&clean->state, clean_state, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+    memset(actual, 0x5Cu, (size_t)SUPERFRIENDO_SNES_STATE_BYTES + 1u);
+    CHECK(superfriendo_core_sys_write_state(&snes->state, actual, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+    CHECK(memcmp(actual, clean_state, SUPERFRIENDO_SNES_STATE_BYTES) == 0);
+    CHECK(memcmp(actual, expected, SUPERFRIENDO_SYS_STATE_BYTES) == 0);
+    CHECK(actual[SUPERFRIENDO_SNES_STATE_BYTES] == 0x5Cu);
+    for (i = 0u; i < SUPERFRIENDO_SNES_PPU_VRAM_BYTES; i++) CHECK(snes->state.snes_vram[i] == 0u);
     printf("S0-SEED seed=%016llx phase0=%llu wrambytes=%u frame=%u vram=%u cgram=%u audio_epoch=%llu\n",
-           (unsigned long long)seed, (unsigned long long)snes->state.phase0, (unsigned)XKQ_WRAM_BYTES,
-           (unsigned)XKQ_SNES_FRAME_BYTES, (unsigned)XKQ_SNES_PPU_VRAM_BYTES,
-           (unsigned)XKQ_SNES_PPU_CGRAM_BYTES, (unsigned long long)snes->state.snes_audio_epoch);
+           (unsigned long long)seed, (unsigned long long)snes->state.phase0, (unsigned)SUPERFRIENDO_WRAM_BYTES,
+           (unsigned)SUPERFRIENDO_SNES_FRAME_BYTES, (unsigned)SUPERFRIENDO_SNES_PPU_VRAM_BYTES,
+           (unsigned)SUPERFRIENDO_SNES_PPU_CGRAM_BYTES, (unsigned long long)snes->state.snes_audio_epoch);
     free(snes);
     free(clean);
     free(reference);
@@ -3153,46 +3153,46 @@ static void case_s0_mode_isolation(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   uint32_t image_bytes = 0u;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
-  xkq_core_sys *bare = new_powered(seed);
-  xkq_core_sys *flat = new_flat_block();
-  xkq_core_sys *fresh = new_sys();
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(*snes));
-  uint8_t *bare_state = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
-  uint8_t *flat_before = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
-  uint8_t *flat_after = (uint8_t *)malloc(XKQ_SYS_STATE_BYTES);
-  uint8_t *snes_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  superfriendo_core_sys *bare = new_powered(seed);
+  superfriendo_core_sys *flat = new_flat_block();
+  superfriendo_core_sys *fresh = new_sys();
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(*snes));
+  uint8_t *bare_state = (uint8_t *)malloc(SUPERFRIENDO_SYS_STATE_BYTES);
+  uint8_t *flat_before = (uint8_t *)malloc(SUPERFRIENDO_SYS_STATE_BYTES);
+  uint8_t *flat_after = (uint8_t *)malloc(SUPERFRIENDO_SYS_STATE_BYTES);
+  uint8_t *snes_state = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
   uint8_t *flat_tail = flat_mem(flat);
   const char *refusal;
   CHECK(snes != NULL && bare_state != NULL && flat_before != NULL && flat_after != NULL && snes_state != NULL);
-  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES);
-  xkq_core_sys_power_on(flat, seed);
-  CHECK(xkq_core_debug_set_flat(flat, XKQ_FLAT_BYTES) == 0u);
-  refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+  CHECK(image_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES);
+  superfriendo_core_sys_power_on(flat, seed);
+  CHECK(superfriendo_core_debug_set_flat(flat, SUPERFRIENDO_FLAT_BYTES) == 0u);
+  refusal = superfriendo_core_snes_power_on(snes, seed, image, image_bytes);
   if (refusal != (const char *)0) case_failf("mode-isolation S0 envelope refused: %s", refusal);
-  CHECK(xkq_core_sys_write_state(bare, bare_state, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
-  CHECK(xkq_core_sys_write_state(flat, flat_before, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
-  CHECK(xkq_core_sys_write_state(&snes->state, snes_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(memcmp(bare_state, snes_state, XKQ_SYS_STATE_BYTES) == 0);
-  CHECK(xkq_core_sys_write_state(&snes->state, snes_state, XKQ_SYS_STATE_BYTES) == 0u);
+  CHECK(superfriendo_core_sys_write_state(bare, bare_state, SUPERFRIENDO_SYS_STATE_BYTES) == SUPERFRIENDO_SYS_STATE_BYTES);
+  CHECK(superfriendo_core_sys_write_state(flat, flat_before, SUPERFRIENDO_SYS_STATE_BYTES) == SUPERFRIENDO_SYS_STATE_BYTES);
+  CHECK(superfriendo_core_sys_write_state(&snes->state, snes_state, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(memcmp(bare_state, snes_state, SUPERFRIENDO_SYS_STATE_BYTES) == 0);
+  CHECK(superfriendo_core_sys_write_state(&snes->state, snes_state, SUPERFRIENDO_SYS_STATE_BYTES) == 0u);
   CHECK(snes->state.snes_enabled == 1u && snes->state.flat_mode == 0u &&
         snes->rom.bytes == image && snes->rom.byte_count == image_bytes);
 
   flat_tail[0] = 0x39u;
-  flat_tail[XKQ_FLAT_BYTES - 1u] = 0xA7u;
-  CHECK(xkq_core_sys_write_state(flat, flat_after, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
-  CHECK(memcmp(flat_before, flat_after, XKQ_SYS_STATE_BYTES) == 0);
-  CHECK(flat_tail[0] == 0x39u && flat_tail[XKQ_FLAT_BYTES - 1u] == 0xA7u);
+  flat_tail[SUPERFRIENDO_FLAT_BYTES - 1u] = 0xA7u;
+  CHECK(superfriendo_core_sys_write_state(flat, flat_after, SUPERFRIENDO_SYS_STATE_BYTES) == SUPERFRIENDO_SYS_STATE_BYTES);
+  CHECK(memcmp(flat_before, flat_after, SUPERFRIENDO_SYS_STATE_BYTES) == 0);
+  CHECK(flat_tail[0] == 0x39u && flat_tail[SUPERFRIENDO_FLAT_BYTES - 1u] == 0xA7u);
 
-  xkq_core_sys_init(&snes->state);
+  superfriendo_core_sys_init(&snes->state);
   CHECK(snes->state.snes_enabled == 0u && snes->state.flat_mode == 0u);
   CHECK(snes->rom.bytes == image && snes->rom.byte_count == image_bytes);
-  CHECK(xkq_core_sys_write_state(&snes->state, snes_state, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
-  CHECK(xkq_core_sys_write_state(fresh, bare_state, XKQ_SYS_STATE_BYTES) == XKQ_SYS_STATE_BYTES);
-  CHECK(memcmp(bare_state, snes_state, XKQ_SYS_STATE_BYTES) == 0);
+  CHECK(superfriendo_core_sys_write_state(&snes->state, snes_state, SUPERFRIENDO_SYS_STATE_BYTES) == SUPERFRIENDO_SYS_STATE_BYTES);
+  CHECK(superfriendo_core_sys_write_state(fresh, bare_state, SUPERFRIENDO_SYS_STATE_BYTES) == SUPERFRIENDO_SYS_STATE_BYTES);
+  CHECK(memcmp(bare_state, snes_state, SUPERFRIENDO_SYS_STATE_BYTES) == 0);
   printf("S0-MODES bare=%u flat=%u snes=%u snes_bytes=%u legacy_bytes=%u rom_tail=%u flat_tail=%u\n",
-         (unsigned)XKQ_SYS_STATE_BYTES, (unsigned)XKQ_SYS_STATE_BYTES, (unsigned)XKQ_SNES_STATE_BYTES,
-         (unsigned)sizeof(*snes) - (unsigned)sizeof(snes->state), (unsigned)XKQ_SYS_STATE_BYTES,
-         (unsigned)sizeof(snes->rom), (unsigned)XKQ_FLAT_BYTES);
+         (unsigned)SUPERFRIENDO_SYS_STATE_BYTES, (unsigned)SUPERFRIENDO_SYS_STATE_BYTES, (unsigned)SUPERFRIENDO_SNES_STATE_BYTES,
+         (unsigned)sizeof(*snes) - (unsigned)sizeof(snes->state), (unsigned)SUPERFRIENDO_SYS_STATE_BYTES,
+         (unsigned)sizeof(snes->rom), (unsigned)SUPERFRIENDO_FLAT_BYTES);
   free(snes_state);
   free(flat_after);
   free(flat_before);
@@ -3204,18 +3204,18 @@ static void case_s0_mode_isolation(void) {
   free(image);
 }
 
-static void s0_run_request(xkq_core_sys *s, uint64_t target) {
+static void s0_run_request(superfriendo_core_sys *s, uint64_t target) {
   uint32_t calls = 0u;
   while (s->clock < target) {
     uint64_t before = s->clock;
-    CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(s, target) == SUPERFRIENDO_RUN_TARGET);
     /* A completed frame is a normal early return. Continue to the requested observation boundary. */
     if (s->clock == before) case_failf("run made no progress before target=%llu", (unsigned long long)target);
     if (++calls > 4u) case_failf("too many frame yields before target=%llu", (unsigned long long)target);
   }
 }
 
-static void s0_run_partition(xkq_core_sys *s, uint64_t target, uint32_t chunk) {
+static void s0_run_partition(superfriendo_core_sys *s, uint64_t target, uint32_t chunk) {
   uint64_t requested = 0u;
   if (chunk == 0u) {
     s0_run_request(s, target);
@@ -3233,9 +3233,9 @@ static void case_s0_state_partitions(void) {
   static const uint32_t chunks[4] = {0u, 1364u, 4093u, 8192u};
   static const char *chunk_names[4] = {"whole", "1364", "4093", "8192"};
   const uint64_t seed = 0x0123456789ABCDEFULL;
-  uint8_t *reference_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
-  uint8_t *state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES + 1u);
-  uint8_t reference_frame[XKQ_SNES_FRAME_BYTES];
+  uint8_t *reference_state = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
+  uint8_t *state = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES + 1u);
+  uint8_t reference_frame[SUPERFRIENDO_SNES_FRAME_BYTES];
   uint8_t reference_frame_digest[32];
   uint64_t reference_clock = 0u;
   uint64_t reference_accesses = 0u;
@@ -3255,8 +3255,8 @@ static void case_s0_state_partitions(void) {
     for (chunk_index = 0u; chunk_index < 4u; chunk_index++) {
       uint32_t image_bytes = 0u;
       uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
-      xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(*snes));
-      xkq_core_sys *s;
+      superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(*snes));
+      superfriendo_core_sys *s;
       uint64_t frame_target;
       uint32_t version;
       uint32_t verdict;
@@ -3264,33 +3264,33 @@ static void case_s0_state_partitions(void) {
       uint8_t frame_digest[32];
       char frame_hex[65];
       const char *refusal;
-      CHECK(snes != NULL && image_bytes == XKQ_SNES_ROM_MIN_BYTES);
-      refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+      CHECK(snes != NULL && image_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES);
+      refusal = superfriendo_core_snes_power_on(snes, seed, image, image_bytes);
       if (refusal != (const char *)0) case_failf("partition S0 envelope refused: %s", refusal);
       s = &snes->state;
-      CHECK(xkq_core_debug_set_sync_policy(s, policies[policy_index]) == 0u);
-      CHECK(xkq_core_snes_queue_input(s, 0u, 0x0A52u, 0u) == XKQ_SNES_INPUT_OK);
+      CHECK(superfriendo_core_debug_set_sync_policy(s, policies[policy_index]) == 0u);
+      CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x0A52u, 0u) == SUPERFRIENDO_SNES_INPUT_OK);
       frame_target = (uint64_t)1364u * 262u - s->phase0 + 100u;
-      CHECK(frame_target > 90000u && frame_target < XKQ_RUN_TARGET_MAX);
+      CHECK(frame_target > 90000u && frame_target < SUPERFRIENDO_RUN_TARGET_MAX);
       target = frame_target;
       s0_run_partition(s, target, chunks[chunk_index]);
-      CHECK(s->fault == XKQ_FAULT_NONE && s->clock >= target && s->snes_frame_id == 1u);
-      version = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F00u));
-      verdict = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F01u)) |
-                (XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F02u)) << 8);
-      failure_bits = XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F03u)) |
-                     (XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x7E1F04u)) << 8);
+      CHECK(s->fault == SUPERFRIENDO_FAULT_NONE && s->clock >= target && s->snes_frame_id == 1u);
+      version = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F00u));
+      verdict = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F01u)) |
+                (SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F02u)) << 8);
+      failure_bits = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F03u)) |
+                     (SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F04u)) << 8);
       CHECK(version == 1u && verdict == 0x600Du && failure_bits == 0u);
       CHECK(s->snes_audio_samples_total > 0u);
       CHECK(s0_bytes_are_zero((const uint8_t *)s->snes_framebuffer, sizeof(s->snes_framebuffer)) == 0u);
-      sha256_oneshot(s->snes_framebuffer, XKQ_SNES_FRAME_BYTES, frame_digest);
+      sha256_oneshot(s->snes_framebuffer, SUPERFRIENDO_SNES_FRAME_BYTES, frame_digest);
       sha256_hex(frame_digest, frame_hex);
-      memset(state, 0x5Cu, (size_t)XKQ_SNES_STATE_BYTES + 1u);
-      CHECK(xkq_core_sys_write_state(s, state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-      CHECK(state[XKQ_SNES_STATE_BYTES] == 0x5Cu);
+      memset(state, 0x5Cu, (size_t)SUPERFRIENDO_SNES_STATE_BYTES + 1u);
+      CHECK(superfriendo_core_sys_write_state(s, state, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+      CHECK(state[SUPERFRIENDO_SNES_STATE_BYTES] == 0x5Cu);
       if (have_reference == 0u) {
-        memcpy(reference_state, state, XKQ_SNES_STATE_BYTES);
-        memcpy(reference_frame, s->snes_framebuffer, XKQ_SNES_FRAME_BYTES);
+        memcpy(reference_state, state, SUPERFRIENDO_SNES_STATE_BYTES);
+        memcpy(reference_frame, s->snes_framebuffer, SUPERFRIENDO_SNES_FRAME_BYTES);
         memcpy(reference_frame_digest, frame_digest, sizeof(reference_frame_digest));
         reference_clock = s->clock;
         reference_accesses = s->accesses;
@@ -3302,8 +3302,8 @@ static void case_s0_state_partitions(void) {
         reference_frame_clock = s->snes_frame_clock;
         have_reference = 1u;
       } else {
-        CHECK(memcmp(reference_state, state, XKQ_SNES_STATE_BYTES) == 0);
-        CHECK(memcmp(reference_frame, s->snes_framebuffer, XKQ_SNES_FRAME_BYTES) == 0);
+        CHECK(memcmp(reference_state, state, SUPERFRIENDO_SNES_STATE_BYTES) == 0);
+        CHECK(memcmp(reference_frame, s->snes_framebuffer, SUPERFRIENDO_SNES_FRAME_BYTES) == 0);
         CHECK(memcmp(reference_frame_digest, frame_digest, sizeof(reference_frame_digest)) == 0);
         CHECK(reference_clock == s->clock && reference_accesses == s->accesses);
         CHECK(reference_trace_count == s->trace_count && reference_trace_fold == s->trace_fold);
@@ -3314,7 +3314,7 @@ static void case_s0_state_partitions(void) {
       }
       printf("S0-STATE policy=%s chunk=%s state_bytes=%u clock=%llu accesses=%llu frame=%llu audio_samples=%llu frame_sha256=%s verdict=%04x\n",
              policies[policy_index] == 0u ? "lazy" : "eager_access", chunk_names[chunk_index],
-             (unsigned)XKQ_SNES_STATE_BYTES, (unsigned long long)s->clock,
+             (unsigned)SUPERFRIENDO_SNES_STATE_BYTES, (unsigned long long)s->clock,
              (unsigned long long)s->accesses, (unsigned long long)s->snes_frame_id,
              (unsigned long long)s->snes_audio_samples_total, frame_hex, (unsigned)verdict);
       free(snes);
@@ -3325,24 +3325,24 @@ static void case_s0_state_partitions(void) {
   free(reference_state);
 }
 
-static xkq_core_snes *s0_new_program(uint64_t seed, uint8_t opcode, uint8_t operand, uint8_t third,
+static superfriendo_core_snes *s0_new_program(uint64_t seed, uint8_t opcode, uint8_t operand, uint8_t third,
                                     uint8_t **image_out) {
   uint32_t image_bytes = 0u;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
   const char *refusal;
-  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
+  CHECK(image_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES && snes != NULL);
   image[0] = opcode;
   image[1] = operand;
   image[2] = third;
-  refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+  refusal = superfriendo_core_snes_power_on(snes, seed, image, image_bytes);
   if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
   *image_out = image;
   return snes;
 }
 
 /* A source-authored LoROM program configures mode-1 DMA from WRAM into two VRAM words. */
-static xkq_core_snes *s0_new_dma_guest(uint64_t seed, uint8_t **image_out) {
+static superfriendo_core_snes *s0_new_dma_guest(uint64_t seed, uint8_t **image_out) {
   static const uint8_t program[] = {
       0x78u,                         /* SEI */
       0xD8u,                         /* CLD */
@@ -3363,32 +3363,32 @@ static xkq_core_snes *s0_new_dma_guest(uint64_t seed, uint8_t **image_out) {
   };
   uint32_t image_bytes = 0u;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
   const char *refusal;
-  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
+  CHECK(image_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES && snes != NULL);
   memcpy(image, program, sizeof(program));
   /* Preserve the loader's complement contract after replacing the reset program. */
   image[0x7FDCu] = 0x34u;
   image[0x7FDDu] = 0x12u;
   image[0x7FDEu] = 0xCBu;
   image[0x7FDFu] = 0xEDu;
-  refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+  refusal = superfriendo_core_snes_power_on(snes, seed, image, image_bytes);
   if (refusal != (const char *)0) case_failf("DMA guest image refused: %s", refusal);
   *image_out = image;
   return snes;
 }
 
 /* Candidate beam event clock derived independently from the stored power-on phase. */
-static uint64_t s0_line_event_clock(const xkq_core_sys *s, uint32_t line) {
-  uint32_t start_line = (uint32_t)(s->phase0 / XKQ_SNES_LINE_CLOCKS);
-  uint32_t lines = (line + XKQ_SNES_LINES_PER_FIELD - start_line) % XKQ_SNES_LINES_PER_FIELD;
-  if (lines == 0u) lines = XKQ_SNES_LINES_PER_FIELD;
-  return (uint64_t)XKQ_SNES_LINE_CLOCKS - (s->phase0 % XKQ_SNES_LINE_CLOCKS) +
-         (uint64_t)(lines - 1u) * XKQ_SNES_LINE_CLOCKS;
+static uint64_t s0_line_event_clock(const superfriendo_core_sys *s, uint32_t line) {
+  uint32_t start_line = (uint32_t)(s->phase0 / SUPERFRIENDO_SNES_LINE_CLOCKS);
+  uint32_t lines = (line + SUPERFRIENDO_SNES_LINES_PER_FIELD - start_line) % SUPERFRIENDO_SNES_LINES_PER_FIELD;
+  if (lines == 0u) lines = SUPERFRIENDO_SNES_LINES_PER_FIELD;
+  return (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS - (s->phase0 % SUPERFRIENDO_SNES_LINE_CLOCKS) +
+         (uint64_t)(lines - 1u) * SUPERFRIENDO_SNES_LINE_CLOCKS;
 }
 
 /* In-memory original guest for core integration cases; the source-built fixture is still the prerequisite. */
-static xkq_core_snes *s0_new_interrupt_program(uint64_t seed, uint8_t **image_out) {
+static superfriendo_core_snes *s0_new_interrupt_program(uint64_t seed, uint8_t **image_out) {
   static const uint8_t main_code[] = {
       0x78u,                   /* SEI */
       0xA9u, 0x00u,             /* LDA #0 */
@@ -3430,9 +3430,9 @@ static xkq_core_snes *s0_new_interrupt_program(uint64_t seed, uint8_t **image_ou
   };
   uint32_t image_bytes = 0u;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
   const char *refusal;
-  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
+  CHECK(image_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES && snes != NULL);
   memset(image, 0xEA, 0x200u);
   memcpy(image, main_code, sizeof(main_code));
   memcpy(image + 0x100u, nmi_code, sizeof(nmi_code));
@@ -3441,18 +3441,18 @@ static xkq_core_snes *s0_new_interrupt_program(uint64_t seed, uint8_t **image_ou
   image[0x7FFBu] = 0x81u;
   image[0x7FFEu] = 0x20u;
   image[0x7FFFu] = 0x81u;
-  refusal = xkq_core_snes_power_on(snes, seed, image, image_bytes);
+  refusal = superfriendo_core_snes_power_on(snes, seed, image, image_bytes);
   if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
   *image_out = image;
   return snes;
 }
 
-static void s0_run_interrupt_program(xkq_core_snes *snes) {
-  xkq_core_sys *s = &snes->state;
+static void s0_run_interrupt_program(superfriendo_core_snes *snes) {
+  superfriendo_core_sys *s = &snes->state;
   uint64_t vblank = s0_line_event_clock(s, 224u);
   uint64_t target = vblank + 1000u;
-  CHECK(target < XKQ_RUN_TARGET_MAX);
-  if (xkq_core_sys_run(s, target) != XKQ_RUN_TARGET || s->fault != XKQ_FAULT_NONE)
+  CHECK(target < SUPERFRIENDO_RUN_TARGET_MAX);
+  if (superfriendo_core_sys_run(s, target) != SUPERFRIENDO_RUN_TARGET || s->fault != SUPERFRIENDO_FAULT_NONE)
     case_failf("interrupt guest run failed fault=%u clock=%llu pc=%04x", (unsigned)s->fault,
                (unsigned long long)s->clock, (unsigned)s->pc);
   CHECK(s->snes_line == 224u && s->snes_vblank == 1u);
@@ -3460,8 +3460,8 @@ static void s0_run_interrupt_program(xkq_core_snes *snes) {
 
 static void case_s0_interrupt_events(void) {
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_interrupt_program(0x0123456789ABCDEFULL, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_interrupt_program(0x0123456789ABCDEFULL, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t nmi_status;
   uint32_t irq_status;
   s0_run_interrupt_program(snes);
@@ -3473,19 +3473,19 @@ static void case_s0_interrupt_events(void) {
                (unsigned long long)s->irq_assert_at, (unsigned long long)s->snes_event_cursor);
   CHECK(s->wram[0x1F30u] == 2u);
   CHECK(s->nmi_edge_at == ~(uint64_t)0u && s->irq_assert_at == ~(uint64_t)0u);
-  CHECK((s->pend & (XKQ_PEND_NMI | XKQ_PEND_IRQ)) == 0u);
-  nmi_status = xkq_core_bus_peek(s, 0x004210u);
-  irq_status = xkq_core_bus_peek(s, 0x004211u);
-  CHECK(XKQ_BUS_DRIVEN(nmi_status) == 0x80u && (XKQ_BUS_BYTE(nmi_status) & 0x80u) == 0u);
-  CHECK(XKQ_BUS_DRIVEN(irq_status) == 0x80u && (XKQ_BUS_BYTE(irq_status) & 0x80u) == 0u);
+  CHECK((s->pend & (SUPERFRIENDO_PEND_NMI | SUPERFRIENDO_PEND_IRQ)) == 0u);
+  nmi_status = superfriendo_core_bus_peek(s, 0x004210u);
+  irq_status = superfriendo_core_bus_peek(s, 0x004211u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(nmi_status) == 0x80u && (SUPERFRIENDO_BUS_BYTE(nmi_status) & 0x80u) == 0u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(irq_status) == 0x80u && (SUPERFRIENDO_BUS_BYTE(irq_status) & 0x80u) == 0u);
   free(snes);
   free(image);
 }
 
 static void case_s0_interrupt_ties(void) {
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_interrupt_program(0x0123456789ABCDEFULL, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_interrupt_program(0x0123456789ABCDEFULL, &image);
+  superfriendo_core_sys *s = &snes->state;
   s0_run_interrupt_program(snes);
   if (s->wram[0x1F10u] != 1u || s->wram[0x1F11u] != 1u)
     case_failf("guest counters expected nmi=1 irq=1, got nmi=%u irq=%u", (unsigned)s->wram[0x1F10u],
@@ -3500,83 +3500,83 @@ static void case_s0_interrupt_ties(void) {
 
 static void case_s0_pad_manual(void) {
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t read;
   static const uint8_t expected[18] = {1u, 0u, 1u, 0u, 1u, 0u, 1u, 0u,
                                         0u, 1u, 0u, 1u, 0u, 0u, 0u, 0u, 1u, 1u};
   uint32_t i;
-  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0A55u, 0u) == XKQ_SNES_INPUT_OK);
-  xkq_core_bus_write(s, 0x004016u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  read = rd(s, 0x004016u, XKQ_PIN_VDA);
-  if ((XKQ_BUS_DRIVEN(read) & 1u) == 0u || (XKQ_BUS_BYTE(read) & 1u) != 1u)
+  CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x0A55u, 0u) == SUPERFRIENDO_SNES_INPUT_OK);
+  superfriendo_core_bus_write(s, 0x004016u, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  read = rd(s, 0x004016u, SUPERFRIENDO_PIN_VDA);
+  if ((SUPERFRIENDO_BUS_DRIVEN(read) & 1u) == 0u || (SUPERFRIENDO_BUS_BYTE(read) & 1u) != 1u)
     case_failf("$4016 strobe-high B read expected driven bit0=1, got byte=%02x driven=%02x",
-               (unsigned)XKQ_BUS_BYTE(read), (unsigned)XKQ_BUS_DRIVEN(read));
+               (unsigned)SUPERFRIENDO_BUS_BYTE(read), (unsigned)SUPERFRIENDO_BUS_DRIVEN(read));
   CHECK(s->snes_manual_index == 0u && s->snes_input_applied == 1u);
-  xkq_core_bus_write(s, 0x004016u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x004016u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   CHECK(s->snes_manual_latched == 0x0A55u && s->snes_manual_index == 0u && s->snes_manual_strobe == 0u);
   for (i = 0u; i < 18u; i++) {
-    read = rd(s, 0x004016u, XKQ_PIN_VDA);
-    if ((XKQ_BUS_DRIVEN(read) & 1u) == 0u || (XKQ_BUS_BYTE(read) & 1u) != expected[i])
+    read = rd(s, 0x004016u, SUPERFRIENDO_PIN_VDA);
+    if ((SUPERFRIENDO_BUS_DRIVEN(read) & 1u) == 0u || (SUPERFRIENDO_BUS_BYTE(read) & 1u) != expected[i])
       case_failf("$4016 serial bit %u expected %u, got byte=%02x driven=%02x", (unsigned)i,
-                 (unsigned)expected[i], (unsigned)XKQ_BUS_BYTE(read), (unsigned)XKQ_BUS_DRIVEN(read));
+                 (unsigned)expected[i], (unsigned)SUPERFRIENDO_BUS_BYTE(read), (unsigned)SUPERFRIENDO_BUS_DRIVEN(read));
   }
   CHECK(s->snes_manual_index == 17u);
-  read = rd(s, 0x004016u, XKQ_PIN_VDA);
-  CHECK((XKQ_BUS_DRIVEN(read) & 1u) != 0u && (XKQ_BUS_BYTE(read) & 1u) == 1u && s->snes_manual_index == 17u);
-  read = rd(s, 0x004017u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_DRIVEN(read) == 0u); /* second physical port has no attached device */
+  read = rd(s, 0x004016u, SUPERFRIENDO_PIN_VDA);
+  CHECK((SUPERFRIENDO_BUS_DRIVEN(read) & 1u) != 0u && (SUPERFRIENDO_BUS_BYTE(read) & 1u) == 1u && s->snes_manual_index == 17u);
+  read = rd(s, 0x004017u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0u); /* second physical port has no attached device */
   free(snes);
   free(image);
 }
 
 static void case_s0_pad_auto(void) {
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint64_t end;
   uint64_t start;
   uint32_t read;
-  s->halt = XKQ_HALT_STP;
-  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0555u, 0u) == XKQ_SNES_INPUT_OK);
-  xkq_core_bus_write(s, 0x004016u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x004016u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s->halt = SUPERFRIENDO_HALT_STP;
+  CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x0555u, 0u) == SUPERFRIENDO_SNES_INPUT_OK);
+  superfriendo_core_bus_write(s, 0x004016u, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x004016u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   CHECK(s->snes_manual_latched == 0x0555u);
-  xkq_core_bus_write(s, 0x004200u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x004200u, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   start = s0_line_event_clock(s, 224u) + 384u;
   end = s0_line_event_clock(s, 224u) + 4608u;
-  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0111u, start - 1u) == XKQ_SNES_INPUT_OK);
-  CHECK(xkq_core_snes_queue_input(s, 0u, 0x002Au, start) == XKQ_SNES_INPUT_OK);
-  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0222u, start) == XKQ_SNES_INPUT_OK); /* equal time: insertion order */
-  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0333u, start + 1u) == XKQ_SNES_INPUT_OK);
-  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0444u, end - 1u) == XKQ_SNES_INPUT_OK);
-  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0555u, end) == XKQ_SNES_INPUT_OK);
-  CHECK(xkq_core_snes_queue_input(s, 0u, 0x0666u, end + 1u) == XKQ_SNES_INPUT_OK);
-  CHECK(xkq_core_sys_run(s, start) == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
+  CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x0111u, start - 1u) == SUPERFRIENDO_SNES_INPUT_OK);
+  CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x002Au, start) == SUPERFRIENDO_SNES_INPUT_OK);
+  CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x0222u, start) == SUPERFRIENDO_SNES_INPUT_OK); /* equal time: insertion order */
+  CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x0333u, start + 1u) == SUPERFRIENDO_SNES_INPUT_OK);
+  CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x0444u, end - 1u) == SUPERFRIENDO_SNES_INPUT_OK);
+  CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x0555u, end) == SUPERFRIENDO_SNES_INPUT_OK);
+  CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x0666u, end + 1u) == SUPERFRIENDO_SNES_INPUT_OK);
+  CHECK(superfriendo_core_sys_run(s, start) == SUPERFRIENDO_RUN_TARGET && s->fault == SUPERFRIENDO_FAULT_NONE);
   CHECK(s->snes_auto_captured == 0x4440u && s->snes_auto_published == 0u && s->snes_auto_busy == 1u);
   if (s->snes_input_applied != 4u || s->snes_pad_buttons != 0x0222u)
     case_failf("C4 start tie expected applied=4 buttons=0222, got applied=%llu buttons=%04x queued=%u head=%u auto=%04x",
                (unsigned long long)s->snes_input_applied, (unsigned)s->snes_pad_buttons,
                (unsigned)s->snes_input_count, (unsigned)s->snes_input_head, (unsigned)s->snes_auto_captured);
   CHECK(s->snes_manual_latched == 0x0555u && s->snes_manual_index == 0u);
-  read = rd(s, 0x004212u, XKQ_PIN_VDA);
-  if ((XKQ_BUS_DRIVEN(read) & 0x81u) != 0x81u || (XKQ_BUS_BYTE(read) & 0x81u) != 0x81u)
+  read = rd(s, 0x004212u, SUPERFRIENDO_PIN_VDA);
+  if ((SUPERFRIENDO_BUS_DRIVEN(read) & 0x81u) != 0x81u || (SUPERFRIENDO_BUS_BYTE(read) & 0x81u) != 0x81u)
     case_failf("$4212 at candidate auto-read start expected driven busy/vblank bits=81, got byte=%02x driven=%02x",
-               (unsigned)XKQ_BUS_BYTE(read), (unsigned)XKQ_BUS_DRIVEN(read));
-  read = rd(s, 0x004218u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(read) == 0u && XKQ_BUS_DRIVEN(read) == 0xFFu);
-  CHECK(xkq_core_sys_run(s, end - 1u) == XKQ_RUN_TARGET && s->snes_auto_busy == 1u);
+               (unsigned)SUPERFRIENDO_BUS_BYTE(read), (unsigned)SUPERFRIENDO_BUS_DRIVEN(read));
+  read = rd(s, 0x004218u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(read) == 0u && SUPERFRIENDO_BUS_DRIVEN(read) == 0xFFu);
+  CHECK(superfriendo_core_sys_run(s, end - 1u) == SUPERFRIENDO_RUN_TARGET && s->snes_auto_busy == 1u);
   CHECK(s->snes_auto_published == 0u && s->snes_input_applied == 6u && s->snes_pad_buttons == 0x0444u);
-  CHECK(xkq_core_sys_run(s, end) == XKQ_RUN_TARGET && s->snes_auto_busy == 0u);
+  CHECK(superfriendo_core_sys_run(s, end) == SUPERFRIENDO_RUN_TARGET && s->snes_auto_busy == 0u);
   CHECK(s->snes_auto_published == 0x4440u && s->snes_input_applied == 7u && s->snes_pad_buttons == 0x0555u);
-  CHECK(xkq_core_sys_run(s, end + 1u) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(s, end + 1u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->snes_auto_published == 0x4440u && s->snes_input_applied == 8u && s->snes_pad_buttons == 0x0666u);
-  read = rd(s, 0x004212u, XKQ_PIN_VDA);
-  CHECK((XKQ_BUS_DRIVEN(read) & 0x81u) == 0x81u && (XKQ_BUS_BYTE(read) & 0x81u) == 0x80u);
-  read = rd(s, 0x004218u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(read) == 0x40u && XKQ_BUS_DRIVEN(read) == 0xFFu);
-  read = rd(s, 0x004219u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(read) == 0x44u && XKQ_BUS_DRIVEN(read) == 0xFFu);
+  read = rd(s, 0x004212u, SUPERFRIENDO_PIN_VDA);
+  CHECK((SUPERFRIENDO_BUS_DRIVEN(read) & 0x81u) == 0x81u && (SUPERFRIENDO_BUS_BYTE(read) & 0x81u) == 0x80u);
+  read = rd(s, 0x004218u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(read) == 0x40u && SUPERFRIENDO_BUS_DRIVEN(read) == 0xFFu);
+  read = rd(s, 0x004219u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(read) == 0x44u && SUPERFRIENDO_BUS_DRIVEN(read) == 0xFFu);
   free(snes);
   free(image);
 }
@@ -3606,18 +3606,18 @@ static void case_s0_ppu_glyph(void) {
   uint32_t image_bytes = 0u;
   uint32_t i;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
-  xkq_core_sys *s;
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
+  superfriendo_core_sys *s;
   const char *refusal;
   uint64_t boundary;
-  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
+  CHECK(image_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES && snes != NULL);
   for (i = 0u; i < (uint32_t)sizeof program; i++) image[i] = program[i];
-  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
+  refusal = superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
   if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
   s = &snes->state;
-  boundary = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD - s->phase0;
-  CHECK(boundary > 1000u && boundary < XKQ_RUN_TARGET_MAX - 100u);
-  CHECK(xkq_core_sys_run(s, boundary + 100u) == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
+  boundary = (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD - s->phase0;
+  CHECK(boundary > 1000u && boundary < SUPERFRIENDO_RUN_TARGET_MAX - 100u);
+  CHECK(superfriendo_core_sys_run(s, boundary + 100u) == SUPERFRIENDO_RUN_TARGET && s->fault == SUPERFRIENDO_FAULT_NONE);
   CHECK(s->snes_frame_id == 1u && s->snes_frame_clock == boundary);
   if (s->snes_framebuffer[0] != 0x1Fu || s->snes_framebuffer[1] != 0u)
     case_failf("guest pixel (0,0) expected 15-bit red 001f, got %02x%02x", (unsigned)s->snes_framebuffer[1],
@@ -3627,133 +3627,133 @@ static void case_s0_ppu_glyph(void) {
   free(image);
 }
 
-static void s0_ppu_set_vram_addr(xkq_core_sys *s, uint32_t word);
+static void s0_ppu_set_vram_addr(superfriendo_core_sys *s, uint32_t word);
 
 static void case_s0_ppu_bounds(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint8_t *before = (uint8_t *)malloc(sizeof(*s));
   uint8_t *serialized;
   uint64_t boundary;
-  uint64_t field = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD;
-  uint32_t ppu_at = XKQ_SYS_STATE_BYTES + 4u + 12u * 4u + 6u * 8u + XKQ_SNES_INPUT_STATE_BYTES + XKQ_SNES_FRAME_BYTES;
-  uint32_t vram_at = ppu_at + XKQ_SNES_PPU_REG_BYTES;
-  uint32_t cgram_at = vram_at + XKQ_SNES_PPU_VRAM_BYTES;
+  uint64_t field = (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD;
+  uint32_t ppu_at = SUPERFRIENDO_SYS_STATE_BYTES + 4u + 12u * 4u + 6u * 8u + SUPERFRIENDO_SNES_INPUT_STATE_BYTES + SUPERFRIENDO_SNES_FRAME_BYTES;
+  uint32_t vram_at = ppu_at + SUPERFRIENDO_SNES_PPU_REG_BYTES;
+  uint32_t cgram_at = vram_at + SUPERFRIENDO_SNES_PPU_VRAM_BYTES;
   uint32_t peek;
   uint32_t read;
   CHECK(before != NULL);
-  s->halt = XKQ_HALT_STP;
-  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0xFFu);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0xA5u);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, 0x5Au);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_CPUINT, 0xC3u);
+  s->halt = SUPERFRIENDO_HALT_STP;
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPU, 0xFFu);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU1, 0xA5u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU2, 0x5Au);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPUINT, 0xC3u);
 
   /* Last word's high byte wraps to word zero, while the port remains bounded. */
-  xkq_core_bus_write(s, 0x002115u, 0x81u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002116u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002117u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002119u, 0x5Au, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002119u, 0xA5u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002116u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002117u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002115u, 0x81u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002116u, 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002117u, 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002119u, 0x5Au, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002119u, 0xA5u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002116u, 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002117u, 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   memcpy(before, s, sizeof(*s));
-  peek = xkq_core_bus_peek(s, 0x00213Au);
+  peek = superfriendo_core_bus_peek(s, 0x00213Au);
   CHECK(memcmp(before, s, sizeof(*s)) == 0);
-  if (XKQ_BUS_DRIVEN(peek) != 0xFFu || XKQ_BUS_BYTE(peek) != 0x5Au)
+  if (SUPERFRIENDO_BUS_DRIVEN(peek) != 0xFFu || SUPERFRIENDO_BUS_BYTE(peek) != 0x5Au)
     case_failf("pure VRAM peek at word 7fff expected driven=ff byte=5a, got driven=%02x byte=%02x",
-               (unsigned)XKQ_BUS_DRIVEN(peek), (unsigned)XKQ_BUS_BYTE(peek));
-  read = rd(s, 0x00213Au, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_DRIVEN(read) == 0xFFu && XKQ_BUS_BYTE(read) == 0x5Au);
-  read = rd(s, 0x00213Au, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_DRIVEN(read) == 0xFFu && XKQ_BUS_BYTE(read) == 0xA5u);
+               (unsigned)SUPERFRIENDO_BUS_DRIVEN(peek), (unsigned)SUPERFRIENDO_BUS_BYTE(peek));
+  read = rd(s, 0x00213Au, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0xFFu && SUPERFRIENDO_BUS_BYTE(read) == 0x5Au);
+  read = rd(s, 0x00213Au, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0xFFu && SUPERFRIENDO_BUS_BYTE(read) == 0xA5u);
   CHECK(s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
 
   /* CGRAM high bytes expose seven bits; reading high wraps the eight-bit color index. */
-  xkq_core_bus_write(s, 0x002121u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002122u, 0xABu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002122u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002121u, 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002121u, 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002122u, 0xABu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002122u, 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002121u, 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   memcpy(before, s, sizeof(*s));
-  peek = xkq_core_bus_peek(s, 0x00213Bu);
+  peek = superfriendo_core_bus_peek(s, 0x00213Bu);
   CHECK(memcmp(before, s, sizeof(*s)) == 0);
-  CHECK(XKQ_BUS_DRIVEN(peek) == 0xFFu && XKQ_BUS_BYTE(peek) == 0xABu);
-  read = rd(s, 0x00213Bu, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_DRIVEN(read) == 0xFFu && XKQ_BUS_BYTE(read) == 0xABu);
-  peek = xkq_core_bus_peek(s, 0x00213Bu);
-  CHECK(XKQ_BUS_DRIVEN(peek) == 0x7Fu && XKQ_BUS_BYTE(peek) == 0xFFu);
-  read = rd(s, 0x00213Bu, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_DRIVEN(read) == 0x7Fu && XKQ_BUS_BYTE(read) == 0xFFu);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(peek) == 0xFFu && SUPERFRIENDO_BUS_BYTE(peek) == 0xABu);
+  read = rd(s, 0x00213Bu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0xFFu && SUPERFRIENDO_BUS_BYTE(read) == 0xABu);
+  peek = superfriendo_core_bus_peek(s, 0x00213Bu);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(peek) == 0x7Fu && SUPERFRIENDO_BUS_BYTE(peek) == 0xFFu);
+  read = rd(s, 0x00213Bu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0x7Fu && SUPERFRIENDO_BUS_BYTE(read) == 0xFFu);
   CHECK(s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
 
   /* Place original map/tile data at both frame edges and render one exact 256x224 snapshot. */
-  xkq_core_bus_write(s, 0x002105u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002107u, 0x04u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x00210Bu, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002115u, 0x81u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002105u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002107u, 0x04u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x00210Bu, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002115u, 0x81u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   s0_ppu_set_vram_addr(s, 0u);
-  xkq_core_bus_write(s, 0x002118u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002119u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002118u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002119u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   s0_ppu_set_vram_addr(s, 15u); /* 2bpp tile 1, row 7, plane 0: bottom-right pixel */
-  xkq_core_bus_write(s, 0x002118u, 0x01u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002119u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002118u, 0x01u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002119u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   s0_ppu_set_vram_addr(s, 16u); /* tile 2, row 0, plane 1: pixel value 2 at x=8 */
-  xkq_core_bus_write(s, 0x002118u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002119u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002118u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002119u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   s0_ppu_set_vram_addr(s, 0x0400u);
-  xkq_core_bus_write(s, 0x002118u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002119u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002118u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002119u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   s0_ppu_set_vram_addr(s, 0x0401u);
-  xkq_core_bus_write(s, 0x002118u, 0x02u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002119u, 0x04u, XKQ_PIN_VDA | XKQ_PIN_WR); /* palette group 1 */
+  superfriendo_core_bus_write(s, 0x002118u, 0x02u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002119u, 0x04u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR); /* palette group 1 */
   s0_ppu_set_vram_addr(s, 0x077Fu); /* 32x32 map cell (31,27) */
-  xkq_core_bus_write(s, 0x002118u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002119u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002121u, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002122u, 0x1Fu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002122u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002121u, 6u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002122u, 0xE0u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002122u, 0x03u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x00212Cu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002100u, 0x0Fu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002118u, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002119u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002121u, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002122u, 0x1Fu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002122u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002121u, 6u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002122u, 0xE0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002122u, 0x03u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x00212Cu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002100u, 0x0Fu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   boundary = field - s->phase0;
-  CHECK(XKQ_SNES_FRAME_BYTES == XKQ_SNES_VISIBLE_WIDTH * XKQ_SNES_VISIBLE_HEIGHT * 2u);
-  CHECK(boundary > s->clock + 6u && boundary < XKQ_RUN_TARGET_MAX);
+  CHECK(SUPERFRIENDO_SNES_FRAME_BYTES == SUPERFRIENDO_SNES_VISIBLE_WIDTH * SUPERFRIENDO_SNES_VISIBLE_HEIGHT * 2u);
+  CHECK(boundary > s->clock + 6u && boundary < SUPERFRIENDO_RUN_TARGET_MAX);
   s->clock = boundary - 6u;
-  xkq_core_bus_write(s, 0x002105u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  CHECK(s->fault == XKQ_FAULT_NONE && s->snes_frame_id == 1u && s->snes_frame_clock == boundary);
-  CHECK(sizeof(s->snes_framebuffer) == XKQ_SNES_FRAME_BYTES);
+  superfriendo_core_bus_write(s, 0x002105u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  CHECK(s->fault == SUPERFRIENDO_FAULT_NONE && s->snes_frame_id == 1u && s->snes_frame_clock == boundary);
+  CHECK(sizeof(s->snes_framebuffer) == SUPERFRIENDO_SNES_FRAME_BYTES);
   CHECK(s->snes_framebuffer[0] == 0x1Fu && s->snes_framebuffer[1] == 0u);
   CHECK(s->snes_framebuffer[2] == 0u && s->snes_framebuffer[3] == 0u);
   CHECK(s->snes_framebuffer[8u * 2u] == 0xE0u && s->snes_framebuffer[8u * 2u + 1u] == 0x03u);
-  CHECK(s->snes_framebuffer[2u * XKQ_SNES_VISIBLE_WIDTH] == 0u);
-  if (s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 2u] != 0x1Fu ||
-      s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 1u] != 0u)
+  CHECK(s->snes_framebuffer[2u * SUPERFRIENDO_SNES_VISIBLE_WIDTH] == 0u);
+  if (s->snes_framebuffer[SUPERFRIENDO_SNES_FRAME_BYTES - 2u] != 0x1Fu ||
+      s->snes_framebuffer[SUPERFRIENDO_SNES_FRAME_BYTES - 1u] != 0u)
     case_failf("bottom-right expected red got %02x%02x map=%02x%02x tile=%02x/%02x cgram=%02x%02x regs=%02x/%02x/%02x",
-               (unsigned)s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 1u],
-               (unsigned)s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 2u], (unsigned)s->snes_vram[0x0EFFu],
+               (unsigned)s->snes_framebuffer[SUPERFRIENDO_SNES_FRAME_BYTES - 1u],
+               (unsigned)s->snes_framebuffer[SUPERFRIENDO_SNES_FRAME_BYTES - 2u], (unsigned)s->snes_vram[0x0EFFu],
                (unsigned)s->snes_vram[0x0EFEu], (unsigned)s->snes_vram[30u], (unsigned)s->snes_vram[31u],
                (unsigned)s->snes_cgram[3u], (unsigned)s->snes_cgram[2u], (unsigned)s->snes_ppu_bg1sc,
                (unsigned)s->snes_ppu_bg12nba, (unsigned)s->snes_ppu_tm);
 
   /* Forced blank before the next field makes the full second snapshot black. */
-  xkq_core_bus_write(s, 0x002100u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  CHECK(xkq_core_sys_run(s, boundary + field) == XKQ_RUN_TARGET);
-  if (s->fault != XKQ_FAULT_NONE || s->snes_frame_id != 2u || s->snes_frame_time != field)
+  superfriendo_core_bus_write(s, 0x002100u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  CHECK(superfriendo_core_sys_run(s, boundary + field) == SUPERFRIENDO_RUN_TARGET);
+  if (s->fault != SUPERFRIENDO_FAULT_NONE || s->snes_frame_id != 2u || s->snes_frame_time != field)
     case_failf("forced-blank frame expected id=2 time=%llu fault=0, got id=%llu time=%llu fault=%u",
                (unsigned long long)field, (unsigned long long)s->snes_frame_id,
                (unsigned long long)s->snes_frame_time, (unsigned)s->fault);
   /* D6-01 (plan 06-03): line 0 was rendered at its boundary, before the forced-blank write (effect at line 0,
    * h=6) could apply; the write takes effect from line 1, so every other line is black. */
   CHECK(s->snes_framebuffer[0] == 0x1Fu && s->snes_framebuffer[1] == 0u);
-  CHECK(s->snes_framebuffer[2u * XKQ_SNES_VISIBLE_WIDTH] == 0u && s->snes_framebuffer[2u * XKQ_SNES_VISIBLE_WIDTH + 1u] == 0u);
-  CHECK(s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 2u] == 0u);
-  CHECK(s->snes_framebuffer[XKQ_SNES_FRAME_BYTES - 1u] == 0u);
-  serialized = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  CHECK(s->snes_framebuffer[2u * SUPERFRIENDO_SNES_VISIBLE_WIDTH] == 0u && s->snes_framebuffer[2u * SUPERFRIENDO_SNES_VISIBLE_WIDTH + 1u] == 0u);
+  CHECK(s->snes_framebuffer[SUPERFRIENDO_SNES_FRAME_BYTES - 2u] == 0u);
+  CHECK(s->snes_framebuffer[SUPERFRIENDO_SNES_FRAME_BYTES - 1u] == 0u);
+  serialized = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
   CHECK(serialized != NULL);
-  CHECK(xkq_core_sys_write_state(s, serialized, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
+  CHECK(superfriendo_core_sys_write_state(s, serialized, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
   CHECK(serialized[ppu_at] == 0x80u && serialized[ppu_at + 8u] == 0x04u && serialized[ppu_at + 16u] == 0x81u);
   CHECK(serialized[vram_at + 30u] == 0x01u && serialized[vram_at + 33u] == 0x80u);
   CHECK(serialized[vram_at + 0x0EFEu] == 0x01u && serialized[vram_at + 0x0EFFu] == 0u);
@@ -3765,9 +3765,9 @@ static void case_s0_ppu_bounds(void) {
   free(image);
 }
 
-static void s0_ppu_set_vram_addr(xkq_core_sys *s, uint32_t word) {
-  xkq_core_bus_write(s, 0x002116u, word & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002117u, (word >> 8) & 0x7Fu, XKQ_PIN_VDA | XKQ_PIN_WR);
+static void s0_ppu_set_vram_addr(superfriendo_core_sys *s, uint32_t word) {
+  superfriendo_core_bus_write(s, 0x002116u, word & 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002117u, (word >> 8) & 0x7Fu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
 }
 
 static void case_s0_ppu_increments(void) {
@@ -3776,91 +3776,91 @@ static void case_s0_ppu_increments(void) {
   static const uint32_t steps[4] = {1u, 32u, 128u, 128u};
   const uint64_t seed = 0x0123456789ABCDEFULL;
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t i;
   uint32_t pack;
-  s->halt = XKQ_HALT_STP;
+  s->halt = SUPERFRIENDO_HALT_STP;
 
   /* Seed each independently derived target word with unit increments, then test VMAIN's selector. */
-  xkq_core_bus_write(s, 0x002115u, 0x00u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002115u, 0x00u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   for (i = 0u; i < 4u; i++) {
     uint32_t next = (starts[i] + steps[i]) & 0x7FFFu;
-    xkq_core_bus_write(s, 0x002115u, 0x00u, XKQ_PIN_VDA | XKQ_PIN_WR);
+    superfriendo_core_bus_write(s, 0x002115u, 0x00u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
     s0_ppu_set_vram_addr(s, starts[i]);
-    xkq_core_bus_write(s, 0x002118u, 0x40u + i, XKQ_PIN_VDA | XKQ_PIN_WR);
+    superfriendo_core_bus_write(s, 0x002118u, 0x40u + i, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
     s0_ppu_set_vram_addr(s, next);
-    xkq_core_bus_write(s, 0x002118u, 0x80u + i, XKQ_PIN_VDA | XKQ_PIN_WR);
+    superfriendo_core_bus_write(s, 0x002118u, 0x80u + i, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
 
-    xkq_core_bus_write(s, 0x002115u, selectors[i], XKQ_PIN_VDA | XKQ_PIN_WR);
+    superfriendo_core_bus_write(s, 0x002115u, selectors[i], SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
     s0_ppu_set_vram_addr(s, starts[i]);
-    pack = rd(s, 0x002139u, XKQ_PIN_VDA);
-    if (XKQ_BUS_DRIVEN(pack) != 0xFFu || XKQ_BUS_BYTE(pack) != 0x40u + i)
+    pack = rd(s, 0x002139u, SUPERFRIENDO_PIN_VDA);
+    if (SUPERFRIENDO_BUS_DRIVEN(pack) != 0xFFu || SUPERFRIENDO_BUS_BYTE(pack) != 0x40u + i)
       case_failf("VMAIN selector %u first low-port read expected %02x, got driven=%02x byte=%02x",
-                 (unsigned)selectors[i], (unsigned)(0x40u + i), (unsigned)XKQ_BUS_DRIVEN(pack),
-                 (unsigned)XKQ_BUS_BYTE(pack));
-    pack = rd(s, 0x002139u, XKQ_PIN_VDA);
-    if (XKQ_BUS_DRIVEN(pack) != 0xFFu || XKQ_BUS_BYTE(pack) != 0x80u + i)
+                 (unsigned)selectors[i], (unsigned)(0x40u + i), (unsigned)SUPERFRIENDO_BUS_DRIVEN(pack),
+                 (unsigned)SUPERFRIENDO_BUS_BYTE(pack));
+    pack = rd(s, 0x002139u, SUPERFRIENDO_PIN_VDA);
+    if (SUPERFRIENDO_BUS_DRIVEN(pack) != 0xFFu || SUPERFRIENDO_BUS_BYTE(pack) != 0x80u + i)
       case_failf("VMAIN selector %u expected next word %04x after %u, got driven=%02x byte=%02x",
-                 (unsigned)selectors[i], (unsigned)next, (unsigned)steps[i], (unsigned)XKQ_BUS_DRIVEN(pack),
-                 (unsigned)XKQ_BUS_BYTE(pack));
+                 (unsigned)selectors[i], (unsigned)next, (unsigned)steps[i], (unsigned)SUPERFRIENDO_BUS_DRIVEN(pack),
+                 (unsigned)SUPERFRIENDO_BUS_BYTE(pack));
   }
 
   /* Remapping selectors are outside this path: data reads are open bus and writes do not alter VRAM. */
-  xkq_core_bus_write(s, 0x002115u, 0x00u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002115u, 0x00u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   s0_ppu_set_vram_addr(s, 0x0500u);
-  xkq_core_bus_write(s, 0x002118u, 0x5Au, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002115u, 0x04u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002118u, 0x5Au, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002115u, 0x04u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   s0_ppu_set_vram_addr(s, 0x0500u);
-  xkq_core_bus_write(s, 0x002118u, 0xEEu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0xA6u);
-  pack = xkq_core_bus_peek(s, 0x002139u);
-  CHECK(XKQ_BUS_DRIVEN(pack) == 0u && XKQ_BUS_BYTE(pack) == 0xA6u);
-  pack = rd(s, 0x002139u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_DRIVEN(pack) == 0u && XKQ_BUS_BYTE(pack) == 0xA6u);
-  xkq_core_bus_write(s, 0x002115u, 0x00u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002118u, 0xEEu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPU, 0xA6u);
+  pack = superfriendo_core_bus_peek(s, 0x002139u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(pack) == 0u && SUPERFRIENDO_BUS_BYTE(pack) == 0xA6u);
+  pack = rd(s, 0x002139u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(pack) == 0u && SUPERFRIENDO_BUS_BYTE(pack) == 0xA6u);
+  superfriendo_core_bus_write(s, 0x002115u, 0x00u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   s0_ppu_set_vram_addr(s, 0x0500u);
-  pack = rd(s, 0x002139u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_DRIVEN(pack) == 0xFFu && XKQ_BUS_BYTE(pack) == 0x5Au);
+  pack = rd(s, 0x002139u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(pack) == 0xFFu && SUPERFRIENDO_BUS_BYTE(pack) == 0x5Au);
   free(snes);
   free(image);
 }
 
-static void s0_ppu_seed_red_backdrop(xkq_core_sys *s) {
-  xkq_core_bus_write(s, 0x002121u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002122u, 0x1Fu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002122u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002100u, 0x0Fu, XKQ_PIN_VDA | XKQ_PIN_WR);
+static void s0_ppu_seed_red_backdrop(superfriendo_core_sys *s) {
+  superfriendo_core_bus_write(s, 0x002121u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002122u, 0x1Fu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002122u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002100u, 0x0Fu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
 }
 
-static void s0_ppu_write_at_effect(xkq_core_sys *s, uint64_t effect, uint32_t reg, uint8_t value) {
+static void s0_ppu_write_at_effect(superfriendo_core_sys *s, uint64_t effect, uint32_t reg, uint8_t value) {
   CHECK(effect >= 6u);
   s->clock = effect - 6u; /* $2100-$21FF is the candidate six-master-clock bus row. */
-  xkq_core_bus_write(s, reg, value, XKQ_PIN_VDA | XKQ_PIN_WR);
-  if (s->clock != effect || s->fault != XKQ_FAULT_NONE)
+  superfriendo_core_bus_write(s, reg, value, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  if (s->clock != effect || s->fault != SUPERFRIENDO_FAULT_NONE)
     case_failf("PPU write %04x expected effect %llu, got clock=%llu fault=%u", (unsigned)reg,
                (unsigned long long)effect, (unsigned long long)s->clock, (unsigned)s->fault);
 }
 
 static void case_s0_ppu_timing(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
-  const uint64_t field = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD;
+  const uint64_t field = (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD;
   uint8_t *image_before;
   uint8_t *image_equal;
   uint8_t *image_after;
-  xkq_core_snes *before = s0_new_program(seed, 0xDBu, 0u, 0u, &image_before);
-  xkq_core_snes *equal = s0_new_program(seed, 0xDBu, 0u, 0u, &image_equal);
-  xkq_core_snes *after = s0_new_program(seed, 0xDBu, 0u, 0u, &image_after);
-  xkq_core_sys *b = &before->state;
-  xkq_core_sys *e = &equal->state;
-  xkq_core_sys *a = &after->state;
+  superfriendo_core_snes *before = s0_new_program(seed, 0xDBu, 0u, 0u, &image_before);
+  superfriendo_core_snes *equal = s0_new_program(seed, 0xDBu, 0u, 0u, &image_equal);
+  superfriendo_core_snes *after = s0_new_program(seed, 0xDBu, 0u, 0u, &image_after);
+  superfriendo_core_sys *b = &before->state;
+  superfriendo_core_sys *e = &equal->state;
+  superfriendo_core_sys *a = &after->state;
   uint64_t boundary = field - b->phase0;
   s0_ppu_seed_red_backdrop(b);
   s0_ppu_seed_red_backdrop(e);
   s0_ppu_seed_red_backdrop(a);
-  b->halt = XKQ_HALT_STP;
-  e->halt = XKQ_HALT_STP;
-  a->halt = XKQ_HALT_STP;
+  b->halt = SUPERFRIENDO_HALT_STP;
+  e->halt = SUPERFRIENDO_HALT_STP;
+  a->halt = SUPERFRIENDO_HALT_STP;
 
   /* A brightness write one tick before C3 affects this frame; level 7 floors red 31 to 14. */
   s0_ppu_write_at_effect(b, boundary - 1u, 0x002100u, 0x07u);
@@ -3874,11 +3874,11 @@ static void case_s0_ppu_timing(void) {
   if (e->snes_framebuffer[0] != 0x1Fu || e->snes_framebuffer[1] != 0u)
     case_failf("write tied to C3 expected prior red frame 001f, got %02x%02x",
                (unsigned)e->snes_framebuffer[1], (unsigned)e->snes_framebuffer[0]);
-  CHECK(xkq_core_sys_run(e, boundary + field) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(e, boundary + field) == SUPERFRIENDO_RUN_TARGET);
   /* D6-01: line 0 of that field was rendered at the boundary tie, before the write applied; from line 1 on the
    * field is blanked. */
   CHECK(e->snes_framebuffer[0] == 0x1Fu && e->snes_framebuffer[1] == 0u);
-  CHECK(e->snes_framebuffer[2u * XKQ_SNES_VISIBLE_WIDTH] == 0u && e->snes_framebuffer[2u * XKQ_SNES_VISIBLE_WIDTH + 1u] == 0u);
+  CHECK(e->snes_framebuffer[2u * SUPERFRIENDO_SNES_VISIBLE_WIDTH] == 0u && e->snes_framebuffer[2u * SUPERFRIENDO_SNES_VISIBLE_WIDTH + 1u] == 0u);
 
   /* A write one tick after C3 also leaves that completed frame intact. */
   s0_ppu_write_at_effect(a, boundary + 1u, 0x002100u, 0x80u);
@@ -3896,8 +3896,8 @@ static void case_s0_ppu_timing(void) {
 static void case_s0_status_peek(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint8_t *before = (uint8_t *)malloc(sizeof(*s));
   uint64_t event = s0_line_event_clock(s, 224u);
   uint32_t peek;
@@ -3905,33 +3905,33 @@ static void case_s0_status_peek(void) {
   uint32_t read;
   uint32_t after;
   CHECK(before != NULL && event > 6u);
-  s->halt = XKQ_HALT_STP;
-  xkq_core_bus_write(s, 0x004200u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  CHECK(xkq_core_sys_run(s, event - 6u) == XKQ_RUN_TARGET);
+  s->halt = SUPERFRIENDO_HALT_STP;
+  superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  CHECK(superfriendo_core_sys_run(s, event - 6u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == event - 6u && s->snes_vblank == 0u);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_CPU, 0x35u);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU1, 0xA5u);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_PPU2, 0x5Au);
-  xkq_core_debug_set_latch(s, XKQ_LATCH_CPUINT, 0xC3u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPU, 0x35u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU1, 0xA5u);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_PPU2, 0x5Au);
+  superfriendo_core_debug_set_latch(s, SUPERFRIENDO_LATCH_CPUINT, 0xC3u);
   memcpy(before, s, sizeof(*s));
-  peek = xkq_core_bus_peek(s, 0x004210u);
-  vblank_peek = xkq_core_bus_peek(s, 0x004212u);
+  peek = superfriendo_core_bus_peek(s, 0x004210u);
+  vblank_peek = superfriendo_core_bus_peek(s, 0x004212u);
   CHECK(memcmp(before, s, sizeof(*s)) == 0);
-  if (XKQ_BUS_DRIVEN(peek) != 0x80u || (XKQ_BUS_BYTE(peek) & 0x80u) != 0u)
+  if (SUPERFRIENDO_BUS_DRIVEN(peek) != 0x80u || (SUPERFRIENDO_BUS_BYTE(peek) & 0x80u) != 0u)
     case_failf("pre-event NMI peek expected driven=80 flag=0, got pack=%08x", (unsigned)peek);
-  CHECK(XKQ_BUS_DRIVEN(vblank_peek) == 0x81u && (XKQ_BUS_BYTE(vblank_peek) & 0x81u) == 0u);
-  read = rd(s, 0x004210u, XKQ_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0x81u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0u);
+  read = rd(s, 0x004210u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->clock == event && s->snes_vblank == 1u);
-  CHECK(XKQ_BUS_DRIVEN(read) == 0x80u && XKQ_BUS_BYTE(read) == 0xB5u);
-  after = xkq_core_bus_peek(s, 0x004210u);
-  CHECK(XKQ_BUS_DRIVEN(after) == 0x80u && (XKQ_BUS_BYTE(after) & 0x80u) == 0u);
-  vblank_peek = xkq_core_bus_peek(s, 0x004212u);
-  CHECK(XKQ_BUS_DRIVEN(vblank_peek) == 0x81u && (XKQ_BUS_BYTE(vblank_peek) & 0x81u) == 0x80u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0x80u && SUPERFRIENDO_BUS_BYTE(read) == 0xB5u);
+  after = superfriendo_core_bus_peek(s, 0x004210u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(after) == 0x80u && (SUPERFRIENDO_BUS_BYTE(after) & 0x80u) == 0u);
+  vblank_peek = superfriendo_core_bus_peek(s, 0x004212u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0x81u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0x80u);
   CHECK(s->latch_cpu == 0xB5u && s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
   CHECK(s->nmi_edge_at == event); /* reading status clears the flag, not an already latched NMI edge */
-  xkq_core_bus_write(s, 0x004200u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   CHECK(s->nmi_edge_at == event);
-  xkq_core_bus_write(s, 0x004200u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   CHECK(s->nmi_edge_at == event); /* repeated writes do not replace/duplicate the pending edge */
   free(before);
   free(snes);
@@ -3941,15 +3941,15 @@ static void case_s0_status_peek(void) {
   snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
   s = &snes->state;
   event = s0_line_event_clock(s, 224u);
-  s->halt = XKQ_HALT_STP;
-  CHECK(xkq_core_sys_run(s, event) == XKQ_RUN_TARGET);
+  s->halt = SUPERFRIENDO_HALT_STP;
+  CHECK(superfriendo_core_sys_run(s, event) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->snes_nmi_status == 1u && s->nmi_edge_at == ~(uint64_t)0u);
-  xkq_core_bus_write(s, 0x004200u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   CHECK(s->snes_nmi_status == 1u && s->nmi_edge_at == ~(uint64_t)0u);
-  xkq_core_bus_write(s, 0x004200u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   CHECK(s->snes_nmi_status == 1u && s->nmi_edge_at == ~(uint64_t)0u);
-  read = rd(s, 0x004210u, XKQ_PIN_VDA);
-  CHECK((XKQ_BUS_BYTE(read) & 0x80u) != 0u && s->snes_nmi_status == 0u);
+  read = rd(s, 0x004210u, SUPERFRIENDO_PIN_VDA);
+  CHECK((SUPERFRIENDO_BUS_BYTE(read) & 0x80u) != 0u && s->snes_nmi_status == 0u);
   CHECK(s->nmi_edge_at == ~(uint64_t)0u);
   free(snes);
   free(image);
@@ -3958,17 +3958,17 @@ static void case_s0_status_peek(void) {
   snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
   s = &snes->state;
   event = s0_line_event_clock(s, 224u);
-  s->halt = XKQ_HALT_STP;
-  CHECK(xkq_core_sys_run(s, event - 7u) == XKQ_RUN_TARGET);
-  read = rd(s, 0x004210u, XKQ_PIN_VDA);
-  CHECK(s->clock == event - 1u && XKQ_BUS_DRIVEN(read) == 0x80u && (XKQ_BUS_BYTE(read) & 0x80u) == 0u);
-  read = rd(s, 0x004210u, XKQ_PIN_VDA);
-  CHECK(s->clock == event + 5u && XKQ_BUS_DRIVEN(read) == 0x80u && (XKQ_BUS_BYTE(read) & 0x80u) != 0u);
-  after = xkq_core_bus_peek(s, 0x004210u);
-  CHECK((XKQ_BUS_BYTE(after) & 0x80u) == 0u);
-  xkq_core_bus_write(s, 0x004200u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s->halt = SUPERFRIENDO_HALT_STP;
+  CHECK(superfriendo_core_sys_run(s, event - 7u) == SUPERFRIENDO_RUN_TARGET);
+  read = rd(s, 0x004210u, SUPERFRIENDO_PIN_VDA);
+  CHECK(s->clock == event - 1u && SUPERFRIENDO_BUS_DRIVEN(read) == 0x80u && (SUPERFRIENDO_BUS_BYTE(read) & 0x80u) == 0u);
+  read = rd(s, 0x004210u, SUPERFRIENDO_PIN_VDA);
+  CHECK(s->clock == event + 5u && SUPERFRIENDO_BUS_DRIVEN(read) == 0x80u && (SUPERFRIENDO_BUS_BYTE(read) & 0x80u) != 0u);
+  after = superfriendo_core_bus_peek(s, 0x004210u);
+  CHECK((SUPERFRIENDO_BUS_BYTE(after) & 0x80u) == 0u);
+  superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   CHECK(s->nmi_edge_at == ~(uint64_t)0u); /* acknowledged before late enable: no retroactive edge */
-  xkq_core_bus_write(s, 0x004200u, 0x80u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   CHECK(s->nmi_edge_at == ~(uint64_t)0u);
   free(snes);
   free(image);
@@ -3976,53 +3976,53 @@ static void case_s0_status_peek(void) {
   /* H-only compare uses the candidate four-master-clock step and is acknowledged after read sampling. */
   snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
   s = &snes->state;
-  s->halt = XKQ_HALT_STP;
-  xkq_core_bus_write(s, 0x004207u, 2u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x004208u, 0u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x004200u, 0x20u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s->halt = SUPERFRIENDO_HALT_STP;
+  superfriendo_core_bus_write(s, 0x004207u, 2u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x004208u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x004200u, 0x20u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   {
-    uint64_t h_phase = ((s->phase0 % XKQ_SNES_LINE_CLOCKS) + (s->clock % XKQ_SNES_LINE_CLOCKS)) % XKQ_SNES_LINE_CLOCKS;
-    uint64_t h_delta = 8u > h_phase ? 8u - h_phase : XKQ_SNES_LINE_CLOCKS - h_phase + 8u;
+    uint64_t h_phase = ((s->phase0 % SUPERFRIENDO_SNES_LINE_CLOCKS) + (s->clock % SUPERFRIENDO_SNES_LINE_CLOCKS)) % SUPERFRIENDO_SNES_LINE_CLOCKS;
+    uint64_t h_delta = 8u > h_phase ? 8u - h_phase : SUPERFRIENDO_SNES_LINE_CLOCKS - h_phase + 8u;
     uint64_t h_event = s->clock + h_delta;
-    CHECK(xkq_core_sys_run(s, h_event - 7u) == XKQ_RUN_TARGET);
-    read = rd(s, 0x004211u, XKQ_PIN_VDA);
-    CHECK(s->clock == h_event - 1u && (XKQ_BUS_BYTE(read) & 0x80u) == 0u);
-    read = rd(s, 0x004211u, XKQ_PIN_VDA);
-    CHECK(s->clock == h_event + 5u && (XKQ_BUS_BYTE(read) & 0x80u) != 0u);
+    CHECK(superfriendo_core_sys_run(s, h_event - 7u) == SUPERFRIENDO_RUN_TARGET);
+    read = rd(s, 0x004211u, SUPERFRIENDO_PIN_VDA);
+    CHECK(s->clock == h_event - 1u && (SUPERFRIENDO_BUS_BYTE(read) & 0x80u) == 0u);
+    read = rd(s, 0x004211u, SUPERFRIENDO_PIN_VDA);
+    CHECK(s->clock == h_event + 5u && (SUPERFRIENDO_BUS_BYTE(read) & 0x80u) != 0u);
     CHECK(s->snes_irq_status == 0u && s->irq_assert_at == ~(uint64_t)0u);
-    CHECK(xkq_core_sys_run(s, h_event + XKQ_SNES_LINE_CLOCKS) == XKQ_RUN_TARGET);
-    CHECK(s->snes_irq_status == 1u && s->irq_assert_at == h_event + XKQ_SNES_LINE_CLOCKS);
+    CHECK(superfriendo_core_sys_run(s, h_event + SUPERFRIENDO_SNES_LINE_CLOCKS) == SUPERFRIENDO_RUN_TARGET);
+    CHECK(s->snes_irq_status == 1u && s->irq_assert_at == h_event + SUPERFRIENDO_SNES_LINE_CLOCKS);
   }
   free(snes);
   free(image);
 }
 
 /* The output frame closes at the first beam wrap, independently of a guest-written verdict. */
-static xkq_core_snes *s0_new_stopped_dma(uint8_t **image_out) {
-  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, image_out);
-  snes->state.halt = XKQ_HALT_STP;
+static superfriendo_core_snes *s0_new_stopped_dma(uint8_t **image_out) {
+  superfriendo_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, image_out);
+  snes->state.halt = SUPERFRIENDO_HALT_STP;
   return snes;
 }
 
-static void s0_dma_write_channel(xkq_core_sys *s, uint32_t channel, uint32_t control, uint32_t bbad,
+static void s0_dma_write_channel(superfriendo_core_sys *s, uint32_t channel, uint32_t control, uint32_t bbad,
                                 uint32_t a_addr, uint32_t a_bank, uint32_t count) {
   uint32_t base = 0x004300u + (channel << 4);
-  xkq_core_bus_write(s, base, control, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, base + 1u, bbad, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, base + 2u, a_addr & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, base + 3u, (a_addr >> 8) & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, base + 4u, a_bank, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, base + 5u, count & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, base + 6u, (count >> 8) & 0xFFu, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, base, control, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, base + 1u, bbad, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, base + 2u, a_addr & 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, base + 3u, (a_addr >> 8) & 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, base + 4u, a_bank, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, base + 5u, count & 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, base + 6u, (count >> 8) & 0xFFu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
 }
 
-static uint32_t s0_dma_trace_window(xkq_core_sys *s, uint64_t start, uint64_t end,
-                                    xkq_core_trace *out, uint32_t cap) {
-  uint64_t first = s->trace_count > XKQ_TRACE_RECORDS ? s->trace_count - XKQ_TRACE_RECORDS : 0u;
+static uint32_t s0_dma_trace_window(superfriendo_core_sys *s, uint64_t start, uint64_t end,
+                                    superfriendo_core_trace *out, uint32_t cap) {
+  uint64_t first = s->trace_count > SUPERFRIENDO_TRACE_RECORDS ? s->trace_count - SUPERFRIENDO_TRACE_RECORDS : 0u;
   uint64_t i;
   uint32_t n = 0u;
   for (i = first; i < s->trace_count; i++) {
-    xkq_core_trace *record = &s->trace[(uint32_t)(i & (XKQ_TRACE_RECORDS - 1u))];
+    superfriendo_core_trace *record = &s->trace[(uint32_t)(i & (SUPERFRIENDO_TRACE_RECORDS - 1u))];
     if (record->t_start >= start && record->t_start < end) {
       if (n < cap) out[n] = *record;
       n += 1u;
@@ -4039,15 +4039,15 @@ static void case_s0_dma_extended_contract(void) {
   uint32_t mode;
   for (mode = 0u; mode < 8u; mode++) {
     uint8_t *image;
-    xkq_core_snes *snes = s0_new_stopped_dma(&image);
-    xkq_core_sys *s = &snes->state;
-    xkq_core_trace trace[8];
+    superfriendo_core_snes *snes = s0_new_stopped_dma(&image);
+    superfriendo_core_sys *s = &snes->state;
+    superfriendo_core_trace trace[8];
     uint32_t i;
     for (i = 0u; i < 4u; i++) s->wram[0x0200u + i] = values[i];
     s0_dma_write_channel(s, 0u, mode, 0x18u, 0x0200u, 0x7Eu, 4u);
-    xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
-    CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
-    CHECK(s->fault == XKQ_FAULT_NONE && s->snes_dma_bytes_total == 4u && s->snes_dma_active == 0u);
+    superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+    CHECK(superfriendo_core_sys_run(s, s->clock + 100u) == SUPERFRIENDO_RUN_TARGET);
+    CHECK(s->fault == SUPERFRIENDO_FAULT_NONE && s->snes_dma_bytes_total == 4u && s->snes_dma_active == 0u);
     CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
     for (i = 0u; i < 4u; i++) {
       uint32_t read_addr = trace[i * 2u].w0 & 0xFFFFFFu;
@@ -4066,14 +4066,14 @@ static void case_s0_dma_extended_contract(void) {
   }
   {
     uint8_t *image;
-    xkq_core_snes *snes = s0_new_stopped_dma(&image);
-    xkq_core_sys *s = &snes->state;
-    xkq_core_trace trace[8];
+    superfriendo_core_snes *snes = s0_new_stopped_dma(&image);
+    superfriendo_core_sys *s = &snes->state;
+    superfriendo_core_trace trace[8];
     uint32_t i;
     s->wram[0x0200u] = 0x6Du;
     s0_dma_write_channel(s, 0u, 0x41u, 0x18u, 0x0200u, 0x7Eu, 4u); /* fixed A address */
-    xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
-    CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
+    superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+    CHECK(superfriendo_core_sys_run(s, s->clock + 100u) == SUPERFRIENDO_RUN_TARGET);
     CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
     for (i = 0u; i < 4u; i++) {
       CHECK((trace[i * 2u].w0 & 0xFFFFFFu) == 0x7E0200u);
@@ -4084,15 +4084,15 @@ static void case_s0_dma_extended_contract(void) {
   }
   {
     uint8_t *image;
-    xkq_core_snes *snes = s0_new_stopped_dma(&image);
-    xkq_core_sys *s = &snes->state;
-    xkq_core_trace trace[8];
+    superfriendo_core_snes *snes = s0_new_stopped_dma(&image);
+    superfriendo_core_sys *s = &snes->state;
+    superfriendo_core_trace trace[8];
     uint32_t i;
     static const uint8_t descending[4] = {0xC3u, 0x3Cu, 0x5Au, 0xA5u};
     for (i = 0u; i < 4u; i++) s->wram[0x0202u - i] = descending[i];
     s0_dma_write_channel(s, 0u, 0x21u, 0x18u, 0x0202u, 0x7Eu, 4u); /* decrement A address */
-    xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
-    CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
+    superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+    CHECK(superfriendo_core_sys_run(s, s->clock + 100u) == SUPERFRIENDO_RUN_TARGET);
     CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
     for (i = 0u; i < 4u; i++) {
       CHECK((trace[i * 2u].w0 & 0xFFFFFFu) == 0x7E0202u - i);
@@ -4103,15 +4103,15 @@ static void case_s0_dma_extended_contract(void) {
   }
   {
     uint8_t *image;
-    xkq_core_snes *snes = s0_new_stopped_dma(&image);
-    xkq_core_sys *s = &snes->state;
+    superfriendo_core_snes *snes = s0_new_stopped_dma(&image);
+    superfriendo_core_sys *s = &snes->state;
     static const uint8_t expected[4] = {0xA5u, 0x5Au, 0x3Cu, 0xC3u};
     uint32_t i;
     s->snes_ppu_vmain = 0x80u;
     for (i = 0u; i < 4u; i++) s->snes_vram[i] = expected[i];
     s0_dma_write_channel(s, 0u, 0x81u, 0x39u, 0x0300u, 0x7Eu, 4u); /* B bus to A bus */
-    xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
-    CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
+    superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+    CHECK(superfriendo_core_sys_run(s, s->clock + 100u) == SUPERFRIENDO_RUN_TARGET);
     for (i = 0u; i < 4u; i++) CHECK(s->wram[0x0300u + i] == expected[i]);
     free(snes);
     free(image);
@@ -4120,14 +4120,14 @@ static void case_s0_dma_extended_contract(void) {
 
 static void case_s0_dma_transfer(void) {
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_dma_guest(0x0123456789ABCDEFULL, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_dma_guest(0x0123456789ABCDEFULL, &image);
+  superfriendo_core_sys *s = &snes->state;
   const uint8_t expected[4] = {0xA5u, 0x5Au, 0x3Cu, 0xC3u};
   s->wram[0x0200u] = expected[0];
   s->wram[0x0201u] = expected[1];
   s->wram[0x0202u] = expected[2];
   s->wram[0x0203u] = expected[3];
-  if (xkq_core_sys_run(s, 48000u) != XKQ_RUN_TARGET || s->fault != XKQ_FAULT_NONE)
+  if (superfriendo_core_sys_run(s, 48000u) != SUPERFRIENDO_RUN_TARGET || s->fault != SUPERFRIENDO_FAULT_NONE)
     case_failf("DMA guest run failed fault=%u clock=%llu pc=%04x", (unsigned)s->fault,
                (unsigned long long)s->clock, (unsigned)s->pc);
   if (memcmp(s->snes_vram, expected, sizeof(expected)) != 0)
@@ -4143,30 +4143,30 @@ static void case_s0_dma_transfer(void) {
 
 static void case_s0_dma_stall(void) {
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_dma_guest(0x0123456789ABCDEFULL, &image);
-  xkq_core_sys *s = &snes->state;
-  xkq_core_trace trace[8];
-  uint8_t *serialized = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  superfriendo_core_snes *snes = s0_new_dma_guest(0x0123456789ABCDEFULL, &image);
+  superfriendo_core_sys *s = &snes->state;
+  superfriendo_core_trace trace[8];
+  uint8_t *serialized = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
   uint64_t gap;
   CHECK(serialized != NULL);
   s->wram[0x0200u] = 0xA5u;
   s->wram[0x0201u] = 0x5Au;
   s->wram[0x0202u] = 0x3Cu;
   s->wram[0x0203u] = 0xC3u;
-  CHECK(xkq_core_sys_run(s, 48000u) == XKQ_RUN_TARGET && s->fault == XKQ_FAULT_NONE);
+  CHECK(superfriendo_core_sys_run(s, 48000u) == SUPERFRIENDO_RUN_TARGET && s->fault == SUPERFRIENDO_FAULT_NONE);
   CHECK(s->snes_dma_bytes_total == 4u && s->snes_dma_active == 0u && s->snes_dma_pending_mask == 0u);
   CHECK(s->snes_dma_last_end == s->snes_dma_last_start + 32u);
-  CHECK(s->hold_owner == XKQ_HOLD_DMA && s->hold_until == s->snes_dma_last_end);
+  CHECK(s->hold_owner == SUPERFRIENDO_HOLD_DMA && s->hold_until == s->snes_dma_last_end);
   CHECK(s->stall_total >= 32u && s->stall_total <= 39u); /* 32 byte clocks plus <=7 alignment clocks */
   gap = s->stall_total - 32u;
   CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
   CHECK(trace[0].stall == gap);
   for (uint32_t i = 1u; i < 8u; i++) CHECK(trace[i].stall == 0u);
   CHECK(s->wram[0x1F20u] == 0xD7u); /* the CPU reached the marker after DMA released the seam */
-  CHECK(xkq_core_sys_write_state(s, serialized, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(serialized[XKQ_SNES_STATE_BYTES - XKQ_SNES_APPENDED_BYTES - XKQ_SNES_AUDIO_STATE_BYTES - 8u] == 4u);
+  CHECK(superfriendo_core_sys_write_state(s, serialized, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(serialized[SUPERFRIENDO_SNES_STATE_BYTES - SUPERFRIENDO_SNES_APPENDED_BYTES - SUPERFRIENDO_SNES_AUDIO_STATE_BYTES - 8u] == 4u);
   for (uint32_t i = 1u; i < 8u; i++)
-    CHECK(serialized[XKQ_SNES_STATE_BYTES - XKQ_SNES_APPENDED_BYTES - XKQ_SNES_AUDIO_STATE_BYTES - 8u + i] == 0u);
+    CHECK(serialized[SUPERFRIENDO_SNES_STATE_BYTES - SUPERFRIENDO_SNES_APPENDED_BYTES - SUPERFRIENDO_SNES_AUDIO_STATE_BYTES - 8u + i] == 0u);
   free(serialized);
   free(snes);
   free(image);
@@ -4174,49 +4174,49 @@ static void case_s0_dma_stall(void) {
   /* Both interrupt sources remain timestamped while WAI is held behind a long DMA request. */
   {
     uint8_t *interrupt_image;
-    xkq_core_snes *interrupt_snes = s0_new_interrupt_program(0x0123456789ABCDEFULL, &interrupt_image);
-    xkq_core_sys *interrupts = &interrupt_snes->state;
+    superfriendo_core_snes *interrupt_snes = s0_new_interrupt_program(0x0123456789ABCDEFULL, &interrupt_image);
+    superfriendo_core_sys *interrupts = &interrupt_snes->state;
     uint64_t vblank = s0_line_event_clock(interrupts, 224u);
     uint64_t held_pc;
     uint64_t input_at;
     uint32_t attempts = 0u;
-    CHECK(xkq_core_sys_run(interrupts, vblank - 10000u) == XKQ_RUN_TARGET);
-    CHECK(interrupts->halt == XKQ_HALT_WAI && interrupts->snes_nmitimen == 0x90u);
+    CHECK(superfriendo_core_sys_run(interrupts, vblank - 10000u) == SUPERFRIENDO_RUN_TARGET);
+    CHECK(interrupts->halt == SUPERFRIENDO_HALT_WAI && interrupts->snes_nmitimen == 0x90u);
     held_pc = interrupts->pc;
     interrupts->wram[0x0400u] = 0x5Cu;
     s0_dma_write_channel(interrupts, 0u, 0x40u, 0x18u, 0x0400u, 0x7Eu, 0u);
-    xkq_core_bus_write(interrupts, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+    superfriendo_core_bus_write(interrupts, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
     input_at = interrupts->clock + 100u; /* This timestamp lands inside the 65,536-byte DMA hold. */
-    CHECK(xkq_core_snes_queue_input(interrupts, 0u, 0x0321u, input_at) == XKQ_SNES_INPUT_OK);
+    CHECK(superfriendo_core_snes_queue_input(interrupts, 0u, 0x0321u, input_at) == SUPERFRIENDO_SNES_INPUT_OK);
     while (interrupts->snes_dma_active != 0u || interrupts->snes_dma_pending_mask != 0u) {
       if (attempts++ >= 10u) case_failf("interrupt DMA did not resume within bounded calls");
-      CHECK(xkq_core_sys_run(interrupts, interrupts->clock + 100000u) == XKQ_RUN_TARGET);
-      CHECK(interrupts->fault == XKQ_FAULT_NONE);
+      CHECK(superfriendo_core_sys_run(interrupts, interrupts->clock + 100000u) == SUPERFRIENDO_RUN_TARGET);
+      CHECK(interrupts->fault == SUPERFRIENDO_FAULT_NONE);
       if (interrupts->snes_frame_id != 0u && interrupts->snes_dma_active != 0u) {
         CHECK(interrupts->clock >= input_at && interrupts->snes_input_applied == 1u &&
               interrupts->snes_pad_buttons == 0x0321u);
-        CHECK(interrupts->halt == XKQ_HALT_WAI && interrupts->pc == held_pc);
+        CHECK(interrupts->halt == SUPERFRIENDO_HALT_WAI && interrupts->pc == held_pc);
         CHECK(interrupts->snes_nmi_status == 1u && interrupts->snes_irq_status == 1u);
         CHECK(interrupts->nmi_edge_at == vblank && interrupts->irq_assert_at == vblank);
-        CHECK((interrupts->pend & (XKQ_PEND_NMI | XKQ_PEND_IRQ)) == 0u);
+        CHECK((interrupts->pend & (SUPERFRIENDO_PEND_NMI | SUPERFRIENDO_PEND_IRQ)) == 0u);
       }
     }
     CHECK(interrupts->snes_dma_bytes_total == 65536u && interrupts->snes_dma_last_end > vblank);
     CHECK(interrupts->snes_input_applied == 1u && interrupts->snes_pad_buttons == 0x0321u);
-    CHECK(xkq_core_sys_run(interrupts, interrupts->clock + 2000u) == XKQ_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(interrupts, interrupts->clock + 2000u) == SUPERFRIENDO_RUN_TARGET);
     CHECK(interrupts->wram[0x1F10u] == 1u && interrupts->wram[0x1F11u] == 1u);
     CHECK(interrupts->wram[0x1F30u] == 2u && interrupts->wram[0x1F31u] == 1u &&
           interrupts->wram[0x1F32u] == 2u);
-    CHECK(interrupts->halt == XKQ_HALT_RUN && interrupts->nmi_edge_at == ~(uint64_t)0u &&
+    CHECK(interrupts->halt == SUPERFRIENDO_HALT_RUN && interrupts->nmi_edge_at == ~(uint64_t)0u &&
           interrupts->irq_assert_at == ~(uint64_t)0u);
     free(interrupt_snes);
     free(interrupt_image);
   }
 }
 
-static void s0_dma_set_coherent_timeline(xkq_core_sys *s, uint64_t clock, uint32_t line, uint32_t horizontal) {
-  uint64_t field = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD;
-  uint64_t beam = (uint64_t)line * XKQ_SNES_LINE_CLOCKS + horizontal;
+static void s0_dma_set_coherent_timeline(superfriendo_core_sys *s, uint64_t clock, uint32_t line, uint32_t horizontal) {
+  uint64_t field = (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD;
+  uint64_t beam = (uint64_t)line * SUPERFRIENDO_SNES_LINE_CLOCKS + horizontal;
   uint64_t first_frame;
   uint64_t frames = 0u;
   uint64_t last_frame = 0u;
@@ -4225,7 +4225,7 @@ static void s0_dma_set_coherent_timeline(xkq_core_sys *s, uint64_t clock, uint32
   s->snes_line = line;
   s->snes_horizontal = horizontal;
   s->snes_vblank = line >= 224u ? 1u : 0u;
-  s->snes_next_line_clock = clock + (uint64_t)(XKQ_SNES_LINE_CLOCKS - horizontal);
+  s->snes_next_line_clock = clock + (uint64_t)(SUPERFRIENDO_SNES_LINE_CLOCKS - horizontal);
   s->snes_event_cursor = clock;
   /* 07-07: moving the audio clock with the forged timeline keeps the sample count (and so the SMP position) where it was;
    * otherwise the SMP would have to replay the forged gap, about 2^64 clocks of it. */
@@ -4244,10 +4244,10 @@ static void s0_dma_set_coherent_timeline(xkq_core_sys *s, uint64_t clock, uint32
 
 static void case_s0_dma_boundary(void) {
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_stopped_dma(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_stopped_dma(&image);
+  superfriendo_core_sys *s = &snes->state;
   uint64_t target = 600000u;
-  uint64_t boundary = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD - s->phase0;
+  uint64_t boundary = (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD - s->phase0;
   uint64_t grid = boundary & ~(uint64_t)7u;
   uint64_t before_bytes = s->snes_dma_bytes_total;
   uint32_t first_frame;
@@ -4258,23 +4258,23 @@ static void case_s0_dma_boundary(void) {
   s->wram[0x0001u] = 0x44u;
   s0_dma_write_channel(s, 0u, 0u, 0x18u, 0xFFFEu, 0x7Eu, 10u);
   s->clock = grid - 6u; /* The $420B effect lands on the preceding absolute 8-clock edge. */
-  xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  CHECK(s->fault == XKQ_FAULT_NONE && s->clock == grid);
-  CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+  superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  CHECK(s->fault == SUPERFRIENDO_FAULT_NONE && s->clock == grid);
+  CHECK(superfriendo_core_sys_run(s, target) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->snes_frame_id == 1u && s->snes_pending_frame == 1u);
   CHECK(s->snes_dma_active == 1u && s->snes_dma_bytes_total == before_bytes + 1u);
   first_frame = (uint32_t)s->snes_frame_id;
-  CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(s, s->clock + 100u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->snes_frame_id == first_frame && s->snes_dma_active == 0u);
   CHECK(s->snes_dma_bytes_total == before_bytes + 10u && s->snes_dma_last_end == s->snes_dma_last_start + 80u);
   CHECK(s->snes_vram[0] == 0x11u); /* the first complete byte survives the frame yield */
 
   /* A zero DAS count is exactly 65536 bytes; A1T wraps through $FFFF and resumes across a frame. */
   s0_dma_write_channel(s, 0u, 0x40u, 0x18u, 0xFFFEu, 0x7Eu, 0u);
-  xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   target = s->clock + 1000000u;
-  CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
-  while (s->snes_dma_active != 0u) CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(s, target) == SUPERFRIENDO_RUN_TARGET);
+  while (s->snes_dma_active != 0u) CHECK(superfriendo_core_sys_run(s, target) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->snes_dma_bytes_total == before_bytes + 10u + 65536u);
   CHECK(s->snes_dma_regs[0][2] == 0xFEu && s->snes_dma_regs[0][3] == 0xFFu);
   CHECK(s->snes_dma_regs[0][5] == 0u && s->snes_dma_regs[0][6] == 0u);
@@ -4286,34 +4286,34 @@ static void case_s0_dma_boundary(void) {
   s->snes_ppu_vram_addr = 0u;
   s0_dma_write_channel(s, 0u, 0u, 0x18u, 0x0300u, 0x7Eu, 1u);
   s0_dma_write_channel(s, 1u, 0u, 0x19u, 0x0310u, 0x7Eu, 1u);
-  xkq_core_bus_write(s, 0x00420Bu, 3u, XKQ_PIN_VDA | XKQ_PIN_WR);
-  CHECK(xkq_core_sys_run(s, s->clock + 100u) == XKQ_RUN_TARGET);
+  superfriendo_core_bus_write(s, 0x00420Bu, 3u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  CHECK(superfriendo_core_sys_run(s, s->clock + 100u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->snes_dma_bytes_total == before_bytes + 10u + 65538u);
   CHECK(s->snes_vram[0] == 0xA1u && s->snes_vram[1] == 0xB2u);
 
   /* The documented 2^62 run-target ceiling is distinct from the u64 clock guard. */
   {
     uint8_t *ceiling_image;
-    xkq_core_snes *ceiling_snes = s0_new_stopped_dma(&ceiling_image);
-    xkq_core_sys *ceiling = &ceiling_snes->state;
+    superfriendo_core_snes *ceiling_snes = s0_new_stopped_dma(&ceiling_image);
+    superfriendo_core_sys *ceiling = &ceiling_snes->state;
     uint64_t old_clock;
     uint64_t old_accesses;
     uint64_t old_trace;
     uint64_t old_stall;
     s0_dma_write_channel(ceiling, 0u, 0u, 0x18u, 0x0200u, 0x7Eu, 1u);
     ceiling->wram[0x0200u] = 0x73u;
-    xkq_core_bus_write(ceiling, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+    superfriendo_core_bus_write(ceiling, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
     old_clock = ceiling->clock;
     old_accesses = ceiling->accesses;
     old_trace = ceiling->trace_count;
     old_stall = ceiling->stall_total;
-    CHECK(xkq_core_sys_run(ceiling, XKQ_RUN_TARGET_MAX + 1u) == XKQ_RUN_REFUSED);
+    CHECK(superfriendo_core_sys_run(ceiling, SUPERFRIENDO_RUN_TARGET_MAX + 1u) == SUPERFRIENDO_RUN_REFUSED);
     CHECK(ceiling->clock == old_clock && ceiling->accesses == old_accesses &&
           ceiling->trace_count == old_trace && ceiling->stall_total == old_stall);
     CHECK(ceiling->snes_dma_pending_mask == 1u && ceiling->snes_dma_bytes_total == 0u &&
           ceiling->snes_dma_regs[0][5] == 1u);
-    CHECK(xkq_core_sys_run(ceiling, XKQ_RUN_TARGET_MAX) == XKQ_RUN_TARGET);
-    CHECK(ceiling->fault == XKQ_FAULT_NONE && ceiling->snes_dma_active == 0u &&
+    CHECK(superfriendo_core_sys_run(ceiling, SUPERFRIENDO_RUN_TARGET_MAX) == SUPERFRIENDO_RUN_TARGET);
+    CHECK(ceiling->fault == SUPERFRIENDO_FAULT_NONE && ceiling->snes_dma_active == 0u &&
           ceiling->snes_dma_bytes_total == 1u && ceiling->snes_vram[0] == 0x73u);
     free(ceiling_snes);
     free(ceiling_image);
@@ -4324,7 +4324,7 @@ static void case_s0_dma_boundary(void) {
   s->wram[0x0400u] = 0x6Cu;
   s0_dma_set_coherent_timeline(s, UINT64_MAX - 1016u, 100u, 1348u);
   CHECK(s->snes_next_line_clock == s->clock + 16u);
-  xkq_core_bus_write(s, 0x00420Bu, 1u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   {
     uint64_t before_clock = s->clock;
     uint64_t before_accesses = s->accesses;
@@ -4334,8 +4334,8 @@ static void case_s0_dma_boundary(void) {
     uint32_t before_count = s->snes_dma_regs[0][5] | (s->snes_dma_regs[0][6] << 8);
     uint8_t before_vram = s->snes_vram[0];
     uint8_t before_source = s->wram[0x0400u];
-    CHECK(xkq_core_sys_run(s, 0u) == XKQ_RUN_FAULT);
-    CHECK(s->fault == XKQ_FAULT_TIME_RANGE && s->clock == before_clock);
+    CHECK(superfriendo_core_sys_run(s, 0u) == SUPERFRIENDO_RUN_FAULT);
+    CHECK(s->fault == SUPERFRIENDO_FAULT_TIME_RANGE && s->clock == before_clock);
     CHECK(s->accesses == before_accesses && s->trace_count == before_trace && s->stall_total == before_stall);
     CHECK((s->snes_dma_regs[0][2] | (s->snes_dma_regs[0][3] << 8)) == before_addr);
     CHECK((s->snes_dma_regs[0][5] | (s->snes_dma_regs[0][6] << 8)) == before_count);
@@ -4350,20 +4350,20 @@ static void case_s0_dma_boundary(void) {
 static void case_s0_frame_boundary(void) {
   uint32_t image_bytes = 0u;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
-  xkq_core_sys *s;
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
+  superfriendo_core_sys *s;
   const char *refusal;
   uint64_t boundary;
   uint64_t target;
-  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
-  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
+  CHECK(image_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES && snes != NULL);
+  refusal = superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
   if (refusal != (const char *)0) case_failf("generated image refused: %s", refusal);
   s = &snes->state;
   boundary = 357368u - s->phase0; /* independently derived candidate field length minus power-on phase */
   target = boundary + 1u;
-  CHECK(boundary > 0u && target < XKQ_RUN_TARGET_MAX);
-  s->halt = XKQ_HALT_STP; /* isolate the timeline from CPU verdict writes and instruction timing */
-  CHECK(xkq_core_sys_run(s, target) == XKQ_RUN_TARGET);
+  CHECK(boundary > 0u && target < SUPERFRIENDO_RUN_TARGET_MAX);
+  s->halt = SUPERFRIENDO_HALT_STP; /* isolate the timeline from CPU verdict writes and instruction timing */
+  CHECK(superfriendo_core_sys_run(s, target) == SUPERFRIENDO_RUN_TARGET);
   if (s->clock != boundary)
     case_failf("first frame wrap expected clock=%llu, got clock=%llu", (unsigned long long)boundary,
                (unsigned long long)s->clock);
@@ -4376,40 +4376,40 @@ static void case_s0_frame_boundary(void) {
 static void case_s0_event_threshold(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t line_before = s->snes_line;
   uint32_t line_after = line_before + 1u;
-  uint64_t line_event = (uint64_t)XKQ_SNES_LINE_CLOCKS - (s->phase0 % XKQ_SNES_LINE_CLOCKS);
-  uint64_t first_frame = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD - s->phase0;
+  uint64_t line_event = (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS - (s->phase0 % SUPERFRIENDO_SNES_LINE_CLOCKS);
+  uint64_t first_frame = (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD - s->phase0;
   uint64_t want_next_line;
-  if (line_after == XKQ_SNES_LINES_PER_FIELD) line_after = 0u;
+  if (line_after == SUPERFRIENDO_SNES_LINES_PER_FIELD) line_after = 0u;
   CHECK(line_event > 0u && first_frame > line_event);
-  CHECK(first_frame == (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD - s->phase0);
-  s->halt = XKQ_HALT_STP;
-  CHECK(xkq_core_sys_run(s, line_event - 1u) == XKQ_RUN_TARGET);
+  CHECK(first_frame == (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD - s->phase0);
+  s->halt = SUPERFRIENDO_HALT_STP;
+  CHECK(superfriendo_core_sys_run(s, line_event - 1u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == line_event - 1u && s->snes_line == line_before && s->snes_frame_id == 0u);
-  CHECK(xkq_core_sys_run(s, line_event) == XKQ_RUN_TARGET);
-  want_next_line = line_event + XKQ_SNES_LINE_CLOCKS;
+  CHECK(superfriendo_core_sys_run(s, line_event) == SUPERFRIENDO_RUN_TARGET);
+  want_next_line = line_event + SUPERFRIENDO_SNES_LINE_CLOCKS;
   CHECK(s->clock == line_event && s->snes_line == line_after && s->snes_next_line_clock == want_next_line);
   if (line_after == 0u) CHECK(s->snes_frame_id == 1u && s->snes_pending_frame == 1u);
   else CHECK(s->snes_frame_id == 0u && s->snes_pending_frame == 0u);
-  CHECK(xkq_core_sys_run(s, line_event + 1u) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(s, line_event + 1u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == line_event + 1u && s->snes_line == line_after && s->snes_next_line_clock == want_next_line);
   free(snes);
   free(image);
 
   snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
   s = &snes->state;
-  first_frame = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD - s->phase0;
-  s->halt = XKQ_HALT_STP;
-  CHECK(xkq_core_sys_run(s, first_frame - 1u) == XKQ_RUN_TARGET);
+  first_frame = (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD - s->phase0;
+  s->halt = SUPERFRIENDO_HALT_STP;
+  CHECK(superfriendo_core_sys_run(s, first_frame - 1u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->snes_frame_id == 0u && s->snes_pending_frame == 0u);
-  CHECK(xkq_core_sys_run(s, first_frame) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(s, first_frame) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == first_frame && s->snes_line == 0u && s->snes_vblank == 0u);
   CHECK(s->snes_frame_id == 1u && s->snes_frame_clock == first_frame && s->snes_frame_time == first_frame);
   CHECK(s->snes_field == 0u && s->snes_pending_frame == 1u);
-  CHECK(xkq_core_sys_run(s, first_frame + 1u) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(s, first_frame + 1u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->snes_frame_id == 1u && s->snes_pending_frame == 0u);
   printf("S0-BEAM event=wrap line=0 clock=%llu frame_id=%llu frame_time=%llu tie_order=line-vblank-frame\n",
          (unsigned long long)s->snes_frame_clock, (unsigned long long)s->snes_frame_id,
@@ -4421,19 +4421,19 @@ static void case_s0_event_threshold(void) {
   s = &snes->state;
   {
     uint32_t start_line = s->snes_line;
-    uint32_t lines = (224u + XKQ_SNES_LINES_PER_FIELD - start_line) % XKQ_SNES_LINES_PER_FIELD;
+    uint32_t lines = (224u + SUPERFRIENDO_SNES_LINES_PER_FIELD - start_line) % SUPERFRIENDO_SNES_LINES_PER_FIELD;
     uint64_t vblank_event;
-    if (lines == 0u) lines = XKQ_SNES_LINES_PER_FIELD;
-    vblank_event = (uint64_t)XKQ_SNES_LINE_CLOCKS - (s->phase0 % XKQ_SNES_LINE_CLOCKS) +
-                   (uint64_t)(lines - 1u) * XKQ_SNES_LINE_CLOCKS;
-    s->halt = XKQ_HALT_STP;
-    if (vblank_event > first_frame) CHECK(xkq_core_sys_run(s, first_frame) == XKQ_RUN_TARGET);
-    CHECK(xkq_core_sys_run(s, vblank_event - 1u) == XKQ_RUN_TARGET);
+    if (lines == 0u) lines = SUPERFRIENDO_SNES_LINES_PER_FIELD;
+    vblank_event = (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS - (s->phase0 % SUPERFRIENDO_SNES_LINE_CLOCKS) +
+                   (uint64_t)(lines - 1u) * SUPERFRIENDO_SNES_LINE_CLOCKS;
+    s->halt = SUPERFRIENDO_HALT_STP;
+    if (vblank_event > first_frame) CHECK(superfriendo_core_sys_run(s, first_frame) == SUPERFRIENDO_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(s, vblank_event - 1u) == SUPERFRIENDO_RUN_TARGET);
     CHECK(s->snes_vblank == 0u && s->snes_frame_id == (vblank_event > first_frame ? 1u : 0u));
-    CHECK(xkq_core_sys_run(s, vblank_event) == XKQ_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(s, vblank_event) == SUPERFRIENDO_RUN_TARGET);
     CHECK(s->snes_line == 224u && s->snes_vblank == 1u);
     CHECK(s->snes_frame_id == (vblank_event > first_frame ? 1u : 0u));
-    CHECK(xkq_core_sys_run(s, vblank_event + 1u) == XKQ_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(s, vblank_event + 1u) == SUPERFRIENDO_RUN_TARGET);
     CHECK(s->snes_line == 224u && s->snes_vblank == 1u);
     CHECK(s->snes_frame_id == (vblank_event > first_frame ? 1u : 0u));
     printf("S0-BEAM event=vblank-start line=224 clock=%llu frame_id=%llu\n",
@@ -4458,68 +4458,68 @@ static uint64_t s0_state_u64(const uint8_t *state, uint32_t offset) {
 static void case_s0_pad_boundary(void) {
   uint8_t *image_a;
   uint8_t *image_b;
-  xkq_core_snes *a = s0_new_stopped_dma(&image_a);
-  xkq_core_snes *b = s0_new_stopped_dma(&image_b);
-  xkq_core_sys *sa = &a->state;
-  xkq_core_sys *sb = &b->state;
-  uint8_t *before = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
-  uint8_t *after = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
-  uint8_t *other = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  superfriendo_core_snes *a = s0_new_stopped_dma(&image_a);
+  superfriendo_core_snes *b = s0_new_stopped_dma(&image_b);
+  superfriendo_core_sys *sa = &a->state;
+  superfriendo_core_sys *sb = &b->state;
+  uint8_t *before = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
+  uint8_t *after = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
+  uint8_t *other = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
   uint64_t event_at;
-  uint32_t input_start = XKQ_SYS_STATE_BYTES + 4u + (12u * 4u) + (8u * 1u);
-  xkq_core_sys *unloaded = new_sys();
+  uint32_t input_start = SUPERFRIENDO_SYS_STATE_BYTES + 4u + (12u * 4u) + (8u * 1u);
+  superfriendo_core_sys *unloaded = new_sys();
   CHECK(before != NULL && after != NULL && other != NULL && unloaded != NULL);
-  CHECK(xkq_core_sys_run(sa, 20u) == XKQ_RUN_TARGET && xkq_core_sys_run(sb, 20u) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(sa, 20u) == SUPERFRIENDO_RUN_TARGET && superfriendo_core_sys_run(sb, 20u) == SUPERFRIENDO_RUN_TARGET);
 
-  CHECK(xkq_core_sys_write_state(sa, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(xkq_core_snes_queue_input(sa, 1u, 1u, sa->clock) == XKQ_SNES_INPUT_BAD_ARG);
-  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
-  CHECK(xkq_core_snes_queue_input(sa, 0u, 0x1000u, sa->clock) == XKQ_SNES_INPUT_BAD_ARG);
-  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
-  CHECK(xkq_core_snes_queue_input(sa, 0u, 1u, sa->clock - 1u) == XKQ_SNES_INPUT_BAD_ARG);
-  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
-  CHECK(xkq_core_snes_queue_input(unloaded, 0u, 1u, 0u) == XKQ_SNES_INPUT_BAD_ARG);
+  CHECK(superfriendo_core_sys_write_state(sa, before, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(superfriendo_core_snes_queue_input(sa, 1u, 1u, sa->clock) == SUPERFRIENDO_SNES_INPUT_BAD_ARG);
+  CHECK(superfriendo_core_sys_write_state(sa, after, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, SUPERFRIENDO_SNES_STATE_BYTES) == 0);
+  CHECK(superfriendo_core_snes_queue_input(sa, 0u, 0x1000u, sa->clock) == SUPERFRIENDO_SNES_INPUT_BAD_ARG);
+  CHECK(superfriendo_core_sys_write_state(sa, after, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, SUPERFRIENDO_SNES_STATE_BYTES) == 0);
+  CHECK(superfriendo_core_snes_queue_input(sa, 0u, 1u, sa->clock - 1u) == SUPERFRIENDO_SNES_INPUT_BAD_ARG);
+  CHECK(superfriendo_core_sys_write_state(sa, after, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, SUPERFRIENDO_SNES_STATE_BYTES) == 0);
+  CHECK(superfriendo_core_snes_queue_input(unloaded, 0u, 1u, 0u) == SUPERFRIENDO_SNES_INPUT_BAD_ARG);
   CHECK(unloaded->clock == 0u && unloaded->snes_input_count == 0u && unloaded->snes_input_has_last == 0u);
 
   event_at = sa->clock + 8u;
-  CHECK(xkq_core_snes_queue_input(sa, 0u, 1u, event_at) == XKQ_SNES_INPUT_OK);
-  CHECK(xkq_core_sys_write_state(sa, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(xkq_core_sys_write_state(sb, other, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(memcmp(before, other, XKQ_SNES_STATE_BYTES) != 0 && sb->snes_input_count == 0u);
+  CHECK(superfriendo_core_snes_queue_input(sa, 0u, 1u, event_at) == SUPERFRIENDO_SNES_INPUT_OK);
+  CHECK(superfriendo_core_sys_write_state(sa, before, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(superfriendo_core_sys_write_state(sb, other, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(memcmp(before, other, SUPERFRIENDO_SNES_STATE_BYTES) != 0 && sb->snes_input_count == 0u);
   CHECK(s0_state_u32(before, input_start + 8u) == 1u);
   CHECK(s0_state_u64(before, input_start + 44u) == event_at);
   CHECK(s0_state_u64(before, input_start + 76u) == event_at);
   CHECK(s0_state_u32(before, input_start + 204u) == 1u);
 
-  CHECK(XKQ_BUS_DRIVEN(xkq_core_bus_peek(sa, 0x004016u)) == 1u);
-  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(sa, 0x004218u)) == 0u);
-  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0 && sa->accesses == sb->accesses);
-  CHECK(xkq_core_snes_queue_input(sa, 0u, 2u, event_at - 1u) == XKQ_SNES_INPUT_BAD_ARG);
-  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(superfriendo_core_bus_peek(sa, 0x004016u)) == 1u);
+  CHECK(SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(sa, 0x004218u)) == 0u);
+  CHECK(superfriendo_core_sys_write_state(sa, after, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, SUPERFRIENDO_SNES_STATE_BYTES) == 0 && sa->accesses == sb->accesses);
+  CHECK(superfriendo_core_snes_queue_input(sa, 0u, 2u, event_at - 1u) == SUPERFRIENDO_SNES_INPUT_BAD_ARG);
+  CHECK(superfriendo_core_sys_write_state(sa, after, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, SUPERFRIENDO_SNES_STATE_BYTES) == 0);
 
-  for (uint32_t i = 1u; i < XKQ_SNES_INPUT_QUEUE_CAP; i++)
-    CHECK(xkq_core_snes_queue_input(sa, 0u, i, event_at) == XKQ_SNES_INPUT_OK);
-  CHECK(sa->snes_input_count == XKQ_SNES_INPUT_QUEUE_CAP);
-  CHECK(xkq_core_sys_write_state(sa, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(xkq_core_snes_queue_input(sa, 0u, 0x0FFFu, event_at) == XKQ_SNES_INPUT_QUEUE_FULL);
-  CHECK(xkq_core_sys_write_state(sa, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
-  CHECK(xkq_core_sys_run(sa, event_at) == XKQ_RUN_TARGET && sa->fault == XKQ_FAULT_NONE);
-  CHECK(sa->snes_input_applied == XKQ_SNES_INPUT_QUEUE_CAP && sa->snes_input_count == 0u);
-  CHECK(sa->snes_pad_buttons == XKQ_SNES_INPUT_QUEUE_CAP - 1u);
+  for (uint32_t i = 1u; i < SUPERFRIENDO_SNES_INPUT_QUEUE_CAP; i++)
+    CHECK(superfriendo_core_snes_queue_input(sa, 0u, i, event_at) == SUPERFRIENDO_SNES_INPUT_OK);
+  CHECK(sa->snes_input_count == SUPERFRIENDO_SNES_INPUT_QUEUE_CAP);
+  CHECK(superfriendo_core_sys_write_state(sa, before, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(superfriendo_core_snes_queue_input(sa, 0u, 0x0FFFu, event_at) == SUPERFRIENDO_SNES_INPUT_QUEUE_FULL);
+  CHECK(superfriendo_core_sys_write_state(sa, after, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, SUPERFRIENDO_SNES_STATE_BYTES) == 0);
+  CHECK(superfriendo_core_sys_run(sa, event_at) == SUPERFRIENDO_RUN_TARGET && sa->fault == SUPERFRIENDO_FAULT_NONE);
+  CHECK(sa->snes_input_applied == SUPERFRIENDO_SNES_INPUT_QUEUE_CAP && sa->snes_input_count == 0u);
+  CHECK(sa->snes_pad_buttons == SUPERFRIENDO_SNES_INPUT_QUEUE_CAP - 1u);
 
-  CHECK(xkq_core_sys_write_state(sb, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(xkq_core_snes_queue_input(sb, 0u, 0x0ABCu, XKQ_RUN_TARGET_MAX) == XKQ_SNES_INPUT_OK);
-  CHECK(xkq_core_sys_write_state(sb, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(xkq_core_snes_queue_input(sb, 0u, 1u, XKQ_RUN_TARGET_MAX + 1u) == XKQ_SNES_INPUT_BAD_ARG);
-  CHECK(xkq_core_sys_write_state(sb, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0);
-  CHECK(s0_state_u64(after, input_start + 76u) == XKQ_RUN_TARGET_MAX);
+  CHECK(superfriendo_core_sys_write_state(sb, before, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(superfriendo_core_snes_queue_input(sb, 0u, 0x0ABCu, SUPERFRIENDO_RUN_TARGET_MAX) == SUPERFRIENDO_SNES_INPUT_OK);
+  CHECK(superfriendo_core_sys_write_state(sb, before, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(superfriendo_core_snes_queue_input(sb, 0u, 1u, SUPERFRIENDO_RUN_TARGET_MAX + 1u) == SUPERFRIENDO_SNES_INPUT_BAD_ARG);
+  CHECK(superfriendo_core_sys_write_state(sb, after, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, SUPERFRIENDO_SNES_STATE_BYTES) == 0);
+  CHECK(s0_state_u64(after, input_start + 76u) == SUPERFRIENDO_RUN_TARGET_MAX);
   CHECK(sb->snes_input_count == 1u && sb->snes_input_state[sb->snes_input_head] == 0x0ABCu);
 
   free(unloaded);
@@ -4539,40 +4539,40 @@ static void case_s0_frame_duration(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   const uint64_t field_clocks = (uint64_t)1364u * 262u; /* hand-derived candidate, independent of core fields */
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint64_t first = field_clocks - s->phase0;
   uint64_t second = first + field_clocks;
-  uint8_t *state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  uint8_t *state = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
   uint32_t i;
   uint32_t audio_at;
   CHECK(state != NULL && first > 1000u);
-  s->halt = XKQ_HALT_STP;
-  CHECK(xkq_core_sys_run(s, first + 100u) == XKQ_RUN_TARGET);
+  s->halt = SUPERFRIENDO_HALT_STP;
+  CHECK(superfriendo_core_sys_run(s, first + 100u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == first && s->snes_frame_id == 1u && s->snes_frame_time == first);
   CHECK(s->snes_frame_clock == first && s->snes_pending_frame == 1u);
-  CHECK(xkq_core_sys_write_state(s, state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(state[XKQ_SYS_STATE_BYTES] == 1u);
-  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 4u) == 0u);
-  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 12u) == 0u);
-  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 16u) == 0u);
-  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 20u) == XKQ_SNES_REGION_NTSC);
-  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 24u) == 1u);
-  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 28u) == 0u); /* NMITIMEN */
-  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 32u) == 0u); /* HTIME */
-  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 36u) == 0u); /* VTIME */
-  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 40u) == 1u); /* unacknowledged V-Blank status */
-  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 44u) == 0u); /* IRQ status */
-  CHECK(s0_state_u32(state, XKQ_SYS_STATE_BYTES + 48u) == 0u); /* no pending ack */
-  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 52u) == first); /* event cursor */
-  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 60u + XKQ_SNES_INPUT_STATE_BYTES) == first + XKQ_SNES_LINE_CLOCKS);
-  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 68u + XKQ_SNES_INPUT_STATE_BYTES) == first);
-  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 76u + XKQ_SNES_INPUT_STATE_BYTES) == first);
-  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 84u + XKQ_SNES_INPUT_STATE_BYTES) == first);
-  CHECK(s0_state_u64(state, XKQ_SYS_STATE_BYTES + 92u + XKQ_SNES_INPUT_STATE_BYTES) == 1u);
-  for (i = XKQ_SYS_STATE_BYTES + 60u; i < XKQ_SYS_STATE_BYTES + 60u + XKQ_SNES_INPUT_STATE_BYTES; i++) CHECK(state[i] == 0u);
-  audio_at = XKQ_SNES_STATE_BYTES - XKQ_SNES_APPENDED_BYTES - XKQ_SNES_AUDIO_STATE_BYTES;
-  for (i = XKQ_SYS_STATE_BYTES + 100u + XKQ_SNES_INPUT_STATE_BYTES; i < audio_at; i++) CHECK(state[i] == 0u);
+  CHECK(superfriendo_core_sys_write_state(s, state, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(state[SUPERFRIENDO_SYS_STATE_BYTES] == 1u);
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 4u) == 0u);
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 12u) == 0u);
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 16u) == 0u);
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 20u) == SUPERFRIENDO_SNES_REGION_NTSC);
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 24u) == 1u);
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 28u) == 0u); /* NMITIMEN */
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 32u) == 0u); /* HTIME */
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 36u) == 0u); /* VTIME */
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 40u) == 1u); /* unacknowledged V-Blank status */
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 44u) == 0u); /* IRQ status */
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 48u) == 0u); /* no pending ack */
+  CHECK(s0_state_u64(state, SUPERFRIENDO_SYS_STATE_BYTES + 52u) == first); /* event cursor */
+  CHECK(s0_state_u64(state, SUPERFRIENDO_SYS_STATE_BYTES + 60u + SUPERFRIENDO_SNES_INPUT_STATE_BYTES) == first + SUPERFRIENDO_SNES_LINE_CLOCKS);
+  CHECK(s0_state_u64(state, SUPERFRIENDO_SYS_STATE_BYTES + 68u + SUPERFRIENDO_SNES_INPUT_STATE_BYTES) == first);
+  CHECK(s0_state_u64(state, SUPERFRIENDO_SYS_STATE_BYTES + 76u + SUPERFRIENDO_SNES_INPUT_STATE_BYTES) == first);
+  CHECK(s0_state_u64(state, SUPERFRIENDO_SYS_STATE_BYTES + 84u + SUPERFRIENDO_SNES_INPUT_STATE_BYTES) == first);
+  CHECK(s0_state_u64(state, SUPERFRIENDO_SYS_STATE_BYTES + 92u + SUPERFRIENDO_SNES_INPUT_STATE_BYTES) == 1u);
+  for (i = SUPERFRIENDO_SYS_STATE_BYTES + 60u; i < SUPERFRIENDO_SYS_STATE_BYTES + 60u + SUPERFRIENDO_SNES_INPUT_STATE_BYTES; i++) CHECK(state[i] == 0u);
+  audio_at = SUPERFRIENDO_SNES_STATE_BYTES - SUPERFRIENDO_SNES_APPENDED_BYTES - SUPERFRIENDO_SNES_AUDIO_STATE_BYTES;
+  for (i = SUPERFRIENDO_SYS_STATE_BYTES + 100u + SUPERFRIENDO_SNES_INPUT_STATE_BYTES; i < audio_at; i++) CHECK(state[i] == 0u);
   CHECK(s0_state_u64(state, audio_at) == 0u);
   CHECK(s0_state_u64(state, audio_at + 8u) == first);
   CHECK(s0_state_u64(state, audio_at + 16u) == s0_audio_reference_total(first));
@@ -4580,10 +4580,10 @@ static void case_s0_frame_duration(void) {
   CHECK(s0_state_u64(state, audio_at + 32u) == s0_audio_reference_total(first));
   CHECK(s0_state_u32(state, audio_at + 40u) == s0_audio_reference_remainder(first));
   CHECK(s0_state_u32(state, audio_at + 44u) == 0u);
-  CHECK(xkq_core_sys_run(s, second + 100u) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(s, second + 100u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == second && s->snes_frame_id == 2u && s->snes_frame_time == field_clocks);
   CHECK(s->snes_frame_clock == second && s->snes_pending_frame == 1u);
-  CHECK(xkq_core_sys_run(s, second + 100u) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(s, second + 100u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->snes_frame_id == 2u && s->snes_pending_frame == 0u);
   free(state);
   free(snes);
@@ -4610,20 +4610,20 @@ static void case_s0_audio_count(void) {
   const uint64_t endpoint = 50000u;
   static const uint64_t chunks[] = {1u, 7u, 137u, 997u, 5000u, 23117u, 50000u};
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint8_t *chunk_image;
-  xkq_core_snes *chunked = s0_new_program(seed, 0xDBu, 0u, 0u, &chunk_image);
-  xkq_core_sys *c = &chunked->state;
+  superfriendo_core_snes *chunked = s0_new_program(seed, 0xDBu, 0u, 0u, &chunk_image);
+  superfriendo_core_sys *c = &chunked->state;
   uint32_t i;
-  s->halt = XKQ_HALT_STP;
-  CHECK(xkq_core_sys_run(s, endpoint) == XKQ_RUN_TARGET);
+  s->halt = SUPERFRIENDO_HALT_STP;
+  CHECK(superfriendo_core_sys_run(s, endpoint) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == endpoint);
   CHECK(s->snes_audio_samples_total == s0_audio_reference_total(endpoint));
   CHECK(s->snes_audio_remainder == s0_audio_reference_remainder(endpoint));
-  c->halt = XKQ_HALT_STP;
+  c->halt = SUPERFRIENDO_HALT_STP;
   for (i = 0u; i < (uint32_t)(sizeof chunks / sizeof chunks[0]); i++) {
-    CHECK(xkq_core_sys_run(c, chunks[i]) == XKQ_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(c, chunks[i]) == SUPERFRIENDO_RUN_TARGET);
     CHECK(c->clock == chunks[i]);
     CHECK(c->snes_audio_samples_total == s0_audio_reference_total(chunks[i]));
     CHECK(c->snes_audio_remainder == s0_audio_reference_remainder(chunks[i]));
@@ -4640,20 +4640,20 @@ static void case_s0_audio_phase(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
   const uint64_t field_clocks = (uint64_t)1364u * 262u;
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint64_t first = field_clocks - s->phase0;
   uint64_t second = first + field_clocks;
-  s->halt = XKQ_HALT_STP;
+  s->halt = SUPERFRIENDO_HALT_STP;
   CHECK(s->phase0 != 0u && s->snes_audio_epoch == 0u);
-  CHECK(xkq_core_sys_run(s, first + 100u) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(s, first + 100u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == first && s->snes_frame_id == 1u);
   CHECK(s->snes_audio_clock == first);
   CHECK(s->snes_audio_samples_total == s0_audio_reference_total(first));
   CHECK(s->snes_audio_remainder == s0_audio_reference_remainder(first));
   CHECK(s->snes_audio_frame_samples == s0_audio_reference_total(first));
   CHECK(s->snes_audio_frame_origin_total == s0_audio_reference_total(first));
-  CHECK(xkq_core_sys_run(s, second + 100u) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(s, second + 100u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == second && s->snes_frame_id == 2u);
   CHECK(s->snes_audio_frame_samples == s0_audio_reference_total(second) - s0_audio_reference_total(first));
   CHECK(s->snes_audio_samples_total == s0_audio_reference_total(second));
@@ -4664,13 +4664,13 @@ static void case_s0_audio_phase(void) {
 
 static void case_s0_audio_range(void) {
   const uint64_t seed = 0x0123456789ABCDEFULL;
-  const uint64_t start = XKQ_RUN_TARGET_MAX - 10000u;
-  const uint64_t endpoint = XKQ_RUN_TARGET_MAX - 5000u;
-  const uint64_t overflow_endpoint = XKQ_RUN_TARGET_MAX - 1000u;
+  const uint64_t start = SUPERFRIENDO_RUN_TARGET_MAX - 10000u;
+  const uint64_t endpoint = SUPERFRIENDO_RUN_TARGET_MAX - 5000u;
+  const uint64_t overflow_endpoint = SUPERFRIENDO_RUN_TARGET_MAX - 1000u;
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
-  s->halt = XKQ_HALT_STP;
+  superfriendo_core_snes *snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
+  s->halt = SUPERFRIENDO_HALT_STP;
   s->clock = start;
   s->snes_event_cursor = start;
   s->snes_audio_clock = start;
@@ -4679,18 +4679,18 @@ static void case_s0_audio_range(void) {
   /* 07-07: the forged audio phase must carry the APU's own position (DSP sample count and SMP cycle count) or the
    * invariant dsp_n == samples_total fails and the SMP would be asked to replay 2^62 clocks of time. */
   s->snes_apu_dsp_n = s->snes_audio_samples_total;
-  s->snes_apu_cycles = s->snes_audio_samples_total * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE +
-                       ((uint64_t)s->snes_audio_remainder * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE) / 2684659ull;
-  s->snes_next_line_clock = XKQ_RUN_TARGET_MAX;
-  s->snes_horizontal = (uint32_t)(start % XKQ_SNES_LINE_CLOCKS);
-  CHECK(xkq_core_sys_run(s, endpoint) == XKQ_RUN_TARGET);
+  s->snes_apu_cycles = s->snes_audio_samples_total * (uint64_t)SUPERFRIENDO_SNES_APU_SMP_PER_SAMPLE +
+                       ((uint64_t)s->snes_audio_remainder * (uint64_t)SUPERFRIENDO_SNES_APU_SMP_PER_SAMPLE) / 2684659ull;
+  s->snes_next_line_clock = SUPERFRIENDO_RUN_TARGET_MAX;
+  s->snes_horizontal = (uint32_t)(start % SUPERFRIENDO_SNES_LINE_CLOCKS);
+  CHECK(superfriendo_core_sys_run(s, endpoint) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == endpoint);
   CHECK(s->snes_audio_samples_total == s0_audio_reference_total(endpoint));
   CHECK(s->snes_audio_remainder == s0_audio_reference_remainder(endpoint));
   s->snes_audio_samples_total = UINT64_MAX - 1u;
   s->snes_audio_remainder = 0u;
-  CHECK(xkq_core_sys_run(s, overflow_endpoint) == XKQ_RUN_FAULT);
-  CHECK(s->fault == XKQ_FAULT_TIME_RANGE);
+  CHECK(superfriendo_core_sys_run(s, overflow_endpoint) == SUPERFRIENDO_RUN_FAULT);
+  CHECK(s->fault == SUPERFRIENDO_FAULT_TIME_RANGE);
   CHECK(s->snes_audio_samples_total == UINT64_MAX - 1u);
   free(snes);
   free(image);
@@ -4764,12 +4764,12 @@ static const uint8_t k_apu_guest[] = {
 
 /* variant: 0 the real guest; 1 the BRR header tampered (filter 1); 2 the guest sends $CD instead of the IPL's $CC command,
  * so the clean-room IPL never leaves its wait loop. */
-static xkq_core_snes *apu_new_guest(uint32_t variant, uint8_t **image_out) {
+static superfriendo_core_snes *apu_new_guest(uint32_t variant, uint8_t **image_out) {
   uint32_t image_bytes = 0u;
   uint8_t *image = load_s0_image("diag-s0-pass.sfc", &image_bytes);
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
   const char *refusal;
-  CHECK(image_bytes == XKQ_SNES_ROM_MIN_BYTES && snes != NULL);
+  CHECK(image_bytes == SUPERFRIENDO_SNES_ROM_MIN_BYTES && snes != NULL);
   memcpy(image, k_apu_guest, sizeof(k_apu_guest));
   memcpy(image + 0x1000u, k_apu_blob, sizeof(k_apu_blob));
   image[0x46u] = (uint8_t)sizeof(k_apu_blob);
@@ -4777,24 +4777,24 @@ static xkq_core_snes *apu_new_guest(uint32_t variant, uint8_t **image_out) {
   image[0x61u] = (uint8_t)(sizeof(k_apu_blob) + 1u);
   if (variant == 1u) image[0x1000u + 4u] = 0xB7u;
   if (variant == 2u) image[0x25u] = 0xCDu;
-  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
+  refusal = superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
   if (refusal != (const char *)0) case_failf("APU guest image refused: %s", refusal);
   *image_out = image;
   return snes;
 }
 
-static void apu_run_frames(xkq_core_sys *s, uint32_t frames) {
+static void apu_run_frames(superfriendo_core_sys *s, uint32_t frames) {
   uint32_t guard = 0u;
   while (s->snes_frame_id < (uint64_t)frames && guard < 10000u) {
-    CHECK(xkq_core_sys_run(s, s->clock + 400000u) == XKQ_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(s, s->clock + 400000u) == SUPERFRIENDO_RUN_TARGET);
     guard += 1u;
   }
-  CHECK(s->snes_frame_id >= (uint64_t)frames && s->fault == XKQ_FAULT_NONE);
+  CHECK(s->snes_frame_id >= (uint64_t)frames && s->fault == SUPERFRIENDO_FAULT_NONE);
 }
 
-static int32_t apu_sample(const xkq_core_sys *s, uint64_t n, uint32_t channel) {
+static int32_t apu_sample(const superfriendo_core_sys *s, uint64_t n, uint32_t channel) {
   uint8_t pair[4];
-  CHECK(xkq_core_snes_audio_copy(s, n, 1u, pair) == 1u);
+  CHECK(superfriendo_core_snes_audio_copy(s, n, 1u, pair) == 1u);
   return (int32_t)(int16_t)(uint16_t)((uint32_t)pair[channel * 2u] | ((uint32_t)pair[channel * 2u + 1u] << 8));
 }
 
@@ -4804,7 +4804,7 @@ static int32_t apu_sample(const xkq_core_sys *s, uint64_t n, uint32_t channel) {
  * 0, ((4096 * 342) >> 11) * 2 = 1368, ((4096 * 1707) >> 11) * 2 = 6828, then 8192. Envelope 2032: out = (smp * 2032) >> 11 =
  * 1357, 6774, 8128. Left volume $40: (out * 64) >> 7 = 678, 3387, 4064 and master $40: 339, 1693, 2032. Right volume $20:
  * 339, 1693, 2032 then master $40: 169, 846, 1016. */
-static int apu_note_matches(const xkq_core_sys *s, uint64_t *first_out) {
+static int apu_note_matches(const superfriendo_core_sys *s, uint64_t *first_out) {
   static const uint8_t expected_s16le[] = {
       0x53u, 0x01u, 0xA9u, 0x00u, 0x9Du, 0x06u, 0x4Eu, 0x03u, 0xF0u, 0x07u, 0xF8u, 0x03u,
   };
@@ -4815,11 +4815,11 @@ static int apu_note_matches(const xkq_core_sys *s, uint64_t *first_out) {
   uint64_t m;
   uint64_t i;
   int ok = 1;
-  if (n > (uint64_t)XKQ_SNES_APU_RING_SAMPLES) return 0; /* the test windows stay inside the retained ring */
+  if (n > (uint64_t)SUPERFRIENDO_SNES_APU_RING_SAMPLES) return 0; /* the test windows stay inside the retained ring */
   for (m = 0u; m < n && apu_sample(s, m, 0u) == 0 && apu_sample(s, m, 1u) == 0; m++) {}
   if (m < 6u || m + 40u >= n) return 0;
   *first_out = m;
-  if (xkq_core_snes_audio_copy(s, m, expected_frames, copied_s16le) == 0u) return 0;
+  if (superfriendo_core_snes_audio_copy(s, m, expected_frames, copied_s16le) == 0u) return 0;
   if (memcmp(copied_s16le, expected_s16le, sizeof(expected_s16le)) != 0) ok = 0;
   if (apu_sample(s, m, 0u) != 339 || apu_sample(s, m, 1u) != 169) ok = 0;
   if (apu_sample(s, m + 1u, 0u) != 1693 || apu_sample(s, m + 1u, 1u) != 846) ok = 0;
@@ -4831,8 +4831,8 @@ static int apu_note_matches(const xkq_core_sys *s, uint64_t *first_out) {
 
 static void case_apu_ipl_upload_note(void) {
   uint8_t *image;
-  xkq_core_snes *snes = apu_new_guest(0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = apu_new_guest(0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint64_t first = 0u;
   uint32_t i;
   apu_run_frames(s, APU_RUN_FRAMES);
@@ -4846,8 +4846,8 @@ static void case_apu_ipl_upload_note(void) {
   CHECK(s->snes_dsp.reg[0x6Cu] == 0x20u && s->snes_dsp.reg[0x5Du] == 0x02u && s->snes_dsp.reg[0x00u] == 0x40u &&
         s->snes_dsp.reg[0x01u] == 0x20u && s->snes_dsp.reg[0x03u] == 0x10u && s->snes_dsp.reg[0x07u] == 0x7Fu);
   CHECK(s->snes_spc.dsp_reg[0x6Cu] == 0x20u && s->snes_spc.dsp_reg[0x5Du] == 0x02u);
-  CHECK(xkq_core_bus_peek(s, 0x002140u) == (0x5Au | 0xFF00u) && xkq_core_bus_peek(s, 0x002141u) == (0xA5u | 0xFF00u));
-  CHECK(xkq_core_bus_peek(s, 0x002144u) == (0x5Au | 0xFF00u)); /* $2144 mirrors port 0 */
+  CHECK(superfriendo_core_bus_peek(s, 0x002140u) == (0x5Au | 0xFF00u) && superfriendo_core_bus_peek(s, 0x002141u) == (0xA5u | 0xFF00u));
+  CHECK(superfriendo_core_bus_peek(s, 0x002144u) == (0x5Au | 0xFF00u)); /* $2144 mirrors port 0 */
   /* the stream: native 32 kHz count equals the Phase 4 count model, and the hand-derived note is in it */
   CHECK(s->snes_apu_dsp_n == s->snes_audio_samples_total);
   CHECK(s->snes_audio_samples_total == s0_audio_reference_total(s->snes_audio_clock));
@@ -4857,15 +4857,15 @@ static void case_apu_ipl_upload_note(void) {
   CHECK(s->snes_dsp.reg[0x08u] == 127u && s->snes_dsp.reg[0x09u] == 31u && (s->snes_dsp.reg[0x7Cu] & 1u) == 1u);
   /* the whole APU is in the serialized state: two identical runs serialize identically */
   {
-    uint8_t *a = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
-    uint8_t *b = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+    uint8_t *a = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
+    uint8_t *b = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
     uint8_t *image2;
-    xkq_core_snes *again = apu_new_guest(0u, &image2);
+    superfriendo_core_snes *again = apu_new_guest(0u, &image2);
     CHECK(a != NULL && b != NULL);
     apu_run_frames(&again->state, APU_RUN_FRAMES);
-    CHECK(xkq_core_sys_write_state(s, a, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-    CHECK(xkq_core_sys_write_state(&again->state, b, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-    CHECK(memcmp(a, b, XKQ_SNES_STATE_BYTES) == 0);
+    CHECK(superfriendo_core_sys_write_state(s, a, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+    CHECK(superfriendo_core_sys_write_state(&again->state, b, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+    CHECK(memcmp(a, b, SUPERFRIENDO_SNES_STATE_BYTES) == 0);
     free(a);
     free(b);
     free(again);
@@ -4880,10 +4880,10 @@ static void case_apu_ipl_upload_note(void) {
 static void case_apu_negative_controls(void) {
   uint8_t *image1;
   uint8_t *image2;
-  xkq_core_snes *tampered = apu_new_guest(1u, &image1);
-  xkq_core_snes *stalled = apu_new_guest(2u, &image2);
-  xkq_core_sys *t = &tampered->state;
-  xkq_core_sys *s = &stalled->state;
+  superfriendo_core_snes *tampered = apu_new_guest(1u, &image1);
+  superfriendo_core_snes *stalled = apu_new_guest(2u, &image2);
+  superfriendo_core_sys *t = &tampered->state;
+  superfriendo_core_sys *s = &stalled->state;
   uint64_t first = 0u;
   uint64_t n;
   apu_run_frames(t, APU_RUN_FRAMES);
@@ -4894,9 +4894,9 @@ static void case_apu_negative_controls(void) {
   /* stalled: the IPL never sees $CC, so the guest never gets the echo, nothing is uploaded, ports still read $AA/$BB, silence */
   /* WRAM holds the seeded power-on pattern ($75 at $12, $B5 at $16 for this seed), so "never written" is not-the-guest-value */
   CHECK(s->wram[0x10] == 0xAAu && s->wram[0x11] == 0xBBu && s->wram[0x12] != 0xCCu && s->wram[0x16] != 1u);
-  CHECK(xkq_core_bus_peek(s, 0x002140u) == (0xAAu | 0xFF00u) && xkq_core_bus_peek(s, 0x002141u) == (0xBBu | 0xFF00u));
+  CHECK(superfriendo_core_bus_peek(s, 0x002140u) == (0xAAu | 0xFF00u) && superfriendo_core_bus_peek(s, 0x002141u) == (0xBBu | 0xFF00u));
   CHECK(s->snes_spc.ram[0x210u] == 0u);
-  for (n = 0u; n < s->snes_apu_dsp_n && n < (uint64_t)XKQ_SNES_APU_RING_SAMPLES; n++) {
+  for (n = 0u; n < s->snes_apu_dsp_n && n < (uint64_t)SUPERFRIENDO_SNES_APU_RING_SAMPLES; n++) {
     CHECK(apu_sample(s, n, 0u) == 0 && apu_sample(s, n, 1u) == 0);
   }
   CHECK(apu_note_matches(s, &first) == 0);
@@ -4909,24 +4909,24 @@ static void case_apu_negative_controls(void) {
 /* Without any APU traffic the output is silent and the counts equal the Phase 4 count model. */
 static void case_apu_silent_without_traffic(void) {
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint64_t n;
   uint8_t pair[4];
-  s->halt = XKQ_HALT_STP;
-  while (s->clock < 900000u) CHECK(xkq_core_sys_run(s, 900000u) == XKQ_RUN_TARGET); /* a halted CPU yields at each frame */
+  s->halt = SUPERFRIENDO_HALT_STP;
+  while (s->clock < 900000u) CHECK(superfriendo_core_sys_run(s, 900000u) == SUPERFRIENDO_RUN_TARGET); /* a halted CPU yields at each frame */
   CHECK(s->clock == 900000u);
   CHECK(s->snes_audio_samples_total == s0_audio_reference_total(900000u));
   CHECK(s->snes_audio_remainder == s0_audio_reference_remainder(900000u));
   CHECK(s->snes_apu_dsp_n == s->snes_audio_samples_total && s->snes_audio_samples_total > 1000u);
   for (n = 0u; n < s->snes_apu_dsp_n; n++) {
-    CHECK(xkq_core_snes_audio_copy(s, n, 1u, pair) == 1u);
+    CHECK(superfriendo_core_snes_audio_copy(s, n, 1u, pair) == 1u);
     CHECK(pair[0] == 0u && pair[1] == 0u && pair[2] == 0u && pair[3] == 0u);
   }
   /* the IPL booted and waits for a command: $AA and $BB are on the ports, driven (not open bus) */
-  CHECK(xkq_core_bus_peek(s, 0x002140u) == (0xAAu | 0xFF00u) && xkq_core_bus_peek(s, 0x002141u) == (0xBBu | 0xFF00u));
-  CHECK(xkq_core_snes_audio_copy(s, 0u, XKQ_SNES_APU_RING_SAMPLES + 1u, pair) == 0u); /* over the ring */
-  CHECK(xkq_core_snes_audio_copy(s, s->snes_apu_dsp_n, 1u, pair) == 0u);               /* not produced yet */
+  CHECK(superfriendo_core_bus_peek(s, 0x002140u) == (0xAAu | 0xFF00u) && superfriendo_core_bus_peek(s, 0x002141u) == (0xBBu | 0xFF00u));
+  CHECK(superfriendo_core_snes_audio_copy(s, 0u, SUPERFRIENDO_SNES_APU_RING_SAMPLES + 1u, pair) == 0u); /* over the ring */
+  CHECK(superfriendo_core_snes_audio_copy(s, s->snes_apu_dsp_n, 1u, pair) == 0u);               /* not produced yet */
   free(snes);
   free(image);
 }
@@ -4938,14 +4938,14 @@ static void case_apu_silent_without_traffic(void) {
  * 128000, the PC must be $0200 + 64000, and every sample was emitted. */
 static void case_apu_catch_up_boundary(void) {
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t i;
-  s->halt = XKQ_HALT_STP;
+  s->halt = SUPERFRIENDO_HALT_STP;
   CHECK(s->snes_apu_cycles == 0u && s->snes_apu_dsp_n == 0u && s->snes_audio_samples_total == 0u);
   for (i = 0x0200u; i < 0xFA00u; i++) s->snes_spc.ram[i] = 0x00u; /* NOP */
   s->snes_spc.pc = 0x0200u;
-  while (s->clock < 2684659u) CHECK(xkq_core_sys_run(s, 2684659u) == XKQ_RUN_TARGET);
+  while (s->clock < 2684659u) CHECK(superfriendo_core_sys_run(s, 2684659u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == 2684659u);
   CHECK(s->snes_audio_samples_total == 4000u && s->snes_audio_remainder == 0u && s->snes_apu_dsp_n == 4000u);
   CHECK(s->snes_apu_cycles == 128000u);
@@ -4957,13 +4957,13 @@ static void case_apu_catch_up_boundary(void) {
 /* The four ports mirror every four bytes through $217F, and a write reaches the SMP side, not the PPU log. */
 static void case_apu_port_mirror(void) {
   uint8_t *image;
-  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t log_before = s->snes_ppu_log_count;
-  s->halt = XKQ_HALT_STP;
-  xkq_core_bus_write(s, 0x002143u, 0x5Eu, XKQ_PIN_VDA | XKQ_PIN_WR);
-  xkq_core_bus_write(s, 0x002177u, 0x6Fu, XKQ_PIN_VDA | XKQ_PIN_WR); /* $2177 mirrors $2143 */
-  xkq_core_bus_write(s, 0x002141u, 0x77u, XKQ_PIN_VDA | XKQ_PIN_WR);
+  s->halt = SUPERFRIENDO_HALT_STP;
+  superfriendo_core_bus_write(s, 0x002143u, 0x5Eu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x002177u, 0x6Fu, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR); /* $2177 mirrors $2143 */
+  superfriendo_core_bus_write(s, 0x002141u, 0x77u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   CHECK(s->snes_spc.in[3] == 0x6Fu && s->snes_spc.in[1] == 0x77u && s->snes_spc.in[0] == 0u);
   CHECK(s->snes_ppu_log_count == log_before);
   free(snes);
@@ -4973,45 +4973,45 @@ static void case_apu_port_mirror(void) {
 static void case_s0_frame_guest_modes(void) {
   static const uint8_t opcodes[3] = {0x80u, 0xCBu, 0xDBu}; /* BRA -2, WAI, STP */
   static const uint8_t operands[3] = {0xFEu, 0u, 0u};
-  static const uint32_t halts[3] = {XKQ_HALT_RUN, XKQ_HALT_WAI, XKQ_HALT_STP};
+  static const uint32_t halts[3] = {SUPERFRIENDO_HALT_RUN, SUPERFRIENDO_HALT_WAI, SUPERFRIENDO_HALT_STP};
   const uint64_t seed = 0x0123456789ABCDEFULL;
   uint32_t i;
   for (i = 0u; i < 3u; i++) {
     uint8_t *image;
-    xkq_core_snes *snes = s0_new_program(seed, opcodes[i], operands[i], 0u, &image);
-    xkq_core_sys *s = &snes->state;
+    superfriendo_core_snes *snes = s0_new_program(seed, opcodes[i], operands[i], 0u, &image);
+    superfriendo_core_sys *s = &snes->state;
     uint64_t boundary = (uint64_t)1364u * 262u - s->phase0;
     CHECK(boundary > 1000u);
-    CHECK(xkq_core_sys_run(s, boundary + 100u) == XKQ_RUN_TARGET);
+    CHECK(superfriendo_core_sys_run(s, boundary + 100u) == SUPERFRIENDO_RUN_TARGET);
     CHECK(s->snes_frame_id == 1u && s->snes_pending_frame == 1u && s->clock >= boundary);
     CHECK(s->halt == halts[i]);
     if (i == 2u) CHECK(s->clock == boundary);
     else CHECK(s->clock - boundary <= (i == 1u ? 5u : 24u));
     if (i == 0u) {
-      xkq_core_snes *reference = (xkq_core_snes *)malloc(sizeof(*reference));
-      uint8_t *actual_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
-      uint8_t *reference_state = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+      superfriendo_core_snes *reference = (superfriendo_core_snes *)malloc(sizeof(*reference));
+      uint8_t *actual_state = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
+      uint8_t *reference_state = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
       uint64_t continuation_target = boundary + 1000u;
       uint32_t steps = 0u;
       CHECK(reference != NULL && actual_state != NULL && reference_state != NULL);
       memcpy(reference, snes, sizeof(*reference));
       /* The published frame clock is exact even when this atomic BRA ends a few clocks later. */
       CHECK(s->snes_frame_clock == boundary && s->snes_frame_time == boundary);
-      CHECK(s->fault == XKQ_FAULT_NONE);
-      CHECK(xkq_core_sys_run(s, continuation_target) == XKQ_RUN_TARGET);
+      CHECK(s->fault == SUPERFRIENDO_FAULT_NONE);
+      CHECK(superfriendo_core_sys_run(s, continuation_target) == SUPERFRIENDO_RUN_TARGET);
       while (reference->state.clock < continuation_target && steps < 10000u) {
-        CHECK(xkq_core_cpu_step(&reference->state) != XKQ_STEP_FAULT);
+        CHECK(superfriendo_core_cpu_step(&reference->state) != SUPERFRIENDO_STEP_FAULT);
         steps += 1u;
       }
       CHECK(reference->state.clock >= continuation_target && steps < 10000u);
-      CHECK(reference->state.fault == XKQ_FAULT_NONE && s->fault == XKQ_FAULT_NONE);
+      CHECK(reference->state.fault == SUPERFRIENDO_FAULT_NONE && s->fault == SUPERFRIENDO_FAULT_NONE);
       CHECK(reference->state.clock == s->clock);
       /* pending_frame is consumed per public run call, so compare at the same observation point. */
       reference->state.snes_pending_frame = s->snes_pending_frame;
-      CHECK(xkq_core_sys_write_state(s, actual_state, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-      CHECK(xkq_core_sys_write_state(&reference->state, reference_state, XKQ_SNES_STATE_BYTES) ==
-            XKQ_SNES_STATE_BYTES);
-      CHECK(memcmp(actual_state, reference_state, XKQ_SNES_STATE_BYTES) == 0);
+      CHECK(superfriendo_core_sys_write_state(s, actual_state, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+      CHECK(superfriendo_core_sys_write_state(&reference->state, reference_state, SUPERFRIENDO_SNES_STATE_BYTES) ==
+            SUPERFRIENDO_SNES_STATE_BYTES);
+      CHECK(memcmp(actual_state, reference_state, SUPERFRIENDO_SNES_STATE_BYTES) == 0);
       free(reference_state);
       free(actual_state);
       free(reference);
@@ -5024,19 +5024,19 @@ static void case_s0_frame_guest_modes(void) {
 static void case_s0_timeline_overflow(void) {
   uint8_t *image;
   uint32_t r;
-  xkq_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
-  xkq_core_sys *s = &snes->state;
-  uint8_t *before = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
-  uint8_t *after = (uint8_t *)malloc(XKQ_SNES_STATE_BYTES);
+  superfriendo_core_snes *snes = s0_new_program(0x0123456789ABCDEFULL, 0xDBu, 0u, 0u, &image);
+  superfriendo_core_sys *s = &snes->state;
+  uint8_t *before = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
+  uint8_t *after = (uint8_t *)malloc(SUPERFRIENDO_SNES_STATE_BYTES);
   CHECK(before != NULL && after != NULL);
-  CHECK(xkq_core_sys_write_state(s, before, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(xkq_core_sys_run(s, XKQ_RUN_TARGET_MAX + 1u) == XKQ_RUN_REFUSED);
-  CHECK(xkq_core_sys_write_state(s, after, XKQ_SNES_STATE_BYTES) == XKQ_SNES_STATE_BYTES);
-  CHECK(memcmp(before, after, XKQ_SNES_STATE_BYTES) == 0 && s->fault == XKQ_FAULT_NONE);
-  s->halt = XKQ_HALT_STP;
+  CHECK(superfriendo_core_sys_write_state(s, before, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(superfriendo_core_sys_run(s, SUPERFRIENDO_RUN_TARGET_MAX + 1u) == SUPERFRIENDO_RUN_REFUSED);
+  CHECK(superfriendo_core_sys_write_state(s, after, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(memcmp(before, after, SUPERFRIENDO_SNES_STATE_BYTES) == 0 && s->fault == SUPERFRIENDO_FAULT_NONE);
+  s->halt = SUPERFRIENDO_HALT_STP;
   s->snes_next_line_clock = UINT64_MAX - 8u;
-  CHECK(xkq_core_sys_run(s, 100u) == XKQ_RUN_FAULT);
-  CHECK(s->fault == XKQ_FAULT_TIME_RANGE && s->clock == 0u && s->snes_frame_id == 0u);
+  CHECK(superfriendo_core_sys_run(s, 100u) == SUPERFRIENDO_RUN_FAULT);
+  CHECK(s->fault == SUPERFRIENDO_FAULT_TIME_RANGE && s->clock == 0u && s->snes_frame_id == 0u);
   free(after);
   free(before);
   free(snes);
@@ -5047,8 +5047,8 @@ static void case_s0_timeline_overflow(void) {
   s->clock = UINT64_MAX - 8u;
   s->snes_line = 223u;
   s->snes_next_line_clock = UINT64_MAX - 1u;
-  r = rd(s, 0x008000u, XKQ_PIN_VDA);
-  CHECK((r & XKQ_BUS_NOMEM) != 0u && s->fault == XKQ_FAULT_TIME_RANGE);
+  r = rd(s, 0x008000u, SUPERFRIENDO_PIN_VDA);
+  CHECK((r & SUPERFRIENDO_BUS_NOMEM) != 0u && s->fault == SUPERFRIENDO_FAULT_TIME_RANGE);
   CHECK(s->clock == UINT64_MAX - 8u && s->accesses == 0u && s->snes_line == 223u);
   CHECK(s->snes_next_line_clock == UINT64_MAX - 1u);
   free(snes);
@@ -5059,8 +5059,8 @@ static void case_s0_timeline_overflow(void) {
   s->clock = (uint64_t)1364u * 262u * 2u;
   s->snes_line = 0u;
   s->snes_next_line_clock = 1u;
-  r = rd(s, 0x008000u, XKQ_PIN_VDA);
-  CHECK((r & XKQ_BUS_NOMEM) != 0u && s->fault == XKQ_FAULT_TIME_RANGE);
+  r = rd(s, 0x008000u, SUPERFRIENDO_PIN_VDA);
+  CHECK((r & SUPERFRIENDO_BUS_NOMEM) != 0u && s->fault == SUPERFRIENDO_FAULT_TIME_RANGE);
   CHECK(s->clock == (uint64_t)1364u * 262u * 2u && s->accesses == 0u && s->snes_frame_id == 0u);
   free(snes);
   free(image);
@@ -5075,7 +5075,7 @@ static void case_s0_timeline_overflow(void) {
 #include "ppu_cases_mosaic.h"
 #include "snap_cases.h"
 #include "cart_cases.h"
-#ifdef XKQ_BOOT_CASES
+#ifdef SUPERFRIENDO_BOOT_CASES
 #include "boot_cases.h"
 #include "boot_live_cases.h"
 #endif
@@ -5358,7 +5358,7 @@ static const case_entry g_cases[] = {
     {"trace.overflow-burst", case_trace_overflow_burst},
     {"trace.step-equivalence", case_trace_step_equivalence},
     {"trace.kind-relation", case_trace_kind_relation},
-#ifdef XKQ_BOOT_CASES
+#ifdef SUPERFRIENDO_BOOT_CASES
     {"boot.handshake", case_boot_handshake},
     {"boot.handshake-control", case_boot_handshake_control},
     {"boot.live-audio", case_boot_live_audio},
@@ -5393,12 +5393,12 @@ static int run_case(const char *name) {
 
 static int usage(void) {
   fprintf(stderr,
-          "usage: xkq-core-tests list\n"
-          "       xkq-core-tests case NAME [--root DIR | --tap]\n"
-          "       xkq-core-tests power-dump --seed HEX16\n"
-          "       xkq-core-tests record [--seed HEX16] [--fill HH]\n"
-          "       xkq-core-tests sweep --seed HEX16 [--fill HH] [--plant uninit-read]\n"
-          "       xkq-core-tests sweep --generate N\n");
+          "usage: superfriendo-core-tests list\n"
+          "       superfriendo-core-tests case NAME [--root DIR | --tap]\n"
+          "       superfriendo-core-tests power-dump --seed HEX16\n"
+          "       superfriendo-core-tests record [--seed HEX16] [--fill HH]\n"
+          "       superfriendo-core-tests sweep --seed HEX16 [--fill HH] [--plant uninit-read]\n"
+          "       superfriendo-core-tests sweep --generate N\n");
   return 2;
 }
 
@@ -5423,26 +5423,26 @@ static int parse_hex16(const char *str, uint64_t *out) {
 }
 
 static int power_dump(uint64_t seed) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint64_t fold_xor = 0u;
   uint64_t fold_sum = 0u;
   uint32_t i;
   uint32_t k;
-  xkq_core_sys_power_on(s, seed);
-  for (k = 0u; k < XKQ_WRAM_BYTES / 8u; k++) {
+  superfriendo_core_sys_power_on(s, seed);
+  for (k = 0u; k < SUPERFRIENDO_WRAM_BYTES / 8u; k++) {
     uint64_t w = 0u;
     uint32_t b;
     for (b = 0u; b < 8u; b++) w |= (uint64_t)s->wram[8u * k + b] << (8u * b);
     fold_xor ^= w;
   }
-  for (i = 0u; i < XKQ_WRAM_BYTES; i++) fold_sum += (uint64_t)(i + 1u) * (uint64_t)s->wram[i];
+  for (i = 0u; i < SUPERFRIENDO_WRAM_BYTES; i++) fold_sum += (uint64_t)(i + 1u) * (uint64_t)s->wram[i];
   printf("power_on_policy=poweron-v1\n");
   printf("seed=%016llx\n", (unsigned long long)seed);
   printf("wram.first32=");
   for (i = 0u; i < 32u; i++) printf("%02x", (unsigned)s->wram[i]);
   printf("\n");
   printf("wram.last8=");
-  for (i = XKQ_WRAM_BYTES - 8u; i < XKQ_WRAM_BYTES; i++) printf("%02x", (unsigned)s->wram[i]);
+  for (i = SUPERFRIENDO_WRAM_BYTES - 8u; i < SUPERFRIENDO_WRAM_BYTES; i++) printf("%02x", (unsigned)s->wram[i]);
   printf("\n");
   printf("wram.fold_xor=%016llx\n", (unsigned long long)fold_xor);
   printf("wram.fold_sum=%016llx\n", (unsigned long long)fold_sum);
@@ -5478,11 +5478,11 @@ static int parse_hex2(const char *str, uint32_t *out) {
 
 /* The fill override is applied here, by the harness, after power-on: the core has no such input (D-27). */
 static int record_run(uint64_t seed, const char *seed_source, int has_fill, uint32_t fill) {
-  xkq_core_sys *s = new_sys();
+  superfriendo_core_sys *s = new_sys();
   uint64_t fold_xor = 0u;
   uint64_t fold_sum = 0u;
-  xkq_core_sys_power_on(s, seed);
-  if (has_fill) memset(s->wram, (int)fill, XKQ_WRAM_BYTES);
+  superfriendo_core_sys_power_on(s, seed);
+  if (has_fill) memset(s->wram, (int)fill, SUPERFRIENDO_WRAM_BYTES);
   wram_folds(s, &fold_xor, &fold_sum);
   printf("seed=%016llx\n", (unsigned long long)seed);
   printf("seed_source=%s\n", seed_source);
@@ -5554,7 +5554,7 @@ static int sweep_run(uint64_t seed, int has_fill, uint32_t fill, int plant) {
       0xDBu};                        /* STP */
   static const uint8_t plant_tail[] = {0xADu, 0x00u, 0x04u,  /* LDA $0400 (uninitialised WRAM) */
                                         0x8Du, 0x00u, 0x03u}; /* STA $0300 */
-  xkq_core_sys *s = new_flat_block();
+  superfriendo_core_sys *s = new_flat_block();
   uint8_t *mem;
   uint8_t invariant_data[39];
   uint8_t digest[32];
@@ -5571,20 +5571,20 @@ static int sweep_run(uint64_t seed, int has_fill, uint32_t fill, int plant) {
   uint32_t i;
   uint32_t run_status;
 
-  xkq_core_sys_power_on(s, seed);
-  if (xkq_core_debug_set_flat(s, XKQ_FLAT_BYTES) != 0u) {
+  superfriendo_core_sys_power_on(s, seed);
+  if (superfriendo_core_debug_set_flat(s, SUPERFRIENDO_FLAT_BYTES) != 0u) {
     fprintf(stderr, "FAIL-REASON: sweep.flat-mode\n");
     free(s);
     return 1;
   }
-  if (has_fill) memset(s->wram, (int)fill, XKQ_WRAM_BYTES);
+  if (has_fill) memset(s->wram, (int)fill, SUPERFRIENDO_WRAM_BYTES);
   wram_folds(s, &fold_xor, &fold_sum);
   cpu_word = (uint64_t)(s->c & 0xFFFFu) | ((uint64_t)(s->x & 0xFFFFu) << 16) |
              ((uint64_t)(s->y & 0xFFFFu) << 32) | ((uint64_t)(s->s & 0xFFFFu) << 48);
 
   /* The flat bank-zero test window models WRAM here: copy its seeded bytes, then overlay the program. */
   mem = flat_mem(s);
-  memcpy(mem, s->wram, XKQ_WRAM_BYTES);
+  memcpy(mem, s->wram, SUPERFRIENDO_WRAM_BYTES);
   if (plant) {
     size_t tail_at = sizeof program - 1u;
     memcpy(mem + 0x0200u, program, tail_at);
@@ -5594,15 +5594,15 @@ static int sweep_run(uint64_t seed, int has_fill, uint32_t fill, int plant) {
     memcpy(mem + 0x0200u, program, sizeof program);
   }
   /* Only PC and PBR change; every seeded register value is passed back unchanged. */
-  if (xkq_core_debug_set_regs(s, 0x0200u, s->s, s->p, s->c, s->x, s->y, s->dbr, s->d, 0u, s->e) != 0u) {
+  if (superfriendo_core_debug_set_regs(s, 0x0200u, s->s, s->p, s->c, s->x, s->y, s->dbr, s->d, 0u, s->e) != 0u) {
     fprintf(stderr, "FAIL-REASON: sweep.register-setup\n");
     free(s);
     return 1;
   }
   access_before = s->accesses;
   clock_before = s->clock;
-  run_status = xkq_core_sys_run(s, 200000u);
-  if (run_status != XKQ_RUN_TARGET || s->halt != XKQ_HALT_STP || s->fault != 0u || s->clock != 200000u) {
+  run_status = superfriendo_core_sys_run(s, 200000u);
+  if (run_status != SUPERFRIENDO_RUN_TARGET || s->halt != SUPERFRIENDO_HALT_STP || s->fault != 0u || s->clock != 200000u) {
     fprintf(stderr, "FAIL-REASON: sweep.program status=%u halt=%u fault=%u clock=%llu\n", (unsigned)run_status,
             (unsigned)s->halt, (unsigned)s->fault, (unsigned long long)s->clock);
     free(s);

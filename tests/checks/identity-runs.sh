@@ -4,7 +4,7 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 PAIR_HELPER="$ROOT/scripts/lib/identity-runs.sh"
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-identity-pair.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-identity-pair.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 cat > "$T/runner.sh" <<'WORKER'
 #!/bin/bash

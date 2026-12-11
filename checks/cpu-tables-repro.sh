@@ -21,7 +21,7 @@ case "${1:-}" in
 esac
 
 if [ "$CONTROL" = 1 ]; then
-  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-cputables.XXXXXX") || exit 2
+  D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-cputables.XXXXXX") || exit 2
   trap 'rm -rf "$D"' EXIT
 else
   mkdir -p "$CHECK_OUT/cpu-tables" || exit 2

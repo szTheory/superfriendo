@@ -4,7 +4,7 @@
 set -u
 LC_ALL=C; export LC_ALL
 
-ROOT=${XKQ_G3_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
+ROOT=${SUPERFRIENDO_G3_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
 PH=.planning/phases/02-65c816-cpu-and-bus-contract
 CTX=$PH/02-CONTEXT.md
 LOG=$PH/02-DISCUSSION-LOG.md

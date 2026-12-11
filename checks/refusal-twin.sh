@@ -1,6 +1,6 @@
 #!/bin/bash
 # checks/refusal-twin.sh - a refused load or an unknown profile leaves the session byte-identical (PRF-04; D-36, D-41).
-# Runs `xkq-contract refusal-twin` from the relocated, sanitized consumer build (checks/build-relocate.sh built it from
+# Runs `superfriendo-contract refusal-twin` from the relocated, sanitized consumer build (checks/build-relocate.sh built it from
 # the MOVED install prefix). Twin machines A and B load the generated diag-l0 content, queue the same input and advance
 # 8 ticks; A then receives each refused load (truncated, oversized, ROM-shaped blob, bad magic, wrong kind, reserved
 # non-zero), the consumer requires the exact static refusal id, unchanged allocator counters (a refused load makes no
@@ -11,7 +11,7 @@
 # (else refusal.cases). The consumer prints its own FAIL-REASON (refusal.state-changed, refusal.wrong-id).
 # `--control` runs the same subcommand with --diverge-control: machine A then gets a SUCCESSFUL load of a valid variant
 # (ticks_per_frame 8) at the refusal point, and the comparison must fail with refusal.state-changed.
-# Needs CHECK_OUT/consumer-build/xkq-contract and CHECK_OUT/fixtures/diag-l0.bin (exit 2 otherwise).
+# Needs CHECK_OUT/consumer-build/superfriendo-contract and CHECK_OUT/fixtures/diag-l0.bin (exit 2 otherwise).
 # Never enables LeakSanitizer (unsupported on macOS; the counting allocator is the leak oracle).
 set -u
 LC_ALL=C; export LC_ALL
@@ -28,7 +28,7 @@ esac
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-BIN="$CHECK_OUT/consumer-build/xkq-contract"
+BIN="$CHECK_OUT/consumer-build/superfriendo-contract"
 FIX="$CHECK_OUT/fixtures/diag-l0.bin"
 [ -x "$BIN" ] || { echo "ENV: $BIN is missing; run scripts/check.sh (or checks/build-relocate.sh) first" >&2; exit 2; }
 [ -f "$FIX" ] || { echo "ENV: $FIX is missing; run scripts/check.sh (or checks/gen-l0-repro.sh) first" >&2; exit 2; }
@@ -41,7 +41,7 @@ fi
 RC=$?
 printf '%s\n' "$OUT"
 if [ "$RC" != 0 ]; then
-  printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: ' || echo "FAIL-REASON: refusal.run xkq-contract exited $RC"
+  printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: ' || echo "FAIL-REASON: refusal.run superfriendo-contract exited $RC"
   exit 1
 fi
 if [ "$CONTROL" = 1 ]; then

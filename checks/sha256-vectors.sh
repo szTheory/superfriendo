@@ -1,6 +1,6 @@
 #!/bin/bash
 # checks/sha256-vectors.sh - the digest helper agrees with an independent implementation (D-20).
-# Runs the relocated, sanitized consumer `xkq-replay --vectors fixtures/sha256.vectors
+# Runs the relocated, sanitized consumer `superfriendo-replay --vectors fixtures/sha256.vectors
 # --sha256-selftest-only`: the helper in consumer/sha256.c must reproduce every digest in the
 # vectors file, which was generated with the system `shasum -a 256` (not with the helper under
 # test). The run must exit 0 and report exactly as many vectors as the file has data lines, so an
@@ -8,7 +8,7 @@
 # `--control` runs the same program on a mktemp copy of the vectors with one hex digit of the
 # first digest changed; the consumer must exit 1 and print FAIL-REASON: sha256.vector, which this
 # script passes through unchanged (one FAIL-REASON line) and exits 1.
-# Needs CHECK_OUT/consumer-build/xkq-replay (exit 2 otherwise).
+# Needs CHECK_OUT/consumer-build/superfriendo-replay (exit 2 otherwise).
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -24,13 +24,13 @@ esac
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-BIN="$CHECK_OUT/consumer-build/xkq-replay"
+BIN="$CHECK_OUT/consumer-build/superfriendo-replay"
 VEC="$ROOT/fixtures/sha256.vectors"
 [ -x "$BIN" ] || { echo "ENV: $BIN is missing; run scripts/check.sh (or checks/build-relocate.sh) first" >&2; exit 2; }
 [ -f "$VEC" ] || { echo "ENV: $VEC is missing" >&2; exit 2; }
 
 if [ "$CONTROL" = 1 ]; then
-  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-sha256.XXXXXX") || exit 2
+  D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-sha256.XXXXXX") || exit 2
   trap 'rm -rf "$D"' EXIT
   # change the first hex digit of the first data line: 0 becomes 1, anything else becomes 0
   awk 'BEGIN { done = 0 }
@@ -56,7 +56,7 @@ fi
 
 if [ "$RC" != 0 ]; then
   if ! printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: '; then
-    echo "FAIL-REASON: sha256.run xkq-replay --sha256-selftest-only exited $RC"
+    echo "FAIL-REASON: sha256.run superfriendo-replay --sha256-selftest-only exited $RC"
   fi
   exit 1
 fi

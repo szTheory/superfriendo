@@ -1,8 +1,8 @@
 /*
  * boot_live_cases.h - original live-guest cases (plan 32-01; GUEST-01/02/04).
- * Included by core_tests.c only under -DXKQ_BOOT_CASES, after boot_cases.h so its static helpers
+ * Included by core_tests.c only under -DSUPERFRIENDO_BOOT_CASES, after boot_cases.h so its static helpers
  * (boot_load_env, boot_peek8/16, ppu_pixel, ppu_run_frames) are reusable. The live ROMs are built by
- * checks/boot-cases.sh and passed through XKQ_BOOT_LIVE / XKQ_BOOT_LIVE_CONTROL.
+ * checks/boot-cases.sh and passed through SUPERFRIENDO_BOOT_LIVE / SUPERFRIENDO_BOOT_LIVE_CONTROL.
  *
  * Measured timing (see fixtures/boot/inputs.spec): the 137-byte DSP-driver upload (Plan 04) extends the
  * handshake, so the first table-colour field is snes_frame_id 3 (LIVE_FIRST_VIDEO_FRAME). On the built ROM
@@ -20,7 +20,7 @@
 
 /* Advance forward to a completed-field index (snes_frame_id). Forward-only: every frame-indexed assertion
  * must run in non-decreasing order. */
-static void boot_run_to_frame(xkq_core_snes *snes, uint32_t target) {
+static void boot_run_to_frame(superfriendo_core_snes *snes, uint32_t target) {
   if (snes->state.snes_frame_id > target) case_failf("boot.live already past frame %u", target);
   ppu_run_frames(&snes->state, target - snes->state.snes_frame_id);
   if (snes->state.snes_frame_id != target) case_failf("boot.live stopped at frame %u", snes->state.snes_frame_id);
@@ -28,24 +28,24 @@ static void boot_run_to_frame(xkq_core_snes *snes, uint32_t target) {
 
 /* Load and power on a live ROM without running to the verdict, so frame 0 (before the first completed field)
  * is observable. Mirrors boot_run_to_verdict's validation. */
-static void boot_live_power_on(const char *var, xkq_core_snes **out_snes, uint8_t **out_img) {
+static void boot_live_power_on(const char *var, superfriendo_core_snes **out_snes, uint8_t **out_img) {
   uint32_t count = 0u;
   uint8_t *img = boot_load_env(var, &count);
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
   const char *refusal;
   CHECK(snes != NULL);
   CHECK(count == 32768u);
-  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, img, count);
+  refusal = superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, img, count);
   if (refusal != (const char *)0) case_failf("boot.live image refused: %s", refusal);
   *out_snes = snes;
   *out_img = img;
 }
 
 /* Does any visible pixel hold one of the four LIVE_COLOUR_* values? */
-static int boot_live_has_table_colour(const xkq_core_snes *snes) {
+static int boot_live_has_table_colour(const superfriendo_core_snes *snes) {
   uint32_t x, y;
-  for (y = 0u; y < XKQ_SNES_VISIBLE_HEIGHT; y++) {
-    for (x = 0u; x < XKQ_SNES_VISIBLE_WIDTH; x++) {
+  for (y = 0u; y < SUPERFRIENDO_SNES_VISIBLE_HEIGHT; y++) {
+    for (x = 0u; x < SUPERFRIENDO_SNES_VISIBLE_WIDTH; x++) {
       uint32_t c = ppu_pixel(&snes->state, x, y);
       if (c == 0x7C1Fu || c == 0x7FE0u || c == 0x7FFFu || c == 0x001Fu) return 1;
     }
@@ -58,9 +58,9 @@ static int boot_live_has_table_colour(const xkq_core_snes *snes) {
  * field is snes_frame_id 3 and its shadow already reads 2), so at BOOT_LIVE_FIRST_VIDEO_FRAME + 7 the guest
  * has advanced to shadow frame 9: x = (9 & 63) * 4 = 36, y = LIVE_OBJ_Y = 63, phase = 9 >> 4 = 0. */
 static void case_boot_live_report(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_LIVE", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_LIVE", &snes, &img);
   boot_run_to_frame(snes, BOOT_LIVE_FIRST_VIDEO_FRAME + 7u);
   CHECK(boot_peek8(snes, 0x1F00u) == 1u);          /* report version unchanged */
   CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);    /* verdict pass */
@@ -90,10 +90,10 @@ static void case_boot_live_report(void) {
  *     at (72,72) because the vblank CGRAM write lands after that field rendered.
  *   N=FIRST+15 (18): pixels now show guest 16 (x 64, colour 1, $7fe0) at (72,72), so the cycle is real. */
 static void case_boot_live_frame(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
   uint32_t x7, x8;
-  boot_live_power_on("XKQ_BOOT_LIVE", &snes, &img);
+  boot_live_power_on("SUPERFRIENDO_BOOT_LIVE", &snes, &img);
   /* frame 0: nothing displayed yet, so no table colour */
   boot_run_to_frame(snes, 0u);
   CHECK(!boot_live_has_table_colour(snes));
@@ -126,11 +126,11 @@ static void case_boot_live_frame(void) {
  * over the 16x16 object band (rows 64..79, columns 0..15). The shadow asserts LIVE_CONTROL_*, not LIVE_*, so
  * Plan 04 can change the live DSP values without breaking this case. */
 static void case_boot_live_frame_control(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
   uint8_t band[16][32];
   uint32_t r, c;
-  boot_run_to_verdict("XKQ_BOOT_LIVE_CONTROL", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_LIVE_CONTROL", &snes, &img);
   boot_run_to_frame(snes, BOOT_LIVE_FIRST_VIDEO_FRAME + 9u);
   /* the object is rendered (colour 0) and the band is captured at the first of two frames */
   CHECK(ppu_pixel(&snes->state, 8u, 72u) == 0x7C1Fu);
@@ -182,11 +182,11 @@ static void case_boot_live_frame_control(void) {
  * the muted $E0 FLG and the base silent payload, so every DSP assertion fails there; the base ROM's shadow
  * is the base extended block, so the shadow assertions fail there. */
 static void case_boot_live_audio(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_LIVE", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_LIVE", &snes, &img);
   boot_run_to_frame(snes, BOOT_LIVE_FIRST_VIDEO_FRAME + 7u);
-  CHECK((snes->state.snes_dsp.reg[XKQ_DSP_FLG] & 0x40u) == 0u); /* mute clear */
+  CHECK((snes->state.snes_dsp.reg[SUPERFRIENDO_DSP_FLG] & 0x40u) == 0u); /* mute clear */
   CHECK(snes->state.snes_dsp.reg[0x5Du] == 0x02u);              /* DIR page $0200 */
   CHECK(snes->state.snes_dsp.reg[0x0Cu] == 0x40u);              /* MVOL L */
   CHECK(snes->state.snes_dsp.reg[0x00u] == 0x7Fu);              /* VOLL */

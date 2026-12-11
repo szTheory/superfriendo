@@ -48,7 +48,7 @@ cleanup() { [ -z "$D" ] || rm -rf "$D"; }
 trap cleanup EXIT
 
 if [ "$CONTROL" = 1 ]; then
-  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-wasm.XXXXXX") || exit 2
+  D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-wasm.XXXXXX") || exit 2
   UNDETECTED=0
   # control NAME EXPECTED_NAME: plant into a fresh copy, run this script on it, require exit 1 naming EXPECTED_NAME.
   control() {

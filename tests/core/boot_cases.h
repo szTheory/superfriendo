@@ -1,11 +1,11 @@
 /*
  * boot_cases.h - original boot-envelope guest cases (plan 23-01; BOOT-03).
- * Included by core_tests.c only under -DXKQ_BOOT_CASES, so the required xkq-core-tests target and its
+ * Included by core_tests.c only under -DSUPERFRIENDO_BOOT_CASES, so the required superfriendo-core-tests target and its
  * inventory are unchanged (the guest ROM needs the owner-local pinned cc65, which the install-free
  * required lane must not require). The guest ROMs are the generated boot fixture built by
- * checks/boot-cases.sh and passed through the XKQ_BOOT_ROM / XKQ_BOOT_WRONG_HANDSHAKE /
- * XKQ_BOOT_WRONG_UPLOAD / XKQ_BOOT_FRAME_CONTROL / XKQ_BOOT_WRONG_REGISTER / XKQ_BOOT_TILE16 /
- * XKQ_BOOT_TILE16_CONTROL / XKQ_BOOT_MOSAIC / XKQ_BOOT_MOSAIC_CONTROL environment variables.
+ * checks/boot-cases.sh and passed through the SUPERFRIENDO_BOOT_ROM / SUPERFRIENDO_BOOT_WRONG_HANDSHAKE /
+ * SUPERFRIENDO_BOOT_WRONG_UPLOAD / SUPERFRIENDO_BOOT_FRAME_CONTROL / SUPERFRIENDO_BOOT_WRONG_REGISTER / SUPERFRIENDO_BOOT_TILE16 /
+ * SUPERFRIENDO_BOOT_TILE16_CONTROL / SUPERFRIENDO_BOOT_MOSAIC / SUPERFRIENDO_BOOT_MOSAIC_CONTROL environment variables.
  * Every expected value is a hand-derived constant (the arithmetic is in the comments) and mirrors
  * tools/boot-model.c; it is never the core's own output. Every case carries a negative control: the
  * normal case fails on each variant ROM, and each control case fails on the normal ROM
@@ -43,31 +43,31 @@ static uint8_t *boot_load_env(const char *var, uint32_t *bytes) {
   return image;
 }
 
-/* Non-mutating WRAM read through the bank-$7E mirror (never xkq_core_bus_read: this is a peek). */
-static uint32_t boot_peek8(xkq_core_snes *snes, uint32_t off) {
-  return XKQ_BUS_BYTE(xkq_core_bus_peek(&snes->state, 0x7E0000u | (off & 0xFFFFu)));
+/* Non-mutating WRAM read through the bank-$7E mirror (never superfriendo_core_bus_read: this is a peek). */
+static uint32_t boot_peek8(superfriendo_core_snes *snes, uint32_t off) {
+  return SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(&snes->state, 0x7E0000u | (off & 0xFFFFu)));
 }
-static uint32_t boot_peek16(xkq_core_snes *snes, uint32_t off) {
+static uint32_t boot_peek16(superfriendo_core_snes *snes, uint32_t off) {
   return boot_peek8(snes, off) | (boot_peek8(snes, off + 1u) << 8);
 }
 
 /* Run the guest until its S0 verdict ($600D or $DEAD) appears or the watchdog expires. The guest is
  * bounded; a run past 8 frames (8 * 1364 * 262 master clocks) is a defect, never a pass. */
-static void boot_run_to_verdict(const char *var, xkq_core_snes **out_snes, uint8_t **out_img) {
+static void boot_run_to_verdict(const char *var, superfriendo_core_snes **out_snes, uint8_t **out_img) {
   uint32_t count = 0u;
   uint8_t *img = boot_load_env(var, &count);
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
   const char *refusal;
   uint64_t start;
   uint32_t verdict = 0u;
   CHECK(snes != NULL);
   CHECK(count == 32768u);
-  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, img, count);
+  refusal = superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, img, count);
   if (refusal != (const char *)0) case_failf("boot image refused: %s", refusal);
   start = snes->state.clock;
   while (snes->state.clock - start < 8u * 1364u * 262u) {
-    uint32_t st = xkq_core_sys_run(&snes->state, snes->state.clock + 8192u);
-    if (st != XKQ_RUN_TARGET || snes->state.fault != XKQ_FAULT_NONE)
+    uint32_t st = superfriendo_core_sys_run(&snes->state, snes->state.clock + 8192u);
+    if (st != SUPERFRIENDO_RUN_TARGET || snes->state.fault != SUPERFRIENDO_FAULT_NONE)
       case_failf("boot run status=%u fault=%u pc=%04x", (unsigned)st, (unsigned)snes->state.fault,
                  (unsigned)snes->state.pc);
     verdict = boot_peek16(snes, 0x1F01u);
@@ -85,9 +85,9 @@ static void boot_run_to_verdict(const char *var, xkq_core_snes **out_snes, uint8
  * magic $424F; signature $BBAA = SIG1<<8|SIG0; command $CC; index count 18 = SPC_PAYLOAD_LEN;
  * ack $5A $A5 $C3 $3C (the payload immediates); ppu_tile_result bit 0; frame-ready 1. */
 static void case_boot_handshake(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_ROM", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_ROM", &snes, &img);
   CHECK(boot_peek8(snes, 0x1F00u) == 1u);
   CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
   CHECK(boot_peek16(snes, 0x1F03u) == 0x0000u);
@@ -110,9 +110,9 @@ static void case_boot_handshake(void) {
  * signature poll times out -> verdict $DEAD, failure bit 0 only; the handshake is skipped, so the
  * observed signature and index count stay 0. */
 static void case_boot_handshake_control(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_WRONG_HANDSHAKE", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_WRONG_HANDSHAKE", &snes, &img);
   CHECK(boot_peek8(snes, 0x1F00u) == 1u);
   CHECK(boot_peek16(snes, 0x1F01u) == 0xDEADu);
   CHECK(boot_peek16(snes, 0x1F03u) == 0x0001u);
@@ -126,9 +126,9 @@ static void case_boot_handshake_control(void) {
  * the unmodified index never matches -> verdict $DEAD, failure bit 2 only. The signature and command
  * were observed before the first bad index, so they are set; the index count stays 0. */
 static void case_boot_upload_control(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_WRONG_UPLOAD", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_WRONG_UPLOAD", &snes, &img);
   CHECK(boot_peek8(snes, 0x1F00u) == 1u);
   CHECK(boot_peek16(snes, 0x1F01u) == 0xDEADu);
   CHECK(boot_peek16(snes, 0x1F03u) == 0x0004u);
@@ -142,7 +142,7 @@ static void case_boot_upload_control(void) {
 /* Run the guest to the model-derived last static frame: video.frames = 7 (frame indices 0..6), so the
  * machine must publish its 7th frame (snes_frame_id 7). The scene is static after setup, so this frame
  * is the asserted one; an early frame would be timing-dependent. */
-static void boot_run_to_last_frame(xkq_core_snes *snes) {
+static void boot_run_to_last_frame(superfriendo_core_snes *snes) {
   uint32_t target = 7u;
   if (snes->state.snes_frame_id > target) case_failf("boot.frame already past frame %u", target);
   ppu_run_frames(&snes->state, target - snes->state.snes_frame_id);
@@ -164,9 +164,9 @@ static void boot_run_to_last_frame(xkq_core_snes *snes) {
  *   x=32, y=207 (k=12):          (10,20,17) = 10 + 640 + 17408 = 18058 = 0x468a
  *   x=32, y=223 (held k=12):     0x468a */
 static void case_boot_frame(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_ROM", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_ROM", &snes, &img);
   boot_run_to_last_frame(snes);
   /* semantic report (fixtures/boot/consts.inc) */
   CHECK(boot_peek8(snes, 0x1F00u) == 1u);
@@ -210,9 +210,9 @@ static void case_boot_frame(void) {
 /* Frame control: TM clears the BG2 (bit 1) and OBJ (bit 4) bits ($17 & $ED = $05), so those pixels fall
  * through to the backdrop. BG1 and BG3 are unchanged, so exactly the intended layers changed. */
 static void case_boot_frame_control(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_FRAME_CONTROL", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_FRAME_CONTROL", &snes, &img);
   boot_run_to_last_frame(snes);
   CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
   CHECK(boot_peek8(snes, 0x1F6Fu) == 0x05u); /* TM without BG2 and OBJ */
@@ -230,9 +230,9 @@ static void case_boot_frame_control(void) {
 /* Wrong register: the control writes CGWSEL = 0 and CGADSUB = 0, so no colour math runs. The normally
  * blended band pixel is now plain BG1; the other layers are unchanged and the guest still reports pass. */
 static void case_boot_wrong_register(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_WRONG_REGISTER", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_WRONG_REGISTER", &snes, &img);
   boot_run_to_last_frame(snes);
   CHECK(boot_peek16(snes, 0x1F01u) == 0x600Du);
   CHECK(boot_peek8(snes, 0x1F64u) == 0x00u); /* CGWSEL */
@@ -256,9 +256,9 @@ static void case_boot_wrong_register(void) {
  *   BG3 palette 2 (2bpp): CGRAM 9..11 = 0x0018 0x0300 0x6000; tile 19 is blank (a 2bpp tile has no index 4),
  *   so the +17 quadrant falls through to the backdrop CGRAM 0 = 0x6208. */
 static void case_boot_frame_tile16(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_TILE16", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_TILE16", &snes, &img);
   boot_run_to_last_frame(snes);
   /* semantic report (fixtures/boot/consts.inc) */
   CHECK(boot_peek8(snes, 0x1F00u) == 1u);
@@ -303,9 +303,9 @@ static void case_boot_frame_tile16(void) {
  * The grid is screen-anchored (origin = v - v % 6); the fetch is at the origin, the window/math at the actual
  * pixel; OBJ is never mosaicked. One 16x16 OBJ (priority 3, palette 0) sits at x 62..77, y 96..111. */
 static void case_boot_frame_mosaic(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_MOSAIC", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_MOSAIC", &snes, &img);
   boot_run_to_last_frame(snes);
   /* semantic report (fixtures/boot/consts.inc) */
   CHECK(boot_peek8(snes, 0x1F00u) == 1u);
@@ -347,9 +347,9 @@ static void case_boot_frame_mosaic(void) {
  *   BG3 palette 2 (2bpp): 0x0018 0x0300 0x6000; the +17 tile is blank -> backdrop 0x6208.
  *   BG2 probe coordinates 32/40 x 0/8: 8x8 map columns 4/5, rows 0/1, all entry 0 -> backdrop 0x6208. */
 static void case_boot_frame_tile16_control(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_TILE16_CONTROL", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_TILE16_CONTROL", &snes, &img);
   boot_run_to_last_frame(snes);
   /* semantic report (fixtures/boot/consts.inc) */
   CHECK(boot_peek8(snes, 0x1F00u) == 1u);
@@ -397,9 +397,9 @@ static void case_boot_frame_tile16_control(void) {
  *   (63,100): the 16x16 OBJ is never mosaicked -> CGRAM 129 = 0x7c1f (unchanged).
  *   (160,112): BG2/BG3 are unmosaicked -> BG3 CGRAM 5 = 0x03ff (unchanged). */
 static void case_boot_frame_mosaic_control(void) {
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *img;
-  boot_run_to_verdict("XKQ_BOOT_MOSAIC_CONTROL", &snes, &img);
+  boot_run_to_verdict("SUPERFRIENDO_BOOT_MOSAIC_CONTROL", &snes, &img);
   boot_run_to_last_frame(snes);
   /* semantic report (fixtures/boot/consts.inc) */
   CHECK(boot_peek8(snes, 0x1F00u) == 1u);

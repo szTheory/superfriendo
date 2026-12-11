@@ -4,7 +4,7 @@
 # Usage: boot-replay.sh [--control]
 # Lane: owner-local (the ROMs are generated-build-only: they need the pinned cc65 prefix from
 # scripts/cc65-toolchain.sh --install; absent -> exit 2 with the install command, never a skip).
-# Runs, through the sanitized installed consumer (xkq-replay, built once per tree state by consumer_ensure in
+# Runs, through the sanitized installed consumer (superfriendo-replay, built once per tree state by consumer_ensure in
 # scripts/lib/consumer-stamp.sh and shared with checks/scenario-replay.sh and checks/prism-replay.sh), the
 # positive variants boot, boot-tile16 and boot-mosaic. For each variant:
 #   the committed fixtures/boot/<variant>.xkqr recording with expected-<variant>.expect concatenated with
@@ -26,7 +26,7 @@ mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 W="$CHECK_OUT/boot-replay"
 BD="$ROOT/fixtures/boot"
-REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
+REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
 CONTROL=0
 case "${1:-}" in
   "") ;;

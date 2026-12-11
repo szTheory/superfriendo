@@ -6,7 +6,7 @@
 #      with the exact counts the pins say (ran = <set>.tests, fail=0, ratchet = pinned.<set>.unimplemented,
 #      pass = ran - ratchet; derived from checks/cpu-vectors.pins and checks/cpu-implemented.txt, never from a run);
 #   2. every variant of fixtures/cpu/controls.txt is built at run time from the live file with awk (no mutated copy is
-#      committed), refused when the copy equals the file (`cpuctl.unchanged`), run through the same xkq-cpu-vectors
+#      committed), refused when the copy equals the file (`cpuctl.unchanged`), run through the same superfriendo-cpu-vectors
 #      command as checks/cpu-vectors.sh, and must exit 1 with the declared token (default cpu.vector-mismatch) and,
 #      for record-level kinds, exactly one `FAIL name=` line naming the expected test and field (`*` matches any);
 #   3. every case of fixtures/cpu/parser-cases.txt replaces line 1 of a copy of the live mini file and must give
@@ -41,7 +41,7 @@ for f in "$MINI" "$SAMPLE" "$IMPL" "$PINS" "$WAIVERS" "$SPEC" "$PARSER"; do
 done
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-cpuctl.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-cpuctl.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 # shellcheck source=../scripts/lib/coretests.sh

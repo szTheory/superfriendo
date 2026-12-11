@@ -68,7 +68,7 @@ HASH_EVERY=20
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
+REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
 S0_DIR="$CHECK_OUT/fixtures/s0"
 REUSE=0
 current_row_pass() {
@@ -96,7 +96,7 @@ if [ "$REUSE" = 0 ]; then
   CHECK_OUT="$CHECK_OUT" CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash checks/build-relocate.sh || exit $?
 fi
 PASS_IMG="$S0_DIR/diag-s0-pass.sfc"
-PROFILE="$CHECK_OUT/prefix-moved/share/xkq/profiles/s0-ntsc-lorom.profile"
+PROFILE="$CHECK_OUT/prefix-moved/share/superfriendo/profiles/s0-ntsc-lorom.profile"
 
 # ---- preflight: cheap deterministic setup mistakes, before any costly work ----
 preflight() {
@@ -106,7 +106,7 @@ preflight() {
     echo "ENV: runner, S0 image or profile record missing under $CHECK_OUT" >&2; return 2; }
   [ "$(sed -n 's/^#define TRACE_PAYLOAD_BYTES \([0-9]*\)u.*/\1/p' consumer/trace.h)" = 528408 ] &&
     [ "$(sed -n 's/^#define TRACE_PAYLOAD_OFFSET \([0-9]*\)u.*/\1/p' consumer/trace.h)" = 64 ] &&
-    [ "$(sed -n 's/^#define XKQ_S0_SNAPSHOT_BYTES \([0-9]*\)u.*/\1/p' include/xkq/xkq.h)" = 528476 ] || {
+    [ "$(sed -n 's/^#define SUPERFRIENDO_S0_SNAPSHOT_BYTES \([0-9]*\)u.*/\1/p' include/superfriendo/superfriendo.h)" = 528476 ] || {
     echo "FAIL-REASON: trace.preflight payload slice constants disagree with the derived 64 + 528408 + 4 = 528476"; return 1; }
   for name in $CHECKS; do
     fn="chk_$(printf '%s' "$name" | tr '-' '_')"
@@ -157,9 +157,9 @@ trace_run() {
 FAILS=""
 fail_check() { FAILS="$FAILS $1"; echo "check $1 FAILED: $2"; }
 
-# chunk-end payload hash of a snapshot file: domain xkq-state-v0 plus NUL, then bytes 64 .. 64 + 528408
+# chunk-end payload hash of a snapshot file: domain superfriendo-state-v0 plus NUL, then bytes 64 .. 64 + 528408
 payload_hash() {
-  { printf 'xkq-state-v0\0'; tail -c +65 "$1" | head -c 528408; } | sha256_stdin
+  { printf 'superfriendo-state-v0\0'; tail -c +65 "$1" | head -c 528408; } | sha256_stdin
 }
 
 # ---- the checks; each takes the trace binary to test and records failures through fail_check ----
@@ -168,7 +168,7 @@ chk_format() {
   local msg
   msg=$(awk -F'\t' '
     function bad(m) { print "line " NR ": " m; failed = 1; exit }
-    NR == 1 { if ($0 != "xkq-trace-v0") bad("version line"); next }
+    NR == 1 { if ($0 != "superfriendo-trace-v0") bad("version line"); next }
     NR == 2 {
       if (NF != 7 || $1 !~ /^content_sha256=[0-9a-f]{64}$/ || $2 !~ /^recording_sha256=[0-9a-f]{64}$/ || $3 != "profile=s0-ntsc-lorom" ||
           $4 != "chunk=1364" || $5 != "lookahead=256" || $6 !~ /^cap=[0-9]+$/ || $7 !~ /^hash_every=[0-9]+$/) bad("identity line")
@@ -433,13 +433,13 @@ build_planted() {  # build_planted NAME : a runner from a temp copy of consumer/
   PLANT="$d"
   fn="plant_$(printf '%s' "$name" | tr '-' '_')"
   "$fn" "$d" || { echo "FAIL-REASON: trace.control-misapplied the $name plant did not change consumer/trace.h"; exit 1; }
-  obj="$CHECK_OUT/consumer-build/CMakeFiles/xkq-replay.dir"
+  obj="$CHECK_OUT/consumer-build/CMakeFiles/superfriendo-replay.dir"
   (
-    /usr/bin/cc -DXKQ_BUILD_ID=\"planted\" -DXKQ_REPLAY_TESTS=1 -I"$d/consumer" -isystem "$CHECK_OUT/prefix-moved/include" \
+    /usr/bin/cc -DSUPERFRIENDO_BUILD_ID=\"planted\" -DSUPERFRIENDO_REPLAY_TESTS=1 -I"$d/consumer" -isystem "$CHECK_OUT/prefix-moved/include" \
       -fsanitize=address,undefined -fno-sanitize-recover=all -std=c17 -Wall -Wextra -fwrapv \
       -o "$d/obj/replay.o" -c "$d/consumer/replay.c" > "$d/compile.log" 2>&1 &&
     /usr/bin/cc -fsanitize=address,undefined -fno-sanitize-recover=all "$d/obj/replay.o" "$obj/recording.c.o" "$obj/sha256.c.o" \
-      "$obj/expect.c.o" -o "$d/xkq-replay" "$CHECK_OUT/prefix-moved/lib/libxkq.a" > "$d/link.log" 2>&1 &&
+      "$obj/expect.c.o" -o "$d/superfriendo-replay" "$CHECK_OUT/prefix-moved/lib/libsuperfriendo.a" > "$d/link.log" 2>&1 &&
     cp "$CHECK_OUT/consumer-build/sha256.vectors" "$d/"
   ) || { tail -n 8 "$d/compile.log" "$d/link.log" 2>/dev/null >&2; echo "FAIL-REASON: trace.control-build the $name runner failed to build"; return 1; }
 }
@@ -501,8 +501,8 @@ done
 for p in $PLANTS; do
   want=$(plant_expect "$p")
   case " $SUBSET_PLANTS " in
-    *" $p "*) subset_checks "$PLANTROOT/$p/xkq-replay" "plant-$p" "$want" > "$WORK/plant-$p.out" 2>&1 ;;
-    *) all_checks "$PLANTROOT/$p/xkq-replay" "plant-$p" 0 > "$WORK/plant-$p.out" 2>&1 ;;
+    *" $p "*) subset_checks "$PLANTROOT/$p/superfriendo-replay" "plant-$p" "$want" > "$WORK/plant-$p.out" 2>&1 ;;
+    *) all_checks "$PLANTROOT/$p/superfriendo-replay" "plant-$p" 0 > "$WORK/plant-$p.out" 2>&1 ;;
   esac
   case " $FAILS " in
     *" $want "*) echo "control $p: caught by check $want (all failed:$FAILS)" ;;

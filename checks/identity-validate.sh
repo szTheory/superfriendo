@@ -27,11 +27,11 @@
 #   core-tests row and therefore writes `missing` for every core.* key) keeps passing; later plans add
 #   their verdicts to the same function under the same rule.
 #   All checks run before the verdict; `FAIL-REASON:` names the first failing check in the order above.
-#   --consumer PATH  consumer used for the build_id comparison (default CHECK_OUT/consumer-build/xkq-replay)
+#   --consumer PATH  consumer used for the build_id comparison (default CHECK_OUT/consumer-build/superfriendo-replay)
 #   --control        plants bad records (override, seed source, vector count, missing S0 fields) and requires
 #                    record_lint to report the precise identity tokens; with S0 rows selected, it also plants
 #                    missing, wrong-profile and wrong-content evidence artifacts; then
-#                    rebuilds the consumer from the moved prefix with -DXKQ_BUILD_ID=0000000000000000 and
+#                    rebuilds the consumer from the moved prefix with -DSUPERFRIENDO_BUILD_ID=0000000000000000 and
 #                    validates with it; must fail with identity.build-id only (the record goes to a temp
 #                    file so the real record of the passing run stays)
 # Needs the same environment as every row (CHECK_OUT, CHECK_RESULTS, CHECK_INVENTORY, CHECK_LANE,
@@ -117,9 +117,9 @@ fi
 [ -f "$RES" ] || { echo "ENV: results file not found: $RES" >&2; exit 2; }
 [ -f "$INV" ] || { echo "ENV: inventory not found: $INV" >&2; exit 2; }
 [ -n "${CHECK_RUN_ID:-}" ] || CHECK_RUN_ID=$(awk -F'\t' 'NR == 1 { print $1; exit }' "$RES")
-[ -n "$CONSUMER" ] || CONSUMER="$CHECK_OUT/consumer-build/xkq-replay"
+[ -n "$CONSUMER" ] || CONSUMER="$CHECK_OUT/consumer-build/superfriendo-replay"
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-idval.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-idval.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 FIRST="" NFAIL=0
@@ -269,14 +269,14 @@ if [ "$CONTROL" = 1 ]; then
   PM="$CHECK_OUT/prefix-moved"
   [ -d "$PM" ] || { echo "ENV: $PM is missing; run scripts/check.sh (or checks/build-relocate.sh) first" >&2; exit 2; }
   SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
-  if ! { cmake -S "$ROOT/consumer" -B "$T/foreign" -DXKQ_PREFIX="$PM" -DXKQ_BUILD_ID=0000000000000000 \
+  if ! { cmake -S "$ROOT/consumer" -B "$T/foreign" -DSUPERFRIENDO_PREFIX="$PM" -DSUPERFRIENDO_BUILD_ID=0000000000000000 \
            -DCMAKE_C_FLAGS="$SAN -ffile-prefix-map=$CHECK_OUT=check-out" &&
-         cmake --build "$T/foreign" --target xkq-replay; } > "$T/foreign.log" 2>&1; then
+         cmake --build "$T/foreign" --target superfriendo-replay; } > "$T/foreign.log" 2>&1; then
     tail -n 15 "$T/foreign.log" >&2
     echo "ENV: could not build the foreign-id consumer" >&2
     exit 2
   fi
-  CONSUMER="$T/foreign/xkq-replay"
+  CONSUMER="$T/foreign/superfriendo-replay"
   REC="$T/run-identity.txt"
 else
   REC="$OUT/run-identity.txt"
@@ -316,9 +316,9 @@ check_artifact() {  # KEY FILE
   have=$(identity_hash "$2")
   { [ "$have" != missing ] && [ "$want" = "$have" ]; } || ART_BAD="$ART_BAD $1"
 }
-check_artifact artifact.lib_plain.sha256 "$CHECK_OUT/prefix-plain/lib/libxkq.a"
-check_artifact artifact.header.sha256 "$CHECK_OUT/prefix-plain/include/xkq/xkq.h"
-check_artifact artifact.consumer.sha256 "$CHECK_OUT/consumer-build/xkq-replay"
+check_artifact artifact.lib_plain.sha256 "$CHECK_OUT/prefix-plain/lib/libsuperfriendo.a"
+check_artifact artifact.header.sha256 "$CHECK_OUT/prefix-plain/include/superfriendo/superfriendo.h"
+check_artifact artifact.consumer.sha256 "$CHECK_OUT/consumer-build/superfriendo-replay"
 if [ -z "$ART_BAD" ]; then verdict artifact identity.artifact ok
 else verdict artifact identity.artifact fail "differs or missing:$ART_BAD"; fi
 

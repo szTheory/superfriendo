@@ -112,7 +112,7 @@ check_environment() {
     tmp="$report.tmp.$$"
     umask 077
     {
-      echo 'format=xkq-ci-environment-v1'
+      echo 'format=superfriendo-ci-environment-v1'
       echo "os=$os"
       echo "arch=$arch"
       echo "bash=$BASH_VERSION"

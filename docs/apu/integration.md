@@ -4,9 +4,9 @@ IPL fidelity: original clean-room boot routine implementing the documented uploa
 
 The SPC700 core, the S-DSP model, the 64 KiB audio RAM and the clean-room boot routine of `c/apu/` are parts of the unity
 translation unit `c/core/sys.c` (`#include "../apu/spc700.c"` and `"../apu/dsp.c"`). They remain standalone units with their
-own checks (`apu-tests`, `dsp-tests`, `spc700-vectors`, `apu-purity`). All APU state lives in the fixed-size `xkq_core_sys`
+own checks (`apu-tests`, `dsp-tests`, `spc700-vectors`, `apu-purity`). All APU state lives in the fixed-size `superfriendo_core_sys`
 block (`snes_spc`, `snes_dsp`, `snes_audio_ring`, `snes_apu_cycles`, `snes_apu_dsp_n`) and is written by
-`xkq_core_sys_write_state` (`XKQ_SNES_APU_STATE_BYTES`, appended to `XKQ_SNES_APPENDED_BYTES`).
+`superfriendo_core_sys_write_state` (`SUPERFRIENDO_SNES_APU_STATE_BYTES`, appended to `SUPERFRIENDO_SNES_APPENDED_BYTES`).
 
 ## What changed for the guest
 
@@ -28,11 +28,11 @@ block (`snes_spc`, `snes_dsp`, `snes_audio_ring`, `snes_apu_cycles`, `snes_apu_d
   `samples * 32 + remainder * 32 / 2684659`; an instruction may overshoot by its length. The DSP runs one sample whenever the
   SMP cycle count has crossed the next multiple of 32 and the count model has not yet been exceeded, so frame and window sample
   counts are exactly the old model's.
-- The DSP register file is `snes_dsp.reg`. An SMP write to `$F3` is forwarded to `xkq_core_dsp_write` after the instruction;
+- The DSP register file is `snes_dsp.reg`. An SMP write to `$F3` is forwarded to `superfriendo_core_dsp_write` after the instruction;
   SMP reads of `$F3` see a mirror refreshed after every sample and every forwarded write (a read can lag a hardware-changing
   register such as ENDX by less than one sample).
 - The ring holds the last 8192 stereo S16LE pairs (`snes_audio_ring`, sample `n` in slot `n % 8192`); the facade reads the
-  samples of one advance (at most 6250 for the 4 MiB advance cap) with `xkq_core_snes_audio_copy`. The core never changes the
+  samples of one advance (at most 6250 for the 4 MiB advance cap) with `superfriendo_core_snes_audio_copy`. The core never changes the
   sample rate (`checks/apu04-native-rate.sh`).
 
 ## Limits (not claimed)

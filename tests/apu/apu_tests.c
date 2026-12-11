@@ -4,8 +4,8 @@
  * list of CASE lines with checks/apu-tests.expected (a missing, extra or renamed case fails the row).
  * Oracles are hand-derived from the documented behaviour (cycle counts of NOP, timer periods and targets, the
  * documented upload protocol); no output of another emulator is used. `dsp-source-register-access` follows M-DSP-1
- * in docs/apu/source-map.md; writable-byte readback is standalone model behavior. -DXKQ_APU_PLANT_FAILURE and
- * -DXKQ_APU_PLANT_DSP_REGISTER_FAILURE flip isolated oracles for checks/apu-tests.sh --control.
+ * in docs/apu/source-map.md; writable-byte readback is standalone model behavior. -DSUPERFRIENDO_APU_PLANT_FAILURE and
+ * -DSUPERFRIENDO_APU_PLANT_DSP_REGISTER_FAILURE flip isolated oracles for checks/apu-tests.sh --control.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -14,16 +14,16 @@
 
 #include "spc700.h"
 
-static xkq_core_spc700 core;
+static superfriendo_core_spc700 core;
 static int failed;
 static int case_failed;
-#ifdef XKQ_APU_TAP
+#ifdef SUPERFRIENDO_APU_TAP
 static unsigned tap_case;
 #endif
 
 static void check(const char *name, int cond, const char *what, long a, long b) {
   if (!cond) {
-#ifdef XKQ_APU_TAP
+#ifdef SUPERFRIENDO_APU_TAP
     printf("# FAIL %s: %s (%ld vs %ld)\n", name, what, a, b);
 #else
     printf("FAIL %s: %s (%ld vs %ld)\n", name, what, a, b);
@@ -33,7 +33,7 @@ static void check(const char *name, int cond, const char *what, long a, long b) 
 }
 static void begin(void) { case_failed = 0; }
 static void end(const char *name) {
-#ifdef XKQ_APU_TAP
+#ifdef SUPERFRIENDO_APU_TAP
   tap_case++;
   if (case_failed) { failed = 1; printf("not ok %u - %s\n", tap_case, name); }
   else printf("ok %u - %s\n", tap_case, name);
@@ -52,7 +52,7 @@ static long step_until_out(uint32_t n, uint8_t v, long limit) {
   long i;
   for (i = 0; i < limit; i++) {
     if (core.out[n] == v) return i;
-    xkq_core_spc700_step(&core);
+    superfriendo_core_spc700_step(&core);
   }
   return core.out[n] == v ? limit : -1;
 }
@@ -60,29 +60,29 @@ static long step_until_out(uint32_t n, uint8_t v, long limit) {
 /* the main-CPU side of the documented upload protocol */
 static int host_block(uint16_t addr, const uint8_t *data, uint32_t len, uint8_t cmd) {
   uint32_t i;
-  xkq_core_spc700_port_write(&core, 2, (uint8_t)(addr & 0xFFu));
-  xkq_core_spc700_port_write(&core, 3, (uint8_t)(addr >> 8));
-  xkq_core_spc700_port_write(&core, 1, 1);
-  xkq_core_spc700_port_write(&core, 0, cmd);
+  superfriendo_core_spc700_port_write(&core, 2, (uint8_t)(addr & 0xFFu));
+  superfriendo_core_spc700_port_write(&core, 3, (uint8_t)(addr >> 8));
+  superfriendo_core_spc700_port_write(&core, 1, 1);
+  superfriendo_core_spc700_port_write(&core, 0, cmd);
   if (step_until_out(0, cmd, 200) < 0) return 0;
   for (i = 0; i < len; i++) {
-    xkq_core_spc700_port_write(&core, 1, data[i]);
-    xkq_core_spc700_port_write(&core, 0, (uint8_t)i);
+    superfriendo_core_spc700_port_write(&core, 1, data[i]);
+    superfriendo_core_spc700_port_write(&core, 0, (uint8_t)i);
     if (step_until_out(0, (uint8_t)i, 200) < 0) return 0;
   }
   return 1;
 }
 static int host_exec(uint16_t addr, uint8_t cmd) {
-  xkq_core_spc700_port_write(&core, 2, (uint8_t)(addr & 0xFFu));
-  xkq_core_spc700_port_write(&core, 3, (uint8_t)(addr >> 8));
-  xkq_core_spc700_port_write(&core, 1, 0);
-  xkq_core_spc700_port_write(&core, 0, cmd);
+  superfriendo_core_spc700_port_write(&core, 2, (uint8_t)(addr & 0xFFu));
+  superfriendo_core_spc700_port_write(&core, 3, (uint8_t)(addr >> 8));
+  superfriendo_core_spc700_port_write(&core, 1, 0);
+  superfriendo_core_spc700_port_write(&core, 0, cmd);
   if (step_until_out(0, cmd, 200) < 0) return 0;
   return 1;
 }
 static void boot(void) {
-  xkq_core_spc700_init(&core);
-  xkq_core_spc700_reset(&core);
+  superfriendo_core_spc700_init(&core);
+  superfriendo_core_spc700_reset(&core);
 }
 
 /* tiny program: MOV A,#$5A; MOV $F6,A; MOV A,#$A5; MOV $F7,A; BRA self */
@@ -108,7 +108,7 @@ static void t_upload_and_execute(void) {
   check("upload-and-execute", step_until_out(1, 0xBB, 100) >= 0, "ready signature", 0, 0);
   check("upload-and-execute", host_block(0x0200, prog_marker, sizeof prog_marker, 0xCC), "block transfer", 0, 0);
   check("upload-and-execute", host_exec(0x0200, (uint8_t)(sizeof prog_marker + 1u)), "execute command acknowledged", 0, 0);
-  for (i = 0; i < 40u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 40u; i++) superfriendo_core_spc700_step(&core);
   for (i = 0; i < sizeof prog_marker; i++) check("upload-and-execute", core.ram[0x200u + i] == prog_marker[i], "uploaded byte", core.ram[0x200u + i], prog_marker[i]);
   check("upload-and-execute", core.ram[0x200u + sizeof prog_marker] == 0, "no byte past the block", core.ram[0x200u + sizeof prog_marker], 0);
   check("upload-and-execute", core.out[2] == 0x5A && core.out[3] == 0xA5, "uploaded program ran and wrote the ports", core.out[2], 0x5A);
@@ -127,7 +127,7 @@ static void t_upload_two_blocks(void) {
   check("upload-two-blocks", host_block(0x0400, b2, 4, 4), "block 2 (new header after 3 bytes)", 0, 0);
   check("upload-two-blocks", host_block(0x0200, prog_marker, sizeof prog_marker, 6), "block 3 (program)", 0, 0);
   check("upload-two-blocks", host_exec(0x0200, 12), "execute", 0, 0);
-  for (i = 0; i < 40u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 40u; i++) superfriendo_core_spc700_step(&core);
   for (i = 0; i < 3u; i++) check("upload-two-blocks", core.ram[0x300u + i] == b1[i], "block 1 byte", core.ram[0x300u + i], b1[i]);
   for (i = 0; i < 4u; i++) check("upload-two-blocks", core.ram[0x400u + i] == b2[i], "block 2 byte", core.ram[0x400u + i], b2[i]);
   check("upload-two-blocks", core.out[2] == 0x5A, "program of block 3 ran", core.out[2], 0x5A);
@@ -152,17 +152,17 @@ static void t_ports_directions(void) {
   /* MOV A,$F4; MOV $F5,A; MOV A,$F6; MOV $F7,A */
   static const uint8_t code[] = { 0xE4, 0xF4, 0xC4, 0xF5, 0xE4, 0xF6, 0xC4, 0xF7 };
   begin();
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   put(0x0200, code, sizeof code);
   core.pc = 0x0200;
-  xkq_core_spc700_port_write(&core, 0, 0x11);
-  xkq_core_spc700_port_write(&core, 2, 0x22);
-  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
-  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_port_write(&core, 0, 0x11);
+  superfriendo_core_spc700_port_write(&core, 2, 0x22);
+  superfriendo_core_spc700_step(&core); superfriendo_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core); superfriendo_core_spc700_step(&core);
   check("ports-directions", core.a == 0x22, "SMP reads what the main CPU wrote at port 2", core.a, 0x22);
-  check("ports-directions", xkq_core_spc700_port_read(&core, 1) == 0x11, "main CPU reads what the SMP wrote at port 1", xkq_core_spc700_port_read(&core, 1), 0x11);
-  check("ports-directions", xkq_core_spc700_port_read(&core, 3) == 0x22, "main CPU reads port 3", xkq_core_spc700_port_read(&core, 3), 0x22);
-  check("ports-directions", xkq_core_spc700_port_read(&core, 0) == 0, "an SMP-side port that was never written reads 0", xkq_core_spc700_port_read(&core, 0), 0);
+  check("ports-directions", superfriendo_core_spc700_port_read(&core, 1) == 0x11, "main CPU reads what the SMP wrote at port 1", superfriendo_core_spc700_port_read(&core, 1), 0x11);
+  check("ports-directions", superfriendo_core_spc700_port_read(&core, 3) == 0x22, "main CPU reads port 3", superfriendo_core_spc700_port_read(&core, 3), 0x22);
+  check("ports-directions", superfriendo_core_spc700_port_read(&core, 0) == 0, "an SMP-side port that was never written reads 0", superfriendo_core_spc700_port_read(&core, 0), 0);
   check("ports-directions", core.in[0] == 0x11 && core.ram[0xF4] == 0 && core.ram[0xF5] == 0, "the two sets are separate and not RAM", core.in[0], 0x11);
   end("ports-directions");
 }
@@ -172,35 +172,35 @@ static void t_ports_clear(void) {
   static const uint8_t code[] = { 0xE8, 0x10, 0xC4, 0xF1, 0xE8, 0x20, 0xC4, 0xF1 };
   uint32_t i;
   begin();
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   put(0x0200, code, sizeof code);
   core.pc = 0x0200;
-  for (i = 0; i < 4u; i++) xkq_core_spc700_port_write(&core, i, (uint8_t)(i + 1u));
-  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  for (i = 0; i < 4u; i++) superfriendo_core_spc700_port_write(&core, i, (uint8_t)(i + 1u));
+  superfriendo_core_spc700_step(&core); superfriendo_core_spc700_step(&core);
   check("ports-clear", core.in[0] == 0 && core.in[1] == 0, "bit 4 clears ports 0 and 1", core.in[0], 0);
   check("ports-clear", core.in[2] == 3 && core.in[3] == 4, "bit 4 leaves ports 2 and 3", core.in[2], 3);
-  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core); superfriendo_core_spc700_step(&core);
   check("ports-clear", core.in[2] == 0 && core.in[3] == 0, "bit 5 clears ports 2 and 3", core.in[2], 0);
   end("ports-clear");
 }
 
 static void run_nops(uint32_t n) {
   uint32_t i;
-  for (i = 0; i < n; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < n; i++) superfriendo_core_spc700_step(&core);
 }
 static void nop_field(void) { memset(core.ram + 0x0200, 0x00, 0x1000); core.pc = 0x0200; }
 
 static void t_timers(void) {
   static const uint8_t rd_ff[] = { 0xE5, 0xFF, 0x00 }; /* MOV A,!$00FF : the timer 2 output, which clears it */
   begin();
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   nop_field();
   core.ctl = 0x04; core.timer_target[2] = 3;
   run_nops(23); /* 46 cycles = 2 ticks of 16: stage 2, below the target */
   check("timers", core.timer_out[2] == 0, "timer 2 before the third tick", core.timer_out[2], 0);
   run_nops(1); /* 48 cycles = 3 ticks */
   check("timers", core.timer_out[2] == 1, "timer 2 output after target 3 reached", core.timer_out[2], 1);
-#ifdef XKQ_APU_PLANT_FAILURE
+#ifdef SUPERFRIENDO_APU_PLANT_FAILURE
   check("timers", core.timer_out[2] == 2, "planted wrong oracle", core.timer_out[2], 2);
 #endif
   run_nops(24);
@@ -208,12 +208,12 @@ static void t_timers(void) {
   /* reading $FF returns the output and clears it */
   put(0x0200, rd_ff, sizeof rd_ff);
   core.pc = 0x0200;
-  xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core);
   check("timers", core.a == 2, "the read returns the output", core.a, 2);
   check("timers", core.timer_out[2] == 0, "the read clears the output", core.timer_out[2], 0);
 
   /* timer 0: 128-cycle period, target 2 -> output 1 after 256 cycles = 128 NOPs */
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   nop_field();
   core.ctl = 0x01; core.timer_target[0] = 2;
   run_nops(127);
@@ -222,14 +222,14 @@ static void t_timers(void) {
   check("timers", core.timer_out[0] == 1, "timer 0 after 256 cycles", core.timer_out[0], 1);
 
   /* disabled timers do not count */
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   nop_field();
   core.timer_target[1] = 1;
   run_nops(300);
   check("timers", core.timer_out[1] == 0 && core.timer_stage[1] == 0, "a disabled timer stays at 0", core.timer_out[1], 0);
 
   /* target 0 means 256 ticks: timer 2, 256 ticks of 16 cycles = 4096 cycles = 2048 NOPs */
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   nop_field();
   core.ctl = 0x04; core.timer_target[2] = 0;
   run_nops(2047);
@@ -238,7 +238,7 @@ static void t_timers(void) {
   check("timers", core.timer_out[2] == 1, "target 0 after 256 ticks", core.timer_out[2], 1);
 
   /* the output is 4 bits wide: target 1 on timer 2 counts once per 16 cycles = 8 NOPs; 16 counts wrap to 0 */
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   nop_field();
   core.ctl = 0x04; core.timer_target[2] = 1;
   run_nops(8 * 15);
@@ -252,15 +252,15 @@ static void t_timer_enable_edge(void) {
   /* MOV A,#4; MOV $F1,A: a 0 to 1 transition of the enable bit restarts the counters */
   static const uint8_t code[] = { 0xE8, 0x04, 0xC4, 0xF1 };
   begin();
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   put(0x0200, code, sizeof code);
   core.pc = 0x0200;
   core.timer_stage[2] = 5; core.timer_out[2] = 7;
-  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core); superfriendo_core_spc700_step(&core);
   check("timer-enable-edge", core.timer_stage[2] == 0 && core.timer_out[2] == 0, "enable edge clears stage and output", core.timer_stage[2], 0);
   core.timer_stage[2] = 5; core.timer_out[2] = 7;
   core.pc = 0x0200;
-  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core); superfriendo_core_spc700_step(&core);
   check("timer-enable-edge", core.timer_stage[2] == 5 && core.timer_out[2] == 7, "rewriting an already-set enable bit changes nothing", core.timer_stage[2], 5);
   end("timer-enable-edge");
 }
@@ -274,22 +274,22 @@ static void t_rom_overlay(void) {
   boot();
   put(0x0200, read_rom, sizeof read_rom);
   core.pc = 0x0200;
-  xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core);
   check("rom-overlay", core.a == 0xCD, "$FFC0 reads the boot ROM while enabled", core.a, 0xCD);
   put(0x0210, write_ram, sizeof write_ram);
   core.pc = 0x0210;
-  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core); superfriendo_core_spc700_step(&core);
   check("rom-overlay", core.ram[0xFFC0] == 0x55, "a write reaches the RAM beneath", core.ram[0xFFC0], 0x55);
   put(0x0200, read_rom, sizeof read_rom);
   core.pc = 0x0200;
-  xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core);
   check("rom-overlay", core.a == 0xCD, "the ROM still reads after the write", core.a, 0xCD);
   put(0x0220, off, sizeof off);
   core.pc = 0x0220;
-  xkq_core_spc700_step(&core); xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core); superfriendo_core_spc700_step(&core);
   put(0x0200, read_rom, sizeof read_rom);
   core.pc = 0x0200;
-  xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core);
   check("rom-overlay", core.a == 0x55, "with CONTROL bit 7 clear $FFC0 reads the RAM", core.a, 0x55);
   end("rom-overlay");
 }
@@ -300,13 +300,13 @@ static void t_dsp_register_passthrough(void) {
                                   0xE8, 0x80, 0xC4, 0xF2, 0xE8, 0x99, 0xC4, 0xF3 };
   uint32_t i;
   begin();
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   put(0x0200, code, sizeof code);
   core.pc = 0x0200;
-  for (i = 0; i < 6u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 6u; i++) superfriendo_core_spc700_step(&core);
   check("dsp-register-passthrough", core.dsp_reg[0x4C] == 0x12, "$F3 writes the addressed register", core.dsp_reg[0x4C], 0x12);
   check("dsp-register-passthrough", core.a == 0x12, "$F3 reads it back", core.a, 0x12);
-  for (i = 0; i < 4u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 4u; i++) superfriendo_core_spc700_step(&core);
   check("dsp-register-passthrough", core.dsp_addr == 0x80, "$F2 holds the address", core.dsp_addr, 0x80);
   for (i = 0; i < 128u; i++) if (i != 0x4Cu) check("dsp-register-passthrough", core.dsp_reg[i] == 0, "an address with bit 7 set writes nothing", i, core.dsp_reg[i]);
   end("dsp-register-passthrough");
@@ -328,42 +328,42 @@ static void t_dsp_source_register_access(void) {
   };
   uint32_t i;
   long expected_voll = 0x20;
-#ifdef XKQ_APU_PLANT_DSP_REGISTER_FAILURE
+#ifdef SUPERFRIENDO_APU_PLANT_DSP_REGISTER_FAILURE
   expected_voll = 0x21;
 #endif
   begin();
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   put(0x0200, code, sizeof code);
   core.pc = 0x0200;
 
-  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 2u; i++) superfriendo_core_spc700_step(&core);
   check("dsp-source-register-access", core.dsp_addr == 0x00 && core.dsp_reg[0] == 0 && core.dsp_reg[1] == 0,
         "selecting $00 changes no register byte", core.dsp_addr, 0x00);
-  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 2u; i++) superfriendo_core_spc700_step(&core);
   check("dsp-source-register-access", core.dsp_reg[0] == 0x20 && core.dsp_reg[1] == 0,
         "write $20 targets $00 and preserves $01", core.dsp_reg[0], 0x20);
 
-  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 2u; i++) superfriendo_core_spc700_step(&core);
   check("dsp-source-register-access", core.dsp_addr == 0x01 && core.dsp_reg[0] == 0x20 && core.dsp_reg[1] == 0,
         "selecting $01 preserves both register bytes", core.dsp_addr, 0x01);
-  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 2u; i++) superfriendo_core_spc700_step(&core);
   check("dsp-source-register-access", core.dsp_reg[0] == 0x20 && core.dsp_reg[1] == 0xA5,
         "write $A5 targets $01 and preserves $00", core.dsp_reg[1], 0xA5);
 
-  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 2u; i++) superfriendo_core_spc700_step(&core);
   check("dsp-source-register-access", core.dsp_addr == 0x00 && core.dsp_reg[0] == 0x20 && core.dsp_reg[1] == 0xA5,
         "reselecting $00 preserves both register bytes", core.dsp_addr, 0x00);
-  xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core);
   check("dsp-source-register-access", core.a == expected_voll,
         "reselected $00 reads $20", core.a, expected_voll);
 
-  for (i = 0; i < 2u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 2u; i++) superfriendo_core_spc700_step(&core);
   check("dsp-source-register-access", core.dsp_addr == 0x01 && core.dsp_reg[0] == 0x20 && core.dsp_reg[1] == 0xA5,
         "reselecting $01 preserves both register bytes", core.dsp_addr, 0x01);
-  xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core);
   check("dsp-source-register-access", core.a == 0xA5, "reselected $01 reads $A5", core.a, 0xA5);
 
-  for (i = 0; i < 4u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 4u; i++) superfriendo_core_spc700_step(&core);
   check("dsp-source-register-access", core.dsp_addr == 0x80, "high-bit $F2 selection is retained", core.dsp_addr, 0x80);
   for (i = 0; i < 128u; i++) {
     long expected = i == 0 ? 0x20 : (i == 1 ? 0xA5 : 0);
@@ -378,32 +378,32 @@ static void t_aram_map(void) {
   static const uint8_t code[] = { 0xE8, 0x77, 0xC4, 0xF8, 0xC4, 0xF9, 0xC5, 0x00, 0x01, 0xC4, 0xF4 };
   uint32_t i;
   begin();
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   put(0x0200, code, sizeof code);
   core.pc = 0x0200;
-  for (i = 0; i < 5u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 5u; i++) superfriendo_core_spc700_step(&core);
   check("aram-map", core.ram[0xF8] == 0x77 && core.ram[0xF9] == 0x77, "$F8 and $F9 are plain RAM", core.ram[0xF8], 0x77);
   check("aram-map", core.ram[0x0100] == 0x77, "$0100 is RAM", core.ram[0x0100], 0x77);
   check("aram-map", core.ram[0xF4] == 0, "a write to $F4 does not reach RAM", core.ram[0xF4], 0);
   check("aram-map", core.out[0] == 0x77, "a write to $F4 reaches the output latch", core.out[0], 0x77);
   /* flat mode: every address is plain RAM */
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   core.flat = 1;
   put(0x0200, code, sizeof code);
   core.pc = 0x0200;
-  for (i = 0; i < 5u; i++) xkq_core_spc700_step(&core);
+  for (i = 0; i < 5u; i++) superfriendo_core_spc700_step(&core);
   check("aram-map", core.ram[0xF4] == 0x77 && core.out[0] == 0, "flat mode keeps the plain RAM map", core.ram[0xF4], 0x77);
   end("aram-map");
 }
 
 /* One instruction in flat mode: A, X, Y and PSW preset, `op` at $0300, one step. */
 static void run_one(uint8_t op, uint8_t a, uint8_t x, uint8_t y, uint8_t psw) {
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   core.flat = 1;
   core.ram[0x0300] = op;
   core.pc = 0x0300;
   core.a = a; core.x = x; core.y = y; core.psw = psw;
-  xkq_core_spc700_step(&core);
+  superfriendo_core_spc700_step(&core);
 }
 
 /* DIV YA,X (W1 gap closure; hand-derived from the documented operation). H = (Y & $F) >= (X & $F), V = Y >= X, N and Z
@@ -413,21 +413,21 @@ static void t_div_ya_x(void) {
   begin();
   /* Y:A = $0400, X = 5: 1024 = 204*5 + 4 -> A = $CC, Y = 4; 4 < 5 so V = 0 and H = (4 >= 5) = 0; N from $CC */
   run_one(0x9E, 0x00, 0x05, 0x04, 0x00);
-  check("div-ya-x", core.a == 0xCC && core.y == 0x04 && core.psw == XKQ_SPC700_PSW_N, "Y just below X: no V", core.psw, XKQ_SPC700_PSW_N);
+  check("div-ya-x", core.a == 0xCC && core.y == 0x04 && core.psw == SUPERFRIENDO_SPC700_PSW_N, "Y just below X: no V", core.psw, SUPERFRIENDO_SPC700_PSW_N);
   /* Y:A = $0500, X = 5: 1280 = 256*5 -> A = 0 (quotient low byte), Y = 0; Y == X sets V; H = (5 >= 5) = 1; Z from A */
   run_one(0x9E, 0x00, 0x05, 0x05, 0x00);
   check("div-ya-x", core.a == 0x00 && core.y == 0x00 &&
-        core.psw == (XKQ_SPC700_PSW_V | XKQ_SPC700_PSW_H | XKQ_SPC700_PSW_Z), "Y equal to X sets V", core.psw, 0x4A);
+        core.psw == (SUPERFRIENDO_SPC700_PSW_V | SUPERFRIENDO_SPC700_PSW_H | SUPERFRIENDO_SPC700_PSW_Z), "Y equal to X sets V", core.psw, 0x4A);
   /* Y:A = $9034, X = $20: Y >= 2X, overflow formula: YA - X*512 = $9034 - $4000 = 20532; 256 - X = 224;
      20532 = 91*224 + 148, so A = 255 - 91 = 164 = $A4 and Y = 32 + 148 = 180 = $B4; V = 1; H = (0 >= 0) = 1; N from $A4 */
   run_one(0x9E, 0x34, 0x20, 0x90, 0x00);
   check("div-ya-x", core.a == 0xA4 && core.y == 0xB4 &&
-        core.psw == (XKQ_SPC700_PSW_V | XKQ_SPC700_PSW_H | XKQ_SPC700_PSW_N), "overflow formula", core.psw, 0xC8);
+        core.psw == (SUPERFRIENDO_SPC700_PSW_V | SUPERFRIENDO_SPC700_PSW_H | SUPERFRIENDO_SPC700_PSW_N), "overflow formula", core.psw, 0xC8);
   /* Y:A = $4000, X = $20: Y == 2X is already the overflow branch: YA - X*512 = 0, so A = 255 - 0 = $FF and Y = 32 + 0 = $20;
      V = 1; H = (0 >= 0) = 1; N from $FF (the normal branch would give A = 512 & $FF = 0, Y = 0) */
   run_one(0x9E, 0x00, 0x20, 0x40, 0x00);
   check("div-ya-x", core.a == 0xFF && core.y == 0x20 &&
-        core.psw == (XKQ_SPC700_PSW_V | XKQ_SPC700_PSW_H | XKQ_SPC700_PSW_N), "Y equal to 2X takes the overflow branch", core.psw, 0xC8);
+        core.psw == (SUPERFRIENDO_SPC700_PSW_V | SUPERFRIENDO_SPC700_PSW_H | SUPERFRIENDO_SPC700_PSW_N), "Y equal to 2X takes the overflow branch", core.psw, 0xC8);
   end("div-ya-x");
 }
 
@@ -438,10 +438,10 @@ static void t_daa_das(void) {
   begin();
   /* DAA, A = $9A, C = 0, H = 0: $9A > $99 so A = $FA and C = 1; low nibble $A > 9 so A = $100 -> $00; Z set */
   run_one(0xDF, 0x9A, 0x00, 0x00, 0x00);
-  check("daa-das", core.a == 0x00 && core.psw == (XKQ_SPC700_PSW_C | XKQ_SPC700_PSW_Z), "DAA $9A", core.a, 0x00);
+  check("daa-das", core.a == 0x00 && core.psw == (SUPERFRIENDO_SPC700_PSW_C | SUPERFRIENDO_SPC700_PSW_Z), "DAA $9A", core.a, 0x00);
   /* DAA, A = $99, C = 0, H = 0: neither adjust applies, A stays $99 (N set) */
   run_one(0xDF, 0x99, 0x00, 0x00, 0x00);
-  check("daa-das", core.a == 0x99 && core.psw == XKQ_SPC700_PSW_N, "DAA $99 unchanged", core.a, 0x99);
+  check("daa-das", core.a == 0x99 && core.psw == SUPERFRIENDO_SPC700_PSW_N, "DAA $99 unchanged", core.a, 0x99);
   /* DAA, A = $0A, C = 0, H = 0: low nibble $A > 9 so A = $10; no carry */
   run_one(0xDF, 0x0A, 0x00, 0x00, 0x00);
   check("daa-das", core.a == 0x10 && core.psw == 0x00, "DAA low nibble $A", core.a, 0x10);
@@ -450,16 +450,16 @@ static void t_daa_das(void) {
   check("daa-das", core.a == 0x09 && core.psw == 0x00, "DAA low nibble 9", core.a, 0x09);
   /* DAS, A = $9A, C = 1, H = 1: only A > $99 applies the first step: A = $3A, C = 0; second step: !H false but the low
      nibble $A > 9 so A = $34; H stays set, N and Z clear */
-  run_one(0xBE, 0x9A, 0x00, 0x00, XKQ_SPC700_PSW_C | XKQ_SPC700_PSW_H);
-  check("daa-das", core.a == 0x34 && core.psw == XKQ_SPC700_PSW_H, "DAS $9A", core.a, 0x34);
+  run_one(0xBE, 0x9A, 0x00, 0x00, SUPERFRIENDO_SPC700_PSW_C | SUPERFRIENDO_SPC700_PSW_H);
+  check("daa-das", core.a == 0x34 && core.psw == SUPERFRIENDO_SPC700_PSW_H, "DAS $9A", core.a, 0x34);
   /* DAS, A = $99, C = 1, H = 1: no adjustment, A stays $99 (N set), C and H stay set */
-  run_one(0xBE, 0x99, 0x00, 0x00, XKQ_SPC700_PSW_C | XKQ_SPC700_PSW_H);
-  check("daa-das", core.a == 0x99 && core.psw == (XKQ_SPC700_PSW_C | XKQ_SPC700_PSW_H | XKQ_SPC700_PSW_N), "DAS $99 unchanged", core.a, 0x99);
+  run_one(0xBE, 0x99, 0x00, 0x00, SUPERFRIENDO_SPC700_PSW_C | SUPERFRIENDO_SPC700_PSW_H);
+  check("daa-das", core.a == 0x99 && core.psw == (SUPERFRIENDO_SPC700_PSW_C | SUPERFRIENDO_SPC700_PSW_H | SUPERFRIENDO_SPC700_PSW_N), "DAS $99 unchanged", core.a, 0x99);
   end("daa-das");
 }
 
 int main(void) {
-#ifdef XKQ_APU_TAP
+#ifdef SUPERFRIENDO_APU_TAP
   puts("TAP version 13");
 #endif
   t_boot_signature();
@@ -476,7 +476,7 @@ int main(void) {
   t_aram_map();
   t_div_ya_x();
   t_daa_das();
-#ifdef XKQ_APU_TAP
+#ifdef SUPERFRIENDO_APU_TAP
   printf("1..%u\n", tap_case);
   return failed ? 1 : 0;
 #else

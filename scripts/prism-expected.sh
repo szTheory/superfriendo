@@ -13,7 +13,7 @@ CC=${CC:-clang}
 RUNS="short wm hd m7"
 
 command -v "$CC" >/dev/null 2>&1 || { echo "prism-expected: C17 compiler is unavailable: $CC" >&2; exit 2; }
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-prism-expected.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-prism-expected.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 "$CC" -std=c17 -O2 -Wall -Wextra -Werror -pedantic -o "$T/model" "$ROOT/tools/prism-model.c" || exit 2
 model() { "$T/model" "$PD/consts.inc" "$PD/inputs.spec" "$PD/assets.spec" "$@"; }

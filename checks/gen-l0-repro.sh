@@ -26,7 +26,7 @@ MAGIC=$(awk -F'\t' '$1 == "content_magic" { print $3 }' docs/identifiers.tsv)
 [ -n "$MAGIC" ] || { echo "ENV: content_magic missing from docs/identifiers.tsv" >&2; exit 2; }
 
 if [ "$CONTROL" = 1 ]; then
-  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-genl0.XXXXXX") || exit 2
+  D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-genl0.XXXXXX") || exit 2
   trap 'rm -rf "$D"' EXIT
 else
   mkdir -p "$CHECK_OUT/fixtures" || exit 2

@@ -150,8 +150,8 @@ EOF
 # coverage REPORT: the independent pass; prints `claims.report-uncovered ID WHAT` lines, returns 1 if any.
 coverage() {
   local rep=$1 bad=0 f id d s rung profile statement line sec ids cid
-  sec=$(mktemp "${TMPDIR:-/tmp}/xkq-claimsec.XXXXXX") || return 2
-  ids=$(mktemp "${TMPDIR:-/tmp}/xkq-claimids.XXXXXX") || { rm -f "$sec"; return 2; }
+  sec=$(mktemp "${TMPDIR:-/tmp}/superfriendo-claimsec.XXXXXX") || return 2
+  ids=$(mktemp "${TMPDIR:-/tmp}/superfriendo-claimids.XXXXXX") || { rm -f "$sec"; return 2; }
   for d in "$CLAIMS_DIR" "$CLAIMS_DIR/owner-local"; do
     for f in $(list_claims "$d"); do
       id=$(sed -n 's/^id=//p' "$f" | head -n 1)
@@ -183,7 +183,7 @@ EOF2
 
 check() {
   local tmp out rc
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-claimsrep.XXXXXX") || { echo "ENV: mktemp failed" >&2; return 2; }
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-claimsrep.XXXXXX") || { echo "ENV: mktemp failed" >&2; return 2; }
   [ -f "$INV" ] || { echo "ENV: $INV is missing" >&2; rm -rf "$tmp"; return 2; }
   [ -f "$REPORT" ] || { echo "ENV: $REPORT is missing" >&2; rm -rf "$tmp"; return 2; }
   if [ "$COVERAGE_ONLY" = 0 ]; then
@@ -227,7 +227,7 @@ scenario_rejected() {
 
 control() {
   local t missed=""
-  t=$(mktemp -d "${TMPDIR:-/tmp}/xkq-claimsctl.XXXXXX") || { echo "ENV: mktemp failed" >&2; return 2; }
+  t=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-claimsctl.XXXXXX") || { echo "ENV: mktemp failed" >&2; return 2; }
   [ -f "$REPORT" ] && [ -d "$CLAIMS_DIR" ] || { echo "ENV: report or claims dir missing" >&2; rm -rf "$t"; return 2; }
   cp -R "$CLAIMS_DIR" "$t/claims" && cp "$REPORT" "$t/report.md" || { echo "ENV: copy failed" >&2; rm -rf "$t"; return 2; }
 

@@ -24,9 +24,9 @@
  *          live.audio-nonzero, live.audio-rms and live.audio-tone for their own reasons.
  *   selftest  synthetic in-memory buffers exercise every positive rule and every refusal reason.
  *
- * The video format is 15-bit colour, one uint16_t per pixel, little-endian (XKQ_VIDEO_FORMAT_15BIT_LE),
+ * The video format is 15-bit colour, one uint16_t per pixel, little-endian (SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE),
  * 256x224, so one frame is LIVE_VIDEO_WIDTH * LIVE_VIDEO_HEIGHT * 2 bytes. The audio format is signed
- * 16-bit little-endian interleaved stereo (XKQ_AUDIO_FORMAT_S16LE_STEREO) at LIVE_AUDIO_RATE.
+ * 16-bit little-endian interleaved stereo (SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO) at LIVE_AUDIO_RATE.
  *
  * Every refusal prints a stable `FAIL-REASON: live.*` line and exits 1 (malformed evidence) or 2
  * (an unreadable file or a bad invocation). A malformed file is refused BEFORE any indexing.

@@ -54,7 +54,7 @@
 # sram-import-size: the import length test `size != 48 + n + 4` becomes `size <`, so longer files pass the length test.
 #   Killed: sram.import-refusals (the 2101-byte row now fails the trailer CRC test: sram.crc instead of sram.length; the other length
 #   rows are all shorter than 2100 and still refused). Not killed: every other case imports only 2100-byte files or none.
-# sram-zero-fill: the zero-fill bound XKQ_SNES_SRAM_MAX_BYTES becomes 0x4000, so array indices from 0x4000 keep what they held before
+# sram-zero-fill: the zero-fill bound SUPERFRIENDO_SNES_SRAM_MAX_BYTES becomes 0x4000, so array indices from 0x4000 keep what they held before
 #   the power-on. Killed only by cases that leave a non-zero byte at index 0x4000 or above before a power-on and then check the whole
 #   array: sram.zero-fill-reload (all 32768 set to 0xFF, then reloaded) and cart.power-on-cart-fields (envelope filled with 0xA5, then
 #   power-on and a check of all 32768 bytes; it sweeps every case like all others, 12-01 finding). Not killed: sram.guest-controls
@@ -68,5 +68,5 @@ sram-f0-alias	c/core/bus.inc	&& bank < 0xF0u)	&& bank < 0xF1u)	core=sram.guest-c
 sram-size-shift	c/core/sys.c	1024u << rom[0x7FD8u]	2048u << rom[0x7FD8u]	core=sram.export-import-identity,sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.import-gate,sram.import-refusals,sram.validate-pairs,sram.window-map,sram.window-tracer,sram.zero-fill-reload
 sram-type-mismatch	c/core/sys.c	(rom[0x7FD6u] == 0x00u) != (rom[0x7FD8u] == 0u)	(rom[0x7FD6u] == 0x00u) != (rom[0x7FD6u] == 0u)	core=sram.validate-pairs
 sram-import-size	c/core/sram.inc	size != SRAM_HEADER_BYTES + n + SRAM_TRAILER_BYTES	size < SRAM_HEADER_BYTES + n + SRAM_TRAILER_BYTES	core=sram.import-refusals
-sram-zero-fill	c/core/sys.c	i < XKQ_SNES_SRAM_MAX_BYTES; i++) snes->cart.sram[i] = 0u;	i < 0x4000u; i++) snes->cart.sram[i] = 0u;	core=cart.power-on-cart-fields,sram.zero-fill-reload
+sram-zero-fill	c/core/sys.c	i < SUPERFRIENDO_SNES_SRAM_MAX_BYTES; i++) snes->cart.sram[i] = 0u;	i < 0x4000u; i++) snes->cart.sram[i] = 0u;	core=cart.power-on-cart-fields,sram.zero-fill-reload
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-

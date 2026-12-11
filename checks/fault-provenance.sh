@@ -1,7 +1,7 @@
 #!/bin/bash
 # checks/fault-provenance.sh - runner first-fault output proof (Phase 31, FAULT-04).
-# The positive path ensures the uninstalled XKQ_REPLAY_TESTS consumer build and the original S0
-# images, then runs `xkq-replay --fault-selftest`: it loads a real S0 machine, drives the production
+# The positive path ensures the uninstalled SUPERFRIENDO_REPLAY_TESTS consumer build and the original S0
+# images, then runs `superfriendo-replay --fault-selftest`: it loads a real S0 machine, drives the production
 # advance-failure function (runner_advance_failure) with a forced first-fault record, and asserts one
 # deterministic FAULT line, fault.tsv and fault-trace.tsv, and that output_abort preserves the
 # directory with no output.cleanup line. A missing line, file, directory or a published run.manifest
@@ -27,7 +27,7 @@ esac
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
+REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
 S0_DIR="$CHECK_OUT/fixtures/s0"
 REUSE_CURRENT_PREREQUISITES=0
 current_row_pass() {
@@ -92,7 +92,7 @@ if [ "$CONTROL" = 0 ]; then
     [ -s "$OUT/$f" ] || { echo "FAIL-REASON: fault.provenance-missing $f is absent"; exit 1; }
   done
   [ ! -e "$OUT/run.manifest" ] || { echo 'FAIL-REASON: fault.provenance-missing a failed advance published run.manifest'; exit 1; }
-  [ "$(sed -n '1p' "$OUT/fault.tsv")" = 'xkq-fault-v0' ] || {
+  [ "$(sed -n '1p' "$OUT/fault.tsv")" = 'superfriendo-fault-v0' ] || {
     echo 'FAIL-REASON: fault.provenance-missing fault.tsv format id is wrong'
     exit 1
   }
@@ -106,7 +106,7 @@ if [ "$CONTROL" = 0 ]; then
     echo 'FAIL-REASON: fault.provenance-missing fault.tsv value row is wrong'
     exit 1
   }
-  [ "$(sed -n '1p' "$OUT/fault-trace.tsv")" = 'xkq-fault-trace-v0' ] || {
+  [ "$(sed -n '1p' "$OUT/fault-trace.tsv")" = 'superfriendo-fault-trace-v0' ] || {
     echo 'FAIL-REASON: fault.provenance-missing fault-trace.tsv format id is wrong'
     exit 1
   }

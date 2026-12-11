@@ -8,7 +8,7 @@ CHECK_OUT=${CHECK_OUT:-build/check/work}
 MODE=${1:-}
 if [ "$#" -gt 1 ]; then echo 'usage: checks/s0-source.sh [--control|--tdd]' >&2; exit 2; fi
 case "$MODE" in ''|--control|--tdd) ;; *) echo 'usage: checks/s0-source.sh [--control|--tdd]' >&2; exit 2 ;; esac
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-s0-source.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-s0-source.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 TARGET_TEST='S0 source emits distinct guest PASS and FAIL images'

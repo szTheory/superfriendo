@@ -43,7 +43,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-boot-live.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-boot-live.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 # ============================ install-free preflight (Plan 02) ============================
@@ -128,7 +128,7 @@ CHECK_OUT=${CHECK_OUT:-build/check/work}
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 W="$CHECK_OUT/boot-live"
-REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
+REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
 TOOL="$W/boot-live-analyze"
 CC=${CC:-clang}
 

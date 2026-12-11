@@ -61,13 +61,13 @@ jobs:
           /usr/bin/printf '%s  %s\n' '2ba944badd13923d5403ecd413fb9e53513363c748905299ed331557b80b39ff' "$formula_path" \
             | /usr/bin/shasum -a 256 --check -
           echo "LLVM-STEP: local tap"
-          brew tap-new --no-git xkq/local
+          brew tap-new --no-git superfriendo/local
           # Trust is limited to this freshly created local tap, which holds only the sha256-verified formula.
-          brew trust xkq/local
-          tap_dir=$(brew --repository xkq/local)
+          brew trust superfriendo/local
+          tap_dir=$(brew --repository superfriendo/local)
           mkdir -p "$tap_dir/Formula"
           cp "$formula_path" "$tap_dir/Formula/llvm@21.rb"
-          formula_ref=xkq/local/llvm@21
+          formula_ref=superfriendo/local/llvm@21
           echo "LLVM-STEP: bottle cache path"
           bottle_cache=$(brew --cache --force-bottle "$formula_ref")
           # This is an anonymous, read-only token for the public bottle, not an owner credential.

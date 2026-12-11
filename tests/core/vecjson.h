@@ -27,8 +27,8 @@
  * Every refusal is a static string "vec.ID" and *col receives the 1-based column of the offending byte;
  * success returns NULL.
  */
-#ifndef XKQ_VECJSON_H
-#define XKQ_VECJSON_H
+#ifndef SUPERFRIENDO_VECJSON_H
+#define SUPERFRIENDO_VECJSON_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -68,4 +68,4 @@ typedef struct vec_test {
 /* Parse one line of `len` bytes (no LF). Returns NULL on success or a static refusal id with *col set. */
 const char *vec_parse_line(const uint8_t *buf, size_t len, vec_test *out, size_t *col);
 
-#endif /* XKQ_VECJSON_H */
+#endif /* SUPERFRIENDO_VECJSON_H */

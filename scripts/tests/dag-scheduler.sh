@@ -300,7 +300,7 @@ case_real_rows() {  # opt-in: real rows through a scratch inventory at --workers
     { fail real-rows "results.tsv ids are not in inventory order"; return; }
   # fallback guard: no producer ran again inside the workers-3 run
   run=$(ls -d "$W"/w4/[0-9]*T*Z-* | head -n 1)
-  for p in "gen-l0-repro fixtures/diag-l0.bin" "build-relocate .xkq-relocate-receipt"; do
+  for p in "gen-l0-repro fixtures/diag-l0.bin" "build-relocate .superfriendo-relocate-receipt"; do
     set -- $p
     local ep end mt
     ep=$(date -u -j -f '%Y%m%dT%H%M%SZ' "$(basename "$run" | sed 's/-[0-9]*$//')" +%s 2>/dev/null)

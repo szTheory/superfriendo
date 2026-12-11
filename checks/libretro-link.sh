@@ -1,5 +1,5 @@
 #!/bin/bash
-# checks/libretro-link.sh - first proof that the normal relocated xkq package can back an arm64 module.
+# checks/libretro-link.sh - first proof that the normal relocated superfriendo package can back an arm64 module.
 set -u
 LC_ALL=C
 export LC_ALL
@@ -7,7 +7,7 @@ export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 # Ambient frame-export values must never write files during the export-set audit.
-unset XKQ_LIBRETRO_FRAME_EXPORT_RGB565
+unset SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565
 
 MODE=full
 CONTROL=0
@@ -102,7 +102,7 @@ elif [ -n "${CHECK_OUT:-}" ]; then
 else
   TEMP_BASE=${TMPDIR:-/tmp}
   [ -d "$TEMP_BASE" ] || { echo 'ENV: libretro.link temporary base is unavailable' >&2; exit 2; }
-  WORK=$(mktemp -d "$TEMP_BASE/xkq-libretro-link.XXXXXX") || {
+  WORK=$(mktemp -d "$TEMP_BASE/superfriendo-libretro-link.XXXXXX") || {
     echo 'ENV: libretro.link could not create task-owned temporary directory' >&2
     exit 2
   }
@@ -155,7 +155,7 @@ if ! run_logged root-configure cmake -S "$ROOT" -B "$ROOT_BUILD" \
   echo 'FAIL-REASON: libretro.link-root-configure-failed' >&2
   exit 1
 fi
-if ! run_logged root-build cmake --build "$ROOT_BUILD" --target xkq-run; then
+if ! run_logged root-build cmake --build "$ROOT_BUILD" --target superfriendo-run; then
   echo 'FAIL-REASON: libretro.link-root-build-failed' >&2
   exit 1
 fi
@@ -164,10 +164,10 @@ if ! run_logged root-install cmake --install "$ROOT_BUILD" --prefix "$STAGED"; t
   exit 1
 fi
 for package_file in \
-  "$STAGED/lib/cmake/xkq/xkqConfig.cmake" \
-  "$STAGED/lib/libxkq.a" \
-  "$STAGED/include/xkq/xkq.h" \
-  "$STAGED/bin/xkq-run"; do
+  "$STAGED/lib/cmake/superfriendo/superfriendoConfig.cmake" \
+  "$STAGED/lib/libsuperfriendo.a" \
+  "$STAGED/include/superfriendo/superfriendo.h" \
+  "$STAGED/bin/superfriendo-run"; do
   [ -f "$package_file" ] || {
     echo 'FAIL-REASON: libretro.link-installed-package-incomplete' >&2
     exit 1
@@ -175,7 +175,7 @@ for package_file in \
 done
 [ ! -e "$MOVED" ] || { echo 'ENV: libretro.link moved prefix unexpectedly exists' >&2; exit 2; }
 mv "$STAGED" "$MOVED" || { echo 'ENV: libretro.link could not relocate normal install' >&2; exit 2; }
-[ ! -e "$STAGED" ] && [ -f "$MOVED/lib/libxkq.a" ] || {
+[ ! -e "$STAGED" ] && [ -f "$MOVED/lib/libsuperfriendo.a" ] || {
   echo 'FAIL-REASON: libretro.link-relocation-failed' >&2
   exit 1
 }
@@ -184,8 +184,8 @@ echo "libretro-link: pin revision=$EXPECTED_PIN_REV sha256=$ACTUAL_PIN_SHA"
 if [ "$MODE" = probe ]; then
   CONSUMER_BUILD=$PROBE_BUILD
   if ! run_logged probe-configure cmake -S "$ROOT/libretro" -B "$CONSUMER_BUILD" \
-      -DXKQ_PREFIX="$MOVED" -DXKQ_LIBRETRO_PROBE_ONLY=ON \
-      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Uxkq_DIR; then
+      -DSUPERFRIENDO_PREFIX="$MOVED" -DSUPERFRIENDO_LIBRETRO_PROBE_ONLY=ON \
+      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Usuperfriendo_DIR; then
     echo 'FAIL-REASON: libretro.link-probe-configure-failed' >&2
     exit 1
   fi
@@ -194,8 +194,8 @@ else
   MOCK_OPTION=OFF
   [ "$MODE" = prepare ] && MOCK_OPTION=ON
   if ! run_logged module-configure cmake -S "$ROOT/libretro" -B "$CONSUMER_BUILD" \
-      -DXKQ_PREFIX="$MOVED" -DXKQ_LIBRETRO_BUILD_TESTS="$MOCK_OPTION" \
-      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Uxkq_DIR; then
+      -DSUPERFRIENDO_PREFIX="$MOVED" -DSUPERFRIENDO_LIBRETRO_BUILD_TESTS="$MOCK_OPTION" \
+      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Usuperfriendo_DIR; then
     echo 'FAIL-REASON: libretro.link-product-configure-failed' >&2
     exit 1
   fi
@@ -224,15 +224,15 @@ echo "PACKAGE-IMPORT: archive=$ARCHIVE_PATH"
 echo "PACKAGE-IMPORT: include=$INCLUDE_PATH"
 
 if [ "$MODE" = probe ]; then
-  MODULE_TARGET=xkq_libretro_link_probe
-  MODULE_NAME=xkq_libretro_link_probe.dylib
+  MODULE_TARGET=superfriendo_libretro_link_probe
+  MODULE_NAME=superfriendo_libretro_link_probe.dylib
 else
-  MODULE_TARGET=xkq_libretro
-  MODULE_NAME=xkq_libretro.dylib
+  MODULE_TARGET=superfriendo_libretro
+  MODULE_NAME=superfriendo_libretro.dylib
 fi
 LINK_LOG="$WORK/module-link.log"
 if ! cmake --build "$CONSUMER_BUILD" --target "$MODULE_TARGET" --verbose >"$LINK_LOG" 2>&1; then
-  LINK_LINE=$(awk -v module="$MODULE_NAME" '$0 ~ module && /libxkq\.a/ { line=$0 } END { print line }' "$LINK_LOG")
+  LINK_LINE=$(awk -v module="$MODULE_NAME" '$0 ~ module && /libsuperfriendo\.a/ { line=$0 } END { print line }' "$LINK_LOG")
   if [ "$MODE" = probe ]; then
     echo 'LINK-PROBE-FAILED: normal installed archive was not changed; inspect this exact input before any package decision.' >&2
   fi
@@ -245,10 +245,10 @@ fi
 
 MODULE="$CONSUMER_BUILD/$MODULE_NAME"
 [ -s "$MODULE" ] || { echo 'FAIL-REASON: libretro.link-module-missing' >&2; exit 1; }
-LINK_LINE=$(awk -v module="$MODULE_NAME" '$0 ~ module && /libxkq\.a/ { line=$0 } END { print line }' "$LINK_LOG")
+LINK_LINE=$(awk -v module="$MODULE_NAME" '$0 ~ module && /libsuperfriendo\.a/ { line=$0 } END { print line }' "$LINK_LOG")
 [ -n "$LINK_LINE" ] || { echo 'FAIL-REASON: libretro.link-command-not-recorded' >&2; exit 1; }
 case "$LINK_LINE" in
-  *"$MOVED/lib/libxkq.a"*) ;;
+  *"$MOVED/lib/libsuperfriendo.a"*) ;;
   *) echo 'FAIL-REASON: libretro.link-command-used-unexpected-archive' >&2; exit 1 ;;
 esac
 echo "LINK-COMMAND: $LINK_LINE"
@@ -261,12 +261,12 @@ MODULE_ARCH=$(lipo "$MODULE" -info 2>&1) || { echo 'FAIL-REASON: libretro.link-l
 echo "MODULE-ARCH: $MODULE_ARCH"
 if [ "$MODE" = probe ]; then
   if ! nm -gU "$MODULE" >"$WORK/module-symbols.txt" 2>&1 ||
-     ! grep -Eq '(^|[[:space:]])_xkq_libretro_link_probe$' "$WORK/module-symbols.txt"; then
+     ! grep -Eq '(^|[[:space:]])_superfriendo_libretro_link_probe$' "$WORK/module-symbols.txt"; then
     echo 'FAIL-REASON: libretro.link-probe-export-missing' >&2
     cat "$WORK/module-symbols.txt" >&2
     exit 1
   fi
-  echo 'PROBE-EXPORT: _xkq_libretro_link_probe'
+  echo 'PROBE-EXPORT: _superfriendo_libretro_link_probe'
 else
   printf '%s\n' \
     _retro_api_version _retro_set_environment _retro_set_video_refresh \
@@ -304,15 +304,15 @@ if ! nm -u "$MODULE" >"$WORK/module-undefined.txt" 2>&1; then
   echo 'FAIL-REASON: libretro.link-symbol-inspection-failed' >&2
   exit 1
 fi
-if grep -Eq '(^|[[:space:]])_xkq_' "$WORK/module-undefined.txt"; then
-  echo 'FAIL-REASON: libretro.link-unresolved-xkq-symbol' >&2
+if grep -Eq '(^|[[:space:]])_superfriendo_' "$WORK/module-undefined.txt"; then
+  echo 'FAIL-REASON: libretro.link-unresolved-superfriendo-symbol' >&2
   cat "$WORK/module-undefined.txt" >&2
   exit 1
 fi
 
 if [ "$MODE" = probe ]; then
-  LOADER="$CONSUMER_BUILD/xkq_link_probe_loader"
-  if ! run_logged probe-loader-build cmake --build "$CONSUMER_BUILD" --target xkq_link_probe_loader; then
+  LOADER="$CONSUMER_BUILD/superfriendo_link_probe_loader"
+  if ! run_logged probe-loader-build cmake --build "$CONSUMER_BUILD" --target superfriendo_link_probe_loader; then
     echo 'FAIL-REASON: libretro.link-loader-build-failed' >&2
     exit 1
   fi
@@ -324,38 +324,38 @@ if [ "$MODE" = probe ]; then
   fi
   cat "$WORK/probe-load.log"
 else
-  if ! "$MOVED/bin/xkq-run" --sha256-selftest-only >"$WORK/relocated-runner-start.log" 2>&1; then
+  if ! "$MOVED/bin/superfriendo-run" --sha256-selftest-only >"$WORK/relocated-runner-start.log" 2>&1; then
     cat "$WORK/relocated-runner-start.log" >&2
     echo 'FAIL-REASON: libretro.link-relocated-runner-start' >&2
     exit 1
   fi
   cat "$WORK/relocated-runner-start.log"
   if [ "$MODE" = prepare ]; then
-    if ! run_logged mock-build cmake --build "$CONSUMER_BUILD" --target xkq_libretro_mock; then
+    if ! run_logged mock-build cmake --build "$CONSUMER_BUILD" --target superfriendo_libretro_mock; then
       echo 'FAIL-REASON: libretro.link-mock-build-failed' >&2
       exit 1
     fi
-    [ -x "$CONSUMER_BUILD/xkq_libretro_mock" ] || { echo 'FAIL-REASON: libretro.link-mock-missing' >&2; exit 1; }
+    [ -x "$CONSUMER_BUILD/superfriendo_libretro_mock" ] || { echo 'FAIL-REASON: libretro.link-mock-missing' >&2; exit 1; }
   fi
   if [ "$MODE" = prepare ]; then
-    echo "PREPARED: prefix=$MOVED module=$MODULE mock=$CONSUMER_BUILD/xkq_libretro_mock"
+    echo "PREPARED: prefix=$MOVED module=$MODULE mock=$CONSUMER_BUILD/superfriendo_libretro_mock"
   else
-    echo 'PRODUCT: arm64 xkq_libretro.dylib linked from the relocated normal package'
+    echo 'PRODUCT: arm64 superfriendo_libretro.dylib linked from the relocated normal package'
   fi
 fi
 
 if [ "$CONTROL" = 1 ]; then
   [ ! -e "$STAGED" ] || { echo 'ENV: libretro.link-control original prefix was not absent' >&2; exit 2; }
   if cmake -S "$ROOT/libretro" -B "$CONTROL_BUILD" \
-      -DXKQ_PREFIX="$STAGED" -DXKQ_LIBRETRO_PROBE_ONLY=ON \
-      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Uxkq_DIR \
+      -DSUPERFRIENDO_PREFIX="$STAGED" -DSUPERFRIENDO_LIBRETRO_PROBE_ONLY=ON \
+      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Usuperfriendo_DIR \
       >"$WORK/control-configure.log" 2>&1; then
     echo 'FAIL-REASON: libretro.link-control-not-detected' >&2
     exit 1
   fi
-  if grep -Fq 'Could not find a package configuration file provided by "xkq"' \
+  if grep -Fq 'Could not find a package configuration file provided by "superfriendo"' \
       "$WORK/control-configure.log"; then
-    echo 'CONTROL: fresh consumer refused the absent original prefix at xkq package discovery'
+    echo 'CONTROL: fresh consumer refused the absent original prefix at superfriendo package discovery'
     echo 'FAIL-REASON: libretro.link-control-detected'
     exit 1
   fi

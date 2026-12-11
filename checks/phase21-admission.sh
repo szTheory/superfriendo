@@ -1,5 +1,5 @@
 #!/bin/bash
-# Private no-advance admission probe through the installed xkq package.
+# Private no-advance admission probe through the installed superfriendo package.
 set -u
 set -o pipefail
 LC_ALL=C
@@ -50,7 +50,7 @@ TASK_OWNED_ROOT=0
 TASK_ROOT=
 FAILURE_STAGE=argument-validation
 if [ "$MODE" = controls ]; then
-  TASK_ROOT=$(mktemp -d "$TEMP_BASE/xkq-phase21-admission.XXXXXX") || {
+  TASK_ROOT=$(mktemp -d "$TEMP_BASE/superfriendo-phase21-admission.XXXXXX") || {
     echo 'ENV: phase21 admission cannot create task-owned scratch' >&2
     exit 2
   }
@@ -140,9 +140,9 @@ FAILURE_STAGE=preflight
 SCREEN="$PRIVATE_ROOT/screen"
 RETENTION_ROOT="$PRIVATE_ROOT/candidate-retention"
 PREFIX="$RETENTION_ROOT/candidate/moved-prefix"
-CANDIDATE="$RETENTION_ROOT/candidate/xkq_libretro.dylib"
+CANDIDATE="$RETENTION_ROOT/candidate/superfriendo_libretro.dylib"
 CANDIDATE_ID="$RETENTION_ROOT/candidate/identity.tsv"
-PROBE="$SCREEN/build/xkq_phase21_admission"
+PROBE="$SCREEN/build/superfriendo_phase21_admission"
 
 create_private_dir() {
   local path=$1
@@ -159,17 +159,17 @@ write_probe_source() {
   mkdir -m 700 "$SCREEN" || return 1
   cat >"$SCREEN/CMakeLists.txt" <<'EOF_CMAKE'
 cmake_minimum_required(VERSION 3.16)
-project(xkq_phase21_admission C)
+project(superfriendo_phase21_admission C)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
-add_executable(xkq_phase21_admission admission-probe.c)
-find_package(xkq CONFIG REQUIRED)
-target_link_libraries(xkq_phase21_admission PRIVATE xkq::xkq)
+add_executable(superfriendo_phase21_admission admission-probe.c)
+find_package(superfriendo CONFIG REQUIRED)
+target_link_libraries(superfriendo_phase21_admission PRIVATE superfriendo::superfriendo)
 EOF_CMAKE
   cat >"$SCREEN/admission-probe.c" <<'EOF_C'
 #define _DARWIN_C_SOURCE 1
-#include <xkq/xkq.h>
+#include <superfriendo/superfriendo.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -274,7 +274,7 @@ static int read_snapshot(const char *root, const char *snapshot, uint8_t **bytes
   if (realpath(snapshot, resolved) == NULL || strcmp(snapshot, resolved) != 0 || !path_is_child(root, resolved) ||
       lstat(snapshot, &path_info) != 0 || !S_ISREG(path_info.st_mode) || S_ISLNK(path_info.st_mode) ||
       path_info.st_uid != geteuid() || path_info.st_nlink != 1 || path_info.st_size < 0 ||
-      path_info.st_size > (off_t)XKQ_S0_MAX_CONTENT_BYTES + 1) return 0;
+      path_info.st_size > (off_t)SUPERFRIENDO_S0_MAX_CONTENT_BYTES + 1) return 0;
   fd = open(snapshot, O_RDONLY | O_NOFOLLOW);
   if (fd < 0 || fstat(fd, &before) != 0 || !S_ISREG(before.st_mode) || before.st_uid != geteuid() ||
       before.st_nlink != 1 || before.st_dev != path_info.st_dev || before.st_ino != path_info.st_ino ||
@@ -310,13 +310,13 @@ failed:
 int main(int argc, char **argv) {
   uint8_t *bytes = NULL;
   uint32_t byte_count = 0u;
-  xkq_allocator allocator;
-  xkq_machine *machine = NULL;
+  superfriendo_allocator allocator;
+  superfriendo_machine *machine = NULL;
   const char *refusal = NULL;
-  xkq_status create_status;
-  xkq_status load_status = XKQ_BAD_STATE;
-  xkq_status view_status = XKQ_BAD_STATE;
-  xkq_status trace_status = XKQ_BAD_STATE;
+  superfriendo_status create_status;
+  superfriendo_status load_status = SUPERFRIENDO_BAD_STATE;
+  superfriendo_status view_status = SUPERFRIENDO_BAD_STATE;
+  superfriendo_status trace_status = SUPERFRIENDO_BAD_STATE;
   uint8_t *sram = NULL;
   uint32_t sram_size = 0u;
   uint64_t records = UINT64_MAX;
@@ -337,14 +337,14 @@ int main(int argc, char **argv) {
   allocator.ctx = NULL;
   allocator.alloc = probe_alloc;
   allocator.free = probe_free;
-  create_status = xkq_create("s0-ntsc-lorom-sram", &allocator, &machine, &refusal);
-  if (create_status != XKQ_OK || machine == NULL || refusal != NULL) {
+  create_status = superfriendo_create("s0-ntsc-lorom-sram", &allocator, &machine, &refusal);
+  if (create_status != SUPERFRIENDO_OK || machine == NULL || refusal != NULL) {
     result_reason = "phase20.probe-failed";
     (void)fprintf(stderr, "probe create status=%" PRId32 "\n", create_status);
   } else {
     refusal = NULL;
-    load_status = xkq_load(machine, bytes, byte_count, UINT64_C(0x2131a55a), &refusal);
-    if (load_status == XKQ_UNSUPPORTED) {
+    load_status = superfriendo_load(machine, bytes, byte_count, UINT64_C(0x2131a55a), &refusal);
+    if (load_status == SUPERFRIENDO_UNSUPPORTED) {
       if (known_snes_reason(refusal)) {
         result_reason = refusal;
         decision = 1;
@@ -352,19 +352,19 @@ int main(int argc, char **argv) {
         result_reason = "phase20.probe-failed";
         (void)fprintf(stderr, "probe load returned an unrecognized refusal\n");
       }
-    } else if (load_status != XKQ_OK || refusal != NULL) {
+    } else if (load_status != SUPERFRIENDO_OK || refusal != NULL) {
       result_reason = "phase20.probe-failed";
       (void)fprintf(stderr, "probe load status=%" PRId32 " refusal-state=unexpected\n", load_status);
     } else {
-      view_status = xkq_sram_view(machine, &sram, &sram_size);
-      trace_status = xkq_trace_count(machine, &records, &dma_bytes);
-      if (trace_status != XKQ_OK || records != 0u || dma_bytes != 0u) {
+      view_status = superfriendo_sram_view(machine, &sram, &sram_size);
+      trace_status = superfriendo_trace_count(machine, &records, &dma_bytes);
+      if (trace_status != SUPERFRIENDO_OK || records != 0u || dma_bytes != 0u) {
         result_reason = "phase20.no-advance-unverified";
         (void)fprintf(stderr, "probe trace status=%" PRId32 " records=%" PRIu64 " dma=%" PRIu64 "\n",
                        trace_status, records, dma_bytes);
-      } else if (view_status == XKQ_OK && sram != NULL && sram_size > 0u) {
+      } else if (view_status == SUPERFRIENDO_OK && sram != NULL && sram_size > 0u) {
         decision = 2;
-      } else if (view_status == XKQ_UNSUPPORTED && sram == NULL && sram_size == 0u) {
+      } else if (view_status == SUPERFRIENDO_UNSUPPORTED && sram == NULL && sram_size == 0u) {
         result_reason = "phase21.battery-route-required";
         decision = 1;
         (void)fprintf(stderr,
@@ -376,8 +376,8 @@ int main(int argc, char **argv) {
     }
   }
   if (machine != NULL) {
-    xkq_status destroy_status = xkq_destroy(&machine);
-    destroy_ok = destroy_status == XKQ_OK && machine == NULL;
+    superfriendo_status destroy_status = superfriendo_destroy(&machine);
+    destroy_ok = destroy_status == SUPERFRIENDO_OK && machine == NULL;
     if (!destroy_ok) {
       result_reason = "phase20.probe-failed";
       decision = 0;
@@ -422,7 +422,7 @@ write_snapshot_identity() {
   digest=$(hash_file "$file") || return 1
   [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || return 1
   {
-    printf 'format\t%s\n' 'xkq-admission-image-v1'
+    printf 'format\t%s\n' 'superfriendo-admission-image-v1'
     printf 'size\t%s\n' "$size"
     printf 'sha256\t%s\n' "$digest"
   } >"$identity_dir/content.identity.tsv.tmp.$$" || return 1
@@ -437,7 +437,7 @@ read_snapshot_identity() {
   mode=$(stat -f '%Lp' "$identity" 2>/dev/null) || return 1
   [ "$owner" = "$(id -u)" ] && [ "$mode" = 600 ] || return 1
   fields=$(awk -F '\t' '
-    NR == 1 && NF == 2 && $1 == "format" && $2 == "xkq-admission-image-v1" { next }
+    NR == 1 && NF == 2 && $1 == "format" && $2 == "superfriendo-admission-image-v1" { next }
     NR == 2 && NF == 2 && $1 == "size" { size = $2; next }
     NR == 3 && NF == 2 && $1 == "sha256" { digest = $2; next }
     { invalid = 1 }
@@ -470,24 +470,24 @@ validate_snapshot_path() {
 validate_candidate() {
   local expected_module expected_manifest expected_size actual_module actual_size actual_manifest cache
   [ -s "$CANDIDATE" ] && [ ! -L "$CANDIDATE" ] && [ -s "$CANDIDATE_ID" ] && [ ! -L "$CANDIDATE_ID" ] || return 1
-  [ -f "$PREFIX/lib/libxkq.a" ] && [ -f "$PREFIX/lib/cmake/xkq/xkqConfig.cmake" ] &&
-    [ -f "$PREFIX/share/xkq/package.sha256" ] || return 1
+  [ -f "$PREFIX/lib/libsuperfriendo.a" ] && [ -f "$PREFIX/lib/cmake/superfriendo/superfriendoConfig.cmake" ] &&
+    [ -f "$PREFIX/share/superfriendo/package.sha256" ] || return 1
   expected_module=$(awk -F '\t' '$1 == "module_sha256" && $2 ~ /^[0-9a-f]{64}$/ { print $2 }' "$CANDIDATE_ID")
   expected_manifest=$(awk -F '\t' '$1 == "package_manifest_sha256" && $2 ~ /^[0-9a-f]{64}$/ { print $2 }' "$CANDIDATE_ID")
   expected_size=$(awk -F '\t' '$1 == "module_size" && $2 ~ /^[1-9][0-9]*$/ { print $2 }' "$CANDIDATE_ID")
-  [ "$(awk -F '\t' '$1 == "format" { print $2 }' "$CANDIDATE_ID")" = xkq-retained-sram-candidate-v1 ] &&
+  [ "$(awk -F '\t' '$1 == "format" { print $2 }' "$CANDIDATE_ID")" = superfriendo-retained-sram-candidate-v1 ] &&
     [ "$(awk -F '\t' '$1 == "contract_result" { print $2 }' "$CANDIDATE_ID")" = PASS ] &&
     [ "$(awk -F '\t' '$1 == "phase19_verified_revision" { print $2 }' "$CANDIDATE_ID")" = e66d9ca4ebf95808e2e89a3fad45c90f599243c6 ] &&
     [ "$(awk -F '\t' '$1 == "source_closure_result" { print $2 }' "$CANDIDATE_ID")" = clean-and-matches-phase19 ] || return 1
   actual_module=$(hash_file "$CANDIDATE") || return 1
   actual_size=$(size_file "$CANDIDATE") || return 1
-  actual_manifest=$(hash_file "$PREFIX/share/xkq/package.sha256") || return 1
+  actual_manifest=$(hash_file "$PREFIX/share/superfriendo/package.sha256") || return 1
   [ -n "$expected_module" ] && [ "$actual_module" = "$expected_module" ] &&
     [ -n "$expected_manifest" ] && [ "$actual_manifest" = "$expected_manifest" ] &&
     [ -n "$expected_size" ] && [ "$actual_size" = "$expected_size" ] || return 1
   if [ -x "$PROBE" ]; then
     cache="$SCREEN/build/CMakeCache.txt"
-    [ -f "$cache" ] && grep -Fqx "xkq_DIR:PATH=$PREFIX/lib/cmake/xkq" "$cache" || return 1
+    [ -f "$cache" ] && grep -Fqx "superfriendo_DIR:PATH=$PREFIX/lib/cmake/superfriendo" "$cache" || return 1
   fi
 }
 
@@ -680,7 +680,7 @@ prepare_and_control() {
 
   FAILURE_STAGE=package-configure
   if [ ! -x "$PROBE" ]; then
-    if ! cmake -S "$SCREEN" -B "$SCREEN/build" "-Dxkq_DIR:PATH=$PREFIX/lib/cmake/xkq" \
+    if ! cmake -S "$SCREEN" -B "$SCREEN/build" "-Dsuperfriendo_DIR:PATH=$PREFIX/lib/cmake/superfriendo" \
         >"$CONTROL_WORK/probe-configure.log" 2>&1; then
       if [ "$TASK_OWNED_ROOT" = 0 ]; then
         cp "$CONTROL_WORK/probe-configure.log" "$PRIVATE_ROOT/admission-configure-diagnostics.log" || return 1
@@ -689,14 +689,14 @@ prepare_and_control() {
       echo 'FAIL-REASON: phase21.admission-package-configure' >&2
       return 1
     fi
-    grep -Fqx "xkq_DIR:PATH=$PREFIX/lib/cmake/xkq" "$SCREEN/build/CMakeCache.txt" || return 1
+    grep -Fqx "superfriendo_DIR:PATH=$PREFIX/lib/cmake/superfriendo" "$SCREEN/build/CMakeCache.txt" || return 1
     FAILURE_STAGE=package-build
-    cmake --build "$SCREEN/build" --target xkq_phase21_admission \
+    cmake --build "$SCREEN/build" --target superfriendo_phase21_admission \
       >"$CONTROL_WORK/probe-build.log" 2>&1 || { echo 'FAIL-REASON: phase21.admission-package-build' >&2; return 1; }
   fi
   [ -x "$PROBE" ] || return 1
   validate_candidate || return 1
-  echo 'ADMISSION-CONTROL: installed relocated xkq package built and linked the probe'
+  echo 'ADMISSION-CONTROL: installed relocated superfriendo package built and linked the probe'
 
   FAILURE_STAGE=synthetic-fixtures
   mkdir -m 700 "$CONTROL_WORK/screened" || return 1

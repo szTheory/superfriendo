@@ -1,8 +1,8 @@
 #!/bin/bash
 # checks/poison-differential.sh - allocator-poison differential (FND-03; D-37b, stands in for MSan, which macOS
 # lacks). Builds the PROBE variant of the library and consumer (checks/build-relocate.sh with
-# XKQ_POISON_PROBE=ON, into CHECK_OUT/poison): in the probe build the facade skips its block zeroing, so the
-# bytes the consumer's allocator fills into a fresh state block (`xkq-replay --alloc-fill HEX`) reach the core's
+# SUPERFRIENDO_POISON_PROBE=ON, into CHECK_OUT/poison): in the probe build the facade skips its block zeroing, so the
+# bytes the consumer's allocator fills into a fresh state block (`superfriendo-replay --alloc-fill HEX`) reach the core's
 # own init, and any field the core never writes shows up in the outputs. The good recording runs with fills 00,
 # a5 and 5a; all three `digest.*` triples must be identical, else FAIL-REASON: poison.diverged.
 # Production builds still zero the block (D-07); this row is the only user of the probe.
@@ -11,7 +11,7 @@
 # reaches a digested output, so the control can delete it.
 # `--control` copies the current worktree and Git metadata into a mktemp dir, deletes every marker line from the
 # copied core sources (the field is now uninitialised), derives that mutated tree's build id, and builds the
-# probe variant from that copy (XKQ_SRC_ROOT=COPY, its own mktemp CHECK_OUT), runs fills a5 and 5a and must fail
+# probe variant from that copy (SUPERFRIENDO_SRC_ROOT=COPY, its own mktemp CHECK_OUT), runs fills a5 and 5a and must fail
 # with poison.diverged (the differential sees an uninitialised read, not just a seed change). The control skips the
 # marker-presence check (it deletes the markers itself), so it cannot fail with poison.marker.
 # Needs CHECK_OUT/fixtures/diag-l0.bin (exit 2 naming checks/gen-l0-repro.sh otherwise).
@@ -50,7 +50,7 @@ if [ "$CONTROL" = 0 ]; then
   SRC=""
   FILLS="00 a5 5a"
 else
-  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-poison.XXXXXX") || exit 2
+  D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-poison.XXXXXX") || exit 2
   SRC="$D/src"
   PW="$D/out"
   mkdir -p "$SRC" || exit 2
@@ -81,9 +81,9 @@ fi
 mkdir -p "$PW/fixtures" || exit 2
 cp "$GENFIX" "$PW/fixtures/diag-l0.bin" || exit 2
 if [ -n "$SRC" ]; then
-  env XKQ_POISON_PROBE=ON XKQ_SRC_ROOT="$SRC" CHECK_BUILD_ID="$CHECK_BUILD_ID" CHECK_OUT="$PW" /bin/bash checks/build-relocate.sh > "$PW/build.log" 2>&1
+  env SUPERFRIENDO_POISON_PROBE=ON SUPERFRIENDO_SRC_ROOT="$SRC" CHECK_BUILD_ID="$CHECK_BUILD_ID" CHECK_OUT="$PW" /bin/bash checks/build-relocate.sh > "$PW/build.log" 2>&1
 else
-  env XKQ_POISON_PROBE=ON CHECK_OUT="$PW" /bin/bash checks/build-relocate.sh > "$PW/build.log" 2>&1
+  env SUPERFRIENDO_POISON_PROBE=ON CHECK_OUT="$PW" /bin/bash checks/build-relocate.sh > "$PW/build.log" 2>&1
 fi
 RC=$?
 if [ "$RC" != 0 ]; then
@@ -92,7 +92,7 @@ if [ "$RC" != 0 ]; then
   exit 1
 fi
 grep '^build-relocate: library configure' "$PW/build.log"
-PBIN="$PW/consumer-build/xkq-replay"
+PBIN="$PW/consumer-build/superfriendo-replay"
 [ -x "$PBIN" ] || { echo "ENV: $PBIN was not built" >&2; exit 2; }
 
 REF=""

@@ -3,7 +3,7 @@
 # load (plan 10-02, HRD-02; row fuzz-recording-parser). Run it standalone: `/bin/bash checks/fuzz-parsers.sh`
 # and `/bin/bash checks/fuzz-parsers.sh --control`; never as part of the whole scheduled lane.
 #
-# What it is: the in-tree C17 driver tests/fuzz/xkq_fuzz.c (seeded splitmix64, structure-aware mutators over
+# What it is: the in-tree C17 driver tests/fuzz/superfriendo_fuzz.c (seeded splitmix64, structure-aware mutators over
 # original seed inputs) built with direct Apple clang `-fsanitize=address,undefined -fno-sanitize-recover=all`
 # into $CHECK_OUT/fuzz (its own directory; never core-tests-build). Core files keep the freestanding flags of
 # CMakeLists.txt; the facade, the consumer parser and the driver are hosted. No libFuzzer, no dependency, no
@@ -16,11 +16,11 @@
 # Reach is shown, not assumed: every allowlist id must have COUNT > 0 at the default seed or be declared
 # unreachable by the driver with a reason, else FAIL-REASON: fuzz.reach-gap.
 #
-# Defaults (override: XKQ_FUZZ_SEED, XKQ_FUZZ_N for every target): seed 20261202; iterations rec 300000,
+# Defaults (override: SUPERFRIENDO_FUZZ_SEED, SUPERFRIENDO_FUZZ_N for every target): seed 20261202; iterations rec 300000,
 # header 60000, facade 8000 (the reaching indices and measured seconds are in docs/checks.md).
 # Failure reporting: the driver prints `FUZZ-FAIL REASON TARGET SEED INDEX`; a sanitizer abort prints
 # `FUZZ-REPRO TARGET SEED INDEX` through __asan_on_error (links with Apple clang 21). Re-run one input with
-# `$CHECK_OUT/fuzz/xkq-fuzz TARGET --corpus DIR --seed SEED --only-index INDEX`.
+# `$CHECK_OUT/fuzz/superfriendo-fuzz TARGET --corpus DIR --seed SEED --only-index INDEX`.
 #
 # `--control` copies c/, consumer/, include/ and tests/fuzz/ into a mktemp -d directory, plants defects in the
 # COPIES of shipped source with the substitute idiom of checks/core-mutants.sh (each old text counted exactly
@@ -47,7 +47,7 @@
 # FAIL-REASON fuzz.allowlist-drift (the clean tree passes the same call); met: `fuzz-parsers: preflight control ok`, exit 0.
 #
 # `--target snapshot` (plan 11-05, row fuzz-snapshot-parser; run standalone, never with the default target set): the fourth driver
-# target `snap` fuzzes xkq_restore. Seeds are generated at run time from the S0 PASS image (post-load and three later points); the
+# target `snap` fuzzes superfriendo_restore. Seeds are generated at run time from the S0 PASS image (post-load and three later points); the
 # mutators know the header and payload layout and a fix-up pass recomputes the trailer CRC-32C (probability 0.9). Per input: bounded
 # time, closed refusal allowlist (the snapshot.* literals of c/core/snap.inc and c/facade/facade.c, compared by the preflight, as
 # are the ZO_ offset macros of the driver against SNAP_O_ in snap.inc), same refusal on a second machine, byte-identical machine
@@ -79,11 +79,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-SEED=${XKQ_FUZZ_SEED:-20261202}
-N_REC=${XKQ_FUZZ_N:-300000}
-N_HDR=${XKQ_FUZZ_N:-60000}
-N_FAC=${XKQ_FUZZ_N:-8000}
-N_SNAP=${XKQ_FUZZ_N:-2000}
+SEED=${SUPERFRIENDO_FUZZ_SEED:-20261202}
+N_REC=${SUPERFRIENDO_FUZZ_N:-300000}
+N_HDR=${SUPERFRIENDO_FUZZ_N:-60000}
+N_FAC=${SUPERFRIENDO_FUZZ_N:-8000}
+N_SNAP=${SUPERFRIENDO_FUZZ_N:-2000}
 
 command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
 RD=$(clang -print-resource-dir 2>/dev/null) || { echo "ENV: clang -print-resource-dir failed" >&2; exit 2; }
@@ -108,11 +108,11 @@ cc_tu() {
     facade) clang $CF_COMMON $CF_SAN -I"$2/include" -c "$2/c/facade/facade.c" -o "$3/facade.o" ;;
     rec)    clang $CF_COMMON $CF_SAN -c "$2/consumer/recording.c" -o "$3/rec.o" ;;
     sha)    clang $CF_COMMON $CF_SAN -c "$2/consumer/sha256.c" -o "$3/sha.o" ;;
-    drv)    clang $CF_COMMON $CF_SAN -c "$2/tests/fuzz/xkq_fuzz.c" -o "$3/drv.o" ;;
+    drv)    clang $CF_COMMON $CF_SAN -c "$2/tests/fuzz/superfriendo_fuzz.c" -o "$3/drv.o" ;;
   esac
 }
 
-# build_all SRCROOT OUTDIR: every translation unit in parallel, then the link to OUTDIR/xkq-fuzz.
+# build_all SRCROOT OUTDIR: every translation unit in parallel, then the link to OUTDIR/superfriendo-fuzz.
 build_all() {
   local t
   mkdir -p "$2" || return 2
@@ -123,7 +123,7 @@ build_all() {
   for t in $TUS; do
     [ "$(cat "$2/$t.rc" 2>/dev/null)" = 0 ] || { tail -n 15 "$2/$t.log" >&2; echo "FAIL-REASON: fuzz.build $t failed, log $2/$t.log"; return 1; }
   done
-  link_driver "$2" "$2/xkq-fuzz" || return 1
+  link_driver "$2" "$2/superfriendo-fuzz" || return 1
 }
 
 # link_driver OBJDIR OUT
@@ -139,9 +139,9 @@ link_driver() {
 preflight_allowlist() {
   local src drv
   src=$( { grep -o '"snes\.[a-z0-9-]*"' c/core/sys.c; grep -o '"content\.[a-z0-9-]*"' c/core/l0_core.c; grep -o '"recording\.[a-z0-9-]*"' consumer/recording.c | grep -v '"recording.h"'; grep -o '"snapshot\.[a-z0-9-]*"' c/core/snap.inc c/facade/facade.c | sed 's/^[^:]*://'; } | sort -u)
-  drv=$(grep -o '"\(snes\|content\|recording\|snapshot\)\.[a-z0-9-]*"' tests/fuzz/xkq_fuzz.c | sort -u)
+  drv=$(grep -o '"\(snes\|content\|recording\|snapshot\)\.[a-z0-9-]*"' tests/fuzz/superfriendo_fuzz.c | sort -u)
   if [ "$src" != "$drv" ]; then
-    echo "FAIL-REASON: fuzz.allowlist-drift the refusal ids of the sources and of tests/fuzz/xkq_fuzz.c differ: $(printf '%s\n%s\n' "$src" "$drv" | sort | uniq -u | tr '\n' ' ')"
+    echo "FAIL-REASON: fuzz.allowlist-drift the refusal ids of the sources and of tests/fuzz/superfriendo_fuzz.c differ: $(printf '%s\n%s\n' "$src" "$drv" | sort | uniq -u | tr '\n' ' ')"
     return 1
   fi
 }
@@ -150,13 +150,13 @@ preflight_allowlist() {
 # offset would only weaken the fuzzer; the driver's --check-corpus proves each one live, this proves the copy is faithful).
 preflight_offsets() {
   local line name val src
-  grep '^#define ZO_[A-Za-z0-9_]* [0-9]*u' tests/fuzz/xkq_fuzz.c | while read -r line; do
+  grep '^#define ZO_[A-Za-z0-9_]* [0-9]*u' tests/fuzz/superfriendo_fuzz.c | while read -r line; do
     set -- $line
     name=${2#ZO_}
     val=$3
     src=$(grep "^#define SNAP_O_$name " c/core/snap.inc | awk '{ print $3 }')
     if [ "$src" != "$val" ]; then
-      echo "FAIL-REASON: fuzz.offset-drift ZO_$name is $val in tests/fuzz/xkq_fuzz.c but SNAP_O_$name is '${src:-missing}' in c/core/snap.inc"
+      echo "FAIL-REASON: fuzz.offset-drift ZO_$name is $val in tests/fuzz/superfriendo_fuzz.c but SNAP_O_$name is '${src:-missing}' in c/core/snap.inc"
       exit 1
     fi
   done
@@ -244,7 +244,7 @@ mkdir -p "$FUZZ" || exit 2
 
 # ---- preflight (before any compile) ----
 /bin/bash -n "$0" 2>/dev/null || { echo "FAIL-REASON: fuzz.preflight script syntax"; exit 1; }
-for f in tests/fuzz/xkq_fuzz.c consumer/tests/bad-recordings.sh scripts/gen-l0.sh scripts/lib/ensure-s0-fixtures.sh fixtures/l0/good.xkqr; do
+for f in tests/fuzz/superfriendo_fuzz.c consumer/tests/bad-recordings.sh scripts/gen-l0.sh scripts/lib/ensure-s0-fixtures.sh fixtures/l0/good.xkqr; do
   [ -f "$f" ] || { echo "ENV: $f is missing" >&2; exit 2; }
 done
 preflight_allowlist || exit 1
@@ -254,12 +254,12 @@ if [ "$PREFLIGHT" = 1 ]; then
   exit 0
 fi
 if [ "$PREFLIGHT_CONTROL" = 1 ]; then
-  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-fuzz-pre.XXXXXX") || exit 2
-  for f in c/core/sys.c c/core/l0_core.c consumer/recording.c c/core/snap.inc c/facade/facade.c tests/fuzz/xkq_fuzz.c; do
+  D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-fuzz-pre.XXXXXX") || exit 2
+  for f in c/core/sys.c c/core/l0_core.c consumer/recording.c c/core/snap.inc c/facade/facade.c tests/fuzz/superfriendo_fuzz.c; do
     mkdir -p "$D/$(dirname "$f")" && cp "$f" "$D/$f" || exit 2
   done
-  [ "$(grep -c '^    {"snes.header-ambiguous", NULL},$' "$D/tests/fuzz/xkq_fuzz.c")" -ge 1 ] || { echo "ENV: the driver row to drop is missing (the source drifted)" >&2; exit 2; }
-  grep -v '^    {"snes.header-ambiguous", NULL},$' "$D/tests/fuzz/xkq_fuzz.c" > "$D/drv.new" && mv "$D/drv.new" "$D/tests/fuzz/xkq_fuzz.c" || exit 2
+  [ "$(grep -c '^    {"snes.header-ambiguous", NULL},$' "$D/tests/fuzz/superfriendo_fuzz.c")" -ge 1 ] || { echo "ENV: the driver row to drop is missing (the source drifted)" >&2; exit 2; }
+  grep -v '^    {"snes.header-ambiguous", NULL},$' "$D/tests/fuzz/superfriendo_fuzz.c" > "$D/drv.new" && mv "$D/drv.new" "$D/tests/fuzz/superfriendo_fuzz.c" || exit 2
   out=$( cd "$D" && preflight_allowlist 2>&1 ); rc=$?
   if [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q '^FAIL-REASON: fuzz.allowlist-drift '; then
     echo "CONTROL preflight allowlist drift detected: $(printf '%s' "$out" | cut -c1-120)"
@@ -274,7 +274,7 @@ if [ "$CONTROL" = 0 ] && [ "$TARGET" = snapshot ]; then
   START=$SECONDS
   make_corpora || exit $?
   build_all "$ROOT" "$FUZZ/obj" || exit 1
-  BIN="$FUZZ/obj/xkq-fuzz"
+  BIN="$FUZZ/obj/superfriendo-fuzz"
   "$BIN" snap --corpus "$FUZZ/seeds/bin" --content "$FUZZ/seeds/bin/diag-s0-pass.sfc" --check-corpus > "$FUZZ/snap-corpus-check.out" 2>&1 || {
     cat "$FUZZ/snap-corpus-check.out" >&2
     echo "FAIL-REASON: fuzz.corpus the hand expectations on the snapshot seeds did not hold"
@@ -290,7 +290,7 @@ if [ "$CONTROL" = 0 ]; then
   START=$SECONDS
   make_corpora || exit $?
   build_all "$ROOT" "$FUZZ/obj" || exit 1
-  BIN="$FUZZ/obj/xkq-fuzz"
+  BIN="$FUZZ/obj/superfriendo-fuzz"
   "$BIN" rec --corpus "$FUZZ/seeds/rec" --content "$FUZZ/seeds/bin/diag-l0.bin" --check-corpus > "$FUZZ/corpus-check.out" 2>&1 || {
     cat "$FUZZ/corpus-check.out" >&2
     echo "FAIL-REASON: fuzz.corpus the hand expectations on the recording seeds did not hold"
@@ -304,7 +304,7 @@ fi
 
 # ---- control ----
 START=$SECONDS
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-fuzz.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-fuzz.XXXXXX") || exit 2
 mkdir -p "$D/src/tests" || exit 2
 cp -R c consumer include "$D/src/" || exit 2
 cp -R tests/fuzz "$D/src/tests/fuzz" || exit 2
@@ -397,8 +397,8 @@ if [ "$TARGET" = snapshot ]; then
     mkdir -p "$od" && cp "$D"/clean/*.o "$od/" || exit 2
     plant "$D/src/c/core/snap.inc" "$old" "$new" || control_fail fuzz.control-misapplied "the $name plant did not change c/core/snap.inc"
     cc_tu sys "$D/src" "$od" > "$od/sys.log" 2>&1 || { tail -n 15 "$od/sys.log" >&2; echo "FAIL-REASON: fuzz.build planted snap.inc ($name) failed"; exit 1; }
-    link_driver "$od" "$od/xkq-fuzz" || exit 1
-    { UBSAN_OPTIONS=abort_on_error=1 "$od/xkq-fuzz" snap --seed "$SEED" --iters "$N_SNAP" --corpus "$FUZZ/seeds/bin" --content "$SNAP_CONTENT" > "$D/$name.out" 2> "$D/$name.err"; } 2> /dev/null
+    link_driver "$od" "$od/superfriendo-fuzz" || exit 1
+    { UBSAN_OPTIONS=abort_on_error=1 "$od/superfriendo-fuzz" snap --seed "$SEED" --iters "$N_SNAP" --corpus "$FUZZ/seeds/bin" --content "$SNAP_CONTENT" > "$D/$name.out" 2> "$D/$name.err"; } 2> /dev/null
     rc=$?
     if [ "$want" = sanitizer ]; then
       if [ "$rc" -ne 0 ] && grep -Eq 'ERROR: AddressSanitizer|runtime error:' "$D/$name.err"; then
@@ -416,12 +416,12 @@ if [ "$TARGET" = snapshot ]; then
   # 1. the DSP v_counter bound dropped: a hostile phase counter is accepted and the next advance indexes the voice buffer out of range
   snap_scenario v-counter-bound 'snap_words_le(src, SNAP_O_snes_dsp_v_counter, 8u, (16u << 12) - 1u) == 0u ||' '0u ||' sanitizer || RESULT=1
   # 2. the read-side fault refusal dropped: a payload with a sticky fault is accepted and cannot be re-serialised
-  snap_scenario fault-refusal 'snap_get32(src, SNAP_CPU_AT + 52u) != XKQ_FAULT_NONE || ' '' fuzz.noncanonical || RESULT=1
+  snap_scenario fault-refusal 'snap_get32(src, SNAP_CPU_AT + 52u) != SUPERFRIENDO_FAULT_NONE || ' '' fuzz.noncanonical || RESULT=1
   # 3. the commit moved ahead of the validate pass: a refusal leaves a changed machine
-  snap_scenario commit-before-validate 'refusal = snap_payload_check(bytes + XKQ_SNAPSHOT_HEADER_BYTES);' 'snap_commit(&snes->state, bytes + XKQ_SNAPSHOT_HEADER_BYTES); refusal = snap_payload_check(bytes + XKQ_SNAPSHOT_HEADER_BYTES);' fuzz.refusal-mutates-state || RESULT=1
+  snap_scenario commit-before-validate 'refusal = snap_payload_check(bytes + SUPERFRIENDO_SNAPSHOT_HEADER_BYTES);' 'snap_commit(&snes->state, bytes + SUPERFRIENDO_SNAPSHOT_HEADER_BYTES); refusal = snap_payload_check(bytes + SUPERFRIENDO_SNAPSHOT_HEADER_BYTES);' fuzz.refusal-mutates-state || RESULT=1
   cp "$D/snap.inc.clean" "$D/src/c/core/snap.inc" || exit 2
   # 4. the allowlist checker fires for a snapshot id
-  "$D/clean/xkq-fuzz" snap --seed "$SEED" --iters "$N_SNAP" --corpus "$FUZZ/seeds/bin" --content "$SNAP_CONTENT" \
+  "$D/clean/superfriendo-fuzz" snap --seed "$SEED" --iters "$N_SNAP" --corpus "$FUZZ/seeds/bin" --content "$SNAP_CONTENT" \
     --selftest-allowlist-drop snapshot.crc > "$D/allow.out" 2> "$D/allow.err"
   rc=$?
   if [ "$rc" = 1 ] && grep -q '^FUZZ-FAIL fuzz.unknown-refusal snap ' "$D/allow.out"; then
@@ -431,7 +431,7 @@ if [ "$TARGET" = snapshot ]; then
     RESULT=1
   fi
   # 5. the reach gate fires at a budget far too small to reach every id
-  if (N_SNAP=100; clean_runs "$D/clean/xkq-fuzz" gap snap > "$D/reachgap.log" 2>&1); then
+  if (N_SNAP=100; clean_runs "$D/clean/superfriendo-fuzz" gap snap > "$D/reachgap.log" 2>&1); then
     echo "control reach gate did not fire at 100 iterations" >&2
     RESULT=1
   elif grep -q '^FAIL-REASON: fuzz.reach-gap ' "$D/reachgap.log"; then
@@ -442,7 +442,7 @@ if [ "$TARGET" = snapshot ]; then
     RESULT=1
   fi
   # 6. the clean build at the same seed and budget passes (the failures above come from the plants)
-  if clean_runs "$D/clean/xkq-fuzz" ctl snap > "$D/clean.log" 2>&1; then
+  if clean_runs "$D/clean/superfriendo-fuzz" ctl snap > "$D/clean.log" 2>&1; then
     echo "control clean run: $(cat "$D/clean.log")"
   else
     sed 's/^FAIL-REASON:/clean run failed:/' "$D/clean.log" >&2
@@ -462,19 +462,19 @@ fi
 mkdir -p "$D/obj-rec" && cp "$D"/clean/*.o "$D/obj-rec/" || exit 2
 plant "$D/src/consumer/recording.c" 'if (n != want) return 1;' 'if (n == 0u) return 1;' || control_fail fuzz.control-misapplied "the recording plant did not change consumer/recording.c"
 cc_tu rec "$D/src" "$D/obj-rec" > "$D/obj-rec/rec.log" 2>&1 || { tail -n 15 "$D/obj-rec/rec.log" >&2; echo "FAIL-REASON: fuzz.build planted recording.c failed"; exit 1; }
-link_driver "$D/obj-rec" "$D/obj-rec/xkq-fuzz" || exit 1
-sanitizer_abort rec-plant rec "$D/obj-rec/xkq-fuzz" || RESULT=1
+link_driver "$D/obj-rec" "$D/obj-rec/superfriendo-fuzz" || exit 1
+sanitizer_abort rec-plant rec "$D/obj-rec/superfriendo-fuzz" || RESULT=1
 
 # 2. header plant (two edits: the validator is double guarded)
 mkdir -p "$D/obj-hdr" && cp "$D"/clean/*.o "$D/obj-hdr/" || exit 2
-plant_after "$D/src/c/core/sys.c" 'static const char *snes_validate_lorom(' 'if (byte_count < XKQ_SNES_ROM_MIN_BYTES) return "snes.size-too-small";' '(void)0;' || control_fail fuzz.control-misapplied "the header plant (minimum size guard) did not change c/core/sys.c"
+plant_after "$D/src/c/core/sys.c" 'static const char *snes_validate_lorom(' 'if (byte_count < SUPERFRIENDO_SNES_ROM_MIN_BYTES) return "snes.size-too-small";' '(void)0;' || control_fail fuzz.control-misapplied "the header plant (minimum size guard) did not change c/core/sys.c"
 plant "$D/src/c/core/sys.c" 'if (0x7FC0u > byte_count || byte_count - 0x7FC0u < 0x40u) return "snes.header-truncated";' '(void)0;' || control_fail fuzz.control-misapplied "the header plant (truncated header guard) did not change c/core/sys.c"
 cc_tu sys "$D/src" "$D/obj-hdr" > "$D/obj-hdr/sys.log" 2>&1 || { tail -n 15 "$D/obj-hdr/sys.log" >&2; echo "FAIL-REASON: fuzz.build planted sys.c failed"; exit 1; }
-link_driver "$D/obj-hdr" "$D/obj-hdr/xkq-fuzz" || exit 1
-sanitizer_abort header-plant header "$D/obj-hdr/xkq-fuzz" || RESULT=1
+link_driver "$D/obj-hdr" "$D/obj-hdr/superfriendo-fuzz" || exit 1
+sanitizer_abort header-plant header "$D/obj-hdr/superfriendo-fuzz" || RESULT=1
 
 # 3. the allowlist checker fires (no sanitizer involved)
-"$D/clean/xkq-fuzz" rec --seed "$SEED" --iters "$N_REC" --corpus "$FUZZ/seeds/rec" --content "$FUZZ/seeds/bin/diag-l0.bin" \
+"$D/clean/superfriendo-fuzz" rec --seed "$SEED" --iters "$N_REC" --corpus "$FUZZ/seeds/rec" --content "$FUZZ/seeds/bin/diag-l0.bin" \
   --selftest-allowlist-drop recording.syntax > "$D/allow.out" 2> "$D/allow.err"
 rc=$?
 if [ "$rc" = 1 ] && grep -q '^FUZZ-FAIL fuzz.unknown-refusal ' "$D/allow.out"; then
@@ -486,7 +486,7 @@ fi
 
 # 3b. the reach gate fires (independent verification I2): the clean build at a budget far too small to reach every id must fail
 #     fuzz.reach-gap through the same clean_runs path as the real run; removing or bypassing the gate leaves this run green.
-if (N_REC=100 N_HDR=100 N_FAC=100; clean_runs "$D/clean/xkq-fuzz" gap > "$D/reachgap.log" 2>&1); then
+if (N_REC=100 N_HDR=100 N_FAC=100; clean_runs "$D/clean/superfriendo-fuzz" gap > "$D/reachgap.log" 2>&1); then
   echo "control reach gate did not fire at 100 iterations per target" >&2
   RESULT=1
 elif grep -q '^FAIL-REASON: fuzz.reach-gap ' "$D/reachgap.log"; then
@@ -498,7 +498,7 @@ else
 fi
 
 # 4. the clean build at the same seed and budget passes (the abort above comes from the plants)
-if clean_runs "$D/clean/xkq-fuzz" ctl > "$D/clean.log" 2>&1; then
+if clean_runs "$D/clean/superfriendo-fuzz" ctl > "$D/clean.log" 2>&1; then
   cat "$D/clean.log"
 else
   sed 's/^FAIL-REASON:/clean run failed:/' "$D/clean.log" >&2

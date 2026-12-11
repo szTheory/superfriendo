@@ -1,6 +1,6 @@
 #!/bin/bash
 # checks/alloc-injection.sh - allocation failure at every ordinal inside create and load (D-07, D-34, D-36).
-# Runs `xkq-contract alloc-sweep` from the relocated, sanitized consumer build. The consumer's counting hook records
+# Runs `superfriendo-contract alloc-sweep` from the relocated, sanitized consumer build. The consumer's counting hook records
 # allocations, frees and live bytes and fails the allocation whose 1-based ordinal equals the injection point. It first
 # observes how many allocations create and load make (and that advance and every read allocate nothing), then fails each
 # ordinal in turn: create must return RESOURCE_EXHAUSTED with *out untouched and live bytes at baseline; a second load on
@@ -11,7 +11,7 @@
 # `--control` runs the sweep with `--hook never-fail`, a hook that never fails an allocation: the harness must report
 # alloc.no-failure-observed (a sweep that injects nothing must not pass). The leak oracle's own control (a hook that never
 # frees must be reported as alloc.leak) is the CTest case contract_alloc_never_free_detected.
-# Needs CHECK_OUT/consumer-build/xkq-contract and CHECK_OUT/fixtures/diag-l0.bin (exit 2 otherwise).
+# Needs CHECK_OUT/consumer-build/superfriendo-contract and CHECK_OUT/fixtures/diag-l0.bin (exit 2 otherwise).
 # Never enables LeakSanitizer (unsupported on macOS; the counting hooks are the only leak oracle).
 set -u
 LC_ALL=C; export LC_ALL
@@ -28,7 +28,7 @@ esac
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-BIN="$CHECK_OUT/consumer-build/xkq-contract"
+BIN="$CHECK_OUT/consumer-build/superfriendo-contract"
 FIX="$CHECK_OUT/fixtures/diag-l0.bin"
 [ -x "$BIN" ] || { echo "ENV: $BIN is missing; run scripts/check.sh (or checks/build-relocate.sh) first" >&2; exit 2; }
 [ -f "$FIX" ] || { echo "ENV: $FIX is missing; run scripts/check.sh (or checks/gen-l0-repro.sh) first" >&2; exit 2; }
@@ -41,7 +41,7 @@ fi
 RC=$?
 printf '%s\n' "$OUT"
 if [ "$RC" != 0 ]; then
-  printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: ' || echo "FAIL-REASON: alloc.run xkq-contract exited $RC"
+  printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: ' || echo "FAIL-REASON: alloc.run superfriendo-contract exited $RC"
   exit 1
 fi
 if [ "$CONTROL" = 1 ]; then

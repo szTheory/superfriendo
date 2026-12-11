@@ -1,5 +1,5 @@
 #!/bin/bash
-# checks/runner-output.sh - installed xkq-run raw-output proof (Phase 4, plan 01).
+# checks/runner-output.sh - installed superfriendo-run raw-output proof (Phase 4, plan 01).
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -30,10 +30,10 @@ TARGET_TEST='installed S0 replay publishes separate progress, raw video, and raw
 WORK="$CHECK_OUT/runner-output"
 LOG="$WORK/setup.log"
 S0_DIR="$CHECK_OUT/fixtures/s0"
-REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
-RUNNER="$CHECK_OUT/prefix-moved/bin/xkq-run"
-PROFILE="$CHECK_OUT/prefix-moved/share/xkq/profiles/s0-ntsc-lorom.profile"
-PACKAGE_MANIFEST="$CHECK_OUT/prefix-moved/share/xkq/package.sha256"
+REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
+RUNNER="$CHECK_OUT/prefix-moved/bin/superfriendo-run"
+PROFILE="$CHECK_OUT/prefix-moved/share/superfriendo/profiles/s0-ntsc-lorom.profile"
+PACKAGE_MANIFEST="$CHECK_OUT/prefix-moved/share/superfriendo/package.sha256"
 REUSE_CURRENT_PREREQUISITES=0
 
 current_row_pass() {
@@ -43,12 +43,12 @@ current_row_pass() {
        END { exit !found }' "$CHECK_RESULTS"
 }
 
-if [ -n "${CHECK_RUN_ID:-}" ] && [ -f "$CHECK_OUT/.xkq-relocate-receipt" ] && \
-   [ "$(cat "$CHECK_OUT/.xkq-relocate-receipt")" = "$CHECK_RUN_ID $CHECK_TREE_SHA256" ] && \
+if [ -n "${CHECK_RUN_ID:-}" ] && [ -f "$CHECK_OUT/.superfriendo-relocate-receipt" ] && \
+   [ "$(cat "$CHECK_OUT/.superfriendo-relocate-receipt")" = "$CHECK_RUN_ID $CHECK_TREE_SHA256" ] && \
    current_row_pass gen-l0-repro && current_row_pass build-relocate && \
    current_row_pass s0-source && current_row_pass s0-replay; then
   if [ -s "$CHECK_OUT/fixtures/diag-l0.bin" ] && \
-     [ -x "$CHECK_OUT/consumer-build/xkq-replay" ] && \
+     [ -x "$CHECK_OUT/consumer-build/superfriendo-replay" ] && \
      [ -s "$CHECK_OUT/fixtures/s0-source/run-a/diag-s0-pass.sfc" ] && \
      [ -x "$RUNNER" ] && [ -s "$PROFILE" ] && \
      [ -s "$CHECK_OUT/prefix-moved/bin/sha256.vectors" ]; then
@@ -185,7 +185,7 @@ if [ -x "$RUNNER" ]; then
     --output-dir "$OUT" 2>&1)
   run_rc=$?
 else
-  [ "$MODE" = --tdd ] || fail 'installed bin/xkq-run is missing from the moved prefix'
+  [ "$MODE" = --tdd ] || fail 'installed bin/superfriendo-run is missing from the moved prefix'
   # RED-phase baseline: the existing replay reaches the real guest assertion but has no raw-output path.
   run_out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$CONTENT" --recording "$RECORDING" \
     --profile s0-ntsc-lorom --expect "$EXPECTATION" 2>&1)
@@ -229,7 +229,7 @@ printf '%s\n' "$run_out" | grep -q '^FAULT:' && fail 'a successful run printed a
 [ ! -e "$OUT/fault.tsv" ] && [ ! -e "$OUT/fault-trace.tsv" ] || \
   fail 'a successful run wrote a fault artifact'
 
-[ -x "$RUNNER" ] || fail 'the positive result did not invoke installed bin/xkq-run'
+[ -x "$RUNNER" ] || fail 'the positive result did not invoke installed bin/superfriendo-run'
 [ ! -e "$CHECK_OUT/p1" ] || fail 'the positive result used the original package prefix instead of the moved prefix'
 [ -s "$CHECK_OUT/prefix-moved/bin/sha256.vectors" ] || fail 'installed SHA-256 startup vectors are missing'
 selftest_out=$(ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --sha256-selftest-only 2>&1)
@@ -248,8 +248,8 @@ printf '%s\n' "$run_out" | grep -q '^ASSERT-FAIL ' && fail 'an installed runner 
 VIDEO_BYTES=$(wc -c < "$OUT/video.raw" | tr -d '[:space:]')
 AUDIO_BYTES=$(wc -c < "$OUT/audio.s16le" | tr -d '[:space:]')
 PROGRESS_ROWS=$(awk 'NR > 1 { n++ } END { print n + 0 }' "$OUT/progress.tsv")
-AUDIO_FORMAT=$(awk '$1 == "#define" && $2 == "XKQ_AUDIO_FORMAT_S16LE_STEREO" { value = $3; n++ }
-  END { if (n != 1) exit 1; print value }' include/xkq/xkq.h) || fail 'public S16LE stereo format constant is missing or duplicated'
+AUDIO_FORMAT=$(awk '$1 == "#define" && $2 == "SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO" { value = $3; n++ }
+  END { if (n != 1) exit 1; print value }' include/superfriendo/superfriendo.h) || fail 'public S16LE stereo format constant is missing or duplicated'
 STREAM_ROWS=$(awk -F '\t' -v expected_audio_format="$AUDIO_FORMAT" '
   NR == 1 {
     expected = "stream\tindex\toffset\tbytes\tmaster_clock\twidth\theight\tstride\tformat\tfield\tregion\trate\tchannels\tsamples\tprogress_frames\tevents_applied\tlatch_xor\tscratch_lo\tscratch_hi\taudio_samples_total\ttime_consumed"
@@ -436,8 +436,8 @@ if [ "$MODE" = --selftest ]; then
   for file in progress.tsv video.raw audio.s16le streams.tsv; do
     cmp -s "$OUT/$file" "$ZERO_OUT/$file" || fail "zero-length audio probe changed published $file"
   done
-  [ "$(head -n 1 "$OUT/run.manifest")" = xkq-run-manifest-v1 ] || fail 'installed run lost its package-bound manifest format'
-  [ "$(head -n 1 "$ZERO_OUT/run.manifest")" = xkq-unbound-run-manifest-v1 ] || \
+  [ "$(head -n 1 "$OUT/run.manifest")" = superfriendo-run-manifest-v1 ] || fail 'installed run lost its package-bound manifest format'
+  [ "$(head -n 1 "$ZERO_OUT/run.manifest")" = superfriendo-unbound-run-manifest-v1 ] || \
     fail 'source-consumer run did not use its distinct unbound manifest format'
   for key in progress video audio; do
     [ "$(manifest_value "$OUT/run.manifest" "replay_digest.$key")" = \

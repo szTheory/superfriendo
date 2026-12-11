@@ -8,7 +8,7 @@
 
 /* A 32 KiB LoROM image: the program at $8000, a valid header, reset vector $8000. */
 static uint8_t *ppu_image_new(const uint8_t *program, uint32_t program_bytes) {
-  uint8_t *image = (uint8_t *)calloc(1u, XKQ_SNES_ROM_MIN_BYTES);
+  uint8_t *image = (uint8_t *)calloc(1u, SUPERFRIENDO_SNES_ROM_MIN_BYTES);
   uint32_t i;
   CHECK(image != NULL && program_bytes < 0x4000u);
   for (i = 0u; i < program_bytes; i++) image[i] = program[i];
@@ -24,31 +24,31 @@ static uint8_t *ppu_image_new(const uint8_t *program, uint32_t program_bytes) {
   return image;
 }
 
-static xkq_core_snes *ppu_boot(uint8_t *image) {
-  xkq_core_snes *snes = (xkq_core_snes *)calloc(1u, sizeof(xkq_core_snes));
+static superfriendo_core_snes *ppu_boot(uint8_t *image) {
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
   const char *refusal;
   CHECK(snes != NULL);
-  refusal = xkq_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, XKQ_SNES_ROM_MIN_BYTES);
+  refusal = superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, SUPERFRIENDO_SNES_ROM_MIN_BYTES);
   if (refusal != (const char *)0) case_failf("PPU diagnostic image refused: %s", refusal);
   return snes;
 }
 
 /* A machine whose CPU is stopped, for scripts that drive the registers through the bus. */
-static xkq_core_snes *ppu_boot_stopped(uint8_t **image_out) {
+static superfriendo_core_snes *ppu_boot_stopped(uint8_t **image_out) {
   static const uint8_t stp[] = {0xDBu};
   uint8_t *image = ppu_image_new(stp, 1u);
-  xkq_core_snes *snes = ppu_boot(image);
-  snes->state.halt = XKQ_HALT_STP;
+  superfriendo_core_snes *snes = ppu_boot(image);
+  snes->state.halt = SUPERFRIENDO_HALT_STP;
   *image_out = image;
   return snes;
 }
 
-static void pw(xkq_core_sys *s, uint32_t reg, uint32_t value) {
-  xkq_core_bus_write(s, 0x002100u + (reg & 0xFFu), value, XKQ_PIN_VDA | XKQ_PIN_WR);
+static void pw(superfriendo_core_sys *s, uint32_t reg, uint32_t value) {
+  superfriendo_core_bus_write(s, 0x002100u + (reg & 0xFFu), value, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
 }
 
-static void iow(xkq_core_sys *s, uint32_t reg, uint32_t value) {
-  xkq_core_bus_write(s, reg & 0xFFFFu, value, XKQ_PIN_VDA | XKQ_PIN_WR);
+static void iow(superfriendo_core_sys *s, uint32_t reg, uint32_t value) {
+  superfriendo_core_bus_write(s, reg & 0xFFFFu, value, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
 }
 
 /* Little program builder: LDA #imm, STA abs. */
@@ -101,13 +101,13 @@ static uint32_t muldiv_program(uint8_t *p, uint32_t multiplicand, uint32_t divis
   return at;
 }
 
-static const uint8_t *muldiv_run(uint32_t multiplicand, uint32_t divisor, xkq_core_snes **snes_out, uint8_t **image_out) {
+static const uint8_t *muldiv_run(uint32_t multiplicand, uint32_t divisor, superfriendo_core_snes **snes_out, uint8_t **image_out) {
   uint8_t program[256];
   uint32_t n = muldiv_program(program, multiplicand, divisor);
   uint8_t *image = ppu_image_new(program, n);
-  xkq_core_snes *snes = ppu_boot(image);
-  CHECK(xkq_core_sys_run(&snes->state, (uint64_t)XKQ_SNES_LINE_CLOCKS * 20u) == XKQ_RUN_TARGET);
-  CHECK(snes->state.halt == XKQ_HALT_STP && snes->state.fault == XKQ_FAULT_NONE);
+  superfriendo_core_snes *snes = ppu_boot(image);
+  CHECK(superfriendo_core_sys_run(&snes->state, (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * 20u) == SUPERFRIENDO_RUN_TARGET);
+  CHECK(snes->state.halt == SUPERFRIENDO_HALT_STP && snes->state.fault == SUPERFRIENDO_FAULT_NONE);
   *snes_out = snes;
   *image_out = image;
   return &snes->state.wram[0x1F00u];
@@ -120,7 +120,7 @@ static void case_ppu_muldiv_guest(void) {
   static const uint8_t expected[12] = {0x58u, 0x02u, 0x8Eu, 0x00u, 0x06u, 0x00u, 0xFFu, 0xFFu, 0xE8u, 0x03u, 0x01u, 0xFEu};
   /* Negative control input: divisor 8, 1000/8 = 125 ($007D) remainder 0. */
   static const uint8_t expected_div8[12] = {0x58u, 0x02u, 0x7Du, 0x00u, 0x00u, 0x00u, 0xFFu, 0xFFu, 0xE8u, 0x03u, 0x01u, 0xFEu};
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint8_t *image;
   const uint8_t *w = muldiv_run(200u, 7u, &snes, &image);
   uint32_t i;
@@ -141,39 +141,39 @@ static void case_ppu_muldiv_guest(void) {
 /* Register rules through the checked bus read. */
 static void case_ppu_muldiv_bus(void) {
   uint8_t *image;
-  xkq_core_snes *snes = ppu_boot_stopped(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = ppu_boot_stopped(&image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t r;
   iow(s, 0x4202u, 0x10u);
   iow(s, 0x4203u, 0x10u); /* 16*16 = 256 = $0100 */
-  r = rd(s, 0x004216u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x00u && XKQ_BUS_DRIVEN(r) == 0xFFu);
-  r = rd(s, 0x004217u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x01u && XKQ_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0x004216u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x00u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0x004217u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x01u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
   /* Writing the multiplicand alone does not start a multiplication. */
   iow(s, 0x4202u, 0x20u);
-  r = rd(s, 0x004217u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x01u);
+  r = rd(s, 0x004217u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x01u);
   /* 65535 / 255 = 257 ($0101) remainder 0. */
   iow(s, 0x4204u, 0xFFu);
   iow(s, 0x4205u, 0xFFu);
   iow(s, 0x4206u, 0xFFu);
-  r = rd(s, 0x004214u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x01u);
-  r = rd(s, 0x004215u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x01u);
-  r = rd(s, 0x004216u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x00u);
+  r = rd(s, 0x004214u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x01u);
+  r = rd(s, 0x004215u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x01u);
+  r = rd(s, 0x004216u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x00u);
   /* 65535 / 128 = 511 ($01FF) remainder 127 ($7F). */
   iow(s, 0x4206u, 0x80u);
-  r = rd(s, 0x004214u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0xFFu);
-  r = rd(s, 0x004215u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x01u);
-  r = rd(s, 0x004216u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x7Fu);
+  r = rd(s, 0x004214u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xFFu);
+  r = rd(s, 0x004215u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x01u);
+  r = rd(s, 0x004216u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x7Fu);
   /* Negative control: the wrong expectation (remainder 0 for divisor 128) differs from the value. */
-  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x004216u)) != 0x00u);
+  CHECK(SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x004216u)) != 0x00u);
   free(snes);
   free(image);
 }
@@ -188,24 +188,24 @@ static void case_ppu_muldiv_bus(void) {
 #define COL_CYAN 0x7FE0u
 #define COL_WHITE 0x7FFFu
 
-static uint32_t ppu_pixel(const xkq_core_sys *s, uint32_t x, uint32_t y) {
-  uint32_t o = (y * XKQ_SNES_VISIBLE_WIDTH + x) * 2u;
+static uint32_t ppu_pixel(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
+  uint32_t o = (y * SUPERFRIENDO_SNES_VISIBLE_WIDTH + x) * 2u;
   return (uint32_t)s->snes_framebuffer[o] | ((uint32_t)s->snes_framebuffer[o + 1u] << 8);
 }
 
 /* Run n frame boundaries (the first call also finishes the setup writes the script made). */
-static void ppu_run_frames(xkq_core_sys *s, uint32_t n) {
+static void ppu_run_frames(superfriendo_core_sys *s, uint32_t n) {
   uint32_t i;
   for (i = 0u; i < n; i++) {
     uint64_t id = s->snes_frame_id;
     uint32_t guard;
     for (guard = 0u; guard < 4u && s->snes_frame_id == id; guard++)
-      CHECK(xkq_core_sys_run(s, s->clock + (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD) == XKQ_RUN_TARGET);
-    CHECK(s->snes_frame_id == id + 1u && s->fault == XKQ_FAULT_NONE);
+      CHECK(superfriendo_core_sys_run(s, s->clock + (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD) == SUPERFRIENDO_RUN_TARGET);
+    CHECK(s->snes_frame_id == id + 1u && s->fault == SUPERFRIENDO_FAULT_NONE);
   }
 }
 
-static void vram_put(xkq_core_sys *s, uint32_t word, uint32_t lo, uint32_t hi) {
+static void vram_put(superfriendo_core_sys *s, uint32_t word, uint32_t lo, uint32_t hi) {
   pw(s, 0x15u, 0x80u);
   pw(s, 0x16u, word & 0xFFu);
   pw(s, 0x17u, (word >> 8) & 0x7Fu);
@@ -213,14 +213,14 @@ static void vram_put(xkq_core_sys *s, uint32_t word, uint32_t lo, uint32_t hi) {
   pw(s, 0x19u, hi);
 }
 
-static void cg_put(xkq_core_sys *s, uint32_t index, uint32_t rgb) {
+static void cg_put(superfriendo_core_sys *s, uint32_t index, uint32_t rgb) {
   pw(s, 0x21u, index);
   pw(s, 0x22u, rgb & 0xFFu);
   pw(s, 0x22u, rgb >> 8);
 }
 
 /* Write a tile from 64 pixel values (row-major). bpp 4: planes 0,1 in words 0..7 and planes 2,3 in words 8..15. */
-static void tile_put(xkq_core_sys *s, uint32_t byte_base, uint32_t tile, uint32_t bpp, const uint8_t *px) {
+static void tile_put(superfriendo_core_sys *s, uint32_t byte_base, uint32_t tile, uint32_t bpp, const uint8_t *px) {
   uint32_t row;
   uint32_t col;
   uint32_t plane_pairs = bpp / 2u;
@@ -239,7 +239,7 @@ static void tile_put(xkq_core_sys *s, uint32_t byte_base, uint32_t tile, uint32_
   }
 }
 
-static void tile_solid(xkq_core_sys *s, uint32_t byte_base, uint32_t tile, uint32_t bpp, uint32_t pix) {
+static void tile_solid(superfriendo_core_sys *s, uint32_t byte_base, uint32_t tile, uint32_t bpp, uint32_t pix) {
   uint8_t px[64];
   uint32_t i;
   for (i = 0u; i < 64u; i++) px[i] = (uint8_t)pix;
@@ -247,7 +247,7 @@ static void tile_solid(xkq_core_sys *s, uint32_t byte_base, uint32_t tile, uint3
 }
 
 /* A tile with only its top-left pixel set (asymmetric, exposes flips). */
-static void tile_corner(xkq_core_sys *s, uint32_t byte_base, uint32_t tile, uint32_t bpp, uint32_t pix) {
+static void tile_corner(superfriendo_core_sys *s, uint32_t byte_base, uint32_t tile, uint32_t bpp, uint32_t pix) {
   uint8_t px[64];
   uint32_t i;
   for (i = 0u; i < 64u; i++) px[i] = 0u;
@@ -255,16 +255,16 @@ static void tile_corner(xkq_core_sys *s, uint32_t byte_base, uint32_t tile, uint
   tile_put(s, byte_base, tile, bpp, px);
 }
 
-static void ppu_basic_regs(xkq_core_sys *s, uint32_t bgmode, uint32_t tm) {
+static void ppu_basic_regs(superfriendo_core_sys *s, uint32_t bgmode, uint32_t tm) {
   pw(s, 0x00u, 0x80u); /* forced blank while loading */
   pw(s, 0x05u, bgmode);
   pw(s, 0x2Cu, tm);
 }
 
 /* Mode-1 BG diagnostic machine: layout in the comments of case_ppu_mode1_bg. */
-static xkq_core_snes *ppu_mode1_bg_machine(uint32_t bgmode, uint8_t **image) {
-  xkq_core_snes *snes = ppu_boot_stopped(image);
-  xkq_core_sys *s = &snes->state;
+static superfriendo_core_snes *ppu_mode1_bg_machine(uint32_t bgmode, uint8_t **image) {
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
   ppu_basic_regs(s, bgmode, 0x07u);
   pw(s, 0x07u, 0x00u); /* BG1 map at word 0 */
   pw(s, 0x08u, 0x04u); /* BG2 map at word $0400 */
@@ -299,10 +299,10 @@ static xkq_core_snes *ppu_mode1_bg_machine(uint32_t bgmode, uint8_t **image) {
 static void case_ppu_mode1_bg(void) {
   uint8_t *image;
   uint8_t *image2;
-  xkq_core_snes *snes = ppu_mode1_bg_machine(0x01u, &image);
-  xkq_core_snes *swapped = ppu_mode1_bg_machine(0x09u, &image2);
-  xkq_core_sys *s = &snes->state;
-  xkq_core_sys *w = &swapped->state;
+  superfriendo_core_snes *snes = ppu_mode1_bg_machine(0x01u, &image);
+  superfriendo_core_snes *swapped = ppu_mode1_bg_machine(0x09u, &image2);
+  superfriendo_core_sys *s = &snes->state;
+  superfriendo_core_sys *w = &swapped->state;
   CHECK(ppu_pixel(s, 2u, 4u) == COL_RED);      /* BG1 low above BG2 low */
   CHECK(ppu_pixel(s, 10u, 4u) == COL_YELLOW);  /* BG2 alone */
   CHECK(ppu_pixel(s, 18u, 4u) == COL_WHITE);   /* BG3 alone */
@@ -330,9 +330,9 @@ static void case_ppu_mode1_bg(void) {
  * and bit 9 of the masked coordinate selects the screen. These are stated model rules, not hardware facts. */
 
 /* Mode-1 machine with BG1/BG2/BG3 maps at words $0000/$0400/$0800 and characters at $4000/$6000/$8000. */
-static xkq_core_snes *ppu_mode1_bg16_machine(uint32_t bgmode, uint32_t tm, uint8_t **image) {
-  xkq_core_snes *snes = ppu_boot_stopped(image);
-  xkq_core_sys *s = &snes->state;
+static superfriendo_core_snes *ppu_mode1_bg16_machine(uint32_t bgmode, uint32_t tm, uint8_t **image) {
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
   ppu_basic_regs(s, bgmode, tm);
   pw(s, 0x07u, 0x00u); /* BG1 map at word 0 */
   pw(s, 0x08u, 0x04u); /* BG2 map at word $0400 */
@@ -344,7 +344,7 @@ static xkq_core_snes *ppu_mode1_bg16_machine(uint32_t bgmode, uint32_t tm, uint8
 }
 
 /* End forced blank and render the scene. */
-static void ppu_mode1_bg16_finish(xkq_core_snes *snes) {
+static void ppu_mode1_bg16_finish(superfriendo_core_snes *snes) {
   pw(&snes->state, 0x00u, 0x0Fu);
   ppu_run_frames(&snes->state, 3u);
 }
@@ -353,10 +353,10 @@ static void ppu_mode1_bg16_finish(xkq_core_snes *snes) {
 static void case_ppu_mode1_bg16_quadrants(void) {
   uint8_t *image;
   uint8_t *image2;
-  xkq_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image); /* mode 1 + BG1 16x16 */
-  xkq_core_snes *control = ppu_mode1_bg16_machine(0x01u, 0x01u, &image2); /* BG1 8x8 control */
-  xkq_core_sys *s = &snes->state;
-  xkq_core_sys *c = &control->state;
+  superfriendo_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image); /* mode 1 + BG1 16x16 */
+  superfriendo_core_snes *control = ppu_mode1_bg16_machine(0x01u, 0x01u, &image2); /* BG1 8x8 control */
+  superfriendo_core_sys *s = &snes->state;
+  superfriendo_core_sys *c = &control->state;
   cg_put(s, 1u, COL_RED);
   cg_put(s, 2u, COL_GREEN);
   cg_put(s, 3u, COL_BLUE);
@@ -395,10 +395,10 @@ static void case_ppu_mode1_bg16_quadrants(void) {
 static void case_ppu_mode1_bg16_wrap(void) {
   uint8_t *image;
   uint8_t *image2;
-  xkq_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image);
-  xkq_core_snes *control = ppu_mode1_bg16_machine(0x11u, 0x01u, &image2);
-  xkq_core_sys *s = &snes->state;
-  xkq_core_sys *c = &control->state;
+  superfriendo_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image);
+  superfriendo_core_snes *control = ppu_mode1_bg16_machine(0x11u, 0x01u, &image2);
+  superfriendo_core_sys *s = &snes->state;
+  superfriendo_core_sys *c = &control->state;
   cg_put(s, 1u, COL_RED);
   cg_put(s, 2u, COL_GREEN);
   cg_put(s, 3u, COL_BLUE);
@@ -446,8 +446,8 @@ static void case_ppu_mode1_bg16_wrap(void) {
 /* Whole-cell H/V flip: swap the quadrant, then mirror inside the 8x8. */
 static void case_ppu_mode1_bg16_flip(void) {
   uint8_t *image;
-  xkq_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
   cg_put(s, 1u, COL_RED);
   cg_put(s, 2u, COL_GREEN);
   cg_put(s, 3u, COL_BLUE);
@@ -486,8 +486,8 @@ static void case_ppu_mode1_bg16_flip(void) {
 /* 16x16 doubles each map screen to 512x512 pixels; bit 9 of the masked coordinate selects the screen. */
 static void case_ppu_mode1_bg16_scroll_mapsize(void) {
   uint8_t *image;
-  xkq_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = ppu_mode1_bg16_machine(0x11u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
   cg_put(s, 1u, COL_RED);
   cg_put(s, 2u, COL_GREEN);
   cg_put(s, 3u, COL_BLUE);
@@ -521,8 +521,8 @@ static void case_ppu_mode1_bg16_scroll_mapsize(void) {
 /* 4bpp BG1 (palette 3 -> CGRAM 50) vs 8x8 BG2 and 2bpp BG3 (palette 3 -> CGRAM 14), with priority. */
 static void case_ppu_mode1_bg16_palette_priority(void) {
   uint8_t *image;
-  xkq_core_snes *snes = ppu_mode1_bg16_machine(0x51u, 0x07u, &image); /* BG1 16x16, BG2 8x8, BG3 16x16 */
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = ppu_mode1_bg16_machine(0x51u, 0x07u, &image); /* BG1 16x16, BG2 8x8, BG3 16x16 */
+  superfriendo_core_sys *s = &snes->state;
   cg_put(s, 2u, COL_GREEN); /* BG2 palette 0 pixel 2 */
   cg_put(s, 14u, COL_BLUE); /* BG3 palette 3 pixel 2: 3*4+2 = 14 */
   cg_put(s, 50u, COL_RED);  /* BG1 palette 3 pixel 2: 3*16+2 = 50 */
@@ -557,9 +557,9 @@ static void case_ppu_mode1_bg16_palette_priority(void) {
 }
 
 /* Mixed per-layer size bits: bit 4/5/6 choose BG1/BG2/BG3; bit 7 has no Mode 1 effect. */
-static xkq_core_snes *ppu_mixed_scene(uint32_t bgmode, uint8_t **image) {
-  xkq_core_snes *snes = ppu_mode1_bg16_machine(bgmode, 0x07u, image);
-  xkq_core_sys *s = &snes->state;
+static superfriendo_core_snes *ppu_mixed_scene(uint32_t bgmode, uint8_t **image) {
+  superfriendo_core_snes *snes = ppu_mode1_bg16_machine(bgmode, 0x07u, image);
+  superfriendo_core_sys *s = &snes->state;
   cg_put(s, 1u, COL_RED);
   cg_put(s, 2u, COL_GREEN);
   cg_put(s, 3u, COL_BLUE);
@@ -584,14 +584,14 @@ static void case_ppu_mode1_bg16_mixed(void) {
   uint8_t *image2;
   uint8_t *image3;
   /* 0x51: BG1 16x16, BG2 8x8, BG3 16x16. */
-  xkq_core_snes *snes = ppu_mixed_scene(0x51u, &image);
+  superfriendo_core_snes *snes = ppu_mixed_scene(0x51u, &image);
   /* 0x91: bit 7 set, BG1 16x16, BG2/BG3 8x8. */
-  xkq_core_snes *bit7 = ppu_mixed_scene(0x91u, &image2);
+  superfriendo_core_snes *bit7 = ppu_mixed_scene(0x91u, &image2);
   /* 0x71: control toggles bit 5 so BG2 becomes 16x16. */
-  xkq_core_snes *control = ppu_mixed_scene(0x71u, &image3);
-  xkq_core_sys *s = &snes->state;
-  xkq_core_sys *b = &bit7->state;
-  xkq_core_sys *c = &control->state;
+  superfriendo_core_snes *control = ppu_mixed_scene(0x71u, &image3);
+  superfriendo_core_sys *s = &snes->state;
+  superfriendo_core_sys *b = &bit7->state;
+  superfriendo_core_sys *c = &control->state;
   /* BG2 8x8 row (y>>3 = 4) and BG3 16x16 row (y>>4 = 4); BG3 entry palette 1 (0x400) -> CGRAM 4+1..2. */
   vram_put(s, 0x0480u, 0x30u, 0x00u);
   vram_put(s, 0x0880u, 0x50u, 0x04u);
@@ -630,8 +630,8 @@ static void case_ppu_mode1_bg16_mixed(void) {
 /* Scroll registers: write-twice latch through the renderer, the low-three-bit quirk and the 64x32 screen. */
 static void case_ppu_scroll(void) {
   uint8_t *image;
-  xkq_core_snes *snes = ppu_boot_stopped(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = ppu_boot_stopped(&image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t r;
   uint32_t c;
   ppu_basic_regs(s, 0x01u, 0x01u);

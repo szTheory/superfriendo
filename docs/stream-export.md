@@ -1,6 +1,6 @@
 # PPM and WAV stream export
 
-`xkq-stream-export` is a small, dependency-free C17 helper built with the
+`superfriendo-stream-export` is a small, dependency-free C17 helper built with the
 consumer tools. It is not installed or part of the package inventory. It reads
 the headless runner's `streams.tsv`, `video.raw` and `audio.s16le` files and
 writes one selected frame or the complete audio stream to a caller-named file.
@@ -8,8 +8,8 @@ writes one selected frame or the complete audio stream to a caller-named file.
 Build it with the consumer project, then run:
 
 ```sh
-build/check/work/consumer-build/xkq-stream-export ppm build/my-run 0 frame-0.ppm
-build/check/work/consumer-build/xkq-stream-export wav build/my-run audio.wav
+build/check/work/consumer-build/superfriendo-stream-export ppm build/my-run 0 frame-0.ppm
+build/check/work/consumer-build/superfriendo-stream-export wav build/my-run audio.wav
 ```
 
 The PPM command requires a frame index. It checks the exact runner TSV header,
@@ -32,7 +32,7 @@ headers and unsupported descriptors fail before any output file is created.
 
 The program is original, single-file C designed to be copy-pasted into another
 consumer when useful. It contains no copied third-party source code and adds no
-dependency. The input layout comes from `include/xkq/xkq.h` and
+dependency. The input layout comes from `include/superfriendo/superfriendo.h` and
 [`docs/runner.md`](runner.md). P6's binary RGB sample layout follows the
 [Netpbm PPM specification](https://netpbm.sourceforge.net/doc/ppm.html); the
 PCM RIFF/WAVE chunk layout follows [Microsoft's RIFF documentation](https://learn.microsoft.com/en-us/windows/win32/xaudio2/resource-interchange-file-format--riff-).

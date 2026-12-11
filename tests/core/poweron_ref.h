@@ -4,8 +4,8 @@
  * c/core/power_on.inc; the core-tests cases power.ref-crosscheck and power.region-coupling compare every byte
  * the core produces with it, and power.splitmix-published anchors its mixing step to the published vectors.
  */
-#ifndef XKQ_POWERON_REF_H
-#define XKQ_POWERON_REF_H
+#ifndef SUPERFRIENDO_POWERON_REF_H
+#define SUPERFRIENDO_POWERON_REF_H
 
 #include <stdint.h>
 
@@ -40,4 +40,4 @@ uint64_t ref_phase0(uint64_t seed);
 /* Latch bytes of tag 4 word 0: which 0 = CPU, 1 = PPU1, 2 = PPU2, 3 = the discarded byte. */
 uint32_t ref_latch(uint64_t seed, uint32_t which);
 
-#endif /* XKQ_POWERON_REF_H */
+#endif /* SUPERFRIENDO_POWERON_REF_H */

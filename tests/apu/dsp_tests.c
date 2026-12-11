@@ -3,7 +3,7 @@
  * cases cite docs/apu/source-map.md and show their rational input separately from model conversion; older model
  * regressions are derived by hand from docs/apu/dsp-model.md. No other emulator output is used. `CASE name` lines
  * must equal checks/dsp-tests.expected (checks/dsp-tests.sh).
- * -DXKQ_DSP_PLANT_FAILURE flips one oracle (the negative control of checks/dsp-tests.sh --control).
+ * -DSUPERFRIENDO_DSP_PLANT_FAILURE flips one oracle (the negative control of checks/dsp-tests.sh --control).
  *
  * Common setup ("steady voice"): sample directory at $0100 (DIR=$01), voice 0 SRCN 0 -> block at $0200, header
  * $C3 (range 12, filter 0, end+loop), sixteen nibbles of 4 = 8192 each, loop address = the same block. Pitch $1000
@@ -16,16 +16,16 @@
 
 #include "dsp.h"
 
-static xkq_core_dsp dsp;
+static superfriendo_core_dsp dsp;
 static uint8_t ram[65536];
 static int failed, case_failed;
-#ifdef XKQ_DSP_TAP
+#ifdef SUPERFRIENDO_DSP_TAP
 static unsigned tap_case;
 #endif
 
 static void check(const char *name, int cond, const char *what, long a, long b) {
   if (!cond) {
-#ifdef XKQ_DSP_TAP
+#ifdef SUPERFRIENDO_DSP_TAP
     printf("# FAIL %s: %s (%ld vs %ld)\n", name, what, a, b);
 #else
     printf("FAIL %s: %s (%ld vs %ld)\n", name, what, a, b);
@@ -35,7 +35,7 @@ static void check(const char *name, int cond, const char *what, long a, long b) 
 }
 static void begin(void) { case_failed = 0; }
 static void end(const char *name) {
-#ifdef XKQ_DSP_TAP
+#ifdef SUPERFRIENDO_DSP_TAP
   tap_case++;
   if (case_failed) { failed = 1; printf("not ok %u - %s\n", tap_case, name); }
   else printf("ok %u - %s\n", tap_case, name);
@@ -44,14 +44,14 @@ static void end(const char *name) {
 #endif
 }
 
-static void w(uint32_t a, uint8_t v) { xkq_core_dsp_write(&dsp, a, v); }
-static void run(uint32_t n) { uint32_t i; for (i = 0; i < n; i++) xkq_core_dsp_sample(&dsp, ram); }
+static void w(uint32_t a, uint8_t v) { superfriendo_core_dsp_write(&dsp, a, v); }
+static void run(uint32_t n) { uint32_t i; for (i = 0; i < n; i++) superfriendo_core_dsp_sample(&dsp, ram); }
 /* run one sample whose global counter (after its decrement) equals c */
-static void run_counter(uint32_t c) { dsp.counter = c + 1u; xkq_core_dsp_sample(&dsp, ram); }
+static void run_counter(uint32_t c) { dsp.counter = c + 1u; superfriendo_core_dsp_sample(&dsp, ram); }
 
 static void fresh(void) {
   memset(ram, 0, sizeof ram);
-  xkq_core_dsp_init(&dsp);
+  superfriendo_core_dsp_init(&dsp);
 }
 static void block(uint32_t addr, uint8_t hdr, uint8_t first_byte, uint8_t rest) {
   uint32_t i;
@@ -80,7 +80,7 @@ static void steady_setup(void) {
 static void source_env_setup(uint8_t adsr1, uint8_t adsr2, uint8_t gain, uint8_t mode, int32_t env) {
   steady_setup();
   w(0x05, adsr1); w(0x06, adsr2); w(0x07, gain);
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(5); /* pass the model's key-on delay before seeding one-event state */
   dsp.v_env[0] = env;
   dsp.v_mode[0] = mode;
@@ -91,7 +91,7 @@ static void t_silence(void) {
   begin();
   fresh();
   for (i = 0; i < 100u; i++) { run(1); check("silence", dsp.out_l == 0 && dsp.out_r == 0, "silent output", dsp.out_l, 0); }
-  check("silence", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0, "ENDX stays 0", 0, 0);
+  check("silence", superfriendo_core_dsp_read(&dsp, SUPERFRIENDO_DSP_ENDX) == 0, "ENDX stays 0", 0, 0);
   end("silence");
 }
 
@@ -107,7 +107,7 @@ static void t_brr_ranges(void) {
   dir_entry(0, 0x200, 0x200); dir_entry(1, 0x210, 0x210); dir_entry(2, 0x220, 0x220);
   w(0x5D, 0x01);
   voice(0, 0, 0x1000, 0, 0); voice(1, 1, 0x1000, 0, 0); voice(2, 2, 0x1000, 0, 0);
-  w(XKQ_DSP_KON, 0x07);
+  w(SUPERFRIENDO_DSP_KON, 0x07);
   run(1);
   check("brr-ranges", dsp.v_buf[0][0] == 14336 && dsp.v_buf[0][1] == -2048, "range 12 nibbles 7 and F", dsp.v_buf[0][0], 14336);
   check("brr-ranges", dsp.v_buf[0][2] == -16384 && dsp.v_buf[0][3] == 0, "range 12 nibbles 8 and 0", dsp.v_buf[0][2], -16384);
@@ -134,11 +134,11 @@ static void t_brr_source_range_edges(void) {
   dir_entry(0, 0x200, 0x200);
   w(0x5D, 0x01);
   voice(0, 0, 0x1000, 0, 0);
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(1);
   check("brr-source-range-edges", dsp.v_buf[0][0] == 3, "range 0 high $7: scaled +7/2 floors to +3", dsp.v_buf[0][0], 3);
   check("brr-source-range-edges", dsp.v_buf[0][1] == -4, "range 0 low $8: scaled -4 remains -4", dsp.v_buf[0][1], -4);
-#ifdef XKQ_DSP_PLANT_BRR_SOURCE
+#ifdef SUPERFRIENDO_DSP_PLANT_BRR_SOURCE
   expected_negative_half = 0;
 #endif
   check("brr-source-range-edges", dsp.v_buf[0][2] == expected_negative_half,
@@ -152,7 +152,7 @@ static void t_brr_source_range_edges(void) {
     dir_entry(0, 0x200, 0x200);
     w(0x5D, 0x01);
     voice(0, 0, 0x1000, 0, 0);
-    w(XKQ_DSP_KON, 1);
+    w(SUPERFRIENDO_DSP_KON, 1);
     run(1);
     (void)snprintf(what, sizeof what, "range %u high $7 model value", range_cases[i].range);
     check("brr-source-range-edges", dsp.v_buf[0][0] == range_cases[i].positive, what,
@@ -176,7 +176,7 @@ static void t_brr_source_filter_history(void) {
   dir_entry(0, 0x200, 0x200);
   w(0x5D, 0x01);
   voice(0, 0, 0x1000, 0, 0);
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(1);
   check("brr-source-filter-history", dsp.v_buf[0][0] == filter1[0], "filter 1 sample 0 = 1/8", dsp.v_buf[0][0], filter1[0]);
   check("brr-source-filter-history", dsp.v_buf[0][1] == filter1[1], "filter 1 sample 1 = 31/128", dsp.v_buf[0][1], filter1[1]);
@@ -188,7 +188,7 @@ static void t_brr_source_filter_history(void) {
   dir_entry(0, 0x200, 0x200);
   w(0x5D, 0x01);
   voice(0, 0, 0x1000, 0, 0);
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(1);
   check("brr-source-filter-history", dsp.v_buf[0][0] == filter2[0], "filter 2 range 9 sample 0 = 1/16", dsp.v_buf[0][0], filter2[0]);
   check("brr-source-filter-history", dsp.v_buf[0][1] == filter2[1], "filter 2 range 9 sample 1 = 1952/16384", dsp.v_buf[0][1], filter2[1]);
@@ -202,7 +202,7 @@ static void t_brr_source_filter_history(void) {
   dir_entry(0, 0x200, 0x200);
   w(0x5D, 0x01);
   voice(0, 0, 0x1000, 0, 0);
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(1);
   check("brr-source-filter-history", dsp.v_buf[0][0] == filter3[0], "filter 3 range 11 sample 0 = 1/4", dsp.v_buf[0][0], filter3[0]);
   check("brr-source-filter-history", dsp.v_buf[0][1] == filter3[1], "filter 3 range 11 sample 1 = 7360/16384", dsp.v_buf[0][1], filter3[1]);
@@ -217,7 +217,7 @@ static void filter_case(const char *name, uint8_t hdr, const int32_t *want, uint
   dir_entry(0, 0x200, 0x200);
   w(0x5D, 0x01);
   voice(0, 0, 0x1000, 0, 0);
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(1);
   for (i = 0; i < n; i++) check(name, dsp.v_buf[0][i] == want[i], "decoded sample", dsp.v_buf[0][i], want[i]);
 }
@@ -233,7 +233,7 @@ static void t_brr_filters(void) {
   filter_case("brr-filters", 0xC4, f1, 4);
   filter_case("brr-filters", 0xC8, f2, 3);
   filter_case("brr-filters", 0xCC, f3, 2);
-#ifdef XKQ_DSP_PLANT_FAILURE
+#ifdef SUPERFRIENDO_DSP_PLANT_FAILURE
   check("brr-filters", dsp.v_buf[0][1] == 14721, "planted wrong oracle", dsp.v_buf[0][1], 14721);
 #endif
   end("brr-filters");
@@ -244,14 +244,14 @@ static void t_kernel(void) {
   int32_t sum;
   begin();
   /* f=0: weights 341, 1365, 342, 0 (round(2048/6), round(2048*4/6), the remainder, 0) */
-  check("kernel", xkq_core_dsp_kernel(0, 0) == 341 && xkq_core_dsp_kernel(0, 1) == 1365, "phase 0 weights 0 and 1", xkq_core_dsp_kernel(0, 0), 341);
-  check("kernel", xkq_core_dsp_kernel(0, 2) == 342 && xkq_core_dsp_kernel(0, 3) == 0, "phase 0 weights 2 and 3", xkq_core_dsp_kernel(0, 2), 342);
+  check("kernel", superfriendo_core_dsp_kernel(0, 0) == 341 && superfriendo_core_dsp_kernel(0, 1) == 1365, "phase 0 weights 0 and 1", superfriendo_core_dsp_kernel(0, 0), 341);
+  check("kernel", superfriendo_core_dsp_kernel(0, 2) == 342 && superfriendo_core_dsp_kernel(0, 3) == 0, "phase 0 weights 2 and 3", superfriendo_core_dsp_kernel(0, 2), 342);
   /* f=128: 43, 981, 981, 43 (t = 0.5: 1/48, 23/48 = 0.4792, 0.4792, 1/48 of 2048) */
-  check("kernel", xkq_core_dsp_kernel(128, 0) == 43 && xkq_core_dsp_kernel(128, 1) == 981, "phase 128 weights 0 and 1", xkq_core_dsp_kernel(128, 1), 981);
-  check("kernel", xkq_core_dsp_kernel(128, 2) == 981 && xkq_core_dsp_kernel(128, 3) == 43, "phase 128 weights 2 and 3", xkq_core_dsp_kernel(128, 2), 981);
+  check("kernel", superfriendo_core_dsp_kernel(128, 0) == 43 && superfriendo_core_dsp_kernel(128, 1) == 981, "phase 128 weights 0 and 1", superfriendo_core_dsp_kernel(128, 1), 981);
+  check("kernel", superfriendo_core_dsp_kernel(128, 2) == 981 && superfriendo_core_dsp_kernel(128, 3) == 43, "phase 128 weights 2 and 3", superfriendo_core_dsp_kernel(128, 2), 981);
   for (f = 0; f < 256u; f++) {
     sum = 0;
-    for (k = 0; k < 4u; k++) sum += xkq_core_dsp_kernel(f, k);
+    for (k = 0; k < 4u; k++) sum += superfriendo_core_dsp_kernel(f, k);
     check("kernel", sum == 2048, "weights of one phase sum to 2048", sum, 2048);
   }
   end("kernel");
@@ -262,7 +262,7 @@ static void t_voice_output(void) {
   static const int32_t want_l[] = { 0, 0, 0, 0, 0, 0, 1346, 6721, 8064, 8064 };
   begin();
   steady_setup();
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   /* samples 1-5: key-on delay, silent. 6: pos 0 phase 0 -> weight of the newest sample is 0 -> 0.
      7: pos 1: 8192*342>>11 = 1368, x2 = 2736, env 2032: 2736*2032>>11 = 2714, left (2714*64)>>7 = 1357, master (1357*127)>>7 = 1346.
      8: pos 2: 8192*(1365+342)>>11 = 6828, x2 = 13656, env: 13549, left 6774, master (6774*127)>>7 = 860298/128 = 6721.
@@ -272,8 +272,8 @@ static void t_voice_output(void) {
     check("voice-output", dsp.out_l == want_l[i], "left output", dsp.out_l, want_l[i]);
     check("voice-output", dsp.out_r == want_l[i], "right output", dsp.out_r, want_l[i]);
   }
-  check("voice-output", xkq_core_dsp_read(&dsp, 0x08) == 127, "ENVX = 2032>>4", xkq_core_dsp_read(&dsp, 0x08), 127);
-  check("voice-output", xkq_core_dsp_read(&dsp, 0x09) == 63, "OUTX = 16256>>8", xkq_core_dsp_read(&dsp, 0x09), 63);
+  check("voice-output", superfriendo_core_dsp_read(&dsp, 0x08) == 127, "ENVX = 2032>>4", superfriendo_core_dsp_read(&dsp, 0x08), 127);
+  check("voice-output", superfriendo_core_dsp_read(&dsp, 0x09) == 63, "OUTX = 16256>>8", superfriendo_core_dsp_read(&dsp, 0x09), 63);
   /* negative right volume $C0 = -64: (16256*-64)>>7 = -8128; (-8128*127)>>7 = -8065 (rounds toward minus infinity) */
   w(0x01, 0xC0);
   run(1);
@@ -286,12 +286,12 @@ static void t_adsr(void) {
   steady_setup();
   w(0x05, 0x80 | 0x0F | (7 << 4)); /* ADSR on, attack rate 31, decay rate 30 (period 2) */
   w(0x06, 0x20);                   /* sustain level 1, sustain rate 0 */
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(5);
   run_counter(0x1000);             /* sample 6: attack, rate 31 fires every sample: 0 -> 1024 */
-  check("adsr", dsp.v_env[0] == 1024 && dsp.v_mode[0] == XKQ_DSP_MODE_ATTACK, "attack step", dsp.v_env[0], 1024);
+  check("adsr", dsp.v_env[0] == 1024 && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_ATTACK, "attack step", dsp.v_env[0], 1024);
   run_counter(0x0FFF);             /* sample 7: 2048 >= 0x7E0 -> decay, clamped to 2047 */
-  check("adsr", dsp.v_env[0] == 2047 && dsp.v_mode[0] == XKQ_DSP_MODE_DECAY, "attack ends in decay at 2047", dsp.v_env[0], 2047);
+  check("adsr", dsp.v_env[0] == 2047 && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_DECAY, "attack ends in decay at 2047", dsp.v_env[0], 2047);
   run_counter(0x0FFE);             /* even counter: period-2 event: 2047 - (((2046)>>8)+1) = 2047 - 8 */
   check("adsr", dsp.v_env[0] == 2039, "decay event", dsp.v_env[0], 2039);
   run_counter(0x0FFD);             /* odd counter: no event */
@@ -300,9 +300,9 @@ static void t_adsr(void) {
   check("adsr", dsp.v_env[0] == 2031, "second decay event", dsp.v_env[0], 2031);
   /* decay to sustain: SL = 2, env 767: 767 - ((766>>8)+1) = 764, 764>>8 = 2 <= 2 -> sustain */
   w(0x06, 0x40 | 0x1F);
-  dsp.v_env[0] = 767; dsp.v_mode[0] = XKQ_DSP_MODE_DECAY;
+  dsp.v_env[0] = 767; dsp.v_mode[0] = SUPERFRIENDO_DSP_MODE_DECAY;
   run_counter(0x0200);
-  check("adsr", dsp.v_env[0] == 764 && dsp.v_mode[0] == XKQ_DSP_MODE_SUSTAIN, "decay reaches the sustain level", dsp.v_env[0], 764);
+  check("adsr", dsp.v_env[0] == 764 && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_SUSTAIN, "decay reaches the sustain level", dsp.v_env[0], 764);
   /* sustain rate 31: 764 - ((763>>8)+1) = 764 - 3 = 761 */
   run_counter(0x0201);
   check("adsr", dsp.v_env[0] == 761, "sustain decrease", dsp.v_env[0], 761);
@@ -312,14 +312,14 @@ static void t_adsr(void) {
      below the threshold, which must stay in attack. */
   steady_setup();
   w(0x05, 0x80); w(0x06, 0x00);    /* ADSR on, attack rate 0 (rate 1), decay rate 0 */
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(5);
   dsp.v_env[0] = 0x7BF;
   run_counter(2048);
-  check("adsr", dsp.v_env[0] == 0x7DF && dsp.v_mode[0] == XKQ_DSP_MODE_ATTACK, "0x7DF is below the attack end", dsp.v_env[0], 0x7DF);
+  check("adsr", dsp.v_env[0] == 0x7DF && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_ATTACK, "0x7DF is below the attack end", dsp.v_env[0], 0x7DF);
   dsp.v_env[0] = 0x7C0;
   run_counter(2048);
-  check("adsr", dsp.v_env[0] == 0x7E0 && dsp.v_mode[0] == XKQ_DSP_MODE_DECAY, "0x7E0 ends the attack", dsp.v_env[0], 0x7E0);
+  check("adsr", dsp.v_env[0] == 0x7E0 && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_DECAY, "0x7E0 ends the attack", dsp.v_env[0], 0x7E0);
   end("adsr");
 }
 
@@ -328,35 +328,35 @@ static void t_adsr_source_events(void) {
   begin();
   /* M-ENV-1: E=1/2, then one attack event gives 1/2+1/64=33/64;
      model scale 2048 converts this to 1056. */
-  source_env_setup(0x80, 0, 0, XKQ_DSP_MODE_ATTACK, 1024);
+  source_env_setup(0x80, 0, 0, SUPERFRIENDO_DSP_MODE_ATTACK, 1024);
   run_counter(2048);
-  check("adsr-source-events", dsp.v_env[0] == 1056 && dsp.v_mode[0] == XKQ_DSP_MODE_ATTACK,
+  check("adsr-source-events", dsp.v_env[0] == 1056 && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_ATTACK,
         "one attack event: 33/64 at model scale", dsp.v_env[0], 1056);
-  envx = xkq_core_dsp_read(&dsp, 0x08);
+  envx = superfriendo_core_dsp_read(&dsp, 0x08);
   check("adsr-source-events", envx == 66 && (envx & 0x80u) == 0,
         "ENVX model conversion floor(1056/16), D7 zero", envx, 66);
 
   /* Counter 2049 does not fire rate 1; this selected no-event result is model scheduling only. */
-  source_env_setup(0x80, 0, 0, XKQ_DSP_MODE_ATTACK, 1024);
+  source_env_setup(0x80, 0, 0, SUPERFRIENDO_DSP_MODE_ATTACK, 1024);
   run_counter(2049);
   check("adsr-source-events", dsp.v_env[0] == 1024, "model no-event leaves attack at 1024", dsp.v_env[0], 1024);
 
   /* M-ENV-1: E=1/2 and one decay event gives (1/2)(255/256)=255/512;
      the repository's 2048 scale yields 1020 and its SL=3 transition reaches sustain. */
-  source_env_setup(0xF0, 0x7F, 0, XKQ_DSP_MODE_DECAY, 1024);
+  source_env_setup(0xF0, 0x7F, 0, SUPERFRIENDO_DSP_MODE_DECAY, 1024);
   run_counter(2048);
-  check("adsr-source-events", dsp.v_env[0] == 1020 && dsp.v_mode[0] == XKQ_DSP_MODE_SUSTAIN,
+  check("adsr-source-events", dsp.v_env[0] == 1020 && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_SUSTAIN,
         "one decay event: 255/512, model transition to sustain", dsp.v_env[0], 1020);
-  envx = xkq_core_dsp_read(&dsp, 0x08);
+  envx = superfriendo_core_dsp_read(&dsp, 0x08);
   check("adsr-source-events", envx == 63 && (envx & 0x80u) == 0,
         "ENVX model conversion floor(1020/16), D7 zero", envx, 63);
 
   /* M-ENV-1: sustain E=3/8 gives (3/8)(255/256)=765/2048 after one update. */
-  source_env_setup(0x80, 0x7F, 0, XKQ_DSP_MODE_SUSTAIN, 768);
+  source_env_setup(0x80, 0x7F, 0, SUPERFRIENDO_DSP_MODE_SUSTAIN, 768);
   run_counter(0x1000);
-  check("adsr-source-events", dsp.v_env[0] == 765 && dsp.v_mode[0] == XKQ_DSP_MODE_SUSTAIN,
+  check("adsr-source-events", dsp.v_env[0] == 765 && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_SUSTAIN,
         "one sustain event: 765/2048", dsp.v_env[0], 765);
-  envx = xkq_core_dsp_read(&dsp, 0x08);
+  envx = superfriendo_core_dsp_read(&dsp, 0x08);
   check("adsr-source-events", envx == 47 && (envx & 0x80u) == 0,
         "ENVX model conversion floor(765/16), D7 zero", envx, 47);
   end("adsr-source-events");
@@ -366,10 +366,10 @@ static void t_gain_and_release(void) {
   uint32_t i;
   begin();
   steady_setup();
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(5);
   w(0x07, 0x40); run(1);
-  check("gain-and-release", dsp.v_env[0] == 1024 && xkq_core_dsp_read(&dsp, 0x08) == 64, "direct gain $40 -> 64*16", dsp.v_env[0], 1024);
+  check("gain-and-release", dsp.v_env[0] == 1024 && superfriendo_core_dsp_read(&dsp, 0x08) == 64, "direct gain $40 -> 64*16", dsp.v_env[0], 1024);
   dsp.v_env[0] = 0; w(0x07, 0xDF); run(3); /* linear increase +32 per sample */
   check("gain-and-release", dsp.v_env[0] == 96, "linear increase", dsp.v_env[0], 96);
   dsp.v_env[0] = 1504; w(0x07, 0xFF); run(1); /* bent increase: below 0x600 +32 */
@@ -385,9 +385,9 @@ static void t_gain_and_release(void) {
   dsp.v_env[0] = 256; run(1);                  /* 256 - (((255)>>8)+1) = 255 */
   check("gain-and-release", dsp.v_env[0] == 255, "exponential decrease step 1", dsp.v_env[0], 255);
   /* key off: release takes 8 per sample: 100 -> 92 ... 12 samples -> 4, the 13th clamps at 0 */
-  dsp.v_env[0] = 100; w(XKQ_DSP_KOFF, 1);
+  dsp.v_env[0] = 100; w(SUPERFRIENDO_DSP_KOFF, 1);
   run(12);
-  check("gain-and-release", dsp.v_env[0] == 4 && dsp.v_mode[0] == XKQ_DSP_MODE_RELEASE, "release steps", dsp.v_env[0], 4);
+  check("gain-and-release", dsp.v_env[0] == 4 && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_RELEASE, "release steps", dsp.v_env[0], 4);
   run(1);
   check("gain-and-release", dsp.v_env[0] == 0, "release clamps at 0", dsp.v_env[0], 0);
   for (i = 0; i < 3u; i++) { run(1); check("gain-and-release", dsp.out_l == 0, "silent after release", dsp.out_l, 0); }
@@ -397,63 +397,63 @@ static void t_gain_and_release(void) {
 static void t_gain_source_events(void) {
   uint8_t envx;
   int32_t expected_at_threshold = 1544;
-#ifdef XKQ_DSP_PLANT_ENV_SOURCE
+#ifdef SUPERFRIENDO_DSP_PLANT_ENV_SOURCE
   expected_at_threshold = 1545;
 #endif
   begin();
   /* M-ENV-2 direct GAIN selection; the model's 64×16 conversion is a convention. */
-  source_env_setup(0, 0, 0x40, XKQ_DSP_MODE_ATTACK, 0);
+  source_env_setup(0, 0, 0x40, SUPERFRIENDO_DSP_MODE_ATTACK, 0);
   run_counter(0x1000);
   check("gain-source-events", dsp.v_env[0] == 1024, "direct GAIN $40 uses model scale 64*16", dsp.v_env[0], 1024);
-  envx = xkq_core_dsp_read(&dsp, 0x08);
+  envx = superfriendo_core_dsp_read(&dsp, 0x08);
   check("gain-source-events", envx == 64 && (envx & 0x80u) == 0, "direct GAIN ENVX 64 and D7 zero", envx, 64);
 
   /* M-ENV-2 from E=1/2: 31/64×2048=992; (255/512)×2048=1020; 33/64×2048=1056. */
-  source_env_setup(0, 0, 0x9F, XKQ_DSP_MODE_ATTACK, 1024);
+  source_env_setup(0, 0, 0x9F, SUPERFRIENDO_DSP_MODE_ATTACK, 1024);
   run_counter(0x1000);
   check("gain-source-events", dsp.v_env[0] == 992, "one linear decrease event", dsp.v_env[0], 992);
-  envx = xkq_core_dsp_read(&dsp, 0x08);
+  envx = superfriendo_core_dsp_read(&dsp, 0x08);
   check("gain-source-events", envx == 62 && (envx & 0x80u) == 0, "linear decrease ENVX 62 and D7 zero", envx, 62);
 
-  source_env_setup(0, 0, 0xBF, XKQ_DSP_MODE_ATTACK, 1024);
+  source_env_setup(0, 0, 0xBF, SUPERFRIENDO_DSP_MODE_ATTACK, 1024);
   run_counter(0x1000);
   check("gain-source-events", dsp.v_env[0] == 1020, "one exponential decrease event", dsp.v_env[0], 1020);
-  envx = xkq_core_dsp_read(&dsp, 0x08);
+  envx = superfriendo_core_dsp_read(&dsp, 0x08);
   check("gain-source-events", envx == 63 && (envx & 0x80u) == 0, "exponential decrease ENVX 63 and D7 zero", envx, 63);
 
-  source_env_setup(0, 0, 0xDF, XKQ_DSP_MODE_ATTACK, 1024);
+  source_env_setup(0, 0, 0xDF, SUPERFRIENDO_DSP_MODE_ATTACK, 1024);
   run_counter(0x1000);
   check("gain-source-events", dsp.v_env[0] == 1056, "one linear increase event", dsp.v_env[0], 1056);
-  envx = xkq_core_dsp_read(&dsp, 0x08);
+  envx = superfriendo_core_dsp_read(&dsp, 0x08);
   check("gain-source-events", envx == 66 && (envx & 0x80u) == 0, "linear increase ENVX 66 and D7 zero", envx, 66);
 
   /* Bent increase: 1535/2048 is below 3/4, so +1/64 gives 1567/2048; ENVX is floor conversion. */
-  source_env_setup(0, 0, 0xFF, XKQ_DSP_MODE_ATTACK, 0x5FF);
+  source_env_setup(0, 0, 0xFF, SUPERFRIENDO_DSP_MODE_ATTACK, 0x5FF);
   run_counter(0x1000);
   check("gain-source-events", dsp.v_env[0] == 1567, "bent increase below normalized 3/4", dsp.v_env[0], 1567);
-  envx = xkq_core_dsp_read(&dsp, 0x08);
+  envx = superfriendo_core_dsp_read(&dsp, 0x08);
   check("gain-source-events", envx == 97 && (envx & 0x80u) == 0, "bent ENVX below 3/4 is 97 and D7 zero", envx, 97);
 
   /* At exactly 3/4, the source formula's smaller +1/256 branch is observed through the repository's pre-event
      integer comparison (env < 0x600); this equality choice is a model convention, not a cadence claim. */
-  source_env_setup(0, 0, 0xFF, XKQ_DSP_MODE_ATTACK, 0x600);
+  source_env_setup(0, 0, 0xFF, SUPERFRIENDO_DSP_MODE_ATTACK, 0x600);
   run_counter(0x1000);
   check("gain-source-events", dsp.v_env[0] == expected_at_threshold,
         "bent increase at normalized 3/4 uses model equality branch", dsp.v_env[0], expected_at_threshold);
-  envx = xkq_core_dsp_read(&dsp, 0x08);
+  envx = superfriendo_core_dsp_read(&dsp, 0x08);
   check("gain-source-events", envx == 96 && (envx & 0x80u) == 0, "bent ENVX at 3/4 is 96 and D7 zero", envx, 96);
 
   /* Release has no formula in the source map: retain these steps as repository model behavior only. */
-  source_env_setup(0, 0, 0x40, XKQ_DSP_MODE_ATTACK, 24);
-  w(XKQ_DSP_KOFF, 1);
+  source_env_setup(0, 0, 0x40, SUPERFRIENDO_DSP_MODE_ATTACK, 24);
+  w(SUPERFRIENDO_DSP_KOFF, 1);
   run(1);
-  check("gain-source-events", dsp.v_env[0] == 16 && dsp.v_mode[0] == XKQ_DSP_MODE_RELEASE,
+  check("gain-source-events", dsp.v_env[0] == 16 && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_RELEASE,
         "model release first step from 24", dsp.v_env[0], 16);
-  check("gain-source-events", xkq_core_dsp_read(&dsp, 0x08) == 1, "model release ENVX at 16", xkq_core_dsp_read(&dsp, 0x08), 1);
+  check("gain-source-events", superfriendo_core_dsp_read(&dsp, 0x08) == 1, "model release ENVX at 16", superfriendo_core_dsp_read(&dsp, 0x08), 1);
   run(1);
   check("gain-source-events", dsp.v_env[0] == 8, "model release second step", dsp.v_env[0], 8);
   run(1);
-  check("gain-source-events", dsp.v_env[0] == 0 && xkq_core_dsp_read(&dsp, 0x08) == 0,
+  check("gain-source-events", dsp.v_env[0] == 0 && superfriendo_core_dsp_read(&dsp, 0x08) == 0,
         "model release floor and ENVX at zero", dsp.v_env[0], 0);
   end("gain-source-events");
 }
@@ -462,27 +462,27 @@ static void t_endx_loop_end(void) {
   begin();
   steady_setup();
   block(0x200, 0xC1, 0x44, 0x44);     /* end, no loop */
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   /* audible samples start at 6 with counter 0; each adds $1000; after sample 21 (16 audible samples) the counter reaches $10000 */
   run(20);
-  check("endx-loop-end", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0 && dsp.v_on[0] == 1, "block not finished after 20 samples", 0, 0);
+  check("endx-loop-end", superfriendo_core_dsp_read(&dsp, SUPERFRIENDO_DSP_ENDX) == 0 && dsp.v_on[0] == 1, "block not finished after 20 samples", 0, 0);
   run(1);
-  check("endx-loop-end", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 1 && dsp.v_on[0] == 0 && dsp.v_env[0] == 0, "end without loop sets ENDX and stops the voice", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX), 1);
-  w(XKQ_DSP_ENDX, 0x55);
-  check("endx-loop-end", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0, "a write clears ENDX", 0, 0);
+  check("endx-loop-end", superfriendo_core_dsp_read(&dsp, SUPERFRIENDO_DSP_ENDX) == 1 && dsp.v_on[0] == 0 && dsp.v_env[0] == 0, "end without loop sets ENDX and stops the voice", superfriendo_core_dsp_read(&dsp, SUPERFRIENDO_DSP_ENDX), 1);
+  w(SUPERFRIENDO_DSP_ENDX, 0x55);
+  check("endx-loop-end", superfriendo_core_dsp_read(&dsp, SUPERFRIENDO_DSP_ENDX) == 0, "a write clears ENDX", 0, 0);
 
   steady_setup();
   block(0x200, 0xC3, 0x44, 0x44);     /* end + loop to $0220 */
   block(0x220, 0xC0, 0x44, 0x44);
   dir_entry(0, 0x200, 0x220);
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(21);
-  check("endx-loop-end", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 1 && dsp.v_on[0] == 1 && dsp.v_addr[0] == 0x220u, "end with loop sets ENDX and jumps to the loop address", dsp.v_addr[0], 0x220);
+  check("endx-loop-end", superfriendo_core_dsp_read(&dsp, SUPERFRIENDO_DSP_ENDX) == 1 && dsp.v_on[0] == 1 && dsp.v_addr[0] == 0x220u, "end with loop sets ENDX and jumps to the loop address", dsp.v_addr[0], 0x220);
   check("endx-loop-end", dsp.v_counter[0] == 0, "counter restarts at 0", dsp.v_counter[0], 0);
   /* a new key-on clears the voice's ENDX bit */
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(1);
-  check("endx-loop-end", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0, "key-on clears ENDX", 0, 0);
+  check("endx-loop-end", superfriendo_core_dsp_read(&dsp, SUPERFRIENDO_DSP_ENDX) == 0, "key-on clears ENDX", 0, 0);
   end("endx-loop-end");
 }
 
@@ -491,14 +491,14 @@ static void t_pitch(void) {
   steady_setup();
   w(0x02, 0x00); w(0x03, 0x08);       /* pitch $0800 */
   block(0x200, 0xC1, 0x44, 0x44);
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(36);                            /* 16 samples at half speed last 32 audible samples: ENDX after sample 5 + 32 = 37 */
-  check("pitch", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0, "half pitch: not finished at sample 36", 0, 0);
+  check("pitch", superfriendo_core_dsp_read(&dsp, SUPERFRIENDO_DSP_ENDX) == 0, "half pitch: not finished at sample 36", 0, 0);
   run(1);
-  check("pitch", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 1, "half pitch: finished at sample 37", 0, 0);
+  check("pitch", superfriendo_core_dsp_read(&dsp, SUPERFRIENDO_DSP_ENDX) == 1, "half pitch: finished at sample 37", 0, 0);
   steady_setup();
   w(0x02, 0xFF); w(0x03, 0x7F);       /* the upper two bits are ignored: $3FFF */
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(6);
   check("pitch", dsp.v_counter[0] == 0x3FFFu, "pitch masked to 14 bits", dsp.v_counter[0], 0x3FFF);
   end("pitch");
@@ -509,7 +509,7 @@ static void t_pitch_modulation(void) {
   steady_setup();
   voice(1, 0, 0x1000, 0x40, 0x7F);
   w(0x2D, 0x02);                      /* voice 1 is modulated by voice 0 */
-  w(XKQ_DSP_KON, 3);
+  w(SUPERFRIENDO_DSP_KON, 3);
   /* voice 0 outputs (post-envelope): 0, 2714, 13549, 16256 at samples 6-9. voice 1 pitch = $1000 + (((out>>5)*$1000)>>10):
      6: 4096; 7: 84*4096>>10 = 336 -> 4432; 8: 423*4096>>10 = 1692 -> 5788; 9: 508*4096>>10 = 2032 -> 6128.
      counter after 6: 4096; 7: 8528; 8: 14316; 9: 20444; 10: 26572 */
@@ -526,7 +526,7 @@ static void t_pitch_modulation(void) {
   steady_setup();
   voice(1, 0, 0x3F00, 0x40, 0x7F);
   w(0x2D, 0x02);
-  w(XKQ_DSP_KON, 3);
+  w(SUPERFRIENDO_DSP_KON, 3);
   run(6); check("pitch-modulation", dsp.v_counter[1] == 16128u, "capped: sample 6 is unmodulated", dsp.v_counter[1], 16128);
   run(1); check("pitch-modulation", dsp.v_counter[1] == 32511u, "capped: sample 7 adds 16383", dsp.v_counter[1], 32511);
   run(2); check("pitch-modulation", dsp.v_counter[1] == 65277u, "capped: sample 9 adds 16383", dsp.v_counter[1], 65277);
@@ -541,7 +541,7 @@ static void t_noise(void) {
   steady_setup();
   w(0x6C, 0x20 | 0x1F);               /* noise rate 31: one LFSR step per sample */
   w(0x3D, 0x01);                      /* voice 0 plays noise */
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   /* the register starts at $4000; each step shifts right and feeds bit0 xor bit1 into bit 14 */
   for (i = 0; i < 16u; i++) {
     run(1);
@@ -564,7 +564,7 @@ static void echo_setup(void) {
 static void t_echo_write(void) {
   begin();
   echo_setup();
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(9);
   /* sample k writes at offset 4(k-1). sample 7: echo sum 1357 -> low bit cleared 1356 = $054C at offset 24;
      sample 9: 8128 = $1FC0 at offset 32, both channels */
@@ -574,7 +574,7 @@ static void t_echo_write(void) {
   /* FLG bit 5 turns the writes off */
   echo_setup();
   w(0x6C, 0x20);
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(9);
   check("echo-write", ram[0x4020] == 0 && ram[0x4021] == 0, "echo writes disabled", ram[0x4020], 0);
   end("echo-write");
@@ -608,7 +608,7 @@ static void t_echo_fir(void) {
      (8128*64)>>7 = 4064 */
   steady_setup();
   w(0x1C, 0x40); w(0x0C, 0x00);
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(9);
   check("echo-fir", dsp.out_r == 4064 && dsp.out_l == 0, "master right alone", dsp.out_r, 4064);
   end("echo-fir");
@@ -647,7 +647,7 @@ static void t_master_flg(void) {
   steady_setup();
   voice(1, 0, 0x1000, 0x7F, 0x7F); voice(2, 0, 0x1000, 0x7F, 0x7F); voice(3, 0, 0x1000, 0x7F, 0x7F);
   voice(0, 0, 0x1000, 0x7F, 0x7F);
-  w(XKQ_DSP_KON, 0x0F);
+  w(SUPERFRIENDO_DSP_KON, 0x0F);
   run(9);
   /* each voice: (16256*127)>>7 = 16129; the running sum clamps at 32767; master (32767*127)>>7 = 32511 */
   check("master-flg", dsp.out_l == 32511 && dsp.out_r == 32511, "four voices clamp before the master volume", dsp.out_l, 32511);
@@ -666,11 +666,11 @@ static void t_registers(void) {
   begin();
   fresh();
   w(0x08, 0x55); w(0x19, 0x66);
-  check("registers", xkq_core_dsp_read(&dsp, 0x08) == 0 && xkq_core_dsp_read(&dsp, 0x19) == 0, "ENVX and OUTX are read-only", 0, 0);
+  check("registers", superfriendo_core_dsp_read(&dsp, 0x08) == 0 && superfriendo_core_dsp_read(&dsp, 0x19) == 0, "ENVX and OUTX are read-only", 0, 0);
   w(0x0C, 0x12); w(0x100u + 0x0Du, 0x34);
-  check("registers", xkq_core_dsp_read(&dsp, 0x0C) == 0x12 && xkq_core_dsp_read(&dsp, 0x0D) == 0x34, "writes read back; the address is masked to 7 bits", xkq_core_dsp_read(&dsp, 0x0D), 0x34);
-  w(XKQ_DSP_ENDX, 0xFF);
-  check("registers", xkq_core_dsp_read(&dsp, XKQ_DSP_ENDX) == 0, "ENDX write clears", 0, 0);
+  check("registers", superfriendo_core_dsp_read(&dsp, 0x0C) == 0x12 && superfriendo_core_dsp_read(&dsp, 0x0D) == 0x34, "writes read back; the address is masked to 7 bits", superfriendo_core_dsp_read(&dsp, 0x0D), 0x34);
+  w(SUPERFRIENDO_DSP_ENDX, 0xFF);
+  check("registers", superfriendo_core_dsp_read(&dsp, SUPERFRIENDO_DSP_ENDX) == 0, "ENDX write clears", 0, 0);
   end("registers");
 }
 
@@ -678,9 +678,9 @@ static uint32_t digest_run(void) {
   uint32_t h = 2166136261u, i;
   steady_setup();
   w(0x4D, 0x01); w(0x6D, 0x40); w(0x7D, 0x01); w(0x6C, 0x1F); w(0x3D, 0x02); voice(1, 0, 0x0A00, 0x30, 0xE0); w(0x0D, 0x30); w(0x7F, 0x40); w(0x2C, 0x30);
-  w(XKQ_DSP_KON, 3);
+  w(SUPERFRIENDO_DSP_KON, 3);
   for (i = 0; i < 3000u; i++) {
-    xkq_core_dsp_sample(&dsp, ram);
+    superfriendo_core_dsp_sample(&dsp, ram);
     h = (h ^ (uint32_t)dsp.out_l) * 16777619u;
     h = (h ^ (uint32_t)dsp.out_r) * 16777619u;
   }
@@ -697,7 +697,7 @@ static void t_determinism(void) {
 
 static void t_signed_voice_output(void) {
   int expected_outx = 255;
-#ifdef XKQ_DSP_PLANT_SIGNED_VOICE
+#ifdef SUPERFRIENDO_DSP_PLANT_SIGNED_VOICE
   expected_outx = 254;
 #endif
   begin();
@@ -712,15 +712,15 @@ static void t_signed_voice_output(void) {
   w(0x4D, 0x01); w(0x6D, 0x40); w(0x7D, 0x01); w(0x6C, 0x00);
   voice(0, 0, 0x1000, 0x7F, 0x7F);
   w(0x01, 0x80);
-  w(XKQ_DSP_KON, 1);
+  w(SUPERFRIENDO_DSP_KON, 1);
   run(7);
-  check("signed-voice-output", xkq_core_dsp_read(&dsp, 0x00) == 0x7F, "left voice volume", xkq_core_dsp_read(&dsp, 0x00), 0x7F);
-  check("signed-voice-output", xkq_core_dsp_read(&dsp, 0x01) == 0x80, "right voice volume", xkq_core_dsp_read(&dsp, 0x01), 0x80);
+  check("signed-voice-output", superfriendo_core_dsp_read(&dsp, 0x00) == 0x7F, "left voice volume", superfriendo_core_dsp_read(&dsp, 0x00), 0x7F);
+  check("signed-voice-output", superfriendo_core_dsp_read(&dsp, 0x01) == 0x80, "right voice volume", superfriendo_core_dsp_read(&dsp, 0x01), 0x80);
   check("signed-voice-output", dsp.v_prev_out[0] == -2, "post-envelope sample", dsp.v_prev_out[0], -2);
   check("signed-voice-output", dsp.out_l == -2 && dsp.out_r == 0, "mixed stereo output", dsp.out_l, -2);
-  check("signed-voice-output", xkq_core_dsp_read(&dsp, 0x08) == 127, "ENVX at envelope 2032", xkq_core_dsp_read(&dsp, 0x08), 127);
-  check("signed-voice-output", xkq_core_dsp_read(&dsp, 0x09) == (uint8_t)expected_outx,
-        "negative OUTX byte", xkq_core_dsp_read(&dsp, 0x09), expected_outx);
+  check("signed-voice-output", superfriendo_core_dsp_read(&dsp, 0x08) == 127, "ENVX at envelope 2032", superfriendo_core_dsp_read(&dsp, 0x08), 127);
+  check("signed-voice-output", superfriendo_core_dsp_read(&dsp, 0x09) == (uint8_t)expected_outx,
+        "negative OUTX byte", superfriendo_core_dsp_read(&dsp, 0x09), expected_outx);
   check("signed-voice-output", ram[0x4018] == 0xFE && ram[0x4019] == 0xFF &&
         ram[0x401A] == 0x02 && ram[0x401B] == 0x00, "negative echo slot is little-endian FE FF 02 00", ram[0x4018], 0xFE);
   end("signed-voice-output");
@@ -731,29 +731,29 @@ static void t_signed_envelope_zero(void) {
   begin();
   /* With E=0, floor((E-1)/256)+1 is zero; a clocked exponential decay must not
      make the envelope negative. The first decay event also reaches SL=0 sustain. */
-  source_env_setup(0xF0, 0x1F, 0, XKQ_DSP_MODE_DECAY, 0);
+  source_env_setup(0xF0, 0x1F, 0, SUPERFRIENDO_DSP_MODE_DECAY, 0);
   run_counter(0);
-  check("signed-envelope-zero", dsp.v_env[0] == 0 && dsp.v_mode[0] == XKQ_DSP_MODE_SUSTAIN,
+  check("signed-envelope-zero", dsp.v_env[0] == 0 && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_SUSTAIN,
         "decay at zero remains zero and enters sustain", dsp.v_env[0], 0);
-  check("signed-envelope-zero", xkq_core_dsp_read(&dsp, 0x08) == 0, "decay ENVX at zero", xkq_core_dsp_read(&dsp, 0x08), 0);
+  check("signed-envelope-zero", superfriendo_core_dsp_read(&dsp, 0x08) == 0, "decay ENVX at zero", superfriendo_core_dsp_read(&dsp, 0x08), 0);
 
-  source_env_setup(0xF0, 0x1F, 0, XKQ_DSP_MODE_SUSTAIN, 0);
+  source_env_setup(0xF0, 0x1F, 0, SUPERFRIENDO_DSP_MODE_SUSTAIN, 0);
   run_counter(0);
-  check("signed-envelope-zero", dsp.v_env[0] == 0 && dsp.v_mode[0] == XKQ_DSP_MODE_SUSTAIN,
+  check("signed-envelope-zero", dsp.v_env[0] == 0 && dsp.v_mode[0] == SUPERFRIENDO_DSP_MODE_SUSTAIN,
         "sustain exponential event at zero remains zero", dsp.v_env[0], 0);
-  check("signed-envelope-zero", xkq_core_dsp_read(&dsp, 0x08) == 0, "sustain ENVX at zero", xkq_core_dsp_read(&dsp, 0x08), 0);
+  check("signed-envelope-zero", superfriendo_core_dsp_read(&dsp, 0x08) == 0, "sustain ENVX at zero", superfriendo_core_dsp_read(&dsp, 0x08), 0);
 
-  source_env_setup(0, 0, 0xBF, XKQ_DSP_MODE_ATTACK, 0);
+  source_env_setup(0, 0, 0xBF, SUPERFRIENDO_DSP_MODE_ATTACK, 0);
   run_counter(0);
   check("signed-envelope-zero", dsp.v_env[0] == 0, "exponential GAIN event at zero remains zero", dsp.v_env[0], 0);
-  envx = xkq_core_dsp_read(&dsp, 0x08);
+  envx = superfriendo_core_dsp_read(&dsp, 0x08);
   check("signed-envelope-zero", envx == 0, "exponential GAIN ENVX at zero", envx, 0);
 
   /* From 257, floor((257-1)/256)+1 = 2, leaving envelope 255 and ENVX 15. */
-  source_env_setup(0, 0, 0xBF, XKQ_DSP_MODE_ATTACK, 257);
+  source_env_setup(0, 0, 0xBF, SUPERFRIENDO_DSP_MODE_ATTACK, 257);
   run_counter(0);
   check("signed-envelope-zero", dsp.v_env[0] == 255, "exponential GAIN crosses the 256 boundary", dsp.v_env[0], 255);
-  check("signed-envelope-zero", xkq_core_dsp_read(&dsp, 0x08) == 15, "ENVX at 255", xkq_core_dsp_read(&dsp, 0x08), 15);
+  check("signed-envelope-zero", superfriendo_core_dsp_read(&dsp, 0x08) == 15, "ENVX at 255", superfriendo_core_dsp_read(&dsp, 0x08), 15);
   end("signed-envelope-zero");
 }
 
@@ -768,13 +768,13 @@ static void t_signed_pitch_noise(void) {
   w(0x3D, 0x01);                      /* voice 0 samples the held LFSR */
   w(0x2D, 0x02);                      /* voice 1 pitch-modulates from voice 0 */
   dsp.noise = 0x4001u;                /* rate zero holds 0x4001; doubled signed word is -32766 */
-  w(XKQ_DSP_KON, 0x03);
+  w(SUPERFRIENDO_DSP_KON, 0x03);
   run(6);
   /* floor(-32766*2032/2048) = -32511; OUTX is uint8(floor(-32511/256)) = 0x81.
      PMON first floors -32511/32 to -1016, then floor(-1016*4097/1024) = -4065,
      leaving pitch 32 for the first counter advance. */
   check("signed-pitch-noise", dsp.v_prev_out[0] == -32511, "negative noise voice sample", dsp.v_prev_out[0], -32511);
-  check("signed-pitch-noise", xkq_core_dsp_read(&dsp, 0x09) == 0x81, "negative noise OUTX byte", xkq_core_dsp_read(&dsp, 0x09), 0x81);
+  check("signed-pitch-noise", superfriendo_core_dsp_read(&dsp, 0x09) == 0x81, "negative noise OUTX byte", superfriendo_core_dsp_read(&dsp, 0x09), 0x81);
   check("signed-pitch-noise", dsp.v_counter[1] == 32u, "two floored negative PMON stages", dsp.v_counter[1], 32);
   check("signed-pitch-noise", dsp.noise == 0x4001u, "zero noise rate holds the LFSR", dsp.noise, 0x4001);
   end("signed-pitch-noise");
@@ -803,7 +803,7 @@ static void t_signed_echo(void) {
 }
 
 int main(void) {
-#ifdef XKQ_DSP_TAP
+#ifdef SUPERFRIENDO_DSP_TAP
   puts("TAP version 13");
 #endif
   t_silence();
@@ -831,7 +831,7 @@ int main(void) {
   t_signed_envelope_zero();
   t_signed_pitch_noise();
   t_signed_echo();
-#ifdef XKQ_DSP_TAP
+#ifdef SUPERFRIENDO_DSP_TAP
   printf("1..%u\n", tap_case);
   return failed ? 1 : 0;
 #else

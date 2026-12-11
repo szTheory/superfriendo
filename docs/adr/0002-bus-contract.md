@@ -18,7 +18,7 @@ From D-07 to D-12 and requirement COR-06: the bus is the single place where time
 
 ## Decision
 
-The core has one fixed-size state block (`xkq_core_sys`, caller-provided, all-zero is a valid state) and one entry-point family, `xkq_core_bus_*`, declared in `c/core/sys.h`. Nothing in `include/xkq/xkq.h` or the facade refers to it. Rules are in the next section; the facts that need a reason are:
+The core has one fixed-size state block (`superfriendo_core_sys`, caller-provided, all-zero is a valid state) and one entry-point family, `superfriendo_core_bus_*`, declared in `c/core/sys.h`. Nothing in `include/superfriendo/superfriendo.h` or the facade refers to it. Rules are in the next section; the facts that need a reason are:
 
 - The bus owns the clock. Time advances only inside the boundary (D-10), never in a device or in the CPU.
 - Cost is a pure function of the address, MEMSEL and the kind of cycle, never of the device behind the address (D-09).
@@ -30,7 +30,7 @@ The core has one fixed-size state block (`xkq_core_sys`, caller-provided, all-ze
 
 ### The pack and its invariant (D-07)
 
-`xkq_core_bus_read` returns one `uint32_t`:
+`superfriendo_core_bus_read` returns one `uint32_t`:
 
 | Bits | Field |
 |------|-------|
@@ -50,7 +50,7 @@ The device layer returns `value | driven << 8`. A row with no device drives noth
 - An idle or NOMEM cycle changes no latch. This is recorded as an assumption (lead decision, not measured on hardware here).
 - CPU activity never writes a PPU latch. Which register loads which PPU latch, and the refresh of those latches, is Phase 3 content.
 - No latch decays. The best-known behaviour is about two frames with each bit refreshed independently when it is driven, and a cartridge may hold or force undriven bits; none of that is modelled, and the driven mask is exactly the information a later per-bit decay would need.
-- A debug setter (`xkq_core_debug_set_latch`) preloads a latch by owner id 0..3 (cpu, ppu1, ppu2, cpuint); tests use it with the pure merge `xkq_core_bus_merge`.
+- A debug setter (`superfriendo_core_debug_set_latch`) preloads a latch by owner id 0..3 (cpu, ppu1, ppu2, cpuint); tests use it with the pure merge `superfriendo_core_bus_merge`.
 
 ### The region table (D-09)
 
@@ -73,11 +73,11 @@ A const parallel-array table in `bus.inc` (positional columns: offset low and hi
 
 Sources are listed under Evidence summary. Rows marked phase3 carry an asserted cost and a placeholder driven mask (open bus); the claims name them as not tested. The `$4000-$41FF` window is taken as extra-slow (12) for its whole width; the part of it that no register uses is not tested, because the sources disagree there. MEMSEL is bit 0 of the `$420D` write only; the new value takes effect from the next access, and the cost of the write itself comes from the value before it. A read of `$420D` is open bus (undriven), so the CPU latch shows.
 
-The pure function `xkq_core_bus_cost` is checked by `bus.speed-oracle` against an independent if/else predicate for every bank, every page, both ends of the page, both MEMSEL values and the kinds of cycle (262,144 address points per MEMSEL value).
+The pure function `superfriendo_core_bus_cost` is checked by `bus.speed-oracle` against an independent if/else predicate for every bank, every page, both ends of the page, both MEMSEL values and the kinds of cycle (262,144 address points per MEMSEL value).
 
 ### Phase 3 ROM-only LoROM path (plan 03-04)
 
-The table above records the Phase 2 map: cartridge rows were then open bus. Plan 03-04 adds an opt-in SNES mode for the generated S0 diagnostic through `xkq_core_snes`, without changing the legacy `xkq_core_sys` or flat-tail path. The immutable, caller-owned `xkq_core_rom_view` is at the envelope tail, after the state block. A state-only bus call reads that view only when `snes_enabled` is set by a successful `xkq_core_snes_power_on`.
+The table above records the Phase 2 map: cartridge rows were then open bus. Plan 03-04 adds an opt-in SNES mode for the generated S0 diagnostic through `superfriendo_core_snes`, without changing the legacy `superfriendo_core_sys` or flat-tail path. The immutable, caller-owned `superfriendo_core_rom_view` is at the envelope tail, after the state block. A state-only bus call reads that view only when `snes_enabled` is set by a successful `superfriendo_core_snes_power_on`.
 
 The accepted input is a power-of-two image from 32 KiB through 4 MiB, without a 512-byte copier prefix. The loader bounds-checks before reading the header at `$00:7FC0`, rejects two plausible LoROM candidates at `$00:7FC0` and `$00:FFC0`, and requires a reset vector of at least `$8000`, a nontrivial complementary checksum pair, and a declared size matching the actual image length. It accepts only ROM-only, no-SRAM LoROM headers. Destination metadata values 0 and 1 are the input's NTSC-compatible policy; they do not identify the console's hardware region or establish accuracy. Unsupported mappings, ambiguous metadata and malformed headers return stable refusal IDs before changing the envelope.
 
@@ -89,25 +89,25 @@ A cycle is NOMEM (pack bit 19, cost 6, no device access, latch unchanged) if and
 
 ### Flat mode (D-04)
 
-A test-only mode for the CPU vector runner. The caller allocates `sizeof(xkq_core_sys)` plus 16 MiB and enables it through `xkq_core_debug_set_flat`, which refuses a tail argument below 16 MiB and any call after the first bus access (the core cannot check the allocation: it is a caller promise). Memory is the tail directly after the struct (`sizeof(xkq_core_sys) % 16 == 0` keeps it aligned); every read drives all eight bits; an access costs 8 and an internal cycle costs 6; the address is masked to 24 bits. Flat mode is not a second bus: it is a branch inside the same functions, so the shipped object contains it and the debug API is the only way to reach it.
+A test-only mode for the CPU vector runner. The caller allocates `sizeof(superfriendo_core_sys)` plus 16 MiB and enables it through `superfriendo_core_debug_set_flat`, which refuses a tail argument below 16 MiB and any call after the first bus access (the core cannot check the allocation: it is a caller promise). Memory is the tail directly after the struct (`sizeof(superfriendo_core_sys) % 16 == 0` keeps it aligned); every read drives all eight bits; an access costs 8 and an internal cycle costs 6; the address is masked to 24 bits. Flat mode is not a second bus: it is a branch inside the same functions, so the shipped object contains it and the debug API is the only way to reach it.
 
 ### The boundary algorithm (D-10)
 
 For every read, write and idle cycle, the boundary first preflights the complete operation, including any due debug injection. It checks that `start + cost` is within the supported clock range, that `stall` fits the trace's 32-bit field, and that the accounting and trace counters can advance. Only then does it apply `stall_total += stall`, perform the access or idle, set `clock = start + cost`, increment `accesses`, update the latch and append the trace record. `t_eff = start + cost`; an `EFFECT_OFFSET` parameter that moves the effective time inside a cycle is a Phase 3 calibration and does not exist yet.
 
-`xkq_core_sys_run` accepts targets through `2^62`; the clock is a u64 timestamp and each access is checked so `start + cost` fits the full u64 range. This leaves room for an instruction quantum to finish after its target is reached. If a boundary cannot pass its preflight, it sets the sticky `XKQ_FAULT_TIME_RANGE` and performs no time, accounting, memory, latch or trace mutation for that access. `xkq_core_sys_run` reports `XKQ_RUN_FAULT`. A refused read returns an unchanged-latch NOMEM-shaped placeholder; its value is not a completed bus result once the fault is set.
+`superfriendo_core_sys_run` accepts targets through `2^62`; the clock is a u64 timestamp and each access is checked so `start + cost` fits the full u64 range. This leaves room for an instruction quantum to finish after its target is reached. If a boundary cannot pass its preflight, it sets the sticky `SUPERFRIENDO_FAULT_TIME_RANGE` and performs no time, accounting, memory, latch or trace mutation for that access. `superfriendo_core_sys_run` reports `SUPERFRIENDO_RUN_FAULT`. A refused read returns an unchanged-latch NOMEM-shaped placeholder; its value is not a completed bus result once the fault is set.
 
 ### The hold seam (D-11)
 
-`xkq_core_bus_hold(s, owner, until)` forbids any bus cycle from starting before `until`. It is monotone: a hold not later than the current clock or than the current hold is a no-op, and the owner (NONE, REFRESH, DMA, HDMA, EXT0, EXT1) is recorded only when the hold grows. It is time-only: it changes no latch, address or value. A growing hold is refused unchanged if its stall would exceed `UINT32_MAX` or if the deadline leaves no room for a 12-clock access before `UINT64_MAX`. The holder computes `until`, including any resume alignment; the bus does not know about 2 to 8 clock alignment. The injector that places a stall between two accesses of one instruction, the sync policy and the interrupt-line hook belong to the scheduler ADR (0003).
+`superfriendo_core_bus_hold(s, owner, until)` forbids any bus cycle from starting before `until`. It is monotone: a hold not later than the current clock or than the current hold is a no-op, and the owner (NONE, REFRESH, DMA, HDMA, EXT0, EXT1) is recorded only when the hold grows. It is time-only: it changes no latch, address or value. A growing hold is refused unchanged if its stall would exceed `UINT32_MAX` or if the deadline leaves no room for a 12-clock access before `UINT64_MAX`. The holder computes `until`, including any resume alignment; the bus does not know about 2 to 8 clock alignment. The injector that places a stall between two accesses of one instruction, the sync policy and the interrupt-line hook belong to the scheduler ADR (0003).
 
 ### The trace ring (D-12)
 
-32 records of exactly 24 bytes (`t_start`, `w0 = addr24 | pins8 << 24`, `w1 = value | has_value << 8 | driven << 16 | src << 24`, `cost`, `stall`), `trace_count` (64-bit), a sticky overflow flag that is set when more than 32 records were appended since the last mark (`xkq_core_debug_trace_mark`, called by the harness after every step), and no place in a digest or in serialization. `stall` remains 32-bit; a hold or injected stall that cannot fit it is refused instead of truncated. A write stores the data with driven `0xFF` and source CPU; a NOMEM or idle record stores value 0 with `has_value` 0; an idle cycle without an address stores `0xFFFFFF`.
+32 records of exactly 24 bytes (`t_start`, `w0 = addr24 | pins8 << 24`, `w1 = value | has_value << 8 | driven << 16 | src << 24`, `cost`, `stall`), `trace_count` (64-bit), a sticky overflow flag that is set when more than 32 records were appended since the last mark (`superfriendo_core_debug_trace_mark`, called by the harness after every step), and no place in a digest or in serialization. `stall` remains 32-bit; a hold or injected stall that cannot fit it is refused instead of truncated. A write stores the data with driven `0xFF` and source CPU; a NOMEM or idle record stores value 0 with `has_value` 0; an idle cycle without an address stores `0xFFFFFF`.
 
 ### Translation units and purity
 
-`c/core/sys.c` is the one translation unit of the machine; its parts are `.inc` files reached by quoted includes, so every `.c` file in the directory stays self-contained. A multi-`.c` core needs a closure-check upgrade of the purity rows; that is a Phase 3 decision point. All exported names start `xkq_core_`; the tables are `static const`; no function pointer, mutable global, libc call or float exists in the object (rows `core-purity`, `core-purity-mutations`, `wasm-core-object`).
+`c/core/sys.c` is the one translation unit of the machine; its parts are `.inc` files reached by quoted includes, so every `.c` file in the directory stays self-contained. A multi-`.c` core needs a closure-check upgrade of the purity rows; that is a Phase 3 decision point. All exported names start `superfriendo_core_`; the tables are `static const`; no function pointer, mutable global, libc call or float exists in the object (rows `core-purity`, `core-purity-mutations`, `wasm-core-object`).
 
 ## Deviations
 
@@ -116,10 +116,10 @@ CONTEXT.md is not edited. Each row departs from or adds to the literal text of a
 | Id | Locked text | Handling | Resolution |
 |----|-------------|----------|------------|
 | DEV-B1 | D-04 "NOMEM for no-pin cycles" | Clarified to exclude writes: NOMEM (bit 19, cost 6, no device access, latch unchanged) iff none of VDA, VPA and VPB is set and the cycle is not a write. A write with only WR and MLB (the emulation-mode read-modify-write dummy write, datasheet note 17) performs the store and costs 8 in flat mode. Applies in flat mode and in the SNES map. Source: 02-RESEARCH.md Decision challenge 1. | ack=autonomous-default |
-| DEV-B2 | D-03 and D-06 name lists | Added `xkq_core_debug_trace_mark` (D-12's sticky overflow needs a drain mark; the harness drains after every step), the pure cost function `xkq_core_bus_cost` (used by the oracle and by the boundary) and the pure merge `xkq_core_bus_merge`, both exported. | ack=autonomous-default |
+| DEV-B2 | D-03 and D-06 name lists | Added `superfriendo_core_debug_trace_mark` (D-12's sticky overflow needs a drain mark; the harness drains after every step), the pure cost function `superfriendo_core_bus_cost` (used by the oracle and by the boundary) and the pure merge `superfriendo_core_bus_merge`, both exported. | ack=autonomous-default |
 | DEV-B3 | area C D6 unmapped table | The read of `$80:8000` after the `$420D` write is listed as `$5A` there; under D-08 a write sets the CPU latch to the written byte, so the read returns `$01` with driven `$00` and cost 6. Recorded in the header of `tests/bus/unmapped.expect`. | ack=autonomous-default |
 
-Smaller choices made while implementing, not deviations: a hold that is not later than the clock leaves `hold_until` and `hold_owner` unchanged; `XKQ_BUS_BYTE` of a NOMEM read is the CPU latch with driven 0 and source CPU; reserved sources 6 and 7 read as 0 in the core and are reported as a violation by the test helper.
+Smaller choices made while implementing, not deviations: a hold that is not later than the clock leaves `hold_until` and `hold_owner` unchanged; `SUPERFRIENDO_BUS_BYTE` of a NOMEM read is the CPU latch with driven 0 and source CPU; reserved sources 6 and 7 read as 0 in the core and are reported as a violation by the test helper.
 
 ## Consequences
 

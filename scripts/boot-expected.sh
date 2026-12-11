@@ -33,7 +33,7 @@ pin_for() {
 }
 
 command -v "$CC" >/dev/null 2>&1 || { echo "boot-expected: C17 compiler is unavailable: $CC" >&2; exit 2; }
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-boot-expected.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-boot-expected.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 "$CC" -std=c17 -O2 -Wall -Wextra -Werror -pedantic -o "$T/model" "$ROOT/tools/boot-model.c" || exit 2
 model() { "$T/model" "$BD/consts.inc" "$BD/inputs.spec" "$BD/assets.spec" "$@"; }

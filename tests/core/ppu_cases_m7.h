@@ -61,9 +61,9 @@ static uint32_t m7_col(uint32_t index) {
 }
 
 /* The shared plane, registers left at identity; display on, forced blank during the loads. */
-static xkq_core_snes *m7_machine(uint8_t **image) {
-  xkq_core_snes *snes = ppu_boot_stopped(image);
-  xkq_core_sys *s = &snes->state;
+static superfriendo_core_snes *m7_machine(uint8_t **image) {
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t i;
   ppu_basic_regs(s, 0x07u, 0x01u);
   pw(s, 0x15u, 0x00u); /* map: low bytes, increment after $2118 */
@@ -87,12 +87,12 @@ static xkq_core_snes *m7_machine(uint8_t **image) {
   return snes;
 }
 
-static void m7_w16(xkq_core_sys *s, uint32_t reg, uint32_t v) {
+static void m7_w16(superfriendo_core_sys *s, uint32_t reg, uint32_t v) {
   pw(s, reg, v & 0xFFu);
   pw(s, reg, (v >> 8) & 0xFFu);
 }
 
-static void m7_apply(xkq_core_sys *s, const m7_cfg *c) {
+static void m7_apply(superfriendo_core_sys *s, const m7_cfg *c) {
   pw(s, 0x0Du, 0u); /* every latch to zero (m7, BG offset, BG horizontal) */
   pw(s, 0x0Eu, 0u);
   m7_w16(s, 0x1Bu, c->a);
@@ -109,7 +109,7 @@ static void m7_apply(xkq_core_sys *s, const m7_cfg *c) {
   ppu_run_frames(s, 2u);
 }
 
-static void m7_at(const xkq_core_sys *s, uint32_t x, uint32_t y, uint32_t index) {
+static void m7_at(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t index) {
   uint32_t got = ppu_pixel(s, x, y);
   if (got != m7_col(index))
     case_failf("m7 pixel (%u,%u) expected index %u colour %04x got %04x", (unsigned)x, (unsigned)y, (unsigned)index,
@@ -119,14 +119,14 @@ static void m7_at(const xkq_core_sys *s, uint32_t x, uint32_t y, uint32_t index)
 /* One machine, one configuration. */
 #define M7_RUN(snes, image, s, cfg) \
   uint8_t *image; \
-  xkq_core_snes *snes = m7_machine(&image); \
-  xkq_core_sys *s = &snes->state; \
+  superfriendo_core_snes *snes = m7_machine(&image); \
+  superfriendo_core_sys *s = &snes->state; \
   m7_apply(s, &(cfg))
 
 static void case_ppu_m7_latch(void) {
   uint8_t *image;
-  xkq_core_snes *snes = ppu_boot_stopped(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = ppu_boot_stopped(&image);
+  superfriendo_core_sys *s = &snes->state;
   pw(s, 0x0Du, 0x00u);
   pw(s, 0x0Du, 0x00u);
   CHECK(s->snes_ppu_m7_latch == 0u && s->snes_ppu_ofs_latch == 0u && s->snes_ppu_hofs_latch == 0u);
@@ -606,8 +606,8 @@ static void case_ppu_m7_floor_quarter(void) {
  */
 static void case_ppu_m7_row_1024(void) {
   uint8_t *image;
-  xkq_core_snes *snes = m7_machine(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = m7_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
   m7_cfg c = m7_cfg_new();
   c.sel = 0x80u; c.vofs = 801u;
   vram_put(s, 16384u, 1u, 0u); /* Map row 128, x 0: tile 1 makes an erroneous inclusive fetch visible. */
@@ -628,8 +628,8 @@ static void case_ppu_m7_row_1024(void) {
  */
 static void case_ppu_m7_center_y_sign(void) {
   uint8_t *image;
-  xkq_core_snes *snes = m7_machine(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = m7_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
   m7_cfg c = m7_cfg_new();
   c.cy = 4u;
   /* The Mode 7 map low byte and character pixel share each VRAM word; write only $2118 so tile 2's high byte survives. */
@@ -701,8 +701,8 @@ static void case_ppu_forceblank_bright(void) {
   uint32_t i;
   for (i = 0u; i < 4u; i++) {
     uint8_t *image;
-    xkq_core_snes *snes = ppu_boot_stopped(&image);
-    xkq_core_sys *s = &snes->state;
+    superfriendo_core_snes *snes = ppu_boot_stopped(&image);
+    superfriendo_core_sys *s = &snes->state;
     ppu_basic_regs(s, 0x01u, 0x00u);
     cg_put(s, 0u, COL_RED);
     pw(s, 0x00u, inidisp[i]);

@@ -21,7 +21,7 @@ case "${1:-}" in
   *) echo "usage: rights-detectors.sh [--control]" >&2; exit 2 ;;
 esac
 
-W=$(mktemp -d "${TMPDIR:-/tmp}/xkq-detectors.XXXXXX") || exit 2
+W=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-detectors.XXXXXX") || exit 2
 trap 'rm -rf "$W"' EXIT
 RIGHTS="$SELF/checks/check-rights.sh"
 LEDGERCHK="$SELF/checks/check-ledger.sh"

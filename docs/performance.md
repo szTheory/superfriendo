@@ -6,7 +6,7 @@ are separate measurements.
 
 ## Emulated throughput
 
-The installed `xkq-run --measure-throughput` mode is designed for the original
+The installed `superfriendo-run --measure-throughput` mode is designed for the original
 generated S0 frame-tap fixture (`s0-ntsc-lorom`, seed
 `0123456789abcdef`, one recorded input, 100000 requested master clocks). Each
 invocation creates a fresh machine and reports:

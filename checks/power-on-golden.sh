@@ -1,6 +1,6 @@
 #!/bin/bash
 # checks/power-on-golden.sh - the power-on streams of policy poweron-v1 equal the pinned golden file (plan 02-02; D-29,
-# COR-04). For every distinct seed in fixtures/seed/golden-v1.tsv it runs the sanitized `xkq-core-tests power-dump
+# COR-04). For every distinct seed in fixtures/seed/golden-v1.tsv it runs the sanitized `superfriendo-core-tests power-dump
 # --seed S`, requires `power_on_policy=poweron-v1`, and compares every golden row (seed, field, value) with the
 # printed `field=value` line. The golden values were derived outside the core and outside the test code (a scratch
 # implementation of docs/power-on.md section Formulas, see the file's header); the core-tests case
@@ -27,7 +27,7 @@ GOLDEN=fixtures/seed/golden-v1.tsv
 [ -f "$GOLDEN" ] || { echo "ENV: $GOLDEN is missing" >&2; exit 2; }
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-poweron.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-poweron.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 # shellcheck source=../scripts/lib/coretests.sh

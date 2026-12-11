@@ -25,7 +25,7 @@ def run(script, mode, env, wanted=None):
 
 def main():
     source, archive, approved_record = map(Path, sys.argv[1:])
-    with tempfile.TemporaryDirectory(prefix="xkq-wasi-transaction-") as directory:
+    with tempfile.TemporaryDirectory(prefix="superfriendo-wasi-transaction-") as directory:
         root = Path(directory)
         (root / "scripts").mkdir()
         (root / "docs/decisions").mkdir(parents=True)
@@ -49,7 +49,7 @@ def main():
         curl.chmod(0o755)
         env = dict(os.environ, PATH=str(curl.parent) + os.pathsep + os.environ["PATH"],
                    SYNTHETIC_ARCHIVE=str(archive), SYNTHETIC_DOWNLOAD_MARKER=str(root / "download-marker"),
-                   XKQ_SYNTHETIC_MARKER=str(root / "tool-marker"))
+                   SUPERFRIENDO_SYNTHETIC_MARKER=str(root / "tool-marker"))
         run(script, "--install-approved", env, "archive_notice_review_required")
         stage = root / ".tools/.wasi-sdk-27.0-review-pending"
         installed = root / ".tools/wasi-sdk-27.0"
@@ -73,7 +73,7 @@ def main():
         # Rewriting the saved tree manifest cannot make changed contents match
         # the pinned retained archive.
         subprocess.run(["python3", str(root / "scripts/wasm-archive.py"), "inventory", str(installed),
-                        "wasi-sdk-27.0-arm64-macos", "2147483648", str(installed / ".xkq-sdk-manifest.tsv"),
+                        "wasi-sdk-27.0-arm64-macos", "2147483648", str(installed / ".superfriendo-sdk-manifest.tsv"),
                         str(root / "notices.tsv")], check=True, stdout=subprocess.DEVNULL)
         run(script, "--validate-installed", env, "provenance_archive_manifest")
         assert not (root / "tool-marker").exists()

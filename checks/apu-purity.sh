@@ -22,7 +22,7 @@ esac
 [ -d c/apu ] || { echo "ENV: c/apu is missing" >&2; exit 2; }
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-apupurity.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-apupurity.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 mkdir -p "$D/root/c/core" "$D/out" || exit 2

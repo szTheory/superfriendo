@@ -5,7 +5,7 @@
 #   file    path of the mutated file, relative to the repository root (applied to a temp copy, never to the tree)
 #   old     the exact single-line text that must occur exactly once in that file (else mutants.not-applied)
 #   new     the replacement text (single line, no TAB, must differ from old)
-#   expect  suite=SPEC[;suite=SPEC]. Suite `core`: SPEC is a comma list of xkq-core-tests case names that must
+#   expect  suite=SPEC[;suite=SPEC]. Suite `core`: SPEC is a comma list of superfriendo-core-tests case names that must
 #           fail, or `-` for none. Suites `mini` and `sample` (plan 02-13): SPEC is `ops:XX[,YY]` or `-`; the failing
 #           tests of that vector suite must be exactly the tests of the live vector file whose opcode (the first two
 #           characters of the test name) is listed, every one of them (a mutant must trigger on every test of its
@@ -35,7 +35,7 @@
 #   cpu.pins-snapshot does not (its records are taken inside the steps, and the setter clears the snapshot between steps).
 # cpu-invariant-silent: an invalid E/M/X combination sets the invariant bit but fails to persist fault = 2.
 #   Derived by hand: cpu.fault-sticky asserts the invariant fault and its sticky no-cycle behavior; cpu.invariants
-#   also checks that an invalid register state records XKQ_FAULT_INVARIANT.
+#   also checks that an invalid register state records SUPERFRIENDO_FAULT_INVARIANT.
 # Plan 06 gap closure: the six sys-* rows mutate c/core/sys.c (PPU, HDMA, multiply/divide, OBJ). Their declared sets follow from the
 #   ppu.* case operands: sys-hdma-linecount-mask (& 0x7F to & 0x3F) is seen only by ppu.hdma-linecount (a $7F count);
 #   sys-m1-bg3-high-rank (BG3 high rank 10 to 0 in the BGMODE bit 3 row) only by ppu.mode1-bg; sys-scroll-vofs-mask (vertical scroll
@@ -92,7 +92,7 @@
 #   caught by sched.equiv-p2, whose mid-run probe read observes the write/divisor ordering across both sync policies.
 # Plan 02-07 re-derivation (D-25, checker W3): the thirteen new cases (twelve cpu.hand-* group 1 cases and bus.cpu-open-bus-lda) were
 #   checked against every row by hand, from what each case asserts, before core-mutants ran. All but bus.cpu-open-bus-lda run in flat
-#   mode with the code at $00:3000; none of them runs REP, NOP or SEC (their widths and modes are set through xkq_core_debug_set_regs).
+#   mode with the code at $00:3000; none of them runs REP, NOP or SEC (their widths and modes are set through superfriendo_core_debug_set_regs).
 #   bus-double-charge: gains bus.cpu-open-bus-lda (it asserts 30 and 36 clocks, which double) and every case that asserts s->clock
 #     after the step: cpu.hand-dp-wrap-ind (40), -ind-y (46), -x-ind (46), dp-nowrap-long (48), -long-y (48), dp-x-page-wrap (30, 36),
 #     abs-x-bank-carry (38), index-io-cycle (32, 38), dl-extra-cycle (24, 30, 32). cpu.hand-txs-emulation, cpu.hand-tcd-16bit and
@@ -129,7 +129,7 @@
 #   checks the WRAM report at a bounded target; loader-refusals validates inputs without bus execution; ROM-boundaries reads mapped
 #   cartridge/WRAM rows; view-state runs the guests, then disables SNES mode and checks the flat unmapped open-bus result. None
 #   observes the targeted hold, timing, scheduler, E/M/X, power-fill, SEC, NOP, REP or absolute-indexed mutation. The exception is
-#   bus-driven-ff-unmapped: s0.view-state's final `xkq_core_bus_peek(0x008000)` requires undriven CPU open bus, and the mutation
+#   bus-driven-ff-unmapped: s0.view-state's final `superfriendo_core_bus_peek(0x008000)` requires undriven CPU open bus, and the mutation
 #   drives `$FF`; therefore it is added to that exact core set. The none row still requires every original and S0 case to pass.
 #   The new direct status-boundary case also observes access timing: bus-double-charge changes its event-relative read effect,
 #   so `s0.status-peek` is added to that exact mutant's failing set after a full matrix run.
@@ -207,20 +207,20 @@
 #     ppu.math-half-fixed (a) and ppu.math-clip-black (its CGWSEL 0 control). Not ppu.math-clamp (31 either way) and not the subscreen
 #     cases (CGWSEL bit 1 is set there; the transparent and window cases never halve).
 id	file	old	new	expect
-bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~XKQ_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,s0.frame-guest-modes,s0.status-peek,s0.view-state,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt,trace.read-first-instruction,trace.read-window
+bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~SUPERFRIENDO_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~SUPERFRIENDO_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,s0.frame-guest-modes,s0.status-peek,s0.view-state,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt,trace.read-first-instruction,trace.read-window
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect,bus.stall-width,sched.stall-a,sched.stall-b,sched.inject-mid-instruction,sched.hold-during-wai
-bus-alias-ppu1-cpu	c/core/bus.inc	  if (src == XKQ_SRC_PPU1) return s->latch_ppu1 & 0xFFu;	  if (src == XKQ_SRC_PPU1) return s->latch_cpu & 0xFFu;	core=bus.merge
+bus-alias-ppu1-cpu	c/core/bus.inc	  if (src == SUPERFRIENDO_SRC_PPU1) return s->latch_ppu1 & 0xFFu;	  if (src == SUPERFRIENDO_SRC_PPU1) return s->latch_cpu & 0xFFu;	core=bus.merge
 bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.cpu-open-bus-lda,bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table,cpu.hand-reset-reads-not-writes,cpu.hand-reset-registers,s0.view-state
 bus-hold-changes-latch	c/core/bus.inc	    s->hold_owner = owner;	    s->hold_owner = owner; s->latch_cpu = owner;	core=bus.hold-no-latch-effect
 sched-skip-pre-write-sync	c/core/bus.inc	    sched_access_start(s, a, start);	    if (s->sync_policy != 0u) sched_access_start(s, a, start);	core=sched.equiv-p2
-poweron-skip-wram-byte	c/core/power_on.inc	  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {	  for (i = 0u; i < XKQ_WRAM_BYTES - 1u; i++) {	core=power.ref-crosscheck
-bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & XKQ_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-abs-x-bank-carry,cpu.hand-branch-taken-px-e1,cpu.hand-cop-vectors,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,cpu.hand-irq-entry-emulation,cpu.hand-irq-entry-native,cpu.hand-jsl-e1,cpu.hand-nmi-entry-emulation,cpu.hand-nmi-entry-native,cpu.hand-pins-pre-instruction,cpu.hand-regress-ab-plb-page,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-rmw-e1-dummy-write,cpu.hand-stack-new-style-below-page,cpu.hand-stack-old-style-wrap,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot,trace.read-first-instruction
+poweron-skip-wram-byte	c/core/power_on.inc	  for (i = 0u; i < SUPERFRIENDO_WRAM_BYTES; i++) {	  for (i = 0u; i < SUPERFRIENDO_WRAM_BYTES - 1u; i++) {	core=power.ref-crosscheck
+bus-drop-emx	c/core/bus.inc	  return (pins & 15u) | (s->pins_emx & 0x70u) | ((pins & SUPERFRIENDO_PIN_MLB) != 0u ? 128u : 0u);	  return (pins & 15u) | (s->pins_emx & 0u) | ((pins & SUPERFRIENDO_PIN_MLB) != 0u ? 128u : 0u);	core=bus.trace-record,cpu.hand-abs-x-bank-carry,cpu.hand-branch-taken-px-e1,cpu.hand-cop-vectors,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,cpu.hand-irq-entry-emulation,cpu.hand-irq-entry-native,cpu.hand-jsl-e1,cpu.hand-nmi-entry-emulation,cpu.hand-nmi-entry-native,cpu.hand-pins-pre-instruction,cpu.hand-regress-ab-plb-page,cpu.hand-reset-reads-not-writes,cpu.hand-reset-vector,cpu.hand-rmw-e1-dummy-write,cpu.hand-stack-new-style-below-page,cpu.hand-stack-old-style-wrap,cpu.hand-xce-to-emulation,cpu.hand-xce-to-native,cpu.pins-snapshot,trace.read-first-instruction
 cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snapshot(s);  return status;	core=bus.trace-record,cpu.hand-reset-registers,snap.capture-dma,snap.capture-midframe,snap.capture-queued-audible,snap.differential-preflight,snap.facade-fields,snap.fault-refused,snap.field-ranges,snap.header-canonical,snap.mosaic-restore-advance,snap.refusal-leaves-state,snap.reserved-words,snap.restore-then-advance,snap.restore-used-machine,snap.roundtrip-tracer,snap.used-machine-poison,snap.write-read-write
-cpu-invariant-silent	c/core/cpu_exec.inc	  if (r != 0u) xkq_core_fault_set(s, XKQ_FAULT_INVARIANT, XKQ_FAULT_STAGE_CPU_INVARIANT);	  if (r != 0u) xkq_core_fault_set(s, XKQ_FAULT_NONE, XKQ_FAULT_STAGE_CPU_INVARIANT);	core=cpu.fault-sticky,fault.first-only,cpu.invariants
+cpu-invariant-silent	c/core/cpu_exec.inc	  if (r != 0u) superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_INVARIANT, SUPERFRIENDO_FAULT_STAGE_CPU_INVARIANT);	  if (r != 0u) superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_NONE, SUPERFRIENDO_FAULT_STAGE_CPU_INVARIANT);	core=cpu.fault-sticky,fault.first-only,cpu.invariants
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-
-cpu-sec-flag-invert	c/core/cpu_exec.inc	      case XKQ_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;	      case XKQ_MN_SEC: cpu_op_flags(s, 0x01u, 0u); break;	core=cpu.hand-flag-ops;mini=ops:38;sample=ops:38
-cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == XKQ_MN_NOP) (void)xkq_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == XKQ_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.hand-pc-wraps-in-bank,cpu.pins-snapshot,cpu.recipe-shape,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction;mini=ops:ea;sample=ops:ea
-cpu-rep-operand-addr	c/core/cpu_exec.inc	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, 1u), XKQ_PIN_VPA) & 0xFFu;	  uint32_t imm = xkq_core_bus_read(s, cpu_prog_addr(s, is_sep != 0u ? 1u : 0u), XKQ_PIN_VPA) & 0xFFu;	core=cpu.hand-pins-pre-instruction,cpu.hand-rep-emulation-mx-stay,cpu.hand-sep-x-clears-high;mini=ops:c2;sample=ops:c2
+cpu-sec-flag-invert	c/core/cpu_exec.inc	      case SUPERFRIENDO_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;	      case SUPERFRIENDO_MN_SEC: cpu_op_flags(s, 0x01u, 0u); break;	core=cpu.hand-flag-ops;mini=ops:38;sample=ops:38
+cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == SUPERFRIENDO_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == SUPERFRIENDO_MN_NOP) (void)superfriendo_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == SUPERFRIENDO_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.hand-pc-wraps-in-bank,cpu.pins-snapshot,cpu.recipe-shape,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction;mini=ops:ea;sample=ops:ea
+cpu-rep-operand-addr	c/core/cpu_exec.inc	  uint32_t imm = superfriendo_core_bus_read(s, cpu_prog_addr(s, 1u), SUPERFRIENDO_PIN_VPA) & 0xFFu;	  uint32_t imm = superfriendo_core_bus_read(s, cpu_prog_addr(s, is_sep != 0u ? 1u : 0u), SUPERFRIENDO_PIN_VPA) & 0xFFu;	core=cpu.hand-pins-pre-instruction,cpu.hand-rep-emulation-mx-stay,cpu.hand-sep-x-clears-high;mini=ops:c2;sample=ops:c2
 cpu-abs-operand-order	c/core/cpu_modes.inc	  lo = cpu_fetch_byte(s, 1u);	  hi = cpu_fetch_byte(s, 2u); lo = cpu_fetch_byte(s, 1u); if (0u)	core=bus.cpu-open-bus-lda,cpu.hand-abs-x-bank-carry,cpu.hand-index-io-cycle;sample=ops:0c,0d,0e,0f,19,1c,1d,1e,1f,2c,2d,2e,2f,39,3c,3d,3e,3f,4d,4e,4f,59,5d,5e,5f,6d,6e,6f,79,7d,7e,7f,8c,8d,8e,8f,99,9c,9d,9e,9f,ac,ad,ae,af,b9,bc,bd,be,bf,cc,cd,ce,cf,d9,dd,de,df,ec,ed,ee,ef,f9,fd,fe,ff
 sys-hdma-linecount-mask	c/core/sys.c	    left = (counter - 1u) & 0x7Fu;	    left = (counter - 1u) & 0x3Fu;	core=ppu.hdma-linecount
 sys-m1-bg3-high-rank	c/core/sys.c	                                         {2u, 3u, 6u, 9u, 5u, 8u, 4u, 7u, 1u, 10u}};	                                         {2u, 3u, 6u, 9u, 5u, 8u, 4u, 7u, 1u, 0u}};	core=ppu.mode1-bg
@@ -419,13 +419,13 @@ sys-render-forceblank	c/core/sys.c	(s->snes_ppu_inidisp & 0x80u) == 0u && bright
 #   that prints machine fields and an independent python replay of the xorshift stream, never from a mutant run. The 77 earlier rows are
 #   unchanged: this plan adds no case, and the baseline sweep of the 77 on the Phase 11 base (ca62e05, all snap.* cases of plans
 #   11-01 to 11-03 included) detected each by exactly its declared set, so no earlier row needs re-derivation. Why: only snap.* cases
-#   call xkq_core_sys_read_state or xkq_core_snes_snapshot_restore, so a row of snap.inc cannot change an old row's observed set.
+#   call superfriendo_core_sys_read_state or superfriendo_core_snes_snapshot_restore, so a row of snap.inc cannot change an old row's observed set.
 # Plan 11-04, tracer row 1 (header version check ignored, class 1):
-#   snap-version-ignored (`bytes[SNAP_H_VERSION] != (uint8_t)XKQ_SNAPSHOT_VERSION` becomes a self comparison, never true): the only case that
+#   snap-version-ignored (`bytes[SNAP_H_VERSION] != (uint8_t)SUPERFRIENDO_SNAPSHOT_VERSION` becomes a self comparison, never true): the only case that
 #     reads a header with a wrong version byte is snap.refusal-leaves-state (LEAVES_FROM "version": byte 4 set to 2, CRC recomputed, expects
 #     snapshot.version). With the check gone every other check of that snapshot passes (valid payload), so restore returns NULL and
 #     snap_expect_refusal fails: that case, and no other (grep of the cases: byte 4 is edited nowhere else; the writer side is not mutated).
-snap-version-ignored	c/core/snap.inc	bytes[SNAP_H_VERSION] != (uint8_t)XKQ_SNAPSHOT_VERSION	bytes[SNAP_H_VERSION] != bytes[SNAP_H_VERSION]	core=snap.refusal-leaves-state
+snap-version-ignored	c/core/snap.inc	bytes[SNAP_H_VERSION] != (uint8_t)SUPERFRIENDO_SNAPSHOT_VERSION	bytes[SNAP_H_VERSION] != bytes[SNAP_H_VERSION]	core=snap.refusal-leaves-state
 #   Tracer sweep (this commit): standalone sweep of 78 mutants, 61 s wall at a 1-minute load average of 5.29 at start (11.05 at the end,
 #     partly its own load); snap-version-ignored detected by exactly snap.refusal-leaves-state, the 77 earlier rows unchanged.
 # Plan 11-04, rows 2-12 (class, mutation, mechanism, declared set, equivalence argument; written and committed BEFORE the sweep that first
@@ -480,17 +480,17 @@ snap-version-ignored	c/core/snap.inc	bytes[SNAP_H_VERSION] != (uint8_t)XKQ_SNAPS
 #   snap-write-fault-refusal-removed (class 12, the writer-side `fault != NONE` refusal becomes `> 0xFF`, never true for a fault word 1..3):
 #     snap.fault-refused drives a real fault (TIME_RANGE, 3) and asserts snapshot_write returns 0 with snapshot.fault; the mutant writes the
 #     snapshot. The restore-side fault refusal is a different line and is not mutated.
-snap-crc-skipped	c/core/snap.inc	xkq_core_crc32c(bytes, XKQ_SNAPSHOT_BYTES - XKQ_SNAPSHOT_TRAILER_BYTES)) return "snapshot.crc";	snap_get32(bytes, XKQ_SNAPSHOT_BYTES - XKQ_SNAPSHOT_TRAILER_BYTES)) return "snapshot.crc";	core=snap.header-canonical,snap.refusal-leaves-state,snap.roundtrip-tracer
-snap-payload-len-larger	c/core/snap.inc	snap_get32(bytes, SNAP_H_PAYLOAD_LEN) != XKQ_SNES_STATE_BYTES) return "snapshot.length";	snap_get32(bytes, SNAP_H_PAYLOAD_LEN) < XKQ_SNES_STATE_BYTES) return "snapshot.length";	core=snap.refusal-leaves-state
+snap-crc-skipped	c/core/snap.inc	superfriendo_core_crc32c(bytes, SUPERFRIENDO_SNAPSHOT_BYTES - SUPERFRIENDO_SNAPSHOT_TRAILER_BYTES)) return "snapshot.crc";	snap_get32(bytes, SUPERFRIENDO_SNAPSHOT_BYTES - SUPERFRIENDO_SNAPSHOT_TRAILER_BYTES)) return "snapshot.crc";	core=snap.header-canonical,snap.refusal-leaves-state,snap.roundtrip-tracer
+snap-payload-len-larger	c/core/snap.inc	snap_get32(bytes, SNAP_H_PAYLOAD_LEN) != SUPERFRIENDO_SNES_STATE_BYTES) return "snapshot.length";	snap_get32(bytes, SNAP_H_PAYLOAD_LEN) < SUPERFRIENDO_SNES_STATE_BYTES) return "snapshot.length";	core=snap.refusal-leaves-state
 snap-profile-first-byte	c/core/snap.inc	if (bytes[SNAP_H_PROFILE + i] != k_snap_profile[i])	if (i == 0u && bytes[SNAP_H_PROFILE + i] != k_snap_profile[i])	core=snap.header-canonical
-snap-content-crc-removed	c/core/snap.inc	snap_get32(bytes, SNAP_H_CONTENT_CRC) != xkq_core_crc32c(snes->rom.bytes, snes->rom.byte_count)) return "snapshot.content";	snap_get32(bytes, SNAP_H_CONTENT_CRC) != snap_get32(bytes, SNAP_H_CONTENT_CRC)) return "snapshot.content";	core=snap.refusal-leaves-state
+snap-content-crc-removed	c/core/snap.inc	snap_get32(bytes, SNAP_H_CONTENT_CRC) != superfriendo_core_crc32c(snes->rom.bytes, snes->rom.byte_count)) return "snapshot.content";	snap_get32(bytes, SNAP_H_CONTENT_CRC) != snap_get32(bytes, SNAP_H_CONTENT_CRC)) return "snapshot.content";	core=snap.refusal-leaves-state
 snap-restore-input-count-zero	c/core/snap.inc	s->snes_input_count = snap_get32(src, at);	s->snes_input_count = 0u;	core=snap.capture-queued-audible
 snap-restore-pending-frame-zero	c/core/snap.inc	s->snes_pending_frame = snap_get32(src, at);	s->snes_pending_frame = 0u;	core=snap.write-read-write
 snap-restore-inidisp-zero	c/core/snap.inc	s->snes_ppu_inidisp = snap_get32(src, at);	s->snes_ppu_inidisp = 0u;	core=snap.capture-midframe,snap.header-canonical,snap.read-write-identity,snap.write-read-write
 snap-dsp-vcounter-bound	c/core/snap.inc	SNAP_O_snes_dsp_v_counter, 8u, (16u << 12) - 1u)	SNAP_O_snes_dsp_v_counter, 8u, (16u << 12))	core=snap.field-ranges
 snap-write-dma-bytes-total-zero	c/core/sys.c	at = sched_put64(dst, at, s->snes_dma_bytes_total);	at = sched_put64(dst, at, 0u);	core=s0.dma-stall,snap.layout-sum,snap.read-write-identity
 snap-reset-trace-count-skipped	c/core/snap.inc	s->trace_count = 0u;	s->trace_count |= 0u;	core=snap.restore-used-machine,snap.used-machine-poison
-snap-write-fault-refusal-removed	c/core/snap.inc	snes->state.fault != XKQ_FAULT_NONE) why = "snapshot.fault";	snes->state.fault > 0xFFu) why = "snapshot.fault";	core=snap.fault-refused
+snap-write-fault-refusal-removed	c/core/snap.inc	snes->state.fault != SUPERFRIENDO_FAULT_NONE) why = "snapshot.fault";	snes->state.fault > 0xFFu) why = "snapshot.fault";	core=snap.fault-refused
 #   Sweep result (commit 1f2e0f1): all 89 mutants were detected by exactly the sets declared above on the first sweep; no declared set was
 #     corrected, no survivor and no equivalent row, so no row was replaced. Standalone wall 66 s at a 1-minute load average of 6.40 at start
 #     (12.10 at the end, partly its own load), against 48 s at load 2.30 for the 77 mutant baseline and 61 s at load 5.29 for the 78 mutant
@@ -506,21 +506,21 @@ snap-write-fault-refusal-removed	c/core/snap.inc	snes->state.fault != XKQ_FAULT_
 #   advanced twice on every read while the record keeps the single cost breaks it at the first read pair. The set of that row gains trace.read-window (declared after the
 #   observation, explained by that assertion, not predicted). No other old row asserts these clock or pin values; the sweeps confirmed the other 87 old rows unchanged.
 # Phase 11 plan 11-06 trace read mutants (DEV2-M7: the ceiling 91 was named by plan 11-04; the exact count is 91 after these two rows). Both mutate
-#   c/core/sys.c xkq_core_snes_trace_read by VALUE (a bound and an index operator), declared by hand BEFORE any sweep. Only the cases that call the entry
+#   c/core/sys.c superfriendo_core_snes_trace_read by VALUE (a bound and an index operator), declared by hand BEFORE any sweep. Only the cases that call the entry
 #   can see them: trace.read-first-instruction (ordinals 7 and 8 of a 9 record ring, ordinal 9 and 0), trace.read-window, trace.overflow-burst; no earlier case
 #   calls trace_read, and trace.step-equivalence and trace.kind-relation only count records, so no earlier row changes.
 #   trace-read-window-lower-bound (`ordinal < first` becomes `ordinal + 1u < first`: the evicted ordinal first - 1 is accepted, and its slot holds the newest record):
 #     trace.read-window asserts `trace_refused(s, first - 1u)` at 41 records and fails; trace.overflow-burst asserts `trace_refused(s, c1 - 33u)` (first - 1 after the
 #     burst) and fails; trace.read-first-instruction refuses only ordinal 9 (not below 9 records minus 0, first = 0) and ordinal 0 of an empty ring (count 0), and 0 + 1 < 0
 #     is false either way, so it still passes. Declared set {trace.overflow-burst, trace.read-window}.
-#   trace-read-slot-mask (`ordinal & (uint64_t)(XKQ_TRACE_RECORDS - 1u)` becomes `ordinal % (uint64_t)(XKQ_TRACE_RECORDS - 1u)`: slot = ordinal mod 31, so 32 consecutive
+#   trace-read-slot-mask (`ordinal & (uint64_t)(SUPERFRIENDO_TRACE_RECORDS - 1u)` becomes `ordinal % (uint64_t)(SUPERFRIENDO_TRACE_RECORDS - 1u)`: slot = ordinal mod 31, so 32 consecutive
 #     retained ordinals land on at most 31 distinct slots and at least two share a record, which breaks the strict time order of the contiguity check):
 #     trace.read-window and trace.overflow-burst both read all 32 retained ordinals and check t_start[n+1] = t_start[n] + cost[n] and fail; trace.read-first-instruction
 #     reads ordinals 7 and 8, where 7 mod 31 = 7 and 8 mod 31 = 8 equal 7 and 8 (ordinals below 31 map to themselves), so it still passes. Declared set
 #     {trace.overflow-burst, trace.read-window}.
 #   Equivalence argument: neither row is equivalent, each has a declared failing case; the sweep result is recorded below after it ran.
 trace-read-window-lower-bound	c/core/sys.c	ordinal < first ||	ordinal + 1u < first ||	core=trace.overflow-burst,trace.read-window
-trace-read-slot-mask	c/core/sys.c	ordinal & (uint64_t)(XKQ_TRACE_RECORDS - 1u)	ordinal % (uint64_t)(XKQ_TRACE_RECORDS - 1u)	core=trace.overflow-burst,trace.read-window
+trace-read-slot-mask	c/core/sys.c	ordinal & (uint64_t)(SUPERFRIENDO_TRACE_RECORDS - 1u)	ordinal % (uint64_t)(SUPERFRIENDO_TRACE_RECORDS - 1u)	core=trace.overflow-burst,trace.read-window
 #
 # Phase 22 plan 22-03 exact-count ruling (D-05): the required inventory is 101 mutants (54 ppu) after five rows for the
 #   Mode 1 16x16 and $2106 mosaic behaviors; the previous ruling was 96 (49 ppu). The layer-bit map (BGMODE bits 4-6),
@@ -568,7 +568,7 @@ sys-mosaic-size	c/core/sys.c	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu)
 sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if ((s->snes_ppu_mosaic & 1u) != 0u) {	core=ppu.mosaic-enable
 #
 # Phase 29 plan 29-05 zero-new-mutant ruling: Phase 29 adds no core logic. The RGB565 export is adapter
-#   code (libretro/xkq_libretro.c), the mock case and harness reader are test code, and the classifier and
+#   code (libretro/superfriendo_libretro.c), the mock case and harness reader are test code, and the classifier and
 #   guest-shadow backdrop path already exist; the frame bytes are covered by the mandatory direct-core
 #   oracle and the mock's independent conversion cross-check, not by additional mutants. EXPECT_MUTANTS
 #   stays 101 and no row changes.

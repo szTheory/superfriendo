@@ -19,9 +19,9 @@ import tempfile
 
 SAFE_NAME = re.compile(r"^[A-Za-z0-9._+/-]+$")
 RESERVED = {
-    ".xkq-install-provenance",
-    ".xkq-sdk-manifest.tsv",
-    ".xkq-sdk-archive.tar.gz",
+    ".superfriendo-install-provenance",
+    ".superfriendo-sdk-manifest.tsv",
+    ".superfriendo-sdk-archive.tar.gz",
 }
 
 
@@ -236,7 +236,7 @@ def inspect_archive(archive_path, root, ceiling, manifest_path, notice_path,
         if len(entries) > 50000 or archive_size + expanded_size + len(entries) * 4096 > ceiling:
             reject("archive_footprint")
         validate_notice_inventory(entries, root, allow_empty_notices)
-        if any(name == root + "/.xkq-install-provenance" for name in entries):
+        if any(name == root + "/.superfriendo-install-provenance" for name in entries):
             reject("archive_reserved_member")
     write_outputs(manifest_path, notice_path, entries)
 
@@ -254,7 +254,7 @@ def tree_entries(root_path, archive_root, exclude_metadata=True):
         for name in list(dirnames):
             full = os.path.join(directory, name)
             relative = "/".join([current_archive, name])
-            if exclude_metadata and relative == archive_root + "/.xkq-sdk-manifest.tsv":
+            if exclude_metadata and relative == archive_root + "/.superfriendo-sdk-manifest.tsv":
                 dirnames.remove(name)
                 reject("provenance_type")
             metadata = os.lstat(full)
@@ -320,7 +320,7 @@ def verify_tree(root_path, archive_root, ceiling, manifest_path,
                 allow_empty_notices=False):
     if os.path.islink(manifest_path) or not os.path.isfile(manifest_path):
         reject("provenance_manifest")
-    with tempfile.TemporaryDirectory(prefix="xkq-wasi-verify-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="superfriendo-wasi-verify-") as scratch:
         actual_manifest = os.path.join(scratch, "manifest.tsv")
         actual_notice = os.path.join(scratch, "notice.tsv")
         with contextlib.redirect_stdout(io.StringIO()):
@@ -357,7 +357,7 @@ def resolve_tool(root_path, archive_root, relative_path):
 def verify_bundle(root_path, archive_root, ceiling, manifest_path, archive_path,
                   allow_empty_notices=False):
     # Do not trust a locally rewritten manifest as proof of the pinned archive.
-    with tempfile.TemporaryDirectory(prefix="xkq-wasi-archive-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="superfriendo-wasi-archive-") as scratch:
         expected = os.path.join(scratch, "manifest.tsv")
         notices = os.path.join(scratch, "notices.tsv")
         with contextlib.redirect_stdout(io.StringIO()):

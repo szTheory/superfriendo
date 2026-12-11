@@ -56,7 +56,7 @@ CONTROLS="omitted-field wrong-content flipped-bytes recording-mismatch capture-p
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
+REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
 L0="$CHECK_OUT/fixtures/diag-l0.bin"
 S0_DIR="$CHECK_OUT/fixtures/s0"
 REUSE=0
@@ -88,7 +88,7 @@ if [ "$REUSE" = 0 ]; then
 fi
 PASS_IMG="$S0_DIR/diag-s0-pass.sfc"
 FAIL_IMG="$S0_DIR/diag-s0-fail.sfc"
-PROFILE="$CHECK_OUT/prefix-moved/share/xkq/profiles/s0-ntsc-lorom.profile"
+PROFILE="$CHECK_OUT/prefix-moved/share/superfriendo/profiles/s0-ntsc-lorom.profile"
 
 # ---- preflight: cheap deterministic setup mistakes, before any costly work ----
 preflight() {
@@ -97,7 +97,7 @@ preflight() {
   [ -x "$REPLAY" ] && [ -s "$PASS_IMG" ] && [ -s "$FAIL_IMG" ] && [ -s "$PROFILE" ] || {
     echo "ENV: runner, S0 images or profile record missing under $CHECK_OUT" >&2; return 2; }
   sum=$(awk -F'[{},]' '/^    \{"/ { gsub(/[ u]/, "", $4); s += $4 } END { print s + 0 }' consumer/state_layout.h)
-  total=$(sed -n 's/^#define XKQ_S0_SNAPSHOT_BYTES \([0-9]*\)u.*/\1/p' include/xkq/xkq.h)
+  total=$(sed -n 's/^#define SUPERFRIENDO_S0_SNAPSHOT_BYTES \([0-9]*\)u.*/\1/p' include/superfriendo/superfriendo.h)
   [ -n "$total" ] && [ "$sum" = "$((total - 68))" ] || {
     echo "FAIL-REASON: snapshot.preflight layout sections sum to $sum, expected $((total - 68))"; return 1; }
   for name in "snes_dma_active dma_control 4" "snes_dma_pending_mask dma_control 0" "snes_input_count pad_input 8" \
@@ -112,7 +112,7 @@ preflight() {
   off=$(( $(snap_o snes_input_count) + 64 ))
   [ -n "$want" ] && [ "$want" = "$off" ] || {
     echo "FAIL-REASON: snapshot.preflight consumer/replay.c SNAP_FILE_INPUT_COUNT_AT is '$want', 64 + SNAP_O_snes_input_count is $off"; return 1; }
-  hdr=$(sed -n 's/^#define XKQ_S0_SNAPSHOT_BYTES \([0-9]*\)u.*/\1/p' include/xkq/xkq.h)
+  hdr=$(sed -n 's/^#define SUPERFRIENDO_S0_SNAPSHOT_BYTES \([0-9]*\)u.*/\1/p' include/superfriendo/superfriendo.h)
   [ "$hdr" = 528476 ] || { echo "FAIL-REASON: snapshot.preflight snapshot size $hdr is not the derived 528476"; return 1; }
   for name in $CONTROLS; do
     fn="ctl_$(printf '%s' "$name" | tr '-' '_')"
@@ -317,8 +317,8 @@ ctl_omitted_field() {
     tail -n 12 "$PLANT/facade.log" >&2; echo "FAIL-REASON: snapshot.control-build planted facade failed"; exit 1; }
   wait "$a" || { tail -n 12 "$PLANT/sys.log" >&2; echo "FAIL-REASON: snapshot.control-build planted sys.c failed"; exit 1; }
   wait "$b" || { tail -n 12 "$PLANT/l0.log" >&2; echo "FAIL-REASON: snapshot.control-build l0_core.c failed"; exit 1; }
-  obj="$CHECK_OUT/consumer-build/CMakeFiles/xkq-replay.dir"
-  bin="$PLANT/xkq-replay"
+  obj="$CHECK_OUT/consumer-build/CMakeFiles/superfriendo-replay.dir"
+  bin="$PLANT/superfriendo-replay"
   # the consumer objects are the lane's own sanitized ones; only the core and facade are rebuilt from the copy
   clang -fsanitize=address,undefined "$PLANT/obj/sys.o" "$PLANT/obj/l0.o" "$PLANT/obj/facade.o" \
     "$obj/replay.c.o" "$obj/recording.c.o" "$obj/sha256.c.o" "$obj/expect.c.o" -o "$bin" > "$PLANT/link.log" 2>&1 || {

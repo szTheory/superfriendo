@@ -60,9 +60,9 @@ static math_cfg math_cfg_new(uint32_t tm, uint32_t ts, uint32_t cgwsel, uint32_t
  * BG1: tile 1 (index 1 = M), characters at byte $4000. BG2: tile 2 (index 2 = S, or N in the layers machine), at
  * $6000. OBJ characters at byte $8000: tile 0 pixel 1, tile 1 pixel 1, tile 3 pixel 15 (all 4bpp, solid).
  * CGRAM[0] = BD. The OAM is left parked; cases that need sprites load their own. */
-static xkq_core_snes *math_machine(uint8_t **image, uint32_t layers) {
-  xkq_core_snes *snes = ppu_boot_stopped(image);
-  xkq_core_sys *s = &snes->state;
+static superfriendo_core_snes *math_machine(uint8_t **image, uint32_t layers) {
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t w;
   ppu_basic_regs(s, 0x01u, 0x00u);
   pw(s, 0x01u, 0x02u); /* OBSEL: 8x8/16x16 sizes, name base byte $8000 */
@@ -82,7 +82,7 @@ static xkq_core_snes *math_machine(uint8_t **image, uint32_t layers) {
     if (layers == 0u || w == 1u) vram_put(s, 0x0400u + w, 2u, 0u);
   }
   {
-    uint8_t oam[XKQ_SNES_OAM_BYTES];
+    uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
     oam_init(oam);
     oam_load(s, oam);
   }
@@ -93,7 +93,7 @@ static xkq_core_snes *math_machine(uint8_t **image, uint32_t layers) {
 
 /* Program the screen and colour-math registers from cfg and run two frame boundaries (a register write is visible
  * from the next line boundary). COLDATA is written once per channel so a repeat call replaces the fixed colour. */
-static void math_apply(xkq_core_sys *s, const math_cfg *c) {
+static void math_apply(superfriendo_core_sys *s, const math_cfg *c) {
   pw(s, 0x2Cu, c->tm);
   pw(s, 0x2Du, c->ts);
   pw(s, 0x2Fu, c->tsw);
@@ -115,8 +115,8 @@ static void math_apply(xkq_core_sys *s, const math_cfg *c) {
 /* Add: M + f with f = (5,3,2) written as 0x25, 0x43, 0x82. */
 static void case_ppu_math_add(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x01u);
   math_apply(s, &c);
   CHECK(s->snes_ppu_fixed[0] == 5u && s->snes_ppu_fixed[1] == 3u && s->snes_ppu_fixed[2] == 2u);
@@ -133,8 +133,8 @@ static void case_ppu_math_add(void) {
 /* Subtract: M - f. */
 static void case_ppu_math_sub(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x81u);
   math_apply(s, &c);
   /* (10-5, 20-3, 5-2) = (5,17,3) = 5 + 544 + 3072 = 0x0E25. */
@@ -151,8 +151,8 @@ static void case_ppu_math_sub(void) {
  * measurement and not the 09-CONTEXT reading; a change of that rule must fail here. */
 static void case_ppu_math_half(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x41u);
   math_apply(s, &c);
   /* add + half (MR-C1, model choice): (15>>1, 23>>1, 7>>1) = (7,11,3) = 7 + 352 + 3072 = 0x0D67. */
@@ -172,8 +172,8 @@ static void case_ppu_math_half(void) {
 /* Per-channel clamp to 0..31 and half before clamp. */
 static void case_ppu_math_clamp(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x01u);
   c.fixed[0] = 31u; c.fixed[1] = 31u; c.fixed[2] = 31u;
   math_apply(s, &c);
@@ -213,8 +213,8 @@ static void case_ppu_math_clamp(void) {
 }
 
 /* Load up to two 8x8 sprites on lines 1..8 (OAM y = 0): (x0, tile0, attr0) and, when x1 is non-zero, (x1, tile1, attr1). */
-static void math_sprites(xkq_core_sys *s, uint32_t x0, uint32_t tile0, uint32_t attr0, uint32_t x1, uint32_t tile1, uint32_t attr1) {
-  uint8_t oam[XKQ_SNES_OAM_BYTES];
+static void math_sprites(superfriendo_core_sys *s, uint32_t x0, uint32_t tile0, uint32_t attr0, uint32_t x1, uint32_t tile1, uint32_t attr1) {
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
   oam_init(oam);
   oam_sprite(oam, 0u, x0, 0u, tile0, attr0, 0u);
   if (x1 != 0u) oam_sprite(oam, 1u, x1, 0u, tile1, attr1, 0u);
@@ -224,8 +224,8 @@ static void math_sprites(xkq_core_sys *s, uint32_t x0, uint32_t tile0, uint32_t 
 /* MR-C1 and the two other half branches. All three use CGADSUB 0x41 (add + half). */
 static void case_ppu_math_half_fixed(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x41u);
   /* (a) fixed operand, CGWSEL 0: half applies by MR-C1 (model choice, Fullsnes reading, not hardware-verified):
    * (15>>1, 23>>1, 7>>1) = (7,11,3) = 7 + 352 + 3072 = 0x0D67. */
@@ -247,8 +247,8 @@ static void case_ppu_math_half_fixed(void) {
 /* Brightness is applied after the math: INIDISP 7 scales the SUM. */
 static void case_ppu_math_brightness(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x01u);
   c.inidisp = 0x07u;
   math_apply(s, &c);
@@ -267,8 +267,8 @@ static void case_ppu_math_brightness(void) {
 /* Layer enables: BG1 at x 4, BG2 at x 12, backdrop at x 20. */
 static void case_ppu_math_layers(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 1u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 1u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x03u, 0x00u, 0x00u, 0x01u);
   math_apply(s, &c);
   /* BG1 only: M + f = 0x1EEF; BG2 stays N = 0x0954; backdrop stays BD = 0x1883. */
@@ -292,8 +292,8 @@ static void case_ppu_math_layers(void) {
 /* BG3 uses CGADSUB bit 2; the window fixture supplies a solid BG3 pixel at x=18, y=4. */
 static void case_ppu_math_bg3_enable(void) {
   uint8_t *image;
-  xkq_core_snes *snes = window_machine(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = window_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x04u, 0x00u, 0x00u, 0x04u);
   cg_put(s, 3u, MATH_M);
   math_apply(s, &c);
@@ -309,8 +309,8 @@ static void case_ppu_math_bg3_enable(void) {
 /* OBJ palettes 4-7 only: index 191 (palette 3 pixel 15) is not enabled, index 193 (palette 4 pixel 1) is. */
 static void case_ppu_math_obj_palette(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x10u, 0x00u, 0x00u, 0x10u);
   cg_put(s, 191u, MATH_M);
   cg_put(s, 193u, MATH_M);
@@ -330,8 +330,8 @@ static void case_ppu_math_obj_palette(void) {
 /* Subscreen operand: BG1 main, BG2 sub. */
 static void case_ppu_math_subscreen(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x02u, 0x02u, 0x01u);
   math_apply(s, &c);
   /* M + S = (14,26,13) = 14 + 832 + 13312 = 0x374E. */
@@ -347,8 +347,8 @@ static void case_ppu_math_subscreen(void) {
 /* The subscreen backdrop is never the operand: with no TS layer the fixed colour is used, not CGRAM[0]. */
 static void case_ppu_math_subscreen_backdrop(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x00u, 0x02u, 0x01u);
   math_apply(s, &c);
   /* The operand is f, not BD = (3,4,6): M + f = 0x1EEF (M + BD would be (13,24,11) = 0x2F0D). */
@@ -371,8 +371,8 @@ static void case_ppu_math_color_window(void) {
   static const uint32_t clip_out50[4] = {0x1EEFu, 0x0865u, 0x1EEFu, 0x0865u};
   static const uint32_t clip_in100[4] = {0x1EEFu, 0x1EEFu, 0x0865u, 0x0865u};
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x01u);
   uint32_t k;
   c.w1l = 96u;
@@ -408,8 +408,8 @@ static void case_ppu_math_color_window(void) {
 /* Clip to black ignores half (MR-C1 pins the other direction). */
 static void case_ppu_math_clip_black(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x00u, 0xC0u, 0x41u);
   math_apply(s, &c);
   /* Clip always: main is black, half ignored, add f: (5,3,2) = 0x0865 (a half would give (2,1,1) = 0x0422). */
@@ -429,8 +429,8 @@ static void case_ppu_math_clip_black(void) {
 /* COLDATA channel selects. */
 static void case_ppu_math_coldata(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x01u);
   pw(s, 0x32u, 0x27u); /* red enable, value 7 */
   pw(s, 0x32u, 0x49u); /* green enable, value 9 */
@@ -457,8 +457,8 @@ static void case_ppu_math_coldata(void) {
 /* The subscreen honours TSW windows: a masked BG2 pixel makes the operand transparent, so half is ignored. */
 static void case_ppu_math_window_subscreen(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x02u, 0x02u, 0x41u);
   c.w1l = 10u;
   c.w1r = 20u;
@@ -480,8 +480,8 @@ static void case_ppu_math_window_subscreen(void) {
 /* OBJ on the subscreen (MR-C2): the OBJ line gate is TM or TS. */
 static void case_ppu_math_obj_subscreen(void) {
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x10u, 0x02u, 0x01u);
   cg_put(s, 129u, MATH_O);
   math_sprites(s, 8u, 0u, 0x00u, 0u, 0u, 0u); /* palette 0 tile 0 pixel 1 = index 129, x 8..15 */
@@ -502,8 +502,8 @@ static void case_ppu_math_obj_subscreen(void) {
 static void math_hdma_bands_run(uint32_t enable, uint32_t *y_out) {
   static const uint32_t want[10] = {MATH_M, MATH_M, MATH_M, 0x1A8Au, 0x1A8Au, 0x1A8Au, 0x1E8Au, 0x1E8Au, 0x1E8Au, 0x1E8Au};
   uint8_t *image;
-  xkq_core_snes *snes = math_machine(&image, 0u);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = math_machine(&image, 0u);
+  superfriendo_core_sys *s = &snes->state;
   math_cfg c = math_cfg_new(0x01u, 0x00u, 0x00u, 0x01u);
   uint32_t y;
   uint32_t at = 0x1000u;

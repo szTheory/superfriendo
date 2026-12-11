@@ -68,7 +68,7 @@ fi
 
 # Wipe the out dir only if it is empty or was created by this command (it carries the sentinel
 # file written below); never one that contains the repository. Then record identity.
-SENTINEL=.xkq-check-out
+SENTINEL=.superfriendo-check-out
 if [ -e "$OUT" ]; then
   OA=$(cd "$OUT" 2>/dev/null && pwd -P) || { echo "ENV: --out is not a directory: $OUT" >&2; exit 2; }
   case "$ROOT/" in "$OA"/*) echo "ENV: refusing to wipe $OA (contains the repository)" >&2; exit 2 ;; esac

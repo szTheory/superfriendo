@@ -15,29 +15,29 @@
 # Exit 2 (it exits the caller on purpose: a refused target dir must never be built into) when
 # CARGO_TARGET_DIR is relative or lies under REPO/rs/.
 
-_XKQ_RE_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P) || exit 2
-_XKQ_RE_PIN=$(awk -F'"' '/^channel[[:space:]]*=/ { print $2; exit }' "$_XKQ_RE_REPO/rs/rust-toolchain.toml" 2>/dev/null)
-if [ -z "$_XKQ_RE_PIN" ]; then
-  echo "rust-env: no channel in $_XKQ_RE_REPO/rs/rust-toolchain.toml" >&2
+_SUPERFRIENDO_RE_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P) || exit 2
+_SUPERFRIENDO_RE_PIN=$(awk -F'"' '/^channel[[:space:]]*=/ { print $2; exit }' "$_SUPERFRIENDO_RE_REPO/rs/rust-toolchain.toml" 2>/dev/null)
+if [ -z "$_SUPERFRIENDO_RE_PIN" ]; then
+  echo "rust-env: no channel in $_SUPERFRIENDO_RE_REPO/rs/rust-toolchain.toml" >&2
   exit 2
 fi
 
-RUSTUP_HOME="$_XKQ_RE_REPO/.toolchain/rustup"
-CARGO_HOME="$_XKQ_RE_REPO/.toolchain/cargo"
+RUSTUP_HOME="$_SUPERFRIENDO_RE_REPO/.toolchain/rustup"
+CARGO_HOME="$_SUPERFRIENDO_RE_REPO/.toolchain/cargo"
 PATH="$CARGO_HOME/bin:$PATH"
-RUSTUP_TOOLCHAIN="$_XKQ_RE_PIN"
+RUSTUP_TOOLCHAIN="$_SUPERFRIENDO_RE_PIN"
 RUSTUP_AUTO_INSTALL=0
 export RUSTUP_HOME CARGO_HOME PATH RUSTUP_TOOLCHAIN RUSTUP_AUTO_INSTALL
 
 if [ -z "${CARGO_TARGET_DIR:-}" ]; then
-  CARGO_TARGET_DIR="$_XKQ_RE_REPO/build/cargo-target"
+  CARGO_TARGET_DIR="$_SUPERFRIENDO_RE_REPO/build/cargo-target"
 fi
 case "$CARGO_TARGET_DIR" in
   /*) ;;
   *) echo "rust-env: CARGO_TARGET_DIR must be absolute and outside rs/" >&2; exit 2 ;;
 esac
 case "$CARGO_TARGET_DIR/" in
-  "$_XKQ_RE_REPO/rs/"*) echo "rust-env: CARGO_TARGET_DIR must be absolute and outside rs/" >&2; exit 2 ;;
+  "$_SUPERFRIENDO_RE_REPO/rs/"*) echo "rust-env: CARGO_TARGET_DIR must be absolute and outside rs/" >&2; exit 2 ;;
 esac
 export CARGO_TARGET_DIR
-unset _XKQ_RE_REPO _XKQ_RE_PIN
+unset _SUPERFRIENDO_RE_REPO _SUPERFRIENDO_RE_PIN

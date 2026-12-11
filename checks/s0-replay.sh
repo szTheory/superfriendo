@@ -1,7 +1,7 @@
 #!/bin/bash
 # checks/s0-replay.sh - installed, relocated consumer proof for the S0 guest report.
 # The default guest stage reuses the established generated L0 prerequisite, builds original
-# S0 images from source and installs/moves the library before invoking only xkq-contract.
+# S0 images from source and installs/moves the library before invoking only superfriendo-contract.
 # --control proves the positive audio oracle is active, then requires missing/truncated/count
 # mutations to be rejected distinctly before checking the guest-failure negative control.
 set -u
@@ -24,8 +24,8 @@ esac
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-BIN="$CHECK_OUT/consumer-build/xkq-contract"
-REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
+BIN="$CHECK_OUT/consumer-build/superfriendo-contract"
+REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
 L0="$CHECK_OUT/fixtures/diag-l0.bin"
 S0_DIR="$CHECK_OUT/fixtures/s0"
 REUSE_CURRENT_PREREQUISITES=0
@@ -40,8 +40,8 @@ if [ -n "${CHECK_RUN_ID:-}" ] && [ -n "${CHECK_TREE_SHA256:-}" ] && \
   CURRENT_TREE=$(/bin/bash scripts/tree-hash.sh) || exit 2
   if [ "${CURRENT_TREE%% *}" = "$CHECK_TREE_SHA256" ] && \
      [ -s "$CHECK_OUT/fixtures/diag-l0.bin" ] && \
-     [ -x "$CHECK_OUT/consumer-build/xkq-contract" ] && \
-     [ -x "$CHECK_OUT/consumer-build/xkq-replay" ] && \
+     [ -x "$CHECK_OUT/consumer-build/superfriendo-contract" ] && \
+     [ -x "$CHECK_OUT/consumer-build/superfriendo-replay" ] && \
      [ -s "$CHECK_OUT/fixtures/s0-source/run-a/diag-s0-pass.sfc" ] && \
      [ -s "$CHECK_OUT/fixtures/s0-source/run-a/diag-s0-fail.sfc" ]; then
     S0_DIR="$CHECK_OUT/fixtures/s0-source/run-a"

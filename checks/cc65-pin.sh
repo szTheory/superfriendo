@@ -39,7 +39,7 @@ sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 run_checks() {
   local k v keys
   [ -f "$PIN" ] && [ -f "$BASIS" ] || { bad pin-schema "missing pin or basis file"; return; }
-  [ "$(sed -n 1p "$PIN")" = "format=xkq-cc65-pin-v1" ] || bad pin-schema "format line"
+  [ "$(sed -n 1p "$PIN")" = "format=superfriendo-cc65-pin-v1" ] || bad pin-schema "format line"
   keys="name version tag tag_commit source_url source_bytes source_sha256 source_top_dir license_spdx license_member license_bytes license_sha256 build_id ca65_version_string ld65_version_string local_prefix build_targets"
   for k in $keys; do
     v=$(val "$k") || { bad pin-schema "key $k is not present exactly once"; continue; }
@@ -65,7 +65,7 @@ run_checks() {
         NR == 1 { fmt = $0; next }
         $1 == "component" { next }
         $1 == "cc65" { n++; ok = ($2 == rev && $3 == url && $4 == mem && $5 == by && $6 == sha && $7 ~ /[Zz]lib/) }
-        END { exit !(fmt == "format=xkq-cc65-license-basis-v1" && n == 1 && ok) }' "$BASIS"; then
+        END { exit !(fmt == "format=superfriendo-cc65-license-basis-v1" && n == 1 && ok) }' "$BASIS"; then
     bad pin-basis "licence basis row does not repeat the pin revision, url, member, bytes, hash and name the Zlib terms"
   fi
   # the script must not carry its own hash literal
@@ -94,7 +94,7 @@ install_note() {
 }
 
 if [ "$CONTROL" = 1 ]; then
-  T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-cc65pin.XXXXXX") || exit 2
+  T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-cc65pin.XXXXXX") || exit 2
   trap 'rm -rf "$T"' EXIT
   /bin/bash "$0" >/dev/null 2>&1 || { echo "FAIL-REASON: cc65.control-baseline the unmutated pin does not pass"; exit 2; }
   expect_reason() {  # NAME REASON PINFILE BASISFILE

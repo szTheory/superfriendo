@@ -5,7 +5,7 @@ streams are `fixtures/seed/golden-v1.tsv`; the code is `c/core/power_on.inc`.
 
 ## Policy
 
-The host supplies one 64-bit value when it powers the machine on (`xkq_core_sys_power_on(s, seed)`). The core derives
+The host supplies one 64-bit value when it powers the machine on (`superfriendo_core_sys_power_on(s, seed)`). The core derives
 everything that real hardware leaves undefined from that value and from nothing else: no host entropy, no wall clock,
 no build-time macro, no default value. The core, the facade, the consumer and the runner have no default seed, the
 value is never stored in the machine state, and no test fill override exists in a product path. Two power-ons with the
@@ -96,4 +96,4 @@ A model chosen by the project, not a measurement of any console. These are not m
 
 ## Pattern sweep
 
-`checks/seed-sweep.sh` runs an original program from WRAM against 16 committed seeds and, for the canonical seed, four test-only WRAM fills (`00`, `FF`, `55`, `AA`). The program's result bytes, registers and run deltas must remain invariant while the pre-run WRAM folds remain distinct. The scheduled `seed-sweep-wide` row repeats the invariant comparison over 4096 generated seeds by default; `XKQ_SWEEP_N` sets a smaller bounded count for local checks. Under an ideal independent-byte model, 16 random-looking patterns detect a one-byte dependency about 6% of the time, while 4096 make detection very likely. That estimate does not model correlations in the seeded patterns. A sweep cannot prove independence from power-on state or establish hardware behavior.
+`checks/seed-sweep.sh` runs an original program from WRAM against 16 committed seeds and, for the canonical seed, four test-only WRAM fills (`00`, `FF`, `55`, `AA`). The program's result bytes, registers and run deltas must remain invariant while the pre-run WRAM folds remain distinct. The scheduled `seed-sweep-wide` row repeats the invariant comparison over 4096 generated seeds by default; `SUPERFRIENDO_SWEEP_N` sets a smaller bounded count for local checks. Under an ideal independent-byte model, 16 random-looking patterns detect a one-byte dependency about 6% of the time, while 4096 make detection very likely. That estimate does not model correlations in the seeded patterns. A sweep cannot prove independence from power-on state or establish hardware behavior.

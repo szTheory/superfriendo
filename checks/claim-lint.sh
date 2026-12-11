@@ -47,7 +47,7 @@ $2"; shift 2 ;;
   esac
 done
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-lint.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-lint.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 cat > "$T/lint.awk" <<'AWK'

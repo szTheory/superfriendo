@@ -324,8 +324,8 @@ LIVE_PERIOD      = 64      ; four colours x 16 frames
 ; object), which the 137-byte Plan 04 handshake moved to snes_frame_id 3 while the counter still starts at 1.
 LIVE_GUEST_ORIGIN = 1
 ; observation formats of the --output-dir capture the dense analysis tool reads (plan 32-03):
-; video.raw is 15-bit LE, one word per pixel (XKQ_VIDEO_FORMAT_15BIT_LE); audio.s16le is signed 16-bit
-; little-endian interleaved stereo (XKQ_AUDIO_FORMAT_S16LE_STEREO) at LIVE_AUDIO_RATE.
+; video.raw is 15-bit LE, one word per pixel (SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE); audio.s16le is signed 16-bit
+; little-endian interleaved stereo (SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO) at LIVE_AUDIO_RATE.
 LIVE_VIDEO_WIDTH  = 256
 LIVE_VIDEO_HEIGHT = 224
 LIVE_AUDIO_RATE   = 32000
@@ -399,7 +399,7 @@ FAIL_PPU         = $0020
 ;      iterations (~0.33 frame) leaves a wide margin and still finishes a stalled handshake quickly.
 POLL_TIMEOUT     = 1024
 
-; ---- S0 report block at $7E:1F00 (include/xkq/xkq.h layout) and the extended boot block at $7E:1F40
+; ---- S0 report block at $7E:1F00 (include/superfriendo/superfriendo.h layout) and the extended boot block at $7E:1F40
 RPT_VERSION      = $1F00   ; u8  = 1
 RPT_VERDICT      = $1F01   ; u16 = $600D pass / $DEAD fail
 RPT_FAILURE      = $1F03   ; u16 failure bits

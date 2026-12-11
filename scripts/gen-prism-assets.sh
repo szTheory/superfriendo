@@ -27,7 +27,7 @@ fi
 [ -f "$SPEC" ] || { echo "gen-prism-assets: spec is missing" >&2; exit 2; }
 command -v "$CC" >/dev/null 2>&1 || { echo "gen-prism-assets: C17 compiler is unavailable: $CC" >&2; exit 2; }
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/xkq-gen-prism.XXXXXX") || exit 2
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-gen-prism.XXXXXX") || exit 2
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/art" || exit 2
 "$CC" -std=c17 -O2 -Wall -Wextra -Werror -pedantic -o "$TMP/art-gen" "$ROOT/tools/gen-prism-art.c" || exit 2

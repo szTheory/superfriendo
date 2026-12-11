@@ -48,7 +48,8 @@ merits and not inherited from libfuturo (chosen by the owner 2026-12-03 (Apache-
 Update 2026-12-03 (owner-direct, `docs/decisions/public-state-2026-12-03.md`): the owner made the
 repository public themselves (G7) and chose the public repository name `szTheory/superfriendo`;
 trademark clearance (G11) is still open and the owner's register searches are not done; code
-identifiers stay `xkq` per ADR 0001. The owner authorised this edit to AGENTS.md ("u can update
+identifiers now carry the `superfriendo` prefix and ADR 0001 is superseded (the superseding record
+lands in Phase 37). The owner authorised this edit to AGENTS.md ("u can update
 the agents it's public now"). Do not import libfuturo's or any sibling's license by default.
 Public GitHub **pre-releases** of preview builds are authorised by the owner decision of
 2026-12-10 (`docs/decisions/public-previews-2026-12-10.md`): preview artifacts only, labelled

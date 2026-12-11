@@ -37,11 +37,11 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 # Ambient frame-export values must never write files during this check; only the export cases set them.
-unset XKQ_LIBRETRO_FRAME_EXPORT_RGB565
-unset XKQ_LIBRETRO_FRAME_EXPORT_AT
+unset SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565
+unset SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT
 # Ambient audio-export values must never write a stream during this check either.
-unset XKQ_LIBRETRO_AUDIO_EXPORT_S16LE
-unset XKQ_LIBRETRO_AUDIO_EXPORT_RUNS
+unset SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE
+unset SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS
 BD="$ROOT/fixtures/boot"
 CONTROL=0
 case "${1:-}" in
@@ -52,7 +52,7 @@ esac
 
 TEMP_BASE=${TMPDIR:-/tmp}
 [ -d "$TEMP_BASE" ] || { echo 'ENV: libretro.boot temporary base is unavailable' >&2; exit 2; }
-W=$(mktemp -d "$TEMP_BASE/xkq-libretro-boot.XXXXXX") || {
+W=$(mktemp -d "$TEMP_BASE/superfriendo-libretro-boot.XXXXXX") || {
   echo 'ENV: libretro.boot could not create a task-owned temporary directory' >&2
   exit 2
 }
@@ -142,9 +142,9 @@ if [ "$link_rc" -ne 0 ]; then
   echo 'FAIL-REASON: libretro.boot-package-preparation' >&2
   exit 1
 fi
-MODULE="$PREPARED/module-build/xkq_libretro.dylib"
-FAULT_MODULE="$PREPARED/module-build/xkq_libretro_fault.dylib"
-MOCK="$PREPARED/module-build/xkq_libretro_mock"
+MODULE="$PREPARED/module-build/superfriendo_libretro.dylib"
+FAULT_MODULE="$PREPARED/module-build/superfriendo_libretro_fault.dylib"
+MOCK="$PREPARED/module-build/superfriendo_libretro_mock"
 for prepared_file in "$MODULE" "$FAULT_MODULE" "$MOCK"; do
   [ -f "$prepared_file" ] || { echo 'FAIL-REASON: libretro.boot-prepared-input-missing' >&2; exit 1; }
 done
@@ -171,7 +171,7 @@ for v in $VARIANTS; do
 done
 
 # ---- save-state parity (VHA): the exact module returns 528476 for a loaded ROM-only LoROM machine,
-# serializes the xkq-save-v1 header, refuses every reachable bad save state without changing the machine,
+# serializes the superfriendo-save-v1 header, refuses every reachable bad save state without changing the machine,
 # and a serialize/unserialize round trip at an advance boundary reproduces four following frames' video
 # and audio digests exactly. The battery profile keeps its raw SAVE_RAM route and is refused a snapshot.
 if MOCK_RESULT=$("$MOCK" --case boot-save-state "$MODULE" "$FAULT_MODULE" "$ROM" 2>&1); then
@@ -237,7 +237,7 @@ printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-audio-export' || 
   exit 1
 }
 
-# ---- fault line (CAP-03): the exact module emits one deterministic xkq:fault line on the first fault
+# ---- fault line (CAP-03): the exact module emits one deterministic superfriendo:fault line on the first fault
 # through the shared record guard, and the pure formatter produces the exact bytes. The real advance-failure
 # branch is not reachable without a guest fault, so the case drives the same guard/format/emit helper through
 # the fault module's test-only hook.
@@ -253,7 +253,7 @@ printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-fault-line' || {
   exit 1
 }
 
-# ---- fault absence (CAP-03): a clean run with every capture variable unset emits no xkq:fault line. This is
+# ---- fault absence (CAP-03): a clean run with every capture variable unset emits no superfriendo:fault line. This is
 # the negative assertion beside the positive fault-line case.
 if MOCK_RESULT=$("$MOCK" --case boot-fault-absence "$MODULE" "$FAULT_MODULE" "$ROM" 2>&1); then
   printf '%s\n' "$MOCK_RESULT"

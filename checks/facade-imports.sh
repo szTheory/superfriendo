@@ -4,10 +4,10 @@
 # -fno-stack-protector -O2 -c, no sanitizer; the stack protector is off because Apple clang would otherwise
 # import ___stack_chk_guard/___stack_chk_fail for any function with a local char array) and the plain
 # core (the same purity_compile_macho as checks/core-purity.sh). Every undefined facade name must be
-#   1. an intra-library production core reference: starts with xkq_core_, is defined by the plain
-#      core object (it resolves inside libxkq.a), and does not start with xkq_core_debug_, or
+#   1. an intra-library production core reference: starts with superfriendo_core_, is defined by the plain
+#      core object (it resolves inside libsuperfriendo.a), and does not start with superfriendo_core_debug_, or
 #   2. listed in checks/facade-imports.allow (memory primitives only).
-# A defined xkq_core_debug_* import is `FINDING facade.debug-import` and `FAIL-REASON: facade.debug-import`.
+# A defined superfriendo_core_debug_* import is `FINDING facade.debug-import` and `FAIL-REASON: facade.debug-import`.
 # Any other disallowed import is `FINDING facade.import-unlisted` and `FAIL-REASON: facade.import-unlisted`.
 # The facade object also gets the section allowlist (no mutable statics: status and refusal text are static
 # const), which makes two-instance independence structural (edge E-23); a hit is facade.section. The facade
@@ -21,7 +21,7 @@
 #                                     clang lowers a zero-value memset to)
 #                 printf              a temp copy of facade.c calls an extern-declared printf
 #                 clock-gettime       a temp copy of facade.c calls an extern-declared clock_gettime
-#                 debug-reference     a temp copy references the real, core-defined xkq_core_debug_set_flat
+#                 debug-reference     a temp copy references the real, core-defined superfriendo_core_debug_set_flat
 #                 prints `CONTROL NAME detected|undetected`; exit 1 with FAIL-REASON: facade.import-unlisted
 #                 only when all four are detected, else FAIL-REASON: facade.plant-undetected.
 set -u
@@ -56,7 +56,7 @@ cleanup() { [ -z "$D" ] || rm -rf "$D"; }
 trap cleanup EXIT
 
 if [ "$CONTROL" = 1 ]; then
-  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-facade-imports.XXXXXX") || exit 2
+  D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-facade-imports.XXXXXX") || exit 2
   CONTROL_LOGS="$CHECK_OUT/facade-imports-control-logs"
   mkdir -p "$CONTROL_LOGS" || exit 2
   UNDETECTED=0
@@ -69,7 +69,7 @@ if [ "$CONTROL" = 1 ]; then
     CHECK_OUT="$D/$name/out" /bin/bash "$0" --src "$2" --allow "$3" > "$D/$name/run.log" 2>&1
     rc=$?
     cp "$D/$name/run.log" "$CONTROL_LOGS/$log_name.log" || exit 2
-    if [ "$name" = debug-reference ] && ! grep -qx xkq_core_debug_set_flat "$D/$name/out/purity/facade-core-defined.txt"; then
+    if [ "$name" = debug-reference ] && ! grep -qx superfriendo_core_debug_set_flat "$D/$name/out/purity/facade-core-defined.txt"; then
       echo "CONTROL $name undetected (real core symbol was not defined)"
       UNDETECTED=1
     elif [ "$rc" = 1 ] && grep -qx "FAIL-REASON: $expected" "$D/$name/run.log"; then
@@ -89,19 +89,19 @@ if [ "$CONTROL" = 1 ]; then
   copy_mutable_source "$D/printf.c" || exit 2
   {
     echo 'extern int printf(const char *fmt, ...);'
-    echo 'int xkq_plant_printf(int n) { return printf("%d\n", n); }'
+    echo 'int superfriendo_plant_printf(int n) { return printf("%d\n", n); }'
   } >> "$D/printf.c"
   control printf "$D/printf.c" "$ALLOW"
   copy_mutable_source "$D/clock.c" || exit 2
   {
     echo 'extern int clock_gettime(int clock_id, void *ts);'
-    echo 'int xkq_plant_clock(void) { return clock_gettime(0, (void *)0); }'
+    echo 'int superfriendo_plant_clock(void) { return clock_gettime(0, (void *)0); }'
   } >> "$D/clock.c"
   control clock-gettime "$D/clock.c" "$ALLOW"
   copy_mutable_source "$D/debug-reference.c" || exit 2
   {
-    echo 'unsigned int xkq_plant_debug_import(xkq_core_sys *state, unsigned int tail_bytes) {'
-    echo '  return xkq_core_debug_set_flat(state, tail_bytes);'
+    echo 'unsigned int superfriendo_plant_debug_import(superfriendo_core_sys *state, unsigned int tail_bytes) {'
+    echo '  return superfriendo_core_debug_set_flat(state, tail_bytes);'
     echo '}'
   } >> "$D/debug-reference.c"
   control debug-reference "$D/debug-reference.c" "$ALLOW" facade.debug-import
@@ -143,7 +143,7 @@ if ! clang -std=c17 -fwrapv -Wall -Wextra -Wunsequenced -fno-stack-protector -O2
   exit 1
 fi
 
-# The plain core object, so the xkq_core_* references can be proven to resolve inside libxkq.a.
+# The plain core object, so the superfriendo_core_* references can be proven to resolve inside libsuperfriendo.a.
 run core-compile purity_compile_macho "$ROOT/c/core" "$FD"
 if [ -s "$FINDINGS" ]; then
   echo "FAIL-REASON: facade.compile the plain core object did not build"
@@ -166,13 +166,13 @@ NONCORE="$P/facade-imports.noncore.txt"
 
 for name in $(cat "$IMPORTS"); do
   case "$name" in
-    xkq_core_debug_*)
+    superfriendo_core_debug_*)
       echo "FINDING facade.debug-import $name (debug core imports are not allowed at the facade boundary)" ;;
-    xkq_core_*)
+    superfriendo_core_*)
       if grep -qx "$name" "$DEFINED"; then
-        echo "facade-imports: $name (core reference, defined by the plain core object, resolves inside libxkq.a)"
+        echo "facade-imports: $name (core reference, defined by the plain core object, resolves inside libsuperfriendo.a)"
       else
-        echo "FINDING facade.import-unlisted $name (an xkq_core_* name the plain core object does not define)"
+        echo "FINDING facade.import-unlisted $name (an superfriendo_core_* name the plain core object does not define)"
       fi ;;
     *)
       echo "$name" >> "$NONCORE"
@@ -205,4 +205,4 @@ if [ -s "$FINDINGS" ]; then
   echo "FAIL-REASON: $FIRST"
   exit 1
 fi
-echo "facade-imports: every facade import is a defined non-debug xkq_core_* name or an allowlisted memory primitive; no mutable static sections"
+echo "facade-imports: every facade import is a defined non-debug superfriendo_core_* name or an allowlisted memory primitive; no mutable static sections"

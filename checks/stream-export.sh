@@ -1,11 +1,11 @@
 #!/bin/bash
-# Format vectors and wrong-header control for the build-tree xkq-stream-export helper.
+# Format vectors and wrong-header control for the build-tree superfriendo-stream-export helper.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 CHECK_OUT=${CHECK_OUT:-build/check/work}
-BIN=${XKQ_STREAM_EXPORT:-$CHECK_OUT/consumer-build/xkq-stream-export}
+BIN=${SUPERFRIENDO_STREAM_EXPORT:-$CHECK_OUT/consumer-build/superfriendo-stream-export}
 [ -x "$BIN" ] || { echo "ENV: $BIN is missing; run checks/build-relocate.sh first" >&2; exit 2; }
 
 CONTROL=0
@@ -15,7 +15,7 @@ case "${1:-}" in
   *) echo "usage: stream-export.sh [--control]" >&2; exit 2 ;;
 esac
 
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-stream-export.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-stream-export.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 mkdir -p "$D/input" || exit 2
 

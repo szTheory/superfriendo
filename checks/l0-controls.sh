@@ -1,7 +1,7 @@
 #!/bin/bash
 # checks/l0-controls.sh - exact-set expect-fail wrapper for the D-21 control variants (FND-03, RUN-02).
 # Every variant in fixtures/l0/controls.txt is built at run time from the LIVE fixtures/l0/good.xkqr and
-# fixtures/l0/expect-good.txt (no committed mutated copy) and run through the SAME xkq-replay command as
+# fixtures/l0/expect-good.txt (no committed mutated copy) and run through the SAME superfriendo-replay command as
 # checks/l0-replay.sh. A variant passes only when the consumer exits exactly 1, prints
 # `FAIL-REASON: l0.assertions`, prints no digest, and its set of `ASSERT-FAIL` ids equals the failed set
 # listed (hand-derived, D-16) in controls.txt. A refusal (exit 2), a crash, exit 0 or any other set
@@ -13,7 +13,7 @@
 # `--control` runs the correct recording with the correct expectation declared as an expected failure
 # set {ticks}: no failure happens, so the wrapper must report `FAIL-REASON: controls.no-failure` and
 # exit 1 (proves the wrapper is not vacuous). Tokens: controls.no-failure (the run passed),
-# controls.wrong-reason (anything else). Needs CHECK_OUT/consumer-build/xkq-replay and
+# controls.wrong-reason (anything else). Needs CHECK_OUT/consumer-build/superfriendo-replay and
 # CHECK_OUT/fixtures/diag-l0.bin (exit 2 otherwise).
 set -u
 LC_ALL=C; export LC_ALL
@@ -30,7 +30,7 @@ esac
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-BIN="$CHECK_OUT/consumer-build/xkq-replay"
+BIN="$CHECK_OUT/consumer-build/superfriendo-replay"
 FIX="$CHECK_OUT/fixtures/diag-l0.bin"
 REC="$ROOT/fixtures/l0/good.xkqr"
 EXP="$ROOT/fixtures/l0/expect-good.txt"
@@ -41,7 +41,7 @@ for f in "$EXP" "$REC" "$SPEC"; do
   [ -f "$f" ] || { echo "ENV: $f is missing" >&2; exit 2; }
 done
 
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-l0controls.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-l0controls.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 sorted_set() {  # sorted_set A,B,C : the ids sorted under LC_ALL=C, comma separated, no trailing comma

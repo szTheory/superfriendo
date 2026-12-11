@@ -10,8 +10,8 @@
 # D-09 forbids network inside the canonical check.
 #
 # Plan 01-13 implements `--impl c --route imported`: the C17 baseline. The hook is a block appended to the
-# scratch CMakeLists.txt that does find_package(xkq CONFIG REQUIRED NO_DEFAULT_PATH PATHS PREFIX), builds a
-# tiny create/destroy probe linked to xkq::xkq and registers it with plain add_test (libfuturo's own
+# scratch CMakeLists.txt that does find_package(superfriendo CONFIG REQUIRED NO_DEFAULT_PATH PATHS PREFIX), builds a
+# tiny create/destroy probe linked to superfriendo::superfriendo and registers it with plain add_test (libfuturo's own
 # add_required_consumer_test would add the probe to its required-test manifest and fail its manifest
 # comparison, which is itself recorded).
 # Plan 01-16 adds the two Rust routes (both only inside the scratch clone, both with the pinned repo-local
@@ -19,7 +19,7 @@
 #   --impl rust --route imported   an add_custom_command runs cargo against this repo's rs/ workspace and an
 #                                  IMPORTED STATIC target wraps the staticlib plus include/ (primary route)
 #   --impl rust --route corrosion  FetchContent of Corrosion 0.6.1 pinned to a 40-hex commit, then
-#                                  corrosion_import_crate for xkq-facade (an extra network fetch, recorded)
+#                                  corrosion_import_crate for superfriendo-facade (an extra network fetch, recorded)
 # `--impl c --route corrosion` is not defined (exit 2). A Rust route needs no relocated prefix.
 #
 # With --prefix omitted the script runs checks/gen-l0-repro.sh and checks/build-relocate.sh into a fresh temp
@@ -79,7 +79,7 @@ command -v cmake >/dev/null 2>&1 || { echo "ENV: cmake not found; install CMake 
 if [ -x /sbin/sha256sum ]; then SHA=/sbin/sha256sum; elif command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"
 else echo "ENV: no sha256 tool" >&2; exit 2; fi
 if [ -n "$PREFIX" ]; then
-  [ -f "$PREFIX/lib/cmake/xkq/xkqConfig.cmake" ] || { echo "ENV: --prefix $PREFIX holds no lib/cmake/xkq/xkqConfig.cmake" >&2; exit 2; }
+  [ -f "$PREFIX/lib/cmake/superfriendo/superfriendoConfig.cmake" ] || { echo "ENV: --prefix $PREFIX holds no lib/cmake/superfriendo/superfriendoConfig.cmake" >&2; exit 2; }
   PREFIX=$(cd "$PREFIX" && pwd -P) || exit 2
 fi
 
@@ -108,7 +108,7 @@ HEAD_BEFORE=$(fp_head)
 STATUS_BEFORE=$(fp_status)
 [ -n "$HEAD_BEFORE" ] && [ -n "$STATUS_BEFORE" ] || { echo "ENV: cannot fingerprint $LF" >&2; exit 2; }
 
-TMPW=$(mktemp -d "${TMPDIR:-/tmp}/xkq-spike.XXXXXX") || exit 2
+TMPW=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-spike.XXXXXX") || exit 2
 SCRATCH="$TMPW/scratch"
 KVF="$TMPW/kv.txt"
 : > "$KVF"
@@ -146,8 +146,8 @@ finalize() {  # every exit path: re-fingerprint the owner's checkout, write the 
       printf 'owner_commits_during_run=%s\n' "$(git -C "$LF" rev-list --count "$HEAD_BEFORE..$head_after" 2>/dev/null || echo unknown)"
     fi
   } | grep -v '^$' > "$OUTF"
-  case "$SCRATCH" in "${TMPDIR:-/tmp}"/xkq-spike.*/scratch) rm -rf "$SCRATCH" ;; esac
-  case "$TMPW" in "${TMPDIR:-/tmp}"/xkq-spike.*) rm -rf "$TMPW" ;; esac
+  case "$SCRATCH" in "${TMPDIR:-/tmp}"/superfriendo-spike.*/scratch) rm -rf "$SCRATCH" ;; esac
+  case "$TMPW" in "${TMPDIR:-/tmp}"/superfriendo-spike.*) rm -rf "$TMPW" ;; esac
   if [ "$unchanged" = no ]; then
     echo "FAIL-REASON: spike.owner-checkout-changed the owner's libfuturo checkout HEAD or status differs from the start of the run"
     exit 1
@@ -231,7 +231,7 @@ else
   kv prefix_source "given by --prefix"
 fi
 if [ "$IMPL" = c ]; then
-  PLIB="$PREFIX/lib/libxkq.a"
+  PLIB="$PREFIX/lib/libsuperfriendo.a"
   LIBSHA=$([ -f "$PLIB" ] && $SHA < "$PLIB" | cut -d' ' -f1)
 fi
 
@@ -257,22 +257,22 @@ case "$(git -C "$SCRATCH" rev-parse --show-toplevel 2>/dev/null)" in
   "$SCRATCH"|"$(cd "$SCRATCH" && pwd -P)") ;;
   *) echo "ENV: scratch clone is not where it should be" >&2; EXIT_RC=2; exit 2 ;;
 esac
-cat > "$SCRATCH/xkq_probe.c" <<'PROBE'
+cat > "$SCRATCH/superfriendo_probe.c" <<'PROBE'
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <xkq/xkq.h>
+#include <superfriendo/superfriendo.h>
 
 static void *probe_alloc(void *ctx, uint32_t bytes) { (void)ctx; return malloc(bytes); }
 static void probe_free(void *ctx, void *ptr, uint32_t bytes) { (void)ctx; (void)bytes; free(ptr); }
 
 int main(void) {
-  xkq_allocator alloc = {0, probe_alloc, probe_free};
-  xkq_machine *machine = 0;
+  superfriendo_allocator alloc = {0, probe_alloc, probe_free};
+  superfriendo_machine *machine = 0;
   const char *refusal = 0;
-  if (xkq_create("diag-l0", &alloc, &machine, &refusal) != XKQ_OK) return 1;
-  if (xkq_destroy(&machine) != XKQ_OK || machine != 0) return 2;
-  puts("xkq_probe: create and destroy ok");
+  if (superfriendo_create("diag-l0", &alloc, &machine, &refusal) != SUPERFRIENDO_OK) return 1;
+  if (superfriendo_destroy(&machine) != SUPERFRIENDO_OK || machine != 0) return 2;
+  puts("superfriendo_probe: create and destroy ok");
   return 0;
 }
 PROBE
@@ -280,12 +280,12 @@ if [ "$IMPL" = c ]; then
 {
   echo ''
   echo '# gate 2a C17 baseline hook (scratch clone only)'
-  echo "find_package(xkq CONFIG REQUIRED NO_DEFAULT_PATH PATHS \"$PREFIX\")"
-  echo 'add_executable(xkq_probe xkq_probe.c)'
-  echo 'target_link_libraries(xkq_probe PRIVATE xkq::xkq)'
-  echo 'add_test(NAME xkq_build_probe COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target xkq_probe)'
-  echo 'add_test(NAME xkq_probe COMMAND xkq_probe)'
-  echo 'set_tests_properties(xkq_probe PROPERTIES DEPENDS xkq_build_probe)'
+  echo "find_package(superfriendo CONFIG REQUIRED NO_DEFAULT_PATH PATHS \"$PREFIX\")"
+  echo 'add_executable(superfriendo_probe superfriendo_probe.c)'
+  echo 'target_link_libraries(superfriendo_probe PRIVATE superfriendo::superfriendo)'
+  echo 'add_test(NAME superfriendo_build_probe COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target superfriendo_probe)'
+  echo 'add_test(NAME superfriendo_probe COMMAND superfriendo_probe)'
+  echo 'set_tests_properties(superfriendo_probe PROPERTIES DEPENDS superfriendo_build_probe)'
 } >> "$SCRATCH/CMakeLists.txt"
 elif [ "$ROUTE" = imported ]; then
 # Rust route i: the staticlib is built by cargo from THIS repo's rs/ (read only, locked, offline, absolute --target-dir in the
@@ -294,23 +294,23 @@ elif [ "$ROUTE" = imported ]; then
 {
   echo ''
   echo '# gate 2a Rust imported hook (scratch clone only)'
-  echo 'set(XKQ_RS_LIB ${CMAKE_BINARY_DIR}/cargo/release/libxkq_facade.a)'
-  echo 'add_custom_command(OUTPUT ${XKQ_RS_LIB} VERBATIM'
+  echo 'set(SUPERFRIENDO_RS_LIB ${CMAKE_BINARY_DIR}/cargo/release/libsuperfriendo_facade.a)'
+  echo 'add_custom_command(OUTPUT ${SUPERFRIENDO_RS_LIB} VERBATIM'
   echo "  COMMAND \${CMAKE_COMMAND} -E env RUSTUP_HOME=$RUSTUP_HOME CARGO_HOME=$CARGO_HOME"
   echo "          RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN RUSTUP_AUTO_INSTALL=0 $CARGO_HOME/bin/cargo build --locked --offline --release"
-  echo "          -p xkq-facade --target-dir \${CMAKE_BINARY_DIR}/cargo --manifest-path $ROOT/rs/Cargo.toml)"
-  echo 'add_custom_target(xkq_rust_lib DEPENDS ${XKQ_RS_LIB})'
-  echo 'add_library(xkq_rs STATIC IMPORTED)'
-  echo "set_target_properties(xkq_rs PROPERTIES IMPORTED_LOCATION \${XKQ_RS_LIB} INTERFACE_INCLUDE_DIRECTORIES $ROOT/include)"
-  echo 'add_dependencies(xkq_rs xkq_rust_lib)'
-  echo 'add_executable(xkq_probe xkq_probe.c)'
-  echo 'target_link_libraries(xkq_probe PRIVATE xkq_rs)'
-  echo 'add_test(NAME xkq_build_probe COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target xkq_probe)'
-  echo 'add_test(NAME xkq_probe COMMAND xkq_probe)'
-  echo 'set_tests_properties(xkq_probe PROPERTIES DEPENDS xkq_build_probe)'
+  echo "          -p superfriendo-facade --target-dir \${CMAKE_BINARY_DIR}/cargo --manifest-path $ROOT/rs/Cargo.toml)"
+  echo 'add_custom_target(superfriendo_rust_lib DEPENDS ${SUPERFRIENDO_RS_LIB})'
+  echo 'add_library(superfriendo_rs STATIC IMPORTED)'
+  echo "set_target_properties(superfriendo_rs PROPERTIES IMPORTED_LOCATION \${SUPERFRIENDO_RS_LIB} INTERFACE_INCLUDE_DIRECTORIES $ROOT/include)"
+  echo 'add_dependencies(superfriendo_rs superfriendo_rust_lib)'
+  echo 'add_executable(superfriendo_probe superfriendo_probe.c)'
+  echo 'target_link_libraries(superfriendo_probe PRIVATE superfriendo_rs)'
+  echo 'add_test(NAME superfriendo_build_probe COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target superfriendo_probe)'
+  echo 'add_test(NAME superfriendo_probe COMMAND superfriendo_probe)'
+  echo 'set_tests_properties(superfriendo_probe PROPERTIES DEPENDS superfriendo_build_probe)'
 } >> "$SCRATCH/CMakeLists.txt"
 else
-# Rust route ii: Corrosion v0.6.1 by 40-hex commit through FetchContent, then corrosion_import_crate for xkq-facade with
+# Rust route ii: Corrosion v0.6.1 by 40-hex commit through FetchContent, then corrosion_import_crate for superfriendo-facade with
 # --frozen (locked and offline). Corrosion's own target dir lives inside the scratch binary dir.
 {
   echo ''
@@ -318,13 +318,13 @@ else
   echo 'include(FetchContent)'
   echo "FetchContent_Declare(Corrosion GIT_REPOSITORY $CORROSION_URL GIT_TAG $CORROSION_COMMIT)"
   echo 'FetchContent_MakeAvailable(Corrosion)'
-  echo "corrosion_import_crate(MANIFEST_PATH $ROOT/rs/Cargo.toml CRATES xkq-facade FROZEN)"
-  echo 'add_executable(xkq_probe xkq_probe.c)'
-  echo "target_include_directories(xkq_probe PRIVATE $ROOT/include)"
-  echo 'target_link_libraries(xkq_probe PRIVATE xkq_facade)'
-  echo 'add_test(NAME xkq_build_probe COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target xkq_probe)'
-  echo 'add_test(NAME xkq_probe COMMAND xkq_probe)'
-  echo 'set_tests_properties(xkq_probe PROPERTIES DEPENDS xkq_build_probe)'
+  echo "corrosion_import_crate(MANIFEST_PATH $ROOT/rs/Cargo.toml CRATES superfriendo-facade FROZEN)"
+  echo 'add_executable(superfriendo_probe superfriendo_probe.c)'
+  echo "target_include_directories(superfriendo_probe PRIVATE $ROOT/include)"
+  echo 'target_link_libraries(superfriendo_probe PRIVATE superfriendo_facade)'
+  echo 'add_test(NAME superfriendo_build_probe COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target superfriendo_probe)'
+  echo 'add_test(NAME superfriendo_probe COMMAND superfriendo_probe)'
+  echo 'set_tests_properties(superfriendo_probe PROPERTIES DEPENDS superfriendo_build_probe)'
 } >> "$SCRATCH/CMakeLists.txt"
 fi
 # The hook's own lines, counted before libfuturo's command runs: added lines minus the blank separator.
@@ -333,10 +333,10 @@ ADDED=$(printf '%s\n' "$NUMSTAT" | awk -F'\t' '{ a += $1 } END { print a + 0 }')
 REMOVED=$(printf '%s\n' "$NUMSTAT" | awk -F'\t' '{ r += $2 } END { print r + 0 }')
 kv cmake_lines_added "$((ADDED - 1))"
 kv cmake_lines_removed "$REMOVED"
-kv probe_c_lines "$(wc -l < "$SCRATCH/xkq_probe.c" | tr -d ' ')"
+kv probe_c_lines "$(wc -l < "$SCRATCH/superfriendo_probe.c" | tr -d ' ')"
 if [ "$IMPL" = c ]; then
   kv network_fetches_new 0
-  kv hash_pin "no new fetch on this route: the hook consumes the relocated prefix's libxkq.a (sha256 ${LIBSHA:-unknown}); libfuturo's own pinned nesturbator fetch (commit 2338608ab184f040620a30d17756f5e06a42d4e3) and its other pins are pre-existing and unchanged"
+  kv hash_pin "no new fetch on this route: the hook consumes the relocated prefix's libsuperfriendo.a (sha256 ${LIBSHA:-unknown}); libfuturo's own pinned nesturbator fetch (commit 2338608ab184f040620a30d17756f5e06a42d4e3) and its other pins are pre-existing and unchanged"
 elif [ "$ROUTE" = imported ]; then
   kv network_fetches_new 0   # hash_pin is written after the build, from the produced staticlib
 else
@@ -380,20 +380,20 @@ kv libfuturo_check_exit "$CRC"
 # decided after this, because libfuturo's own command may stop before it reaches the hook's tests.
 PCTEST=absent
 if [ -f "$SCRATCH/build/check/CMakeCache.txt" ]; then
-  ctest --test-dir "$SCRATCH/build/check" -R '^xkq_' --no-tests=error > "$TMPW/probe-ctest.log" 2>&1
+  ctest --test-dir "$SCRATCH/build/check" -R '^superfriendo_' --no-tests=error > "$TMPW/probe-ctest.log" 2>&1
   PCTEST=$?
   tail -n 12 "$TMPW/probe-ctest.log" >> "$LOGF"
 fi
-PROBE_BIN=$(find "$SCRATCH/build" -name xkq_probe -type f 2>/dev/null | head -n 1)
+PROBE_BIN=$(find "$SCRATCH/build" -name superfriendo_probe -type f 2>/dev/null | head -n 1)
 if [ -n "$PROBE_BIN" ]; then BUILT=yes; else BUILT=no; fi
 kv route_built "$BUILT"
 kv hook_probe_ctest_exit "$PCTEST"
 if [ "$IMPL" = rust ]; then
-  RSLIB=$(find "$SCRATCH/build" -name libxkq_facade.a -type f 2>/dev/null | head -n 1)
+  RSLIB=$(find "$SCRATCH/build" -name libsuperfriendo_facade.a -type f 2>/dev/null | head -n 1)
   if [ -n "$RSLIB" ]; then
     RSSHA=$($SHA < "$RSLIB" | cut -d' ' -f1)
     RSBYTES=$(wc -c < "$RSLIB" | tr -d ' ')
-    kv staticlib_sha256 "$RSSHA ($RSBYTES bytes, the cargo-built libxkq_facade.a the probe linked)"
+    kv staticlib_sha256 "$RSSHA ($RSBYTES bytes, the cargo-built libsuperfriendo_facade.a the probe linked)"
     [ "$ROUTE" = imported ] && kv hash_pin "no new fetch; the hook builds rs/ (zero crates, Cargo.lock committed, cargo --locked --offline) and links the produced staticlib sha256 $RSSHA; libfuturo's own pinned fetches are pre-existing and unchanged"
   else
     kv staticlib_sha256 "none produced"

@@ -228,9 +228,9 @@ tool_state() {
 sdk_install_validate() {
   local sdk_path=$1 record=$2 provenance manifest archive record_hash archive_bytes archive_hash
   local tree_output manifest_hash notice_hash notice_entries compiler_path linker_path allow_empty_notices=0
-  provenance="$sdk_path/.xkq-install-provenance"
-  manifest="$sdk_path/.xkq-sdk-manifest.tsv"
-  archive="$sdk_path/.xkq-sdk-archive.tar.gz"
+  provenance="$sdk_path/.superfriendo-install-provenance"
+  manifest="$sdk_path/.superfriendo-sdk-manifest.tsv"
+  archive="$sdk_path/.superfriendo-sdk-archive.tar.gz"
   reason=""
   approval_record_check "$record" || return 1
   [ ! -L "$sdk_path" ] && [ -d "$sdk_path" ] || { reason=provenance_root; return 1; }
@@ -239,7 +239,7 @@ sdk_install_validate() {
   done
   record_hash=$(approval_fingerprint "$record")
   for line in \
-    'format=xkq-wasi-sdk-install-v1' \
+    'format=superfriendo-wasi-sdk-install-v1' \
     "archive_sha256=$SDK_SHA256" \
     "archive_bytes=$SDK_BYTES" \
     "source_basis_sha256=$NOTICE_SOURCE_BASIS_SHA256" \
@@ -333,8 +333,8 @@ sdk_preflight() {
   local missing=0 sdk_path cmake_path cmake_version wasmtime_path wasmtime_version python_path python_version
   PREFLIGHT_MISSING=0
   echo "WASI toolchain preflight (no build or target execution)"
-  if [ -n "${XKQ_WASI_SDK:-}" ] && [ "$XKQ_WASI_SDK" != "$SDK_DIR" ]; then
-    echo "MISSING sdk_path exact approved path is $SDK_DIR (requested $XKQ_WASI_SDK)"
+  if [ -n "${SUPERFRIENDO_WASI_SDK:-}" ] && [ "$SUPERFRIENDO_WASI_SDK" != "$SDK_DIR" ]; then
+    echo "MISSING sdk_path exact approved path is $SDK_DIR (requested $SUPERFRIENDO_WASI_SDK)"
     PREFLIGHT_MISSING=$((PREFLIGHT_MISSING + 1))
     sdk_path=$SDK_DIR
   else
@@ -416,7 +416,7 @@ plan_check() {
   record_field_exact "$SDK_RECORD" license_source_basis_sha256 "license_source_basis_sha256=$NOTICE_SOURCE_BASIS_SHA256" || missing=1
   grep -Fq 'CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY' cmake/wasm32-wasip1.cmake || missing=1
   grep -Fq 'CMAKE_C_COMPILER_TARGET wasm32-wasip1' cmake/wasm32-wasip1.cmake || missing=1
-  grep -Fq 'xkq-run consumer/replay.c consumer/recording.c consumer/sha256.c consumer/expect.c' CMakeLists.txt || missing=1
+  grep -Fq 'superfriendo-run consumer/replay.c consumer/recording.c consumer/sha256.c consumer/expect.c' CMakeLists.txt || missing=1
   grep -Fq 'wasi-libc LICENSE at the SDK' "$SDK_RECORD" || missing=1
   grep -Fq 'compiler-rt LICENSE.TXT at the same commit' "$SDK_RECORD" || missing=1
   if [ "$missing" -ne 0 ]; then
@@ -465,8 +465,8 @@ with tarfile.open(archive, "w:gz") as output:
     directory(root + "/share/wasi-sysroot/include/wasi")
     if kind != "missing-notice":
         regular(root + "/LICENSE", b"synthetic original fixture notice\n")
-    tool = b'#!/bin/sh\nif [ -n "${XKQ_SYNTHETIC_MARKER:-}" ]; then touch "$XKQ_SYNTHETIC_MARKER"; fi\necho synthetic-original-tool\n'
-    linker = b'#!/bin/sh\nif [ -n "${XKQ_SYNTHETIC_MARKER:-}" ]; then touch "$XKQ_SYNTHETIC_MARKER"; fi\ncase "$(basename "$0")" in lld) echo "lld is a generic driver" >&2; exit 1 ;; wasm-ld) echo synthetic-wasm-ld ;; *) echo unexpected-linker-alias >&2; exit 2 ;; esac\n'
+    tool = b'#!/bin/sh\nif [ -n "${SUPERFRIENDO_SYNTHETIC_MARKER:-}" ]; then touch "$SUPERFRIENDO_SYNTHETIC_MARKER"; fi\necho synthetic-original-tool\n'
+    linker = b'#!/bin/sh\nif [ -n "${SUPERFRIENDO_SYNTHETIC_MARKER:-}" ]; then touch "$SUPERFRIENDO_SYNTHETIC_MARKER"; fi\ncase "$(basename "$0")" in lld) echo "lld is a generic driver" >&2; exit 1 ;; wasm-ld) echo synthetic-wasm-ld ;; *) echo unexpected-linker-alias >&2; exit 2 ;; esac\n'
     regular(root + "/bin/clang-real", tool, 0o755)
     regular(root + "/bin/lld", linker, 0o755)
     if kind == "clean":
@@ -586,7 +586,7 @@ selftest_plan() {
   local scratch clean_archive clean_sha bad_sha pending_record rejected_record approved_record
   local license_record pin_record wrong_notice_record target archive digest kind output
   local notice_sha notice_entries fake_root marker
-  scratch=$(mktemp -d "${TMPDIR:-/tmp}/xkq-wasi-plan.XXXXXX") || { fail selftest_setup; return 1; }
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-wasi-plan.XXXXXX") || { fail selftest_setup; return 1; }
   SELFTEST_SCRATCH=$scratch
   trap 'rm -rf "$SELFTEST_SCRATCH"' EXIT HUP INT TERM
   clean_archive="$scratch/clean.tar.gz"
@@ -703,9 +703,9 @@ selftest_plan() {
   chmod +x "$fake_root/bin/clang-real" "$fake_root/bin/lld-real"
   ln -s clang-real "$fake_root/bin/clang"
   ln -s lld-real "$fake_root/bin/wasm-ld"
-  : > "$fake_root/.xkq-sdk-manifest.tsv"
-  : > "$fake_root/.xkq-sdk-archive.tar.gz"
-  printf '%s\n' 'format=xkq-wasi-sdk-install-v1' 'archive_sha256=wrong' > "$fake_root/.xkq-install-provenance"
+  : > "$fake_root/.superfriendo-sdk-manifest.tsv"
+  : > "$fake_root/.superfriendo-sdk-archive.tar.gz"
+  printf '%s\n' 'format=superfriendo-wasi-sdk-install-v1' 'archive_sha256=wrong' > "$fake_root/.superfriendo-install-provenance"
   preflight_refusal_control pending "$fake_root" "$pending_record" "$marker" authority_pending || return 1
   rejected_record="$scratch/rejected-record.md"
   printf '%s\n' 'decision=declined' 'owner_reply=synthetic control only' > "$rejected_record"
@@ -740,7 +740,7 @@ install_approved() (
   fi
   record_hash=$(approval_fingerprint "$SDK_RECORD")
   if [ -d "$scratch" ]; then
-    for line in 'format=xkq-wasi-sdk-stage-v1' "archive_sha256=$SDK_SHA256" \
+    for line in 'format=superfriendo-wasi-sdk-stage-v1' "archive_sha256=$SDK_SHA256" \
       "archive_bytes=$SDK_BYTES" "approval_fingerprint=$record_hash"; do
       key=${line%%=*}
       if [ -L "$scratch/owner.tsv" ] || ! record_field_exact "$scratch/owner.tsv" "$key" "$line"; then
@@ -750,14 +750,14 @@ install_approved() (
   else
     mkdir -m 700 "$scratch" || { fail staging_create; return 1; }
     created=1
-    printf '%s\n' 'format=xkq-wasi-sdk-stage-v1' "archive_sha256=$SDK_SHA256" \
+    printf '%s\n' 'format=superfriendo-wasi-sdk-stage-v1' "archive_sha256=$SDK_SHA256" \
       "archive_bytes=$SDK_BYTES" "approval_fingerprint=$record_hash" > "$scratch/owner.tsv" || return 1
   fi
   cleanup_install_stage() {
     # A failed finalization remains resumable without another download.
     if [ "$archive_moved" = 1 ] && [ -d "$sdk_root" ] && [ ! -e "$archive" ] &&
-       [ -f "$sdk_root/.xkq-sdk-archive.tar.gz" ] && [ ! -L "$sdk_root/.xkq-sdk-archive.tar.gz" ]; then
-      mv "$sdk_root/.xkq-sdk-archive.tar.gz" "$archive" || true
+       [ -f "$sdk_root/.superfriendo-sdk-archive.tar.gz" ] && [ ! -L "$sdk_root/.superfriendo-sdk-archive.tar.gz" ]; then
+      mv "$sdk_root/.superfriendo-sdk-archive.tar.gz" "$archive" || true
     fi
     if [ "${created:-0}" = 1 ] && [ "${keep:-0}" = 0 ]; then rm -rf "$scratch"; fi
     if [ "${tools_dir_created:-0}" = 1 ]; then rmdir "$ROOT/.tools" 2>/dev/null || true; fi
@@ -807,14 +807,14 @@ install_approved() (
   compiler_path=$(python3 "$ARCHIVE_HELPER" resolve-tool "$sdk_root" "$SDK_ARCHIVE_ROOT" bin/clang) || { fail tool_type; return 1; }
   linker_path=$(python3 "$ARCHIVE_HELPER" resolve-tool "$sdk_root" "$SDK_ARCHIVE_ROOT" bin/wasm-ld) || { fail tool_type; return 1; }
   [ -d "$sdk_root/share/wasi-sysroot" ] && [ ! -L "$sdk_root/share/wasi-sysroot" ] || { fail provenance_sysroot; return 1; }
-  mv "$archive" "$sdk_root/.xkq-sdk-archive.tar.gz" || { fail provenance_archive; return 1; }
+  mv "$archive" "$sdk_root/.superfriendo-sdk-archive.tar.gz" || { fail provenance_archive; return 1; }
   archive_moved=1
-  cp "$scratch/current.manifest.tsv" "$sdk_root/.xkq-sdk-manifest.tsv" || { fail provenance_manifest; return 1; }
-  printf '%s\n' 'format=xkq-wasi-sdk-install-v1' "archive_sha256=$SDK_SHA256" \
+  cp "$scratch/current.manifest.tsv" "$sdk_root/.superfriendo-sdk-manifest.tsv" || { fail provenance_manifest; return 1; }
+  printf '%s\n' 'format=superfriendo-wasi-sdk-install-v1' "archive_sha256=$SDK_SHA256" \
     "archive_bytes=$SDK_BYTES" "source_basis_sha256=$NOTICE_SOURCE_BASIS_SHA256" \
     "approval_fingerprint=$record_hash" "manifest_sha256=$manifest_hash" \
     "notice_inventory_sha256=$notice_hash" "notice_inventory_entries=$notice_entries" \
-    > "$sdk_root/.xkq-install-provenance" || { fail provenance_write; return 1; }
+    > "$sdk_root/.superfriendo-install-provenance" || { fail provenance_write; return 1; }
   footprint_kb=$(du -sk "$scratch" | awk '{ print $1 }')
   [ "$((footprint_kb * 1024))" -le "$SDK_DISK_CEILING" ] || { fail archive_footprint; return 1; }
   sdk_install_validate "$sdk_root" "$SDK_RECORD" || { fail "$reason"; return 1; }

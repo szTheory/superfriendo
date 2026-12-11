@@ -34,7 +34,7 @@ if [ "$MODE" = verify ]; then
 fi
 TEMP_BASE=${TMPDIR:-/tmp}
 [ -d "$TEMP_BASE" ] || { echo 'ENV: phase21 controls temporary base unavailable' >&2; exit 2; }
-WORK=$(mktemp -d "$TEMP_BASE/xkq-phase21-controls.XXXXXX") || {
+WORK=$(mktemp -d "$TEMP_BASE/superfriendo-phase21-controls.XXXXXX") || {
   echo 'ENV: phase21 controls cannot create private scratch' >&2
   exit 2
 }

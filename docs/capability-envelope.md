@@ -124,7 +124,7 @@ profile, and makes no hardware, compatibility, timing or audio claim.
 | `boot-tile16` and `boot-tile16-control` (Phase 28) | render 16x16 BG1-BG3 tiles; the hand-derived frame shows the stored top-left entry plus its +1/+16/+17 quadrants, and the control differs for its own reason | L4 owner-local |
 | `boot-mosaic` and `boot-mosaic-control` (Phase 28) | render `$2106` screen-anchored mosaic blocks whose fetch is evaluated at the block origin and whose window/priority decision is at the actual pixel; the control differs for its own reason | L4 owner-local |
 | base boot variant | is the unchanged 8x8/no-mosaic control | L4 owner-local |
-| `boot-frame-export` (Phase 29) | writes frame 6 (`video.f6`, `snes_frame_id` 7) as a 32-byte header plus 114,688 little-endian RGB565 bytes to task-owned scratch via `XKQ_LIBRETRO_FRAME_EXPORT_RGB565`; the tracked observation record holds no frame bytes | L4 owner-local |
+| `boot-frame-export` (Phase 29) | writes frame 6 (`video.f6`, `snes_frame_id` 7) as a 32-byte header plus 114,688 little-endian RGB565 bytes to task-owned scratch via `SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565`; the tracked observation record holds no frame bytes | L4 owner-local |
 | Phase 29 module re-pin | SHA-256 `4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f`, superseding `fec6b95c44e6ef7e5dd38f4b141ed0df9938375209bed3c36c6b2b58810e8f26`, recorded in `docs/evidence/phase29-module-repin.md` | L4 owner-local |
 
 ### Per-seam external oracle presence
@@ -170,6 +170,6 @@ re-pin, re-run or alter the gap rows or identity values.
 - audio hardware behaviour: the Phase 32 BRR tone is the B-spline DSP model's output; no console BRR decode, envelope timing, mixing, DAC or analog audio path is tested.
 - audio fidelity: the tone's RMS and Goertzel fundamental are model-derived assertions, not audibility or fidelity; no listening test, reference recording or hardware comparison exists.
 - timing: no vblank write window, DMA budget, sub-frame input timing or raster timing is tested; the model accepts VRAM/CGRAM/OAM writes at any time.
-- host playback: the Phase 34 live run is an owner-local L5 observation of the original guest in the owner's RetroArch 1.22.2; it is not a host qualification, and the missing `xkq:unloaded` marker on RetroArch's quit path is recorded as an accepted override.
+- host playback: the Phase 34 live run is an owner-local L5 observation of the original guest in the owner's RetroArch 1.22.2; it is not a host qualification, and the missing `superfriendo:unloaded` marker on RetroArch's quit path is recorded as an accepted override.
 - compatibility: no commercial or third-party title is tested; no compatibility list exists; the Phase 34 run used only the original `boot-live` fixture.
 - The milestone remains an owner-local L4/L5 observation and L0 model evidence, with no compatibility, hardware accuracy, timing, audio fidelity, release, tag or binary distribution.

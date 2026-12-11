@@ -11,14 +11,14 @@ APPROVAL="$EVIDENCE/approval.tsv"
 CONSUMED="$EVIDENCE/consumption.tsv"
 PACKAGE_ROOT=build/phase4-runtime/package-manifest/prerequisite
 PREFIX=build/phase4-runtime/package-manifest/install-moved
-MANIFEST="$PREFIX/share/xkq/package.sha256"
-IDENTITY="$PREFIX/share/xkq/source-identity.tsv"
-LIBRARY="$PREFIX/lib/libxkq.a"
-HEADER="$PREFIX/include/xkq/xkq.h"
+MANIFEST="$PREFIX/share/superfriendo/package.sha256"
+IDENTITY="$PREFIX/share/superfriendo/source-identity.tsv"
+LIBRARY="$PREFIX/lib/libsuperfriendo.a"
+HEADER="$PREFIX/include/superfriendo/superfriendo.h"
 CONTENT="$PACKAGE_ROOT/fixtures/s0-source/run-a/diag-s0-pass.sfc"
 RECORDING="$PACKAGE_ROOT/fixtures/s0/frame-red.xkqr"
 EXPECTATION="$PACKAGE_ROOT/fixtures/s0/frame-red.expect"
-PROFILE="$PREFIX/share/xkq/profiles/s0-ntsc-lorom.profile"
+PROFILE="$PREFIX/share/superfriendo/profiles/s0-ntsc-lorom.profile"
 RUNTIME_LOCK="$EVIDENCE/.runtime-lock"
 WINDOW_APPROVAL_SOURCE=
 WINDOW_APPROVAL_SNAPSHOT=
@@ -114,10 +114,10 @@ source_binding_ok() {
 }
 
 artifact_binding_ok() {
-  [ -f "$MANIFEST" ] && [ -f "$IDENTITY" ] && [ -x "$PREFIX/bin/xkq-run" ] &&
+  [ -f "$MANIFEST" ] && [ -f "$IDENTITY" ] && [ -x "$PREFIX/bin/superfriendo-run" ] &&
   [ "$(hash_file "$MANIFEST")" = "$(value_of "$APPROVAL" package_manifest_sha256)" ] &&
   [ "$(hash_file "$IDENTITY")" = "$(value_of "$APPROVAL" source_identity_sha256)" ] &&
-  [ "$(hash_file "$PREFIX/bin/xkq-run")" = "$(value_of "$APPROVAL" runner_sha256)" ] &&
+  [ "$(hash_file "$PREFIX/bin/superfriendo-run")" = "$(value_of "$APPROVAL" runner_sha256)" ] &&
   [ "$(hash_file "$LIBRARY")" = "$(value_of "$APPROVAL" library_sha256)" ] &&
   [ "$(hash_file "$HEADER")" = "$(value_of "$APPROVAL" header_sha256)" ] &&
   [ "$(hash_file "$PROFILE")" = "$(value_of "$APPROVAL" profile_sha256)" ] &&
@@ -269,7 +269,7 @@ host_binding_ok() {
 approval_shape_allows() {
   local window=$1
   [ -f "$APPROVAL" ] || { echo 'REFUSED: runtime.approval-missing'; return 1; }
-  [ "$(head -n 1 "$APPROVAL")" = 'format=xkq-runtime-approval-v1' ] || {
+  [ "$(head -n 1 "$APPROVAL")" = 'format=superfriendo-runtime-approval-v1' ] || {
     echo 'REFUSED: runtime.approval-format'; return 1;
   }
   approval_digest_fields_ok || { echo 'REFUSED: runtime.approval-digest-schema'; return 1; }
@@ -535,7 +535,7 @@ sample_record_ok() {
   local log=$1 expected key elapsed rate chunks expected_rate elapsed_seconds whole fraction throughput_count
   local first_observations observations metadata first_metadata
   for expected in \
-    "throughput.schema=xkq-throughput-v1" \
+    "throughput.schema=superfriendo-throughput-v1" \
     'throughput.metric=emulated-master-clocks-per-host-monotonic-second' \
     'throughput.timing_scope=create-load-advance-observe-assert-destroy' \
     "throughput.profile=s0-ntsc-lorom" \
@@ -656,12 +656,12 @@ print_plan() {
   tree=${status%% *}; worktree=${status##*worktree=}
   commit=$(git rev-parse HEAD 2>/dev/null) || { echo 'ENV: git commit unavailable'; return 2; }
   [ "$worktree" = clean ] || binding=incomplete
-  if [ -f "$MANIFEST" ] && [ -f "$IDENTITY" ] && [ -x "$PREFIX/bin/xkq-run" ] &&
+  if [ -f "$MANIFEST" ] && [ -f "$IDENTITY" ] && [ -x "$PREFIX/bin/superfriendo-run" ] &&
      [ -f "$LIBRARY" ] && [ -f "$HEADER" ] && [ -f "$CONTENT" ] &&
      [ -f "$RECORDING" ] && [ -f "$EXPECTATION" ] && [ -f "$PROFILE" ]; then
     pkg_hash=$(hash_file "$MANIFEST") || return 2
     identity_hash=$(hash_file "$IDENTITY") || return 2
-    runner_hash=$(hash_file "$PREFIX/bin/xkq-run") || return 2
+    runner_hash=$(hash_file "$PREFIX/bin/superfriendo-run") || return 2
     library_hash=$(hash_file "$LIBRARY") || return 2
     header_hash=$(hash_file "$HEADER") || return 2
     source_commit=$(value_of "$IDENTITY" source_commit)
@@ -685,7 +685,7 @@ print_plan() {
   digest_values_ok "$tree" "$pkg_hash" "$identity_hash" "$runner_hash" \
     "$library_hash" "$header_hash" "$source_tree" "$profile_hash" \
     "$content_hash" "$recording_hash" "$expectation_hash" "$flags_hash" || binding=incomplete
-  echo 'format=xkq-phase4-runtime-proposal-v1'
+  echo 'format=superfriendo-phase4-runtime-proposal-v1'
   echo "proposal_status=$binding"
   echo "source_commit=$commit"
   echo "source_tree_sha256=$tree"
@@ -714,7 +714,7 @@ print_plan() {
   echo 'timing_scope=create-load-advance-observe-assert-destroy'
   echo 'local_required_command=/bin/bash scripts/check.sh --lane required --require-clean'
   echo 'local_required_runs=1'
-  echo 'throughput_command=installed xkq-run --measure-throughput'
+  echo 'throughput_command=installed superfriendo-run --measure-throughput'
   echo 'throughput_samples=3'
   echo 'throughput_warmups=0'
   echo 'throughput_timeout_each_seconds=60'
@@ -738,7 +738,7 @@ print_plan() {
 approval_check() {
   local temp now available saved_approval saved_evidence saved_consumed reason rc sample_rc
   argument_control || return $?
-  temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-gate.XXXXXX") || return 2
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-phase4-gate.XXXXXX") || return 2
   now="$temp/consumption.tsv"
   saved_approval=$APPROVAL
   saved_evidence=$EVIDENCE
@@ -750,7 +750,7 @@ approval_check() {
     APPROVAL=$saved_approval; rm -rf "$temp";
     echo 'FAIL-REASON: runtime.control-missing-approval'; return 1;
   }
-  printf 'format=xkq-runtime-approval-v1\nowner_reply=synthetic-only\napproval_recorded_utc=2000-01-01T00:00:00Z\n' \
+  printf 'format=superfriendo-runtime-approval-v1\nowner_reply=synthetic-only\napproval_recorded_utc=2000-01-01T00:00:00Z\n' \
     > "$temp/wrong.tsv" || { APPROVAL=$saved_approval; rm -rf "$temp"; return 2; }
   APPROVAL="$temp/wrong.tsv"
   reason=$(approval_allows required 2>&1)
@@ -774,11 +774,11 @@ approval_check() {
   rm -rf "$temp"
   CONSUMED=$saved_consumed
   [ "$available" = 0 ] || { echo 'FAIL-REASON: runtime.consumed-window-reusable'; return 1; }
-  temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-identity.XXXXXX") || return 2
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-phase4-identity.XXXXXX") || return 2
   EVIDENCE=$temp
   APPROVAL="$temp/sample-approval.tsv"
   cat > "$APPROVAL" <<'APPROVAL_EOF'
-format=xkq-runtime-approval-v1
+format=superfriendo-runtime-approval-v1
 candidate_commit=0000000000000000000000000000000000000000
 candidate_tree_sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 package_manifest_sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -797,7 +797,7 @@ target=arm64-apple-darwin
 flags_sha256=5555555555555555555555555555555555555555555555555555555555555555
 APPROVAL_EOF
   cat > "$temp/throughput-1.log" <<'SAMPLE_EOF'
-throughput.schema=xkq-throughput-v1
+throughput.schema=superfriendo-throughput-v1
 throughput.metric=emulated-master-clocks-per-host-monotonic-second
 throughput.timing_scope=create-load-advance-observe-assert-destroy
 throughput.profile=s0-ntsc-lorom
@@ -840,7 +840,7 @@ SAMPLE_EOF
   cp "$temp/throughput-1.log" "$temp/throughput-duplicate.log" || {
     APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp"; return 2;
   }
-  printf 'throughput.schema=xkq-throughput-v1\n' >> "$temp/throughput-duplicate.log"
+  printf 'throughput.schema=superfriendo-throughput-v1\n' >> "$temp/throughput-duplicate.log"
   if sample_record_ok "$temp/throughput-duplicate.log"; then
     APPROVAL=$saved_approval; EVIDENCE=$saved_evidence; rm -rf "$temp";
     echo 'FAIL-REASON: runtime.control-duplicate-throughput-field'; return 1;
@@ -902,7 +902,7 @@ SAMPLE_EOF
 
 argument_control() {
   local temp input_dir runner manifest content recording expectation capture expected
-  temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-argv.XXXXXX") || return 2
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-phase4-argv.XXXXXX") || return 2
   input_dir="$temp/input space ' ; touch injected; #"
   mkdir -p "$input_dir" || { rm -rf "$temp"; return 2; }
   runner="$input_dir/runner ' ; touch injected; #.sh"
@@ -935,7 +935,7 @@ RUNNER_EOF
 
 synthetic_hash_control() {
   local temp saved_approval rc reason
-  temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-hash.XXXXXX") || return 2
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-phase4-hash.XXXXXX") || return 2
   saved_approval=$APPROVAL
   printf 'synthetic hash input\n' > "$temp/data" || { rm -rf "$temp"; return 2; }
   hash_file "$temp/missing" >/dev/null 2>&1
@@ -952,7 +952,7 @@ synthetic_hash_control() {
   unset -f shasum
   [ "$rc" != 0 ] || { rm -rf "$temp"; echo 'FAIL-REASON: runtime.control-hash-empty-result'; return 1; }
   cat > "$temp/approval.tsv" <<'APPROVAL_EOF'
-format=xkq-runtime-approval-v1
+format=superfriendo-runtime-approval-v1
 owner_reply=synthetic-only
 approval_recorded_utc=2000-01-01T00:00:00Z
 candidate_tree_sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -1069,7 +1069,7 @@ synthetic_snapshot_control() {
   local saved_root saved_evidence saved_lock saved_approval saved_package_root saved_prefix
   local saved_manifest saved_identity saved_library saved_header saved_content saved_recording
   local saved_expectation saved_profile saved_window_source saved_window_approval saved_window_hash saved_window_root lock_root
-  temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-snapshot.XXXXXX") || return 2
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-phase4-snapshot.XXXXXX") || return 2
   saved_root=$ROOT
   saved_evidence=$EVIDENCE
   saved_lock=$RUNTIME_LOCK
@@ -1110,7 +1110,7 @@ IGNORE_EOF
 #!/bin/bash
 printf '%s|%s|%s' "$(cat scripts/source-marker)" \
   "$(cat build/phase4-runtime/package-manifest/prerequisite/fixtures/s0-source/run-a/diag-s0-pass.sfc)" \
-  "$(cat build/phase4-runtime/package-manifest/install-moved/bin/xkq-run)" > "$1"
+  "$(cat build/phase4-runtime/package-manifest/install-moved/bin/superfriendo-run)" > "$1"
 PROOF_EOF
   chmod +x "$repo/scripts/proof.sh" || { rm -rf "$temp"; return 2; }
   git -C "$repo" init -q || { rm -rf "$temp"; return 2; }
@@ -1123,14 +1123,14 @@ PROOF_EOF
   RUNTIME_LOCK=build/synthetic-runtime-lock
   PACKAGE_ROOT=build/phase4-runtime/package-manifest/prerequisite
   PREFIX=build/phase4-runtime/package-manifest/install-moved
-  MANIFEST="$PREFIX/share/xkq/package.sha256"
-  IDENTITY="$PREFIX/share/xkq/source-identity.tsv"
-  LIBRARY="$PREFIX/lib/libxkq.a"
-  HEADER="$PREFIX/include/xkq/xkq.h"
+  MANIFEST="$PREFIX/share/superfriendo/package.sha256"
+  IDENTITY="$PREFIX/share/superfriendo/source-identity.tsv"
+  LIBRARY="$PREFIX/lib/libsuperfriendo.a"
+  HEADER="$PREFIX/include/superfriendo/superfriendo.h"
   CONTENT="$PACKAGE_ROOT/fixtures/s0-source/run-a/diag-s0-pass.sfc"
   RECORDING="$PACKAGE_ROOT/fixtures/s0/frame-red.xkqr"
   EXPECTATION="$PACKAGE_ROOT/fixtures/s0/frame-red.expect"
-  PROFILE="$PREFIX/share/xkq/profiles/s0-ntsc-lorom.profile"
+  PROFILE="$PREFIX/share/superfriendo/profiles/s0-ntsc-lorom.profile"
   mkdir -p "$repo/$(dirname "$CONTENT")" "$repo/$(dirname "$RECORDING")" \
     "$repo/$(dirname "$EXPECTATION")" "$repo/$(dirname "$MANIFEST")" \
     "$repo/$(dirname "$LIBRARY")" "$repo/$(dirname "$HEADER")" \
@@ -1144,8 +1144,8 @@ PROOF_EOF
   printf 'approved-library' > "$repo/$LIBRARY"
   printf 'approved-header' > "$repo/$HEADER"
   printf 'approved-profile' > "$repo/$PROFILE"
-  printf 'approved-runner' > "$repo/$PREFIX/bin/xkq-run"
-  chmod +x "$repo/$PREFIX/bin/xkq-run" || { synthetic_snapshot_cleanup; return 2; }
+  printf 'approved-runner' > "$repo/$PREFIX/bin/superfriendo-run"
+  chmod +x "$repo/$PREFIX/bin/superfriendo-run" || { synthetic_snapshot_cleanup; return 2; }
   mkdir -p "$repo/build/check" || { synthetic_snapshot_cleanup; return 2; }
   printf 'source-output-owned-by-caller' > "$repo/build/check/owner-marker" || {
     synthetic_snapshot_cleanup; return 2;
@@ -1164,11 +1164,11 @@ PROOF_EOF
     6666666666666666666666666666666666666666666666666666666666666666 > "$repo/$IDENTITY"
   manifest_hash=$(hash_file "$repo/$MANIFEST") || { synthetic_snapshot_cleanup; return 2; }
   identity_hash=$(hash_file "$repo/$IDENTITY") || { synthetic_snapshot_cleanup; return 2; }
-  runner_hash=$(hash_file "$repo/$PREFIX/bin/xkq-run") || { synthetic_snapshot_cleanup; return 2; }
+  runner_hash=$(hash_file "$repo/$PREFIX/bin/superfriendo-run") || { synthetic_snapshot_cleanup; return 2; }
   library_hash=$(hash_file "$repo/$LIBRARY") || { synthetic_snapshot_cleanup; return 2; }
   header_hash=$(hash_file "$repo/$HEADER") || { synthetic_snapshot_cleanup; return 2; }
   cat > "$temp/approval-source.tsv" <<APPROVAL_EOF
-format=xkq-runtime-approval-v1
+format=superfriendo-runtime-approval-v1
 owner_reply=synthetic-only
 approval_recorded_utc=2000-01-01T00:00:00Z
 candidate_commit=$commit
@@ -1231,7 +1231,7 @@ APPROVAL_EOF
   }
   printf 'drifted-source' > "$repo/scripts/source-marker"
   printf 'drifted-content' > "$repo/$CONTENT"
-  printf 'drifted-runner' > "$repo/$PREFIX/bin/xkq-run"
+  printf 'drifted-runner' > "$repo/$PREFIX/bin/superfriendo-run"
   printf '#!/bin/bash\nprintf "checkout-lane-budget\\n"\n' > "$repo/scripts/lane-budget.sh"
   printf 'run_row() { printf "checkout-run-row\\n" > "$SNAPSHOT_HELPER_CAPTURE"; RC=0; TIMEDOUT=0; }\n' \
     > "$repo/scripts/lib/run-row.sh"
@@ -1317,7 +1317,7 @@ synthetic_evidence_cleanup() {
 
 synthetic_evidence_control() {
   local temp saved_evidence saved_consumed saved_lock saved_approval saved_window_source target reason rc
-  temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-evidence.XXXXXX") || return 2
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-phase4-evidence.XXXXXX") || return 2
   temp=$(cd "$temp" && pwd -P) || return 2
   saved_evidence=$EVIDENCE
   saved_consumed=$CONSUMED
@@ -1380,7 +1380,7 @@ synthetic_window_cleanup() {
 synthetic_window_control() {
   local temp saved_approval saved_evidence saved_consumed saved_lock
   local saved_window_source saved_window_snapshot saved_window_hash saved_window_root reason rc expected_hash
-  temp=$(mktemp -d "${TMPDIR:-/tmp}/xkq-phase4-window.XXXXXX") || return 2
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-phase4-window.XXXXXX") || return 2
   temp=$(cd "$temp" && pwd -P) || return 2
   saved_approval=$APPROVAL
   saved_evidence=$EVIDENCE
@@ -1397,7 +1397,7 @@ synthetic_window_control() {
   APPROVAL="$temp/approval.tsv"
   mkdir -p "$EVIDENCE" || { synthetic_window_cleanup; return 2; }
   cat > "$APPROVAL" <<'APPROVAL_EOF'
-format=xkq-runtime-approval-v1
+format=superfriendo-runtime-approval-v1
 owner_reply=synthetic-only
 approval_recorded_utc=2000-01-01T00:00:00Z
 candidate_tree_sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -1545,7 +1545,7 @@ run_throughput() {
   begin_window throughput 3-samples || return 2
   for path in "$WINDOW_SNAPSHOT_ROOT/$CONTENT" "$WINDOW_SNAPSHOT_ROOT/$RECORDING" \
     "$WINDOW_SNAPSHOT_ROOT/$EXPECTATION" "$WINDOW_SNAPSHOT_ROOT/$PROFILE" \
-    "$WINDOW_SNAPSHOT_ROOT/$MANIFEST" "$WINDOW_SNAPSHOT_ROOT/$PREFIX/bin/xkq-run"; do
+    "$WINDOW_SNAPSHOT_ROOT/$MANIFEST" "$WINDOW_SNAPSHOT_ROOT/$PREFIX/bin/superfriendo-run"; do
     [ -f "$path" ] || {
       finish_window throughput 0/3 setup-failed
       echo "ENV: throughput input missing: $path" >&2
@@ -1554,7 +1554,7 @@ run_throughput() {
   done
   sample=1
   total=0
-  runner="$WINDOW_SNAPSHOT_ROOT/$PREFIX/bin/xkq-run"
+  runner="$WINDOW_SNAPSHOT_ROOT/$PREFIX/bin/superfriendo-run"
   while [ "$sample" -le 3 ]; do
     command_from_argv "$runner" --measure-throughput --package-manifest "$WINDOW_SNAPSHOT_ROOT/$MANIFEST" \
       --content "$WINDOW_SNAPSHOT_ROOT/$CONTENT" --recording "$WINDOW_SNAPSHOT_ROOT/$RECORDING" \

@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "libretro.h"
-#include <xkq/xkq.h>
+#include <superfriendo/superfriendo.h>
 
 #include <dlfcn.h>
 #include <dirent.h>
@@ -36,7 +36,7 @@
 #define MOCK_LOG_BYTES 32768u
 #define MOCK_SYNTH_AUDIO_FRAMES (MOCK_AUDIO_MAX_FRAMES * 2u + 16u)
 #define MOCK_CALLBACK_TRACE_CAPACITY 1024u
-/* Save-state parity case: the xkq-save-v1 size and header field offsets (c/core/snap.inc), four
+/* Save-state parity case: the superfriendo-save-v1 size and header field offsets (c/core/snap.inc), four
  * continuation runs, and an FNV-1a 64 digest over each run's XRGB frame and accepted audio bytes. */
 #define SAVE_STATE_BYTES 528476u
 #define SAVE_STATE_HEADER_BYTES 64u
@@ -76,13 +76,13 @@ typedef void (*test_reset_allocator_fn)(void);
 typedef void (*test_fail_allocation_at_fn)(uint64_t);
 typedef void (*test_get_allocator_fn)(uint64_t *, uint64_t *, uint64_t *, uint64_t *, uint64_t *, uint64_t *);
 typedef void (*test_set_swap_channels_fn)(uint32_t);
-typedef uint32_t (*test_convert_video_fn)(const xkq_video_desc *, const uint8_t *, uint32_t, uint32_t *, uint32_t);
+typedef uint32_t (*test_convert_video_fn)(const superfriendo_video_desc *, const uint8_t *, uint32_t, uint32_t *, uint32_t);
 typedef void (*test_reset_audio_fn)(void);
-typedef uint32_t (*test_submit_audio_fn)(const xkq_audio_desc *, const uint8_t *, uint32_t);
+typedef uint32_t (*test_submit_audio_fn)(const superfriendo_audio_desc *, const uint8_t *, uint32_t);
 typedef void (*test_get_audio_state_fn)(uint32_t *, uint32_t *, uint32_t *);
 typedef uint32_t (*test_audio_capacity_fn)(void);
-typedef uint32_t (*test_format_fault_fn)(const xkq_fault_info *, char *, uint32_t);
-typedef uint32_t (*test_log_fault_record_fn)(const xkq_fault_info *);
+typedef uint32_t (*test_format_fault_fn)(const superfriendo_fault_info *, char *, uint32_t);
+typedef uint32_t (*test_log_fault_record_fn)(const superfriendo_fault_info *);
 
 typedef struct mock_api {
   retro_api_version_fn api_version;
@@ -194,11 +194,11 @@ typedef struct mock_output_api {
 } mock_output_api;
 
 typedef struct mock_frame {
-  xkq_progress progress;
-  xkq_video_desc video_desc;
+  superfriendo_progress progress;
+  superfriendo_video_desc video_desc;
   uint32_t video_bytes;
   uint8_t video[MOCK_RAW_BYTES];
-  xkq_audio_desc audio_desc;
+  superfriendo_audio_desc audio_desc;
   uint32_t audio_bytes;
   uint8_t audio[MOCK_AUDIO_MAX_FRAMES * 4u];
   uint8_t report[MOCK_REPORT_BYTES];
@@ -260,8 +260,8 @@ typedef struct boot_observation {
 } boot_observation;
 static boot_observation g_boot_obs_a;
 static boot_observation g_boot_obs_b;
-static uint8_t g_content[XKQ_S0_MAX_CONTENT_BYTES];
-static uint8_t g_control_content[XKQ_S0_MAX_CONTENT_BYTES];
+static uint8_t g_content[SUPERFRIENDO_S0_MAX_CONTENT_BYTES];
+static uint8_t g_control_content[SUPERFRIENDO_S0_MAX_CONTENT_BYTES];
 static size_t g_content_size;
 static uint8_t g_expected_audio[MOCK_AUDIO_MAX_FRAMES * 4u];
 static uint32_t g_expected_audio_bytes;
@@ -303,20 +303,20 @@ static uint8_t g_sram_captured_bytes[2048];
 static size_t g_sram_captured_size;
 static uint32_t g_sram_capture_valid;
 
-#define XKQ_SRAM_CASE(name) enum { xkq_sram_case_##name = 1 }
-XKQ_SRAM_CASE(blank_guest_write);
-XKQ_SRAM_CASE(reset_span);
-XKQ_SRAM_CASE(admission_refusals);
-XKQ_SRAM_CASE(available_memory);
-XKQ_SRAM_CASE(active_load_refused);
-XKQ_SRAM_CASE(host_capture);
-XKQ_SRAM_CASE(fresh_restore);
-XKQ_SRAM_CASE(reset_guest);
-XKQ_SRAM_CASE(session_isolation);
-XKQ_SRAM_CASE(fail_twin);
-XKQ_SRAM_CASE(wrong_size);
-XKQ_SRAM_CASE(facade_view_contract);
-XKQ_SRAM_CASE(reset_allocation_refused);
+#define SUPERFRIENDO_SRAM_CASE(name) enum { superfriendo_sram_case_##name = 1 }
+SUPERFRIENDO_SRAM_CASE(blank_guest_write);
+SUPERFRIENDO_SRAM_CASE(reset_span);
+SUPERFRIENDO_SRAM_CASE(admission_refusals);
+SUPERFRIENDO_SRAM_CASE(available_memory);
+SUPERFRIENDO_SRAM_CASE(active_load_refused);
+SUPERFRIENDO_SRAM_CASE(host_capture);
+SUPERFRIENDO_SRAM_CASE(fresh_restore);
+SUPERFRIENDO_SRAM_CASE(reset_guest);
+SUPERFRIENDO_SRAM_CASE(session_isolation);
+SUPERFRIENDO_SRAM_CASE(fail_twin);
+SUPERFRIENDO_SRAM_CASE(wrong_size);
+SUPERFRIENDO_SRAM_CASE(facade_view_contract);
+SUPERFRIENDO_SRAM_CASE(reset_allocation_refused);
 
 static void *oracle_alloc(void *ctx, uint32_t bytes) {
   (void)ctx;
@@ -483,7 +483,7 @@ static int compare_headless(const char *directory) {
           index != (uint64_t)video_rows || index >= MOCK_FRAMES || offset != video_next_offset ||
           bytes != MOCK_RAW_BYTES || master_clock != g_expected[index].progress.ticks ||
           v0 != MOCK_WIDTH || v1 != MOCK_HEIGHT || v2 != MOCK_RAW_STRIDE ||
-          v3 != XKQ_VIDEO_FORMAT_15BIT_LE || v4 != 0u || v5 != XKQ_VIDEO_REGION_NTSC ||
+          v3 != SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE || v4 != 0u || v5 != SUPERFRIENDO_VIDEO_REGION_NTSC ||
           !read_file_span(video_path, offset, g_content, (size_t)bytes) ||
           memcmp(g_content, g_expected[index].video, (size_t)bytes) != 0) {
         (void)fclose(streams);
@@ -498,7 +498,7 @@ static int compare_headless(const char *directory) {
           !parse_u64(fields[8], &format) || !parse_u64(fields[11], &rate) ||
           !parse_u64(fields[12], &channels) || !parse_u64(fields[13], &samples) ||
           offset != audio_next_offset || bytes != samples * 4u ||
-          format != XKQ_AUDIO_FORMAT_S16LE_STEREO || rate != XKQ_S0_AUDIO_RATE_HZ || channels != 2u) {
+          format != SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO || rate != SUPERFRIENDO_S0_AUDIO_RATE_HZ || channels != 2u) {
         (void)fclose(streams);
         return 0;
       }
@@ -754,11 +754,11 @@ static int load_fault_api(void *module, mock_fault_api *api) {
     memcpy(&api->field, &resolved, sizeof resolved); \
   } while (0)
   memset(api, 0, sizeof *api);
-  LOAD_TEST_API(reset_allocator, "xkq_libretro_test_reset_allocator");
-  LOAD_TEST_API(fail_allocation_at, "xkq_libretro_test_fail_allocation_at");
-  LOAD_TEST_API(get_allocator, "xkq_libretro_test_get_allocator");
-  LOAD_TEST_API(format_fault, "xkq_libretro_test_format_fault");
-  LOAD_TEST_API(log_fault_record, "xkq_libretro_test_log_fault_record");
+  LOAD_TEST_API(reset_allocator, "superfriendo_libretro_test_reset_allocator");
+  LOAD_TEST_API(fail_allocation_at, "superfriendo_libretro_test_fail_allocation_at");
+  LOAD_TEST_API(get_allocator, "superfriendo_libretro_test_get_allocator");
+  LOAD_TEST_API(format_fault, "superfriendo_libretro_test_format_fault");
+  LOAD_TEST_API(log_fault_record, "superfriendo_libretro_test_log_fault_record");
 #undef LOAD_TEST_API
   return 1;
 }
@@ -772,84 +772,84 @@ static int load_output_api(void *module, mock_output_api *api) {
     memcpy(&api->field, &resolved, sizeof resolved); \
   } while (0)
   memset(api, 0, sizeof *api);
-  LOAD_OUTPUT_API(set_swap_channels, "xkq_libretro_test_set_swap_channels");
-  LOAD_OUTPUT_API(convert_video, "xkq_libretro_test_convert_video");
-  LOAD_OUTPUT_API(reset_audio, "xkq_libretro_test_reset_audio");
-  LOAD_OUTPUT_API(submit_audio, "xkq_libretro_test_submit_audio");
-  LOAD_OUTPUT_API(get_audio_state, "xkq_libretro_test_get_audio_state");
-  LOAD_OUTPUT_API(audio_capacity, "xkq_libretro_test_audio_capacity");
+  LOAD_OUTPUT_API(set_swap_channels, "superfriendo_libretro_test_set_swap_channels");
+  LOAD_OUTPUT_API(convert_video, "superfriendo_libretro_test_convert_video");
+  LOAD_OUTPUT_API(reset_audio, "superfriendo_libretro_test_reset_audio");
+  LOAD_OUTPUT_API(submit_audio, "superfriendo_libretro_test_submit_audio");
+  LOAD_OUTPUT_API(get_audio_state, "superfriendo_libretro_test_get_audio_state");
+  LOAD_OUTPUT_API(audio_capacity, "superfriendo_libretro_test_audio_capacity");
 #undef LOAD_OUTPUT_API
   return 1;
 }
 
 static int load_expected(uint32_t mask) {
-  xkq_allocator allocator = {NULL, oracle_alloc, oracle_free};
-  xkq_machine *machine = NULL;
+  superfriendo_allocator allocator = {NULL, oracle_alloc, oracle_free};
+  superfriendo_machine *machine = NULL;
   const char *reason = NULL;
-  xkq_status status;
+  superfriendo_status status;
   uint32_t frame;
   g_expected_audio_bytes = 0u;
   g_expected_audio_frames = 0u;
-  status = xkq_create("s0-ntsc-lorom", &allocator, &machine, &reason);
-  if (status != XKQ_OK || machine == NULL) {
+  status = superfriendo_create("s0-ntsc-lorom", &allocator, &machine, &reason);
+  if (status != SUPERFRIENDO_OK || machine == NULL) {
     fprintf(stderr, "FAIL-REASON: libretro.contract-oracle-create status=%s reason=%s\n",
-            xkq_status_name(status), reason != NULL ? reason : "none");
+            superfriendo_status_name(status), reason != NULL ? reason : "none");
     return 0;
   }
-  status = xkq_load(machine, g_content, (uint32_t)g_content_size, MOCK_SEED, &reason);
-  if (status != XKQ_OK) {
+  status = superfriendo_load(machine, g_content, (uint32_t)g_content_size, MOCK_SEED, &reason);
+  if (status != SUPERFRIENDO_OK) {
     fprintf(stderr, "FAIL-REASON: libretro.contract-oracle-load status=%s reason=%s\n",
-            xkq_status_name(status), reason != NULL ? reason : "none");
-    (void)xkq_destroy(&machine);
+            superfriendo_status_name(status), reason != NULL ? reason : "none");
+    (void)superfriendo_destroy(&machine);
     return 0;
   }
   for (frame = 0u; frame < MOCK_FRAMES; ++frame) {
     uint32_t video_needed = 0u;
     uint32_t audio_needed = 0u;
-    xkq_progress next = {0};
-    status = xkq_set_input(machine, 0u, mask, frame == 0u ? 0u : g_expected[frame - 1u].progress.ticks);
-    if (status != XKQ_OK) goto oracle_fail;
-    status = xkq_advance(machine, MOCK_RUN_CLOCKS, &next);
-    if (status != XKQ_OK || next.frames != (uint64_t)frame + 1u) goto oracle_fail;
+    superfriendo_progress next = {0};
+    status = superfriendo_set_input(machine, 0u, mask, frame == 0u ? 0u : g_expected[frame - 1u].progress.ticks);
+    if (status != SUPERFRIENDO_OK) goto oracle_fail;
+    status = superfriendo_advance(machine, MOCK_RUN_CLOCKS, &next);
+    if (status != SUPERFRIENDO_OK || next.frames != (uint64_t)frame + 1u) goto oracle_fail;
     g_expected[frame].progress = next;
-    status = xkq_read_video(machine, &g_expected[frame].video_desc, NULL, 0u, &video_needed);
-    if (status != XKQ_OK || video_needed != MOCK_RAW_BYTES ||
+    status = superfriendo_read_video(machine, &g_expected[frame].video_desc, NULL, 0u, &video_needed);
+    if (status != SUPERFRIENDO_OK || video_needed != MOCK_RAW_BYTES ||
         g_expected[frame].video_desc.width != MOCK_WIDTH ||
         g_expected[frame].video_desc.height != MOCK_HEIGHT ||
         g_expected[frame].video_desc.stride != MOCK_RAW_STRIDE ||
-        g_expected[frame].video_desc.format != XKQ_VIDEO_FORMAT_15BIT_LE ||
+        g_expected[frame].video_desc.format != SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE ||
         g_expected[frame].video_desc.time_consumed !=
             (frame == 0u ? UINT64_C(98801) : MOCK_RUN_CLOCKS)) goto oracle_fail;
-    status = xkq_read_video(machine, &g_expected[frame].video_desc, g_expected[frame].video,
+    status = superfriendo_read_video(machine, &g_expected[frame].video_desc, g_expected[frame].video,
                             sizeof g_expected[frame].video, &g_expected[frame].video_bytes);
-    if (status != XKQ_OK || g_expected[frame].video_bytes != MOCK_RAW_BYTES) goto oracle_fail;
-    status = xkq_read_audio(machine, &g_expected[frame].audio_desc, NULL, 0u, &audio_needed);
-    if (status != XKQ_OK || g_expected[frame].audio_desc.format != XKQ_AUDIO_FORMAT_S16LE_STEREO ||
+    if (status != SUPERFRIENDO_OK || g_expected[frame].video_bytes != MOCK_RAW_BYTES) goto oracle_fail;
+    status = superfriendo_read_audio(machine, &g_expected[frame].audio_desc, NULL, 0u, &audio_needed);
+    if (status != SUPERFRIENDO_OK || g_expected[frame].audio_desc.format != SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO ||
         g_expected[frame].audio_desc.channels != 2u ||
-        g_expected[frame].audio_desc.rate != XKQ_S0_AUDIO_RATE_HZ ||
+        g_expected[frame].audio_desc.rate != SUPERFRIENDO_S0_AUDIO_RATE_HZ ||
         audio_needed != g_expected[frame].audio_desc.samples * 4u ||
         audio_needed > sizeof g_expected[frame].audio) goto oracle_fail;
-    status = xkq_read_audio(machine, &g_expected[frame].audio_desc, g_expected[frame].audio,
+    status = superfriendo_read_audio(machine, &g_expected[frame].audio_desc, g_expected[frame].audio,
                             sizeof g_expected[frame].audio, &g_expected[frame].audio_bytes);
-    if (status != XKQ_OK || g_expected[frame].audio_bytes != audio_needed ||
+    if (status != SUPERFRIENDO_OK || g_expected[frame].audio_bytes != audio_needed ||
         g_expected_audio_bytes > sizeof g_expected_audio - audio_needed) goto oracle_fail;
     memcpy(&g_expected_audio[g_expected_audio_bytes], g_expected[frame].audio, audio_needed);
     g_expected_audio_bytes += audio_needed;
     g_expected_audio_frames += g_expected[frame].audio_desc.samples;
     {
       uint32_t report_needed = 0u;
-      status = xkq_read_report(machine, g_expected[frame].report, sizeof g_expected[frame].report,
+      status = superfriendo_read_report(machine, g_expected[frame].report, sizeof g_expected[frame].report,
                                &report_needed);
-      if (status != XKQ_OK || report_needed != MOCK_REPORT_BYTES) goto oracle_fail;
+      if (status != SUPERFRIENDO_OK || report_needed != MOCK_REPORT_BYTES) goto oracle_fail;
     }
   }
-  (void)xkq_destroy(&machine);
+  (void)superfriendo_destroy(&machine);
   return 1;
 
 oracle_fail:
   fprintf(stderr, "FAIL-REASON: libretro.contract-oracle-replay frame=%" PRIu32 " status=%s\n",
-          frame, xkq_status_name(status));
-  if (machine != NULL) (void)xkq_destroy(&machine);
+          frame, superfriendo_status_name(status));
+  if (machine != NULL) (void)superfriendo_destroy(&machine);
   return 0;
 }
 
@@ -875,7 +875,7 @@ static int check_api_info(mock_api *api) {
   double expected_fps = 21477272.0 / (double)MOCK_RUN_CLOCKS;
   if (api->api_version() != RETRO_API_VERSION) return 0;
   api->get_system_info(&system);
-  if (system.library_name == NULL || strcmp(system.library_name, "xkq") != 0 ||
+  if (system.library_name == NULL || strcmp(system.library_name, "Superfriendo") != 0 ||
       system.library_version == NULL || strcmp(system.library_version, "experimental local core") != 0 ||
       system.valid_extensions == NULL || strcmp(system.valid_extensions, "sfc|smc") != 0 ||
       system.need_fullpath || system.block_extract) return 0;
@@ -884,7 +884,7 @@ static int check_api_info(mock_api *api) {
       av.geometry.max_width != MOCK_WIDTH || av.geometry.max_height != MOCK_HEIGHT ||
       av.geometry.aspect_ratio < 1.333332f || av.geometry.aspect_ratio > 1.333334f ||
       av.timing.fps < expected_fps - 0.000001 || av.timing.fps > expected_fps + 0.000001 ||
-      av.timing.sample_rate != (double)XKQ_S0_AUDIO_RATE_HZ) return 0;
+      av.timing.sample_rate != (double)SUPERFRIENDO_S0_AUDIO_RATE_HZ) return 0;
   return 1;
 }
 
@@ -892,32 +892,32 @@ static int check_logs(uint32_t mask) {
   char expected[1024];
   uint32_t frame;
   if (g_mock.log_overflow != 0u || strstr(g_mock.logs,
-      "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") == NULL)
+      "superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") == NULL)
     return 0;
   for (frame = 0u; frame < MOCK_FRAMES; ++frame) {
     uint64_t prior_ticks = frame == 0u ? 0u : g_expected[frame - 1u].progress.ticks;
     uint64_t tick_delta = g_expected[frame].progress.ticks - prior_ticks;
     int written = snprintf(expected, sizeof expected,
-      "xkq:input at=%" PRIu64 " mask=0x%04" PRIx32 "\n", prior_ticks, mask);
+      "superfriendo:input at=%" PRIu64 " mask=0x%04" PRIx32 "\n", prior_ticks, mask);
     if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL) return 0;
     written = snprintf(expected, sizeof expected,
-      "xkq:progress run=%" PRIu32 " ticks=%" PRIu64 " delta=%" PRIu64 " reported=%" PRIu64
+      "superfriendo:progress run=%" PRIu32 " ticks=%" PRIu64 " delta=%" PRIu64 " reported=%" PRIu64
       " frames=%" PRIu64 " frame-delta=1 requested=%" PRIu64 " events=%" PRIu64 "\n",
       frame + 1u, g_expected[frame].progress.ticks, tick_delta,
       g_expected[frame].progress.time_consumed, g_expected[frame].progress.frames, MOCK_RUN_CLOCKS,
       g_expected[frame].progress.events_applied);
     if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL) return 0;
     written = snprintf(expected, sizeof expected,
-      "xkq:guest run=%" PRIu32 " version=1 verdict=0x%04x failures=0x%04x manual=0x%04x auto=0x%04x",
+      "superfriendo:guest run=%" PRIu32 " version=1 verdict=0x%04x failures=0x%04x manual=0x%04x auto=0x%04x",
       frame + 1u, (unsigned)read_u16le(&g_expected[frame].report[1]),
       (unsigned)read_u16le(&g_expected[frame].report[3]),
       (unsigned)read_u16le(&g_expected[frame].report[5]),
       (unsigned)read_u16le(&g_expected[frame].report[7]));
     if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL) return 0;
     written = snprintf(expected, sizeof expected,
-      "xkq:audio run=%" PRIu32 " format=1 channels=2 rate=%u samples=%" PRIu32
+      "superfriendo:audio run=%" PRIu32 " format=1 channels=2 rate=%u samples=%" PRIu32
       " bytes=%" PRIu32 " offered=%" PRIu32 " accepted=%" PRIu32,
-      frame + 1u, XKQ_S0_AUDIO_RATE_HZ, g_expected[frame].audio_desc.samples,
+      frame + 1u, SUPERFRIENDO_S0_AUDIO_RATE_HZ, g_expected[frame].audio_desc.samples,
       g_expected[frame].audio_bytes, g_expected[frame].audio_desc.samples,
       g_expected[frame].audio_desc.samples);
     if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL) return 0;
@@ -1007,7 +1007,7 @@ static int sram_guest_report(uint16_t kind) {
                          "version=1 verdict=0x600d failures=0x0000 manual=0x%04x auto=0xfc00",
                          (unsigned)kind);
   return written > 0 && (size_t)written < sizeof expected &&
-         strstr(g_mock.logs, "xkq:guest run=") != NULL && strstr(g_mock.logs, expected) != NULL;
+         strstr(g_mock.logs, "superfriendo:guest run=") != NULL && strstr(g_mock.logs, expected) != NULL;
 }
 
 static int sram_guest_report_values(size_t log_position, uint16_t verdict, uint16_t failures,
@@ -1021,7 +1021,7 @@ static int sram_guest_report_values(size_t log_position, uint16_t verdict, uint1
                      (unsigned)verdict, (unsigned)failures, (unsigned)kind, (unsigned)sum);
   if (written <= 0 || (size_t)written >= sizeof expected) return 0;
   logs = &g_mock.logs[log_position];
-  return strstr(logs, "xkq:guest run=") != NULL && strstr(logs, expected) != NULL;
+  return strstr(logs, "superfriendo:guest run=") != NULL && strstr(logs, expected) != NULL;
 }
 
 static int sram_signal_observations(void) {
@@ -1031,15 +1031,15 @@ static int sram_signal_observations(void) {
                    g_mock.log_overflow, g_sram_callback_errors);
     return 0;
   }
-  if (strstr(g_mock.logs, "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") == NULL ||
-      strstr(g_mock.logs, "xkq:progress run=") == NULL || strstr(g_mock.logs, "xkq:video run=") == NULL ||
-      strstr(g_mock.logs, "xkq:audio run=") == NULL ||
+  if (strstr(g_mock.logs, "superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") == NULL ||
+      strstr(g_mock.logs, "superfriendo:progress run=") == NULL || strstr(g_mock.logs, "superfriendo:video run=") == NULL ||
+      strstr(g_mock.logs, "superfriendo:audio run=") == NULL ||
       g_sram_video_calls == 0u || g_sram_audio_calls == 0u || g_sram_input_polls == 0u ||
       g_sram_input_states == 0u) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "signal missing readiness=%u progress=%u guest=1 video=%u audio=%u input=%u",
-                   strstr(g_mock.logs, "xkq:readiness first-run") != NULL ? 1u : 0u,
-                   strstr(g_mock.logs, "xkq:progress run=") != NULL ? 1u : 0u,
+                   strstr(g_mock.logs, "superfriendo:readiness first-run") != NULL ? 1u : 0u,
+                   strstr(g_mock.logs, "superfriendo:progress run=") != NULL ? 1u : 0u,
                    g_sram_video_calls, g_sram_audio_calls, g_sram_input_polls);
     return 0;
   }
@@ -1056,9 +1056,9 @@ static int sram_signal_observations_since(size_t log_position) {
                    g_mock.log_overflow, g_sram_callback_errors);
     return 0;
   }
-  if (strstr(logs, "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") == NULL ||
-      strstr(logs, "xkq:progress run=") == NULL || strstr(logs, "xkq:guest run=") == NULL ||
-      strstr(logs, "xkq:video run=") == NULL || strstr(logs, "xkq:audio run=") == NULL ||
+  if (strstr(logs, "superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") == NULL ||
+      strstr(logs, "superfriendo:progress run=") == NULL || strstr(logs, "superfriendo:guest run=") == NULL ||
+      strstr(logs, "superfriendo:video run=") == NULL || strstr(logs, "superfriendo:audio run=") == NULL ||
       g_sram_video_calls == 0u || g_sram_audio_calls == 0u || g_sram_input_polls == 0u ||
       g_sram_input_states == 0u) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
@@ -1158,10 +1158,10 @@ static int sram_facade_view_contract(const uint8_t *sram_bytes, uint32_t sram_si
                                      const uint8_t *rom_bytes, uint32_t rom_size) {
   static const char *const no_ram_profiles[] = {"s0-ntsc-lorom", "s0-ntsc-lorom-sram"};
   sram_facade_allocator_state allocator_state = {0u, 0u, 0u};
-  xkq_allocator allocator = {&allocator_state, sram_facade_alloc, sram_facade_free};
-  xkq_machine *machine = NULL;
-  xkq_machine *roundtrip = NULL;
-  xkq_machine *control = NULL;
+  superfriendo_allocator allocator = {&allocator_state, sram_facade_alloc, sram_facade_free};
+  superfriendo_machine *machine = NULL;
+  superfriendo_machine *roundtrip = NULL;
+  superfriendo_machine *control = NULL;
   uint8_t *view = (uint8_t *)(uintptr_t)1u;
   uint8_t *roundtrip_view = NULL;
   uint8_t bytes_before[2048];
@@ -1172,107 +1172,107 @@ static int sram_facade_view_contract(const uint8_t *sram_bytes, uint32_t sram_si
   uint32_t attempts_before_view;
   uint32_t frees_before_view;
   uint32_t i;
-  xkq_progress progress;
+  superfriendo_progress progress;
   const char *reason = NULL;
   size_t profile_index;
 #define SRAM_VIEW_FAIL(message) do { \
     (void)snprintf(g_sram_failure, sizeof g_sram_failure, "facade view: %s", message); \
     goto fail; \
   } while (0)
-  if (xkq_sram_view(NULL, &view, &extent) != XKQ_INVALID_ARGUMENT ||
+  if (superfriendo_sram_view(NULL, &view, &extent) != SUPERFRIENDO_INVALID_ARGUMENT ||
       view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
     SRAM_VIEW_FAIL("null machine did not preserve both outputs");
-  if (xkq_create("s0-ntsc-lorom-sram", &allocator, &machine, &reason) != XKQ_OK || machine == NULL)
+  if (superfriendo_create("s0-ntsc-lorom-sram", &allocator, &machine, &reason) != SUPERFRIENDO_OK || machine == NULL)
     SRAM_VIEW_FAIL("battery machine creation failed");
-  if (xkq_sram_view(machine, &view, &extent) != XKQ_BAD_STATE ||
+  if (superfriendo_sram_view(machine, &view, &extent) != SUPERFRIENDO_BAD_STATE ||
       view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
     SRAM_VIEW_FAIL("unloaded battery machine status or outputs incorrect");
-  if (xkq_sram_view(machine, NULL, &extent) != XKQ_INVALID_ARGUMENT ||
+  if (superfriendo_sram_view(machine, NULL, &extent) != SUPERFRIENDO_INVALID_ARGUMENT ||
       extent != UINT32_C(0x12345678))
     SRAM_VIEW_FAIL("null bytes output changed its sentinel");
-  if (xkq_sram_view(machine, &view, NULL) != XKQ_INVALID_ARGUMENT ||
+  if (superfriendo_sram_view(machine, &view, NULL) != SUPERFRIENDO_INVALID_ARGUMENT ||
       view != (uint8_t *)(uintptr_t)1u)
     SRAM_VIEW_FAIL("null size output changed its sentinel");
-  if (sram_size == 0u || xkq_load(machine, sram_bytes, sram_size, MOCK_SEED, &reason) != XKQ_OK)
+  if (sram_size == 0u || superfriendo_load(machine, sram_bytes, sram_size, MOCK_SEED, &reason) != SUPERFRIENDO_OK)
     SRAM_VIEW_FAIL("battery fixture load failed");
   if (allocator_state.allocations != 2u || allocator_state.frees != 0u || allocator_state.live != 2u)
     SRAM_VIEW_FAIL("unexpected allocator state after machine and content load");
-  if (xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL || extent != sizeof bytes_before)
+  if (superfriendo_sram_view(machine, &view, &extent) != SUPERFRIENDO_OK || view == NULL || extent != sizeof bytes_before)
     SRAM_VIEW_FAIL("eligible span status, address or size incorrect");
   memset(view, 0, extent);
   view[17u] = 0x6bu;
   memcpy(bytes_before, view, sizeof bytes_before);
   attempts_before_view = allocator_state.allocations;
   frees_before_view = allocator_state.frees;
-  if (xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL ||
+  if (superfriendo_sram_view(machine, &view, &extent) != SUPERFRIENDO_OK || view == NULL ||
       extent != sizeof bytes_before || allocator_state.allocations != attempts_before_view ||
       allocator_state.frees != frees_before_view)
     SRAM_VIEW_FAIL("eligible view allocated or freed memory");
   memcpy(bytes_before, view, sizeof bytes_before);
   memset(&progress, 0, sizeof progress);
-  if (xkq_advance(machine, 1u, &progress) != XKQ_OK || progress.ticks == 0u ||
-      xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL ||
+  if (superfriendo_advance(machine, 1u, &progress) != SUPERFRIENDO_OK || progress.ticks == 0u ||
+      superfriendo_sram_view(machine, &view, &extent) != SUPERFRIENDO_OK || view == NULL ||
       extent != sizeof bytes_before || memcmp(view, bytes_before, sizeof bytes_before) != 0 ||
       allocator_state.allocations != attempts_before_view || allocator_state.frees != frees_before_view)
     SRAM_VIEW_FAIL("view changed across direct write or normal advance");
   memcpy(bytes_before, view, sizeof bytes_before);
-  if (xkq_load(machine, invalid, (uint32_t)sizeof invalid, MOCK_SEED, &reason) != XKQ_UNSUPPORTED ||
+  if (superfriendo_load(machine, invalid, (uint32_t)sizeof invalid, MOCK_SEED, &reason) != SUPERFRIENDO_UNSUPPORTED ||
       reason == NULL || strcmp(reason, "snes.size-too-small") != 0 ||
-      xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL ||
+      superfriendo_sram_view(machine, &view, &extent) != SUPERFRIENDO_OK || view == NULL ||
       extent != sizeof bytes_before || memcmp(view, bytes_before, sizeof bytes_before) != 0)
     SRAM_VIEW_FAIL("shared-validator refusal did not preserve the active span and bytes");
-  if (xkq_load(machine, sram_bytes, sram_size, MOCK_SEED, &reason) != XKQ_OK)
+  if (superfriendo_load(machine, sram_bytes, sram_size, MOCK_SEED, &reason) != SUPERFRIENDO_OK)
     SRAM_VIEW_FAIL("successful same-machine reload failed");
   /* A successful load ends the previous borrow; obtain and use only the new view. */
   view = (uint8_t *)(uintptr_t)1u;
   extent = UINT32_C(0x12345678);
-  if (xkq_sram_view(machine, &view, &extent) != XKQ_OK || view == NULL ||
+  if (superfriendo_sram_view(machine, &view, &extent) != SUPERFRIENDO_OK || view == NULL ||
       extent != sizeof bytes_before || !sram_all_bytes_equal(view, extent, 0u))
     SRAM_VIEW_FAIL("successful reload did not expose a fresh blank span");
   if (allocator_state.allocations != 3u || allocator_state.frees != 1u || allocator_state.live != 2u)
     SRAM_VIEW_FAIL("successful reload allocator accounting was unexpected");
-  if (xkq_sram_export(machine, NULL, 0u, &framed_size) != XKQ_OK || framed_size != sizeof framed ||
+  if (superfriendo_sram_export(machine, NULL, 0u, &framed_size) != SUPERFRIENDO_OK || framed_size != sizeof framed ||
       framed_size != 2100u || framed_size == extent)
     SRAM_VIEW_FAIL("framed export size did not remain 2100 distinct from raw extent");
   for (i = 0u; i < extent; ++i) view[i] = (uint8_t)((i * 17u + 3u) & 0xffu);
-  if (xkq_sram_export(machine, framed, (uint32_t)sizeof framed, &framed_size) != XKQ_OK ||
+  if (superfriendo_sram_export(machine, framed, (uint32_t)sizeof framed, &framed_size) != SUPERFRIENDO_OK ||
       framed_size != sizeof framed ||
-      xkq_create("s0-ntsc-lorom-sram", &allocator, &roundtrip, &reason) != XKQ_OK || roundtrip == NULL ||
-      xkq_load(roundtrip, sram_bytes, sram_size, MOCK_SEED, &reason) != XKQ_OK ||
-      xkq_sram_import(roundtrip, framed, framed_size, &reason) != XKQ_OK ||
-      xkq_sram_view(roundtrip, &roundtrip_view, &framed_size) != XKQ_OK ||
+      superfriendo_create("s0-ntsc-lorom-sram", &allocator, &roundtrip, &reason) != SUPERFRIENDO_OK || roundtrip == NULL ||
+      superfriendo_load(roundtrip, sram_bytes, sram_size, MOCK_SEED, &reason) != SUPERFRIENDO_OK ||
+      superfriendo_sram_import(roundtrip, framed, framed_size, &reason) != SUPERFRIENDO_OK ||
+      superfriendo_sram_view(roundtrip, &roundtrip_view, &framed_size) != SUPERFRIENDO_OK ||
       roundtrip_view == NULL || framed_size != extent || memcmp(roundtrip_view, view, extent) != 0)
     SRAM_VIEW_FAIL("framed import/export round trip changed its independent contract");
-  (void)xkq_destroy(&roundtrip);
+  (void)superfriendo_destroy(&roundtrip);
   for (profile_index = 0u; profile_index < sizeof no_ram_profiles / sizeof no_ram_profiles[0];
        ++profile_index) {
     view = (uint8_t *)(uintptr_t)1u;
     extent = UINT32_C(0x12345678);
-    if (xkq_create(no_ram_profiles[profile_index], &allocator, &control, &reason) != XKQ_OK ||
-        control == NULL || xkq_load(control, rom_bytes, rom_size, MOCK_SEED, &reason) != XKQ_OK ||
-        xkq_sram_view(control, &view, &extent) != XKQ_UNSUPPORTED ||
+    if (superfriendo_create(no_ram_profiles[profile_index], &allocator, &control, &reason) != SUPERFRIENDO_OK ||
+        control == NULL || superfriendo_load(control, rom_bytes, rom_size, MOCK_SEED, &reason) != SUPERFRIENDO_OK ||
+        superfriendo_sram_view(control, &view, &extent) != SUPERFRIENDO_UNSUPPORTED ||
         view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
       SRAM_VIEW_FAIL("loaded no-RAM LoROM eligibility or untouched outputs incorrect");
-    (void)xkq_destroy(&control);
+    (void)superfriendo_destroy(&control);
     control = NULL;
   }
-  if (xkq_create("diag-l0", &allocator, &control, &reason) != XKQ_OK || control == NULL)
+  if (superfriendo_create("diag-l0", &allocator, &control, &reason) != SUPERFRIENDO_OK || control == NULL)
     SRAM_VIEW_FAIL("non-S0 machine creation failed");
   view = (uint8_t *)(uintptr_t)1u;
   extent = UINT32_C(0x12345678);
-  if (xkq_sram_view(control, &view, &extent) != XKQ_UNSUPPORTED ||
+  if (superfriendo_sram_view(control, &view, &extent) != SUPERFRIENDO_UNSUPPORTED ||
       view != (uint8_t *)(uintptr_t)1u || extent != UINT32_C(0x12345678))
     SRAM_VIEW_FAIL("non-S0 status or outputs incorrect");
-  (void)xkq_destroy(&control);
-  (void)xkq_destroy(&machine);
+  (void)superfriendo_destroy(&control);
+  (void)superfriendo_destroy(&machine);
   if (allocator_state.live != 0u || allocator_state.allocations != allocator_state.frees)
     SRAM_VIEW_FAIL("installed facade allocator leaked after teardown");
 #undef SRAM_VIEW_FAIL
   return 1;
 fail:
-  if (control != NULL) (void)xkq_destroy(&control);
-  if (roundtrip != NULL) (void)xkq_destroy(&roundtrip);
-  if (machine != NULL) (void)xkq_destroy(&machine);
+  if (control != NULL) (void)superfriendo_destroy(&control);
+  if (roundtrip != NULL) (void)superfriendo_destroy(&roundtrip);
+  if (machine != NULL) (void)superfriendo_destroy(&machine);
 #undef SRAM_VIEW_FAIL
   return 0;
 }
@@ -1455,7 +1455,7 @@ static int test_sram_reset_guest(mock_api *api, const char *content_path) {
   }
   log_position = g_mock.logs_used;
   if (!sram_run_to_report_values(api, log_position, UINT16_C(0x600d), 0u, 2u, UINT16_C(0xfc00)) ||
-      !sram_copy_log_line(first_progress, sizeof first_progress, "xkq:progress run=")) return 0;
+      !sram_copy_log_line(first_progress, sizeof first_progress, "superfriendo:progress run=")) return 0;
   memcpy(saved, bytes, sizeof saved);
   api->reset();
   after_reset = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
@@ -1469,7 +1469,7 @@ static int test_sram_reset_guest(mock_api *api, const char *content_path) {
   reset_sram_capture();
   log_position = g_mock.logs_used;
   if (!sram_run_to_report_values(api, log_position, UINT16_C(0x600d), 0u, 2u, UINT16_C(0xfc00)) ||
-      !sram_copy_log_line(reset_progress, sizeof reset_progress, "xkq:progress run=") ||
+      !sram_copy_log_line(reset_progress, sizeof reset_progress, "superfriendo:progress run=") ||
       strcmp(first_progress, reset_progress) != 0 ||
       api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
       api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != size || memcmp(bytes, saved, sizeof saved) != 0) {
@@ -1543,7 +1543,7 @@ static int test_sram_session_isolation(mock_api *api, const char *rom_only_path,
       !sram_begin_bytes(api, g_control_content, rom_size) ||
       api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != NULL ||
       api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != 0u ||
-      strstr(g_mock.logs, "xkq:loaded profile=s0-ntsc-lorom region=NTSC ") == NULL) {
+      strstr(g_mock.logs, "superfriendo:loaded profile=s0-ntsc-lorom region=NTSC ") == NULL) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "later ROM-only session exposed SRAM or changed its legacy route");
     return 0;
@@ -1563,7 +1563,7 @@ static int test_sram_fail_twin(mock_api *api, const char *content_path) {
   bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
   size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
   if (bytes == NULL || size != sizeof g_sram_captured_bytes || !sram_all_bytes_equal(bytes, size, 0u) ||
-      strstr(g_mock.logs, "xkq:loaded profile=s0-ntsc-lorom-sram ") == NULL) {
+      strstr(g_mock.logs, "superfriendo:loaded profile=s0-ntsc-lorom-sram ") == NULL) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "fail-twin did not load successfully with a blank raw span");
     return 0;
@@ -1651,7 +1651,7 @@ static int sram_expect_refusal_bytes(mock_api *api, const char *case_name, const
     return 0;
   }
   written = snprintf(expected, sizeof expected,
-                     "xkq:refused code=content-load status=UNSUPPORTED reason=%s\n", expected_reason);
+                     "superfriendo:refused code=content-load status=UNSUPPORTED reason=%s\n", expected_reason);
   if (written <= 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "refusal case %s missed shared validator reason %s", case_name, expected_reason);
@@ -1765,7 +1765,7 @@ static int test_sram_available_memory(mock_api *api, const char *rom_only_path, 
   bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
   size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
   if (bytes == NULL || size != 2048u || !sram_all_bytes_equal(bytes, size, 0u) ||
-      strstr(g_mock.logs, "xkq:loaded profile=s0-ntsc-lorom-sram ") == NULL) {
+      strstr(g_mock.logs, "superfriendo:loaded profile=s0-ntsc-lorom-sram ") == NULL) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "eligible SAVE_RAM did not expose its zero-filled 2048-byte cartridge span");
     return 0;
@@ -1785,7 +1785,7 @@ static int test_sram_available_memory(mock_api *api, const char *rom_only_path, 
     return 0;
   }
   if (!sram_memory_id_is_unavailable(api, RETRO_MEMORY_SAVE_RAM) ||
-      strstr(g_mock.logs, "xkq:loaded profile=s0-ntsc-lorom region=NTSC ") == NULL) {
+      strstr(g_mock.logs, "superfriendo:loaded profile=s0-ntsc-lorom region=NTSC ") == NULL) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "ROM-only control lost its legacy profile or exposed SAVE_RAM");
     return 0;
@@ -1875,14 +1875,14 @@ static int test_sram_active_load_refused(mock_api *api, const char *sram_path, c
   }
   if (api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
       api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != size || memcmp(bytes, marked, sizeof marked) != 0 ||
-      sram_refusal_log_count("xkq:refused code=session-already-loaded\n") != 2) {
+      sram_refusal_log_count("superfriendo:refused code=session-already-loaded\n") != 2) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "valid second load changed active state or missed the already-loaded refusal");
     return 0;
   }
   if (!sram_run_to_any_guest_report(api) ||
-      !sram_copy_log_line((char *)challenged_progress, sizeof challenged_progress, "xkq:progress run=") ||
-      !sram_copy_last_log_line((char *)challenged_guest, sizeof challenged_guest, "xkq:guest run=")) return 0;
+      !sram_copy_log_line((char *)challenged_progress, sizeof challenged_progress, "superfriendo:progress run=") ||
+      !sram_copy_last_log_line((char *)challenged_guest, sizeof challenged_guest, "superfriendo:guest run=")) return 0;
   api->unload_game();
 
   if (!sram_begin_session(api, sram_path)) {
@@ -1896,8 +1896,8 @@ static int test_sram_active_load_refused(mock_api *api, const char *sram_path, c
   }
   bytes[1024u] = 0x63u;
   if (memcmp(bytes, marked, sizeof marked) != 0 || !sram_run_to_any_guest_report(api) ||
-      !sram_copy_log_line((char *)baseline_progress, sizeof baseline_progress, "xkq:progress run=") ||
-      !sram_copy_last_log_line((char *)baseline_guest, sizeof baseline_guest, "xkq:guest run=")) return 0;
+      !sram_copy_log_line((char *)baseline_progress, sizeof baseline_progress, "superfriendo:progress run=") ||
+      !sram_copy_last_log_line((char *)baseline_guest, sizeof baseline_guest, "superfriendo:guest run=")) return 0;
   if (strcmp((char *)challenged_progress, (char *)baseline_progress) != 0 ||
       strcmp((char *)challenged_guest, (char *)baseline_guest) != 0) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
@@ -1949,8 +1949,8 @@ static int test_sram_reset_allocation_refused(const char *fault_path, const char
   int session_ready = 0;
   int pass = 0;
   const char *backup_failure =
-      "xkq:error code=reset status=RESOURCE_EXHAUSTED reason=sram-backup-allocation\n";
-  const char *load_failure = "xkq:error code=reset status=RESOURCE_EXHAUSTED reason=none\n";
+      "superfriendo:error code=reset status=RESOURCE_EXHAUSTED reason=sram-backup-allocation\n";
+  const char *load_failure = "superfriendo:error code=reset status=RESOURCE_EXHAUSTED reason=none\n";
   module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || !load_api(module, &api) || !load_fault_api(module, &fault) ||
       api.api_version() != RETRO_API_VERSION) {
@@ -2016,7 +2016,7 @@ static int test_sram_reset_allocation_refused(const char *fault_path, const char
       observed.frees != baseline.frees + 3u || !sram_fault_live_state_matches(&observed, &baseline) ||
       api.get_memory_data(RETRO_MEMORY_SAVE_RAM) != bytes ||
       api.get_memory_size(RETRO_MEMORY_SAVE_RAM) != size || memcmp(bytes, saved, sizeof saved) != 0 ||
-      strstr(g_mock.logs, "xkq:reset retained-content=1 seed=0123456789abcdef\n") == NULL) {
+      strstr(g_mock.logs, "superfriendo:reset retained-content=1 seed=0123456789abcdef\n") == NULL) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "reset recovery a=%" PRIu64 " A/F=%" PRIu64 "/%" PRIu64
                    " base=%" PRIu64 "/%" PRIu64 " live=%" PRIu64 "/%" PRIu64
@@ -2024,7 +2024,7 @@ static int test_sram_reset_allocation_refused(const char *fault_path, const char
                    observed.attempts, observed.allocations, observed.frees,
                    baseline.allocations, baseline.frees, observed.live_allocations,
                    observed.live_bytes, baseline.live_allocations, baseline.live_bytes,
-                   strstr(g_mock.logs, "xkq:reset retained-content=1 seed=0123456789abcdef\n") != NULL,
+                   strstr(g_mock.logs, "superfriendo:reset retained-content=1 seed=0123456789abcdef\n") != NULL,
                    api.get_memory_data(RETRO_MEMORY_SAVE_RAM) == bytes &&
                        api.get_memory_size(RETRO_MEMORY_SAVE_RAM) == size &&
                        memcmp(bytes, saved, sizeof saved) == 0);
@@ -2252,7 +2252,7 @@ static int test_reset_reload_reinit(mock_api *api) {
   run_mock(api);
   run_mock(api);
   pass = check_replay_capture() &&
-         strstr(g_mock.logs, "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") != NULL;
+         strstr(g_mock.logs, "superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n") != NULL;
   if (!pass) goto done;
 
   api->unload_game();
@@ -2311,19 +2311,19 @@ static int test_refusals(mock_api *api) {
   game.size = g_content_size;
 
   g_mock.reject_pixel_format = 1u;
-  pass = refusal_reason(api, &game, "xkq:refused code=xrgb8888-negotiation\n");
+  pass = refusal_reason(api, &game, "superfriendo:refused code=xrgb8888-negotiation\n");
   g_mock.reject_pixel_format = 0u;
   if (!pass) goto done;
-  pass = refusal_reason(api, NULL, "xkq:refused code=content-size\n");
+  pass = refusal_reason(api, NULL, "superfriendo:refused code=content-size\n");
   bad = game;
   bad.data = NULL;
-  pass = pass && refusal_reason(api, &bad, "xkq:refused code=content-size\n");
+  pass = pass && refusal_reason(api, &bad, "superfriendo:refused code=content-size\n");
   bad = game;
   bad.size = 0u;
-  pass = pass && refusal_reason(api, &bad, "xkq:refused code=content-size\n");
+  pass = pass && refusal_reason(api, &bad, "superfriendo:refused code=content-size\n");
   bad = game;
-  bad.size = (size_t)XKQ_S0_MAX_CONTENT_BYTES + 1u;
-  pass = pass && refusal_reason(api, &bad, "xkq:refused code=content-size\n");
+  bad.size = (size_t)SUPERFRIENDO_S0_MAX_CONTENT_BYTES + 1u;
+  pass = pass && refusal_reason(api, &bad, "superfriendo:refused code=content-size\n");
   bad = game;
   bad.size = 128u;
   pass = pass && refusal_reason(api, &bad, "reason=snes.size-too-small\n");
@@ -2350,7 +2350,7 @@ static int test_refusals(mock_api *api) {
   }
   g_mock.reject_pixel_format = 1u;
   pixel_calls_before = g_mock.pixel_format_calls;
-  pass = refusal_reason(api, &game, "xkq:refused code=session-already-loaded\n") &&
+  pass = refusal_reason(api, &game, "superfriendo:refused code=session-already-loaded\n") &&
          g_mock.pixel_format_calls == pixel_calls_before;
   g_mock.reject_pixel_format = 0u;
   if (!pass) goto done;
@@ -2364,7 +2364,7 @@ static int test_refusals(mock_api *api) {
   reset_mock_state(MOCK_INPUT_PASS);
   register_mock_callbacks(api);
   g_mock.reject_pixel_format = 1u;
-  pass = refusal_reason(api, &game, "xkq:refused code=xrgb8888-negotiation\n");
+  pass = refusal_reason(api, &game, "superfriendo:refused code=xrgb8888-negotiation\n");
   g_mock.reject_pixel_format = 0u;
   if (!pass || !api->load_game(&game)) {
     pass = 0;
@@ -2545,7 +2545,7 @@ output:
 /* Boot-envelope delivery case (BOOT-05): the exact module loads the pinned Phase 23 boot ROM through the
  * relocated package and delivers five separate observations — the guest report, machine progress, the video
  * frame, the input mask and the audio stream — each with its own assertion. Expected values come from the
- * direct core (xkq_*), except the eleven hand-derived named pixels, which come from
+ * direct core (superfriendo_*), except the eleven hand-derived named pixels, which come from
  * fixtures/boot/expected-boot-pixels.expect:22-42 and are never taken from the model output. The refused-load
  * property and the per-signal controls expand in plan 24-05 task 2. */
 
@@ -2595,7 +2595,7 @@ static int boot_last_log_line(char *out, size_t capacity, const char *prefix) {
 }
 
 /* Concatenate every log line that begins with prefix (each line including its newline). Used to capture the
- * nine xkq:input lines for the refused-load comparison without copying the refusal lines. */
+ * nine superfriendo:input lines for the refused-load comparison without copying the refusal lines. */
 static int boot_collect_lines(char *out, size_t capacity, const char *prefix) {
   const char *cursor = g_mock.logs;
   const char *found;
@@ -2629,9 +2629,9 @@ static int boot_capture_observation(boot_observation *obs) {
   if (g_mock.log_overflow != 0u || g_boot.callback_errors != 0u ||
       g_mock.video_calls != BOOT_MAX_FRAMES) return 0;
   last_frame = g_mock.video_calls - 1u;
-  if (!boot_last_log_line(obs->progress, sizeof obs->progress, "xkq:progress run=") ||
-      !boot_last_log_line(obs->guest, sizeof obs->guest, "xkq:guest run=") ||
-      !boot_collect_lines(obs->input_lines, sizeof obs->input_lines, "xkq:input at=")) return 0;
+  if (!boot_last_log_line(obs->progress, sizeof obs->progress, "superfriendo:progress run=") ||
+      !boot_last_log_line(obs->guest, sizeof obs->guest, "superfriendo:guest run=") ||
+      !boot_collect_lines(obs->input_lines, sizeof obs->input_lines, "superfriendo:input at=")) return 0;
   memcpy(obs->frame, g_boot.xrgb[last_frame], sizeof obs->frame);
   obs->audio_frames = g_boot.audio_accepted_frames;
   obs->audio_captured = g_boot.audio_captured_frames;
@@ -2649,64 +2649,64 @@ static int boot_compare_observations(const boot_observation *a, const boot_obser
 }
 
 static int load_boot_expected(uint32_t mask) {
-  xkq_allocator allocator = {NULL, oracle_alloc, oracle_free};
-  xkq_machine *machine = NULL;
+  superfriendo_allocator allocator = {NULL, oracle_alloc, oracle_free};
+  superfriendo_machine *machine = NULL;
   const char *reason = NULL;
-  xkq_status status = XKQ_OK;
+  superfriendo_status status = SUPERFRIENDO_OK;
   uint32_t frame = 0u;
-  status = xkq_create("s0-ntsc-lorom", &allocator, &machine, &reason);
-  if (status != XKQ_OK || machine == NULL) goto oracle_fail;
-  status = xkq_load(machine, g_content, (uint32_t)g_content_size, MOCK_SEED, &reason);
-  if (status != XKQ_OK) goto oracle_fail;
+  status = superfriendo_create("s0-ntsc-lorom", &allocator, &machine, &reason);
+  if (status != SUPERFRIENDO_OK || machine == NULL) goto oracle_fail;
+  status = superfriendo_load(machine, g_content, (uint32_t)g_content_size, MOCK_SEED, &reason);
+  if (status != SUPERFRIENDO_OK) goto oracle_fail;
   for (frame = 0u; frame < BOOT_FRAMES; ++frame) {
     uint32_t video_needed = 0u;
     uint32_t audio_needed = 0u;
     uint32_t report_needed = 0u;
-    xkq_progress next = {0};
-    status = xkq_set_input(machine, 0u, mask, frame == 0u ? 0u : g_boot_expected[frame - 1u].progress.ticks);
-    if (status != XKQ_OK) goto oracle_fail;
-    status = xkq_advance(machine, MOCK_RUN_CLOCKS, &next);
-    if (status != XKQ_OK || next.frames != (uint64_t)frame + 1u) goto oracle_fail;
+    superfriendo_progress next = {0};
+    status = superfriendo_set_input(machine, 0u, mask, frame == 0u ? 0u : g_boot_expected[frame - 1u].progress.ticks);
+    if (status != SUPERFRIENDO_OK) goto oracle_fail;
+    status = superfriendo_advance(machine, MOCK_RUN_CLOCKS, &next);
+    if (status != SUPERFRIENDO_OK || next.frames != (uint64_t)frame + 1u) goto oracle_fail;
     g_boot_expected[frame].progress = next;
-    status = xkq_read_video(machine, &g_boot_expected[frame].video_desc, NULL, 0u, &video_needed);
-    if (status != XKQ_OK || video_needed != MOCK_RAW_BYTES ||
+    status = superfriendo_read_video(machine, &g_boot_expected[frame].video_desc, NULL, 0u, &video_needed);
+    if (status != SUPERFRIENDO_OK || video_needed != MOCK_RAW_BYTES ||
         g_boot_expected[frame].video_desc.width != MOCK_WIDTH ||
         g_boot_expected[frame].video_desc.height != MOCK_HEIGHT ||
         g_boot_expected[frame].video_desc.stride != MOCK_RAW_STRIDE ||
-        g_boot_expected[frame].video_desc.format != XKQ_VIDEO_FORMAT_15BIT_LE ||
+        g_boot_expected[frame].video_desc.format != SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE ||
         g_boot_expected[frame].video_desc.time_consumed !=
             (frame == 0u ? UINT64_C(98801) : MOCK_RUN_CLOCKS)) goto oracle_fail;
-    status = xkq_read_video(machine, &g_boot_expected[frame].video_desc, g_boot_expected[frame].video,
+    status = superfriendo_read_video(machine, &g_boot_expected[frame].video_desc, g_boot_expected[frame].video,
                             sizeof g_boot_expected[frame].video, &g_boot_expected[frame].video_bytes);
-    if (status != XKQ_OK || g_boot_expected[frame].video_bytes != MOCK_RAW_BYTES) goto oracle_fail;
-    status = xkq_read_audio(machine, &g_boot_expected[frame].audio_desc, NULL, 0u, &audio_needed);
-    if (status != XKQ_OK || g_boot_expected[frame].audio_desc.format != XKQ_AUDIO_FORMAT_S16LE_STEREO ||
+    if (status != SUPERFRIENDO_OK || g_boot_expected[frame].video_bytes != MOCK_RAW_BYTES) goto oracle_fail;
+    status = superfriendo_read_audio(machine, &g_boot_expected[frame].audio_desc, NULL, 0u, &audio_needed);
+    if (status != SUPERFRIENDO_OK || g_boot_expected[frame].audio_desc.format != SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO ||
         g_boot_expected[frame].audio_desc.channels != 2u ||
-        g_boot_expected[frame].audio_desc.rate != XKQ_S0_AUDIO_RATE_HZ ||
+        g_boot_expected[frame].audio_desc.rate != SUPERFRIENDO_S0_AUDIO_RATE_HZ ||
         audio_needed != g_boot_expected[frame].audio_desc.samples * 4u ||
         audio_needed > sizeof g_boot_expected[frame].audio) goto oracle_fail;
-    status = xkq_read_audio(machine, &g_boot_expected[frame].audio_desc, g_boot_expected[frame].audio,
+    status = superfriendo_read_audio(machine, &g_boot_expected[frame].audio_desc, g_boot_expected[frame].audio,
                             sizeof g_boot_expected[frame].audio, &g_boot_expected[frame].audio_bytes);
-    if (status != XKQ_OK || g_boot_expected[frame].audio_bytes != audio_needed) goto oracle_fail;
-    status = xkq_read_report(machine, g_boot_expected[frame].report, sizeof g_boot_expected[frame].report,
+    if (status != SUPERFRIENDO_OK || g_boot_expected[frame].audio_bytes != audio_needed) goto oracle_fail;
+    status = superfriendo_read_report(machine, g_boot_expected[frame].report, sizeof g_boot_expected[frame].report,
                              &report_needed);
-    if (status != XKQ_OK || report_needed != MOCK_REPORT_BYTES) goto oracle_fail;
+    if (status != SUPERFRIENDO_OK || report_needed != MOCK_REPORT_BYTES) goto oracle_fail;
   }
   {
     uint8_t shadow[2];
-    if (xkq_read_wram(machine, 0x1F4Au, shadow, 2u) != XKQ_OK) goto oracle_fail;
+    if (superfriendo_read_wram(machine, 0x1F4Au, shadow, 2u) != SUPERFRIENDO_OK) goto oracle_fail;
     g_boot_shadow_raw = read_u16le(shadow);
   }
-  (void)xkq_destroy(&machine);
+  (void)superfriendo_destroy(&machine);
   return 1;
 oracle_fail:
   fprintf(stderr, "FAIL-REASON: libretro.boot-oracle frame=%" PRIu32 " status=%s reason=%s\n",
-          frame, xkq_status_name(status), reason != NULL ? reason : "none");
-  if (machine != NULL) (void)xkq_destroy(&machine);
+          frame, superfriendo_status_name(status), reason != NULL ? reason : "none");
+  if (machine != NULL) (void)superfriendo_destroy(&machine);
   return 0;
 }
 
-/* Guest report: the last xkq:guest line after seven runs must equal the direct-core report bytes built by
+/* Guest report: the last superfriendo:guest line after seven runs must equal the direct-core report bytes built by
  * load_boot_expected for the loaded content (fixtures/boot/expected-<variant>.expect: report-version 1,
  * verdict 0x600d, failures 0, ppu_tile 1). The expected line is derived field-by-field from
  * g_boot_expected[last].report[] rather than hardcoded, so a drift in the module's field order or source
@@ -2718,10 +2718,10 @@ static int check_boot_guest(boot_signal mutation) {
   unsigned verdict = (unsigned)(r[1] | ((unsigned)r[2] << 8));
   int written;
   if (g_mock.log_overflow != 0u ||
-      !boot_last_log_line(observed, sizeof observed, "xkq:guest run=")) return 0;
+      !boot_last_log_line(observed, sizeof observed, "superfriendo:guest run=")) return 0;
   if (mutation == BOOT_SIGNAL_GUEST) verdict ^= 1u; /* one derived field, for its own reason */
   written = snprintf(expected, sizeof expected,
-                     "xkq:guest run=%u version=%u verdict=0x%04x failures=0x%04x manual=0x%04x"
+                     "superfriendo:guest run=%u version=%u verdict=0x%04x failures=0x%04x manual=0x%04x"
                      " auto=0x%04x flags=0x%04x nmi=%u irq=%u ppu_tile=%u",
                      BOOT_FRAMES, (unsigned)r[0], verdict,
                      (unsigned)(r[3] | ((unsigned)r[4] << 8)),
@@ -2735,7 +2735,7 @@ static int check_boot_guest(boot_signal mutation) {
   return strcmp(observed, expected) == 0;
 }
 
-/* Status: every xkq:progress run=1..7 line (ticks, delta, reported, frames, frame-delta=1,
+/* Status: every superfriendo:progress run=1..7 line (ticks, delta, reported, frames, frame-delta=1,
  * requested=MOCK_RUN_CLOCKS, events) equals the direct-core expected. The status mutation expects the
  * last run's ticks plus one. */
 static int check_boot_status(boot_signal mutation) {
@@ -2749,7 +2749,7 @@ static int check_boot_status(boot_signal mutation) {
     int written;
     if (mutation == BOOT_SIGNAL_STATUS && frame == BOOT_FRAMES - 1u) ticks += 1u;
     written = snprintf(expected, sizeof expected,
-      "xkq:progress run=%" PRIu32 " ticks=%" PRIu64 " delta=%" PRIu64 " reported=%" PRIu64
+      "superfriendo:progress run=%" PRIu32 " ticks=%" PRIu64 " delta=%" PRIu64 " reported=%" PRIu64
       " frames=%" PRIu64 " frame-delta=1 requested=%" PRIu64 " events=%" PRIu64 "\n",
       frame + 1u, ticks, delta, g_boot_expected[frame].progress.time_consumed,
       g_boot_expected[frame].progress.frames, MOCK_RUN_CLOCKS,
@@ -2842,7 +2842,7 @@ static int check_boot_video(boot_signal mutation, boot_variant variant) {
   return 1;
 }
 
-/* Input: seven polls and 84 state reads, with the exact xkq:input at=<prior ticks> mask=0x0a52 line per run.
+/* Input: seven polls and 84 state reads, with the exact superfriendo:input at=<prior ticks> mask=0x0a52 line per run.
  * The input control supplies MOCK_INPUT_WRONG through g_mock.input_mask while this assertion keeps
  * expecting MOCK_INPUT_PASS, so the delivered mask changes without the report/frame/audio changing. */
 static int check_boot_input(boot_signal mutation) {
@@ -2855,7 +2855,7 @@ static int check_boot_input(boot_signal mutation) {
   for (frame = 0u; frame < BOOT_FRAMES; ++frame) {
     uint64_t prior_ticks = frame == 0u ? 0u : g_boot_expected[frame - 1u].progress.ticks;
     int written = snprintf(expected, sizeof expected,
-      "xkq:input at=%" PRIu64 " mask=0x%04" PRIx32 "\n", prior_ticks, MOCK_INPUT_PASS);
+      "superfriendo:input at=%" PRIu64 " mask=0x%04" PRIx32 "\n", prior_ticks, MOCK_INPUT_PASS);
     if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL)
       return 0;
   }
@@ -2878,9 +2878,9 @@ static int check_boot_audio(boot_signal mutation) {
     int written;
     if (mutation == BOOT_SIGNAL_AUDIO && frame == BOOT_FRAMES - 1u) accepted += 1u;
     written = snprintf(expected, sizeof expected,
-      "xkq:audio run=%" PRIu32 " format=1 channels=2 rate=%u samples=%" PRIu32
+      "superfriendo:audio run=%" PRIu32 " format=1 channels=2 rate=%u samples=%" PRIu32
       " bytes=%" PRIu32 " offered=%" PRIu32 " accepted=%zu pending=0 nonzero=0\n",
-      frame + 1u, XKQ_S0_AUDIO_RATE_HZ, samples,
+      frame + 1u, SUPERFRIENDO_S0_AUDIO_RATE_HZ, samples,
       g_boot_expected[frame].audio_bytes, samples, accepted);
     if (written < 0 || (size_t)written >= sizeof expected || strstr(g_mock.logs, expected) == NULL)
       return 0;
@@ -2948,8 +2948,8 @@ static boot_signal run_boot_refused_load(mock_api *api, boot_signal mutation,
   zero.size = 0u;
   if (api->load_game(&zero)) goto fail;
   if (api->load_game(game)) goto fail;
-  if (sram_refusal_log_count("xkq:refused code=content-size\n") != expect_content_size ||
-      sram_refusal_log_count("xkq:refused code=session-already-loaded\n") != expect_already_loaded)
+  if (sram_refusal_log_count("superfriendo:refused code=content-size\n") != expect_content_size ||
+      sram_refusal_log_count("superfriendo:refused code=session-already-loaded\n") != expect_already_loaded)
     goto fail;
   for (run = 0u; run < BOOT_MAX_FRAMES - BOOT_FRAMES; ++run) run_mock(api);
   if (!boot_capture_observation(&g_boot_obs_a)) goto fail;
@@ -3133,7 +3133,7 @@ static uint32_t check_boot_export_frame(const char *presence_path, uint32_t fram
     goto close_delivery;
   }
   if (fgetc(file) != EOF) bits |= BOOT_EXPORT_CHECK_SIZE;
-  if (memcmp(header, "XKQFRM1", 7u) != 0 || header[7] != 0u ||
+  if (memcmp(header, "SUPERFRIENDOFRM1", 7u) != 0 || header[7] != 0u ||
       read_u32le(&header[8]) != 1u || read_u32le(&header[12]) != MOCK_WIDTH ||
       read_u32le(&header[16]) != MOCK_HEIGHT || read_u32le(&header[20]) != MOCK_RAW_STRIDE ||
       read_u32le(&header[24]) != 1u ||
@@ -3311,14 +3311,14 @@ static int run_boot_export_control(const char *module_path, const char *fault_pa
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
       api.api_version() != RETRO_API_VERSION) goto setup;
   if (control != BOOT_EXPORT_CONTROL_MISSING) {
-    if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565", export_value, 1) != 0) goto setup;
+    if (setenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565", export_value, 1) != 0) goto setup;
   }
   if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
-    (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+    (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565");
     goto setup;
   }
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
-  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565");
   session_ran = 1;
   switch (control) {
     case BOOT_EXPORT_CONTROL_MISSING:
@@ -3333,7 +3333,7 @@ static int run_boot_export_control(const char *module_path, const char *fault_pa
       if (!boot_export_fill_backdrop(export_path)) goto setup;
       break;
     case BOOT_EXPORT_CONTROL_REFUSED:
-      if (sram_refusal_log_count("xkq:error code=frame-export reason=repo-path\n") != 1) goto missed;
+      if (sram_refusal_log_count("superfriendo:error code=frame-export reason=repo-path\n") != 1) goto missed;
       break;
     default:
       goto setup;
@@ -3404,27 +3404,27 @@ static int run_boot_export_case(const char *module_path, const char *fault_path,
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
       api.api_version() != RETRO_API_VERSION) goto setup;
-  if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565", export_path, 1) != 0) goto setup;
+  if (setenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565", export_path, 1) != 0) goto setup;
   if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
-    (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+    (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565");
     goto setup;
   }
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
-  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565");
   bits = check_boot_export(export_path, &assertions_ran);
   if (bits != 0u || assertions_ran == 0) goto evidence;
   /* Second seven-frame session: the export path sits under a directory with a .git child, so the
    * adapter must refuse before creating anything and still deliver every frame. */
   if (!boot_export_prepare_repo_path(refused_path)) goto setup;
-  if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565", refused_path, 1) != 0) goto setup;
+  if (setenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565", refused_path, 1) != 0) goto setup;
   if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
-    (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+    (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565");
     goto setup;
   }
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
-  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565");
   if (lstat(refused_path, &info) == 0 || errno != ENOENT) goto evidence;
-  if (sram_refusal_log_count("xkq:error code=frame-export reason=repo-path\n") != 1) goto evidence;
+  if (sram_refusal_log_count("superfriendo:error code=frame-export reason=repo-path\n") != 1) goto evidence;
   if (g_mock.video_calls != BOOT_FRAMES || g_boot.callback_errors != 0u ||
       g_mock.duplicate_video_calls != 0u) goto evidence;
   for (i = 0u; i < MOCK_PIXELS; ++i) {
@@ -3537,7 +3537,7 @@ static int boot_export_at_set_matches(const uint32_t *found, uint32_t found_coun
   return 1;
 }
 
-/* --case boot-export-at: set XKQ_LIBRETRO_FRAME_EXPORT_AT=<prefix>@<ordinals>, run the seven-frame
+/* --case boot-export-at: set SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT=<prefix>@<ordinals>, run the seven-frame
  * session, and require exactly one <prefix>.<ordinal>.rgb565 per listed ordinal, each with its frame's
  * bytes (ordinal N -> g_boot_expected[N - 1]), no file for any unlisted ordinal, and unchanged
  * delivery. */
@@ -3578,13 +3578,13 @@ static int run_boot_export_at_case(const char *module_path, const char *fault_pa
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
       api.api_version() != RETRO_API_VERSION) goto setup;
-  if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
+  if (setenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
   if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
-    (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
+    (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT");
     goto setup;
   }
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
-  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT");
   if (!boot_export_at_scan(export_prefix, found, &found_count)) goto evidence;
   if (!boot_export_at_set_matches(found, found_count, expected, expected_count)) goto evidence;
   for (i = 0u; i < expected_count; ++i) {
@@ -3679,7 +3679,7 @@ static int run_boot_export_at_control(const char *module_path, const char *fault
   if (control == BOOT_EXPORT_AT_REFUSED_RELATIVE) {
     /* A relative prefix must be refused before any create. Never prepare its parent: that would make a
      * directory in the working tree. A stale target would mask the refusal, so refuse to run. */
-    written = snprintf(relative_prefix, sizeof relative_prefix, "xkq-relative-frame-at-%ld/frame",
+    written = snprintf(relative_prefix, sizeof relative_prefix, "superfriendo-relative-frame-at-%ld/frame",
                        (long)getpid());
     if (written < 0 || (size_t)written >= sizeof relative_prefix) goto setup;
     written = snprintf(relative_target, sizeof relative_target, "%s.7.rgb565", relative_prefix);
@@ -3708,12 +3708,12 @@ static int run_boot_export_at_control(const char *module_path, const char *fault
     case BOOT_EXPORT_AT_UNREACHED:
       written = snprintf(env_value, sizeof env_value, "%s@8", env_prefix);
       if (written < 0 || (size_t)written >= sizeof env_value) goto setup;
-      if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
+      if (setenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
       break;
     case BOOT_EXPORT_AT_MALFORMED:
       written = snprintf(env_value, sizeof env_value, "%s@0", env_prefix);
       if (written < 0 || (size_t)written >= sizeof env_value) goto setup;
-      if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
+      if (setenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
       break;
     case BOOT_EXPORT_AT_REFUSED_RELATIVE:
     case BOOT_EXPORT_AT_REFUSED_REPO:
@@ -3722,17 +3722,17 @@ static int run_boot_export_at_control(const char *module_path, const char *fault
     case BOOT_EXPORT_AT_FORMAT:
       written = snprintf(env_value, sizeof env_value, "%s@7", env_prefix);
       if (written < 0 || (size_t)written >= sizeof env_value) goto setup;
-      if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
+      if (setenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT", env_value, 1) != 0) goto setup;
       break;
     default:
       goto setup;
   }
   if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
-    (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
+    (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT");
     goto setup;
   }
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
-  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT");
   switch (control) {
     case BOOT_EXPORT_AT_MISSING:
     case BOOT_EXPORT_AT_UNREACHED:
@@ -3742,18 +3742,18 @@ static int run_boot_export_at_control(const char *module_path, const char *fault
     case BOOT_EXPORT_AT_MALFORMED:
       if (!boot_export_at_scan(export_prefix, found, &found_count)) goto missed;
       if (found_count != 0u) goto missed;
-      if (sram_refusal_log_count("xkq:error code=frame-export") != 0) goto missed;
+      if (sram_refusal_log_count("superfriendo:error code=frame-export") != 0) goto missed;
       break;
     case BOOT_EXPORT_AT_REFUSED_RELATIVE:
-      if (sram_refusal_log_count("xkq:error code=frame-export reason=not-absolute\n") != 1) goto missed;
+      if (sram_refusal_log_count("superfriendo:error code=frame-export reason=not-absolute\n") != 1) goto missed;
       if (lstat(relative_target, &info) == 0 || errno != ENOENT) goto missed;
       break;
     case BOOT_EXPORT_AT_REFUSED_REPO:
-      if (sram_refusal_log_count("xkq:error code=frame-export reason=repo-path\n") != 1) goto missed;
+      if (sram_refusal_log_count("superfriendo:error code=frame-export reason=repo-path\n") != 1) goto missed;
       if (lstat(file_path, &info) == 0 || errno != ENOENT) goto missed;
       break;
     case BOOT_EXPORT_AT_REFUSED_SYMLINK:
-      if (sram_refusal_log_count("xkq:error code=frame-export reason=target-symlink\n") != 1) goto missed;
+      if (sram_refusal_log_count("superfriendo:error code=frame-export reason=target-symlink\n") != 1) goto missed;
       if (lstat(file_path, &info) != 0 || !S_ISLNK(info.st_mode)) goto missed;
       break;
     case BOOT_EXPORT_AT_SHORT:
@@ -3868,8 +3868,8 @@ delivery:
   return bits;
 }
 
-/* --case boot-audio-export: set XKQ_LIBRETRO_AUDIO_EXPORT_S16LE=<path> and
- * XKQ_LIBRETRO_AUDIO_EXPORT_RUNS=7, run the seven-frame boot session, unload to finalise, and require one
+/* --case boot-audio-export: set SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE=<path> and
+ * SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS=7, run the seven-frame boot session, unload to finalise, and require one
  * bounded raw S16LE stereo file equal to the concatenation of the seven frames' raw audio, no leftover
  * temp file, one cap line, and unchanged delivery. */
 static int run_boot_audio_export_case(const char *module_path, const char *fault_path,
@@ -3895,22 +3895,22 @@ static int run_boot_audio_export_case(const char *module_path, const char *fault
   fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
       api.api_version() != RETRO_API_VERSION) goto setup;
-  if (setenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE", audio_path, 1) != 0 ||
-      setenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS", "7", 1) != 0) goto setup;
+  if (setenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE", audio_path, 1) != 0 ||
+      setenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS", "7", 1) != 0) goto setup;
   if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
-    (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
-    (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
+    (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE");
+    (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS");
     goto setup;
   }
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
-  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
-  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS");
   api.unload_game();
   bits = check_boot_audio_export(audio_path, BOOT_FRAMES, &assertions_ran);
   if (bits != 0u || assertions_ran == 0) goto evidence;
   if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto evidence;
-  if (sram_refusal_log_count("xkq:audio-export capped runs=7\n") != 1) goto evidence;
-  if (sram_refusal_log_count("xkq:error code=audio-export") != 0) goto evidence;
+  if (sram_refusal_log_count("superfriendo:audio-export capped runs=7\n") != 1) goto evidence;
+  if (sram_refusal_log_count("superfriendo:error code=audio-export") != 0) goto evidence;
   printf("ok 1 - libretro.boot-audio-export\n");
   result = 0;
   goto cleanup;
@@ -4037,24 +4037,24 @@ static int run_boot_audio_export_control(const char *module_path, const char *fa
   if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
       api.api_version() != RETRO_API_VERSION) goto setup;
   if (control != BOOT_AUDIO_EXPORT_MISSING) {
-    if (setenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE", target, 1) != 0 ||
-        setenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS", runs_value, 1) != 0) goto setup;
+    if (setenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE", target, 1) != 0 ||
+        setenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS", runs_value, 1) != 0) goto setup;
   }
   if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) {
-    (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
-    (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
+    (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE");
+    (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS");
     goto setup;
   }
   if (control == BOOT_AUDIO_EXPORT_REJECT) api.set_audio_sample_batch(mock_boot_audio_reject);
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
-  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
-  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS");
   api.unload_game();
   switch (control) {
     case BOOT_AUDIO_EXPORT_MISSING:
       if (lstat(audio_path, &info) == 0 || errno != ENOENT) goto missed;
-      if (sram_refusal_log_count("xkq:error code=audio-export") != 0) goto missed;
-      if (sram_refusal_log_count("xkq:audio-export") != 0) goto missed;
+      if (sram_refusal_log_count("superfriendo:error code=audio-export") != 0) goto missed;
+      if (sram_refusal_log_count("superfriendo:audio-export") != 0) goto missed;
       if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_SHORT:
@@ -4079,7 +4079,7 @@ static int run_boot_audio_export_control(const char *module_path, const char *fa
       if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_REFUSED:
-      if (sram_refusal_log_count("xkq:error code=audio-export reason=repo-path\n") != 1) goto missed;
+      if (sram_refusal_log_count("superfriendo:error code=audio-export reason=repo-path\n") != 1) goto missed;
       if (lstat(repo_path, &info) == 0 || errno != ENOENT) goto missed;
       if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
       break;
@@ -4087,7 +4087,7 @@ static int run_boot_audio_export_control(const char *module_path, const char *fa
       if (lstat(audio_path, &info) != 0) goto missed;
       bits = check_boot_audio_export(audio_path, expected_runs, &assertions_ran);
       if (bits != 0u || assertions_ran == 0) goto missed;
-      if (sram_refusal_log_count("xkq:audio-export capped runs=2\n") != 1) goto missed;
+      if (sram_refusal_log_count("superfriendo:audio-export capped runs=2\n") != 1) goto missed;
       if (!check_boot_audio(BOOT_SIGNAL_NONE)) goto missed;
       break;
     case BOOT_AUDIO_EXPORT_REJECT:
@@ -4217,11 +4217,11 @@ static size_t mock_synthetic_audio_batch(const int16_t *data, size_t frames) {
   return accepted;
 }
 
-static xkq_audio_desc synthetic_audio_desc(uint32_t samples) {
-  xkq_audio_desc desc = {0};
-  desc.rate = XKQ_S0_AUDIO_RATE_HZ;
+static superfriendo_audio_desc synthetic_audio_desc(uint32_t samples) {
+  superfriendo_audio_desc desc = {0};
+  desc.rate = SUPERFRIENDO_S0_AUDIO_RATE_HZ;
   desc.channels = 2u;
-  desc.format = XKQ_AUDIO_FORMAT_S16LE_STEREO;
+  desc.format = SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO;
   desc.samples = samples;
   return desc;
 }
@@ -4240,11 +4240,11 @@ static int synthetic_video_is_sentinel(void) {
 }
 
 static int synthetic_video_vectors(mock_output_api *api) {
-  xkq_video_desc desc = {0};
+  superfriendo_video_desc desc = {0};
   uint32_t result;
   desc.width = MOCK_WIDTH;
   desc.height = MOCK_HEIGHT;
-  desc.format = XKQ_VIDEO_FORMAT_15BIT_LE;
+  desc.format = SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE;
   desc.stride = MOCK_RAW_STRIDE;
   memset(g_synthetic_video_raw, 0, sizeof g_synthetic_video_raw);
   memset(g_synthetic_video_xrgb, 0xa5, sizeof g_synthetic_video_xrgb);
@@ -4270,7 +4270,7 @@ static int synthetic_video_vectors(mock_output_api *api) {
   synthetic_video_fill_sentinel();
   if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES,
                          g_synthetic_video_xrgb, MOCK_PIXELS) != 1u || !synthetic_video_is_sentinel()) return 0;
-  desc.format = XKQ_VIDEO_FORMAT_15BIT_LE;
+  desc.format = SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE;
   synthetic_video_fill_sentinel();
   if (api->convert_video(&desc, g_synthetic_video_raw, MOCK_RAW_BYTES - 1u,
                          g_synthetic_video_xrgb, MOCK_PIXELS) != 2u || !synthetic_video_is_sentinel()) return 0;
@@ -4293,7 +4293,7 @@ static void synthetic_accept_script(const size_t *accepted, uint32_t count) {
 }
 
 static int synthetic_submit(mock_output_api *output, uint32_t frames) {
-  xkq_audio_desc desc = synthetic_audio_desc(frames);
+  superfriendo_audio_desc desc = synthetic_audio_desc(frames);
   if (!synthetic_append(frames)) return 0;
   return output->submit_audio(&desc, g_synthetic_audio_bytes, frames * 4u) != 0u;
 }
@@ -4346,7 +4346,7 @@ static int synthetic_audio_wrap_and_exhaustion(mock_output_api *output, mock_api
   synthetic_accept_script(none, (uint32_t)(sizeof none / sizeof none[0]));
   if (!synthetic_submit(output, 8192u) || !synthetic_submit(output, 8192u) || !synthetic_append(1u)) return 0;
   {
-    xkq_audio_desc desc = synthetic_audio_desc(1u);
+    superfriendo_audio_desc desc = synthetic_audio_desc(1u);
     if (output->submit_audio(&desc, g_synthetic_audio_bytes, 4u) != 0u) return 0;
   }
   output->get_audio_state(&head, &pending, &failed);
@@ -4356,7 +4356,7 @@ static int synthetic_audio_wrap_and_exhaustion(mock_output_api *output, mock_api
 }
 
 static int synthetic_audio_malformed_and_overaccept(mock_output_api *output, mock_api *api) {
-  xkq_audio_desc desc;
+  superfriendo_audio_desc desc;
   uint32_t head = 0u;
   uint32_t pending = 0u;
   uint32_t failed = 0u;
@@ -4487,7 +4487,7 @@ done:
 static int run_output_control(const char *mode, const char *module_path) {
   void *module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
   mock_output_api output;
-  xkq_video_desc desc = {0};
+  superfriendo_video_desc desc = {0};
   uint32_t result;
   int detected = 0;
   if (module == NULL || !load_output_api(module, &output)) {
@@ -4497,7 +4497,7 @@ static int run_output_control(const char *mode, const char *module_path) {
   }
   desc.width = MOCK_WIDTH;
   desc.height = MOCK_HEIGHT;
-  desc.format = XKQ_VIDEO_FORMAT_15BIT_LE;
+  desc.format = SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE;
   desc.stride = MOCK_RAW_STRIDE;
   memset(g_synthetic_video_raw, 0, sizeof g_synthetic_video_raw);
   g_synthetic_video_raw[0] = 0x1fu;
@@ -4531,22 +4531,22 @@ static int run_output_control(const char *mode, const char *module_path) {
 
 /* --case boot-fault-line MODULE FAULT_MODULE CONTENT: drive the session through the fault module so the
  * test-only formatter/record hooks and the session share one g_retro instance. Proves the two exact strings,
- * the too-small-capacity return, the shared record guard (emits once, silent for XKQ_FAULT_NONE), and the
+ * the too-small-capacity return, the shared record guard (emits once, silent for SUPERFRIENDO_FAULT_NONE), and the
  * reset-vs-load re-arm boundary. The real retro_run fault branch is not reachable without a guest fault, so
  * it stays not_tested; this hook exercises the same guard/format/emit helper it calls. */
 static int run_boot_fault_line_case(const char *module_path, const char *fault_path,
                                     const char *content_path) {
   static const char expected_first[] =
-      "xkq:fault code=1 stage=2 pc=008123 pbr=00 opcode=169 clock=123456789\n";
+      "superfriendo:fault code=1 stage=2 pc=008123 pbr=00 opcode=169 clock=123456789\n";
   static const char expected_second[] =
-      "xkq:fault code=2 stage=4 pc=000000 pbr=7e opcode=0 clock=0\n";
+      "superfriendo:fault code=2 stage=4 pc=000000 pbr=7e opcode=0 clock=0\n";
   void *module = NULL;
   void *fault_module = NULL;
   mock_api api;
   mock_fault_api fault;
   struct retro_game_info game = {0};
-  xkq_fault_info info;
-  xkq_fault_info none;
+  superfriendo_fault_info info;
+  superfriendo_fault_info none;
   size_t content_size = 0u;
   size_t logs_before;
   char out[256];
@@ -4569,8 +4569,8 @@ static int run_boot_fault_line_case(const char *module_path, const char *fault_p
 
   /* Pure formatter: two exact strings, zero-padded, newline-terminated. */
   memset(&info, 0, sizeof info);
-  info.code = XKQ_FAULT_UNIMPLEMENTED;
-  info.stage = XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED;
+  info.code = SUPERFRIENDO_FAULT_UNIMPLEMENTED;
+  info.stage = SUPERFRIENDO_FAULT_STAGE_CPU_UNIMPLEMENTED;
   info.pc = 0x008123u;
   info.pbr = 0x00u;
   info.opcode = 0xa9u;
@@ -4579,8 +4579,8 @@ static int run_boot_fault_line_case(const char *module_path, const char *fault_p
   if (fault.format_fault(&info, out, (uint32_t)sizeof out) != 1u) goto evidence;
   if (strcmp(out, expected_first) != 0) goto evidence;
   memset(&info, 0, sizeof info);
-  info.code = XKQ_FAULT_INVARIANT;
-  info.stage = XKQ_FAULT_STAGE_SCHED;
+  info.code = SUPERFRIENDO_FAULT_INVARIANT;
+  info.stage = SUPERFRIENDO_FAULT_STAGE_SCHED;
   info.pc = 0u;
   info.pbr = 0x7eu;
   info.opcode = 0u;
@@ -4590,8 +4590,8 @@ static int run_boot_fault_line_case(const char *module_path, const char *fault_p
   if (strcmp(out, expected_second) != 0) goto evidence;
   /* Too small for the line plus its NUL: returns 0 and leaves the buffer empty. */
   memset(&info, 0, sizeof info);
-  info.code = XKQ_FAULT_UNIMPLEMENTED;
-  info.stage = XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED;
+  info.code = SUPERFRIENDO_FAULT_UNIMPLEMENTED;
+  info.stage = SUPERFRIENDO_FAULT_STAGE_CPU_UNIMPLEMENTED;
   info.pc = 0x008123u;
   info.opcode = 0xa9u;
   info.clock = UINT64_C(123456789);
@@ -4599,7 +4599,7 @@ static int run_boot_fault_line_case(const char *module_path, const char *fault_p
   if (fault.format_fault(&info, small, (uint32_t)sizeof small) != 0u) goto evidence;
   if (small[0] != '\0') goto evidence;
 
-  /* Shared record guard: one emit, then silent; silent for XKQ_FAULT_NONE. */
+  /* Shared record guard: one emit, then silent; silent for SUPERFRIENDO_FAULT_NONE. */
   logs_before = g_mock.logs_used;
   if (fault.log_fault_record(&info) != 1u) goto evidence;
   if (strstr(&g_mock.logs[logs_before], expected_first) == NULL) goto evidence;
@@ -4607,7 +4607,7 @@ static int run_boot_fault_line_case(const char *module_path, const char *fault_p
   if (fault.log_fault_record(&info) != 0u) goto evidence;
   if (g_mock.logs_used != logs_before) goto evidence;
   memset(&none, 0, sizeof none);
-  none.code = XKQ_FAULT_NONE;
+  none.code = SUPERFRIENDO_FAULT_NONE;
   logs_before = g_mock.logs_used;
   if (fault.log_fault_record(&none) != 0u) goto evidence;
   if (g_mock.logs_used != logs_before) goto evidence;
@@ -4616,8 +4616,8 @@ static int run_boot_fault_line_case(const char *module_path, const char *fault_p
   if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) goto setup;
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
   memset(&info, 0, sizeof info);
-  info.code = XKQ_FAULT_INVARIANT;
-  info.stage = XKQ_FAULT_STAGE_SCHED;
+  info.code = SUPERFRIENDO_FAULT_INVARIANT;
+  info.stage = SUPERFRIENDO_FAULT_STAGE_SCHED;
   if (fault.log_fault_record(&info) != 1u) goto evidence;
   api.reset();
   logs_before = g_mock.logs_used;
@@ -4647,7 +4647,7 @@ cleanup:
 }
 
 /* --case boot-fault-absence MODULE FAULT_MODULE CONTENT: a clean run with every capture variable unset must
- * emit no xkq:fault line. This is the negative assertion beside the positive boot-fault-line case. */
+ * emit no superfriendo:fault line. This is the negative assertion beside the positive boot-fault-line case. */
 static int run_boot_fault_absence_case(const char *module_path, const char *fault_path,
                                        const char *content_path) {
   void *module = NULL;
@@ -4660,10 +4660,10 @@ static int run_boot_fault_absence_case(const char *module_path, const char *faul
   g_case_mode = 1u;
   reset_mock_state(MOCK_INPUT_PASS);
   reset_boot_capture();
-  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
-  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
-  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
-  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS");
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto setup;
   g_content_size = content_size;
@@ -4674,7 +4674,7 @@ static int run_boot_fault_absence_case(const char *module_path, const char *faul
   if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) goto setup;
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
   api.unload_game();
-  if (strstr(g_mock.logs, "xkq:fault ") != NULL) goto evidence;
+  if (strstr(g_mock.logs, "superfriendo:fault ") != NULL) goto evidence;
   printf("ok 1 - libretro.boot-fault-absence\n");
   result = 0;
   goto cleanup;
@@ -4750,11 +4750,11 @@ static int run_boot_unset_identity_case(const char *module_path, const char *fau
   g_case_mode = 1u;
   reset_mock_state(MOCK_INPUT_PASS);
   reset_boot_capture();
-  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
-  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
-  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
-  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
-  (void)unsetenv("XKQ_LIBRETRO_LOG_STDERR");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_LOG_STDERR");
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto setup;
   g_content_size = content_size;
@@ -4776,10 +4776,10 @@ static int run_boot_unset_identity_case(const char *module_path, const char *fau
   get_allocator_state(&fault, &attempts_a, &allocations, &frees, &live_allocations, &live_bytes, &errors);
   if (attempts_a == 0u || live_allocations != 0u || live_bytes != 0u || errors != 0u) goto evidence;
   if (dir_has_regular_file(scratch_dir, "") != 0) goto evidence;
-  if (strstr(g_mock.logs, "xkq:fault ") != NULL) goto evidence;
-  if (strstr(g_mock.logs, "xkq:audio-export") != NULL) goto evidence;
-  if (strstr(g_mock.logs, "xkq:error code=frame-export") != NULL) goto evidence;
-  if (strstr(g_mock.logs, "xkq:error code=audio-export") != NULL) goto evidence;
+  if (strstr(g_mock.logs, "superfriendo:fault ") != NULL) goto evidence;
+  if (strstr(g_mock.logs, "superfriendo:audio-export") != NULL) goto evidence;
+  if (strstr(g_mock.logs, "superfriendo:error code=frame-export") != NULL) goto evidence;
+  if (strstr(g_mock.logs, "superfriendo:error code=audio-export") != NULL) goto evidence;
   if (g_mock.video_calls != BOOT_FRAMES || g_mock.duplicate_video_calls != 0u) goto evidence;
   if (g_boot.audio_offered_frames != expected_audio_frames ||
       g_boot.audio_accepted_frames != expected_audio_frames) goto evidence;
@@ -4794,14 +4794,14 @@ static int run_boot_unset_identity_case(const char *module_path, const char *fau
   if (!boot_export_prepare_repo_path(refused_target)) goto setup;
   written = snprintf(refused_env, sizeof refused_env, "%s/refused@3", scratch_dir);
   if (written < 0 || (size_t)written >= sizeof refused_env) goto setup;
-  if (setenv("XKQ_LIBRETRO_FRAME_EXPORT_AT", refused_env, 1) != 0) goto setup;
+  if (setenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT", refused_env, 1) != 0) goto setup;
   fault.reset_allocator();
   if (!boot_begin_session(&api, &game, MOCK_INPUT_PASS)) goto setup;
   for (run = 0u; run < BOOT_FRAMES; ++run) run_mock(&api);
   api.unload_game();
   get_allocator_state(&fault, &attempts_b, &allocations, &frees, &live_allocations, &live_bytes, &errors);
   if (attempts_a != attempts_b || errors != 0u) goto evidence;
-  if (sram_refusal_log_count("xkq:error code=frame-export reason=repo-path\n") != 1) goto evidence;
+  if (sram_refusal_log_count("superfriendo:error code=frame-export reason=repo-path\n") != 1) goto evidence;
   if (dir_has_regular_file(scratch_dir, "refused") != 0) goto evidence;
   if (g_mock.video_calls != BOOT_FRAMES || g_mock.duplicate_video_calls != 0u) goto evidence;
 
@@ -4825,7 +4825,7 @@ cleanup:
 }
 
 /* --case boot-save-state MODULE FAULT_MODULE CONTENT: the exact module returns 528476 for a loaded
- * ROM-only LoROM machine, serializes the xkq-save-v1 header, refuses every reachable bad save state
+ * ROM-only LoROM machine, serializes the superfriendo-save-v1 header, refuses every reachable bad save state
  * without changing the machine, and a serialize/unserialize round trip at an advance boundary
  * reproduces the following four frames' XRGB and audio digests exactly. --case
  * boot-save-state-control MODULE FAULT_MODULE CONTENT MODE runs the same case with exactly one expected
@@ -4948,11 +4948,11 @@ static int run_boot_save_state_case(const char *module_path, const char *fault_p
   reset_mock_state(MOCK_INPUT_PASS);
   reset_boot_capture();
   reset_save_state_capture();
-  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_RGB565");
-  (void)unsetenv("XKQ_LIBRETRO_FRAME_EXPORT_AT");
-  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_S16LE");
-  (void)unsetenv("XKQ_LIBRETRO_AUDIO_EXPORT_RUNS");
-  (void)unsetenv("XKQ_LIBRETRO_LOG_STDERR");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_LOG_STDERR");
   if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
       content_size > (size_t)UINT32_MAX) goto setup;
   g_content_size = content_size;
@@ -4984,14 +4984,14 @@ static int run_boot_save_state_case(const char *module_path, const char *fault_p
   for (run = 0u; run < 3u; ++run) save_state_run(&api);
   if (g_save_state.errors != 0u) goto evidence;
 
-  /* (c) The size query is exactly XKQ_S0_SNAPSHOT_BYTES for a loaded ROM-only LoROM machine. */
+  /* (c) The size query is exactly SUPERFRIENDO_S0_SNAPSHOT_BYTES for a loaded ROM-only LoROM machine. */
   {
     size_t size = api.serialize_size();
     size_t expect_size = control_size ? 0u : (size_t)SAVE_STATE_BYTES;
     if (size != expect_size) goto evidence;
   }
 
-  /* (d) Serialize the snapshot and pin the xkq-save-v1 header fields. */
+  /* (d) Serialize the snapshot and pin the superfriendo-save-v1 header fields. */
   if (!api.serialize(g_save_state_snapshot, SAVE_STATE_BYTES)) goto evidence;
   if (!save_state_header_ok(g_save_state_snapshot)) goto evidence;
 
@@ -5041,7 +5041,7 @@ static int run_boot_save_state_case(const char *module_path, const char *fault_p
   if (!api.load_game(&game)) goto setup;
   if (api.unserialize(g_save_state_snapshot, SAVE_STATE_BYTES) != false) goto evidence;
   if (strstr(&g_mock.logs[log_position],
-             "xkq:error code=unserialize status=UNSUPPORTED reason=snapshot.content\n") == NULL)
+             "superfriendo:error code=unserialize status=UNSUPPORTED reason=snapshot.content\n") == NULL)
     goto evidence;
   api.unload_game();
 
@@ -5062,7 +5062,7 @@ static int run_boot_save_state_case(const char *module_path, const char *fault_p
   if (api.serialize(g_save_state_tail, SAVE_STATE_BYTES) != false) goto evidence;
   if (api.unserialize(g_save_state_snapshot, SAVE_STATE_BYTES) != false) goto evidence;
   if (strstr(&g_mock.logs[log_position],
-             "xkq:error code=unserialize status=UNSUPPORTED reason=snapshot.sram-unsupported\n") == NULL)
+             "superfriendo:error code=unserialize status=UNSUPPORTED reason=snapshot.sram-unsupported\n") == NULL)
     goto evidence;
   api.unload_game();
 
@@ -5170,7 +5170,7 @@ int main(int argc, char **argv) {
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: xkq_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-save-state MODULE FAULT_MODULE CONTENT | --case boot-save-state-control MODULE FAULT_MODULE CONTENT size|roundtrip|battery|refusal|no-session | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: superfriendo_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-save-state MODULE FAULT_MODULE CONTENT | --case boot-save-state-control MODULE FAULT_MODULE CONTENT size|roundtrip|battery|refusal|no-session | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;
@@ -5202,7 +5202,7 @@ int main(int argc, char **argv) {
     return 1;
   }
   api.get_system_info(&system);
-  if (system.library_name == NULL || strcmp(system.library_name, "xkq") != 0 ||
+  if (system.library_name == NULL || strcmp(system.library_name, "Superfriendo") != 0 ||
       system.library_version == NULL || strcmp(system.library_version, "experimental local core") != 0 ||
       system.valid_extensions == NULL || strcmp(system.valid_extensions, "sfc|smc") != 0 ||
       system.need_fullpath || system.block_extract) {

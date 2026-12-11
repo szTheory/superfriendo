@@ -41,7 +41,7 @@ visible; `retired` rows are silent. Relative paths are relative to the repositor
 
 `--inventory`, `--checks-dir` and `--out` exist so the self-test can drive the real
 runner against synthetic inventories. Normal use never sets them. The out directory is
-wiped at the start of every run, but only if it is empty or carries the `.xkq-check-out`
+wiped at the start of every run, but only if it is empty or carries the `.superfriendo-check-out`
 sentinel this command writes when it creates it, or holds only what this command or a standalone
 check script leaves (`work/`, run-id directories). Any other non-empty directory is refused with
 exit 2 and left untouched, as is one that contains the repository.
@@ -90,7 +90,7 @@ cannot satisfy that authority boundary.
 ## Installed headless runner (Phase 4)
 
 The required `runner-output` row runs `/bin/bash checks/runner-output.sh` with a
-180-second timeout. It invokes the genuinely moved installed `xkq-run`, asserts
+180-second timeout. It invokes the genuinely moved installed `superfriendo-run`, asserts
 the original S0 guest result, and checks the separate progress, raw video, raw
 audio and descriptor files. In the canonical run it reuses the relocation package
 and S0 fixture only when the receipt, source tree and producer rows identify that
@@ -100,7 +100,7 @@ then removes the completion manifest from a copied output and requires the
 completion check to fail with `runner.output`. See [runner CLI and output files](runner.md).
 
 The required `fault-provenance` row runs `/bin/bash checks/fault-provenance.sh`
-with a 120-second timeout. The uninstalled `XKQ_REPLAY_TESTS` consumer runs
+with a 120-second timeout. The uninstalled `SUPERFRIENDO_REPLAY_TESTS` consumer runs
 `--fault-selftest`: it loads a real S0 machine and drives the production
 advance-failure function (`runner_advance_failure`) with a forced first-fault
 record, then asserts exactly one deterministic
@@ -142,7 +142,7 @@ fields: `status`, `decision`, `owner_reply_date`, `owner_reply`, `profile_id`,
 `profile_sha256`, `machine_audio_scope`, and `observer_evidence`.
 
 `/bin/bash checks/installed-runner.sh --selftest` proves the installed sanitized
-runner and a separately configured sanitized `xkq-replay` consumer against the
+runner and a separately configured sanitized `superfriendo-replay` consumer against the
 same original S0 recording. It requires the original prefix to be absent and
 the imported library and invoked runner to live below `prefix-moved`; it compares
 semantic assertion names, all three replay digests and SHA-256 hashes of the raw
@@ -300,14 +300,14 @@ inventory and id list at `HEAD` and, with `--base-ref REF` (CI: the target branc
 The existing required `facade-imports` row checks the compiled facade against the
 plain core object, the memory-primitive allowlist and the facade section allowlist.
 Core imports pass only when the plain core defines them and their names do not
-begin `xkq_core_debug_`. A debug-hook import fails with
+begin `superfriendo_core_debug_`. A debug-hook import fails with
 `FINDING facade.debug-import` and `FAIL-REASON: facade.debug-import`; other
 unlisted imports keep the `facade.import-unlisted` reason. The section check
 continues to reject mutable facade state.
 
 Its existing `--control` path retains the allow-minus-memset, `printf` and
 `clock_gettime` plants and adds `debug-reference`. That plant compiles a temporary
-facade reference to the real `xkq_core_debug_set_flat`, verifies the symbol is
+facade reference to the real `superfriendo_core_debug_set_flat`, verifies the symbol is
 defined by the plain core object, and requires the exact `facade.debug-import`
 reason. The combined control still uses the existing inventory row and returns
 its existing `facade.import-unlisted` control token only when all four plants
@@ -341,7 +341,7 @@ row, `identity-validate`, with `scripts/lib/identity.sh` (`identity_write`). It 
 results of the run to the exact source, build, fixture and profile (FND-04, D-23, D-24).
 
 - Format: `key=value` lines, `LC_ALL=C` sorted, except that the first line is always
-  `format=xkq-run-identity-v1` (the id comes from `docs/identifiers.tsv`).
+  `format=superfriendo-run-identity-v1` (the id comes from `docs/identifiers.tsv`).
 - Keys: `source_commit`, `worktree`, `source_tree_sha256`, `tool.bash`, `tool.cc`, `tool.cmake`,
   `tool.ninja`, `tool.llvm21`, `tool.git`, `tool.os`, `tool.sha256`, `profile_id`, `seed`,
   `seed_source`, `power_on_policy`, `check_inventory_sha256`, one `check.ID=OUTCOME` per executed
@@ -538,10 +538,10 @@ Every `SWEEP` line includes the model's `sync_policy`.
 
 Configuration and precondition variables used by these rows:
 
-- `XKQ_BUILD_TESTS` enables the uninstalled white-box test targets; it defaults to OFF.
-- `XKQ_SSTS65816_DIR` changes the ignored destination for the locally fetched full vector set.
-- `XKQ_SWEEP_N` changes the scheduled sweep's generated seed count; the default is 4096.
-- `XKQ_G3_ROOT` points the fixture precondition scripts at a temporary repository copy for their negative controls.
+- `SUPERFRIENDO_BUILD_TESTS` enables the uninstalled white-box test targets; it defaults to OFF.
+- `SUPERFRIENDO_SSTS65816_DIR` changes the ignored destination for the locally fetched full vector set.
+- `SUPERFRIENDO_SWEEP_N` changes the scheduled sweep's generated seed count; the default is 4096.
+- `SUPERFRIENDO_G3_ROOT` points the fixture precondition scripts at a temporary repository copy for their negative controls.
 
 ## Phase 4 scheduled rows
 
@@ -566,13 +566,13 @@ does not establish a hardware profile. The scheduled evidence and Phase 2 succes
 Phase 4 backlog (D-35): the registry check does not yet report `names.unregistered` when a consumed identifier lacks
 a registry entry; keep that enforcement gap visible and add the cross-reference check in Phase 4.
 
-- `core-tests` (`checks/core-tests.sh`) builds `xkq-core-tests` sanitized through `scripts/lib/coretests.sh`, runs
+- `core-tests` (`checks/core-tests.sh`) builds `superfriendo-core-tests` sanitized through `scripts/lib/coretests.sh`, runs
   every listed case on its own, and diffs the executed names with `checks/core-tests.expected` (no auto-bless). Its
   control plants one violation of each structural rule below in temp copies of `tests/core`, then appends one extra
   name to the expected list and requires `coretest.inventory`. Other tokens: `coretest.core-recompiled`,
   `coretest.unchecked-read`, `coretest.plant-undetected`, `coretest.build`, `coretest.crash`, and `coretest.CASE`
   for a failing case (a pack invariant break reads `coretest.CASE pack-invariant addr=... pack=... reason=N`).
-- Option `XKQ_BUILD_TESTS` (CMake, default OFF): adds `tests/core` (`xkq-core-tests`, later `xkq-cpu-vectors`). The
+- Option `SUPERFRIENDO_BUILD_TESTS` (CMake, default OFF): adds `tests/core` (`superfriendo-core-tests`, later `superfriendo-cpu-vectors`). The
   test executables are never installed and never registered with CTest, and `checks/build-relocate.sh` does not set
   the option, so the installed package is unchanged. Only `scripts/lib/coretests.sh` turns it on.
 - Helper `scripts/lib/coretests.sh` (`coretests_build`): configures and builds the test executables with ASan and
@@ -590,10 +590,10 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
   `cpu.opinfo-matches-tsv`) into a `mktemp -d` root per mutant, requires the
   single-line `old` text to occur exactly once (`mutants.not-applied <id> found N`; an unchanged file and a copy that
   does not build are `mutants.not-applied` too), substitutes it, rebuilds unsanitized at `-O0` (the core object with the
-  purity flags, the hosted `xkq-core-tests` from every `tests/core/*.c` except `cpu_vectors.c` and `vecjson.c`, so
+  purity flags, the hosted `superfriendo-core-tests` from every `tests/core/*.c` except `cpu_vectors.c` and `vecjson.c`, so
   cases added later are picked up without editing the script) and runs every listed case on its own. The `expect`
   grammar is `suite=SPEC[;suite=SPEC]`; suite `core` takes a comma list of case names or `-`; suites `mini` and `sample`
-  (plan 02-13) take `ops:XX[,YY]` or `-`: the runner builds `xkq-cpu-vectors` from the same temp copy (unsanitized `-O0`,
+  (plan 02-13) take `ops:XX[,YY]` or `-`: the runner builds `superfriendo-cpu-vectors` from the same temp copy (unsanitized `-O0`,
   `cpu_vectors.c vecjson.c sha256.c`, only when a row names such a suite), runs it with `--report-failing` on the live vector
   file with the live ratchet and pins (and the waivers for the sample), and requires the failing tests to be exactly every
   test of that file whose opcode (the first two characters of the test name) is listed, so a mutant must trigger on every test
@@ -609,7 +609,7 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
   and exits 1 with `mutants.survived`. Nothing is written under the repository. Current mutants: `bus-double-charge`,
   `bus-ignore-hold`, `bus-alias-ppu1-cpu`, `bus-driven-ff-unmapped`, `bus-hold-changes-latch`, `poweron-skip-wram-byte`
   (plan 02-02: the WRAM fill of power-on stops one byte early; only `power.ref-crosscheck` fails), `none`. Plan 02-07 re-derived the declared `core=` sets of `bus-double-charge`, `bus-driven-ff-unmapped` and `bus-drop-emx` against its thirteen new cases (comment block in `checks/mutants.tsv`).
-- `power-on-golden` (`checks/power-on-golden.sh`, plan 02-02): runs the sanitized `xkq-core-tests power-dump --seed S`
+- `power-on-golden` (`checks/power-on-golden.sh`, plan 02-02): runs the sanitized `superfriendo-core-tests power-dump --seed S`
   for every distinct seed of `fixtures/seed/golden-v1.tsv` (3 seeds, 13 fields each), requires
   `power_on_policy=poweron-v1` and compares every golden row field by field; the first difference prints
   `FAIL-REASON: poweron.stream-changed seed=S field=F expected=E got=G`. The golden values were derived outside the core
@@ -629,7 +629,7 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
 - Purity plants (rows `core-purity-mutations`): `fn-table` (a const function-pointer table; only the ELF section
   layer sees it) and `cross-file-call` (an extern call of a core name defined elsewhere, which the unity root
   forbids) join the first six; each is detected on every format where it exists.
-- Run record and identity keys (plan 02-14, D-28): `xkq-core-tests record [--seed HEX16] [--fill HH]` powers the core
+- Run record and identity keys (plan 02-14, D-28): `superfriendo-core-tests record [--seed HEX16] [--fill HH]` powers the core
   on with the canonical seed `0123456789abcdef` (`seed_source=fixed`) or the given one (`cli`) and prints plain
   `key=value` lines: `seed`, `seed_source`, `power_on_policy`, `power_on_override` (`none`, or `fill:hh` when the
   test-only `--fill` is given; the harness applies the fill to WRAM after power-on, the core has no such input),
@@ -647,7 +647,7 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
   each token (else `identity.plant-undetected`, exit 1); its first failing token afterwards stays `identity.build-id`.
 - Purity layer `source-seed` (plan 02-14, D-27, `purity.seed-stored`): over `c/core/*.c|*.h|*.inc` except
   `power_on.inc`, `l0_core.c` and `l0_core.h`, a non-comment line holding the whole word `seed` fails unless it names
-  `xkq_core_sys_power_on(`; the seed is consumed by power-on and stored nowhere. This is the one source-text rule of
+  `superfriendo_core_sys_power_on(`; the seed is consumed by power-on and stored nowhere. This is the one source-text rule of
   core-purity (the others judge compiled objects). The opcode scan also flags `rdrand` and `rdseed` (objdump prints
   `rdrandq`, so the pattern takes a size suffix) and both compile lines carry `-Werror=date-time`.
 - Purity plants added by plan 02-14 (rows `core-purity-mutations`): `entropy-call` (extern `getentropy`) and
@@ -673,13 +673,13 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
   and refuses 256 or more two-digit hex literals in the committed file (`cpu-tables.hex-heavy`: the rights detector
   flags 2048 per file and this file has no ledger exemption, so the generator writes decimal). The control flips byte 31
   of the second generation and must fail with `cpu-tables.nonrepro`. The core-tests case `cpu.opinfo-matches-tsv`
-  reads `docs/cpu/opcodes.tsv` and compares all 256 rows with `xkq_core_cpu_opinfo` and the two name accessors, so the
+  reads `docs/cpu/opcodes.tsv` and compares all 256 rows with `superfriendo_core_cpu_opinfo` and the two name accessors, so the
   document is checked end to end into the core object.
 - `cpu-mini-vectors` (`checks/cpu-vectors.sh --set mini`, plan 02-04; CPU-01, CPU-02, D-19, D-21): runs the sanitized
-  `xkq-cpu-vectors` (`tests/core/cpu_vectors.c` with the strict parser `tests/core/vecjson.[ch]`, built by
-  `scripts/lib/coretests.sh` next to `xkq-core-tests`) over the 24 original hand-derived vectors of
+  `superfriendo-cpu-vectors` (`tests/core/cpu_vectors.c` with the strict parser `tests/core/vecjson.[ch]`, built by
+  `scripts/lib/coretests.sh` next to `superfriendo-core-tests`) over the 24 original hand-derived vectors of
   `fixtures/cpu/mini-vectors.jsonl` (derivations in `docs/cpu/mini-vectors.md`, ledger row `cpu-mini-vectors`). Runner
-  CLI: `xkq-cpu-vectors --vectors FILE --implemented FILE --pins FILE --set NAME [--max-fail N] [--report-failing]
+  CLI: `superfriendo-cpu-vectors --vectors FILE --implemented FILE --pins FILE --set NAME [--max-fail N] [--report-failing]
   [--waivers FILE] [--no-pins]` (the last two arrived with plan 02-06);
   the script adds `--control`. Per test the runner sets the registers and RAM in flat mode, steps the core, and compares
   in this order: `fault`, `cycles.count`, each cycle's address, value (a null value must be a NOMEM cycle) and pin
@@ -730,7 +730,7 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
   timing, open bus, interrupts or WAI/STP, and they are one author's emulator model rather than hardware captures.
 - `ssts65816-upstream-pin` and `cpu-vectors-full` (scheduled, L1; plan 02-06): they need the full set, which only
   `scripts/ssts65816-fetch.sh [--dest DIR] [--write-manifest PATH]` writes (about 0.5 GB download, about 3.5 GB
-  unpacked, into `${XKQ_SSTS65816_DIR:-build/third-party/ssts-65816}`, git-ignored; never called by
+  unpacked, into `${SUPERFRIENDO_SSTS65816_DIR:-build/third-party/ssts-65816}`, git-ignored; never called by
   `scripts/check.sh`; it lists the archive before extraction and refuses any entry outside the single pinned top
   directory, with `..`, absolute, or that is not a regular file or directory, and verifies the licence hash, the
   aggregate anchor and the 512 per-file hashes before moving the tree into place; `--check-archive TARBALL` runs the
@@ -760,8 +760,8 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
 
 ### Reset sequence and the first mode and flag instructions (plan 02-12)
 
-- `xkq_core_sys_power_on` sets `pend` bit 0 (the reset request: power-on state, not a debug hook; `xkq_core_debug_set_regs`
-  clears it, so no vector runs a reset). The first `xkq_core_cpu_step` then runs the reset group of `docs/cpu/recipes.tsv`
+- `superfriendo_core_sys_power_on` sets `pend` bit 0 (the reset request: power-on state, not a debug hook; `superfriendo_core_debug_set_regs`
+  clears it, so no vector runs a reset). The first `superfriendo_core_cpu_step` then runs the reset group of `docs/cpu/recipes.tsv`
   (group 22a in emulation mode, 7 cycles): two internal reads at PBR:PC, three stack cycles that are reads (datasheet note 10,
   no write record, WRAM unchanged), and the vector bytes at `$00FFFC` and `$00FFFD` with VPB. Registers: D = DBR = PBR = 0,
   E = 1, M = X = 1, I = 1, D flag 0, index high bytes 0, S = `$0100 | ((SL - 3) & $FF)`; it also clears WAI/STP and its own
@@ -783,7 +783,7 @@ a registry entry; keep that enforcement gap visible and add the cross-reference 
   twin: `ran = <set>.tests`, `fail=0`, `ratchet = pinned.<set>.unimplemented`, `pass = ran - ratchet`, derived from
   `checks/cpu-vectors.pins` and `checks/cpu-implemented.txt`, so the expectation moves with the ratchet and is never read from
   a run). Then every variant of `controls.txt` is built at run time from the live `mini` or `sample` file with awk, refused when
-  the copy equals the file (`cpuctl.unchanged`), and run through the same `xkq-cpu-vectors` command as `cpu-vectors.sh`: it must
+  the copy equals the file (`cpuctl.unchanged`), and run through the same `superfriendo-cpu-vectors` command as `cpu-vectors.sh`: it must
   exit 1 with the declared token (default `cpu.vector-mismatch`) and exactly one `FAIL name=` line naming the expected test and
   field (`*` matches any field). Grammar: `variant NAME set=mini|sample mutate=KIND target="TEST" expect="TEST" field=FIELD`
   (or `token=TOKEN` for file-level kinds); kinds `final-reg:REG`, `final-ram`, `cycle-addr:I`, `cycle-value:I`, `cycle-dir:I`,
@@ -941,7 +941,7 @@ emulator; `scenario-replay` below does.
 
 Owner-local because the ROM is generated-build-only (it needs the git-ignored pinned cc65 prefix; no ROM is committed), so no
 required-lane row can replay it. Expectation grammar added by 06-06 (`consumer/expect.h`): `guest.wram.ADDR.WIDTH` (S0 only, WRAM
-offset in lowercase hex below 0x20000, width 1 to 4 bytes, little-endian, read through `xkq_read_wram` after the final advance); a
+offset in lowercase hex below 0x20000, width 1 to 4 bytes, little-endian, read through `superfriendo_read_wram` after the final advance); a
 `guest.wram` assertion now counts as the semantic guest assertion an S0 run requires (the `expect.guest-verdict` refusal stays for
 an S0 expectation with neither a verdict nor a WRAM assertion); `video.fN.px(X,Y)` accepts N below 1024 (only `video.fN.w/h` stay
 bounded to 64 frames). `REC_MAX_END` is now 100,000,000 units (about 280 NTSC frames of master clocks): `end=100000001` is refused
@@ -1018,9 +1018,9 @@ a 1-minute load under 4 at start. Logs are local (ignored). Candidate ae19a05 fo
 | id | lane | rung | timeout_s | control token | what it catches |
 |----|------|------|-----------|---------------|-----------------|
 | fuzz-recording-parser | scheduled | L0 | 160 | `fuzz.planted-oob` | a seeded structure-aware input makes the recording parser, the ROM header validator or facade load crash, hang, return a refusal id outside the closed allowlist, refuse differently on repeat, change observable state on a refused load, allocate on a refusal, leak after destroy, or break the recording round trip |
-| fuzz-snapshot-parser | scheduled | L0 | 128 | `fuzz.planted-oob` | hostile snapshot bytes make `xkq_restore` crash, hang, leak, allocate, return a refusal id outside the closed allowlist, change the machine on a refusal, accept an input that does not re-serialise byte-identical, or make two machines restored from the same bytes diverge (plan 11-05; see "Phase 11 snapshot fuzz"; no claim cites it) |
+| fuzz-snapshot-parser | scheduled | L0 | 128 | `fuzz.planted-oob` | hostile snapshot bytes make `superfriendo_restore` crash, hang, leak, allocate, return a refusal id outside the closed allowlist, change the machine on a refusal, accept an input that does not re-serialise byte-identical, or make two machines restored from the same bytes diverge (plan 11-05; see "Phase 11 snapshot fuzz"; no claim cites it) |
 
-`fuzz-recording-parser` (plan 10-02, HRD-02) is `checks/fuzz-parsers.sh` over the in-tree driver `tests/fuzz/xkq_fuzz.c`: seeded
+`fuzz-recording-parser` (plan 10-02, HRD-02) is `checks/fuzz-parsers.sh` over the in-tree driver `tests/fuzz/superfriendo_fuzz.c`: seeded
 splitmix64 (the stream and the stated test vector are checked at start), structure-aware mutators over original seed inputs only
 (`fixtures/l0/good.xkqr`, the single-mutation files of `consumer/tests/bad-recordings.sh`, a 65-digit `content_sha256` variant, the five
 S0 images of `ensure_s0_fixtures`, the 32-byte `diag-l0` content of `scripts/gen-l0.sh`; no third-party seed, no ledger row), built with
@@ -1028,17 +1028,17 @@ direct Apple clang `-fsanitize=address,undefined -fno-sanitize-recover=all` into
 toolchain pin. The row is run standalone (`/bin/bash checks/fuzz-parsers.sh`, then `--control`), never as part of
 `scripts/check.sh --lane scheduled`, which also contains `wasm-digest` and an 84 MB third-party fetch.
 
-Default seed 20261202; iterations rec 300000, header 60000, facade 8000 (`XKQ_FUZZ_SEED`, `XKQ_FUZZ_N` override). The reach gate prints one
+Default seed 20261202; iterations rec 300000, header 60000, facade 8000 (`SUPERFRIENDO_FUZZ_SEED`, `SUPERFRIENDO_FUZZ_N` override). The reach gate prints one
 `REACH` line per allowlist id: every id has a count above zero or is declared unreachable by the driver with its reason (three ids:
 `snes.header-truncated`, dominated by the two size gates; `snes.null-content` on the facade and `snes.null-envelope`, never passed
-through `xkq_load`), and every target has accepted inputs (facade: both profiles), else `fuzz.reach-gap`. A new refusal literal in the
+through `superfriendo_load`), and every target has accepted inputs (facade: both profiles), else `fuzz.reach-gap`. A new refusal literal in the
 sources fails the preflight `fuzz.allowlist-drift` until the driver list is updated (a consistency check, not evidence).
 
 Control (`--control`): the plants are applied to a `mktemp -d` copy of `c/`, `consumer/`, `include/` and `tests/fuzz/` (each old text
 counted exactly once, else `ENV:`), the unmodified driver is relinked against the planted translation unit, and each must die under a
 sanitizer: the recording plant (`if (n != want) return 1;` becomes `if (n == 0u) return 1;` in `consumer/recording.c`) is first reached at
 index 20 of the default seed (stack-buffer-overflow in `parse_hex`), the header plant (the minimum-size guard and the truncated-header
-guard of `xkq_core_snes_validate` both dropped in `c/core/sys.c`) at index 9 (heap-buffer-overflow in `xkq_core_snes_validate`); the
+guard of `superfriendo_core_snes_validate` both dropped in `c/core/sys.c`) at index 9 (heap-buffer-overflow in `superfriendo_core_snes_validate`); the
 header plant also aborts the facade target (index 2), and each plant leaves the other target clean (checked by hand). A third scenario drops
 `recording.syntax` from the allowlist and requires `FUZZ-FAIL fuzz.unknown-refusal` (first at index 4), and the clean build must pass at the
 same seed and budget. All four met gives `FAIL-REASON: fuzz.planted-oob`; a missing abort gives `fuzz.control-passed` (shown once by hand by
@@ -1119,19 +1119,19 @@ Plan 10-05 follow-up candidate 771c2c3 (clean tree): required lane PASS 49/49, `
 
 ## Phase 11 snapshot format (plan 11-01, STA-01)
 
-The S0 machine snapshot (format id `xkq-save-v1`, registry rows `save_magic`, `save_ext`, `snapshot_format`, `digest_domain_state` in `docs/identifiers.tsv`) is
+The S0 machine snapshot (format id `superfriendo-save-v1`, registry rows `save_magic`, `save_ext`, `snapshot_format`, `digest_domain_state` in `docs/identifiers.tsv`) is
 experimental: no ABI promise and no cross-version promise (a restore of any other version is refused). Code: `c/core/snap.inc` (header, CRC-32C, staged restore),
-two facade entries `xkq_snapshot` and `xkq_restore` that only loop and map statuses, contract text in `include/xkq/xkq.h`.
+two facade entries `superfriendo_snapshot` and `superfriendo_restore` that only loop and map statuses, contract text in `include/superfriendo/superfriendo.h`.
 
 - Layout: 64-byte header (magic `XKQS`, version byte 1, three zero bytes, header_len, 24-byte NUL-padded profile id `s0-ntsc-lorom`, content size, content CRC-32C, the
-  three facade-only scalars, payload_len), then the exact bytes of `xkq_core_sys_write_state` (528408 for S0), then a 4-byte CRC-32C trailer: 528476 bytes. The payload
+  three facade-only scalars, payload_len), then the exact bytes of `superfriendo_core_sys_write_state` (528408 for S0), then a 4-byte CRC-32C trailer: 528476 bytes. The payload
   section table is `consumer/state_layout.h`, derived by hand and sum-checked by case `snap.layout-sum`.
 - Refusal ids: `snapshot.magic`, `snapshot.version`, `snapshot.length`, `snapshot.crc`, `snapshot.profile`, `snapshot.content`, `snapshot.trailing` (structural, plan 11-01),
   `snapshot.reserved`, `snapshot.field`, `snapshot.fault` (zero words, `pad0` in {0,4}, CPU ranges; the complete per-field range table is plan 11-02) and `snapshot.facade`
   (plan 11-02). Check order: size, trailer CRC, header fields, payload validation, commit; a refusal changes nothing.
-- Excluded from the payload by design and reset by every restore to their `xkq_core_sys_init` values: trace ring, `trace_count`, `trace_mark`, `trace_fold`,
+- Excluded from the payload by design and reset by every restore to their `superfriendo_core_sys_init` values: trace ring, `trace_count`, `trace_mark`, `trace_fold`,
   `trace_overflow`, `sync_policy`, `snes_line_obj_color`, `snes_line_obj_prio`, `snes_ppu_math_pad`, `snes_reserved0`, `snes_reserved`, `snes_apu_pad`, and the
-  Phase 31 first-fault provenance block `fault_code`, `fault_stage`, `fault_pc`, `fault_pbr`, `fault_opcode`, `fault_clock`, `cpu_opcode`, `fault_pad`. `sizeof(xkq_core_sys)` is
+  Phase 31 first-fault provenance block `fault_code`, `fault_stage`, `fault_pc`, `fault_pbr`, `fault_opcode`, `fault_clock`, `cpu_opcode`, `fault_pad`. `sizeof(superfriendo_core_sys)` is
   pinned at 529792 by a `_Static_assert` in `c/core/sys.h` and by case `snap.size-pin`: a struct change needs a format-version decision and a write_state/read_state edit.
 - Binding: CRC-32C detects accidental damage only and is trivially forgeable; the content CRC in the header is not a binding to the cartridge. Identity is the runner's
   SHA-256 sidecar (plan 11-03).
@@ -1139,7 +1139,7 @@ two facade entries `xkq_snapshot` and `xkq_restore` that only loop and map statu
   every byte, including fields the three guests never touch), `snap.restore-used-machine`, `snap.header-canonical`, `snap.size-pin`, `snap.layout-sum`, `snap.capture-midframe`,
   `snap.capture-dma`, `snap.capture-queued-audible`; plan 11-02 adds `snap.field-ranges`, `snap.reserved-words`, `snap.fault-refused`, `snap.facade-fields`, `snap.refusal-leaves-state`,
   `snap.differential-preflight`, `snap.restore-then-advance`, `snap.used-machine-poison`. The facade pair has the same round trip as the installed contract case `snapshot-roundtrip` (row `s0-replay`; the
-  mutant harness links the core object only, so no core case may call `xkq_*`). The range table above is complete as of plan 11-02, so a consumer or runner may now call `xkq_restore`; it is a validity check, and the CRC-32C is still not an integrity guarantee.
+  mutant harness links the core object only, so no core case may call `superfriendo_*`). The range table above is complete as of plan 11-02, so a consumer or runner may now call `superfriendo_restore`; it is a validity check, and the CRC-32C is still not an integrity guarantee.
   Installed contract cases of plan 11-02 (row `s0-replay` and the CTest list): `snapshot-size-query`, `snapshot-too-small`, `snapshot-null-rules`, `snapshot-l0-unsupported`,
   `snapshot-before-load`, `restore-before-load`, `restore-wrong-content`, `restore-flip-regions`, `restore-refusal-twin`, `snapshot-no-allocation`.
 - Limit stated now: the three capture guests leave some fields at zero (SPC700 timer stage, HDMA state, mode 7 registers); only `snap.read-write-identity` sees an omission
@@ -1168,14 +1168,14 @@ boundary invariants that settle establishes (event cursor and audio clock equal 
 | system | flat_mode, flat_bytes | 0 (the S0 machine has no flat map; flat_bytes is set only with flat_mode) | S:245, B flat paths |
 | system | pad0 | 0 or 4 (sampled I bit); pad1..pad7 zero (`snapshot.reserved`) | sched.inc:126, cpu_exec.inc:560,596 |
 | system | memsel | at most 1 | B:295, S:1281 |
-| system | hold_owner | at most XKQ_HOLD_EXT1 (5) | B:336 |
+| system | hold_owner | at most SUPERFRIENDO_HOLD_EXT1 (5) | B:336 |
 | system | latch_cpu latch_ppu1 latch_ppu2 latch_cpuint | at most 0xFF | B:77-81, B:245, S:251-254 |
 | system | probe_enabled | at most 1 (the probe device is a test fixture; its other words are consumed only when enabled and are not indexed) | Q:7-14 |
 | beam | snes_line, snes_horizontal | below 262, below 1364 | S:532 |
 | beam | snes_vblank, snes_pending_frame, snes_nmi_status, snes_irq_status | at most 1 | S:533-535 |
 | beam | snes_ack_pending | at most 2 | S:535 |
 | beam | snes_field | at most 1 | S:1434 (only writer sets 0) |
-| beam | snes_region | XKQ_SNES_REGION_NTSC (the profile id is `s0-ntsc-lorom`) | S:405 |
+| beam | snes_region | SUPERFRIENDO_SNES_REGION_NTSC (the profile id is `s0-ntsc-lorom`) | S:405 |
 | beam | snes_nmitimen | no bit outside 0xB1 | S:1276 |
 | beam | snes_h_timer, snes_v_timer | at most 0x1FF | S:536 |
 | scheduler | snes_event_cursor | equal to the clock (preflight: at most t; settle ends by setting the cursor to t, so at a boundary it equals the clock) | S:533, S:1455 |
@@ -1242,9 +1242,9 @@ by hand, so it is not declared. No other mutant row changed and the mutant count
 ## Phase 11 runner snapshot round trip (plan 11-03, STA-01)
 
 Row `snapshot-roundtrip` (`checks/snapshot-roundtrip.sh`, control `--control`, token `snapshot.roundtrip-differs`; dag row with edges on `gen-l0-repro`, `build-relocate` and
-`s0-source`, no edge on the wildcard rows). It reads the lane's moved sanitized runner (`consumer-build/xkq-replay`) and the original S0 PASS and FAIL images; in the lane a
+`s0-source`, no edge on the wildcard rows). It reads the lane's moved sanitized runner (`consumer-build/superfriendo-replay`) and the original S0 PASS and FAIL images; in the lane a
 non-current prerequisite is an `ENV:` exit (never a rebuild over files other rows read), a standalone run rebuilds as `s0-replay` does. The runner options and the accumulator table
-are in `docs/runner.md`; the sidecar format id is the registry row `snapshot_sidecar_format` (`xkq-snapshot-sidecar-v1`).
+are in `docs/runner.md`; the sidecar format id is the registry row `snapshot_sidecar_format` (`superfriendo-snapshot-sidecar-v1`).
 
 Capture points (hand-derived in the script header, then PROVEN in the snapshot payload at the offsets of `consumer/state_layout.h`; a point whose property is absent fails with its
 own token `snapshot.capture-point-empty` instead of passing vacuously). The grid is the runner's own: chunk n ends at 1364 n plus the accumulated instruction overshoot (about 5 clocks per
@@ -1317,7 +1317,7 @@ and the runner capture and resume code of plan 11-03 (outside `c/**`, guarded by
 Row `fuzz-snapshot-parser` (promoted in place from `planned` to `scheduled`, dag weight 4, exclusive, no claim cites it) is `/bin/bash checks/fuzz-parsers.sh --target snapshot`
 with control `/bin/bash checks/fuzz-parsers.sh --control --target snapshot` (last line `FAIL-REASON: fuzz.planted-oob`). It is run standalone, never as part of
 `scripts/check.sh --lane scheduled` (the whole lane contains `wasm-digest`, a WASM window that is not approved, and an 84 MB third-party fetch). It adds the fourth target `snap` to the
-in-tree driver `tests/fuzz/xkq_fuzz.c` (T_NAME and the reach table grow from three to four); the default invocation of the script (the recording row) is unchanged and was
+in-tree driver `tests/fuzz/superfriendo_fuzz.c` (T_NAME and the reach table grow from three to four); the default invocation of the script (the recording row) is unchanged and was
 re-run: seed 20261202 digests rec 3edec295217dae22, header f6914e732c5a6ffa, facade c216661053780cc5, byte for byte what the driver of HEAD before this plan prints on the same corpus
 (the Phase 10 record digests for header and facade, bfc58eb94df8815a and 43278b4880f8a9dc, predate the S0 fixture changes of Phases 8 and 9 that changed the corpus bytes; rec is unchanged).
 
@@ -1328,7 +1328,7 @@ header fields; 46 payload scalar rows hand-copied from `SNAP_O_*` in `c/core/sna
 the derived `ZX_` offsets and every table row used by `--check-corpus` are proven live); a voice made audible with a hostile phase counter (FLG, NON, `v_on`, `v_kon_delay`, `v_mode`,
 `v_counter`); a DMA transfer in flight with a hostile channel, pattern index, mask and remaining count; truncate; extend; splice a span of another seed over the same offsets; zero a
 whole section of `consumer/state_layout.h`; the `fault` and `pins_emx` words; a coherent input queue. The fix-up recomputes the trailer CRC-32C with probability 0.9 (an independent
-table-driven CRC of the driver; `--check-corpus` compares it with the core's bitwise `xkq_core_crc32c` on the published vector `123456789` and on a seed); the other 0.1 keep the stale CRC and reach
+table-driven CRC of the driver; `--check-corpus` compares it with the core's bitwise `superfriendo_core_crc32c` on the published vector `123456789` and on a seed); the other 0.1 keep the stale CRC and reach
 `snapshot.crc`.
 
 Hand expectations first (`--check-corpus`, 44 checks, all held on the first run): the four seeds are accepted; one WRAM byte flipped with the stale CRC is `snapshot.crc`, with the
@@ -1351,7 +1351,7 @@ no id declared unreachable (`snapshot.profile` is reached through the header pro
 Control: three plants in a `mktemp -d` copy of `c/core/snap.inc`, each old text counted exactly once (else `ENV:`), only `sys.c` recompiled, the UNMODIFIED driver relinked against it.
 (1) The DSP `v_counter` bound dropped (`snap_words_le(..., SNAP_O_snes_dsp_v_counter, 8u, (16u << 12) - 1u) == 0u ||` becomes `0u ||`): a hostile phase counter is accepted and the next
 advance of a keyed voice indexes `v_buf` out of range; UBSan stops it at `c/apu/dsp.c:104` (array-bounds) at input index 12 of the default seed (the sanitizer path needs
-`UBSAN_OPTIONS=abort_on_error=1` so the driver's SIGABRT handler can print `FUZZ-REPRO`). (2) The read-side fault refusal dropped (the `fault != XKQ_FAULT_NONE` half of the `snapshot.fault` rule): a payload
+`UBSAN_OPTIONS=abort_on_error=1` so the driver's SIGABRT handler can print `FUZZ-REPRO`). (2) The read-side fault refusal dropped (the `fault != SUPERFRIENDO_FAULT_NONE` half of the `snapshot.fault` rule): a payload
 that carries a sticky fault is accepted, and the driver reports `FUZZ-FAIL fuzz.noncanonical snap 20261202 246` by invariant (6), no sanitizer event being possible. (3) The commit moved ahead of the validate
 pass (`snap_commit` called before `snap_payload_check`): `FUZZ-FAIL fuzz.refusal-mutates-state snap 20261202 2`. A plant on the `snes_dma_channel` bound is deliberately not used:
 `snes_dma_service` in `c/core/sys.c` already guards the channel index and faults, so no sanitizer event exists; the DMA fields stay in the mutators and in the 11-02 range table. Then the
@@ -1376,11 +1376,11 @@ by `snapshot-roundtrip` and its controls); a WASI build of the fuzzer; any claim
 
 ## Phase 11 trace tooling (plan 11-06, DBG-01)
 
-Registry rows `trace_format` (`xkq-trace-v0`) and `trace_diff_binary` (`xkq-trace-diff`, used by plan 11-07) were committed alone before any file held the identifiers. The trace has
-three parts: two read-only core entries (`xkq_core_snes_trace_read` by ordinal, window = the last 32 appended records; `xkq_core_snes_trace_counters`, the cumulative record and DMA byte
-counts), the facade wrappers `xkq_trace_count` and `xkq_trace_read` (the public record struct `xkq_trace_record` equals the core record, checked by `_Static_assert` on size and every
-offset; contract text in `xkq.h`; the facade imports no `xkq_core_debug_*` name and `checks/facade-imports.allow` is unchanged), and the runner's `--trace FILE` mode
-(`consumer/trace.h`, included by `replay.c`, no new translation unit, so the four runner source lists are untouched). The format, the step definition ("one `xkq_advance(1)` call, not an
+Registry rows `trace_format` (`superfriendo-trace-v0`) and `trace_diff_binary` (`superfriendo-trace-diff`, used by plan 11-07) were committed alone before any file held the identifiers. The trace has
+three parts: two read-only core entries (`superfriendo_core_snes_trace_read` by ordinal, window = the last 32 appended records; `superfriendo_core_snes_trace_counters`, the cumulative record and DMA byte
+counts), the facade wrappers `superfriendo_trace_count` and `superfriendo_trace_read` (the public record struct `superfriendo_trace_record` equals the core record, checked by `_Static_assert` on size and every
+offset; contract text in `superfriendo.h`; the facade imports no `superfriendo_core_debug_*` name and `checks/facade-imports.allow` is unchanged), and the runner's `--trace FILE` mode
+(`consumer/trace.h`, included by `replay.c`, no new translation unit, so the four runner source lists are untouched). The format, the step definition ("one `superfriendo_advance(1)` call, not an
 instruction"), the kind rule, the cap and the unsupported list are in `docs/runner.md` ("Trace mode"), written before the code.
 
 The three questions of the plan, answered by core cases before the runner relied on them (all in `tests/core/snap_cases.h`):
@@ -1408,7 +1408,7 @@ pad event 0x0a52 at 47352), one normal run of it with `--snapshot-at` 20, 40, 60
 | `format` | line 1, the identity line, the column header, consecutive steps, `clock` equal to the previous `ticks`, kinds, `ovf` equal to records above 32, the record list length equal to min(records, 32), consecutive chunk labels, a state hash exactly at the scheduled chunk ends, the footer counts |
 | `anchor` | the first columns of step 0 (54 clocks, 7 records) and the full lines of steps 1 to 8, written in the script with the arithmetic from the guest source (SEI, CLD, LDX, TXS, LDA, STA long: cycle counts, slow-region 8 clock accesses, 6 clock internal cycles, pin bytes 73, 72, 70, 79) |
 | `progress` | for all 82 chunk ends the trace's ticks, events and frames equal the rows of the normal run's `progress.tsv`, including the chunk where the first frame completes (frames 1) |
-| `state-hash` | the `state_sha256` of chunks 20, 40, 60 and 80 equals the SHA-256 of `xkq-state-v0` plus NUL plus bytes 64 to 528471 of the `--snapshot-at` file (computed in the shell from the file) |
+| `state-hash` | the `state_sha256` of chunks 20, 40, 60 and 80 equals the SHA-256 of `superfriendo-state-v0` plus NUL plus bytes 64 to 528471 of the `--snapshot-at` file (computed in the shell from the file) |
 | `kinds` | at least 6144 dma steps with two records and no ovf, at least one mixed step, the first mixed step has 6 records and its fourth is the $420B write (pins 79, address 00420b) |
 | `ovf` | with `--test-trace-step-units 200`: at least 100 steps have `ovf=1`, every mid-chunk dma step has exactly 50 records, each ovf step lists 32, the footer counts them; the default trace has none |
 | `cap` | `--trace-cap 10` is `REFUSED: trace.cap`, exit 2, with neither the file nor its stage file left |
@@ -1420,7 +1420,7 @@ requires the matching check to fail for each: `ovf-dropped` (the ovf column alwa
 `trace.control-baseline` if it differs. A scratch copy with the first plant reduced to a whitespace edit ended `trace.control-passed` (not committed); the real script ends with exactly
 `FAIL-REASON: trace.determinism-differs`. Measured in the lane shape (prerequisites reused, load 5 to 6): run 1.09, 1.11, 1.11 s; control 7.29, 7.39, 7.30 s.
 
-Mutants (DEV2-M7, ceiling 91 named by plan 11-04): two rows on `xkq_core_snes_trace_read` in `checks/mutants.tsv`, `trace-read-window-lower-bound` (`ordinal + 1u < first`, accepts the evicted ordinal) and
+Mutants (DEV2-M7, ceiling 91 named by plan 11-04): two rows on `superfriendo_core_snes_trace_read` in `checks/mutants.tsv`, `trace-read-window-lower-bound` (`ordinal + 1u < first`, accepts the evicted ordinal) and
 `trace-read-slot-mask` (`% 31` instead of `& 31`), declared before the sweep as `{trace.overflow-burst, trace.read-window}` each; both were detected by exactly that set. `EXPECT_MUTANTS` went to 91
 in the same commit as the rows. The first full sweep reported two mismatches in OLD rows, not in the new ones: `bus-double-charge` and `bus-drop-emx` are now also detected by the new
 case `trace.read-first-instruction` (clock 54 and pin byte 73 asserted), and a second sweep showed `bus-double-charge` is detected by `trace.read-window` too (its contiguity check); those two
@@ -1432,7 +1432,7 @@ guest and the hand-assembled DMA guest, mid-instruction state, L0, a faulted mac
 
 ## Phase 11 trace diff tool (plan 11-07, DBG-01)
 
-`xkq-trace-diff` (`consumer/trace_diff.c`, documented in `docs/runner.md` "Comparing two traces") is a build-tree tool of the consumer project: `add_executable` without `install()`, so
+`superfriendo-trace-diff` (`consumer/trace_diff.c`, documented in `docs/runner.md` "Comparing two traces") is a build-tree tool of the consumer project: `add_executable` without `install()`, so
 `checks/check-names.sh` `names.package` and the installed file list are unchanged. Row `trace-diff` (`checks/trace-diff.sh`, control `--control`, token `trace.diff-misses`; required, L0, dag
 weight 2 with edges on `gen-l0-repro`, `build-relocate`, `s0-source` and `trace-determinism`; the lane reuses the moved sanitized runner and the tool built by `build-relocate`, a non-current
 prerequisite is an `ENV:` exit). It builds its inputs from the lane's runner: two real traces of the PASS guest (recording of 400 master clocks, 16 steps, 20 lines), four shifted recordings,
@@ -1467,7 +1467,7 @@ first sweep matched all eight declared sets. Mutants: `ignore-step-column` {digi
 the first column must fail `digit-clock` (run over all scenarios it also fails `shift-diverge` and `shift-hashed`); the control ends with exactly `FAIL-REASON: trace.diff-misses`. A scratch copy with the plant changed to a harmless edit ended
 `trace.control-passed` (not committed). Wrong-expectation probes were run by hand on six scenarios (a flipped digit, count, id, offset or NOTE text each failed exactly that scenario).
 
-Declared limits: the diff tool compares text, it does not explain a difference; a step is one `xkq_advance(1)` call; the trace writer (`consumer/replay.c`, `consumer/trace.h`) is guarded by
+Declared limits: the diff tool compares text, it does not explain a difference; a step is one `superfriendo_advance(1)` call; the trace writer (`consumer/replay.c`, `consumer/trace.h`) is guarded by
 the controls of `trace-determinism`, not by mutants (the consumer files are not rows of the c/** table); the overlong-line scenario cannot tell the line limit from the other syntax refusals
 (the buffer bound is guarded by the sanitized build and an ad hoc fuzz of 1800 runs over mutated traces, which was not committed and is not required evidence); field-level names inside a
 snapshot section are not provided. No hardware, accuracy or compatibility claim.
@@ -1498,7 +1498,7 @@ As written in plan 11-08 (before the window): the WASM window for this half was 
 printout and the read-only printer of the owner ask.
 
 Mode `checks/wasm-replay.sh --snapshot-selftest` (modelled on `--scenario-selftest`: own `ROW_LIMIT` 150 s, own output directory `build/evidence/phase11-wasi-snapshot-replay`, a
-mode-specific evidence file with its own exact key set, `xkq-cross-target-snapshot-evidence-v1`; the plain, `--selftest` and `--scenario-selftest` manifests, key sets and validators
+mode-specific evidence file with its own exact key set, `superfriendo-cross-target-snapshot-evidence-v1`; the plain, `--selftest` and `--scenario-selftest` manifests, key sets and validators
 are untouched: `validate_run` and `strict_run_manifest` are reused as they are, and the resume keys of the resumed manifest are checked first and stripped on a copy before the strict
 validator runs). Workload: the original S0 PASS guest image (`scripts/gen-s0.sh`) with a printf-built recording `mid120` (120000 master clocks, one input event at 47352) and the five
 guest-report assertions of the round-trip row; capture at chunk 60. Frog Hop cannot be used: the runner refuses `--snapshot-at` and `--resume` together with `--workload-content-sha256`
@@ -1819,16 +1819,16 @@ the two enumerating comment lines of `checks/inventory.tsv`. Required sweep: `co
 
 ### Phase 12 HiROM core
 
-Plan 12-02 (CRT-01). Machine profile `s0-ntsc-hirom`: core and facade only (`xkq_create`, `xkq_load`, `XKQ_SUPPORTED_PROFILES`). It has no `profiles/*.profile` record, is not in `checks/s0-profile.sh`, the
+Plan 12-02 (CRT-01). Machine profile `s0-ntsc-hirom`: core and facade only (`superfriendo_create`, `superfriendo_load`, `SUPERFRIENDO_SUPPORTED_PROFILES`). It has no `profiles/*.profile` record, is not in `checks/s0-profile.sh`, the
 package or WASI lists, the runner (`consumer/replay.c` stays `s0-ntsc-lorom` only), recordings or snapshots, and it is not confirmed by the owner gate G4. The header is experimental and promises no ABI.
 Limits: HiROM map bytes `$21` and `$31` only (the speed bit is ignored; FastROM timing effects are not modelled), ROM 64 KiB to 4 MiB and a power of two, no cartridge RAM (a non-zero `$FFD8` is
 `snes.sram-unsupported`, and the core entry with `sram_allowed` 1 under HiROM is a permanent `snes.sram-unsupported`), no coprocessor, no copier header, ExHiROM (`$25`, `$35`) refused.
 
 Translation (one expression, `c/core/bus.inc`, selected by the cart mapping tag 1): `index = ((bank & 0x3F) << 16) | off16`, masked by size minus one. The existing guard is unchanged and evaluated first:
-no ROM below `$8000` in `$00-$3F` and `$80-$BF`, none in `$7E`/`$7F`. The LoROM formula and its acceptance set are untouched: `xkq_core_snes_validate` and `xkq_core_snes_power_on` are the (mapping 0,
+no ROM below `$8000` in `$00-$3F` and `$80-$BF`, none in `$7E`/`$7F`. The LoROM formula and its acceptance set are untouched: `superfriendo_core_snes_validate` and `superfriendo_core_snes_power_on` are the (mapping 0,
 `sram_allowed` 0) wrappers, and the frozen pin `cart.lorom-validate-pin` (49 hand-patched images, committed and passing before any line of the validator changed) still passes.
-Cart block: `xkq_core_cart` after the ROM view in `xkq_core_snes` (mapping, `sram_size`, `sram_allowed`, one reserved word, `sram[32768]`), envelope storage that no snapshot serializes;
-`sizeof(xkq_core_sys)` 529792 and the snapshot size 528476 are unchanged; power-on zero-fills the whole array on every load.
+Cart block: `superfriendo_core_cart` after the ROM view in `superfriendo_core_snes` (mapping, `sram_size`, `sram_allowed`, one reserved word, `sram[32768]`), envelope storage that no snapshot serializes;
+`sizeof(superfriendo_core_sys)` 529792 and the snapshot size 528476 are unchanged; power-on zero-fills the whole array on every load.
 
 Table rows (cases `cart.hirom-peek-table`, `cart.hirom-peek-128k`, `cart.lorom-map-unchanged`; literal expected values, each row with an alias audit against a `<< 15` shift, a `0x1F` mask and the
 LoROM formula; rows and their source status from `docs/cart-map-sources.md`):
@@ -1843,8 +1843,8 @@ Refusal ids under the HiROM profile, in order: `snes.null-content`, `snes.size-t
 (`snes.region-ambiguous`, `snes.region-not-ntsc`), `snes.reset-vector-invalid`, `snes.checksum-invalid`, `snes.declared-size-invalid`, `snes.declared-size-mismatch`. `snes.mapping-profile-mismatch`
 exists only under the HiROM profile; the fuzz driver creates only `s0-ntsc-lorom`, so the id carries a declared-unreached reason in HDR_IDS and FAC_IDS (`fuzz-parsers.sh --preflight`).
 
-Snapshots: a HiROM machine has none. `xkq_core_snes_snapshot_refusal` returns `snapshot.profile` for any mapping other than LoROM; the facade calls it before the size query in `xkq_snapshot` and before parsing
-in `xkq_restore`, and the core writer and restore call it again (cases `cart.snapshot-gate` and the contract case `create-cart-profiles`).
+Snapshots: a HiROM machine has none. `superfriendo_core_snes_snapshot_refusal` returns `snapshot.profile` for any mapping other than LoROM; the facade calls it before the size query in `superfriendo_snapshot` and before parsing
+in `superfriendo_restore`, and the core writer and restore call it again (cases `cart.snapshot-gate` and the contract case `create-cart-profiles`).
 
 Mutants of this code are not in the required table (`checks/mutants.tsv` stays 91 plus `none`); they live in the separate scheduled table of plan 12-06 (DEV2-M8). The required sweep excludes `cart.*` and `sram.*`.
 Nothing here is a hardware observation, a compatibility statement or a claim about real or commercial HiROM cartridges.
@@ -1899,7 +1899,7 @@ documented table and that the 65816 core runs code from a HiROM reset vector; it
 
 ### Phase 12 battery SRAM
 
-Plan 12-04 (CRT-02 stays Pending until plan 12-05 and the independent check of plan 12-07). Machine profile `s0-ntsc-lorom-sram`: core and facade only (`xkq_create`, `xkq_load`, `XKQ_SUPPORTED_PROFILES`, `xkq_sram_export`, `xkq_sram_import`).
+Plan 12-04 (CRT-02 stays Pending until plan 12-05 and the independent check of plan 12-07). Machine profile `s0-ntsc-lorom-sram`: core and facade only (`superfriendo_create`, `superfriendo_load`, `SUPERFRIENDO_SUPPORTED_PROFILES`, `superfriendo_sram_export`, `superfriendo_sram_import`).
 It has no `profiles/*.profile` record, is not in `checks/s0-profile.sh`, the package or WASI lists, the runner, recordings or snapshots, is not G4-confirmed, and `profile_scoped_claims` stays none. The confirmed `s0-ntsc-lorom`
 acceptance set did not move: `cart.lorom-validate-pin` passed on the refactored validator unchanged, and a cartridge with RAM under that profile is still `snes.cartridge-unsupported` or `snes.sram-unsupported`. A HiROM machine
 (`sram_allowed` 1 with mapping 1) is still `snes.sram-unsupported`, pinned by `cart.hirom-validate-accept` and `sram.validate-pairs`.
@@ -1916,7 +1916,7 @@ Header rules under the battery profile (cartridge type `$7FD6`, RAM size byte `$
 byte above 5 is `snes.sram-unsupported`; the inconsistent pair is `snes.sram-type-mismatch`. Precedence: cartridge-unsupported, then size range, then mismatch. Every other header field has the same ids under both profiles.
 Blank RAM is all zero (`docs/power-on.tsv`, row `cart-sram=00`: host-provided, not seed derived); every load zero-fills the whole 32768-byte array and sets size and flags, so a no-RAM load after a RAM load clears both.
 
-File format `xkq-sram-v1` (`c/core/sram.inc`; experimental, no cross-version promise; all little endian):
+File format `superfriendo-sram-v1` (`c/core/sram.inc`; experimental, no cross-version promise; all little endian):
 
 | Offset | Size | Field |
 |-------:|-----:|-------|
@@ -1932,17 +1932,17 @@ File format `xkq-sram-v1` (`c/core/sram.inc`; experimental, no cross-version pro
 | 48 + N | 4 | CRC-32C over all earlier bytes (bytes 0 to 47 + N) |
 
 Total 48 + N + 4 bytes: 2100 for N = 2048 and 32820 for N = 32768. CRC-32C is reflected with polynomial `0x82F63B78`, initial value `0xFFFFFFFF`, final xor `0xFFFFFFFF`; check values: `123456789` gives `0xE3069283`, 32 zero bytes
-`0x8A9136AA`, 32 bytes of `0xFF` `0x62A8AB43`. The test side uses its own implementation, not `xkq_core_crc32c`. CRC-32C detects accidental damage only: it is forgeable and is not identity, and the content CRC is not a binding to a cartridge.
+`0x8A9136AA`, 32 bytes of `0xFF` `0x62A8AB43`. The test side uses its own implementation, not `superfriendo_core_crc32c`. CRC-32C detects accidental damage only: it is forgeable and is not identity, and the content CRC is not a binding to a cartridge.
 
-Import gate (`xkq_core_snes_sram_gate`): 0 ready, 1 unsupported (machine disabled, not the battery profile, or RAM size 0), 2 not at power-on (the clock is not 0, so any advance closes it). The facade maps L0 and state 1 to UNSUPPORTED with
+Import gate (`superfriendo_core_snes_sram_gate`): 0 ready, 1 unsupported (machine disabled, not the battery profile, or RAM size 0), 2 not at power-on (the clock is not 0, so any advance closes it). The facade maps L0 and state 1 to UNSUPPORTED with
 `sram.unsupported`, before load and state 2 to BAD_STATE (the refusal id is left untouched); the core answers `sram.unsupported` for both unusable states. Refusal order after the gate: `sram.length` (size below 52, or not 48 + N + 4, or a
 NULL buffer at the core; the facade answers a NULL buffer with INVALID_ARGUMENT before the core is asked, verifier F-A8), `sram.crc` (trailer), `sram.magic`, `sram.version`, `sram.header` (header length not 48), `sram.profile` (the 24 bytes differ from the profile id padded with NUL, so a non-zero byte after the first NUL is included),
 `sram.size` (the header size differs from the cartridge-derived size), `sram.content` (the content CRC differs from the loaded cartridge's), `sram.reserved` (bytes 5 to 7 or the reserved word not zero). Every field is validated against
 the buffer without assigning; only then is the payload copied by loop, so a refusal leaves the whole machine envelope unchanged (`sram.import-refusals` compares the envelope with a twin copy, with the trailer recomputed by the independent helper
 for every field case). Export is available at any boundary after load, is idempotent, and is UNSUPPORTED when the cartridge has no RAM.
 
-Snapshot stance: a snapshot of a battery-profile machine is refused (`snapshot.sram-unsupported`; `xkq_snapshot` UNSUPPORTED before the size query, `xkq_restore` with the id) because the snapshot format `xkq-save-v1` does not carry
-cartridge RAM; HiROM stays `snapshot.profile`. A battery file is restored with `xkq_sram_import`, never with a snapshot. `XKQ_S0_SNAPSHOT_BYTES`, the format and the 14 snapshot mutants are unchanged.
+Snapshot stance: a snapshot of a battery-profile machine is refused (`snapshot.sram-unsupported`; `superfriendo_snapshot` UNSUPPORTED before the size query, `superfriendo_restore` with the id) because the snapshot format `superfriendo-save-v1` does not carry
+cartridge RAM; HiROM stays `snapshot.profile`. A battery file is restored with `superfriendo_sram_import`, never with a snapshot. `SUPERFRIENDO_S0_SNAPSHOT_BYTES`, the format and the 14 snapshot mutants are unchanged.
 
 Evidence in this plan: ten `sram.*` core cases (the tracer and nine more), the facade status smoke inside `create-cart-profiles`, the fuzz allowlist rows `snes.sram-type-mismatch` and `snapshot.sram-unsupported` (declared unreached: the fuzz
 driver creates only `s0-ntsc-lorom`), and the required mutant sweep unchanged at 91 with `--exclude-prefix cart.,sram.`. A guest and the power-cycle contract cases follow in plan 12-05; the independent re-derivation of this format is plan 12-07.
@@ -1981,15 +1981,15 @@ recomputed independently is ACCEPTED by the import and the guest then reports `0
 reload of the SAME machine with a new seed and no import has an all-zero array before the run and reads blank (kind 1): the zero-fill is real; (d) the comparison rejects the impossible expectation `0xFC01` against the pass
 image. `sram.guest-fail` is the twin control.
 
-Facade cases through `checks/s0-replay.sh` (the required row `s0-replay`, no new row; `xkq-contract s0-case NAME`, installed from a relocated prefix; zero `ASSERT-OK` lines, so only the case and control lists changed):
+Facade cases through `checks/s0-replay.sh` (the required row `s0-replay`, no new row; `superfriendo-contract s0-case NAME`, installed from a relocated prefix; zero `ASSERT-OK` lines, so only the case and control lists changed):
 `sram-power-cycle`, `sram-reload-same-machine`, `sram-no-import`, `sram-flipped-byte`, `sram-fail-twin`, `sram-wrong-size-files`, `sram-facade-status` and `sram-snapshot-refused`, plus the expected-failure controls
 `sram-power-cycle-wrong-expectation-control` and `sram-wrong-size-files-wrong-id-control` (both end `EXPECTED-FAIL: s0.assertions`). The contract side has its own bitwise CRC-32C, self-checked against `123456789` giving
 `0xE3069283`, and its own pattern function. `sram-wrong-size-files` refuses lengths 0 (non-NULL pointer), 51, 52, 2099 and 2101 and a 4148-byte file as `sram.length`, headers claiming 4096 and 3000 bytes with a consistent
 length and recomputed trailer as `sram.size`, one-byte flips in header, payload and trailer as `sram.crc`, and a NULL buffer as INVALID_ARGUMENT, and after every refusal the export is byte-identical to the one taken before.
 `sram-facade-status` is the status table: L0 UNSUPPORTED with `sram.unsupported`; the battery profile before load BAD_STATE for both calls; a loaded cartridge without RAM under the battery profile UNSUPPORTED; a loaded machine
 under `s0-ntsc-lorom` UNSUPPORTED; for the RAM cartridge NULL `needed` and a NULL buffer with capacity 5 INVALID_ARGUMENT, the size query OK with 2100, capacity 2099 BUFFER_TOO_SMALL with only `needed` written, the exact
-buffer OK, two equal exports, import of the own export OK at clock 0 and BAD_STATE after one advance with the refusal id untouched. `sram-snapshot-refused`: `xkq_snapshot` UNSUPPORTED with `needed` untouched (size
-query and full buffer, buffer untouched) and `xkq_restore` of a 528476-byte snapshot taken from a loaded `s0-ntsc-lorom` machine UNSUPPORTED with `snapshot.sram-unsupported`, the export unchanged.
+buffer OK, two equal exports, import of the own export OK at clock 0 and BAD_STATE after one advance with the refusal id untouched. `sram-snapshot-refused`: `superfriendo_snapshot` UNSUPPORTED with `needed` untouched (size
+query and full buffer, buffer untouched) and `superfriendo_restore` of a 528476-byte snapshot taken from a loaded `s0-ntsc-lorom` machine UNSUPPORTED with `snapshot.sram-unsupported`, the export unchanged.
 
 The existing `refusal-sram` and `refusal-unsupported-chip` cases (`dd`-built images under `s0-ntsc-lorom`) pass unchanged.
 
@@ -2152,7 +2152,7 @@ is about 22 s slower with similar load; the rows that grew are the two named abo
 
 ## D7 stream export helper
 
-`xkq-stream-export` (`consumer/stream_export.c`) is a dependency-free build-tree consumer tool and is not installed. It reads the exact 21-column `streams.tsv` header, checks contiguous frame/sample indices and byte offsets, supported raw formats, descriptor-derived sizes and exact raw-file lengths before creating an output. `ppm RUN_DIR FRAME_INDEX OUTPUT.ppm` converts one little-endian 15-bit frame to P6 RGB; `wav RUN_DIR OUTPUT.wav` wraps signed S16LE stereo samples as PCM RIFF/WAVE. Row `stream-export` is required, L0, weight 1 after `build-relocate`; its synthetic test covers a selected frame, primary colors, PCM passthrough, the WAV header and a wrong-header refusal control. The tool does not display images or play audio. Its only recorded sample run is rendered L0 diagnostic output and proves no hardware, accuracy, playability or compatibility behavior.
+`superfriendo-stream-export` (`consumer/stream_export.c`) is a dependency-free build-tree consumer tool and is not installed. It reads the exact 21-column `streams.tsv` header, checks contiguous frame/sample indices and byte offsets, supported raw formats, descriptor-derived sizes and exact raw-file lengths before creating an output. `ppm RUN_DIR FRAME_INDEX OUTPUT.ppm` converts one little-endian 15-bit frame to P6 RGB; `wav RUN_DIR OUTPUT.wav` wraps signed S16LE stereo samples as PCM RIFF/WAVE. Row `stream-export` is required, L0, weight 1 after `build-relocate`; its synthetic test covers a selected frame, primary colors, PCM passthrough, the WAV header and a wrong-header refusal control. The tool does not display images or play audio. Its only recorded sample run is rendered L0 diagnostic output and proves no hardware, accuracy, playability or compatibility behavior.
 
 ## Phase 23 boot-envelope rows
 
@@ -2190,12 +2190,12 @@ in the required lane, so the install-free required lane stays at 53 rows and nei
 
 | id | lane | rung | timeout_s | control token | what it catches |
 |----|------|------|-----------|---------------|-----------------|
-| `libretro-boot` | owner-local | L4 | 300 | `libretro.boot-control-detected` | the exact optional module stops delivering the boot-envelope guest's report, progress, frame, input and audio as separate signals, a refused load changes a live session, a signal control stops failing for its intended reason, the frame-at/audio-export capture cases, the fault-line/fault-absence assertions or the all-unset behavioural identity (no capture file, log line or allocation, unchanged delivery) stop proving their contract, or the save-state case stops proving ROM-only LoROM round-trip parity (size 528476, the xkq-save-v1 header, four following frames' video and audio digests), the battery-profile refusal, the wrong-length/corrupt-CRC/different-content refusals or the five save-state controls; the tested module's SHA-256 or byte size changes during the case |
+| `libretro-boot` | owner-local | L4 | 300 | `libretro.boot-control-detected` | the exact optional module stops delivering the boot-envelope guest's report, progress, frame, input and audio as separate signals, a refused load changes a live session, a signal control stops failing for its intended reason, the frame-at/audio-export capture cases, the fault-line/fault-absence assertions or the all-unset behavioural identity (no capture file, log line or allocation, unchanged delivery) stop proving their contract, or the save-state case stops proving ROM-only LoROM round-trip parity (size 528476, the superfriendo-save-v1 header, four following frames' video and audio digests), the battery-profile refusal, the wrong-length/corrupt-CRC/different-content refusals or the five save-state controls; the tested module's SHA-256 or byte size changes during the case |
 
-Five separate signals. `libretro.boot-guest` asserts the run=7 `xkq:guest` report; `libretro.boot-status` asserts the
-`xkq:progress` ticks/delta/reported/frames/events line for each run; `libretro.boot-video` asserts the frame-6 XRGB frame
+Five separate signals. `libretro.boot-guest` asserts the run=7 `superfriendo:guest` report; `libretro.boot-status` asserts the
+`superfriendo:progress` ticks/delta/reported/frames/events line for each run; `libretro.boot-video` asserts the frame-6 XRGB frame
 against the direct core plus eleven hand-derived named pixels; `libretro.boot-input` asserts the seven input polls and the
-`xkq:input ... mask=0x0a52` lines; `libretro.boot-audio` asserts the seven audio batches, the per-run accepted sample counts
+`superfriendo:input ... mask=0x0a52` lines; `libretro.boot-audio` asserts the seven audio batches, the per-run accepted sample counts
 and a zero (`nonzero=0`) stream. `libretro.boot-refused-load` starts a live session, attempts NULL, zero-size and valid-size
 second loads (refused as `content-size` twice, then `session-already-loaded`) and requires the five observations to stay
 byte-identical to a fresh unchallenged session over the same nine-run window. Each signal has its own changed-expectation
@@ -2204,7 +2204,7 @@ line so the control log's only `FAIL-REASON` line is the token), and the run end
 `FAIL-REASON: libretro.boot-control-detected` and exit 1.
 
 Save-state parity. `libretro.boot-save-state` loads the same base boot ROM, runs three frames, requires
-`retro_serialize_size` = 528476, serializes the experimental `xkq-save-v1` snapshot (magic `XKQS`, version 1,
+`retro_serialize_size` = 528476, serializes the experimental `superfriendo-save-v1` snapshot (magic `XKQS`, version 1,
 header length 64, profile `s0-ntsc-lorom`, the loaded content size and payload length 528408), refuses a short and
 a long buffer, a trailer-CRC-corrupted snapshot and a snapshot restored into a different-content session
 (`snapshot.content`), accepts a `needed + 16` buffer and leaves its 16 tail bytes untouched, and refuses the

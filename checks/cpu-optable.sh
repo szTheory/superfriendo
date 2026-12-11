@@ -151,7 +151,7 @@ if [ "$CONTROL" = 0 ]; then
   exit 0
 fi
 
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-optable.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-optable.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 OUT=$(lint "$OPS" "$REC"); RC=$?
 if [ -n "$OUT" ]; then printf '%s\n' "$OUT"; exit 1; fi

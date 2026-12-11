@@ -3,7 +3,7 @@
 # equal the pin (plan 07-01; G3 spc700). A scheduled row (row ssts-spc700-upstream-pin): it needs the cache that
 # scripts/ssts-spc700-fetch.sh writes, so it is never in the required lane.
 # Usage: ssts-spc700-upstream-pin.sh [--control]. Exit 0 pinned, 1 drift, 2 environment.
-#   cache  ${XKQ_SSTS_SPC700_DIR:-build/third-party/ssts-spc700}; a missing or incomplete cache is exit 2 with an
+#   cache  ${SUPERFRIENDO_SSTS_SPC700_DIR:-build/third-party/ssts-spc700}; a missing or incomplete cache is exit 2 with an
 #          `ENV:` line naming scripts/ssts-spc700-fetch.sh (never a skip).
 #   checks every row of fixtures/third-party/ssts-spc700/MANIFEST.tsv (path, bytes, sha256), that v1/ holds no
 #          other .json file, the LICENSE sha256 from the manifest header, and re-derives the sample with
@@ -25,7 +25,7 @@ case "${1:-}" in
 esac
 [ $# -le 1 ] || { echo "usage: ssts-spc700-upstream-pin.sh [--control]" >&2; exit 2; }
 
-CACHE=${XKQ_SSTS_SPC700_DIR:-build/third-party/ssts-spc700}
+CACHE=${SUPERFRIENDO_SSTS_SPC700_DIR:-build/third-party/ssts-spc700}
 MANIFEST=fixtures/third-party/ssts-spc700/MANIFEST.tsv
 SAMPLE=fixtures/third-party/ssts-spc700/sample.jsonl
 FETCH_HINT="run scripts/ssts-spc700-fetch.sh"
@@ -33,7 +33,7 @@ FETCH_HINT="run scripts/ssts-spc700-fetch.sh"
 [ -d "$CACHE/v1" ] && [ -f "$CACHE/LICENSE" ] || { echo "ENV: the full vector set is not fetched ($CACHE/v1 or $CACHE/LICENSE is missing); $FETCH_HINT" >&2; exit 2; }
 if [ -x /sbin/sha256sum ]; then SHA=/sbin/sha256sum; elif command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"
 else echo "ENV: no sha256 tool (need shasum or sha256sum)" >&2; exit 2; fi
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ssts-spc-pin.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ssts-spc-pin.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 ( cd "$CACHE" && $SHA v1/*.json 2>/dev/null ) | awk '{ h = $1; $1 = ""; sub(/^ +\*?/, ""); print $0 "\t" h }' > "$T/hashes"

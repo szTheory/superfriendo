@@ -3,7 +3,7 @@
 # Compiles DIR/c/core/*.c into PLAIN objects (never a sanitizer, research Pitfall 6) for two object
 # formats and inspects each:
 #   source-seed (plan 02-14, D-27): the one source-text layer; the identifier `seed` may appear in
-#     c/core only in power_on.inc, l0_core.[ch] and on the `xkq_core_sys_power_on(` line (purity.seed-stored).
+#     c/core only in power_on.inc, l0_core.[ch] and on the `superfriendo_core_sys_power_on(` line (purity.seed-stored).
 #   Mach-O arm64 (Apple clang, -mgeneral-regs-only): undefined symbols subset of {memcpy, memset,
 #     memmove, memcmp}; section allowlist; mrs/msr/svc opcode scan.
 #   x86_64 ELF (Homebrew llvm@21 cross-compile): the same three, plus a floating-point rule (SSE
@@ -45,7 +45,7 @@ cleanup() { [ -z "$D" ] || rm -rf "$D"; }
 trap cleanup EXIT
 
 if [ "$CONTROL" = 1 ]; then
-  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-purity.XXXXXX") || exit 2
+  D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-purity.XXXXXX") || exit 2
   mkdir -p "$D/root/c" "$D/out" || exit 2
   cp -R "$ROOT/c/core" "$D/root/c/core" || exit 2
   cp -R "$ROOT/c/apu" "$D/root/c/apu" || exit 2   # sys.c includes ../apu/*.c (plan 07-07)

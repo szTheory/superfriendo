@@ -3,7 +3,7 @@
 # equal the pin (plan 02-06; G3, D-22, T-02-18). A scheduled row (row ssts65816-upstream-pin): it needs the cache
 # that scripts/ssts65816-fetch.sh writes, so it is never in the required lane.
 # Usage: ssts65816-upstream-pin.sh [--control]. Exit 0 pinned, 1 drift, 2 environment.
-#   cache  ${XKQ_SSTS65816_DIR:-build/third-party/ssts-65816}; a missing or incomplete cache is exit 2 with an
+#   cache  ${SUPERFRIENDO_SSTS65816_DIR:-build/third-party/ssts-65816}; a missing or incomplete cache is exit 2 with an
 #          `ENV:` line naming scripts/ssts65816-fetch.sh (never a skip).
 #   checks every row of fixtures/third-party/ssts-65816/MANIFEST.tsv (path, bytes, sha256), that v1/ holds no
 #          other .json file, the LICENCE sha256 from the manifest header, and re-derives the sample with
@@ -25,7 +25,7 @@ case "${1:-}" in
 esac
 [ $# -le 1 ] || { echo "usage: ssts65816-upstream-pin.sh [--control]" >&2; exit 2; }
 
-CACHE=${XKQ_SSTS65816_DIR:-build/third-party/ssts-65816}
+CACHE=${SUPERFRIENDO_SSTS65816_DIR:-build/third-party/ssts-65816}
 MANIFEST=fixtures/third-party/ssts-65816/MANIFEST.tsv
 SAMPLE=fixtures/third-party/ssts-65816/sample.jsonl
 FETCH_HINT="run scripts/ssts65816-fetch.sh"
@@ -33,7 +33,7 @@ FETCH_HINT="run scripts/ssts65816-fetch.sh"
 [ -d "$CACHE/v1" ] && [ -f "$CACHE/LICENCE" ] || { echo "ENV: the full vector set is not fetched ($CACHE/v1 or $CACHE/LICENCE is missing); $FETCH_HINT" >&2; exit 2; }
 if [ -x /sbin/sha256sum ]; then SHA=/sbin/sha256sum; elif command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"
 else echo "ENV: no sha256 tool (need shasum or sha256sum)" >&2; exit 2; fi
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ssts-pin.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ssts-pin.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 # the actual table: path TAB bytes TAB sha256, sorted by path

@@ -1,18 +1,18 @@
 # Installed headless runner
 
-`xkq-run` is the installed command for replaying a timestamped S0 recording
-through the same parser and xkq facade used by `xkq-replay`. It reads files and
+`superfriendo-run` is the installed command for replaying a timestamped S0 recording
+through the same parser and superfriendo facade used by `superfriendo-replay`. It reads files and
 writes host-side observations; it does not add host I/O to the machine core.
 
 ## Invocation
 
 ```sh
-prefix/bin/xkq-run \
+prefix/bin/superfriendo-run \
   --content diagnostics.sfc \
   --recording inputs.xkqr \
   --expect assertions.expect \
-  --profile-record prefix/share/xkq/profiles/s0-ntsc-lorom.profile \
-  --package-manifest prefix/share/xkq/package.sha256 \
+  --profile-record prefix/share/superfriendo/profiles/s0-ntsc-lorom.profile \
+  --package-manifest prefix/share/superfriendo/package.sha256 \
   --output-dir ./s0-run
 ```
 
@@ -26,17 +26,17 @@ The profile record must match the installed profile and its adjacent G4 decision
 record. The run record stores those hashes separately from source, fixture,
 input, package, raw-output and replay-digest identities.
 
-`xkq-run-manifest-v1` marks package-bound evidence. Source-tree `xkq-replay`
+`superfriendo-run-manifest-v1` marks package-bound evidence. Source-tree `superfriendo-replay`
 output remains supported under the distinct
-`xkq-unbound-run-manifest-v1` format; that format is not installed-package
+`superfriendo-unbound-run-manifest-v1` format; that format is not installed-package
 evidence. Neither format is an ABI, save-state, release-version or hardware
 qualification promise.
-The installed `sha256.vectors` file sits beside `xkq-run`; startup verifies those
+The installed `sha256.vectors` file sits beside `superfriendo-run`; startup verifies those
 SHA-256 helper vectors before it accepts hashes. This is separate from CPU
 instruction vectors or a CPU correctness run.
 
 The installed command accepts `--sha256-selftest-only` for that startup-vector
-check. `xkq-replay` remains the compatible existing source-tree consumer. Test
+check. `superfriendo-replay` remains the compatible existing source-tree consumer. Test
 injection options are compiled only into the uninstalled test consumer and are
 not part of the installed command.
 
@@ -72,8 +72,8 @@ completion marker:
 
 | File | Contents |
 |------|----------|
-| `fault.tsv` | Line 1 is the in-band format id `xkq-fault-v0`; line 2 is the header `code stage pc pbr opcode clock`; then one value row: the first-fault code, subsystem stage name, program counter, program bank, last fetched opcode and master clock. |
-| `fault-trace.tsv` | Line 1 is the in-band format id `xkq-fault-trace-v0`; line 2 is the header `ordinal t_start w0 w1 cost stall`; then the retained 32-record trace ring, read before the machine is destroyed; it may contain only the two header lines before the first advance. |
+| `fault.tsv` | Line 1 is the in-band format id `superfriendo-fault-v0`; line 2 is the header `code stage pc pbr opcode clock`; then one value row: the first-fault code, subsystem stage name, program counter, program bank, last fetched opcode and master clock. |
+| `fault-trace.tsv` | Line 1 is the in-band format id `superfriendo-fault-trace-v0`; line 2 is the header `ordinal t_start w0 w1 cost stall`; then the retained 32-record trace ring, read before the machine is destroyed; it may contain only the two header lines before the first advance. |
 
 The two fault formats are experimental with no cross-version promise. The exit
 status for a failed advance is unchanged, `run.manifest` is never published, and
@@ -111,8 +111,8 @@ sound is correct or audible on hardware.
 ## Snapshot capture and resume (S0 only, experimental)
 
 `--snapshot-at N --snapshot-out FILE` (repeatable pairs, at most four) writes the
-`xkq-save-v1` bytes to FILE and the completion record to `FILE.sidecar` after chunk
-`N` of the run has been fully processed. A chunk is one `xkq_advance` call of the
+`superfriendo-save-v1` bytes to FILE and the completion record to `FILE.sidecar` after chunk
+`N` of the run has been fully processed. A chunk is one `superfriendo_advance` call of the
 runner's own grid (`consumer/replay_grid.h`: 1364 master clocks per call, 256 clocks of
 input lookahead, the next call starting from the ACTUAL `p.ticks` after an instruction
 overshoot). `N` counts chunks from 1; the word `end` means after the last chunk. Any other
@@ -124,7 +124,7 @@ change the stream (the digests of a run with and without the options are equal).
 
 `--resume FILE` continues a straight-through run from the chunk after the one captured. It
 needs `FILE.sidecar`, the same `--content` and `--recording`, and an `--output-dir` for the
-resumed streams. Every refusal below is exit 2 and happens BEFORE `xkq_restore`:
+resumed streams. Every refusal below is exit 2 and happens BEFORE `superfriendo_restore`:
 
 | Refusal | Cause |
 |---------|-------|
@@ -133,9 +133,9 @@ resumed streams. Every refusal below is exit 2 and happens BEFORE `xkq_restore`:
 | `resume.content-sha256` | content bytes differ from the sidecar |
 | `resume.recording-sha256` | recording bytes differ from the sidecar (any byte, including the tail) |
 | `resume.snapshot-sha256` | snapshot file bytes differ from the sidecar |
-| `resume.size` | snapshot file is not `XKQ_S0_SNAPSHOT_BYTES` |
+| `resume.size` | snapshot file is not `SUPERFRIENDO_S0_SNAPSHOT_BYTES` |
 
-The sidecar `xkq-snapshot-sidecar-v1` is the identity record; the CRC-32C inside the snapshot
+The sidecar `superfriendo-snapshot-sidecar-v1` is the identity record; the CRC-32C inside the snapshot
 protects against accidental damage only and is trivially forged. After the three SHA-256
 checks the core still refuses wrong content (`snapshot.content`) and every malformed field
 (`snapshot.*`); a failed restore is printed as `REFUSED: <id>`. After the restore the
@@ -154,7 +154,7 @@ path or process id is written; the file is staged and renamed after the snapshot
 ### Run-loop accumulators (written before the code that uses them)
 
 Every local of `run` that survives from one chunk to the next, where it comes from after a
-restore at chunk `R`, and how it is cross-checked. `P` is the progress output of `xkq_restore`.
+restore at chunk `R`, and how it is cross-checked. `P` is the progress output of `superfriendo_restore`.
 
 | Accumulator | Source on resume | Cross-check |
 |-------------|------------------|-------------|
@@ -177,35 +177,35 @@ directory inventory of a plain run are unchanged. Its `progress.tsv`, `video.raw
 `audio.s16le` and `streams.tsv` hold only the resumed chunks (progress and stream indices
 continue the straight-through numbering; byte offsets start at 0 in the new files).
 
-## Trace mode (S0 only, experimental, `xkq-trace-v0`)
+## Trace mode (S0 only, experimental, `superfriendo-trace-v0`)
 
-`xkq-run|xkq-replay --content PATH --recording PATH --trace FILE [--trace-cap N] [--trace-hash-every K]`
+`superfriendo-run|superfriendo-replay --content PATH --recording PATH --trace FILE [--trace-cap N] [--trace-hash-every K]`
 writes a text trace of one run instead of the normal outputs. Trace mode is trace-only: it does not take
 `--expect`, `--output-dir`, `--snapshot-*` or the throughput options (usage error, exit 2), it never shares
 a directory with a normal run, and it prints no digests. The trace is a model artifact: it lists the bus
 cycles the model produced, not a hardware measurement and not another emulator's output.
 
-**A step is one `xkq_advance(1)` call. It is not an instruction.** One call may run a whole CPU
+**A step is one `superfriendo_advance(1)` call. It is not an instruction.** One call may run a whole CPU
 instruction (the CPU is instruction-atomic), one byte of a general DMA transfer (two bus records), one
 byte of a block move, one idle cycle of WAI, or jump the clock to the next frame (STP); a call also ends
 at a frame boundary. A step may therefore carry zero, one or many bus records. A halted (STP) guest
 advances one clock per step, so the cap below refuses a long run of a halted guest quickly.
 
 The runner keeps the NORMAL chunk and queue grid (`consumer/replay_grid.h`: 1364 clocks per chunk, 256
-clocks of input lookahead, the next chunk starting from the actual clock) and loops `xkq_advance(1)`
+clocks of input lookahead, the next chunk starting from the actual clock) and loops `superfriendo_advance(1)`
 inside each chunk. Inside a chunk the loop stops when the clock reaches the chunk target (the clock at the
 start of the chunk plus 1364, or the clocks left to the recording end) OR when the frame count changes
 (the normal run's single call returns early when it completes a frame, so its next chunk starts there).
 Machine state is compared only at chunk ends. `trace-determinism` checks that the chunk ends of a trace
 equal the rows of a normal run and the payload hash of `--snapshot-at`; it does not assume it.
 
-### Format `xkq-trace-v0`
+### Format `superfriendo-trace-v0`
 
 Plain text, LF line ends, TAB-separated columns, lowercase hex, no timestamps, paths or process ids; two
 runs of the same input are byte-identical. The file is staged as `FILE.stage` and renamed after the last
 line; a destination that already exists is `REFUSED: trace.destination`.
 
-1. Line 1: `xkq-trace-v0`.
+1. Line 1: `superfriendo-trace-v0`.
 2. Line 2: identity, `key=value` fields separated by TAB, in this order: `content_sha256`,
    `recording_sha256`, `profile`, `chunk` (1364), `lookahead` (256), `cap`, `hash_every`.
 3. Line 3, the column header: `step`, `clock`, `kind`, `ticks`, `events`, `frames`, `records`, `ovf`,
@@ -214,17 +214,17 @@ line; a destination that already exists is `REFUSED: trace.destination`.
 
 | Column | Meaning |
 |--------|---------|
-| `step` | ordinal of the `xkq_advance(1)` call, from 0, decimal |
+| `step` | ordinal of the `superfriendo_advance(1)` call, from 0, decimal |
 | `clock` | master clock before the call, decimal |
 | `kind` | `idle`, `cpu`, `dma` or `mixed` (rule below) |
-| `ticks` | `xkq_progress.ticks` after the call, decimal (equals the next step's `clock`) |
-| `events` | `xkq_progress.events_applied` after the call, decimal |
-| `frames` | `xkq_progress.frames` after the call, decimal |
+| `ticks` | `superfriendo_progress.ticks` after the call, decimal (equals the next step's `clock`) |
+| `events` | `superfriendo_progress.events_applied` after the call, decimal |
+| `frames` | `superfriendo_progress.frames` after the call, decimal |
 | `records` | bus records appended by the call (`r`), decimal; exact even when more than 32 |
 | `ovf` | `0`, or `1` when `records` is above 32 (records were lost to the ring; only the last 32 are listed) |
 | `chunk` | `-`, or at the step that ends a chunk the number of chunks completed (1-based, the `--snapshot-at` number; progress row index plus one) |
-| `state_sha256` | `-`, or at a chunk end selected by `--trace-hash-every` the lowercase SHA-256 of the domain `xkq-state-v0` plus NUL followed by the snapshot payload bytes (offset 64, length 528408; not the header or trailer), so it equals the same hash of a `--snapshot-at` file at that chunk |
-| `rec` | `-` when `records` is 0, else the retained records of the call oldest first, comma separated, each `t_start:w0:w1:cost:stall` with `t_start`, `cost`, `stall` in unpadded hex and `w0`, `w1` as 8 hex digits (`w0` = address24 bits 0-23, pin byte bits 24-31; `w1` = value, has_value, driven, latch source: layout of `xkq.h` `xkq_trace_record`) |
+| `state_sha256` | `-`, or at a chunk end selected by `--trace-hash-every` the lowercase SHA-256 of the domain `superfriendo-state-v0` plus NUL followed by the snapshot payload bytes (offset 64, length 528408; not the header or trailer), so it equals the same hash of a `--snapshot-at` file at that chunk |
+| `rec` | `-` when `records` is 0, else the retained records of the call oldest first, comma separated, each `t_start:w0:w1:cost:stall` with `t_start`, `cost`, `stall` in unpadded hex and `w0`, `w1` as 8 hex digits (`w0` = address24 bits 0-23, pin byte bits 24-31; `w1` = value, has_value, driven, latch source: layout of `superfriendo.h` `superfriendo_trace_record`) |
 
 5. Last line: `end`, then TAB-separated `steps=N`, `chunks=C`, `ovf_steps=K`, `ticks=T`.
 
@@ -244,11 +244,11 @@ state hash for a scheduled chunk end is a failure, not a skip. A resumed trace i
 Per-instruction views, mid-instruction PPU/APU state, L0 traces and a trace of a faulted machine are not
 provided.
 
-### Comparing two traces: `xkq-trace-diff`
+### Comparing two traces: `superfriendo-trace-diff`
 
-`xkq-trace-diff A.trace B.trace` reads two `xkq-trace-v0` files in lock step and prints the first place they differ.
-`xkq-trace-diff --bytes A.xkqs B.xkqs` does the same for two snapshot files. It is a build-tree tool of the consumer
-project (target `xkq-trace-diff`, next to `xkq-replay` in the consumer build directory); it is not installed and not part
+`superfriendo-trace-diff A.trace B.trace` reads two `superfriendo-trace-v0` files in lock step and prints the first place they differ.
+`superfriendo-trace-diff --bytes A.xkqs B.xkqs` does the same for two snapshot files. It is a build-tree tool of the consumer
+project (target `superfriendo-trace-diff`, next to `superfriendo-replay` in the consumer build directory); it is not installed and not part
 of the package. It compares text and bytes; it does not explain a difference, and it adds no claim about hardware.
 
 | Output (stdout) | Exit | Meaning |
@@ -258,7 +258,7 @@ of the package. It compares text and bytes; it does not explain a difference, an
 | `NOTE identity KEY differs` | (continues) | printed before the result, once per identity-line field that differs (`content_sha256`, `recording_sha256`, `profile`, `chunk`, `lookahead`, `cap`, `hash_every`); the comparison goes on |
 | `REFUSED: ID` | 2 | malformed or unsupported input; the detail (file and line) is on stderr |
 
-A step is one `xkq_advance(1)` call, so S names a call, not an instruction. Fields, in the order they are tried:
+A step is one `superfriendo_advance(1)` call, so S names a call, not an instruction. Fields, in the order they are tried:
 the columns `step`, `clock`, `kind`, `ticks`, `events`, `frames`, `records`, `ovf`, `chunk`, `state_sha256`, then the
 `rec` column. `rec` is compared record by record and reported as `rec[I].SUB` (I is the 0-based record index) with
 SUB one of `t_start`, `addr` (low 24 bits of `w0`), `pin` (high 8 bits of `w0`), `value`, `has_value`, `w1_other`
@@ -277,7 +277,7 @@ chunk-end line differs in `state_sha256` anyway, because the machine state holds
 does cross a step end shows as a different `events` column at the step that ends at or after T. Both cases are asserted
 in `checks/trace-diff.sh`.
 
-Refusals: `trace.open` (a file cannot be opened), `trace.version` (line 1 of either file is not `xkq-trace-v0`, or the
+Refusals: `trace.open` (a file cannot be opened), `trace.version` (line 1 of either file is not `superfriendo-trace-v0`, or the
 file is empty), `trace.columns` (line 3 is not the v0 column header), `trace.syntax` (the identity line, a step line or
 the footer is malformed: wrong column count, a non-decimal number, an unknown kind, a hex field that is not lowercase
 hex of its fixed width, more than 32 records in a list, a line longer than 8192 bytes, a NUL byte, a last line without a
@@ -296,7 +296,7 @@ the table. Field-level names inside a section are not provided.
 ## Ownership and failures
 
 The installed C header is the caller contract for machine ownership. Content passed to
-`xkq_load` is copied into machine-owned storage on success, so the caller may release or
+`superfriendo_load` is copied into machine-owned storage on success, so the caller may release or
 change its source bytes; a refused or allocation-failed load leaves the current machine
 session intact. Callers retain ownership of progress, descriptor and stream buffers supplied
 to read/advance operations. A size query uses a null buffer with zero capacity; a null buffer
@@ -339,7 +339,7 @@ removes `run.manifest` from a copy and requires the completion check to reject
 that applied fault with `runner.output`.
 
 `checks/installed-runner.sh --selftest` also builds a separate sanitized
-consumer against only the moved `xkq` CMake package. The installed `xkq-run`
+consumer against only the moved `superfriendo` CMake package. The installed `superfriendo-run`
 and consumer replay the same original S0 content and recording. The check compares
 semantic assertions, the three progress/video/audio replay digests, and SHA-256
 hashes of the raw progress, video, audio and stream files. Their completion
@@ -359,7 +359,7 @@ Wasmtime runtime; it does not require Docker. Configure the CMake target with:
 ```sh
 cmake -S . -B build/wasm-s0 \
   -DCMAKE_TOOLCHAIN_FILE=cmake/wasm32-wasip1.cmake \
-  -DXKQ_WASI_SDK="$PWD/.tools/wasi-sdk-27.0"
+  -DSUPERFRIENDO_WASI_SDK="$PWD/.tools/wasi-sdk-27.0"
 ```
 
 Run the bounded installed-runner proof with

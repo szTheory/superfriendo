@@ -33,7 +33,7 @@ done
 command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-spc700.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-spc700.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 NRATCHET=$(awk '/^op=[0-9A-F][0-9A-F]$/ { n++ } END { print n + 0 }' "$RATCHET")

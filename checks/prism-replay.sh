@@ -4,7 +4,7 @@
 # Usage: prism-replay.sh [--control]
 # Lane: owner-local (the ROM is generated-build-only: it needs the pinned cc65 prefix from
 # scripts/cc65-toolchain.sh --install; absent -> exit 2 with the install command, never a skip).
-# Runs, through the sanitized installed consumer (xkq-replay, built once per tree state by consumer_ensure in
+# Runs, through the sanitized installed consumer (superfriendo-replay, built once per tree state by consumer_ensure in
 # scripts/lib/consumer-stamp.sh and shared with checks/scenario-replay.sh):
 #   short.xkqr with expected-short.expect (model-derived WRAM state block);
 #   wm.xkqr, hd.xkqr, m7.xkqr, each with expected-RUN.expect concatenated with expected-RUN-pixels.expect
@@ -32,7 +32,7 @@ mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 W="$CHECK_OUT/prism-replay"
 PD="$ROOT/fixtures/prism-pad"
-REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
+REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
 CONTROL=0
 case "${1:-}" in
   "") ;;

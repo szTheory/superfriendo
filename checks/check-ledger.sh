@@ -46,7 +46,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ledger.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ledger.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 if [ "$CONTROL" = 1 ]; then

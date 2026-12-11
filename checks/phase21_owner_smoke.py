@@ -83,10 +83,10 @@ RETROARCH_TEAM_IDENTIFIERS = {"UK699V5ZS8"}
 # Phase 19 (ee49f723...) pins are stale-hash refusal controls in
 # checks/phase21_transaction_test.py.
 TESTED_MODULE_SHA256 = "5f4db6c1cc763a4ddf89bb4d92228d770619f54ef3b5a35611597473f79809a1"
-TESTED_MODULE_NAME = "xkq_libretro.dylib"
+TESTED_MODULE_NAME = "superfriendo_libretro.dylib"
 # First-screen predicate. The model renders raw little-endian RGB565 (2 bytes
 # per pixel, 256x224, stride width*2). The backdrop is the guest WRAM shadow
-# $7E:1F4A that the Phase 29 producer reads through xkq_read_wram and carries in
+# $7E:1F4A that the Phase 29 producer reads through superfriendo_read_wram and carries in
 # the export header; the classifier only compares against that supplied value.
 # A frame is non-vacuous when it carries at least FIRST_SCREEN_MIN_DISTINCT_PIXELS
 # distinct non-backdrop pixel values. A supplied forced-blank control that the
@@ -108,31 +108,31 @@ FIRST_SCREEN_SCREEN_KINDS = frozenset({"game-authored", "blank", "backdrop", "no
 # RGB565 bytes, 512-byte stride. The total is 32 + 114688 = 114720 bytes. The
 # harness creates the path under its private root, passes it to the child through
 # an explicit environment copy, and reads it back through a strict custody reader.
-SCREEN_FRAME_EXPORT_ENV = "XKQ_LIBRETRO_FRAME_EXPORT_RGB565"
+SCREEN_FRAME_EXPORT_ENV = "SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565"
 SCREEN_FRAME_EXPORT_HEADER_BYTES = 32
 SCREEN_FRAME_EXPORT_WIDTH = 256
 SCREEN_FRAME_EXPORT_HEIGHT = 224
 SCREEN_FRAME_EXPORT_STRIDE = 512
 SCREEN_FRAME_EXPORT_FORMAT = 1
-SCREEN_FRAME_EXPORT_MAGIC = b"XKQFRM1\x00"
+SCREEN_FRAME_EXPORT_MAGIC = b"SUPERFRIENDOFRM1\x00"
 SCREEN_FRAME_EXPORT_VERSION = 1
 SCREEN_FRAME_EXPORT_PAYLOAD_BYTES = SCREEN_FRAME_EXPORT_WIDTH * SCREEN_FRAME_EXPORT_HEIGHT * 2
 SCREEN_FRAME_EXPORT_TOTAL_BYTES = SCREEN_FRAME_EXPORT_HEADER_BYTES + SCREEN_FRAME_EXPORT_PAYLOAD_BYTES
 _JSON_PREFIX = "# Phase 21 owner-local first-screen observation\n\nSanitized, allowlist-only machine record. Private image, source, module, process, window, and log identities are excluded.\n\n```json\n"
 _JSON_SUFFIX = "```\n"
 _READINESS = re.compile(
-    r"^xkq:readiness first-run video=([01]) input-poll=([01]) input-state=([01]) audio-batch=([01])$"
+    r"^superfriendo:readiness first-run video=([01]) input-poll=([01]) input-state=([01]) audio-batch=([01])$"
 )
 _PROGRESS = re.compile(
-    r"^xkq:progress run=(\d+) ticks=(\d+) delta=(\d+) reported=(\d+) frames=(\d+) frame-delta=(\d+) requested=(\d+) events=(\d+)$"
+    r"^superfriendo:progress run=(\d+) ticks=(\d+) delta=(\d+) reported=(\d+) frames=(\d+) frame-delta=(\d+) requested=(\d+) events=(\d+)$"
 )
-_INPUT = re.compile(r"^xkq:input at=(\d+) mask=0x([0-9a-fA-F]{4,8})$")
-_VIDEO = re.compile(r"^xkq:video run=(\d+) mode=real width=(\d+) height=(\d+)\b")
+_INPUT = re.compile(r"^superfriendo:input at=(\d+) mask=0x([0-9a-fA-F]{4,8})$")
+_VIDEO = re.compile(r"^superfriendo:video run=(\d+) mode=real width=(\d+) height=(\d+)\b")
 _VIDEO_BYTES = re.compile(r"\bbytes=(\d+)\b")
 _AUDIO = re.compile(
-    r"^xkq:audio run=(\d+) format=(\d+) channels=(\d+) rate=(\d+) samples=(\d+) bytes=(\d+) offered=(\d+) accepted=(\d+)\b"
+    r"^superfriendo:audio run=(\d+) format=(\d+) channels=(\d+) rate=(\d+) samples=(\d+) bytes=(\d+) offered=(\d+) accepted=(\d+)\b"
 )
-_TITLE_PROGRESS = re.compile(r"^xkq:title-progress (?:id|state)=[A-Za-z0-9._-]+$")
+_TITLE_PROGRESS = re.compile(r"^superfriendo:title-progress (?:id|state)=[A-Za-z0-9._-]+$")
 
 
 class PrivateInputError(Exception):
@@ -348,7 +348,7 @@ def create_private_root(
             boundary=boundary,
         ):
             raise PrivateInputError("runtime.root-invalid")
-        name = f"xkq-phase21-owner-{os.getpid()}-{uuid.uuid4().hex}"
+        name = f"superfriendo-phase21-owner-{os.getpid()}-{uuid.uuid4().hex}"
         root = parent / name
         _check_private_directory(parent, parent_identity, parent_fd)
         try:
@@ -880,7 +880,7 @@ def write_snapshot(request: Mapping[str, Any], root: Path) -> dict[str, Any]:
     identity = digest.hexdigest()
     sidecar = screened / "content.identity.tsv"
     sidecar.write_text(
-        "xkq-admission-image-v1\nsize\t" + str(size) + "\nsha256\t" + identity + "\n",
+        "superfriendo-admission-image-v1\nsize\t" + str(size) + "\nsha256\t" + identity + "\n",
         encoding="ascii",
     )
     os.chmod(sidecar, 0o600)
@@ -3420,7 +3420,7 @@ def _recover_pending_root_cleanups(
     boundary: Callable[[str], None] | None = None,
 ) -> bool:
     """Resume only recognizable, locked task-root cleanup bindings in this pinned temp parent."""
-    prefix = ".xkq-phase21-owner-"
+    prefix = ".superfriendo-phase21-owner-"
     suffix = ".phase21-cleanup.json"
     parent_locked = False
     try:
@@ -3432,9 +3432,9 @@ def _recover_pending_root_cleanups(
             parent_locked = True
         _check_private_directory(parent, parent_identity, parent_fd)
         entries = set(os.listdir(parent_fd))
-        root_pattern = re.compile(r"xkq-phase21-owner-[0-9]+-[a-f0-9]{32}")
+        root_pattern = re.compile(r"superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}")
         for entry_name in entries:
-            if re.fullmatch(r"\.\.xkq-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}", entry_name):
+            if re.fullmatch(r"\.\.superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}", entry_name):
                 return False
             if entry_name.startswith(prefix) and entry_name.endswith(suffix):
                 candidate_root = entry_name[1 : -len(suffix)]
@@ -3444,7 +3444,7 @@ def _recover_pending_root_cleanups(
             if not binding_name.startswith(prefix) or not binding_name.endswith(suffix):
                 continue
             root_name = binding_name[1 : -len(suffix)]
-            if re.fullmatch(r"xkq-phase21-owner-[0-9]+-[a-f0-9]{32}", root_name) is None:
+            if re.fullmatch(r"superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}", root_name) is None:
                 return False
             binding_fd = os.open(
                 binding_name,
@@ -3555,7 +3555,7 @@ def _recover_pending_root_cleanups(
             if any(
                 name.startswith(prefix) and name.endswith(suffix)
                 or re.fullmatch(
-                    r"\.\.xkq-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}",
+                    r"\.\.superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}",
                     name,
                 )
                 for name in remaining
@@ -3577,7 +3577,7 @@ def _recover_pending_root_cleanups(
             if any(
                 name.startswith(prefix) and name.endswith(suffix)
                 or re.fullmatch(
-                    r"\.\.xkq-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}",
+                    r"\.\.superfriendo-phase21-owner-[0-9]+-[a-f0-9]{32}\.phase21-cleanup\.json\.tmp-[a-f0-9]{32}",
                     name,
                 )
                 or root_pattern.fullmatch(name) is not None
@@ -4409,7 +4409,7 @@ def _validate_handoff_directory(store: Path) -> tuple[dict[str, Any], int]:
 def _owner_handoff_store(temp_parent: str | Path | None = None) -> Path:
     base = Path(temp_parent or tempfile.gettempdir()).resolve(strict=True)
     repo_id = hashlib.sha256(str(REPO_ROOT.resolve(strict=True)).encode("utf-8")).hexdigest()[:16]
-    name = f"xkq-phase21-handoff-{os.getuid()}-{repo_id}"
+    name = f"superfriendo-phase21-handoff-{os.getuid()}-{repo_id}"
     store = base / name
     parent_identity, parent_fd = _open_private_directory(base)
     store_fd = -1
@@ -4797,7 +4797,7 @@ def _assess(
                             helper = app_runtime["helper"]
                             expected_route = dict(app_runtime["expected_route"])
                             expected_route["task_config"] = str(task_config.resolve(strict=True))
-                            candidate = root / "candidate-retention/candidate/xkq_libretro.dylib"
+                            candidate = root / "candidate-retention/candidate/superfriendo_libretro.dylib"
                             content = Path(str(snapshot["path"]))
                             child_argv = build_child_argv(executable, task_config, destination, content, root)
                             candidate_bytes = candidate.read_bytes()

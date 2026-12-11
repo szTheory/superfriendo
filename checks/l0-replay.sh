@@ -1,6 +1,6 @@
 #!/bin/bash
 # checks/l0-replay.sh - the good input recording replays end to end and is JUDGED (RUN-02, ROADMAP SC2).
-# Runs the relocated, sanitized consumer xkq-replay (built by checks/build-relocate.sh from the
+# Runs the relocated, sanitized consumer superfriendo-replay (built by checks/build-relocate.sh from the
 # MOVED install prefix) on fixtures/l0/good.xkqr and the generated diag-l0 content with
 # `--expect fixtures/l0/expect-good.txt`. The hand-derived assertions in that file judge the run
 # (progress ticks, frames and events, the latch xor, video size and pixels, audio counts, silence
@@ -12,7 +12,7 @@
 # `(repeatability observation)`, and no other `digest.` line (l0.digest-lines).
 # `--control` replays a content variant with ticks_per_frame 8 (a recording whose content
 # hash is rewritten to match) and must fail with l0.assertions.
-# Needs CHECK_OUT/consumer-build/xkq-replay and CHECK_OUT/fixtures/diag-l0.bin (exit 2 otherwise).
+# Needs CHECK_OUT/consumer-build/superfriendo-replay and CHECK_OUT/fixtures/diag-l0.bin (exit 2 otherwise).
 # Never sets detect_leaks=1 (LeakSanitizer is unsupported on macOS; the consumer counts allocator calls).
 set -u
 LC_ALL=C; export LC_ALL
@@ -29,7 +29,7 @@ esac
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-BIN="$CHECK_OUT/consumer-build/xkq-replay"
+BIN="$CHECK_OUT/consumer-build/superfriendo-replay"
 FIX="$CHECK_OUT/fixtures/diag-l0.bin"
 REC="$ROOT/fixtures/l0/good.xkqr"
 EXP="$ROOT/fixtures/l0/expect-good.txt"
@@ -83,7 +83,7 @@ sha256_of() {  # sha256_of FILE : lowercase hex digest
 CONTENT=$FIX
 RUNREC=$REC
 if [ "$CONTROL" = 1 ]; then
-  D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-l0replay.XXXXXX") || exit 2
+  D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-l0replay.XXXXXX") || exit 2
   trap 'rm -rf "$D"' EXIT
   cp "$FIX" "$D/variant.bin" || exit 2
   printf '\010' | dd of="$D/variant.bin" bs=1 seek=10 conv=notrunc 2>/dev/null   # ticks_per_frame 4 -> 8
@@ -98,7 +98,7 @@ RC=$?
 printf '%s\n' "$OUT"
 if [ "$RC" != 0 ]; then
   # the consumer prints its own single FAIL-REASON (l0.assertions, facade.*, ...); add one only if absent
-  printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: ' || echo "FAIL-REASON: l0.run xkq-replay exited $RC"
+  printf '%s\n' "$OUT" | grep -q '^FAIL-REASON: ' || echo "FAIL-REASON: l0.run superfriendo-replay exited $RC"
   exit 1
 fi
 

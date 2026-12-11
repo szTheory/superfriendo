@@ -6,7 +6,7 @@
 
 static void oam_init(uint8_t *oam) {
   uint32_t i;
-  for (i = 0u; i < XKQ_SNES_OAM_BYTES; i++) oam[i] = 0u;
+  for (i = 0u; i < SUPERFRIENDO_SNES_OAM_BYTES; i++) oam[i] = 0u;
   for (i = 0u; i < 128u; i++) oam[i * 4u + 1u] = 0xF0u; /* parked below the picture */
 }
 
@@ -19,15 +19,15 @@ static void oam_sprite(uint8_t *oam, uint32_t i, uint32_t x9, uint32_t y, uint32
   oam[512u + (i >> 2)] = (uint8_t)((oam[512u + (i >> 2)] & ~(3u << shift)) | ((((x9 >> 8) & 1u) | (large << 1)) << shift));
 }
 
-static void oam_load(xkq_core_sys *s, const uint8_t *oam) {
+static void oam_load(superfriendo_core_sys *s, const uint8_t *oam) {
   uint32_t i;
   pw(s, 0x02u, 0u);
   pw(s, 0x03u, 0u);
-  for (i = 0u; i < XKQ_SNES_OAM_BYTES; i++) pw(s, 0x04u, oam[i]);
+  for (i = 0u; i < SUPERFRIENDO_SNES_OAM_BYTES; i++) pw(s, 0x04u, oam[i]);
 }
 
 /* OBJ palette 0 colours for pixel values 1..6 and palette 1 pixel 1. */
-static void obj_palette(xkq_core_sys *s) {
+static void obj_palette(superfriendo_core_sys *s) {
   cg_put(s, 0u, 0x4000u);
   cg_put(s, 129u, COL_RED);
   cg_put(s, 130u, COL_GREEN);
@@ -38,7 +38,7 @@ static void obj_palette(xkq_core_sys *s) {
   cg_put(s, 145u, 0x0010u);
 }
 
-static void obj_tiles(xkq_core_sys *s, uint32_t base) {
+static void obj_tiles(superfriendo_core_sys *s, uint32_t base) {
   tile_solid(s, base, 0u, 4u, 1u);
   tile_solid(s, base, 1u, 4u, 2u);
   tile_corner(s, base, 2u, 4u, 5u);
@@ -47,9 +47,9 @@ static void obj_tiles(xkq_core_sys *s, uint32_t base) {
   tile_solid(s, base, 17u, 4u, 4u);
 }
 
-static xkq_core_snes *ppu_obj_machine(const uint8_t *oam, uint32_t obsel, uint32_t tm, uint8_t **image) {
-  xkq_core_snes *snes = ppu_boot_stopped(image);
-  xkq_core_sys *s = &snes->state;
+static superfriendo_core_snes *ppu_obj_machine(const uint8_t *oam, uint32_t obsel, uint32_t tm, uint8_t **image) {
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
   ppu_basic_regs(s, 0x01u, tm);
   pw(s, 0x01u, obsel);
   obj_palette(s);
@@ -62,10 +62,10 @@ static xkq_core_snes *ppu_obj_machine(const uint8_t *oam, uint32_t obsel, uint32
 
 /* OBJ/OAM: placement, y+1 offset, flips, large size tile layout, signed X, lower index wins. */
 static void case_ppu_obj(void) {
-  uint8_t oam[XKQ_SNES_OAM_BYTES];
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
   uint8_t *image;
-  xkq_core_snes *snes;
-  xkq_core_sys *s;
+  superfriendo_core_snes *snes;
+  superfriendo_core_sys *s;
   oam_init(oam);
   oam_sprite(oam, 0u, 16u, 9u, 0u, 0u, 0u);      /* 8x8 red at x 16..23, lines 10..17 */
   oam_sprite(oam, 1u, 100u, 49u, 0u, 0u, 1u);    /* 16x16: tiles 0, 1, 16, 17 */
@@ -102,10 +102,10 @@ static void case_ppu_obj(void) {
 
 /* OBSEL: the second name table (with its gap) and the 16/32 size pair with its tile numbering. */
 static void case_ppu_obj_select(void) {
-  uint8_t oam[XKQ_SNES_OAM_BYTES];
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
   uint8_t *image;
-  xkq_core_snes *snes = ppu_boot_stopped(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = ppu_boot_stopped(&image);
+  superfriendo_core_sys *s = &snes->state;
   oam_init(oam);
   oam_sprite(oam, 0u, 16u, 9u, 0u, 0x00u, 0u); /* first name table: tile 0 pixel 1 */
   oam_sprite(oam, 1u, 48u, 9u, 0u, 0x01u, 0u); /* name bit set: second table */
@@ -135,10 +135,10 @@ static void case_ppu_obj_select(void) {
 
 /* OBJ against BG1 in mode 1: OBJ priority 0 and 2 lose to BG1 (low and high), priority 3 wins. */
 static void case_ppu_obj_priority(void) {
-  uint8_t oam[XKQ_SNES_OAM_BYTES];
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
   uint8_t *image;
-  xkq_core_snes *snes = ppu_boot_stopped(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = ppu_boot_stopped(&image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t c;
   uint32_t r;
   oam_init(oam);
@@ -169,9 +169,9 @@ static void case_ppu_obj_priority(void) {
 
 /* The 32-sprites-per-line model rule and its control: parking one earlier sprite lets the 33rd appear. */
 static uint32_t obj_limit_run(uint32_t park_sprite5) {
-  uint8_t oam[XKQ_SNES_OAM_BYTES];
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
   uint8_t *image;
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   uint32_t i;
   uint32_t pixel;
   oam_init(oam);
@@ -192,8 +192,8 @@ static void case_ppu_obj_limit(void) {
 /* OAM data port: pair writes, high-table byte writes, address increments and $2138 read-back. */
 static void case_ppu_oam_port(void) {
   uint8_t *image;
-  xkq_core_snes *snes = ppu_boot_stopped(&image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = ppu_boot_stopped(&image);
+  superfriendo_core_sys *s = &snes->state;
   uint32_t r;
   pw(s, 0x02u, 0u);
   pw(s, 0x03u, 0u);
@@ -205,13 +205,13 @@ static void case_ppu_oam_port(void) {
   pw(s, 0x04u, 0x44u);
   pw(s, 0x02u, 0u);
   pw(s, 0x03u, 0u);
-  r = rd(s, 0x002138u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x11u && XKQ_BUS_DRIVEN(r) == 0xFFu);
-  CHECK(XKQ_BUS_BYTE(xkq_core_bus_peek(s, 0x002138u)) == 0x22u); /* the read advanced; a peek does not */
-  r = rd(s, 0x002138u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x22u);
-  r = rd(s, 0x002138u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x33u);
+  r = rd(s, 0x002138u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x11u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+  CHECK(SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x002138u)) == 0x22u); /* the read advanced; a peek does not */
+  r = rd(s, 0x002138u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x22u);
+  r = rd(s, 0x002138u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x33u);
   /* High table: byte address $200 (word $100): single bytes, no latch. */
   pw(s, 0x02u, 0u);
   pw(s, 0x03u, 1u);
@@ -221,20 +221,20 @@ static void case_ppu_oam_port(void) {
   /* Byte address $220 mirrors the 32-byte high table: it reads byte $200. */
   pw(s, 0x02u, 0x10u);
   pw(s, 0x03u, 1u);
-  r = rd(s, 0x002138u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0xA5u);
+  r = rd(s, 0x002138u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xA5u);
   /* Negative control: after the read the address moved on, so the next byte is not the same one. */
-  r = rd(s, 0x002138u, XKQ_PIN_VDA);
-  CHECK(XKQ_BUS_BYTE(r) == 0x5Au && XKQ_BUS_BYTE(r) != 0xA5u);
+  r = rd(s, 0x002138u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x5Au && SUPERFRIENDO_BUS_BYTE(r) != 0xA5u);
   free(snes);
   free(image);
 }
 
 /* D6-01: the write log carries (line, horizontal) timestamps; a write takes effect from the next line boundary
  * and moving it one line later moves the colour change by one line. */
-static xkq_core_snes *write_log_machine(uint32_t line, uint8_t **image, uint64_t *base_out) {
-  xkq_core_snes *snes = ppu_boot_stopped(image);
-  xkq_core_sys *s = &snes->state;
+static superfriendo_core_snes *write_log_machine(uint32_t line, uint8_t **image, uint64_t *base_out) {
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
   uint64_t base;
   ppu_basic_regs(s, 0x01u, 0x00u); /* backdrop only */
   cg_put(s, 0u, COL_RED);
@@ -242,7 +242,7 @@ static xkq_core_snes *write_log_machine(uint32_t line, uint8_t **image, uint64_t
   ppu_run_frames(s, 2u);
   /* The first start of `line` after now; the three writes sit 400, 420, 440 clocks into it. */
   base = s0_line_event_clock(s, line);
-  while (base <= s->clock + 1000u) base += (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD;
+  while (base <= s->clock + 1000u) base += (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD;
   s0_ppu_write_at_effect(s, base + 400u, 0x002121u, 0u);
   s0_ppu_write_at_effect(s, base + 420u, 0x002122u, COL_GREEN & 0xFFu);
   s0_ppu_write_at_effect(s, base + 440u, 0x002122u, COL_GREEN >> 8);
@@ -255,10 +255,10 @@ static void case_ppu_write_log(void) {
   uint8_t *image_b;
   uint64_t base_a;
   uint64_t base_b;
-  xkq_core_snes *a = write_log_machine(100u, &image_a, &base_a);
-  xkq_core_snes *b = write_log_machine(101u, &image_b, &base_b);
-  xkq_core_sys *s = &a->state;
-  xkq_core_sys *t = &b->state;
+  superfriendo_core_snes *a = write_log_machine(100u, &image_a, &base_a);
+  superfriendo_core_snes *b = write_log_machine(101u, &image_b, &base_b);
+  superfriendo_core_sys *s = &a->state;
+  superfriendo_core_sys *t = &b->state;
   uint32_t n = s->snes_ppu_log_count;
   uint32_t y;
   uint32_t e;
@@ -266,15 +266,15 @@ static void case_ppu_write_log(void) {
   static const uint32_t val[3] = {0x00u, 0xE0u, 0x03u};
   /* The last three log entries are the three register writes with their beam position at effect time. */
   for (e = 0u; e < 3u; e++) {
-    uint32_t slot = (n - 3u + e) & (XKQ_SNES_PPU_LOG_ENTRIES - 1u);
+    uint32_t slot = (n - 3u + e) & (SUPERFRIENDO_SNES_PPU_LOG_ENTRIES - 1u);
     CHECK((s->snes_ppu_log[slot][0] & 0xFFFFu) == 100u);
     CHECK((s->snes_ppu_log[slot][0] >> 16) == 400u + 20u * e);
     CHECK((s->snes_ppu_log[slot][1] & 0xFFu) == reg[e] && ((s->snes_ppu_log[slot][1] >> 8) & 0xFFu) == val[e]);
   }
-  CHECK((t->snes_ppu_log[(t->snes_ppu_log_count - 3u) & (XKQ_SNES_PPU_LOG_ENTRIES - 1u)][0] & 0xFFFFu) == 101u);
+  CHECK((t->snes_ppu_log[(t->snes_ppu_log_count - 3u) & (SUPERFRIENDO_SNES_PPU_LOG_ENTRIES - 1u)][0] & 0xFFFFu) == 101u);
   /* Finish the frame the writes were made in, then the next one, so the published frame holds the effect. */
-  CHECK(xkq_core_sys_run(s, base_a + (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD) == XKQ_RUN_TARGET);
-  CHECK(xkq_core_sys_run(t, base_b + (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD) == XKQ_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(s, base_a + (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD) == SUPERFRIENDO_RUN_TARGET);
+  CHECK(superfriendo_core_sys_run(t, base_b + (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->snes_frame_id == t->snes_frame_id);
   /* A write inside line 100 changes line 101 onwards; lines 0..100 keep the old colour. */
   for (y = 0u; y < 224u; y++) {
@@ -288,7 +288,7 @@ static void case_ppu_write_log(void) {
   /* The ring is bounded: after 70 more writes the count has advanced and the newest slot holds the newest write. */
   for (y = 0u; y < 70u; y++) pw(s, 0x2Cu, y);
   CHECK(s->snes_ppu_log_count == n + 70u);
-  CHECK(((s->snes_ppu_log[(s->snes_ppu_log_count - 1u) & (XKQ_SNES_PPU_LOG_ENTRIES - 1u)][1] >> 8) & 0xFFu) == 69u);
+  CHECK(((s->snes_ppu_log[(s->snes_ppu_log_count - 1u) & (SUPERFRIENDO_SNES_PPU_LOG_ENTRIES - 1u)][1] >> 8) & 0xFFu) == 69u);
   free(a);
   free(b);
   free(image_a);
@@ -331,11 +331,11 @@ static uint32_t irq_raster_program(uint8_t *p, uint32_t vline) {
   return at;
 }
 
-static xkq_core_snes *irq_raster_run(uint32_t vline, uint8_t **image_out) {
+static superfriendo_core_snes *irq_raster_run(uint32_t vline, uint8_t **image_out) {
   uint8_t program[0x180];
   uint32_t n = irq_raster_program(program, vline);
   uint8_t *image = ppu_image_new(program, n);
-  xkq_core_snes *snes;
+  superfriendo_core_snes *snes;
   image[0x7FFEu] = 0x00u; /* emulation IRQ vector $8100 */
   image[0x7FFFu] = 0x81u;
   snes = ppu_boot(image);
@@ -347,10 +347,10 @@ static xkq_core_snes *irq_raster_run(uint32_t vline, uint8_t **image_out) {
 static void case_ppu_irq_raster(void) {
   uint8_t *image_a;
   uint8_t *image_b;
-  xkq_core_snes *a = irq_raster_run(100u, &image_a);
-  xkq_core_snes *b = irq_raster_run(101u, &image_b);
-  xkq_core_sys *s = &a->state;
-  xkq_core_sys *t = &b->state;
+  superfriendo_core_snes *a = irq_raster_run(100u, &image_a);
+  superfriendo_core_snes *b = irq_raster_run(101u, &image_b);
+  superfriendo_core_sys *s = &a->state;
+  superfriendo_core_sys *t = &b->state;
   uint32_t y;
   uint32_t i;
   uint32_t found = 0u;
@@ -362,9 +362,9 @@ static void case_ppu_irq_raster(void) {
       case_failf("V=101 line %u expected %s got %04x", (unsigned)y, y <= 101u ? "red" : "green", (unsigned)ppu_pixel(t, 5u, y));
   }
   CHECK(ppu_pixel(s, 5u, 101u) != ppu_pixel(t, 5u, 101u)); /* negative control: moving the compare moves the line */
-  for (i = 0u; i < XKQ_SNES_PPU_LOG_ENTRIES; i++) {
+  for (i = 0u; i < SUPERFRIENDO_SNES_PPU_LOG_ENTRIES; i++) {
     if (((s->snes_ppu_log[i][1] >> 8) & 0xFFu) == 0x03u && (s->snes_ppu_log[i][1] & 0xFFu) == 0x22u &&
-        (s->snes_ppu_log[i][0] & 0xFFFFu) == 100u && (s->snes_ppu_log[i][0] >> 16) < XKQ_SNES_LINE_CLOCKS)
+        (s->snes_ppu_log[i][0] & 0xFFFFu) == 100u && (s->snes_ppu_log[i][0] >> 16) < SUPERFRIENDO_SNES_LINE_CLOCKS)
       found = 1u;
   }
   CHECK(found == 1u); /* the handler's last CGRAM write is logged inside line 100 */

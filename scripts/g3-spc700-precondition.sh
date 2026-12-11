@@ -4,10 +4,10 @@
 # (SingleStepTests spc700 vectors; docs/decisions/G3-ssts-spc700.md). Exit 0 only when the decision file is
 # committed, unmodified against HEAD and carries the owner machine lines exactly once; otherwise print
 # `PRECONDITION FAILED: <reason>` and exit 1. It never writes anything.
-# ${XKQ_G3_ROOT:-the repository root} is overridable so the refusal can be proven on a temp copy.
+# ${SUPERFRIENDO_G3_ROOT:-the repository root} is overridable so the refusal can be proven on a temp copy.
 set -u
 export LC_ALL=C
-ROOT=${XKQ_G3_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+ROOT=${SUPERFRIENDO_G3_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 DEC=docs/decisions/G3-ssts-spc700.md
 BATCH=docs/decisions/phase6-7-owner-batch-2026-12-02.md
 

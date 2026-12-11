@@ -51,7 +51,7 @@ means, and what the tables can and cannot prove. The tables are `docs/cpu/opcode
 ## Mode symbols
 
 The closed set is the 24 symbols of Table 5-6 (the matrix prints `i` where Table 5-6 prints `I`; the table uses `I`).
-The `XKQ_MODE_` token and the operand byte count of each, in generator (id) order. `checks/cpu-optable.sh` embeds
+The `SUPERFRIENDO_MODE_` token and the operand byte count of each, in generator (id) order. `checks/cpu-optable.sh` embeds
 the same set.
 
 | id | symbol | token | operand bytes |
@@ -88,7 +88,7 @@ the recipe group (`3a`, new PBR read) distinguishes it from JMP (a) (`3b`).
 
 ## Mnemonics
 
-The 92 mnemonics of Table 5-1, in `XKQ_MN_` id order (0 to 91):
+The 92 mnemonics of Table 5-1, in `SUPERFRIENDO_MN_` id order (0 to 91):
 ADC AND ASL BCC BCS BEQ BIT BMI BNE BPL BRA BRK BRL BVC BVS CLC CLD CLI CLV CMP COP CPX CPY DEC DEX DEY EOR INC INX INY
 JML JMP JSL JSR LDA LDX LDY LSR MVN MVP NOP ORA PEA PEI PER PHA PHB PHD PHK PHP PHX PHY PLA PLB PLD PLP PLX PLY REP ROL
 ROR RTI RTL RTS SBC SEC SED SEI SEP STA STP STX STY STZ TAX TAY TCD TCS TDC TRB TSB TSC TSX TXA TXS TXY TYA TYX WAI WDM

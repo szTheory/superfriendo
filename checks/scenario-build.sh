@@ -10,7 +10,7 @@
 # (2) build twice into separate directories: ROM and both recordings are byte-identical; (3) ROM sha256 equals
 # fixtures/scenario/rom.sha256; (4) static header sanity (32 KiB, LoROM map mode 0x20, ROM-only, 32 KiB size
 # code, no cartridge RAM, region 0/1, complement xor checksum = 0xFFFF and equals the byte sum, reset vector
-# >= $8000), the same predicates as xkq_core_snes_validate in c/core/sys.c; (5) the identity record names the
+# >= $8000), the same predicates as superfriendo_core_snes_validate in c/core/sys.c; (5) the identity record names the
 # pinned binaries and the recordings name this ROM's hash. NOT a run of the emulator: see HANDOFF-scenario.md.
 # --control mutates a pin, an expectation, the header and the toolchain identity; each must fail with its own
 # reason. Reasons: scenario.expected-stale scenario.nonrepro scenario.rom-hash scenario.header

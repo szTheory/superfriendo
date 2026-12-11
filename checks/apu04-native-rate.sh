@@ -44,7 +44,7 @@ scan() {  # ROOT : prints findings, returns 1 when any
   [ "$n" = 0 ]
 }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-apu04.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-apu04.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 if [ "$CONTROL" = 1 ]; then

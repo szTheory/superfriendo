@@ -48,9 +48,9 @@ static mosaic_cfg mosaic_cfg_new(uint32_t tm, uint32_t mosaic) {
 /* One stopped machine with the mode-1 layer bases every mosaic case shares: BG1 map at word 0, BG2 at $0400,
  * BG3 at $0800; BG1 characters at byte $4000, BG2 at $6000, BG3 at $8000; CGRAM 0 backdrop and 1..8 distinct
  * colours. Forced blank stays on until mosaic_apply lifts it. */
-static xkq_core_snes *mosaic_machine(uint32_t bgmode, uint32_t tm, uint8_t **image) {
-  xkq_core_snes *snes = ppu_boot_stopped(image);
-  xkq_core_sys *s = &snes->state;
+static superfriendo_core_snes *mosaic_machine(uint32_t bgmode, uint32_t tm, uint8_t **image) {
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
   ppu_basic_regs(s, bgmode, tm);
   pw(s, 0x07u, 0x00u); /* BG1 map at word 0 */
   pw(s, 0x08u, 0x04u); /* BG2 map at word $0400 */
@@ -72,7 +72,7 @@ static xkq_core_snes *mosaic_machine(uint32_t bgmode, uint32_t tm, uint8_t **ima
 /* Program the main-screen enable, the W1 window, the BG1 scroll (write-twice latch: low byte then high byte),
  * the mosaic register, then lift forced blank and run two frame boundaries (a register write is visible from the
  * next line boundary, the existing model rule). */
-static void mosaic_apply(xkq_core_sys *s, const mosaic_cfg *c) {
+static void mosaic_apply(superfriendo_core_sys *s, const mosaic_cfg *c) {
   pw(s, 0x2Cu, c->tm);
   pw(s, 0x2Eu, c->tmw);
   pw(s, 0x2Fu, c->tsw);
@@ -91,12 +91,12 @@ static void mosaic_apply(xkq_core_sys *s, const mosaic_cfg *c) {
 #define MOSAIC_PIX(s, x, y) ppu_pixel((s), (x), (y))
 
 /* One 32x32 map entry: low byte tile, high byte palette/priority/flip. */
-static void mosaic_map_cell(xkq_core_sys *s, uint32_t base, uint32_t col, uint32_t row, uint32_t entry) {
+static void mosaic_map_cell(superfriendo_core_sys *s, uint32_t base, uint32_t col, uint32_t row, uint32_t entry) {
   vram_put(s, base + row * 32u + col, entry & 0xFFu, (entry >> 8) & 0xFFu);
 }
 
 /* Every entry of a 32x32 map screen set to one entry. */
-static void mosaic_fill_map(xkq_core_sys *s, uint32_t base, uint32_t entry) {
+static void mosaic_fill_map(superfriendo_core_sys *s, uint32_t base, uint32_t entry) {
   uint32_t col;
   uint32_t row;
   for (row = 0u; row < 32u; row++)
@@ -104,7 +104,7 @@ static void mosaic_fill_map(xkq_core_sys *s, uint32_t base, uint32_t entry) {
 }
 
 /* One map column set to one entry, every row. */
-static void mosaic_map_column(xkq_core_sys *s, uint32_t base, uint32_t col, uint32_t entry) {
+static void mosaic_map_column(superfriendo_core_sys *s, uint32_t base, uint32_t col, uint32_t entry) {
   uint32_t row;
   for (row = 0u; row < 32u; row++) mosaic_map_cell(s, base, col, row, entry);
 }
@@ -119,8 +119,8 @@ static void mosaic_map_column(xkq_core_sys *s, uint32_t base, uint32_t col, uint
  *   control $2106 = 0x00: the fetch at (5,5) adds the scroll -> (12,12) -> map column 1 -> tile 1 -> COL_YELLOW. */
 static void case_ppu_mosaic_origin(void) {
   uint8_t *image;
-  xkq_core_snes *snes = mosaic_machine(0x01u, 0x01u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = mosaic_machine(0x01u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
   mosaic_cfg c = mosaic_cfg_new(0x01u, 0x51u);
   tile_solid(s, 0x4000u, 0u, 4u, 1u);
   tile_solid(s, 0x4000u, 1u, 4u, 2u);
@@ -147,8 +147,8 @@ static void case_ppu_mosaic_origin(void) {
  * nibble 9 into size 2 and fails the first assertion. */
 static void case_ppu_mosaic_size(void) {
   uint8_t *image;
-  xkq_core_snes *snes = mosaic_machine(0x01u, 0x01u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = mosaic_machine(0x01u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
   mosaic_cfg c = mosaic_cfg_new(0x01u, 0x91u);
   tile_solid(s, 0x4000u, 0u, 4u, 1u);
   tile_solid(s, 0x4000u, 1u, 4u, 2u);
@@ -173,8 +173,8 @@ static void case_ppu_mosaic_size(void) {
  * (bit 0 for every layer) leaves BG2 unmosaicked and fails the first assertion. */
 static void case_ppu_mosaic_enable(void) {
   uint8_t *image;
-  xkq_core_snes *snes = mosaic_machine(0x01u, 0x03u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = mosaic_machine(0x01u, 0x03u, &image);
+  superfriendo_core_sys *s = &snes->state;
   mosaic_cfg c = mosaic_cfg_new(0x03u, 0x42u);
   tile_solid(s, 0x4000u, 0u, 4u, 1u);
   mosaic_fill_map(s, 0u, 0x0000u);
@@ -201,8 +201,8 @@ static void case_ppu_mosaic_enable(void) {
  * Control $2106 = 0x00: BG1 fetches (9,0) -> column 1 -> priority 1 -> rank 9 -> COL_GREEN. */
 static void case_ppu_mosaic_priority(void) {
   uint8_t *image;
-  xkq_core_snes *snes = mosaic_machine(0x01u, 0x03u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = mosaic_machine(0x01u, 0x03u, &image);
+  superfriendo_core_sys *s = &snes->state;
   mosaic_cfg c = mosaic_cfg_new(0x03u, 0x41u);
   tile_solid(s, 0x4000u, 0u, 4u, 1u);
   tile_solid(s, 0x4000u, 1u, 4u, 4u);
@@ -228,8 +228,8 @@ static void case_ppu_mosaic_priority(void) {
  * TMW/TSW mutant rows. */
 static void case_ppu_mosaic_window(void) {
   uint8_t *image;
-  xkq_core_snes *snes = mosaic_machine(0x01u, 0x01u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = mosaic_machine(0x01u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
   mosaic_cfg c = mosaic_cfg_new(0x01u, 0x51u);
   tile_solid(s, 0x4000u, 0u, 4u, 1u);
   mosaic_fill_map(s, 0u, 0x0000u);
@@ -256,10 +256,10 @@ static void case_ppu_mosaic_window(void) {
  *   (9,0): OBJ rank 10 beats BG1 rank 6 -> COL_YELLOW.
  * Control: the same sprite moved to x 5..12 -> (5,0) becomes COL_YELLOW while (9,0) stays COL_YELLOW. */
 static void case_ppu_mosaic_obj(void) {
-  uint8_t oam[XKQ_SNES_OAM_BYTES];
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
   uint8_t *image;
-  xkq_core_snes *snes = mosaic_machine(0x01u, 0x11u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = mosaic_machine(0x01u, 0x11u, &image);
+  superfriendo_core_sys *s = &snes->state;
   mosaic_cfg c = mosaic_cfg_new(0x11u, 0x51u);
   tile_solid(s, 0x4000u, 0u, 4u, 1u);
   mosaic_fill_map(s, 0u, 0x0000u);
@@ -296,8 +296,8 @@ static void case_ppu_mosaic_flip(void) {
   uint8_t *image;
   uint32_t i;
   uint32_t row;
-  xkq_core_snes *snes = mosaic_machine(0x11u, 0x01u, &image);
-  xkq_core_sys *s = &snes->state;
+  superfriendo_core_snes *snes = mosaic_machine(0x11u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
   mosaic_cfg c = mosaic_cfg_new(0x01u, 0x51u);
   pw(s, 0x0Bu, 0x02u); /* BG1 characters at byte $4000, BG2 at byte 0 */
   tile_solid(s, 0x4000u, 0x10u, 4u, 3u);
@@ -322,7 +322,7 @@ static void case_ppu_mosaic_flip(void) {
 /* The full Mode 1 BG1-BG3 scene of ppu.mosaic-disabled-identity: BG1 alternates a row-gradient tile 0 (CGRAM
  * 1..8 across the row) with solid tile 1 (CGRAM 2); BG2 alternates solid tiles 0/1 (CGRAM 3/4); BG3 alternates
  * 2bpp solid tiles 5/6 (CGRAM 1/2). The variation inside an 8-pixel cell is what makes a size-6 block visible. */
-static void mosaic_scene(xkq_core_sys *s) {
+static void mosaic_scene(superfriendo_core_sys *s) {
   uint8_t px[64];
   uint32_t i;
   uint32_t col;
@@ -352,8 +352,8 @@ static void case_ppu_mosaic_disabled_identity(void) {
   static const uint32_t identity_values[4] = {0x00u, 0x0Fu, 0x70u, 0xF0u};
   uint8_t *image_a;
   uint8_t *image_b;
-  xkq_core_snes *a = mosaic_machine(0x01u, 0x07u, &image_a);
-  xkq_core_snes *b = mosaic_machine(0x01u, 0x07u, &image_b);
+  superfriendo_core_snes *a = mosaic_machine(0x01u, 0x07u, &image_a);
+  superfriendo_core_snes *b = mosaic_machine(0x01u, 0x07u, &image_b);
   mosaic_cfg c = mosaic_cfg_new(0x07u, 0x00u);
   uint32_t i;
   mosaic_scene(&a->state);
@@ -364,12 +364,12 @@ static void case_ppu_mosaic_disabled_identity(void) {
     c.mosaic = identity_values[i];
     mosaic_apply(&b->state, &c);
     ppu_run_frames(&a->state, 2u);
-    CHECK(memcmp(a->state.snes_framebuffer, b->state.snes_framebuffer, XKQ_SNES_FRAME_BYTES) == 0);
+    CHECK(memcmp(a->state.snes_framebuffer, b->state.snes_framebuffer, SUPERFRIENDO_SNES_FRAME_BYTES) == 0);
   }
   c.mosaic = 0x51u;
   mosaic_apply(&b->state, &c);
   ppu_run_frames(&a->state, 2u);
-  CHECK(memcmp(a->state.snes_framebuffer, b->state.snes_framebuffer, XKQ_SNES_FRAME_BYTES) != 0);
+  CHECK(memcmp(a->state.snes_framebuffer, b->state.snes_framebuffer, SUPERFRIENDO_SNES_FRAME_BYTES) != 0);
   free(a);
   free(b);
   free(image_a);

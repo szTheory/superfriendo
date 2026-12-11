@@ -4,7 +4,7 @@
 # Usage: scenario-replay.sh [--control]
 # Lane: owner-local (the ROM is generated-build-only: it needs the pinned cc65 prefix from
 # scripts/cc65-toolchain.sh --install; absent -> exit 2 with the install command, never a skip).
-# Runs, through the sanitized installed consumer (xkq-replay from the relocated prefix):
+# Runs, through the sanitized installed consumer (superfriendo-replay from the relocated prefix):
 #   short.xkqr with fixtures/scenario/expected-short.expect (model-derived WRAM state block via
 #             guest.wram.ADDR.WIDTH, report fields, event count);
 #   full.xkqr  with expected-full.expect + expected-pixels.expect (model-derived WRAM state plus hand-derived
@@ -27,7 +27,7 @@ mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 W="$CHECK_OUT/scenario-replay"
 SC="$ROOT/fixtures/scenario"
-REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
+REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
 CONTROL=0
 case "${1:-}" in
   "") ;;

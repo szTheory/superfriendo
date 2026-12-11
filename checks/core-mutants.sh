@@ -4,7 +4,7 @@
 # c/core and tests/core (never to the tree), the core object is rebuilt unsanitized at -O0 (with the purity flags of
 # scripts/lib/purity.sh). When mutations and include checks prove the test units independent, their objects are compiled
 # once per invocation and linked against each mutant; otherwise each mutant gets the prior full source compilation.
-# The hosted xkq-core-tests binary uses every tests/core/*.c except the vector-runner files cpu_vectors.c and vecjson.c,
+# The hosted superfriendo-core-tests binary uses every tests/core/*.c except the vector-runner files cpu_vectors.c and vecjson.c,
 # so cases added by later plans are picked up without editing this script, and
 # every listed case is run on its own. The failing case names must be non-empty and equal to the hand-derived
 # `core=` set of the row. Rows may also declare the vector suites `mini=` and `sample=` (plan 02-13, SPEC `ops:XX[,YY]` or
@@ -379,7 +379,7 @@ run_mutant() {
     echo 3 > "$T/res/$idx.rc"; return
   fi
   if [ "$have_core" = 1 ]; then
-    bin="$w/xkq-core-tests"
+    bin="$w/superfriendo-core-tests"
     if [ "$REUSE_TEST_OBJECTS" = 1 ]; then
       if ! clang -std=c17 -O0 -fwrapv -I"$w/c/core" -I"$w/consumer" \
           "$CORE_TEST_OBJECTS"/*.o "$SHARED_OBJECTS/sha256.o" "$w/core.o" -o "$bin" > "$w/tests.log" 2>&1; then
@@ -416,7 +416,7 @@ run_mutant() {
       [ "$have_apu" = 1 ] || continue
       srcs="$w/c/apu/spc700.c $w/c/apu/dsp.c"
     fi
-    abin="$w/xkq-$set-tests"
+    abin="$w/superfriendo-$set-tests"
     # shellcheck disable=SC2086
     if ! clang -std=c17 -fwrapv -O0 -I"$w/c/apu" "$w/tests/apu/${set}_tests.c" $srcs -o "$abin" > "$w/$set.log" 2>&1; then
       { echo "FAIL-REASON: mutants.not-applied $id the mutated $set test did not build, log $w/$set.log"; sed 's/^/  | /' "$w/$set.log" | head -n 8; } > "$out"
@@ -431,7 +431,7 @@ run_mutant() {
   done
   # the vector suites: the vector runner is built from the temp copy (unsanitized -O0) only when a suite is declared
   if [ "$have_mini" = 1 ] || [ "$have_sample" = 1 ]; then
-    vbin="$w/xkq-cpu-vectors"
+    vbin="$w/superfriendo-cpu-vectors"
     if [ "$REUSE_TEST_OBJECTS" = 1 ]; then
       if ! clang -std=c17 -O0 -fwrapv -I"$w/c/core" -I"$w/consumer" \
           "$VECTOR_TEST_OBJECTS"/*.o "$SHARED_OBJECTS/sha256.o" "$w/core.o" -o "$vbin" > "$w/vec.log" 2>&1; then
@@ -516,7 +516,7 @@ run_mutant() {
 # run_param_control: preflight-level scenarios on temp tables; never a build (DEV2-M8 harness control).
 run_param_control() {
   local P row hdr out rc want name self="$ROOT/checks/core-mutants.sh" saved_table saved_expect saved_id saved_ex
-  P=$(mktemp -d "${TMPDIR:-/tmp}/xkq-mutants-param.XXXXXX") || return 2
+  P=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-mutants-param.XXXXXX") || return 2
   T=$P
   trap 'rm -rf "$T"' EXIT
   row=bus-alias-ppu1-cpu
@@ -565,7 +565,7 @@ fi
 preflight_mutants || exit $?
 [ "$PREFLIGHT_ONLY" = 0 ] || exit 0
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-mutants.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-mutants.XXXXXX") || exit 2
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT
 mkdir -p "$T/res" || exit 2
 if [ "$CONTROL" = 1 ]; then run_preflight_control || exit 1; fi

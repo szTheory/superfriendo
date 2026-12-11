@@ -1,7 +1,7 @@
 /*
  * spc700_vectors.c - runner for the pinned SingleStepTests spc700 sample (plan 07-02; G3 spc700).
  *
- * Usage: xkq-spc700-vectors --expect-ran N --ratchet FILE [--waivers FILE] VECTORS.jsonl
+ * Usage: superfriendo-spc700-vectors --expect-ran N --ratchet FILE [--waivers FILE] VECTORS.jsonl
  *   VECTORS.jsonl  one test object per line (fixtures/third-party/ssts-spc700/sample.jsonl):
  *                  {"name":"00 0000","initial":{...},"final":{...},"cycles":[[addr|null,val|null,"kind"],...]}
  *   --ratchet      lines `op=XX` (two upper-case hex digits): opcodes whose tests must all pass
@@ -40,7 +40,7 @@ typedef struct test {
 } test;
 
 static char line[MAX_LINE];
-static xkq_core_spc700 core;
+static superfriendo_core_spc700 core;
 static test t;
 static uint8_t expect_mem[65536];
 
@@ -186,7 +186,7 @@ static uint32_t run_one(void) {
   char f[16];
   op = (uint32_t)strtoul(t.name, 0, 16);
   if (op > 255u) op = 0;
-  xkq_core_spc700_init(&core);
+  superfriendo_core_spc700_init(&core);
   core.flat = 1;
   for (i = 0; i < 65536u; i++) core.ram[i] = (uint8_t)((i * 31u + 7u) ^ (i >> 8));
   for (i = 0; i < 65536u; i++) expect_mem[i] = core.ram[i];
@@ -194,7 +194,7 @@ static uint32_t run_one(void) {
   for (i = 0; i < t.fin.npairs; i++) expect_mem[t.fin.p[i].addr & 0xFFFFu] = (uint8_t)t.fin.p[i].val;
   core.pc = (uint16_t)t.init.pc; core.a = (uint8_t)t.init.a; core.x = (uint8_t)t.init.x;
   core.y = (uint8_t)t.init.y; core.sp = (uint8_t)t.init.sp; core.psw = (uint8_t)t.init.psw;
-  c = xkq_core_spc700_step(&core);
+  c = superfriendo_core_spc700_step(&core);
   if (c == t.ncycles) cyc_match++; else cyc_mismatch++;
   if (core.pc != t.fin.pc) bad += report("pc", t.fin.pc, core.pc, op);
   if (core.a != t.fin.a) bad += report("a", t.fin.a, core.a, op);
@@ -224,9 +224,9 @@ int main(int argc, char **argv) {
     else if (strcmp(argv[i], "--ratchet") == 0 && i + 1 < argc) ratchet_path = argv[++i];
     else if (strcmp(argv[i], "--waivers") == 0 && i + 1 < argc) waiver_path = argv[++i];
     else if (argv[i][0] != '-' && !vec) vec = argv[i];
-    else { fprintf(stderr, "usage: xkq-spc700-vectors --expect-ran N --ratchet FILE [--waivers FILE] VECTORS\n"); return 2; }
+    else { fprintf(stderr, "usage: superfriendo-spc700-vectors --expect-ran N --ratchet FILE [--waivers FILE] VECTORS\n"); return 2; }
   }
-  if (!vec || !ratchet_path || expect_ran < 0) { fprintf(stderr, "usage: xkq-spc700-vectors --expect-ran N --ratchet FILE [--waivers FILE] VECTORS\n"); return 2; }
+  if (!vec || !ratchet_path || expect_ran < 0) { fprintf(stderr, "usage: superfriendo-spc700-vectors --expect-ran N --ratchet FILE [--waivers FILE] VECTORS\n"); return 2; }
 
   fp = fopen(ratchet_path, "r");
   if (!fp) { fprintf(stderr, "ENV: cannot read %s\n", ratchet_path); return 2; }

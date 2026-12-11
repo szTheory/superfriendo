@@ -48,10 +48,10 @@ when ticks is a multiple of ticks_per_frame, frame F (0-based, F = frames before
          trailing zero bits of latch), and the sample is +amplitude when (phase div half) is even
          and -amplitude when it is odd; phase += 1 per sample and continues across frames.
          audio_samples_total accumulates n.
-xkq_read_video describes the last frame completed by the last advance; xkq_read_audio describes
+superfriendo_read_video describes the last frame completed by the last advance; superfriendo_read_audio describes
 all samples produced by the last advance, frame after frame, in order.
 
-[power-on]  at xkq_load, policy id l0-splitmix64-v0 (D-22)
+[power-on]  at superfriendo_load, policy id l0-splitmix64-v0 (D-22)
 scratch_lo and scratch_hi are the first two outputs of splitmix64 seeded with the load seed:
   state += 0x9E3779B97F4A7C15; z = state; z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
   z = (z ^ (z >> 27)) * 0x94D049BB133111EB; output = z ^ (z >> 31)
@@ -61,4 +61,4 @@ Check value: seed 0 gives 0xE220A8397B1DCDAF then 0x6E789E6AA1B965F4. Everything
 Events are applied at exactly the tick named by `at`; there is no per-frame expansion (D-18:
 frames are a profile rule, not part of the format). port must be 0, state at most 0xFFFF, `at` not
 before the current tick and strictly after the previously queued event, at most 16 pending events.
-xkq_advance takes 1..64 ticks. progress.time_consumed is the tick count of the last advance.
+superfriendo_advance takes 1..64 ticks. progress.time_consumed is the tick count of the last advance.

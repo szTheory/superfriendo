@@ -198,11 +198,11 @@ class Rehearsal:
         self.identities = identities
         self.fake_cores = self.root / "fake-cores"
         self.fake_cores.mkdir(mode=0o700)
-        self.destination = self.fake_cores / "xkq_libretro.dylib"
+        self.destination = self.fake_cores / "superfriendo_libretro.dylib"
         self.original = b"phase25 fake installed module bytes\n"
         self.destination.write_bytes(self.original)
         self.destination.chmod(0o600)
-        self.candidate = self.root / "candidate-retention" / "candidate" / "xkq_libretro.dylib"
+        self.candidate = self.root / "candidate-retention" / "candidate" / "superfriendo_libretro.dylib"
         self.candidate.parent.mkdir(mode=0o700, parents=True)
         self.module_bytes = self.module.read_bytes()
         self.candidate.write_bytes(self.module_bytes)

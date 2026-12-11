@@ -25,7 +25,7 @@ done
 command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
 mkdir -p "$CHECK_OUT/dsp-tests" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-dsp-tests.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-dsp-tests.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 # build OUT [extra flags]: every c/apu/dsp.c is one translation unit of the test binary
@@ -92,13 +92,13 @@ named_failure_control() {  # NAME CASE EXACT_FAILURE_LINE
   fi
   echo "control $name: caught (dsp.test-failed)"
 }
-build "$D/brr-planted" -DXKQ_DSP_PLANT_BRR_SOURCE || exit 1
+build "$D/brr-planted" -DSUPERFRIENDO_DSP_PLANT_BRR_SOURCE || exit 1
 run "$D/brr-planted" "$D/expected"
 named_failure_control brr-source-oracle brr-source-range-edges 'FAIL brr-source-range-edges: range 0 low $F: scaled -1/2 uses signed floor (-1 vs 0)'
-build "$D/envelope-planted" -DXKQ_DSP_PLANT_ENV_SOURCE || exit 1
+build "$D/envelope-planted" -DSUPERFRIENDO_DSP_PLANT_ENV_SOURCE || exit 1
 run "$D/envelope-planted" "$D/expected"
 named_failure_control envelope-source-oracle gain-source-events 'FAIL gain-source-events: bent increase at normalized 3/4 uses model equality branch (1544 vs 1545)'
-build "$D/signed-voice-planted" -DXKQ_DSP_PLANT_SIGNED_VOICE || exit 1
+build "$D/signed-voice-planted" -DSUPERFRIENDO_DSP_PLANT_SIGNED_VOICE || exit 1
 run "$D/signed-voice-planted" "$D/expected"
 named_failure_control signed-voice-oracle signed-voice-output 'FAIL signed-voice-output: negative OUTX byte (255 vs 254)'
 awk 'NR == 1 { next } { print }' "$D/expected" > "$D/short"

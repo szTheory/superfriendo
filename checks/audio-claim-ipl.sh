@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-audioclaim.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-audioclaim.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 # scan DIR : prints `PATH audio-claim.ipl-fidelity-missing` per violating claim, then `AUDIO n=N`; returns 1 on a violation

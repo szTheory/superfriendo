@@ -32,7 +32,7 @@ case "${1:-}" in
   *) echo "usage: identity-determinism.sh [--control]" >&2; exit 2 ;;
 esac
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-iddet.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-iddet.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 compare_records() {  # A B : print the IDENTITY result; return 0 identical, 1 differs
@@ -58,11 +58,11 @@ compare_records() {  # A B : print the IDENTITY result; return 0 identical, 1 di
 
 if [ "$CONTROL" = 1 ]; then
   W="$T/world"
-  mkdir -p "$W/work/prefix-plain/lib" "$W/work/prefix-plain/include/xkq" "$W/work/consumer-build" \
+  mkdir -p "$W/work/prefix-plain/lib" "$W/work/prefix-plain/include/superfriendo" "$W/work/consumer-build" \
     "$W/work/fixtures" "$W/logs" || exit 2
-  printf 'archive\n' > "$W/work/prefix-plain/lib/libxkq.a"
-  printf 'header\n' > "$W/work/prefix-plain/include/xkq/xkq.h"
-  printf 'consumer\n' > "$W/work/consumer-build/xkq-replay"
+  printf 'archive\n' > "$W/work/prefix-plain/lib/libsuperfriendo.a"
+  printf 'header\n' > "$W/work/prefix-plain/include/superfriendo/superfriendo.h"
+  printf 'consumer\n' > "$W/work/consumer-build/superfriendo-replay"
   printf 'content\n' > "$W/work/fixtures/diag-l0.bin"
   {
     echo "seed=0123456789abcdef"; echo "seed_source=recording"; echo "power_on_policy=l0-splitmix64-v0"

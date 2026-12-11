@@ -13,7 +13,7 @@ CC=${CC:-clang}
 RUNS="short full"
 
 command -v "$CC" >/dev/null 2>&1 || { echo "scenario-expected: C17 compiler is unavailable: $CC" >&2; exit 2; }
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-scenario-expected.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-scenario-expected.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 "$CC" -std=c17 -O2 -Wall -Wextra -Werror -pedantic -o "$T/model" "$ROOT/tools/scenario-model.c" || exit 2
 model() { "$T/model" "$SC/consts.inc" "$SC/inputs.spec" "$SC/assets.spec" "$@"; }

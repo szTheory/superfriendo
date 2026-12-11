@@ -15,7 +15,7 @@ if ! command -v gitleaks >/dev/null 2>&1; then
   exit 0
 fi
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-gitleaks.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-gitleaks.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 gitleaks detect --no-banner --no-color --redact --verbose --source . > "$T/out" 2>&1
 RC=$?

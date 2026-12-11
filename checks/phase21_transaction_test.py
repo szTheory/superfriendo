@@ -440,7 +440,7 @@ class SceneControlTests(unittest.TestCase):
 
         stdout = directory / "stdout.log"
         stderr = directory / "stderr.log"
-        stdout.write_text("xkq:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688\n", encoding="utf-8")
+        stdout.write_text("superfriendo:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688\n", encoding="utf-8")
         stderr.write_text("", encoding="utf-8")
         stdout.chmod(0o600)
         stderr.chmod(0o600)
@@ -820,7 +820,7 @@ class SceneControlTests(unittest.TestCase):
             export = explicit_root / "output" / "screen-frame.rgb565"
             program = (
                 "import os; "
-                "print(os.environ.get('XKQ_LIBRETRO_FRAME_EXPORT_RGB565', '<unset>'))"
+                "print(os.environ.get('SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565', '<unset>'))"
             )
             child = owner_module.spawn_direct_child(
                 [sys.executable, "-c", program],
@@ -984,18 +984,18 @@ class SceneControlTests(unittest.TestCase):
     def test_neutral_input_keeps_input_and_guest_response_not_established(self) -> None:
         neutral = "\n".join(
             [
-                "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1",
-                "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0",
-                "xkq:input at=0 mask=0x0000",
-                "xkq:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688",
-                "xkq:audio run=1 format=1 channels=2 rate=32000 samples=4 bytes=16 offered=4 accepted=4",
+                "superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1",
+                "superfriendo:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0",
+                "superfriendo:input at=0 mask=0x0000",
+                "superfriendo:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688",
+                "superfriendo:audio run=1 format=1 channels=2 rate=32000 samples=4 bytes=16 offered=4 accepted=4",
             ]
         )
         signals = owner_module.parse_adapter_observations(neutral)
         self.assertEqual(signals["input"], "not-established")
         self.assertEqual(signals["guest_response"], "not-established")
         self.assertEqual(signals["visible_screen"], "not-observed")
-        unchanged = neutral + "\nxkq:input at=100 mask=0x0000"
+        unchanged = neutral + "\nsuperfriendo:input at=100 mask=0x0000"
         self.assertEqual(owner_module.parse_adapter_observations(unchanged)["input"], "not-established")
 
 
@@ -2021,7 +2021,7 @@ class TransactionRecoveryTests(unittest.TestCase):
             remove_root.assert_not_called()
 
     def test_assessment_cleans_cmake_outputs_with_broad_default_modes(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="xkq-phase21-assess-modes-") as directory:
+        with tempfile.TemporaryDirectory(prefix="superfriendo-phase21-assess-modes-") as directory:
             temp_root = Path(directory)
             control_names: list[str] = []
 
@@ -2055,7 +2055,7 @@ class TransactionRecoveryTests(unittest.TestCase):
     def test_assessment_reports_unresolved_startup_root_cleanup_as_rollback_blocked(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-assess-pending-cleanup-") as directory:
             temp_root = Path(directory)
-            root_name = f"xkq-phase21-owner-{os.getpid()}-{('a' * 32)}"
+            root_name = f"superfriendo-phase21-owner-{os.getpid()}-{('a' * 32)}"
             sidecar = temp_root / f".{root_name}.phase21-cleanup.json"
             sidecar.write_bytes(b"not a cleanup record")
             sidecar.chmod(0o600)
@@ -2211,10 +2211,10 @@ class TransactionRecoveryTests(unittest.TestCase):
 
             def capture_root(boundary: str) -> None:
                 if boundary == "after-root-mkdir":
-                    observed_roots.extend(temp_root.glob("xkq-phase21-owner-*"))
+                    observed_roots.extend(temp_root.glob("superfriendo-phase21-owner-*"))
 
             def alter_lease(_root: Path) -> tuple[dict[str, str], dict[str, int]]:
-                roots = list(temp_root.glob("xkq-phase21-owner-*"))
+                roots = list(temp_root.glob("superfriendo-phase21-owner-*"))
                 self.assertEqual(len(roots), 1)
                 (roots[0] / ".phase21-lease" / "owner").write_text("foreign-owner\n", encoding="ascii")
                 return controls, timings
@@ -2268,7 +2268,7 @@ class TransactionRecoveryTests(unittest.TestCase):
 
             def capture_root(boundary: str) -> None:
                 if boundary == "after-root-mkdir":
-                    observed_roots.extend(temp_root.glob("xkq-phase21-owner-*"))
+                    observed_roots.extend(temp_root.glob("superfriendo-phase21-owner-*"))
 
             with (
                 patch.object(owner_module.tempfile, "gettempdir", return_value=str(temp_root)),
@@ -2326,7 +2326,7 @@ class TransactionRecoveryTests(unittest.TestCase):
 
             def mkdir_then_interrupt(path, *args, **kwargs):
                 result = real_mkdir(path, *args, **kwargs)
-                if isinstance(path, str) and path.startswith("xkq-phase21-owner-"):
+                if isinstance(path, str) and path.startswith("superfriendo-phase21-owner-"):
                     raise KeyboardInterrupt
                 return result
 
@@ -2336,7 +2336,7 @@ class TransactionRecoveryTests(unittest.TestCase):
             ):
                 record = owner_module._assess(None, stage="assess")
 
-            retained = list(temp_root.glob("xkq-phase21-owner-*"))
+            retained = list(temp_root.glob("superfriendo-phase21-owner-*"))
             self.assertEqual((record["status"], record["decision_reason"]), ("rollback-blocked", "runtime.rollback-incomplete"))
             self.assertFalse(record["cleanup"]["scratch_removed"])
             self.assertEqual(len(retained), 1)
@@ -2349,13 +2349,13 @@ class TransactionRecoveryTests(unittest.TestCase):
 
             def interrupt(boundary):
                 if boundary == "root-path-registered":
-                    roots = list(temp_root.glob("xkq-phase21-owner-*"))
+                    roots = list(temp_root.glob("superfriendo-phase21-owner-*"))
                     observed_root.extend(roots)
                 if boundary == "after-root-mkdir":
-                    roots = list(temp_root.glob("xkq-phase21-owner-*"))
+                    roots = list(temp_root.glob("superfriendo-phase21-owner-*"))
                     observed_root.extend(roots)
                 if boundary == "after-lease-directory":
-                    lease_dirs = list(temp_root.glob("xkq-phase21-owner-*/.phase21-lease"))
+                    lease_dirs = list(temp_root.glob("superfriendo-phase21-owner-*/.phase21-lease"))
                     (lease_dirs[0] / "unowned-synthetic-entry").write_text("keep", encoding="ascii")
                     raise KeyboardInterrupt
 
@@ -4285,7 +4285,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             ):
                 with acl_source, self.assertRaises(owner_module.PrivateInputError):
                     owner_module.create_private_root(parent, root_binding={})
-                self.assertFalse(any(path.name.startswith("xkq-phase21-owner-") for path in parent.iterdir()))
+                self.assertFalse(any(path.name.startswith("superfriendo-phase21-owner-") for path in parent.iterdir()))
 
             state = {"mutating": False}
             check_private = owner_module._check_private_directory
@@ -4295,7 +4295,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
 
             def mutate_after_root_pin(path_value, identity, fd):
                 check_private(path_value, identity, fd)
-                if Path(path_value).name.startswith("xkq-phase21-owner-"):
+                if Path(path_value).name.startswith("superfriendo-phase21-owner-"):
                     state["mutating"] = True
 
             with (
@@ -4304,7 +4304,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 self.assertRaises(owner_module.PrivateInputError),
             ):
                 owner_module.create_private_root(parent, root_binding={})
-            retained = [path for path in parent.iterdir() if path.name.startswith("xkq-phase21-owner-")]
+            retained = [path for path in parent.iterdir() if path.name.startswith("superfriendo-phase21-owner-")]
             self.assertEqual(len(retained), 1, "cleanup must preserve a root whose ACL state changed")
             state["mutating"] = False
             self.assertEqual(list(retained[0].iterdir()), [])
@@ -4485,7 +4485,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 self.assertFalse(root.exists(), "startup recovery must finish the interrupted task-owned cleanup")
                 self.assertFalse((parent / binding_name).exists(), "cleanup is not complete while its binding remains")
                 self.assertEqual(
-                    len([path for path in parent.iterdir() if path.name.startswith("xkq-phase21-owner-")]),
+                    len([path for path in parent.iterdir() if path.name.startswith("superfriendo-phase21-owner-")]),
                     1,
                 )
                 self.assertTrue(owner_module._safe_remove_root(recovered_root, binding=recovered_binding))
@@ -4609,7 +4609,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_assessment_blocks_on_an_unbound_exact_owner_marker(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-unbound-marker-assessment-") as directory:
             parent = Path(directory).resolve(strict=True)
-            root = parent / f"xkq-phase21-owner-{os.getpid()}-{'c' * 32}"
+            root = parent / f"superfriendo-phase21-owner-{os.getpid()}-{'c' * 32}"
             root.mkdir(mode=0o700)
             marker = root / "phase21-owner"
             marker.write_text(owner_module.OWNER_MARKER + "\n", encoding="utf-8")
@@ -4635,7 +4635,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_startup_recovers_empty_fixed_prefix_root_left_before_marker_creation(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-empty-orphan-recovery-") as directory:
             parent = Path(directory).resolve(strict=True)
-            orphan = parent / f"xkq-phase21-owner-{os.getpid()}-{'d' * 32}"
+            orphan = parent / f"superfriendo-phase21-owner-{os.getpid()}-{'d' * 32}"
             orphan.mkdir(mode=0o700)
 
             root_binding: dict[str, object] = {}
@@ -4664,7 +4664,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 prefix="phase21-startup-orphan-interrupt-"
             ) as directory:
                 parent = Path(directory).resolve(strict=True)
-                orphan = parent / f"xkq-phase21-owner-{os.getpid()}-{'f' * 32}"
+                orphan = parent / f"superfriendo-phase21-owner-{os.getpid()}-{'f' * 32}"
                 orphan.mkdir(mode=0o700)
                 retained_runner = unittest.mock.Mock()
 
@@ -4694,7 +4694,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_unbound_nonempty_fixed_prefix_root_without_marker_is_preserved(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-nonempty-orphan-root-") as directory:
             parent = Path(directory).resolve(strict=True)
-            orphan = parent / f"xkq-phase21-owner-{os.getpid()}-{'e' * 32}"
+            orphan = parent / f"superfriendo-phase21-owner-{os.getpid()}-{'e' * 32}"
             orphan.mkdir(mode=0o700)
             payload = orphan / "synthetic-payload"
             payload.write_text("task-owned recovery content", encoding="ascii")
@@ -5602,7 +5602,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             transaction_result["signals"]["guest_progress"] = "observed"
 
             def controls(task_root: Path):
-                candidate = task_root / "candidate-retention/candidate/xkq_libretro.dylib"
+                candidate = task_root / "candidate-retention/candidate/superfriendo_libretro.dylib"
                 # Create every level explicitly at 0700 so the private-tree cleanup
                 # invariant does not depend on the ambient umask (the real
                 # run_retained_controls restricts the tree; this mock must match).
@@ -5624,7 +5624,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
                 return {"path": str(path), "size": 15, "sha256": "a" * 64}
 
             def resolve_runtime(route, task_root: Path):
-                candidate = task_root / "candidate-retention/candidate/xkq_libretro.dylib"
+                candidate = task_root / "candidate-retention/candidate/superfriendo_libretro.dylib"
                 return {
                     "application": {
                         "executable": str(executable.resolve()),
@@ -5690,7 +5690,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             self.assertEqual(record["status"], "eligible")
             self.assertEqual(record["effects"], {"install": 1, "launch": 1, "shutdown": 1, "restore": 0})
             self.assertEqual(run_shared.call_count, 1)
-            self.assertTrue(run_shared.call_args.args[0].name.startswith("xkq-phase21-owner-"))
+            self.assertTrue(run_shared.call_args.args[0].name.startswith("superfriendo-phase21-owner-"))
             self.assertTrue(transaction_module.validate_observation_record(record))
             self.assertEqual((mismatched["status"], mismatched["decision_reason"]), ("blocked", "runtime.identity-changed"))
             self.assertEqual(
@@ -6052,7 +6052,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_child_invocation_and_installed_bytes_match_the_destination(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-installed-module-argv-") as directory:
             root = Path(directory)
-            destination = root / "xkq_libretro.dylib"
+            destination = root / "superfriendo_libretro.dylib"
             destination.write_bytes(b"synthetic phase19 module identity")
             executable = str(Path(sys.executable).resolve())
             argv = [
@@ -6097,12 +6097,12 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_adapter_markers_keep_machine_input_video_audio_and_perception_separate(self) -> None:
         markers = "\n".join(
             [
-                "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1",
-                "xkq:input at=0 mask=0x0000",
-                "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0",
-                "xkq:input at=100 mask=0x0001",
-                "xkq:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688",
-                "xkq:audio run=1 format=1 channels=2 rate=32000 samples=4 bytes=16 offered=4 accepted=4 pending=0 nonzero=1",
+                "superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1",
+                "superfriendo:input at=0 mask=0x0000",
+                "superfriendo:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0",
+                "superfriendo:input at=100 mask=0x0001",
+                "superfriendo:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688",
+                "superfriendo:audio run=1 format=1 channels=2 rate=32000 samples=4 bytes=16 offered=4 accepted=4 pending=0 nonzero=1",
             ]
         )
         signals = parse_adapter_observations(markers)
@@ -6129,7 +6129,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="phase21-visible-confirmation-") as directory:
             stdout = Path(directory) / "stdout.log"
             stderr = Path(directory) / "stderr.log"
-            stdout.write_text("xkq:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688\n", encoding="utf-8")
+            stdout.write_text("superfriendo:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688\n", encoding="utf-8")
             stderr.write_text("", encoding="utf-8")
             stdout.chmod(0o600)
             stderr.chmod(0o600)
@@ -6356,12 +6356,12 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             root = base / "task"
             (root / "output/log").mkdir(mode=0o700, parents=True)
             outside = base / "outside.log"
-            outside.write_text("xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n", encoding="utf-8")
+            outside.write_text("superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n", encoding="utf-8")
             outside.chmod(0o600)
             (root / "output/log/stdout.log").symlink_to(outside)
             with self.assertRaises(OSError):
                 owner_module.spawn_direct_child([sys.executable, "-c", "raise SystemExit(99)"], root)
-            self.assertEqual(outside.read_text(encoding="utf-8").startswith("xkq:readiness"), True)
+            self.assertEqual(outside.read_text(encoding="utf-8").startswith("superfriendo:readiness"), True)
 
             stdout = base / "synthetic-stdout.log"
             stderr = base / "synthetic-stderr.log"
@@ -6433,26 +6433,26 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
     def test_neutral_input_parser_keeps_input_and_guest_response_not_established(self) -> None:
         neutral = "\n".join(
             [
-                "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1",
-                "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0",
-                "xkq:input at=0 mask=0x0000",
-                "xkq:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688",
-                "xkq:audio run=1 format=1 channels=2 rate=32000 samples=4 bytes=16 offered=4 accepted=4",
+                "superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1",
+                "superfriendo:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0",
+                "superfriendo:input at=0 mask=0x0000",
+                "superfriendo:video run=1 mode=real width=256 height=224 stride=512 format=1 field=0 region=0 time=100 bytes=114688",
+                "superfriendo:audio run=1 format=1 channels=2 rate=32000 samples=4 bytes=16 offered=4 accepted=4",
             ]
         )
         signals = parse_adapter_observations(neutral)
         self.assertEqual(signals["input"], "not-established")
         self.assertEqual(signals["guest_response"], "not-established")
-        repeated = neutral + "\nxkq:input at=100 mask=0x0000"
+        repeated = neutral + "\nsuperfriendo:input at=100 mask=0x0000"
         self.assertEqual(parse_adapter_observations(repeated)["input"], "not-established")
 
     def test_parser_mutation_control_fails_its_intended_assertion(self) -> None:
-        neutral = "xkq:input at=0 mask=0x0000\n"
-        wrong_readiness = "xkq:readiness first-run video=1 input-poll=0 input-state=0 audio-batch=0\n"
+        neutral = "superfriendo:input at=0 mask=0x0000\n"
+        wrong_readiness = "superfriendo:readiness first-run video=1 input-poll=0 input-state=0 audio-batch=0\n"
 
         def mutated_input_parser(text):
             signals = parse_adapter_observations(text)
-            if any(line.startswith("xkq:input ") for line in text.splitlines()):
+            if any(line.startswith("superfriendo:input ") for line in text.splitlines()):
                 signals["input"] = "observed"
             return signals
 
@@ -6554,7 +6554,7 @@ class AttemptGateTests(unittest.TestCase):
             root.mkdir(mode=0o700, exist_ok=True)
             executable = root / "RetroArch"
             config = root / "retroarch.cfg"
-            module = root / "xkq_libretro.dylib"
+            module = root / "superfriendo_libretro.dylib"
             content = root / "content.sfc"
             for path in (executable, config, module, content):
                 path.write_bytes(b"synthetic")
@@ -6600,9 +6600,9 @@ class AttemptGateTests(unittest.TestCase):
             stdout = root / "stdout.log"
             stderr = root / "stderr.log"
             stdout.write_text(
-                "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
-                "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0\n"
-                "xkq:video run=1 mode=real width=256 height=224 bytes=114688\n",
+                "superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
+                "superfriendo:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1 requested=100 events=0\n"
+                "superfriendo:video run=1 mode=real width=256 height=224 bytes=114688\n",
                 encoding="utf-8",
             )
             stderr.write_text("", encoding="utf-8")
@@ -6716,15 +6716,15 @@ class AttemptGateTests(unittest.TestCase):
                 self.assertFalse(transaction_module.validate_observation_record_v2(dict(base, **extra)))
 
     def test_video_requires_real_mode_256x224_and_positive_bytes(self) -> None:
-        readiness = "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
-        accepted = readiness + "xkq:video run=1 mode=real width=256 height=224 bytes=114688\n"
+        readiness = "superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
+        accepted = readiness + "superfriendo:video run=1 mode=real width=256 height=224 bytes=114688\n"
         self.assertEqual(parse_adapter_observations(accepted)["video"], "observed")
         rejected = {
-            "512x448": readiness + "xkq:video run=1 mode=real width=512 height=448 bytes=114688\n",
-            "zero-width": readiness + "xkq:video run=1 mode=real width=0 height=224 bytes=114688\n",
-            "non-real": readiness + "xkq:video run=1 mode=dupe width=256 height=224 bytes=114688\n",
-            "missing-bytes": readiness + "xkq:video run=1 mode=real width=256 height=224\n",
-            "zero-bytes": readiness + "xkq:video run=1 mode=real width=256 height=224 bytes=0\n",
+            "512x448": readiness + "superfriendo:video run=1 mode=real width=512 height=448 bytes=114688\n",
+            "zero-width": readiness + "superfriendo:video run=1 mode=real width=0 height=224 bytes=114688\n",
+            "non-real": readiness + "superfriendo:video run=1 mode=dupe width=256 height=224 bytes=114688\n",
+            "missing-bytes": readiness + "superfriendo:video run=1 mode=real width=256 height=224\n",
+            "zero-bytes": readiness + "superfriendo:video run=1 mode=real width=256 height=224 bytes=0\n",
         }
         for label, text in rejected.items():
             with self.subTest(case=label):
@@ -6747,7 +6747,7 @@ class AttemptGateTests(unittest.TestCase):
         )
 
     def test_readiness_all_ones_alone_is_not_success(self) -> None:
-        readiness = "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
+        readiness = "superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
         signals = parse_adapter_observations(readiness)
         self.assertEqual(signals["callback_readiness"], "observed")
         for signal in ("video", "guest_progress", "visible_screen"):
@@ -6758,12 +6758,12 @@ class AttemptGateTests(unittest.TestCase):
         self.assertFalse(transaction_module.validate_observation_record_v2(record))
 
     def test_signals_are_not_inferred_from_each_other(self) -> None:
-        readiness = "xkq:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
+        readiness = "superfriendo:readiness first-run video=1 input-poll=1 input-state=1 audio-batch=1\n"
         progress = (
-            "xkq:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1"
+            "superfriendo:progress run=1 ticks=100 delta=100 reported=100 frames=1 frame-delta=1"
             " requested=100 events=0\n"
         )
-        video = "xkq:video run=1 mode=real width=256 height=224 bytes=114688\n"
+        video = "superfriendo:video run=1 mode=real width=256 height=224 bytes=114688\n"
         full = parse_adapter_observations(readiness + progress + video)
         self.assertEqual(full["video"], "observed")
         self.assertEqual(full["guest_progress"], "observed")

@@ -2,7 +2,7 @@
 #
 # checks/cpu-vectors-controls.sh reads this file. It builds every variant at run time from the LIVE
 # fixtures/cpu/mini-vectors.jsonl or fixtures/third-party/ssts-65816/sample.jsonl (no mutated copy is ever
-# committed), runs the SAME xkq-cpu-vectors command as checks/cpu-vectors.sh and passes a variant only when the
+# committed), runs the SAME superfriendo-cpu-vectors command as checks/cpu-vectors.sh and passes a variant only when the
 # runner exits 1, prints the declared token (default cpu.vector-mismatch) and, for the record-level kinds,
 # prints exactly one `FAIL name="..." field=...` line naming the expected test and the expected field.
 # Anything else is `cpuctl.variant`; a mutation that changes nothing is `cpuctl.unchanged`.

@@ -3,14 +3,14 @@
 # original hand-derived vectors (fixtures/cpu/mini-vectors.jsonl, docs/cpu/mini-vectors.md); `--set sample` (row
 # cpu-vectors-sample, plan 02-06): the vendored SingleStepTests 65816 sample, 3,060 verbatim tests under G3
 # (docs/decisions/G3-ssts65816.md), run through the same runner and ratchet; `--set full` (row cpu-vectors-full,
-# scheduled lane only): the 512 files of the fetched full set (${XKQ_SSTS65816_DIR:-build/third-party/ssts-65816}/v1,
+# scheduled lane only): the 512 files of the fetched full set (${SUPERFRIENDO_SSTS65816_DIR:-build/third-party/ssts-65816}/v1,
 # fetched by scripts/ssts65816-fetch.sh), run file by file with `--no-pins`. A missing cache is exit 2 naming the
 # fetch command, never a skip. Output: each runner line is re-emitted with the prefix `file=<name> ` (so no per-file
 # line starts with `ran=`), then exactly one aggregate line `ran=<total> pass=<total> fail=<total> ratchet=<total>
 # waived=<total> skipped=0`. The total of `ran` must be 5080400 (`ssts.count`) and `ratchet` must equal the sum of
 # the manifest `tests` column over the files of unlisted opcodes (`cpu.ratchet`). checks/ssts65816-waivers.tsv
 # lists waived (test, field) pairs; a waiver needs a primary-source proof and a stale one is `ssts.waiver-stale`.
-# Runs the sanitized `xkq-cpu-vectors` (tests/core/cpu_vectors.c) with the vector file, the implemented-opcode
+# Runs the sanitized `superfriendo-cpu-vectors` (tests/core/cpu_vectors.c) with the vector file, the implemented-opcode
 # ratchet (checks/cpu-implemented.txt) and the pinned counts (checks/cpu-vectors.pins) and passes the runner's
 # `FAIL-REASON:` line through unchanged; a failing run without one gets `FAIL-REASON: cpu.vector-runner`.
 # A passing run must print `skipped=0`, and its `ran=` count must equal the number of non-empty lines of the file
@@ -72,7 +72,7 @@ case "$SET" in sample|full) [ -f "$WAIVERS" ] || { echo "ENV: $WAIVERS is missin
 FULL_TESTS=5080400
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-cpuvec.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-cpuvec.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 # shellcheck source=../scripts/lib/coretests.sh
@@ -102,7 +102,7 @@ corrupt_first_listed() {  # IN OUT
 
 # The full set: 512 files run one by one, never pinned by a pins file; the totals are checked here.
 run_full() {
-  local cache=${XKQ_SSTS65816_DIR:-build/third-party/ssts-65816} manifest=fixtures/third-party/ssts-65816/MANIFEST.tsv
+  local cache=${SUPERFRIENDO_SSTS65816_DIR:-build/third-party/ssts-65816} manifest=fixtures/third-party/ssts-65816/MANIFEST.tsv
   local f base rrc first_reason="" total_ran=0 total_pass=0 total_fail=0 total_ratchet=0 total_waived=0 expect_unimpl line
   [ -f "$manifest" ] || { echo "ENV: $manifest is missing" >&2; return 2; }
   [ -d "$cache/v1" ] || { echo "ENV: the full vector set is not fetched ($cache/v1 is missing); run scripts/ssts65816-fetch.sh" >&2; return 2; }
@@ -146,9 +146,9 @@ run_full() {
       total_ratchet=$(( total_ratchet + $(printf '%s' "$line" | sed -n 's/.* ratchet=\([0-9]*\) .*/\1/p') ))
       total_waived=$(( total_waived + $(printf '%s' "$line" | sed -n 's/.* waived=\([0-9]*\) .*/\1/p') ))
     elif [ -z "$first_reason" ]; then
-      first_reason="FAIL-REASON: cpu.vector-runner xkq-cpu-vectors exited $rrc without a summary (file $base)"
+      first_reason="FAIL-REASON: cpu.vector-runner superfriendo-cpu-vectors exited $rrc without a summary (file $base)"
     fi
-    if [ "$rrc" != 0 ] && [ -z "$first_reason" ]; then first_reason="FAIL-REASON: cpu.vector-runner xkq-cpu-vectors exited $rrc (file $base)"; fi
+    if [ "$rrc" != 0 ] && [ -z "$first_reason" ]; then first_reason="FAIL-REASON: cpu.vector-runner superfriendo-cpu-vectors exited $rrc (file $base)"; fi
   done < "$D/files.tsv"
   echo "ran=$total_ran pass=$total_pass fail=$total_fail ratchet=$total_ratchet waived=$total_waived skipped=0"
   if [ -n "$first_reason" ]; then echo "$first_reason"; return 1; fi
@@ -180,7 +180,7 @@ cat "$D/run.out"
 cat "$D/run.err" >&2
 if [ "$RRC" = 2 ]; then exit 2; fi
 if [ "$RRC" != 0 ]; then
-  grep -q '^FAIL-REASON: ' "$D/run.out" || echo "FAIL-REASON: cpu.vector-runner xkq-cpu-vectors exited $RRC"
+  grep -q '^FAIL-REASON: ' "$D/run.out" || echo "FAIL-REASON: cpu.vector-runner superfriendo-cpu-vectors exited $RRC"
   exit 1
 fi
 if [ "$CONTROL" = 1 ]; then

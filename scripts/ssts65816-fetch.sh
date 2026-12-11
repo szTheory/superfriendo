@@ -4,7 +4,7 @@
 #
 # Fetches the pinned SingleStepTests 65816 set (commit 307c63f5..., 2026-10-16) from codeload.github.com into
 # a fresh temp dir, verifies it, and only then moves the unpacked tree to the destination
-# (default ${XKQ_SSTS65816_DIR:-build/third-party/ssts-65816}, git-ignored, about 3.5 GB unpacked). The archive is
+# (default ${SUPERFRIENDO_SSTS65816_DIR:-build/third-party/ssts-65816}, git-ignored, about 3.5 GB unpacked). The archive is
 # never extracted into the repository tree and no archive is kept.
 #
 # Order of work (T-02-16): scripts/g3-precondition.sh must pass (else exit 1); the archive is LISTED before it is
@@ -53,7 +53,7 @@ if [ -x /sbin/sha256sum ]; then SHA=/sbin/sha256sum; elif command -v shasum >/de
 else echo "ENV: no sha256 tool (need shasum or sha256sum)" >&2; exit 2; fi
 sha256_of() { $SHA "$1" | awk '{ print $1 }'; }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ssts-fetch.XXXXXX") || { echo "ENV: mktemp failed" >&2; exit 2; }
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ssts-fetch.XXXXXX") || { echo "ENV: mktemp failed" >&2; exit 2; }
 trap 'rm -rf "$T"' EXIT
 
 # list_checks TARBALL: the two refusals, before any extraction
@@ -90,7 +90,7 @@ if [ -n "$CHECK_ARCHIVE" ]; then
   exit 1
 fi
 
-DEST=${DEST:-${XKQ_SSTS65816_DIR:-$ROOT/build/third-party/ssts-65816}}
+DEST=${DEST:-${SUPERFRIENDO_SSTS65816_DIR:-$ROOT/build/third-party/ssts-65816}}
 if [ -z "$WRITE_MANIFEST" ] && [ ! -f "$COMMITTED_MANIFEST" ]; then
   echo "ENV: $COMMITTED_MANIFEST is missing; run with --write-manifest PATH first" >&2; exit 2
 fi

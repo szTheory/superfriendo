@@ -12,7 +12,7 @@
 # the ROM, the recording and the assets blob are byte-identical; (3) the ROM sha256 equals
 # fixtures/boot/rom.sha256; (4) static header sanity (32 KiB, LoROM map mode 0x20, ROM-only, 32 KiB size
 # code, no cartridge RAM, region 0/1, complement xor checksum = 0xFFFF and equals the byte sum, reset vector
-# >= $8000), the same predicates as xkq_core_snes_validate in c/core/sys.c; (5) the identity record names the
+# >= $8000), the same predicates as superfriendo_core_snes_validate in c/core/sys.c; (5) the identity record names the
 # pinned binaries and the recording names this ROM's hash. The same chain then runs for the boot-tile16,
 # boot-mosaic and boot-live positive variants (each its own pin, recording and identity), and for the
 # boot-live-control ROM (its own pin and recording; no model-derived expectation by design). NOT a run of the emulator.

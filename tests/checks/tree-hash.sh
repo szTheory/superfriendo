@@ -4,7 +4,7 @@
 set -eu
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-treehash.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-treehash.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/repo/scripts"
 cp "$ROOT/scripts/tree-hash.sh" "$T/repo/scripts/tree-hash.sh"

@@ -113,7 +113,7 @@ export_step_body() {
 # exact three expected lines in order.
 export_step_check() {
   local file=$1 scratch body_file expected_file rc=0
-  scratch=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ci-export.XXXXXX") || { reason="workflow.export-step:scratch"; return 1; }
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ci-export.XXXXXX") || { reason="workflow.export-step:scratch"; return 1; }
   body_file=$scratch/body.sh
   expected_file=$scratch/expected
   export_step_body "$file" > "$body_file"
@@ -140,15 +140,15 @@ export_step_check() {
 }
 
 # Parse the workflow the way GitHub does, when actionlint is available. Missing tool is an
-# explicit notice by default and a hard failure under XKQ_REQUIRE_ACTIONLINT=1.
+# explicit notice by default and a hard failure under SUPERFRIENDO_REQUIRE_ACTIONLINT=1.
 actionlint_check() {
   local file=${1:-$WORKFLOW} bin=${2:-actionlint} output status
   if ! command -v "$bin" >/dev/null 2>&1; then
-    if [ "${XKQ_REQUIRE_ACTIONLINT:-}" = 1 ]; then
+    if [ "${SUPERFRIENDO_REQUIRE_ACTIONLINT:-}" = 1 ]; then
       reason=workflow.actionlint-missing
       return 1
     fi
-    echo "ci-workflow: NOTICE actionlint not installed; GitHub-side workflow parse check SKIPPED (set XKQ_REQUIRE_ACTIONLINT=1 to make this a hard failure)" >&2
+    echo "ci-workflow: NOTICE actionlint not installed; GitHub-side workflow parse check SKIPPED (set SUPERFRIENDO_REQUIRE_ACTIONLINT=1 to make this a hard failure)" >&2
     return 0
   fi
   output=$("$bin" -no-color "$file" 2>&1)
@@ -247,12 +247,12 @@ workflow_check() {
   expect_contains 'brew list --versions zstd' "$file" 1 || return 1
   expect_contains 'brew install --force-bottle' "$file" 1 || return 1
   # Local trusted tap install path proven by hosted probe 2 (run 46769920283).
-  expect_exact '          brew tap-new --no-git xkq/local' "$file" 1 || return 1
-  expect_exact '          brew trust xkq/local' "$file" 1 || return 1
-  expect_exact '          tap_dir=$(brew --repository xkq/local)' "$file" 1 || return 1
+  expect_exact '          brew tap-new --no-git superfriendo/local' "$file" 1 || return 1
+  expect_exact '          brew trust superfriendo/local' "$file" 1 || return 1
+  expect_exact '          tap_dir=$(brew --repository superfriendo/local)' "$file" 1 || return 1
   expect_exact '          mkdir -p "$tap_dir/Formula"' "$file" 1 || return 1
   expect_exact '          cp "$formula_path" "$tap_dir/Formula/llvm@21.rb"' "$file" 1 || return 1
-  expect_exact '          formula_ref=xkq/local/llvm@21' "$file" 1 || return 1
+  expect_exact '          formula_ref=superfriendo/local/llvm@21' "$file" 1 || return 1
   expect_exact '          bottle_cache=$(brew --cache --force-bottle "$formula_ref")' "$file" 1 || return 1
   expect_exact '          brew install --force-bottle --formula "$formula_ref"' "$file" 1 || return 1
   expect_contains 'brew tap' "$file" 1 || return 1
@@ -321,7 +321,7 @@ EOF
     reason=workflow.event-block
     return 1
   fi
-  rm -f "${TMPDIR:-/tmp}/xkq-ci-events.$$"
+  rm -f "${TMPDIR:-/tmp}/superfriendo-ci-events.$$"
   reason=""
   return 0
 }
@@ -417,7 +417,7 @@ authority_check() {
     'installed_size_method=du-sk-cellar-llvm@21-no-dereference' \
     'prior_hosted_run_result_3=run-46786464626-lane-pass-collector-failed-evidence-incomplete' \
     'evidence_identity_source=build-check-run-identity-txt-copied-to-required' \
-    'install_method=local-tap-xkq-local-trusted-no-git-fully-qualified' \
+    'install_method=local-tap-superfriendo-local-trusted-no-git-fully-qualified' \
     'hosted_total_spend_cap_usd=5'; do
     if ! record_field "$g5" "${actual%%=*}" "${actual#*=}"; then
       reason=authority.g5-scope-mismatch
@@ -509,7 +509,7 @@ collect_evidence() {
   base=${2:-build/check}
   [ -d "$base" ] || base=""
   {
-    echo 'format=xkq-ci-hosted-evidence-v1'
+    echo 'format=superfriendo-ci-hosted-evidence-v1'
     echo "run_id=${GITHUB_RUN_ID:-missing}"
     echo "run_attempt=${GITHUB_RUN_ATTEMPT:-missing}"
     echo "event=${GITHUB_EVENT_NAME:-missing}"
@@ -654,7 +654,7 @@ write_review_report() {
   mkdir -p "$dir" || { reason=review-report-directory; return 1; }
   workflow_check "$WORKFLOW" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
   {
-    echo 'format=xkq-ci-review-v1'
+    echo 'format=superfriendo-ci-review-v1'
     echo "workflow_sha256=$(shasum -a 256 "$WORKFLOW" | awk '{ print $1 }')"
     echo "inventory_sha256=$(shasum -a 256 checks/inventory.tsv | awk '{ print $1 }')"
     echo "required_command=$REQUIRED_COMMAND"
@@ -714,13 +714,13 @@ expect_llvm_refusal() {
 make_layout() {
   local base=$1 tree=$2 commit=$3 run=20261202T000000Z-1
   mkdir -p "$base/work" "$base/$run/logs" || return 1
-  : > "$base/.xkq-check-out"
+  : > "$base/.superfriendo-check-out"
   make_fixture "$base/$run/results.tsv" || return 1
   echo 'fixture timing' > "$base/$run/timing.txt"
   echo 'fixture reconcile' > "$base/$run/reconcile.txt"
   echo 'fixture log' > "$base/$run/logs/row.log"
   {
-    echo 'format=xkq-run-identity-v1'
+    echo 'format=superfriendo-run-identity-v1'
     echo "source_commit=$commit"
     echo "source_tree_sha256=$tree"
     echo 'worktree=clean'
@@ -746,7 +746,7 @@ make_fixture() {
 
 selftest() {
   local temp fixture expected_rows row_count exact_equal above result first_id first_line source_tree collect_head
-  SELFTEST_TMP=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ci-selftest.XXXXXX") || { fail selftest-temp; return 1; }
+  SELFTEST_TMP=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ci-selftest.XXXXXX") || { fail selftest-temp; return 1; }
   temp=$SELFTEST_TMP
   trap 'if [ -n "$SELFTEST_TMP" ]; then rm -rf "$SELFTEST_TMP"; fi' EXIT HUP INT TERM
   workflow_check "$WORKFLOW" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
@@ -832,9 +832,9 @@ selftest() {
   sed 's#RUNNER_TEMP/wasmtime/wasmtime#RUNNER_TEMP/wasmtime/other#' "$WORKFLOW" > "$temp/export-altered.yml"
   workflow_check "$temp/export-altered.yml" >/dev/null 2>&1 && { fail selftest-export-altered-passed; return 1; }
   case "$reason" in workflow.export-step:*) ;; *) fail selftest-export-altered-reason; return 1 ;; esac
-  XKQ_REQUIRE_ACTIONLINT=0 actionlint_check "$WORKFLOW" /nonexistent/actionlint 2>"$temp/actionlint-notice.txt" || { fail selftest-actionlint-missing-default; return 1; }
+  SUPERFRIENDO_REQUIRE_ACTIONLINT=0 actionlint_check "$WORKFLOW" /nonexistent/actionlint 2>"$temp/actionlint-notice.txt" || { fail selftest-actionlint-missing-default; return 1; }
   grep -q 'NOTICE actionlint not installed' "$temp/actionlint-notice.txt" || { fail selftest-actionlint-missing-notice; return 1; }
-  XKQ_REQUIRE_ACTIONLINT=1 actionlint_check "$WORKFLOW" /nonexistent/actionlint 2>/dev/null && { fail selftest-actionlint-required-passed; return 1; }
+  SUPERFRIENDO_REQUIRE_ACTIONLINT=1 actionlint_check "$WORKFLOW" /nonexistent/actionlint 2>/dev/null && { fail selftest-actionlint-required-passed; return 1; }
   [ "$reason" = workflow.actionlint-missing ] || { fail selftest-actionlint-required-reason; return 1; }
   step_cap_covers_target "$LANE_STEP_TIMEOUT_MINUTES" || { fail selftest-step-cap-20; return 1; }
   step_cap_covers_target 4 || { fail selftest-step-cap-4; return 1; }
@@ -844,21 +844,21 @@ selftest() {
   # Local-tap LLVM install controls: each regression of the proven install path must refuse.
   sed 's/--formula "\$formula_ref"/--formula "$formula_path"/' "$WORKFLOW" > "$temp/llvm-path-install.yml"
   expect_llvm_refusal llvm-path-install "$temp/llvm-path-install.yml" || return 1
-  sed 's/^          brew trust xkq\/local$/          brew trust other\/tap/' "$WORKFLOW" > "$temp/llvm-trust-other.yml"
+  sed 's/^          brew trust superfriendo\/local$/          brew trust other\/tap/' "$WORKFLOW" > "$temp/llvm-trust-other.yml"
   expect_llvm_refusal llvm-trust-other "$temp/llvm-trust-other.yml" || return 1
-  insert_after "$WORKFLOW" '          brew trust xkq/local' '          brew trust other/tap' > "$temp/llvm-trust-extra.yml"
+  insert_after "$WORKFLOW" '          brew trust superfriendo/local' '          brew trust other/tap' > "$temp/llvm-trust-extra.yml"
   expect_llvm_refusal llvm-trust-extra "$temp/llvm-trust-extra.yml" || return 1
-  sed '/^          brew trust xkq\/local$/d' "$WORKFLOW" > "$temp/llvm-trust-missing.yml"
+  sed '/^          brew trust superfriendo\/local$/d' "$WORKFLOW" > "$temp/llvm-trust-missing.yml"
   expect_llvm_refusal llvm-trust-missing "$temp/llvm-trust-missing.yml" || return 1
-  sed 's/brew tap-new --no-git xkq\/local/brew tap-new xkq\/local/' "$WORKFLOW" > "$temp/llvm-tap-git.yml"
+  sed 's/brew tap-new --no-git superfriendo\/local/brew tap-new superfriendo\/local/' "$WORKFLOW" > "$temp/llvm-tap-git.yml"
   expect_llvm_refusal llvm-tap-git "$temp/llvm-tap-git.yml" || return 1
-  move_line_before "$WORKFLOW" '          brew trust xkq/local' '          brew tap-new --no-git xkq/local' > "$temp/llvm-trust-first.yml"
+  move_line_before "$WORKFLOW" '          brew trust superfriendo/local' '          brew tap-new --no-git superfriendo/local' > "$temp/llvm-trust-first.yml"
   expect_llvm_refusal llvm-trust-first "$temp/llvm-trust-first.yml" || return 1
-  move_line_before "$WORKFLOW" '          brew tap-new --no-git xkq/local' '          formula_path="$RUNNER_TEMP/llvm@21.rb"' > "$temp/llvm-tap-before-digest.yml"
+  move_line_before "$WORKFLOW" '          brew tap-new --no-git superfriendo/local' '          formula_path="$RUNNER_TEMP/llvm@21.rb"' > "$temp/llvm-tap-before-digest.yml"
   expect_llvm_refusal llvm-tap-before-digest "$temp/llvm-tap-before-digest.yml" || return 1
   sed 's/^          set -eu$/          set -eux/' "$WORKFLOW" > "$temp/llvm-eux.yml"
   expect_llvm_refusal llvm-eux "$temp/llvm-eux.yml" || return 1
-  insert_after "$WORKFLOW" '          brew trust xkq/local' '          set -x' > "$temp/llvm-xtrace.yml"
+  insert_after "$WORKFLOW" '          brew trust superfriendo/local' '          set -x' > "$temp/llvm-xtrace.yml"
   expect_llvm_refusal llvm-xtrace "$temp/llvm-xtrace.yml" || return 1
   insert_after "$WORKFLOW" '            --output "$bottle_cache"' '          echo "$pull_header"' > "$temp/llvm-token-echo.yml"
   expect_llvm_refusal llvm-token-echo "$temp/llvm-token-echo.yml" || return 1
@@ -937,7 +937,7 @@ selftest() {
     echo 'installed_size_method=du-sk-cellar-llvm@21-no-dereference'
     echo 'prior_hosted_run_result_3=run-46786464626-lane-pass-collector-failed-evidence-incomplete'
     echo 'evidence_identity_source=build-check-run-identity-txt-copied-to-required'
-    echo 'install_method=local-tap-xkq-local-trusted-no-git-fully-qualified'
+    echo 'install_method=local-tap-superfriendo-local-trusted-no-git-fully-qualified'
     echo 'hosted_total_spend_cap_usd=5'
     echo 'runtime_window_sequence=2'
     echo 'install_fix_owner_reply=synthetic selftest fixture only'
@@ -1093,7 +1093,7 @@ selftest() {
     echo 'required_result_dirs=1'
   } > "$temp/evidence/hosted.tsv"
   {
-    echo 'format=xkq-run-identity-v1'
+    echo 'format=superfriendo-run-identity-v1'
     echo "source_commit=$(git rev-parse HEAD)"
     echo "source_tree_sha256=$source_tree"
     echo 'worktree=clean'

@@ -5,7 +5,7 @@
 # independent identity mini lanes in the required lane.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-relocate-reuse.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-relocate-reuse.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 T=$(cd "$T" && pwd -P)
 RELOCATE_TEST_SCRIPT=${RELOCATE_TEST_SCRIPT:-$ROOT/checks/build-relocate.sh}
@@ -17,7 +17,7 @@ printf '%s\n' "$*" >> "$REUSE_TEST_LOG"
 case "$1" in
   -S)
     src=$2; build=$4; prefix=""
-    for arg in "$@"; do case "$arg" in -DXKQ_PREFIX=*) prefix=${arg#*=} ;; esac; done
+    for arg in "$@"; do case "$arg" in -DSUPERFRIENDO_PREFIX=*) prefix=${arg#*=} ;; esac; done
     mkdir -p "$build"
     : > "$build/CMakeCache.txt"
     : > "$build/compile_commands.json"
@@ -28,7 +28,7 @@ case "$1" in
       printf '{"directory":"%s","command":"clang -fsanitize=address,undefined -fno-sanitize-recover=all -c %s","file":"%s"}\n' \
         "$src" "$file" "$file" >> "$build/compile_commands.json"
     done
-    if [ -n "$prefix" ]; then printf '%s/lib/libxkq.a\n' "$prefix" > "$build/imported-location.txt"; fi ;;
+    if [ -n "$prefix" ]; then printf '%s/lib/libsuperfriendo.a\n' "$prefix" > "$build/imported-location.txt"; fi ;;
   --install) mkdir -p "$4" ;;
   --build) ;;
   *) exit 2 ;;
@@ -40,10 +40,10 @@ run_case() {
   mkdir -p "$out/fixtures" "$out/lib-san"
   : > "$out/fixtures/diag-l0.bin"
   : > "$out/lib-san/CMakeCache.txt"
-  printf '%s\n' "$receipt" > "$out/.xkq-relocate-receipt"
+  printf '%s\n' "$receipt" > "$out/.superfriendo-relocate-receipt"
   [ "$name" != missing-build ] || rm "$out/lib-san/CMakeCache.txt"
   PATH="$T/bin:$PATH" REUSE_TEST_LOG="$out/cmake.log" CHECK_OUT="$out" CHECK_BUILD_ID=fixture \
-    CHECK_RUN_ID="$run" CHECK_TREE_SHA256="$tree" XKQ_SRC_ROOT="$src" XKQ_POISON_PROBE="$probe" \
+    CHECK_RUN_ID="$run" CHECK_TREE_SHA256="$tree" SUPERFRIENDO_SRC_ROOT="$src" SUPERFRIENDO_POISON_PROBE="$probe" \
     /bin/bash "$RELOCATE_TEST_SCRIPT" --control > "$out/result" 2>&1 || rc=$?
   [ "$rc" = 1 ] && grep -q '^FAIL-REASON: relocate.not-under-prefix ' "$out/result"
   if [ "$name" = same-run ]; then
@@ -79,9 +79,9 @@ mkdir -p "$rust_out/fixtures"
 : > "$rust_out/fixtures/diag-l0.bin"
 rust_rc=0
 PATH="$T/bin:$PATH" REUSE_TEST_LOG="$rust_out/cmake.log" CHECK_OUT="$rust_out" \
-  CHECK_BUILD_ID=fixture XKQ_CORE_IMPL=rust /bin/bash "$RELOCATE_TEST_SCRIPT" \
+  CHECK_BUILD_ID=fixture SUPERFRIENDO_CORE_IMPL=rust /bin/bash "$RELOCATE_TEST_SCRIPT" \
   > "$rust_out/result" 2>&1 || rust_rc=$?
-[ "$rust_rc" = 2 ] && grep -Fq 'XKQ_CORE_IMPL must be c (C17 with CMake)' "$rust_out/result" && \
+[ "$rust_rc" = 2 ] && grep -Fq 'SUPERFRIENDO_CORE_IMPL must be c (C17 with CMake)' "$rust_out/result" && \
   [ ! -e "$rust_out/cmake.log" ] || {
     echo 'CASE relocate-reuse.rust-request FAIL did not refuse before tool/build invocation'
     exit 1

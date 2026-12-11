@@ -1,13 +1,13 @@
 # checks/facade-imports.allow - the facade's allowed undefined imports (D-33 ratchet, plan 01-09).
 # The facade object's undefined symbols (nm -u, one leading underscore stripped) fall into exactly two categories:
-#   1. intra-library references to production xkq_core_* entry points: NOT listed here; checks/facade-imports.sh
-#      accepts a name only when the plain core object defines it, so it resolves inside libxkq.a. The checker
-#      explicitly rejects xkq_core_debug_* even when the plain core object defines the symbol.
+#   1. intra-library references to production superfriendo_core_* entry points: NOT listed here; checks/facade-imports.sh
+#      accepts a name only when the plain core object defines it, so it resolves inside libsuperfriendo.a. The checker
+#      explicitly rejects superfriendo_core_debug_* even when the plain core object defines the symbol.
 #   2. the memory primitives listed below, one per line, each with a justification comment directly above it.
 # Nothing from stdio, time, pthread, dl*, the malloc family or any other libc may be listed: fix the facade instead.
 # A new entry needs a deliberate edit of this file in the same change that adds the import (D-33).
 # The facade is compiled with -fno-stack-protector, so ___stack_chk_guard and ___stack_chk_fail never appear.
-# Apple clang lowers the facade's zero-value memset calls (block zeroing in xkq_create, descriptor zeroing in the read calls) to bzero.
+# Apple clang lowers the facade's zero-value memset calls (block zeroing in superfriendo_create, descriptor zeroing in the read calls) to bzero.
 # memcpy owns the validated L0/S0 borrower bytes, including a variable-size S0 LoROM copy; validation caps the size before allocation and the same exact size is used at free.
 bzero
 memcpy

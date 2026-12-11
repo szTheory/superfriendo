@@ -1,5 +1,5 @@
 /*
- * xkq_fuzz.c - seeded, structure-aware parser fuzz driver (plan 10-02, HRD-02).
+ * superfriendo_fuzz.c - seeded, structure-aware parser fuzz driver (plan 10-02, HRD-02).
  *
  * Plain hosted C17 built by checks/fuzz-parsers.sh with Apple clang AddressSanitizer plus UBSan
  * (-fno-sanitize-recover=all); no libFuzzer, no new dependency. It is NOT coverage guided: every input
@@ -7,7 +7,7 @@
  * only that N seeded inputs survived. The checker control plants defects in a temp copy of shipped source
  * and requires this unmodified driver to abort under a sanitizer.
  *
- * usage: xkq-fuzz TARGET [--seed N] [--iters N] [--corpus DIR] [--only-index I]
+ * usage: superfriendo-fuzz TARGET [--seed N] [--iters N] [--corpus DIR] [--only-index I]
  *                [--selftest-allowlist-drop ID] [--check-corpus] [--content FILE]   TARGET: rec | header | facade | snap
  *
  * Output (one fact per line): REACH TARGET ID COUNT, UNREACHED TARGET ID reason, ACCEPTED TARGET[/SUB] COUNT,
@@ -34,7 +34,7 @@
 #include "../../c/core/sys.h"
 #include "../../consumer/recording.h"
 #include "../../consumer/state_layout.h"
-#include "../../include/xkq/xkq.h"
+#include "../../include/superfriendo/superfriendo.h"
 
 /* ---- splitmix64 (the published algorithm; seed 0 first output 0xE220A8397B1DCDAF, checked at start) ---- */
 
@@ -139,7 +139,7 @@ static const idrow HDR_IDS[] = {
 
 static const idrow FAC_IDS[] = {
     {"snes.null-content", "the facade rejects a NULL buffer as INVALID_ARGUMENT before validation"},
-    {"snes.null-envelope", "xkq_load always passes a non-NULL machine envelope to power_on"},
+    {"snes.null-envelope", "superfriendo_load always passes a non-NULL machine envelope to power_on"},
     {"snes.size-too-small", NULL},
     {"snes.size-over-cap", NULL},
     {"snes.copier-prefix", NULL},
@@ -628,7 +628,7 @@ static const char *run_header(rng_t *r, uint64_t idx) {
   if (lie) { /* a count above the cap: the validator refuses before any read */
     exact = (uint8_t *)malloc(64u);
     memset(exact, 0, 64u);
-    claimed = XKQ_SNES_ROM_MAX_BYTES + 1u + rnd(r, 0x7FFFFFFFu);
+    claimed = SUPERFRIENDO_SNES_ROM_MAX_BYTES + 1u + rnd(r, 0x7FFFFFFFu);
   } else {
     exact = (uint8_t *)malloc(w.n > 0u ? w.n : 1u);
     if (w.n > 0u) memcpy(exact, w.d, w.n);
@@ -636,14 +636,14 @@ static const char *run_header(rng_t *r, uint64_t idx) {
   }
   vlen = claimed;
   before = lie ? 0u : fnv(FNV0, exact, w.n);
-  id = xkq_core_snes_validate(nullbuf ? (const uint8_t *)0 : exact, vlen);
-  id2 = xkq_core_snes_validate(nullbuf ? (const uint8_t *)0 : exact, vlen);
+  id = superfriendo_core_snes_validate(nullbuf ? (const uint8_t *)0 : exact, vlen);
+  id2 = superfriendo_core_snes_validate(nullbuf ? (const uint8_t *)0 : exact, vlen);
   after = lie ? 0u : fnv(FNV0, exact, w.n);
   if (id != id2) fail("fuzz.nondeterministic");
   if (before != after) fail("fuzz.state-changed");
   if (id == NULL) { /* independent oracle for the accepting path */
     uint32_t n = vlen;
-    if (n < 0x8000u || n > XKQ_SNES_ROM_MAX_BYTES || (n & (n - 1u)) != 0u) fail("fuzz.accept-oracle");
+    if (n < 0x8000u || n > SUPERFRIENDO_SNES_ROM_MAX_BYTES || (n & (n - 1u)) != 0u) fail("fuzz.accept-oracle");
     if ((exact[0x7FD5u] != 0x20u && exact[0x7FD5u] != 0x30u) || exact[0x7FD7u] > 12u ||
         ((uint32_t)1u << (exact[0x7FD7u] + 10u)) != n)
       fail("fuzz.accept-oracle");
@@ -677,58 +677,58 @@ static void a_free(void *ctx, void *ptr, uint32_t bytes) {
 }
 
 static ledger_t g_acct;
-static xkq_allocator g_alloc = {&g_acct, a_alloc, a_free};
+static superfriendo_allocator g_alloc = {&g_acct, a_alloc, a_free};
 static const char *const PROFILE[2] = {"diag-l0", "s0-ntsc-lorom"};
-static xkq_machine *g_m[2]; /* persistent twin pair per profile: M sees refused loads, T never does */
-static xkq_machine *g_t[2];
+static superfriendo_machine *g_m[2]; /* persistent twin pair per profile: M sees refused loads, T never does */
+static superfriendo_machine *g_t[2];
 static uint8_t g_vbuf[1u << 20];
 static uint8_t g_abuf[1u << 20];
-static uint8_t g_wram[XKQ_S0_WRAM_BYTES];
+static uint8_t g_wram[SUPERFRIENDO_S0_WRAM_BYTES];
 static int g_sub; /* 0 = l0, 1 = s0 for an accepted facade input */
 
-static uint64_t obs(const xkq_machine *m) {
+static uint64_t obs(const superfriendo_machine *m) {
   uint64_t h = FNV0;
-  xkq_video_desc vd;
-  xkq_audio_desc ad;
+  superfriendo_video_desc vd;
+  superfriendo_audio_desc ad;
   uint32_t need = 0u;
-  uint8_t report[XKQ_S0_REPORT_BYTES];
-  xkq_status st;
+  uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
+  superfriendo_status st;
   memset(&vd, 0, sizeof vd);
   memset(&ad, 0, sizeof ad);
-  st = xkq_read_video(m, &vd, NULL, 0u, &need);
+  st = superfriendo_read_video(m, &vd, NULL, 0u, &need);
   h = fnv(h, &st, sizeof st);
-  if (st == XKQ_OK && need <= sizeof g_vbuf) {
-    st = xkq_read_video(m, &vd, g_vbuf, (uint32_t)sizeof g_vbuf, &need);
+  if (st == SUPERFRIENDO_OK && need <= sizeof g_vbuf) {
+    st = superfriendo_read_video(m, &vd, g_vbuf, (uint32_t)sizeof g_vbuf, &need);
     h = fnv(h, &st, sizeof st);
     h = fnv(h, g_vbuf, need);
     h = fnv(h, &vd, sizeof vd);
   }
   need = 0u;
-  st = xkq_read_audio(m, &ad, NULL, 0u, &need);
+  st = superfriendo_read_audio(m, &ad, NULL, 0u, &need);
   h = fnv(h, &st, sizeof st);
-  if (st == XKQ_OK && need <= sizeof g_abuf) {
-    st = xkq_read_audio(m, &ad, g_abuf, (uint32_t)sizeof g_abuf, &need);
+  if (st == SUPERFRIENDO_OK && need <= sizeof g_abuf) {
+    st = superfriendo_read_audio(m, &ad, g_abuf, (uint32_t)sizeof g_abuf, &need);
     h = fnv(h, &st, sizeof st);
     h = fnv(h, g_abuf, need);
     h = fnv(h, &ad, sizeof ad);
   }
   need = 0u;
-  st = xkq_read_report(m, report, (uint32_t)sizeof report, &need);
+  st = superfriendo_read_report(m, report, (uint32_t)sizeof report, &need);
   h = fnv(h, &st, sizeof st);
-  if (st == XKQ_OK) h = fnv(h, report, sizeof report);
-  st = xkq_read_wram(m, 0u, g_wram, XKQ_S0_WRAM_BYTES);
+  if (st == SUPERFRIENDO_OK) h = fnv(h, report, sizeof report);
+  st = superfriendo_read_wram(m, 0u, g_wram, SUPERFRIENDO_S0_WRAM_BYTES);
   h = fnv(h, &st, sizeof st);
-  if (st == XKQ_OK) h = fnv(h, g_wram, sizeof g_wram);
+  if (st == SUPERFRIENDO_OK) h = fnv(h, g_wram, sizeof g_wram);
   return h;
 }
 
 static uint64_t advance_both(int kind, uint64_t units, int *same) {
-  xkq_progress pm, pt;
-  xkq_status sm, st;
+  superfriendo_progress pm, pt;
+  superfriendo_status sm, st;
   memset(&pm, 0, sizeof pm);
   memset(&pt, 0, sizeof pt);
-  sm = xkq_advance(g_m[kind], units, &pm);
-  st = xkq_advance(g_t[kind], units, &pt);
+  sm = superfriendo_advance(g_m[kind], units, &pm);
+  st = superfriendo_advance(g_t[kind], units, &pt);
   *same = (sm == st && memcmp(&pm, &pt, sizeof pm) == 0);
   return fnv(fnv(FNV0, &pm, sizeof pm), &sm, sizeof sm);
 }
@@ -737,19 +737,19 @@ static void facade_setup(void) {
   int kind, i;
   for (kind = 0; kind < 2; kind++) {
     int found = 0;
-    if (xkq_create(PROFILE[kind], &g_alloc, &g_m[kind], NULL) != XKQ_OK || xkq_create(PROFILE[kind], &g_alloc, &g_t[kind], NULL) != XKQ_OK)
+    if (superfriendo_create(PROFILE[kind], &g_alloc, &g_m[kind], NULL) != SUPERFRIENDO_OK || superfriendo_create(PROFILE[kind], &g_alloc, &g_t[kind], NULL) != SUPERFRIENDO_OK)
       fail("fuzz.corpus");
     for (i = 0; i < g_corpus.count && !found; i++) {
-      xkq_machine *probe = NULL;
+      superfriendo_machine *probe = NULL;
       const char *why = NULL;
-      xkq_create(PROFILE[kind], &g_alloc, &probe, NULL);
-      if (g_corpus.size[i] > 0u && xkq_load(probe, g_corpus.data[i], (uint32_t)g_corpus.size[i], 1u, &why) == XKQ_OK) {
+      superfriendo_create(PROFILE[kind], &g_alloc, &probe, NULL);
+      if (g_corpus.size[i] > 0u && superfriendo_load(probe, g_corpus.data[i], (uint32_t)g_corpus.size[i], 1u, &why) == SUPERFRIENDO_OK) {
         found = 1;
-        if (xkq_load(g_m[kind], g_corpus.data[i], (uint32_t)g_corpus.size[i], 1u, &why) != XKQ_OK ||
-            xkq_load(g_t[kind], g_corpus.data[i], (uint32_t)g_corpus.size[i], 1u, &why) != XKQ_OK)
+        if (superfriendo_load(g_m[kind], g_corpus.data[i], (uint32_t)g_corpus.size[i], 1u, &why) != SUPERFRIENDO_OK ||
+            superfriendo_load(g_t[kind], g_corpus.data[i], (uint32_t)g_corpus.size[i], 1u, &why) != SUPERFRIENDO_OK)
           fail("fuzz.corpus");
       }
-      xkq_destroy(&probe);
+      superfriendo_destroy(&probe);
     }
     if (!found) fail("fuzz.corpus");
     {
@@ -768,8 +768,8 @@ static const char *run_facade(rng_t *r, uint64_t idx) {
   const char *id = NULL, *idm = NULL, *id2 = NULL;
   int bi, kind, lie;
   uint32_t nmut, i, claimed;
-  xkq_machine *s = NULL;
-  xkq_status st, st2, stm;
+  superfriendo_machine *s = NULL;
+  superfriendo_status st, st2, stm;
   uint64_t allocs_before;
   if (!init) {
     wb_init(&w);
@@ -778,7 +778,7 @@ static const char *run_facade(rng_t *r, uint64_t idx) {
   }
   bi = (int)rnd(r, (uint32_t)g_corpus.count);
   wb_set(&w, g_corpus.data[bi], g_corpus.size[bi]);
-  kind = (g_corpus.size[bi] == XKQ_L0_CONTENT_SIZE) ? 0 : 1;
+  kind = (g_corpus.size[bi] == SUPERFRIENDO_L0_CONTENT_SIZE) ? 0 : 1;
   if (rnd(r, 8u) == 0u) kind ^= 1;
   nmut = rnd(r, 8u) == 0u ? 0u : 1u + rnd(r, 3u);
   for (i = 0u; i < nmut; i++) mut_bin(&w, r);
@@ -786,27 +786,27 @@ static const char *run_facade(rng_t *r, uint64_t idx) {
   if (lie) {
     exact = (uint8_t *)malloc(64u);
     memset(exact, 0, 64u);
-    claimed = XKQ_SNES_ROM_MAX_BYTES + 1u + rnd(r, 0x7FFFFFFFu);
+    claimed = SUPERFRIENDO_SNES_ROM_MAX_BYTES + 1u + rnd(r, 0x7FFFFFFFu);
   } else {
     exact = (uint8_t *)malloc(w.n > 0u ? w.n : 1u);
     if (w.n > 0u) memcpy(exact, w.d, w.n);
     claimed = (uint32_t)w.n;
   }
   vlen = claimed;
-  if (xkq_create(PROFILE[kind], &g_alloc, &s, NULL) != XKQ_OK) fail("fuzz.unexpected-status");
+  if (superfriendo_create(PROFILE[kind], &g_alloc, &s, NULL) != SUPERFRIENDO_OK) fail("fuzz.unexpected-status");
   allocs_before = g_acct.allocs;
-  st = xkq_load(s, exact, vlen, 7u, &id);
-  if (st == XKQ_UNSUPPORTED) {
+  st = superfriendo_load(s, exact, vlen, 7u, &id);
+  if (st == SUPERFRIENDO_UNSUPPORTED) {
     uint64_t hm, ht;
     int same = 1;
     if (id == NULL) fail("fuzz.unexpected-status");
     if (g_acct.allocs != allocs_before) fail("fuzz.alloc-on-refusal");
-    st2 = xkq_load(s, exact, vlen, 7u, &id2);
+    st2 = superfriendo_load(s, exact, vlen, 7u, &id2);
     if (st2 != st || id2 != id) fail("fuzz.nondeterministic");
     /* the persistent loaded machine refuses the same bytes the same way and its state does not move */
     allocs_before = g_acct.allocs;
-    stm = xkq_load(g_m[kind], exact, vlen, 7u, &idm);
-    if (stm != XKQ_UNSUPPORTED || idm != id) fail("fuzz.nondeterministic");
+    stm = superfriendo_load(g_m[kind], exact, vlen, 7u, &idm);
+    if (stm != SUPERFRIENDO_UNSUPPORTED || idm != id) fail("fuzz.nondeterministic");
     if (g_acct.allocs != allocs_before) fail("fuzz.alloc-on-refusal");
     hm = obs(g_m[kind]);
     ht = obs(g_t[kind]);
@@ -815,19 +815,19 @@ static const char *run_facade(rng_t *r, uint64_t idx) {
       advance_both(kind, kind == 1 ? 400000u : 40u, &same);
       if (!same || obs(g_m[kind]) != obs(g_t[kind])) fail("fuzz.state-changed");
     }
-  } else if (st == XKQ_OK) {
-    xkq_progress p;
+  } else if (st == SUPERFRIENDO_OK) {
+    superfriendo_progress p;
     if (id != NULL) fail("fuzz.unexpected-status");
-    st2 = xkq_load(s, exact, vlen, 7u, &id2);
-    if (st2 != XKQ_OK) fail("fuzz.nondeterministic");
+    st2 = superfriendo_load(s, exact, vlen, 7u, &id2);
+    if (st2 != SUPERFRIENDO_OK) fail("fuzz.nondeterministic");
     memset(&p, 0, sizeof p);
-    (void)xkq_advance(s, kind == 1 ? 3000u : 20u, &p);
+    (void)superfriendo_advance(s, kind == 1 ? 3000u : 20u, &p);
     (void)obs(s);
     g_sub = kind;
   } else {
     fail("fuzz.unexpected-status");
   }
-  xkq_destroy(&s);
+  superfriendo_destroy(&s);
   free(exact);
   /* baseline: the persistent machines stay allocated, so compare live bytes with the twins' fixed cost */
   {
@@ -849,7 +849,7 @@ static const char *run_facade(rng_t *r, uint64_t idx) {
  * baseline (re-snapshot compare); an accepted input must re-serialise byte-identical, restore into T, advance both by one
  * short chunk to equal progress and equal snapshot bytes, and both are then restored back to the baseline. */
 
-#define SNAP_BYTES XKQ_S0_SNAPSHOT_BYTES
+#define SNAP_BYTES SUPERFRIENDO_S0_SNAPSHOT_BYTES
 #define SNAP_HDR 64u
 #define SNAP_BASE_SEED 1
 #define ZO_snes_line 131300u
@@ -881,7 +881,7 @@ static const char *run_facade(rng_t *r, uint64_t idx) {
 #define ZX_cpu_fault 108u      /* SNAP_CPU_AT 56 + 52 */
 #define ZX_pad0 168u
 #define ZX_pad1 172u
-#define ZX_ext_enable 131296u  /* XKQ_SYS_STATE_BYTES */
+#define ZX_ext_enable 131296u  /* SUPERFRIENDO_SYS_STATE_BYTES */
 #define ZX_dsp_reg 494656u     /* state_layout.h dsp_registers */
 
 typedef struct zfield {
@@ -1011,37 +1011,37 @@ static uint64_t hostile_value(rng_t *r, uint64_t cur, uint32_t width) {
 }
 
 static uint8_t *g_seed_buf[4];
-static xkq_machine *g_sd; /* destination D */
-static xkq_machine *g_st; /* twin T */
+static superfriendo_machine *g_sd; /* destination D */
+static superfriendo_machine *g_st; /* twin T */
 static uint8_t *g_chk;
 static uint8_t *g_chk2;
 static int64_t g_snap_live0;
 
 static void snap_seed_run(uint8_t *out[4]) {
   static const uint64_t STEP[3] = {30000u, 370000u, 1100000u}; /* mid-frame, after the first frame, a later point */
-  xkq_machine *a = NULL;
+  superfriendo_machine *a = NULL;
   const char *why = NULL;
-  xkq_progress p;
+  superfriendo_progress p;
   uint32_t need = 0u, i;
   if (g_img == NULL || g_imgn == 0u) {
     fprintf(stderr, "ENV: the snap target needs --content FILE (the S0 PASS image)\n");
     exit(2);
   }
-  if (xkq_create("s0-ntsc-lorom", &g_alloc, &a, NULL) != XKQ_OK) fail("fuzz.corpus");
-  if (xkq_load(a, g_img, (uint32_t)g_imgn, 1u, &why) != XKQ_OK) fail("fuzz.corpus");
+  if (superfriendo_create("s0-ntsc-lorom", &g_alloc, &a, NULL) != SUPERFRIENDO_OK) fail("fuzz.corpus");
+  if (superfriendo_load(a, g_img, (uint32_t)g_imgn, 1u, &why) != SUPERFRIENDO_OK) fail("fuzz.corpus");
   for (i = 0u; i < 4u; i++) {
-    if (i > 0u && xkq_advance(a, STEP[i - 1u], &p) != XKQ_OK) fail("fuzz.corpus");
-    if (xkq_snapshot(a, out[i], SNAP_BYTES, &need) != XKQ_OK || need != SNAP_BYTES) fail("fuzz.corpus");
+    if (i > 0u && superfriendo_advance(a, STEP[i - 1u], &p) != SUPERFRIENDO_OK) fail("fuzz.corpus");
+    if (superfriendo_snapshot(a, out[i], SNAP_BYTES, &need) != SUPERFRIENDO_OK || need != SNAP_BYTES) fail("fuzz.corpus");
   }
-  xkq_destroy(&a);
+  superfriendo_destroy(&a);
 }
 
 static void snap_reset_both(void) {
-  xkq_progress p;
+  superfriendo_progress p;
   const char *id = NULL;
   memset(&p, 0, sizeof p);
-  if (xkq_restore(g_sd, g_seed_buf[SNAP_BASE_SEED], SNAP_BYTES, &id, &p) != XKQ_OK) fail("fuzz.reset-failed");
-  if (xkq_restore(g_st, g_seed_buf[SNAP_BASE_SEED], SNAP_BYTES, &id, &p) != XKQ_OK) fail("fuzz.reset-failed");
+  if (superfriendo_restore(g_sd, g_seed_buf[SNAP_BASE_SEED], SNAP_BYTES, &id, &p) != SUPERFRIENDO_OK) fail("fuzz.reset-failed");
+  if (superfriendo_restore(g_st, g_seed_buf[SNAP_BASE_SEED], SNAP_BYTES, &id, &p) != SUPERFRIENDO_OK) fail("fuzz.reset-failed");
 }
 
 static void snap_setup(void) {
@@ -1064,9 +1064,9 @@ static void snap_setup(void) {
   }
   {
     const char *why = NULL;
-    if (xkq_create("s0-ntsc-lorom", &g_alloc, &g_sd, NULL) != XKQ_OK || xkq_create("s0-ntsc-lorom", &g_alloc, &g_st, NULL) != XKQ_OK)
+    if (superfriendo_create("s0-ntsc-lorom", &g_alloc, &g_sd, NULL) != SUPERFRIENDO_OK || superfriendo_create("s0-ntsc-lorom", &g_alloc, &g_st, NULL) != SUPERFRIENDO_OK)
       fail("fuzz.corpus");
-    if (xkq_load(g_sd, g_img, (uint32_t)g_imgn, 1u, &why) != XKQ_OK || xkq_load(g_st, g_img, (uint32_t)g_imgn, 1u, &why) != XKQ_OK)
+    if (superfriendo_load(g_sd, g_img, (uint32_t)g_imgn, 1u, &why) != SUPERFRIENDO_OK || superfriendo_load(g_st, g_img, (uint32_t)g_imgn, 1u, &why) != SUPERFRIENDO_OK)
       fail("fuzz.corpus");
   }
   snap_reset_both();
@@ -1074,8 +1074,8 @@ static void snap_setup(void) {
 }
 
 static void snap_finish(void) {
-  xkq_destroy(&g_sd);
-  xkq_destroy(&g_st);
+  superfriendo_destroy(&g_sd);
+  superfriendo_destroy(&g_st);
   if (g_acct.live != 0) fail("fuzz.leak");
 }
 
@@ -1173,7 +1173,7 @@ static void mut_snap(wb *w, rng_t *r) {
       break;
     }
     default: { /* zero a whole section of the payload layout */
-      const xkq_state_section *s = &k_xkq_state_sections[rnd(r, XKQ_STATE_SECTION_COUNT)];
+      const superfriendo_state_section *s = &k_superfriendo_state_sections[rnd(r, SUPERFRIENDO_STATE_SECTION_COUNT)];
       if (SNAP_HDR + (size_t)s->offset + s->length <= n) memset(w->d + SNAP_HDR + s->offset, 0, s->length);
       break;
     }
@@ -1186,8 +1186,8 @@ static const char *run_snap(rng_t *r, uint64_t idx) {
   uint8_t *exact;
   volatile uint32_t vlen;
   const char *id = NULL, *id2 = NULL;
-  xkq_status st, st2, sa, sb, s1, s2;
-  xkq_progress p, pa, pb;
+  superfriendo_status st, st2, sa, sb, s1, s2;
+  superfriendo_progress p, pa, pb;
   uint32_t nmut, i, need = 0u;
   uint64_t a0, f0;
   (void)idx;
@@ -1206,33 +1206,33 @@ static const char *run_snap(rng_t *r, uint64_t idx) {
   memset(&p, 0, sizeof p);
   a0 = g_acct.allocs;
   f0 = g_acct.frees;
-  st = xkq_restore(g_sd, exact, vlen, &id, &p);
-  if (g_acct.allocs != a0 || g_acct.frees != f0) fail(st == XKQ_OK ? "fuzz.alloc-on-accept" : "fuzz.alloc-on-refusal");
-  if (st == XKQ_UNSUPPORTED) {
+  st = superfriendo_restore(g_sd, exact, vlen, &id, &p);
+  if (g_acct.allocs != a0 || g_acct.frees != f0) fail(st == SUPERFRIENDO_OK ? "fuzz.alloc-on-accept" : "fuzz.alloc-on-refusal");
+  if (st == SUPERFRIENDO_UNSUPPORTED) {
     if (id == NULL) fail("fuzz.unexpected-status");
     if (id_index(T_SNAP, id) < 0) fail("fuzz.unknown-refusal");
     memset(&p, 0, sizeof p);
-    st2 = xkq_restore(g_st, exact, vlen, &id2, &p); /* a second machine refuses the same bytes the same way */
+    st2 = superfriendo_restore(g_st, exact, vlen, &id2, &p); /* a second machine refuses the same bytes the same way */
     if (st2 != st || id2 != id) fail("fuzz.nondeterministic");
-    s1 = xkq_snapshot(g_sd, g_chk, SNAP_BYTES, &need);
-    if (s1 != XKQ_OK || memcmp(g_chk, g_seed_buf[SNAP_BASE_SEED], SNAP_BYTES) != 0) fail("fuzz.refusal-mutates-state");
-  } else if (st == XKQ_OK) {
+    s1 = superfriendo_snapshot(g_sd, g_chk, SNAP_BYTES, &need);
+    if (s1 != SUPERFRIENDO_OK || memcmp(g_chk, g_seed_buf[SNAP_BASE_SEED], SNAP_BYTES) != 0) fail("fuzz.refusal-mutates-state");
+  } else if (st == SUPERFRIENDO_OK) {
     if (id != NULL || vlen != SNAP_BYTES) fail("fuzz.unexpected-status");
-    s1 = xkq_snapshot(g_sd, g_chk, SNAP_BYTES, &need); /* canonical encoding: an accepted input re-serialises identically */
-    if (s1 != XKQ_OK || memcmp(g_chk, exact, SNAP_BYTES) != 0) fail("fuzz.noncanonical");
-    st2 = xkq_restore(g_st, exact, vlen, &id2, &p);
-    if (st2 != XKQ_OK) fail("fuzz.nondeterministic");
+    s1 = superfriendo_snapshot(g_sd, g_chk, SNAP_BYTES, &need); /* canonical encoding: an accepted input re-serialises identically */
+    if (s1 != SUPERFRIENDO_OK || memcmp(g_chk, exact, SNAP_BYTES) != 0) fail("fuzz.noncanonical");
+    st2 = superfriendo_restore(g_st, exact, vlen, &id2, &p);
+    if (st2 != SUPERFRIENDO_OK) fail("fuzz.nondeterministic");
     memset(&pa, 0, sizeof pa);
     memset(&pb, 0, sizeof pb);
     {
       uint64_t chunk = 700u + rnd(r, 3000u);
-      sa = xkq_advance(g_sd, chunk, &pa);
-      sb = xkq_advance(g_st, chunk, &pb);
+      sa = superfriendo_advance(g_sd, chunk, &pa);
+      sb = superfriendo_advance(g_st, chunk, &pb);
     }
     if (sa != sb || memcmp(&pa, &pb, sizeof pa) != 0) fail("fuzz.twin-differs");
-    s1 = xkq_snapshot(g_sd, g_chk, SNAP_BYTES, &need);
-    s2 = xkq_snapshot(g_st, g_chk2, SNAP_BYTES, &need);
-    if (s1 != s2 || (s1 == XKQ_OK && memcmp(g_chk, g_chk2, SNAP_BYTES) != 0)) fail("fuzz.twin-differs");
+    s1 = superfriendo_snapshot(g_sd, g_chk, SNAP_BYTES, &need);
+    s2 = superfriendo_snapshot(g_st, g_chk2, SNAP_BYTES, &need);
+    if (s1 != s2 || (s1 == SUPERFRIENDO_OK && memcmp(g_chk, g_chk2, SNAP_BYTES) != 0)) fail("fuzz.twin-differs");
     snap_reset_both();
     g_sub = 0;
     id = NULL;
@@ -1247,17 +1247,17 @@ static const char *run_snap(rng_t *r, uint64_t idx) {
 /* ---- snap hand expectations (the corpus checks of the snap target) ---- */
 
 static int snap_expect(const char *what, uint8_t *buf, size_t n, const char *want) {
-  xkq_progress p;
+  superfriendo_progress p;
   const char *id = NULL;
-  xkq_status st;
+  superfriendo_status st;
   uint8_t *exact = (uint8_t *)malloc(n > 0u ? n : 1u);
   volatile uint32_t vlen = (uint32_t)n;
   const char *got;
   int ok;
   memcpy(exact, buf, n);
   memset(&p, 0, sizeof p);
-  st = xkq_restore(g_sd, exact, vlen, &id, &p);
-  got = st == XKQ_OK ? "accepted" : (id ? id : "none");
+  st = superfriendo_restore(g_sd, exact, vlen, &id, &p);
+  got = st == SUPERFRIENDO_OK ? "accepted" : (id ? id : "none");
   ok = strcmp(got, want) == 0;
   printf("CORPUS %s %s%s\n", what, got, ok ? "" : " MISMATCH");
   free(exact);
@@ -1309,8 +1309,8 @@ static int check_snap(void) {
   crc_init();
   snap_setup();
   /* the table CRC and the core's bitwise CRC agree, on the published vector and on a seed */
-  if (fz_crc32c(kv, 9u) != 0xE3069283u || xkq_core_crc32c(kv, 9u) != 0xE3069283u ||
-      fz_crc32c(g_seed_buf[1], SNAP_BYTES - 4u) != xkq_core_crc32c(g_seed_buf[1], SNAP_BYTES - 4u)) {
+  if (fz_crc32c(kv, 9u) != 0xE3069283u || superfriendo_core_crc32c(kv, 9u) != 0xE3069283u ||
+      fz_crc32c(g_seed_buf[1], SNAP_BYTES - 4u) != superfriendo_core_crc32c(g_seed_buf[1], SNAP_BYTES - 4u)) {
     printf("FUZZ-FAIL fuzz.corpus snap 0 0\n");
     return 1;
   }
@@ -1376,7 +1376,7 @@ static int check_corpus(void) {
         snprintf(want, sizeof want, "recording.%s", stem);
         if (id != NULL || cid == NULL || strcmp(cid, want) != 0) bad++;
       } else if (strcmp(stem, "good") == 0 || strcmp(stem, "profile") == 0) {
-        /* a profile mutation is accepted by the parser: xkq-replay checks the profile afterwards */
+        /* a profile mutation is accepted by the parser: superfriendo-replay checks the profile afterwards */
         if (id != NULL || cid != NULL) bad++;
         if (strcmp(stem, "good") == 0) goodseen++;
       } else {
@@ -1429,7 +1429,7 @@ int main(int argc, char **argv) {
   rng_t rv;
   const idrow *rows;
   if (argc < 2) {
-    fprintf(stderr, "usage: xkq-fuzz rec|header|facade|snap [--seed N] [--iters N] [--corpus DIR] [--only-index I] [--selftest-allowlist-drop ID] [--content FILE] [--check-corpus]\n");
+    fprintf(stderr, "usage: superfriendo-fuzz rec|header|facade|snap [--seed N] [--iters N] [--corpus DIR] [--only-index I] [--selftest-allowlist-drop ID] [--content FILE] [--check-corpus]\n");
     return 2;
   }
   for (i = 0; i < 4; i++) {

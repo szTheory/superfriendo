@@ -1,7 +1,7 @@
 #!/bin/bash
-# checks/trace-diff.sh - DBG-01 first-divergence tool xkq-trace-diff (plan 11-07).
+# checks/trace-diff.sh - DBG-01 first-divergence tool superfriendo-trace-diff (plan 11-07).
 #
-# What it proves, for the tool consumer/trace_diff.c built in the lane's consumer build (never installed): on two real xkq-trace-v0
+# What it proves, for the tool consumer/trace_diff.c built in the lane's consumer build (never installed): on two real superfriendo-trace-v0
 # traces of the original diag-s0-pass guest (a recording of 400 master clocks, 16 steps) and on copies edited by this script, the tool
 # prints exactly the hand-derived result line and exit status for each scenario below: identical inputs give SAME; a planted digit is
 # reported at its step and column; a record edit is reported with its record index and sub-field; a shorter trace gives eof (both
@@ -54,7 +54,7 @@
 #                One edit per sub-field, in the tool's check order: t_start a1 (a=a0 b=a1); pin 71 (a=79 b=71); w1 00ff0300 sets bit 9, so
 #                w1_other 01 against 00 and nothing earlier differs (value, has_value unchanged); w1 00ff0000 clears bit 8: has_value a=1 b=0;
 #                00fe0100: driven a=ff b=fe; 01ff0100: latch a=00 b=01; cost 9 (a=8 b=9); stall 1 (a=0 b=1).
-#   bytes        snapshot file = 64 header bytes, payload 528408 bytes at file offset 64 (consumer/trace.h, include/xkq/xkq.h), 4 trailer
+#   bytes        snapshot file = 64 header bytes, payload 528408 bytes at file offset 64 (consumer/trace.h, include/superfriendo/superfriendo.h), 4 trailer
 #                bytes at 528472. Payload sections (consumer/state_layout.h, hand-counted in its header): ppu_registers at 246372 for 48
 #                bytes ends before 246420, where vram starts. File offsets: last byte of ppu_registers 64 + 246419 = 246483 (byte+47), first
 #                byte of vram 64 + 246420 = 246484 (byte+0), last header byte 63, first payload byte 64 (clock_block byte+0), trailer
@@ -88,8 +88,8 @@ rec-cost rec-stall rec-tstart refuse-ovf refuse-identity-eq"
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-REPLAY="$CHECK_OUT/consumer-build/xkq-replay"
-TOOL="$CHECK_OUT/consumer-build/xkq-trace-diff"
+REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
+TOOL="$CHECK_OUT/consumer-build/superfriendo-trace-diff"
 S0_DIR="$CHECK_OUT/fixtures/s0"
 REUSE=0
 current_row_pass() {
@@ -124,7 +124,7 @@ if [ "$REUSE" = 0 ]; then
   CHECK_OUT="$CHECK_OUT" CMAKE_BUILD_PARALLEL_LEVEL=4 /bin/bash checks/build-relocate.sh || exit $?
 fi
 PASS_IMG="$S0_DIR/diag-s0-pass.sfc"
-PROFILE="$CHECK_OUT/prefix-moved/share/xkq/profiles/s0-ntsc-lorom.profile"
+PROFILE="$CHECK_OUT/prefix-moved/share/superfriendo/profiles/s0-ntsc-lorom.profile"
 
 # ---- preflight: cheap deterministic setup mistakes, before any costly work ----
 preflight() {
@@ -341,7 +341,7 @@ make_inputs() {
   head -n 15 "$WORK/a.trace" > "$WORK/x-cut.trace" || exit 2
   head -n 19 "$WORK/a.trace" > "$WORK/x-nofooter.trace" || exit 2
   edit_line "$WORK/a.trace" 20 'ticks=408' 'ticks=409' "$WORK/x-footer.trace"
-  edit_line "$WORK/a.trace" 1 'xkq-trace-v0' 'xkq-trace-v1' "$WORK/x-version.trace"
+  edit_line "$WORK/a.trace" 1 'superfriendo-trace-v0' 'superfriendo-trace-v1' "$WORK/x-version.trace"
   edit_line "$WORK/a.trace" 3 $'clock\t' $'clk\t' "$WORK/x-columns.trace"
   awk -F'\t' 'NR == 7 { s = $1; for (i = 2; i <= 10; i++) s = s "\t" $i; print s; next } { print }' "$WORK/a.trace" > "$WORK/x-short.trace" || exit 2
   awk 'NR == 7 { print $0 "\textra"; next } { print }' "$WORK/a.trace" > "$WORK/x-long.trace" || exit 2
@@ -402,14 +402,14 @@ apply_edit() {  # apply_edit FILE OLD NEW : exactly one occurrence of OLD else E
   if cmp -s "$1" "$1.new"; then rm -f "$1.new"; return 1; fi
   mv "$1.new" "$1" || exit 2
 }
-build_variant() {  # build_variant NAME OLD NEW : DIR/xkq-trace-diff from a copy of the tool source with the one edit; prints the directory
+build_variant() {  # build_variant NAME OLD NEW : DIR/superfriendo-trace-diff from a copy of the tool source with the one edit; prints the directory
   local d="$VARROOT/$1"
   mkdir -p "$d/consumer" || exit 2
   cp consumer/trace_diff.c consumer/state_layout.h "$d/consumer/" || exit 2
   apply_edit "$d/consumer/trace_diff.c" "$2" "$3" || { echo "FAIL-REASON: trace.control-misapplied the $1 edit did not change the tool source"; exit 1; }
-  /usr/bin/cc -std=c17 -O0 -Wall -fwrapv -I"$d/consumer" -o "$d/xkq-trace-diff" "$d/consumer/trace_diff.c" > "$d/build.log" 2>&1 || {
+  /usr/bin/cc -std=c17 -O0 -Wall -fwrapv -I"$d/consumer" -o "$d/superfriendo-trace-diff" "$d/consumer/trace_diff.c" > "$d/build.log" 2>&1 || {
     tail -n 8 "$d/build.log" >&2; echo "FAIL-REASON: trace.mutant-build the $1 variant does not compile"; exit 1; }
-  printf '%s' "$d/xkq-trace-diff"
+  printf '%s' "$d/superfriendo-trace-diff"
 }
 sorted_set() {  # sorted_set LIST : a comma or space separated list as one sorted, space separated line
   printf '%s\n' "$1" | tr ', ' '\n\n' | grep -v '^$' | sort | tr '\n' ' '

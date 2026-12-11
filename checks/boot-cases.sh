@@ -2,13 +2,13 @@
 # checks/boot-cases.sh - the owner-local boot-envelope core cases run completely (plan 23-02; BOOT-03/04;
 # plan 32-01 adds the live-guest cases GUEST-01/02/04).
 # Builds the normal, wrong-handshake, wrong-upload, frame-control, wrong-register, tile16, tile16-control, mosaic,
-# mosaic-control, live and live-control ROMs with the PINNED cc65, builds the xkq-boot-cases binary sanitized
-# (ASan+UBSan) with -DXKQ_BOOT_CASES, lists its boot.* cases, diffs the sorted names against
+# mosaic-control, live and live-control ROMs with the PINNED cc65, builds the superfriendo-boot-cases binary sanitized
+# (ASan+UBSan) with -DSUPERFRIENDO_BOOT_CASES, lists its boot.* cases, diffs the sorted names against
 # checks/boot-cases.expected (no auto-bless), and runs every boot case with ASAN_OPTIONS=abort_on_error=1 and the
-# XKQ_BOOT_ROM / XKQ_BOOT_WRONG_HANDSHAKE / XKQ_BOOT_WRONG_UPLOAD / XKQ_BOOT_FRAME_CONTROL / XKQ_BOOT_WRONG_REGISTER /
-# XKQ_BOOT_TILE16 / XKQ_BOOT_TILE16_CONTROL / XKQ_BOOT_MOSAIC / XKQ_BOOT_MOSAIC_CONTROL / XKQ_BOOT_LIVE /
-# XKQ_BOOT_LIVE_CONTROL paths exported. The required
-# xkq-core-tests target and checks/core-tests.expected are NOT touched: the boot ROM needs the owner-local
+# SUPERFRIENDO_BOOT_ROM / SUPERFRIENDO_BOOT_WRONG_HANDSHAKE / SUPERFRIENDO_BOOT_WRONG_UPLOAD / SUPERFRIENDO_BOOT_FRAME_CONTROL / SUPERFRIENDO_BOOT_WRONG_REGISTER /
+# SUPERFRIENDO_BOOT_TILE16 / SUPERFRIENDO_BOOT_TILE16_CONTROL / SUPERFRIENDO_BOOT_MOSAIC / SUPERFRIENDO_BOOT_MOSAIC_CONTROL / SUPERFRIENDO_BOOT_LIVE /
+# SUPERFRIENDO_BOOT_LIVE_CONTROL paths exported. The required
+# superfriendo-core-tests target and checks/core-tests.expected are NOT touched: the boot ROM needs the owner-local
 # pinned cc65, which the install-free required lane must not require.
 # Lane: owner-local. When the pinned prefix is absent this exits 2 with the install command: it never passes
 # and never skips quietly. --control requires every case to FAIL when its intended ROM is swapped for
@@ -71,31 +71,31 @@ build_roms() {
   done
 }
 
-# ---- build the sanitized xkq-boot-cases binary into its own build dir
+# ---- build the sanitized superfriendo-boot-cases binary into its own build dir
 build_cases_bin() {
   local b="$CHECK_OUT/boot-cases-build"
   command -v cmake >/dev/null 2>&1 || { echo "ENV: cmake not found; install CMake 3.25 or newer" >&2; return 2; }
-  cmake -S "$ROOT" -B "$b" -DXKQ_BUILD_TESTS=ON -DXKQ_SANITIZE=ON \
+  cmake -S "$ROOT" -B "$b" -DSUPERFRIENDO_BUILD_TESTS=ON -DSUPERFRIENDO_SANITIZE=ON \
     -DCMAKE_C_FLAGS="-ffile-prefix-map=$CHECK_OUT=check-out" > "$W/cmake.log" 2>&1 || {
     tail -n 15 "$W/cmake.log" >&2
     echo "FAIL-REASON: boot.cases-build cmake configure failed" >&2
     return 1
   }
-  cmake --build "$b" --target xkq-boot-cases >> "$W/cmake.log" 2>&1 || {
+  cmake --build "$b" --target superfriendo-boot-cases >> "$W/cmake.log" 2>&1 || {
     tail -n 15 "$W/cmake.log" >&2
     echo "FAIL-REASON: boot.cases-build cmake build failed" >&2
     return 1
   }
-  BIN="$b/tests/core/xkq-boot-cases"
-  [ -x "$BIN" ] || { echo "FAIL-REASON: boot.cases-build xkq-boot-cases was not produced" >&2; return 1; }
+  BIN="$b/tests/core/superfriendo-boot-cases"
+  [ -x "$BIN" ] || { echo "FAIL-REASON: boot.cases-build superfriendo-boot-cases was not produced" >&2; return 1; }
 }
 
 # ---- run one case with the ROM paths exported; prints its output and returns its exit code
 run_case() {  # NAME
-  ASAN_OPTIONS=abort_on_error=1 XKQ_BOOT_ROM="$NORMAL" XKQ_BOOT_WRONG_HANDSHAKE="$WH" \
-    XKQ_BOOT_WRONG_UPLOAD="$WU" XKQ_BOOT_FRAME_CONTROL="$FC" XKQ_BOOT_WRONG_REGISTER="$WR" \
-    XKQ_BOOT_TILE16="$TL" XKQ_BOOT_TILE16_CONTROL="$TLC" XKQ_BOOT_MOSAIC="$MO" XKQ_BOOT_MOSAIC_CONTROL="$MOC" \
-    XKQ_BOOT_LIVE="$LIVE" XKQ_BOOT_LIVE_CONTROL="$LC" \
+  ASAN_OPTIONS=abort_on_error=1 SUPERFRIENDO_BOOT_ROM="$NORMAL" SUPERFRIENDO_BOOT_WRONG_HANDSHAKE="$WH" \
+    SUPERFRIENDO_BOOT_WRONG_UPLOAD="$WU" SUPERFRIENDO_BOOT_FRAME_CONTROL="$FC" SUPERFRIENDO_BOOT_WRONG_REGISTER="$WR" \
+    SUPERFRIENDO_BOOT_TILE16="$TL" SUPERFRIENDO_BOOT_TILE16_CONTROL="$TLC" SUPERFRIENDO_BOOT_MOSAIC="$MO" SUPERFRIENDO_BOOT_MOSAIC_CONTROL="$MOC" \
+    SUPERFRIENDO_BOOT_LIVE="$LIVE" SUPERFRIENDO_BOOT_LIVE_CONTROL="$LC" \
     "$BIN" case "$1" --root "$ROOT" > "$W/case.out" 2>&1
   local rc=$?
   cat "$W/case.out"
@@ -137,10 +137,10 @@ done
 
 expect_fail() {  # NAME VAR VALUE : run NAME with VAR overridden; it must fail with its own reason
   local name=$1 var=$2 val=$3
-  env "XKQ_BOOT_ROM=$NORMAL" "XKQ_BOOT_WRONG_HANDSHAKE=$WH" "XKQ_BOOT_WRONG_UPLOAD=$WU" \
-    "XKQ_BOOT_FRAME_CONTROL=$FC" "XKQ_BOOT_WRONG_REGISTER=$WR" "XKQ_BOOT_TILE16=$TL" \
-    "XKQ_BOOT_TILE16_CONTROL=$TLC" "XKQ_BOOT_MOSAIC=$MO" "XKQ_BOOT_MOSAIC_CONTROL=$MOC" \
-    "XKQ_BOOT_LIVE=$LIVE" "XKQ_BOOT_LIVE_CONTROL=$LC" \
+  env "SUPERFRIENDO_BOOT_ROM=$NORMAL" "SUPERFRIENDO_BOOT_WRONG_HANDSHAKE=$WH" "SUPERFRIENDO_BOOT_WRONG_UPLOAD=$WU" \
+    "SUPERFRIENDO_BOOT_FRAME_CONTROL=$FC" "SUPERFRIENDO_BOOT_WRONG_REGISTER=$WR" "SUPERFRIENDO_BOOT_TILE16=$TL" \
+    "SUPERFRIENDO_BOOT_TILE16_CONTROL=$TLC" "SUPERFRIENDO_BOOT_MOSAIC=$MO" "SUPERFRIENDO_BOOT_MOSAIC_CONTROL=$MOC" \
+    "SUPERFRIENDO_BOOT_LIVE=$LIVE" "SUPERFRIENDO_BOOT_LIVE_CONTROL=$LC" \
     ASAN_OPTIONS=abort_on_error=1 "$var=$val" "$BIN" case "$name" --root "$ROOT" > "$W/ctl.out" 2>&1
   local rc=$?
   # Prefix the nested case output so its own FAIL-REASON lines cannot be read as this control's
@@ -157,35 +157,35 @@ expect_fail() {  # NAME VAR VALUE : run NAME with VAR overridden; it must fail w
   fi
 }
 # BOOT-03 handshake controls
-expect_fail boot.handshake XKQ_BOOT_ROM "$WH"
-expect_fail boot.handshake XKQ_BOOT_ROM "$WU"
-expect_fail boot.handshake-control XKQ_BOOT_WRONG_HANDSHAKE "$NORMAL"
-expect_fail boot.upload-control XKQ_BOOT_WRONG_UPLOAD "$NORMAL"
+expect_fail boot.handshake SUPERFRIENDO_BOOT_ROM "$WH"
+expect_fail boot.handshake SUPERFRIENDO_BOOT_ROM "$WU"
+expect_fail boot.handshake-control SUPERFRIENDO_BOOT_WRONG_HANDSHAKE "$NORMAL"
+expect_fail boot.upload-control SUPERFRIENDO_BOOT_WRONG_UPLOAD "$NORMAL"
 # BOOT-04 frame controls: the normal frame case must fail on each wrong scene, and each control case must
 # fail on the normal scene (so a wrong layer, wrong register or wrong TM really changes the asserted pixel).
-expect_fail boot.frame XKQ_BOOT_ROM "$FC"
-expect_fail boot.frame XKQ_BOOT_ROM "$WR"
-expect_fail boot.frame-control XKQ_BOOT_FRAME_CONTROL "$NORMAL"
-expect_fail boot.wrong-register XKQ_BOOT_WRONG_REGISTER "$NORMAL"
+expect_fail boot.frame SUPERFRIENDO_BOOT_ROM "$FC"
+expect_fail boot.frame SUPERFRIENDO_BOOT_ROM "$WR"
+expect_fail boot.frame-control SUPERFRIENDO_BOOT_FRAME_CONTROL "$NORMAL"
+expect_fail boot.wrong-register SUPERFRIENDO_BOOT_WRONG_REGISTER "$NORMAL"
 # BOOT-01/02/03 variant controls: each positive variant case must fail on its changed-register control and the
 # base scene, and each control case must fail on the positive variant. Each variant case checks its pixels
 # before its scene shadows, so every swap fails on a pixel assertion and so proves the pixels are non-vacuous.
-expect_fail boot.frame-tile16 XKQ_BOOT_TILE16 "$TLC"
-expect_fail boot.frame-tile16 XKQ_BOOT_TILE16 "$NORMAL"
-expect_fail boot.frame-tile16-control XKQ_BOOT_TILE16_CONTROL "$TL"
-expect_fail boot.frame-mosaic XKQ_BOOT_MOSAIC "$MOC"
-expect_fail boot.frame-mosaic XKQ_BOOT_MOSAIC "$NORMAL"
-expect_fail boot.frame-mosaic-control XKQ_BOOT_MOSAIC_CONTROL "$MO"
+expect_fail boot.frame-tile16 SUPERFRIENDO_BOOT_TILE16 "$TLC"
+expect_fail boot.frame-tile16 SUPERFRIENDO_BOOT_TILE16 "$NORMAL"
+expect_fail boot.frame-tile16-control SUPERFRIENDO_BOOT_TILE16_CONTROL "$TL"
+expect_fail boot.frame-mosaic SUPERFRIENDO_BOOT_MOSAIC "$MOC"
+expect_fail boot.frame-mosaic SUPERFRIENDO_BOOT_MOSAIC "$NORMAL"
+expect_fail boot.frame-mosaic-control SUPERFRIENDO_BOOT_MOSAIC_CONTROL "$MO"
 # GUEST-01/02/04 live controls: the live cases must fail on the control ROM and on the base ROM, and the
 # control case must fail on the live ROM, so the live motion/colour/shadow assertions are non-vacuous.
-expect_fail boot.live-frame XKQ_BOOT_LIVE "$LC"
-expect_fail boot.live-frame XKQ_BOOT_LIVE "$NORMAL"
-expect_fail boot.live-report XKQ_BOOT_LIVE "$LC"
-expect_fail boot.live-report XKQ_BOOT_LIVE "$NORMAL"
-expect_fail boot.live-frame-control XKQ_BOOT_LIVE_CONTROL "$LIVE"
+expect_fail boot.live-frame SUPERFRIENDO_BOOT_LIVE "$LC"
+expect_fail boot.live-frame SUPERFRIENDO_BOOT_LIVE "$NORMAL"
+expect_fail boot.live-report SUPERFRIENDO_BOOT_LIVE "$LC"
+expect_fail boot.live-report SUPERFRIENDO_BOOT_LIVE "$NORMAL"
+expect_fail boot.live-frame-control SUPERFRIENDO_BOOT_LIVE_CONTROL "$LIVE"
 # GUEST-03/05 live audio: the DSP driver's register state must fail on the muted control ROM and on the
 # base ROM (whose shadow is the base extended block), so the audio assertions are non-vacuous.
-expect_fail boot.live-audio XKQ_BOOT_LIVE "$LC"
-expect_fail boot.live-audio XKQ_BOOT_LIVE "$NORMAL"
+expect_fail boot.live-audio SUPERFRIENDO_BOOT_LIVE "$LC"
+expect_fail boot.live-audio SUPERFRIENDO_BOOT_LIVE "$NORMAL"
 echo "FAIL-REASON: boot.cases-control-detected every case fails when its intended ROM is swapped for another"
 exit 1

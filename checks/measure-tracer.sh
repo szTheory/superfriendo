@@ -3,7 +3,7 @@
 # the language decision record (FND-08; D-02, D-03, D-05, D-23). Writes CHECK_OUT/measure-IMPL.tsv:
 #   source_tree_sha256 HASH hex scripts/tree-hash.sh at measurement start      (binding row 1)
 #   worktree clean|dirty - scripts/tree-hash.sh                                  (binding row 2)
-#   core_impl c|rust - nm of the measured plain libxkq.a                         (binding row 3)
+#   core_impl c|rust - nm of the measured plain libsuperfriendo.a                         (binding row 3)
 #   metric value unit method                                                     (one row per (c) metric)
 # The measured lane wipes build/check at its start and runs no identity-validate, so the rows above bind the
 # numbers to the tree they were taken on: the script recomputes the tree hash at the end and fails with
@@ -24,7 +24,7 @@
 # --impl rust sets CARGO_TARGET_DIR to the absolute CHECK_OUT/cargo-target and sources scripts/lib/rust-env.sh
 # (plan 01-14) before any configure, build or nested run; exit 2 naming scripts/bootstrap-rust.sh when the helper
 # or the pinned toolchain is absent. No cargo run it causes writes under rs/.
-# Both impls export XKQ_CORE_IMPL=IMPL before every configure, build and nested check.sh run, so neither column
+# Both impls export SUPERFRIENDO_CORE_IMPL=IMPL before every configure, build and nested check.sh run, so neither column
 # can silently measure the default core; the detected core must match (`measure.impl-mismatch`).
 # Tokens: measure.tree-changed measure.impl-mismatch measure.step-failed. Exit 2: environment.
 set -u
@@ -64,15 +64,15 @@ if [ "$IMPL" = rust ]; then
   . "$ROOT/scripts/lib/rust-env.sh" || { echo "ENV: scripts/lib/rust-env.sh failed; run /bin/bash scripts/bootstrap-rust.sh" >&2; exit 2; }
   command -v cargo >/dev/null 2>&1 || { echo "ENV: cargo is not on PATH after rust-env.sh; run /bin/bash scripts/bootstrap-rust.sh" >&2; exit 2; }
 fi
-XKQ_CORE_IMPL=$IMPL
-export XKQ_CORE_IMPL
+SUPERFRIENDO_CORE_IMPL=$IMPL
+export SUPERFRIENDO_CORE_IMPL
 ZERO_AR_DATE=1; export ZERO_AR_DATE
 
 TH0=$(/bin/bash scripts/tree-hash.sh) || { echo "ENV: tree hash failed" >&2; exit 2; }
 H0=${TH0%% *}
 WT0=${TH0##*worktree=}
 
-W=$(mktemp -d "${TMPDIR:-/tmp}/xkq-measure.XXXXXX") || exit 2
+W=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-measure.XXXXXX") || exit 2
 cleanup() { rm -rf "$W"; }
 trap cleanup EXIT
 METRICS="$W/metrics.tsv"
@@ -142,11 +142,11 @@ fi
 
 # ---- clean and incremental build of the plain library -------------------------------------------------
 CMAKE_IMPL=""
-grep -q 'XKQ_CORE_IMPL' CMakeLists.txt && CMAKE_IMPL="-DXKQ_CORE_IMPL=$IMPL"
+grep -q 'SUPERFRIENDO_CORE_IMPL' CMakeLists.txt && CMAKE_IMPL="-DSUPERFRIENDO_CORE_IMPL=$IMPL"
 PMF="-ffile-prefix-map=$W=check-out"
 lib_build() {  # DIR : configure plus build of the plain library (the identity artifact's flags)
   # shellcheck disable=SC2086
-  cmake -S "$ROOT" -B "$1" $CMAKE_IMPL -DCMAKE_C_FLAGS="$PMF" -DXKQ_POISON_PROBE=OFF > "$W/lib-build.log" 2>&1 &&
+  cmake -S "$ROOT" -B "$1" $CMAKE_IMPL -DCMAKE_C_FLAGS="$PMF" -DSUPERFRIENDO_POISON_PROBE=OFF > "$W/lib-build.log" 2>&1 &&
     cmake --build "$1" >> "$W/lib-build.log" 2>&1
 }
 dump_log() { sed 's/^/  | /' "$W/lib-build.log" | tail -n 15; }
@@ -167,17 +167,17 @@ done
 MED=$(median3 $MSS)
 metric clean_build_s "$(ms_to_s "$MED")" s "median of 3 fresh configure plus build of the plain library; samples ${SAMPLES}s; load1 before $LB0 after $(load1); cpus $CPUS"
 
-LIB=$(find "$LB" -name libxkq.a 2>/dev/null | head -n 1)
-[ -n "$LIB" ] || fail_step "no libxkq.a under the measured build dir"
+LIB=$(find "$LB" -name libsuperfriendo.a 2>/dev/null | head -n 1)
+[ -n "$LIB" ] || fail_step "no libsuperfriendo.a under the measured build dir"
 
 # The detected core must be the requested one: nm of the plain library, never the flag that was passed.
 SYMS="$W/syms.txt"
 /usr/bin/nm --no-llvm-bc -g -U "$LIB" 2>/dev/null | awk 'NF == 3 && $2 ~ /^[A-Za-z]$/ { print $3 }' | sort -u > "$SYMS"
-if grep -qx '_xkq_core_l0_init' "$SYMS"; then DETECT=c
-elif grep -qx '_xkq_create' "$SYMS"; then DETECT=rust
+if grep -qx '_superfriendo_core_l0_init' "$SYMS"; then DETECT=c
+elif grep -qx '_superfriendo_create' "$SYMS"; then DETECT=rust
 else DETECT=unknown; fi
 if [ "$DETECT" != "$IMPL" ]; then
-  echo "FAIL-REASON: measure.impl-mismatch requested --impl $IMPL but the measured libxkq.a is the $DETECT core"
+  echo "FAIL-REASON: measure.impl-mismatch requested --impl $IMPL but the measured libsuperfriendo.a is the $DETECT core"
   exit 1
 fi
 
@@ -200,11 +200,11 @@ metric incremental_build_s "$(ms_to_s "$MED")" s "median of 3 rebuilds after tou
 
 # Staticlib facts from the plain library of the last (incremental) build; same flags as the identity artifact.
 BYTES=$(wc -c < "$LIB" | tr -d ' ')
-metric staticlib_bytes "$BYTES" bytes "wc -c of the measured plain libxkq.a built with ZERO_AR_DATE=1 and the identity prefix maps"
-NONPFX=$(grep -v -E '^_?xkq_' "$SYMS")
+metric staticlib_bytes "$BYTES" bytes "wc -c of the measured plain libsuperfriendo.a built with ZERO_AR_DATE=1 and the identity prefix maps"
+NONPFX=$(grep -v -E '^_?superfriendo_' "$SYMS")
 NNP=$(printf '%s' "$NONPFX" | grep -c . )
 if [ "$NNP" = 0 ]; then LISTED="none"; else LISTED=$(printf '%s\n' "$NONPFX" | tr '\n' ' '); fi
-metric nonprefixed_global_symbols "$NNP" symbols "nm --no-llvm-bc -g -U of the plain libxkq.a (the flag matters: without it Apple nm cannot read the rustc LLVM 23 members of a Rust archive and lists only the rest), names not starting with xkq_ (Mach-O adds one underscore); names: $LISTED"
+metric nonprefixed_global_symbols "$NNP" symbols "nm --no-llvm-bc -g -U of the plain libsuperfriendo.a (the flag matters: without it Apple nm cannot read the rustc LLVM 23 members of a Rust archive and lists only the rest), names not starting with superfriendo_ (Mach-O adds one underscore); names: $LISTED"
 
 # ---- the full required lane, timed -----------------------------------------------------------------------
 LB0=$(load1)
@@ -221,7 +221,7 @@ if [ "$RRC" != 0 ] || ! grep -q '^CHECK RESULT: PASS' "$W/req.log"; then
   # still ran every row to its CHECK RESULT line) instead of aborting; the C column stays a hard failure, as before.
   if [ "$IMPL" = rust ] && [ -n "$RLINE" ]; then
     FAILED=$(grep -E '^(  \| )?FAIL ' "$W/req.log" | awk '{ if ($1 == "|") print $3; else print $2 }' | sort -u | tr '\n' ',' | sed 's/,$//')
-    metric check_required_wall_s "not measured: the required lane did not pass under XKQ_CORE_IMPL=$IMPL (failed rows: ${FAILED:-unknown}); the run took $RWALL s, one sample, load1 before $LB0 after $(load1); cpus $CPUS; $RLINE" s "one full scripts/check.sh --lane required (XKQ_CORE_IMPL=$IMPL); a wall time of a failing lane is not transcribed as a measurement"
+    metric check_required_wall_s "not measured: the required lane did not pass under SUPERFRIENDO_CORE_IMPL=$IMPL (failed rows: ${FAILED:-unknown}); the run took $RWALL s, one sample, load1 before $LB0 after $(load1); cpus $CPUS; $RLINE" s "one full scripts/check.sh --lane required (SUPERFRIENDO_CORE_IMPL=$IMPL); a wall time of a failing lane is not transcribed as a measurement"
     metric required_lane_failed_rows "${FAILED:-unknown}" rows "FAIL rows of the same nested required-lane run (exit $RRC); $RLINE"
     echo "MEASURE required_lane_wall_s=not-measured failed=$FAILED"
     RWALL=""
@@ -230,13 +230,13 @@ if [ "$RRC" != 0 ] || ! grep -q '^CHECK RESULT: PASS' "$W/req.log"; then
   fi
 fi
 if [ -n "$RWALL" ]; then
-  metric check_required_wall_s "$RWALL" s "one full scripts/check.sh --lane required (XKQ_CORE_IMPL=$IMPL), single sample; load1 before $LB0 after $(load1); cpus $CPUS; $RLINE"
+  metric check_required_wall_s "$RWALL" s "one full scripts/check.sh --lane required (SUPERFRIENDO_CORE_IMPL=$IMPL), single sample; load1 before $LB0 after $(load1); cpus $CPUS; $RLINE"
   echo "MEASURE required_lane_wall_s=$RWALL"
 fi
 
 # ---- sanitizer coverage, read from the objects the required lane built --------------------------------------
-SANLIB=$(find "$W/req/work" -path '*lib-san*' -name libxkq.a 2>/dev/null | head -n 1)
-SANCON="$W/req/work/consumer-build/xkq-contract"
+SANLIB=$(find "$W/req/work" -path '*lib-san*' -name libsuperfriendo.a 2>/dev/null | head -n 1)
+SANCON="$W/req/work/consumer-build/superfriendo-contract"
 nsan() { [ -f "$1" ] && /usr/bin/nm --no-llvm-bc -u "$1" 2>/dev/null | grep -c -E '___(asan|ubsan)_' ; }
 SL=$(nsan "${SANLIB:-/nonexistent}"); SC=$(nsan "$SANCON")
 SL=${SL:-0}; SC=${SC:-0}
@@ -247,7 +247,7 @@ elif [ "$SC" -gt 0 ]; then
 else
   SV="no sanitizer runtime references found in the sanitized library or consumer"
 fi
-metric sanitizer_coverage "$SV; LSan and MSan are unsupported on macOS (counting allocator and poison differential instead)" - "nm -u of the lib-san libxkq.a and the xkq-contract consumer built by build-relocate in the nested required lane, counting ___asan_ and ___ubsan_ references"
+metric sanitizer_coverage "$SV; LSan and MSan are unsupported on macOS (counting allocator and poison differential instead)" - "nm -u of the lib-san libsuperfriendo.a and the superfriendo-contract consumer built by build-relocate in the nested required lane, counting ___asan_ and ___ubsan_ references"
 
 # ---- toolchain acquisition ---------------------------------------------------------------------------------
 if [ "$IMPL" = c ]; then
@@ -282,20 +282,20 @@ if [ "$IMPL" = c ]; then
   metric steps_to_wasm_build 2 steps "checks/wasm-core-object.sh: (1) clang --target=wasm32 -mcpu=mvp -ffreestanding -c per core source, (2) llvm-nm -u on the object; no linker and no wasm toolchain download (llvm@21 preinstalled)"
 else
   WRC=0
-  ( cd "$ROOT/rs" && cargo build --release --locked --offline --target wasm32v1-none -p xkq-core ) > "$W/wasm.log" 2>&1 || WRC=$?
+  ( cd "$ROOT/rs" && cargo build --release --locked --offline --target wasm32v1-none -p superfriendo-core ) > "$W/wasm.log" 2>&1 || WRC=$?
   if [ "$WRC" != 0 ]; then
     tail -n 8 "$W/wasm.log" | sed 's/^/  | /'
-    WSYM="not measured: the wasm32v1-none build of xkq-core failed (exit $WRC)"
+    WSYM="not measured: the wasm32v1-none build of superfriendo-core failed (exit $WRC)"
   else
-    RL=$(find "$CARGO_TARGET_DIR/wasm32v1-none/release" -maxdepth 1 -name 'libxkq_core*.rlib' 2>/dev/null | head -n 1)
-    if [ -z "$RL" ]; then WSYM="not measured: no xkq-core rlib under the wasm32v1-none release dir"
+    RL=$(find "$CARGO_TARGET_DIR/wasm32v1-none/release" -maxdepth 1 -name 'libsuperfriendo_core*.rlib' 2>/dev/null | head -n 1)
+    if [ -z "$RL" ]; then WSYM="not measured: no superfriendo-core rlib under the wasm32v1-none release dir"
     else
       WSYM=$("$PURITY_LLVM/llvm-nm" -u "$RL" 2>/dev/null | awk '$1 == "U" { print $2 }' | sort -u | tr '\n' ' ')
       [ -n "$WSYM" ] || WSYM=none
     fi
   fi
-  metric wasm32_core_undefined_symbols "$WSYM" symbols "llvm-nm -u over the object members of the wasm32v1-none xkq-core rlib, listed verbatim; a fact, not a trigger"
-  metric steps_to_wasm_build 2 steps "(1) cargo build --release --target wasm32v1-none -p xkq-core, (2) llvm-nm -u on the rlib; the target itself is installed once by scripts/bootstrap-rust.sh"
+  metric wasm32_core_undefined_symbols "$WSYM" symbols "llvm-nm -u over the object members of the wasm32v1-none superfriendo-core rlib, listed verbatim; a fact, not a trigger"
+  metric steps_to_wasm_build 2 steps "(1) cargo build --release --target wasm32v1-none -p superfriendo-core, (2) llvm-nm -u on the rlib; the target itself is installed once by scripts/bootstrap-rust.sh"
 fi
 
 # ---- libfuturo hook figures, from the Task 3 spike output when present --------------------------------------
@@ -330,7 +330,7 @@ fi
 {
   printf 'source_tree_sha256\t%s\thex\tscripts/tree-hash.sh at measurement start\n' "$H0"
   printf 'worktree\t%s\t-\tscripts/tree-hash.sh\n' "$WT0"
-  printf 'core_impl\t%s\t-\tnm of the measured plain libxkq.a\n' "$DETECT"
+  printf 'core_impl\t%s\t-\tnm of the measured plain libsuperfriendo.a\n' "$DETECT"
   cat "$METRICS"
 } > "$OUTF"
 NM=$(grep -c . "$METRICS")

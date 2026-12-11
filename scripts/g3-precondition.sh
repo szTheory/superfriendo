@@ -4,7 +4,7 @@
 # (SingleStepTests 65816 vectors). Exit 0 only when the owner's recorded replies are committed and
 # unmodified; otherwise print `PRECONDITION FAILED: <reason>` and exit 1. It never writes anything.
 #
-# It requires, all relative to ${XKQ_G3_ROOT:-the repository root} (the override exists only so the
+# It requires, all relative to ${SUPERFRIENDO_G3_ROOT:-the repository root} (the override exists only so the
 # refusal can be proven on a temp copy):
 #   - docs/decisions/G3-ssts65816.md tracked by git and unmodified against HEAD, with the four lines
 #     gate=G3, decision=approved, date=2026-11-10, owner_reply=approve exactly once each;
@@ -14,7 +14,7 @@
 #     `> owner: follow ur recs i approve ur recs` together with a line starting `DEV2-01 ack=yes`.
 set -u
 export LC_ALL=C
-ROOT=${XKQ_G3_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+ROOT=${SUPERFRIENDO_G3_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 PH=.planning/phases/02-65c816-cpu-and-bus-contract
 DEC=docs/decisions/G3-ssts65816.md
 DEV=docs/decisions/phase2-deviations.md

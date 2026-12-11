@@ -5,7 +5,7 @@ These formulas describe the repository's software model. The `brr-source-*`, `ad
 IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
 
 `c/apu/dsp.[ch]` is a standalone, host-free S-DSP model. Plan 07-07 wires it into the machine (docs/apu/integration.md); it takes the 64 KB
-audio RAM as a parameter, and produces one stereo S16 pair per `xkq_core_dsp_sample` call at the native 32 kHz
+audio RAM as a parameter, and produces one stereo S16 pair per `superfriendo_core_dsp_sample` call at the native 32 kHz
 rate (APU-04: `checks/apu04-native-rate.sh` scans `c/` and `include/` for resampling and drift-correction patterns
 and keeps the contract sentences in `dsp.h`; rate conversion, if any host wants it, lives outside the core).
 
@@ -31,7 +31,7 @@ and keeps the contract sentences in `dsp.h`; rate conversion, if any host wants 
   for a voice whose PMON bit is set, using the previous voice's post-envelope output of the same sample; capped at
   `0x3FFF`). Bits 15..12 select the sample, bits 11..4 the interpolation phase. At `0x10000` the end flag sets ENDX;
   with the loop flag the voice continues at the loop address from DIR, without it the voice stops (env 0).
-- **Interpolation**: original cubic B-spline weights `w0..w3` for phase `f` (sum 2048, `xkq_core_dsp_kernel`), applied to
+- **Interpolation**: original cubic B-spline weights `w0..w3` for phase `f` (sum 2048, `superfriendo_core_dsp_kernel`), applied to
   the newest four samples as `floor(sum/2048) * 2`. NOT the hardware gaussian table.
 - **Noise** (NON bit): form unsigned word `u = lfsr << 1`; sample is `u` below `0x8000`, otherwise `u - 65536`.
   LFSR `(l >> 1) | (((l << 14) ^ (l << 13)) & 0x4000)`, seed `0x4000`.

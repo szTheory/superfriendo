@@ -18,7 +18,7 @@
 #   fn-table       const array of function pointers called      purity.section (ELF only: the table needs
 #                  through it                                   relocations, `.data.rel.ro`; Mach-O allows
 #                                                               `__DATA,__const`, so no Mach-O finding)
-#   cross-file-call extern call of an xkq_core_ name defined in  purity.import  (Mach-O and ELF undefined);
+#   cross-file-call extern call of an superfriendo_core_ name defined in  purity.import  (Mach-O and ELF undefined);
 #                  another translation unit                     the unity root keeps every file self-contained
 #   entropy-call   extern getentropy call                       purity.import  (Mach-O and ELF undefined)
 #   clock-call     extern clock_gettime call                    purity.import  (Mach-O and ELF undefined)
@@ -47,7 +47,7 @@ case "${1:-}" in
   *) echo "usage: core-purity-mutations.sh [--control]" >&2; exit 2 ;;
 esac
 
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-mutations.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-mutations.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 # plant NAME FILE: write the planted violation for NAME into FILE.
@@ -89,8 +89,8 @@ plant() {
       } > "$2" ;;
     cross-file-call)
       {
-        echo 'extern unsigned xkq_core_bus_cost(void);'
-        echo 'unsigned purity_cross_call(void) { return xkq_core_bus_cost(); }'
+        echo 'extern unsigned superfriendo_core_bus_cost(void);'
+        echo 'unsigned purity_cross_call(void) { return superfriendo_core_bus_cost(); }'
       } > "$2" ;;
     entropy-call)
       {

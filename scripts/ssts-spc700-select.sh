@@ -15,7 +15,7 @@ LC_ALL=C; export LC_ALL
 SRC=$1; OUT=$2
 [ -d "$SRC/v1" ] || { echo "ENV: $SRC/v1 not found; run scripts/ssts-spc700-fetch.sh" >&2; exit 2; }
 command -v awk >/dev/null 2>&1 || { echo "ENV: awk not found" >&2; exit 2; }
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-ssts-spc-select.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ssts-spc-select.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 cat > "$T/select.awk" <<'AWK'
 FNR == 1 {

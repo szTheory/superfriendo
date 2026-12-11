@@ -41,7 +41,7 @@ APP_SOURCE=/Applications/RetroArch.app
 
 TEMP_BASE=${TMPDIR:-/tmp}
 [ -d "$TEMP_BASE" ] || { echo 'ENV: phase25 rehearsal temporary base is unavailable' >&2; exit 2; }
-WORK=$(mktemp -d "$TEMP_BASE/xkq-phase25-rehearsal.XXXXXX") || {
+WORK=$(mktemp -d "$TEMP_BASE/superfriendo-phase25-rehearsal.XXXXXX") || {
   echo 'ENV: phase25 rehearsal cannot create task-owned scratch' >&2
   exit 2
 }
@@ -90,7 +90,7 @@ if ! CHECK_OUT="$WORK" /bin/bash "$ROOT/checks/libretro-link.sh" --prepare "$PRE
   echo 'FAIL-REASON: phase25.rehearsal-module-build' >&2
   exit 1
 fi
-MODULE="$PREPARED/module-build/xkq_libretro.dylib"
+MODULE="$PREPARED/module-build/superfriendo_libretro.dylib"
 [ -s "$MODULE" ] || { echo 'FAIL-REASON: phase25.rehearsal-module-missing' >&2; exit 1; }
 
 echo 'phase25-rehearsal: copying the installed RetroArch bundle into task-owned scratch'

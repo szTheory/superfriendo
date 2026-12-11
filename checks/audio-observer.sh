@@ -97,7 +97,7 @@ export CMAKE_BUILD_PARALLEL_LEVEL
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 BUILD="$CHECK_OUT/consumer-build"
-BIN="$BUILD/xkq-audio-observer"
+BIN="$BUILD/superfriendo-audio-observer"
 REUSE_CURRENT_PREREQUISITES=0
 
 current_row_pass() {
@@ -113,7 +113,7 @@ prepare_observer() {
     tree=$(/bin/bash scripts/tree-hash.sh) || return 2
     if [ "${tree%% *}" = "$CHECK_TREE_SHA256" ] && [ -d "$CHECK_OUT/prefix-moved" ] && \
        [ -f "$BUILD/CMakeCache.txt" ] && [ -f "$BUILD/imported-location.txt" ] && \
-       [ "$(cat "$BUILD/imported-location.txt")" = "$CHECK_OUT/prefix-moved/lib/libxkq.a" ]; then
+       [ "$(cat "$BUILD/imported-location.txt")" = "$CHECK_OUT/prefix-moved/lib/libsuperfriendo.a" ]; then
       REUSE_CURRENT_PREREQUISITES=1
     fi
   fi
@@ -123,7 +123,7 @@ prepare_observer() {
     CHECK_OUT="$CHECK_OUT" /bin/bash checks/build-relocate.sh || return $?
   fi
   [ -x "$BIN" ] || { echo "ENV: $BIN is missing after moved-consumer configuration" >&2; return 2; }
-  if ! cmake --build "$BUILD" --target xkq-audio-observer > "$CHECK_OUT/audio-observer-build.log" 2>&1; then
+  if ! cmake --build "$BUILD" --target superfriendo-audio-observer > "$CHECK_OUT/audio-observer-build.log" 2>&1; then
     tail -n 25 "$CHECK_OUT/audio-observer-build.log" >&2
     echo 'FAIL-REASON: audio.observer the observer test target did not build' >&2
     return 1
@@ -184,7 +184,7 @@ bypass_was_detected() {
 
 scope_record_controls() {
   local control_dir absent_output pending_output
-  control_dir=$(mktemp -d "${TMPDIR:-/tmp}/xkq-audio-scope.XXXXXX") || return 2
+  control_dir=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-audio-scope.XXXXXX") || return 2
   if validate_scope_record "$control_dir/absent.md" > "$control_dir/absent.out" 2>&1; then
     rm -rf "$control_dir"
     echo 'FAIL-REASON: audio.observer absent scope record was accepted' >&2

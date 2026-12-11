@@ -62,7 +62,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/xkq-langrec.XXXXXX") || exit 2
+T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-langrec.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 HEADINGS='## (a) Verdict

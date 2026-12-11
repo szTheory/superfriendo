@@ -43,10 +43,10 @@ fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 # Ambient capture values must never write files or perturb the SRAM/lifecycle/outputs cases.
-unset XKQ_LIBRETRO_FRAME_EXPORT_RGB565
-unset XKQ_LIBRETRO_FRAME_EXPORT_AT
-unset XKQ_LIBRETRO_AUDIO_EXPORT_S16LE
-unset XKQ_LIBRETRO_AUDIO_EXPORT_RUNS
+unset SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565
+unset SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT
+unset SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE
+unset SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS
 validate_retention_root() {
   local path=$1 require_empty=${2:-1} resolved owner mode current_uid acl_listing
   case "$path" in
@@ -155,7 +155,7 @@ for command_name in cmake clang lipo nm otool awk grep sed sort diff mktemp shas
 done
 [ -f "$ROOT/libretro/third_party/libretro.h" ] &&
 [ -f "$ROOT/libretro/third_party/README.md" ] &&
-[ -f "$ROOT/libretro/xkq_libretro.c" ] &&
+[ -f "$ROOT/libretro/superfriendo_libretro.c" ] &&
 [ -f "$ROOT/libretro/tests/mock_frontend.c" ] &&
 [ -f "$ROOT/scripts/lib/ensure-s0-fixtures.sh" ] || {
   echo 'ENV: libretro.contract required source inputs are missing' >&2
@@ -182,7 +182,7 @@ if [ -n "${CHECK_OUT:-}" ]; then
 else
   TEMP_BASE=${TMPDIR:-/tmp}
   [ -d "$TEMP_BASE" ] || { echo 'ENV: libretro.contract temporary base is unavailable' >&2; exit 2; }
-  WORK=$(mktemp -d "$TEMP_BASE/xkq-libretro-contract.XXXXXX") || {
+  WORK=$(mktemp -d "$TEMP_BASE/superfriendo-libretro-contract.XXXXXX") || {
     echo 'ENV: libretro.contract could not create task-owned temporary directory' >&2
     exit 2
   }
@@ -273,7 +273,7 @@ preflight_sram_cases() {
   }
   while IFS= read -r case_name; do
     [ -n "$case_name" ] || continue
-    count=$(grep -Fxc "XKQ_SRAM_CASE($case_name);" "$case_source" || true)
+    count=$(grep -Fxc "SUPERFRIENDO_SRAM_CASE($case_name);" "$case_source" || true)
     if [ "$count" != 1 ]; then
       echo "FAIL-REASON: libretro.contract-sram-case-inventory case=$case_name declarations=$count" >&2
       return 1
@@ -284,7 +284,7 @@ preflight_sram_cases() {
     echo "FAIL-REASON: libretro.contract-sram-case-manifest count=$total" >&2
     return 1
   }
-  declarations=$(grep -Ec '^XKQ_SRAM_CASE\([^()]+\);$' "$case_source" || true)
+  declarations=$(grep -Ec '^SUPERFRIENDO_SRAM_CASE\([^()]+\);$' "$case_source" || true)
   [ "$declarations" -eq 13 ] || {
     echo "FAIL-REASON: libretro.contract-sram-case-declarations count=$declarations" >&2
     return 1
@@ -351,7 +351,7 @@ if [ "$PREFLIGHT" = sram-control ]; then
   CONTROL_CASE_SOURCE="$WORK/sram-missing-case.c"
   CONTROL_CASE_MANIFEST="$WORK/sram-case-control.tsv"
   CONTROL_LEDGER="$WORK/sram-ledger-control.tsv"
-  sed '/^XKQ_SRAM_CASE(active_load_refused);$/d' "$ROOT/libretro/tests/mock_frontend.c" \
+  sed '/^SUPERFRIENDO_SRAM_CASE(active_load_refused);$/d' "$ROOT/libretro/tests/mock_frontend.c" \
     >"$CONTROL_CASE_SOURCE" || exit 2
   cp "$SRAM_CASES" "$CONTROL_CASE_MANIFEST" || exit 2
   if reason=$(preflight_sram_cases "$CONTROL_CASE_SOURCE" "$CONTROL_CASE_MANIFEST" 2>&1); then
@@ -463,18 +463,18 @@ publish_retained_candidate() {
     return 1
   }
   TASK_STAGING_INODE=$(stat -f '%i' "$TASK_STAGING") || return 1
-  cp -p "$MODULE" "$TASK_STAGING/xkq_libretro.dylib" || return 1
+  cp -p "$MODULE" "$TASK_STAGING/superfriendo_libretro.dylib" || return 1
   cp -R "$PREFIX" "$TASK_STAGING/moved-prefix" || return 1
-  staged_module_sha=$(shasum -a 256 "$TASK_STAGING/xkq_libretro.dylib" | awk '{print $1}') || return 1
-  staged_module_size=$(wc -c <"$TASK_STAGING/xkq_libretro.dylib" | tr -d '[:space:]') || return 1
-  staged_manifest_sha=$(shasum -a 256 "$TASK_STAGING/moved-prefix/share/xkq/package.sha256" | awk '{print $1}') || return 1
+  staged_module_sha=$(shasum -a 256 "$TASK_STAGING/superfriendo_libretro.dylib" | awk '{print $1}') || return 1
+  staged_module_size=$(wc -c <"$TASK_STAGING/superfriendo_libretro.dylib" | tr -d '[:space:]') || return 1
+  staged_manifest_sha=$(shasum -a 256 "$TASK_STAGING/moved-prefix/share/superfriendo/package.sha256" | awk '{print $1}') || return 1
   if [ "$staged_module_sha" != "$MODULE_SHA" ] || [ "$staged_module_size" != "$MODULE_SIZE" ] ||
      [ "$staged_manifest_sha" != "$PACKAGE_MANIFEST_SHA" ]; then
     echo 'FAIL-REASON: libretro.contract-retention-staged-identity' >&2
     return 1
   fi
   {
-    printf 'format\t%s\n' 'xkq-retained-sram-candidate-v1'
+    printf 'format\t%s\n' 'superfriendo-retained-sram-candidate-v1'
     printf 'contract\t%s\n' 'checks/libretro-contract.sh --case sram'
     printf 'contract_result\t%s\n' PASS
     printf 'sram_contract_case_count\t%s\n' "$expected_index"
@@ -491,9 +491,9 @@ publish_retained_candidate() {
     printf 'fixture_cart_sram_fail_sha256\t%s\n' "$fixture_fail_sha"
   } >"$TASK_STAGING/identity.tsv" || return 1
   chmod 600 "$TASK_STAGING/identity.tsv" || return 1
-  [ -s "$TASK_STAGING/xkq_libretro.dylib" ] &&
-    [ -f "$TASK_STAGING/moved-prefix/lib/libxkq.a" ] &&
-    [ -f "$TASK_STAGING/moved-prefix/lib/cmake/xkq/xkqConfig.cmake" ] &&
+  [ -s "$TASK_STAGING/superfriendo_libretro.dylib" ] &&
+    [ -f "$TASK_STAGING/moved-prefix/lib/libsuperfriendo.a" ] &&
+    [ -f "$TASK_STAGING/moved-prefix/lib/cmake/superfriendo/superfriendoConfig.cmake" ] &&
     [ -s "$TASK_STAGING/identity.tsv" ] || {
       echo 'FAIL-REASON: libretro.contract-retention-staged-package-incomplete' >&2
       return 1
@@ -524,12 +524,12 @@ if ! CHECK_OUT="$WORK" /bin/bash "$ROOT/checks/libretro-link.sh" --prepare "$PRE
   exit 1
 fi
 PREFIX="$PREPARED/moved-prefix"
-MODULE="$PREPARED/module-build/xkq_libretro.dylib"
-FAULT_MODULE="$PREPARED/module-build/xkq_libretro_fault.dylib"
-MOCK="$PREPARED/module-build/xkq_libretro_mock"
-RUNNER="$PREFIX/bin/xkq-run"
-PROFILE="$PREFIX/share/xkq/profiles/s0-ntsc-lorom.profile"
-MANIFEST="$PREFIX/share/xkq/package.sha256"
+MODULE="$PREPARED/module-build/superfriendo_libretro.dylib"
+FAULT_MODULE="$PREPARED/module-build/superfriendo_libretro_fault.dylib"
+MOCK="$PREPARED/module-build/superfriendo_libretro_mock"
+RUNNER="$PREFIX/bin/superfriendo-run"
+PROFILE="$PREFIX/share/superfriendo/profiles/s0-ntsc-lorom.profile"
+MANIFEST="$PREFIX/share/superfriendo/package.sha256"
 for prepared_file in "$MODULE" "$FAULT_MODULE" "$MOCK" "$RUNNER" "$PROFILE" "$MANIFEST"; do
   [ -f "$prepared_file" ] || { echo 'FAIL-REASON: libretro.contract-prepared-input-missing' >&2; exit 1; }
 done

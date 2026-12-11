@@ -2,7 +2,7 @@
 #
 # checks/l0-controls.sh reads this file. It builds every variant at run time from the LIVE
 # fixtures/l0/good.xkqr and fixtures/l0/expect-good.txt (no mutated copy is ever committed), runs the
-# SAME xkq-replay command as checks/l0-replay.sh, and passes a variant only if the consumer exits 1,
+# SAME superfriendo-replay command as checks/l0-replay.sh, and passes a variant only if the consumer exits 1,
 # prints `FAIL-REASON: l0.assertions` and prints exactly the `ASSERT-FAIL` ids listed here.
 # Anything else (a refusal, a crash, exit 0, a different set) is `controls.wrong-reason`.
 #

@@ -1,6 +1,6 @@
 #!/bin/bash
 # checks/seed-determinism.sh - the seed stub is deterministic and separates power-on-derived results from
-# input-derived ones (FND-03, RUN-02; D-22). Uses the relocated, sanitized consumer xkq-replay.
+# input-derived ones (FND-03, RUN-02; D-22). Uses the relocated, sanitized consumer superfriendo-replay.
 #   1. The good recording runs twice: every `digest.*` and `progress.*` line must be identical
 #      (else FAIL-REASON: seed.nondeterministic).
 #   2. A temp copy of the recording with ONLY the seed= value changed (fedcba9876543210) runs with
@@ -12,7 +12,7 @@
 #   power_on_policy=l0-splitmix64-v0.
 # A baseline run that does not exit 0 is FAIL-REASON: seed.run. `--control` feeds the SECOND same-seed run
 # the changed seed, so the two runs differ and the script must fail with seed.nondeterministic.
-# Needs CHECK_OUT/consumer-build/xkq-replay and CHECK_OUT/fixtures/diag-l0.bin (exit 2 otherwise).
+# Needs CHECK_OUT/consumer-build/superfriendo-replay and CHECK_OUT/fixtures/diag-l0.bin (exit 2 otherwise).
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -28,7 +28,7 @@ esac
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
-BIN="$CHECK_OUT/consumer-build/xkq-replay"
+BIN="$CHECK_OUT/consumer-build/superfriendo-replay"
 FIX="$CHECK_OUT/fixtures/diag-l0.bin"
 REC="$ROOT/fixtures/l0/good.xkqr"
 EXP="$ROOT/fixtures/l0/expect-good.txt"
@@ -36,7 +36,7 @@ EXP="$ROOT/fixtures/l0/expect-good.txt"
 [ -f "$FIX" ] || { echo "ENV: $FIX is missing; run scripts/check.sh (or checks/gen-l0-repro.sh) first" >&2; exit 2; }
 [ -f "$EXP" ] && [ -f "$REC" ] || { echo "ENV: fixtures/l0/good.xkqr or expect-good.txt is missing" >&2; exit 2; }
 
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-seed.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-seed.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 ORIG_SEED=$(sed -n 's/^seed=//p' "$REC")

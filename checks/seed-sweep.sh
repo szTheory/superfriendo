@@ -32,7 +32,7 @@ RC=$?
 BIN=$CORETESTS_BIN
 SEEDS=$ROOT/fixtures/seed/sweep-seeds.txt
 [ -f "$SEEDS" ] || { echo "ENV: $SEEDS is missing" >&2; exit 2; }
-D=$(mktemp -d "${TMPDIR:-/tmp}/xkq-sweep.XXXXXX") || exit 2
+D=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-sweep.XXXXXX") || exit 2
 trap 'rm -rf "$D"' EXIT
 
 field() {
@@ -76,9 +76,9 @@ if [ "$CONTROL" = 1 ]; then
 fi
 
 if [ "$WIDE" = 1 ]; then
-  N=${XKQ_SWEEP_N:-4096}
-  case "$N" in ''|*[!0-9]*) echo "ENV: XKQ_SWEEP_N must be a positive integer" >&2; exit 2 ;; esac
-  [ "$N" -gt 0 ] && [ "$N" -le 1000000 ] || { echo "ENV: XKQ_SWEEP_N must be between 1 and 1000000" >&2; exit 2; }
+  N=${SUPERFRIENDO_SWEEP_N:-4096}
+  case "$N" in ''|*[!0-9]*) echo "ENV: SUPERFRIENDO_SWEEP_N must be a positive integer" >&2; exit 2 ;; esac
+  [ "$N" -gt 0 ] && [ "$N" -le 1000000 ] || { echo "ENV: SUPERFRIENDO_SWEEP_N must be between 1 and 1000000" >&2; exit 2; }
   "$BIN" sweep --generate "$N" > "$D/seeds" || exit 2
 else
   awk '!/^#/ && NF { print }' "$SEEDS" > "$D/seeds" || exit 2
