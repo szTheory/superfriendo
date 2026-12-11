@@ -47,7 +47,7 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
-CURRENT_RECORD_PATH=".planning/milestones/m1-m3-phases/01-executable-foundations-and-language-tracer/LANGUAGE-DECISION.md"
+CURRENT_RECORD_PATH="docs/language-decision.md"
 HISTORICAL_RECORD_PATH=".planning/phases/01-executable-foundations-and-language-tracer/LANGUAGE-DECISION.md"
 RECORD_PATH=$CURRENT_RECORD_PATH
 CONTROL=0

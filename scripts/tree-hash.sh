@@ -37,7 +37,16 @@ while IFS= read -r -d '' f; do
     # making targets with zero and one trailing LF indistinguishable.
     sum=$(readlink -n "$f" | $HASH | cut -d' ' -f1) || exit 2
   elif [ -d "$f" ]; then
-    echo "ENV: submodule or directory entry unsupported: $f" >&2; exit 2
+    # A submodule gitlink: hash the recorded submodule commit, never its contents.
+    # (The private .planning submodule must not make the tree hash depend on files
+    # outside the public repository.)
+    if git -C "$f" rev-parse --git-dir >/dev/null 2>&1; then
+      sum=$(git -C "$f" rev-parse HEAD) || exit 2
+    else
+      sum=$(git ls-tree HEAD -- "$f" | awk '{print $3}') || exit 2
+      [ -n "$sum" ] || { echo "ENV: cannot resolve submodule entry: $f" >&2; exit 2; }
+    fi
+    mode=160000
   elif [ -f "$f" ]; then
     if [ -x "$f" ]; then mode=100755; else mode=100644; fi
     if [ -x /sbin/sha256sum ]; then

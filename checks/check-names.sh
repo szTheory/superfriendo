@@ -59,7 +59,7 @@ retired_scan() {
   while IFS= read -r f; do
     case "$f" in
       .planning/*|docs/adr/0001-neutral-identifier-prefix.md|docs/adr/0001-prefix-probe.txt) continue ;;
-      docs/adr/0002-superfriendo-identity.md|docs/rename-map.md|README.md) continue ;;
+      docs/adr/0002-superfriendo-identity.md|docs/rename-map.md|docs/language-decision.md|README.md) continue ;;
       docs/decisions/*|docs/evidence/*|docs/milestone-1-close.md|docs/lessons.md|docs/libfuturo-proof/*) continue ;;
     esac
     [ -n "$f" ] || continue
