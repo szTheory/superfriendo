@@ -65,3 +65,6 @@ plan	idle_s	loaded_s
 # Phase 39 (release hygiene): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised); 39-01
 # bounds the check-rights --history cost with a per-blob cache (W-5) so the lane stays under the same ceiling.
 39-01	150	240
+# Phase 41 (VMAIN address remap): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised);
+# the required-lane cost is the two new core cases ppu.vmain-remap and ppu.class-a-remap.
+41-01	150	240
