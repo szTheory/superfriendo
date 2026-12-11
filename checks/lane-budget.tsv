@@ -72,3 +72,7 @@ plan	idle_s	loaded_s
 # budget, not raised); the required-lane cost is the three new core cases ppu.mode1-bg16-flip-wrap,
 # ppu.m7-direct-color and ppu.mode1-direct-color-scope.
 42-01	150	240
+# Phase 43 (secondary OBJ bugs and admission diagnostics): required lane 150 s idle / 240 s loaded (the
+# unchanged phase budget, not raised); the required-lane cost is the new ppu.obj-name-carry case, the
+# rewritten ppu.math-obj-palette case and the new admission-sweep row.
+43-01	150	240
