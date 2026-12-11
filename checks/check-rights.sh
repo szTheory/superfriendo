@@ -21,6 +21,13 @@
 # were committed in 0c6eef8 and removed from the tree in 8629ffa under the L5 no-retention rule; they
 # are owner-local captures of an original 32 KiB LoROM diagnostic, never distributable content. Each
 # blob, path, detector and exact size detail is bound below; no file, path, or future blob is exempted.
+# History cost (W-5): `--history` memoises each history-only blob's immutable classification (text/binary,
+# name denylist, ROM header, archive magic, suspicious size) in build/rights-cache/<hash>.tsv, keyed by
+# blob id and a content hash of this script, scripts/lib/ledger.sh and fixtures/LEDGER.tsv. Every blob is
+# still extracted and the secret and embedded-byte detectors still scan every blob's bytes; the cache is
+# fail-open, a name mismatch is a miss, and a malformed cache is a full analysis, so a stale or broken
+# cache can only be slower, never skip a finding. `--control` proves a history-only blob is found cold
+# and warm and that a blob added after the warm run is still found.
 # Output: findings `FILE TOKEN DETAIL` sorted (LC_ALL=C), summary line, `FAIL-REASON: TOKEN`, exit 1.
 # Clean: `RIGHTS clean files=N blobs=M`, exit 0. Exit 2: environment (not a git work tree, git failure).
 set -u
@@ -43,6 +50,57 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-rights.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 if [ "$CONTROL" = 1 ]; then
+  # ---- history-cache non-vacuity: a history-only ROM blob must be found cold and warm, and a blob
+  # added after the warm run must not be skipped. This runs first so that, on success, the working-tree
+  # control below still prints the first FAIL-REASON (rights.rom-header) and exits 1.
+  H="$T/cachectl"
+  mkdir -p "$H/fixtures" || exit 2
+  git -C "$H" init -q || exit 2
+  cp "$SELF/.gitignore" "$H/.gitignore" || exit 2
+  awk '/^#/ || NF == 0 { next } { print; exit }' "$SELF/fixtures/LEDGER.tsv" > "$H/fixtures/LEDGER.tsv" || exit 2
+  git -C "$H" add -A >/dev/null 2>&1
+  git -C "$H" -c user.name=control -c user.email=control@invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m base >/dev/null 2>&1 || exit 2
+  lcg_blob 32768 7 "$H/x.bin"
+  put_u16le "$H/x.bin" 32732 4660     # complement at 0x7FDC
+  put_u16le "$H/x.bin" 32734 60875    # checksum at 0x7FDE; 4660 + 60875 = 65535 (a valid pair)
+  git -C "$H" add x.bin >/dev/null 2>&1
+  git -C "$H" -c user.name=control -c user.email=control@invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m planted >/dev/null 2>&1 || exit 2
+  git -C "$H" rm -q x.bin >/dev/null 2>&1
+  git -C "$H" -c user.name=control -c user.email=control@invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m removed >/dev/null 2>&1 || exit 2
+  CC="$T/cachectl-cache"
+  RIGHTS_CACHE_DIR="$CC" /bin/bash "$SELF/checks/check-rights.sh" --root "$H" --history > "$T/cachectl.cold.out" 2>&1
+  cc_rc_cold=$?
+  RIGHTS_CACHE_DIR="$CC" /bin/bash "$SELF/checks/check-rights.sh" --root "$H" --history > "$T/cachectl.warm.out" 2>&1
+  cc_rc_warm=$?
+  lcg_blob 32768 11 "$H/y.bin"        # a distinct ROM-shaped blob, committed only after the warm run
+  put_u16le "$H/y.bin" 32732 4660
+  put_u16le "$H/y.bin" 32734 60875
+  git -C "$H" add y.bin >/dev/null 2>&1
+  git -C "$H" -c user.name=control -c user.email=control@invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m planted2 >/dev/null 2>&1 || exit 2
+  git -C "$H" rm -q y.bin >/dev/null 2>&1
+  git -C "$H" -c user.name=control -c user.email=control@invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m removed2 >/dev/null 2>&1 || exit 2
+  RIGHTS_CACHE_DIR="$CC" /bin/bash "$SELF/checks/check-rights.sh" --root "$H" --history > "$T/cachectl.new.out" 2>&1
+  cc_rc_new=$?
+  cc_cold_nf=$(grep -c -v -E '^(NOTE |RIGHTS |FAIL-REASON:)' "$T/cachectl.cold.out")
+  cc_warm_nf=$(grep -c -v -E '^(NOTE |RIGHTS |FAIL-REASON:)' "$T/cachectl.warm.out")
+  cc_new_nf=$(grep -c -v -E '^(NOTE |RIGHTS |FAIL-REASON:)' "$T/cachectl.new.out")
+  cc_newid=$(git -C "$H" rev-parse HEAD~1:y.bin 2>/dev/null)
+  grep -v -E '^(NOTE |RIGHTS |FAIL-REASON:)' "$T/cachectl.cold.out" > "$T/cachectl.cold.find" 2>/dev/null
+  grep -v -E '^(NOTE |RIGHTS |FAIL-REASON:)' "$T/cachectl.warm.out" > "$T/cachectl.warm.find" 2>/dev/null
+  if [ "$cc_rc_cold" = 1 ] && [ "$cc_rc_warm" = 1 ] && [ "$cc_cold_nf" = 1 ] && [ "$cc_warm_nf" = 1 ] \
+     && grep -q 'token=rights.rom-header' "$T/cachectl.cold.out" \
+     && grep -q 'token=rights.rom-header' "$T/cachectl.warm.out" \
+     && [ -n "$(ls -A "$CC" 2>/dev/null)" ] \
+     && cmp -s "$T/cachectl.cold.find" "$T/cachectl.warm.find" \
+     && [ "$cc_rc_new" = 1 ] && [ "$cc_new_nf" = 2 ] \
+     && [ -n "$cc_newid" ] && grep -q -F "blob=$cc_newid" "$T/cachectl.new.out"; then
+    echo "NOTE rights.cache-control ok cold=1 warm=1 new=2"
+  else
+    echo "FAIL-REASON: rights.control-misfire cache-control rc=$cc_rc_cold/$cc_rc_warm/$cc_rc_new findings=$cc_cold_nf/$cc_warm_nf/$cc_new_nf newid=${cc_newid:-none}"
+    exit 1
+  fi
+  unset RIGHTS_CACHE_DIR 2>/dev/null || :
+
   B="$T/base"
   mkdir -p "$B/fixtures" || exit 2
   git -C "$B" init -q || exit 2
@@ -85,7 +143,15 @@ mkdir -p "$T/scan" || exit 2
 : > "$T/scan.z"
 : > "$T/text.list"     # ID TAB scan-path, non-binary files for detector (d)
 NID=0
-hit() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$T/hits"; }
+US=$(printf '\037')    # unit separator: unambiguous cache field delimiter (details may contain tabs)
+CAPTURE_HITS=0         # 1 while analyze runs for a history cache miss, so hit records its output
+ANALYZE_KIND=""        # text|binary, set by analyze for the current file
+ANALYZE_HITS=""        # US token US detail ... emitted by analyze for the current file
+hit() {
+  printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$T/hits"
+  if [ "$CAPTURE_HITS" = 1 ]; then ANALYZE_HITS="$ANALYZE_HITS$US$2$US$3"; fi
+  return 0
+}
 
 # ---- (a) .gitignore denylist block
 EXPECT_BLOCK=$(printf '%s\n' '*.sfc' '*.smc' '*.swc' '*.fig' '*.sfrom' '*.srm' '*.sav' '*.spc' '*.zip' '*.7z' '*.rar' '.env' '*.pem' '*.p12' 'id_*')
@@ -134,6 +200,7 @@ rom_header() {  # FILE SIZE -> TIER (pair|confirmed|empty) and TOFF
 # ---- (b) and (c) per file; (d) and (e) are batched afterwards
 analyze() {  # ID REAL NAME   (nocasematch makes the name patterns case-insensitive without a tr per file)
   local id=$1 f=$2 name=$3 size magic="" arch=0 was=0
+  ANALYZE_KIND="" ANALYZE_HITS=""
   shopt -q nocasematch && was=1
   shopt -s nocasematch
   case "${name##*/}" in
@@ -149,6 +216,7 @@ analyze() {  # ID REAL NAME   (nocasematch makes the name patterns case-insensit
     esac
   fi
   if is_binary "$f" "$name"; then
+    ANALYZE_KIND=binary
     rom_header "$f" "$size"
     if [ -n "$TIER" ]; then
       hit "$id" rights.rom-header "tier=$TIER offset=$(printf '0x%X' "$TOFF")"
@@ -158,6 +226,7 @@ analyze() {  # ID REAL NAME   (nocasematch makes the name patterns case-insensit
       fi
     fi
   else
+    ANALYZE_KIND=text
     printf '%s\t%s\n' "$id" "$f" >> "$T/text.list"
   fi
 }
@@ -202,6 +271,50 @@ if [ "$HISTORY" = 1 ]; then
       if (!(bid in indexed)) printf "%s\t%s\n", bid, path
     }' "$T/objtypes" > "$T/history-map" || exit 2
   awk -F '\t' '{ print $1 }' "$T/history-map" > "$T/history-ids" || exit 2
+
+  # ---- W-5: per-blob history analysis cache (fail-open). Keyed by blob id and a content hash of the
+  # checker, the ledger helper and the fixture ledger, so any detector or ledger change renames the
+  # cache file and invalidates every entry. It memoises only the immutable per-blob classification;
+  # every blob is still extracted below and the secret and embedded-byte passes still scan every blob.
+  RIGHTS_CACHE_DIR=${RIGHTS_CACHE_DIR:-$ROOT/build/rights-cache}
+  CACHE_ENABLED=0 CACHE_FILE=""
+  if [ -n "$RIGHTS_CACHE_DIR" ]; then
+    { cat "$SELF/checks/check-rights.sh"; cat "$SELF/scripts/lib/ledger.sh"
+      [ -f "$ROOT/fixtures/LEDGER.tsv" ] && cat "$ROOT/fixtures/LEDGER.tsv"; } > "$T/checker-concat" 2>/dev/null
+    CHECKER_HASH=$(ledger_sha256 "$T/checker-concat" 2>/dev/null) || CHECKER_HASH=""
+    if [ -n "$CHECKER_HASH" ] && mkdir -p "$RIGHTS_CACHE_DIR" 2>/dev/null && [ -w "$RIGHTS_CACHE_DIR" ]; then
+      CACHE_FILE="$RIGHTS_CACHE_DIR/$CHECKER_HASH.tsv"
+      CACHE_ENABLED=1
+    fi
+  fi
+  if [ "$CACHE_ENABLED" = 1 ]; then
+    awk -F '\t' -v SEP="$US" -v cache="$CACHE_FILE" '
+      function load_cache(  line, n, i, f) {
+        while ((getline line < cache) > 0) {
+          n = split(line, f, SEP)
+          if (n < 3) continue
+          if (f[3] != "text" && f[3] != "binary") continue
+          cname[f[1]] = f[2]; ckind[f[1]] = f[3]; hits[f[1]] = ""
+          for (i = 4; i <= n; i++) hits[f[1]] = hits[f[1]] SEP f[i]
+        }
+        close(cache)
+      }
+      BEGIN { load_cache() }
+      {
+        bid = $1; path = $2
+        if ((bid in cname) && cname[bid] == path) {
+          printf "%s%s%s%sH%s%s", bid, SEP, path, SEP, SEP, ckind[bid]
+          if (hits[bid] != "") printf "%s", hits[bid]
+          printf "\n"
+        } else {
+          printf "%s%s%s%sM\n", bid, SEP, path, SEP
+        }
+      }' "$T/history-map" > "$T/history-plan" || exit 2
+  else
+    awk -F '\t' -v SEP="$US" '{ printf "%s%s%s%sM\n", $1, SEP, $2, SEP }' "$T/history-map" > "$T/history-plan" || exit 2
+  fi
+  : > "$T/newcache"
+
   BATCHED_HISTORY=0
   if [ -s "$T/history-ids" ] && command -v clang >/dev/null 2>&1; then
     clang -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror \
@@ -219,18 +332,48 @@ if [ "$HISTORY" = 1 ]; then
     }
     BATCHED_HISTORY=1
   fi
-  TAB=$(printf '\t')
   while IFS= read -r entry; do
-    bid=${entry%%"$TAB"*}
-    path=${entry#*"$TAB"}
+    bid=${entry%%"$US"*}
+    rest=${entry#*"$US"}
+    path=${rest%%"$US"*}
+    action_part=${rest#*"$US"}
+    case "$action_part" in
+      *"$US"*) action=${action_part%%"$US"*}; after=${action_part#*"$US"} ;;
+      *) action=$action_part; after="" ;;
+    esac
     if [ "$BATCHED_HISTORY" != 1 ]; then
       git -C "$ROOT" cat-file blob "$bid" > "$T/scan/$bid" || { echo "rights: git cat-file blob failed for $bid" >&2; exit 2; }
     fi
     [ -f "$T/scan/$bid" ] || { echo 'rights: historical blob was not extracted' >&2; exit 2; }
     NBLOBS=$(( NBLOBS + 1 ))
+    NID=$(( NID + 1 ))
     nm=$path; [ -n "$nm" ] || nm="blob"
-    add_item "$T/scan/$bid" "$nm" "${path:-$bid}" h "$bid" || exit 2
-  done < "$T/history-map"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$NID" "$T/scan/$bid" "$nm" "${path:-$bid}" h "$bid" >> "$T/manifest"
+    printf '%s\0' "$T/scan/$bid" >> "$T/scan.z"
+    if [ "$action" = H ]; then
+      case "$after" in
+        *"$US"*) kind=${after%%"$US"*}; pairs=${after#*"$US"} ;;
+        *) kind=$after; pairs="" ;;
+      esac
+      if [ -n "$pairs" ]; then
+        printf '%s' "$pairs" | awk -v id="$NID" -v SEP="$US" '
+          { n = split($0, f, SEP); i = 1
+            while (i + 1 <= n) { printf "%s\t%s\t%s\n", id, f[i], f[i+1]; i += 2 } }' >> "$T/hits"
+      fi
+      if [ "$kind" = text ]; then printf '%s\t%s\n' "$NID" "$T/scan/$bid" >> "$T/text.list"; fi
+    else
+      if [ "$CACHE_ENABLED" = 1 ]; then CAPTURE_HITS=1; fi
+      analyze "$NID" "$T/scan/$bid" "$nm"
+      CAPTURE_HITS=0
+      if [ "$CACHE_ENABLED" = 1 ]; then
+        printf '%s' "$bid$US$path$US$ANALYZE_KIND$ANALYZE_HITS" >> "$T/newcache"
+        printf '\n' >> "$T/newcache"
+      fi
+    fi
+  done < "$T/history-plan"
+  if [ "$CACHE_ENABLED" = 1 ] && [ -s "$T/newcache" ]; then
+    cat "$T/newcache" >> "$CACHE_FILE" 2>/dev/null || :
+  fi
 fi
 
 # ---- (e) secrets, batched over every scanned file; only file index and line number are kept
