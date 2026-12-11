@@ -73,6 +73,7 @@ retired_scan() {
         -e "s/\\.${RET_L}b//g" \
         -e "s#szTheory/${RET_L}# #g" \
         -e "s#evidence/${RET_L}_libretro\\.dylib# #g" \
+        -e "s/${RET_U}FRM1//g" \
         -e "s/${RET_U} S0 DIAGNOSTIC//g" \
         -e "s/${RET_U} CART HIROM DIAG//g" \
         -e "s/${RET_U} CART SRAM DIAG//g" \

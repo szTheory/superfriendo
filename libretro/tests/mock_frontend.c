@@ -3133,7 +3133,7 @@ static uint32_t check_boot_export_frame(const char *presence_path, uint32_t fram
     goto close_delivery;
   }
   if (fgetc(file) != EOF) bits |= BOOT_EXPORT_CHECK_SIZE;
-  if (memcmp(header, "SUPERFRIENDOFRM1", 7u) != 0 || header[7] != 0u ||
+  if (memcmp(header, "XKQFRM1", 7u) != 0 || header[7] != 0u ||
       read_u32le(&header[8]) != 1u || read_u32le(&header[12]) != MOCK_WIDTH ||
       read_u32le(&header[16]) != MOCK_HEIGHT || read_u32le(&header[20]) != MOCK_RAW_STRIDE ||
       read_u32le(&header[24]) != 1u ||
