@@ -6,10 +6,10 @@
  * Rules this directory follows (the same as the top of c/core/sys.h; checked by checks/apu-purity.sh):
  *  - only stdint.h and stddef.h; no libc, no heap, no clock, no host callbacks, no floats, no mutable globals;
  *  - the whole unit is one fixed-size state block the caller provides; all-zero is a valid state and
- *    xkq_core_spc700_init still writes every field itself;
+ *    superfriendo_core_spc700_init still writes every field itself;
  *  - codegen: no struct returns, no address-taken locals, no function pointers, no aggregate copies or
  *    initialisers, every fill and copy is an explicit loop, all tables static const, every helper static,
- *    every exported name starts xkq_core_, so the object has no imports beyond memcpy/memset/memmove/memcmp;
+ *    every exported name starts superfriendo_core_, so the object has no imports beyond memcpy/memset/memmove/memcmp;
  *  - fixed-width integers only, wrapping arithmetic on unsigned types;
  *  - unity root: c/apu/spc700.c is the only translation unit of this unit.
  *
@@ -31,25 +31,25 @@
  * docs/apu/ipl-clean-room.md). IPL fidelity: it is not byte-equivalent to the Nintendo IPL; boot timing and
  * post-boot state are not claimed equivalent.
  */
-#ifndef XKQ_SPC700_H
-#define XKQ_SPC700_H
+#ifndef SUPERFRIENDO_SPC700_H
+#define SUPERFRIENDO_SPC700_H
 
 #include <stddef.h>
 #include <stdint.h>
 
-#define XKQ_SPC700_PSW_C 0x01u
-#define XKQ_SPC700_PSW_Z 0x02u
-#define XKQ_SPC700_PSW_I 0x04u
-#define XKQ_SPC700_PSW_H 0x08u
-#define XKQ_SPC700_PSW_B 0x10u
-#define XKQ_SPC700_PSW_P 0x20u
-#define XKQ_SPC700_PSW_V 0x40u
-#define XKQ_SPC700_PSW_N 0x80u
+#define SUPERFRIENDO_SPC700_PSW_C 0x01u
+#define SUPERFRIENDO_SPC700_PSW_Z 0x02u
+#define SUPERFRIENDO_SPC700_PSW_I 0x04u
+#define SUPERFRIENDO_SPC700_PSW_H 0x08u
+#define SUPERFRIENDO_SPC700_PSW_B 0x10u
+#define SUPERFRIENDO_SPC700_PSW_P 0x20u
+#define SUPERFRIENDO_SPC700_PSW_V 0x40u
+#define SUPERFRIENDO_SPC700_PSW_N 0x80u
 
-#define XKQ_SPC700_ROM_BASE 0xFFC0u
-#define XKQ_SPC700_ROM_SIZE 64u
+#define SUPERFRIENDO_SPC700_ROM_BASE 0xFFC0u
+#define SUPERFRIENDO_SPC700_ROM_SIZE 64u
 
-typedef struct xkq_core_spc700 {
+typedef struct superfriendo_core_spc700 {
   uint16_t pc;
   uint8_t ctl;       /* $F1 as last written: bits 0-2 timer enables, bit 7 boot ROM enable */
   uint8_t flat;      /* 1: every access is plain RAM (single-step vector map); reset leaves it alone */
@@ -66,22 +66,22 @@ typedef struct xkq_core_spc700 {
   uint8_t dsp_wr_addr; /* register of that write */
   uint8_t dsp_wr_val;  /* value of that write */
   uint8_t pad0[3];
-  uint64_t cycles;   /* documented instruction cycle counts accumulated by xkq_core_spc700_step */
+  uint64_t cycles;   /* documented instruction cycle counts accumulated by superfriendo_core_spc700_step */
   uint8_t dsp_reg[128];
   uint8_t ram[65536];
-} xkq_core_spc700;
+} superfriendo_core_spc700;
 
 /* Writes every field: every register 0, flat 0, cycles 0, RAM 0. Not a hardware reset. */
-void xkq_core_spc700_init(xkq_core_spc700 *s);
+void superfriendo_core_spc700_init(superfriendo_core_spc700 *s);
 
 /* Boot state (flat mode is left as it is): ports and timers cleared, boot ROM enabled, SP 0 (the boot ROM sets it), PSW 0, PC from the ROM reset vector. RAM is untouched. */
-void xkq_core_spc700_reset(xkq_core_spc700 *s);
+void superfriendo_core_spc700_reset(superfriendo_core_spc700 *s);
 
 /* Executes one instruction and returns its cycle count (documented table; taken branches add 2). */
-uint32_t xkq_core_spc700_step(xkq_core_spc700 *s);
+uint32_t superfriendo_core_spc700_step(superfriendo_core_spc700 *s);
 
 /* Main-CPU side of the four ports: write sets what $F4+n reads; read returns what $F4+n last wrote. n is masked to 0..3. */
-void xkq_core_spc700_port_write(xkq_core_spc700 *s, uint32_t n, uint8_t v);
-uint8_t xkq_core_spc700_port_read(const xkq_core_spc700 *s, uint32_t n);
+void superfriendo_core_spc700_port_write(superfriendo_core_spc700 *s, uint32_t n, uint8_t v);
+uint8_t superfriendo_core_spc700_port_read(const superfriendo_core_spc700 *s, uint32_t n);
 
 #endif

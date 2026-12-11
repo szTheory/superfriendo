@@ -37,12 +37,12 @@ static int32_t dsp_floor_div(int32_t numerator, int32_t denominator) {
 static int32_t s8(uint8_t v) { return (v < 0x80u) ? (int32_t)v : (int32_t)v - 256; }
 static int32_t s16(uint16_t v) { return (v < 0x8000u) ? (int32_t)v : (int32_t)v - 65536; }
 
-static uint32_t rate_event(const xkq_core_dsp *d, uint32_t rate) {
+static uint32_t rate_event(const superfriendo_core_dsp *d, uint32_t rate) {
   if (rate == 0) return 0;
   return ((d->counter + dsp_offset[rate]) % dsp_period[rate]) == 0;
 }
 
-int32_t xkq_core_dsp_kernel(uint32_t f, uint32_t k) {
+int32_t superfriendo_core_dsp_kernel(uint32_t f, uint32_t k) {
   int32_t ff = (int32_t)(f & 0xFFu);
   int32_t a = 256 - ff;
   int32_t f2 = ff * ff;
@@ -55,7 +55,7 @@ int32_t xkq_core_dsp_kernel(uint32_t f, uint32_t k) {
   return 2048 - w0 - w1 - w3;
 }
 
-void xkq_core_dsp_init(xkq_core_dsp *d) {
+void superfriendo_core_dsp_init(superfriendo_core_dsp *d) {
   uint32_t i, j;
   for (i = 0; i < 128u; i++) d->reg[i] = 0;
   d->counter = 0;
@@ -80,18 +80,18 @@ void xkq_core_dsp_init(xkq_core_dsp *d) {
   d->noise = 0x4000u;
 }
 
-void xkq_core_dsp_write(xkq_core_dsp *d, uint32_t addr, uint8_t v) {
+void superfriendo_core_dsp_write(superfriendo_core_dsp *d, uint32_t addr, uint8_t v) {
   addr &= 0x7Fu;
-  if (addr == XKQ_DSP_ENDX) { d->reg[addr] = 0; return; } /* any write clears ENDX */
-  if (addr == XKQ_DSP_KON) d->kon_latch |= v;
+  if (addr == SUPERFRIENDO_DSP_ENDX) { d->reg[addr] = 0; return; } /* any write clears ENDX */
+  if (addr == SUPERFRIENDO_DSP_KON) d->kon_latch |= v;
   if ((addr & 0x0Fu) == 8u || (addr & 0x0Fu) == 9u) return; /* ENVX and OUTX are read-only */
   d->reg[addr] = v;
 }
 
-uint8_t xkq_core_dsp_read(const xkq_core_dsp *d, uint32_t addr) { return d->reg[addr & 0x7Fu]; }
+uint8_t superfriendo_core_dsp_read(const superfriendo_core_dsp *d, uint32_t addr) { return d->reg[addr & 0x7Fu]; }
 
 /* decode the BRR block at v_addr into v_buf (15-bit samples) */
-static void decode_block(xkq_core_dsp *d, uint32_t v, const uint8_t *ram) {
+static void decode_block(superfriendo_core_dsp *d, uint32_t v, const uint8_t *ram) {
   uint32_t a = d->v_addr[v];
   uint32_t hdr = ram[a & 0xFFFFu];
   uint32_t range = hdr >> 4;
@@ -121,42 +121,42 @@ static void decode_block(xkq_core_dsp *d, uint32_t v, const uint8_t *ram) {
   }
 }
 
-static int32_t seq(const xkq_core_dsp *d, uint32_t v, int32_t k) {
+static int32_t seq(const superfriendo_core_dsp *d, uint32_t v, int32_t k) {
   return (k >= 0) ? d->v_buf[v][k] : d->v_hist[v][3 + k];
 }
 
-static void key_on(xkq_core_dsp *d, uint32_t v, const uint8_t *ram) {
+static void key_on(superfriendo_core_dsp *d, uint32_t v, const uint8_t *ram) {
   uint32_t dir = ((uint32_t)d->reg[0x5D] << 8) + ((uint32_t)d->reg[(v << 4) + 4u] * 4u);
   d->v_addr[v] = (uint16_t)(ram[dir & 0xFFFFu] | ((uint32_t)ram[(dir + 1u) & 0xFFFFu] << 8));
   d->v_counter[v] = 0;
   d->v_env[v] = 0;
-  d->v_mode[v] = XKQ_DSP_MODE_ATTACK;
+  d->v_mode[v] = SUPERFRIENDO_DSP_MODE_ATTACK;
   d->v_hist[v][0] = 0;
   d->v_hist[v][1] = 0;
   d->v_hist[v][2] = 0;
   d->v_prev_out[v] = 0;
   d->v_kon_delay[v] = 5;
   d->v_on[v] = 1;
-  d->reg[XKQ_DSP_ENDX] = (uint8_t)(d->reg[XKQ_DSP_ENDX] & ~(1u << v));
+  d->reg[SUPERFRIENDO_DSP_ENDX] = (uint8_t)(d->reg[SUPERFRIENDO_DSP_ENDX] & ~(1u << v));
   decode_block(d, v, ram);
 }
 
-static void update_env(xkq_core_dsp *d, uint32_t v) {
+static void update_env(superfriendo_core_dsp *d, uint32_t v) {
   uint32_t vb = v << 4;
   uint32_t a1 = d->reg[vb + 5u], a2 = d->reg[vb + 6u], g = d->reg[vb + 7u];
   uint32_t rate;
   int32_t env = d->v_env[v];
-  if (d->v_mode[v] == XKQ_DSP_MODE_RELEASE) {
+  if (d->v_mode[v] == SUPERFRIENDO_DSP_MODE_RELEASE) {
     env -= 8;
   } else if (a1 & 0x80u) {
-    if (d->v_mode[v] == XKQ_DSP_MODE_ATTACK) {
+    if (d->v_mode[v] == SUPERFRIENDO_DSP_MODE_ATTACK) {
       rate = (a1 & 0xFu) * 2u + 1u;
       if (rate_event(d, rate)) env += (rate == 31u) ? 1024 : 32;
-      if (env >= 0x7E0) d->v_mode[v] = XKQ_DSP_MODE_DECAY;
-    } else if (d->v_mode[v] == XKQ_DSP_MODE_DECAY) {
+      if (env >= 0x7E0) d->v_mode[v] = SUPERFRIENDO_DSP_MODE_DECAY;
+    } else if (d->v_mode[v] == SUPERFRIENDO_DSP_MODE_DECAY) {
       rate = ((a1 >> 4) & 7u) * 2u + 16u;
       if (rate_event(d, rate)) env -= dsp_floor_div(env - 1, 256) + 1;
-      if (dsp_floor_div(env, 256) <= (int32_t)(a2 >> 5)) d->v_mode[v] = XKQ_DSP_MODE_SUSTAIN;
+      if (dsp_floor_div(env, 256) <= (int32_t)(a2 >> 5)) d->v_mode[v] = SUPERFRIENDO_DSP_MODE_SUSTAIN;
     } else {
       rate = a2 & 0x1Fu;
       if (rate_event(d, rate)) env -= dsp_floor_div(env - 1, 256) + 1;
@@ -176,12 +176,12 @@ static void update_env(xkq_core_dsp *d, uint32_t v) {
   d->v_env[v] = env;
 }
 
-void xkq_core_dsp_sample(xkq_core_dsp *d, uint8_t *ram) {
+void superfriendo_core_dsp_sample(superfriendo_core_dsp *d, uint8_t *ram) {
   uint32_t v, i;
-  uint32_t flg = d->reg[XKQ_DSP_FLG];
+  uint32_t flg = d->reg[SUPERFRIENDO_DSP_FLG];
   int32_t sum_l = 0, sum_r = 0, echo_l = 0, echo_r = 0;
   uint32_t kon = d->kon_latch;
-  uint32_t koff = d->reg[XKQ_DSP_KOFF];
+  uint32_t koff = d->reg[SUPERFRIENDO_DSP_KOFF];
 
   d->kon_latch = 0;
   d->counter = (d->counter == 0) ? 0x77FFu : d->counter - 1u;
@@ -193,10 +193,10 @@ void xkq_core_dsp_sample(xkq_core_dsp *d, uint8_t *ram) {
     uint32_t f;
 
     if (flg & 0x80u) { /* soft reset: every voice off */
-      d->v_on[v] = 0; d->v_env[v] = 0; d->v_kon_delay[v] = 0; d->v_mode[v] = XKQ_DSP_MODE_RELEASE;
+      d->v_on[v] = 0; d->v_env[v] = 0; d->v_kon_delay[v] = 0; d->v_mode[v] = SUPERFRIENDO_DSP_MODE_RELEASE;
     }
     if (kon & (1u << v)) key_on(d, v, ram);
-    if ((koff & (1u << v)) && d->v_on[v]) d->v_mode[v] = XKQ_DSP_MODE_RELEASE;
+    if ((koff & (1u << v)) && d->v_on[v]) d->v_mode[v] = SUPERFRIENDO_DSP_MODE_RELEASE;
 
     if (d->v_kon_delay[v]) { /* the five silent samples after key-on */
       d->v_kon_delay[v] = (uint8_t)(d->v_kon_delay[v] - 1u);
@@ -228,10 +228,10 @@ void xkq_core_dsp_sample(xkq_core_dsp *d, uint8_t *ram) {
       x1 = seq(d, v, pos - 2);
       x2 = seq(d, v, pos - 1);
       x3 = seq(d, v, pos);
-      w0 = xkq_core_dsp_kernel(f, 0);
-      w1 = xkq_core_dsp_kernel(f, 1);
-      w2 = xkq_core_dsp_kernel(f, 2);
-      w3 = xkq_core_dsp_kernel(f, 3);
+      w0 = superfriendo_core_dsp_kernel(f, 0);
+      w1 = superfriendo_core_dsp_kernel(f, 1);
+      w2 = superfriendo_core_dsp_kernel(f, 2);
+      w3 = superfriendo_core_dsp_kernel(f, 3);
       smp = clamp16(dsp_floor_div(x0 * w0 + x1 * w1 + x2 * w2 + x3 * w3, 2048) * 2);
     }
 
@@ -258,7 +258,7 @@ void xkq_core_dsp_sample(xkq_core_dsp *d, uint8_t *ram) {
       d->v_hist[v][2] = d->v_buf[v][15];
       if (hdr & 1u) {
         uint32_t dir = ((uint32_t)d->reg[0x5D] << 8) + ((uint32_t)d->reg[vb + 4u] * 4u);
-        d->reg[XKQ_DSP_ENDX] = (uint8_t)(d->reg[XKQ_DSP_ENDX] | (1u << v));
+        d->reg[SUPERFRIENDO_DSP_ENDX] = (uint8_t)(d->reg[SUPERFRIENDO_DSP_ENDX] | (1u << v));
         if (hdr & 2u) {
           d->v_addr[v] = (uint16_t)(ram[(dir + 2u) & 0xFFFFu] | ((uint32_t)ram[(dir + 3u) & 0xFFFFu] << 8));
         } else {

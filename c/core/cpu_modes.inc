@@ -22,31 +22,31 @@
 #define CPU_CLS_WRITE 1u
 #define CPU_CLS_RMW 2u
 
-static uint32_t cpu_prog_addr(const xkq_core_sys *s, uint32_t off);
+static uint32_t cpu_prog_addr(const superfriendo_core_sys *s, uint32_t off);
 
 /* An opcode form that is not implemented yet: the step faults closed (never a silent NOP) and reports it. */
-static uint32_t cpu_fault_unimplemented(xkq_core_sys *s) {
-  xkq_core_fault_set(s, XKQ_FAULT_UNIMPLEMENTED, XKQ_FAULT_STAGE_CPU_UNIMPLEMENTED);
-  return XKQ_STEP_FAULT;
+static uint32_t cpu_fault_unimplemented(superfriendo_core_sys *s) {
+  superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_UNIMPLEMENTED, SUPERFRIENDO_FAULT_STAGE_CPU_UNIMPLEMENTED);
+  return SUPERFRIENDO_STEP_FAULT;
 }
 
 /* An operand byte at PBR:(PC + off) (pin VPA). */
-static uint32_t cpu_fetch_byte(xkq_core_sys *s, uint32_t off) {
-  return xkq_core_bus_read(s, cpu_prog_addr(s, off), XKQ_PIN_VPA) & 0xFFu;
+static uint32_t cpu_fetch_byte(superfriendo_core_sys *s, uint32_t off) {
+  return superfriendo_core_bus_read(s, cpu_prog_addr(s, off), SUPERFRIENDO_PIN_VPA) & 0xFFu;
 }
 
 /* An internal cycle (no pins: no device is touched) at `addr`. */
-static void cpu_io_at(xkq_core_sys *s, uint32_t addr) {
-  (void)xkq_core_bus_read(s, addr, 0u);
+static void cpu_io_at(superfriendo_core_sys *s, uint32_t addr) {
+  (void)superfriendo_core_bus_read(s, addr, 0u);
 }
 
 /* A data byte (pin VDA). */
-static uint32_t cpu_data_byte(xkq_core_sys *s, uint32_t addr) {
-  return xkq_core_bus_read(s, addr, XKQ_PIN_VDA) & 0xFFu;
+static uint32_t cpu_data_byte(superfriendo_core_sys *s, uint32_t addr) {
+  return superfriendo_core_bus_read(s, addr, SUPERFRIENDO_PIN_VDA) & 0xFFu;
 }
 
 /* The index register Y (use_y = 1) or X, as the width flag shows it. */
-static uint32_t cpu_idx_reg(const xkq_core_sys *s, uint32_t use_y) {
+static uint32_t cpu_idx_reg(const superfriendo_core_sys *s, uint32_t use_y) {
   uint32_t v = use_y != 0u ? s->y : s->x;
   if ((s->p & 0x10u) != 0u) v &= 0xFFu;
   return v & 0xFFFFu;
@@ -54,18 +54,18 @@ static uint32_t cpu_idx_reg(const xkq_core_sys *s, uint32_t use_y) {
 
 /* The direct-page address D + off + add modulo 2^16 in bank 0; with E = 1 and DL = 0 the offset sum wraps inside
  * the page (datasheet 7.2), which is the rule of d,x d,y (d) (d,x) and (d),y but not of [d] and [d],y. */
-static uint32_t cpu_dp_page(const xkq_core_sys *s, uint32_t off, uint32_t add) {
+static uint32_t cpu_dp_page(const superfriendo_core_sys *s, uint32_t off, uint32_t add) {
   if (s->e == 1u && (s->d & 0xFFu) == 0u) return (s->d + ((off + add) & 0xFFu)) & 0xFFFFu;
   return (s->d + off + add) & 0xFFFFu;
 }
 
 /* The same without the page wrap (the long pointer bytes continue into the next page). */
-static uint32_t cpu_dp_flat(const xkq_core_sys *s, uint32_t off) {
+static uint32_t cpu_dp_flat(const superfriendo_core_sys *s, uint32_t off) {
   return (s->d + off) & 0xFFFFu;
 }
 
 /* The indexing internal cycle of an absolute or (d),y access: `base` is the 24-bit unindexed address. */
-static void cpu_index_io(xkq_core_sys *s, uint32_t base, uint32_t idx, uint32_t cls) {
+static void cpu_index_io(superfriendo_core_sys *s, uint32_t base, uint32_t idx, uint32_t cls) {
   uint32_t sum = (base & 0xFFFFu) + idx;
   uint32_t crossed = (sum ^ (base & 0xFFFFu)) & 0x1FF00u;
   if (cls != CPU_CLS_READ || crossed != 0u || (s->p & 0x10u) == 0u) {
@@ -74,7 +74,7 @@ static void cpu_index_io(xkq_core_sys *s, uint32_t base, uint32_t idx, uint32_t 
 }
 
 /* Absolute family: a, a,x, a,y (three cycles of operand and data bank) and al, al,x (long). */
-static uint32_t cpu_res_absolute(xkq_core_sys *s, uint32_t mode, uint32_t cls) {
+static uint32_t cpu_res_absolute(superfriendo_core_sys *s, uint32_t mode, uint32_t cls) {
   uint32_t lo;
   uint32_t hi;
   uint32_t bank = (s->dbr & 0xFFu);
@@ -82,30 +82,30 @@ static uint32_t cpu_res_absolute(xkq_core_sys *s, uint32_t mode, uint32_t cls) {
   uint32_t idx = 0u;
   lo = cpu_fetch_byte(s, 1u);
   hi = cpu_fetch_byte(s, 2u);
-  if (mode == XKQ_MODE_LONG || mode == XKQ_MODE_LONGX) bank = cpu_fetch_byte(s, 3u);
+  if (mode == SUPERFRIENDO_MODE_LONG || mode == SUPERFRIENDO_MODE_LONGX) bank = cpu_fetch_byte(s, 3u);
   base = (bank << 16) | (hi << 8) | lo;
-  if (mode == XKQ_MODE_ABSX || mode == XKQ_MODE_ABSY) {
-    idx = cpu_idx_reg(s, mode == XKQ_MODE_ABSY ? 1u : 0u);
+  if (mode == SUPERFRIENDO_MODE_ABSX || mode == SUPERFRIENDO_MODE_ABSY) {
+    idx = cpu_idx_reg(s, mode == SUPERFRIENDO_MODE_ABSY ? 1u : 0u);
     cpu_index_io(s, base, idx, cls);
   }
-  if (mode == XKQ_MODE_LONGX) idx = cpu_idx_reg(s, 0u);
+  if (mode == SUPERFRIENDO_MODE_LONGX) idx = cpu_idx_reg(s, 0u);
   return ((base + idx) & 0xFFFFFFu) | (CPU_WRAP24 << 24);
 }
 
 /* Direct family: d, d,x, d,y. */
-static uint32_t cpu_res_direct(xkq_core_sys *s, uint32_t mode) {
+static uint32_t cpu_res_direct(superfriendo_core_sys *s, uint32_t mode) {
   uint32_t off = cpu_fetch_byte(s, 1u);
   uint32_t idx = 0u;
   if ((s->d & 0xFFu) != 0u) cpu_io_at(s, cpu_prog_addr(s, 1u));
-  if (mode != XKQ_MODE_DP) {
+  if (mode != SUPERFRIENDO_MODE_DP) {
     cpu_io_at(s, cpu_prog_addr(s, 1u));
-    idx = cpu_idx_reg(s, mode == XKQ_MODE_DPY ? 1u : 0u);
+    idx = cpu_idx_reg(s, mode == SUPERFRIENDO_MODE_DPY ? 1u : 0u);
   }
   return cpu_dp_page(s, off, idx) | (CPU_WRAP16 << 24);
 }
 
 /* Direct indirect family: (d), (d,x), (d),y (16-bit pointer and the data bank) and [d], [d],y (24-bit pointer). */
-static uint32_t cpu_res_indirect(xkq_core_sys *s, uint32_t mode, uint32_t cls) {
+static uint32_t cpu_res_indirect(superfriendo_core_sys *s, uint32_t mode, uint32_t cls) {
   uint32_t off = cpu_fetch_byte(s, 1u);
   uint32_t add = 0u;
   uint32_t lo;
@@ -114,21 +114,21 @@ static uint32_t cpu_res_indirect(xkq_core_sys *s, uint32_t mode, uint32_t cls) {
   uint32_t base;
   uint32_t idx = 0u;
   if ((s->d & 0xFFu) != 0u) cpu_io_at(s, cpu_prog_addr(s, 1u));
-  if (mode == XKQ_MODE_DPXI) {
+  if (mode == SUPERFRIENDO_MODE_DPXI) {
     cpu_io_at(s, cpu_prog_addr(s, 1u));
     add = cpu_idx_reg(s, 0u);
   }
-  if (mode == XKQ_MODE_DPIL || mode == XKQ_MODE_DPILY) {
+  if (mode == SUPERFRIENDO_MODE_DPIL || mode == SUPERFRIENDO_MODE_DPILY) {
     lo = cpu_data_byte(s, cpu_dp_flat(s, off));
     hi = cpu_data_byte(s, cpu_dp_flat(s, off + 1u));
     bank = cpu_data_byte(s, cpu_dp_flat(s, off + 2u));
     base = (bank << 16) | (hi << 8) | lo;
-    if (mode == XKQ_MODE_DPILY) idx = cpu_idx_reg(s, 1u);
+    if (mode == SUPERFRIENDO_MODE_DPILY) idx = cpu_idx_reg(s, 1u);
   } else {
     lo = cpu_data_byte(s, cpu_dp_page(s, off, add));
     hi = cpu_data_byte(s, cpu_dp_page(s, off, add + 1u));
     base = ((s->dbr & 0xFFu) << 16) | (hi << 8) | lo;
-    if (mode == XKQ_MODE_DPIY) {
+    if (mode == SUPERFRIENDO_MODE_DPIY) {
       idx = cpu_idx_reg(s, 1u);
       cpu_index_io(s, base, idx, cls);
     }
@@ -137,14 +137,14 @@ static uint32_t cpu_res_indirect(xkq_core_sys *s, uint32_t mode, uint32_t cls) {
 }
 
 /* Stack-relative family: d,s and (d,s),y. */
-static uint32_t cpu_res_stack(xkq_core_sys *s, uint32_t mode) {
+static uint32_t cpu_res_stack(superfriendo_core_sys *s, uint32_t mode) {
   uint32_t so = cpu_fetch_byte(s, 1u);
   uint32_t at = (s->s + so) & 0xFFFFu;
   uint32_t lo;
   uint32_t hi;
   uint32_t base;
   cpu_io_at(s, cpu_prog_addr(s, 1u));
-  if (mode == XKQ_MODE_SR) return at | (CPU_WRAP16 << 24);
+  if (mode == SUPERFRIENDO_MODE_SR) return at | (CPU_WRAP16 << 24);
   lo = cpu_data_byte(s, at);
   hi = cpu_data_byte(s, (at + 1u) & 0xFFFFu);
   cpu_io_at(s, (at + 1u) & 0xFFFFu);
@@ -152,26 +152,26 @@ static uint32_t cpu_res_stack(xkq_core_sys *s, uint32_t mode) {
   return ((base + cpu_idx_reg(s, 1u)) & 0xFFFFFFu) | (CPU_WRAP24 << 24);
 }
 
-static uint32_t cpu_resolve(xkq_core_sys *s, uint32_t mode, uint32_t cls) {
+static uint32_t cpu_resolve(superfriendo_core_sys *s, uint32_t mode, uint32_t cls) {
   switch (mode) {
-    case XKQ_MODE_ABS:
-    case XKQ_MODE_ABSX:
-    case XKQ_MODE_ABSY:
-    case XKQ_MODE_LONG:
-    case XKQ_MODE_LONGX:
+    case SUPERFRIENDO_MODE_ABS:
+    case SUPERFRIENDO_MODE_ABSX:
+    case SUPERFRIENDO_MODE_ABSY:
+    case SUPERFRIENDO_MODE_LONG:
+    case SUPERFRIENDO_MODE_LONGX:
       return cpu_res_absolute(s, mode, cls);
-    case XKQ_MODE_DP:
-    case XKQ_MODE_DPX:
-    case XKQ_MODE_DPY:
+    case SUPERFRIENDO_MODE_DP:
+    case SUPERFRIENDO_MODE_DPX:
+    case SUPERFRIENDO_MODE_DPY:
       return cpu_res_direct(s, mode);
-    case XKQ_MODE_DPI:
-    case XKQ_MODE_DPXI:
-    case XKQ_MODE_DPIY:
-    case XKQ_MODE_DPIL:
-    case XKQ_MODE_DPILY:
+    case SUPERFRIENDO_MODE_DPI:
+    case SUPERFRIENDO_MODE_DPXI:
+    case SUPERFRIENDO_MODE_DPIY:
+    case SUPERFRIENDO_MODE_DPIL:
+    case SUPERFRIENDO_MODE_DPILY:
       return cpu_res_indirect(s, mode, cls);
-    case XKQ_MODE_SR:
-    case XKQ_MODE_SRIY:
+    case SUPERFRIENDO_MODE_SR:
+    case SUPERFRIENDO_MODE_SRIY:
       return cpu_res_stack(s, mode);
     default:
       (void)cpu_fault_unimplemented(s);
@@ -187,14 +187,14 @@ static uint32_t cpu_data_addr(uint32_t r, uint32_t k) {
 }
 
 /* A data read of one or (wide = 1) two bytes, low byte first. */
-static uint32_t cpu_data_read(xkq_core_sys *s, uint32_t r, uint32_t wide) {
+static uint32_t cpu_data_read(superfriendo_core_sys *s, uint32_t r, uint32_t wide) {
   uint32_t v = cpu_data_byte(s, cpu_data_addr(r, 0u));
   if (wide != 0u) v |= cpu_data_byte(s, cpu_data_addr(r, 1u)) << 8;
   return v;
 }
 
 /* A data write of one or (wide = 1) two bytes, low byte first. */
-static void cpu_data_write(xkq_core_sys *s, uint32_t r, uint32_t wide, uint32_t v) {
-  xkq_core_bus_write(s, cpu_data_addr(r, 0u), v & 0xFFu, XKQ_PIN_VDA);
-  if (wide != 0u) xkq_core_bus_write(s, cpu_data_addr(r, 1u), (v >> 8) & 0xFFu, XKQ_PIN_VDA);
+static void cpu_data_write(superfriendo_core_sys *s, uint32_t r, uint32_t wide, uint32_t v) {
+  superfriendo_core_bus_write(s, cpu_data_addr(r, 0u), v & 0xFFu, SUPERFRIENDO_PIN_VDA);
+  if (wide != 0u) superfriendo_core_bus_write(s, cpu_data_addr(r, 1u), (v >> 8) & 0xFFu, SUPERFRIENDO_PIN_VDA);
 }

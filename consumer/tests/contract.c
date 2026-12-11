@@ -1,14 +1,14 @@
 /*
- * xkq-contract - C consumer of the installed xkq package (plan 01-04 created it with `smoke`;
+ * superfriendo-contract - C consumer of the installed superfriendo package (plan 01-04 created it with `smoke`;
  * plan 01-08 adds the refusal, allocation-failure and lifecycle cases). The consumer is the
  * oracle: it checks the core against values derived by hand from fixtures/l0/diag-l0.spec and
- * against the behavioural contract in include/xkq/xkq.h, never against the core's own output.
+ * against the behavioural contract in include/superfriendo/superfriendo.h, never against the core's own output.
  *
- *   xkq-contract smoke --content PATH
- *   xkq-contract refusal-twin --content PATH [--diverge-control]
- *   xkq-contract alloc-sweep --content PATH [--hook counting|never-fail|never-free] [--expect-fail TOKEN]
- *   xkq-contract case NAME --content PATH       one lifecycle or buffer-contract case
- *   xkq-contract s0-case NAME --content PASS.sfc [--other-content PATH]  installed S0 boundary case
+ *   superfriendo-contract smoke --content PATH
+ *   superfriendo-contract refusal-twin --content PATH [--diverge-control]
+ *   superfriendo-contract alloc-sweep --content PATH [--hook counting|never-fail|never-free] [--expect-fail TOKEN]
+ *   superfriendo-contract case NAME --content PATH       one lifecycle or buffer-contract case
+ *   superfriendo-contract s0-case NAME --content PASS.sfc [--other-content PATH]  installed S0 boundary case
  *
  * Exit: 0 pass; 1 an assertion failed (prints FAIL-REASON: TOKEN detail); 2 usage, unreadable
  * content or a refusal of the good content (smoke prints REFUSED: ID).
@@ -24,10 +24,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "xkq/xkq.h"
+#include "superfriendo/superfriendo.h"
 
-#ifndef XKQ_BUILD_ID
-#error "XKQ_BUILD_ID must be defined (consumer/CMakeLists.txt requires it non-empty)"
+#ifndef SUPERFRIENDO_BUILD_ID
+#error "SUPERFRIENDO_BUILD_ID must be defined (consumer/CMakeLists.txt requires it non-empty)"
 #endif
 
 #define SEED 0x0123456789abcdefull
@@ -140,8 +140,8 @@ static uint32_t hook_active_ptrs(const hook *h) {
   return n;
 }
 
-static xkq_allocator mk_alloc(hook *h) {
-  xkq_allocator a;
+static superfriendo_allocator mk_alloc(hook *h) {
+  superfriendo_allocator a;
   a.ctx = h;
   a.alloc = hook_alloc_fn;
   a.free = hook_free_fn;
@@ -180,14 +180,14 @@ static int smoke(const char *content_path) {
   uint8_t content[256];
   uint32_t content_size = 0u;
   hook cnt;
-  xkq_allocator alloc;
-  xkq_machine *m = NULL;
+  superfriendo_allocator alloc;
+  superfriendo_machine *m = NULL;
   const char *refusal = NULL;
-  xkq_status st;
-  xkq_progress p;
-  xkq_progress last;
-  xkq_video_desc vd;
-  xkq_audio_desc ad;
+  superfriendo_status st;
+  superfriendo_progress p;
+  superfriendo_progress last;
+  superfriendo_video_desc vd;
+  superfriendo_audio_desc ad;
   uint8_t *vbuf = NULL;
   uint8_t *abuf = NULL;
   uint32_t needed = 0u;
@@ -204,36 +204,36 @@ static int smoke(const char *content_path) {
   hook_init(&cnt, HOOK_COUNTING);
   alloc = mk_alloc(&cnt);
 
-  st = xkq_create("diag-l0", &alloc, &m, &refusal);
-  if (st != XKQ_OK) {
-    printf("REFUSED: %s\n", refusal != NULL ? refusal : xkq_status_name(st));
+  st = superfriendo_create("diag-l0", &alloc, &m, &refusal);
+  if (st != SUPERFRIENDO_OK) {
+    printf("REFUSED: %s\n", refusal != NULL ? refusal : superfriendo_status_name(st));
     return 2;
   }
-  st = xkq_load(m, content, content_size, SEED, &refusal);
-  if (st != XKQ_OK) {
-    printf("REFUSED: %s\n", refusal != NULL ? refusal : xkq_status_name(st));
-    (void)xkq_destroy(&m);
+  st = superfriendo_load(m, content, content_size, SEED, &refusal);
+  if (st != SUPERFRIENDO_OK) {
+    printf("REFUSED: %s\n", refusal != NULL ? refusal : superfriendo_status_name(st));
+    (void)superfriendo_destroy(&m);
     return 2;
   }
 
   for (i = 0u; i < 16u; i++) {
-    st = xkq_advance(m, 4u, &p);
-    if (st != XKQ_OK) FAIL("advance");
+    st = superfriendo_advance(m, 4u, &p);
+    if (st != SUPERFRIENDO_OK) FAIL("advance");
     last = p;
     if (p.ticks != 4u * (uint64_t)(i + 1u)) FAIL("ticks");
     if (p.frames != (uint64_t)(i + 1u)) FAIL("frames");
     if (p.time_consumed != 4u) FAIL("time_consumed");
 
     /* video: size query, then copy; idle machine, so a 32x16 frame of zero pixels */
-    st = xkq_read_video(m, &vd, NULL, 0u, &needed);
-    if (st != XKQ_OK) FAIL("video_query");
+    st = superfriendo_read_video(m, &vd, NULL, 0u, &needed);
+    if (st != SUPERFRIENDO_OK) FAIL("video_query");
     if (needed != 32u * 16u * 2u || vd.width != 32u || vd.height != 16u) FAIL("video_size");
     vbuf = (uint8_t *)malloc(needed);
     if (vbuf == NULL) FAIL("oom");
-    st = xkq_read_video(m, &vd, vbuf, needed, &needed);
-    if (st != XKQ_OK) FAIL("video_copy");
-    if (vd.format != XKQ_VIDEO_FORMAT_15BIT_LE || vd.stride != 64u || vd.field != 0u ||
-        vd.region != XKQ_VIDEO_REGION_NONE ||
+    st = superfriendo_read_video(m, &vd, vbuf, needed, &needed);
+    if (st != SUPERFRIENDO_OK) FAIL("video_copy");
+    if (vd.format != SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE || vd.stride != 64u || vd.field != 0u ||
+        vd.region != SUPERFRIENDO_VIDEO_REGION_NONE ||
         vd.time_consumed != 4u) {
       FAIL("video_desc");
     }
@@ -245,17 +245,17 @@ static int smoke(const char *content_path) {
     video_frames += 1u;
 
     /* audio: size query, then copy; silent while idle, count follows the 133/133/134 pattern */
-    st = xkq_read_audio(m, &ad, NULL, 0u, &needed);
-    if (st != XKQ_OK) FAIL("audio_query");
+    st = superfriendo_read_audio(m, &ad, NULL, 0u, &needed);
+    if (st != SUPERFRIENDO_OK) FAIL("audio_query");
     if (ad.samples != expected_samples(i) || needed != ad.samples * 4u) FAIL("audio_samples");
-    if (ad.rate != 8000u || ad.channels != 2u || ad.format != XKQ_AUDIO_FORMAT_S16LE_STEREO ||
+    if (ad.rate != 8000u || ad.channels != 2u || ad.format != SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO ||
         ad.time_consumed != 4u) {
       FAIL("audio_desc");
     }
     abuf = (uint8_t *)malloc(needed > 0u ? needed : 1u);
     if (abuf == NULL) FAIL("oom");
-    st = xkq_read_audio(m, &ad, abuf, needed, &needed);
-    if (st != XKQ_OK) FAIL("audio_copy");
+    st = superfriendo_read_audio(m, &ad, abuf, needed, &needed);
+    if (st != SUPERFRIENDO_OK) FAIL("audio_copy");
     for (k = 0u; k < needed; k++) {
       if (abuf[k] != 0u) FAIL("audio_silence");
     }
@@ -265,10 +265,10 @@ static int smoke(const char *content_path) {
   }
   if (last.audio_samples_total != audio_total || audio_total != 2133u) FAIL("audio_total");
 
-  st = xkq_destroy(&m);
-  if (st != XKQ_OK || m != NULL) FAIL("destroy");
+  st = superfriendo_destroy(&m);
+  if (st != SUPERFRIENDO_OK || m != NULL) FAIL("destroy");
 
-  printf("build_id=%s\n", XKQ_BUILD_ID);
+  printf("build_id=%s\n", SUPERFRIENDO_BUILD_ID);
   printf("SMOKE ticks=%" PRIu64 " frames=%" PRIu64 " events=%" PRIu64 " video_frames=%" PRIu64
          " live_bytes=%" PRIu64 "\n",
          last.ticks, last.frames, last.events_applied, video_frames, cnt.live_bytes);
@@ -292,7 +292,7 @@ static uint8_t *read_s0_file(const char *path, uint32_t *size) {
   if (fp == NULL) return NULL;
   if (fseek(fp, 0L, SEEK_END) != 0) { fclose(fp); return NULL; }
   length = ftell(fp);
-  if (length <= 0L || length > (long)XKQ_S0_MAX_CONTENT_BYTES ||
+  if (length <= 0L || length > (long)SUPERFRIENDO_S0_MAX_CONTENT_BYTES ||
       fseek(fp, 0L, SEEK_SET) != 0) {
     fclose(fp);
     return NULL;
@@ -333,8 +333,8 @@ static uint64_t s0_audio_reference_total(uint64_t master_clock) {
 
 static int s0_guest(const char *content_path, const char *expected) {
   uint8_t *content;
-  uint8_t report[XKQ_S0_REPORT_BYTES];
-  uint8_t repeat[XKQ_S0_REPORT_BYTES];
+  uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
+  uint8_t repeat[SUPERFRIENDO_S0_REPORT_BYTES];
   uint8_t audio[1024];
   uint8_t audio_repeat[1024];
   uint32_t content_size = 0u;
@@ -343,12 +343,12 @@ static int s0_guest(const char *content_path, const char *expected) {
   uint32_t audio_needed;
   uint32_t audio_copy_needed;
   hook h;
-  xkq_allocator al;
-  xkq_machine *m = NULL;
-  xkq_status st;
-  xkq_progress p;
-  xkq_audio_desc ad;
-  xkq_video_desc vd;
+  superfriendo_allocator al;
+  superfriendo_machine *m = NULL;
+  superfriendo_status st;
+  superfriendo_progress p;
+  superfriendo_audio_desc ad;
+  superfriendo_video_desc vd;
   const char *refusal = NULL;
   uint32_t verdict;
   uint32_t failure_bits;
@@ -363,26 +363,26 @@ static int s0_guest(const char *content_path, const char *expected) {
   if (content == NULL) { fprintf(stderr, "cannot read S0 content: %s\n", content_path); return 2; }
   hook_init(&h, HOOK_COUNTING);
   al = mk_alloc(&h);
-  st = xkq_create("s0-ntsc-lorom", &al, &m, &refusal);
-  if (st != XKQ_OK || m == NULL) fail_exit("s0.assertions", "S0 create returned %s (%s)",
-                                            xkq_status_name(st), refusal != NULL ? refusal : "no refusal");
-  st = xkq_load(m, content, content_size, SEED, &refusal);
-  if (st != XKQ_OK) fail_exit("s0.assertions", "S0 load returned %s (%s)",
-                              xkq_status_name(st), refusal != NULL ? refusal : "no refusal");
+  st = superfriendo_create("s0-ntsc-lorom", &al, &m, &refusal);
+  if (st != SUPERFRIENDO_OK || m == NULL) fail_exit("s0.assertions", "S0 create returned %s (%s)",
+                                            superfriendo_status_name(st), refusal != NULL ? refusal : "no refusal");
+  st = superfriendo_load(m, content, content_size, SEED, &refusal);
+  if (st != SUPERFRIENDO_OK) fail_exit("s0.assertions", "S0 load returned %s (%s)",
+                              superfriendo_status_name(st), refusal != NULL ? refusal : "no refusal");
   /* Match the S0 guest's explicit S-1 timestamped pad input used by the
      installed replay: candidate V-Blank 46969, auto-read start 47353. */
-  st = xkq_set_input(m, 0u, 0x0A52u, 47352u);
-  if (st != XKQ_OK) fail_exit("s0.assertions", "S0 input queue returned %s", xkq_status_name(st));
-  if (xkq_advance(m, 100u, &p) != XKQ_OK || p.ticks < 100u || p.events_applied != 0u) {
+  st = superfriendo_set_input(m, 0u, 0x0A52u, 47352u);
+  if (st != SUPERFRIENDO_OK) fail_exit("s0.assertions", "S0 input queue returned %s", superfriendo_status_name(st));
+  if (superfriendo_advance(m, 100u, &p) != SUPERFRIENDO_OK || p.ticks < 100u || p.events_applied != 0u) {
     fail_exit("s0.assertions", "accepted future input was counted before its timestamp");
   }
   memset(&vd, 0xC3, sizeof vd);
   needed = 0xDEADBEEFu;
-  if (xkq_read_video(m, &vd, NULL, 0u, &needed) != XKQ_BAD_STATE ||
+  if (superfriendo_read_video(m, &vd, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE ||
       !s0_bytes_filled(&vd, sizeof vd, 0xC3u) || needed != 0xDEADBEEFu) {
     fail_exit("s0.assertions", "video was observable before an S0 frame");
   }
-  if (xkq_advance(m, 89900u, &p) != XKQ_OK || p.ticks < 90000u || p.time_consumed < 89900u ||
+  if (superfriendo_advance(m, 89900u, &p) != SUPERFRIENDO_OK || p.ticks < 90000u || p.time_consumed < 89900u ||
       p.time_consumed >= p.ticks || p.frames != 0u || p.events_applied != 1u ||
       p.latch_xor != 0u || p.scratch_lo != 0u ||
       p.scratch_hi != 0u) {
@@ -396,7 +396,7 @@ static int s0_guest(const char *content_path, const char *expected) {
   }
   memset(&vd, 0xC3, sizeof vd);
   needed = 0xDEADBEEFu;
-  if (xkq_read_video(m, &vd, NULL, 0u, &needed) != XKQ_BAD_STATE ||
+  if (superfriendo_read_video(m, &vd, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE ||
       !s0_bytes_filled(&vd, sizeof vd, 0xC3u) || needed != 0xDEADBEEFu) {
     fail_exit("s0.assertions", "video was observable before a completed S0 frame");
   }
@@ -405,44 +405,44 @@ static int s0_guest(const char *content_path, const char *expected) {
     fail_exit("s0.audio-range", "S0 audio test chunk exceeds its bounded buffer");
   }
   audio_needed = 0xDEADBEEFu;
-  st = xkq_read_audio(m, &ad, NULL, 0u, &audio_needed);
-  if (st != XKQ_OK || audio_needed != expected_chunk * 4u || ad.rate != XKQ_S0_AUDIO_RATE_HZ ||
-      ad.channels != 2u || ad.format != XKQ_AUDIO_FORMAT_S16LE_STEREO || ad.samples != expected_chunk ||
+  st = superfriendo_read_audio(m, &ad, NULL, 0u, &audio_needed);
+  if (st != SUPERFRIENDO_OK || audio_needed != expected_chunk * 4u || ad.rate != SUPERFRIENDO_S0_AUDIO_RATE_HZ ||
+      ad.channels != 2u || ad.format != SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO || ad.samples != expected_chunk ||
       ad.time_consumed != p.time_consumed) {
     fail_exit("s0.audio-count", "S0 chunk query samples=%u bytes=%" PRIu32 " expected=%" PRIu64,
               ad.samples, audio_needed, expected_chunk);
   }
   memset(audio, 0xC3, sizeof audio);
   audio_copy_needed = 0xDEADBEEFu;
-  st = xkq_read_audio(m, &ad, audio, audio_needed, &audio_copy_needed);
-  if (st != XKQ_OK || audio_copy_needed != audio_needed) {
+  st = superfriendo_read_audio(m, &ad, audio, audio_needed, &audio_copy_needed);
+  if (st != SUPERFRIENDO_OK || audio_copy_needed != audio_needed) {
     fail_exit("s0.audio-truncated", "S0 audio copy returned %s / %" PRIu32,
-              xkq_status_name(st), audio_copy_needed);
+              superfriendo_status_name(st), audio_copy_needed);
   }
   for (i = 0u; i < audio_copy_needed; i++) {
     if (audio[i] != 0u) fail_exit("s0.audio-nonsilent", "S0 silent sample byte %" PRIu32 " was nonzero", i);
   }
   memset(audio_repeat, 0xC3, sizeof audio_repeat);
   repeat_needed = 0xDEADBEEFu;
-  st = xkq_read_audio(m, &ad, audio_repeat, audio_needed, &repeat_needed);
-  if (st != XKQ_OK || repeat_needed != audio_copy_needed ||
+  st = superfriendo_read_audio(m, &ad, audio_repeat, audio_needed, &repeat_needed);
+  if (st != SUPERFRIENDO_OK || repeat_needed != audio_copy_needed ||
       memcmp(audio, audio_repeat, audio_copy_needed) != 0) {
     fail_exit("s0.audio-count", "repeated S0 audio reads changed the silent bytes");
   }
   needed = 0xDEADBEEFu;
-  st = xkq_read_report(m, NULL, 0u, &needed);
-  if (st != XKQ_OK || needed != XKQ_S0_REPORT_BYTES) fail_exit("s0.assertions", "report size query returned %s / %" PRIu32,
-                                                                xkq_status_name(st), needed);
+  st = superfriendo_read_report(m, NULL, 0u, &needed);
+  if (st != SUPERFRIENDO_OK || needed != SUPERFRIENDO_S0_REPORT_BYTES) fail_exit("s0.assertions", "report size query returned %s / %" PRIu32,
+                                                                superfriendo_status_name(st), needed);
   memset(report, 0xEE, sizeof report);
-  st = xkq_read_report(m, report, sizeof report, &needed);
-  if (st != XKQ_OK || needed != XKQ_S0_REPORT_BYTES) fail_exit("s0.assertions", "report copy returned %s",
-                                                                xkq_status_name(st));
+  st = superfriendo_read_report(m, report, sizeof report, &needed);
+  if (st != SUPERFRIENDO_OK || needed != SUPERFRIENDO_S0_REPORT_BYTES) fail_exit("s0.assertions", "report copy returned %s",
+                                                                superfriendo_status_name(st));
   repeat_needed = 0xDEADBEEFu;
-  st = xkq_read_report(m, repeat, sizeof repeat, &repeat_needed);
-  if (st != XKQ_OK || repeat_needed != needed || memcmp(report, repeat, sizeof report) != 0) {
+  st = superfriendo_read_report(m, repeat, sizeof repeat, &repeat_needed);
+  if (st != SUPERFRIENDO_OK || repeat_needed != needed || memcmp(report, repeat, sizeof report) != 0) {
     fail_exit("s0.assertions", "guest report copy-out is not idempotent");
   }
-  if (report[0] != XKQ_S0_REPORT_VERSION) fail_exit("s0.assertions", "guest report version is %u", report[0]);
+  if (report[0] != SUPERFRIENDO_S0_REPORT_VERSION) fail_exit("s0.assertions", "guest report version is %u", report[0]);
   verdict = report_u16le(report, 1u);
   failure_bits = report_u16le(report, 3u);
   if (report_u16le(report, 5u) != 0x0A52u || report_u16le(report, 7u) != 0x0A52u || report[15] != 1u) {
@@ -462,8 +462,8 @@ static int s0_guest(const char *content_path, const char *expected) {
   }
   printf("GUEST-RESULT=%s version=%u verdict=%04" PRIx32 " failure_bits=%04" PRIx32 " master_clocks=%" PRIu64 "\n",
          semantic, report[0], verdict, failure_bits, p.ticks);
-  st = xkq_destroy(&m);
-  if (st != XKQ_OK || m != NULL || h.live_bytes != 0u || h.allocs != h.frees) {
+  st = superfriendo_destroy(&m);
+  if (st != SUPERFRIENDO_OK || m != NULL || h.live_bytes != 0u || h.allocs != h.frees) {
     fail_exit("s0.assertions", "destroy did not release the S0 session allocations");
   }
   free(content);
@@ -478,35 +478,35 @@ static int s0_guest(const char *content_path, const char *expected) {
 /* Everything observable after one advance: the progress record, the copied-out video (descriptor
  * and bytes) and audio, and each call's status. Compared member by member (no padding reads). */
 typedef struct snap {
-  xkq_status st_adv;
-  xkq_progress progress;
-  xkq_status st_video;
-  xkq_video_desc vd;
+  superfriendo_status st_adv;
+  superfriendo_progress progress;
+  superfriendo_status st_video;
+  superfriendo_video_desc vd;
   uint32_t vneeded;
   uint8_t video[SNAP_VIDEO_MAX];
-  xkq_status st_audio;
-  xkq_audio_desc ad;
+  superfriendo_status st_audio;
+  superfriendo_audio_desc ad;
   uint32_t aneeded;
   uint8_t audio[SNAP_AUDIO_MAX];
 } snap;
 
-static void take_snap(xkq_machine *m, uint64_t units, snap *s) {
+static void take_snap(superfriendo_machine *m, uint64_t units, snap *s) {
   uint32_t need = 0u;
-  xkq_status st;
+  superfriendo_status st;
   memset(s, 0, sizeof *s);
-  s->st_adv = xkq_advance(m, units, &s->progress);
-  if (s->st_adv != XKQ_OK) return;
-  s->st_video = xkq_read_video(m, &s->vd, NULL, 0u, &need);
-  if (s->st_video == XKQ_OK) {
+  s->st_adv = superfriendo_advance(m, units, &s->progress);
+  if (s->st_adv != SUPERFRIENDO_OK) return;
+  s->st_video = superfriendo_read_video(m, &s->vd, NULL, 0u, &need);
+  if (s->st_video == SUPERFRIENDO_OK) {
     if (need > SNAP_VIDEO_MAX) fail_exit("contract.snap", "video needs %" PRIu32 " bytes", need);
-    st = xkq_read_video(m, &s->vd, s->video, need, &s->vneeded);
-    if (st != XKQ_OK) fail_exit("contract.snap", "video copy returned %s", xkq_status_name(st));
+    st = superfriendo_read_video(m, &s->vd, s->video, need, &s->vneeded);
+    if (st != SUPERFRIENDO_OK) fail_exit("contract.snap", "video copy returned %s", superfriendo_status_name(st));
   }
-  s->st_audio = xkq_read_audio(m, &s->ad, NULL, 0u, &need);
-  if (s->st_audio == XKQ_OK) {
+  s->st_audio = superfriendo_read_audio(m, &s->ad, NULL, 0u, &need);
+  if (s->st_audio == SUPERFRIENDO_OK) {
     if (need > SNAP_AUDIO_MAX) fail_exit("contract.snap", "audio needs %" PRIu32 " bytes", need);
-    st = xkq_read_audio(m, &s->ad, s->audio, need, &s->aneeded);
-    if (st != XKQ_OK) fail_exit("contract.snap", "audio copy returned %s", xkq_status_name(st));
+    st = superfriendo_read_audio(m, &s->ad, s->audio, need, &s->aneeded);
+    if (st != SUPERFRIENDO_OK) fail_exit("contract.snap", "audio copy returned %s", superfriendo_status_name(st));
   }
 }
 
@@ -530,7 +530,7 @@ static snap g_snap_b;
 
 /* Advances twins A and B by `total` units in `step`-unit calls and requires identical snapshots.
  * A mismatch ends the run with `token`. */
-static void advance_twins(xkq_machine *a, xkq_machine *b, uint64_t total, uint64_t step, const char *token,
+static void advance_twins(superfriendo_machine *a, superfriendo_machine *b, uint64_t total, uint64_t step, const char *token,
                           const char *what) {
   uint64_t done;
   for (done = 0u; done < total; done += step) {
@@ -544,21 +544,21 @@ static void advance_twins(xkq_machine *a, xkq_machine *b, uint64_t total, uint64
 
 /* A fresh machine loaded with the good content, a deterministic input queued, and advanced 8 ticks
  * in two 4-tick steps: the common starting point of both twin tests. */
-static xkq_machine *make_session(hook *h, const uint8_t *content, uint32_t size) {
-  xkq_allocator al = mk_alloc(h);
-  xkq_machine *m = NULL;
-  xkq_progress p;
-  if (xkq_create("diag-l0", &al, &m, NULL) != XKQ_OK) fail_exit("contract.setup", "create failed");
-  if (xkq_load(m, content, size, SEED, NULL) != XKQ_OK) fail_exit("contract.setup", "load of the good content failed");
-  if (xkq_set_input(m, 0u, 0x0001u, 2u) != XKQ_OK) fail_exit("contract.setup", "set_input failed");
-  if (xkq_advance(m, 4u, &p) != XKQ_OK || xkq_advance(m, 4u, &p) != XKQ_OK) {
+static superfriendo_machine *make_session(hook *h, const uint8_t *content, uint32_t size) {
+  superfriendo_allocator al = mk_alloc(h);
+  superfriendo_machine *m = NULL;
+  superfriendo_progress p;
+  if (superfriendo_create("diag-l0", &al, &m, NULL) != SUPERFRIENDO_OK) fail_exit("contract.setup", "create failed");
+  if (superfriendo_load(m, content, size, SEED, NULL) != SUPERFRIENDO_OK) fail_exit("contract.setup", "load of the good content failed");
+  if (superfriendo_set_input(m, 0u, 0x0001u, 2u) != SUPERFRIENDO_OK) fail_exit("contract.setup", "set_input failed");
+  if (superfriendo_advance(m, 4u, &p) != SUPERFRIENDO_OK || superfriendo_advance(m, 4u, &p) != SUPERFRIENDO_OK) {
     fail_exit("contract.setup", "advance failed");
   }
   return m;
 }
 
-static void destroy_checked(xkq_machine **m, const hook *h, const char *token) {
-  if (xkq_destroy(m) != XKQ_OK || *m != NULL) fail_exit(token, "destroy failed or did not clear the pointer");
+static void destroy_checked(superfriendo_machine **m, const hook *h, const char *token) {
+  if (superfriendo_destroy(m) != SUPERFRIENDO_OK || *m != NULL) fail_exit(token, "destroy failed or did not clear the pointer");
   if (h->live_bytes != 0u || h->allocs != h->frees || h->free_size_mismatches != 0u || hook_active_ptrs(h) != 0u) {
     fail_exit(token, "allocator not balanced after destroy: allocs=%" PRIu64 " frees=%" PRIu64 " live=%" PRIu64
                      " size_mismatches=%" PRIu64 " active=%" PRIu32,
@@ -586,8 +586,8 @@ static int refusal_twin(const uint8_t *good, uint32_t good_size, int diverge) {
   cause causes[6];
   hook ha;
   hook hb;
-  xkq_machine *a;
-  xkq_machine *b;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
   uint32_t i;
   uint32_t k;
 
@@ -630,15 +630,15 @@ static int refusal_twin(const uint8_t *good, uint32_t good_size, int diverge) {
     const cause *c = &causes[i];
     const char *refusal = NULL;
     hook before = ha;
-    xkq_status st;
+    superfriendo_status st;
     if (diverge && i == 0u) {
       /* control: A gets a SUCCESSFUL load of a valid variant at the refusal point */
-      st = xkq_load(a, variant, 32u, SEED, &refusal);
-      if (st != XKQ_OK) fail_exit("refusal.wrong-id", "control: the valid variant load returned %s", xkq_status_name(st));
+      st = superfriendo_load(a, variant, 32u, SEED, &refusal);
+      if (st != SUPERFRIENDO_OK) fail_exit("refusal.wrong-id", "control: the valid variant load returned %s", superfriendo_status_name(st));
     } else {
-      st = xkq_load(a, c->bytes, c->size, SEED, &refusal);
-      if ((st != XKQ_UNSUPPORTED && st != XKQ_INVALID_ARGUMENT) || refusal == NULL || strcmp(refusal, c->id) != 0) {
-        fail_exit("refusal.wrong-id", "%s: status %s refusal '%s', expected refusal '%s'", c->name, xkq_status_name(st),
+      st = superfriendo_load(a, c->bytes, c->size, SEED, &refusal);
+      if ((st != SUPERFRIENDO_UNSUPPORTED && st != SUPERFRIENDO_INVALID_ARGUMENT) || refusal == NULL || strcmp(refusal, c->id) != 0) {
+        fail_exit("refusal.wrong-id", "%s: status %s refusal '%s', expected refusal '%s'", c->name, superfriendo_status_name(st),
                   refusal != NULL ? refusal : "(null)", c->id);
       }
     }
@@ -656,48 +656,48 @@ static int refusal_twin(const uint8_t *good, uint32_t good_size, int diverge) {
   /* Unknown profile at create: UNSUPPORTED, static refusal id, *out untouched, no allocation. */
   {
     hook h;
-    xkq_allocator al;
-    xkq_machine *out = NULL;
+    superfriendo_allocator al;
+    superfriendo_machine *out = NULL;
     const char *refusal = NULL;
-    xkq_status st;
+    superfriendo_status st;
     hook_init(&h, HOOK_COUNTING);
     al = mk_alloc(&h);
-    st = xkq_create("unknown-profile", &al, &out, &refusal);
-    if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "profile.unsupported") != 0) {
-      fail_exit("refusal.wrong-id", "unknown profile: status %s refusal '%s'", xkq_status_name(st),
+    st = superfriendo_create("unknown-profile", &al, &out, &refusal);
+    if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "profile.unsupported") != 0) {
+      fail_exit("refusal.wrong-id", "unknown profile: status %s refusal '%s'", superfriendo_status_name(st),
                 refusal != NULL ? refusal : "(null)");
     }
     if (out != NULL || h.calls != 0u || h.allocs != 0u || h.live_bytes != 0u) {
       fail_exit("refusal.state-changed", "unknown profile: out=%p hook calls=%" PRIu64, (void *)out, h.calls);
     }
-    printf("refused: %s requested=%s supported=%s\n", refusal, "unknown-profile", XKQ_SUPPORTED_PROFILES);
+    printf("refused: %s requested=%s supported=%s\n", refusal, "unknown-profile", SUPERFRIENDO_SUPPORTED_PROFILES);
     printf("CASE create-unknown-profile ok\n");
   }
 
   /* A refused load on a fresh unloaded instance leaves it unloaded. */
   {
     hook h;
-    xkq_allocator al;
-    xkq_machine *m = NULL;
+    superfriendo_allocator al;
+    superfriendo_machine *m = NULL;
     const char *refusal = NULL;
-    xkq_progress p;
-    xkq_video_desc vd;
-    xkq_audio_desc ad;
+    superfriendo_progress p;
+    superfriendo_video_desc vd;
+    superfriendo_audio_desc ad;
     uint32_t needed;
     hook_init(&h, HOOK_COUNTING);
     al = mk_alloc(&h);
-    if (xkq_create("diag-l0", &al, &m, NULL) != XKQ_OK) fail_exit("contract.setup", "create failed");
-    if (xkq_load(m, badmagic, 32u, SEED, &refusal) != XKQ_UNSUPPORTED || refusal == NULL ||
+    if (superfriendo_create("diag-l0", &al, &m, NULL) != SUPERFRIENDO_OK) fail_exit("contract.setup", "create failed");
+    if (superfriendo_load(m, badmagic, 32u, SEED, &refusal) != SUPERFRIENDO_UNSUPPORTED || refusal == NULL ||
         strcmp(refusal, "content.magic") != 0) {
       fail_exit("refusal.wrong-id", "unloaded: bad magic was not refused as content.magic");
     }
-    if (xkq_advance(m, 4u, &p) != XKQ_BAD_STATE || xkq_set_input(m, 0u, 1u, 0u) != XKQ_BAD_STATE ||
-        xkq_read_video(m, &vd, NULL, 0u, &needed) != XKQ_BAD_STATE ||
-        xkq_read_audio(m, &ad, NULL, 0u, &needed) != XKQ_BAD_STATE) {
+    if (superfriendo_advance(m, 4u, &p) != SUPERFRIENDO_BAD_STATE || superfriendo_set_input(m, 0u, 1u, 0u) != SUPERFRIENDO_BAD_STATE ||
+        superfriendo_read_video(m, &vd, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE ||
+        superfriendo_read_audio(m, &ad, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE) {
       fail_exit("refusal.state-changed", "unloaded: a refused load left the instance usable");
     }
     /* and it can still be loaded afterwards */
-    if (xkq_load(m, good, good_size, SEED, &refusal) != XKQ_OK || xkq_advance(m, 4u, &p) != XKQ_OK) {
+    if (superfriendo_load(m, good, good_size, SEED, &refusal) != SUPERFRIENDO_OK || superfriendo_advance(m, 4u, &p) != SUPERFRIENDO_OK) {
       fail_exit("refusal.state-changed", "unloaded: a good load after the refusal did not work");
     }
     destroy_checked(&m, &h, "refusal.state-changed");
@@ -719,11 +719,11 @@ static void alloc_balanced(const hook *h, const char *where) {
 
 static int alloc_sweep(const uint8_t *good, uint32_t good_size, int mode) {
   hook h;
-  xkq_allocator al;
-  xkq_machine *m = NULL;
-  xkq_progress p;
-  xkq_video_desc vd;
-  xkq_audio_desc ad;
+  superfriendo_allocator al;
+  superfriendo_machine *m = NULL;
+  superfriendo_progress p;
+  superfriendo_video_desc vd;
+  superfriendo_audio_desc ad;
   uint8_t vbuf[SNAP_VIDEO_MAX];
   uint8_t abuf[SNAP_AUDIO_MAX];
   uint32_t needed;
@@ -732,7 +732,7 @@ static int alloc_sweep(const uint8_t *good, uint32_t good_size, int mode) {
   uint64_t n;
   uint32_t i;
   hook c0;
-  xkq_status st;
+  superfriendo_status st;
 
   if (good_size != 32u) {
     fprintf(stderr, "the good content must be 32 bytes, got %" PRIu32 "\n", good_size);
@@ -744,23 +744,23 @@ static int alloc_sweep(const uint8_t *good, uint32_t good_size, int mode) {
   hook_init(&h, mode);
   al = mk_alloc(&h);
   hook_arm(&h, 0u);
-  st = xkq_create("diag-l0", &al, &m, NULL);
-  if (st != XKQ_OK) fail_exit("alloc.status", "observation create returned %s", xkq_status_name(st));
+  st = superfriendo_create("diag-l0", &al, &m, NULL);
+  if (st != SUPERFRIENDO_OK) fail_exit("alloc.status", "observation create returned %s", superfriendo_status_name(st));
   n_create = h.calls;
   hook_arm(&h, 0u);
-  st = xkq_load(m, good, good_size, SEED, NULL);
-  if (st != XKQ_OK) fail_exit("alloc.status", "observation load returned %s", xkq_status_name(st));
+  st = superfriendo_load(m, good, good_size, SEED, NULL);
+  if (st != SUPERFRIENDO_OK) fail_exit("alloc.status", "observation load returned %s", superfriendo_status_name(st));
   n_load = h.calls;
   c0 = h;
   for (i = 0u; i < 4u; i++) {
-    if (xkq_advance(m, 4u, &p) != XKQ_OK) fail_exit("alloc.status", "observation advance failed");
-    if (xkq_set_input(m, 0u, 0x0003u, p.ticks) != XKQ_OK) fail_exit("alloc.status", "observation set_input failed");
-    if (xkq_read_video(m, &vd, NULL, 0u, &needed) != XKQ_OK || needed > sizeof vbuf ||
-        xkq_read_video(m, &vd, vbuf, needed, &needed) != XKQ_OK) {
+    if (superfriendo_advance(m, 4u, &p) != SUPERFRIENDO_OK) fail_exit("alloc.status", "observation advance failed");
+    if (superfriendo_set_input(m, 0u, 0x0003u, p.ticks) != SUPERFRIENDO_OK) fail_exit("alloc.status", "observation set_input failed");
+    if (superfriendo_read_video(m, &vd, NULL, 0u, &needed) != SUPERFRIENDO_OK || needed > sizeof vbuf ||
+        superfriendo_read_video(m, &vd, vbuf, needed, &needed) != SUPERFRIENDO_OK) {
       fail_exit("alloc.status", "observation video read failed");
     }
-    if (xkq_read_audio(m, &ad, NULL, 0u, &needed) != XKQ_OK || needed > sizeof abuf ||
-        xkq_read_audio(m, &ad, abuf, needed, &needed) != XKQ_OK) {
+    if (superfriendo_read_audio(m, &ad, NULL, 0u, &needed) != SUPERFRIENDO_OK || needed > sizeof abuf ||
+        superfriendo_read_audio(m, &ad, abuf, needed, &needed) != SUPERFRIENDO_OK) {
       fail_exit("alloc.status", "observation audio read failed");
     }
     if (!hook_same(&c0, &h)) {
@@ -769,7 +769,7 @@ static int alloc_sweep(const uint8_t *good, uint32_t good_size, int mode) {
                 c0.calls, h.calls, c0.allocs, h.allocs);
     }
   }
-  if (xkq_destroy(&m) != XKQ_OK || m != NULL) fail_exit("alloc.status", "observation destroy failed");
+  if (superfriendo_destroy(&m) != SUPERFRIENDO_OK || m != NULL) fail_exit("alloc.status", "observation destroy failed");
   alloc_balanced(&h, "after destroy in the observation run");
   printf("OBSERVED create=%" PRIu64 " load=%" PRIu64 " allocations; advance and reads allocate nothing\n", n_create, n_load);
 
@@ -778,18 +778,18 @@ static int alloc_sweep(const uint8_t *good, uint32_t good_size, int mode) {
     uint64_t inj0;
     hook before;
     const char *refusal = NULL;
-    xkq_machine *out = NULL;
+    superfriendo_machine *out = NULL;
     hook_arm(&h, n);
     inj0 = h.injected;
     before = h;
-    st = xkq_create("diag-l0", &al, &out, &refusal);
+    st = superfriendo_create("diag-l0", &al, &out, &refusal);
     if (h.injected != inj0 + 1u) {
-      if (st == XKQ_OK) (void)xkq_destroy(&out);
+      if (st == SUPERFRIENDO_OK) (void)superfriendo_destroy(&out);
       fail_exit("alloc.no-failure-observed", "create ordinal %" PRIu64 " was not failed by the hook (status %s)", n,
-                xkq_status_name(st));
+                superfriendo_status_name(st));
     }
-    if (st != XKQ_RESOURCE_EXHAUSTED || out != NULL || refusal != NULL) {
-      fail_exit("alloc.status", "create ordinal %" PRIu64 ": status %s out=%p", n, xkq_status_name(st), (void *)out);
+    if (st != SUPERFRIENDO_RESOURCE_EXHAUSTED || out != NULL || refusal != NULL) {
+      fail_exit("alloc.status", "create ordinal %" PRIu64 ": status %s out=%p", n, superfriendo_status_name(st), (void *)out);
     }
     if (h.live_bytes != before.live_bytes || h.allocs != before.allocs || h.frees != before.frees) {
       fail_exit("alloc.leak", "create ordinal %" PRIu64 " changed the allocator balance: live %" PRIu64 "->%" PRIu64, n,
@@ -805,8 +805,8 @@ static int alloc_sweep(const uint8_t *good, uint32_t good_size, int mode) {
     hook hb;
     hook before;
     uint64_t inj0;
-    xkq_machine *a;
-    xkq_machine *b;
+    superfriendo_machine *a;
+    superfriendo_machine *b;
     const char *refusal = NULL;
     hook_init(&h, mode);
     hook_init(&hb, HOOK_COUNTING);
@@ -816,13 +816,13 @@ static int alloc_sweep(const uint8_t *good, uint32_t good_size, int mode) {
     hook_arm(&h, n);
     inj0 = h.injected;
     before = h;
-    st = xkq_load(a, good, good_size, SEED, &refusal);
+    st = superfriendo_load(a, good, good_size, SEED, &refusal);
     if (h.injected != inj0 + 1u) {
       fail_exit("alloc.no-failure-observed", "load ordinal %" PRIu64 " was not failed by the hook (status %s)", n,
-                xkq_status_name(st));
+                superfriendo_status_name(st));
     }
-    if (st != XKQ_RESOURCE_EXHAUSTED || refusal != NULL) {
-      fail_exit("alloc.status", "load ordinal %" PRIu64 ": status %s refusal %s", n, xkq_status_name(st),
+    if (st != SUPERFRIENDO_RESOURCE_EXHAUSTED || refusal != NULL) {
+      fail_exit("alloc.status", "load ordinal %" PRIu64 ": status %s refusal %s", n, superfriendo_status_name(st),
                 refusal != NULL ? refusal : "(null)");
     }
     if (h.live_bytes != before.live_bytes || h.allocs != before.allocs || h.frees != before.frees) {
@@ -875,102 +875,102 @@ static int is_filled(const void *p, size_t n, uint8_t v) {
 
 static _Alignas(16) unsigned char g_sentinel_object[16];
 
-static xkq_machine *new_machine(hook *h) {
-  xkq_allocator al = mk_alloc(h);
-  xkq_machine *m = NULL;
-  CHECK(xkq_create("diag-l0", &al, &m, NULL) == XKQ_OK);
+static superfriendo_machine *new_machine(hook *h) {
+  superfriendo_allocator al = mk_alloc(h);
+  superfriendo_machine *m = NULL;
+  CHECK(superfriendo_create("diag-l0", &al, &m, NULL) == SUPERFRIENDO_OK);
   CHECK(m != NULL);
   return m;
 }
 
-static xkq_machine *new_loaded(hook *h, const uint8_t *c, uint32_t n) {
-  xkq_machine *m = new_machine(h);
-  CHECK(xkq_load(m, c, n, SEED, NULL) == XKQ_OK);
+static superfriendo_machine *new_loaded(hook *h, const uint8_t *c, uint32_t n) {
+  superfriendo_machine *m = new_machine(h);
+  CHECK(superfriendo_load(m, c, n, SEED, NULL) == SUPERFRIENDO_OK);
   return m;
 }
 
-static void finish(xkq_machine **m, hook *h) {
-  CHECK(xkq_destroy(m) == XKQ_OK);
+static void finish(superfriendo_machine **m, hook *h) {
+  CHECK(superfriendo_destroy(m) == SUPERFRIENDO_OK);
   CHECK(*m == NULL);
   CHECK(h->live_bytes == 0u && h->allocs == h->frees && h->free_size_mismatches == 0u && hook_active_ptrs(h) == 0u);
 }
 
 /* ---- S0 public-boundary contract cases ---- */
 
-static xkq_machine *new_s0_machine(hook *h) {
-  xkq_allocator al = mk_alloc(h);
-  xkq_machine *m = NULL;
-  xkq_status st = xkq_create("s0-ntsc-lorom", &al, &m, NULL);
-  if (st != XKQ_OK || m == NULL) fail_exit("s0.assertions", "S0 create returned %s", xkq_status_name(st));
+static superfriendo_machine *new_s0_machine(hook *h) {
+  superfriendo_allocator al = mk_alloc(h);
+  superfriendo_machine *m = NULL;
+  superfriendo_status st = superfriendo_create("s0-ntsc-lorom", &al, &m, NULL);
+  if (st != SUPERFRIENDO_OK || m == NULL) fail_exit("s0.assertions", "S0 create returned %s", superfriendo_status_name(st));
   return m;
 }
 
-static xkq_machine *new_s0_loaded(hook *h, const uint8_t *bytes, uint32_t size) {
-  xkq_machine *m = new_s0_machine(h);
-  xkq_status st = xkq_load(m, bytes, size, SEED, NULL);
-  if (st != XKQ_OK) fail_exit("s0.assertions", "S0 load returned %s", xkq_status_name(st));
+static superfriendo_machine *new_s0_loaded(hook *h, const uint8_t *bytes, uint32_t size) {
+  superfriendo_machine *m = new_s0_machine(h);
+  superfriendo_status st = superfriendo_load(m, bytes, size, SEED, NULL);
+  if (st != SUPERFRIENDO_OK) fail_exit("s0.assertions", "S0 load returned %s", superfriendo_status_name(st));
   return m;
 }
 
-static xkq_machine *new_s0_seed_loaded(hook *h, const uint8_t *bytes, uint32_t size, uint64_t seed) {
-  xkq_machine *m = new_s0_machine(h);
-  xkq_status st = xkq_load(m, bytes, size, seed, NULL);
-  if (st != XKQ_OK) fail_exit("s0.assertions", "S0 load returned %s", xkq_status_name(st));
+static superfriendo_machine *new_s0_seed_loaded(hook *h, const uint8_t *bytes, uint32_t size, uint64_t seed) {
+  superfriendo_machine *m = new_s0_machine(h);
+  superfriendo_status st = superfriendo_load(m, bytes, size, seed, NULL);
+  if (st != SUPERFRIENDO_OK) fail_exit("s0.assertions", "S0 load returned %s", superfriendo_status_name(st));
   return m;
 }
 
-static void s0_finish(xkq_machine **m, hook *h) {
-  xkq_status st = xkq_destroy(m);
-  if (st != XKQ_OK || *m != NULL || h->live_bytes != 0u || h->allocs != h->frees ||
+static void s0_finish(superfriendo_machine **m, hook *h) {
+  superfriendo_status st = superfriendo_destroy(m);
+  if (st != SUPERFRIENDO_OK || *m != NULL || h->live_bytes != 0u || h->allocs != h->frees ||
       h->free_size_mismatches != 0u || hook_active_ptrs(h) != 0u) {
     fail_exit("s0.assertions", "S0 destroy/free-size accounting failed: status=%s allocs=%" PRIu64
                                " frees=%" PRIu64 " live=%" PRIu64 " size_mismatches=%" PRIu64
                                " active=%" PRIu32,
-              xkq_status_name(st), h->allocs, h->frees, h->live_bytes, h->free_size_mismatches,
+              superfriendo_status_name(st), h->allocs, h->frees, h->live_bytes, h->free_size_mismatches,
               hook_active_ptrs(h));
   }
 }
 
-static void s0_queue_test_pad(xkq_machine *m) {
-  xkq_status st = xkq_set_input(m, 0u, 0x0A52u, 47352u);
-  if (st != XKQ_OK) fail_exit("s0.assertions", "S0 test input queue returned %s", xkq_status_name(st));
+static void s0_queue_test_pad(superfriendo_machine *m) {
+  superfriendo_status st = superfriendo_set_input(m, 0u, 0x0A52u, 47352u);
+  if (st != SUPERFRIENDO_OK) fail_exit("s0.assertions", "S0 test input queue returned %s", superfriendo_status_name(st));
 }
 
-static int s0_progress_equal(const xkq_progress *a, const xkq_progress *b) {
+static int s0_progress_equal(const superfriendo_progress *a, const superfriendo_progress *b) {
   return a->ticks == b->ticks && a->frames == b->frames && a->events_applied == b->events_applied &&
          a->latch_xor == b->latch_xor && a->scratch_lo == b->scratch_lo && a->scratch_hi == b->scratch_hi &&
          a->audio_samples_total == b->audio_samples_total && a->time_consumed == b->time_consumed;
 }
 
-static void s0_read_report(const xkq_machine *m, uint8_t report[XKQ_S0_REPORT_BYTES]) {
+static void s0_read_report(const superfriendo_machine *m, uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES]) {
   uint32_t needed = 0xDEADBEEFu;
-  xkq_status st = xkq_read_report(m, NULL, 0u, &needed);
-  if (st != XKQ_OK || needed != XKQ_S0_REPORT_BYTES) {
-    fail_exit("s0.assertions", "S0 report query returned %s / %" PRIu32, xkq_status_name(st), needed);
+  superfriendo_status st = superfriendo_read_report(m, NULL, 0u, &needed);
+  if (st != SUPERFRIENDO_OK || needed != SUPERFRIENDO_S0_REPORT_BYTES) {
+    fail_exit("s0.assertions", "S0 report query returned %s / %" PRIu32, superfriendo_status_name(st), needed);
   }
   needed = 0xDEADBEEFu;
-  st = xkq_read_report(m, report, XKQ_S0_REPORT_BYTES, &needed);
-  if (st != XKQ_OK || needed != XKQ_S0_REPORT_BYTES) {
-    fail_exit("s0.assertions", "S0 report copy returned %s / %" PRIu32, xkq_status_name(st), needed);
+  st = superfriendo_read_report(m, report, SUPERFRIENDO_S0_REPORT_BYTES, &needed);
+  if (st != SUPERFRIENDO_OK || needed != SUPERFRIENDO_S0_REPORT_BYTES) {
+    fail_exit("s0.assertions", "S0 report copy returned %s / %" PRIu32, superfriendo_status_name(st), needed);
   }
 }
 
-static int s0_video_desc_equal(const xkq_video_desc *a, const xkq_video_desc *b) {
+static int s0_video_desc_equal(const superfriendo_video_desc *a, const superfriendo_video_desc *b) {
   return a->width == b->width && a->height == b->height && a->format == b->format && a->stride == b->stride &&
          a->field == b->field && a->region == b->region && a->time_consumed == b->time_consumed;
 }
 
 /* Compare caller-visible machine observations after equal work, including the actual guest-owned
  * WRAM report and independently counted silent S0 sample chunks. */
-static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, const char *where) {
-  xkq_progress pa;
-  xkq_progress pb;
-  xkq_video_desc va;
-  xkq_video_desc vb;
-  xkq_audio_desc aa;
-  xkq_audio_desc ab;
-  uint8_t ra[XKQ_S0_REPORT_BYTES];
-  uint8_t rb[XKQ_S0_REPORT_BYTES];
+static void s0_advance_twins(superfriendo_machine *a, superfriendo_machine *b, uint64_t units, const char *where) {
+  superfriendo_progress pa;
+  superfriendo_progress pb;
+  superfriendo_video_desc va;
+  superfriendo_video_desc vb;
+  superfriendo_audio_desc aa;
+  superfriendo_audio_desc ab;
+  uint8_t ra[SUPERFRIENDO_S0_REPORT_BYTES];
+  uint8_t rb[SUPERFRIENDO_S0_REPORT_BYTES];
   uint8_t *video_a = NULL;
   uint8_t *video_b = NULL;
   uint8_t audio_a[8192];
@@ -990,22 +990,22 @@ static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, con
   uint64_t bytes_a;
   uint64_t bytes_b;
   uint32_t i;
-  xkq_status sa = xkq_advance(a, units, &pa);
-  xkq_status sb = xkq_advance(b, units, &pb);
-  if (sa != XKQ_OK || sb != XKQ_OK || !s0_progress_equal(&pa, &pb)) {
+  superfriendo_status sa = superfriendo_advance(a, units, &pa);
+  superfriendo_status sb = superfriendo_advance(b, units, &pb);
+  if (sa != SUPERFRIENDO_OK || sb != SUPERFRIENDO_OK || !s0_progress_equal(&pa, &pb)) {
     fail_exit("s0.assertions", "%s: progress differs after equal S0 advance (%s/%s, ticks=%" PRIu64 "/%" PRIu64 ")",
-              where, xkq_status_name(sa), xkq_status_name(sb), pa.ticks, pb.ticks);
+              where, superfriendo_status_name(sa), superfriendo_status_name(sb), pa.ticks, pb.ticks);
   }
   memset(&va, SENTINEL_BYTE, sizeof va);
   memset(&vb, SENTINEL_BYTE, sizeof vb);
-  sa = xkq_read_video(a, &va, NULL, 0u, &video_na);
-  sb = xkq_read_video(b, &vb, NULL, 0u, &video_nb);
+  sa = superfriendo_read_video(a, &va, NULL, 0u, &video_na);
+  sb = superfriendo_read_video(b, &vb, NULL, 0u, &video_nb);
   if (sa != sb || video_na != video_nb || !s0_video_desc_equal(&va, &vb) ||
-      (sa != XKQ_OK && sa != XKQ_BAD_STATE)) {
+      (sa != SUPERFRIENDO_OK && sa != SUPERFRIENDO_BAD_STATE)) {
     fail_exit("s0.view-state", "%s: video query status, descriptor, or size differed (%s/%s, bytes=%" PRIu32 "/%" PRIu32 ")",
-              where, xkq_status_name(sa), xkq_status_name(sb), video_na, video_nb);
+              where, superfriendo_status_name(sa), superfriendo_status_name(sb), video_na, video_nb);
   }
-  if (sa == XKQ_OK) {
+  if (sa == SUPERFRIENDO_OK) {
     if (video_na == 0u || video_na > 1024u * 1024u) {
       fail_exit("s0.view-state", "%s: implausible S0 video copy size %" PRIu32, where, video_na);
     }
@@ -1014,10 +1014,10 @@ static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, con
     if (video_a == NULL || video_b == NULL) fail_exit("s0.assertions", "%s: test video allocation failed", where);
     memset(video_a, SENTINEL_BYTE, video_na);
     memset(video_b, SENTINEL_BYTE, video_nb);
-    sa = xkq_read_video(a, &va, video_a, video_na, &video_copy_a);
-    sb = xkq_read_video(b, &vb, video_b, video_nb, &video_copy_b);
+    sa = superfriendo_read_video(a, &va, video_a, video_na, &video_copy_a);
+    sb = superfriendo_read_video(b, &vb, video_b, video_nb, &video_copy_b);
     if (strcmp(where, "stream-alias-control") == 0 && video_na != 0u) video_a[0] ^= 1u;
-    if (sa != XKQ_OK || sb != XKQ_OK || video_copy_a != video_na || video_copy_b != video_nb ||
+    if (sa != SUPERFRIENDO_OK || sb != SUPERFRIENDO_OK || video_copy_a != video_na || video_copy_b != video_nb ||
         !s0_video_desc_equal(&va, &vb) || memcmp(video_a, video_b, video_na) != 0) {
       fail_exit("s0.view-state", "%s: video copy status, descriptor, size, or raw bytes differed", where);
     }
@@ -1025,8 +1025,8 @@ static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, con
   s0_read_report(a, ra);
   s0_read_report(b, rb);
   if (memcmp(ra, rb, sizeof ra) != 0) fail_exit("s0.assertions", "%s: actual WRAM reports differ", where);
-  sa = xkq_read_audio(a, &aa, NULL, 0u, &na);
-  sb = xkq_read_audio(b, &ab, NULL, 0u, &nb);
+  sa = superfriendo_read_audio(a, &aa, NULL, 0u, &na);
+  sb = superfriendo_read_audio(b, &ab, NULL, 0u, &nb);
   samples_a = s0_audio_reference_total(pa.ticks);
   samples_b = s0_audio_reference_total(pb.ticks);
   start_a = s0_audio_reference_total(pa.ticks - pa.time_consumed);
@@ -1036,17 +1036,17 @@ static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, con
   }
   bytes_a = (samples_a - start_a) * 4u;
   bytes_b = (samples_b - start_b) * 4u;
-  if (sa != XKQ_OK || sb != XKQ_OK || bytes_a > sizeof audio_a || bytes_b > sizeof audio_b ||
+  if (sa != SUPERFRIENDO_OK || sb != SUPERFRIENDO_OK || bytes_a > sizeof audio_a || bytes_b > sizeof audio_b ||
       na != bytes_a || nb != bytes_b || pa.audio_samples_total != samples_a || pb.audio_samples_total != samples_b ||
-      aa.rate != XKQ_S0_AUDIO_RATE_HZ || ab.rate != XKQ_S0_AUDIO_RATE_HZ || aa.channels != 2u || ab.channels != 2u ||
-      aa.format != XKQ_AUDIO_FORMAT_S16LE_STEREO || ab.format != XKQ_AUDIO_FORMAT_S16LE_STEREO ||
+      aa.rate != SUPERFRIENDO_S0_AUDIO_RATE_HZ || ab.rate != SUPERFRIENDO_S0_AUDIO_RATE_HZ || aa.channels != 2u || ab.channels != 2u ||
+      aa.format != SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO || ab.format != SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO ||
       aa.samples != samples_a - start_a || ab.samples != samples_b - start_b ||
       aa.time_consumed != pa.time_consumed || ab.time_consumed != pb.time_consumed) {
     fail_exit("s0.audio-count", "%s: audio descriptors differ from the independent actual-interval count", where);
   }
-  sa = xkq_read_audio(a, &aa, audio_a, na, &copy_a);
-  sb = xkq_read_audio(b, &ab, audio_b, nb, &copy_b);
-  if (sa != XKQ_OK || sb != XKQ_OK || copy_a != na || copy_b != nb ||
+  sa = superfriendo_read_audio(a, &aa, audio_a, na, &copy_a);
+  sb = superfriendo_read_audio(b, &ab, audio_b, nb, &copy_b);
+  if (sa != SUPERFRIENDO_OK || sb != SUPERFRIENDO_OK || copy_a != na || copy_b != nb ||
       memcmp(audio_a, audio_b, copy_a) != 0) {
     fail_exit("s0.audio-count", "%s: equal S0 advances returned different audio bytes", where);
   }
@@ -1060,12 +1060,12 @@ static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, con
   s0_read_report(a, ra);
   if (memcmp(ra, rb, sizeof ra) != 0) fail_exit("s0.assertions", "%s: report depended on a caller buffer", where);
   memset(audio_a, SENTINEL_BYTE, copy_a);
-  if (xkq_read_audio(a, &aa, audio_a, na, &copy_a) != XKQ_OK || copy_a != na || memcmp(audio_a, audio_b, na) != 0) {
+  if (superfriendo_read_audio(a, &aa, audio_a, na, &copy_a) != SUPERFRIENDO_OK || copy_a != na || memcmp(audio_a, audio_b, na) != 0) {
     fail_exit("s0.audio-count", "%s: audio depended on a caller buffer", where);
   }
   if (video_a != NULL) {
     memset(video_a, SENTINEL_BYTE, video_na);
-    if (xkq_read_video(a, &va, video_a, video_na, &video_copy_a) != XKQ_OK || video_copy_a != video_na ||
+    if (superfriendo_read_video(a, &va, video_a, video_na, &video_copy_a) != SUPERFRIENDO_OK || video_copy_a != video_na ||
         memcmp(video_a, video_b, video_na) != 0) {
       fail_exit("s0.view-state", "%s: video depended on a caller buffer", where);
     }
@@ -1074,9 +1074,9 @@ static void s0_advance_twins(xkq_machine *a, xkq_machine *b, uint64_t units, con
   free(video_b);
 }
 
-static void s0_expect_report(const uint8_t report[XKQ_S0_REPORT_BYTES], uint16_t verdict, uint16_t failure_bits,
+static void s0_expect_report(const uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES], uint16_t verdict, uint16_t failure_bits,
                              const char *where) {
-  if (report[0] != XKQ_S0_REPORT_VERSION || report_u16le(report, 1u) != verdict ||
+  if (report[0] != SUPERFRIENDO_S0_REPORT_VERSION || report_u16le(report, 1u) != verdict ||
       report_u16le(report, 3u) != failure_bits) {
     fail_exit("s0.assertions", "%s: unexpected guest WRAM report v%u %04" PRIx32 "/%04" PRIx32, where,
               report[0], report_u16le(report, 1u), report_u16le(report, 3u));
@@ -1091,14 +1091,14 @@ static void s0_expect_report(const uint8_t report[XKQ_S0_REPORT_BYTES], uint16_t
 
 static void s0_case_report_before_load(void) {
   hook h;
-  xkq_machine *m;
-  uint8_t report[XKQ_S0_REPORT_BYTES];
+  superfriendo_machine *m;
+  uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
   uint32_t needed = 0xDEADBEEFu;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_machine(&h);
   memset(report, SENTINEL_BYTE, sizeof report);
-  if (xkq_read_report(m, NULL, 0u, &needed) != XKQ_BAD_STATE || needed != 0xDEADBEEFu ||
-      xkq_read_report(m, report, sizeof report, &needed) != XKQ_BAD_STATE || needed != 0xDEADBEEFu ||
+  if (superfriendo_read_report(m, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE || needed != 0xDEADBEEFu ||
+      superfriendo_read_report(m, report, sizeof report, &needed) != SUPERFRIENDO_BAD_STATE || needed != 0xDEADBEEFu ||
       !is_filled(report, sizeof report, SENTINEL_BYTE)) {
     fail_exit("s0.assertions", "report before load changed caller outputs or returned the wrong status");
   }
@@ -1107,12 +1107,12 @@ static void s0_case_report_before_load(void) {
 
 static void s0_case_report_size_query(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint32_t needed = 0xDEADBEEFu;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_loaded(&h, good, size);
-  if (xkq_advance(m, 10000u, &(xkq_progress){0}) != XKQ_OK ||
-      xkq_read_report(m, NULL, 0u, &needed) != XKQ_OK || needed != XKQ_S0_REPORT_BYTES) {
+  if (superfriendo_advance(m, 10000u, &(superfriendo_progress){0}) != SUPERFRIENDO_OK ||
+      superfriendo_read_report(m, NULL, 0u, &needed) != SUPERFRIENDO_OK || needed != SUPERFRIENDO_S0_REPORT_BYTES) {
     fail_exit("s0.assertions", "report size query did not publish exactly the fixed report size");
   }
   s0_finish(&m, &h);
@@ -1120,12 +1120,12 @@ static void s0_case_report_size_query(const uint8_t *good, uint32_t size) {
 
 static void s0_case_report_null_capacity(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint32_t needed = 0xDEADBEEFu;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_loaded(&h, good, size);
-  if (xkq_advance(m, 10000u, &(xkq_progress){0}) != XKQ_OK ||
-      xkq_read_report(m, NULL, 1u, &needed) != XKQ_INVALID_ARGUMENT || needed != 0xDEADBEEFu) {
+  if (superfriendo_advance(m, 10000u, &(superfriendo_progress){0}) != SUPERFRIENDO_OK ||
+      superfriendo_read_report(m, NULL, 1u, &needed) != SUPERFRIENDO_INVALID_ARGUMENT || needed != 0xDEADBEEFu) {
     fail_exit("s0.assertions", "null report buffer with capacity did not preserve needed");
   }
   s0_finish(&m, &h);
@@ -1133,15 +1133,15 @@ static void s0_case_report_null_capacity(const uint8_t *good, uint32_t size) {
 
 static void s0_case_report_undersized(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
-  uint8_t report[XKQ_S0_REPORT_BYTES];
+  superfriendo_machine *m;
+  uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
   uint32_t needed = 0xDEADBEEFu;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_loaded(&h, good, size);
-  if (xkq_advance(m, 10000u, &(xkq_progress){0}) != XKQ_OK) fail_exit("s0.assertions", "S0 advance failed");
+  if (superfriendo_advance(m, 10000u, &(superfriendo_progress){0}) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "S0 advance failed");
   memset(report, SENTINEL_BYTE, sizeof report);
-  if (xkq_read_report(m, report, XKQ_S0_REPORT_BYTES - 1u, &needed) != XKQ_BUFFER_TOO_SMALL ||
-      needed != XKQ_S0_REPORT_BYTES || !is_filled(report, sizeof report, SENTINEL_BYTE)) {
+  if (superfriendo_read_report(m, report, SUPERFRIENDO_S0_REPORT_BYTES - 1u, &needed) != SUPERFRIENDO_BUFFER_TOO_SMALL ||
+      needed != SUPERFRIENDO_S0_REPORT_BYTES || !is_filled(report, sizeof report, SENTINEL_BYTE)) {
     fail_exit("s0.assertions", "undersized report copy did not report size while preserving buffer");
   }
   s0_finish(&m, &h);
@@ -1149,12 +1149,12 @@ static void s0_case_report_undersized(const uint8_t *good, uint32_t size) {
 
 static void s0_case_report_idempotent(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
-  uint8_t first[XKQ_S0_REPORT_BYTES];
-  uint8_t second[XKQ_S0_REPORT_BYTES];
+  superfriendo_machine *m;
+  uint8_t first[SUPERFRIENDO_S0_REPORT_BYTES];
+  uint8_t second[SUPERFRIENDO_S0_REPORT_BYTES];
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_loaded(&h, good, size);
-  if (xkq_advance(m, 10000u, &(xkq_progress){0}) != XKQ_OK) fail_exit("s0.assertions", "S0 advance failed");
+  if (superfriendo_advance(m, 10000u, &(superfriendo_progress){0}) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "S0 advance failed");
   s0_read_report(m, first);
   s0_read_report(m, second);
   if (memcmp(first, second, sizeof first) != 0) fail_exit("s0.assertions", "repeated report reads were not idempotent");
@@ -1163,12 +1163,12 @@ static void s0_case_report_idempotent(const uint8_t *good, uint32_t size) {
 
 static void s0_case_wram_before_load(void) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint8_t buf[4];
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_machine(&h);
   memset(buf, SENTINEL_BYTE, sizeof buf);
-  if (xkq_read_wram(m, 0u, buf, sizeof buf) != XKQ_BAD_STATE || !is_filled(buf, sizeof buf, SENTINEL_BYTE)) {
+  if (superfriendo_read_wram(m, 0u, buf, sizeof buf) != SUPERFRIENDO_BAD_STATE || !is_filled(buf, sizeof buf, SENTINEL_BYTE)) {
     fail_exit("s0.assertions", "wram read before load changed the buffer or returned the wrong status");
   }
   s0_finish(&m, &h);
@@ -1176,29 +1176,29 @@ static void s0_case_wram_before_load(void) {
 
 static void s0_case_wram_bounds(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
-  uint8_t report[XKQ_S0_REPORT_BYTES];
-  uint8_t win[XKQ_S0_REPORT_BYTES];
+  superfriendo_machine *m;
+  uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
+  uint8_t win[SUPERFRIENDO_S0_REPORT_BYTES];
   uint8_t buf[4];
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_loaded(&h, good, size);
-  if (xkq_advance(m, 200000u, &(xkq_progress){0}) != XKQ_OK) fail_exit("s0.assertions", "S0 advance failed");
+  if (superfriendo_advance(m, 200000u, &(superfriendo_progress){0}) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "S0 advance failed");
   s0_read_report(m, report);
   /* the report block is WRAM $7E:1F00, so a WRAM window at offset 0x1F00 must equal it */
-  if (xkq_read_wram(m, 0x1F00u, win, sizeof win) != XKQ_OK || memcmp(win, report, sizeof win) != 0) {
+  if (superfriendo_read_wram(m, 0x1F00u, win, sizeof win) != SUPERFRIENDO_OK || memcmp(win, report, sizeof win) != 0) {
     fail_exit("s0.assertions", "wram window at 0x1F00 differs from the guest report");
   }
   memset(buf, SENTINEL_BYTE, sizeof buf);
-  if (xkq_read_wram(m, XKQ_S0_WRAM_BYTES - 4u, buf, 4u) != XKQ_OK) {
+  if (superfriendo_read_wram(m, SUPERFRIENDO_S0_WRAM_BYTES - 4u, buf, 4u) != SUPERFRIENDO_OK) {
     fail_exit("s0.assertions", "wram read of the last four bytes was refused");
   }
   memset(buf, SENTINEL_BYTE, sizeof buf);
-  if (xkq_read_wram(m, XKQ_S0_WRAM_BYTES - 3u, buf, 4u) != XKQ_INVALID_ARGUMENT ||
-      xkq_read_wram(m, XKQ_S0_WRAM_BYTES, buf, 1u) != XKQ_INVALID_ARGUMENT ||
-      xkq_read_wram(m, 0xFFFFFFFFu, buf, 4u) != XKQ_INVALID_ARGUMENT ||
-      xkq_read_wram(m, 0u, buf, 0u) != XKQ_INVALID_ARGUMENT ||
-      xkq_read_wram(m, 0u, NULL, 4u) != XKQ_INVALID_ARGUMENT ||
-      xkq_read_wram(NULL, 0u, buf, 4u) != XKQ_INVALID_ARGUMENT ||
+  if (superfriendo_read_wram(m, SUPERFRIENDO_S0_WRAM_BYTES - 3u, buf, 4u) != SUPERFRIENDO_INVALID_ARGUMENT ||
+      superfriendo_read_wram(m, SUPERFRIENDO_S0_WRAM_BYTES, buf, 1u) != SUPERFRIENDO_INVALID_ARGUMENT ||
+      superfriendo_read_wram(m, 0xFFFFFFFFu, buf, 4u) != SUPERFRIENDO_INVALID_ARGUMENT ||
+      superfriendo_read_wram(m, 0u, buf, 0u) != SUPERFRIENDO_INVALID_ARGUMENT ||
+      superfriendo_read_wram(m, 0u, NULL, 4u) != SUPERFRIENDO_INVALID_ARGUMENT ||
+      superfriendo_read_wram(NULL, 0u, buf, 4u) != SUPERFRIENDO_INVALID_ARGUMENT ||
       !is_filled(buf, sizeof buf, SENTINEL_BYTE)) {
     fail_exit("s0.assertions", "wram read accepted a bad range or argument, or touched the buffer");
   }
@@ -1207,36 +1207,36 @@ static void s0_case_wram_bounds(const uint8_t *good, uint32_t size) {
 
 static void s0_case_unloaded_lifecycle(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
-  xkq_progress progress;
-  xkq_video_desc video;
-  xkq_audio_desc audio;
+  superfriendo_machine *m;
+  superfriendo_progress progress;
+  superfriendo_video_desc video;
+  superfriendo_audio_desc audio;
   uint32_t needed = 0xDEADBEEFu;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_machine(&h);
   SENT(progress);
-  if (xkq_advance(m, 1u, &progress) != XKQ_BAD_STATE || !UNTOUCHED(progress)) {
+  if (superfriendo_advance(m, 1u, &progress) != SUPERFRIENDO_BAD_STATE || !UNTOUCHED(progress)) {
     fail_exit("s0.assertions", "advance before S0 load changed progress or returned the wrong status");
   }
   SENT(video);
   needed = 0xDEADBEEFu;
-  if (xkq_read_video(m, &video, NULL, 0u, &needed) != XKQ_BAD_STATE || !UNTOUCHED(video) ||
+  if (superfriendo_read_video(m, &video, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE || !UNTOUCHED(video) ||
       needed != 0xDEADBEEFu) {
     fail_exit("s0.assertions", "video read before S0 load changed outputs or returned the wrong status");
   }
   SENT(audio);
   needed = 0xDEADBEEFu;
-  if (xkq_read_audio(m, &audio, NULL, 0u, &needed) != XKQ_BAD_STATE || !UNTOUCHED(audio) ||
+  if (superfriendo_read_audio(m, &audio, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE || !UNTOUCHED(audio) ||
       needed != 0xDEADBEEFu) {
     fail_exit("s0.assertions", "audio read before S0 load changed outputs or returned the wrong status");
   }
-  if (xkq_load(m, good, size, SEED, NULL) != XKQ_OK || xkq_advance(m, 1u, &progress) != XKQ_OK ||
+  if (superfriendo_load(m, good, size, SEED, NULL) != SUPERFRIENDO_OK || superfriendo_advance(m, 1u, &progress) != SUPERFRIENDO_OK ||
       progress.ticks == 0u) {
     fail_exit("s0.assertions", "S0 load/advance after pre-load refusals did not work");
   }
   SENT(video);
   needed = 0xDEADBEEFu;
-  if (xkq_read_video(m, &video, NULL, 0u, &needed) != XKQ_BAD_STATE || !UNTOUCHED(video) ||
+  if (superfriendo_read_video(m, &video, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE || !UNTOUCHED(video) ||
       needed != 0xDEADBEEFu) {
     fail_exit("s0.assertions", "S0 video became readable before the first completed frame");
   }
@@ -1247,8 +1247,8 @@ static void s0_case_advance_null_output(const uint8_t *good, uint32_t size) {
   hook ha;
   hook hb;
   hook before;
-  xkq_machine *a;
-  xkq_machine *b;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
   hook_init(&ha, HOOK_COUNTING);
   hook_init(&hb, HOOK_COUNTING);
   a = new_s0_loaded(&ha, good, size);
@@ -1257,7 +1257,7 @@ static void s0_case_advance_null_output(const uint8_t *good, uint32_t size) {
   s0_queue_test_pad(b);
   s0_advance_twins(a, b, 10000u, "before null progress output");
   before = ha;
-  if (xkq_advance(a, 1u, NULL) != XKQ_INVALID_ARGUMENT || !hook_same(&before, &ha)) {
+  if (superfriendo_advance(a, 1u, NULL) != SUPERFRIENDO_INVALID_ARGUMENT || !hook_same(&before, &ha)) {
     fail_exit("s0.assertions", "null S0 progress output was not refused without allocator changes");
   }
   s0_advance_twins(a, b, 1u, "after null progress output");
@@ -1269,25 +1269,25 @@ static void s0_case_advance_null_output(const uint8_t *good, uint32_t size) {
 static void s0_case_video_copy_boundaries(const uint8_t *good, uint32_t size) {
   hook h;
   hook before_reads;
-  xkq_machine *m;
-  xkq_progress progress;
-  xkq_video_desc queried;
-  xkq_video_desc desc;
+  superfriendo_machine *m;
+  superfriendo_progress progress;
+  superfriendo_video_desc queried;
+  superfriendo_video_desc desc;
   uint32_t needed = 0xDEADBEEFu;
   uint32_t copied = 0xDEADBEEFu;
   uint8_t *video;
   uint8_t *repeat;
-  xkq_status st;
+  superfriendo_status st;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_loaded(&h, good, size);
-  if (xkq_advance(m, 100000u, &progress) != XKQ_OK || progress.frames == 0u) {
+  if (superfriendo_advance(m, 100000u, &progress) != SUPERFRIENDO_OK || progress.frames == 0u) {
     fail_exit("s0.assertions", "S0 did not complete a frame for video copy-out checks");
   }
   SENT(queried);
-  if (xkq_read_video(m, &queried, NULL, 0u, &needed) != XKQ_OK || needed == 0u ||
+  if (superfriendo_read_video(m, &queried, NULL, 0u, &needed) != SUPERFRIENDO_OK || needed == 0u ||
       queried.width == 0u || queried.height == 0u || queried.stride != queried.width * 2u ||
-      queried.format != XKQ_VIDEO_FORMAT_15BIT_LE || queried.field != XKQ_VIDEO_FIELD_NONINTERLACED ||
-      queried.region != XKQ_VIDEO_REGION_NTSC || needed != queried.stride * queried.height ||
+      queried.format != SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE || queried.field != SUPERFRIENDO_VIDEO_FIELD_NONINTERLACED ||
+      queried.region != SUPERFRIENDO_VIDEO_REGION_NTSC || needed != queried.stride * queried.height ||
       needed > 1024u * 1024u) {
     fail_exit("s0.view-state", "S0 video size query returned an invalid public descriptor or size");
   }
@@ -1299,23 +1299,23 @@ static void s0_case_video_copy_boundaries(const uint8_t *good, uint32_t size) {
   before_reads = h;
   SENT(desc);
   needed = 0xDEADBEEFu;
-  st = xkq_read_video(m, &desc, NULL, 1u, &needed);
-  if (st != XKQ_INVALID_ARGUMENT || !UNTOUCHED(desc) || needed != 0xDEADBEEFu) {
+  st = superfriendo_read_video(m, &desc, NULL, 1u, &needed);
+  if (st != SUPERFRIENDO_INVALID_ARGUMENT || !UNTOUCHED(desc) || needed != 0xDEADBEEFu) {
     fail_exit("s0.view-state", "null S0 video buffer with capacity changed a sentinel or returned the wrong status");
   }
   SENT(desc);
   needed = 0xDEADBEEFu;
-  st = xkq_read_video(m, &desc, video, queried.stride * queried.height - 1u, &needed);
-  if (st != XKQ_BUFFER_TOO_SMALL || needed != queried.stride * queried.height || !UNTOUCHED(desc) ||
+  st = superfriendo_read_video(m, &desc, video, queried.stride * queried.height - 1u, &needed);
+  if (st != SUPERFRIENDO_BUFFER_TOO_SMALL || needed != queried.stride * queried.height || !UNTOUCHED(desc) ||
       !is_filled(video, queried.stride * queried.height, SENTINEL_BYTE)) {
     fail_exit("s0.view-state", "undersized S0 video copy changed its descriptor or buffer sentinel");
   }
   copied = 0xDEADBEEFu;
-  if (xkq_read_video(m, &desc, video, needed, &copied) != XKQ_OK || copied != needed ||
+  if (superfriendo_read_video(m, &desc, video, needed, &copied) != SUPERFRIENDO_OK || copied != needed ||
       !s0_video_desc_equal(&queried, &desc)) {
     fail_exit("s0.view-state", "exact S0 video copy did not return its queried descriptor and size");
   }
-  if (xkq_read_video(m, &desc, repeat, copied, &needed) != XKQ_OK || needed != copied ||
+  if (superfriendo_read_video(m, &desc, repeat, copied, &needed) != SUPERFRIENDO_OK || needed != copied ||
       !s0_video_desc_equal(&queried, &desc) || memcmp(video, repeat, copied) != 0) {
     fail_exit("s0.view-state", "repeated S0 video copies changed descriptor or raw bytes");
   }
@@ -1328,10 +1328,10 @@ static void s0_case_video_copy_boundaries(const uint8_t *good, uint32_t size) {
 static void s0_case_audio_copy_boundaries(const uint8_t *good, uint32_t size) {
   hook h;
   hook before_reads;
-  xkq_machine *m;
-  xkq_progress progress;
-  xkq_audio_desc queried;
-  xkq_audio_desc desc;
+  superfriendo_machine *m;
+  superfriendo_progress progress;
+  superfriendo_audio_desc queried;
+  superfriendo_audio_desc desc;
   uint8_t audio[8192];
   uint8_t repeat[8192];
   uint32_t needed = 0xDEADBEEFu;
@@ -1341,14 +1341,14 @@ static void s0_case_audio_copy_boundaries(const uint8_t *good, uint32_t size) {
   uint32_t i;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_loaded(&h, good, size);
-  if (xkq_advance(m, 100000u, &progress) != XKQ_OK) fail_exit("s0.assertions", "S0 advance failed for audio copy-out checks");
+  if (superfriendo_advance(m, 100000u, &progress) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "S0 advance failed for audio copy-out checks");
   samples = s0_audio_reference_total(progress.ticks);
   start = s0_audio_reference_total(progress.ticks - progress.time_consumed);
   SENT(queried);
-  if (xkq_read_audio(m, &queried, NULL, 0u, &needed) != XKQ_OK || samples < start || samples == start ||
+  if (superfriendo_read_audio(m, &queried, NULL, 0u, &needed) != SUPERFRIENDO_OK || samples < start || samples == start ||
       needed != (samples - start) * 4u || queried.samples != samples - start ||
-      queried.rate != XKQ_S0_AUDIO_RATE_HZ || queried.channels != 2u ||
-      queried.format != XKQ_AUDIO_FORMAT_S16LE_STEREO || queried.time_consumed != progress.time_consumed ||
+      queried.rate != SUPERFRIENDO_S0_AUDIO_RATE_HZ || queried.channels != 2u ||
+      queried.format != SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO || queried.time_consumed != progress.time_consumed ||
       needed > sizeof audio) {
     fail_exit("s0.audio-count", "S0 audio size query did not match the independent silent-count interval");
   }
@@ -1357,23 +1357,23 @@ static void s0_case_audio_copy_boundaries(const uint8_t *good, uint32_t size) {
   before_reads = h;
   SENT(desc);
   needed = 0xDEADBEEFu;
-  if (xkq_read_audio(m, &desc, NULL, 1u, &needed) != XKQ_INVALID_ARGUMENT || !UNTOUCHED(desc) ||
+  if (superfriendo_read_audio(m, &desc, NULL, 1u, &needed) != SUPERFRIENDO_INVALID_ARGUMENT || !UNTOUCHED(desc) ||
       needed != 0xDEADBEEFu) {
     fail_exit("s0.audio-count", "null S0 audio buffer with capacity changed a sentinel or returned the wrong status");
   }
   SENT(desc);
   needed = 0xDEADBEEFu;
-  if (xkq_read_audio(m, &desc, audio, queried.samples * 4u - 1u, &needed) != XKQ_BUFFER_TOO_SMALL ||
+  if (superfriendo_read_audio(m, &desc, audio, queried.samples * 4u - 1u, &needed) != SUPERFRIENDO_BUFFER_TOO_SMALL ||
       needed != queried.samples * 4u || !UNTOUCHED(desc) || !is_filled(audio, needed, SENTINEL_BYTE)) {
     fail_exit("s0.audio-count", "undersized S0 audio copy changed its descriptor or buffer sentinel");
   }
   copied = 0xDEADBEEFu;
-  if (xkq_read_audio(m, &desc, audio, needed, &copied) != XKQ_OK || copied != needed ||
+  if (superfriendo_read_audio(m, &desc, audio, needed, &copied) != SUPERFRIENDO_OK || copied != needed ||
       desc.rate != queried.rate || desc.channels != queried.channels || desc.format != queried.format ||
       desc.samples != queried.samples || desc.time_consumed != queried.time_consumed) {
     fail_exit("s0.audio-count", "exact S0 audio copy did not return its queried descriptor and size");
   }
-  if (xkq_read_audio(m, &desc, repeat, copied, &needed) != XKQ_OK || needed != copied ||
+  if (superfriendo_read_audio(m, &desc, repeat, copied, &needed) != SUPERFRIENDO_OK || needed != copied ||
       memcmp(audio, repeat, copied) != 0) {
     fail_exit("s0.audio-count", "repeated S0 audio copies changed raw bytes");
   }
@@ -1384,32 +1384,32 @@ static void s0_case_audio_copy_boundaries(const uint8_t *good, uint32_t size) {
 
 static void s0_case_audio_zero_length_null(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
-  xkq_progress progress;
-  xkq_audio_desc desc;
+  superfriendo_machine *m;
+  superfriendo_progress progress;
+  superfriendo_audio_desc desc;
   uint32_t needed = 0xDEADBEEFu;
   uint8_t byte = SENTINEL_BYTE;
   uint64_t samples;
   uint64_t start;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_loaded(&h, good, size);
-  if (xkq_advance(m, 1u, &progress) != XKQ_OK) fail_exit("s0.assertions", "S0 one-clock advance failed");
+  if (superfriendo_advance(m, 1u, &progress) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "S0 one-clock advance failed");
   samples = s0_audio_reference_total(progress.ticks);
   start = s0_audio_reference_total(progress.ticks - progress.time_consumed);
   SENT(desc);
-  if (samples != start || xkq_read_audio(m, &desc, NULL, 0u, &needed) != XKQ_OK || needed != 0u ||
-      desc.samples != 0u || desc.rate != XKQ_S0_AUDIO_RATE_HZ || desc.channels != 2u ||
-      desc.format != XKQ_AUDIO_FORMAT_S16LE_STEREO) {
+  if (samples != start || superfriendo_read_audio(m, &desc, NULL, 0u, &needed) != SUPERFRIENDO_OK || needed != 0u ||
+      desc.samples != 0u || desc.rate != SUPERFRIENDO_S0_AUDIO_RATE_HZ || desc.channels != 2u ||
+      desc.format != SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO) {
     fail_exit("s0.audio-count", "zero-sample S0 NULL size query was not a valid empty chunk");
   }
   SENT(desc);
   needed = 0xDEADBEEFu;
-  if (xkq_read_audio(m, &desc, NULL, 1u, &needed) != XKQ_INVALID_ARGUMENT || !UNTOUCHED(desc) ||
+  if (superfriendo_read_audio(m, &desc, NULL, 1u, &needed) != SUPERFRIENDO_INVALID_ARGUMENT || !UNTOUCHED(desc) ||
       needed != 0xDEADBEEFu) {
     fail_exit("s0.audio-count", "zero-sample S0 NULL buffer with positive capacity changed outputs");
   }
   needed = 0xDEADBEEFu;
-  if (xkq_read_audio(m, &desc, &byte, 0u, &needed) != XKQ_OK || needed != 0u || desc.samples != 0u ||
+  if (superfriendo_read_audio(m, &desc, &byte, 0u, &needed) != SUPERFRIENDO_OK || needed != 0u || desc.samples != 0u ||
       byte != SENTINEL_BYTE) {
     fail_exit("s0.audio-count", "zero-byte S0 exact copy failed or changed the caller's sentinel byte");
   }
@@ -1420,11 +1420,11 @@ static void s0_case_refusal(const uint8_t *good, uint32_t good_size, const uint8
                             const char *expected_id, const char *name) {
   hook ha;
   hook hb;
-  xkq_machine *a;
-  xkq_machine *b;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
   hook before;
   const char *refusal = NULL;
-  xkq_status st;
+  superfriendo_status st;
   hook_init(&ha, HOOK_COUNTING);
   hook_init(&hb, HOOK_COUNTING);
   a = new_s0_loaded(&ha, good, good_size);
@@ -1433,16 +1433,16 @@ static void s0_case_refusal(const uint8_t *good, uint32_t good_size, const uint8
   s0_queue_test_pad(b);
   s0_advance_twins(a, b, 10000u, "before refused reload");
   before = ha;
-  st = xkq_load(a, bad, bad_size, SEED, &refusal);
-  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, expected_id) != 0) {
-    fail_exit("s0.assertions", "%s: status=%s refusal=%s expected=%s", name, xkq_status_name(st),
+  st = superfriendo_load(a, bad, bad_size, SEED, &refusal);
+  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, expected_id) != 0) {
+    fail_exit("s0.assertions", "%s: status=%s refusal=%s expected=%s", name, superfriendo_status_name(st),
               refusal != NULL ? refusal : "(null)", expected_id);
   }
   if (!hook_same(&before, &ha)) fail_exit("s0.assertions", "%s: rejected content called the allocator", name);
   s0_advance_twins(a, b, 10000u, name);
   s0_advance_twins(a, b, 90000u, "continuation after refused content");
   {
-    uint8_t report[XKQ_S0_REPORT_BYTES];
+    uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
     s0_read_report(a, report);
     s0_expect_report(report, 0x600Du, 0u, "continuation after refused content");
   }
@@ -1454,15 +1454,15 @@ static void s0_case_state_change_control(const uint8_t *good, uint32_t good_size
                                         uint32_t other_size) {
   hook ha;
   hook hb;
-  xkq_machine *a;
-  xkq_machine *b;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
   hook_init(&ha, HOOK_COUNTING);
   hook_init(&hb, HOOK_COUNTING);
   a = new_s0_loaded(&ha, good, good_size);
   b = new_s0_loaded(&hb, good, good_size);
   s0_queue_test_pad(a);
   s0_queue_test_pad(b);
-  if (xkq_load(a, other, other_size, SEED, NULL) != XKQ_OK)
+  if (superfriendo_load(a, other, other_size, SEED, NULL) != SUPERFRIENDO_OK)
     fail_exit("s0.assertions", "state-change control replacement load failed");
   s0_advance_twins(a, b, 90000u, "state-change-control");
   s0_finish(&a, &ha);
@@ -1474,12 +1474,12 @@ static void s0_case_instance_isolation(const uint8_t *good, uint32_t good_size, 
   hook ha;
   hook hb;
   hook hr;
-  xkq_machine *a;
-  xkq_machine *b;
-  xkq_machine *b_reference;
-  xkq_progress p;
-  uint8_t report_a[XKQ_S0_REPORT_BYTES];
-  uint8_t report_b[XKQ_S0_REPORT_BYTES];
+  superfriendo_machine *a;
+  superfriendo_machine *b;
+  superfriendo_machine *b_reference;
+  superfriendo_progress p;
+  uint8_t report_a[SUPERFRIENDO_S0_REPORT_BYTES];
+  uint8_t report_b[SUPERFRIENDO_S0_REPORT_BYTES];
   uint32_t input_a = 0x0A52u;
   uint32_t input_b = 0x0357u;
   const uint64_t seed_b = 0xFEDCBA9876543210ull;
@@ -1490,23 +1490,23 @@ static void s0_case_instance_isolation(const uint8_t *good, uint32_t good_size, 
   a = new_s0_seed_loaded(&ha, good, good_size, SEED);
   b = new_s0_seed_loaded(&hb, other, other_size, seed_b);
   b_reference = new_s0_seed_loaded(&hr, other, other_size, seed_b);
-  if (xkq_set_input(a, 0u, input_a, 47352u) != XKQ_OK ||
-      xkq_set_input(b, 0u, input_b, 52000u) != XKQ_OK ||
-      xkq_set_input(b_reference, 0u, input_b, 52000u) != XKQ_OK) {
+  if (superfriendo_set_input(a, 0u, input_a, 47352u) != SUPERFRIENDO_OK ||
+      superfriendo_set_input(b, 0u, input_b, 52000u) != SUPERFRIENDO_OK ||
+      superfriendo_set_input(b_reference, 0u, input_b, 52000u) != SUPERFRIENDO_OK) {
     fail_exit("s0.assertions", "interleaved instances rejected deterministic input");
   }
   input_a = 0u;
-  input_b = 0u; /* xkq_set_input stores the values and timestamps, not pointers to caller storage. */
+  input_b = 0u; /* superfriendo_set_input stores the values and timestamps, not pointers to caller storage. */
 
-  if (xkq_advance(a, 18001u, &p) != XKQ_OK || p.time_consumed < 18001u) {
+  if (superfriendo_advance(a, 18001u, &p) != SUPERFRIENDO_OK || p.time_consumed < 18001u) {
     fail_exit("s0.assertions", "instance A failed its first unequal advance");
   }
   s0_advance_twins(b, b_reference, 7001u, "instance B after A advance 1");
-  if (xkq_advance(a, 24003u, &p) != XKQ_OK || p.time_consumed < 24003u) {
+  if (superfriendo_advance(a, 24003u, &p) != SUPERFRIENDO_OK || p.time_consumed < 24003u) {
     fail_exit("s0.assertions", "instance A failed its second unequal advance");
   }
   s0_advance_twins(b, b_reference, 19003u, "instance B after A advance 2");
-  if (xkq_advance(a, 48000u, &p) != XKQ_OK || p.time_consumed < 48000u) {
+  if (superfriendo_advance(a, 48000u, &p) != SUPERFRIENDO_OK || p.time_consumed < 48000u) {
     fail_exit("s0.assertions", "instance A failed its final unequal advance");
   }
   s0_advance_twins(b, b_reference, 66000u, "instance B after A advance 3");
@@ -1531,9 +1531,9 @@ static void s0_case_fresh_repeat_poison(const uint8_t *good, uint32_t size) {
   for (n = 0u; n < (uint32_t)(sizeof seeds / sizeof seeds[0]); n++) {
     hook hp;
     hook hr;
-    xkq_machine *poisoned;
-    xkq_machine *reference;
-    uint8_t report[XKQ_S0_REPORT_BYTES];
+    superfriendo_machine *poisoned;
+    superfriendo_machine *reference;
+    uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
     uint32_t input = 0x0A52u;
     hook_init(&hp, HOOK_COUNTING);
     hook_init(&hr, HOOK_COUNTING);
@@ -1541,8 +1541,8 @@ static void s0_case_fresh_repeat_poison(const uint8_t *good, uint32_t size) {
     hp.poison_byte = (uint8_t)(0x5Au + n * 29u);
     poisoned = new_s0_seed_loaded(&hp, good, size, seeds[n]);
     reference = new_s0_seed_loaded(&hr, good, size, seeds[n]);
-    if (xkq_set_input(poisoned, 0u, input, input_at[n]) != XKQ_OK ||
-        xkq_set_input(reference, 0u, input, input_at[n]) != XKQ_OK) {
+    if (superfriendo_set_input(poisoned, 0u, input, input_at[n]) != SUPERFRIENDO_OK ||
+        superfriendo_set_input(reference, 0u, input, input_at[n]) != SUPERFRIENDO_OK) {
       fail_exit("s0.assertions", "fresh repeat seed %" PRIu32 " rejected the input event", n);
     }
     input = 0u;
@@ -1566,13 +1566,13 @@ static void s0_case_allocation_create(const uint8_t *good, uint32_t size, int sk
   hook ha;
   hook hb;
   hook before;
-  xkq_machine *a;
-  xkq_machine *b;
-  xkq_machine *out = (xkq_machine *)(void *)g_sentinel_object;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
+  superfriendo_machine *out = (superfriendo_machine *)(void *)g_sentinel_object;
   const char *refusal = (const char *)(const void *)g_sentinel_object;
-  xkq_allocator al;
+  superfriendo_allocator al;
   uint64_t injected;
-  xkq_status st;
+  superfriendo_status st;
   hook_init(&ha, skip_injection_control ? HOOK_NEVER_FAIL : HOOK_COUNTING);
   hook_init(&hb, HOOK_COUNTING);
   a = new_s0_loaded(&ha, good, size);
@@ -1584,11 +1584,11 @@ static void s0_case_allocation_create(const uint8_t *good, uint32_t size, int sk
   hook_arm(&ha, 1u);
   before = ha;
   injected = ha.injected;
-  st = xkq_create("s0-ntsc-lorom", &al, &out, &refusal);
-  if (st != XKQ_RESOURCE_EXHAUSTED || out != (xkq_machine *)(void *)g_sentinel_object ||
+  st = superfriendo_create("s0-ntsc-lorom", &al, &out, &refusal);
+  if (st != SUPERFRIENDO_RESOURCE_EXHAUSTED || out != (superfriendo_machine *)(void *)g_sentinel_object ||
       refusal != (const char *)(const void *)g_sentinel_object || ha.injected != injected + 1u || ha.calls != 1u) {
     fail_exit("s0.assertions", "create failure injection was vacuous or changed out (status=%s out=%p injected=%" PRIu64 ")",
-              xkq_status_name(st), (void *)out, ha.injected - injected);
+              superfriendo_status_name(st), (void *)out, ha.injected - injected);
   }
   if (ha.allocs != before.allocs || ha.frees != before.frees || ha.live_bytes != before.live_bytes ||
       ha.free_size_mismatches != before.free_size_mismatches) {
@@ -1597,7 +1597,7 @@ static void s0_case_allocation_create(const uint8_t *good, uint32_t size, int sk
   hook_arm(&ha, 0u);
   s0_advance_twins(a, b, 90000u, "after injected create failure");
   {
-    uint8_t report[XKQ_S0_REPORT_BYTES];
+    uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
     s0_read_report(a, report);
     s0_expect_report(report, 0x600Du, 0u, "after injected create failure");
   }
@@ -1610,11 +1610,11 @@ static void s0_case_allocation_load(const uint8_t *good, uint32_t good_size, con
   hook ha;
   hook hb;
   hook before;
-  xkq_machine *a;
-  xkq_machine *b;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
   const char *refusal = (const char *)(const void *)g_sentinel_object;
   uint64_t injected;
-  xkq_status st;
+  superfriendo_status st;
   hook_init(&ha, skip_injection_control ? HOOK_NEVER_FAIL : HOOK_COUNTING);
   hook_init(&hb, HOOK_COUNTING);
   a = new_s0_loaded(&ha, good, good_size);
@@ -1625,10 +1625,10 @@ static void s0_case_allocation_load(const uint8_t *good, uint32_t good_size, con
   hook_arm(&ha, 1u);
   before = ha;
   injected = ha.injected;
-  st = xkq_load(a, replacement, replacement_size, SEED, &refusal);
-  if (st != XKQ_RESOURCE_EXHAUSTED || refusal != (const char *)(const void *)g_sentinel_object ||
+  st = superfriendo_load(a, replacement, replacement_size, SEED, &refusal);
+  if (st != SUPERFRIENDO_RESOURCE_EXHAUSTED || refusal != (const char *)(const void *)g_sentinel_object ||
       ha.injected != injected + 1u || ha.calls != 1u) {
-    fail_exit("s0.assertions", "load failure injection was vacuous or returned %s", xkq_status_name(st));
+    fail_exit("s0.assertions", "load failure injection was vacuous or returned %s", superfriendo_status_name(st));
   }
   if (ha.allocs != before.allocs || ha.frees != before.frees || ha.live_bytes != before.live_bytes ||
       ha.free_size_mismatches != before.free_size_mismatches || hook_active_ptrs(&ha) != hook_active_ptrs(&before)) {
@@ -1637,7 +1637,7 @@ static void s0_case_allocation_load(const uint8_t *good, uint32_t good_size, con
   hook_arm(&ha, 0u);
   s0_advance_twins(a, b, 90000u, "after injected load failure");
   {
-    uint8_t report[XKQ_S0_REPORT_BYTES];
+    uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
     s0_read_report(a, report);
     s0_expect_report(report, 0x600Du, 0u, "after injected load failure");
   }
@@ -1648,9 +1648,9 @@ static void s0_case_allocation_load(const uint8_t *good, uint32_t good_size, con
 static void s0_case_copy_immutability(uint8_t *good, uint32_t size) {
   hook ha;
   hook hb;
-  xkq_machine *a;
-  xkq_machine *b;
-  uint8_t report[XKQ_S0_REPORT_BYTES];
+  superfriendo_machine *a;
+  superfriendo_machine *b;
+  uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
   hook_init(&ha, HOOK_COUNTING);
   hook_init(&hb, HOOK_COUNTING);
   a = new_s0_loaded(&ha, good, size);
@@ -1669,15 +1669,15 @@ static void s0_case_successful_reload(const uint8_t *good, uint32_t good_size, c
                                     uint32_t replacement_size) {
   hook ha;
   hook hb;
-  xkq_machine *a;
-  xkq_machine *b;
-  uint8_t report[XKQ_S0_REPORT_BYTES];
+  superfriendo_machine *a;
+  superfriendo_machine *b;
+  uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
   hook_init(&ha, HOOK_COUNTING);
   hook_init(&hb, HOOK_COUNTING);
   a = new_s0_loaded(&ha, good, good_size);
   b = new_s0_loaded(&hb, good, good_size);
-  if (xkq_load(a, replacement, replacement_size, SEED, NULL) != XKQ_OK ||
-      xkq_load(b, replacement, replacement_size, SEED, NULL) != XKQ_OK || ha.frees != 1u || hb.frees != 1u) {
+  if (superfriendo_load(a, replacement, replacement_size, SEED, NULL) != SUPERFRIENDO_OK ||
+      superfriendo_load(b, replacement, replacement_size, SEED, NULL) != SUPERFRIENDO_OK || ha.frees != 1u || hb.frees != 1u) {
     fail_exit("s0.assertions", "successful replacement load did not free the old owned content exactly once");
   }
   s0_queue_test_pad(a);
@@ -1689,7 +1689,7 @@ static void s0_case_successful_reload(const uint8_t *good, uint32_t good_size, c
   s0_finish(&b, &hb);
 }
 
-/* Plan 11-01 tracer through the installed header: the facade pair xkq_snapshot / xkq_restore. Machine A (seed 1) advances 100
+/* Plan 11-01 tracer through the installed header: the facade pair superfriendo_snapshot / superfriendo_restore. Machine A (seed 1) advances 100
  * chunks of 1364 master clocks and is snapshotted; the size query reports the hand-derived 528476 bytes (64 header + 528408
  * payload + 4 trailer) and the buffer begins 58 4B 51 53 01 00 00 00. Machine B (a different seed) restores it: the returned
  * progress equals A's last progress, B's snapshot equals A's byte for byte, and the three allocator counters do not move
@@ -1700,10 +1700,10 @@ static void s0_case_snapshot_roundtrip(const uint8_t *good, uint32_t size) {
   enum { SNAP_BYTES = 528476 };
   hook ha;
   hook hb;
-  xkq_machine *a;
-  xkq_machine *b;
-  xkq_progress pa;
-  xkq_progress pr;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
+  superfriendo_progress pa;
+  superfriendo_progress pr;
   uint8_t *snap_a = (uint8_t *)malloc(SNAP_BYTES);
   uint8_t *snap_b = (uint8_t *)malloc(SNAP_BYTES);
   uint8_t *snap_c = (uint8_t *)malloc(SNAP_BYTES);
@@ -1711,7 +1711,7 @@ static void s0_case_snapshot_roundtrip(const uint8_t *good, uint32_t size) {
   uint64_t allocs_before;
   uint64_t frees_before;
   const char *refusal = NULL;
-  xkq_status st;
+  superfriendo_status st;
   uint32_t i;
   if (snap_a == NULL || snap_b == NULL || snap_c == NULL) fail_exit("s0.assertions", "snapshot buffers");
   hook_init(&ha, HOOK_COUNTING);
@@ -1720,43 +1720,43 @@ static void s0_case_snapshot_roundtrip(const uint8_t *good, uint32_t size) {
   b = new_s0_seed_loaded(&hb, good, size, 0xFEEDFACECAFEBEEFull);
   memset(&pa, 0, sizeof pa);
   for (i = 0u; i < 100u; i++) {
-    if (xkq_advance(a, 1364u, &pa) != XKQ_OK) fail_exit("s0.assertions", "snapshot-roundtrip advance %" PRIu32, i);
+    if (superfriendo_advance(a, 1364u, &pa) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "snapshot-roundtrip advance %" PRIu32, i);
   }
   allocs_before = ha.allocs + hb.allocs;
   frees_before = ha.frees + hb.frees;
-  st = xkq_snapshot(a, NULL, 0u, &needed);
-  if (st != XKQ_OK || needed != (uint32_t)SNAP_BYTES) fail_exit("s0.assertions", "snapshot size query %s needed=%" PRIu32, xkq_status_name(st), needed);
+  st = superfriendo_snapshot(a, NULL, 0u, &needed);
+  if (st != SUPERFRIENDO_OK || needed != (uint32_t)SNAP_BYTES) fail_exit("s0.assertions", "snapshot size query %s needed=%" PRIu32, superfriendo_status_name(st), needed);
   needed = 0u;
-  st = xkq_snapshot(a, snap_a, (uint32_t)SNAP_BYTES, &needed);
-  if (st != XKQ_OK || needed != (uint32_t)SNAP_BYTES) fail_exit("s0.assertions", "snapshot returned %s", xkq_status_name(st));
+  st = superfriendo_snapshot(a, snap_a, (uint32_t)SNAP_BYTES, &needed);
+  if (st != SUPERFRIENDO_OK || needed != (uint32_t)SNAP_BYTES) fail_exit("s0.assertions", "snapshot returned %s", superfriendo_status_name(st));
   if (snap_a[0] != 0x58u || snap_a[1] != 0x4Bu || snap_a[2] != 0x51u || snap_a[3] != 0x53u || snap_a[4] != 1u ||
       snap_a[5] != 0u || snap_a[6] != 0u || snap_a[7] != 0u) {
     fail_exit("s0.assertions", "snapshot header does not begin 58 4B 51 53 01 00 00 00");
   }
   memset(&pr, 0xAB, sizeof pr);
-  st = xkq_restore(b, snap_a, (uint32_t)SNAP_BYTES, &refusal, &pr);
-  if (st != XKQ_OK || refusal != NULL || !s0_progress_equal(&pa, &pr)) {
+  st = superfriendo_restore(b, snap_a, (uint32_t)SNAP_BYTES, &refusal, &pr);
+  if (st != SUPERFRIENDO_OK || refusal != NULL || !s0_progress_equal(&pa, &pr)) {
     fail_exit("s0.assertions", "restore returned %s or progress differs (ticks %" PRIu64 " vs %" PRIu64 ")",
-              xkq_status_name(st), pr.ticks, pa.ticks);
+              superfriendo_status_name(st), pr.ticks, pa.ticks);
   }
-  st = xkq_snapshot(b, snap_b, (uint32_t)SNAP_BYTES, &needed);
-  if (st != XKQ_OK || memcmp(snap_a, snap_b, SNAP_BYTES) != 0) fail_exit("s0.assertions", "restored machine snapshots differently");
+  st = superfriendo_snapshot(b, snap_b, (uint32_t)SNAP_BYTES, &needed);
+  if (st != SUPERFRIENDO_OK || memcmp(snap_a, snap_b, SNAP_BYTES) != 0) fail_exit("s0.assertions", "restored machine snapshots differently");
   memcpy(snap_c, snap_a, SNAP_BYTES);
   snap_c[64u + 131296u + 5000u] ^= 0x10u;
   memset(&pr, 0xAB, sizeof pr);
   refusal = NULL;
-  st = xkq_restore(b, snap_c, (uint32_t)SNAP_BYTES, &refusal, &pr);
-  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snapshot.crc") != 0 || pr.ticks != 0xABABABABABABABABull) {
-    fail_exit("s0.assertions", "flipped snapshot was not refused as snapshot.crc (%s)", xkq_status_name(st));
+  st = superfriendo_restore(b, snap_c, (uint32_t)SNAP_BYTES, &refusal, &pr);
+  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snapshot.crc") != 0 || pr.ticks != 0xABABABABABABABABull) {
+    fail_exit("s0.assertions", "flipped snapshot was not refused as snapshot.crc (%s)", superfriendo_status_name(st));
   }
-  st = xkq_snapshot(b, snap_c, (uint32_t)SNAP_BYTES, &needed);
-  if (st != XKQ_OK || memcmp(snap_a, snap_c, SNAP_BYTES) != 0) fail_exit("s0.assertions", "refused restore changed the machine");
+  st = superfriendo_snapshot(b, snap_c, (uint32_t)SNAP_BYTES, &needed);
+  if (st != SUPERFRIENDO_OK || memcmp(snap_a, snap_c, SNAP_BYTES) != 0) fail_exit("s0.assertions", "refused restore changed the machine");
   if (ha.allocs + hb.allocs != allocs_before || ha.frees + hb.frees != frees_before) {
     fail_exit("s0.assertions", "snapshot or restore called an allocator hook");
   }
   for (i = 0u; i < 3u; i++) s0_advance_twins(a, b, 1364u, "after restore");
-  if (xkq_snapshot(a, snap_a, (uint32_t)SNAP_BYTES, &needed) != XKQ_OK ||
-      xkq_snapshot(b, snap_b, (uint32_t)SNAP_BYTES, &needed) != XKQ_OK || memcmp(snap_a, snap_b, SNAP_BYTES) != 0) {
+  if (superfriendo_snapshot(a, snap_a, (uint32_t)SNAP_BYTES, &needed) != SUPERFRIENDO_OK ||
+      superfriendo_snapshot(b, snap_b, (uint32_t)SNAP_BYTES, &needed) != SUPERFRIENDO_OK || memcmp(snap_a, snap_b, SNAP_BYTES) != 0) {
     fail_exit("s0.assertions", "snapshots differ after the equal advances");
   }
   free(snap_a);
@@ -1766,7 +1766,7 @@ static void s0_case_snapshot_roundtrip(const uint8_t *good, uint32_t size) {
   s0_finish(&b, &hb);
 }
 
-/* ---- Plan 11-02: installed-consumer cases for xkq_snapshot and xkq_restore ----
+/* ---- Plan 11-02: installed-consumer cases for superfriendo_snapshot and superfriendo_restore ----
  * Hand-derived constants: the S0 snapshot is 528476 bytes (64 header + 528408 payload + 4 trailer, derived in plan 11-01). Payload
  * offsets used below come from consumer/state_layout.h (plan 11-01): WRAM 224, VRAM 246420, ARAM 429120, snes_line 131300; the CPU fault
  * word is at payload offset 56 + 52 = 108. Header: magic 0..3, version 4, zero bytes 5..7, header_len 8..11, profile 12..35, content
@@ -1802,76 +1802,76 @@ static void s0_snap_recrc(uint8_t *buf) {
 }
 
 /* A loaded machine advanced three 1364-clock chunks (clock above 0, so the facade scalars are non-trivial). */
-static xkq_machine *s0_snap_machine(hook *h, const uint8_t *good, uint32_t size, uint64_t seed, uint32_t chunks) {
-  xkq_machine *m = new_s0_seed_loaded(h, good, size, seed);
-  xkq_progress p;
+static superfriendo_machine *s0_snap_machine(hook *h, const uint8_t *good, uint32_t size, uint64_t seed, uint32_t chunks) {
+  superfriendo_machine *m = new_s0_seed_loaded(h, good, size, seed);
+  superfriendo_progress p;
   uint32_t i;
   for (i = 0u; i < chunks; i++) {
-    if (xkq_advance(m, 1364u, &p) != XKQ_OK) fail_exit("s0.assertions", "snapshot case advance %" PRIu32, i);
+    if (superfriendo_advance(m, 1364u, &p) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "snapshot case advance %" PRIu32, i);
   }
   return m;
 }
 
-static uint8_t *s0_snap_take(const xkq_machine *m) {
+static uint8_t *s0_snap_take(const superfriendo_machine *m) {
   uint8_t *buf = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
   uint32_t needed = 0u;
   if (buf == NULL) fail_exit("s0.assertions", "snapshot buffer");
-  if (xkq_snapshot(m, buf, (uint32_t)S0_SNAP_BYTES, &needed) != XKQ_OK || needed != (uint32_t)S0_SNAP_BYTES)
+  if (superfriendo_snapshot(m, buf, (uint32_t)S0_SNAP_BYTES, &needed) != SUPERFRIENDO_OK || needed != (uint32_t)S0_SNAP_BYTES)
     fail_exit("s0.assertions", "snapshot failed");
   return buf;
 }
 
-static void s0_snap_expect_refusal(xkq_machine *m, const uint8_t *snap, uint32_t size, const char *want, const char *what) {
-  xkq_progress pr;
+static void s0_snap_expect_refusal(superfriendo_machine *m, const uint8_t *snap, uint32_t size, const char *want, const char *what) {
+  superfriendo_progress pr;
   const char *refusal = NULL;
-  xkq_status st;
+  superfriendo_status st;
   memset(&pr, 0xAB, sizeof pr);
-  st = xkq_restore(m, snap, size, &refusal, &pr);
-  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, want) != 0 || pr.ticks != 0xABABABABABABABABull ||
+  st = superfriendo_restore(m, snap, size, &refusal, &pr);
+  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, want) != 0 || pr.ticks != 0xABABABABABABABABull ||
       pr.audio_samples_total != 0xABABABABABABABABull) {
     fail_exit("s0.assertions", "%s: restore returned %s refusal=%s (expected UNSUPPORTED %s, progress untouched)", what,
-              xkq_status_name(st), refusal == NULL ? "(null)" : refusal, want);
+              superfriendo_status_name(st), refusal == NULL ? "(null)" : refusal, want);
   }
 }
 
 /* Size query: buf NULL with capacity 0 returns OK and writes only *needed = 528476. */
 static void s0_case_snapshot_size_query(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint32_t needed = 0xDEADBEEFu;
-  xkq_status st;
+  superfriendo_status st;
   hook_init(&h, HOOK_COUNTING);
   m = s0_snap_machine(&h, good, size, 1u, 3u);
-  st = xkq_snapshot(m, NULL, 0u, &needed);
-  if (st != XKQ_OK || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "size query %s needed=%" PRIu32, xkq_status_name(st), needed);
+  st = superfriendo_snapshot(m, NULL, 0u, &needed);
+  if (st != SUPERFRIENDO_OK || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "size query %s needed=%" PRIu32, superfriendo_status_name(st), needed);
   needed = 0xDEADBEEFu;
-  st = xkq_snapshot(m, NULL, 0u, &needed);
-  if (st != XKQ_OK || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "second size query is not idempotent");
+  st = superfriendo_snapshot(m, NULL, 0u, &needed);
+  if (st != SUPERFRIENDO_OK || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "second size query is not idempotent");
   s0_finish(&m, &h);
 }
 
 /* Capacity one byte short: BUFFER_TOO_SMALL, *needed written, the buffer (filled with 0xEE) untouched. */
 static void s0_case_snapshot_too_small(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint8_t *buf = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
   uint32_t needed = 0xDEADBEEFu;
-  xkq_status st;
+  superfriendo_status st;
   uint32_t i;
   if (buf == NULL) fail_exit("s0.assertions", "buffer");
   memset(buf, 0xEE, (size_t)S0_SNAP_BYTES);
   hook_init(&h, HOOK_COUNTING);
   m = s0_snap_machine(&h, good, size, 1u, 3u);
-  st = xkq_snapshot(m, buf, (uint32_t)S0_SNAP_BYTES - 1u, &needed);
-  if (st != XKQ_BUFFER_TOO_SMALL || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "short capacity returned %s", xkq_status_name(st));
+  st = superfriendo_snapshot(m, buf, (uint32_t)S0_SNAP_BYTES - 1u, &needed);
+  if (st != SUPERFRIENDO_BUFFER_TOO_SMALL || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "short capacity returned %s", superfriendo_status_name(st));
   for (i = 0u; i < (uint32_t)S0_SNAP_BYTES; i++) {
     if (buf[i] != 0xEEu) fail_exit("s0.assertions", "a too-small snapshot call wrote byte %" PRIu32, i);
   }
   needed = 0u;
-  st = xkq_snapshot(m, buf, 0u, &needed);
-  if (st != XKQ_BUFFER_TOO_SMALL || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "zero capacity with a buffer returned %s", xkq_status_name(st));
-  st = xkq_snapshot(m, buf, (uint32_t)S0_SNAP_BYTES, &needed);
-  if (st != XKQ_OK || buf[0] != 0x58u) fail_exit("s0.assertions", "exact capacity returned %s", xkq_status_name(st));
+  st = superfriendo_snapshot(m, buf, 0u, &needed);
+  if (st != SUPERFRIENDO_BUFFER_TOO_SMALL || needed != (uint32_t)S0_SNAP_BYTES) fail_exit("s0.assertions", "zero capacity with a buffer returned %s", superfriendo_status_name(st));
+  st = superfriendo_snapshot(m, buf, (uint32_t)S0_SNAP_BYTES, &needed);
+  if (st != SUPERFRIENDO_OK || buf[0] != 0x58u) fail_exit("s0.assertions", "exact capacity returned %s", superfriendo_status_name(st));
   free(buf);
   s0_finish(&m, &h);
 }
@@ -1880,23 +1880,23 @@ static void s0_case_snapshot_too_small(const uint8_t *good, uint32_t size) {
  * bytes or NULL progress is INVALID_ARGUMENT; restore with a NULL refusal pointer on a good snapshot is OK. */
 static void s0_case_snapshot_null_rules(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint8_t *snap;
   uint32_t needed = 0xDEADBEEFu;
-  xkq_progress pr;
+  superfriendo_progress pr;
   const char *refusal = "untouched";
   hook_init(&h, HOOK_COUNTING);
   m = s0_snap_machine(&h, good, size, 1u, 3u);
   snap = s0_snap_take(m);
-  if (xkq_snapshot(NULL, snap, (uint32_t)S0_SNAP_BYTES, &needed) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "snapshot NULL machine");
-  if (xkq_snapshot(m, snap, (uint32_t)S0_SNAP_BYTES, NULL) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "snapshot NULL needed");
-  if (xkq_snapshot(m, NULL, 16u, &needed) != XKQ_INVALID_ARGUMENT || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot NULL buffer with capacity");
+  if (superfriendo_snapshot(NULL, snap, (uint32_t)S0_SNAP_BYTES, &needed) != SUPERFRIENDO_INVALID_ARGUMENT) fail_exit("s0.assertions", "snapshot NULL machine");
+  if (superfriendo_snapshot(m, snap, (uint32_t)S0_SNAP_BYTES, NULL) != SUPERFRIENDO_INVALID_ARGUMENT) fail_exit("s0.assertions", "snapshot NULL needed");
+  if (superfriendo_snapshot(m, NULL, 16u, &needed) != SUPERFRIENDO_INVALID_ARGUMENT || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot NULL buffer with capacity");
   memset(&pr, 0xAB, sizeof pr);
-  if (xkq_restore(NULL, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "restore NULL machine");
-  if (xkq_restore(m, NULL, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "restore NULL bytes");
-  if (xkq_restore(m, snap, (uint32_t)S0_SNAP_BYTES, &refusal, NULL) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "restore NULL progress");
+  if (superfriendo_restore(NULL, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != SUPERFRIENDO_INVALID_ARGUMENT) fail_exit("s0.assertions", "restore NULL machine");
+  if (superfriendo_restore(m, NULL, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != SUPERFRIENDO_INVALID_ARGUMENT) fail_exit("s0.assertions", "restore NULL bytes");
+  if (superfriendo_restore(m, snap, (uint32_t)S0_SNAP_BYTES, &refusal, NULL) != SUPERFRIENDO_INVALID_ARGUMENT) fail_exit("s0.assertions", "restore NULL progress");
   if (strcmp(refusal, "untouched") != 0 || pr.ticks != 0xABABABABABABABABull) fail_exit("s0.assertions", "an INVALID_ARGUMENT restore wrote an output");
-  if (xkq_restore(m, snap, (uint32_t)S0_SNAP_BYTES, NULL, &pr) != XKQ_OK) fail_exit("s0.assertions", "restore with a NULL refusal pointer");
+  if (superfriendo_restore(m, snap, (uint32_t)S0_SNAP_BYTES, NULL, &pr) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "restore with a NULL refusal pointer");
   free(snap);
   s0_finish(&m, &h);
 }
@@ -1904,9 +1904,9 @@ static void s0_case_snapshot_null_rules(const uint8_t *good, uint32_t size) {
 /* L0 machines: snapshot is UNSUPPORTED; restore is UNSUPPORTED with refusal snapshot.profile and the progress untouched. */
 static void s0_case_snapshot_l0_unsupported(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_allocator al;
-  xkq_machine *l0 = NULL;
-  xkq_machine *s0;
+  superfriendo_allocator al;
+  superfriendo_machine *l0 = NULL;
+  superfriendo_machine *s0;
   uint8_t *snap;
   uint32_t needed = 0xDEADBEEFu;
   hook h0;
@@ -1915,10 +1915,10 @@ static void s0_case_snapshot_l0_unsupported(const uint8_t *good, uint32_t size) 
   s0 = s0_snap_machine(&h, good, size, 1u, 3u);
   snap = s0_snap_take(s0);
   al = mk_alloc(&h0);
-  if (xkq_create("diag-l0", &al, &l0, NULL) != XKQ_OK) fail_exit("s0.assertions", "L0 create");
-  if (xkq_snapshot(l0, NULL, 0u, &needed) != XKQ_UNSUPPORTED || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "L0 snapshot size query");
+  if (superfriendo_create("diag-l0", &al, &l0, NULL) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "L0 create");
+  if (superfriendo_snapshot(l0, NULL, 0u, &needed) != SUPERFRIENDO_UNSUPPORTED || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "L0 snapshot size query");
   s0_snap_expect_refusal(l0, snap, (uint32_t)S0_SNAP_BYTES, "snapshot.profile", "L0 restore");
-  if (xkq_destroy(&l0) != XKQ_OK) fail_exit("s0.assertions", "L0 destroy");
+  if (superfriendo_destroy(&l0) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "L0 destroy");
   free(snap);
   s0_finish(&s0, &h);
 }
@@ -1930,11 +1930,11 @@ static void s0_case_trace_read_before_load(const uint8_t *good, uint32_t size) {
   hook h;
   hook h0;
   hook hl;
-  xkq_machine *m;
-  xkq_machine *l0 = NULL;
-  xkq_machine *loaded;
-  xkq_allocator al;
-  xkq_trace_record rec;
+  superfriendo_machine *m;
+  superfriendo_machine *l0 = NULL;
+  superfriendo_machine *loaded;
+  superfriendo_allocator al;
+  superfriendo_trace_record rec;
   uint64_t records = 0xDEADBEEFu;
   uint64_t dma = 0xDEADBEEFu;
   memset(&rec, 0xAB, sizeof rec);
@@ -1942,27 +1942,27 @@ static void s0_case_trace_read_before_load(const uint8_t *good, uint32_t size) {
   hook_init(&h0, HOOK_COUNTING);
   hook_init(&hl, HOOK_COUNTING);
   m = new_s0_machine(&h);
-  if (xkq_trace_count(m, &records, &dma) != XKQ_BAD_STATE || records != 0xDEADBEEFu || dma != 0xDEADBEEFu)
+  if (superfriendo_trace_count(m, &records, &dma) != SUPERFRIENDO_BAD_STATE || records != 0xDEADBEEFu || dma != 0xDEADBEEFu)
     fail_exit("s0.assertions", "trace count before load");
-  if (xkq_trace_read(m, 0u, &rec) != XKQ_BAD_STATE || rec.t_start != 0xABABABABABABABABull)
+  if (superfriendo_trace_read(m, 0u, &rec) != SUPERFRIENDO_BAD_STATE || rec.t_start != 0xABABABABABABABABull)
     fail_exit("s0.assertions", "trace read before load");
-  if (xkq_trace_count(NULL, &records, &dma) != XKQ_INVALID_ARGUMENT || xkq_trace_count(m, NULL, &dma) != XKQ_INVALID_ARGUMENT ||
-      xkq_trace_count(m, &records, NULL) != XKQ_INVALID_ARGUMENT)
+  if (superfriendo_trace_count(NULL, &records, &dma) != SUPERFRIENDO_INVALID_ARGUMENT || superfriendo_trace_count(m, NULL, &dma) != SUPERFRIENDO_INVALID_ARGUMENT ||
+      superfriendo_trace_count(m, &records, NULL) != SUPERFRIENDO_INVALID_ARGUMENT)
     fail_exit("s0.assertions", "trace count NULL rules");
-  if (xkq_trace_read(NULL, 0u, &rec) != XKQ_INVALID_ARGUMENT || xkq_trace_read(m, 0u, NULL) != XKQ_INVALID_ARGUMENT)
+  if (superfriendo_trace_read(NULL, 0u, &rec) != SUPERFRIENDO_INVALID_ARGUMENT || superfriendo_trace_read(m, 0u, NULL) != SUPERFRIENDO_INVALID_ARGUMENT)
     fail_exit("s0.assertions", "trace read NULL rules");
   s0_finish(&m, &h);
   al = mk_alloc(&h0);
-  if (xkq_create("diag-l0", &al, &l0, NULL) != XKQ_OK) fail_exit("s0.assertions", "L0 create");
-  if (xkq_trace_count(l0, &records, &dma) != XKQ_UNSUPPORTED || records != 0xDEADBEEFu)
+  if (superfriendo_create("diag-l0", &al, &l0, NULL) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "L0 create");
+  if (superfriendo_trace_count(l0, &records, &dma) != SUPERFRIENDO_UNSUPPORTED || records != 0xDEADBEEFu)
     fail_exit("s0.assertions", "trace count on L0");
-  if (xkq_trace_read(l0, 0u, &rec) != XKQ_UNSUPPORTED || rec.t_start != 0xABABABABABABABABull)
+  if (superfriendo_trace_read(l0, 0u, &rec) != SUPERFRIENDO_UNSUPPORTED || rec.t_start != 0xABABABABABABABABull)
     fail_exit("s0.assertions", "trace read on L0");
-  if (xkq_destroy(&l0) != XKQ_OK) fail_exit("s0.assertions", "L0 destroy");
+  if (superfriendo_destroy(&l0) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "L0 destroy");
   loaded = new_s0_seed_loaded(&hl, good, size, 1u);
-  if (xkq_trace_count(loaded, &records, &dma) != XKQ_OK || records != 0u || dma != 0u)
+  if (superfriendo_trace_count(loaded, &records, &dma) != SUPERFRIENDO_OK || records != 0u || dma != 0u)
     fail_exit("s0.assertions", "trace count after load");
-  if (xkq_trace_read(loaded, 0u, &rec) != XKQ_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
+  if (superfriendo_trace_read(loaded, 0u, &rec) != SUPERFRIENDO_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
     fail_exit("s0.assertions", "trace read of an empty ring");
   s0_finish(&loaded, &hl);
 }
@@ -1977,11 +1977,11 @@ static void s0_case_trace_read_before_load(const uint8_t *good, uint32_t size) {
 static void s0_case_trace_read_window(const uint8_t *good, uint32_t size) {
   hook h;
   hook h1;
-  xkq_machine *m;
-  xkq_machine *one;
-  xkq_progress p;
-  xkq_trace_record rec;
-  xkq_trace_record prev;
+  superfriendo_machine *m;
+  superfriendo_machine *one;
+  superfriendo_progress p;
+  superfriendo_trace_record rec;
+  superfriendo_trace_record prev;
   uint64_t records = 0u;
   uint64_t dma = 0u;
   uint64_t records2 = 0u;
@@ -1992,32 +1992,32 @@ static void s0_case_trace_read_window(const uint8_t *good, uint32_t size) {
   hook_init(&h, HOOK_COUNTING);
   hook_init(&h1, HOOK_COUNTING);
   one = new_s0_seed_loaded(&h1, good, size, 1u);
-  if (xkq_advance(one, 1u, &p) != XKQ_OK || p.ticks != 54u) fail_exit("s0.assertions", "first advance(1) ended at %" PRIu64 ", derived 54", p.ticks);
-  if (xkq_trace_count(one, &records, &dma) != XKQ_OK || records != 7u || dma != 0u)
+  if (superfriendo_advance(one, 1u, &p) != SUPERFRIENDO_OK || p.ticks != 54u) fail_exit("s0.assertions", "first advance(1) ended at %" PRIu64 ", derived 54", p.ticks);
+  if (superfriendo_trace_count(one, &records, &dma) != SUPERFRIENDO_OK || records != 7u || dma != 0u)
     fail_exit("s0.assertions", "first advance(1) left %" PRIu64 " records, derived 7", records);
   memset(&rec, 0xAB, sizeof rec);
-  if (xkq_trace_read(one, 7u, &rec) != XKQ_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
+  if (superfriendo_trace_read(one, 7u, &rec) != SUPERFRIENDO_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
     fail_exit("s0.assertions", "ordinal 7 before it is appended");
-  if (xkq_trace_read(one, 0u, &rec) != XKQ_OK || rec.t_start != 0u || rec.cost != 8u)
+  if (superfriendo_trace_read(one, 0u, &rec) != SUPERFRIENDO_OK || rec.t_start != 0u || rec.cost != 8u)
     fail_exit("s0.assertions", "ordinal 0 of the reset sequence");
   s0_finish(&one, &h1);
   m = s0_snap_machine(&h, good, size, 1u, 3u);
   before = s0_snap_take(m);
-  if (xkq_trace_count(m, &records, &dma) != XKQ_OK || records < 341u) fail_exit("s0.assertions", "records after three chunks: %" PRIu64, records);
+  if (superfriendo_trace_count(m, &records, &dma) != SUPERFRIENDO_OK || records < 341u) fail_exit("s0.assertions", "records after three chunks: %" PRIu64, records);
   memset(&rec, 0xAB, sizeof rec);
-  if (xkq_trace_read(m, records - 33u, &rec) != XKQ_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
+  if (superfriendo_trace_read(m, records - 33u, &rec) != SUPERFRIENDO_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
     fail_exit("s0.assertions", "the evicted ordinal was readable");
-  if (xkq_trace_read(m, records, &rec) != XKQ_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
+  if (superfriendo_trace_read(m, records, &rec) != SUPERFRIENDO_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
     fail_exit("s0.assertions", "the count ordinal was readable");
-  if (xkq_trace_read(m, UINT64_MAX, &rec) != XKQ_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
+  if (superfriendo_trace_read(m, UINT64_MAX, &rec) != SUPERFRIENDO_INVALID_ARGUMENT || rec.t_start != 0xABABABABABABABABull)
     fail_exit("s0.assertions", "the largest ordinal was readable");
   for (n = records - 32u; n < records; n++) {
-    if (xkq_trace_read(m, n, &rec) != XKQ_OK) fail_exit("s0.assertions", "ordinal %" PRIu64 " of the window was refused", n);
+    if (superfriendo_trace_read(m, n, &rec) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "ordinal %" PRIu64 " of the window was refused", n);
     if (n > records - 32u && rec.t_start != prev.t_start + (uint64_t)prev.cost + (uint64_t)rec.stall)
       fail_exit("s0.assertions", "ordinal %" PRIu64 " does not start when the previous cycle ended", n);
     prev = rec;
   }
-  if (xkq_trace_count(m, &records2, &dma2) != XKQ_OK || records2 != records || dma2 != dma)
+  if (superfriendo_trace_count(m, &records2, &dma2) != SUPERFRIENDO_OK || records2 != records || dma2 != dma)
     fail_exit("s0.assertions", "the reads changed the counters");
   after = s0_snap_take(m);
   if (memcmp(before, after, (size_t)S0_SNAP_BYTES) != 0) fail_exit("s0.assertions", "the trace reads changed the machine");
@@ -2029,14 +2029,14 @@ static void s0_case_trace_read_window(const uint8_t *good, uint32_t size) {
 /* First-fault provenance (Phase 31). Before load the read is BAD_STATE with the output untouched. */
 static void s0_case_fault_before_load(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
-  xkq_fault_info fi;
+  superfriendo_machine *m;
+  superfriendo_fault_info fi;
   (void)good;
   (void)size;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_machine(&h);
   memset(&fi, 0xAB, sizeof fi);
-  if (xkq_read_fault(m, &fi) != XKQ_BAD_STATE || !is_filled(&fi, sizeof fi, 0xABu))
+  if (superfriendo_read_fault(m, &fi) != SUPERFRIENDO_BAD_STATE || !is_filled(&fi, sizeof fi, 0xABu))
     fail_exit("s0.assertions", "fault read before load");
   s0_finish(&m, &h);
 }
@@ -2044,28 +2044,28 @@ static void s0_case_fault_before_load(const uint8_t *good, uint32_t size) {
 /* NULL machine or output is INVALID_ARGUMENT with nothing written. */
 static void s0_case_fault_null_rules(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
-  xkq_fault_info fi;
+  superfriendo_machine *m;
+  superfriendo_fault_info fi;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_loaded(&h, good, size);
   memset(&fi, 0xAB, sizeof fi);
-  if (xkq_read_fault(NULL, &fi) != XKQ_INVALID_ARGUMENT || !is_filled(&fi, sizeof fi, 0xABu))
+  if (superfriendo_read_fault(NULL, &fi) != SUPERFRIENDO_INVALID_ARGUMENT || !is_filled(&fi, sizeof fi, 0xABu))
     fail_exit("s0.assertions", "fault read NULL machine");
-  if (xkq_read_fault(m, NULL) != XKQ_INVALID_ARGUMENT) fail_exit("s0.assertions", "fault read NULL output");
+  if (superfriendo_read_fault(m, NULL) != SUPERFRIENDO_INVALID_ARGUMENT) fail_exit("s0.assertions", "fault read NULL output");
   s0_finish(&m, &h);
 }
 
 /* A loaded machine that has not faulted reports OK and an all-zero record. */
 static void s0_case_fault_zero(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
-  xkq_fault_info fi;
-  xkq_progress p;
+  superfriendo_machine *m;
+  superfriendo_fault_info fi;
+  superfriendo_progress p;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_loaded(&h, good, size);
-  if (xkq_advance(m, 1364u, &p) != XKQ_OK) fail_exit("s0.assertions", "fault-zero advance");
+  if (superfriendo_advance(m, 1364u, &p) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "fault-zero advance");
   memset(&fi, 0xAB, sizeof fi);
-  if (xkq_read_fault(m, &fi) != XKQ_OK) fail_exit("s0.assertions", "fault read on a clean machine");
+  if (superfriendo_read_fault(m, &fi) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "fault read on a clean machine");
   if (fi.code != 0u || fi.stage != 0u || fi.pc != 0u || fi.pbr != 0u || fi.opcode != 0u || fi.clock != 0u)
     fail_exit("s0.assertions", "a clean machine reported a non-zero fault record");
   s0_finish(&m, &h);
@@ -2074,25 +2074,25 @@ static void s0_case_fault_zero(const uint8_t *good, uint32_t size) {
 /* L0 is UNSUPPORTED with the output untouched. */
 static void s0_case_fault_l0_unsupported(const uint8_t *good, uint32_t size) {
   hook h0;
-  xkq_machine *l0 = NULL;
-  xkq_allocator al;
-  xkq_fault_info fi;
+  superfriendo_machine *l0 = NULL;
+  superfriendo_allocator al;
+  superfriendo_fault_info fi;
   (void)good;
   (void)size;
   hook_init(&h0, HOOK_COUNTING);
   al = mk_alloc(&h0);
-  if (xkq_create("diag-l0", &al, &l0, NULL) != XKQ_OK) fail_exit("s0.assertions", "L0 create");
+  if (superfriendo_create("diag-l0", &al, &l0, NULL) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "L0 create");
   memset(&fi, 0xAB, sizeof fi);
-  if (xkq_read_fault(l0, &fi) != XKQ_UNSUPPORTED || !is_filled(&fi, sizeof fi, 0xABu))
+  if (superfriendo_read_fault(l0, &fi) != SUPERFRIENDO_UNSUPPORTED || !is_filled(&fi, sizeof fi, 0xABu))
     fail_exit("s0.assertions", "fault read on L0");
-  if (xkq_destroy(&l0) != XKQ_OK) fail_exit("s0.assertions", "L0 destroy");
+  if (superfriendo_destroy(&l0) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "L0 destroy");
 }
 
 /* The read allocates nothing: the counting hook records no call across successful and refused reads. */
 static void s0_case_fault_no_allocation(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
-  xkq_fault_info fi;
+  superfriendo_machine *m;
+  superfriendo_fault_info fi;
   uint64_t calls;
   uint64_t allocs;
   uint64_t frees;
@@ -2101,11 +2101,11 @@ static void s0_case_fault_no_allocation(const uint8_t *good, uint32_t size) {
   calls = h.calls;
   allocs = h.allocs;
   frees = h.frees;
-  if (xkq_read_fault(m, &fi) != XKQ_OK) fail_exit("s0.assertions", "fault read for the allocation check");
-  (void)xkq_read_fault(NULL, &fi);
-  (void)xkq_read_fault(m, NULL);
+  if (superfriendo_read_fault(m, &fi) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "fault read for the allocation check");
+  (void)superfriendo_read_fault(NULL, &fi);
+  (void)superfriendo_read_fault(m, NULL);
   if (h.calls != calls || h.allocs != allocs || h.frees != frees)
-    fail_exit("s0.assertions", "xkq_read_fault called an allocator hook (calls %" PRIu64 " allocs %" PRIu64 " frees %" PRIu64 ")",
+    fail_exit("s0.assertions", "superfriendo_read_fault called an allocator hook (calls %" PRIu64 " allocs %" PRIu64 " frees %" PRIu64 ")",
               h.calls - calls, h.allocs - allocs, h.frees - frees);
   s0_finish(&m, &h);
 }
@@ -2114,21 +2114,21 @@ static void s0_case_fault_no_allocation(const uint8_t *good, uint32_t size) {
 static void s0_case_fault_restore_zero(const uint8_t *good, uint32_t size) {
   hook ha;
   hook hb;
-  xkq_machine *a;
-  xkq_machine *b;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
   uint8_t *snap;
-  xkq_progress pr;
+  superfriendo_progress pr;
   const char *refusal = NULL;
-  xkq_fault_info fi;
+  superfriendo_fault_info fi;
   hook_init(&ha, HOOK_COUNTING);
   hook_init(&hb, HOOK_COUNTING);
   a = s0_snap_machine(&ha, good, size, 1u, 3u);
   b = s0_snap_machine(&hb, good, size, 2u, 5u);
   snap = s0_snap_take(a);
-  if (xkq_restore(b, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_OK)
+  if (superfriendo_restore(b, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != SUPERFRIENDO_OK)
     fail_exit("s0.assertions", "fault-restore-zero restore");
   memset(&fi, 0xAB, sizeof fi);
-  if (xkq_read_fault(b, &fi) != XKQ_OK) fail_exit("s0.assertions", "fault read after restore");
+  if (superfriendo_read_fault(b, &fi) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "fault read after restore");
   if (fi.code != 0u || fi.stage != 0u || fi.pc != 0u || fi.pbr != 0u || fi.opcode != 0u || fi.clock != 0u)
     fail_exit("s0.assertions", "a restored machine reported a non-zero fault record");
   free(snap);
@@ -2139,10 +2139,10 @@ static void s0_case_fault_restore_zero(const uint8_t *good, uint32_t size) {
 /* Before load: snapshot (size query and full) and restore are BAD_STATE and write no output. */
 static void s0_case_snapshot_before_load(const uint8_t *good, uint32_t size) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint8_t *snap;
   hook hs;
-  xkq_machine *src;
+  superfriendo_machine *src;
   uint32_t needed = 0xDEADBEEFu;
   uint8_t buf[8];
   hook_init(&h, HOOK_COUNTING);
@@ -2150,8 +2150,8 @@ static void s0_case_snapshot_before_load(const uint8_t *good, uint32_t size) {
   m = new_s0_machine(&h);
   src = s0_snap_machine(&hs, good, size, 1u, 3u);
   snap = s0_snap_take(src);
-  if (xkq_snapshot(m, NULL, 0u, &needed) != XKQ_BAD_STATE || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot size query before load");
-  if (xkq_snapshot(m, buf, (uint32_t)sizeof buf, &needed) != XKQ_BAD_STATE || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot before load");
+  if (superfriendo_snapshot(m, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot size query before load");
+  if (superfriendo_snapshot(m, buf, (uint32_t)sizeof buf, &needed) != SUPERFRIENDO_BAD_STATE || needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot before load");
   free(snap);
   s0_finish(&m, &h);
   s0_finish(&src, &hs);
@@ -2160,10 +2160,10 @@ static void s0_case_snapshot_before_load(const uint8_t *good, uint32_t size) {
 static void s0_case_restore_before_load(const uint8_t *good, uint32_t size) {
   hook h;
   hook hs;
-  xkq_machine *m;
-  xkq_machine *src;
+  superfriendo_machine *m;
+  superfriendo_machine *src;
   uint8_t *snap;
-  xkq_progress pr;
+  superfriendo_progress pr;
   const char *refusal = "untouched";
   hook_init(&h, HOOK_COUNTING);
   hook_init(&hs, HOOK_COUNTING);
@@ -2171,7 +2171,7 @@ static void s0_case_restore_before_load(const uint8_t *good, uint32_t size) {
   src = s0_snap_machine(&hs, good, size, 1u, 3u);
   snap = s0_snap_take(src);
   memset(&pr, 0xAB, sizeof pr);
-  if (xkq_restore(m, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_BAD_STATE) fail_exit("s0.assertions", "restore before load");
+  if (superfriendo_restore(m, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != SUPERFRIENDO_BAD_STATE) fail_exit("s0.assertions", "restore before load");
   if (strcmp(refusal, "untouched") != 0 || pr.ticks != 0xABABABABABABABABull) fail_exit("s0.assertions", "restore before load wrote an output");
   free(snap);
   s0_finish(&m, &h);
@@ -2183,8 +2183,8 @@ static void s0_case_restore_before_load(const uint8_t *good, uint32_t size) {
 static void s0_case_restore_wrong_content(const uint8_t *good, uint32_t size, const uint8_t *other, uint32_t other_size) {
   hook ha;
   hook hb;
-  xkq_machine *a;
-  xkq_machine *b;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
   uint8_t *snap_a;
   uint8_t *before;
   uint8_t *after;
@@ -2214,8 +2214,8 @@ static void s0_case_restore_flip_regions(const uint8_t *good, uint32_t size) {
   enum { HDR = 64 };
   hook h;
   hook h2;
-  xkq_machine *a;
-  xkq_machine *b;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
   uint8_t *snap;
   uint8_t *edited = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
   uint8_t *check;
@@ -2258,9 +2258,9 @@ static void s0_case_restore_flip_regions(const uint8_t *good, uint32_t size) {
   s0_snap_recrc(edited);
   if (memcmp(edited, snap, (size_t)S0_SNAP_BYTES) == 0) fail_exit("s0.assertions", "the data flip did not change the snapshot");
   {
-    xkq_progress pr;
+    superfriendo_progress pr;
     const char *refusal = NULL;
-    if (xkq_restore(b, edited, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_OK || refusal != NULL)
+    if (superfriendo_restore(b, edited, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != SUPERFRIENDO_OK || refusal != NULL)
       fail_exit("s0.assertions", "a data flip with a valid CRC was refused (%s)", refusal == NULL ? "(null)" : refusal);
   }
   check = s0_snap_take(b);
@@ -2279,14 +2279,14 @@ static void s0_case_restore_refusal_twin(const uint8_t *good, uint32_t size) {
   hook ha;
   hook hb;
   hook ht;
-  xkq_machine *a;
-  xkq_machine *b;
-  xkq_machine *t;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
+  superfriendo_machine *t;
   uint8_t *snap;
   uint8_t *edited = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
   uint8_t *sb;
   uint8_t *st_;
-  xkq_progress p;
+  superfriendo_progress p;
   if (edited == NULL) fail_exit("s0.assertions", "buffer");
   hook_init(&ha, HOOK_COUNTING);
   hook_init(&hb, HOOK_COUNTING);
@@ -2294,7 +2294,7 @@ static void s0_case_restore_refusal_twin(const uint8_t *good, uint32_t size) {
   a = s0_snap_machine(&ha, good, size, 1u, 3u);
   b = new_s0_seed_loaded(&hb, good, size, 2u);
   t = new_s0_seed_loaded(&ht, good, size, 2u);
-  if (xkq_advance(b, 120000u, &p) != XKQ_OK || xkq_advance(t, 120000u, &p) != XKQ_OK) fail_exit("s0.assertions", "twin advance");
+  if (superfriendo_advance(b, 120000u, &p) != SUPERFRIENDO_OK || superfriendo_advance(t, 120000u, &p) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "twin advance");
   snap = s0_snap_take(a);
   memcpy(edited, snap, (size_t)S0_SNAP_BYTES);
   edited[64 + 5000] ^= 0x10u;
@@ -2323,12 +2323,12 @@ static void s0_case_restore_refusal_twin(const uint8_t *good, uint32_t size) {
 static void s0_case_snapshot_no_allocation(const uint8_t *good, uint32_t size) {
   hook ha;
   hook hb;
-  xkq_machine *a;
-  xkq_machine *b;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
   uint8_t *snap = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
   uint8_t *edited = (uint8_t *)malloc((size_t)S0_SNAP_BYTES);
   uint32_t needed = 0u;
-  xkq_progress pr;
+  superfriendo_progress pr;
   const char *refusal = NULL;
   uint64_t calls;
   uint64_t allocs;
@@ -2341,17 +2341,17 @@ static void s0_case_snapshot_no_allocation(const uint8_t *good, uint32_t size) {
   calls = ha.calls + hb.calls;
   allocs = ha.allocs + hb.allocs;
   frees = ha.frees + hb.frees;
-  (void)xkq_snapshot(a, NULL, 0u, &needed);
-  (void)xkq_snapshot(a, snap, (uint32_t)S0_SNAP_BYTES - 1u, &needed);
-  if (xkq_snapshot(a, snap, (uint32_t)S0_SNAP_BYTES, &needed) != XKQ_OK) fail_exit("s0.assertions", "snapshot");
+  (void)superfriendo_snapshot(a, NULL, 0u, &needed);
+  (void)superfriendo_snapshot(a, snap, (uint32_t)S0_SNAP_BYTES - 1u, &needed);
+  if (superfriendo_snapshot(a, snap, (uint32_t)S0_SNAP_BYTES, &needed) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "snapshot");
   memcpy(edited, snap, (size_t)S0_SNAP_BYTES);
   edited[64 + 5000] ^= 0x10u;
-  (void)xkq_restore(b, edited, (uint32_t)S0_SNAP_BYTES, &refusal, &pr);
-  (void)xkq_restore(b, snap, (uint32_t)S0_SNAP_BYTES - 1u, &refusal, &pr);
+  (void)superfriendo_restore(b, edited, (uint32_t)S0_SNAP_BYTES, &refusal, &pr);
+  (void)superfriendo_restore(b, snap, (uint32_t)S0_SNAP_BYTES - 1u, &refusal, &pr);
   edited[0] = 0u;
   s0_snap_recrc(edited);
-  (void)xkq_restore(b, edited, (uint32_t)S0_SNAP_BYTES, &refusal, &pr);
-  if (xkq_restore(b, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != XKQ_OK) fail_exit("s0.assertions", "restore");
+  (void)superfriendo_restore(b, edited, (uint32_t)S0_SNAP_BYTES, &refusal, &pr);
+  if (superfriendo_restore(b, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "restore");
   if (ha.calls + hb.calls != calls || ha.allocs + hb.allocs != allocs || ha.frees + hb.frees != frees) {
     fail_exit("s0.assertions", "snapshot or restore called an allocator hook (calls %" PRIu64 " allocs %" PRIu64 " frees %" PRIu64 ")",
               (ha.calls + hb.calls) - calls, (ha.allocs + hb.allocs) - allocs, (ha.frees + hb.frees) - frees);
@@ -2384,16 +2384,16 @@ static void s0_case_create_cart_profiles(const uint8_t *good, uint32_t good_size
   hook hl;
   hook hh;
   hook hs;
-  xkq_machine *ml = NULL;
-  xkq_machine *mh = NULL;
-  xkq_machine *ms = NULL;
-  xkq_allocator al;
-  xkq_status st;
+  superfriendo_machine *ml = NULL;
+  superfriendo_machine *mh = NULL;
+  superfriendo_machine *ms = NULL;
+  superfriendo_allocator al;
+  superfriendo_status st;
   const char *refusal = NULL;
   uint8_t *hirom = (uint8_t *)malloc(0x10000u);
   uint32_t needed = 0xDEADBEEFu;
   uint8_t dummy[16];
-  xkq_progress pr;
+  superfriendo_progress pr;
   const char *expected_list = old_supported_control ? "diag-l0,s0-ntsc-lorom" : "diag-l0,s0-ntsc-lorom,s0-ntsc-hirom,s0-ntsc-lorom-sram";
   if (hirom == NULL) fail_exit("s0.assertions", "buffer");
   s0_build_hirom64(hirom);
@@ -2402,57 +2402,57 @@ static void s0_case_create_cart_profiles(const uint8_t *good, uint32_t good_size
   hook_init(&hl, HOOK_COUNTING);
   hook_init(&hh, HOOK_COUNTING);
   al = mk_alloc(&hl);
-  if (xkq_create("s0-ntsc-lorom", &al, &ml, &refusal) != XKQ_OK || ml == NULL)
+  if (superfriendo_create("s0-ntsc-lorom", &al, &ml, &refusal) != SUPERFRIENDO_OK || ml == NULL)
     fail_exit("s0.assertions", "create s0-ntsc-lorom failed");
   al = mk_alloc(&hh);
-  if (xkq_create("s0-ntsc-hirom", &al, &mh, &refusal) != XKQ_OK || mh == NULL)
+  if (superfriendo_create("s0-ntsc-hirom", &al, &mh, &refusal) != SUPERFRIENDO_OK || mh == NULL)
     fail_exit("s0.assertions", "create s0-ntsc-hirom failed");
   if (hl.allocs != hh.allocs || hl.calls != hh.calls || hl.live_bytes != hh.live_bytes || hl.allocs == 0u)
     fail_exit("s0.assertions", "profiles differ in allocation count (%" PRIu64 " vs %" PRIu64 ")", hl.allocs, hh.allocs);
   /* the battery profile creates with the same allocation count too */
   hook_init(&hs, HOOK_COUNTING);
   al = mk_alloc(&hs);
-  if (xkq_create("s0-ntsc-lorom-sram", &al, &ms, &refusal) != XKQ_OK || ms == NULL)
+  if (superfriendo_create("s0-ntsc-lorom-sram", &al, &ms, &refusal) != SUPERFRIENDO_OK || ms == NULL)
     fail_exit("s0.assertions", "create s0-ntsc-lorom-sram failed");
   if (hs.allocs != hl.allocs || hs.calls != hl.calls || hs.live_bytes != hl.live_bytes)
     fail_exit("s0.assertions", "battery profile differs in allocation count (%" PRIu64 " vs %" PRIu64 ")", hs.allocs, hl.allocs);
   /* the supported list printed for an unknown id is the three-profile list */
   {
     hook hu;
-    xkq_machine *out = NULL;
+    superfriendo_machine *out = NULL;
     hook_init(&hu, HOOK_COUNTING);
     al = mk_alloc(&hu);
-    st = xkq_create("unknown-profile", &al, &out, &refusal);
-    if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "profile.unsupported") != 0 || out != NULL)
+    st = superfriendo_create("unknown-profile", &al, &out, &refusal);
+    if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "profile.unsupported") != 0 || out != NULL)
       fail_exit("s0.assertions", "unknown profile was not refused as profile.unsupported");
-    printf("refused: %s requested=%s supported=%s\n", refusal, "unknown-profile", XKQ_SUPPORTED_PROFILES);
-    if (strcmp(XKQ_SUPPORTED_PROFILES, expected_list) != 0)
-      fail_exit("s0.assertions", "supported profiles are '%s', expected '%s'", XKQ_SUPPORTED_PROFILES, expected_list);
+    printf("refused: %s requested=%s supported=%s\n", refusal, "unknown-profile", SUPERFRIENDO_SUPPORTED_PROFILES);
+    if (strcmp(SUPERFRIENDO_SUPPORTED_PROFILES, expected_list) != 0)
+      fail_exit("s0.assertions", "supported profiles are '%s', expected '%s'", SUPERFRIENDO_SUPPORTED_PROFILES, expected_list);
   }
   /* a HiROM image under the LoROM profile and the 32 KiB diagnostic image under the HiROM profile are refused, unloaded */
   refusal = NULL;
-  st = xkq_load(ml, hirom, 0x10000u, SEED, &refusal);
-  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.header-missing") != 0)
-    fail_exit("s0.assertions", "HiROM image under s0-ntsc-lorom: %s '%s'", xkq_status_name(st), refusal != NULL ? refusal : "(null)");
-  if (xkq_snapshot(ml, NULL, 0u, &needed) != XKQ_BAD_STATE) fail_exit("s0.assertions", "refused load left the LoROM session loaded");
+  st = superfriendo_load(ml, hirom, 0x10000u, SEED, &refusal);
+  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.header-missing") != 0)
+    fail_exit("s0.assertions", "HiROM image under s0-ntsc-lorom: %s '%s'", superfriendo_status_name(st), refusal != NULL ? refusal : "(null)");
+  if (superfriendo_snapshot(ml, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE) fail_exit("s0.assertions", "refused load left the LoROM session loaded");
   refusal = NULL;
-  st = xkq_load(mh, good, good_size, SEED, &refusal);
-  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.header-truncated") != 0)
-    fail_exit("s0.assertions", "diagnostic image under s0-ntsc-hirom: %s '%s'", xkq_status_name(st), refusal != NULL ? refusal : "(null)");
-  if (xkq_snapshot(mh, NULL, 0u, &needed) != XKQ_BAD_STATE) fail_exit("s0.assertions", "refused load left the HiROM session loaded");
+  st = superfriendo_load(mh, good, good_size, SEED, &refusal);
+  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.header-truncated") != 0)
+    fail_exit("s0.assertions", "diagnostic image under s0-ntsc-hirom: %s '%s'", superfriendo_status_name(st), refusal != NULL ? refusal : "(null)");
+  if (superfriendo_snapshot(mh, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE) fail_exit("s0.assertions", "refused load left the HiROM session loaded");
   /* loaded LoROM: the size query is OK; loaded HiROM: UNSUPPORTED before the size query, *needed untouched */
-  if (xkq_load(ml, good, good_size, SEED, &refusal) != XKQ_OK) fail_exit("s0.assertions", "LoROM load of the diagnostic image failed");
-  if (xkq_snapshot(ml, NULL, 0u, &needed) != XKQ_OK || needed != XKQ_S0_SNAPSHOT_BYTES)
+  if (superfriendo_load(ml, good, good_size, SEED, &refusal) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "LoROM load of the diagnostic image failed");
+  if (superfriendo_snapshot(ml, NULL, 0u, &needed) != SUPERFRIENDO_OK || needed != SUPERFRIENDO_S0_SNAPSHOT_BYTES)
     fail_exit("s0.assertions", "LoROM snapshot size query did not answer OK with the format size");
   needed = 0xDEADBEEFu;
-  if (xkq_load(mh, hirom, 0x10000u, SEED, &refusal) != XKQ_OK) fail_exit("s0.assertions", "HiROM load of the in-memory image failed");
-  if (xkq_snapshot(mh, NULL, 0u, &needed) != XKQ_UNSUPPORTED || needed != 0xDEADBEEFu)
+  if (superfriendo_load(mh, hirom, 0x10000u, SEED, &refusal) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "HiROM load of the in-memory image failed");
+  if (superfriendo_snapshot(mh, NULL, 0u, &needed) != SUPERFRIENDO_UNSUPPORTED || needed != 0xDEADBEEFu)
     fail_exit("s0.assertions", "HiROM snapshot size query was not UNSUPPORTED with *needed untouched");
   /* restore is refused as snapshot.profile before any length check (a 16-byte buffer would be snapshot.length otherwise) */
   refusal = NULL;
-  st = xkq_restore(mh, dummy, (uint32_t)sizeof dummy, &refusal, &pr);
-  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snapshot.profile") != 0)
-    fail_exit("s0.assertions", "HiROM restore: %s '%s'", xkq_status_name(st), refusal != NULL ? refusal : "(null)");
+  st = superfriendo_restore(mh, dummy, (uint32_t)sizeof dummy, &refusal, &pr);
+  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snapshot.profile") != 0)
+    fail_exit("s0.assertions", "HiROM restore: %s '%s'", superfriendo_status_name(st), refusal != NULL ? refusal : "(null)");
   /* battery profile status smoke (plan 12-04): the 32 KiB diagnostic image with type 0x02 and RAM size byte 1 is accepted under the
    * battery profile only; the full power-cycle cases follow in plan 12-05 */
   if (good_size == 0x8000u && !old_supported_control) {
@@ -2463,36 +2463,36 @@ static void s0_case_create_cart_profiles(const uint8_t *good, uint32_t good_size
     memcpy(bimg, good, good_size);
     bimg[0x7FD6u] = 0x02u;
     bimg[0x7FD8u] = 0x01u;
-    if (xkq_sram_export(ms, NULL, 0u, &sneeded) != XKQ_BAD_STATE || sneeded != 0xDEADBEEFu)
+    if (superfriendo_sram_export(ms, NULL, 0u, &sneeded) != SUPERFRIENDO_BAD_STATE || sneeded != 0xDEADBEEFu)
       fail_exit("s0.assertions", "battery export before load was not BAD_STATE");
     refusal = NULL;
-    if (xkq_load(ml, bimg, good_size, SEED, &refusal) != XKQ_UNSUPPORTED || refusal == NULL ||
+    if (superfriendo_load(ml, bimg, good_size, SEED, &refusal) != SUPERFRIENDO_UNSUPPORTED || refusal == NULL ||
         strcmp(refusal, "snes.cartridge-unsupported") != 0)
       fail_exit("s0.assertions", "SRAM image under s0-ntsc-lorom: '%s'", refusal != NULL ? refusal : "(null)");
-    if (xkq_load(ms, bimg, good_size, SEED, &refusal) != XKQ_OK) fail_exit("s0.assertions", "battery load failed");
-    if (xkq_sram_export(ms, NULL, 0u, &sneeded) != XKQ_OK || sneeded != 2100u)
+    if (superfriendo_load(ms, bimg, good_size, SEED, &refusal) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "battery load failed");
+    if (superfriendo_sram_export(ms, NULL, 0u, &sneeded) != SUPERFRIENDO_OK || sneeded != 2100u)
       fail_exit("s0.assertions", "battery export size query: %u", (unsigned)sneeded);
-    if (xkq_sram_export(ms, file, 2099u, &sneeded) != XKQ_BUFFER_TOO_SMALL || sneeded != 2100u)
+    if (superfriendo_sram_export(ms, file, 2099u, &sneeded) != SUPERFRIENDO_BUFFER_TOO_SMALL || sneeded != 2100u)
       fail_exit("s0.assertions", "battery export with a short buffer was not BUFFER_TOO_SMALL");
-    if (xkq_sram_export(ms, file, sizeof file, &sneeded) != XKQ_OK || sneeded != 2100u || file[0] != 0x58u || file[4] != 1u)
+    if (superfriendo_sram_export(ms, file, sizeof file, &sneeded) != SUPERFRIENDO_OK || sneeded != 2100u || file[0] != 0x58u || file[4] != 1u)
       fail_exit("s0.assertions", "battery export did not write the file");
     refusal = NULL;
-    if (xkq_sram_import(ms, file, sizeof file, &refusal) != XKQ_OK || refusal != NULL)
+    if (superfriendo_sram_import(ms, file, sizeof file, &refusal) != SUPERFRIENDO_OK || refusal != NULL)
       fail_exit("s0.assertions", "battery import of its own export failed");
     file[0] ^= 1u;
-    if (xkq_sram_import(ms, file, sizeof file, &refusal) != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "sram.crc") != 0)
+    if (superfriendo_sram_import(ms, file, sizeof file, &refusal) != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "sram.crc") != 0)
       fail_exit("s0.assertions", "damaged file was not refused as sram.crc");
-    if (xkq_sram_export(ml, NULL, 0u, &sneeded) != XKQ_UNSUPPORTED) fail_exit("s0.assertions", "export on a no-battery profile was not UNSUPPORTED");
-    if (xkq_snapshot(ms, NULL, 0u, &sneeded) != XKQ_UNSUPPORTED || sneeded != 2100u)
+    if (superfriendo_sram_export(ml, NULL, 0u, &sneeded) != SUPERFRIENDO_UNSUPPORTED) fail_exit("s0.assertions", "export on a no-battery profile was not UNSUPPORTED");
+    if (superfriendo_snapshot(ms, NULL, 0u, &sneeded) != SUPERFRIENDO_UNSUPPORTED || sneeded != 2100u)
       fail_exit("s0.assertions", "battery snapshot size query was not UNSUPPORTED with *needed untouched");
     refusal = NULL;
-    st = xkq_restore(ms, dummy, (uint32_t)sizeof dummy, &refusal, &pr);
-    if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snapshot.sram-unsupported") != 0)
-      fail_exit("s0.assertions", "battery restore: %s '%s'", xkq_status_name(st), refusal != NULL ? refusal : "(null)");
+    st = superfriendo_restore(ms, dummy, (uint32_t)sizeof dummy, &refusal, &pr);
+    if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snapshot.sram-unsupported") != 0)
+      fail_exit("s0.assertions", "battery restore: %s '%s'", superfriendo_status_name(st), refusal != NULL ? refusal : "(null)");
     free(bimg);
   }
   /* destroy balances for all three */
-  if (xkq_destroy(&ml) != XKQ_OK || xkq_destroy(&mh) != XKQ_OK || xkq_destroy(&ms) != XKQ_OK) fail_exit("s0.assertions", "destroy failed");
+  if (superfriendo_destroy(&ml) != SUPERFRIENDO_OK || superfriendo_destroy(&mh) != SUPERFRIENDO_OK || superfriendo_destroy(&ms) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "destroy failed");
   if (hl.live_bytes != 0u || hh.live_bytes != 0u || hs.live_bytes != 0u || hl.allocs != hl.frees || hh.allocs != hh.frees ||
       hs.allocs != hs.frees)
     fail_exit("s0.assertions", "profile sessions left live allocations");
@@ -2509,25 +2509,25 @@ static int s0_is_cart_case(const char *name) {
 
 static void s0_hirom_guest_run(const uint8_t *img, uint32_t size, uint32_t want_verdict, uint32_t want_bits) {
   hook h;
-  xkq_allocator al;
-  xkq_machine *m = NULL;
-  xkq_status st;
+  superfriendo_allocator al;
+  superfriendo_machine *m = NULL;
+  superfriendo_status st;
   const char *refusal = NULL;
-  xkq_progress p;
-  uint8_t report[XKQ_S0_REPORT_BYTES];
+  superfriendo_progress p;
+  uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
   uint64_t total = 0u;
   const uint64_t watchdog = 3u * 1364u * 262u; /* 3 frames of master clock */
   uint32_t verdict = 0u;
   hook_init(&h, HOOK_COUNTING);
   al = mk_alloc(&h);
-  st = xkq_create("s0-ntsc-hirom", &al, &m, &refusal);
-  if (st != XKQ_OK || m == NULL) fail_exit("s0.assertions", "HiROM create returned %s", xkq_status_name(st));
-  st = xkq_load(m, img, size, SEED, &refusal);
-  if (st != XKQ_OK)
-    fail_exit("s0.assertions", "HiROM guest load returned %s (%s)", xkq_status_name(st), refusal != NULL ? refusal : "no refusal");
+  st = superfriendo_create("s0-ntsc-hirom", &al, &m, &refusal);
+  if (st != SUPERFRIENDO_OK || m == NULL) fail_exit("s0.assertions", "HiROM create returned %s", superfriendo_status_name(st));
+  st = superfriendo_load(m, img, size, SEED, &refusal);
+  if (st != SUPERFRIENDO_OK)
+    fail_exit("s0.assertions", "HiROM guest load returned %s (%s)", superfriendo_status_name(st), refusal != NULL ? refusal : "no refusal");
   while (total < watchdog) {
-    st = xkq_advance(m, 8192u, &p);
-    if (st != XKQ_OK) fail_exit("s0.assertions", "HiROM guest advance returned %s", xkq_status_name(st));
+    st = superfriendo_advance(m, 8192u, &p);
+    if (st != SUPERFRIENDO_OK) fail_exit("s0.assertions", "HiROM guest advance returned %s", superfriendo_status_name(st));
     total += p.time_consumed;
     s0_read_report(m, report);
     verdict = (uint32_t)report[1] | ((uint32_t)report[2] << 8);
@@ -2546,17 +2546,17 @@ static void s0_hirom_guest_run(const uint8_t *img, uint32_t size, uint32_t want_
 
 static void s0_hirom_under_lorom(const uint8_t *img, uint32_t size) {
   hook h;
-  xkq_machine *m;
-  xkq_status st;
+  superfriendo_machine *m;
+  superfriendo_status st;
   const char *refusal = NULL;
-  xkq_progress p;
+  superfriendo_progress p;
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_machine(&h);
-  st = xkq_load(m, img, size, SEED, &refusal);
-  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.header-missing") != 0)
-    fail_exit("s0.assertions", "HiROM guest under s0-ntsc-lorom: %s '%s'", xkq_status_name(st), refusal != NULL ? refusal : "(null)");
-  st = xkq_advance(m, 8192u, &p);
-  if (st != XKQ_BAD_STATE) fail_exit("s0.assertions", "advance after the refused load returned %s, expected BAD_STATE", xkq_status_name(st));
+  st = superfriendo_load(m, img, size, SEED, &refusal);
+  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.header-missing") != 0)
+    fail_exit("s0.assertions", "HiROM guest under s0-ntsc-lorom: %s '%s'", superfriendo_status_name(st), refusal != NULL ? refusal : "(null)");
+  st = superfriendo_advance(m, 8192u, &p);
+  if (st != SUPERFRIENDO_BAD_STATE) fail_exit("s0.assertions", "advance after the refused load returned %s, expected BAD_STATE", superfriendo_status_name(st));
   s0_finish(&m, &h);
 }
 
@@ -2636,34 +2636,34 @@ typedef struct sg_rep {
   uint32_t version, verdict, bits, kind, sum;
 } sg_rep;
 
-static xkq_machine *sg_create(hook *h, const char *profile) {
-  xkq_allocator al;
-  xkq_machine *m = NULL;
-  xkq_status st;
+static superfriendo_machine *sg_create(hook *h, const char *profile) {
+  superfriendo_allocator al;
+  superfriendo_machine *m = NULL;
+  superfriendo_status st;
   hook_init(h, HOOK_COUNTING);
   al = mk_alloc(h);
-  st = xkq_create(profile, &al, &m, NULL);
-  if (st != XKQ_OK || m == NULL) fail_exit("s0.assertions", "create %s returned %s", profile, xkq_status_name(st));
+  st = superfriendo_create(profile, &al, &m, NULL);
+  if (st != SUPERFRIENDO_OK || m == NULL) fail_exit("s0.assertions", "create %s returned %s", profile, superfriendo_status_name(st));
   return m;
 }
 
-static xkq_machine *sg_new(hook *h, const uint8_t *img, uint32_t size, uint64_t seed) {
-  xkq_machine *m = sg_create(h, SG_PROFILE);
+static superfriendo_machine *sg_new(hook *h, const uint8_t *img, uint32_t size, uint64_t seed) {
+  superfriendo_machine *m = sg_create(h, SG_PROFILE);
   const char *refusal = NULL;
-  xkq_status st = xkq_load(m, img, size, seed, &refusal);
-  if (st != XKQ_OK) fail_exit("s0.assertions", "SRAM guest load returned %s (%s)", xkq_status_name(st), refusal != NULL ? refusal : "no refusal");
+  superfriendo_status st = superfriendo_load(m, img, size, seed, &refusal);
+  if (st != SUPERFRIENDO_OK) fail_exit("s0.assertions", "SRAM guest load returned %s (%s)", superfriendo_status_name(st), refusal != NULL ? refusal : "no refusal");
   return m;
 }
 
 /* Advances in 8192-clock chunks until the verdict word is final, with a watchdog of 8 frames; a run past it is guest.timeout. */
-static void sg_run(xkq_machine *m, sg_rep *r) {
+static void sg_run(superfriendo_machine *m, sg_rep *r) {
   uint64_t total = 0u;
-  uint8_t rp[XKQ_S0_REPORT_BYTES];
+  uint8_t rp[SUPERFRIENDO_S0_REPORT_BYTES];
   uint32_t verdict = 0u;
-  xkq_progress p;
+  superfriendo_progress p;
   while (total < SG_WATCHDOG) {
-    xkq_status st = xkq_advance(m, 8192u, &p);
-    if (st != XKQ_OK) fail_exit("s0.assertions", "SRAM guest advance returned %s", xkq_status_name(st));
+    superfriendo_status st = superfriendo_advance(m, 8192u, &p);
+    if (st != SUPERFRIENDO_OK) fail_exit("s0.assertions", "SRAM guest advance returned %s", superfriendo_status_name(st));
     total += p.time_consumed;
     s0_read_report(m, rp);
     verdict = (uint32_t)rp[1] | ((uint32_t)rp[2] << 8);
@@ -2686,24 +2686,24 @@ static void sg_want(const sg_rep *r, const char *what, uint32_t verdict, uint32_
 }
 
 /* Size query, then the exact export; payload equals the independent pattern when `pattern` is set, trailer equals the independent CRC. */
-static void sg_export(const xkq_machine *m, uint8_t *out, int pattern, const char *where) {
+static void sg_export(const superfriendo_machine *m, uint8_t *out, int pattern, const char *where) {
   uint32_t needed = 0xDEADBEEFu;
   uint32_t i;
-  xkq_status st = xkq_sram_export(m, NULL, 0u, &needed);
-  if (st != XKQ_OK || needed != SG_FILE) fail_exit("s0.assertions", "%s: export size query %s needed=%u", where, xkq_status_name(st), (unsigned)needed);
+  superfriendo_status st = superfriendo_sram_export(m, NULL, 0u, &needed);
+  if (st != SUPERFRIENDO_OK || needed != SG_FILE) fail_exit("s0.assertions", "%s: export size query %s needed=%u", where, superfriendo_status_name(st), (unsigned)needed);
   needed = 0xDEADBEEFu;
-  st = xkq_sram_export(m, out, SG_FILE, &needed);
-  if (st != XKQ_OK || needed != SG_FILE) fail_exit("s0.assertions", "%s: export %s needed=%u", where, xkq_status_name(st), (unsigned)needed);
+  st = superfriendo_sram_export(m, out, SG_FILE, &needed);
+  if (st != SUPERFRIENDO_OK || needed != SG_FILE) fail_exit("s0.assertions", "%s: export %s needed=%u", where, superfriendo_status_name(st), (unsigned)needed);
   if (pattern)
     for (i = 0u; i < 2048u; i++)
       if (out[48u + i] != (uint8_t)sg_pat(i)) fail_exit("s0.assertions", "%s: exported payload byte %u is %02x, expected %02x", where, (unsigned)i, (unsigned)out[48u + i], (unsigned)sg_pat(i));
   if (sg_get32(out, SG_FILE - 4u) != sg_crc(out, SG_FILE - 4u)) fail_exit("s0.assertions", "%s: export trailer differs from the independent CRC-32C", where);
 }
 
-static void sg_import_ok(xkq_machine *m, const uint8_t *file, uint32_t n, const char *where) {
+static void sg_import_ok(superfriendo_machine *m, const uint8_t *file, uint32_t n, const char *where) {
   const char *refusal = "untouched";
-  xkq_status st = xkq_sram_import(m, file, n, &refusal);
-  if (st != XKQ_OK || refusal != NULL) fail_exit("s0.assertions", "%s: import returned %s '%s'", where, xkq_status_name(st), refusal != NULL ? refusal : "(null)");
+  superfriendo_status st = superfriendo_sram_import(m, file, n, &refusal);
+  if (st != SUPERFRIENDO_OK || refusal != NULL) fail_exit("s0.assertions", "%s: import returned %s '%s'", where, superfriendo_status_name(st), refusal != NULL ? refusal : "(null)");
 }
 
 static void sg_check_image(const uint8_t *img, uint32_t size) {
@@ -2718,7 +2718,7 @@ static void sg_check_image(const uint8_t *img, uint32_t size) {
 static void s0_sram_power_cycle(const uint8_t *img, uint32_t size, uint32_t want_sum) {
   hook h1;
   hook h2;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint8_t file[SG_FILE];
   sg_rep r;
   m = sg_new(&h1, img, size, SEED);
@@ -2735,7 +2735,7 @@ static void s0_sram_power_cycle(const uint8_t *img, uint32_t size, uint32_t want
 
 static void s0_sram_reload_same_machine(const uint8_t *img, uint32_t size) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint8_t file[SG_FILE];
   sg_rep r;
   uint32_t i;
@@ -2743,7 +2743,7 @@ static void s0_sram_reload_same_machine(const uint8_t *img, uint32_t size) {
   sg_run(m, &r);
   sg_want(&r, "boot 1", 0x600Du, 0u, 1u, 0xFC00u);
   /* a reload of the SAME machine with a new seed and no import: the array is zero before the run (zero-fill proof) and the guest reads blank */
-  if (xkq_load(m, img, size, 0x0FEDCBA987654321ull, NULL) != XKQ_OK) fail_exit("s0.assertions", "reload failed");
+  if (superfriendo_load(m, img, size, 0x0FEDCBA987654321ull, NULL) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "reload failed");
   sg_export(m, file, 0, "after reload");
   for (i = 0u; i < 2048u; i++)
     if (file[48u + i] != 0u) fail_exit("s0.assertions", "reload left cartridge RAM byte %u non-zero (%02x)", (unsigned)i, (unsigned)file[48u + i]);
@@ -2754,7 +2754,7 @@ static void s0_sram_reload_same_machine(const uint8_t *img, uint32_t size) {
 
 static void s0_sram_no_import(const uint8_t *img, uint32_t size) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   sg_rep r;
   m = sg_new(&h, img, size, SEED);
   sg_run(m, &r);
@@ -2768,7 +2768,7 @@ static void s0_sram_no_import(const uint8_t *img, uint32_t size) {
 
 static void s0_sram_flipped_byte(const uint8_t *img, uint32_t size) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint8_t file[SG_FILE];
   sg_rep r;
   m = sg_new(&h, img, size, SEED);
@@ -2788,7 +2788,7 @@ static void s0_sram_flipped_byte(const uint8_t *img, uint32_t size) {
 
 static void s0_sram_fail_twin(const uint8_t *twin, uint32_t twin_size) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   sg_rep r;
   m = sg_new(&h, twin, twin_size, SEED);
   sg_run(m, &r);
@@ -2797,12 +2797,12 @@ static void s0_sram_fail_twin(const uint8_t *twin, uint32_t twin_size) {
 }
 
 /* Refusal rows: `want_len_id` is the id expected for the length-0 file (sram.length; the control passes sram.size). */
-static void sg_refuse(xkq_machine *m, const uint8_t *bytes, uint32_t n, const char *id, const uint8_t *before, const char *row) {
+static void sg_refuse(superfriendo_machine *m, const uint8_t *bytes, uint32_t n, const char *id, const uint8_t *before, const char *row) {
   const char *refusal = NULL;
   uint8_t after[SG_FILE];
-  xkq_status st = xkq_sram_import(m, bytes, n, &refusal);
-  if (st != XKQ_UNSUPPORTED || refusal == NULL || strcmp(refusal, id) != 0)
-    fail_exit("s0.assertions", "%s: import returned %s '%s', expected UNSUPPORTED '%s'", row, xkq_status_name(st), refusal != NULL ? refusal : "(null)", id);
+  superfriendo_status st = superfriendo_sram_import(m, bytes, n, &refusal);
+  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, id) != 0)
+    fail_exit("s0.assertions", "%s: import returned %s '%s', expected UNSUPPORTED '%s'", row, superfriendo_status_name(st), refusal != NULL ? refusal : "(null)", id);
   sg_export(m, after, 1, row);
   if (memcmp(after, before, SG_FILE) != 0) fail_exit("s0.assertions", "%s: a refused import changed the machine", row);
 }
@@ -2810,7 +2810,7 @@ static void sg_refuse(xkq_machine *m, const uint8_t *bytes, uint32_t n, const ch
 static void s0_sram_wrong_size_files(const uint8_t *img, uint32_t size, const char *want_len_id) {
   hook h1;
   hook h2;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint8_t good[SG_FILE];
   uint8_t before[SG_FILE];
   uint8_t work[4148];
@@ -2855,25 +2855,25 @@ static void s0_sram_wrong_size_files(const uint8_t *img, uint32_t size, const ch
   work[SG_FILE - 1u] ^= 1u;
   sg_refuse(m, work, SG_FILE, "sram.crc", before, "trailer flip");
   /* NULL bytes is an argument error, the refusal id is untouched */
-  if (xkq_sram_import(m, NULL, SG_FILE, &refusal) != XKQ_INVALID_ARGUMENT || strcmp(refusal, "untouched") != 0)
+  if (superfriendo_sram_import(m, NULL, SG_FILE, &refusal) != SUPERFRIENDO_INVALID_ARGUMENT || strcmp(refusal, "untouched") != 0)
     fail_exit("s0.assertions", "import with NULL bytes was not INVALID_ARGUMENT with the id untouched");
   s0_finish(&m, &h2);
 }
 
-static void sg_expect_status(xkq_status got, xkq_status want, const char *row) {
-  if (got != want) fail_exit("s0.assertions", "%s: returned %s, expected %s", row, xkq_status_name(got), xkq_status_name(want));
+static void sg_expect_status(superfriendo_status got, superfriendo_status want, const char *row) {
+  if (got != want) fail_exit("s0.assertions", "%s: returned %s, expected %s", row, superfriendo_status_name(got), superfriendo_status_name(want));
 }
 
 /* The status table through the real facade. `diag` is the S0 diagnostic PASS image (no battery RAM). */
 static void s0_sram_facade_status(const uint8_t *img, uint32_t size, const uint8_t *diag, uint32_t diag_size) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   uint32_t needed = 0xDEADBEEFu;
   const char *refusal = "untouched";
   uint8_t file[SG_FILE];
   uint8_t second[SG_FILE];
   uint8_t sentinel[SG_FILE];
-  xkq_progress p;
+  superfriendo_progress p;
   uint32_t i;
   if (diag == NULL || diag_size != 32768u) {
     fprintf(stderr, "sram-facade-status needs --other-content with the S0 diagnostic PASS image\n");
@@ -2882,42 +2882,42 @@ static void s0_sram_facade_status(const uint8_t *img, uint32_t size, const uint8
   memset(file, 0x5A, sizeof file);
   /* L0: both UNSUPPORTED, import names sram.unsupported */
   m = sg_create(&h, "diag-l0");
-  sg_expect_status(xkq_sram_export(m, NULL, 0u, &needed), XKQ_UNSUPPORTED, "L0 export");
+  sg_expect_status(superfriendo_sram_export(m, NULL, 0u, &needed), SUPERFRIENDO_UNSUPPORTED, "L0 export");
   if (needed != 0xDEADBEEFu) fail_exit("s0.assertions", "L0 export touched *needed");
-  sg_expect_status(xkq_sram_import(m, file, SG_FILE, &refusal), XKQ_UNSUPPORTED, "L0 import");
+  sg_expect_status(superfriendo_sram_import(m, file, SG_FILE, &refusal), SUPERFRIENDO_UNSUPPORTED, "L0 import");
   if (refusal == NULL || strcmp(refusal, "sram.unsupported") != 0) fail_exit("s0.assertions", "L0 import refusal id");
   s0_finish(&m, &h);
   /* battery profile before load: both BAD_STATE, outputs untouched */
   refusal = "untouched";
   m = sg_create(&h, SG_PROFILE);
-  sg_expect_status(xkq_sram_export(m, NULL, 0u, &needed), XKQ_BAD_STATE, "export before load");
-  sg_expect_status(xkq_sram_import(m, file, SG_FILE, &refusal), XKQ_BAD_STATE, "import before load");
+  sg_expect_status(superfriendo_sram_export(m, NULL, 0u, &needed), SUPERFRIENDO_BAD_STATE, "export before load");
+  sg_expect_status(superfriendo_sram_import(m, file, SG_FILE, &refusal), SUPERFRIENDO_BAD_STATE, "import before load");
   if (needed != 0xDEADBEEFu || strcmp(refusal, "untouched") != 0) fail_exit("s0.assertions", "before-load calls touched an output");
   /* a loaded no-SRAM cartridge under the battery profile: both UNSUPPORTED */
-  if (xkq_load(m, diag, diag_size, SEED, NULL) != XKQ_OK) fail_exit("s0.assertions", "no-RAM cartridge load under the battery profile failed");
-  sg_expect_status(xkq_sram_export(m, NULL, 0u, &needed), XKQ_UNSUPPORTED, "no-RAM export");
+  if (superfriendo_load(m, diag, diag_size, SEED, NULL) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "no-RAM cartridge load under the battery profile failed");
+  sg_expect_status(superfriendo_sram_export(m, NULL, 0u, &needed), SUPERFRIENDO_UNSUPPORTED, "no-RAM export");
   refusal = NULL;
-  sg_expect_status(xkq_sram_import(m, file, SG_FILE, &refusal), XKQ_UNSUPPORTED, "no-RAM import");
+  sg_expect_status(superfriendo_sram_import(m, file, SG_FILE, &refusal), SUPERFRIENDO_UNSUPPORTED, "no-RAM import");
   if (refusal == NULL || strcmp(refusal, "sram.unsupported") != 0) fail_exit("s0.assertions", "no-RAM import refusal id");
   s0_finish(&m, &h);
   /* a loaded machine under the confirmed profile: both UNSUPPORTED */
   m = new_s0_loaded(&h, diag, diag_size);
-  sg_expect_status(xkq_sram_export(m, NULL, 0u, &needed), XKQ_UNSUPPORTED, "confirmed-profile export");
+  sg_expect_status(superfriendo_sram_export(m, NULL, 0u, &needed), SUPERFRIENDO_UNSUPPORTED, "confirmed-profile export");
   refusal = NULL;
-  sg_expect_status(xkq_sram_import(m, file, SG_FILE, &refusal), XKQ_UNSUPPORTED, "confirmed-profile import");
+  sg_expect_status(superfriendo_sram_import(m, file, SG_FILE, &refusal), SUPERFRIENDO_UNSUPPORTED, "confirmed-profile import");
   if (refusal == NULL || strcmp(refusal, "sram.unsupported") != 0) fail_exit("s0.assertions", "confirmed-profile import refusal id");
   s0_finish(&m, &h);
   /* the SRAM cartridge */
   m = sg_new(&h, img, size, SEED);
   needed = 0xDEADBEEFu;
-  sg_expect_status(xkq_sram_export(m, NULL, 0u, NULL), XKQ_INVALID_ARGUMENT, "export with NULL needed");
-  sg_expect_status(xkq_sram_export(m, NULL, 5u, &needed), XKQ_INVALID_ARGUMENT, "export with a NULL buffer and capacity 5");
+  sg_expect_status(superfriendo_sram_export(m, NULL, 0u, NULL), SUPERFRIENDO_INVALID_ARGUMENT, "export with NULL needed");
+  sg_expect_status(superfriendo_sram_export(m, NULL, 5u, &needed), SUPERFRIENDO_INVALID_ARGUMENT, "export with a NULL buffer and capacity 5");
   if (needed != 0xDEADBEEFu) fail_exit("s0.assertions", "invalid export touched *needed");
-  sg_expect_status(xkq_sram_export(m, NULL, 0u, &needed), XKQ_OK, "size query");
+  sg_expect_status(superfriendo_sram_export(m, NULL, 0u, &needed), SUPERFRIENDO_OK, "size query");
   if (needed != SG_FILE) fail_exit("s0.assertions", "size query answered %u", (unsigned)needed);
   memset(sentinel, 0x77, sizeof sentinel);
   needed = 0xDEADBEEFu;
-  sg_expect_status(xkq_sram_export(m, sentinel, 2099u, &needed), XKQ_BUFFER_TOO_SMALL, "undersized buffer");
+  sg_expect_status(superfriendo_sram_export(m, sentinel, 2099u, &needed), SUPERFRIENDO_BUFFER_TOO_SMALL, "undersized buffer");
   if (needed != SG_FILE) fail_exit("s0.assertions", "undersized export answered %u", (unsigned)needed);
   for (i = 0u; i < SG_FILE; i++)
     if (sentinel[i] != 0x77u) fail_exit("s0.assertions", "undersized export wrote byte %u", (unsigned)i);
@@ -2925,9 +2925,9 @@ static void s0_sram_facade_status(const uint8_t *img, uint32_t size, const uint8
   sg_export(m, second, 0, "second export");
   if (memcmp(file, second, SG_FILE) != 0) fail_exit("s0.assertions", "two exports differ");
   sg_import_ok(m, file, SG_FILE, "import of its own export at clock 0");
-  if (xkq_advance(m, 8192u, &p) != XKQ_OK) fail_exit("s0.assertions", "advance failed");
+  if (superfriendo_advance(m, 8192u, &p) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "advance failed");
   refusal = "untouched";
-  sg_expect_status(xkq_sram_import(m, file, SG_FILE, &refusal), XKQ_BAD_STATE, "import after the first advance");
+  sg_expect_status(superfriendo_sram_import(m, file, SG_FILE, &refusal), SUPERFRIENDO_BAD_STATE, "import after the first advance");
   if (strcmp(refusal, "untouched") != 0) fail_exit("s0.assertions", "BAD_STATE import touched the refusal id");
   s0_finish(&m, &h);
 }
@@ -2935,8 +2935,8 @@ static void s0_sram_facade_status(const uint8_t *img, uint32_t size, const uint8
 static void s0_sram_snapshot_refused(const uint8_t *img, uint32_t size, const uint8_t *diag, uint32_t diag_size) {
   hook h1;
   hook h2;
-  xkq_machine *m;
-  xkq_machine *ml;
+  superfriendo_machine *m;
+  superfriendo_machine *ml;
   uint8_t *snap;
   uint8_t *foreign;
   uint8_t before[SG_FILE];
@@ -2944,35 +2944,35 @@ static void s0_sram_snapshot_refused(const uint8_t *img, uint32_t size, const ui
   uint32_t needed = 0xDEADBEEFu;
   uint32_t i;
   const char *refusal = NULL;
-  xkq_progress p;
+  superfriendo_progress p;
   sg_rep r;
   if (diag == NULL || diag_size != 32768u) {
     fprintf(stderr, "sram-snapshot-refused needs --other-content with the S0 diagnostic PASS image\n");
     exit(2);
   }
-  snap = (uint8_t *)malloc(XKQ_S0_SNAPSHOT_BYTES);
-  foreign = (uint8_t *)malloc(XKQ_S0_SNAPSHOT_BYTES);
+  snap = (uint8_t *)malloc(SUPERFRIENDO_S0_SNAPSHOT_BYTES);
+  foreign = (uint8_t *)malloc(SUPERFRIENDO_S0_SNAPSHOT_BYTES);
   if (snap == NULL || foreign == NULL) fail_exit("s0.assertions", "buffer");
-  memset(snap, 0x77, XKQ_S0_SNAPSHOT_BYTES);
+  memset(snap, 0x77, SUPERFRIENDO_S0_SNAPSHOT_BYTES);
   /* a snapshot of a loaded confirmed-profile machine: the foreign bytes a restore would receive */
   hook_init(&h2, HOOK_COUNTING);
   ml = new_s0_loaded(&h2, diag, diag_size);
   needed = 0u;
-  sg_expect_status(xkq_snapshot(ml, foreign, XKQ_S0_SNAPSHOT_BYTES, &needed), XKQ_OK, "snapshot of the confirmed profile");
-  if (needed != XKQ_S0_SNAPSHOT_BYTES) fail_exit("s0.assertions", "snapshot size %u", (unsigned)needed);
+  sg_expect_status(superfriendo_snapshot(ml, foreign, SUPERFRIENDO_S0_SNAPSHOT_BYTES, &needed), SUPERFRIENDO_OK, "snapshot of the confirmed profile");
+  if (needed != SUPERFRIENDO_S0_SNAPSHOT_BYTES) fail_exit("s0.assertions", "snapshot size %u", (unsigned)needed);
   s0_finish(&ml, &h2);
   m = sg_new(&h1, img, size, SEED);
   sg_run(m, &r);
   sg_want(&r, "boot 1", 0x600Du, 0u, 1u, 0xFC00u);
   sg_export(m, before, 1, "before");
   needed = 0xDEADBEEFu;
-  sg_expect_status(xkq_snapshot(m, NULL, 0u, &needed), XKQ_UNSUPPORTED, "snapshot size query");
+  sg_expect_status(superfriendo_snapshot(m, NULL, 0u, &needed), SUPERFRIENDO_UNSUPPORTED, "snapshot size query");
   if (needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot size query touched *needed");
-  sg_expect_status(xkq_snapshot(m, snap, XKQ_S0_SNAPSHOT_BYTES, &needed), XKQ_UNSUPPORTED, "snapshot with a full buffer");
+  sg_expect_status(superfriendo_snapshot(m, snap, SUPERFRIENDO_S0_SNAPSHOT_BYTES, &needed), SUPERFRIENDO_UNSUPPORTED, "snapshot with a full buffer");
   if (needed != 0xDEADBEEFu) fail_exit("s0.assertions", "snapshot touched *needed");
-  for (i = 0u; i < XKQ_S0_SNAPSHOT_BYTES; i++)
+  for (i = 0u; i < SUPERFRIENDO_S0_SNAPSHOT_BYTES; i++)
     if (snap[i] != 0x77u) fail_exit("s0.assertions", "refused snapshot wrote byte %u", (unsigned)i);
-  sg_expect_status(xkq_restore(m, foreign, XKQ_S0_SNAPSHOT_BYTES, &refusal, &p), XKQ_UNSUPPORTED, "restore of a foreign snapshot");
+  sg_expect_status(superfriendo_restore(m, foreign, SUPERFRIENDO_S0_SNAPSHOT_BYTES, &refusal, &p), SUPERFRIENDO_UNSUPPORTED, "restore of a foreign snapshot");
   if (refusal == NULL || strcmp(refusal, "snapshot.sram-unsupported") != 0)
     fail_exit("s0.assertions", "restore refusal is '%s'", refusal != NULL ? refusal : "(null)");
   sg_export(m, after, 1, "after");
@@ -3061,8 +3061,8 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
   else if (strcmp(name, "stream-alias-control") == 0) {
     hook ha;
     hook hb;
-    xkq_machine *a;
-    xkq_machine *b;
+    superfriendo_machine *a;
+    superfriendo_machine *b;
     hook_init(&ha, HOOK_COUNTING);
     hook_init(&hb, HOOK_COUNTING);
     a = new_s0_loaded(&ha, good, good_size);
@@ -3094,36 +3094,36 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
 }
 
 static void case_destroy_null_ptr_ok(const uint8_t *c, uint32_t n) {
-  xkq_machine *p = NULL;
+  superfriendo_machine *p = NULL;
   (void)c;
   (void)n;
-  CHECK(xkq_destroy(&p) == XKQ_OK);
+  CHECK(superfriendo_destroy(&p) == SUPERFRIENDO_OK);
   CHECK(p == NULL);
 }
 
 static void case_destroy_null_invalid(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_machine *m;
+  superfriendo_machine *m;
   hook_init(&h, HOOK_COUNTING);
-  CHECK(xkq_destroy(NULL) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_destroy(NULL) == SUPERFRIENDO_INVALID_ARGUMENT);
   m = new_loaded(&h, c, n);
   CHECK(h.live_bytes != 0u);
-  CHECK(xkq_destroy(&m) == XKQ_OK);
+  CHECK(superfriendo_destroy(&m) == SUPERFRIENDO_OK);
   CHECK(m == NULL); /* destroy clears the caller's pointer */
   CHECK(h.live_bytes == 0u && h.allocs == h.frees);
-  CHECK(xkq_destroy(&m) == XKQ_OK); /* now the OK no-op */
+  CHECK(superfriendo_destroy(&m) == SUPERFRIENDO_OK); /* now the OK no-op */
 }
 
 static void case_create_null_allocator_invalid(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_allocator al;
-  xkq_allocator no_alloc;
-  xkq_allocator no_free;
-  xkq_machine *sentinel = (xkq_machine *)(void *)g_sentinel_object;
-  xkq_machine *out;
+  superfriendo_allocator al;
+  superfriendo_allocator no_alloc;
+  superfriendo_allocator no_free;
+  superfriendo_machine *sentinel = (superfriendo_machine *)(void *)g_sentinel_object;
+  superfriendo_machine *out;
   const char *ref;
   const char *ref_sentinel = (const char *)(void *)g_sentinel_object;
-  xkq_machine *m = NULL;
+  superfriendo_machine *m = NULL;
   (void)c;
   (void)n;
   hook_init(&h, HOOK_COUNTING);
@@ -3135,83 +3135,83 @@ static void case_create_null_allocator_invalid(const uint8_t *c, uint32_t n) {
 
   out = sentinel;
   ref = ref_sentinel;
-  CHECK(xkq_create("diag-l0", NULL, &out, &ref) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_create("diag-l0", NULL, &out, &ref) == SUPERFRIENDO_INVALID_ARGUMENT);
   CHECK(out == sentinel && ref == ref_sentinel);
-  CHECK(xkq_create("diag-l0", &no_alloc, &out, &ref) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_create("diag-l0", &no_alloc, &out, &ref) == SUPERFRIENDO_INVALID_ARGUMENT);
   CHECK(out == sentinel && ref == ref_sentinel);
-  CHECK(xkq_create("diag-l0", &no_free, &out, &ref) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_create("diag-l0", &no_free, &out, &ref) == SUPERFRIENDO_INVALID_ARGUMENT);
   CHECK(out == sentinel && ref == ref_sentinel);
-  CHECK(xkq_create(NULL, &al, &out, &ref) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_create(NULL, &al, &out, &ref) == SUPERFRIENDO_INVALID_ARGUMENT);
   CHECK(out == sentinel && ref == ref_sentinel);
-  CHECK(xkq_create("diag-l0", &al, NULL, &ref) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_create("diag-l0", &al, NULL, &ref) == SUPERFRIENDO_INVALID_ARGUMENT);
   CHECK(ref == ref_sentinel);
   CHECK(h.calls == 0u && h.allocs == 0u); /* nothing was allocated by any refused call */
   /* a NULL refusal_id out-parameter is allowed */
-  CHECK(xkq_create("diag-l0", &al, &m, NULL) == XKQ_OK);
+  CHECK(superfriendo_create("diag-l0", &al, &m, NULL) == SUPERFRIENDO_OK);
   finish(&m, &h);
 }
 
 /* The installed profile registry accepts the S0 cartridge target as a distinct machine kind. */
 static void case_s0_profile(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_allocator al;
-  xkq_machine *m = NULL;
+  superfriendo_allocator al;
+  superfriendo_machine *m = NULL;
   (void)c;
   (void)n;
   hook_init(&h, HOOK_COUNTING);
   al = mk_alloc(&h);
-  CHECK(xkq_create("s0-ntsc-lorom", &al, &m, NULL) == XKQ_OK);
+  CHECK(superfriendo_create("s0-ntsc-lorom", &al, &m, NULL) == SUPERFRIENDO_OK);
   CHECK(m != NULL);
   finish(&m, &h);
 }
 
 static void case_read_report_unsupported_l0(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_machine *m;
-  uint8_t report[XKQ_S0_REPORT_BYTES];
+  superfriendo_machine *m;
+  uint8_t report[SUPERFRIENDO_S0_REPORT_BYTES];
   uint32_t needed = 0xDEADBEEFu;
   hook_init(&h, HOOK_COUNTING);
   m = new_loaded(&h, c, n);
   memset(report, 0xEE, sizeof report);
-  CHECK(xkq_read_report(m, NULL, 0u, &needed) == XKQ_UNSUPPORTED);
+  CHECK(superfriendo_read_report(m, NULL, 0u, &needed) == SUPERFRIENDO_UNSUPPORTED);
   CHECK(needed == 0xDEADBEEFu);
-  CHECK(xkq_read_report(m, report, sizeof report, &needed) == XKQ_UNSUPPORTED);
+  CHECK(superfriendo_read_report(m, report, sizeof report, &needed) == SUPERFRIENDO_UNSUPPORTED);
   CHECK(needed == 0xDEADBEEFu && is_filled(report, sizeof report, 0xEEu));
   finish(&m, &h);
 }
 
 static void case_advance_before_load_bad_state(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_machine *m;
-  xkq_progress p;
-  xkq_video_desc vd;
-  xkq_audio_desc ad;
+  superfriendo_machine *m;
+  superfriendo_progress p;
+  superfriendo_video_desc vd;
+  superfriendo_audio_desc ad;
   uint32_t needed;
   hook_init(&h, HOOK_COUNTING);
   m = new_machine(&h);
   SENT(p);
-  CHECK(xkq_advance(m, 4u, &p) == XKQ_BAD_STATE);
+  CHECK(superfriendo_advance(m, 4u, &p) == SUPERFRIENDO_BAD_STATE);
   CHECK(UNTOUCHED(p));
-  CHECK(xkq_set_input(m, 0u, 1u, 0u) == XKQ_BAD_STATE);
+  CHECK(superfriendo_set_input(m, 0u, 1u, 0u) == SUPERFRIENDO_BAD_STATE);
   SENT(vd);
   SENT(ad);
   needed = 0xDEADBEEFu;
-  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(superfriendo_read_video(m, &vd, NULL, 0u, &needed) == SUPERFRIENDO_BAD_STATE);
   CHECK(UNTOUCHED(vd) && needed == 0xDEADBEEFu);
-  CHECK(xkq_read_audio(m, &ad, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(superfriendo_read_audio(m, &ad, NULL, 0u, &needed) == SUPERFRIENDO_BAD_STATE);
   CHECK(UNTOUCHED(ad) && needed == 0xDEADBEEFu);
   /* the refused calls did not disturb the lifecycle: load, then advance works */
-  CHECK(xkq_load(m, c, n, SEED, NULL) == XKQ_OK);
-  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK && p.ticks == 4u);
+  CHECK(superfriendo_load(m, c, n, SEED, NULL) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_advance(m, 4u, &p) == SUPERFRIENDO_OK && p.ticks == 4u);
   finish(&m, &h);
 }
 
 static void case_video_before_frame_bad_state(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_machine *m;
-  xkq_progress p;
-  xkq_video_desc vd;
-  xkq_audio_desc ad;
+  superfriendo_machine *m;
+  superfriendo_progress p;
+  superfriendo_video_desc vd;
+  superfriendo_audio_desc ad;
   uint32_t needed;
   hook_init(&h, HOOK_COUNTING);
   m = new_loaded(&h, c, n);
@@ -3219,119 +3219,119 @@ static void case_video_before_frame_bad_state(const uint8_t *c, uint32_t n) {
   SENT(ad);
   needed = 0xDEADBEEFu;
   /* loaded, no advance yet: both reads are BAD_STATE */
-  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(superfriendo_read_video(m, &vd, NULL, 0u, &needed) == SUPERFRIENDO_BAD_STATE);
   CHECK(UNTOUCHED(vd) && needed == 0xDEADBEEFu);
-  CHECK(xkq_read_audio(m, &ad, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(superfriendo_read_audio(m, &ad, NULL, 0u, &needed) == SUPERFRIENDO_BAD_STATE);
   CHECK(UNTOUCHED(ad) && needed == 0xDEADBEEFu);
   /* one tick completes no frame (ticks_per_frame is 4): video BAD_STATE, audio is an empty chunk */
-  CHECK(xkq_advance(m, 1u, &p) == XKQ_OK);
-  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(superfriendo_advance(m, 1u, &p) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_read_video(m, &vd, NULL, 0u, &needed) == SUPERFRIENDO_BAD_STATE);
   CHECK(UNTOUCHED(vd) && needed == 0xDEADBEEFu);
-  CHECK(xkq_read_audio(m, &ad, NULL, 0u, &needed) == XKQ_OK);
+  CHECK(superfriendo_read_audio(m, &ad, NULL, 0u, &needed) == SUPERFRIENDO_OK);
   CHECK(ad.samples == 0u && needed == 0u);
   /* three more ticks reach tick 4: a frame completed */
-  CHECK(xkq_advance(m, 3u, &p) == XKQ_OK && p.frames == 1u);
-  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_OK);
+  CHECK(superfriendo_advance(m, 3u, &p) == SUPERFRIENDO_OK && p.frames == 1u);
+  CHECK(superfriendo_read_video(m, &vd, NULL, 0u, &needed) == SUPERFRIENDO_OK);
   /* and one more tick completes none again */
-  CHECK(xkq_advance(m, 1u, &p) == XKQ_OK && p.frames == 1u);
+  CHECK(superfriendo_advance(m, 1u, &p) == SUPERFRIENDO_OK && p.frames == 1u);
   SENT(vd);
   needed = 0xDEADBEEFu;
-  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_BAD_STATE);
+  CHECK(superfriendo_read_video(m, &vd, NULL, 0u, &needed) == SUPERFRIENDO_BAD_STATE);
   CHECK(UNTOUCHED(vd) && needed == 0xDEADBEEFu);
   finish(&m, &h);
 }
 
 static void case_read_size_query(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_machine *m;
-  xkq_progress p;
-  xkq_video_desc vd;
-  xkq_audio_desc ad;
+  superfriendo_machine *m;
+  superfriendo_progress p;
+  superfriendo_video_desc vd;
+  superfriendo_audio_desc ad;
   uint32_t needed;
   hook_init(&h, HOOK_COUNTING);
   m = new_loaded(&h, c, n);
-  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
+  CHECK(superfriendo_advance(m, 4u, &p) == SUPERFRIENDO_OK);
   /* hand-derived from the spec: 32 x 16 frame at 2 bytes per pixel; frame 0 holds floor(400/3) = 133 samples */
   SENT(vd);
   needed = 0xDEADBEEFu;
-  CHECK(xkq_read_video(m, &vd, NULL, 0u, &needed) == XKQ_OK);
+  CHECK(superfriendo_read_video(m, &vd, NULL, 0u, &needed) == SUPERFRIENDO_OK);
   CHECK(needed == 1024u && vd.width == 32u && vd.height == 16u && vd.stride == 64u);
-  CHECK(vd.format == XKQ_VIDEO_FORMAT_15BIT_LE && vd.field == 0u && vd.region == XKQ_VIDEO_REGION_NONE &&
+  CHECK(vd.format == SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE && vd.field == 0u && vd.region == SUPERFRIENDO_VIDEO_REGION_NONE &&
         vd.time_consumed == 4u);
   SENT(ad);
   needed = 0xDEADBEEFu;
-  CHECK(xkq_read_audio(m, &ad, NULL, 0u, &needed) == XKQ_OK);
+  CHECK(superfriendo_read_audio(m, &ad, NULL, 0u, &needed) == SUPERFRIENDO_OK);
   CHECK(needed == 532u && ad.samples == 133u && ad.rate == 8000u && ad.channels == 2u);
-  CHECK(ad.format == XKQ_AUDIO_FORMAT_S16LE_STEREO && ad.time_consumed == 4u);
+  CHECK(ad.format == SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO && ad.time_consumed == 4u);
   finish(&m, &h);
 }
 
 static void case_read_null_with_capacity_invalid(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_machine *m;
-  xkq_progress p;
-  xkq_video_desc vd;
-  xkq_audio_desc ad;
+  superfriendo_machine *m;
+  superfriendo_progress p;
+  superfriendo_video_desc vd;
+  superfriendo_audio_desc ad;
   uint32_t needed;
   hook_init(&h, HOOK_COUNTING);
   m = new_loaded(&h, c, n);
-  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
+  CHECK(superfriendo_advance(m, 4u, &p) == SUPERFRIENDO_OK);
   SENT(vd);
   SENT(ad);
   needed = 0xDEADBEEFu;
-  CHECK(xkq_read_video(m, &vd, NULL, 1u, &needed) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_read_video(m, &vd, NULL, 1u, &needed) == SUPERFRIENDO_INVALID_ARGUMENT);
   CHECK(UNTOUCHED(vd) && needed == 0xDEADBEEFu);
-  CHECK(xkq_read_audio(m, &ad, NULL, 1u, &needed) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_read_audio(m, &ad, NULL, 1u, &needed) == SUPERFRIENDO_INVALID_ARGUMENT);
   CHECK(UNTOUCHED(ad) && needed == 0xDEADBEEFu);
-  CHECK(xkq_read_video(m, NULL, NULL, 0u, &needed) == XKQ_INVALID_ARGUMENT);
-  CHECK(xkq_read_video(m, &vd, NULL, 0u, NULL) == XKQ_INVALID_ARGUMENT);
-  CHECK(xkq_read_audio(NULL, &ad, NULL, 0u, &needed) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_read_video(m, NULL, NULL, 0u, &needed) == SUPERFRIENDO_INVALID_ARGUMENT);
+  CHECK(superfriendo_read_video(m, &vd, NULL, 0u, NULL) == SUPERFRIENDO_INVALID_ARGUMENT);
+  CHECK(superfriendo_read_audio(NULL, &ad, NULL, 0u, &needed) == SUPERFRIENDO_INVALID_ARGUMENT);
   CHECK(UNTOUCHED(vd) && UNTOUCHED(ad) && needed == 0xDEADBEEFu);
   finish(&m, &h);
 }
 
 static void case_read_too_small(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_machine *m;
-  xkq_progress p;
-  xkq_video_desc vd;
-  xkq_audio_desc ad;
+  superfriendo_machine *m;
+  superfriendo_progress p;
+  superfriendo_video_desc vd;
+  superfriendo_audio_desc ad;
   uint8_t vbuf[SNAP_VIDEO_MAX];
   uint8_t abuf[SNAP_AUDIO_MAX];
   uint32_t needed;
   hook_init(&h, HOOK_COUNTING);
   m = new_loaded(&h, c, n);
-  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
+  CHECK(superfriendo_advance(m, 4u, &p) == SUPERFRIENDO_OK);
   /* video needs 1024 bytes, audio 532 (see read_size_query) */
   memset(vbuf, 0xEE, sizeof vbuf);
   memset(abuf, 0xEE, sizeof abuf);
   SENT(vd);
   SENT(ad);
   needed = 0u;
-  CHECK(xkq_read_video(m, &vd, vbuf, 1023u, &needed) == XKQ_BUFFER_TOO_SMALL);
+  CHECK(superfriendo_read_video(m, &vd, vbuf, 1023u, &needed) == SUPERFRIENDO_BUFFER_TOO_SMALL);
   CHECK(needed == 1024u && UNTOUCHED(vd) && is_filled(vbuf, sizeof vbuf, 0xEEu));
   needed = 0u;
-  CHECK(xkq_read_video(m, &vd, vbuf, 0u, &needed) == XKQ_BUFFER_TOO_SMALL); /* non-NULL buffer, capacity 0 */
+  CHECK(superfriendo_read_video(m, &vd, vbuf, 0u, &needed) == SUPERFRIENDO_BUFFER_TOO_SMALL); /* non-NULL buffer, capacity 0 */
   CHECK(needed == 1024u && UNTOUCHED(vd) && is_filled(vbuf, sizeof vbuf, 0xEEu));
   needed = 0u;
-  CHECK(xkq_read_audio(m, &ad, abuf, 531u, &needed) == XKQ_BUFFER_TOO_SMALL);
+  CHECK(superfriendo_read_audio(m, &ad, abuf, 531u, &needed) == SUPERFRIENDO_BUFFER_TOO_SMALL);
   CHECK(needed == 532u && UNTOUCHED(ad) && is_filled(abuf, sizeof abuf, 0xEEu));
   /* the machine is unchanged: exact-size reads still work and the progress did not move */
-  CHECK(xkq_read_video(m, &vd, vbuf, 1024u, &needed) == XKQ_OK && needed == 1024u);
-  CHECK(xkq_read_audio(m, &ad, abuf, 532u, &needed) == XKQ_OK && needed == 532u);
-  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK && p.ticks == 8u);
+  CHECK(superfriendo_read_video(m, &vd, vbuf, 1024u, &needed) == SUPERFRIENDO_OK && needed == 1024u);
+  CHECK(superfriendo_read_audio(m, &ad, abuf, 532u, &needed) == SUPERFRIENDO_OK && needed == 532u);
+  CHECK(superfriendo_advance(m, 4u, &p) == SUPERFRIENDO_OK && p.ticks == 8u);
   finish(&m, &h);
 }
 
 static void case_read_idempotent(const uint8_t *c, uint32_t n) {
   hook h;
   hook before;
-  xkq_machine *m;
-  xkq_progress p;
-  xkq_video_desc vd1;
-  xkq_video_desc vd2;
-  xkq_audio_desc ad1;
-  xkq_audio_desc ad2;
+  superfriendo_machine *m;
+  superfriendo_progress p;
+  superfriendo_video_desc vd1;
+  superfriendo_video_desc vd2;
+  superfriendo_audio_desc ad1;
+  superfriendo_audio_desc ad2;
   uint8_t v1[SNAP_VIDEO_MAX];
   uint8_t v2[SNAP_VIDEO_MAX];
   uint8_t a1[SNAP_AUDIO_MAX];
@@ -3343,17 +3343,17 @@ static void case_read_idempotent(const uint8_t *c, uint32_t n) {
   hook_init(&h, HOOK_COUNTING);
   m = new_loaded(&h, c, n);
   /* input 0x0085 from tick 1: bit 7 selects the tall 32 x 32 frame, cells 0 and 2 are lit, audio is a tone */
-  CHECK(xkq_set_input(m, 0u, 0x0085u, 1u) == XKQ_OK);
-  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
+  CHECK(superfriendo_set_input(m, 0u, 0x0085u, 1u) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_advance(m, 4u, &p) == SUPERFRIENDO_OK);
   before = h;
   memset(v1, 0, sizeof v1);
   memset(v2, 0xFF, sizeof v2); /* different fill: a read that skipped bytes would show it */
   memset(a1, 0, sizeof a1);
   memset(a2, 0xFF, sizeof a2);
-  CHECK(xkq_read_video(m, &vd1, v1, sizeof v1, &nv1) == XKQ_OK);
-  CHECK(xkq_read_video(m, &vd2, v2, sizeof v2, &nv2) == XKQ_OK);
-  CHECK(xkq_read_audio(m, &ad1, a1, sizeof a1, &na1) == XKQ_OK);
-  CHECK(xkq_read_audio(m, &ad2, a2, sizeof a2, &na2) == XKQ_OK);
+  CHECK(superfriendo_read_video(m, &vd1, v1, sizeof v1, &nv1) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_read_video(m, &vd2, v2, sizeof v2, &nv2) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_read_audio(m, &ad1, a1, sizeof a1, &na1) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_read_audio(m, &ad2, a2, sizeof a2, &na2) == SUPERFRIENDO_OK);
   CHECK(nv1 == 2048u && nv1 == nv2 && vd1.height == 32u && vd1.width == 32u);
   CHECK(memcmp(&vd1, &vd2, sizeof vd1) == 0 && memcmp(v1, v2, nv1) == 0);
   CHECK(na1 == na2 && na1 == 532u && memcmp(&ad1, &ad2, sizeof ad1) == 0 && memcmp(a1, a2, na1) == 0);
@@ -3363,44 +3363,44 @@ static void case_read_idempotent(const uint8_t *c, uint32_t n) {
   CHECK(v1[2 * 16u] == 0xFFu && v1[2 * 16u + 1u] == 0x7Fu);
   CHECK(!is_filled(a1, na1, 0u));
   CHECK(hook_same(&before, &h)); /* reads never call a hook */
-  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK && p.ticks == 8u); /* and never advance the machine */
+  CHECK(superfriendo_advance(m, 4u, &p) == SUPERFRIENDO_OK && p.ticks == 8u); /* and never advance the machine */
   finish(&m, &h);
 }
 
 static void case_set_input_past_invalid(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_machine *m;
-  xkq_progress p;
+  superfriendo_machine *m;
+  superfriendo_progress p;
   hook_init(&h, HOOK_COUNTING);
   m = new_loaded(&h, c, n);
-  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
-  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK && p.ticks == 8u);
-  CHECK(xkq_set_input(m, 0u, 1u, 7u) == XKQ_INVALID_ARGUMENT); /* before the current tick */
-  CHECK(xkq_set_input(m, 0u, 1u, 0u) == XKQ_INVALID_ARGUMENT);
-  CHECK(xkq_set_input(m, 0u, 1u, 8u) == XKQ_OK);               /* the current tick is allowed */
-  CHECK(xkq_set_input(m, 0u, 2u, 8u) == XKQ_INVALID_ARGUMENT); /* not strictly after the queued event */
-  CHECK(xkq_set_input(m, 0u, 2u, 7u) == XKQ_INVALID_ARGUMENT);
-  CHECK(xkq_set_input(m, 0u, 3u, 9u) == XKQ_OK);
+  CHECK(superfriendo_advance(m, 4u, &p) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_advance(m, 4u, &p) == SUPERFRIENDO_OK && p.ticks == 8u);
+  CHECK(superfriendo_set_input(m, 0u, 1u, 7u) == SUPERFRIENDO_INVALID_ARGUMENT); /* before the current tick */
+  CHECK(superfriendo_set_input(m, 0u, 1u, 0u) == SUPERFRIENDO_INVALID_ARGUMENT);
+  CHECK(superfriendo_set_input(m, 0u, 1u, 8u) == SUPERFRIENDO_OK);               /* the current tick is allowed */
+  CHECK(superfriendo_set_input(m, 0u, 2u, 8u) == SUPERFRIENDO_INVALID_ARGUMENT); /* not strictly after the queued event */
+  CHECK(superfriendo_set_input(m, 0u, 2u, 7u) == SUPERFRIENDO_INVALID_ARGUMENT);
+  CHECK(superfriendo_set_input(m, 0u, 3u, 9u) == SUPERFRIENDO_OK);
   /* the refused calls queued nothing: exactly the two accepted events are applied */
-  CHECK(xkq_advance(m, 4u, &p) == XKQ_OK);
+  CHECK(superfriendo_advance(m, 4u, &p) == SUPERFRIENDO_OK);
   CHECK(p.events_applied == 2u);
   finish(&m, &h);
 }
 
 static void case_set_input_port_unsupported(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_machine *m;
-  xkq_progress p;
+  superfriendo_machine *m;
+  superfriendo_progress p;
   hook_init(&h, HOOK_COUNTING);
   m = new_loaded(&h, c, n);
   /* the header says port must be 0 and state at most 0xFFFF; a violation is INVALID_ARGUMENT */
-  CHECK(xkq_set_input(m, 1u, 1u, 0u) == XKQ_INVALID_ARGUMENT);
-  CHECK(xkq_set_input(m, 0xFFFFFFFFu, 1u, 0u) == XKQ_INVALID_ARGUMENT);
-  CHECK(xkq_set_input(m, 0u, 0x10000u, 0u) == XKQ_INVALID_ARGUMENT);
-  CHECK(xkq_set_input(m, 0u, 0xFFFFu, 0u) == XKQ_OK);
-  CHECK(xkq_set_input(NULL, 0u, 1u, 1u) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_set_input(m, 1u, 1u, 0u) == SUPERFRIENDO_INVALID_ARGUMENT);
+  CHECK(superfriendo_set_input(m, 0xFFFFFFFFu, 1u, 0u) == SUPERFRIENDO_INVALID_ARGUMENT);
+  CHECK(superfriendo_set_input(m, 0u, 0x10000u, 0u) == SUPERFRIENDO_INVALID_ARGUMENT);
+  CHECK(superfriendo_set_input(m, 0u, 0xFFFFu, 0u) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_set_input(NULL, 0u, 1u, 1u) == SUPERFRIENDO_INVALID_ARGUMENT);
   /* only the valid event took effect: one tick with latch 0xFFFF gives latch_xor = 0xFFFF (spec step 2) */
-  CHECK(xkq_advance(m, 1u, &p) == XKQ_OK);
+  CHECK(superfriendo_advance(m, 1u, &p) == SUPERFRIENDO_OK);
   CHECK(p.events_applied == 1u && p.latch_xor == 0xFFFFu);
   finish(&m, &h);
 }
@@ -3409,51 +3409,51 @@ static void case_set_input_queue_full_bad_state(const uint8_t *c, uint32_t n) {
   /* The case name is the plan's. The header (the contract this test enforces) makes a full queue
    * RESOURCE_EXHAUSTED, not BAD_STATE: 16 events are pending, the 17th is refused. */
   hook h;
-  xkq_machine *m;
-  xkq_progress p;
+  superfriendo_machine *m;
+  superfriendo_progress p;
   uint32_t i;
   hook_init(&h, HOOK_COUNTING);
   m = new_loaded(&h, c, n);
-  for (i = 0u; i < 16u; i++) CHECK(xkq_set_input(m, 0u, i + 1u, i) == XKQ_OK);
-  CHECK(xkq_set_input(m, 0u, 0x20u, 16u) == XKQ_RESOURCE_EXHAUSTED);
-  CHECK(xkq_set_input(m, 0u, 0x20u, 17u) == XKQ_RESOURCE_EXHAUSTED);
+  for (i = 0u; i < 16u; i++) CHECK(superfriendo_set_input(m, 0u, i + 1u, i) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_set_input(m, 0u, 0x20u, 16u) == SUPERFRIENDO_RESOURCE_EXHAUSTED);
+  CHECK(superfriendo_set_input(m, 0u, 0x20u, 17u) == SUPERFRIENDO_RESOURCE_EXHAUSTED);
   /* the refused 17th was not queued: 16 events apply over 16 ticks, and the drained queue accepts again */
-  CHECK(xkq_advance(m, 16u, &p) == XKQ_OK);
+  CHECK(superfriendo_advance(m, 16u, &p) == SUPERFRIENDO_OK);
   CHECK(p.events_applied == 16u);
-  CHECK(xkq_set_input(m, 0u, 0x20u, 16u) == XKQ_OK);
+  CHECK(superfriendo_set_input(m, 0u, 0x20u, 16u) == SUPERFRIENDO_OK);
   finish(&m, &h);
 }
 
 static void case_advance_units_invalid(const uint8_t *c, uint32_t n) {
   hook h;
-  xkq_machine *m;
-  xkq_progress p;
+  superfriendo_machine *m;
+  superfriendo_progress p;
   hook_init(&h, HOOK_COUNTING);
   m = new_loaded(&h, c, n);
   SENT(p);
-  CHECK(xkq_advance(m, 0u, &p) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_advance(m, 0u, &p) == SUPERFRIENDO_INVALID_ARGUMENT);
   CHECK(UNTOUCHED(p));
-  CHECK(xkq_advance(m, 65u, &p) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_advance(m, 65u, &p) == SUPERFRIENDO_INVALID_ARGUMENT);
   CHECK(UNTOUCHED(p));
-  CHECK(xkq_advance(m, UINT64_MAX, &p) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_advance(m, UINT64_MAX, &p) == SUPERFRIENDO_INVALID_ARGUMENT);
   CHECK(UNTOUCHED(p));
-  CHECK(xkq_advance(m, 4u, NULL) == XKQ_INVALID_ARGUMENT);
+  CHECK(superfriendo_advance(m, 4u, NULL) == SUPERFRIENDO_INVALID_ARGUMENT);
   /* progress did not move: 64 units is the maximum and brings the machine to tick 64, frame 16 */
-  CHECK(xkq_advance(m, 64u, &p) == XKQ_OK);
+  CHECK(superfriendo_advance(m, 64u, &p) == SUPERFRIENDO_OK);
   CHECK(p.ticks == 64u && p.frames == 16u && p.time_consumed == 64u);
-  CHECK(xkq_advance(m, 1u, &p) == XKQ_OK && p.ticks == 65u);
+  CHECK(superfriendo_advance(m, 1u, &p) == SUPERFRIENDO_OK && p.ticks == 65u);
   finish(&m, &h);
 }
 
 static void case_status_names(const uint8_t *c, uint32_t n) {
   const char *names[6];
-  xkq_status s;
+  superfriendo_status s;
   int i;
   int j;
   (void)c;
   (void)n;
   for (s = 0; s < 6; s++) {
-    names[s] = xkq_status_name(s);
+    names[s] = superfriendo_status_name(s);
     CHECK(names[s] != NULL);
   }
   CHECK(strcmp(names[0], "OK") == 0 && strcmp(names[1], "INVALID_ARGUMENT") == 0);
@@ -3463,9 +3463,9 @@ static void case_status_names(const uint8_t *c, uint32_t n) {
     for (j = i + 1; j < 6; j++) CHECK(strcmp(names[i], names[j]) != 0);
   }
   /* an unknown status has one fixed name, distinct from every real one */
-  CHECK(xkq_status_name(6) != NULL && xkq_status_name(-1) != NULL && xkq_status_name(999) != NULL);
-  CHECK(strcmp(xkq_status_name(6), xkq_status_name(-1)) == 0 && strcmp(xkq_status_name(6), xkq_status_name(999)) == 0);
-  for (i = 0; i < 6; i++) CHECK(strcmp(names[i], xkq_status_name(6)) != 0);
+  CHECK(superfriendo_status_name(6) != NULL && superfriendo_status_name(-1) != NULL && superfriendo_status_name(999) != NULL);
+  CHECK(strcmp(superfriendo_status_name(6), superfriendo_status_name(-1)) == 0 && strcmp(superfriendo_status_name(6), superfriendo_status_name(999)) == 0);
+  for (i = 0; i < 6; i++) CHECK(strcmp(names[i], superfriendo_status_name(6)) != 0);
 }
 
 typedef struct case_entry {
@@ -3510,12 +3510,12 @@ static int run_case(const char *name, const uint8_t *c, uint32_t n) {
 
 static int usage(void) {
   fprintf(stderr,
-          "usage: xkq-contract smoke --content PATH\n"
-          "       xkq-contract refusal-twin --content PATH [--diverge-control]\n"
-          "       xkq-contract alloc-sweep --content PATH [--hook counting|never-fail|never-free] [--expect-fail TOKEN]\n"
-          "       xkq-contract s0-guest --content PATH --expect pass|fail\n"
-          "       xkq-contract s0-case NAME --content PASS.sfc [--other-content PATH] [--expect-fail TOKEN]\n"
-          "       xkq-contract case NAME --content PATH\n");
+          "usage: superfriendo-contract smoke --content PATH\n"
+          "       superfriendo-contract refusal-twin --content PATH [--diverge-control]\n"
+          "       superfriendo-contract alloc-sweep --content PATH [--hook counting|never-fail|never-free] [--expect-fail TOKEN]\n"
+          "       superfriendo-contract s0-guest --content PATH --expect pass|fail\n"
+          "       superfriendo-contract s0-case NAME --content PASS.sfc [--other-content PATH] [--expect-fail TOKEN]\n"
+          "       superfriendo-contract case NAME --content PATH\n");
   return 2;
 }
 

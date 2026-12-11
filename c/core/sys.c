@@ -8,40 +8,40 @@
 #define SNES_AUDIO_SAMPLE_NUMERATOR 4000ull
 #define SNES_AUDIO_SAMPLE_DENOMINATOR 2684659ull
 
-static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_t row);
-static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start, uint32_t cost);
-static void snes_after_access(xkq_core_sys *s);
-static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t start, uint32_t cost);
-static void snes_settle_events(xkq_core_sys *s, uint64_t t);
-static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t);
-static void snes_init_beam(xkq_core_sys *s);
-static uint32_t snes_next_frame_clock(const xkq_core_sys *s, uint64_t *out);
-static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap);
-static uint32_t snes_ppu_vram_supported(const xkq_core_sys *s);
-static void snes_ppu_increment_vram(xkq_core_sys *s);
-static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data);
-static uint32_t snes_ppu_bg1_color(const xkq_core_sys *s, uint32_t x, uint32_t y);
-static void snes_render_line(xkq_core_sys *s, uint32_t y);
-static void snes_publish_frame(xkq_core_sys *s);
-static void snes_hdma_init(xkq_core_sys *s);
-static void snes_hdma_line(xkq_core_sys *s);
-static uint32_t snes_audio_project(const xkq_core_sys *s, uint64_t t, uint64_t *total_out, uint32_t *remainder_out);
-static uint32_t snes_audio_advance(xkq_core_sys *s, uint64_t t);
-static uint32_t snes_dma_preflight_unit(xkq_core_sys *s, uint64_t start_floor);
-static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t frame_before, uint32_t *yielded);
+static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24, uint32_t row);
+static void snes_read_effect(superfriendo_core_sys *s, uint32_t addr24, uint64_t start, uint32_t cost);
+static void snes_after_access(superfriendo_core_sys *s);
+static void snes_write(superfriendo_core_sys *s, uint32_t addr24, uint32_t data, uint64_t start, uint32_t cost);
+static void snes_settle_events(superfriendo_core_sys *s, uint64_t t);
+static uint32_t snes_events_preflight(const superfriendo_core_sys *s, uint64_t t);
+static void snes_init_beam(superfriendo_core_sys *s);
+static uint32_t snes_next_frame_clock(const superfriendo_core_sys *s, uint64_t *out);
+static uint32_t snes_write_state(const superfriendo_core_sys *s, uint8_t *dst, uint32_t cap);
+static uint32_t snes_ppu_vram_supported(const superfriendo_core_sys *s);
+static void snes_ppu_increment_vram(superfriendo_core_sys *s);
+static void snes_ppu_write(superfriendo_core_sys *s, uint32_t reg, uint32_t data);
+static uint32_t snes_ppu_bg1_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y);
+static void snes_render_line(superfriendo_core_sys *s, uint32_t y);
+static void snes_publish_frame(superfriendo_core_sys *s);
+static void snes_hdma_init(superfriendo_core_sys *s);
+static void snes_hdma_line(superfriendo_core_sys *s);
+static uint32_t snes_audio_project(const superfriendo_core_sys *s, uint64_t t, uint64_t *total_out, uint32_t *remainder_out);
+static uint32_t snes_audio_advance(superfriendo_core_sys *s, uint64_t t);
+static uint32_t snes_dma_preflight_unit(superfriendo_core_sys *s, uint64_t start_floor);
+static uint32_t snes_dma_service(superfriendo_core_sys *s, uint64_t target, uint64_t frame_before, uint32_t *yielded);
 
 /* The audio units are parts of this unity translation unit (plan 07-07); each is also a standalone unit under c/apu. */
 #include "../apu/spc700.c"
 #include "../apu/dsp.c"
 
-static void snes_apu_catch_up(xkq_core_sys *s);
-static void snes_apu_reset(xkq_core_sys *s);
+static void snes_apu_catch_up(superfriendo_core_sys *s);
+static void snes_apu_reset(superfriendo_core_sys *s);
 
 /* First-fault provenance (Phase 31, D-04..D-06). Capture only on the first NONE -> fault transition; the
  * sticky code keeps the last assignment exactly as before. Defined before the .inc parts so every raise
  * site and the lifecycle resets see it. */
-void xkq_core_fault_set(xkq_core_sys *s, uint32_t code, uint32_t stage) {
-  if (s->fault == XKQ_FAULT_NONE) {
+void superfriendo_core_fault_set(superfriendo_core_sys *s, uint32_t code, uint32_t stage) {
+  if (s->fault == SUPERFRIENDO_FAULT_NONE) {
     s->fault_code = code;
     s->fault_stage = stage;
     s->fault_pc = s->pc;
@@ -53,8 +53,8 @@ void xkq_core_fault_set(xkq_core_sys *s, uint32_t code, uint32_t stage) {
 }
 
 /* Zero the provenance block and the live opcode, then reset the sticky code. Covers every byte including
- * fault_pad, so xkq_core_sys_init stays byte-identical for case init.writes-every-byte. */
-static void xkq_core_fault_clear(xkq_core_sys *s) {
+ * fault_pad, so superfriendo_core_sys_init stays byte-identical for case init.writes-every-byte. */
+static void superfriendo_core_fault_clear(superfriendo_core_sys *s) {
   s->fault_code = 0u;
   s->fault_stage = 0u;
   s->fault_pc = 0u;
@@ -66,14 +66,14 @@ static void xkq_core_fault_clear(xkq_core_sys *s) {
   s->fault_pad[1] = 0u;
   s->fault_pad[2] = 0u;
   s->fault_pad[3] = 0u;
-  s->fault = XKQ_FAULT_NONE;
+  s->fault = SUPERFRIENDO_FAULT_NONE;
 }
 
 #include "sched.inc"
 
 #include "bus.inc"
 
-void xkq_core_sys_init(xkq_core_sys *s) {
+void superfriendo_core_sys_init(superfriendo_core_sys *s) {
   uint32_t i;
   uint32_t j;
   s->clock = 0u;
@@ -128,7 +128,7 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_auto_busy = 0u;
   s->snes_auto_start_at = 0u;
   s->snes_auto_end_at = 0u;
-  for (i = 0u; i < XKQ_SNES_INPUT_QUEUE_CAP; i++) {
+  for (i = 0u; i < SUPERFRIENDO_SNES_INPUT_QUEUE_CAP; i++) {
     s->snes_input_at[i] = 0u;
     s->snes_input_state[i] = 0u;
   }
@@ -136,7 +136,7 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_input_reserved = 0u;
   s->snes_input_reserved1 = 0u;
   s->memsel = 0u;
-  s->hold_owner = XKQ_HOLD_NONE;
+  s->hold_owner = SUPERFRIENDO_HOLD_NONE;
   s->latch_cpu = 0u;
   s->latch_ppu1 = 0u;
   s->latch_ppu2 = 0u;
@@ -155,7 +155,7 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->halt = 0u;
   s->pend = 0u;
   s->pins_emx = 0u;
-  xkq_core_fault_clear(s);
+  superfriendo_core_fault_clear(s);
   s->sync_policy = 0u;
   s->probe_enabled = 0u;
   s->probe_base = 0u;
@@ -169,15 +169,15 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->pad5 = 0u;
   s->pad6 = 0u;
   s->pad7 = 0u;
-  for (i = 0u; i < XKQ_TRACE_RECORDS; i++) {
+  for (i = 0u; i < SUPERFRIENDO_TRACE_RECORDS; i++) {
     s->trace[i].t_start = 0u;
     s->trace[i].w0 = 0u;
     s->trace[i].w1 = 0u;
     s->trace[i].cost = 0u;
     s->trace[i].stall = 0u;
   }
-  for (i = 0u; i < XKQ_WRAM_BYTES; i++) s->wram[i] = 0u;
-  for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) s->snes_framebuffer[i] = 0u;
+  for (i = 0u; i < SUPERFRIENDO_WRAM_BYTES; i++) s->wram[i] = 0u;
+  for (i = 0u; i < SUPERFRIENDO_SNES_FRAME_BYTES; i++) s->snes_framebuffer[i] = 0u;
   s->snes_ppu_inidisp = 0u;
   s->snes_ppu_bgmode = 0u;
   s->snes_ppu_bg1sc = 0u;
@@ -190,10 +190,10 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_ppu_cgram_read_high = 0u;
   s->snes_ppu_tm = 0u;
   s->snes_ppu_read_pending = 0u;
-  for (i = 0u; i < XKQ_SNES_PPU_VRAM_BYTES; i++) s->snes_vram[i] = 0u;
-  for (i = 0u; i < XKQ_SNES_PPU_CGRAM_BYTES; i++) s->snes_cgram[i] = 0u;
-  for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) {
-    for (j = 0u; j < XKQ_SNES_DMA_REGS; j++) s->snes_dma_regs[i][j] = 0u;
+  for (i = 0u; i < SUPERFRIENDO_SNES_PPU_VRAM_BYTES; i++) s->snes_vram[i] = 0u;
+  for (i = 0u; i < SUPERFRIENDO_SNES_PPU_CGRAM_BYTES; i++) s->snes_cgram[i] = 0u;
+  for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) {
+    for (j = 0u; j < SUPERFRIENDO_SNES_DMA_REGS; j++) s->snes_dma_regs[i][j] = 0u;
     s->snes_dma_remaining[i] = 0u;
   }
   s->snes_dma_pending_mask = 0u;
@@ -214,9 +214,9 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_audio_reserved = 0u;
   s->snes_apu_cycles = 0u;
   s->snes_apu_dsp_n = 0u;
-  xkq_core_spc700_init(&s->snes_spc);
-  xkq_core_dsp_init(&s->snes_dsp);
-  for (i = 0u; i < XKQ_SNES_APU_RING_SAMPLES * 4u; i++) s->snes_audio_ring[i] = 0u;
+  superfriendo_core_spc700_init(&s->snes_spc);
+  superfriendo_core_dsp_init(&s->snes_dsp);
+  for (i = 0u; i < SUPERFRIENDO_SNES_APU_RING_SAMPLES * 4u; i++) s->snes_audio_ring[i] = 0u;
   for (i = 0u; i < 8u; i++) s->snes_apu_pad[i] = 0u;
   s->snes_wrmpya = 0u;
   s->snes_wrdiv = 0u;
@@ -235,7 +235,7 @@ void xkq_core_sys_init(xkq_core_sys *s) {
     s->snes_ppu_vofs[i] = 0u;
   }
   s->snes_ppu_log_count = 0u;
-  for (i = 0u; i < XKQ_SNES_PPU_LOG_ENTRIES; i++) {
+  for (i = 0u; i < SUPERFRIENDO_SNES_PPU_LOG_ENTRIES; i++) {
     s->snes_ppu_log[i][0] = 0u;
     s->snes_ppu_log[i][1] = 0u;
   }
@@ -262,44 +262,44 @@ void xkq_core_sys_init(xkq_core_sys *s) {
   s->snes_ppu_mosaic = 0u;
   for (i = 0u; i < 2u; i++) s->snes_ppu2_reserved[i] = 0u;
   s->snes_hdma_enable = 0u;
-  for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) s->snes_hdma_state[i] = 0u;
+  for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) s->snes_hdma_state[i] = 0u;
   for (i = 0u; i < 3u; i++) s->snes_hdma_reserved[i] = 0u;
-  for (i = 0u; i < XKQ_SNES_OAM_BYTES; i++) s->snes_oam[i] = 0u;
-  for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) s->snes_work_frame[i] = 0u;
+  for (i = 0u; i < SUPERFRIENDO_SNES_OAM_BYTES; i++) s->snes_oam[i] = 0u;
+  for (i = 0u; i < SUPERFRIENDO_SNES_FRAME_BYTES; i++) s->snes_work_frame[i] = 0u;
   for (i = 0u; i < 256u; i++) {
     s->snes_line_obj_color[i] = 0u;
     s->snes_line_obj_prio[i] = 0u;
   }
 }
 
-uint32_t xkq_core_debug_set_flat(xkq_core_sys *s, uint32_t tail_bytes) {
-  if (tail_bytes < XKQ_FLAT_BYTES || s->accesses != 0u || s->snes_enabled != 0u) return 1u;
+uint32_t superfriendo_core_debug_set_flat(superfriendo_core_sys *s, uint32_t tail_bytes) {
+  if (tail_bytes < SUPERFRIENDO_FLAT_BYTES || s->accesses != 0u || s->snes_enabled != 0u) return 1u;
   s->flat_mode = 1u;
-  s->flat_bytes = XKQ_FLAT_BYTES;
+  s->flat_bytes = SUPERFRIENDO_FLAT_BYTES;
   return 0u;
 }
 
-void xkq_core_debug_set_latch(xkq_core_sys *s, uint32_t owner, uint32_t value) {
+void superfriendo_core_debug_set_latch(superfriendo_core_sys *s, uint32_t owner, uint32_t value) {
   uint32_t v = value & 0xFFu;
-  if (owner == XKQ_LATCH_CPU) s->latch_cpu = v;
-  else if (owner == XKQ_LATCH_PPU1) s->latch_ppu1 = v;
-  else if (owner == XKQ_LATCH_PPU2) s->latch_ppu2 = v;
-  else if (owner == XKQ_LATCH_CPUINT) s->latch_cpuint = v;
+  if (owner == SUPERFRIENDO_LATCH_CPU) s->latch_cpu = v;
+  else if (owner == SUPERFRIENDO_LATCH_PPU1) s->latch_ppu1 = v;
+  else if (owner == SUPERFRIENDO_LATCH_PPU2) s->latch_ppu2 = v;
+  else if (owner == SUPERFRIENDO_LATCH_CPUINT) s->latch_cpuint = v;
 }
 
-void xkq_core_debug_trace_mark(xkq_core_sys *s) {
+void superfriendo_core_debug_trace_mark(superfriendo_core_sys *s) {
   s->trace_mark = s->trace_count;
 }
 
 /* Plan 11-06: read-only access to the bus trace ring by ordinal (production name; no mark, no mutation). The retained window
- * is the last XKQ_TRACE_RECORDS (32) appended records: ordinals first <= n < trace_count with first = trace_count - 32 once
+ * is the last SUPERFRIENDO_TRACE_RECORDS (32) appended records: ordinals first <= n < trace_count with first = trace_count - 32 once
  * more than 32 were appended, else 0. The record of ordinal n lives in slot n & 31 (bus_trace_initiated). The copy is
  * field by field: a struct assignment may call memcpy, which the core must not import. */
-uint32_t xkq_core_snes_trace_read(const xkq_core_sys *s, uint64_t ordinal, xkq_core_trace *out) {
-  uint64_t first = s->trace_count > (uint64_t)XKQ_TRACE_RECORDS ? s->trace_count - (uint64_t)XKQ_TRACE_RECORDS : 0u;
-  const xkq_core_trace *slot;
-  if (out == (xkq_core_trace *)0 || ordinal < first || ordinal >= s->trace_count) return 0u;
-  slot = &s->trace[ordinal & (uint64_t)(XKQ_TRACE_RECORDS - 1u)];
+uint32_t superfriendo_core_snes_trace_read(const superfriendo_core_sys *s, uint64_t ordinal, superfriendo_core_trace *out) {
+  uint64_t first = s->trace_count > (uint64_t)SUPERFRIENDO_TRACE_RECORDS ? s->trace_count - (uint64_t)SUPERFRIENDO_TRACE_RECORDS : 0u;
+  const superfriendo_core_trace *slot;
+  if (out == (superfriendo_core_trace *)0 || ordinal < first || ordinal >= s->trace_count) return 0u;
+  slot = &s->trace[ordinal & (uint64_t)(SUPERFRIENDO_TRACE_RECORDS - 1u)];
   out->t_start = slot->t_start;
   out->w0 = slot->w0;
   out->w1 = slot->w1;
@@ -309,7 +309,7 @@ uint32_t xkq_core_snes_trace_read(const xkq_core_sys *s, uint64_t ordinal, xkq_c
 }
 
 /* Cumulative counters of the trace consumer: records appended since init and bytes moved by general DMA since init. Read only. */
-void xkq_core_snes_trace_counters(const xkq_core_sys *s, uint64_t *records, uint64_t *dma_bytes) {
+void superfriendo_core_snes_trace_counters(const superfriendo_core_sys *s, uint64_t *records, uint64_t *dma_bytes) {
   *records = s->trace_count;
   *dma_bytes = s->snes_dma_bytes_total;
 }
@@ -326,18 +326,18 @@ void xkq_core_snes_trace_counters(const xkq_core_sys *s, uint64_t *records, uint
 
 static const char k_empty_name[1] = {0};
 
-uint32_t xkq_core_cpu_opinfo(uint32_t op) {
+uint32_t superfriendo_core_cpu_opinfo(uint32_t op) {
   uint32_t i = op & 0xFFu;
   return (uint32_t)k_op_mnemonic[i] | ((uint32_t)k_op_mode[i] << 8) | ((uint32_t)k_op_bytes[i] << 16) |
          ((uint32_t)k_op_cycles[i] << 20) | ((uint32_t)k_op_class[i] << 25) | ((uint32_t)k_op_width[i] << 28);
 }
 
-const char *xkq_core_cpu_mnemonic_name(uint32_t id) {
+const char *superfriendo_core_cpu_mnemonic_name(uint32_t id) {
   if (id >= 92u) return k_empty_name;
   return k_mn_names[id];
 }
 
-const char *xkq_core_cpu_mode_name(uint32_t id) {
+const char *superfriendo_core_cpu_mode_name(uint32_t id) {
   if (id >= 24u) return k_empty_name;
   return k_mode_names[id];
 }
@@ -395,9 +395,9 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) 
   uint32_t checksum;
   uint64_t declared_bytes;
   if (rom == (const uint8_t *)0) return "snes.null-content";
-  if (byte_count < XKQ_SNES_ROM_MIN_BYTES) return "snes.size-too-small";
-  if (byte_count > XKQ_SNES_ROM_MAX_BYTES) return "snes.size-over-cap";
-  for (size = XKQ_SNES_ROM_MIN_BYTES; size <= XKQ_SNES_ROM_MAX_BYTES; size <<= 1u) {
+  if (byte_count < SUPERFRIENDO_SNES_ROM_MIN_BYTES) return "snes.size-too-small";
+  if (byte_count > SUPERFRIENDO_SNES_ROM_MAX_BYTES) return "snes.size-over-cap";
+  for (size = SUPERFRIENDO_SNES_ROM_MIN_BYTES; size <= SUPERFRIENDO_SNES_ROM_MAX_BYTES; size <<= 1u) {
     if (byte_count == size + 512u) return "snes.copier-prefix";
   }
   if ((byte_count & (byte_count - 1u)) != 0u) return "snes.size-not-power-of-two";
@@ -441,9 +441,9 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
   uint32_t checksum;
   uint64_t declared_bytes;
   if (rom == (const uint8_t *)0) return "snes.null-content";
-  if (byte_count < XKQ_SNES_ROM_MIN_BYTES) return "snes.size-too-small";
-  if (byte_count > XKQ_SNES_ROM_MAX_BYTES) return "snes.size-over-cap";
-  for (size = XKQ_SNES_ROM_MIN_BYTES; size <= XKQ_SNES_ROM_MAX_BYTES; size <<= 1u) {
+  if (byte_count < SUPERFRIENDO_SNES_ROM_MIN_BYTES) return "snes.size-too-small";
+  if (byte_count > SUPERFRIENDO_SNES_ROM_MAX_BYTES) return "snes.size-over-cap";
+  for (size = SUPERFRIENDO_SNES_ROM_MIN_BYTES; size <= SUPERFRIENDO_SNES_ROM_MAX_BYTES; size <<= 1u) {
     if (byte_count == size + 512u) return "snes.copier-prefix";
   }
   if ((byte_count & (byte_count - 1u)) != 0u) return "snes.size-not-power-of-two";
@@ -483,13 +483,13 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
   return (const char *)0;
 }
 
-const char *xkq_core_snes_validate(const uint8_t *rom, uint32_t byte_count) {
+const char *superfriendo_core_snes_validate(const uint8_t *rom, uint32_t byte_count) {
   return snes_validate_lorom(rom, byte_count, 0u);
 }
 
-const char *xkq_core_snes_validate_cart(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed) {
+const char *superfriendo_core_snes_validate_cart(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed) {
   const char *refusal;
-  if (mapping == 0u && sram_allowed == 0u) return xkq_core_snes_validate(rom, byte_count);
+  if (mapping == 0u && sram_allowed == 0u) return superfriendo_core_snes_validate(rom, byte_count);
   if (mapping == 0u && sram_allowed == 1u) return snes_validate_lorom(rom, byte_count, 1u); /* battery profile */
   if (mapping != 1u || sram_allowed > 1u) return "snes.mapping-unsupported";
   refusal = snes_validate_hirom(rom, byte_count);
@@ -498,17 +498,17 @@ const char *xkq_core_snes_validate_cart(const uint8_t *rom, uint32_t byte_count,
   return (const char *)0;
 }
 
-const char *xkq_core_snes_power_on_cart(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count,
+const char *superfriendo_core_snes_power_on_cart(superfriendo_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count,
                                         uint32_t mapping, uint32_t sram_allowed) {
   const char *refusal;
   uint32_t i;
-  if (snes == (xkq_core_snes *)0) return "snes.null-envelope";
-  refusal = xkq_core_snes_validate_cart(rom, byte_count, mapping, sram_allowed);
+  if (snes == (superfriendo_core_snes *)0) return "snes.null-envelope";
+  refusal = superfriendo_core_snes_validate_cart(rom, byte_count, mapping, sram_allowed);
   if (refusal != (const char *)0) return refusal;
-  xkq_core_sys_power_on(&snes->state, power_value);
+  superfriendo_core_sys_power_on(&snes->state, power_value);
   snes->rom.bytes = rom;
   snes->rom.byte_count = byte_count;
-  for (i = 0u; i < XKQ_SNES_SRAM_MAX_BYTES; i++) snes->cart.sram[i] = 0u; /* cart-sram-zero-fill */
+  for (i = 0u; i < SUPERFRIENDO_SNES_SRAM_MAX_BYTES; i++) snes->cart.sram[i] = 0u; /* cart-sram-zero-fill */
   snes->cart.mapping = mapping;
   snes->cart.sram_size = 0u;
   if (sram_allowed != 0u && rom[0x7FD8u] != 0u) snes->cart.sram_size = 1024u << rom[0x7FD8u]; /* cart-sram-size */
@@ -519,31 +519,31 @@ const char *xkq_core_snes_power_on_cart(xkq_core_snes *snes, uint64_t power_valu
   return (const char *)0;
 }
 
-const char *xkq_core_snes_power_on(xkq_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count) {
-  return xkq_core_snes_power_on_cart(snes, power_value, rom, byte_count, 0u, 0u);
+const char *superfriendo_core_snes_power_on(superfriendo_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count) {
+  return superfriendo_core_snes_power_on_cart(snes, power_value, rom, byte_count, 0u, 0u);
 }
 
-int32_t xkq_core_snes_queue_input(xkq_core_sys *s, uint32_t port, uint32_t state, uint64_t at) {
+int32_t superfriendo_core_snes_queue_input(superfriendo_core_sys *s, uint32_t port, uint32_t state, uint64_t at) {
   uint32_t tail;
-  if (s == (xkq_core_sys *)0 || s->snes_enabled == 0u || s->fault != XKQ_FAULT_NONE || port != 0u ||
-      (state & ~XKQ_SNES_PAD_BUTTON_MASK) != 0u || at > XKQ_RUN_TARGET_MAX || at < s->clock ||
-      s->snes_input_head >= XKQ_SNES_INPUT_QUEUE_CAP || s->snes_input_count > XKQ_SNES_INPUT_QUEUE_CAP ||
+  if (s == (superfriendo_core_sys *)0 || s->snes_enabled == 0u || s->fault != SUPERFRIENDO_FAULT_NONE || port != 0u ||
+      (state & ~SUPERFRIENDO_SNES_PAD_BUTTON_MASK) != 0u || at > SUPERFRIENDO_RUN_TARGET_MAX || at < s->clock ||
+      s->snes_input_head >= SUPERFRIENDO_SNES_INPUT_QUEUE_CAP || s->snes_input_count > SUPERFRIENDO_SNES_INPUT_QUEUE_CAP ||
       s->snes_input_has_last > 1u || (s->snes_input_has_last == 0u && s->snes_input_last_at != 0u) ||
-      (s->snes_input_has_last != 0u && at < s->snes_input_last_at)) return XKQ_SNES_INPUT_BAD_ARG;
-  if (s->snes_input_count >= XKQ_SNES_INPUT_QUEUE_CAP) return XKQ_SNES_INPUT_QUEUE_FULL;
-  tail = (s->snes_input_head + s->snes_input_count) % XKQ_SNES_INPUT_QUEUE_CAP;
+      (s->snes_input_has_last != 0u && at < s->snes_input_last_at)) return SUPERFRIENDO_SNES_INPUT_BAD_ARG;
+  if (s->snes_input_count >= SUPERFRIENDO_SNES_INPUT_QUEUE_CAP) return SUPERFRIENDO_SNES_INPUT_QUEUE_FULL;
+  tail = (s->snes_input_head + s->snes_input_count) % SUPERFRIENDO_SNES_INPUT_QUEUE_CAP;
   s->snes_input_at[tail] = at;
   s->snes_input_state[tail] = state;
   s->snes_input_count += 1u;
   s->snes_input_last_at = at;
   s->snes_input_has_last = 1u;
-  return XKQ_SNES_INPUT_OK;
+  return SUPERFRIENDO_SNES_INPUT_OK;
 }
 
-static void snes_init_beam(xkq_core_sys *s) {
-  s->snes_line = (uint32_t)(s->phase0 / XKQ_SNES_LINE_CLOCKS);
-  s->snes_horizontal = (uint32_t)(s->phase0 % XKQ_SNES_LINE_CLOCKS);
-  s->snes_next_line_clock = (uint64_t)(XKQ_SNES_LINE_CLOCKS - s->snes_horizontal);
+static void snes_init_beam(superfriendo_core_sys *s) {
+  s->snes_line = (uint32_t)(s->phase0 / SUPERFRIENDO_SNES_LINE_CLOCKS);
+  s->snes_horizontal = (uint32_t)(s->phase0 % SUPERFRIENDO_SNES_LINE_CLOCKS);
+  s->snes_next_line_clock = (uint64_t)(SUPERFRIENDO_SNES_LINE_CLOCKS - s->snes_horizontal);
   s->snes_last_frame_clock = 0u;
   s->snes_frame_clock = 0u;
   s->snes_frame_time = 0u;
@@ -560,15 +560,15 @@ static void snes_init_beam(xkq_core_sys *s) {
   snes_apu_reset(s);
   s->snes_vblank = s->snes_line >= 224u ? 1u : 0u;
   s->snes_field = 0u;
-  s->snes_region = XKQ_SNES_REGION_NTSC;
+  s->snes_region = SUPERFRIENDO_SNES_REGION_NTSC;
   s->snes_pending_frame = 0u;
 }
 
 /* Calculate the next line-261-to-0 wrap without an overflowing intermediate. */
-static uint32_t snes_next_frame_clock(const xkq_core_sys *s, uint64_t *out) {
-  if (s->snes_line >= XKQ_SNES_LINES_PER_FIELD) return 0u;
-  uint64_t lines = (uint64_t)(XKQ_SNES_LINES_PER_FIELD - s->snes_line);
-  uint64_t extra = (lines - 1u) * (uint64_t)XKQ_SNES_LINE_CLOCKS;
+static uint32_t snes_next_frame_clock(const superfriendo_core_sys *s, uint64_t *out) {
+  if (s->snes_line >= SUPERFRIENDO_SNES_LINES_PER_FIELD) return 0u;
+  uint64_t lines = (uint64_t)(SUPERFRIENDO_SNES_LINES_PER_FIELD - s->snes_line);
+  uint64_t extra = (lines - 1u) * (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS;
   if (s->snes_next_line_clock > UINT64_MAX - extra) return 0u;
   *out = s->snes_next_line_clock + extra;
   return 1u;
@@ -580,18 +580,18 @@ static uint32_t snes_next_frame_clock(const xkq_core_sys *s, uint64_t *out) {
  * sample-count model implies; the DSP produces one sample each time the SMP clock crosses a multiple of 32, never more
  * samples than the count model, so the sample counts per frame equal the Phase 4 silent model. The DSP register file lives
  * in snes_dsp; the SMP's $F3 reads see a mirror refreshed after every DSP sample and every forwarded write. */
-static void snes_apu_reset(xkq_core_sys *s) {
-  xkq_core_spc700_reset(&s->snes_spc);
-  s->snes_dsp.reg[XKQ_DSP_FLG] = 0xE0u; /* the documented power-on FLG: soft reset, mute, echo write disabled */
-  s->snes_spc.dsp_reg[XKQ_DSP_FLG] = 0xE0u;
+static void snes_apu_reset(superfriendo_core_sys *s) {
+  superfriendo_core_spc700_reset(&s->snes_spc);
+  s->snes_dsp.reg[SUPERFRIENDO_DSP_FLG] = 0xE0u; /* the documented power-on FLG: soft reset, mute, echo write disabled */
+  s->snes_spc.dsp_reg[SUPERFRIENDO_DSP_FLG] = 0xE0u;
 }
 
-static void snes_apu_emit(xkq_core_sys *s) {
+static void snes_apu_emit(superfriendo_core_sys *s) {
   uint32_t i;
-  uint32_t slot = (uint32_t)(s->snes_apu_dsp_n & (uint64_t)(XKQ_SNES_APU_RING_SAMPLES - 1u)) * 4u;
+  uint32_t slot = (uint32_t)(s->snes_apu_dsp_n & (uint64_t)(SUPERFRIENDO_SNES_APU_RING_SAMPLES - 1u)) * 4u;
   uint32_t l;
   uint32_t r;
-  xkq_core_dsp_sample(&s->snes_dsp, s->snes_spc.ram);
+  superfriendo_core_dsp_sample(&s->snes_dsp, s->snes_spc.ram);
   for (i = 0u; i < 128u; i++) s->snes_spc.dsp_reg[i] = s->snes_dsp.reg[i];
   l = (uint32_t)s->snes_dsp.out_l;
   r = (uint32_t)s->snes_dsp.out_r;
@@ -602,20 +602,20 @@ static void snes_apu_emit(xkq_core_sys *s) {
   s->snes_apu_dsp_n += 1u;
 }
 
-static void snes_apu_catch_up(xkq_core_sys *s) {
-  uint64_t target = s->snes_audio_samples_total * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE +
-                    ((uint64_t)s->snes_audio_remainder * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE) / SNES_AUDIO_SAMPLE_DENOMINATOR;
+static void snes_apu_catch_up(superfriendo_core_sys *s) {
+  uint64_t target = s->snes_audio_samples_total * (uint64_t)SUPERFRIENDO_SNES_APU_SMP_PER_SAMPLE +
+                    ((uint64_t)s->snes_audio_remainder * (uint64_t)SUPERFRIENDO_SNES_APU_SMP_PER_SAMPLE) / SNES_AUDIO_SAMPLE_DENOMINATOR;
   for (;;) {
     if (s->snes_apu_dsp_n < s->snes_audio_samples_total &&
-        s->snes_apu_cycles >= (s->snes_apu_dsp_n + 1u) * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE) {
+        s->snes_apu_cycles >= (s->snes_apu_dsp_n + 1u) * (uint64_t)SUPERFRIENDO_SNES_APU_SMP_PER_SAMPLE) {
       snes_apu_emit(s);
       continue;
     }
     if (s->snes_apu_cycles < target) {
-      s->snes_apu_cycles += (uint64_t)xkq_core_spc700_step(&s->snes_spc);
+      s->snes_apu_cycles += (uint64_t)superfriendo_core_spc700_step(&s->snes_spc);
       if (s->snes_spc.dsp_wr_flag != 0u) {
         uint32_t addr = (uint32_t)s->snes_spc.dsp_wr_addr & 0x7Fu;
-        xkq_core_dsp_write(&s->snes_dsp, addr, s->snes_spc.dsp_wr_val);
+        superfriendo_core_dsp_write(&s->snes_dsp, addr, s->snes_spc.dsp_wr_val);
         s->snes_spc.dsp_reg[addr] = s->snes_dsp.reg[addr];
         s->snes_spc.dsp_wr_flag = 0u;
       }
@@ -625,23 +625,23 @@ static void snes_apu_catch_up(xkq_core_sys *s) {
   }
 }
 
-uint32_t xkq_core_snes_audio_copy(const xkq_core_sys *s, uint64_t first, uint32_t count, uint8_t *dst) {
+uint32_t superfriendo_core_snes_audio_copy(const superfriendo_core_sys *s, uint64_t first, uint32_t count, uint8_t *dst) {
   uint32_t i;
   uint32_t k;
-  if (s->snes_enabled == 0u || count > XKQ_SNES_APU_RING_SAMPLES || first > s->snes_apu_dsp_n ||
+  if (s->snes_enabled == 0u || count > SUPERFRIENDO_SNES_APU_RING_SAMPLES || first > s->snes_apu_dsp_n ||
       count > s->snes_apu_dsp_n - first) return 0u;
   /* the oldest retained sample index is dsp_n - 8192 (or 0) */
-  if (s->snes_apu_dsp_n > (uint64_t)XKQ_SNES_APU_RING_SAMPLES &&
-      first < s->snes_apu_dsp_n - (uint64_t)XKQ_SNES_APU_RING_SAMPLES) return 0u;
+  if (s->snes_apu_dsp_n > (uint64_t)SUPERFRIENDO_SNES_APU_RING_SAMPLES &&
+      first < s->snes_apu_dsp_n - (uint64_t)SUPERFRIENDO_SNES_APU_RING_SAMPLES) return 0u;
   for (i = 0u; i < count; i++) {
-    uint32_t slot = (uint32_t)((first + (uint64_t)i) & (uint64_t)(XKQ_SNES_APU_RING_SAMPLES - 1u)) * 4u;
+    uint32_t slot = (uint32_t)((first + (uint64_t)i) & (uint64_t)(SUPERFRIENDO_SNES_APU_RING_SAMPLES - 1u)) * 4u;
     for (k = 0u; k < 4u; k++) dst[i * 4u + k] = s->snes_audio_ring[slot + k];
   }
   return 1u;
 }
 
 /* Project the cumulative candidate count without multiplying an unbounded clock by the rate. */
-static uint32_t snes_audio_project(const xkq_core_sys *s, uint64_t t, uint64_t *total_out,
+static uint32_t snes_audio_project(const superfriendo_core_sys *s, uint64_t t, uint64_t *total_out,
                                   uint32_t *remainder_out) {
   uint64_t elapsed;
   uint64_t whole;
@@ -667,7 +667,7 @@ static uint32_t snes_audio_project(const xkq_core_sys *s, uint64_t t, uint64_t *
   return 1u;
 }
 
-static uint32_t snes_audio_advance(xkq_core_sys *s, uint64_t t) {
+static uint32_t snes_audio_advance(superfriendo_core_sys *s, uint64_t t) {
   uint64_t total;
   uint32_t remainder;
   if (snes_audio_project(s, t, &total, &remainder) == 0u) return 0u;
@@ -678,7 +678,7 @@ static uint32_t snes_audio_advance(xkq_core_sys *s, uint64_t t) {
   return 1u;
 }
 
-static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
+static uint32_t snes_events_preflight(const superfriendo_core_sys *s, uint64_t t) {
   uint64_t next = s->snes_next_line_clock;
   uint64_t count;
   uint64_t advance;
@@ -687,7 +687,7 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
   uint32_t audio_remainder;
   uint32_t line = s->snes_line;
   uint32_t i;
-  if (line >= XKQ_SNES_LINES_PER_FIELD || s->snes_horizontal >= XKQ_SNES_LINE_CLOCKS ||
+  if (line >= SUPERFRIENDO_SNES_LINES_PER_FIELD || s->snes_horizontal >= SUPERFRIENDO_SNES_LINE_CLOCKS ||
       s->snes_vblank > 1u || s->snes_pending_frame > 1u || s->snes_event_cursor > t ||
       snes_audio_project(s, t, &audio_total, &audio_remainder) == 0u ||
       s->snes_nmi_status > 1u || s->snes_irq_status > 1u || s->snes_ack_pending > 2u ||
@@ -711,12 +711,12 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
       s->snes_hdma_state[2] > 3u || s->snes_hdma_state[3] > 3u || s->snes_hdma_state[4] > 3u ||
       s->snes_hdma_state[5] > 3u || s->snes_hdma_state[6] > 3u || s->snes_hdma_state[7] > 3u ||
       s->snes_wrmpya > 0xFFu || s->snes_wrdiv > 0xFFFFu || s->snes_rddiv > 0xFFFFu || s->snes_rdmpy > 0xFFFFu ||
-      s->snes_input_head >= XKQ_SNES_INPUT_QUEUE_CAP || s->snes_input_count > XKQ_SNES_INPUT_QUEUE_CAP ||
-      s->snes_input_has_last > 1u || s->snes_pad_buttons > XKQ_SNES_PAD_BUTTON_MASK ||
-      s->snes_manual_latched > XKQ_SNES_PAD_BUTTON_MASK || s->snes_manual_index > 17u ||
+      s->snes_input_head >= SUPERFRIENDO_SNES_INPUT_QUEUE_CAP || s->snes_input_count > SUPERFRIENDO_SNES_INPUT_QUEUE_CAP ||
+      s->snes_input_has_last > 1u || s->snes_pad_buttons > SUPERFRIENDO_SNES_PAD_BUTTON_MASK ||
+      s->snes_manual_latched > SUPERFRIENDO_SNES_PAD_BUTTON_MASK || s->snes_manual_index > 17u ||
       s->snes_manual_strobe > 1u || s->snes_pad_read_pending > 1u ||
       s->snes_auto_captured > 0xFFFFu || s->snes_auto_published > 0xFFFFu || s->snes_auto_busy > 1u ||
-      s->snes_input_last_at > XKQ_RUN_TARGET_MAX ||
+      s->snes_input_last_at > SUPERFRIENDO_RUN_TARGET_MAX ||
       (s->snes_input_has_last == 0u && (s->snes_input_last_at != 0u || s->snes_input_count != 0u)) ||
       (s->snes_input_count != 0u && s->snes_input_last_at < s->snes_event_cursor) ||
       (s->snes_auto_start_at != 0u && (s->snes_auto_busy != 0u || s->snes_auto_end_at < s->snes_auto_start_at)) ||
@@ -728,10 +728,10 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
     uint64_t previous = 0u;
     uint32_t due = 0u;
     for (i = 0u; i < s->snes_input_count; i++) {
-      uint32_t index = (s->snes_input_head + i) % XKQ_SNES_INPUT_QUEUE_CAP;
+      uint32_t index = (s->snes_input_head + i) % SUPERFRIENDO_SNES_INPUT_QUEUE_CAP;
       uint64_t event_at = s->snes_input_at[index];
-      if (event_at > XKQ_RUN_TARGET_MAX || event_at < s->snes_event_cursor ||
-          (s->snes_input_state[index] & ~XKQ_SNES_PAD_BUTTON_MASK) != 0u ||
+      if (event_at > SUPERFRIENDO_RUN_TARGET_MAX || event_at < s->snes_event_cursor ||
+          (s->snes_input_state[index] & ~SUPERFRIENDO_SNES_PAD_BUTTON_MASK) != 0u ||
           (i != 0u && event_at < previous)) return 0u;
       previous = event_at;
       if (event_at <= t) due += 1u;
@@ -741,14 +741,14 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
         (uint64_t)due > UINT64_MAX - s->snes_input_applied) return 0u;
   }
   if (next <= t) {
-    count = (t - next) / (uint64_t)XKQ_SNES_LINE_CLOCKS + 1u;
-    if (count > (uint64_t)XKQ_SNES_EVENT_CATCHUP_MAX) return 0u;
-    advance = count * (uint64_t)XKQ_SNES_LINE_CLOCKS;
+    count = (t - next) / (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS + 1u;
+    if (count > (uint64_t)SUPERFRIENDO_SNES_EVENT_CATCHUP_MAX) return 0u;
+    advance = count * (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS;
     if (next > UINT64_MAX - advance) return 0u;
     for (i = 0u; i < (uint32_t)count; i++) {
-      uint64_t event_clock = next + (uint64_t)i * (uint64_t)XKQ_SNES_LINE_CLOCKS;
+      uint64_t event_clock = next + (uint64_t)i * (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS;
       line += 1u;
-      if (line == XKQ_SNES_LINES_PER_FIELD) line = 0u;
+      if (line == SUPERFRIENDO_SNES_LINES_PER_FIELD) line = 0u;
       if (line == 224u && (s->snes_nmitimen & 1u) != 0u && event_clock > UINT64_MAX - 4608u) return 0u;
       if (line == 0u) {
         if (event_clock < s->snes_last_frame_clock) return 0u;
@@ -760,12 +760,12 @@ static uint32_t snes_events_preflight(const xkq_core_sys *s, uint64_t t) {
   return 1u;
 }
 
-static uint32_t snes_ppu_vram_supported(const xkq_core_sys *s) {
+static uint32_t snes_ppu_vram_supported(const superfriendo_core_sys *s) {
   /* VMAIN address-remapping modes are deliberately outside this narrow mode-0 model. */
   return (s->snes_ppu_vmain & 0x0Cu) == 0u ? 1u : 0u;
 }
 
-static void snes_ppu_increment_vram(xkq_core_sys *s) {
+static void snes_ppu_increment_vram(superfriendo_core_sys *s) {
   uint32_t selector = s->snes_ppu_vmain & 3u;
   uint32_t step = selector == 0u ? 1u : (selector == 1u ? 32u : 128u);
   s->snes_ppu_vram_addr = (s->snes_ppu_vram_addr + step) & 0x7FFFu;
@@ -773,8 +773,8 @@ static void snes_ppu_increment_vram(xkq_core_sys *s) {
 
 /* D6-01: every PPU register write is appended to a bounded ring with the beam position at its effect
  * time; the write is visible to the renderer from the next line boundary (state is read per line). */
-static void snes_ppu_log_append(xkq_core_sys *s, uint32_t reg, uint32_t d) {
-  uint32_t slot = s->snes_ppu_log_count & (XKQ_SNES_PPU_LOG_ENTRIES - 1u);
+static void snes_ppu_log_append(superfriendo_core_sys *s, uint32_t reg, uint32_t d) {
+  uint32_t slot = s->snes_ppu_log_count & (SUPERFRIENDO_SNES_PPU_LOG_ENTRIES - 1u);
   s->snes_ppu_log[slot][0] = (s->snes_line & 0xFFFFu) | ((s->snes_horizontal & 0xFFFFu) << 16);
   s->snes_ppu_log[slot][1] = (reg & 0xFFu) | (d << 8) | ((uint32_t)(s->snes_frame_id & 0xFFFFu) << 16);
   s->snes_ppu_log_count += 1u;
@@ -782,7 +782,7 @@ static void snes_ppu_log_append(xkq_core_sys *s, uint32_t reg, uint32_t d) {
 
 /* Scroll registers $210D-$2114: the documented write-twice latch. Horizontal keeps the low three bits of the
  * last horizontal write; vertical uses the previous byte of any scroll write. */
-static void snes_ppu_scroll_write(xkq_core_sys *s, uint32_t reg, uint32_t d) {
+static void snes_ppu_scroll_write(superfriendo_core_sys *s, uint32_t reg, uint32_t d) {
   uint32_t bg = (reg - 0x210Du) >> 1;
   if (((reg - 0x210Du) & 1u) == 0u) {
     s->snes_ppu_hofs[bg] = ((d << 8) | (s->snes_ppu_ofs_latch & 0xF8u) | (s->snes_ppu_hofs_latch & 7u)) & 0x3FFu;
@@ -799,11 +799,11 @@ static uint32_t snes_m7_raw13(uint32_t v) {
   return v & 0x1FFFu;
 }
 
-static uint32_t snes_m7_pair(const xkq_core_sys *s, uint32_t d) {
+static uint32_t snes_m7_pair(const superfriendo_core_sys *s, uint32_t d) {
   return (d << 8) | s->snes_ppu_m7_latch;
 }
 
-static void snes_m7_write(xkq_core_sys *s, uint32_t reg, uint32_t d) {
+static void snes_m7_write(superfriendo_core_sys *s, uint32_t reg, uint32_t d) {
   uint32_t v = snes_m7_pair(s, d);
   if (reg >= 0x211Bu && reg <= 0x211Eu) s->snes_ppu_m7[reg - 0x211Bu] = v & 0xFFFFu;
   else if (reg == 0x211Fu) s->snes_ppu_m7x = snes_m7_raw13(v);
@@ -813,7 +813,7 @@ static void snes_m7_write(xkq_core_sys *s, uint32_t reg, uint32_t d) {
   s->snes_ppu_m7_latch = d;
 }
 
-static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data) {
+static void snes_ppu_write(superfriendo_core_sys *s, uint32_t reg, uint32_t data) {
   uint32_t d = data & 0xFFu;
   if (reg >= 0x2100u && reg <= 0x21FFu) snes_ppu_log_append(s, reg, d);
   if (reg == 0x210Du || reg == 0x210Eu || (reg >= 0x211Bu && reg <= 0x2120u)) snes_m7_write(s, reg, d);
@@ -845,7 +845,7 @@ static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data) {
   else if (reg == 0x2118u || reg == 0x2119u) {
     if (snes_ppu_vram_supported(s) != 0u) {
       uint32_t byte_addr = ((s->snes_ppu_vram_addr << 1) | (reg == 0x2119u ? 1u : 0u)) &
-                           (XKQ_SNES_PPU_VRAM_BYTES - 1u);
+                           (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
       s->snes_vram[byte_addr] = (uint8_t)d;
       if (((s->snes_ppu_vmain & 0x80u) == 0u && reg == 0x2118u) ||
           ((s->snes_ppu_vmain & 0x80u) != 0u && reg == 0x2119u))
@@ -886,7 +886,7 @@ static void snes_ppu_write(xkq_core_sys *s, uint32_t reg, uint32_t data) {
 }
 
 /* This path models one 32x32, 8x8-tile, 2bpp mode-0 BG1 with no scroll or other layers. */
-static uint32_t snes_ppu_bg1_color(const xkq_core_sys *s, uint32_t x, uint32_t y) {
+static uint32_t snes_ppu_bg1_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
   uint32_t map_word;
   uint32_t map_byte;
   uint32_t entry;
@@ -902,8 +902,8 @@ static uint32_t snes_ppu_bg1_color(const xkq_core_sys *s, uint32_t x, uint32_t y
       (s->snes_ppu_bg1sc & 3u) != 0u || (s->snes_ppu_tm & 1u) == 0u)
     return (uint32_t)s->snes_cgram[0] | ((uint32_t)(s->snes_cgram[1] & 0x7Fu) << 8);
   map_word = ((s->snes_ppu_bg1sc & 0xFCu) << 8) + ((y >> 3) * 32u) + (x >> 3);
-  map_byte = (map_word << 1) & (XKQ_SNES_PPU_VRAM_BYTES - 1u);
-  entry = (uint32_t)s->snes_vram[map_byte] | ((uint32_t)s->snes_vram[(map_byte + 1u) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] << 8);
+  map_byte = (map_word << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
+  entry = (uint32_t)s->snes_vram[map_byte] | ((uint32_t)s->snes_vram[(map_byte + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] << 8);
   tile = entry & 0x03FFu;
   palette = (entry >> 10) & 7u;
   row = y & 7u;
@@ -911,10 +911,10 @@ static uint32_t snes_ppu_bg1_color(const xkq_core_sys *s, uint32_t x, uint32_t y
   if ((entry & 0x8000u) != 0u) row = 7u - row;
   if ((entry & 0x4000u) != 0u) col = 7u - col;
   tile_byte = (((s->snes_ppu_bg12nba & 0x0Fu) << 13) + tile * 16u + row * 2u) &
-              (XKQ_SNES_PPU_VRAM_BYTES - 1u);
+              (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
   bit = 7u - col;
   pixel = ((s->snes_vram[tile_byte] >> bit) & 1u) |
-          (((s->snes_vram[(tile_byte + 1u) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] >> bit) & 1u) << 1);
+          (((s->snes_vram[(tile_byte + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] >> bit) & 1u) << 1);
   color_index = pixel == 0u ? 0u : palette * 4u + pixel;
   color_index = (color_index & 0xFFu) * 2u;
   return (uint32_t)s->snes_cgram[color_index] | ((uint32_t)(s->snes_cgram[color_index + 1u] & 0x7Fu) << 8);
@@ -932,14 +932,14 @@ static const uint8_t k_obj_h[8][2] = {{8u, 16u}, {8u, 32u}, {8u, 64u}, {16u, 32u
                                       {16u, 64u}, {32u, 64u}, {32u, 64u}, {32u, 32u}};
 #define SNES_OBJ_LINE_LIMIT 32u
 
-static uint32_t snes_cgram_color(const xkq_core_sys *s, uint32_t index) {
+static uint32_t snes_cgram_color(const superfriendo_core_sys *s, uint32_t index) {
   uint32_t o = (index & 0xFFu) * 2u;
   return (uint32_t)s->snes_cgram[o] | ((uint32_t)(s->snes_cgram[o + 1u] & 0x7Fu) << 8);
 }
 
 /* One mode-1 BG pixel: CGRAM index (0 = transparent) in bits 7:0, the tile priority bit in bit 8.
  * 8x8 tiles; BG1/BG2 4bpp, BG3 2bpp; screen sizes 32x32, 64x32, 32x64 and 64x64. */
-static uint32_t snes_m1_bg_pixel(const xkq_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
+static uint32_t snes_m1_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
   uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : (bg == 1u ? s->snes_ppu_bg2sc : s->snes_ppu_bg3sc);
   uint32_t nba = bg == 0u ? s->snes_ppu_bg12nba : (bg == 1u ? (s->snes_ppu_bg12nba >> 4) : s->snes_ppu_bg34nba);
   uint32_t hs = (sc & 1u) != 0u ? 2u : 1u;
@@ -948,9 +948,9 @@ static uint32_t snes_m1_bg_pixel(const xkq_core_sys *s, uint32_t bg, uint32_t x,
   uint32_t yy = (y + s->snes_ppu_vofs[bg]) & (vs * 256u - 1u);
   uint32_t screen = ((xx >> 8) & 1u) + (((yy >> 8) & 1u) != 0u ? hs : 0u);
   uint32_t map_word = ((sc & 0xFCu) << 8) + screen * 0x400u + ((yy >> 3) & 31u) * 32u + ((xx >> 3) & 31u);
-  uint32_t map_byte = (map_word << 1) & (XKQ_SNES_PPU_VRAM_BYTES - 1u);
+  uint32_t map_byte = (map_word << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
   uint32_t entry = (uint32_t)s->snes_vram[map_byte] |
-                   ((uint32_t)s->snes_vram[(map_byte + 1u) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] << 8);
+                   ((uint32_t)s->snes_vram[(map_byte + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] << 8);
   uint32_t row = yy & 7u;
   uint32_t col = xx & 7u;
   uint32_t palette = (entry >> 10) & 7u;
@@ -977,7 +977,7 @@ static uint32_t snes_m1_bg_pixel(const xkq_core_sys *s, uint32_t bg, uint32_t x,
  * Each 32x32-entry map screen covers 512x512 pixels, so bit 9 of the masked coordinate selects the screen
  * (index hbit + vbit*hs, order TL/TR/BL/BR); a 64x64 map is 1024x1024 pixels. The whole-cell flip, the
  * 0x400 wrap and this doubled-coverage arithmetic are stated model rules, not a hardware measurement. */
-static uint32_t snes_m1_bg_pixel16(const xkq_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
+static uint32_t snes_m1_bg_pixel16(const superfriendo_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
   uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : (bg == 1u ? s->snes_ppu_bg2sc : s->snes_ppu_bg3sc);
   uint32_t nba = bg == 0u ? s->snes_ppu_bg12nba : (bg == 1u ? (s->snes_ppu_bg12nba >> 4) : s->snes_ppu_bg34nba);
   uint32_t hs = (sc & 1u) != 0u ? 2u : 1u;
@@ -986,9 +986,9 @@ static uint32_t snes_m1_bg_pixel16(const xkq_core_sys *s, uint32_t bg, uint32_t 
   uint32_t yy = (y + s->snes_ppu_vofs[bg]) & (vs * 512u - 1u);
   uint32_t screen = ((xx >> 9) & 1u) + (((yy >> 9) & 1u) != 0u ? hs : 0u);
   uint32_t map_word = ((sc & 0xFCu) << 8) + screen * 0x400u + ((yy >> 4) & 31u) * 32u + ((xx >> 4) & 31u);
-  uint32_t map_byte = (map_word << 1) & (XKQ_SNES_PPU_VRAM_BYTES - 1u);
+  uint32_t map_byte = (map_word << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
   uint32_t entry = (uint32_t)s->snes_vram[map_byte] |
-                   ((uint32_t)s->snes_vram[(map_byte + 1u) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] << 8);
+                   ((uint32_t)s->snes_vram[(map_byte + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] << 8);
   uint32_t cell_row = yy & 7u;
   uint32_t cell_col = xx & 7u;
   uint32_t qx = (xx >> 3) & 1u;
@@ -1014,7 +1014,7 @@ static uint32_t snes_m1_bg_pixel16(const xkq_core_sys *s, uint32_t bg, uint32_t 
 
 /* Fill the per-line OBJ scratch for line y: the first 32 sprites in OAM order that cover the line (the range-over
  * limit is a model rule; the tile limit and OAM priority rotation are not modelled). A lower OAM index wins. */
-static void snes_obj_line(xkq_core_sys *s, uint32_t y) {
+static void snes_obj_line(superfriendo_core_sys *s, uint32_t y) {
   uint32_t x;
   uint32_t i;
   uint32_t count = 0u;
@@ -1066,17 +1066,17 @@ static void snes_obj_line(xkq_core_sys *s, uint32_t y) {
 /* ---- plan 09-01: windows (PPU-04) ----
  * Rules R-W3..R-W7 of the plan: edges inclusive, left > right is empty, per-window invert, neither enabled
  * is false, one enabled ignores the logic field, both combine by OR/AND/XOR/XNOR. Each rule lives in one helper. */
-static uint32_t snes_win_inside(const xkq_core_sys *s, uint32_t k, uint32_t x) {
+static uint32_t snes_win_inside(const superfriendo_core_sys *s, uint32_t k, uint32_t x) {
   uint32_t lo = s->snes_ppu_wh[k * 2u];
   uint32_t hi = s->snes_ppu_wh[k * 2u + 1u];
   return (lo <= x && x <= hi) ? 1u : 0u;
 }
 
-static uint32_t snes_win_term(const xkq_core_sys *s, uint32_t k, uint32_t x, uint32_t nibble) {
+static uint32_t snes_win_term(const superfriendo_core_sys *s, uint32_t k, uint32_t x, uint32_t nibble) {
   return snes_win_inside(s, k, x) ^ ((nibble >> (k * 2u)) & 1u);
 }
 
-static uint32_t snes_win_area(const xkq_core_sys *s, uint32_t x, uint32_t nibble, uint32_t logic) {
+static uint32_t snes_win_area(const superfriendo_core_sys *s, uint32_t x, uint32_t nibble, uint32_t logic) {
   uint32_t en1 = (nibble >> 1) & 1u;
   uint32_t en2 = (nibble >> 3) & 1u;
   uint32_t a = snes_win_term(s, 0u, x, nibble);
@@ -1091,7 +1091,7 @@ static uint32_t snes_win_area(const xkq_core_sys *s, uint32_t x, uint32_t nibble
 }
 
 /* Layers 0..2 BG1-BG3, 3 BG4 (nibble stored, never drawn), 4 OBJ. screen 0 main (TMW), 1 sub (TSW). */
-static uint32_t snes_win_masked(const xkq_core_sys *s, uint32_t x, uint32_t layer, uint32_t screen) {
+static uint32_t snes_win_masked(const superfriendo_core_sys *s, uint32_t x, uint32_t layer, uint32_t screen) {
   uint32_t gate = screen == 0u ? s->snes_ppu_tmw : s->snes_ppu_tsw;
   uint32_t sel = layer < 2u ? s->snes_ppu_w12sel : (layer < 4u ? s->snes_ppu_w34sel : s->snes_ppu_wobjsel);
   uint32_t nibble = ((layer & 1u) == 0u ? sel : (sel >> 4)) & 0x0Fu;
@@ -1110,7 +1110,7 @@ static uint32_t snes_mosaic_origin(uint32_t v, uint32_t size) { return v - (v % 
  * comparison. Mosaic is a model rule: for an enabled layer the BG fetch (scroll, map wrap, tile, flip, palette and
  * the tile-priority bit) is evaluated at the block origin, while the window and the priority comparison stay at the
  * actual pixel; OBJ is never mosaicked. */
-static uint32_t snes_m1_compose(const xkq_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
+static uint32_t snes_m1_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t prio3 = (s->snes_ppu_bgmode >> 3) & 1u;
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;
@@ -1182,18 +1182,18 @@ static uint32_t snes_m7_oob(int32_t px, int32_t py) {
 }
 
 /* Character fetch: tile in the low byte of the map word, 8bpp pixel in the high byte of the character word. */
-static uint32_t snes_m7_char(const xkq_core_sys *s, uint32_t tile, uint32_t cx, uint32_t cy) {
+static uint32_t snes_m7_char(const superfriendo_core_sys *s, uint32_t tile, uint32_t cx, uint32_t cy) {
   uint32_t w = (tile * 64u + cy * 8u + cx) & 0x7FFFu;
   return s->snes_vram[(w * 2u + 1u) & 0xFFFFu];
 }
 
-static uint32_t snes_m7_plane(const xkq_core_sys *s, uint32_t px, uint32_t py) {
+static uint32_t snes_m7_plane(const superfriendo_core_sys *s, uint32_t px, uint32_t py) {
   uint32_t w = ((py >> 3) * 128u + (px >> 3)) & 0x7FFFu;
   return snes_m7_char(s, s->snes_vram[(w * 2u) & 0xFFFFu], px & 7u, py & 7u);
 }
 
 /* One mode 7 BG1 pixel: CGRAM index, 0 transparent. */
-static uint32_t snes_m7_pixel(const xkq_core_sys *s, uint32_t x, uint32_t y) {
+static uint32_t snes_m7_pixel(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
   uint32_t sx = (s->snes_ppu_m7sel & 1u) != 0u ? 255u - x : x;
   uint32_t sy = (s->snes_ppu_m7sel & 2u) != 0u ? 255u - y : y;
   int32_t cx = snes_m7_s13(s->snes_ppu_m7x);
@@ -1215,14 +1215,14 @@ static uint32_t snes_m7_pixel(const xkq_core_sys *s, uint32_t x, uint32_t y) {
 }
 
 /* Mode 7 compose: BG1 or backdrop, same packed result, TM/TS and window gate as the mode-1 compose (MR-M4: no OBJ). */
-static uint32_t snes_m7_compose(const xkq_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
+static uint32_t snes_m7_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t idx = 0u;
   if ((enable & 1u) != 0u && snes_win_masked(s, x, 0u, screen) == 0u) idx = snes_m7_pixel(s, x, y);
   return idx != 0u ? idx : (5u << 8);
 }
 
-static uint32_t snes_compose(const xkq_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
+static uint32_t snes_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   return (s->snes_ppu_bgmode & 7u) == 7u ? snes_m7_compose(s, x, y, screen) : snes_m1_compose(s, x, y, screen);
 }
 
@@ -1243,7 +1243,7 @@ static uint32_t snes_cm_chan(uint32_t m, uint32_t o, uint32_t sub, uint32_t half
 }
 
 /* Main-screen pixel with colour math applied (brightness is applied later by the caller, R-C6). */
-static uint32_t snes_m1_color(const xkq_core_sys *s, uint32_t x, uint32_t y) {
+static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
   uint32_t packed = snes_compose(s, x, y, 0u);
   uint32_t layer = packed >> 8;
   uint32_t idx = packed & 0xFFu;
@@ -1279,15 +1279,15 @@ static uint32_t snes_m1_color(const xkq_core_sys *s, uint32_t x, uint32_t y) {
 
 /* D6-01: render visible line y from the registers, VRAM, CGRAM and OAM as they stand at its line boundary.
  * C3 floor-scaled 5-bit brightness is a deterministic model rule, not a hardware claim. */
-static void snes_render_line(xkq_core_sys *s, uint32_t y) {
+static void snes_render_line(superfriendo_core_sys *s, uint32_t y) {
   uint32_t x;
   uint32_t brightness = s->snes_ppu_inidisp & 0x0Fu;
   uint32_t mode = s->snes_ppu_bgmode & 7u;
-  if (y >= XKQ_SNES_VISIBLE_HEIGHT) return;
+  if (y >= SUPERFRIENDO_SNES_VISIBLE_HEIGHT) return;
   if (mode == 1u) snes_obj_line(s, y);
-  for (x = 0u; x < XKQ_SNES_VISIBLE_WIDTH; x++) {
+  for (x = 0u; x < SUPERFRIENDO_SNES_VISIBLE_WIDTH; x++) {
     uint32_t color = 0u;
-    uint32_t offset = (y * XKQ_SNES_VISIBLE_WIDTH + x) * 2u;
+    uint32_t offset = (y * SUPERFRIENDO_SNES_VISIBLE_WIDTH + x) * 2u;
     if ((s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u) {
       uint32_t raw = (mode == 1u || mode == 7u) ? snes_m1_color(s, x, y) : snes_ppu_bg1_color(s, x, y);
       uint32_t red = ((raw & 31u) * brightness) / 15u;
@@ -1303,15 +1303,15 @@ static void snes_render_line(xkq_core_sys *s, uint32_t y) {
 /* At the frame boundary the lines rendered during the frame become the completed frame. The lines of the very
  * first frame that began before power-on (up to and including the power-on beam line) were never rendered at
  * their boundary; they are rendered here from the registers as they stand, as the pre-per-line model did. */
-static void snes_publish_frame(xkq_core_sys *s) {
+static void snes_publish_frame(superfriendo_core_sys *s) {
   uint32_t i;
   if (s->snes_frame_id == 1u) {
-    uint32_t first = (uint32_t)(s->phase0 / XKQ_SNES_LINE_CLOCKS) + 1u;
+    uint32_t first = (uint32_t)(s->phase0 / SUPERFRIENDO_SNES_LINE_CLOCKS) + 1u;
     uint32_t y;
-    if (first > XKQ_SNES_VISIBLE_HEIGHT) first = XKQ_SNES_VISIBLE_HEIGHT;
+    if (first > SUPERFRIENDO_SNES_VISIBLE_HEIGHT) first = SUPERFRIENDO_SNES_VISIBLE_HEIGHT;
     for (y = 0u; y < first; y++) snes_render_line(s, y);
   }
-  for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) s->snes_framebuffer[i] = s->snes_work_frame[i];
+  for (i = 0u; i < SUPERFRIENDO_SNES_FRAME_BYTES; i++) s->snes_framebuffer[i] = s->snes_work_frame[i];
 }
 
 /* ---- plan 06-04: HDMA (D6-04) ----
@@ -1324,12 +1324,12 @@ static const uint8_t k_snes_hdma_length[5] = {1u, 2u, 2u, 4u, 4u};
 static const uint8_t k_snes_hdma_offsets[5][4] = {
     {0u, 0u, 0u, 0u}, {0u, 1u, 0u, 0u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u}, {0u, 1u, 2u, 3u}};
 
-static uint32_t snes_hdma_read(const xkq_core_sys *s, uint32_t addr24) {
+static uint32_t snes_hdma_read(const superfriendo_core_sys *s, uint32_t addr24) {
   return snes_device_word(s, addr24 & 0xFFFFFFu, bus_row(addr24 & 0xFFFFFFu)) & 0xFFu;
 }
 
 /* Load the next table entry: counter byte, and for an indirect channel the two-byte data address. */
-static void snes_hdma_next_entry(xkq_core_sys *s, uint32_t c) {
+static void snes_hdma_next_entry(superfriendo_core_sys *s, uint32_t c) {
   uint32_t bank = s->snes_dma_regs[c][4] & 0xFFu;
   uint32_t at = (s->snes_dma_regs[c][8] | (s->snes_dma_regs[c][9] << 8)) & 0xFFFFu;
   uint32_t counter = snes_hdma_read(s, (bank << 16) | at);
@@ -1350,9 +1350,9 @@ static void snes_hdma_next_entry(xkq_core_sys *s, uint32_t c) {
 }
 
 /* Frame start (line 0): every enabled channel restarts at its table; a refused pattern or direction ends it. */
-static void snes_hdma_init(xkq_core_sys *s) {
+static void snes_hdma_init(superfriendo_core_sys *s) {
   uint32_t c;
-  for (c = 0u; c < XKQ_SNES_DMA_CHANNELS; c++) {
+  for (c = 0u; c < SUPERFRIENDO_SNES_DMA_CHANNELS; c++) {
     s->snes_hdma_state[c] = 0u;
     if ((s->snes_hdma_enable & (1u << c)) == 0u) continue;
     if ((s->snes_dma_regs[c][0] & 7u) > 4u || (s->snes_dma_regs[c][0] & 0x80u) != 0u) continue;
@@ -1363,9 +1363,9 @@ static void snes_hdma_init(xkq_core_sys *s) {
 }
 
 /* One visible line: transfer when the channel's flag says so, then count the line down. */
-static void snes_hdma_line(xkq_core_sys *s) {
+static void snes_hdma_line(superfriendo_core_sys *s) {
   uint32_t c;
-  for (c = 0u; c < XKQ_SNES_DMA_CHANNELS; c++) {
+  for (c = 0u; c < SUPERFRIENDO_SNES_DMA_CHANNELS; c++) {
     uint32_t control;
     uint32_t counter;
     uint32_t left;
@@ -1402,22 +1402,22 @@ static void snes_hdma_line(xkq_core_sys *s) {
   }
 }
 
-static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start, uint32_t cost) {
+static void snes_read_effect(superfriendo_core_sys *s, uint32_t addr24, uint64_t start, uint32_t cost) {
   uint32_t reg = addr24 & 0xFFFFu;
   /* Apply candidate beam events through t_eff before the addressed device effect is observed. */
   sched_access_start(s, addr24, start);
   if (start > UINT64_MAX - cost) {
-    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_BUS);
+    superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_TIME_RANGE, SUPERFRIENDO_FAULT_STAGE_BUS);
     return;
   }
   snes_settle_events(s, start + (uint64_t)cost);
   s->snes_ppu_read_pending = 0u;
-  if (s->fault == XKQ_FAULT_NONE && bus_row(addr24) == 5u) {
+  if (s->fault == SUPERFRIENDO_FAULT_NONE && bus_row(addr24) == 5u) {
     if (reg == 0x4210u) s->snes_ack_pending = 1u;
     else if (reg == 0x4211u) s->snes_ack_pending = 2u;
-  } else if (s->fault == XKQ_FAULT_NONE && bus_row(addr24) == 4u && reg == 0x4016u) {
+  } else if (s->fault == SUPERFRIENDO_FAULT_NONE && bus_row(addr24) == 4u && reg == 0x4016u) {
     s->snes_pad_read_pending = 1u;
-  } else if (s->fault == XKQ_FAULT_NONE && bus_row(addr24) == 2u) {
+  } else if (s->fault == SUPERFRIENDO_FAULT_NONE && bus_row(addr24) == 2u) {
     if (snes_ppu_vram_supported(s) != 0u) {
       if (reg == 0x2139u && (s->snes_ppu_vmain & 0x80u) == 0u) s->snes_ppu_read_pending = 1u;
       else if (reg == 0x213Au && (s->snes_ppu_vmain & 0x80u) != 0u) s->snes_ppu_read_pending = 2u;
@@ -1429,7 +1429,7 @@ static void snes_read_effect(xkq_core_sys *s, uint32_t addr24, uint64_t start, u
 
 /* The bus samples a status value during snes_read_effect, then acknowledges after merge. Peeks do
  * not enter this path and therefore leave the status latches unchanged. */
-static void snes_after_access(xkq_core_sys *s) {
+static void snes_after_access(superfriendo_core_sys *s) {
   if (s->snes_ack_pending == 1u) s->snes_nmi_status = 0u;
   else if (s->snes_ack_pending == 2u) {
     s->snes_irq_status = 0u;
@@ -1450,7 +1450,7 @@ static void snes_after_access(xkq_core_sys *s) {
   s->snes_ppu_read_pending = 0u;
 }
 
-static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t start, uint32_t cost) {
+static void snes_write(superfriendo_core_sys *s, uint32_t addr24, uint32_t data, uint64_t start, uint32_t cost) {
   uint32_t a = addr24 & 0xFFFFFFu;
   uint32_t row = bus_row(a);
   uint32_t dev = k_row_dev[row];
@@ -1459,13 +1459,13 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
   uint32_t probe_off;
   sched_access_start(s, a, start);
   if (start > UINT64_MAX - cost) {
-    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_BUS);
+    superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_TIME_RANGE, SUPERFRIENDO_FAULT_STAGE_BUS);
     return;
   }
   snes_settle_events(s, start + (uint64_t)cost);
   sram_index = bus_snes_sram_index(s, a);
   if (sram_index != 0xFFFFFFFFu) { /* battery RAM window, before the ROM helper (R3) */
-    ((xkq_core_cart *)(void *)((uint8_t *)s + sizeof(xkq_core_sys) + sizeof(xkq_core_rom_view)))->sram[sram_index] = (uint8_t)data;
+    ((superfriendo_core_cart *)(void *)((uint8_t *)s + sizeof(superfriendo_core_sys) + sizeof(superfriendo_core_rom_view)))->sram[sram_index] = (uint8_t)data;
     return;
   }
   rom_offset = bus_snes_rom_offset(s, a);
@@ -1483,7 +1483,7 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
   if (dev == BUS_DEV_WRAM_MIRROR) s->wram[a & 0x1FFFu] = (uint8_t)data;
   else if (dev == BUS_DEV_WRAM) s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] = (uint8_t)data;
   else if (dev == BUS_DEV_PPU && (a & 0xFFFFu) >= 0x2140u && (a & 0xFFFFu) <= 0x217Fu)
-    xkq_core_spc700_port_write(&s->snes_spc, a & 3u, (uint8_t)data); /* $2140-$217F mirror the four APU ports */
+    superfriendo_core_spc700_port_write(&s->snes_spc, a & 3u, (uint8_t)data); /* $2140-$217F mirror the four APU ports */
   else if (dev == BUS_DEV_PPU) snes_ppu_write(s, a & 0xFFFFu, data);
   else if (dev == BUS_DEV_IOREG) {
     uint32_t reg = a & 0xFFFFu;
@@ -1491,7 +1491,7 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
     else if (reg >= 0x4300u && reg <= 0x437Fu) {
       uint32_t channel = (reg >> 4) & 7u;
       uint32_t offset = reg & 15u;
-      if (offset < XKQ_SNES_DMA_REGS) s->snes_dma_regs[channel][offset] = data & 0xFFu;
+      if (offset < SUPERFRIENDO_SNES_DMA_REGS) s->snes_dma_regs[channel][offset] = data & 0xFFu;
     }
     else if (reg == 0x4200u) s->snes_nmitimen = data & 0xB1u;
     else if (reg == 0x4207u) s->snes_h_timer = (s->snes_h_timer & 0x100u) | data;
@@ -1521,8 +1521,8 @@ static void snes_write(xkq_core_sys *s, uint32_t addr24, uint32_t data, uint64_t
 
 /* Candidate H compare uses four master clocks per timer step. This is a project model assumption,
  * recorded in the phase ADR; it is not evidence of hardware timing accuracy. */
-static uint32_t snes_timer_next(const xkq_core_sys *s, uint64_t cursor, uint64_t *out) {
-  const uint64_t field = (uint64_t)XKQ_SNES_LINE_CLOCKS * XKQ_SNES_LINES_PER_FIELD;
+static uint32_t snes_timer_next(const superfriendo_core_sys *s, uint64_t cursor, uint64_t *out) {
+  const uint64_t field = (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD;
   uint32_t h_enabled = (s->snes_nmitimen & 0x20u) != 0u;
   uint32_t v_enabled = (s->snes_nmitimen & 0x10u) != 0u;
   uint32_t h_clock = 0u;
@@ -1533,19 +1533,19 @@ static uint32_t snes_timer_next(const xkq_core_sys *s, uint64_t cursor, uint64_t
   if (h_enabled == 0u && v_enabled == 0u) return 0u;
   if (h_enabled != 0u) {
     h_clock = s->snes_h_timer * 4u;
-    if (h_clock >= XKQ_SNES_LINE_CLOCKS) return 0u;
+    if (h_clock >= SUPERFRIENDO_SNES_LINE_CLOCKS) return 0u;
   }
   phase = ((s->phase0 % field) + (cursor % field)) % field;
-  phase_in_line = phase % XKQ_SNES_LINE_CLOCKS;
+  phase_in_line = phase % SUPERFRIENDO_SNES_LINE_CLOCKS;
   if (v_enabled != 0u) {
     line = s->snes_v_timer;
-    if (line >= XKQ_SNES_LINES_PER_FIELD) return 0u;
+    if (line >= SUPERFRIENDO_SNES_LINES_PER_FIELD) return 0u;
     {
-      uint64_t target_phase = (uint64_t)line * XKQ_SNES_LINE_CLOCKS + h_clock;
+      uint64_t target_phase = (uint64_t)line * SUPERFRIENDO_SNES_LINE_CLOCKS + h_clock;
       delta = target_phase > phase ? target_phase - phase : field - phase + target_phase;
     }
   } else {
-    delta = h_clock > phase_in_line ? h_clock - phase_in_line : XKQ_SNES_LINE_CLOCKS - phase_in_line + h_clock;
+    delta = h_clock > phase_in_line ? h_clock - phase_in_line : SUPERFRIENDO_SNES_LINE_CLOCKS - phase_in_line + h_clock;
   }
   if (delta == 0u) delta = field;
   if (cursor > UINT64_MAX - delta) return 0u;
@@ -1564,13 +1564,13 @@ static uint32_t snes_pad_report(uint32_t buttons) {
   return report;
 }
 
-static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
+static void snes_settle_events(superfriendo_core_sys *s, uint64_t t) {
   uint64_t timer_cursor = s->snes_event_cursor;
   uint32_t h0;
   uint32_t h1;
-  if (s->fault != XKQ_FAULT_NONE) return;
+  if (s->fault != SUPERFRIENDO_FAULT_NONE) return;
   if (snes_events_preflight(s, t) == 0u) {
-    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_EVENT);
+    superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_TIME_RANGE, SUPERFRIENDO_FAULT_STAGE_EVENT);
     return;
   }
   for (;;) {
@@ -1594,7 +1594,7 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
 
     /* Advance the sample phase at the real event timestamp before publishing frame deltas. */
     if (snes_audio_advance(s, event_clock) == 0u) {
-      xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_EVENT);
+      superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_TIME_RANGE, SUPERFRIENDO_FAULT_STAGE_EVENT);
       return;
     }
 
@@ -1604,7 +1604,7 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
       s->snes_pad_buttons = s->snes_input_state[head];
       s->snes_input_at[head] = 0u;
       s->snes_input_state[head] = 0u;
-      s->snes_input_head = (head + 1u) % XKQ_SNES_INPUT_QUEUE_CAP;
+      s->snes_input_head = (head + 1u) % SUPERFRIENDO_SNES_INPUT_QUEUE_CAP;
       s->snes_input_count -= 1u;
       s->snes_input_applied += 1u;
       input_due = s->snes_input_count != 0u && s->snes_input_at[s->snes_input_head] == event_clock;
@@ -1621,9 +1621,9 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
     }
     if (line_due != 0u) {
       uint32_t next_line;
-      s->snes_next_line_clock += (uint64_t)XKQ_SNES_LINE_CLOCKS;
+      s->snes_next_line_clock += (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS;
       next_line = s->snes_line + 1u;
-      if (next_line == XKQ_SNES_LINES_PER_FIELD) next_line = 0u;
+      if (next_line == SUPERFRIENDO_SNES_LINES_PER_FIELD) next_line = 0u;
       s->snes_line = next_line;
       s->snes_horizontal = 0u;
       if (next_line == 224u) {
@@ -1631,7 +1631,7 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
         s->snes_vblank = 1u;
         s->snes_nmi_status = 1u;
         if ((s->snes_nmitimen & 0x80u) != 0u && s->nmi_edge_at == ~(uint64_t)0u)
-          xkq_core_sched_nmi(s, event_clock);
+          superfriendo_core_sched_nmi(s, event_clock);
         if ((s->snes_nmitimen & 1u) != 0u && s->snes_auto_busy == 0u &&
             s->snes_auto_start_at == 0u && s->snes_auto_end_at == 0u) {
           s->snes_auto_start_at = event_clock + 384u;
@@ -1641,7 +1641,7 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
       if (next_line == 0u) {
         /* Stable tie order at wrap: advance the line, clear V-Blank, then publish frame metadata. */
         if (s->snes_audio_samples_total < s->snes_audio_frame_origin_total) {
-          xkq_core_fault_set(s, XKQ_FAULT_INVARIANT, XKQ_FAULT_STAGE_EVENT);
+          superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_INVARIANT, SUPERFRIENDO_FAULT_STAGE_EVENT);
           return;
         }
         s->snes_audio_frame_samples = s->snes_audio_samples_total - s->snes_audio_frame_origin_total;
@@ -1656,7 +1656,7 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
         snes_publish_frame(s);
       }
       if (next_line == 0u) snes_hdma_init(s);
-      if (next_line < XKQ_SNES_VISIBLE_HEIGHT) {
+      if (next_line < SUPERFRIENDO_SNES_VISIBLE_HEIGHT) {
         snes_hdma_line(s);
         snes_render_line(s, next_line);
       }
@@ -1665,22 +1665,22 @@ static void snes_settle_events(xkq_core_sys *s, uint64_t t) {
   {
     uint64_t timer_event = 0u;
     if (snes_audio_advance(s, t) == 0u) {
-      xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_EVENT);
+      superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_TIME_RANGE, SUPERFRIENDO_FAULT_STAGE_EVENT);
       return;
     }
     if (snes_timer_next(s, timer_cursor, &timer_event) != 0u && timer_event <= t) {
       s->snes_irq_status = 1u;
-      if (s->irq_assert_at == ~(uint64_t)0u) xkq_core_sched_irq(s, timer_event);
+      if (s->irq_assert_at == ~(uint64_t)0u) superfriendo_core_sched_irq(s, timer_event);
     }
     s->snes_event_cursor = t;
   }
-  h0 = (uint32_t)(s->phase0 % XKQ_SNES_LINE_CLOCKS);
-  h1 = (uint32_t)(t % XKQ_SNES_LINE_CLOCKS);
+  h0 = (uint32_t)(s->phase0 % SUPERFRIENDO_SNES_LINE_CLOCKS);
+  h1 = (uint32_t)(t % SUPERFRIENDO_SNES_LINE_CLOCKS);
   s->snes_horizontal = h0 + h1;
-  if (s->snes_horizontal >= XKQ_SNES_LINE_CLOCKS) s->snes_horizontal -= XKQ_SNES_LINE_CLOCKS;
+  if (s->snes_horizontal >= SUPERFRIENDO_SNES_LINE_CLOCKS) s->snes_horizontal -= SUPERFRIENDO_SNES_LINE_CLOCKS;
 }
 
-static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_t row) {
+static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24, uint32_t row) {
   uint32_t a = addr24 & 0xFFFFFFu;
   uint32_t reg = a & 0xFFFFu;
   uint32_t sram_index = bus_snes_sram_index(s, a);
@@ -1691,11 +1691,11 @@ static uint32_t snes_device_word(const xkq_core_sys *s, uint32_t addr24, uint32_
   if (row == 0u) return (uint32_t)s->wram[a & 0x1FFFu] | 0xFF00u;
   if (row == 10u) return (uint32_t)s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] | 0xFF00u;
   if (row == 2u) {
-    if (reg >= 0x2140u && reg <= 0x217Fu) return (uint32_t)xkq_core_spc700_port_read(&s->snes_spc, reg & 3u) | 0xFF00u;
+    if (reg >= 0x2140u && reg <= 0x217Fu) return (uint32_t)superfriendo_core_spc700_port_read(&s->snes_spc, reg & 3u) | 0xFF00u;
     if (reg == 0x2139u && snes_ppu_vram_supported(s) != 0u)
-      return (uint32_t)s->snes_vram[(s->snes_ppu_vram_addr << 1) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
+      return (uint32_t)s->snes_vram[(s->snes_ppu_vram_addr << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
     if (reg == 0x213Au && snes_ppu_vram_supported(s) != 0u)
-      return (uint32_t)s->snes_vram[((s->snes_ppu_vram_addr << 1) + 1u) & (XKQ_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
+      return (uint32_t)s->snes_vram[((s->snes_ppu_vram_addr << 1) + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
     if (reg == 0x2138u) {
       uint32_t oa = s->snes_ppu_oam_addr & 0x3FFu;
       return (uint32_t)s->snes_oam[oa >= 0x200u ? 0x200u + (oa & 0x1Fu) : oa] | 0xFF00u;
@@ -1735,11 +1735,11 @@ static uint32_t snes_put_bytes(uint8_t *dst, uint32_t at, const uint8_t *src, ui
 }
 
 /* Plan 07-07: every APU field, little endian, field by field (sizes in sys.h). */
-static uint32_t snes_apu_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t at) {
+static uint32_t snes_apu_write_state(const superfriendo_core_sys *s, uint8_t *dst, uint32_t at) {
   uint32_t i;
   uint32_t j;
-  const xkq_core_spc700 *c = &s->snes_spc;
-  const xkq_core_dsp *d = &s->snes_dsp;
+  const superfriendo_core_spc700 *c = &s->snes_spc;
+  const superfriendo_core_dsp *d = &s->snes_dsp;
   dst[at] = (uint8_t)c->pc;
   dst[at + 1u] = (uint8_t)(c->pc >> 8);
   at += 2u;
@@ -1798,15 +1798,15 @@ static uint32_t snes_apu_write_state(const xkq_core_sys *s, uint8_t *dst, uint32
   at = sched_put32(dst, at, d->noise);
   at = sched_put64(dst, at, s->snes_apu_cycles);
   at = sched_put64(dst, at, s->snes_apu_dsp_n);
-  at = snes_put_bytes(dst, at, s->snes_audio_ring, XKQ_SNES_APU_RING_SAMPLES * 4u);
+  at = snes_put_bytes(dst, at, s->snes_audio_ring, SUPERFRIENDO_SNES_APU_RING_SAMPLES * 4u);
   return at;
 }
 
-static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t cap) {
+static uint32_t snes_write_state(const superfriendo_core_sys *s, uint8_t *dst, uint32_t cap) {
   uint32_t i;
   uint32_t j;
   uint32_t at = 0u;
-  if (s->snes_enabled == 0u || cap < XKQ_SNES_STATE_EXTENSION_BYTES) return 0u;
+  if (s->snes_enabled == 0u || cap < SUPERFRIENDO_SNES_STATE_EXTENSION_BYTES) return 0u;
   for (i = 0u; i < 4u; i++) dst[at + i] = 0u;
   dst[0] = (uint8_t)s->snes_enabled;
   at += 4u;
@@ -1838,8 +1838,8 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put64(dst, at, s->snes_input_applied);
   at = sched_put64(dst, at, s->snes_auto_start_at);
   at = sched_put64(dst, at, s->snes_auto_end_at);
-  for (i = 0u; i < XKQ_SNES_INPUT_QUEUE_CAP; i++) at = sched_put64(dst, at, s->snes_input_at[i]);
-  for (i = 0u; i < XKQ_SNES_INPUT_QUEUE_CAP; i++) at = sched_put32(dst, at, s->snes_input_state[i]);
+  for (i = 0u; i < SUPERFRIENDO_SNES_INPUT_QUEUE_CAP; i++) at = sched_put64(dst, at, s->snes_input_at[i]);
+  for (i = 0u; i < SUPERFRIENDO_SNES_INPUT_QUEUE_CAP; i++) at = sched_put32(dst, at, s->snes_input_state[i]);
   at = sched_put32(dst, at, s->snes_input_reserved0);
   at = sched_put64(dst, at, s->snes_input_reserved);
   at = sched_put64(dst, at, s->snes_input_reserved1);
@@ -1848,8 +1848,8 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put64(dst, at, s->snes_frame_clock);
   at = sched_put64(dst, at, s->snes_frame_time);
   at = sched_put64(dst, at, s->snes_frame_id);
-  for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) dst[at + i] = s->snes_framebuffer[i];
-  at += XKQ_SNES_FRAME_BYTES;
+  for (i = 0u; i < SUPERFRIENDO_SNES_FRAME_BYTES; i++) dst[at + i] = s->snes_framebuffer[i];
+  at += SUPERFRIENDO_SNES_FRAME_BYTES;
   at = sched_put32(dst, at, s->snes_ppu_inidisp);
   at = sched_put32(dst, at, s->snes_ppu_bgmode);
   at = sched_put32(dst, at, s->snes_ppu_bg1sc);
@@ -1862,14 +1862,14 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put32(dst, at, s->snes_ppu_cgram_read_high);
   at = sched_put32(dst, at, s->snes_ppu_tm);
   at = sched_put32(dst, at, s->snes_ppu_read_pending);
-  for (i = 0u; i < XKQ_SNES_PPU_VRAM_BYTES; i++) dst[at + i] = s->snes_vram[i];
-  at += XKQ_SNES_PPU_VRAM_BYTES;
-  for (i = 0u; i < XKQ_SNES_PPU_CGRAM_BYTES; i++) dst[at + i] = s->snes_cgram[i];
-  at += XKQ_SNES_PPU_CGRAM_BYTES;
-  for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) {
-    for (j = 0u; j < XKQ_SNES_DMA_REGS; j++) at = sched_put32(dst, at, s->snes_dma_regs[i][j]);
+  for (i = 0u; i < SUPERFRIENDO_SNES_PPU_VRAM_BYTES; i++) dst[at + i] = s->snes_vram[i];
+  at += SUPERFRIENDO_SNES_PPU_VRAM_BYTES;
+  for (i = 0u; i < SUPERFRIENDO_SNES_PPU_CGRAM_BYTES; i++) dst[at + i] = s->snes_cgram[i];
+  at += SUPERFRIENDO_SNES_PPU_CGRAM_BYTES;
+  for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) {
+    for (j = 0u; j < SUPERFRIENDO_SNES_DMA_REGS; j++) at = sched_put32(dst, at, s->snes_dma_regs[i][j]);
   }
-  for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_dma_remaining[i]);
+  for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_dma_remaining[i]);
   at = sched_put32(dst, at, s->snes_dma_pending_mask);
   at = sched_put32(dst, at, s->snes_dma_active);
   at = sched_put32(dst, at, s->snes_dma_channel);
@@ -1901,7 +1901,7 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   for (i = 0u; i < 4u; i++) at = sched_put32(dst, at, s->snes_ppu_hofs[i]);
   for (i = 0u; i < 4u; i++) at = sched_put32(dst, at, s->snes_ppu_vofs[i]);
   at = sched_put32(dst, at, s->snes_ppu_log_count);
-  for (i = 0u; i < XKQ_SNES_PPU_LOG_ENTRIES; i++) {
+  for (i = 0u; i < SUPERFRIENDO_SNES_PPU_LOG_ENTRIES; i++) {
     at = sched_put32(dst, at, s->snes_ppu_log[i][0]);
     at = sched_put32(dst, at, s->snes_ppu_log[i][1]);
   }
@@ -1927,12 +1927,12 @@ static uint32_t snes_write_state(const xkq_core_sys *s, uint8_t *dst, uint32_t c
   at = sched_put32(dst, at, s->snes_ppu_mosaic);
   for (i = 0u; i < 2u; i++) at = sched_put32(dst, at, s->snes_ppu2_reserved[i]);
   at = sched_put32(dst, at, s->snes_hdma_enable);
-  for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_hdma_state[i]);
+  for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_hdma_state[i]);
   for (i = 0u; i < 3u; i++) at = sched_put32(dst, at, s->snes_hdma_reserved[i]);
-  for (i = 0u; i < XKQ_SNES_OAM_BYTES; i++) dst[at + i] = s->snes_oam[i];
-  at += XKQ_SNES_OAM_BYTES;
-  for (i = 0u; i < XKQ_SNES_FRAME_BYTES; i++) dst[at + i] = s->snes_work_frame[i];
-  at += XKQ_SNES_FRAME_BYTES;
+  for (i = 0u; i < SUPERFRIENDO_SNES_OAM_BYTES; i++) dst[at + i] = s->snes_oam[i];
+  at += SUPERFRIENDO_SNES_OAM_BYTES;
+  for (i = 0u; i < SUPERFRIENDO_SNES_FRAME_BYTES; i++) dst[at + i] = s->snes_work_frame[i];
+  at += SUPERFRIENDO_SNES_FRAME_BYTES;
   at = snes_apu_write_state(s, dst, at);
   return at;
 }
@@ -1944,46 +1944,46 @@ static const uint8_t k_snes_dma_pattern_offsets[8][4] = {
 
 static uint32_t snes_dma_first_channel(uint32_t mask) {
   uint32_t channel;
-  for (channel = 0u; channel < XKQ_SNES_DMA_CHANNELS; channel++) {
+  for (channel = 0u; channel < SUPERFRIENDO_SNES_DMA_CHANNELS; channel++) {
     if ((mask & (1u << channel)) != 0u) return channel;
   }
-  return XKQ_SNES_DMA_CHANNELS;
+  return SUPERFRIENDO_SNES_DMA_CHANNELS;
 }
 
 /* Prepare the full selected request before it starts so overflow cannot wrap midway through DMA. */
-static uint32_t snes_dma_activate(xkq_core_sys *s) {
+static uint32_t snes_dma_activate(superfriendo_core_sys *s) {
   uint64_t total = 0u;
   uint64_t start;
   uint64_t end;
   uint32_t channel;
   uint32_t mask = s->snes_dma_pending_mask & 0xFFu;
   if (s->snes_dma_active != 0u || mask == 0u) return 1u;
-  for (channel = 0u; channel < XKQ_SNES_DMA_CHANNELS; channel++) {
+  for (channel = 0u; channel < SUPERFRIENDO_SNES_DMA_CHANNELS; channel++) {
     if ((mask & (1u << channel)) != 0u) {
       uint32_t count = s->snes_dma_regs[channel][5] | (s->snes_dma_regs[channel][6] << 8);
       uint32_t remaining = count == 0u ? 65536u : count;
       total += remaining;
     }
   }
-  if (total == 0u || total > (uint64_t)XKQ_SNES_DMA_CHANNELS * 65536u ||
+  if (total == 0u || total > (uint64_t)SUPERFRIENDO_SNES_DMA_CHANNELS * 65536u ||
       s->clock > UINT64_MAX - 7u || s->accesses > UINT64_MAX - total * 2u ||
       s->trace_count > UINT64_MAX - total * 2u || s->snes_dma_bytes_total > UINT64_MAX - total) {
-    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_DMA);
+    superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_TIME_RANGE, SUPERFRIENDO_FAULT_STAGE_DMA);
     return 0u;
   }
   start = (s->clock + 7u) & ~(uint64_t)7u;
   if (total > (UINT64_MAX - start) / 8u) {
-    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_DMA);
+    superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_TIME_RANGE, SUPERFRIENDO_FAULT_STAGE_DMA);
     return 0u;
   }
   end = start + total * 8u;
-  if (end > UINT64_MAX - XKQ_ACCESS_MAX || end < s->clock || end - s->clock > XKQ_STALL_MAX ||
+  if (end > UINT64_MAX - SUPERFRIENDO_ACCESS_MAX || end < s->clock || end - s->clock > SUPERFRIENDO_STALL_MAX ||
       s->stall_total > UINT64_MAX - (end - s->clock) || snes_dma_preflight_unit(s, start) == 0u ||
-      xkq_core_bus_hold(s, XKQ_HOLD_DMA, end) != XKQ_REQUEST_OK) {
-    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_DMA);
+      superfriendo_core_bus_hold(s, SUPERFRIENDO_HOLD_DMA, end) != SUPERFRIENDO_REQUEST_OK) {
+    superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_TIME_RANGE, SUPERFRIENDO_FAULT_STAGE_DMA);
     return 0u;
   }
-  for (channel = 0u; channel < XKQ_SNES_DMA_CHANNELS; channel++) {
+  for (channel = 0u; channel < SUPERFRIENDO_SNES_DMA_CHANNELS; channel++) {
     if ((mask & (1u << channel)) != 0u) {
       uint32_t count = s->snes_dma_regs[channel][5] | (s->snes_dma_regs[channel][6] << 8);
       s->snes_dma_remaining[channel] = count == 0u ? 65536u : count;
@@ -1996,27 +1996,27 @@ static uint32_t snes_dma_activate(xkq_core_sys *s) {
   s->snes_dma_pattern_index = 0u;
   s->snes_dma_last_start = start;
   s->snes_dma_last_end = 0u;
-  return s->snes_dma_channel < XKQ_SNES_DMA_CHANNELS ? 1u : 0u;
+  return s->snes_dma_channel < SUPERFRIENDO_SNES_DMA_CHANNELS ? 1u : 0u;
 }
 
 /* Preflight both subaccesses of a byte before either can mutate a device or observation counter. */
-static uint32_t snes_dma_preflight_unit(xkq_core_sys *s, uint64_t start_floor) {
+static uint32_t snes_dma_preflight_unit(superfriendo_core_sys *s, uint64_t start_floor) {
   uint64_t start = s->clock;
   uint64_t stall;
   if (start_floor > start) start = start_floor;
   stall = start - s->clock;
-  if (start > UINT64_MAX - 8u || stall > XKQ_STALL_MAX ||
+  if (start > UINT64_MAX - 8u || stall > SUPERFRIENDO_STALL_MAX ||
       s->stall_total > UINT64_MAX - stall || s->stall_total + stall > UINT64_MAX - 8u ||
       s->accesses > UINT64_MAX - 2u || s->trace_count > UINT64_MAX - 2u ||
       s->snes_dma_bytes_total == UINT64_MAX || snes_events_preflight(s, start + 8u) == 0u) {
-    xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_DMA);
+    superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_TIME_RANGE, SUPERFRIENDO_FAULT_STAGE_DMA);
     return 0u;
   }
   return 1u;
 }
 
 /* Run whole bytes only. Each byte is two shared-boundary subaccesses on a candidate 8-clock grid. */
-static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t frame_before, uint32_t *yielded) {
+static uint32_t snes_dma_service(superfriendo_core_sys *s, uint64_t target, uint64_t frame_before, uint32_t *yielded) {
   uint32_t bytes = 0u;
   *yielded = 0u;
   if (snes_dma_activate(s) == 0u) return 0u;
@@ -2032,13 +2032,13 @@ static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t fram
     uint32_t data;
     uint32_t remaining;
     uint32_t a_offset;
-    if (bytes >= XKQ_SNES_DMA_SERVICE_MAX_BYTES) {
+    if (bytes >= SUPERFRIENDO_SNES_DMA_SERVICE_MAX_BYTES) {
       *yielded = 1u;
       return 1u;
     }
-    if (channel >= XKQ_SNES_DMA_CHANNELS || s->snes_dma_remaining[channel] == 0u ||
+    if (channel >= SUPERFRIENDO_SNES_DMA_CHANNELS || s->snes_dma_remaining[channel] == 0u ||
         (s->snes_dma_pending_mask & (1u << channel)) == 0u) {
-      xkq_core_fault_set(s, XKQ_FAULT_INVARIANT, XKQ_FAULT_STAGE_DMA);
+      superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_INVARIANT, SUPERFRIENDO_FAULT_STAGE_DMA);
       return 0u;
     }
     if (snes_dma_preflight_unit(s, s->snes_dma_last_start) == 0u) return 0u;
@@ -2050,17 +2050,17 @@ static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t fram
     a_addr = ((s->snes_dma_regs[channel][4] & 0xFFu) << 16) | a_offset;
     b_addr = 0x002100u | ((s->snes_dma_regs[channel][1] + pattern_offset) & 0xFFu);
     if ((control & 0x80u) == 0u) {
-      data = XKQ_BUS_BYTE(bus_dma_read(s, a_addr, 4u, s->snes_dma_last_start));
-      if (s->fault != XKQ_FAULT_NONE) return 0u;
+      data = SUPERFRIENDO_BUS_BYTE(bus_dma_read(s, a_addr, 4u, s->snes_dma_last_start));
+      if (s->fault != SUPERFRIENDO_FAULT_NONE) return 0u;
       bus_dma_write(s, b_addr, data, 4u, 0u);
     } else {
-      data = XKQ_BUS_BYTE(bus_dma_read(s, b_addr, 4u, s->snes_dma_last_start));
-      if (s->fault != XKQ_FAULT_NONE) return 0u;
+      data = SUPERFRIENDO_BUS_BYTE(bus_dma_read(s, b_addr, 4u, s->snes_dma_last_start));
+      if (s->fault != SUPERFRIENDO_FAULT_NONE) return 0u;
       bus_dma_write(s, a_addr, data, 4u, 0u);
     }
-    if (s->fault != XKQ_FAULT_NONE) return 0u;
+    if (s->fault != SUPERFRIENDO_FAULT_NONE) return 0u;
     if (s->stall_total > UINT64_MAX - 8u) {
-      xkq_core_fault_set(s, XKQ_FAULT_TIME_RANGE, XKQ_FAULT_STAGE_DMA);
+      superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_TIME_RANGE, SUPERFRIENDO_FAULT_STAGE_DMA);
       return 0u;
     }
     s->stall_total += 8u; /* one CPU wait charge for the byte, independent of its two bus records */
@@ -2081,7 +2081,7 @@ static uint32_t snes_dma_service(xkq_core_sys *s, uint64_t target, uint64_t fram
       s->snes_dma_pending_mask &= ~(1u << channel);
       s->snes_dma_channel = snes_dma_first_channel(s->snes_dma_pending_mask);
       s->snes_dma_pattern_index = 0u;
-      if (s->snes_dma_channel >= XKQ_SNES_DMA_CHANNELS) {
+      if (s->snes_dma_channel >= SUPERFRIENDO_SNES_DMA_CHANNELS) {
         s->snes_dma_active = 0u;
         s->snes_dma_pending_mask = 0u;
         s->snes_dma_last_end = s->clock;

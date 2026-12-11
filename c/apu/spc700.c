@@ -4,14 +4,14 @@
  */
 #include "spc700.h"
 
-#define F_C XKQ_SPC700_PSW_C
-#define F_Z XKQ_SPC700_PSW_Z
-#define F_I XKQ_SPC700_PSW_I
-#define F_H XKQ_SPC700_PSW_H
-#define F_B XKQ_SPC700_PSW_B
-#define F_P XKQ_SPC700_PSW_P
-#define F_V XKQ_SPC700_PSW_V
-#define F_N XKQ_SPC700_PSW_N
+#define F_C SUPERFRIENDO_SPC700_PSW_C
+#define F_Z SUPERFRIENDO_SPC700_PSW_Z
+#define F_I SUPERFRIENDO_SPC700_PSW_I
+#define F_H SUPERFRIENDO_SPC700_PSW_H
+#define F_B SUPERFRIENDO_SPC700_PSW_B
+#define F_P SUPERFRIENDO_SPC700_PSW_P
+#define F_V SUPERFRIENDO_SPC700_PSW_V
+#define F_N SUPERFRIENDO_SPC700_PSW_N
 
 /* Documented base cycle counts; a taken branch adds 2 (applied where the branch is taken). */
 static const uint8_t spc_cycles[256] = {
@@ -44,7 +44,7 @@ static const uint8_t spc_boot_rom[64] = {
   0xDD, 0xC4, 0xF4, 0xC4, 0x02, 0xFC, 0xD0, 0xEA, 0xAB, 0x01, 0x2F, 0xE6, 0x00, 0x00, 0xC0, 0xFF
 };
 
-static uint8_t io_read(xkq_core_spc700 *s, uint32_t reg) {
+static uint8_t io_read(superfriendo_core_spc700 *s, uint32_t reg) {
   uint8_t v;
   switch (reg) {
     case 0x2: return s->dsp_addr;
@@ -59,7 +59,7 @@ static uint8_t io_read(xkq_core_spc700 *s, uint32_t reg) {
   }
 }
 
-static void io_write(xkq_core_spc700 *s, uint32_t reg, uint8_t v) {
+static void io_write(superfriendo_core_spc700 *s, uint32_t reg, uint8_t v) {
   uint32_t i;
   switch (reg) {
     case 0x0: s->test = v; break;
@@ -89,20 +89,20 @@ static void io_write(xkq_core_spc700 *s, uint32_t reg, uint8_t v) {
   }
 }
 
-static uint8_t rd(xkq_core_spc700 *s, uint16_t addr) {
+static uint8_t rd(superfriendo_core_spc700 *s, uint16_t addr) {
   if (s->flat) return s->ram[addr];
   if (addr >= 0xF0u && addr <= 0xFFu) return io_read(s, (uint32_t)(addr - 0xF0u));
-  if (addr >= XKQ_SPC700_ROM_BASE && (s->ctl & 0x80u)) return spc_boot_rom[addr - XKQ_SPC700_ROM_BASE];
+  if (addr >= SUPERFRIENDO_SPC700_ROM_BASE && (s->ctl & 0x80u)) return spc_boot_rom[addr - SUPERFRIENDO_SPC700_ROM_BASE];
   return s->ram[addr];
 }
 
-static void wr(xkq_core_spc700 *s, uint16_t addr, uint8_t v) {
+static void wr(superfriendo_core_spc700 *s, uint16_t addr, uint8_t v) {
   if (s->flat) { s->ram[addr] = v; return; }
   if (addr >= 0xF0u && addr <= 0xFFu) { io_write(s, (uint32_t)(addr - 0xF0u), v); return; }
   s->ram[addr] = v;
 }
 
-static void timers_tick(xkq_core_spc700 *s, uint32_t cyc) {
+static void timers_tick(superfriendo_core_spc700 *s, uint32_t cyc) {
   uint32_t i, period;
   for (i = 0; i < 3u; i++) {
     period = (i == 2u) ? 16u : 128u;
@@ -120,56 +120,56 @@ static void timers_tick(xkq_core_spc700 *s, uint32_t cyc) {
   }
 }
 
-static uint8_t fetch(xkq_core_spc700 *s) {
+static uint8_t fetch(superfriendo_core_spc700 *s) {
   uint8_t v = rd(s, s->pc);
   s->pc = (uint16_t)(s->pc + 1u);
   return v;
 }
 
-static uint16_t fetch16(xkq_core_spc700 *s) {
+static uint16_t fetch16(superfriendo_core_spc700 *s) {
   uint16_t lo = fetch(s);
   uint16_t hi = fetch(s);
   return (uint16_t)(lo | (hi << 8));
 }
 
 /* The direct page is $0000 or $0100 (PSW.P); an index wraps inside the page. */
-static uint16_t dp(xkq_core_spc700 *s, uint8_t d) {
+static uint16_t dp(superfriendo_core_spc700 *s, uint8_t d) {
   return (uint16_t)(((s->psw & F_P) ? 0x100u : 0u) + d);
 }
 
-static uint16_t dp_ptr(xkq_core_spc700 *s, uint8_t d) {
+static uint16_t dp_ptr(superfriendo_core_spc700 *s, uint8_t d) {
   uint16_t lo = rd(s, dp(s, d));
   uint16_t hi = rd(s, dp(s, (uint8_t)(d + 1u)));
   return (uint16_t)(lo | (hi << 8));
 }
 
-static void set_nz(xkq_core_spc700 *s, uint8_t v) {
+static void set_nz(superfriendo_core_spc700 *s, uint8_t v) {
   s->psw = (uint8_t)(s->psw & ~(F_N | F_Z));
   if (v & 0x80u) s->psw |= F_N;
   if (v == 0) s->psw |= F_Z;
 }
 
-static void set_nz16(xkq_core_spc700 *s, uint32_t v) {
+static void set_nz16(superfriendo_core_spc700 *s, uint32_t v) {
   s->psw = (uint8_t)(s->psw & ~(F_N | F_Z));
   if (v & 0x8000u) s->psw |= F_N;
   if ((v & 0xFFFFu) == 0) s->psw |= F_Z;
 }
 
-static void set_flag(xkq_core_spc700 *s, uint8_t f, uint32_t on) {
+static void set_flag(superfriendo_core_spc700 *s, uint8_t f, uint32_t on) {
   if (on) s->psw |= f; else s->psw = (uint8_t)(s->psw & ~f);
 }
 
-static void push(xkq_core_spc700 *s, uint8_t v) {
+static void push(superfriendo_core_spc700 *s, uint8_t v) {
   wr(s, (uint16_t)(0x100u + s->sp), v);
   s->sp = (uint8_t)(s->sp - 1u);
 }
 
-static uint8_t pop(xkq_core_spc700 *s) {
+static uint8_t pop(superfriendo_core_spc700 *s) {
   s->sp = (uint8_t)(s->sp + 1u);
   return rd(s, (uint16_t)(0x100u + s->sp));
 }
 
-static uint8_t adc8(xkq_core_spc700 *s, uint8_t a, uint8_t b) {
+static uint8_t adc8(superfriendo_core_spc700 *s, uint8_t a, uint8_t b) {
   uint32_t c = (s->psw & F_C) ? 1u : 0u;
   uint32_t r = (uint32_t)a + b + c;
   set_flag(s, F_C, r > 0xFFu);
@@ -180,7 +180,7 @@ static uint8_t adc8(xkq_core_spc700 *s, uint8_t a, uint8_t b) {
 }
 
 /* family: 0 OR, 1 AND, 2 EOR, 3 CMP, 4 ADC, 5 SBC. Returns the value to write (CMP writes nothing). */
-static uint8_t alu(xkq_core_spc700 *s, uint32_t family, uint8_t a, uint8_t b) {
+static uint8_t alu(superfriendo_core_spc700 *s, uint32_t family, uint8_t a, uint8_t b) {
   uint8_t r;
   switch (family) {
     case 0: r = (uint8_t)(a | b); set_nz(s, r); return r;
@@ -195,13 +195,13 @@ static uint8_t alu(xkq_core_spc700 *s, uint32_t family, uint8_t a, uint8_t b) {
   }
 }
 
-static void cmp8(xkq_core_spc700 *s, uint8_t a, uint8_t b) {
+static void cmp8(superfriendo_core_spc700 *s, uint8_t a, uint8_t b) {
   set_flag(s, F_C, a >= b);
   set_nz(s, (uint8_t)(a - b));
 }
 
 /* kind: 0 ASL, 1 ROL, 2 LSR, 3 ROR, 4 DEC, 5 INC. */
-static uint8_t rmw(xkq_core_spc700 *s, uint32_t kind, uint8_t v) {
+static uint8_t rmw(superfriendo_core_spc700 *s, uint32_t kind, uint8_t v) {
   uint8_t r;
   uint32_t cin = (s->psw & F_C) ? 1u : 0u;
   switch (kind) {
@@ -216,30 +216,30 @@ static uint8_t rmw(xkq_core_spc700 *s, uint32_t kind, uint8_t v) {
   return r;
 }
 
-static uint16_t rd16dp(xkq_core_spc700 *s, uint8_t d) {
+static uint16_t rd16dp(superfriendo_core_spc700 *s, uint8_t d) {
   uint16_t lo = rd(s, dp(s, d));
   uint16_t hi = rd(s, dp(s, (uint8_t)(d + 1u)));
   return (uint16_t)(lo | (hi << 8));
 }
 
-static void wr16dp(xkq_core_spc700 *s, uint8_t d, uint16_t v) {
+static void wr16dp(superfriendo_core_spc700 *s, uint8_t d, uint16_t v) {
   wr(s, dp(s, d), (uint8_t)(v & 0xFFu));
   wr(s, dp(s, (uint8_t)(d + 1u)), (uint8_t)(v >> 8));
 }
 
 /* Branch helper: relative operand r is already fetched; returns the extra cycles. */
-static uint32_t branch(xkq_core_spc700 *s, uint8_t r, uint32_t taken) {
+static uint32_t branch(superfriendo_core_spc700 *s, uint8_t r, uint32_t taken) {
   if (!taken) return 0;
   s->pc = (uint16_t)(s->pc + (uint16_t)(int16_t)(int8_t)r);
   return 2;
 }
 
 /* Absolute bit operand: low 13 bits are the address (no direct page), the top 3 bits are the bit number. */
-static uint32_t membit(xkq_core_spc700 *s, uint16_t operand) {
+static uint32_t membit(superfriendo_core_spc700 *s, uint16_t operand) {
   return (uint32_t)((rd(s, (uint16_t)(operand & 0x1FFFu)) >> (operand >> 13)) & 1u);
 }
 
-static void membit_write(xkq_core_spc700 *s, uint16_t operand, uint32_t bit) {
+static void membit_write(superfriendo_core_spc700 *s, uint16_t operand, uint32_t bit) {
   uint16_t addr = (uint16_t)(operand & 0x1FFFu);
   uint32_t sh = (uint32_t)(operand >> 13);
   uint8_t v = rd(s, addr);
@@ -247,7 +247,7 @@ static void membit_write(xkq_core_spc700 *s, uint16_t operand, uint32_t bit) {
   wr(s, addr, v);
 }
 
-void xkq_core_spc700_init(xkq_core_spc700 *s) {
+void superfriendo_core_spc700_init(superfriendo_core_spc700 *s) {
   uint32_t i;
   s->pc = 0;
   s->a = 0;
@@ -270,7 +270,7 @@ void xkq_core_spc700_init(xkq_core_spc700 *s) {
   for (i = 0; i < 65536u; i++) s->ram[i] = 0;
 }
 
-void xkq_core_spc700_reset(xkq_core_spc700 *s) {
+void superfriendo_core_spc700_reset(superfriendo_core_spc700 *s) {
   uint32_t i;
   s->a = 0;
   s->x = 0;
@@ -286,11 +286,11 @@ void xkq_core_spc700_reset(xkq_core_spc700 *s) {
   s->pc = (uint16_t)(rd(s, 0xFFFEu) | ((uint16_t)rd(s, 0xFFFFu) << 8));
 }
 
-void xkq_core_spc700_port_write(xkq_core_spc700 *s, uint32_t n, uint8_t v) { s->in[n & 3u] = v; }
+void superfriendo_core_spc700_port_write(superfriendo_core_spc700 *s, uint32_t n, uint8_t v) { s->in[n & 3u] = v; }
 
-uint8_t xkq_core_spc700_port_read(const xkq_core_spc700 *s, uint32_t n) { return s->out[n & 3u]; }
+uint8_t superfriendo_core_spc700_port_read(const superfriendo_core_spc700 *s, uint32_t n) { return s->out[n & 3u]; }
 
-uint32_t xkq_core_spc700_step(xkq_core_spc700 *s) {
+uint32_t superfriendo_core_spc700_step(superfriendo_core_spc700 *s) {
   uint32_t op = fetch(s);
   uint32_t cyc = spc_cycles[op];
   uint32_t hi = op >> 4;

@@ -1,23 +1,23 @@
-/* consumer/trace.h - S0 trace mode of the runner (plan 11-06, DBG-01; format xkq-trace-v0, docs/runner.md "Trace mode").
+/* consumer/trace.h - S0 trace mode of the runner (plan 11-06, DBG-01; format superfriendo-trace-v0, docs/runner.md "Trace mode").
  *
  * Included once by replay.c (static functions, no translation unit of its own, so the four-file runner source lists
  * stay as they are). Trace mode is trace-only: it never also runs the normal output path. It keeps the normal chunk and
- * input-queue grid (replay_grid.h) and loops xkq_advance(1) inside each chunk; a step is one call, NOT an instruction.
+ * input-queue grid (replay_grid.h) and loops superfriendo_advance(1) inside each chunk; a step is one call, NOT an instruction.
  * Inside a chunk the loop stops when the clock reaches the chunk target or the frame count changes (the normal run's single
  * call returns early at a frame boundary, so its next chunk starts there). State is compared only at chunk ends: the
- * state_sha256 column is the SHA-256 of the domain `xkq-state-v0` plus NUL and the snapshot payload slice (offset 64,
+ * state_sha256 column is the SHA-256 of the domain `superfriendo-state-v0` plus NUL and the snapshot payload slice (offset 64,
  * 528408 bytes), the same figure a --snapshot-at file at that chunk gives. */
-#ifndef XKQ_TRACE_H
-#define XKQ_TRACE_H
+#ifndef SUPERFRIENDO_TRACE_H
+#define SUPERFRIENDO_TRACE_H
 
 #define TRACE_DEFAULT_CAP 100000u
 #define TRACE_HARD_CAP 1000000u
-#define TRACE_RING_RECORDS 32u /* XKQ_TRACE_RECORDS of the core: the retained window */
+#define TRACE_RING_RECORDS 32u /* SUPERFRIENDO_TRACE_RECORDS of the core: the retained window */
 #define TRACE_PAYLOAD_OFFSET 64u
 #define TRACE_PAYLOAD_BYTES 528408u
-#define TRACE_FORMAT_LINE "xkq-trace-v0"
+#define TRACE_FORMAT_LINE "superfriendo-trace-v0"
 
-static const uint8_t DOMAIN_STATE[] = "xkq-state-v0";
+static const uint8_t DOMAIN_STATE[] = "superfriendo-state-v0";
 
 /* Test-only: advance this many units per step instead of 1 (0 = off). It exists so that a step with more than 32 bus
  * records (a DMA burst) can be produced and the ovf marker checked end to end; the shipped step is always one unit. */
@@ -37,12 +37,12 @@ static int trace_exists(const char *path) {
 }
 
 /* The state hash of the machine at a chunk end: domain, then the payload slice of the snapshot. */
-static int trace_state_hash(const xkq_machine *m, uint8_t *buf, char hex[65]) {
+static int trace_state_hash(const superfriendo_machine *m, uint8_t *buf, char hex[65]) {
   uint32_t needed = 0u;
   sha256_ctx c;
-  xkq_status st = xkq_snapshot(m, buf, XKQ_S0_SNAPSHOT_BYTES, &needed);
-  if (st != XKQ_OK || needed != XKQ_S0_SNAPSHOT_BYTES) {
-    printf("FAIL-REASON: trace.state-hash snapshot status=%s needed=%u\n", xkq_status_name(st), (unsigned)needed);
+  superfriendo_status st = superfriendo_snapshot(m, buf, SUPERFRIENDO_S0_SNAPSHOT_BYTES, &needed);
+  if (st != SUPERFRIENDO_OK || needed != SUPERFRIENDO_S0_SNAPSHOT_BYTES) {
+    printf("FAIL-REASON: trace.state-hash snapshot status=%s needed=%u\n", superfriendo_status_name(st), (unsigned)needed);
     return 0;
   }
   digest_begin(&c, DOMAIN_STATE, sizeof DOMAIN_STATE);
@@ -55,11 +55,11 @@ static int trace_state_hash(const xkq_machine *m, uint8_t *buf, char hex[65]) {
 static int trace_run(const rec_recording *rec, const uint8_t *content, uint32_t content_size,
                      const trace_options *opt, const char *content_hash, const char *recording_hash) {
   counting cnt = {0u, 0u, 0u, -1};
-  xkq_allocator alloc;
-  xkq_machine *m = NULL;
+  superfriendo_allocator alloc;
+  superfriendo_machine *m = NULL;
   const char *refusal = NULL;
-  xkq_status st;
-  xkq_progress p;
+  superfriendo_status st;
+  superfriendo_progress p;
   FILE *fp;
   char stage[PATH_MAX + 8];
   uint8_t *snap = NULL;
@@ -85,15 +85,15 @@ static int trace_run(const rec_recording *rec, const uint8_t *content, uint32_t 
   alloc.ctx = &cnt;
   alloc.alloc = count_alloc;
   alloc.free = count_free;
-  st = xkq_create(rec->profile, &alloc, &m, &refusal);
-  if (st != XKQ_OK) return facade_fail("create", st);
-  st = xkq_load(m, content, content_size, rec->seed, &refusal);
-  if (st != XKQ_OK) {
+  st = superfriendo_create(rec->profile, &alloc, &m, &refusal);
+  if (st != SUPERFRIENDO_OK) return facade_fail("create", st);
+  st = superfriendo_load(m, content, content_size, rec->seed, &refusal);
+  if (st != SUPERFRIENDO_OK) {
     printf("content refused: %s\n", refusal != NULL ? refusal : "?");
-    (void)xkq_destroy(&m);
+    (void)superfriendo_destroy(&m);
     return facade_fail("load", st);
   }
-  snap = (uint8_t *)malloc(XKQ_S0_SNAPSHOT_BYTES);
+  snap = (uint8_t *)malloc(SUPERFRIENDO_S0_SNAPSHOT_BYTES);
   fp = fopen(stage, "wb");
   if (snap == NULL || fp == NULL) {
     printf("FAIL-REASON: trace.write could not open the stage file\n");
@@ -102,7 +102,7 @@ static int trace_run(const rec_recording *rec, const uint8_t *content, uint32_t 
       (void)remove(stage);
     }
     free(snap);
-    (void)xkq_destroy(&m);
+    (void)superfriendo_destroy(&m);
     return 1;
   }
   fprintf(fp, TRACE_FORMAT_LINE "\n");
@@ -128,8 +128,8 @@ static int trace_run(const rec_recording *rec, const uint8_t *content, uint32_t 
         ok = 0;
         break;
       }
-      st = xkq_set_input(m, rec->events[next_event].port, rec->events[next_event].state, rec->events[next_event].at);
-      if (st != XKQ_OK) {
+      st = superfriendo_set_input(m, rec->events[next_event].port, rec->events[next_event].state, rec->events[next_event].at);
+      if (st != SUPERFRIENDO_OK) {
         (void)facade_fail("set_input", st);
         ok = 0;
         break;
@@ -160,18 +160,18 @@ static int trace_run(const rec_recording *rec, const uint8_t *content, uint32_t 
         uint64_t left = target > clock0 ? target - clock0 : 1u;
         step_units = g_trace_step_units < left ? g_trace_step_units : left;
       }
-      if (xkq_trace_count(m, &c0, &d0) != XKQ_OK) {
+      if (superfriendo_trace_count(m, &c0, &d0) != SUPERFRIENDO_OK) {
         printf("FAIL-REASON: trace.counters\n");
         ok = 0;
         break;
       }
-      st = xkq_advance(m, step_units, &p);
-      if (st != XKQ_OK) {
+      st = superfriendo_advance(m, step_units, &p);
+      if (st != SUPERFRIENDO_OK) {
         (void)facade_fail("advance", st);
         ok = 0;
         break;
       }
-      if (xkq_trace_count(m, &c1, &d1) != XKQ_OK || c1 < c0 || d1 < d0) {
+      if (superfriendo_trace_count(m, &c1, &d1) != SUPERFRIENDO_OK || c1 < c0 || d1 < d0) {
         printf("FAIL-REASON: trace.counters\n");
         ok = 0;
         break;
@@ -209,8 +209,8 @@ static int trace_run(const rec_recording *rec, const uint8_t *content, uint32_t 
       } else {
         first = r > (uint64_t)TRACE_RING_RECORDS ? c1 - (uint64_t)TRACE_RING_RECORDS : c0;
         for (k = first; k < c1; k++) {
-          xkq_trace_record tr;
-          if (xkq_trace_read(m, k, &tr) != XKQ_OK) {
+          superfriendo_trace_record tr;
+          if (superfriendo_trace_read(m, k, &tr) != SUPERFRIENDO_OK) {
             printf("FAIL-REASON: trace.read ordinal=%" PRIu64 "\n", k);
             ok = 0;
             break;
@@ -241,7 +241,7 @@ static int trace_run(const rec_recording *rec, const uint8_t *content, uint32_t 
   }
   if (rc != 0) (void)remove(stage);
   free(snap);
-  (void)xkq_destroy(&m);
+  (void)superfriendo_destroy(&m);
   if (rc == 0) {
     printf("trace.steps=%" PRIu64 "\n", step);
     printf("trace.chunks=%" PRIu64 "\n", chunks);
@@ -251,4 +251,4 @@ static int trace_run(const rec_recording *rec, const uint8_t *content, uint32_t 
   return rc;
 }
 
-#endif /* XKQ_TRACE_H */
+#endif /* SUPERFRIENDO_TRACE_H */

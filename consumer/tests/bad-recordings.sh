@@ -24,7 +24,7 @@ mut() {  # mut ID AWK-PROGRAM : write OUT/ID.xkqr as the good file passed throug
   fi
 }
 
-mut magic        'NR == 1 { print "XKQX 1"; next } { print }'
+mut magic        'NR == 1 { print "SUPERFRIENDOX 1"; next } { print }'
 mut version      'NR == 1 { print "XKQR 2"; next } { print }'
 mut crlf         'NR == 3 { printf "%s\r\n", $0; next } { print }'
 mut key-unknown  '{ print } NR == 7 { print "author=x" }'

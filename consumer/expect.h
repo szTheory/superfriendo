@@ -13,7 +13,7 @@
  * Number canonical decimal (no sign, no leading zeros) or 0x followed by 1..16 lowercase hex digits.
  * FIELD
  *   progress.NAME     NAME one of ticks frames events_applied latch_xor scratch_lo scratch_hi
- *                     audio_samples_total time_consumed (the final xkq_progress)
+ *                     audio_samples_total time_consumed (the final superfriendo_progress)
  *   video.frames      number of video frames the consumer read
  *   video.fN.w        width of the Nth video frame read (N from 0, below 64)
  *   video.fN.h        height of the Nth video frame read
@@ -34,14 +34,14 @@
  * "expect.syntax" and no run is started. A field that names a frame or chunk the run never
  * produced makes its assertion fail (it is not a syntax error).
  */
-#ifndef XKQ_EXPECT_H
-#define XKQ_EXPECT_H
+#ifndef SUPERFRIENDO_EXPECT_H
+#define SUPERFRIENDO_EXPECT_H
 
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 
-#include "xkq/xkq.h"
+#include "superfriendo/superfriendo.h"
 
 #define EXPECT_MAX_ASSERTS 64u
 #define EXPECT_MAX_FRAMES 64u
@@ -72,7 +72,7 @@ typedef struct expect {
   int have_progress;
   uint64_t video_frames, audio_chunks;
   uint64_t audio_samples_total, audio_nonzero_total;
-  uint8_t guest_report[XKQ_S0_REPORT_BYTES];
+  uint8_t guest_report[SUPERFRIENDO_S0_REPORT_BYTES];
   int have_guest_report;
   int16_t distinct[EXPECT_DISTINCT_CAP];
   uint32_t distinct_count;
@@ -93,10 +93,10 @@ void expect_init(expect *e);
 const char *expect_parse(expect *e, const char *text, size_t len);
 
 /* Observations. `index` is the 0-based number of the frame / chunk in read order. */
-void expect_video_frame(expect *e, uint64_t index, const xkq_video_desc *d, const uint8_t *px, uint32_t len);
+void expect_video_frame(expect *e, uint64_t index, const superfriendo_video_desc *d, const uint8_t *px, uint32_t len);
 /* Validate the descriptor and exact S16LE-stereo payload before recording it. Returns NULL on a
  * valid chunk, including a zero-sample chunk whose payload pointer is NULL, or a stable error id. */
-const char *expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *d, const uint8_t *data,
+const char *expect_audio_chunk(expect *e, uint64_t index, const superfriendo_audio_desc *d, const uint8_t *data,
                                uint32_t len);
 void expect_guest_report(expect *e, const uint8_t *report, uint32_t len);
 int expect_has_guest_verdict(const expect *e);
@@ -109,11 +109,11 @@ int expect_collect_wram(expect *e, expect_wram_reader read, void *ctx);
 /* Resume: seed the observation totals from the restored machine so frame and chunk indices continue the
  * straight-through numbering. Nonzero and distinct-value observations start empty (the tail only). */
 void expect_seed_resumed(expect *e, uint64_t video_frames, uint64_t audio_chunks, uint64_t audio_samples_total);
-void expect_final_progress(expect *e, const xkq_progress *p);
+void expect_final_progress(expect *e, const superfriendo_progress *p);
 
 /* Print `ASSERT-OK ID` or `ASSERT-FAIL ID` (then one `assert-detail` line) per assertion, in file
  * order when out is non-NULL. A NULL stream evaluates without printing. Returns the number of failed
  * assertions. */
 unsigned expect_evaluate(const expect *e, FILE *out);
 
-#endif /* XKQ_EXPECT_H */
+#endif /* SUPERFRIENDO_EXPECT_H */

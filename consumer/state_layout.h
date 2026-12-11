@@ -1,7 +1,7 @@
 /*
- * state_layout.h - the section table of the xkq_core_sys_write_state payload (plan 11-01, format xkq-save-v1).
+ * state_layout.h - the section table of the superfriendo_core_sys_write_state payload (plan 11-01, format superfriendo-save-v1).
  * Offsets are payload offsets (the snapshot header is not counted), little endian, contiguous from 0; the lengths sum to
- * XKQ_SNES_STATE_BYTES (528408). Derived BY HAND from the macros in c/core/sys.h and the write order in sched.inc and
+ * SUPERFRIENDO_SNES_STATE_BYTES (528408). Derived BY HAND from the macros in c/core/sys.h and the write order in sched.inc and
  * sys.c (snes_write_state, snes_apu_write_state), never from running the code; the snap.layout-sum case sum-checks it and
  * anchors every data-array section with sentinels, and the first-divergence diff tool of plan 11-07 reuses it.
  *
@@ -15,19 +15,19 @@
  *   scalars 20, FIR 64, voice arrays 752, noise 4), APU counters 16, audio ring 32768.
  *   flags: 1 = a byte data array (the case writes sentinels into its first and last byte).
  */
-#ifndef XKQ_STATE_LAYOUT_H
-#define XKQ_STATE_LAYOUT_H
+#ifndef SUPERFRIENDO_STATE_LAYOUT_H
+#define SUPERFRIENDO_STATE_LAYOUT_H
 
 #include <stdint.h>
 
-typedef struct xkq_state_section {
+typedef struct superfriendo_state_section {
   const char *name;
   uint32_t offset;
   uint32_t length;
   uint32_t flags;
-} xkq_state_section;
+} superfriendo_state_section;
 
-static const xkq_state_section k_xkq_state_sections[] = {
+static const superfriendo_state_section k_superfriendo_state_sections[] = {
     {"clock_block", 0u, 56u, 0u},
     {"cpu", 56u, 80u, 0u},
     {"bus_words", 136u, 64u, 0u},
@@ -72,6 +72,6 @@ static const xkq_state_section k_xkq_state_sections[] = {
     {"audio_ring", 495640u, 32768u, 1u},
 };
 
-#define XKQ_STATE_SECTION_COUNT ((uint32_t)(sizeof k_xkq_state_sections / sizeof k_xkq_state_sections[0]))
+#define SUPERFRIENDO_STATE_SECTION_COUNT ((uint32_t)(sizeof k_superfriendo_state_sections / sizeof k_superfriendo_state_sections[0]))
 
-#endif /* XKQ_STATE_LAYOUT_H */
+#endif /* SUPERFRIENDO_STATE_LAYOUT_H */

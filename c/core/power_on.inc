@@ -35,7 +35,7 @@ static uint64_t po_word(uint64_t key, uint64_t j) {
   return po_mix(key + (j + 1u) * PO_GAMMA);
 }
 
-void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed) {
+void superfriendo_core_sys_power_on(superfriendo_core_sys *s, uint64_t seed) {
   uint64_t key;
   uint64_t w = 0u;
   uint32_t i;
@@ -43,11 +43,11 @@ void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed) {
   uint32_t v;
   uint32_t z;
   uint32_t c;
-  xkq_core_sys_init(s);
+  superfriendo_core_sys_init(s);
 
   /* tag 1: WRAM, byte i = byte (i % 8) of word (i / 8), little-endian */
   key = po_region_key(seed, PO_TAG_WRAM);
-  for (i = 0u; i < XKQ_WRAM_BYTES; i++) {
+  for (i = 0u; i < SUPERFRIENDO_WRAM_BYTES; i++) {
     if ((i & 7u) == 0u) w = po_word(key, (uint64_t)(i >> 3));
     s->wram[i] = (uint8_t)((w >> (8u * (i & 7u))) & 0xFFu);
   }
@@ -82,6 +82,6 @@ void xkq_core_sys_power_on(xkq_core_sys *s, uint64_t seed) {
   s->latch_ppu2 = (uint32_t)((w >> 16) & 0xFFu);
 
   /* the reset request: the first CPU step after power-on runs the reset sequence (cpu_special.inc). It is
-   * power-on state, not a debug hook; xkq_core_debug_set_regs clears it. */
-  s->pend = XKQ_PEND_RESET;
+   * power-on state, not a debug hook; superfriendo_core_debug_set_regs clears it. */
+  s->pend = SUPERFRIENDO_PEND_RESET;
 }

@@ -1,5 +1,5 @@
 /*
- * xkq-stream-export: dependency-free PPM/WAV writer for xkq-run output.
+ * superfriendo-stream-export: dependency-free PPM/WAV writer for superfriendo-run output.
  * Original, copy-pasteable C17 helper; format provenance is in docs/stream-export.md.
  */
 #include <errno.h>
@@ -306,8 +306,8 @@ static int export_wav(const input_paths *paths, const stream_info *info, const c
 }
 
 static int usage(void) {
-  (void)fprintf(stderr, "usage: xkq-stream-export ppm RUN_DIR FRAME_INDEX OUTPUT.ppm\n"
-                        "       xkq-stream-export wav RUN_DIR OUTPUT.wav\n");
+  (void)fprintf(stderr, "usage: superfriendo-stream-export ppm RUN_DIR FRAME_INDEX OUTPUT.ppm\n"
+                        "       superfriendo-stream-export wav RUN_DIR OUTPUT.wav\n");
   return 2;
 }
 

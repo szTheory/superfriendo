@@ -1,9 +1,9 @@
 /*
- * xkq-replay - replays an input recording through the installed xkq facade (plan 01-05, RUN-02).
+ * superfriendo-replay - replays an input recording through the installed superfriendo facade (plan 01-05, RUN-02).
  *
- *   xkq-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]
+ *   superfriendo-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]
  *              [--expect PATH] [--alloc-fill HEX] [--allow-nonsilent-audio]
- *   xkq-replay [--vectors PATH] --sha256-selftest-only
+ *   superfriendo-replay [--vectors PATH] --sha256-selftest-only
  *
  * At startup the SHA-256 helper is proven against the vectors file (default: sha256.vectors next
  * to this executable, copied there by CMake); a mismatch is `FAIL-REASON: sha256.vector`, exit 1.
@@ -65,10 +65,10 @@
 #include "recording.h"
 #include "replay_grid.h"
 #include "sha256.h"
-#include "xkq/xkq.h"
+#include "superfriendo/superfriendo.h"
 
-#ifndef XKQ_BUILD_ID
-#error "XKQ_BUILD_ID must be defined (consumer/CMakeLists.txt requires it non-empty)"
+#ifndef SUPERFRIENDO_BUILD_ID
+#error "SUPERFRIENDO_BUILD_ID must be defined (consumer/CMakeLists.txt requires it non-empty)"
 #endif
 
 #define STEP_UNITS 4u
@@ -108,9 +108,9 @@ static void count_free(void *ctx, void *ptr, uint32_t bytes) {
 }
 
 /* Domain-separation prefixes of docs/identifiers.tsv (digest_domain_*), trailing NUL included. */
-static const uint8_t DOMAIN_PROGRESS[] = "xkq-progress-v0";
-static const uint8_t DOMAIN_VIDEO[] = "xkq-video-v0";
-static const uint8_t DOMAIN_AUDIO[] = "xkq-audio-v0";
+static const uint8_t DOMAIN_PROGRESS[] = "superfriendo-progress-v0";
+static const uint8_t DOMAIN_VIDEO[] = "superfriendo-video-v0";
+static const uint8_t DOMAIN_AUDIO[] = "superfriendo-audio-v0";
 
 static void digest_begin(sha256_ctx *c, const uint8_t *domain, size_t len_with_nul) {
   sha256_init(c);
@@ -227,7 +227,7 @@ static output_io g_output_io = {system_open_file, system_write_file, system_flus
                                 system_close_file, system_rename_file, system_unlink_file,
                                 system_after_begin};
 
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
 enum {
   OUTPUT_TEST_NONE = 0,
   OUTPUT_TEST_OPEN = 1,
@@ -550,7 +550,7 @@ static int validate_source_identity(package_identity *package) {
     if (!record_value(bytes, length, keys[i], value, sizeof value)) goto done;
   }
   if (!record_value(bytes, length, "format", value, sizeof value) ||
-      strcmp(value, "xkq-source-identity-v1") != 0) goto done;
+      strcmp(value, "superfriendo-source-identity-v1") != 0) goto done;
   if (!record_value(bytes, length, "source_commit", package->source_commit, sizeof package->source_commit) ||
       !hex_value_string(package->source_commit, 40u)) goto done;
   if (!record_value(bytes, length, "source_tree_sha256", package->source_tree_sha256,
@@ -558,7 +558,7 @@ static int validate_source_identity(package_identity *package) {
   if (!record_value(bytes, length, "worktree", package->worktree, sizeof package->worktree) ||
       (strcmp(package->worktree, "clean") != 0 && strcmp(package->worktree, "dirty") != 0)) goto done;
   if (!record_value(bytes, length, "build_id", package->build_id, sizeof package->build_id) ||
-      !hex_value_string(package->build_id, 16u) || strcmp(package->build_id, XKQ_BUILD_ID) != 0) goto done;
+      !hex_value_string(package->build_id, 16u) || strcmp(package->build_id, SUPERFRIENDO_BUILD_ID) != 0) goto done;
   if (!record_value(bytes, length, "compiler", package->compiler, sizeof package->compiler) ||
       !safe_identity_label(package->compiler)) goto done;
   if (!record_value(bytes, length, "target", package->target, sizeof package->target) ||
@@ -628,7 +628,7 @@ static int package_collect_files(const char *prefix, const char *relative,
         return 0;
       }
     } else if (S_ISREG(st.st_mode)) {
-      if (strcmp(child, "share/xkq/package.sha256") == 0) continue;
+      if (strcmp(child, "share/superfriendo/package.sha256") == 0) continue;
       if (*count >= capacity) {
         (void)closedir(directory);
         return 0;
@@ -650,7 +650,7 @@ static int package_collect_files(const char *prefix, const char *relative,
 }
 
 static int package_config_fragment(const char *relative) {
-  static const char prefix[] = "lib/cmake/xkq/xkqConfig-";
+  static const char prefix[] = "lib/cmake/superfriendo/superfriendoConfig-";
   size_t i;
   size_t n = strlen(prefix);
   size_t length = strlen(relative);
@@ -667,11 +667,11 @@ static int package_config_fragment(const char *relative) {
 static int package_verify(const char *manifest_path, const char *argv0,
                           package_identity *package, const char **failure) {
   static const char *required_paths[] = {
-    "bin/sha256.vectors", "bin/xkq-run", "include/xkq/xkq.h", "lib/cmake/xkq/xkqConfig.cmake",
-    "lib/libxkq.a", "share/xkq/docs/decisions/G4-profile-revision-apu-labels.md",
-    "share/xkq/profiles/s0-ntsc-lorom.profile", "share/xkq/source-identity.tsv"
+    "bin/sha256.vectors", "bin/superfriendo-run", "include/superfriendo/superfriendo.h", "lib/cmake/superfriendo/superfriendoConfig.cmake",
+    "lib/libsuperfriendo.a", "share/superfriendo/docs/decisions/G4-profile-revision-apu-labels.md",
+    "share/superfriendo/profiles/s0-ntsc-lorom.profile", "share/superfriendo/source-identity.tsv"
   };
-  static const char suffix[] = "/share/xkq/package.sha256";
+  static const char suffix[] = "/share/superfriendo/package.sha256";
   uint8_t *bytes = NULL;
   package_file *actual_files = NULL;
   size_t actual_count = 0u;
@@ -708,15 +708,15 @@ static int package_verify(const char *manifest_path, const char *argv0,
   memcpy(package->prefix, canonical_manifest, n - suffix_length);
   package->prefix[n - suffix_length] = '\0';
   strcpy(package->manifest_path, canonical_manifest);
-  if (snprintf(expected_runner, sizeof expected_runner, "%s/bin/xkq-run", package->prefix) >=
+  if (snprintf(expected_runner, sizeof expected_runner, "%s/bin/superfriendo-run", package->prefix) >=
       (int)sizeof expected_runner || realpath(argv0, canonical_runner) == NULL ||
       strcmp(canonical_runner, expected_runner) != 0) {
     *failure = "package.runner";
     return 0;
   }
   bytes = read_file(canonical_manifest, 65536u, &length);
-  if (bytes == NULL || length < sizeof "format=xkq-package-manifest-v1\n" - 1u ||
-      memcmp(bytes, "format=xkq-package-manifest-v1\n", sizeof "format=xkq-package-manifest-v1\n" - 1u) != 0) {
+  if (bytes == NULL || length < sizeof "format=superfriendo-package-manifest-v1\n" - 1u ||
+      memcmp(bytes, "format=superfriendo-package-manifest-v1\n", sizeof "format=superfriendo-package-manifest-v1\n" - 1u) != 0) {
     *failure = "package.manifest";
     goto done;
   }
@@ -742,7 +742,7 @@ static int package_verify(const char *manifest_path, const char *argv0,
   }
   for (i = 0u; i < actual_count; i++) if (package_config_fragment(actual_files[i].relative)) config_count += 1u;
   if (config_count != 1u || actual_count != required_count + 1u) { *failure = "package.payload"; goto done; }
-  pos = sizeof "format=xkq-package-manifest-v1\n" - 1u;
+  pos = sizeof "format=superfriendo-package-manifest-v1\n" - 1u;
   while (pos < length) {
     size_t start = pos;
     size_t end;
@@ -781,12 +781,12 @@ static int package_verify(const char *manifest_path, const char *argv0,
       *failure = "package.payload";
       goto done;
     }
-    if (strcmp(relative, "bin/xkq-run") == 0) strcpy(package->runner_sha256, actual_hash);
-    if (strcmp(relative, "include/xkq/xkq.h") == 0) strcpy(package->header_sha256, actual_hash);
-    if (strcmp(relative, "lib/libxkq.a") == 0) strcpy(package->library_sha256, actual_hash);
-    if (strcmp(relative, "share/xkq/docs/decisions/G4-profile-revision-apu-labels.md") == 0) strcpy(package->g4_record_sha256, actual_hash);
-    if (strcmp(relative, "share/xkq/profiles/s0-ntsc-lorom.profile") == 0) strcpy(package->profile_sha256, actual_hash);
-    if (strcmp(relative, "share/xkq/source-identity.tsv") == 0) {
+    if (strcmp(relative, "bin/superfriendo-run") == 0) strcpy(package->runner_sha256, actual_hash);
+    if (strcmp(relative, "include/superfriendo/superfriendo.h") == 0) strcpy(package->header_sha256, actual_hash);
+    if (strcmp(relative, "lib/libsuperfriendo.a") == 0) strcpy(package->library_sha256, actual_hash);
+    if (strcmp(relative, "share/superfriendo/docs/decisions/G4-profile-revision-apu-labels.md") == 0) strcpy(package->g4_record_sha256, actual_hash);
+    if (strcmp(relative, "share/superfriendo/profiles/s0-ntsc-lorom.profile") == 0) strcpy(package->profile_sha256, actual_hash);
+    if (strcmp(relative, "share/superfriendo/source-identity.tsv") == 0) {
       strcpy(package->source_identity_path, expected_runner);
       strcpy(package->source_identity_sha256, actual_hash);
     }
@@ -797,17 +797,17 @@ static int package_verify(const char *manifest_path, const char *argv0,
     goto done;
   }
   if (snprintf(package->g4_path, sizeof package->g4_path,
-               "%s/share/xkq/docs/decisions/G4-profile-revision-apu-labels.md", package->prefix) >= (int)sizeof package->g4_path) {
+               "%s/share/superfriendo/docs/decisions/G4-profile-revision-apu-labels.md", package->prefix) >= (int)sizeof package->g4_path) {
     *failure = "package.manifest";
     goto done;
   }
-  if (!package_payload_path(package->prefix, "share/xkq/docs/decisions/G4-profile-revision-apu-labels.md", relative) ||
+  if (!package_payload_path(package->prefix, "share/superfriendo/docs/decisions/G4-profile-revision-apu-labels.md", relative) ||
       strcmp(relative, package->g4_path) != 0 || !validate_source_identity(package)) {
     *failure = "package.identity";
     goto done;
   }
-  if (snprintf(expected_runner, sizeof expected_runner, "%s/bin/xkq-run", package->prefix) >= (int)sizeof expected_runner ||
-      snprintf(package->profile_path, sizeof package->profile_path, "%s/share/xkq/profiles/s0-ntsc-lorom.profile", package->prefix) >=
+  if (snprintf(expected_runner, sizeof expected_runner, "%s/bin/superfriendo-run", package->prefix) >= (int)sizeof expected_runner ||
+      snprintf(package->profile_path, sizeof package->profile_path, "%s/share/superfriendo/profiles/s0-ntsc-lorom.profile", package->prefix) >=
         (int)sizeof package->profile_path ||
       !realpath(expected_runner, canonical_runner) || strcmp(canonical_runner, expected_runner) != 0 ||
       !hash_file_path(package->profile_path, actual_hash, NULL) || strcmp(actual_hash, package->profile_sha256) != 0) {
@@ -859,7 +859,7 @@ static int output_append_line(output_context *out, output_buffer *buffer, const 
   return output_buffer_append(out, buffer, line, length);
 }
 
-static int output_record_progress(output_context *out, const xkq_progress *p, uint64_t index) {
+static int output_record_progress(output_context *out, const superfriendo_progress *p, uint64_t index) {
   char line[512];
   char descriptor[1200];
   int length = snprintf(line, sizeof line,
@@ -880,8 +880,8 @@ static int output_record_progress(output_context *out, const xkq_progress *p, ui
          output_append_line(out, &out->streams, descriptor, (size_t)length);
 }
 
-static int output_record_video(output_context *out, const xkq_progress *p, uint64_t index,
-                               const xkq_video_desc *desc, const uint8_t *bytes, uint32_t length) {
+static int output_record_video(output_context *out, const superfriendo_progress *p, uint64_t index,
+                               const superfriendo_video_desc *desc, const uint8_t *bytes, uint32_t length) {
   char line[1200];
   uint64_t offset = out->video.offset;
   int written;
@@ -899,8 +899,8 @@ static int output_record_video(output_context *out, const xkq_progress *p, uint6
          output_append_line(out, &out->streams, line, (size_t)written);
 }
 
-static int output_record_audio(output_context *out, const xkq_progress *p, uint64_t index,
-                               const xkq_audio_desc *desc, const uint8_t *bytes, uint32_t length) {
+static int output_record_audio(output_context *out, const superfriendo_progress *p, uint64_t index,
+                               const superfriendo_audio_desc *desc, const uint8_t *bytes, uint32_t length) {
   char line[1200];
   uint64_t offset = out->audio.offset;
   int written;
@@ -917,11 +917,11 @@ static int output_record_audio(output_context *out, const xkq_progress *p, uint6
          output_append_line(out, &out->streams, line, (size_t)written);
 }
 
-#ifdef XKQ_REPLAY_TESTS
-static int test_zero_length_audio_append(const xkq_progress *progress, const xkq_audio_desc *audio) {
+#ifdef SUPERFRIENDO_REPLAY_TESTS
+static int test_zero_length_audio_append(const superfriendo_progress *progress, const superfriendo_audio_desc *audio) {
   output_context probe;
-  xkq_progress empty_progress = *progress;
-  xkq_audio_desc empty_audio = *audio;
+  superfriendo_progress empty_progress = *progress;
+  superfriendo_audio_desc empty_audio = *audio;
   static const char expected_prefix[] =
     "audio\t0\t0\t0\t0\t-\t-\t-\t1\t-\t-\t32000\t2\t0\t0\t";
   int ok;
@@ -998,7 +998,7 @@ static int package_inputs_unchanged(output_context *out) {
   char hash[65];
   char runner[PATH_MAX];
   if (out->package_bound == 0) return 1;
-  if (snprintf(runner, sizeof runner, "%s/bin/xkq-run", out->package.prefix) >= (int)sizeof runner ||
+  if (snprintf(runner, sizeof runner, "%s/bin/superfriendo-run", out->package.prefix) >= (int)sizeof runner ||
       !package_verify(out->package_manifest_path, runner,
                       &out->package, &out->failure)) return 0;
   if (!hash_file_path(out->content_path, hash, NULL) || strcmp(hash, out->content_sha256) != 0 ||
@@ -1081,8 +1081,8 @@ static const char *fault_stage_name(uint32_t stage) {
 
 /* fault.tsv: the in-band format-id line, a fixed header, then one value row. Only the known fields
  * of a zeroed record are written; the record is never copied as a struct. */
-static int fault_build(const xkq_fault_info *fi, char *buf, size_t cap) {
-  static const char header[] = "xkq-fault-v0\ncode\tstage\tpc\tpbr\topcode\tclock\n";
+static int fault_build(const superfriendo_fault_info *fi, char *buf, size_t cap) {
+  static const char header[] = "superfriendo-fault-v0\ncode\tstage\tpc\tpbr\topcode\tclock\n";
   int n;
   if (cap <= sizeof header - 1u) return 0;
   memcpy(buf, header, sizeof header - 1u);
@@ -1096,8 +1096,8 @@ static int fault_build(const xkq_fault_info *fi, char *buf, size_t cap) {
 /* fault-trace.tsv: the in-band format-id line, a fixed header, then the retained 32-record ring,
  * read before the machine is destroyed. A NULL machine or a failed count read leaves only the two
  * header lines, so the failed-advance exit path is never aborted by this. */
-static size_t fault_trace_build(const xkq_machine *m, char *buf, size_t cap) {
-  static const char header[] = "xkq-fault-trace-v0\nordinal\tt_start\tw0\tw1\tcost\tstall\n";
+static size_t fault_trace_build(const superfriendo_machine *m, char *buf, size_t cap) {
+  static const char header[] = "superfriendo-fault-trace-v0\nordinal\tt_start\tw0\tw1\tcost\tstall\n";
   uint64_t count = 0u;
   uint64_t dma = 0u;
   uint64_t first;
@@ -1105,12 +1105,12 @@ static size_t fault_trace_build(const xkq_machine *m, char *buf, size_t cap) {
   size_t used = sizeof header - 1u;
   if (cap < sizeof header) return 0u;
   memcpy(buf, header, sizeof header - 1u);
-  if (m == NULL || xkq_trace_count(m, &count, &dma) != XKQ_OK) return used;
+  if (m == NULL || superfriendo_trace_count(m, &count, &dma) != SUPERFRIENDO_OK) return used;
   first = count > 32u ? count - 32u : 0u;
   for (k = first; k < count; k++) {
-    xkq_trace_record tr;
+    superfriendo_trace_record tr;
     int n;
-    if (xkq_trace_read(m, k, &tr) != XKQ_OK) break;
+    if (superfriendo_trace_read(m, k, &tr) != SUPERFRIENDO_OK) break;
     n = snprintf(buf + used, cap - used,
                  "%" PRIu64 "\t%" PRIu64 "\t%08" PRIx32 "\t%08" PRIx32 "\t%" PRIu32 "\t%" PRIu32 "\n",
                  k, tr.t_start, tr.w0, tr.w1, tr.cost, tr.stall);
@@ -1145,7 +1145,7 @@ static int fault_write_file(output_context *out, unsigned index, const char *sta
 
 /* Publish both fault artifacts. A partial publish still marks the directory as fault-bearing so
  * output_abort preserves it and never prints a spurious output.cleanup line. */
-static int fault_write_output(output_context *out, const xkq_machine *m, const xkq_fault_info *fi) {
+static int fault_write_output(output_context *out, const superfriendo_machine *m, const superfriendo_fault_info *fi) {
   char fault_bytes[256];
   char trace_bytes[4096];
   size_t trace_length;
@@ -1164,18 +1164,18 @@ static int fault_write_output(output_context *out, const xkq_machine *m, const x
   return ok;
 }
 
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
 static char g_test_last_fault_line[192]; /* the exact FAULT line, without the newline */
 #endif
 
 /* One deterministic FAULT line on stdout (no host time), then the artifacts when output is on. */
-static void fault_emit(output_context *out, const xkq_machine *m, const xkq_fault_info *fi) {
+static void fault_emit(output_context *out, const superfriendo_machine *m, const superfriendo_fault_info *fi) {
   char line[192];
   int n = snprintf(line, sizeof line,
                    "FAULT: code=%u stage=%s pc=%u pbr=%u opcode=%u clock=%" PRIu64,
                    (unsigned)fi->code, fault_stage_name(fi->stage), (unsigned)fi->pc,
                    (unsigned)fi->pbr, (unsigned)fi->opcode, fi->clock);
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
   if (n >= 0 && (size_t)n < sizeof line) memcpy(g_test_last_fault_line, line, (size_t)n + 1u);
   else g_test_last_fault_line[0] = '\0';
 #endif
@@ -1249,7 +1249,7 @@ static int output_finish(output_context *out, const char *replay_progress, const
   }
   if (out->package_bound != 0) {
     manifest_length = snprintf(manifest, sizeof manifest,
-      "xkq-run-manifest-v1\nsemantic_verdict=PASS\nbuild_id=%s\nprofile=%s\n"
+      "superfriendo-run-manifest-v1\nsemantic_verdict=PASS\nbuild_id=%s\nprofile=%s\n"
       "package_manifest_sha256=%s\nsource_identity_sha256=%s\nrunner_sha256=%s\nlibrary_sha256=%s\n"
       "header_sha256=%s\nsource_commit=%s\nsource_tree_sha256=%s\nsource_worktree=%s\n"
       "package_build_id=%s\npackage_compiler=%s\npackage_target=%s\npackage_cmake_version=%s\n"
@@ -1261,7 +1261,7 @@ static int output_finish(output_context *out, const char *replay_progress, const
       "progress.tsv.bytes=%" PRIu64 "\nprogress.tsv.sha256=%s\nvideo.raw.bytes=%" PRIu64 "\nvideo.raw.sha256=%s\n"
       "audio.s16le.bytes=%" PRIu64 "\naudio.s16le.sha256=%s\nstreams.tsv.bytes=%" PRIu64 "\nstreams.tsv.sha256=%s\n"
       "replay_digest.progress=%s\nreplay_digest.video=%s\nreplay_digest.audio=%s\n",
-      XKQ_BUILD_ID, out->profile, out->package.package_manifest_sha256, out->package.source_identity_sha256,
+      SUPERFRIENDO_BUILD_ID, out->profile, out->package.package_manifest_sha256, out->package.source_identity_sha256,
       out->package.runner_sha256, out->package.library_sha256, out->package.header_sha256,
       out->package.source_commit, out->package.source_tree_sha256, out->package.worktree,
       out->package.build_id, out->package.compiler, out->package.target, out->package.cmake_version,
@@ -1272,7 +1272,7 @@ static int output_finish(output_context *out, const char *replay_progress, const
       raw_size[3], raw_hash[3], replay_progress, replay_video, replay_audio);
   } else {
     manifest_length = snprintf(manifest, sizeof manifest,
-      "xkq-unbound-run-manifest-v1\nsemantic_verdict=PASS\nbuild_id=%s\nprofile=%s\n"
+      "superfriendo-unbound-run-manifest-v1\nsemantic_verdict=PASS\nbuild_id=%s\nprofile=%s\n"
       "profile_record_sha256=%s\ng4_record_sha256=%s\nprofile_scoped_claims=none\n"
       "hardware_accuracy=model-not-qualified\nregion=NTSC\ncartridge_mapping=LoROM\n"
       "audio=dsp-model-native-32khz\nipl=clean-room-original\ntime_unit=%s\nrequested_end=%" PRIu64 "\n"
@@ -1280,7 +1280,7 @@ static int output_finish(output_context *out, const char *replay_progress, const
       "progress.tsv.bytes=%" PRIu64 "\nprogress.tsv.sha256=%s\nvideo.raw.bytes=%" PRIu64 "\nvideo.raw.sha256=%s\n"
       "audio.s16le.bytes=%" PRIu64 "\naudio.s16le.sha256=%s\nstreams.tsv.bytes=%" PRIu64 "\nstreams.tsv.sha256=%s\n"
       "replay_digest.progress=%s\nreplay_digest.video=%s\nreplay_digest.audio=%s\n",
-      XKQ_BUILD_ID, out->profile, out->profile_sha256, out->owner_record_sha256, out->time_unit,
+      SUPERFRIENDO_BUILD_ID, out->profile, out->profile_sha256, out->owner_record_sha256, out->time_unit,
       out->requested_end, out->seed, out->content_sha256, out->recording_sha256, out->expectation_sha256,
       raw_size[0], raw_hash[0], raw_size[1], raw_hash[1], raw_size[2], raw_hash[2],
       raw_size[3], raw_hash[3], replay_progress, replay_video, replay_audio);
@@ -1311,34 +1311,34 @@ failed:
 }
 
 typedef struct wram_ctx {
-  xkq_machine *m;
+  superfriendo_machine *m;
 } wram_ctx;
 
 static int wram_read_cb(void *ctx, uint32_t offset, uint8_t *dst, uint32_t length) {
-  return xkq_read_wram(((wram_ctx *)ctx)->m, offset, dst, length) == XKQ_OK ? 0 : 1;
+  return superfriendo_read_wram(((wram_ctx *)ctx)->m, offset, dst, length) == SUPERFRIENDO_OK ? 0 : 1;
 }
 
-static int facade_fail(const char *what, xkq_status st) {
-  printf("FAIL-REASON: facade.%s %s\n", xkq_status_name(st), what);
+static int facade_fail(const char *what, superfriendo_status st) {
+  printf("FAIL-REASON: facade.%s %s\n", superfriendo_status_name(st), what);
   return 1;
 }
 
 /* The one advance-failure path. It reads the first-fault record before destroying the machine
  * (the forced record stands in at the same seam for the test-only self-test), emits the FAULT
  * line and artifacts only for a real fault, and keeps the existing exit code unchanged. */
-static int runner_advance_failure(xkq_machine *m, output_context *out, xkq_status st,
-                                  const xkq_fault_info *forced) {
-  xkq_fault_info fi;
+static int runner_advance_failure(superfriendo_machine *m, output_context *out, superfriendo_status st,
+                                  const superfriendo_fault_info *forced) {
+  superfriendo_fault_info fi;
   int have = 0;
   memset(&fi, 0, sizeof fi);
   if (forced != NULL) {
     fi = *forced;
     have = 1;
-  } else if (m != NULL && xkq_read_fault(m, &fi) == XKQ_OK) {
+  } else if (m != NULL && superfriendo_read_fault(m, &fi) == SUPERFRIENDO_OK) {
     have = 1;
   }
   if (have != 0 && fi.code != 0u) fault_emit(out, m, &fi);
-  (void)xkq_destroy(&m);
+  (void)superfriendo_destroy(&m);
   return facade_fail("advance", st);
 }
 
@@ -1446,7 +1446,7 @@ static int throughput_elapsed_ns(const struct timespec *start, const struct time
   return 1;
 }
 
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
 static int throughput_math_selftest(void) {
   struct timespec start;
   struct timespec end;
@@ -1532,7 +1532,7 @@ static int throughput_clock_now(struct timespec *out) {
 #endif
 }
 
-static const char *s0_audio_chunk_error(const xkq_audio_desc *desc, uint64_t expected_samples,
+static const char *s0_audio_chunk_error(const superfriendo_audio_desc *desc, uint64_t expected_samples,
                                         uint64_t expected_time, const uint8_t *bytes,
                                         uint32_t byte_count, int present, int allow_nonsilent) {
   uint64_t expected_bytes;
@@ -1545,8 +1545,8 @@ static const char *s0_audio_chunk_error(const xkq_audio_desc *desc, uint64_t exp
   if ((uint64_t)byte_count < expected_bytes) return "s0.audio-truncated";
   if ((uint64_t)byte_count > expected_bytes) return "s0.audio-count";
   if (expected_bytes != 0u && bytes == NULL) return "s0.audio-missing";
-  if (desc->rate != XKQ_S0_AUDIO_RATE_HZ || desc->channels != 2u ||
-      desc->format != XKQ_AUDIO_FORMAT_S16LE_STEREO) return "s0.audio-format";
+  if (desc->rate != SUPERFRIENDO_S0_AUDIO_RATE_HZ || desc->channels != 2u ||
+      desc->format != SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO) return "s0.audio-format";
   if (desc->time_consumed != expected_time) return "s0.audio-time";
   if (allow_nonsilent == 0) {
     for (i = 0u; i < byte_count; i++) {
@@ -1556,30 +1556,30 @@ static const char *s0_audio_chunk_error(const xkq_audio_desc *desc, uint64_t exp
   return NULL;
 }
 
-static int s0_video_unavailable(const xkq_machine *m, const char *stage) {
-  xkq_video_desc desc;
-  xkq_video_desc before;
+static int s0_video_unavailable(const superfriendo_machine *m, const char *stage) {
+  superfriendo_video_desc desc;
+  superfriendo_video_desc before;
   uint32_t needed = 0xDEADBEEFu;
-  xkq_status st;
+  superfriendo_status st;
   memset(&desc, 0xA5, sizeof desc);
   before = desc;
-  st = xkq_read_video(m, &desc, NULL, 0u, &needed);
-  if (st != XKQ_BAD_STATE || needed != 0xDEADBEEFu || memcmp(&desc, &before, sizeof desc) != 0) {
+  st = superfriendo_read_video(m, &desc, NULL, 0u, &needed);
+  if (st != SUPERFRIENDO_BAD_STATE || needed != 0xDEADBEEFu || memcmp(&desc, &before, sizeof desc) != 0) {
     printf("FAIL-REASON: s0.video-before-frame stage=%s status=%s needed=%u\n", stage,
-           xkq_status_name(st), (unsigned)needed);
+           superfriendo_status_name(st), (unsigned)needed);
     return 1;
   }
   return 0;
 }
 
-static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc, uint8_t **out_buf,
+static int s0_read_video_checked(const superfriendo_machine *m, superfriendo_video_desc *out_desc, uint8_t **out_buf,
                                  uint32_t *out_needed) {
-  xkq_video_desc query_desc;
-  xkq_video_desc query_again;
-  xkq_video_desc small_desc;
-  xkq_video_desc small_before;
-  xkq_video_desc copy_desc;
-  xkq_video_desc repeat_desc;
+  superfriendo_video_desc query_desc;
+  superfriendo_video_desc query_again;
+  superfriendo_video_desc small_desc;
+  superfriendo_video_desc small_before;
+  superfriendo_video_desc copy_desc;
+  superfriendo_video_desc repeat_desc;
   uint8_t *buf;
   uint8_t *repeat;
   uint32_t needed = 0u;
@@ -1588,21 +1588,21 @@ static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc,
   uint32_t copy_needed = 0u;
   uint32_t repeat_needed = 0u;
   uint32_t i;
-  xkq_status st;
+  superfriendo_status st;
 
-  st = xkq_read_video(m, &query_desc, NULL, 0u, &needed);
-  if (st != XKQ_OK) return facade_fail("read_video size", st);
+  st = superfriendo_read_video(m, &query_desc, NULL, 0u, &needed);
+  if (st != SUPERFRIENDO_OK) return facade_fail("read_video size", st);
   if (query_desc.width != 256u || query_desc.height != 224u || query_desc.stride != 512u ||
-      query_desc.format != XKQ_VIDEO_FORMAT_15BIT_LE || query_desc.field != XKQ_VIDEO_FIELD_NONINTERLACED ||
-      query_desc.region != XKQ_VIDEO_REGION_NTSC || query_desc.time_consumed == 0u ||
+      query_desc.format != SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE || query_desc.field != SUPERFRIENDO_VIDEO_FIELD_NONINTERLACED ||
+      query_desc.region != SUPERFRIENDO_VIDEO_REGION_NTSC || query_desc.time_consumed == 0u ||
       needed != query_desc.stride * query_desc.height) {
     printf("FAIL-REASON: s0.video-descriptor inconsistent metadata or size\n");
     return 1;
   }
-  st = xkq_read_video(m, &query_again, NULL, 0u, &again_needed);
-  if (st != XKQ_OK || again_needed != needed || memcmp(&query_desc, &query_again, sizeof query_desc) != 0) {
+  st = superfriendo_read_video(m, &query_again, NULL, 0u, &again_needed);
+  if (st != SUPERFRIENDO_OK || again_needed != needed || memcmp(&query_desc, &query_again, sizeof query_desc) != 0) {
     printf("FAIL-REASON: s0.video-size-query not idempotent status=%s needed=%u expected=%u\n",
-           xkq_status_name(st), (unsigned)again_needed, (unsigned)needed);
+           superfriendo_status_name(st), (unsigned)again_needed, (unsigned)needed);
     return 1;
   }
 
@@ -1614,11 +1614,11 @@ static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc,
   memset(buf, 0xA5, needed);
   memset(&small_desc, 0x5A, sizeof small_desc);
   small_before = small_desc;
-  st = xkq_read_video(m, &small_desc, buf, needed - 1u, &small_needed);
-  if (st != XKQ_BUFFER_TOO_SMALL || small_needed != needed ||
+  st = superfriendo_read_video(m, &small_desc, buf, needed - 1u, &small_needed);
+  if (st != SUPERFRIENDO_BUFFER_TOO_SMALL || small_needed != needed ||
       memcmp(&small_desc, &small_before, sizeof small_desc) != 0) {
     free(buf);
-    printf("FAIL-REASON: s0.video-undersized status=%s needed=%u expected=%u\n", xkq_status_name(st),
+    printf("FAIL-REASON: s0.video-undersized status=%s needed=%u expected=%u\n", superfriendo_status_name(st),
            (unsigned)small_needed, (unsigned)needed);
     return 1;
   }
@@ -1630,10 +1630,10 @@ static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc,
     }
   }
   memset(&copy_desc, 0xC3, sizeof copy_desc);
-  st = xkq_read_video(m, &copy_desc, buf, needed, &copy_needed);
-  if (st != XKQ_OK || copy_needed != needed || memcmp(&query_desc, &copy_desc, sizeof query_desc) != 0) {
+  st = superfriendo_read_video(m, &copy_desc, buf, needed, &copy_needed);
+  if (st != SUPERFRIENDO_OK || copy_needed != needed || memcmp(&query_desc, &copy_desc, sizeof query_desc) != 0) {
     free(buf);
-    printf("FAIL-REASON: s0.video-copy status=%s needed=%u expected=%u\n", xkq_status_name(st),
+    printf("FAIL-REASON: s0.video-copy status=%s needed=%u expected=%u\n", superfriendo_status_name(st),
            (unsigned)copy_needed, (unsigned)needed);
     return 1;
   }
@@ -1643,12 +1643,12 @@ static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc,
     printf("FAIL-REASON: consumer.oom\n");
     return 1;
   }
-  st = xkq_read_video(m, &repeat_desc, repeat, needed, &repeat_needed);
-  if (st != XKQ_OK || repeat_needed != needed || memcmp(&copy_desc, &repeat_desc, sizeof copy_desc) != 0 ||
+  st = superfriendo_read_video(m, &repeat_desc, repeat, needed, &repeat_needed);
+  if (st != SUPERFRIENDO_OK || repeat_needed != needed || memcmp(&copy_desc, &repeat_desc, sizeof copy_desc) != 0 ||
       memcmp(buf, repeat, needed) != 0) {
     free(repeat);
     free(buf);
-    printf("FAIL-REASON: s0.video-repeat-read not idempotent status=%s\n", xkq_status_name(st));
+    printf("FAIL-REASON: s0.video-repeat-read not idempotent status=%s\n", superfriendo_status_name(st));
     return 1;
   }
   free(repeat);
@@ -1660,13 +1660,13 @@ static int s0_read_video_checked(const xkq_machine *m, xkq_video_desc *out_desc,
 
 static int usage(void) {
   fprintf(stderr,
-          "usage: xkq-run|xkq-replay --content PATH --recording PATH [--profile ID] [--expect PATH]\n"
+          "usage: superfriendo-run|superfriendo-replay --content PATH --recording PATH [--profile ID] [--expect PATH]\n"
           "                       [--expect-refusal ID] [--vectors PATH] [--allow-nonsilent-audio]\n"
           "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH]]\n"
           "                       [--measure-throughput --package-manifest PATH]\n"
           "                       [--snapshot-at N|end --snapshot-out FILE]... [--resume FILE]\n"
           "                       [--trace FILE [--trace-cap N] [--trace-hash-every K]] (S0 only, trace-only mode)\n"
-          "       xkq-run|xkq-replay [--vectors PATH] --sha256-selftest-only\n");
+          "       superfriendo-run|superfriendo-replay [--vectors PATH] --sha256-selftest-only\n");
   return 2;
 }
 
@@ -1690,7 +1690,7 @@ static int sha256_startup_selftest(const char *vectors, int announce) {
 /* ---- snapshot capture and resume (S0 only; docs/runner.md "Snapshot capture and resume") ---- */
 #define SNAP_MAX_REQUESTS 4u
 #define SNAP_SIDECAR_MAX 4096u
-#define SNAP_SIDECAR_FORMAT "xkq-snapshot-sidecar-v1"
+#define SNAP_SIDECAR_FORMAT "superfriendo-snapshot-sidecar-v1"
 #define SNAP_QUEUE_MAX 16u /* unapplied events the machine queue holds */
 /* Byte offset, in a snapshot file, of the serialized `snes_input_count` word (64-byte header + payload offset 131364 =
  * SNAP_O_snes_input_count of c/core/snap.inc). The resume cursor is cross-checked against it (W1 of the Phase 11 verification);
@@ -1818,7 +1818,7 @@ static int snap_exists(const char *path) {
 }
 
 /* Capture at a chunk boundary: the snapshot file first, then the sidecar that completes it. */
-static int snap_capture(const xkq_machine *m, const snap_options *opt, const snap_request *req,
+static int snap_capture(const superfriendo_machine *m, const snap_options *opt, const snap_request *req,
                         uint64_t chunk_index, uint32_t next_event, uint64_t audio_boundary_clock) {
   uint8_t *buf;
   uint32_t needed = 0u;
@@ -1826,23 +1826,23 @@ static int snap_capture(const xkq_machine *m, const snap_options *opt, const sna
   char sidecar[1024];
   char sidecar_path[PATH_MAX + 16];
   int len;
-  xkq_status st;
+  superfriendo_status st;
   if (strlen(req->path) + 9u >= sizeof sidecar_path) {
     printf("FAIL-REASON: snapshot.write path too long\n");
     return 1;
   }
-  buf = (uint8_t *)malloc(XKQ_S0_SNAPSHOT_BYTES);
+  buf = (uint8_t *)malloc(SUPERFRIENDO_S0_SNAPSHOT_BYTES);
   if (buf == NULL) {
     printf("FAIL-REASON: consumer.oom\n");
     return 1;
   }
-  st = xkq_snapshot(m, buf, XKQ_S0_SNAPSHOT_BYTES, &needed);
-  if (st != XKQ_OK || needed != XKQ_S0_SNAPSHOT_BYTES) {
+  st = superfriendo_snapshot(m, buf, SUPERFRIENDO_S0_SNAPSHOT_BYTES, &needed);
+  if (st != SUPERFRIENDO_OK || needed != SUPERFRIENDO_S0_SNAPSHOT_BYTES) {
     free(buf);
-    printf("FAIL-REASON: snapshot.write status=%s needed=%u\n", xkq_status_name(st), (unsigned)needed);
+    printf("FAIL-REASON: snapshot.write status=%s needed=%u\n", superfriendo_status_name(st), (unsigned)needed);
     return 1;
   }
-  hash_hex(buf, XKQ_S0_SNAPSHOT_BYTES, hash);
+  hash_hex(buf, SUPERFRIENDO_S0_SNAPSHOT_BYTES, hash);
   len = snprintf(sidecar, sizeof sidecar,
                  SNAP_SIDECAR_FORMAT "\nsnapshot_sha256=%s\ncontent_sha256=%s\nrecording_sha256=%s\n"
                  "profile=s0-ntsc-lorom\nchunk_index=%" PRIu64 "\nnext_event=%u\naudio_boundary_clock=%" PRIu64 "\n",
@@ -1850,7 +1850,7 @@ static int snap_capture(const xkq_machine *m, const snap_options *opt, const sna
                  audio_boundary_clock);
   strcpy(sidecar_path, req->path);
   strcat(sidecar_path, ".sidecar");
-  if (len < 0 || (size_t)len >= sizeof sidecar || !snap_write_file(req->path, buf, XKQ_S0_SNAPSHOT_BYTES) ||
+  if (len < 0 || (size_t)len >= sizeof sidecar || !snap_write_file(req->path, buf, SUPERFRIENDO_S0_SNAPSHOT_BYTES) ||
       !snap_write_file(sidecar_path, (const uint8_t *)sidecar, (size_t)len)) {
     free(buf);
     printf("FAIL-REASON: snapshot.write could not write %s\n", req->path);
@@ -1861,7 +1861,7 @@ static int snap_capture(const xkq_machine *m, const snap_options *opt, const sna
 }
 
 /* Capture every pending numbered request that names this chunk. */
-static int snap_hook(const xkq_machine *m, snap_options *opt, uint64_t chunk_index, uint32_t next_event,
+static int snap_hook(const superfriendo_machine *m, snap_options *opt, uint64_t chunk_index, uint32_t next_event,
                      uint64_t audio_boundary_clock) {
   unsigned i;
   if (opt == NULL) return 0;
@@ -1880,12 +1880,12 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
                int measure_throughput, replay_metrics *metrics, uint64_t *elapsed_ns,
                char replay_digests[3][65], snap_options *snap, const snap_resume *resume) {
   counting cnt = {0u, 0u, 0u, -1};
-  xkq_allocator alloc;
-  xkq_machine *m = NULL;
+  superfriendo_allocator alloc;
+  superfriendo_machine *m = NULL;
   const char *refusal = NULL;
-  xkq_status st;
-  xkq_progress p;
-  uint8_t guest_report[XKQ_S0_REPORT_BYTES];
+  superfriendo_status st;
+  superfriendo_progress p;
+  uint8_t guest_report[SUPERFRIENDO_S0_REPORT_BYTES];
   uint32_t guest_report_needed = 0u;
   uint64_t t;
   int s0 = is_s0_recording(rec);
@@ -1919,28 +1919,28 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   alloc.alloc = count_alloc;
   alloc.free = count_free;
 
-  st = xkq_create(rec->profile, &alloc, &m, &refusal);
-  if (st != XKQ_OK) {
-    if (st == XKQ_UNSUPPORTED) return facade_fail("create refused", st);
+  st = superfriendo_create(rec->profile, &alloc, &m, &refusal);
+  if (st != SUPERFRIENDO_OK) {
+    if (st == SUPERFRIENDO_UNSUPPORTED) return facade_fail("create refused", st);
     return facade_fail("create", st);
   }
-  st = xkq_load(m, content, content_size, rec->seed, &refusal);
-  if (st != XKQ_OK) {
+  st = superfriendo_load(m, content, content_size, rec->seed, &refusal);
+  if (st != SUPERFRIENDO_OK) {
     printf("content refused: %s\n", refusal != NULL ? refusal : "?");
-    (void)xkq_destroy(&m);
+    (void)superfriendo_destroy(&m);
     return facade_fail("load", st);
   }
 
   if (resume != NULL) {
     /* Restore, then seed p and every accumulator from the restore output and the sidecar (docs/runner.md). */
-    xkq_progress restored;
+    superfriendo_progress restored;
     const char *restore_refusal = NULL;
     uint64_t boundary_samples = 0u;
     memset(&restored, 0, sizeof restored);
-    st = xkq_restore(m, resume->bytes, (uint32_t)resume->size, &restore_refusal, &restored);
-    if (st != XKQ_OK) {
+    st = superfriendo_restore(m, resume->bytes, (uint32_t)resume->size, &restore_refusal, &restored);
+    if (st != SUPERFRIENDO_OK) {
       printf("REFUSED: %s\n", restore_refusal != NULL ? restore_refusal : "snapshot.restore");
-      (void)xkq_destroy(&m);
+      (void)superfriendo_destroy(&m);
       return 2;
     }
     /* The cursor is derived, not trusted: every event handed to the machine is either applied or still queued, so the exact value is
@@ -1956,7 +1956,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         (resume->next_event > 0u && rec->events[resume->next_event - 1u].at >
                                         restored.ticks + (uint64_t)S0_ADVANCE_CHUNK + (uint64_t)S0_INPUT_LOOKAHEAD)) {
       printf("REFUSED: resume.accumulator next_event\n");
-      (void)xkq_destroy(&m);
+      (void)superfriendo_destroy(&m);
       return 2;
     }
     if ((restored.frames == 0u && resume->audio_boundary_clock != 0u) ||
@@ -1964,7 +1964,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         s0_audio_oracle_total(resume->audio_boundary_clock, &boundary_samples) == 0 ||
         restored.audio_samples_total > UINT64_MAX / 4u) {
       printf("REFUSED: resume.accumulator audio_boundary_clock\n");
-      (void)xkq_destroy(&m);
+      (void)superfriendo_destroy(&m);
       return 2;
     }
     p = restored;
@@ -1979,11 +1979,11 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     audio_observed_boundary_samples = boundary_samples;
     expect_seed_resumed(ex, video_frames, audio_chunks, audio_samples);
     if (snap_hook(m, snap, audio_chunks, next_event, audio_boundary_clock) != 0) {
-      (void)xkq_destroy(&m);
+      (void)superfriendo_destroy(&m);
       return 1;
     }
   } else if (s0 != 0 && s0_video_unavailable(m, "before-first-advance") != 0) {
-    (void)xkq_destroy(&m);
+    (void)superfriendo_destroy(&m);
     return 1;
   }
 
@@ -2001,8 +2001,8 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     uint64_t expected_audio_bytes = 0u;
     uint64_t next_audio_boundary_clock = audio_boundary_clock;
     uint64_t next_audio_boundary_samples = audio_boundary_samples;
-    xkq_video_desc vd;
-    xkq_audio_desc ad;
+    superfriendo_video_desc vd;
+    superfriendo_audio_desc ad;
     uint32_t needed = 0u;
     uint32_t copy_needed = 0u;
     uint32_t observed_bytes = 0u;
@@ -2015,30 +2015,30 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       if (s0 != 0 && rec->events[next_event].at < current) {
         printf("FAIL-REASON: s0.recording-late-input at=%" PRIu64 " current=%" PRIu64 "\n",
                rec->events[next_event].at, current);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 1;
       }
-      st = xkq_set_input(m, rec->events[next_event].port, rec->events[next_event].state,
+      st = superfriendo_set_input(m, rec->events[next_event].port, rec->events[next_event].state,
                          rec->events[next_event].at);
-      if (st != XKQ_OK) {
-        (void)xkq_destroy(&m);
+      if (st != SUPERFRIENDO_OK) {
+        (void)superfriendo_destroy(&m);
         return facade_fail("set_input", st);
       }
       next_event += 1u;
     }
-    st = xkq_advance(m, units, &p);
-    if (st != XKQ_OK) return runner_advance_failure(m, output, st, NULL);
+    st = superfriendo_advance(m, units, &p);
+    if (st != SUPERFRIENDO_OK) return runner_advance_failure(m, output, st, NULL);
     if (s0 != 0 &&
         (p.ticks < current || p.ticks - current != p.time_consumed || p.frames < prev_frames ||
          p.frames - prev_frames > 1u || p.ticks > requested_target + (uint64_t)S0_INPUT_LOOKAHEAD)) {
       printf("FAIL-REASON: s0.progress-contract current=%" PRIu64 " requested=%" PRIu64
              " actual=%" PRIu64 " previous_frames=%" PRIu64 " frames=%" PRIu64 " delta=%" PRIu64 "\n",
              current, requested_target, p.ticks, prev_frames, p.frames, p.time_consumed);
-      (void)xkq_destroy(&m);
+      (void)superfriendo_destroy(&m);
       return 1;
     }
     if (output != NULL && output->enabled != 0 && !output_record_progress(output, &p, audio_chunks)) {
-      (void)xkq_destroy(&m);
+      (void)superfriendo_destroy(&m);
       return 1;
     }
     completed_frame = p.frames != prev_frames;
@@ -2046,19 +2046,19 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       if (s0_audio_oracle_total(current, &expected_audio_start) == 0 ||
           s0_audio_oracle_total(p.ticks, &expected_audio_end) == 0 || expected_audio_end < expected_audio_start) {
         printf("FAIL-REASON: s0.audio-range current=%" PRIu64 " actual=%" PRIu64 "\n", current, p.ticks);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 1;
       }
       expected_audio_chunk = expected_audio_end - expected_audio_start;
       if (p.audio_samples_total != expected_audio_end) {
         printf("FAIL-REASON: s0.audio-count ticks=%" PRIu64 " got=%" PRIu64 " expected=%" PRIu64 "\n",
                p.ticks, p.audio_samples_total, expected_audio_end);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 1;
       }
       if (expected_audio_chunk > UINT32_MAX / 4u) {
         printf("FAIL-REASON: s0.audio-range chunk-samples=%" PRIu64 "\n", expected_audio_chunk);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 1;
       }
       expected_audio_bytes = expected_audio_chunk * 4u;
@@ -2075,13 +2075,13 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     if (p.frames != prev_frames) { /* the last advance completed exactly one frame */
       if (s0 != 0) {
         if (s0_read_video_checked(m, &vd, &buf, &needed) != 0) {
-          (void)xkq_destroy(&m);
+          (void)superfriendo_destroy(&m);
           return 1;
         }
         if (vd.time_consumed > UINT64_MAX - audio_boundary_clock) {
           printf("FAIL-REASON: s0.audio-range frame-boundary overflow\n");
           free(buf);
-          (void)xkq_destroy(&m);
+          (void)superfriendo_destroy(&m);
           return 1;
         }
         next_audio_boundary_clock = audio_boundary_clock + vd.time_consumed;
@@ -2091,25 +2091,25 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
           printf("FAIL-REASON: s0.audio-frame-time boundary=%" PRIu64 " current=%" PRIu64
                  " progress=%" PRIu64 "\n", next_audio_boundary_clock, current, p.ticks);
           free(buf);
-          (void)xkq_destroy(&m);
+          (void)superfriendo_destroy(&m);
           return 1;
         }
       } else {
-        st = xkq_read_video(m, &vd, NULL, 0u, &needed);
-        if (st != XKQ_OK) {
-          (void)xkq_destroy(&m);
+        st = superfriendo_read_video(m, &vd, NULL, 0u, &needed);
+        if (st != SUPERFRIENDO_OK) {
+          (void)superfriendo_destroy(&m);
           return facade_fail("read_video size", st);
         }
         buf = (uint8_t *)malloc(needed > 0u ? needed : 1u);
         if (buf == NULL) {
-          (void)xkq_destroy(&m);
+          (void)superfriendo_destroy(&m);
           printf("FAIL-REASON: consumer.oom\n");
           return 1;
         }
-        st = xkq_read_video(m, &vd, buf, needed, &needed);
-        if (st != XKQ_OK) {
+        st = superfriendo_read_video(m, &vd, buf, needed, &needed);
+        if (st != SUPERFRIENDO_OK) {
           free(buf);
-          (void)xkq_destroy(&m);
+          (void)superfriendo_destroy(&m);
           return facade_fail("read_video copy", st);
         }
       }
@@ -2125,7 +2125,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       if (output != NULL && output->enabled != 0 &&
           !output_record_video(output, &p, video_frames, &vd, buf, needed)) {
         free(buf);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 1;
       }
       if (s0 != 0) {
@@ -2141,21 +2141,21 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       video_frames += 1u;
       prev_frames = p.frames;
     } else if (s0 != 0 && s0_video_unavailable(m, "advance-without-frame") != 0) {
-      (void)xkq_destroy(&m);
+      (void)superfriendo_destroy(&m);
       return 1;
     }
 
     {
-      xkq_audio_desc query_desc;
+      superfriendo_audio_desc query_desc;
       uint32_t query_needed = 0u;
       int inject = s0 != 0 && audio_mutation != AUDIO_MUTATION_NONE && audio_mutation_applied == 0 &&
                    (audio_mutation == AUDIO_MUTATION_ZERO_NULL ? expected_audio_chunk == 0u :
                                                                   expected_audio_chunk != 0u);
       const char *audio_error;
       const uint8_t *audio_data;
-      st = xkq_read_audio(m, &ad, NULL, 0u, &query_needed);
-      if (st != XKQ_OK) {
-        (void)xkq_destroy(&m);
+      st = superfriendo_read_audio(m, &ad, NULL, 0u, &query_needed);
+      if (st != SUPERFRIENDO_OK) {
+        (void)superfriendo_destroy(&m);
         return facade_fail("read_audio size", st);
       }
       query_desc = ad;
@@ -2164,12 +2164,12 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
                "s0.audio-truncated" : "s0.audio-count");
         printf("audio-detail size-query got=%u expected=%" PRIu64 "\n", (unsigned)query_needed,
                expected_audio_bytes);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 1;
       }
       buf = (uint8_t *)malloc(query_needed > 0u ? query_needed : 1u);
       if (buf == NULL) {
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         printf("FAIL-REASON: consumer.oom\n");
         return 1;
       }
@@ -2181,20 +2181,20 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         audio_mutation_applied = 1;
       } else if (inject != 0 && audio_mutation == AUDIO_MUTATION_TRUNCATED && query_needed > 0u) {
         uint32_t i;
-        xkq_audio_desc before = ad;
+        superfriendo_audio_desc before = ad;
         uint32_t small_needed = 0xDEADBEEFu;
-        st = xkq_read_audio(m, &ad, buf, query_needed - 1u, &small_needed);
-        if (st != XKQ_BUFFER_TOO_SMALL || small_needed != query_needed ||
+        st = superfriendo_read_audio(m, &ad, buf, query_needed - 1u, &small_needed);
+        if (st != SUPERFRIENDO_BUFFER_TOO_SMALL || small_needed != query_needed ||
             memcmp(&ad, &before, sizeof ad) != 0) {
           free(buf);
-          (void)xkq_destroy(&m);
+          (void)superfriendo_destroy(&m);
           printf("FAIL-REASON: s0.audio-control truncated buffer refusal contract failed\n");
           return 1;
         }
         for (i = 0u; i < query_needed; i++) {
           if (buf[i] != 0xA5u) {
             free(buf);
-            (void)xkq_destroy(&m);
+            (void)superfriendo_destroy(&m);
             printf("FAIL-REASON: s0.audio-control undersized read touched output bytes\n");
             return 1;
           }
@@ -2202,11 +2202,11 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         observed_bytes = query_needed - 1u;
         audio_mutation_applied = 1;
       } else {
-        st = xkq_read_audio(m, &ad, buf, query_needed, &copy_needed);
-        if (st != XKQ_OK) {
+        st = superfriendo_read_audio(m, &ad, buf, query_needed, &copy_needed);
+        if (st != SUPERFRIENDO_OK) {
           free(buf);
-          (void)xkq_destroy(&m);
-          if (s0 != 0 && st == XKQ_BUFFER_TOO_SMALL) {
+          (void)superfriendo_destroy(&m);
+          if (s0 != 0 && st == SUPERFRIENDO_BUFFER_TOO_SMALL) {
             printf("FAIL-REASON: s0.audio-truncated\n");
             return 1;
           }
@@ -2214,7 +2214,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         }
         if (s0 != 0 && memcmp(&ad, &query_desc, sizeof ad) != 0) {
           free(buf);
-          (void)xkq_destroy(&m);
+          (void)superfriendo_destroy(&m);
           printf("FAIL-REASON: s0.audio-count descriptor changed between query and copy\n");
           return 1;
         }
@@ -2234,7 +2234,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
                  audio_chunks, (unsigned)ad.samples, expected_audio_chunk, (unsigned)observed_bytes,
                  expected_audio_bytes, ad.time_consumed, p.time_consumed);
           free(buf);
-          (void)xkq_destroy(&m);
+          (void)superfriendo_destroy(&m);
           return 1;
         }
       }
@@ -2248,7 +2248,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
           case AUDIO_MUTATION_TRUNCATED:
             if (copy_needed < 4u) {
               free(buf);
-              (void)xkq_destroy(&m);
+              (void)superfriendo_destroy(&m);
               printf("FAIL-REASON: l0.audio-control cannot truncate an empty chunk\n");
               return 1;
             }
@@ -2266,7 +2266,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
           case AUDIO_MUTATION_EXTRA:
             if (ad.samples == 0u) {
               free(buf);
-              (void)xkq_destroy(&m);
+              (void)superfriendo_destroy(&m);
               printf("FAIL-REASON: l0.audio-control cannot add payload to an empty chunk\n");
               return 1;
             }
@@ -2288,13 +2288,13 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       if (s0 != 0 && inject != 0 && audio_mutation == AUDIO_MUTATION_ZERO_NULL &&
           (audio_mutation_applied == 0 || audio_data != NULL || observed_bytes != 0u || ad.samples != 0u)) {
         free(buf);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         printf("FAIL-REASON: s0.audio-control zero-null mutation was not applied to a valid empty chunk\n");
         return 1;
       }
       if (audio_samples > UINT64_MAX - ad.samples || audio_bytes > UINT64_MAX - observed_bytes) {
         free(buf);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         printf("FAIL-REASON: %s.audio-range aggregate overflow\n", s0 != 0 ? "s0" : "l0");
         return 1;
       }
@@ -2305,14 +2305,14 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
                audio_chunks, (unsigned)ad.samples, (unsigned)ad.channels, (unsigned)ad.format,
                (unsigned)observed_bytes);
         free(buf);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 1;
       }
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
       if (g_test_zero_length_audio != 0 && audio_chunks == 0u) {
         if (test_zero_length_audio_append(&p, &ad) == 0) {
           free(buf);
-          (void)xkq_destroy(&m);
+          (void)superfriendo_destroy(&m);
           printf("FAIL-REASON: output.zero-length audio append probe failed\n");
           return 1;
         }
@@ -2322,7 +2322,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       if (output != NULL && output->enabled != 0 &&
           !output_record_audio(output, &p, audio_chunks, &ad, audio_data, observed_bytes)) {
         free(buf);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 1;
       }
       if (s0 != 0 && inject != 0 && audio_mutation == AUDIO_MUTATION_ZERO_NULL) {
@@ -2348,14 +2348,14 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
           printf("FAIL-REASON: s0.audio-missing\n");
           printf("audio-detail aggregate=%" PRIu64 " progress=%" PRIu64 "\n",
                  audio_samples, p.audio_samples_total);
-          (void)xkq_destroy(&m);
+          (void)superfriendo_destroy(&m);
           return 1;
         }
         if (audio_samples != p.audio_samples_total) {
           printf("FAIL-REASON: s0.audio-count\n");
           printf("audio-detail aggregate=%" PRIu64 " progress=%" PRIu64 "\n",
                  audio_samples, p.audio_samples_total);
-          (void)xkq_destroy(&m);
+          (void)superfriendo_destroy(&m);
           return 1;
         }
         if (completed_frame != 0) {
@@ -2366,14 +2366,14 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
           if (p.ticks < next_audio_boundary_clock || expected_audio_end < next_audio_boundary_samples ||
               audio_samples < expected_audio_end - next_audio_boundary_samples) {
             printf("FAIL-REASON: s0.audio-frame-time\n");
-            (void)xkq_destroy(&m);
+            (void)superfriendo_destroy(&m);
             return 1;
           }
           post_boundary_samples = expected_audio_end - next_audio_boundary_samples;
           observed_boundary_total = audio_samples - post_boundary_samples;
           if (observed_boundary_total < audio_observed_boundary_samples) {
             printf("FAIL-REASON: s0.audio-count frame boundary total regressed\n");
-            (void)xkq_destroy(&m);
+            (void)superfriendo_destroy(&m);
             return 1;
           }
           expected_frame_samples = next_audio_boundary_samples - audio_boundary_samples;
@@ -2383,7 +2383,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
             printf("FAIL-REASON: s0.audio-count frame=%" PRIu64 " got=%" PRIu64
                    " expected=%" PRIu64 "\n", video_frames - 1u, observed_frame_samples,
                    expected_frame_samples);
-            (void)xkq_destroy(&m);
+            (void)superfriendo_destroy(&m);
             return 1;
           }
           if (measure_throughput == 0) {
@@ -2407,11 +2407,11 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       if (p.ticks <= current) {
         printf("FAIL-REASON: s0.progress-no-advance requested_target=%" PRIu64 " actual=%" PRIu64 "\n",
                requested_target, p.ticks);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 1;
       }
       if (snap_hook(m, snap, audio_chunks, next_event, audio_boundary_clock) != 0) {
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 1;
       }
     } else {
@@ -2426,11 +2426,11 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       if (r->done != 0) continue;
       if (r->is_end == 0) {
         printf("REFUSED: snapshot.at-range %" PRIu64 " (the run has %" PRIu64 " chunks)\n", r->at, audio_chunks);
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 2;
       }
       if (snap_capture(m, snap, r, audio_chunks, next_event, audio_boundary_clock) != 0) {
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         return 1;
       }
       r->done = 1;
@@ -2438,26 +2438,26 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   }
 
   if (audio_mutation == AUDIO_MUTATION_ZERO_NULL && audio_mutation_applied == 0) {
-    (void)xkq_destroy(&m);
+    (void)superfriendo_destroy(&m);
     printf("FAIL-REASON: s0.audio-control zero-null mutation was never applied\n");
     return 1;
   }
 
   if (s0 != 0) {
-    st = xkq_read_report(m, NULL, 0u, &guest_report_needed);
-    if (st != XKQ_OK || guest_report_needed != XKQ_S0_REPORT_BYTES) {
-      (void)xkq_destroy(&m);
-      if (st != XKQ_OK) return facade_fail("read_report size", st);
-      printf("FAIL-REASON: s0.report-size expected=%u got=%u\n", (unsigned)XKQ_S0_REPORT_BYTES,
+    st = superfriendo_read_report(m, NULL, 0u, &guest_report_needed);
+    if (st != SUPERFRIENDO_OK || guest_report_needed != SUPERFRIENDO_S0_REPORT_BYTES) {
+      (void)superfriendo_destroy(&m);
+      if (st != SUPERFRIENDO_OK) return facade_fail("read_report size", st);
+      printf("FAIL-REASON: s0.report-size expected=%u got=%u\n", (unsigned)SUPERFRIENDO_S0_REPORT_BYTES,
              (unsigned)guest_report_needed);
       return 1;
     }
-    st = xkq_read_report(m, guest_report, sizeof guest_report, &guest_report_needed);
-    if (st != XKQ_OK || guest_report_needed != XKQ_S0_REPORT_BYTES) {
-      (void)xkq_destroy(&m);
-      if (st != XKQ_OK) return facade_fail("read_report copy", st);
+    st = superfriendo_read_report(m, guest_report, sizeof guest_report, &guest_report_needed);
+    if (st != SUPERFRIENDO_OK || guest_report_needed != SUPERFRIENDO_S0_REPORT_BYTES) {
+      (void)superfriendo_destroy(&m);
+      if (st != SUPERFRIENDO_OK) return facade_fail("read_report copy", st);
       printf("FAIL-REASON: s0.report-size copied=%u expected=%u\n", (unsigned)guest_report_needed,
-             (unsigned)XKQ_S0_REPORT_BYTES);
+             (unsigned)SUPERFRIENDO_S0_REPORT_BYTES);
       return 1;
     }
     expect_guest_report(ex, guest_report, guest_report_needed);
@@ -2465,15 +2465,15 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       wram_ctx wc;
       wc.m = m;
       if (expect_collect_wram(ex, wram_read_cb, &wc) != 0) {
-        (void)xkq_destroy(&m);
+        (void)superfriendo_destroy(&m);
         printf("FAIL-REASON: s0.wram-read a guest.wram assertion could not be read\n");
         return 1;
       }
     }
   }
 
-  st = xkq_destroy(&m);
-  if (st != XKQ_OK || m != NULL) return facade_fail("destroy", st);
+  st = superfriendo_destroy(&m);
+  if (st != SUPERFRIENDO_OK || m != NULL) return facade_fail("destroy", st);
   if (cnt.live_bytes != 0u || cnt.allocs != cnt.frees) {
     printf("FAIL-REASON: facade.leak live_bytes=%" PRIu64 "\n", cnt.live_bytes);
     return 1;
@@ -2502,7 +2502,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     metrics->audio_samples = audio_samples;
     metrics->audio_chunks = audio_chunks;
   }
-  printf("build_id=%s\n", XKQ_BUILD_ID);
+  printf("build_id=%s\n", SUPERFRIENDO_BUILD_ID);
   printf("seed=%016" PRIx64 "\n", rec->seed);
   printf("seed_source=recording\n");
   if (s0 != 0) {
@@ -2539,7 +2539,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
 
 #include "trace.h"
 
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
 /* --fault-selftest: drive the production advance-failure function with a forced first-fault
  * record. The public facade cannot raise a real core fault (all 256 opcodes are implemented and
  * no clock setter exists), so FAULT-F01 is deferred and the forced record stands in at the same
@@ -2550,11 +2550,11 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
 static int fault_selftest_main(const char *content_path, const char *rec_path, const char *output_dir,
                                int control) {
   counting cnt = {0u, 0u, 0u, -1};
-  xkq_allocator alloc;
-  xkq_machine *m = NULL;
+  superfriendo_allocator alloc;
+  superfriendo_machine *m = NULL;
   const char *refusal = NULL;
-  xkq_status st;
-  xkq_fault_info forced;
+  superfriendo_status st;
+  superfriendo_fault_info forced;
   output_context out;
   uint8_t *rec_bytes = NULL;
   uint8_t *content = NULL;
@@ -2589,7 +2589,7 @@ static int fault_selftest_main(const char *content_path, const char *rec_path, c
     printf("FAIL-REASON: runner.fault-profile\n");
     return 1;
   }
-  content = read_file(content_path, (size_t)XKQ_S0_MAX_CONTENT_BYTES, &content_len);
+  content = read_file(content_path, (size_t)SUPERFRIENDO_S0_MAX_CONTENT_BYTES, &content_len);
   if (content == NULL) {
     printf("FAIL-REASON: runner.fault-content\n");
     return 1;
@@ -2599,15 +2599,15 @@ static int fault_selftest_main(const char *content_path, const char *rec_path, c
   alloc.ctx = &cnt;
   alloc.alloc = count_alloc;
   alloc.free = count_free;
-  st = xkq_create(g_rec.profile, &alloc, &m, &refusal);
-  if (st != XKQ_OK) {
+  st = superfriendo_create(g_rec.profile, &alloc, &m, &refusal);
+  if (st != SUPERFRIENDO_OK) {
     free(content);
     return facade_fail("create", st);
   }
-  st = xkq_load(m, content, (uint32_t)content_len, g_rec.seed, &refusal);
+  st = superfriendo_load(m, content, (uint32_t)content_len, g_rec.seed, &refusal);
   free(content);
-  if (st != XKQ_OK) {
-    (void)xkq_destroy(&m);
+  if (st != SUPERFRIENDO_OK) {
+    (void)superfriendo_destroy(&m);
     return facade_fail("load", st);
   }
 
@@ -2615,13 +2615,13 @@ static int fault_selftest_main(const char *content_path, const char *rec_path, c
   out.dirfd = -1;
   if (output_begin(&out, output_dir) != 0) {
     if (out.begun != 0) output_abort(&out);
-    (void)xkq_destroy(&m);
+    (void)superfriendo_destroy(&m);
     return 1;
   }
 
   memset(&forced, 0, sizeof forced);
-  forced.code = XKQ_FAULT_INVARIANT;
-  forced.stage = XKQ_FAULT_STAGE_CPU_INVARIANT;
+  forced.code = SUPERFRIENDO_FAULT_INVARIANT;
+  forced.stage = SUPERFRIENDO_FAULT_STAGE_CPU_INVARIANT;
   forced.pc = 0x1234u;
   forced.pbr = 0x00u;
   forced.opcode = 0xa9u;
@@ -2629,7 +2629,7 @@ static int fault_selftest_main(const char *content_path, const char *rec_path, c
 
   if (!fault_build(&forced, want_fault, sizeof want_fault)) {
     printf("FAIL-REASON: runner.fault-build\n");
-    (void)xkq_destroy(&m);
+    (void)superfriendo_destroy(&m);
     output_abort(&out);
     return 1;
   }
@@ -2641,7 +2641,7 @@ static int fault_selftest_main(const char *content_path, const char *rec_path, c
            (unsigned)forced.pbr, (unsigned)forced.opcode, forced.clock);
   g_test_last_fault_line[0] = '\0';
 
-  (void)runner_advance_failure(m, &out, XKQ_BAD_STATE, &forced); /* destroys m, prints FAULT */
+  (void)runner_advance_failure(m, &out, SUPERFRIENDO_BAD_STATE, &forced); /* destroys m, prints FAULT */
 
   if (strcmp(g_test_last_fault_line, want_line) != 0) {
     printf("FAIL-REASON: runner.fault-line got '%s'\n", g_test_last_fault_line);
@@ -2733,7 +2733,7 @@ int main(int argc, char **argv) {
   int resume_active = 0;
   int snap_active = 0;
   int trace_active = 0;
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
   int test_output_failure = OUTPUT_TEST_NONE;
   const char *test_output_wait_path = NULL;
   int test_zero_audio_append = 0;
@@ -2754,7 +2754,7 @@ int main(int argc, char **argv) {
       selftest_only = 1;
       continue;
     }
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
     if (strcmp(argv[i], "--throughput-math-selftest-only") == 0) {
       if (argc != 2) return usage();
       return throughput_math_selftest();
@@ -2833,12 +2833,12 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[i], "--trace-hash-every") == 0) {
       if (!snap_decimal(argv[i + 1], strlen(argv[i + 1]), &trace_opt.hash_every) || trace_opt.hash_every == 0u ||
           trace_opt.hash_every > TRACE_HARD_CAP) return usage();
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
     } else if (strcmp(argv[i], "--test-trace-step-units") == 0) {
       if (!snap_decimal(argv[i + 1], strlen(argv[i + 1]), &g_trace_step_units) || g_trace_step_units == 0u ||
           g_trace_step_units > 4096u) return usage();
 #endif
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
     } else if (strcmp(argv[i], "--alloc-fill") == 0) {
       const char *h = argv[i + 1];
       int v = 0;
@@ -2883,7 +2883,7 @@ int main(int argc, char **argv) {
     i += 1;
   }
 
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
   if (fault_selftest != 0)
     return fault_selftest_main(content_path, rec_path, output_directory, fault_selftest_control);
 #endif
@@ -2913,7 +2913,7 @@ int main(int argc, char **argv) {
       ((snap_active != 0 || resume_active != 0) &&
        (measure_throughput != 0 || want_refusal != NULL || workload_content_sha256 != NULL)) ||
       (resume_active != 0 && output_directory == NULL)) return usage();
-#ifdef XKQ_REPLAY_TESTS
+#ifdef SUPERFRIENDO_REPLAY_TESTS
   if ((test_output_failure != OUTPUT_TEST_NONE || test_output_wait_path != NULL) &&
       (output_directory == NULL || (test_output_failure != OUTPUT_TEST_NONE && test_output_wait_path != NULL)))
     return usage();
@@ -2987,7 +2987,7 @@ int main(int argc, char **argv) {
     s0 = 0;
   } else if (is_s0_recording(&g_rec)) {
     s0 = 1;
-    content_cap = (size_t)XKQ_S0_MAX_CONTENT_BYTES;
+    content_cap = (size_t)SUPERFRIENDO_S0_MAX_CONTENT_BYTES;
     if (expect_path == NULL && trace_active == 0) return refuse("expect.missing", want_refusal);
   } else {
     return refuse("recording.profile", want_refusal); /* unsupported profile/unit pairing */
@@ -3069,7 +3069,7 @@ int main(int argc, char **argv) {
     strcpy(snap_opt.recording_sha256, recording_hash);
   }
   if (resume_active != 0) {
-    /* Identity gates BEFORE xkq_restore and before any output is created: sidecar, profile, content,
+    /* Identity gates BEFORE superfriendo_restore and before any output is created: sidecar, profile, content,
      * recording, then the snapshot bytes (docs/runner.md). */
     char sidecar_path[PATH_MAX + 16];
     char snapshot_hash[65];
@@ -3094,8 +3094,8 @@ int main(int argc, char **argv) {
     } else if (strcmp(resume_state.recording_sha256, recording_hash) != 0) {
       rc = refuse("resume.recording-sha256", NULL);
     } else {
-      resume_state.bytes = read_file(snap_opt.resume_path, (size_t)XKQ_S0_SNAPSHOT_BYTES, &resume_state.size);
-      if (resume_state.bytes == NULL || resume_state.size != (size_t)XKQ_S0_SNAPSHOT_BYTES) {
+      resume_state.bytes = read_file(snap_opt.resume_path, (size_t)SUPERFRIENDO_S0_SNAPSHOT_BYTES, &resume_state.size);
+      if (resume_state.bytes == NULL || resume_state.size != (size_t)SUPERFRIENDO_S0_SNAPSHOT_BYTES) {
         rc = refuse("resume.size", NULL);
       } else {
         hash_hex(resume_state.bytes, resume_state.size, snapshot_hash);
@@ -3171,7 +3171,7 @@ int main(int argc, char **argv) {
       printf("FAIL-REASON: throughput.rate-invalid\n");
       return 1;
     }
-    printf("throughput.schema=xkq-throughput-v1\n");
+    printf("throughput.schema=superfriendo-throughput-v1\n");
     printf("throughput.metric=emulated-master-clocks-per-host-monotonic-second\n");
     printf("throughput.timing_scope=create-load-advance-observe-assert-destroy\n");
     printf("throughput.output_mode=raw-video-raw-audio-in-memory-digests-no-files\n");

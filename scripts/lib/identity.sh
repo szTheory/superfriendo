@@ -56,27 +56,27 @@ identity_package_payload_hash() {
 identity_package_validate() {
   local prefix=$1 package_manifest=$2 run_manifest=$3 output_dir=$4 content=$5 recording=$6 expectation=$7
   local actual expected config_count config_path path hash value key names index=0
-  local source="$prefix/share/xkq/source-identity.tsv"
+  local source="$prefix/share/superfriendo/source-identity.tsv"
   [ -d "$prefix" ] && [ -f "$package_manifest" ] && [ ! -L "$package_manifest" ] && \
     [ -f "$run_manifest" ] && [ ! -L "$run_manifest" ] && [ -d "$output_dir" ] && \
     [ -f "$content" ] && [ ! -L "$content" ] && [ -f "$recording" ] && [ ! -L "$recording" ] && \
     [ -f "$expectation" ] && [ ! -L "$expectation" ] || return 1
-  [ "$package_manifest" = "$prefix/share/xkq/package.sha256" ] || return 1
-  [ "$(head -n 1 "$package_manifest")" = format=xkq-package-manifest-v1 ] || return 1
+  [ "$package_manifest" = "$prefix/share/superfriendo/package.sha256" ] || return 1
+  [ "$(head -n 1 "$package_manifest")" = format=superfriendo-package-manifest-v1 ] || return 1
   if (cd "$prefix" && find . -type l -print | grep -q .); then return 1; fi
-  actual=$(cd "$prefix" && find . -type f ! -path './share/xkq/package.sha256' -print | sed 's#^./##' | LC_ALL=C sort) || return 1
-  config_count=$(printf '%s\n' "$actual" | awk '/^lib\/cmake\/xkq\/xkqConfig-[A-Za-z0-9_-]+[.]cmake$/ { n++ } END { print n + 0 }')
+  actual=$(cd "$prefix" && find . -type f ! -path './share/superfriendo/package.sha256' -print | sed 's#^./##' | LC_ALL=C sort) || return 1
+  config_count=$(printf '%s\n' "$actual" | awk '/^lib\/cmake\/superfriendo\/superfriendoConfig-[A-Za-z0-9_-]+[.]cmake$/ { n++ } END { print n + 0 }')
   [ "$config_count" = 1 ] || return 1
-  config_path=$(printf '%s\n' "$actual" | awk '/^lib\/cmake\/xkq\/xkqConfig-[A-Za-z0-9_-]+[.]cmake$/ { print; exit }')
-  expected=$(printf '%s\n' 'bin/sha256.vectors' 'bin/xkq-run' 'include/xkq/xkq.h' \
-    'lib/cmake/xkq/xkqConfig.cmake' "$config_path" 'lib/libxkq.a' \
-    'share/xkq/docs/decisions/G4-profile-revision-apu-labels.md' 'share/xkq/profiles/s0-ntsc-lorom.profile' \
-    'share/xkq/source-identity.tsv' | LC_ALL=C sort)
+  config_path=$(printf '%s\n' "$actual" | awk '/^lib\/cmake\/superfriendo\/superfriendoConfig-[A-Za-z0-9_-]+[.]cmake$/ { print; exit }')
+  expected=$(printf '%s\n' 'bin/sha256.vectors' 'bin/superfriendo-run' 'include/superfriendo/superfriendo.h' \
+    'lib/cmake/superfriendo/superfriendoConfig.cmake' "$config_path" 'lib/libsuperfriendo.a' \
+    'share/superfriendo/docs/decisions/G4-profile-revision-apu-labels.md' 'share/superfriendo/profiles/s0-ntsc-lorom.profile' \
+    'share/superfriendo/source-identity.tsv' | LC_ALL=C sort)
   [ "$expected" = "$actual" ] || return 1
   names=$(tail -n +2 "$package_manifest" | cut -f2-) || return 1
   [ "$names" = "$actual" ] || return 1
   while IFS=$'\t' read -r hash path; do
-    [ "$path" != format=xkq-package-manifest-v1 ] || continue
+    [ "$path" != format=superfriendo-package-manifest-v1 ] || continue
     [ "${#hash}" = 64 ] || return 1
     case "$hash" in *[!0-9a-f]*) return 1 ;; esac
     case "$path" in ''|/*|../*|*/../*|*/..|./*|*/./*|*//*|*\\*|*[!A-Za-z0-9._/-]*) return 1 ;; esac
@@ -84,7 +84,7 @@ identity_package_validate() {
     index=$((index + 1))
   done < <(tail -n +2 "$package_manifest")
   [ "$index" -gt 0 ] || return 1
-  [ "$(identity_package_value "$source" format)" = xkq-source-identity-v1 ] || return 1
+  [ "$(identity_package_value "$source" format)" = superfriendo-source-identity-v1 ] || return 1
   for key in source_commit source_tree_sha256 build_id flags_sha256 fixture_ledger_sha256 fixture_content_sha256; do
     value=$(identity_package_value "$source" "$key")
     case "$key" in
@@ -101,18 +101,18 @@ identity_package_validate() {
     [ -n "$value" ] || return 1
     case "$value" in *[!A-Za-z0-9._+-]*) return 1 ;; esac
   done
-  [ "$(identity_package_value "$source" profile_sha256)" = "$(identity_hash "$prefix/share/xkq/profiles/s0-ntsc-lorom.profile")" ] || return 1
+  [ "$(identity_package_value "$source" profile_sha256)" = "$(identity_hash "$prefix/share/superfriendo/profiles/s0-ntsc-lorom.profile")" ] || return 1
   [ "$(identity_package_value "$source" fixture_id)" = s0-diag-pass ] || return 1
   [ "$(identity_package_value "$source" fixture_content_sha256)" = "$(identity_hash "$content")" ] || return 1
   [ "$(identity_package_value "$run_manifest" semantic_verdict)" = PASS ] || return 1
-  [ "$(head -n 1 "$run_manifest")" = xkq-run-manifest-v1 ] || return 1
+  [ "$(head -n 1 "$run_manifest")" = superfriendo-run-manifest-v1 ] || return 1
   [ "$(identity_package_value "$run_manifest" package_manifest_sha256)" = "$(identity_hash "$package_manifest")" ] || return 1
   [ "$(identity_package_value "$run_manifest" source_identity_sha256)" = "$(identity_hash "$source")" ] || return 1
-  [ "$(identity_package_value "$run_manifest" runner_sha256)" = "$(identity_package_payload_hash "$package_manifest" bin/xkq-run)" ] || return 1
-  [ "$(identity_package_value "$run_manifest" library_sha256)" = "$(identity_package_payload_hash "$package_manifest" lib/libxkq.a)" ] || return 1
-  [ "$(identity_package_value "$run_manifest" header_sha256)" = "$(identity_package_payload_hash "$package_manifest" include/xkq/xkq.h)" ] || return 1
-  [ "$(identity_package_value "$run_manifest" profile_record_sha256)" = "$(identity_hash "$prefix/share/xkq/profiles/s0-ntsc-lorom.profile")" ] || return 1
-  [ "$(identity_package_value "$run_manifest" g4_record_sha256)" = "$(identity_hash "$prefix/share/xkq/docs/decisions/G4-profile-revision-apu-labels.md")" ] || return 1
+  [ "$(identity_package_value "$run_manifest" runner_sha256)" = "$(identity_package_payload_hash "$package_manifest" bin/superfriendo-run)" ] || return 1
+  [ "$(identity_package_value "$run_manifest" library_sha256)" = "$(identity_package_payload_hash "$package_manifest" lib/libsuperfriendo.a)" ] || return 1
+  [ "$(identity_package_value "$run_manifest" header_sha256)" = "$(identity_package_payload_hash "$package_manifest" include/superfriendo/superfriendo.h)" ] || return 1
+  [ "$(identity_package_value "$run_manifest" profile_record_sha256)" = "$(identity_hash "$prefix/share/superfriendo/profiles/s0-ntsc-lorom.profile")" ] || return 1
+  [ "$(identity_package_value "$run_manifest" g4_record_sha256)" = "$(identity_hash "$prefix/share/superfriendo/docs/decisions/G4-profile-revision-apu-labels.md")" ] || return 1
   for key in source_commit source_tree_sha256 worktree build_id compiler target cmake_version flags_sha256 fixture_id fixture_ledger_sha256 fixture_content_sha256; do
     case "$key" in
       worktree) value=source_worktree ;;
@@ -341,7 +341,7 @@ identity_write() {
     [ -n "$tree" ] || tree=${th%% *}
     [ -n "$wt" ] || wt=${th##*worktree=}
   fi
-  tmp=$(mktemp "${TMPDIR:-/tmp}/xkq-identity.XXXXXX") || return 2
+  tmp=$(mktemp "${TMPDIR:-/tmp}/superfriendo-identity.XXXXXX") || return 2
 
   {
     echo "source_commit=$(git -C "$root" rev-parse HEAD 2>/dev/null || echo unknown)"
@@ -381,9 +381,9 @@ identity_write() {
       echo "fixture.$id.sha256=$(identity_hash "$file")"
     done < <(ledger_rows "$root/fixtures/LEDGER.tsv")
     echo "recording.good.sha256=$(identity_hash "$root/fixtures/l0/good.xkqr")"
-    echo "artifact.lib_plain.sha256=$(identity_hash "$work/prefix-plain/lib/libxkq.a")"
-    echo "artifact.header.sha256=$(identity_hash "$work/prefix-plain/include/xkq/xkq.h")"
-    echo "artifact.consumer.sha256=$(identity_hash "$work/consumer-build/xkq-replay")"
+    echo "artifact.lib_plain.sha256=$(identity_hash "$work/prefix-plain/lib/libsuperfriendo.a")"
+    echo "artifact.header.sha256=$(identity_hash "$work/prefix-plain/include/superfriendo/superfriendo.h")"
+    echo "artifact.consumer.sha256=$(identity_hash "$work/consumer-build/superfriendo-replay")"
     echo "core.seed=$(_identity_log_value "$clog" seed)"
     echo "core.seed_source=$(_identity_log_value "$clog" seed_source)"
     echo "core.power_on_policy=$(_identity_log_value "$clog" power_on_policy)"

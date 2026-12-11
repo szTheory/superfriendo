@@ -247,7 +247,7 @@ const char *expect_parse(expect *e, const char *text, size_t len) {
 
 /* ---- observations ---- */
 
-void expect_video_frame(expect *e, uint64_t index, const xkq_video_desc *d, const uint8_t *px, uint32_t len) {
+void expect_video_frame(expect *e, uint64_t index, const superfriendo_video_desc *d, const uint8_t *px, uint32_t len) {
   uint32_t j;
   e->video_frames += 1u; /* the total counts every frame; only the per-frame w/h capture is bounded */
   if (index < EXPECT_MAX_FRAMES) {
@@ -259,7 +259,7 @@ void expect_video_frame(expect *e, uint64_t index, const xkq_video_desc *d, cons
     expect_assert *a = &e->asserts[j];
     uint64_t off;
     if (a->kind != K_VPX || a->index != index) continue;
-    if (a->x >= d->width || a->y >= d->height || d->format != XKQ_VIDEO_FORMAT_15BIT_LE) continue;
+    if (a->x >= d->width || a->y >= d->height || d->format != SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE) continue;
     off = (uint64_t)a->y * d->stride + 2u * (uint64_t)a->x;
     if (off + 2u > len) continue;
     a->px_val = (uint64_t)px[off] | ((uint64_t)px[off + 1u] << 8); /* little-endian u16 */
@@ -277,7 +277,7 @@ static void note_distinct(expect *e, int16_t v) {
   if (e->distinct_count < EXPECT_DISTINCT_CAP) e->distinct[e->distinct_count++] = v;
 }
 
-const char *expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *d, const uint8_t *data,
+const char *expect_audio_chunk(expect *e, uint64_t index, const superfriendo_audio_desc *d, const uint8_t *data,
                                uint32_t len) {
   uint64_t n;
   uint64_t i;
@@ -288,7 +288,7 @@ const char *expect_audio_chunk(expect *e, uint64_t index, const xkq_audio_desc *
 
   if (d == NULL) return "audio-descriptor";
   if (d->channels != 2u) return "audio-channels";
-  if (d->format != XKQ_AUDIO_FORMAT_S16LE_STEREO) return "audio-format";
+  if (d->format != SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO) return "audio-format";
   if (len != 0u && data == NULL) return "audio-payload";
   if (len % 4u != 0u) return "audio-payload";
 
@@ -329,7 +329,7 @@ void expect_seed_resumed(expect *e, uint64_t video_frames, uint64_t audio_chunks
   e->audio_samples_total = audio_samples_total;
 }
 
-void expect_final_progress(expect *e, const xkq_progress *p) {
+void expect_final_progress(expect *e, const superfriendo_progress *p) {
   e->progress[0] = p->ticks;
   e->progress[1] = p->frames;
   e->progress[2] = p->events_applied;
@@ -342,11 +342,11 @@ void expect_final_progress(expect *e, const xkq_progress *p) {
 }
 
 void expect_guest_report(expect *e, const uint8_t *report, uint32_t len) {
-  if (report == NULL || len != XKQ_S0_REPORT_BYTES) {
+  if (report == NULL || len != SUPERFRIENDO_S0_REPORT_BYTES) {
     e->have_guest_report = 0;
     return;
   }
-  memcpy(e->guest_report, report, XKQ_S0_REPORT_BYTES);
+  memcpy(e->guest_report, report, SUPERFRIENDO_S0_REPORT_BYTES);
   e->have_guest_report = 1;
 }
 

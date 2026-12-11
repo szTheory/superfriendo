@@ -9,8 +9,8 @@
  * Digests are computed only here and in the consumer, never in the core (the core cannot grade
  * itself). Numbers that enter a digest are serialized field by field, little-endian (D-37b).
  */
-#ifndef XKQ_SHA256_H
-#define XKQ_SHA256_H
+#ifndef SUPERFRIENDO_SHA256_H
+#define SUPERFRIENDO_SHA256_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -42,4 +42,4 @@ void sha256_hex(const uint8_t digest[32], char out[65]);
  */
 int sha256_selftest(const char *path, unsigned *bad_line, unsigned *vectors_checked);
 
-#endif /* XKQ_SHA256_H */
+#endif /* SUPERFRIENDO_SHA256_H */

@@ -1,6 +1,6 @@
 #!/bin/bash
 # scripts/lib/consumer-stamp.sh - sourced by checks/scenario-replay.sh and checks/prism-replay.sh (a helper,
-# not a check). Bash 3.2. Builds the sanitized installed consumer (xkq-replay) once per tree state.
+# not a check). Bash 3.2. Builds the sanitized installed consumer (superfriendo-replay) once per tree state.
 #
 # consumer_ensure: runs checks/build-relocate.sh only when $CHECK_OUT/consumer-build/.stamp differs from the
 # tree hash of the run (CHECK_TREE_SHA256, exported by scripts/check.sh; standalone fallback: the first field of
@@ -29,7 +29,7 @@ consumer_ensure() {
     return 10
   fi
   want=$(consumer_tree_hash) || return 2
-  if [ -f "$b/.stamp" ] && [ "$(cat "$b/.stamp")" = "$want" ] && [ -x "$b/xkq-replay" ] \
+  if [ -f "$b/.stamp" ] && [ "$(cat "$b/.stamp")" = "$want" ] && [ -x "$b/superfriendo-replay" ] \
      && [ -f "$CHECK_OUT/fixtures/diag-l0.bin" ]; then
     return 0
   fi
@@ -41,7 +41,7 @@ consumer_ensure() {
     echo "FAIL-REASON: consumer.build checks/build-relocate.sh failed, log $CHECK_OUT/consumer-build.log"
     return 1
   }
-  [ -x "$b/xkq-replay" ] || { echo "ENV: $b/xkq-replay is missing after the build" >&2; return 2; }
+  [ -x "$b/superfriendo-replay" ] || { echo "ENV: $b/superfriendo-replay is missing after the build" >&2; return 2; }
   printf '%s\n' "$want" > "$b/.stamp" || return 2
   return 0
 }

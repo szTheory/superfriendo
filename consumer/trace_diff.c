@@ -1,10 +1,10 @@
-/* consumer/trace_diff.c - xkq-trace-diff, the first-divergence tool for xkq-trace-v0 files (plan 11-07, DBG-01).
+/* consumer/trace_diff.c - superfriendo-trace-diff, the first-divergence tool for superfriendo-trace-v0 files (plan 11-07, DBG-01).
  *
- *   xkq-trace-diff A.trace B.trace        first differing step and column of two traces (docs/runner.md "Trace mode")
- *   xkq-trace-diff --bytes A.xkqs B.xkqs  first differing byte of two snapshot files, named through state_layout.h
+ *   superfriendo-trace-diff A.trace B.trace        first differing step and column of two traces (docs/runner.md "Trace mode")
+ *   superfriendo-trace-diff --bytes A.xkqs B.xkqs  first differing byte of two snapshot files, named through state_layout.h
  *
  * Results on stdout, one per run: SAME, DIVERGE (exit 1) or REFUSED: ID (exit 2). It compares text; it does not explain a
- * difference. A step is one xkq_advance(1) call, so a step number names a call, not an instruction.
+ * difference. A step is one superfriendo_advance(1) call, so a step number names a call, not an instruction.
  *
  * Bounds: no allocation. A trace line is read byte by byte into a fixed buffer of TD_LINE_LIMIT bytes; a longer line, a NUL
  * byte or a last line without LF is REFUSED trace.syntax. A record list holds at most TD_RECORDS_MAX records. Snapshot mode
@@ -33,7 +33,7 @@
 _Static_assert(TD_HEADER_BYTES + TD_PAYLOAD_BYTES + TD_TRAILER_BYTES == 528476u,
                "snapshot size: 64 header + 528408 payload + 4 trailer");
 
-static const char k_version[] = "xkq-trace-v0";
+static const char k_version[] = "superfriendo-trace-v0";
 static const char k_column_line[] = "step\tclock\tkind\tticks\tevents\tframes\trecords\tovf\tchunk\tstate_sha256\trec";
 static const char *const k_columns[TD_COLUMNS] = {"step", "clock", "kind", "ticks", "events", "frames",
                                                   "records", "ovf", "chunk", "state_sha256", "rec"};
@@ -61,7 +61,7 @@ typedef struct td_rec {
 
 static int td_refuse(const char *id, const char *file, uint64_t line, const char *why) {
   printf("REFUSED: %s\n", id);
-  fprintf(stderr, "xkq-trace-diff: %s line %" PRIu64 ": %s\n", file, line, why);
+  fprintf(stderr, "superfriendo-trace-diff: %s line %" PRIu64 ": %s\n", file, line, why);
   return 2;
 }
 
@@ -377,8 +377,8 @@ static int td_traces(const char *pa, const char *pb) {
   if (a.fp == NULL) return td_refuse("trace.open", pa, 0u, "cannot open");
   b.fp = fopen(pb, "rb");
   if (b.fp == NULL) return td_refuse("trace.open", pb, 0u, "cannot open");
-  if (!td_version_ok(td_read_line(&a, la), la)) return td_refuse("trace.version", pa, 1u, "not xkq-trace-v0");
-  if (!td_version_ok(td_read_line(&b, lb), lb)) return td_refuse("trace.version", pb, 1u, "not xkq-trace-v0");
+  if (!td_version_ok(td_read_line(&a, la), la)) return td_refuse("trace.version", pa, 1u, "not superfriendo-trace-v0");
+  if (!td_version_ok(td_read_line(&b, lb), lb)) return td_refuse("trace.version", pb, 1u, "not superfriendo-trace-v0");
   if (td_read_line(&a, la) != 1) return td_refuse("trace.syntax", pa, 2u, "identity line");
   na = td_split(la, fa, TD_IDENTITY_FIELDS);
   if (!td_identity_ok(fa, na)) return td_refuse("trace.syntax", pa, 2u, "identity line");
@@ -425,9 +425,9 @@ static uint8_t g_bytes_b[TD_BYTES_CAP + 1u];
 static int td_layout_ok(void) {
   uint32_t at = 0u;
   uint32_t i;
-  for (i = 0u; i < XKQ_STATE_SECTION_COUNT; i++) {
-    if (k_xkq_state_sections[i].offset != at) return 0;
-    at += k_xkq_state_sections[i].length;
+  for (i = 0u; i < SUPERFRIENDO_STATE_SECTION_COUNT; i++) {
+    if (k_superfriendo_state_sections[i].offset != at) return 0;
+    at += k_superfriendo_state_sections[i].length;
   }
   return at == TD_PAYLOAD_BYTES;
 }
@@ -457,10 +457,10 @@ static void td_map(size_t o, const char **name, uint32_t *within) {
   }
   if (o - TD_HEADER_BYTES < TD_PAYLOAD_BYTES) {
     uint32_t p = (uint32_t)(o - TD_HEADER_BYTES);
-    for (i = 0u; i < XKQ_STATE_SECTION_COUNT; i++) {
-      if (p >= k_xkq_state_sections[i].offset && p < k_xkq_state_sections[i].offset + k_xkq_state_sections[i].length) {
-        *name = k_xkq_state_sections[i].name;
-        *within = p - k_xkq_state_sections[i].offset;
+    for (i = 0u; i < SUPERFRIENDO_STATE_SECTION_COUNT; i++) {
+      if (p >= k_superfriendo_state_sections[i].offset && p < k_superfriendo_state_sections[i].offset + k_superfriendo_state_sections[i].length) {
+        *name = k_superfriendo_state_sections[i].name;
+        *within = p - k_superfriendo_state_sections[i].offset;
         return;
       }
     }
@@ -506,6 +506,6 @@ static int td_bytes(const char *pa, const char *pb) {
 int main(int argc, char **argv) {
   if (argc == 3) return td_traces(argv[1], argv[2]);
   if (argc == 4 && strcmp(argv[1], "--bytes") == 0) return td_bytes(argv[2], argv[3]);
-  fprintf(stderr, "usage: xkq-trace-diff A.trace B.trace | xkq-trace-diff --bytes A.xkqs B.xkqs\n");
+  fprintf(stderr, "usage: superfriendo-trace-diff A.trace B.trace | superfriendo-trace-diff --bytes A.xkqs B.xkqs\n");
   return 2;
 }

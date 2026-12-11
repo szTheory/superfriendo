@@ -1,22 +1,22 @@
 /*
- * snap.inc - the S0 snapshot (plan 11-01, format xkq-save-v1): CRC-32C, the snapshot writer, xkq_core_sys_read_state
- * (the exact inverse of xkq_core_sys_write_state) and the staged restore. Included from sys.c as its LAST part so every
+ * snap.inc - the S0 snapshot (plan 11-01, format superfriendo-save-v1): CRC-32C, the snapshot writer, superfriendo_core_sys_read_state
+ * (the exact inverse of superfriendo_core_sys_write_state) and the staged restore. Included from sys.c as its LAST part so every
  * static helper above is visible; it is part of the unity core, so core-purity, the wasm object and the mutants see it.
  *
- * Layout and exclusion list: see the comment above XKQ_SNAPSHOT_VERSION in sys.h. Rules of this file: no libc, no local
- * arrays (the wasm object keeps no stack), no aggregate copies (loops), tables static const, every exported name xkq_core_*.
+ * Layout and exclusion list: see the comment above SUPERFRIENDO_SNAPSHOT_VERSION in sys.h. Rules of this file: no libc, no local
+ * arrays (the wasm object keeps no stack), no aggregate copies (loops), tables static const, every exported name superfriendo_core_*.
  * Refusal ids are static strings. The restore check order is size, trailer CRC, header fields, payload validation, commit.
  *
  * Payload offsets used by the validate pass (derived by hand from the write order, re-checked by the snap.layout-sum case
  * against consumer/state_layout.h): the system block is 224 bytes (clock block 56, CPU 80, bus words 64, probe 24) followed by
- * WRAM, so the S0 extension starts at XKQ_SYS_STATE_BYTES (131296).
+ * WRAM, so the S0 extension starts at SUPERFRIENDO_SYS_STATE_BYTES (131296).
  */
 
 #define SNAP_CPU_AT 56u
 #define SNAP_FLAT_AT 136u
 #define SNAP_PAD0_AT 168u
 #define SNAP_PAD1_AT 172u
-#define SNAP_EXT_AT XKQ_SYS_STATE_BYTES
+#define SNAP_EXT_AT SUPERFRIENDO_SYS_STATE_BYTES
 /* offsets inside the extension: enabled word 0; input reserved words 328..347; DMA reserved words 181572..181579;
  * audio reserved word 181648; PPU2 mosaic word then reserved words (the 175-word PPU2 block starts at 181668, the
  * mosaic word at +688); HDMA reserved words (+736) */
@@ -39,10 +39,10 @@
 #define SNAP_H_PAYLOAD_LEN 60u
 
 static const uint8_t k_snap_magic[4] = {0x58u, 0x4Bu, 0x51u, 0x53u};
-static const uint8_t k_snap_profile[XKQ_SNAPSHOT_PROFILE_BYTES] = {
+static const uint8_t k_snap_profile[SUPERFRIENDO_SNAPSHOT_PROFILE_BYTES] = {
     's', '0', '-', 'n', 't', 's', 'c', '-', 'l', 'o', 'r', 'o', 'm', 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
 
-uint32_t xkq_core_crc32c(const uint8_t *bytes, uint32_t count) {
+uint32_t superfriendo_core_crc32c(const uint8_t *bytes, uint32_t count) {
   uint32_t crc = 0xFFFFFFFFu;
   uint32_t i;
   uint32_t k;
@@ -246,7 +246,7 @@ static uint32_t snap_bytes_le(const uint8_t *src, uint32_t at, uint32_t n, uint3
 }
 
 /* Scheduler rows: the conditions of snes_events_preflight (sys.c) evaluated at t = the payload clock, field by field in the same
- * order, plus the boundary invariants of an advance boundary: xkq_core_sys_run ends with sched_settle_to(clock), which processes every
+ * order, plus the boundary invariants of an advance boundary: superfriendo_core_sys_run ends with sched_settle_to(clock), which processes every
  * line, input, auto-read and audio step due at or before the clock and then sets the event cursor and the audio clock to the clock, so
  * at a boundary event_cursor == audio_clock == clock and next_line_clock > clock (a state with a pending line is not a boundary state:
  * the catch-up would process it at its own earlier time, which the audio clock at the boundary forbids and faults). With both clocks
@@ -264,7 +264,7 @@ static uint32_t snap_scheduler_ok(const uint8_t *src) {
   uint32_t has_last = snap_get32(src, SNAP_O_snes_input_has_last);
   uint32_t busy = snap_get32(src, SNAP_O_snes_auto_busy);
   uint32_t i;
-  if (snap_get32(src, SNAP_O_snes_line) >= XKQ_SNES_LINES_PER_FIELD || snap_get32(src, SNAP_O_snes_horizontal) >= XKQ_SNES_LINE_CLOCKS ||
+  if (snap_get32(src, SNAP_O_snes_line) >= SUPERFRIENDO_SNES_LINES_PER_FIELD || snap_get32(src, SNAP_O_snes_horizontal) >= SUPERFRIENDO_SNES_LINE_CLOCKS ||
       snap_get32(src, SNAP_O_snes_vblank) > 1u || snap_get32(src, SNAP_O_snes_pending_frame) > 1u || cursor != t ||
       snap_get64(src, SNAP_O_snes_next_line_clock) <= t) return 0u;
   if (snap_get64(src, SNAP_O_snes_audio_epoch) > snap_get64(src, SNAP_O_snes_audio_clock) ||
@@ -274,12 +274,12 @@ static uint32_t snap_scheduler_ok(const uint8_t *src) {
   if (snap_get32(src, SNAP_O_snes_nmi_status) > 1u || snap_get32(src, SNAP_O_snes_irq_status) > 1u ||
       snap_get32(src, SNAP_O_snes_ack_pending) > 2u || snap_get32(src, SNAP_O_snes_h_timer) > 0x1FFu ||
       snap_get32(src, SNAP_O_snes_v_timer) > 0x1FFu) return 0u;
-  if (head >= XKQ_SNES_INPUT_QUEUE_CAP || count > XKQ_SNES_INPUT_QUEUE_CAP || has_last > 1u ||
-      snap_get32(src, SNAP_O_snes_pad_buttons) > XKQ_SNES_PAD_BUTTON_MASK ||
-      snap_get32(src, SNAP_O_snes_manual_latched) > XKQ_SNES_PAD_BUTTON_MASK || snap_get32(src, SNAP_O_snes_manual_index) > 17u ||
+  if (head >= SUPERFRIENDO_SNES_INPUT_QUEUE_CAP || count > SUPERFRIENDO_SNES_INPUT_QUEUE_CAP || has_last > 1u ||
+      snap_get32(src, SNAP_O_snes_pad_buttons) > SUPERFRIENDO_SNES_PAD_BUTTON_MASK ||
+      snap_get32(src, SNAP_O_snes_manual_latched) > SUPERFRIENDO_SNES_PAD_BUTTON_MASK || snap_get32(src, SNAP_O_snes_manual_index) > 17u ||
       snap_get32(src, SNAP_O_snes_manual_strobe) > 1u || snap_get32(src, SNAP_O_snes_pad_read_pending) > 1u ||
       snap_get32(src, SNAP_O_snes_auto_captured) > 0xFFFFu || snap_get32(src, SNAP_O_snes_auto_published) > 0xFFFFu ||
-      busy > 1u || last_at > XKQ_RUN_TARGET_MAX ||
+      busy > 1u || last_at > SUPERFRIENDO_RUN_TARGET_MAX ||
       (has_last == 0u && (last_at != 0u || count != 0u)) || (count != 0u && last_at < cursor) ||
       (start_at != 0u && (busy != 0u || end_at < start_at)) || (busy != 0u && (start_at != 0u || end_at == 0u)) ||
       (busy == 0u && start_at == 0u && end_at != 0u) || (start_at != 0u && start_at < cursor) ||
@@ -288,10 +288,10 @@ static uint32_t snap_scheduler_ok(const uint8_t *src) {
     uint64_t previous = 0u;
     uint32_t due = 0u;
     for (i = 0u; i < count; i++) {
-      uint32_t index = (head + i) % XKQ_SNES_INPUT_QUEUE_CAP;
+      uint32_t index = (head + i) % SUPERFRIENDO_SNES_INPUT_QUEUE_CAP;
       uint64_t event_at = snap_get64(src, SNAP_O_snes_input_at + 8u * index);
-      if (event_at > XKQ_RUN_TARGET_MAX || event_at < cursor ||
-          (snap_get32(src, SNAP_O_snes_input_state + 4u * index) & ~XKQ_SNES_PAD_BUTTON_MASK) != 0u ||
+      if (event_at > SUPERFRIENDO_RUN_TARGET_MAX || event_at < cursor ||
+          (snap_get32(src, SNAP_O_snes_input_state + 4u * index) & ~SUPERFRIENDO_SNES_PAD_BUTTON_MASK) != 0u ||
           (i != 0u && event_at < previous)) return 0u;
       previous = event_at;
       if (event_at <= t) due += 1u;
@@ -304,9 +304,9 @@ static uint32_t snap_scheduler_ok(const uint8_t *src) {
 /* System, beam, PPU, multiply/divide and HDMA rows (beam and PPU rows beyond preflight are in the table). */
 static uint32_t snap_device_words_ok(const uint8_t *src) {
   if (snap_get32(src, SNAP_O_flat_bytes) != 0u || snap_get32(src, SNAP_O_memsel) > 1u ||
-      snap_get32(src, SNAP_O_hold_owner) > XKQ_HOLD_EXT1 || snap_words_le(src, SNAP_O_latch_cpu, 4u, 0xFFu) == 0u ||
+      snap_get32(src, SNAP_O_hold_owner) > SUPERFRIENDO_HOLD_EXT1 || snap_words_le(src, SNAP_O_latch_cpu, 4u, 0xFFu) == 0u ||
       snap_get32(src, SNAP_O_probe_enabled) > 1u) return 0u;
-  if (snap_get32(src, SNAP_O_snes_field) > 1u || snap_get32(src, SNAP_O_snes_region) != XKQ_SNES_REGION_NTSC ||
+  if (snap_get32(src, SNAP_O_snes_field) > 1u || snap_get32(src, SNAP_O_snes_region) != SUPERFRIENDO_SNES_REGION_NTSC ||
       (snap_get32(src, SNAP_O_snes_nmitimen) & ~0xB1u) != 0u) return 0u;
   if (snap_get32(src, SNAP_O_snes_ppu_inidisp) > 0x8Fu ||
       snap_words_le(src, SNAP_O_snes_ppu_bgmode, 4u, 0xFFu) == 0u || snap_get32(src, SNAP_O_snes_ppu_vmain) > 0xFFu ||
@@ -327,7 +327,7 @@ static uint32_t snap_device_words_ok(const uint8_t *src) {
   if (snap_get32(src, SNAP_O_snes_wrmpya) > 0xFFu || snap_get32(src, SNAP_O_snes_wrdiv) > 0xFFFFu ||
       snap_get32(src, SNAP_O_snes_rddiv) > 0xFFFFu || snap_get32(src, SNAP_O_snes_rdmpy) > 0xFFFFu) return 0u;
   if (snap_get32(src, SNAP_O_snes_hdma_enable) > 0xFFu ||
-      snap_words_le(src, SNAP_O_snes_hdma_state, XKQ_SNES_DMA_CHANNELS, 3u) == 0u) return 0u;
+      snap_words_le(src, SNAP_O_snes_hdma_state, SUPERFRIENDO_SNES_DMA_CHANNELS, 3u) == 0u) return 0u;
   /* every audio sample needs at least 512 clocks of elapsed time (4000 samples per 2684659 clocks), so the total cannot exceed the clock */
   if (snap_get64(src, SNAP_O_snes_audio_samples_total) > snap_get64(src, SNAP_O_clock)) return 0u;
   return 1u;
@@ -339,17 +339,17 @@ static uint32_t snap_dma_ok(const uint8_t *src) {
   uint32_t active = snap_get32(src, SNAP_O_snes_dma_active);
   uint32_t channel = snap_get32(src, SNAP_O_snes_dma_channel);
   uint32_t c;
-  if (snap_words_le(src, SNAP_O_snes_dma_regs, XKQ_SNES_DMA_CHANNELS * XKQ_SNES_DMA_REGS, 0xFFu) == 0u ||
-      snap_words_le(src, SNAP_O_snes_dma_remaining, XKQ_SNES_DMA_CHANNELS, 65536u) == 0u || mask > 0xFFu || active > 1u ||
-      channel > XKQ_SNES_DMA_CHANNELS || snap_get32(src, SNAP_O_snes_dma_pattern_index) > 3u) return 0u;
+  if (snap_words_le(src, SNAP_O_snes_dma_regs, SUPERFRIENDO_SNES_DMA_CHANNELS * SUPERFRIENDO_SNES_DMA_REGS, 0xFFu) == 0u ||
+      snap_words_le(src, SNAP_O_snes_dma_remaining, SUPERFRIENDO_SNES_DMA_CHANNELS, 65536u) == 0u || mask > 0xFFu || active > 1u ||
+      channel > SUPERFRIENDO_SNES_DMA_CHANNELS || snap_get32(src, SNAP_O_snes_dma_pattern_index) > 3u) return 0u;
   if (active == 0u) return 1u;
-  if (channel >= XKQ_SNES_DMA_CHANNELS || (mask & (1u << channel)) == 0u) return 0u;
+  if (channel >= SUPERFRIENDO_SNES_DMA_CHANNELS || (mask & (1u << channel)) == 0u) return 0u;
   if (snap_get32(src, SNAP_O_snes_dma_pattern_index) >=
-      (uint32_t)k_snes_dma_pattern_length[snap_get32(src, SNAP_O_snes_dma_regs + 4u * (channel * XKQ_SNES_DMA_REGS)) & 7u]) return 0u;
-  for (c = 0u; c < XKQ_SNES_DMA_CHANNELS; c++) {
+      (uint32_t)k_snes_dma_pattern_length[snap_get32(src, SNAP_O_snes_dma_regs + 4u * (channel * SUPERFRIENDO_SNES_DMA_REGS)) & 7u]) return 0u;
+  for (c = 0u; c < SUPERFRIENDO_SNES_DMA_CHANNELS; c++) {
     uint32_t remaining = snap_get32(src, SNAP_O_snes_dma_remaining + 4u * c);
-    uint32_t count = snap_get32(src, SNAP_O_snes_dma_regs + 4u * (c * XKQ_SNES_DMA_REGS + 5u)) |
-                     (snap_get32(src, SNAP_O_snes_dma_regs + 4u * (c * XKQ_SNES_DMA_REGS + 6u)) << 8);
+    uint32_t count = snap_get32(src, SNAP_O_snes_dma_regs + 4u * (c * SUPERFRIENDO_SNES_DMA_REGS + 5u)) |
+                     (snap_get32(src, SNAP_O_snes_dma_regs + 4u * (c * SUPERFRIENDO_SNES_DMA_REGS + 6u)) << 8);
     if ((mask & (1u << c)) != 0u) {
       if (remaining == 0u || remaining > 65536u || (remaining & 0xFFFFu) != count) return 0u;
     } else if (remaining != 0u) {
@@ -363,8 +363,8 @@ static uint32_t snap_dma_ok(const uint8_t *src) {
 static uint32_t snap_audio_cpu_ok(const uint8_t *src) {
   uint32_t i;
   uint64_t total = snap_get64(src, SNAP_O_snes_audio_samples_total);
-  uint64_t target = total * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE +
-                    ((uint64_t)snap_get32(src, SNAP_O_snes_audio_remainder) * (uint64_t)XKQ_SNES_APU_SMP_PER_SAMPLE) /
+  uint64_t target = total * (uint64_t)SUPERFRIENDO_SNES_APU_SMP_PER_SAMPLE +
+                    ((uint64_t)snap_get32(src, SNAP_O_snes_audio_remainder) * (uint64_t)SUPERFRIENDO_SNES_APU_SMP_PER_SAMPLE) /
                         SNES_AUDIO_SAMPLE_DENOMINATOR;
   if (snap_get64(src, SNAP_O_snes_apu_cycles) < target) return 0u;
   if (src[SNAP_O_snes_spc_ctl + 1u] != 0u || (src[SNAP_O_snes_spc_ctl] & ~0x87u) != 0u || src[SNAP_O_snes_spc_dsp_wr_flag] > 1u ||
@@ -388,7 +388,7 @@ static uint32_t snap_audio_cpu_ok(const uint8_t *src) {
 
 static const char *snap_payload_check(const uint8_t *src) {
   if (snap_zero_bytes(src, SNAP_EXT_AT + 1u, 3u) == 0u) return "snapshot.reserved";
-  if (snap_get32(src, SNAP_CPU_AT + 52u) != XKQ_FAULT_NONE || snap_get32(src, SNAP_CPU_AT + 48u) != 0u) return "snapshot.fault";
+  if (snap_get32(src, SNAP_CPU_AT + 52u) != SUPERFRIENDO_FAULT_NONE || snap_get32(src, SNAP_CPU_AT + 48u) != 0u) return "snapshot.fault";
   if (cpu_state_ranges_ok(src + SNAP_CPU_AT) == 0u) return "snapshot.field";
   if (snap_get32(src, SNAP_FLAT_AT) != 0u) return "snapshot.field";
   if (snap_get32(src, SNAP_PAD0_AT) != 0u && snap_get32(src, SNAP_PAD0_AT) != 4u) return "snapshot.field";
@@ -406,12 +406,12 @@ static const char *snap_payload_check(const uint8_t *src) {
 }
 
 /* ---- commit pass: every serialized field on its own line, in write order; then the excluded-field resets ---- */
-static void snap_commit(xkq_core_sys *s, const uint8_t *src) {
+static void snap_commit(superfriendo_core_sys *s, const uint8_t *src) {
   uint32_t at = 0u;
   uint32_t i;
   uint32_t j;
-  xkq_core_spc700 *c = &s->snes_spc;
-  xkq_core_dsp *d = &s->snes_dsp;
+  superfriendo_core_spc700 *c = &s->snes_spc;
+  superfriendo_core_dsp *d = &s->snes_dsp;
   s->clock = snap_get64(src, at); at += 8u;
   s->accesses = snap_get64(src, at); at += 8u;
   s->hold_until = snap_get64(src, at); at += 8u;
@@ -457,7 +457,7 @@ static void snap_commit(xkq_core_sys *s, const uint8_t *src) {
   s->probe_base = snap_get32(src, at); at += 4u;
   s->probe_lfsr = snap_get32(src, at); at += 4u;
   s->probe_div = snap_get32(src, at); at += 4u;
-  at = snap_get_bytes(s->wram, src, at, XKQ_WRAM_BYTES);
+  at = snap_get_bytes(s->wram, src, at, SUPERFRIENDO_WRAM_BYTES);
   s->snes_enabled = (uint32_t)src[at]; at += 4u;
   s->snes_line = snap_get32(src, at); at += 4u;
   s->snes_horizontal = snap_get32(src, at); at += 4u;
@@ -487,8 +487,8 @@ static void snap_commit(xkq_core_sys *s, const uint8_t *src) {
   s->snes_input_applied = snap_get64(src, at); at += 8u;
   s->snes_auto_start_at = snap_get64(src, at); at += 8u;
   s->snes_auto_end_at = snap_get64(src, at); at += 8u;
-  for (i = 0u; i < XKQ_SNES_INPUT_QUEUE_CAP; i++) { s->snes_input_at[i] = snap_get64(src, at); at += 8u; }
-  for (i = 0u; i < XKQ_SNES_INPUT_QUEUE_CAP; i++) { s->snes_input_state[i] = snap_get32(src, at); at += 4u; }
+  for (i = 0u; i < SUPERFRIENDO_SNES_INPUT_QUEUE_CAP; i++) { s->snes_input_at[i] = snap_get64(src, at); at += 8u; }
+  for (i = 0u; i < SUPERFRIENDO_SNES_INPUT_QUEUE_CAP; i++) { s->snes_input_state[i] = snap_get32(src, at); at += 4u; }
   s->snes_input_reserved0 = snap_get32(src, at); at += 4u;
   s->snes_input_reserved = snap_get64(src, at); at += 8u;
   s->snes_input_reserved1 = snap_get64(src, at); at += 8u;
@@ -497,7 +497,7 @@ static void snap_commit(xkq_core_sys *s, const uint8_t *src) {
   s->snes_frame_clock = snap_get64(src, at); at += 8u;
   s->snes_frame_time = snap_get64(src, at); at += 8u;
   s->snes_frame_id = snap_get64(src, at); at += 8u;
-  at = snap_get_bytes(s->snes_framebuffer, src, at, XKQ_SNES_FRAME_BYTES);
+  at = snap_get_bytes(s->snes_framebuffer, src, at, SUPERFRIENDO_SNES_FRAME_BYTES);
   s->snes_ppu_inidisp = snap_get32(src, at); at += 4u;
   s->snes_ppu_bgmode = snap_get32(src, at); at += 4u;
   s->snes_ppu_bg1sc = snap_get32(src, at); at += 4u;
@@ -510,12 +510,12 @@ static void snap_commit(xkq_core_sys *s, const uint8_t *src) {
   s->snes_ppu_cgram_read_high = snap_get32(src, at); at += 4u;
   s->snes_ppu_tm = snap_get32(src, at); at += 4u;
   s->snes_ppu_read_pending = snap_get32(src, at); at += 4u;
-  at = snap_get_bytes(s->snes_vram, src, at, XKQ_SNES_PPU_VRAM_BYTES);
-  at = snap_get_bytes(s->snes_cgram, src, at, XKQ_SNES_PPU_CGRAM_BYTES);
-  for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) {
-    for (j = 0u; j < XKQ_SNES_DMA_REGS; j++) { s->snes_dma_regs[i][j] = snap_get32(src, at); at += 4u; }
+  at = snap_get_bytes(s->snes_vram, src, at, SUPERFRIENDO_SNES_PPU_VRAM_BYTES);
+  at = snap_get_bytes(s->snes_cgram, src, at, SUPERFRIENDO_SNES_PPU_CGRAM_BYTES);
+  for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) {
+    for (j = 0u; j < SUPERFRIENDO_SNES_DMA_REGS; j++) { s->snes_dma_regs[i][j] = snap_get32(src, at); at += 4u; }
   }
-  for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) { s->snes_dma_remaining[i] = snap_get32(src, at); at += 4u; }
+  for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) { s->snes_dma_remaining[i] = snap_get32(src, at); at += 4u; }
   s->snes_dma_pending_mask = snap_get32(src, at); at += 4u;
   s->snes_dma_active = snap_get32(src, at); at += 4u;
   s->snes_dma_channel = snap_get32(src, at); at += 4u;
@@ -547,7 +547,7 @@ static void snap_commit(xkq_core_sys *s, const uint8_t *src) {
   for (i = 0u; i < 4u; i++) { s->snes_ppu_hofs[i] = snap_get32(src, at); at += 4u; }
   for (i = 0u; i < 4u; i++) { s->snes_ppu_vofs[i] = snap_get32(src, at); at += 4u; }
   s->snes_ppu_log_count = snap_get32(src, at); at += 4u;
-  for (i = 0u; i < XKQ_SNES_PPU_LOG_ENTRIES; i++) {
+  for (i = 0u; i < SUPERFRIENDO_SNES_PPU_LOG_ENTRIES; i++) {
     s->snes_ppu_log[i][0] = snap_get32(src, at); at += 4u;
     s->snes_ppu_log[i][1] = snap_get32(src, at); at += 4u;
   }
@@ -573,10 +573,10 @@ static void snap_commit(xkq_core_sys *s, const uint8_t *src) {
   s->snes_ppu_mosaic = snap_get32(src, at); at += 4u;
   for (i = 0u; i < 2u; i++) { s->snes_ppu2_reserved[i] = snap_get32(src, at); at += 4u; }
   s->snes_hdma_enable = snap_get32(src, at); at += 4u;
-  for (i = 0u; i < XKQ_SNES_DMA_CHANNELS; i++) { s->snes_hdma_state[i] = snap_get32(src, at); at += 4u; }
+  for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) { s->snes_hdma_state[i] = snap_get32(src, at); at += 4u; }
   for (i = 0u; i < 3u; i++) { s->snes_hdma_reserved[i] = snap_get32(src, at); at += 4u; }
-  at = snap_get_bytes(s->snes_oam, src, at, XKQ_SNES_OAM_BYTES);
-  at = snap_get_bytes(s->snes_work_frame, src, at, XKQ_SNES_FRAME_BYTES);
+  at = snap_get_bytes(s->snes_oam, src, at, SUPERFRIENDO_SNES_OAM_BYTES);
+  at = snap_get_bytes(s->snes_work_frame, src, at, SUPERFRIENDO_SNES_FRAME_BYTES);
   /* SPC700 */
   c->pc = (uint16_t)snap_get16(src, at); at += 2u;
   c->ctl = src[at]; at += 1u;
@@ -627,9 +627,9 @@ static void snap_commit(xkq_core_sys *s, const uint8_t *src) {
   d->noise = snap_get32(src, at); at += 4u;
   s->snes_apu_cycles = snap_get64(src, at); at += 8u;
   s->snes_apu_dsp_n = snap_get64(src, at); at += 8u;
-  at = snap_get_bytes(s->snes_audio_ring, src, at, XKQ_SNES_APU_RING_SAMPLES * 4u);
-  /* Excluded fields back to their xkq_core_sys_init values (a restore into a used machine overwrites nothing else). */
-  for (i = 0u; i < XKQ_TRACE_RECORDS; i++) {
+  at = snap_get_bytes(s->snes_audio_ring, src, at, SUPERFRIENDO_SNES_APU_RING_SAMPLES * 4u);
+  /* Excluded fields back to their superfriendo_core_sys_init values (a restore into a used machine overwrites nothing else). */
+  for (i = 0u; i < SUPERFRIENDO_TRACE_RECORDS; i++) {
     s->trace[i].t_start = 0u;
     s->trace[i].w0 = 0u;
     s->trace[i].w1 = 0u;
@@ -662,9 +662,9 @@ static void snap_commit(xkq_core_sys *s, const uint8_t *src) {
   s->fault_pad[3] = 0u;
 }
 
-const char *xkq_core_sys_read_state(xkq_core_sys *s, const uint8_t *src, uint32_t len) {
+const char *superfriendo_core_sys_read_state(superfriendo_core_sys *s, const uint8_t *src, uint32_t len) {
   const char *refusal;
-  if (s == (xkq_core_sys *)0 || src == (const uint8_t *)0 || len != XKQ_SNES_STATE_BYTES) return "snapshot.length";
+  if (s == (superfriendo_core_sys *)0 || src == (const uint8_t *)0 || len != SUPERFRIENDO_SNES_STATE_BYTES) return "snapshot.length";
   refusal = snap_payload_check(src);
   if (refusal != (const char *)0) return refusal;
   snap_commit(s, src);
@@ -674,88 +674,88 @@ const char *xkq_core_sys_read_state(xkq_core_sys *s, const uint8_t *src, uint32_
 /* Snapshot gate (B3, D-07): a snapshot exists for the LoROM no-battery profile only. A cart profile with another mapping is
  * refused as snapshot.profile and the battery profile as snapshot.sram-unsupported (a snapshot would omit cartridge RAM), before
  * any size query, by the facade and again by the core writer and restore. */
-const char *xkq_core_snes_snapshot_refusal(const xkq_core_snes *snes) {
-  if (snes == (const xkq_core_snes *)0) return "snapshot.profile";
+const char *superfriendo_core_snes_snapshot_refusal(const superfriendo_core_snes *snes) {
+  if (snes == (const superfriendo_core_snes *)0) return "snapshot.profile";
   if (snes->cart.mapping != 0u) return "snapshot.profile";
   if (snes->cart.sram_allowed != 0u) return "snapshot.sram-unsupported";
   return (const char *)0;
 }
 
-uint32_t xkq_core_snes_snapshot_write(const xkq_core_snes *snes, uint32_t advanced, uint32_t last_audio_samples,
+uint32_t superfriendo_core_snes_snapshot_write(const superfriendo_core_snes *snes, uint32_t advanced, uint32_t last_audio_samples,
                                       uint64_t last_master_delta, uint8_t *dst, uint32_t cap, const char **refusal_out) {
   uint32_t i;
   uint32_t at;
   const char *why = (const char *)0;
-  if (snes == (const xkq_core_snes *)0 || dst == (uint8_t *)0 || refusal_out == (const char **)0) return 0u;
-  if (xkq_core_snes_snapshot_refusal(snes) != (const char *)0) {
-    *refusal_out = xkq_core_snes_snapshot_refusal(snes);
+  if (snes == (const superfriendo_core_snes *)0 || dst == (uint8_t *)0 || refusal_out == (const char **)0) return 0u;
+  if (superfriendo_core_snes_snapshot_refusal(snes) != (const char *)0) {
+    *refusal_out = superfriendo_core_snes_snapshot_refusal(snes);
     return 0u;
   }
   if (snes->state.snes_enabled == 0u) why = "snapshot.profile";
-  else if (snes->state.fault != XKQ_FAULT_NONE) why = "snapshot.fault";
-  else if (snes->rom.bytes == (const uint8_t *)0 || snes->rom.byte_count < XKQ_SNES_ROM_MIN_BYTES) why = "snapshot.content";
-  else if (cap < XKQ_SNAPSHOT_BYTES) why = "snapshot.length";
+  else if (snes->state.fault != SUPERFRIENDO_FAULT_NONE) why = "snapshot.fault";
+  else if (snes->rom.bytes == (const uint8_t *)0 || snes->rom.byte_count < SUPERFRIENDO_SNES_ROM_MIN_BYTES) why = "snapshot.content";
+  else if (cap < SUPERFRIENDO_SNAPSHOT_BYTES) why = "snapshot.length";
   if (why != (const char *)0) {
     *refusal_out = why;
     return 0u;
   }
   for (i = 0u; i < 4u; i++) dst[i] = k_snap_magic[i];
-  dst[SNAP_H_VERSION] = (uint8_t)XKQ_SNAPSHOT_VERSION;
+  dst[SNAP_H_VERSION] = (uint8_t)SUPERFRIENDO_SNAPSHOT_VERSION;
   for (i = 0u; i < 3u; i++) dst[SNAP_H_ZERO + i] = 0u;
-  at = sched_put32(dst, SNAP_H_HEADER_LEN, XKQ_SNAPSHOT_HEADER_BYTES);
-  for (i = 0u; i < XKQ_SNAPSHOT_PROFILE_BYTES; i++) dst[SNAP_H_PROFILE + i] = k_snap_profile[i];
+  at = sched_put32(dst, SNAP_H_HEADER_LEN, SUPERFRIENDO_SNAPSHOT_HEADER_BYTES);
+  for (i = 0u; i < SUPERFRIENDO_SNAPSHOT_PROFILE_BYTES; i++) dst[SNAP_H_PROFILE + i] = k_snap_profile[i];
   at = sched_put32(dst, SNAP_H_CONTENT_SIZE, snes->rom.byte_count);
-  at = sched_put32(dst, SNAP_H_CONTENT_CRC, xkq_core_crc32c(snes->rom.bytes, snes->rom.byte_count));
+  at = sched_put32(dst, SNAP_H_CONTENT_CRC, superfriendo_core_crc32c(snes->rom.bytes, snes->rom.byte_count));
   at = sched_put32(dst, SNAP_H_ADVANCED, advanced);
   at = sched_put32(dst, SNAP_H_LAST_AUDIO, last_audio_samples);
   at = sched_put64(dst, SNAP_H_LAST_DELTA, last_master_delta);
-  at = sched_put32(dst, SNAP_H_PAYLOAD_LEN, XKQ_SNES_STATE_BYTES);
-  if (at != XKQ_SNAPSHOT_HEADER_BYTES ||
-      xkq_core_sys_write_state(&snes->state, dst + XKQ_SNAPSHOT_HEADER_BYTES, cap - XKQ_SNAPSHOT_HEADER_BYTES) !=
-          XKQ_SNES_STATE_BYTES) {
+  at = sched_put32(dst, SNAP_H_PAYLOAD_LEN, SUPERFRIENDO_SNES_STATE_BYTES);
+  if (at != SUPERFRIENDO_SNAPSHOT_HEADER_BYTES ||
+      superfriendo_core_sys_write_state(&snes->state, dst + SUPERFRIENDO_SNAPSHOT_HEADER_BYTES, cap - SUPERFRIENDO_SNAPSHOT_HEADER_BYTES) !=
+          SUPERFRIENDO_SNES_STATE_BYTES) {
     *refusal_out = "snapshot.length";
     return 0u;
   }
-  at = XKQ_SNAPSHOT_HEADER_BYTES + XKQ_SNES_STATE_BYTES;
-  (void)sched_put32(dst, at, xkq_core_crc32c(dst, at));
-  return XKQ_SNAPSHOT_BYTES;
+  at = SUPERFRIENDO_SNAPSHOT_HEADER_BYTES + SUPERFRIENDO_SNES_STATE_BYTES;
+  (void)sched_put32(dst, at, superfriendo_core_crc32c(dst, at));
+  return SUPERFRIENDO_SNAPSHOT_BYTES;
 }
 
-const char *xkq_core_snes_snapshot_restore(xkq_core_snes *snes, const uint8_t *bytes, uint32_t size,
+const char *superfriendo_core_snes_snapshot_restore(superfriendo_core_snes *snes, const uint8_t *bytes, uint32_t size,
                                            uint32_t *advanced_out, uint32_t *last_audio_samples_out,
                                            uint64_t *last_master_delta_out) {
   const char *refusal;
   uint32_t i;
-  if (snes == (xkq_core_snes *)0 || bytes == (const uint8_t *)0 || advanced_out == (uint32_t *)0 ||
+  if (snes == (superfriendo_core_snes *)0 || bytes == (const uint8_t *)0 || advanced_out == (uint32_t *)0 ||
       last_audio_samples_out == (uint32_t *)0 || last_master_delta_out == (uint64_t *)0) return "snapshot.length";
-  if (xkq_core_snes_snapshot_refusal(snes) != (const char *)0) return xkq_core_snes_snapshot_refusal(snes);
-  if (size > XKQ_SNAPSHOT_BYTES) return "snapshot.trailing";
-  if (size < XKQ_SNAPSHOT_BYTES) return "snapshot.length";
-  if (snap_get32(bytes, XKQ_SNAPSHOT_BYTES - XKQ_SNAPSHOT_TRAILER_BYTES) !=
-      xkq_core_crc32c(bytes, XKQ_SNAPSHOT_BYTES - XKQ_SNAPSHOT_TRAILER_BYTES)) return "snapshot.crc";
+  if (superfriendo_core_snes_snapshot_refusal(snes) != (const char *)0) return superfriendo_core_snes_snapshot_refusal(snes);
+  if (size > SUPERFRIENDO_SNAPSHOT_BYTES) return "snapshot.trailing";
+  if (size < SUPERFRIENDO_SNAPSHOT_BYTES) return "snapshot.length";
+  if (snap_get32(bytes, SUPERFRIENDO_SNAPSHOT_BYTES - SUPERFRIENDO_SNAPSHOT_TRAILER_BYTES) !=
+      superfriendo_core_crc32c(bytes, SUPERFRIENDO_SNAPSHOT_BYTES - SUPERFRIENDO_SNAPSHOT_TRAILER_BYTES)) return "snapshot.crc";
   for (i = 0u; i < 4u; i++) {
     if (bytes[i] != k_snap_magic[i]) return "snapshot.magic";
   }
-  if (bytes[SNAP_H_VERSION] != (uint8_t)XKQ_SNAPSHOT_VERSION) return "snapshot.version";
-  if (snap_get32(bytes, SNAP_H_HEADER_LEN) != XKQ_SNAPSHOT_HEADER_BYTES ||
-      snap_get32(bytes, SNAP_H_PAYLOAD_LEN) != XKQ_SNES_STATE_BYTES) return "snapshot.length";
+  if (bytes[SNAP_H_VERSION] != (uint8_t)SUPERFRIENDO_SNAPSHOT_VERSION) return "snapshot.version";
+  if (snap_get32(bytes, SNAP_H_HEADER_LEN) != SUPERFRIENDO_SNAPSHOT_HEADER_BYTES ||
+      snap_get32(bytes, SNAP_H_PAYLOAD_LEN) != SUPERFRIENDO_SNES_STATE_BYTES) return "snapshot.length";
   if (snap_zero_bytes(bytes, SNAP_H_ZERO, 3u) == 0u) return "snapshot.reserved";
-  for (i = 0u; i < XKQ_SNAPSHOT_PROFILE_BYTES; i++) {
+  for (i = 0u; i < SUPERFRIENDO_SNAPSHOT_PROFILE_BYTES; i++) {
     if (bytes[SNAP_H_PROFILE + i] != k_snap_profile[i]) return "snapshot.profile";
   }
   if (snes->state.snes_enabled == 0u || snes->rom.bytes == (const uint8_t *)0 ||
       snap_get32(bytes, SNAP_H_CONTENT_SIZE) != snes->rom.byte_count ||
-      snap_get32(bytes, SNAP_H_CONTENT_CRC) != xkq_core_crc32c(snes->rom.bytes, snes->rom.byte_count)) return "snapshot.content";
-  refusal = snap_payload_check(bytes + XKQ_SNAPSHOT_HEADER_BYTES);
+      snap_get32(bytes, SNAP_H_CONTENT_CRC) != superfriendo_core_crc32c(snes->rom.bytes, snes->rom.byte_count)) return "snapshot.content";
+  refusal = snap_payload_check(bytes + SUPERFRIENDO_SNAPSHOT_HEADER_BYTES);
   if (refusal != (const char *)0) return refusal;
-  /* facade-only scalars (facade.c: advanced gates xkq_read_video and xkq_read_audio; last_audio_samples is a ring read of at most
+  /* facade-only scalars (facade.c: advanced gates superfriendo_read_video and superfriendo_read_audio; last_audio_samples is a ring read of at most
    * 8192 samples that all exist; last_master_delta is a part of the clock): validated against the payload, then returned */
   if (snap_get32(bytes, SNAP_H_ADVANCED) > 1u ||
-      (snap_get32(bytes, SNAP_H_ADVANCED) == 1u) != (snap_get64(bytes, XKQ_SNAPSHOT_HEADER_BYTES + SNAP_O_clock) > 0u) ||
-      snap_get32(bytes, SNAP_H_LAST_AUDIO) > XKQ_SNES_APU_RING_SAMPLES ||
-      (uint64_t)snap_get32(bytes, SNAP_H_LAST_AUDIO) > snap_get64(bytes, XKQ_SNAPSHOT_HEADER_BYTES + SNAP_O_snes_audio_samples_total) ||
-      snap_get64(bytes, SNAP_H_LAST_DELTA) > snap_get64(bytes, XKQ_SNAPSHOT_HEADER_BYTES + SNAP_O_clock)) return "snapshot.facade";
-  snap_commit(&snes->state, bytes + XKQ_SNAPSHOT_HEADER_BYTES);
+      (snap_get32(bytes, SNAP_H_ADVANCED) == 1u) != (snap_get64(bytes, SUPERFRIENDO_SNAPSHOT_HEADER_BYTES + SNAP_O_clock) > 0u) ||
+      snap_get32(bytes, SNAP_H_LAST_AUDIO) > SUPERFRIENDO_SNES_APU_RING_SAMPLES ||
+      (uint64_t)snap_get32(bytes, SNAP_H_LAST_AUDIO) > snap_get64(bytes, SUPERFRIENDO_SNAPSHOT_HEADER_BYTES + SNAP_O_snes_audio_samples_total) ||
+      snap_get64(bytes, SNAP_H_LAST_DELTA) > snap_get64(bytes, SUPERFRIENDO_SNAPSHOT_HEADER_BYTES + SNAP_O_clock)) return "snapshot.facade";
+  snap_commit(&snes->state, bytes + SUPERFRIENDO_SNAPSHOT_HEADER_BYTES);
   *advanced_out = snap_get32(bytes, SNAP_H_ADVANCED);
   *last_audio_samples_out = snap_get32(bytes, SNAP_H_LAST_AUDIO);
   *last_master_delta_out = snap_get64(bytes, SNAP_H_LAST_DELTA);

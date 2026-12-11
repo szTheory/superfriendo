@@ -18,8 +18,8 @@
  * Every refusal is a static string of the form "recording.ID"; success is NULL. A refusal
  * means no run is started.
  */
-#ifndef XKQ_RECORDING_H
-#define XKQ_RECORDING_H
+#ifndef SUPERFRIENDO_RECORDING_H
+#define SUPERFRIENDO_RECORDING_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -56,4 +56,4 @@ const char *rec_check_content(const rec_recording *r, const uint8_t *bytes, size
 /* Content identity digest: delegates to the harness SHA-256 helper (consumer/sha256.c). */
 void rec_sha256(const uint8_t *data, size_t len, uint8_t out[32]);
 
-#endif /* XKQ_RECORDING_H */
+#endif /* SUPERFRIENDO_RECORDING_H */

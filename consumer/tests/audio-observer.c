@@ -1,6 +1,6 @@
 /*
  * Original, synthetic audio-observer controls. These exercise the same expectation
- * seam used by xkq-replay; they do not model or claim machine audio production.
+ * seam used by superfriendo-replay; they do not model or claim machine audio production.
  */
 #include "expect.h"
 
@@ -43,8 +43,8 @@ static int load_expectations(expect *e, const char *text) {
   return expect_parse(e, text, strlen(text)) == NULL;
 }
 
-static xkq_audio_desc audio_desc(uint32_t samples) {
-  xkq_audio_desc d = {44100u, 2u, XKQ_AUDIO_FORMAT_S16LE_STEREO, samples, 0u};
+static superfriendo_audio_desc audio_desc(uint32_t samples) {
+  superfriendo_audio_desc d = {44100u, 2u, SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO, samples, 0u};
   return d;
 }
 
@@ -95,7 +95,7 @@ static int test_clean_signal(void) {
   static const expected_line expected[] = {
       {"signal-samples", 1}, {"signal-nonzero", 1}, {"signal-sign-change", 1}, {"signal-distinct", 1}};
   expect e;
-  xkq_audio_desc d = audio_desc(4u);
+  superfriendo_audio_desc d = audio_desc(4u);
   int pass = load_expectations(&e, assertions) &&
              expect_audio_chunk(&e, 0u, &d, changing_signal, sizeof changing_signal) == NULL;
   if (pass) pass = evaluate_exact(&e, expected, sizeof expected / sizeof expected[0]);
@@ -112,7 +112,7 @@ static int test_equal_count_silence(void) {
   static const expected_line expected[] = {
       {"signal-samples", 1}, {"signal-nonzero", 0}, {"signal-sign-change", 0}, {"signal-distinct", 0}};
   expect e;
-  xkq_audio_desc d = audio_desc(4u);
+  superfriendo_audio_desc d = audio_desc(4u);
   int pass = load_expectations(&e, assertions) &&
              expect_audio_chunk(&e, 0u, &d, silent_signal, sizeof silent_signal) == NULL;
   if (pass) pass = evaluate_exact(&e, expected, sizeof expected / sizeof expected[0]);
@@ -129,7 +129,7 @@ static int test_constant_nonzero_stuck(void) {
   static const expected_line expected[] = {
       {"signal-samples", 1}, {"signal-nonzero", 1}, {"signal-sign-change", 0}, {"signal-distinct", 0}};
   expect e;
-  xkq_audio_desc d = audio_desc(4u);
+  superfriendo_audio_desc d = audio_desc(4u);
   int pass = load_expectations(&e, assertions) &&
              expect_audio_chunk(&e, 0u, &d, stuck_signal, sizeof stuck_signal) == NULL;
   if (pass) pass = evaluate_exact(&e, expected, sizeof expected / sizeof expected[0]);
@@ -146,7 +146,7 @@ static int test_missing_chunk(void) {
   static const expected_line expected[] = {
       {"signal-chunks", 0}, {"first-chunk", 1}, {"second-chunk", 0}, {"signal-total", 0}};
   expect e;
-  xkq_audio_desc d = audio_desc(4u);
+  superfriendo_audio_desc d = audio_desc(4u);
   int pass = load_expectations(&e, assertions) &&
              expect_audio_chunk(&e, 0u, &d, changing_signal, sizeof changing_signal) == NULL;
   if (pass) pass = evaluate_exact(&e, expected, sizeof expected / sizeof expected[0]);
@@ -154,7 +154,7 @@ static int test_missing_chunk(void) {
   return pass;
 }
 
-static int test_refusal_case(const char *name, const xkq_audio_desc *d, const uint8_t *data, uint32_t len,
+static int test_refusal_case(const char *name, const superfriendo_audio_desc *d, const uint8_t *data, uint32_t len,
                              const char *expected_reason) {
   expect e;
   const char *reason;
@@ -174,19 +174,19 @@ static int test_null_descriptor(void) {
 }
 
 static int test_null_nonzero_payload(void) {
-  xkq_audio_desc d = audio_desc(1u);
+  superfriendo_audio_desc d = audio_desc(1u);
   return test_refusal_case("null-nonzero-payload-refused", &d, NULL, 4u, "audio-payload");
 }
 
 static int test_malformed_format(void) {
-  xkq_audio_desc d = audio_desc(4u);
+  superfriendo_audio_desc d = audio_desc(4u);
   d.format = 99u;
   return test_refusal_case("malformed-format-refused", &d, changing_signal, sizeof changing_signal,
                            "audio-format");
 }
 
 static int test_malformed_channels(void) {
-  xkq_audio_desc d = audio_desc(4u);
+  superfriendo_audio_desc d = audio_desc(4u);
   d.channels = 1u;
   return test_refusal_case("malformed-channels-refused", &d, changing_signal, sizeof changing_signal,
                            "audio-channels");
@@ -194,18 +194,18 @@ static int test_malformed_channels(void) {
 
 static int test_misaligned_payload(void) {
   static const uint8_t bytes[3] = {0xe8, 0x03, 0x18};
-  xkq_audio_desc d = audio_desc(0u);
+  superfriendo_audio_desc d = audio_desc(0u);
   return test_refusal_case("misaligned-payload-refused", &d, bytes, sizeof bytes, "audio-payload");
 }
 
 static int test_truncated_payload(void) {
-  xkq_audio_desc d = audio_desc(4u);
+  superfriendo_audio_desc d = audio_desc(4u);
   return test_refusal_case("truncated-payload-refused", &d, changing_signal, sizeof changing_signal - 4u,
                            "audio-truncated");
 }
 
 static int test_wrong_descriptor_count(void) {
-  xkq_audio_desc d = audio_desc(3u);
+  superfriendo_audio_desc d = audio_desc(3u);
   return test_refusal_case("wrong-descriptor-count-refused", &d, changing_signal, sizeof changing_signal,
                            "audio-count");
 }
@@ -216,7 +216,7 @@ static int test_zero_null_is_not_signal(void) {
       "assert signal-nonzero audio.f0.nonzero >= 1\n";
   static const expected_line expected[] = {{"zero-samples", 1}, {"signal-nonzero", 0}};
   expect e;
-  xkq_audio_desc d = audio_desc(0u);
+  superfriendo_audio_desc d = audio_desc(0u);
   int pass = load_expectations(&e, assertions) && expect_audio_chunk(&e, 0u, &d, NULL, 0u) == NULL;
   if (pass) pass = evaluate_exact(&e, expected, sizeof expected / sizeof expected[0]);
   report_test("zero-null-valid-but-not-signal", pass);
@@ -225,7 +225,7 @@ static int test_zero_null_is_not_signal(void) {
 
 static int test_sample_total_overflow(void) {
   expect e;
-  xkq_audio_desc d = audio_desc(1u);
+  superfriendo_audio_desc d = audio_desc(1u);
   const char *reason;
   expect_init(&e);
   e.audio_samples_total = UINT64_MAX;
@@ -241,7 +241,7 @@ static int test_sample_total_overflow(void) {
 
 static int test_nonzero_total_overflow(void) {
   expect e;
-  xkq_audio_desc d = audio_desc(1u);
+  superfriendo_audio_desc d = audio_desc(1u);
   const char *reason;
   expect_init(&e);
   e.audio_nonzero_total = UINT64_MAX;
@@ -257,7 +257,7 @@ static int test_nonzero_total_overflow(void) {
 
 static int test_chunk_total_overflow(void) {
   expect e;
-  xkq_audio_desc d = audio_desc(0u);
+  superfriendo_audio_desc d = audio_desc(0u);
   const char *reason;
   expect_init(&e);
   e.audio_chunks = UINT64_MAX;
@@ -273,7 +273,7 @@ static int test_chunk_total_overflow(void) {
 
 static int test_repeated_index_refused(void) {
   expect e;
-  xkq_audio_desc d = audio_desc(4u);
+  superfriendo_audio_desc d = audio_desc(4u);
   const char *repeat_reason;
   const char *next_reason;
   int pass;
@@ -297,7 +297,7 @@ int main(int argc, char **argv) {
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--bypass-evaluator") == 0) bypass_evaluator = 1;
     else if (strcmp(argv[i], "--selftest") != 0) {
-      fprintf(stderr, "usage: xkq-audio-observer [--selftest|--bypass-evaluator]\n");
+      fprintf(stderr, "usage: superfriendo-audio-observer [--selftest|--bypass-evaluator]\n");
       return 2;
     }
   }

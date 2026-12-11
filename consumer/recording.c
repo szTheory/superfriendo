@@ -3,7 +3,7 @@
  * Harness side only: nothing in c/core or c/facade includes or links this file.
  * See recording.h for the grammar. One mutation of a good recording yields exactly one id.
  *
- * Profile units are checked by xkq-replay after parsing: diag-l0 uses `tick`, S0 uses `master-clock`.
+ * Profile units are checked by superfriendo-replay after parsing: diag-l0 uses `tick`, S0 uses `master-clock`.
  * `end` is an exclusive requested horizon, not a promise that an atomic S0 instruction stops there.
  * Check order: file size, CR (crlf), line 1 (magic, version), stray bytes, header lines one
  * at a time (unknown key, duplicate, value shape), the `---` separator (missing keys, key
