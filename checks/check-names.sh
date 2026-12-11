@@ -50,8 +50,10 @@ RET_U="X""K""Q"
 # ---------------------------------------------------------------- retired-token scan (names.retired-token)
 # retired_scan ROOT SETFILE : prints one `PATH<TAB>names.retired-token<TAB>DETAIL` line per leaking tracked file.
 # The frozen wire and artifact literals are stripped before the search: the content/recording/save/SRAM magics,
-# their file extensions, the ROM-title constants embedded in the generated diagnostic ROMs, and the historical
-# repository form. The history paths below are provenance and stay as written.
+# their file extensions, the ROM-title constants embedded in the generated diagnostic ROMs, the historical
+# repository form, and the exact historical evidence path a rights disposition must keep (AGENTS.md: a
+# disposition matches the exact blob hash, path, line and literal). The history paths below are provenance and
+# stay as written.
 retired_scan() {
   local root=$1 set=$2 f
   while IFS= read -r f; do
@@ -70,6 +72,7 @@ retired_scan() {
         -e "s/\\.${RET_L}s//g" \
         -e "s/\\.${RET_L}b//g" \
         -e "s#szTheory/${RET_L}# #g" \
+        -e "s#evidence/${RET_L}_libretro\\.dylib# #g" \
         -e "s/${RET_U} S0 DIAGNOSTIC//g" \
         -e "s/${RET_U} CART HIROM DIAG//g" \
         -e "s/${RET_U} CART SRAM DIAG//g" \
