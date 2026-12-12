@@ -170,3 +170,64 @@ static void case_ppu_mode4_direct_color(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-04: Mode 5 forced hires BG1 4bpp (main) and BG2 2bpp (sub) at the left 256 hires columns ----
+ * Scene: BGMODE=$05, TM=$01 (BG1 main), TS=$02 (BG2 sub), BG1SC=$00, BG2SC=$04, BG12NBA=$32 (BG1 chars
+ * $4000, BG2 chars $6000), all scroll zero, backdrop CGRAM 0 = 0x4000. BG1 map all tile 1 palette 1
+ * (0x0401); word $0001 (row 0 col 1) = tile 2 palette 1 (0x0402). BG2 map all tile 1 palette 2 (0x0801).
+ * BG1 4bpp tiles: 1 solid 2 -> palette 1 -> CGRAM 18 WHITE, 2 solid 3 -> CGRAM 19 GREEN. BG2 2bpp tile 1
+ * solid 1 -> palette 2 -> CGRAM 9 RED.
+ *
+ * Hand derivation (model column x is hires column x, source column x>>1, even = sub, odd = main; a Mode 5
+ * tile spans 16 model columns, tile column = source>>3):
+ *   (0,4) even -> sub BG2 source 0 -> map col 0 tile 1 pixel 1 palette 2 -> CGRAM 9 RED.
+ *   (1,4) odd -> main BG1 source 0 -> map col 0 tile 1 pixel 2 palette 1 -> CGRAM 18 WHITE.
+ *   (2,4) RED, (3,4) WHITE.
+ *   (16,4) even -> sub BG2 source 8 -> map col 1 tile 1 -> RED.
+ *   (17,4) odd -> main BG1 source 8 -> map col 1 word $0001 tile 2 pixel 3 palette 1 -> CGRAM 19 GREEN.
+ * Controls: clearing TS.1 makes the even (sub) columns the backdrop while the odd (main) columns keep BG1;
+ * clearing TM.0 makes the odd columns the backdrop while the even columns keep BG2. Each control changes a
+ * different parity for its own reason. The 256x224 frame represents the left 256 of the 512 hires columns;
+ * the right 256 hires columns (source 128..255) are not represented.
+ */
+static void case_ppu_mode5_hires(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = ppu_modes23_machine(0x05u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
+  pw(s, 0x2Du, 0x02u); /* TS: BG2 on the subscreen */
+  cg_put(s, 9u, COL_RED);
+  cg_put(s, 18u, COL_WHITE);
+  cg_put(s, 19u, COL_GREEN);
+  tile_solid(s, 0x4000u, 1u, 4u, 2u); /* BG1 main tile 1 solid pixel 2 -> palette 1 -> CGRAM 18 */
+  tile_solid(s, 0x4000u, 2u, 4u, 3u); /* BG1 main tile 2 solid pixel 3 -> palette 1 -> CGRAM 19 */
+  tile_solid(s, 0x6000u, 1u, 2u, 1u); /* BG2 sub tile 1 solid pixel 1 -> palette 2 -> CGRAM 9 */
+  ppu_map_fill(s, 0x0000u, 0x0401u, 1024u); /* BG1: all tile 1 palette 1 */
+  ppu_map_fill(s, 0x0400u, 0x0801u, 1024u); /* BG2: all tile 1 palette 2 */
+  vram_put(s, 0x0001u, 0x02u, 0x04u); /* BG1 row 0 col 1: 0x0402 (tile 2 palette 1) */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 0u, 4u) == COL_RED);   /* even -> sub BG2 -> CGRAM 9 */
+  CHECK(ppu_pixel(s, 1u, 4u) == COL_WHITE); /* odd -> main BG1 -> CGRAM 18 */
+  CHECK(ppu_pixel(s, 2u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 3u, 4u) == COL_WHITE);
+  CHECK(ppu_pixel(s, 16u, 4u) == COL_RED);   /* source 8 -> BG2 tile col 1 -> RED */
+  CHECK(ppu_pixel(s, 17u, 4u) == COL_GREEN); /* source 8 -> BG1 tile col 1 tile 2 -> GREEN */
+  /* Control: clear TS.1 -> the even (sub) columns fall back to the backdrop; the odd (main) columns keep BG1. */
+  pw(s, 0x2Du, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 4u) == 0x4000u);
+  CHECK(ppu_pixel(s, 1u, 4u) == COL_WHITE);
+  /* Control: restore TS, clear TM.0 -> the odd (main) columns fall back to the backdrop; the even keep BG2. */
+  pw(s, 0x2Du, 0x02u);
+  pw(s, 0x2Cu, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 1u, 4u) == 0x4000u);
+  /* Restore TM.0 -> both parities render again. */
+  pw(s, 0x2Cu, 0x01u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 1u, 4u) == COL_WHITE);
+  free(snes);
+  free(image);
+}

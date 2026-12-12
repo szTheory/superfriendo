@@ -1502,11 +1502,66 @@ static uint32_t snes_m4_compose(const superfriendo_core_sys *s, uint32_t x, uint
   return best_index | (best_layer << 8) | (best_group << 11);
 }
 
+/* ---- plan 46-01: Mode 5 forced hires BG1 4bpp (main) and BG2 2bpp (sub) (MODE-04) ----
+ * Documented basis (snes.nesdev.org/wiki/Backgrounds; snes.nesdev.org/wiki/PPU_registers; ares dac.cpp): Mode 5 is
+ * forced hires, 512 pixels wide; BG1 is 4bpp and the main screen, BG2 is 2bpp and the auxiliary sub screen, and
+ * the 8x8 BGMODE selection acts as 16x8 (a tile spans 16 hires columns). The screens are de-interleaved into the
+ * output with the sub screen on even columns and the main screen on odd columns (ares writes the below/sub colour
+ * first and the above/main colour second; the Backgrounds page's opposite parity is not followed). The fixed
+ * 256x224 model frame represents the left 256 hires columns: model column x is hires column x, the source column
+ * is x>>1, even = sub and odd = main. The right 256 hires columns are not represented (a stated model limit).
+ * x here is the source column. */
+static uint32_t snes_m5_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
+  uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
+  uint32_t nba = bg == 0u ? (s->snes_ppu_bg12nba & 0x0Fu) : ((s->snes_ppu_bg12nba >> 4) & 0x0Fu);
+  uint32_t xx = (x + s->snes_ppu_hofs[bg]) & 255u;
+  uint32_t yy = (y + s->snes_ppu_vofs[bg]) & 255u;
+  uint32_t map_word = ((sc & 0xFCu) << 8) + ((yy >> 3) & 31u) * 32u + ((xx >> 3) & 31u);
+  uint32_t map_byte = (map_word << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
+  uint32_t entry = (uint32_t)s->snes_vram[map_byte] |
+                   ((uint32_t)s->snes_vram[(map_byte + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] << 8);
+  uint32_t row = yy & 7u;
+  uint32_t col = xx & 7u;
+  uint32_t palette = (entry >> 10) & 7u;
+  uint32_t addr;
+  uint32_t bit;
+  uint32_t pixel;
+  if ((entry & 0x8000u) != 0u) row = 7u - row;
+  if ((entry & 0x4000u) != 0u) col = 7u - col;
+  bit = 7u - col;
+  if (bg == 0u) {
+    addr = (nba << 13) + (entry & 0x03FFu) * 32u + row * 2u;
+    pixel = ((s->snes_vram[addr & 0xFFFFu] >> bit) & 1u) |
+            (((s->snes_vram[(addr + 1u) & 0xFFFFu] >> bit) & 1u) << 1) |
+            (((s->snes_vram[(addr + 16u) & 0xFFFFu] >> bit) & 1u) << 2) |
+            (((s->snes_vram[(addr + 17u) & 0xFFFFu] >> bit) & 1u) << 3);
+    if (pixel == 0u) return 0u;
+    return palette * 16u + pixel | (((entry >> 13) & 1u) << 8);
+  }
+  addr = (nba << 13) + (entry & 0x03FFu) * 16u + row * 2u;
+  pixel = ((s->snes_vram[addr & 0xFFFFu] >> bit) & 1u) |
+          (((s->snes_vram[(addr + 1u) & 0xFFFFu] >> bit) & 1u) << 1);
+  if (pixel == 0u) return 0u;
+  return palette * 4u + pixel | (((entry >> 13) & 1u) << 8);
+}
+
+/* Mode 5 compose: screen 0 is the main screen (BG1, enabled by TM bit 0), screen 1 is the sub screen (BG2,
+ * enabled by TS bit 1). Same window gate as the other compositors; no colour math here. */
+static uint32_t snes_m5_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
+  uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
+  uint32_t bg = screen == 0u ? 0u : 1u;
+  uint32_t idx = 0u;
+  if ((enable & (1u << bg)) != 0u && snes_win_masked(s, x, bg, screen) == 0u)
+    idx = snes_m5_bg_pixel(s, bg, x, y);
+  return idx != 0u ? (idx | (bg << 8)) : (5u << 8);
+}
+
 static uint32_t snes_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t mode = s->snes_ppu_bgmode & 7u;
   if (mode == 2u) return snes_m2_compose(s, x, y, screen);
   if (mode == 3u) return snes_m3_compose(s, x, y, screen);
   if (mode == 4u) return snes_m4_compose(s, x, y, screen);
+  if (mode == 5u) return snes_m5_compose(s, x, y, screen);
   return mode == 7u ? snes_m7_compose(s, x, y, screen) : snes_m1_compose(s, x, y, screen);
 }
 
@@ -1572,21 +1627,41 @@ static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32
   return out;
 }
 
+/* plan 46-01: one hires output pixel (Mode 5, or SETINI bit 3 pseudo-hires in modes 1-4). Model column x is
+ * hires column x, the source column is x>>1, and the screen parity is even = sub, odd = main. The sub screen is
+ * the TS composite and the main screen the TM composite, so the de-interleaved output carries both. Direct colour
+ * follows snes_m1_color's gate (modes 3, 4 and 7, layer 0) with the same map palette group. Colour math is not
+ * applied: in hires the sub screen is the interleaved second layer, not a colour-math operand. */
+static uint32_t snes_hires_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
+  uint32_t src = x >> 1;
+  uint32_t screen = (x & 1u) ^ 1u;
+  uint32_t packed = snes_compose(s, src, y, screen);
+  uint32_t layer = (packed >> 8) & 7u;
+  uint32_t idx = packed & 0xFFu;
+  uint32_t cgwsel = s->snes_ppu_cgwsel;
+  uint32_t mode = s->snes_ppu_bgmode & 7u;
+  uint32_t direct = ((mode == 7u || mode == 3u || mode == 4u) && (cgwsel & 1u) != 0u) ? 1u : 0u;
+  uint32_t group = ((mode == 3u || mode == 4u) && layer == 0u) ? ((packed >> 11) & 7u) : 0u;
+  return (direct != 0u && layer == 0u) ? snes_direct_color(idx, group) : snes_cgram_color(s, idx);
+}
+
 /* D6-01: render visible line y from the registers, VRAM, CGRAM and OAM as they stand at its line boundary.
  * C3 floor-scaled 5-bit brightness is a deterministic model rule, not a hardware claim. */
 static void snes_render_line(superfriendo_core_sys *s, uint32_t y) {
   uint32_t x;
   uint32_t brightness = s->snes_ppu_inidisp & 0x0Fu;
   uint32_t mode = s->snes_ppu_bgmode & 7u;
+  uint32_t hires = mode == 5u;
   if (y >= SUPERFRIENDO_SNES_VISIBLE_HEIGHT) return;
   if (mode == 1u) snes_obj_line(s, y);
   for (x = 0u; x < SUPERFRIENDO_SNES_VISIBLE_WIDTH; x++) {
     uint32_t color = 0u;
     uint32_t offset = (y * SUPERFRIENDO_SNES_VISIBLE_WIDTH + x) * 2u;
     if ((s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u) {
-      uint32_t raw = (mode == 1u || mode == 2u || mode == 3u || mode == 4u || mode == 7u)
-                         ? snes_m1_color(s, x, y)
-                         : snes_ppu_bg1_color(s, x, y);
+      uint32_t raw = hires ? snes_hires_color(s, x, y)
+                           : ((mode == 1u || mode == 2u || mode == 3u || mode == 4u || mode == 7u)
+                                  ? snes_m1_color(s, x, y)
+                                  : snes_ppu_bg1_color(s, x, y));
       uint32_t red = ((raw & 31u) * brightness) / 15u;
       uint32_t green = (((raw >> 5) & 31u) * brightness) / 15u;
       uint32_t blue = (((raw >> 10) & 31u) * brightness) / 15u;
