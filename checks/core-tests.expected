@@ -146,6 +146,7 @@ ppu.mode3-direct-color
 ppu.mode4-bg
 ppu.mode4-direct-color
 ppu.mode5-hires
+ppu.setini
 ppu.vmain-remap
 ppu.class-a-remap
 ppu.mosaic-origin

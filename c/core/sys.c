@@ -260,7 +260,8 @@ void superfriendo_core_sys_init(superfriendo_core_sys *s) {
   s->snes_ppu_m7_latch = 0u;
   s->snes_ppu_math_pad[0] = 0u;
   s->snes_ppu_mosaic = 0u;
-  for (i = 0u; i < 2u; i++) s->snes_ppu2_reserved[i] = 0u;
+  s->snes_ppu_setini = 0u;
+  s->snes_ppu2_reserved[0] = 0u;
   s->snes_hdma_enable = 0u;
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) s->snes_hdma_state[i] = 0u;
   for (i = 0u; i < 3u; i++) s->snes_hdma_reserved[i] = 0u;
@@ -898,6 +899,7 @@ static void snes_ppu_write(superfriendo_core_sys *s, uint32_t reg, uint32_t data
   else if (reg == 0x212Eu) s->snes_ppu_tmw = d;
   else if (reg == 0x212Fu) s->snes_ppu_tsw = d;
   else if (reg == 0x212Cu) s->snes_ppu_tm = d;
+  else if (reg == 0x2133u) s->snes_ppu_setini = d; /* $2133 SETINI stored raw (interlace/overscan/EXTBG not acted on) */
 }
 
 /* This path models one 32x32, 8x8-tile, 2bpp mode-0 BG1 with no scroll or other layers. */
@@ -1651,7 +1653,7 @@ static void snes_render_line(superfriendo_core_sys *s, uint32_t y) {
   uint32_t x;
   uint32_t brightness = s->snes_ppu_inidisp & 0x0Fu;
   uint32_t mode = s->snes_ppu_bgmode & 7u;
-  uint32_t hires = mode == 5u;
+  uint32_t hires = mode == 5u || ((s->snes_ppu_setini & 8u) != 0u && mode >= 1u && mode <= 4u);
   if (y >= SUPERFRIENDO_SNES_VISIBLE_HEIGHT) return;
   if (mode == 1u) snes_obj_line(s, y);
   for (x = 0u; x < SUPERFRIENDO_SNES_VISIBLE_WIDTH; x++) {
@@ -2297,7 +2299,8 @@ static uint32_t snes_write_state(const superfriendo_core_sys *s, uint8_t *dst, u
   at = sched_put32(dst, at, s->snes_ppu_m7vofs);
   at = sched_put32(dst, at, s->snes_ppu_m7_latch);
   at = sched_put32(dst, at, s->snes_ppu_mosaic);
-  for (i = 0u; i < 2u; i++) at = sched_put32(dst, at, s->snes_ppu2_reserved[i]);
+  at = sched_put32(dst, at, s->snes_ppu_setini);
+  at = sched_put32(dst, at, s->snes_ppu2_reserved[0]);
   at = sched_put32(dst, at, s->snes_hdma_enable);
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_hdma_state[i]);
   for (i = 0u; i < 3u; i++) at = sched_put32(dst, at, s->snes_hdma_reserved[i]);

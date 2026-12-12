@@ -55,7 +55,7 @@ static const superfriendo_state_section k_superfriendo_state_sections[] = {
     {"ppu2_registers", 312964u, 68u, 0u},
     {"ppu_write_log", 313032u, 512u, 0u},
     {"ppu_window_math_m7", 313544u, 108u, 0u},
-    {"ppu2_reserved", 313652u, 12u, 0u}, /* first word snes_ppu_mosaic at 313652, remaining 8 bytes reserved */
+    {"ppu2_reserved", 313652u, 12u, 0u}, /* snes_ppu_mosaic at 313652, snes_ppu_setini at 313656, one reserved word */
     {"hdma_enable_state", 313664u, 36u, 0u},
     {"hdma_reserved", 313700u, 12u, 0u},
     {"oam", 313712u, 544u, 1u},

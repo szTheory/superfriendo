@@ -231,3 +231,70 @@ static void case_ppu_mode5_hires(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-04: $2133 SETINI storage, the pseudo-hires effect and the interlace/overscan non-effect ----
+ * Documented basis (snes.nesdev.org/wiki/PPU_registers; ares dac.cpp): SETINI bit 0 screen interlace, bit 1 OBJ
+ * interlace, bit 2 overscan (239 lines), bit 3 pseudo-hires (512-pixel mode, forced in modes 5-6), bit 6 EXTBG
+ * (Mode 7 only). The model frame is a single 224-line field, so the interlace and overscan bits are stored with
+ * a line-based non-effect; EXTBG is stored but not acted on. Pseudo-hires interleaves the sub screen on even
+ * columns and the main screen on odd columns (ares writes the below/sub colour first and the above/main colour
+ * second; the Backgrounds page's opposite parity is not followed).
+ * Scene: BGMODE=$01, TM=$01 (BG1 main), TS=$02 (BG2 sub), BG1SC=$00, BG2SC=$04, BG12NBA=$32, both maps filled
+ * with 0x0001, backdrop CGRAM 0 = 0x4000. BG1 4bpp tile 1 solid 1 -> palette 0 -> CGRAM 1 RED; BG2 4bpp tile 1
+ * solid 2 -> palette 0 -> CGRAM 2 GREEN.
+ * Hand derivation: with pseudo-hires on, even model columns read the sub screen (BG2) -> CGRAM 2 GREEN and odd
+ * columns read the main screen (BG1) -> CGRAM 1 RED. With pseudo-hires off the frame is the ordinary main-screen
+ * composite (BG1 only, TM.0) -> RED at both parities.
+ */
+static void case_ppu_setini(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = ppu_modes23_machine(0x01u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
+  pw(s, 0x2Du, 0x02u); /* TS: BG2 on the subscreen */
+  cg_put(s, 1u, COL_RED);
+  cg_put(s, 2u, COL_GREEN);
+  tile_solid(s, 0x4000u, 1u, 4u, 1u); /* BG1 tile 1 solid pixel 1 -> palette 0 -> CGRAM 1 */
+  tile_solid(s, 0x6000u, 1u, 4u, 2u); /* BG2 tile 1 solid pixel 2 -> palette 0 -> CGRAM 2 */
+  ppu_map_fill(s, 0x0000u, 0x0001u, 1024u); /* BG1: all tile 1 palette 0 */
+  ppu_map_fill(s, 0x0400u, 0x0001u, 1024u); /* BG2: all tile 1 palette 0 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  /* Control: pseudo-hires off -> the main screen (BG1) at both parities. */
+  CHECK(ppu_pixel(s, 0u, 8u) == COL_RED);
+  CHECK(ppu_pixel(s, 1u, 8u) == COL_RED);
+  /* Bit 3 pseudo-hires: even = sub (BG2) GREEN, odd = main (BG1) RED. */
+  pw(s, 0x33u, 0x08u);
+  CHECK(s->snes_ppu_setini == 0x08u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 8u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 2u, 8u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 16u, 8u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 1u, 8u) == COL_RED);
+  CHECK(ppu_pixel(s, 3u, 8u) == COL_RED);
+  CHECK(ppu_pixel(s, 17u, 8u) == COL_RED);
+  /* Bits 0 and 2 are stored with the documented line-based non-effect (the 256x224 field is unchanged). */
+  pw(s, 0x33u, 0x0Du); /* interlace + overscan + pseudo-hires */
+  CHECK(s->snes_ppu_setini == 0x0Du);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 8u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 1u, 8u) == COL_RED);
+  pw(s, 0x33u, 0x09u); /* interlace + pseudo-hires */
+  CHECK(s->snes_ppu_setini == 0x09u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 8u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 1u, 8u) == COL_RED);
+  /* Bit 6 EXTBG is stored but not acted on: pseudo-hires off -> the main screen at both parities. */
+  pw(s, 0x33u, 0x40u);
+  CHECK(s->snes_ppu_setini == 0x40u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 8u) == COL_RED);
+  CHECK(ppu_pixel(s, 1u, 8u) == COL_RED);
+  /* Control: SETINI=$00 -> the main screen only. */
+  pw(s, 0x33u, 0x00u);
+  CHECK(s->snes_ppu_setini == 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 8u) == COL_RED);
+  CHECK(ppu_pixel(s, 1u, 8u) == COL_RED);
+  free(snes);
+  free(image);
+}
