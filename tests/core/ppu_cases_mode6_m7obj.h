@@ -105,3 +105,99 @@ static void case_ppu_mode6_hires_opt(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-06: Mode 7 OBJ sprites over the affine BG1 ----
+ * Step 0 verification (D-02), before encoding any expected pixel: snes.nesdev.org/wiki/Sprites states "All
+ * sprites use 4bpp 16-color tiles" with the OBJSEL register selecting the VRAM base and each sprite taking one
+ * of 8 palettes from the last half of CGRAM (128+pal*16+pixel); fullsnes states "OBJs are always 16 color" and
+ * the SNES Development Manual's Mode 7 colour-table note says "OBJ is held in common with BG-1". The 8bpp tile
+ * data and the 128x128 tilemap are Mode 7 BG1, and no Mode 7-specific OBJ tilemap or 8bpp sprite tile format is
+ * documented. The Mode 7-specific OBJ rules are the shared CGRAM palette range, the priority order
+ * OBJ.3 > OBJ.2 > OBJ.1 > BG1 > OBJ.0 > backdrop (fullsnes Background Priority Chart, Mode 7 column; the
+ * manual's "In case of Mode 7, the priority is 0 at BG1") and BG1-only direct colour (OBJ stays on CGRAM).
+ *
+ * Scene: m7_machine's seeded identity plane (BGMODE=$07, CGRAM 0 backdrop and 1-14 colours). CGRAM 147 YELLOW
+ * and 163 GREEN. OBJ tile 0x40 solid 4bpp pixel 3 at byte base 0 (bytes 0x800-0x81F: Mode 7 map row 8 and
+ * character tile 16, away from the asserted BG1 pixel). OAM sprite 0: X 16, Y stored as top-1 15 (so dy 4),
+ * tile 0x40, attr 0x12 (palette 1, priority 1); OBSEL 0 (8x8). TM=$11 enables BG1 and OBJ.
+ * Hand derivation at (20,20):
+ *   BG1: map word (20>>3)*128 + (20>>3) = 258 -> low byte 3 -> tile 3; character pixel (cx 4, cy 4) is the
+ *     diagonal -> 8+3 = 11 -> CGRAM 11 MAGENTA.
+ *   OBJ: dy = 20-16 = 4, column 4, tile 0x40 solid pixel 3 -> CGRAM 128+1*16+3 = 147 YELLOW; priority 1 rank 3
+ *     beats BG1 rank 2 -> YELLOW.
+ * Controls: priority 0 (attr 0x02) rank 1 sits below BG1 -> MAGENTA; palette 2 (attr 0x14) -> CGRAM
+ * 128+2*16+3 = 163 GREEN; clearing TM.4 (OBJ off) -> BG1 MAGENTA; with CGWSEL bit 0 the sprite stays CGRAM 147
+ * YELLOW (OBJ is not direct) while BG1 pixel 11 group 0 is direct 0x008C (red 12, green 4), and CGWSEL off
+ * makes BG1 CGRAM 11 MAGENTA.
+ */
+static void case_ppu_mode7_obj(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = m7_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
+  m7_cfg c = m7_cfg_new();
+  cg_put(s, 147u, COL_YELLOW);
+  cg_put(s, 163u, COL_GREEN);
+  tile_solid(s, 0x0000u, 0x40u, 4u, 3u); /* OBJ tile 0x40 solid pixel 3 at bytes 0x800-0x81F */
+  /* OAM sprite 0: X 16, Y stored as top-1 15, tile 0x40, attr 0x12 (palette 1, priority 1). */
+  pw(s, 0x02u, 0x00u);
+  pw(s, 0x03u, 0x00u);
+  pw(s, 0x04u, 16u);
+  pw(s, 0x04u, 15u);
+  pw(s, 0x04u, 0x40u);
+  pw(s, 0x04u, 0x12u);
+  c.tm = 0x11u; /* BG1 + OBJ on the main screen */
+  m7_apply(s, &c);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_YELLOW); /* OBJ.1 rank 3 beats BG1 rank 2 */
+  /* Priority control: attr 0x02 is palette 1 priority 0 -> OBJ.0 rank 1 sits below BG1 -> MAGENTA. */
+  pw(s, 0x02u, 0x01u); /* OAM byte address 2 (register value << 1) */
+  pw(s, 0x03u, 0x00u);
+  pw(s, 0x04u, 0x40u); /* tile */
+  pw(s, 0x04u, 0x02u); /* attr: palette 1, priority 0 */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_MAGENTA);
+  /* Restore attr 0x12 -> YELLOW. */
+  pw(s, 0x02u, 0x01u);
+  pw(s, 0x03u, 0x00u);
+  pw(s, 0x04u, 0x40u);
+  pw(s, 0x04u, 0x12u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_YELLOW);
+  /* Palette control: attr 0x14 is palette 2 priority 1 -> CGRAM 128+2*16+3 = 163 GREEN. */
+  pw(s, 0x02u, 0x01u);
+  pw(s, 0x03u, 0x00u);
+  pw(s, 0x04u, 0x40u);
+  pw(s, 0x04u, 0x14u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_GREEN);
+  /* Restore attr 0x12 -> YELLOW. */
+  pw(s, 0x02u, 0x01u);
+  pw(s, 0x03u, 0x00u);
+  pw(s, 0x04u, 0x40u);
+  pw(s, 0x04u, 0x12u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_YELLOW);
+  /* OBJ-enable control: clear TM.4 -> BG1 only -> MAGENTA; restore TM=$11 -> YELLOW. */
+  pw(s, 0x2Cu, 0x01u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_MAGENTA);
+  pw(s, 0x2Cu, 0x11u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_YELLOW);
+  /* Direct-colour control: CGWSEL bit 0 with OBJ on -> the sprite stays CGRAM 147 YELLOW (OBJ not direct). */
+  pw(s, 0x30u, 0x01u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_YELLOW);
+  /* Clear TM.4: BG1 pixel 11 group 0 is direct 0x008C (red 12, green 4). */
+  pw(s, 0x2Cu, 0x01u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == 0x008Cu);
+  /* CGWSEL off -> BG1 CGRAM 11 MAGENTA; restore TM=$11 -> YELLOW. */
+  pw(s, 0x30u, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_MAGENTA);
+  pw(s, 0x2Cu, 0x11u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_YELLOW);
+  free(snes);
+  free(image);
+}
