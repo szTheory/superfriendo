@@ -1255,8 +1255,165 @@ static uint32_t snes_m7_compose(const superfriendo_core_sys *s, uint32_t x, uint
   return idx != 0u ? idx : (5u << 8);
 }
 
+/* ---- plan 45-01: Mode 2 offset-per-tile (MODE-01) ----
+ * BG3's tilemap is the offset table (snes.nesdev.org/wiki/Offset-per-tile; fullsnes BG3 entry fields; ares/bsnes
+ * Background::fetchOffset/fetchNameTable arithmetic). The row selected by BG3VOFS holds horizontal offsets and
+ * the next tile row (the documented "+8 to VOFS" read) holds vertical offsets. A 16-bit entry: bit 15 is the
+ * Mode 4-only axis select (unused here), bit 14 overrides BG2, bit 13 overrides BG1 and bits 9-0 are the new
+ * scroll value. One entry applies to an entire tile column. Horizontal uses bits 9-3 plus the layer's fine
+ * HOFS low 3 bits; vertical uses bits 9-0 and replaces VOFS. The four $210D-$2114 registers are ordinary
+ * scroll; the OPT data lives in the BG3 map selected by BG3SC ($2109) and the BG3 scroll ($2111/$2112). */
+static uint32_t snes_m2_opt_entry(const superfriendo_core_sys *s, uint32_t row, uint32_t col) {
+  uint32_t word = ((s->snes_ppu_bg3sc & 0xFCu) << 8) + (row & 31u) * 32u + (col & 31u);
+  uint32_t byte = (word << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
+  return (uint32_t)s->snes_vram[byte] |
+         ((uint32_t)s->snes_vram[(byte + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] << 8);
+}
+
+/* One Mode 2 BG pixel: 32x32, 8x8-tile, 4bpp BG1/BG2 fetched with the per-tile-column offset applied.
+ * CGRAM index in bits 7:0 and the tile priority bit in bit 8 (0 when transparent), as snes_m1_bg_pixel. */
+static uint32_t snes_m2_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
+  uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
+  uint32_t nba = bg == 0u ? s->snes_ppu_bg12nba : (s->snes_ppu_bg12nba >> 4);
+  uint32_t mask = bg == 0u ? 0x2000u : 0x4000u;
+  uint32_t hrow = (s->snes_ppu_vofs[2] >> 3) & 31u;
+  uint32_t vrow = (hrow + 1u) & 31u;
+  uint32_t tcol = ((x >> 3) + (s->snes_ppu_hofs[2] >> 3)) & 31u;
+  uint32_t h_entry = snes_m2_opt_entry(s, hrow, tcol);
+  uint32_t v_entry = snes_m2_opt_entry(s, vrow, tcol);
+  uint32_t eff_h = (h_entry & mask) != 0u
+                       ? ((h_entry & 0x3F8u) | (s->snes_ppu_hofs[bg] & 7u))
+                       : s->snes_ppu_hofs[bg];
+  uint32_t eff_v = (v_entry & mask) != 0u ? (v_entry & 0x3FFu) : s->snes_ppu_vofs[bg];
+  uint32_t xx = (x + eff_h) & 255u;
+  uint32_t yy = (y + eff_v) & 255u;
+  uint32_t map_word = ((sc & 0xFCu) << 8) + ((yy >> 3) & 31u) * 32u + ((xx >> 3) & 31u);
+  uint32_t map_byte = (map_word << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
+  uint32_t entry = (uint32_t)s->snes_vram[map_byte] |
+                   ((uint32_t)s->snes_vram[(map_byte + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] << 8);
+  uint32_t row = yy & 7u;
+  uint32_t col = xx & 7u;
+  uint32_t palette = (entry >> 10) & 7u;
+  uint32_t addr;
+  uint32_t bit;
+  uint32_t pixel;
+  if ((entry & 0x8000u) != 0u) row = 7u - row;
+  if ((entry & 0x4000u) != 0u) col = 7u - col;
+  addr = ((nba & 0x0Fu) << 13) + (entry & 0x03FFu) * 32u + row * 2u;
+  bit = 7u - col;
+  pixel = ((s->snes_vram[addr & 0xFFFFu] >> bit) & 1u) |
+          (((s->snes_vram[(addr + 1u) & 0xFFFFu] >> bit) & 1u) << 1) |
+          (((s->snes_vram[(addr + 16u) & 0xFFFFu] >> bit) & 1u) << 2) |
+          (((s->snes_vram[(addr + 17u) & 0xFFFFu] >> bit) & 1u) << 3);
+  if (pixel == 0u) return 0u;
+  return palette * 16u + pixel | (((entry >> 13) & 1u) << 8);
+}
+
+/* Mode 2 compose over BG1 and BG2 only (OBJ is not rendered in modes 2-3 this phase). Rank from the documented
+ * Mode 2 order with OBJ omitted: BG1 priority 1 = 4, BG2 priority 1 = 3, BG1 priority 0 = 2, BG2 priority 0 = 1;
+ * a higher rank wins and a tie keeps the lower layer. No colour math here; snes_m1_color applies it. */
+static uint32_t snes_m2_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
+  uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
+  uint32_t best_rank = 0u;
+  uint32_t best_index = 0u;
+  uint32_t best_layer = 5u;
+  uint32_t bg;
+  for (bg = 0u; bg < 2u; bg++) {
+    uint32_t p;
+    uint32_t prio;
+    uint32_t rank;
+    if ((enable & (1u << bg)) == 0u) continue;
+    p = snes_m2_bg_pixel(s, bg, x, y);
+    if (p == 0u || snes_win_masked(s, x, bg, screen) != 0u) continue;
+    prio = (p >> 8) & 1u;
+    rank = bg == 0u ? (prio != 0u ? 4u : 2u) : (prio != 0u ? 3u : 1u);
+    if (rank > best_rank) {
+      best_rank = rank;
+      best_index = p & 0xFFu;
+      best_layer = bg;
+    }
+  }
+  return best_index | (best_layer << 8);
+}
+
+/* ---- plan 45-01: Mode 3 BG1 8bpp and BG2 4bpp (MODE-02) ----
+ * BG1 is 256-colour (8bpp): 64-byte tiles, planes 0/1 at bytes 0-15, 2/3 at 16-31, 4/5 at 32-47 and 6/7 at
+ * 48-63; the 8-bit pixel is the CGRAM index. BG2 is 16-colour (4bpp): 32-byte tiles, palette*16+pixel. Both
+ * use the 32x32 map at (sc & 0xFC) << 8, the 8x8 flip bits and the tile priority bit in bit 8. BG1 also packs
+ * the map palette bits 10-12 into bits 11-13 (the direct-colour bgr group). */
+static uint32_t snes_m3_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
+  uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
+  uint32_t nba = bg == 0u ? (s->snes_ppu_bg12nba & 0x0Fu) : ((s->snes_ppu_bg12nba >> 4) & 0x0Fu);
+  uint32_t xx = (x + s->snes_ppu_hofs[bg]) & 255u;
+  uint32_t yy = (y + s->snes_ppu_vofs[bg]) & 255u;
+  uint32_t map_word = ((sc & 0xFCu) << 8) + ((yy >> 3) & 31u) * 32u + ((xx >> 3) & 31u);
+  uint32_t map_byte = (map_word << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
+  uint32_t entry = (uint32_t)s->snes_vram[map_byte] |
+                   ((uint32_t)s->snes_vram[(map_byte + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] << 8);
+  uint32_t row = yy & 7u;
+  uint32_t col = xx & 7u;
+  uint32_t palette = (entry >> 10) & 7u;
+  uint32_t addr;
+  uint32_t bit;
+  uint32_t pixel;
+  if ((entry & 0x8000u) != 0u) row = 7u - row;
+  if ((entry & 0x4000u) != 0u) col = 7u - col;
+  bit = 7u - col;
+  if (bg == 0u) {
+    addr = (nba << 13) + (entry & 0x03FFu) * 64u + row * 2u;
+    pixel = ((s->snes_vram[addr & 0xFFFFu] >> bit) & 1u) |
+            (((s->snes_vram[(addr + 1u) & 0xFFFFu] >> bit) & 1u) << 1) |
+            (((s->snes_vram[(addr + 16u) & 0xFFFFu] >> bit) & 1u) << 2) |
+            (((s->snes_vram[(addr + 17u) & 0xFFFFu] >> bit) & 1u) << 3) |
+            (((s->snes_vram[(addr + 32u) & 0xFFFFu] >> bit) & 1u) << 4) |
+            (((s->snes_vram[(addr + 33u) & 0xFFFFu] >> bit) & 1u) << 5) |
+            (((s->snes_vram[(addr + 48u) & 0xFFFFu] >> bit) & 1u) << 6) |
+            (((s->snes_vram[(addr + 49u) & 0xFFFFu] >> bit) & 1u) << 7);
+    if (pixel == 0u) return 0u;
+    return pixel | (((entry >> 13) & 1u) << 8) | (palette << 11);
+  }
+  addr = (nba << 13) + (entry & 0x03FFu) * 32u + row * 2u;
+  pixel = ((s->snes_vram[addr & 0xFFFFu] >> bit) & 1u) |
+          (((s->snes_vram[(addr + 1u) & 0xFFFFu] >> bit) & 1u) << 1) |
+          (((s->snes_vram[(addr + 16u) & 0xFFFFu] >> bit) & 1u) << 2) |
+          (((s->snes_vram[(addr + 17u) & 0xFFFFu] >> bit) & 1u) << 3);
+  if (pixel == 0u) return 0u;
+  return palette * 16u + pixel | (((entry >> 13) & 1u) << 8);
+}
+
+/* Mode 3 compose over BG1 and BG2 with the same TM/TS, window and rank rules as snes_m2_compose. BG1 keeps the
+ * map palette group in bits 11-13; the packed result is index | layer << 8 | group << 11 (group 0 for BG2). */
+static uint32_t snes_m3_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
+  uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
+  uint32_t best_rank = 0u;
+  uint32_t best_index = 0u;
+  uint32_t best_layer = 5u;
+  uint32_t best_group = 0u;
+  uint32_t bg;
+  for (bg = 0u; bg < 2u; bg++) {
+    uint32_t p;
+    uint32_t prio;
+    uint32_t rank;
+    if ((enable & (1u << bg)) == 0u) continue;
+    p = snes_m3_bg_pixel(s, bg, x, y);
+    if (p == 0u || snes_win_masked(s, x, bg, screen) != 0u) continue;
+    prio = (p >> 8) & 1u;
+    rank = bg == 0u ? (prio != 0u ? 4u : 2u) : (prio != 0u ? 3u : 1u);
+    if (rank > best_rank) {
+      best_rank = rank;
+      best_index = p & 0xFFu;
+      best_layer = bg;
+      best_group = bg == 0u ? ((p >> 11) & 7u) : 0u;
+    }
+  }
+  return best_index | (best_layer << 8) | (best_group << 11);
+}
+
 static uint32_t snes_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
-  return (s->snes_ppu_bgmode & 7u) == 7u ? snes_m7_compose(s, x, y, screen) : snes_m1_compose(s, x, y, screen);
+  uint32_t mode = s->snes_ppu_bgmode & 7u;
+  if (mode == 2u) return snes_m2_compose(s, x, y, screen);
+  if (mode == 3u) return snes_m3_compose(s, x, y, screen);
+  return mode == 7u ? snes_m7_compose(s, x, y, screen) : snes_m1_compose(s, x, y, screen);
 }
 
 /* ---- plan 09-02: colour math (PPU-04) ----
@@ -1276,15 +1433,18 @@ static uint32_t snes_cm_chan(uint32_t m, uint32_t o, uint32_t sub, uint32_t half
 }
 
 /* Main-screen pixel with colour math applied (brightness is applied later by the caller, R-C6). Direct colour
- * (CGWSEL bit 0) is a pixel-to-RGB conversion applied before math, scoped to 256-colour BG1 in mode 7 here. */
+ * (CGWSEL bit 0) is a pixel-to-RGB conversion applied before math, scoped to 256-colour BG1 in modes 3 and 7
+ * (fullsnes; Mode 4 is not rendered). Mode 3 BG1 packs the map palette group in bits 11-13, so the layer field
+ * is masked to three bits. */
 static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
   uint32_t packed = snes_compose(s, x, y, 0u);
-  uint32_t layer = packed >> 8;
+  uint32_t layer = (packed >> 8) & 7u;
   uint32_t idx = packed & 0xFFu;
   uint32_t cgwsel = s->snes_ppu_cgwsel;
   uint32_t mode = s->snes_ppu_bgmode & 7u;
-  uint32_t direct = (mode == 7u && (cgwsel & 1u) != 0u) ? 1u : 0u;
-  uint32_t main_rgb = (direct != 0u && layer == 0u) ? snes_direct_color(idx, 0u) : snes_cgram_color(s, idx);
+  uint32_t direct = ((mode == 7u || mode == 3u) && (cgwsel & 1u) != 0u) ? 1u : 0u;
+  uint32_t group = (mode == 3u && layer == 0u) ? ((packed >> 11) & 7u) : 0u;
+  uint32_t main_rgb = (direct != 0u && layer == 0u) ? snes_direct_color(idx, group) : snes_cgram_color(s, idx);
   uint32_t adsub = s->snes_ppu_cgadsub;
   uint32_t inside = snes_win_area(s, x, (s->snes_ppu_wobjsel >> 4) & 0x0Fu, (s->snes_ppu_wobjlog >> 2) & 3u);
   uint32_t clip = snes_cm_region((cgwsel >> 6) & 3u, inside);
@@ -1304,9 +1464,11 @@ static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32
   operand = s->snes_ppu_fixed[0] | (s->snes_ppu_fixed[1] << 5) | (s->snes_ppu_fixed[2] << 10);
   if ((cgwsel & 2u) != 0u) {
     uint32_t sub = snes_compose(s, x, y, 1u);
-    if ((sub >> 8) == 5u) transparent = 1u;
-    else operand = (direct != 0u && (sub >> 8) == 0u) ? snes_direct_color(sub & 0xFFu, 0u)
-                                                      : snes_cgram_color(s, sub & 0xFFu);
+    uint32_t sub_layer = (sub >> 8) & 7u;
+    if (sub_layer == 5u) transparent = 1u;
+    else operand = (direct != 0u && sub_layer == 0u)
+                       ? snes_direct_color(sub & 0xFFu, mode == 3u ? ((sub >> 11) & 7u) : 0u)
+                       : snes_cgram_color(s, sub & 0xFFu);
   }
   half = (adsub >> 6) & 1u;
   if (clip != 0u) half = 0u;
@@ -1328,7 +1490,8 @@ static void snes_render_line(superfriendo_core_sys *s, uint32_t y) {
     uint32_t color = 0u;
     uint32_t offset = (y * SUPERFRIENDO_SNES_VISIBLE_WIDTH + x) * 2u;
     if ((s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u) {
-      uint32_t raw = (mode == 1u || mode == 7u) ? snes_m1_color(s, x, y) : snes_ppu_bg1_color(s, x, y);
+      uint32_t raw = (mode == 1u || mode == 2u || mode == 3u || mode == 7u) ? snes_m1_color(s, x, y)
+                                                                          : snes_ppu_bg1_color(s, x, y);
       uint32_t red = ((raw & 31u) * brightness) / 15u;
       uint32_t green = (((raw >> 5) & 31u) * brightness) / 15u;
       uint32_t blue = (((raw >> 10) & 31u) * brightness) / 15u;
