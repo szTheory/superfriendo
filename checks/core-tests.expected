@@ -143,6 +143,8 @@ ppu.mode1-direct-color-scope
 ppu.mode2-opt
 ppu.mode3-bg
 ppu.mode3-direct-color
+ppu.mode4-bg
+ppu.mode4-direct-color
 ppu.vmain-remap
 ppu.class-a-remap
 ppu.mosaic-origin
