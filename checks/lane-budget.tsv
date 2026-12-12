@@ -80,3 +80,7 @@ plan	idle_s	loaded_s
 # unchanged phase budget, not raised); the required-lane cost is the three new core cases ppu.mode2-opt,
 # ppu.mode3-bg and ppu.mode3-direct-color.
 45-01	150	240
+# Phase 46 (Mode 4 8bpp/direct colour + 2bpp with the single-row OPT; Mode 5 hires BG1/BG2; the $2133 write
+# branch and pseudo-hires): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised); the
+# required-lane cost is the four new core cases ppu.mode4-bg, ppu.mode4-direct-color, ppu.mode5-hires and ppu.setini.
+46-01	150	240

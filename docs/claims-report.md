@@ -226,7 +226,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: the model PPU matches hand-derived rules in cases: ppu.m7-*, ppu.math-bg3-enable, ppu.math-obj-palette, ppu.mode1-*, ppu.mode2-*, ppu.mode3-*, ppu.mosaic-* and ppu.obj-*
+- statement: the model PPU matches hand-derived rules in cases: ppu.m7-*, ppu.math-*, ppu.mode1-*, ppu.mode2-*, ppu.mode3-*, ppu.mode4-*, ppu.mode5-*, ppu.mosaic-*, ppu.obj-* and ppu.setini
 - evidence: core-tests (inventory rung L0)
 - not tested (33):
   - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the alternative reading (no half step with a fixed-colour operand, see docs/decisions/phase9-half-colour-rule-2026-12-02.md) would change those pixels
@@ -235,18 +235,18 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - hardware latency of the multiply (8 machine cycles) and divide (16 machine cycles) and reads of the result while the unit is busy
   - power-on values of $4202, $4204-$4205 and $4214-$4217 (model defaults are zero)
   - interrupt latency to the clock: the IRQ diagnostic asserts the line the handler's writes land in, not a cycle count
-  - hires and interlace modes, modes 4-6, 16x16 tiles and mosaic in modes 0 and 2-3, 64x64 maps and OBJ in modes 2-3, mosaic on OBJ, and BG modes other than 0, 1, 2, 3 and 7 are not modelled; Mode 2 offset-per-tile is the documented BG3-tilemap model (row selected by BG3VOFS, bit 13 BG1, bit 14 BG2, bits 9-0 value, horizontal bits 9-3 plus the layer's fine HOFS, vertical replaces VOFS, one entry per tile column); the OPT fine-scroll interaction, 16x16 OPT cells and hardware behaviour are not tested
+  - hires and interlace beyond the model's left-256-column representation, modes 6, 16x16 tiles and mosaic in modes 0 and 2-5, 64x64 maps and OBJ in modes 2-5, mosaic on OBJ, and BG modes other than 0-5 and 7 are not modelled; Mode 2 offset-per-tile is the documented BG3-tilemap model (row selected by BG3VOFS, bit 13 BG1, bit 14 BG2, bits 9-0 value, horizontal bits 9-3 plus the layer's fine HOFS, vertical replaces VOFS, one entry per tile column); Mode 4 BG1 is 8bpp with BG2 2bpp and the documented single-row OPT (row selected by BG3VOFS, bit 15 direction, bit 13 BG1, bit 14 BG2, bits 9-0 value, horizontal bits 9-3 plus fine HOFS, vertical replaces VOFS, one entry per tile column); Mode 5 is forced hires with BG1 4bpp main and BG2 2bpp sub interleaved as the documented even/odd columns, and the 256x224 model frame represents the left 256 of the 512 hires columns (model column x = hires x, source x>>1, even = sub, odd = main); the right 256 columns, Mode 5 16x16 tiles, Mode 5 mosaic doubling, the OPT fine-scroll interaction, the ares Mode 4 second-row vertical variant, 16x16 OPT cells and hardware behaviour are not tested
   - 16x16 whole-cell flip, the 0x400 tile-index wrap, sampling the tile-priority bit at the mosaic block origin, and the fixed y=0 mosaic grid are stated model rules with hand-derived controls; hardware behavior is not tested
   - mid-frame mosaic size changes, the hardware starting-scanline reset, finishing the current block with the old size, blanking-only writability, modes 5-6 mosaic doubling, and Mode 7 EXTBG mosaic bits
-  - the BG4 window nibble (stored, BG4 is not drawn in mode 1) and window masking in modes 0 and 4-6
-  - direct colour (CGWSEL bit 0) is applied to 256-colour BG1 in modes 3 and 7 only, because the documented scope is 256-colour BG1 in modes 3, 4 and 7 (fullsnes; ares dac.cpp; snes9x depth-8 gate); Mode 3 BG1 uses the map palette bits 10-12 as the bgr group, Mode 3 BG2 (4bpp) and Mode 1's 16-colour BG1 are unaffected, Mode 4 is not rendered, hardware behaviour is not tested, and EXTBG/$2133 remain stored or ignored
+  - the BG4 window nibble (stored, BG4 is not drawn in mode 1) and window masking in modes 0 and 6
+  - direct colour (CGWSEL bit 0) is applied to 256-colour BG1 in modes 3, 4 and 7 only, because the documented scope is 256-colour BG1 in modes 3, 4 and 7; Mode 3 and Mode 4 BG1 use the map palette bits 10-12 as the bgr group, Mode 3 BG2 (4bpp), Mode 4 BG2 (2bpp) and Mode 1's 16-colour BG1 are unaffected, hardware behaviour is not tested, and EXTBG is stored but not acted on
   - OBJ in mode 7: a transparent or masked mode 7 BG1 pixel shows the backdrop, no sprite is composed
-  - windows and colour math in modes 0 and 4-6 are not modelled; modes 1, 2, 3 and 7 BG1/BG2 apply them
+  - windows and colour math in modes 0 and 6 are not modelled; modes 1, 2, 3, 4 and 7 BG1/BG2 apply them; in Mode 5 the sub screen is the interleaved second layer, so colour math is not modelled (window masking applies per main/sub layer)
   - mid-line timing of the colour-math registers: a write is visible from the next line boundary by a stated model rule
   - the power-on fixed colour: (0,0,0) is a model default, not a hardware value
   - sub-scanline timing of window register writes: a write is visible from the next line boundary by a stated model rule, not a hardware claim
   - OAM priority rotation, the per-line OBJ tile limit and time-over flags; only a 32-sprite range limit is modelled
-  - VRAM address-remapping modes, OBJ interlace and $2133 settings
+  - OBJ interlace, and the $2133 interlace/overscan line-based non-effect; $2133 bit 3 pseudo-hires is modelled for modes 1-4; $2133 bit 6 EXTBG is stored but not acted on
   - the mode 7 scanline y + 1 quirk: the model uses the scanline number as the row, not the hardware row
   - mode 7 origin product masking to multiples of 64: the hand cases use only multiples of 64, so the missing mask cannot change an asserted pixel
   - mode 7 position accumulator width and wrap beyond 32-bit signed arithmetic
