@@ -117,3 +117,98 @@ static void case_ppu_mode2_opt(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-02: Mode 3 BG1 8bpp and BG2 4bpp with the documented priority order ----
+ * Documented basis (fullsnes): Mode 3 BG1 is 256-colour (8bpp): 64-byte tiles, planes 0/1 at bytes 0-15, 2/3
+ * at 16-31, 4/5 at 32-47 and 6/7 at 48-63; the 8-bit pixel is the CGRAM index. BG2 is 16-colour (4bpp):
+ * 32-byte tiles, palette*16+pixel. Mode 2/3 priority order is OBJ.3, BG1.1, OBJ.2, BG2.1, OBJ.1, BG1.0,
+ * OBJ.0, BG2.0, backdrop; this phase renders no OBJ, so BG1.1 > BG2.1 > BG1.0 > BG2.0.
+ *
+ * Scene: BGMODE=$03, BG1SC=$00, BG2SC=$04, BG12NBA=$32 (BG1 chars $4000, BG2 chars $6000), all scroll zero,
+ * backdrop CGRAM 0 = 0x4000. BG1 map all tile 1 palette 5 (0x1401); BG1 tile 1 solid 8bpp pixel 0x12 ->
+ * CGRAM index 0x12 = 18 (COL_WHITE). BG2 map all tile 1 palette 0 priority 1 (0x2001); BG2 tile 1 solid 4bpp
+ * pixel 2 -> palette 0 * 16 + 2 = CGRAM 2 (COL_GREEN). Probes at (8,8) read map word $0021.
+ */
+static void case_ppu_mode3_bg(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = ppu_modes23_machine(0x03u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
+  cg_put(s, 2u, COL_GREEN);
+  cg_put(s, 18u, COL_WHITE);
+  tile_solid(s, 0x4000u, 1u, 8u, 0x12u); /* BG1 8bpp tile 1, solid index 0x12 */
+  tile_solid(s, 0x6000u, 1u, 4u, 2u);    /* BG2 4bpp tile 1, solid pixel 2 */
+  ppu_map_fill(s, 0x0000u, 0x1401u, 1024u); /* BG1: all tile 1 palette 5, priority 0 */
+  ppu_map_fill(s, 0x0400u, 0x2001u, 1024u); /* BG2: all tile 1 palette 0 priority 1 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  /* 8bpp BG1: the 8-bit pixel is the CGRAM index -> CGRAM 18 = 0x7FFF. */
+  CHECK(ppu_pixel(s, 8u, 8u) == COL_WHITE);
+  /* 4bpp BG2: palette 0 * 16 + pixel 2 = CGRAM 2 = 0x03E0. */
+  pw(s, 0x2Cu, 0x02u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 8u) == COL_GREEN);
+  /* Priority probe: BG1 entry 0x1401 is priority 0 (rank 2) under BG2 priority 1 (rank 3) -> BG2. */
+  pw(s, 0x2Cu, 0x03u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 8u) == COL_GREEN);
+  /* BG1 entry 0x3401 sets the priority bit (rank 4) above BG2.1 (rank 3) -> BG1. */
+  vram_put(s, 0x0021u, 0x01u, 0x34u); /* map word $0021: 0x3401 */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 8u) == COL_WHITE);
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-02: Mode 3 BG1 direct colour with the map palette group (CGWSEL bit 0) ----
+ * Documented basis (fullsnes "Direct Color Mode"; snes_direct_color): 256-colour BGs (BG1 in Modes 3,4,7)
+ * interpret the 8-bit pixel as BBGGGRRR and the BG Map palette number as bgr LSBs, forming a 15-bit colour:
+ *   Color Bit7-6 -> Blue Bit4-3 ; Palette Bit2 -> Blue Bit2 ; Blue Bit1-0 = 0
+ *   Color Bit5-3 -> Green Bit4-2 ; Palette Bit1 -> Green Bit1 ; Green Bit0 = 0
+ *   Color Bit2-0 -> Red Bit4-2 ; Palette Bit0 -> Red Bit1 ; Red Bit0 = 0
+ * i.e. word = (pixel<<7 & 0x6000) | (group<<10 & 0x1000) | (pixel<<4 & 0x0380)
+ *           | (group<<5 & 0x0040) | (pixel<<2 & 0x001C) | (group<<1 & 0x0002).
+ * Mode 3 BG2 is 4bpp and is not direct. Hand derivation for pixel 0x12 (BBGGGRRR 00 010 010):
+ *   group 5 (101): Blue (00<<3)|(1<<2)=4, Green (010<<2)|(0<<1)=8, Red (010<<2)|(1<<1)=10 -> 0x110A.
+ *   group 0 (000): Blue 0, Green 8, Red 8 -> 0x0108.
+ *   main+sub add (0x110A + 0x110A): Red 20, Green 16, Blue 8 -> 0x2214.
+ */
+static void case_ppu_mode3_direct_color(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = ppu_modes23_machine(0x03u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
+  cg_put(s, 2u, COL_GREEN);
+  cg_put(s, 18u, COL_WHITE);
+  tile_solid(s, 0x4000u, 1u, 8u, 0x12u); /* BG1 8bpp tile 1, solid index 0x12 */
+  tile_solid(s, 0x6000u, 1u, 4u, 2u);    /* BG2 4bpp tile 1, solid pixel 2 */
+  ppu_map_fill(s, 0x0000u, 0x1401u, 1024u); /* BG1: tile 1 palette 5 (group 5) */
+  ppu_map_fill(s, 0x0400u, 0x2001u, 1024u); /* BG2: tile 1 palette 0 priority 1 */
+  pw(s, 0x30u, 0x01u); /* CGWSEL bit 0: direct colour */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 8u, 8u) == 0x110Au); /* group 5 direct colour */
+  /* Group 0: map palette 0 (entry 0x0001) -> 0x0108. */
+  vram_put(s, 0x0021u, 0x01u, 0x00u); /* map word $0021: 0x0001 */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 8u) == 0x0108u);
+  /* CGWSEL=$00 control: direct off -> CGRAM 18 = 0x7FFF. */
+  pw(s, 0x30u, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 8u) == COL_WHITE);
+  /* 4bpp BG2 is not direct: CGWSEL=$01 with TM=BG2 -> CGRAM 2 = 0x03E0. */
+  pw(s, 0x30u, 0x01u);
+  pw(s, 0x2Cu, 0x02u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 8u) == COL_GREEN);
+  /* Sub operand: CGWSEL=$03 (direct + sub enable), TS=BG1, CGADSUB=$01 (add BG1), BG1 entry back to
+   * 0x1401 (group 5). Main and sub are both direct 0x110A -> 0x2214 (a CGRAM sub operand would add
+   * 0x7FFF and clamp to white). */
+  vram_put(s, 0x0021u, 0x01u, 0x14u); /* 0x1401 */
+  pw(s, 0x2Du, 0x01u); /* TS: BG1 on the subscreen */
+  pw(s, 0x30u, 0x03u); /* CGWSEL: direct colour + sub-screen enable */
+  pw(s, 0x31u, 0x01u); /* CGADSUB: add BG1 */
+  pw(s, 0x2Cu, 0x01u); /* TM=BG1 */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 8u) == 0x2214u);
+  free(snes);
+  free(image);
+}
