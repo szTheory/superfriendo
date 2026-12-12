@@ -1558,12 +1558,72 @@ static uint32_t snes_m5_compose(const superfriendo_core_sys *s, uint32_t x, uint
   return idx != 0u ? (idx | (bg << 8)) : (5u << 8);
 }
 
+/* ---- plan 47-01: Mode 6 forced hires BG1 4bpp with the documented two-row BG3 offset-per-tile (MODE-05) ----
+ * Documented basis (snes.nesdev.org/wiki/Backgrounds; snes.nesdev.org/wiki/Offset-per-tile; SNES Development
+ * Manual A-13 <MODE 2,6>): Mode 6 is forced hires like Mode 5 but replaces BG2 with an invisible BG3
+ * offset-per-tile layer; BG1 is 16-colour 4bpp (32-byte tiles; planes 0/1 at bytes 0-15, 2/3 at 16-31; index =
+ * palette*16 + pixel). The mode 6 8x8 setting is treated as 16x8 for both BG1 and BG3, so a BG1 tile spans 16
+ * hires columns and the OPT entry advances every 16 hires columns. The OPT table is the BG3 tilemap selected by
+ * BG3SC ($2109): the row selected by BG3VOFS holds horizontal offsets and the next tile row holds vertical
+ * offsets (the documented "+8 to VOFS" read). Each entry has bit 13 overriding BG1 and bits 9-0 as the value
+ * (bit 15 is the Mode-4-only axis select and is not used here). Horizontal uses bits 9-3 plus the layer's fine
+ * HOFS low 3 bits; vertical uses bits 9-0 and replaces VOFS; one entry applies to a whole tile column. The
+ * documented leftmost-column exception is not modelled (following the Phase 45/46 OPT model). x here is the
+ * source column (the model frame represents the left 256 of the 512 hires columns: model column x is hires x,
+ * source x>>1, even = sub, odd = main; the right 256 hires columns are a stated model limit). */
+static uint32_t snes_m6_bg_pixel(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
+  uint32_t sc = s->snes_ppu_bg1sc;
+  uint32_t nba = s->snes_ppu_bg12nba & 0x0Fu;
+  uint32_t hrow = (s->snes_ppu_vofs[2] >> 3) & 31u;
+  uint32_t vrow = (hrow + 1u) & 31u;
+  uint32_t tcol = ((x >> 3) + (s->snes_ppu_hofs[2] >> 3)) & 31u;
+  uint32_t h_entry = snes_m2_opt_entry(s, hrow, tcol);
+  uint32_t v_entry = snes_m2_opt_entry(s, vrow, tcol);
+  uint32_t eff_h = (h_entry & 0x2000u) != 0u
+                       ? ((h_entry & 0x3F8u) | (s->snes_ppu_hofs[0] & 7u))
+                       : s->snes_ppu_hofs[0];
+  uint32_t eff_v = (v_entry & 0x2000u) != 0u ? (v_entry & 0x3FFu) : s->snes_ppu_vofs[0];
+  uint32_t xx = (x + eff_h) & 255u;
+  uint32_t yy = (y + eff_v) & 255u;
+  uint32_t map_word = ((sc & 0xFCu) << 8) + ((yy >> 3) & 31u) * 32u + ((xx >> 3) & 31u);
+  uint32_t map_byte = (map_word << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
+  uint32_t entry = (uint32_t)s->snes_vram[map_byte] |
+                   ((uint32_t)s->snes_vram[(map_byte + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] << 8);
+  uint32_t row = yy & 7u;
+  uint32_t col = xx & 7u;
+  uint32_t palette = (entry >> 10) & 7u;
+  uint32_t addr;
+  uint32_t bit;
+  uint32_t pixel;
+  if ((entry & 0x8000u) != 0u) row = 7u - row;
+  if ((entry & 0x4000u) != 0u) col = 7u - col;
+  addr = (nba << 13) + (entry & 0x03FFu) * 32u + row * 2u;
+  bit = 7u - col;
+  pixel = ((s->snes_vram[addr & 0xFFFFu] >> bit) & 1u) |
+          (((s->snes_vram[(addr + 1u) & 0xFFFFu] >> bit) & 1u) << 1) |
+          (((s->snes_vram[(addr + 16u) & 0xFFFFu] >> bit) & 1u) << 2) |
+          (((s->snes_vram[(addr + 17u) & 0xFFFFu] >> bit) & 1u) << 3);
+  if (pixel == 0u) return 0u;
+  return palette * 16u + pixel | (((entry >> 13) & 1u) << 8);
+}
+
+/* Mode 6 compose over BG1 only: BG1 is enabled per screen by TM/TS bit 0, the same window gate as the other
+ * compositors; the backdrop is layer 5. No colour math (the hires path has no colour-math operand). */
+static uint32_t snes_m6_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
+  uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
+  uint32_t masked = snes_win_masked(s, x, 0u, screen);
+  uint32_t idx = 0u;
+  if ((enable & 1u) != 0u && masked == 0u) idx = snes_m6_bg_pixel(s, x, y);
+  return idx != 0u ? (idx | (0u << 8)) : (5u << 8);
+}
+
 static uint32_t snes_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t mode = s->snes_ppu_bgmode & 7u;
   if (mode == 2u) return snes_m2_compose(s, x, y, screen);
   if (mode == 3u) return snes_m3_compose(s, x, y, screen);
   if (mode == 4u) return snes_m4_compose(s, x, y, screen);
   if (mode == 5u) return snes_m5_compose(s, x, y, screen);
+  if (mode == 6u) return snes_m6_compose(s, x, y, screen);
   return mode == 7u ? snes_m7_compose(s, x, y, screen) : snes_m1_compose(s, x, y, screen);
 }
 
@@ -1653,7 +1713,8 @@ static void snes_render_line(superfriendo_core_sys *s, uint32_t y) {
   uint32_t x;
   uint32_t brightness = s->snes_ppu_inidisp & 0x0Fu;
   uint32_t mode = s->snes_ppu_bgmode & 7u;
-  uint32_t hires = mode == 5u || ((s->snes_ppu_setini & 8u) != 0u && mode >= 1u && mode <= 4u);
+  uint32_t hires = mode == 5u || mode == 6u ||
+                   ((s->snes_ppu_setini & 8u) != 0u && mode >= 1u && mode <= 4u);
   if (y >= SUPERFRIENDO_SNES_VISIBLE_HEIGHT) return;
   if (mode == 1u) snes_obj_line(s, y);
   for (x = 0u; x < SUPERFRIENDO_SNES_VISIBLE_WIDTH; x++) {
