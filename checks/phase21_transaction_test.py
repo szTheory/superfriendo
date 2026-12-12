@@ -5191,6 +5191,17 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             ):
                 owner_module._resolve_retroarch_app(route_expected, Path(directory))
             self.assertEqual(stale_candidate_phase33.exception.reason, "runtime.candidate-invalid")
+            stale_phase38 = "3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867"
+            self.assertNotEqual(sha256(candidate_bytes), stale_phase38)
+            with (
+                patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
+                patch.object(owner_module, "inventory_host", return_value=inventory),
+                patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
+                patch.object(owner_module, "TESTED_MODULE_SHA256", stale_phase38),
+                self.assertRaises(owner_module.PrivateInputError) as stale_candidate_phase38,
+            ):
+                owner_module._resolve_retroarch_app(route_expected, Path(directory))
+            self.assertEqual(stale_candidate_phase38.exception.reason, "runtime.candidate-invalid")
             for process_cdhash in ("b" * 40, None):
                 bad_inventory = dict(
                     inventory,
@@ -5313,9 +5324,13 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         commit = re.search(r"^- source commit: `([0-9a-f]{40})`$", document, re.MULTILINE)
         self.assertIsNotNone(commit, "provenance must record the exact source commit")
         self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
-        # This is the only provenance test that reads the live TESTED_MODULE_SHA256;
-        # the Phase 33 test stays frozen to its own literal.
-        self.assertIn(owner_module.TESTED_MODULE_SHA256, document)
+        # Frozen to the Phase 38 literal. A later re-pin moves the live
+        # TESTED_MODULE_SHA256, which only
+        # test_phase48_module_repin_provenance_matches_the_pin reads; this test
+        # keeps asserting the Phase 38 record's own identity.
+        self.assertIn(
+            "3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867", document
+        )
         self.assertIn("package_manifest_sha256", document)
         self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
         # The record names the W-1 live coverage and the previous Phase 33 identity.
@@ -5325,6 +5340,34 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         )
         # The Phase 38 pin supersedes the Phase 33, Phase 29, Phase 25 and Phase 19 hashes.
         for stale in (
+            "5f4db6c1cc763a4ddf89bb4d92228d770619f54ef3b5a35611597473f79809a1",
+            "4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f",
+            "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221",
+            "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61",
+        ):
+            self.assertNotEqual(
+                "3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867", stale
+            )
+
+    def test_phase48_module_repin_provenance_matches_the_pin(self) -> None:
+        document = (
+            owner_module.REPO_ROOT / "docs/evidence/phase48-module-repin.md"
+        ).read_text(encoding="utf-8")
+        commit = re.search(r"^- source commit: `([0-9a-f]{40})`$", document, re.MULTILINE)
+        self.assertIsNotNone(commit, "provenance must record the exact source commit")
+        self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
+        # The Phase 48 record carries the live TESTED_MODULE_SHA256 and the
+        # superseded Phase 38 literal.
+        self.assertIn(owner_module.TESTED_MODULE_SHA256, document)
+        self.assertIn("package_manifest_sha256", document)
+        self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
+        self.assertIn(
+            "3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867", document
+        )
+        # The live pin supersedes the Phase 38, Phase 33, Phase 29, Phase 25 and
+        # Phase 19 hashes.
+        for stale in (
+            "3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867",
             "5f4db6c1cc763a4ddf89bb4d92228d770619f54ef3b5a35611597473f79809a1",
             "4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f",
             "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221",
