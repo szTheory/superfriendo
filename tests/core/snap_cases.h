@@ -477,7 +477,9 @@ static const snap_anchor k_snap_anchors[] = {
     SNAP_A("ppu2_reserved", 8u, 4u, snes_ppu2_reserved[0]),
     SNAP_A("hdma_enable_state", 0u, 4u, snes_hdma_enable),
     SNAP_A("hdma_enable_state", 32u, 4u, snes_hdma_state[7]),
-    SNAP_A("hdma_reserved", 8u, 4u, snes_hdma_reserved[2]),
+    SNAP_A("wram_port_addr", 0u, 4u, snes_wram_port_addr),
+    SNAP_A("hdma_reserved", 0u, 4u, snes_hdma_reserved[0]),
+    SNAP_A("hdma_reserved", 4u, 4u, snes_hdma_reserved[1]),
     SNAP_A("spc_core", 0u, 2u, snes_spc.pc),
     SNAP_A("spc_core", 40u, 8u, snes_spc.cycles),
     SNAP_A("spc_dsp_registers", 127u, 1u, snes_spc.dsp_reg[127]),
@@ -770,12 +772,12 @@ static void snap_zero_section(uint8_t *p, const char *name, uint32_t delta, uint
  *            snes_ppu_mosaic, snes_ppu_setini 0..0xFF | multiply and
  *            divide words 0xFF, 0xFFFF, 0xFFFF, 0xFFFF   (pf for every row that S:537-555 lists)
  *   dma      regs (88 words) 0..0xFF | remaining[8] 0..65536 | pending_mask 0..0xFF | active 0..1 | channel 0..8 | pattern_index 0..3 |
- *            active-transfer relations (scenario rows)   hdma  enable 0..0xFF, state[8] 0..3 (pf)
+ *            active-transfer relations (scenario rows)   hdma  enable 0..0xFF, state[8] 0..3 (pf), wram port address 0..0x1FFFF
  *   spc700   flat 0 | ctl no bit outside 0x87 (P:74) | dsp_wr_flag 0..1 | timer_out[3] 0..15 | timer_div[0..1] 0..127, [2] 0..15 (P:105)
  *   s-dsp    v_counter[8] 0..65535 (D:202-204; 16 << 12 = 65536 is the first hostile value) | echo_pos 0..30719 (D:257; 15 * 2048 =
  *            30720 first hostile) | counter 0..0x77FF (D:166) | noise 0..0x7FFF | kon_latch 0..0xFF | v_mode 0..3 | v_on 0..1 |
  *            v_kon_delay 0..5 | v_env 0..0x7FF | v_buf, v_hist, fir_l, fir_r -16384..16383 | v_prev_out, out_l, out_r -32768..32767
- *   reserved words and pads: input_reserved0/1, input_reserved, dma_reserved0/1, audio_reserved, ppu2_reserved[1], hdma_reserved[3],
+ *   reserved words and pads: input_reserved0/1, input_reserved, dma_reserved0/1, audio_reserved, ppu2_reserved[1], hdma_reserved[2],
  *            pad1..pad7, spc pad0[3], dsp pad0[8] zero (snapshot.reserved); pad0 0 or 4
  *   relations (scenario rows): event_cursor <= clock; audio epoch <= audio_clock <= clock; remainder < 2684659; frame_origin_total <=
  *            total; snes_apu_dsp_n == total; total <= clock; apu_cycles >= total * 32 + remainder * 32 / 2684659; input queue order
@@ -926,7 +928,8 @@ static const snap_row k_snap_rows[] = {
     SNAP_R("dma_reserved", snes_dma_reserved0, 4u, 2u, 0, 0, SNAP_RESV, 0u, 1u),
     SNAP_R("audio_reserved", snes_audio_reserved, 4u, 1u, 0, 0, SNAP_RESV, 1u, 1u),
     SNAP_R("ppu2_reserved", snes_ppu2_reserved, 4u, 1u, 0, 0, SNAP_RESV, 0u, 1u),
-    SNAP_R("hdma_reserved", snes_hdma_reserved, 4u, 3u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("hdma_reserved", snes_hdma_reserved, 4u, 2u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("wram_port_addr", snes_wram_port_addr, 4u, 1u, 0, 0x1FFFF, SNAP_FIELD, 0u, 1u),
     SNAP_R("spc_pad0", snes_spc.pad0, 1u, 3u, 0, 0, SNAP_RESV, 0u, 1u),
     SNAP_R("dsp_pad0", snes_dsp.pad0, 1u, 8u, 0, 0, SNAP_RESV, 0u, 1u),
 };
@@ -1284,9 +1287,9 @@ static void case_snap_field_ranges(void) {
   uint32_t ran = 0u;
   snap_run_rows(SNAP_FIELD, &ran);
   snap_run_scns(&ran, 0u);
-  /* the table has 98 field rows (97 at plan 22-02 plus snes_ppu_setini at plan 46-01) and 34 scenario rows;
-   * a dropped row would lower the count */
-  CHECK(ran == 98u + 34u);
+  /* the table has 99 field rows (97 at plan 22-02, plus snes_ppu_setini at plan 46-01, plus the $2180 WRAM port
+   * address at plan 49-01) and 34 scenario rows; a dropped row would lower the count */
+  CHECK(ran == 99u + 34u);
 }
 
 /* Case snap.reserved-words: every zero-validated word set to 1 in its last element is refused as snapshot.reserved and the zero
@@ -1816,7 +1819,7 @@ static void case_snap_read_write_identity(void) {
   snap_zero_section(in, "dma_control", 16u, 8u);
   snap_zero_section(in, "audio_model", 44u, 4u);
   snap_zero_section(in, "ppu2_reserved", 0u, 12u);
-  snap_zero_section(in, "hdma_reserved", 0u, 12u);
+  snap_zero_section(in, "hdma_reserved", 0u, 8u);
   for (k = 0u; k < (uint32_t)(sizeof overlay / sizeof overlay[0]); k++) {
     const superfriendo_state_section *sec = snap_section(overlay[k]);
     memcpy(in + sec->offset, valid + sec->offset, sec->length);

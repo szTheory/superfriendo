@@ -107,6 +107,7 @@ cpu.invariants
 cpu.opinfo-matches-tsv
 cpu.pins-snapshot
 cpu.recipe-shape
+cpu.wram-port
 cpu.set-regs-range
 cpu.state-roundtrip
 cpu.fault-sticky
@@ -166,6 +167,7 @@ ppu.obj-name-carry
 ppu.obj-priority
 ppu.obj-select
 ppu.scroll
+ppu.wram-port-dma
 ppu.write-log
 sched.hold-during-wai
 sched.inject-mid-instruction

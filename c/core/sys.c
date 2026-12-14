@@ -264,7 +264,8 @@ void superfriendo_core_sys_init(superfriendo_core_sys *s) {
   s->snes_ppu2_reserved[0] = 0u;
   s->snes_hdma_enable = 0u;
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) s->snes_hdma_state[i] = 0u;
-  for (i = 0u; i < 3u; i++) s->snes_hdma_reserved[i] = 0u;
+  s->snes_wram_port_addr = 0u;
+  for (i = 0u; i < 2u; i++) s->snes_hdma_reserved[i] = 0u;
   for (i = 0u; i < SUPERFRIENDO_SNES_OAM_BYTES; i++) s->snes_oam[i] = 0u;
   for (i = 0u; i < SUPERFRIENDO_SNES_FRAME_BYTES; i++) s->snes_work_frame[i] = 0u;
   for (i = 0u; i < 256u; i++) {
@@ -1880,6 +1881,7 @@ static void snes_read_effect(superfriendo_core_sys *s, uint32_t addr24, uint64_t
     }
     if (reg == 0x213Bu) s->snes_ppu_read_pending = s->snes_ppu_cgram_read_high == 0u ? 3u : 4u;
     else if (reg == 0x2138u) s->snes_ppu_read_pending = 5u;
+    else if (reg == 0x2180u) s->snes_ppu_read_pending = 6u; /* WRAM data port: post-increment after the read (plan 49-01) */
   }
 }
 
@@ -1903,6 +1905,7 @@ static void snes_after_access(superfriendo_core_sys *s) {
     s->snes_ppu_cgram_read_high = 0u;
     s->snes_ppu_cgram_addr = (s->snes_ppu_cgram_addr + 1u) & 0xFFu;
   }
+  else if (s->snes_ppu_read_pending == 6u) s->snes_wram_port_addr = (s->snes_wram_port_addr + 1u) & 0x1FFFFu;
   s->snes_ppu_read_pending = 0u;
 }
 
@@ -1940,7 +1943,21 @@ static void snes_write(superfriendo_core_sys *s, uint32_t addr24, uint32_t data,
   else if (dev == BUS_DEV_WRAM) s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] = (uint8_t)data;
   else if (dev == BUS_DEV_PPU && (a & 0xFFFFu) >= 0x2140u && (a & 0xFFFFu) <= 0x217Fu)
     superfriendo_core_spc700_port_write(&s->snes_spc, a & 3u, (uint8_t)data); /* $2140-$217F mirror the four APU ports */
-  else if (dev == BUS_DEV_PPU) snes_ppu_write(s, a & 0xFFFFu, data);
+  else if (dev == BUS_DEV_PPU && (a & 0xFFFFu) >= 0x2180u && (a & 0xFFFFu) <= 0x2183u) {
+    /* Plan 49-01: the WRAM data port. $2180 transfers one byte and post-increments; $2181-$2183 set the
+     * 17-bit transfer address (low, high, then the bank bit). Wrapping at 0x1FFFF keeps it in WRAM. */
+    uint32_t port = a & 0xFFFFu;
+    if (port == 0x2180u) {
+      s->wram[s->snes_wram_port_addr & 0x1FFFFu] = (uint8_t)data;
+      s->snes_wram_port_addr = (s->snes_wram_port_addr + 1u) & 0x1FFFFu;
+    } else if (port == 0x2181u) {
+      s->snes_wram_port_addr = (s->snes_wram_port_addr & 0x1FF00u) | (data & 0xFFu);
+    } else if (port == 0x2182u) {
+      s->snes_wram_port_addr = (s->snes_wram_port_addr & 0x100FFu) | ((data & 0xFFu) << 8);
+    } else {
+      s->snes_wram_port_addr = (s->snes_wram_port_addr & 0xFFFFu) | ((data & 1u) << 16);
+    }
+  } else if (dev == BUS_DEV_PPU) snes_ppu_write(s, a & 0xFFFFu, data);
   else if (dev == BUS_DEV_IOREG) {
     uint32_t reg = a & 0xFFFFu;
     if (reg == 0x420Bu) s->snes_dma_pending_mask |= data & 0xFFu;
@@ -2147,6 +2164,10 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
   if (row == 0u) return (uint32_t)s->wram[a & 0x1FFFu] | 0xFF00u;
   if (row == 10u) return (uint32_t)s->wram[(((a >> 16) & 1u) << 16) | (a & 0xFFFFu)] | 0xFF00u;
   if (row == 2u) {
+    if (reg == 0x2180u) return (uint32_t)s->wram[s->snes_wram_port_addr & 0x1FFFFu] | 0xFF00u; /* WRAM data port (plan 49-01) */
+    if (reg == 0x2181u) return (s->snes_wram_port_addr & 0xFFu) | 0xFF00u;
+    if (reg == 0x2182u) return ((s->snes_wram_port_addr >> 8) & 0xFFu) | 0xFF00u;
+    if (reg == 0x2183u) return ((s->snes_wram_port_addr >> 16) & 1u) | 0xFF00u;
     if (reg >= 0x2140u && reg <= 0x217Fu) return (uint32_t)superfriendo_core_spc700_port_read(&s->snes_spc, reg & 3u) | 0xFF00u;
     if (reg == 0x2139u && snes_ppu_vram_supported(s) != 0u)
       return (uint32_t)s->snes_vram[(s->snes_ppu_vram_addr << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
@@ -2385,7 +2406,8 @@ static uint32_t snes_write_state(const superfriendo_core_sys *s, uint8_t *dst, u
   at = sched_put32(dst, at, s->snes_ppu2_reserved[0]);
   at = sched_put32(dst, at, s->snes_hdma_enable);
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_hdma_state[i]);
-  for (i = 0u; i < 3u; i++) at = sched_put32(dst, at, s->snes_hdma_reserved[i]);
+  at = sched_put32(dst, at, s->snes_wram_port_addr);
+  for (i = 0u; i < 2u; i++) at = sched_put32(dst, at, s->snes_hdma_reserved[i]);
   for (i = 0u; i < SUPERFRIENDO_SNES_OAM_BYTES; i++) dst[at + i] = s->snes_oam[i];
   at += SUPERFRIENDO_SNES_OAM_BYTES;
   for (i = 0u; i < SUPERFRIENDO_SNES_FRAME_BYTES; i++) dst[at + i] = s->snes_work_frame[i];

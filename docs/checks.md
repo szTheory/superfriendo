@@ -1212,6 +1212,7 @@ boundary invariants that settle establishes (event cursor and audio clock equal 
 | DMA | active transfer | channel below 8 and its pending bit set; pattern_index below the pattern length of the channel's mode; every pending channel has remaining in 1..65536 equal (modulo 65536) to its count registers; every other channel has remaining 0 | S:1739-1769, 1815-1824, 1844-1847 |
 | DMA | snes_dma_remaining | each at most 65536 | S:1740, 1765 |
 | HDMA | snes_hdma_enable, snes_hdma_state[8] | at most 0xFF, each at most 3 | S:552-554 |
+| HDMA | snes_wram_port_addr | at most 0x1FFFF (the 17-bit `$2181-$2183` WRAM transfer address; a `$2180` access indexes `wram[]` with it and increments modulo 0x20000) | S:1943-1960, S:2168 |
 | SPC700 | flat | 0 | P:93-100 (flat selects the plain RAM map) |
 | SPC700 | ctl | no bit outside 0x87 | P:74 |
 | SPC700 | dsp_wr_flag | at most 1 | P:80, S:458 |
@@ -1464,7 +1465,7 @@ Finding the derivation exposed: a one-clock shift that does not cross a step end
 `shift-same` asserts SAME only with the hash off and `shift-hashed` records the other result; the tool does not claim a shifted event is harmless.
 
 Preflight (before any costly work): script syntax; tool, runner, image and profile present; the section table anchors read from `consumer/state_layout.h` (`ppu_registers` ends at 246420,
-`vram` starts at 246420, `audio_ring` ends at 528408, 42 sections) against the hand count; the declared scenario list equals the implemented `scn_` functions; the tool-mutant table is
+`vram` starts at 246420, `audio_ring` ends at 528408, 43 sections) against the hand count; the declared scenario list equals the implemented `scn_` functions; the tool-mutant table is
 well formed with known scenarios. The tool also checks the table contiguity and sum at every `--bytes` run (`bytes.layout`); this is a run-time check, not a compile-time one, because a
 `static const` array is not a constant expression in C17.
 

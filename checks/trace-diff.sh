@@ -141,9 +141,9 @@ preflight() {
       if (name == "audio_ring") end = off + len
       n++
     }
-    END { exit !(prev_end == 246420 && vram == 246420 && end == 528408 && n == 42) }
+    END { exit !(prev_end == 246420 && vram == 246420 && end == 528408 && n == 43) }
   ' consumer/state_layout.h || {
-    echo "FAIL-REASON: trace.preflight section table anchors (ppu_registers end, vram start 246420, audio_ring end 528408, 42 sections) disagree with the hand count"; return 1; }
+    echo "FAIL-REASON: trace.preflight section table anchors (ppu_registers end, vram start 246420, audio_ring end 528408, 43 sections) disagree with the hand count"; return 1; }
   [ "$(sed -n 's/^#define TRACE_PAYLOAD_BYTES \([0-9]*\)u.*/\1/p' consumer/trace.h)" = 528408 ] &&
     [ "$(sed -n 's/^#define TRACE_PAYLOAD_OFFSET \([0-9]*\)u.*/\1/p' consumer/trace.h)" = 64 ] || {
     echo "FAIL-REASON: trace.preflight payload slice constants disagree with the derived 64 + 528408 + 4 = 528476"; return 1; }

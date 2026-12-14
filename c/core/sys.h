@@ -382,7 +382,11 @@ typedef struct superfriendo_core_sys {
   /* Plan 06-04 (D6-04): HDMA channel enable and per-channel state (bit 0 active, bit 1 transfer on this line). */
   uint32_t snes_hdma_enable;
   uint32_t snes_hdma_state[SUPERFRIENDO_SNES_DMA_CHANNELS];
-  uint32_t snes_hdma_reserved[3];
+  /* Plan 49-01: the $2180-$2183 WRAM data port. snes_wram_port_addr is the 17-bit transfer address
+   * (bit 16 = the $2183 bank bit); a $2180 access transfers one byte and post-increments it, wrapping
+   * at 0x1FFFF. It occupies the first former HDMA reserved word, so the state size is unchanged. */
+  uint32_t snes_wram_port_addr;
+  uint32_t snes_hdma_reserved[2];
   uint8_t snes_oam[SUPERFRIENDO_SNES_OAM_BYTES];
   uint8_t snes_work_frame[SUPERFRIENDO_SNES_FRAME_BYTES];
   uint8_t snes_line_obj_color[256];

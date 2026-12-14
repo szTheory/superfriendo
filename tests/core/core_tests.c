@@ -5081,6 +5081,7 @@ static void case_s0_timeline_overflow(void) {
 #include "ppu_cases_modes45.h"
 #include "ppu_cases_mode6_m7obj.h"
 #include "ppu_cases_mosaic.h"
+#include "wram_cases.h"
 #include "snap_cases.h"
 #include "cart_cases.h"
 #ifdef SUPERFRIENDO_BOOT_CASES
@@ -5130,6 +5131,7 @@ static const case_entry g_cases[] = {
     {"fault.first-only", case_fault_first_only},
     {"fault.unimplemented-stage", case_fault_unimplemented_stage},
     {"cpu.pins-snapshot", case_cpu_pins_snapshot},
+    {"cpu.wram-port", case_cpu_wram_port},
     {"cpu.recipe-shape", case_cpu_recipe_shape},
     {"cpu.emulation-sh-forced", case_cpu_emulation_sh_forced},
     {"cpu.set-regs-range", case_cpu_set_regs_range},
@@ -5261,6 +5263,7 @@ static const case_entry g_cases[] = {
     {"ppu.mosaic-obj", case_ppu_mosaic_obj},
     {"ppu.mosaic-flip", case_ppu_mosaic_flip},
     {"ppu.mosaic-disabled-identity", case_ppu_mosaic_disabled_identity},
+    {"ppu.wram-port-dma", case_ppu_wram_port_dma},
     {"ppu.scroll", case_ppu_scroll},
     {"ppu.window-single", case_ppu_window_single},
     {"ppu.window-invert", case_ppu_window_invert},
