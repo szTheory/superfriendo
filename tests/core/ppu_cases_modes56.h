@@ -295,12 +295,12 @@ static void case_ppu_mode5_bg16_scroll_mapsize(void) {
  *   H alone (OPT row 0 words $0800/$0801 = 0x2010: bit 13 BG1, value 16; cell origin tcol 0): eff_h 16, so
  *     (2,4) xx 17 -> map word 1 TL 0x12 pixel 3 -> BLUE and (16,4) xx 24 -> word 1 TR 0x13 pixel 4 -> YELLOW.
  *   H bit-13 control (0x0010, bit 13 clear): eff_h 0 -> (2,4) RED.
- *   V alone (row 0 cleared, row 1 words $0820/$0821 = 0x2010): eff_v 16, so (2,4) yy 20 -> map word 32 TL 0x14
- *     pixel 4 -> YELLOW.
+ *   V alone (row 0 = 0x0010 with bit 13 clear, row 1 words $0820/$0821 = 0x2010): eff_v 16, so (2,4) yy 20 ->
+ *     map word 32 TL 0x14 pixel 4 -> YELLOW.
  *   V bit-13 control (0x0010): eff_v 0 -> (2,4) RED.
  *   Two-row control (row 0 = 0x2010, row 1 cleared): (2,4) is the horizontal offset BLUE, not the vertical
  *     YELLOW a model reading row 0 as vertical would give.
- *   TS parity control (row 0 cleared, row 1 = 0x2010, TS.0 clear): (2,4) even sub -> backdrop 0x4000 while
+ *   TS parity control (row 0 = 0x0000, row 1 = 0x2010, TS.0 clear): (2,4) even sub -> backdrop 0x4000 while
  *     (3,4) odd main -> yy 20 -> 0x0414 pixel 4 YELLOW. Restore TS and re-read (3,4) after one extra unchanged
  *     frame.
  */
@@ -341,7 +341,7 @@ static void case_ppu_mode6_bg16_opt(void) {
   vram_put(s, 0x0801u, 0x10u, 0x00u);
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 2u, 4u) == COL_RED);
-  /* V alone: row 0 cleared, row 1 words $0820/$0821 = 0x2010. */
+  /* V alone: row 0 = 0x0010 (bit 13 clear), row 1 words $0820/$0821 = 0x2010. */
   vram_put(s, 0x0820u, 0x10u, 0x20u);
   vram_put(s, 0x0821u, 0x10u, 0x20u);
   ppu_run_frames(s, 2u);
@@ -356,7 +356,7 @@ static void case_ppu_mode6_bg16_opt(void) {
   vram_put(s, 0x0801u, 0x10u, 0x20u);
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 2u, 4u) == COL_BLUE);
-  /* TS parity control: row 0 cleared, row 1 = 0x2010, TS.0 clear. The even (sub) column falls back to the
+  /* TS parity control: row 0 = 0x0000, row 1 = 0x2010, TS.0 clear. The even (sub) column falls back to the
    * backdrop; the odd (main) column keeps BG1 with the vertical offset. */
   vram_put(s, 0x0800u, 0x00u, 0x00u);
   vram_put(s, 0x0801u, 0x00u, 0x00u);
