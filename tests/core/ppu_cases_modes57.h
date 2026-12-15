@@ -193,7 +193,7 @@ static void case_ppu_mode7_extbg(void) {
   pw(s, 0x33u, 0x40u); /* EXTBG on (Mode 7 only) */
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 0u, 4u) == COL_BLUE);   /* BG2.1p rank 5 beats BG1 rank 3 */
-  CHECK(ppu_pixel(s, 8u, 4u) == COL_GREEN);  /* BG1 rank 3 beats BG2.0p rank 1 */
+  CHECK(ppu_pixel(s, 8u, 4u) == COL_GREEN);  /* BG1 3 vs BG2.0p 1: both render CGRAM GREEN; ppu.mode7-extbg-math discriminates */
   CHECK(ppu_pixel(s, 16u, 4u) == COL_RED);   /* 0x80: BG2 index 0 transparent, BG1 CGRAM 128 */
   CHECK(ppu_pixel(s, 24u, 4u) == 0x4000u);   /* 0x00: both layers transparent */
   /* $2133-clear control: EXTBG off, so (0,4) is BG1 CGRAM 131 MAGENTA while (8,4) stays GREEN. */
