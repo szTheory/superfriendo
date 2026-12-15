@@ -41,6 +41,11 @@
  * the BG2 pixel BLUE (layer 1 is not direct-coloured) while BG2 off makes BG1 pixel 0x83 direct 0x400C. The
  * restored state re-reads (0,4) BLUE after one extra unchanged frame (the render path is a pure function of
  * machine state in the single-threaded core).
+ *
+ * EXTBG colour math: BG2 returns layer 1, so CGADSUB bit 1 enables its math and CGWSEL bit 1 chooses the sub-screen
+ * operand (or the fixed colour when clear), exactly as the other indexed layers; snes_m1_color's per-channel
+ * add/subtract, half, clip/prevent and clamp rules apply unchanged. The BG1 pixel at the same coordinate is layer 0
+ * and is enabled by CGADSUB bit 0, not bit 1.
  */
 
 /* Write one Mode 7 character tile: 64 pixels, one per VRAM word's HIGH byte at word tile*64 + row*8 + col,
@@ -173,6 +178,47 @@ static void case_ppu_mode7_extbg(void) {
   pw(s, 0x30u, 0x00u); /* CGWSEL off: BG1 CGRAM 131 MAGENTA */
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 0u, 4u) == COL_MAGENTA);
+  free(snes);
+  free(image);
+}
+
+/* EXTBG BG2 colour-math pin (a pin, not a new code path: it passes as soon as the Task 1 BG2 layer exists). Scene:
+ * the Task 1 EXTBG scene (map word 0 -> tile 5 pixel 0x83, CGRAM 3 BLUE), TM = 0x03, $2133 = 0x40, CGWSEL = 0x00
+ * (fixed colour) and CGADSUB = 0x02 (BG2 bit 1, add, no half).
+ *   (0,4): BG2.1p wins with layer 1 index 3 = BLUE (0,0,31). CGADSUB bit 1 enables layer 1 and CGWSEL bit 1 is
+ *     clear, so the operand is the fixed colour (5,3,2): R 0+5 = 5, G 0+3 = 3, B 31+2 = 33 -> 31; the result is
+ *     5 + 3*32 + 31*1024 = 5 + 96 + 31744 = 0x7C65.
+ *   (8,4): BG1 wins with layer 0 index 2 = GREEN. CGADSUB bit 1 does not enable layer 0 (that is bit 0), so the
+ *     pixel is un-mathed.
+ * Controls: CGADSUB = 0x01 (bit 0 only) leaves (0,4) BLUE because the winning layer is 1, not 0; CGADSUB = 0x00
+ * also leaves BLUE. The restored CGADSUB = 0x02 re-reads (0,4) 0x7C65 after one extra unchanged frame. */
+static void case_ppu_mode7_extbg_math(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = m7_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
+  m7_cfg c = m7_cfg_new();
+  m7_extbg_scene(s);
+  c.tm = 0x03u; /* BG1 + BG2 */
+  m7_apply(s, &c);
+  pw(s, 0x33u, 0x40u); /* EXTBG on */
+  pw(s, 0x32u, 0x25u); /* fixed colour red 5 */
+  pw(s, 0x32u, 0x43u); /* fixed colour green 3 */
+  pw(s, 0x32u, 0x82u); /* fixed colour blue 2 */
+  pw(s, 0x31u, 0x02u); /* CGADSUB: BG2 (bit 1) add, no half */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 4u) == 0x7C65u);  /* BLUE (0,0,31) + (5,3,2) = (5,3,31) */
+  CHECK(ppu_pixel(s, 8u, 4u) == COL_GREEN); /* BG1 layer 0 is not enabled by CGADSUB bit 1 */
+  pw(s, 0x31u, 0x01u); /* control: bit 0 enables BG1 only, so the winning BG2 layer is un-mathed */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 4u) == COL_BLUE);
+  pw(s, 0x31u, 0x00u); /* control: no layer enabled */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 4u) == COL_BLUE);
+  pw(s, 0x31u, 0x02u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 4u) == 0x7C65u);
+  ppu_run_frames(s, 1u); /* same-pixel re-read after one extra unchanged frame */
+  CHECK(ppu_pixel(s, 0u, 4u) == 0x7C65u);
   free(snes);
   free(image);
 }
