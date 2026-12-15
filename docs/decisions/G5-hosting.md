@@ -592,7 +592,7 @@ repository_availability=created-2026-12-01-private-actions-disabled
 visibility=private
 default_branch=main
 workflow=.github/workflows/required.yml
-workflow_sha256=0a4d8df5d2f5ca06953d19852acbca7805644c2fc639be584f10d383e0452f12
+workflow_sha256=2d9d6b7bf834ba51093dfd238367a18a4670588e45148a92e5e1031c0113f0f8
 source_commit=28704d0152ca63a39d2b3994d28c32bcc6214358
 source_tree_sha256=618a670de8c5e62e417c72b3eb4ad9021d9b8071d40be74e1ef0a3a91b57525f
 checkout_action_sha=3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -603,11 +603,14 @@ max_job_minutes=35
 max_required_step_minutes=20
 max_runs=one
 workflow_triggers=push-main,pull-request-main,workflow_dispatch
+push_paths_ignore=.planning,.planning/**
+concurrency=per-ref-cancel-in-progress
 repository_actions=disabled-until-runtime-window
 enable_actions=after-window-approval
 repeat_run_spend=owner-accepted-per-trigger
 account_billing=unknown-accepted
 artifact_retention_days=7
+core_mutants_row_timeout_seconds=900
 llvm_formula_ref=dd6e54abecf3241795c49082ca071e041e9dbf47
 llvm_formula_sha256=2ba944badd13923d5403ecd413fb9e53513363c748905299ed331557b80b39ff
 llvm_bottle_sha256=63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3
@@ -650,8 +653,11 @@ prior_hosted_run_result_2=run-46772683523-failed-llvm-size-check-lane-not-run
 installed_size_method=du-sk-cellar-llvm@21-no-dereference
 prior_hosted_run_result_3=run-46786464626-lane-pass-collector-failed-evidence-incomplete
 evidence_identity_source=build-check-run-identity-txt-copied-to-required
-install_method=local-tap-xkq-local-trusted-no-git-fully-qualified
+install_method=local-tap-superfriendo-local-trusted-no-git-fully-qualified
 hosted_total_spend_cap_usd=5
+ci_efficiency_owner_reply=Yeah, you should go ahead and fix, like, make the CI CD more efficient. I think now is a good time.
+ci_efficiency_owner_reply_attribution=owner
+ci_efficiency_decision_date=2026-12-15
 ```
 
 ## Approved scope and implementation status
@@ -759,3 +765,64 @@ identity-determinism 80; lane step 532 s.
 What this amendment changes, and only this: the `core-mutants` timeout field in `checks/inventory.tsv` (300 to 600). The
 workflow file is untouched, `workflow_sha256` stays `0a4d8df5d2f5ca06953d19852acbca7805644c2fc639be584f10d383e0452f12`, and
 no check, control or mutant was weakened or skipped. The 600 s row timeout is below the 1200 s lane step cap.
+
+## Amendment 2026-12-15 (ninth): required-lane trigger filter, per-ref concurrency and core-mutants margin
+
+**Owner words (owner-direct, 2026-12-15).** The owner asked for the CI/CD path itself to be made more efficient now,
+rather than at a later milestone. Verbatim:
+
+> Yeah, you should go ahead and fix, like, make the CI CD more efficient. I think now is a good time.
+
+The selected option is "Trigger + concurrency + margin": filter the workflow trigger, collapse superseded runs per ref,
+and give the `core-mutants` row more margin. Caching was rejected as a lever because the lane is genuine CPU work.
+
+**Measured evidence (already-completed hosted runs only).** These are runs that finished on 2026-12-14 and
+2026-12-15; NO hosted run was executed, dispatched or claimed for this change. Hosted required lane run 49452369016
+spent 13m16s in the lane step and run 49384743661 spent 11m12s. LLVM install was 38 s and 29 s; Wasmtime 1-2 s. Caching
+is therefore not the lever, and `actions/cache` is already a forbidden control in `checks/ci-workflow.sh`. Inside run
+49452369016 the row split was core-mutants 573 s (72% of the lane), check-rights 142 s, poison-differential 105 s,
+core-tests 80 s, identity-determinism 78 s, build-relocate 64 s, and the other ~30 rows about 200 s. core-mutants is
+genuine CPU work: locally the core object builds in 0.19 s, the 300-case test binary in 0.38 s, binary startup is about
+3 ms, and running all 300 cases one process each takes 11.3 s (101 mutants x 300 cases x about 34 ms). Batching cases
+into one process would save about 9%, not worth the isolation risk. 20 of the last 30 commits on `main` were
+`.planning`-only and each fired a full required-lane run; two ran concurrently on 2026-12-15 (runs 49653442986 and
+49653613461 for commits e3af6129 and cb73e0eb). `scripts/tree-hash.sh` hashes `.planning` as one gitlink entry (mode
+160000), so a planning-only commit changes only that one line and every byte the lane reads is identical; skipping
+those runs costs no evidence.
+
+**What changed, and only this.**
+
+- `.github/workflows/required.yml` gained a `paths-ignore` list under BOTH `push` and `pull_request`, with the two
+  patterns `.planning` and `.planning/**`. Both patterns are required because a submodule bump reports the changed path
+  as exactly `.planning`, which `.planning/**` does not match. `workflow_dispatch` is unchanged.
+- The same file gained a top-level concurrency block between `permissions:` and `jobs:`, with group
+  `required-${{ github.workflow }}-${{ github.ref }}` and `cancel-in-progress: true`. No other workflow line changed:
+  no cache, no second job, no new permission, no `continue-on-error`, no `|| true`, no runner change, and the LLVM and
+  Wasmtime install steps are untouched.
+- `checks/inventory.tsv` raised the single `core-mutants` row timeout from 600 to 900 s. Its id, lane, rung, command,
+  control command, control reason and why text are unchanged, and no row was added or removed.
+- `checks/ci-workflow.sh` compares the whole `on:` block as an exact string (so an added, removed or widened filter
+  refuses), pins the concurrency block and its position, and adds four negative controls: a removed paths-ignore, a
+  filter widened to `**`, a disabled cancel and a changed group. It also pins the three new record fields below, with a
+  drift control for each.
+- `docs/checks.md` records these hosted measurements and shows the `core-mutants` row timeout as 900 s.
+- The decision-record `workflow_sha256` is now `2d9d6b7bf834ba51093dfd238367a18a4670588e45148a92e5e1031c0113f0f8`,
+  with new fields `push_paths_ignore=.planning,.planning/**`, `concurrency=per-ref-cancel-in-progress` and
+  `core_mutants_row_timeout_seconds=900`. This also resolves a pre-existing drift: the record still held
+  `0a4d8df5...` from the seventh amendment while the workflow had been `5be656...` since commit 18c1a7d (2026-12-10,
+  the public-surface rename), so `--authority-check` failed with `ci.authority.g5-scope-mismatch` before this change.
+  The same 2026-12-10 rename left the record's `install_method` line naming the old `xkq/local` tap while the checker
+  and the live workflow have used `superfriendo/local` since that commit; the record line is re-pinned to
+  `local-tap-superfriendo-local-trusted-no-git-fully-qualified`, matching the workflow, so the re-pin removes both
+  stale lines from the same rename rather than only the workflow hash.
+
+**What did not change.** No check, control, mutant or inventory row was weakened or skipped. The trigger filter skips
+only a push or pull request whose ENTIRE change is the `.planning` gitlink; a change touching any other path still
+triggers the lane. The 150 s idle and 240 s loaded local targets are unchanged. The LLVM and Wasmtime install steps,
+the caps (job 35, lane step 20, LLVM 10, Wasmtime 2 minutes) and the evidence steps are unchanged.
+
+**Residual (recorded, not fixed).** After the re-pin, `--authority-check` still fails with
+`ci.authority.runtime-window-consumed`. The latest record in `docs/decisions/phase4-runtime-windows.md` is window 4
+with `hosted_consumed=yes`, and the sixth amendment superseded the one-window model without updating the
+runtime-window checker logic. This task deliberately does not change that logic; the residual is the pre-existing
+condition, not a regression from this amendment.

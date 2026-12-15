@@ -475,6 +475,21 @@ hosted runner (316 s in the first run, 300 s at its cap in the second; local abo
 300 to 600 s (about twice the hosted time) under the G5 eighth amendment; no check or control was weakened. Timings after
 that raise: third hosted run, 47193258914 (push on c8fbce6, success, 52/52 required rows and 52 controls; `checks/ci-workflow.sh --evidence-check` on the retained artifact reports complete). SLOWEST: core-mutants 321 s, check-rights 109 s, poison-differential 101 s, core-tests 76 s, identity-determinism 63 s; the whole run took about 9.6 minutes. core-mutants took 321 s hosted, so the 600 s row timeout leaves about 1.9x margin. Hosted cost and minutes remain unverified.
 
+Later hosted measurements (already-completed runs on 2026-12-14 and 2026-12-15; no run was executed for the ninth
+amendment itself): run 49452369016 spent 13m16s in the lane step and run 49384743661 spent 11m12s. LLVM install took
+38 s and 29 s, and Wasmtime 1-2 s, so caching is not the lever and `actions/cache` stays a forbidden control. Inside
+run 49452369016 the row split was core-mutants 573 s (72% of the lane), check-rights 142 s, poison-differential 105 s,
+core-tests 80 s, identity-determinism 78 s, build-relocate 64 s, and the other ~30 rows about 200 s. core-mutants is
+genuine CPU work: locally the core object builds in 0.19 s, the 300-case test binary in 0.38 s, binary startup is about
+3 ms, and all 300 cases one process each take 11.3 s (101 mutants x 300 cases x about 34 ms); batching cases into one
+process would save about 9%, not worth the isolation risk. 20 of the last 30 commits on `main` were `.planning`-only and
+each fired a full required-lane run, two of them concurrently on 2026-12-15 (runs 49653442986 and 49653613461). Because
+`scripts/tree-hash.sh` hashes `.planning` as one gitlink entry (mode 160000), a planning-only commit changes only that
+line and every byte the lane reads is identical. The G5 ninth amendment therefore filters `.planning` and
+`.planning/**` from both push and pull request, adds a per-ref `cancel-in-progress` concurrency block, and raises the
+`core-mutants` row timeout from 600 to 900 s; the 150 s idle / 240 s loaded local targets are unchanged, and no check,
+control, mutant or row was weakened or skipped.
+
 ## Phase 2 rows
 
 Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; later plans append their rows here).
@@ -484,7 +499,7 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 | cpu-optable | required | L0 | 60 | `optable.inconsistent` | the transcribed opcode or recipe table becomes internally inconsistent |
 | cpu-tables-repro | required | L0 | 60 | `cpu-tables.nonrepro` | the generated CPU tables stop being byte-reproducible or drift from the committed file |
 | core-tests | required | L0 | 180 | `coretest.inventory` | a bus, power-on, CPU or scheduler contract case fails, silently stops running, is skipped, or is added without being inventoried |
-| core-mutants | required | L0 | 600 | `mutants.survived` | a declared core mutant goes undetected or is caught by the wrong cases, so a contract test has become vacuous |
+| core-mutants | required | L0 | 900 | `mutants.survived` | a declared core mutant goes undetected or is caught by the wrong cases, so a contract test has become vacuous |
 | power-on-golden | required | L0 | 120 | `poweron.stream-changed` | power-on bytes change without a new policy id |
 | cpu-mini-vectors | required | L0 | 120 | `cpu.vector-mismatch` | the CPU disagrees with the original hand-derived vectors or the implemented-opcode ratchet |
 | cpu-vectors-controls | required | L0 | 240 | `cpuctl.no-failure` | the vector comparator stops catching a corrupted expectation, a broken opcode byte or a malformed file |

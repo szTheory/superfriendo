@@ -423,11 +423,14 @@ authority_check() {
     'amended_max_run_cost_usd=1.55' \
     'max_runs=one' \
     'workflow_triggers=push-main,pull-request-main,workflow_dispatch' \
+    'push_paths_ignore=.planning,.planning/**' \
+    'concurrency=per-ref-cancel-in-progress' \
     'repository_actions=disabled-until-runtime-window' \
     'enable_actions=after-window-approval' \
     'repeat_run_spend=owner-accepted-per-trigger' \
     'account_billing=unknown-accepted' \
     'artifact_retention_days=7' \
+    'core_mutants_row_timeout_seconds=900' \
     "llvm_formula_ref=$LLVM_FORMULA_REF" \
     "llvm_formula_sha256=$LLVM_FORMULA_SHA" \
     "llvm_bottle_sha256=$LLVM_BOTTLE_SHA" \
@@ -948,11 +951,14 @@ selftest() {
     echo 'amended_max_run_cost_usd=1.55'
     echo 'max_runs=one'
     echo 'workflow_triggers=push-main,pull-request-main,workflow_dispatch'
+    echo 'push_paths_ignore=.planning,.planning/**'
+    echo 'concurrency=per-ref-cancel-in-progress'
     echo 'repository_actions=disabled-until-runtime-window'
     echo 'enable_actions=after-window-approval'
     echo 'repeat_run_spend=owner-accepted-per-trigger'
     echo 'account_billing=unknown-accepted'
     echo 'artifact_retention_days=7'
+    echo 'core_mutants_row_timeout_seconds=900'
     echo "llvm_formula_ref=$LLVM_FORMULA_REF"
     echo "llvm_formula_sha256=$LLVM_FORMULA_SHA"
     echo "llvm_bottle_sha256=$LLVM_BOTTLE_SHA"
@@ -1040,6 +1046,15 @@ selftest() {
   sed 's/^evidence_identity_source=.*/evidence_identity_source=run-directory/' "$temp/authority/g5.tsv" > "$temp/authority/g5-identity-source.tsv"
   if authority_check "$temp/authority/g5-identity-source.tsv" "$temp/authority/windows.tsv"; then fail selftest-identity-source-passed; return 1; fi
   [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-identity-source-reason; return 1; }
+  sed 's/^push_paths_ignore=.*/push_paths_ignore=.planning/' "$temp/authority/g5.tsv" > "$temp/authority/g5-paths-ignore.tsv"
+  if authority_check "$temp/authority/g5-paths-ignore.tsv" "$temp/authority/windows.tsv"; then fail selftest-paths-ignore-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-paths-ignore-reason; return 1; }
+  sed 's/^concurrency=.*/concurrency=global-cancel-in-progress/' "$temp/authority/g5.tsv" > "$temp/authority/g5-concurrency.tsv"
+  if authority_check "$temp/authority/g5-concurrency.tsv" "$temp/authority/windows.tsv"; then fail selftest-concurrency-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-concurrency-reason; return 1; }
+  sed 's/^core_mutants_row_timeout_seconds=.*/core_mutants_row_timeout_seconds=600/' "$temp/authority/g5.tsv" > "$temp/authority/g5-mutants-timeout.tsv"
+  if authority_check "$temp/authority/g5-mutants-timeout.tsv" "$temp/authority/windows.tsv"; then fail selftest-mutants-timeout-passed; return 1; fi
+  [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-mutants-timeout-reason; return 1; }
   sed 's/^runtime_window_sequence=.*/runtime_window_sequence=1/' "$temp/authority/g5.tsv" > "$temp/authority/g5-seq1.tsv"
   if authority_check "$temp/authority/g5-seq1.tsv" "$temp/authority/windows.tsv"; then fail selftest-seq-mismatch-passed; return 1; fi
   [ "$reason" = authority.window-sequence-mismatch ] || { fail selftest-seq-mismatch-reason; return 1; }
