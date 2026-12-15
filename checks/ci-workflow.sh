@@ -27,6 +27,8 @@ LLVM_STEP_TIMEOUT_MINUTES=10
 WASMTIME_STEP_TIMEOUT_MINUTES=2
 MAX_JOB_MINUTES=35
 ARTIFACT_RETENTION_DAYS=7
+CONCURRENCY_GROUP='  group: required-${{ github.workflow }}-${{ github.ref }}'
+CONCURRENCY_CANCEL='  cancel-in-progress: true'
 reason=""
 SELFTEST_TMP=""
 TAB=$(printf '\t')
@@ -195,6 +197,31 @@ EOF
   return 0
 }
 
+# Require exactly one top-level concurrency block, positioned between permissions: and jobs:,
+# carrying the exact per-ref group and cancel-in-progress: true. A changed group or a disabled
+# cancel refuses with its own reason, so a superseded run cannot silently stop being cancelled.
+concurrency_check() {
+  local file=$1 count pos_permissions pos_concurrency pos_jobs value
+  count=$(awk '$0 == "concurrency:" { n++ } END { print n + 0 }' "$file")
+  [ "$count" -eq 1 ] || { reason="workflow.concurrency:block"; return 1; }
+  count=$(awk -v wanted="$CONCURRENCY_GROUP" '$0 == wanted { n++ } END { print n + 0 }' "$file")
+  [ "$count" -eq 1 ] || { reason="workflow.concurrency:group"; return 1; }
+  count=$(awk -v wanted="$CONCURRENCY_CANCEL" '$0 == wanted { n++ } END { print n + 0 }' "$file")
+  [ "$count" -eq 1 ] || { reason="workflow.concurrency:cancel"; return 1; }
+  pos_permissions=$(awk '$0 == "permissions:" { print NR; exit }' "$file")
+  pos_concurrency=$(awk '$0 == "concurrency:" { print NR; exit }' "$file")
+  pos_jobs=$(awk '$0 == "jobs:" { print NR; exit }' "$file")
+  for value in "$pos_permissions" "$pos_concurrency" "$pos_jobs"; do
+    case "$value" in ''|*[!0-9]*) reason="workflow.concurrency:position"; return 1 ;; esac
+  done
+  if [ "$pos_permissions" -ge "$pos_concurrency" ] || [ "$pos_concurrency" -ge "$pos_jobs" ]; then
+    reason="workflow.concurrency:position"
+    return 1
+  fi
+  reason=""
+  return 0
+}
+
 workflow_check() {
   local file=${1:-$WORKFLOW} line forbidden job_count permission_count if_count
   local actual_events expected_events export_line wasmtime_line
@@ -311,8 +338,14 @@ workflow_check() {
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '.planning'
+      - '.planning/**'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '.planning'
+      - '.planning/**'
   workflow_dispatch:
 
 EOF
@@ -321,6 +354,7 @@ EOF
     reason=workflow.event-block
     return 1
   fi
+  concurrency_check "$file" || return 1
   rm -f "${TMPDIR:-/tmp}/superfriendo-ci-events.$$"
   reason=""
   return 0
@@ -772,6 +806,23 @@ selftest() {
   sed 's/branches: \[main\]/branches: [\*]/' "$WORKFLOW" > "$temp/widened-trigger.yml"
   workflow_check "$temp/widened-trigger.yml" >/dev/null 2>&1 && { fail selftest-widened-trigger-passed; return 1; }
   [ "$reason" = workflow.event-block ] || { fail selftest-widened-trigger-reason; return 1; }
+  # Trigger-filter and concurrency controls: a removed paths-ignore, a filter widened to **,
+  # a disabled cancel and a changed group must each refuse with their own reason.
+  awk '
+    /^    paths-ignore:$/ { skip = 1; next }
+    skip && /^      - / { next }
+    { skip = 0; print }' "$WORKFLOW" > "$temp/no-paths-ignore.yml"
+  workflow_check "$temp/no-paths-ignore.yml" >/dev/null 2>&1 && { fail selftest-no-paths-ignore-passed; return 1; }
+  [ "$reason" = workflow.event-block ] || { fail selftest-no-paths-ignore-reason; return 1; }
+  sed "s#      - '\.planning/\*\*'#      - '**'#" "$WORKFLOW" > "$temp/widened-paths-ignore.yml"
+  workflow_check "$temp/widened-paths-ignore.yml" >/dev/null 2>&1 && { fail selftest-widened-paths-ignore-passed; return 1; }
+  [ "$reason" = workflow.event-block ] || { fail selftest-widened-paths-ignore-reason; return 1; }
+  sed 's#^  cancel-in-progress: true$#  cancel-in-progress: false#' "$WORKFLOW" > "$temp/concurrency-cancel-off.yml"
+  workflow_check "$temp/concurrency-cancel-off.yml" >/dev/null 2>&1 && { fail selftest-concurrency-cancel-passed; return 1; }
+  case "$reason" in workflow.concurrency:*) ;; *) fail selftest-concurrency-cancel-reason; return 1 ;; esac
+  sed 's#^  group: required-.*$#  group: required-branch#' "$WORKFLOW" > "$temp/concurrency-group-changed.yml"
+  workflow_check "$temp/concurrency-group-changed.yml" >/dev/null 2>&1 && { fail selftest-concurrency-group-passed; return 1; }
+  case "$reason" in workflow.concurrency:*) ;; *) fail selftest-concurrency-group-reason; return 1 ;; esac
   sed "s/$CHECKOUT_SHA/0000000000000000000000000000000000000000/" "$WORKFLOW" > "$temp/wrong-checkout-pin.yml"
   workflow_check "$temp/wrong-checkout-pin.yml" >/dev/null 2>&1 && { fail selftest-wrong-checkout-pin-passed; return 1; }
   case "$reason" in workflow.line-count:*) ;; *) fail selftest-wrong-checkout-pin-reason; return 1 ;; esac

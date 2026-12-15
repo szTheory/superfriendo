@@ -3,12 +3,22 @@ name: Superfriendo required checks
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '.planning'
+      - '.planning/**'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '.planning'
+      - '.planning/**'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: required-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   required:
