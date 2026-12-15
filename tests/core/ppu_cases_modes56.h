@@ -6,8 +6,9 @@
  * not tested; the evidence is model-level.
  *
  * Mode 5 documented basis (snes.nesdev.org/wiki/PPU_registers; snes.nesdev.org/wiki/Tilemaps;
- * snes.nesdev.org/wiki/Backgrounds): in modes 5 and 6 a character is always 16 hires pixels wide, and the BGMODE
- * character-size bits choose 16x8 versus 16x16: bit 4 for BG1, bit 5 for BG2. A 16x16 tilemap entry names the
+ * snes.nesdev.org/wiki/Backgrounds): in modes 5 and 6 a character is always 16 layer (source) pixels wide, i.e. 32
+ * hires columns under the de-interleave, and the BGMODE character-size bits choose 16x8 versus 16x16: bit 4 for BG1,
+ * bit 5 for BG2. A 16x16 tilemap entry names the
  * top-left 8x8 quadrant and automatically includes +1 (top-right), +16 (bottom-left) and +17 (bottom-right) in
  * tile-index space; the entry carries the 10-bit tile number, the 3-bit palette, the priority bit, H-flip (bit
  * 14) and V-flip (bit 15). Whole-cell H/V flip swaps the quadrant and then mirrors inside the 8x8, and the tile
