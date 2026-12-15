@@ -146,6 +146,8 @@ ppu.mode3-bg
 ppu.mode3-direct-color
 ppu.mode4-bg
 ppu.mode4-direct-color
+ppu.mode5-bg16-flip-wrap
+ppu.mode5-bg16-quadrants
 ppu.mode5-hires
 ppu.mode6-hires-opt
 ppu.mode7-obj
