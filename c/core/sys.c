@@ -1791,8 +1791,13 @@ static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32
 /* plan 46-01: one hires output pixel (Mode 5, or SETINI bit 3 pseudo-hires in modes 1-4). Model column x is
  * hires column x, the source column is x>>1, and the screen parity is even = sub, odd = main. The sub screen is
  * the TS composite and the main screen the TM composite, so the de-interleaved output carries both. Direct colour
- * follows snes_m1_color's gate (modes 3, 4 and 7, layer 0) with the same map palette group. Colour math is not
- * applied: in hires the sub screen is the interleaved second layer, not a colour-math operand. */
+ * follows snes_m1_color's gate (modes 3, 4 and 7, layer 0) with the same map palette group. Mode 6 (plan 51-02)
+ * applies the documented hires colour math to the odd (main) pixel only: it is the main-screen target at the
+ * source column, so snes_m1_color gives it the sub-screen composite operand when CGWSEL bit 1 is set (otherwise
+ * the fixed colour) and its per-channel add/subtract, half, clip/prevent and clamp rules; the even (sub) pixel
+ * keeps the raw sub composite. Mode 5 and pseudo-hires keep the raw path (the sub screen there is the
+ * interleaved second layer, not a colour-math operand). The ares both-parity blend with its one-pixel lag and
+ * the wiki "not practical" note are stated not_tested alternatives. */
 static uint32_t snes_hires_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
   uint32_t src = x >> 1;
   uint32_t screen = (x & 1u) ^ 1u;
@@ -1803,6 +1808,7 @@ static uint32_t snes_hires_color(const superfriendo_core_sys *s, uint32_t x, uin
   uint32_t mode = s->snes_ppu_bgmode & 7u;
   uint32_t direct = ((mode == 7u || mode == 3u || mode == 4u) && (cgwsel & 1u) != 0u) ? 1u : 0u;
   uint32_t group = ((mode == 3u || mode == 4u) && layer == 0u) ? ((packed >> 11) & 7u) : 0u;
+  if (mode == 6u && screen == 0u) return snes_m1_color(s, src, y);
   return (direct != 0u && layer == 0u) ? snes_direct_color(idx, group) : snes_cgram_color(s, idx);
 }
 

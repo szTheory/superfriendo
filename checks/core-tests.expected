@@ -153,6 +153,7 @@ ppu.mode5-hires
 ppu.mode6-bg16-flip-wrap
 ppu.mode6-bg16-opt
 ppu.mode6-bg16-scroll-mapsize
+ppu.mode6-color-math
 ppu.mode6-hires-opt
 ppu.mode7-extbg
 ppu.mode7-extbg-math

@@ -46,7 +46,90 @@
  * operand (or the fixed colour when clear), exactly as the other indexed layers; snes_m1_color's per-channel
  * add/subtract, half, clip/prevent and clamp rules apply unchanged. The BG1 pixel at the same coordinate is layer 0
  * and is enabled by CGADSUB bit 0, not bit 1.
+ *
+ * Mode 6 colour-math documented basis (snes.nesdev.org/wiki/Backgrounds; the Phase 46/47 forced-hires model): Mode 6
+ * is forced hires, so model column x is hires column x, the source column is x>>1, even = sub and odd = main. The
+ * documented colour-math target is the main screen, so the odd pixel is mathed through snes_m1_color at the source
+ * column while the even pixel stays the raw sub composite. CGWSEL bit 1 selects the sub-screen composite as the
+ * operand and a clear bit selects the fixed colour; the sub-screen composite is the TS layer at the source column
+ * (BG1 when TS bit 0 is set, otherwise the backdrop). The ares both-parity blend with its one-pixel lag and the wiki
+ * "not practical" note are stated not_tested alternatives; hardware is not tested.
+ *
+ * Mode 7 mosaic documented basis (snes.nesdev.org/wiki/PPU_registers $2106; snes.nesdev.org/wiki/Mode_7): the block
+ * grid is screen-anchored at (0,0) and every pixel in a block samples the affine fetch at the block's top-left
+ * origin, after scroll. BG1 uses $2106 bit 0 for both axes; BG2 uses bit 0 for vertical and bit 1 for horizontal;
+ * OBJ is not mosaicked. The size nibble (bits 7-4 plus one) reuses the existing snes_mosaic_origin rule. Mode 7 OBJ
+ * colour math is CGADSUB bit 4 for every sprite palette (the wiki palettes-4-7 restriction is not tested);
+ * ppu.mode7-obj-math pins the already-correct corner rather than a new code path.
+ *
+ * Deferral: the rank/EXTBG comments in ppu_cases_m7.h, ppu_cases_mode6_m7obj.h and the ppu.setini cases name older
+ * rank numbers; updating them is outside this phase's files_modified and their assertions remain valid.
  */
+
+/* ---- MODE-10: Mode 6 main-pixel hires colour math ----
+ * Scene: ppu_modes23_machine(0x06, 0x01) (BGMODE=$06, TM=$01 BG1 main, BG1SC=$00, BG3SC=$08, BG12NBA=$32 so BG1
+ * characters are at byte $4000, backdrop CGRAM 0 = 0x4000). The BG1 map is all tile 1 palette 1 (0x0401), tile 1 is
+ * solid 4bpp pixel 1 and CGRAM 17 = RED, so the BG1 pixel at every source column is CGRAM 17 = RED (31,0,0). Mode 6
+ * is forced hires: model column x is hires x, the source column is x>>1, even = sub and odd = main. Forced blank is
+ * cleared with $2100 = 0x0F before the first render.
+ *
+ * Sub-operand path: TS = 0x01 (BG1 on the sub screen too), CGWSEL = 0x02 (sub-screen operand), CGADSUB = 0x81 (BG1
+ * enable bit 0, subtract bit 7, no half).
+ *   (3,4) odd source 1 main RED, operand = the sub BG1 at source 1 = RED -> (31-31, 0-0, 0-0) = 0x0000.
+ *   (2,4) even source 1 is the raw sub composite = CGRAM 17 RED (the sub pixel takes no math).
+ *   Control CGADSUB = 0x00 -> (3,4) = COL_RED, (2,4) = COL_RED.
+ * Fixed-colour path: TS = 0x00 (sub = backdrop), CGWSEL = 0x00 (fixed operand), CGADSUB = 0x01 (BG1 enable, add),
+ * fixed colour (5,3,2) written as $2132 = 0x25, 0x43, 0x82.
+ *   (3,4) odd RED (31,0,0) + (5,3,2) = (36,3,2) clamped to (31,3,2) = 31 + 3*32 + 2*1024 = 0x087F.
+ *   (2,4) even: no sub layer, so the raw sub composite is the backdrop 0x4000.
+ *   Control CGADSUB = 0x00 -> (3,4) = COL_RED, (2,4) = 0x4000.
+ * Pre-fix (no Mode 6 colour math): the odd pixel is the un-mathed main composite COL_RED in both paths, so the 0x0000
+ * and 0x087F assertions fail. The restored fixed-colour state re-reads (3,4) 0x087F after one extra unchanged frame.
+ */
+static void case_ppu_mode6_color_math(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = ppu_modes23_machine(0x06u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
+  ppu_map_fill(s, 0x0000u, 0x0401u, 1024u); /* BG1: every map word tile 1 palette 1 */
+  tile_solid(s, 0x4000u, 1u, 4u, 1u);       /* BG1 tile 1 solid 4bpp pixel 1 -> palette 1 -> CGRAM 17 */
+  cg_put(s, 17u, COL_RED);
+  pw(s, 0x00u, 0x0Fu); /* leave forced blank so the first frame renders */
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 3u, 4u) == COL_RED);  /* odd (main) source 1 BG1 RED */
+  CHECK(ppu_pixel(s, 2u, 4u) == 0x4000u);  /* even (sub) source 1: TS bit 0 clear -> backdrop */
+  /* Sub-operand path: the odd pixel is main RED minus the sub BG1 RED. */
+  pw(s, 0x2Du, 0x01u); /* TS: BG1 on the sub screen too */
+  pw(s, 0x30u, 0x02u); /* CGWSEL: sub-screen operand */
+  pw(s, 0x31u, 0x81u); /* CGADSUB: BG1 enable, subtract, no half */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 3u, 4u) == 0x0000u);  /* RED - RED = black */
+  CHECK(ppu_pixel(s, 2u, 4u) == COL_RED);  /* the even (sub) pixel stays the raw sub composite */
+  pw(s, 0x31u, 0x00u); /* control: no layer enabled -> the odd pixel is the un-mathed main composite */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 3u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 2u, 4u) == COL_RED);
+  /* Fixed-colour path: the odd pixel is main RED plus (5,3,2); the even pixel is the backdrop. */
+  pw(s, 0x2Du, 0x00u); /* TS: no sub layer */
+  pw(s, 0x30u, 0x00u); /* CGWSEL: fixed-colour operand */
+  pw(s, 0x32u, 0x25u); /* fixed colour red 5 */
+  pw(s, 0x32u, 0x43u); /* fixed colour green 3 */
+  pw(s, 0x32u, 0x82u); /* fixed colour blue 2 */
+  pw(s, 0x31u, 0x01u); /* CGADSUB: BG1 enable, add, no half */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 3u, 4u) == 0x087Fu); /* (31,0,0) + (5,3,2) = (31,3,2) */
+  CHECK(ppu_pixel(s, 2u, 4u) == 0x4000u); /* even (sub): no sub layer -> backdrop */
+  pw(s, 0x31u, 0x00u); /* control: colour math off -> the un-mathed main composite */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 3u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 2u, 4u) == 0x4000u);
+  pw(s, 0x31u, 0x01u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 3u, 4u) == 0x087Fu);
+  ppu_run_frames(s, 1u); /* same-pixel re-read after one extra unchanged frame */
+  CHECK(ppu_pixel(s, 3u, 4u) == 0x087Fu);
+  free(snes);
+  free(image);
+}
 
 /* Write one Mode 7 character tile: 64 pixels, one per VRAM word's HIGH byte at word tile*64 + row*8 + col,
  * matching snes_m7_char. Do NOT use tile_put/tile_solid for Mode 7 character data: they write planar 8bpp bytes
