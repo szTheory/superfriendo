@@ -5321,6 +5321,8 @@ static const case_entry g_cases[] = {
     {"ppu.mode5-bg16-quadrants", case_ppu_mode5_bg16_quadrants},
     {"ppu.mode5-bg16-flip-wrap", case_ppu_mode5_bg16_flip_wrap},
     {"ppu.mode6-hires-opt", case_ppu_mode6_hires_opt},
+    {"ppu.mode6-bg16-opt", case_ppu_mode6_bg16_opt},
+    {"ppu.mode6-bg16-flip-wrap", case_ppu_mode6_bg16_flip_wrap},
     {"ppu.mode7-obj", case_ppu_mode7_obj},
     {"ppu.setini", case_ppu_setini},
     {"ppu.forceblank-bright", case_ppu_forceblank_bright},
