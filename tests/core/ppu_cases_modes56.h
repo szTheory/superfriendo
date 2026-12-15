@@ -6,17 +6,19 @@
  * not tested; the evidence is model-level.
  *
  * Mode 5 documented basis (snes.nesdev.org/wiki/PPU_registers; snes.nesdev.org/wiki/Tilemaps;
- * snes.nesdev.org/wiki/Backgrounds): in modes 5 and 6 a character is always 16 layer (source) pixels wide, i.e. 32
- * hires columns under the de-interleave, and the BGMODE character-size bits choose 16x8 versus 16x16: bit 4 for BG1,
- * bit 5 for BG2. A 16x16 tilemap entry names the
- * top-left 8x8 quadrant and automatically includes +1 (top-right), +16 (bottom-left) and +17 (bottom-right) in
- * tile-index space; the entry carries the 10-bit tile number, the 3-bit palette, the priority bit, H-flip (bit
- * 14) and V-flip (bit 15). Whole-cell H/V flip swaps the quadrant and then mirrors inside the 8x8, and the tile
- * index wraps modulo 0x400; both are stated model rules, not a hardware measurement (they mirror
- * snes_m1_bg_pixel16). Mode 5 is BG1 4bpp (main) + BG2 2bpp (sub). The fixed 256x224 model frame represents the
- * left 256 of the 512 hires columns: model column x is hires column x, the source column is x>>1, even = sub
- * (BG2) and odd = main (BG1). A 16x16 cell covers 16 source columns = 32 hires columns; the quadrant advances
- * every 8 source columns. The right 256 hires columns are not represented (a stated model limit).
+ * snes.nesdev.org/wiki/Backgrounds): modes 5 and 6 are forced hires, and the BGMODE character-size bits choose the
+ * 16x8 versus 16x16 form (bit 4 for BG1, bit 5 for BG2). The two forms differ in width in source columns. The
+ * size-bit-clear 16x8 form is 8 source columns = 16 hires columns: the map entry advances every 8 source units and
+ * the column within it is col = source & 7 (a shift of 3, never 4). The size-bit-set 16x16 form is 16 source
+ * columns = 32 hires columns. A 16x16 tilemap entry names the top-left 8x8 quadrant and automatically includes +1
+ * (top-right), +16 (bottom-left) and +17 (bottom-right) in tile-index space; the entry carries the 10-bit tile
+ * number, the 3-bit palette, the priority bit, H-flip (bit 14) and V-flip (bit 15). Whole-cell H/V flip swaps the
+ * quadrant and then mirrors inside the 8x8, and the tile index wraps modulo 0x400; both are stated model rules,
+ * not a hardware measurement (they mirror snes_m1_bg_pixel16). Mode 5 is BG1 4bpp (main) + BG2 2bpp (sub). The
+ * fixed 256x224 model frame represents the left 256 of the 512 hires columns: model column x is hires column x,
+ * the source column is x>>1, even = sub (BG2) and odd = main (BG1). A 16x16 cell covers 16 source columns = 32
+ * hires columns; the quadrant advances every 8 source columns. The right 256 hires columns are not represented (a
+ * stated model limit).
  *
  * Mode 6 documented basis (snes.nesdev.org/wiki/Backgrounds; snes.nesdev.org/wiki/Offset-per-tile): Mode 6 is
  * forced hires like Mode 5 but replaces BG2 with an invisible BG3 offset-per-tile table; BG1 is 4bpp and the
