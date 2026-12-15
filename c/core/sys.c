@@ -1722,7 +1722,8 @@ static uint32_t snes_m6_bg_pixel(const superfriendo_core_sys *s, uint32_t x, uin
 }
 
 /* Mode 6 compose over BG1 only: BG1 is enabled per screen by TM/TS bit 0, the same window gate as the other
- * compositors; the backdrop is layer 5. No colour math (the hires path has no colour-math operand). */
+ * compositors; the backdrop is layer 5. No colour math here: Mode 6 colour math is applied to the main (odd)
+ * hires pixel in snes_hires_color via snes_m1_color (the sub/even pixel stays the raw composite). */
 static uint32_t snes_m6_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t masked = snes_win_masked(s, x, 0u, screen);
