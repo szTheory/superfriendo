@@ -298,8 +298,8 @@ static void case_ppu_mode5_bg16_scroll_mapsize(void) {
  *   V alone (row 0 = 0x0010 with bit 13 clear, row 1 words $0820/$0821 = 0x2010): eff_v 16, so (2,4) yy 20 ->
  *     map word 32 TL 0x14 pixel 4 -> YELLOW.
  *   V bit-13 control (0x0010): eff_v 0 -> (2,4) RED.
- *   Two-row control (row 0 = 0x2010, row 1 cleared): (2,4) is the horizontal offset BLUE, not the vertical
- *     YELLOW a model reading row 0 as vertical would give.
+ *   Two-row control (row 0 = 0x2010, row 1 = 0x0010 with bit 13 clear): (2,4) is the horizontal offset BLUE, not
+ *     the vertical YELLOW a model reading row 0 as vertical would give.
  *   TS parity control (row 0 = 0x0000, row 1 = 0x2010, TS.0 clear): (2,4) even sub -> backdrop 0x4000 while
  *     (3,4) odd main -> yy 20 -> 0x0414 pixel 4 YELLOW. Restore TS and re-read (3,4) after one extra unchanged
  *     frame.
@@ -351,7 +351,8 @@ static void case_ppu_mode6_bg16_opt(void) {
   vram_put(s, 0x0821u, 0x10u, 0x00u);
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 2u, 4u) == COL_RED);
-  /* Two-row control: the value in row 0 with row 1 clear is horizontal -> BLUE, not the vertical YELLOW. */
+  /* Two-row control: the value in row 0 with row 1 = 0x0010 (bit 13 clear) is horizontal -> BLUE, not the
+   * vertical YELLOW. */
   vram_put(s, 0x0800u, 0x10u, 0x20u);
   vram_put(s, 0x0801u, 0x10u, 0x20u);
   ppu_run_frames(s, 2u);
