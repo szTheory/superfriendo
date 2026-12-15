@@ -90,5 +90,6 @@ plan	idle_s	loaded_s
 47-01	150	240
 # Phase 50 (Mode 5 BG1/BG2 and Mode 6 BG1 16x16 tiles under forced hires): required lane 150 s idle / 240 s loaded
 # (the unchanged phase budget, not raised); the required-lane cost is the four new core cases ppu.mode5-bg16-quadrants,
-# ppu.mode5-bg16-flip-wrap, ppu.mode6-bg16-opt and ppu.mode6-bg16-flip-wrap.
+# ppu.mode5-bg16-flip-wrap, ppu.mode6-bg16-opt and ppu.mode6-bg16-flip-wrap, plus the two review-fix scroll-extent
+# cases ppu.mode5-bg16-scroll-mapsize and ppu.mode6-bg16-scroll-mapsize.
 50-01	150	240

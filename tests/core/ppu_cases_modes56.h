@@ -221,6 +221,62 @@ static void case_ppu_mode5_bg16_flip_wrap(void) {
   free(image);
 }
 
+/* ---- MODE-07: Mode 5 16x16 map extent - BG1HOFS/BG1VOFS select the full 512-source-pixel map ----
+ * Same machine (BGMODE=$35, TM=$01, TS=0). BG1 16x16 map: word 0 = 0x0410 (tile 0x10 palette 1), word 16 =
+ * 0x0411 (tile 0x11 palette 1), word 512 = 0x0420 (tile 0x20 palette 1). BG1 4bpp tiles at $4000: 0x10 solid 1 ->
+ * CGRAM 17 RED, 0x11 solid 2 -> 18 GREEN, 0x20 solid 3 -> 19 BLUE. A 32x32-entry 16x16 map covers 512 source pixels
+ * per axis, so the scroll wrap is 511 (not the 8x8 path's 255).
+ *
+ * Hand derivation (model x is hires x, source = x>>1, odd = main BG1; y is the source row):
+ *   Zero scroll: (1,0) source 0 -> xx 0, yy 0 -> word 0 TL 0x10 pixel 1 -> RED.
+ *   BG1HOFS=256: (1,0) -> xx = (0+256) & 511 = 256 -> map col 16 word 16 TL 0x11 pixel 2 -> GREEN.
+ *   BG1VOFS=256: (1,0) -> yy = (0+256) & 511 = 256 -> map row 16 word 512 TL 0x20 pixel 3 -> BLUE.
+ * Pre-fix (& 255): BG1HOFS=256 wraps xx to 0 (word 0 -> RED) and BG1VOFS=256 wraps yy to 0 (word 0 -> RED), so
+ *   both named pixels fail before the wrap is sized to the map.
+ * Controls: restoring HOFS=VOFS=0 returns (1,0) to word 0 RED; the second half of the map is reachable only
+ *   through the wider wrap.
+ */
+static void case_ppu_mode5_bg16_scroll_mapsize(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = ppu_modes23_machine(0x35u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
+  cg_put(s, 17u, COL_RED);
+  cg_put(s, 18u, COL_GREEN);
+  cg_put(s, 19u, COL_BLUE);
+  tile_solid(s, 0x4000u, 0x10u, 4u, 1u); /* word 0 TL solid pixel 1 -> CGRAM 17 */
+  tile_solid(s, 0x4000u, 0x11u, 4u, 2u); /* word 16 TL solid pixel 2 -> CGRAM 18 */
+  tile_solid(s, 0x4000u, 0x20u, 4u, 3u); /* word 512 TL solid pixel 3 -> CGRAM 19 */
+  vram_put(s, 0x0000u, 0x10u, 0x04u); /* BG1 word 0: 0x0410 (tile 0x10 palette 1) */
+  vram_put(s, 0x0010u, 0x11u, 0x04u); /* BG1 word 16: 0x0411 (tile 0x11 palette 1) */
+  vram_put(s, 0x0200u, 0x20u, 0x04u); /* BG1 word 512: 0x0420 (tile 0x20 palette 1) */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED); /* zero scroll -> word 0 TL */
+  /* BG1HOFS = 256: xx = 256 -> map col 16 (word 16), TL 0x11 pixel 2 -> GREEN. */
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x01u);
+  CHECK(s->snes_ppu_hofs[0] == 256u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  /* Reset H; BG1VOFS = 256: yy = 256 -> map row 16 (word 512), TL 0x20 pixel 3 -> BLUE. */
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x00u);
+  CHECK(s->snes_ppu_hofs[0] == 0u);
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Eu, 0x01u);
+  CHECK(s->snes_ppu_vofs[0] == 256u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_BLUE);
+  /* Control: zero both scrolls -> the ordinary map origin word 0 RED. */
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Eu, 0x00u);
+  CHECK(s->snes_ppu_vofs[0] == 0u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED);
+  free(snes);
+  free(image);
+}
+
 /* ---- MODE-09: Mode 6 BG1 16x16 quadrants with the two-row BG3 offset-per-tile ----
  * Scene: BGMODE=$16 (mode 6, bit 4 BG1 16x16; bits 5-6 clear), TM=$01, TS=$01 (BG1 on both hires parities),
  * BG1SC=$00, BG3SC=$08 (OPT table at word $0800), BG12NBA=$32 (BG1 chars $4000), BG34NBA=$04, all scroll zero,
@@ -398,6 +454,64 @@ static void case_ppu_mode6_bg16_flip_wrap(void) {
   CHECK(ppu_pixel(s, 15u, 7u) == COL_BLUE);
   ppu_run_frames(s, 1u);
   CHECK(ppu_pixel(s, 15u, 7u) == COL_BLUE);    /* unchanged frame, same pixel */
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-09: Mode 6 16x16 map extent - BG1HOFS/BG1VOFS select the full 512-source-pixel map ----
+ * Same machine (BGMODE=$16, TM=$01, TS=$01), no OPT entries (BG3 map words $0800/$0820 left zero, so
+ * eff_h/eff_v are the ordinary BG1HOFS/BG1VOFS). BG1 16x16 map: word 0 = 0x0410 (tile 0x10 palette 1), word 16 =
+ * 0x0411 (tile 0x11 palette 1), word 512 = 0x0420 (tile 0x20 palette 1). BG1 4bpp tiles at $4000: 0x10 solid 1 ->
+ * CGRAM 17 RED, 0x11 solid 2 -> 18 GREEN, 0x20 solid 3 -> 19 BLUE. A 32x32-entry 16x16 map covers 512 source pixels
+ * per axis, so the scroll wrap is 511 (not the 8x8 path's 255).
+ *
+ * Hand derivation (model x is hires x, source = x>>1; TS=$01 shows BG1 on both parities):
+ *   Zero scroll: (1,0) source 0 -> xx 0, yy 0 -> word 0 TL 0x10 pixel 1 -> RED.
+ *   BG1HOFS=256: (1,0) -> xx = (0+256) & 511 = 256 -> map col 16 word 16 TL 0x11 pixel 2 -> GREEN.
+ *   BG1VOFS=256: (1,0) -> yy = (0+256) & 511 = 256 -> map row 16 word 512 TL 0x20 pixel 3 -> BLUE.
+ * Pre-fix (& 255): BG1HOFS=256 wraps xx to 0 (word 0 -> RED) and BG1VOFS=256 wraps yy to 0 (word 0 -> RED), so
+ *   both named pixels fail before the wrap is sized to the map.
+ * Controls: restoring HOFS=VOFS=0 returns (1,0) to word 0 RED; the second half of the map is reachable only
+ *   through the wider wrap.
+ */
+static void case_ppu_mode6_bg16_scroll_mapsize(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = ppu_modes23_machine(0x16u, 0x01u, &image);
+  superfriendo_core_sys *s = &snes->state;
+  pw(s, 0x2Du, 0x01u); /* TS: BG1 on the subscreen too */
+  cg_put(s, 17u, COL_RED);
+  cg_put(s, 18u, COL_GREEN);
+  cg_put(s, 19u, COL_BLUE);
+  tile_solid(s, 0x4000u, 0x10u, 4u, 1u); /* word 0 TL solid pixel 1 -> CGRAM 17 */
+  tile_solid(s, 0x4000u, 0x11u, 4u, 2u); /* word 16 TL solid pixel 2 -> CGRAM 18 */
+  tile_solid(s, 0x4000u, 0x20u, 4u, 3u); /* word 512 TL solid pixel 3 -> CGRAM 19 */
+  vram_put(s, 0x0000u, 0x10u, 0x04u); /* BG1 word 0: 0x0410 (tile 0x10 palette 1) */
+  vram_put(s, 0x0010u, 0x11u, 0x04u); /* BG1 word 16: 0x0411 (tile 0x11 palette 1) */
+  vram_put(s, 0x0200u, 0x20u, 0x04u); /* BG1 word 512: 0x0420 (tile 0x20 palette 1) */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED); /* zero scroll -> word 0 TL */
+  /* BG1HOFS = 256: xx = 256 -> map col 16 (word 16), TL 0x11 pixel 2 -> GREEN. */
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x01u);
+  CHECK(s->snes_ppu_hofs[0] == 256u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  /* Reset H; BG1VOFS = 256: yy = 256 -> map row 16 (word 512), TL 0x20 pixel 3 -> BLUE. */
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x00u);
+  CHECK(s->snes_ppu_hofs[0] == 0u);
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Eu, 0x01u);
+  CHECK(s->snes_ppu_vofs[0] == 256u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_BLUE);
+  /* Control: zero both scrolls -> the ordinary map origin word 0 RED. */
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Eu, 0x00u);
+  CHECK(s->snes_ppu_vofs[0] == 0u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED);
   free(snes);
   free(image);
 }

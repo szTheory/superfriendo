@@ -148,9 +148,11 @@ ppu.mode4-bg
 ppu.mode4-direct-color
 ppu.mode5-bg16-flip-wrap
 ppu.mode5-bg16-quadrants
+ppu.mode5-bg16-scroll-mapsize
 ppu.mode5-hires
 ppu.mode6-bg16-flip-wrap
 ppu.mode6-bg16-opt
+ppu.mode6-bg16-scroll-mapsize
 ppu.mode6-hires-opt
 ppu.mode7-obj
 ppu.setini

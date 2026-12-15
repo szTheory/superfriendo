@@ -1558,8 +1558,9 @@ static uint32_t snes_m5_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
   uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
   uint32_t nba = bg == 0u ? (s->snes_ppu_bg12nba & 0x0Fu) : ((s->snes_ppu_bg12nba >> 4) & 0x0Fu);
   uint32_t big = (s->snes_ppu_bgmode & (0x10u << bg)) != 0u; /* BGMODE bit 4 BG1, bit 5 BG2 */
-  uint32_t xx = (x + s->snes_ppu_hofs[bg]) & 255u;
-  uint32_t yy = (y + s->snes_ppu_vofs[bg]) & 255u;
+  /* A 32x32-entry 16x16 map covers 512 source pixels per axis (32 x 16), not the 8x8 path's 256. */
+  uint32_t xx = (x + s->snes_ppu_hofs[bg]) & ((big ? 512u : 256u) - 1u);
+  uint32_t yy = (y + s->snes_ppu_vofs[bg]) & ((big ? 512u : 256u) - 1u);
   uint32_t shift = big ? 4u : 3u;
   uint32_t map_word = ((sc & 0xFCu) << 8) + ((yy >> shift) & 31u) * 32u + ((xx >> shift) & 31u);
   uint32_t map_byte = (map_word << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
@@ -1642,8 +1643,9 @@ static uint32_t snes_m6_bg_pixel(const superfriendo_core_sys *s, uint32_t x, uin
                        ? ((h_entry & 0x3F8u) | (s->snes_ppu_hofs[0] & 7u))
                        : s->snes_ppu_hofs[0];
   uint32_t eff_v = (v_entry & 0x2000u) != 0u ? (v_entry & 0x3FFu) : s->snes_ppu_vofs[0];
-  uint32_t xx = (x + eff_h) & 255u;
-  uint32_t yy = (y + eff_v) & 255u;
+  /* A 32x32-entry 16x16 map covers 512 source pixels per axis (32 x 16), not the 8x8 path's 256. */
+  uint32_t xx = (x + eff_h) & ((big ? 512u : 256u) - 1u);
+  uint32_t yy = (y + eff_v) & ((big ? 512u : 256u) - 1u);
   uint32_t shift = big ? 4u : 3u;
   uint32_t map_word = ((sc & 0xFCu) << 8) + ((yy >> shift) & 31u) * 32u + ((xx >> shift) & 31u);
   uint32_t map_byte = (map_word << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
