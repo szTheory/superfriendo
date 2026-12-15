@@ -97,3 +97,7 @@ plan	idle_s	loaded_s
 # 150 s idle / 240 s loaded (the unchanged phase budget, not raised); the required-lane cost is the two new core
 # cases ppu.mode7-extbg and ppu.mode7-extbg-math.
 51-01	150	240
+# Phase 51 plan 51-02 (Mode 6 main-pixel hires colour math; Mode 7 BG mosaic and the OBJ colour-math pin): the
+# unchanged phase budget, not raised; the required-lane cost is the three new core cases ppu.mode6-color-math,
+# ppu.mode7-mosaic and ppu.mode7-obj-math.
+51-02	150	240
