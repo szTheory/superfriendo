@@ -1,10 +1,12 @@
 # Phase 52 exact-module re-pin (2026-12-15)
 
 Tracked provenance for the exact Libretro module after the v1.11 core changes.
-The values below are copied from the `ARTIFACT-IDENTITY` and
+The live values below are copied from the `ARTIFACT-IDENTITY` and
 `SRAM-FIXTURE-IDENTITY` lines printed by the recorded command on the recorded
-source commit. No value was hand-transcribed from an earlier phase and no build
-output or private path is committed.
+source commit; no live module, fixture or header value was hand-transcribed from
+an earlier phase. The superseded Phase 48 `module_sha256` row is quoted history
+from the Phase 48 record, and the frontend version is owner-local context that is
+not re-checked in this phase. No build output or private path is committed.
 
 Scope: owner-local, L4 diagnostic/model evidence for the exact built artifact.
 This record does not claim commercial compatibility, hardware accuracy, a browser
