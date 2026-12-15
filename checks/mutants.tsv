@@ -263,8 +263,8 @@ sys-math-add-clamp-32	c/core/sys.c	if (v > 31) v = 31;	if (v > 32) v = 31;	core=
 sys-math-half-dropped	c/core/sys.c	if (half != 0u) v = v >> 1;	if (half != 0u) v = v >> 0;	core=ppu.math-half,ppu.math-half-fixed,ppu.math-window-subscreen,ppu.math-clip-black
 sys-math-half-transparent	c/core/sys.c	if (transparent != 0u) half = 0u;	if (transparent != 0u) half = half;	core=ppu.math-half-fixed,ppu.math-window-subscreen
 sys-math-half-under-clip	c/core/sys.c	if (clip != 0u) half = 0u;	if (clip != 0u) half = half;	core=ppu.math-clip-black
-sys-math-obj-enable	c/core/sys.c	if (layer == 4u) en = (adsub >> 4) & 1u;	if (layer == 4u) en = 0u;	core=ppu.math-obj-palette
-sys-math-obj-bit	c/core/sys.c	if (layer == 4u) en = (adsub >> 4) & 1u;	if (layer == 4u) en = (adsub >> 3) & 1u;	core=ppu.math-obj-palette
+sys-math-obj-enable	c/core/sys.c	if (layer == 4u) en = (adsub >> 4) & 1u;	if (layer == 4u) en = 0u;	core=ppu.math-obj-palette,ppu.mode7-obj-math
+sys-math-obj-bit	c/core/sys.c	if (layer == 4u) en = (adsub >> 4) & 1u;	if (layer == 4u) en = (adsub >> 3) & 1u;	core=ppu.math-obj-palette,ppu.mode7-obj-math
 sys-math-obj-gate-ts	c/core/sys.c	(s->snes_ppu_tm | s->snes_ppu_ts)	(s->snes_ppu_tm)	core=ppu.math-obj-subscreen
 sys-math-region-swap	c/core/sys.c	field == 1u ? inside ^ 1u : (field == 2u ? inside :	field == 2u ? inside ^ 1u : (field == 1u ? inside :	core=ppu.math-color-window
 sys-math-half-fixed-skipped	c/core/sys.c	half = (adsub >> 6) & 1u;	half = ((adsub >> 6) & (cgwsel >> 1)) & 1u;	core=ppu.math-half,ppu.math-half-fixed,ppu.math-clip-black
@@ -345,10 +345,16 @@ sys-m7-latch-shared	c/core/sys.c	return (d << 8) | s->snes_ppu_m7_latch;	return 
 sys-m7-floor-trunc	c/core/sys.c	return v >= 0 ? v / 256 : -((-v + 255) / 256);	return v / 256;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter
 sys-m7-row-1024	c/core/sys.c	py > 1023	py > 1024	core=ppu.m7-row-1024
 sys-m7-center-y-sign	c/core/sys.c	snes_m7_clip(snes_m7_s13(s->snes_ppu_m7vofs) - cy)	snes_m7_clip(snes_m7_s13(s->snes_ppu_m7vofs) + cy)	core=ppu.m7-center-y-sign
-sys-m7-tm-bit1	c/core/sys.c	(enable & 1u) != 0u && snes_win_masked(s, x, 0u, screen) == 0u	(enable & 3u) != 0u && snes_win_masked(s, x, 0u, screen) == 0u	core=ppu.m7-tm-bit1,ppu.mode7-extbg
+sys-m7-tm-bit1	c/core/sys.c	(enable & 1u) != 0u && snes_win_masked(s, x, 0u, screen) == 0u	(enable & 3u) != 0u && snes_win_masked(s, x, 0u, screen) == 0u	core=ppu.m7-tm-bit1,ppu.mode7-extbg,ppu.mode7-mosaic
 #   Phase 51 (51-01): ppu.mode7-extbg runs TM = 0x02 with EXTBG on and asserts the 0x80 tile is the backdrop at
 #   (16,4); the mutant's (enable & 3u) gate wrongly draws BG1 there, so the new case kills it. ppu.mode7-extbg-math
 #   keeps TM = 0x03, so it does not.
+#   Phase 51 (51-02): ppu.mode7-mosaic runs TM = 0x02 for the BG2 mosaic probes; the same (enable & 3u) gate draws
+#   BG1 at the actual pixel with rank 3 above BG2.0p rank 1, so the $2106 = 0x12 probe (BG1 YELLOW where BG2 BLUE is
+#   expected) and the $2106 = 0x11 probe (BG1 RED where BG2 GREEN is expected) both kill sys-m7-tm-bit1.
+#   ppu.mode7-obj-math asserts OBJ YELLOW + (5,3,2) = 0x0BFF under CGADSUB = 0x10, so it kills the two layer-4
+#   enable substitutions (en = 0 and bit 3). ppu.mode6-color-math kills no existing row: its subtract is RED - RED = 0
+#   (no negative), its add clamps 36 to 31 (not 32), it sets no half bit, no OBJ and no window, and its BG1 layer is 0.
 sys-m7-tsw-bypass	c/core/sys.c	snes_win_masked(s, x, 0u, screen) == 0u	(screen == 1u || snes_win_masked(s, x, 0u, screen) == 0u)	core=ppu.m7-tsw-gate
 sys-math-bg3-enable	c/core/sys.c	(adsub >> layer) & 1u	(adsub >> (layer == 2u ? 1u : layer)) & 1u	core=ppu.math-bg3-enable
 # Plan 10-01, rows 2-12 (HRD-04; DEV2-M6: 77 mutants plus `none`, ceiling 80). Declared sets below were derived by hand from the case

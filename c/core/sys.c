@@ -1263,7 +1263,10 @@ static uint32_t snes_m7_pixel(const superfriendo_core_sys *s, uint32_t x, uint32
  * tilemap or 8bpp sprite format is documented. A BG1 pixel is rank 3, OBJ priority 0 is rank 2 and priorities 1-3
  * are ranks 4/6/8, so OBJ.1 beats BG1 and OBJ.0 sits below it while OBJ.2/OBJ.3 beat BG2.1p. Same TM/TS and window
  * gates as the mode-1 compose; OBJ is not direct-coloured (direct colour is BG1-only, so the layer-4 packed result
- * never takes snes_direct_color). */
+ * never takes snes_direct_color). Mode 7 mosaic (plan 51-02, $2106; snes.nesdev.org/wiki/PPU_registers,
+ * snes.nesdev.org/wiki/Mode_7): the block grid is screen-anchored at (0,0) and the affine fetch is evaluated at the
+ * block's top-left origin, after scroll. BG1 uses bit 0 for both axes; BG2 uses bit 0 for vertical and bit 1 for
+ * horizontal; OBJ is never mosaicked (it stays at the actual x). */
 static uint32_t snes_m7_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t bg_rank = 0u;
@@ -1274,13 +1277,25 @@ static uint32_t snes_m7_compose(const superfriendo_core_sys *s, uint32_t x, uint
   uint32_t obj_idx = 0u;
   uint32_t best_rank = 0u;
   uint32_t best_packed = 5u << 8;
+  uint32_t m7size = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;
+  uint32_t m7fx = x;
+  uint32_t m7fy = y;
+  uint32_t m7fx2 = x;
+  uint32_t m7fy2 = y;
+  if ((s->snes_ppu_mosaic & 1u) != 0u) {
+    m7fx = snes_mosaic_origin(x, m7size);
+    m7fy = snes_mosaic_origin(y, m7size);
+  }
   if ((enable & 1u) != 0u && snes_win_masked(s, x, 0u, screen) == 0u) {
-    bg_idx = snes_m7_pixel(s, x, y);
+    bg_idx = snes_m7_pixel(s, m7fx, m7fy);
     if (bg_idx != 0u) bg_rank = 3u;
   }
   if ((s->snes_ppu_setini & 0x40u) != 0u && (enable & 2u) != 0u &&
       snes_win_masked(s, x, 1u, screen) == 0u) {
-    uint32_t p = snes_m7_pixel(s, x, y);
+    uint32_t p;
+    if ((s->snes_ppu_mosaic & 2u) != 0u) m7fx2 = snes_mosaic_origin(x, m7size);
+    if ((s->snes_ppu_mosaic & 1u) != 0u) m7fy2 = snes_mosaic_origin(y, m7size);
+    p = snes_m7_pixel(s, m7fx2, m7fy2);
     bg2_idx = p & 0x7Fu;
     if (bg2_idx != 0u) bg2_rank = (p & 0x80u) != 0u ? 5u : 1u;
   }

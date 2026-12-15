@@ -305,3 +305,135 @@ static void case_ppu_mode7_extbg_math(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-11: Mode 7 BG mosaic and the OBJ non-effect ----
+ * Scene: m7_machine's identity plane (BGMODE=$07, identity A/D, zero centre and scroll, M7SEL 0) with CGRAM 1 RED,
+ * 2 GREEN, 3 BLUE and 4 YELLOW already seeded. Map words 0..1023 are rewritten to tile 5 (ppu_map_fill) and tile 5
+ * is written as a Mode 7 character pattern with pixel(col,row) = 1 + (col&1) + 2*(row&1) through m7_char_put: (0,0)
+ * RED, (1,0) GREEN, (0,1) BLUE, (1,1) YELLOW. The identity matrix and zero scroll make plane = screen, so the
+ * un-mosaicked pixel at (x,y) is pattern(y&7, x&7).
+ *
+ * BG1 both axes: TM = 0x01, $2106 = 0x11 (size nibble 1 -> block 2, bit 0 -> BG1 both axes).
+ *   (1,1) origin (0,0) -> pixel 1 RED; (1,0) origin (0,0) -> RED.
+ *   Control $2106 = 0x00 -> (1,1) = YELLOW (pixel 4), (1,0) = GREEN (pixel 2).
+ * EXTBG is enabled ($2133 = 0x40) before the BG2 probes; the BG2 branch is gated on that bit, so without it the
+ * asserted BLUE/GREEN pixels would be the backdrop.
+ * BG2 horizontal only: TM = 0x02, $2106 = 0x12 (bit 1 horizontal, bit 0 clear) -> (1,1) plane (0,1) pixel 3 BLUE,
+ *   (1,0) plane (0,0) pixel 1 RED.
+ * BG2 vertical only: $2106 = 0x11 (bit 0 vertical, bit 1 clear) -> (1,1) plane (1,0) pixel 2 GREEN, (1,0) GREEN.
+ * BG2 no mosaic: $2106 = 0x00 -> (1,1) YELLOW, (1,0) GREEN.
+ * OBJ non-effect: TM = 0x10, sprite 0 X 0, Y stored 0xFF (top 0), tile 0x40 with pixel(col,row) = 1 + (col&1),
+ *   attr 0x32 (palette 1, priority 3); CGRAM 145 RED and 146 GREEN. At (1,1) sprite column 1 -> pixel 2 -> CGRAM
+ *   146 GREEN with $2106 = 0x00 and still GREEN with $2106 = 0x11 (a mosaicked OBJ would sample column 0 -> pixel 1
+ *   -> CGRAM 145 RED).
+ * Pre-fix (no mosaic origins): the fetch is at (x,y) and ignores $2106, so (1,1) is YELLOW where RED is expected and
+ * the BG2 horizontal control is YELLOW where BLUE is expected.
+ */
+static void case_ppu_mode7_mosaic(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = m7_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
+  m7_cfg c = m7_cfg_new();
+  uint8_t pattern[64];
+  uint8_t obj[64];
+  uint32_t i;
+  for (i = 0u; i < 64u; i++)
+    pattern[i] = (uint8_t)(1u + ((i & 7u) & 1u) + 2u * (((i >> 3) & 7u) & 1u));
+  for (i = 0u; i < 64u; i++) obj[i] = (uint8_t)(1u + (i & 1u));
+  ppu_map_fill(s, 0x0000u, 0x0005u, 1024u); /* map rows 0..7 -> tile 5 */
+  m7_char_put(s, 5u, pattern);              /* Mode 7 character pixels at the word snes_m7_char reads */
+  c.tm = 0x01u;
+  m7_apply(s, &c);
+  pw(s, 0x06u, 0x11u); /* $2106: block 2, BG1 both axes */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 1u) == COL_RED);  /* origin (0,0) -> pixel 1 */
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED);  /* origin (0,0) -> pixel 1 */
+  pw(s, 0x06u, 0x00u); /* control: no block -> the actual pixels */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 1u) == COL_YELLOW); /* pixel (1,1) = 4 */
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);  /* pixel (1,0) = 2 */
+  pw(s, 0x33u, 0x40u); /* EXTBG: the BG2 branch is gated on $2133 bit 6 */
+  pw(s, 0x2Cu, 0x02u); /* TM: BG2 only */
+  ppu_run_frames(s, 2u);
+  pw(s, 0x06u, 0x12u); /* BG2 horizontal only */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 1u) == COL_BLUE); /* plane (0,1) pixel 3 */
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED);  /* plane (0,0) pixel 1 */
+  pw(s, 0x06u, 0x11u); /* BG2 vertical only (TM = 0x02 leaves BG1 off) */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 1u) == COL_GREEN); /* plane (1,0) pixel 2 */
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN); /* plane (1,0) pixel 2 */
+  pw(s, 0x06u, 0x00u); /* control: no block -> the actual pixels */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 1u) == COL_YELLOW);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  /* OBJ is not mosaicked: TM = 0x10, sprite column 1 -> CGRAM 146 GREEN under either $2106 value. */
+  tile_put(s, 0x0000u, 0x40u, 4u, obj); /* OBJ tile 0x40 at byte 0: pixel(col,row) = 1 + (col&1) */
+  cg_put(s, 145u, COL_RED);
+  cg_put(s, 146u, COL_GREEN);
+  pw(s, 0x02u, 0x00u); /* OAM byte address 0 */
+  pw(s, 0x03u, 0x00u);
+  pw(s, 0x04u, 0x00u); /* X 0 */
+  pw(s, 0x04u, 0xFFu); /* Y stored 0xFF: top 0 */
+  pw(s, 0x04u, 0x40u); /* tile */
+  pw(s, 0x04u, 0x32u); /* attr: palette 1, priority 3 */
+  pw(s, 0x2Cu, 0x10u); /* TM: OBJ only */
+  pw(s, 0x06u, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 1u) == COL_GREEN); /* sprite column 1 -> pixel 2 -> CGRAM 146 */
+  pw(s, 0x06u, 0x11u); /* a mosaicked OBJ would sample column 0 -> CGRAM 145 RED */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 1u) == COL_GREEN);
+  pw(s, 0x06u, 0x00u);
+  ppu_run_frames(s, 1u); /* same-pixel re-read after one extra unchanged frame */
+  CHECK(ppu_pixel(s, 1u, 1u) == COL_GREEN);
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-11: Mode 7 OBJ colour math via CGADSUB bit 4 (a pin, not a new code path) ----
+ * Scene: m7_machine's identity plane, TM = 0x11 (BG1 + OBJ), OBJ tile 0x40 solid 4bpp pixel 3 at byte 0, sprite 0
+ * X 16, Y stored 15 (top 16, covering y 16..23), tile 0x40, attr 0x12 (palette 1, priority 1), CGRAM 147 YELLOW.
+ * Hand derivation at (20,20):
+ *   BG1: map word (20>>3)*128 + (20>>3) = 258 -> low byte 3 -> tile 3; character pixel (cx 4, cy 4) is the
+ *     diagonal -> 8+3 = 11 -> CGRAM 11 MAGENTA (rank 3).
+ *   OBJ: dy = 20-16 = 4, column 4, tile 0x40 solid pixel 3 -> CGRAM 128+1*16+3 = 147 YELLOW; priority 1 rank 4
+ *     beats BG1 rank 3 -> YELLOW.
+ * CGADSUB = 0x10 (bit 4 OBJ), CGWSEL = 0x00 (fixed operand), fixed (5,3,2):
+ *   (20,20) = YELLOW (31,31,0) + (5,3,2) = (36,34,2) clamped to (31,31,2) = 31 + 31*32 + 2*1024 = 0x0BFF.
+ * Control CGADSUB = 0x00 -> COL_YELLOW (0x03FF). The restored state re-reads 0x0BFF after one extra unchanged
+ * frame. This case passes before and after the phase: it pins the existing layer-4 colour-math path.
+ */
+static void case_ppu_mode7_obj_math(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = m7_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
+  m7_cfg c = m7_cfg_new();
+  cg_put(s, 147u, COL_YELLOW);
+  tile_solid(s, 0x0000u, 0x40u, 4u, 3u); /* OBJ tile 0x40 solid pixel 3 at bytes 0x800-0x81F */
+  pw(s, 0x02u, 0x00u);
+  pw(s, 0x03u, 0x00u);
+  pw(s, 0x04u, 16u);   /* X 16 */
+  pw(s, 0x04u, 15u);   /* Y stored 15: top 16 */
+  pw(s, 0x04u, 0x40u); /* tile */
+  pw(s, 0x04u, 0x12u); /* attr: palette 1, priority 1 */
+  c.tm = 0x11u;        /* BG1 + OBJ on the main screen */
+  m7_apply(s, &c);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_YELLOW); /* OBJ.1 rank 4 beats BG1 rank 3 */
+  pw(s, 0x32u, 0x25u); /* fixed colour red 5 */
+  pw(s, 0x32u, 0x43u); /* fixed colour green 3 */
+  pw(s, 0x32u, 0x82u); /* fixed colour blue 2 */
+  pw(s, 0x31u, 0x10u); /* CGADSUB: OBJ bit 4, add, no half */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == 0x0BFFu); /* (31,31,0) + (5,3,2) = (31,31,2) */
+  pw(s, 0x31u, 0x00u); /* control: no layer enabled -> the un-mathed sprite colour */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_YELLOW);
+  pw(s, 0x31u, 0x10u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 20u, 20u) == 0x0BFFu);
+  ppu_run_frames(s, 1u); /* same-pixel re-read after one extra unchanged frame */
+  CHECK(ppu_pixel(s, 20u, 20u) == 0x0BFFu);
+  free(snes);
+  free(image);
+}

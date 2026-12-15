@@ -157,7 +157,9 @@ ppu.mode6-color-math
 ppu.mode6-hires-opt
 ppu.mode7-extbg
 ppu.mode7-extbg-math
+ppu.mode7-mosaic
 ppu.mode7-obj
+ppu.mode7-obj-math
 ppu.setini
 ppu.vmain-remap
 ppu.class-a-remap
