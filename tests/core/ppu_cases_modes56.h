@@ -130,7 +130,7 @@ static void case_ppu_mode5_bg16_quadrants(void) {
  *   V flip (0x83FF, 0x8BFF): qy ^= 1 and row = 7-row. (1,7) -> BL 0x00F at local row 0 BLUE; BG2 (0,7) WHITE.
  *   HV flip (0xC3FF, 0xCBFF): (15,7) -> BR 0x010 at local (0,0) YELLOW; BG2 (14,7) MAGENTA.
  * Pre-fix (8x8 fetch): (17,0) reads map word 1 = 0x0010 (tile 0x010 corner pixel 4 -> YELLOW, not the TR
- *   quadrant GREEN) and (1,8) reads map word 8 (zero) -> tile 0 pixel 2 GREEN (not the BL quadrant BLUE), so
+ *   quadrant GREEN) and (1,8) reads map word 32 (zero) -> tile 0 pixel 2 GREEN (not the BL quadrant BLUE), so
  *   both named pixels fail before the 16x16 branch exists.
  * Changed-register control: restore the no-flip entries, then clear BGMODE bit 4 (0x25): BG1 8x8 makes (17,0)
  *   read map word 1 = 0x0010 (tile 0x010 pixel 4 -> CGRAM 4 YELLOW, not the 16x16 TR quadrant GREEN) while the
@@ -385,7 +385,7 @@ static void case_ppu_mode6_bg16_opt(void) {
  * Hand derivation (even and odd model columns both prove source = x>>1):
  *   No flip: (0,0) and (1,0) -> TL RED; (16,0) and (17,0) -> TR GREEN; (0,8) -> BL BLUE; (16,8) -> BR YELLOW.
  *   Pre-fix (8x8 fetch): (16,0) reads map word 1 = 0x0010 (tile 0x010 pixel 4 -> YELLOW, not GREEN) and (0,8)
- *     reads map word 8 (zero) -> tile 0 pixel 2 GREEN (not BLUE), so both named pixels fail before the 16x16
+ *     reads map word 32 (zero) -> tile 0 pixel 2 GREEN (not BLUE), so both named pixels fail before the 16x16
  *     branch exists.
  *   H flip (0x43FF): (14,0) and (15,0) source 7 -> TR 0x000 at mirrored local col 0 GREEN; (0,0) -> TR at local
  *     col 7 (empty) backdrop.
