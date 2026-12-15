@@ -900,7 +900,7 @@ static void snes_ppu_write(superfriendo_core_sys *s, uint32_t reg, uint32_t data
   else if (reg == 0x212Eu) s->snes_ppu_tmw = d;
   else if (reg == 0x212Fu) s->snes_ppu_tsw = d;
   else if (reg == 0x212Cu) s->snes_ppu_tm = d;
-  else if (reg == 0x2133u) s->snes_ppu_setini = d; /* $2133 SETINI stored raw (interlace/overscan/EXTBG not acted on) */
+  else if (reg == 0x2133u) s->snes_ppu_setini = d; /* $2133 SETINI stored raw; bit 6 EXTBG is acted on in Mode 7 only (interlace/overscan remain line-based non-effects) */
 }
 
 /* This path models one 32x32, 8x8-tile, 2bpp mode-0 BG1 with no scroll or other layers. */
@@ -1250,33 +1250,59 @@ static uint32_t snes_m7_pixel(const superfriendo_core_sys *s, uint32_t x, uint32
   return snes_m7_plane(s, (uint32_t)px, (uint32_t)py);
 }
 
-/* Mode 7 compose: BG1 over the affine plane with the documented Mode 7 OBJ priority order
- * OBJ.3 > OBJ.2 > OBJ.1 > BG1 > OBJ.0 > backdrop (fullsnes Background Priority Chart, Mode 7 column; the
- * manual's "In case of Mode 7, the priority is 0 at BG1"). Sprite tiles are the ordinary 4bpp OBJ path
- * (snes_obj_line: OBSEL base, 4bpp tile fetch, CGRAM range 128+pal*16+pixel); the 8bpp tile data and the
- * 128x128 tilemap belong to Mode 7 BG1, and no Mode 7-specific OBJ tilemap or 8bpp sprite format is
- * documented. A BG1 pixel is rank 2; OBJ priority 0 is rank 1 and priorities 1-3 are ranks 3-5, so OBJ.1 beats
- * BG1 and OBJ.0 sits below it. Same TM/TS and window gates as the mode-1 compose; OBJ is not direct-coloured
- * (direct colour is BG1-only, so the layer-4 packed result never takes snes_direct_color). */
+/* Mode 7 compose: BG1 over the affine plane, plus the documented EXTBG BG2 layer when $2133 bit 6 is set, with the
+ * documented Mode 7 priority order OBJ.3 > OBJ.2 > BG2.1p > OBJ.1 > BG1 > OBJ.0 > BG2.0p > backdrop (fullsnes
+ * Background Priority Chart, Mode 7 column; SnesLab; the Super Famicom wiki). EXTBG makes BG2 a second layer from
+ * the SAME 8-bit character pixel, tilemap, character data and M7HOFS/M7VOFS transform as BG1: bit 7 is the BG2
+ * per-pixel priority (set BG2.1p rank 5, clear BG2.0p rank 1) and the lower 7 bits are the BG2 CGRAM index, so
+ * pixel 0x00 and 0x80 are transparent (index 0). BG2 returns layer 1 (idx | (1u << 8)), so snes_m1_color gives it
+ * CGADSUB bit 1 and excludes it from the layer-0 direct-colour gate. The ROADMAP phrase "its own 128x128 tilemap"
+ * is read as the shared Mode 7 tilemap; the separate-BG2-map reading is a stated not_tested interpretation.
+ * Sprite tiles are the ordinary 4bpp OBJ path (snes_obj_line: OBSEL base, 4bpp tile fetch, CGRAM range
+ * 128+pal*16+pixel); the 8bpp tile data and the 128x128 tilemap belong to Mode 7 BG1, and no Mode 7-specific OBJ
+ * tilemap or 8bpp sprite format is documented. A BG1 pixel is rank 3, OBJ priority 0 is rank 2 and priorities 1-3
+ * are ranks 4/6/8, so OBJ.1 beats BG1 and OBJ.0 sits below it while OBJ.2/OBJ.3 beat BG2.1p. Same TM/TS and window
+ * gates as the mode-1 compose; OBJ is not direct-coloured (direct colour is BG1-only, so the layer-4 packed result
+ * never takes snes_direct_color). */
 static uint32_t snes_m7_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t bg_rank = 0u;
   uint32_t bg_idx = 0u;
+  uint32_t bg2_rank = 0u;
+  uint32_t bg2_idx = 0u;
   uint32_t obj_rank = 0u;
   uint32_t obj_idx = 0u;
+  uint32_t best_rank = 0u;
+  uint32_t best_packed = 5u << 8;
   if ((enable & 1u) != 0u && snes_win_masked(s, x, 0u, screen) == 0u) {
     bg_idx = snes_m7_pixel(s, x, y);
-    if (bg_idx != 0u) bg_rank = 2u;
+    if (bg_idx != 0u) bg_rank = 3u;
+  }
+  if ((s->snes_ppu_setini & 0x40u) != 0u && (enable & 2u) != 0u &&
+      snes_win_masked(s, x, 1u, screen) == 0u) {
+    uint32_t p = snes_m7_pixel(s, x, y);
+    bg2_idx = p & 0x7Fu;
+    if (bg2_idx != 0u) bg2_rank = (p & 0x80u) != 0u ? 5u : 1u;
   }
   if ((enable & 0x10u) != 0u && s->snes_line_obj_color[x] != 0u &&
       snes_win_masked(s, x, 4u, screen) == 0u) {
     uint32_t pri = s->snes_line_obj_prio[x] & 3u;
     obj_idx = s->snes_line_obj_color[x];
-    obj_rank = pri == 0u ? 1u : pri + 2u;
+    obj_rank = pri * 2u + 2u;
   }
-  if (obj_rank > bg_rank) return obj_idx | (4u << 8);
-  if (bg_rank != 0u) return bg_idx;
-  return 5u << 8;
+  if (bg_rank > best_rank) {
+    best_rank = bg_rank;
+    best_packed = bg_idx;
+  }
+  if (bg2_rank > best_rank) {
+    best_rank = bg2_rank;
+    best_packed = bg2_idx | (1u << 8);
+  }
+  if (obj_rank > best_rank) {
+    best_rank = obj_rank;
+    best_packed = obj_idx | (4u << 8);
+  }
+  return best_packed;
 }
 
 /* ---- plan 45-01: Mode 2 offset-per-tile (MODE-01) ----
