@@ -112,7 +112,7 @@ static void case_ppu_mode6_hires_opt(void) {
  * of 8 palettes from the last half of CGRAM (128+pal*16+pixel); fullsnes states "OBJs are always 16 color" and
  * the SNES Development Manual's Mode 7 colour-table note says "OBJ is held in common with BG-1". The 8bpp tile
  * data and the 128x128 tilemap are Mode 7 BG1, and no Mode 7-specific OBJ tilemap or 8bpp sprite tile format is
- * documented. The Mode 7-specific OBJ rules are the shared CGRAM palette range, the priority order
+ * documented. The Mode 7-specific OBJ rules are the shared CGRAM palette range, the EXTBG-off priority order
  * OBJ.3 > OBJ.2 > OBJ.1 > BG1 > OBJ.0 > backdrop (fullsnes Background Priority Chart, Mode 7 column; the
  * manual's "In case of Mode 7, the priority is 0 at BG1") and BG1-only direct colour (OBJ stays on CGRAM).
  *
@@ -123,9 +123,9 @@ static void case_ppu_mode6_hires_opt(void) {
  * Hand derivation at (20,20):
  *   BG1: map word (20>>3)*128 + (20>>3) = 258 -> low byte 3 -> tile 3; character pixel (cx 4, cy 4) is the
  *     diagonal -> 8+3 = 11 -> CGRAM 11 MAGENTA.
- *   OBJ: dy = 20-16 = 4, column 4, tile 0x40 solid pixel 3 -> CGRAM 128+1*16+3 = 147 YELLOW; priority 1 rank 3
- *     beats BG1 rank 2 -> YELLOW.
- * Controls: priority 0 (attr 0x02) rank 1 sits below BG1 -> MAGENTA; palette 2 (attr 0x14) -> CGRAM
+ *   OBJ: dy = 20-16 = 4, column 4, tile 0x40 solid pixel 3 -> CGRAM 128+1*16+3 = 147 YELLOW; priority 1 rank 4
+ *     beats BG1 rank 3 -> YELLOW.
+ * Controls: priority 0 (attr 0x02) rank 2 sits below BG1 rank 3 -> MAGENTA; palette 2 (attr 0x14) -> CGRAM
  * 128+2*16+3 = 163 GREEN; clearing TM.4 (OBJ off) -> BG1 MAGENTA; with CGWSEL bit 0 the sprite stays CGRAM 147
  * YELLOW (OBJ is not direct) while BG1 pixel 11 group 0 is direct 0x008C (red 12, green 4), and CGWSEL off
  * makes BG1 CGRAM 11 MAGENTA.
@@ -147,8 +147,8 @@ static void case_ppu_mode7_obj(void) {
   pw(s, 0x04u, 0x12u);
   c.tm = 0x11u; /* BG1 + OBJ on the main screen */
   m7_apply(s, &c);
-  CHECK(ppu_pixel(s, 20u, 20u) == COL_YELLOW); /* OBJ.1 rank 3 beats BG1 rank 2 */
-  /* Priority control: attr 0x02 is palette 1 priority 0 -> OBJ.0 rank 1 sits below BG1 -> MAGENTA. */
+  CHECK(ppu_pixel(s, 20u, 20u) == COL_YELLOW); /* OBJ.1 rank 4 beats BG1 rank 3 */
+  /* Priority control: attr 0x02 is palette 1 priority 0 -> OBJ.0 rank 2 sits below BG1 rank 3 -> MAGENTA. */
   pw(s, 0x02u, 0x01u); /* OAM byte address 2 (register value << 1) */
   pw(s, 0x03u, 0x00u);
   pw(s, 0x04u, 0x40u); /* tile */

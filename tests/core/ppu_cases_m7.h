@@ -646,7 +646,7 @@ static void case_ppu_m7_center_y_sign(void) {
 }
 
 /*
- * ppu.m7-tm-bit1 (Phase 18; PPU-08): Mode 7 models BG1 only, so TM bit 1 alone leaves the backdrop.
+ * ppu.m7-tm-bit1 (Phase 18; PPU-08): Mode 7 models BG1 and, under EXTBG, BG2, so TM bit 1 alone leaves the backdrop.
  * The control changes only TM to bit 0, selecting the seeded (0,0) WHITE pixel.
  */
 static void case_ppu_m7_tm_bit1(void) {

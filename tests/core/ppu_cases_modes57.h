@@ -62,8 +62,9 @@
  * colour math is CGADSUB bit 4 for every sprite palette (the wiki palettes-4-7 restriction is not tested);
  * ppu.mode7-obj-math pins the already-correct corner rather than a new code path.
  *
- * Deferral: the rank/EXTBG comments in ppu_cases_m7.h, ppu_cases_mode6_m7obj.h and the ppu.setini cases name older
- * rank numbers; updating them is outside this phase's files_modified and their assertions remain valid.
+ * Comment accuracy: the rank/EXTBG comments in ppu_cases_m7.h, ppu_cases_mode6_m7obj.h and the ppu.setini cases
+ * were updated in this phase's review-fix pass to the current rank numbers (OBJ.0..3 = 2/4/6/8, BG1 = 3,
+ * BG2.1p = 5, BG2.0p = 1) and to "EXTBG is acted on in Mode 7 only"; their assertions are unchanged.
  */
 
 /* ---- MODE-10: Mode 6 main-pixel hires colour math ----

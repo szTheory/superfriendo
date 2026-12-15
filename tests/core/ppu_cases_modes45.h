@@ -236,9 +236,9 @@ static void case_ppu_mode5_hires(void) {
  * Documented basis (snes.nesdev.org/wiki/PPU_registers; ares dac.cpp): SETINI bit 0 screen interlace, bit 1 OBJ
  * interlace, bit 2 overscan (239 lines), bit 3 pseudo-hires (512-pixel mode, forced in modes 5-6), bit 6 EXTBG
  * (Mode 7 only). The model frame is a single 224-line field, so the interlace and overscan bits are stored with
- * a line-based non-effect; EXTBG is stored but not acted on. Pseudo-hires interleaves the sub screen on even
- * columns and the main screen on odd columns (ares writes the below/sub colour first and the above/main colour
- * second; the Backgrounds page's opposite parity is not followed).
+ * a line-based non-effect; EXTBG is acted on in Mode 7 only, so this Mode 1 case is unaffected. Pseudo-hires
+ * interleaves the sub screen on even columns and the main screen on odd columns (ares writes the below/sub colour
+ * first and the above/main colour second; the Backgrounds page's opposite parity is not followed).
  * Scene: BGMODE=$01, TM=$01 (BG1 main), TS=$02 (BG2 sub), BG1SC=$00, BG2SC=$04, BG12NBA=$32, both maps filled
  * with 0x0001, backdrop CGRAM 0 = 0x4000. BG1 4bpp tile 1 solid 1 -> palette 0 -> CGRAM 1 RED; BG2 4bpp tile 1
  * solid 2 -> palette 0 -> CGRAM 2 GREEN.
@@ -283,7 +283,7 @@ static void case_ppu_setini(void) {
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 0u, 8u) == COL_GREEN);
   CHECK(ppu_pixel(s, 1u, 8u) == COL_RED);
-  /* Bit 6 EXTBG is stored but not acted on: pseudo-hires off -> the main screen at both parities. */
+  /* Bit 6 EXTBG is acted on in Mode 7 only; this Mode 1 case is unaffected: pseudo-hires off -> main at both parities. */
   pw(s, 0x33u, 0x40u);
   CHECK(s->snes_ppu_setini == 0x40u);
   ppu_run_frames(s, 2u);
