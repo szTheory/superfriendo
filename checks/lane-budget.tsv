@@ -93,3 +93,7 @@ plan	idle_s	loaded_s
 # ppu.mode5-bg16-flip-wrap, ppu.mode6-bg16-opt and ppu.mode6-bg16-flip-wrap, plus the two review-fix scroll-extent
 # cases ppu.mode5-bg16-scroll-mapsize and ppu.mode6-bg16-scroll-mapsize.
 50-01	150	240
+# Phase 51 (EXTBG Mode 7 BG2; the 51-02 row adds the Mode 6 colour-math and Mode 7 OBJ/mosaic cases): required lane
+# 150 s idle / 240 s loaded (the unchanged phase budget, not raised); the required-lane cost is the two new core
+# cases ppu.mode7-extbg and ppu.mode7-extbg-math.
+51-01	150	240
