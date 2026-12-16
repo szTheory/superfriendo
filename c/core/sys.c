@@ -517,6 +517,24 @@ static uint32_t snes_infer_score(const uint8_t *content, uint32_t content_bytes,
   return 1u;
 }
 
+/* Unmodelled mappings (Phase 56, HEADER-04): the reachable non-LoROM/HiROM map modes S-DD1 (0x22/0x32), SA-1 (0x23/
+ * 0x33) and SPC7110 (0x2A/0x3A). They refuse snes.mapping-unsupported only when the other header fields are sane, so an
+ * incidental mode byte on a genuinely headerless image falls through to inference. 0x21/0x31 (HiROM) and 0x25/0x35
+ * (ExHiROM) keep their existing unconditional refusal clauses. */
+static uint32_t snes_unmodelled_mode(uint32_t mode) {
+  return (mode == 0x22u || mode == 0x23u || mode == 0x2Au || mode == 0x32u || mode == 0x33u || mode == 0x3Au) ? 1u : 0u;
+}
+
+/* ExHiROM guard (Phase 56, HEADER-04): a structural ExHiROM header (map mode 0x25/0x35) at 0x40FFC0. The probe needs
+ * content_bytes > 0x410000, which is above the 4 MiB cap (SUPERFRIENDO_SNES_ROM_MAX_BYTES), so every file large enough
+ * is refused snes.size-over-cap before this point. The guard is documented and UNREACHED at the current cap; it is a
+ * future-cap check, not an identified reachable image. */
+static uint32_t snes_exhirom_guard(const uint8_t *content, uint32_t content_bytes) {
+  if (content_bytes <= 0x40FFC0u + 0x40u) return 0u;
+  if (snes_header_fields_sane(content, content_bytes, 0x40FFC0u) == 0u) return 0u;
+  return (content[0x40FFD5u] == 0x25u || content[0x40FFD5u] == 0x35u) ? 1u : 0u;
+}
+
 /* Region classes (Phase 54, REGION-01/02): one table, total over 0..255, consumed by both validators at the existing
  * region gate position and by the descriptor write, so a refusal and its marker can never disagree. */
 #define SNES_REGION_DECLARED_NTSC 1u /* 0x00, 0x01, 0x0D, 0x0F: NTSC, declared by the header */
@@ -557,6 +575,7 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count, 
   content = rom + (byte_count - content_bytes); /* 0 or 512: the strip precedes every size and header gate */
   if (snes_size_shape_ok(content_bytes) == 0u) return "snes.size-unsupported-shape";
   if (content_bytes < 0x10000u) return "snes.header-truncated";
+  if (snes_exhirom_guard(content, content_bytes) != 0u) return "snes.mapping-unsupported";
   if (snes_header_looks_lorom(content, content_bytes, 0x7FC0u) != 0u &&
       snes_header_looks_hirom(content, content_bytes, SNES_HIROM_HEADER) != 0u)
     return "snes.header-ambiguous";
@@ -565,6 +584,10 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count, 
     uint32_t lo;
     uint32_t hi;
     if (mode == 0x25u || mode == 0x35u) return "snes.mapping-unsupported";
+    /* HEADER-04: S-DD1/SA-1/SPC7110 are identified only when the other header fields are sane, so an incidental mode
+     * byte on a genuinely headerless image falls through to inference. */
+    if (snes_unmodelled_mode(mode) != 0u && snes_header_fields_sane(content, content_bytes, SNES_HIROM_HEADER) != 0u)
+      return "snes.mapping-unsupported";
     if (snes_header_struct_lorom(content, content_bytes, 0x7FC0u) != 0u || mode == 0x20u || mode == 0x30u)
       return "snes.mapping-profile-mismatch";
     /* HEADER-03: score both mappings. Exactly one candidate at 2 admits as inferred HiROM; both refuse ambiguous and
@@ -632,6 +655,7 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
   content = rom + (byte_count - content_bytes); /* 0 or 512: the strip precedes every size and header gate */
   if (snes_size_shape_ok(content_bytes) == 0u) return "snes.size-unsupported-shape";
   if (0x7FC0u > content_bytes || content_bytes - 0x7FC0u < 0x40u) return "snes.header-truncated";
+  if (snes_exhirom_guard(content, content_bytes) != 0u) return "snes.mapping-unsupported";
   if (content_bytes >= 0x10000u && snes_header_looks_lorom(content, content_bytes, 0x7FC0u) != 0u &&
       snes_header_looks_lorom(content, content_bytes, 0xFFC0u) != 0u)
     return "snes.header-ambiguous";
@@ -641,9 +665,16 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
     uint32_t lo;
     uint32_t hi;
     if (mode == 0x21u || mode == 0x25u || mode == 0x31u || mode == 0x35u) return "snes.mapping-unsupported";
+    /* HEADER-04: S-DD1/SA-1/SPC7110 are identified only when the other header fields are sane, so an incidental mode
+     * byte on a genuinely headerless image falls through to inference. */
+    if (snes_unmodelled_mode(mode) != 0u && snes_header_fields_sane(content, content_bytes, 0x7FC0u) != 0u)
+      return "snes.mapping-unsupported";
     /* HEADER-02: a structural HiROM header at the literal 0xFFC0 (not the SNES_HIROM_HEADER macro, so the scheduled
      * hirom-header-offset mutant stays scoped to the HiROM validator) is a profile mismatch, not a missing header. */
     if (snes_header_struct_hirom(content, content_bytes, 0xFFC0u) != 0u) return "snes.mapping-profile-mismatch";
+    /* HEADER-04 battery guard: SRAM sizing reads 0x7FD8, which an absent header does not declare, so the battery
+     * profile never infers a missing header. */
+    if (allow_sram != 0u) return "snes.header-missing";
     /* HEADER-03: score both mappings. Exactly one candidate at 2 admits as inferred LoROM; both refuse ambiguous and
      * neither refuses missing. A HiROM candidate at 2 is content for the other profile, so it refuses the mismatch. */
     lo = snes_infer_score(content, content_bytes, 0u);

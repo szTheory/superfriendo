@@ -39,6 +39,8 @@ cart.region-class
 cart.checksum-metadata
 cart.structural-predicate
 cart.header-inference
+cart.battery-no-infer
+cart.unmodelled-mapping
 cart.size-map
 cart.size-shape
 cart.size-mirror

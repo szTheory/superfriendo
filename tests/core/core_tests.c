@@ -5465,6 +5465,8 @@ static const case_entry g_cases[] = {
     {"cart.checksum-metadata", case_cart_checksum_metadata},
     {"cart.structural-predicate", case_cart_structural_predicate},
     {"cart.header-inference", case_cart_header_inference},
+    {"cart.battery-no-infer", case_cart_battery_no_infer},
+    {"cart.unmodelled-mapping", case_cart_unmodelled_mapping},
     {"cart.snapshot-gate", case_cart_snapshot_gate},
     {"cart.size-map", case_cart_size_map},
     {"cart.size-shape", case_cart_size_shape},

@@ -83,8 +83,8 @@ static void case_cart_lorom_validate_pin(void) {
       {0x7FD5u, 0x31u, "snes.mapping-unsupported"},
       {0x7FD5u, 0x35u, "snes.mapping-unsupported"},
       {0x7FD5u, 0x00u, "snes.header-missing"},
-      {0x7FD5u, 0x22u, "snes.header-missing"},
-      {0x7FD5u, 0x23u, "snes.header-missing"},
+      {0x7FD5u, 0x22u, "snes.mapping-unsupported"},
+      {0x7FD5u, 0x23u, "snes.mapping-unsupported"},
       {0x7FD5u, 0xFFu, "snes.header-missing"},
       /* cartridge type: anything non-zero */
       {0x7FD6u, 0x01u, "snes.cartridge-unsupported"},
@@ -399,6 +399,9 @@ static void case_cart_hirom_validate_accept(void) {
       {0xFFD5u, 0x31u, (const char *)0},
       {0xFFD5u, 0x25u, "snes.mapping-unsupported"},
       {0xFFD5u, 0x35u, "snes.mapping-unsupported"},
+      {0xFFD5u, 0x22u, "snes.mapping-unsupported"}, /* S-DD1 (HEADER-04) */
+      {0xFFD5u, 0x23u, "snes.mapping-unsupported"}, /* SA-1 */
+      {0xFFD5u, 0x2Au, "snes.mapping-unsupported"}, /* SPC7110 */
       {0xFFD5u, 0x20u, "snes.mapping-profile-mismatch"},
       {0xFFD5u, 0x30u, "snes.mapping-profile-mismatch"},
       {0xFFD5u, 0x00u, "snes.header-missing"},

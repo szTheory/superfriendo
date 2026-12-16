@@ -222,3 +222,52 @@ static void case_cart_header_inference(void) {
   free(img);
   free(pass);
 }
+
+/* cart.battery-no-infer (HEADER-04): the battery profile never infers a missing header. SRAM sizing reads 0x7FD8, which
+ * an absent header does not declare, so the mode-zeroed pass image under allow_sram 1 refuses snes.header-missing; the
+ * descriptor and the whole envelope stay byte-identical (poisoned with 0xA5 first). */
+static void case_cart_battery_no_infer(void) {
+  uint32_t pass_bytes = 0u;
+  uint8_t *pass = load_s0_image("diag-s0-pass.sfc", &pass_bytes);
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)malloc(sizeof(superfriendo_core_snes));
+  superfriendo_core_admission desc;
+  uint32_t i;
+  CHECK(pass != NULL && pass_bytes == 0x8000u && snes != NULL);
+  pass[0x7FD5u] = 0x00u;
+  CHECK(strcmp(superfriendo_core_snes_validate_cart(pass, pass_bytes, 0u, 1u), "snes.header-missing") == 0);
+  memset(&desc, 0xA5, sizeof desc);
+  CHECK(strcmp(superfriendo_core_snes_admit(pass, pass_bytes, 0u, 1u, &desc), "snes.header-missing") == 0);
+  for (i = 0u; i < (uint32_t)sizeof(desc); i++) CHECK(((const uint8_t *)&desc)[i] == 0xA5u);
+  memset(snes, 0xA5, sizeof(*snes));
+  CHECK(strcmp(superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, pass, pass_bytes, 0u, 1u),
+               "snes.header-missing") == 0);
+  for (i = 0u; i < (uint32_t)sizeof(*snes); i++) CHECK(((const uint8_t *)snes)[i] == 0xA5u);
+  free(snes);
+  free(pass);
+}
+
+/* cart.unmodelled-mapping (HEADER-04): S-DD1 (0x22/0x32), SA-1 (0x23/0x33) and SPC7110 (0x2A/0x3A) with sane fields
+ * refuse snes.mapping-unsupported on both profiles. The negative control is an incidental 0x22 on an insane header
+ * (type 1 at 0x7FD6 makes fields-sane false): it is not refused for that reason, falls through to inference and
+ * refuses snes.header-missing because the fill 0x55 is not a plausible entry opcode. */
+static void case_cart_unmodelled_mapping(void) {
+  static const uint32_t modes[6] = {0x22u, 0x23u, 0x2Au, 0x32u, 0x33u, 0x3Au};
+  uint8_t *img = (uint8_t *)malloc(0x10000u);
+  uint32_t i;
+  CHECK(img != NULL);
+  for (i = 0u; i < 6u; i++) {
+    cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
+    img[0x7FD5u] = (uint8_t)modes[i];
+    if (strcmp(superfriendo_core_snes_validate_cart(img, 0x8000u, 0u, 0u), "snes.mapping-unsupported") != 0)
+      case_failf("LoROM mode %02x expected snes.mapping-unsupported", (unsigned)modes[i]);
+    cart_build(img, 0x10000u, 0xFFC0u, 0x21u, 6u);
+    img[0xFFD5u] = (uint8_t)modes[i];
+    if (strcmp(superfriendo_core_snes_validate_cart(img, 0x10000u, 1u, 0u), "snes.mapping-unsupported") != 0)
+      case_failf("HiROM mode %02x expected snes.mapping-unsupported", (unsigned)modes[i]);
+  }
+  cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
+  img[0x7FD5u] = 0x22u;
+  img[0x7FD6u] = 0x01u; /* type 1: fields-sane false, so the unmodelled gate must not fire */
+  CHECK(strcmp(superfriendo_core_snes_validate_cart(img, 0x8000u, 0u, 0u), "snes.header-missing") == 0);
+  free(img);
+}
