@@ -41,3 +41,7 @@ Raw URL form: `https://gitlab.com/higan/snes-test-roms/-/raw/257ea295fde0f12af7e
 ## Verdict
 
 The preflight does not block D5. It supplies primary-source SHA-256 pins, shows no licence grant (so local-fetch-only is the correct ceiling), and names the open engineering questions. Next action (not started): see ROADMAP "Future milestone (not started)", row "Hardware-accurate DSP/SPC700".
+
+## Superseded (2026-12-16)
+
+The engineering-risk bullet above records the 2026-12-03 state and is kept verbatim. Phase 55 (SIZE-01) changed the loader: a size that is the sum of exactly two distinct powers of two is now admitted under the `docs/cart-map-sources.md` row 7b two-part mirror rule, and a size needing three or more powers refuses `snes.size-unsupported-shape`. The loader no longer refuses a non-power-of-two image by design, so the question that bullet leaves open is answered for the shape rule; the four blargg sizes (66, 68, 134 and 478 KiB) are not two-power sums and still refuse `snes.size-unsupported-shape`, and whether any of them is otherwise admissible remains unverified. This is an annotation of the dated record, not a rewrite of it.
