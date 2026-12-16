@@ -12,8 +12,8 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-s0-source.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 TARGET_TEST='S0 source emits distinct guest PASS and FAIL images'
-IMAGE_NAMES='diag-s0-pass.sfc diag-s0-fail.sfc diag-s0-copier.sfc diag-s0-nonpow2.sfc diag-s0-region-ambiguous.sfc'
-ROW_IDS='s0-diag-pass s0-diag-fail s0-diag-copier s0-diag-nonpow2 s0-diag-region-ambiguous'
+IMAGE_NAMES='diag-s0-pass.sfc diag-s0-fail.sfc diag-s0-copier.sfc diag-s0-nonpow2.sfc diag-s0-region-ambiguous.sfc diag-s0-region-0d.sfc diag-s0-region-ff.sfc'
+ROW_IDS='s0-diag-pass s0-diag-fail s0-diag-copier s0-diag-nonpow2 s0-diag-region-ambiguous s0-diag-region-0d s0-diag-region-ff'
 
 fail() { echo "FAIL-REASON: s0.source $*"; exit 1; }
 ok() { echo "ASSERT-OK: $*"; }
@@ -30,6 +30,8 @@ image_for_id() {
     s0-diag-copier) echo diag-s0-copier.sfc ;;
     s0-diag-nonpow2) echo diag-s0-nonpow2.sfc ;;
     s0-diag-region-ambiguous) echo diag-s0-region-ambiguous.sfc ;;
+    s0-diag-region-0d) echo diag-s0-region-0d.sfc ;;
+    s0-diag-region-ff) echo diag-s0-region-ff.sfc ;;
     *) return 1 ;;
   esac
 }
@@ -78,7 +80,7 @@ for name in $IMAGE_NAMES; do
   [ -s "$B/$name" ] || fail "missing second generated output $name"
   cmp -s "$A/$name" "$B/$name" || fail "two clean builds differ for $name"
 done
-ok 'all five generated outputs are byte-identical across clean builds'
+ok 'all seven generated outputs are byte-identical across clean builds'
 
 PASS="$A/diag-s0-pass.sfc"
 FAIL="$A/diag-s0-fail.sfc"
@@ -115,11 +117,29 @@ cmp -s "$T/copier-payload" "$PASS" || fail 'copier-header transform changed byte
 dd if="$NONPOW2" of="$T/nonpow2-payload" bs=32768 count=1 2>/dev/null || fail 'cannot read non-power-of-two payload'
 cmp -s "$T/nonpow2-payload" "$PASS" || fail 'non-power-of-two transform changed the base image'
 [ "$(byte_at "$NONPOW2" 32768)" = 165 ] || fail 'non-power-of-two marker byte differs from the spec'
-[ "$(byte_at "$AMBIG" 32729)" = 255 ] || fail 'ambiguous-region transform did not set the region byte to 0xff'
-cp "$AMBIG" "$T/ambiguous-normalized.sfc" || fail 'cannot prepare region-transform comparison'
-printf '\001' | dd of="$T/ambiguous-normalized.sfc" bs=1 seek=32729 conv=notrunc 2>/dev/null || fail 'cannot normalize region transform'
-cmp -s "$T/ambiguous-normalized.sfc" "$PASS" || fail 'ambiguous-region transform changed bytes outside the region field'
-ok 'copier, non-power-of-two, and ambiguous-region files are named transforms of the original PASS image'
+REGION_0D="$A/diag-s0-region-0d.sfc"
+REGION_FF="$A/diag-s0-region-ff.sfc"
+[ "$(byte_at "$REGION_0D" 32729)" = 13 ] || fail '0x0D region image does not carry 0x0d at file 0x7fd9'
+[ "$(byte_at "$REGION_FF" 32729)" = 255 ] || fail '0xFF region image does not carry 0xff at file 0x7fd9'
+[ "$(byte_at "$AMBIG" 32729)" = 18 ] || fail 'ambiguous-region image does not carry 0x12 at file 0x7fd9'
+for img in "$REGION_0D" "$REGION_FF" "$AMBIG"; do
+  checksum=$(word_at "$img" 32734)
+  complement=$(word_at "$img" 32732)
+  if [ $((checksum ^ complement)) -ne 65535 ] || [ "$checksum" -eq 0 ] || [ "$checksum" -eq 65535 ]; then
+    fail "region variant $(basename "$img") does not carry a consistent non-degenerate checksum pair"
+  fi
+done
+for first in "$REGION_0D" "$REGION_FF" "$AMBIG"; do
+  for second in "$REGION_0D" "$REGION_FF" "$AMBIG"; do
+    [ "$first" = "$second" ] && continue
+    cp "$first" "$T/region-variant.sfc" || fail 'cannot prepare region-variant comparison'
+    dd if="$second" of="$T/region-variant.sfc" bs=1 skip=32729 seek=32729 count=1 conv=notrunc 2>/dev/null || fail 'cannot copy the region byte for the region-variant comparison'
+    dd if="$second" of="$T/region-variant.sfc" bs=1 skip=32732 seek=32732 count=4 conv=notrunc 2>/dev/null || fail 'cannot copy the checksum pair for the region-variant comparison'
+    cmp -s "$T/region-variant.sfc" "$second" || fail "region variants $(basename "$first") and $(basename "$second") differ outside the region byte and the checksum pair"
+  done
+done
+ok 'the three region variants differ only at file 0x7fd9 and the checksum/complement pair, each pair-consistent'
+ok 'copier and non-power-of-two files are named transforms of the original PASS image'
 
 . "$ROOT/scripts/lib/ledger.sh"
 for row_id in $ROW_IDS; do
@@ -152,7 +172,9 @@ if [ "$MODE" = --control ]; then
       s0-diag-fail) other_id=s0-diag-copier ;;
       s0-diag-copier) other_id=s0-diag-nonpow2 ;;
       s0-diag-nonpow2) other_id=s0-diag-region-ambiguous ;;
-      s0-diag-region-ambiguous) other_id=s0-diag-pass ;;
+      s0-diag-region-ambiguous) other_id=s0-diag-region-0d ;;
+      s0-diag-region-0d) other_id=s0-diag-region-ff ;;
+      s0-diag-region-ff) other_id=s0-diag-pass ;;
     esac
     wrong_path=$(path_for_id "$other_id")
     run_ledger_row "$other_id" "$wrong_path" "$T/wrong-row.sfc" || fail "wrong-row generator control could not build $other_id"
@@ -171,4 +193,4 @@ if [ "$MODE" = --control ]; then
 fi
 
 ok 'source and build commands are recorded separately from generated-only image bytes'
-echo 's0-source: five original generated outputs, guest report semantics, and three refusal transforms passed'
+echo 's0-source: seven original generated outputs, guest report semantics, and three refusal transforms passed'

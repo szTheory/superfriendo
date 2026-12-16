@@ -15,7 +15,9 @@ ensure_s0_fixtures() {  # ensure_s0_fixtures CHECK_OUT REPOSITORY_ROOT
     s0-diag-fail:diag-s0-fail.sfc \
     s0-diag-copier:diag-s0-copier.sfc \
     s0-diag-nonpow2:diag-s0-nonpow2.sfc \
-    s0-diag-region-ambiguous:diag-s0-region-ambiguous.sfc; do
+    s0-diag-region-ambiguous:diag-s0-region-ambiguous.sfc \
+    s0-diag-region-0d:diag-s0-region-0d.sfc \
+    s0-diag-region-ff:diag-s0-region-ff.sfc; do
     id=${spec%%:*}
     name=${spec#*:}
     expected=$(ledger_field "$id" sha256)
@@ -39,7 +41,9 @@ ensure_s0_fixtures() {  # ensure_s0_fixtures CHECK_OUT REPOSITORY_ROOT
     s0-diag-fail:diag-s0-fail.sfc \
     s0-diag-copier:diag-s0-copier.sfc \
     s0-diag-nonpow2:diag-s0-nonpow2.sfc \
-    s0-diag-region-ambiguous:diag-s0-region-ambiguous.sfc; do
+    s0-diag-region-ambiguous:diag-s0-region-ambiguous.sfc \
+    s0-diag-region-0d:diag-s0-region-0d.sfc \
+    s0-diag-region-ff:diag-s0-region-ff.sfc; do
     id=${spec%%:*}
     name=${spec#*:}
     expected=$(ledger_field "$id" sha256)
@@ -53,7 +57,7 @@ ensure_s0_fixtures() {  # ensure_s0_fixtures CHECK_OUT REPOSITORY_ROOT
       return 1
     fi
   done
-  echo "S0-FIXTURES ok outputs=5 ledger=verified path=$fixture_dir"
+  echo "S0-FIXTURES ok outputs=7 ledger=verified path=$fixture_dir"
 }
 
 # ensure_cart_fixtures CHECK_OUT REPOSITORY_ROOT (Phase 12, plan 12-03): the cartridge guest images are written into their

@@ -35,6 +35,8 @@ if [ "${GSD_LEDGER_FIXTURE_ID+x}" = x ] || [ "${GSD_LEDGER_FIXTURE_PATH+x}" = x 
     s0-diag-copier\|generated:diag-s0-copier.sfc) IMAGE=diag-s0-copier.sfc ;;
     s0-diag-nonpow2\|generated:diag-s0-nonpow2.sfc) IMAGE=diag-s0-nonpow2.sfc ;;
     s0-diag-region-ambiguous\|generated:diag-s0-region-ambiguous.sfc) IMAGE=diag-s0-region-ambiguous.sfc ;;
+    s0-diag-region-0d\|generated:diag-s0-region-0d.sfc) IMAGE=diag-s0-region-0d.sfc ;;
+    s0-diag-region-ff\|generated:diag-s0-region-ff.sfc) IMAGE=diag-s0-region-ff.sfc ;;
     *) echo "gen-s0: unknown fixture-ledger identity: $ID ($PATH_IN)" >&2; exit 2 ;;
   esac
   mkdir -p "$TMP/images" "$(dirname "$1")" || exit 2

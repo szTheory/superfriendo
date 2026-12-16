@@ -776,6 +776,7 @@ static int generate(const char *spec_path, const char *directory) {
     struct spec s;
     struct spec variant_0d;
     struct spec variant_ff;
+    struct spec variant_ambiguous;
     uint8_t *pass_image;
     uint8_t *fail_image;
     uint8_t *copier_image;
@@ -810,13 +811,17 @@ static int generate(const char *spec_path, const char *directory) {
     variant_ff.region = 0xFFu;
     if (!make_image(region_ff_image, &variant_ff, (uint8_t)s.arithmetic_pass_expected)) goto done;
 
+    /* The ambiguous variant is regenerated through make_image with region 0x12: a one-byte copy would keep a
+     * stale checksum pair and refuse snes.checksum-invalid the moment an admitted code reaches the checksum gate. */
+    variant_ambiguous = s;
+    variant_ambiguous.region = 0x12u;
+    if (!make_image(ambiguous_image, &variant_ambiguous, (uint8_t)s.arithmetic_pass_expected)) goto done;
+
     /* Named malformed-input transforms preserve the original authored image. */
     memset(copier_image, 0, s.copier_header_bytes);
     memcpy(copier_image + s.copier_header_bytes, pass_image, s.image_bytes);
     memcpy(nonpow2_image, pass_image, s.image_bytes);
     nonpow2_image[s.image_bytes] = (uint8_t)s.nonpow2_extra_byte;
-    memcpy(ambiguous_image, pass_image, s.image_bytes);
-    ambiguous_image[s.header_offset + 0x19u] = 0xffu;
 
     ok = write_named(directory, "diag-s0-pass.sfc", pass_image, s.image_bytes) &&
          write_named(directory, "diag-s0-fail.sfc", fail_image, s.image_bytes) &&
