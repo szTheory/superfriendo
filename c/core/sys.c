@@ -564,8 +564,6 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count, 
   uint32_t region_class;
   uint32_t rom_size;
   uint32_t reset;
-  uint32_t complement;
-  uint32_t checksum;
   uint32_t checksum_value;
   uint64_t declared_bytes;
   if (rom == (const uint8_t *)0) return "snes.null-content";
@@ -611,13 +609,9 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count, 
   if (region_class == SNES_REGION_UNKNOWN) return "snes.region-ambiguous";
   reset = snes_word_le(content, SNES_HIROM_HEADER + 0x3Cu);
   if (reset < 0x8000u) return "snes.reset-vector-invalid";
-  complement = snes_word_le(content, SNES_HIROM_HEADER + 0x1Cu);
-  checksum = snes_word_le(content, SNES_HIROM_HEADER + 0x1Eu);
-  /* HEADER-01: the pair is metadata. A consistent pair records verified/mismatch against the folded sum; an inconsistent
-   * or 0/0xFFFF field records absent. Never a refusal. */
-  if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) checksum_value = SNES_CHECKSUM_ABSENT;
-  else if (snes_checksum_fold(content, content_bytes, SNES_HIROM_HEADER) == checksum) checksum_value = SNES_CHECKSUM_VERIFIED;
-  else checksum_value = SNES_CHECKSUM_MISMATCH;
+  /* HEADER-01: the pair is metadata. snes_checksum_state is the one place the marker is derived: a consistent pair records
+   * verified/mismatch against the folded sum, an inconsistent or 0/0xFFFF field records absent. Never a refusal. */
+  checksum_value = snes_checksum_state(content, content_bytes, SNES_HIROM_HEADER);
   rom_size = content[SNES_HIROM_HEADER + 0x17u];
   if (rom_size > 12u) return "snes.declared-size-invalid";
   declared_bytes = (uint64_t)1u << (rom_size + 10u);
@@ -644,8 +638,6 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
   uint32_t region_class;
   uint32_t rom_size;
   uint32_t reset;
-  uint32_t complement;
-  uint32_t checksum;
   uint32_t checksum_value;
   uint64_t declared_bytes;
   if (rom == (const uint8_t *)0) return "snes.null-content";
@@ -705,13 +697,9 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
 
   reset = snes_word_le(content, 0x7FFCu);
   if (reset < 0x8000u) return "snes.reset-vector-invalid";
-  complement = snes_word_le(content, 0x7FDCu);
-  checksum = snes_word_le(content, 0x7FDEu);
-  /* HEADER-01: the pair is metadata. A consistent pair records verified/mismatch against the folded sum; an inconsistent
-   * or 0/0xFFFF field records absent. Never a refusal. */
-  if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) checksum_value = SNES_CHECKSUM_ABSENT;
-  else if (snes_checksum_fold(content, content_bytes, 0x7FC0u) == checksum) checksum_value = SNES_CHECKSUM_VERIFIED;
-  else checksum_value = SNES_CHECKSUM_MISMATCH;
+  /* HEADER-01: the pair is metadata. snes_checksum_state is the one place the marker is derived: a consistent pair records
+   * verified/mismatch against the folded sum, an inconsistent or 0/0xFFFF field records absent. Never a refusal. */
+  checksum_value = snes_checksum_state(content, content_bytes, 0x7FC0u);
   rom_size = content[0x7FD7u];
   if (rom_size > 12u) return "snes.declared-size-invalid";
   declared_bytes = (uint64_t)1u << (rom_size + 10u);

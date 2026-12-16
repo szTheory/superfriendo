@@ -23,6 +23,11 @@
 #   read open bus), cart.size-mirror and cart.size-copier (the guest's reset-vector fetch and tag loads read open bus, so the
 #   run faults or its report differs). Not killed: cart.size-shape and cart.size-shape-fixture (validate-only and the refused
 #   power_on), every power-of-two image (the two guards agree there), and sram.* (no ROM read through the two-part span).
+# Phase 56 plan 56-03 re-derivation (before the sweep, no expect edit): cart.checksum-metadata's 3 MiB truncation row still
+#   records MISMATCH under size-map-naive. The mutant changes the mapped span for the two-power sum, but the case asserts the
+#   marker state, not the folded value: the mutated fold is the 4 MiB declared fold minus 0x151, so it still differs. Its
+#   4 MiB and 32 KiB rows are powers of two (the mutant's `mapped` is unused there). cart.header-inference and
+#   cart.unmodelled-mapping use 32/64 KiB power-of-two images, and cart.battery-no-infer refuses before the bus. No expect set changes.
 # Sources: the two-part rule and the copier strip are Phase 55's locked decisions (55-CONTEXT); none of these rows is a
 #   hardware claim and a kill is detection of one substitution only.
 id	file	old	new	expect

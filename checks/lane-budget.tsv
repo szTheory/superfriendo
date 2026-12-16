@@ -114,3 +114,7 @@ plan	idle_s	loaded_s
 # is the three new core cases cart.header-inference, cart.battery-no-infer and cart.unmodelled-mapping, the new required
 # row profile-rule-cross-check, and the revised admission-sweep lines.
 56-02	150	240
+# Phase 56 plan 56-03 (evidence close-out: the inference-aware fuzz oracle, the header-mutant table and the doc/reason-list
+# updates): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised); the required lane gains no new
+# row (the header-mutant and fuzz rows are scheduled), so the cost is the documentation and checker edits only.
+56-03	150	240

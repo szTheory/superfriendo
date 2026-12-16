@@ -1,0 +1,56 @@
+# checks/mutants-header.tsv - header marker and inference contract mutants (Phase 56, HEADER-01..04; plan 56-03; at most 5 rows plus the none control).
+# Columns are TAB separated: id  file  old  new  expect   (same format and rules as checks/mutants.tsv; read by checks/core-mutants.sh --table).
+#   old     the exact single-line text that must occur exactly once in the file (count_occurrences); new differs from it.
+#   expect  core=CASE[,CASE]: the cases that must fail, derived BY HAND from the committed case bodies (tests/core/header_cases.h,
+#           cart_cases.h, region_cases.h, c/core/*) and committed BEFORE the first sweep that includes the row (T-56-15). A set
+#           corrected after a sweep keeps the original reasoning in this file and names the correction and its cause. `none` is the
+#           survival control.
+# This table sweeps EVERY case of the core test binary (no --exclude-prefix), so a mutant of shared code is also killed by older
+# cases; the declared sets say so. A kill proves only that the cases detect this single-line substitution: not coverage, not a
+# hardware claim, not cited by any claim. Scheduled, never required (the required table checks/mutants.tsv is untouched).
+#
+# Derivations (header table). Phase 56 rules: the checksum pair is metadata; the structural predicate ignores the pair; the
+# headerless inference scores both mappings (reset vector >= 0x8000 plus a plausible entry opcode, threshold 2 with a strict
+# margin); the battery profile never infers; S-DD1/SA-1/SPC7110 (0x22/0x23/0x2A/0x32/0x33/0x3A) are unmodelled only when the
+# other header fields are sane. cart_build fills 0x55, sets type 0, size code 5, sram 0, region 1, pair 0x1234 and reset
+# 0x8000 at the header's +0x3C. A 32 KiB image has no 0xFFC0 window; a 64 KiB image's 0xFFC0 is fill unless written.
+# header-struct-checksum: snes_header_fields_sane regains the frozen predicate's pair rule (consistent AND non-degenerate).
+#   Killed: cart.structural-predicate only. Its second image is a 64 KiB stale-checksum (0x0000) LoROM header under the HiROM
+#   profile: the pair is degenerate, so the mutated fields-sane rejects it, struct_lorom is false, and the HiROM validator falls
+#   to inference and answers snes.header-missing instead of snes.mapping-profile-mismatch (lo target 0x55 is not plausible and
+#   the HiROM vector 0x5555 target is 0x55: both scores 1). Not killed: cart.unmodelled-mapping, cart.lorom-validate-pin and
+#   cart.hirom-validate-accept build cart_build's consistent non-degenerate pair (0x1234), so fields-sane is unchanged there;
+#   cart.checksum-metadata, cart.battery-no-infer and cart.header-inference never reach fields-sane with a bad pair (declared
+#   path, battery guard, and mode 0x00 respectively); sram.validate-pairs' mode 0x10 row never calls fields-sane.
+# header-infer-argmax: snes_infer_score accepts any readable mapped target (the plausible-opcode test removed). A 32 KiB
+#   cart_build image has a readable LoROM target at file 0 (fill 0x55), so LoROM scores 2 while the HiROM vector at 0xFFFC is
+#   out of range; a 64 KiB image also has a readable HiROM target.
+#   Killed: cart.lorom-validate-pin (the 0x7FD5 = 0x00 and 0xFF rows expect snes.header-missing and now admit as inferred LoROM),
+#   sram.validate-pairs (twin row 0, mode 0x10, expects header-missing under both profiles; under allow_sram 0 it now admits),
+#   cart.unmodelled-mapping (the incidental 0x22 with type 1 falls through to inference and now admits instead of header-missing),
+#   and cart.hirom-validate-accept (the 0xFFD5 = 0x00 row: lo 2 and hi 2 -> snes.header-ambiguous instead of header-missing).
+#   Not killed: cart.header-inference (its four cases keep the same verdicts: part 1 lo 2/hi 0, part 3 both 2 already, part 4
+#   both vectors 0, part 5 lo 0/hi 2), cart.checksum-metadata and cart.structural-predicate (declared or pre-inference paths),
+#   cart.battery-no-infer (the battery guard fires before scoring), every other sram.* case (declared battery images).
+# header-fold-verified: snes_checksum_state returns VERIFIED instead of MISMATCH for a consistent non-degenerate pair.
+#   Killed: every case that asserts reserved[0] for a mismatch image. cart.checksum-metadata (rows 2 and 5 expect MISMATCH),
+#   cart.admit-descriptor (both the direct descriptor and the envelope copy assert reserved[0..3] == 2/0/0/0) and
+#   cart.region-class (both accepted-row loops assert reserved[0] == 2). Not killed: the ABSENT assertions
+#   (cart.checksum-metadata rows 3 and 4, cart.structural-predicate, cart.header-inference) and the VERIFIED assertion
+#   (cart.checksum-metadata rows 1 and 5), and every validate-only case that reads no descriptor.
+# header-battery-guard: the allow_sram guard before inference is made never true.
+#   Killed: cart.battery-no-infer only. The mode-zeroed pass image under allow_sram 1 then scores LoROM 2 (its reset target is
+#   the SEI tools/gen-s0.c emits) and admits instead of snes.header-missing, so the case's first CHECK fails. Not killed:
+#   sram.validate-pairs row 0 (mode 0x10 on a 0x33 fill: the LoROM target byte is not plausible, so it still answers
+#   header-missing), and every allow_sram 0 case.
+# header-unmodelled-0x22: 0x22 leaves snes_unmodelled_mode, so an S-DD1 mode byte with sane fields falls through.
+#   Killed: cart.lorom-validate-pin (the 0x7FD5 = 0x22 row expects snes.mapping-unsupported and answers snes.header-missing),
+#   cart.hirom-validate-accept (the 0xFFD5 = 0x22 twin, same), and cart.unmodelled-mapping (both the LoROM and HiROM 0x22
+#   rows). Not killed: the 0x23/0x2A/0x32/0x33/0x3A rows still refuse, and every other case uses no 0x22 mode.
+id	file	old	new	expect
+header-struct-checksum	c/core/sys.c	  if (rom[offset + 0x16u] != 0u || rom[offset + 0x18u] != 0u || rom[offset + 0x17u] > 12u) return 0u;	  if (rom[offset + 0x16u] != 0u || rom[offset + 0x18u] != 0u || rom[offset + 0x17u] > 12u || (snes_word_le(rom, offset + 0x1Eu) ^ snes_word_le(rom, offset + 0x1Cu)) != 0xFFFFu || snes_word_le(rom, offset + 0x1Eu) == 0u || snes_word_le(rom, offset + 0x1Eu) == 0xFFFFu) return 0u;	core=cart.structural-predicate
+header-infer-argmax	c/core/sys.c	  if (target < content_bytes && snes_plausible_entry((uint32_t)content[target]) != 0u) return 2u;	  if (target < content_bytes) return 2u;	core=cart.hirom-validate-accept,cart.lorom-validate-pin,cart.unmodelled-mapping,sram.validate-pairs
+header-fold-verified	c/core/sys.c	  return SNES_CHECKSUM_MISMATCH;	  return SNES_CHECKSUM_VERIFIED;	core=cart.admit-descriptor,cart.checksum-metadata,cart.region-class
+header-battery-guard	c/core/sys.c	    if (allow_sram != 0u) return "snes.header-missing";	    if (allow_sram != 0u && 0) return "snes.header-missing";	core=cart.battery-no-infer
+header-unmodelled-0x22	c/core/sys.c	  return (mode == 0x22u || mode == 0x23u || mode == 0x2Au || mode == 0x32u || mode == 0x33u || mode == 0x3Au) ? 1u : 0u;	  return (mode == 0x23u || mode == 0x2Au || mode == 0x32u || mode == 0x33u || mode == 0x3Au) ? 1u : 0u;	core=cart.hirom-validate-accept,cart.lorom-validate-pin,cart.unmodelled-mapping
+none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-

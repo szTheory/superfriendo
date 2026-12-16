@@ -60,6 +60,10 @@
 #   power-on and a check of all 32768 bytes; it sweeps every case like all others, 12-01 finding). Not killed: sram.guest-controls
 #   (c) (only indices below 2048 are dirty), sram.no-sram-regression (malloc, whole-array check but nothing dirties the array first, so
 #   it relies on fresh pages and is not claimed), every case on calloc or fresh memory.
+# Phase 56 plan 56-03 re-derivation (before the sweep, no expect edit): the three new header cases are not killed by any row here.
+#   cart.battery-no-infer refuses snes.header-missing before the type/size guard and never powers on, so the size, zero-fill and bus
+#   rows do not apply; cart.header-inference powers on a 32 KiB LoROM image (mapping 0, sram_size 0, the SRAM index helper returns
+#   0xFFFFFFFF at once) and reads only WRAM and ROM through the bus; cart.unmodelled-mapping validates only. No expect set changes.
 id	file	old	new	expect
 sram-bank-bound	c/core/bus.inc	bank > 0x7Du &&	bank > 0x7Eu &&	core=sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.window-map
 sram-index-mask	c/core/bus.inc	((off & 0x7FFFu) & (cart->sram_size - 1u))	((off & 0x7FFFu) & 0x7FFFu)	core=sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.window-map,sram.window-tracer

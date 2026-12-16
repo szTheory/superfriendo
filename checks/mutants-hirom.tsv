@@ -73,6 +73,12 @@
 #   Killed: cart.hirom-validate-accept (LoROM image under HiROM expects mismatch), cart.power-on-cart-fields (the refusal
 #   under the other profile expects snes.mapping-profile-mismatch), cart.structural-predicate (the 64 KiB stale-checksum
 #   LoROM header under the HiROM profile expects mismatch and the mutant answers snes.header-missing). Not killed: others.
+# Phase 56 plan 56-03 re-derivation (before the sweep, no expect edit): the two Phase 56 additions are already declared —
+#   profile-mismatch-drop gains cart.structural-predicate (56-01) and hirom-header-offset gains cart.unmodelled-mapping (56-02).
+#   The other new cases are not killed by any row here: cart.checksum-metadata and cart.battery-no-infer validate/power on
+#   LoROM images only (mapping 0, so the HiROM bus formula and the header macro are unused); cart.header-inference's LoROM
+#   guest is unaffected by hirom-bank-shift/selector, and under hirom-header-offset its 64 KiB both-candidates image still
+#   answers snes.header-ambiguous (the inference scores do not depend on the header macro). No expect set changes.
 # Sources: HiROM bank/offset formula and header offset are docs/cart-map-sources.md rows 8 to 13 (see 12-02); none of these rows is a
 #   hardware claim and a kill is detection of one substitution only.
 id	file	old	new	expect

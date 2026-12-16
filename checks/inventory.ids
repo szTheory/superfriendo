@@ -102,3 +102,4 @@ core-mutants-b
 size-source
 core-mutants-size
 profile-rule-cross-check
+core-mutants-header
