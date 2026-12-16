@@ -385,12 +385,25 @@ static uint32_t snes_header_looks_hirom(const uint8_t *rom, uint32_t byte_count,
   return 1u;
 }
 
+/* Region classes (Phase 54, REGION-01): one table, total over 0..255, consumed by both validators at the existing
+ * region gate position so a refusal and its marker can never disagree. This plan is the declared-arm widening; the
+ * legacy arm keeps every pre-plan refusal id and 0xFF stays ambiguous. */
+#define SNES_REGION_DECLARED_NTSC 1u  /* 0x00, 0x01, 0x0D, 0x0F: NTSC, declared by the header */
+#define SNES_REGION_LEGACY_NOT_NTSC 2u /* 0x02..0x0C, 0x0E, 0x10, 0x11: the pre-plan refusal set */
+#define SNES_REGION_AMBIGUOUS 3u      /* every other byte (0x12..0xFF): the video system is not fixed by the source */
+
+static uint32_t snes_region_class(uint32_t code) {
+  if (code == 0x00u || code == 0x01u || code == 0x0Du || code == 0x0Fu) return SNES_REGION_DECLARED_NTSC;
+  if ((code >= 0x02u && code <= 0x0Cu) || code == 0x0Eu || code == 0x10u || code == 0x11u) return SNES_REGION_LEGACY_NOT_NTSC;
+  return SNES_REGION_AMBIGUOUS;
+}
+
 /* HiROM validation order (profile-bound): null, size rules, truncated, ambiguity, mode, type, sram, region, reset, checksum,
  * declared size. The header is read at 0xFFC0 only. */
 static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) {
   uint32_t size;
   uint32_t mode;
-  uint32_t region;
+  uint32_t region_class;
   uint32_t rom_size;
   uint32_t reset;
   uint32_t complement;
@@ -416,9 +429,9 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) 
   }
   if (rom[SNES_HIROM_HEADER + 0x16u] != 0u) return "snes.cartridge-unsupported";
   if (rom[SNES_HIROM_HEADER + 0x18u] != 0u) return "snes.sram-unsupported";
-  region = rom[SNES_HIROM_HEADER + 0x19u];
-  if (region == 0xFFu) return "snes.region-ambiguous";
-  if (region > 1u) return "snes.region-not-ntsc";
+  region_class = snes_region_class(rom[SNES_HIROM_HEADER + 0x19u]);
+  if (region_class == SNES_REGION_LEGACY_NOT_NTSC) return "snes.region-not-ntsc";
+  if (region_class == SNES_REGION_AMBIGUOUS) return "snes.region-ambiguous";
   reset = snes_word_le(rom, SNES_HIROM_HEADER + 0x3Cu);
   if (reset < 0x8000u) return "snes.reset-vector-invalid";
   complement = snes_word_le(rom, SNES_HIROM_HEADER + 0x1Cu);
@@ -436,7 +449,7 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) 
 static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, uint32_t allow_sram) {
   uint32_t size;
   uint32_t mode;
-  uint32_t region;
+  uint32_t region_class;
   uint32_t rom_size;
   uint32_t reset;
   uint32_t complement;
@@ -468,10 +481,10 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
     if (rom[0x7FD8u] > 5u) return "snes.sram-unsupported";
     if ((rom[0x7FD6u] == 0x00u) != (rom[0x7FD8u] == 0u)) return "snes.sram-type-mismatch";
   }
-  region = rom[0x7FD9u];
-  if (region == 0xFFu) return "snes.region-ambiguous";
+  region_class = snes_region_class(rom[0x7FD9u]);
   /* Destination is accepted as explicit input policy; it does not identify the console's hardware region. */
-  if (region > 1u) return "snes.region-not-ntsc";
+  if (region_class == SNES_REGION_LEGACY_NOT_NTSC) return "snes.region-not-ntsc";
+  if (region_class == SNES_REGION_AMBIGUOUS) return "snes.region-ambiguous";
 
   reset = snes_word_le(rom, 0x7FFCu);
   if (reset < 0x8000u) return "snes.reset-vector-invalid";

@@ -391,6 +391,7 @@ static void case_cart_hirom_validate_accept(void) {
       {0xFFDCu, 0xCCu, "snes.checksum-invalid"}, /* complement 0xEDCC against checksum 0x1234 */
       {0xFFFDu, 0x7Fu, "snes.reset-vector-invalid"}, /* reset 0x7F00 */
       {0xFFD9u, 0x02u, "snes.region-not-ntsc"},
+      {0xFFD9u, 0x0Du, (const char *)0}, /* declared NTSC above 0x01: the HiROM twin of the LoROM declared arm */
       {0xFFD9u, 0xFFu, "snes.region-ambiguous"},
   };
   static const uint32_t sizes[3] = {0x10000u, 0x20000u, 0x400000u};

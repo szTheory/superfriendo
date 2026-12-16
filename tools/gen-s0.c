@@ -774,11 +774,15 @@ static int write_named(const char *directory, const char *name, const uint8_t *d
 
 static int generate(const char *spec_path, const char *directory) {
     struct spec s;
+    struct spec variant_0d;
+    struct spec variant_ff;
     uint8_t *pass_image;
     uint8_t *fail_image;
     uint8_t *copier_image;
     uint8_t *nonpow2_image;
     uint8_t *ambiguous_image;
+    uint8_t *region_0d_image;
+    uint8_t *region_ff_image;
     int ok = 0;
     if (!read_spec(spec_path, &s) || !spec_is_supported(&s)) return 0;
     pass_image = (uint8_t *)calloc(s.image_bytes + s.copier_header_bytes + 1u, 1u);
@@ -786,13 +790,25 @@ static int generate(const char *spec_path, const char *directory) {
     copier_image = (uint8_t *)calloc(s.image_bytes + s.copier_header_bytes, 1u);
     nonpow2_image = (uint8_t *)calloc(s.image_bytes + 1u, 1u);
     ambiguous_image = (uint8_t *)calloc(s.image_bytes, 1u);
+    region_0d_image = (uint8_t *)calloc(s.image_bytes, 1u);
+    region_ff_image = (uint8_t *)calloc(s.image_bytes, 1u);
     if (pass_image == NULL || fail_image == NULL || copier_image == NULL ||
-        nonpow2_image == NULL || ambiguous_image == NULL) {
+        nonpow2_image == NULL || ambiguous_image == NULL || region_0d_image == NULL ||
+        region_ff_image == NULL) {
         fail("allocation failed");
         goto done;
     }
     if (!make_image(pass_image, &s, (uint8_t)s.arithmetic_pass_expected) ||
         !make_image(fail_image, &s, (uint8_t)s.arithmetic_fail_expected)) goto done;
+
+    /* Admitted region variants go through make_image so the checksum/complement pair is recomputed over the
+     * finished image: a one-byte copy would carry a stale pair and refuse snes.checksum-invalid once it admits. */
+    variant_0d = s;
+    variant_0d.region = 0x0Du;
+    if (!make_image(region_0d_image, &variant_0d, (uint8_t)s.arithmetic_pass_expected)) goto done;
+    variant_ff = s;
+    variant_ff.region = 0xFFu;
+    if (!make_image(region_ff_image, &variant_ff, (uint8_t)s.arithmetic_pass_expected)) goto done;
 
     /* Named malformed-input transforms preserve the original authored image. */
     memset(copier_image, 0, s.copier_header_bytes);
@@ -807,7 +823,9 @@ static int generate(const char *spec_path, const char *directory) {
          write_named(directory, "diag-s0-copier.sfc", copier_image,
                      s.image_bytes + s.copier_header_bytes) &&
          write_named(directory, "diag-s0-nonpow2.sfc", nonpow2_image, s.image_bytes + 1u) &&
-         write_named(directory, "diag-s0-region-ambiguous.sfc", ambiguous_image, s.image_bytes);
+         write_named(directory, "diag-s0-region-ambiguous.sfc", ambiguous_image, s.image_bytes) &&
+         write_named(directory, "diag-s0-region-0d.sfc", region_0d_image, s.image_bytes) &&
+         write_named(directory, "diag-s0-region-ff.sfc", region_ff_image, s.image_bytes);
     if (!ok) fail("cannot write one or more generated images");
 done:
     free(pass_image);
@@ -815,6 +833,8 @@ done:
     free(copier_image);
     free(nonpow2_image);
     free(ambiguous_image);
+    free(region_0d_image);
+    free(region_ff_image);
     return ok;
 }
 
