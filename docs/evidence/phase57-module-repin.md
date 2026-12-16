@@ -103,5 +103,45 @@ Phase 52, Phase 48 and Phase 38 provenance tests are frozen to their own literal
 
 ## Re-run on the re-pinned module
 
-Filled by the clean pinned-tree re-run recorded in the plan summary; see below.
+Date: 2026-12-16 (UTC). Host: macOS arm64 (18 CPUs). Every command ran on the
+clean post-pin commit `741ac5ee2a6f1c47f6c99448ecb82318205bb15d`
+(`git status --porcelain` empty) against the module SHA-256
+`7a35b390c7965183e933f9a77787c7cb75420d7594d90d01826723f415edd623`. The module
+source commit is `f30376e84adb7c50355f1ea83e9c67d93788e7d5`; the later pin commit
+changes only `checks/` and `docs/`, not the module source, so the module identity
+is unchanged. Each contract invocation prints the same `module_sha256` for the
+source it built; the `package_manifest_sha256` is the run-specific build product
+and is not a gate.
+
+The printed `module_sha256` from the re-run `--case sram` equals
+`TESTED_MODULE_SHA256`:
+
+- `TESTED_MODULE_SHA256` (recorded pin): `7a35b390c7965183e933f9a77787c7cb75420d7594d90d01826723f415edd623`
+- `--case sram` printed `module_sha256`: `7a35b390c7965183e933f9a77787c7cb75420d7594d90d01826723f415edd623`
+- compared pair: equal (`PIN == RUN`)
+
+| # | command | exit | result |
+|---|---------|------|--------|
+| 1 | `/bin/bash checks/libretro-contract.sh --case sram` | 0 | `1..13`, no `not ok`; `SRAM-MODULE-IDENTITY: unchanged-before-and-after-contract=pass`; `PASS: exact module SRAM contract cases completed`; printed `module_sha256=7a35b390...` equals the pin |
+| 2 | `/bin/bash scripts/check.sh --lane owner-local --out <out-of-tree>` | 0 | `CHECK RESULT: PASS (12/12 required, 12 controls, lane=owner-local) run=20261216T151238Z-70273`; `libretro-link`, `libretro-contract`, `libretro-boot`, `boot-build`, `boot-cases`, `boot-replay`, `boot-live`, `scenario-build`, `scenario-replay`, `prism-build`, `prism-replay` and `phase25-decoy-rehearsal` all `PASS`; real wall time 110 s |
+| 3 | `/bin/bash scripts/check.sh --lane required --require-clean --out <out-of-tree>` | 0 | `check run=20261216T151428Z-3147 lane=required tree=370f70d2079b51a7 worktree=clean`; `CHECK RESULT: PASS (59/59 required, 59 controls, lane=required)`; real wall time 146 s, 1-minute load 6.02 before / 16.73 after |
+
+The re-run `ARTIFACT-IDENTITY` line from command 1 (module identity equal to the
+pin; the package manifest is specific to this rebuild):
+
+```
+ARTIFACT-IDENTITY: module_sha256=7a35b390c7965183e933f9a77787c7cb75420d7594d90d01826723f415edd623 package_manifest_sha256=4a276c7a1788b0119ba7541cf5281ba50e67cc61ce67856fe04a95a595b0cbda fixture_sha256=44adb33092f33200b65d83659f381f198ea05834961ee2d4a36d0ee8972bb7c1 fixture_bytes=32768 header_revision=ae22debd425c33fe355ac2e51d9a140d7e8b3fa6 header_sha256=469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da
+```
+
+No module source change is made during or after this re-run: the only edits after
+the pin are this evidence record, so the module identity stays `7a35b390...`,
+`git diff --stat -- libretro/ c/core/ c/facade/ include/` is empty, the 25
+`retro_*` exports are unchanged and `sizeof(superfriendo_core_sys) == 529792`
+still compiles.
+
+**Lane-budget observation (tech debt, not a gate).** This required-lane run
+measured 146 s at a 1-minute load of 6.02 before / 16.73 after: under both the
+150 s idle target and the 240 s loaded ceiling. Both figures are reported targets,
+not enforced gates. No ceiling, timeout, lane row or inventory was edited.
+
 
