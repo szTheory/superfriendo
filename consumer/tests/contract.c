@@ -2136,6 +2136,25 @@ static void s0_case_fault_restore_zero(const uint8_t *good, uint32_t size) {
   s0_finish(&b, &hb);
 }
 
+/* Admission provenance (Phase 53). A loaded S0 LoROM reports the declared values through the public API. */
+static void s0_case_admission_declared(const uint8_t *good, uint32_t size) {
+  hook h;
+  superfriendo_machine *m;
+  superfriendo_admission_info ai;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_loaded(&h, good, size);
+  memset(&ai, 0xAB, sizeof ai);
+  if (superfriendo_read_admission(m, &ai) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "admission read on a loaded machine");
+  if (ai.source_bytes != 32768u || ai.mapped_bytes != 32768u || ai.mapping != 0u)
+    fail_exit("s0.assertions", "declared admission bytes/mapping: source=%" PRIu32 " mapped=%" PRIu32 " mapping=%" PRIu32,
+              ai.source_bytes, ai.mapped_bytes, ai.mapping);
+  if (ai.mapping_source != SUPERFRIENDO_ADMISSION_SOURCE_DECLARED || ai.region_source != SUPERFRIENDO_ADMISSION_SOURCE_DECLARED ||
+      ai.size_source != SUPERFRIENDO_ADMISSION_SOURCE_DECLARED)
+    fail_exit("s0.assertions", "declared admission sources: mapping=%" PRIu32 " region=%" PRIu32 " size=%" PRIu32,
+              ai.mapping_source, ai.region_source, ai.size_source);
+  s0_finish(&m, &h);
+}
+
 /* Before load: snapshot (size query and full) and restore are BAD_STATE and write no output. */
 static void s0_case_snapshot_before_load(const uint8_t *good, uint32_t size) {
   hook h;
@@ -3030,6 +3049,7 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
   else if (strcmp(name, "fault-l0-unsupported") == 0) s0_case_fault_l0_unsupported(good, good_size);
   else if (strcmp(name, "fault-no-allocation") == 0) s0_case_fault_no_allocation(good, good_size);
   else if (strcmp(name, "fault-restore-zero") == 0) s0_case_fault_restore_zero(good, good_size);
+  else if (strcmp(name, "admission-declared") == 0) s0_case_admission_declared(good, good_size);
   else if (strcmp(name, "restore-before-load") == 0) s0_case_restore_before_load(good, good_size);
   else if (strcmp(name, "restore-wrong-content") == 0 && other != NULL)
     s0_case_restore_wrong_content(good, good_size, other, other_size);

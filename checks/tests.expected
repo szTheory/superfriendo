@@ -10,6 +10,7 @@ contract_read_null_with_capacity_invalid
 contract_read_size_query
 contract_read_too_small
 contract_refusal_twin
+contract_s0_admission-declared
 contract_s0_advance-null-output
 contract_s0_allocation-create
 contract_s0_allocation-load

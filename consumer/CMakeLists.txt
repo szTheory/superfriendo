@@ -153,7 +153,8 @@ if(SUPERFRIENDO_CONTENT)
               audio-zero-length-null refusal-truncated allocation-create
               snapshot-size-query snapshot-too-small snapshot-null-rules snapshot-l0-unsupported snapshot-before-load restore-before-load restore-flip-regions restore-refusal-twin snapshot-no-allocation
               trace-read-before-load trace-read-window
-              fault-before-load fault-null-rules fault-zero fault-l0-unsupported fault-no-allocation fault-restore-zero)
+              fault-before-load fault-null-rules fault-zero fault-l0-unsupported fault-no-allocation fault-restore-zero
+              admission-declared)
       add_test(NAME contract_s0_${c}
         COMMAND superfriendo-contract s0-case ${c} --content ${SUPERFRIENDO_S0_CONTENT})
       list(APPEND SUPERFRIENDO_TEST_NAMES contract_s0_${c})

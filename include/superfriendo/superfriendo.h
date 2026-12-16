@@ -341,6 +341,26 @@ typedef struct superfriendo_fault_info {
 } superfriendo_fault_info;
 
 superfriendo_status superfriendo_read_fault(const superfriendo_machine *m, superfriendo_fault_info *out);
+/* Admission provenance (experimental, Phase 53; ADMIT-02). Reports how the loaded content was admitted: `source_bytes` is the
+ * byte count handed to the decision, `mapped_bytes` the effective span the bus may address (equal in Phase 53), and
+ * `mapping` is the effective SUPERFRIENDO_CART_MAPPING_* id. `mapping_source`, `region_source` and `size_source` are one
+ * SUPERFRIENDO_ADMISSION_SOURCE_* value each. `out` must be non-NULL (INVALID_ARGUMENT, nothing written); L0 is
+ * UNSUPPORTED; before load is BAD_STATE. The call changes no state, allocates nothing and calls no allocator hook. The
+ * record is never serialized: it is not part of a snapshot and is zeroed by init, by register recovery and by
+ * superfriendo_restore. It is a property of the model, not a hardware measurement. Fixed-width fields only. */
+#define SUPERFRIENDO_ADMISSION_SOURCE_NONE 0u
+#define SUPERFRIENDO_ADMISSION_SOURCE_DECLARED 1u
+#define SUPERFRIENDO_ADMISSION_SOURCE_INFERRED 2u
+typedef struct superfriendo_admission_info {
+  uint32_t source_bytes;   /* byte count handed to the admission decision */
+  uint32_t mapped_bytes;   /* effective span the bus may address (== source_bytes in Phase 53) */
+  uint32_t mapping;        /* SUPERFRIENDO_CART_MAPPING_LOROM / _HIROM */
+  uint32_t mapping_source; /* SUPERFRIENDO_ADMISSION_SOURCE_* */
+  uint32_t region_source;  /* SUPERFRIENDO_ADMISSION_SOURCE_* */
+  uint32_t size_source;    /* SUPERFRIENDO_ADMISSION_SOURCE_* */
+} superfriendo_admission_info;
+
+superfriendo_status superfriendo_read_admission(const superfriendo_machine *m, superfriendo_admission_info *out);
 const char *superfriendo_status_name(superfriendo_status s);
 
 #ifdef __cplusplus

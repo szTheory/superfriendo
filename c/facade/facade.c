@@ -467,6 +467,20 @@ superfriendo_status superfriendo_read_fault(const superfriendo_machine *m, super
   return SUPERFRIENDO_OK;
 }
 
+superfriendo_status superfriendo_read_admission(const superfriendo_machine *m, superfriendo_admission_info *out) {
+  if (m == NULL || out == NULL) return SUPERFRIENDO_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) return SUPERFRIENDO_UNSUPPORTED;
+  if (m->content == NULL) return SUPERFRIENDO_BAD_STATE;
+  memset(out, 0, sizeof *out);
+  out->source_bytes = m->core.s0.cart.admit.source_bytes;
+  out->mapped_bytes = m->core.s0.cart.admit.mapped_bytes;
+  out->mapping = m->core.s0.cart.admit.mapping;
+  out->mapping_source = m->core.s0.cart.admit.mapping_source;
+  out->region_source = m->core.s0.cart.admit.region_source;
+  out->size_source = m->core.s0.cart.admit.size_source;
+  return SUPERFRIENDO_OK;
+}
+
 superfriendo_status superfriendo_restore(superfriendo_machine *m, const uint8_t *bytes, uint32_t size, const char **refusal_id,
                        superfriendo_progress *progress_out) {
   const char *why;
