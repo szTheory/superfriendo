@@ -829,9 +829,11 @@ RETRO_API bool retro_load_game(const struct retro_game_info *info) {
   enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
   superfriendo_allocator allocator = {NULL, superfriendo_retro_alloc, superfriendo_retro_free};
   superfriendo_machine *candidate = NULL;
+  superfriendo_admission_info admission = {0};
   uint8_t *copy = NULL;
   const char *reason = NULL;
   const char *profile = "s0-ntsc-lorom";
+  const char *region_source = "unavailable";
   superfriendo_status status;
   bool loaded = false;
   if (superfriendo_retro_begin_operation() == 0u) return false;
@@ -878,6 +880,13 @@ RETRO_API bool retro_load_game(const struct retro_game_info *info) {
   g_retro.machine = candidate;
   g_retro.content = copy;
   g_retro.content_size = (uint32_t)info->size;
+  /* The loaded line names the region's admission source instead of asserting an unqualified NTSC region:
+   * inferred content is admitted with an NTSC assumption, so the line must say whether the region was
+   * declared by the content or assumed. A failed accessor prints unavailable and never guesses. */
+  if (superfriendo_read_admission(candidate, &admission) == SUPERFRIENDO_OK) {
+    if (admission.region_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED) region_source = "declared";
+    else if (admission.region_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED) region_source = "inferred-ntsc";
+  }
   superfriendo_retro_clear_transient();
   /* A new load starts a fresh load-to-unload session, so the one-shot fault line re-arms here and the
    * bounded audio sidecar restarts its per-session run counter, cap and failure state. Without this, a
@@ -889,9 +898,9 @@ RETRO_API bool retro_load_game(const struct retro_game_info *info) {
   g_retro.audio_capped = 0u;
   g_retro.audio_failed = 0u;
   superfriendo_retro_log(RETRO_LOG_INFO,
-                "superfriendo:loaded profile=%s region=NTSC content=in-memory size=%" PRIu32
+                "superfriendo:loaded profile=%s region=NTSC source=%s content=in-memory size=%" PRIu32
                 " seed=0123456789abcdef geometry=256x224 aspect=4:3 model-clock=21477272/357368 audio-rate=%u\n",
-                profile, g_retro.content_size, SUPERFRIENDO_S0_AUDIO_RATE_HZ);
+                profile, region_source, g_retro.content_size, SUPERFRIENDO_S0_AUDIO_RATE_HZ);
   candidate = NULL;
   copy = NULL;
   loaded = true;

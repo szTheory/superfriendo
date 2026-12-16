@@ -1551,7 +1551,7 @@ static int test_sram_session_isolation(mock_api *api, const char *rom_only_path,
       !sram_begin_bytes(api, g_control_content, rom_size) ||
       api->get_memory_data(RETRO_MEMORY_SAVE_RAM) != NULL ||
       api->get_memory_size(RETRO_MEMORY_SAVE_RAM) != 0u ||
-      strstr(g_mock.logs, "superfriendo:loaded profile=s0-ntsc-lorom region=NTSC ") == NULL) {
+      strstr(g_mock.logs, "superfriendo:loaded profile=s0-ntsc-lorom region=NTSC source=declared ") == NULL) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "later ROM-only session exposed SRAM or changed its legacy route");
     return 0;
@@ -1686,9 +1686,14 @@ static int sram_expect_header_mutation(mock_api *api, const char *case_name, uin
 }
 
 /* Admission expectation for a mutation that is metadata, not a refusal (Phase 56, HEADER-01): deinit, reset, init,
- * require load_game to succeed and the battery profile to publish SAVE_RAM (non-NULL, non-zero size), then unload. */
-static int sram_expect_admission_bytes(mock_api *api, const char *case_name, const uint8_t *content, size_t content_size) {
+ * require load_game to succeed and the battery profile to publish SAVE_RAM (non-NULL, non-zero size), then unload.
+ * Phase 57 (CLOSE-04): the loaded line must name the admission region source, so expected_source is required and
+ * the other region-source token must be absent. */
+static int sram_expect_admission_bytes(mock_api *api, const char *case_name, const uint8_t *content,
+                                       size_t content_size, const char *expected_source) {
   struct retro_game_info game = {0};
+  const char *expected;
+  const char *other;
   uint8_t *bytes;
   size_t size;
   api->deinit();
@@ -1701,6 +1706,23 @@ static int sram_expect_admission_bytes(mock_api *api, const char *case_name, con
   if (!api->load_game(&game)) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "admission case %s was refused but the checksum pair is metadata", case_name);
+    return 0;
+  }
+  if (strcmp(expected_source, "declared") == 0) {
+    expected = "region=NTSC source=declared ";
+    other = "region=NTSC source=inferred-ntsc ";
+  } else {
+    expected = "region=NTSC source=inferred-ntsc ";
+    other = "region=NTSC source=declared ";
+  }
+  if (strstr(g_mock.logs, expected) == NULL) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "admission case %s did not report region source %s", case_name, expected_source);
+    return 0;
+  }
+  if (strstr(g_mock.logs, other) != NULL) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "admission case %s also reported the other region source", case_name);
     return 0;
   }
   bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
@@ -1773,7 +1795,14 @@ static int test_sram_admission_refusals(mock_api *api) {
    * selects s0-ntsc-lorom-sram and the battery guard keeps a headerless battery image at snes.header-missing. */
   memcpy(g_control_content, g_content, g_content_size);
   g_control_content[0x7fdcu] ^= 0x01u;
-  if (!sram_expect_admission_bytes(api, "invalid-checksum-complement", g_control_content, g_content_size)) return 0;
+  if (!sram_expect_admission_bytes(api, "invalid-checksum-complement", g_control_content, g_content_size,
+                                   "declared")) return 0;
+  /* Phase 57, CLOSE-04: an inferred region admits through the battery profile, and the loaded line names the
+   * NTSC assumption instead of asserting an unqualified region. */
+  memcpy(g_control_content, g_content, g_content_size);
+  g_control_content[0x7fd9u] = 0xffu;
+  if (!sram_expect_admission_bytes(api, "inferred-region", g_control_content, g_content_size,
+                                   "inferred-ntsc")) return 0;
   if (!sram_expect_header_mutation(api, "invalid-reset-vector", 0x7ffdu, 0x00u, 0u,
                                    "snes.reset-vector-invalid")) return 0;
   if (g_sram_refusal_cases != 13u) {
@@ -1828,7 +1857,7 @@ static int test_sram_available_memory(mock_api *api, const char *rom_only_path, 
     return 0;
   }
   if (!sram_memory_id_is_unavailable(api, RETRO_MEMORY_SAVE_RAM) ||
-      strstr(g_mock.logs, "superfriendo:loaded profile=s0-ntsc-lorom region=NTSC ") == NULL) {
+      strstr(g_mock.logs, "superfriendo:loaded profile=s0-ntsc-lorom region=NTSC source=declared ") == NULL) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
                    "ROM-only control lost its legacy profile or exposed SAVE_RAM");
     return 0;
