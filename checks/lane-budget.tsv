@@ -109,3 +109,8 @@ plan	idle_s	loaded_s
 # 240 s loaded (the unchanged phase budget, not raised); the required-lane cost is the two new core cases
 # cart.checksum-metadata and cart.structural-predicate plus the pass-checksum admission-sweep case.
 56-01	150	240
+# Phase 56 plan 56-02 (headerless mapping inference, unmodelled modes, ExHiROM guard, battery guard, profile-rule
+# cross-check): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised); the required-lane cost
+# is the three new core cases cart.header-inference, cart.battery-no-infer and cart.unmodelled-mapping, the new required
+# row profile-rule-cross-check, and the revised admission-sweep lines.
+56-02	150	240

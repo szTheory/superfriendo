@@ -66,6 +66,12 @@
 #define ADMIT_MAX_ADVANCE_CALLS 1000000ul
 #define ADMIT_SEED 0x0123456789abcdefull
 
+/* profile-rule-begin */
+static const char *profile_for(const uint8_t *bytes, size_t size) {
+  return (size > (size_t)0x7fd6u && bytes[0x7fd6u] == 0x02u) ? "s0-ntsc-lorom-sram" : "s0-ntsc-lorom";
+}
+/* profile-rule-end */
+
 typedef struct admission_row {
   const char *reason;
   const char *class_name;
@@ -343,8 +349,7 @@ int main(int argc, char **argv) {
     if (read_status == 2) {
       /* Classify by file length before reading: an over-cap file reports the core's own size-over-cap id rather than a
        * read failure, and the bounded prefix only supplies the profile byte (D-07, SIZE-05 precision). */
-      if (profile == NULL)
-        profile = (size > 0x7FD6u && bytes[0x7FD6u] == 0x02u) ? "s0-ntsc-lorom-sram" : "s0-ntsc-lorom";
+      if (profile == NULL) profile = profile_for(bytes, size);
       printf("ADMIT profile=%s class=content-size reason=snes.size-over-cap stage=refused-at-load"
              " admitted=none fallback=none mapping=none region=none size=none\n", profile);
       free(bytes);
@@ -352,10 +357,9 @@ int main(int argc, char **argv) {
     }
   }
 
-  /* Mirror the adapter rule at libretro/superfriendo_libretro.c without changing it. */
-  if (profile == NULL) {
-    profile = (size > 0x7FD6u && bytes[0x7FD6u] == 0x02u) ? "s0-ntsc-lorom-sram" : "s0-ntsc-lorom";
-  }
+  /* The same profile rule as the adapter (libretro/superfriendo_libretro.c); checks/profile-rule-cross-check.sh
+   * extracts both marked bodies and requires identical answers over a fixture set. */
+  if (profile == NULL) profile = profile_for(bytes, size);
 
   status = superfriendo_create(profile, &alloc, &machine, &refusal);
   if (status != SUPERFRIENDO_OK || machine == NULL) {

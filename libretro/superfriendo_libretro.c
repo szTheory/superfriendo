@@ -86,6 +86,12 @@ static superfriendo_retro_context g_retro;
 static void superfriendo_retro_audio_export_append(const uint8_t *bytes, uint32_t length);
 static void superfriendo_retro_audio_export_finalise(void);
 
+/* profile-rule-begin */
+static const char *profile_for(const uint8_t *bytes, size_t size) {
+  return (size > (size_t)0x7fd6u && bytes[0x7fd6u] == 0x02u) ? "s0-ntsc-lorom-sram" : "s0-ntsc-lorom";
+}
+/* profile-rule-end */
+
 #if defined(SUPERFRIENDO_LIBRETRO_TESTING)
 typedef struct superfriendo_retro_test_allocator_state {
   uint64_t attempts;
@@ -848,8 +854,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info *info) {
     goto done;
   }
   memcpy(copy, info->data, info->size);
-  if (info->size > (size_t)0x7fd6u && copy[0x7fd6u] == 0x02u)
-    profile = "s0-ntsc-lorom-sram";
+  profile = profile_for(copy, info->size);
   status = superfriendo_create(profile, &allocator, &candidate, &reason);
   if (status != SUPERFRIENDO_OK || candidate == NULL) {
     superfriendo_retro_log(RETRO_LOG_WARN, "superfriendo:refused code=machine-create status=%s reason=%s\n",

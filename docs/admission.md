@@ -96,9 +96,12 @@ superfriendo-admit --content PATH [--profile ID] [--advance N]
 `0` means no advance. The tool exits 0 when it printed a report, 1 on an unclassified refusal or a facade
 failure, and 2 on usage or a read failure.
 
-Without `--profile`, the tool mirrors the adapter rule in `libretro/superfriendo_libretro.c` without changing
-it: the battery profile `s0-ntsc-lorom-sram` is chosen only when the input is longer than `0x7FD6` and byte
-`0x7FD6` is `0x02`; every other input uses `s0-ntsc-lorom`.
+Without `--profile`, the tool uses the same profile rule as the adapter in `libretro/superfriendo_libretro.c`: the
+battery profile `s0-ntsc-lorom-sram` is chosen only when the input is longer than `0x7FD6` and byte `0x7FD6` is
+`0x02`; every other input uses `s0-ntsc-lorom`. Both sites carry one identical marked `profile_for` body, and the
+required check `checks/profile-rule-cross-check.sh` extracts both bodies and requires identical answers over a
+fixture set (with a control that mutates one copy and requires the disagreement to be detected); no public function
+is added.
 
 The required check runs it over the seven ledger-pinned generated S0 images under
 `fixtures/s0-source/run-a`, four one-byte mutations of the pass image, the three ledger-pinned size images under
