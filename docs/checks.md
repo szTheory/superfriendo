@@ -2118,7 +2118,7 @@ HiROM table (`core-mutants-hirom`, `--expect 8 --id hirom-bank-shift`):
 | `hirom-bank-shift` | bank shift 16 to 15 | `cart.hirom-tracer`, `-peek-table`, `-peek-128k`, `cart.lorom-map-unchanged` (row 5), `cart.power-on-cart-fields`, `cart.hirom-guest-pass`, `-guest-fail` | validate-only and file-only cases, `sram.*` |
 | `hirom-bank-mask` | bank mask `0x3F` to `0x1F` | `cart.hirom-peek-table` only | every 64 KiB and 128 KiB image (the guest masks bank bit 5 away): the deliberate demonstration that the 4 MiB table is needed |
 | `hirom-selector` | mapping tag test `== 1` to `== 2` (HiROM reads use the LoROM formula) | same seven cases as the bank shift (the guests also lose the reset vector at `$00:FFFC`) | validate-only cases |
-| `hirom-header-offset` | header offset `0xFFC0` to `0x7FC0` | thirteen cases: ten `cart.*` (all but `lorom-validate-pin`, `lorom-map-unchanged`; includes `admit-descriptor` and `region-class`) and `sram.validate-pairs`, `sram.import-gate`, `sram.snapshot-predicate` | LoROM validator and mapping-0 cases |
+| `hirom-header-offset` | header offset `0xFFC0` to `0x7FC0` | thirteen cases: ten `cart.*` (all but `lorom-validate-pin`, `lorom-map-unchanged`, `admit-descriptor`; includes `region-class`) and `sram.validate-pairs`, `sram.import-gate`, `sram.snapshot-predicate` | LoROM validator and mapping-0 cases |
 | `hirom-31-accept` | validator mode test drops `$31` | `cart.hirom-validate-accept` | all others (no other case builds `$31` under HiROM) |
 | `exhirom-accept` | refusal of `$25` removed | `cart.hirom-validate-accept` | all others |
 | `ambiguity-drop` | ambiguity guard never true | `cart.hirom-validate-accept` | all others |
