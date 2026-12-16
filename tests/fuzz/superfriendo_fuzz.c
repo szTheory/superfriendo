@@ -108,7 +108,7 @@ static const idrow REC_IDS[] = {
     {"recording.syntax", NULL},      {"recording.port", NULL},         {NULL, NULL}};
 
 #define HDR_COMMON_UNREACHED_TRUNC \
-  "dominated: after the size-too-small and size-not-power-of-two gates every size holds the 0x40 header bytes"
+  "dominated: after the size-too-small, size-over-cap, copier-strip and shape gates every size holds the 0x40 header bytes"
 #define HDR_PROFILE_BOUND_UNREACHED \
   "profile-bound id: the driver creates only s0-ntsc-lorom; covered by core case cart.hirom-validate-accept"
 #define HDR_SRAM_BOUND_UNREACHED \
@@ -119,8 +119,7 @@ static const idrow HDR_IDS[] = {
     {"snes.null-content", NULL},
     {"snes.size-too-small", NULL},
     {"snes.size-over-cap", NULL},
-    {"snes.copier-prefix", NULL},
-    {"snes.size-not-power-of-two", NULL},
+    {"snes.size-unsupported-shape", NULL},
     {"snes.header-truncated", HDR_COMMON_UNREACHED_TRUNC},
     {"snes.header-ambiguous", NULL},
     {"snes.mapping-unsupported", NULL},
@@ -142,8 +141,7 @@ static const idrow FAC_IDS[] = {
     {"snes.null-envelope", "superfriendo_load always passes a non-NULL machine envelope to power_on"},
     {"snes.size-too-small", NULL},
     {"snes.size-over-cap", NULL},
-    {"snes.copier-prefix", NULL},
-    {"snes.size-not-power-of-two", NULL},
+    {"snes.size-unsupported-shape", NULL},
     {"snes.header-truncated", HDR_COMMON_UNREACHED_TRUNC},
     {"snes.header-ambiguous", NULL},
     {"snes.mapping-unsupported", NULL},
@@ -452,12 +450,30 @@ static void put8(wb *w, size_t at, uint32_t v) {
   if (at < w->n) w->d[at] = (uint8_t)v;
 }
 
-/* Make the header at `off` pass every validator stage for this image size. */
+/* The copier prefix (SIZE-04): a 512-byte strip is present exactly when the file length is 512 bytes past a 32 KiB
+ * boundary. This mirrors the core's rule independently, so the oracle is not the implementation under test. */
+static size_t hdr_base(const wb *w) { return ((w->n & 0x7FFFu) == 0x200u) ? 512u : 0u; }
+static uint32_t fz_next_pow2(uint32_t n) {
+  uint32_t p = 1u;
+  while (p < n) p <<= 1u;
+  return p;
+}
+/* A content size is admissible when it is a power of two or the sum of exactly two distinct powers of two. */
+static uint32_t fz_shape_ok(uint32_t n) {
+  uint32_t rest;
+  if (n == 0u) return 0u;
+  if ((n & (n - 1u)) == 0u) return 1u;
+  rest = n & (n - 1u);
+  return (rest & (rest - 1u)) == 0u ? 1u : 0u;
+}
+
+/* Make the header at `off` (an absolute file offset) pass every validator stage for this image's stripped content. */
 static void repair_header(wb *w, rng_t *r, size_t off) {
   uint32_t k = 0u, size_log = 0u;
   uint32_t comp = 1u + rnd(r, 0xFFFEu);
-  while ((((size_t)1u << (k + 10u)) < w->n) && k < 40u) k++;
-  size_log = (((size_t)1u << (k + 10u)) == w->n && k <= 12u) ? k : rnd(r, 13u);
+  uint32_t mapped = fz_next_pow2((uint32_t)(w->n - hdr_base(w)));
+  while ((((size_t)1u << (k + 10u)) < mapped) && k < 40u) k++;
+  size_log = (((size_t)1u << (k + 10u)) == mapped && k <= 12u) ? k : rnd(r, 13u);
   put8(w, off + 0x15u, rnd(r, 2u) ? 0x20u : 0x30u);
   put8(w, off + 0x16u, 0u);
   put8(w, off + 0x17u, size_log);
@@ -473,22 +489,24 @@ static void break_stage(wb *w, rng_t *r, uint32_t stage) {
   /* The 12 PAL/SECAM region bytes (0x02..0x0C, 0x11): the only values that still reach snes.region-not-ntsc. */
   static const uint8_t pal_region[12] = {0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u,
                                          0x08u, 0x09u, 0x0Au, 0x0Bu, 0x0Cu, 0x11u};
+  size_t base = hdr_base(w); /* every stage writes the header the strip-aware validator reads */
   switch (stage) {
-    case 0: put8(w, 0x7FD5u, unsupported_map[rnd(r, 4u)]); break;
-    case 1: put8(w, 0x7FD5u, rnd(r, 256u)); break;
-    case 2: put8(w, 0x7FD6u, 1u + rnd(r, 255u)); break;
-    case 3: put8(w, 0x7FD8u, 1u + rnd(r, 255u)); break;
-    case 4: put8(w, 0x7FD9u, 0x12u + rnd(r, 3u)); break;
-    case 5: put8(w, 0x7FD9u, pal_region[rnd(r, 12u)]); break;
-    case 6: put16(w, 0x7FFCu, rnd(r, 0x8000u)); break;
-    case 7: put16(w, 0x7FDEu, rnd(r, 0x10000u)); break;
-    case 8: put16(w, 0x7FDCu, 0xFFFFu); put16(w, 0x7FDEu, 0u); break;
-    case 9: put16(w, 0x7FDCu, 0u); put16(w, 0x7FDEu, 0xFFFFu); break;
-    case 10: put8(w, 0x7FD7u, 13u + rnd(r, 243u)); break;
-    case 11: put8(w, 0x7FD7u, rnd(r, 13u)); break;
+    case 0: put8(w, base + 0x7FD5u, unsupported_map[rnd(r, 4u)]); break;
+    case 1: put8(w, base + 0x7FD5u, rnd(r, 256u)); break;
+    case 2: put8(w, base + 0x7FD6u, 1u + rnd(r, 255u)); break;
+    case 3: put8(w, base + 0x7FD8u, 1u + rnd(r, 255u)); break;
+    case 4: put8(w, base + 0x7FD9u, 0x12u + rnd(r, 3u)); break;
+    case 5: put8(w, base + 0x7FD9u, pal_region[rnd(r, 12u)]); break;
+    case 6: put16(w, base + 0x7FFCu, rnd(r, 0x8000u)); break;
+    case 7: put16(w, base + 0x7FDEu, rnd(r, 0x10000u)); break;
+    case 8: put16(w, base + 0x7FDCu, 0xFFFFu); put16(w, base + 0x7FDEu, 0u); break;
+    case 9: put16(w, base + 0x7FDCu, 0u); put16(w, base + 0x7FDEu, 0xFFFFu); break;
+    case 10: put8(w, base + 0x7FD7u, 13u + rnd(r, 243u)); break;
+    case 11: put8(w, base + 0x7FD7u, rnd(r, 13u)); break;
     case 12:
-      if (w->n >= 0x10000u) repair_header(w, r, 0xFFC0u);
+      if (w->n >= 0x10000u) repair_header(w, r, base + 0xFFC0u);
       break;
+    case 13: wb_resize(w, 0xE000u); break; /* 0x8000 + 0x4000 + 0x2000: the shape gate refuses before any header read */
     default: break;
   }
 }
@@ -517,9 +535,9 @@ static void mut_bin(wb *w, rng_t *r) {
     }
     case 5: wb_resize(w, (size_t)1u << pick_pow2_exp(r)); break;
     case 6: wb_resize(w, ((size_t)1u << pick_pow2_exp(r)) + 512u); break;
-    case 7: repair_header(w, r, 0x7FC0u); break;
+    case 7: repair_header(w, r, hdr_base(w) + 0x7FC0u); break;
     case 8:
-      repair_header(w, r, 0x7FC0u);
+      repair_header(w, r, hdr_base(w) + 0x7FC0u);
       break_stage(w, r, rnd(r, 14u));
       break;
     default: { /* splice two corpus entries */
@@ -644,11 +662,16 @@ static const char *run_header(rng_t *r, uint64_t idx) {
   after = lie ? 0u : fnv(FNV0, exact, w.n);
   if (id != id2) fail("fuzz.nondeterministic");
   if (before != after) fail("fuzz.state-changed");
-  if (id == NULL) { /* independent oracle for the accepting path */
+  if (id == NULL) { /* independent strip- and shape-aware oracle for the accepting path */
     uint32_t n = vlen;
-    if (n < 0x8000u || n > SUPERFRIENDO_SNES_ROM_MAX_BYTES || (n & (n - 1u)) != 0u) fail("fuzz.accept-oracle");
-    if ((exact[0x7FD5u] != 0x20u && exact[0x7FD5u] != 0x30u) || exact[0x7FD7u] > 12u ||
-        ((uint32_t)1u << (exact[0x7FD7u] + 10u)) != n)
+    uint32_t content = n;
+    uint32_t base;
+    if (n < 0x8000u || n > SUPERFRIENDO_SNES_ROM_MAX_BYTES) fail("fuzz.accept-oracle");
+    if ((n & 0x7FFFu) == 0x200u) content = n - 512u; /* the copier strip precedes every size and header gate */
+    if (fz_shape_ok(content) == 0u) fail("fuzz.accept-oracle");
+    base = n - content; /* 0 or 512: the absolute file offset of the stripped content */
+    if ((exact[base + 0x7FD5u] != 0x20u && exact[base + 0x7FD5u] != 0x30u) || exact[base + 0x7FD7u] > 12u ||
+        ((uint32_t)1u << (exact[base + 0x7FD7u] + 10u)) != fz_next_pow2(content))
       fail("fuzz.accept-oracle");
   }
   free(exact);
