@@ -82,7 +82,6 @@ _ADMISSION_REFUSALS = {
     "snes.region-ambiguous",
     "snes.region-not-ntsc",
     "snes.reset-vector-invalid",
-    "snes.checksum-invalid",
     "snes.declared-size-invalid",
     "snes.declared-size-mismatch",
     "phase20.battery-route-required",

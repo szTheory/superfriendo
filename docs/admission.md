@@ -86,6 +86,21 @@ A refusal carries no descriptor and prints the fixed tail
 `admitted=none fallback=none mapping=none region=none size=none`, so a later refusal-to-admission flip changes values,
 not line shape.
 
+## Checksum marker
+
+A declared header's complement/checksum pair is metadata (Phase 56, HEADER-01), never a content gate. It has three
+states, and none of them is a refusal:
+
+| state | condition | line effect |
+|-------|-----------|-------------|
+| `verified` | the pair is consistent (`complement ^ checksum == 0xFFFF`), neither field is `0x0000`/`0xFFFF`, and the folded byte sum over the normalized `next_pow2` view equals the declared checksum | no fallback word |
+| `mismatch` | the pair is consistent and non-degenerate but the folded sum differs | `fallback=checksum-mismatch` |
+| `absent` | the pair is inconsistent or a field is `0x0000`/`0xFFFF` | no fallback word; the header is still present |
+
+A headerless inferred admission records the checksum marker as absent/not applicable: an absent header carries no pair, so
+`checksum-mismatch` is never emitted on it. A truncated prefix is visible only through the `mismatch` marker (the folded
+sum covers the stripped content and the declared size is not re-derived from it), never through a refusal.
+
 ## Running it
 
 ```

@@ -1946,8 +1946,9 @@ Refusal ids under the HiROM profile, in order: `snes.null-content`, `snes.size-t
 stripped size (`snes.size-unsupported-shape` for a size needing three or more powers of two), `snes.header-truncated` (fewer than
 64 KiB), `snes.header-ambiguous` (a LoROM-looking header at `$7FC0` and a HiROM header at `$FFC0`), then the map byte at `$FFD5` (`$21`/`$31` accepted, `$25`/`$35` `snes.mapping-unsupported`,
 `$20`/`$30` or a LoROM-looking header at `$7FC0` `snes.mapping-profile-mismatch`, otherwise `snes.header-missing`), `snes.cartridge-unsupported`, `snes.sram-unsupported`, region
-(`snes.region-ambiguous`, `snes.region-not-ntsc`), `snes.reset-vector-invalid`, `snes.checksum-invalid`, `snes.declared-size-invalid`, `snes.declared-size-mismatch` (the declared size is compared
-against the next power of two of the stripped size, so it does not detect a truncated prefix). `snes.mapping-profile-mismatch`
+(`snes.region-ambiguous`, `snes.region-not-ntsc`), `snes.reset-vector-invalid`, `snes.declared-size-invalid`, `snes.declared-size-mismatch` (the declared size is compared
+against the next power of two of the stripped size, so it does not detect a truncated prefix). The complement/checksum pair is metadata (Phase 56, HEADER-01): a consistent pair records
+`verified` or `mismatch` against the folded normalized-view sum, an inconsistent pair or a `0x0000`/`0xFFFF` field records `absent`, and none of the three is a refusal, so the pair has no refusal id at all. `snes.mapping-profile-mismatch`
 exists only under the HiROM profile; the fuzz driver creates only `s0-ntsc-lorom`, so the id carries a declared-unreached reason in HDR_IDS and FAC_IDS (`fuzz-parsers.sh --preflight`).
 
 Snapshots: a HiROM machine has none. `superfriendo_core_snes_snapshot_refusal` returns `snapshot.profile` for any mapping other than LoROM; the facade calls it before the size query in `superfriendo_snapshot` and before parsing
@@ -2728,16 +2729,23 @@ completed a frame). `mapping`, `region` and `size` are the descriptor's source w
 `admitted` is the checked OR-fold of the three (any `inferred` or `inferred-ntsc` -> `inferred`; else all three
 `declared` -> `declared`; else `none`); a refusal prints the fixed none tail. The check runs the tool over the
 ledger-pinned generated images under `fixtures/s0-source/run-a` (including the declared-NTSC `diag-s0-region-0d.sfc`
-and the inferred-NTSC `diag-s0-region-ff.sfc`), three one-byte mutations of the pass image, the three ledger-pinned
+and the inferred-NTSC `diag-s0-region-ff.sfc`), four one-byte mutations of the pass image, a zero-filled 32 KiB
+image, the three ledger-pinned
 size images under `fixtures/size-source/run-a` (`diag-size-3m.sfc` admitted with `fallback=mirrored`,
 `diag-size-3m-copier.sfc` admitted with `fallback=mirrored,copier-stripped`, and `diag-size-shape.sfc` refusing
 `class=size reason=snes.size-unsupported-shape`) and a sparse 4194305-byte over-cap file (classified by length as
 `class=content-size reason=snes.size-over-cap`), all in a task-owned `mktemp` directory, and compares the exact
-nine-field line for fourteen cases (including the stage control `--advance 0` and a same-class, different-reason pair;
+nine-field line for sixteen cases (including the stage control `--advance 0` and a same-class, different-reason pair;
 `diag-s0-copier.sfc` is admitted with `fallback=copier-stripped`, and `diag-s0-nonpow2.sfc` refuses
-`class=content-size reason=snes.declared-size-mismatch`), asserts the admitted fold on every emitted line (`admission.admitted-fold`),
+`class=content-size reason=snes.declared-size-mismatch`). The Phase 56 mutations pin the new marker rules:
+`0x7FD5 = 0x00` is now an inferred admission (`admitted=inferred fallback=ntsc-assumed,mapping-inferred,header-inferred
+mapping=inferred-lorom region=inferred-ntsc size=inferred`) because exactly one mapping candidate qualifies, the
+zero-filled image has no reset vector at or above `0x8000` for either mapping and so refuses
+`class=header reason=snes.header-missing`, the title byte at `0x7FC0 = 0x00` admits with
+`fallback=checksum-mismatch` (the pair is metadata), and `0x7FD6 = 0x01` still refuses `snes.cartridge-unsupported`.
+It asserts the admitted fold on every emitted line (`admission.admitted-fold`),
 diffs the tool table against every `return "snes...."` literal of `c/core/sys.c` in both directions
-(`admission.completeness`, 18 ids), and requires every class, stage and source-word name in `docs/admission.md`
+(`admission.completeness`, 17 ids), and requires every class, stage and source-word name in `docs/admission.md`
 (`admission.doc`). `--control` re-points the `pass-7fd6.sfc` cartridge expectation to
 `class=content-size reason=snes.size-over-cap`, requires the comparison to fail with
 `FAIL-REASON: admission.class-mismatch`, prints `admission.taxonomy-control-detected` and exits 1 when the

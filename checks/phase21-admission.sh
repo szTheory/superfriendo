@@ -244,7 +244,7 @@ static int known_snes_reason(const char *reason) {
       "snes.size-too-small", "snes.size-over-cap", "snes.size-unsupported-shape",
       "snes.header-truncated", "snes.header-ambiguous", "snes.mapping-unsupported", "snes.header-missing",
       "snes.cartridge-unsupported", "snes.sram-unsupported", "snes.sram-type-mismatch",
-      "snes.region-ambiguous", "snes.region-not-ntsc", "snes.reset-vector-invalid", "snes.checksum-invalid",
+      "snes.region-ambiguous", "snes.region-not-ntsc", "snes.reset-vector-invalid",
       "snes.declared-size-invalid", "snes.declared-size-mismatch"};
   size_t index;
   if (reason == NULL) return 0;
