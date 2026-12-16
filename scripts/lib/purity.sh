@@ -38,7 +38,9 @@ PURITY_FLOAT_LIBCALL='^__[a-z]*(df|sf|tf)[a-z0-9]*$'
 # them from nm and from the section checks, so disassembly is the only layer that sees them (research flag 5).
 PURITY_OPCODES='^(mrs|msr|svc|rdtsc|rdtscp|(rdrand|rdseed)[wlq]?|syscall|sysenter)$'
 
-# x86-64 scalar floating-point mnemonics (an ELF build has no -mgeneral-regs-only equivalent).
+# x86-64 scalar floating-point mnemonics. Belt and braces: the ELF compile also uses -mgeneral-regs-only (clang
+# 21 supports it for x86_64), so a real float usually surfaces as a soft-float libcall caught by purity_undefined;
+# this rule catches any SSE that still slips through (e.g. inline asm or an ABI-mandated move).
 PURITY_SSE_FLOAT='^(add|sub|mul|div|sqrt|min|max|mov|cmp|comi|ucomi)s[sd]$|^cvt'
 
 # purity_source_seed CORE_DIR
@@ -108,8 +110,9 @@ purity_compile_macho() {
 
 # purity_compile_elf SRC_DIR OUT
 # Cross-compiles every SRC_DIR/*.c for x86_64-linux-gnu with Homebrew llvm@21 and the same freestanding
-# flags minus -mgeneral-regs-only (it has no x86_64 equivalent, so a double multiply surfaces as an SSE
-# instruction or a soft-float libcall; purity_float_elf and purity_undefined catch both).
+# flags as the Mach-O compile, including -mgeneral-regs-only (clang 21 supports it for x86_64). A real float
+# therefore surfaces as a soft-float libcall (purity_undefined) or, if it still reaches an SSE register, as an
+# SSE instruction (purity_float_elf); the flag also stops integer constant stores from being emitted as SSE.
 purity_compile_elf() {
   local src=$1 out=$2 rd f o bad=0 n=0
   rd=$("$PURITY_LLVM/clang" -print-resource-dir 2>/dev/null) || { echo "FINDING purity.compile llvm@21 clang -print-resource-dir failed"; return 1; }
@@ -119,9 +122,9 @@ purity_compile_elf() {
     [ -f "$f" ] || continue
     n=$((n + 1))
     o="$out/$(basename "$f" .c).o"
-    echo "purity: $PURITY_LLVM/clang --target=x86_64-linux-gnu -std=c17 -ffreestanding -fno-builtin -nostdinc -isystem $rd/include -fno-stack-protector -fwrapv -Wunsequenced -O2 -Wall -Wextra -Werror=unsequenced -Werror=date-time -c $f -o $o"
+    echo "purity: $PURITY_LLVM/clang --target=x86_64-linux-gnu -std=c17 -ffreestanding -fno-builtin -nostdinc -isystem $rd/include -fno-stack-protector -mgeneral-regs-only -fwrapv -Wunsequenced -O2 -Wall -Wextra -Werror=unsequenced -Werror=date-time -c $f -o $o"
     if ! "$PURITY_LLVM/clang" --target=x86_64-linux-gnu -std=c17 -ffreestanding -fno-builtin -nostdinc \
-         -isystem "$rd/include" -fno-stack-protector -fwrapv -Wunsequenced -O2 -Wall -Wextra \
+         -isystem "$rd/include" -fno-stack-protector -mgeneral-regs-only -fwrapv -Wunsequenced -O2 -Wall -Wextra \
          -Werror=unsequenced -Werror=date-time -c "$f" -o "$o" 2> "$o.log"; then
       sed 's/^/  | /' "$o.log"
       echo "FINDING purity.compile $f (x86_64 ELF)"

@@ -12,7 +12,9 @@
 #   mutable-global external-linkage int written by a function   purity.section (Mach-O and ELF sections)
 #   thread-local   _Thread_local counter                        purity.section (Mach-O and ELF sections)
 #   float          function multiplying two doubles             purity.float-compile (arm64 compile
-#                                                               error) and purity.float (ELF SSE)
+#                                                               error) and purity.float (ELF soft-float
+#                                                               __muldf3 libcall; the ELF compile is also
+#                                                               -mgeneral-regs-only)
 #   inline-asm     system-register / timestamp read in asm      purity.opcode  (mrs on arm64, rdtsc on x86_64)
 #   cycle-counter  __builtin_readcyclecounter call              purity.opcode  (both)
 #   fn-table       const array of function pointers called      purity.section (ELF only: the table needs
@@ -133,7 +135,7 @@ expect() {
     import)         echo 'macho-undefined:purity.import elf-undefined:purity.import' ;;
     mutable-global) echo 'macho-sections:purity.section elf-sections:purity.section' ;;
     thread-local)   echo 'macho-sections:purity.section elf-sections:purity.section' ;;
-    float)          echo 'macho-compile:purity.float-compile elf-float:purity.float' ;;
+    float)          echo 'macho-compile:purity.float-compile elf-undefined:purity.float' ;;
     inline-asm)     echo 'macho-opcodes:purity.opcode elf-opcodes:purity.opcode' ;;
     cycle-counter)  echo 'macho-opcodes:purity.opcode elf-opcodes:purity.opcode' ;;
     fn-table)       echo 'elf-sections:purity.section' ;;
