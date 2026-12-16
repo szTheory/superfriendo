@@ -695,7 +695,7 @@ for CASE_NAME in report-before-load report-size-query report-null-capacity repor
   trace-read-before-load trace-read-window; do
   run_s0_case "$CASE_NAME" ""
 done
-run_s0_case refusal-copier "$COPIER"
+run_s0_case copier-admitted "$COPIER"
 run_s0_case refusal-nonpow2 "$NONPOW2"
 run_s0_case refusal-region-ambiguous "$AMBIG"
 run_s0_case refusal-truncated "$TRUNCATED"

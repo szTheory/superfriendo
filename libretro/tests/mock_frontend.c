@@ -1716,8 +1716,10 @@ static int test_sram_admission_refusals(mock_api *api) {
 
   memcpy(g_control_content, g_content, g_content_size);
   g_control_content[g_content_size] = 0u;
+  /* 32769 = 0x8001 is a two-power sum (SIZE-01): it passes the shape gate and refuses the declared size, because the
+   * header still declares 32768 and next_pow2(32769) is 65536. */
   if (!sram_expect_refusal_bytes(api, "non-power-of-two", g_control_content, g_content_size + 1u,
-                                 "snes.size-not-power-of-two")) return 0;
+                                 "snes.declared-size-mismatch")) return 0;
   if (!sram_expect_header_mutation(api, "unsupported-map-mode", 0x7fd5u, 0x21u, 0u,
                                    "snes.mapping-unsupported")) return 0;
   if (!sram_expect_header_mutation(api, "unsupported-coprocessor-map", 0x7fd5u, 0x25u, 0u,

@@ -71,8 +71,7 @@ REASONS = {
 _ADMISSION_REFUSALS = {
     "snes.size-too-small",
     "snes.size-over-cap",
-    "snes.copier-prefix",
-    "snes.size-not-power-of-two",
+    "snes.size-unsupported-shape",
     "snes.header-truncated",
     "snes.header-ambiguous",
     "snes.mapping-unsupported",

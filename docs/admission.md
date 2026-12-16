@@ -20,10 +20,10 @@ core id that is not classified, or a stale table row, fails.
 | class | reason ids |
 |-------|------------|
 | `region` | `snes.region-ambiguous`, `snes.region-not-ntsc` |
-| `size` | `snes.size-not-power-of-two` |
+| `size` | `snes.size-unsupported-shape` |
 | `header` | `snes.header-missing`, `snes.header-truncated`, `snes.header-ambiguous`, `snes.mapping-unsupported`, `snes.mapping-profile-mismatch`, `snes.reset-vector-invalid`, `snes.checksum-invalid` |
 | `cartridge` | `snes.cartridge-unsupported`, `snes.sram-unsupported`, `snes.sram-type-mismatch` |
-| `content-size` | `snes.null-content`, `snes.size-too-small`, `snes.size-over-cap`, `snes.copier-prefix`, `snes.declared-size-invalid`, `snes.declared-size-mismatch` |
+| `content-size` | `snes.null-content`, `snes.size-too-small`, `snes.size-over-cap`, `snes.declared-size-invalid`, `snes.declared-size-mismatch` |
 
 The class is coarser than the reason on purpose: two different region reasons
 (`snes.region-ambiguous` and `snes.region-not-ntsc`) share the `region` class, which proves the class is not
@@ -69,8 +69,11 @@ The sweep asserts `admitted == OR(mapping, region, size)` on every emitted line,
 with `admission.admitted-fold`.
 
 `fallback` is a closed set: `none`, or an ordered comma-joined subset of `ntsc-assumed`, `mapping-inferred`,
-`header-inferred`, `mirrored`, `checksum-mismatch` and `copier-stripped`. An inferred region emits the first value,
-`ntsc-assumed`; every other accepted line emits `none`. Later phases add values, never fields.
+`header-inferred`, `mirrored`, `checksum-mismatch` and `copier-stripped`. Only `ntsc-assumed`, `mirrored` and
+`copier-stripped` are emitted today; the other three stay reserved for later phases. An inferred region emits
+`ntsc-assumed`; `mirrored` means the mapped span exceeds the source span (`mapped_bytes != source_bytes`); and
+`copier-stripped` means the file is 512 bytes longer than the stripped content. A line with none of these emits
+`none`. Later phases add values, never fields.
 
 A refusal carries no descriptor and prints the fixed tail
 `admitted=none fallback=none mapping=none region=none size=none`, so a later refusal-to-admission flip changes values,
@@ -98,7 +101,9 @@ NTSC code above `0x01`, admitted as `region=declared`) and `diag-s0-region-ff.sf
 `0xFF`, admitted as `region=inferred-ntsc fallback=ntsc-assumed`); `diag-s0-region-ambiguous.sfc` is regenerated
 with region byte `0x12` and a consistent checksum/complement pair. The `region` class keeps two representatives
 after `0xFF` changes class: the `0x02` mutation (`snes.region-not-ntsc`) and the regenerated `0x12` image
-(`snes.region-ambiguous`).
+(`snes.region-ambiguous`). `diag-s0-copier.sfc` (32 KiB + a 512-byte copier prefix) is now admitted with
+`fallback=copier-stripped`, and `diag-s0-nonpow2.sfc` (32769 bytes, a two-power sum) refuses
+`class=content-size reason=snes.declared-size-mismatch` against the next power of two.
 
 ## Privacy
 

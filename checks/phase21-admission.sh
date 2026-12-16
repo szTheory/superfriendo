@@ -241,7 +241,7 @@ static int safe_root(const char *root) {
 
 static int known_snes_reason(const char *reason) {
   static const char *const reasons[] = {
-      "snes.size-too-small", "snes.size-over-cap", "snes.copier-prefix", "snes.size-not-power-of-two",
+      "snes.size-too-small", "snes.size-over-cap", "snes.size-unsupported-shape",
       "snes.header-truncated", "snes.header-ambiguous", "snes.mapping-unsupported", "snes.header-missing",
       "snes.cartridge-unsupported", "snes.sram-unsupported", "snes.sram-type-mismatch",
       "snes.region-ambiguous", "snes.region-not-ntsc", "snes.reset-vector-invalid", "snes.checksum-invalid",

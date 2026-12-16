@@ -2155,6 +2155,25 @@ static void s0_case_admission_declared(const uint8_t *good, uint32_t size) {
   s0_finish(&m, &h);
 }
 
+/* SIZE-04 (Phase 55): a 512-byte copier prefix is stripped before every size and header gate, so the 32 KiB copier
+ * image is admitted and the descriptor reports the stripped content length (32768) and the same effective span. */
+static void s0_case_copier_admitted(const uint8_t *good, uint32_t good_size, const uint8_t *other, uint32_t other_size) {
+  hook h;
+  superfriendo_machine *m;
+  superfriendo_admission_info ai;
+  (void)good;
+  (void)good_size;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_loaded(&h, other, other_size);
+  memset(&ai, 0xAB, sizeof ai);
+  if (superfriendo_read_admission(m, &ai) != SUPERFRIENDO_OK)
+    fail_exit("s0.assertions", "copier-admitted: admission read on a loaded machine");
+  if (ai.source_bytes != 32768u || ai.mapped_bytes != 32768u || ai.mapping != 0u)
+    fail_exit("s0.assertions", "copier-admitted: source=%" PRIu32 " mapped=%" PRIu32 " mapping=%" PRIu32,
+              ai.source_bytes, ai.mapped_bytes, ai.mapping);
+  s0_finish(&m, &h);
+}
+
 /* Before load the admission read is BAD_STATE with the output untouched. */
 static void s0_case_admission_before_load(const uint8_t *good, uint32_t size) {
   hook h;
@@ -3196,10 +3215,10 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
   }
   else if (strcmp(name, "reload-success") == 0 && other != NULL)
     s0_case_successful_reload(good, good_size, other, other_size);
-  else if (strcmp(name, "refusal-copier") == 0 && other != NULL)
-    s0_case_refusal(good, good_size, other, other_size, "snes.copier-prefix", name);
+  else if (strcmp(name, "copier-admitted") == 0 && other != NULL)
+    s0_case_copier_admitted(good, good_size, other, other_size);
   else if (strcmp(name, "refusal-nonpow2") == 0 && other != NULL)
-    s0_case_refusal(good, good_size, other, other_size, "snes.size-not-power-of-two", name);
+    s0_case_refusal(good, good_size, other, other_size, "snes.declared-size-mismatch", name);
   else if (strcmp(name, "refusal-region-ambiguous") == 0 && other != NULL)
     s0_case_refusal(good, good_size, other, other_size, "snes.region-ambiguous", name);
   else if (strcmp(name, "refusal-truncated") == 0)

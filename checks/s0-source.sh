@@ -193,4 +193,4 @@ if [ "$MODE" = --control ]; then
 fi
 
 ok 'source and build commands are recorded separately from generated-only image bytes'
-echo 's0-source: seven original generated outputs, guest report semantics, and three refusal transforms passed'
+echo 's0-source: seven original generated outputs, guest report semantics, and three transforms (one admission, two refusals) passed'

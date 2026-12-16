@@ -16,8 +16,10 @@
  *
  * admitted is a derived summary of the three attribute sources, never recomputed from the image:
  * declared iff mapping, region and size are all declared, inferred iff any is inferred, otherwise
- * none (a refusal, which carries no descriptor). fallback is a closed set, currently none or
- * ntsc-assumed. mapping, region and size here are source words (declared, inferred or none), not the
+ * none (a refusal, which carries no descriptor). fallback is a closed set, currently none or an
+ * ordered comma-joined subset of ntsc-assumed, mapping-inferred, header-inferred, mirrored,
+ * checksum-mismatch and copier-stripped; only ntsc-assumed, mirrored and copier-stripped are emitted
+ * today. mapping, region and size here are source words (declared, inferred or none), not the
  * descriptor's effective mapping id; an inferred region is always the NTSC assumption, so it prints
  * inferred-ntsc. A refusal prints the fixed tail
  *   admitted=none fallback=none mapping=none region=none size=none
@@ -67,7 +69,7 @@ typedef struct admission_row {
 static const admission_row k_admission[] = {
     {"snes.region-ambiguous", "region"},
     {"snes.region-not-ntsc", "region"},
-    {"snes.size-not-power-of-two", "size"},
+    {"snes.size-unsupported-shape", "size"},
     {"snes.header-missing", "header"},
     {"snes.header-truncated", "header"},
     {"snes.header-ambiguous", "header"},
@@ -81,7 +83,6 @@ static const admission_row k_admission[] = {
     {"snes.null-content", "content-size"},
     {"snes.size-too-small", "content-size"},
     {"snes.size-over-cap", "content-size"},
-    {"snes.copier-prefix", "content-size"},
     {"snes.declared-size-invalid", "content-size"},
     {"snes.declared-size-mismatch", "content-size"},
 };
@@ -126,6 +127,21 @@ static const char *admitted_word(const superfriendo_admission_info *info) {
     return "declared";
   }
   return "none";
+}
+
+/* Appends one word to the ordered comma-joined fallback list (docs/admission.md order: ntsc-assumed,
+ * mapping-inferred, header-inferred, mirrored, checksum-mismatch, copier-stripped). The caller emits none when
+ * nothing was appended. A bounded local buffer; the tool is not bound by the core codegen rules. */
+static void fallback_add(char *buffer, size_t capacity, const char *word) {
+  size_t used = strlen(buffer);
+  size_t need = strlen(word);
+  if (used != 0u) {
+    if (used + 2u > capacity) return;
+    buffer[used] = ',';
+    used++;
+  }
+  if (used + need + 1u > capacity) return;
+  memcpy(buffer + used, word, need + 1u);
 }
 
 static void *admit_alloc(void *ctx, uint32_t bytes) {
@@ -209,6 +225,7 @@ int main(int argc, char **argv) {
   superfriendo_status status;
   superfriendo_progress progress;
   superfriendo_admission_info info;
+  char fallback[64];
   unsigned long call;
   int i;
 
@@ -283,10 +300,14 @@ int main(int argc, char **argv) {
     (void)superfriendo_destroy(&machine);
     return 1;
   }
+  fallback[0] = '\0';
+  if (info.region_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED) fallback_add(fallback, sizeof fallback, "ntsc-assumed");
+  if (info.mapped_bytes != info.source_bytes) fallback_add(fallback, sizeof fallback, "mirrored");
+  if (size != info.source_bytes) fallback_add(fallback, sizeof fallback, "copier-stripped"); /* file length vs stripped content */
+  if (fallback[0] == '\0') memcpy(fallback, "none", 5u);
   printf("ADMIT profile=%s class=none reason=none stage=%s admitted=%s fallback=%s"
          " mapping=%s region=%s size=%s\n",
-         profile, progress.frames > 0u ? "rendered" : "loaded", admitted_word(&info),
-         info.region_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED ? "ntsc-assumed" : "none",
+         profile, progress.frames > 0u ? "rendered" : "loaded", admitted_word(&info), fallback,
          source_word(info.mapping_source), region_word(info.region_source),
          source_word(info.size_source));
   (void)superfriendo_destroy(&machine);

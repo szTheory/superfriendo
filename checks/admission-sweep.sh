@@ -9,10 +9,10 @@
 #   pass image, --advance 0            class=none reason=none stage=loaded admitted=declared fallback=none mapping=declared region=declared size=declared
 #   diag-s0-region-0d.sfc              class=none reason=none stage=rendered admitted=declared fallback=none mapping=declared region=declared size=declared
 #   diag-s0-region-ff.sfc              class=none reason=none stage=rendered admitted=inferred fallback=ntsc-assumed mapping=declared region=inferred-ntsc size=declared
-#   diag-s0-nonpow2.sfc                class=size reason=snes.size-not-power-of-two stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
+#   diag-s0-nonpow2.sfc                class=content-size reason=snes.declared-size-mismatch stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   diag-s0-region-ambiguous.sfc       class=region reason=snes.region-ambiguous stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   pass copy, 0x7FD9 = 0x02           class=region reason=snes.region-not-ntsc stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
-#   diag-s0-copier.sfc                 class=content-size reason=snes.copier-prefix stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
+#   diag-s0-copier.sfc                 class=none reason=none stage=rendered admitted=declared fallback=copier-stripped mapping=declared region=declared size=declared
 #   pass copy, 0x7FD5 = 0x00           class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   pass copy, 0x7FD6 = 0x01           class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 # A refusal carries the fixed tail admitted=none fallback=none mapping=none region=none size=none, so a later
@@ -179,13 +179,13 @@ check_line "$FIXDIR/diag-s0-region-0d.sfc" \
 check_line "$FIXDIR/diag-s0-region-ff.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered admitted=inferred fallback=ntsc-assumed mapping=declared region=inferred-ntsc size=declared" || exit 1
 check_line "$FIXDIR/diag-s0-nonpow2.sfc" \
-  "ADMIT profile=s0-ntsc-lorom class=size reason=snes.size-not-power-of-two stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
+  "ADMIT profile=s0-ntsc-lorom class=content-size reason=snes.declared-size-mismatch stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$FIXDIR/diag-s0-region-ambiguous.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=region reason=snes.region-ambiguous stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$T/pass-7fd9.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=region reason=snes.region-not-ntsc stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$FIXDIR/diag-s0-copier.sfc" \
-  "ADMIT profile=s0-ntsc-lorom class=content-size reason=snes.copier-prefix stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
+  "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered admitted=declared fallback=copier-stripped mapping=declared region=declared size=declared" || exit 1
 check_line "$T/pass-7fd5.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$T/pass-7fd6.sfc" \
