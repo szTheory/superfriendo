@@ -2911,6 +2911,7 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
 static void case_s0_guest_pass(void) { s0_expect_guest("diag-s0-pass.sfc", 0x600Du, 0u, 1u); }
 static void case_s0_guest_fail(void) { s0_expect_guest("diag-s0-fail.sfc", 0xDEADu, 1u, 1u); }
 static void case_s0_guest_region_ntsc(void) { s0_expect_guest("diag-s0-region-0d.sfc", 0x600Du, 0u, 0x0Du); }
+static void case_s0_guest_region_inferred(void) { s0_expect_guest("diag-s0-region-ff.sfc", 0x600Du, 0u, 0xFFu); }
 
 static void s0_expect_loader_refusal(superfriendo_core_snes *snes, const uint8_t *before, const uint8_t *rom,
                                      uint32_t byte_count, const char *expected) {
@@ -5233,6 +5234,7 @@ static const case_entry g_cases[] = {
     {"sched.poll-sample", case_sched_poll_sample},
     {"s0.guest-fail", case_s0_guest_fail},
     {"s0.guest-pass", case_s0_guest_pass},
+    {"s0.guest-region-inferred", case_s0_guest_region_inferred},
     {"s0.guest-region-ntsc", case_s0_guest_region_ntsc},
     {"s0.region-zero-header", case_s0_region_zero_header},
     {"s0.audio-count", case_s0_audio_count},

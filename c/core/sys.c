@@ -385,17 +385,18 @@ static uint32_t snes_header_looks_hirom(const uint8_t *rom, uint32_t byte_count,
   return 1u;
 }
 
-/* Region classes (Phase 54, REGION-01): one table, total over 0..255, consumed by both validators at the existing
- * region gate position so a refusal and its marker can never disagree. This plan is the declared-arm widening; the
- * legacy arm keeps every pre-plan refusal id and 0xFF stays ambiguous. */
-#define SNES_REGION_DECLARED_NTSC 1u  /* 0x00, 0x01, 0x0D, 0x0F: NTSC, declared by the header */
-#define SNES_REGION_LEGACY_NOT_NTSC 2u /* 0x02..0x0C, 0x0E, 0x10, 0x11: the pre-plan refusal set */
-#define SNES_REGION_AMBIGUOUS 3u      /* every other byte (0x12..0xFF): the video system is not fixed by the source */
+/* Region classes (Phase 54, REGION-01/02): one table, total over 0..255, consumed by both validators at the existing
+ * region gate position and by the descriptor write, so a refusal and its marker can never disagree. */
+#define SNES_REGION_DECLARED_NTSC 1u /* 0x00, 0x01, 0x0D, 0x0F: NTSC, declared by the header */
+#define SNES_REGION_PAL 2u           /* 0x02..0x0C, 0x11: 50 Hz, refused exactly */
+#define SNES_REGION_ASSUMED_NTSC 3u  /* 0x0E, 0x10, 0xFF: admitted with an explicitly recorded NTSC assumption */
+#define SNES_REGION_UNKNOWN 4u       /* every other byte (0x12..0xFE): video system not fixed by the source, refused */
 
 static uint32_t snes_region_class(uint32_t code) {
   if (code == 0x00u || code == 0x01u || code == 0x0Du || code == 0x0Fu) return SNES_REGION_DECLARED_NTSC;
-  if ((code >= 0x02u && code <= 0x0Cu) || code == 0x0Eu || code == 0x10u || code == 0x11u) return SNES_REGION_LEGACY_NOT_NTSC;
-  return SNES_REGION_AMBIGUOUS;
+  if ((code >= 0x02u && code <= 0x0Cu) || code == 0x11u) return SNES_REGION_PAL;
+  if (code == 0x0Eu || code == 0x10u || code == 0xFFu) return SNES_REGION_ASSUMED_NTSC;
+  return SNES_REGION_UNKNOWN;
 }
 
 /* HiROM validation order (profile-bound): null, size rules, truncated, ambiguity, mode, type, sram, region, reset, checksum,
@@ -430,8 +431,8 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) 
   if (rom[SNES_HIROM_HEADER + 0x16u] != 0u) return "snes.cartridge-unsupported";
   if (rom[SNES_HIROM_HEADER + 0x18u] != 0u) return "snes.sram-unsupported";
   region_class = snes_region_class(rom[SNES_HIROM_HEADER + 0x19u]);
-  if (region_class == SNES_REGION_LEGACY_NOT_NTSC) return "snes.region-not-ntsc";
-  if (region_class == SNES_REGION_AMBIGUOUS) return "snes.region-ambiguous";
+  if (region_class == SNES_REGION_PAL) return "snes.region-not-ntsc";
+  if (region_class == SNES_REGION_UNKNOWN) return "snes.region-ambiguous";
   reset = snes_word_le(rom, SNES_HIROM_HEADER + 0x3Cu);
   if (reset < 0x8000u) return "snes.reset-vector-invalid";
   complement = snes_word_le(rom, SNES_HIROM_HEADER + 0x1Cu);
@@ -483,8 +484,8 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
   }
   region_class = snes_region_class(rom[0x7FD9u]);
   /* Destination is accepted as explicit input policy; it does not identify the console's hardware region. */
-  if (region_class == SNES_REGION_LEGACY_NOT_NTSC) return "snes.region-not-ntsc";
-  if (region_class == SNES_REGION_AMBIGUOUS) return "snes.region-ambiguous";
+  if (region_class == SNES_REGION_PAL) return "snes.region-not-ntsc";
+  if (region_class == SNES_REGION_UNKNOWN) return "snes.region-ambiguous";
 
   reset = snes_word_le(rom, 0x7FFCu);
   if (reset < 0x8000u) return "snes.reset-vector-invalid";
@@ -509,6 +510,7 @@ const char *superfriendo_core_snes_validate(const uint8_t *rom, uint32_t byte_co
 const char *superfriendo_core_snes_admit(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed,
                                          superfriendo_core_admission *out) {
   const char *refusal;
+  uint32_t region_class;
   if (mapping == 0u && sram_allowed == 0u) refusal = superfriendo_core_snes_validate(rom, byte_count);
   else if (mapping == 0u && sram_allowed == 1u) refusal = snes_validate_lorom(rom, byte_count, 1u); /* battery profile */
   else if (mapping != 1u || sram_allowed > 1u) refusal = "snes.mapping-unsupported";
@@ -518,11 +520,16 @@ const char *superfriendo_core_snes_admit(const uint8_t *rom, uint32_t byte_count
   }
   if (refusal != (const char *)0) return refusal;
   if (out != (superfriendo_core_admission *)0) {
+    /* The region read is in bounds only because the validator already returned NULL: LoROM's size gate guarantees
+     * byte_count >= 32768 (0x7FD9 < 0x8000) and HiROM's truncated-header gate guarantees byte_count >= 0x10000
+     * (0xFFD9 < 0x10000); mapping is 0 or 1 because the dispatch already refused every other value. */
+    region_class = snes_region_class(rom[mapping == 1u ? 0xFFD9u : 0x7FD9u]);
     out->source_bytes = byte_count;
     out->mapped_bytes = byte_count; /* equal in Phase 53; Phase 55 widens it */
     out->mapping = mapping;
     out->mapping_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
-    out->region_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
+    out->region_source = (region_class == SNES_REGION_DECLARED_NTSC) ? SUPERFRIENDO_ADMISSION_SOURCE_DECLARED
+                                                                    : SUPERFRIENDO_ADMISSION_SOURCE_INFERRED;
     out->size_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
     out->reserved[0] = 0u;
     out->reserved[1] = 0u;

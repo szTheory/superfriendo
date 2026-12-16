@@ -58,8 +58,8 @@ static void cart_expect_both(superfriendo_core_snes *snes, const uint8_t *rom, u
  * region 0x7FD9, complement 0x7FDC/0x7FDD, checksum 0x7FDE/0x7FDF, reset 0x7FFC/0x7FFD. Base: mode 0x20, type 0,
  * code 5 (32768), sram 0, region 1, checksum 0x1234 (complement 0xEDCB), reset 0x8000.
  * Order of validate (read from the core validator at the commit before the refactor): null, too-small, over-cap, copier prefix,
- * not power of two, header truncated, ambiguity (>= 64 KiB), mode, type, sram, region (0xFF ambiguous, > 1 not-ntsc),
- * reset, checksum pair, declared size (> 12 invalid, else mismatch). */
+ * not power of two, header truncated, ambiguity (>= 64 KiB), mode, type, sram, region (class-based: PAL not-ntsc,
+ * UNKNOWN ambiguous), reset, checksum pair, declared size (> 12 invalid, else mismatch). */
 static void case_cart_lorom_validate_pin(void) {
   static const struct {
     uint32_t off;
@@ -88,12 +88,13 @@ static void case_cart_lorom_validate_pin(void) {
       {0x7FD8u, 0x05u, "snes.sram-unsupported"},
       {0x7FD8u, 0x06u, "snes.sram-unsupported"},
       {0x7FD8u, 0xFFu, "snes.sram-unsupported"},
-      /* region: 0 and 1 accepted; 2 and 0x10 are not NTSC input; 0xFF is ambiguous */
+      /* region: 0x00/0x01/0x0D/0x0F are declared NTSC and accepted; 0x02-0x0C and 0x11 are PAL and refused;
+       * 0x0E, 0x10 and 0xFF admit with an inferred NTSC assumption */
       {0x7FD9u, 0x00u, (const char *)0},
       {0x7FD9u, 0x01u, (const char *)0},
       {0x7FD9u, 0x02u, "snes.region-not-ntsc"},
-      {0x7FD9u, 0x10u, "snes.region-not-ntsc"},
-      {0x7FD9u, 0xFFu, "snes.region-ambiguous"},
+      {0x7FD9u, 0x10u, (const char *)0},
+      {0x7FD9u, 0xFFu, (const char *)0},
       /* declared size: code 13 invalid (> 12); codes 4 (16 KiB) and 6 (64 KiB) mismatch the 32 KiB image */
       {0x7FD7u, 0x0Du, "snes.declared-size-invalid"},
       {0x7FD7u, 0x04u, "snes.declared-size-mismatch"},
@@ -392,7 +393,7 @@ static void case_cart_hirom_validate_accept(void) {
       {0xFFFDu, 0x7Fu, "snes.reset-vector-invalid"}, /* reset 0x7F00 */
       {0xFFD9u, 0x02u, "snes.region-not-ntsc"},
       {0xFFD9u, 0x0Du, (const char *)0}, /* declared NTSC above 0x01: the HiROM twin of the LoROM declared arm */
-      {0xFFD9u, 0xFFu, "snes.region-ambiguous"},
+      {0xFFD9u, 0xFFu, (const char *)0}, /* assumed NTSC: admits with an inferred region source */
   };
   static const uint32_t sizes[3] = {0x10000u, 0x20000u, 0x400000u};
   static const uint32_t codes[3] = {6u, 7u, 12u};
@@ -831,7 +832,7 @@ static void case_sram_validate_pairs(void) {
   static const uint32_t sizes[5] = {2048u, 4096u, 8192u, 16384u, 32768u};
   /* one-field twins on the acceptance base: file offset, new value, literal id (same under both profiles) */
   static const uint32_t twin_off[9] = {0x7FD5u, 0x7FD5u, 0x7FD9u, 0x7FD9u, 0x7FFDu, 0x7FDEu, 0x7FD7u, 0x7FD7u, 0x7FD5u};
-  static const uint32_t twin_val[9] = {0x10u, 0x21u, 0xFFu, 0x02u, 0x00u, 0x00u, 13u, 4u, 0x30u};
+  static const uint32_t twin_val[9] = {0x10u, 0x21u, 0x12u, 0x02u, 0x00u, 0x00u, 13u, 4u, 0x30u};
   static const char *const twin_id[9] = {"snes.header-missing", "snes.mapping-unsupported", "snes.region-ambiguous",
                                          "snes.region-not-ntsc", "snes.reset-vector-invalid", "snes.checksum-invalid",
                                          "snes.declared-size-invalid", "snes.declared-size-mismatch", ""};

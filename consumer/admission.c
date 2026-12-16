@@ -16,9 +16,10 @@
  *
  * admitted is a derived summary of the three attribute sources, never recomputed from the image:
  * declared iff mapping, region and size are all declared, inferred iff any is inferred, otherwise
- * none (a refusal, which carries no descriptor). fallback is a closed set, currently only none.
- * mapping, region and size here are source words (declared, inferred or none), not the descriptor's
- * effective mapping id. A refusal prints the fixed tail
+ * none (a refusal, which carries no descriptor). fallback is a closed set, currently none or
+ * ntsc-assumed. mapping, region and size here are source words (declared, inferred or none), not the
+ * descriptor's effective mapping id; an inferred region is always the NTSC assumption, so it prints
+ * inferred-ntsc. A refusal prints the fixed tail
  *   admitted=none fallback=none mapping=none region=none size=none
  * so a later refusal-to-admission flip changes values, not line shape.
  *
@@ -99,6 +100,15 @@ static const char *admission_class(const char *reason) {
 static const char *source_word(uint32_t source) {
   if (source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED) return "declared";
   if (source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED) return "inferred";
+  return "none";
+}
+
+/* The region-specific rendering of a source word: every inferred region is an NTSC assumption (the
+ * descriptor carries no region code and the public boundary must not grow one), so the only inferred
+ * region word is inferred-ntsc. */
+static const char *region_word(uint32_t source) {
+  if (source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED) return "declared";
+  if (source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED) return "inferred-ntsc";
   return "none";
 }
 
@@ -273,10 +283,11 @@ int main(int argc, char **argv) {
     (void)superfriendo_destroy(&machine);
     return 1;
   }
-  printf("ADMIT profile=%s class=none reason=none stage=%s admitted=%s fallback=none"
+  printf("ADMIT profile=%s class=none reason=none stage=%s admitted=%s fallback=%s"
          " mapping=%s region=%s size=%s\n",
          profile, progress.frames > 0u ? "rendered" : "loaded", admitted_word(&info),
-         source_word(info.mapping_source), source_word(info.region_source),
+         info.region_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED ? "ntsc-assumed" : "none",
+         source_word(info.mapping_source), region_word(info.region_source),
          source_word(info.size_source));
   (void)superfriendo_destroy(&machine);
   return 0;
