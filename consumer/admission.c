@@ -38,6 +38,9 @@
  * Usage: superfriendo-admit --content PATH [--profile ID] [--advance N]
  *   --profile ID  optional; without it the adapter rule is mirrored (see below).
  *   --advance N   number of 1364-clock advance calls to make; default 1024, 0 means no advance.
+ * The tool classifies by file length before reading: a file over the 4 MiB content cap prints
+ * class=content-size reason=snes.size-over-cap from its length, after reading at most 0x7FD7 bytes for the profile byte,
+ * without allocating the claimed length or calling superfriendo_load (SIZE-05 precision; D-07).
  * Exit: 0 a report line was printed; 1 an unclassified refusal or a facade failure; 2 usage or a
  * read failure. Error detail goes to stderr and never names a path.
  */
@@ -161,7 +164,10 @@ static int usage(const char *message) {
   return 2;
 }
 
-/* Reads the whole content file into a malloc buffer, bounded by the facade's content cap. */
+/* Reads the content file. Returns 0 on failure, 1 when the whole file is in *out, and 2 when the file length exceeds
+ * the facade's content cap: then *out holds only a bounded prefix of min(length, 0x7FD7) bytes (enough for the profile
+ * byte at 0x7FD6) and *size_out holds the claimed file length, so the caller classifies by length and never allocates
+ * or passes a buffer smaller than the claimed size (SIZE-05 precision; D-07). */
 static int read_content(const char *path, uint8_t **out, uint32_t *size_out) {
   FILE *fp;
   long length;
@@ -174,9 +180,30 @@ static int read_content(const char *path, uint8_t **out, uint32_t *size_out) {
     return 0;
   }
   length = ftell(fp);
-  if (length < 0 || (unsigned long)length > (unsigned long)SUPERFRIENDO_S0_MAX_CONTENT_BYTES) {
+  if (length < 0) {
     fclose(fp);
     return 0;
+  }
+  if ((unsigned long)length > (unsigned long)SUPERFRIENDO_S0_MAX_CONTENT_BYTES) {
+    bytes = (size_t)length < 0x7FD7u ? (size_t)length : 0x7FD7u;
+    if (fseek(fp, 0L, SEEK_SET) != 0) {
+      fclose(fp);
+      return 0;
+    }
+    buf = (uint8_t *)malloc(bytes > 0u ? bytes : 1u);
+    if (buf == NULL) {
+      fclose(fp);
+      return 0;
+    }
+    if (bytes > 0u && fread(buf, 1u, bytes, fp) != bytes) {
+      free(buf);
+      fclose(fp);
+      return 0;
+    }
+    fclose(fp);
+    *out = buf;
+    *size_out = (uint32_t)length;
+    return 2;
   }
   if (fseek(fp, 0L, SEEK_SET) != 0) {
     fclose(fp);
@@ -243,7 +270,20 @@ int main(int argc, char **argv) {
     }
   }
   if (content == NULL) return usage("--content is required");
-  if (!read_content(content, &bytes, &size)) return usage("cannot read the content file or it exceeds the content cap");
+  {
+    int read_status = read_content(content, &bytes, &size);
+    if (read_status == 0) return usage("cannot read the content file");
+    if (read_status == 2) {
+      /* Classify by file length before reading: an over-cap file reports the core's own size-over-cap id rather than a
+       * read failure, and the bounded prefix only supplies the profile byte (D-07, SIZE-05 precision). */
+      if (profile == NULL)
+        profile = (size > 0x7FD6u && bytes[0x7FD6u] == 0x02u) ? "s0-ntsc-lorom-sram" : "s0-ntsc-lorom";
+      printf("ADMIT profile=%s class=content-size reason=snes.size-over-cap stage=refused-at-load"
+             " admitted=none fallback=none mapping=none region=none size=none\n", profile);
+      free(bytes);
+      return 0;
+    }
+  }
 
   /* Mirror the adapter rule at libretro/superfriendo_libretro.c without changing it. */
   if (profile == NULL) {

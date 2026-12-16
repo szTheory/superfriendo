@@ -93,17 +93,34 @@ Without `--profile`, the tool mirrors the adapter rule in `libretro/superfriendo
 it: the battery profile `s0-ntsc-lorom-sram` is chosen only when the input is longer than `0x7FD6` and byte
 `0x7FD6` is `0x02`; every other input uses `s0-ntsc-lorom`.
 
-The required check runs it over the seven ledger-pinned generated images under
-`fixtures/s0-source/run-a` and three one-byte mutations of the pass image, all in a task-owned `mktemp`
-directory: `0x7FD5 = 0x00` (header missing), `0x7FD6 = 0x01` (unsupported cartridge) and `0x7FD9 = 0x02`
-(region not NTSC). The generated set includes `diag-s0-region-0d.sfc` (header region byte `0x0D`, a declared
-NTSC code above `0x01`, admitted as `region=declared`) and `diag-s0-region-ff.sfc` (header region byte
-`0xFF`, admitted as `region=inferred-ntsc fallback=ntsc-assumed`); `diag-s0-region-ambiguous.sfc` is regenerated
-with region byte `0x12` and a consistent checksum/complement pair. The `region` class keeps two representatives
-after `0xFF` changes class: the `0x02` mutation (`snes.region-not-ntsc`) and the regenerated `0x12` image
-(`snes.region-ambiguous`). `diag-s0-copier.sfc` (32 KiB + a 512-byte copier prefix) is now admitted with
-`fallback=copier-stripped`, and `diag-s0-nonpow2.sfc` (32769 bytes, a two-power sum) refuses
-`class=content-size reason=snes.declared-size-mismatch` against the next power of two.
+The required check runs it over the seven ledger-pinned generated S0 images under
+`fixtures/s0-source/run-a`, three one-byte mutations of the pass image, the three ledger-pinned size images under
+`fixtures/size-source/run-a` and a sparse over-cap file, all in a task-owned `mktemp` directory: `0x7FD5 = 0x00`
+(header missing), `0x7FD6 = 0x01` (unsupported cartridge) and `0x7FD9 = 0x02` (region not NTSC). The generated S0 set
+includes `diag-s0-region-0d.sfc` (header region byte `0x0D`, a declared NTSC code above `0x01`, admitted as
+`region=declared`) and `diag-s0-region-ff.sfc` (header region byte `0xFF`, admitted as
+`region=inferred-ntsc fallback=ntsc-assumed`); `diag-s0-region-ambiguous.sfc` is regenerated with region byte `0x12`
+and a consistent checksum/complement pair. The `region` class keeps two representatives after `0xFF` changes class:
+the `0x02` mutation (`snes.region-not-ntsc`) and the regenerated `0x12` image (`snes.region-ambiguous`).
+`diag-s0-copier.sfc` (32 KiB + a 512-byte copier prefix) is admitted with `fallback=copier-stripped`, and
+`diag-s0-nonpow2.sfc` (32769 bytes, a two-power sum) refuses `class=content-size reason=snes.declared-size-mismatch`
+against the next power of two.
+
+The size images prove the two-part mapping and the shape refusal, not just the load: `diag-size-3m.sfc` (0x300000, a
+two-power sum) is admitted with `fallback=mirrored` and its guest reads tags through the bus; `diag-size-3m-copier.sfc`
+(0x300200) is admitted with `fallback=mirrored,copier-stripped` through the stripped view; and `diag-size-shape.sfc`
+(0x380000, three powers) refuses `class=size reason=snes.size-unsupported-shape`. A sparse 4194305-byte file
+(`dd if=/dev/zero of=overcap.sfc bs=1 count=0 seek=4194305`) prints `class=content-size reason=snes.size-over-cap`
+with exit 0. The tool classifies by file length before reading: for an over-cap file it reads at most `min(length,
+0x7FD7)` bytes for the profile byte and never allocates or reads the claimed length, so a buffer smaller than the
+claimed size is never passed to the facade. `mirrored` and `copier-stripped` are the two size-and-mapping fallback
+values already named in the closed set above; they are emitted today.
+
+Copier-prefix profile limitation: the tool keeps the adapter rule at file byte `0x7FD6` on the original file. For a
+copier-prefixed image that byte lies 512 bytes before the stripped header, so a copier-prefixed battery image is not
+classified by its header type in this phase; the size and S0 copier fixtures are non-battery, so the expected lines
+are unaffected. An over-cap file cannot carry a copier prefix (`4194305 & 0x7FFF != 0x200`), so the bounded prefix
+read at `0x7FD6` is correct for the over-cap path.
 
 ## Privacy
 

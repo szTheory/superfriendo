@@ -13,6 +13,10 @@
 #   diag-s0-region-ambiguous.sfc       class=region reason=snes.region-ambiguous stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   pass copy, 0x7FD9 = 0x02           class=region reason=snes.region-not-ntsc stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   diag-s0-copier.sfc                 class=none reason=none stage=rendered admitted=declared fallback=copier-stripped mapping=declared region=declared size=declared
+#   diag-size-3m.sfc                   class=none reason=none stage=rendered admitted=declared fallback=mirrored mapping=declared region=declared size=declared
+#   diag-size-3m-copier.sfc            class=none reason=none stage=rendered admitted=declared fallback=mirrored,copier-stripped mapping=declared region=declared size=declared
+#   diag-size-shape.sfc                class=size reason=snes.size-unsupported-shape stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
+#   sparse over-cap file               class=content-size reason=snes.size-over-cap stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   pass copy, 0x7FD5 = 0x00           class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   pass copy, 0x7FD6 = 0x01           class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 # A refusal carries the fixed tail admitted=none fallback=none mapping=none region=none size=none, so a later
@@ -30,9 +34,10 @@
 # requires the same image with its real expectation to match exactly, so a detector that rejects everything also
 # fails. It prints FAIL-REASON: admission.taxonomy-control-detected and exits 1 only when both hold, and
 # FAIL-REASON: admission.taxonomy-control-missed (also exit 1) otherwise.
-# Needs CHECK_OUT/consumer-build/superfriendo-admit and the seven images under
-# CHECK_OUT/fixtures/s0-source/run-a (exit 2 otherwise). The tool reads only the files given to it,
-# prints no path and writes nothing; this script writes only its own mktemp directory. Never enables
+# Needs CHECK_OUT/consumer-build/superfriendo-admit, the seven images under
+# CHECK_OUT/fixtures/s0-source/run-a and the three size images under CHECK_OUT/fixtures/size-source/run-a (exit 2
+# otherwise); the sparse over-cap file is created in this script's own mktemp directory. The tool reads only the files
+# given to it, prints no path and writes nothing; this script writes only its own mktemp directory. Never enables
 # LeakSanitizer (unsupported on macOS; the counting allocator is the leak oracle).
 set -u
 LC_ALL=C; export LC_ALL
@@ -51,9 +56,13 @@ mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 BIN="$CHECK_OUT/consumer-build/superfriendo-admit"
 FIXDIR="$CHECK_OUT/fixtures/s0-source/run-a"
+SIZEDIR="$CHECK_OUT/fixtures/size-source/run-a"
 [ -x "$BIN" ] || { echo "ENV: $BIN is missing; run scripts/check.sh (or checks/build-relocate.sh) first" >&2; exit 2; }
 for name in diag-s0-pass.sfc diag-s0-fail.sfc diag-s0-copier.sfc diag-s0-nonpow2.sfc diag-s0-region-ambiguous.sfc diag-s0-region-0d.sfc diag-s0-region-ff.sfc; do
   [ -f "$FIXDIR/$name" ] || { echo "ENV: $FIXDIR/$name is missing; run scripts/check.sh (or checks/s0-source.sh) first" >&2; exit 2; }
+done
+for name in diag-size-3m.sfc diag-size-3m-copier.sfc diag-size-shape.sfc; do
+  [ -f "$SIZEDIR/$name" ] || { echo "ENV: $SIZEDIR/$name is missing; run scripts/check.sh (or checks/size-source.sh) first" >&2; exit 2; }
 done
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-admission.XXXXXX") || exit 2
@@ -186,10 +195,19 @@ check_line "$T/pass-7fd9.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=region reason=snes.region-not-ntsc stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$FIXDIR/diag-s0-copier.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered admitted=declared fallback=copier-stripped mapping=declared region=declared size=declared" || exit 1
+check_line "$SIZEDIR/diag-size-3m.sfc" \
+  "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered admitted=declared fallback=mirrored mapping=declared region=declared size=declared" || exit 1
+check_line "$SIZEDIR/diag-size-3m-copier.sfc" \
+  "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered admitted=declared fallback=mirrored,copier-stripped mapping=declared region=declared size=declared" || exit 1
+check_line "$SIZEDIR/diag-size-shape.sfc" \
+  "ADMIT profile=s0-ntsc-lorom class=size reason=snes.size-unsupported-shape stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
+dd if=/dev/zero of="$T/overcap.sfc" bs=1 count=0 seek=4194305 2>/dev/null || exit 2
+check_line "$T/overcap.sfc" \
+  "ADMIT profile=s0-ntsc-lorom class=content-size reason=snes.size-over-cap stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$T/pass-7fd5.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$T/pass-7fd6.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 
 NIDS=$(grep -c . "$T/core.ids")
-echo "admission-sweep: 5 classes region,size,header,cartridge,content-size; 3 stages refused-at-load,loaded,rendered; $NIDS ids classified; 10 cases match"
+echo "admission-sweep: 5 classes region,size,header,cartridge,content-size; 3 stages refused-at-load,loaded,rendered; $NIDS ids classified; 14 cases match"

@@ -2714,10 +2714,14 @@ completed a frame). `mapping`, `region` and `size` are the descriptor's source w
 `admitted` is the checked OR-fold of the three (any `inferred` or `inferred-ntsc` -> `inferred`; else all three
 `declared` -> `declared`; else `none`); a refusal prints the fixed none tail. The check runs the tool over the
 ledger-pinned generated images under `fixtures/s0-source/run-a` (including the declared-NTSC `diag-s0-region-0d.sfc`
-and the inferred-NTSC `diag-s0-region-ff.sfc`) and three one-byte mutations of the pass image in a task-owned `mktemp`
-directory, compares the exact nine-field line for ten cases (including the stage control `--advance 0` and a
-same-class, different-reason pair; `diag-s0-copier.sfc` is admitted with `fallback=copier-stripped`, and
-`diag-s0-nonpow2.sfc` refuses `class=content-size reason=snes.declared-size-mismatch`), asserts the admitted fold on every emitted line (`admission.admitted-fold`),
+and the inferred-NTSC `diag-s0-region-ff.sfc`), three one-byte mutations of the pass image, the three ledger-pinned
+size images under `fixtures/size-source/run-a` (`diag-size-3m.sfc` admitted with `fallback=mirrored`,
+`diag-size-3m-copier.sfc` admitted with `fallback=mirrored,copier-stripped`, and `diag-size-shape.sfc` refusing
+`class=size reason=snes.size-unsupported-shape`) and a sparse 4194305-byte over-cap file (classified by length as
+`class=content-size reason=snes.size-over-cap`), all in a task-owned `mktemp` directory, and compares the exact
+nine-field line for fourteen cases (including the stage control `--advance 0` and a same-class, different-reason pair;
+`diag-s0-copier.sfc` is admitted with `fallback=copier-stripped`, and `diag-s0-nonpow2.sfc` refuses
+`class=content-size reason=snes.declared-size-mismatch`), asserts the admitted fold on every emitted line (`admission.admitted-fold`),
 diffs the tool table against every `return "snes...."` literal of `c/core/sys.c` in both directions
 (`admission.completeness`, 18 ids), and requires every class, stage and source-word name in `docs/admission.md`
 (`admission.doc`). `--control` re-points the `pass-7fd6.sfc` cartridge expectation to
