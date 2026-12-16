@@ -18,8 +18,13 @@
  * cart.region-class runs the same 256-value loop through both validators: the LoROM arm on a 32 KiB image with its
  * header at 0x7FC0 (region byte at 0x7FD9) and the HiROM arm on a 64 KiB image with its header at 0xFFC0 (region byte
  * at 0xFFD9, mapping 1). cart_build writes the pair 0x1234/0xEDCB, which is pair-consistent, so every accepted code
- * reaches the region gate rather than failing the checksum gate. The 64 KiB image is required because the HiROM
+ * reaches the region gate rather than failing the checksum marker. The 64 KiB image is required because the HiROM
  * validator's truncated-header gate refuses anything smaller.
+ *
+ * The checksum marker (Phase 56, HEADER-01) is mismatch (2) on every accepted code: the declared pair 0x1234 never equals
+ * the fold over the CART_FILL image for any region byte. Hand-derived: the LoROM fold is 0x7EA8 + code (0x7EA8..0x7FA7 for
+ * code 0x00..0xFF) and the HiROM fold is 0xFEA9 + code (0xFEA9..0xFFA8), so neither ever equals 0x1234. The header marker is
+ * present (0) and the inference scores stay 0.
  */
 
 static void case_cart_region_class(void) {
@@ -57,10 +62,10 @@ static void case_cart_region_class(void) {
           (declared ? SUPERFRIENDO_ADMISSION_SOURCE_DECLARED : SUPERFRIENDO_ADMISSION_SOURCE_INFERRED))
         case_failf("lorom region 0x%02X source expected %s, got %u", (unsigned)code, declared ? "declared" : "inferred",
                    (unsigned)desc.region_source);
-      for (i = 0u; i < 4u; i++)
-        if (desc.reserved[i] != 0u)
-          case_failf("lorom region 0x%02X admission left reserved[%u] = %u", (unsigned)code, (unsigned)i,
-                     (unsigned)desc.reserved[i]);
+      if (desc.reserved[0] != 2u || desc.reserved[1] != 0u || desc.reserved[2] != 0u || desc.reserved[3] != 0u)
+        case_failf("lorom region 0x%02X markers expected checksum=mismatch header=present scores=0, got %u/%u/%u/%u",
+                   (unsigned)code, (unsigned)desc.reserved[0], (unsigned)desc.reserved[1], (unsigned)desc.reserved[2],
+                   (unsigned)desc.reserved[3]);
     } else {
       for (i = 0u; i < (uint32_t)sizeof desc; i++)
         if (((const uint8_t *)&desc)[i] != 0xA5u)
@@ -81,10 +86,10 @@ static void case_cart_region_class(void) {
           (declared ? SUPERFRIENDO_ADMISSION_SOURCE_DECLARED : SUPERFRIENDO_ADMISSION_SOURCE_INFERRED))
         case_failf("hirom region 0x%02X source expected %s, got %u", (unsigned)code, declared ? "declared" : "inferred",
                    (unsigned)desc.region_source);
-      for (i = 0u; i < 4u; i++)
-        if (desc.reserved[i] != 0u)
-          case_failf("hirom region 0x%02X admission left reserved[%u] = %u", (unsigned)code, (unsigned)i,
-                     (unsigned)desc.reserved[i]);
+      if (desc.reserved[0] != 2u || desc.reserved[1] != 0u || desc.reserved[2] != 0u || desc.reserved[3] != 0u)
+        case_failf("hirom region 0x%02X markers expected checksum=mismatch header=present scores=0, got %u/%u/%u/%u",
+                   (unsigned)code, (unsigned)desc.reserved[0], (unsigned)desc.reserved[1], (unsigned)desc.reserved[2],
+                   (unsigned)desc.reserved[3]);
     } else {
       for (i = 0u; i < (uint32_t)sizeof desc; i++)
         if (((const uint8_t *)&desc)[i] != 0xA5u)

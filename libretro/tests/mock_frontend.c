@@ -1685,6 +1685,35 @@ static int sram_expect_header_mutation(mock_api *api, const char *case_name, uin
   return sram_expect_refusal_bytes(api, case_name, g_control_content, g_content_size, expected_reason);
 }
 
+/* Admission expectation for a mutation that is metadata, not a refusal (Phase 56, HEADER-01): deinit, reset, init,
+ * require load_game to succeed and the battery profile to publish SAVE_RAM (non-NULL, non-zero size), then unload. */
+static int sram_expect_admission_bytes(mock_api *api, const char *case_name, const uint8_t *content, size_t content_size) {
+  struct retro_game_info game = {0};
+  uint8_t *bytes;
+  size_t size;
+  api->deinit();
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_sram_capture();
+  api->set_environment(mock_environment);
+  api->init();
+  game.data = content;
+  game.size = content_size;
+  if (!api->load_game(&game)) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "admission case %s was refused but the checksum pair is metadata", case_name);
+    return 0;
+  }
+  bytes = (uint8_t *)api->get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  size = api->get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  if (bytes == NULL || size == 0u) {
+    (void)snprintf(g_sram_failure, sizeof g_sram_failure,
+                   "admission case %s did not publish battery SAVE_RAM", case_name);
+    return 0;
+  }
+  api->unload_game();
+  return 1;
+}
+
 static int sram_prepare_ambiguous_header(mock_api *api) {
   size_t length = 65536u;
   memset(g_control_content, 0, length);
@@ -1739,13 +1768,17 @@ static int test_sram_admission_refusals(mock_api *api) {
                                    "snes.sram-unsupported")) return 0;
   if (!sram_expect_header_mutation(api, "rom-size-mismatch", 0x7fd7u, 0x04u, 0u,
                                    "snes.declared-size-mismatch")) return 0;
-  if (!sram_expect_header_mutation(api, "invalid-checksum-complement", 0x7fdcu, 0u, 0x01u,
-                                   "snes.checksum-invalid")) return 0;
+  /* Phase 56, HEADER-01: the checksum pair is metadata, so a flipped complement bit admits (checksum absent) instead of
+   * refusing. The missing-header case below stays a refusal: the base image declares type 0x02, so the profile rule
+   * selects s0-ntsc-lorom-sram and the battery guard keeps a headerless battery image at snes.header-missing. */
+  memcpy(g_control_content, g_content, g_content_size);
+  g_control_content[0x7fdcu] ^= 0x01u;
+  if (!sram_expect_admission_bytes(api, "invalid-checksum-complement", g_control_content, g_content_size)) return 0;
   if (!sram_expect_header_mutation(api, "invalid-reset-vector", 0x7ffdu, 0x00u, 0u,
                                    "snes.reset-vector-invalid")) return 0;
-  if (g_sram_refusal_cases != 14u) {
+  if (g_sram_refusal_cases != 13u) {
     (void)snprintf(g_sram_failure, sizeof g_sram_failure,
-                   "shared validator refusal count=%u expected=14", g_sram_refusal_cases);
+                   "shared validator refusal count=%u expected=13", g_sram_refusal_cases);
     return 0;
   }
   return 1;

@@ -754,10 +754,11 @@ static int make_image(uint8_t *image, const struct spec *s, uint8_t expected) {
     for (i = 0x7fe0u; i < 0x8000u; i += 2u) write_u16le(image, i, (uint16_t)s->reset_address);
     write_u16le(image, 0x7ffau, (uint16_t)NMI_HANDLER_ADDRESS);
     write_u16le(image, 0x7ffeu, (uint16_t)IRQ_HANDLER_ADDRESS);
-    image[s->header_offset + 0x1cu] = 0u;
-    image[s->header_offset + 0x1du] = 0u;
-    image[s->header_offset + 0x1eu] = 0u;
-    image[s->header_offset + 0x1fu] = 0u;
+    /* Checksum rule (docs/cart-map-sources.md row 12, the same preset as tools/gen-cart.c and tools/gen-size.c):
+     * sum the image with the complement field taken as 0xFFFF and the checksum field as 0x0000, then write the
+     * pair as complement = checksum xor 0xFFFF. */
+    write_u16le(image, s->header_offset + 0x1cu, 0xffffu);
+    write_u16le(image, s->header_offset + 0x1eu, 0x0000u);
     for (i = 0u; i < s->image_bytes; i++) sum += image[i];
     checksum = (uint16_t)sum;
     write_u16le(image, s->header_offset + 0x1cu, (uint16_t)(checksum ^ 0xffffu));
@@ -803,7 +804,8 @@ static int generate(const char *spec_path, const char *directory) {
         !make_image(fail_image, &s, (uint8_t)s.arithmetic_fail_expected)) goto done;
 
     /* Admitted region variants go through make_image so the checksum/complement pair is recomputed over the
-     * finished image: a one-byte copy would carry a stale pair and refuse snes.checksum-invalid once it admits. */
+     * finished image: a one-byte copy would carry a stale pair, and the pair is metadata (Phase 56, HEADER-01),
+     * so the variant would record checksum=mismatch instead of verifying its own fold. */
     variant_0d = s;
     variant_0d.region = 0x0Du;
     if (!make_image(region_0d_image, &variant_0d, (uint8_t)s.arithmetic_pass_expected)) goto done;
@@ -812,7 +814,8 @@ static int generate(const char *spec_path, const char *directory) {
     if (!make_image(region_ff_image, &variant_ff, (uint8_t)s.arithmetic_pass_expected)) goto done;
 
     /* The ambiguous variant is regenerated through make_image with region 0x12: a one-byte copy would keep a
-     * stale checksum pair and refuse snes.checksum-invalid the moment an admitted code reaches the checksum gate. */
+     * stale checksum pair, and the pair is metadata (Phase 56, HEADER-01), so an admitted code would record
+     * checksum=mismatch instead of verifying its own fold. */
     variant_ambiguous = s;
     variant_ambiguous.region = 0x12u;
     if (!make_image(ambiguous_image, &variant_ambiguous, (uint8_t)s.arithmetic_pass_expected)) goto done;

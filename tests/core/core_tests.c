@@ -5187,6 +5187,7 @@ static void case_s0_timeline_overflow(void) {
 #include "cart_cases.h"
 #include "region_cases.h"
 #include "size_cases.h"
+#include "header_cases.h"
 #ifdef SUPERFRIENDO_BOOT_CASES
 #include "boot_cases.h"
 #include "boot_live_cases.h"
@@ -5461,6 +5462,7 @@ static const case_entry g_cases[] = {
     {"cart.power-on-cart-fields", case_cart_power_on_cart_fields},
     {"cart.region-class", case_cart_region_class},
     {"cart.admit-descriptor", case_cart_admit_descriptor},
+    {"cart.checksum-metadata", case_cart_checksum_metadata},
     {"cart.snapshot-gate", case_cart_snapshot_gate},
     {"cart.size-map", case_cart_size_map},
     {"cart.size-shape", case_cart_size_shape},

@@ -18,13 +18,16 @@
 #   diag-size-shape.sfc                class=size reason=snes.size-unsupported-shape stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   sparse over-cap file               class=content-size reason=snes.size-over-cap stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   pass copy, 0x7FD5 = 0x00           class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
+#   pass copy, 0x7FC0 = 0x00           class=none reason=none stage=rendered admitted=declared fallback=checksum-mismatch mapping=declared region=declared size=declared
 #   pass copy, 0x7FD6 = 0x01           class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 # A refusal carries the fixed tail admitted=none fallback=none mapping=none region=none size=none, so a later
 # refusal-to-admission flip changes values, not line shape. Every emitted line is also checked for the admitted fold:
 # admitted must equal the OR-fold of mapping, region and size (any inferred or inferred-ntsc -> inferred; else all
 # three declared -> declared; else none), and a mismatch prints admission.admitted-fold. Two region reasons prove the
 # class is not the reason. The completeness diff compares every `return "snes...."` literal of c/core/sys.c (minus
-# snes.null-envelope) with the tool's table in both directions (admission.completeness), and the five class names, three
+# snes.null-envelope) with the tool's table in both directions (admission.completeness); the checksum pair is metadata
+# (Phase 56, HEADER-01), so snes.checksum-invalid exists on neither side and a mismatch is the fallback word
+# checksum-mismatch, recomputed by the tool from the file bytes. The five class names, three
 # stage names and the four source words declared, inferred, inferred-ntsc, none must appear in docs/admission.md
 # (admission.doc). A mismatched line
 # prints admission.class-mismatch or admission.stage-mismatch; a tool failure prints admission.run.
@@ -123,13 +126,17 @@ check_line() {
   return 1
 }
 
-# The three mutated pass copies: one byte each, in the task-owned directory.
+# The four mutated pass copies: one byte each, in the task-owned directory. The checksum mutation changes the title
+# byte at 0x7FC0 (not code, and not one of the four pair bytes the fold substitutes), so the declared pair no longer
+# matches the folded sum and the pair is metadata, not a refusal.
 cp "$FIXDIR/diag-s0-pass.sfc" "$T/pass-7fd5.sfc" || exit 2
 cp "$FIXDIR/diag-s0-pass.sfc" "$T/pass-7fd6.sfc" || exit 2
 cp "$FIXDIR/diag-s0-pass.sfc" "$T/pass-7fd9.sfc" || exit 2
+cp "$FIXDIR/diag-s0-pass.sfc" "$T/pass-checksum.sfc" || exit 2
 printf '\000' | dd of="$T/pass-7fd5.sfc" bs=1 seek=$((0x7FD5)) conv=notrunc 2>/dev/null || exit 2
 printf '\001' | dd of="$T/pass-7fd6.sfc" bs=1 seek=$((0x7FD6)) conv=notrunc 2>/dev/null || exit 2
 printf '\002' | dd of="$T/pass-7fd9.sfc" bs=1 seek=$((0x7FD9)) conv=notrunc 2>/dev/null || exit 2
+printf '\000' | dd of="$T/pass-checksum.sfc" bs=1 seek=$((0x7FC0)) conv=notrunc 2>/dev/null || exit 2
 
 if [ "$CONTROL" = 1 ]; then
   # The cartridge image (pass-7fd6.sfc, 0x7FD6 = 0x01) really is class=cartridge reason=snes.cartridge-unsupported;
@@ -206,8 +213,10 @@ check_line "$T/overcap.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=content-size reason=snes.size-over-cap stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$T/pass-7fd5.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
+check_line "$T/pass-checksum.sfc" \
+  "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered admitted=declared fallback=checksum-mismatch mapping=declared region=declared size=declared" || exit 1
 check_line "$T/pass-7fd6.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 
 NIDS=$(grep -c . "$T/core.ids")
-echo "admission-sweep: 5 classes region,size,header,cartridge,content-size; 3 stages refused-at-load,loaded,rendered; $NIDS ids classified; 14 cases match"
+echo "admission-sweep: 5 classes region,size,header,cartridge,content-size; 3 stages refused-at-load,loaded,rendered; $NIDS ids classified; 15 cases match"

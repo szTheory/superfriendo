@@ -18,8 +18,10 @@
  * declared iff mapping, region and size are all declared, inferred iff any is inferred, otherwise
  * none (a refusal, which carries no descriptor). fallback is a closed set, currently none or an
  * ordered comma-joined subset of ntsc-assumed, mapping-inferred, header-inferred, mirrored,
- * checksum-mismatch and copier-stripped; only ntsc-assumed, mirrored and copier-stripped are emitted
- * today. mapping, region and size here are source words (declared, inferred or none), not the
+ * checksum-mismatch and copier-stripped; ntsc-assumed, mirrored, checksum-mismatch and copier-stripped
+ * are emitted today. checksum-mismatch is recomputed here from the file bytes because the admission
+ * accessor is frozen and does not carry the core's checksum marker (Phase 56, HEADER-01). mapping,
+ * region and size here are source words (declared, inferred or none), not the
  * descriptor's effective mapping id; an inferred region is always the NTSC assumption, so it prints
  * inferred-ntsc. A refusal prints the fixed tail
  *   admitted=none fallback=none mapping=none region=none size=none
@@ -79,7 +81,6 @@ static const admission_row k_admission[] = {
     {"snes.mapping-unsupported", "header"},
     {"snes.mapping-profile-mismatch", "header"},
     {"snes.reset-vector-invalid", "header"},
-    {"snes.checksum-invalid", "header"},
     {"snes.cartridge-unsupported", "cartridge"},
     {"snes.sram-unsupported", "cartridge"},
     {"snes.sram-type-mismatch", "cartridge"},
@@ -145,6 +146,61 @@ static void fallback_add(char *buffer, size_t capacity, const char *word) {
   }
   if (used + need + 1u > capacity) return;
   memcpy(buffer + used, word, need + 1u);
+}
+
+/* Tool-side checksum fold (Phase 56, HEADER-01). The core records the marker in reserved[], but the admission accessor
+ * is frozen, so the tool recomputes the same normalized-view fold from the file bytes plus the descriptor's source_bytes
+ * and mapping. The tool is not bound by the core codegen rules. Returns 1 only for a declared header whose consistent pair
+ * does not match the fold; an inconsistent or degenerate pair is checksum absent and emits no fallback word. */
+static uint32_t tool_next_pow2(uint32_t n) {
+  uint32_t p = 1u;
+  while (p < n) p <<= 1u;
+  return p;
+}
+
+static uint32_t tool_map_offset(uint32_t index, uint32_t byte_count) {
+  uint32_t mapped = tool_next_pow2(byte_count);
+  uint32_t low = 1u;
+  uint32_t high;
+  uint32_t i;
+  if ((byte_count & (byte_count - 1u)) == 0u) return index & (byte_count - 1u);
+  while ((low << 1u) <= byte_count) low <<= 1u;
+  high = byte_count - low;
+  i = index & (mapped - 1u);
+  if (i < low) return i;
+  return low + ((i - low) & (high - 1u));
+}
+
+static uint32_t tool_checksum_fold(const uint8_t *content, uint32_t content_bytes, uint32_t header_offset) {
+  uint32_t mapped = tool_next_pow2(content_bytes);
+  uint32_t sum = 0u;
+  uint32_t i;
+  for (i = 0u; i < mapped; i++) {
+    uint32_t off = tool_map_offset(i, content_bytes);
+    if (off >= header_offset + 0x1Cu && off < header_offset + 0x20u)
+      sum += (off == header_offset + 0x1Cu || off == header_offset + 0x1Du) ? 0xFFu : 0x00u; /* the 0xFFFF/0x0000 preset */
+    else
+      sum += content[off];
+  }
+  return sum & 0xFFFFu;
+}
+
+static int checksum_mismatch(const superfriendo_admission_info *info, const uint8_t *file, uint32_t file_bytes) {
+  uint32_t content_bytes;
+  uint32_t header_offset;
+  const uint8_t *content;
+  uint32_t complement;
+  uint32_t checksum;
+  if (info->mapping_source != SUPERFRIENDO_ADMISSION_SOURCE_DECLARED) return 0; /* an inferred mapping has no declared header */
+  content_bytes = info->source_bytes;
+  if (content_bytes > file_bytes) return 0;
+  header_offset = info->mapping == 1u ? 0xFFC0u : 0x7FC0u;
+  if (header_offset + 0x20u > content_bytes) return 0;
+  content = file + (file_bytes - content_bytes); /* the copier prefix is not part of the folded view */
+  complement = (uint32_t)content[header_offset + 0x1Cu] | ((uint32_t)content[header_offset + 0x1Du] << 8);
+  checksum = (uint32_t)content[header_offset + 0x1Eu] | ((uint32_t)content[header_offset + 0x1Fu] << 8);
+  if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) return 0;
+  return tool_checksum_fold(content, content_bytes, header_offset) != checksum ? 1 : 0;
 }
 
 static void *admit_alloc(void *ctx, uint32_t bytes) {
@@ -298,25 +354,28 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  /* The content buffer is retained until the fallback builder has run: the checksum fold is recomputed from these bytes
+   * (the accessor is frozen), so it is freed on every exit path below, never immediately after the load. */
   status = superfriendo_load(machine, bytes, size, ADMIT_SEED, &refusal);
-  free(bytes);
-  bytes = NULL;
   if (status == SUPERFRIENDO_UNSUPPORTED) {
     const char *reason = refusal != NULL ? refusal : "none";
     const char *class_name = admission_class(reason);
     if (class_name == NULL) {
       printf("ADMIT profile=%s class=unclassified reason=%s stage=refused-at-load"
              " admitted=none fallback=none mapping=none region=none size=none\n", profile, reason);
+      free(bytes);
       (void)superfriendo_destroy(&machine);
       return 1;
     }
     printf("ADMIT profile=%s class=%s reason=%s stage=refused-at-load"
            " admitted=none fallback=none mapping=none region=none size=none\n", profile, class_name, reason);
+    free(bytes);
     (void)superfriendo_destroy(&machine);
     return 0;
   }
   if (status != SUPERFRIENDO_OK) {
     fprintf(stderr, "superfriendo-admit: load failed status=%s\n", superfriendo_status_name(status));
+    free(bytes);
     (void)superfriendo_destroy(&machine);
     return 1;
   }
@@ -326,6 +385,7 @@ int main(int argc, char **argv) {
     status = superfriendo_advance(machine, ADMIT_ADVANCE_UNITS, &progress);
     if (status != SUPERFRIENDO_OK) {
       fprintf(stderr, "superfriendo-admit: advance failed status=%s\n", superfriendo_status_name(status));
+      free(bytes);
       (void)superfriendo_destroy(&machine);
       return 1;
     }
@@ -337,12 +397,14 @@ int main(int argc, char **argv) {
   if (status != SUPERFRIENDO_OK) {
     fprintf(stderr, "superfriendo-admit: read_admission failed status=%s\n",
             superfriendo_status_name(status));
+    free(bytes);
     (void)superfriendo_destroy(&machine);
     return 1;
   }
   fallback[0] = '\0';
   if (info.region_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED) fallback_add(fallback, sizeof fallback, "ntsc-assumed");
   if (info.mapped_bytes != info.source_bytes) fallback_add(fallback, sizeof fallback, "mirrored");
+  if (checksum_mismatch(&info, bytes, size) != 0) fallback_add(fallback, sizeof fallback, "checksum-mismatch");
   if (size != info.source_bytes) fallback_add(fallback, sizeof fallback, "copier-stripped"); /* file length vs stripped content */
   if (fallback[0] == '\0') memcpy(fallback, "none", 5u);
   printf("ADMIT profile=%s class=none reason=none stage=%s admitted=%s fallback=%s"
@@ -350,6 +412,7 @@ int main(int argc, char **argv) {
          profile, progress.frames > 0u ? "rendered" : "loaded", admitted_word(&info), fallback,
          source_word(info.mapping_source), region_word(info.region_source),
          source_word(info.size_source));
+  free(bytes);
   (void)superfriendo_destroy(&machine);
   return 0;
 }

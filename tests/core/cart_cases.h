@@ -65,9 +65,10 @@ static void cart_expect_both(superfriendo_core_snes *snes, const uint8_t *rom, u
 /* Rows below patch the base header; offsets are file offsets of the base header at 0x7FC0: mode 0x7FD5, type 0x7FD6, size code 0x7FD7, sram 0x7FD8,
  * region 0x7FD9, complement 0x7FDC/0x7FDD, checksum 0x7FDE/0x7FDF, reset 0x7FFC/0x7FFD. Base: mode 0x20, type 0,
  * code 5 (32768), sram 0, region 1, checksum 0x1234 (complement 0xEDCB), reset 0x8000.
- * Order of validate (Phase 55): null, too-small (file size), over-cap (file size), copier strip, shape test on the stripped
- * size, header truncated, ambiguity (>= 64 KiB), mode, type, sram, region (class-based: PAL not-ntsc, UNKNOWN ambiguous),
- * reset, checksum pair, declared size (> 12 invalid, else mismatch against next_pow2(stripped size)). */
+ * Order of validate (Phase 55/56): null, too-small (file size), over-cap (file size), copier strip, shape test on the
+ * stripped size, header truncated, ambiguity (>= 64 KiB), mode, type, sram, region (class-based: PAL not-ntsc, UNKNOWN
+ * ambiguous), reset, checksum marker (metadata: absent / verified / mismatch, never a refusal), declared size (> 12
+ * invalid, else mismatch against next_pow2(stripped size)). */
 static void case_cart_lorom_validate_pin(void) {
   static const struct {
     uint32_t off;
@@ -151,15 +152,16 @@ static void case_cart_lorom_validate_pin(void) {
   img[0x7FFDu] = 0x00u;
   cart_expect_both(snes, img, 0x8000u, "snes.reset-vector-invalid", row++);
 
-  /* checksum pair: complement off by one; checksum 0 with complement FFFF; checksum FFFF with complement 0 */
+  /* checksum pair is metadata (HEADER-01): complement off by one, checksum 0 with complement FFFF, and checksum FFFF with
+   * complement 0 all admit; the pair records checksum absent because it is inconsistent or degenerate */
   cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
   img[0x7FDCu] = 0xCCu; /* complement 0xEDCC, checksum 0x1234: xor = 0xFFF8 */
-  cart_expect_both(snes, img, 0x8000u, "snes.checksum-invalid", row++);
+  cart_expect_both(snes, img, 0x8000u, (const char *)0, row++);
   cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
   cart_put_pair(img, 0x7FC0u, 0x0000u);
-  cart_expect_both(snes, img, 0x8000u, "snes.checksum-invalid", row++);
+  cart_expect_both(snes, img, 0x8000u, (const char *)0, row++);
   cart_put_pair(img, 0x7FC0u, 0xFFFFu);
-  cart_expect_both(snes, img, 0x8000u, "snes.checksum-invalid", row++);
+  cart_expect_both(snes, img, 0x8000u, (const char *)0, row++);
 
   /* precedence pairs */
   cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
@@ -401,7 +403,7 @@ static void case_cart_hirom_validate_accept(void) {
       {0xFFD8u, 0x01u, "snes.sram-unsupported"},
       {0xFFD7u, 0x05u, "snes.declared-size-mismatch"},
       {0xFFD7u, 0x0Du, "snes.declared-size-invalid"},
-      {0xFFDCu, 0xCCu, "snes.checksum-invalid"}, /* complement 0xEDCC against checksum 0x1234 */
+      {0xFFDCu, 0xCCu, (const char *)0}, /* complement 0xEDCC against checksum 0x1234: xor 0xFFF8, metadata -> checksum absent */
       {0xFFFDu, 0x7Fu, "snes.reset-vector-invalid"}, /* reset 0x7F00 */
       {0xFFD9u, 0x02u, "snes.region-not-ntsc"},
       {0xFFD9u, 0x0Du, (const char *)0}, /* declared NTSC above 0x01: the HiROM twin of the LoROM declared arm */
@@ -516,14 +518,16 @@ static void case_cart_admit_descriptor(void) {
   uint32_t i;
   CHECK(img != NULL && snes != NULL);
   cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
-  /* accepted: every field written, sources declared, reserved zero */
+  /* accepted: every field written, sources declared, and the markers from the validator. cart_build writes the pair
+   * 0x1234/0xEDCB, which does not match the folded sum over this CART_FILL image (hand-derived fold 0x7EFD), so the
+   * checksum state is mismatch (2); the declared path records header present (0) and leaves the scores at 0. */
   memset(&desc, 0xA5, sizeof(desc));
   CHECK(superfriendo_core_snes_admit(img, 0x8000u, 0u, 0u, &desc) == (const char *)0);
   CHECK(desc.source_bytes == 0x8000u && desc.mapped_bytes == 0x8000u && desc.mapping == 0u);
   CHECK(desc.mapping_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED &&
         desc.region_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED &&
         desc.size_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED);
-  for (i = 0u; i < 4u; i++) CHECK(desc.reserved[i] == 0u);
+  CHECK(desc.reserved[0] == 2u && desc.reserved[1] == 0u && desc.reserved[2] == 0u && desc.reserved[3] == 0u);
   /* refused: the descriptor is byte-identical (a refusal changes nothing) */
   memset(&desc, 0xA5, sizeof(desc));
   CHECK(strcmp(superfriendo_core_snes_admit(img, 40000u, 0u, 0u, &desc), "snes.size-unsupported-shape") == 0);
@@ -535,7 +539,8 @@ static void case_cart_admit_descriptor(void) {
         snes->cart.admit.mapping == 0u && snes->cart.admit.mapping_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED &&
         snes->cart.admit.region_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED &&
         snes->cart.admit.size_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED);
-  for (i = 0u; i < 4u; i++) CHECK(snes->cart.admit.reserved[i] == 0u);
+  CHECK(snes->cart.admit.reserved[0] == 2u && snes->cart.admit.reserved[1] == 0u && snes->cart.admit.reserved[2] == 0u &&
+        snes->cart.admit.reserved[3] == 0u);
   /* a refused power-on leaves the whole envelope byte-identical, descriptor included */
   memset(snes, 0xA5, sizeof(*snes));
   CHECK(strcmp(superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, 40000u, 0u, 0u),
@@ -843,11 +848,12 @@ static void case_sram_validate_pairs(void) {
   uint8_t *himg = (uint8_t *)malloc(0x10000u);
   superfriendo_core_snes *snes = (superfriendo_core_snes *)malloc(sizeof(superfriendo_core_snes));
   static const uint32_t sizes[5] = {2048u, 4096u, 8192u, 16384u, 32768u};
-  /* one-field twins on the acceptance base: file offset, new value, literal id (same under both profiles) */
+  /* one-field twins on the acceptance base: file offset, new value, literal id (same under both profiles). Row 5 zeroes
+   * the checksum field: the pair becomes inconsistent, which is metadata (HEADER-01), so both profiles accept it. */
   static const uint32_t twin_off[9] = {0x7FD5u, 0x7FD5u, 0x7FD9u, 0x7FD9u, 0x7FFDu, 0x7FDEu, 0x7FD7u, 0x7FD7u, 0x7FD5u};
   static const uint32_t twin_val[9] = {0x10u, 0x21u, 0x12u, 0x02u, 0x00u, 0x00u, 13u, 4u, 0x30u};
   static const char *const twin_id[9] = {"snes.header-missing", "snes.mapping-unsupported", "snes.region-ambiguous",
-                                         "snes.region-not-ntsc", "snes.reset-vector-invalid", "snes.checksum-invalid",
+                                         "snes.region-not-ntsc", "snes.reset-vector-invalid", "",
                                          "snes.declared-size-invalid", "snes.declared-size-mismatch", ""};
   uint32_t i;
   CHECK(img != NULL && base != NULL && himg != NULL && snes != NULL);
@@ -885,7 +891,7 @@ static void case_sram_validate_pairs(void) {
     under_battery = superfriendo_core_snes_validate_cart(img, 0x8000u, 0u, 1u);
     under_confirmed = superfriendo_core_snes_validate_cart(base, 0x8000u, 0u, 0u);
     if (twin_id[i][0] == '\0') {
-      CHECK(under_battery == (const char *)0 && under_confirmed == (const char *)0); /* mode 0x30 stays accepted */
+      CHECK(under_battery == (const char *)0 && under_confirmed == (const char *)0); /* mode 0x30 and checksum-0 rows stay accepted */
     } else {
       CHECK(under_battery != (const char *)0 && strcmp(under_battery, twin_id[i]) == 0);
       CHECK(under_confirmed != (const char *)0 && strcmp(under_confirmed, twin_id[i]) == 0);

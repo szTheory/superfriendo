@@ -36,6 +36,7 @@ cart.lorom-map-unchanged
 cart.hirom-validate-accept
 cart.power-on-cart-fields
 cart.region-class
+cart.checksum-metadata
 cart.size-map
 cart.size-shape
 cart.size-mirror

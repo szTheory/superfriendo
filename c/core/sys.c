@@ -109,6 +109,43 @@ static uint32_t snes_map_offset(uint32_t index, uint32_t byte_count) {
   return low + ((i - low) & (high - 1u));
 }
 
+/* Checksum markers (Phase 56, HEADER-01): the complement/checksum pair is metadata, never a content gate. ABSENT covers
+ * an inconsistent pair and the degenerate 0/0xFFFF field; VERIFIED and MISMATCH compare the folded byte sum with the
+ * declared checksum. Header markers (HEADER-02): PRESENT is 0 so an all-zero descriptor still reads as the declared path. */
+#define SNES_CHECKSUM_ABSENT 0u
+#define SNES_CHECKSUM_VERIFIED 1u
+#define SNES_CHECKSUM_MISMATCH 2u
+#define SNES_HEADER_PRESENT 0u
+#define SNES_HEADER_ABSENT 1u
+
+/* Folded checksum (Phase 56, HEADER-01): sum the normalized next_pow2 view through snes_map_offset with the four pair
+ * bytes substituted by the documented preset (complement 0xFFFF, checksum 0x0000), exactly as tools/gen-cart.c and
+ * tools/gen-size.c build their images (docs/cart-map-sources.md row 12). The stored pair is never read, so the sum is
+ * independent of it. Static and total, no libc, no division, no aggregate copy (the codegen rules in sys.h). */
+static uint32_t snes_checksum_fold(const uint8_t *content, uint32_t content_bytes, uint32_t header_offset) {
+  uint32_t mapped = snes_next_pow2(content_bytes);
+  uint32_t sum = 0u;
+  uint32_t i;
+  for (i = 0u; i < mapped; i++) {
+    uint32_t off = snes_map_offset(i, content_bytes);
+    if (off >= header_offset + 0x1Cu && off < header_offset + 0x20u)
+      sum += (off == header_offset + 0x1Cu || off == header_offset + 0x1Du) ? 0xFFu : 0x00u; /* the 0xFFFF/0x0000 preset */
+    else
+      sum += content[off];
+  }
+  return sum & 0xFFFFu;
+}
+
+/* The checksum marker for one declared header: absent for an inconsistent pair or a 0/0xFFFF field, otherwise verified
+ * when the fold equals the declared checksum and mismatch when it does not. Never a refusal. */
+static uint32_t snes_checksum_state(const uint8_t *content, uint32_t content_bytes, uint32_t header_offset) {
+  uint32_t complement = (uint32_t)content[header_offset + 0x1Cu] | ((uint32_t)content[header_offset + 0x1Du] << 8);
+  uint32_t checksum = (uint32_t)content[header_offset + 0x1Eu] | ((uint32_t)content[header_offset + 0x1Fu] << 8);
+  if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) return SNES_CHECKSUM_ABSENT;
+  if (snes_checksum_fold(content, content_bytes, header_offset) == checksum) return SNES_CHECKSUM_VERIFIED;
+  return SNES_CHECKSUM_MISMATCH;
+}
+
 #include "bus.inc"
 
 void superfriendo_core_sys_init(superfriendo_core_sys *s) {
@@ -438,9 +475,12 @@ static uint32_t snes_region_class(uint32_t code) {
 }
 
 /* HiROM validation order (profile-bound): null, size rules (too small, over cap), copier strip, shape test on the
- * stripped size, truncated, ambiguity, mode, type, sram, region, reset, checksum, declared size against the next power
- * of two. Every header read uses the stripped content at 0xFFC0. */
-static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) {
+ * stripped size, truncated, ambiguity, mode, type, sram, region, reset, checksum marker, declared size against the next
+ * power of two. Every header read uses the stripped content at 0xFFC0. The five trailing pointers are the internal
+ * out-parameter set (Phase 56): each is nullable and is filled only on acceptance; this plan fills the checksum and
+ * header markers and leaves the inference scores and the inferred flag at 0. */
+static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count, uint32_t *checksum_state,
+                                       uint32_t *header_state, uint32_t *lo_score, uint32_t *hi_score, uint32_t *inferred) {
   uint32_t content_bytes;
   const uint8_t *content;
   uint32_t mode;
@@ -449,6 +489,7 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) 
   uint32_t reset;
   uint32_t complement;
   uint32_t checksum;
+  uint32_t checksum_value;
   uint64_t declared_bytes;
   if (rom == (const uint8_t *)0) return "snes.null-content";
   if (byte_count < SUPERFRIENDO_SNES_ROM_MIN_BYTES) return "snes.size-too-small";
@@ -476,17 +517,29 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) 
   if (reset < 0x8000u) return "snes.reset-vector-invalid";
   complement = snes_word_le(content, SNES_HIROM_HEADER + 0x1Cu);
   checksum = snes_word_le(content, SNES_HIROM_HEADER + 0x1Eu);
-  if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) return "snes.checksum-invalid";
+  /* HEADER-01: the pair is metadata. A consistent pair records verified/mismatch against the folded sum; an inconsistent
+   * or 0/0xFFFF field records absent. Never a refusal. */
+  if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) checksum_value = SNES_CHECKSUM_ABSENT;
+  else if (snes_checksum_fold(content, content_bytes, SNES_HIROM_HEADER) == checksum) checksum_value = SNES_CHECKSUM_VERIFIED;
+  else checksum_value = SNES_CHECKSUM_MISMATCH;
   rom_size = content[SNES_HIROM_HEADER + 0x17u];
   if (rom_size > 12u) return "snes.declared-size-invalid";
   declared_bytes = (uint64_t)1u << (rom_size + 10u);
   if (declared_bytes != (uint64_t)snes_next_pow2(content_bytes)) return "snes.declared-size-mismatch";
+  if (checksum_state != (uint32_t *)0) *checksum_state = checksum_value;
+  if (header_state != (uint32_t *)0) *header_state = SNES_HEADER_PRESENT;
+  if (lo_score != (uint32_t *)0) *lo_score = 0u;
+  if (hi_score != (uint32_t *)0) *hi_score = 0u;
+  if (inferred != (uint32_t *)0) *inferred = 0u;
   return (const char *)0;
 }
 
 /* The LoROM validator. allow_sram 0 is the confirmed s0-ntsc-lorom acceptance set, byte for byte (pin: cart.lorom-validate-pin);
- * allow_sram 1 is the battery profile s0-ntsc-lorom-sram (core and facade only, not G4-confirmed). */
-static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, uint32_t allow_sram) {
+ * allow_sram 1 is the battery profile s0-ntsc-lorom-sram (core and facade only, not G4-confirmed). The five trailing pointers
+ * are the internal out-parameter set (Phase 56): each is nullable and filled only on acceptance (checksum and header markers
+ * filled, the inference scores and the inferred flag left at 0 in this plan). */
+static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, uint32_t allow_sram, uint32_t *checksum_state,
+                                       uint32_t *header_state, uint32_t *lo_score, uint32_t *hi_score, uint32_t *inferred) {
   uint32_t content_bytes;
   const uint8_t *content;
   uint32_t mode;
@@ -495,6 +548,7 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
   uint32_t reset;
   uint32_t complement;
   uint32_t checksum;
+  uint32_t checksum_value;
   uint64_t declared_bytes;
   if (rom == (const uint8_t *)0) return "snes.null-content";
   if (byte_count < SUPERFRIENDO_SNES_ROM_MIN_BYTES) return "snes.size-too-small";
@@ -530,16 +584,25 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
   if (reset < 0x8000u) return "snes.reset-vector-invalid";
   complement = snes_word_le(content, 0x7FDCu);
   checksum = snes_word_le(content, 0x7FDEu);
-  if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) return "snes.checksum-invalid";
+  /* HEADER-01: the pair is metadata. A consistent pair records verified/mismatch against the folded sum; an inconsistent
+   * or 0/0xFFFF field records absent. Never a refusal. */
+  if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) checksum_value = SNES_CHECKSUM_ABSENT;
+  else if (snes_checksum_fold(content, content_bytes, 0x7FC0u) == checksum) checksum_value = SNES_CHECKSUM_VERIFIED;
+  else checksum_value = SNES_CHECKSUM_MISMATCH;
   rom_size = content[0x7FD7u];
   if (rom_size > 12u) return "snes.declared-size-invalid";
   declared_bytes = (uint64_t)1u << (rom_size + 10u);
   if (declared_bytes != (uint64_t)snes_next_pow2(content_bytes)) return "snes.declared-size-mismatch";
+  if (checksum_state != (uint32_t *)0) *checksum_state = checksum_value;
+  if (header_state != (uint32_t *)0) *header_state = SNES_HEADER_PRESENT;
+  if (lo_score != (uint32_t *)0) *lo_score = 0u;
+  if (hi_score != (uint32_t *)0) *hi_score = 0u;
+  if (inferred != (uint32_t *)0) *inferred = 0u;
   return (const char *)0;
 }
 
 const char *superfriendo_core_snes_validate(const uint8_t *rom, uint32_t byte_count) {
-  return snes_validate_lorom(rom, byte_count, 0u);
+  return snes_validate_lorom(rom, byte_count, 0u, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0);
 }
 
 /* One pure admission decision (Phase 53, ADMIT-01). A dispatcher over the two unchanged validators: the exact four-way
@@ -552,11 +615,21 @@ const char *superfriendo_core_snes_admit(const uint8_t *rom, uint32_t byte_count
   uint32_t content_bytes;
   const uint8_t *content;
   uint32_t region_class;
-  if (mapping == 0u && sram_allowed == 0u) refusal = superfriendo_core_snes_validate(rom, byte_count);
-  else if (mapping == 0u && sram_allowed == 1u) refusal = snes_validate_lorom(rom, byte_count, 1u); /* battery profile */
+  /* The internal out-parameter set (Phase 56): five scalar pointers, never an address-taken struct. The pointers target
+   * the caller's descriptor fields, not core locals: an address-taken local forces a stack frame and the wasm32 core
+   * object would import __stack_pointer (checks/wasm-core-object.sh). The declared LoROM paths pass the pointers directly
+   * (not through the NULL-passing wrapper) so the descriptor records the markers the validator computed. */
+  uint32_t *checksum_out = (out != (superfriendo_core_admission *)0) ? &out->reserved[0] : (uint32_t *)0;
+  uint32_t *header_out = (out != (superfriendo_core_admission *)0) ? &out->reserved[1] : (uint32_t *)0;
+  uint32_t *lo_out = (out != (superfriendo_core_admission *)0) ? &out->reserved[2] : (uint32_t *)0;
+  uint32_t *hi_out = (out != (superfriendo_core_admission *)0) ? &out->reserved[3] : (uint32_t *)0;
+  if (mapping == 0u && sram_allowed == 0u)
+    refusal = snes_validate_lorom(rom, byte_count, 0u, checksum_out, header_out, lo_out, hi_out, (uint32_t *)0);
+  else if (mapping == 0u && sram_allowed == 1u)
+    refusal = snes_validate_lorom(rom, byte_count, 1u, checksum_out, header_out, lo_out, hi_out, (uint32_t *)0);
   else if (mapping != 1u || sram_allowed > 1u) refusal = "snes.mapping-unsupported";
   else {
-    refusal = snes_validate_hirom(rom, byte_count);
+    refusal = snes_validate_hirom(rom, byte_count, checksum_out, header_out, lo_out, hi_out, (uint32_t *)0);
     if (refusal == (const char *)0 && sram_allowed != 0u) refusal = "snes.sram-unsupported"; /* permanent: HiROM gets no cartridge RAM in this phase */
   }
   if (refusal != (const char *)0) return refusal;
@@ -574,10 +647,8 @@ const char *superfriendo_core_snes_admit(const uint8_t *rom, uint32_t byte_count
     out->region_source = (region_class == SNES_REGION_DECLARED_NTSC) ? SUPERFRIENDO_ADMISSION_SOURCE_DECLARED
                                                                     : SUPERFRIENDO_ADMISSION_SOURCE_INFERRED;
     out->size_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
-    out->reserved[0] = 0u;
-    out->reserved[1] = 0u;
-    out->reserved[2] = 0u;
-    out->reserved[3] = 0u;
+    /* reserved[0] (checksum state), reserved[1] (header state), reserved[2]/reserved[3] (inference scores, 0 in this
+     * plan) were written by the validator through the out-parameter set on acceptance. */
   }
   return (const char *)0;
 }
