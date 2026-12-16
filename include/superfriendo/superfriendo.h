@@ -346,8 +346,8 @@ superfriendo_status superfriendo_read_fault(const superfriendo_machine *m, super
  * `mapping` is the effective SUPERFRIENDO_CART_MAPPING_* id. `mapping_source`, `region_source` and `size_source` are one
  * SUPERFRIENDO_ADMISSION_SOURCE_* value each. `out` must be non-NULL (INVALID_ARGUMENT, nothing written); L0 is
  * UNSUPPORTED; before load is BAD_STATE. The call changes no state, allocates nothing and calls no allocator hook. The
- * record is never serialized: it is not part of a snapshot and is zeroed by init, by register recovery and by
- * superfriendo_restore. It is a property of the model, not a hardware measurement. Fixed-width fields only. */
+ * record is never serialized: it is not part of a snapshot, a successful load fills it, and superfriendo_restore zeroes it.
+ * It is a property of the model, not a hardware measurement. Fixed-width fields only. */
 #define SUPERFRIENDO_ADMISSION_SOURCE_NONE 0u
 #define SUPERFRIENDO_ADMISSION_SOURCE_DECLARED 1u
 #define SUPERFRIENDO_ADMISSION_SOURCE_INFERRED 2u
