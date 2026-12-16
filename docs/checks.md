@@ -2713,8 +2713,12 @@ generated images under `fixtures/s0-source/run-a` and three one-byte mutations o
 a same-class, different-reason pair), asserts the admitted fold on every emitted line (`admission.admitted-fold`),
 diffs the tool table against every `return "snes...."` literal of `c/core/sys.c` in both directions
 (`admission.completeness`), and requires every class, stage and source-word name in `docs/admission.md`
-(`admission.doc`). `--control` alters the non-power-of-two expected class to `region` and requires the
-comparison to fail with `admission.taxonomy-control`.
+(`admission.doc`). `--control` re-points the `pass-7fd6.sfc` cartridge expectation to
+`class=content-size reason=snes.size-over-cap`, requires the comparison to fail with
+`FAIL-REASON: admission.class-mismatch`, prints `admission.taxonomy-control-detected` and exits 1 when the
+altered class is detected, and prints `admission.taxonomy-control-missed` (also exit 1) when nothing was
+detected, when the rejection is not `admission.class-mismatch`, or when the unaltered line does not match
+(the stuck-on probe).
 
 Privacy. The tool reads only the file named by `--content`, prints no path and writes nothing; the check never
 reads an owner ROM, save, path or capture. This is model-level admission evidence, not a compatibility,

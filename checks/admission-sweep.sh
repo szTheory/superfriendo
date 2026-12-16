@@ -23,9 +23,10 @@
 # prints admission.class-mismatch or admission.stage-mismatch; a tool failure prints admission.run.
 # `--control` runs the pass-7fd6.sfc cartridge image (real class=cartridge reason=snes.cartridge-unsupported)
 # with its expected class altered to content-size reason=snes.size-over-cap and requires the comparison to fail
-# with FAIL-REASON: admission.class-mismatch, so a bare non-zero exit is not detection. It prints
-# FAIL-REASON: admission.taxonomy-control-detected and exits 1 when the altered class is detected as a class
-# mismatch, and FAIL-REASON: admission.taxonomy-control-missed (also exit 1) otherwise.
+# with FAIL-REASON: admission.class-mismatch, so a bare non-zero exit is not detection. A stuck-on probe then
+# requires the same image with its real expectation to match exactly, so a detector that rejects everything also
+# fails. It prints FAIL-REASON: admission.taxonomy-control-detected and exits 1 only when both hold, and
+# FAIL-REASON: admission.taxonomy-control-missed (also exit 1) otherwise.
 # Needs CHECK_OUT/consumer-build/superfriendo-admit and the five images under
 # CHECK_OUT/fixtures/s0-source/run-a (exit 2 otherwise). The tool reads only the files given to it,
 # prints no path and writes nothing; this script writes only its own mktemp directory. Never enables
@@ -130,6 +131,14 @@ if [ "$CONTROL" = 1 ]; then
   fi
   if ! grep -q '^FAIL-REASON: admission.class-mismatch' "$T/control.out"; then
     echo "FAIL-REASON: admission.taxonomy-control-missed the rejection was not admission.class-mismatch"
+    exit 1
+  fi
+  # Stuck-on probe: a detector that rejects everything is not detection. The same image with its real
+  # expectation must still match exactly, or the control is folded into the missed branch.
+  if ! check_line "$T/pass-7fd6.sfc" \
+      "ADMIT profile=s0-ntsc-lorom class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" \
+      > "$T/control-real.out" 2>&1; then
+    echo "FAIL-REASON: admission.taxonomy-control-missed the unaltered line did not match (detector is stuck-on)"
     exit 1
   fi
   echo "FAIL-REASON: admission.taxonomy-control-detected the altered cartridge class (content-size) was detected as a class mismatch"
