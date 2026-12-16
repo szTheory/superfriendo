@@ -1227,6 +1227,9 @@ static uint32_t snes_ppu_bg1_color(const superfriendo_core_sys *s, uint32_t x, u
  * 6 BG2 low, 7 BG2 high, 8 BG3 low, 9 BG3 high; row selected by BGMODE bit 3. */
 static const uint8_t k_m1_rank[2][10] = {{2u, 4u, 7u, 10u, 6u, 9u, 5u, 8u, 1u, 3u},
                                          {2u, 3u, 6u, 9u, 5u, 8u, 4u, 7u, 1u, 10u}};
+/* Modes 2-5 BG-only ranks (higher is nearer), indexed 4 + bg * 2 + the tile priority bit: BG1 high 10, BG2 high
+ * 8, BG1 low 6, BG2 low 4. The four OBJ rows are reserved for Phase 60 and are not candidates in this phase. */
+static const uint8_t k_mode2345_rank[8] = {5u, 7u, 9u, 12u, 6u, 10u, 4u, 8u};
 /* OBJ sizes by OBSEL bits 7:5: width and height of the small and the large size. */
 static const uint8_t k_obj_w[8][2] = {{8u, 16u}, {8u, 32u}, {8u, 64u}, {16u, 32u},
                                       {16u, 64u}, {32u, 64u}, {16u, 32u}, {16u, 32u}};
@@ -1424,51 +1427,15 @@ static uint32_t snes_win_masked(const superfriendo_core_sys *s, uint32_t x, uint
  * shows the pixel at the block's top-left corner. size is always 1..16, so the modulo is safe. */
 static uint32_t snes_mosaic_origin(uint32_t v, uint32_t size) { return v - (v % size); }
 
-/* Mode-1 compose: the winning CGRAM index for screen (0 main from TM and TMW, 1 sub from TS and TSW) at x, y.
- * The result is the CGRAM index in bits 7:0 and the source in bits 10:8: 0..2 BG1-BG3, 4 OBJ, 5 backdrop (no address-taken
- * locals: the core object must not need a WASM stack pointer). Windows remove a layer pixel before the priority
- * comparison. Mosaic is a model rule: for an enabled layer the BG fetch (scroll, map wrap, tile, flip, palette and
- * the tile-priority bit) is evaluated at the block origin, while the window and the priority comparison stay at the
- * actual pixel; OBJ is never mosaicked. */
+/* The ranked BG compose loop for modes 1-4; defined after the per-mode fetches and compositors below. */
+static uint32_t snes_compose_ranked(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen,
+                                    uint32_t mode);
+
+/* Mode-1 compose: delegates to the ranked loop at mode 1, keeping k_m1_rank[prio3] (BGMODE bit 3 selects the
+ * row), the per-layer mosaic and the Mode 1 OBJ candidate. See snes_compose_ranked for the packed result, the
+ * mosaic origin rule and the window rule. */
 static uint32_t snes_m1_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
-  uint32_t prio3 = (s->snes_ppu_bgmode >> 3) & 1u;
-  uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
-  uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;
-  uint32_t best_rank = 0u;
-  uint32_t best_index = 0u;
-  uint32_t best_layer = 5u;
-  uint32_t bg;
-  uint32_t rank;
-  /* BGMODE bits 4-6 independently select 16x16 for BG1-BG3; an unset bit leaves that layer at 8x8 and
-   * bit 7 has no Mode 1 effect (BG4 is not drawn). This compositor is reached only for mode 1. */
-  for (bg = 0u; bg < 3u; bg++) {
-    uint32_t p;
-    uint32_t fx = x;
-    uint32_t fy = y;
-    if ((enable & (1u << bg)) == 0u) continue;
-    if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {
-      fx = snes_mosaic_origin(x, msize);
-      fy = snes_mosaic_origin(y, msize);
-    }
-    p = (s->snes_ppu_bgmode & (0x10u << bg)) != 0u ? snes_m1_bg_pixel16(s, bg, fx, fy)
-                                                   : snes_m1_bg_pixel(s, bg, fx, fy);
-    if (p == 0u || snes_win_masked(s, x, bg, screen) != 0u) continue;
-    rank = k_m1_rank[prio3][4u + bg * 2u + (p >> 8)];
-    if (rank > best_rank) {
-      best_rank = rank;
-      best_index = p & 0xFFu;
-      best_layer = bg;
-    }
-  }
-  if ((enable & 0x10u) != 0u && s->snes_line_obj_color[x] != 0u && snes_win_masked(s, x, 4u, screen) == 0u) {
-    rank = k_m1_rank[prio3][s->snes_line_obj_prio[x] & 3u];
-    if (rank > best_rank) {
-      best_rank = rank;
-      best_index = s->snes_line_obj_color[x];
-      best_layer = 4u;
-    }
-  }
-  return best_index | (best_layer << 8);
+  return snes_compose_ranked(s, x, y, screen, 1u);
 }
 
 /* ---- plan 09-03: mode 7 BG1 (PPU-04) ----
@@ -1658,31 +1625,11 @@ static uint32_t snes_m2_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
   return palette * 16u + pixel | (((entry >> 13) & 1u) << 8);
 }
 
-/* Mode 2 compose over BG1 and BG2 only (OBJ is not rendered in modes 2-3 this phase). Rank from the documented
- * Mode 2 order with OBJ omitted: BG1 priority 1 = 4, BG2 priority 1 = 3, BG1 priority 0 = 2, BG2 priority 0 = 1;
- * a higher rank wins and a tie keeps the lower layer. No colour math here; snes_m1_color applies it. */
+/* Mode 2 compose over BG1 and BG2 only (OBJ is not rendered in modes 2-4 this phase): delegates to the ranked
+ * loop at mode 2, whose k_mode2345_rank BG rows give the documented order BG1.1 > BG2.1 > BG1.0 > BG2.0.
+ * No colour math here; snes_apply_color applies it. */
 static uint32_t snes_m2_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
-  uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
-  uint32_t best_rank = 0u;
-  uint32_t best_index = 0u;
-  uint32_t best_layer = 5u;
-  uint32_t bg;
-  for (bg = 0u; bg < 2u; bg++) {
-    uint32_t p;
-    uint32_t prio;
-    uint32_t rank;
-    if ((enable & (1u << bg)) == 0u) continue;
-    p = snes_m2_bg_pixel(s, bg, x, y);
-    if (p == 0u || snes_win_masked(s, x, bg, screen) != 0u) continue;
-    prio = (p >> 8) & 1u;
-    rank = bg == 0u ? (prio != 0u ? 4u : 2u) : (prio != 0u ? 3u : 1u);
-    if (rank > best_rank) {
-      best_rank = rank;
-      best_index = p & 0xFFu;
-      best_layer = bg;
-    }
-  }
-  return best_index | (best_layer << 8);
+  return snes_compose_ranked(s, x, y, screen, 2u);
 }
 
 /* ---- plan 45-01: Mode 3 BG1 8bpp and BG2 4bpp (MODE-02) ----
@@ -1730,32 +1677,11 @@ static uint32_t snes_m3_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
   return palette * 16u + pixel | (((entry >> 13) & 1u) << 8);
 }
 
-/* Mode 3 compose over BG1 and BG2 with the same TM/TS, window and rank rules as snes_m2_compose. BG1 keeps the
- * map palette group in bits 11-13; the packed result is index | layer << 8 | group << 11 (group 0 for BG2). */
+/* Mode 3 compose over BG1 and BG2: delegates to the ranked loop at mode 3 with the same TM/TS, window and rank
+ * rules as mode 2. BG1 keeps the map palette group in bits 11-13; the packed result is
+ * index | layer << 8 | group << 11 (group 0 for BG2). */
 static uint32_t snes_m3_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
-  uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
-  uint32_t best_rank = 0u;
-  uint32_t best_index = 0u;
-  uint32_t best_layer = 5u;
-  uint32_t best_group = 0u;
-  uint32_t bg;
-  for (bg = 0u; bg < 2u; bg++) {
-    uint32_t p;
-    uint32_t prio;
-    uint32_t rank;
-    if ((enable & (1u << bg)) == 0u) continue;
-    p = snes_m3_bg_pixel(s, bg, x, y);
-    if (p == 0u || snes_win_masked(s, x, bg, screen) != 0u) continue;
-    prio = (p >> 8) & 1u;
-    rank = bg == 0u ? (prio != 0u ? 4u : 2u) : (prio != 0u ? 3u : 1u);
-    if (rank > best_rank) {
-      best_rank = rank;
-      best_index = p & 0xFFu;
-      best_layer = bg;
-      best_group = bg == 0u ? ((p >> 11) & 7u) : 0u;
-    }
-  }
-  return best_index | (best_layer << 8) | (best_group << 11);
+  return snes_compose_ranked(s, x, y, screen, 3u);
 }
 
 /* ---- plan 46-01: Mode 4 BG1 8bpp/direct colour and BG2 2bpp with the single-row offset-per-tile model (MODE-03) ----
@@ -1822,30 +1748,77 @@ static uint32_t snes_m4_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
   return palette * 4u + pixel | (((entry >> 13) & 1u) << 8);
 }
 
-/* Mode 4 compose over BG1 and BG2 with the same TM/TS, window and rank rules as snes_m2_compose. BG1 keeps the
- * map palette group in bits 11-13; the packed result is index | layer << 8 | group << 11 (group 0 for BG2).
- * No OBJ in mode 4 this phase. */
+/* Mode 4 compose over BG1 and BG2: delegates to the ranked loop at mode 4 with the same TM/TS, window and rank
+ * rules as mode 2. BG1 keeps the map palette group in bits 11-13; the packed result is
+ * index | layer << 8 | group << 11 (group 0 for BG2). No OBJ in mode 4 this phase. */
 static uint32_t snes_m4_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
+  return snes_compose_ranked(s, x, y, screen, 4u);
+}
+
+/* The per-mode BG fetch dispatcher: a switch, never a function pointer. Mode 1 keeps its 8x8/16x16 pair (BGMODE
+ * bits 4-6); modes 2-4 keep their offset-per-tile fetches. */
+static uint32_t snes_bg_pixel_mode(const superfriendo_core_sys *s, uint32_t mode, uint32_t bg, uint32_t x,
+                                   uint32_t y) {
+  switch (mode) {
+    case 2u: return snes_m2_bg_pixel(s, bg, x, y);
+    case 3u: return snes_m3_bg_pixel(s, bg, x, y);
+    case 4u: return snes_m4_bg_pixel(s, bg, x, y);
+    default: break;
+  }
+  return (s->snes_ppu_bgmode & (0x10u << bg)) != 0u ? snes_m1_bg_pixel16(s, bg, x, y)
+                                                   : snes_m1_bg_pixel(s, bg, x, y);
+}
+
+/* One ranked BG loop for modes 1-4 (D-01): the winning CGRAM index in bits 7:0, the source layer in bits 10:8
+ * (0..2 BG1-BG3, 4 OBJ, 5 backdrop) and the Mode 3/4 BG1 map-palette group in bits 13:11. Mode 1 keeps
+ * k_m1_rank[prio3], BGMODE bits 4-6 for 16x16 BG1-BG3 and its OBJ candidate; modes 2-4 use the BG-only
+ * k_mode2345_rank rows with two layers and no OBJ this phase (Phase 60 removes that gate). Windows remove a
+ * layer pixel before the priority comparison. Mosaic is a model rule: for a mosaicked layer the BG fetch
+ * (scroll, map wrap, tile, flip, palette and the tile-priority bit) is evaluated at the block origin, while the
+ * window and the priority comparison stay at the actual pixel; OBJ is never mosaicked. No address-taken locals:
+ * the core object must not need a WASM stack pointer. */
+static uint32_t snes_compose_ranked(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen,
+                                    uint32_t mode) {
+  uint32_t prio3 = (s->snes_ppu_bgmode >> 3) & 1u;
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
+  uint32_t bg_count = mode == 1u ? 3u : 2u;
+  uint32_t mosaic_mask = mode == 1u ? 0x07u : 0x00u;
+  uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;
   uint32_t best_rank = 0u;
   uint32_t best_index = 0u;
   uint32_t best_layer = 5u;
   uint32_t best_group = 0u;
   uint32_t bg;
-  for (bg = 0u; bg < 2u; bg++) {
+  uint32_t rank;
+  for (bg = 0u; bg < bg_count; bg++) {
     uint32_t p;
-    uint32_t prio;
-    uint32_t rank;
+    uint32_t fx = x;
+    uint32_t fy = y;
     if ((enable & (1u << bg)) == 0u) continue;
-    p = snes_m4_bg_pixel(s, bg, x, y);
+    if ((mosaic_mask & (1u << bg)) != 0u) {
+      if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {
+        fx = snes_mosaic_origin(x, msize);
+        fy = snes_mosaic_origin(y, msize);
+      }
+    }
+    p = snes_bg_pixel_mode(s, mode, bg, fx, fy);
     if (p == 0u || snes_win_masked(s, x, bg, screen) != 0u) continue;
-    prio = (p >> 8) & 1u;
-    rank = bg == 0u ? (prio != 0u ? 4u : 2u) : (prio != 0u ? 3u : 1u);
+    rank = mode == 1u ? k_m1_rank[prio3][4u + bg * 2u + ((p >> 8) & 1u)]
+                      : k_mode2345_rank[4u + bg * 2u + ((p >> 8) & 1u)];
     if (rank > best_rank) {
       best_rank = rank;
       best_index = p & 0xFFu;
       best_layer = bg;
-      best_group = bg == 0u ? ((p >> 11) & 7u) : 0u;
+      best_group = ((mode == 3u || mode == 4u) && bg == 0u) ? ((p >> 11) & 7u) : 0u;
+    }
+  }
+  if (mode == 1u && (enable & 0x10u) != 0u && s->snes_line_obj_color[x] != 0u &&
+      snes_win_masked(s, x, 4u, screen) == 0u) {
+    rank = k_m1_rank[prio3][s->snes_line_obj_prio[x] & 3u];
+    if (rank > best_rank) {
+      best_rank = rank;
+      best_index = s->snes_line_obj_color[x];
+      best_layer = 4u;
     }
   }
   return best_index | (best_layer << 8) | (best_group << 11);
@@ -2042,12 +2015,11 @@ static uint32_t snes_cm_chan(uint32_t m, uint32_t o, uint32_t sub, uint32_t half
   return (uint32_t)v;
 }
 
-/* Main-screen pixel with colour math applied (brightness is applied later by the caller, R-C6). Direct colour
- * (CGWSEL bit 0) is a pixel-to-RGB conversion applied before math, scoped to 256-colour BG1 in modes 3, 4 and 7
- * (fullsnes). Modes 3 and 4 BG1 pack the map palette group in bits 11-13, so the layer field is masked to three
- * bits. */
-static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
-  uint32_t packed = snes_compose(s, x, y, 0u);
+/* Colour math for one main-screen composite (D-03): direct colour, the sub or fixed operand, clip/prevent, half
+ * and the per-channel clamp. Brightness is applied later by the caller (R-C6). Direct colour (CGWSEL bit 0) is
+ * a pixel-to-RGB conversion applied before math, scoped to 256-colour BG1 in modes 3, 4 and 7 (fullsnes). Modes
+ * 3 and 4 BG1 pack the map palette group in bits 11-13, so the layer field is masked to three bits. */
+static uint32_t snes_apply_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t packed) {
   uint32_t layer = (packed >> 8) & 7u;
   uint32_t idx = packed & 0xFFu;
   uint32_t cgwsel = s->snes_ppu_cgwsel;
@@ -2088,14 +2060,19 @@ static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32
   return out;
 }
 
+/* Main-screen pixel with colour math applied (brightness is applied later by the caller, R-C6). */
+static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
+  return snes_apply_color(s, x, y, snes_compose(s, x, y, 0u));
+}
+
 /* plan 46-01: one hires output pixel (Mode 5, or SETINI bit 3 pseudo-hires in modes 1-4). Model column x is
  * hires column x, the source column is x>>1, and the screen parity is even = sub, odd = main. The sub screen is
  * the TS composite and the main screen the TM composite, so the de-interleaved output carries both. Direct colour
  * follows snes_m1_color's gate (modes 3, 4 and 7, layer 0) with the same map palette group. Mode 6 (plan 51-02)
  * applies the documented hires colour math to the odd (main) pixel only: it is the main-screen target at the
- * source column, so snes_m1_color gives it the sub-screen composite operand when CGWSEL bit 1 is set (otherwise
+ * source column, so snes_apply_color gives it the sub-screen composite operand when CGWSEL bit 1 is set (otherwise
  * the fixed colour) and its per-channel add/subtract, half, clip/prevent and clamp rules; the even (sub) pixel
- * keeps the raw sub composite. Mode 5 and pseudo-hires keep the raw path (the sub screen there is the
+ * keeps the raw sub composite. The composition is done once here and the math applied once, never recomposed. Mode 5 and pseudo-hires keep the raw path (the sub screen there is the
  * interleaved second layer, not a colour-math operand). The ares both-parity blend with its one-pixel lag and
  * the wiki "not practical" note are stated not_tested alternatives. */
 static uint32_t snes_hires_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
@@ -2108,7 +2085,7 @@ static uint32_t snes_hires_color(const superfriendo_core_sys *s, uint32_t x, uin
   uint32_t mode = s->snes_ppu_bgmode & 7u;
   uint32_t direct = ((mode == 7u || mode == 3u || mode == 4u) && (cgwsel & 1u) != 0u) ? 1u : 0u;
   uint32_t group = ((mode == 3u || mode == 4u) && layer == 0u) ? ((packed >> 11) & 7u) : 0u;
-  if (mode == 6u && screen == 0u) return snes_m1_color(s, src, y);
+  if (mode == 6u && screen == 0u) return snes_apply_color(s, src, y, packed);
   return (direct != 0u && layer == 0u) ? snes_direct_color(idx, group) : snes_cgram_color(s, idx);
 }
 
