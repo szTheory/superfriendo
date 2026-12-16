@@ -18,11 +18,12 @@
  * declared iff mapping, region and size are all declared, inferred iff any is inferred, otherwise
  * none (a refusal, which carries no descriptor). fallback is a closed set, currently none or an
  * ordered comma-joined subset of ntsc-assumed, mapping-inferred, header-inferred, mirrored,
- * checksum-mismatch and copier-stripped; ntsc-assumed, mirrored, checksum-mismatch and copier-stripped
- * are emitted today. checksum-mismatch is recomputed here from the file bytes because the admission
- * accessor is frozen and does not carry the core's checksum marker (Phase 56, HEADER-01). mapping,
- * region and size here are source words (declared, inferred or none), not the
- * descriptor's effective mapping id; an inferred region is always the NTSC assumption, so it prints
+ * checksum-mismatch and copier-stripped; all six are emitted today. checksum-mismatch is recomputed
+ * here from the file bytes because the admission accessor is frozen and does not carry the core's
+ * checksum marker (Phase 56, HEADER-01); it is never emitted on a headerless admission, where the
+ * marker is not applicable. mapping is a source word: declared, inferred-lorom, inferred-hirom or
+ * none (Phase 56, HEADER-03 names the inferred mapping); region and size are source words (declared,
+ * inferred or none), and an inferred region is always the NTSC assumption, so it prints
  * inferred-ntsc. A refusal prints the fixed tail
  *   admitted=none fallback=none mapping=none region=none size=none
  * so a later refusal-to-admission flip changes values, not line shape.
@@ -114,6 +115,16 @@ static const char *source_word(uint32_t source) {
 static const char *region_word(uint32_t source) {
   if (source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED) return "declared";
   if (source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED) return "inferred-ntsc";
+  return "none";
+}
+
+/* The mapping-specific rendering of a source word (Phase 56, HEADER-03): a headerless admission infers which
+ * of the two supported mappings the content is, so an inferred mapping names it (inferred-lorom when the
+ * descriptor mapping is LoROM, inferred-hirom when HiROM). A declared mapping keeps the generic word. */
+static const char *mapping_word(const superfriendo_admission_info *info) {
+  if (info->mapping_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED) return "declared";
+  if (info->mapping_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED)
+    return info->mapping == 1u ? "inferred-hirom" : "inferred-lorom";
   return "none";
 }
 
@@ -403,6 +414,13 @@ int main(int argc, char **argv) {
   }
   fallback[0] = '\0';
   if (info.region_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED) fallback_add(fallback, sizeof fallback, "ntsc-assumed");
+  /* A headerless admission infers the mapping (and the whole absent header, so region and size too): the ordered
+   * fallback names both the mapping inference and the absent header. The checksum marker is not applicable without a
+   * header, so checksum_mismatch() returns 0 and no checksum-mismatch word is emitted. */
+  if (info.mapping_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED) {
+    fallback_add(fallback, sizeof fallback, "mapping-inferred");
+    fallback_add(fallback, sizeof fallback, "header-inferred");
+  }
   if (info.mapped_bytes != info.source_bytes) fallback_add(fallback, sizeof fallback, "mirrored");
   if (checksum_mismatch(&info, bytes, size) != 0) fallback_add(fallback, sizeof fallback, "checksum-mismatch");
   if (size != info.source_bytes) fallback_add(fallback, sizeof fallback, "copier-stripped"); /* file length vs stripped content */
@@ -410,7 +428,7 @@ int main(int argc, char **argv) {
   printf("ADMIT profile=%s class=none reason=none stage=%s admitted=%s fallback=%s"
          " mapping=%s region=%s size=%s\n",
          profile, progress.frames > 0u ? "rendered" : "loaded", admitted_word(&info), fallback,
-         source_word(info.mapping_source), region_word(info.region_source),
+         mapping_word(&info), region_word(info.region_source),
          source_word(info.size_source));
   free(bytes);
   (void)superfriendo_destroy(&machine);

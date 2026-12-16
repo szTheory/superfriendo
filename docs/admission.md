@@ -21,7 +21,7 @@ core id that is not classified, or a stale table row, fails.
 |-------|------------|
 | `region` | `snes.region-ambiguous`, `snes.region-not-ntsc` |
 | `size` | `snes.size-unsupported-shape` |
-| `header` | `snes.header-missing`, `snes.header-truncated`, `snes.header-ambiguous`, `snes.mapping-unsupported`, `snes.mapping-profile-mismatch`, `snes.reset-vector-invalid`, `snes.checksum-invalid` |
+| `header` | `snes.header-missing`, `snes.header-truncated`, `snes.header-ambiguous`, `snes.mapping-unsupported`, `snes.mapping-profile-mismatch`, `snes.reset-vector-invalid` |
 | `cartridge` | `snes.cartridge-unsupported`, `snes.sram-unsupported`, `snes.sram-type-mismatch` |
 | `content-size` | `snes.null-content`, `snes.size-too-small`, `snes.size-over-cap`, `snes.declared-size-invalid`, `snes.declared-size-mismatch` |
 
@@ -51,12 +51,17 @@ says how that attribute was established for this admission.
 |-------------|---------|
 | `declared` | the content declared the attribute and the admission read it from the content |
 | `inferred` | the admission established the attribute by a documented inference because the content did not declare it unambiguously |
+| `inferred-lorom` | the mapping-specific form of `inferred`: the content had no header, exactly one mapping candidate qualified, and it is LoROM |
+| `inferred-hirom` | the mapping-specific form of `inferred`: the content had no header, exactly one mapping candidate qualified, and it is HiROM |
 | `inferred-ntsc` | the region-specific form of `inferred`: the source did not fix the video system, so the admission assumed NTSC |
 | `none` | the attribute was not established, or no descriptor exists because the load was refused |
 
-Mapping and size are still declared; region may now be declared (`0x00`, `0x01`, `0x0D`, `0x0F`) or inferred
-(`0x0E`, `0x10`, `0xFF`, which admit with an NTSC assumption). An inferred region prints the region-specific word
-`inferred-ntsc`, while mapping and size keep `inferred`; a declared region prints `declared`.
+Mapping and size are still declared on an ordinary admission; region may be declared (`0x00`, `0x01`, `0x0D`,
+`0x0F`) or inferred (`0x0E`, `0x10`, `0xFF`, which admit with an NTSC assumption). An inferred region prints the
+region-specific word `inferred-ntsc`, while size keeps `inferred`; a declared region prints `declared`. A headerless
+image that admits by inference records all three sources as inferred (an absent header carries no region or size
+field either): the mapping prints `inferred-lorom` or `inferred-hirom` and the region and size print
+`inferred-ntsc` and `inferred`.
 
 `admitted` is a checked derived summary of the three source words, never an unchecked duplicate:
 
@@ -69,9 +74,11 @@ The sweep asserts `admitted == OR(mapping, region, size)` on every emitted line,
 with `admission.admitted-fold`.
 
 `fallback` is a closed set: `none`, or an ordered comma-joined subset of `ntsc-assumed`, `mapping-inferred`,
-`header-inferred`, `mirrored`, `checksum-mismatch` and `copier-stripped`. Only `ntsc-assumed`, `mirrored` and
-`copier-stripped` are emitted today; the other three stay reserved for later phases. An inferred region emits
-`ntsc-assumed`; `mirrored` means the mapped span exceeds the source span (`mapped_bytes != source_bytes`); and
+`header-inferred`, `mirrored`, `checksum-mismatch` and `copier-stripped`. All six are emitted today. An inferred
+region emits `ntsc-assumed`; an inferred mapping emits `mapping-inferred` and `header-inferred` (a headerless
+admission has no header, so both the mapping and the header are inferred); `mirrored` means the mapped span exceeds
+the source span (`mapped_bytes != source_bytes`); `checksum-mismatch` means a declared header's consistent pair does
+not match the folded byte sum, and it is never emitted on a headerless admission (the marker is not applicable); and
 `copier-stripped` means the file is 512 bytes longer than the stripped content. A line with none of these emits
 `none`. Later phases add values, never fields.
 
@@ -94,9 +101,13 @@ it: the battery profile `s0-ntsc-lorom-sram` is chosen only when the input is lo
 `0x7FD6` is `0x02`; every other input uses `s0-ntsc-lorom`.
 
 The required check runs it over the seven ledger-pinned generated S0 images under
-`fixtures/s0-source/run-a`, three one-byte mutations of the pass image, the three ledger-pinned size images under
-`fixtures/size-source/run-a` and a sparse over-cap file, all in a task-owned `mktemp` directory: `0x7FD5 = 0x00`
-(header missing), `0x7FD6 = 0x01` (unsupported cartridge) and `0x7FD9 = 0x02` (region not NTSC). The generated S0 set
+`fixtures/s0-source/run-a`, four one-byte mutations of the pass image, the three ledger-pinned size images under
+`fixtures/size-source/run-a`, a zero-filled 32 KiB image and a sparse over-cap file, all in a task-owned `mktemp`
+directory: `0x7FD5 = 0x00` (headerless, admitted as `mapping=inferred-lorom` because exactly one mapping candidate
+qualifies), `0x7FD6 = 0x01` (unsupported cartridge), `0x7FD9 = 0x02` (region not NTSC) and the title byte at
+`0x7FC0 = 0x00` (declared header, folded sum mismatch). The zero-filled image has no reset vector at or above
+`0x8000` for either mapping, so neither candidate qualifies and it refuses `class=header reason=snes.header-missing`.
+The generated S0 set
 includes `diag-s0-region-0d.sfc` (header region byte `0x0D`, a declared NTSC code above `0x01`, admitted as
 `region=declared`) and `diag-s0-region-ff.sfc` (header region byte `0xFF`, admitted as
 `region=inferred-ntsc fallback=ntsc-assumed`); `diag-s0-region-ambiguous.sfc` is regenerated with region byte `0x12`

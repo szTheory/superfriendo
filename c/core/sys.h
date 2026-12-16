@@ -447,7 +447,8 @@ typedef struct superfriendo_core_admission {
   uint32_t region_source;  /* SUPERFRIENDO_ADMISSION_SOURCE_* */
   uint32_t size_source;    /* SUPERFRIENDO_ADMISSION_SOURCE_* */
   uint32_t reserved[4];    /* [0] checksum state (0 absent, 1 verified, 2 mismatch), [1] header state (0 present,
-                            * 1 absent), [2]/[3] inference scores (0 in this phase); zero on a refusal */
+                            * 1 absent; absent marks a headerless inferred admission), [2]/[3] LoROM/HiROM inference
+                            * scores (0 on a declared admission); zero on a refusal */
 } superfriendo_core_admission;
 
 typedef struct superfriendo_core_cart {

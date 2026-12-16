@@ -38,6 +38,7 @@ cart.power-on-cart-fields
 cart.region-class
 cart.checksum-metadata
 cart.structural-predicate
+cart.header-inference
 cart.size-map
 cart.size-shape
 cart.size-mirror

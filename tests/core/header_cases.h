@@ -13,6 +13,7 @@
 #define HDR_CHECKSUM_VERIFIED 1u
 #define HDR_CHECKSUM_MISMATCH 2u
 #define HDR_HEADER_PRESENT 0u
+#define HDR_HEADER_ABSENT 1u
 
 /* Test-side fold: the normalized next_pow2 view of `content` with the pair bytes at header_offset+0x1C..+0x1F replaced by
  * 0xFF, 0xFF, 0x00, 0x00 (docs/cart-map-sources.md row 12). The two-part map is the documented Phase 55 rule: the larger
@@ -124,4 +125,100 @@ static void case_cart_structural_predicate(void) {
   CHECK(superfriendo_core_snes_validate_cart(img, 0x10000u, 0u, 0u) == (const char *)0);
 
   free(img);
+}
+
+/* cart.header-inference (HEADER-03): a headerless image admits only when exactly one mapping candidate qualifies.
+ * The mode-zeroed pass image scores LoROM 2 (reset 0x8000 maps to file 0x0000, the SEI tools/gen-s0.c emits) and
+ * HiROM 0 (0xFFFC is past the 32 KiB image), so it admits as inferred LoROM with all three sources INFERRED. The
+ * guest still runs through the same LoROM bus mapping and reports pass. Both candidates at 2 refuses ambiguous, a
+ * zero-filled image refuses missing, and HiROM content under the LoROM profile refuses a profile mismatch. */
+static void case_cart_header_inference(void) {
+  uint32_t pass_bytes = 0u;
+  uint8_t *pass = load_s0_image("diag-s0-pass.sfc", &pass_bytes);
+  uint8_t *img = (uint8_t *)malloc(0x10000u);
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)malloc(sizeof(superfriendo_core_snes));
+  superfriendo_core_admission desc;
+  superfriendo_core_sys *s;
+  const char *refusal;
+  const uint64_t line_clocks = 1364u;
+  uint32_t start_line;
+  uint32_t lines_to_vblank;
+  uint64_t vblank_clock;
+  uint32_t version;
+  uint32_t verdict;
+  uint32_t failure_bits;
+  uint32_t i;
+  CHECK(pass != NULL && pass_bytes == 0x8000u && img != NULL && snes != NULL);
+
+  /* 1. exactly one candidate (LoROM) admits: header absent, all three sources inferred, both scores recorded */
+  pass[0x7FD5u] = 0x00u;
+  memset(&desc, 0xA5, sizeof desc);
+  CHECK(superfriendo_core_snes_admit(pass, pass_bytes, 0u, 0u, &desc) == (const char *)0);
+  CHECK(desc.mapping == 0u && desc.mapping_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED &&
+        desc.region_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED &&
+        desc.size_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED);
+  CHECK(desc.reserved[0] == HDR_CHECKSUM_ABSENT && desc.reserved[1] == HDR_HEADER_ABSENT && desc.reserved[2] == 2u &&
+        desc.reserved[3] == 0u);
+  /* 2. the guest report through the same bus mapping and the tag read at $00:8000 (file 0x0000, the SEI entry) */
+  refusal = superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, pass, pass_bytes, 0u, 0u);
+  if (refusal != (const char *)0) case_failf("inferred image refused: %s", refusal);
+  CHECK(snes->cart.admit.mapping_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED &&
+        snes->cart.admit.region_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED &&
+        snes->cart.admit.size_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED);
+  CHECK(snes->cart.admit.reserved[1] == HDR_HEADER_ABSENT && snes->cart.admit.reserved[2] == 2u &&
+        snes->cart.admit.reserved[3] == 0u);
+  s = &snes->state;
+  /* The S0 guest captures the auto pad and compares it with the input the seed derives; the same 0x0A52 transition
+   * s0_expect_guest queues makes the report a pass. */
+  CHECK(superfriendo_core_snes_queue_input(s, 0u, 0x0A52u, 0u) == SUPERFRIENDO_SNES_INPUT_OK);
+  start_line = (uint32_t)(s->phase0 / line_clocks);
+  lines_to_vblank = (224u + 262u - start_line) % 262u;
+  if (lines_to_vblank == 0u) lines_to_vblank = 262u;
+  vblank_clock = line_clocks - (s->phase0 % line_clocks) + (uint64_t)(lines_to_vblank - 1u) * line_clocks;
+  CHECK(superfriendo_core_sys_run(s, vblank_clock) == SUPERFRIENDO_RUN_TARGET && s->fault == SUPERFRIENDO_FAULT_NONE);
+  CHECK(superfriendo_core_sys_run(s, 90000u) == SUPERFRIENDO_RUN_TARGET && s->fault == SUPERFRIENDO_FAULT_NONE);
+  version = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F00u));
+  verdict = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F01u)) |
+            (SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F02u)) << 8);
+  failure_bits = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F03u)) |
+                 (SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F04u)) << 8);
+  if (version != 1u || verdict != 0x600Du || failure_bits != 0u)
+    case_failf("inferred guest version=%u verdict=%04x failure_bits=%04x", (unsigned)version, (unsigned)verdict,
+               (unsigned)failure_bits);
+  CHECK(cart_peek_byte(snes, 0x008000u) == 0x78u);
+
+  /* 3. both candidates at 2 -> snes.header-ambiguous. A 64 KiB image with mode 0x00 at both header offsets (so no
+   * structural HiROM header exists), both reset vectors 0x8000 and both target bytes 0x78: LoROM reads file 0x0000,
+   * HiROM reads file 0x8000. */
+  for (i = 0u; i < 0x10000u; i++) img[i] = (uint8_t)CART_FILL;
+  img[0x7FD5u] = 0x00u;
+  img[0xFFD5u] = 0x00u;
+  img[0x7FFCu] = 0x00u;
+  img[0x7FFDu] = 0x80u;
+  img[0xFFFCu] = 0x00u;
+  img[0xFFFDu] = 0x80u;
+  img[0x0000u] = 0x78u;
+  img[0x8000u] = 0x78u;
+  CHECK(strcmp(superfriendo_core_snes_validate_cart(img, 0x10000u, 0u, 0u), "snes.header-ambiguous") == 0);
+  CHECK(strcmp(superfriendo_core_snes_validate_cart(img, 0x10000u, 1u, 0u), "snes.header-ambiguous") == 0);
+
+  /* 4. neither candidate at 2 -> snes.header-missing (zero fill: both reset vectors are 0x0000) */
+  for (i = 0u; i < 0x8000u; i++) img[i] = 0u;
+  CHECK(strcmp(superfriendo_core_snes_validate_cart(img, 0x8000u, 0u, 0u), "snes.header-missing") == 0);
+
+  /* 5. HiROM content under the LoROM profile -> snes.mapping-profile-mismatch: a plausible HiROM vector at 0xFFFC
+   * (target file 0x8000) and no plausible LoROM candidate (reset 0x0000) */
+  for (i = 0u; i < 0x10000u; i++) img[i] = (uint8_t)CART_FILL;
+  img[0x7FD5u] = 0x00u;
+  img[0xFFD5u] = 0x00u;
+  img[0x7FFCu] = 0x00u;
+  img[0x7FFDu] = 0x00u;
+  img[0xFFFCu] = 0x00u;
+  img[0xFFFDu] = 0x80u;
+  img[0x8000u] = 0x78u;
+  CHECK(strcmp(superfriendo_core_snes_validate_cart(img, 0x10000u, 0u, 0u), "snes.mapping-profile-mismatch") == 0);
+
+  free(snes);
+  free(img);
+  free(pass);
 }

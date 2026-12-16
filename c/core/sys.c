@@ -481,6 +481,42 @@ static uint32_t snes_header_struct_hirom(const uint8_t *rom, uint32_t byte_count
   return (rom[offset + 0x15u] == 0x21u || rom[offset + 0x15u] == 0x31u) ? 1u : 0u;
 }
 
+/* Plausible 65816 entry opcodes (Phase 56, HEADER-03): a small documented model rule, not a hardware observation. A
+ * headerless image's reset target counts as a mapping candidate only when its first byte is one of these; anything
+ * outside the set scores zero. The set is exactly the locked list: SEI, CLD, CLC, SEC, XCE, REP, SEP, LDA/LDX/LDY
+ * immediate, STA/STX/STY absolute, JML, JMP absolute, PHK, PLB, TAX, TAY, INX, INY, DEX, DEY and BRA. */
+static uint32_t snes_plausible_entry(uint32_t opcode) {
+  switch (opcode) {
+    case 0x78u: case 0xD8u: case 0x18u: case 0x38u: case 0xFBu:
+    case 0xC2u: case 0xE2u: case 0xA9u: case 0xA2u: case 0xA0u:
+    case 0x8Du: case 0x8Eu: case 0x8Cu: case 0x5Cu: case 0x4Cu:
+    case 0x4Bu: case 0xABu: case 0xAAu: case 0xA8u: case 0xE8u:
+    case 0xC8u: case 0xCAu: case 0x88u: case 0x80u:
+      return 1u;
+    default:
+      return 0u;
+  }
+}
+
+/* Inference score (Phase 56, HEADER-03): +1 for a readable reset vector >= 0x8000, +1 for a plausible 65816 entry
+ * opcode at the mapped reset target. 0..2; a candidate qualifies iff score == 2 (the one absolute threshold, with the
+ * runner-up strictly below it: a margin of at least 1). The reset target goes through the same index rule the bus
+ * uses (bus.inc): LoROM keeps the low 15 bits (0x8000 -> index 0), HiROM keeps the full 16-bit offset (0x8000 ->
+ * index 0x8000). The vector and the target are both bounds-checked against content_bytes before any read (T-56-06). */
+static uint32_t snes_infer_score(const uint8_t *content, uint32_t content_bytes, uint32_t mapping) {
+  uint32_t vector_off = (mapping == 1u) ? 0xFFFCu : 0x7FFCu;
+  uint32_t reset;
+  uint32_t target_index;
+  uint32_t target;
+  if (vector_off + 2u > content_bytes) return 0u;
+  reset = snes_word_le(content, vector_off);
+  if (reset < 0x8000u) return 0u;
+  target_index = (mapping == 1u) ? reset : (reset & 0x7FFFu);
+  target = snes_map_offset(target_index, content_bytes);
+  if (target < content_bytes && snes_plausible_entry((uint32_t)content[target]) != 0u) return 2u;
+  return 1u;
+}
+
 /* Region classes (Phase 54, REGION-01/02): one table, total over 0..255, consumed by both validators at the existing
  * region gate position and by the descriptor write, so a refusal and its marker can never disagree. */
 #define SNES_REGION_DECLARED_NTSC 1u /* 0x00, 0x01, 0x0D, 0x0F: NTSC, declared by the header */
@@ -498,8 +534,10 @@ static uint32_t snes_region_class(uint32_t code) {
 /* HiROM validation order (profile-bound): null, size rules (too small, over cap), copier strip, shape test on the
  * stripped size, truncated, ambiguity, mode, type, sram, region, reset, checksum marker, declared size against the next
  * power of two. Every header read uses the stripped content at 0xFFC0. The five trailing pointers are the internal
- * out-parameter set (Phase 56): each is nullable and is filled only on acceptance; this plan fills the checksum and
- * header markers and leaves the inference scores and the inferred flag at 0. */
+ * out-parameter set (Phase 56): each is nullable and is filled only on acceptance; on a declared admission the
+ * checksum and header markers are filled and the inference scores stay 0, while a headerless inferred admission fills
+ * the absent header and checksum markers and both inference scores (the inferred flag is derivable from the absent
+ * header marker, so superfriendo_core_snes_admit passes no inferred pointer). */
 static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count, uint32_t *checksum_state,
                                        uint32_t *header_state, uint32_t *lo_score, uint32_t *hi_score, uint32_t *inferred) {
   uint32_t content_bytes;
@@ -524,10 +562,24 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count, 
     return "snes.header-ambiguous";
   mode = content[SNES_HIROM_HEADER + 0x15u];
   if (mode != 0x21u && mode != 0x31u) {
+    uint32_t lo;
+    uint32_t hi;
     if (mode == 0x25u || mode == 0x35u) return "snes.mapping-unsupported";
     if (snes_header_struct_lorom(content, content_bytes, 0x7FC0u) != 0u || mode == 0x20u || mode == 0x30u)
       return "snes.mapping-profile-mismatch";
-    return "snes.header-missing";
+    /* HEADER-03: score both mappings. Exactly one candidate at 2 admits as inferred HiROM; both refuse ambiguous and
+     * neither refuses missing. A LoROM candidate at 2 is content for the other profile, so it refuses the mismatch. */
+    lo = snes_infer_score(content, content_bytes, 0u);
+    hi = snes_infer_score(content, content_bytes, 1u);
+    if (lo >= 2u && hi >= 2u) return "snes.header-ambiguous";
+    if (lo >= 2u) return "snes.mapping-profile-mismatch";
+    if (hi < 2u) return "snes.header-missing";
+    if (checksum_state != (uint32_t *)0) *checksum_state = SNES_CHECKSUM_ABSENT; /* no header: not applicable */
+    if (header_state != (uint32_t *)0) *header_state = SNES_HEADER_ABSENT;
+    if (lo_score != (uint32_t *)0) *lo_score = lo;
+    if (hi_score != (uint32_t *)0) *hi_score = hi;
+    if (inferred != (uint32_t *)0) *inferred = 1u;
+    return (const char *)0;
   }
   if (content[SNES_HIROM_HEADER + 0x16u] != 0u) return "snes.cartridge-unsupported";
   if (content[SNES_HIROM_HEADER + 0x18u] != 0u) return "snes.sram-unsupported";
@@ -557,8 +609,10 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count, 
 
 /* The LoROM validator. allow_sram 0 is the confirmed s0-ntsc-lorom acceptance set, byte for byte (pin: cart.lorom-validate-pin);
  * allow_sram 1 is the battery profile s0-ntsc-lorom-sram (core and facade only, not G4-confirmed). The five trailing pointers
- * are the internal out-parameter set (Phase 56): each is nullable and filled only on acceptance (checksum and header markers
- * filled, the inference scores and the inferred flag left at 0 in this plan). */
+ * are the internal out-parameter set (Phase 56): each is nullable and filled only on acceptance. A declared admission
+ * fills the checksum and header markers and leaves the scores at 0; a headerless inferred admission fills the absent
+ * markers and both inference scores (the inferred flag is derivable from the absent header marker, so the admit
+ * dispatcher passes no inferred pointer). */
 static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, uint32_t allow_sram, uint32_t *checksum_state,
                                        uint32_t *header_state, uint32_t *lo_score, uint32_t *hi_score, uint32_t *inferred) {
   uint32_t content_bytes;
@@ -584,11 +638,25 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
 
   mode = content[0x7FD5u];
   if (mode != 0x20u && mode != 0x30u) {
+    uint32_t lo;
+    uint32_t hi;
     if (mode == 0x21u || mode == 0x25u || mode == 0x31u || mode == 0x35u) return "snes.mapping-unsupported";
     /* HEADER-02: a structural HiROM header at the literal 0xFFC0 (not the SNES_HIROM_HEADER macro, so the scheduled
      * hirom-header-offset mutant stays scoped to the HiROM validator) is a profile mismatch, not a missing header. */
     if (snes_header_struct_hirom(content, content_bytes, 0xFFC0u) != 0u) return "snes.mapping-profile-mismatch";
-    return "snes.header-missing";
+    /* HEADER-03: score both mappings. Exactly one candidate at 2 admits as inferred LoROM; both refuse ambiguous and
+     * neither refuses missing. A HiROM candidate at 2 is content for the other profile, so it refuses the mismatch. */
+    lo = snes_infer_score(content, content_bytes, 0u);
+    hi = snes_infer_score(content, content_bytes, 1u);
+    if (lo >= 2u && hi >= 2u) return "snes.header-ambiguous";
+    if (hi >= 2u) return "snes.mapping-profile-mismatch";
+    if (lo < 2u) return "snes.header-missing";
+    if (checksum_state != (uint32_t *)0) *checksum_state = SNES_CHECKSUM_ABSENT; /* no header: not applicable */
+    if (header_state != (uint32_t *)0) *header_state = SNES_HEADER_ABSENT;
+    if (lo_score != (uint32_t *)0) *lo_score = lo;
+    if (hi_score != (uint32_t *)0) *hi_score = hi;
+    if (inferred != (uint32_t *)0) *inferred = 1u;
+    return (const char *)0;
   }
   if (allow_sram == 0u) {
     if (content[0x7FD6u] != 0u) return "snes.cartridge-unsupported";
@@ -660,19 +728,28 @@ const char *superfriendo_core_snes_admit(const uint8_t *rom, uint32_t byte_count
   content_bytes = snes_content_bytes(byte_count);
   content = rom + (byte_count - content_bytes); /* 0 or 512: the stripped content the validators accepted */
   if (out != (superfriendo_core_admission *)0) {
-    /* The region read is in bounds only because the validator already returned NULL: the stripped content is at least
-     * 32768 bytes under LoROM (0x7FD9 < 0x8000) and at least 0x10000 under HiROM (0xFFD9 < 0x10000); mapping is 0 or 1
-     * because the dispatch already refused every other value. */
-    region_class = snes_region_class(content[mapping == 1u ? 0xFFD9u : 0x7FD9u]);
     out->source_bytes = content_bytes;
     out->mapped_bytes = snes_next_pow2(content_bytes); /* the effective span; wider than source_bytes for a two-power sum */
-    out->mapping = mapping;
-    out->mapping_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
-    out->region_source = (region_class == SNES_REGION_DECLARED_NTSC) ? SUPERFRIENDO_ADMISSION_SOURCE_DECLARED
-                                                                    : SUPERFRIENDO_ADMISSION_SOURCE_INFERRED;
-    out->size_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
-    /* reserved[0] (checksum state), reserved[1] (header state), reserved[2]/reserved[3] (inference scores, 0 in this
-     * plan) were written by the validator through the out-parameter set on acceptance. */
+    out->mapping = mapping; /* the profile gate refuses a differing inferred mapping, so it equals the profile mapping */
+    /* reserved[0] (checksum state), reserved[1] (header state) and reserved[2]/reserved[3] (inference scores) were
+     * written by the validator through the out-parameter set on acceptance. An absent header marks a headerless
+     * inferred admission: an absent header carries no region or size field either, so all three sources are INFERRED
+     * (HEADER-03; the locked [Headerless source markers] decision). The inferred out-param stays NULL because a pointer
+     * to a core local would force a stack frame and the wasm32 object would import __stack_pointer. */
+    if (out->reserved[1] == SNES_HEADER_ABSENT) {
+      out->mapping_source = SUPERFRIENDO_ADMISSION_SOURCE_INFERRED;
+      out->region_source = SUPERFRIENDO_ADMISSION_SOURCE_INFERRED;
+      out->size_source = SUPERFRIENDO_ADMISSION_SOURCE_INFERRED;
+    } else {
+      /* The region read is in bounds only because the validator already returned NULL: the stripped content is at
+       * least 32768 bytes under LoROM (0x7FD9 < 0x8000) and at least 0x10000 under HiROM (0xFFD9 < 0x10000); mapping
+       * is 0 or 1 because the dispatch already refused every other value. */
+      region_class = snes_region_class(content[mapping == 1u ? 0xFFD9u : 0x7FD9u]);
+      out->mapping_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
+      out->region_source = (region_class == SNES_REGION_DECLARED_NTSC) ? SUPERFRIENDO_ADMISSION_SOURCE_DECLARED
+                                                                      : SUPERFRIENDO_ADMISSION_SOURCE_INFERRED;
+      out->size_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
+    }
   }
   return (const char *)0;
 }

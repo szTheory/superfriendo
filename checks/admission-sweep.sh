@@ -17,7 +17,8 @@
 #   diag-size-3m-copier.sfc            class=none reason=none stage=rendered admitted=declared fallback=mirrored,copier-stripped mapping=declared region=declared size=declared
 #   diag-size-shape.sfc                class=size reason=snes.size-unsupported-shape stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   sparse over-cap file               class=content-size reason=snes.size-over-cap stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
-#   pass copy, 0x7FD5 = 0x00           class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
+#   pass copy, 0x7FD5 = 0x00           class=none reason=none stage=rendered admitted=inferred fallback=ntsc-assumed,mapping-inferred,header-inferred mapping=inferred-lorom region=inferred-ntsc size=inferred
+#   zero-filled 32 KiB image           class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   pass copy, 0x7FC0 = 0x00           class=none reason=none stage=rendered admitted=declared fallback=checksum-mismatch mapping=declared region=declared size=declared
 #   pass copy, 0x7FD6 = 0x01           class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 # A refusal carries the fixed tail admitted=none fallback=none mapping=none region=none size=none, so a later
@@ -99,7 +100,8 @@ check_line() {
   actual_mapping=$(printf '%s\n' "$out" | mapping_of)
   actual_region=$(printf '%s\n' "$out" | region_of)
   actual_size=$(printf '%s\n' "$out" | size_of)
-  if [ "$actual_mapping" = inferred ] || [ "$actual_region" = inferred ] || \
+  if [ "$actual_mapping" = inferred ] || [ "$actual_mapping" = inferred-lorom ] || \
+     [ "$actual_mapping" = inferred-hirom ] || [ "$actual_region" = inferred ] || \
      [ "$actual_region" = inferred-ntsc ] || [ "$actual_size" = inferred ]; then
     want_admitted=inferred
   elif [ "$actual_mapping" = declared ] && [ "$actual_region" = declared ] && [ "$actual_size" = declared ]; then
@@ -182,7 +184,7 @@ done
 for name in refused-at-load loaded rendered; do
   grep -Fq "$name" docs/admission.md || { echo "FAIL-REASON: admission.doc stage $name is missing from docs/admission.md"; exit 1; }
 done
-for name in declared inferred inferred-ntsc none; do
+for name in declared inferred inferred-ntsc inferred-lorom inferred-hirom none; do
   grep -Fq "$name" docs/admission.md || { echo "FAIL-REASON: admission.doc source word $name is missing from docs/admission.md"; exit 1; }
 done
 
@@ -212,6 +214,11 @@ dd if=/dev/zero of="$T/overcap.sfc" bs=1 count=0 seek=4194305 2>/dev/null || exi
 check_line "$T/overcap.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=content-size reason=snes.size-over-cap stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$T/pass-7fd5.sfc" \
+  "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered admitted=inferred fallback=ntsc-assumed,mapping-inferred,header-inferred mapping=inferred-lorom region=inferred-ntsc size=inferred" || exit 1
+# A genuinely unmappable headerless image: zero fill has no reset vector >= 0x8000 for either mapping, so neither
+# candidate qualifies and the inference refuses snes.header-missing (HEADER-03).
+dd if=/dev/zero of="$T/unmappable.sfc" bs=1 count=32768 2>/dev/null || exit 2
+check_line "$T/unmappable.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$T/pass-checksum.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered admitted=declared fallback=checksum-mismatch mapping=declared region=declared size=declared" || exit 1
@@ -219,4 +226,4 @@ check_line "$T/pass-7fd6.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 
 NIDS=$(grep -c . "$T/core.ids")
-echo "admission-sweep: 5 classes region,size,header,cartridge,content-size; 3 stages refused-at-load,loaded,rendered; $NIDS ids classified; 15 cases match"
+echo "admission-sweep: 5 classes region,size,header,cartridge,content-size; 3 stages refused-at-load,loaded,rendered; $NIDS ids classified; 16 cases match"
