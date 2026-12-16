@@ -5355,6 +5355,7 @@ static const case_entry g_cases[] = {
     {"cart.lorom-map-unchanged", case_cart_lorom_map_unchanged},
     {"cart.hirom-validate-accept", case_cart_hirom_validate_accept},
     {"cart.power-on-cart-fields", case_cart_power_on_cart_fields},
+    {"cart.admit-descriptor", case_cart_admit_descriptor},
     {"cart.snapshot-gate", case_cart_snapshot_gate},
     {"cart.hirom-guest-pass", case_cart_hirom_guest_pass},
     {"cart.hirom-guest-fail", case_cart_hirom_guest_fail},

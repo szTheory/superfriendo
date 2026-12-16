@@ -489,15 +489,38 @@ const char *superfriendo_core_snes_validate(const uint8_t *rom, uint32_t byte_co
   return snes_validate_lorom(rom, byte_count, 0u);
 }
 
-const char *superfriendo_core_snes_validate_cart(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed) {
+/* One pure admission decision (Phase 53, ADMIT-01). A dispatcher over the two unchanged validators: the exact four-way
+ * (mapping, sram_allowed) order is preserved, including (0, >1) -> snes.mapping-unsupported and the HiROM sram gate
+ * AFTER snes_validate_hirom succeeds. The descriptor is written field by field, only on acceptance: no struct return,
+ * no aggregate copy, no memset (the wasm32 core object must stay import-free). */
+const char *superfriendo_core_snes_admit(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed,
+                                         superfriendo_core_admission *out) {
   const char *refusal;
-  if (mapping == 0u && sram_allowed == 0u) return superfriendo_core_snes_validate(rom, byte_count);
-  if (mapping == 0u && sram_allowed == 1u) return snes_validate_lorom(rom, byte_count, 1u); /* battery profile */
-  if (mapping != 1u || sram_allowed > 1u) return "snes.mapping-unsupported";
-  refusal = snes_validate_hirom(rom, byte_count);
+  if (mapping == 0u && sram_allowed == 0u) refusal = superfriendo_core_snes_validate(rom, byte_count);
+  else if (mapping == 0u && sram_allowed == 1u) refusal = snes_validate_lorom(rom, byte_count, 1u); /* battery profile */
+  else if (mapping != 1u || sram_allowed > 1u) refusal = "snes.mapping-unsupported";
+  else {
+    refusal = snes_validate_hirom(rom, byte_count);
+    if (refusal == (const char *)0 && sram_allowed != 0u) refusal = "snes.sram-unsupported"; /* permanent: HiROM gets no cartridge RAM in this phase */
+  }
   if (refusal != (const char *)0) return refusal;
-  if (sram_allowed != 0u) return "snes.sram-unsupported"; /* permanent: HiROM gets no cartridge RAM in this phase */
+  if (out != (superfriendo_core_admission *)0) {
+    out->source_bytes = byte_count;
+    out->mapped_bytes = byte_count; /* equal in Phase 53; Phase 55 widens it */
+    out->mapping = mapping;
+    out->mapping_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
+    out->region_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
+    out->size_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
+    out->reserved[0] = 0u;
+    out->reserved[1] = 0u;
+    out->reserved[2] = 0u;
+    out->reserved[3] = 0u;
+  }
   return (const char *)0;
+}
+
+const char *superfriendo_core_snes_validate_cart(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed) {
+  return superfriendo_core_snes_admit(rom, byte_count, mapping, sram_allowed, (superfriendo_core_admission *)0);
 }
 
 const char *superfriendo_core_snes_power_on_cart(superfriendo_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count,
@@ -505,7 +528,7 @@ const char *superfriendo_core_snes_power_on_cart(superfriendo_core_snes *snes, u
   const char *refusal;
   uint32_t i;
   if (snes == (superfriendo_core_snes *)0) return "snes.null-envelope";
-  refusal = superfriendo_core_snes_validate_cart(rom, byte_count, mapping, sram_allowed);
+  refusal = superfriendo_core_snes_admit(rom, byte_count, mapping, sram_allowed, &snes->cart.admit);
   if (refusal != (const char *)0) return refusal;
   superfriendo_core_sys_power_on(&snes->state, power_value);
   snes->rom.bytes = rom;

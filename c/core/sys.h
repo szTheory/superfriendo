@@ -431,12 +431,31 @@ typedef struct superfriendo_core_rom_view {
 #define SUPERFRIENDO_CART_MAPPING_LOROM 0u
 #define SUPERFRIENDO_CART_MAPPING_HIROM 1u
 
+/* Source vocabulary (Phase 53, ADMIT-01): one shared append-only enum for mapping, region and size. NONE = 0 so an all-zero
+ * descriptor reads "no admission recorded", never a false "declared". Later phases consume reserved[], never a new field. */
+#define SUPERFRIENDO_ADMISSION_SOURCE_NONE 0u
+#define SUPERFRIENDO_ADMISSION_SOURCE_DECLARED 1u
+#define SUPERFRIENDO_ADMISSION_SOURCE_INFERRED 2u
+
+/* Admission descriptor (Phase 53; ADMIT-01..02). Envelope storage, never serialized: it lives after sram[] so every existing
+ * cart field offset is unchanged, and later phases consume reserved[], never a new field. */
+typedef struct superfriendo_core_admission {
+  uint32_t source_bytes;   /* byte_count handed to the decision */
+  uint32_t mapped_bytes;   /* effective span the bus may address (== source_bytes in Phase 53) */
+  uint32_t mapping;        /* SUPERFRIENDO_CART_MAPPING_LOROM / _HIROM */
+  uint32_t mapping_source; /* SUPERFRIENDO_ADMISSION_SOURCE_* */
+  uint32_t region_source;  /* SUPERFRIENDO_ADMISSION_SOURCE_* */
+  uint32_t size_source;    /* SUPERFRIENDO_ADMISSION_SOURCE_* */
+  uint32_t reserved[4];    /* zero */
+} superfriendo_core_admission;
+
 typedef struct superfriendo_core_cart {
   uint32_t mapping;      /* 0 LoROM, 1 HiROM */
   uint32_t sram_size;    /* 0, or 1024 << header byte (2..32 KiB) under the battery profile */
   uint32_t sram_allowed; /* 0 or 1 */
   uint32_t reserved;     /* zero */
   uint8_t sram[SUPERFRIENDO_SNES_SRAM_MAX_BYTES];
+  superfriendo_core_admission admit; /* appended last: 32784 -> 32824 */
 } superfriendo_core_cart;
 
 typedef struct superfriendo_core_snes {
@@ -452,10 +471,15 @@ _Static_assert(offsetof(superfriendo_core_snes, cart) == sizeof(superfriendo_cor
 _Static_assert(offsetof(superfriendo_core_cart, mapping) == 0u && offsetof(superfriendo_core_cart, sram_size) == 4u &&
                    offsetof(superfriendo_core_cart, sram_allowed) == 8u && offsetof(superfriendo_core_cart, reserved) == 12u &&
                    offsetof(superfriendo_core_cart, sram) == 16u, "cartridge block field offsets");
-/* The cart block is 16 + 32768 = 32784 bytes on every target; the envelope is 529792 (state) + the ROM view (16 with 8-byte
- * pointers, 8 on wasm32) + 32784 = 562592 native (562584 wasm32). The SRAM array is state-free envelope storage, never serialized. */
-_Static_assert(sizeof(superfriendo_core_cart) == 32784u, "cartridge block size");
-_Static_assert(sizeof(superfriendo_core_snes) == (sizeof(void *) == 8u ? 562592u : 562584u), "SNES envelope size");
+/* The cart block is 16 + 32768 + 40 = 32824 bytes on every target; the envelope is 529792 (state) + the ROM view (16 with 8-byte
+ * pointers, 8 on wasm32) + 32824 = 562632 native (562624 wasm32). The SRAM array and the admission descriptor are state-free
+ * envelope storage, never serialized. */
+_Static_assert(sizeof(superfriendo_core_admission) == 40u, "admission descriptor size");
+_Static_assert(offsetof(superfriendo_core_cart, admit) == 32784u, "admission descriptor follows the SRAM array");
+_Static_assert(sizeof(superfriendo_core_cart) == 32824u, "cartridge block size");
+_Static_assert(sizeof(superfriendo_core_snes) == (sizeof(void *) == 8u ? 562632u : 562624u), "SNES envelope size");
+_Static_assert(offsetof(superfriendo_core_snes, cart) + offsetof(superfriendo_core_cart, admit) >= SUPERFRIENDO_SNES_STATE_BYTES,
+               "the admission descriptor is not serialized");
 
 /* Write every field of the state (a powered-down machine, flat mode off, no hold, empty trace). */
 void superfriendo_core_sys_init(superfriendo_core_sys *s);
@@ -490,6 +514,10 @@ const char *superfriendo_core_snes_sram_import(superfriendo_core_snes *snes, con
  * (HiROM never gets cartridge RAM in Phase 12). HiROM validation is profile-bound (header read at 0xFFC0 only, no scoring).
  * Refusal leaves the envelope unchanged. */
 const char *superfriendo_core_snes_validate_cart(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed);
+/* One pure admission decision (Phase 53, ADMIT-01), consumed by both cartridge entries. NULL = accepted and *out filled field by
+ * field when out is non-NULL; a static refusal id = refused and *out untouched (a refusal changes nothing). */
+const char *superfriendo_core_snes_admit(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed,
+                                         superfriendo_core_admission *out);
 const char *superfriendo_core_snes_power_on_cart(superfriendo_core_snes *snes, uint64_t power_value, const uint8_t *rom, uint32_t byte_count,
                                         uint32_t mapping, uint32_t sram_allowed);
 /* Copies `count` stereo S16LE pairs of the produced stream, starting at absolute sample index `first`, into dst (4*count

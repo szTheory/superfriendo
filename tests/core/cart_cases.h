@@ -490,6 +490,51 @@ static void case_cart_power_on_cart_fields(void) {
   free(himg);
 }
 
+/* Case cart.admit-descriptor (Phase 53, ADMIT-01): the one admission decision writes the descriptor field by field on
+ * acceptance, leaves it byte-identical on a refusal, and is the path power_on_cart stores into the envelope. The
+ * (mapping == 0, sram_allowed == 2) dispatch is the branch no earlier case exercised: the single
+ * (mapping != 1u || sram_allowed > 1u) gate must still refuse it through both entry points. */
+static void case_cart_admit_descriptor(void) {
+  uint8_t *img = (uint8_t *)malloc(0x8000u);
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)malloc(sizeof(*snes));
+  superfriendo_core_admission desc;
+  uint32_t i;
+  CHECK(img != NULL && snes != NULL);
+  cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
+  /* accepted: every field written, sources declared, reserved zero */
+  memset(&desc, 0xA5, sizeof(desc));
+  CHECK(superfriendo_core_snes_admit(img, 0x8000u, 0u, 0u, &desc) == (const char *)0);
+  CHECK(desc.source_bytes == 0x8000u && desc.mapped_bytes == 0x8000u && desc.mapping == 0u);
+  CHECK(desc.mapping_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED &&
+        desc.region_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED &&
+        desc.size_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED);
+  for (i = 0u; i < 4u; i++) CHECK(desc.reserved[i] == 0u);
+  /* refused: the descriptor is byte-identical (a refusal changes nothing) */
+  memset(&desc, 0xA5, sizeof(desc));
+  CHECK(strcmp(superfriendo_core_snes_admit(img, 40000u, 0u, 0u, &desc), "snes.size-not-power-of-two") == 0);
+  for (i = 0u; i < (uint32_t)sizeof(desc); i++) CHECK(((const uint8_t *)&desc)[i] == 0xA5u);
+  /* power_on_cart stores the same descriptor in the envelope */
+  memset(snes, 0xA5, sizeof(*snes));
+  CHECK(superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, 0x8000u, 0u, 0u) == (const char *)0);
+  CHECK(snes->cart.admit.source_bytes == 0x8000u && snes->cart.admit.mapped_bytes == 0x8000u &&
+        snes->cart.admit.mapping == 0u && snes->cart.admit.mapping_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED &&
+        snes->cart.admit.region_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED &&
+        snes->cart.admit.size_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED);
+  for (i = 0u; i < 4u; i++) CHECK(snes->cart.admit.reserved[i] == 0u);
+  /* a refused power-on leaves the whole envelope byte-identical, descriptor included */
+  memset(snes, 0xA5, sizeof(*snes));
+  CHECK(strcmp(superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, 40000u, 0u, 0u),
+               "snes.size-not-power-of-two") == 0);
+  for (i = 0u; i < (uint32_t)sizeof(*snes); i++) CHECK(((const uint8_t *)snes)[i] == 0xA5u);
+  /* (mapping == 0, sram_allowed == 2): refused by the single dispatch gate through both entry points, descriptor untouched */
+  memset(&desc, 0xA5, sizeof(desc));
+  CHECK(strcmp(superfriendo_core_snes_validate_cart(img, 0x8000u, 0u, 2u), "snes.mapping-unsupported") == 0);
+  CHECK(strcmp(superfriendo_core_snes_admit(img, 0x8000u, 0u, 2u, &desc), "snes.mapping-unsupported") == 0);
+  for (i = 0u; i < (uint32_t)sizeof(desc); i++) CHECK(((const uint8_t *)&desc)[i] == 0xA5u);
+  free(snes);
+  free(img);
+}
+
 static void case_cart_snapshot_gate(void) {
   uint8_t *limg = (uint8_t *)malloc(0x8000u);
   uint8_t *himg = (uint8_t *)malloc(0x10000u);

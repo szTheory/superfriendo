@@ -28,6 +28,7 @@ bus.trace-record
 bus.unmapped-read
 bus.unmapped-table
 cart.lorom-validate-pin
+cart.admit-descriptor
 cart.hirom-tracer
 cart.hirom-peek-table
 cart.hirom-peek-128k
