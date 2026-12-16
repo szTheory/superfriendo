@@ -17,7 +17,9 @@
 # `inventory.identity-not-last FINAL_ID` (`missing` when no required row exists).
 # Tokens: columns id duplicate lane rung timeout cmd control why removed-without-tombstone ids-unlisted identity-not-last
 # and, from the dag table (scripts/lib/dag.awk): dag-columns dag-duplicate dag-unlisted dag-missing dag-weight
-# dag-edge dag-cycle (every runnable lane needs a weight 1..4 and a valid acyclic edge set in checks/dag.tsv).
+# dag-edge dag-cycle dag-shard dag-shard-conflict dag-shard-wildcard dag-shard-range dag-shard-empty
+# (every runnable lane needs a weight 1..4 and a valid acyclic edge set in checks/dag.tsv; the two core-mutants
+# rows must be on different shards and a wildcard row must be shard 1).
 # `no-control: REASON` is accepted only in lanes scheduled, measured, owner-local, planned and retired (WR-04);
 # a required (or tracer-rust) row must carry a real control that exits 1 with its token.
 set -u
@@ -107,7 +109,9 @@ dag_lint() {  # INVENTORY DAGFILE -> `FAIL-REASON: inventory.dag-TOKEN DETAIL` l
   local out
   out=$(awk -v mode=lint -v lane=- -v inv="$1" -f scripts/lib/dag.awk "$2" | awk '
     BEGIN { m["E_COLUMNS"] = "dag-columns"; m["E_DUP"] = "dag-duplicate"; m["E_UNKNOWN_ID"] = "dag-unlisted"
-            m["E_NO_DECL"] = "dag-missing"; m["E_BAD_WEIGHT"] = "dag-weight"; m["E_BAD_EDGE"] = "dag-edge"; m["E_CYCLE"] = "dag-cycle" }
+            m["E_NO_DECL"] = "dag-missing"; m["E_BAD_WEIGHT"] = "dag-weight"; m["E_BAD_EDGE"] = "dag-edge"; m["E_CYCLE"] = "dag-cycle"
+            m["E_SHARD"] = "dag-shard"; m["E_SHARD_CONFLICT"] = "dag-shard-conflict"; m["E_SHARD_WILDCARD"] = "dag-shard-wildcard"
+            m["E_SHARD_RANGE"] = "dag-shard-range"; m["E_SHARD_EMPTY"] = "dag-shard-empty" }
     $1 == "DAG" { t = ($2 in m) ? m[$2] : "dag-columns"; d = $0; sub(/^DAG [A-Z_]+ ?/, "", d); print "FAIL-REASON: inventory." t " " d }')
   [ -z "$out" ] && return 0
   printf '%s\n' "$out"
@@ -148,6 +152,13 @@ if [ "$CONTROL" = 1 ]; then
     awk -F'\t' -v OFS='\t' '$1 == "gen-l0-repro" { $3 = "no-such-row" } { print }' "$DAG" > "$T/dag-edge.tsv"
     if dag_lint "$INV" "$T/dag-edge.tsv" > "$T/dag-edge.out"; then echo "control: an unknown dag edge was not detected"; exit 0; fi
     grep -q 'inventory.dag-edge gen-l0-repro' "$T/dag-edge.out" || { echo "control: wrong report for an unknown dag edge"; exit 0; }
+    # (e) the shard column: the two core-mutants rows must differ, and a wildcard row must be shard 1.
+    awk -F'\t' -v OFS='\t' '$1 == "core-mutants-b" { $5 = "1" } { print }' "$DAG" > "$T/dag-shard-conflict.tsv"
+    if dag_lint "$INV" "$T/dag-shard-conflict.tsv" > "$T/dag-shard-conflict.out"; then echo "control: a shared core-mutants shard was not detected"; exit 0; fi
+    grep -q 'inventory.dag-shard-conflict.*core-mutants-b' "$T/dag-shard-conflict.out" || { echo "control: wrong report for a shared core-mutants shard"; exit 0; }
+    awk -F'\t' -v OFS='\t' '$1 == "identity-validate" { $5 = "2" } { print }' "$DAG" > "$T/dag-shard-wildcard.tsv"
+    if dag_lint "$INV" "$T/dag-shard-wildcard.tsv" > "$T/dag-shard-wildcard.out"; then echo "control: a wildcard row off shard 1 was not detected"; exit 0; fi
+    grep -q 'inventory.dag-shard-wildcard.*identity-validate' "$T/dag-shard-wildcard.out" || { echo "control: wrong report for a wildcard row off shard 1"; exit 0; }
   fi
   # Move the intact stream-export required row after identity-validate. Focused inventory
   # overrides keep the existing controls because they may intentionally omit the final row.

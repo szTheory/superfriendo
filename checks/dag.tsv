@@ -1,5 +1,9 @@
 # checks/dag.tsv - weight and dependency declaration for scripts/check.sh (Q1, docs/decisions/phase4-owner-batch-2026-12-01.md).
-# Columns are TAB separated: id, weight, depends_on, evidence. One row per runnable-lane inventory row, in inventory order.
+# Columns are TAB separated: id, weight, depends_on, evidence, shard. One row per runnable-lane inventory row, in inventory order.
+# shard (plan 261215-plo): the required-lane shard a row is assigned to (a positive integer, default 1 when the column is absent).
+#   `scripts/check.sh --shard i/N` runs the rows assigned to shard i plus their transitive depends_on producers; a wildcard row
+#   expands only over earlier same-lane rows of its own shard and must be assigned shard 1. core-mutants is shard 1 and
+#   core-mutants-b is shard 2; checks/inventory-lint.sh refuses a shared shard (dag-shard-conflict) or a wildcard off shard 1 (dag-shard-wildcard).
 # Read only when the runner uses more than one worker (--workers N, N>1); `--workers 1` never reads this file.
 # checks/inventory-lint.sh enforces it for every inventory change: a new runnable row needs a row here and an id in checks/inventory.ids.
 # weight: the row's REAL build parallelism (cap 8 build jobs in flight at once; two weight-4 rows may overlap, never three; a weight-4 row no longer runs alone). The runner exports
@@ -20,94 +24,95 @@
 #   purity                core-purity, facade-imports and wasm-core-object write distinct names (wasm uses purity/wasm); no collision.
 #   poison, cpu-tables, core-tests, consumer-ctest, runner-output, l0-audio-shape.expect, s0-run-evidence.tsv, claim-summary.txt  single writer.
 #   Residual: direct clang compiles and nested helpers are not capped by the weight, and writers the grep could not see are not assumed absent.
-id	weight	depends_on	evidence
-checker-selftest	1	-	drives nested synthetic runner invocations with --workers 1, --out under mktemp (checks/checker-selftest.sh:14-35); no CHECK_OUT writes in the lane
-bash32-compat	1	-	read-only scan
-inventory-lint	1	-	reads the inventory, checks/dag.tsv and inventory.ids; read-only
-gen-l0-repro	1	-	producer: writes fixtures/diag-l0.bin (checks/gen-l0-repro.sh:5,63)
-check-ledger	1	-	read-only ledger and git scan
-check-rights	1	-	read-only rights scan
-rights-detectors	1	-	detector controls in temp dirs
-gitleaks-advisory	4	-	lane not audited for parallel use; exclusive
-ssts65816-upstream-pin	4	-	lane not audited for parallel use; exclusive
-cpu-vectors-full	4	-	lane not audited for parallel use; exclusive
-seed-sweep-wide	4	-	lane not audited for parallel use; exclusive
-core-purity	1	-	writes CHECK_OUT/purity/core-purity.{log,findings} (checks/core-purity.sh:70-75); facade-imports (:118-123) and wasm-core-object (CHECK_OUT/purity/wasm, :91-92) use distinct file names, no edge needed
-core-purity-mutations	4	-	owner-set weight 4; runs core-purity against isolated source roots with its own CHECK_OUT (checks/core-purity-mutations.sh:8,163,207)
-facade-imports	1	-	writes CHECK_OUT/purity/facade.* and facade-imports.findings (checks/facade-imports.sh:118-123): distinct from core-purity files; no edge needed
-wasm-core-object	1	-	writes only CHECK_OUT/purity/wasm, which it rm -rf s itself (checks/wasm-core-object.sh:91-92); no edge needed
-cpu-optable	1	-	read-only table check
-cpu-tables-repro	1	-	writes CHECK_OUT/cpu-tables only (checks/cpu-tables-repro.sh:27-28)
-s0-source	1	-	producer: writes fixtures/s0-source/run-a (checks/s0-source.sh:68)
-build-relocate	4	gen-l0-repro,s0-source	reads fixtures/diag-l0.bin (checks/build-relocate.sh:12,52); current_row_pass gen-l0-repro && s0-source (:163), S0 images from fixtures/s0-source (:164); owner-set weight 4 and hard-sets CMAKE_BUILD_PARALLEL_LEVEL=4 (:16-17)
-core-tests	4	s0-source	ensure_s0_fixtures regenerates when absent (checks/core-tests.sh:47; scripts/lib/ensure-s0-fixtures.sh:8-30); first builder of the shared core-tests-build dir (checks/core-tests.sh:101; scripts/lib/coretests.sh:18-31); weight 4: coretests_build runs cmake --build at the native default (scripts/lib/coretests.sh:42), which ran under the harness level 4; Write set (12-03): fixtures/cart-source/run-a also written by ensure_cart_fixtures through an atomic rename of ledger-pinned bytes (scripts/lib/ensure-s0-fixtures.sh), writers core-tests, core-mutants and s0-replay; a race writes identical content, no edge needed.
-core-mutants	4	s0-source	ensure_s0_fixtures (checks/core-mutants.sh:398; scripts/lib/ensure-s0-fixtures.sh:8-30); mutates disposable copies only (checks/core-mutants.sh:253); owner-set weight 4; Write set (12-03): fixtures/cart-source/run-a also written by ensure_cart_fixtures through an atomic rename of ledger-pinned bytes (scripts/lib/ensure-s0-fixtures.sh), writers core-tests, core-mutants and s0-replay; a race writes identical content, no edge needed.
-power-on-golden	1	core-tests	calls coretests_build (checks/power-on-golden.sh:35), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time
-cpu-mini-vectors	1	core-tests	calls coretests_build (checks/cpu-vectors.sh:80), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time
-cpu-vectors-controls	1	core-tests	calls coretests_build (checks/cpu-vectors-controls.sh:49), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time
-seed-sweep	1	core-tests	calls coretests_build (checks/seed-sweep.sh:29), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time
-scheduler-adr	1	-	read-only document check
-cpu-vectors-sample	1	core-tests	calls coretests_build (checks/cpu-vectors.sh:80), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time
-sha256-vectors	1	build-relocate	BIN=consumer-build/superfriendo-replay (checks/sha256-vectors.sh:27); read-only
-l0-replay	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/l0-replay.sh:32,33); read-only
-consumer-ctest	1	build-relocate,gen-l0-repro,s0-source	needs consumer-build/CMakeCache.txt and diag-l0.bin and S0 images (checks/consumer-ctest.sh:37,38,40-42,46,47); validate_same_run_producer requires same-run PASS records of gen-l0-repro, s0-source, build-relocate (:67-71) and the receipt, so it reuses and never rebuilds in the lane (:114-117,153-163); writes only consumer-build/Testing and CHECK_OUT/consumer-ctest
-check-names	1	build-relocate,gen-l0-repro	LIB and PFX under prefix-plain (checks/check-names.sh:130,227); GEN=fixtures/diag-l0.bin (:257); read-only
-l0-controls	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/l0-controls.sh:33,34); read-only
-seed-determinism	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/seed-determinism.sh:31,32); read-only
-poison-differential	1	gen-l0-repro	GENFIX=fixtures/diag-l0.bin (checks/poison-differential.sh:33); builds its own CHECK_OUT/poison (:49)
-refusal-twin	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/refusal-twin.sh:31,32); read-only
-alloc-injection	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/alloc-injection.sh:31,32); read-only
-identity-determinism	2	-	two overlapping nested one-job mini lanes in fresh roots (scripts/lib/identity-runs.sh:1-4,23-26, each with --workers 1), no shared CHECK_OUT writes; weight 2 is the real compiler concurrency
-language-record	1	-	read-only document check
-claim-lint	1	-	read-only text lint
-s0-profile	1	s0-source	unverified: owner listed s0-profile as a reader, but checks/s0-profile.sh reads only the profile file and CHECK_OUT only as CONTROL_OUT (:124); kept as present
-s0-replay	4	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0-repro && build-relocate && s0-source (checks/s0-replay.sh:39), images under fixtures/s0-source (:45-47); the not-reuse fallback re-runs gen-l0-repro, gen-s0 and build-relocate (:66-70), rewriting fixtures, consumer-build and prefix-moved, so weight 4 (exclusive) and it hard-sets level 4 (:13-14); writes s0-run-evidence.tsv (:729-730); Write set (12-03): fixtures/cart-source/run-a also written by ensure_cart_fixtures through an atomic rename of ledger-pinned bytes (scripts/lib/ensure-s0-fixtures.sh), writers core-tests, core-mutants and s0-replay; a race writes identical content, no edge needed.
-snapshot-roundtrip	1	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0-repro && build-relocate && s0-source (checks/snapshot-roundtrip.sh), images under fixtures/s0-source and the runner in consumer-build are READ ONLY; the planted control builds in its own mktemp-style work directory under snapshot-roundtrip.XXXXXX; in the lane a non-current prerequisite is an ENV exit (no rebuild), only a standalone run rebuilds, so weight 1; single writer of its own work directory
-trace-determinism	2	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0-repro && build-relocate && s0-source (checks/trace-determinism.sh), images under fixtures/s0-source and the runner in consumer-build are READ ONLY; the planted control builds four runners two at a time in its own mktemp-style work directory under trace-determinism.XXXXXX (two parallel compiles, weight 2); in the lane a non-current prerequisite is an ENV exit (no rebuild), only a standalone run rebuilds; no edge on claim-check; single writer of its own work directory
-trace-diff	2	gen-l0-repro,build-relocate,s0-source,trace-determinism	current_row_pass gen-l0-repro && build-relocate && s0-source (checks/trace-diff.sh), the runner and superfriendo-trace-diff in consumer-build and the S0 images under fixtures/s0-source are READ ONLY; edge on trace-determinism as for the trace files it reads in spirit (it builds its own inputs and shares no file with it); plain cc compiles of one translation unit (the control builds one, the tool-mutant sweep compiles its eight variants in parallel, short bursts) in its own mktemp-style work directory under trace-diff.XXXXXX, so weight 2; in the lane a non-current prerequisite is an ENV exit (no rebuild), only a standalone run rebuilds; single writer of its own work directory
-claim-check	1	*	unverified-as-listed: claims need a same-run PASS record for each cited row, read from CHECK_RESULTS (checks/claim-check.sh:11,48); depends on every earlier row; writes claim-summary.txt
-runner-output	4	gen-l0-repro,build-relocate,s0-source,s0-replay	current_row_pass gen-l0-repro, build-relocate, s0-source, s0-replay (checks/runner-output.sh:48-49); prefix-moved/bin/superfriendo-run (:34); the fallback re-runs gen-l0-repro, s0-source, gen-s0 and build-relocate (:143-162), so weight 4 (exclusive) and it hard-sets level 4 (:21-22)
-audio-observer	4	build-relocate	current_row_pass build-relocate, consumer-build and prefix-moved (checks/audio-observer.sh:111-116); builds superfriendo-audio-observer INSIDE consumer-build in the normal path (:126) and re-runs gen-l0-repro and build-relocate in the fallback (:122-123), so weight 4 (exclusive) against every consumer-build reader and against consumer-ctest (checks/consumer-ctest.sh:155-161 only builds when not reusing); hard-sets level 4 (:95-96)
-throughput-math-selftest	1	build-relocate	arithmetic selftest reads consumer-build/superfriendo-replay (checks/perf-throughput.sh:8); read-only, no shared writes
-claims-report	1	-	read-only: reads claims, owner-local claims and checks/inventory.tsv, writes nothing (checks/claims-report.sh); no edge on claim-check, a wildcard row, which would be E_CYCLE
-stream-export	1	build-relocate	reads the same-run build-tree consumer executable; check and control write only under their own TMPDIR fixture directory
-fault-provenance	4	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0-repro, build-relocate, s0-source; consumer-build/superfriendo-replay and the S0 pass image are read only; the not-reuse fallback re-runs gen-l0-repro, gen-s0 and build-relocate, so weight 4 (exclusive) and it hard-sets level 4; writes only CHECK_OUT/fault-provenance
-boot-live-expected	4	-	lane not audited for parallel use; exclusive; compiles the model and regenerates the boot-assets blob twice into a temp dir, read-only on the repo
-admission-sweep	1	build-relocate,s0-source	reads the consumer-build/superfriendo-admit binary and the S0 images under fixtures/s0-source (checks/admission-sweep.sh); read-only on the repo, writes only an invocation-owned mktemp directory; the tool prints no path and writes nothing
-identity-validate	1	*	reads CHECK_OUT/s0-run-evidence.tsv written by s0-replay (checks/identity-validate.sh:181,237; checks/s0-replay.sh:729-730) and the run results (:111); depends on every other row; its private foreign consumer build (:272-274) runs last and alone, so weight 1 with the exported level 1 is correct (its logged 1s duration is the only affected figure)
-perf-throughput	4	-	lane not audited for parallel use; exclusive
-measure-tracer	4	-	lane not audited for parallel use; exclusive
-fuzz-recording-parser	4	-	lane not audited for parallel use; exclusive; writes only its own CHECK_OUT/fuzz (plus ensure_s0_fixtures output under fixtures/s0-source when stale); calls the seed generators itself (no cross-lane edge)
-fuzz-snapshot-parser	4	-	lane not audited for parallel use; exclusive; writes only its own CHECK_OUT/fuzz (plus ensure_s0_fixtures output under fixtures/s0-source when stale); calls the seed generators itself (no cross-lane edge)
-wasm-digest	4	-	lane not audited for parallel use; exclusive
-package-manifest	4	-	lane not audited for parallel use; exclusive
-installed-runner	4	-	lane not audited for parallel use; exclusive
-ci-workflow	4	-	lane not audited for parallel use; exclusive
-cc65-pin	4	-	lane not audited for parallel use; exclusive; offline read-only scan of the pin record, licence basis and decision file
-scenario-expected	4	-	lane not audited for parallel use; exclusive; compiles the model into a temp dir, read-only on the repo
-scenario-build	4	-	lane not audited for parallel use; exclusive; writes build/check/work/scenario only and builds cc65-pinned outputs
-scenario-replay	4	-	lane not audited for parallel use; exclusive; writes build/check/work/scenario-replay and rebuilds the consumer-build tree via build-relocate
-ssts-spc700-upstream-pin	4	-	lane not audited for parallel use; exclusive
-apu-purity	1	-	compiles a temp copy of c/apu via core-purity --root with its own CHECK_OUT under mktemp; no shared write
-spc700-vectors	1	-	writes CHECK_OUT/spc700 only (checks/spc700-vectors.sh); single writer, no edge needed
-apu-tests	1	-	writes CHECK_OUT/apu-tests only (checks/apu-tests.sh); single writer, no edge needed
-audio-claim-ipl	1	-	read-only scan of claims/; the control uses a temp dir
-dsp-tests	1	-	writes CHECK_OUT/dsp-tests only (checks/dsp-tests.sh); single writer, no edge needed
-apu04-native-rate	1	-	read-only scan of c/ and include/; the control uses a temp copy
-spc700-vectors-full	1	ssts-spc700-upstream-pin	calls checks/ssts-spc700-upstream-pin.sh as its preflight, which writes CHECK_OUT/ssts-spc700-sample.jsonl, so it runs after that row; one sanitized single-thread run of 256,000 tests (41 s measured)
-prism-expected	4	-	lane not audited for parallel use; exclusive; compiles the model into a temp dir, read-only on the repo
-prism-build	4	-	lane not audited for parallel use; exclusive; writes build/check/work/prism-build only and builds cc65-pinned outputs
-prism-replay	4	scenario-replay	lane not audited for parallel use; exclusive; writes build/check/work/prism-replay and shares the consumer-build tree with scenario-replay through consumer_ensure (rebuild is build-relocate rm -rf of consumer-build), so the two rows must never overlap under --workers N above 1
-core-mutants-hirom	4	-	lane not audited for parallel use; scheduled; builds and runs only disposable temp copies; ensure_s0_fixtures and ensure_cart_fixtures write under CHECK_OUT
-core-mutants-sram	4	-	lane not audited for parallel use; scheduled; builds and runs only disposable temp copies; ensure_s0_fixtures and ensure_cart_fixtures write under CHECK_OUT
-phase21-transaction-controls	1	-	self-contained synthetic transaction controls use invocation-owned temporary roots and fake child processes
-phase21-admission	4	-	generated admission fixtures and relocated package/probe outputs stay in invocation-owned task scratch
-libretro-link	4	-	owner-local; normal package/module build uses at most four CMake jobs and an invocation-owned relocated prefix and scratch directory
-libretro-contract	4	-	owner-local; source fixture generation, relocated package/module/mock build and headless/mock outputs stay under the invocation-owned scratch directory
-boot-expected	4	-	lane not audited for parallel use; exclusive; compiles the model into a temp dir, read-only on the repo
-boot-build	4	-	lane not audited for parallel use; exclusive; writes build/check/work/boot only and builds cc65-pinned outputs
-boot-cases	4	-	lane not audited for parallel use; exclusive; writes build/check/work/boot-cases and its own boot-cases-build dir
-boot-replay	4	prism-replay	lane not audited for parallel use; exclusive; writes build/check/work/boot-replay and shares the consumer-build tree with scenario-replay and prism-replay through consumer_ensure (a build-relocate rm -rf of consumer-build), so the rows must never overlap under --workers N above 1
-boot-live	4	boot-replay	owner-local; lane not audited for parallel use; exclusive; writes build/check/work/boot-live and shares the consumer-build tree with boot-replay, scenario-replay and prism-replay through consumer_ensure (a build-relocate rm -rf of consumer-build), so the rows must never overlap under --workers N above 1
-libretro-boot	4	-	owner-local; builds the boot ROM with the pinned cc65 and the relocated package/module/mock in an invocation-owned out-of-repo scratch directory (an in-repo scratch is refused with exit 2)
-phase25-decoy-rehearsal	4	-	owner-local; builds the exact module and the task-owned app copy in an invocation-owned scratch directory and runs the shared transaction against fake task-owned cores; no owner path or process is touched
+id	weight	depends_on	evidence	shard
+checker-selftest	1	-	drives nested synthetic runner invocations with --workers 1, --out under mktemp (checks/checker-selftest.sh:14-35); no CHECK_OUT writes in the lane	1
+bash32-compat	1	-	read-only scan	1
+inventory-lint	1	-	reads the inventory, checks/dag.tsv and inventory.ids; read-only	1
+gen-l0-repro	1	-	producer: writes fixtures/diag-l0.bin (checks/gen-l0-repro.sh:5,63)	1
+check-ledger	1	-	read-only ledger and git scan	1
+check-rights	1	-	read-only rights scan	1
+rights-detectors	1	-	detector controls in temp dirs	1
+gitleaks-advisory	4	-	lane not audited for parallel use; exclusive	1
+ssts65816-upstream-pin	4	-	lane not audited for parallel use; exclusive	1
+cpu-vectors-full	4	-	lane not audited for parallel use; exclusive	1
+seed-sweep-wide	4	-	lane not audited for parallel use; exclusive	1
+core-purity	1	-	writes CHECK_OUT/purity/core-purity.{log,findings} (checks/core-purity.sh:70-75); facade-imports (:118-123) and wasm-core-object (CHECK_OUT/purity/wasm, :91-92) use distinct file names, no edge needed	1
+core-purity-mutations	4	-	owner-set weight 4; runs core-purity against isolated source roots with its own CHECK_OUT (checks/core-purity-mutations.sh:8,163,207)	1
+facade-imports	1	-	writes CHECK_OUT/purity/facade.* and facade-imports.findings (checks/facade-imports.sh:118-123): distinct from core-purity files; no edge needed	1
+wasm-core-object	1	-	writes only CHECK_OUT/purity/wasm, which it rm -rf s itself (checks/wasm-core-object.sh:91-92); no edge needed	1
+cpu-optable	1	-	read-only table check	1
+cpu-tables-repro	1	-	writes CHECK_OUT/cpu-tables only (checks/cpu-tables-repro.sh:27-28)	1
+s0-source	1	-	producer: writes fixtures/s0-source/run-a (checks/s0-source.sh:68)	1
+build-relocate	4	gen-l0-repro,s0-source	reads fixtures/diag-l0.bin (checks/build-relocate.sh:12,52); current_row_pass gen-l0-repro && s0-source (:163), S0 images from fixtures/s0-source (:164); owner-set weight 4 and hard-sets CMAKE_BUILD_PARALLEL_LEVEL=4 (:16-17)	1
+core-tests	4	s0-source	ensure_s0_fixtures regenerates when absent (checks/core-tests.sh:47; scripts/lib/ensure-s0-fixtures.sh:8-30); first builder of the shared core-tests-build dir (checks/core-tests.sh:101; scripts/lib/coretests.sh:18-31); weight 4: coretests_build runs cmake --build at the native default (scripts/lib/coretests.sh:42), which ran under the harness level 4; Write set (12-03): fixtures/cart-source/run-a also written by ensure_cart_fixtures through an atomic rename of ledger-pinned bytes (scripts/lib/ensure-s0-fixtures.sh), writers core-tests, core-mutants and s0-replay; a race writes identical content, no edge needed.	1
+core-mutants	4	s0-source	ensure_s0_fixtures (checks/core-mutants.sh:398; scripts/lib/ensure-s0-fixtures.sh:8-30); mutates disposable copies only (checks/core-mutants.sh:253); owner-set weight 4; Write set (12-03): fixtures/cart-source/run-a also written by ensure_cart_fixtures through an atomic rename of ledger-pinned bytes (scripts/lib/ensure-s0-fixtures.sh), writers core-tests, core-mutants and s0-replay; a race writes identical content, no edge needed.	1
+core-mutants-b	4	s0-source	shard 2 of 2 of the core mutant sweep: runs checks/core-mutants.sh --shard 2/2; ensure_s0_fixtures (scripts/lib/ensure-s0-fixtures.sh:8-30) through the same s0-source producer as core-mutants; mutates disposable copies only (checks/core-mutants.sh); owner-set weight 4; Write set (12-03): fixtures/cart-source/run-a also written by ensure_cart_fixtures through an atomic rename of ledger-pinned bytes (scripts/lib/ensure-s0-fixtures.sh), writers core-tests, core-mutants and s0-replay; a race writes identical content, no edge needed.	2
+power-on-golden	1	core-tests	calls coretests_build (checks/power-on-golden.sh:35), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time	1
+cpu-mini-vectors	1	core-tests	calls coretests_build (checks/cpu-vectors.sh:80), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time	1
+cpu-vectors-controls	1	core-tests	calls coretests_build (checks/cpu-vectors-controls.sh:49), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time	1
+seed-sweep	1	core-tests	calls coretests_build (checks/seed-sweep.sh:29), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time	1
+scheduler-adr	1	-	read-only document check	1
+cpu-vectors-sample	1	core-tests	calls coretests_build (checks/cpu-vectors.sh:80), which rm -rf and rebuilds $CHECK_OUT/core-tests-build unless .stamp equals the tree hash (scripts/lib/coretests.sh:19,29-33,38,55); ordered after core-tests so the stamp skips the rebuild; writes nothing into that dir at run time	1
+sha256-vectors	1	build-relocate	BIN=consumer-build/superfriendo-replay (checks/sha256-vectors.sh:27); read-only	1
+l0-replay	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/l0-replay.sh:32,33); read-only	1
+consumer-ctest	1	build-relocate,gen-l0-repro,s0-source	needs consumer-build/CMakeCache.txt and diag-l0.bin and S0 images (checks/consumer-ctest.sh:37,38,40-42,46,47); validate_same_run_producer requires same-run PASS records of gen-l0-repro, s0-source, build-relocate (:67-71) and the receipt, so it reuses and never rebuilds in the lane (:114-117,153-163); writes only consumer-build/Testing and CHECK_OUT/consumer-ctest	1
+check-names	1	build-relocate,gen-l0-repro	LIB and PFX under prefix-plain (checks/check-names.sh:130,227); GEN=fixtures/diag-l0.bin (:257); read-only	1
+l0-controls	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/l0-controls.sh:33,34); read-only	1
+seed-determinism	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/seed-determinism.sh:31,32); read-only	1
+poison-differential	1	gen-l0-repro	GENFIX=fixtures/diag-l0.bin (checks/poison-differential.sh:33); builds its own CHECK_OUT/poison (:49)	1
+refusal-twin	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/refusal-twin.sh:31,32); read-only	1
+alloc-injection	1	build-relocate,gen-l0-repro	reads consumer-build binary and fixtures/diag-l0.bin (checks/alloc-injection.sh:31,32); read-only	1
+identity-determinism	2	-	two overlapping nested one-job mini lanes in fresh roots (scripts/lib/identity-runs.sh:1-4,23-26, each with --workers 1), no shared CHECK_OUT writes; weight 2 is the real compiler concurrency	1
+language-record	1	-	read-only document check	1
+claim-lint	1	-	read-only text lint	1
+s0-profile	1	s0-source	unverified: owner listed s0-profile as a reader, but checks/s0-profile.sh reads only the profile file and CHECK_OUT only as CONTROL_OUT (:124); kept as present	1
+s0-replay	4	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0-repro && build-relocate && s0-source (checks/s0-replay.sh:39), images under fixtures/s0-source (:45-47); the not-reuse fallback re-runs gen-l0-repro, gen-s0 and build-relocate (:66-70), rewriting fixtures, consumer-build and prefix-moved, so weight 4 (exclusive) and it hard-sets level 4 (:13-14); writes s0-run-evidence.tsv (:729-730); Write set (12-03): fixtures/cart-source/run-a also written by ensure_cart_fixtures through an atomic rename of ledger-pinned bytes (scripts/lib/ensure-s0-fixtures.sh), writers core-tests, core-mutants and s0-replay; a race writes identical content, no edge needed.	1
+snapshot-roundtrip	1	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0-repro && build-relocate && s0-source (checks/snapshot-roundtrip.sh), images under fixtures/s0-source and the runner in consumer-build are READ ONLY; the planted control builds in its own mktemp-style work directory under snapshot-roundtrip.XXXXXX; in the lane a non-current prerequisite is an ENV exit (no rebuild), only a standalone run rebuilds, so weight 1; single writer of its own work directory	1
+trace-determinism	2	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0-repro && build-relocate && s0-source (checks/trace-determinism.sh), images under fixtures/s0-source and the runner in consumer-build are READ ONLY; the planted control builds four runners two at a time in its own mktemp-style work directory under trace-determinism.XXXXXX (two parallel compiles, weight 2); in the lane a non-current prerequisite is an ENV exit (no rebuild), only a standalone run rebuilds; no edge on claim-check; single writer of its own work directory	1
+trace-diff	2	gen-l0-repro,build-relocate,s0-source,trace-determinism	current_row_pass gen-l0-repro && build-relocate && s0-source (checks/trace-diff.sh), the runner and superfriendo-trace-diff in consumer-build and the S0 images under fixtures/s0-source are READ ONLY; edge on trace-determinism as for the trace files it reads in spirit (it builds its own inputs and shares no file with it); plain cc compiles of one translation unit (the control builds one, the tool-mutant sweep compiles its eight variants in parallel, short bursts) in its own mktemp-style work directory under trace-diff.XXXXXX, so weight 2; in the lane a non-current prerequisite is an ENV exit (no rebuild), only a standalone run rebuilds; single writer of its own work directory	1
+claim-check	1	*	unverified-as-listed: claims need a same-run PASS record for each cited row, read from CHECK_RESULTS (checks/claim-check.sh:11,48); depends on every earlier row; writes claim-summary.txt	1
+runner-output	4	gen-l0-repro,build-relocate,s0-source,s0-replay	current_row_pass gen-l0-repro, build-relocate, s0-source, s0-replay (checks/runner-output.sh:48-49); prefix-moved/bin/superfriendo-run (:34); the fallback re-runs gen-l0-repro, s0-source, gen-s0 and build-relocate (:143-162), so weight 4 (exclusive) and it hard-sets level 4 (:21-22)	1
+audio-observer	4	build-relocate	current_row_pass build-relocate, consumer-build and prefix-moved (checks/audio-observer.sh:111-116); builds superfriendo-audio-observer INSIDE consumer-build in the normal path (:126) and re-runs gen-l0-repro and build-relocate in the fallback (:122-123), so weight 4 (exclusive) against every consumer-build reader and against consumer-ctest (checks/consumer-ctest.sh:155-161 only builds when not reusing); hard-sets level 4 (:95-96)	1
+throughput-math-selftest	1	build-relocate	arithmetic selftest reads consumer-build/superfriendo-replay (checks/perf-throughput.sh:8); read-only, no shared writes	1
+claims-report	1	-	read-only: reads claims, owner-local claims and checks/inventory.tsv, writes nothing (checks/claims-report.sh); no edge on claim-check, a wildcard row, which would be E_CYCLE	1
+stream-export	1	build-relocate	reads the same-run build-tree consumer executable; check and control write only under their own TMPDIR fixture directory	1
+fault-provenance	4	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0-repro, build-relocate, s0-source; consumer-build/superfriendo-replay and the S0 pass image are read only; the not-reuse fallback re-runs gen-l0-repro, gen-s0 and build-relocate, so weight 4 (exclusive) and it hard-sets level 4; writes only CHECK_OUT/fault-provenance	1
+boot-live-expected	4	-	lane not audited for parallel use; exclusive; compiles the model and regenerates the boot-assets blob twice into a temp dir, read-only on the repo	1
+admission-sweep	1	build-relocate,s0-source	reads the consumer-build/superfriendo-admit binary and the S0 images under fixtures/s0-source (checks/admission-sweep.sh); read-only on the repo, writes only an invocation-owned mktemp directory; the tool prints no path and writes nothing	1
+identity-validate	1	*	reads CHECK_OUT/s0-run-evidence.tsv written by s0-replay (checks/identity-validate.sh:181,237; checks/s0-replay.sh:729-730) and the run results (:111); depends on every other row; its private foreign consumer build (:272-274) runs last and alone, so weight 1 with the exported level 1 is correct (its logged 1s duration is the only affected figure)	1
+perf-throughput	4	-	lane not audited for parallel use; exclusive	1
+measure-tracer	4	-	lane not audited for parallel use; exclusive	1
+fuzz-recording-parser	4	-	lane not audited for parallel use; exclusive; writes only its own CHECK_OUT/fuzz (plus ensure_s0_fixtures output under fixtures/s0-source when stale); calls the seed generators itself (no cross-lane edge)	1
+fuzz-snapshot-parser	4	-	lane not audited for parallel use; exclusive; writes only its own CHECK_OUT/fuzz (plus ensure_s0_fixtures output under fixtures/s0-source when stale); calls the seed generators itself (no cross-lane edge)	1
+wasm-digest	4	-	lane not audited for parallel use; exclusive	1
+package-manifest	4	-	lane not audited for parallel use; exclusive	1
+installed-runner	4	-	lane not audited for parallel use; exclusive	1
+ci-workflow	4	-	lane not audited for parallel use; exclusive	1
+cc65-pin	4	-	lane not audited for parallel use; exclusive; offline read-only scan of the pin record, licence basis and decision file	1
+scenario-expected	4	-	lane not audited for parallel use; exclusive; compiles the model into a temp dir, read-only on the repo	1
+scenario-build	4	-	lane not audited for parallel use; exclusive; writes build/check/work/scenario only and builds cc65-pinned outputs	1
+scenario-replay	4	-	lane not audited for parallel use; exclusive; writes build/check/work/scenario-replay and rebuilds the consumer-build tree via build-relocate	1
+ssts-spc700-upstream-pin	4	-	lane not audited for parallel use; exclusive	1
+apu-purity	1	-	compiles a temp copy of c/apu via core-purity --root with its own CHECK_OUT under mktemp; no shared write	1
+spc700-vectors	1	-	writes CHECK_OUT/spc700 only (checks/spc700-vectors.sh); single writer, no edge needed	1
+apu-tests	1	-	writes CHECK_OUT/apu-tests only (checks/apu-tests.sh); single writer, no edge needed	1
+audio-claim-ipl	1	-	read-only scan of claims/; the control uses a temp dir	1
+dsp-tests	1	-	writes CHECK_OUT/dsp-tests only (checks/dsp-tests.sh); single writer, no edge needed	1
+apu04-native-rate	1	-	read-only scan of c/ and include/; the control uses a temp copy	1
+spc700-vectors-full	1	ssts-spc700-upstream-pin	calls checks/ssts-spc700-upstream-pin.sh as its preflight, which writes CHECK_OUT/ssts-spc700-sample.jsonl, so it runs after that row; one sanitized single-thread run of 256,000 tests (41 s measured)	1
+prism-expected	4	-	lane not audited for parallel use; exclusive; compiles the model into a temp dir, read-only on the repo	1
+prism-build	4	-	lane not audited for parallel use; exclusive; writes build/check/work/prism-build only and builds cc65-pinned outputs	1
+prism-replay	4	scenario-replay	lane not audited for parallel use; exclusive; writes build/check/work/prism-replay and shares the consumer-build tree with scenario-replay through consumer_ensure (rebuild is build-relocate rm -rf of consumer-build), so the two rows must never overlap under --workers N above 1	1
+core-mutants-hirom	4	-	lane not audited for parallel use; scheduled; builds and runs only disposable temp copies; ensure_s0_fixtures and ensure_cart_fixtures write under CHECK_OUT	1
+core-mutants-sram	4	-	lane not audited for parallel use; scheduled; builds and runs only disposable temp copies; ensure_s0_fixtures and ensure_cart_fixtures write under CHECK_OUT	1
+phase21-transaction-controls	1	-	self-contained synthetic transaction controls use invocation-owned temporary roots and fake child processes	1
+phase21-admission	4	-	generated admission fixtures and relocated package/probe outputs stay in invocation-owned task scratch	1
+libretro-link	4	-	owner-local; normal package/module build uses at most four CMake jobs and an invocation-owned relocated prefix and scratch directory	1
+libretro-contract	4	-	owner-local; source fixture generation, relocated package/module/mock build and headless/mock outputs stay under the invocation-owned scratch directory	1
+boot-expected	4	-	lane not audited for parallel use; exclusive; compiles the model into a temp dir, read-only on the repo	1
+boot-build	4	-	lane not audited for parallel use; exclusive; writes build/check/work/boot only and builds cc65-pinned outputs	1
+boot-cases	4	-	lane not audited for parallel use; exclusive; writes build/check/work/boot-cases and its own boot-cases-build dir	1
+boot-replay	4	prism-replay	lane not audited for parallel use; exclusive; writes build/check/work/boot-replay and shares the consumer-build tree with scenario-replay and prism-replay through consumer_ensure (a build-relocate rm -rf of consumer-build), so the rows must never overlap under --workers N above 1	1
+boot-live	4	boot-replay	owner-local; lane not audited for parallel use; exclusive; writes build/check/work/boot-live and shares the consumer-build tree with boot-replay, scenario-replay and prism-replay through consumer_ensure (a build-relocate rm -rf of consumer-build), so the rows must never overlap under --workers N above 1	1
+libretro-boot	4	-	owner-local; builds the boot ROM with the pinned cc65 and the relocated package/module/mock in an invocation-owned out-of-repo scratch directory (an in-repo scratch is refused with exit 2)	1
+phase25-decoy-rehearsal	4	-	owner-local; builds the exact module and the task-owned app copy in an invocation-owned scratch directory and runs the shared transaction against fake task-owned cores; no owner path or process is touched	1

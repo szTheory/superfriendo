@@ -19,6 +19,7 @@ scripts/check.sh --lane scheduled
 scripts/check.sh --require-clean            # fail with exit 2 on a dirty tree, for CI and milestone evidence
 scripts/check.sh --workers N                # worker count, default 4; 1 is the old serial loop
 scripts/check.sh --dag PATH                 # dependency and weight table, default checks/dag.tsv
+scripts/check.sh --shard i/N                # required lane: run shard i of N (assigned rows + their producers)
 scripts/check.sh --inventory PATH --checks-dir DIR --out DIR   # test seam, see below
 ```
 
@@ -36,8 +37,20 @@ lines for inventory violations, a `SLOWEST:` line, and last
 CHECK RESULT: PASS|FAIL (P/N required, M controls, lane=L) run=RUN_ID
 ```
 
+With `--shard i/N` the summary is honest about what the shard did: `P` counts only the rows this shard
+ran and passed, and the line names the shard, the rows assigned to it, the rows it ran (assigned rows plus
+transitive `depends_on` producers that may belong to another shard) and the passed count:
+
+```
+CHECK RESULT: PASS|FAIL (shard=i/N assigned=A run=R passed=P, M controls, lane=L) run=RUN_ID
+```
+
+`results.tsv` ends in `RUN-COMPLETE shard=i/N assigned=A run=R passed=P` in that mode, and in
+`RUN-COMPLETE required=N passed=P` otherwise.
+
 Rows in other lanes print `NOT RUN BY THIS COMMAND (lane=X): id [why]` so they stay
-visible; `retired` rows are silent. Relative paths are relative to the repository root.
+visible; `retired` rows are silent. With `--shard`, a lane row this shard does not select prints
+`NOT RUN BY THIS SHARD (shard=i/N): id`. Relative paths are relative to the repository root.
 
 `--inventory`, `--checks-dir` and `--out` exist so the self-test can drive the real
 runner against synthetic inventories. Normal use never sets them. The out directory is
@@ -168,7 +181,7 @@ control passed), and the running weight stays within the global cap of 8 build j
 `docs/decisions/phase4-build-cap-2026-12-01.md`). Rows are scanned in
 inventory order, so the result is deterministic list scheduling.
 
-`checks/dag.tsv` has the columns `id`, `weight`, `depends_on`, `evidence`, one row per runnable-lane
+`checks/dag.tsv` has the columns `id`, `weight`, `depends_on`, `evidence`, `shard`, one row per runnable-lane
 inventory row. `weight` (1 to 4) is the row's real build parallelism: `core-mutants`, `core-purity-mutations`
 and `build-relocate` are 4 (owner-set); `core-tests`, `audio-observer`, `s0-replay` and `runner-output` are 4
 because they hard-set or can fall back to a build at level 4; `identity-determinism` is 2 (two nested
@@ -191,9 +204,22 @@ prints PASS and FAIL blocks in inventory order. Only the parent runner writes `r
 every in-flight row, with its descendants, and each prints `E_CANCELLED`; rows never started print nothing.
 
 `checks/dag.tsv` is enforced by `checks/inventory-lint.sh` (tokens `dag-missing`, `dag-weight`, `dag-edge`,
-`dag-cycle`, `dag-unlisted`, `dag-duplicate`, `dag-columns`; its `--control` plants each). A new runnable
+`dag-cycle`, `dag-unlisted`, `dag-duplicate`, `dag-columns`, `dag-shard`, `dag-shard-conflict`,
+`dag-shard-wildcard`, `dag-shard-range`, `dag-shard-empty`; its `--control` plants each). A new runnable
 inventory row needs a dag row and an id in `checks/inventory.ids`. The runner preflights the table before it
 wipes the out directory and exits 3 with `DAG ...` lines on a bad table.
+
+Sharding (`--shard i/N`, plan 261215-plo). The `shard` column assigns each required row to one shard
+(default 1 when the column is absent; `core-mutants` is 1 and `core-mutants-b` is 2). `--shard i/N` runs the
+rows assigned to shard i plus the transitive `depends_on` producers those rows need, even when a producer is
+assigned to another shard; assigned rows run exactly once across the shards and producers may run in both.
+A wildcard `*` row expands only over earlier same-lane rows of its own shard and must be assigned shard 1, so
+a shard-1 wildcard row never pulls a shard-2 row (which would run the whole sweep again). A shard that is
+empty, a lane whose maximum shard is not `N`, a `--shard` with `--workers 1`, a non-default `--inventory`
+and a missing dag table are all refused. Reconciliation is scoped to the shard's selected rows, so a row
+owned by another shard is not reported `E_MISSING`; a record for a row the shard did not select is
+`E_UNLISTED`. The union across the shard artifacts must still cover the required inventory exactly once;
+that cross-artifact union check is a `--selftest`/manual audit, not an automatic CI gate.
 
 Scheduler controls. `scripts/tests/dag-scheduler.sh` (cycle, missing and bad declarations, blocked
 dependents, ordered output, producer record visible before the dependent starts, worker and weight caps,
@@ -499,7 +525,8 @@ Rows added for the 65C816 core and bus contract (plan 02-01 starts the list; lat
 | cpu-optable | required | L0 | 60 | `optable.inconsistent` | the transcribed opcode or recipe table becomes internally inconsistent |
 | cpu-tables-repro | required | L0 | 60 | `cpu-tables.nonrepro` | the generated CPU tables stop being byte-reproducible or drift from the committed file |
 | core-tests | required | L0 | 180 | `coretest.inventory` | a bus, power-on, CPU or scheduler contract case fails, silently stops running, is skipped, or is added without being inventoried |
-| core-mutants | required | L0 | 900 | `mutants.survived` | a declared core mutant goes undetected or is caught by the wrong cases, so a contract test has become vacuous |
+| core-mutants | required | L0 | 900 | `mutants.survived` | shard 1 of 2 of the core mutant sweep (`--shard 1/2`): a declared core mutant goes undetected or is caught by the wrong cases, so a contract test has become vacuous |
+| core-mutants-b | required | L0 | 900 | `mutants.survived` | shard 2 of 2 of the core mutant sweep (`--shard 2/2`): the other half of the declared core mutants, with the same per-mutant declared-case assertion |
 | power-on-golden | required | L0 | 120 | `poweron.stream-changed` | power-on bytes change without a new policy id |
 | cpu-mini-vectors | required | L0 | 120 | `cpu.vector-mismatch` | the CPU disagrees with the original hand-derived vectors or the implemented-opcode ratchet |
 | cpu-vectors-controls | required | L0 | 240 | `cpuctl.no-failure` | the vector comparator stops catching a corrupted expectation, a broken opcode byte or a malformed file |
@@ -630,7 +657,19 @@ unprefixed global and must fail with `names.symbol` as the only token.
   (`mutants.mismatch`) otherwise. Mutants run concurrently with a bounded job count `min(8, hw.ncpu)` (raised from 4 by plan 11-02: the sweep cost grows with every core case and the lane has idle cores), each in its
   own temp root; results are printed afterwards in table order, so the output is deterministic. The control
   (`--control`) runs only the `none` row, which changes a comment and must survive: it prints `MUTANT none survived`
-  and exits 1 with `mutants.survived`. Nothing is written under the repository. Current mutants: `bus-double-charge`,
+  and exits 1 with `mutants.survived`. `--shard i/N` (plan 261215-plo) runs a deterministic partition of the
+  mutant rows: the 1-based ordinal k over every mutant row (`none` excluded) goes to shard `((k-1) % N) + 1`,
+  so the two shards of a 101-row table run 51 and 50 mutants and together cover every row exactly once. `none`
+  never runs in a shard, and `--control` combined with `--shard` is a usage error (exit 2). The whole table and
+  the full `--expect` count are validated in every shard, so a malformed table fails in both; the preflight
+  line reports `shard=i/N mutants=M`, an empty shard is refused with `mutants.shard-empty`, and the run asserts
+  the preflight count with `mutants.shard-count`. Each shard asserts each of its own mutants against its own
+  declared case set exactly as the unsharded run does, and its summary is
+  `core-mutants: M mutant(s) each detected by exactly its declared cases shard=i/N rows=K mutants=M`
+  (`rows=K` is the whole table's mutant count). A three-sweep equivalence proof (one unsharded run plus both
+  shards) must show the union of the shards' `MUTANT` lines identical to the unsharded run; the shard primitive
+  is exercised by `--param-control`, including `--control --shard`, malformed shards, the 51+50 preflight
+  counts, a table that cannot sum to `--expect`, and the empty-shard refusal. Nothing is written under the repository. Current mutants: `bus-double-charge`,
   `bus-ignore-hold`, `bus-alias-ppu1-cpu`, `bus-driven-ff-unmapped`, `bus-hold-changes-latch`, `poweron-skip-wram-byte`
   (plan 02-02: the WRAM fill of power-on stops one byte early; only `power.ref-crosscheck` fails), `none`. Plan 02-07 re-derived the declared `core=` sets of `bus-double-charge`, `bus-driven-ff-unmapped` and `bus-drop-emx` against its thirteen new cases (comment block in `checks/mutants.tsv`).
 - `power-on-golden` (`checks/power-on-golden.sh`, plan 02-02): runs the sanitized `superfriendo-core-tests power-dump --seed S`

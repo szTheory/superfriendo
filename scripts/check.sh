@@ -8,6 +8,9 @@
 # than one worker a row starts only after every declared dependency has a recorded PASS and the running
 # weight stays within the global cap of 8 build jobs; a dependent of a failed or blocked row is a counted
 # failure `FAIL ID 0s E_BLOCKED:PRODUCER`. `--workers 1` reads no dag file and blocks nothing.
+# `--shard i/N` (required lane, multi-worker only) runs the rows assigned to shard i in the dag `shard` column
+# plus their transitive depends_on producers, even when a producer is assigned to another shard; the result
+# line reports shard, assigned, run and passed counts so a producer re-run cannot hide behind a bare count.
 # Exit: 0 pass, 1 check/control failed, 2 environment, 3 inventory/reconciliation or dag table,
 # 130/143/129 cancelled. Details: docs/checks.md. No network, no installs, no language tools.
 set -u
@@ -19,8 +22,9 @@ cd "$ROOT" || exit 2
 
 LANE=required INV=checks/inventory.tsv CHECKS_DIR=checks OUT=build/check REQUIRE_CLEAN=0
 WORKERS=4 WORKERS_SET=0 DAGF=checks/dag.tsv DAG_SET=0 CAP=8
+SHARD_SET=0 SHARD_I="" SHARD_N=""
 usage() {
-  echo "usage: scripts/check.sh [--lane NAME] [--inventory PATH] [--checks-dir DIR] [--out DIR] [--require-clean] [--workers N] [--dag PATH]" >&2
+  echo "usage: scripts/check.sh [--lane NAME] [--inventory PATH] [--checks-dir DIR] [--out DIR] [--require-clean] [--workers N] [--dag PATH] [--shard i/N]" >&2
   echo "lanes: required scheduled measured owner-local tracer-rust (default required); --workers default 4, 1 = serial." >&2
   echo "relative paths are relative to the repository root; see docs/checks.md" >&2
   exit 2
@@ -38,6 +42,15 @@ while [ $# -gt 0 ]; do
       [ "$((10#$2))" -ge 1 ] || usage
       WORKERS=$((10#$2)); WORKERS_SET=1; shift 2 ;;
     --dag) [ $# -ge 2 ] || usage; DAGF=$2; DAG_SET=1; shift 2 ;;
+    --shard)
+      [ $# -ge 2 ] || usage
+      case "$2" in */*) ;; *) usage ;; esac
+      case "$2" in *[!0-9/]*|/*|*/) usage ;; esac
+      SHARD_I=${2%%/*}; SHARD_N=${2#*/}
+      case "$SHARD_I" in ''|*[!0-9]*|0|0[0-9]*) usage ;; esac
+      case "$SHARD_N" in ''|*[!0-9]*|0|0[0-9]*) usage ;; esac
+      [ "$SHARD_I" -le "$SHARD_N" ] || usage
+      SHARD_SET=1; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -55,11 +68,22 @@ if [ "$INV" != checks/inventory.tsv ] && [ "$DAG_SET" = 0 ] && [ "$WORKERS" -gt 
   WORKERS=1
   echo "NOTE workers=1: --inventory is not the default and no --dag was given" >&2
 fi
+# Sharding needs the default inventory (the shard column describes checks/inventory.tsv), a dag table, and the
+# multi-worker scheduler; the `--workers 1` serial loop is pinned byte-for-byte and is refused.
+if [ "$SHARD_SET" = 1 ]; then
+  [ "$INV" = checks/inventory.tsv ] || { echo "ENV: --shard needs the default inventory checks/inventory.tsv" >&2; exit 2; }
+  [ -f "$DAGF" ] || { echo "ENV: dag table not found: $DAGF" >&2; exit 2; }
+  [ "$WORKERS" -gt 1 ] || { echo "ENV: --shard needs more than one worker (--workers 1 is the serial loop)" >&2; exit 2; }
+fi
 # Preflight before the out-dir wipe: a bad dag table stops the run before anything is created or run.
 PLAN=""
 if [ "$WORKERS" -gt 1 ]; then
   [ -f "$DAGF" ] || { echo "ENV: dag table not found: $DAGF" >&2; exit 2; }
-  PLAN=$(awk -v mode=plan -v lane="$LANE" -v inv="$INV" -f scripts/lib/dag.awk "$DAGF")
+  if [ "$SHARD_SET" = 1 ]; then
+    PLAN=$(awk -v mode=plan -v lane="$LANE" -v inv="$INV" -v shard="$SHARD_I" -v shards="$SHARD_N" -f scripts/lib/dag.awk "$DAGF")
+  else
+    PLAN=$(awk -v mode=plan -v lane="$LANE" -v inv="$INV" -f scripts/lib/dag.awk "$DAGF")
+  fi
   case "$PLAN" in *"DAG E_"*)
     printf '%s\n' "$PLAN" | grep '^DAG ' >&2
     exit 3 ;;
@@ -107,7 +131,7 @@ export CHECK_RUN_ID CHECK_LANE CHECK_OUT CHECK_RESULTS CHECK_INVENTORY CHECK_TRE
 echo "check run=$RUN_ID lane=$LANE tree=$CHECK_BUILD_ID worktree=$WORKTREE"
 
 NROWS=0 CURSOR=0 CANCELLING=0 DONE=0 RUNNING=0 RUNW=0
-N=0 P=0 M=0 EF=0 FF=0
+N=0 P=0 M=0 EF=0 FF=0 A=0
 RC=0 TIMEDOUT=0 OUTCOME="" REASON="" CTL="" FAILLOG="" CHILD="" WD="" REC_LAST=""
 
 record() {  # id outcome exit reason start dur control -> results.tsv (the parent is the only writer)
@@ -318,6 +342,32 @@ ROWS="$RUND/.rows"
 awk -F'\t' -v OFS='\037' '/^#/ || NF == 0 { next } $1 == "id" && $2 == "lane" { next }
   { print $1, $2, $3, $4, $5, $6, $7, $8 }' "$INV" > "$ROWS"
 R_ID=() R_LANE=() R_CMD=() R_TMO=() R_CTL=() R_CREASON=() R_LID=() R_KIND=() R_STATE=() R_PID=() R_START=() R_REC=() R_OUT=() R_W=() R_DEP=()
+# Parse the validated plan into arrays (3 fields without --shard, 5 with it). Stock bash 3.2: no
+# associative arrays, so a plan lookup is a linear scan (57 rows at most).
+PLAN_N=0
+PLAN_ID=() PLAN_W=() PLAN_DEPS=() PLAN_SEL=() PLAN_ASG=()
+if [ -n "$PLAN" ]; then
+  while IFS=$'\037' read -r pid pw pdeps psel pasg; do
+    [ -n "$pid" ] || continue
+    PLAN_ID[PLAN_N]=$pid
+    PLAN_W[PLAN_N]=$pw
+    PLAN_DEPS[PLAN_N]=$pdeps
+    PLAN_SEL[PLAN_N]=$psel
+    PLAN_ASG[PLAN_N]=$pasg
+    PLAN_N=$((PLAN_N + 1))
+  done <<PLANEOF
+$PLAN
+PLANEOF
+fi
+plan_find() {  # ID -> PF = plan index (or -1)
+  PF=-1
+  local k=0
+  while [ "$k" -lt "$PLAN_N" ]; do
+    if [ "${PLAN_ID[k]}" = "$1" ]; then PF=$k; return 0; fi
+    k=$((k + 1))
+  done
+  return 1
+}
 while IFS=$'\037' read -r id lane rung cmd tmo ctl creason why; do
   i=$NROWS; NROWS=$((NROWS + 1))
   R_ID[i]=$id R_LANE[i]=$lane R_CMD[i]=$cmd R_CTL[i]=$ctl R_CREASON[i]=$creason
@@ -327,6 +377,19 @@ while IFS=$'\037' read -r id lane rung cmd tmo ctl creason why; do
     [ "$lane" = retired ] || echo "NOT RUN BY THIS COMMAND (lane=$lane): $id [$why]" > "$STATE/$i.con"
     R_KIND[i]=O R_STATE[i]=2
     continue
+  fi
+  if [ "$SHARD_SET" = 1 ]; then
+    # A lane row this shard's plan does not select is owned by another shard (or is a producer this
+    # shard does not need): it is not run here, and it never counts as run. Defensive default: if the
+    # plan somehow has no entry for a lane row, run it (dag coverage validation makes that unreachable).
+    psel=1; pasg=1
+    if plan_find "$id"; then psel=${PLAN_SEL[PF]}; pasg=${PLAN_ASG[PF]}; fi
+    if [ "$psel" != 1 ]; then
+      echo "NOT RUN BY THIS SHARD (shard=$SHARD_I/$SHARD_N): $id" > "$STATE/$i.con"
+      R_KIND[i]=O R_STATE[i]=2
+      continue
+    fi
+    if [ "$pasg" = 1 ]; then A=$((A + 1)); fi
   fi
   N=$((N + 1))
   script=$(row_script "$cmd")
@@ -340,9 +403,12 @@ while IFS=$'\037' read -r id lane rung cmd tmo ctl creason why; do
   R_TMO[i]=$tmo
 done < "$ROWS"
 
-# Weights and dependencies from the validated plan (one line per declared row: ID, WEIGHT, DEP1,DEP2).
+# Weights and dependencies from the validated plan (one line per declared row: ID, WEIGHT, DEP1,DEP2
+# and, with --shard, SELECTED, ASSIGNED; the shard plan lists only selected producers).
 if [ "$WORKERS" -gt 1 ] && [ -n "$PLAN" ]; then
-  while IFS=$'\037' read -r pid pw pdeps; do
+  pk=0
+  while [ "$pk" -lt "$PLAN_N" ]; do
+    pid=${PLAN_ID[pk]} pw=${PLAN_W[pk]} pdeps=${PLAN_DEPS[pk]}
     i=0
     while [ "$i" -lt "$NROWS" ]; do
       if [ "${R_KIND[i]}" != O ] && [ "${R_ID[i]}" = "$pid" ]; then
@@ -361,9 +427,8 @@ if [ "$WORKERS" -gt 1 ] && [ -n "$PLAN" ]; then
       fi
       i=$((i + 1))
     done
-  done <<PLANEOF
-$PLAN
-PLANEOF
+    pk=$((pk + 1))
+  done
 fi
 
 POLL=0
@@ -459,8 +524,20 @@ fi
 # Reconcile inventory against records; every violation is a visible line and exit 3.
 CL="$RUND/.checks"
 for f in "$CHECKS_DIR"/*.sh; do [ -f "$f" ] && echo "${f##*/}"; done > "$CL"
-awk -v lane="$LANE" -v run_id="$RUN_ID" -v inv="$INV" -v res="$RESULTS" -v chk="$CL" \
-  -f scripts/lib/reconcile.awk | sort -u > "$RUND/reconcile.txt"
+if [ "$SHARD_SET" = 1 ]; then
+  # only the rows this shard selected are expected; a producer owned by another shard still has a record
+  : > "$RUND/.selected"
+  pk=0
+  while [ "$pk" -lt "$PLAN_N" ]; do
+    [ "${PLAN_SEL[pk]}" = 1 ] && printf '%s\n' "${PLAN_ID[pk]}" >> "$RUND/.selected"
+    pk=$((pk + 1))
+  done
+  awk -v lane="$LANE" -v run_id="$RUN_ID" -v inv="$INV" -v res="$RESULTS" -v chk="$CL" -v selected="$RUND/.selected" \
+    -f scripts/lib/reconcile.awk | sort -u > "$RUND/reconcile.txt"
+else
+  awk -v lane="$LANE" -v run_id="$RUN_ID" -v inv="$INV" -v res="$RESULTS" -v chk="$CL" \
+    -f scripts/lib/reconcile.awk | sort -u > "$RUND/reconcile.txt"
+fi
 RECON=$(grep -c . "$RUND/reconcile.txt")
 cat "$RUND/reconcile.txt"
 
@@ -469,12 +546,20 @@ cat "$RUND/reconcile.txt"
   sort -t "$(printf '\t')" -k3,3nr -k1,1 "$RUND/timing.txt" | head -n 5 |
     awk -F'\t' '{ printf "%s%s %ss", (NR > 1 ? ", " : ""), $1, $3 } END { print "" }'
 }
-printf 'RUN-COMPLETE required=%s passed=%s\n' "$N" "$P" >> "$RESULTS"
+if [ "$SHARD_SET" = 1 ]; then
+  printf 'RUN-COMPLETE shard=%s/%s assigned=%s run=%s passed=%s\n' "$SHARD_I" "$SHARD_N" "$A" "$N" "$P" >> "$RESULTS"
+else
+  printf 'RUN-COMPLETE required=%s passed=%s\n' "$N" "$P" >> "$RESULTS"
+fi
 DONE=1
 # D-42: each claim's rung and not-tested list, never a bare "works" line (written by claim-check only after it passed)
 [ -f "$CHECK_OUT/claim-summary.txt" ] && cat "$CHECK_OUT/claim-summary.txt"
 
 if [ "$RECON" -gt 0 ]; then CODE=3; elif [ "$EF" -gt 0 ]; then CODE=2; elif [ "$FF" -gt 0 ]; then CODE=1; else CODE=0; fi
 if [ "$CODE" -eq 0 ]; then V=PASS; else V=FAIL; fi
-echo "CHECK RESULT: $V ($P/$N required, $M controls, lane=$LANE) run=$RUN_ID"
+if [ "$SHARD_SET" = 1 ]; then
+  echo "CHECK RESULT: $V (shard=$SHARD_I/$SHARD_N assigned=$A run=$N passed=$P, $M controls, lane=$LANE) run=$RUN_ID"
+else
+  echo "CHECK RESULT: $V ($P/$N required, $M controls, lane=$LANE) run=$RUN_ID"
+fi
 exit "$CODE"
