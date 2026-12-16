@@ -2705,12 +2705,14 @@ ADMIT profile=<id> class=<class> reason=<reason> stage=<stage> admitted=<admitte
 The five classes are `region`, `size`, `header`, `cartridge` and `content-size`; every content-refusal id of
 `c/core/sys.c` maps to exactly one, and `snes.null-envelope` (a null argument, not a content result) is
 excluded. The three stages are `refused-at-load`, `loaded` (accepted, no advance) and `rendered` (an advance
-completed a frame). `mapping`, `region` and `size` are the descriptor's source words (`declared`, `inferred` or
-`none`), and `admitted` is the checked OR-fold of the three (any `inferred` -> `inferred`; else all three `declared`
--> `declared`; else `none`); a refusal prints the fixed none tail. The check runs the tool over the ledger-pinned
-generated images under `fixtures/s0-source/run-a` (including the declared-NTSC `diag-s0-region-0d.sfc`) and three
-one-byte mutations of the pass image in a task-owned `mktemp` directory, compares the exact nine-field line for nine
-cases (including the stage control `--advance 0` and a same-class, different-reason pair), asserts the admitted fold on every emitted line (`admission.admitted-fold`),
+completed a frame). `mapping`, `region` and `size` are the descriptor's source words (`declared`, `inferred`,
+`inferred-ntsc` or `none`; an inferred region is always the NTSC assumption and prints `inferred-ntsc`), and
+`admitted` is the checked OR-fold of the three (any `inferred` or `inferred-ntsc` -> `inferred`; else all three
+`declared` -> `declared`; else `none`); a refusal prints the fixed none tail. The check runs the tool over the
+ledger-pinned generated images under `fixtures/s0-source/run-a` (including the declared-NTSC `diag-s0-region-0d.sfc`
+and the inferred-NTSC `diag-s0-region-ff.sfc`) and three one-byte mutations of the pass image in a task-owned `mktemp`
+directory, compares the exact nine-field line for ten cases (including the stage control `--advance 0` and a
+same-class, different-reason pair), asserts the admitted fold on every emitted line (`admission.admitted-fold`),
 diffs the tool table against every `return "snes...."` literal of `c/core/sys.c` in both directions
 (`admission.completeness`), and requires every class, stage and source-word name in `docs/admission.md`
 (`admission.doc`). `--control` re-points the `pass-7fd6.sfc` cartridge expectation to

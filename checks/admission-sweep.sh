@@ -8,6 +8,7 @@
 #   pass image, default advance        class=none reason=none stage=rendered admitted=declared fallback=none mapping=declared region=declared size=declared
 #   pass image, --advance 0            class=none reason=none stage=loaded admitted=declared fallback=none mapping=declared region=declared size=declared
 #   diag-s0-region-0d.sfc              class=none reason=none stage=rendered admitted=declared fallback=none mapping=declared region=declared size=declared
+#   diag-s0-region-ff.sfc              class=none reason=none stage=rendered admitted=inferred fallback=ntsc-assumed mapping=declared region=inferred-ntsc size=declared
 #   diag-s0-nonpow2.sfc                class=size reason=snes.size-not-power-of-two stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   diag-s0-region-ambiguous.sfc       class=region reason=snes.region-ambiguous stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   pass copy, 0x7FD9 = 0x02           class=region reason=snes.region-not-ntsc stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
@@ -16,11 +17,12 @@
 #   pass copy, 0x7FD6 = 0x01           class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 # A refusal carries the fixed tail admitted=none fallback=none mapping=none region=none size=none, so a later
 # refusal-to-admission flip changes values, not line shape. Every emitted line is also checked for the admitted fold:
-# admitted must equal the OR-fold of mapping, region and size (any inferred -> inferred; else all three declared ->
-# declared; else none), and a mismatch prints admission.admitted-fold. Two region reasons prove the class is not the
-# reason. The completeness diff compares every `return "snes...."` literal of c/core/sys.c (minus snes.null-envelope)
-# with the tool's table in both directions (admission.completeness), and the five class names, three stage names and
-# the three source words declared, inferred, none must appear in docs/admission.md (admission.doc). A mismatched line
+# admitted must equal the OR-fold of mapping, region and size (any inferred or inferred-ntsc -> inferred; else all
+# three declared -> declared; else none), and a mismatch prints admission.admitted-fold. Two region reasons prove the
+# class is not the reason. The completeness diff compares every `return "snes...."` literal of c/core/sys.c (minus
+# snes.null-envelope) with the tool's table in both directions (admission.completeness), and the five class names, three
+# stage names and the four source words declared, inferred, inferred-ntsc, none must appear in docs/admission.md
+# (admission.doc). A mismatched line
 # prints admission.class-mismatch or admission.stage-mismatch; a tool failure prints admission.run.
 # `--control` runs the pass-7fd6.sfc cartridge image (real class=cartridge reason=snes.cartridge-unsupported)
 # with its expected class altered to content-size reason=snes.size-over-cap and requires the comparison to fail
@@ -85,7 +87,8 @@ check_line() {
   actual_mapping=$(printf '%s\n' "$out" | mapping_of)
   actual_region=$(printf '%s\n' "$out" | region_of)
   actual_size=$(printf '%s\n' "$out" | size_of)
-  if [ "$actual_mapping" = inferred ] || [ "$actual_region" = inferred ] || [ "$actual_size" = inferred ]; then
+  if [ "$actual_mapping" = inferred ] || [ "$actual_region" = inferred ] || \
+     [ "$actual_region" = inferred-ntsc ] || [ "$actual_size" = inferred ]; then
     want_admitted=inferred
   elif [ "$actual_mapping" = declared ] && [ "$actual_region" = declared ] && [ "$actual_size" = declared ]; then
     want_admitted=declared
@@ -163,7 +166,7 @@ done
 for name in refused-at-load loaded rendered; do
   grep -Fq "$name" docs/admission.md || { echo "FAIL-REASON: admission.doc stage $name is missing from docs/admission.md"; exit 1; }
 done
-for name in declared inferred none; do
+for name in declared inferred inferred-ntsc none; do
   grep -Fq "$name" docs/admission.md || { echo "FAIL-REASON: admission.doc source word $name is missing from docs/admission.md"; exit 1; }
 done
 
@@ -173,6 +176,8 @@ check_line "$FIXDIR/diag-s0-pass.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=loaded admitted=declared fallback=none mapping=declared region=declared size=declared" --advance 0 || exit 1
 check_line "$FIXDIR/diag-s0-region-0d.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered admitted=declared fallback=none mapping=declared region=declared size=declared" || exit 1
+check_line "$FIXDIR/diag-s0-region-ff.sfc" \
+  "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered admitted=inferred fallback=ntsc-assumed mapping=declared region=inferred-ntsc size=declared" || exit 1
 check_line "$FIXDIR/diag-s0-nonpow2.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=size reason=snes.size-not-power-of-two stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$FIXDIR/diag-s0-region-ambiguous.sfc" \
@@ -187,4 +192,4 @@ check_line "$T/pass-7fd6.sfc" \
   "ADMIT profile=s0-ntsc-lorom class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 
 NIDS=$(grep -c . "$T/core.ids")
-echo "admission-sweep: 5 classes region,size,header,cartridge,content-size; 3 stages refused-at-load,loaded,rendered; $NIDS ids classified; 9 cases match"
+echo "admission-sweep: 5 classes region,size,header,cartridge,content-size; 3 stages refused-at-load,loaded,rendered; $NIDS ids classified; 10 cases match"

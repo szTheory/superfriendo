@@ -51,10 +51,12 @@ says how that attribute was established for this admission.
 |-------------|---------|
 | `declared` | the content declared the attribute and the admission read it from the content |
 | `inferred` | the admission established the attribute by a documented inference because the content did not declare it unambiguously |
+| `inferred-ntsc` | the region-specific form of `inferred`: the source did not fix the video system, so the admission assumed NTSC |
 | `none` | the attribute was not established, or no descriptor exists because the load was refused |
 
-Phase 53 admits only content whose header declares all three attributes, so an accepted line prints
-`mapping=declared region=declared size=declared`; Phases 54-56 add the first `inferred` sources.
+Mapping and size are still declared; region may now be declared (`0x00`, `0x01`, `0x0D`, `0x0F`) or inferred
+(`0x0E`, `0x10`, `0xFF`, which admit with an NTSC assumption). An inferred region prints the region-specific word
+`inferred-ntsc`, while mapping and size keep `inferred`; a declared region prints `declared`.
 
 `admitted` is a checked derived summary of the three source words, never an unchecked duplicate:
 
@@ -67,8 +69,8 @@ The sweep asserts `admitted == OR(mapping, region, size)` on every emitted line,
 with `admission.admitted-fold`.
 
 `fallback` is a closed set: `none`, or an ordered comma-joined subset of `ntsc-assumed`, `mapping-inferred`,
-`header-inferred`, `mirrored`, `checksum-mismatch` and `copier-stripped`. Phase 53 emits only `none`; later phases
-add values, never fields.
+`header-inferred`, `mirrored`, `checksum-mismatch` and `copier-stripped`. An inferred region emits the first value,
+`ntsc-assumed`; every other accepted line emits `none`. Later phases add values, never fields.
 
 A refusal carries no descriptor and prints the fixed tail
 `admitted=none fallback=none mapping=none region=none size=none`, so a later refusal-to-admission flip changes values,
@@ -93,9 +95,10 @@ The required check runs it over the seven ledger-pinned generated images under
 directory: `0x7FD5 = 0x00` (header missing), `0x7FD6 = 0x01` (unsupported cartridge) and `0x7FD9 = 0x02`
 (region not NTSC). The generated set includes `diag-s0-region-0d.sfc` (header region byte `0x0D`, a declared
 NTSC code above `0x01`, admitted as `region=declared`) and `diag-s0-region-ff.sfc` (header region byte
-`0xFF`); `diag-s0-region-ambiguous.sfc` is regenerated with region byte `0x12` and a consistent
-checksum/complement pair. The `region` class keeps two representatives: the `0x02` mutation
-(`snes.region-not-ntsc`) and the regenerated `0x12` image (`snes.region-ambiguous`).
+`0xFF`, admitted as `region=inferred-ntsc fallback=ntsc-assumed`); `diag-s0-region-ambiguous.sfc` is regenerated
+with region byte `0x12` and a consistent checksum/complement pair. The `region` class keeps two representatives
+after `0xFF` changes class: the `0x02` mutation (`snes.region-not-ntsc`) and the regenerated `0x12` image
+(`snes.region-ambiguous`).
 
 ## Privacy
 
