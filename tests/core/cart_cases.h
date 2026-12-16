@@ -189,10 +189,12 @@ static void case_cart_lorom_validate_pin(void) {
   for (i = 0u; i < 0x40u; i++) img[0xFFC0u + i] = img[0x7FC0u + i];
   cart_expect_both(snes, img, 0x10000u, "snes.header-ambiguous", row++);
 
-  /* 64 KiB with a valid HiROM-shaped header at 0xFFC0 (map 0x21) and zero at 0x7FD5: the LoROM path never probes 0xFFC0 */
+  /* 64 KiB with a valid HiROM-shaped header at 0xFFC0 (map 0x21) and zero at 0x7FD5: the structural HiROM probe sees the
+   * sane 0xFFC0 header (mode, type, sram, size code and reset), so the LoROM profile refuses the mismatch, not a missing
+   * header */
   cart_build(img, 0x10000u, 0xFFC0u, 0x21u, 6u);
   img[0x7FD5u] = 0x00u;
-  cart_expect_both(snes, img, 0x10000u, "snes.header-missing", row++);
+  cart_expect_both(snes, img, 0x10000u, "snes.mapping-profile-mismatch", row++);
 
   /* at least 40 images were exercised (the count is hand-derived: 1 + 1 + 8 + 27 + 2 + 3 + 4 + 2 + 1 = 49 rows) */
   CHECK(row == 49u);
@@ -226,9 +228,10 @@ static void case_cart_hirom_tracer(void) {
   CHECK(cart_peek_byte(snes, 0xC10102u) == 0xC3u);
   CHECK(cart_peek_byte(snes, 0xC10103u) == 0xD4u);
   CHECK(cart_peek_byte(snes, 0xC10104u) == CART_FILL);
-  /* twin: the same image has no LoROM header at 0x7FC0, so the LoROM validator refuses it */
+  /* twin: the same image has no LoROM header at 0x7FC0; the structural HiROM probe at 0xFFC0 sees the sane header and the
+   * LoROM profile refuses it as a mapping profile mismatch */
   memset(snes, 0xA5, sizeof(*snes));
-  CHECK(strcmp(superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, count, 0u, 0u), "snes.header-missing") == 0);
+  CHECK(strcmp(superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, count, 0u, 0u), "snes.mapping-profile-mismatch") == 0);
   for (i = 0u; i < (uint32_t)sizeof(*snes); i++) CHECK(((const uint8_t *)snes)[i] == 0xA5u);
   free(snes);
   free(img);
@@ -687,9 +690,10 @@ static void cart_expect_hirom_guest(const char *name, uint32_t expected_verdict,
                (unsigned)verdict, (unsigned)failure_bits, (unsigned)expected_verdict, (unsigned)expected_failure_bits);
   printf("CART-GUEST image=%s mapping=hirom clock=%llu verdict=%04x failure_bits=%04x\n", name, (unsigned long long)(s->clock - start),
          (unsigned)verdict, (unsigned)failure_bits);
-  /* twin: the same image under the LoROM mapping has no LoROM header and is refused before any state change */
+  /* twin: the same image under the LoROM mapping has no LoROM header at 0x7FC0; the structural HiROM probe at 0xFFC0 sees
+   * the sane header and the LoROM profile refuses it as a mapping profile mismatch */
   memset(snes, 0xA5, sizeof(*snes));
-  CHECK(strcmp(superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, count, 0u, 0u), "snes.header-missing") == 0);
+  CHECK(strcmp(superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, count, 0u, 0u), "snes.mapping-profile-mismatch") == 0);
   free(snes);
   free(img);
 }

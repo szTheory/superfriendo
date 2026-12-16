@@ -2565,10 +2565,11 @@ static void s0_case_create_cart_profiles(const uint8_t *good, uint32_t good_size
     if (strcmp(SUPERFRIENDO_SUPPORTED_PROFILES, expected_list) != 0)
       fail_exit("s0.assertions", "supported profiles are '%s', expected '%s'", SUPERFRIENDO_SUPPORTED_PROFILES, expected_list);
   }
-  /* a HiROM image under the LoROM profile and the 32 KiB diagnostic image under the HiROM profile are refused, unloaded */
+  /* a HiROM image under the LoROM profile and the 32 KiB diagnostic image under the HiROM profile are refused, unloaded.
+   * Phase 56, HEADER-02: the LoROM profile sees the structural HiROM header at 0xFFC0 and refuses the mapping mismatch. */
   refusal = NULL;
   st = superfriendo_load(ml, hirom, 0x10000u, SEED, &refusal);
-  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.header-missing") != 0)
+  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.mapping-profile-mismatch") != 0)
     fail_exit("s0.assertions", "HiROM image under s0-ntsc-lorom: %s '%s'", superfriendo_status_name(st), refusal != NULL ? refusal : "(null)");
   if (superfriendo_snapshot(ml, NULL, 0u, &needed) != SUPERFRIENDO_BAD_STATE) fail_exit("s0.assertions", "refused load left the LoROM session loaded");
   refusal = NULL;
@@ -2689,7 +2690,7 @@ static void s0_hirom_under_lorom(const uint8_t *img, uint32_t size) {
   hook_init(&h, HOOK_COUNTING);
   m = new_s0_machine(&h);
   st = superfriendo_load(m, img, size, SEED, &refusal);
-  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.header-missing") != 0)
+  if (st != SUPERFRIENDO_UNSUPPORTED || refusal == NULL || strcmp(refusal, "snes.mapping-profile-mismatch") != 0)
     fail_exit("s0.assertions", "HiROM guest under s0-ntsc-lorom: %s '%s'", superfriendo_status_name(st), refusal != NULL ? refusal : "(null)");
   st = superfriendo_advance(m, 8192u, &p);
   if (st != SUPERFRIENDO_BAD_STATE) fail_exit("s0.assertions", "advance after the refused load returned %s, expected BAD_STATE", superfriendo_status_name(st));

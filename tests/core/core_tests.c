@@ -5463,6 +5463,7 @@ static const case_entry g_cases[] = {
     {"cart.region-class", case_cart_region_class},
     {"cart.admit-descriptor", case_cart_admit_descriptor},
     {"cart.checksum-metadata", case_cart_checksum_metadata},
+    {"cart.structural-predicate", case_cart_structural_predicate},
     {"cart.snapshot-gate", case_cart_snapshot_gate},
     {"cart.size-map", case_cart_size_map},
     {"cart.size-shape", case_cart_size_shape},

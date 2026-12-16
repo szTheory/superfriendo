@@ -97,3 +97,31 @@ static void case_cart_checksum_metadata(void) {
 
   free(img);
 }
+
+/* cart.structural-predicate (HEADER-02): the new checksum- and region-independent predicate sits beside the frozen
+ * snes_header_looks_* ones. A declared LoROM header with a degenerate 0/0xFFFF pair is header=present with checksum
+ * absent and admits; a 64 KiB image whose LoROM header carries the same degenerate pair is refused as a profile mismatch
+ * under the HiROM profile, because the frozen predicate rejects the pair and the structural one accepts the fields. */
+static void case_cart_structural_predicate(void) {
+  uint8_t *img = (uint8_t *)malloc(0x10000u);
+  superfriendo_core_admission desc;
+  CHECK(img != NULL);
+
+  /* declared LoROM header with an inconsistent (degenerate) pair: header present (0), checksum absent (0), admits */
+  cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
+  cart_put_pair(img, 0x7FC0u, 0x0000u);
+  memset(&desc, 0xA5, sizeof desc);
+  CHECK(superfriendo_core_snes_admit(img, 0x8000u, 0u, 0u, &desc) == (const char *)0);
+  CHECK(desc.reserved[0] == HDR_CHECKSUM_ABSENT && desc.reserved[1] == HDR_HEADER_PRESENT);
+  CHECK(superfriendo_core_snes_validate_cart(img, 0x8000u, 0u, 0u) == (const char *)0);
+
+  /* 64 KiB image, stale-checksum LoROM header at 0x7FC0: the frozen looks_lorom predicate rejects the degenerate pair,
+   * the structural LoROM predicate accepts the fields, so the HiROM profile answers a profile mismatch */
+  cart_build(img, 0x10000u, 0x7FC0u, 0x20u, 6u);
+  cart_put_pair(img, 0x7FC0u, 0x0000u);
+  CHECK(strcmp(superfriendo_core_snes_validate_cart(img, 0x10000u, 1u, 0u), "snes.mapping-profile-mismatch") == 0);
+  /* the same image is accepted under the LoROM profile: the pair is metadata, never a header-presence test */
+  CHECK(superfriendo_core_snes_validate_cart(img, 0x10000u, 0u, 0u) == (const char *)0);
+
+  free(img);
+}

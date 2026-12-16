@@ -460,6 +460,27 @@ static uint32_t snes_header_looks_hirom(const uint8_t *rom, uint32_t byte_count,
   return 1u;
 }
 
+/* Structural header presence (Phase 56, HEADER-02): the frozen field rules WITHOUT the checksum pair and WITHOUT the
+ * region cap. A header is present when the type, SRAM size, ROM size code and reset vector are sane; the checksum is
+ * metadata and the region is classified separately (Phase 54). The shared body is also the unmodelled-mode gate. */
+static uint32_t snes_header_fields_sane(const uint8_t *rom, uint32_t byte_count, uint32_t offset) {
+  if (offset > byte_count || byte_count - offset < 0x40u) return 0u;
+  if (rom[offset + 0x16u] != 0u || rom[offset + 0x18u] != 0u || rom[offset + 0x17u] > 12u) return 0u;
+  return snes_word_le(rom, offset + 0x3Cu) >= 0x8000u ? 1u : 0u;
+}
+
+/* The structural LoROM twin: the sane fields plus map mode 0x20 or 0x30 at +0x15. */
+static uint32_t snes_header_struct_lorom(const uint8_t *rom, uint32_t byte_count, uint32_t offset) {
+  if (snes_header_fields_sane(rom, byte_count, offset) == 0u) return 0u;
+  return (rom[offset + 0x15u] == 0x20u || rom[offset + 0x15u] == 0x30u) ? 1u : 0u;
+}
+
+/* The structural HiROM twin: the sane fields plus map mode 0x21 or 0x31 at +0x15. */
+static uint32_t snes_header_struct_hirom(const uint8_t *rom, uint32_t byte_count, uint32_t offset) {
+  if (snes_header_fields_sane(rom, byte_count, offset) == 0u) return 0u;
+  return (rom[offset + 0x15u] == 0x21u || rom[offset + 0x15u] == 0x31u) ? 1u : 0u;
+}
+
 /* Region classes (Phase 54, REGION-01/02): one table, total over 0..255, consumed by both validators at the existing
  * region gate position and by the descriptor write, so a refusal and its marker can never disagree. */
 #define SNES_REGION_DECLARED_NTSC 1u /* 0x00, 0x01, 0x0D, 0x0F: NTSC, declared by the header */
@@ -504,7 +525,7 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count, 
   mode = content[SNES_HIROM_HEADER + 0x15u];
   if (mode != 0x21u && mode != 0x31u) {
     if (mode == 0x25u || mode == 0x35u) return "snes.mapping-unsupported";
-    if (snes_header_looks_lorom(content, content_bytes, 0x7FC0u) != 0u || mode == 0x20u || mode == 0x30u)
+    if (snes_header_struct_lorom(content, content_bytes, 0x7FC0u) != 0u || mode == 0x20u || mode == 0x30u)
       return "snes.mapping-profile-mismatch";
     return "snes.header-missing";
   }
@@ -564,6 +585,9 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
   mode = content[0x7FD5u];
   if (mode != 0x20u && mode != 0x30u) {
     if (mode == 0x21u || mode == 0x25u || mode == 0x31u || mode == 0x35u) return "snes.mapping-unsupported";
+    /* HEADER-02: a structural HiROM header at the literal 0xFFC0 (not the SNES_HIROM_HEADER macro, so the scheduled
+     * hirom-header-offset mutant stays scoped to the HiROM validator) is a profile mismatch, not a missing header. */
+    if (snes_header_struct_hirom(content, content_bytes, 0xFFC0u) != 0u) return "snes.mapping-profile-mismatch";
     return "snes.header-missing";
   }
   if (allow_sram == 0u) {
