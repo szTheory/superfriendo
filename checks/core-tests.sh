@@ -46,6 +46,7 @@ if [ "$CONTROL" = 0 ]; then
   . "$ROOT/scripts/lib/ensure-s0-fixtures.sh" || exit 2
   ensure_s0_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.s0-fixtures'; exit 2; }
   ensure_cart_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.cart-fixtures'; exit 2; }
+  ensure_size_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.size-fixtures'; exit 2; }
 fi
 
 # shellcheck source=../scripts/lib/coretests.sh
