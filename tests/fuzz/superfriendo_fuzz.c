@@ -112,8 +112,6 @@ static const idrow REC_IDS[] = {
 /* The ExHiROM guard (Phase 56, HEADER-04) reuses snes.mapping-unsupported, which the unmodelled modes reach, so it cannot
  * be a UNREACHED row. The note records the probe's status: the 0x40FFC0 header needs content above the 4 MiB cap, so
  * every file large enough is refused snes.size-over-cap first and no input identifies an ExHiROM image. */
-#define HDR_UNREACHED_EXHIROM \
-  "future-cap guard: the 0x40FFC0 ExHiROM probe needs content above the 4 MiB cap, so snes.size-over-cap refuses every file large enough first"
 #define HDR_PROFILE_BOUND_UNREACHED \
   "profile-bound id: the driver creates only s0-ntsc-lorom; covered by core case cart.hirom-validate-accept"
 #define HDR_SRAM_BOUND_UNREACHED \
@@ -128,7 +126,7 @@ static const idrow HDR_IDS[] = {
     {"snes.header-truncated", HDR_COMMON_UNREACHED_TRUNC},
     {"snes.header-ambiguous", NULL},
     {"snes.mapping-unsupported", NULL},
-    {"snes.mapping-profile-mismatch", HDR_PROFILE_BOUND_UNREACHED},
+    {"snes.mapping-profile-mismatch", NULL},
     {"snes.sram-type-mismatch", HDR_SRAM_BOUND_UNREACHED},
     {"snes.header-missing", NULL},
     {"snes.cartridge-unsupported", NULL},
@@ -139,7 +137,8 @@ static const idrow HDR_IDS[] = {
     {"snes.declared-size-invalid", NULL},
     {"snes.declared-size-mismatch", NULL},
     {NULL, NULL}};
-/* HDR_UNREACHED_EXHIROM: the ExHiROM probe reuses snes.mapping-unsupported, so its status is a note, not a row. */
+/* The ExHiROM probe reuses snes.mapping-unsupported, so its status is a note, not a row: the 0x40FFC0 header
+ * needs content above the 4 MiB cap, so snes.size-over-cap refuses every file large enough first. */
 
 static const idrow FAC_IDS[] = {
     {"snes.null-content", "the facade rejects a NULL buffer as INVALID_ARGUMENT before validation"},
@@ -150,7 +149,7 @@ static const idrow FAC_IDS[] = {
     {"snes.header-truncated", HDR_COMMON_UNREACHED_TRUNC},
     {"snes.header-ambiguous", NULL},
     {"snes.mapping-unsupported", NULL},
-    {"snes.mapping-profile-mismatch", HDR_PROFILE_BOUND_UNREACHED},
+    {"snes.mapping-profile-mismatch", NULL},
     {"snes.sram-type-mismatch", HDR_SRAM_BOUND_UNREACHED},
     {"snes.header-missing", NULL},
     {"snes.cartridge-unsupported", NULL},
@@ -753,7 +752,7 @@ static int fz_admits(const uint8_t *rom, uint32_t n) {
   if (fz_shape_ok(content) == 0u) return 0;
   if (content < 0x8000u) return 0; /* the LoROM truncated gate: 0x7FC0 + 0x40 > content */
   c = rom + base;
-  /* The ExHiROM probe is unreached at the cap (HDR_UNREACHED_EXHIROM): content > 0x40FFC0 + 0x40 is impossible here. */
+  /* The ExHiROM probe is unreached at the cap: content > 0x40FFC0 + 0x40 is impossible here. */
   if (content >= 0x10000u && fz_looks_lorom(c, content, 0x7FC0u) != 0u && fz_looks_lorom(c, content, 0xFFC0u) != 0u) return 0;
   mode = c[0x7FD5u];
   if (mode != 0x20u && mode != 0x30u) {

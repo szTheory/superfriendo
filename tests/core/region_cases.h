@@ -22,8 +22,8 @@
  * validator's truncated-header gate refuses anything smaller.
  *
  * The checksum marker (Phase 56, HEADER-01) is mismatch (2) on every accepted code: the declared pair 0x1234 never equals
- * the fold over the CART_FILL image for any region byte. Hand-derived: the LoROM fold is 0x7EA8 + code (0x7EA8..0x7FA7 for
- * code 0x00..0xFF) and the HiROM fold is 0xFEA9 + code (0xFEA9..0xFFA8), so neither ever equals 0x1234. The header marker is
+ * the fold over the CART_FILL image for any region byte. Hand-derived: the LoROM fold is 0x7EFC + code (0x7EFC..0x7FFB for
+ * code 0x00..0xFF) and the HiROM fold is 0xFEFE + code (0xFEFE..0xFFFD), so neither ever equals 0x1234. The header marker is
  * present (0) and the inference scores stay 0.
  */
 

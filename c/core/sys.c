@@ -740,7 +740,12 @@ const char *superfriendo_core_snes_admit(const uint8_t *rom, uint32_t byte_count
     refusal = snes_validate_lorom(rom, byte_count, 1u, checksum_out, header_out, lo_out, hi_out, (uint32_t *)0);
   else if (mapping != 1u || sram_allowed > 1u) refusal = "snes.mapping-unsupported";
   else {
-    refusal = snes_validate_hirom(rom, byte_count, checksum_out, header_out, lo_out, hi_out, (uint32_t *)0);
+    /* A HiROM image with sram_allowed != 0 is refused AFTER validation, so it must not write the
+     * descriptor: pass NULL out-params on that path and keep a refusal byte-identical. */
+    if (sram_allowed != 0u)
+      refusal = snes_validate_hirom(rom, byte_count, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0);
+    else
+      refusal = snes_validate_hirom(rom, byte_count, checksum_out, header_out, lo_out, hi_out, (uint32_t *)0);
     if (refusal == (const char *)0 && sram_allowed != 0u) refusal = "snes.sram-unsupported"; /* permanent: HiROM gets no cartridge RAM in this phase */
   }
   if (refusal != (const char *)0) return refusal;

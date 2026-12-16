@@ -44,10 +44,10 @@ static uint32_t hdr_fold(const uint8_t *content, uint32_t content_bytes, uint32_
 /* cart.checksum-metadata (HEADER-01): the complement/checksum pair is metadata. A consistent pair records verified when
  * the fold matches and mismatch when it does not; an inconsistent or 0/0xFFFF pair records absent. Every row admits and
  * the header marker stays present (0). Hand-derived literals: the CART_FILL 32 KiB fold is 0x7EFD, so cart_build's pair
- * 0x1234 is a mismatch; the 4 MiB fold below is 0xFF53 with the one 0xAA byte at file 0x300000.
+ * 0x1234 is a mismatch; the 4 MiB fold below is 0xFF59 with the one 0xAA byte at file 0x300000.
  *
  * The truncation falsifier is last: a 3 MiB prefix of a 4 MiB image passes every size and shape gate (next_pow2(3 MiB) =
- * 4 MiB) and records mismatch. The 3 MiB fold counts the middle 1 MiB block twice (0xFEFE); the 4 MiB fold counts the
+ * 4 MiB) and records mismatch. The 3 MiB fold counts the middle 1 MiB block twice (0xFF04); the 4 MiB fold counts the
  * last block once, so the difference is exactly 0xAA - 0x55 = 0x55. */
 static void case_cart_checksum_metadata(void) {
   uint8_t *img = (uint8_t *)malloc(0x400000u);

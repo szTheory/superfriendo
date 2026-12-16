@@ -156,12 +156,11 @@ static const char *admitted_word(const superfriendo_admission_info *info) {
 static void fallback_add(char *buffer, size_t capacity, const char *word) {
   size_t used = strlen(buffer);
   size_t need = strlen(word);
-  if (used != 0u) {
-    if (used + 2u > capacity) return;
-    buffer[used] = ',';
-    used++;
-  }
-  if (used + need + 1u > capacity) return;
+  size_t sep = used != 0u ? 1u : 0u;
+  /* Check the whole append (separator + word + NUL) before writing anything, so a word that
+   * does not fit can never leave a trailing comma or an unterminated buffer. */
+  if (used + sep + need + 1u > capacity) return;
+  if (sep != 0u) buffer[used++] = ',';
   memcpy(buffer + used, word, need + 1u);
 }
 
@@ -325,7 +324,7 @@ int main(int argc, char **argv) {
   superfriendo_status status;
   superfriendo_progress progress;
   superfriendo_admission_info info;
-  char fallback[64];
+  char fallback[128];
   unsigned long call;
   int i;
 
