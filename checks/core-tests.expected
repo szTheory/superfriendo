@@ -35,6 +35,7 @@ cart.hirom-peek-128k
 cart.lorom-map-unchanged
 cart.hirom-validate-accept
 cart.power-on-cart-fields
+cart.region-class
 cart.snapshot-gate
 cart.hirom-guest-pass
 cart.hirom-guest-fail

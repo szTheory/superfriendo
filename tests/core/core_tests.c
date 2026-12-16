@@ -5108,6 +5108,7 @@ static void case_s0_timeline_overflow(void) {
 #include "wram_cases.h"
 #include "snap_cases.h"
 #include "cart_cases.h"
+#include "region_cases.h"
 #ifdef SUPERFRIENDO_BOOT_CASES
 #include "boot_cases.h"
 #include "boot_live_cases.h"
@@ -5380,6 +5381,7 @@ static const case_entry g_cases[] = {
     {"cart.lorom-map-unchanged", case_cart_lorom_map_unchanged},
     {"cart.hirom-validate-accept", case_cart_hirom_validate_accept},
     {"cart.power-on-cart-fields", case_cart_power_on_cart_fields},
+    {"cart.region-class", case_cart_region_class},
     {"cart.admit-descriptor", case_cart_admit_descriptor},
     {"cart.snapshot-gate", case_cart_snapshot_gate},
     {"cart.hirom-guest-pass", case_cart_hirom_guest_pass},
