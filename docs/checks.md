@@ -543,8 +543,9 @@ run was executed, dispatched or claimed for this change, and `--authority-check`
 `ci.authority.runtime-window-consumed` residual.
 
 The tenth amendment's projection is now measured. Hosted run 49687869525 (2026-12-16 UTC) ran both jobs green: shard 1
-lane step 502 s and shard 2 lane step 279 s, with `core-mutants` 276 s and `core-mutants-b` 270 s; the whole job took
-9 m 15 s against the 11 m 23 s single-job baseline (run 49666711746, lane step 632 s). The machine verdicts were shard 1
+lane step 502 s and shard 2 lane step 279 s, with `core-mutants` 276 s and `core-mutants-b` 270 s; the shard 1 job
+lasted 9 m 15 s against the 11 m 19 s single-job baseline job (run 49666711746). The two like-for-like comparisons agree:
+lane step 502 s against 632 s, and job duration 555 s against 679 s, both about 18-20 % shorter. The machine verdicts were shard 1
 `PASS (shard=1/2 assigned=56 run=56 passed=56, 56 controls)` and shard 2
 `PASS (shard=2/2 assigned=1 run=2 passed=2, 2 controls)`. The measured reduction is ~20 %, below the projected 30-40 %,
 because the second runner idles after ~279 s: shard 1 carries the whole lane except `core-mutants-b` (56 of the 57
