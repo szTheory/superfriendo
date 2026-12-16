@@ -470,13 +470,16 @@ static void repair_header(wb *w, rng_t *r, size_t off) {
 
 static void break_stage(wb *w, rng_t *r, uint32_t stage) {
   static const uint8_t unsupported_map[4] = {0x21, 0x25, 0x31, 0x35};
+  /* The 12 PAL/SECAM region bytes (0x02..0x0C, 0x11): the only values that still reach snes.region-not-ntsc. */
+  static const uint8_t pal_region[12] = {0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u,
+                                         0x08u, 0x09u, 0x0Au, 0x0Bu, 0x0Cu, 0x11u};
   switch (stage) {
     case 0: put8(w, 0x7FD5u, unsupported_map[rnd(r, 4u)]); break;
     case 1: put8(w, 0x7FD5u, rnd(r, 256u)); break;
     case 2: put8(w, 0x7FD6u, 1u + rnd(r, 255u)); break;
     case 3: put8(w, 0x7FD8u, 1u + rnd(r, 255u)); break;
-    case 4: put8(w, 0x7FD9u, 0xFFu); break;
-    case 5: put8(w, 0x7FD9u, 2u + rnd(r, 253u)); break;
+    case 4: put8(w, 0x7FD9u, 0x12u + rnd(r, 3u)); break;
+    case 5: put8(w, 0x7FD9u, pal_region[rnd(r, 12u)]); break;
     case 6: put16(w, 0x7FFCu, rnd(r, 0x8000u)); break;
     case 7: put16(w, 0x7FDEu, rnd(r, 0x10000u)); break;
     case 8: put16(w, 0x7FDCu, 0xFFFFu); put16(w, 0x7FDEu, 0u); break;

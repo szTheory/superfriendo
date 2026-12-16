@@ -1729,7 +1729,7 @@ static int test_sram_admission_refusals(mock_api *api) {
   if (!sram_prepare_ambiguous_header(api)) return 0;
   if (!sram_expect_header_mutation(api, "incompatible-region", 0x7fd9u, 0x02u, 0u,
                                    "snes.region-not-ntsc")) return 0;
-  if (!sram_expect_header_mutation(api, "ambiguous-region", 0x7fd9u, 0xffu, 0u,
+  if (!sram_expect_header_mutation(api, "ambiguous-region", 0x7fd9u, 0x12u, 0u,
                                    "snes.region-ambiguous")) return 0;
   if (!sram_expect_header_mutation(api, "zero-sram-declaration", 0x7fd8u, 0x00u, 0u,
                                    "snes.sram-type-mismatch")) return 0;
