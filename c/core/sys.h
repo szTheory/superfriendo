@@ -478,8 +478,8 @@ _Static_assert(sizeof(superfriendo_core_admission) == 40u, "admission descriptor
 _Static_assert(offsetof(superfriendo_core_cart, admit) == 32784u, "admission descriptor follows the SRAM array");
 _Static_assert(sizeof(superfriendo_core_cart) == 32824u, "cartridge block size");
 _Static_assert(sizeof(superfriendo_core_snes) == (sizeof(void *) == 8u ? 562632u : 562624u), "SNES envelope size");
-_Static_assert(offsetof(superfriendo_core_snes, cart) + offsetof(superfriendo_core_cart, admit) >= SUPERFRIENDO_SNES_STATE_BYTES,
-               "the admission descriptor is not serialized");
+_Static_assert(offsetof(superfriendo_core_snes, cart) >= SUPERFRIENDO_SNES_STATE_BYTES,
+               "the cartridge block (and its admission descriptor) must lie outside the serialized state");
 
 /* Write every field of the state (a powered-down machine, flat mode off, no hold, empty trace). */
 void superfriendo_core_sys_init(superfriendo_core_sys *s);
