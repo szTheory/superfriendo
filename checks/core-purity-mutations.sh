@@ -15,6 +15,10 @@
 #                                                               error) and purity.float (ELF soft-float
 #                                                               __muldf3 libcall; the ELF compile is also
 #                                                               -mgeneral-regs-only)
+#   float-asm      raw-byte scalar FP opcode in inline asm     purity.float (ELF only: the bytes survive
+#                  (x86_64 addsd, empty on arm64)              -mgeneral-regs-only, which stops every
+#                                                               compiler-emitted SSE form; the positive
+#                                                               control for the elf-float layer)
 #   inline-asm     system-register / timestamp read in asm      purity.opcode  (mrs on arm64, rdtsc on x86_64)
 #   cycle-counter  __builtin_readcyclecounter call              purity.opcode  (both)
 #   fn-table       const array of function pointers called      purity.section (ELF only: the table needs
@@ -72,6 +76,12 @@ plant() {
       } > "$2" ;;
     float)
       echo 'double purity_plant_mul(double a, double b) { return a * b; }' > "$2" ;;
+    float-asm)
+      {
+        echo '#if defined(__x86_64__)'
+        echo 'void purity_plant_asm_float(void) { __asm__ volatile(".byte 0xF2, 0x0F, 0x58, 0xC1"); }'
+        echo '#endif'
+      } > "$2" ;;
     inline-asm)
       {
         echo '#if defined(__aarch64__)'
@@ -136,6 +146,7 @@ expect() {
     mutable-global) echo 'macho-sections:purity.section elf-sections:purity.section' ;;
     thread-local)   echo 'macho-sections:purity.section elf-sections:purity.section' ;;
     float)          echo 'macho-compile:purity.float-compile elf-undefined:purity.float' ;;
+    float-asm)      echo 'elf-float:purity.float' ;;
     inline-asm)     echo 'macho-opcodes:purity.opcode elf-opcodes:purity.opcode' ;;
     cycle-counter)  echo 'macho-opcodes:purity.opcode elf-opcodes:purity.opcode' ;;
     fn-table)       echo 'elf-sections:purity.section' ;;
@@ -217,7 +228,7 @@ fi
 if [ "$CONTROL" = 1 ]; then
   run_all none
 else
-  run_all import mutable-global thread-local float inline-asm cycle-counter fn-table cross-file-call entropy-call clock-call rdrand date-time-macro seed-stored
+  run_all import mutable-global thread-local float float-asm inline-asm cycle-counter fn-table cross-file-call entropy-call clock-call rdrand date-time-macro seed-stored
 fi
 
 if [ "$BAD" != 0 ]; then

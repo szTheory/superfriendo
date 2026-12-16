@@ -1956,7 +1956,7 @@ Nothing here is a hardware observation, a compatibility statement or a claim abo
 
 Plan 12-03 (CRT-01). `tools/gen-cart.c`, `scripts/gen-cart.sh` and `fixtures/s0/diag-cart.spec` are a separate generator for cartridge guest images: no assembler, no toolchain pin, no third-party byte.
 As of plan 12-03, `tools/gen-s0.c`, `scripts/gen-s0.sh`, `fixtures/s0/diag-s0.spec`, `checks/s0-source.sh` and the five S0 ledger rows were byte-identical to `753297c` (`git diff --quiet 753297c -- ...` and a row diff by id); that identity holds for the commit it described, and plan 54-01 edits the generator, the script, the checker and the ledger (now seven rows). `checks/s0-source.sh`
-still regenerates the seven images byte-identically. The compile line is `clang -std=c17 -O0 -Wall -Wextra -Werror -pedantic` (the gen-s0 flags with optimisation off, a byte emitter of a few hundred lines gains nothing from it).
+still regenerates the seven images byte-identically. The compile line is `clang -std=c17 -O2 -Wall -Wextra -Werror -pedantic` (the gen-s0 flags; the byte emitter is small, so the optimisation level is not performance-critical either way).
 The spec reader is strict: an unknown, duplicate, invalid or missing key is an error. Licence was `unselected` when this plan landed; since the owner decision G10 (2026-12-03) original rows carry `Apache-2.0` (redistribution `repo-internal`, approval `n-a-original`, D-25 vocabulary), enforced by `checks/check-ledger.sh` (`ledger.licence`).
 
 Ledger rows: the committed spec row `cart-diag-source` and two `generated-build-only` rows, `cart-hirom-pass` and `cart-hirom-fail` (128 KiB each, source the spec, build command the script, toolchain as the S0 rows). The images are never
@@ -2118,7 +2118,7 @@ HiROM table (`core-mutants-hirom`, `--expect 8 --id hirom-bank-shift`):
 | `hirom-bank-shift` | bank shift 16 to 15 | `cart.hirom-tracer`, `-peek-table`, `-peek-128k`, `cart.lorom-map-unchanged` (row 5), `cart.power-on-cart-fields`, `cart.hirom-guest-pass`, `-guest-fail` | validate-only and file-only cases, `sram.*` |
 | `hirom-bank-mask` | bank mask `0x3F` to `0x1F` | `cart.hirom-peek-table` only | every 64 KiB and 128 KiB image (the guest masks bank bit 5 away): the deliberate demonstration that the 4 MiB table is needed |
 | `hirom-selector` | mapping tag test `== 1` to `== 2` (HiROM reads use the LoROM formula) | same seven cases as the bank shift (the guests also lose the reset vector at `$00:FFFC`) | validate-only cases |
-| `hirom-header-offset` | header offset `0xFFC0` to `0x7FC0` | twelve cases: nine `cart.*` (all but `lorom-validate-pin`, `lorom-map-unchanged`) and `sram.validate-pairs`, `sram.import-gate`, `sram.snapshot-predicate` | LoROM validator and mapping-0 cases |
+| `hirom-header-offset` | header offset `0xFFC0` to `0x7FC0` | thirteen cases: ten `cart.*` (all but `lorom-validate-pin`, `lorom-map-unchanged`; includes `admit-descriptor` and `region-class`) and `sram.validate-pairs`, `sram.import-gate`, `sram.snapshot-predicate` | LoROM validator and mapping-0 cases |
 | `hirom-31-accept` | validator mode test drops `$31` | `cart.hirom-validate-accept` | all others (no other case builds `$31` under HiROM) |
 | `exhirom-accept` | refusal of `$25` removed | `cart.hirom-validate-accept` | all others |
 | `ambiguity-drop` | ambiguity guard never true | `cart.hirom-validate-accept` | all others |
