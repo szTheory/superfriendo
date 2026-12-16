@@ -37,12 +37,18 @@ while IFS= read -r -d '' f; do
     # making targets with zero and one trailing LF indistinguishable.
     sum=$(readlink -n "$f" | $HASH | cut -d' ' -f1) || exit 2
   elif [ -d "$f" ]; then
-    # A submodule gitlink: hash the recorded submodule commit, never its contents.
+    # A tracked gitlink: hash the sha recorded in the index, never its contents.
     # (The private .planning submodule must not make the tree hash depend on files
-    # outside the public repository.)
-    if git -C "$f" rev-parse --git-dir >/dev/null 2>&1; then
-      sum=$(git -C "$f" rev-parse HEAD) || exit 2
-    else
+    # outside the public repository.) Read the index rather than entering the
+    # directory: in a `submodules: false` checkout the directory is empty and
+    # `git -C "$f"` walks up to the enclosing repository, recording the parent
+    # commit instead of the gitlink, so one commit would hash two ways. An
+    # untracked nested repository has no index entry and keeps its own HEAD.
+    sum=$(git ls-files -s -- "$f" | awk 'NR == 1 && $1 == "160000" { print $2 }') || exit 2
+    if [ -z "$sum" ]; then
+      sum=$(git -C "$f" rev-parse HEAD) || sum=
+    fi
+    if [ -z "$sum" ]; then
       sum=$(git ls-tree HEAD -- "$f" | awk '{print $3}') || exit 2
       [ -n "$sum" ] || { echo "ENV: cannot resolve submodule entry: $f" >&2; exit 2; }
     fi
