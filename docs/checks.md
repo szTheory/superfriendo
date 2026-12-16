@@ -1924,10 +1924,12 @@ the two enumerating comment lines of `checks/inventory.tsv`. Required sweep: `co
 
 Plan 12-02 (CRT-01). Machine profile `s0-ntsc-hirom`: core and facade only (`superfriendo_create`, `superfriendo_load`, `SUPERFRIENDO_SUPPORTED_PROFILES`). It has no `profiles/*.profile` record, is not in `checks/s0-profile.sh`, the
 package or WASI lists, the runner (`consumer/replay.c` stays `s0-ntsc-lorom` only), recordings or snapshots, and it is not confirmed by the owner gate G4. The header is experimental and promises no ABI.
-Limits: HiROM map bytes `$21` and `$31` only (the speed bit is ignored; FastROM timing effects are not modelled), ROM 64 KiB to 4 MiB and a power of two, no cartridge RAM (a non-zero `$FFD8` is
-`snes.sram-unsupported`, and the core entry with `sram_allowed` 1 under HiROM is a permanent `snes.sram-unsupported`), no coprocessor, no copier header, ExHiROM (`$25`, `$35`) refused.
+Limits: HiROM map bytes `$21` and `$31` only (the speed bit is ignored; FastROM timing effects are not modelled), ROM 64 KiB to 4 MiB, a power of two or the sum of two distinct powers of two (the two-part
+mirroring rule), no cartridge RAM (a non-zero `$FFD8` is
+`snes.sram-unsupported`, and the core entry with `sram_allowed` 1 under HiROM is a permanent `snes.sram-unsupported`), no coprocessor, a 512-byte copier prefix stripped, ExHiROM (`$25`, `$35`) refused.
 
-Translation (one expression, `c/core/bus.inc`, selected by the cart mapping tag 1): `index = ((bank & 0x3F) << 16) | off16`, masked by size minus one. The existing guard is unchanged and evaluated first:
+Translation (one expression, `c/core/bus.inc`, selected by the cart mapping tag 1): `index = ((bank & 0x3F) << 16) | off16`, mapped by `snes_map_offset` (power of two: the existing mask; two-power sum: the
+larger block low, the smaller repeated to the next power of two). The existing guard is unchanged and evaluated first:
 no ROM below `$8000` in `$00-$3F` and `$80-$BF`, none in `$7E`/`$7F`. The LoROM formula and its acceptance set are untouched: `superfriendo_core_snes_validate` and `superfriendo_core_snes_power_on` are the (mapping 0,
 `sram_allowed` 0) wrappers, and the frozen pin `cart.lorom-validate-pin` (49 hand-patched images, committed and passing before any line of the validator changed) still passes.
 Cart block: `superfriendo_core_cart` after the ROM view in `superfriendo_core_snes` (mapping, `sram_size`, `sram_allowed`, one reserved word, `sram[32768]`), envelope storage that no snapshot serializes;
@@ -1937,13 +1939,15 @@ Table rows (cases `cart.hirom-peek-table`, `cart.hirom-peek-128k`, `cart.lorom-m
 LoROM formula; rows and their source status from `docs/cart-map-sources.md`):
 `$C0-$FF` linear view (agree: manual, fullsnes, wiki); `$00-$3F` and `$80-$BF` at `$8000-$FFFF` show the upper half of bank `$C0+n` (agree); `$01:0100` is the WRAM mirror and `$7E:8100` is WRAM
 (agree); the mirror of `$C0-$FD` at `$40-$7D` (two-source: the manual's Mode 21 figure is silent, fullsnes and the wiki state it; recorded as a community-sourced convention, `not_tested`); masking the
-bank with `0x3F` (one-source: only the wiki gives the pin list; `not_tested`); mirroring of images smaller than 4 MiB by the size mask (two-source, power-of-two sizes only).
+bank with `0x3F` (one-source: only the wiki gives the pin list; `not_tested`); mirroring of images smaller than 4 MiB by the two-part rule (two-source; the two-part mirroring rule).
 The `$40-$7D` and bank-mask rows are the rows to label community-sourced in any later claim text; the primary-sourced rows are the `$C0-$FF` view and the `$00-$3F`/`$80-$BF` upper half.
 
-Refusal ids under the HiROM profile, in order: `snes.null-content`, `snes.size-too-small`, `snes.size-over-cap`, `snes.copier-prefix`, `snes.size-not-power-of-two`, `snes.header-truncated` (fewer than
+Refusal ids under the HiROM profile, in order: `snes.null-content`, `snes.size-too-small`, `snes.size-over-cap`, then the copier strip (`(size & 0x7FFF) == 0x200`) and the shape test on the
+stripped size (`snes.size-unsupported-shape` for a size needing three or more powers of two), `snes.header-truncated` (fewer than
 64 KiB), `snes.header-ambiguous` (a LoROM-looking header at `$7FC0` and a HiROM header at `$FFC0`), then the map byte at `$FFD5` (`$21`/`$31` accepted, `$25`/`$35` `snes.mapping-unsupported`,
 `$20`/`$30` or a LoROM-looking header at `$7FC0` `snes.mapping-profile-mismatch`, otherwise `snes.header-missing`), `snes.cartridge-unsupported`, `snes.sram-unsupported`, region
-(`snes.region-ambiguous`, `snes.region-not-ntsc`), `snes.reset-vector-invalid`, `snes.checksum-invalid`, `snes.declared-size-invalid`, `snes.declared-size-mismatch`. `snes.mapping-profile-mismatch`
+(`snes.region-ambiguous`, `snes.region-not-ntsc`), `snes.reset-vector-invalid`, `snes.checksum-invalid`, `snes.declared-size-invalid`, `snes.declared-size-mismatch` (the declared size is compared
+against the next power of two of the stripped size, so it does not detect a truncated prefix). `snes.mapping-profile-mismatch`
 exists only under the HiROM profile; the fuzz driver creates only `s0-ntsc-lorom`, so the id carries a declared-unreached reason in HDR_IDS and FAC_IDS (`fuzz-parsers.sh --preflight`).
 
 Snapshots: a HiROM machine has none. `superfriendo_core_snes_snapshot_refusal` returns `snapshot.profile` for any mapping other than LoROM; the facade calls it before the size query in `superfriendo_snapshot` and before parsing
@@ -2712,9 +2716,10 @@ completed a frame). `mapping`, `region` and `size` are the descriptor's source w
 ledger-pinned generated images under `fixtures/s0-source/run-a` (including the declared-NTSC `diag-s0-region-0d.sfc`
 and the inferred-NTSC `diag-s0-region-ff.sfc`) and three one-byte mutations of the pass image in a task-owned `mktemp`
 directory, compares the exact nine-field line for ten cases (including the stage control `--advance 0` and a
-same-class, different-reason pair), asserts the admitted fold on every emitted line (`admission.admitted-fold`),
+same-class, different-reason pair; `diag-s0-copier.sfc` is admitted with `fallback=copier-stripped`, and
+`diag-s0-nonpow2.sfc` refuses `class=content-size reason=snes.declared-size-mismatch`), asserts the admitted fold on every emitted line (`admission.admitted-fold`),
 diffs the tool table against every `return "snes...."` literal of `c/core/sys.c` in both directions
-(`admission.completeness`), and requires every class, stage and source-word name in `docs/admission.md`
+(`admission.completeness`, 18 ids), and requires every class, stage and source-word name in `docs/admission.md`
 (`admission.doc`). `--control` re-points the `pass-7fd6.sfc` cartridge expectation to
 `class=content-size reason=snes.size-over-cap`, requires the comparison to fail with
 `FAIL-REASON: admission.class-mismatch`, prints `admission.taxonomy-control-detected` and exits 1 when the

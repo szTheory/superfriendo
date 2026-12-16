@@ -34,3 +34,39 @@ static void case_cart_size_map(void) {
   free(snes);
   free(img);
 }
+
+/* cart.size-shape (SIZE-01, SIZE-05): the shape boundary over eight sizes plus the unchanged cap constants. Each row
+ * carries the size code its expected verdict assumes, so no row's header contradicts its assertion; for a refused shape
+ * the code is inert because the shape gate precedes every header read. */
+static void case_cart_size_shape(void) {
+  static const struct {
+    uint32_t bytes;
+    uint32_t size_code;
+    const char *expected;
+  } rows[] = {
+      {0x8000u, 5u, (const char *)0},                   /* power of two */
+      {0x8001u, 5u, "snes.declared-size-mismatch"},     /* 32768 + 1: two-power sum; declared 32768 vs next_pow2 65536 */
+      {0xE000u, 6u, "snes.size-unsupported-shape"},     /* 0x8000 + 0x4000 + 0x2000: three powers */
+      {0x300000u, 12u, (const char *)0},                /* 0x200000 + 0x100000: two powers */
+      {0x380000u, 12u, "snes.size-unsupported-shape"},  /* 0x200000 + 0x100000 + 0x80000: three powers */
+      {0x400000u, 12u, (const char *)0},                /* power of two */
+      {40000u, 5u, "snes.size-unsupported-shape"},      /* four powers */
+      {0x500000u, 12u, "snes.size-over-cap"},           /* 5 MiB: the cap precedes the shape test */
+  };
+  uint32_t r;
+  CHECK(SUPERFRIENDO_SNES_ROM_MIN_BYTES == 32768u);
+  CHECK(SUPERFRIENDO_SNES_ROM_MAX_BYTES == 4194304u);
+  for (r = 0u; r < (uint32_t)(sizeof(rows) / sizeof(rows[0])); r++) {
+    uint8_t *img = (uint8_t *)malloc(rows[r].bytes);
+    const char *actual;
+    CHECK(img != NULL);
+    cart_build(img, rows[r].bytes, 0x7FC0u, 0x20u, rows[r].size_code);
+    actual = superfriendo_core_snes_validate(img, rows[r].bytes);
+    if ((actual == (const char *)0) != (rows[r].expected == (const char *)0) ||
+        (actual != (const char *)0 && strcmp(actual, rows[r].expected) != 0))
+      case_failf("shape row %u (%u bytes) expected %s, got %s", (unsigned)r, (unsigned)rows[r].bytes,
+                 rows[r].expected == (const char *)0 ? "accepted" : rows[r].expected,
+                 actual == (const char *)0 ? "accepted" : actual);
+    free(img);
+  }
+}

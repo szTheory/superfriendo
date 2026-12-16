@@ -5393,6 +5393,7 @@ static const case_entry g_cases[] = {
     {"cart.admit-descriptor", case_cart_admit_descriptor},
     {"cart.snapshot-gate", case_cart_snapshot_gate},
     {"cart.size-map", case_cart_size_map},
+    {"cart.size-shape", case_cart_size_shape},
     {"cart.hirom-guest-pass", case_cart_hirom_guest_pass},
     {"cart.hirom-guest-fail", case_cart_hirom_guest_fail},
     {"cart.hirom-twin-diff", case_cart_hirom_twin_diff},
