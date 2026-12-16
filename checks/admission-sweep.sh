@@ -14,11 +14,13 @@
 #   pass copy, 0x7FD5 = 0x00           class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 #   pass copy, 0x7FD6 = 0x01           class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
 # A refusal carries the fixed tail admitted=none fallback=none mapping=none region=none size=none, so a later
-# refusal-to-admission flip changes values, not line shape. Two region reasons prove the class is not the reason.
-# The completeness diff compares every `return "snes...."` literal of c/core/sys.c (minus snes.null-envelope) with
-# the tool's table in both directions (admission.completeness), and the five class names and three stage names must
-# appear in docs/admission.md (admission.doc). A mismatched line prints admission.class-mismatch or
-# admission.stage-mismatch; a tool failure prints admission.run.
+# refusal-to-admission flip changes values, not line shape. Every emitted line is also checked for the admitted fold:
+# admitted must equal the OR-fold of mapping, region and size (any inferred -> inferred; else all three declared ->
+# declared; else none), and a mismatch prints admission.admitted-fold. Two region reasons prove the class is not the
+# reason. The completeness diff compares every `return "snes...."` literal of c/core/sys.c (minus snes.null-envelope)
+# with the tool's table in both directions (admission.completeness), and the five class names, three stage names and
+# the three source words declared, inferred, none must appear in docs/admission.md (admission.doc). A mismatched line
+# prints admission.class-mismatch or admission.stage-mismatch; a tool failure prints admission.run.
 # `--control` runs the non-power-of-two case with its expected class altered to region and requires the
 # comparison to fail: it prints FAIL-REASON: admission.taxonomy-control and exits 1.
 # Needs CHECK_OUT/consumer-build/superfriendo-admit and the five images under
@@ -50,19 +52,43 @@ done
 T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-admission.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
+# Field extractors for the locked nine-field line. class, stage, admitted, mapping and region are each followed by
+# another field, so they are anchored on the following space; size is the locked last field, so it is end-anchored.
 class_of() { sed -n 's/^ADMIT .* class=\([^ ]*\) .*$/\1/p'; }
 stage_of() { sed -n 's/^ADMIT .* stage=\([^ ]*\) .*$/\1/p'; }
+admitted_of() { sed -n 's/^ADMIT .* admitted=\([^ ]*\) .*$/\1/p'; }
+mapping_of() { sed -n 's/^ADMIT .* mapping=\([^ ]*\) .*$/\1/p'; }
+region_of() { sed -n 's/^ADMIT .* region=\([^ ]*\) .*$/\1/p'; }
+size_of() { sed -n 's/^ADMIT .* size=\([^ ]*\)$/\1/p'; }
 
-# check_line CONTENT EXPECTED [ARGS...]: run the tool and compare the whole line. Returns 1 and prints a
-# stable token on a mismatch; 0 on an exact match.
+# check_line CONTENT EXPECTED [ARGS...]: run the tool, assert the admitted fold on the emitted line, then compare the
+# whole line. Returns 1 and prints a stable token on a mismatch; 0 on an exact match.
 check_line() {
   local content=$1 expected=$2 out rc actual_class actual_stage want_class want_stage
+  local actual_admitted actual_mapping actual_region actual_size want_admitted
   shift 2
   out=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" --content "$content" "$@" 2>"$T/err")
   rc=$?
   if [ "$rc" != 0 ]; then
     cat "$T/err" >&2
     echo "FAIL-REASON: admission.run superfriendo-admit exited $rc"
+    return 1
+  fi
+  # The admitted fold: admitted must be the OR-fold of the three sources on the actual emitted line, so a wrong
+  # derivation fails even when the expected line was edited to match it.
+  actual_admitted=$(printf '%s\n' "$out" | admitted_of)
+  actual_mapping=$(printf '%s\n' "$out" | mapping_of)
+  actual_region=$(printf '%s\n' "$out" | region_of)
+  actual_size=$(printf '%s\n' "$out" | size_of)
+  if [ "$actual_mapping" = inferred ] || [ "$actual_region" = inferred ] || [ "$actual_size" = inferred ]; then
+    want_admitted=inferred
+  elif [ "$actual_mapping" = declared ] && [ "$actual_region" = declared ] && [ "$actual_size" = declared ]; then
+    want_admitted=declared
+  else
+    want_admitted=none
+  fi
+  if [ "$actual_admitted" != "$want_admitted" ]; then
+    echo "FAIL-REASON: admission.admitted-fold expected admitted=$want_admitted from mapping=$actual_mapping region=$actual_region size=$actual_size got '$out'"
     return 1
   fi
   [ "$out" = "$expected" ] && return 0
@@ -110,12 +136,15 @@ if ! diff -u "$T/core.ids" "$T/tool.ids" > "$T/ids.diff"; then
   exit 1
 fi
 
-# The taxonomy doc must name every class and stage.
+# The taxonomy doc must name every class, stage and source word.
 for name in region size header cartridge content-size; do
   grep -Fq "$name" docs/admission.md || { echo "FAIL-REASON: admission.doc class $name is missing from docs/admission.md"; exit 1; }
 done
 for name in refused-at-load loaded rendered; do
   grep -Fq "$name" docs/admission.md || { echo "FAIL-REASON: admission.doc stage $name is missing from docs/admission.md"; exit 1; }
+done
+for name in declared inferred none; do
+  grep -Fq "$name" docs/admission.md || { echo "FAIL-REASON: admission.doc source word $name is missing from docs/admission.md"; exit 1; }
 done
 
 check_line "$FIXDIR/diag-s0-pass.sfc" \

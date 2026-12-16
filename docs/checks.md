@@ -2692,23 +2692,27 @@ not a required-lane row or a phase pass condition.
 
 ## Phase 43 admission taxonomy row
 
-`admission-sweep` is a required row (Phase 43; ADMIT-01, ADMIT-02) that classifies load admission from the
+`admission-sweep` is a required row (Phase 43; ADMIT-01, ADMIT-02, ADMIT-03) that classifies load admission from the
 outcome only: the facade status, the core's static refusal id and whether a frame was published. The
 build-tree tool `superfriendo-admit` (`consumer/admission.c`, built by `checks/build-relocate.sh` from the
-moved sanitized prefix, not installed) prints one line:
+moved sanitized prefix, not installed) prints one line, with nine fields in the locked order `profile`, `class`,
+`reason`, `stage`, `admitted`, `fallback`, `mapping`, `region`, `size`:
 
 ```
-ADMIT profile=<id> class=<class> reason=<reason> stage=<stage>
+ADMIT profile=<id> class=<class> reason=<reason> stage=<stage> admitted=<admitted> fallback=<fallback> mapping=<mapping-source> region=<region-source> size=<size-source>
 ```
 
 The five classes are `region`, `size`, `header`, `cartridge` and `content-size`; every content-refusal id of
 `c/core/sys.c` maps to exactly one, and `snes.null-envelope` (a null argument, not a content result) is
 excluded. The three stages are `refused-at-load`, `loaded` (accepted, no advance) and `rendered` (an advance
-completed a frame). The check runs the tool over the ledger-pinned generated images under
-`fixtures/s0-source/run-a` and three one-byte mutations of the pass image in a task-owned `mktemp` directory,
-compares the exact line for eight cases (including the stage control `--advance 0` and a same-class,
-different-reason pair), diffs the tool table against every `return "snes...."` literal of `c/core/sys.c` in
-both directions (`admission.completeness`), and requires every class and stage name in `docs/admission.md`
+completed a frame). `mapping`, `region` and `size` are the descriptor's source words (`declared`, `inferred` or
+`none`), and `admitted` is the checked OR-fold of the three (any `inferred` -> `inferred`; else all three `declared`
+-> `declared`; else `none`); a refusal prints the fixed none tail. The check runs the tool over the ledger-pinned
+generated images under `fixtures/s0-source/run-a` and three one-byte mutations of the pass image in a task-owned
+`mktemp` directory, compares the exact nine-field line for eight cases (including the stage control `--advance 0` and
+a same-class, different-reason pair), asserts the admitted fold on every emitted line (`admission.admitted-fold`),
+diffs the tool table against every `return "snes...."` literal of `c/core/sys.c` in both directions
+(`admission.completeness`), and requires every class, stage and source-word name in `docs/admission.md`
 (`admission.doc`). `--control` alters the non-power-of-two expected class to `region` and requires the
 comparison to fail with `admission.taxonomy-control`.
 

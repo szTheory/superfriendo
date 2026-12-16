@@ -1,10 +1,11 @@
 # Load admission diagnostics
 
-`superfriendo-admit` is a build-tree consumer tool (Phase 43; ADMIT-01, ADMIT-02) that classifies one
-content file's load admission. It prints exactly one machine-readable line per run:
+`superfriendo-admit` is a build-tree consumer tool (Phase 43; ADMIT-01, ADMIT-02, ADMIT-03) that classifies one
+content file's load admission. It prints exactly one machine-readable line per run, with nine fields in the locked
+order `profile`, `class`, `reason`, `stage`, `admitted`, `fallback`, `mapping`, `region`, `size`:
 
 ```
-ADMIT profile=<id> class=<class> reason=<reason> stage=<stage>
+ADMIT profile=<id> class=<class> reason=<reason> stage=<stage> admitted=<admitted> fallback=<fallback> mapping=<mapping-source> region=<region-source> size=<size-source>
 ```
 
 It reports the model's admission outcome, not a compatibility, accuracy or timing result.
@@ -40,6 +41,38 @@ the reason. An accepted load prints `class=none reason=none`.
 
 The stage control changes only the advance: the same accepted image prints `loaded` with `--advance 0` and
 `rendered` with the default advance.
+
+## Admission provenance
+
+`mapping`, `region` and `size` are **source words**, not the descriptor's effective mapping id or byte counts: each
+says how that attribute was established for this admission.
+
+| source word | meaning |
+|-------------|---------|
+| `declared` | the content declared the attribute and the admission read it from the content |
+| `inferred` | the admission established the attribute by a documented inference because the content did not declare it unambiguously |
+| `none` | the attribute was not established, or no descriptor exists because the load was refused |
+
+Phase 53 admits only content whose header declares all three attributes, so an accepted line prints
+`mapping=declared region=declared size=declared`; Phases 54-56 add the first `inferred` sources.
+
+`admitted` is a checked derived summary of the three source words, never an unchecked duplicate:
+
+- `declared` iff `mapping`, `region` and `size` are all `declared`;
+- `inferred` iff any of the three is `inferred`;
+- `none` iff the content was refused at load and no descriptor exists.
+
+The sweep asserts `admitted == OR(mapping, region, size)` on every emitted line, so a line that prints
+`admitted=declared` while a source is `none`, or `admitted=none` while a source is `declared` or `inferred`, fails
+with `admission.admitted-fold`.
+
+`fallback` is a closed set: `none`, or an ordered comma-joined subset of `ntsc-assumed`, `mapping-inferred`,
+`header-inferred`, `mirrored`, `checksum-mismatch` and `copier-stripped`. Phase 53 emits only `none`; later phases
+add values, never fields.
+
+A refusal carries no descriptor and prints the fixed tail
+`admitted=none fallback=none mapping=none region=none size=none`, so a later refusal-to-admission flip changes values,
+not line shape.
 
 ## Running it
 
