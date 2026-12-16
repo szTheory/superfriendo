@@ -3,19 +3,21 @@
 # ADMIT-01, ADMIT-02).
 # Runs `superfriendo-admit` from the relocated, sanitized consumer build (checks/build-relocate.sh built it from
 # the MOVED install prefix) over ledger-pinned generated images and one-byte mutations in a task-owned
-# mktemp directory. Every result must equal the exact ADMIT line:
-#   pass image, default advance        class=none reason=none stage=rendered
-#   pass image, --advance 0            class=none reason=none stage=loaded      (the stage control)
-#   diag-s0-nonpow2.sfc                class=size reason=snes.size-not-power-of-two stage=refused-at-load
-#   diag-s0-region-ambiguous.sfc       class=region reason=snes.region-ambiguous stage=refused-at-load
-#   pass copy, 0x7FD9 = 0x02           class=region reason=snes.region-not-ntsc stage=refused-at-load
-#   diag-s0-copier.sfc                 class=content-size reason=snes.copier-prefix stage=refused-at-load
-#   pass copy, 0x7FD5 = 0x00           class=header reason=snes.header-missing stage=refused-at-load
-#   pass copy, 0x7FD6 = 0x01           class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load
-# Two region reasons prove the class is not the reason. The completeness diff compares every
-# `return "snes...."` literal of c/core/sys.c (minus snes.null-envelope) with the tool's table in both
-# directions (admission.completeness), and the five class names and three stage names must appear in
-# docs/admission.md (admission.doc). A mismatched line prints admission.class-mismatch or
+# mktemp directory. Every result must equal the exact nine-field ADMIT line, in the locked field order
+# profile, class, reason, stage, admitted, fallback, mapping, region, size:
+#   pass image, default advance        class=none reason=none stage=rendered admitted=declared fallback=none mapping=declared region=declared size=declared
+#   pass image, --advance 0            class=none reason=none stage=loaded admitted=declared fallback=none mapping=declared region=declared size=declared
+#   diag-s0-nonpow2.sfc                class=size reason=snes.size-not-power-of-two stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
+#   diag-s0-region-ambiguous.sfc       class=region reason=snes.region-ambiguous stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
+#   pass copy, 0x7FD9 = 0x02           class=region reason=snes.region-not-ntsc stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
+#   diag-s0-copier.sfc                 class=content-size reason=snes.copier-prefix stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
+#   pass copy, 0x7FD5 = 0x00           class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
+#   pass copy, 0x7FD6 = 0x01           class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none
+# A refusal carries the fixed tail admitted=none fallback=none mapping=none region=none size=none, so a later
+# refusal-to-admission flip changes values, not line shape. Two region reasons prove the class is not the reason.
+# The completeness diff compares every `return "snes...."` literal of c/core/sys.c (minus snes.null-envelope) with
+# the tool's table in both directions (admission.completeness), and the five class names and three stage names must
+# appear in docs/admission.md (admission.doc). A mismatched line prints admission.class-mismatch or
 # admission.stage-mismatch; a tool failure prints admission.run.
 # `--control` runs the non-power-of-two case with its expected class altered to region and requires the
 # comparison to fail: it prints FAIL-REASON: admission.taxonomy-control and exits 1.
@@ -49,7 +51,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-admission.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 class_of() { sed -n 's/^ADMIT .* class=\([^ ]*\) .*$/\1/p'; }
-stage_of() { sed -n 's/^ADMIT .* stage=\([^ ]*\)$/\1/p'; }
+stage_of() { sed -n 's/^ADMIT .* stage=\([^ ]*\) .*$/\1/p'; }
 
 # check_line CONTENT EXPECTED [ARGS...]: run the tool and compare the whole line. Returns 1 and prints a
 # stable token on a mismatch; 0 on an exact match.
@@ -89,7 +91,7 @@ printf '\002' | dd of="$T/pass-7fd9.sfc" bs=1 seek=$((0x7FD9)) conv=notrunc 2>/d
 if [ "$CONTROL" = 1 ]; then
   # The non-power-of-two image really is class=size; an expectation of region must be detected as a mismatch.
   if check_line "$FIXDIR/diag-s0-nonpow2.sfc" \
-      "ADMIT profile=s0-ntsc-lorom class=region reason=snes.size-not-power-of-two stage=refused-at-load" \
+      "ADMIT profile=s0-ntsc-lorom class=region reason=snes.size-not-power-of-two stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" \
       > "$T/control.out" 2>&1; then
     echo "FAIL-REASON: admission.taxonomy-control the altered non-power-of-two class was not detected"
     exit 1
@@ -117,21 +119,21 @@ for name in refused-at-load loaded rendered; do
 done
 
 check_line "$FIXDIR/diag-s0-pass.sfc" \
-  "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered" || exit 1
+  "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=rendered admitted=declared fallback=none mapping=declared region=declared size=declared" || exit 1
 check_line "$FIXDIR/diag-s0-pass.sfc" \
-  "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=loaded" --advance 0 || exit 1
+  "ADMIT profile=s0-ntsc-lorom class=none reason=none stage=loaded admitted=declared fallback=none mapping=declared region=declared size=declared" --advance 0 || exit 1
 check_line "$FIXDIR/diag-s0-nonpow2.sfc" \
-  "ADMIT profile=s0-ntsc-lorom class=size reason=snes.size-not-power-of-two stage=refused-at-load" || exit 1
+  "ADMIT profile=s0-ntsc-lorom class=size reason=snes.size-not-power-of-two stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$FIXDIR/diag-s0-region-ambiguous.sfc" \
-  "ADMIT profile=s0-ntsc-lorom class=region reason=snes.region-ambiguous stage=refused-at-load" || exit 1
+  "ADMIT profile=s0-ntsc-lorom class=region reason=snes.region-ambiguous stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$T/pass-7fd9.sfc" \
-  "ADMIT profile=s0-ntsc-lorom class=region reason=snes.region-not-ntsc stage=refused-at-load" || exit 1
+  "ADMIT profile=s0-ntsc-lorom class=region reason=snes.region-not-ntsc stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$FIXDIR/diag-s0-copier.sfc" \
-  "ADMIT profile=s0-ntsc-lorom class=content-size reason=snes.copier-prefix stage=refused-at-load" || exit 1
+  "ADMIT profile=s0-ntsc-lorom class=content-size reason=snes.copier-prefix stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$T/pass-7fd5.sfc" \
-  "ADMIT profile=s0-ntsc-lorom class=header reason=snes.header-missing stage=refused-at-load" || exit 1
+  "ADMIT profile=s0-ntsc-lorom class=header reason=snes.header-missing stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 check_line "$T/pass-7fd6.sfc" \
-  "ADMIT profile=s0-ntsc-lorom class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load" || exit 1
+  "ADMIT profile=s0-ntsc-lorom class=cartridge reason=snes.cartridge-unsupported stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" || exit 1
 
 NIDS=$(grep -c . "$T/core.ids")
 echo "admission-sweep: 5 classes region,size,header,cartridge,content-size; 3 stages refused-at-load,loaded,rendered; $NIDS ids classified; 8 cases match"

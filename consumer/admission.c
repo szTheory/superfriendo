@@ -1,9 +1,11 @@
 /*
  * superfriendo-admit - build-tree admission diagnostic (Phase 43; ADMIT-01, ADMIT-02).
  *
- * Classifies one content file's load admission into a machine-readable line:
+ * Classifies one content file's load admission into a machine-readable line, with nine fields in the
+ * locked order profile, class, reason, stage, admitted, fallback, mapping, region, size:
  *
- *   ADMIT profile=<id> class=<class> reason=<reason> stage=<stage>
+ *   ADMIT profile=<id> class=<class> reason=<reason> stage=<stage> admitted=<admitted>
+ *         fallback=<fallback> mapping=<mapping-source> region=<region-source> size=<size-source>
  *
  * class is one of none, region, size, header, cartridge, content-size (or unclassified when the
  * core returns a refusal id outside the table). reason is the core's static refusal id, or none on
@@ -11,6 +13,14 @@
  *   refused-at-load  the facade refused the content
  *   loaded           the facade accepted it and no advance was made
  *   rendered         an advance completed at least one frame
+ *
+ * admitted is a derived summary of the three attribute sources, never recomputed from the image:
+ * declared iff mapping, region and size are all declared, inferred iff any is inferred, otherwise
+ * none (a refusal, which carries no descriptor). fallback is a closed set, currently only none.
+ * mapping, region and size here are source words (declared, inferred or none), not the descriptor's
+ * effective mapping id. A refusal prints the fixed tail
+ *   admitted=none fallback=none mapping=none region=none size=none
+ * so a later refusal-to-admission flip changes values, not line shape.
  *
  * The table maps every content-refusal id returned by the two validators in c/core/sys.c to exactly
  * one class. snes.null-envelope is excluded: it is a null argument to power_on_cart, not a content
@@ -82,6 +92,30 @@ static const char *admission_class(const char *reason) {
     if (strcmp(k_admission[i].reason, reason) == 0) return k_admission[i].class_name;
   }
   return NULL;
+}
+
+/* One source word for a SUPERFRIENDO_ADMISSION_SOURCE_* value; anything outside the two known
+ * sources is none. */
+static const char *source_word(uint32_t source) {
+  if (source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED) return "declared";
+  if (source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED) return "inferred";
+  return "none";
+}
+
+/* admitted is a checked derived summary of the three attribute sources: any inferred -> inferred;
+ * else all three declared -> declared; otherwise none. */
+static const char *admitted_word(const superfriendo_admission_info *info) {
+  if (info->mapping_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED ||
+      info->region_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED ||
+      info->size_source == SUPERFRIENDO_ADMISSION_SOURCE_INFERRED) {
+    return "inferred";
+  }
+  if (info->mapping_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED &&
+      info->region_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED &&
+      info->size_source == SUPERFRIENDO_ADMISSION_SOURCE_DECLARED) {
+    return "declared";
+  }
+  return "none";
 }
 
 static void *admit_alloc(void *ctx, uint32_t bytes) {
@@ -164,6 +198,7 @@ int main(int argc, char **argv) {
   const char *refusal = NULL;
   superfriendo_status status;
   superfriendo_progress progress;
+  superfriendo_admission_info info;
   unsigned long call;
   int i;
 
@@ -203,11 +238,13 @@ int main(int argc, char **argv) {
     const char *reason = refusal != NULL ? refusal : "none";
     const char *class_name = admission_class(reason);
     if (class_name == NULL) {
-      printf("ADMIT profile=%s class=unclassified reason=%s stage=refused-at-load\n", profile, reason);
+      printf("ADMIT profile=%s class=unclassified reason=%s stage=refused-at-load"
+             " admitted=none fallback=none mapping=none region=none size=none\n", profile, reason);
       (void)superfriendo_destroy(&machine);
       return 1;
     }
-    printf("ADMIT profile=%s class=%s reason=%s stage=refused-at-load\n", profile, class_name, reason);
+    printf("ADMIT profile=%s class=%s reason=%s stage=refused-at-load"
+           " admitted=none fallback=none mapping=none region=none size=none\n", profile, class_name, reason);
     (void)superfriendo_destroy(&machine);
     return 0;
   }
@@ -227,8 +264,20 @@ int main(int argc, char **argv) {
     }
     if (progress.frames > 0u) break;
   }
-  printf("ADMIT profile=%s class=none reason=none stage=%s\n", profile,
-         progress.frames > 0u ? "rendered" : "loaded");
+  /* The descriptor was written by the admission decision at load; read it back rather than infer
+   * the sources from the image. */
+  status = superfriendo_read_admission(machine, &info);
+  if (status != SUPERFRIENDO_OK) {
+    fprintf(stderr, "superfriendo-admit: read_admission failed status=%s\n",
+            superfriendo_status_name(status));
+    (void)superfriendo_destroy(&machine);
+    return 1;
+  }
+  printf("ADMIT profile=%s class=none reason=none stage=%s admitted=%s fallback=none"
+         " mapping=%s region=%s size=%s\n",
+         profile, progress.frames > 0u ? "rendered" : "loaded", admitted_word(&info),
+         source_word(info.mapping_source), source_word(info.region_source),
+         source_word(info.size_source));
   (void)superfriendo_destroy(&machine);
   return 0;
 }
