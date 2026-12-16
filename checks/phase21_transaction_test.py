@@ -5213,6 +5213,17 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             ):
                 owner_module._resolve_retroarch_app(route_expected, Path(directory))
             self.assertEqual(stale_candidate_phase48.exception.reason, "runtime.candidate-invalid")
+            stale_phase52 = "ff7a74949416a72f7248a3f9d2b9dc5adb3e1c54704cd474f4a6858188be0bac"
+            self.assertNotEqual(sha256(candidate_bytes), stale_phase52)
+            with (
+                patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
+                patch.object(owner_module, "inventory_host", return_value=inventory),
+                patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
+                patch.object(owner_module, "TESTED_MODULE_SHA256", stale_phase52),
+                self.assertRaises(owner_module.PrivateInputError) as stale_candidate_phase52,
+            ):
+                owner_module._resolve_retroarch_app(route_expected, Path(directory))
+            self.assertEqual(stale_candidate_phase52.exception.reason, "runtime.candidate-invalid")
             for process_cdhash in ("b" * 40, None):
                 bad_inventory = dict(
                     inventory,
@@ -5369,7 +5380,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
         # Frozen to the Phase 48 literal. A later re-pin moves the live
         # TESTED_MODULE_SHA256, which only
-        # test_phase52_module_repin_provenance_matches_the_pin reads; this test
+        # test_phase57_module_repin_provenance_matches_the_pin reads; this test
         # keeps asserting the Phase 48 record's own identity.
         phase48 = "17ade559b7917868afa1da9bfef051a9d6fdcc9c589c28dff752627568aa0b0c"
         self.assertIn(phase48, document)
@@ -5396,17 +5407,48 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         commit = re.search(r"^- source commit: `([0-9a-f]{40})`$", document, re.MULTILINE)
         self.assertIsNotNone(commit, "provenance must record the exact source commit")
         self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
-        # The Phase 52 record carries the live TESTED_MODULE_SHA256 and the
-        # superseded Phase 48 literal.
-        self.assertIn(owner_module.TESTED_MODULE_SHA256, document)
+        # Frozen to the Phase 52 literal. A later re-pin moves the live
+        # TESTED_MODULE_SHA256, which only
+        # test_phase57_module_repin_provenance_matches_the_pin reads; this test
+        # keeps asserting the Phase 52 record's own identity.
+        phase52 = "ff7a74949416a72f7248a3f9d2b9dc5adb3e1c54704cd474f4a6858188be0bac"
+        self.assertIn(phase52, document)
         self.assertIn("package_manifest_sha256", document)
         self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
         self.assertIn(
             "17ade559b7917868afa1da9bfef051a9d6fdcc9c589c28dff752627568aa0b0c", document
         )
-        # The live pin supersedes the Phase 48, Phase 38, Phase 33, Phase 29,
+        # The Phase 52 pin supersedes the Phase 48, Phase 38, Phase 33, Phase 29,
         # Phase 25 and Phase 19 hashes.
         for stale in (
+            "17ade559b7917868afa1da9bfef051a9d6fdcc9c589c28dff752627568aa0b0c",
+            "3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867",
+            "5f4db6c1cc763a4ddf89bb4d92228d770619f54ef3b5a35611597473f79809a1",
+            "4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f",
+            "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221",
+            "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61",
+        ):
+            self.assertNotEqual(phase52, stale)
+
+    def test_phase57_module_repin_provenance_matches_the_pin(self) -> None:
+        document = (
+            owner_module.REPO_ROOT / "docs/evidence/phase57-module-repin.md"
+        ).read_text(encoding="utf-8")
+        commit = re.search(r"^- source commit: `([0-9a-f]{40})`$", document, re.MULTILINE)
+        self.assertIsNotNone(commit, "provenance must record the exact source commit")
+        self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
+        # The Phase 57 record carries the live TESTED_MODULE_SHA256 and the
+        # superseded Phase 52 literal.
+        self.assertIn(owner_module.TESTED_MODULE_SHA256, document)
+        self.assertIn("package_manifest_sha256", document)
+        self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
+        self.assertIn(
+            "ff7a74949416a72f7248a3f9d2b9dc5adb3e1c54704cd474f4a6858188be0bac", document
+        )
+        # The live pin supersedes the Phase 52, Phase 48, Phase 38, Phase 33,
+        # Phase 29, Phase 25 and Phase 19 hashes.
+        for stale in (
+            "ff7a74949416a72f7248a3f9d2b9dc5adb3e1c54704cd474f4a6858188be0bac",
             "17ade559b7917868afa1da9bfef051a9d6fdcc9c589c28dff752627568aa0b0c",
             "3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867",
             "5f4db6c1cc763a4ddf89bb4d92228d770619f54ef3b5a35611597473f79809a1",
