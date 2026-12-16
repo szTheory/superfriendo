@@ -1140,7 +1140,7 @@ Control (`--control`): the plants are applied to a `mktemp -d` copy of `c/`, `co
 counted exactly once, else `ENV:`), the unmodified driver is relinked against the planted translation unit, and each must die under a
 sanitizer: the recording plant (`if (n != want) return 1;` becomes `if (n == 0u) return 1;` in `consumer/recording.c`) is first reached at
 index 20 of the default seed (stack-buffer-overflow in `parse_hex`), the header plant (the minimum-size guard and the truncated-header
-guard of `superfriendo_core_snes_validate` both dropped in `c/core/sys.c`) at index 9 (heap-buffer-overflow in `superfriendo_core_snes_validate`); the
+guard of `superfriendo_core_snes_validate` both dropped in `c/core/sys.c`) at index 0 (heap-buffer-overflow in `superfriendo_core_snes_validate`; the minimum-size guard is what keeps the first corpus input in bounds); the
 header plant also aborts the facade target (index 2), and each plant leaves the other target clean (checked by hand). A third scenario drops
 `recording.syntax` from the allowlist and requires `FUZZ-FAIL fuzz.unknown-refusal` (first at index 4), and the clean build must pass at the
 same seed and budget. All four met gives `FAIL-REASON: fuzz.planted-oob`; a missing abort gives `fuzz.control-passed` (shown once by hand by

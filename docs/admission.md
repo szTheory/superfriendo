@@ -119,8 +119,9 @@ values already named in the closed set above; they are emitted today.
 Copier-prefix profile limitation: the tool keeps the adapter rule at file byte `0x7FD6` on the original file. For a
 copier-prefixed image that byte lies 512 bytes before the stripped header, so a copier-prefixed battery image is not
 classified by its header type in this phase; the size and S0 copier fixtures are non-battery, so the expected lines
-are unaffected. An over-cap file cannot carry a copier prefix (`4194305 & 0x7FFF != 0x200`), so the bounded prefix
-read at `0x7FD6` is correct for the over-cap path.
+are unaffected. The 4 MiB cap is applied to the file length before the strip, so a 4 MiB + 512 copier-prefixed
+image is over-cap and refuses `snes.size-over-cap`; its byte at `0x7FD6` is a prefix byte, which
+does not affect that refusal.
 
 ## Privacy
 

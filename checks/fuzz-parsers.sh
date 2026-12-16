@@ -468,7 +468,7 @@ sanitizer_abort rec-plant rec "$D/obj-rec/superfriendo-fuzz" || RESULT=1
 # 2. header plant (two edits: the validator is double guarded)
 mkdir -p "$D/obj-hdr" && cp "$D"/clean/*.o "$D/obj-hdr/" || exit 2
 plant_after "$D/src/c/core/sys.c" 'static const char *snes_validate_lorom(' 'if (byte_count < SUPERFRIENDO_SNES_ROM_MIN_BYTES) return "snes.size-too-small";' '(void)0;' || control_fail fuzz.control-misapplied "the header plant (minimum size guard) did not change c/core/sys.c"
-plant "$D/src/c/core/sys.c" 'if (0x7FC0u > byte_count || byte_count - 0x7FC0u < 0x40u) return "snes.header-truncated";' '(void)0;' || control_fail fuzz.control-misapplied "the header plant (truncated header guard) did not change c/core/sys.c"
+plant "$D/src/c/core/sys.c" 'if (0x7FC0u > content_bytes || content_bytes - 0x7FC0u < 0x40u) return "snes.header-truncated";' '(void)0;' || control_fail fuzz.control-misapplied "the header plant (truncated header guard) did not change c/core/sys.c"
 cc_tu sys "$D/src" "$D/obj-hdr" > "$D/obj-hdr/sys.log" 2>&1 || { tail -n 15 "$D/obj-hdr/sys.log" >&2; echo "FAIL-REASON: fuzz.build planted sys.c failed"; exit 1; }
 link_driver "$D/obj-hdr" "$D/obj-hdr/superfriendo-fuzz" || exit 1
 sanitizer_abort header-plant header "$D/obj-hdr/superfriendo-fuzz" || RESULT=1
