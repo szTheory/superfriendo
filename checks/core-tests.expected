@@ -41,6 +41,7 @@ cart.size-shape
 cart.size-mirror
 cart.size-copier
 cart.size-shape-fixture
+cart.size-snapshot
 cart.snapshot-gate
 cart.hirom-guest-pass
 cart.hirom-guest-fail

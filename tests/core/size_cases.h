@@ -128,3 +128,40 @@ static void case_cart_size_shape_fixture(void) {
   free(snes);
   free(image);
 }
+
+/* cart.size-snapshot (SIZE-05, plan 55-03): the 3 MiB + 512 copier image (stripped content 0x300000) round-trips through a
+ * snapshot. The refusal is NULL, the writer returns the pinned 528476 bytes, a second machine loaded with the same image
+ * accepts the restore, and the restore zeroes the admission descriptor field by field (source_bytes == 0) while the
+ * stripped rom view and the three size pins stay unchanged. */
+static void case_cart_size_snapshot(void) {
+  uint32_t bytes = 0u;
+  uint8_t *image = load_size_image("diag-size-3m-copier.sfc", &bytes);
+  superfriendo_core_snes *a = (superfriendo_core_snes *)malloc(sizeof(superfriendo_core_snes));
+  superfriendo_core_snes *b = (superfriendo_core_snes *)malloc(sizeof(superfriendo_core_snes));
+  uint8_t *snap = (uint8_t *)malloc(SUPERFRIENDO_SNAPSHOT_BYTES);
+  const char *why = (const char *)0;
+  uint32_t advanced = 7u;
+  uint32_t audio = 7u;
+  uint64_t delta = 7u;
+  CHECK(a != NULL && b != NULL && snap != NULL);
+  CHECK(bytes == 0x300200u);
+  CHECK(SUPERFRIENDO_SNAPSHOT_BYTES == 528476u);
+  CHECK(superfriendo_core_snes_power_on(a, 0x0123456789ABCDEFULL, image, bytes) == (const char *)0);
+  CHECK(superfriendo_core_snes_power_on(b, 0x0123456789ABCDEFULL, image, bytes) == (const char *)0);
+  /* the three size pins before the snapshot: stripped content length, source and mapped span */
+  CHECK(a->rom.bytes == image + 512u && a->rom.byte_count == 0x300000u);
+  CHECK(a->cart.admit.source_bytes == 0x300000u && a->cart.admit.mapped_bytes == 0x400000u);
+  CHECK(superfriendo_core_snes_snapshot_refusal(a) == (const char *)0);
+  CHECK(superfriendo_core_snes_snapshot_write(a, 0u, 0u, 0u, snap, SUPERFRIENDO_SNAPSHOT_BYTES, &why) ==
+        SUPERFRIENDO_SNAPSHOT_BYTES);
+  CHECK(superfriendo_core_snes_snapshot_restore(b, snap, SUPERFRIENDO_SNAPSHOT_BYTES, &advanced, &audio, &delta) ==
+        (const char *)0);
+  CHECK(advanced == 0u && audio == 0u && delta == 0u);
+  /* the restored view still binds the stripped content, and the descriptor is zeroed field by field */
+  CHECK(b->rom.bytes == image + 512u && b->rom.byte_count == 0x300000u);
+  CHECK(b->cart.admit.source_bytes == 0u && b->cart.admit.mapped_bytes == 0u && b->cart.admit.mapping == 0u);
+  free(snap);
+  free(b);
+  free(a);
+  free(image);
+}

@@ -101,3 +101,7 @@ plan	idle_s	loaded_s
 # unchanged phase budget, not raised; the required-lane cost is the three new core cases ppu.mode6-color-math,
 # ppu.mode7-mosaic and ppu.mode7-obj-math.
 51-02	150	240
+# Phase 55 (two-power-sum size admission and the two-part map): required lane 150 s idle / 240 s loaded (the unchanged
+# phase budget, not raised); the required-lane cost is the six new core cases cart.size-map, cart.size-shape,
+# cart.size-mirror, cart.size-copier, cart.size-shape-fixture and cart.size-snapshot.
+55-01	150	240

@@ -5467,6 +5467,7 @@ static const case_entry g_cases[] = {
     {"cart.size-mirror", case_cart_size_mirror},
     {"cart.size-copier", case_cart_size_copier},
     {"cart.size-shape-fixture", case_cart_size_shape_fixture},
+    {"cart.size-snapshot", case_cart_size_snapshot},
     {"cart.hirom-guest-pass", case_cart_hirom_guest_pass},
     {"cart.hirom-guest-fail", case_cart_hirom_guest_fail},
     {"cart.hirom-twin-diff", case_cart_hirom_twin_diff},

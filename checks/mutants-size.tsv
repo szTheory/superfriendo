@@ -1,0 +1,31 @@
+# checks/mutants-size.tsv - size and two-part mapping contract mutants (plan 55-03, SIZE-02; at most 2 rows plus the none control).
+# Columns are TAB separated: id  file  old  new  expect   (same format and rules as checks/mutants.tsv; read by checks/core-mutants.sh --table).
+#   old     the exact single-line text that must occur exactly once in the file (count_occurrences); new differs from it.
+#   expect  core=CASE[,CASE]: the cases that must fail, derived BY HAND from the committed case bodies (tests/core/size_cases.h,
+#           c/core/*) and committed BEFORE the first sweep that includes the row (T-55-06). A set corrected after a sweep keeps
+#           the original reasoning in this file and names the correction and its cause. `none` is the survival control.
+# This table sweeps EVERY case of the core test binary (no --exclude-prefix), so a mutant of shared code is also killed by older
+# cases; the declared sets say so. A kill proves only that the cases detect this single-line substitution: not coverage, not a
+# hardware claim, not cited by any claim. Scheduled, never required (the required table checks/mutants.tsv is untouched).
+#
+# Derivations (size table). The two-part map (c/core/sys.c snes_map_offset) computes `mapped = snes_next_pow2(byte_count)` and
+# uses `index & (mapped - 1)` before splitting at the highest power of two not above byte_count. The bus (c/core/bus.inc) guards
+# the ROM view with `snes_size_shape_ok(view->byte_count) == 0u`, the same rule the validators use.
+# size-map-naive: the mapped span becomes the raw byte count. A power-of-two byte_count returns at the mask before `mapped` is
+#   used, so no power-of-two case changes. For the 3 MiB content (0x200000 + 0x100000) `i = index & 0x2FFFFF`: $21:8000
+#   (index 0x108000) stays below the low block and still reads file 0x108000, but $61:8000 (index 0x308000) masks to 0x008000,
+#   below the low block, so it reads the fill instead of the tag at file 0x208000. Killed: cart.size-map (asserts 0xB3 at
+#   $61:8000), cart.size-mirror and cart.size-copier (both run the guest, whose second tag load reads the fill and changes the
+#   report). Not killed: cart.size-shape and cart.size-shape-fixture (validate and the refused power_on never reach the bus),
+#   every power-of-two or HiROM image, the 49-row pin's power-of-two rows, and sram.* (no two-power-sum ROM read).
+# size-bus-guard: the shape guard becomes the old power-of-two-only test, so a stripped 0x300000-byte view is refused at the
+#   bus (open bus for every ROM address). Killed: cart.size-map (the power_on succeeds on the validator, then both tag peeks
+#   read open bus), cart.size-mirror and cart.size-copier (the guest's reset-vector fetch and tag loads read open bus, so the
+#   run faults or its report differs). Not killed: cart.size-shape and cart.size-shape-fixture (validate-only and the refused
+#   power_on), every power-of-two image (the two guards agree there), and sram.* (no ROM read through the two-part span).
+# Sources: the two-part rule and the copier strip are Phase 55's locked decisions (55-CONTEXT); none of these rows is a
+#   hardware claim and a kill is detection of one substitution only.
+id	file	old	new	expect
+size-map-naive	c/core/sys.c	uint32_t mapped = snes_next_pow2(byte_count);	uint32_t mapped = byte_count;	core=cart.size-map,cart.size-mirror,cart.size-copier
+size-bus-guard	c/core/bus.inc	snes_size_shape_ok(view->byte_count) == 0u	(view->byte_count & (view->byte_count - 1u)) != 0u	core=cart.size-map,cart.size-mirror,cart.size-copier
+none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-

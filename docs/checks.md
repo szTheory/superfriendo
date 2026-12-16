@@ -2157,6 +2157,20 @@ and the measured standalone cost is 14 s, against a remaining required-lane rese
 `core-mutants-hirom` and `core-mutants-sram` (timeout 30 s, about four times the measured 7 s, controls with id `mutants.survived`); neither is cited by any claim. No required row, command, case, fixture or check script changed in this
 plan, so no lane window was run (the required lane work is unchanged; the running total of attributed additions stays at about 3.7 s) and the whole scheduled lane was not run: only the two standalone sweeps and their controls.
 
+Size table (`core-mutants-size`, `--expect 2 --id size-map-naive`):
+
+| Row | Mutation | Killed by (exactly) | Cannot be killed by |
+|-----|----------|---------------------|---------------------|
+| `size-map-naive` | mapped span `snes_next_pow2(byte_count)` to `byte_count` | `cart.size-map`, `cart.size-mirror`, `cart.size-copier` | `cart.size-shape` and `cart.size-shape-fixture` (validate-only or a refused power-on), every power-of-two or HiROM image, the 49-row pin's power-of-two rows, `sram.*` |
+| `size-bus-guard` | bus shape guard back to the power-of-two-only test | `cart.size-map`, `cart.size-mirror`, `cart.size-copier` | the same validate-only cases and every power-of-two image (the two guards agree there) |
+
+The two rows are Phase 55's pre-fix-bus and restored-guard controls (SIZE-02): a validator-only or bus-only change must
+fail the fixture for its own reason. Each row's `old` text occurs exactly once, and each declared `core=` set was derived by
+hand from the committed case bodies and committed before the first sweep. The six Phase 55 core cases are `cart.size-map`,
+`cart.size-shape`, `cart.size-mirror`, `cart.size-copier`, `cart.size-shape-fixture` and `cart.size-snapshot`; the snapshot
+case round-trips the 3 MiB + 512 image (528476 bytes), asserts the restored descriptor is zeroed and the stripped view and
+size pins are unchanged. The row is scheduled, not required, and no claim cites it.
+
 ### Phase 12 final lane, cumulative accounting and budget verdict
 
 Plan 12-07 (CRT-01, CRT-02 stay Pending until the phase closes). Candidate X is `0b59018` (the commit that adds the `12-07  150  240` row of `checks/lane-budget.tsv`; it holds both claims, `cart-hirom-001` and

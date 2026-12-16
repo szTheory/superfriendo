@@ -100,3 +100,4 @@ boot-live
 admission-sweep
 core-mutants-b
 size-source
+core-mutants-size
