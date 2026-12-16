@@ -43,7 +43,8 @@ ID_ARG=bus-double-charge
 ID_EXPLICIT=0
 EXCLUDE_PREFIXES=""
 PARAM_CONTROL=0
-USAGE="usage: core-mutants.sh [--control|--param-control|--preflight|--preflight-table PATH] [--table PATH] [--expect N] [--id NAME] [--exclude-prefix P1,P2]"
+SHARD_SET=0 SHARD_I="" SHARD_N="" SHARD_MUTANTS=0
+USAGE="usage: core-mutants.sh [--control|--param-control|--preflight|--preflight-table PATH] [--table PATH] [--expect N] [--id NAME] [--exclude-prefix P1,P2] [--shard i/N]"
 usage_die() { echo "$USAGE" >&2; exit 2; }
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -68,9 +69,19 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || usage_die
       EXCLUDE_PREFIXES=$2; shift 2
       case "$EXCLUDE_PREFIXES" in ''|,*|*,|*,,*) usage_die ;; esac ;;
+    --shard)
+      [ "$#" -ge 2 ] || usage_die
+      case "$2" in */*) ;; *) usage_die ;; esac
+      case "$2" in *[!0-9/]*|/*|*/) usage_die ;; esac
+      SHARD_I=${2%%/*}; SHARD_N=${2#*/}
+      case "$SHARD_I" in ''|*[!0-9]*|0|0[0-9]*) usage_die ;; esac
+      case "$SHARD_N" in ''|*[!0-9]*|0|0[0-9]*) usage_die ;; esac
+      [ "$SHARD_I" -le "$SHARD_N" ] || usage_die
+      SHARD_SET=1; shift 2 ;;
     *) usage_die ;;
   esac
 done
+[ "$CONTROL" = 0 ] || [ "$SHARD_SET" = 0 ] || usage_die
 command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
 [ -f "$TABLE" ] || { echo "ENV: $TABLE is missing" >&2; exit 2; }
 # check_id_known: the --id row exists in the table (else FAIL-REASON: mutants.id-unknown; callers exit 2).
@@ -141,6 +152,20 @@ preflight_mutants() {
     4) echo "FAIL-REASON: mutants.count $TABLE does not hold exactly $EXPECT_MUTANTS mutants plus the none row"; return 1 ;;
     *) echo 'FAIL-REASON: mutants.preflight-table malformed, duplicate, or unexpected row count'; return 1 ;;
   esac
+  # shard partition: 1-based ordinal over the mutant rows (none excluded); row k belongs to shard ((k-1) % N) + 1.
+  # The whole table was validated above, so a malformed table fails in every shard, not only in the one that holds it.
+  SHARD_MUTANTS=0
+  if [ "$SHARD_SET" = 1 ]; then
+    SHARD_MUTANTS=$(awk -F '\t' -v n="$SHARD_N" -v i="$SHARD_I" '
+      /^#/ || NF == 0 { next }
+      $1 == "id" || $1 == "none" { next }
+      { k++; if (((k - 1) % n) + 1 == i) c++ }
+      END { print c + 0 }' "$TABLE")
+    [ "$SHARD_MUTANTS" -gt 0 ] || {
+      echo "FAIL-REASON: mutants.shard-empty shard=$SHARD_I/$SHARD_N has no mutant rows"
+      return 1
+    }
+  fi
   case_names=$(awk -F '"' '/^[[:space:]]*\{"[^\"]+",[[:space:]]*case_/ { print $2 }' \
     "$ROOT/tests/core/core_tests.c") || return 1
   REUSE_TEST_OBJECTS=1
@@ -267,7 +292,9 @@ preflight_mutants() {
     REUSE_TEST_OBJECTS=0
   fi
   [ "$rows" = "$EXPECT_ROWS" ] || return 1
-  if [ -n "$EXCLUDE_PREFIXES" ]; then
+  if [ "$SHARD_SET" = 1 ]; then
+    echo "core-mutants preflight: $EXPECT_MUTANTS mutants, 1 survival control; source edits and expected cases verified${EXCLUDE_PREFIXES:+; excluded=$EXCLUDED_COUNT} shard=$SHARD_I/$SHARD_N mutants=$SHARD_MUTANTS"
+  elif [ -n "$EXCLUDE_PREFIXES" ]; then
     echo "core-mutants preflight: $EXPECT_MUTANTS mutants, 1 survival control; source edits and expected cases verified; excluded=$EXCLUDED_COUNT"
   else
     echo "core-mutants preflight: $EXPECT_MUTANTS mutants, 1 survival control; source edits and expected cases verified"
@@ -515,7 +542,7 @@ run_mutant() {
 
 # run_param_control: preflight-level scenarios on temp tables; never a build (DEV2-M8 harness control).
 run_param_control() {
-  local P row hdr out rc want name self="$ROOT/checks/core-mutants.sh" saved_table saved_expect saved_id saved_ex
+  local P row hdr out rc want name self="$ROOT/checks/core-mutants.sh" saved_table saved_expect saved_id saved_ex bad pair
   P=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-mutants-param.XXXXXX") || return 2
   T=$P
   trap 'rm -rf "$T"' EXIT
@@ -554,6 +581,32 @@ run_param_control() {
   out=$(run_preflight_control 2>&1) && { echo "FAIL-REASON: mutants.param-control id-unknown"; return 1; }
   TABLE=$saved_table; EXPECT_MUTANTS=$saved_expect; ID_ARG=$saved_id; EXCLUDE_PREFIXES=$saved_ex
   echo "CONTROL id-unknown detected"
+  # 6. shard selection: --control is refused, malformed shards are refused, the per-shard counts are 51+50,
+  #    a table that cannot sum to 101 is refused, and an empty shard is refused.
+  out=$(/bin/bash "$self" --control --shard 1/2 2>&1); rc=$?
+  [ "$rc" = 2 ] || { echo "FAIL-REASON: mutants.param-control shard-control rc=$rc"; return 1; }
+  echo "CONTROL shard-control detected"
+  for bad in 3/2 0/2 1/0 1/; do
+    out=$(/bin/bash "$self" --preflight --shard "$bad" 2>&1); rc=$?
+    [ "$rc" = 2 ] || { echo "FAIL-REASON: mutants.param-control shard-malformed $bad rc=$rc"; return 1; }
+  done
+  echo "CONTROL shard-malformed detected"
+  for pair in 1/2:51 2/2:50; do
+    out=$(/bin/bash "$self" --preflight-table checks/mutants.tsv --expect 101 --shard "${pair%%:*}" 2>&1); rc=$?
+    [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q "shard=${pair%%:*} mutants=${pair##*:}\$" || {
+      echo "FAIL-REASON: mutants.param-control shard-count ${pair} rc=$rc"
+      printf '%s\n' "$out" | sed 's/^/  | /'
+      return 1
+    }
+  done
+  echo "CONTROL shard-count detected 51+50"
+  awk -F '\t' -v drop="$row" '($1 == "id") || ($1 != drop) { print }' checks/mutants.tsv > "$P/minus-one.tsv"
+  out=$(/bin/bash "$self" --preflight-table "$P/minus-one.tsv" --expect 101 --shard 1/2 2>&1); rc=$?
+  [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q '^FAIL-REASON: mutants.count ' || { echo "FAIL-REASON: mutants.param-control shard-count-mismatch rc=$rc"; return 1; }
+  echo "CONTROL shard-count-mismatch detected"
+  out=$(/bin/bash "$self" --preflight-table "$P/one.tsv" --expect 1 --shard 2/2 2>&1); rc=$?
+  [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q '^FAIL-REASON: mutants.shard-empty' || { echo "FAIL-REASON: mutants.param-control shard-empty rc=$rc"; return 1; }
+  echo "CONTROL shard-empty detected"
   rm -rf "$P"
   echo "core-mutants: param control ok"
 }
@@ -586,20 +639,28 @@ if [ "$REUSE_TEST_OBJECTS" = 1 ]; then
   prepare_shared_objects || exit $?
 fi
 
-# Read the table, start the mutants with a bounded job count.
+# Read the table, start the mutants with a bounded job count. MUT_K is the 1-based ordinal over every
+# mutant row (none excluded) in table order, so the shard partition matches the unsharded run's order.
 IDX=0
+MUT_K=0
 while IFS="$(printf '\t')" read -r id file old new expect; do
   case "$id" in ''|'#'*|id) continue ;; esac
   if [ "$CONTROL" = 1 ]; then
     [ "$id" = none ] || continue
   else
     [ "$id" != none ] || continue
+    MUT_K=$((MUT_K + 1))
+    if [ "$SHARD_SET" = 1 ] && [ $(( (MUT_K - 1) % SHARD_N + 1 )) -ne "$SHARD_I" ]; then continue; fi
   fi
   IDX=$((IDX + 1))
   while [ "$(jobs -r | wc -l | tr -d ' ')" -ge "$JOBS" ]; do sleep 0.2; done
   run_mutant "$IDX" "$id" "$file" "$old" "$new" "$expect" &
 done < "$TABLE"
 wait
+if [ "$SHARD_SET" = 1 ] && [ "$IDX" != "$SHARD_MUTANTS" ]; then
+  echo "FAIL-REASON: mutants.shard-count shard=$SHARD_I/$SHARD_N ran $IDX mutant(s), preflight counted $SHARD_MUTANTS"
+  exit 1
+fi
 if [ "$IDX" = 0 ]; then
   echo "FAIL-REASON: mutants.not-applied $TABLE has no mutant rows to run"
   exit 1
@@ -630,7 +691,9 @@ if [ "$MISMATCH" != 0 ]; then
   echo "FAIL-REASON: mutants.mismatch $MISMATCH mutant(s) were caught by a different set of cases than declared"
   exit 1
 fi
-if [ -n "$EXCLUDE_PREFIXES" ]; then
+if [ "$SHARD_SET" = 1 ]; then
+  echo "core-mutants: $IDX mutant(s) each detected by exactly its declared cases shard=$SHARD_I/$SHARD_N rows=$EXPECT_MUTANTS mutants=$IDX${EXCLUDE_PREFIXES:+ excluded=$EXCLUDED_COUNT}"
+elif [ -n "$EXCLUDE_PREFIXES" ]; then
   echo "core-mutants: $IDX mutant(s) each detected by exactly its declared cases excluded=$EXCLUDED_COUNT"
 else
   echo "core-mutants: $IDX mutant(s) each detected by exactly its declared cases"
