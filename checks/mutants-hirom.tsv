@@ -71,6 +71,6 @@ hirom-selector	c/core/bus.inc	if (bus_snes_cart(s)->mapping == 1u) /* HiROM sele
 hirom-header-offset	c/core/sys.c	#define SNES_HIROM_HEADER 0xFFC0u	#define SNES_HIROM_HEADER 0x7FC0u	core=cart.hirom-guest-fail,cart.hirom-guest-pass,cart.hirom-peek-128k,cart.hirom-peek-table,cart.hirom-tracer,cart.hirom-twin-diff,cart.hirom-validate-accept,cart.power-on-cart-fields,cart.region-class,cart.snapshot-gate,sram.import-gate,sram.snapshot-predicate,sram.validate-pairs
 hirom-31-accept	c/core/sys.c	if (mode != 0x21u && mode != 0x31u) {	if (mode != 0x21u) {	core=cart.hirom-validate-accept
 exhirom-accept	c/core/sys.c	if (mode == 0x25u || mode == 0x35u) return "snes.mapping-unsupported";	if (mode == 0x35u) return "snes.mapping-unsupported";	core=cart.hirom-validate-accept
-ambiguity-drop	c/core/sys.c	snes_header_looks_hirom(rom, byte_count, SNES_HIROM_HEADER) != 0u)	snes_header_looks_hirom(rom, byte_count, SNES_HIROM_HEADER) == 7u)	core=cart.hirom-validate-accept
+ambiguity-drop	c/core/sys.c	snes_header_looks_hirom(content, content_bytes, SNES_HIROM_HEADER) != 0u)	snes_header_looks_hirom(content, content_bytes, SNES_HIROM_HEADER) == 7u)	core=cart.hirom-validate-accept
 profile-mismatch-drop	c/core/sys.c	!= 0u || mode == 0x20u || mode == 0x30u)	== 7u || mode == 0x20u || mode == 0x30u)	core=cart.hirom-validate-accept,cart.power-on-cart-fields
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-

@@ -115,7 +115,8 @@ static uint32_t bus_snes_sram_index(const superfriendo_core_sys *s, uint32_t add
   return ((off & 0x7FFFu) & (cart->sram_size - 1u)) & (SUPERFRIENDO_SNES_SRAM_MAX_BYTES - 1u);
 }
 
-/* LoROM maps 32 KiB at $8000-$FFFF in each non-WRAM bank; power-of-two sizes mirror by mask. */
+/* LoROM maps 32 KiB at $8000-$FFFF in each non-WRAM bank; the ROM offset is snes_map_offset (power of two: the
+ * existing mask; two-power sum: the larger block low, the smaller repeated to the next power of two). */
 static uint32_t bus_snes_rom_offset(const superfriendo_core_sys *s, uint32_t addr24) {
   const superfriendo_core_rom_view *view;
   uint32_t bank = (addr24 >> 16) & 0xFFu;
@@ -125,13 +126,13 @@ static uint32_t bus_snes_rom_offset(const superfriendo_core_sys *s, uint32_t add
   if (off < 0x8000u && !((bank >= 0x40u && bank <= 0x7Du) || bank >= 0xC0u)) return 0xFFFFFFFFu;
   view = bus_snes_rom_view(s);
   if (view->bytes == (const uint8_t *)0 || view->byte_count < SUPERFRIENDO_SNES_ROM_MIN_BYTES ||
-      view->byte_count > SUPERFRIENDO_SNES_ROM_MAX_BYTES || (view->byte_count & (view->byte_count - 1u)) != 0u)
+      view->byte_count > SUPERFRIENDO_SNES_ROM_MAX_BYTES || snes_size_shape_ok(view->byte_count) == 0u)
     return 0xFFFFFFFFu;
   if (bus_snes_cart(s)->mapping == 1u) /* HiROM selector */
     index = ((bank & 0x3Fu) << 16) | off; /* HiROM: 64 KiB banks, one expression */
   else
     index = ((bank & 0x7Fu) << 15) | (off & 0x7FFFu);
-  return index & (view->byte_count - 1u);
+  return snes_map_offset(index, view->byte_count);
 }
 
 /* Bit 16 marks a real ROM response so the device seam can distinguish it from open bus. */

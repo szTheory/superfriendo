@@ -2966,10 +2966,17 @@ static void case_s0_loader_refusals(void) {
   dual_header[0x7FD7u] = 6u;
   CHECK(memcpy(dual_header + 0xFFC0u, dual_header + 0x7FC0u, 0x40u) == dual_header + 0xFFC0u);
   memset(snes, 0xA5, sizeof(*snes));
+  /* SIZE-04: the 512-byte copier prefix is stripped before every size and header gate, so the 32 KiB copier image is
+   * admitted and the stored ROM view starts at the stripped content (source_bytes 32768, mapped_bytes 32768). */
+  CHECK(superfriendo_core_snes_validate(copier, copier_bytes) == (const char *)0);
+  CHECK(superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, copier, copier_bytes) == (const char *)0);
+  CHECK(snes->rom.bytes == copier + 512u && snes->rom.byte_count == 32768u);
+  CHECK(snes->cart.admit.source_bytes == 32768u && snes->cart.admit.mapped_bytes == 32768u);
+  memset(snes, 0xA5, sizeof(*snes));
   memcpy(before, snes, sizeof(*snes));
   s0_expect_loader_refusal(snes, before, (const uint8_t *)0, 0u, "snes.null-content");
-  s0_expect_loader_refusal(snes, before, copier, copier_bytes, "snes.copier-prefix");
-  s0_expect_loader_refusal(snes, before, nonpow2, nonpow2_bytes, "snes.size-not-power-of-two");
+  /* SIZE-03: 0x8001 is a two-power sum, so it passes the shape gate and refuses against next_pow2 65536. */
+  s0_expect_loader_refusal(snes, before, nonpow2, nonpow2_bytes, "snes.declared-size-mismatch");
   s0_expect_loader_refusal(snes, before, region, region_bytes, "snes.region-ambiguous");
   s0_expect_loader_refusal(snes, before, pass, pass_bytes - 1u, "snes.size-too-small");
   s0_expect_loader_refusal(snes, before, bad_reset, pass_bytes, "snes.reset-vector-invalid");
@@ -5109,6 +5116,7 @@ static void case_s0_timeline_overflow(void) {
 #include "snap_cases.h"
 #include "cart_cases.h"
 #include "region_cases.h"
+#include "size_cases.h"
 #ifdef SUPERFRIENDO_BOOT_CASES
 #include "boot_cases.h"
 #include "boot_live_cases.h"
@@ -5384,6 +5392,7 @@ static const case_entry g_cases[] = {
     {"cart.region-class", case_cart_region_class},
     {"cart.admit-descriptor", case_cart_admit_descriptor},
     {"cart.snapshot-gate", case_cart_snapshot_gate},
+    {"cart.size-map", case_cart_size_map},
     {"cart.hirom-guest-pass", case_cart_hirom_guest_pass},
     {"cart.hirom-guest-fail", case_cart_hirom_guest_fail},
     {"cart.hirom-twin-diff", case_cart_hirom_twin_diff},

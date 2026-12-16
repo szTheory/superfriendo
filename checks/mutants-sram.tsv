@@ -65,8 +65,8 @@ sram-bank-bound	c/core/bus.inc	bank > 0x7Du &&	bank > 0x7Eu &&	core=sram.guest-c
 sram-index-mask	c/core/bus.inc	((off & 0x7FFFu) & (cart->sram_size - 1u))	((off & 0x7FFFu) & 0x7FFFu)	core=sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.window-map,sram.window-tracer
 sram-write-dropped	c/core/sys.c	->sram[sram_index] = (uint8_t)data;	->sram[sram_index] = 0u;	core=sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.import-gate,sram.window-map,sram.window-tracer,sram.zero-fill-reload
 sram-f0-alias	c/core/bus.inc	&& bank < 0xF0u)	&& bank < 0xF1u)	core=sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.window-map,sram.window-tracer
-sram-size-shift	c/core/sys.c	1024u << rom[0x7FD8u]	2048u << rom[0x7FD8u]	core=sram.export-import-identity,sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.import-gate,sram.import-refusals,sram.validate-pairs,sram.window-map,sram.window-tracer,sram.zero-fill-reload
-sram-type-mismatch	c/core/sys.c	(rom[0x7FD6u] == 0x00u) != (rom[0x7FD8u] == 0u)	(rom[0x7FD6u] == 0x00u) != (rom[0x7FD6u] == 0u)	core=sram.validate-pairs
+sram-size-shift	c/core/sys.c	1024u << snes->rom.bytes[0x7FD8u]	2048u << snes->rom.bytes[0x7FD8u]	core=sram.export-import-identity,sram.guest-controls,sram.guest-fail,sram.guest-power-cycle,sram.import-gate,sram.import-refusals,sram.validate-pairs,sram.window-map,sram.window-tracer,sram.zero-fill-reload
+sram-type-mismatch	c/core/sys.c	(content[0x7FD6u] == 0x00u) != (content[0x7FD8u] == 0u)	(content[0x7FD6u] == 0x00u) != (content[0x7FD6u] == 0u)	core=sram.validate-pairs
 sram-import-size	c/core/sram.inc	size != SRAM_HEADER_BYTES + n + SRAM_TRAILER_BYTES	size < SRAM_HEADER_BYTES + n + SRAM_TRAILER_BYTES	core=sram.import-refusals
 sram-zero-fill	c/core/sys.c	i < SUPERFRIENDO_SNES_SRAM_MAX_BYTES; i++) snes->cart.sram[i] = 0u;	i < 0x4000u; i++) snes->cart.sram[i] = 0u;	core=cart.power-on-cart-fields,sram.zero-fill-reload
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-

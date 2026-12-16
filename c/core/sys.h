@@ -440,8 +440,8 @@ typedef struct superfriendo_core_rom_view {
 /* Admission descriptor (Phase 53; ADMIT-01..02). Envelope storage, never serialized: it lives after sram[] so every existing
  * cart field offset is unchanged, and later phases consume reserved[], never a new field. */
 typedef struct superfriendo_core_admission {
-  uint32_t source_bytes;   /* byte_count handed to the decision */
-  uint32_t mapped_bytes;   /* effective span the bus may address (== source_bytes in Phase 53) */
+  uint32_t source_bytes;   /* stripped content length handed to the decision (a copier prefix is not counted) */
+  uint32_t mapped_bytes;   /* effective span the bus may address: next_pow2(source_bytes), equal only for a power of two */
   uint32_t mapping;        /* SUPERFRIENDO_CART_MAPPING_LOROM / _HIROM */
   uint32_t mapping_source; /* SUPERFRIENDO_ADMISSION_SOURCE_* */
   uint32_t region_source;  /* SUPERFRIENDO_ADMISSION_SOURCE_* */

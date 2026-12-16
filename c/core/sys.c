@@ -71,6 +71,44 @@ static void superfriendo_core_fault_clear(superfriendo_core_sys *s) {
 
 #include "sched.inc"
 
+/* Size shape and two-part mapping (Phase 55; SIZE-01..04). One rule shared by both validators, the admit descriptor
+ * and the bus: a content size is admissible when it is a power of two or the sum of exactly two distinct powers of
+ * two; the larger block occupies the low mapped addresses and the smaller block repeats to the next power of two.
+ * Static and total, no libc, no division, no aggregate copy (the codegen rules in sys.h). Defined before bus.inc so
+ * the bus and both validators see the same functions. */
+static uint32_t snes_size_shape_ok(uint32_t n) {
+  uint32_t rest;
+  if (n == 0u) return 0u;
+  if ((n & (n - 1u)) == 0u) return 1u; /* power of two */
+  rest = n & (n - 1u);                 /* clear the lowest set bit */
+  return (rest & (rest - 1u)) == 0u ? 1u : 0u; /* exactly one bit remains: the sum of two distinct powers */
+}
+
+static uint32_t snes_next_pow2(uint32_t n) {
+  uint32_t p = 1u;
+  while (p < n) p <<= 1u;
+  return p;
+}
+
+/* The stripped content size (SIZE-04): a copier prefix is exactly 512 bytes past a 32 KiB boundary. */
+static uint32_t snes_content_bytes(uint32_t file_bytes) {
+  return ((file_bytes & 0x7FFFu) == 0x200u) ? file_bytes - 512u : file_bytes;
+}
+
+/* Two-part mirror (SIZE-02): index -> file offset. byte_count must satisfy snes_size_shape_ok. */
+static uint32_t snes_map_offset(uint32_t index, uint32_t byte_count) {
+  uint32_t mapped = snes_next_pow2(byte_count); /* the mapped span: a power of two at or above byte_count */
+  uint32_t low = 1u;
+  uint32_t high;
+  uint32_t i;
+  if ((byte_count & (byte_count - 1u)) == 0u) return index & (byte_count - 1u); /* power of two: the existing mask */
+  while ((low << 1u) <= byte_count) low <<= 1u; /* the highest power of two not above byte_count */
+  high = byte_count - low;
+  i = index & (mapped - 1u); /* mapped is a power of two, so this is index mod mapped */
+  if (i < low) return i;
+  return low + ((i - low) & (high - 1u));
+}
+
 #include "bus.inc"
 
 void superfriendo_core_sys_init(superfriendo_core_sys *s) {
@@ -399,10 +437,12 @@ static uint32_t snes_region_class(uint32_t code) {
   return SNES_REGION_UNKNOWN;
 }
 
-/* HiROM validation order (profile-bound): null, size rules, truncated, ambiguity, mode, type, sram, region, reset, checksum,
- * declared size. The header is read at 0xFFC0 only. */
+/* HiROM validation order (profile-bound): null, size rules (too small, over cap), copier strip, shape test on the
+ * stripped size, truncated, ambiguity, mode, type, sram, region, reset, checksum, declared size against the next power
+ * of two. Every header read uses the stripped content at 0xFFC0. */
 static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) {
-  uint32_t size;
+  uint32_t content_bytes;
+  const uint8_t *content;
   uint32_t mode;
   uint32_t region_class;
   uint32_t rom_size;
@@ -413,42 +453,42 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count) 
   if (rom == (const uint8_t *)0) return "snes.null-content";
   if (byte_count < SUPERFRIENDO_SNES_ROM_MIN_BYTES) return "snes.size-too-small";
   if (byte_count > SUPERFRIENDO_SNES_ROM_MAX_BYTES) return "snes.size-over-cap";
-  for (size = SUPERFRIENDO_SNES_ROM_MIN_BYTES; size <= SUPERFRIENDO_SNES_ROM_MAX_BYTES; size <<= 1u) {
-    if (byte_count == size + 512u) return "snes.copier-prefix";
-  }
-  if ((byte_count & (byte_count - 1u)) != 0u) return "snes.size-not-power-of-two";
-  if (byte_count < 0x10000u) return "snes.header-truncated";
-  if (snes_header_looks_lorom(rom, byte_count, 0x7FC0u) != 0u &&
-      snes_header_looks_hirom(rom, byte_count, SNES_HIROM_HEADER) != 0u)
+  content_bytes = snes_content_bytes(byte_count);
+  content = rom + (byte_count - content_bytes); /* 0 or 512: the strip precedes every size and header gate */
+  if (snes_size_shape_ok(content_bytes) == 0u) return "snes.size-unsupported-shape";
+  if (content_bytes < 0x10000u) return "snes.header-truncated";
+  if (snes_header_looks_lorom(content, content_bytes, 0x7FC0u) != 0u &&
+      snes_header_looks_hirom(content, content_bytes, SNES_HIROM_HEADER) != 0u)
     return "snes.header-ambiguous";
-  mode = rom[SNES_HIROM_HEADER + 0x15u];
+  mode = content[SNES_HIROM_HEADER + 0x15u];
   if (mode != 0x21u && mode != 0x31u) {
     if (mode == 0x25u || mode == 0x35u) return "snes.mapping-unsupported";
-    if (snes_header_looks_lorom(rom, byte_count, 0x7FC0u) != 0u || mode == 0x20u || mode == 0x30u)
+    if (snes_header_looks_lorom(content, content_bytes, 0x7FC0u) != 0u || mode == 0x20u || mode == 0x30u)
       return "snes.mapping-profile-mismatch";
     return "snes.header-missing";
   }
-  if (rom[SNES_HIROM_HEADER + 0x16u] != 0u) return "snes.cartridge-unsupported";
-  if (rom[SNES_HIROM_HEADER + 0x18u] != 0u) return "snes.sram-unsupported";
-  region_class = snes_region_class(rom[SNES_HIROM_HEADER + 0x19u]);
+  if (content[SNES_HIROM_HEADER + 0x16u] != 0u) return "snes.cartridge-unsupported";
+  if (content[SNES_HIROM_HEADER + 0x18u] != 0u) return "snes.sram-unsupported";
+  region_class = snes_region_class(content[SNES_HIROM_HEADER + 0x19u]);
   if (region_class == SNES_REGION_PAL) return "snes.region-not-ntsc";
   if (region_class == SNES_REGION_UNKNOWN) return "snes.region-ambiguous";
-  reset = snes_word_le(rom, SNES_HIROM_HEADER + 0x3Cu);
+  reset = snes_word_le(content, SNES_HIROM_HEADER + 0x3Cu);
   if (reset < 0x8000u) return "snes.reset-vector-invalid";
-  complement = snes_word_le(rom, SNES_HIROM_HEADER + 0x1Cu);
-  checksum = snes_word_le(rom, SNES_HIROM_HEADER + 0x1Eu);
+  complement = snes_word_le(content, SNES_HIROM_HEADER + 0x1Cu);
+  checksum = snes_word_le(content, SNES_HIROM_HEADER + 0x1Eu);
   if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) return "snes.checksum-invalid";
-  rom_size = rom[SNES_HIROM_HEADER + 0x17u];
+  rom_size = content[SNES_HIROM_HEADER + 0x17u];
   if (rom_size > 12u) return "snes.declared-size-invalid";
   declared_bytes = (uint64_t)1u << (rom_size + 10u);
-  if (declared_bytes != (uint64_t)byte_count) return "snes.declared-size-mismatch";
+  if (declared_bytes != (uint64_t)snes_next_pow2(content_bytes)) return "snes.declared-size-mismatch";
   return (const char *)0;
 }
 
 /* The LoROM validator. allow_sram 0 is the confirmed s0-ntsc-lorom acceptance set, byte for byte (pin: cart.lorom-validate-pin);
  * allow_sram 1 is the battery profile s0-ntsc-lorom-sram (core and facade only, not G4-confirmed). */
 static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, uint32_t allow_sram) {
-  uint32_t size;
+  uint32_t content_bytes;
+  const uint8_t *content;
   uint32_t mode;
   uint32_t region_class;
   uint32_t rom_size;
@@ -459,43 +499,42 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
   if (rom == (const uint8_t *)0) return "snes.null-content";
   if (byte_count < SUPERFRIENDO_SNES_ROM_MIN_BYTES) return "snes.size-too-small";
   if (byte_count > SUPERFRIENDO_SNES_ROM_MAX_BYTES) return "snes.size-over-cap";
-  for (size = SUPERFRIENDO_SNES_ROM_MIN_BYTES; size <= SUPERFRIENDO_SNES_ROM_MAX_BYTES; size <<= 1u) {
-    if (byte_count == size + 512u) return "snes.copier-prefix";
-  }
-  if ((byte_count & (byte_count - 1u)) != 0u) return "snes.size-not-power-of-two";
-  if (0x7FC0u > byte_count || byte_count - 0x7FC0u < 0x40u) return "snes.header-truncated";
-  if (byte_count >= 0x10000u && snes_header_looks_lorom(rom, byte_count, 0x7FC0u) != 0u &&
-      snes_header_looks_lorom(rom, byte_count, 0xFFC0u) != 0u)
+  content_bytes = snes_content_bytes(byte_count);
+  content = rom + (byte_count - content_bytes); /* 0 or 512: the strip precedes every size and header gate */
+  if (snes_size_shape_ok(content_bytes) == 0u) return "snes.size-unsupported-shape";
+  if (0x7FC0u > content_bytes || content_bytes - 0x7FC0u < 0x40u) return "snes.header-truncated";
+  if (content_bytes >= 0x10000u && snes_header_looks_lorom(content, content_bytes, 0x7FC0u) != 0u &&
+      snes_header_looks_lorom(content, content_bytes, 0xFFC0u) != 0u)
     return "snes.header-ambiguous";
 
-  mode = rom[0x7FD5u];
+  mode = content[0x7FD5u];
   if (mode != 0x20u && mode != 0x30u) {
     if (mode == 0x21u || mode == 0x25u || mode == 0x31u || mode == 0x35u) return "snes.mapping-unsupported";
     return "snes.header-missing";
   }
   if (allow_sram == 0u) {
-    if (rom[0x7FD6u] != 0u) return "snes.cartridge-unsupported";
-    if (rom[0x7FD8u] != 0u) return "snes.sram-unsupported";
+    if (content[0x7FD6u] != 0u) return "snes.cartridge-unsupported";
+    if (content[0x7FD8u] != 0u) return "snes.sram-unsupported";
   } else {
     /* battery profile order: cartridge type, then the size range, then the type/size consistency */
-    if (rom[0x7FD6u] != 0x00u && rom[0x7FD6u] != 0x02u) return "snes.cartridge-unsupported";
-    if (rom[0x7FD8u] > 5u) return "snes.sram-unsupported";
-    if ((rom[0x7FD6u] == 0x00u) != (rom[0x7FD8u] == 0u)) return "snes.sram-type-mismatch";
+    if (content[0x7FD6u] != 0x00u && content[0x7FD6u] != 0x02u) return "snes.cartridge-unsupported";
+    if (content[0x7FD8u] > 5u) return "snes.sram-unsupported";
+    if ((content[0x7FD6u] == 0x00u) != (content[0x7FD8u] == 0u)) return "snes.sram-type-mismatch";
   }
-  region_class = snes_region_class(rom[0x7FD9u]);
+  region_class = snes_region_class(content[0x7FD9u]);
   /* Destination is accepted as explicit input policy; it does not identify the console's hardware region. */
   if (region_class == SNES_REGION_PAL) return "snes.region-not-ntsc";
   if (region_class == SNES_REGION_UNKNOWN) return "snes.region-ambiguous";
 
-  reset = snes_word_le(rom, 0x7FFCu);
+  reset = snes_word_le(content, 0x7FFCu);
   if (reset < 0x8000u) return "snes.reset-vector-invalid";
-  complement = snes_word_le(rom, 0x7FDCu);
-  checksum = snes_word_le(rom, 0x7FDEu);
+  complement = snes_word_le(content, 0x7FDCu);
+  checksum = snes_word_le(content, 0x7FDEu);
   if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) return "snes.checksum-invalid";
-  rom_size = rom[0x7FD7u];
+  rom_size = content[0x7FD7u];
   if (rom_size > 12u) return "snes.declared-size-invalid";
   declared_bytes = (uint64_t)1u << (rom_size + 10u);
-  if (declared_bytes != (uint64_t)byte_count) return "snes.declared-size-mismatch";
+  if (declared_bytes != (uint64_t)snes_next_pow2(content_bytes)) return "snes.declared-size-mismatch";
   return (const char *)0;
 }
 
@@ -510,6 +549,8 @@ const char *superfriendo_core_snes_validate(const uint8_t *rom, uint32_t byte_co
 const char *superfriendo_core_snes_admit(const uint8_t *rom, uint32_t byte_count, uint32_t mapping, uint32_t sram_allowed,
                                          superfriendo_core_admission *out) {
   const char *refusal;
+  uint32_t content_bytes;
+  const uint8_t *content;
   uint32_t region_class;
   if (mapping == 0u && sram_allowed == 0u) refusal = superfriendo_core_snes_validate(rom, byte_count);
   else if (mapping == 0u && sram_allowed == 1u) refusal = snes_validate_lorom(rom, byte_count, 1u); /* battery profile */
@@ -519,13 +560,15 @@ const char *superfriendo_core_snes_admit(const uint8_t *rom, uint32_t byte_count
     if (refusal == (const char *)0 && sram_allowed != 0u) refusal = "snes.sram-unsupported"; /* permanent: HiROM gets no cartridge RAM in this phase */
   }
   if (refusal != (const char *)0) return refusal;
+  content_bytes = snes_content_bytes(byte_count);
+  content = rom + (byte_count - content_bytes); /* 0 or 512: the stripped content the validators accepted */
   if (out != (superfriendo_core_admission *)0) {
-    /* The region read is in bounds only because the validator already returned NULL: LoROM's size gate guarantees
-     * byte_count >= 32768 (0x7FD9 < 0x8000) and HiROM's truncated-header gate guarantees byte_count >= 0x10000
-     * (0xFFD9 < 0x10000); mapping is 0 or 1 because the dispatch already refused every other value. */
-    region_class = snes_region_class(rom[mapping == 1u ? 0xFFD9u : 0x7FD9u]);
-    out->source_bytes = byte_count;
-    out->mapped_bytes = byte_count; /* equal in Phase 53; Phase 55 widens it */
+    /* The region read is in bounds only because the validator already returned NULL: the stripped content is at least
+     * 32768 bytes under LoROM (0x7FD9 < 0x8000) and at least 0x10000 under HiROM (0xFFD9 < 0x10000); mapping is 0 or 1
+     * because the dispatch already refused every other value. */
+    region_class = snes_region_class(content[mapping == 1u ? 0xFFD9u : 0x7FD9u]);
+    out->source_bytes = content_bytes;
+    out->mapped_bytes = snes_next_pow2(content_bytes); /* the effective span; wider than source_bytes for a two-power sum */
     out->mapping = mapping;
     out->mapping_source = SUPERFRIENDO_ADMISSION_SOURCE_DECLARED;
     out->region_source = (region_class == SNES_REGION_DECLARED_NTSC) ? SUPERFRIENDO_ADMISSION_SOURCE_DECLARED
@@ -551,12 +594,14 @@ const char *superfriendo_core_snes_power_on_cart(superfriendo_core_snes *snes, u
   refusal = superfriendo_core_snes_admit(rom, byte_count, mapping, sram_allowed, &snes->cart.admit);
   if (refusal != (const char *)0) return refusal;
   superfriendo_core_sys_power_on(&snes->state, power_value);
-  snes->rom.bytes = rom;
-  snes->rom.byte_count = byte_count;
+  /* The bus view is the stripped content: admit recorded source_bytes as the content length, so the interior pointer
+   * skips the copier prefix. The facade still owns and frees the whole allocation at the original size. */
+  snes->rom.bytes = rom + (byte_count - snes->cart.admit.source_bytes);
+  snes->rom.byte_count = snes->cart.admit.source_bytes;
   for (i = 0u; i < SUPERFRIENDO_SNES_SRAM_MAX_BYTES; i++) snes->cart.sram[i] = 0u; /* cart-sram-zero-fill */
   snes->cart.mapping = mapping;
   snes->cart.sram_size = 0u;
-  if (sram_allowed != 0u && rom[0x7FD8u] != 0u) snes->cart.sram_size = 1024u << rom[0x7FD8u]; /* cart-sram-size */
+  if (sram_allowed != 0u && snes->rom.bytes[0x7FD8u] != 0u) snes->cart.sram_size = 1024u << snes->rom.bytes[0x7FD8u]; /* cart-sram-size */
   snes->cart.sram_allowed = sram_allowed;
   snes->cart.reserved = 0u;
   snes->state.snes_enabled = 1u;

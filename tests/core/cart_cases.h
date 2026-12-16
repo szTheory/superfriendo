@@ -34,6 +34,14 @@ static void cart_build(uint8_t *img, uint32_t count, uint32_t hdr, uint32_t mode
   img[hdr + 0x3Du] = 0x80u;
 }
 
+/* A copier-prefixed image (SIZE-04): `prefix` fill bytes, then a correctly built image of `count` bytes whose header sits
+ * at prefix + hdr. The strip `(size & 0x7FFF) == 0x200` must recover exactly the inner image. */
+static void cart_build_copier(uint8_t *img, uint32_t prefix, uint32_t count, uint32_t hdr, uint32_t mode, uint32_t size_code) {
+  uint32_t i;
+  for (i = 0u; i < prefix; i++) img[i] = (uint8_t)CART_FILL;
+  cart_build(img + prefix, count, hdr, mode, size_code);
+}
+
 /* Scratch for one pin row: the envelope is filled with 0xA5 before the row and must stay that way on a refusal. */
 static void cart_expect_both(superfriendo_core_snes *snes, const uint8_t *rom, uint32_t count, const char *expected, uint32_t row) {
   const char *actual = superfriendo_core_snes_validate(rom, count);
@@ -57,9 +65,9 @@ static void cart_expect_both(superfriendo_core_snes *snes, const uint8_t *rom, u
 /* Rows below patch the base header; offsets are file offsets of the base header at 0x7FC0: mode 0x7FD5, type 0x7FD6, size code 0x7FD7, sram 0x7FD8,
  * region 0x7FD9, complement 0x7FDC/0x7FDD, checksum 0x7FDE/0x7FDF, reset 0x7FFC/0x7FFD. Base: mode 0x20, type 0,
  * code 5 (32768), sram 0, region 1, checksum 0x1234 (complement 0xEDCB), reset 0x8000.
- * Order of validate (read from the core validator at the commit before the refactor): null, too-small, over-cap, copier prefix,
- * not power of two, header truncated, ambiguity (>= 64 KiB), mode, type, sram, region (class-based: PAL not-ntsc,
- * UNKNOWN ambiguous), reset, checksum pair, declared size (> 12 invalid, else mismatch). */
+ * Order of validate (Phase 55): null, too-small (file size), over-cap (file size), copier strip, shape test on the stripped
+ * size, header truncated, ambiguity (>= 64 KiB), mode, type, sram, region (class-based: PAL not-ntsc, UNKNOWN ambiguous),
+ * reset, checksum pair, declared size (> 12 invalid, else mismatch against next_pow2(stripped size)). */
 static void case_cart_lorom_validate_pin(void) {
   static const struct {
     uint32_t off;
@@ -118,10 +126,14 @@ static void case_cart_lorom_validate_pin(void) {
   cart_expect_both(snes, img, 1u, "snes.size-too-small", row++);
   cart_expect_both(snes, img, 32767u, "snes.size-too-small", row++);
   cart_expect_both(snes, img, 8388608u, "snes.size-over-cap", row++); /* 2 x 4 MiB, buffer is 8 MiB */
-  cart_expect_both(snes, img, 33280u, "snes.copier-prefix", row++);   /* 32768 + 512 */
-  cart_expect_both(snes, img, 66048u, "snes.copier-prefix", row++);   /* 65536 + 512 */
-  cart_expect_both(snes, img, 2097664u, "snes.copier-prefix", row++); /* 2097152 + 512 */
-  cart_expect_both(snes, img, 40000u, "snes.size-not-power-of-two", row++);
+  /* SIZE-04: the 512-byte copier prefix is stripped before every size and header gate, so these admit. */
+  cart_build_copier(img, 512u, 0x8000u, 0x7FC0u, 0x20u, 5u);
+  cart_expect_both(snes, img, 33280u, (const char *)0, row++); /* 32768 + 512 */
+  cart_build_copier(img, 512u, 0x10000u, 0x7FC0u, 0x20u, 6u);
+  cart_expect_both(snes, img, 66048u, (const char *)0, row++); /* 65536 + 512 */
+  cart_build_copier(img, 512u, 0x200000u, 0x7FC0u, 0x20u, 11u);
+  cart_expect_both(snes, img, 2097664u, (const char *)0, row++); /* 2097152 + 512 */
+  cart_expect_both(snes, img, 40000u, "snes.size-unsupported-shape", row++); /* four powers of two */
 
   /* one-field patches of the 32 KiB base */
   for (i = 0u; i < (uint32_t)(sizeof(one) / sizeof(one[0])); i++) {
@@ -450,8 +462,9 @@ static void case_cart_hirom_validate_accept(void) {
   }
   /* size rules and the null buffer come first under the HiROM profile too */
   CHECK(strcmp(superfriendo_core_snes_validate_cart((const uint8_t *)0, 0x10000u, 1u, 0u), "snes.null-content") == 0);
-  CHECK(strcmp(superfriendo_core_snes_validate_cart(img, 40000u, 1u, 0u), "snes.size-not-power-of-two") == 0);
-  CHECK(strcmp(superfriendo_core_snes_validate_cart(img, 66048u, 1u, 0u), "snes.copier-prefix") == 0);
+  CHECK(strcmp(superfriendo_core_snes_validate_cart(img, 40000u, 1u, 0u), "snes.size-unsupported-shape") == 0);
+  cart_build_copier(img, 512u, 0x10000u, 0xFFC0u, 0x21u, 6u); /* SIZE-04: 64 KiB HiROM content behind a copier prefix */
+  CHECK(superfriendo_core_snes_validate_cart(img, 0x10200u, 1u, 0u) == (const char *)0);
   /* the unreachable-by-facade combinations */
   cart_build(img, 0x8000u, 0x7FC0u, 0x20u, 5u);
   /* plan 12-04 supersedes the 12-02 interim answer for (0, 1): the battery profile accepts a no-SRAM image (the (1, 1) rows above are unchanged) */
@@ -513,7 +526,7 @@ static void case_cart_admit_descriptor(void) {
   for (i = 0u; i < 4u; i++) CHECK(desc.reserved[i] == 0u);
   /* refused: the descriptor is byte-identical (a refusal changes nothing) */
   memset(&desc, 0xA5, sizeof(desc));
-  CHECK(strcmp(superfriendo_core_snes_admit(img, 40000u, 0u, 0u, &desc), "snes.size-not-power-of-two") == 0);
+  CHECK(strcmp(superfriendo_core_snes_admit(img, 40000u, 0u, 0u, &desc), "snes.size-unsupported-shape") == 0);
   for (i = 0u; i < (uint32_t)sizeof(desc); i++) CHECK(((const uint8_t *)&desc)[i] == 0xA5u);
   /* power_on_cart stores the same descriptor in the envelope */
   memset(snes, 0xA5, sizeof(*snes));
@@ -526,7 +539,7 @@ static void case_cart_admit_descriptor(void) {
   /* a refused power-on leaves the whole envelope byte-identical, descriptor included */
   memset(snes, 0xA5, sizeof(*snes));
   CHECK(strcmp(superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, 40000u, 0u, 0u),
-               "snes.size-not-power-of-two") == 0);
+               "snes.size-unsupported-shape") == 0);
   for (i = 0u; i < (uint32_t)sizeof(*snes); i++) CHECK(((const uint8_t *)snes)[i] == 0xA5u);
   /* (mapping == 0, sram_allowed == 2): refused by the single dispatch gate through both entry points, descriptor untouched */
   memset(&desc, 0xA5, sizeof(desc));
