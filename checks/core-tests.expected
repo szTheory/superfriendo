@@ -233,6 +233,7 @@ snap.capture-queued-audible
 snap.crc32c-vector
 snap.header-canonical
 snap.layout-sum
+snap.admit-not-serialized
 snap.read-write-identity
 snap.restore-used-machine
 snap.roundtrip-tracer

@@ -5380,6 +5380,7 @@ static const case_entry g_cases[] = {
     {"snap.header-canonical", case_snap_header_canonical},
     {"snap.size-pin", case_snap_size_pin},
     {"snap.layout-sum", case_snap_layout_sum},
+    {"snap.admit-not-serialized", case_snap_admit_not_serialized},
     {"snap.read-write-identity", case_snap_read_write_identity},
     {"snap.capture-midframe", case_snap_capture_midframe},
     {"snap.capture-dma", case_snap_capture_dma},

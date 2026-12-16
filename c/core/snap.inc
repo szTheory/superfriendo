@@ -760,6 +760,19 @@ const char *superfriendo_core_snes_snapshot_restore(superfriendo_core_snes *snes
       (uint64_t)snap_get32(bytes, SNAP_H_LAST_AUDIO) > snap_get64(bytes, SUPERFRIENDO_SNAPSHOT_HEADER_BYTES + SNAP_O_snes_audio_samples_total) ||
       snap_get64(bytes, SNAP_H_LAST_DELTA) > snap_get64(bytes, SUPERFRIENDO_SNAPSHOT_HEADER_BYTES + SNAP_O_clock)) return "snapshot.facade";
   snap_commit(&snes->state, bytes + SUPERFRIENDO_SNAPSHOT_HEADER_BYTES);
+  /* The admission descriptor (Phase 53, ADMIT-02) is envelope storage, never serialized: restore zeroes it field by field,
+   * like the excluded fault provenance, so a restored machine records no admission until it is loaded again. snap_commit
+   * takes only the state pointer, so this reset cannot live there. No memset (the core must stay import-free). */
+  snes->cart.admit.source_bytes = 0u;
+  snes->cart.admit.mapped_bytes = 0u;
+  snes->cart.admit.mapping = 0u;
+  snes->cart.admit.mapping_source = 0u;
+  snes->cart.admit.region_source = 0u;
+  snes->cart.admit.size_source = 0u;
+  snes->cart.admit.reserved[0] = 0u;
+  snes->cart.admit.reserved[1] = 0u;
+  snes->cart.admit.reserved[2] = 0u;
+  snes->cart.admit.reserved[3] = 0u;
   *advanced_out = snap_get32(bytes, SNAP_H_ADVANCED);
   *last_audio_samples_out = snap_get32(bytes, SNAP_H_LAST_AUDIO);
   *last_master_delta_out = snap_get64(bytes, SNAP_H_LAST_DELTA);

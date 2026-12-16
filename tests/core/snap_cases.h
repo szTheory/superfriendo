@@ -418,6 +418,49 @@ static void case_snap_size_pin(void) {
   CHECK(SUPERFRIENDO_SNAPSHOT_HEADER_BYTES == 64u && SUPERFRIENDO_SNAPSHOT_TRAILER_BYTES == 4u);
 }
 
+/* Case snap.admit-not-serialized (Phase 53, ADMIT-02): the admission descriptor is envelope storage, never serialized.
+ * Snapshot A is taken, every byte of cart.admit is poked with 0x5A, snapshot B is taken: A and B must be byte-identical.
+ * The three size pins stay (state 528408, snapshot 528476, sizeof 529792), and a restore into a fresh machine zeroes the
+ * descriptor field by field. A descriptor that leaked into write_state would change at least one byte between A and B. */
+static void case_snap_admit_not_serialized(void) {
+  uint8_t *image;
+  uint8_t *fresh_image;
+  superfriendo_core_snes *snes = snap_new_machine(0x0123456789ABCDEFull, &image);
+  superfriendo_core_snes *fresh = snap_new_machine(1u, &fresh_image);
+  uint8_t *buf_a = (uint8_t *)malloc(SUPERFRIENDO_SNAPSHOT_BYTES);
+  uint8_t *buf_b = (uint8_t *)malloc(SUPERFRIENDO_SNAPSHOT_BYTES);
+  const char *why = (const char *)0;
+  const char *refusal;
+  uint32_t advanced = 7u;
+  uint32_t audio = 7u;
+  uint64_t delta = 7u;
+  uint32_t i;
+  CHECK(buf_a != NULL && buf_b != NULL);
+  why = (const char *)0;
+  CHECK(superfriendo_core_snes_snapshot_write(snes, 0u, 0u, 0u, buf_a, SUPERFRIENDO_SNAPSHOT_BYTES, &why) ==
+        SUPERFRIENDO_SNAPSHOT_BYTES);
+  CHECK(why == (const char *)0);
+  for (i = 0u; i < (uint32_t)sizeof(snes->cart.admit); i++) ((uint8_t *)&snes->cart.admit)[i] = 0x5Au;
+  why = (const char *)0;
+  CHECK(superfriendo_core_snes_snapshot_write(snes, 0u, 0u, 0u, buf_b, SUPERFRIENDO_SNAPSHOT_BYTES, &why) ==
+        SUPERFRIENDO_SNAPSHOT_BYTES);
+  CHECK(why == (const char *)0);
+  CHECK(memcmp(buf_a, buf_b, SUPERFRIENDO_SNAPSHOT_BYTES) == 0);
+  CHECK(SUPERFRIENDO_SNES_STATE_BYTES == 528408u && SUPERFRIENDO_SNAPSHOT_BYTES == 528476u);
+  CHECK(sizeof(superfriendo_core_sys) == 529792u);
+  /* the fresh machine's power-on descriptor is non-zero; restore must zero it field by field */
+  CHECK(fresh->cart.admit.source_bytes != 0u);
+  refusal = superfriendo_core_snes_snapshot_restore(fresh, buf_a, SUPERFRIENDO_SNAPSHOT_BYTES, &advanced, &audio, &delta);
+  CHECK(refusal == (const char *)0);
+  for (i = 0u; i < (uint32_t)sizeof(fresh->cart.admit); i++) CHECK(((const uint8_t *)&fresh->cart.admit)[i] == 0u);
+  free(buf_b);
+  free(buf_a);
+  free(fresh_image);
+  free(fresh);
+  free(image);
+  free(snes);
+}
+
 /* Anchors for snap.layout-sum: (section, delta inside it, width, struct offset of the field). Each field is poked with a
  * distinct byte pattern; the bytes must appear at section offset + delta of write_state. Deltas are hand-counted from the
  * write order: for example frame_clocks holds five u64 (next_line_clock, last_frame_clock, frame_clock, frame_time,
