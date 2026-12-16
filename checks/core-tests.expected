@@ -210,6 +210,8 @@ s0.frame-duration
 s0.frame-guest-modes
 s0.guest-fail
 s0.guest-pass
+s0.guest-region-ntsc
+s0.region-zero-header
 s0.interrupt-events
 s0.interrupt-ties
 s0.pad-auto

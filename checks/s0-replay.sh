@@ -53,6 +53,7 @@ FAIL="$S0_DIR/diag-s0-fail.sfc"
 COPIER="$S0_DIR/diag-s0-copier.sfc"
 NONPOW2="$S0_DIR/diag-s0-nonpow2.sfc"
 AMBIG="$S0_DIR/diag-s0-region-ambiguous.sfc"
+REGION_0D="$S0_DIR/diag-s0-region-0d.sfc"
 TRUNCATED="$S0_DIR/diag-s0-truncated.sfc"
 UNSUPPORTED_CHIP="$S0_DIR/diag-s0-unsupported-chip.sfc"
 UNSUPPORTED_SRAM="$S0_DIR/diag-s0-unsupported-sram.sfc"
@@ -653,6 +654,14 @@ RC=$?
 printf '%s\n' "$OUT"
 if [ "$RC" != 0 ] || ! printf '%s\n' "$OUT" | grep -Eq '^GUEST-RESULT=PASS version=1 verdict=600d failure_bits=0000 master_clocks=[0-9]+$'; then
   echo "FAIL-REASON: s0.assertions the good guest did not report its actual PASS word"
+  exit 1
+fi
+
+OUT=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" s0-guest --content "$REGION_0D" --expect pass 2>&1)
+RC=$?
+printf '%s\n' "$OUT"
+if [ "$RC" != 0 ] || ! printf '%s\n' "$OUT" | grep -Eq '^GUEST-RESULT=PASS version=1 verdict=600d failure_bits=0000 master_clocks=[0-9]+$'; then
+  echo "FAIL-REASON: s0.assertions the declared-NTSC 0x0d guest did not report its actual PASS word"
   exit 1
 fi
 

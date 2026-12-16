@@ -88,10 +88,14 @@ Without `--profile`, the tool mirrors the adapter rule in `libretro/superfriendo
 it: the battery profile `s0-ntsc-lorom-sram` is chosen only when the input is longer than `0x7FD6` and byte
 `0x7FD6` is `0x02`; every other input uses `s0-ntsc-lorom`.
 
-The required check runs it over the ledger-pinned generated images under
+The required check runs it over the seven ledger-pinned generated images under
 `fixtures/s0-source/run-a` and three one-byte mutations of the pass image, all in a task-owned `mktemp`
 directory: `0x7FD5 = 0x00` (header missing), `0x7FD6 = 0x01` (unsupported cartridge) and `0x7FD9 = 0x02`
-(region not NTSC).
+(region not NTSC). The generated set includes `diag-s0-region-0d.sfc` (header region byte `0x0D`, a declared
+NTSC code above `0x01`, admitted as `region=declared`) and `diag-s0-region-ff.sfc` (header region byte
+`0xFF`); `diag-s0-region-ambiguous.sfc` is regenerated with region byte `0x12` and a consistent
+checksum/complement pair. The `region` class keeps two representatives: the `0x02` mutation
+(`snes.region-not-ntsc`) and the regenerated `0x12` image (`snes.region-ambiguous`).
 
 ## Privacy
 

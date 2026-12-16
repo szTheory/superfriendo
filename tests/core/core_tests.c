@@ -2839,7 +2839,8 @@ static void case_sched_poll_sample(void) {
   free(s);
 }
 
-static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_t expected_failure_bits) {
+static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_t expected_failure_bits,
+                            uint32_t expected_region) {
   uint32_t image_bytes = 0u;
   uint8_t *image = load_s0_image(name, &image_bytes);
   superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
@@ -2901,12 +2902,15 @@ static void s0_expect_guest(const char *name, uint32_t expected_verdict, uint32_
            name, (unsigned long long)frame_clock, (unsigned long long)s->clock,
            (unsigned long long)s->snes_frame_id, (unsigned long long)s->snes_frame_time);
   }
+  /* The header region byte read back through LoROM: $C0:FFD9 -> file 0x7FD9. */
+  CHECK(SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0xC0FFD9u)) == expected_region);
   free(snes);
   free(image);
 }
 
-static void case_s0_guest_pass(void) { s0_expect_guest("diag-s0-pass.sfc", 0x600Du, 0u); }
-static void case_s0_guest_fail(void) { s0_expect_guest("diag-s0-fail.sfc", 0xDEADu, 1u); }
+static void case_s0_guest_pass(void) { s0_expect_guest("diag-s0-pass.sfc", 0x600Du, 0u, 1u); }
+static void case_s0_guest_fail(void) { s0_expect_guest("diag-s0-fail.sfc", 0xDEADu, 1u, 1u); }
+static void case_s0_guest_region_ntsc(void) { s0_expect_guest("diag-s0-region-0d.sfc", 0x600Du, 0u, 0x0Du); }
 
 static void s0_expect_loader_refusal(superfriendo_core_snes *snes, const uint8_t *before, const uint8_t *rom,
                                      uint32_t byte_count, const char *expected) {
@@ -2917,6 +2921,23 @@ static void s0_expect_loader_refusal(superfriendo_core_snes *snes, const uint8_t
   if (actual == (const char *)0 || strcmp(actual, expected) != 0)
     case_failf("power_on expected %s, got %s", expected, actual == (const char *)0 ? "accepted" : actual);
   CHECK(memcmp(snes, before, sizeof(*snes)) == 0);
+}
+
+/* REGION-02: a zero-filled 32 KiB image never yields a declared region. The mode byte gate refuses it as
+ * snes.header-missing before any region read, and the refused envelope stays byte-identical. */
+static void case_s0_region_zero_header(void) {
+  uint8_t *zero = (uint8_t *)calloc(1u, SUPERFRIENDO_SNES_ROM_MIN_BYTES);
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)malloc(sizeof(superfriendo_core_snes));
+  uint8_t *before = (uint8_t *)malloc(sizeof(superfriendo_core_snes));
+  uint32_t i;
+  CHECK(zero != NULL && snes != NULL && before != NULL);
+  memset(snes, 0xA5, sizeof(*snes));
+  memcpy(before, snes, sizeof(*snes));
+  s0_expect_loader_refusal(snes, before, zero, SUPERFRIENDO_SNES_ROM_MIN_BYTES, "snes.header-missing");
+  for (i = 0u; i < sizeof(*snes); i++) CHECK(((const uint8_t *)snes)[i] == 0xA5u);
+  free(before);
+  free(snes);
+  free(zero);
 }
 
 static void case_s0_loader_refusals(void) {
@@ -5212,6 +5233,8 @@ static const case_entry g_cases[] = {
     {"sched.poll-sample", case_sched_poll_sample},
     {"s0.guest-fail", case_s0_guest_fail},
     {"s0.guest-pass", case_s0_guest_pass},
+    {"s0.guest-region-ntsc", case_s0_guest_region_ntsc},
+    {"s0.region-zero-header", case_s0_region_zero_header},
     {"s0.audio-count", case_s0_audio_count},
     {"s0.audio-phase", case_s0_audio_phase},
     {"s0.audio-range", case_s0_audio_range},

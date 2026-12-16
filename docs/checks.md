@@ -1955,8 +1955,8 @@ Nothing here is a hardware observation, a compatibility statement or a claim abo
 ### Phase 12 cartridge generator and HiROM guest
 
 Plan 12-03 (CRT-01). `tools/gen-cart.c`, `scripts/gen-cart.sh` and `fixtures/s0/diag-cart.spec` are a separate generator for cartridge guest images: no assembler, no toolchain pin, no third-party byte.
-`tools/gen-s0.c`, `scripts/gen-s0.sh`, `fixtures/s0/diag-s0.spec`, `checks/s0-source.sh` and the five S0 ledger rows are byte-identical to `753297c` (`git diff --quiet 753297c -- ...` and a row diff by id), and `checks/s0-source.sh`
-still regenerates the five images byte-identically. The compile line is `clang -std=c17 -O0 -Wall -Wextra -Werror -pedantic` (the gen-s0 flags with optimisation off, a byte emitter of a few hundred lines gains nothing from it).
+As of plan 12-03, `tools/gen-s0.c`, `scripts/gen-s0.sh`, `fixtures/s0/diag-s0.spec`, `checks/s0-source.sh` and the five S0 ledger rows were byte-identical to `753297c` (`git diff --quiet 753297c -- ...` and a row diff by id); that identity holds for the commit it described, and plan 54-01 edits the generator, the script, the checker and the ledger (now seven rows). `checks/s0-source.sh`
+still regenerates the seven images byte-identically. The compile line is `clang -std=c17 -O0 -Wall -Wextra -Werror -pedantic` (the gen-s0 flags with optimisation off, a byte emitter of a few hundred lines gains nothing from it).
 The spec reader is strict: an unknown, duplicate, invalid or missing key is an error. Licence was `unselected` when this plan landed; since the owner decision G10 (2026-12-03) original rows carry `Apache-2.0` (redistribution `repo-internal`, approval `n-a-original`, D-25 vocabulary), enforced by `checks/check-ledger.sh` (`ledger.licence`).
 
 Ledger rows: the committed spec row `cart-diag-source` and two `generated-build-only` rows, `cart-hirom-pass` and `cart-hirom-fail` (128 KiB each, source the spec, build command the script, toolchain as the S0 rows). The images are never
@@ -2708,9 +2708,9 @@ excluded. The three stages are `refused-at-load`, `loaded` (accepted, no advance
 completed a frame). `mapping`, `region` and `size` are the descriptor's source words (`declared`, `inferred` or
 `none`), and `admitted` is the checked OR-fold of the three (any `inferred` -> `inferred`; else all three `declared`
 -> `declared`; else `none`); a refusal prints the fixed none tail. The check runs the tool over the ledger-pinned
-generated images under `fixtures/s0-source/run-a` and three one-byte mutations of the pass image in a task-owned
-`mktemp` directory, compares the exact nine-field line for eight cases (including the stage control `--advance 0` and
-a same-class, different-reason pair), asserts the admitted fold on every emitted line (`admission.admitted-fold`),
+generated images under `fixtures/s0-source/run-a` (including the declared-NTSC `diag-s0-region-0d.sfc`) and three
+one-byte mutations of the pass image in a task-owned `mktemp` directory, compares the exact nine-field line for nine
+cases (including the stage control `--advance 0` and a same-class, different-reason pair), asserts the admitted fold on every emitted line (`admission.admitted-fold`),
 diffs the tool table against every `return "snes...."` literal of `c/core/sys.c` in both directions
 (`admission.completeness`), and requires every class, stage and source-word name in `docs/admission.md`
 (`admission.doc`). `--control` re-points the `pass-7fd6.sfc` cartridge expectation to
