@@ -419,7 +419,7 @@ static int alias_audit(const struct spec *s, const uint8_t *img) {
 }
 
 static int make_image(uint8_t *image, const struct spec *s, uint32_t *idle_address) {
-  static const char title[] = "XKQ SIZE DIAG";
+  static const char title[] = "SF SIZE DIAG";
   struct emitter e;
   uint32_t idle = 0u;
   uint32_t i;
