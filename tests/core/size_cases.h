@@ -70,3 +70,61 @@ static void case_cart_size_shape(void) {
     free(img);
   }
 }
+
+/* cart.size-mirror (SIZE-01/02/03, plan 55-02): the generated 3 MiB LoROM guest reads its tag at file 0x108000 through
+ * $21:8000 and its top-mirror tag at file 0x208000 through $61:8000, writes version 1 / verdict 0x600D / failure bits 0,
+ * and the descriptor records source 0x300000 / mapped 0x400000. The byte a naive mask would read for $21:8000 is file
+ * 0x008000 (read at $01:8000, whose LoROM index is 0x008000) and stays the fill byte, not the tag. */
+static void case_cart_size_mirror(void) {
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)0;
+  uint8_t *image = (uint8_t *)0;
+  size_expect_guest("diag-size-3m.sfc", 0x600Du, 0u, 0xA7u, 0xB3u, &snes, &image);
+  CHECK(snes->rom.bytes == image);
+  CHECK(snes->rom.byte_count == 0x300000u);
+  CHECK(snes->cart.admit.source_bytes == 0x300000u);
+  CHECK(snes->cart.admit.mapped_bytes == 0x400000u);
+  CHECK(cart_peek_byte(snes, 0x018000u) == 0x5Au); /* file 0x008000: the naive-mask alternative, the fill byte */
+  CHECK(cart_peek_byte(snes, 0x018000u) != 0xA7u);
+  free(snes);
+  free(image);
+}
+
+/* cart.size-copier (SIZE-04, plan 55-02): the 3 MiB + 512 copier image is stripped before any size or header gate, so
+ * the same guest returns 0x600D through the stripped view, rom.bytes sits 512 bytes into the file, and the descriptor
+ * still records source 0x300000 / mapped 0x400000. */
+static void case_cart_size_copier(void) {
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)0;
+  uint8_t *image = (uint8_t *)0;
+  size_expect_guest("diag-size-3m-copier.sfc", 0x600Du, 0u, 0xA7u, 0xB3u, &snes, &image);
+  CHECK(snes->rom.bytes == image + 512u);
+  CHECK(snes->rom.byte_count == 0x300000u);
+  CHECK(snes->cart.admit.source_bytes == 0x300000u);
+  CHECK(snes->cart.admit.mapped_bytes == 0x400000u);
+  free(snes);
+  free(image);
+}
+
+/* cart.size-shape-fixture (SIZE-01, plan 55-02): the 3.5 MiB three-power image refuses snes.size-unsupported-shape through
+ * both entry points, and the refused envelope stays byte-identical (poisoned with 0xA5 before each call). */
+static void case_cart_size_shape_fixture(void) {
+  uint32_t bytes = 0u;
+  uint8_t *image = load_size_image("diag-size-shape.sfc", &bytes);
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)malloc(sizeof(superfriendo_core_snes));
+  const char *actual;
+  uint32_t i;
+  CHECK(snes != NULL);
+  CHECK(bytes == 0x380000u);
+  memset(snes, 0xA5, sizeof(*snes));
+  actual = superfriendo_core_snes_validate(image, bytes);
+  if (actual == (const char *)0 || strcmp(actual, "snes.size-unsupported-shape") != 0)
+    case_failf("shape fixture validate expected snes.size-unsupported-shape, got %s",
+               actual == (const char *)0 ? "accepted" : actual);
+  actual = superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, bytes);
+  if (actual == (const char *)0 || strcmp(actual, "snes.size-unsupported-shape") != 0)
+    case_failf("shape fixture power_on expected snes.size-unsupported-shape, got %s",
+               actual == (const char *)0 ? "accepted" : actual);
+  for (i = 0u; i < sizeof(*snes); i++)
+    if (((const uint8_t *)snes)[i] != 0xA5u) case_failf("shape refusal changed the envelope at byte %u", (unsigned)i);
+  free(snes);
+  free(image);
+}

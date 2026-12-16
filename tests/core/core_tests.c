@@ -133,6 +133,37 @@ static uint8_t *load_s0_image(const char *name, uint32_t *image_bytes) {
   return image;
 }
 
+/* The size fixtures live in their own directory (Phase 55, plan 55-02), so the S0 and cartridge loaders are unchanged. */
+static uint8_t *load_size_image(const char *name, uint32_t *image_bytes) {
+  const char *check_out = getenv("CHECK_OUT");
+  char path[1024];
+  FILE *fp;
+  long end;
+  uint8_t *image;
+  size_t got;
+  if (check_out == NULL || check_out[0] == '\0') check_out = "build/check/work";
+  if (check_out[0] == '/') snprintf(path, sizeof path, "%s/fixtures/size-source/run-a/%s", check_out, name);
+  else snprintf(path, sizeof path, "%s/%s/fixtures/size-source/run-a/%s", g_root, check_out, name);
+  fp = fopen(path, "rb");
+  if (fp == NULL) case_failf("cannot open generated size image %s", path);
+  if (fseek(fp, 0L, SEEK_END) != 0 || (end = ftell(fp)) <= 0L || fseek(fp, 0L, SEEK_SET) != 0) {
+    fclose(fp);
+    case_failf("cannot size generated size image %s", path);
+  }
+  image = (uint8_t *)malloc((size_t)end);
+  if (image == NULL) {
+    fclose(fp);
+    case_failf("allocation failed loading generated size image");
+  }
+  got = fread(image, 1u, (size_t)end, fp);
+  if (fclose(fp) != 0 || got != (size_t)end) {
+    free(image);
+    case_failf("short read of generated size image %s", path);
+  }
+  *image_bytes = (uint32_t)end;
+  return image;
+}
+
 /* ---- the checking read ---- */
 
 /* 0 when the pack satisfies the D-07 invariant, else a reason code:
@@ -2913,6 +2944,45 @@ static void case_s0_guest_fail(void) { s0_expect_guest("diag-s0-fail.sfc", 0xDEA
 static void case_s0_guest_region_ntsc(void) { s0_expect_guest("diag-s0-region-0d.sfc", 0x600Du, 0u, 0x0Du); }
 static void case_s0_guest_region_inferred(void) { s0_expect_guest("diag-s0-region-ff.sfc", 0x600Du, 0u, 0xFFu); }
 
+/* The size-and-mapping guest proof (Phase 55, plan 55-02; SIZE-01, SIZE-02, SIZE-04). It runs the minimal generated guest
+ * and reads its versioned WRAM report at $7E:1F00, then the two tag bytes through the bus at $21:8000 (index 0x108000)
+ * and $61:8000 (index 0x308000 -> file 0x208000). It does not reuse s0_expect_guest (which asserts a 32768-byte image and
+ * the S0 vblank/DMA path) and it must never be pointed at `s0-guest --expect pass` (D-08). The machine and image are
+ * returned to the caller, which inspects rom.* and cart.admit.* and frees them; this helper frees neither. */
+static void size_expect_guest(const char *name, uint32_t expected_verdict, uint32_t expected_failure_bits,
+                              uint32_t tag_108000, uint32_t tag_208000, superfriendo_core_snes **out,
+                              uint8_t **image_out) {
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_size_image(name, &image_bytes);
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
+  superfriendo_core_sys *s;
+  const char *refusal;
+  uint32_t run_status;
+  uint32_t version;
+  uint32_t verdict;
+  uint32_t failure_bits;
+  if (snes == NULL) case_failf("allocation failed for the size envelope");
+  refusal = superfriendo_core_snes_power_on(snes, 0x0123456789ABCDEFULL, image, image_bytes);
+  if (refusal != (const char *)0) case_failf("generated size image %s refused: %s", name, refusal);
+  s = &snes->state;
+  run_status = superfriendo_core_sys_run(s, 90000u);
+  if (run_status != SUPERFRIENDO_RUN_TARGET || s->fault != SUPERFRIENDO_FAULT_NONE)
+    case_failf("size guest %s run status=%u fault=%u halt=%u clock=%llu pc=%04x pbr=%02x", name, (unsigned)run_status,
+               (unsigned)s->fault, (unsigned)s->halt, (unsigned long long)s->clock, (unsigned)s->pc, (unsigned)s->pbr);
+  version = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F00u));
+  verdict = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F01u)) |
+            (SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F02u)) << 8);
+  failure_bits = SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F03u)) |
+                 (SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x7E1F04u)) << 8);
+  CHECK(version == 1u && verdict == expected_verdict && failure_bits == expected_failure_bits);
+  CHECK(SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x218000u)) == tag_108000); /* $21:8000 -> file 0x108000 */
+  CHECK(SUPERFRIENDO_BUS_BYTE(superfriendo_core_bus_peek(s, 0x618000u)) == tag_208000); /* $61:8000 -> file 0x208000 */
+  printf("SIZE-GUEST image=%s seed=0123456789abcdef target=90000 clock=%llu accesses=%llu verdict=%04x failure_bits=%04x bounded-run=complete\n",
+         name, (unsigned long long)s->clock, (unsigned long long)s->accesses, (unsigned)verdict, (unsigned)failure_bits);
+  *out = snes;
+  *image_out = image;
+}
+
 static void s0_expect_loader_refusal(superfriendo_core_snes *snes, const uint8_t *before, const uint8_t *rom,
                                      uint32_t byte_count, const char *expected) {
   const char *actual = superfriendo_core_snes_validate(rom, byte_count);
@@ -5394,6 +5464,9 @@ static const case_entry g_cases[] = {
     {"cart.snapshot-gate", case_cart_snapshot_gate},
     {"cart.size-map", case_cart_size_map},
     {"cart.size-shape", case_cart_size_shape},
+    {"cart.size-mirror", case_cart_size_mirror},
+    {"cart.size-copier", case_cart_size_copier},
+    {"cart.size-shape-fixture", case_cart_size_shape_fixture},
     {"cart.hirom-guest-pass", case_cart_hirom_guest_pass},
     {"cart.hirom-guest-fail", case_cart_hirom_guest_fail},
     {"cart.hirom-twin-diff", case_cart_hirom_twin_diff},
