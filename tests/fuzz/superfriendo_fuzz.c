@@ -109,6 +109,11 @@ static const idrow REC_IDS[] = {
 
 #define HDR_COMMON_UNREACHED_TRUNC \
   "dominated: after the size-too-small, size-over-cap, copier-strip and shape gates every size holds the 0x40 header bytes"
+/* The ExHiROM guard (Phase 56, HEADER-04) reuses snes.mapping-unsupported, which the unmodelled modes reach, so it cannot
+ * be a UNREACHED row. The note records the probe's status: the 0x40FFC0 header needs content above the 4 MiB cap, so
+ * every file large enough is refused snes.size-over-cap first and no input identifies an ExHiROM image. */
+#define HDR_UNREACHED_EXHIROM \
+  "future-cap guard: the 0x40FFC0 ExHiROM probe needs content above the 4 MiB cap, so snes.size-over-cap refuses every file large enough first"
 #define HDR_PROFILE_BOUND_UNREACHED \
   "profile-bound id: the driver creates only s0-ntsc-lorom; covered by core case cart.hirom-validate-accept"
 #define HDR_SRAM_BOUND_UNREACHED \
@@ -131,10 +136,10 @@ static const idrow HDR_IDS[] = {
     {"snes.region-ambiguous", NULL},
     {"snes.region-not-ntsc", NULL},
     {"snes.reset-vector-invalid", NULL},
-    {"snes.checksum-invalid", NULL},
     {"snes.declared-size-invalid", NULL},
     {"snes.declared-size-mismatch", NULL},
     {NULL, NULL}};
+/* HDR_UNREACHED_EXHIROM: the ExHiROM probe reuses snes.mapping-unsupported, so its status is a note, not a row. */
 
 static const idrow FAC_IDS[] = {
     {"snes.null-content", "the facade rejects a NULL buffer as INVALID_ARGUMENT before validation"},
@@ -153,7 +158,6 @@ static const idrow FAC_IDS[] = {
     {"snes.region-ambiguous", NULL},
     {"snes.region-not-ntsc", NULL},
     {"snes.reset-vector-invalid", NULL},
-    {"snes.checksum-invalid", NULL},
     {"snes.declared-size-invalid", NULL},
     {"snes.declared-size-mismatch", NULL},
     {"content.size", NULL},
@@ -178,6 +182,7 @@ static const idrow *ids_of(int t) {
 }
 static const char *g_drop; /* --selftest-allowlist-drop ID */
 static uint64_t g_reach[4][32];
+static int g_hdr_inferred; /* the last header input was admitted through the inferred path (HEADER-03) */
 
 static int id_index(int t, const char *id) {
   const idrow *rows = ids_of(t);
@@ -484,6 +489,26 @@ static void repair_header(wb *w, rng_t *r, size_t off) {
   put16(w, off + 0x3Cu, 0x8000u + rnd(r, 0x8000u));
 }
 
+/* Make a headerless image admit through the inferred path (HEADER-03): exactly one mapping candidate at 2. The driver's
+ * profile is LoROM, so the LoROM candidate is the one made to qualify: a reset vector at or above 0x8000 and a plausible
+ * entry opcode at its mapped target. When the image is large enough for the HiROM vector at 0xFFFC it is zeroed, so the
+ * HiROM candidate scores 0 (the vector is below 0x8000) and the admission is unambiguous. */
+static uint32_t fz_map_offset(uint32_t index, uint32_t byte_count); /* the independent oracle's copy, defined below */
+static void repair_inferred_header(wb *w, rng_t *r) {
+  size_t base = hdr_base(w);
+  uint32_t content = (uint32_t)(w->n - base);
+  uint32_t reset = 0x8000u + rnd(r, 0x8000u);
+  uint32_t target;
+  put8(w, base + 0x7FD5u, 0x00u);
+  put8(w, base + 0x7FD6u, 0u);
+  put8(w, base + 0x7FD8u, 0u);
+  put8(w, base + 0x7FD9u, 0x01u);
+  put16(w, base + 0x7FFCu, reset);
+  target = fz_map_offset(reset & 0x7FFFu, content);
+  if (target < content) put8(w, base + target, 0x78u); /* SEI: a plausible 65816 entry opcode */
+  if (content >= 0x10000u) put16(w, base + 0xFFFCu, 0x0000u); /* the HiROM candidate scores 0 */
+}
+
 static void break_stage(wb *w, rng_t *r, uint32_t stage) {
   static const uint8_t unsupported_map[4] = {0x21, 0x25, 0x31, 0x35};
   /* The 12 PAL/SECAM region bytes (0x02..0x0C, 0x11): the only values that still reach snes.region-not-ntsc. */
@@ -535,7 +560,10 @@ static void mut_bin(wb *w, rng_t *r) {
     }
     case 5: wb_resize(w, (size_t)1u << pick_pow2_exp(r)); break;
     case 6: wb_resize(w, ((size_t)1u << pick_pow2_exp(r)) + 512u); break;
-    case 7: repair_header(w, r, hdr_base(w) + 0x7FC0u); break;
+    case 7: /* repair to an accepting header: declared, or the exactly-one-candidate inferred path (HEADER-03) */
+      if (rnd(r, 2u) != 0u) repair_header(w, r, hdr_base(w) + 0x7FC0u);
+      else repair_inferred_header(w, r);
+      break;
     case 8:
       repair_header(w, r, hdr_base(w) + 0x7FC0u);
       break_stage(w, r, rnd(r, 14u));
@@ -622,6 +650,137 @@ static const char *run_rec(rng_t *r, uint64_t idx) {
   return id;
 }
 
+/* ---- independent admission derivation for the LoROM validator (Phase 56, HEADER-03; T-56-11) ----
+ * The accept oracle re-derives the admission from the exact bytes: it never calls snes_infer_score, snes_checksum_fold,
+ * snes_checksum_state, snes_header_fields_sane, snes_header_struct_* or snes_plausible_entry, so a core rule that changes
+ * without this file changing makes the two answers disagree. The bus index rule and the 24-opcode entry set are test-side
+ * literal copies. The driver calls superfriendo_core_snes_validate, whose allow_sram is 0, so the battery guard is not
+ * reachable here and is not modelled. A disagreement in either direction fails fuzz.accept-oracle: an accepted image the
+ * derivation refuses, or a refused image the derivation admits. */
+
+static uint32_t fz_word(const uint8_t *c, uint32_t off) { return (uint32_t)c[off] | ((uint32_t)c[off + 1u] << 8); }
+
+/* The locked documented entry set (Phase 56): SEI, CLD, CLC, SEC, XCE, REP, SEP, LDA/LDX/LDY immediate,
+ * STA/STX/STY absolute, JML, JMP absolute, PHK, PLB, TAX, TAY, INX, INY, DEX, DEY and BRA. */
+static uint32_t fz_plausible(uint32_t opcode) {
+  switch (opcode) {
+    case 0x78u: case 0xD8u: case 0x18u: case 0x38u: case 0xFBu:
+    case 0xC2u: case 0xE2u: case 0xA9u: case 0xA2u: case 0xA0u:
+    case 0x8Du: case 0x8Eu: case 0x8Cu: case 0x5Cu: case 0x4Cu:
+    case 0x4Bu: case 0xABu: case 0xAAu: case 0xA8u: case 0xE8u:
+    case 0xC8u: case 0xCAu: case 0x88u: case 0x80u:
+      return 1u;
+    default:
+      return 0u;
+  }
+}
+
+/* The two-part map (Phase 55): a power of two masks by size - 1; a two-power sum splits at the highest power not above
+ * the size and repeats the smaller block to the next power of two. */
+static uint32_t fz_map_offset(uint32_t index, uint32_t byte_count) {
+  uint32_t mapped = fz_next_pow2(byte_count);
+  uint32_t low = 1u;
+  uint32_t high;
+  uint32_t i;
+  if ((byte_count & (byte_count - 1u)) == 0u) return index & (byte_count - 1u);
+  while ((low << 1u) <= byte_count) low <<= 1u;
+  high = byte_count - low;
+  i = index & (mapped - 1u);
+  if (i < low) return i;
+  return low + ((i - low) & (high - 1u));
+}
+
+/* The structural header presence rule (HEADER-02): type, SRAM size, ROM size code and reset, without the checksum pair. */
+static uint32_t fz_fields_sane(const uint8_t *c, uint32_t n, uint32_t off) {
+  if (off > n || n - off < 0x40u) return 0u;
+  if (c[off + 0x16u] != 0u || c[off + 0x18u] != 0u || c[off + 0x17u] > 12u) return 0u;
+  return fz_word(c, off + 0x3Cu) >= 0x8000u ? 1u : 0u;
+}
+static uint32_t fz_struct_hirom(const uint8_t *c, uint32_t n, uint32_t off) {
+  if (fz_fields_sane(c, n, off) == 0u) return 0u;
+  return (c[off + 0x15u] == 0x21u || c[off + 0x15u] == 0x31u) ? 1u : 0u;
+}
+
+/* The frozen LoROM probe, copied here only for the ambiguity gate: it still requires a consistent non-degenerate pair. */
+static uint32_t fz_looks_lorom(const uint8_t *c, uint32_t n, uint32_t off) {
+  uint32_t mode;
+  uint32_t complement;
+  uint32_t checksum;
+  if (off > n || n - off < 0x40u) return 0u;
+  mode = c[off + 0x15u];
+  if (mode != 0x20u && mode != 0x30u) return 0u;
+  if (c[off + 0x16u] != 0u || c[off + 0x18u] != 0u || c[off + 0x17u] > 12u || c[off + 0x19u] > 1u) return 0u;
+  if (fz_word(c, off + 0x3Cu) < 0x8000u) return 0u;
+  complement = fz_word(c, off + 0x1Cu);
+  checksum = fz_word(c, off + 0x1Eu);
+  if ((checksum ^ complement) != 0xFFFFu || checksum == 0u || checksum == 0xFFFFu) return 0u;
+  return 1u;
+}
+
+static uint32_t fz_unmodelled(uint32_t mode) {
+  return (mode == 0x22u || mode == 0x23u || mode == 0x2Au || mode == 0x32u || mode == 0x33u || mode == 0x3Au) ? 1u : 0u;
+}
+
+/* +1 for a readable reset vector at or above 0x8000, +1 for a plausible opcode at the mapped target; 0..2. */
+static uint32_t fz_infer_score(const uint8_t *c, uint32_t n, uint32_t mapping) {
+  uint32_t vector_off = (mapping == 1u) ? 0xFFFCu : 0x7FFCu;
+  uint32_t reset;
+  uint32_t target_index;
+  uint32_t target;
+  if (vector_off + 2u > n) return 0u;
+  reset = fz_word(c, vector_off);
+  if (reset < 0x8000u) return 0u;
+  target_index = (mapping == 1u) ? reset : (reset & 0x7FFFu);
+  target = fz_map_offset(target_index, n);
+  if (target < n && fz_plausible((uint32_t)c[target]) != 0u) return 2u;
+  return 1u;
+}
+
+/* fz_admits: 0 when the LoROM validator (allow_sram 0) refuses these exact bytes, 1 on a declared admission, 2 on a
+ * headerless inferred admission. The order follows the documented validate order, independently of the core. */
+static int fz_admits(const uint8_t *rom, uint32_t n) {
+  const uint8_t *c;
+  uint32_t content = n;
+  uint32_t base = 0u;
+  uint32_t mode;
+  uint32_t region;
+  uint32_t code;
+  if (n < 0x8000u || n > SUPERFRIENDO_SNES_ROM_MAX_BYTES) return 0;
+  if ((n & 0x7FFFu) == 0x200u) {
+    content = n - 512u; /* the copier strip precedes every size and header gate */
+    base = 512u;
+  }
+  if (fz_shape_ok(content) == 0u) return 0;
+  if (content < 0x8000u) return 0; /* the LoROM truncated gate: 0x7FC0 + 0x40 > content */
+  c = rom + base;
+  /* The ExHiROM probe is unreached at the cap (HDR_UNREACHED_EXHIROM): content > 0x40FFC0 + 0x40 is impossible here. */
+  if (content >= 0x10000u && fz_looks_lorom(c, content, 0x7FC0u) != 0u && fz_looks_lorom(c, content, 0xFFC0u) != 0u) return 0;
+  mode = c[0x7FD5u];
+  if (mode != 0x20u && mode != 0x30u) {
+    uint32_t lo;
+    uint32_t hi;
+    if (mode == 0x21u || mode == 0x25u || mode == 0x31u || mode == 0x35u) return 0;
+    if (fz_unmodelled(mode) != 0u && fz_fields_sane(c, content, 0x7FC0u) != 0u) return 0;
+    if (fz_struct_hirom(c, content, 0xFFC0u) != 0u) return 0;
+    lo = fz_infer_score(c, content, 0u);
+    hi = fz_infer_score(c, content, 1u);
+    if (lo >= 2u && hi >= 2u) return 0; /* snes.header-ambiguous */
+    if (hi >= 2u) return 0;             /* snes.mapping-profile-mismatch */
+    return lo >= 2u ? 2 : 0;            /* exactly one candidate, LoROM: a headerless inferred admission */
+  }
+  /* declared arm: the checksum pair is metadata, never a gate (HEADER-01) */
+  if (c[0x7FD6u] != 0u || c[0x7FD8u] != 0u) return 0;
+  region = c[0x7FD9u];
+  if (!(region == 0x00u || region == 0x01u || region == 0x0Du || region == 0x0Fu || region == 0x0Eu || region == 0x10u ||
+        region == 0xFFu))
+    return 0;
+  if (fz_word(c, 0x7FFCu) < 0x8000u) return 0;
+  code = c[0x7FD7u];
+  if (code > 12u) return 0;
+  if ((uint32_t)(1u << (code + 10u)) != fz_next_pow2(content)) return 0;
+  return 1;
+}
+
 /* ---- target: ROM header validator ---- */
 
 static const char *run_header(rng_t *r, uint64_t idx) {
@@ -634,6 +793,7 @@ static const char *run_header(rng_t *r, uint64_t idx) {
   uint32_t nmut, i, claimed;
   int lie, nullbuf;
   (void)idx;
+  g_hdr_inferred = 0;
   if (!init) {
     wb_init(&w);
     init = 1;
@@ -662,17 +822,11 @@ static const char *run_header(rng_t *r, uint64_t idx) {
   after = lie ? 0u : fnv(FNV0, exact, w.n);
   if (id != id2) fail("fuzz.nondeterministic");
   if (before != after) fail("fuzz.state-changed");
-  if (id == NULL) { /* independent strip- and shape-aware oracle for the accepting path */
-    uint32_t n = vlen;
-    uint32_t content = n;
-    uint32_t base;
-    if (n < 0x8000u || n > SUPERFRIENDO_SNES_ROM_MAX_BYTES) fail("fuzz.accept-oracle");
-    if ((n & 0x7FFFu) == 0x200u) content = n - 512u; /* the copier strip precedes every size and header gate */
-    if (fz_shape_ok(content) == 0u) fail("fuzz.accept-oracle");
-    base = n - content; /* 0 or 512: the absolute file offset of the stripped content */
-    if ((exact[base + 0x7FD5u] != 0x20u && exact[base + 0x7FD5u] != 0x30u) || exact[base + 0x7FD7u] > 12u ||
-        ((uint32_t)1u << (exact[base + 0x7FD7u] + 10u)) != fz_next_pow2(content))
-      fail("fuzz.accept-oracle");
+  /* The two-arm oracle, in both directions: the independent derivation must agree with the core on every input. */
+  if (nullbuf == 0) {
+    int admits = fz_admits(exact, vlen);
+    if ((id == NULL) != (admits != 0)) fail("fuzz.accept-oracle");
+    g_hdr_inferred = (admits == 2);
   }
   free(exact);
   return id;
@@ -1449,6 +1603,7 @@ int main(int argc, char **argv) {
   int t = -1, i, check_only = 0;
   uint64_t seed = 20261202u, iters = 1000u, only = UINT64_MAX, a = 0u, refused = 0u, idx, digest = FNV0;
   uint64_t sub_acc[2] = {0u, 0u};
+  uint64_t inf_acc = 0u;
   uint64_t *first = NULL;
   uint64_t replay_n;
   const char *corpus = NULL;
@@ -1517,6 +1672,7 @@ int main(int argc, char **argv) {
       refused++;
     } else {
       a++;
+      if (t == T_HEADER && g_hdr_inferred) inf_acc++;
       if (t == T_FACADE && g_sub >= 0) sub_acc[g_sub]++;
     }
     oh = outcome_hash(t, idx, id, g_sub);
@@ -1534,6 +1690,7 @@ int main(int argc, char **argv) {
     if (rows[i].unreached != NULL) printf("UNREACHED %s %s %s\n", T_NAME[t], rows[i].id, rows[i].unreached);
   }
   printf("ACCEPTED %s %" PRIu64 "\n", T_NAME[t], a);
+  if (t == T_HEADER) printf("ACCEPTED header/inferred %" PRIu64 "\n", inf_acc);
   if (t == T_FACADE) {
     printf("ACCEPTED facade/l0 %" PRIu64 "\n", sub_acc[0]);
     printf("ACCEPTED facade/s0 %" PRIu64 "\n", sub_acc[1]);
