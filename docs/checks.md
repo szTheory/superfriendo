@@ -360,6 +360,17 @@ Under `build/check/RUN_ID/` (ignored by git, rebuilt every run; written by the r
 from working-tree bytes with no other exclusion list. `build/` must be git-ignored for
 the hash to be stable across a run; until it is, `worktree=` may read `dirty`.
 
+A directory entry is either a tracked gitlink (mode 160000) or an untracked nested
+repository. A tracked gitlink is resolved from the index with `git ls-files -s` (field 2),
+falling back to `git ls-tree HEAD` (field 3), so its recorded sha is the same whether the
+submodule is initialised (owner checkout) or absent (`submodules: false` CI checkout); the
+directory is never entered, because entering it in a `submodules: false` checkout walks up
+to the enclosing repository and records the parent commit instead of the gitlink, so one
+commit would hash two ways. An untracked nested repository (a trailing-slash entry with no
+index entry) keeps its prior behaviour, resolved from its own HEAD. Pre-fix hosted artifacts
+still mismatch locally under the corrected hash; that is a documented historical artifact of
+the bug, not hidden.
+
 ## The run identity record
 
 Every run of the required lane ends with `build/check/run-identity.txt`, written by the last
@@ -530,6 +541,18 @@ union of the two shard artifacts covers the required inventory exactly once, wit
 `--selftest`/manual audit, not an automatic CI gate: neither job runs `--evidence-check` over both artifacts. No hosted
 run was executed, dispatched or claimed for this change, and `--authority-check` still stops at the pre-existing
 `ci.authority.runtime-window-consumed` residual.
+
+The tenth amendment's projection is now measured. Hosted run 49687869525 (2026-12-16 UTC) ran both jobs green: shard 1
+lane step 502 s and shard 2 lane step 279 s, with `core-mutants` 276 s and `core-mutants-b` 270 s; the whole job took
+9 m 15 s against the 11 m 23 s single-job baseline (run 49666711746, lane step 632 s). The machine verdicts were shard 1
+`PASS (shard=1/2 assigned=56 run=56 passed=56, 56 controls)` and shard 2
+`PASS (shard=2/2 assigned=1 run=2 passed=2, 2 controls)`. The measured reduction is ~20 %, below the projected 30-40 %,
+because the second runner idles after ~279 s: shard 1 carries the whole lane except `core-mutants-b` (56 of the 57
+required rows; the machine verdict `assigned=56` governs). The merged evidence union was verified manually against both
+downloaded artifacts and reports `retained shard evidence is complete (2 shards, union covers the required inventory once)`;
+it is a manual audit, not a CI gate. Pre-fix hosted artifacts still mismatch locally under the corrected
+tree-hash gitlink resolution, a documented historical artifact of that bug. No hosted run was executed, dispatched or
+claimed for this quick task.
 
 ## Phase 2 rows
 
