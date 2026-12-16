@@ -2155,6 +2155,104 @@ static void s0_case_admission_declared(const uint8_t *good, uint32_t size) {
   s0_finish(&m, &h);
 }
 
+/* Before load the admission read is BAD_STATE with the output untouched. */
+static void s0_case_admission_before_load(const uint8_t *good, uint32_t size) {
+  hook h;
+  superfriendo_machine *m;
+  superfriendo_admission_info ai;
+  (void)good;
+  (void)size;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_machine(&h);
+  memset(&ai, 0xAB, sizeof ai);
+  if (superfriendo_read_admission(m, &ai) != SUPERFRIENDO_BAD_STATE || !is_filled(&ai, sizeof ai, 0xABu))
+    fail_exit("s0.assertions", "admission read before load");
+  s0_finish(&m, &h);
+}
+
+/* NULL machine or output is INVALID_ARGUMENT with nothing written. */
+static void s0_case_admission_null_rules(const uint8_t *good, uint32_t size) {
+  hook h;
+  superfriendo_machine *m;
+  superfriendo_admission_info ai;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_loaded(&h, good, size);
+  memset(&ai, 0xAB, sizeof ai);
+  if (superfriendo_read_admission(NULL, &ai) != SUPERFRIENDO_INVALID_ARGUMENT || !is_filled(&ai, sizeof ai, 0xABu))
+    fail_exit("s0.assertions", "admission read NULL machine");
+  if (superfriendo_read_admission(m, NULL) != SUPERFRIENDO_INVALID_ARGUMENT) fail_exit("s0.assertions", "admission read NULL output");
+  s0_finish(&m, &h);
+}
+
+/* L0 is UNSUPPORTED with the output untouched. */
+static void s0_case_admission_l0_unsupported(const uint8_t *good, uint32_t size) {
+  hook h0;
+  superfriendo_machine *l0 = NULL;
+  superfriendo_allocator al;
+  superfriendo_admission_info ai;
+  (void)good;
+  (void)size;
+  hook_init(&h0, HOOK_COUNTING);
+  al = mk_alloc(&h0);
+  if (superfriendo_create("diag-l0", &al, &l0, NULL) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "L0 create");
+  memset(&ai, 0xAB, sizeof ai);
+  if (superfriendo_read_admission(l0, &ai) != SUPERFRIENDO_UNSUPPORTED || !is_filled(&ai, sizeof ai, 0xABu))
+    fail_exit("s0.assertions", "admission read on L0");
+  if (superfriendo_destroy(&l0) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "L0 destroy");
+}
+
+/* The read allocates nothing: the counting hook records no call across successful and refused reads. */
+static void s0_case_admission_no_allocation(const uint8_t *good, uint32_t size) {
+  hook h;
+  superfriendo_machine *m;
+  superfriendo_admission_info ai;
+  uint64_t calls;
+  uint64_t allocs;
+  uint64_t frees;
+  hook_init(&h, HOOK_COUNTING);
+  m = s0_snap_machine(&h, good, size, 1u, 3u);
+  calls = h.calls;
+  allocs = h.allocs;
+  frees = h.frees;
+  if (superfriendo_read_admission(m, &ai) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "admission read for the allocation check");
+  (void)superfriendo_read_admission(NULL, &ai);
+  (void)superfriendo_read_admission(m, NULL);
+  if (h.calls != calls || h.allocs != allocs || h.frees != frees)
+    fail_exit("s0.assertions",
+              "superfriendo_read_admission called an allocator hook (calls %" PRIu64 " allocs %" PRIu64 " frees %" PRIu64 ")",
+              h.calls - calls, h.allocs - allocs, h.frees - frees);
+  s0_finish(&m, &h);
+}
+
+/* After a snapshot/restore the record is all zero (it is never serialized). */
+static void s0_case_admission_restore_zero(const uint8_t *good, uint32_t size) {
+  hook ha;
+  hook hb;
+  superfriendo_machine *a;
+  superfriendo_machine *b;
+  uint8_t *snap;
+  superfriendo_progress pr;
+  const char *refusal = NULL;
+  superfriendo_admission_info ai;
+  hook_init(&ha, HOOK_COUNTING);
+  hook_init(&hb, HOOK_COUNTING);
+  a = s0_snap_machine(&ha, good, size, 1u, 3u);
+  b = s0_snap_machine(&hb, good, size, 2u, 5u);
+  snap = s0_snap_take(a);
+  if (superfriendo_read_admission(a, &ai) != SUPERFRIENDO_OK || ai.source_bytes == 0u)
+    fail_exit("s0.assertions", "admission read before restore");
+  if (superfriendo_restore(b, snap, (uint32_t)S0_SNAP_BYTES, &refusal, &pr) != SUPERFRIENDO_OK)
+    fail_exit("s0.assertions", "admission-restore-zero restore");
+  memset(&ai, 0xAB, sizeof ai);
+  if (superfriendo_read_admission(b, &ai) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "admission read after restore");
+  if (ai.source_bytes != 0u || ai.mapped_bytes != 0u || ai.mapping != 0u || ai.mapping_source != 0u || ai.region_source != 0u ||
+      ai.size_source != 0u)
+    fail_exit("s0.assertions", "a restored machine reported a non-zero admission record");
+  free(snap);
+  s0_finish(&a, &ha);
+  s0_finish(&b, &hb);
+}
+
 /* Before load: snapshot (size query and full) and restore are BAD_STATE and write no output. */
 static void s0_case_snapshot_before_load(const uint8_t *good, uint32_t size) {
   hook h;
@@ -3050,6 +3148,11 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
   else if (strcmp(name, "fault-no-allocation") == 0) s0_case_fault_no_allocation(good, good_size);
   else if (strcmp(name, "fault-restore-zero") == 0) s0_case_fault_restore_zero(good, good_size);
   else if (strcmp(name, "admission-declared") == 0) s0_case_admission_declared(good, good_size);
+  else if (strcmp(name, "admission-before-load") == 0) s0_case_admission_before_load(good, good_size);
+  else if (strcmp(name, "admission-null-rules") == 0) s0_case_admission_null_rules(good, good_size);
+  else if (strcmp(name, "admission-l0-unsupported") == 0) s0_case_admission_l0_unsupported(good, good_size);
+  else if (strcmp(name, "admission-no-allocation") == 0) s0_case_admission_no_allocation(good, good_size);
+  else if (strcmp(name, "admission-restore-zero") == 0) s0_case_admission_restore_zero(good, good_size);
   else if (strcmp(name, "restore-before-load") == 0) s0_case_restore_before_load(good, good_size);
   else if (strcmp(name, "restore-wrong-content") == 0 && other != NULL)
     s0_case_restore_wrong_content(good, good_size, other, other_size);
