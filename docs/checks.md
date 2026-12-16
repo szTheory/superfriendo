@@ -454,8 +454,9 @@ the self-test fails is deferred.
 
 `.github/workflows/required.yml` is a reviewable local proposal; it has not been
 uploaded or run. G5 in `docs/decisions/G5-hosting.md` remains pending. The proposal
-uses one macOS job with no path filter, runs the canonical required command once,
-and does not mark the job optional or skip it. The owner approved private
+uses two macOS jobs, one per required-lane shard, with no path filter beyond the
+`.planning` ignore, runs the canonical required command once per shard, and does not
+mark either job optional or skip it. The owner approved private
 `szTheory/superfriendo` (originally `szTheory/xkq`; renamed by the owner 2026-12-03), tracked source/history upload, and the stated uncapped recurring
 push/PR trigger costs. The GitHub connector cannot create the repository or push
 full history. The exact upload commit/tree still needs binding; Actions stay
@@ -515,6 +516,20 @@ line and every byte the lane reads is identical. The G5 ninth amendment therefor
 `.planning/**` from both push and pull request, adds a per-ref `cancel-in-progress` concurrency block, and raises the
 `core-mutants` row timeout from 600 to 900 s; the 150 s idle / 240 s loaded local targets are unchanged, and no check,
 control, mutant or row was weakened or skipped.
+
+The G5 tenth amendment (2026-12-15) shards `core-mutants` across two hosted required jobs (baseline run 49666711746:
+lane step 632 s, 56/56 required and 56 controls, `macos-15-arm64`; core-mutants 441 s of the 632 s, 101 mutants x about
+13 s of work at an effective parallelism of about 3). `core-mutants` becomes shard 1 of 2 and a new `core-mutants-b`
+row is shard 2; each job runs `scripts/check.sh --shard i/2`, so the two jobs use separate runner cores. Because every
+existing row stays on shard 1 and only `core-mutants-b` moves to shard 2, the lane wall is `max(shard 1, shard 2)`, so
+the reduction is PROJECTED at about 30-40 % (about 380-420 s from the 632 s baseline) and is UNMEASURED until the next
+hosted run. A balanced split was considered and rejected as an unvalidated risk (it would require redoing the
+wildcard-scoping and cross-shard-citation analysis), so the projection is deliberately conservative. Each job installs
+LLVM and Wasmtime (about +40 s per job) because the shards run on separate runners. The cross-artifact union check (the
+union of the two shard artifacts covers the required inventory exactly once, with exactly one identity record) is a
+`--selftest`/manual audit, not an automatic CI gate: neither job runs `--evidence-check` over both artifacts. No hosted
+run was executed, dispatched or claimed for this change, and `--authority-check` still stops at the pre-existing
+`ci.authority.runtime-window-consumed` residual.
 
 ## Phase 2 rows
 

@@ -592,7 +592,7 @@ repository_availability=created-2026-12-01-private-actions-disabled
 visibility=private
 default_branch=main
 workflow=.github/workflows/required.yml
-workflow_sha256=2d9d6b7bf834ba51093dfd238367a18a4670588e45148a92e5e1031c0113f0f8
+workflow_sha256=3460bbce7bc14c3751e4e9a79d1df3fe46080be0d90ad337a7861ec850abd21d
 source_commit=28704d0152ca63a39d2b3994d28c32bcc6214358
 source_tree_sha256=618a670de8c5e62e417c72b3eb4ad9021d9b8071d40be74e1ef0a3a91b57525f
 checkout_action_sha=3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -658,6 +658,13 @@ hosted_total_spend_cap_usd=5
 ci_efficiency_owner_reply=Yeah, you should go ahead and fix, like, make the CI CD more efficient. I think now is a good time.
 ci_efficiency_owner_reply_attribution=owner
 ci_efficiency_decision_date=2026-12-15
+required_jobs=2
+shard_count=2
+core_mutants_b_row_timeout_seconds=900
+shard_assignment=core-mutants:1,core-mutants-b:2
+shard_owner_reply=Follow your recommendations.
+shard_owner_reply_attribution=owner
+shard_decision_date=2026-12-15
 ```
 
 ## Approved scope and implementation status
@@ -826,3 +833,81 @@ the caps (job 35, lane step 20, LLVM 10, Wasmtime 2 minutes) and the evidence st
 with `hosted_consumed=yes`, and the sixth amendment superseded the one-window model without updating the
 runtime-window checker logic. This task deliberately does not change that logic; the residual is the pre-existing
 condition, not a regression from this amendment.
+
+## Amendment 2026-12-15 (tenth): shard core-mutants across two required jobs
+
+**Owner approval (owner-direct, 2026-12-15).** The owner approved the follow-on CI/CD efficiency work and the
+sharded required lane. Verbatim:
+
+> Yes, follow your recommendations. Make sure whatever you do is CI/CD efficient. Lessons learned.
+
+and, on the shard design:
+
+> Follow your recommendations.
+
+The selected lever is CPU parallelism: split the `core-mutants` sweep across two hosted required jobs. Caching stays
+forbidden (the lane is genuine CPU work, not a fetch), and the assignment is deliberately conservative.
+
+**Measured baseline (already-completed hosted run only; no run executed for this change).** Hosted run 49666711746
+on runner image `macos-15-arm64` spent 632 s in the lane step with `CHECK RESULT: PASS (56/56 required, 56 controls)`.
+The row split was core-mutants 441 s (70% of the lane), check-rights 124 s, poison-differential 87 s, core-tests
+76 s, identity-determinism 57 s, snapshot-roundtrip 48 s and build-relocate 48 s. `core-mutants` did 101 mutants
+x about 13 s = 1313 s of work in 441 s, so its effective parallelism was about 3 on that runner; the mutant work is
+irreducible CPU, so a second job with its own cores is the remaining lever.
+
+**What changed, and only this.**
+
+- `checks/core-mutants.sh` gained `--shard i/N`: a deterministic partition over the 1-based mutant-row ordinal
+  (row k goes to shard `((k-1) % N) + 1`). `none` never runs in a shard; `--control` with `--shard` is a usage
+  error (exit 2); preflight validates the whole table and the full `--expect` count in every shard, prints
+  `shard=i/N mutants=M`, refuses an empty shard (`mutants.shard-empty`) and asserts the preflight count at run time
+  (`mutants.shard-count`). The three-sweep equivalence proof (one unsharded run plus both shards) showed the union of
+  the shards' `MUTANT` lines byte-identical to the unsharded run: 101 mutants unsharded, 51 in shard 1 and 50 in
+  shard 2, no `none`, no overlap. No per-mutant declared-set assertion was relaxed.
+- `scripts/check.sh` gained `--shard i/N`: it runs the rows assigned to shard i plus their transitive `depends_on`
+  producers (even cross-shard) and reports the honest `shard=i/N assigned=A run=R passed=P` counts. `--shard` with
+  `--workers 1`, a non-default `--inventory` or a missing dag table is refused. The `--workers 1` serial path and the
+  non-shard `CHECK RESULT`/`RUN-COMPLETE` lines are byte-identical (serial-golden and checker-selftest still pass).
+- `checks/dag.tsv` gained a fifth `shard` column (default 1). `core-mutants` keeps its id as shard 1; a new
+  `core-mutants-b` row (weight 4, depends_on s0-source) is shard 2. `checks/inventory.tsv` runs `core-mutants` with
+  `--shard 1/2` and inserts `core-mutants-b` (`--shard 2/2`) immediately after it, so `identity-validate` stays the
+  last required row; `checks/inventory.ids` appends the new id. `checks/inventory-lint.sh` refuses a shared
+  core-mutants shard (`dag-shard-conflict`) and a wildcard row off shard 1 (`dag-shard-wildcard`).
+- `.github/workflows/required.yml` has exactly two jobs (`required`, `required-shard-2`), both `runs-on: macos-15`
+  and `timeout-minutes: 35`, each pinning its own `--shard` lane command, its own evidence directory and its own
+  artifact name. The `on:` block, `permissions:` block and per-ref `concurrency:` block are unchanged, `strategy:`
+  stays forbidden, and no cache, `continue-on-error`, `|| true` or new permission was added.
+- `checks/ci-workflow.sh` pins the two-job shape (exact job ids and names, per-job lane and collect commands,
+  two checkout pins, two upload pins, shard-specific evidence directories and artifact names; one- or three-job
+  workflows, a wrong or missing `--shard` and both jobs pinned to shard 1 all refuse). `--collect-evidence` takes a
+  shard argument; `--evidence-check` accepts a set of shard artifacts and requires the union to cover the required
+  inventory exactly once, with exactly one identity record cross-validated against every artifact's commit and the
+  current tree. `checks/ci-workflow.sh --selftest` passes with the merged-evidence positive case and negative
+  controls for a missing shard artifact, a missing assigned row, a failed producer re-run, a missing identity
+  record, a duplicated identity record and mismatched shard identities.
+- The decision record's `workflow_sha256` is now `3460bbce7bc14c3751e4e9a79d1df3fe46080be0d90ad337a7861ec850abd21d`,
+  with new fields `required_jobs=2`, `shard_count=2`, `core_mutants_b_row_timeout_seconds=900` and
+  `shard_assignment=core-mutants:1,core-mutants-b:2`.
+
+**Wildcard scoping.** `claim-check` and `identity-validate` declare `depends_on = *`. If a shard-1 wildcard row
+pulled `core-mutants-b` (shard 2) in as a producer, shard 1 would run the whole sweep again and the split would
+gain nothing. In shard mode a wildcard therefore expands only over earlier same-lane rows assigned to the same
+shard, and wildcard rows must be assigned shard 1. This does not weaken the aggregate verdict: `core-mutants` keeps
+its id so every claim that cites it still resolves in shard 1; `core-mutants-b` is cited by no claim; and the two
+required jobs plus the evidence union enforce that `core-mutants-b` passed. A future claim that cites a cross-shard
+row fails loudly in `claim-check` (`claim.evidence-not-passed`), never silently.
+
+**Residual (recorded, not fixed).** The wall-clock reduction is projected at about 30-40 % (about 380-420 s from
+the 632 s baseline) and is UNMEASURED until the next hosted run. The split is deliberately conservative: every
+existing row stays on shard 1 and only `core-mutants-b` moves to shard 2, so the lane wall is `max(shard 1,
+shard 2)`, not a halving. A balanced split was considered and rejected as an unvalidated risk, because it would
+require redoing the wildcard-scoping and cross-shard-citation analysis. No hosted run was executed, dispatched or
+claimed for this change. The cross-artifact union check is a `--selftest`/manual audit, not an automatic CI gate:
+neither job runs `--evidence-check` over both artifacts, so union coverage is by construction plus that audit. Each
+job installs LLVM and Wasmtime (about +40 s per job), and the real hosted wall clock must be measured on the next
+run. After this amendment `--authority-check` still stops at the pre-existing `ci.authority.runtime-window-consumed`
+residual (window 4 has `hosted_consumed=yes`); this task records that residual and does not fix it.
+
+**What did not change.** No check, control, mutant or inventory row was weakened or skipped. The 150 s idle and
+240 s loaded local targets are unchanged. The LLVM and Wasmtime install steps' content, URLs, hashes and sizes are
+unchanged. The row timeouts, caps and evidence steps are unchanged apart from the new shard argument.

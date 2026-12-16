@@ -21,6 +21,16 @@ WASMTIME_SHA=960e5216c7ebd7e9b45e6561d15821b8b801b7d54aee28c7b91921aeb30c65c8
 WASMTIME_VERSION='wasmtime 50.0.1 (c307ec81d 2026-10-29)'
 WASMTIME_URL='https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-aarch64-macos.tar.xz'
 REQUIRED_COMMAND='/bin/bash scripts/check.sh --lane required --require-clean'
+REQUIRED_COMMAND_1='/bin/bash scripts/check.sh --lane required --require-clean --shard 1/2'
+REQUIRED_COMMAND_2='/bin/bash scripts/check.sh --lane required --require-clean --shard 2/2'
+REQUIRED_JOB_1='required'
+REQUIRED_JOB_2='required-shard-2'
+REQUIRED_JOB_NAME_1='Canonical required lane (shard 1 of 2)'
+REQUIRED_JOB_NAME_2='Canonical required lane (shard 2 of 2)'
+REQUIRED_LANE_STEP_1='Run the required lane (shard 1 of 2)'
+REQUIRED_LANE_STEP_2='Run the required lane (shard 2 of 2)'
+COLLECT_COMMAND_1='/bin/bash checks/ci-workflow.sh --collect-evidence --shard 1/2'
+COLLECT_COMMAND_2='/bin/bash checks/ci-workflow.sh --collect-evidence --shard 2/2'
 LANE_TARGET_SECONDS=240
 LANE_STEP_TIMEOUT_MINUTES=20
 LLVM_STEP_TIMEOUT_MINUTES=10
@@ -40,12 +50,29 @@ fail() {
 }
 
 usage() {
-  echo "usage: ci-workflow.sh --selftest | --authority-check | --execute-approved | --evidence-check [--evidence-dir DIR] | --collect-evidence [--evidence-dir DIR]" >&2
+  echo "usage: ci-workflow.sh --selftest | --authority-check | --execute-approved | --evidence-check [--evidence-dir DIR]... | --collect-evidence [--evidence-dir DIR] [--shard i/N]" >&2
   exit 2
 }
 
 count_exact() {
   awk -v wanted="$1" '$0 == wanted { n++ } END { print n + 0 }' "$2"
+}
+
+# The exact required-lane command for shard I of N (N defaults to 2, the workflow's shard count).
+shard_command() {  # I [N]
+  case "${2:-2}:$1" in
+    2:1) printf '%s' "$REQUIRED_COMMAND_1" ;;
+    2:2) printf '%s' "$REQUIRED_COMMAND_2" ;;
+    *) printf '/bin/bash scripts/check.sh --lane required --require-clean --shard %s/%s' "$1" "${2:-2}" ;;
+  esac
+}
+
+# The job id GitHub reports for shard I (the first job keeps the historical id `required`).
+shard_job_id() {  # I
+  case "$1" in
+    1) printf 'required' ;;
+    *) printf 'required-shard-%s' "$1" ;;
+  esac
 }
 
 count_contains() {
@@ -64,18 +91,18 @@ expect_contains() {
   [ "$observed" -eq "$count" ] || { reason="workflow.fragment-count:$wanted:$observed"; return 1; }
 }
 
-# Print the first step-level timeout-minutes value inside the named step (empty if none).
-step_timeout() {
-  awk -v step="      - name: $2" '
-    $0 == step { inside = 1; next }
+# Print the step-level timeout-minutes value inside the INDEX-th named step (empty if none).
+step_timeout() {  # FILE STEPNAME [INDEX]
+  awk -v step="      - name: $2" -v want="${3:-1}" '
+    $0 == step { n++; if (n == want) { inside = 1; next } }
     inside && /^      - name:/ { exit }
     inside && /^        timeout-minutes:/ { sub(/^        timeout-minutes: */, ""); print; exit }
   ' "$1"
 }
 
-step_timeout_pin() {
+step_timeout_pin() {  # FILE STEPNAME EXPECTED [INDEX]
   local observed
-  observed=$(step_timeout "$1" "$2")
+  observed=$(step_timeout "$1" "$2" "${4:-1}")
   [ "$observed" = "$3" ] || { reason="workflow.step-timeout:$2:$observed"; return 1; }
 }
 
@@ -93,52 +120,64 @@ step_line() {
 }
 
 # GitHub rejects the runner context in job-level fields. Print the line number of the first
-# runner-context expression found before the "steps:" line (empty when none).
+# runner-context expression found in the top-level region before the first job's steps, or in the
+# second job's header (between its id line and its steps: line). Empty when none.
 job_header_runner_expression() {
   awk '
-    /^    steps:$/ { exit }
-    /[$][{][{][^}]*runner[.[]/ { print NR; exit }
+    {
+      if ($0 ~ /[$][{][{][^}]*runner[.[]/ && (!seen_steps || injob2)) { print NR; exit }
+      if ($0 == "    steps:") { seen_steps = 1; injob2 = 0 }
+      if ($0 == "  required-shard-2:") injob2 = 1
+    }
   ' "$1"
 }
 
-# Print the run body of the export step with the ten-space indent removed.
-export_step_body() {
-  awk -v step="      - name: $EXPORT_STEP_NAME" '
-    $0 == step { inside = 1; next }
+# Print the run body of the INDEX-th export step with the ten-space indent removed.
+export_step_body() {  # FILE [INDEX]
+  awk -v step="      - name: $EXPORT_STEP_NAME" -v want="${2:-1}" '
+    $0 == step { n++; if (n == want) { inside = 1; next } }
     inside && /^      - name:/ { exit }
     inside && /^        run: [|]$/ { body = 1; next }
     inside && body { sub(/^          /, ""); print }
   ' "$1"
 }
 
-# Execute the export step body against a scratch RUNNER_TEMP and GITHUB_ENV and require the
-# exact three expected lines in order.
-export_step_check() {
-  local file=$1 scratch body_file expected_file rc=0
+# Execute one export step body against a scratch RUNNER_TEMP and GITHUB_ENV and require the
+# exact three expected lines, naming that shard's evidence directory.
+check_export_body() {  # FILE INDEX
+  local file=$1 idx=$2 scratch body_file expected_file rc=0
   scratch=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ci-export.XXXXXX") || { reason="workflow.export-step:scratch"; return 1; }
   body_file=$scratch/body.sh
   expected_file=$scratch/expected
-  export_step_body "$file" > "$body_file"
+  export_step_body "$file" "$idx" > "$body_file"
   if [ ! -s "$body_file" ]; then
     rm -rf "$scratch"
-    reason="workflow.export-step:no-body"
+    reason="workflow.export-step:no-body:$idx"
     return 1
   fi
   {
     echo "WASMTIME=$scratch/rt/wasmtime/wasmtime"
-    echo "CI_EVIDENCE_DIR=$scratch/rt/ci-required-evidence"
-    echo "CI_ENV_REPORT=$scratch/rt/ci-required-evidence/environment.tsv"
+    echo "CI_EVIDENCE_DIR=$scratch/rt/ci-required-evidence-shard-$idx"
+    echo "CI_ENV_REPORT=$scratch/rt/ci-required-evidence-shard-$idx/environment.tsv"
   } > "$expected_file"
   : > "$scratch/genv"
   if ! env -i PATH=/usr/bin:/bin RUNNER_TEMP="$scratch/rt" GITHUB_ENV="$scratch/genv" /bin/bash -c "$(cat "$body_file")" >/dev/null 2>&1; then
     rc=1
-    reason="workflow.export-step:body-failed"
+    reason="workflow.export-step:body-failed:$idx"
   elif ! cmp -s "$scratch/genv" "$expected_file"; then
     rc=1
-    reason="workflow.export-step:env-mismatch"
+    reason="workflow.export-step:env-mismatch:$idx"
   fi
   rm -rf "$scratch"
   return "$rc"
+}
+
+# Both jobs' export steps must write their own shard-specific evidence directory.
+export_step_check() {  # FILE
+  local file=$1
+  check_export_body "$file" 1 || return 1
+  check_export_body "$file" 2 || return 1
+  return 0
 }
 
 # Parse the workflow the way GitHub does, when actionlint is available. Missing tool is an
@@ -224,24 +263,33 @@ concurrency_check() {
 
 workflow_check() {
   local file=${1:-$WORKFLOW} line forbidden job_count permission_count if_count
-  local actual_events expected_events export_line wasmtime_line
+  local actual_events expected_events export_line wasmtime_line idx
   [ -f "$file" ] && [ ! -L "$file" ] || { reason=workflow_missing; return 1; }
   expect_exact "name: $WORKFLOW_TITLE" "$file" 1 || return 1
   expect_exact 'permissions:' "$file" 1 || return 1
   expect_exact '  contents: read' "$file" 1 || return 1
   expect_exact 'jobs:' "$file" 1 || return 1
+  # Exactly two required jobs. Checked before the per-job pins so a one- or three-job
+  # workflow refuses with the job-count reason rather than a downstream line-count.
+  job_count=$(awk '/^jobs:$/ { inside=1; next } inside && /^[^ ]/ { inside=0 } inside && /^  [^ ]+:$/ { n++ } END { print n + 0 }' "$file")
+  [ "$job_count" -eq 2 ] || { reason="workflow.job-count:$job_count"; return 1; }
   expect_exact '  required:' "$file" 1 || return 1
-  expect_exact '    name: Canonical required lane' "$file" 1 || return 1
-  expect_exact '    runs-on: macos-15' "$file" 1 || return 1
-  expect_exact "    timeout-minutes: $MAX_JOB_MINUTES" "$file" 1 || return 1
-  expect_exact "        timeout-minutes: $LLVM_STEP_TIMEOUT_MINUTES" "$file" 1 || return 1
-  expect_exact "        timeout-minutes: $LANE_STEP_TIMEOUT_MINUTES" "$file" 1 || return 1
-  expect_exact "        timeout-minutes: $WASMTIME_STEP_TIMEOUT_MINUTES" "$file" 1 || return 1
+  expect_exact '  required-shard-2:' "$file" 1 || return 1
+  expect_exact "    name: $REQUIRED_JOB_NAME_1" "$file" 1 || return 1
+  expect_exact "    name: $REQUIRED_JOB_NAME_2" "$file" 1 || return 1
+  expect_exact '    runs-on: macos-15' "$file" 2 || return 1
+  expect_exact "    timeout-minutes: $MAX_JOB_MINUTES" "$file" 2 || return 1
+  expect_exact "        timeout-minutes: $LLVM_STEP_TIMEOUT_MINUTES" "$file" 2 || return 1
+  expect_exact "        timeout-minutes: $LANE_STEP_TIMEOUT_MINUTES" "$file" 2 || return 1
+  expect_exact "        timeout-minutes: $WASMTIME_STEP_TIMEOUT_MINUTES" "$file" 2 || return 1
   expect_exact '        timeout-minutes: 4' "$file" 0 || return 1
   expect_exact '    timeout-minutes: 20' "$file" 0 || return 1
-  step_timeout_pin "$file" 'Install the pinned LLVM 21 bottle' "$LLVM_STEP_TIMEOUT_MINUTES" || return 1
-  step_timeout_pin "$file" 'Install the pinned Wasmtime release' "$WASMTIME_STEP_TIMEOUT_MINUTES" || return 1
-  step_timeout_pin "$file" 'Run the required lane once' "$LANE_STEP_TIMEOUT_MINUTES" || return 1
+  for idx in 1 2; do
+    step_timeout_pin "$file" 'Install the pinned LLVM 21 bottle' "$LLVM_STEP_TIMEOUT_MINUTES" "$idx" || return 1
+    step_timeout_pin "$file" 'Install the pinned Wasmtime release' "$WASMTIME_STEP_TIMEOUT_MINUTES" "$idx" || return 1
+  done
+  step_timeout_pin "$file" "$REQUIRED_LANE_STEP_1" "$LANE_STEP_TIMEOUT_MINUTES" 1 || return 1
+  step_timeout_pin "$file" "$REQUIRED_LANE_STEP_2" "$LANE_STEP_TIMEOUT_MINUTES" 1 || return 1
   line=$(job_header_runner_expression "$file")
   [ -z "$line" ] || { reason="workflow.job-level-runner-context:$line"; return 1; }
   line=$(first_step_name "$file")
@@ -249,75 +297,78 @@ workflow_check() {
   export_line=$(step_line "$file" "$EXPORT_STEP_NAME")
   wasmtime_line=$(step_line "$file" "$WASMTIME_STEP_NAME")
   { [ -n "$export_line" ] && [ -n "$wasmtime_line" ] && [ "$export_line" -lt "$wasmtime_line" ]; } || { reason="workflow.step-order:export-not-before-wasmtime"; return 1; }
-  expect_contains '>> "$GITHUB_ENV"' "$file" 3 || return 1
+  expect_contains '>> "$GITHUB_ENV"' "$file" 6 || return 1
   export_step_check "$file" || return 1
-  expect_exact "        run: $REQUIRED_COMMAND" "$file" 1 || return 1
-  expect_exact "        uses: actions/checkout@$CHECKOUT_SHA" "$file" 1 || return 1
-  expect_exact "        uses: actions/upload-artifact@$UPLOAD_SHA" "$file" 1 || return 1
-  expect_exact '          persist-credentials: false' "$file" 1 || return 1
-  expect_exact '          fetch-depth: 0' "$file" 1 || return 1
-  expect_exact '          retention-days: 7' "$file" 1 || return 1
-  expect_exact '          if-no-files-found: error' "$file" 1 || return 1
-  expect_exact '        if: always()' "$file" 2 || return 1
+  expect_exact "        run: $REQUIRED_COMMAND_1" "$file" 1 || return 1
+  expect_exact "        run: $REQUIRED_COMMAND_2" "$file" 1 || return 1
+  expect_exact "        run: $COLLECT_COMMAND_1" "$file" 1 || return 1
+  expect_exact "        run: $COLLECT_COMMAND_2" "$file" 1 || return 1
+  expect_exact "        uses: actions/checkout@$CHECKOUT_SHA" "$file" 2 || return 1
+  expect_exact "        uses: actions/upload-artifact@$UPLOAD_SHA" "$file" 2 || return 1
+  expect_exact '          persist-credentials: false' "$file" 2 || return 1
+  expect_exact '          fetch-depth: 0' "$file" 2 || return 1
+  expect_exact '          retention-days: 7' "$file" 2 || return 1
+  expect_exact '          if-no-files-found: error' "$file" 2 || return 1
+  expect_exact '        if: always()' "$file" 4 || return 1
   if_count=$(count_contains 'if:' "$file")
-  [ "$if_count" -eq 2 ] || { reason="workflow.if-count:$if_count"; return 1; }
-  expect_contains 'actions/checkout@' "$file" 1 || return 1
-  expect_contains 'actions/upload-artifact@' "$file" 1 || return 1
-  expect_contains 'PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin' "$file" 1 || return 1
-  expect_contains "$LLVM_FORMULA_REF/Formula/l/llvm@21.rb" "$file" 1 || return 1
-  expect_contains "$LLVM_FORMULA_SHA" "$file" 1 || return 1
-  expect_contains "$LLVM_BOTTLE_SHA" "$file" 2 || return 1
-  expect_contains "$WASMTIME_URL" "$file" 1 || return 1
-  expect_contains "$WASMTIME_SHA" "$file" 1 || return 1
-  expect_contains "$WASMTIME_VERSION" "$file" 1 || return 1
-  expect_contains 'HOMEBREW_NO_AUTO_UPDATE: "1"' "$file" 1 || return 1
-  expect_contains 'brew list --versions zstd' "$file" 1 || return 1
-  expect_contains 'brew install --force-bottle' "$file" 1 || return 1
+  [ "$if_count" -eq 4 ] || { reason="workflow.if-count:$if_count"; return 1; }
+  expect_contains 'actions/checkout@' "$file" 2 || return 1
+  expect_contains 'actions/upload-artifact@' "$file" 2 || return 1
+  expect_contains 'PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin' "$file" 2 || return 1
+  expect_contains "$LLVM_FORMULA_REF/Formula/l/llvm@21.rb" "$file" 2 || return 1
+  expect_contains "$LLVM_FORMULA_SHA" "$file" 2 || return 1
+  expect_contains "$LLVM_BOTTLE_SHA" "$file" 4 || return 1
+  expect_contains "$WASMTIME_URL" "$file" 2 || return 1
+  expect_contains "$WASMTIME_SHA" "$file" 2 || return 1
+  expect_contains "$WASMTIME_VERSION" "$file" 2 || return 1
+  expect_contains 'HOMEBREW_NO_AUTO_UPDATE: "1"' "$file" 2 || return 1
+  expect_contains 'brew list --versions zstd' "$file" 2 || return 1
+  expect_contains 'brew install --force-bottle' "$file" 2 || return 1
   # Local trusted tap install path proven by hosted probe 2 (run 46769920283).
-  expect_exact '          brew tap-new --no-git superfriendo/local' "$file" 1 || return 1
-  expect_exact '          brew trust superfriendo/local' "$file" 1 || return 1
-  expect_exact '          tap_dir=$(brew --repository superfriendo/local)' "$file" 1 || return 1
-  expect_exact '          mkdir -p "$tap_dir/Formula"' "$file" 1 || return 1
-  expect_exact '          cp "$formula_path" "$tap_dir/Formula/llvm@21.rb"' "$file" 1 || return 1
-  expect_exact '          formula_ref=superfriendo/local/llvm@21' "$file" 1 || return 1
-  expect_exact '          bottle_cache=$(brew --cache --force-bottle "$formula_ref")' "$file" 1 || return 1
-  expect_exact '          brew install --force-bottle --formula "$formula_ref"' "$file" 1 || return 1
-  expect_contains 'brew tap' "$file" 1 || return 1
-  expect_contains 'brew trust' "$file" 1 || return 1
-  expect_contains 'brew --cache' "$file" 1 || return 1
-  expect_contains 'brew --repository' "$file" 1 || return 1
+  expect_exact '          brew tap-new --no-git superfriendo/local' "$file" 2 || return 1
+  expect_exact '          brew trust superfriendo/local' "$file" 2 || return 1
+  expect_exact '          tap_dir=$(brew --repository superfriendo/local)' "$file" 2 || return 1
+  expect_exact '          mkdir -p "$tap_dir/Formula"' "$file" 2 || return 1
+  expect_exact '          cp "$formula_path" "$tap_dir/Formula/llvm@21.rb"' "$file" 2 || return 1
+  expect_exact '          formula_ref=superfriendo/local/llvm@21' "$file" 2 || return 1
+  expect_exact '          bottle_cache=$(brew --cache --force-bottle "$formula_ref")' "$file" 2 || return 1
+  expect_exact '          brew install --force-bottle --formula "$formula_ref"' "$file" 2 || return 1
+  expect_contains 'brew tap' "$file" 2 || return 1
+  expect_contains 'brew trust' "$file" 2 || return 1
+  expect_contains 'brew --cache' "$file" 2 || return 1
+  expect_contains 'brew --repository' "$file" 2 || return 1
   expect_contains 'brew extract' "$file" 0 || return 1
-  expect_contains 'formula_path' "$file" 4 || return 1
-  expect_contains '"$formula_ref"' "$file" 2 || return 1
-  expect_contains 'pull_header' "$file" 4 || return 1
-  expect_contains 'LLVM-STEP:' "$file" 3 || return 1
-  expect_contains 'du -sk /opt/homebrew/Cellar/llvm@21 |' "$file" 1 || return 1
+  expect_contains 'formula_path' "$file" 8 || return 1
+  expect_contains '"$formula_ref"' "$file" 4 || return 1
+  expect_contains 'pull_header' "$file" 8 || return 1
+  expect_contains 'LLVM-STEP:' "$file" 6 || return 1
+  expect_contains 'du -sk /opt/homebrew/Cellar/llvm@21 |' "$file" 2 || return 1
   # Installed disk usage is measured WITHOUT following symlinks (the dereferencing form
   # counted 5,221,488 KB against a real 1,598,436 KB in hosted run 46772683523).
-  expect_exact '          installed_kb=$(/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 | /usr/bin/awk '"'"'{ print $1 }'"'"')' "$file" 1 || return 1
-  expect_exact '          case "$installed_kb" in '"''"'|*[!0-9]*) echo "ENV: cannot measure the pinned LLVM installation size" >&2; exit 2 ;; esac' "$file" 1 || return 1
+  expect_exact '          installed_kb=$(/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 | /usr/bin/awk '"'"'{ print $1 }'"'"')' "$file" 2 || return 1
+  expect_exact '          case "$installed_kb" in '"''"'|*[!0-9]*) echo "ENV: cannot measure the pinned LLVM installation size" >&2; exit 2 ;; esac' "$file" 2 || return 1
   expect_contains 'du -skL /opt/homebrew' "$file" 0 || return 1
-  expect_contains 'du -skL' "$file" 1 || return 1
-  expect_contains '/usr/bin/du ' "$file" 2 || return 1
+  expect_contains 'du -skL' "$file" 2 || return 1
+  expect_contains '/usr/bin/du ' "$file" 4 || return 1
   expect_contains 'du -sk -L' "$file" 0 || return 1
   expect_contains '--dereference' "$file" 0 || return 1
   expect_contains '/opt/homebrew/Cellar/llvm@21/' "$file" 0 || return 1
-  expect_contains 'case "$installed_kb" in' "$file" 1 || return 1
-  expect_exact '          set -eu' "$file" 3 || return 1
-  expect_contains 'set -' "$file" 3 || return 1
+  expect_contains 'case "$installed_kb" in' "$file" 2 || return 1
+  expect_exact '          set -eu' "$file" 6 || return 1
+  expect_contains 'set -' "$file" 6 || return 1
   expect_contains 'xtrace' "$file" 0 || return 1
   expect_contains '--verbose' "$file" 0 || return 1
   expect_contains '--trace' "$file" 0 || return 1
   llvm_order_check "$file" || return 1
-  expect_contains '--proto-redir' "$file" 4 || return 1
-  expect_contains '--disable' "$file" 4 || return 1
-  expect_contains '--retry 0' "$file" 4 || return 1
-  expect_contains 'ci-environment.sh --check' "$file" 1 || return 1
-  expect_contains 'ci-workflow.sh --collect-evidence' "$file" 1 || return 1
-  expect_contains 'ci-required-evidence' "$file" 4 || return 1
-  expect_contains 'CI_JOB_STATUS: ${{ job.status }}' "$file" 1 || return 1
-  job_count=$(awk '/^jobs:$/ { inside=1; next } inside && /^[^ ]/ { inside=0 } inside && /^  [^ ]+:$/ { n++ } END { print n + 0 }' "$file")
-  [ "$job_count" -eq 1 ] || { reason="workflow.job-count:$job_count"; return 1; }
+  expect_contains '--proto-redir' "$file" 8 || return 1
+  expect_contains '--disable' "$file" 8 || return 1
+  expect_contains '--retry 0' "$file" 8 || return 1
+  expect_contains 'ci-environment.sh --check' "$file" 2 || return 1
+  expect_contains 'ci-workflow.sh --collect-evidence' "$file" 2 || return 1
+  expect_contains 'ci-required-evidence' "$file" 8 || return 1
+  expect_contains 'ci-required-evidence-shard-1' "$file" 3 || return 1
+  expect_contains 'ci-required-evidence-shard-2' "$file" 3 || return 1
+  expect_contains 'CI_JOB_STATUS: ${{ job.status }}' "$file" 2 || return 1
   permission_count=$(awk '/^permissions:$/ { inside=1; next } inside && /^[^ ]/ { inside=0 } inside && /^  [a-z_]+: (read|write|none)$/ { n++ } END { print n + 0 }' "$file")
   [ "$permission_count" -eq 1 ] || { reason="workflow.permission-count:$permission_count"; return 1; }
 
@@ -431,6 +482,10 @@ authority_check() {
     'account_billing=unknown-accepted' \
     'artifact_retention_days=7' \
     'core_mutants_row_timeout_seconds=900' \
+    'required_jobs=2' \
+    'shard_count=2' \
+    'core_mutants_b_row_timeout_seconds=900' \
+    'shard_assignment=core-mutants:1,core-mutants-b:2' \
     "llvm_formula_ref=$LLVM_FORMULA_REF" \
     "llvm_formula_sha256=$LLVM_FORMULA_SHA" \
     "llvm_bottle_sha256=$LLVM_BOTTLE_SHA" \
@@ -538,10 +593,22 @@ execution_guard() {
 
 collect_evidence() {
   local target=${1:-${CI_EVIDENCE_DIR:-}} base run_count run_dir result_file file identity_path identity_tree identity_src identity_found
+  local shard=${3:-${CI_SHARD:-}} cmd shard_i shard_n identity_shard
   identity_tree=missing
   identity_found=yes
   [ -n "$target" ] || { reason=evidence.directory-unset; return 1; }
   case "$target" in /*) ;; *) reason=evidence.directory-not-absolute; return 1 ;; esac
+  cmd=$REQUIRED_COMMAND
+  shard_i=""; shard_n=""
+  if [ -n "$shard" ]; then
+    case "$shard" in */*) ;; *) reason="evidence.shard-field:$shard"; return 1 ;; esac
+    case "$shard" in *[!0-9/]*|/*|*/) reason="evidence.shard-field:$shard"; return 1 ;; esac
+    shard_i=${shard%%/*}; shard_n=${shard#*/}
+    case "$shard_i" in ''|*[!0-9]*|0|0[0-9]*) reason="evidence.shard-field:$shard"; return 1 ;; esac
+    case "$shard_n" in ''|*[!0-9]*|0|0[0-9]*) reason="evidence.shard-field:$shard"; return 1 ;; esac
+    [ "$shard_i" -le "$shard_n" ] || { reason="evidence.shard-field:$shard"; return 1; }
+    cmd=$(shard_command "$shard_i" "$shard_n")
+  fi
   mkdir -p "$target" || { reason=evidence.directory-create; return 1; }
   base=${2:-build/check}
   [ -d "$base" ] || base=""
@@ -557,9 +624,10 @@ collect_evidence() {
     echo "source_commit=${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo missing)}"
     echo "checked_out_commit=$(git rev-parse HEAD 2>/dev/null || echo missing)"
     echo "job_status=${CI_JOB_STATUS:-missing}"
-    echo "required_command=$REQUIRED_COMMAND"
+    echo "required_command=$cmd"
     echo 'required_invocations=1'
     echo 'hosted_evidence=yes'
+    [ -z "$shard" ] || echo "shard=$shard"
   } > "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
   if [ -n "$base" ]; then
     mkdir -p "$target/required" || { reason=evidence.copy-directory; return 1; }
@@ -578,17 +646,31 @@ collect_evidence() {
       fi
     done
     # scripts/check.sh keeps results under the run directory, but checks/identity-validate.sh
-    # writes the identity record one level up, next to work/ (the parent of CHECK_OUT). The
-    # selftest pins both source lines. No identity there means the evidence cannot name its tree.
-    identity_found=no
-    identity_src="$base/run-identity.txt"
-    if [ -f "$identity_src" ] && [ ! -L "$identity_src" ]; then
-      cp "$identity_src" "$target/required/run-identity.txt" || { reason=evidence.copy-identity; return 1; }
-      identity_path="$target/required/run-identity.txt"
-      identity_tree=$(sed -n 's/^source_tree_sha256=//p' "$identity_path")
-      identity_found=yes
+    # writes the identity record one level up, next to work/ (the parent of CHECK_OUT). Only the
+    # shard that owns identity-validate carries it (checks/dag.tsv `shard`); every other shard
+    # records identity=absent and source_tree_sha256=missing and does not fail.
+    identity_shard=1
+    if [ -n "$shard" ]; then
+      identity_shard=$(awk -F '\t' '$1 == "identity-validate" { print ($5 == "" ? 1 : $5) }' checks/dag.tsv)
+      case "$identity_shard" in ''|*[!0-9]*) identity_shard=1 ;; esac
     fi
-    [ "$run_count" -gt 0 ] || identity_found=yes
+    identity_found=no
+    if [ -z "$shard" ] || [ "$shard_i" = "$identity_shard" ]; then
+      identity_src="$base/run-identity.txt"
+      if [ -f "$identity_src" ] && [ ! -L "$identity_src" ]; then
+        cp "$identity_src" "$target/required/run-identity.txt" || { reason=evidence.copy-identity; return 1; }
+        identity_path="$target/required/run-identity.txt"
+        identity_tree=$(sed -n 's/^source_tree_sha256=//p' "$identity_path")
+        identity_found=yes
+      fi
+      [ "$run_count" -gt 0 ] || identity_found=yes
+      if [ -n "$shard" ] && [ "$identity_found" = yes ]; then
+        echo 'identity=present' >> "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
+      fi
+    else
+      identity_found=yes
+      echo 'identity=absent' >> "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
+    fi
     echo "required_result_dirs=$run_count" >> "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
     echo "source_tree_sha256=${identity_tree:-missing}" >> "$target/hosted.tsv" || { reason=evidence.manifest-write; return 1; }
   else
@@ -686,6 +768,209 @@ evidence_check() {
   echo "ci-workflow: retained required evidence is complete ($rows rows, all controls passed)"
 }
 
+# Merged shard evidence: the union of the per-shard artifacts must cover the stable required
+# inventory exactly once. Each artifact is one shard; the shard set is exactly {1/N..N/N}. This is
+# enforced by --selftest and a manual audit, not by a CI step (neither job runs --evidence-check
+# over both artifacts). A temp dir holds the derived assigned-id lists; it is removed on return.
+evidence_check_merged() {
+  local t
+  t=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ci-merged.XXXXXX") || { reason=evidence.shard-temp; return 1; }
+  if evidence_check_merged_inner "$t" "$@"; then
+    rm -rf "$t"
+    return 0
+  fi
+  rm -rf "$t"
+  return 1
+}
+
+evidence_check_merged_inner() {
+  local t=$1; shift
+  local n=$# i j k dir file shard shard_i shard_n tree c
+  local run_id run_attempt event workflow source_commit checked_out_commit
+  local shared_run_id="" shared_run_attempt="" shared_event="" shared_workflow="" shared_commit="" shared_checkout=""
+  local tok_shard tok_assigned tok_run tok_passed assigned_n rows passed aid pid pout pexit preason pctl
+  local identity_count identity_i identity_shard idfile identity_commit identity_tree current_tree
+  local -a dirs si sn commits trees
+  i=0
+  for dir in "$@"; do dirs[$i]=$dir; i=$((i+1)); done
+  n=$i
+  [ "$n" -gt 0 ] || { reason=evidence.shard-directory-missing; return 1; }
+
+  # Pass 1: each artifact's manifest, shard shape and the fields every artifact must share.
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    dir=${dirs[$i]}
+    [ -d "$dir" ] || { reason="evidence.shard-directory-missing:$dir"; return 1; }
+    file="$dir/hosted.tsv"
+    [ -f "$file" ] && [ ! -L "$file" ] || { reason="evidence.shard-manifest-missing:$dir"; return 1; }
+    record_field "$file" hosted_evidence yes || { reason="evidence.shard-not-hosted:$dir"; return 1; }
+    record_field "$file" required_invocations 1 || { reason="evidence.shard-invocation-count:$dir"; return 1; }
+    record_field "$file" required_result_dirs 1 || { reason="evidence.shard-result-dir-count:$dir"; return 1; }
+    record_field "$file" job_status success || { reason="evidence.shard-job-not-success:$dir"; return 1; }
+    shard=$(sed -n 's/^shard=//p' "$file")
+    printf '%s\n' "$shard" | grep -Eq '^[1-9][0-9]*/[1-9][0-9]*$' || { reason="evidence.shard-field:$dir:$shard"; return 1; }
+    shard_i=${shard%%/*}; shard_n=${shard#*/}
+    [ "$shard_i" -le "$shard_n" ] || { reason="evidence.shard-field:$dir:$shard"; return 1; }
+    si[$i]=$shard_i; sn[$i]=$shard_n
+    record_field "$file" job "$(shard_job_id "$shard_i")" || { reason="evidence.shard-job-mismatch:$dir"; return 1; }
+    record_field "$file" required_command "$(shard_command "$shard_i" "$shard_n")" || { reason="evidence.shard-command-mismatch:$dir"; return 1; }
+    run_id=$(sed -n 's/^run_id=//p' "$file")
+    record_field "$file" run_id "$run_id" || { reason="evidence.shard-manifest-field:$dir:run_id"; return 1; }
+    run_attempt=$(sed -n 's/^run_attempt=//p' "$file")
+    record_field "$file" run_attempt "$run_attempt" || { reason="evidence.shard-manifest-field:$dir:run_attempt"; return 1; }
+    event=$(sed -n 's/^event=//p' "$file")
+    record_field "$file" event "$event" || { reason="evidence.shard-manifest-field:$dir:event"; return 1; }
+    workflow=$(sed -n 's/^workflow=//p' "$file")
+    record_field "$file" workflow "$workflow" || { reason="evidence.shard-manifest-field:$dir:workflow"; return 1; }
+    source_commit=$(sed -n 's/^source_commit=//p' "$file")
+    record_field "$file" source_commit "$source_commit" || { reason="evidence.shard-manifest-field:$dir:source_commit"; return 1; }
+    checked_out_commit=$(sed -n 's/^checked_out_commit=//p' "$file")
+    record_field "$file" checked_out_commit "$checked_out_commit" || { reason="evidence.shard-manifest-field:$dir:checked_out_commit"; return 1; }
+    tree=$(sed -n 's/^source_tree_sha256=//p' "$file")
+    record_field "$file" source_tree_sha256 "$tree" || { reason="evidence.shard-manifest-field:$dir:source_tree_sha256"; return 1; }
+    printf '%s\n' "$run_id" | grep -Eq '^[0-9]+$' || { reason="evidence.shard-run-id:$dir"; return 1; }
+    printf '%s\n' "$run_attempt" | grep -Eq '^[1-9][0-9]*$' || { reason="evidence.shard-run-attempt:$dir"; return 1; }
+    case "$event" in push|pull_request|workflow_dispatch) ;; *) reason="evidence.shard-event:$dir"; return 1 ;; esac
+    printf '%s\n' "$source_commit" | grep -Eq '^[0-9a-f]{40}$' || { reason="evidence.shard-source-commit:$dir"; return 1; }
+    [ "$source_commit" = "$checked_out_commit" ] || { reason="evidence.shard-checkout-mismatch:$dir"; return 1; }
+    commits[$i]=$source_commit
+    trees[$i]=$tree
+    if [ "$i" -eq 0 ]; then
+      shared_run_id=$run_id; shared_run_attempt=$run_attempt; shared_event=$event
+      shared_workflow=$workflow; shared_commit=$source_commit; shared_checkout=$checked_out_commit
+    else
+      [ "$run_id" = "$shared_run_id" ] || { reason="evidence.shard-run-id-mismatch:$dir"; return 1; }
+      [ "$run_attempt" = "$shared_run_attempt" ] || { reason="evidence.shard-run-attempt-mismatch:$dir"; return 1; }
+      [ "$event" = "$shared_event" ] || { reason="evidence.shard-event-mismatch:$dir"; return 1; }
+      [ "$workflow" = "$shared_workflow" ] || { reason="evidence.shard-workflow-mismatch:$dir"; return 1; }
+      [ "$source_commit" = "$shared_commit" ] || { reason="evidence.shard-commit-mismatch:$dir"; return 1; }
+      [ "$checked_out_commit" = "$shared_checkout" ] || { reason="evidence.shard-checkout-mismatch:$dir"; return 1; }
+    fi
+    i=$((i+1))
+  done
+
+  # The denominator is the same for every artifact and the shard set is exactly {1/N..N/N}.
+  shard_n=${sn[0]}
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    [ "${sn[$i]}" = "$shard_n" ] || { reason="evidence.shard-set:mixed-denominator"; return 1; }
+    i=$((i+1))
+  done
+  [ "$n" -eq "$shard_n" ] || { reason="evidence.shard-set:artifacts=$n/want=$shard_n"; return 1; }
+  k=1
+  while [ "$k" -le "$shard_n" ]; do
+    c=0; i=0
+    while [ "$i" -lt "$n" ]; do [ "${si[$i]}" = "$k" ] && c=$((c+1)); i=$((i+1)); done
+    [ "$c" -eq 1 ] || { reason="evidence.shard-set:shard=$k/count=$c"; return 1; }
+    k=$((k+1))
+  done
+
+  # Assigned required ids per shard from the dag `shard` column; the union is the required inventory.
+  awk -F '\t' 'NR==FNR { if ($1 != "id" && $1 !~ /^#/ && NF) sh[$1] = ($5 == "" ? 1 : $5); next }
+    $1 != "id" && $1 !~ /^#/ && NF && $2 == "required" { print $1 "\t" (($1 in sh) ? sh[$1] : 1) }' \
+    checks/dag.tsv checks/inventory.tsv > "$t/inv-shards.tsv" || { reason=evidence.shard-inventory-read; return 1; }
+  awk -F '\t' -v n="$shard_n" '$2 < 1 || $2 > n { print $1 }' "$t/inv-shards.tsv" > "$t/out-of-range"
+  [ ! -s "$t/out-of-range" ] || { reason="evidence.shard-union:out-of-range"; return 1; }
+  k=1
+  while [ "$k" -le "$shard_n" ]; do
+    awk -F '\t' -v k="$k" '$2 == k { print $1 }' "$t/inv-shards.tsv" > "$t/assigned.$k"
+    k=$((k+1))
+  done
+  cat "$t"/assigned.* > "$t/assigned.all"
+  sort "$t/assigned.all" | uniq -d > "$t/dups"
+  [ ! -s "$t/dups" ] || { reason="evidence.shard-union:duplicate-assignment"; return 1; }
+  [ "$(grep -c . "$t/assigned.all")" -eq "$(grep -c . "$t/inv-shards.tsv")" ] || { reason="evidence.shard-union:coverage"; return 1; }
+  awk -F '\t' '{ print $1 }' "$t/inv-shards.tsv" | sort > "$t/required.ids"
+
+  # Pass 2: each artifact's results cover its assigned ids once and PASS; any other row is a
+  # required producer re-run and must PASS; the RUN-COMPLETE counts must match the observed rows.
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    dir=${dirs[$i]}; k=${si[$i]}
+    file="$dir/required/results.tsv"
+    [ -f "$file" ] && [ ! -L "$file" ] || { reason="evidence.shard-results-missing:$dir"; return 1; }
+    [ "$(awk -F ' ' '$1 == "RUN-COMPLETE" { c++ } END { print c + 0 }' "$file")" -eq 1 ] || { reason="evidence.shard-completion:$dir"; return 1; }
+    read -r tok_shard tok_assigned tok_run tok_passed <<EOR
+$(awk -F ' ' '$1 == "RUN-COMPLETE" { print $2, $3, $4, $5; exit }' "$file")
+EOR
+    [ "$tok_shard" = "shard=$k/$shard_n" ] || { reason="evidence.shard-completion-shard:$dir"; return 1; }
+    assigned_n=$(grep -c . "$t/assigned.$k")
+    [ "$tok_assigned" = "assigned=$assigned_n" ] || { reason="evidence.shard-assigned-count:$dir"; return 1; }
+    rows=$(awk -F '\t' 'NF == 8 && $1 !~ /^RUN-COMPLETE/ && $1 !~ /^#/ { n++ } END { print n + 0 }' "$file")
+    passed=$(awk -F '\t' 'NF == 8 && $1 !~ /^RUN-COMPLETE/ && $1 !~ /^#/ && $3 == "PASS" { n++ } END { print n + 0 }' "$file")
+    [ "$tok_run" = "run=$rows" ] || { reason="evidence.shard-run-count:$dir"; return 1; }
+    [ "$tok_passed" = "passed=$passed" ] || { reason="evidence.shard-passed-count:$dir"; return 1; }
+    [ "$passed" -eq "$rows" ] || { reason="evidence.shard-row-failed:$dir"; return 1; }
+    while IFS= read -r aid; do
+      [ -n "$aid" ] || continue
+      [ "$(awk -F '\t' -v id="$aid" 'NF == 8 && $2 == id { n++ } END { print n + 0 }' "$file")" -eq 1 ] || { reason="evidence.shard-row-missing:$dir:$aid"; return 1; }
+      [ "$(awk -F '\t' -v id="$aid" 'NF == 8 && $2 == id && $3 == "PASS" && $4 == 0 && $5 == "-" && $8 == "PASS" { print 1 }' "$file")" = 1 ] || { reason="evidence.shard-row-failed:$dir:$aid"; return 1; }
+    done < "$t/assigned.$k"
+    awk -F '\t' -v af="$t/assigned.$k" 'BEGIN { while ((getline l < af) > 0) a[l] = 1 }
+      NF == 8 && $1 !~ /^RUN-COMPLETE/ && $1 !~ /^#/ && !($2 in a) { print $2 "\t" $3 "\t" $4 "\t" $5 "\t" $8 }' "$file" > "$t/producers.$i"
+    while IFS="$TAB" read -r pid pout pexit preason pctl; do
+      [ -n "$pid" ] || continue
+      grep -qxF "$pid" "$t/required.ids" || { reason="evidence.shard-row-unlisted:$dir:$pid"; return 1; }
+      { [ "$pout" = PASS ] && [ "$pexit" = 0 ] && [ "$preason" = - ] && [ "$pctl" = PASS ]; } || { reason="evidence.shard-producer-failed:$dir:$pid"; return 1; }
+    done < "$t/producers.$i"
+    i=$((i+1))
+  done
+
+  # Exactly one artifact carries run-identity.txt, on the shard that owns identity-validate. It must
+  # name every artifact's commit and the current tree; an artifact that states a tree must match it.
+  identity_count=0; identity_i=0
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    dir=${dirs[$i]}
+    if [ -f "$dir/required/run-identity.txt" ] && [ ! -L "$dir/required/run-identity.txt" ]; then
+      identity_count=$((identity_count+1)); identity_i=$i
+    fi
+    i=$((i+1))
+  done
+  [ "$identity_count" -ne 0 ] || { reason="evidence.shard-identity-missing"; return 1; }
+  [ "$identity_count" -eq 1 ] || { reason="evidence.shard-identity-duplicate"; return 1; }
+  identity_shard=$(awk -F '\t' '$1 == "identity-validate" { print ($5 == "" ? 1 : $5) }' checks/dag.tsv)
+  case "$identity_shard" in ''|*[!0-9]*) identity_shard=1 ;; esac
+  [ "${si[$identity_i]}" = "$identity_shard" ] || { reason="evidence.shard-identity-source"; return 1; }
+  idfile="${dirs[$identity_i]}/required/run-identity.txt"
+  identity_commit=$(sed -n 's/^source_commit=//p' "$idfile")
+  identity_tree=$(sed -n 's/^source_tree_sha256=//p' "$idfile")
+  printf '%s\n' "$identity_commit" | grep -Eq '^[0-9a-f]{40}$' || { reason="evidence.shard-identity-commit"; return 1; }
+  printf '%s\n' "$identity_tree" | grep -Eq '^[0-9a-f]{64}$' || { reason="evidence.shard-identity-tree"; return 1; }
+  grep -Fxq 'worktree=clean' "$idfile" || { reason="evidence.shard-identity-worktree"; return 1; }
+  [ "$(shasum -a 256 checks/inventory.tsv | awk '{ print $1 }')" = "$(sed -n 's/^check_inventory_sha256=//p' "$idfile")" ] || { reason="evidence.shard-identity-inventory"; return 1; }
+  [ "$identity_commit" = "$shared_commit" ] || { reason="evidence.shard-identity-commit-mismatch"; return 1; }
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    [ "${commits[$i]}" = "$identity_commit" ] || { reason="evidence.shard-identity-commit-mismatch:${dirs[$i]}"; return 1; }
+    if [ "${trees[$i]}" != "missing" ] && [ "${trees[$i]}" != "$identity_tree" ]; then
+      reason="evidence.shard-identity-tree-mismatch:${dirs[$i]}"; return 1
+    fi
+    i=$((i+1))
+  done
+  current_tree=$(/bin/bash scripts/tree-hash.sh) || { reason=evidence.shard-current-tree; return 1; }
+  current_tree=${current_tree%% *}
+  [ "$current_tree" = "$identity_tree" ] || { reason="evidence.shard-identity-current-tree"; return 1; }
+  reason=""
+  echo "ci-workflow: retained shard evidence is complete ($n shards, union covers the required inventory once)"
+}
+
+# Dispatch: one unsharded artifact keeps the exact-coverage check; two or more (or one artifact
+# that declares shard=) go through the merged union check.
+evidence_check_all() {
+  local n=$EVIDENCE_COUNT first
+  [ "$n" -gt 0 ] || { reason=evidence.directory-missing; return 1; }
+  first=${EVIDENCE_DIRS[0]}
+  if [ "$n" -gt 1 ]; then
+    # More than one artifact is always the shard union; a non-shard artifact here is refused.
+    evidence_check_merged "${EVIDENCE_DIRS[@]}"
+  elif [ -f "$first/hosted.tsv" ] && grep -q '^shard=' "$first/hosted.tsv" 2>/dev/null; then
+    evidence_check_merged "$first"
+  else
+    evidence_check "$first"
+  fi
+}
+
 write_review_report() {
   local dir=${1:-build/check/ci-workflow}
   mkdir -p "$dir" || { reason=review-report-directory; return 1; }
@@ -694,9 +979,10 @@ write_review_report() {
     echo 'format=superfriendo-ci-review-v1'
     echo "workflow_sha256=$(shasum -a 256 "$WORKFLOW" | awk '{ print $1 }')"
     echo "inventory_sha256=$(shasum -a 256 checks/inventory.tsv | awk '{ print $1 }')"
-    echo "required_command=$REQUIRED_COMMAND"
-    echo 'required_command_count=1'
-    echo 'job_count=1'
+    echo "required_command_1=$REQUIRED_COMMAND_1"
+    echo "required_command_2=$REQUIRED_COMMAND_2"
+    echo 'required_command_count=2'
+    echo 'job_count=2'
     echo 'runner=macos-15'
     echo 'contents_permission=read'
     echo "checkout_action_sha=$CHECKOUT_SHA"
@@ -781,6 +1067,42 @@ make_fixture() {
   awk -F '\t' '$1 !~ /^#/ && $2 == "required" { printf "fixture\t%s\tPASS\t0\t-\t0\t0\tPASS\n", $1; n++ } END { printf "RUN-COMPLETE required=%d passed=%d\n", n, n }' checks/inventory.tsv > "$dest"
 }
 
+# Build one shard's results.tsv from the real dag plan: every SELECTED row PASS, then the honest
+# shard RUN-COMPLETE line. The assigned and run counts come from the plan, not from the fixture.
+make_shard_results() {  # DEST K N
+  local dest=$1 k=$2 n=$3 plan assigned run
+  plan=$(awk -v mode=plan -v lane=required -v inv=checks/inventory.tsv -v shard="$k" -v shards="$n" -f scripts/lib/dag.awk checks/dag.tsv) || return 1
+  case "$plan" in *"DAG E_"*) return 1 ;; esac
+  assigned=$(printf '%s\n' "$plan" | awk -F '\037' '$5 == 1 { n++ } END { print n + 0 }')
+  run=$(printf '%s\n' "$plan" | awk -F '\037' '$4 == 1 { n++ } END { print n + 0 }')
+  {
+    printf '%s\n' "$plan" | awk -F '\037' '$4 == 1 { printf "fixture\t%s\tPASS\t0\t-\t0\t0\tPASS\n", $1 }'
+    printf 'RUN-COMPLETE shard=%s/%s assigned=%s run=%s passed=%s\n' "$k" "$n" "$assigned" "$run" "$run"
+  } > "$dest"
+}
+
+# Build a directory shaped like one shard's scripts/check.sh output. Only the shard that owns
+# identity-validate writes the identity record (IDENTITY=no for every other shard).
+make_shard_layout() {  # BASE K N TREE COMMIT [IDENTITY]
+  local base=$1 k=$2 n=$3 tree=$4 commit=$5 ident=${6:-yes}
+  local run="20261202T000000Z-$k"
+  mkdir -p "$base/work" "$base/$run/logs" || return 1
+  : > "$base/.superfriendo-check-out"
+  make_shard_results "$base/$run/results.tsv" "$k" "$n" || return 1
+  echo 'fixture timing' > "$base/$run/timing.txt"
+  echo 'fixture reconcile' > "$base/$run/reconcile.txt"
+  echo 'fixture log' > "$base/$run/logs/row.log"
+  if [ "$ident" = yes ]; then
+    {
+      echo 'format=superfriendo-run-identity-v1'
+      echo "source_commit=$commit"
+      echo "source_tree_sha256=$tree"
+      echo 'worktree=clean'
+      echo "check_inventory_sha256=$(shasum -a 256 checks/inventory.tsv | awk '{ print $1 }')"
+    } > "$base/run-identity.txt"
+  fi
+}
+
 selftest() {
   local temp fixture expected_rows row_count exact_equal above result first_id first_line source_tree collect_head
   SELFTEST_TMP=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ci-selftest.XXXXXX") || { fail selftest-temp; return 1; }
@@ -791,15 +1113,29 @@ selftest() {
   timeout_allowed 240 "$LANE_TARGET_SECONDS" || { fail timeout-equality; return 1; }
   if timeout_allowed 241 "$LANE_TARGET_SECONDS"; then fail timeout-overrun; return 1; fi
 
-  awk -v command="        run: $REQUIRED_COMMAND" '{ print; if ($0 == command) print }' "$WORKFLOW" > "$temp/duplicate-command.yml"
+  awk -v command="        run: $REQUIRED_COMMAND_1" '{ print; if ($0 == command) print }' "$WORKFLOW" > "$temp/duplicate-command.yml"
   workflow_check "$temp/duplicate-command.yml" >/dev/null 2>&1 && { fail selftest-duplicate-command-passed; return 1; }
   case "$reason" in workflow.line-count:*) ;; *) fail selftest-duplicate-command-reason; return 1 ;; esac
   awk '/^  required:$/ { print; print "    if: false"; next } { print }' "$WORKFLOW" > "$temp/skipped-job.yml"
   workflow_check "$temp/skipped-job.yml" >/dev/null 2>&1 && { fail selftest-skipped-job-passed; return 1; }
-  [ "$reason" = workflow.if-count:3 ] || { fail selftest-skipped-job-reason; return 1; }
+  [ "$reason" = workflow.if-count:5 ] || { fail selftest-skipped-job-reason; return 1; }
   awk '/^  required:$/ { print; print "  extra:"; next } { print }' "$WORKFLOW" > "$temp/duplicate-job.yml"
   workflow_check "$temp/duplicate-job.yml" >/dev/null 2>&1 && { fail selftest-duplicate-job-passed; return 1; }
-  [ "$reason" = workflow.job-count:2 ] || { fail selftest-duplicate-job-reason; return 1; }
+  [ "$reason" = workflow.job-count:3 ] || { fail selftest-duplicate-job-reason; return 1; }
+  # Two-job shape: a one-job workflow refuses with the job-count reason; a lane command with the
+  # wrong or missing --shard and both jobs pinned to shard 1 each refuse.
+  awk '/^  required-shard-2:$/ { skip = 1; next } skip { next } { print }' "$WORKFLOW" > "$temp/one-job.yml"
+  workflow_check "$temp/one-job.yml" >/dev/null 2>&1 && { fail selftest-one-job-passed; return 1; }
+  [ "$reason" = workflow.job-count:1 ] || { fail selftest-one-job-reason; return 1; }
+  sed 's#--shard 1/2#--shard 2/2#g' "$WORKFLOW" > "$temp/wrong-shard.yml"
+  workflow_check "$temp/wrong-shard.yml" >/dev/null 2>&1 && { fail selftest-wrong-shard-passed; return 1; }
+  case "$reason" in workflow.line-count:*|workflow.fragment-count:*) ;; *) fail selftest-wrong-shard-reason; return 1 ;; esac
+  sed 's#--require-clean --shard 1/2#--require-clean#' "$WORKFLOW" > "$temp/missing-shard.yml"
+  workflow_check "$temp/missing-shard.yml" >/dev/null 2>&1 && { fail selftest-missing-shard-passed; return 1; }
+  case "$reason" in workflow.line-count:*|workflow.fragment-count:*) ;; *) fail selftest-missing-shard-reason; return 1 ;; esac
+  sed 's#--shard 2/2#--shard 1/2#g' "$WORKFLOW" > "$temp/both-shard-one.yml"
+  workflow_check "$temp/both-shard-one.yml" >/dev/null 2>&1 && { fail selftest-both-shard-one-passed; return 1; }
+  case "$reason" in workflow.line-count:*|workflow.fragment-count:*) ;; *) fail selftest-both-shard-one-reason; return 1 ;; esac
   awk '/^  contents: read$/ { print; print "  actions: read"; next } { print }' "$WORKFLOW" > "$temp/expanded-permissions.yml"
   workflow_check "$temp/expanded-permissions.yml" >/dev/null 2>&1 && { fail selftest-expanded-permissions-passed; return 1; }
   [ "$reason" = workflow.permission-count:2 ] || { fail selftest-expanded-permissions-reason; return 1; }
@@ -840,15 +1176,15 @@ selftest() {
   case "$reason" in workflow.fragment-count:*) ;; *) fail selftest-wrong-wasmtime-pin-reason; return 1 ;; esac
 
   # Enforced step caps: old four-minute value, 11 minutes and swapped caps each refuse.
-  awk '/^      - name: Run the required lane once$/ { lane=1 } lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 4"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-old-cap.yml"
+  awk '/^      - name: Run the required lane \(shard 1 of 2\)$/ { lane=1 } lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 4"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-old-cap.yml"
   workflow_check "$temp/lane-old-cap.yml" >/dev/null 2>&1 && { fail selftest-lane-old-cap-passed; return 1; }
   case "$reason" in workflow.line-count:*|workflow.step-timeout:*) ;; *) fail selftest-lane-old-cap-reason; return 1 ;; esac
-  awk '/^      - name: Run the required lane once$/ { lane=1 } lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 21"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-cap-11.yml"
+  awk '/^      - name: Run the required lane \(shard 1 of 2\)$/ { lane=1 } lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 21"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-cap-11.yml"
   workflow_check "$temp/lane-cap-11.yml" >/dev/null 2>&1 && { fail selftest-lane-cap-11-passed; return 1; }
   case "$reason" in workflow.line-count:*|workflow.step-timeout:*) ;; *) fail selftest-lane-cap-11-reason; return 1 ;; esac
   awk '
-    /^      - name: Install the pinned Wasmtime release$/ { wasm=1 }
-    /^      - name: Run the required lane once$/ { lane=1 }
+    /^      - name: Install the pinned Wasmtime release$/ { wc++; if (wc == 1) wasm = 1 }
+    /^      - name: Run the required lane \(shard 1 of 2\)$/ { lane=1 }
     wasm && $0 == "        timeout-minutes: 2" { print "        timeout-minutes: 20"; wasm=0; next }
     lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 2"; lane=0; next }
     { print }' "$WORKFLOW" > "$temp/swapped-caps.yml"
@@ -959,6 +1295,10 @@ selftest() {
     echo 'account_billing=unknown-accepted'
     echo 'artifact_retention_days=7'
     echo 'core_mutants_row_timeout_seconds=900'
+    echo 'required_jobs=2'
+    echo 'shard_count=2'
+    echo 'core_mutants_b_row_timeout_seconds=900'
+    echo 'shard_assignment=core-mutants:1,core-mutants-b:2'
     echo "llvm_formula_ref=$LLVM_FORMULA_REF"
     echo "llvm_formula_sha256=$LLVM_FORMULA_SHA"
     echo "llvm_bottle_sha256=$LLVM_BOTTLE_SHA"
@@ -1055,6 +1395,18 @@ selftest() {
   sed 's/^core_mutants_row_timeout_seconds=.*/core_mutants_row_timeout_seconds=600/' "$temp/authority/g5.tsv" > "$temp/authority/g5-mutants-timeout.tsv"
   if authority_check "$temp/authority/g5-mutants-timeout.tsv" "$temp/authority/windows.tsv"; then fail selftest-mutants-timeout-passed; return 1; fi
   [ "$reason" = authority.g5-scope-mismatch ] || { fail selftest-mutants-timeout-reason; return 1; }
+  # Shard fields: each new required_jobs/shard_count/core_mutants_b_row_timeout_seconds/
+  # shard_assignment line has a drift control.
+  for drift in \
+    'required_jobs=3' \
+    'shard_count=1' \
+    'core_mutants_b_row_timeout_seconds=600' \
+    'shard_assignment=core-mutants:1'; do
+    key=${drift%%=*}
+    sed "s/^$key=.*/$drift/" "$temp/authority/g5.tsv" > "$temp/authority/g5-shard-$key.tsv"
+    if authority_check "$temp/authority/g5-shard-$key.tsv" "$temp/authority/windows.tsv"; then fail "selftest-shard-$key-passed"; return 1; fi
+    [ "$reason" = authority.g5-scope-mismatch ] || { fail "selftest-shard-$key-reason"; return 1; }
+  done
   sed 's/^runtime_window_sequence=.*/runtime_window_sequence=1/' "$temp/authority/g5.tsv" > "$temp/authority/g5-seq1.tsv"
   if authority_check "$temp/authority/g5-seq1.tsv" "$temp/authority/windows.tsv"; then fail selftest-seq-mismatch-passed; return 1; fi
   [ "$reason" = authority.window-sequence-mismatch ] || { fail selftest-seq-mismatch-reason; return 1; }
@@ -1256,6 +1608,74 @@ selftest() {
   collect_evidence "$temp/c9" "$temp/layout-idtree" >/dev/null 2>&1 || { fail selftest-collect-idtree-collect; return 1; }
   evidence_check "$temp/c9" >/dev/null 2>&1 && { fail selftest-collect-idtree-passed; return 1; }
   [ "$reason" = evidence.source-tree-mismatch ] || { fail selftest-collect-idtree-reason; return 1; }
+  # 8. Shard mode: shard 1 owns the identity record (identity=present, the tree) and names its
+  #    shard command; shard 2 has no identity and records identity=absent without failing.
+  GITHUB_JOB=required
+  collect_evidence "$temp/s1" "$temp/layout" 1/2 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-collect-shard1:$reason" >&2; return 1; }
+  grep -Fxq 'shard=1/2' "$temp/s1/hosted.tsv" || { fail selftest-collect-shard1-field; return 1; }
+  grep -Fxq "required_command=$REQUIRED_COMMAND_1" "$temp/s1/hosted.tsv" || { fail selftest-collect-shard1-command; return 1; }
+  grep -Fxq 'identity=present' "$temp/s1/hosted.tsv" || { fail selftest-collect-shard1-identity; return 1; }
+  grep -Fxq "source_tree_sha256=$source_tree" "$temp/s1/hosted.tsv" || { fail selftest-collect-shard1-tree; return 1; }
+  cp -R "$temp/layout" "$temp/layout-noid2"
+  rm -f "$temp/layout-noid2/run-identity.txt"
+  GITHUB_JOB=required-shard-2
+  collect_evidence "$temp/s2" "$temp/layout-noid2" 2/2 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-collect-shard2:$reason" >&2; return 1; }
+  grep -Fxq 'shard=2/2' "$temp/s2/hosted.tsv" || { fail selftest-collect-shard2-field; return 1; }
+  grep -Fxq "required_command=$REQUIRED_COMMAND_2" "$temp/s2/hosted.tsv" || { fail selftest-collect-shard2-command; return 1; }
+  grep -Fxq 'identity=absent' "$temp/s2/hosted.tsv" || { fail selftest-collect-shard2-identity; return 1; }
+  grep -Fxq 'source_tree_sha256=missing' "$temp/s2/hosted.tsv" || { fail selftest-collect-shard2-tree; return 1; }
+  # 9. Merged two-shard evidence: both shard artifacts together cover the required inventory
+  #    exactly once, and each refusal below is a distinct negative control.
+  make_shard_layout "$temp/shard1" 1 2 "$source_tree" "$collect_head" yes || { fail selftest-shard-layout; return 1; }
+  make_shard_layout "$temp/shard2" 2 2 "$source_tree" "$collect_head" no || { fail selftest-shard-layout; return 1; }
+  GITHUB_JOB=required
+  collect_evidence "$temp/ev1" "$temp/shard1" 1/2 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-shard-collect1:$reason" >&2; return 1; }
+  GITHUB_JOB=required-shard-2
+  collect_evidence "$temp/ev2" "$temp/shard2" 2/2 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-shard-collect2:$reason" >&2; return 1; }
+  evidence_check_merged "$temp/ev1" "$temp/ev2" >/dev/null || { echo "FAIL-REASON: ci.selftest-shard-positive:$reason" >&2; return 1; }
+  # The --evidence-check dispatch accepts a set of shard artifacts and routes to the union check.
+  EVIDENCE_DIRS=("$temp/ev1" "$temp/ev2"); EVIDENCE_COUNT=2
+  evidence_check_all >/dev/null || { echo "FAIL-REASON: ci.selftest-shard-dispatch:$reason" >&2; return 1; }
+  # a missing shard artifact
+  evidence_check_merged "$temp/ev1" >/dev/null 2>&1 && { fail selftest-shard-missing-artifact-passed; return 1; }
+  case "$reason" in evidence.shard-set:*) ;; *) fail selftest-shard-missing-artifact-reason; return 1 ;; esac
+  # a row missing from its assigned shard artifact (drop core-mutants-b and keep the counts honest)
+  cp -R "$temp/ev2" "$temp/ev2-missing"
+  awk -F '\t' '
+    /^RUN-COMPLETE/ { next }
+    $2 == "core-mutants-b" { next }
+    { print }
+    END { print "RUN-COMPLETE shard=2/2 assigned=1 run=1 passed=1" }
+  ' "$temp/ev2/required/results.tsv" > "$temp/ev2-missing/required/results.tmp"
+  mv "$temp/ev2-missing/required/results.tmp" "$temp/ev2-missing/required/results.tsv"
+  evidence_check_merged "$temp/ev1" "$temp/ev2-missing" >/dev/null 2>&1 && { fail selftest-shard-missing-row-passed; return 1; }
+  case "$reason" in evidence.shard-row-missing:*|evidence.shard-run-count:*|evidence.shard-passed-count:*) ;; *) fail selftest-shard-missing-row-reason; return 1 ;; esac
+  # a failed producer re-run (s0-source is a producer in shard 2, not assigned there)
+  cp -R "$temp/ev2" "$temp/ev2-producer"
+  awk -F '\t' -v OFS='\t' '
+    /^RUN-COMPLETE/ { print "RUN-COMPLETE shard=2/2 assigned=1 run=2 passed=1"; next }
+    $2 == "s0-source" { $3="FAIL"; $4="1"; $5="fixture.failure"; $8="FAIL" }
+    { print }
+  ' "$temp/ev2/required/results.tsv" > "$temp/ev2-producer/required/results.tsv"
+  evidence_check_merged "$temp/ev1" "$temp/ev2-producer" >/dev/null 2>&1 && { fail selftest-shard-producer-passed; return 1; }
+  case "$reason" in evidence.shard-row-failed:*|evidence.shard-producer-failed:*) ;; *) fail selftest-shard-producer-reason; return 1 ;; esac
+  # a missing identity record
+  cp -R "$temp/ev1" "$temp/ev1-noid"
+  rm -f "$temp/ev1-noid/required/run-identity.txt"
+  evidence_check_merged "$temp/ev1-noid" "$temp/ev2" >/dev/null 2>&1 && { fail selftest-shard-noid-passed; return 1; }
+  [ "$reason" = evidence.shard-identity-missing ] || { fail selftest-shard-noid-reason; return 1; }
+  # a duplicated identity record
+  cp -R "$temp/ev2" "$temp/ev2-dup"
+  cp "$temp/ev1/required/run-identity.txt" "$temp/ev2-dup/required/run-identity.txt"
+  evidence_check_merged "$temp/ev1" "$temp/ev2-dup" >/dev/null 2>&1 && { fail selftest-shard-dup-identity-passed; return 1; }
+  [ "$reason" = evidence.shard-identity-duplicate ] || { fail selftest-shard-dup-identity-reason; return 1; }
+  # mismatched shard identities (the identity names a commit no artifact shares)
+  cp -R "$temp/ev1" "$temp/ev1-mismatch"
+  sed 's/^source_commit=.*/source_commit=3333333333333333333333333333333333333333/' \
+    "$temp/ev1/required/run-identity.txt" > "$temp/ev1-mismatch/required/identity.tmp"
+  mv "$temp/ev1-mismatch/required/identity.tmp" "$temp/ev1-mismatch/required/run-identity.txt"
+  evidence_check_merged "$temp/ev1-mismatch" "$temp/ev2" >/dev/null 2>&1 && { fail selftest-shard-identity-mismatch-passed; return 1; }
+  case "$reason" in evidence.shard-identity-commit-mismatch*) ;; *) fail selftest-shard-identity-mismatch-reason; return 1 ;; esac
   unset GITHUB_RUN_ID GITHUB_RUN_ATTEMPT GITHUB_EVENT_NAME GITHUB_WORKFLOW GITHUB_JOB RUNNER_OS RUNNER_ARCH GITHUB_SHA CI_JOB_STATUS CI_ENV_REPORT
 
   # Layout pins: the runner and the identity row still write where the collector reads. A mutated
@@ -1275,14 +1695,20 @@ selftest() {
 
 MODE=""
 EVIDENCE_DIR="${CI_EVIDENCE_DIR:-}"
+SHARD_ARG="${CI_SHARD:-}"
+EVIDENCE_DIRS=() EVIDENCE_COUNT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --selftest|--authority-check|--execute-approved|--evidence-check|--collect-evidence)
       [ -z "$MODE" ] || usage; MODE=$1; shift ;;
-    --evidence-dir) [ $# -ge 2 ] || usage; EVIDENCE_DIR=$2; shift 2 ;;
+    --evidence-dir)
+      [ $# -ge 2 ] || usage
+      EVIDENCE_DIRS[$EVIDENCE_COUNT]=$2; EVIDENCE_COUNT=$((EVIDENCE_COUNT + 1)); EVIDENCE_DIR=$2; shift 2 ;;
+    --shard) [ $# -ge 2 ] || usage; SHARD_ARG=$2; shift 2 ;;
     *) usage ;;
   esac
 done
+if [ "$EVIDENCE_COUNT" -eq 0 ] && [ -n "$EVIDENCE_DIR" ]; then EVIDENCE_DIRS[0]="$EVIDENCE_DIR"; EVIDENCE_COUNT=1; fi
 case "$MODE" in
   --selftest) selftest ;;
   --authority-check)
@@ -1295,10 +1721,10 @@ case "$MODE" in
     exit 1
     ;;
   --evidence-check)
-    if evidence_check "$EVIDENCE_DIR"; then exit 0; else echo "FAIL-REASON: ci.$reason" >&2; exit 1; fi
+    if evidence_check_all; then exit 0; else echo "FAIL-REASON: ci.$reason" >&2; exit 1; fi
     ;;
   --collect-evidence)
-    if collect_evidence "$EVIDENCE_DIR"; then exit 0; else echo "FAIL-REASON: ci.$reason" >&2; exit 1; fi
+    if collect_evidence "$EVIDENCE_DIR" "" "$SHARD_ARG"; then exit 0; else echo "FAIL-REASON: ci.$reason" >&2; exit 1; fi
     ;;
   *) usage ;;
 esac
