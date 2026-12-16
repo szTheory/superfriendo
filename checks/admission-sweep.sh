@@ -21,8 +21,11 @@
 # with the tool's table in both directions (admission.completeness), and the five class names, three stage names and
 # the three source words declared, inferred, none must appear in docs/admission.md (admission.doc). A mismatched line
 # prints admission.class-mismatch or admission.stage-mismatch; a tool failure prints admission.run.
-# `--control` runs the non-power-of-two case with its expected class altered to region and requires the
-# comparison to fail: it prints FAIL-REASON: admission.taxonomy-control and exits 1.
+# `--control` runs the pass-7fd6.sfc cartridge image (real class=cartridge reason=snes.cartridge-unsupported)
+# with its expected class altered to content-size reason=snes.size-over-cap and requires the comparison to fail
+# with FAIL-REASON: admission.class-mismatch, so a bare non-zero exit is not detection. It prints
+# FAIL-REASON: admission.taxonomy-control-detected and exits 1 when the altered class is detected as a class
+# mismatch, and FAIL-REASON: admission.taxonomy-control-missed (also exit 1) otherwise.
 # Needs CHECK_OUT/consumer-build/superfriendo-admit and the five images under
 # CHECK_OUT/fixtures/s0-source/run-a (exit 2 otherwise). The tool reads only the files given to it,
 # prints no path and writes nothing; this script writes only its own mktemp directory. Never enables
@@ -115,14 +118,21 @@ printf '\001' | dd of="$T/pass-7fd6.sfc" bs=1 seek=$((0x7FD6)) conv=notrunc 2>/d
 printf '\002' | dd of="$T/pass-7fd9.sfc" bs=1 seek=$((0x7FD9)) conv=notrunc 2>/dev/null || exit 2
 
 if [ "$CONTROL" = 1 ]; then
-  # The non-power-of-two image really is class=size; an expectation of region must be detected as a mismatch.
-  if check_line "$FIXDIR/diag-s0-nonpow2.sfc" \
-      "ADMIT profile=s0-ntsc-lorom class=region reason=snes.size-not-power-of-two stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" \
+  # The cartridge image (pass-7fd6.sfc, 0x7FD6 = 0x01) really is class=cartridge reason=snes.cartridge-unsupported;
+  # an expectation altered to class=content-size reason=snes.size-over-cap must be detected as a class mismatch.
+  # Detection requires FAIL-REASON: admission.class-mismatch with the actual class in the message, so a bare
+  # non-zero exit (a tool crash, a wrong reason, a stage mismatch) is not detection.
+  if check_line "$T/pass-7fd6.sfc" \
+      "ADMIT profile=s0-ntsc-lorom class=content-size reason=snes.size-over-cap stage=refused-at-load admitted=none fallback=none mapping=none region=none size=none" \
       > "$T/control.out" 2>&1; then
-    echo "FAIL-REASON: admission.taxonomy-control the altered non-power-of-two class was not detected"
+    echo "FAIL-REASON: admission.taxonomy-control-missed the altered cartridge class was not detected"
     exit 1
   fi
-  echo "FAIL-REASON: admission.taxonomy-control the altered non-power-of-two class (region) was detected as a mismatch"
+  if ! grep -q '^FAIL-REASON: admission.class-mismatch' "$T/control.out"; then
+    echo "FAIL-REASON: admission.taxonomy-control-missed the rejection was not admission.class-mismatch"
+    exit 1
+  fi
+  echo "FAIL-REASON: admission.taxonomy-control-detected the altered cartridge class (content-size) was detected as a class mismatch"
   exit 1
 fi
 
