@@ -1311,7 +1311,7 @@ boundary invariants that settle establishes (event cursor and audio clock equal 
 | PPU | fixed[3], m7sel, m7[4], m7x, m7y, m7hofs, m7vofs, m7_latch | 31, 0xFF, 0xFFFF, 0x1FFF each, 0xFF | S:546-551 |
 | PPU | snes_ppu_mosaic | at most 0xFF (a `$2106` write stores the 8-bit data byte; bit 4-7 are the block size and bits 0-2 the per-layer enable) | S:807 ($2106 arm), 1084 |
 | PPU | snes_ppu_bg4sc | at most 0xFF (a `$210A` write stores the 8-bit data byte; bits 7-2 map base, bits 1-0 map size) | S:snes_ppu_write ($210A arm), snes_m0_bg_pixel |
-| PPU | snes_ppu_stat | at most 0x3FF (bit 0 time_over, bit 1 range_over, bit 2 oam_prio_enable, bits 10:3 oam_prio_base 0..127) | S:snes_ppu_write ($2103 arm), snes_obj_line |
+| PPU | snes_ppu_stat | at most 0x3FF (bit 0 time_over, bit 1 range_over, bit 2 oam_prio_enable, bits 9:3 oam_prio_base 0..127, bit 10 always 0) | S:snes_ppu_write ($2103 arm), snes_obj_line |
 | PPU | wrmpya, wrdiv, rddiv, rdmpy | 0xFF, 0xFFFF, 0xFFFF, 0xFFFF | S:555 |
 | DMA | snes_dma_regs (88 words) | each at most 0xFF | S:1274 (data and 0xFF), 1123, 1185 |
 | DMA | pending_mask, active, channel, pattern_index | at most 0xFF, 1, 8, 3 | S:1270, 1735, 1721-1727, 1824 |

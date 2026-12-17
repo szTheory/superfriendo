@@ -390,7 +390,7 @@ typedef struct superfriendo_core_sys {
    * reserved scalar for Phase 61 to rename to snes_ppu_beam. */
   uint32_t snes_hdma_reserved;
   uint32_t snes_ppu_stat; /* STAT77: bit 0 time_over, bit 1 range_over, bit 2 oam_prio_enable,
-                           * bits 10:3 oam_prio_base 0..127; produced in Phase 60, read through $213E in Phase 61 */
+                           * bits 9:3 oam_prio_base 0..127 (bit 10 is always 0); produced in Phase 60, read through $213E in Phase 61 */
   uint8_t snes_oam[SUPERFRIENDO_SNES_OAM_BYTES];
   uint8_t snes_work_frame[SUPERFRIENDO_SNES_FRAME_BYTES];
   uint8_t snes_line_obj_color[256];

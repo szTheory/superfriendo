@@ -1114,7 +1114,8 @@ static void snes_m7_write(superfriendo_core_sys *s, uint32_t reg, uint32_t d) {
 }
 
 /* STAT77 fields produced by the OBJ line scan (Phase 60 plan 02): bit 0 time_over, bit 1 range_over,
- * bit 2 oam_prio_enable, bits 10:3 oam_prio_base. SNES_OBJ_TIME_LIMIT is the per-line 34-tile time-over budget. */
+ * bit 2 oam_prio_enable, bits 9:3 oam_prio_base 0..127 (bit 10 is always 0). SNES_OBJ_TIME_LIMIT is the per-line
+ * 34-tile time-over budget. */
 #define SNES_PPU_STAT_TIME_OVER 1u
 #define SNES_PPU_STAT_RANGE_OVER 2u
 #define SNES_PPU_STAT_PRIO_ENABLE 4u
