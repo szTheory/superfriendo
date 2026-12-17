@@ -840,3 +840,104 @@ static void case_ppu_mode5_color_math(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-17: Mode 5 mosaic in the source-column domain ----
+ * Documented basis (snes.nesdev.org/wiki/PPU_registers; snes.nesdev.org/wiki/Backgrounds; plan 58-CONTEXT D-11):
+ * $2106 bits 7-4 are the block size minus one (1 = 2x2 ... 2 = 3x3), bits 0-2 enable BG1-BG3. Modes 5 and 6 are
+ * forced hires: model column x is hires column x, the source column is x>>1, even = sub and odd = main. The block
+ * size is in source pixels, so a size-N block is N source columns = 2N hires columns and N source lines tall, with
+ * the same screen-anchored grid (origin = v - v % N) evaluated on the source column; the window gate stays at the
+ * actual pixel. Mode 5 enables BG1 mosaic with bit 0 and BG2 mosaic with bit 1. OBJ is never mosaicked (no OBJ in
+ * Mode 5 this phase). The hardware large-N mosaic table variant and hardware block timing are not tested.
+ *
+ * Scene: BGMODE=$05, TM=$01 (BG1 main), TS=$02 (BG2 sub), BG1SC=$00, BG2SC=$04, BG12NBA=$32 (BG1 4bpp characters
+ * at $4000, BG2 2bpp at $6000), all scroll zero. The fixture holds one per-pixel-column gradient tile per depth:
+ * 4bpp pixel = (1 + column + row) mod 16 and 2bpp pixel = (1 + column + row) mod 4. BG1 row 0 and BG2 row 0 are
+ * uniform maps of entry 0x0001.
+ *
+ * Hand derivation (main parity odd, source = x>>1; the fetch is the block origin in the source column/row):
+ *   $2106 = 0x11 (size 2, BG1): (3,0) source 1 origin (0,0) -> BG1 col 0 row 0 -> pixel 1 RED; (5,0) source 2
+ *     origin (2,0) -> col 2 row 0 -> pixel 3 BLUE (the second block starts at source column 2).
+ *   Vertical path: (3,3) origin row 2 -> col 0 row 2 -> pixel 3 BLUE; (3,5) origin row 4 -> col 0 row 4 -> pixel 5
+ *     MAGENTA.
+ * Pre-fix (fetch at the actual source column/row): (3,0) reads col 1 -> pixel 2 GREEN and (3,3) reads col 1 row 3 ->
+ *   pixel 5 MAGENTA, so both named pixels fail before the source-domain origin exists.
+ * Control 1 ($2106 = 0x10, BG1 disabled -> no mosaic): (3,0) fetches col 1 -> pixel 2 GREEN.
+ * Control 2 ($2106 = 0x21, size 3): (3,3) origin row 3 -> col 0 row 3 -> pixel 4 YELLOW and (3,5) origin row 3 ->
+ *   YELLOW, so both vertical probes fall in the first block.
+ * Control 3 (BG2 sub, $2106 = 0x12 size 2 bit 1): (2,0) source 1 even origin (0,0) -> 2bpp col 0 row 0 -> pixel 1 ->
+ *   CGRAM 1 RED; with $2106 = 0x10 (BG2 disabled) it fetches col 1 -> pixel 2 -> CGRAM 2 GREEN.
+ */
+static void case_ppu_mode5_mosaic(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x05u, 0x01u, 0x00u, 0x04u, 0x32u, "ppu-modes56-mosaic", &image);
+  superfriendo_core_sys *s = &snes->state;
+  pw(s, 0x2Du, 0x02u); /* TS: BG2 on the subscreen (the even hires pixel) */
+  ppu_map_fill(s, 0x0000u, 0x0001u, 32u); /* BG1 row 0: tile 1 palette 0 (main) */
+  ppu_map_fill(s, 0x0400u, 0x0001u, 32u); /* BG2 row 0: tile 1 palette 0 (sub) */
+  ppu234_mosaic_apply(s, 0x01u, 0x11u, 0u);
+  CHECK(s->snes_ppu_mosaic == 0x11u);
+  CHECK(ppu_pixel(s, 3u, 0u) == COL_RED);    /* source 1 origin 0 -> col 0 -> pixel 1 */
+  CHECK(ppu_pixel(s, 5u, 0u) == COL_BLUE);   /* source 2 origin 2 -> col 2 -> pixel 3 */
+  CHECK(ppu_pixel(s, 3u, 3u) == COL_BLUE);   /* origin row 2 -> col 0 row 2 -> pixel 3 */
+  CHECK(ppu_pixel(s, 3u, 5u) == COL_MAGENTA); /* origin row 4 -> col 0 row 4 -> pixel 5 */
+  /* Control 1: BG1 disabled -> no mosaic; (3,0) fetches the actual source column 1 -> pixel 2. */
+  ppu234_mosaic_apply(s, 0x01u, 0x10u, 0u);
+  CHECK(ppu_pixel(s, 3u, 0u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 3u, 0u) != COL_RED);
+  /* Control 2: size 3 -> both vertical probes fall in the first block (origin row 3 -> pixel 4). */
+  ppu234_mosaic_apply(s, 0x01u, 0x21u, 0u);
+  CHECK(s->snes_ppu_mosaic == 0x21u);
+  CHECK(ppu_pixel(s, 3u, 3u) == COL_YELLOW);
+  CHECK(ppu_pixel(s, 3u, 5u) == COL_YELLOW);
+  /* Control 3: BG2 sub mosaic (bit 1). The even pixel follows the same source block. */
+  ppu234_mosaic_apply(s, 0x01u, 0x12u, 0u);
+  CHECK(ppu_pixel(s, 2u, 0u) == COL_RED); /* source 1 even origin 0 -> 2bpp col 0 -> pixel 1 */
+  ppu234_mosaic_apply(s, 0x01u, 0x10u, 0u);
+  CHECK(ppu_pixel(s, 2u, 0u) == COL_GREEN); /* BG2 disabled -> actual col 1 -> pixel 2 */
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-17: Mode 6 mosaic in the source-column domain ----
+ * Same rule as ppu.mode5-mosaic (see its comment) with Mode 6's single BG1 layer. BGMODE=$06, TM=$01, TS=$00 (the
+ * case asserts only the main/odd pixel), BG1SC=$00, BG3SC=$08 (the BG3 OPT table at word $0800 is left zero, so no
+ * OPT override and the case isolates the mosaic rule), BG12NBA=$32 (BG1 4bpp characters at $4000), all scroll zero.
+ * The fixture holds the same per-pixel-column 4bpp gradient tile 1; BG1 row 0 is a uniform map of entry 0x0001.
+ *
+ * Hand derivation (odd source = x>>1; fetch = block origin in the source column/row):
+ *   $2106 = 0x11 (size 2, BG1): (3,0) source 1 origin (0,0) -> col 0 row 0 -> pixel 1 RED; (5,0) source 2 origin
+ *     (2,0) -> col 2 row 0 -> pixel 3 BLUE.
+ *   Vertical path: (3,3) origin row 2 -> col 0 row 2 -> pixel 3 BLUE; (3,5) origin row 4 -> col 0 row 4 -> pixel 5
+ *     MAGENTA.
+ * Pre-fix (fetch at the actual source column/row): (3,0) reads col 1 -> pixel 2 GREEN and (3,3) reads col 1 row 3 ->
+ *   pixel 5 MAGENTA, so both named pixels fail before the source-domain origin exists.
+ * Control 1 ($2106 = 0x10, BG1 disabled -> no mosaic): (3,0) fetches col 1 -> GREEN.
+ * Control 2 ($2106 = 0x21, size 3): (3,3) origin row 3 -> pixel 4 YELLOW and (3,5) origin row 3 -> YELLOW.
+ */
+static void case_ppu_mode6_mosaic(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x06u, 0x01u, 0x00u, 0x04u, 0x32u, "ppu-modes56-mosaic", &image);
+  superfriendo_core_sys *s = &snes->state;
+  pw(s, 0x09u, 0x08u); /* BG3 map at word $0800: the OPT table, left zero */
+  ppu_map_fill(s, 0x0000u, 0x0001u, 32u); /* BG1 row 0: tile 1 palette 0 */
+  ppu234_mosaic_apply(s, 0x01u, 0x11u, 0u);
+  CHECK(s->snes_ppu_mosaic == 0x11u);
+  CHECK(ppu_pixel(s, 3u, 0u) == COL_RED);     /* source 1 origin 0 -> col 0 -> pixel 1 */
+  CHECK(ppu_pixel(s, 5u, 0u) == COL_BLUE);    /* source 2 origin 2 -> col 2 -> pixel 3 */
+  CHECK(ppu_pixel(s, 3u, 3u) == COL_BLUE);    /* origin row 2 -> col 0 row 2 -> pixel 3 */
+  CHECK(ppu_pixel(s, 3u, 5u) == COL_MAGENTA); /* origin row 4 -> col 0 row 4 -> pixel 5 */
+  /* Control 1: BG1 disabled -> no mosaic; (3,0) fetches the actual source column 1 -> pixel 2. */
+  ppu234_mosaic_apply(s, 0x01u, 0x10u, 0u);
+  CHECK(ppu_pixel(s, 3u, 0u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 3u, 0u) != COL_RED);
+  /* Control 2: size 3 -> both vertical probes fall in the first block (origin row 3 -> pixel 4). */
+  ppu234_mosaic_apply(s, 0x01u, 0x21u, 0u);
+  CHECK(s->snes_ppu_mosaic == 0x21u);
+  CHECK(ppu_pixel(s, 3u, 3u) == COL_YELLOW);
+  CHECK(ppu_pixel(s, 3u, 5u) == COL_YELLOW);
+  free(snes);
+  free(image);
+}

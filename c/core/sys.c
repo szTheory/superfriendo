@@ -1441,6 +1441,14 @@ static uint32_t snes_mosaic_enabled(const superfriendo_core_sys *s, uint32_t bg)
   return 0u;
 }
 
+/* The Mode 5/6 hires mosaic block origin on one axis (plan 58-04). The block grid is the same screen-anchored
+ * grid, but it is evaluated in the source-column domain: x here is the source column (model column >> 1), so a
+ * size-N block spans N source columns = 2N hires columns, and each block is N source lines tall. The body text is
+ * distinct from the ranked loop's pinned origin line, so that line stays single-occurrence. */
+static uint32_t snes_hires_mosaic_x(uint32_t x, const superfriendo_core_sys *s) {
+  return snes_mosaic_origin(x, snes_mosaic_size(s));
+}
+
 /* The ranked BG compose loop for modes 1-4; defined after the per-mode fetches and compositors below. */
 static uint32_t snes_compose_ranked(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen,
                                     uint32_t mode);
@@ -1952,13 +1960,19 @@ static uint32_t snes_m5_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
 }
 
 /* Mode 5 compose: screen 0 is the main screen (BG1, enabled by TM bit 0), screen 1 is the sub screen (BG2,
- * enabled by TS bit 1). Same window gate as the other compositors; no colour math here. */
+ * enabled by TS bit 1). Same window gate as the other compositors; no colour math here (snes_hires_color applies
+ * the fixed-colour math to the main parity). The $2106 mosaic, when enabled for the layer, moves the BG fetch to
+ * the source-column block origin while the window stays at the actual pixel. */
 static uint32_t snes_m5_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t bg = screen == 0u ? 0u : 1u;
   uint32_t idx = 0u;
-  if ((enable & (1u << bg)) != 0u && snes_win_masked(s, x, bg, screen) == 0u)
-    idx = snes_m5_bg_pixel(s, bg, x, y);
+  if ((enable & (1u << bg)) != 0u && snes_win_masked(s, x, bg, screen) == 0u) {
+    if (snes_mosaic_enabled(s, bg) != 0u)
+      idx = snes_m5_bg_pixel(s, bg, snes_hires_mosaic_x(x, s), snes_hires_mosaic_x(y, s));
+    else
+      idx = snes_m5_bg_pixel(s, bg, x, y);
+  }
   return idx != 0u ? (idx | (bg << 8)) : (5u << 8);
 }
 
@@ -2030,13 +2044,20 @@ static uint32_t snes_m6_bg_pixel(const superfriendo_core_sys *s, uint32_t x, uin
 }
 
 /* Mode 6 compose over BG1 only: BG1 is enabled per screen by TM/TS bit 0, the same window gate as the other
- * compositors; the backdrop is layer 5. No colour math here: Mode 6 colour math is applied to the main (odd)
- * hires pixel in snes_hires_color via snes_m1_color (the sub/even pixel stays the raw composite). */
+ * compositors; the backdrop is layer 5. The $2106 mosaic, when enabled for BG1, moves the BG fetch to the
+ * source-column block origin while the window stays at the actual pixel. No colour math here: Mode 6 colour math is
+ * applied to the main (odd) hires pixel in snes_hires_color via snes_apply_color (the sub/even pixel stays the raw
+ * composite). */
 static uint32_t snes_m6_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t masked = snes_win_masked(s, x, 0u, screen);
   uint32_t idx = 0u;
-  if ((enable & 1u) != 0u && masked == 0u) idx = snes_m6_bg_pixel(s, x, y);
+  if ((enable & 1u) != 0u && masked == 0u) {
+    if (snes_mosaic_enabled(s, 0u) != 0u)
+      idx = snes_m6_bg_pixel(s, snes_hires_mosaic_x(x, s), snes_hires_mosaic_x(y, s));
+    else
+      idx = snes_m6_bg_pixel(s, x, y);
+  }
   return idx != 0u ? (idx | (0u << 8)) : (5u << 8);
 }
 

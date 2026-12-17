@@ -576,7 +576,7 @@ sys-m1-bg16-quadrant	c/core/sys.c	  tile = ((entry & 0x03FFu) + qx + qy * 16u) &
 sys-m1-bg16-flip	c/core/sys.c	cell_col = 7u - cell_col;	cell_col = (8u - cell_col) & 7u;	core=ppu.mode1-bg16-flip,ppu.mode1-bg16-flip-wrap,ppu.mosaic-flip
 sys-mosaic-origin	c/core/sys.c	fx = snes_mosaic_origin(x, msize);	fx = snes_mosaic_origin((x + s->snes_ppu_hofs[bg]) & 0x3FFu, msize);	core=ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic,ppu.mosaic-origin
 sys-mosaic-size	c/core/sys.c	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0x7u) + 1u;	core=ppu.mosaic-size
-sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if ((s->snes_ppu_mosaic & 1u) != 0u) {	core=ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic,ppu.mosaic-enable
+sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if ((s->snes_ppu_mosaic & 1u) != 0u) {	core=ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic,ppu.mode5-mosaic,ppu.mosaic-enable
 #
 # Phase 42 plan 42-01 zero-new-mutant ruling: Phase 42 adds the combined 16x16 flip/wrap case
 #   ppu.mode1-bg16-flip-wrap and the direct-colour gate, with no new mutant row (EXPECT_MUTANTS stays 101).
@@ -638,3 +638,16 @@ sys-opt-leftmost	c/core/sys.c	if (col == 0u) return 0xFFFFFFFFu;	if (col == 0u) 
 #     scene (CGADSUB = 0x01); ppu.mode5-hires and every other Mode 5 case leave CGADSUB at 0, where snes_apply_color
 #     returns the same CGRAM colour as the raw path, and ppu.mode6-color-math still takes the Mode 6 branch.
 sys-mode5-math-gate	c/core/sys.c	if ((mode == 5u || mode == 6u) && screen == 0u) return snes_apply_color(s, src, y, packed);	if (mode == 6u && screen == 0u) return snes_apply_color(s, src, y, packed);	core=ppu.mode5-color-math
+#
+# Phase 58 plan 58-04 task 2 (MODE-17): sys-modes56-mosaic brings EXPECT_MUTANTS to 107.
+#   sys-modes56-mosaic (`return snes_mosaic_origin(x, snes_mosaic_size(s));` -> `return x;`): the Mode 5/6 hires
+#     compositors stop moving the BG fetch to the source-column block origin, so every pixel reads its own source
+#     column. Only ppu.mode5-mosaic and ppu.mode6-mosaic enable $2106 in a Mode 5/6 scene and assert an
+#     origin-sampled pixel (the (3,0)/(3,3) probes); every other Mode 5/6 case leaves $2106 at 0, where the origin
+#     is the identity. The text is the helper body's return, distinct from the ranked loop's pinned
+#     `fx = snes_mosaic_origin(x, msize);` line.
+#   Reconciled existing row (derived by hand from the case definitions, not pasted from a run):
+#     sys-mosaic-enable gains ppu.mode5-mosaic: its $2106 = 0x12 with TM=$01 sets bit 1 only, which the
+#       (mosaic & 1u) substitution reads as disabled and leaves the BG2 sub layer unmosaicked, so the (2,0)
+#       RED assertion fails. ppu.mode6-mosaic uses only bit 0 (bg = 0), where the substitution is the identity.
+sys-modes56-mosaic	c/core/sys.c	return snes_mosaic_origin(x, snes_mosaic_size(s));	return x;	core=ppu.mode5-mosaic,ppu.mode6-mosaic
