@@ -347,3 +347,153 @@ static void case_ppu_mode0_mapsize(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-19: the documented 12-level Mode 0 priority order (plan 59-03) ----
+ * Documented basis (snes.nesdev.org/wiki/Backgrounds; fullsnes mode table): the Mode 0 front-to-back order is
+ * OBJ3 > BG1H > BG2H > OBJ2 > BG1L > BG2L > OBJ1 > BG3H > BG4H > OBJ0 > BG3L > BG4L. The four OBJ rows are Phase 60
+ * scope: this case contests only the eight BG ranks, one adjacent pair per probe column. The model's k_m0_rank
+ * gives BG1H 11, BG2H 10, BG1L 8, BG2L 7, BG3H 5, BG4H 4, BG3L 2 and BG4L 1.
+ *
+ * Scene: BGMODE=$00 (8x8), TM=$0F, BG1SC=$00, BG2SC=$04, BG3SC=$08 and BG4SC=$08 (equal, so the BG4SC substitution
+ * is the identity here), BG12NBA=$22 and BG34NBA=$22 (equal nibbles, so the BG34NBA substitution is the identity
+ * here); all four layers share the $4000 character base. $2112 written twice sets BG3VOFS=0 and $2114 written twice
+ * sets BG4VOFS=8, so at screen row y=4 BG3 reads map row 0 (words 0x0800-0x081F) and BG4 reads map row 1 (words
+ * 0x0820-0x083F). Each probe column holds exactly one adjacent rank pair and points the other two layers at the
+ * transparent tile 0x000. Map entries are tile | palette << 10 | priority << 13.
+ *
+ * Hand derivation (column c = x >> 3; BG1/BG2 map words base + c, BG3 0x0800 + c, BG4 0x0820 + c):
+ *   c0 (x=4):  BG1 word 0x0000 = 0x2001 -> tile 1 pixel 1 palette 0 -> CGRAM 1 RED, BG1H (rank 11).
+ *              BG2 word 0x0400 = 0x2403 -> tile 3 pixel 1 palette 1 -> CGRAM 5 MAGENTA, BG2H (10). BG1 wins -> 1.
+ *   c1 (x=12): BG1 word 0x0001 = 0x0002 -> tile 2 pixel 2 palette 0 -> CGRAM 2 GREEN, BG1L (8).
+ *              BG2 word 0x0401 = 0x2403 -> CGRAM 5 MAGENTA, BG2H (10). BG2 wins -> 5.
+ *   c2 (x=20): BG1 word 0x0002 = 0x0002 -> CGRAM 2 GREEN, BG1L (8).
+ *              BG2 word 0x0402 = 0x0404 -> tile 4 pixel 2 palette 1 -> CGRAM 6 CYAN, BG2L (7). BG1 wins -> 2.
+ *   c3 (x=28): BG2 word 0x0403 = 0x0404 -> CGRAM 6 CYAN, BG2L (7).
+ *              BG3 word 0x0803 = 0x2805 -> tile 5 pixel 1 palette 2 -> CGRAM 9, BG3H (5). BG2 wins -> 6.
+ *   c4 (x=36): BG3 word 0x0804 = 0x2805 -> CGRAM 9, BG3H (5).
+ *              BG4 word 0x0824 = 0x2C07 -> tile 7 pixel 1 palette 3 -> CGRAM 13, BG4H (4). BG3 wins -> 9.
+ *   c5 (x=44): BG3 word 0x0805 = 0x0806 -> tile 6 pixel 2 palette 2 -> CGRAM 10, BG3L (2).
+ *              BG4 word 0x0825 = 0x2C07 -> CGRAM 13, BG4H (4). BG4 wins -> 13.
+ *   c6 (x=52): BG3 word 0x0806 = 0x0806 -> CGRAM 10, BG3L (2).
+ *              BG4 word 0x0826 = 0x0C08 -> tile 8 pixel 2 palette 3 -> CGRAM 14, BG4L (1). BG3 wins -> 10.
+ *   c7 (x=60): every layer transparent -> the backdrop 0x4000.
+ *
+ * Control 1 (BGMODE bit 3 set, $08): the manual's "BG3 highest priority during BG mode 0 or 1" reading is recorded
+ *   as a stated interpretation not followed; the model applies the bit in Mode 1 only, so every pixel is unchanged.
+ * Control 2 (wrong expectation): the losing BG2H MAGENTA at c0 is not the winner, so the asserted RED is the pair's
+ *   higher-ranked layer, not whichever layer was written last.
+ */
+static void case_ppu_mode0_priority(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu_m0_machine(0x00u, 0x0Fu, 0x00u, 0x04u, 0x08u, 0x08u, 0x22u, 0x22u, "ppu-mode0-priority", &image);
+  superfriendo_core_sys *s = &snes->state;
+  vram_put(s, 0x0000u, 0x01u, 0x20u); /* BG1 c0: tile 1, palette 0, priority 1 */
+  vram_put(s, 0x0001u, 0x02u, 0x00u); /* BG1 c1: tile 2, palette 0, priority 0 */
+  vram_put(s, 0x0002u, 0x02u, 0x00u); /* BG1 c2: tile 2, palette 0, priority 0 */
+  vram_put(s, 0x0400u, 0x03u, 0x24u); /* BG2 c0: tile 3, palette 1, priority 1 */
+  vram_put(s, 0x0401u, 0x03u, 0x24u); /* BG2 c1: tile 3, palette 1, priority 1 */
+  vram_put(s, 0x0402u, 0x04u, 0x04u); /* BG2 c2: tile 4, palette 1, priority 0 */
+  vram_put(s, 0x0403u, 0x04u, 0x04u); /* BG2 c3: tile 4, palette 1, priority 0 */
+  vram_put(s, 0x0803u, 0x05u, 0x28u); /* BG3 c3: tile 5, palette 2, priority 1 */
+  vram_put(s, 0x0804u, 0x05u, 0x28u); /* BG3 c4: tile 5, palette 2, priority 1 */
+  vram_put(s, 0x0805u, 0x06u, 0x08u); /* BG3 c5: tile 6, palette 2, priority 0 */
+  vram_put(s, 0x0806u, 0x06u, 0x08u); /* BG3 c6: tile 6, palette 2, priority 0 */
+  vram_put(s, 0x0824u, 0x07u, 0x2Cu); /* BG4 c4 (map row 1): tile 7, palette 3, priority 1 */
+  vram_put(s, 0x0825u, 0x07u, 0x2Cu); /* BG4 c5 (map row 1): tile 7, palette 3, priority 1 */
+  vram_put(s, 0x0826u, 0x08u, 0x0Cu); /* BG4 c6 (map row 1): tile 8, palette 3, priority 0 */
+  pw(s, 0x12u, 0x00u);                /* BG3VOFS low 0 */
+  pw(s, 0x12u, 0x00u);                /* BG3VOFS high 0 */
+  pw(s, 0x14u, 0x08u);                /* BG4VOFS low 8 */
+  pw(s, 0x14u, 0x00u);                /* BG4VOFS high 0 */
+  CHECK(s->snes_ppu_vofs[2] == 0u && s->snes_ppu_vofs[3] == 8u);
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);      /* BG1H > BG2H */
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_MAGENTA); /* BG2H > BG1L */
+  CHECK(ppu_pixel(s, 20u, 4u) == COL_GREEN);   /* BG1L > BG2L */
+  CHECK(ppu_pixel(s, 28u, 4u) == COL_CYAN);    /* BG2L > BG3H */
+  CHECK(ppu_pixel(s, 36u, 4u) == 0x0842u);     /* BG3H > BG4H */
+  CHECK(ppu_pixel(s, 44u, 4u) == 0x5294u);     /* BG4H > BG3L */
+  CHECK(ppu_pixel(s, 52u, 4u) == 0x1084u);     /* BG3L > BG4L */
+  CHECK(ppu_pixel(s, 60u, 4u) == 0x4000u);     /* separator: all transparent -> backdrop */
+  /* Control 1: BGMODE bit 3 is ignored in Mode 0, so every contested pixel is unchanged. */
+  pw(s, 0x05u, 0x08u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_MAGENTA);
+  CHECK(ppu_pixel(s, 20u, 4u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 28u, 4u) == COL_CYAN);
+  CHECK(ppu_pixel(s, 36u, 4u) == 0x0842u);
+  CHECK(ppu_pixel(s, 44u, 4u) == 0x5294u);
+  CHECK(ppu_pixel(s, 52u, 4u) == 0x1084u);
+  /* Control 2: the losing BG2H MAGENTA at c0 is not the winner. */
+  CHECK(ppu_pixel(s, 4u, 4u) != COL_MAGENTA);
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-19: Mode 0 windows on BG4 (plan 59-03) ----
+ * BGMODE=$00, TM=$08 (BG4 only), BG1SC=$00, BG2SC=$04, BG3SC=$08 and BG4SC=$08 (equal, so the BG4SC substitution is
+ * the identity here), BG12NBA=$22 and BG34NBA=$22 (equal nibbles, so the BG34NBA substitution is the identity
+ * here). BG4's map row 0 (words 0x0800-0x081F) names the gradient tile 0x009 with palette 0, so at row y=4 the
+ * BG4 fetch is CGRAM 1,2,3,transparent,1,2,3,transparent for columns 0-7.
+ *
+ * Layer 3 (BG4) selects the W34SEL high nibble (bit 1 W1 enable, bit 0 W1 invert, bit 3 W2 enable) and the WBGLOG
+ * bits 6-7 logic, gated by TMW bit 3. A masked BG4 pixel falls through to the backdrop 0x4000 (BG4 is the only
+ * enabled layer).
+ *
+ * Hand derivation (W1 = [2,5], W2 = [4,7], row y=4):
+ *   W34SEL=$20 (W1 only, no invert), WBGLOG=$00: x=1 outside -> gradient col 1 pixel 2 -> CGRAM 2 GREEN; x=2 (left
+ *     edge, inclusive) masked -> backdrop; x=5 (right edge, inclusive) masked -> backdrop; x=6 outside -> col 6
+ *     pixel 3 -> CGRAM 3 BLUE.
+ *   W34SEL=$30 (W1 enabled and inverted): x=2 outside the window -> unmasked -> CGRAM 3 BLUE; x=1 inside -> masked.
+ *   W34SEL=$A0 (W1 and W2 enabled), WBGLOG=$00 (OR): x=6 is W2-only, so OR masks it -> backdrop; x=1 neither -> GREEN.
+ *   WBGLOG=$40 (AND): x=6 is W2-only, so AND leaves it -> CGRAM 3 BLUE.
+ * Control: TMW bit 3 clear draws BG4 everywhere, so x=2 is CGRAM 3 BLUE again.
+ */
+static void case_ppu_mode0_window(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu_m0_machine(0x00u, 0x08u, 0x00u, 0x04u, 0x08u, 0x08u, 0x22u, 0x22u, "ppu-mode0-priority", &image);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t w;
+  for (w = 0u; w < 32u; w++) vram_put(s, 0x0800u + w, 0x09u, 0x00u); /* BG4 row 0: gradient tile 0x009 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 1u, 4u) == COL_GREEN); /* no window yet: gradient col 1 */
+  pw(s, 0x2Eu, 0x08u); /* TMW bit 3: BG4 window enabled */
+  pw(s, 0x24u, 0x20u); /* W34SEL high nibble: W1 enabled, not inverted */
+  pw(s, 0x26u, 0x02u);
+  pw(s, 0x27u, 0x05u);
+  pw(s, 0x28u, 0x04u);
+  pw(s, 0x29u, 0x07u);
+  pw(s, 0x2Au, 0x00u); /* WBGLOG bits 6-7 = 0: OR */
+  ppu_run_frames(s, 2u);
+  CHECK(s->snes_ppu_tmw == 0x08u && s->snes_ppu_w34sel == 0x20u);
+  CHECK(ppu_pixel(s, 1u, 4u) == COL_GREEN);  /* outside W1 */
+  CHECK(ppu_pixel(s, 2u, 4u) == 0x4000u);    /* left edge inclusive: masked */
+  CHECK(ppu_pixel(s, 5u, 4u) == 0x4000u);    /* right edge inclusive: masked */
+  CHECK(ppu_pixel(s, 6u, 4u) == COL_BLUE);   /* outside W1 */
+  /* Invert: the window's inside becomes visible and its outside masked. */
+  pw(s, 0x24u, 0x30u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 2u, 4u) == COL_BLUE);
+  CHECK(ppu_pixel(s, 1u, 4u) == 0x4000u);
+  /* Logic pair: W2 only at x=6, so OR masks it and AND leaves it. */
+  pw(s, 0x24u, 0xA0u);
+  pw(s, 0x2Au, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 6u, 4u) == 0x4000u);
+  pw(s, 0x2Au, 0x40u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 6u, 4u) == COL_BLUE);
+  CHECK(ppu_pixel(s, 1u, 4u) == COL_GREEN);
+  /* Control: clearing TMW bit 3 shows BG4 everywhere. */
+  pw(s, 0x2Eu, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 2u, 4u) == COL_BLUE);
+  CHECK(ppu_pixel(s, 2u, 4u) != 0x4000u);
+  free(snes);
+  free(image);
+}
