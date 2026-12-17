@@ -789,4 +789,10 @@ sys-obj-flags-clear	c/core/sys.c	s->snes_ppu_stat &= ~0x3u;	s->snes_ppu_stat &= 
 #     calls the scan; the declared set grows with each later case the gate affects (task 2 adds ppu.obj-mode0,
 #     task 3 adds ppu.obj-mode3 and ppu.obj-mode4, plan 60-04 adds the two hires cases and plan 60-05 ppu.obj-direct).
 sys-obj-mode2345-rank	c/core/sys.c	: k_mode2345_rank[op]);	: k_m0_rank[op]);	core=ppu.obj-mode2
-sys-obj-allmode-call	c/core/sys.c	snes_obj_line(s, y);	if (mode == 1u || mode == 7u) snes_obj_line(s, y);	core=ppu.obj-mode2
+sys-obj-allmode-call	c/core/sys.c	snes_obj_line(s, y);	if (mode == 1u || mode == 7u) snes_obj_line(s, y);	core=ppu.obj-mode0,ppu.obj-mode2
+#   Phase 60 plan 60-03 task 2 (OBJ-01, the Mode 0 twelve-level order; 123 -> 124).
+#   sys-obj-mode0-rank (the Mode 0 branch selects k_m1_rank[prio3] instead): with row 0, OBJ priority 3 becomes 10, so
+#     ppu.obj-mode0's (20,4) loses to BG1 high (11) and turns GREEN where BLUE is expected (its (4,4) OBJ.2 also drops
+#     from 9 to 7 and loses). No other Mode 0 case enables OBJ in TM, and ppu.obj-mode2 selects k_mode2345_rank.
+#   sys-obj-allmode-call's set above now also names ppu.obj-mode0: its OBJ pixels need the unconditional scan in Mode 0.
+sys-obj-mode0-rank	c/core/sys.c	mode == 0u ? k_m0_rank[op]	mode == 0u ? k_m1_rank[prio3][op]	core=ppu.obj-mode0

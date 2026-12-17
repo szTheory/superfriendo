@@ -135,7 +135,7 @@ EXCLUDED_COUNT=0
 # sys-obj-timeover-flag, sys-obj-rangeover-flag and sys-obj-flags-clear.
 # Plan 60-03 (OBJ-01, the per-mode ranked OBJ candidate) adds sys-obj-mode2345-rank and sys-obj-allmode-call in
 # task 1 (121 -> 123) and sys-obj-mode0-rank in task 2 (123 -> 124).
-EXPECT_MUTANTS=123
+EXPECT_MUTANTS=124
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {

@@ -390,6 +390,60 @@ static void case_ppu_obj_mode2(void) {
   free(image);
 }
 
+/* OBJ composition in Mode 0 (OBJ-01): the shared ranked loop ranks a sprite pixel by k_m0_rank, whose twelve rows
+ * give the documented OBJ3 > BG1H > BG2H > OBJ2 > BG1L > BG2L > OBJ1 > BG3H > BG4H > OBJ0 > BG3L > BG4L order.
+ *
+ * Scene: BGMODE=$00, TM=$11 (BG1 + OBJ), BG1SC=$04 (BG1 map at word $0400), BG12NBA=$02 (BG1 2bpp characters at
+ * byte $4000), OBSEL=$00. CGRAM and tiles are replayed from the ppu-obj-priority fixture. Mode 0 BG1 is 2bpp, so
+ * tile 0x10 reads the fixture's 2bpp tile at byte $4100 (not the 4bpp tile at $4200) and the CGRAM index is
+ * palette * 4 + pixel. BG1 word $0400 = 0x1010 (tile 0x10, palette 4, priority 0 -> rank 8, pixel 1 -> CGRAM 17
+ * GREEN), $0401 = 0x3010 and $0402 = 0x3010 (priority 1 -> rank 11). Three 8x8 sprites at OAM Y=3 cover lines
+ * 4..11: x 0 priority 2 (rank 9) tile 0 -> CGRAM 129 RED, x 8 priority 2 (rank 9) tile 0 -> CGRAM 129 RED,
+ * x 16 priority 3 (rank 12) tile 16 -> CGRAM 131 BLUE.
+ *
+ * Hand derivation (k_m0_rank OBJ 3/6/9/12, BG1 low 8, BG1 high 11):
+ *   (4,4): OBJ.2 rank 9 > BG1 low 8 -> RED.
+ *   (12,4): OBJ.2 rank 9 < BG1 high 11 -> BG1 CGRAM 17 GREEN.
+ *   (20,4): OBJ.3 rank 12 > BG1 high 11 -> BLUE.
+ *   (28,4): no sprite covers column 28 -> backdrop 0x4000.
+ * Controls: the first sprite's priority becomes 0 (rank 3 < 8) -> (4,4) GREEN; the second sprite's priority
+ * becomes 3 (rank 12 > 11) -> (12,4) its own RED (tile 0). Both edit the machine's OAM directly.
+ */
+static void case_ppu_obj_mode0(void) {
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
+  uint8_t *image;
+  superfriendo_core_snes *snes;
+  superfriendo_core_sys *s;
+  oam_init(oam);
+  oam_sprite(oam, 0u, 0u, 3u, 0u, 0x20u, 0u);   /* priority 2: rank 9, RED */
+  oam_sprite(oam, 1u, 8u, 3u, 0u, 0x20u, 0u);   /* priority 2: rank 9, RED */
+  oam_sprite(oam, 2u, 16u, 3u, 16u, 0x30u, 0u); /* priority 3: rank 12, BLUE */
+  snes = ppu_obj_ranked_machine(oam, 0x00u, 0x11u, 0x04u, 0x02u, &image);
+  s = &snes->state;
+  vram_put(s, 0x0400u, 0x10u, 0x10u); /* tile 0x10, palette 4, priority 0 */
+  vram_put(s, 0x0401u, 0x10u, 0x30u); /* tile 0x10, palette 4, priority 1 */
+  vram_put(s, 0x0402u, 0x10u, 0x30u);
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 20u, 4u) == COL_BLUE);
+  CHECK(ppu_pixel(s, 28u, 4u) == 0x4000u);
+  /* Control 1: the first sprite drops to priority 0 (rank 3 < BG1 low 8), so BG1 wins its column. */
+  s->snes_oam[0u * 4u + 3u] = 0x00u;
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 20u, 4u) == COL_BLUE);
+  /* Control 2: the second sprite rises to priority 3 (rank 12 > BG1 high 11), so its RED wins. */
+  s->snes_oam[1u * 4u + 3u] = 0x30u;
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_GREEN);
+  free(snes);
+  free(image);
+}
+
 /* The 32-sprites-per-line model rule and its control: parking one earlier sprite lets the 33rd appear. */
 static uint32_t obj_limit_run(uint32_t park_sprite5) {
   uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
