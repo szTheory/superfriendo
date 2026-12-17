@@ -65,6 +65,13 @@ pipeline that produces the `.so`/`.dylib` release assets is not implemented yet,
 no release can be created. The Windows compile probe may fail until the facade's POSIX calls are
 ported; that is a real pre-release gate, not a weakened one.
 
+## Branch protection (applied 2026-12-17)
+
+After the first fully green run of the restructured workflow on PR #3 (run 50061709726), `main`
+branch protection was applied with exactly one required context, `CI required`, `strict: true`,
+`enforce_admins: true`, no required reviews, and force pushes and deletions refused. The shard
+jobs and the classifier are not required contexts; the aggregator evaluates them.
+
 ## Decision record
 
 ```text
