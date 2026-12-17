@@ -430,8 +430,27 @@ run_mutant() {
     fi
     cases=$("$bin" list) || { echo "FAIL-REASON: mutants.not-applied $id the list subcommand failed" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
     if [ -n "$EXCLUDE_PREFIXES" ]; then cases=$(printf '%s\n' $cases | excluded_filter); fi
+    # Every case is an independent, read-only process: it reads fixtures under --root and writes
+    # nothing there, so a bounded pool is safe and makes the sweep's wall time track the suite
+    # size rather than the runner's per-process cost. Each case owns its log, exit code and name
+    # file, and the observed set is collected after the pool drains, so the result is
+    # order-independent. The pool size is overridable for a serial comparison run.
+    MUTANT_CASE_JOBS=${MUTANT_CASE_JOBS:-4}
+    case "$MUTANT_CASE_JOBS" in ''|*[!0-9]*|0) MUTANT_CASE_JOBS=4 ;; esac
+    rm -rf "$w/cases" && mkdir -p "$w/cases" ||
+      { echo "ENV: cannot create $w/cases" > "$out"; echo 3 > "$T/res/$idx.rc"; return; }
+    case_idx=0
     for name in $cases; do
-      "$bin" case "$name" --root "$w" > "$w/case.out" 2>&1 || observed="$observed $name"
+      case_idx=$((case_idx + 1))
+      ( "$bin" case "$name" --root "$w" > "$w/cases/$case_idx.log" 2>&1
+        echo $? > "$w/cases/$case_idx.rc"
+        printf '%s\n' "$name" > "$w/cases/$case_idx.name" ) &
+      if [ $((case_idx % MUTANT_CASE_JOBS)) -eq 0 ]; then wait; fi
+    done
+    wait
+    for case_rc in "$w"/cases/*.rc; do
+      [ -f "$case_rc" ] || continue
+      [ "$(cat "$case_rc")" = 0 ] || observed="$observed $(cat "${case_rc%.rc}.name")"
     done
     o_core=$(printf '%s\n' $observed | sort | tr '\n' ',' | sed 's/,$//')
     d_core=$(printf '%s\n' $(printf '%s' "$d_core" | tr ',' ' ') | sort | tr '\n' ',' | sed 's/,$//')

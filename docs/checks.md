@@ -555,7 +555,14 @@ the 11 m 19 s single-job baseline (run 49666711746). The measured reduction was 
 below the projected 30-40 %, because shard 2 idles after ~279 s. Those figures describe the old
 macOS PR lane; the 2026-12-17 decision moves PR CI to Linux and keeps macOS/Windows as
 pre-release platform gates, so the Linux hosted wall clock is unmeasured and the old macOS
-figures are historical only. No hosted run was executed, dispatched or claimed for the
+figures are historical only.
+
+The sweep runs each mutant's cases in a bounded pool (`MUTANT_CASE_JOBS`, default 4). Cases are
+independent read-only processes, so the pool changes wall time only and not the observed set. It
+matters because every mutant runs the whole core suite: Phase 59's Mode 0 cases doubled the suite
+on the Linux runner (`core-tests` 24 s to 49 s, 2026-12-17) and pushed `core-mutants` to its 900 s
+row ceiling, where the first run timed out and a rerun passed. With the pool the two shard rows
+complete in 118 s and 90 s on the owner's Mac. No hosted run was executed, dispatched or claimed for the
 2026-12-17 change.
 
 ## Phase 2 rows
