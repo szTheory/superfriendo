@@ -551,6 +551,8 @@ release_check() {
     block_expect_contains "$file" "$id" 'build/release is absent' 1 || return 1
   done
   block_expect_contains "$file" windows 'cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang' 1 || return 1
+  # The Linux gate runs the same lane, so it needs the same explicit compiler choice.
+  block_expect_contains "$file" linux "CC: $LINUX_PURITY_LLVM/clang" 1 || return 1
   # The publish job depends on every platform, refuses skipped/cancelled, verifies every checksum,
   # asserts the owner-approved asset list and only then creates a prerelease.
   block_expect_exact "$file" publish '    needs: [linux, macos, windows]' 1 || return 1

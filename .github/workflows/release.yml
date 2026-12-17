@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 45
     env:
       PURITY_LLVM: /usr/lib/llvm-21/bin
+      # CMake's default compiler search finds /usr/bin/cc (GCC) first; the project requires Clang.
+      CC: /usr/lib/llvm-21/bin/clang
     steps:
       - name: Export runner temp paths for later steps
         run: |
