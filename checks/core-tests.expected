@@ -304,6 +304,7 @@ snap.layout-sum
 snap.mosaic-restore-advance
 snap.read-write-identity
 snap.refusal-leaves-state
+snap.reload-clears-audio-ring
 snap.reserved-words
 snap.restore-then-advance
 snap.restore-used-machine

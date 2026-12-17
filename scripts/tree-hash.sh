@@ -10,12 +10,14 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
-if [ -x /sbin/sha256sum ]; then
-  HASH="/sbin/sha256sum"
+if command -v sha256sum >/dev/null 2>&1; then
+  HASH="sha256sum"
+  BATCH=1
 elif command -v shasum >/dev/null 2>&1; then
   HASH="shasum -a 256"
+  BATCH=0
 else
-  echo "ENV: no sha256 tool: need /sbin/sha256sum or shasum (stock macOS has both)" >&2
+  echo "ENV: no sha256 tool: need sha256sum or shasum" >&2
   exit 2
 fi
 
@@ -55,7 +57,7 @@ while IFS= read -r -d '' f; do
     mode=160000
   elif [ -f "$f" ]; then
     if [ -x "$f" ]; then mode=100755; else mode=100644; fi
-    if [ -x /sbin/sha256sum ]; then
+    if [ "$BATCH" = 1 ]; then
       # Batch regular files through the same SHA tool, without one pipeline per file.
       # Prefix ./ so a path beginning with '-' can never become an option.
       printf './%s\0' "$f" >> "$T/files"
@@ -73,7 +75,7 @@ done < "$T/list"
 # -z leaves names (including backslashes, tabs and spaces) literal and NUL delimited.
 # xargs bounds argv size and runs serially; no file hash or source identity is cached.
 if [ -s "$T/files" ]; then
-  xargs -0 /sbin/sha256sum -z -- < "$T/files" > "$T/sums" || exit 2
+  xargs -0 sha256sum -z -- < "$T/files" > "$T/sums" || exit 2
   while IFS= read -r -d '' entry; do
     sum=${entry:0:64}
     f=${entry:68}   # 64 digest bytes, two spaces, and our ./ prefix

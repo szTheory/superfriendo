@@ -284,10 +284,10 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: snapshot plus replay of the remainder produces the same progress, video and all-zero audio streams as straight-through replay for original S0 guests on the diagnostic-only model
+- statement: snapshot plus replay of the remainder produces the same progress, video and audio streams as straight-through replay for original S0 guests, one a non-silent APU guest, on the diagnostic-only model
 - evidence: core-tests (inventory rung L0), core-mutants (inventory rung L0), consumer-ctest (inventory rung L0), snapshot-roundtrip (inventory rung L0)
-- not tested (8):
-  - model-state restore of the diagnostic S0 machine only: the snapshot is taken at runner chunk boundaries only (four captured points), audible audio ring content is exercised only at core level (the diagnostic guests send no APU traffic, so the runner comparison proves sample counts of an all-zero stream), restoring a hardware save state or a battery file is not claimed, and the CRC-32C in the file is accidental-damage protection only (identity is carried by the SHA-256 of content and recording in the runner sidecar)
+- not tested (9):
+  - model-state restore of the diagnostic S0 machine only: the snapshot is taken at runner chunk boundaries only (five captured points), the fifth (tone620) proves the straight-through and resumed audio bytes of one original non-silent APU guest are nonzero and replay byte-identically with a nonzero snapshot audio_ring section, with no waveform-fidelity claim, while the four silent points remain count-only (their guests send no APU traffic), restoring a hardware save state or a battery file is not claimed, and the CRC-32C in the file is accidental-damage protection only (identity is carried by the SHA-256 of content and recording in the runner sidecar)
   - this is a model self-consistency statement (L0) about the model machine, not a statement about any hardware, console revision or save-state behaviour of a console
   - other profiles and regions, cartridges with SRAM or coprocessors, commercial or third-party content, hardware save states or battery files
   - snapshots from other builds or versions (the format id is superfriendo-save-v1 and there is no cross-version promise; a mismatch is refused), taking a snapshot at a non-chunk boundary (refused by design), host input timing beyond the recording
@@ -295,6 +295,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - fuzz coverage limits: the snapshot parser fuzz row is seeded, not coverage-guided, and scheduled only, so this claim does not cite it
   - resume sidecar and validator limits: the sidecar is not integrity protected beyond its three SHA-256 equalities (the claim is about runner-produced pairs); next_event is derived from the snapshot queue count, while chunk_index and audio_boundary_clock are only range checked; the default run of snapshot-roundtrip does not exercise the three identity gates (its --control does); the validator admits dsp_wr_flag 1, which a boundary never produces
   - mutant limits: consumer/replay.c (the runner capture and resume code) is guarded by the controls of snapshot-roundtrip, not by mutants; mutants prove single-line substitutions of c/** only
+  - IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
 
 ### stream-export-001
 - status: current
@@ -333,10 +334,11 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - rung: L4 (replay)
 - statement: the exact Libretro module reports the boot-envelope guest's result, frame, input, audio and progress as separate signals and rejects a second load without disturbing the live session
 - evidence: libretro-boot (inventory rung L4)
-- not tested (7):
+- not tested (8):
   - any console hardware, hardware revision, hardware qualification, or timing against hardware: the exact module runs the in-repo boot fixture on the s0-ntsc-lorom model, not on a console
   - any commercial or third-party content, game compatibility, or any other cartridge, recording or input script
   - any audio fidelity, DSP voice behaviour or audio quality: the delivered audio stream is counted as a separate signal, not compared to hardware
+  - the non-silent tone save-state case is model-level only: it proves the original APU guest's first three frames deliver nonzero reference audio, that an immediate post-restore re-serialize equals the snapshot byte for byte, that retro_reset leaves the serialized audio_ring section all zero, and that the next three frames' video and audio digests equal a fresh load's; it does not claim audio fidelity, a hardware save state, or that any other guest reloads identically
   - any release, tag or binary distribution: the exact module is built locally from the current source for this owner-local run only
   - citable only on the recorded owner-local run with libretro-boot passed; a different run, a rebuild with another toolchain, or a required-lane invocation does not carry this claim
   - the exact module also delivers the same five signal kinds for the tile16 and mosaic variants, and the boot-frame-export case writes frame 6's 32-byte header plus 114,688 little-endian RGB565 bytes to task-owned scratch; this is model-level only; the module identity is the Phase 29 re-pin 4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f in docs/evidence/phase29-module-repin.md.

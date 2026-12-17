@@ -32,6 +32,9 @@
 #          libretro.boot-unset-identity
 #          libretro.boot-save-state
 #          libretro.boot-save-state-setup
+#          libretro.boot-save-state-tone libretro.boot-save-state-tone-setup
+#          libretro.boot-save-state-tone-state libretro.boot-save-state-tone-audio
+#          libretro.boot-save-state-tone-reload
 #          libretro.boot-live-control
 #          libretro.boot-live-colour libretro.boot-live-motion libretro.boot-live-tone
 #          libretro.boot-control-not-detected libretro.boot-control-detected
@@ -84,6 +87,12 @@ case "$W_REAL/" in
   "$ROOT/"*) echo 'ENV: libretro.boot scratch must be outside the repository' >&2; exit 2 ;;
 esac
 W=$W_REAL
+
+# The non-silent tone fixture is its own ledger-bound family (quick task 261217-081); generate it into scratch.
+# shellcheck source=../scripts/lib/ensure-tone-fixtures.sh
+. "$ROOT/scripts/lib/ensure-tone-fixtures.sh" || exit 2
+ensure_tone_fixtures "$W" "$ROOT" || exit $?
+TONE_IMG="$W/fixtures/s0-tone/diag-s0-tone.sfc"
 
 # ---- pinned cc65 gate: absent means exit 2 with the install command, never a skip
 /bin/bash "$ROOT/scripts/cc65-toolchain.sh" --verify >/dev/null 2>"$W/cc65-verify.err"
@@ -224,6 +233,21 @@ else
 fi
 printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-save-state' || {
   echo 'FAIL-REASON: libretro.boot-save-state' >&2
+  exit 1
+}
+
+# ---- non-silent tone save-state case (quick task 261217-081): the original APU guest through the exact module.
+# Nonzero reference audio, the full post-restore serialized-byte identity, and post-reset ring zero with three-frame
+# parity to a fresh load. The three state|audio|reload controls are proven in --control mode below.
+if MOCK_RESULT=$("$MOCK" --case boot-save-state-tone "$MODULE" "$FAULT_MODULE" "$TONE_IMG" 2>&1); then
+  printf '%s\n' "$MOCK_RESULT"
+else
+  printf '%s\n' "$MOCK_RESULT" >&2
+  echo 'FAIL-REASON: libretro.boot-save-state-tone' >&2
+  exit 1
+fi
+printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-save-state-tone' || {
+  echo 'FAIL-REASON: libretro.boot-save-state-tone' >&2
   exit 1
 }
 
@@ -430,6 +454,21 @@ if [ "$CONTROL" = 1 ]; then
       exit 1
     fi
   done
+  # Tone save-state controls (261217-081): each mode flips exactly one expected value (state|audio|reload), so it
+  # must fail with its own token; a control that breaks setup exits 2 and is never counted as detected.
+  for tone_control in state audio reload; do
+    echo "libretro-boot: running the $tone_control tone save-state control"
+    CONTROL_RESULT=$("$MOCK" --case boot-save-state-tone-control "$MODULE" "$FAULT_MODULE" "$TONE_IMG" \
+      "$tone_control" 2>&1)
+    CONTROL_STATUS=$?
+    printf '%s\n' "$CONTROL_RESULT" | sed 's/^FAIL-REASON: /CONTROL: /'
+    if [ "$CONTROL_STATUS" -ne 1 ] ||
+       ! printf '%s\n' "$CONTROL_RESULT" | grep -Fqx \
+         "FAIL-REASON: libretro.boot-save-state-tone-$tone_control"; then
+      echo "FAIL-REASON: libretro.boot-control-not-detected signal=save-state-tone-$tone_control" >&2
+      exit 1
+    fi
+  done
   # Live controls (W-1): against the live ROM, each of live-colour/live-motion/live-tone flips exactly one
   # live expectation so the case must fail for its own named reason. The boot-live-control-control case runs
   # the static/muted control ROM with one equality inverted, so it must fail as libretro.boot-live-control.
@@ -459,5 +498,5 @@ if [ "$CONTROL" = 1 ]; then
   exit 1
 fi
 
-echo "PASS: exact module delivered the boot-envelope guest report, progress, frame, input, audio, refused-load property, the 121-frame live guest's motion, colour and non-silent audio, the static/muted live control and ROM-only LoROM save-state round-trip parity and refusals from the relocated package (module sha256=$MODULE_SHA bytes=$MODULE_SIZE)"
+echo "PASS: exact module delivered the boot-envelope guest report, progress, frame, input, audio, refused-load property, the 121-frame live guest's motion, colour and non-silent audio, the static/muted live control, ROM-only LoROM save-state round-trip parity and refusals, and the non-silent tone save-state byte-identity/post-reset parity case from the relocated package (module sha256=$MODULE_SHA bytes=$MODULE_SIZE)"
 exit 0
