@@ -137,7 +137,7 @@ EXCLUDED_COUNT=0
 # task 1 (121 -> 123) and sys-obj-mode0-rank in task 2 (123 -> 124).
 # Plan 60-04 (OBJ-01, OBJ-02, the 256-dot hires OBJ at the hires column) adds sys-obj-hires-column, sys-obj-256dot
 # and sys-obj-m5-prio-bit in task 1 (124 -> 127) and sys-obj-m6-backdrop in task 2 (127 -> 128).
-EXPECT_MUTANTS=127
+EXPECT_MUTANTS=128
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {

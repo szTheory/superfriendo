@@ -5474,6 +5474,7 @@ static const case_entry g_cases[] = {
     {"ppu.obj-mode3", case_ppu_obj_mode3},
     {"ppu.obj-mode4", case_ppu_obj_mode4},
     {"ppu.obj-mode5-hires", case_ppu_obj_mode5_hires},
+    {"ppu.obj-mode6-hires", case_ppu_obj_mode6_hires},
     {"ppu.obj-name-carry", case_ppu_obj_name_carry},
     {"ppu.obj-rangeover", case_ppu_obj_rangeover},
     {"ppu.obj-rotation", case_ppu_obj_rotation},

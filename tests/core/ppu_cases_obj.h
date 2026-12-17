@@ -627,6 +627,70 @@ static void case_ppu_obj_mode5_hires(void) {
   free(image);
 }
 
+/* OBJ composition in Mode 6 at the hires column (OBJ-01, OBJ-02): the documented Mode 6 order
+ * S3 1H S2 S1 1L S0 (OBJ3 > BG1H > OBJ2 > OBJ1 > BG1L > OBJ0) decides a contested pixel, with the backdrop ranked 0
+ * so a priority-0 sprite still wins a backdrop-only column. k_m6_rank's six entries are exactly the first six of
+ * k_mode2345_rank, so a table-swap substitution would be the identity and no such mutant is declared.
+ *
+ * Scene: BGMODE=$06 (16x8 form), TM=$11 and TS=$11 (BG1 + OBJ on both parities), BG1SC=$04 (map at word $0400),
+ * BG12NBA=$02 (BG1 4bpp at $4000), OBSEL=$00, BG3SC=$08 (the OPT table, cleared). CGRAM and tiles are replayed from
+ * the ppu-obj-hires fixture. BG1 word $0400 = 0x0410 and $0401 = 0x0410 (tile 0x10 palette 1 priority 0 -> CGRAM 17
+ * GREEN, rank 6) and $0402 = 0x2410 (priority 1 -> rank 10). One 8x8 sprite at source x=10, Y=3, tile 0 (CGRAM 129
+ * RED), priority 2 (rank 9), covering source 10..17 = model 20..35.
+ *
+ * Hand derivation (k_m6_rank OBJ0..3 5/7/9/12, BG1 low 6, BG1 high 10; even = sub, odd = main, both BG1):
+ *   (20,4) and (21,4) source 10 -> BG1 word 1 rank 6 -> OBJ2 9 > 6 -> RED.
+ *   (33,4) odd source 16 -> BG1 word 2 rank 10 -> BG1 high 10 > OBJ2 9 -> GREEN.
+ *   (19,4) odd source 9, outside the sprite -> BG1 word 1 rank 6 -> GREEN.
+ * Controls: (a) sprite priority 3 (rank 12 > 10) -> (33,4) becomes the sprite's tile-0 RED; (b) restore priority 2
+ * and clear TS bit 4 (OBJ off the sub screen) -> (20,4) becomes GREEN while (21,4) stays RED; (c) restore TS and
+ * place a priority-0 second sprite (tile 3 CYAN) over the cleared BG1 word $0408 -> (128,4) is CYAN (5 > backdrop
+ * rank 0), the backdrop-rank assertion that sys-obj-m6-backdrop changes to the backdrop.
+ */
+static void case_ppu_obj_mode6_hires(void) {
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
+  uint8_t *image;
+  superfriendo_core_snes *snes;
+  superfriendo_core_sys *s;
+  uint32_t i;
+  oam_init(oam);
+  oam_sprite(oam, 0u, 10u, 3u, 0u, 0x20u, 0u);    /* priority 2, tile 0 RED, source 10..17 */
+  oam_sprite(oam, 1u, 64u, 0xF0u, 3u, 0x00u, 0u); /* priority 0, tile 3 CYAN, parked; unparked in control (c) */
+  snes = ppu_obj_hires_machine(oam, 0x06u, 0x11u, 0x11u, 0x04u, 0x00u, 0x02u, &image);
+  s = &snes->state;
+  pw(s, 0x09u, 0x08u); /* BG3SC: the OPT table at word $0800 */
+  for (i = 0u; i < 64u; i++) vram_put(s, 0x0800u + i, 0x00u, 0x00u); /* OPT rows 0/1 clear -> normal BG1 scroll */
+  vram_put(s, 0x0400u, 0x10u, 0x04u); /* BG1 word 0: 0x0410 tile 0x10 palette 1 priority 0 */
+  vram_put(s, 0x0401u, 0x10u, 0x04u); /* BG1 word 1: 0x0410 */
+  vram_put(s, 0x0402u, 0x10u, 0x24u); /* BG1 word 2: 0x2410 priority 1 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 20u, 4u) == COL_RED);   /* even sub: OBJ2 9 > BG1 low 6 */
+  CHECK(ppu_pixel(s, 21u, 4u) == COL_RED);   /* odd main: OBJ2 9 > BG1 low 6 */
+  CHECK(ppu_pixel(s, 33u, 4u) == COL_GREEN); /* odd source 16: BG1 high 10 > OBJ2 9 */
+  CHECK(ppu_pixel(s, 19u, 4u) == COL_GREEN); /* odd source 9, outside the sprite: BG1 low */
+  /* Control (a): sprite priority 3 (rank 12 > 10) -> (33,4) becomes the sprite's tile-0 RED. */
+  s->snes_oam[0u * 4u + 3u] = 0x30u;
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 33u, 4u) == COL_RED);
+  /* Control (b): restore priority 2 and clear TS bit 4 (OBJ off the sub screen) -> (20,4) GREEN, (21,4) RED. */
+  s->snes_oam[0u * 4u + 3u] = 0x20u;
+  pw(s, 0x2Du, 0x01u);
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 20u, 4u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 21u, 4u) == COL_RED);
+  /* Control (c): restore TS, clear BG1 word $0408 (source 64..71) and unpark the priority-0 second sprite ->
+   * (128,4) is its CYAN (rank 5 > backdrop rank 0). */
+  pw(s, 0x2Du, 0x11u);
+  vram_put(s, 0x0408u, 0x00u, 0x00u);
+  s->snes_oam[1u * 4u + 1u] = 3u; /* unpark sprite 1 at Y=3 */
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 128u, 4u) == COL_CYAN);
+  CHECK(ppu_pixel(s, 33u, 4u) == COL_GREEN);
+  free(snes);
+  free(image);
+}
+
 /* The 32-sprites-per-line model rule and its control: parking one earlier sprite lets the 33rd appear. */
 static uint32_t obj_limit_run(uint32_t park_sprite5) {
   uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
