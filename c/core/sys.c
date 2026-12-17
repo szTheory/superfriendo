@@ -1209,13 +1209,13 @@ static void snes_ppu_write(superfriendo_core_sys *s, uint32_t reg, uint32_t data
  * 6 BG2 low, 7 BG2 high, 8 BG3 low, 9 BG3 high; row selected by BGMODE bit 3. */
 static const uint8_t k_m1_rank[2][10] = {{2u, 4u, 7u, 10u, 6u, 9u, 5u, 8u, 1u, 3u},
                                          {2u, 3u, 6u, 9u, 5u, 8u, 4u, 7u, 1u, 10u}};
-/* Modes 2-5 BG-only ranks (higher is nearer), indexed 4 + bg * 2 + the tile priority bit: BG1 high 10, BG2 high
- * 8, BG1 low 6, BG2 low 4. The four OBJ rows are reserved for Phase 60 and are not candidates in this phase. */
+/* Modes 2-5 ranks (higher is nearer), indexed 4 + bg * 2 + the tile priority bit: BG1 high 10, BG2 high 8,
+ * BG1 low 6, BG2 low 4. Indices 0-3 are the OBJ priority 0..3 rows (5, 7, 9, 12; Phase 60). */
 static const uint8_t k_mode2345_rank[8] = {5u, 7u, 9u, 12u, 6u, 10u, 4u, 8u};
-/* Mode 0 BG-only ranks (higher is nearer), indexed 4 + bg * 2 + the tile priority bit. The documented order is
+/* Mode 0 ranks (higher is nearer), indexed 4 + bg * 2 + the tile priority bit. The documented order is
  * OBJ3 > BG1H > BG2H > OBJ2 > BG1L > BG2L > OBJ1 > BG3H > BG4H > OBJ0 > BG3L > BG4L, so BG1 high 11, BG2 high 10,
- * BG1 low 8, BG2 low 7, BG3 high 5, BG4 high 4, BG3 low 2, BG4 low 1. The four OBJ rows (indices 0-3) are Phase 60
- * and are not candidates in Mode 0. */
+ * BG1 low 8, BG2 low 7, BG3 high 5, BG4 high 4, BG3 low 2, BG4 low 1. Indices 0-3 are the OBJ priority 0..3 rows
+ * (3, 6, 9, 12; Phase 60). */
 static const uint8_t k_m0_rank[12] = {3u, 6u, 9u, 12u, 8u, 11u, 7u, 10u, 2u, 5u, 1u, 4u};
 /* OBJ sizes by OBSEL bits 7:5: width and height of the small and the large size. */
 static const uint8_t k_obj_w[8][2] = {{8u, 16u}, {8u, 32u}, {8u, 64u}, {16u, 32u},
@@ -1801,8 +1801,8 @@ static uint32_t snes_m2_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
   return snes_bg_cell_pixel(s, entry, xx, yy, big, 4u, (nba & 0x0Fu) << 13);
 }
 
-/* Mode 2 compose over BG1 and BG2 only (OBJ is not rendered in modes 2-4 this phase): delegates to the ranked
- * loop at mode 2, whose k_mode2345_rank BG rows give the documented order BG1.1 > BG2.1 > BG1.0 > BG2.0.
+/* Mode 2 compose over BG1, BG2 and OBJ: delegates to the ranked loop at mode 2, whose k_mode2345_rank rows give
+ * the documented order BG1.1 > OBJ.2 > BG2.1 > OBJ.1 > BG1.0 > OBJ.0 > BG2.0 (Phase 60 adds the OBJ rows).
  * No colour math here; snes_apply_color applies it. */
 static uint32_t snes_m2_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   return snes_compose_ranked(s, x, y, screen, 2u);
@@ -1828,9 +1828,9 @@ static uint32_t snes_m3_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
   return snes_bg_cell_pixel(s, entry, xx, yy, big, 4u, nba << 13);
 }
 
-/* Mode 3 compose over BG1 and BG2: delegates to the ranked loop at mode 3 with the same TM/TS, window and rank
- * rules as mode 2. BG1 keeps the map palette group in bits 11-13; the packed result is
- * index | layer << 8 | group << 11 (group 0 for BG2). */
+/* Mode 3 compose over BG1, BG2 and OBJ: delegates to the ranked loop at mode 3 with the same TM/TS, window and
+ * rank rules as mode 2. BG1 keeps the map palette group in bits 11-13; the packed result is
+ * index | layer << 8 | group << 11 (group 0 for BG2 or OBJ). */
 static uint32_t snes_m3_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   return snes_compose_ranked(s, x, y, screen, 3u);
 }
@@ -1897,14 +1897,14 @@ static uint32_t snes_m0_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
 
 /* Mode 4 compose over BG1 and BG2: delegates to the ranked loop at mode 4 with the same TM/TS, window and rank
  * rules as mode 2. BG1 keeps the map palette group in bits 11-13; the packed result is
- * index | layer << 8 | group << 11 (group 0 for BG2). No OBJ in mode 4 this phase. */
+ * index | layer << 8 | group << 11 (group 0 for BG2 or OBJ). */
 static uint32_t snes_m4_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   return snes_compose_ranked(s, x, y, screen, 4u);
 }
 
 /* Mode 0 compose over BG1-BG4: delegates to the ranked loop at mode 0, whose k_m0_rank rows give the documented
- * OBJ3 > BG1H > BG2H > OBJ2 > BG1L > BG2L > OBJ1 > BG3H > BG4H > OBJ0 > BG3L > BG4L order (the OBJ rows are
- * Phase 60 and are not candidates). The backdrop is layer 5. */
+ * OBJ3 > BG1H > BG2H > OBJ2 > BG1L > BG2L > OBJ1 > BG3H > BG4H > OBJ0 > BG3L > BG4L order (OBJ is a candidate in
+ * Phase 60). The backdrop is layer 5. */
 static uint32_t snes_m0_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   return snes_compose_ranked(s, x, y, screen, 0u);
 }
@@ -1927,8 +1927,8 @@ static uint32_t snes_bg_pixel_mode(const superfriendo_core_sys *s, uint32_t mode
 /* One ranked BG loop for modes 0-4 (D-01): the winning CGRAM index in bits 7:0, the source layer in bits 10:8
  * (0..2 BG1-BG3, 3 BG4 in Mode 0, 4 OBJ, 5 backdrop) and the Mode 3/4 BG1 map-palette group in bits 13:11. Mode 0
  * keeps k_m0_rank and four 2bpp layers; mode 1 keeps k_m1_rank[prio3], BGMODE bits 4-6 for 16x16 BG1-BG3 and its
- * OBJ candidate; modes 2-4 use the BG-only k_mode2345_rank rows with two layers and no OBJ this phase (Phase 60
- * removes that gate). Windows remove a layer pixel before the priority comparison. Mosaic is a model rule: for a
+ * OBJ candidate; modes 2-4 use k_mode2345_rank with two layers. OBJ is a candidate in every one of these modes
+ * (Phase 60), ranked by the same table's priority rows. Windows remove a layer pixel before the priority comparison. Mosaic is a model rule: for a
  * mosaicked layer the BG fetch (scroll, map wrap, tile, flip, palette and the tile-priority bit) is evaluated at
  * the block origin, while the window and the priority comparison stay at the actual pixel; OBJ is never mosaicked.
  * Modes 0-1 apply $2106 to BG1-BG3 (mode 1) or BG1-BG4 (mode 0); modes 2-4 apply it to BG1/BG2; because the Mode 2
@@ -1948,6 +1948,7 @@ static uint32_t snes_compose_ranked(const superfriendo_core_sys *s, uint32_t x, 
   uint32_t best_group = 0u;
   uint32_t bg;
   uint32_t rank;
+  uint32_t op;
   for (bg = 0u; bg < bg_count; bg++) {
     uint32_t p;
     uint32_t fx = x;
@@ -1969,13 +1970,18 @@ static uint32_t snes_compose_ranked(const superfriendo_core_sys *s, uint32_t x, 
       best_group = ((mode == 3u || mode == 4u) && bg == 0u) ? ((p >> 11) & 7u) : 0u;
     }
   }
-  if (mode == 1u && (enable & 0x10u) != 0u && s->snes_line_obj_color[x] != 0u &&
+  /* OBJ is a candidate in every ranked mode (Phase 60). Its rank comes from the same per-mode table the BG rows use,
+   * indexed by the sprite priority (0..3); a win always clears the Mode 3/4 map-palette group because OBJ is never
+   * direct-coloured. */
+  if ((enable & 0x10u) != 0u && s->snes_line_obj_color[x] != 0u &&
       snes_win_masked(s, x, 4u, screen) == 0u) {
-    rank = k_m1_rank[prio3][s->snes_line_obj_prio[x] & 3u];
+    op = s->snes_line_obj_prio[x] & 3u;
+    rank = mode == 0u ? k_m0_rank[op] : (mode == 1u ? k_m1_rank[prio3][op] : k_mode2345_rank[op]);
     if (rank > best_rank) {
       best_rank = rank;
       best_index = s->snes_line_obj_color[x];
       best_layer = 4u;
+      best_group = 0u;
     }
   }
   return best_index | (best_layer << 8) | (best_group << 11);
@@ -2253,7 +2259,7 @@ static void snes_render_line(superfriendo_core_sys *s, uint32_t y) {
   uint32_t hires = mode == 5u || mode == 6u ||
                    ((s->snes_ppu_setini & 8u) != 0u && mode >= 1u && mode <= 4u);
   if (y >= SUPERFRIENDO_SNES_VISIBLE_HEIGHT) return;
-  if (mode == 1u || mode == 7u) snes_obj_line(s, y);
+  snes_obj_line(s, y);
   for (x = 0u; x < SUPERFRIENDO_SNES_VISIBLE_WIDTH; x++) {
     uint32_t color = 0u;
     uint32_t offset = (y * SUPERFRIENDO_SNES_VISIBLE_WIDTH + x) * 2u;

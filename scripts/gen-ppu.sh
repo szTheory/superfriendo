@@ -24,7 +24,8 @@ known_fixtures() {
     'ppu-mode5-math|generated:ppu-mode5-math-assets.bin|fixtures/ppu-mode5-math/assets.spec|ppu-mode5-math-assets.bin' \
     'ppu-modes56-mosaic|generated:ppu-modes56-mosaic-assets.bin|fixtures/ppu-modes56-mosaic/assets.spec|ppu-modes56-mosaic-assets.bin' \
     'ppu-obj-rotation|generated:ppu-obj-rotation-assets.bin|fixtures/ppu-obj-rotation/assets.spec|ppu-obj-rotation-assets.bin' \
-    'ppu-obj-limits|generated:ppu-obj-limits-assets.bin|fixtures/ppu-obj-limits/assets.spec|ppu-obj-limits-assets.bin'
+    'ppu-obj-limits|generated:ppu-obj-limits-assets.bin|fixtures/ppu-obj-limits/assets.spec|ppu-obj-limits-assets.bin' \
+    'ppu-obj-priority|generated:ppu-obj-priority-assets.bin|fixtures/ppu-obj-priority/assets.spec|ppu-obj-priority-assets.bin'
 }
 
 command -v "$CC" >/dev/null 2>&1 || { echo "gen-ppu: C17 compiler is unavailable: $CC" >&2; exit 2; }

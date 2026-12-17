@@ -11,7 +11,7 @@ ensure_ppu_fixtures() {  # ensure_ppu_fixtures CHECK_OUT REPOSITORY_ROOT
   . "$root/scripts/lib/ledger.sh" || return 1
   mkdir -p "$check_out/fixtures" || return 1
 
-  for group in ppu-modes234-bg16 ppu-modes234-map64 ppu-modes234-mosaic ppu-modes234-opt-left ppu-mode0-layers ppu-mode0-priority ppu-mode0-bg4sc ppu-mode5-math ppu-modes56-mosaic ppu-obj-rotation ppu-obj-limits; do
+  for group in ppu-modes234-bg16 ppu-modes234-map64 ppu-modes234-mosaic ppu-modes234-opt-left ppu-mode0-layers ppu-mode0-priority ppu-mode0-bg4sc ppu-mode5-math ppu-modes56-mosaic ppu-obj-rotation ppu-obj-limits ppu-obj-priority; do
     expected=$(ledger_field "$group" sha256)
     if [ -z "$expected" ] || [ ! -f "$check_out/fixtures/$group/run-a/assets.bin" ]; then
       generate=1
@@ -30,14 +30,14 @@ ensure_ppu_fixtures() {  # ensure_ppu_fixtures CHECK_OUT REPOSITORY_ROOT
       rm -rf "$tmp"
       return 1
     fi
-    for group in ppu-modes234-bg16 ppu-modes234-map64 ppu-modes234-mosaic ppu-modes234-opt-left ppu-mode0-layers ppu-mode0-priority ppu-mode0-bg4sc ppu-mode5-math ppu-modes56-mosaic ppu-obj-rotation ppu-obj-limits; do
+    for group in ppu-modes234-bg16 ppu-modes234-map64 ppu-modes234-mosaic ppu-modes234-opt-left ppu-mode0-layers ppu-mode0-priority ppu-mode0-bg4sc ppu-mode5-math ppu-modes56-mosaic ppu-obj-rotation ppu-obj-limits ppu-obj-priority; do
       mkdir -p "$check_out/fixtures/$group/run-a" || { rm -rf "$tmp"; return 1; }
       mv -f "$tmp/$group-assets.bin" "$check_out/fixtures/$group/run-a/assets.bin" || { rm -rf "$tmp"; return 1; }
     done
     rm -rf "$tmp"
   fi
 
-  for group in ppu-modes234-bg16 ppu-modes234-map64 ppu-modes234-mosaic ppu-modes234-opt-left ppu-mode0-layers ppu-mode0-priority ppu-mode0-bg4sc ppu-mode5-math ppu-modes56-mosaic ppu-obj-rotation ppu-obj-limits; do
+  for group in ppu-modes234-bg16 ppu-modes234-map64 ppu-modes234-mosaic ppu-modes234-opt-left ppu-mode0-layers ppu-mode0-priority ppu-mode0-bg4sc ppu-mode5-math ppu-modes56-mosaic ppu-obj-rotation ppu-obj-limits ppu-obj-priority; do
     expected=$(ledger_field "$group" sha256)
     if [ -z "$expected" ] || [ ! -f "$check_out/fixtures/$group/run-a/assets.bin" ]; then
       echo "FAIL-REASON: ppu.fixtures missing ledger-bound blob $group"

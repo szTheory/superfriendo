@@ -152,3 +152,8 @@ plan	idle_s	loaded_s
 # unchanged phase budget, not raised); the cost is the two fixture builds, their regeneration, the three new core
 # cases ppu.obj-rotation, ppu.obj-timeover and ppu.obj-rangeover and the seven new mutant rows.
 60-02	150	240
+# Phase 60 plan 60-03 (OBJ-01: OBJ as a first-class candidate in the shared ranked loop for Modes 0, 2, 3 and 4, the
+# unconditional per-line OBJ scan): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised);
+# the cost is the one fixture build, its regeneration, the four new core cases ppu.obj-mode0/mode2/mode3/mode4 and the
+# three new mutant rows.
+60-03	150	240

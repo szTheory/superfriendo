@@ -234,6 +234,7 @@ ppu.muldiv-guest
 ppu.oam-port
 ppu.obj
 ppu.obj-limit
+ppu.obj-mode2
 ppu.obj-name-carry
 ppu.obj-priority
 ppu.obj-rangeover

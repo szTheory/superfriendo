@@ -778,3 +778,15 @@ sys-obj-timeover-order	c/core/sys.c	for (p = cut + 1u; p-- > 0u;)	for (p = 0u; p
 sys-obj-timeover-flag	c/core/sys.c	s->snes_ppu_stat |= SNES_PPU_STAT_TIME_OVER;	s->snes_ppu_stat |= 0u;	core=ppu.obj-timeover
 sys-obj-rangeover-flag	c/core/sys.c	s->snes_ppu_stat |= SNES_PPU_STAT_RANGE_OVER;	s->snes_ppu_stat |= 0u;	core=ppu.obj-rangeover
 sys-obj-flags-clear	c/core/sys.c	s->snes_ppu_stat &= ~0x3u;	s->snes_ppu_stat &= ~0u;	core=ppu.obj-rangeover,ppu.obj-timeover
+#   Phase 60 plan 60-03 task 1 (OBJ-01, the per-mode ranked OBJ candidate; 121 -> 123). Both rows were derived by
+#   hand from the ppu.obj-mode2 operands before the sweep.
+#   sys-obj-mode2345-rank (Modes 2-4 select k_m0_rank instead): the only contested priority where the two tables
+#     differ is op=1 (k_mode2345_rank 7, k_m0_rank 6); ppu.obj-mode2's (4,4) OBJ.1 probe ties BG1 low at 6 and loses
+#     (the loop needs rank > best_rank), so the expected RED becomes GREEN. Mode 0 selects k_m0_rank, where the
+#     substitution is the identity, and no Mode 3/4 scene contests op=1.
+#   sys-obj-allmode-call (the unconditional scan becomes the old Mode 1/7 gate): ppu.obj-mode2's OBJ pixels need the
+#     scan in Mode 2, so (4,4) is the BG1 GREEN where RED is expected. Every existing OBJ case is Mode 1 and still
+#     calls the scan; the declared set grows with each later case the gate affects (task 2 adds ppu.obj-mode0,
+#     task 3 adds ppu.obj-mode3 and ppu.obj-mode4, plan 60-04 adds the two hires cases and plan 60-05 ppu.obj-direct).
+sys-obj-mode2345-rank	c/core/sys.c	: k_mode2345_rank[op]);	: k_m0_rank[op]);	core=ppu.obj-mode2
+sys-obj-allmode-call	c/core/sys.c	snes_obj_line(s, y);	if (mode == 1u || mode == 7u) snes_obj_line(s, y);	core=ppu.obj-mode2
