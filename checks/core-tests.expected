@@ -233,6 +233,7 @@ ppu.muldiv-bus
 ppu.muldiv-guest
 ppu.oam-port
 ppu.obj
+ppu.obj-direct
 ppu.obj-limit
 ppu.obj-mode0
 ppu.obj-mode2

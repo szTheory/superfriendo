@@ -162,3 +162,7 @@ plan	idle_s	loaded_s
 # the cost is the one fixture build, its regeneration, the two new core cases ppu.obj-mode5-hires/ppu.obj-mode6-hires
 # and the four new mutant rows.
 60-04	150	240
+# Phase 60 plan 60-05 (OBJ-05: the Mode 3/4 direct-colour OBJ gate and the CGWSEL control): required lane 150 s idle /
+# 240 s loaded (the unchanged phase budget, not raised); the cost is the one fixture build, its regeneration, the one
+# new core case ppu.obj-direct and the one new mutant row.
+60-05	150	240

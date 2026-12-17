@@ -111,6 +111,22 @@ static superfriendo_core_snes *ppu_obj_hires_machine(const uint8_t *oam, uint32_
   return snes;
 }
 
+/* The ppu-obj-direct scene (Phase 60, plan 60-05): the generated CGRAM and tile bytes replayed, BGMODE/TM/BG1SC/
+ * BG12NBA as given, OBSEL=$00 (8x8 small size, 16x16 large) and OAM loaded, left in forced blank so the case can
+ * write its own map words and CGWSEL before the first rendered field. */
+static superfriendo_core_snes *ppu_obj_direct_machine(const uint8_t *oam, uint32_t bgmode, uint32_t tm,
+                                                      uint32_t bg1sc, uint32_t bg12nba, uint8_t **image) {
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
+  ppu_basic_regs(s, bgmode, tm);
+  pw(s, 0x01u, 0x00u); /* OBSEL: size pair 0, name base 0 */
+  pw(s, 0x07u, bg1sc);
+  pw(s, 0x0Bu, bg12nba);
+  ppu_fixture_apply(s, "ppu-obj-direct");
+  oam_load(s, oam);
+  return snes;
+}
+
 /* The first start of `line` after the current clock on the s0 beam grid (the grid repeats every field). */
 static uint64_t obj_line_clock_after(const superfriendo_core_sys *s, uint32_t line) {
   uint64_t at = s0_line_event_clock(s, line);
@@ -687,6 +703,71 @@ static void case_ppu_obj_mode6_hires(void) {
   ppu_run_frames(s, 1u);
   CHECK(ppu_pixel(s, 128u, 4u) == COL_CYAN);
   CHECK(ppu_pixel(s, 33u, 4u) == COL_GREEN);
+  free(snes);
+  free(image);
+}
+
+/* OBJ-05 direct-colour gate: an OBJ win in Modes 3 and 4 is the CGRAM sprite colour, never the direct-colour
+ * conversion. snes_apply_color's direct gate is `direct != 0u && layer == 0u`, so a layer-4 (OBJ) win is never
+ * direct-coloured even with CGWSEL bit 0 set.
+ *
+ * Scene: BGMODE=$03 (then $04), TM=$11 (BG1 + OBJ), BG1SC=$04 (BG1 map at word $0400), BG12NBA=$02 (BG1 8bpp
+ * characters at byte $4000), OBSEL=$00, CGWSEL=$01 (direct colour). CGRAM and tiles are replayed from the
+ * ppu-obj-direct fixture; the case writes the BG1 map words. BG1 word $0400 = 0x1410 (tile 0x10, map palette
+ * group 5, priority 0 -> rank 6); the 8bpp BG1 tile 0x10 is a solid index 0x12 (fetched at byte $4400). One 8x8
+ * sprite at x 0, OAM Y=3 (lines 4..11), tile 0 (CGRAM 129 RED), priority 3 (rank 12).
+ *
+ * Hand derivation (k_mode2345_rank OBJ3 12, BG1 low 6):
+ *   BG1 pixel 0x12 with group 5 is direct 0x110A (BBGGGRRR 00 010 010: Blue (00<<3)|(1<<2)=4,
+ *     Green (010<<2)|(0<<1)=8, Red (010<<2)|(1<<1)=10), the documented conversion form.
+ *   (4,4): the sprite wins (12 > 6) and yields CGRAM 129 RED, never 0x110A.
+ *   (8,4): outside the sprite, BG1 shows the direct 0x110A.
+ * Controls: CGWSEL=$00 -> (8,4) becomes CGRAM 18 WHITE while (4,4) stays RED (an OBJ win is never direct); TM=$01
+ * (OBJ off) -> (4,4) becomes the BG1 direct 0x110A. The Mode 4 run repeats the scene over the same 8bpp BG1 and
+ * asserts (4,4) RED; its BG3 offset-per-tile entry (BG3SC=$00, table column 0 = VRAM word 0 = the OBJ tile-0 first
+ * word 0x0080) has bits 13-14 clear, so it does not override BG1. RED (0x001F) differs from both 0x110A and the
+ * group-0 conversion 0x0108, so the case cannot pass under a gate that direct-colours the sprite index (the widened
+ * layer-0-or-4 gate gives snes_direct_color(129, 0) = 0x4004).
+ */
+static void case_ppu_obj_direct(void) {
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
+  uint8_t *image;
+  superfriendo_core_snes *snes;
+  superfriendo_core_sys *s;
+  oam_init(oam);
+  oam_sprite(oam, 0u, 0u, 3u, 0u, 0x30u, 0u); /* priority 3: rank 12, tile 0 RED */
+  snes = ppu_obj_direct_machine(oam, 0x03u, 0x11u, 0x04u, 0x02u, &image);
+  s = &snes->state;
+  pw(s, 0x30u, 0x01u); /* CGWSEL bit 0: direct colour */
+  vram_put(s, 0x0400u, 0x10u, 0x14u); /* BG1 word 0: 0x1410 tile 0x10 group 5 priority 0 */
+  vram_put(s, 0x0401u, 0x10u, 0x14u); /* BG1 word 1: 0x1410 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);  /* OBJ win: CGRAM 129, never 0x110A */
+  CHECK(ppu_pixel(s, 8u, 4u) == 0x110Au);  /* BG1 group-5 direct colour */
+  CHECK(COL_RED != 0x110Au && COL_RED != 0x0108u); /* the sprite colour differs from either conversion */
+  /* Control: CGWSEL=$00 -> the BG1 pixel is CGRAM 18 WHITE while the OBJ win stays RED. */
+  pw(s, 0x30u, 0x00u);
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 8u, 4u) == COL_WHITE);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);
+  /* Control: restore CGWSEL and clear TM bit 4 (OBJ off) -> (4,4) is the BG1 direct colour 0x110A. */
+  pw(s, 0x30u, 0x01u);
+  pw(s, 0x2Cu, 0x01u);
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 4u, 4u) == 0x110Au);
+  free(snes);
+  free(image);
+  /* Mode 4: the same 8bpp BG1 direct path behind the same gate; the OBJ win is still CGRAM 129 RED. */
+  snes = ppu_obj_direct_machine(oam, 0x04u, 0x11u, 0x04u, 0x02u, &image);
+  s = &snes->state;
+  pw(s, 0x30u, 0x01u);
+  vram_put(s, 0x0400u, 0x10u, 0x14u);
+  vram_put(s, 0x0401u, 0x10u, 0x14u);
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 8u, 4u) == 0x110Au);
   free(snes);
   free(image);
 }
