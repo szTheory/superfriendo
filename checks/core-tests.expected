@@ -236,6 +236,8 @@ ppu.obj
 ppu.obj-limit
 ppu.obj-mode0
 ppu.obj-mode2
+ppu.obj-mode3
+ppu.obj-mode4
 ppu.obj-name-carry
 ppu.obj-priority
 ppu.obj-rangeover
