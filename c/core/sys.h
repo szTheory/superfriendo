@@ -386,7 +386,11 @@ typedef struct superfriendo_core_sys {
    * (bit 16 = the $2183 bank bit); a $2180 access transfers one byte and post-increments it, wrapping
    * at 0x1FFFF. It occupies the first former HDMA reserved word, so the state size is unchanged. */
   uint32_t snes_wram_port_addr;
-  uint32_t snes_hdma_reserved[2];
+  /* Plan 60-01: the second former HDMA reserved word is consumed as STAT77 state; the first stays a
+   * reserved scalar for Phase 61 to rename to snes_ppu_beam. */
+  uint32_t snes_hdma_reserved;
+  uint32_t snes_ppu_stat; /* STAT77: bit 0 time_over, bit 1 range_over, bit 2 oam_prio_enable,
+                           * bits 10:3 oam_prio_base 0..127; produced in Phase 60, read through $213E in Phase 61 */
   uint8_t snes_oam[SUPERFRIENDO_SNES_OAM_BYTES];
   uint8_t snes_work_frame[SUPERFRIENDO_SNES_FRAME_BYTES];
   uint8_t snes_line_obj_color[256];

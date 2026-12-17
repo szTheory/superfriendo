@@ -339,7 +339,8 @@ void superfriendo_core_sys_init(superfriendo_core_sys *s) {
   s->snes_hdma_enable = 0u;
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) s->snes_hdma_state[i] = 0u;
   s->snes_wram_port_addr = 0u;
-  for (i = 0u; i < 2u; i++) s->snes_hdma_reserved[i] = 0u;
+  s->snes_hdma_reserved = 0u;
+  s->snes_ppu_stat = 0u;
   for (i = 0u; i < SUPERFRIENDO_SNES_OAM_BYTES; i++) s->snes_oam[i] = 0u;
   for (i = 0u; i < SUPERFRIENDO_SNES_FRAME_BYTES; i++) s->snes_work_frame[i] = 0u;
   for (i = 0u; i < 256u; i++) {
@@ -2840,7 +2841,8 @@ static uint32_t snes_write_state(const superfriendo_core_sys *s, uint8_t *dst, u
   at = sched_put32(dst, at, s->snes_hdma_enable);
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_hdma_state[i]);
   at = sched_put32(dst, at, s->snes_wram_port_addr);
-  for (i = 0u; i < 2u; i++) at = sched_put32(dst, at, s->snes_hdma_reserved[i]);
+  at = sched_put32(dst, at, s->snes_hdma_reserved);
+  at = sched_put32(dst, at, s->snes_ppu_stat);
   for (i = 0u; i < SUPERFRIENDO_SNES_OAM_BYTES; i++) dst[at + i] = s->snes_oam[i];
   at += SUPERFRIENDO_SNES_OAM_BYTES;
   for (i = 0u; i < SUPERFRIENDO_SNES_FRAME_BYTES; i++) dst[at + i] = s->snes_work_frame[i];

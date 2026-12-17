@@ -19,8 +19,8 @@
 #define SNAP_EXT_AT SUPERFRIENDO_SYS_STATE_BYTES
 /* offsets inside the extension: enabled word 0; input reserved words 328..347; DMA reserved words 181572..181579;
  * audio reserved word 181648; PPU2 mosaic word, the $2133 SETINI word and the $210A BG4SC word (the 175-word PPU2
- * block starts at 181668, the mosaic word at +688, SETINI at +692); the $2180-$2183 WRAM port address and two HDMA
- * reserved words (+736) */
+ * block starts at 181668, the mosaic word at +688, SETINI at +692); the $2180-$2183 WRAM port address, one HDMA
+ * reserved word and the snes_ppu_stat word (+736) */
 #define SNAP_EXT_INPUT_RESERVED_AT (SNAP_EXT_AT + 328u)
 #define SNAP_EXT_DMA_RESERVED_AT (SNAP_EXT_AT + 181572u)
 #define SNAP_EXT_AUDIO_RESERVED_AT (SNAP_EXT_AT + 181648u)
@@ -527,12 +527,13 @@ static const char *snap_payload_check(const uint8_t *src) {
   if (snap_get32(src, SNAP_PAD0_AT) != 0u && snap_get32(src, SNAP_PAD0_AT) != 4u) return "snapshot.field";
   if (src[SNAP_EXT_AT] != 1u) return "snapshot.field";
   if (snap_get32(src, SNAP_EXT_HDMA_RESERVED_AT) > 0x1FFFFu) return "snapshot.field"; /* $2180-$2183 port address, 17 bits */
+  if (snap_get32(src, SNAP_EXT_HDMA_RESERVED_AT + 8u) > 0x3FFu) return "snapshot.field"; /* STAT77 flags and base */
   if (snap_get32(src, SNAP_EXT_PPU2_RESERVED_AT + 8u) > 0xFFu) return "snapshot.field";
   if (snap_words_le(src, SNAP_EXT_PPU2_RESERVED_AT, 2u, 0xFFu) == 0u) return "snapshot.field";
   if (snap_zero_bytes(src, SNAP_PAD1_AT, 28u) == 0u || snap_zero_bytes(src, SNAP_EXT_INPUT_RESERVED_AT, 20u) == 0u ||
       snap_zero_bytes(src, SNAP_EXT_DMA_RESERVED_AT, 8u) == 0u ||
       snap_zero_bytes(src, SNAP_EXT_AUDIO_RESERVED_AT, 4u) == 0u ||
-      snap_zero_bytes(src, SNAP_EXT_HDMA_RESERVED_AT + 4u, 8u) == 0u ||
+      snap_zero_bytes(src, SNAP_EXT_HDMA_RESERVED_AT + 4u, 4u) == 0u ||
       snap_zero_bytes(src, SNAP_O_snes_spc_pad0, 3u) == 0u || snap_zero_bytes(src, SNAP_O_snes_dsp_pad0, 8u) == 0u) return "snapshot.reserved";
   if (snap_scheduler_ok(src) == 0u || snap_device_words_ok(src) == 0u || snap_dma_ok(src) == 0u ||
       snap_audio_cpu_ok(src) == 0u) return "snapshot.field";
@@ -710,7 +711,8 @@ static void snap_commit(superfriendo_core_sys *s, const uint8_t *src) {
   s->snes_hdma_enable = snap_get32(src, at); at += 4u;
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) { s->snes_hdma_state[i] = snap_get32(src, at); at += 4u; }
   s->snes_wram_port_addr = snap_get32(src, at); at += 4u;
-  for (i = 0u; i < 2u; i++) { s->snes_hdma_reserved[i] = snap_get32(src, at); at += 4u; }
+  s->snes_hdma_reserved = snap_get32(src, at); at += 4u;
+  s->snes_ppu_stat = snap_get32(src, at); at += 4u;
   at = snap_get_bytes(s->snes_oam, src, at, SUPERFRIENDO_SNES_OAM_BYTES);
   at = snap_get_bytes(s->snes_work_frame, src, at, SUPERFRIENDO_SNES_FRAME_BYTES);
   /* SPC700 */
