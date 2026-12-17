@@ -2157,7 +2157,9 @@ static uint32_t snes_m6_bg_pixel(const superfriendo_core_sys *s, uint32_t x, uin
  * compositors; the backdrop is layer 5. The $2106 mosaic, when enabled for BG1, moves the BG fetch to the
  * source-column block origin while the window stays at the actual pixel. No colour math here: Mode 6 colour math is
  * applied to the main (odd) hires pixel in snes_hires_color via snes_apply_color (the sub/even pixel stays the raw
- * composite). */
+ * composite). Packed layout model rule (the same encoding as Mode 5): bit 8 is the source layer (0 for BG1), bit 11
+ * carries the tile priority, so the OBJ hook can rank BG1 high against a sprite without the priority bit colliding
+ * with the layer field that snes_apply_color reads to select the CGADSUB enable. */
 static uint32_t snes_m6_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t masked = snes_win_masked(s, x, 0u, screen);
@@ -2168,7 +2170,7 @@ static uint32_t snes_m6_compose(const superfriendo_core_sys *s, uint32_t x, uint
     else
       idx = snes_m6_bg_pixel(s, x, y);
   }
-  return idx != 0u ? (idx | (0u << 8)) : (5u << 8);
+  return idx != 0u ? ((idx & 0xFFu) | (((idx >> 8) & 1u) << 11)) : (5u << 8);
 }
 
 static uint32_t snes_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
@@ -2278,12 +2280,13 @@ static uint32_t snes_hires_color(const superfriendo_core_sys *s, uint32_t x, uin
   uint32_t bg_rank;
   uint32_t obj_rank;
   /* Modes 5/6 compose OBJ at the hires column x (the same column as the scratch): one sprite pixel covers two
-   * hires dots, so the rank compares the sprite priority against the BG composite at this exact column. */
+   * hires dots, so the rank compares the sprite priority against the BG composite at this exact column. Both modes
+   * carry the BG1 tile priority in packed bit 11, keeping bit 8 as the source layer. */
   if ((mode == 5u || mode == 6u) && (s->snes_line_obj_color[x] != 0u) &&
       ((screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts) & 0x10u) != 0u && snes_win_masked(s, x, 4u, screen) == 0u) {
     op = s->snes_line_obj_prio[x] & 3u;
     bg = (packed >> 8) & 7u;
-    bg_rank = mode == 5u ? (bg == 5u ? 0u : k_mode2345_rank[4u + bg * 2u + ((packed >> 11) & 1u)]) : (bg == 5u ? 0u : k_m6_rank[4u + (bg & 1u)]);
+    bg_rank = mode == 5u ? (bg == 5u ? 0u : k_mode2345_rank[4u + bg * 2u + ((packed >> 11) & 1u)]) : (bg == 5u ? 0u : k_m6_rank[4u + ((packed >> 11) & 1u)]);
     obj_rank = mode == 5u ? k_mode2345_rank[op] : k_m6_rank[op];
     if (obj_rank > bg_rank) {
       packed = s->snes_line_obj_color[x] | (4u << 8);

@@ -818,11 +818,11 @@ sys-obj-m5-prio-bit	c/core/sys.c	((idx & 0xFFu) | (bg << 8) | (((idx >> 8) & 1u)
 #   Phase 60 plan 60-04 task 2 (OBJ-01, OBJ-02, the Mode 6 documented order and backdrop rank; 127 -> 128).
 #   sys-obj-m6-backdrop (the Mode 6 backdrop test reads bg == 4u instead of bg == 5u): ppu.obj-mode6-hires' control
 #     (c) places a priority-0 sprite (rank 5) over the cleared BG1 word $0408; the backdrop column reads bg 5, so the
-#     mutant computes k_m6_rank[4 + (5 & 1)] = 10 and the sprite loses, turning (128,4) from CYAN to the backdrop. Every
-#     other Mode 6 pixel in the case reads bg 0, where both expressions agree. No table-swap row is declared for
-#     k_m6_rank because its six entries are exactly the first six of k_mode2345_rank, so a swap substitution is the
-#     identity and would survive.
-sys-obj-m6-backdrop	c/core/sys.c	bg == 5u ? 0u : k_m6_rank[4u + (bg & 1u)]	bg == 4u ? 0u : k_m6_rank[4u + (bg & 1u)]	core=ppu.obj-mode6-hires
+#     mutant computes k_m6_rank[4 + ((0x500 >> 11) & 1)] = k_m6_rank[4] = 6 and the sprite loses, turning (128,4) from
+#     CYAN to the backdrop. Every other Mode 6 pixel in the case reads bg 0, where both expressions agree. No table-swap
+#     row is declared for k_m6_rank because its six entries are exactly the first six of k_mode2345_rank, so a swap
+#     substitution is the identity and would survive.
+sys-obj-m6-backdrop	c/core/sys.c	bg == 5u ? 0u : k_m6_rank[4u + ((packed >> 11) & 1u)]	bg == 4u ? 0u : k_m6_rank[4u + ((packed >> 11) & 1u)]	core=ppu.obj-mode6-hires
 #   Phase 60 plan 60-05 task 2 (the phase-close lane reconciliation). The full required lane's shard 2 observed
 #   sys-m0-rank caught by ppu.mode0-priority AND ppu.obj-mode0, so the declared set gains ppu.obj-mode0. Hand
 #   derivation: the mutant drops the Mode 0 tile-priority bit, so BG1 high (k_m0_rank[5] = 11) reads BG1 low
