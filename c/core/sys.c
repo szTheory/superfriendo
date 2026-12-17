@@ -1700,12 +1700,14 @@ static uint32_t snes_m2_opt_entry(const superfriendo_core_sys *s, uint32_t row, 
          ((uint32_t)s->snes_vram[(byte + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] << 8);
 }
 
-/* One Mode 2 BG pixel: 32x32, 8x8-tile, 4bpp BG1/BG2 fetched through the shared cell fetch with the
- * per-tile-column offset applied. CGRAM index in bits 7:0 and the tile priority bit in bit 8 (0 when
- * transparent), as snes_m1_bg_pixel. */
+/* One Mode 2 BG pixel: 4bpp BG1/BG2 fetched through the shared cell fetch with the per-tile-column offset applied;
+ * BGMODE bit 4 (BG1) or bit 5 (BG2) selects 16x16 cells, which resolve their +1/+16/+17 quadrants through the
+ * shared snes_hires_cell rule. CGRAM index in bits 7:0 and the tile priority bit in bit 8 (0 when transparent), as
+ * snes_m1_bg_pixel. */
 static uint32_t snes_m2_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
   uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
   uint32_t nba = bg == 0u ? s->snes_ppu_bg12nba : (s->snes_ppu_bg12nba >> 4);
+  uint32_t big = (s->snes_ppu_bgmode & (0x10u << bg)) != 0u ? 1u : 0u;
   uint32_t mask = bg == 0u ? 0x2000u : 0x4000u;
   uint32_t hrow = (s->snes_ppu_vofs[2] >> 3) & 31u;
   uint32_t vrow = (hrow + 1u) & 31u;
@@ -1716,10 +1718,10 @@ static uint32_t snes_m2_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
                        ? ((h_entry & 0x3F8u) | (s->snes_ppu_hofs[bg] & 7u))
                        : s->snes_ppu_hofs[bg];
   uint32_t eff_v = (v_entry & mask) != 0u ? (v_entry & 0x3FFu) : s->snes_ppu_vofs[bg];
-  uint32_t xx = (x + eff_h) & 255u;
-  uint32_t yy = (y + eff_v) & 255u;
-  uint32_t entry = snes_bg_cell_entry(s, sc, xx, yy, 0u);
-  return snes_bg_cell_pixel(s, entry, xx, yy, 0u, 4u, (nba & 0x0Fu) << 13);
+  uint32_t xx = (x + eff_h) & (big != 0u ? 511u : 255u);
+  uint32_t yy = (y + eff_v) & (big != 0u ? 511u : 255u);
+  uint32_t entry = snes_bg_cell_entry(s, sc, xx, yy, big);
+  return snes_bg_cell_pixel(s, entry, xx, yy, big, 4u, (nba & 0x0Fu) << 13);
 }
 
 /* Mode 2 compose over BG1 and BG2 only (OBJ is not rendered in modes 2-4 this phase): delegates to the ranked
@@ -1732,17 +1734,19 @@ static uint32_t snes_m2_compose(const superfriendo_core_sys *s, uint32_t x, uint
 /* ---- plan 45-01: Mode 3 BG1 8bpp and BG2 4bpp (MODE-02) ----
  * BG1 is 256-colour (8bpp): 64-byte tiles, planes 0/1 at bytes 0-15, 2/3 at 16-31, 4/5 at 32-47 and 6/7 at
  * 48-63; the 8-bit pixel is the CGRAM index. BG2 is 16-colour (4bpp): 32-byte tiles, palette*16+pixel. Both
- * resolve the cell through the shared snes_bg_cell_* fetch (32x32 map at (sc & 0xFC) << 8, 8x8 flip bits) and
- * keep the tile priority bit in bit 8. BG1 also packs the map palette bits 10-12 into bits 11-13 (the
- * direct-colour bgr group). */
+ * resolve the cell through the shared snes_bg_cell_* fetch (32x32 map at (sc & 0xFC) << 8, 8x8 flip bits); BGMODE
+ * bit 4 (BG1) or bit 5 (BG2) selects 16x16 cells, which resolve their +1/+16/+17 quadrants through the shared
+ * snes_hires_cell rule, and both keep the tile priority bit in bit 8. BG1 also packs the map palette bits 10-12
+ * into bits 11-13 (the direct-colour bgr group). */
 static uint32_t snes_m3_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
   uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
   uint32_t nba = bg == 0u ? (s->snes_ppu_bg12nba & 0x0Fu) : ((s->snes_ppu_bg12nba >> 4) & 0x0Fu);
-  uint32_t xx = (x + s->snes_ppu_hofs[bg]) & 255u;
-  uint32_t yy = (y + s->snes_ppu_vofs[bg]) & 255u;
-  uint32_t entry = snes_bg_cell_entry(s, sc, xx, yy, 0u);
-  if (bg == 0u) return snes_bg_cell_8bpp(s, entry, xx, yy, 0u, nba << 13);
-  return snes_bg_cell_pixel(s, entry, xx, yy, 0u, 4u, nba << 13);
+  uint32_t big = (s->snes_ppu_bgmode & (0x10u << bg)) != 0u ? 1u : 0u;
+  uint32_t xx = (x + s->snes_ppu_hofs[bg]) & (big != 0u ? 511u : 255u);
+  uint32_t yy = (y + s->snes_ppu_vofs[bg]) & (big != 0u ? 511u : 255u);
+  uint32_t entry = snes_bg_cell_entry(s, sc, xx, yy, big);
+  if (bg == 0u) return snes_bg_cell_8bpp(s, entry, xx, yy, big, nba << 13);
+  return snes_bg_cell_pixel(s, entry, xx, yy, big, 4u, nba << 13);
 }
 
 /* Mode 3 compose over BG1 and BG2: delegates to the ranked loop at mode 3 with the same TM/TS, window and rank
@@ -1756,8 +1760,9 @@ static uint32_t snes_m3_compose(const superfriendo_core_sys *s, uint32_t x, uint
  * Documented basis (snes.nesdev.org/wiki/Backgrounds; fullsnes mode table; snes.nesdev.org/wiki/Offset-per-tile;
  * snes9x gfx.cpp one-row form): BG1 is 256-colour 8bpp (64-byte tiles; planes 0/1 at bytes 0-15, 2/3 at 16-31,
  * 4/5 at 32-47, 6/7 at 48-63; the 8-bit pixel is the CGRAM index) and BG2 is 2bpp (16-byte tiles,
- * palette*4+pixel). Both resolve the cell through the shared snes_bg_cell_* fetch. BG3 supplies the
- * offset-per-tile table: the row is selected by BG3VOFS, the entry column by
+ * palette*4+pixel). Both resolve the cell through the shared snes_bg_cell_* fetch; BGMODE bit 4 (BG1) or bit 5
+ * (BG2) selects 16x16 cells, which resolve their +1/+16/+17 quadrants through the shared snes_hires_cell rule.
+ * BG3 supplies the offset-per-tile table: the row is selected by BG3VOFS, the entry column by
  * the model column plus BG3HOFS, bit 15 selects horizontal (0) or vertical (1), bit 14 overrides BG2, bit 13
  * overrides BG1 and bits 9-0 are the value. Horizontal uses bits 9-3 plus the layer's fine HOFS, vertical
  * replaces VOFS, and one entry applies to a whole tile column. ares fetchNameTable reads a second row for the
@@ -1765,6 +1770,7 @@ static uint32_t snes_m3_compose(const superfriendo_core_sys *s, uint32_t x, uint
 static uint32_t snes_m4_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
   uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
   uint32_t nba = bg == 0u ? (s->snes_ppu_bg12nba & 0x0Fu) : ((s->snes_ppu_bg12nba >> 4) & 0x0Fu);
+  uint32_t big = (s->snes_ppu_bgmode & (0x10u << bg)) != 0u ? 1u : 0u;
   uint32_t mask = bg == 0u ? 0x2000u : 0x4000u;
   uint32_t opt = snes_m2_opt_entry(s, (s->snes_ppu_vofs[2] >> 3) & 31u,
                                    ((x >> 3) + (s->snes_ppu_hofs[2] >> 3)) & 31u);
@@ -1777,11 +1783,11 @@ static uint32_t snes_m4_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
     if ((opt & 0x8000u) != 0u) eff_v = opt & 0x3FFu;
     else eff_h = (opt & 0x3F8u) | (s->snes_ppu_hofs[bg] & 7u);
   }
-  xx = (x + eff_h) & 255u;
-  yy = (y + eff_v) & 255u;
-  entry = snes_bg_cell_entry(s, sc, xx, yy, 0u);
-  if (bg == 0u) return snes_bg_cell_8bpp(s, entry, xx, yy, 0u, nba << 13);
-  return snes_bg_cell_pixel(s, entry, xx, yy, 0u, 2u, nba << 13);
+  xx = (x + eff_h) & (big != 0u ? 511u : 255u);
+  yy = (y + eff_v) & (big != 0u ? 511u : 255u);
+  entry = snes_bg_cell_entry(s, sc, xx, yy, big);
+  if (bg == 0u) return snes_bg_cell_8bpp(s, entry, xx, yy, big, nba << 13);
+  return snes_bg_cell_pixel(s, entry, xx, yy, big, 2u, nba << 13);
 }
 
 /* Mode 4 compose over BG1 and BG2: delegates to the ranked loop at mode 4 with the same TM/TS, window and rank

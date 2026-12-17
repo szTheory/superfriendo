@@ -45,9 +45,11 @@ if [ "$CONTROL" = 0 ]; then
   # This suite includes guest cases whose original generated images live in CHECK_OUT.
   . "$ROOT/scripts/lib/ensure-s0-fixtures.sh" || exit 2
   . "$ROOT/scripts/lib/ensure-size-fixtures.sh" || exit 2
+  . "$ROOT/scripts/lib/ensure-ppu-fixtures.sh" || exit 2
   ensure_s0_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.s0-fixtures'; exit 2; }
   ensure_cart_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.cart-fixtures'; exit 2; }
   ensure_size_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.size-fixtures'; exit 2; }
+  ensure_ppu_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.ppu-fixtures'; exit 2; }
 fi
 
 # shellcheck source=../scripts/lib/coretests.sh

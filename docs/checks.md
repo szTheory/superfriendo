@@ -698,7 +698,8 @@ unprefixed global and must fail with `names.symbol` as the only token.
   (`--control`) runs only the `none` row, which changes a comment and must survive: it prints `MUTANT none survived`
   and exits 1 with `mutants.survived`. `--shard i/N` (plan 261215-plo) runs a deterministic partition of the
   mutant rows: the 1-based ordinal k over every mutant row (`none` excluded) goes to shard `((k-1) % N) + 1`,
-  so the two shards of a 101-row table run 51 and 50 mutants and together cover every row exactly once. `none`
+  so the two shards of a table of N mutants run `ceil(N/2)` and `floor(N/2)` mutants and together cover every
+  row exactly once. `none`
   never runs in a shard, and `--control` combined with `--shard` is a usage error (exit 2). The whole table and
   the full `--expect` count are validated in every shard, so a malformed table fails in both; the preflight
   line reports `shard=i/N mutants=M`, an empty shard is refused with `mutants.shard-empty`, and the run asserts
@@ -707,8 +708,8 @@ unprefixed global and must fail with `names.symbol` as the only token.
   `core-mutants: M mutant(s) each detected by exactly its declared cases shard=i/N rows=K mutants=M`
   (`rows=K` is the whole table's mutant count). A three-sweep equivalence proof (one unsharded run plus both
   shards) must show the union of the shards' `MUTANT` lines identical to the unsharded run; the shard primitive
-  is exercised by `--param-control`, including `--control --shard`, malformed shards, the 51+50 preflight
-  counts, a table that cannot sum to `--expect`, and the empty-shard refusal. Nothing is written under the repository. Current mutants: `bus-double-charge`,
+  is exercised by `--param-control`, including `--control --shard`, malformed shards, the per-shard counts
+  derived from `EXPECT_MUTANTS` as `ceil(N/2)` and `floor(N/2)`, a table that cannot sum to `--expect`, and the empty-shard refusal. Nothing is written under the repository. Current mutants: `bus-double-charge`,
   `bus-ignore-hold`, `bus-alias-ppu1-cpu`, `bus-driven-ff-unmapped`, `bus-hold-changes-latch`, `poweron-skip-wram-byte`
   (plan 02-02: the WRAM fill of power-on stops one byte early; only `power.ref-crosscheck` fails), `none`. Plan 02-07 re-derived the declared `core=` sets of `bus-double-charge`, `bus-driven-ff-unmapped` and `bus-drop-emx` against its thirteen new cases (comment block in `checks/mutants.tsv`).
 - `power-on-golden` (`checks/power-on-golden.sh`, plan 02-02): runs the sanitized `superfriendo-core-tests power-dump --seed S`

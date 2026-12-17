@@ -594,3 +594,11 @@ sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if
 #   guest-shadow backdrop path already exist; the frame bytes are covered by the mandatory direct-core
 #   oracle and the mock's independent conversion cross-check, not by additional mutants. EXPECT_MUTANTS
 #   stays 101 and no row changes.
+#
+# Phase 58 plan 58-02 ruling (MODE-12, MODE-13): the phase adds six rows (101 -> 107) and this plan adds one.
+#   sys-bg-cell-shift (`cell_shift = big != 0u ? 4u : 3u` -> `3u`): the shared snes_bg_cell_entry reads the map
+#     row/column with the 8x8 shift even for a 16x16 cell. The 8x8 path is unchanged (big=0 already uses 3), so
+#     only the 16x16 Modes 2-4 cases see it: ppu.mode2-bg16, ppu.mode3-bg16 and ppu.mode4-bg16 each read the wrong
+#     map word at the named quadrant probes. Every existing Mode 2-4 case is 8x8 and is the identity under it.
+#   The 64x64-map row (sys-bg-cell-screen) is plan 58-02 task 3 and brings EXPECT_MUTANTS to 103.
+sys-bg-cell-shift	c/core/sys.c	uint32_t cell_shift = big != 0u ? 4u : 3u;	uint32_t cell_shift = 3u;	core=ppu.mode2-bg16

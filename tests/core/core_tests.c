@@ -5182,6 +5182,7 @@ static void case_s0_timeline_overflow(void) {
 #include "ppu_cases_modes56.h"
 #include "ppu_cases_modes57.h"
 #include "ppu_cases_mosaic.h"
+#include "ppu_cases_modes234.h"
 #include "wram_cases.h"
 #include "snap_cases.h"
 #include "cart_cases.h"
@@ -5419,6 +5420,7 @@ static const case_entry g_cases[] = {
     {"ppu.m7-row-1024", case_ppu_m7_row_1024},
     {"ppu.m7-direct-color", case_ppu_m7_direct_color},
     {"ppu.mode2-opt", case_ppu_mode2_opt},
+    {"ppu.mode2-bg16", case_ppu_mode2_bg16},
     {"ppu.mode3-bg", case_ppu_mode3_bg},
     {"ppu.mode3-direct-color", case_ppu_mode3_direct_color},
     {"ppu.mode4-bg", case_ppu_mode4_bg},

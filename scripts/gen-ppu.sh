@@ -1,0 +1,58 @@
+#!/bin/bash
+# scripts/gen-ppu.sh - build the original PPU data blobs with the repo C17 toolchain.
+# Usage: gen-ppu.sh OUTDIR
+# Normal use writes every known blob, ppu-<group>-assets.bin, under OUTDIR. The fixture-ledger runner supplies
+# GSD_LEDGER_FIXTURE_ID and GSD_LEDGER_FIXTURE_PATH; in that mode this script writes only that row's blob to the
+# requested output file and rejects any other identity with exit 2.
+# Every blob is a pure function of its committed spec (fixtures/ppu-<group>/assets.spec): no clock, locale,
+# random input or host path enters it. Needs only the C compiler.
+set -u
+LC_ALL=C; export LC_ALL
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+CC=${CC:-clang}
+
+# id|generated path|committed spec|output name. Plans 58-03 and 58-04 extend this list.
+known_fixtures() {
+  printf '%s\n' \
+    'ppu-modes234-bg16|generated:ppu-modes234-bg16-assets.bin|fixtures/ppu-modes234-bg16/assets.spec|ppu-modes234-bg16-assets.bin'
+}
+
+command -v "$CC" >/dev/null 2>&1 || { echo "gen-ppu: C17 compiler is unavailable: $CC" >&2; exit 2; }
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-gen-ppu.XXXXXX") || exit 2
+trap 'rm -rf "$TMP"' EXIT
+"$CC" -std=c17 -O2 -Wall -Wextra -Werror -pedantic -o "$TMP/gen-ppu" "$ROOT/tools/gen-ppu.c" || exit 2
+
+if [ "${GSD_LEDGER_FIXTURE_ID+x}" = x ] || [ "${GSD_LEDGER_FIXTURE_PATH+x}" = x ]; then
+  [ "$#" -eq 1 ] || { echo 'gen-ppu: ledger mode requires one output file' >&2; exit 2; }
+  ID=${GSD_LEDGER_FIXTURE_ID:-}
+  PATH_IN=${GSD_LEDGER_FIXTURE_PATH:-}
+  SPEC="" OUTNAME=""
+  while IFS='|' read -r kid kpath kspec kout; do
+    [ -n "$kid" ] || continue
+    if [ "$kid" = "$ID" ] && [ "$kpath" = "$PATH_IN" ]; then
+      SPEC=$kspec
+      OUTNAME=$kout
+      break
+    fi
+  done <<EOF
+$(known_fixtures)
+EOF
+  [ -n "$SPEC" ] || { echo "gen-ppu: unknown fixture-ledger identity: $ID ($PATH_IN)" >&2; exit 2; }
+  [ -f "$ROOT/$SPEC" ] || { echo "gen-ppu: spec is missing: $SPEC" >&2; exit 2; }
+  mkdir -p "$TMP/out" "$(dirname "$1")" || exit 2
+  "$TMP/gen-ppu" "$ROOT/$SPEC" "$TMP/out/$OUTNAME" || exit 2
+  cp "$TMP/out/$OUTNAME" "$1" || exit 2
+  exit 0
+fi
+
+[ "$#" -eq 1 ] || { echo 'usage: scripts/gen-ppu.sh OUTPUT_DIR' >&2; exit 2; }
+mkdir -p "$1" || exit 2
+while IFS='|' read -r kid kpath kspec kout; do
+  [ -n "$kid" ] || continue
+  [ -f "$ROOT/$kspec" ] || { echo "gen-ppu: spec is missing: $kspec" >&2; exit 2; }
+  "$TMP/gen-ppu" "$ROOT/$kspec" "$1/$kout" || exit 2
+done <<EOF
+$(known_fixtures)
+EOF
+exit 0

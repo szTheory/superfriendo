@@ -25,7 +25,7 @@
 # `--control` runs only the `none` row (it changes a comment) as if a detection was required: it must print
 # `MUTANT none survived` and `FAIL-REASON: mutants.survived` and exit 1.
 # Phase 12 flags (DEV2-M8; defaults are byte-identical): `--table PATH` (default checks/mutants.tsv), `--expect N` (the exact mutant
-# count of that table, default 101), `--id NAME` (the row the --control preflight corrupts, default bus-double-charge),
+# count of that table, default 102), `--id NAME` (the row the --control preflight corrupts, default bus-double-charge),
 # `--exclude-prefix P1,P2` (cases whose name starts with a listed prefix are not run, by any mutant or by the survival control, and a
 # row whose declared core= set names such a case is refused: mutants.excluded-declared; the excluded count is printed as excluded=K).
 # `--param-control` runs preflight-level scenarios on temp tables (no build) and ends `core-mutants: param control ok`.
@@ -127,7 +127,7 @@ excluded_filter() {
 REUSE_TEST_OBJECTS=1
 HAS_VECTOR_MUTANT=0
 EXCLUDED_COUNT=0
-EXPECT_MUTANTS=101
+EXPECT_MUTANTS=102
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {
@@ -542,7 +542,7 @@ run_mutant() {
 
 # run_param_control: preflight-level scenarios on temp tables; never a build (DEV2-M8 harness control).
 run_param_control() {
-  local P row hdr out rc want name self="$ROOT/checks/core-mutants.sh" saved_table saved_expect saved_id saved_ex bad pair
+  local P row hdr out rc want name self="$ROOT/checks/core-mutants.sh" saved_table saved_expect saved_id saved_ex bad pair s1 s2
   P=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-mutants-param.XXXXXX") || return 2
   T=$P
   trap 'rm -rf "$T"' EXIT
@@ -581,8 +581,9 @@ run_param_control() {
   out=$(run_preflight_control 2>&1) && { echo "FAIL-REASON: mutants.param-control id-unknown"; return 1; }
   TABLE=$saved_table; EXPECT_MUTANTS=$saved_expect; ID_ARG=$saved_id; EXCLUDE_PREFIXES=$saved_ex
   echo "CONTROL id-unknown detected"
-  # 6. shard selection: --control is refused, malformed shards are refused, the per-shard counts are 51+50,
-  #    a table that cannot sum to 101 is refused, and an empty shard is refused.
+  # 6. shard selection: --control is refused, malformed shards are refused, the per-shard counts are
+  #    ceil(N/2) and floor(N/2) derived from EXPECT_MUTANTS (so no literal here binds to the table count),
+  #    a table that cannot sum to EXPECT_MUTANTS is refused, and an empty shard is refused.
   out=$(/bin/bash "$self" --control --shard 1/2 2>&1); rc=$?
   [ "$rc" = 2 ] || { echo "FAIL-REASON: mutants.param-control shard-control rc=$rc"; return 1; }
   echo "CONTROL shard-control detected"
@@ -591,17 +592,19 @@ run_param_control() {
     [ "$rc" = 2 ] || { echo "FAIL-REASON: mutants.param-control shard-malformed $bad rc=$rc"; return 1; }
   done
   echo "CONTROL shard-malformed detected"
-  for pair in 1/2:51 2/2:50; do
-    out=$(/bin/bash "$self" --preflight-table checks/mutants.tsv --expect 101 --shard "${pair%%:*}" 2>&1); rc=$?
+  s1=$(( (EXPECT_MUTANTS + 1) / 2 ))
+  s2=$(( EXPECT_MUTANTS / 2 ))
+  for pair in "1/2:$s1" "2/2:$s2"; do
+    out=$(/bin/bash "$self" --preflight-table checks/mutants.tsv --expect "$EXPECT_MUTANTS" --shard "${pair%%:*}" 2>&1); rc=$?
     [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q "shard=${pair%%:*} mutants=${pair##*:}\$" || {
       echo "FAIL-REASON: mutants.param-control shard-count ${pair} rc=$rc"
       printf '%s\n' "$out" | sed 's/^/  | /'
       return 1
     }
   done
-  echo "CONTROL shard-count detected 51+50"
+  echo "CONTROL shard-count detected $s1+$s2"
   awk -F '\t' -v drop="$row" '($1 == "id") || ($1 != drop) { print }' checks/mutants.tsv > "$P/minus-one.tsv"
-  out=$(/bin/bash "$self" --preflight-table "$P/minus-one.tsv" --expect 101 --shard 1/2 2>&1); rc=$?
+  out=$(/bin/bash "$self" --preflight-table "$P/minus-one.tsv" --expect "$EXPECT_MUTANTS" --shard 1/2 2>&1); rc=$?
   [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q '^FAIL-REASON: mutants.count ' || { echo "FAIL-REASON: mutants.param-control shard-count-mismatch rc=$rc"; return 1; }
   echo "CONTROL shard-count-mismatch detected"
   out=$(/bin/bash "$self" --preflight-table "$P/one.tsv" --expect 1 --shard 2/2 2>&1); rc=$?
@@ -628,9 +631,11 @@ CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 export CHECK_OUT
 . "$ROOT/scripts/lib/ensure-s0-fixtures.sh" || exit 2
 . "$ROOT/scripts/lib/ensure-size-fixtures.sh" || exit 2
+. "$ROOT/scripts/lib/ensure-ppu-fixtures.sh" || exit 2
 ensure_s0_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.s0-fixtures'; exit 2; }
 ensure_cart_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.cart-fixtures'; exit 2; }
 ensure_size_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.size-fixtures'; exit 2; }
+ensure_ppu_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.ppu-fixtures'; exit 2; }
 
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null)
 case "$JOBS" in ''|*[!0-9]*) JOBS=1 ;; esac

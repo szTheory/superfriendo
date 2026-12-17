@@ -122,3 +122,7 @@ plan	idle_s	loaded_s
 # fetch and snes_apply_color): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised); the
 # required lane gains no new row, so the cost is the refactor's build and test time only.
 58-01	150	240
+# Phase 58 plan 58-02 (generated PPU fixture pipeline, the Modes 2-4 16x16 cell rule and 64x64 maps): required lane
+# 150 s idle / 240 s loaded (the unchanged phase budget, not raised); the required lane gains no new row, so the cost is
+# the new generator build, the fixture regeneration and the six new core cases.
+58-02	150	240
