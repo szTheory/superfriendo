@@ -149,6 +149,11 @@ static superfriendo_core_snes *ppu234_machine(uint32_t bgmode, uint32_t tm, uint
  *   -> BLUE.
  * Control 4 (0x400 wrap): map word 0 = 0x03FF. The quadrants are 0x3FF (RED), (0x3FF+1)&0x3FF = 0x000 (MAGENTA),
  *   (0x3FF+16)&0x3FF = 0x00F (CYAN) and (0x3FF+17)&0x3FF = 0x010 (WHITE) at the four probe points.
+ * Control 5 (BG2 4bpp 16x16): BGMODE=$32 sets bit 5 for BG2 and TM=$02 selects only BG2. BG2 map words $0400 and
+ *   $0401 both = 0x0200 (tile 0x200, palette 0), so the cell's quadrants 0x200/0x201/0x210/0x211 are solid pixels
+ *   1/2/3/4 -> CGRAM 1/2/3/4 at the four probe points.
+ * Control 6 (BG2 changed size): clear BGMODE bit 5 ($12) -> BG2 is 8x8; (12,4) reads word $0401 = tile 0x200's
+ *   top-left 8x8 -> RED, not the TR quadrant GREEN.
  * Loader negative control: ppu_fixture_validate accepts a well-formed one-record blob and rejects a bad magic,
  *   version, record count, length, kind, reserved byte, VRAM address above 0x7FFF and CGRAM index above 0xFF,
  *   each with a non-empty reason, so no rejection branch is unreachable.
@@ -194,6 +199,21 @@ static void case_ppu_mode2_bg16(void) {
   CHECK(ppu_pixel(s, 12u, 4u) == COL_MAGENTA);/* 0x000 */
   CHECK(ppu_pixel(s, 4u, 12u) == COL_CYAN);   /* 0x00F */
   CHECK(ppu_pixel(s, 12u, 12u) == COL_WHITE); /* 0x010 */
+  /* Control 5: the Mode 2/3 BG2 4bpp 16x16 path (BGMODE bit 5). */
+  pw(s, 0x05u, 0x32u);
+  vram_put(s, 0x0400u, 0x00u, 0x02u); /* BG2 word $0400: tile 0x200 */
+  vram_put(s, 0x0401u, 0x00u, 0x02u); /* BG2 word $0401: tile 0x200 */
+  pw(s, 0x2Cu, 0x02u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);      /* TL 0x200 */
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_GREEN);   /* TR 0x201 */
+  CHECK(ppu_pixel(s, 4u, 12u) == COL_BLUE);    /* BL 0x210 */
+  CHECK(ppu_pixel(s, 12u, 12u) == COL_YELLOW); /* BR 0x211 */
+  /* Control 6: clear BGMODE bit 5 -> BG2 is 8x8; (12,4) reads word $0401 = tile 0x200's top-left 8x8 -> RED. */
+  pw(s, 0x05u, 0x12u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 12u, 4u) != COL_GREEN);
   /* Loader negative control: every rejection branch is exercised without a case_failf abort. */
   memcpy(rec, good, sizeof rec);
   CHECK(ppu_fixture_validate(rec, sizeof rec, &why) == 1);
@@ -226,6 +246,114 @@ static void case_ppu_mode2_bg16(void) {
   rec[10] = 0xFFu;
   rec[11] = 0x00u;
   CHECK(ppu_fixture_validate(rec, sizeof rec, &why) == 1);
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-12: Mode 3 BG1 8bpp 16x16 quadrants with the BG2 8x8 control ----
+ * BGMODE=$13 (mode 3, bit 4 BG1 16x16 8bpp, bit 5 clear BG2 8x8 4bpp), TM=$01, BG1SC=$00, BG2SC=$04, BG12NBA=$30
+ * (BG1 8bpp characters at byte $0000, BG2 4bpp at $6000), all scroll zero. The fixture writes the 8bpp tiles
+ * 0x200/0x201/0x210/0x211 as solid pixels 1/2/3/4 -> CGRAM 1/2/3/4 and the 8x8 fallback tile 0x180 as solid
+ * pixel 5 -> CGRAM 5. BG1 map word 0 = 0x0200 (tile 0x200), word 1 = 0x0180 (tile 0x180); BG2 map word $0400 =
+ * 0x0200 (tile 0x200 at 4bpp).
+ *
+ * Hand derivation (8bpp pixel value = CGRAM index; shift 4, qx = (x >> 3) & 1, qy = (y >> 3) & 1):
+ *   (4,4) TL 0x200 pixel 1 -> RED; (12,4) TR 0x201 pixel 2 -> GREEN; (4,12) BL 0x210 pixel 3 -> BLUE;
+ *   (12,12) BR 0x211 pixel 4 -> YELLOW.
+ * Pre-fix (8x8 fetch): (12,4) reads map word 1 = tile 0x180 pixel 5 -> MAGENTA (not GREEN) and (4,12) reads map
+ *   word 32 (empty) -> tile 0 -> MAGENTA (not BLUE), so both named pixels fail before the 16x16 branch exists.
+ * BG2 8x8 control (TM=$02): word $0400 tile 0x200 at 4bpp -> pixel 1 -> RED at (4,4); word $0401 is empty ->
+ *   4bpp tile 0 at $6000 (the shared 8bpp fallback bytes) -> pixel 5 -> MAGENTA at (12,4).
+ * Changed-size control: clear BGMODE bit 4 ($03) -> BG1 is 8x8; (12,4) reads BG1 word 1 = tile 0x180 -> MAGENTA
+ *   while (4,4) stays RED.
+ */
+static void case_ppu_mode3_bg16(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x13u, 0x01u, 0x00u, 0x04u, 0x30u, "ppu-modes234-bg16", &image);
+  superfriendo_core_sys *s = &snes->state;
+  vram_put(s, 0x0000u, 0x00u, 0x02u); /* BG1 word 0: 0x0200 */
+  vram_put(s, 0x0001u, 0x80u, 0x01u); /* BG1 word 1: 0x0180 */
+  vram_put(s, 0x0400u, 0x00u, 0x02u); /* BG2 word $0400: 0x0200 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);      /* TL 0x200 */
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_GREEN);   /* TR 0x201 */
+  CHECK(ppu_pixel(s, 4u, 12u) == COL_BLUE);    /* BL 0x210 */
+  CHECK(ppu_pixel(s, 12u, 12u) == COL_YELLOW); /* BR 0x211 */
+  /* BG2 8x8 control. */
+  pw(s, 0x2Cu, 0x02u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_MAGENTA);
+  /* Changed-size control: clear BGMODE bit 4 -> BG1 is 8x8. */
+  pw(s, 0x05u, 0x03u);
+  pw(s, 0x2Cu, 0x01u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_MAGENTA);
+  CHECK(ppu_pixel(s, 12u, 4u) != COL_GREEN);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-12: Mode 4 BG1 8bpp and BG2 2bpp 16x16 quadrants, with one changed-size control per layer ----
+ * BGMODE=$34 (mode 4, bit 4 BG1 16x16 8bpp, bit 5 BG2 16x16 2bpp), TM=$01, BG1SC=$00, BG2SC=$04, BG12NBA=$30
+ * (BG1 8bpp characters at byte $0000, BG2 2bpp at $6000), all scroll zero. The fixture writes the 8bpp tiles
+ * 0x200/0x201/0x210/0x211 as solid pixels 1/2/3/4 and the fallback tile 0x180 as pixel 5; the 2bpp tiles
+ * 0x300/0x301/0x310/0x311 as solid pixels 1/2/3/1 (2bpp has only three non-transparent values, so the
+ * bottom-right quadrant repeats the top-left colour) and the fallback tile 0x100 as pixel 3. BG1 map word 0 =
+ * 0x0200, word 1 = 0x0180; BG2 map word $0400 = 0x0300, word $0401 = 0x0100.
+ *
+ * Hand derivation (8bpp pixel = CGRAM index; 2bpp palette 0 * 4 + pixel = CGRAM pixel; qx/qy as above):
+ *   BG1 (TM=$01): (4,4) TL 0x200 RED; (12,4) TR 0x201 GREEN; (4,12) BL 0x210 BLUE; (12,12) BR 0x211 YELLOW.
+ *   BG2 (TM=$02): (4,4) TL 0x300 pixel 1 -> CGRAM 1 RED; (12,4) TR 0x301 pixel 2 -> GREEN; (4,12) BL 0x310
+ *     pixel 3 -> BLUE; (12,12) BR 0x311 pixel 1 -> RED.
+ * Pre-fix (8x8 fetch): BG1 (12,4) reads word 1 = tile 0x180 pixel 5 -> MAGENTA (not GREEN); BG2 (12,4) reads
+ *   word $0401 = tile 0x100 pixel 3 -> BLUE (not GREEN), so each layer fails for its own reason.
+ * BG2 changed-size control: clear BGMODE bit 5 ($14) -> BG2 is 8x8; (12,4) reads word $0401 = tile 0x100 ->
+ *   BLUE while BG1's 16x16 pixel (12,4) stays GREEN.
+ * BG1 changed-size control: restore bit 5 and clear bit 4 ($24) -> BG1 is 8x8; (12,4) reads word 1 = tile 0x180
+ *   -> MAGENTA while BG2's 16x16 pixel (12,4) stays GREEN.
+ */
+static void case_ppu_mode4_bg16(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x34u, 0x01u, 0x00u, 0x04u, 0x30u, "ppu-modes234-bg16", &image);
+  superfriendo_core_sys *s = &snes->state;
+  vram_put(s, 0x0000u, 0x00u, 0x02u); /* BG1 word 0: 0x0200 */
+  vram_put(s, 0x0001u, 0x80u, 0x01u); /* BG1 word 1: 0x0180 */
+  vram_put(s, 0x0400u, 0x00u, 0x03u); /* BG2 word $0400: 0x0300 */
+  vram_put(s, 0x0401u, 0x00u, 0x01u); /* BG2 word $0401: 0x0100 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);      /* BG1 TL 0x200 */
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_GREEN);   /* BG1 TR 0x201 */
+  CHECK(ppu_pixel(s, 4u, 12u) == COL_BLUE);    /* BG1 BL 0x210 */
+  CHECK(ppu_pixel(s, 12u, 12u) == COL_YELLOW); /* BG1 BR 0x211 */
+  /* BG2 2bpp 16x16 quadrants. */
+  pw(s, 0x2Cu, 0x02u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);    /* 0x300 pixel 1 */
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_GREEN); /* 0x301 pixel 2 */
+  CHECK(ppu_pixel(s, 4u, 12u) == COL_BLUE);  /* 0x310 pixel 3 */
+  CHECK(ppu_pixel(s, 12u, 12u) == COL_RED);  /* 0x311 pixel 1 */
+  /* BG2 changed-size control: clear bit 5 -> BG2 is 8x8, BG1 stays 16x16. */
+  pw(s, 0x05u, 0x14u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_BLUE);
+  CHECK(ppu_pixel(s, 12u, 4u) != COL_GREEN);
+  pw(s, 0x2Cu, 0x01u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_GREEN);
+  /* BG1 changed-size control: restore bit 5, clear bit 4 -> BG1 is 8x8, BG2 stays 16x16. */
+  pw(s, 0x05u, 0x24u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_MAGENTA);
+  CHECK(ppu_pixel(s, 12u, 4u) != COL_GREEN);
+  pw(s, 0x2Cu, 0x02u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_GREEN);
   free(snes);
   free(image);
 }

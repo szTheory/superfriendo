@@ -5421,6 +5421,8 @@ static const case_entry g_cases[] = {
     {"ppu.m7-direct-color", case_ppu_m7_direct_color},
     {"ppu.mode2-opt", case_ppu_mode2_opt},
     {"ppu.mode2-bg16", case_ppu_mode2_bg16},
+    {"ppu.mode3-bg16", case_ppu_mode3_bg16},
+    {"ppu.mode4-bg16", case_ppu_mode4_bg16},
     {"ppu.mode3-bg", case_ppu_mode3_bg},
     {"ppu.mode3-direct-color", case_ppu_mode3_direct_color},
     {"ppu.mode4-bg", case_ppu_mode4_bg},
