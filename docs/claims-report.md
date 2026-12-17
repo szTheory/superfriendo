@@ -333,10 +333,11 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - rung: L4 (replay)
 - statement: the exact Libretro module reports the boot-envelope guest's result, frame, input, audio and progress as separate signals and rejects a second load without disturbing the live session
 - evidence: libretro-boot (inventory rung L4)
-- not tested (7):
+- not tested (8):
   - any console hardware, hardware revision, hardware qualification, or timing against hardware: the exact module runs the in-repo boot fixture on the s0-ntsc-lorom model, not on a console
   - any commercial or third-party content, game compatibility, or any other cartridge, recording or input script
   - any audio fidelity, DSP voice behaviour or audio quality: the delivered audio stream is counted as a separate signal, not compared to hardware
+  - the non-silent tone save-state case is model-level only: it proves the original APU guest's first three frames deliver nonzero reference audio, that an immediate post-restore re-serialize equals the snapshot byte for byte, that retro_reset leaves the serialized audio_ring section all zero, and that the next three frames' video and audio digests equal a fresh load's; it does not claim audio fidelity, a hardware save state, or that any other guest reloads identically
   - any release, tag or binary distribution: the exact module is built locally from the current source for this owner-local run only
   - citable only on the recorded owner-local run with libretro-boot passed; a different run, a rebuild with another toolchain, or a required-lane invocation does not carry this claim
   - the exact module also delivers the same five signal kinds for the tile16 and mosaic variants, and the boot-frame-export case writes frame 6's 32-byte header plus 114,688 little-endian RGB565 bytes to task-owned scratch; this is model-level only; the module identity is the Phase 29 re-pin 4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f in docs/evidence/phase29-module-repin.md.

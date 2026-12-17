@@ -2326,7 +2326,7 @@ in the required lane, so the install-free required lane stays at 53 rows and nei
 
 | id | lane | rung | timeout_s | control token | what it catches |
 |----|------|------|-----------|---------------|-----------------|
-| `libretro-boot` | owner-local | L4 | 300 | `libretro.boot-control-detected` | the exact optional module stops delivering the boot-envelope guest's report, progress, frame, input and audio as separate signals, stops delivering the 121-frame `boot-live` guest's report, motion, colour and non-silent audio or its static/muted `boot-live-control` through the exact module, a refused load changes a live session, a signal control stops failing for its intended reason, the frame-at/audio-export capture cases, the fault-line/fault-absence assertions or the all-unset behavioural identity (no capture file, log line or allocation, unchanged delivery) stop proving their contract, or the save-state case stops proving ROM-only LoROM round-trip parity (size 528476, the superfriendo-save-v1 header, four following frames' video and audio digests), the battery-profile refusal, the wrong-length/corrupt-CRC/different-content refusals or the five save-state controls, or a `live-colour`/`live-motion`/`live-tone` mutation or the `boot-live-control-control` case stops failing for its intended reason; the tested module's SHA-256 or byte size changes during the case |
+| `libretro-boot` | owner-local | L4 | 300 | `libretro.boot-control-detected` | the exact optional module stops delivering the boot-envelope guest's report, progress, frame, input and audio as separate signals, stops delivering the 121-frame `boot-live` guest's report, motion, colour and non-silent audio or its static/muted `boot-live-control` through the exact module, a refused load changes a live session, a signal control stops failing for its intended reason, the frame-at/audio-export capture cases, the fault-line/fault-absence assertions or the all-unset behavioural identity (no capture file, log line or allocation, unchanged delivery) stop proving their contract, or the save-state case stops proving ROM-only LoROM round-trip parity (size 528476, the superfriendo-save-v1 header, four following frames' video and audio digests), the battery-profile refusal, the wrong-length/corrupt-CRC/different-content refusals or the five save-state controls, the non-silent tone save-state case stops proving nonzero reference audio, the full post-restore serialized-byte identity, post-reset ring zero and three-frame parity with a fresh load or its `state`/`audio`/`reload` controls stop failing for their intended reason, or a `live-colour`/`live-motion`/`live-tone` mutation or the `boot-live-control-control` case stops failing for its intended reason; the tested module's SHA-256 or byte size changes during the case |
 
 Five separate signals. `libretro.boot-guest` asserts the run=7 `superfriendo:guest` report; `libretro.boot-status` asserts the
 `superfriendo:progress` ticks/delta/reported/frames/events line for each run; `libretro.boot-video` asserts the frame-6 XRGB frame
@@ -2362,6 +2362,18 @@ requires exact per-run digests, and requires the pre-load and post-unload calls 
 fault-module session proves the size/serialize/unserialize cycle adds no allocation attempt. The five
 `size|roundtrip|battery|refusal|no-session` controls each flip exactly one expected value; each must fail for
 `libretro.boot-save-state-<mode>`, and a control that breaks setup exits 2, so it is never counted as detected.
+
+Non-silent tone save state. `libretro.boot-save-state-tone` loads the generated original non-silent APU guest
+(`fixtures/s0/diag-s0-tone.spec`, ensured from its own ledger-bound family) and requires its first three frames to
+deliver nonzero reference audio (a nonzero-sample counter in the save-state audio callback), saving those three frames'
+XRGB and audio digests as the fresh-load reference. It then serializes the snapshot, records four continuation frames,
+restores, and immediately re-serializes into a dedicated 528476-byte buffer that must equal the snapshot byte for byte
+(the full post-restore serialized APU/state backstop), and the same four frames must reproduce their digests exactly.
+It calls `retro_reset` and requires the serialized `audio_ring` section (payload offset 495640, 32768 bytes) to be all
+zero, then runs three frames whose video and audio digests must equal the fresh load's first three exactly (no absolute
+post-reload silence is asserted). The `state|audio|reload` controls each flip exactly one expected value (one
+re-serialized byte, the nonzero-reference expectation, the post-reset frame identity) and must fail as
+`libretro.boot-save-state-tone-<mode>`; a control that breaks setup exits 2.
 
 Pinned cc65. The row builds a generated boot ROM, so it needs the git-ignored pinned prefix from
 `/bin/bash scripts/cc65-toolchain.sh --install` (the only networked step, never run by a check). When the prefix is absent the

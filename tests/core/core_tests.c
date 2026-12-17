@@ -5526,6 +5526,7 @@ static const case_entry g_cases[] = {
     {"snap.restore-then-advance", case_snap_restore_then_advance},
     {"snap.mosaic-restore-advance", case_snap_mosaic_restore_advance},
     {"snap.used-machine-poison", case_snap_used_machine_poison},
+    {"snap.reload-clears-audio-ring", case_snap_reload_clears_audio_ring},
     {"trace.read-first-instruction", case_trace_read_first_instruction},
     {"trace.read-window", case_trace_read_window},
     {"trace.overflow-burst", case_trace_overflow_burst},

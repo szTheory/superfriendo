@@ -52,6 +52,8 @@
 #define SAVE_STATE_PROFILE_BYTES 24u
 #define SAVE_STATE_TAIL_BYTES 16u
 #define SAVE_STATE_CONTINUATION 4u
+#define SAVE_STATE_AUDIO_RING_AT 495640u  /* payload offset of snes_audio_ring (consumer/state_layout.h) */
+#define SAVE_STATE_AUDIO_RING_BYTES 32768u
 #define SAVE_STATE_FNV_OFFSET UINT64_C(0xcbf29ce484222325)
 #define SAVE_STATE_FNV_PRIME UINT64_C(0x100000001b3)
 
@@ -5117,6 +5119,7 @@ cleanup:
 typedef struct save_state_capture {
   uint32_t run;
   uint32_t errors;
+  uint64_t nonzero; /* nonzero int16 samples delivered, so the tone case proves its reference audio is sounding */
   uint64_t video[SAVE_STATE_CONTINUATION];
   uint64_t audio[SAVE_STATE_CONTINUATION];
 } save_state_capture;
@@ -5127,6 +5130,10 @@ static uint8_t g_save_state_corrupt[SAVE_STATE_BYTES];
 static uint8_t g_save_state_tail[SAVE_STATE_BYTES + SAVE_STATE_TAIL_BYTES];
 static uint64_t g_save_state_reference_video[SAVE_STATE_CONTINUATION];
 static uint64_t g_save_state_reference_audio[SAVE_STATE_CONTINUATION];
+/* Tone case: the first three fresh-load frames, compared after retro_reset. */
+#define SAVE_STATE_TONE_FRAMES 3u
+static uint64_t g_save_state_tone_video[SAVE_STATE_TONE_FRAMES];
+static uint64_t g_save_state_tone_audio[SAVE_STATE_TONE_FRAMES];
 
 static uint64_t save_state_fnv1a(const void *data, size_t bytes, uint64_t hash) {
   const uint8_t *cursor = (const uint8_t *)data;
@@ -5164,12 +5171,16 @@ static void mock_save_state_video(const void *data, unsigned width, unsigned hei
 
 static size_t mock_save_state_audio_batch(const int16_t *data, size_t frames) {
   uint32_t run = g_save_state.run;
+  size_t i;
   if ((frames > 0u && data == NULL) || run >= SAVE_STATE_CONTINUATION) {
     g_save_state.errors++;
     return 0u;
   }
   g_save_state.audio[run] =
       save_state_fnv1a(data, frames * 2u * sizeof(int16_t), g_save_state.audio[run]);
+  for (i = 0u; i < frames * 2u; ++i) {
+    if (data[i] != 0) g_save_state.nonzero++;
+  }
   return frames;
 }
 
@@ -5405,6 +5416,128 @@ cleanup:
   return result;
 }
 
+/* --case boot-save-state-tone MODULE FAULT_MODULE CONTENT: the original non-silent APU guest through the exact
+ * module. Three fresh-load frames must deliver nonzero reference audio and are saved as the post-reset parity
+ * reference. The snapshot serializes; four continuation frames are recorded; restore is followed immediately by a
+ * full re-serialize that must equal the snapshot byte for byte (the serialized-state backstop), and the same four
+ * frames must reproduce their digests exactly. retro_reset must leave the serialized audio_ring section all zero,
+ * and the next three frames' video and audio digests must equal the fresh load's first three. --case
+ * boot-save-state-tone-control MODULE FAULT_MODULE CONTENT MODE flips exactly one expected value
+ * (state|audio|reload) so the case fails for its own reason; a control that breaks setup exits 2. */
+static int run_boot_save_state_tone_case(const char *module_path, const char *fault_path,
+                                         const char *content_path, const char *mode) {
+  void *module = NULL;
+  mock_api api;
+  struct retro_game_info game = {0};
+  size_t content_size = 0u;
+  uint32_t run;
+  uint32_t i;
+  int control_state = mode != NULL && strcmp(mode, "state") == 0;
+  int control_audio = mode != NULL && strcmp(mode, "audio") == 0;
+  int control_reload = mode != NULL && strcmp(mode, "reload") == 0;
+  int result = 1;
+  (void)fault_path; /* the tone case needs no allocator hook; the fault module is not opened */
+  if (mode != NULL && !control_state && !control_audio && !control_reload) {
+    fprintf(stderr, "FAIL-REASON: libretro.boot-save-state-tone-mode\n");
+    return 2;
+  }
+  g_case_mode = 1u;
+  reset_mock_state(MOCK_INPUT_PASS);
+  reset_boot_capture();
+  reset_save_state_capture();
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_RGB565");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_FRAME_EXPORT_AT");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_LOG_STDERR");
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto setup;
+  g_content_size = content_size;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || !load_api(module, &api) || api.api_version() != RETRO_API_VERSION) goto setup;
+  api.set_environment(mock_environment);
+  api.init();
+  game.data = g_content;
+  game.size = g_content_size;
+  if (!api.load_game(&game)) goto setup;
+  api.set_video_refresh(mock_save_state_video);
+  api.set_audio_sample_batch(mock_save_state_audio_batch);
+  api.set_input_poll(mock_input_poll);
+  api.set_input_state(mock_input_state);
+  api.set_controller_port_device(0u, RETRO_DEVICE_JOYPAD);
+
+  /* (a) three fresh-load frames: the reference audio must be sounding, and these are the parity reference. */
+  reset_save_state_capture();
+  for (run = 0u; run < SAVE_STATE_TONE_FRAMES; ++run) save_state_run(&api);
+  if (g_save_state.errors != 0u) goto evidence;
+  if ((g_save_state.nonzero > 0u) == (control_audio != 0)) goto evidence;
+  for (i = 0u; i < SAVE_STATE_TONE_FRAMES; ++i) {
+    g_save_state_tone_video[i] = g_save_state.video[i];
+    g_save_state_tone_audio[i] = g_save_state.audio[i];
+  }
+  if (!api.serialize(g_save_state_snapshot, SAVE_STATE_BYTES)) goto evidence;
+  if (!save_state_header_ok(g_save_state_snapshot)) goto evidence;
+
+  /* (b) four continuation frames as the reference; restore, re-serialize byte-identically, and replay exactly. */
+  reset_save_state_capture();
+  for (run = 0u; run < SAVE_STATE_CONTINUATION; ++run) save_state_run(&api);
+  if (g_save_state.errors != 0u) goto evidence;
+  for (i = 0u; i < SAVE_STATE_CONTINUATION; ++i) {
+    g_save_state_reference_video[i] = g_save_state.video[i];
+    g_save_state_reference_audio[i] = g_save_state.audio[i];
+  }
+  if (!api.unserialize(g_save_state_snapshot, SAVE_STATE_BYTES)) goto evidence;
+  if (!api.serialize(g_save_state_corrupt, SAVE_STATE_BYTES)) goto evidence;
+  if (control_state) g_save_state_corrupt[SAVE_STATE_BYTES - 1u] ^= 0xFFu;
+  if (memcmp(g_save_state_corrupt, g_save_state_snapshot, SAVE_STATE_BYTES) != 0) goto evidence;
+  reset_save_state_capture();
+  for (run = 0u; run < SAVE_STATE_CONTINUATION; ++run) save_state_run(&api);
+  if (g_save_state.errors != 0u) goto evidence;
+  for (i = 0u; i < SAVE_STATE_CONTINUATION; ++i) {
+    if (g_save_state.video[i] != g_save_state_reference_video[i] ||
+        g_save_state.audio[i] != g_save_state_reference_audio[i]) goto evidence;
+  }
+
+  /* (c) retro_reset: the serialized ring is zero, then three frames equal a fresh load's first three. */
+  api.reset();
+  if (!api.serialize(g_save_state_corrupt, SAVE_STATE_BYTES)) goto evidence;
+  for (i = 0u; i < SAVE_STATE_AUDIO_RING_BYTES; ++i) {
+    if (g_save_state_corrupt[SAVE_STATE_HEADER_BYTES + SAVE_STATE_AUDIO_RING_AT + i] != 0u) goto evidence;
+  }
+  reset_save_state_capture();
+  for (run = 0u; run < SAVE_STATE_TONE_FRAMES; ++run) save_state_run(&api);
+  if (g_save_state.errors != 0u) goto evidence;
+  {
+    int equal = 1;
+    for (i = 0u; i < SAVE_STATE_TONE_FRAMES; ++i) {
+      if (g_save_state.video[i] != g_save_state_tone_video[i] ||
+          g_save_state.audio[i] != g_save_state_tone_audio[i]) equal = 0;
+    }
+    if ((equal != 0) == (control_reload != 0)) goto evidence;
+  }
+  api.unload_game();
+  printf("ok 1 - libretro.boot-save-state-tone\n");
+  result = 0;
+  goto cleanup;
+evidence:
+  if (mode != NULL)
+    fprintf(stderr, "FAIL-REASON: libretro.boot-save-state-tone-%s\n", mode);
+  else
+    fprintf(stderr, "FAIL-REASON: libretro.boot-save-state-tone\n");
+  result = 1;
+  goto cleanup;
+setup:
+  fprintf(stderr, "FAIL-REASON: libretro.boot-save-state-tone-setup\n");
+  result = 2;
+cleanup:
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+  }
+  if (module != NULL) (void)dlclose(module);
+  return result;
+}
+
 int main(int argc, char **argv) {
   void *module = NULL;
   mock_api api;
@@ -5454,13 +5587,17 @@ int main(int argc, char **argv) {
     return run_boot_save_state_case(argv[3], argv[4], argv[5], NULL);
   if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-save-state-control") == 0)
     return run_boot_save_state_case(argv[3], argv[4], argv[5], argv[6]);
+  if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-save-state-tone") == 0)
+    return run_boot_save_state_tone_case(argv[3], argv[4], argv[5], NULL);
+  if (argc == 7 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-save-state-tone-control") == 0)
+    return run_boot_save_state_tone_case(argv[3], argv[4], argv[5], argv[6]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "sram") == 0)
     return run_sram_case(argv[3], argv[4], argv[5], argv[6], argv[7]);
   if (argc == 4 && strcmp(argv[1], "--control") == 0)
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: superfriendo_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic|boot-live|boot-live-control|boot-live-control-control MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session|live-colour|live-motion|live-tone | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-save-state MODULE FAULT_MODULE CONTENT | --case boot-save-state-control MODULE FAULT_MODULE CONTENT size|roundtrip|battery|refusal|no-session | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: superfriendo_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic|boot-live|boot-live-control|boot-live-control-control MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session|live-colour|live-motion|live-tone | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-save-state MODULE FAULT_MODULE CONTENT | --case boot-save-state-control MODULE FAULT_MODULE CONTENT size|roundtrip|battery|refusal|no-session | --case boot-save-state-tone MODULE FAULT_MODULE CONTENT | --case boot-save-state-tone-control MODULE FAULT_MODULE CONTENT state|audio|reload | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;

@@ -2222,3 +2222,54 @@ static void case_trace_kind_relation(void) {
   free(a);
   free(image);
 }
+
+/* Case snap.reload-clears-audio-ring: the reload path already zeroes the audio ring (superfriendo_core_snes_power_on_cart ->
+ * superfriendo_core_sys_power_on -> superfriendo_core_sys_init zeroes snes_audio_ring), and this required-lane case pins that
+ * behaviour with no core source change. The original APU guest powers on and runs three frames; the delivered audio has a
+ * nonzero byte and the retained ring has a nonzero byte. A second power_on_cart on the SAME machine with the same image and
+ * seed (the reload path) must leave every ring byte zero and snes_apu_dsp_n zero, and the next three frames must deliver audio
+ * byte-identical to the first three frames, with the compared window containing a nonzero sample so the parity assertion is not
+ * a comparison of zeros. */
+static void case_snap_reload_clears_audio_ring(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = apu_new_guest(0u, &image);
+  superfriendo_core_sys *s = &snes->state;
+  const char *refusal;
+  uint8_t *first;
+  uint8_t *second;
+  uint64_t total_first;
+  uint64_t total_second;
+  uint64_t i;
+  uint32_t nonzero;
+  apu_run_frames(s, APU_RUN_FRAMES);
+  total_first = s->snes_audio_samples_total;
+  CHECK(total_first >= 1u && total_first <= (uint64_t)SUPERFRIENDO_SNES_APU_RING_SAMPLES);
+  first = (uint8_t *)malloc((size_t)total_first * 4u);
+  CHECK(first != NULL);
+  CHECK(superfriendo_core_snes_audio_copy(s, 0u, (uint32_t)total_first, first) == 1u);
+  nonzero = 0u;
+  for (i = 0u; i < (uint64_t)SUPERFRIENDO_SNES_APU_RING_SAMPLES * 4u; i++) {
+    if (s->snes_audio_ring[i] != 0u) nonzero += 1u;
+  }
+  CHECK(nonzero >= 1u);
+  refusal = superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFull, image, SUPERFRIENDO_SNES_ROM_MIN_BYTES, 0u, 0u);
+  CHECK(refusal == (const char *)0);
+  for (i = 0u; i < (uint64_t)SUPERFRIENDO_SNES_APU_RING_SAMPLES * 4u; i++) CHECK(s->snes_audio_ring[i] == 0u);
+  CHECK(s->snes_apu_dsp_n == 0u);
+  apu_run_frames(s, APU_RUN_FRAMES);
+  total_second = s->snes_audio_samples_total;
+  CHECK(total_second == total_first);
+  second = (uint8_t *)malloc((size_t)total_second * 4u);
+  CHECK(second != NULL);
+  CHECK(superfriendo_core_snes_audio_copy(s, 0u, (uint32_t)total_second, second) == 1u);
+  CHECK(memcmp(first, second, (size_t)total_first * 4u) == 0);
+  nonzero = 0u;
+  for (i = 0u; i < total_second * 4u; i++) {
+    if (second[i] != 0u) nonzero += 1u;
+  }
+  CHECK(nonzero >= 1u);
+  free(first);
+  free(second);
+  free(snes);
+  free(image);
+}
